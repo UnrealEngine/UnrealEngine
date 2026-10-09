@@ -6,6 +6,9 @@
 #include "VisualizationData/VisualizationDataShared.h"
 
 class UWorld;
+struct FShaderPermutationParameters;
+enum EShaderPlatform : uint16;
+
 class FNaniteVisualizationData
 {
 public:
@@ -49,6 +52,18 @@ public:
 
 	/** Check if visualization is active. */
 	ENGINE_API bool IsActive() const;
+
+	/** Check if a visualization mode is requested. */
+	ENGINE_API bool IsRequested() const;
+
+	/**
+	 * Whether to compile the Nanite raster VISUALIZE permutations. Only where debug view modes are allowed
+	 * (AllowDebugViewmodes: PC platforms or r.ForceDebugViewModes) and for ODSC shader maps.
+	 */
+	static ENGINE_API bool ShouldCompileRasterVisualizeShaders(const FShaderPermutationParameters& Parameters);
+
+	/** Whether the Nanite raster VISUALIZE shaders are available in this build. */
+	static ENGINE_API bool AreRasterVisualizeShadersAvailable();
 
 	/** Update state and check if visualization is active. */
 	ENGINE_API bool Update(const FName& InViewMode);

@@ -92,6 +92,7 @@
 #include "VirtualShadowMaps/VirtualShadowMapProjection.h"
 #include "VirtualShadowMaps/VirtualShadowMapShaders.h"
 #include "VirtualShadowMapVisualizationData.h"
+#include "NaniteVisualizationData.h"
 #include "VisualizationData/VisualizationDataShared.h"
 #include "SceneViewState.h"
 
@@ -1143,7 +1144,7 @@ void FVirtualShadowMapArray::Initialize(
 		if (EngineShowFlags.VisualizeVirtualShadowMap)
 		{
 			bEnableVisualization = true;
-			bEnableNaniteVisualization = ShouldEnableNaniteVisualization();
+			bEnableNaniteVisualization = ShouldEnableNaniteVisualization() && FNaniteVisualizationData::AreRasterVisualizeShadersAvailable();
 		}
 
 		UniformParameters.CachePrimitiveAsDynamic = GraphBuilder.CreateSRV(CacheManager->UploadCachePrimitiveAsDynamic(GraphBuilder));

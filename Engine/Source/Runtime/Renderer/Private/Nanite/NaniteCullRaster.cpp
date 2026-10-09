@@ -38,6 +38,7 @@
 #include "MaterialCache/MaterialCache.h"
 #include "SceneViewState.h"
 #include "Nanite/NaniteFeedback.h"
+#include "ShaderCompiler.h"
 #include "OIT/AVBOIT.h"
 #include "OIT/AVBOITExtinctionPass.h"
 
@@ -1528,6 +1529,11 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 			return false;
 		}
 
+		if (PermutationVector.Get<FVisualizeDim>() && !FNaniteVisualizationData::ShouldCompileRasterVisualizeShaders(Parameters))
+		{
+			return false;
+		}
+
 		if (!Parameters.MaterialParameters.bIsDefaultMaterial && PermutationVector.Get<FTwoSidedDim>() != Parameters.MaterialParameters.bIsTwoSided)
 		{
 			return false;
@@ -2166,6 +2172,11 @@ public:
 			return false;
 		}
 
+		if (PermutationVector.Get<FVisualizeDim>() && !FNaniteVisualizationData::ShouldCompileRasterVisualizeShaders(Parameters))
+		{
+			return false;
+		}
+
 		if (PermutationVector.Get<FMeshShaderDim>() &&
 			!FDataDrivenShaderPlatformInfo::GetSupportsMeshShadersTier1(Parameters.Platform))
 		{
@@ -2282,6 +2293,7 @@ struct FRasterizerPass
 	bool bVertexUVs = false;
 	bool bUseWorkGraphSW = false;
 	bool bUseWorkGraphHW = false;
+	bool bVisualizePending = false;
 
 	// AVBOIT: set only when ClusterComputeShader was successfully fetched as the EXTINCTION_SPLAT permutation from
 	// the real translucent material. The default/fixed material never compiles that permutation, so this must never
@@ -2642,7 +2654,7 @@ void SetupPermutationVectors(
 	FMicropolyRasterizeCS::FPermutationDomain& PermutationVectorCS_Patch)
 {
 	bool bDepthOnly = RasterMode == EOutputBufferMode::DepthOnly;
-	bool bEnableVisualize = bVisualizeActive && (!bDepthOnly || bHasVirtualShadowMapArray);
+	bool bEnableVisualize = bVisualizeActive && (!bDepthOnly || bHasVirtualShadowMapArray) && FNaniteVisualizationData::AreRasterVisualizeShadersAvailable();
 
 	PermutationVectorVS.Set<FHWRasterizeVS::FDepthOnlyDim>(bDepthOnly);
 	PermutationVectorVS.Set<FHWRasterizeVS::FPrimShaderDim>(HardwarePath == ERasterHardwarePath::PrimitiveShader);
@@ -5329,6 +5341,54 @@ void FRenderer::PrepareRasterizerPasses(
 			PermutationVectorCS_Patch
 		);
 
+		// In case we need debug shaders, try to get them and if they are not available, mark pass as pending and draw nothing.
+		const bool bVisualizeShadersOnDemand = !WITH_EDITORONLY_DATA && ShouldCompileODSCOnlyShaders();
+
+		const auto GetRasterPixelShader = [&](const FMaterial& Material, const FHWRasterizePS::FPermutationDomain& PermutationVector, FRasterizerPass& RasterizerPass) -> TShaderRef<FHWRasterizePS>
+		{
+			if (bVisualizeShadersOnDemand && PermutationVector.Get<FHWRasterizePS::FVisualizeDim>())
+			{
+				FMaterialShaderTypes ShaderTypes;
+				ShaderTypes.AddShaderType<FHWRasterizePS>(PermutationVector.ToDimensionValueId());
+
+				FMaterialShaders Shaders;
+				TShaderRef<FHWRasterizePS> PixelShader;
+				if (!Material.TryGetShaders(ShaderTypes, nullptr, Shaders) || !Shaders.TryGetPixelShader(PixelShader))
+				{
+					RasterizerPass.bVisualizePending = true;
+				}
+				return PixelShader;
+			}
+
+			return Material.GetRenderingThreadShaderMap()->GetShader<FHWRasterizePS>(PermutationVector);
+		};
+
+		const auto GetRasterComputeShader = [&](const FMaterial& Material, FMicropolyRasterizeCS::FPermutationDomain PermutationVector, EShaderFrequency ShaderFrequency, FRasterizerPass& RasterizerPass) -> TShaderRef<FMicropolyRasterizeCS>
+		{
+			if (bVisualizeShadersOnDemand && PermutationVector.Get<FMicropolyRasterizeCS::FVisualizeDim>())
+			{
+				FMaterialShaderTypes ShaderTypes;
+				if (ShaderFrequency == SF_WorkGraphComputeNode)
+				{
+					ShaderTypes.AddShaderType<FMicropolyRasterizeWG>(PermutationVector.ToDimensionValueId());
+				}
+				else
+				{
+					ShaderTypes.AddShaderType<FMicropolyRasterizeCS>(PermutationVector.ToDimensionValueId());
+				}
+
+				FMaterialShaders Shaders;
+				TShaderRef<FMicropolyRasterizeCS> ComputeShader;
+				if (!Material.TryGetShaders(ShaderTypes, nullptr, Shaders) || !Shaders.TryGetShader(ShaderFrequency, ComputeShader))
+				{
+					RasterizerPass.bVisualizePending = true;
+				}
+				return ComputeShader;
+			}
+
+			return GetMicropolyRasterizeShader(Material.GetRenderingThreadShaderMap(), PermutationVector, ShaderFrequency);
+		};
+
 		const auto FillFixedMaterialShaders = [&](FRasterizerPass& RasterizerPass)
 		{
 			const bool bMeshShaderRasterPath = IsMeshShaderRasterPath(HardwarePath);
@@ -5367,8 +5427,8 @@ void FRenderer::PrepareRasterizerPasses(
 			PermutationVectorPS.Set<FHWRasterizePS::FAllowSvBarycentricsDim>(bUseBarycentricPermutation);
 			PermutationVectorPS.Set<FHWRasterizePS::FMaterialCacheDim>(bIsMaterialCache);
 
-			RasterizerPass.RasterPixelShader = FixedMaterialShaderMap->GetShader<FHWRasterizePS>(PermutationVectorPS);
-			check(!RasterizerPass.RasterPixelShader.IsNull());
+			RasterizerPass.RasterPixelShader = GetRasterPixelShader(*FixedMaterial, PermutationVectorPS, RasterizerPass);
+			check(!RasterizerPass.RasterPixelShader.IsNull() || RasterizerPass.bVisualizePending);
 
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FTessellationDim>(false);
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FTwoSidedDim>(bIsTwoSided);
@@ -5387,8 +5447,8 @@ void FRenderer::PrepareRasterizerPasses(
 			RasterizerPass.bExtinctionSplatShader = false;
 
 			const EShaderFrequency ShaderFrequencyCS = RasterizerPass.bUseWorkGraphSW ? SF_WorkGraphComputeNode : SF_Compute;
-			RasterizerPass.ClusterComputeShader = GetMicropolyRasterizeShader(FixedMaterialShaderMap, PermutationVectorCS_Cluster, ShaderFrequencyCS);
-			check(!RasterizerPass.ClusterComputeShader.IsNull());
+			RasterizerPass.ClusterComputeShader = GetRasterComputeShader(*FixedMaterial, PermutationVectorCS_Cluster, ShaderFrequencyCS, RasterizerPass);
+			check(!RasterizerPass.ClusterComputeShader.IsNull() || RasterizerPass.bVisualizePending);
 
 			RasterizerPass.PatchComputeShader.Reset();
 
@@ -5505,6 +5565,8 @@ void FRenderer::PrepareRasterizerPasses(
 					PatchShaderType
 				);
 
+				const bool bVisualizeOnDemand = bVisualizeShadersOnDemand && PermutationVectorCS_Cluster.Get<FMicropolyRasterizeCS::FVisualizeDim>();
+
 				const FMaterialRenderProxy* ProgrammableRasterProxy = RasterEntry.RasterPipeline.RasterMaterial;
 				while (ProgrammableRasterProxy)
 				{
@@ -5516,6 +5578,13 @@ void FRenderer::PrepareRasterizerPasses(
 
 						const bool bFetch1 = Material->TryGetShaders(ProgrammableShaderTypes, nullptr, ProgrammableShaders);
 						const bool bFetch2 = !RasterizerPass.bDisplacement || Material->TryGetShaders(PatchShaderType, nullptr, PatchShader);
+
+						if (bVisualizeOnDemand && !(bFetch1 && bFetch2))
+						{
+							// The VISUALIZE shaders are still being compiled by ODSC
+							RasterizerPass.bVisualizePending = true;
+							break;
+						}
 
 						if (bFetch1 && bFetch2)
 						{
@@ -5563,7 +5632,7 @@ void FRenderer::PrepareRasterizerPasses(
 					ProgrammableRasterProxy = ProgrammableRasterProxy->GetFallback(FeatureLevel);
 				}
 			#if !UE_BUILD_SHIPPING
-				if (ShouldReportFeedbackMaterialPerformanceWarning() && ProgrammableRasterProxy != nullptr)
+				if (ShouldReportFeedbackMaterialPerformanceWarning() && ProgrammableRasterProxy != nullptr && !RasterizerPass.bVisualizePending)
 				{
 					const FMaterial* Material = ProgrammableRasterProxy->GetMaterialNoFallback(FeatureLevel);
 					if (Material != nullptr && (Material->MaterialUsesPixelDepthOffset_RenderThread() || Material->IsMasked()))
@@ -5767,7 +5836,12 @@ void FRenderer::PrepareRasterizerPasses(
 
 			CacheRasterizerPass(RasterEntry, RasterizerPass, RasterMaterialCache);
 
-			if (RasterizerPass.VertexMaterialProxy  == Context.HiddenMaterialProxy &&
+			if (RasterizerPass.bVisualizePending)
+			{
+				// Draw nothing for this bin until ODSC delivers its VISUALIZE shaders. It isn't cached, so it's set up again next frame.
+				RasterizerPass.bHidden = true;
+			}
+			else if (RasterizerPass.VertexMaterialProxy  == Context.HiddenMaterialProxy &&
 				RasterizerPass.PixelMaterialProxy   == Context.HiddenMaterialProxy &&
 				RasterizerPass.ComputeMaterialProxy == Context.HiddenMaterialProxy)
 			{
@@ -5797,8 +5871,6 @@ void FRenderer::PrepareRasterizerPasses(
 				// Shadow casters (cast as masked) stay active too, and clip on opacity in depth only raster.
 				RasterizerPass.bHidden = true;
 			}
-
-			const bool bBuildGroup = (!RasterizerPass.bHidden) || RasterizerPass.bTranslucent;
 
 			if (!RasterizerPass.bHidden)
 			{
@@ -5842,22 +5914,22 @@ void FRenderer::PrepareRasterizerPasses(
 
 				if (RasterizerPass.RasterPixelShader.IsNull())
 				{
-					const FMaterialShaderMap* PixelShaderMap = RasterizerPass.PixelMaterialProxy->GetMaterialWithFallback(FeatureLevel, RasterizerPass.PixelMaterialProxy).GetRenderingThreadShaderMap();
-					check(PixelShaderMap);
+					const FMaterial& PixelShaderMaterial = RasterizerPass.PixelMaterialProxy->GetMaterialWithFallback(FeatureLevel, RasterizerPass.PixelMaterialProxy);
+					check(PixelShaderMaterial.GetRenderingThreadShaderMap());
 
 					PermutationVectorPS.Set<FHWRasterizePS::FVertexProgrammableDim>(RasterizerPass.bVertexProgrammable);
 					PermutationVectorPS.Set<FHWRasterizePS::FPixelProgrammableDim>(RasterizerPass.bPixelProgrammable);
 					PermutationVectorPS.Set<FHWRasterizePS::FAllowSvBarycentricsDim>(bUseBarycentricPermutation);
 					PermutationVectorPS.Set<FHWRasterizePS::FMaterialCacheDim>(bIsMaterialCache);
 
-					RasterizerPass.RasterPixelShader = PixelShaderMap->GetShader<FHWRasterizePS>(PermutationVectorPS);
-					check(!RasterizerPass.RasterPixelShader.IsNull());
+					RasterizerPass.RasterPixelShader = GetRasterPixelShader(PixelShaderMaterial, PermutationVectorPS, RasterizerPass);
+					check(!RasterizerPass.RasterPixelShader.IsNull() || RasterizerPass.bVisualizePending);
 				}
 
 				if (RasterizerPass.ClusterComputeShader.IsNull())
 				{
-					const FMaterialShaderMap* ComputeShaderMap = RasterizerPass.ComputeMaterialProxy->GetMaterialWithFallback(FeatureLevel, RasterizerPass.ComputeMaterialProxy).GetRenderingThreadShaderMap();
-					check(ComputeShaderMap);
+					const FMaterial& ComputeShaderMaterial = RasterizerPass.ComputeMaterialProxy->GetMaterialWithFallback(FeatureLevel, RasterizerPass.ComputeMaterialProxy);
+					check(ComputeShaderMaterial.GetRenderingThreadShaderMap());
 
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FPatchesDim>(false);
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FTessellationDim>(false);
@@ -5879,14 +5951,14 @@ void FRenderer::PrepareRasterizerPasses(
 					RasterizerPass.bExtinctionSplatShader = false;
 
 					const EShaderFrequency ShaderFrequencyCS = RasterizerPass.bUseWorkGraphSW ? SF_WorkGraphComputeNode : SF_Compute;
-					RasterizerPass.ClusterComputeShader = GetMicropolyRasterizeShader(ComputeShaderMap, PermutationVectorCS_Cluster, ShaderFrequencyCS);
-					check(!RasterizerPass.ClusterComputeShader.IsNull());
+					RasterizerPass.ClusterComputeShader = GetRasterComputeShader(ComputeShaderMaterial, PermutationVectorCS_Cluster, ShaderFrequencyCS, RasterizerPass);
+					check(!RasterizerPass.ClusterComputeShader.IsNull() || RasterizerPass.bVisualizePending);
 				}
 
 				if (RasterizerPass.bDisplacement && RasterizerPass.PatchComputeShader.IsNull())
 				{
-					const FMaterialShaderMap* ComputeShaderMap = RasterizerPass.ComputeMaterialProxy->GetMaterialWithFallback(FeatureLevel, RasterizerPass.ComputeMaterialProxy).GetRenderingThreadShaderMap();
-					check(ComputeShaderMap);
+					const FMaterial& ComputeShaderMaterial = RasterizerPass.ComputeMaterialProxy->GetMaterialWithFallback(FeatureLevel, RasterizerPass.ComputeMaterialProxy);
+					check(ComputeShaderMaterial.GetRenderingThreadShaderMap());
 
 					PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FPatchesDim>(true);
 					PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FTwoSidedDim>(bIsTwoSided);
@@ -5896,8 +5968,8 @@ void FRenderer::PrepareRasterizerPasses(
 					PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FSkinningDim>(RasterizerPass.bSkinnedMesh);
 
 					const EShaderFrequency ShaderFrequencyCS = RasterizerPass.bUseWorkGraphSW ? SF_WorkGraphComputeNode : SF_Compute;
-					RasterizerPass.PatchComputeShader = GetMicropolyRasterizeShader(ComputeShaderMap, PermutationVectorCS_Patch, ShaderFrequencyCS);
-					check(!RasterizerPass.PatchComputeShader.IsNull());
+					RasterizerPass.PatchComputeShader = GetRasterComputeShader(ComputeShaderMaterial, PermutationVectorCS_Patch, ShaderFrequencyCS, RasterizerPass);
+					check(!RasterizerPass.PatchComputeShader.IsNull() || RasterizerPass.bVisualizePending);
 				}
 
 				if (!RasterizerPass.VertexMaterial)
@@ -5918,7 +5990,12 @@ void FRenderer::PrepareRasterizerPasses(
 				}
 				check(RasterizerPass.ComputeMaterial);
 
-				if (bUseSetupCache && RasterizerPass.RasterMaterialCache && !RasterizerPass.RasterMaterialCache->bFinalized)
+				if (RasterizerPass.bVisualizePending)
+				{
+					// Draw nothing for this bin until ODSC delivers its VISUALIZE shaders. It isn't cached, so it's set up again next frame.
+					RasterizerPass.bHidden = true;
+				}
+				else if (bUseSetupCache && RasterizerPass.RasterMaterialCache && !RasterizerPass.RasterMaterialCache->bFinalized)
 				{
 					RasterizerPass.RasterMaterialCache->VertexMaterialProxy = RasterizerPass.VertexMaterialProxy;
 					RasterizerPass.RasterMaterialCache->PixelMaterialProxy = RasterizerPass.PixelMaterialProxy;
@@ -5936,6 +6013,7 @@ void FRenderer::PrepareRasterizerPasses(
 				}
 			}
 
+			const bool bBuildGroup = (!RasterizerPass.bHidden) || RasterizerPass.bTranslucent;
 			if (bBuildGroup)
 			{
 				FNaniteRasterBinMeta& BinMeta = Context.BinMetaBufferData[RasterizerPass.RasterBin];

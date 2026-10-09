@@ -53,7 +53,7 @@
 
 // Update this GUID to bump and recompile all Nanite rasterization material shaders
 // Merge conflicts on this line should be resolved by generating a new GUID
-#pragma message("UESHADERMETADATA_VERSION A6174FDD-04E8-4C49-A97C-18750449C462")
+#pragma message("UESHADERMETADATA_VERSION 4D849D44-9D8E-4ED1-9947-0CE38B1A5626")
 
 #if PIXELSHADER
 ALLOW_NO_PS_EXPORT

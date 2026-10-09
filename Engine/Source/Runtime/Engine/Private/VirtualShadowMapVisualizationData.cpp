@@ -2,6 +2,7 @@
 
 #include "VirtualShadowMapVisualizationData.h"
 #include "VirtualShadowMapDefinitions.h"
+#include "NaniteVisualizationData.h"
 #include "SceneManagement.h"
 
 #define LOCTEXT_NAMESPACE "FVirtualShadowMapVisualizationData"
@@ -123,7 +124,10 @@ void FVirtualShadowMapVisualizationData::Initialize()
 		OverviewModeIDs.Emplace(VIRTUAL_SHADOW_MAP_VISUALIZE_CLIPMAP_OR_MIP);
 		OverviewModeIDs.Emplace(VIRTUAL_SHADOW_MAP_VISUALIZE_VIRTUAL_PAGE);
 		OverviewModeIDs.Emplace(VIRTUAL_SHADOW_MAP_VISUALIZE_CACHED_PAGE);
-		OverviewModeIDs.Emplace(VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW);
+		if (FNaniteVisualizationData::AreRasterVisualizeShadersAvailable())
+		{
+			OverviewModeIDs.Emplace(VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW);
+		}
 		OverviewModeIDs.Emplace(VIRTUAL_SHADOW_MAP_VISUALIZE_SMRT_RAY_COUNT);
 
 		ConfigureConsoleCommand();
@@ -186,6 +190,12 @@ bool FVirtualShadowMapVisualizationData::IsActive() const
 	}
 
 	if (GetActiveModeID() == INDEX_NONE)
+	{
+		return false;
+	}
+
+	// Nanite overdraw is written by the Nanite raster VISUALIZE shaders
+	if (GetActiveModeID() == VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW && !FNaniteVisualizationData::AreRasterVisualizeShadersAvailable())
 	{
 		return false;
 	}

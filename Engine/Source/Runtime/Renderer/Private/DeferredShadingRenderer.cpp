@@ -186,6 +186,8 @@
 #include "ViewData.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
+#include "VirtualShadowMapVisualizationData.h"
+#include "VirtualShadowMapDefinitions.h"
 #include "VolumetricCloudRendering.h"
 #include "VolumetricRenderTarget.h"
 #include "VT/VirtualTextureFeedbackResource.h"
@@ -2066,6 +2068,20 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			}
 
 			bVisualizeNanite = NaniteVisualization.IsActive() && ViewFamily.EngineShowFlags.VisualizeNanite;
+
+#if !UE_BUILD_SHIPPING
+			const bool bNaniteVisualizationRequested = NaniteVisualization.IsRequested() && ViewFamily.EngineShowFlags.VisualizeNanite;
+			const bool bVSMNaniteOverdrawRequested = ViewFamily.EngineShowFlags.VisualizeVirtualShadowMap
+				&& GetVirtualShadowMapVisualizationData().GetActiveModeID() == VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW;
+			if ((bNaniteVisualizationRequested || bVSMNaniteOverdrawRequested) && !FNaniteVisualizationData::AreRasterVisualizeShadersAvailable())
+			{
+				OnGetOnScreenMessages.AddLambda([](FScreenMessageWriter& ScreenMessageWriter)->void
+				{
+					static const FText Message = NSLOCTEXT("Renderer", "NaniteVisualizationRequiresODSC", "Nanite visualization is not available in this build because its shaders are not cooked. Connect to ODSC (-odschost=<editor IP>) or cook with r.ForceDebugViewModes=1 to use it.");
+					ScreenMessageWriter.DrawLine(Message, 10, FColor::Orange);
+				});
+			}
+#endif
 		}
 	}
 

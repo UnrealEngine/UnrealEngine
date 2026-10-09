@@ -5,6 +5,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "SceneManagement.h"
+#include "ShaderCompiler.h"
+#include "ShaderCore.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Editor/IEditorViewportProvider.h"
@@ -141,7 +143,22 @@ void FNaniteVisualizationData::SetActiveMode(int32 ModeID, const FName& ModeName
 	bActiveVisualizationModeComposited = bDefaultComposited;
 }
 
+bool FNaniteVisualizationData::ShouldCompileRasterVisualizeShaders(const FShaderPermutationParameters& Parameters)
+{
+	return AllowDebugViewmodes(Parameters.Platform) || EnumHasAnyFlags(Parameters.Flags, EShaderPermutationFlags::IsODSCOnly);
+}
+
+bool FNaniteVisualizationData::AreRasterVisualizeShadersAvailable()
+{
+	return AllowDebugViewmodes(GMaxRHIShaderPlatform) || ShouldCompileODSCOnlyShaders();
+}
+
 bool FNaniteVisualizationData::IsActive() const
+{
+	return IsRequested() && AreRasterVisualizeShadersAvailable();
+}
+
+bool FNaniteVisualizationData::IsRequested() const
 {
 	if (!IsInitialized())
 	{
