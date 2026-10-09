@@ -2916,7 +2916,12 @@ public:
 		: TShaderRef<ShaderType>(ShaderIndex->template GetShader<ShaderType>(PermutationVector.ToDimensionValueId())) // gcc3 needs the template quantifier so it knows the < is not a less-than
 	{
 #if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
-		checkf(this->GetSpecializationConstants().Num() == ShaderType::FPermutationDomain::SpecializationCount, TEXT("Shader returned without specialization constant values."));
+		if (this->IsValid() && FDataDrivenShaderPlatformInfo::GetSupportsSpecializationConstants(this->GetShaderMap()->GetShaderPlatform()))
+		{
+			checkf((this->GetSpecializationConstants().Num() == ShaderType::FPermutationDomain::SpecializationCount),
+				TEXT("Specialization constant count from ShaderRef (%d) does not match count from PermutationDomain (%d)."),
+				this->GetSpecializationConstants().Num(), ShaderType::FPermutationDomain::SpecializationCount);
+		}
 #endif
 	}
 };
