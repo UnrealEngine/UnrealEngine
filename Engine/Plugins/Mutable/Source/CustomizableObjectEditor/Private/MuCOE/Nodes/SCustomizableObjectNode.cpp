@@ -2,13 +2,16 @@
 
 #include "SCustomizableObjectNode.h"
 
-#include "CustomizableObjectNodeDetails.h"
-#include "DetailLayoutBuilder.h"
 #include "GraphEditorSettings.h"
 #include "SCustomizableObjectNodePin.h"
-#include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
+#include "SGraphPin.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Styling/CoreStyle.h"
+#include "Styling/StyleColors.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Text/STextBlock.h"
 #include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"

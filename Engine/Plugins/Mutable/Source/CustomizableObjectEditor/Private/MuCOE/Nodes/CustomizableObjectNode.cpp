@@ -534,7 +534,11 @@ void UCustomizableObjectNode::RemapPinsData(const TMap<UEdGraphPin*, UEdGraphPin
 		// Move pin data.
 		if (const TObjectPtr<UCustomizableObjectNodePinData>* PinDataOldPin = PinsDataId.Find(Pair.Key->PinId))
 		{
-			PinsDataId[Pair.Value->PinId]->Copy(**PinDataOldPin);
+			// Only if the target of the remapping still has pinata to be copied into
+			if (TObjectPtr<UCustomizableObjectNodePinData>* NewPinData = PinsDataId.Find(Pair.Value->PinId))
+			{
+				NewPinData->Get()->Copy(**PinDataOldPin);
+			}
 		}
 	}
 }
@@ -726,6 +730,18 @@ FText UCustomizableObjectNode::GetAddPinButtonText() const
 FText UCustomizableObjectNode::GetAddPinButtonTooltipText() const
 {
 	return LOCTEXT("CustomizableObjectNode_AddPinButton_Tooltip", "Add new pin");
+}
+
+
+FText UCustomizableObjectNode::GetRemovePinButtonText() const
+{
+	return LOCTEXT("CustomizableObjectNode_RemovePin_Label", "Remove Pin");
+}
+
+
+FText UCustomizableObjectNode::GetRemovePinButtonTooltipText() const
+{
+	return LOCTEXT("CustomizableObjectNode_RemovePin_Tooltip", "Removes the selected pin.");
 }
 
 

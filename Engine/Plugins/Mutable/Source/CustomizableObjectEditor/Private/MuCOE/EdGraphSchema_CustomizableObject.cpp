@@ -1334,8 +1334,8 @@ void UEdGraphSchema_CustomizableObject::GetContextMenuActions(UToolMenu* Menu, U
 				{
 					FToolMenuSection& Section = Menu->FindOrAddSection("EdGraphSchemaPinActions");
 					Section.AddMenuEntry("RemovePin",
-						LOCTEXT("RemovePin_Label", "Remove Pin"),
-						LOCTEXT("RemovePin_Tooltip", "Removes the selected pin."),
+						Node->GetRemovePinButtonText(),
+						Node->GetRemovePinButtonTooltipText(),
 						FSlateIcon(),
 						FUIAction(FExecuteAction::CreateLambda([Node = const_cast<UCustomizableObjectNode*>(Node), Pin]()
 						{

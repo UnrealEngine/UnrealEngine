@@ -44,7 +44,6 @@
 #include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/NodeSkeletalMeshReshape.h"
 #include "MuT/NodeSkeletalMeshTransformWithBone.h"
-#include "MuT/NodeSkeletalMeshObjectReference.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -167,28 +166,21 @@ namespace UE::Mutable::Private
 			return Result;
 		}
 		
-		for (const UEdGraphPin* NodePin : Node.GetAllNonOrphanPins())
+		for (const FCONodeSkeletalMeshModifySlotPinPair& MaterialSlotEntry : Node.MaterialSlotPinPairs)
 		{
-			check(NodePin);
-			
-			if (!Node.IsSlotPin(*NodePin))
-			{
-				continue;
-			}
-			
 			NodeSkeletalMeshModify::FSlotMaterial Slot;
-			Slot.SlotName = Node.GetTargetSlotName(*NodePin);
-			Slot.SlotIndex = Node.GetTargetSlotIndex(*NodePin);
-
+			Slot.SlotName = Node.GetTargetSlotName(MaterialSlotEntry, GenerationContext);
+			Slot.SlotIndex = Node.GetTargetSlotIndex(MaterialSlotEntry, GenerationContext);
+			
 			const bool bDuplicate = Result->SlotMaterials.ContainsByPredicate(
 				[&Slot](const NodeSkeletalMeshModify::FSlotMaterial& Existing)
 				{
 					return Existing.SlotName == Slot.SlotName && Existing.SlotIndex == Slot.SlotIndex;
 				});
-
+		
 			if (bDuplicate)
 			{
-				if (Node.IsTargetByIndex(*NodePin))
+				if (Node.IsTargetByIndex(MaterialSlotEntry))
 				{
 					const FText Message = FText::Format(LOCTEXT("MutableSkeletalMeshModify_SlotIndexAlreadyDefined", "Target Slot Index '{0}' was defined multiple times. Only one of the entries will be used."), FText::AsNumber(Slot.SlotIndex));
 					GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
@@ -199,8 +191,10 @@ namespace UE::Mutable::Private
 					GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
 				}
 			}
-
-			if (const UEdGraphPin* MaterialPin = FollowInputPin(*NodePin))
+		
+			const UEdGraphPin* MaterialSlotPin = MaterialSlotEntry.SlotMaterialPin.Get();
+			check(MaterialSlotPin);
+			if (const UEdGraphPin* MaterialPin = FollowInputPin(*MaterialSlotPin))
 			{
 				Slot.Material = GenerateMutableSourceMaterial(MaterialPin, GenerationContext, FGenerationMaterialOptions());
 			}
@@ -208,7 +202,7 @@ namespace UE::Mutable::Private
 			{
 				Slot.Material = new NodeMaterialConstant();
 			}
-
+		
 			Result->SlotMaterials.Add(MoveTemp(Slot));
 		}
 		
