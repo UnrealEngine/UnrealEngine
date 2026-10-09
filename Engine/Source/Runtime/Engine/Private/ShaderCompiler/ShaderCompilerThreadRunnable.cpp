@@ -96,6 +96,17 @@ static FAutoConsoleVariableRef CVarShaderCompilerWorkerScaleUpApproach(
 	TEXT("Only affects behavior when r.ShaderCompiler.MemoryLimit is non-zero"),
 	ECVF_Default);
 
+float GShaderCompilerMemoryLimitIdlePollInterval = 10.0f;
+static FAutoConsoleVariableRef CVarShaderCompilerMemoryLimitIdlePollInterval(
+	TEXT("r.ShaderCompiler.MemoryLimitIdlePollInterval"),
+	GShaderCompilerMemoryLimitIdlePollInterval,
+	TEXT("Interval in seconds between memory limit polls while no ShaderCompileWorker process is running.\n") \
+	TEXT("Each poll enumerates every process on the system, which is expensive on busy machines, and there is no worker memory to measure.\n") \
+	TEXT("Polling returns to the normal rate as soon as a worker process is running, and while any worker is suspended.\n") \
+	TEXT("Values of 0.1 or less poll at the same rate as when workers are running.\n") \
+	TEXT("Only affects behavior when r.ShaderCompiler.MemoryLimit is non-zero"),
+	ECVF_Default);
+
 extern bool GShaderCompilerDumpWorkerDiagnostics;
 
 // Configuration to retry shader compile through workers after a worker has been abandoned
@@ -1284,8 +1295,34 @@ void FShaderCompileThreadRunnable::CheckMemoryLimitViolation()
 	constexpr double kMemoryLimitPollInterval = 0.1; 		// Check every 0.1s, both for suspending and if not suspending, but there are suspended workers resuming.
 
 	const double CurrentTime = FPlatformTime::Seconds();
-	const bool bTick = CurrentTime - MemoryMonitoringState.LastTimeOfMemoryLimitPoll > kMemoryLimitPollInterval;
+	const double TimeSinceLastPoll = CurrentTime - MemoryMonitoringState.LastTimeOfMemoryLimitPoll;
+	const bool bTick = TimeSinceLastPoll > kMemoryLimitPollInterval;
 	if (!bTick)
+	{
+		return;
+	}
+
+	// Ask the processes themselves rather than counting active workers: a worker that has crashed
+	// can still be counted as active. The last poll time is not advanced while idle, so the first tick
+	// after a worker launches polls straight away.
+	const auto IsAnyWorkerProcessRunning = [this]()
+	{
+		FScopeLock WorkerScopeLock(&WorkerInfosLock);
+		for (const TUniquePtr<FShaderCompileWorkerInfo>& WorkerInfo : WorkerInfos)
+		{
+			if (WorkerInfo->WorkerProcess.IsValid() && FPlatformProcess::IsProcRunning(WorkerInfo->WorkerProcess))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	// Suspended workers have no process, so keep polling until they are resumed; otherwise the next
+	// burst of jobs is spread over fewer workers.
+	if (TimeSinceLastPoll <= GShaderCompilerMemoryLimitIdlePollInterval
+		&& GetNumberOfAvailableWorkers() == GetNumberOfWorkers()
+		&& !IsAnyWorkerProcessRunning())
 	{
 		return;
 	}
