@@ -172,10 +172,11 @@ public:
 	UMaterialInstanceDynamic* GetBladeMaterial() const { return BladeMID; }
 	UTexture2D* GetSplineCoverageMask() const { return SplineMaskTexture; }
 	const GridSampleGrassExclusion::FPackedShapes& GetPublishedExclusions() const { return PublishedExclusions; }
-	/** The outline's bounds, not the plane rect, plus the cm its 0.5 = boundary encoding spans. */
+	/** The outline bounds and the distances encoded by the mask. Alpha clips roots, green feathers density and blue scales clumps. */
 	FVector2f GetSplineMaskCenterCm() const { return SplineMaskCenterCm; }
 	FVector2f GetSplineMaskHalfExtentCm() const { return SplineMaskHalfExtentCm; }
-	float GetSplineMaskDistanceRangeCm() const { return SplineMaskDistanceRangeCm; }
+	float GetSplineMaskFeatherRangeCm() const { return SplineMaskFeatherRangeCm; }
+	float GetSplineMaskFalloffRangeCm() const { return SplineMaskFalloffRangeCm; }
 	/** Card material instance. Null until a card ring exists, since the atlas is only allocated then.*/
 	UFUNCTION(BlueprintPure, Category = "Grass")
 	UMaterialInstanceDynamic* GetImpostorMaterial() const { return ImpostorMID; }
@@ -286,7 +287,8 @@ private:
 
 	FVector2f SplineMaskCenterCm = FVector2f::ZeroVector;
 	FVector2f SplineMaskHalfExtentCm = FVector2f(1.0f, 1.0f);
-	float SplineMaskDistanceRangeCm = 1.0f;
+	float SplineMaskFeatherRangeCm = 1.0f;
+	float SplineMaskFalloffRangeCm = 1.0f;
 
 	/** Blade material instance, so parameters can be driven while the game runs. */
 	UPROPERTY(Transient)

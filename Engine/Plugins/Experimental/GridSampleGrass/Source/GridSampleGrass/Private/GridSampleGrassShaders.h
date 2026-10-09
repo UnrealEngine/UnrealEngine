@@ -206,8 +206,7 @@ public:
 		SHADER_PARAMETER_TEXTURE(Texture2D, SplineMask)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SplineMaskSampler)
 		SHADER_PARAMETER(FVector4f, SplineMaskTransform)	// xy: mask centre cm, zw: 0.5 / mask half extent
-		/** Distance range and 1/feather always multiplied out, so they arrive as one term. 0 = hard edge. */
-		SHADER_PARAMETER(float, SplineFeatherScale)
+		SHADER_PARAMETER(FVector3f, SplineEdgeParams)		// x: feather decode, y: falloff decode, z: target clump size. 0 decode disables the effect.
 		// Artist knobs arrive pre-combined
 		SHADER_PARAMETER(FVector4f, RingParams)			// x: last boundary jitter span cm, y: last ring end cm, z: coarse reject distance cm, w: cell density -> scale
 		SHADER_PARAMETER(FVector4f, GeoParams)			// x: handoff start cm, y: 1/handoff range, z: handoff min pass rate, w: 1/geometry shrink fade

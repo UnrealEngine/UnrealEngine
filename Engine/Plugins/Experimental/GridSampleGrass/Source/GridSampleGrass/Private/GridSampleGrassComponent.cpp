@@ -154,14 +154,14 @@ struct FCoverageEdge
 	float MaxY;
 };
 
-/** Signed distance to the outline, positive inside, 0.5 at the boundary; a binary mask would ramp density across a texel. */
+/** Writes the distance to the outline into each channel, 0.5 on the outline and higher inside, each over its own range. A plain inside or outside mask would blur the edge across a whole texel. */
 static void RasterizeSignedDistance(
 	TConstArrayView<FVector2f> PolygonCm,
 	const FVector2f& MaskCenterCm,
 	const FVector2f& MaskHalfExtentCm,
 	int32 Resolution,
-	float RangeCm,
-	TArray<uint8>& OutTexels)
+	const FVector4f& ChannelRangesCm,
+	TArray<FColor>& OutTexels)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GridSampleGrass_RasterizeSignedDistance);
 	Resolution = FMath::Max(Resolution, 1);
@@ -171,7 +171,7 @@ static void RasterizeSignedDistance(
 	if (NumPoints < 3)
 	{
 		// Fully inside, so a half-authored spline never silently deletes every blade.
-		FMemory::Memset(OutTexels.GetData(), 0xff, OutTexels.Num());
+		FMemory::Memset(OutTexels.GetData(), 0xff, OutTexels.Num() * sizeof(FColor));
 		return;
 	}
 
@@ -189,7 +189,8 @@ static void RasterizeSignedDistance(
 		Edge.MaxY = FMath::Max(Edge.Start.Y, Edge.End.Y);
 	}
 
-	const float InvRange = 1.0f / FMath::Max(RangeCm, UE_SMALL_NUMBER);
+	// Measure distances once, as far out as the widest channel needs, then let each channel cut them to its own range.
+	const float RangeCm = FMath::Max(FMath::Max(FMath::Max3(ChannelRangesCm.X, ChannelRangesCm.Y, ChannelRangesCm.Z), ChannelRangesCm.W), UE_SMALL_NUMBER);
 	const float RangeSquared = RangeCm * RangeCm;
 	const float InvResolution = 1.0f / (float)Resolution;
 	const float TexelsPerCmX = 0.5f * (float)Resolution / MaskHalfExtentCm.X;
@@ -218,7 +219,7 @@ static void RasterizeSignedDistance(
 	const VectorRegister4Float MinusOneVec = VectorSetFloat1(-1.0f);
 	const VectorRegister4Float HalfVec = VectorSetFloat1(0.5f);
 	const VectorRegister4Float ByteMaxVec = VectorSetFloat1(255.0f);
-	const VectorRegister4Float InvRangeVec = VectorSetFloat1(InvRange);
+	const VectorRegister4Float InvRangeVecs[4] = { VectorSetFloat1(1.0f / FMath::Max(ChannelRangesCm.X, UE_SMALL_NUMBER)), VectorSetFloat1(1.0f / FMath::Max(ChannelRangesCm.Y, UE_SMALL_NUMBER)), VectorSetFloat1(1.0f / FMath::Max(ChannelRangesCm.Z, UE_SMALL_NUMBER)), VectorSetFloat1(1.0f / FMath::Max(ChannelRangesCm.W, UE_SMALL_NUMBER)) };
 
 	// Each row finds inside/outside from where the outline crosses it, and measures distances only near the outline.
 	TArray<float> Crossings;
@@ -228,7 +229,7 @@ static void RasterizeSignedDistance(
 	{
 		// Where this row's center is.
 		const float RowCenterY = MaskCenterCm.Y + (((float)Y + 0.5f) * InvResolution * 2.0f - 1.0f) * MaskHalfExtentCm.Y;
-		uint8* Row = OutTexels.GetData() + (SIZE_T)Y * Resolution;
+		FColor* Row = OutTexels.GetData() + (SIZE_T)Y * Resolution;
 		float* ClosestSquared = RowClosestSquared.GetData();
 
 		// Every texel starts as far from the outline, only nearby edges bring it closer.
@@ -316,7 +317,7 @@ static void RasterizeSignedDistance(
 				}
 			}
 			const bool bInside = ((NumCrossings - CrossingIndex) & 1) != 0;
-			FMemory::Memset(Row + RunStart, bInside ? 0xff : 0x00, RunEnd - RunStart);
+			FMemory::Memset(Row + RunStart, bInside ? 0xff : 0x00, (RunEnd - RunStart) * sizeof(FColor));
 			RunStart = RunEnd;
 		}
 
@@ -334,20 +335,26 @@ static void RasterizeSignedDistance(
 			alignas(16) float Signs[4] = { -1.0f, -1.0f, -1.0f, -1.0f };
 			for (int32 Lane = 0; Lane < NumLanes; ++Lane)
 			{
-				Signs[Lane] = Row[X + Lane] ? 1.0f : -1.0f;
+				Signs[Lane] = Row[X + Lane].R ? 1.0f : -1.0f;
 			}
 			const VectorRegister4Float SignVec = VectorLoadAligned(Signs);
 			const VectorRegister4Float SignedDistance = VectorMultiply(SignVec, VectorSqrt(GroupClosestSquared));
-			const VectorRegister4Float NormalizedDistance = VectorMin(VectorMax(VectorMultiply(SignedDistance, InvRangeVec), MinusOneVec), OneVec);
-			const VectorRegister4Float EncodedZeroToOne = VectorAdd(HalfVec, VectorMultiply(HalfVec, NormalizedDistance));
-			// Same rounding as FMath::RoundToInt, since the value is never negative.
-			alignas(16) int32 EncodedBytes[4];
-			VectorIntStore(VectorFloatToInt(VectorAdd(VectorMultiply(EncodedZeroToOne, ByteMaxVec), HalfVec)), EncodedBytes);
+			alignas(16) int32 EncodedBytes[4][4];
+			for (int32 Channel = 0; Channel < 4; ++Channel)
+			{
+				const VectorRegister4Float NormalizedDistance = VectorMin(VectorMax(VectorMultiply(SignedDistance, InvRangeVecs[Channel]), MinusOneVec), OneVec);
+				const VectorRegister4Float EncodedZeroToOne = VectorAdd(HalfVec, VectorMultiply(HalfVec, NormalizedDistance));
+				// Same rounding as FMath::RoundToInt, since the value is never negative.
+				VectorIntStore(VectorFloatToInt(VectorAdd(VectorMultiply(EncodedZeroToOne, ByteMaxVec), HalfVec)), EncodedBytes[Channel]);
+			}
 			for (int32 Lane = 0; Lane < NumLanes; ++Lane)
 			{
 				if (NearOutlineMask & (1 << Lane))
 				{
-					Row[X + Lane] = (uint8)EncodedBytes[Lane];
+					Row[X + Lane].R = (uint8)EncodedBytes[0][Lane];
+					Row[X + Lane].G = (uint8)EncodedBytes[1][Lane];
+					Row[X + Lane].B = (uint8)EncodedBytes[2][Lane];
+					Row[X + Lane].A = (uint8)EncodedBytes[3][Lane];
 				}
 			}
 		}
@@ -2137,20 +2144,29 @@ void UGridSampleGrassComponent::BakeOutlineMask()
 	const FVector2f MaskHalfExtentCm(
 		FMath::Max(0.5f * (OutlineBounds.Max.X - OutlineBounds.Min.X) * MarginScale, 1.0f),
 		FMath::Max(0.5f * (OutlineBounds.Max.Y - OutlineBounds.Min.Y) * MarginScale, 1.0f));
-	// A few texels either side is enough; further out only the sign matters.
+	// Each channel only covers the distance it needs, so a wide fade never makes the outline itself less precise. Ranges are capped in texels because baking cost grows with the widest one.
 	const float TexelCm = 2.0f * FMath::Max(MaskHalfExtentCm.X, MaskHalfExtentCm.Y) / (float)Resolution;
-	const float RangeCm = FMath::Max(MarginTexels * TexelCm, 1.0f);
+	const float MinRangeCm = FMath::Max(MarginTexels * TexelCm, 1.0f);
+	constexpr float MaxRangeTexels = 128.0f;
+	const float MaxRangeCm = FMath::Max(MaxRangeTexels * TexelCm, MinRangeCm);
+	const float RangeCm = MinRangeCm;
+	const float FeatherRangeCm = FMath::Clamp(Tuning.CoverageSplineFeatherCm, MinRangeCm, MaxRangeCm);
+	const float FalloffRangeCm = FMath::Clamp(Tuning.CoverageEdgeFalloffCm, MinRangeCm, MaxRangeCm);
 
 	uint32 CoverageHash = GetTypeHash(MaskCenterCm);
 	CoverageHash = HashCombine(CoverageHash, GetTypeHash(MaskHalfExtentCm));
 	CoverageHash = HashCombine(CoverageHash, (uint32)Resolution);
+	CoverageHash = HashCombine(CoverageHash, GetTypeHash(RangeCm));
+	CoverageHash = HashCombine(CoverageHash, GetTypeHash(FeatherRangeCm));
+	CoverageHash = HashCombine(CoverageHash, GetTypeHash(FalloffRangeCm));
 	for (const FVector2f& Point : PolygonCm)
 	{
 		CoverageHash = HashCombine(CoverageHash, GetTypeHash(Point));
 	}
 	SplineMaskCenterCm = MaskCenterCm;
 	SplineMaskHalfExtentCm = MaskHalfExtentCm;
-	SplineMaskDistanceRangeCm = RangeCm;
+	SplineMaskFeatherRangeCm = FeatherRangeCm;
+	SplineMaskFalloffRangeCm = FalloffRangeCm;
 	if (CoverageHash == BakedCoverageHash && (SplineMaskTexture || bBakedCoverageIsEmpty))
 	{
 		return;
@@ -2158,13 +2174,13 @@ void UGridSampleGrassComponent::BakeOutlineMask()
 	BakedCoverageHash = CoverageHash;
 	bBakedCoverageIsEmpty = false;
 
-	TArray<uint8> Texels;
-	RasterizeSignedDistance(PolygonCm, MaskCenterCm, MaskHalfExtentCm, Resolution, RangeCm, Texels);
+	TArray<FColor> Texels;
+	RasterizeSignedDistance(PolygonCm, MaskCenterCm, MaskHalfExtentCm, Resolution, FVector4f(RangeCm, FeatherRangeCm, FalloffRangeCm, MinRangeCm), Texels);
 
 	int64 CoveredTexels = 0;
-	for (const uint8 Texel : Texels)
+	for (const FColor& Texel : Texels)
 	{
-		CoveredTexels += (Texel > 127) ? 1 : 0;
+		CoveredTexels += (Texel.A > 127) ? 1 : 0;
 	}
 	UE_LOGF(LogGridSampleGrass, Verbose, "Coverage bake: %d spline points, %.0f cm long, %dx%d mask over +/-(%.0f,%.0f) at (%.0f,%.0f), %.1f cm per texel -> %.1f%% inside",
 		PolygonCm.Num(), Length, Resolution, Resolution, MaskHalfExtentCm.X, MaskHalfExtentCm.Y,
@@ -2180,6 +2196,11 @@ void UGridSampleGrassComponent::BakeOutlineMask()
 		SplineMaskTexture = nullptr;
 		MarkRenderStateDirty();
 		return;
+	}
+
+	if (FMath::Max(Tuning.CoverageSplineFeatherCm, Tuning.CoverageEdgeFalloffCm) > MaxRangeCm)
+	{
+		UE_LOGF(LogGridSampleGrass, Warning, "Coverage feather or edge falloff is wider than %.0f cm (%.0f texels of the %dx%d mask) and is clamped to it.", MaxRangeCm, MaxRangeTexels, Resolution, Resolution);
 	}
 
 	// The plane rect is a separate hard clip, so an outline past it is cut by the rect instead.
@@ -2213,11 +2234,7 @@ void UGridSampleGrassComponent::BakeOutlineMask()
 			FByteBulkData& BulkData = PlatformData->Mips[0].BulkData;
 			if (void* Destination = BulkData.Lock(LOCK_READ_WRITE))
 			{
-				FColor* Pixels = (FColor*)Destination;
-				for (int32 Index = 0; Index < Texels.Num(); ++Index)
-				{
-					Pixels[Index] = FColor(Texels[Index], Texels[Index], Texels[Index], Texels[Index]);
-				}
+				FMemory::Memcpy(Destination, Texels.GetData(), Texels.Num() * sizeof(FColor));
 			}
 			BulkData.Unlock();
 		}

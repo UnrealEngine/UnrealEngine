@@ -37,7 +37,7 @@ float4 FrustumPlanes[4]; // Left, right, top, bottom.
 Texture2D<float4> SplineMask;
 SamplerState SplineMaskSampler;
 float4 SplineMaskTransform;
-float SplineFeatherScale;
+float3 SplineEdgeParams;
 float4 RingParams;
 float4 GeoParams;
 float4 CardDensityParams;
@@ -323,17 +323,24 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 		PassRate *= lerp(half(1.0), half(CardDensityParams.z), FarRamp);
 		ScaleBoost = half(CardRampParams.z) * NearRamp + half(CardRampParams.w) * FarRamp;
 	}
+	half EdgeScale = 1.0;
 	if ((BinParams.w & GRIDSAMPLEGRASS_FLAG_SPLINE_MASK) != 0u)
 	{
 		const float2 SplineUV = (WorldPosCm - SplineMaskTransform.xy) * SplineMaskTransform.zw + 0.5;
-		const float Inside = SplineMask.SampleLevel(SplineMaskSampler, SplineUV, 0).r - 0.5;
-		if (Inside <= 0.0)
+		// Reuse the root sample for both density feathering and clump size.
+		const float4 Inside = SplineMask.SampleLevel(SplineMaskSampler, SplineUV, 0) - 0.5;
+		if (Inside.w <= 0.0)
 		{
 			return;
 		}
-		if (SplineFeatherScale > 0.0)
+		if (SplineEdgeParams.x > 0.0)
 		{
-			PassRate *= half(saturate(Inside * SplineFeatherScale));
+			PassRate *= half(saturate(Inside.y * SplineEdgeParams.x));
+		}
+		if (SplineEdgeParams.y > 0.0)
+		{
+			// Ease into full size without a sudden change at either end of the band.
+			EdgeScale = half(lerp(SplineEdgeParams.z, 1.0, smoothstep(0.0, 1.0, Inside.z * SplineEdgeParams.y)));
 		}
 	}
 	if (GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 5u) >= float(PassRate))
@@ -353,7 +360,7 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	if (!bIsCardRing && (BinParams.w & GRIDSAMPLEGRASS_FLAG_DEFORMATION) != 0u)
 	{
 		const half4 Deformation = half4(DeformationTexture.Load(int3(Texel, 0)));
-		Bend = (Deformation.xy * half(2.0) - half(1.0)) * Deformation.z;
+		Bend = (Deformation.xy * half(2.0) - half(1.0)) * Deformation.z * EdgeScale;
 	}
 
 	const float ClipmapExtentCm = (float)GridRes * DistanceParams.x;
@@ -361,7 +368,7 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	const float2 PosNorm = (WorldPosCm - ClipmapOriginCm) / ClipmapExtentCm;
 
 	const float InvShrinkFade = bIsCardRing ? CardShapeParams.x : GeoParams.w;
-	const half Shrink = half(saturate((LastEnd + BoundaryJitterCm - Dist) * InvShrinkFade));
+	const half Shrink = half(saturate((LastEnd + BoundaryJitterCm - Dist) * InvShrinkFade)) * EdgeScale;
 
 	uint Bin;
 	half RotationNorm = half(GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 11u));

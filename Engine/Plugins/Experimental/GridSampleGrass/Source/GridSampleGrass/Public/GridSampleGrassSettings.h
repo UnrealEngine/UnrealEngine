@@ -588,6 +588,14 @@ struct FGridSampleGrassTuning
 	UPROPERTY(EditAnywhere, Category = "Placement", meta = (ClampMin = 0.0))
 	float CoverageSplineFeatherCm = 0.0f;
 
+	/** Distance inward from the outline where clumps reach full size. Uses each clump centre, 0 disables falloff. */
+	UPROPERTY(EditAnywhere, Category = "Placement", meta = (ClampMin = 0.0))
+	float CoverageEdgeFalloffCm = 0.0f;
+
+	/** Target clump size at the outline, 0.6 keeps 60% of its size. Height, width and bend grow smoothly to full size across the falloff. */
+	UPROPERTY(EditAnywhere, Category = "Placement", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	float CoverageEdgeTargetSize = 0.6f;
+
 	/** How closely the spline's curves are followed. Raise it if tight curves come out as flat corners. */
 	UPROPERTY(EditAnywhere, Category = "Placement", AdvancedDisplay, meta = (ClampMin = 1, ClampMax = 32))
 	int32 CoverageSplineSamplesPerSegment = 8;

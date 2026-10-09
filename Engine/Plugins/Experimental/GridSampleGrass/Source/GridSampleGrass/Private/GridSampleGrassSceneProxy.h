@@ -76,14 +76,13 @@ namespace GridSampleGrassExpansion
 		float ImpostorDensityScale = 0.4f;
 		/** Slots along one cell axis; the slot count per cell is its square, derived where it is dispatched. */
 		uint32 SlotsPerCellAxis = 4;
-		/** Signed-distance mask baked from the coverage spline. A hard boundary, not a density scale. */
+		/** Baked coverage distances for root clipping, density feathering and clump size. */
 		FRHITexture* SplineMask = nullptr;
-		/** World rect the spline mask covers (the outline's bounds), and the cm its encoding spans. */
+		/** Map world XY into the coverage mask. */
 		FVector2f SplineMaskCenterCm = FVector2f::ZeroVector;
 		FVector2f SplineMaskHalfExtentCm = FVector2f(1.0f, 1.0f);
-		float SplineMaskDistanceRangeCm = 1.0f;
-		/** Distance inside the outline over which grass fades in, 0 is a hard edge. */
-		float CoverageSplineFeatherCm = 0.0f;
+		/** X and Y decode feathering and falloff, Z is the target clump size. A zero decode disables that effect. */
+		FVector3f SplineEdgeParams = FVector3f(0.0f, 0.0f, 1.0f);
 		/** False when no interactor is present and the map has decayed, the bend fetch is then skipped. */
 		bool bUseDeformationMap = true;
 		bool bUseHeight = false;
@@ -498,7 +497,7 @@ private:
 	FTextureReferenceRHIRef SplineMaskTextureReference;
 	FVector2f SplineMaskCenterCm = FVector2f::ZeroVector;
 	FVector2f SplineMaskHalfExtentCm = FVector2f(1.0f, 1.0f);
-	float SplineMaskDistanceRangeCm = 1.0f;
+	FVector3f SplineEdgeParams = FVector3f(0.0f, 0.0f, 1.0f);
 	FGridSampleGrassGridmapState GridmapState;
 	TArray<FGridSampleGrassBinInfo> BinTable;
 	uint32 TotalInstanceCapacity = 0;

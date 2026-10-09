@@ -501,7 +501,15 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 		SplineMaskObject = SplineMask;
 		SplineMaskCenterCm = Component->GetSplineMaskCenterCm();
 		SplineMaskHalfExtentCm = Component->GetSplineMaskHalfExtentCm();
-		SplineMaskDistanceRangeCm = Component->GetSplineMaskDistanceRangeCm();
+		// Clamp fades to the distances stored in the mask, then keep only the shader scales.
+		const float FeatherRangeCm = FMath::Max(Component->GetSplineMaskFeatherRangeCm(), 1.0f);
+		const float FalloffRangeCm = FMath::Max(Component->GetSplineMaskFalloffRangeCm(), 1.0f);
+		const float FeatherCm = FMath::Min(Tuning.CoverageSplineFeatherCm, FeatherRangeCm);
+		const float FalloffCm = FMath::Min(Tuning.CoverageEdgeFalloffCm, FalloffRangeCm);
+		SplineEdgeParams = FVector3f(
+			FeatherCm > UE_SMALL_NUMBER ? 2.0f * FeatherRangeCm / FeatherCm : 0.0f,
+			FalloffCm > UE_SMALL_NUMBER ? 2.0f * FalloffRangeCm / FalloffCm : 0.0f,
+			FMath::Clamp(Tuning.CoverageEdgeTargetSize, 0.0f, 1.0f));
 	}
 	// Rings are sorted, so the first card ring starts the card band.
 	{
@@ -1304,8 +1312,7 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	ExpandConfig.SplineMask = SplineMaskTextureReference.GetReference();
 	ExpandConfig.SplineMaskCenterCm = SplineMaskCenterCm;
 	ExpandConfig.SplineMaskHalfExtentCm = SplineMaskHalfExtentCm;
-	ExpandConfig.SplineMaskDistanceRangeCm = SplineMaskDistanceRangeCm;
-	ExpandConfig.CoverageSplineFeatherCm = Config.Tuning.CoverageSplineFeatherCm;
+	ExpandConfig.SplineEdgeParams = SplineEdgeParams;
 	ExpandConfig.RingBoundaryJitterCm = Config.RingBoundaryJitterCm;
 	ExpandConfig.GeoHandoffStartFraction = Config.Tuning.Lod.GeoHandoffStartFraction;
 	// The fade thins geometry as cards take over, so with no card ring it would just delete far grass.
@@ -1906,10 +1913,7 @@ FOutputs AddExpansionPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef SeedTextur
 		// Half extent inverted here so the shader's mask UV is a multiply-add.
 		Parameters->SplineMaskTransform = FVector4f(Config.SplineMaskCenterCm.X, Config.SplineMaskCenterCm.Y,
 			0.5f / FMath::Max(Config.SplineMaskHalfExtentCm.X, UE_SMALL_NUMBER), 0.5f / FMath::Max(Config.SplineMaskHalfExtentCm.Y, UE_SMALL_NUMBER));
-		// The distance range and 1/feather were only ever used multiplied together.
-		Parameters->SplineFeatherScale = (Config.CoverageSplineFeatherCm > UE_SMALL_NUMBER)
-			? (2.0f * Config.SplineMaskDistanceRangeCm / Config.CoverageSplineFeatherCm)
-			: 0.0f;
+		Parameters->SplineEdgeParams = Config.SplineEdgeParams;
 
 		// Folded to what the shader consumes: reciprocals, not divides, and ring-relative fractions.
 		const float LastEndCm = (Config.NumTotalRings >= 4u) ? Config.RingEndsCm.W : ((Config.NumTotalRings == 3u) ? Config.RingEndsCm.Z : ((Config.NumTotalRings == 2u) ? Config.RingEndsCm.Y : Config.RingEndsCm.X));
