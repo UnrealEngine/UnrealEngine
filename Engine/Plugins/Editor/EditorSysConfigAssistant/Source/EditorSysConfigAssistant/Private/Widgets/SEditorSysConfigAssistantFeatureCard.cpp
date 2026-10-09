@@ -5,6 +5,7 @@
 #include "DataStorage/Features.h"
 #include "EditorSysConfigAssistantStyle.h"
 #include "HAL/PlatformProcess.h"
+#include "IDocumentation.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateTypes.h"
@@ -154,6 +155,7 @@ void SEditorSysConfigAssistantFeatureCard::Construct(const FArguments& InArgs)
 					.DecoratorStyleSet(&FAppStyle::Get())
 					.Text(this, &SEditorSysConfigAssistantFeatureCard::GetDisplayDescription)
 					+ SRichTextBlock::HyperlinkDecorator(TEXT("browser"), FSlateHyperlinkRun::FOnClick::CreateStatic(&SEditorSysConfigAssistantFeatureCard::HandleHyperlinkClicked))
+					+ SRichTextBlock::HyperlinkDecorator(TEXT("doc"), FSlateHyperlinkRun::FOnClick::CreateStatic(&SEditorSysConfigAssistantFeatureCard::HandleDocumentationLinkClicked))
 				]
 
 				+ SVerticalBox::Slot()
@@ -469,6 +471,16 @@ void SEditorSysConfigAssistantFeatureCard::HandleHyperlinkClicked(const FSlateHy
 	if (URL)
 	{
 		FPlatformProcess::LaunchURL(**URL, nullptr, nullptr);
+	}
+}
+
+void SEditorSysConfigAssistantFeatureCard::HandleDocumentationLinkClicked(const FSlateHyperlinkRun::FMetadata& Metadata)
+{
+	const FString* Link = Metadata.Find(TEXT("href"));
+	if (Link)
+	{
+		// Goes through IDocumentation, not LaunchURL, so that a configured redirect can send the link elsewhere.
+		IDocumentation::Get()->Open(*Link, FDocumentationSourceInfo(TEXT("sysconfig_card")));
 	}
 }
 

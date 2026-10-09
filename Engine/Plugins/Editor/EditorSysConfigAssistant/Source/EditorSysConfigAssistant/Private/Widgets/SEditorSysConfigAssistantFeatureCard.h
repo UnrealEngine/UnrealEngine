@@ -127,6 +127,9 @@ private:
 	/** Opens hyperlinks embedded in a feature description via <a id="browser" href="..."> markup. */
 	static void HandleHyperlinkClicked(const FSlateHyperlinkRun::FMetadata& Metadata);
 
+	/** Opens documentation links in a feature description via <a id="doc" href="..."> markup, where href is a page id. */
+	static void HandleDocumentationLinkClicked(const FSlateHyperlinkRun::FMetadata& Metadata);
+
 private:
 
 	/** The data storage row this card reads its display data from. */

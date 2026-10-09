@@ -24,6 +24,7 @@ public class EditorSysConfigAssistant : ModuleRules
 				"Analytics",
 				"AnalyticsET",
 				"CoreUObject",
+				"Documentation",
 				"EditorSubsystem",
 				"Engine",
 				"MainFrame",

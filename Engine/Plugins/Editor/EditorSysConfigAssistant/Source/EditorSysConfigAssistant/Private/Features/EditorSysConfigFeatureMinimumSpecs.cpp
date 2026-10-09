@@ -172,10 +172,11 @@ FText FEditorSysConfigFeatureMinimumSpecs::GetDisplayName() const
 
 FText FEditorSysConfigFeatureMinimumSpecs::GetDisplayDescription() const
 {
+	// Using a "doc" link so a redirect can point it to another specifications page
 	return LOCTEXT("DisplayDescription",
 		"Checks this machine against the hardware specifications recommended for developing with the Unreal Editor, "
 		"covering memory, video memory, CPU, and operating system. "
-		"<a id=\"browser\" href=\"https://dev.epicgames.com/documentation/en-us/unreal-engine/hardware-and-software-specifications-for-unreal-engine\">Learn more</>");
+		"<a id=\"doc\" href=\"hardware-and-software-specifications-for-unreal-engine\">Learn more</>");
 }
 
 FGuid FEditorSysConfigFeatureMinimumSpecs::GetVersion() const
