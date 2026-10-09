@@ -51,6 +51,12 @@ namespace HordeServer.Auditing
 			}
 		}
 
+		/// <summary>
+		/// Item queued for the background writer: a message to write, or a flush request to complete once every
+		/// item queued before it has been written.
+		/// </summary>
+		readonly record struct QueueItem(AuditLogMessage? Message, TaskCompletionSource? FlushEvent);
+
 		class AuditLogChannel : IAuditLogChannel<TSubject>
 		{
 			sealed class Scope : IDisposable
@@ -143,7 +149,7 @@ namespace HordeServer.Auditing
 				LogEvent logEvent = CreateEvent(logLevel, eventId, state, exception, formatter);
 				string data = logEvent.ToJson();
 				AuditLogMessage message = new AuditLogMessage(Subject, time, logLevel, data);
-				Outer._messageChannel.Writer.TryWrite(message);
+				Outer._messageChannel.Writer.TryWrite(new QueueItem(message, null));
 
 #pragma warning disable CA2254 // Template should be a static expression
 				using (IDisposable? _ = Outer._logger.BeginScope($"Subject: {{{Outer._subjectProperty}}}", Subject))
@@ -164,7 +170,7 @@ namespace HordeServer.Auditing
 		}
 
 		readonly IMongoCollection<AuditLogMessage> _messages;
-		readonly Channel<AuditLogMessage?> _messageChannel;
+		readonly Channel<QueueItem> _messageChannel;
 		readonly string _subjectProperty;
 		readonly ILogger _logger;
 		readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
@@ -172,7 +178,6 @@ namespace HordeServer.Auditing
 		readonly TimeSpan _shutdownTimeout;
 		readonly Func<CancellationToken, Task>? _writeMessagesOverride;
 
-		TaskCompletionSource? _flushEvent;
 		int _disposed;
 
 		public IAuditLogChannel<TSubject> this[TSubject subject] => new AuditLogChannel(this, subject);
@@ -194,7 +199,7 @@ namespace HordeServer.Auditing
 
 			_messages = mongoService.GetCollection<AuditLogMessage>(collectionName, indexes);
 
-			_messageChannel = Channel.CreateUnbounded<AuditLogMessage?>();
+			_messageChannel = Channel.CreateUnbounded<QueueItem>();
 			_subjectProperty = subjectProperty;
 			_logger = logger;
 			_shutdownTimeout = shutdownTimeout;
@@ -278,26 +283,44 @@ namespace HordeServer.Auditing
 			}
 		}
 
-		/// <summary>
-		/// Flush any pending messages to database
-		/// Exposed as internal for use in tests
-		/// </summary>
-		internal async Task<int> FlushMessagesInternalAsync(CancellationToken cancellationToken)
+		void DrainQueue(List<AuditLogMessage> newMessages, List<TaskCompletionSource> flushEvents)
 		{
-			List<AuditLogMessage> newMessages = new();
-			while (_messageChannel.Reader.TryRead(out AuditLogMessage? newMessage))
+			while (_messageChannel.Reader.TryRead(out QueueItem item))
 			{
-				if (newMessage != null)
+				if (item.Message != null)
 				{
-					newMessages.Add(newMessage);
+					newMessages.Add(item.Message);
+				}
+				if (item.FlushEvent != null)
+				{
+					flushEvents.Add(item.FlushEvent);
 				}
 			}
-			if (newMessages.Count > 0)
+		}
+
+		async Task WriteBatchAndCompleteFlushesAsync(List<AuditLogMessage> newMessages, List<TaskCompletionSource> flushEvents, CancellationToken cancellationToken)
+		{
+			try
 			{
-				await WriteBatchAsync(newMessages, cancellationToken);
+				if (newMessages.Count > 0)
+				{
+					await WriteBatchAsync(newMessages, cancellationToken);
+				}
+			}
+			catch (Exception ex)
+			{
+				// Fail the waiting flushes rather than leaving them blocked on a writer that has stopped
+				foreach (TaskCompletionSource flushEvent in flushEvents)
+				{
+					flushEvent.TrySetException(ex);
+				}
+				throw;
 			}
 
-			return newMessages.Count;
+			foreach (TaskCompletionSource flushEvent in flushEvents)
+			{
+				flushEvent.TrySetResult();
+			}
 		}
 
 		async Task WriteBatchAsync(List<AuditLogMessage> newMessages, CancellationToken cancellationToken)
@@ -314,38 +337,40 @@ namespace HordeServer.Auditing
 
 		async Task WriteMessagesAsync(CancellationToken cancellationToken)
 		{
-			while (await _messageChannel.Reader.WaitToReadAsync(cancellationToken))
+			try
 			{
-				TaskCompletionSource? flushEvent = Interlocked.Exchange(ref _flushEvent, null);
-
-				List<AuditLogMessage> newMessages = new();
-				while (_messageChannel.Reader.TryRead(out AuditLogMessage? newMessage))
+				while (await _messageChannel.Reader.WaitToReadAsync(cancellationToken))
 				{
-					if (newMessage != null)
-					{
-						newMessages.Add(newMessage);
-					}
+					List<AuditLogMessage> newMessages = new();
+					List<TaskCompletionSource> flushEvents = new();
+					DrainQueue(newMessages, flushEvents);
+					await WriteBatchAndCompleteFlushesAsync(newMessages, flushEvents, cancellationToken);
 				}
-				if (newMessages.Count > 0)
+			}
+			catch (Exception ex)
+			{
+				// Nothing will read the queue once the writer stops. Close it first so later flushes fail instead of
+				// queueing, then fail the flushes that were queued behind the failed batch.
+				_messageChannel.Writer.TryComplete(ex);
+				List<AuditLogMessage> unwrittenMessages = new();
+				List<TaskCompletionSource> pendingFlushEvents = new();
+				DrainQueue(unwrittenMessages, pendingFlushEvents);
+				foreach (TaskCompletionSource flushEvent in pendingFlushEvents)
 				{
-					await WriteBatchAsync(newMessages, cancellationToken);
+					flushEvent.TrySetException(ex);
 				}
-
-				flushEvent?.TrySetResult();
+				throw;
 			}
 		}
 
 		public async Task FlushAsync(CancellationToken cancellationToken)
 		{
-			// Get the existing task completion source, or create a new one
-			TaskCompletionSource newTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			TaskCompletionSource? tcs = Interlocked.CompareExchange(ref _flushEvent, newTcs, null) ?? newTcs;
-
-			// Force the background task to run once 
-			await _messageChannel.Writer.WriteAsync(null, cancellationToken);
-
-			// Wait for the event to trigger
-			await tcs.Task.WaitAsync(cancellationToken);
+			// The flush request travels through the queue behind every message logged before this call, so the
+			// writer completes it only once those messages are written. A separate shared completion source could
+			// be claimed by a batch that had already drained this request's wake-up, leaving it pending forever.
+			TaskCompletionSource flushEvent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			await _messageChannel.Writer.WriteAsync(new QueueItem(null, flushEvent), cancellationToken);
+			await flushEvent.Task.WaitAsync(cancellationToken);
 		}
 
 		async IAsyncEnumerable<IAuditLogMessage<TSubject>> FindAsync(TSubject subject, DateTime? minTime = null, DateTime? maxTime = null, int? index = null, int? count = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)

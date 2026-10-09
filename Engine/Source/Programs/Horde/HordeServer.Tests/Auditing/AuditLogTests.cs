@@ -2,7 +2,9 @@
 
 using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using HordeServer.Auditing;
 using HordeServer.Server;
@@ -84,6 +86,56 @@ public class AuditLogTests
 
 		InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () => await auditLog.DisposeAsync());
 		Assert.AreSame(expectedException, exception);
+	}
+
+	[TestMethod]
+	public async Task FlushAsyncFailsWhenWriterFailsAsync()
+	{
+		InvalidOperationException expectedException = new("Write failed");
+		TaskCompletionSource writeStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource releaseWrite = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		await using AuditLog<int> auditLog = CreateAuditLog(TimeSpan.FromSeconds(1.0), async _ =>
+		{
+			writeStarted.TrySetResult();
+			await releaseWrite.Task;
+			throw expectedException;
+		});
+
+		auditLog[123].LogInformation("Failing audit message");
+		await writeStarted.Task.WaitAsync(TimeSpan.FromSeconds(2.0));
+
+		// Queued while the batch is being written, so it is not part of the batch that fails
+		Task flushTask = auditLog.FlushAsync(CancellationToken.None);
+		releaseWrite.TrySetResult();
+
+		InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () => await flushTask.WaitAsync(TimeSpan.FromSeconds(2.0)));
+		Assert.AreSame(expectedException, exception);
+
+		// Once the writer has stopped, later flushes fail instead of waiting on a queue nothing reads
+		ChannelClosedException closedException = await Assert.ThrowsExactlyAsync<ChannelClosedException>(async () => await auditLog.FlushAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2.0)));
+		Assert.AreSame(expectedException, closedException.InnerException);
+
+		await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () => await auditLog.DisposeAsync());
+	}
+
+	[TestMethod]
+	public async Task FlushAsyncCompletesWhileWriterIsDrainingAsync()
+	{
+		// Flushing straight after logging races the writer's drain of the queue; a flush whose wake-up was drained
+		// by a batch that had already claimed the pending completion source used to wait forever. The interleaving
+		// cannot be forced, so this is a stress test. The race needs the writer and the flushing thread running at the
+		// same time, so there is one worker per core, and small machines run more flushes per worker to compensate.
+		int workers = Environment.ProcessorCount;
+		int iterations = Math.Max(2000, 128000 / workers);
+		await Parallel.ForEachAsync(Enumerable.Range(0, workers), new ParallelOptions { MaxDegreeOfParallelism = workers }, async (worker, cancellationToken) =>
+		{
+			await using AuditLog<int> auditLog = CreateAuditLog(TimeSpan.FromSeconds(5.0), _ => Task.CompletedTask);
+			for (int idx = 0; idx < iterations; idx++)
+			{
+				auditLog[worker].LogInformation("Audit message {Index}", idx);
+				await auditLog.FlushAsync(cancellationToken).WaitAsync(TimeSpan.FromSeconds(5.0), cancellationToken);
+			}
+		});
 	}
 
 	private static AuditLog<int> CreateAuditLog(TimeSpan shutdownTimeout, Func<CancellationToken, Task> writeMessagesAsync)
