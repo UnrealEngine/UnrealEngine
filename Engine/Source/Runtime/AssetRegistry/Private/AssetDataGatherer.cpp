@@ -5207,39 +5207,64 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 			return LocalResultsByDirectory[CachedDirectoryIndex].Value;
 		};
 
+		// Directories are looked up by FName where possible; converting names to directory strings and hashing them
+		// for every result dominated this loop. The dependency results of a package go to the directory of its assets.
+		TMap<FName, int32> DirectoryIndexByPackagePath;
+		TMap<FName, int32> DirectoryIndexByPackageName;
 		FName CachedAssetDir;
-		auto FindOrAddAssetDirResults = [&KeyBuilder, &CachedAssetDir, &CachedDirectoryIndex, &FindOrAddDirResults, &LocalResultsByDirectory](FName PackagePath)
+		auto FindOrAddAssetDirResults = [&KeyBuilder, &CachedAssetDir, &CachedDirectory, &CachedDirectoryIndex, &FindOrAddDirResults, &LocalResultsByDirectory,
+			&DirectoryIndexByPackagePath, &DirectoryIndexByPackageName](const FAssetData& AssetData)
 			-> UE::AssetDataGather::FDirectoryResults&
 		{
-			if (CachedDirectoryIndex != INDEX_NONE && PackagePath == CachedAssetDir)
+			const FName PackagePath = AssetData.PackagePath;
+			if (CachedDirectoryIndex == INDEX_NONE || PackagePath != CachedAssetDir)
 			{
-				return LocalResultsByDirectory[CachedDirectoryIndex].Value;
-
+				int32* DirectoryIndex = DirectoryIndexByPackagePath.Find(PackagePath);
+				if (DirectoryIndex)
+				{
+					// FindOrAddDirResults's cached string no longer matches CachedDirectoryIndex
+					CachedDirectoryIndex = *DirectoryIndex;
+					CachedDirectory.Reset();
+				}
+				else
+				{
+					KeyBuilder.Reset();
+					PackagePath.AppendString(KeyBuilder);
+					FindOrAddDirResults(KeyBuilder.ToView());
+					DirectoryIndexByPackagePath.Add(PackagePath, CachedDirectoryIndex);
+				}
+				CachedAssetDir = PackagePath;
+			}
+			DirectoryIndexByPackageName.Add(AssetData.PackageName, CachedDirectoryIndex);
+			return LocalResultsByDirectory[CachedDirectoryIndex].Value;
+		};
+		auto FindOrAddDependencyDirResults = [&KeyBuilder, &FindOrAddDirResults, &LocalResultsByDirectory,
+			&DirectoryIndexByPackageName](FName PackageName)
+			-> UE::AssetDataGather::FDirectoryResults&
+		{
+			if (const int32* DirectoryIndex = DirectoryIndexByPackageName.Find(PackageName))
+			{
+				return LocalResultsByDirectory[*DirectoryIndex].Value;
 			}
 			KeyBuilder.Reset();
-			PackagePath.AppendString(KeyBuilder);
-			CachedAssetDir = PackagePath;
-			return FindOrAddDirResults(KeyBuilder.ToView());
+			PackageName.AppendString(KeyBuilder);
+			return FindOrAddDirResults(FPathViews::GetPath(KeyBuilder.ToView()));
 		};
 		for (TUniquePtr<FAssetData>& AssetData : LocalAssetResults)
 		{
-			FindOrAddAssetDirResults(AssetData->PackagePath).AssetResults.Add(MoveTemp(AssetData));
+			FindOrAddAssetDirResults(*AssetData).AssetResults.Add(MoveTemp(AssetData));
 		}
 		for (TUniquePtr<FAssetData>& AssetData : LocalAssetResultsForGameThread) //-V1078
 		{
-			FindOrAddAssetDirResults(AssetData->PackagePath).AssetResultsForGameThread.Add(MoveTemp(AssetData));
+			FindOrAddAssetDirResults(*AssetData).AssetResultsForGameThread.Add(MoveTemp(AssetData));
 		}
 		for (FPackageDependencyData& DependencyData : LocalDependencyResults)
 		{
-			KeyBuilder.Reset();
-			DependencyData.PackageName.AppendString(KeyBuilder);
-			FindOrAddDirResults(FPathViews::GetPath(KeyBuilder.ToView())).DependencyResults.Add(MoveTemp(DependencyData));
+			FindOrAddDependencyDirResults(DependencyData.PackageName).DependencyResults.Add(MoveTemp(DependencyData));
 		}
 		for (FPackageDependencyData& DependencyData : LocalDependencyResultsForGameThread) //-V1078
 		{
-			KeyBuilder.Reset();
-			DependencyData.PackageName.AppendString(KeyBuilder);
-			FindOrAddDirResults(FPathViews::GetPath(KeyBuilder.ToView())).DependencyResultsForGameThread.Add(MoveTemp(DependencyData));
+			FindOrAddDependencyDirResults(DependencyData.PackageName).DependencyResultsForGameThread.Add(MoveTemp(DependencyData));
 		}
 	}
 
