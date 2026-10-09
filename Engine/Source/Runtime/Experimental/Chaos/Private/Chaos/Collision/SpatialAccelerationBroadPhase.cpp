@@ -30,6 +30,7 @@ namespace Chaos
 		}
 
 		bNeedsResim = ResimCache && ResimCache->IsResimming();
+		bSingleWorker = bSingleWorkerPhysics;
 
 		// Reset stats
 		NumBroadPhasePairs = 0;
@@ -65,11 +66,11 @@ namespace Chaos
 
 			const int32 NumContextTask = PendingTasks.Num();
 			check(NumContextTask <= NumActiveBroadphaseContexts);
-			// If bSingleWorkerPhysics is true, NumActiveBroadphaseContexts shouldn't bigger than 1
-			check(!bSingleWorkerPhysics || NumActiveBroadphaseContexts <= 1);
-			// If bSingleWorkerPhysics is true, PendingTasks should be empty
-			check(!bSingleWorkerPhysics || PendingTasks.IsEmpty());
-			if (bSingleWorkerPhysics)
+			// If bSingleWorker is true, NumActiveBroadphaseContexts shouldn't bigger than 1
+			check(!bSingleWorker || NumActiveBroadphaseContexts <= 1);
+			// If bSingleWorker is true, PendingTasks should be empty
+			check(!bSingleWorker || PendingTasks.IsEmpty());
+			if (bSingleWorker)
 			{
 				AssignMidPhases(BroadphaseContexts[0]);
 			}
@@ -110,9 +111,9 @@ namespace Chaos
 		PendingTasks.Reset();
 		ContextsWithConstraints.Reset();
 		check(NumContextTask <= NumActiveBroadphaseContexts);
-		// If bSingleWorkerPhysics is true NumActiveBroadphaseContexts should be equal to 1
-		check(!bSingleWorkerPhysics || NumActiveBroadphaseContexts == 1);
-		if (bSingleWorkerPhysics)
+		// If bSingleWorker is true NumActiveBroadphaseContexts should be equal to 1
+		check(!bSingleWorker || NumActiveBroadphaseContexts == 1);
+		if (bSingleWorker)
 		{
 			ProcessMidPhases(Dt, BroadphaseContexts[0]);
 		}

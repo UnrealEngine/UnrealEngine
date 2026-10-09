@@ -327,6 +327,7 @@ namespace Chaos
 			, SpatialAcceleration(nullptr)
 			, NumActiveBroadphaseContexts(0)
 			, bNeedsResim(false)
+			, bSingleWorker(false)
 		{
 		}
 
@@ -367,7 +368,7 @@ namespace Chaos
 					ensureMsgf(NumRemoved == 0, TEXT("Removed %d null constraint(s) from NewActiveConstraints"), NumRemoved);
 				};
 
-			if (bSingleWorkerPhysics)
+			if (bSingleWorker)
 			{
 				RemoveNullConstraints(BroadphaseContexts[0].CollisionContext.Allocator->NewActiveConstraints);
 				if (bIsDeterministic)
@@ -556,7 +557,7 @@ namespace Chaos
 			}
 
 			// The number of contexts that may have new overlaps in them
-			NumActiveBroadphaseContexts = bSingleWorkerPhysics ? 1 : FMath::Max(FMath::Min(Chaos::CVars::NumWorkerCollisionFactor * FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers), 1);
+			NumActiveBroadphaseContexts = bSingleWorker ? 1 : FMath::Max(FMath::Min(Chaos::CVars::NumWorkerCollisionFactor * FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers), 1);
 
 			BroadphaseContexts.SetNum(NumActiveBroadphaseContexts);
 			Allocator->SetMaxContexts(NumActiveBroadphaseContexts);
@@ -593,7 +594,7 @@ namespace Chaos
 					};
 					using LambdaType = decltype(ReturnHandle);
 					const int32 NumHandles = CurHandlesArray->Num();
-					if (bSingleWorkerPhysics)
+					if (bSingleWorker)
 					{
 						ProduceParticleOverlapsSingleThreaded<bOnlyRigid, SpatialAccelerationType, THandle, LambdaType>(ContextIndex, NumHandles, InSpatialAcceleration, Dt, ReturnHandle);
 					}
@@ -606,7 +607,7 @@ namespace Chaos
 				{
 					auto ReturnHandle = [Soa](int32 Index) { return THandleBase(Soa, Index); };
 					using LambdaType = decltype(ReturnHandle);
-					if (bSingleWorkerPhysics)
+					if (bSingleWorker)
 					{
 						ProduceParticleOverlapsSingleThreaded<bOnlyRigid, SpatialAccelerationType, THandle, LambdaType>(ContextIndex, NumParticles, InSpatialAcceleration, Dt, ReturnHandle);
 					}
@@ -831,6 +832,10 @@ namespace Chaos
 		FIgnoreCollisionManager IgnoreCollisionManager;
 		int32 NumActiveBroadphaseContexts;
 		bool bNeedsResim;
+
+		// bSingleWorkerPhysics latched at the start of ProduceOverlaps. The CVar can change on the game thread during a
+		// step, and the overlap, midphase and gather stages must all take the same inline or task path.
+		bool bSingleWorker;
 
 		int32 NumBroadPhasePairs;
 		int32 NumMidPhases;
