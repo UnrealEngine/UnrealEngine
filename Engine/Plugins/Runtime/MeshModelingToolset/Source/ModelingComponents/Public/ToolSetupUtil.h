@@ -85,6 +85,23 @@ namespace ToolSetupUtil
 	 */
 	MODELINGCOMPONENTS_API UMaterialInstanceDynamic* GetDefaultBrushAlphaMaterial(UInteractiveToolManager* ToolManager);
 
+	/**
+	 * Get a Material for surface-conforming brush ring indicators, intended to be used as a mesh component
+	 * Overlay Material on the mesh being sculpted: draws the brush radius and falloff rings where the brush
+	 * region boundary intersects the rendered surface, with screen-space-constant line width.
+	 * Material Parameters:
+	 *  "BrushCenter" - world-space brush center (sphere region) / axis origin (cylinder region)
+	 *  "BrushAxis" - world-space cylinder axis direction (unused for sphere region)
+	 *  "BrushRadius" - world-space brush radius
+	 *  "FalloffFraction" - falloff ring radius as fraction of BrushRadius (1 = coincident with radius ring)
+	 *  "RegionType" - 0 = sphere region, 1 = cylinder region
+	 *  "CapDistance" - cylinder region only: distance back along BrushAxis from BrushCenter to a cap plane
+	 *   that clips the region (large value = effectively uncapped)
+	 *  "RingPixelWidth" - approximate screen-space ring width in pixels
+	 *  "LineColor" - ring color
+	 */
+	MODELINGCOMPONENTS_API UMaterialInstanceDynamic* GetDefaultBrushRingOverlayMaterial(UInteractiveToolManager* ToolManager);
+
 
 
 	/**

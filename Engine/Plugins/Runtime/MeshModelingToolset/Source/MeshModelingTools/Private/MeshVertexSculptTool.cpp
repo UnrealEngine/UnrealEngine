@@ -488,6 +488,8 @@ FString UMeshVertexSculptTool::GetPropertyCacheIdentifier() const
 
 void UMeshVertexSculptTool::Shutdown(EToolShutdownType ShutdownType)
 {
+	RingOverlayIndicator.Shutdown();
+
 	if (OctreeGeometry)
 	{
 		OctreeGeometry->Disconnect();
@@ -500,6 +502,14 @@ void UMeshVertexSculptTool::Shutdown(EToolShutdownType ShutdownType)
 	}
 
 	SculptProperties->SaveProperties(this, GetPropertyCacheIdentifier());
+
+	// persist config-backed user preferences across editor sessions (the SaveProperties cache is transient)
+	UVertexBrushSculptProperties* SculptPropertiesCDO = GetMutableDefault<UVertexBrushSculptProperties>(SculptProperties->GetClass());
+	if (SculptPropertiesCDO->bProjectIndicatorOnSurface != SculptProperties->bProjectIndicatorOnSurface)
+	{
+		SculptPropertiesCDO->bProjectIndicatorOnSurface = SculptProperties->bProjectIndicatorOnSurface;
+		SculptPropertiesCDO->SaveConfig();
+	}
 	AlphaProperties->SaveProperties(this, GetPropertyCacheIdentifier());
 	SymmetryProperties->SaveProperties(this, GetPropertyCacheIdentifier());
 
@@ -1437,6 +1447,75 @@ void UMeshVertexSculptTool::Render(IToolsContextRenderAPI* RenderAPI)
 		Visualizer.DrawPoint(MirrorPoint, FLinearColor(1.0f, 0.1f, 0.1f, 1), 5.0f, false);
 		Visualizer.EndFrame();
 	}
+
+	// while the surface-conforming ring overlay is active, the flat indicator lines are suppressed; still draw the normal direction line, matching UBrushStampIndicator::Render
+	if (RingOverlayIndicator.IsActive() && GetIndicatorVisibility() && BrushIndicator->bDrawSecondaryLines)
+	{
+		FToolDataVisualizer Visualizer;
+		Visualizer.BeginFrame(RenderAPI);
+		const float NormalScale = BrushIndicator->bScaleNormalByStrength ? BrushIndicator->BrushStrength : 1.0f;
+		const FVector3d Origin = HoverStamp.WorldFrame.Origin;
+		Visualizer.DrawLine(Origin, Origin + GetCurrentBrushRadius() * NormalScale * HoverStamp.WorldFrame.Z(),
+			BrushIndicator->SecondaryLineColor, BrushIndicator->SecondaryLineThickness, BrushIndicator->bDepthTested);
+		Visualizer.EndFrame();
+	}
+}
+
+
+void UMeshVertexSculptTool::UpdateProjectedBrushIndicator()
+{
+	const TUniquePtr<FMeshSculptBrushOp>& ActiveBrushOp = GetActiveBrushOp();
+	const bool bWantOverlay = SculptProperties->bProjectIndicatorOnSurface && GetIndicatorVisibility() && ActiveBrushOp.IsValid();
+
+	if (!bWantOverlay)
+	{
+		RingOverlayIndicator.SetInactive();
+		BrushIndicator->bDrawIndicatorLines = true;
+		return;
+	}
+
+	if (!RingOverlayIndicator.SetActive(DynamicMeshComponent, GetToolManager()))
+	{
+		// material asset unavailable; fall back to the flat indicator
+		BrushIndicator->bDrawIndicatorLines = true;
+		return;
+	}
+	BrushIndicator->bDrawIndicatorLines = false;
+	RingOverlayIndicator.SetLineColor(BrushIndicator->LineColor);
+
+	// push the brush region description to the ring material
+	const FFrame3d& Frame = HoverStamp.WorldFrame;
+	const FMeshSculptBrushOp::EBrushRegionType RegionType = ActiveBrushOp->GetBrushRegionType();
+	const bool bCylinderRegion = (RegionType == FMeshSculptBrushOp::EBrushRegionType::InfiniteCylinder ||
+		RegionType == FMeshSculptBrushOp::EBrushRegionType::CylinderOnSphere);
+
+	FVector3d Axis = Frame.Z();
+	double CapDistance = -1.0;		// uncapped
+	if (RegionType == FMeshSculptBrushOp::EBrushRegionType::CylinderOnSphere)
+	{
+		// A CylinderOnSphere region starts at the work-plane sphere center and extends outward through the
+		// brush position, so cap the overlay cylinder at the sphere center. The outward extent is deliberately
+		// left unbounded, matching the brush intent; ComputeVertexAndTriangleROI's finite cylinder height is
+		// its own approximation of "extends infinitely outward" (see the comment there).
+		const FVector3d SphereCenter = GizmoProperties ?
+			FVector3d(GizmoProperties->Position) : CurTargetTransform.TransformPosition(FVector3d::Zero());
+		FVector3d ToBrush = Frame.Origin - SphereCenter;
+		const double DistanceToBrush = ToBrush.Length();
+		if (!ToBrush.Normalize())
+		{
+			// degenerate case, brush at the sphere center: match ComputeVertexAndTriangleROI's local +Z fallback
+			ToBrush = CurTargetTransform.TransformVector(FVector3d::UnitZ());
+			if (!ToBrush.Normalize())
+			{
+				ToBrush = FVector3d::UnitZ();
+			}
+		}
+		Axis = ToBrush;
+		CapDistance = DistanceToBrush;
+	}
+
+	RingOverlayIndicator.UpdateBrush(Frame.Origin, Axis, GetCurrentBrushRadius(),
+		1.0 - GetCurrentBrushFalloff(), bCylinderRegion, CapDistance);
 }
 
 
@@ -1683,6 +1762,8 @@ void UMeshVertexSculptTool::OnTick(float DeltaTime)
 		}
 	}
 
+	// after stamp processing, so the projected indicator reflects this frame's sculpt result
+	UpdateProjectedBrushIndicator();
 }
 
 

@@ -12,6 +12,7 @@
 #include "DynamicMesh/MeshNormals.h"
 #include "BaseTools/BaseBrushTool.h"
 #include "BaseTools/MeshSurfacePointMeshEditingTool.h"
+#include "Drawing/BrushRingOverlayIndicator.h"
 #include "ModelingToolExternalMeshUpdateAPI.h"
 #include "TransformTypes.h"
 #include "Sculpting/MeshSculptToolBase.h"
@@ -138,7 +139,7 @@ enum class EMeshVertexSculptBrushFilterType : uint8
 
 
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, Config = EditorPerProjectUserSettings)
 class UVertexBrushSculptProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
@@ -172,6 +173,12 @@ public:
 	/** Scale the rendered opacity of the on-surface brush stamp indicator */
 	UPROPERTY(EditAnywhere, Category = Sculpting, AdvancedDisplay, meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float StampOpacity = 1.0f;
+
+	/** Draw the brush radius and falloff indicators as the intersection of the brush region with the sculpted surface, instead of as flat circles in the brush plane */
+	// A global preference shared by all tools using this property set: TransientToolProperty excludes it
+	//  from the per-tool session cache in editor builds, so every tool reads the (config-backed) class default on Setup
+	UPROPERTY(EditAnywhere, Config, Category = Sculpting, AdvancedDisplay, meta = (DisplayName = "Show Brush on Surface", TransientToolProperty))
+	bool bProjectIndicatorOnSurface = false;
 
 	UPROPERTY()
 	bool bCanFreezeTarget = false;
@@ -521,6 +528,10 @@ protected:
 private:
 	// Assumes that brush is currently aligned to hit normal
 	UE_API void RealignBrush(FMeshSculptBrushOp::EStampAlignmentType AlignmentType);
+
+	// Surface-conforming brush indicator, visible when SculptProperties->bProjectIndicatorOnSurface is enabled
+	void UpdateProjectedBrushIndicator();
+	UE::Geometry::FBrushRingOverlayIndicator RingOverlayIndicator;
 
 	// internal implementation of OnDynamicMeshComponentChanged, exposing option to update component rendering as well
 	void OnDynamicMeshComponentChanged_Internal(UDynamicMeshComponent* Component, const FMeshRegionChangeBase* Change, bool bRevert, bool bUpdateRender = false);

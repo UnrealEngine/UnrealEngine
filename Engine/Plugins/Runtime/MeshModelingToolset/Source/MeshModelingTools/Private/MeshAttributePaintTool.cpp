@@ -5,6 +5,8 @@
 #include "Materials/Material.h"
 #include "InteractiveToolManager.h"
 #include "ToolBuilderUtil.h"
+#include "ToolDataVisualizer.h"
+#include "BaseGizmos/BrushStampIndicator.h"
 #include "Drawing/MeshDebugDrawing.h"
 #include "ToolSetupUtil.h"
 #include "Selection/StoredMeshSelectionUtil.h" // GetCurrentGeometrySelectionForTarget
@@ -517,6 +519,63 @@ void UMeshAttributePaintTool::OnTick(float DeltaTime)
 		UpdateVisibleAttribute();
 		bVisibleAttributeValid = true;
 	}
+
+	// after stamp processing, so the projected indicator reflects this frame's paint result
+	UpdateProjectedBrushIndicator();
+}
+
+
+void UMeshAttributePaintTool::Render(IToolsContextRenderAPI* RenderAPI)
+{
+	Super::Render(RenderAPI);
+
+	// while the surface-conforming ring overlay is active, the flat indicator lines are suppressed; still
+	//  draw the normal direction line, matching UBrushStampIndicator::Render
+	if (RingOverlayIndicator.IsActive() && BrushStampIndicator && BrushStampIndicator->bVisible && BrushStampIndicator->bDrawSecondaryLines)
+	{
+		FToolDataVisualizer Visualizer;
+		Visualizer.BeginFrame(RenderAPI);
+		const float NormalScale = BrushStampIndicator->bScaleNormalByStrength ? BrushStampIndicator->BrushStrength : 1.0f;
+		const FVector3d Origin = LastBrushStamp.WorldPosition;
+		Visualizer.DrawLine(Origin, Origin + BrushStampIndicator->BrushRadius * NormalScale * FVector3d(LastBrushStamp.WorldNormal),
+			BrushStampIndicator->SecondaryLineColor, BrushStampIndicator->SecondaryLineThickness, BrushStampIndicator->bDepthTested);
+		Visualizer.EndFrame();
+	}
+}
+
+
+void UMeshAttributePaintTool::UpdateProjectedBrushIndicator()
+{
+	// the base class treats BrushStampIndicator as optional (null until Setup / after shutdown)
+	if (BrushStampIndicator == nullptr)
+	{
+		RingOverlayIndicator.SetInactive();
+		return;
+	}
+
+	const bool bWantOverlay = ViewProperties->bProjectIndicatorOnSurface && BrushStampIndicator->bVisible;
+
+	if (!bWantOverlay)
+	{
+		RingOverlayIndicator.SetInactive();
+		BrushStampIndicator->bDrawIndicatorLines = true;
+		return;
+	}
+
+	UMeshComponent* PaintedComponent = Cast<UMeshComponent>(PreviewMesh->GetRootComponent());
+	if (!RingOverlayIndicator.SetActive(PaintedComponent, GetToolManager()))
+	{
+		// material asset unavailable; fall back to the flat indicator
+		BrushStampIndicator->bDrawIndicatorLines = true;
+		return;
+	}
+	BrushStampIndicator->bDrawIndicatorLines = false;
+	RingOverlayIndicator.SetLineColor(BrushStampIndicator->LineColor);
+
+	// note: FalloffFraction matches this tool family's flat falloff circle (BrushFalloffAmount directly,
+	//  not the sculpt-family 1-falloff mapping), so toggling the option never moves the rings
+	RingOverlayIndicator.UpdateBrush(LastBrushStamp.WorldPosition, LastBrushStamp.WorldNormal,
+		BrushProperties->BrushRadius, BrushProperties->BrushFalloffAmount, /*bCylinderRegion*/ false);
 }
 
 
@@ -1054,10 +1113,21 @@ void UMeshAttributePaintTool::UpdateSelectedAttribute(int32 NewSelectedIndex)
 
 void UMeshAttributePaintTool::OnShutdown(EToolShutdownType ShutdownType)
 {
+	RingOverlayIndicator.Shutdown();
+
 	const FString PropertyCacheId = GetPropertyCacheIdentifier();
 	BrushProperties->SaveProperties(this, PropertyCacheId);
 	BrushActionProps->SaveProperties(this, PropertyCacheId);
 	ViewProperties->SaveProperties(this, PropertyCacheId);
+
+	// persist config-backed user preferences across editor sessions (the SaveProperties cache is transient)
+	UMeshAttributePaintToolVisualizationProperties* ViewPropertiesCDO =
+		GetMutableDefault<UMeshAttributePaintToolVisualizationProperties>(ViewProperties->GetClass());
+	if (ViewPropertiesCDO->bProjectIndicatorOnSurface != ViewProperties->bProjectIndicatorOnSurface)
+	{
+		ViewPropertiesCDO->bProjectIndicatorOnSurface = ViewProperties->bProjectIndicatorOnSurface;
+		ViewPropertiesCDO->SaveConfig();
+	}
 
 	StoreCurrentAttribute();
 

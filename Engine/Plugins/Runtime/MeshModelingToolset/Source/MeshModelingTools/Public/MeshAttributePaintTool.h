@@ -5,6 +5,7 @@
 #include "DynamicMeshBrushTool.h"
 #include "BaseTools/MeshSurfacePointMeshEditingTool.h"
 #include "Changes/ValueWatcher.h"
+#include "Drawing/BrushRingOverlayIndicator.h"
 #include "Changes/IndexedAttributeChange.h"
 #include "DynamicMesh/DynamicVerticesOctree3.h"
 #include "MeshDescription.h"
@@ -157,7 +158,7 @@ public:
 };
 
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, Config = EditorPerProjectUserSettings)
 class UMeshAttributePaintToolVisualizationProperties : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
@@ -168,6 +169,12 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = Rendering, meta = (EditCondition ="MaterialMode==EMeshAttributePaintMaterialMode::Shaded"))
 	bool bFlatShading = true;
+
+	/** Draw the brush radius and falloff indicators as the intersection of the brush sphere with the painted surface, instead of as flat circles in the brush plane */
+	// A global preference shared by all tools using this property set: TransientToolProperty excludes it
+	//  from the per-tool session cache in editor builds, so every tool reads the (config-backed) class default on Setup
+	UPROPERTY(EditAnywhere, Config, Category = Rendering, meta = (DisplayName = "Show Brush on Surface", TransientToolProperty))
+	bool bProjectIndicatorOnSurface = false;
 };
 
 
@@ -263,6 +270,7 @@ public:
 
 	UE_API virtual void Setup() override;
 	UE_API virtual void OnTick(float DeltaTime) override;
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
@@ -401,6 +409,10 @@ private:
 
 	void UpdateMaterialMode(EMeshAttributePaintMaterialMode MaterialMode);
 	void UpdateFlatShadingSetting(bool bNewValue);
+
+	// Surface-conforming brush indicator, visible when ViewProperties->bProjectIndicatorOnSurface is enabled
+	void UpdateProjectedBrushIndicator();
+	UE::Geometry::FBrushRingOverlayIndicator RingOverlayIndicator;
 
 	bool IsTriangleBackFacing(int32 TriangleID, const FDynamicMesh3* QueryMesh) const;
 };
