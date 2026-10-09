@@ -141,7 +141,7 @@ namespace FPCGEditor_private
 
 	const FName AllRestrictedPanels[] =
 	{
-		PCGEditorTabs::CodeEditorID,
+		PCGEditorTabs::DeterminismID,
 	};
 
 	constexpr int32 DefaultFixedNodeWidth = 250;
@@ -3975,6 +3975,7 @@ TSharedRef<SPCGEditorGraphDeterminismListView> FPCGEditor::GetOrCreateDeterminis
 TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateProfilingTabFactory()
 {
 	FPCGGenericTabFactoryParams Params(PCGEditorTabs::ProfilingID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateProfilingWidget(); });
+	Params.ReadOnlyBehavior = ETabReadOnlyBehavior::Custom;
 	Params.Label = LOCTEXT("ProfilingLabel", "Profiling");
 	return MakeShared<FPCGGenericTabFactory>(Params);
 }
@@ -3992,6 +3993,7 @@ TSharedRef<SPCGEditorGraphProfilingView> FPCGEditor::GetOrCreateProfilingWidget(
 TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateLogTabFactory()
 {
 	FPCGGenericTabFactoryParams Params(PCGEditorTabs::LogID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateLogWidget(); });
+	Params.ReadOnlyBehavior = ETabReadOnlyBehavior::Custom;
 	Params.Label = LOCTEXT("FindLog", "Log");
 	return MakeShared<FPCGGenericTabFactory>(Params);
 }
@@ -4092,6 +4094,7 @@ TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateViewportTabFactory(int32 Index
 		GetOrCreateAttributesWidget(Index);
 		return GetOrCreateViewportWidget(Index); 
 	});
+	Params.ReadOnlyBehavior = ETabReadOnlyBehavior::Custom;
 
 	static FText ViewportText[4] =
 	{

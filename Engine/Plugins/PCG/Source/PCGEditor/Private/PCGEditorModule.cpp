@@ -952,16 +952,19 @@ void FPCGEditorModule::PopulateMenuActions(FMenuBuilder& MenuBuilder)
 				}
 				})),
 		NAME_None);
-
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("UpdatePCGBlueprintVariableVisibility", "Make all PCG blueprint variables visible to instances"),
-		LOCTEXT("UpdatePCGBlueprintVariableVisibility_Tooltip", "Will visit all PCG blueprints, update their Instance editable flag, unless there is already one variable that is visible"),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda([]() {
-				PCGEditorUtils::ForcePCGBlueprintVariableVisibility();
-				})),
-		NAME_None);
+	
+	if (FPCGModule::GetPCGModuleChecked().IsUserFunctionExecutionAllowed())
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("UpdatePCGBlueprintVariableVisibility", "Make all PCG blueprint variables visible to instances"),
+			LOCTEXT("UpdatePCGBlueprintVariableVisibility_Tooltip", "Will visit all PCG blueprints, update their Instance editable flag, unless there is already one variable that is visible"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([]() {
+					PCGEditorUtils::ForcePCGBlueprintVariableVisibility();
+					})),
+			NAME_None);
+	}
 
 	MenuBuilder.AddSubMenu(
 		LOCTEXT("PCGToolsLoggingSubMenu", "Logging / Reporting"),
@@ -1010,19 +1013,22 @@ void FPCGEditorModule::PopulateMenuActions(FMenuBuilder& MenuBuilder)
 		false,
 		FSlateIcon());
 
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("RefreshRuntimeGen", "Refresh all runtime gen components"),
-		LOCTEXT("RefreshRuntimeGen_Tooltip", "Cleans up and re-generates all GenerateAtRuntime PCG components, including their partition actors."),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda([]()
-			{
-				if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
+	if (!FPCGModule::GetPCGModuleChecked().IsEditorOnlyGeneration())
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("RefreshRuntimeGen", "Refresh all runtime gen components"),
+			LOCTEXT("RefreshRuntimeGen_Tooltip", "Cleans up and re-generates all GenerateAtRuntime PCG components, including their partition actors."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([]()
 				{
-					PCGSubsystem->RefreshAllRuntimeGenExecutionSources(EPCGChangeType::GenerationGrid);
-				}
-			})),
-		NAME_None);
+					if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
+					{
+						PCGSubsystem->RefreshAllRuntimeGenExecutionSources(EPCGChangeType::GenerationGrid);
+					}
+				})),
+			NAME_None);
+	}
 
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("GenerateAllComponents", "Generate all PCG components"),

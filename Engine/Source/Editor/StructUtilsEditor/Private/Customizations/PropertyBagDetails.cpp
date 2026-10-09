@@ -1188,7 +1188,7 @@ private:
 
 FHierarchyPropertyCategoryBuilder::FHierarchyPropertyCategoryBuilder(const UPropertyBagHierarchyCategory& InHierarchyCategory, TSharedRef<FPropertyBagInstanceDataDetails> InOwningDetails)
 	: HierarchyCategory(&InHierarchyCategory)
-	, CustomBuilderRowName(HierarchyCategory->GetCategoryName())
+	, CustomBuilderRowName(*(TEXT("PropertyBagCategory_") + InHierarchyCategory.GetCategoryName().ToString()))
 	, OwningDetails(InOwningDetails)
 {	
 }
@@ -1202,7 +1202,7 @@ void FHierarchyPropertyCategoryBuilder::GenerateHeaderRowContent(FDetailWidgetRo
 		.ToolTipText_UObject(HierarchyCategory.Get(), &UHierarchyCategory::GetTooltip)
 	];
 
-	NodeRow.FilterString(FText::FromName(CustomBuilderRowName));
+	NodeRow.FilterString(HierarchyCategory->GetCategoryAsText());
 
 	// Add drag & drop support for categories via the hierarchy view model
 	if (OwningDetails.IsValid() && HierarchyCategory.IsValid())
