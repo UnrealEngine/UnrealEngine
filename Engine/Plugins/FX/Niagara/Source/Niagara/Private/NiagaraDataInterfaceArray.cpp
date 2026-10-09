@@ -1,12 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraDataInterfaceArray.h"
+#include "INiagaraEditorOnlyDataUtlities.h"
 #include "NiagaraCompileHashVisitor.h"
 #include "NiagaraComponent.h"
+#include "NiagaraDataInterfaceArrayImpl.h"
+#include "NiagaraDataInterfaceUtilities.h"
+#include "NiagaraEmitter.h"
+#include "NiagaraModule.h"
+#include "NiagaraScript.h"
 #include "NiagaraShaderParametersBuilder.h"
 #include "NiagaraSystemInstance.h"
 
 #include "Engine/World.h"
+#include "Modules/ModuleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceArray)
 
@@ -94,8 +101,54 @@ void UNiagaraDataInterfaceArray::SetShaderParameters(const FNiagaraDataInterface
 	INDIArrayProxyBase& ArrayProxy = Context.GetProxy<INDIArrayProxyBase>();
 	INDIArrayProxyBase::FShaderParameters* ShaderParameters = Context.GetParameterNestedStruct<INDIArrayProxyBase::FShaderParameters>();
 
-	ArrayProxy.SetShaderParameters(ShaderParameters, Context.GetSystemInstanceID());
+	ArrayProxy.SetShaderParameters(ShaderParameters, Context.GetSystemInstanceID(), Context.IsResourceBound(&ShaderParameters->ArrayReadBuffer));
 }
+
+#if WITH_EDITOR
+void UNiagaraDataInterfaceArray::GetFeedback(UNiagaraSystem* InAsset, UNiagaraComponent* InComponent, TArray<FNiagaraDataInterfaceError>& OutErrors, TArray<FNiagaraDataInterfaceFeedback>& OutWarnings, TArray<FNiagaraDataInterfaceFeedback>& OutInfo)
+{
+	Super::GetFeedback(InAsset, InComponent, OutErrors, OutWarnings, OutInfo);
+
+	if (InAsset == nullptr)
+	{
+		return;
+	}
+
+	INiagaraModule& NiagaraModule = FModuleManager::GetModuleChecked<INiagaraModule>("Niagara");
+	const INiagaraEditorOnlyDataUtilities& EditorOnlyDataUtilities = NiagaraModule.GetEditorOnlyDataUtilities();
+	UNiagaraDataInterface* RuntimeInstanceOfThis = EditorOnlyDataUtilities.IsEditorDataInterfaceInstance(this) ? EditorOnlyDataUtilities.GetResolvedRuntimeInstanceForEditorDataInterfaceInstance(*InAsset, *this) : this;
+
+	// Each GPU script compiles the read only template unless it calls a write function, but the storage is shared
+	TMap<const UNiagaraScript*, bool> GpuScriptWrites;
+	FNiagaraDataInterfaceUtilities::ForEachGpuFunction(
+		RuntimeInstanceOfThis,
+		InAsset,
+		[&GpuScriptWrites](const UNiagaraScript* Script, const FNiagaraDataInterfaceGeneratedFunction& GpuFunction) -> bool
+		{
+			GpuScriptWrites.FindOrAdd(Script, false) |= FNiagaraDataInterfaceArrayImplInternal::IsRWFunction(GpuFunction.DefinitionName);
+			return true;
+		}
+	);
+
+	TArray<FString> WritingEmitters;
+	TArray<FString> ReadingEmitters;
+	for (const TPair<const UNiagaraScript*, bool>& ScriptWrites : GpuScriptWrites)
+	{
+		const UNiagaraEmitter* Emitter = ScriptWrites.Key->GetTypedOuter<UNiagaraEmitter>();
+		const FString EmitterName = Emitter ? Emitter->GetUniqueEmitterName() : ScriptWrites.Key->GetName();
+		(ScriptWrites.Value ? WritingEmitters : ReadingEmitters).AddUnique(EmitterName);
+	}
+
+	if (WritingEmitters.Num() > 0 && ReadingEmitters.Num() > 0)
+	{
+		OutErrors.Emplace(
+			FText::Format(LOCTEXT("GpuReadOnlyWithWriterError", "GPU emitters ({0}) only read this array while GPU emitters ({1}) write to it. Read only GPU stages can't access an array that is written on the GPU and will see it as empty, use separate arrays instead."), FText::FromString(FString::Join(ReadingEmitters, TEXT(", "))), FText::FromString(FString::Join(WritingEmitters, TEXT(", ")))),
+			LOCTEXT("GpuReadOnlyWithWriterErrorSummary", "GPU array read and write conflict"),
+			FNiagaraDataInterfaceFix()
+		);
+	}
+}
+#endif
 
 UObject* UNiagaraDataInterfaceArray::SimCacheBeginWrite(UObject* SimCache, FNiagaraSystemInstance* NiagaraSystemInstance, const void* OptionalPerInstanceData, FNiagaraSimCacheFeedbackContext& FeedbackContext) const
 {
