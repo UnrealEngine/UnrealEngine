@@ -650,12 +650,13 @@ int32 UNessMemoryRoundtripCommandlet::Main(const FString& Params)
 
 	UE_LOGFMT(LogNessEngine, Display, "Starting memory roundtrip test...");
 
-	int32 Result = RoundtripViaPlainBatch(Objects, SkipPackages, RoundtripFlags, PrintFlags);
+	const int32 NumDiffs = RoundtripViaPlainBatch(Objects, SkipPackages, RoundtripFlags, PrintFlags);
+	const uint8 ExitCode = NumDiffs != 0 ? 1 : 0;
 	
-	TRACE_CPUPROFILER_EVENT_FLUSH();
-	FPlatformMisc::RequestExit(true, TEXT("NessMemoryRoundtrip"));
 	UE_LOGFMT(LogNessEngine, Display, "Done!");
-	return Result;
+	TRACE_CPUPROFILER_EVENT_FLUSH();
+	FPlatformMisc::RequestExitWithStatus(true, ExitCode, TEXT("NessMemoryRoundtrip"));
+	return NumDiffs; // never reached
 }
 
 UNessLinkerRoundtripCommandlet::UNessLinkerRoundtripCommandlet(const FObjectInitializer& Init)
@@ -687,12 +688,13 @@ int32 UNessLinkerRoundtripCommandlet::Main(const FString& Params)
 	{
 		UE_LOGFMT(LogNessEngine, Display, "Bypassing the sandbox, diffing loads of the original package files");
 	}
-	int32 Result = Roundtrip.LoadAndDiff(GetLinkerDiffSettings(), DropPackages);
+	const int32 NumDiffs = Roundtrip.LoadAndDiff(GetLinkerDiffSettings(), DropPackages);
+	const uint8 ExitCode = NumDiffs != 0 ? 1 : 0;
 
-	TRACE_CPUPROFILER_EVENT_FLUSH();
-	FPlatformMisc::RequestExit(true, TEXT("NessLinkerRoundtrip"));
 	UE_LOGFMT(LogNessEngine, Display, "Done!");
-	return Result;
+	TRACE_CPUPROFILER_EVENT_FLUSH();
+	FPlatformMisc::RequestExitWithStatus(true, ExitCode, TEXT("NessLinkerRoundtrip"));
+	return NumDiffs; // never reached
 }
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -738,9 +738,8 @@ static uint32 RoundtripText(
 			}
 		}
 		const TCHAR* Extension = (MarkupFormat == EMarkupFormat::Yaml) ? TEXT("yaml") : TEXT("json");
-		UE_LOGFMT(LogNessUObject, Display,
-			"Detected {NumDiffs} diffs in {Objs} Ness parsed objects from {KB}KB {Format} text using StableNames\n{Diffs}",
-			NumDiffs, NumObjects, OutMarkup.Len() >> 10, Extension, Diffs.ToString());
+		UE_LOGFMT(LogNessUObject, Display, "Finished diffing {Objs} Ness parsed objects from {KB}KB {Format} text using StableNames", NumObjects, OutMarkup.Len() >> 10, Extension);
+		UE_CLOGFMT(NumDiffs, LogNessUObject, Error, "Detected {NumDiffs} diffs in Ness parsed {Format} text:\n{Diffs}", NumDiffs, Extension, Diffs.ToString());
 	}
 
 	// Unmount parsed schemas
@@ -1578,7 +1577,8 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 			}
 		}
 		GNessDiff.Str = NessDiffPaths.GetData();
-		UE_LOGFMT(LogNessUObject, Display, "Detected {Diffs} diffs in {Objs} UObjects saved in a {KB}KB value stream using Ness{DiffText}", NumNessDiffs, Instances.Num(), Plain.Packet.GetSize() / 1024, NessDiffPaths.ToString());
+		UE_LOGFMT(LogNessUObject, Display, "Finished diffing {Objs} UObjects saved in a {KB}KB value stream using Ness", Instances.Num(), Plain.Packet.GetSize() / 1024);
+		UE_CLOGFMT(NumNessDiffs, LogNessUObject, Error, "Detected {Diffs} diffs in UObjects roundtripped via Ness:{DiffText}", NumNessDiffs, NessDiffPaths.ToString());
 		for (const FInstance* Instance : GNessDiff.Instances)
 		{
 			if (Instance->Orig->IsA<UClass>())
@@ -1948,6 +1948,7 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 	const int32 NumPackages = SavedPackages.Num();
 	uint32 NumIgnoredDiffs = 0;
 	uint32 NumDetectedDiffs = 0;
+	uint32 NumOverrideDiffs = 0;
 	uint32 NumTextDiffs = 0;
 	uint32 NumSkippedPackages = 0;
 
@@ -2013,13 +2014,14 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 
 		std::atomic<uint32> NumDiffs = 0;
 		std::atomic<uint32> NumIgnored = 0;
+		std::atomic<uint32> NumOverrides = 0;
 
 		FGCScopeGuard GCGuard;
 		// Make batches big enough to dispatch to around the number of allowed reference collector worker context
 		constexpr int32 MaxConcurrentBatches = 16;
 		const int32 DiffMinBatchSize = FMath::Max(128, FMath::DivideAndRoundUp(NumPackages, MaxConcurrentBatches));
 		ParallelFor(TEXT("DiffPackage"), NumPackages, DiffMinBatchSize,
-			[this, &NumDiffs, &NumIgnored, &BasePackages, &NessPackages, &Filter, &DiffSettings](int32 I)
+			[this, &NumDiffs, &NumIgnored, &NumOverrides, &BasePackages, &NessPackages, &Filter, &DiffSettings](int32 I)
 		{
 			FDiffObjectContext Ctx = CreateDefaultDiffObjectContext(BasePackages[I], NessPackages[I], Filter, DiffSettings.DiffFunctions, FLinkerSandbox::BaseNumber, FLinkerSandbox::NessNumber);
 			Ctx.SkippedObjects = SkippedObjects.Num() ? &SkippedObjects : nullptr;
@@ -2032,7 +2034,7 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 				TUtf8StringBuilder<2048> Diff;
 				PrintDiff(Diff, Ctx);
 				UE_LOGFMT(LogNessUObject, Display, "");
-				UE_LOGFMT(LogNessUObject, Display, "Detected diff in package {PackageName}:\n{Diff}",
+				UE_LOGFMT(LogNessUObject, Error, "Detected diff in package {PackageName}:\n{Diff}",
 					SavedPackageNames[I], Diff.ToString());
 				++NumDiffs;
 
@@ -2064,30 +2066,31 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 
 			if (Ctx.OverrideDiffs.Num())
 			{
-				UE_LOGFMT(LogNessUObject, Display, "");
-				UE_LOGFMT(LogNessUObject, Display, "Detected override diff in package {PackageName}",
-					SavedPackageNames[I]);
-
 				FOverridableManager& OverrideManager = FOverridableManager::Get();
 
+				TStringBuilder<2048> OverrideDiffs;
 				for (FDiffOverride& Diff : Ctx.OverrideDiffs)
 				{
 					const FOverriddenPropertySet* OverridesA = OverrideManager.GetOverriddenProperties(Diff.A);
 					const FOverriddenPropertySet* OverridesB = OverrideManager.GetOverriddenProperties(Diff.B);
 
-					UE_LOGF(LogNessUObject, Display, "A: %ls", *Diff.A->GetPathName());
-					UE_LOGF(LogNessUObject, Display, "A overrides:");
-					UE_LOGF(LogNessUObject, Display, "\n%ls", OverridesA ? *OverridesA->ToDebugString() : TEXT("NULL"));
-					UE_LOGF(LogNessUObject, Display, "B overrides");
-					UE_LOGF(LogNessUObject, Display, "\n%ls", OverridesB ? *OverridesB->ToDebugString() : TEXT("NULL"));
+					OverrideDiffs << TEXT("A: ") << Diff.A->GetPathName() << TEXT("\n");
+					OverrideDiffs << TEXT("A overrides:\n") << (OverridesA ? OverridesA->ToDebugString() : FString(TEXT("NULL"))) << TEXT("\n");
+					OverrideDiffs << TEXT("B overrides:\n") << (OverridesB ? OverridesB->ToDebugString() : FString(TEXT("NULL"))) << TEXT("\n");
 				}
+
+				UE_LOGFMT(LogNessUObject, Display, "");
+				UE_LOGFMT(LogNessUObject, Error, "Detected override diff in package {PackageName}:\n{Diff}",
+					SavedPackageNames[I], OverrideDiffs.ToString());
+				++NumOverrides;
 			}
 		}, Flags);
 		NumIgnoredDiffs = NumIgnored;
 		NumDetectedDiffs = NumDiffs;
+		NumOverrideDiffs = NumOverrides;
 	}
 
-	RoundtripResult = NumDetectedDiffs + NumTextDiffs;
+	RoundtripResult = NumDetectedDiffs + NumOverrideDiffs + NumTextDiffs;
 	UE_LOGFMT(LogNessUObject, Display, "");
 	UE_CLOGFMT(RoundtripResult, LogNessUObject, Display, "See log file for paths to text dumps of diffing objects.");
 	UE_LOGFMT(LogNessUObject, Display, "----------------------------------------");
@@ -2103,6 +2106,7 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 	UE_LOGFMT(LogNessUObject, Display, "Updated load plans:   {NumPlansUpdated}", FBatchLoader::NumPlansUpdated);
 	UE_LOGFMT(LogNessUObject, Display, "Ignored diffs:        {NumIgnored}", NumIgnoredDiffs);
 	UE_LOGFMT(LogNessUObject, Display, "Detected diffs:       {NumDiffs}", NumDetectedDiffs);
+	UE_LOGFMT(LogNessUObject, Display, "Override diffs:       {NumOverrideDiffs}", NumOverrideDiffs);
 	UE_CLOGFMT(EnumHasAnyFlags(PrintFlags, EPrint::Yaml | EPrint::Json),
 			  LogNessUObject, Display, "Text diffs:           {NumTextDiffs}", NumTextDiffs);
 	UE_LOGFMT(LogNessUObject, Display, "----------------------------------------");
