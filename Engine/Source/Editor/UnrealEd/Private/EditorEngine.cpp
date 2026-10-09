@@ -106,6 +106,7 @@
 #include "Templates/GuardValueAccessors.h"
 #include "IMediaModule.h"
 #include "Scalability.h"
+#include "ScopedDeferMaterialQualityRecache.h"
 #include "PlatformInfo.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -7023,20 +7024,32 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 				GShaderPlatformForFeatureLevel[PreviewPlatform.PreviewFeatureLevel] = ShaderPlatform;
 			}
 
-			SlowTask.EnterProgressFrame(35.0f);
-			UMaterial::AllMaterialsCacheResourceShadersForRendering(bUpdateProgressDialog, bCacheAllRemainingShaders);
-
-			SlowTask.EnterProgressFrame(35.0f);
-			UMaterialInstance::AllMaterialsCacheResourceShadersForRendering(bUpdateProgressDialog, bCacheAllRemainingShaders);
-
+			// Global shaders first so the profile's CVar sinks still run with them compiled for the new platform.
 			SlowTask.EnterProgressFrame(15.0f, NSLOCTEXT("Engine", "SlowTaskGlobalShaderMapMessage", "Compiling global shaders"));
 			CompileGlobalShaderMap(PreviewPlatform.PreviewFeatureLevel);
+			// Global shader jobs can still be in flight when async compiling is allowed, block on them.
+			GShaderCompilingManager->ProcessAsyncResults(false, true);
+
+			{
+				// Built before the profile changes the material quality, like the scalability sink's own, so primitives the reregister
+				// context does not cover (IPrimitiveComponents that are not UActorComponents) are rebuilt after the recache below.
+				FGlobalComponentRecreateRenderStateContext RecreateRenderState;
+
+				{
+					// The profile's material quality decides which resources get cached, the explicit recache below runs once at that quality.
+					FScopedDeferMaterialQualityRecache DeferMaterialQualityRecache(RecreateRenderState);
+					UpdateDeviceProfile(/*bRestore=*/true);
+				}
+
+				SlowTask.EnterProgressFrame(35.0f);
+				UMaterial::AllMaterialsCacheResourceShadersForRendering(bUpdateProgressDialog, bCacheAllRemainingShaders);
+
+				SlowTask.EnterProgressFrame(35.0f);
+				UMaterialInstance::AllMaterialsCacheResourceShadersForRendering(bUpdateProgressDialog, bCacheAllRemainingShaders);
+			}
 
 			SlowTask.EnterProgressFrame(15.0f, NSLOCTEXT("Engine", "SlowTaskFinalizingMessage", "Finalizing"));
 			GShaderCompilingManager->ProcessAsyncResults(false, true);
-
-			// Update device profiles after shaders are compiled 
-			UpdateDeviceProfile(/*bRestore=*/true);
 		}
 		else
 		{

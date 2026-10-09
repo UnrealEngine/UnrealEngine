@@ -75,6 +75,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Engine/LocalPlayer.h"
 #include "Engine/StaticMesh.h"
 #include "DistanceFieldAtlas.h"
+#include "ScopedDeferMaterialQualityRecache.h"
 #include "SystemSettings.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
@@ -831,6 +832,21 @@ const FCachedSystemScalabilityCVars& GetCachedScalabilityCVars()
 	return GCachedScalabilityCVars;
 }
 
+static int32 GDeferMaterialQualityRecacheCount = 0;
+
+FScopedDeferMaterialQualityRecache::FScopedDeferMaterialQualityRecache(FGlobalComponentRecreateRenderStateContext const& /*RecreateRenderStateContext*/)
+{
+	check(IsInGameThread());
+	++GDeferMaterialQualityRecacheCount;
+}
+
+FScopedDeferMaterialQualityRecache::~FScopedDeferMaterialQualityRecache()
+{
+	check(IsInGameThread());
+	check(GDeferMaterialQualityRecacheCount > 0);
+	--GDeferMaterialQualityRecacheCount;
+}
+
 FCachedSystemScalabilityCVars::FCachedSystemScalabilityCVars()
 	: bInitialized(false)
 	, DetailMode(-1)
@@ -973,7 +989,13 @@ void ScalabilityCVarsSinkCallback()
 			bCacheResourceShaders = true;
 		}
 
-		if (bRecreateRenderstate || bCacheResourceShaders)
+		if ((bRecreateRenderstate || bCacheResourceShaders) && GDeferMaterialQualityRecacheCount > 0)
+		{
+			// The deferring caller built a FGlobalComponentRecreateRenderStateContext before the quality changed and destroys it after
+			// recaching materials, so no render state is rebuilt here for a quality level that has no shader maps yet.
+			GCachedScalabilityCVars = LocalScalabilityCVars;
+		}
+		else if (bRecreateRenderstate || bCacheResourceShaders)
 		{
 			// Make the render state rebuild object before updating the cached values, because its constructor calls UpdateAllPrimitiveSceneInfos(), which
 			// may end up using the material shader maps for the quality level stored in GCachedScalabilityCVars.MaterialQualityLevel. If that value already
