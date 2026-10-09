@@ -737,6 +737,7 @@ public:
 	NIAGARA_API virtual void PostLoad() override;
 #if WITH_EDITORONLY_DATA
 	static NIAGARA_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+	static NIAGARA_API void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 #endif
 
 #if WITH_EDITOR
@@ -837,6 +838,14 @@ private:
 
 	/** Cook-time cleanup of data interface subobjects that synchronization replaced but left attached to this component. */
 	void DiscardOrphanedDataInterfaces();
+
+	/**
+	 * Cook-time naming of the data interfaces in the override parameter store as <class>_<parameter>, so that a child template's
+	 * data interface resolves its archetype to the parent's data interface for the same parameter. The override maps' data interfaces
+	 * keep their saved names. A loaded data interface is finished loading and has its export invalidated before the rename. Not in
+	 * the editor.
+	 */
+	void AssignCookDataInterfaceNames();
 
 	void FixDataInterfaceObjectFlags();
 #endif

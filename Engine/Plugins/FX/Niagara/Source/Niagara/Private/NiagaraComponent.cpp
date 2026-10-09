@@ -3272,6 +3272,10 @@ void UNiagaraComponent::PostLoad()
 		SynchronizeWithSourceSystem();
 		FixDataInterfaceOuters();
 		OverrideParameters.SanityCheckData();
+		// The orphans go first so that the names they hold from an earlier synchronization are free, and once more afterwards for
+		// anything the naming's own loading added under this component.
+		DiscardOrphanedDataInterfaces();
+		AssignCookDataInterfaceNames();
 		DiscardOrphanedDataInterfaces();
 
 		if(AssetExposedParametersChangedHandle.IsValid() == false)
@@ -3296,6 +3300,20 @@ void UNiagaraComponent::PostLoad()
 }
 
 #if WITH_EDITORONLY_DATA
+void UNiagaraComponent::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+
+	// A cooked data interface of a child template refers to its parent's by the name AssignCookDataInterfaceNames gives it, so the
+	// packages holding one of these components all have to come from cooks with the same naming. Hashed only where the naming runs,
+	// so a cook hosted in the editor keeps the previous schema together with the previous names. Changed whenever the naming changes.
+	if (IsRunningCookCommandlet())
+	{
+		const FGuid DataInterfaceNamingVersion(0x5D67173D, 0xE8F740FA, 0x8DB9CDF8, 0x3F50993E);
+		Context.Update(&DataInterfaceNamingVersion, sizeof(FGuid));
+	}
+}
+
 void UNiagaraComponent::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass)
 {
 	Super::DeclareConstructClasses(OutConstructClasses, SpecificSubclass);
@@ -3772,6 +3790,129 @@ void UNiagaraComponent::DiscardOrphanedDataInterfaces()
 	}
 }
 
+void UNiagaraComponent::AssignCookDataInterfaceNames()
+{
+	// A save resolves the archetype of a data interface this component owns by looking its name up in the component's own archetype.
+	// Synchronization replaces the loaded data interfaces with new objects named by MakeUniqueObjectName, whose suffix counts the
+	// objects created so far in the outer, and that count differs when the owning Blueprint is regenerated on load, since the
+	// replacement then starts in a new outer. A child template's data interface therefore matched its parent's by name in one process
+	// and fell back to the class default in another, and the cooked bytes followed. Named after the parameter each one holds instead,
+	// so that a child's data interface resolves to the parent's data interface for the same parameter in every process (parameters
+	// whose names differ only in characters an object name cannot hold are numbered per component instead). Only the
+	// store's data interfaces: they are rebuilt from the asset on every synchronization, so what a child's loaded one resolved to does
+	// not matter, and the ones synchronization replaced have already been discarded in the same way. The override maps' data interfaces
+	// keep their saved names, since a child's saved override is a delta against the parent's data interface under that name and would
+	// load against the class default otherwise. Only in a cook: the editor keeps the names it saved.
+	if (!IsRunningCookCommandlet())
+	{
+		return;
+	}
+
+	TArray<TPair<UNiagaraDataInterface*, FName>> PendingRenames;
+	TSet<FName> AssignedNames;
+	TSet<const UNiagaraDataInterface*> VisitedDataInterfaces;
+	for (const FNiagaraVariableWithOffset& Variable : OverrideParameters.ReadParameterVariables())
+	{
+		if (!Variable.IsDataInterface())
+		{
+			continue;
+		}
+		UNiagaraDataInterface* DataInterface = OverrideParameters.GetDataInterface(Variable.Offset);
+		if (DataInterface == nullptr || DataInterface->GetOuter() != this || VisitedDataInterfaces.Contains(DataInterface))
+		{
+			continue;
+		}
+		VisitedDataInterfaces.Add(DataInterface);
+
+		// Parameters are visited in the store's sorted order, so a second parameter whose name reduces to the same string receives
+		// the same numbered name in every process.
+		const FString BaseName = SlugStringForValidName(DataInterface->GetClass()->GetName() + TEXT("_") + Variable.GetName().ToString(), TEXT("_"));
+		FName NewName(*BaseName);
+		for (int32 Duplicate = 2; AssignedNames.Contains(NewName); ++Duplicate)
+		{
+			NewName = FName(*FString::Printf(TEXT("%s_%d"), *BaseName, Duplicate));
+		}
+		AssignedNames.Add(NewName);
+		// One left under its temporary name by an earlier pass is not moved again, so the name it keeps does not depend on the number
+		// of passes.
+		const FString TemporaryPrefix = NewName.ToString() + TEXT("_Pending");
+		const FString CurrentName = DataInterface->GetName();
+		const bool bHasTemporaryName = CurrentName.StartsWith(TemporaryPrefix) && (CurrentName.Len() == TemporaryPrefix.Len() || CurrentName.Mid(TemporaryPrefix.Len()).IsNumeric());
+		if (DataInterface->GetFName() != NewName && !bHasTemporaryName)
+		{
+			PendingRenames.Emplace(DataInterface, NewName);
+		}
+	}
+
+	// A data interface loaded from this package keeps an export entry under its old name. The entry is invalidated before the rename
+	// so that a later request of the package by that name, such as a child's saved archetype reference, does not create a new object
+	// under it; a new object would be exported beside the renamed one and could be matched by name again. The invalidation also
+	// clears the object's load flags, so an object that is kept is finished loading first, or its PostLoad would be skipped. Finished
+	// before any name is tested, since loading can add objects under this component; the orphan discard that follows this function
+	// at both call sites removes any such object.
+	auto FinishLoading = [this](UNiagaraDataInterface* DataInterface) -> bool
+	{
+		if (DataInterface->HasAnyFlags(RF_NeedLoad))
+		{
+			FLinkerLoad* Linker = DataInterface->GetLinker();
+			if (Linker == nullptr)
+			{
+				UE_LOGF(LogNiagara, Warning, "%ls: data interface %ls keeps its name, it is waiting to load without a linker.", *GetPathName(), *DataInterface->GetName());
+				return false;
+			}
+			Linker->Preload(DataInterface);
+		}
+		DataInterface->ConditionalPostLoad();
+		return true;
+	};
+	for (int32 Index = PendingRenames.Num() - 1; Index >= 0; --Index)
+	{
+		if (!FinishLoading(PendingRenames[Index].Key))
+		{
+			PendingRenames.RemoveAt(Index);
+		}
+	}
+
+	// Every pending data interface first moves to a temporary name derived from the wanted one, so that wanted names which are a
+	// permutation of the names the store's data interfaces hold (a parent's names inherited by a child whose parameters sort
+	// differently, a store already named once) become free before any is taken. Every rename is tested first, since a rename onto an
+	// existing object is fatal.
+	const ERenameFlags RenameFlags = REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty;
+	for (int32 Index = PendingRenames.Num() - 1; Index >= 0; --Index)
+	{
+		UNiagaraDataInterface* DataInterface = PendingRenames[Index].Key;
+		const FString NewName = PendingRenames[Index].Value.ToString();
+		FString TemporaryName = NewName + TEXT("_Pending");
+		constexpr int32 MaxAttempts = 8;
+		int32 Attempt = 1;
+		while (!DataInterface->Rename(*TemporaryName, nullptr, RenameFlags | REN_Test) && ++Attempt <= MaxAttempts)
+		{
+			TemporaryName = FString::Printf(TEXT("%s_Pending%d"), *NewName, Attempt);
+		}
+		if (Attempt > MaxAttempts)
+		{
+			UE_LOGF(LogNiagara, Warning, "%ls: data interface %ls keeps its name, the names derived from %ls are in use.", *GetPathName(), *DataInterface->GetName(), *NewName);
+			PendingRenames.RemoveAt(Index);
+			continue;
+		}
+		FLinkerLoad::InvalidateExport(DataInterface);
+		DataInterface->Rename(*TemporaryName, nullptr, RenameFlags);
+	}
+	for (const TPair<UNiagaraDataInterface*, FName>& PendingRename : PendingRenames)
+	{
+		// A name this engine generates cannot be in use: an automatic name is the class name followed by a number, and a parameter name
+		// begins with its namespace. One in use was saved under this naming by something else, or is kept by a data interface of this
+		// store that the loop above left alone, and is left as it is; the data interface stays under its temporary name.
+		const FString NewName = PendingRename.Value.ToString();
+		if (!PendingRename.Key->Rename(*NewName, nullptr, RenameFlags | REN_Test))
+		{
+			UE_LOGF(LogNiagara, Warning, "%ls: data interface %ls stays under that name, %ls is in use.", *GetPathName(), *PendingRename.Key->GetName(), *NewName);
+			continue;
+		}
+		PendingRename.Key->Rename(*NewName, nullptr, RenameFlags);
+	}
+}
+
 #endif
 
 void UNiagaraComponent::CopyParametersFromAsset(bool bResetExistingOverrideParameters)
@@ -3863,6 +4004,10 @@ void UNiagaraComponent::SynchronizeWithSourceSystem()
 	CopyParametersFromAsset();
 	CopyCachedEditorParameterOverrides();
 	ApplyOverridesToParameterStore();
+	// The orphans go first so that the names they hold from an earlier synchronization are free, and once more afterwards for
+	// anything the naming's own loading added under this component.
+	DiscardOrphanedDataInterfaces();
+	AssignCookDataInterfaceNames();
 	DiscardOrphanedDataInterfaces();
 #endif
 
