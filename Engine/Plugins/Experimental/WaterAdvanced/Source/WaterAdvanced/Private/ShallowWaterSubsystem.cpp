@@ -84,6 +84,12 @@ static FAutoConsoleVariableRef CVarSWUUseFullVehiclePhysicsAssetse(
 
 FName UShallowWaterSubsystem::ColliderComponentTag = FName("RigidMesh_ShallowWaterCollider");
 
+namespace ShallowWaterSubsystemLocal
+{
+	static const FName CellOffsetXName("CellOffsetX");
+	static const FName CellOffsetYName("CellOffsetY");
+}
+
 void FShallowWaterCollisionTracker_Actor::GetOverlappingWaterBodies(TSet<AWaterBody*>& WaterBodies) const
 {
 	if(const AActor* ActorPointer = CollisionActor.Get())
@@ -177,11 +183,13 @@ void UShallowWaterSubsystem::Tick(float DeltaTime)
 	/*
 	 **** Ticking order ****
 	 *
-	 * Niagara CPU Script and Pawns (order can be mixed)
+	 * Pawns
 	 *
 	 * Subsystem
 	 *     - ThisClass::UpdateGridMovement()
 	 *     - Set SimCenter to water materials
+	 *
+	 * Niagara (ForceTickLast, consumes this frame's location, CellOffset and SimCenter)
 	 *
 	 * Single Layer Water shader
 	 */
@@ -231,6 +239,9 @@ void UShallowWaterSubsystem::Tick(float DeltaTime)
 	}
 	bFlushPendingImpactsNextTick = false;
 
+	// Only UpdateGridMovement sets a non-zero shift, so every other path this tick publishes zero
+	CellOffsetToPublish = FIntPoint::ZeroValue;
+
 	bool bSimActive = false;
 	if (ShouldSimulateThisFrame())
 	{
@@ -255,6 +266,11 @@ void UShallowWaterSubsystem::Tick(float DeltaTime)
 			ShallowWaterNiagaraSimulation->Deactivate();
 		}
 	}
+
+	// Written every tick, including the inactive branch: user parameters persist, and Deactivate() lets the sim keep
+	// ticking until it completes, so a stale offset would be re-applied every tick the grid isn't moved
+	ShallowWaterNiagaraSimulation->SetVariableInt(ShallowWaterSubsystemLocal::CellOffsetXName, CellOffsetToPublish.X);
+	ShallowWaterNiagaraSimulation->SetVariableInt(ShallowWaterSubsystemLocal::CellOffsetYName, CellOffsetToPublish.Y);
 
 	PublishSimCenterToMPC(bSimActive);
 
@@ -366,6 +382,10 @@ void UShallowWaterSubsystem::InitializeShallowWater()
 	CreateRTs();
 	
 	ShallowWaterNiagaraSimulation->SetUsingAbsoluteRotation(true);
+	// With prereq ticking the rigid mesh collision DI moves the sim to one group after its colliders, which lands it
+	// before or after this subsystem depending on which pawns are colliding. The material center published in Tick
+	// must match the location the sim used that frame, so pin the sim after this subsystem.
+	ShallowWaterNiagaraSimulation->SetTickBehavior(ENiagaraTickBehavior::ForceTickLast);
 	ShallowWaterNiagaraSimulation->Activate();
 		
 	InitializeParameters();
@@ -610,7 +630,21 @@ void UShallowWaterSubsystem::UpdateGridMovement()
 	bool BestWaterBodyChanged = NewBestWaterBody != BestWaterBody;
 	BestWaterBody = NewBestWaterBody;
 
-	const FVector ProjectedLocation = FVector(CursorPawnLocation.X, CursorPawnLocation.Y, 0);
+	FVector ProjectedLocation = FVector(CursorPawnLocation.X, CursorPawnLocation.Y, 0);
+	// Both factors come from unvalidated settings; a zero or negative size would divide by zero or invert the shift below
+	const double CellSize = GetGridResolution() > 0 ? static_cast<double>(GetGridSize()) / GetGridResolution() : 0.0;
+	if (CellSize > 0.0)
+	{
+		// A fractional shift makes the moving domain bilinearly resample the whole grid every frame, which diffuses
+		// ripples and injected velocity and leaves partially exposed cells at the boundary. Whole-cell shifts keep
+		// the cell lattice fixed in world space so the shift is an exact copy and only full rows/columns are exposed.
+		ProjectedLocation.X = FMath::GridSnap(ProjectedLocation.X, CellSize);
+		ProjectedLocation.Y = FMath::GridSnap(ProjectedLocation.Y, CellSize);
+
+		// Rounded in doubles here so the grid gets an exact integer shift instead of dividing float positions itself
+		const FVector Delta = ProjectedLocation - PreviousProjectedLocation;
+		CellOffsetToPublish = FIntPoint(FMath::RoundToInt32(Delta.X / CellSize), FMath::RoundToInt32(Delta.Y / CellSize));
+	}
 	ShallowWaterNiagaraSimulation->SetWorldLocation(ProjectedLocation);
 	ShallowWaterNiagaraSimulation->SetVariableFloat(FName("WaterHeightAtParent"), BestWaterLocation.GetValue().Z);
 
@@ -686,9 +720,10 @@ void UShallowWaterSubsystem::UpdateGridMovement()
 #endif
 
 	/*
-	 * Feed sim center to MPC (published from Tick)
+	 * Feed sim center to MPC (published from Tick). The sim is forced to tick after this subsystem, so it simulates
+	 * at this location this frame and the material must sample it with the same center.
 	 */
-	SimCenterToPublish = FVector2D(PreviousProjectedLocation.X, PreviousProjectedLocation.Y);
+	SimCenterToPublish = FVector2D(ProjectedLocation.X, ProjectedLocation.Y);
 	PreviousProjectedLocation = ProjectedLocation;
 }
 
