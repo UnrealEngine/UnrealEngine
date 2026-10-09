@@ -116,6 +116,9 @@ namespace UsdUtils
 	 * 'InBlendShape', given an initial input weight value for the USD blend shape. Calculations are done following the equations at
 	 * https://graphics.pixar.com/usd/docs/api/_usd_skel__schemas.html#UsdSkel_BlendShape_Inbetweens
 	 *
+	 * Note that inbetweens can be authored at weights outside the [0, 1] range, in which case the resolved weights
+	 * are extrapolated and can themselves land outside that range.
+	 *
 	 * Note: This assumes that the morph targets in InBlendShape are sorted by weight.
 	 */
 	USDUTILITIES_API void ResolveWeightsForBlendShape(

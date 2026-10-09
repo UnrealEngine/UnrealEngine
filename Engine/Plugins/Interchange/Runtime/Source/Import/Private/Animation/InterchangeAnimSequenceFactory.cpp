@@ -324,6 +324,8 @@ namespace UE::Interchange::Private
 
 	void ResolveWeightsForBlendShape(const TArray<float>& InbetweenFullWeights, float InWeight, float& OutMainWeight, TArray<float>& OutInbetweenWeights)
 	{
+		OutMainWeight = 0.0f;
+
 		int32 NumInbetweens = InbetweenFullWeights.Num();
 		if (NumInbetweens == 0)
 		{
@@ -331,64 +333,82 @@ namespace UE::Interchange::Private
 			return;
 		}
 
-		OutInbetweenWeights.SetNumUninitialized(NumInbetweens);
-		for (float& OutInbetweenWeight : OutInbetweenWeights)
-		{
-			OutInbetweenWeight = 0.0f;
-		}
+		OutInbetweenWeights.Reset(NumInbetweens);
+		OutInbetweenWeights.SetNumZeroed(NumInbetweens);
 
-		if (FMath::IsNearlyEqual(InWeight, 0.0f))
+		// Collect the primary shape (at full weight 1.0), the implicit null shape (at full weight 0.0) and every
+		// inbetween into a single list of "subshapes" sorted by full weight. Inbetweens can be authored at full
+		// weights outside the [0, 1] range (USD allows it), which means the null and primary shapes are not
+		// necessarily the extremes of this list. Value is the index into OutInbetweenWeights, or one of the
+		// sentinels below
+		constexpr int32 NullShapeIndex = -1;
+		constexpr int32 PrimaryShapeIndex = -2;
+		TArray<TPair<float, int32>, TInlineAllocator<8>> SubShapes;
+		SubShapes.Reserve(NumInbetweens + 2);
+		SubShapes.Emplace(0.0f, NullShapeIndex);
+		SubShapes.Emplace(1.0f, PrimaryShapeIndex);
+		for (int32 InbetweenIndex = 0; InbetweenIndex < NumInbetweens; ++InbetweenIndex)
 		{
-			OutMainWeight = 0.0f;
-			return;
-		}
-		else if (FMath::IsNearlyEqual(InWeight, 1.0f))
-		{
-			OutMainWeight = 1.0f;
-			return;
-		}
+			const float InbetweenFullWeight = InbetweenFullWeights[InbetweenIndex];
 
-		// Note how we don't care if UpperIndex/LowerIndex are beyond the bounds of the array here,
-		// as that signals when we're above/below all inbetweens
-		int32 UpperIndex = Algo::UpperBoundBy(InbetweenFullWeights, InWeight, [](const double& InbetweenWeight)
+			// Skip any inbetween that shares its full weight with a subshape we already have, leaving its morph
+			// target at zero. USD considers that an authoring error and suggests ignoring those inbetweens, and while
+			// our USD translator already drops the ones at 0.0 and 1.0, FBX inbetweens can still be at 0% or 100%.
+			// This also means we never have to interpolate across a zero-width interval below
+			const bool bFullWeightAlreadyUsed = SubShapes.ContainsByPredicate([InbetweenFullWeight](const TPair<float, int32>& SubShape)
+				{
+					return FMath::IsNearlyEqual(SubShape.Key, InbetweenFullWeight);
+				});
+			if (bFullWeightAlreadyUsed)
 			{
-				return InbetweenWeight;
+				continue;
+			}
+
+			SubShapes.Emplace(InbetweenFullWeight, InbetweenIndex);
+		}
+		SubShapes.Sort([](const TPair<float, int32>& Lhs, const TPair<float, int32>& Rhs)
+			{
+				return Lhs.Key < Rhs.Key;
 			});
-		int32 LowerIndex = UpperIndex - 1;
 
-		float UpperWeight = 1.0f;
-		if (UpperIndex <= NumInbetweens - 1)
-		{
-			UpperWeight = InbetweenFullWeights[UpperIndex];
-		}
+		// Find the two subshapes that bound InWeight. When InWeight is outside the range spanned by the subshapes
+		// we use the two closest ones instead, which makes the interpolation below extrapolate.
+		// This matches UsdSkelBlendShapeQuery::ComputeSubShapeWeights
+		const int32 NumSubShapes = SubShapes.Num();
+		int32 UpperIndex = Algo::UpperBoundBy(SubShapes, InWeight, [](const TPair<float, int32>& SubShape)
+			{
+				return SubShape.Key;
+			});
+		UpperIndex = FMath::Clamp(UpperIndex, 1, NumSubShapes - 1);
+		const int32 LowerIndex = UpperIndex - 1;
 
-		float LowerWeight = 0.0f;
-		if (LowerIndex >= 0)
-		{
-			LowerWeight = InbetweenFullWeights[LowerIndex];
-		}
+		const float LowerWeight = SubShapes[LowerIndex].Key;
+		const float UpperWeight = SubShapes[UpperIndex].Key;
+		const float Alpha = (InWeight - LowerWeight) / (UpperWeight - LowerWeight);
 
-		UpperWeight = (InWeight - LowerWeight) / (UpperWeight - LowerWeight);
-		LowerWeight = (1.0f - UpperWeight);
+		auto ApplyResolvedWeight = [&OutMainWeight, &OutInbetweenWeights](int32 SubShapeIndex, float ResolvedWeight)
+		{
+			if (SubShapeIndex == PrimaryShapeIndex)
+			{
+				OutMainWeight = ResolvedWeight;
+			}
+			else if (SubShapeIndex >= 0)
+			{
+				OutInbetweenWeights[SubShapeIndex] = ResolvedWeight;
+			}
+			// Nothing to do for NullShapeIndex: The null shape is the unmodified mesh, so it has no morph target
+			// of its own and contributes no offsets no matter what its resolved weight is
+		};
 
-		// We're between upper inbetween and the 1.0 weight
-		if (UpperIndex > NumInbetweens - 1)
-		{
-			OutMainWeight = UpperWeight;
-			OutInbetweenWeights[NumInbetweens - 1] = LowerWeight;
-		}
-		// We're between 0.0 and the first inbetween weight
-		else if (LowerIndex < 0)
-		{
-			OutMainWeight = 0;
-			OutInbetweenWeights[0] = UpperWeight;
-		}
-		// We're between two inbetweens
-		else
-		{
-			OutInbetweenWeights[UpperIndex] = UpperWeight;
-			OutInbetweenWeights[LowerIndex] = LowerWeight;
-		}
+		// The shape at InWeight is just the linear interpolation between the two bounding subshapes, so each of
+		// them gets its interpolation coefficient as the weight of the morph target we generated for it: The lower
+		// subshape fades out as Alpha goes to 1, while the upper one fades in.
+		// Note that Alpha is not clamped, so when we're extrapolating (InWeight outside the range spanned by the
+		// subshapes) these coefficients land outside [0, 1] themselves. For example with inbetweens at -1 and 2
+		// and an InWeight of 3 we bound with the primary shape (at 1.0) and the inbetween at 2.0, giving
+		// Alpha == 2: The inbetween ends up at 2.0 and the primary shape at -1.0
+		ApplyResolvedWeight(SubShapes[LowerIndex].Value, 1.0f - Alpha);
+		ApplyResolvedWeight(SubShapes[UpperIndex].Value, Alpha);
 	}
 
 	TArray<FRichCurve> ResolveWeightsForBlendShapeCurve(FRichCurve& ChannelWeightCurve, const TArray<float>& InbetweenFullWeights)

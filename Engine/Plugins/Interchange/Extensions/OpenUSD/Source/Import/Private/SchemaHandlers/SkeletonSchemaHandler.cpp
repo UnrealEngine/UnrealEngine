@@ -772,11 +772,12 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 					continue;
 				}
 
-				// Skip invalid positions. Note that technically positions outside the [0, 1] range seem to be allowed, but
-				// they don't seem to work very well with our inbetween weights resolution function for some reason.
-				// The legacy USD workflows have this exact same check though, so for consistency let's just do the same, and
-				// if becomes an issue we should fix both
-				if (Position > 1.0f || Position < 0.0f || FMath::IsNearlyZero(Position) || FMath::IsNearlyEqual(Position, 1.0f))
+				// An inbetween can be authored at any weight except exactly 0.0 and 1.0, as those are reserved for the
+				// implicit null shape and the primary shape respectively. Note that this means weights outside of the
+				// [0, 1] range are perfectly valid: ResolveWeightsForBlendShape extrapolates for those (but it can't do
+				// anything sensible with non-finite weights, so we skip those too).
+				// Reference: https://openusd.org/release/api/_usd_skel__schemas.html#UsdSkel_BlendShape_Inbetweens
+				if (!FMath::IsFinite(Position) || FMath::IsNearlyZero(Position) || FMath::IsNearlyEqual(Position, 1.0f))
 				{
 					continue;
 				}
