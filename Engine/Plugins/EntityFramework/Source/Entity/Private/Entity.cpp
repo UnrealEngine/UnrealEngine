@@ -447,6 +447,13 @@ struct FEntityPropertyArrayExternalOverrideHandler : public IClassPropertyArrayE
 				return true;
 			}
 
+			// Packages loaded with this tag skip their external entities entirely: injection did not add them as imports and nothing must load them
+			const FLinkerLoad* Linker = Entity ? Entity->GetLinker() : nullptr;
+			if (Linker && Linker->GetInstancingContext().HasTag(UE::EntityPackage::GetDontLoadExternalEntitiesTag()))
+			{
+				return true;
+			}
+
 			bool bDelayOverrides = FEntityExternalObjectsOverrideHelper::ShouldDelayOverridesLoadForEntity(Entity);
 			if (!bDelayOverrides)
 			{
