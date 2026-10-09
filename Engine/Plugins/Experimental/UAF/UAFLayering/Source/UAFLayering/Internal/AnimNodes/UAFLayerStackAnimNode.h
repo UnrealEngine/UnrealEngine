@@ -89,6 +89,8 @@ namespace UE::UAF::Layering
 	class FUAFLayerStackNode : public FUAFAnimNode
 	{
 	public:
+		typedef FUAFLayerStackNodeDesc DescType;
+
 		UE_API FUAFLayerStackNode(FUAFAnimGraphUpdateContext& Context, const FUAFLayerStackNodeDesc& InLayers);
 
 #if UAF_TRACE_ENABLED
