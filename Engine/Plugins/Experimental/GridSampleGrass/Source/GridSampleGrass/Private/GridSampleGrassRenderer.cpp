@@ -10,6 +10,7 @@
 #if !UE_SERVER
 #include "PostProcess/MobilePostProcessInputs.h"
 #include "PostProcess/PostProcessInputs.h"
+#include "FXRenderingUtils.h"
 #endif
 #include "RenderGraphBuilder.h"
 #include "RenderingThread.h"
@@ -52,7 +53,7 @@ void FGridSampleGrassViewExtension::PrePostProcessPass_RenderThread(FRDGBuilder&
 {
 	if (GridSampleGrassCVars::IsEnabled() && !View.bIsSceneCapture && Inputs.SceneTextures)
 	{
-		FGridSampleGrassSceneRegistry::Get().AddDebugOverlay_RenderThread(GraphBuilder, View, Inputs.SceneTextures->GetContents()->SceneColorTexture);
+		FGridSampleGrassSceneRegistry::Get().AddDebugOverlay_RenderThread(GraphBuilder, View, UE::FXRenderingUtils::GetRawViewRectUnsafe(View), Inputs.SceneTextures->GetContents()->SceneColorTexture);
 	}
 }
 
@@ -60,7 +61,7 @@ void FGridSampleGrassViewExtension::PrePostProcessPassMobile_RenderThread(FRDGBu
 {
 	if (GridSampleGrassCVars::IsEnabled() && !View.bIsSceneCapture && Inputs.SceneTextures)
 	{
-		FGridSampleGrassSceneRegistry::Get().AddDebugOverlay_RenderThread(GraphBuilder, View, Inputs.SceneTextures->GetContents()->SceneColorTexture);
+		FGridSampleGrassSceneRegistry::Get().AddDebugOverlay_RenderThread(GraphBuilder, View, UE::FXRenderingUtils::GetRawViewRectUnsafe(View), Inputs.SceneTextures->GetContents()->SceneColorTexture);
 	}
 }
 #endif // !UE_SERVER
@@ -125,19 +126,28 @@ BEGIN_SHADER_PARAMETER_STRUCT(FGridSampleGrassDebugOverlayParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-void FGridSampleGrassSceneRegistry::AddDebugOverlay_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, FRDGTextureRef SceneColor)
+void FGridSampleGrassSceneRegistry::AddDebugOverlay_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FIntRect& ViewRect, FRDGTextureRef SceneColor)
 {
-	// One mode, showing seed, deformation and atlas at once along the bottom edge.
+	// One mode, showing seed, deformation, atlas, exclusion coverage and height at once along the bottom edge.
 	if (GridSampleGrassCVars::GetDebugMode() != EGridSampleGrassDebugMode::AllOverlays || !SceneColor)
 	{
 		return;
 	}
 
-	const EGridSampleGrassDebugTexture OverlayTextures[3] = {
+	const EGridSampleGrassDebugTexture OverlayTextures[5] = {
 		EGridSampleGrassDebugTexture::Seed,
 		EGridSampleGrassDebugTexture::Deformation,
-		EGridSampleGrassDebugTexture::ImpostorAtlas };
+		EGridSampleGrassDebugTexture::ImpostorAtlas,
+		EGridSampleGrassDebugTexture::Coverage,
+		EGridSampleGrassDebugTexture::Height };
 
+	constexpr int32 OverlayGap = 8;
+	constexpr int32 OverlayCount = UE_ARRAY_COUNT(OverlayTextures);
+	const int32 OverlaySize = FMath::Min(ViewRect.Height() / 4, (ViewRect.Width() - (OverlayCount - 1) * OverlayGap) / OverlayCount);
+	if (OverlaySize <= 0)
+	{
+		return;
+	}
 	const FSceneInterface* Scene = View.Family->Scene;
 	for (FGridSampleGrassSceneProxy* Proxy : Proxies)
 	{
@@ -155,25 +165,19 @@ void FGridSampleGrassSceneRegistry::AddDebugOverlay_RenderThread(FRDGBuilder& Gr
 				continue;
 			}
 
-			const FIntPoint Extent = SceneColor->Desc.Extent;
-			const int32 OverlaySize = FMath::Min(Extent.X, Extent.Y) / 4;
-			const int32 OverlayX = SlotIndex * (OverlaySize + 8);
-			// A tiny viewport cannot fit every slot, and a viewport rect past the target edge is invalid.
-			if (OverlaySize <= 0 || OverlayX + OverlaySize > Extent.X)
-			{
-				break;
-			}
+			const int32 OverlayX = ViewRect.Min.X + SlotIndex * (OverlaySize + OverlayGap);
 
 			FGridSampleGrassDebugOverlayParameters* Parameters = GraphBuilder.AllocParameters<FGridSampleGrassDebugOverlayParameters>();
 			Parameters->PS.DebugTexture = GraphBuilder.RegisterExternalTexture(Pooled, TEXT("GridSampleGrass.DebugSource"));
 			Parameters->PS.DebugSampler = TStaticSamplerState<SF_Point>::GetRHI();
+			Parameters->PS.DebugChannelMode = (DebugTexture == EGridSampleGrassDebugTexture::Coverage) ? 1u : (DebugTexture == EGridSampleGrassDebugTexture::Height) ? 2u : 0u;
 			Parameters->RenderTargets[0] = FRenderTargetBinding(SceneColor, ERenderTargetLoadAction::ELoad);
 			const FGridSampleGrassDebugBlitPS::FParameters PSParameters = Parameters->PS;
 			const EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
 			++SlotIndex;
 
 			GraphBuilder.AddPass(RDG_EVENT_NAME("GridSampleGrass.DebugOverlay %d", (int32)DebugTexture), Parameters, ERDGPassFlags::Raster,
-				[PSParameters, OverlaySize, OverlayX, Extent, ShaderPlatform](FRHICommandList& RHICmdList)
+				[PSParameters, OverlaySize, OverlayX, ViewRect, ShaderPlatform](FRHICommandList& RHICmdList)
 			{
 				TShaderMapRef<FGridSampleGrassDebugBlitVS> VertexShader(GetGlobalShaderMap(ShaderPlatform));
 				TShaderMapRef<FGridSampleGrassDebugBlitPS> PixelShader(GetGlobalShaderMap(ShaderPlatform));
@@ -189,7 +193,7 @@ void FGridSampleGrassSceneRegistry::AddDebugOverlay_RenderThread(FRDGBuilder& Gr
 				GraphicsPSOInit.PrimitiveType = PT_TriangleList;
 				SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
-				RHICmdList.SetViewport((float)OverlayX, (float)(Extent.Y - OverlaySize), 0.0f, (float)(OverlayX + OverlaySize), (float)Extent.Y, 1.0f);
+				RHICmdList.SetViewport((float)OverlayX, (float)(ViewRect.Max.Y - OverlaySize), 0.0f, (float)(OverlayX + OverlaySize), (float)ViewRect.Max.Y, 1.0f);
 				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PSParameters);
 				RHICmdList.DrawPrimitive(0, 1, 1);
 			});

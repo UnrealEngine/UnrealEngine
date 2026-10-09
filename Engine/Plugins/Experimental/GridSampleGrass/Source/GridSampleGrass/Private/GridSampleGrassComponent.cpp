@@ -1,9 +1,37 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GridSampleGrassComponent.h"
+#include "GridSampleGrassExclusionComponent.h"
+#include "Math/ConvexHull2d.h"
 
+#include "Algo/MinElement.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Chaos/HeightField.h"
 #include "Components/SplineComponent.h"
+#include "Curve/CurveUtil.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/MeshComponent.h"
+#include "Components/SplineMeshComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GeomTools.h"
+#include "HAL/IConsoleManager.h"
+#include "GameFramework/PlayerController.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "LandscapeComponent.h"
+#include "LandscapeDataAccess.h"
+#include "LandscapeHeightfieldCollisionComponent.h"
+#include "LandscapeLayerInfoObject.h"
+#include "LandscapeNaniteComponent.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "RenderUtils.h"
+#include "LandscapeProxy.h"
+#include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "UObject/UObjectIterator.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #if WITH_EDITORONLY_DATA
@@ -14,8 +42,11 @@
 #endif
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
+#include "Editor.h"
+#include "Editor/IEditorViewportProvider.h"
 #endif
 #include "Misc/App.h"
+#include "Misc/Crc.h"
 #include "RHIGlobals.h"
 #include "RHITextureReference.h"
 #include "TextureResource.h"
@@ -23,11 +54,41 @@
 #include "GridSampleGrassSettings.h"
 #include "GridSampleGrassRenderer.h"
 #include "GridSampleGrassSceneProxy.h"
+#include "GridSampleGrassShaders.h"
 
 DEFINE_LOG_CATEGORY(LogGridSampleGrass);
 
 namespace
 {
+
+// Smaller distances would refill the window every few frames while the camera moves.
+constexpr float MinLandscapeRecaptureDistanceCm = 100.0f;
+// Unbounded axes re-centre once the camera crosses this share of the grid half extent.
+constexpr double FollowMarginFraction = 0.5;
+
+TAutoConsoleVariable<float> CVarGridSampleGrassHeightRecaptureDistance(
+	TEXT("r.GridSampleGrass.Height.RecaptureDistance"),
+	1200.0f,
+	TEXT("Camera movement in cm that re-centres the Landscape height window, at least 100. The window margin is never smaller than this, so grass cannot outrun the window."),
+	ECVF_Default);
+
+TAutoConsoleVariable<float> CVarGridSampleGrassHeightWindowMargin(
+	TEXT("r.GridSampleGrass.Height.WindowMargin"),
+	2400.0f,
+	TEXT("Extra Landscape coverage in cm beyond each side of the grass grid, raised to the recapture distance when smaller."),
+	ECVF_Default);
+
+TAutoConsoleVariable<float> CVarGridSampleGrassHeightRefreshInterval(
+	TEXT("r.GridSampleGrass.Height.RefreshInterval"),
+	0.0f,
+	TEXT("Seconds between periodic Landscape height refills. 0 refills only on movement, streaming and Landscape edits."),
+	ECVF_Default);
+
+// Keep enough margin for the camera to move until the next refill.
+float GetLandscapeWindowMarginCm()
+{
+	return FMath::Max3(CVarGridSampleGrassHeightWindowMargin.GetValueOnGameThread(), CVarGridSampleGrassHeightRecaptureDistance.GetValueOnGameThread(), MinLandscapeRecaptureDistanceCm);
+}
 
 class FGridSampleGrassAtlasResource final : public FTextureResource
 {
@@ -293,7 +354,415 @@ static void RasterizeSignedDistance(
 	}
 }
 
+// Warn once per spline or setting change, so moving props do not repeat the same warning.
+bool ShouldWarnExclusionSpline(const USplineComponent& Spline, int32 NumPoints, int32 SamplesPerSegment)
+{
+	// Keyed by live spline, so destroyed splines and old settings do not keep entries forever.
+	static TMap<TWeakObjectPtr<const USplineComponent>, FIntPoint> WarnedSplines;
+	for (auto It = WarnedSplines.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	const FIntPoint Settings(NumPoints, SamplesPerSegment);
+	const FIntPoint* Warned = WarnedSplines.Find(&Spline);
+	if (Warned && *Warned == Settings)
+	{
+		return false;
+	}
+	WarnedSplines.Add(&Spline, Settings);
+	return true;
+}
+
+GridSampleGrassExclusion::FFootprint SampleExclusionSpline(USplineComponent* Spline, int32 SamplesPerSegment)
+{
+	GridSampleGrassExclusion::FFootprint Footprint;
+	if (IsValid(Spline) && Spline->GetNumberOfSplinePoints() >= 3 && Spline->GetSplineLength() > UE_SMALL_NUMBER)
+	{
+		Spline->UpdateComponentToWorld();
+		const int32 NumPoints = Spline->GetNumberOfSplinePoints();
+		const int32 MaxSamplesPerSegment = GridSampleGrassExclusion::MaxCoverageVertices / NumPoints;
+		const bool bWarn = (MaxSamplesPerSegment == 0 || SamplesPerSegment > MaxSamplesPerSegment) && ShouldWarnExclusionSpline(*Spline, NumPoints, SamplesPerSegment);
+		if (MaxSamplesPerSegment == 0)
+		{
+			UE_CLOGF(bWarn, LogGridSampleGrass, Warning, "Exclusion spline %ls has %d control points, exceeding the %d-vertex coverage limit. Reduce its control points. This spline is not applied.", *Spline->GetPathName(), NumPoints, GridSampleGrassExclusion::MaxCoverageVertices);
+			return Footprint;
+		}
+		if (SamplesPerSegment > MaxSamplesPerSegment)
+		{
+			UE_CLOGF(bWarn, LogGridSampleGrass, Warning, "Exclusion spline %ls reduced from %d to %d samples per segment to fit the %d-vertex coverage limit. Every control point is retained.", *Spline->GetPathName(), SamplesPerSegment, MaxSamplesPerSegment, GridSampleGrassExclusion::MaxCoverageVertices);
+			SamplesPerSegment = MaxSamplesPerSegment;
+		}
+		// An open spline closes back to its first point, like the coverage outline.
+		const bool bClosedLoop = Spline->IsClosedLoop();
+		const int32 NumSegments = bClosedLoop ? NumPoints : NumPoints - 1;
+		const float SplineLengthCm = Spline->GetSplineLength();
+		Footprint.PolygonCm.Reserve(NumSegments * SamplesPerSegment + (bClosedLoop ? 0 : 1));
+		// Sample each segment by distance between its own control points, so custom input keys still keep every control point and corner.
+		for (int32 Segment = 0; Segment < NumSegments; ++Segment)
+		{
+			const float StartCm = Spline->GetDistanceAlongSplineAtSplinePoint(Segment);
+			const float EndCm = (Segment + 1 < NumPoints) ? Spline->GetDistanceAlongSplineAtSplinePoint(Segment + 1) : SplineLengthCm;
+			for (int32 Sample = 0; Sample < SamplesPerSegment; ++Sample)
+			{
+				const FVector Location = Spline->GetLocationAtDistanceAlongSpline(FMath::Lerp(StartCm, EndCm, (float)Sample / SamplesPerSegment), ESplineCoordinateSpace::World);
+				Footprint.PolygonCm.Add(FVector2f(Location.X, Location.Y));
+			}
+		}
+		if (!bClosedLoop)
+		{
+			const FVector Last = Spline->GetLocationAtSplinePoint(NumPoints - 1, ESplineCoordinateSpace::World);
+			Footprint.PolygonCm.Add(FVector2f(Last.X, Last.Y));
+		}
+		Footprint.BoundsCm = FBox2f(Footprint.PolygonCm);
+	}
+	return Footprint;
+}
+
+/** Simple collision in mesh space, one piece per collision element. Keep round shapes as spheres until we build the footprint. */
+struct FCollisionOutline
+{
+	struct FPiece
+	{
+		TArray<FVector> Points;
+		/** Centre in XYZ and radius in W. A capsule is one piece with a sphere per end. */
+		TArray<FVector4> Spheres;
+	};
+	TArray<FPiece> Pieces;
+
+	bool IsEmpty() const
+	{
+		return Pieces.IsEmpty();
+	}
+};
+
+// Area seen from above of the hull around some collision, with spheres as circles.
+double GetOutlineArea(TConstArrayView<FVector> Points, TConstArrayView<FVector4> Spheres)
+{
+	TArray<FVector2D> Projected;
+	for (const FVector& Point : Points)
+	{
+		Projected.Add(FVector2D(Point));
+	}
+	constexpr int32 CirclePoints = 8;
+	for (const FVector4& Sphere : Spheres)
+	{
+		for (int32 Index = 0; Index < CirclePoints; ++Index)
+		{
+			double Sin = 0.0;
+			double Cos = 0.0;
+			FMath::SinCos(&Sin, &Cos, 2.0 * UE_DOUBLE_PI * Index / CirclePoints);
+			Projected.Add(FVector2D(Sphere.X, Sphere.Y) + Sphere.W * FVector2D(Cos, Sin));
+		}
+	}
+	TArray<int32> Hull;
+	ConvexHull2D::ComputeConvexHull(Projected, Hull);
+	double TwiceArea = 0.0;
+	for (int32 Index = 0, Previous = Hull.Num() - 1; Index < Hull.Num(); Previous = Index++)
+	{
+		TwiceArea += FVector2D::CrossProduct(Projected[Hull[Previous]], Projected[Hull[Index]]);
+	}
+	return 0.5 * FMath::Abs(TwiceArea);
+}
+
+// Fall back to mesh bounds if simple collision is missing or contains unsupported shapes.
+FCollisionOutline GatherSimpleCollision(const UStaticMesh& StaticMesh)
+{
+	FCollisionOutline Outline;
+	const UBodySetup* BodySetup = StaticMesh.GetBodySetup();
+	if (!BodySetup)
+	{
+		return Outline;
+	}
+	const FKAggregateGeom& Geom = BodySetup->AggGeom;
+	if (!Geom.LevelSetElems.IsEmpty() || !Geom.SkinnedLevelSetElems.IsEmpty() || !Geom.MLLevelSetElems.IsEmpty() || !Geom.SkinnedTriangleMeshElems.IsEmpty())
+	{
+		return Outline;
+	}
+	// One outline per element, so the gaps between the pieces of a U-shaped prop keep their grass.
+	for (const FKBoxElem& Box : Geom.BoxElems)
+	{
+		const FTransform Transform = Box.GetTransform();
+		const FVector HalfExtent(0.5 * Box.X, 0.5 * Box.Y, 0.5 * Box.Z);
+		FVector Corners[8];
+		FBox(-HalfExtent, HalfExtent).GetVertices(Corners);
+		FCollisionOutline::FPiece& Piece = Outline.Pieces.AddDefaulted_GetRef();
+		for (const FVector& Corner : Corners)
+		{
+			Piece.Points.Add(Transform.TransformPosition(Corner));
+		}
+	}
+	for (const FKConvexElem& Convex : Geom.ConvexElems)
+	{
+		const FTransform Transform = Convex.GetTransform();
+		FCollisionOutline::FPiece& Piece = Outline.Pieces.AddDefaulted_GetRef();
+		for (const FVector& Vertex : Convex.VertexData)
+		{
+			Piece.Points.Add(Transform.TransformPosition(Vertex));
+		}
+	}
+	for (const FKSphereElem& Sphere : Geom.SphereElems)
+	{
+		Outline.Pieces.AddDefaulted_GetRef().Spheres.Emplace(Sphere.Center, Sphere.Radius);
+	}
+	for (const FKSphylElem& Sphyl : Geom.SphylElems)
+	{
+		const FTransform Transform = Sphyl.GetTransform();
+		FCollisionOutline::FPiece& Piece = Outline.Pieces.AddDefaulted_GetRef();
+		Piece.Spheres.Emplace(Transform.TransformPosition(FVector(0.0, 0.0, -0.5 * Sphyl.Length)), Sphyl.Radius);
+		Piece.Spheres.Emplace(Transform.TransformPosition(FVector(0.0, 0.0, 0.5 * Sphyl.Length)), Sphyl.Radius);
+	}
+	for (const FKTaperedCapsuleElem& Capsule : Geom.TaperedCapsuleElems)
+	{
+		const FTransform Transform = Capsule.GetTransform();
+		const double Radius = FMath::Max(Capsule.Radius0, Capsule.Radius1);
+		FCollisionOutline::FPiece& Piece = Outline.Pieces.AddDefaulted_GetRef();
+		Piece.Spheres.Emplace(Transform.TransformPosition(FVector(0.0, 0.0, -0.5 * Capsule.Length)), Radius);
+		Piece.Spheres.Emplace(Transform.TransformPosition(FVector(0.0, 0.0, 0.5 * Capsule.Length)), Radius);
+	}
+	// Decided once per mesh in its own space, which matches props standing upright.
+	if (Outline.Pieces.Num() > 1)
+	{
+		double PiecesArea = 0.0;
+		FCollisionOutline::FPiece Merged;
+		for (const FCollisionOutline::FPiece& Piece : Outline.Pieces)
+		{
+			PiecesArea += GetOutlineArea(Piece.Points, Piece.Spheres);
+			Merged.Points.Append(Piece.Points);
+			Merged.Spheres.Append(Piece.Spheres);
+		}
+		// Only a merged outline much larger than its pieces covers a real gap, like the inside of a U shape. A rock made of many pieces stays one shape.
+		constexpr double GapAreaRatio = 1.25;
+		if (GetOutlineArea(Merged.Points, Merged.Spheres) <= GapAreaRatio * PiecesArea)
+		{
+			Outline.Pieces.Reset();
+			Outline.Pieces.Add(MoveTemp(Merged));
+		}
+	}
+	return Outline;
+}
+
+/** Exclusion footprints of one world, kept between updates so a change only rebuilds its own actor. */
+struct FWorldExclusionCache
+{
+	GridSampleGrassExclusion::FFootprintsByActor FootprintsByActor;
+	/** Simple collision read once per mesh, until a full rebuild picks up asset edits. */
+	TMap<TWeakObjectPtr<const UStaticMesh>, FCollisionOutline> CollisionByMesh;
+	bool bFootprintsValid = false;
+};
+
+TMap<TWeakObjectPtr<const UWorld>, FWorldExclusionCache> WorldExclusionCaches;
+
+/** Rebuild one actor's footprints from its meshes, or forget the actor when no enabled exclusion is left on it. */
+void BuildActorFootprints(FWorldExclusionCache& Cache, const TWeakObjectPtr<const AActor>& WeakActor, TSet<TWeakObjectPtr<UStaticMesh>>* InOutStaticMeshes)
+{
+	/** Keep each component's padding and ground rules together when an actor has multiple exclusion components. */
+	struct FExclusionSettings
+	{
+		float EdgeOffsetCm = 0.0f;
+		float MaxGroundGapCm = TNumericLimits<float>::Max();
+		bool bTightFootprint = true;
+
+		bool operator==(const FExclusionSettings&) const = default;
+	};
+	const AActor* Actor = WeakActor.Get();
+	TArray<FExclusionSettings, TInlineAllocator<1>> SettingsList;
+	if (IsValid(Actor) && !Actor->IsActorBeingDestroyed())
+	{
+		TInlineComponentArray<UGridSampleGrassExclusionComponent*> Exclusions(Actor);
+		for (const UGridSampleGrassExclusionComponent* Exclusion : Exclusions)
+		{
+			if (Exclusion->IsRegistered() && !Exclusion->IsEditorOnly() && Exclusion->bEnabled)
+			{
+				const float MaxGroundGapCm = Exclusion->bOnlyNearGround ? Exclusion->MaxGroundGapCm : TNumericLimits<float>::Max();
+				SettingsList.AddUnique(FExclusionSettings{ Exclusion->EdgeOffsetCm, MaxGroundGapCm, Exclusion->bTightFootprint });
+			}
+		}
+	}
+	if (SettingsList.IsEmpty())
+	{
+		Cache.FootprintsByActor.Remove(WeakActor);
+		return;
+	}
+	TArray<GridSampleGrassExclusion::FFootprint>& Footprints = Cache.FootprintsByActor.FindOrAdd(WeakActor);
+	Footprints.Reset();
+	TArray<FVector2D> Projected;
+	TArray<int32> Hull;
+	// Transform the 3D points before flattening them to XY, so tilt and scale are applied correctly.
+	const auto AddHullFootprint = [&Footprints, &Projected, &Hull](TConstArrayView<FVector> LocalPoints, TConstArrayView<FVector4> LocalSpheres, const FTransform& Transform, const FExclusionSettings& Settings)
+	{
+		Projected.Reset(LocalPoints.Num());
+		double MinZCm = TNumericLimits<double>::Max();
+		for (const FVector& Point : LocalPoints)
+		{
+			const FVector WorldPoint = Transform.TransformPosition(Point);
+			Projected.Add(FVector2D(WorldPoint));
+			MinZCm = FMath::Min(MinZCm, WorldPoint.Z);
+		}
+		// The circle covers the sphere's outline seen from above, so stretching a sphere only in height keeps its radius.
+		const FMatrix Matrix = Transform.ToMatrixWithScale();
+		// X and Y parts of the three scaled local axes.
+		const FVector AxesX(Matrix.M[0][0], Matrix.M[1][0], Matrix.M[2][0]);
+		const FVector AxesY(Matrix.M[0][1], Matrix.M[1][1], Matrix.M[2][1]);
+		// Longest radius of the outline, which is an ellipse when the scale is uneven.
+		const double MeanSqr = 0.5 * (AxesX.SizeSquared() + AxesY.SizeSquared());
+		const double HalfDiffSqr = 0.5 * (AxesX.SizeSquared() - AxesY.SizeSquared());
+		const double OutlineScale = FMath::Sqrt(MeanSqr + FMath::Sqrt(FMath::Square(HalfDiffSqr) + FMath::Square(AxesX | AxesY)));
+		// Enlarge the circle slightly so the polygon fully covers it.
+		constexpr int32 CirclePoints = 16;
+		const double RadiusScale = OutlineScale / FMath::Cos(UE_DOUBLE_PI / CirclePoints);
+		// Use the actual bottom of the scaled sphere for ground checks.
+		const double VerticalScale = FVector(Matrix.M[0][2], Matrix.M[1][2], Matrix.M[2][2]).Size();
+		for (const FVector4& Sphere : LocalSpheres)
+		{
+			const FVector CenterCm = Transform.TransformPosition(FVector(Sphere));
+			const double RadiusCm = Sphere.W * RadiusScale;
+			MinZCm = FMath::Min(MinZCm, CenterCm.Z - Sphere.W * VerticalScale);
+			for (int32 Index = 0; Index < CirclePoints; ++Index)
+			{
+				double Sin = 0.0;
+				double Cos = 0.0;
+				FMath::SinCos(&Sin, &Cos, 2.0 * UE_DOUBLE_PI * Index / CirclePoints);
+				Projected.Add(FVector2D(CenterCm) + RadiusCm * FVector2D(Cos, Sin));
+			}
+		}
+		Hull.Reset();
+		ConvexHull2D::ComputeConvexHull(Projected, Hull);
+		if (Hull.Num() >= 3)
+		{
+			GridSampleGrassExclusion::FFootprint& Footprint = Footprints.AddDefaulted_GetRef();
+			Footprint.EdgeOffsetCm = Settings.EdgeOffsetCm;
+			Footprint.MinZCm = (float)MinZCm;
+			Footprint.MaxGroundGapCm = Settings.MaxGroundGapCm;
+			Footprint.PolygonCm.Reserve(Hull.Num());
+			for (const int32 PointIndex : Hull)
+			{
+				const FVector2D& Point = Projected[PointIndex];
+				Footprint.PolygonCm.Add(FVector2f(Point));
+				Footprint.BoundsCm += FVector2f(Point);
+			}
+		}
+	};
+	TInlineComponentArray<UMeshComponent*> Meshes(Actor);
+	for (UMeshComponent* Mesh : Meshes)
+	{
+		// Wait for a valid world transform. The exclusion component asks again once meshes added in BeginPlay have registered.
+		if (!IsValid(Mesh) || Mesh->IsEditorOnly() || !Mesh->IsRegistered())
+		{
+			continue;
+		}
+		const UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(Mesh);
+		UStaticMesh* StaticMesh = StaticMeshComponent ? StaticMeshComponent->GetStaticMesh() : nullptr;
+		if (InOutStaticMeshes && StaticMesh)
+		{
+			InOutStaticMeshes->Add(StaticMesh);
+		}
+		// Read collision once per shared mesh. Spline meshes and meshes without simple collision use their bounds, which include spline bending.
+		const FCollisionOutline* Collision = nullptr;
+		if (StaticMesh && !Mesh->IsA<USplineMeshComponent>() && SettingsList.ContainsByPredicate([](const FExclusionSettings& Settings) { return Settings.bTightFootprint; }))
+		{
+			const FCollisionOutline* Cached = Cache.CollisionByMesh.Find(StaticMesh);
+			Collision = Cached ? Cached : &Cache.CollisionByMesh.Add(StaticMesh, GatherSimpleCollision(*StaticMesh));
+			Collision = Collision->IsEmpty() ? nullptr : Collision;
+		}
+		for (const FExclusionSettings& Settings : SettingsList)
+		{
+			const auto AddFootprint = [&AddHullFootprint, &Settings, Collision](const FBox& LocalBounds, const FTransform& Transform)
+			{
+				if (Settings.bTightFootprint && Collision)
+				{
+					for (const FCollisionOutline::FPiece& Piece : Collision->Pieces)
+					{
+						AddHullFootprint(Piece.Points, Piece.Spheres, Transform, Settings);
+					}
+				}
+				else if (LocalBounds.IsValid)
+				{
+					FVector Corners[8];
+					LocalBounds.GetVertices(Corners);
+					AddHullFootprint(Corners, {}, Transform, Settings);
+				}
+			};
+			if (const UInstancedStaticMeshComponent* Instances = Cast<UInstancedStaticMeshComponent>(Mesh))
+			{
+				if (StaticMesh)
+				{
+					for (int32 InstanceIndex = 0; InstanceIndex < Instances->GetInstanceCount(); ++InstanceIndex)
+					{
+						FTransform Transform;
+						if (Instances->GetInstanceTransform(InstanceIndex, Transform, true))
+						{
+							AddFootprint(StaticMesh->GetBoundingBox(), Transform);
+						}
+					}
+				}
+			}
+			else
+			{
+				AddFootprint(Mesh->CalcBounds(FTransform::Identity).GetBox(), Mesh->GetComponentTransform());
+			}
+		}
+	}
+}
+
 } // namespace
+
+const GridSampleGrassExclusion::FFootprintsByActor& GridSampleGrassExclusion::UpdateFootprints(const UWorld* World, bool bAll, TConstArrayView<TWeakObjectPtr<const AActor>> Actors, TSet<TWeakObjectPtr<UStaticMesh>>* InOutStaticMeshes)
+{
+	check(IsInGameThread());
+	FWorldExclusionCache& Cache = WorldExclusionCaches.FindOrAdd(World);
+	if (bAll || !Cache.bFootprintsValid)
+	{
+		Cache.FootprintsByActor.Reset();
+		Cache.CollisionByMesh.Reset();
+		if (InOutStaticMeshes)
+		{
+			InOutStaticMeshes->Reset();
+		}
+		// Only full rebuilds walk every exclusion. Moving props and streaming update their own actors.
+		TSet<TWeakObjectPtr<const AActor>> Owners;
+		for (const UGridSampleGrassExclusionComponent* Exclusion : TObjectRange<UGridSampleGrassExclusionComponent>())
+		{
+			if (Exclusion->IsRegistered() && Exclusion->GetWorld() == World)
+			{
+				Owners.Add(Exclusion->GetOwner());
+			}
+		}
+		for (const TWeakObjectPtr<const AActor>& Owner : Owners)
+		{
+			BuildActorFootprints(Cache, Owner, InOutStaticMeshes);
+		}
+		Cache.bFootprintsValid = true;
+		return Cache.FootprintsByActor;
+	}
+	for (const TWeakObjectPtr<const AActor>& Actor : Actors)
+	{
+		BuildActorFootprints(Cache, Actor, InOutStaticMeshes);
+	}
+	// Actors destroyed without a final update would otherwise keep their footprints.
+	for (auto It = Cache.FootprintsByActor.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	return Cache.FootprintsByActor;
+}
+
+void GridSampleGrassExclusion::ForgetWorld(const UWorld* World)
+{
+	if (World)
+	{
+		WorldExclusionCaches.Remove(World);
+	}
+	else
+	{
+		WorldExclusionCaches.Reset();
+	}
+}
 
 #if WITH_EDITORONLY_DATA
 namespace
@@ -518,7 +987,12 @@ FGridSampleGrassTuning::FGridSampleGrassTuning()
 
 UGridSampleGrassComponent::UGridSampleGrassComponent()
 {
-	PrimaryComponentTick.bCanEverTick = false;
+	// UpdateLandscapeFeed enables ticking only while Landscape height or an unbounded axis needs the camera.
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
+	// Refill after streaming and camera updates, using the current camera and loaded Landscape.
+	PrimaryComponentTick.TickGroup = TG_PostUpdateWork;
+	bTickInEditor = true;
 	Mobility = EComponentMobility::Movable;
 	CastShadow = false;
 	SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -536,6 +1010,47 @@ FPrimitiveSceneProxy* UGridSampleGrassComponent::CreateSceneProxy()
 		return nullptr;
 	}
 	return new FGridSampleGrassSceneProxy(this);
+}
+
+void UGridSampleGrassComponent::SetLandscapeHeightEnabled(bool bEnabled)
+{
+	if (bLandscapeHeightEnabled != bEnabled)
+	{
+		bLandscapeHeightEnabled = bEnabled;
+		UpdateLandscapeFeed();
+		UpdateBounds();
+		// Rebuild the proxy because height mode changes the shaders and vertex placement.
+		MarkRenderStateDirty();
+	}
+}
+
+FGridSampleGrassHeightWindow UGridSampleGrassComponent::GetHeightWindow() const
+{
+	FGridSampleGrassHeightWindow Window;
+	const FLandscapeFeedState& Feed = LandscapeFeed;
+	if (Feed.bPublished)
+	{
+		Window.Texture = LandscapeFeedTexture;
+		Window.CenterCm = Feed.WindowOriginCm + FVector2D(0.5 * (Feed.WindowTexels - 1) * Feed.SpacingCm);
+		Window.HalfExtentCm = FVector2D(0.5 * Feed.WindowTexels * Feed.SpacingCm);
+		Window.MinWorldZCm = Feed.MinZCm;
+		Window.MaxWorldZCm = Feed.MaxZCm;
+		if (Feed.LodLayout.IsValid() && LandscapeLodPackedTexture)
+		{
+			Window.LandscapeLodPackedTexture = LandscapeLodPackedTexture;
+			Window.LandscapeLod = Feed.LodLayout;
+		}
+	}
+	return Window;
+}
+
+void UGridSampleGrassComponent::SendRenderDynamicData_Concurrent()
+{
+	Super::SendRenderDynamicData_Concurrent();
+	if (SceneProxy && bLandscapeHeightEnabled)
+	{
+		static_cast<FGridSampleGrassSceneProxy*>(SceneProxy)->SetHeightWindow_Concurrent(GetHeightWindow(), HeightRevision);
+	}
 }
 
 #if WITH_EDITOR
@@ -556,9 +1071,720 @@ EDataValidationResult UGridSampleGrassComponent::IsDataValid(FDataValidationCont
 }
 #endif
 
+void UGridSampleGrassComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	if (!FApp::CanEverRender())
+	{
+		return;
+	}
+	// Pick up the exclusion footprints that are already known for this world.
+	GridSampleGrassExclusion::RequestMovementRebuild(GetWorld());
+}
+
+void UGridSampleGrassComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport)
+{
+	Super::OnUpdateTransform(UpdateTransformFlags, Teleport);
+	// Moving the field changes its spline positions and which props can affect it.
+	GridSampleGrassExclusion::RequestMovementRebuild(GetWorld());
+}
+
+void UGridSampleGrassComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	// Wait until the field has a proxy before capturing heights. Pending updates are kept until then.
+	if (!SceneProxy)
+	{
+		return;
+	}
+	const bool bFeedActive = IsLandscapeFeedActive();
+	// Grass that is never drawn needs no heights. Capture fresh ones as soon as rendering turns on.
+	if (!GridSampleGrassCVars::IsEnabled())
+	{
+		if (bFeedActive)
+		{
+			LandscapeFeed.bRefillRequested = true;
+			LandscapeFeed.bRetryPending = false;
+			LandscapeFeed.bContentChanged = true;
+		}
+		return;
+	}
+	const FVector2D ViewXY = GetViewLocationXY();
+	const FVector2D FollowOffset = (ViewXY - FollowCenterXY).GetAbs();
+	const double FollowMarginCm = FollowMarginFraction * GetGridHalfExtentCm();
+	if ((PlaneHalfExtentCm.X <= 0.0 && FollowOffset.X > FollowMarginCm) || (PlaneHalfExtentCm.Y <= 0.0 && FollowOffset.Y > FollowMarginCm))
+	{
+		FollowCenterXY = ViewXY;
+		UpdateBounds();
+		MarkRenderTransformDirty();
+		// Keep only the exclusions that can reach the grass around the new centre.
+		GridSampleGrassExclusion::RequestMovementRebuild(GetWorld());
+	}
+	if (!bFeedActive)
+	{
+		return;
+	}
+	if (LandscapeFeed.CopySkipped && LandscapeFeed.CopySkipped->exchange(false))
+	{
+		LandscapeFeed.bRefillRequested = true;
+		LandscapeFeed.bRetryPending = true;
+		LandscapeFeed.bContentChanged = true;
+	}
+	LandscapeFeed.SecondsSinceRefill += DeltaTime;
+	const bool bMoved = FVector2D::Distance(ViewXY, LandscapeFeed.LastViewXY) >= FMath::Max(CVarGridSampleGrassHeightRecaptureDistance.GetValueOnGameThread(), MinLandscapeRecaptureDistanceCm);
+	const float IntervalSeconds = CVarGridSampleGrassHeightRefreshInterval.GetValueOnGameThread();
+	const bool bPeriodic = IntervalSeconds > 0.0f && LandscapeFeed.SecondsSinceRefill >= IntervalSeconds;
+	// Refill if a larger recapture distance needs more margin than this window has.
+	const bool bMarginChanged = GetLandscapeWindowMarginCm() != LandscapeFeed.MarginCm;
+	// Space out heightmap streaming retries regardless of frame rate or new streaming requests.
+	constexpr float RetrySeconds = 1.0f;
+	const bool bRequested = LandscapeFeed.bRefillRequested && (!LandscapeFeed.bRetryPending || LandscapeFeed.SecondsSinceRefill >= RetrySeconds);
+	if (bRequested || bMoved || bPeriodic || bMarginChanged)
+	{
+		LandscapeFeed.bContentChanged |= bPeriodic;
+		RefillLandscapeFeed(ViewXY);
+	}
+}
+
+namespace
+{
+	// Cap the window at 16 MiB of R32F, even with very dense Landscapes.
+	constexpr int32 MaxWindowTexels = 2048;
+
+	/** One Landscape component's part of the height window, copied on the GPU. */
+	struct FLandscapeHeightCopyJob
+	{
+		FTextureResource* Heightmap = nullptr;
+		FIntPoint HeightmapSize = FIntPoint::ZeroValue;
+		FIntPoint HeightmapTexelBase = FIntPoint::ZeroValue;
+		FIntPoint WindowTexelMin = FIntPoint::ZeroValue;
+		FIntPoint WindowTexelCount = FIntPoint::ZeroValue;
+		FIntPoint VertexOffset = FIntPoint::ZeroValue;
+		int32 ComponentSizeQuads = 1;
+		int32 SubsectionSizeQuads = 1;
+		int32 NumSubsections = 1;
+		FVector2f HeightEncode = FVector2f::ZeroVector;
+		/** Weightmap holding painted holes, null when the component has none. */
+		FTextureResource* Weightmap = nullptr;
+		FIntPoint WeightmapSize = FIntPoint::ZeroValue;
+		int32 HoleChannel = INDEX_NONE;
+		/** Finest mips that were loaded and not about to be dropped when the job was built. The copy never reads finer mips than these. */
+		int32 HeightmapMip = 0;
+		int32 WeightmapMip = 0;
+		/** This component's tile in the packed LOD texture, INDEX_NONE when it is not copied. */
+		FIntPoint LodTile = FIntPoint(INDEX_NONE, INDEX_NONE);
+	};
+
+	/** Mip of the full-size layout that a texture's own mip 0 stands for, and the mip to copy from. INDEX_NONE when the sizes do not line up. */
+	int32 GetLoadedMip(const FRHITexture& Texture, const FIntPoint& FullSize, int32 GameThreadMip, int32& OutMipBias)
+	{
+		const FRHITextureDesc& Desc = Texture.GetDesc();
+		OutMipBias = INDEX_NONE;
+		for (int32 Mip = 0; Mip < MAX_TEXTURE_MIP_COUNT && OutMipBias == INDEX_NONE; ++Mip)
+		{
+			if (FIntPoint(FMath::Max(FullSize.X >> Mip, 1), FMath::Max(FullSize.Y >> Mip, 1)) == Desc.Extent)
+			{
+				OutMipBias = Mip;
+			}
+		}
+		if (OutMipBias == INDEX_NONE)
+		{
+			return INDEX_NONE;
+		}
+		// Partially resident textures keep their whole mip chain, and their render-thread state counts every mip as loaded. The game thread's count decides.
+		return FMath::Clamp(GameThreadMip, OutMipBias, OutMipBias + Desc.NumMips - 1);
+	}
+
+	/** Find the weightmap and channel that store painted holes, or null when the component has none. */
+	UTexture2D* FindLandscapeHoleWeightmap(const ULandscapeComponent& Component, int32& OutChannel)
+	{
+		// Mobile cooks strip the desktop weightmaps, and the mobile renderer only streams its own copies.
+		const UWorld* World = Component.GetWorld();
+		const bool bMobile = Component.GetWeightmapTextures().IsEmpty() || (World && World->GetFeatureLevel() <= ERHIFeatureLevel::ES3_1 && !Component.MobileWeightmapTextures.IsEmpty());
+		const TArray<FWeightmapLayerAllocationInfo>& Allocations = bMobile ? Component.MobileWeightmapLayerAllocations : Component.GetWeightmapLayerAllocations();
+		constexpr int32 WeightmapChannels = 4;
+		for (const FWeightmapLayerAllocationInfo& Allocation : Allocations)
+		{
+			// Match by name like the Landscape renderer, the visibility layer object only exists in editor builds.
+			if (Allocation.LayerInfo && Allocation.LayerInfo->GetLayerName() == UMaterialExpressionLandscapeVisibilityMask::ParameterName && Allocation.WeightmapTextureChannel < WeightmapChannels)
+			{
+				const int32 Index = Allocation.WeightmapTextureIndex;
+				OutChannel = Allocation.WeightmapTextureChannel;
+				if (bMobile)
+				{
+					return Component.MobileWeightmapTextures.IsValidIndex(Index) ? Component.MobileWeightmapTextures[Index].Get() : nullptr;
+				}
+				return Component.GetWeightmapTextures().IsValidIndex(Index) ? Component.GetWeightmapTextures()[Index] : nullptr;
+			}
+		}
+		return nullptr;
+	}
+
+	void EnqueueLandscapeHeightCopy(FTextureRenderTargetResource* Window, int32 SampleStride, FTextureRenderTargetResource* LodPacked, const FGridSampleGrassLandscapeLodPackedLayout& LodLayout, TArray<FLandscapeHeightCopyJob>&& Jobs, TSharedPtr<std::atomic<bool>, ESPMode::ThreadSafe> CopySkipped)
+	{
+		ENQUEUE_RENDER_COMMAND(CopyGridSampleGrassHeights)([Window, SampleStride, LodPacked, LodLayout, Jobs = MoveTemp(Jobs), CopySkipped = MoveTemp(CopySkipped)](FRHICommandListImmediate& RHICmdList)
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			const FRDGTextureRef WindowTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Window->GetRenderTargetTexture(), TEXT("GridSampleGrass.HeightWindow")));
+			const FRDGTextureUAVRef WindowUAV = GraphBuilder.CreateUAV(WindowTexture);
+			// Texels that no loaded component covers keep the missing-terrain marker.
+			AddClearUAVPass(GraphBuilder, WindowUAV, -1.0f);
+			const TShaderMapRef<FGridSampleGrassHeightCopyCS> Shader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+			const TShaderMapRef<FGridSampleGrassLodPackCS> LodShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+			const FRDGTextureRef LodTexture = (LodPacked && LodLayout.IsValid()) ? GraphBuilder.RegisterExternalTexture(CreateRenderTarget(LodPacked->GetRenderTargetTexture(), TEXT("GridSampleGrass.LandscapeLodPacked"))) : nullptr;
+			const FRDGTextureUAVRef LodUAV = LodTexture ? GraphBuilder.CreateUAV(LodTexture) : nullptr;
+			if (LodUAV)
+			{
+				// Tiles of components that were not ready to copy must read as missing, not as heights from an older window.
+				AddClearUAVPass(GraphBuilder, LodUAV, -1.0f);
+			}
+			const int32 LodOneTileTexels = LodLayout.NumSubsections * ((LodLayout.SubsectionSizeQuads + 1) >> 1);
+			// Components share heightmap textures, so register each texture once.
+			TMap<FRHITexture*, FRDGTextureRef> Sources;
+			const auto RegisterSource = [&GraphBuilder, &Sources](FRHITexture* Texture, const TCHAR* Name)
+			{
+				FRDGTextureRef& Source = Sources.FindOrAdd(Texture);
+				if (!Source)
+				{
+					Source = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Texture, Name));
+				}
+				return Source;
+			};
+			for (const FLandscapeHeightCopyJob& Job : Jobs)
+			{
+				FRHITexture* HeightmapRHI = Job.Heightmap->GetTextureRHI();
+				FRHITexture* WeightmapRHI = Job.Weightmap ? Job.Weightmap->GetTextureRHI().GetReference() : GBlackTexture->TextureRHI.GetReference();
+				// Streaming can change the loaded mips after the job was built, so take them from the textures the GPU reads.
+				int32 HeightmapMipBias = 0;
+				int32 WeightmapMipBias = 0;
+				const int32 HeightmapMip = HeightmapRHI ? GetLoadedMip(*HeightmapRHI, Job.HeightmapSize, Job.HeightmapMip, HeightmapMipBias) : INDEX_NONE;
+				const int32 WeightmapMip = !Job.Weightmap ? 0 : (WeightmapRHI ? GetLoadedMip(*WeightmapRHI, Job.WeightmapSize, Job.WeightmapMip, WeightmapMipBias) : INDEX_NONE);
+				if (HeightmapMip == INDEX_NONE || !WeightmapRHI || WeightmapMip == INDEX_NONE)
+				{
+					CopySkipped->store(true);
+					continue;
+				}
+				FVector4f HoleChannelMask = FVector4f::Zero();
+				if (Job.HoleChannel != INDEX_NONE)
+				{
+					HoleChannelMask[Job.HoleChannel] = 1.0f;
+				}
+				FGridSampleGrassHeightCopyCS::FParameters* Parameters = GraphBuilder.AllocParameters<FGridSampleGrassHeightCopyCS::FParameters>();
+				Parameters->LandscapeHeightmap = RegisterSource(HeightmapRHI, TEXT("GridSampleGrass.LandscapeHeightmap"));
+				Parameters->LandscapeWeightmap = RegisterSource(WeightmapRHI, TEXT("GridSampleGrass.LandscapeWeightmap"));
+				Parameters->HoleChannelMask = HoleChannelMask;
+				Parameters->RWHeightWindow = WindowUAV;
+				Parameters->HeightmapTexelBase = Job.HeightmapTexelBase;
+				Parameters->WindowTexelMin = Job.WindowTexelMin;
+				Parameters->WindowTexelCount = Job.WindowTexelCount;
+				Parameters->VertexOffset = Job.VertexOffset;
+				Parameters->SampleStride = SampleStride;
+				Parameters->SubsectionSizeQuads = Job.SubsectionSizeQuads;
+				Parameters->NumSubsections = Job.NumSubsections;
+				Parameters->HeightmapMip = HeightmapMip;
+				Parameters->HeightmapMipBias = HeightmapMipBias;
+				Parameters->WeightmapMip = WeightmapMip;
+				Parameters->WeightmapMipBias = WeightmapMipBias;
+				Parameters->HeightEncode = Job.HeightEncode;
+				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.HeightCopy"), Shader, Parameters, FComputeShaderUtils::GetGroupCount(Job.WindowTexelCount, FGridSampleGrassHeightCopyCS::ThreadGroupSize));
+				if (LodUAV && Job.LodTile.X != INDEX_NONE)
+				{
+					FGridSampleGrassLodPackCS::FParameters* LodParameters = GraphBuilder.AllocParameters<FGridSampleGrassLodPackCS::FParameters>();
+					LodParameters->LandscapeHeightmap = Parameters->LandscapeHeightmap;
+					LodParameters->RWLodPacked = LodUAV;
+					LodParameters->HeightmapTexelBase = Job.HeightmapTexelBase;
+					LodParameters->LodTile = Job.LodTile;
+					LodParameters->HeightmapMip = HeightmapMip;
+					LodParameters->HeightmapMipBias = HeightmapMipBias;
+					LodParameters->LandscapeLodGrid = FIntVector4(LodLayout.NumTiles.X, LodLayout.NumTiles.Y, LodLayout.WindowTexelOrigin.X, LodLayout.WindowTexelOrigin.Y);
+					LodParameters->LandscapeLodShape = FIntVector4(LodLayout.ComponentSizeQuads, LodLayout.SubsectionSizeQuads, LodLayout.NumSubsections, LodLayout.NumLods);
+					LodParameters->HeightEncode = Job.HeightEncode;
+					FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.LodPack"), LodShader, LodParameters, FComputeShaderUtils::GetGroupCount(FIntPoint(LodOneTileTexels), FGridSampleGrassLodPackCS::ThreadGroupSize));
+				}
+			}
+			GraphBuilder.Execute();
+		});
+	}
+
+}
+
+bool UGridSampleGrassComponent::CanWorldRender() const
+{
+	// PIE can run a dedicated server inside the editor process, where FApp::CanEverRender is still true.
+	const UWorld* World = GetWorld();
+	return World && FApp::CanEverRender() && World->GetNetMode() != NM_DedicatedServer;
+}
+
+bool UGridSampleGrassComponent::IsLandscapeFeedActive() const
+{
+	return bLandscapeHeightEnabled && IsRegistered() && CanWorldRender();
+}
+
+void UGridSampleGrassComponent::UpdateLandscapeFeed()
+{
+	const bool bActive = IsLandscapeFeedActive();
+	if (bActive)
+	{
+		RequestHeightRefresh();
+	}
+	else
+	{
+		// Drop the old window and its texture, so enabling height again never starts from stale terrain.
+		LandscapeFeed = FLandscapeFeedState();
+		LandscapeFeedTexture = nullptr;
+		LandscapeLodPackedTexture = nullptr;
+		// Ground-tested exclusions switch back to the grass plane, on the setter and the re-register path alike.
+		if (bHasGroundTestedExclusions)
+		{
+			PublishExclusions();
+		}
+	}
+	// Unbounded axes follow the camera even when height is off.
+	const bool bFollowCamera = HasUnboundedAxis() && IsRegistered() && CanWorldRender();
+	if (bFollowCamera)
+	{
+		FollowCenterXY = GetViewLocationXY();
+		UpdateBounds();
+	}
+	SetComponentTickEnabled(bActive || bFollowCamera);
+}
+
+void UGridSampleGrassComponent::RequestHeightRefresh()
+{
+	LandscapeFeed.bRefillRequested = true;
+	LandscapeFeed.bContentChanged = true;
+}
+
+void UGridSampleGrassComponent::NotifyLandscapeCollisionChanged(TConstArrayView<FBox2f> ChangedAreasXY)
+{
+	// Only the exclusion ground test reads Landscape collision. Heights come from the heightmaps and need no refill.
+	if (!bHasGroundTestedExclusions || !bLandscapeHeightEnabled)
+	{
+		return;
+	}
+	const FBox2f ReachXY = GetExclusionReachAreaXY();
+	if (ChangedAreasXY.ContainsByPredicate([&ReachXY](const FBox2f& AreaXY) { return ReachXY.Intersect(AreaXY); }))
+	{
+		NearGroundCache.Reset();
+		PublishExclusions();
+	}
+}
+
+double UGridSampleGrassComponent::GetGridHalfExtentCm() const
+{
+	// Cover both the authored grid size and the size used by the renderer at this quality level.
+	const int32 GridResolution = FMath::Max(Tuning.GridResolution, GridSampleGrassQuality::ResolveGridResolution(Tuning.GridResolution, GridSampleGrassCVars::GetQualityAnyThread()));
+	return 0.5 * GridResolution * Tuning.CellSizeCm;
+}
+
+FBox2D UGridSampleGrassComponent::GetGrassAreaXY(const FVector2D& ComponentXY, double PaddingCm) const
+{
+	// Cover the grid, the camera travel before the next re-centre, the same again while the throttled exclusion refresh catches up, and one cell of grid snapping.
+	const double FollowHalfCm = (1.0 + 2.0 * FollowMarginFraction) * GetGridHalfExtentCm() + Tuning.CellSizeCm;
+	FVector2D Min;
+	FVector2D Max;
+	for (int32 Axis = 0; Axis < 2; ++Axis)
+	{
+		const bool bBounded = PlaneHalfExtentCm[Axis] > 0.0;
+		const double CenterCm = bBounded ? ComponentXY[Axis] : FollowCenterXY[Axis];
+		const double HalfCm = (bBounded ? PlaneHalfExtentCm[Axis] : FollowHalfCm) + PaddingCm;
+		Min[Axis] = CenterCm - HalfCm;
+		Max[Axis] = CenterCm + HalfCm;
+	}
+	return FBox2D(Min, Max);
+}
+
+FVector2D UGridSampleGrassComponent::GetViewLocationXY() const
+{
+	const UWorld* World = GetWorld();
+#if WITH_EDITOR
+	// In Simulate or after ejecting from PIE, follow the editor viewport instead of the parked player camera.
+	const bool bPlayerDrivesView = !(GEditor && GEditor->bIsSimulatingInEditor);
+#else
+	constexpr bool bPlayerDrivesView = true;
+#endif
+	// Cameras have updated before this tick. The local player also tracks the debug camera.
+	// A map still loading as an asset has no world context yet, and the player lookup asserts without one.
+	const APlayerController* Player = (bPlayerDrivesView && World && GEngine && GEngine->GetWorldContextFromWorld(World)) ? GEngine->GetFirstLocalPlayerController(World) : nullptr;
+	if (Player && Player->PlayerCameraManager)
+	{
+		return FVector2D(Player->PlayerCameraManager->GetCameraLocation());
+	}
+	if (World && !World->ViewLocationsRenderedLastFrame.IsEmpty())
+	{
+		return FVector2D(World->ViewLocationsRenderedLastFrame[0]);
+	}
+#if WITH_EDITOR
+	if (World && World->WorldType == EWorldType::Editor)
+	{
+		if (IEditorViewportProvider* ViewportProvider = GetEditorViewportProvider())
+		{
+			FVector ViewLocation;
+			FRotator ViewRotation;
+			if (ViewportProvider->GetActiveViewportViewTransform(ViewLocation, ViewRotation))
+			{
+				return FVector2D(ViewLocation);
+			}
+		}
+	}
+#endif
+	return FVector2D(GetComponentLocation());
+}
+
+void UGridSampleGrassComponent::WarnSkippedLandscape(const ALandscapeProxy& Proxy, const TCHAR* Reason)
+{
+	bool bAlreadyWarned = false;
+	LandscapeFeed.WarnedLandscapes.Add(Proxy.GetPathName() + TEXT(": ") + Reason, &bAlreadyWarned);
+	if (!bAlreadyWarned)
+	{
+		UE_LOGF(LogGridSampleGrass, Warning, "Height feed skips Landscape '%ls': %ls.", *Proxy.GetPathName(), Reason);
+	}
+}
+
+bool UGridSampleGrassComponent::IsLandscapeSupported(const ALandscapeProxy& Proxy)
+{
+	const FTransform& LandscapeTransform = Proxy.GetActorTransform();
+	const FVector Scale = LandscapeTransform.GetScale3D();
+	// Mirrored XY is unsupported because the window expects the grid to run along +X and +Y.
+	if (!LandscapeTransform.GetRotation().IsIdentity(UE_KINDA_SMALL_NUMBER) || Scale.X <= 0.0 || !FMath::IsNearlyEqual(Scale.X, Scale.Y))
+	{
+		WarnSkippedLandscape(Proxy, TEXT("only axis-aligned Landscapes with equal, positive X and Y scale are supported"));
+		return false;
+	}
+	return true;
+}
+
+TArray<const ULandscapeHeightfieldCollisionComponent*> UGridSampleGrassComponent::GatherLandscapeCollision()
+{
+	// Skip Landscapes with collision disabled, since the exclusion ground test cannot read them.
+	TArray<const ULandscapeHeightfieldCollisionComponent*> Candidates;
+	for (TActorIterator<ALandscapeProxy> It(GetWorld()); It; ++It)
+	{
+		if (!IsLandscapeSupported(**It))
+		{
+			continue;
+		}
+		for (const ULandscapeHeightfieldCollisionComponent* Collision : It->CollisionComponents)
+		{
+			if (IsValid(Collision) && Collision->IsRegistered() && Collision->GetCollisionEnabled() != ECollisionEnabled::NoCollision)
+			{
+				Candidates.Add(Collision);
+			}
+		}
+	}
+	return Candidates;
+}
+
+TArray<const ULandscapeComponent*> UGridSampleGrassComponent::GatherLandscapeComponents()
+{
+	TArray<const ULandscapeComponent*> Candidates;
+	for (TActorIterator<ALandscapeProxy> It(GetWorld()); It; ++It)
+	{
+		if (!IsLandscapeSupported(**It))
+		{
+			continue;
+		}
+		for (const ULandscapeComponent* Component : It->LandscapeComponents)
+		{
+			if (IsValid(Component) && Component->IsRegistered())
+			{
+				Candidates.Add(Component);
+			}
+		}
+	}
+	return Candidates;
+}
+
+void UGridSampleGrassComponent::RefillLandscapeFeed(const FVector2D& ViewXY)
+{
+	FLandscapeFeedState& Feed = LandscapeFeed;
+	Feed.bRefillRequested = false;
+	Feed.SecondsSinceRefill = 0.0f;
+	Feed.LastViewXY = ViewXY;
+	Feed.MarginCm = GetLandscapeWindowMarginCm();
+	// Re-test ground-gated exclusions once per paced refill instead of on every refresh request.
+	if (Feed.bContentChanged && bHasGroundTestedExclusions)
+	{
+		NearGroundCache.Reset();
+		PublishExclusions();
+	}
+
+	const TArray<const ULandscapeComponent*> Candidates = GatherLandscapeComponents();
+	const auto BoundsXY = [](const ULandscapeComponent* Component)
+	{
+		const FBox Bounds = Component->Bounds.GetBox();
+		return FBox2D(FVector2D(Bounds.Min), FVector2D(Bounds.Max));
+	};
+	const auto SpacingCm = [](const ULandscapeComponent* Component) { return Component->GetComponentTransform().GetScale3D().X; };
+	// The component nearest the camera sets the window grid.
+	const auto* Reference = Algo::MinElementBy(Candidates, [&](const auto* Component) { return BoundsXY(Component).ComputeSquaredDistanceToPoint(ViewXY); });
+	if (!Reference)
+	{
+		// Level visibility events wake the feed when terrain becomes available.
+		Feed.bRetryPending = false;
+		// The ground re-test above already ran for this change, so later refills without terrain skip it.
+		Feed.bContentChanged = false;
+		PublishLandscapeFeed(false);
+		return;
+	}
+	const double VertexSpacingCm = SpacingCm(*Reference);
+	const FVector2D GridAnchorCm((*Reference)->GetComponentLocation());
+
+	const double HalfExtentCm = GetGridHalfExtentCm() + Feed.MarginCm;
+	// Increase the sample spacing by whole vertex steps to fit the texture limit without shrinking the covered area.
+	// Leave room for the first vertex and for snapping the origin to the vertex grid.
+	const int32 SampleStride = FMath::Max(1, FMath::CeilToInt32(2.0 * HalfExtentCm / ((MaxWindowTexels - 2) * VertexSpacingCm)));
+	const double GridSpacingCm = VertexSpacingCm * SampleStride;
+	const int32 Texels = FMath::Clamp(FMath::CeilToInt32(2.0 * HalfExtentCm / GridSpacingCm) + 2, 2, MaxWindowTexels);
+	const FVector2D OriginCm = GridAnchorCm + FVector2D(FMath::FloorToDouble((ViewXY.X - HalfExtentCm - GridAnchorCm.X) / GridSpacingCm), FMath::FloorToDouble((ViewXY.Y - HalfExtentCm - GridAnchorCm.Y) / GridSpacingCm)) * GridSpacingCm;
+	const FBox2D WindowCm(OriginCm, OriginCm + FVector2D((Texels - 1) * GridSpacingCm));
+
+	TArray<FLandscapeHeightCopyJob> Jobs;
+	// Per job, x: world Z of raw height 0, y: world Z per raw height step.
+	TArray<FVector2D> RawHeightToWorldZ;
+	float MinZ = TNumericLimits<float>::Max();
+	float MaxZ = TNumericLimits<float>::Lowest();
+	int32 MinHeightmapMips = MAX_int32;
+	bool bAnyFailed = false;
+	bool bAnyCoarse = false;
+	// Allow small rounding errors. Offsets use vertex steps, spacing uses cm.
+	constexpr double GridAlignmentTolerance = 0.01;
+	// Warn after roughly ten seconds of waiting for a heightmap, with one retry per second.
+	constexpr int32 FailedRefillsBeforeWarning = 10;
+	// Longer than the retry interval, so requested textures stay resident between retries.
+	constexpr float TextureResidencySeconds = 5.0f;
+	// Copy the finest loaded mip without waiting for streaming, the render thread reads the mips the GPU texture really has. A mip coarser than the texture's own LOD bias allows means finer ones can still arrive.
+	const auto GetCopyMip = [](const UTexture2D* Texture, const FIntPoint& FullSize, int32& OutNumMips, bool& bOutFinal) -> int32
+	{
+		bOutFinal = false;
+		const int32 SizeX = Texture->GetSizeX();
+		if (!Texture->GetResource() || SizeX <= 0 || FullSize.X % SizeX != 0 || !FMath::IsPowerOfTwo(FullSize.X / SizeX))
+		{
+			return INDEX_NONE;
+		}
+		// Cooks can drop the finest mips, which leaves the asset smaller than the layout the component's offsets use.
+		const int32 CookedOutMips = FMath::FloorLog2((uint32)(FullSize.X / SizeX));
+		OutNumMips = CookedOutMips + Texture->GetNumMips();
+		// Counting a requested stream-out already, so the copy never reads mips that are being dropped.
+		const FStreamableRenderResourceState& State = Texture->GetStreamableResourceState();
+		const int32 Mip = CookedOutMips + (State.IsValid() ? State.LODCountToAssetFirstLODIdx(FMath::Min(State.NumResidentLODs, State.NumRequestedLODs)) : 0);
+		bOutFinal = Mip <= FMath::Max(CookedOutMips, Texture->GetCachedLODBias());
+		return Mip;
+	};
+	for (const ULandscapeComponent* Component : Candidates)
+	{
+		if (!BoundsXY(Component).Intersect(WindowCm))
+		{
+			continue;
+		}
+		const int32 NumVerts = Component->ComponentSizeQuads + 1;
+		const FVector2D VertexOffset = (FVector2D(Component->GetComponentLocation()) - OriginCm) / VertexSpacingCm;
+		const FIntPoint Offset(FMath::RoundToInt32(VertexOffset.X), FMath::RoundToInt32(VertexOffset.Y));
+		if (!FMath::IsNearlyEqual(SpacingCm(Component), VertexSpacingCm, GridAlignmentTolerance) || !FMath::IsNearlyEqual(VertexOffset.X, (double)Offset.X, GridAlignmentTolerance) || !FMath::IsNearlyEqual(VertexOffset.Y, (double)Offset.Y, GridAlignmentTolerance))
+		{
+			WarnSkippedLandscape(*Component->GetLandscapeProxy(), TEXT("its vertex grid does not line up with the Landscape nearest the camera"));
+			continue;
+		}
+		const FIntPoint Start(FMath::Max(0, FMath::DivideAndRoundUp(Offset.X, SampleStride)), FMath::Max(0, FMath::DivideAndRoundUp(Offset.Y, SampleStride)));
+		const FIntPoint End(FMath::Min(Texels, FMath::DivideAndRoundUp(Offset.X + NumVerts, SampleStride)), FMath::Min(Texels, FMath::DivideAndRoundUp(Offset.Y + NumVerts, SampleStride)));
+		if (End.X <= Start.X || End.Y <= Start.Y)
+		{
+			continue;
+		}
+		UTexture2D* Heightmap = Component->GetHeightmap();
+		const FIntPoint FullSize(FMath::RoundToInt32(1.0 / Component->HeightmapScaleBias.X), FMath::RoundToInt32(1.0 / Component->HeightmapScaleBias.Y));
+		int32 HoleChannel = INDEX_NONE;
+		UTexture2D* HoleWeightmap = FindLandscapeHoleWeightmap(*Component, HoleChannel);
+		// Each component owns its weightmaps, laid out per subsection like its heightmap region.
+		const FIntPoint WeightmapSize(Component->NumSubsections * (Component->SubsectionSizeQuads + 1));
+		int32 HeightmapNumMips = 0;
+		int32 WeightmapNumMips = 0;
+		bool bHeightmapFinal = false;
+		bool bWeightmapFinal = true;
+		const int32 HeightmapMip = Heightmap ? GetCopyMip(Heightmap, FullSize, HeightmapNumMips, bHeightmapFinal) : INDEX_NONE;
+		const int32 WeightmapMip = HoleWeightmap ? GetCopyMip(HoleWeightmap, WeightmapSize, WeightmapNumMips, bWeightmapFinal) : 0;
+		if (!bHeightmapFinal || !bWeightmapFinal)
+		{
+			// Keep asking for the finer mips. A coarse copy meanwhile still puts grass on the terrain the Landscape draws from them.
+			bAnyCoarse = true;
+			for (UTexture2D* Texture : { Heightmap, HoleWeightmap })
+			{
+				if (Texture)
+				{
+					Texture->SetForceMipLevelsToBeResident(TextureResidencySeconds);
+				}
+			}
+		}
+		if (HeightmapMip == INDEX_NONE || WeightmapMip == INDEX_NONE)
+		{
+			bAnyFailed = true;
+			if (Feed.FailedRefills >= FailedRefillsBeforeWarning)
+			{
+				WarnSkippedLandscape(*Component->GetLandscapeProxy(), TEXT("its heightmap or hole weightmap is not loaded yet, retrying every second"));
+			}
+			continue;
+		}
+		const FBox ComponentBounds = Component->Bounds.GetBox();
+		MinHeightmapMips = FMath::Min(MinHeightmapMips, HeightmapNumMips);
+		MinZ = FMath::Min(MinZ, (float)ComponentBounds.Min.Z);
+		MaxZ = FMath::Max(MaxZ, (float)ComponentBounds.Max.Z);
+		FLandscapeHeightCopyJob& Job = Jobs.AddDefaulted_GetRef();
+		Job.Heightmap = Heightmap->GetResource();
+		Job.HeightmapSize = FullSize;
+		Job.HeightmapTexelBase = FIntPoint(FMath::RoundToInt32(Component->HeightmapScaleBias.Z * Job.HeightmapSize.X), FMath::RoundToInt32(Component->HeightmapScaleBias.W * Job.HeightmapSize.Y));
+		Job.WindowTexelMin = Start;
+		Job.WindowTexelCount = End - Start;
+		Job.VertexOffset = Offset;
+		Job.ComponentSizeQuads = Component->ComponentSizeQuads;
+		Job.SubsectionSizeQuads = Component->SubsectionSizeQuads;
+		Job.NumSubsections = Component->NumSubsections;
+		Job.HeightmapMip = HeightmapMip;
+		if (HoleWeightmap)
+		{
+			Job.Weightmap = HoleWeightmap->GetResource();
+			Job.WeightmapSize = WeightmapSize;
+			Job.HoleChannel = HoleChannel;
+			Job.WeightmapMip = WeightmapMip;
+		}
+		const double ZPerStepCm = Component->GetComponentTransform().GetScale3D().Z * LANDSCAPE_ZSCALE;
+		RawHeightToWorldZ.Add(FVector2D(Component->GetComponentLocation().Z - LandscapeDataAccess::MidValue * ZPerStepCm, ZPerStepCm));
+	}
+	Feed.bRetryPending = bAnyFailed || bAnyCoarse;
+	Feed.bRefillRequested = bAnyFailed || bAnyCoarse;
+	Feed.FailedRefills = bAnyFailed ? Feed.FailedRefills + 1 : 0;
+	if (Jobs.IsEmpty())
+	{
+		Feed.bContentChanged = false;
+		PublishLandscapeFeed(false);
+		return;
+	}
+
+	// Component bounds give the range without reading heights back. Keep it above zero for flat terrain.
+	Feed.MinZCm = MinZ;
+	Feed.MaxZCm = FMath::Max(MaxZ, MinZ + 1.0f);
+	const double InvRange = 1.0 / (Feed.MaxZCm - Feed.MinZCm);
+	for (int32 Index = 0; Index < Jobs.Num(); ++Index)
+	{
+		Jobs[Index].HeightEncode = FVector2f(RawHeightToWorldZ[Index].Y * InvRange, (RawHeightToWorldZ[Index].X - Feed.MinZCm) * InvRange);
+	}
+	Feed.WindowOriginCm = OriginCm;
+	Feed.SpacingCm = GridSpacingCm;
+	Feed.WindowTexels = Texels;
+
+	// Far grass follows the Landscape's coarse LODs, which needs every vertex in the window and one tile grid for all components.
+	FGridSampleGrassLandscapeLodPackedLayout LodLayout;
+	const ALandscapeProxy* ReferenceProxy = (*Reference)->GetLandscapeProxy();
+	// Nanite draws the Landscape close to full detail, so the full-detail heights already match it.
+	const ULandscapeNaniteComponent* NaniteComponent = ReferenceProxy ? ReferenceProxy->FindComponentByClass<ULandscapeNaniteComponent>() : nullptr;
+	const bool bNaniteLandscape = NaniteComponent && NaniteComponent->IsVisible() && UseNanite(GMaxRHIShaderPlatform);
+	if (SampleStride == 1 && ReferenceProxy && !bNaniteLandscape)
+	{
+		const FLandscapeHeightCopyJob& First = Jobs[0];
+		FIntPoint MinOffset = First.VertexOffset;
+		FIntPoint MaxOffset = First.VertexOffset;
+		bool bSharedGrid = FMath::IsPowerOfTwo(First.SubsectionSizeQuads + 1);
+		for (const FLandscapeHeightCopyJob& Job : Jobs)
+		{
+			bSharedGrid &= Job.ComponentSizeQuads == First.ComponentSizeQuads && Job.SubsectionSizeQuads == First.SubsectionSizeQuads && Job.NumSubsections == First.NumSubsections;
+			MinOffset = MinOffset.ComponentMin(Job.VertexOffset);
+			MaxOffset = MaxOffset.ComponentMax(Job.VertexOffset);
+		}
+		for (const FLandscapeHeightCopyJob& Job : Jobs)
+		{
+			const FIntPoint FromMin = Job.VertexOffset - MinOffset;
+			bSharedGrid &= FromMin.X % First.ComponentSizeQuads == 0 && FromMin.Y % First.ComponentSizeQuads == 0;
+		}
+		if (bSharedGrid)
+		{
+			LodLayout.WindowTexelOrigin = MinOffset;
+			LodLayout.NumTiles = (MaxOffset - MinOffset) / First.ComponentSizeQuads + FIntPoint(1, 1);
+			LodLayout.ComponentSizeQuads = First.ComponentSizeQuads;
+			LodLayout.SubsectionSizeQuads = First.SubsectionSizeQuads;
+			LodLayout.NumSubsections = First.NumSubsections;
+			// LOD N is drawn from heightmap mip N, so the mip chain decides how many coarse LODs exist.
+			LodLayout.NumLods = FMath::Min((int32)FMath::FloorLog2(First.SubsectionSizeQuads + 1), MinHeightmapMips - 1);
+			for (FLandscapeHeightCopyJob& Job : Jobs)
+			{
+				Job.LodTile = (Job.VertexOffset - MinOffset) / First.ComponentSizeQuads;
+			}
+		}
+	}
+	Feed.LodLayout = LodLayout;
+
+	uint32 JobsHash = HashCombine(GetTypeHash(OriginCm), HashCombine(GetTypeHash(GridSpacingCm), GetTypeHash(Texels)));
+	JobsHash = HashCombine(JobsHash, HashCombine(GetTypeHash(Feed.MinZCm), GetTypeHash(Feed.MaxZCm)));
+	JobsHash = HashCombine(JobsHash, HashCombine(GetTypeHash(LodLayout.NumTiles), HashCombine(GetTypeHash(LodLayout.WindowTexelOrigin), GetTypeHash(LodLayout.NumLods))));
+	for (const FLandscapeHeightCopyJob& Job : Jobs)
+	{
+		JobsHash = HashCombine(JobsHash, HashCombine(PointerHash(Job.Heightmap), HashCombine(GetTypeHash(Job.HeightmapTexelBase), GetTypeHash(Job.WindowTexelMin))));
+		JobsHash = HashCombine(JobsHash, HashCombine(GetTypeHash(Job.WindowTexelCount), GetTypeHash(Job.HeightEncode)));
+		JobsHash = HashCombine(JobsHash, HashCombine(PointerHash(Job.Weightmap), GetTypeHash(Job.HoleChannel)));
+		JobsHash = HashCombine(JobsHash, HashCombine(GetTypeHash(Job.HeightmapMip), GetTypeHash(Job.WeightmapMip)));
+	}
+	// A retry that finds the same heightmaps would copy the same heights, so it must not republish and force a re-expansion.
+	if (Feed.bPublished && !Feed.bContentChanged && JobsHash == Feed.PublishedJobsHash && LandscapeFeedTexture)
+	{
+		return;
+	}
+	Feed.bContentChanged = false;
+	Feed.PublishedJobsHash = JobsHash;
+
+	const auto EnsureHeightTarget = [this](TObjectPtr<UTextureRenderTarget2D>& Target, const FIntPoint& Size, const TCHAR* BaseName)
+	{
+		if (!Target || Target->SizeX != Size.X || Target->SizeY != Size.Y)
+		{
+			Target = NewObject<UTextureRenderTarget2D>(this, MakeUniqueObjectName(this, UTextureRenderTarget2D::StaticClass(), BaseName), RF_Transient);
+			Target->RenderTargetFormat = RTF_R32f;
+			Target->bCanCreateUAV = true;
+			Target->ClearColor = FLinearColor(-1.0f, -1.0f, -1.0f, -1.0f);
+			Target->Filter = TF_Nearest;
+			Target->AddressX = TA_Clamp;
+			Target->AddressY = TA_Clamp;
+			Target->InitAutoFormat(Size.X, Size.Y);
+			Target->UpdateResourceImmediate(true);
+		}
+		return Target.Get();
+	};
+	UTextureRenderTarget2D* Window = EnsureHeightTarget(LandscapeFeedTexture, FIntPoint(Texels), TEXT("GridSampleGrassHeightWindow"));
+	FTextureRenderTargetResource* LodPacked = nullptr;
+	if (LodLayout.IsValid())
+	{
+		const int32 SubsectionSizeVerts = LodLayout.SubsectionSizeQuads + 1;
+		const int32 LodOneTileTexels = LodLayout.NumSubsections * (SubsectionSizeVerts >> 1);
+		const int32 CoarserWidth = (LodLayout.NumLods > 1) ? LodLayout.NumTiles.X * LodLayout.NumSubsections * (SubsectionSizeVerts >> 2) : 0;
+		const FIntPoint LodSize(LodLayout.NumTiles.X * LodOneTileTexels + CoarserWidth, LodLayout.NumTiles.Y * LodOneTileTexels);
+		LodPacked = EnsureHeightTarget(LandscapeLodPackedTexture, LodSize, TEXT("GridSampleGrassLandscapeLodPacked"))->GameThread_GetRenderTargetResource();
+	}
+	else
+	{
+		LandscapeLodPackedTexture = nullptr;
+	}
+	if (!Feed.CopySkipped)
+	{
+		Feed.CopySkipped = MakeShared<std::atomic<bool>, ESPMode::ThreadSafe>(false);
+	}
+	EnqueueLandscapeHeightCopy(Window->GameThread_GetRenderTargetResource(), SampleStride, LodPacked, LodLayout, MoveTemp(Jobs), Feed.CopySkipped);
+	PublishLandscapeFeed(true);
+}
+
+void UGridSampleGrassComponent::PublishLandscapeFeed(bool bHasTerrain)
+{
+	FLandscapeFeedState& Feed = LandscapeFeed;
+	if (!bHasTerrain && !Feed.bPublished)
+	{
+		return;
+	}
+	Feed.bPublished = bHasTerrain;
+	++HeightRevision;
+	UpdateBounds();
+	MarkRenderTransformDirty();
+	MarkRenderDynamicDataDirty();
+}
+
 void UGridSampleGrassComponent::OnRegister()
 {
 	Super::OnRegister();
+	UpdateLandscapeFeed();
 #if WITH_EDITOR
 	if (GIsEditor && !IsRunningCommandlet())
 	{
@@ -693,7 +1919,7 @@ void UGridSampleGrassComponent::RefreshResolvedSummaries()
 {
 	// Mirrors the proxy constructor's quality/platform derivation so the panel shows what will actually render; keep the two in step.
 	const int32 Quality = FMath::Clamp(GridSampleGrassCVars::GetQualityAnyThread(), 0, 3);
-	const int32 GridResolution = FMath::Max(32, (FMath::RoundToInt32(Tuning.GridResolution * GridSampleGrassQuality::GridScale[Quality]) / 8) * 8);
+	const int32 GridResolution = GridSampleGrassQuality::ResolveGridResolution(Tuning.GridResolution, Quality);
 	const float ClipHalfExtentCm = 0.5f * GridResolution * Tuning.CellSizeCm - 2.0f * Tuning.CellSizeCm;
 	const int32 SlotsPerCellAxis = FMath::Max(1, FMath::FloorToInt32(FMath::Sqrt((float)Tuning.MaxSlotsPerCell)));
 	Tuning.ResolvedGridSummary = FString::Printf(TEXT("Reach %.0f cm (%d cells x %.0f cm), clump spacing %.1f cm (%dx%d slots per cell)"),
@@ -826,8 +2052,9 @@ void UGridSampleGrassComponent::CreateDefaultCoverageShape()
 	}
 
 	const FVector Center = GetComponentLocation();
-	const double HalfX = PlaneHalfExtentCm.X * 0.8;
-	const double HalfY = PlaneHalfExtentCm.Y * 0.8;
+	// An unbounded axis has no rectangle to fit, so size the outline to the grid instead.
+	const double HalfX = (PlaneHalfExtentCm.X > 0.0 ? PlaneHalfExtentCm.X : GetGridHalfExtentCm()) * 0.8;
+	const double HalfY = (PlaneHalfExtentCm.Y > 0.0 ? PlaneHalfExtentCm.Y : GetGridHalfExtentCm()) * 0.8;
 	const FVector Corners[4] = {
 		FVector(Center.X - HalfX, Center.Y - HalfY, Center.Z),
 		FVector(Center.X + HalfX, Center.Y - HalfY, Center.Z),
@@ -857,6 +2084,18 @@ void UGridSampleGrassComponent::ClearCoverageShape()
 }
 
 void UGridSampleGrassComponent::RebuildCoverageMask()
+{
+	check(IsInGameThread());
+	// Skip mask and exclusion work on processes that cannot render.
+	if (!FApp::CanEverRender())
+	{
+		return;
+	}
+	BakeOutlineMask();
+	GridSampleGrassExclusion::RequestMovementRebuild(GetWorld());
+}
+
+void UGridSampleGrassComponent::BakeOutlineMask()
 {
 	check(IsInGameThread());
 	const USplineComponent* Spline = CoverageSpline;
@@ -945,8 +2184,8 @@ void UGridSampleGrassComponent::RebuildCoverageMask()
 
 	// The plane rect is a separate hard clip, so an outline past it is cut by the rect instead.
 	const FVector ComponentLocation = GetComponentLocation();
-	if (FMath::Abs(MaskCenterCm.X - (float)ComponentLocation.X) + MaskHalfExtentCm.X > (float)PlaneHalfExtentCm.X ||
-		FMath::Abs(MaskCenterCm.Y - (float)ComponentLocation.Y) + MaskHalfExtentCm.Y > (float)PlaneHalfExtentCm.Y)
+	if ((PlaneHalfExtentCm.X > 0.0 && FMath::Abs(MaskCenterCm.X - (float)ComponentLocation.X) + MaskHalfExtentCm.X > (float)PlaneHalfExtentCm.X) ||
+		(PlaneHalfExtentCm.Y > 0.0 && FMath::Abs(MaskCenterCm.Y - (float)ComponentLocation.Y) + MaskHalfExtentCm.Y > (float)PlaneHalfExtentCm.Y))
 	{
 		UE_LOGF(LogGridSampleGrass, Warning, "Coverage spline reaches outside the plane rect (+/-(%.0f,%.0f) at (%.0f,%.0f)); the rect clips it. Grow PlaneHalfExtentCm to respect the whole outline.",
 			PlaneHalfExtentCm.X, PlaneHalfExtentCm.Y, ComponentLocation.X, ComponentLocation.Y);
@@ -987,6 +2226,369 @@ void UGridSampleGrassComponent::RebuildCoverageMask()
 	MarkRenderStateDirty();
 }
 
+static_assert(sizeof(GridSampleGrassExclusion::FPackedShape) == 32, "FPackedShape must match the HLSL struct.");
+
+FBox2f UGridSampleGrassComponent::GetExclusionReachAreaXY() const
+{
+	// Match the shader sampling margin so we keep every shape close enough to affect the grass. Unbounded axes keep only shapes near the camera.
+	const float ReachCm = (UE_SQRT_2 + GridSampleGrassExclusion::CoverageRangeCells) * Tuning.CellSizeCm;
+	const FBox2D Area = GetGrassAreaXY(FVector2D(GetComponentLocation()), ReachCm);
+	return FBox2f(FVector2f(Area.Min), FVector2f(Area.Max));
+}
+
+void UGridSampleGrassComponent::RefreshExclusionsFromFootprints(const GridSampleGrassExclusion::FFootprintsByActor& FootprintsByActor)
+{
+	check(IsInGameThread());
+	if (!FApp::CanEverRender())
+	{
+		return;
+	}
+	const FBox2f PlaneBounds = GetExclusionReachAreaXY();
+	ReachingFootprints.Reset();
+	// Test before copying, since most world footprints miss this field.
+	const auto Reaches = [&PlaneBounds](const GridSampleGrassExclusion::FFootprint& Footprint)
+	{
+		return Footprint.PolygonCm.Num() >= 3 && Footprint.BoundsCm.bIsValid && Footprint.BoundsCm.ExpandBy(Footprint.EdgeOffsetCm).Intersect(PlaneBounds);
+	};
+	const int32 SamplesPerSegment = FMath::Clamp(Tuning.CoverageSplineSamplesPerSegment, 1, 32);
+	for (USplineComponent* Exclusion : ExclusionSplines)
+	{
+		GridSampleGrassExclusion::FFootprint Footprint = SampleExclusionSpline(Exclusion, SamplesPerSegment);
+		if (Reaches(Footprint))
+		{
+			ReachingFootprints.Add(MoveTemp(Footprint));
+		}
+	}
+	for (const TPair<TWeakObjectPtr<const AActor>, TArray<GridSampleGrassExclusion::FFootprint>>& Entry : FootprintsByActor)
+	{
+		for (const GridSampleGrassExclusion::FFootprint& Footprint : Entry.Value)
+		{
+			if (Reaches(Footprint))
+			{
+				ReachingFootprints.Add(Footprint);
+			}
+		}
+	}
+	bHasGroundTestedExclusions = ReachingFootprints.ContainsByPredicate([](const GridSampleGrassExclusion::FFootprint& Footprint) { return Footprint.MaxGroundGapCm != TNumericLimits<float>::Max(); });
+	PublishExclusions();
+}
+
+namespace
+{
+	constexpr float MissingHeightCm = TNumericLimits<float>::Lowest();
+
+	/** Pick the heightfield this world's physics uses. Editor sculpting updates only the editor copy until collision is rebuilt. */
+	const Chaos::FHeightField* GetLandscapeHeightfield(const ULandscapeHeightfieldCollisionComponent& Collision)
+	{
+		if (!IsValidRef(Collision.HeightfieldRef))
+		{
+			return nullptr;
+		}
+#if WITH_EDITORONLY_DATA
+		const UWorld* World = Collision.GetWorld();
+		if (World && !World->IsGameWorld() && Collision.HeightfieldRef->EditorHeightfieldGeometry.IsValid())
+		{
+			return Collision.HeightfieldRef->EditorHeightfieldGeometry.GetReference();
+		}
+#endif
+		return Collision.HeightfieldRef->HeightfieldGeometry.GetReference();
+	}
+
+	/** Same world heights as FillHeightTile, but read from GetLandscapeHeightfield. */
+	bool FillLandscapeHeightTile(const ULandscapeHeightfieldCollisionComponent& Collision, TArrayView<float> HeightsCm, int32 NumVerts)
+	{
+		const Chaos::FHeightField* Geometry = GetLandscapeHeightfield(Collision);
+		if (!Geometry || Geometry->GetNumCols() != NumVerts || Geometry->GetNumRows() != NumVerts)
+		{
+			return false;
+		}
+		const FTransform& WorldTransform = Collision.GetComponentToWorld();
+		const double ZScale = WorldTransform.GetScale3D().Z * LANDSCAPE_ZSCALE;
+		for (int32 Y = 0; Y < NumVerts; ++Y)
+		{
+			for (int32 X = 0; X < NumVerts; ++X)
+			{
+				HeightsCm[Y * NumVerts + X] = static_cast<float>(WorldTransform.TransformPositionNoScale(FVector(0.0, 0.0, Geometry->GetHeight(X, Y) * ZScale)).Z);
+			}
+		}
+		return true;
+	}
+
+	/** Sample using the Landscape triangle split. Return unset outside the grid or on missing terrain, which includes hole corners. */
+	TOptional<float> SampleHeightGrid(TConstArrayView<float> HeightsCm, int32 NumVerts, const FVector2D& GridPos)
+	{
+		const int32 X0 = FMath::FloorToInt32(GridPos.X);
+		const int32 Y0 = FMath::FloorToInt32(GridPos.Y);
+		if (X0 < 0 || Y0 < 0 || X0 + 1 >= NumVerts || Y0 + 1 >= NumVerts)
+		{
+			return {};
+		}
+		const float H00 = HeightsCm[Y0 * NumVerts + X0];
+		const float H10 = HeightsCm[Y0 * NumVerts + X0 + 1];
+		const float H01 = HeightsCm[(Y0 + 1) * NumVerts + X0];
+		const float H11 = HeightsCm[(Y0 + 1) * NumVerts + X0 + 1];
+		if (H00 == MissingHeightCm || H10 == MissingHeightCm || H01 == MissingHeightCm || H11 == MissingHeightCm)
+		{
+			return {};
+		}
+		const float FracX = (float)(GridPos.X - X0);
+		const float FracY = (float)(GridPos.Y - Y0);
+		return (FracX < FracY) ? H00 + FracY * (H01 - H00) + FracX * (H11 - H01) : H00 + FracX * (H10 - H00) + FracY * (H11 - H10);
+	}
+
+	/** Mark the lower corner vertex of each hole quad as missing in a collision tile of NumVerts x NumVerts. */
+	void MarkLandscapeHoles(const Chaos::FHeightField& Geometry, int32 NumVerts, TArrayView<float> HeightsCm)
+	{
+		// Materials are stored per cell, or as one shared entry when no cell is a hole. Chaos skips holes with the same test.
+		const TArray<uint8>& CellMaterials = Geometry.GeomData.MaterialIndices;
+		const int32 QuadsX = FMath::Min(Geometry.GetNumCols(), NumVerts) - 1;
+		const int32 QuadsY = FMath::Min(Geometry.GetNumRows(), NumVerts) - 1;
+		for (int32 Y = 0; Y < QuadsY; ++Y)
+		{
+			for (int32 X = 0; X < QuadsX; ++X)
+			{
+				const int32 Cell = Y * (Geometry.GetNumCols() - 1) + X;
+				if (CellMaterials.IsValidIndex(Cell) && CellMaterials[Cell] == TNumericLimits<uint8>::Max())
+				{
+					HeightsCm[Y * NumVerts + X] = MissingHeightCm;
+				}
+			}
+		}
+	}
+
+	/** Read ground heights from Landscape collision, the surface props rest on. Cache each tile for reuse across footprints. */
+	class FLandscapeGroundSampler
+	{
+	public:
+		explicit FLandscapeGroundSampler(TArray<const ULandscapeHeightfieldCollisionComponent*>&& InCandidates)
+			: Candidates(MoveTemp(InCandidates))
+		{
+		}
+
+		/** Limits sampling to the tiles that overlap one footprint. */
+		void Focus(const FBox2f& BoundsCm)
+		{
+			Focused.Reset();
+			for (const ULandscapeHeightfieldCollisionComponent* Collision : Candidates)
+			{
+				const FBox Bounds = Collision->Bounds.GetBox();
+				if (FBox2f(FVector2f(FVector2D(Bounds.Min)), FVector2f(FVector2D(Bounds.Max))).Intersect(BoundsCm))
+				{
+					Focused.Add(Collision);
+				}
+			}
+		}
+
+		/** Lowest height at this point across the selected tiles. Return unset for unloaded terrain or holes. */
+		TOptional<float> Sample(const FVector2f& PointCm)
+		{
+			TOptional<float> GroundZCm;
+			for (const ULandscapeHeightfieldCollisionComponent* Collision : Focused)
+			{
+				const FTile& Tile = ReadTile(*Collision);
+				const double SpacingCm = Collision->GetComponentTransform().GetScale3D().X * Collision->CollisionScale;
+				if (const TOptional<float> HeightCm = SampleHeightGrid(Tile.HeightsCm, Tile.NumVerts, (FVector2D(PointCm) - FVector2D(Collision->GetComponentLocation())) / SpacingCm))
+				{
+					GroundZCm = GroundZCm ? FMath::Min(*GroundZCm, *HeightCm) : *HeightCm;
+				}
+			}
+			return GroundZCm;
+		}
+
+	private:
+		struct FTile
+		{
+			TArray<float> HeightsCm;
+			int32 NumVerts = 0;
+		};
+
+		const FTile& ReadTile(const ULandscapeHeightfieldCollisionComponent& Collision)
+		{
+			if (const FTile* Cached = Tiles.Find(&Collision))
+			{
+				return *Cached;
+			}
+			FTile& Tile = Tiles.Add(&Collision);
+			Tile.NumVerts = Collision.CollisionSizeQuads + 1;
+			Tile.HeightsCm.Init(MissingHeightCm, Tile.NumVerts * Tile.NumVerts);
+			if (Collision.IsPhysicsStateCreated() && FillLandscapeHeightTile(Collision, Tile.HeightsCm, Tile.NumVerts))
+			{
+				// The editor heightfield stores no hole materials, so read holes from the runtime one.
+				if (const Chaos::FHeightField* RuntimeGeometry = Collision.HeightfieldRef->HeightfieldGeometry.GetReference())
+				{
+					MarkLandscapeHoles(*RuntimeGeometry, Tile.NumVerts, Tile.HeightsCm);
+				}
+			}
+			return Tile;
+		}
+
+		TArray<const ULandscapeHeightfieldCollisionComponent*> Candidates;
+		TArray<const ULandscapeHeightfieldCollisionComponent*> Focused;
+		TMap<const ULandscapeHeightfieldCollisionComponent*, FTile> Tiles;
+	};
+
+	/** Check the mesh against the grass plane, or the lowest loaded Landscape collision beneath its outline. */
+	bool IsFootprintNearGround(const GridSampleGrassExclusion::FFootprint& Footprint, double PlaneZCm, FLandscapeGroundSampler* LandscapeGround)
+	{
+		if (Footprint.MaxGroundGapCm == TNumericLimits<float>::Max())
+		{
+			return true;
+		}
+		if (!LandscapeGround)
+		{
+			return Footprint.MinZCm - PlaneZCm <= Footprint.MaxGroundGapCm;
+		}
+		LandscapeGround->Focus(Footprint.BoundsCm);
+		TOptional<float> GroundZCm;
+		const auto SampleGround = [LandscapeGround, &GroundZCm](const FVector2f& PointCm)
+		{
+			if (const TOptional<float> HeightCm = LandscapeGround->Sample(PointCm))
+			{
+				GroundZCm = GroundZCm ? FMath::Min(*GroundZCm, *HeightCm) : *HeightCm;
+			}
+		};
+		constexpr int32 SamplesPerEdge = 8;
+		for (int32 Index = 0, Previous = Footprint.PolygonCm.Num() - 1; Index < Footprint.PolygonCm.Num(); Previous = Index++)
+		{
+			for (int32 Sample = 0; Sample < SamplesPerEdge; ++Sample)
+			{
+				SampleGround(FMath::Lerp(Footprint.PolygonCm[Previous], Footprint.PolygonCm[Index], (float)Sample / SamplesPerEdge));
+			}
+		}
+		constexpr int32 SamplesPerAxis = 8;
+		for (int32 Y = 0; Y < SamplesPerAxis; ++Y)
+		{
+			for (int32 X = 0; X < SamplesPerAxis; ++X)
+			{
+				const FVector2f PointCm = Footprint.BoundsCm.Min + Footprint.BoundsCm.GetSize() * FVector2f((X + 0.5f) / SamplesPerAxis, (Y + 0.5f) / SamplesPerAxis);
+				if (UE::Geometry::CurveUtil::Contains2<float, FVector2f>(Footprint.PolygonCm, PointCm))
+				{
+					SampleGround(PointCm);
+				}
+			}
+		}
+		// Wait for collision before deciding whether this footprint is close enough to the ground to clear grass.
+		return GroundZCm.IsSet() && Footprint.MinZCm - *GroundZCm <= Footprint.MaxGroundGapCm;
+	}
+}
+
+void UGridSampleGrassComponent::PublishExclusions()
+{
+	const bool bLandscapeGround = bHasGroundTestedExclusions && bLandscapeHeightEnabled;
+	const double PlaneZCm = GetComponentLocation().Z;
+	// Ground answers only hold for the same ground source and grass plane height.
+	if (bLandscapeGround != bNearGroundCacheUsesLandscape || PlaneZCm != NearGroundCachePlaneZCm)
+	{
+		NearGroundCache.Reset();
+		bNearGroundCacheUsesLandscape = bLandscapeGround;
+		NearGroundCachePlaneZCm = PlaneZCm;
+	}
+	TOptional<FLandscapeGroundSampler> LandscapeGround;
+	TMap<uint32, bool> UsedGroundResults;
+	GridSampleGrassExclusion::FPackedShapes Packed;
+	for (const GridSampleGrassExclusion::FFootprint& Footprint : ReachingFootprints)
+	{
+		bool bNearGround = true;
+		if (Footprint.MaxGroundGapCm != TNumericLimits<float>::Max())
+		{
+			// Unchanged footprints keep their last answer, so one moving prop does not re-sample the ground under every other one.
+			const uint32 Key = FCrc::MemCrc32(Footprint.PolygonCm.GetData(), Footprint.PolygonCm.Num() * sizeof(FVector2f), HashCombine(GetTypeHash(Footprint.MinZCm), GetTypeHash(Footprint.MaxGroundGapCm)));
+			if (const bool* Cached = NearGroundCache.Find(Key))
+			{
+				bNearGround = *Cached;
+			}
+			else
+			{
+				if (bLandscapeGround && !LandscapeGround.IsSet())
+				{
+					LandscapeGround.Emplace(GatherLandscapeCollision());
+				}
+				bNearGround = IsFootprintNearGround(Footprint, PlaneZCm, LandscapeGround.GetPtrOrNull());
+			}
+			UsedGroundResults.Add(Key, bNearGround);
+		}
+		if (bNearGround)
+		{
+			Packed.Add(Footprint.PolygonCm, Footprint.BoundsCm, Footprint.EdgeOffsetCm);
+		}
+	}
+	// Keep only answers for current footprints, so moving props do not grow the cache.
+	NearGroundCache = MoveTemp(UsedGroundResults);
+	if (Packed.Shapes == PublishedExclusions.Shapes && Packed.VerticesCm == PublishedExclusions.VerticesCm)
+	{
+		return;
+	}
+	PublishedExclusions = MoveTemp(Packed);
+	if (SceneProxy)
+	{
+		static_cast<FGridSampleGrassSceneProxy*>(SceneProxy)->SetExclusions_GameThread(PublishedExclusions);
+	}
+}
+
+void UGridSampleGrassComponent::AddExclusionShape()
+{
+	AActor* Owner = GetOwner();
+	if (!Owner)
+	{
+		return;
+	}
+	Owner->Modify();
+	Modify();
+	USplineComponent* Spline = NewObject<USplineComponent>(Owner, MakeUniqueObjectName(Owner, USplineComponent::StaticClass(), TEXT("GrassExclusion")), RF_Transactional);
+	Owner->AddInstanceComponent(Spline);
+	Spline->SetupAttachment(this);
+	Spline->ClearSplinePoints(false);
+	constexpr double DefaultHalfExtentCm = 500.0;
+	const FVector Corners[] = { FVector(-DefaultHalfExtentCm, -DefaultHalfExtentCm, 0.0), FVector(DefaultHalfExtentCm, -DefaultHalfExtentCm, 0.0), FVector(DefaultHalfExtentCm, DefaultHalfExtentCm, 0.0), FVector(-DefaultHalfExtentCm, DefaultHalfExtentCm, 0.0) };
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Corners); ++Index)
+	{
+		Spline->AddSplinePoint(Corners[Index], ESplineCoordinateSpace::Local, false);
+		Spline->SetSplinePointType(Index, ESplinePointType::Linear, false);
+	}
+	Spline->SetClosedLoop(true, true);
+	Spline->RegisterComponent();
+	ExclusionSplines.Add(Spline);
+	RebuildCoverageMask();
+}
+
+float UGridSampleGrassComponent::GetHeightPlacementRadiusCm() const
+{
+	float TypeFootprint = 1.0f;
+	for (const FGridSampleGrassTypeDesc& Type : Tuning.GrassTypes)
+	{
+		TypeFootprint = FMath::Max(TypeFootprint, Type.Advanced.MergedFootprintScale);
+	}
+	float Footprint = 1.0f;
+	int32 MinBlades = GridSampleGrassBladesPerClumpCheap;
+	for (const FGridSampleGrassRing& Ring : Tuning.Lod.Rings.GetRuntimeValue().Rings)
+	{
+		if (Ring.Content == EGridSampleGrassRingContent::MergedClump)
+		{
+			Footprint = FMath::Max(Footprint, Ring.MergedFootprintScale > 0.0f ? Ring.MergedFootprintScale : TypeFootprint);
+		}
+		if (Ring.Content != EGridSampleGrassRingContent::ImpostorCards && Ring.BladesPerClump > 0)
+		{
+			MinBlades = FMath::Min(MinBlades, Ring.BladesPerClump);
+		}
+	}
+	const float MaxScale = FMath::Max3(Tuning.Lod.InstanceScaleRange.X, Tuning.Lod.InstanceScaleRange.Y, 1.0f);
+	const float MaxHeightScale = FMath::Max3(Tuning.Lod.InstanceHeightScaleRange.X, Tuning.Lod.InstanceHeightScaleRange.Y, 1.0f);
+	float Radius = 0.0f;
+	for (const FGridSampleGrassTypeDesc& Type : Tuning.GrassTypes)
+	{
+		const float Height = FMath::Max(Type.BladeHeightCm.X, Type.BladeHeightCm.Y);
+		const float Width = FMath::Max(Type.BladeWidthCm.X, Type.BladeWidthCm.Y);
+		// Bezier controls can reach 1.5 times the tip offset, and single triangles can double blade width.
+		const float CurveReach = 1.5f * Height * (1.0f + FMath::Abs(Type.BladeLeanFraction));
+		const float WidthReach = Width * ((float)GridSampleGrassBladesPerClumpLod0 / MinBlades) * Footprint * Footprint;
+		// Capture volume adds 8 cm vertically and 3 cm horizontally. Their sum also bounds cards.
+		constexpr float CapturePaddingCm = 11.0f;
+		const float LocalRadius = Type.ClumpRadiusCm * Footprint + CurveReach + WidthReach + CapturePaddingCm;
+		Radius = FMath::Max(Radius, LocalRadius * MaxScale * MaxHeightScale + UE_SQRT_2 * Height * FMath::Max(Tuning.Deformation.BendReach, 0.0f));
+	}
+	return Radius;
+}
+
 FBoxSphereBounds UGridSampleGrassComponent::CalcBounds(const FTransform& LocalToWorld) const
 {
 	float MaxBladeHeightCm = 0.0f;
@@ -999,6 +2601,17 @@ FBoxSphereBounds UGridSampleGrassComponent::CalcBounds(const FTransform& LocalTo
 	const FVector BoxExtent(PlaneHalfExtentCm.X + ReachCm, PlaneHalfExtentCm.Y + ReachCm, FMath::Max(100.0f, ReachCm));
 	// Placement is a world-axis rect in absolute cm that ignores rotation and scale, so the bounds must too or a scaled component culls visible grass.
 	const FVector Center = LocalToWorld.GetLocation();
+	if (bLandscapeHeightEnabled && LandscapeFeed.bPublished)
+	{
+		const double Radius = FMath::Max(ReachCm, GetHeightPlacementRadiusCm());
+		const FBox2D Area = GetGrassAreaXY(FVector2D(Center), Radius);
+		return FBoxSphereBounds(FBox(FVector(Area.Min, LandscapeFeed.MinZCm - Radius), FVector(Area.Max, LandscapeFeed.MaxZCm + Radius)));
+	}
+	if (HasUnboundedAxis())
+	{
+		const FBox2D Area = GetGrassAreaXY(FVector2D(Center), ReachCm);
+		return FBoxSphereBounds(FBox(FVector(Area.Min, Center.Z - BoxExtent.Z), FVector(Area.Max, Center.Z + BoxExtent.Z)));
+	}
 	return FBoxSphereBounds(FBox(Center - BoxExtent, Center + BoxExtent));
 }
 
@@ -1048,6 +2661,14 @@ void AGridSampleGrassActor::RebuildCoverageMask()
 	if (GrassComponent)
 	{
 		GrassComponent->RebuildCoverageMask();
+	}
+}
+
+void AGridSampleGrassActor::AddExclusionShape()
+{
+	if (GrassComponent)
+	{
+		GrassComponent->AddExclusionShape();
 	}
 }
 

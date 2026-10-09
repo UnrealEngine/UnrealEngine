@@ -6,7 +6,9 @@
 #include "CoreMinimal.h"
 #include "Engine/Texture2DDynamic.h"
 #include "GameFramework/Actor.h"
+#include "GridSampleGrassExclusion.h"
 #include "GridSampleGrassSettings.h"
+#include <atomic>
 #include "GridSampleGrassComponent.generated.h"
 
 GRIDSAMPLEGRASS_API DECLARE_LOG_CATEGORY_EXTERN(LogGridSampleGrass, Log, All);
@@ -16,7 +18,28 @@ class FDataValidationContext;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class USplineComponent;
+class UTexture;
 class UTexture2D;
+class UTextureRenderTarget2D;
+class UWorld;
+class ALandscapeProxy;
+class ULandscapeComponent;
+class ULandscapeHeightfieldCollisionComponent;
+
+/** Captured Landscape window. Red stores normalized height, or -1 for missing terrain.
+ * It is copied from the Landscape heightmaps on the GPU, so only shaders can read it. */
+struct FGridSampleGrassHeightWindow
+{
+	/** Owned by the grass component, so do not keep this pointer. Null when no terrain is available. */
+	UTexture* Texture = nullptr;
+	FVector2D CenterCm = FVector2D::ZeroVector;
+	FVector2D HalfExtentCm = FVector2D::ZeroVector;
+	float MinWorldZCm = 0.0f;
+	float MaxWorldZCm = 0.0f;
+	/** Every coarse Landscape LOD packed in one texture, same encoding as the window, so far grass sits on the LOD the Landscape draws. Null for other height sources. */
+	UTexture* LandscapeLodPackedTexture = nullptr;
+	FGridSampleGrassLandscapeLodPackedLayout LandscapeLod;
+};
 
 #if WITH_EDITORONLY_DATA
 namespace GridSampleGrassMaterialValidation
@@ -62,7 +85,7 @@ public:
 	int32 CaptureSize = 0;
 };
 
-/** A flat field of grass, centered on this component and lying at its height. */
+/** A grass field that grows on a plane by default, or on Landscape terrain when enabled. */
 UCLASS(MinimalAPI, ClassGroup = Rendering, meta = (BlueprintSpawnableComponent), HideCategories = (Collision, Physics))
 class UGridSampleGrassComponent : public UPrimitiveComponent
 {
@@ -71,17 +94,43 @@ class UGridSampleGrassComponent : public UPrimitiveComponent
 public:
 	UGridSampleGrassComponent();
 
+	/** Switch grass placement between Landscape terrain and the grass plane. */
+	UFUNCTION(BlueprintSetter, Category = "Grass|Height")
+	GRIDSAMPLEGRASS_API void SetLandscapeHeightEnabled(bool bEnabled);
+
+	UFUNCTION(BlueprintGetter, Category = "Grass|Height")
+	bool IsLandscapeHeightEnabled() const { return bLandscapeHeightEnabled; }
+
+	/** Queue a height refill and recheck exclusions that depend on ground height. Call after editing Landscape from code. */
+	UFUNCTION(BlueprintCallable, Category = "Grass|Height")
+	GRIDSAMPLEGRASS_API void RequestHeightRefresh();
+
+	/** The window the proxy renders with, for materials that sample the same terrain. */
+	GRIDSAMPLEGRASS_API FGridSampleGrassHeightWindow GetHeightWindow() const;
+
+	uint32 GetHeightRevision() const { return HeightRevision; }
+	/** Radius around a root that covers the whole blade or card. Used for terrain bounds and compute culling. */
+	float GetHeightPlacementRadiusCm() const;
+
 	/** All the settings for this field. */
 	UPROPERTY(EditAnywhere, Category = "Grass", meta = (ShowOnlyInnerProperties))
 	FGridSampleGrassTuning Tuning;
 
-	/** Half the width and depth of the grass rectangle in cm, measured out from this component. */
-	UPROPERTY(EditAnywhere, Category = "Grass", meta = (ClampMin = 100.0))
+	/** Half the width and depth of the grass rectangle in cm, measured out from this component. 0 leaves that axis unbounded, so the grass follows the camera along it. */
+	UPROPERTY(EditAnywhere, Category = "Grass", meta = (ClampMin = 0.0))
 	FVector2D PlaneHalfExtentCm = FVector2D(10000.0, 10000.0);
 
 	/** Optional closed outline, grass grows inside it. The grass actor re-bakes when a drag ends; press Rebuild Coverage Mask when driving this component from elsewhere. */
 	UPROPERTY(EditAnywhere, Category = "Grass")
 	TObjectPtr<USplineComponent> CoverageSpline;
+
+	/** Splines that remove grass on both planes and Landscape terrain. Open splines close back to their first point. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Grass|Exclusions")
+	TArray<TObjectPtr<USplineComponent>> ExclusionSplines;
+
+	/** Adds a rectangular exclusion spline that can be shaped in the viewport. */
+	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Grass|Exclusions")
+	void AddExclusionShape();
 
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Grass")
 	void CreateDefaultCoverageShape();
@@ -94,10 +143,23 @@ public:
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Grass")
 	void RebuildCoverageMask();
 
+	/** Update exclusions without rebaking the fixed coverage outline or rebuilding the proxy. */
+	void RefreshExclusionsFromFootprints(const GridSampleGrassExclusion::FFootprintsByActor& FootprintsByActor);
+
+	/** XY area where exclusion shapes can still affect this field, including the coverage sampling margin. */
+	FBox2f GetExclusionReachAreaXY() const;
+
+	/** Re-tests ground-gated exclusions when Landscape collision inside their reach appears or goes away. */
+	void NotifyLandscapeCollisionChanged(TConstArrayView<FBox2f> ChangedAreasXY);
+
 	//~ Begin UPrimitiveComponent Interface
 	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	virtual void OnRegister() override;
+	virtual void BeginPlay() override;
+	virtual void OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport = ETeleportType::None) override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	virtual void SendRenderDynamicData_Concurrent() override;
 	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
@@ -109,6 +171,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Grass")
 	UMaterialInstanceDynamic* GetBladeMaterial() const { return BladeMID; }
 	UTexture2D* GetSplineCoverageMask() const { return SplineMaskTexture; }
+	const GridSampleGrassExclusion::FPackedShapes& GetPublishedExclusions() const { return PublishedExclusions; }
 	/** The outline's bounds, not the plane rect, plus the cm its 0.5 = boundary encoding spans. */
 	FVector2f GetSplineMaskCenterCm() const { return SplineMaskCenterCm; }
 	FVector2f GetSplineMaskHalfExtentCm() const { return SplineMaskHalfExtentCm; }
@@ -119,6 +182,89 @@ public:
 	UTexture2DDynamic* GetImpostorAtlas() const { return ImpostorAtlasRT; }
 
 private:
+	/** Use the setter so the feed and proxy stay in sync. Details panel edits handle this by re-registering the component. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = IsLandscapeHeightEnabled, BlueprintSetter = SetLandscapeHeightEnabled, Getter = IsLandscapeHeightEnabled, Setter = SetLandscapeHeightEnabled, Category = "Grass|Height", meta = (DisplayName = "Enable Heightmap", AllowPrivateAccess = "true"))
+	bool bLandscapeHeightEnabled = false;
+
+	uint32 HeightRevision = 0;
+	/** Bake the fixed coverage outline, without exclusions. */
+	void BakeOutlineMask();
+
+	/** Last published exclusions, also used when creating a new proxy. */
+	GridSampleGrassExclusion::FPackedShapes PublishedExclusions;
+	/** Keep nearby footprints so ground changes can recheck them without another world scan. */
+	TArray<GridSampleGrassExclusion::FFootprint> ReachingFootprints;
+	/** True if a nearby footprint depends on ground height and needs rechecking when the ground changes. */
+	bool bHasGroundTestedExclusions = false;
+	/** Send footprints that pass the ground check to the proxy, only when the result changes. */
+	void PublishExclusions();
+	/** Ground check answers by footprint, cleared when the ground changes. */
+	TMap<uint32, bool> NearGroundCache;
+	double NearGroundCachePlaneZCm = 0.0;
+	bool bNearGroundCacheUsesLandscape = false;
+
+	/** Runtime state of the built-in Landscape height feed. */
+	struct FLandscapeFeedState
+	{
+		/** Align texel centres with Landscape vertices. Vertex i is at WindowOriginCm + i * SpacingCm. */
+		FVector2D WindowOriginCm = FVector2D::ZeroVector;
+		/** Last captured view position, used to measure camera movement without texture snapping affecting it. */
+		FVector2D LastViewXY = FVector2D::ZeroVector;
+		double SpacingCm = 0.0;
+		int32 WindowTexels = 0;
+		/** Height range the texture is normalized against, valid while bPublished. */
+		float MinZCm = 0.0f;
+		float MaxZCm = 0.0f;
+		/** Margin used for this capture. Refill if the window needs more margin. */
+		float MarginCm = 0.0f;
+		float SecondsSinceRefill = 0.0f;
+		/** Number of refills in a row where at least one heightmap was still streaming in. */
+		int32 FailedRefills = 0;
+		/** True when the texture contains the current height window. False when no terrain is available. */
+		bool bPublished = false;
+		bool bRetryPending = false;
+		bool bRefillRequested = true;
+		/** Set by refresh requests and periodic refills, which can change heights without changing the copy jobs. */
+		bool bContentChanged = true;
+		/** Signature of the last published copy jobs, so a retry that finds the same heightmaps does not republish. */
+		uint32 PublishedJobsHash = 0;
+		/** Set on the render thread when a texture was gone or its size no longer matched the layout, so the next tick retries. */
+		TSharedPtr<std::atomic<bool>, ESPMode::ThreadSafe> CopySkipped;
+		/** Warn once per proxy and reason, so one skipped tile does not hide warnings for another. */
+		TSet<FString> WarnedLandscapes;
+		/** Packed coarse LOD heights published with the window, invalid when the Landscape cannot use them. */
+		FGridSampleGrassLandscapeLodPackedLayout LodLayout;
+	};
+	FLandscapeFeedState LandscapeFeed;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> LandscapeFeedTexture;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> LandscapeLodPackedTexture;
+
+	/** False for worlds that never draw, including a dedicated server running inside the editor. */
+	bool CanWorldRender() const;
+	bool IsLandscapeFeedActive() const;
+	/** Enable ticking only while Landscape height or an unbounded axis needs the camera. */
+	void UpdateLandscapeFeed();
+	/** Warn and return false for Landscapes whose grid does not run along +X and +Y with square cells. */
+	bool IsLandscapeSupported(const ALandscapeProxy& Proxy);
+	TArray<const ULandscapeHeightfieldCollisionComponent*> GatherLandscapeCollision();
+	TArray<const ULandscapeComponent*> GatherLandscapeComponents();
+	void RefillLandscapeFeed(const FVector2D& ViewXY);
+	/** Send the current height window to the proxy, or clear it when no terrain is available. */
+	void PublishLandscapeFeed(bool bHasTerrain);
+	/** Camera position in XY, for the height window and unbounded axes. */
+	FVector2D GetViewLocationXY() const;
+	/** Half the grid width in cm, using the larger of the authored and quality-scaled resolution. */
+	double GetGridHalfExtentCm() const;
+	bool HasUnboundedAxis() const { return PlaneHalfExtentCm.X <= 0.0 || PlaneHalfExtentCm.Y <= 0.0; }
+	/** XY area the grass can occupy, grown by PaddingCm. Unbounded axes cover the grid around FollowCenterXY until the camera moves on. */
+	FBox2D GetGrassAreaXY(const FVector2D& ComponentXY, double PaddingCm) const;
+	/** Where unbounded axes are centred, moved once the camera has travelled half the grid. */
+	FVector2D FollowCenterXY = FVector2D::ZeroVector;
+	void WarnSkippedLandscape(const ALandscapeProxy& Proxy, const TCHAR* Reason);
 #if WITH_EDITOR
 	/** Fills the read-only Resolved* display strings inside Tuning, one per ring set entry. */
 	void RefreshResolvedSummaries();
@@ -187,4 +333,7 @@ public:
 	virtual void PostEditMove(bool bFinished) override;
 	//~ End AActor Interface
 #endif
+
+	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Grass|Exclusions")
+	void AddExclusionShape();
 };

@@ -77,7 +77,7 @@ public:
 
 	void SetFrameData_RenderThread(const void* Scene, FFrameData&& FrameData);
 	void AddPassesForView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& View);
-	void AddDebugOverlay_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, FRDGTextureRef SceneColor);
+	void AddDebugOverlay_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FIntRect& ViewRect, FRDGTextureRef SceneColor);
 
 private:
 

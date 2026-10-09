@@ -12,6 +12,8 @@ class FGridSampleGrassSeedCS : public FGlobalShader
 public:
 	DECLARE_GLOBAL_SHADER(FGridSampleGrassSeedCS);
 	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassSeedCS, FGlobalShader);
+	class FCoverage : SHADER_PERMUTATION_BOOL("GRIDSAMPLEGRASS_COVERAGE");
+	using FPermutationDomain = TShaderPermutationDomain<FCoverage>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, SeedTexture)
@@ -21,12 +23,118 @@ public:
 		SHADER_PARAMETER(uint32, NumGrassTypes)
 		SHADER_PARAMETER(FVector4f, TypeCumWeights0)
 		SHADER_PARAMETER(FVector4f, TypeCumWeights1)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, CoverageTexture)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGridSampleGrassExclusionShape>, ExclusionShapes)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float2>, ExclusionVertices)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, ExclusionEdgeBounds)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CoverageTiles)
+		SHADER_PARAMETER(uint32, CoverageTilesPerRow)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, PrevCoverageTexture)
+		SHADER_PARAMETER(FIntPoint, CoverageOriginDelta)
+		SHADER_PARAMETER(uint32, bReusePrevCoverage)
+		SHADER_PARAMETER(float, CoverageCellSizeCm)
+		SHADER_PARAMETER(float, CoverageInvRangeCm)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("EXCLUSION_EDGES_PER_BLOCK"), ExclusionEdgesPerBlock);
+	}
+
+	// Check bounds for groups of edges so we can skip distant parts of a spline without changing its shape.
+	static constexpr uint32 ExclusionEdgesPerBlock = 32;
+	static constexpr uint32 ThreadGroupSize = 8;
+};
+
+/** Copies one Landscape component's heightmap into the normalized height window. */
+class FGridSampleGrassHeightCopyCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FGridSampleGrassHeightCopyCS);
+	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassHeightCopyCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, LandscapeHeightmap)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, LandscapeWeightmap)
+		SHADER_PARAMETER(FVector4f, HoleChannelMask)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWHeightWindow)
+		SHADER_PARAMETER(FIntPoint, HeightmapTexelBase)
+		SHADER_PARAMETER(FIntPoint, WindowTexelMin)
+		SHADER_PARAMETER(FIntPoint, WindowTexelCount)
+		SHADER_PARAMETER(FIntPoint, VertexOffset)
+		SHADER_PARAMETER(int32, SampleStride)
+		SHADER_PARAMETER(int32, SubsectionSizeQuads)
+		SHADER_PARAMETER(int32, NumSubsections)
+		SHADER_PARAMETER(int32, HeightmapMip)
+		SHADER_PARAMETER(int32, HeightmapMipBias)
+		SHADER_PARAMETER(int32, WeightmapMip)
+		SHADER_PARAMETER(int32, WeightmapMipBias)
+		SHADER_PARAMETER(FVector2f, HeightEncode)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("GRIDSAMPLEGRASS_HEIGHT_COPY"), 1);
+	}
+
+	static constexpr uint32 ThreadGroupSize = 8;
+};
+
+/** Copies one Landscape component's coarse heightmap mips into its tiles of the packed LOD texture. */
+class FGridSampleGrassLodPackCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FGridSampleGrassLodPackCS);
+	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassLodPackCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, LandscapeHeightmap)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWLodPacked)
+		SHADER_PARAMETER(FIntPoint, HeightmapTexelBase)
+		SHADER_PARAMETER(FIntPoint, LodTile)
+		SHADER_PARAMETER(int32, HeightmapMip)
+		SHADER_PARAMETER(int32, HeightmapMipBias)
+		SHADER_PARAMETER(FIntVector4, LandscapeLodGrid)		// xy: tiles, zw: height window texel of the first tile's vertex 0
+		SHADER_PARAMETER(FIntVector4, LandscapeLodShape)	// x: component quads, y: subsection quads, z: subsections, w: coarse LODs stored
+		SHADER_PARAMETER(FVector2f, HeightEncode)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("GRIDSAMPLEGRASS_LANDSCAPE_LOD"), 1);
+	}
+
+	static constexpr uint32 ThreadGroupSize = 8;
+};
+
+/** Writes the height the Landscape draws at each height window vertex this frame, from its section LODs and packed coarse mips. */
+class FGridSampleGrassDrawnHeightCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FGridSampleGrassDrawnHeightCS);
+	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassDrawnHeightCS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, FullDetailHeights)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, LandscapeLodPacked)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, LandscapeLodTable)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDrawnHeights)
+		SHADER_PARAMETER(FIntPoint, DrawnHeightsSize)
+		SHADER_PARAMETER(FIntVector4, LandscapeLodGrid)		// xy: tiles, zw: height window texel of the first tile's vertex 0
+		SHADER_PARAMETER(FIntVector4, LandscapeLodShape)	// x: component quads, y: subsection quads, z: subsections, w: coarse LODs stored
+	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("GRIDSAMPLEGRASS_LANDSCAPE_LOD"), 1);
 	}
 
 	static constexpr uint32 ThreadGroupSize = 8;
@@ -62,17 +170,27 @@ class FGridSampleGrassExpandCS : public FGlobalShader
 public:
 	DECLARE_GLOBAL_SHADER(FGridSampleGrassExpandCS);
 	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassExpandCS, FGlobalShader);
+	class FHeightSource : SHADER_PERMUTATION_BOOL("GRIDSAMPLEGRASS_HEIGHT");
+	class FCoverage : SHADER_PERMUTATION_BOOL("GRIDSAMPLEGRASS_COVERAGE");
+	using FPermutationDomain = TShaderPermutationDomain<FHeightSource, FCoverage>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, SeedTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, DeformationTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HeightTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, HeightSampler)
+		SHADER_PARAMETER(FVector4f, HeightTransform)
+		SHADER_PARAMETER(FVector3f, HeightDecode)	// x: min Z, y: Z range, z: 1 when the window holds terrain
+		SHADER_PARAMETER(FVector4f, HeightTextureSize)	// xy: texels, zw: 1/texels
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, CoverageTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, CoverageSampler)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGridSampleGrassBinInfo>, BinTable)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, InstanceData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, BinCounts)
 		SHADER_PARAMETER(FIntPoint, GridOriginCell)
 		SHADER_PARAMETER(FUintVector4, GridParams)		// x: grid resolution, y: slots per cell axis, z: placement seed, w: num types
 		SHADER_PARAMETER(FUintVector4, BinParams)		// x: rings in use, y: azimuths, z: forced ring low 16 + forced type high 16 (0xffff = off each), w: flag bits
-		SHADER_PARAMETER(FVector4f, ViewParams)			// xy: view position cm, z: view height above the plane, w: plane Z cm
+		SHADER_PARAMETER(FVector4f, ViewParams)			// xy: view position cm, z: height above plane (world Z with heightmap), w: plane Z cm
 		SHADER_PARAMETER(FVector4f, PlaneRect)			// xy: plane centre cm, zw: plane half extent cm
 		SHADER_PARAMETER(FVector4f, DistanceParams)		// x: cell size cm, y: cull margin cm, z: card band start cm, w: far card ramp start cm
 		SHADER_PARAMETER(FVector4f, RingEndsCm)
@@ -160,6 +278,7 @@ public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DebugTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, DebugSampler)
+		SHADER_PARAMETER(uint32, DebugChannelMode)
 	END_SHADER_PARAMETER_STRUCT()
 };
 

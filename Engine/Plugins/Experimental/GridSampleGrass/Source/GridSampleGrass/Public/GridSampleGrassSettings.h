@@ -163,6 +163,26 @@ inline constexpr int32 GridSampleGrassMaxTypes = 8;
 inline constexpr int32 GridSampleGrassMinAzimuths = 4;
 inline constexpr int32 GridSampleGrassMaxAzimuths = 16;
 
+/** Layout of the packed texture holding every coarse Landscape LOD, one tile per Landscape component and LOD.
+ *  LOD 1 tiles start at the texture origin and each coarser LOD sits below the previous one, to their right. */
+struct FGridSampleGrassLandscapeLodPackedLayout
+{
+	/** Height window texel that holds the first tile's vertex 0. */
+	FIntPoint WindowTexelOrigin = FIntPoint::ZeroValue;
+	/** Zero when the feed has no coarse heights. */
+	FIntPoint NumTiles = FIntPoint::ZeroValue;
+	int32 ComponentSizeQuads = 0;
+	int32 SubsectionSizeQuads = 0;
+	int32 NumSubsections = 0;
+	/** Coarse LODs in the texture, starting at LOD 1. */
+	int32 NumLods = 0;
+
+	bool IsValid() const
+	{
+		return NumTiles.X > 0 && NumTiles.Y > 0 && NumLods > 0;
+	}
+};
+
 /** What a band of distance draws, listed most detailed first. A band can never be more detailed than the
  *  one closer to the camera; the list is corrected automatically if it is. */
 UENUM(BlueprintType)
@@ -276,6 +296,14 @@ namespace GridSampleGrassQuality
 	inline constexpr float RingScale[4] = { 0.4f, 0.65f, 0.9f, 1.0f };
 	inline constexpr bool DemoteRings[4] = { true, true, false, false };
 	inline constexpr float BladeTriangleScale[4] = { 0.0f, 0.0f, 0.5f, 1.0f };
+
+	inline int32 ResolveGridResolution(int32 AuthoredResolution, int32 Quality)
+	{
+		// The compute grid uses groups of eight cells and needs at least four groups per axis.
+		constexpr int32 CellsPerGroup = 8;
+		constexpr int32 MinGridResolution = 4 * CellsPerGroup;
+		return FMath::Max(MinGridResolution, (FMath::RoundToInt32(AuthoredResolution * GridScale[FMath::Clamp(Quality, 0, 3)]) / CellsPerGroup) * CellsPerGroup);
+	}
 }
 
 /** Distance bands, with optional per-platform overrides so a phone can use a shorter, cheaper set than a

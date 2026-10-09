@@ -6,8 +6,10 @@
 #include "CoreMinimal.h"
 #include "PackedNormal.h"
 #include "MaterialShared.h"
+#include "GridSampleGrassExclusion.h"
 #include "GridSampleGrassSettings.h"
 #include "Math/Vector2DHalf.h"
+#include "Misc/Optional.h"
 #include "GridSampleGrassVertexFactory.h"
 #include "PrimitiveSceneProxy.h"
 #include "RHIFwd.h"
@@ -30,6 +32,15 @@ struct FGridSampleGrassBinInfo
 	uint32 TypeIndex = 0;
 	/** uint32, not bool: this goes into a StructuredBuffer and must match the shader layout. */
 	uint32 bIsCard = 0;
+};
+
+/** Drawn heights the expansion read last, kept while the window and the section LODs stay put. Render thread only. */
+struct FGridSampleGrassHeightCache
+{
+	TRefCountPtr<IPooledRenderTarget> DrawnHeightsRT;
+	TArray<float> DrawnLandscapeLodTable;
+	FTextureRHIRef SourceWindow;
+	uint32 SourceRevision = 0;
 };
 
 namespace GridSampleGrassExpansion
@@ -75,6 +86,18 @@ namespace GridSampleGrassExpansion
 		float CoverageSplineFeatherCm = 0.0f;
 		/** False when no interactor is present and the map has decayed, the bend fetch is then skipped. */
 		bool bUseDeformationMap = true;
+		bool bUseHeight = false;
+		TRefCountPtr<IPooledRenderTarget> HeightTexture;
+		FVector4f HeightTransform = FVector4f::Zero();
+		FVector3f HeightDecode = FVector3f::ZeroVector; // min Z, range Z, ready
+		/** Every coarse Landscape LOD and this view's section LODs, set when the height source is a Landscape drawn with LODs. */
+		TRefCountPtr<IPooledRenderTarget> LandscapeLodPacked;
+		TConstArrayView<float> LandscapeLodTable;
+		FGridSampleGrassLandscapeLodPackedLayout LandscapeLodLayout;
+		/** Bumped by every new height window, so same-size refills still rebuild the cached heights. */
+		uint32 HeightRevision = 0;
+		/** Owned by the proxy, required when bUseHeight is set. */
+		FGridSampleGrassHeightCache* HeightCache = nullptr;
 
 		/** Artist tuning for ring blending, card density ramps and per-instance variation. */
 		FVector4f RingBoundaryJitterCm = FVector4f::One() * GridSampleGrassDefaultBoundaryJitterCm;
@@ -95,7 +118,7 @@ namespace GridSampleGrassExpansion
 		float CardYawJitter = 0.03f;
 		FVector4f RingEndsCm = FVector4f(400.0f, 900.0f, 1400.0f, 1800.0f);
 		FVector2f ViewPositionCm = FVector2f::ZeroVector;
-		/** Camera height above the grass plane, ring selection uses 3D distance so flying up hands geometry off to impostors. */
+		/** Camera height above the plane, or absolute world Z when bUseHeight is enabled. */
 		float ViewHeightCm = 0.0f;
 		FVector2f PlaneCenterCm = FVector2f::ZeroVector;
 		FVector2f PlaneHalfExtentCm = FVector2f(1000.0f, 1000.0f);
@@ -114,7 +137,7 @@ namespace GridSampleGrassExpansion
 	};
 
 	/** Adds the expand + indirect-args passes. */
-	FOutputs AddExpansionPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef SeedTexture, FRDGTextureRef DeformationTexture, const FConfig& Config, uint32 TotalInstanceCapacity);
+	FOutputs AddExpansionPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef SeedTexture, FRDGTextureRef DeformationTexture, FRDGTextureRef CoverageTexture, const FConfig& Config, uint32 TotalInstanceCapacity);
 }
 struct FGridSampleGrassInteractor;
 
@@ -127,13 +150,26 @@ struct FGridSampleGrassGridmapState
 	int32 DeformationWriteIndex = 0;
 	FIntPoint OriginCell = FIntPoint::ZeroValue;
 	bool bResourcesValid = false;
+	/** Exclusion coverage pair, allocated when exclusions first reach the window. Cells still in the window copy from the last one. */
+	TRefCountPtr<IPooledRenderTarget> CoverageRT[2];
+	/** Index of the coverage texture written last. */
+	int32 CoverageWriteIndex = 0;
+	/** True when the last seed regeneration wrote coverage. */
+	bool bCoverageValid = false;
+	/** True when the last coverage dropped shapes for the budget, so its cells cannot be reused after a move. */
+	bool bCoverageOverBudget = false;
+	/** Warn once per field when exclusions exceed the budget, without repeating the warning as the camera or props move. */
+	bool bCoverageBudgetWarned = false;
 
 	void Release()
 	{
 		SeedRT.SafeRelease();
 		DeformationRT[0].SafeRelease();
 		DeformationRT[1].SafeRelease();
+		CoverageRT[0].SafeRelease();
+		CoverageRT[1].SafeRelease();
 		bResourcesValid = false;
+		bCoverageValid = false;
 	}
 };
 
@@ -159,6 +195,8 @@ namespace GridSampleGrassGridmap
 		bool bDeformationNeutral = false;
 		TConstArrayView<float> TypeWeights;
 		TConstArrayView<FGridSampleGrassInteractor> Interactors;
+		/** Field exclusions, filtered to the current window when rebuilding the seed texture. */
+		const GridSampleGrassExclusion::FPackedShapes* Exclusions = nullptr;
 	};
 
 	struct FUpdateOutputs
@@ -169,6 +207,8 @@ namespace GridSampleGrassGridmap
 		bool bDeformationValid = false;
 		/** True when the decay pass ran, so the caller knows its accumulated delta was applied. */
 		bool bConsumedDeltaSeconds = false;
+		/** Null when no exclusion reaches the window. */
+		FRDGTextureRef CoverageTexture = nullptr;
 	};
 
 	/** Adds the seed regen (when the window moved or resources are new) and deformation decay/stamp passes. */
@@ -225,6 +265,7 @@ namespace GridSampleGrassImpostor
 }
 
 class UGridSampleGrassComponent;
+struct FGridSampleGrassHeightWindow;
 struct FGridSampleGrassInteractor;
 
 /** Values match r.GridSampleGrass.Debug. */
@@ -235,7 +276,7 @@ enum class EGridSampleGrassDebugMode : int32
 	LodTint = 1,
 	/** Bypass the compute frustum cull. */
 	DisableCull = 2,
-	/** Seed, deformation and impostor atlas overlays at once. */
+	/** Seed, deformation, impostor atlas, coverage and height overlays at once. */
 	AllOverlays = 3,
 };
 
@@ -245,12 +286,14 @@ inline bool DebugModeForcesExpansion(EGridSampleGrassDebugMode Mode)
 	return Mode == EGridSampleGrassDebugMode::DisableCull;
 }
 
-/** The gridmap and atlas targets the AllOverlays view blits, in draw order. */
+/** Textures shown by AllOverlays, listed in draw order. */
 enum class EGridSampleGrassDebugTexture : int32
 {
 	Seed,
 	Deformation,
 	ImpostorAtlas,
+	Coverage,
+	Height,
 };
 
 namespace GridSampleGrassBinSizing
@@ -277,6 +320,9 @@ namespace GridSampleGrassBinSizing
 
 	/** Bound for one card (ring, type, azimuth) bin: the ring at peak card density times the dither-widened wedge share. */
 	uint32 CardBinCapacity(const FRingDemandArgs& Args);
+
+	/** Highest chance of a slot producing a card across the density ramps. */
+	float CardPassRateMax(const FRingDemandArgs& Args);
 }
 
 namespace GridSampleGrassCVars
@@ -351,6 +397,11 @@ public:
 	}
 
 	void AddComputePasses_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, TConstArrayView<FGridSampleGrassInteractor> Interactors, float DeltaSeconds);
+	/** Asks each Landscape section under the packed LOD tiles which LOD it draws for this view. */
+	void UpdateLandscapeLodTable(const FSceneView& View, const FIntPoint& WindowTexels);
+	/** Called during proxy creation or concurrent end-of-frame dynamic updates. */
+	void SetHeightWindow_Concurrent(const FGridSampleGrassHeightWindow& Window, uint32 Revision);
+	void SetExclusions_GameThread(const GridSampleGrassExclusion::FPackedShapes& Shapes);
 
 	TRefCountPtr<IPooledRenderTarget> GetDebugTexture(EGridSampleGrassDebugTexture DebugTexture) const;
 
@@ -409,6 +460,32 @@ public:
 
 private:
 	FConfig Config;
+	bool bUseHeight = false;
+	FTextureReferenceRHIRef HeightTextureReference;
+	FVector4f HeightTransform = FVector4f::Zero();
+	FVector3f HeightDecode = FVector3f::ZeroVector;
+	uint32 HeightRevision = 0;
+	uint32 LastExpandHeightRevision = MAX_uint32;
+	/** Packed coarse Landscape LODs from the height feed, null for other height sources. */
+	FTextureReferenceRHIRef LandscapeLodPackedTextureReference;
+	/** A texture reference only follows a new texture once the RHI thread catches up. The resource's texture covers those frames, or a refill blinks the grass. */
+	FTextureRHIRef HeightTextureRHI;
+	FTextureRHIRef LandscapeLodPackedTextureRHI;
+	FGridSampleGrassLandscapeLodPackedLayout LandscapeLodLayout;
+	TRefCountPtr<IPooledRenderTarget> LandscapeLodPackedRT;
+	FGridSampleGrassHeightCache HeightCache;
+	/** Render system key and render coord of the first tile for each Landscape under the tiles. Found from section positions because LOD groups renumber sections. */
+	TArray<TPair<uint32, FIntPoint>, TInlineAllocator<2>> LandscapeLodSystems;
+	/** Registered Landscapes and their section counts at the last search, so streaming triggers a new search and a quiet frame does not. */
+	TOptional<uint32> LandscapeLodSearchedSignature;
+	/** LOD each tile's section draws for this view, and the table the instances were expanded with. */
+	TArray<float> LandscapeLodTable;
+	TArray<float> LastExpandLandscapeLodTable;
+	/** Render-thread copy of the field's exclusion shapes. */
+	GridSampleGrassExclusion::FPackedShapes Exclusions;
+	/** Exclusion shapes near the last expanded window, see HashExclusionsNearWindow. */
+	uint32 LastExpandExclusionHash = 0;
+	TRefCountPtr<IPooledRenderTarget> HeightTextureRT;
 	/** Mesh slot each ring draws with, unused for card rings. */
 	int32 RingMeshSlots[GridSampleGrassMaxRings] = { GridSampleGrassMeshSlotCapture, GridSampleGrassMeshSlotCapture, GridSampleGrassMeshSlotCapture, GridSampleGrassMeshSlotCapture };
 	FMaterialRelevance MaterialRelevance;

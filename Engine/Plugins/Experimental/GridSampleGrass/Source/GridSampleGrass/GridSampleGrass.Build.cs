@@ -17,6 +17,9 @@ public class GridSampleGrass : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"GeometryCore",
+			"Landscape",
+			"Chaos",
 			"Projects",
 			"RenderCore",
 			"RHI"
@@ -27,6 +30,7 @@ public class GridSampleGrass : ModuleRules
 			// GEditor's preview platform change delegate.
 			PrivateDependencyModuleNames.Add("UnrealEd");
 		}
+		// The grass renderer hooks call Renderer functions and compile out of dedicated server builds.
 		if (Target.Type != TargetType.Server)
 		{
 			PrivateDependencyModuleNames.Add("Renderer");

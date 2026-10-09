@@ -27,6 +27,7 @@ struct FGridSampleGrassVertexData
 	float2 InstancePosNorm : ATTRIBUTE8;	// unorm16x2: position inside clipmap
 	HALF4_TYPE InstanceParams0 : ATTRIBUTE9;	// unorm8x4: rotation, scale, height scale, color variation
 	HALF4_TYPE InstanceParams1 : ATTRIBUTE10;	// unorm8x4: bend x, bend y (biased), unused, shrink
+	float InstanceRootZ : ATTRIBUTE11;	// float: added to the plane Z, 0 on planar fields
 
 	uint InstanceId : SV_InstanceID;
 	VF_MOBILE_MULTI_VIEW_DECLARE_INPUT_BLOCK()
@@ -50,6 +51,7 @@ FGridSampleGrassVertexData GridSampleGrassFetchVertex(FVertexFactoryInput Input)
 	Data.InstancePosNorm = float2(Record.x & 65535u, Record.x >> 16u) / 65535.0;
 	Data.InstanceParams0 = HALF4_TYPE(float4(uint4(Record.y, Record.y >> 8u, Record.y >> 16u, Record.y >> 24u) & 255u) / 255.0);
 	Data.InstanceParams1 = HALF4_TYPE(float4(uint4(Record.z, Record.z >> 8u, Record.z >> 16u, Record.z >> 24u) & 255u) / 255.0);
+	Data.InstanceRootZ = asfloat(Record.w);
 	const uint Vertex = GridSampleGrassManualFetchVF.VertexOffset + Input.VertexId;
 	Data.Position = float4(GridSampleGrassManualFetchVF.Positions[Vertex * 3u], GridSampleGrassManualFetchVF.Positions[Vertex * 3u + 1u], GridSampleGrassManualFetchVF.Positions[Vertex * 3u + 2u], 1.0);
 #if !GRIDSAMPLEGRASS_IMPOSTOR
@@ -107,7 +109,7 @@ FPrimitiveSceneData GetPrimitiveData(FVertexFactoryIntermediates Intermediates)
 float3 GridSampleGrassComputeWorldPosition(FGridSampleGrassVertexData Input, out half SinRot, out half CosRot)
 {
 	const float2 InstanceXY = GridSampleGrassVF.ClipmapOriginExtent.xy + Input.InstancePosNorm * GridSampleGrassVF.ClipmapOriginExtent.z;
-	const float InstanceZ = GridSampleGrassVF.ClipmapOriginExtent.w;
+	const float InstanceZ = GridSampleGrassVF.ClipmapOriginExtent.w + Input.InstanceRootZ;
 
 	const half Rotation = half(Input.InstanceParams0.x) * half(2.0 * PI);
 	sincos(Rotation, SinRot, CosRot);

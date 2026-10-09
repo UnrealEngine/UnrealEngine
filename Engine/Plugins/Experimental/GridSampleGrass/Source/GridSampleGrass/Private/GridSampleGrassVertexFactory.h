@@ -8,14 +8,14 @@
 #include "VertexFactory.h"
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FGridSampleGrassVFUniformParameters, )
-	SHADER_PARAMETER(FVector4f, ClipmapOriginExtent)	// xy: clipmap origin world cm, z: clipmap extent cm, w: plane Z cm
+	SHADER_PARAMETER(FVector4f, ClipmapOriginExtent)	// xy: clipmap origin world cm, z: clipmap extent cm, w: plane Z cm, 0 on height fields
 	SHADER_PARAMETER(FVector4f, BladeParams)			// x: max blade height cm, y: deformation bend reach, z: deformation height loss, w: per-instance tint amount
 	SHADER_PARAMETER(FVector4f, ScaleParams)			// xy: instance scale min/max, zw: height scale min/max
 	SHADER_PARAMETER(FVector4f, DebugParams)			// x: 1 = override vertex color, yzw: override RGB (LOD ring tint)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 typedef TUniformBufferRef<FGridSampleGrassVFUniformParameters> FGridSampleGrassVFUniformBufferRef;
 
-/** One packed instance record: uint4, written by GridSampleGrassExpand.usf and read as three vertex attributes. */
+/** Packed uint4: XY, variation, deformation, and root Z as a float added to the plane Z (0 on planar fields). */
 inline constexpr uint32 GridSampleGrassInstanceRecordBytes = 16;
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FGridSampleGrassManualFetchVFUniformParameters, )

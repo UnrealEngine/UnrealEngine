@@ -4,6 +4,8 @@
 
 Texture2D<float4> DebugTexture;
 SamplerState DebugSampler;
+// 0: rgb, 1: red as grey, 2: height as grey, missing terrain as magenta.
+uint DebugChannelMode;
 
 void DebugBlitMainVS(
 	in uint VertexId : SV_VertexID,
@@ -20,5 +22,14 @@ void DebugBlitMainPS(
 	out float4 OutColor : SV_Target0)
 {
 	const float4 Sample = DebugTexture.SampleLevel(DebugSampler, InUV, 0);
-	OutColor = float4(Sample.rgb, 1.0);
+	// Single-channel sources such as coverage show as grey instead of red.
+	float3 Color = DebugChannelMode != 0u ? Sample.rrr : Sample.rgb;
+	if (DebugChannelMode == 2u)
+	{
+		const bool bInvalidHeight = Sample.r < 0.0;
+		// Squaring keeps mid heights mid grey after tone mapping.
+		const float Height = saturate(Sample.r);
+		Color = bInvalidHeight ? float3(1.0, 0.0, 1.0) : Height * Height;
+	}
+	OutColor = float4(Color, 1.0);
 }

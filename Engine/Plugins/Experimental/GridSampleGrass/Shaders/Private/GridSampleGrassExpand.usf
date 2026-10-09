@@ -44,6 +44,73 @@ float4 CardDensityParams;
 float4 CardRampParams;
 float3 CardShapeParams;
 
+#ifndef GRIDSAMPLEGRASS_HEIGHT
+#define GRIDSAMPLEGRASS_HEIGHT 0
+#endif
+
+#ifndef GRIDSAMPLEGRASS_LANDSCAPE_LOD
+#define GRIDSAMPLEGRASS_LANDSCAPE_LOD 0
+#endif
+
+#ifndef GRIDSAMPLEGRASS_HEIGHT_COPY
+#define GRIDSAMPLEGRASS_HEIGHT_COPY 0
+#endif
+
+#if GRIDSAMPLEGRASS_HEIGHT || GRIDSAMPLEGRASS_LANDSCAPE_LOD || GRIDSAMPLEGRASS_HEIGHT_COPY
+// Interpolates four vertex heights along the Landscape triangle split (0,0)-(1,1). Bilinear sampling can make grass float or sink.
+float SampleLandscapeTriangle(float H00, float H10, float H01, float H11, float2 Weight)
+{
+	return (Weight.x < Weight.y) ? H00 + Weight.y * (H01 - H00) + Weight.x * (H11 - H01) : H00 + Weight.x * (H10 - H00) + Weight.y * (H11 - H10);
+}
+#endif
+
+#if GRIDSAMPLEGRASS_HEIGHT
+Texture2D<float> HeightTexture;
+SamplerState HeightSampler;	// point and clamp, so a gather returns the raw corner heights
+float4 HeightTransform;
+float3 HeightDecode;	// x: min Z, y: Z range, z: 1 when the window holds terrain
+float4 HeightTextureSize;	// xy: texels, zw: 1 / texels
+
+bool SampleRootHeight(float2 XY, out float RootZ)
+{
+	RootZ = 0.0;
+	const float2 UV = (XY - HeightTransform.xy) * HeightTransform.zw + 0.5;
+	const float2 HalfTexel = 0.5 * HeightTextureSize.zw;
+	// Skip roots outside the captured terrain.
+	if (any(UV < HalfTexel) || any(UV > 1.0 - HalfTexel))
+	{
+		return false;
+	}
+	// Read the raw corners, hardware filtering would blend the missing-terrain marker into heights and cannot follow the Landscape triangle split.
+	const float2 TexelPos = UV * HeightTextureSize.xy - 0.5;
+	const int2 Base = max(int2(floor(TexelPos)), 0);
+	const float2 Weight = saturate(TexelPos - float2(Base));
+	// One gather at the point the four corners share. Clamped addressing repeats the last row and column at the window edge.
+	const float4 Corners = HeightTexture.GatherRed(HeightSampler, (float2(Base) + 1.0) * HeightTextureSize.zw);
+	const float H00 = Corners.w;
+	const float H10 = Corners.z;
+	const float H01 = Corners.x;
+	const float H11 = Corners.y;
+	// A negative corner means no loaded terrain covers it.
+	if (any(float4(H00, H10, H01, H11) < 0.0))
+	{
+		return false;
+	}
+	// Exact while the window samples every vertex.
+	RootZ = HeightDecode.x + SampleLandscapeTriangle(H00, H10, H01, H11, Weight) * HeightDecode.y;
+	return true;
+}
+#endif
+
+#ifndef GRIDSAMPLEGRASS_COVERAGE
+#define GRIDSAMPLEGRASS_COVERAGE 0
+#endif
+
+#if GRIDSAMPLEGRASS_COVERAGE
+Texture2D<float4> CoverageTexture;
+SamplerState CoverageSampler;
+#endif
+
 #define GRIDSAMPLEGRASS_FLAG_SPLINE_MASK 1u
 #define GRIDSAMPLEGRASS_FLAG_DEFORMATION 2u
 
@@ -76,6 +143,23 @@ bool GridSampleGrassIsOutsideFrustum(float2 PositionCm, float HalfExtentCm)
 	}
 	return false;
 }
+
+#if GRIDSAMPLEGRASS_HEIGHT
+bool GridSampleGrassIsBoxOutsideFrustum(float3 CenterCm, float HalfExtentCm, float HalfHeightCm)
+{
+	UNROLL
+	for (uint PlaneIndex = 0u; PlaneIndex < 4u; ++PlaneIndex)
+	{
+		const float4 Plane = FrustumPlanes[PlaneIndex];
+		const float SupportCm = HalfExtentCm * (abs(Plane.x) + abs(Plane.y)) + HalfHeightCm * abs(Plane.z);
+		if (dot(Plane.xyz, CenterCm) - Plane.w > DistanceParams.y + SupportCm)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+#endif
 
 // float, not half: On some drivers, fp16 float-to-uint chain returns out-of-range values, and one bad field smears every byte through the OR.
 uint PackUnorm8(float Value)
@@ -129,6 +213,17 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	{
 		return;
 	}
+#if GRIDSAMPLEGRASS_HEIGHT
+	// Test the full terrain height range so we keep grass on visible ridges even when the grass plane is off screen.
+	if (HeightDecode.z == 0.0 || GridSampleGrassIsBoxOutsideFrustum(float3(CellCenterCm, HeightDecode.x + 0.5 * HeightDecode.y), CellHalfExtentCm, 0.5 * abs(HeightDecode.y)))
+	{
+		return;
+	}
+	if (length(CellCenterCm - ViewParams.xy) > RingParams.z)
+	{
+		return;
+	}
+#else
 	// Reject fully off-screen cells before jitter, seed loads, ring selection, and mask sampling.
 	if (GridSampleGrassIsOutsideFrustum(CellCenterCm, CellHalfExtentCm))
 	{
@@ -138,21 +233,52 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	{
 		return;
 	}
+#endif
 
 	const float2 Jitter = GridSampleGrassSlotJitter(Cell, Slot, GridParams.z, GridParams.y);
+#if GRIDSAMPLEGRASS_HEIGHT
+	// Use the XY position after packing, so the sampled height matches where the vertex factory places the root.
+	const float HeightClipExtentCm = (float)GridRes * DistanceParams.x;
+	const float2 HeightClipOriginCm = float2(GridOriginCell) * DistanceParams.x;
+	const float2 WorldPosCm = HeightClipOriginCm + round(saturate(((float2(Cell) + Jitter) * DistanceParams.x - HeightClipOriginCm) / HeightClipExtentCm) * 65535.0) / 65535.0 * HeightClipExtentCm;
+#else
 	const float2 WorldPosCm = (float2(Cell) + Jitter) * DistanceParams.x;
+#endif
 
 	if (any(abs(WorldPosCm - PlaneRect.xy) > PlaneRect.zw))
 	{
 		return;
 	}
+#if GRIDSAMPLEGRASS_COVERAGE
+	// Align coverage texel centres with grass cell centres. This puts the texture edges between cells.
+	if (CoverageTexture.SampleLevel(CoverageSampler, (WorldPosCm - float2(GridOriginCell) * DistanceParams.x) / ((float)GridRes * DistanceParams.x), 0).r <= 0.5)
+	{
+		return;
+	}
+#endif
+#if GRIDSAMPLEGRASS_HEIGHT
+	float RootZ;
+	if (!SampleRootHeight(WorldPosCm, RootZ))
+	{
+		return;
+	}
+	// The cell test only knows the whole window's height range, so test this root before the rest of the slot work.
+	if (GridSampleGrassIsBoxOutsideFrustum(float3(WorldPosCm, RootZ), 0.0, 0.0))
+	{
+		return;
+	}
+#endif
 
 	const half4 Seed = half4(SeedTexture.Load(int3(Texel, 0)));
 	// High half of BinParams.z; already clamped to the type count on the CPU.
 	const uint ForcedType = BinParams.z >> 16u;
 	const uint TypeId = (ForcedType != 0xffffu) ? ForcedType : min((uint)round(Seed.x * half(255.0)), GridParams.w - 1u);
 
+#if GRIDSAMPLEGRASS_HEIGHT
+	const float Dist = length(float3(WorldPosCm - ViewParams.xy, ViewParams.z - RootZ));
+#else
 	const float Dist = length(float3(WorldPosCm - ViewParams.xy, ViewParams.z));
+#endif
 
 	const float BoundaryRoll = GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 7u) - 0.5;
 	const float BoundaryJitterCm = BoundaryRoll * RingParams.x;
@@ -215,11 +341,13 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 		return;
 	}
 
+#if !GRIDSAMPLEGRASS_HEIGHT
 	// A cell can overlap the frustum while some slots are outside, so test this instance's jittered position too.
 	if (GridSampleGrassIsOutsideFrustum(WorldPosCm, 0.0))
 	{
 		return;
 	}
+#endif
 
 	half2 Bend = half2(0.0, 0.0);
 	if (!bIsCardRing && (BinParams.w & GRIDSAMPLEGRASS_FLAG_DEFORMATION) != 0u)
@@ -260,7 +388,11 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	InterlockedAdd(BinCounts[Bin], 1u, WriteIndex);
 	if (WriteIndex < BinTable[Bin].Capacity)
 	{
+#if GRIDSAMPLEGRASS_HEIGHT
+		InstanceData.Store4((BinTable[Bin].BaseInstance + WriteIndex) * 16u, uint4(Record.xyz, asuint(RootZ)));
+#else
 		InstanceData.Store4((BinTable[Bin].BaseInstance + WriteIndex) * 16u, Record);
+#endif
 	}
 }
 
@@ -313,3 +445,182 @@ void ArgsMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	IndirectArgs[Base + 1u] = Count;
 	IndirectArgs[Base + 2u] = Bin.StartIndex;
 }
+
+Texture2D<float4> LandscapeHeightmap;
+Texture2D<float4> LandscapeWeightmap;
+float4 HoleChannelMask;	// selects the visibility layer channel, zero when the component has no painted holes
+RWTexture2D<float> RWHeightWindow;
+int2 HeightmapTexelBase;
+int2 WindowTexelMin;
+int2 WindowTexelCount;
+int2 VertexOffset;
+int SampleStride;
+int SubsectionSizeQuads;
+int NumSubsections;
+int HeightmapMip;	// finest loaded mip of the full-size layout, 0 when fully streamed in
+int HeightmapMipBias;	// mip of the full-size layout the texture's own mip 0 stands for
+int WeightmapMip;
+int WeightmapMipBias;
+float2 HeightEncode;	// x: scale, y: offset, from the raw 16-bit height to the window's normalized range
+
+// The 16-bit height keeps its high byte in red and its low byte in green.
+float DecodeRawLandscapeHeight(float4 Packed)
+{
+	return round(Packed.r * 255.0) * 256.0 + round(Packed.g * 255.0);
+}
+
+#if GRIDSAMPLEGRASS_HEIGHT_COPY
+// Where a component vertex falls in a mip. Each subsection has its own block of texels, with its own copy of the shared edge vertex.
+void GetLandscapeMipPosition(int2 Vertex, int Mip, out int2 BlockOrigin, out int BlockTexels, out float2 GridPos)
+{
+	BlockTexels = (SubsectionSizeQuads + 1) >> Mip;
+	const int2 Subsection = min(Vertex / SubsectionSizeQuads, NumSubsections - 1);
+	BlockOrigin = Subsection * BlockTexels;
+	GridPos = float2(Vertex - Subsection * SubsectionSizeQuads) * ((float)max(BlockTexels - 1, 1) / (float)SubsectionSizeQuads);
+}
+
+// Raw height at a component vertex, read along the Landscape's triangle split like the LOD it draws from a coarser mip.
+// At full resolution the weights are exactly 0 or 1, so the whole-number raw heights come through unchanged.
+float LoadRawLandscapeHeight(int2 Vertex)
+{
+	int2 BlockOrigin;
+	int BlockTexels;
+	float2 GridPos;
+	GetLandscapeMipPosition(Vertex, HeightmapMip, BlockOrigin, BlockTexels, GridPos);
+	const int2 Base = clamp(int2(floor(GridPos)), 0, max(BlockTexels - 2, 0));
+	const int2 Next = min(Base + 1, BlockTexels - 1);
+	const int2 Origin = (HeightmapTexelBase >> HeightmapMip) + BlockOrigin;
+	const int LoadMip = HeightmapMip - HeightmapMipBias;
+	const float H00 = DecodeRawLandscapeHeight(LandscapeHeightmap.Load(int3(Origin + Base, LoadMip)));
+	const float H10 = DecodeRawLandscapeHeight(LandscapeHeightmap.Load(int3(Origin + int2(Next.x, Base.y), LoadMip)));
+	const float H01 = DecodeRawLandscapeHeight(LandscapeHeightmap.Load(int3(Origin + int2(Base.x, Next.y), LoadMip)));
+	const float H11 = DecodeRawLandscapeHeight(LandscapeHeightmap.Load(int3(Origin + Next, LoadMip)));
+	return SampleLandscapeTriangle(H00, H10, H01, H11, saturate(GridPos - float2(Base)));
+}
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void HeightCopyMainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (any(int2(DispatchThreadId) >= WindowTexelCount))
+	{
+		return;
+	}
+	const int2 WindowTexel = WindowTexelMin + int2(DispatchThreadId);
+	const int2 Vertex = WindowTexel * SampleStride - VertexOffset;
+	if (any(HoleChannelMask != 0.0))
+	{
+		int2 BlockOrigin;
+		int BlockTexels;
+		float2 GridPos;
+		GetLandscapeMipPosition(Vertex, WeightmapMip, BlockOrigin, BlockTexels, GridPos);
+		const int2 WeightTexel = BlockOrigin + clamp(int2(round(GridPos)), 0, BlockTexels - 1);
+		// A vertex is a hole once more than half of its visibility layer is painted.
+		// Physics cuts collision holes in ULandscapeComponent::UpdateDominantLayerBuffer with a stricter 170 of 255.
+		const float HoleWeightThreshold = 0.5;
+		if (dot(LandscapeWeightmap.Load(int3(WeightTexel, WeightmapMip - WeightmapMipBias)), HoleChannelMask) > HoleWeightThreshold)
+		{
+			RWHeightWindow[WindowTexel] = -1.0;
+			return;
+		}
+	}
+	const float RawHeight = LoadRawLandscapeHeight(Vertex);
+	// Component bounds contain every height, so this clamp only absorbs rounding at the floor that would read as missing terrain.
+	RWHeightWindow[WindowTexel] = max(RawHeight * HeightEncode.x + HeightEncode.y, 0.0);
+}
+#endif
+
+#if GRIDSAMPLEGRASS_LANDSCAPE_LOD
+int4 LandscapeLodGrid;	// xy: tiles, zw: height window texel of the first tile's vertex 0
+int4 LandscapeLodShape;	// x: component quads, y: subsection quads, z: subsections, w: coarse LODs stored
+
+// Where a coarse LOD's tiles start in the packed LOD texture. LOD 1 sits at the origin, each coarser LOD below the previous one, to its right.
+int2 GetLandscapeLodPackedOrigin(int Lod)
+{
+	const int SubsectionVerts = LandscapeLodShape.y + 1;
+	return (Lod == 1) ? int2(0, 0) : LandscapeLodGrid.xy * LandscapeLodShape.z * int2(SubsectionVerts >> 1, (SubsectionVerts >> 1) - (SubsectionVerts >> (Lod - 1)));
+}
+
+int GetLandscapeLodSubsectionTexels(int Lod)
+{
+	return (LandscapeLodShape.y + 1) >> Lod;
+}
+
+RWTexture2D<float> RWLodPacked;
+int2 LodTile;
+
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void LodPackMainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	const int2 Texel = int2(DispatchThreadId);
+	for (int Lod = 1; Lod <= LandscapeLodShape.w; ++Lod)
+	{
+		const int TileTexels = LandscapeLodShape.z * GetLandscapeLodSubsectionTexels(Lod);
+		// Each LOD halves the tile, so a thread outside this one is outside every coarser one too.
+		if (any(Texel >= TileTexels))
+		{
+			return;
+		}
+		// The texture starts at its finest resident mip, and LODs finer than that keep the clear value.
+		if (Lod < HeightmapMip)
+		{
+			continue;
+		}
+		const float RawHeight = DecodeRawLandscapeHeight(LandscapeHeightmap.Load(int3((HeightmapTexelBase >> Lod) + Texel, Lod - HeightmapMipBias)));
+		RWLodPacked[GetLandscapeLodPackedOrigin(Lod) + LodTile * TileTexels + Texel] = max(RawHeight * HeightEncode.x + HeightEncode.y, 0.0);
+	}
+}
+
+Texture2D<float> FullDetailHeights;
+Texture2D<float> LandscapeLodPacked;
+Buffer<float> LandscapeLodTable;	// LOD each tile's section draws this frame, row by row
+RWTexture2D<float> RWDrawnHeights;
+int2 DrawnHeightsSize;
+
+// Normalized height of one LOD's surface at a point, from that LOD's vertices in the packed texture.
+float SampleLandscapeLodSurface(int Lod, int2 Tile, int2 Subsection, float2 PositionQuads)
+{
+	// LOD N draws one vertex per texel of heightmap mip N, spread over the same subsection.
+	const int SubsectionTexels = GetLandscapeLodSubsectionTexels(Lod);
+	const int LodQuads = max(SubsectionTexels - 1, 1);
+	const float2 GridPos = PositionQuads * ((float)LodQuads / (float)LandscapeLodShape.y);
+	const int2 Base = clamp(int2(floor(GridPos)), 0, LodQuads - 1);
+	const int2 Next = min(Base + 1, SubsectionTexels - 1);
+	const int2 Origin = GetLandscapeLodPackedOrigin(Lod) + Tile * (LandscapeLodShape.z * SubsectionTexels) + Subsection * SubsectionTexels;
+	const float H00 = LandscapeLodPacked.Load(int3(Origin + Base, 0));
+	const float H10 = LandscapeLodPacked.Load(int3(Origin + int2(Next.x, Base.y), 0));
+	const float H01 = LandscapeLodPacked.Load(int3(Origin + int2(Base.x, Next.y), 0));
+	const float H11 = LandscapeLodPacked.Load(int3(Origin + Next, 0));
+	return SampleLandscapeTriangle(H00, H10, H01, H11, saturate(GridPos - float2(Base)));
+}
+
+// Replaces each height window vertex with the height the Landscape draws there this frame, so expansion follows the drawn LOD.
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void DrawnHeightMainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	const int2 Texel = int2(DispatchThreadId);
+	if (any(Texel >= DrawnHeightsSize))
+	{
+		return;
+	}
+	const float FullDetailHeight = FullDetailHeights.Load(int3(Texel, 0));
+	const float2 VertexPos = float2(Texel - LandscapeLodGrid.zw);
+	const int2 Tile = int2(floor(VertexPos / (float)LandscapeLodShape.x));
+	const float SectionLod = (all(Tile >= 0) && all(Tile < LandscapeLodGrid.xy)) ? LandscapeLodTable[Tile.y * LandscapeLodGrid.x + Tile.x] : 0.0;
+	// Holes and missing terrain keep their marker, and full-detail sections already match the window.
+	if (FullDetailHeight < 0.0 || SectionLod <= 0.0)
+	{
+		RWDrawnHeights[Texel] = FullDetailHeight;
+		return;
+	}
+	const float2 InComponent = VertexPos - float2(Tile * LandscapeLodShape.x);
+	const int2 Subsection = min(int2(floor(InComponent / (float)LandscapeLodShape.y)), LandscapeLodShape.z - 1);
+	const float2 Position = InComponent - float2(Subsection * LandscapeLodShape.y);
+	const int Lod = min((int)floor(SectionLod), LandscapeLodShape.w);
+	const float MorphAlpha = SectionLod - floor(SectionLod);
+	const float Height = (Lod == 0) ? FullDetailHeight : SampleLandscapeLodSurface(Lod, Tile, Subsection, Position);
+	// The fraction of the section LOD blends towards the next LOD.
+	const float NextHeight = (MorphAlpha > 0.0) ? SampleLandscapeLodSurface(min(Lod + 1, LandscapeLodShape.w), Tile, Subsection, Position) : Height;
+	// A tile whose heightmap was not ready to copy is still cleared to -1, so keep full detail there.
+	RWDrawnHeights[Texel] = (min(Height, NextHeight) < 0.0) ? FullDetailHeight : lerp(Height, NextHeight, MorphAlpha);
+}
+#endif

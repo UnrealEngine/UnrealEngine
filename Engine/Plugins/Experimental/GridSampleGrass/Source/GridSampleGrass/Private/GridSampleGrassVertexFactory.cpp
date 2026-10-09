@@ -80,6 +80,7 @@ void FGridSampleGrassVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInp
 	Elements.Add(FVertexElement(4, 0, VET_UShort2N, 8, 0, true));
 	Elements.Add(FVertexElement(4, 4, VET_UByte4N, 9, 0, true));
 	Elements.Add(FVertexElement(4, 8, VET_UByte4N, 10, 0, true));
+	Elements.Add(FVertexElement(4, 12, VET_Float1, 11, 0, true));
 }
 
 void FGridSampleGrassVertexFactory::SetData(FRHICommandListBase& RHICmdList, const FDataType& InData)
@@ -116,6 +117,7 @@ void FGridSampleGrassVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 	Elements.Add(FVertexElement(InstanceStreamIndex, 0, VET_UShort2N, 8, (uint16)GridSampleGrassInstanceRecordBytes, true));
 	Elements.Add(FVertexElement(InstanceStreamIndex, 4, VET_UByte4N, 9, (uint16)GridSampleGrassInstanceRecordBytes, true));
 	Elements.Add(FVertexElement(InstanceStreamIndex, 8, VET_UByte4N, 10, (uint16)GridSampleGrassInstanceRecordBytes, true));
+	Elements.Add(FVertexElement(InstanceStreamIndex, 12, VET_Float1, 11, (uint16)GridSampleGrassInstanceRecordBytes, true));
 
 	InitDeclaration(Elements);
 	check(IsValidRef(GetDeclaration()));
