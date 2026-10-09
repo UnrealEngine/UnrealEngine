@@ -1325,7 +1325,10 @@ namespace UE::SceneGraphAPI
 	{
 		/** The operation is acceptable. */
 		Ok,
-		
+
+		/** Failure. Child is not valid. */
+		InvalidChild,
+
 		/** Failure. Parent and child are the same entity. */
 		SameEntity,
 		/** Failure. The entity hierarchy would become recursive. */

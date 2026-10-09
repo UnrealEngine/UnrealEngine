@@ -635,6 +635,14 @@ namespace FEntityTest
 					ENTITY_TEST_EQUAL(TEXT("An entity should not be able to add to itself"), Result, UE::SceneGraphAPI::EAddEntityResult::SameEntity);
 				});
 
+				It( "InvalidChild", [this]
+				{
+					Entity2->MarkAsGarbage();
+					const UE::SceneGraphAPI::EAddEntityResult Result = UE::SceneGraphAPI::CanAddEntity(Entity, Entity2);
+					Entity2->ClearGarbage();
+					ENTITY_TEST_EQUAL(TEXT("Cannot add an invalid entity"), Result, UE::SceneGraphAPI::EAddEntityResult::InvalidChild);
+				});
+
 				It( "ChildToParent", [this]
 				{
 					Child = FEntityAutomationAccess::ConstructEntity(Entity);
@@ -2394,6 +2402,50 @@ namespace FEntityTest
 
 				ENTITY_TEST_EQUAL(TEXT("Expecting the entity to have one child"), FEntityAutomationAccess::GetNumOwnedEntities(Entity), 1);
 				ENTITY_TEST_EQUAL(TEXT("Expecting the entity to have no child"), FEntityAutomationAccess::GetNumOwnedEntities(Entity2), 0);
+			});
+
+			Describe("FromInvalidParent", [this]()
+			{
+				BeforeEach([this]()
+				{
+					ENTITY_TEST_EQUAL(TEXT("Expecting the child entity to be created"), FEntityAutomationAccess::GetNotificationState(Child), EEntityNotificationState::Created);
+
+					// Recreates the state left behind when the parent's level is streamed out before the child is initialized: the parent still
+					// lists the child as owned, but GetParentNative() reports no parent for an uninitialized entity whose outer is not valid.
+					// Callers therefore treat the child as unparented, and the add has to reconcile the stale entry before reparenting it.
+					Entity->MarkAsGarbage();
+					ENTITY_TEST_TRUE(TEXT("Expecting the invalid parent to still list the child as owned"), Entity->ContainsEntity(Child));
+					ENTITY_TEST_NULL(TEXT("Expecting the uninitialized child to report no parent while its parent is invalid"), Child->GetParentNative());
+				});
+
+				AfterEach([this]()
+				{
+					// Restore the entities so the fixture can shut them down normally.
+					Entity->ClearGarbage();
+					Child->ClearGarbage();
+				});
+
+				It("InvalidParent", [this]()
+				{
+					const bool bAdded = Entity2->AddEntitiesNative({Child});
+					ENTITY_TEST_TRUE(TEXT("Expecting the child to be added to the new parent"), bAdded);
+					ENTITY_TEST_EQUAL(TEXT("Expecting the child to be parented to the new parent"), Child->GetParentNative(), Entity2);
+					ENTITY_TEST_EQUAL(TEXT("Expecting the child to be outered to the new parent"), Child->GetOuter(), static_cast<UObject*>(Entity2));
+					ENTITY_TEST_TRUE(TEXT("Expecting the new parent to own the child"), Entity2->ContainsEntity(Child));
+					ENTITY_TEST_FALSE(TEXT("Expecting the invalid parent to no longer list the child as owned"), Entity->ContainsEntity(Child));
+				});
+
+				It("InvalidParentAndChild", [this]()
+				{
+					// Same package as the parent, so a level stream-out invalidates both.
+					Child->MarkAsGarbage();
+
+					AddExpectedErrorPlain(TEXT("because it is not valid"), EAutomationExpectedErrorFlags::Contains, 1);
+					const bool bAdded = Entity2->AddEntitiesNative({Child});
+					ENTITY_TEST_FALSE(TEXT("Expecting an invalid child to be rejected"), bAdded);
+					ENTITY_TEST_FALSE(TEXT("Expecting the new parent to not own the child"), Entity2->ContainsEntity(Child));
+					ENTITY_TEST_EQUAL(TEXT("Expecting the child to stay outered to its invalid parent"), Child->GetOuter(), static_cast<UObject*>(Entity));
+				});
 			});
 
 			Describe("BetweenNotification", [this]()

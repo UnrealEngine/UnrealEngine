@@ -2654,7 +2654,8 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 
 	TSet<TNotNull<entity*>> ValidatedEntities;
 	ValidatedEntities.Reserve(Entities.Num());
-	TSet<TNotNull<entity*>> PendingMoveEntities;
+	// Maps each entity whose removal from its previous parent was queued to that previous parent.
+	TMap<TNotNull<entity*>, TNotNull<entity*>> PendingMoveEntities;
 
 	bool bShouldMarkPackageDirty = false;
 	UPackage* ThisPackage = GetPackage();
@@ -2669,22 +2670,26 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 		{
 		case UE::SceneGraphAPI::EAddEntityResult::Ok:
 			break;
+		case UE::SceneGraphAPI::EAddEntityResult::InvalidChild:
+			UE_LOGF(LogEntity, Warning, "%s: '%ls(0x%p)' skipped (cannot add entity '%ls(0x%p)' because it is not valid)", __FUNCTION__, *GetName(), this, *Entity->GetName(), NotNullGet(Entity));
+			bResult = false;
+			continue;
 		case UE::SceneGraphAPI::EAddEntityResult::SameEntity:
 			UE_LOGF(LogEntity, Warning, "%s: '%ls(0x%p)' skipped (attempting to add entity to itself)", __FUNCTION__, *GetName(), this);
 			bResult = false;
 			continue;
 		case UE::SceneGraphAPI::EAddEntityResult::RecursiveHierarchy:
 			UE_LOGF(LogEntity, Warning, "%s: '%ls(0x%p)' skipped (circular ownership detected, cannot add entity '%ls(0x%p)' as a child when it is already one of its parent)",
-				__FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity));
+				__FUNCTION__, *GetName(), this, *Entity->GetName(), NotNullGet(Entity));
 			bResult = false;
 			continue;
 		case UE::SceneGraphAPI::EAddEntityResult::RecursiveInheritance:
 			UE_LOGF(LogEntity, Warning, "%s: '%ls(0x%p)' skipped (circular inheritance detected, cannot add entity '%ls(0x%p)' as a child when it is already derived from it)",
-				__FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity));
+				__FUNCTION__, *GetName(), this, *Entity->GetName(), NotNullGet(Entity));
 			bResult = false;
 			continue;
 		default:
-			UE_LOGF(LogEntity, Warning, "%s: '%ls(0x%p)' skipped (cannot add entity'%ls(0x%p)')", __FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity));
+			UE_LOGF(LogEntity, Warning, "%s: '%ls(0x%p)' skipped (cannot add entity'%ls(0x%p)')", __FUNCTION__, *GetName(), this, *Entity->GetName(), NotNullGet(Entity));
 			bResult = false;
 			continue;
 		}
@@ -2709,21 +2714,34 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 		}
 
 		// Note that we cannot only check Entity->RemoveFromParentNative() == false here because if the Entity has no parent the call to RemoveFromParentNative will return false.
-		entity* CurrentParent = Entity->GetParentNative();
-		if (CurrentParent != nullptr && CurrentParent != this)
+		entity* PreviousParent = Entity->GetParentNative();
+		if (PreviousParent == nullptr)
 		{
-			const EOperationResult Result = Entity->RemoveFromParentInternal();
+			// GetParentNative() does not report an outer that is not valid, but that outer can still list this entity as owned (e.g. after the outer's level was streamed out).
+			// The entity is not initialized in that case, so it is removed from the outer like from any other parent; otherwise Rename rejects the reparent.
+			if (entity* OuterEntity = Cast<entity>(Entity->GetOuter());
+				OuterEntity && !IsValid(OuterEntity) && FEntitySerializedDataAccess::ContainsOwnedEntity(OuterEntity, Entity))
+			{
+				UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)' removing '%ls(0x%p)' from its invalid outer '%ls(0x%p)'",
+					__FUNCTION__, *GetName(), this, *Entity->GetName(), NotNullGet(Entity), *OuterEntity->GetName(), OuterEntity);
+				PreviousParent = OuterEntity;
+			}
+		}
+
+		if (PreviousParent != nullptr && PreviousParent != this)
+		{
+			const EOperationResult Result = PreviousParent->RemoveEntityInternal(Entity);
 			if (Result == EOperationResult::Failed)
 			{
 				bResult = false;
-				UE_LOGF(LogEntity, Warning, "%s: '%ls(0x%p)' while adding '%ls(0x%p)' it failed being removed from its previous parent '%ls(0x%p).", 
-					__FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity), *Entity->GetParentNative()->GetName(), Entity->GetParentNative());
+				UE_LOGF(LogEntity, Warning, "%s: '%ls(0x%p)' while adding '%ls(0x%p)' it failed being removed from its previous parent '%ls(0x%p).",
+					__FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity), *PreviousParent->GetName(), PreviousParent);
 				continue;
 			}
 			else if (Result == EOperationResult::Queued)
 			{
 				UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)' pending move '%ls(0x%p)'", __FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity));
-				PendingMoveEntities.Emplace(Entity);
+				PendingMoveEntities.Emplace(Entity, PreviousParent);
 				continue;
 			}
 			else if (entity* OtherParent = Entity->GetParentNative())
@@ -2749,11 +2767,12 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 	}
 
 	// Handle pending moves here.
-	for (entity* Entity : PendingMoveEntities)
+	for (const TPair<TNotNull<entity*>, TNotNull<entity*>>& PendingMove : PendingMoveEntities)
 	{
-		// Need to queue the operation on the parent because it needs to happen after the entity is removed from it.
-		QueueOperationForEntity(Entity->GetParentNative(), 
-			FEntityPendingOperation([NewParent=this, EntityToAdd=Entity](TNotNull<entity*>)
+		// Need to queue the operation on the previous parent because it needs to happen after the entity is removed from it.
+		// The previous parent is recorded rather than read back, since an invalid outer is not reported by GetParentNative().
+		QueueOperationForEntity(PendingMove.Value,
+			FEntityPendingOperation([NewParent=this, EntityToAdd=NotNullGet(PendingMove.Key)](TNotNull<entity*>)
 			{
 				NewParent->AddEntityInternal(EntityToAdd);
 			}));
@@ -4898,6 +4917,13 @@ namespace UE::SceneGraphAPI
 	
 EAddEntityResult CanAddEntity(TNotNull<const verse::entity*> Parent, TNotNull<const verse::entity*> Child)
 {
+	// Checked first so an invalid entity is never reported as already parented. Adding one would notify it into the scene,
+	// after which it could be destroyed (e.g. when its level is streamed out) without ever being removed from it.
+	if (!IsValidChecked(Child))
+	{
+		return EAddEntityResult::InvalidChild;
+	}
+
 	if (Parent == Child->GetParentNative())
 	{
 		return EAddEntityResult::Ok;

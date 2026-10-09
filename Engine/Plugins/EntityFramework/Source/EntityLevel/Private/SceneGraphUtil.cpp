@@ -1189,6 +1189,12 @@ static bool HandleAddEntityResult(SceneGraphAPI::EAddEntityResult Result, FText*
 {
 	switch (Result)
 	{
+	case SceneGraphAPI::EAddEntityResult::InvalidChild:
+		if (OutError)
+		{
+			*OutError = LOCTEXT("CanParent_ChildInvalid", "Child is not valid.");
+		}
+		return false;
 	case SceneGraphAPI::EAddEntityResult::SameEntity:
 	case SceneGraphAPI::EAddEntityResult::RecursiveHierarchy:
 		if (OutError)
@@ -1215,8 +1221,14 @@ static bool HandleAddEntityResult(SceneGraphAPI::EAddEntityResult Result, FText*
 		}
 		return false;
 	case SceneGraphAPI::EAddEntityResult::Ok:
-	default:
 		return true;
+	default:
+		// Fail closed so a newly added result can't be mistaken for success.
+		if (OutError)
+		{
+			*OutError = LOCTEXT("CanParent_NotAllowed", "Attachment is not allowed.");
+		}
+		return false;
 	}
 }
 	
