@@ -26,6 +26,113 @@ DEFINE_LOG_CATEGORY(LogStaticMeshOperations);
 
 #define LOCTEXT_NAMESPACE "StaticMeshOperations"
 
+namespace UE::StaticMeshOperations::Private
+{
+	/** Calls Func.template operator()<T>() once for each type T in the TTuple type TupleType */
+	template<typename TupleType, typename FuncType>
+	void ForEachTupleType(FuncType Func)
+	{
+		[&Func]<uint32... Indices>(TIntegerSequence<uint32, Indices...>)
+		{
+			(Func.template operator()<typename TTupleElement<Indices, TupleType>::Type>(), ...);
+		}(TMakeIntegerSequence<uint32, TTupleArity<TupleType>::Value>());
+	}
+
+	/**
+	 * Registers a source mesh's custom vertex instance attribute on the target mesh if it isn't there yet, and copies
+	 * the source values over to the vertex instances that were just created for them on the target mesh.
+	 * Used by AppendMeshDescriptions, which otherwise only knows how to carry the standard static mesh attributes over.
+	 */
+	template<typename T>
+	struct FCreateAndCopyVertexInstanceAttributeValues
+	{
+		FCreateAndCopyVertexInstanceAttributeValues(
+			const FMeshDescription& InSourceMesh,
+			FMeshDescription& InTargetMesh,
+			const TMap<FVertexInstanceID, FVertexInstanceID>& InSourceToTargetVertexInstanceID)
+			: SourceMesh(InSourceMesh)
+			, TargetMesh(InTargetMesh)
+			, SourceToTargetVertexInstanceID(InSourceToTargetVertexInstanceID)
+		{}
+
+		void operator()(const FName InAttributeName, TVertexInstanceAttributesConstRef<T> InSourceAttribute)
+		{
+			// The standard attributes are already handled by AppendMeshDescriptions itself
+			if (FStaticMeshAttributes::IsReservedAttributeName(InAttributeName))
+			{
+				return;
+			}
+
+			TAttributesSet<FVertexInstanceID>& TargetAttributes = TargetMesh.VertexInstanceAttributes();
+			if (!TargetAttributes.HasAttribute(InAttributeName))
+			{
+				TargetAttributes.RegisterAttribute<T>(
+					InAttributeName,
+					InSourceAttribute.GetNumChannels(),
+					InSourceAttribute.GetDefaultValue(),
+					InSourceAttribute.GetFlags()
+				);
+			}
+
+			TVertexInstanceAttributesRef<T> TargetAttribute = TargetAttributes.GetAttributesRef<T>(InAttributeName);
+			if (!TargetAttribute.IsValid())
+			{
+				// The target mesh already has an attribute with this name but a different type, so there's nothing
+				// sensible we can do with the source values
+				UE_LOGF(
+					LogStaticMeshOperations,
+					Warning,
+					"Failed to append the vertex instance attribute '%ls': The target mesh description already has an attribute with that name and an incompatible type.",
+					*InAttributeName.ToString()
+				);
+				return;
+			}
+
+			// Grow the target attribute if this source mesh has more channels than the mesh that registered it, like
+			// AppendMeshDescriptions does for the UV channels, instead of dropping the extra ones
+			const int32 NumChannels = InSourceAttribute.GetNumChannels();
+			if (TargetAttribute.GetNumChannels() < NumChannels)
+			{
+				TargetAttribute.SetNumChannels(NumChannels);
+			}
+
+			for (const FVertexInstanceID SourceVertexInstanceID : SourceMesh.VertexInstances().GetElementIDs())
+			{
+				if (const FVertexInstanceID* TargetVertexInstanceID = SourceToTargetVertexInstanceID.Find(SourceVertexInstanceID))
+				{
+					for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ++ChannelIndex)
+					{
+						TargetAttribute.Set(*TargetVertexInstanceID, ChannelIndex, InSourceAttribute.Get(SourceVertexInstanceID, ChannelIndex));
+					}
+				}
+			}
+		}
+
+		// Unhandled sub-types
+		void operator()(const FName, TVertexInstanceAttributesConstRef<TArrayAttribute<T>>) {}
+		void operator()(const FName, TVertexInstanceAttributesConstRef<TArrayView<T>>) {}
+
+	private:
+		const FMeshDescription& SourceMesh;
+		FMeshDescription& TargetMesh;
+		const TMap<FVertexInstanceID, FVertexInstanceID>& SourceToTargetVertexInstanceID;
+	};
+
+	void AppendCustomVertexInstanceAttributes(
+		const FMeshDescription& SourceMesh,
+		FMeshDescription& TargetMesh,
+		const TMap<FVertexInstanceID, FVertexInstanceID>& SourceToTargetVertexInstanceID
+	)
+	{
+		ForEachTupleType<AttributeTypes>(
+			[&SourceMesh, &TargetMesh, &SourceToTargetVertexInstanceID]<typename T>()
+			{
+				SourceMesh.VertexInstanceAttributes().ForEachByType<T>(FCreateAndCopyVertexInstanceAttributeValues<T>(SourceMesh, TargetMesh, SourceToTargetVertexInstanceID));
+			}
+		);
+	}
+}	 // namespace UE::StaticMeshOperations::Private
+
 
 
 static TTuple<FVector3f, FVector3f, FVector3f> GetTriangleTangentsAndNormalsWithUV(float ComparisonThreshold, TArrayView<const FVector3f> VertexPositions, TArrayView<const FVector2D> VertexUVs)
@@ -1146,6 +1253,12 @@ void FStaticMeshOperations::AppendMeshDescriptions(const TArray<const FMeshDescr
 			}
 
 			SourceToTargetVertexInstanceID.Add(SourceVertexInstanceID, TargetVertexInstanceID);
+		}
+
+		// Do this here, while SourceToTargetVertexInstanceID still describes this source mesh in particular
+		if (AppendSettings.bMergeCustomVertexInstanceAttributes)
+		{
+			UE::StaticMeshOperations::Private::AppendCustomVertexInstanceAttributes(SourceMesh, TargetMesh, SourceToTargetVertexInstanceID);
 		}
 
 		bool bReverseCulling = false;

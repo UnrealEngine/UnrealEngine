@@ -57,6 +57,14 @@ public:
 		bool bMergeVertexColor = true;
 		bool bMergeUVChannels[MAX_NUM_UV_CHANNELS] = {true};
 		bool bMergeObjectName = false;
+		/**
+		 * Whether to also carry over the source mesh's vertex instance attributes that aren't standard static mesh
+		 * attributes, registering them on the target mesh as needed. Off by default, as most callers only care about
+		 * the standard attributes and this has to walk the whole attribute set.
+		 * Array attributes aren't carried over, and neither are the values of an attribute that the target mesh already
+		 * has with a different type (which logs a warning)
+		 */
+		bool bMergeCustomVertexInstanceAttributes = false;
 		FVector MergedAssetPivot = FVector::ZeroVector;
 		TOptional<FTransform> MeshTransform; // Apply a transformation on source mesh (see MeshTransform)
 	};

@@ -1051,9 +1051,6 @@ namespace UE::Interchange::USD
 #if WITH_EDITOR
 		using namespace UE::Interchange;
 
-		// TODO: Is it OK that this function is called repeatedly for the same Mesh? (e.g. from multiple material assignments,
-		// from multiple scene node instancing the same Mesh asset node, etc.)
-
 		UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(BaseNode);
 		if (!MeshNode)
 		{
@@ -1153,11 +1150,28 @@ namespace UE::Interchange::USD
 			return;
 		}
 
-		MeshNode->AddInt32Attribute(USD::Primvar::Number, GeomPropValues.Num());
+		// This function is called once per material assignment, and the same Mesh prim can have any number of
+		// them (e.g. one per UsdGeomSubset). It can also be called again for the scene nodes that instance the
+		// Mesh asset node. Each of those calls brings its own set of primvars to bake, so accumulate them into
+		// the indexed attributes instead of having the last call overwrite what the previous ones added
+		int32 NumPrimvars = 0;
+		MeshNode->GetInt32Attribute(USD::Primvar::Number, NumPrimvars);
 
-		for (int32 Index = 0; Index < GeomPropValues.Num(); ++Index)
+		TSet<TPair<FString, FString>> AddedPrimvarAndShaderUids;
+		AddedPrimvarAndShaderUids.Reserve(NumPrimvars + GeomPropValues.Num());
+		for (int32 Index = 0; Index < NumPrimvars; ++Index)
 		{
-			const FString* ShaderUidForGeomProp = GeomPropNameToShaderUid.Find(GeomPropValues[Index].Name);
+			FString AddedPrimvarName;
+			FString AddedShaderUid;
+			MeshNode->GetStringAttribute(USD::Primvar::Name + FString::FromInt(Index), AddedPrimvarName);
+			MeshNode->GetStringAttribute(USD::Primvar::ShaderNodeTextureSample + FString::FromInt(Index), AddedShaderUid);
+
+			AddedPrimvarAndShaderUids.Add({MoveTemp(AddedPrimvarName), MoveTemp(AddedShaderUid)});
+		}
+
+		for (const FUsdMaterialXShaderGraph::FGeomProp& GeomProp : GeomPropValues)
+		{
+			const FString* ShaderUidForGeomProp = GeomPropNameToShaderUid.Find(GeomProp.Name);
 			if (!ShaderUidForGeomProp)
 			{
 				USD_LOG_USERWARNING(FText::Format(
@@ -1167,16 +1181,29 @@ namespace UE::Interchange::USD
 					),
 					FText::FromString(MeshNode->GetUniqueID()),
 					FText::FromString(MaterialNodeUid),
-					FText::FromString(GeomPropValues[Index].Name)
+					FText::FromString(GeomProp.Name)
 				));
 
-				return;
+				break;
 			}
 
-			MeshNode->AddStringAttribute(USD::Primvar::Name + FString::FromInt(Index), GeomPropValues[Index].Name);
-			MeshNode->AddBooleanAttribute(USD::Primvar::TangentSpace + FString::FromInt(Index), GeomPropValues[Index].bTangentSpace);
-			MeshNode->AddStringAttribute(USD::Primvar::ShaderNodeTextureSample + FString::FromInt(Index), *ShaderUidForGeomProp);
+			bool bAlreadyAdded = false;
+			AddedPrimvarAndShaderUids.Add({GeomProp.Name, *ShaderUidForGeomProp}, &bAlreadyAdded);
+			if (bAlreadyAdded)
+			{
+				continue;
+			}
+
+			const FString IndexString = FString::FromInt(NumPrimvars);
+			MeshNode->AddStringAttribute(USD::Primvar::Name + IndexString, GeomProp.Name);
+			MeshNode->AddBooleanAttribute(USD::Primvar::TangentSpace + IndexString, GeomProp.bTangentSpace);
+			MeshNode->AddStringAttribute(USD::Primvar::ShaderNodeTextureSample + IndexString, *ShaderUidForGeomProp);
+
+			++NumPrimvars;
 		}
+
+		// Only write this at the end, so that it always matches the number of indexed attributes we actually wrote
+		MeshNode->AddInt32Attribute(USD::Primvar::Number, NumPrimvars);
 #endif	  // WITH_EDITOR
 	}
 

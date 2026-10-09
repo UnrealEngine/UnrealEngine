@@ -387,6 +387,11 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::Impor
 		// Merge the SourceObjectName attribute, if it exists on both the target and source.
 		AppendSettings.bMergeObjectName = true;
 
+		// Translators can put extra data on the vertex instances of the mesh descriptions they hand out (e.g. the USD
+		// translator stores the primvars a material wants baked into a texture that way), and post import pipelines
+		// expect to find it on the combined mesh. Without this only the payload we move in first would keep it
+		AppendSettings.bMergeCustomVertexInstanceAttributes = true;
+
 		// Fill the lod mesh description using all combined mesh parts
 		FLodPayloads* LodPayloads = &PayloadsPerLodIndex.FindChecked(LodIndex);
 

@@ -793,39 +793,80 @@ namespace UE::InterchangeUsdPipeline::Private
 	{
 		using namespace UE::Interchange;
 
-		if (int32 NumPrimvar; MeshNode->GetInt32Attribute(USD::Primvar::Number, NumPrimvar))
+		int32 NumMeshPrimvars = 0;
+		if (!MeshNode->GetInt32Attribute(USD::Primvar::Number, NumMeshPrimvars))
 		{
-			MeshFactoryNode->AddInt32Attribute(USD::Primvar::Number, NumPrimvar);
-			MeshFactoryNode->AddPayloadKeyInt32Attribute(USD::Primvar::Number, NumPrimvar);
-			for (int32 Index = 0; Index < NumPrimvar; ++Index)
+			return;
+		}
+
+		// A single mesh factory node can be built from any number of translated mesh nodes (collapsed meshes,
+		// combined meshes, LOD containers, skinned meshes), and this gets called once for each of them. The
+		// first call finds no primvars on the factory node, but later calls find the ones the previous mesh
+		// nodes added, so append to those instead of overwriting them
+		int32 NumFactoryPrimvars = 0;
+		MeshFactoryNode->GetInt32Attribute(USD::Primvar::Number, NumFactoryPrimvars);
+
+		TSet<TPair<FString, FString>> AddedPrimvarAndShaderUids;
+		AddedPrimvarAndShaderUids.Reserve(NumFactoryPrimvars + NumMeshPrimvars);
+		for (int32 Index = 0; Index < NumFactoryPrimvars; ++Index)
+		{
+			FString AddedPrimvarName;
+			FString AddedShaderUid;
+			MeshFactoryNode->GetStringAttribute(USD::Primvar::Name + FString::FromInt(Index), AddedPrimvarName);
+			MeshFactoryNode->GetStringAttribute(USD::Primvar::ShaderNodeTextureSample + FString::FromInt(Index), AddedShaderUid);
+
+			AddedPrimvarAndShaderUids.Add({MoveTemp(AddedPrimvarName), MoveTemp(AddedShaderUid)});
+		}
+
+		for (int32 Index = 0; Index < NumMeshPrimvars; ++Index)
+		{
+			FString PrimvarName;
+			if (!MeshNode->GetStringAttribute(USD::Primvar::Name + FString::FromInt(Index), PrimvarName))
 			{
-				const FString PrimvarAttribute = USD::Primvar::Name + FString::FromInt(Index);
-				if (FString PrimvarName; MeshNode->GetStringAttribute(PrimvarAttribute, PrimvarName))
-				{
-					MeshFactoryNode->AddStringAttribute(PrimvarAttribute, PrimvarName);
-					MeshFactoryNode->AddPayloadKeyStringAttribute(PrimvarAttribute, PrimvarName);
-				}
+				continue;
+			}
 
-				const FString TangentSpaceAttribute = USD::Primvar::TangentSpace + FString::FromInt(Index);
-				if (bool bTangentSpace; MeshNode->GetBooleanAttribute(TangentSpaceAttribute, bTangentSpace))
+			FString TextureSampleFactoryNodeUid;
+			if (FString ShaderNodeTextureSampleUid;
+				MeshNode->GetStringAttribute(USD::Primvar::ShaderNodeTextureSample + FString::FromInt(Index), ShaderNodeTextureSampleUid))
+			{
+				// At this stage the USD pipeline should be the latest one in the stack, we should retrieve the MaterialExpression
+				// Factory Node associated to this ShaderNode
+				const FString CandidateUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ShaderNodeTextureSampleUid);
+				if (Cast<UInterchangeMaterialExpressionFactoryNode>(NodeContainer->GetFactoryNode(CandidateUid)))
 				{
-					MeshFactoryNode->AddBooleanAttribute(TangentSpaceAttribute, bTangentSpace);
-				}
-
-				FString ShaderNodeTextureSampleAttribute = USD::Primvar::ShaderNodeTextureSample + FString::FromInt(Index);
-				if (FString ShaderNodeTextureSampleUID; MeshNode->GetStringAttribute(ShaderNodeTextureSampleAttribute, ShaderNodeTextureSampleUID))
-				{
-					// At this stage the USD pipeline should be the latest one in the stack, we should retrieve the MaterialExpression
-					// Factory Node associated to this ShaderNode
-					FString TextureSampleFactoryNodeUID = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(ShaderNodeTextureSampleUID);
-
-					if (Cast<UInterchangeMaterialExpressionFactoryNode>(NodeContainer->GetFactoryNode(TextureSampleFactoryNodeUID)))
-					{
-						MeshFactoryNode->AddStringAttribute(ShaderNodeTextureSampleAttribute, TextureSampleFactoryNodeUID);
-					}
+					TextureSampleFactoryNodeUid = CandidateUid;
 				}
 			}
+
+			bool bAlreadyAdded = false;
+			AddedPrimvarAndShaderUids.Add({PrimvarName, TextureSampleFactoryNodeUid}, &bAlreadyAdded);
+			if (bAlreadyAdded)
+			{
+				continue;
+			}
+
+			const FString IndexString = FString::FromInt(NumFactoryPrimvars);
+
+			MeshFactoryNode->AddStringAttribute(USD::Primvar::Name + IndexString, PrimvarName);
+			MeshFactoryNode->AddPayloadKeyStringAttribute(USD::Primvar::Name + IndexString, PrimvarName);
+
+			if (bool bTangentSpace; MeshNode->GetBooleanAttribute(USD::Primvar::TangentSpace + FString::FromInt(Index), bTangentSpace))
+			{
+				MeshFactoryNode->AddBooleanAttribute(USD::Primvar::TangentSpace + IndexString, bTangentSpace);
+			}
+
+			if (!TextureSampleFactoryNodeUid.IsEmpty())
+			{
+				MeshFactoryNode->AddStringAttribute(USD::Primvar::ShaderNodeTextureSample + IndexString, TextureSampleFactoryNodeUid);
+			}
+
+			++NumFactoryPrimvars;
 		}
+
+		// Only write this at the end, so that it always matches the number of indexed attributes we actually wrote
+		MeshFactoryNode->AddInt32Attribute(USD::Primvar::Number, NumFactoryPrimvars);
+		MeshFactoryNode->AddPayloadKeyInt32Attribute(USD::Primvar::Number, NumFactoryPrimvars);
 	}
 #endif	  // WITH_EDITORONLY_DATA
 
@@ -1223,14 +1264,30 @@ namespace UE::InterchangeUsdPipeline::Private
 					MeshFactoryNode->AddPayloadKeyInt32Attribute(UE::Interchange::USD::Primvar::Import, int32(ImportPrimvar));
 #endif	  // WITH_EDITORONLY_DATA
 
+					// Only static meshes can have primvars baked into textures: The baker needs to add a UV set to the
+					// asset's mesh description after the fact, which we can't do for skeletal meshes or geometry caches
+					const bool bCanBakePrimvars = MeshFactoryNode->IsA<UInterchangeStaticMeshFactoryNode>();
+					bool bWarnedAboutBakingPrimvars = false;
+
 					// Walk back to the translated UInterchangeMeshNode(s) via the TargetUid mechanism instead of using
-					// BuildFactoryNodeUid on a single translated node UID so that we also cover  skinned meshes, collapsed meshes, 
+					// BuildFactoryNodeUid on a single translated node UID so that we also cover  skinned meshes, collapsed meshes,
 					// MeshBundleNodes and MeshLODContainerNodes
 					TArray<FString> MeshFactoryNodeTargetUids;
 					MeshFactoryNode->GetTargetNodeUids(MeshFactoryNodeTargetUids);
 					for (const FString& TargetUid : MeshFactoryNodeTargetUids)
 					{
-						const UInterchangeMeshNode* TargetMeshNode = Cast<const UInterchangeMeshNode>(NodeContainer->GetNode(TargetUid));
+						const UInterchangeBaseNode* TargetNode = NodeContainer->GetNode(TargetUid);
+
+						// Geometry cache factory nodes target the scene nodes instead of the mesh nodes, as they bake
+						// the scene node transforms into the mesh
+						if (const UInterchangeSceneNode* TargetSceneNode = Cast<const UInterchangeSceneNode>(TargetNode))
+						{
+							FString AssetInstanceUid;
+							TargetSceneNode->GetCustomAssetInstanceUid(AssetInstanceUid);
+							TargetNode = NodeContainer->GetNode(AssetInstanceUid);
+						}
+
+						const UInterchangeMeshNode* TargetMeshNode = Cast<const UInterchangeMeshNode>(TargetNode);
 						if (!TargetMeshNode)
 						{
 							continue;
@@ -1251,7 +1308,28 @@ namespace UE::InterchangeUsdPipeline::Private
 #if WITH_EDITORONLY_DATA
 						if (ImportPrimvar != EInterchangeUsdPrimvar::Standard)
 						{
-							AddPrimvarAttributesToFactoryNodes(TargetMeshNode, MeshFactoryNode, NodeContainer);
+							if (bCanBakePrimvars)
+							{
+								AddPrimvarAttributesToFactoryNodes(TargetMeshNode, MeshFactoryNode, NodeContainer);
+							}
+							// Don't bother having the translator read primvars nothing will ever bake, but do let the
+							// user know why their materials will end up sampling placeholder textures
+							else if (!bWarnedAboutBakingPrimvars)
+							{
+								if (int32 NumPrimvars;
+									TargetMeshNode->GetInt32Attribute(UE::Interchange::USD::Primvar::Number, NumPrimvars) && NumPrimvars > 0)
+								{
+									bWarnedAboutBakingPrimvars = true;
+
+									USD_LOG_USERWARNING(FText::Format(
+										LOCTEXT(
+											"PrimvarBakingUnsupportedAssetType",
+											"Failed to bake primvars for '{0}': Primvar baking is only supported for static meshes. The materials assigned to this asset will sample placeholder textures instead."
+										),
+										FText::FromString(MeshFactoryNode->GetDisplayLabel())
+									));
+								}
+							}
 						}
 #endif	  // WITH_EDITORONLY_DATA
 					}
@@ -1369,6 +1447,20 @@ namespace UE::InterchangeUsdPipeline::Private
 			if (int32 NumberOfPrimvar; FactoryNode->GetInt32Attribute(USD::Primvar::Number, NumberOfPrimvar) && NumberOfPrimvar)
 			{
 				FMeshDescription MeshDescriptionPrimvar = CreateMeshDescription();
+
+				if (UVChannel >= MAX_MESH_TEXTURE_COORDS_MD)
+				{
+					USD_LOG_USERWARNING(FText::Format(
+						LOCTEXT(
+							"NoRoomForPrimvarBakeUVSet",
+							"Failed to bake primvars for mesh '{0}': The mesh already uses all {1} of its UV sets, so there is no room for the UV set the bake needs."
+						),
+						FText::FromString(StaticMeshAsset->GetPathName()),
+						MAX_MESH_TEXTURE_COORDS_MD
+					));
+
+					return;
+				}
 
 				// DynamicMesh will hold the new UV set, at the end of the process we have to convert back to the MeshDescription, so it also has the new UV set
 				FDynamicMesh3 DynamicMesh;
@@ -1499,6 +1591,30 @@ namespace UE::InterchangeUsdPipeline::Private
 					// convert back to the mesh description so it's also adding the new UV set
 					// though this conversion unfortunately doesn't preserve the primvars, do we need them after all that?
 					Converter.Convert(&DynamicMesh, *StaticMeshAsset->GetMeshDescription(0));
+
+					// GetMeshDescription() hands out the cached mesh description, so without this the new UV set
+					// would never make it back into the bulk data that gets saved and hashed into the DDC key.
+					// The asset would then lose the UV set the baked textures are sampled with as soon as its
+					// render data had to be rebuilt
+					StaticMeshAsset->CommitMeshDescription(0);
+
+					// The factory points the lightmap UVs that the build can generate at the first free UV set, which is
+					// the one we just took for the bake. Move them over to the next one like UStaticMesh::InsertUVChannel
+					// does, or the build would write them over the UVs the baked textures are sampled with
+					const int32 NextUVChannel = UVChannel + 1;
+					if (NextUVChannel < MAX_MESH_TEXTURE_COORDS_MD)
+					{
+						FMeshBuildSettings& BuildSettings = StaticMeshAsset->GetSourceModel(0).BuildSettings;
+						if (BuildSettings.DstLightmapIndex == UVChannel)
+						{
+							BuildSettings.DstLightmapIndex = NextUVChannel;
+						}
+
+						if (StaticMeshAsset->GetLightMapCoordinateIndex() == UVChannel)
+						{
+							StaticMeshAsset->SetLightMapCoordinateIndex(NextUVChannel);
+						}
+					}
 				}
 				UpdateMaterials();
 			}
@@ -1532,12 +1648,10 @@ namespace UE::InterchangeUsdPipeline::Private
 		{
 			FMeshDescription* MeshDescription = StaticMeshAsset->GetMeshDescription(0);
 			FStaticMeshAttributes StaticMeshAttributes(*MeshDescription);
-			TVertexInstanceAttributesRef<FVector2f> VertexInstanceUVs = StaticMeshAttributes.GetVertexInstanceUVs();
 
-			if (AreUVsOverlapping(VertexInstanceUVs))
-			{
-				UVChannel++;
-			}
+			// The UVs we generate for the bake are unrelated to any of the UV sets that came from the file, so
+			// they always go into a brand new UV set of their own
+			UVChannel = StaticMeshAttributes.GetVertexInstanceUVs().GetNumChannels();
 
 			FMeshDescription MeshDescriptionPrimvar(*MeshDescription);
 			return MeshDescriptionPrimvar;
@@ -1575,49 +1689,6 @@ namespace UE::InterchangeUsdPipeline::Private
 				default:
 					return FTexture2DBuilder::ETextureType::ColorLinear;
 			}
-		}
-
-		struct FUVKeyFunc : public BaseKeyFuncs<FVector2f, FVector2f>
-		{
-			static constexpr float Threshold = 0.00001f;
-
-			static FORCEINLINE KeyInitType GetSetKey(ElementInitType Element)
-			{
-				return Element;
-			}
-
-			static FORCEINLINE uint32 GetKeyHash(ElementInitType& Key)
-			{
-				int32 RoundedU = FMath::RoundToInt(Key.X / Threshold);
-				int32 RoundedV = FMath::RoundToInt(Key.Y / Threshold);
-				return HashCombine(GetTypeHash(RoundedU), GetTypeHash(RoundedV));
-			}
-
-			static FORCEINLINE bool Matches(ElementInitType A, ElementInitType B)
-			{
-				return FMath::IsNearlyEqual(A.X, B.X, Threshold) && FMath::IsNearlyEqual(A.Y, B.Y, Threshold);
-			}
-		};
-
-		bool AreUVsOverlapping(const TVertexInstanceAttributesRef<FVector2f>& UVs)
-		{
-			FMeshDescription* MeshDecription = StaticMeshAsset->GetMeshDescription(0);
-			TSet<FVector2f, FUVKeyFunc> UVSet;
-
-			for (const FVertexInstanceID VertexInstanceID : MeshDecription->VertexInstances().GetElementIDs())
-			{
-				FVector2f UV = UVs.Get(VertexInstanceID);
-
-				if (UVSet.Contains(UV))
-				{
-					USD_LOG_USERWARNING(LOCTEXT("UVsOverlapping", "UVs are Overlapping"));
-					return true;
-				}
-
-				UVSet.Add(UV);
-			}
-
-			return false;
 		}
 
 	private:
@@ -1660,7 +1731,7 @@ void UInterchangeUsdPipeline::ExecutePostFactoryPipeline(
 
 	if (UStaticMesh* StaticMeshAsset = Cast<UStaticMesh>(CreatedAsset))
 	{
-		if(ImportPrimvars != EInterchangeUsdPrimvar::Standard)
+		if (ImportPrimvars != EInterchangeUsdPrimvar::Standard)
 		{
 			using namespace UE::InterchangeUsdPipeline::Private;
 			FUsdPrimvarBaker Baker(StaticMeshAsset, BaseNodeContainer, FactoryNode);
