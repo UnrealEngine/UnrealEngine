@@ -10,6 +10,8 @@
 #include "Containers/UnrealString.h"
 #include "HAL/PlatformFile.h"
 #include "Misc/DateTime.h"
+#include "Delegates/IDelegateInstance.h"
+#include "Tasks/Task.h"
 
 class FArchive;
 
@@ -131,6 +133,8 @@ FArchive& operator<<(FArchive& Ar, FCachedVolumeInfo& Data);
 class FAssetDataDiscoveryCache
 {
 public:
+	~FAssetDataDiscoveryCache();
+
 	FString GetCacheFileName() const;
 
 	bool IsInitialized() const { return bInitialized; }
@@ -138,6 +142,7 @@ public:
 	void Shutdown();
 
 	void LoadAndUpdateCache();
+	/** Saves the cache on a task and moves CachedVolumes into it; only called right before Shutdown. */
 	void SaveCache();
 
 	FCachedVolumeInfo& FindOrAddVolume(FStringView PathOrVolumeName);
@@ -156,13 +161,18 @@ public:
 private:
 	bool TryReadCacheFile();
 	void SerializeReadCacheFile(FArchive& Ar, bool& bOutCacheVersionMismatch);
-	void SerializeWriteCacheFile(FArchive& Ar);
+	static void SerializeWriteCacheFile(FArchive& Ar, TSortedMap<FString, FCachedVolumeInfo>& Volumes);
+	static void WriteCacheFile(const FString& Filename, TSortedMap<FString, FCachedVolumeInfo>& Volumes);
 
 	bool FindOrAddIsReparsePoint(FStringView DirName, FCachedVolumeInfo& CachedVolume);
 
 private:
 	/** Cached information about each volume on disk that has mounted directories. */
 	TSortedMap<FString, FCachedVolumeInfo> CachedVolumes;
+	/** Task writing the cache file, see SaveCache. */
+	UE::Tasks::FTask SaveTask;
+	/** Waits for SaveTask when the process is terminated without destroying the cache (forced exit). */
+	FDelegateHandle WaitForSaveOnTerminateHandle;
 	/** Childpath information about directories collected from ParallelFor during scanning. */
 	TMpscQueue<TPair<FString, FCachedDirScanDir>> ScanQueueDirFullDatas;
 	/** JournalHandle information about directories collected during ParallelFor during scanning. */

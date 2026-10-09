@@ -9,6 +9,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "Logging/LogMacros.h"
+#include "Misc/CoreDelegates.h"
 #include "Memory/SharedBuffer.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
@@ -249,6 +250,12 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 	}
 }
 
+FAssetDataDiscoveryCache::~FAssetDataDiscoveryCache()
+{
+	FCoreDelegates::GetApplicationWillTerminateDelegate().Remove(WaitForSaveOnTerminateHandle);
+	SaveTask.Wait();
+}
+
 void FAssetDataDiscoveryCache::SaveCache()
 {
 	if (WriteEnabled == EFeatureEnabled::Never)
@@ -257,24 +264,57 @@ void FAssetDataDiscoveryCache::SaveCache()
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(AssetDataGatherSaveDiscoveryCache);
-	for (TPair<FString, FCachedVolumeInfo>& VolumePair : CachedVolumes)
+	// Writing the cache takes seconds and only needs CachedVolumes, which are not used after this (Shutdown empties
+	// them), so move them to a task.
+	// The cache is destroyed (which waits for the task) during engine pre-exit, before the task system shuts down.
+	// A forced exit skips that but broadcasts ApplicationWillTerminate, so wait for the task there too.
+	SaveTask.Wait();
+	SaveTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+		[Filename = GetCacheFileName(), Volumes = MoveTemp(CachedVolumes)]() mutable
+		{
+			WriteCacheFile(Filename, Volumes);
+		});
+	FCoreDelegates::GetApplicationWillTerminateDelegate().Remove(WaitForSaveOnTerminateHandle);
+	WaitForSaveOnTerminateHandle = FCoreDelegates::GetApplicationWillTerminateDelegate().AddLambda(
+		[Task = SaveTask]()
+		{
+			Task.Wait();
+		});
+}
+
+void FAssetDataDiscoveryCache::WriteCacheFile(const FString& Filename, TSortedMap<FString, FCachedVolumeInfo>& Volumes)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(AssetDataGatherWriteDiscoveryCache);
+	for (TPair<FString, FCachedVolumeInfo>& VolumePair : Volumes)
 	{
 		VolumePair.Value.PreSave();
 	}
 
-	FString Filename = GetCacheFileName();
-
 	FLargeMemoryWriter Writer;
-	SerializeWriteCacheFile(Writer);
+	SerializeWriteCacheFile(Writer, Volumes);
 	FCompressedBuffer Compressed = FCompressedBuffer::Compress(FSharedBuffer::MakeView(Writer.GetView()));
 
-	TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*Filename));
-	if (!Ar)
+	// Write to a temporary file and rename it, so that exiting before the write completes leaves the previous cache
+	// rather than a partial file.
+	const FString TempFilename = Filename + TEXT(".tmp");
+	{
+		TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*TempFilename));
+		if (!Ar)
+		{
+			UE_LOGF(LogAssetRegistry, Warning, "Could not write to DiscoveryCacheFile %ls.", *TempFilename);
+			return;
+		}
+		Compressed.Save(*Ar);
+		if (!Ar->Close())
+		{
+			UE_LOGF(LogAssetRegistry, Warning, "Could not write to DiscoveryCacheFile %ls.", *TempFilename);
+			return;
+		}
+	}
+	if (!IFileManager::Get().Move(*Filename, *TempFilename, true /*Replace*/, true /*EvenIfReadOnly*/))
 	{
 		UE_LOGF(LogAssetRegistry, Warning, "Could not write to DiscoveryCacheFile %ls.", *Filename);
-		return;
 	}
-	Compressed.Save(*Ar);
 }
 
 bool FAssetDataDiscoveryCache::TryReadCacheFile()
@@ -366,11 +406,11 @@ void FAssetDataDiscoveryCache::SerializeReadCacheFile(FArchive& Ar, bool& bOutCa
 	Ar << CachedVolumes;
 }
 
-void FAssetDataDiscoveryCache::SerializeWriteCacheFile(FArchive& Ar)
+void FAssetDataDiscoveryCache::SerializeWriteCacheFile(FArchive& Ar, TSortedMap<FString, FCachedVolumeInfo>& Volumes)
 {
 	FGuid Version = AssetDataGathererConstants::DiscoveryCacheVersion;
 	Ar << Version;
-	Ar << CachedVolumes;
+	Ar << Volumes;
 }
 
 void FAssetDataDiscoveryCache::Shutdown()
