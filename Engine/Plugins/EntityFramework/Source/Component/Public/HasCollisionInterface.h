@@ -83,16 +83,15 @@ namespace verse
 		// Overlaps with this object from the previous frame, keyed by the target mesh that was hit. The
 		// source side is not part of the key: within one FindOverlaps call every body comes from Owner's
 		// mesh_component (see FMeshPartPhysicsAssociation::FBodyIterator), so it is constant.
-		TMap<verse::mesh_hit_data, verse::overlap_hit, FDefaultSetAllocator, TMeshHitDataIdentityKeyFuncs<verse::overlap_hit>> OldOverlaps;
+		TMap<verse::mesh_part_handle_data, verse::overlap_hit, FDefaultSetAllocator, TMeshPartHandleDataIdentityKeyFuncs<verse::overlap_hit>> OldOverlaps;
 
 		// One target mesh_part's worth of a collision with one component.
 		struct FPartCollision
 		{
 			// Retained across frames so an exit can be rebuilt from it.
-			mesh_hit_data TargetMeshHitData;
+			mesh_part_handle_data TargetMeshPartHandleData;
 
-			// This frame's hits, cleared once signalled - holding them would leave mesh_hit objects that
-			// nothing reports to the collector. See AddReferencedObjects.
+			// This frame's hits, cleared once signalled so their handles aren't held unreported to GC.
 			TArray<collision_hit> Hits;
 		};
 
@@ -103,8 +102,7 @@ namespace verse
 			// diffed, which is why they previously only ever reported "continue".
 			TMap<TObjectPtr<mesh_part>, FPartCollision> MeshPartHits;
 
-			// So the exit builder can check the target's liveness; not recoverable from TargetMeshHitData
-			// when the target is not a mesh.
+			// For the exit builder's liveness check (not in the handle data for non-mesh targets).
 			TObjectPtr<component> TargetComponent;
 		};
 
