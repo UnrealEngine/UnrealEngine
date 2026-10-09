@@ -68,13 +68,6 @@ public:
 		bool bIncludeOverrides = true, bool bDescendIntoNestedInstances = false, bool bIncludeProperties = false, bool bIncludeSubobjects = false);
 
 	/**
-	 * Lists the scene graph root of every level open for editing, with the size of what hangs off it.
-	 * @return Loaded level roots and counts with explicit coverage; failures also raise a script error.
-	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SceneGraphToolset")
-	static FSceneGraphWorldRoots ListWorldRoots();
-
-	/**
 	 * Walks the entities placed in the loaded levels, in the same node encoding DescribePrefab uses. With overrides
 	 * included, every node's Overrides are the deltas the level records against the prefab archetype -- the per-instance
 	 * changes a prefab description cannot see.

@@ -25,7 +25,7 @@
 
 BEGIN_DEFINE_SPEC(
 	FSceneGraphEditorSubsystemEntitySpec,
-	TEXT("System.Engine.EntityFramework.SceneGraphEditorSubsystem.Entities"),
+	TEXT("SceneGraph.Entity.EditorSubsystem"),
 	UE::SceneGraphEditorSubsystem::Tests::TestFlags)
 
 	void ExpectNoException()
@@ -143,6 +143,53 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			});
 			ExpectNoException();
 			TestTrue(TEXT("No matches yields empty"), Result.IsEmpty());
+		});
+	});
+
+	Describe(TEXT("ListWorldRoots"), [this]()
+	{
+		It(TEXT("Reports the level a created entity lives in, and that level's root reaches it through FindEntities"), [this]()
+		{
+			UBaseEntity* Entity = CreateScratchEntity();
+			ExpectNoException();
+			if (!TestNotNull(TEXT("Scratch entity created"), Entity))
+			{
+				return;
+			}
+
+			FSceneGraphWorldRoots Roots;
+			RaisedErrors->CaptureErrorsIn([this, &Roots]() { Roots = Subsystem->ListWorldRoots(); });
+			ExpectNoException();
+			// Another open level may hold an entity still loading, which makes coverage Partial without this tool being wrong
+			TestNotEqual(TEXT("Coverage is available"), Roots.Coverage.Status, ESceneGraphCoverageStatus::Unavailable);
+			TestFalse(TEXT("At least one level has a scene graph"), Roots.Levels.IsEmpty());
+
+			bool bReachedThroughRoot = false;
+			for (const FSceneGraphWorldLevelInfo& Info : Roots.Levels)
+			{
+				TestNotNull(TEXT("Root handle is set"), Info.Root.Entity.Get());
+				TestFalse(TEXT("Root display name is set"), Info.Root.DisplayName.IsEmpty());
+				TestNotNull(TEXT("Root class is set"), Info.Root.EntityClass.Get());
+
+				TArray<FEntityInfo> Found;
+				RaisedErrors->CaptureErrorsIn([this, &Info, &Found]() { Found = Subsystem->FindEntities(Info.Root.Entity); });
+				ExpectNoException();
+				const bool bContainsEntity = Found.ContainsByPredicate(
+					[Entity](const FEntityInfo& EntityInfo) { return EntityInfo.Entity == Entity; });
+				if (bContainsEntity)
+				{
+					bReachedThroughRoot = true;
+					const ULevel* PersistentLevel = GetEditorPersistentLevel();
+					TestEqual(TEXT("LevelPackage is the persistent level's package"), Info.LevelPackage, PersistentLevel ? GetNameSafe(PersistentLevel->GetPackage()) : FString());
+					// The root itself and the scratch entity, at least
+					TestTrue(TEXT("Expanded count covers the root and the created entity"), Info.NumEntitiesExpanded >= 2);
+					TestTrue(TEXT("Child count covers the created entity"), Info.NumChildren >= 1);
+				}
+			}
+			TestTrue(TEXT("A reported root reaches the created entity through FindEntities"), bReachedThroughRoot);
+
+			DeleteScratchEntity(Entity);
+			ExpectNoException();
 		});
 	});
 

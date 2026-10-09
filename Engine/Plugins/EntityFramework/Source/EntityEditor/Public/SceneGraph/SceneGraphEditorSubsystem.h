@@ -34,7 +34,14 @@ public:
 		return true;
 	}
 
-	ENTITYEDITOR_API virtual UObject* ResolveToolDispatchTarget() const override;
+	virtual UObject* ResolveToolDispatchTarget() const override;
+
+	/**
+	 * Lists the scene graph root of every level open for editing, with the size of what hangs off it.
+	 * @return Loaded level roots and counts with explicit coverage; failures also raise a script error.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	FSceneGraphWorldRoots ListWorldRoots() const;
 
 	/**
 	 * Find Verse entities in the current editor scene, optionally scoped and filtered.
@@ -45,8 +52,8 @@ public:
 	 * @param NameFilter Case-insensitive substring matched against each entity's friendly name; empty matches all.
 	 * @return One entry per matching entity.
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API TArray<FEntityInfo> FindEntities(
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	TArray<FEntityInfo> FindEntities(
 		UBaseEntity* RootEntity = nullptr,
 		bool bRecursive = true,
 		const FString& NameFilter = TEXT("")) const;
@@ -57,8 +64,8 @@ public:
 	 * @param Entity The target entity.
 	 * @return One entry per component.
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API TArray<FEntityComponentInfo> GetComponents(UBaseEntity* Entity) const;
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	TArray<FEntityComponentInfo> GetComponents(UBaseEntity* Entity) const;
 
 	/**
 	 * List the concrete Verse entity classes that can be instantiated (verse::entity subclasses),
@@ -69,8 +76,8 @@ public:
 	 *        empty matches all.
 	 * @return One entry per matching class.
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API TArray<FEntityClassInfo> ListEntityClasses(const FString& NameFilter = TEXT("")) const;
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	TArray<FEntityClassInfo> ListEntityClasses(const FString& NameFilter = TEXT("")) const;
 
 	/**
 	 * List the concrete Verse component classes that can be attached (verse::component subclasses),
@@ -81,8 +88,8 @@ public:
 	 *        empty matches all.
 	 * @return One entry per matching class.
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API TArray<FEntityClassInfo> ListComponentClasses(const FString& NameFilter = TEXT("")) const;
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	TArray<FEntityClassInfo> ListComponentClasses(const FString& NameFilter = TEXT("")) const;
 
 	/**
 	 * Create a Verse entity in the current editor scene.
@@ -96,8 +103,8 @@ public:
 	 *        Required to create inside a prefab, which has no level to fall back on.
 	 * @return The created entity.
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API FEntityInfo CreateEntity(
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	FEntityInfo CreateEntity(
 		TSubclassOf<UBaseEntity> EntityClass,
 		const FTransform& Transform,
 		const FString& Name = TEXT(""),
@@ -111,8 +118,8 @@ public:
 	 *        editor does not offer are refused.
 	 * @return The attached component. Only one component per type is allowed (including subclasses).
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API FEntityComponentInfo AddComponent(UBaseEntity* Entity, TSubclassOf<UBaseComponent> ComponentClass);
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	FEntityComponentInfo AddComponent(UBaseEntity* Entity, TSubclassOf<UBaseComponent> ComponentClass);
 
 	/**
 	 * Delete a Verse entity from the current editor scene. Also destroys its child entities and components.
@@ -120,8 +127,8 @@ public:
 	 * @param Entity The target entity. Roots the engine owns, a prefab's own root entity, and entities
 	 *        inherited from a prefab instance, cannot be deleted.
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API void DeleteEntity(UBaseEntity* Entity);
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	void DeleteEntity(UBaseEntity* Entity);
 
 	/**
 	 * Remove a component from a Verse entity.
@@ -129,8 +136,8 @@ public:
 	 * @param Entity The target entity.
 	 * @param ComponentClass The component class to remove (a verse::component subclass).
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API void RemoveComponent(UBaseEntity* Entity, TSubclassOf<UBaseComponent> ComponentClass);
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	void RemoveComponent(UBaseEntity* Entity, TSubclassOf<UBaseComponent> ComponentClass);
 
 	/**
 	 * Get a Verse entity's world transform.
@@ -139,8 +146,8 @@ public:
 	 * @return The entity's world-space transform, or its transform relative to the prefab root when
 	 *         the entity belongs to a prefab.
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API FTransform GetEntityTransform(UBaseEntity* Entity) const;
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	FTransform GetEntityTransform(UBaseEntity* Entity) const;
 
 	/**
 	 * Set a Verse entity's world transform (adds a transform component if it has none).
@@ -149,8 +156,8 @@ public:
 	 * @param Transform The new world-space transform, or relative to the prefab root when the entity
 	 *        belongs to a prefab.
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API void SetEntityTransform(UBaseEntity* Entity, const FTransform& Transform);
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	void SetEntityTransform(UBaseEntity* Entity, const FTransform& Transform);
 
 	/**
 	 * Move a Verse entity under a different parent, keeping its identity and world transform.
@@ -161,8 +168,8 @@ public:
 	 *        root, or the prefab root inside a prefab.
 	 * @return The moved entity.
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API FEntityInfo ReparentEntity(UBaseEntity* Entity, UBaseEntity* NewParent = nullptr);
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	FEntityInfo ReparentEntity(UBaseEntity* Entity, UBaseEntity* NewParent = nullptr);
 
 	/**
 	 * Rename a Verse entity, changing the label the outliner shows.
@@ -172,8 +179,8 @@ public:
 	 * @param NewName The new name. Omit the uniquifying suffix; the entity keeps its own.
 	 * @return The renamed entity.
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API FEntityInfo RenameEntity(UBaseEntity* Entity, const FString& NewName);
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	FEntityInfo RenameEntity(UBaseEntity* Entity, const FString& NewName);
 
 	/**
 	 * Create an empty Verse prefab asset.
@@ -185,8 +192,8 @@ public:
 	 *        accepts verse::simulation_entity for a simulation prefab, or another prefab's class.
 	 * @return The created prefab, unsaved.
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API FPrefabInfo CreatePrefab(
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	FPrefabInfo CreatePrefab(
 		const FString& FolderPath,
 		const FString& AssetName,
 		TSubclassOf<UBaseEntity> ParentClass = nullptr);
@@ -201,8 +208,8 @@ public:
 	 * @param AssetName Name for the new asset; nothing may exist at that path yet.
 	 * @return The created prefab, unsaved.
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API FPrefabInfo CreatePrefabFromEntities(
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	FPrefabInfo CreatePrefabFromEntities(
 		const TArray<UBaseEntity*>& Entities,
 		const FString& FolderPath,
 		const FString& AssetName);
@@ -212,8 +219,8 @@ public:
 	 *
 	 * @param Prefab The target prefab asset.
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API FPrefabInfo GetPrefab(UEntityPrefab* Prefab) const;
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	FPrefabInfo GetPrefab(UEntityPrefab* Prefab) const;
 
 	/**
 	 * Find the prefab an entity comes from. The entity can be a placed instance, an entity inherited
@@ -222,8 +229,8 @@ public:
 	 * @param Entity The target entity.
 	 * @return The prefab the entity comes from. Raises if it comes from none.
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API FPrefabInfo GetPrefabForEntity(UBaseEntity* Entity) const;
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	FPrefabInfo GetPrefabForEntity(UBaseEntity* Entity) const;
 
 	/**
 	 * Recompile a prefab so that edits to its contents reach its already-placed instances.
@@ -231,8 +238,8 @@ public:
 	 *
 	 * @param Prefab The target prefab asset.
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API void ApplyPrefabEdits(UEntityPrefab* Prefab);
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	void ApplyPrefabEdits(UEntityPrefab* Prefab);
 
 	/**
 	 * Discard a placed prefab instance's local changes, restoring it to the prefab's own layout. Entities
@@ -240,8 +247,8 @@ public:
 	 *
 	 * @param Entity The prefab instance's root entity, as placed in a level.
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API void ResetPrefabInstance(UBaseEntity* Entity);
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	void ResetPrefabInstance(UBaseEntity* Entity);
 
 	/**
 	 * Detach a placed prefab instance from its prefab, leaving a plain entity with the same contents.
@@ -251,8 +258,8 @@ public:
 	 * @return The plain entity that replaces it, now of the base entity class rather than the prefab's.
 	 *         The passed entity is recreated, so this handle supersedes it.
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API FEntityInfo BreakPrefabInstance(UBaseEntity* Entity);
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
+	FEntityInfo BreakPrefabInstance(UBaseEntity* Entity);
 
 	/**
 	 * List a placed prefab instance's local changes: what differs between it and its prefab. A change
@@ -261,6 +268,6 @@ public:
 	 * @param Entity The prefab instance's root entity, as placed in a level.
 	 * @return One entry per change. Empty when the instance matches its prefab.
 	 */
-	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "SceneGraphEditorSubsystem")
-	ENTITYEDITOR_API TArray<FPrefabOverride> GetPrefabOverrides(UBaseEntity* Entity) const;
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	TArray<FPrefabOverride> GetPrefabOverrides(UBaseEntity* Entity) const;
 };

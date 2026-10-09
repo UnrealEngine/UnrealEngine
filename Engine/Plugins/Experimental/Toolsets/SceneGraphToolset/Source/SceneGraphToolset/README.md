@@ -2,19 +2,18 @@
 name: SceneGraphToolset
 purpose: 'Editor-only, read-only inspection of Scene Graph assets, loaded entities, components, overrides and archetype relationships.'
 status: experimental
-status_remark: 'Enabled per project; all eleven tools declare AIAccessMode=Read.'
+status_remark: 'Enabled per project; all ten tools declare AIAccessMode=Read.'
 ---
 
 ## Tools and return shapes
 
-`USceneGraphToolset` registers eleven AI-callable functions through `ToolsetRegistry`. Prefab inputs accept an exact asset object path or a unique bare name. Bare-name resolution fails on ambiguity or while the registry is still scanning; use an exact path in that case.
+`USceneGraphToolset` registers ten AI-callable functions through `ToolsetRegistry`. Prefab inputs accept an exact asset object path or a unique bare name. Bare-name resolution fails on ambiguity or while the registry is still scanning; use an exact path in that case.
 
 | Tool | Result and scope |
 | --- | --- |
 | `ListPrefabs` | `Coverage`, `Prefabs`, `NumMatchingPrefabs`: matching registry assets, including unsaved assets, without loading them. Count is before the row cap. |
 | `GetPrefabParentChain` | `Coverage`, `ParentChain`, `NativeBaseClassName`: base prefabs nearest first, stopping at the native class. May load the requested prefab. |
 | `DescribePrefab` | Prefab CDO tree, inheritance/origins, components, local transforms, overrides, optional properties/subobjects, saved Verse metadata and access lint. May load the requested prefab. |
-| `ListWorldRoots` | `Coverage`, `Levels`: loaded editor level roots and expanded entity/component/placement counts. |
 | `GetWorldEntityTree` | Loaded editor entity trees, components, origins, local transforms, global positions, overrides and object counts. |
 | `ListPrefabInstances` | `Coverage`, `Instances`: loaded placements of the exact prefab class, including nested placements, with identity, root/component override counts and position. |
 | `ListInstancedMeshPopulations` | Loaded editor ISM/HISM populations, meshes/materials, instance counts, collision/bounds and an explicit entity-cost projection. |
@@ -135,4 +134,4 @@ Further useful work: typed component/property predicates with unknown results; s
 
 Both tree APIs share `WalkEntityTree`. Prefab provenance uses archetype ownership plus nested-instance ancestry to distinguish inherited contents from independently placed instances of the same base prefab. New tools should use `AICallable`, `AIAccessMode="Read"`, reflected result structures and the common coverage contract.
 
-Dependencies include `ToolsetRegistry`, `AssetRegistry`, `UnrealEd`, `BlueprintGraph`, `CoreUObject`, `Engine`, and Scene Graph `Entity`, `EntityLevel`, `Component` and `VerseNative`. `VerseNative` supplies interop statics referenced by mesh-component headers. `BlueprintGraph` owns `FKismetEditorUtilities` in this stream and is only exercised by the automation tests' transient prefab fixtures. The module is editor-only because prefab and override inspection require editor data. Existing editor navigation/mutation tools can consume exact paths; shared read/query behavior should be coordinated with `ValkyrieToolset`'s entity tools.
+Dependencies include `ToolsetRegistry`, `AssetRegistry`, `UnrealEd`, `BlueprintGraph`, `CoreUObject`, `Engine`, and Scene Graph `Entity`, `EntityEditor`, `EntityLevel`, `Component` and `VerseNative`. `EntityEditor` supplies the coverage result structs and the shared inspection helpers (`UE::SceneGraphInspection`). `VerseNative` supplies interop statics referenced by mesh-component headers. `BlueprintGraph` owns `FKismetEditorUtilities` in this stream and is only exercised by the automation tests' transient prefab fixtures. The module is editor-only because prefab and override inspection require editor data. Existing editor navigation/mutation tools can consume exact paths; shared read/query behavior should be coordinated with `ValkyrieToolset`'s entity tools.

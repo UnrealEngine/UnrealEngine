@@ -4,38 +4,9 @@
 
 #include "CoreMinimal.h"
 
+#include "SceneGraph/SceneGraphEditorTypes.h"
+
 #include "SceneGraphToolsetTypes.generated.h"
-
-/** Whether the requested inspection completed within its declared scope and data projection. */
-UENUM(BlueprintType)
-enum class ESceneGraphCoverageStatus : uint8
-{
-	Unavailable,
-	Partial,
-	Complete
-};
-
-/** Shared by every tool result. An empty result establishes absence only when Status is Complete. */
-USTRUCT(BlueprintType)
-struct FSceneGraphCoverage
-{
-	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	ESceneGraphCoverageStatus Status = ESceneGraphCoverageStatus::Unavailable;
-
-	/** Exact requested scope. Loaded editor scopes never include unloaded cells, PIE or asset previews. */
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FString Scope;
-
-	/** Stable reason codes for missing coverage, such as MaxNodes, MaxDepth, NestedInstancesExcluded or RegistryLoading. */
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	TArray<FString> Reasons;
-
-	/** Requested data categories. Unrequested properties/overrides/subobjects are not evidence of absence. */
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	TArray<FString> IncludedData;
-};
 
 /** Where an entity in a prefab's tree comes from. This is the distinction a flat class check cannot make. */
 UENUM(BlueprintType)
@@ -570,32 +541,6 @@ struct FSceneGraphFinding
 
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	FString Message;
-};
-
-/** One loaded level's scene graph root, with the size of what hangs off it. */
-USTRUCT(BlueprintType)
-struct FSceneGraphWorldLevelInfo
-{
-	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FString LevelPackage;
-
-	/** Path of the level entity root; pass it to GetWorldEntityTree to walk this level alone */
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FString RootEntityPath;
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	int32 NumChildren = 0;
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	int32 NumEntitiesExpanded = 0;
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	int32 NumComponentsExpanded = 0;
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	int32 NumPrefabInstanceRoots = 0;
 };
 
 /**
@@ -1406,19 +1351,6 @@ struct FSceneGraphPrefabParentChain
 
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	FString NativeBaseClassName;
-};
-
-/** The scene graph root of every level open for editing, with summary counts. */
-USTRUCT(BlueprintType)
-struct FSceneGraphWorldRoots
-{
-	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FSceneGraphCoverage Coverage;
-
-	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	TArray<FSceneGraphWorldLevelInfo> Levels;
 };
 
 /** Every placement of one prefab in the loaded levels, including placements nested inside other prefab instances. */

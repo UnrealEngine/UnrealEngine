@@ -18,13 +18,12 @@
 #include "EntityPrefab.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
-#include "Kismet/KismetSystemLibrary.h"
-#include "LevelEntity.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshEntityComponent.h"
 #include "Misc/PackageName.h"
 #include "Misc/StringOutputDevice.h"
 #include "ReplicationEntityComponent.h"
+#include "SceneGraph/SceneGraphInspectionUtil.h"
 #include "TransformEntityComponent.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/OverriddenPropertySet.h"
@@ -45,76 +44,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SceneGraphToolset)
 
-DEFINE_LOG_CATEGORY_STATIC(LogSceneGraphToolset, Log, All);
-
 namespace UE::SceneGraphToolset::Private
 {
-	static void BeginCoverage(FSceneGraphCoverage& Coverage, FString Scope, TArray<FString> IncludedData)
-	{
-		Coverage.Status = ESceneGraphCoverageStatus::Complete;
-		Coverage.Reasons.Reset();
-		Coverage.Scope = MoveTemp(Scope);
-		Coverage.IncludedData = MoveTemp(IncludedData);
-	}
-
-	static void MarkIncomplete(FSceneGraphCoverage& Coverage, const FString& Reason)
-	{
-		Coverage.Status = ESceneGraphCoverageStatus::Partial;
-		Coverage.Reasons.AddUnique(Reason);
-	}
-
-	static void MarkUnavailable(FSceneGraphCoverage& Coverage, const TCHAR* Reason)
-	{
-		Coverage.Status = ESceneGraphCoverageStatus::Unavailable;
-		Coverage.Reasons.AddUnique(Reason);
-	}
-
-	static void MergeCoverage(FSceneGraphCoverage& Coverage, const FSceneGraphCoverage& Other)
-	{
-		for (const FString& Reason : Other.Reasons)
-		{
-			MarkIncomplete(Coverage, Reason);
-		}
-	}
-
-	static void IncludeOptionalData(FSceneGraphCoverage& Coverage, bool bProperties, bool bOverrides, bool bSubobjects)
-	{
-		if (bProperties)
-		{
-			Coverage.IncludedData.Add(TEXT("Properties"));
-		}
-		if (bOverrides)
-		{
-			Coverage.IncludedData.Add(TEXT("Overrides"));
-		}
-		if (bSubobjects)
-		{
-			Coverage.IncludedData.Add(TEXT("Subobjects"));
-		}
-	}
-
-	// Log unconditionally as well: RaiseScriptError is silent without a script frame, which is the case when a tool is
-	// called from C++ or a test rather than through the registry.
-	static void RaiseError(const FString& Message)
-	{
-		UE_LOGF(LogSceneGraphToolset, Error, "%ls", *Message);
-		UKismetSystemLibrary::RaiseScriptError(Message);
-	}
-
-	/**
-	 * Every tool reads live UObject and Scene Graph state (GetGlobalFTransform ensures the game thread itself), so a call
-	 * from any other thread is answered with an unavailable report instead of racing the editor.
-	 */
-	static bool RequireGameThread(FSceneGraphCoverage& Coverage, const TCHAR* InToolName)
-	{
-		if (IsInGameThread())
-		{
-			return true;
-		}
-		MarkUnavailable(Coverage, TEXT("InvalidRequest"));
-		RaiseError(FString::Printf(TEXT("%s requires the editor game thread."), InToolName));
-		return false;
-	}
+	using namespace UE::SceneGraphInspection;
 
 	static const TCHAR* OverriddenStateToString(const EOverriddenState State)
 	{
@@ -1304,56 +1236,6 @@ namespace UE::SceneGraphToolset::Private
 		}
 	}
 
-	struct FLevelRoot
-	{
-		ULevel* Level = nullptr;
-		verse::entity* Root = nullptr;
-	};
-
-	/** The scene graph root of every level open for editing -- asset-editor previews, PIE and inactive worlds are skipped */
-	static TArray<FLevelRoot> GatherEditorLevelRoots()
-	{
-		TArray<FLevelRoot> Roots;
-
-		if (GEngine == nullptr)
-		{
-			return Roots;
-		}
-
-		for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
-		{
-			UWorld* World = WorldContext.World();
-			if (IsValid(World) == false || World->WorldType != EWorldType::Editor)
-			{
-				continue;
-			}
-
-			// GetLevels() includes the persistent level
-			for (ULevel* Level : World->GetLevels())
-			{
-				if (IsValid(Level) == false)
-				{
-					continue;
-				}
-
-				ALevelEntity* LevelEntityActor = ALevelEntity::GetLevelEntityActor(Level);
-				if (IsValid(LevelEntityActor) == false)
-				{
-					continue;
-				}
-
-				// GetLevelEntity returns a TNotNull, so it cannot sit in a ternary against nullptr
-				verse::entity* Root = LevelEntityActor->GetLevelEntity();
-				if (IsValid(Root))
-				{
-					Roots.Add({ Level, Root });
-				}
-			}
-		}
-
-		return Roots;
-	}
-
 	/** Shared scope validation: a loaded asset/preview/PIE entity is not an editor-scene root. */
 	static bool ResolveEditorSubtree(const TArray<FLevelRoot>& Roots, const FString& Path, FLevelRoot& OutRoot)
 	{
@@ -1373,61 +1255,6 @@ namespace UE::SceneGraphToolset::Private
 			}
 		}
 		return false;
-	}
-
-	/** A full source survey with explicit failure coverage; never recurse into invalid ownership. */
-	static void VisitEntitySubtree(verse::entity* InRoot, FSceneGraphCoverage& Coverage, TFunctionRef<void(verse::entity*)> Visitor)
-	{
-		TArray<verse::entity*> Pending = { InRoot };
-		TSet<verse::entity*> Seen;
-		TArray<TNonNullPtr<verse::entity>> Children;
-		while (!Pending.IsEmpty())
-		{
-			verse::entity* Entity = Pending.Pop(EAllowShrinking::No);
-			if (!IsValid(Entity) || Seen.Contains(Entity))
-			{
-				MarkIncomplete(Coverage, TEXT("InvalidOwnership"));
-				break;
-			}
-			Seen.Add(Entity);
-			if (Entity->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
-			{
-				MarkIncomplete(Coverage, TEXT("NotFullyLoaded"));
-				continue;
-			}
-			Visitor(Entity);
-			Children.Reset();
-			Entity->GetEntities(Children);
-			for (int32 Index = Children.Num() - 1; Index >= 0; --Index)
-			{
-				Pending.Push(Children[Index]);
-			}
-		}
-	}
-
-	/** Includes a selected world prefab root. Asset CDOs themselves are not placements. */
-	static void CountSubtree(verse::entity* InRoot, int32& OutEntities, int32& OutComponents, int32& OutInstanceRoots,
-		TSet<const UEntityPrefab*>* OutDistinctPrefabs, FSceneGraphCoverage& Coverage)
-	{
-		TArray<TNonNullPtr<verse::component>> Components;
-		VisitEntitySubtree(InRoot, Coverage, [&](verse::entity* Entity)
-		{
-			++OutEntities;
-			Components.Reset();
-			Entity->GetComponents(Components);
-			OutComponents += Components.Num();
-			if (!Entity->HasAnyFlags(RF_ClassDefaultObject))
-			{
-				if (const UEntityPrefab* InstanceOf = Cast<UEntityPrefab>(Entity->GetClass()->ClassGeneratedBy))
-				{
-					++OutInstanceRoots;
-					if (OutDistinctPrefabs)
-					{
-						OutDistinctPrefabs->Add(InstanceOf);
-					}
-				}
-			}
-		});
 	}
 
 	/**
@@ -1695,42 +1522,6 @@ FSceneGraphPrefabDescription USceneGraphToolset::DescribePrefab(const FString& P
 	return Description;
 }
 
-FSceneGraphWorldRoots USceneGraphToolset::ListWorldRoots()
-{
-	using namespace UE::SceneGraphToolset::Private;
-
-	FSceneGraphWorldRoots Result;
-	BeginCoverage(Result.Coverage, TEXT("Loaded editor Scene Graph roots; unloaded cells excluded"), { TEXT("Levels"), TEXT("Counts") });
-	if (!RequireGameThread(Result.Coverage, TEXT("ListWorldRoots")))
-	{
-		return Result;
-	}
-
-	const TArray<FLevelRoot> Roots = GatherEditorLevelRoots();
-	if (Roots.IsEmpty())
-	{
-		MarkUnavailable(Result.Coverage, TEXT("NoSceneGraphRoots"));
-		RaiseError(TEXT("No level open for editing has a scene graph. Open a map and retry."));
-		return Result;
-	}
-
-	TArray<TNonNullPtr<verse::entity>> Children;
-	for (const FLevelRoot& LevelRoot : Roots)
-	{
-		FSceneGraphWorldLevelInfo& Info = Result.Levels.AddDefaulted_GetRef();
-		Info.LevelPackage = GetNameSafe(LevelRoot.Level->GetPackage());
-		Info.RootEntityPath = LevelRoot.Root->GetPathName();
-
-		Children.Reset();
-		LevelRoot.Root->GetEntities(Children);
-		Info.NumChildren = Children.Num();
-
-		CountSubtree(LevelRoot.Root, Info.NumEntitiesExpanded, Info.NumComponentsExpanded, Info.NumPrefabInstanceRoots, nullptr, Result.Coverage);
-	}
-
-	return Result;
-}
-
 FSceneGraphWorldTree USceneGraphToolset::GetWorldEntityTree(const FString& RootEntityPath, int32 MaxDepth, int32 MaxNodes,
 	const bool bIncludeOverrides, bool bDescendIntoNestedInstances, bool bIncludeProperties, bool bIncludeSubobjects)
 {
@@ -1788,8 +1579,8 @@ FSceneGraphWorldTree USceneGraphToolset::GetWorldEntityTree(const FString& RootE
 	for (const FLevelRoot& LevelRoot : Roots)
 	{
 		FSceneGraphWorldLevelInfo& Info = Tree.Levels.AddDefaulted_GetRef();
-		Info.LevelPackage = LevelRoot.Level ? GetNameSafe(LevelRoot.Level->GetPackage()) : GetNameSafe(LevelRoot.Root->GetPackage());
-		Info.RootEntityPath = LevelRoot.Root->GetPathName();
+		Info.LevelPackage = GetLevelPackageName(LevelRoot);
+		Info.Root = MakeEntityInfo(LevelRoot.Root);
 
 		Children.Reset();
 		LevelRoot.Root->GetEntities(Children);
@@ -2072,7 +1863,7 @@ FSceneGraphPrefabInstances USceneGraphToolset::ListPrefabInstances(const FString
 	TArray<TNonNullPtr<verse::component>> Components;
 	for (const FLevelRoot& LevelRoot : Roots)
 	{
-		const FString LevelPackage = GetNameSafe(LevelRoot.Level->GetPackage());
+		const FString LevelPackage = GetLevelPackageName(LevelRoot);
 
 		// Descends through instances on purpose: a placement inside another prefab's instance costs the same as a
 		// top-level one and is what bNestedInsideAnotherInstance is for

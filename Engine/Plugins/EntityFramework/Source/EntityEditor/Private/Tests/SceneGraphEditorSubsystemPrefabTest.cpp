@@ -30,7 +30,7 @@ namespace UE::SceneGraphEditorSubsystem::Tests
 
 BEGIN_DEFINE_SPEC(
 	FSceneGraphEditorSubsystemPrefabSpec,
-	TEXT("System.Engine.EntityFramework.SceneGraphEditorSubsystem.Prefabs"),
+	TEXT("SceneGraph.Prefabs.EditorSubsystem"),
 	UE::SceneGraphEditorSubsystem::Tests::TestFlags)
 
 	void ExpectNoException()

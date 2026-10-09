@@ -31,6 +31,7 @@ public class SceneGraphToolset : ModuleRules
 				// Scene Graph
 				"Component",
 				"Entity",
+				"EntityEditor",
 				"EntityLevel",
 
 				// MeshEntityComponent.h declares Verse structs whose static initialisers reference the VerseNative

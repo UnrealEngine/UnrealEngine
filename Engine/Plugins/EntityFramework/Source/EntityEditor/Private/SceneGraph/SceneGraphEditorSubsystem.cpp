@@ -23,6 +23,7 @@
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 #include "Prefabs/EntityPrefabEditorMode.h"
+#include "SceneGraph/SceneGraphInspectionUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
 #include "ScopedTransaction.h"
@@ -186,18 +187,11 @@ namespace UE::SceneGraphEditorSubsystem::Private
 		return Entity;
 	}
 
+	using UE::SceneGraphInspection::MakeEntityInfo;
+
 	// The info structs' handles are typed as the UBaseEntity / UBaseComponent bases (verse:: types
 	// are not UHT-reflectable); a concrete verse:: pointer up-casts into them, and the class fields
 	// take the object's UClass as-is.
-	static FEntityInfo MakeEntityInfo(verse::entity* Entity)
-	{
-		FEntityInfo Info;
-		Info.Entity = Entity;
-		Info.DisplayName = ::Verse::Names::UEPropToVerseName(Entity->GetFName());
-		Info.EntityClass = Entity->GetClass();
-		return Info;
-	}
-
 	static FEntityComponentInfo MakeComponentInfo(verse::component* Component)
 	{
 		FEntityComponentInfo Info;
@@ -598,8 +592,43 @@ UObject* USceneGraphEditorSubsystem::ResolveToolDispatchTarget() const
 	return GEditor ? GEditor->GetEditorSubsystem<USceneGraphEditorSubsystem>() : nullptr;
 }
 
-TArray<FEntityInfo> USceneGraphEditorSubsystem::FindEntities(
-	UBaseEntity* RootEntity, bool bRecursive, const FString& NameFilter) const
+FSceneGraphWorldRoots USceneGraphEditorSubsystem::ListWorldRoots() const
+{
+	using namespace UE::SceneGraphInspection;
+
+	FSceneGraphWorldRoots Result;
+	BeginCoverage(Result.Coverage, TEXT("Loaded editor Scene Graph roots; unloaded cells excluded"), { TEXT("Levels"), TEXT("Counts") });
+	if (!RequireGameThread(Result.Coverage, TEXT("ListWorldRoots")))
+	{
+		return Result;
+	}
+
+	const TArray<FLevelRoot> Roots = GatherEditorLevelRoots();
+	if (Roots.IsEmpty())
+	{
+		MarkUnavailable(Result.Coverage, TEXT("NoSceneGraphRoots"));
+		RaiseError(TEXT("No level open for editing has a scene graph. Open a map and retry."));
+		return Result;
+	}
+
+	TArray<TNonNullPtr<verse::entity>> Children;
+	for (const FLevelRoot& LevelRoot : Roots)
+	{
+		FSceneGraphWorldLevelInfo& Info = Result.Levels.AddDefaulted_GetRef();
+		Info.LevelPackage = GetLevelPackageName(LevelRoot);
+		Info.Root = MakeEntityInfo(LevelRoot.Root);
+
+		Children.Reset();
+		LevelRoot.Root->GetEntities(Children);
+		Info.NumChildren = Children.Num();
+
+		CountSubtree(LevelRoot.Root, Info.NumEntitiesExpanded, Info.NumComponentsExpanded, Info.NumPrefabInstanceRoots, nullptr, Result.Coverage);
+	}
+
+	return Result;
+}
+
+TArray<FEntityInfo> USceneGraphEditorSubsystem::FindEntities(UBaseEntity* RootEntity, bool bRecursive, const FString& NameFilter) const
 {
 	using namespace UE::SceneGraphEditorSubsystem::Private;
 
@@ -624,18 +653,10 @@ TArray<FEntityInfo> USceneGraphEditorSubsystem::FindEntities(
 		{
 			return Out;
 		}
-		for (ULevel* Level : World->GetLevels())
+		// A level with no Scene Graph simply has none.
+		for (const UE::SceneGraphInspection::FLevelRoot& LevelRoot : UE::SceneGraphInspection::GatherLevelRoots(*World))
 		{
-			if (!Level)
-			{
-				continue;
-			}
-			// Read-only lookup so we don't side-effect-create a level-entity actor. A level
-			// with no Scene Graph simply has none: an empty result, not an error.
-			if (ALevelEntity* LevelEntityActor = ALevelEntity::GetLevelEntityActor(Level))
-			{
-				Roots.Add(LevelEntityActor->GetLevelEntity());
-			}
+			Roots.Add(LevelRoot.Root);
 		}
 	}
 
