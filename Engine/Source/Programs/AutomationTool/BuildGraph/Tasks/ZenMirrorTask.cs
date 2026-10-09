@@ -34,6 +34,13 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public DirectoryReference DestinationFileDir { get; set; }
+
+		/// <summary>
+		/// The zen project to mirror from. If empty, the project id derived from the project file path is used, which is the
+		/// id a cook uses unless it was given -ZenStoreProject; a cook that was given one needs the same value here.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string ProjectId { get; set; }
 	}
 
 	/// <summary>
@@ -163,7 +170,7 @@ namespace AutomationTool.Tasks
 			commandLine.Append("oplog-mirror");
 
 			commandLine.Append(" --project ");
-			commandLine.Append(ProjectUtils.GetProjectPathId(projectFile));
+			commandLine.Append(String.IsNullOrEmpty(_parameters.ProjectId) ? ProjectUtils.GetProjectPathId(projectFile) : _parameters.ProjectId);
 
 			commandLine.Append(" --oplog ");
 			commandLine.Append(_parameters.Platform);

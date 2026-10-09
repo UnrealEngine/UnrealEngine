@@ -21,6 +21,7 @@
 	<Option Name="ProjectDir" DefaultValue="_Unknown_" Restrict=".+" Description="Path to directory containing the .uproject of the Project to cook. May be relative to Unreal root directory or absolute"/>
 	<Option Name="ProjectName" DefaultValue="_Unknown_" Restrict=".+" Description="Name of the project to cook, used in UnrealBuildTool targets."/>
 	<Option Name="ProjectZenName" DefaultValue="$(ProjectName)" Restrict=".+" Description="The name of the Project for use in Zen commands"/>
+	<Option Name="ZenStoreProject" DefaultValue="" Description="Zen project the cooks write to and the mirrors read from (-ZenStoreProject). Empty uses the project id derived from the project file path, which every cook of the project on the agent shares; set it when another job's cook on the same agent must not overwrite this job's incremental state, and vice versa."/>
 
 	<!-- Note we can not make the default='', because the default is used for some validation. -->
 	<Error Message="No project file specified" If="'$(ProjectFile)' == '_Unknown_'"/>
@@ -55,6 +56,7 @@
 
 	<Property Name="EditorPlatform" Value="Win64"/>
 	<Property Name="CommonCookArgsNoTargetPlatform" Value="-cookcultures=en -unversioned -zenstore -cookincremental"/>
+	<Property Name="CommonCookArgsNoTargetPlatform" Value="$(CommonCookArgsNoTargetPlatform) -ZenStoreProject=$(ZenStoreProject)" If="'$(ZenStoreProject)' != ''"/>
 	<Property Name="CommonCookArgsNoTargetPlatform" Value="$(CommonCookArgsNoTargetPlatform) -CookProcessCount=$(CookProcessCount)" If="'$(CookProcessCount)' != ''"/>
 	<Property Name="CommonCookArgsNoTargetPlatform" Value="$(CommonCookArgsNoTargetPlatform) -MPCookCoreSubscription=$(MPCookCoreSubscription)" If="'$(MPCookCoreSubscription)' != ''"/>
 	<Property Name="CommonCookArgsNoTargetPlatform" Value="$(CommonCookArgsNoTargetPlatform) -CustomConfig=$(NullCookCustomConfig)" If="'$(WithNullCook) and $(NullCookCustomConfig)' != ''"/>
@@ -150,8 +152,8 @@
 
 			<!-- Write the files from incremental cook's zenstore out into CompareDirIncremental. -->
 			<Log Message="$(NewLine)========== IncrementalCompare.xml: ZenMirror Incremental Cook =========="/>
-			<Log Message="ZenMirror Project=$(ProjectFile) Platform=$(TargetPlatform) DestinationFileDir=$(CompareDirIncremental)"/>
-			<ZenMirror Project="$(ProjectFile)" Platform="$(TargetPlatform)" DestinationFileDir="$(CompareDirIncremental)"/>
+			<Log Message="ZenMirror Project=$(ProjectFile) Platform=$(TargetPlatform) DestinationFileDir=$(CompareDirIncremental) ProjectId=$(ZenStoreProject)"/>
+			<ZenMirror Project="$(ProjectFile)" Platform="$(TargetPlatform)" DestinationFileDir="$(CompareDirIncremental)" ProjectId="$(ZenStoreProject)"/>
 			
 			<!-- Exporting snapshot for developer debugging needs -->
 			<Expand Name="Snapshot Publish" NameSuffix="AfterNaturalCook"/>
@@ -229,8 +231,8 @@
 
 			<!-- Write the files from forcerecook's zenstore out into CompareDirRecook. -->
 			<Log Message="$(NewLine)========== IncrementalCompare.xml: ZenMirror ForceRecook Cook =========="/>
-			<Log Message="ZenMirror Project=$(ProjectFile) Platform=$(TargetPlatform) DestinationFileDir=$(CompareDirRecook)"/>
-			<ZenMirror Project="$(ProjectFile)" Platform="$(TargetPlatform)" DestinationFileDir="$(CompareDirRecook)"/>
+			<Log Message="ZenMirror Project=$(ProjectFile) Platform=$(TargetPlatform) DestinationFileDir=$(CompareDirRecook) ProjectId=$(ZenStoreProject)"/>
+			<ZenMirror Project="$(ProjectFile)" Platform="$(TargetPlatform)" DestinationFileDir="$(CompareDirRecook)" ProjectId="$(ZenStoreProject)"/>
 		</Node>
 		<Node Name="$(DiffCooksNodeName)" Requires="$(StoreFullCookNodeName)">
 			<!-- Compare the incremental cook with the non-incremental cook. -->
