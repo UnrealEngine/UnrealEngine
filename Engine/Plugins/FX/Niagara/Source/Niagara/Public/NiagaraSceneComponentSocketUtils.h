@@ -421,7 +421,7 @@ protected:
 			}
 
 			// Callers reuse the buffer across frames, so a null socket (or a requested index past the socket list) is reset rather than left holding a stale value
-			UStaticMeshSocket* Socket = SocketNames.IsValidIndex(iSocketIndex) && StaticMesh->Sockets.IsValidIndex(iSocketIndex) ? StaticMesh->Sockets[iSocketIndex] : nullptr;
+			UStaticMeshSocket* Socket = SocketNames.IsValidIndex(iSocketIndex) && StaticMesh->Sockets.IsValidIndex(iSocketIndex) ? StaticMesh->Sockets[iSocketIndex].Get() : nullptr;
 			if (Socket == nullptr)
 			{
 				OutSocketTransforms[iSocketIndex] = FTransform3f::Identity;
