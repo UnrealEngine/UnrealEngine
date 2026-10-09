@@ -141,6 +141,57 @@ static FAutoConsoleVariableRef CVarForceBadKPIState(
 	TEXT("The name (category_name) of a KPI to force into a bad state. The KPI will stay in a bad state as long as this cvar isn't cleared."),
 	ECVF_Default);
 
+static void ApplyKPIProfiles(FKPIRegistry& KPIRegistry, const FString& MapName, bool bIncludeNonMapProfiles, FString& OutProfileName)
+{
+	FKPIProfile ActiveProfile;
+
+	auto MergeProfile = [&ActiveProfile, &OutProfileName](const FString& ProfileName, const FKPIProfile& Profile)
+	{
+		for (FKPIProfileEntries::TConstIterator It(Profile.KPISettings); It; ++It)
+		{
+			FKPIProfileSettings& ActiveSettings = ActiveProfile.KPISettings.FindOrAdd(It->Key);
+
+			if (It->Value.Threshold.IsSet())
+			{
+				ActiveSettings.Threshold = It->Value.Threshold;
+			}
+			if (It->Value.bEnabled.IsSet())
+			{
+				ActiveSettings.bEnabled = It->Value.bEnabled;
+			}
+		}
+
+		OutProfileName = ProfileName;
+	};
+
+	// Merge any non map specific profiles
+	if (bIncludeNonMapProfiles)
+	{
+		for (FKPIProfiles::TConstIterator It(KPIRegistry.GetKPIProfiles()); It; ++It)
+		{
+			if (It->Value.MapName.IsEmpty())
+			{
+				MergeProfile(It->Key, It->Value);
+			}
+		}
+	}
+
+	// Merge any profile that matches the currently loaded map, over the non map specific profiles when they are included
+	if (!MapName.IsEmpty())
+	{
+		for (FKPIProfiles::TConstIterator It(KPIRegistry.GetKPIProfiles()); It; ++It)
+		{
+			if (It->Value.MapName == MapName)
+			{
+				MergeProfile(It->Key, It->Value);
+			}
+		}
+	}
+
+	// Apply once after the merge, so a KPI turned off by a non map specific profile and on by the map profile keeps its value
+	KPIRegistry.ApplyKPIProfile(ActiveProfile);
+}
+
 void FEditorPerformanceModule::StartupModule()
 {
 	InitializeKPIs();
@@ -220,6 +271,11 @@ void FEditorPerformanceModule::InitializeEditor()
 		EditorStallRateKPI			= KPIRegistry.DeclareKPIValue(EditorCategoryName, EditorCategoryText, EditorStallRateKPIName, EditorStallRateKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Percent);
 		PIEStallRateKPI				= KPIRegistry.DeclareKPIValue(PIECategoryName, PIECategoryText, PIEStallRateKPIName, PIEStallRateKPIText, 0.0, NoSetLimit, FKPIValue::LessThan, FKPIValue::Percent);
 	}
+
+	// Load the KPI profiles once every KPI is declared and the startup map is open
+	KPIRegistry.LoadKPIProfiles(TEXT("EditorPerformance.Profile"), GEditorIni);
+	const bool bIncludeNonMapProfiles = true;
+	ApplyKPIProfiles(KPIRegistry, EditorMapName, bIncludeNonMapProfiles, KPIProfileName);
 
 	// Update low frequency KPIs right away so that we have initial values for them without having to way for the timer to tick once
 	UpdateKPIsLowFrequency();
@@ -357,21 +413,6 @@ void FEditorPerformanceModule::InitializeKPIs()
 	KPIRegistry.DeclareKPIHint(MemoryPressureKPI, LOCTEXT("MemoryPressureHintMessage", "Your system is running low on memory.\nTry closing applications that are no longer needed to recover available memory."));
 
 	KPIRegistry.DeclareKPIHint(DynamicInvalidationKPI, LOCTEXT("DynamicInvalidationHintMessage", "Some Dynamic Invalidation Panels contain widgets that do not support invalidation."));
-	
-	// Load the KPI profiles
-	KPIRegistry.LoadKPIProfiles(TEXT("EditorPerformance.Profile"), GEditorIni);
-
-	// Apply any non map specific profiles
-	for (FKPIProfiles::TConstIterator It(KPIRegistry.GetKPIProfiles()); It; ++It)
-	{
-		const FKPIProfile& Profile = It->Value;
-
-		if (Profile.MapName.IsEmpty())
-		{
-			KPIProfileName = It->Key;
-			KPIRegistry.ApplyKPIProfile(It->Value);
-		}
-	}
 
 	EditorState = EEditorState::Editor_Boot;
 
@@ -412,17 +453,8 @@ void FEditorPerformanceModule::InitializeKPIs()
 				EditorLoadMapTime = float((FDateTime::UtcNow() - LoadMapStartTime).GetTotalSeconds());
 				KPIRegistry.SetKPIValue(EditorLoadMapKPI, EditorLoadMapTime);
 
-				// Apply any profile that matches the currently loaded map
-				for (FKPIProfiles::TConstIterator It(KPIRegistry.GetKPIProfiles()); It; ++It)
-				{
-					const FKPIProfile& Profile = It->Value;
-
-					if (Profile.MapName == EditorMapName)
-					{
-						KPIProfileName = It->Key;
-						KPIRegistry.ApplyKPIProfile(It->Value);
-					}
-				}
+				const bool bIncludeNonMapProfiles = false;
+				ApplyKPIProfiles(KPIRegistry, EditorMapName, bIncludeNonMapProfiles, KPIProfileName);
 			}
 		});
 
@@ -872,7 +904,7 @@ void FEditorPerformanceModule::DebugForceKPIIntoBadStateIfNeeded()
 		{
 			const FKPIValue& KPIValue = KPIValueIt->Value;
 
-			if (KPIValue.Path == FName(GForceBadKPIState))
+			if (KPIValue.bEnabled && KPIValue.Path == FName(GForceBadKPIState))
 			{
 				const_cast<FKPIValue&>(KPIValue).State = FKPIValue::Bad;
 				break;

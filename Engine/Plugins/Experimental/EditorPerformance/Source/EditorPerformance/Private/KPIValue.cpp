@@ -2,10 +2,12 @@
 
 #include "KPIValue.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "UObject/Class.h"
 
 FKPIValue::EState FKPIValue::GetState() const
 {
-	return State;
+	return bEnabled ? State : EState::NotSet;
 }
 
 void FKPIValue::UpdateState()
@@ -56,7 +58,16 @@ void FKPIValue::SetValue(float Value)
 {
 	CurrentValue = Value;
 
-	UpdateState();
+	if (bEnabled)
+	{
+		UpdateState();
+	}
+	else if (State == EState::NotSet)
+	{
+		// A disabled KPI is not evaluated, so it does not count failures.
+		// Good only marks that a value was written. The value is evaluated when the KPI is enabled again.
+		State = EState::Good;
+	}
 }
 
 
@@ -363,6 +374,26 @@ const FKPIProfiles& FKPIRegistry::GetKPIProfiles() const
 	return Profiles;
 }
 
+bool FKPIRegistry::SetKPIEnabled(FGuid Id, bool bEnabled)
+{
+	FKPIValue* ExistingValue = Values.Find(Id);
+
+	if (ExistingValue != nullptr)
+	{
+		const bool bWasEnabled = ExistingValue->bEnabled;
+		ExistingValue->bEnabled = bEnabled;
+
+		// Evaluate the value written while the KPI was disabled
+		if (bEnabled && !bWasEnabled && ExistingValue->State != FKPIValue::NotSet)
+		{
+			ExistingValue->SetValue(ExistingValue->CurrentValue);
+		}
+		return true;
+	}
+
+	return false;
+}
+
 void FKPIRegistry::LoadKPIHints(const FString& HintSectionName, const FString& FileName)
 {
 	/*TArray<FString> SectionNames;
@@ -416,13 +447,36 @@ void FKPIRegistry::LoadKPIProfiles(const FString& ProfileSectionName, const FStr
 					for (FKPIValues::TConstIterator It(GetKPIValues()); It; ++It)
 					{
 						const FKPIValue &KPIValue = It->Value;
-						
-						float ThresholdValue;
 
-						if (GConfig->GetFloat(*SectionName, *It->Value.Path.ToString(), ThresholdValue, FileName))
+						FString SettingsText;
+						if (!GConfig->GetString(*SectionName, *KPIValue.Path.ToString(), SettingsText, FileName))
 						{
-							Profile.Thresholds.Emplace(It->Key, ThresholdValue);
+							continue;
 						}
+						SettingsText.TrimStartAndEndInline();
+
+						FKPIProfileSettings Settings;
+
+						if (SettingsText.StartsWith(TEXT("(")))
+						{
+							// The KPI settings are written as a struct, ex: `(Threshold=(1500),bEnabled=(false))`
+							if (FKPIProfileSettings::StaticStruct()->ImportText(*SettingsText, &Settings, nullptr, PPF_None, GLog, FKPIProfileSettings::StaticStruct()->GetName()) == nullptr)
+							{
+								continue;
+							}
+						}
+						else
+						{
+							// Legacy form, the line holds nothing but the threshold, ex: `Editor_Plugin_Count=1500`
+							float ThresholdValue;
+							if (!LexTryParseString(ThresholdValue, *SettingsText))
+							{
+								continue;
+							}
+							Settings.Threshold = ThresholdValue;
+						}
+
+						Profile.KPISettings.Emplace(It->Key, Settings);
 					}
 
 					Profiles.Emplace(ProfileName, Profile);
@@ -436,9 +490,28 @@ bool FKPIRegistry::ApplyKPIProfile(const FKPIProfile& KPIProfile)
 {
 	bool Result = true;
 
-	for (FKPIThesholds::TConstIterator It(KPIProfile.Thresholds); It; ++It)
+	for (FKPIProfileEntries::TConstIterator It(KPIProfile.KPISettings); It; ++It)
 	{
-		Result &= SetKPIThreshold(It->Key, It->Value);
+		const FKPIProfileSettings& Settings = It->Value;
+
+		// We only override the existing value if the optional value is set
+		if (Settings.Threshold.IsSet())
+		{
+			Result &= SetKPIThreshold(It->Key, Settings.Threshold.GetValue());
+		}
+		// Set after the threshold, so a KPI enabled here is evaluated against the new threshold
+		if (Settings.bEnabled.IsSet())
+		{
+			Result &= SetKPIEnabled(It->Key, Settings.bEnabled.GetValue());
+		}
+
+		// A KPI written before the profile is applied, ex: Boot, is evaluated again against the new threshold.
+		// SetKPIValue does not evaluate a KPI disabled here, it only stores the value.
+		const FKPIValue* ExistingValue = Values.Find(It->Key);
+		if (Settings.Threshold.IsSet() && ExistingValue != nullptr && ExistingValue->State != FKPIValue::NotSet)
+		{
+			SetKPIValue(It->Key, ExistingValue->CurrentValue);
+		}
 	}
 
 	return Result;

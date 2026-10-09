@@ -129,7 +129,7 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetHintGridPanel()
 
 		FKPIHint KPIHint;
 
-		if (KPIValue.State == FKPIValue::Bad && EditorPerfModule.GetKPIRegistry().GetKPIHint(KPIValue.Id, KPIHint))
+		if (KPIValue.GetState() == FKPIValue::Bad && EditorPerfModule.GetKPIRegistry().GetKPIHint(KPIValue.Id, KPIHint))
 		{
 			KPIHints.Emplace(KPIHint);
 		}
@@ -380,6 +380,11 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 	{
 		const FKPIValue& KPIValue = It->Value;
 
+		if (!KPIValue.bEnabled)
+		{
+			continue;
+		}
+
 		if (bShowWarningsOnly && KPIValue.GetState() != FKPIValue::Bad )
 		{
 			continue;
@@ -554,7 +559,7 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 							FKPIValue KPIValue;
 							if (EditorPerfModule.GetKPIRegistry().GetKPIValue(KPIId, KPIValue))
 							{
-								if (KPIValue.State == FKPIValue::Bad)
+								if (KPIValue.GetState() == FKPIValue::Bad)
 								{
 									switch (KPIValue.Severity)
 									{

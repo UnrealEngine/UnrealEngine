@@ -2,10 +2,17 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Containers/UnrealString.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Delegates/Delegate.h"
+#include "Internationalization/Text.h"
+#include "Misc/Guid.h"
+#include "Misc/Optional.h"
+#include "UObject/NameTypes.h"
+#include "UObject/ObjectMacros.h"
+
+#include "KPIValue.generated.h"
 
 class FKPIValue
 {
@@ -91,6 +98,7 @@ public:
 	float				CurrentValue = 0;
 	TOptional<float>	ThresholdValue;
 	uint32				FailureCount = 0;
+	bool				bEnabled = true;
 	EState				State = EState::NotSet;
 	ECompare			Compare = ECompare::LessThan;
 	EDisplayType		DisplayType = EDisplayType::Number;
@@ -102,13 +110,33 @@ protected:
 };
 
 typedef TMap<FGuid, FKPIValue> FKPIValues;
-typedef TMap<FGuid, float> FKPIThesholds;
+
+/**
+ * The settings for a single KPI, read from the KPI Profile ini.
+ * ex: Editor_Plugin_Count=(Threshold=(1500),bEnabled=(false))
+ * Both fields are optional, so a profile can override the threshold alone, the flag alone, or both.
+ */
+USTRUCT()
+struct FKPIProfileSettings
+{
+	GENERATED_BODY()
+
+	/** Threshold override for the KPI */
+	UPROPERTY()
+	TOptional<float> Threshold;
+
+	/** Whether the KPI is shown and reported */
+	UPROPERTY()
+	TOptional<bool> bEnabled;
+};
+
+typedef TMap<FGuid, FKPIProfileSettings> FKPIProfileEntries;
 
 class FKPIProfile
 {
 public:
 	FString				MapName=TEXT("");
-	FKPIThesholds		Thresholds;
+	FKPIProfileEntries	KPISettings;
 };
 
 typedef TMap<FString, FKPIProfile> FKPIProfiles;
@@ -133,12 +161,13 @@ public:
 
 	bool							SetKPIValue(FGuid Id, float CurrentValue);
 	bool							SetKPIThreshold(FGuid Id, float ThresholdValue);
+	bool							SetKPIEnabled(FGuid Id, bool bEnabled);
 	bool							InvalidateKPIValue(FGuid Id);
 	bool 							GetKPIValue(FGuid Id, FKPIValue& Result) const;
 	bool 							GetKPIHint(FGuid Id, FKPIHint& Result) const;
 	const FKPIValues&				GetKPIValues() const;
 	const FKPIProfiles&				GetKPIProfiles() const;
-	
+
 	void							LoadKPIHints(const FString& HintSectionName, const FString& FileName);
 	void							LoadKPIProfiles(const FString& ProfileSectionName, const FString& FileName);
 	bool							ApplyKPIProfile(const FKPIProfile& Profile);
