@@ -1737,6 +1737,16 @@ struct AutoRTFMInstrumentationPassImpl final
 
             InstrumentedFunction->setDSOLocal(bInternalLinkage || bHiddenVisibility || OriginalFunction->isDSOLocal());
             InstrumentedFunction->setDLLStorageClass(GlobalValue::DefaultStorageClass);
+
+            // If our functions haven't specified what they be compiled for, we compile them for
+            // size to make our closed variants that bit smaller to save on binary size.
+            if (!InstrumentedFunction->isDeclaration() &&
+                !InstrumentedFunction->hasFnAttribute(Attribute::OptimizeNone) &&
+                !InstrumentedFunction->hasFnAttribute(Attribute::OptimizeForDebugging) &&
+                !InstrumentedFunction->hasFnAttribute(Attribute::MinSize))
+            {
+                InstrumentedFunction->addFnAttr(Attribute::OptimizeForSize);
+            }
         }
     }
 

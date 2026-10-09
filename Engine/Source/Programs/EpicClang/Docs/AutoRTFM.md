@@ -683,6 +683,13 @@ no caller at all. Declarations have no body to clone, and under
 declaration of its closed variant so closed call sites can name that symbol
 directly and the link fails if no translation unit defines it.
 
+The final clone fixup always adds LLVM's `optsize` attribute to instrumented
+closed definitions, except those carrying `minsize`, `optnone` or `optdebug`,
+which LLVM rejects with size attributes. Original open functions, open-mode
+trampolines, lookups, imported or externally mapped functions, and
+declaration-only closed variants are not marked. All inherited attributes,
+including `noinline` and `alwaysinline`, are retained.
+
 **`PostProcessAutoRTFMCalls`** simplifies the runtime queries. This phase runs
 even without instrumentation, because it folds the context queries in open code
 too.

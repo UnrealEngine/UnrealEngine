@@ -12,17 +12,24 @@
 ; CHECK: $ExistingComdat = comdat any
 ; CHECK: $__RTFM.ExistingComdat = comdat any
 ; CHECK-LABEL: define linkonce_odr void @LinkOnce()
-; CHECK-LABEL: define linkonce_odr hidden void @__RTFM.LinkOnce() comdat {
+; CHECK-LABEL: define linkonce_odr hidden void @__RTFM.LinkOnce()
+; CHECK-SAME:  #[[SIZE:[0-9]+]] comdat {
 ; CHECK-LABEL: define linkonce_odr void @ExistingComdat() comdat {{.*}}{
-; CHECK-LABEL: define linkonce_odr hidden void @__RTFM.ExistingComdat() comdat {
+; CHECK-LABEL: define linkonce_odr hidden void @__RTFM.ExistingComdat()
+; CHECK-SAME:  #[[SIZE]] comdat {
 ; CHECK-LABEL: define weak_odr void @Weak()
-; CHECK-LABEL: define weak_odr hidden void @__RTFM.Weak() comdat {
+; CHECK-LABEL: define weak_odr hidden void @__RTFM.Weak()
+; CHECK-SAME:  #[[SIZE]] comdat {
 ; CHECK-LABEL: define internal void @Internal()
-; CHECK-LABEL: define internal void @__RTFM.Internal() {
+; CHECK-LABEL: define internal void @__RTFM.Internal()
+; CHECK-SAME:  #[[SIZE]] {
 ; CHECK-LABEL: define available_externally void @AvailableExternally()
-; CHECK-LABEL: define internal void @__RTFM.AvailableExternally() {
+; CHECK-LABEL: define internal void @__RTFM.AvailableExternally()
+; CHECK-SAME:  #[[SIZE]] {
 ; CHECK-LABEL: define void @External()
-; CHECK-LABEL: define void @__RTFM.External() {
+; CHECK-LABEL: define void @__RTFM.External()
+; CHECK-SAME:  #[[SIZE]] {
+; CHECK: attributes #[[SIZE]] = { optsize }
 
 define linkonce_odr void @LinkOnce() {
   ret void
