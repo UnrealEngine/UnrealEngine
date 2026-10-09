@@ -46,6 +46,7 @@
 #include "UObject/LinkerPlaceholderClass.h"
 #include "UObject/LinkerPlaceholderFunction.h"
 #include "UObject/PropertyOptional.h"
+#include "UObject/PreloadDependencyWalker.h"
 #include "UObject/PropertyPathNameTree.h"
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/StructOnScope.h"
@@ -5568,16 +5569,7 @@ void UClass::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 		{
 			CppStructOps->GetPreloadDependencies(const_cast<void*>(SparseClassDataToUse), OutDeps);
 		}
-		// The iterator will recursively loop through all structs in structs/containers too.
-		for (TPropertyValueIterator<FStructProperty> It(SparseClassDataStruct, SparseClassDataToUse); It; ++It)
-		{
-			const UScriptStruct* StructType = It.Key()->Struct;
-			if (UScriptStruct::ICppStructOps* CppStructOps = StructType->GetCppStructOps())
-			{
-				void* StructDataPtr = const_cast<void*>(It.Value());
-				CppStructOps->GetPreloadDependencies(StructDataPtr, OutDeps);
-			}
-		}
+		UE::CoreUObject::Private::GatherNestedStructPreloadDependencies(SparseClassDataStruct, SparseClassDataToUse, OutDeps);
 	}
 }
 

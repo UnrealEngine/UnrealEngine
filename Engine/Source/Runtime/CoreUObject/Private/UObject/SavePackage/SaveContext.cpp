@@ -6,6 +6,7 @@
 #include "Algo/Find.h"
 #include "Algo/Unique.h"
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageAccessTracking.h"
@@ -14,6 +15,7 @@
 #include "Serialization/PackageWriter.h"
 #include "String/Find.h"
 #include "UObject/ObjectSaveContext.h"
+#include "UObject/PreloadDependencyWalker.h"
 #include "UObject/UObjectGlobals.h"
 
 TArray<ESaveRealm> FSaveContext::GetHarvestedRealmsToSave()
@@ -97,6 +99,7 @@ FSaveContext::FSaveContext(UPackage* InPackage, UObject* InAsset, const TCHAR* I
 	{
 		bIsFixupStandaloneFlags = FixupStandaloneFlags->GetInt() != 0;
 	}
+	bCacheLookups = UE::CoreUObject::Private::IsCookLookupCacheEnabled();
 
 	ObjectSaveContext.Set(InPackage, TargetPlatform, TargetPackagePath, SaveArgs.SaveFlags);
 	if (SaveArgs.ArchiveCookData)
@@ -326,6 +329,49 @@ bool FSaveContext::IsTransient(TObjectPtr<UObject> InObject, UE::SavePackageUtil
 	}
 
 	return false;
+}
+
+UObject* FSaveContext::GetArchetypeForSave(const UObject* InObject)
+{
+	// GetArchetype caches archetypes itself only under UE_CACHE_ARCHETYPE (UObjectArchetype.cpp: !WITH_EDITORONLY_DATA);
+	// otherwise it takes the UObject hash lock. An archetype depends only on class, name, flags and outer, which don't
+	// change after PreSave.
+#if WITH_EDITORONLY_DATA
+	if (bCacheLookups)
+	{
+		if (UObject** CachedArchetype = ArchetypeCache.Find(InObject))
+		{
+			return *CachedArchetype;
+		}
+		UObject* Archetype = InObject->GetArchetype();
+		ArchetypeCache.Add(InObject, Archetype);
+		return Archetype;
+	}
+#endif
+	return InObject->GetArchetype();
+}
+
+void FSaveContext::GetExportPreloadDependencies(UObject* Export, TArray<UObject*>& OutDeps)
+{
+	check(OutDeps.IsEmpty());
+
+	// The harvester calls this first for each export, right after serializing it; the preload dependency table reuses
+	// that result. Identical unless a later export's serialization changes what this export's GetPreloadDependencies reads.
+	if (bCacheLookups)
+	{
+		if (const TArray<UObject*>* CachedDeps = PreloadDependenciesByExport.Find(Export))
+		{
+			OutDeps.Append(*CachedDeps);
+			return;
+		}
+	}
+
+	Export->GetPreloadDependencies(OutDeps);
+
+	if (bCacheLookups)
+	{
+		PreloadDependenciesByExport.Add(Export, OutDeps);
+	}
 }
 
 namespace UE::SavePackageUtilities
@@ -630,11 +676,18 @@ void FSaveContext::SetupHarvestingRealms()
 		bool bAllowedClass = Algo::FindByPredicate(AutomaticOptionalInclusionAssetTypeList,
 			[this, AssetType](const FAutomaticOptionalInclusionEntry& InEntry)
 			{
-				const UClass* AssetClass = InEntry.AssetType.Get();
+				const UClass* AssetClass = nullptr;
+				{
+					// Untracked: whether a listed class is loaded depends on cook order.
+					UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+					AssetClass = InEntry.AssetType.Get();
+				}
 				if (!AssetClass || !AssetType->IsChildOf(AssetClass))
 				{
 					return false;
 				}
+				// Record the dependency on the matching listed class.
+				(void)InEntry.AssetType.Get();
 
 				if (InEntry.PackagePaths.IsEmpty())
 				{
@@ -738,6 +791,40 @@ void FSaveContext::UpdateEditorRealmPackageBuildDependencies()
 	{
 		NamesReferencedFromPackageHeader.Add(PackageBuildDependency.GetDisplayIndex());
 	}
+#endif
+}
+
+void FSaveContext::ResolveDeferredSoftPathClassDependencies()
+{
+#if WITH_EDITOR
+	if (DeferredSoftPathClassPaths.IsEmpty())
+	{
+		return;
+	}
+	ensureMsgf(IsInGameThread(), TEXT("Deferred soft path classes must be resolved on the game thread; loading them anyway."));
+
+	TArray<UE::Cook::FCookDependency>& SaveDependencies =
+		ObjectSaveContext.BuildResultDependencies.FindOrAdd(UE::Cook::BuildResult::NAME_Save);
+	for (const FString& ClassPath : DeferredSoftPathClassPaths)
+	{
+		UClass* Class = FindObject<UClass>(nullptr, *ClassPath);
+		if (!Class)
+		{
+			// Silent: a soft reference can legitimately target a class that is not present in this cook (e.g. an
+			// editor-only or removed class); that leaves the reference unclassified.
+			Class = LoadObject<UClass>(nullptr, *ClassPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		}
+		if (Class)
+		{
+			if (!Class->GetBoolMetaDataHierarchical(UE::Cook::MD_NeedsCookRequiresInstanceData))
+			{
+				UE::SavePackageUtilities::ComputeNeedsCook_BaseCase(Class->GetDefaultObject(), GetTargetCapabilities(),
+					GetTargetPlatform());
+			}
+			SaveDependencies.Add(UE::Cook::FCookDependency::NativeClass(Class));
+		}
+	}
+	DeferredSoftPathClassPaths.Empty();
 #endif
 }
 

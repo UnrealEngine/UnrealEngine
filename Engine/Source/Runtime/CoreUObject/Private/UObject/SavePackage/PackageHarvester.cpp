@@ -116,7 +116,7 @@ static bool ConditionallyExcludeObjectForRealmRecursive(FSaveContext& SaveContex
 		// If the object archetype is excluded, then this object is excluded too.
 		// Exception: bHasNonEditorOnlyReferences, we still need to record the object's references and therefore the
 		// object as used-in-game in that case.
-		UObject* Archetype = Obj->GetArchetype();
+		UObject* Archetype = SaveContext.GetArchetypeForSave(Obj);
 		if (Archetype)
 		{
 			TObjectPtr<UObject> ArchetypePtr(Archetype);
@@ -596,7 +596,7 @@ void FPackageHarvester::ProcessExport(const FExportWithContext& InProcessContext
 	}
 
 	// Harvest its template, if any
-	UObject* Template = Export->GetArchetype();
+	UObject* Template = SaveContext.GetArchetypeForSave(Export);
 	if (Template && (Template != Class->GetDefaultObject() || SaveContext.IsCooking()))
 	{
 		*this << Template;
@@ -643,7 +643,7 @@ void FPackageHarvester::ProcessExport(const FExportWithContext& InProcessContext
 			// We want to tag these as imports, but not as dependencies, here since they are handled separately to the the DependsMap as SerializationBeforeSerializationDependencies instead of CreateBeforeSerializationDependencies 
 			FIgnoreDependenciesScope IgnoreDependencies(*this);
 
-			Export->GetPreloadDependencies(Deps);
+			SaveContext.GetExportPreloadDependencies(Export, Deps);
 			for (UObject* Dep : Deps)
 			{
 				// We assume nothing in coreuobject ever loads assets in a constructor
@@ -1254,6 +1254,10 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 
 	using namespace UE::SavePackageUtilities;
 
+	// During initial submit leave the new behavior toggled off so that we can verify the framework does not
+	// unintentionally change behavior.
+	constexpr bool bEnableRemovingReferences = false;
+
 	// Calculate bIncludedInRealm based on the properties of the TargetObject, if not already calculated.
 	// This value is independent of the data from the referencing callstack such as bCollectable. 
 	bool bIncludeInRealm = false;
@@ -1264,9 +1268,14 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 	}
 	else
 	{
+		const FNameBuilder TargetPackageName(Value.GetLongPackageFName());
+		const bool bTargetIsGeneratedPackage = FPackageName::IsUnderGeneratedPackageSubPath(TargetPackageName.ToView());
 		if (!TargetStatus->bClassDataIsSet)
 		{
-			if (UObject* TargetObject = Value.ResolveObject(); TargetObject)
+			// A cook-generated package is in memory only in a process that populated its generator, and its class can
+			// not be read from disk. Treat it as not loaded in every process so that the recorded NativeClass
+			// dependency does not depend on which process saves the referencer.
+			if (UObject* TargetObject = bTargetIsGeneratedPackage ? nullptr : Value.ResolveObject(); TargetObject)
 			{
 				// The target object is already loaded, read Class from GetClass rather than package on disk.
 				TargetStatus->ClassOfTarget = TargetObject->GetClass();
@@ -1281,14 +1290,21 @@ void FPackageHarvester::HarvestSoftObjectPathForCook(const FSoftObjectPath& Valu
 			}
 		}
 
-		if (!TargetStatus->ClassOfTarget)
+		if (TargetStatus->bClassLoadDeferred)
+		{
+			// The class is loaded in EndSave, so it is unknown here. Every target is included whatever its class while
+			// bEnableRemovingReferences is false; removing references would need the class at this point.
+			static_assert(!bEnableRemovingReferences, "Removing soft path references needs the class that deferral leaves unknown.");
+			bIncludeInRealm = true;
+		}
+		else if (!TargetStatus->ClassOfTarget)
 		{
 			// If we can't find the class, treat it conservatively as NeedsCook=true
 
 			// We don't currently handle finding the class of SoftObjectPaths from generated packages, and we
 			// do not need to report those for Content is Missing from Cook issues. Silently
 			// treat those conservatively.
-			if (!FPackageName::IsUnderGeneratedPackageSubPath(Value.GetLongPackageName()))
+			if (!bTargetIsGeneratedPackage)
 			{
 				// For other packages, log a warning about them, because we can not robustly detect whether
 				// their missing from cook is a problem. The occurrences of these cases can be indeterministic
@@ -1790,7 +1806,7 @@ ESaveableStatus FPackageHarvester::GetSaveableStatusForRealm(UObject* Obj, ESave
 	}
 
 	// If the object archetype is excluded, then this object is excluded too.
-	UObject* Archetype = Obj->GetArchetype();
+	UObject* Archetype = SaveContext.GetArchetypeForSave(Obj);
 	if (Archetype)
 	{
 		RecursiveStatus = GetSaveableStatusForRealm(Archetype, RealmInWhichItIsUnsaveable, OutCulprit, RecursiveReason);

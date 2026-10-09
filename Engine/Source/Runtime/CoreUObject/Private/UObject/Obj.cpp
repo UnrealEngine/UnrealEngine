@@ -69,6 +69,7 @@
 #include "Serialization/ArchiveUObjectFromStructuredArchive.h"
 #include "Serialization/ArchiveDescribeReference.h"
 #include "UObject/FindStronglyConnected.h"
+#include "UObject/PreloadDependencyWalker.h"
 #include "UObject/UObjectThreadContext.h"
 #include "Misc/ExclusiveLoadPackageTimeTracker.h"
 #include "Serialization/DeferredMessageLog.h"
@@ -79,6 +80,7 @@
 #include "HAL/LowLevelMemStats.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingIsolation.h"
 #include "Misc/PackageAccessTrackingOps.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "Containers/VersePath.h"
@@ -604,7 +606,10 @@ void UObject::PostEditChange(void)
 
 void UObject::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, PropertyChangedEvent);
+	{
+		UE_TRACK_REFERENCING_FOREIGN_CHANGE_LISTENERS_SCOPED(this);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, PropertyChangedEvent);
+	}
 
 #if WITH_EDITORONLY_DATA
 	if (const FProperty* Property = PropertyChangedEvent.MemberProperty)
@@ -1619,16 +1624,7 @@ void UObject::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 		}
 	}
 
-	// The iterator will recursively loop through all structs in structs/containers too.
-	for (TPropertyValueIterator<FStructProperty> It(ObjClass, this); It; ++It)
-	{
-		const UScriptStruct* StructType = It.Key()->Struct;
-		if (UScriptStruct::ICppStructOps* CppStructOps = StructType->GetCppStructOps())
-		{
-			void* StructDataPtr = const_cast<void*>(It.Value());
-			CppStructOps->GetPreloadDependencies(StructDataPtr, OutDeps);
-		}
-	}
+	UE::CoreUObject::Private::GatherNestedStructPreloadDependencies(ObjClass, this, OutDeps);
 }
 
 IMPLEMENT_FARCHIVE_SERIALIZER(UObject)

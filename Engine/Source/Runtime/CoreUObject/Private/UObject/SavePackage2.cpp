@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "Async/EventCount.h"
 #include "Tasks/TickingPipe.h"
 #include "UObject/SavePackage.h"
+#include "UObject/SavePackageInternal.h"
 #include "UObject/LinkerLoad.h"
 
 #if UE_WITH_SAVEPACKAGE
@@ -451,14 +453,21 @@ AUTORTFM_DISABLE ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 	// Otherwise use all objects which have the relevant flags
 	else
 	{
-		ForEachObjectWithPackage(SaveContext.GetPackage(), [&TryHarvestRootObject, TopLevelFlags](UObject* InObject)
+		// Root harvest calls NeedsLoadFor*, IsEditorOnly and GetArchetype on each root and its outer, class and archetype
+		// chain, so only the flag filter runs under the UObject hash lock.
+		TArray<UObject*> RootObjects;
+		ForEachObjectWithPackage(SaveContext.GetPackage(), [&RootObjects, TopLevelFlags](UObject* InObject)
 			{
 				if (InObject->HasAnyFlags(TopLevelFlags))
 				{
-					TryHarvestRootObject(InObject);
+					RootObjects.Add(InObject);
 				}
 				return true;
 			}, EGetObjectsFlags::IncludeNestedObjects, RF_Transient);
+		for (UObject* RootObject : RootObjects)
+		{
+			TryHarvestRootObject(RootObject);
+		}
 	}
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
@@ -1451,7 +1460,8 @@ AUTORTFM_DISABLE ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 	{
 		Linker->Summary.GatherableTextDataOffset = 0;
 		Linker->Summary.GatherableTextDataCount = 0;
-		if (!SaveContext.IsFilterEditorOnly())
+		// Cooked packages do not carry gatherable text; only uncooked-editor localization gathers read it.
+		if (!SaveContext.IsFilterEditorOnly() && !SaveContext.IsCooking())
 		{
 			SCOPED_SAVETIMER(UPackage_Save_BuildGatherableTextData);
 
@@ -1707,7 +1717,7 @@ AUTORTFM_DISABLE ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 
 			if (SaveContext.IsCooking())
 			{
-				UObject* Archetype = Export.Object->GetArchetype();
+				UObject* Archetype = SaveContext.GetArchetypeForSave(Export.Object);
 				check(Archetype);
 				check(Archetype->IsA(Export.Object->HasAnyFlags(RF_ClassDefaultObject) ? ObjClass->GetSuperClass() : ObjClass));
 				Export.TemplateIndex = Linker->MapObject(Archetype);
@@ -1989,6 +1999,27 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 		TSet<FPackageIndex> CreateBeforeSerializationDependencies;
 		TSet<FPackageIndex> CreateBeforeCreateDependencies;
 
+		// GetObjectsWithOuter takes the UObject hash lock. Archetype subobjects don't change during a save, so cache per
+		// save (a recompile can replace a CDO between saves).
+		TMap<UObject*, TArray<UObject*>> SubobjectsByOuter;
+		const bool bCacheSubobjectLookups = SaveContext.ShouldCacheLookups();
+		auto GetSubobjectsOf = [&SubobjectsByOuter, bCacheSubobjectLookups](UObject* SubobjectOuter, TArray<UObject*>& OutSubobjects)
+		{
+			OutSubobjects.Reset();
+			if (!bCacheSubobjectLookups)
+			{
+				GetObjectsWithOuter(SubobjectOuter, OutSubobjects);
+				return;
+			}
+			if (const TArray<UObject*>* CachedSubobjects = SubobjectsByOuter.Find(SubobjectOuter))
+			{
+				OutSubobjects.Append(*CachedSubobjects);
+				return;
+			}
+			GetObjectsWithOuter(SubobjectOuter, OutSubobjects);
+			SubobjectsByOuter.Add(SubobjectOuter, OutSubobjects);
+		};
+
 		for (int32 ExportIndex = 0; ExportIndex < Linker->ExportMap.Num(); ++ExportIndex)
 		{
 			FObjectExport& Export = Linker->ExportMap[ExportIndex];
@@ -1996,10 +2027,9 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 			{
 				SerializationBeforeCreateDependencies.Reset();
 				IncludeIndexAsDependency(SerializationBeforeCreateDependencies, Export.ClassIndex);
-				UObject* CDO = Export.Object->GetArchetype();
+				UObject* CDO = SaveContext.GetArchetypeForSave(Export.Object);
 				IncludeObjectAsDependency(1, SerializationBeforeCreateDependencies, CDO, Export.Object, true, false);
-				Subobjects.Reset();
-				GetObjectsWithOuter(CDO, Subobjects);
+				GetSubobjectsOf(CDO, Subobjects);
 				for (UObject* SubObj : Subobjects)
 				{
 					// Only include subobject archetypes
@@ -2007,7 +2037,7 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 					{
 						while (SaveContext.IsTransient(SubObj)) // transient components are stripped by the ICH, so find the one it will really use at runtime
 						{
-							UObject* SubObjArch = SubObj->GetArchetype();
+							UObject* SubObjArch = SaveContext.GetArchetypeForSave(SubObj);
 							if (SubObjArch->GetClass()->HasAnyClassFlags(CLASS_Native | CLASS_Intrinsic))
 							{
 								break;
@@ -2024,7 +2054,7 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 			{
 				SerializationBeforeSerializationDependencies.Reset();
 				Deps.Reset();
-				Export.Object->GetPreloadDependencies(Deps);
+				SaveContext.GetExportPreloadDependencies(Export.Object, Deps);
 
 				for (UObject* Obj : Deps)
 				{
@@ -2054,8 +2084,7 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 				{
 					// we need to load archetypes of our subobjects before we load the class
 					UObject* CDO = CastChecked<UClass>(Export.Object)->GetDefaultObject();
-					Subobjects.Reset();
-					GetObjectsWithOuter(CDO, Subobjects);
+					GetSubobjectsOf(CDO, Subobjects);
 					for (UObject* SubObj : Subobjects)
 					{
 						// Only include subobject archetypes
@@ -2067,10 +2096,10 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 								continue;
 							}
 
-							SubObj = SubObj->GetArchetype();
+							SubObj = SaveContext.GetArchetypeForSave(SubObj);
 							while (SaveContext.IsTransient(SubObj)) // transient components are stripped by the ICH, so find the one it will really use at runtime
 							{
-								UObject* SubObjArch = SubObj->GetArchetype();
+								UObject* SubObjArch = SaveContext.GetArchetypeForSave(SubObj);
 								if (SubObjArch->GetClass()->HasAnyClassFlags(CLASS_Native | CLASS_Intrinsic))
 								{
 									break;
@@ -4231,6 +4260,11 @@ void EndSave(FSaveContext& SaveContext, FScopedSlowTask* SlowTask = nullptr)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPackage::EndSave);
 
+	if (SaveContext.Result == ESavePackageResult::Success)
+	{
+		SaveContext.ResolveDeferredSoftPathClassDependencies();
+	}
+
 	// PostSave Package - edit in memory package and send events if save was successful
 	if (SlowTask)
 	{
@@ -4299,23 +4333,34 @@ UE::Tasks::TTask<FSavePackageResultStruct> UPackage::SaveAsync(UPackage* InPacka
 			LowLevelTasks::ETaskPriority::Normal
 		);
 
-	// Can run on any thread - stays on workers via the regular UE::Tasks::Launch.
-	auto InnerTask =
-		UE::Tasks::Launch(
-			TEXT("InnerSave"),
-			[SaveContext, AbortFlag]()
+	auto InnerSaveBody =
+		[SaveContext, AbortFlag]()
+		{
+			if (!*AbortFlag)
 			{
-				if (!*AbortFlag)
-				{
-					AutoRTFM::UnreachableIfClosed("This should never get called under autortfm");
+				AutoRTFM::UnreachableIfClosed("This should never get called under autortfm");
 
-					COOK_SAVEPACKAGE_SCOPE(SaveContext->GetPackage());
+				COOK_SAVEPACKAGE_SCOPE(SaveContext->GetPackage());
 
-					InnerSave(*SaveContext);
-				}
-			},
-			BeginTask
-		);
+				InnerSave(*SaveContext);
+			}
+		};
+
+	// World packages run InnerSave on the game thread, as UPackage::Save does. Their asset registry tags are gathered
+	// through delegates (FWorldDelegates::GetAssetTagsWithContext) whose handlers iterate actors, and world, level and
+	// world partition serialization and tag code expect the game thread. Other packages run InnerSave on workers.
+	UE::Tasks::FTask InnerTask;
+	if (InPackage->ContainsMap())
+	{
+		InnerTask = GetAsyncSavePipe().Launch(TEXT("InnerSave"), MoveTemp(InnerSaveBody), BeginTask, LowLevelTasks::ETaskPriority::Normal);
+	}
+	else
+	{
+		InnerTask = UE::Tasks::Launch(TEXT("InnerSave"), MoveTemp(InnerSaveBody), BeginTask);
+	}
+
+	// Opened after InnerTask finishes; see the notify task below.
+	UE::Tasks::FTaskEvent EndSaveGate(TEXT("EndSaveGate"));
 
 	auto EndTask =
 		GetAsyncSavePipe().Launch(
@@ -4333,9 +4378,23 @@ UE::Tasks::TTask<FSavePackageResultStruct> UPackage::SaveAsync(UPackage* InPacka
 
 				return SaveContext->GetFinalResult();
 			},
-			InnerTask,
+			UE::Tasks::Prerequisites(InnerTask, EndSaveGate),
 			LowLevelTasks::ETaskPriority::Normal
 		);
+
+	// Triggering the gate unlocks EndTask, which synchronously queues it on the pipe; only then is the work event
+	// notified. A pipe drainer that takes a wait token before finding the pipe empty therefore cannot miss this EndSave.
+	UE::Tasks::Launch(
+		TEXT("NotifyAsyncSavePipeWork"),
+		[EndSaveGate]() mutable
+		{
+			EndSaveGate.Trigger();
+			UE::SavePackageUtilities::GetAsyncSavePipeWorkEvent().Notify();
+		},
+		InnerTask,
+		LowLevelTasks::ETaskPriority::Normal,
+		UE::Tasks::EExtendedTaskPriority::Inline
+	);
 
 	return EndTask;
 }
@@ -4446,6 +4505,11 @@ ESavePackageResult UPackage::SaveConcurrent(TArrayView<FPackageSaveInfo> InPacka
 		SCOPED_SAVETIMER(UPackage_SaveConcurrent_PostSave);
 		for (FSaveContext& SaveContext : PackageSaveContexts)
 		{
+			if (SaveContext.Result == ESavePackageResult::Success)
+			{
+				SaveContext.ResolveDeferredSoftPathClassDependencies();
+			}
+
 			// PostSave Asset
 			if (SaveContext.GetAsset())
 			{
@@ -4463,3 +4527,14 @@ ESavePackageResult UPackage::SaveConcurrent(TArrayView<FPackageSaveInfo> InPacka
 }
 
 #endif // UE_WITH_SAVEPACKAGE
+
+namespace UE::SavePackageUtilities
+{
+
+UE::FEventCount& GetAsyncSavePipeWorkEvent()
+{
+	static UE::FEventCount Event;
+	return Event;
+}
+
+} // namespace UE::SavePackageUtilities

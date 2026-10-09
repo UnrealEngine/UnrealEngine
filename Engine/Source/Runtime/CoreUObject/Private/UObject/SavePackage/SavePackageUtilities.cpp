@@ -1350,7 +1350,7 @@ void TryFindClassOfSoftPath(FSaveContext& SaveContext, const FSoftObjectPath& Pa
 	}
 
 	// Resolve the class from its cached class path. If the class is a native/script class it is already in memory;
-	// otherwise (e.g. a Blueprint-generated class) it is loaded here so its class default object can be queried.
+	// otherwise (e.g. a Blueprint-generated class) it is loaded in EndSave, see FSaveContext::AddDeferredSoftPathClass.
 	// A redirector target's class is UObjectRedirector; do not follow redirector chains on disk in this version.
 	if (ClassPath == UObjectRedirector::StaticClass()->GetClassPathName())
 	{
@@ -1369,13 +1369,11 @@ void TryFindClassOfSoftPath(FSaveContext& SaveContext, const FSoftObjectPath& Pa
 	UClass* ResolvedClass = FindObject<UClass>(nullptr, *RedirectedClassPath);
 	if (!ResolvedClass)
 	{
-		// Silent: a soft reference can legitimately target a class that is not present in this cook (e.g. an editor-only
-		// or removed class); that is not an error here, it just leaves the reference unclassified.
-		ResolvedClass = LoadObject<UClass>(nullptr, *RedirectedClassPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
-	}
-	if (!ResolvedClass)
-	{
+		// Harvest does not load, so harvests on workers (where a load can't flush async loading) and on the game thread
+		// behave the same. Inclusion ignores the class; EndSave loads it for the NativeClass dependency.
+		SaveContext.AddDeferredSoftPathClass(RedirectedClassPath);
 		InOutStatus->ClassOfTarget = nullptr;
+		InOutStatus->bClassLoadDeferred = true;
 		InOutStatus->bClassDataIsSet = true;
 		return;
 	}

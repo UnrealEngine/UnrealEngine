@@ -104,6 +104,8 @@ struct FSoftObjectStatus
 	bool bReportToCookImportChecker : 1 = false;
 	bool bClassDataIsSet : 1 = false;
 	bool bClassPathDataIsSet : 1 = false;
+	/** ClassOfTarget is null because loading the class was deferred to FSaveContext::ResolveDeferredSoftPathClassDependencies. */
+	bool bClassLoadDeferred : 1 = false;
 
 	bool IsIncludedInRealm(ESaveRealm SaveRealm) const
 	{
@@ -881,6 +883,27 @@ public:
 		return *ObjectStatus;
 	}
 
+	/**
+	 * True if this save caches archetype, archetype subobject and export preload dependency lookups
+	 * (save.CookCacheLookups in the cook commandlet). Fixed for the life of the context.
+	 */
+	bool ShouldCacheLookups() const
+	{
+		return bCacheLookups;
+	}
+
+	/**
+	 * Returns InObject->GetArchetype(). With ShouldCacheLookups(), the result is remembered for the rest of this save.
+	 * Call only from harvest and later phases: the result is assumed not to change once PreSave has finished.
+	 */
+	UObject* GetArchetypeForSave(const UObject* InObject);
+
+	/**
+	 * Fills OutDeps, which must be empty, with Export->GetPreloadDependencies(). With ShouldCacheLookups(), the first
+	 * result per export (from the harvester, right after it serializes that export) is reused for the rest of this save.
+	 */
+	void GetExportPreloadDependencies(UObject* Export, TArray<UObject*>& OutDeps);
+
 	UE::SavePackageUtilities::FObjectStatus* FindCachedObjectStatus(TObjectPtr<const UObject> InObject) const
 	{
 		using namespace UE::SavePackageUtilities;
@@ -1027,6 +1050,24 @@ public:
 	void UpdateEditorRealmPackageBuildDependencies();
 
 	void AddExportedClassesToDependencies();
+
+#if WITH_EDITOR
+	/**
+	 * Records the class path of a soft object path target whose class is not in memory. Harvest never loads it, on any
+	 * thread; ResolveDeferredSoftPathClassDependencies does.
+	 */
+	void AddDeferredSoftPathClass(FString ClassPath)
+	{
+		DeferredSoftPathClassPaths.Add(MoveTemp(ClassPath));
+	}
+#endif
+
+	/**
+	 * Loads the classes recorded by AddDeferredSoftPathClass, makes the class queries the harvest makes for classes it
+	 * finds in memory, and adds the same NativeClass Save build dependencies. Must be called on the game thread, after
+	 * InnerSave and before GetFinalResult.
+	 */
+	void ResolveDeferredSoftPathClassDependencies();
 
 	const TMap<TObjectPtr<UObject>, TArray<FName>>& GetSearchableNamesObjectMap() const
 	{
@@ -1372,6 +1413,7 @@ private:
 	bool bGenerateFileStub = false;
 	bool bIgnoreHeaderDiffs = false;
 	bool bIsSaveAutoOptional = false;
+	bool bCacheLookups = false;
 
 	// Mutated package state
 	uint32 InitialPackageFlags;
@@ -1401,6 +1443,16 @@ private:
 	TMap<TObjectPtr<UObject>, TUniquePtr<UE::SavePackageUtilities::FObjectStatus>> ObjectStatusCache;
 	// Cache of data about unloaded soft object path targets; see FindOrAddSoftObjectStatus.
 	TMap<FSoftObjectPath, UE::SavePackageUtilities::FSoftObjectStatus> SoftObjectStatusCache;
+#if WITH_EDITORONLY_DATA
+	// Archetypes looked up through GetArchetypeForSave.
+	TMap<const UObject*, UObject*> ArchetypeCache;
+#endif
+	// Results remembered by GetExportPreloadDependencies.
+	TMap<const UObject*, TArray<UObject*>> PreloadDependenciesByExport;
+#if WITH_EDITOR
+	// Class paths recorded by AddDeferredSoftPathClass, consumed by ResolveDeferredSoftPathClassDependencies.
+	TSet<FString> DeferredSoftPathClassPaths;
+#endif
 
 	// List of package build dependencies reported from PreSave or Serialize functions
 	TArray<FName> PackageBuildDependencies;
