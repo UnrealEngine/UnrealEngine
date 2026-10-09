@@ -66,23 +66,23 @@ float NiagaraGetFloat_Internal(Buffer<float> FloatBuffer, int RegisterIdx, uint 
 
 float2 NiagaraGetVec2_Internal(Buffer<float> FloatBuffer, int RegisterIdx, uint ParticleIdx)
 {
-	return float2(NiagaraGetFloat_Internal(FloatBuffer, RegisterIdx + 0, ParticleIdx),
-				  NiagaraGetFloat_Internal(FloatBuffer, RegisterIdx + 1, ParticleIdx));
+	const uint Stride = NiagaraGetFloatDataStride();
+	const uint Index = RegisterIdx * Stride + ParticleIdx;
+	return float2(FloatBuffer[Index], FloatBuffer[Index + Stride]);
 }
 
 float3 NiagaraGetVec3_Internal(Buffer<float> FloatBuffer, int RegisterIdx, uint ParticleIdx)
 {
-	return float3(NiagaraGetFloat_Internal(FloatBuffer, RegisterIdx + 0, ParticleIdx),
-				  NiagaraGetFloat_Internal(FloatBuffer, RegisterIdx + 1, ParticleIdx),
-				  NiagaraGetFloat_Internal(FloatBuffer, RegisterIdx + 2, ParticleIdx));
+	const uint Stride = NiagaraGetFloatDataStride();
+	const uint Index = RegisterIdx * Stride + ParticleIdx;
+	return float3(FloatBuffer[Index], FloatBuffer[Index + Stride], FloatBuffer[Index + 2 * Stride]);
 }
 
 float4 NiagaraGetVec4_Internal(Buffer<float> FloatBuffer, int RegisterIdx, uint ParticleIdx)
 {
-	return float4(NiagaraGetFloat_Internal(FloatBuffer, RegisterIdx + 0, ParticleIdx),
-				  NiagaraGetFloat_Internal(FloatBuffer, RegisterIdx + 1, ParticleIdx),
-				  NiagaraGetFloat_Internal(FloatBuffer, RegisterIdx + 2, ParticleIdx),
-				  NiagaraGetFloat_Internal(FloatBuffer, RegisterIdx + 3, ParticleIdx));
+	const uint Stride = NiagaraGetFloatDataStride();
+	const uint Index = RegisterIdx * Stride + ParticleIdx;
+	return float4(FloatBuffer[Index], FloatBuffer[Index + Stride], FloatBuffer[Index + 2 * Stride], FloatBuffer[Index + 3 * Stride]);
 }
 
 float NiagaraGetFloat(int RegisterIdx, uint ParticleIdx)
