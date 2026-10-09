@@ -4,13 +4,13 @@
 
 #include "CoreGlobals.h"
 #include "Interfaces/IPluginManager.h"
-#include "ISolarisModule.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/Parse.h"
 #include "ModularTestLog.h"
 #include "MTFPluginMount.h"
+#include "SolarisVerseBuildGate.h"
 
 namespace UE::MTF
 {
@@ -127,20 +127,13 @@ namespace UE::MTF
 		const TArray<FString> PluginNames = GetCookTimeMountPluginNames();
 		UE_LOGF(LogModularTest, Display, "%ls Found %d MTF companion plugin(s) to mount for this cook.", CookMountLogPrefix, PluginNames.Num());
 
-		bool bMountedAnyPlugin = false;
+		// Left to itself each mount starts a build scoped to that one plugin, which a cook targeting a different
+		// plugin discards; holding the gate defers them all into the single build its release triggers.
+		FSolarisVerseBuildHold VerseBuildHold = FSolarisVerseBuildGate::AcquireHold();
+
 		for (const FString& PluginName : PluginNames)
 		{
-			if (MountPluginForCook(PluginName))
-			{
-				bMountedAnyPlugin = true;
-			}
-		}
-
-		// Solaris queues each newly-mounted plugin for its own DLCNAME-scoped drain, which never matches these
-		// dependency mounts, so nothing else clears the queue before ShutdownModule reports them as never compiled.
-		if (bMountedAnyPlugin && ISolarisModule::IsAvailable())
-		{
-			ISolarisModule::Get().TryHandlingDeferredPlugins();
+			MountPluginForCook(PluginName);
 		}
 	}
 
