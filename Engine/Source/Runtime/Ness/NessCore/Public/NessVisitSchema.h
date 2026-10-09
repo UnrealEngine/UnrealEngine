@@ -9,8 +9,7 @@
 namespace UE::Ness
 {
 
-// Todo: Rename FAnyMemberSchema to FMemberSchema, see FMemberSchema in Build.h.
-struct FAnyMemberSchema
+struct FMemberSchema
 {
 	using FMemberTypeRange = TConstArrayView<FMemberType>;
 
@@ -25,10 +24,10 @@ struct FAnyMemberSchema
 	}
 };
 
-inline FRangeSchema ToRangeSchema(const FAnyMemberSchema& Any)
+inline FRangeSchema ToRangeSchema(const FMemberSchema& Member)
 {
-	check(Any.Type.IsRange());
-	return { Any.InnerRangeTypes[0], Any.Batch, Any.InnerSchema, Any.InnerRangeTypes.Num() > 1 ? &Any.InnerRangeTypes[1] : nullptr };
+	check(Member.Type.IsRange());
+	return { Member.InnerRangeTypes[0], Member.Batch, Member.InnerSchema, Member.InnerRangeTypes.Num() > 1 ? &Member.InnerRangeTypes[1] : nullptr };
 }
 
 // Iterates over struct schema structure (types and names) without reading values
@@ -50,7 +49,7 @@ public:
 	UE_API FMemberType					PeekType() const;		// @pre HasMore()
 
 	UE_API FOptionalStructSchemaHandle	GetDeclSuper() const;
-	UE_API FAnyMemberSchema				GrabMember();			// @pre HasMore()
+	UE_API FMemberSchema				GrabMember();			// @pre HasMore()
 	UE_API FLeafSchema					GrabLeaf();				// @pre PeekKind() == EMemberKind::Leaf
 	UE_API FOptionalStructSchemaHandle	GrabStruct();			// @pre PeekKind() == EMemberKind::Struct
 	UE_API FRangeSchema					GrabRange();			// @pre PeekKind() == EMemberKind::Range

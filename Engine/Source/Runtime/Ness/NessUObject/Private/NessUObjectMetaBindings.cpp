@@ -715,7 +715,7 @@ FTypedRange UStructBinding::SaveChildrenStatic(FBindId Id, const UField* Childre
 	{
 		Out.AddItem(SaveStruct(&Child, Id, Ctx));
 	}
-	return Out.Finalize(MakeStructRangeSchema(DefaultRangeMax, Id));
+	return Out.Finalize(MakeStructRangeDeclaration(DefaultRangeMax, Id));
 }
 
 FTypedRange UStructBinding::SaveChildPropertiesStatic(FBindId Id, FField* ChildProperties, const FSaveContext& Ctx)
@@ -729,7 +729,7 @@ FTypedRange UStructBinding::SaveChildPropertiesStatic(FBindId Id, FField* ChildP
 		const FStructChildProperty Item{ .Field = Child };
 		Out.AddItem(SaveStruct(&Item, Id, Ctx));
 	}
-	return Out.Finalize(MakeStructRangeSchema(DefaultRangeMax, Id));
+	return Out.Finalize(MakeStructRangeDeclaration(DefaultRangeMax, Id));
 }
 
 void UStructBinding::Save(FMemberBuilder& Dst, const UStruct& Src, const UStruct*, const FSaveContext& Ctx) const
@@ -846,7 +846,7 @@ FTypedRange UClassBinding::SaveInterfacesStatic(FBindId Id, TConstArrayView<FImp
 	{
 		Out.AddItem(SaveStruct(&Interface, Id, Ctx));
 	}
-	return Out.Finalize(MakeStructRangeSchema(DefaultRangeMax, Id));
+	return Out.Finalize(MakeStructRangeDeclaration(DefaultRangeMax, Id));
 }
 
 void UClassBinding::LoadInterfacesStatic(TArray<FImplementedInterface>& Interfaces, FStructRangeLoadView Src)

@@ -4,7 +4,7 @@
 #include "NessIndex.h"
 #include "NessInternalBuild.h"
 #include "NessInternalFormat.h"
-#include "NessInternalRead.h"
+#include "NessVisitDeclaration.h"
 #include "Serialization/VarInt.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Hash/xxhash.h"
@@ -49,7 +49,7 @@ void FScratchAllocator::Reset()
 	LastPage = nullptr;
 }
 
-FMemberType& FMemberSchema::EditInnermostType(FScratchAllocator& Scratch)
+FMemberType& FMemberDeclaration::EditInnermostType(FScratchAllocator& Scratch)
 {
 	if (NumInnerRanges > 1)
 	{
@@ -81,15 +81,15 @@ FBuiltRange* FBuiltRange::Create(FScratchAllocator& Scratch, uint64 NumItems, SI
 
 //////////////////////////////////////////////////////////////////////////
 
-FMemberSchema MakeNestedRangeSchema(FScratchAllocator& Scratch, ESizeType SizeType, FMemberSchema InnerRangeSchema)
+FMemberDeclaration MakeNestedRangeDeclaration(FScratchAllocator& Scratch, ESizeType SizeType, FMemberDeclaration InnerRangeMember)
 {
-	check(InnerRangeSchema.NumInnerRanges > 0);
-	uint16 NumInnerRanges = IntCastChecked<uint16>(1 + InnerRangeSchema.NumInnerRanges);
+	check(InnerRangeMember.NumInnerRanges > 0);
+	uint16 NumInnerRanges = IntCastChecked<uint16>(1 + InnerRangeMember.NumInnerRanges);
 	FMemberType* InnerRangeTypes = Scratch.AllocateArray<FMemberType>(NumInnerRanges);
-	InnerRangeTypes[0] = InnerRangeSchema.Type;
-	FMemory::Memcpy(&InnerRangeTypes[1], InnerRangeSchema.GetInnerRangeTypes().GetData(), InnerRangeSchema.NumInnerRanges * sizeof(FMemberType));
+	InnerRangeTypes[0] = InnerRangeMember.Type;
+	FMemory::Memcpy(&InnerRangeTypes[1], InnerRangeMember.GetInnerRangeTypes().GetData(), InnerRangeMember.NumInnerRanges * sizeof(FMemberType));
 
-	return { FMemberType(SizeType), InnerRangeSchema.Type, NumInnerRanges, InnerRangeSchema.InnerSchema, InnerRangeTypes };
+	return { FMemberType(SizeType), InnerRangeMember.Type, NumInnerRanges, InnerRangeMember.InnermostId, InnerRangeTypes };
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -126,70 +126,26 @@ FBuiltRange* CloneLeaves(FScratchAllocator& Scratch, uint64 Num, const void* InD
 
 //////////////////////////////////////////////////////////////////////////
 
-// Helper for FMemberBuilder::BuildAndReset() validations
-struct FMemberSchemaIterator
-{
-	FMemberSchemaIterator(const FStructDeclaration& Declared)
-		: Members(Declared.GetTypes(), Declared.NumMembers)
-		, InnerRangeTypes(Declared.GetInnerRangeTypes(), Declared.NumInnerRanges)
-		, InnerIds(Declared.GetInnerIds(), Declared.NumInnerIds)
-	{}
-
-	bool HasMore() const
-	{
-		return MemberIdx < Members.Num();
-	}
-
-	FMemberSchema GrabSchema()
-	{
-		check(HasMore());
-		FMemberType Type = Members[MemberIdx++];
-		FMemberType InnerRangeType = Type;
-		FMemberType InnermostType = Type;
-		TConstArrayView<FMemberType> InnerTypes;
-		if (Type.IsRange())
-		{
-			InnerTypes = GrabInnerRangeTypes(InnerRangeTypes, /* in-out */ InnerRangeIdx);
-			InnerRangeType = InnerTypes[0];
-			InnermostType = InnerTypes.Last();
-		}
-		FOptionalInnerId InnerId = HasInnerId(InnermostType) ? ToOptional(InnerIds[InnerIdIdx++]) : NoId;
-		uint16 NumInnerRanges = IntCastChecked<uint16>(InnerTypes.Num());
-		const FMemberType* NestedRangeTypes = NumInnerRanges > 1 ? &InnerTypes[0] : nullptr;
-		return { Type, InnerRangeType, NumInnerRanges, InnerId, NestedRangeTypes };
-	}
-
-private:
-	TConstArrayView<FMemberType> Members;
-	TConstArrayView<FMemberType> InnerRangeTypes;
-	TConstArrayView<FInnerId> InnerIds;
-	uint16 MemberIdx = 0;
-	uint16 InnerRangeIdx = 0;
-	uint16 InnerIdIdx = 0;
-};
-
-//////////////////////////////////////////////////////////////////////////
-
 void FMemberBuilder::AddSuperStruct(FStructId SuperSchema, FBuiltStruct* SuperStruct)
 {
 	check(SuperStruct);
 	check(Members.IsEmpty());
 	Members.Emplace(FBuiltMember::MakeSuper(SuperSchema, SuperStruct));
-	check(IsSuper(Members[0].Schema.Type));
+	check(IsSuper(Members[0].Declaration.Type));
 }
 
 void FMemberBuilder::BuildSuperStruct(FScratchAllocator& Scratch, const FStructDeclaration& Super, const FDebugIds& Debug)
 {
 	// If we need to support dense substructs, we need access to struct declaration here 
 	// or create an empty super structs that we throw away in BuildAndReset.
-	if (Members.IsEmpty() || (Members.Num() == 1 && IsSuper(Members[0].Schema.Type)))
+	if (Members.IsEmpty() || (Members.Num() == 1 && IsSuper(Members[0].Declaration.Type)))
 	{
 		return;
 	}
 	
 	FBuiltStruct* OnlyMember = BuildAndReset(Scratch, Super, Debug);
 	Members.Emplace(FBuiltMember::MakeSuper(Super.Id, MoveTemp(OnlyMember)));
-	check(IsSuper(Members[0].Schema.Type));
+	check(IsSuper(Members[0].Declaration.Type));
 }
 
 FBuiltStruct* FMemberBuilder::BuildAndReset(FScratchAllocator& Scratch, const FStructDeclaration& Declared, const FDebugIds& Debug)
@@ -201,7 +157,7 @@ FBuiltStruct* FMemberBuilder::BuildAndReset(FScratchAllocator& Scratch, const FS
 		checkf(Members.Num() == Declared.NumMembers, TEXT("'%s' requires exactly %d members but %d were added."), *Debug.Print(Declared.Id), Declared.NumMembers, Members.Num());
 	}
 	
-	auto MatchesDeclaredSchema = [](FMemberSchema Built, FMemberSchema Declared) -> bool
+	auto MatchesDeclaration = [](FMemberDeclaration Built, FMemberDeclaration Declared) -> bool
 	{
 		// For structs, match anything since declared struct schema may be dynamic or type-erased
 		if (Built.Type.IsStruct() && Declared.Type.IsStruct())
@@ -217,35 +173,35 @@ FBuiltStruct* FMemberBuilder::BuildAndReset(FScratchAllocator& Scratch, const FS
 		}
 		// Match all fields
 		return Built.Type == Declared.Type &&
-			Built.InnerSchema == Declared.InnerSchema &&
+			Built.InnermostId == Declared.InnermostId &&
 			Algo::Compare(Built.GetInnerRangeTypes(), Declared.GetInnerRangeTypes());
 	};
 
 	// Verify members were added in declared order and that they match the declared schemas.
 	if (int32 Num = Members.Num())
 	{
-		const bool HasSuper = IsSuper(Members[0].Schema.Type);
+		const bool HasSuper = IsSuper(Members[0].Declaration.Type);
 		int32 OrderIdx = 0;
 		TConstArrayView<FMemberId> Order = Declared.GetMemberOrder();
 		int32 SkipSuper = Declared.Super && HasSuper;
-		FMemberSchemaIterator DeclaredIt(Declared);
+		FDeclarationVisitor DeclaredIt(Declared);
 		for (FBuiltMember* It = Members.GetData() + SkipSuper, *End = Members.GetData() + Num; It != End; ++It)
 		{
 			FBuiltMember& Member = *It;
 			for (; OrderIdx < Order.Num() && Order[OrderIdx] != Member.Name; ++OrderIdx)
 			{
-				(void)DeclaredIt.GrabSchema();
+				(void)DeclaredIt.GrabMember();
 			}
 			checkf(OrderIdx < Order.Num(),
 				TEXT("Member '%s' in '%s' %s."),
 				*Debug.Print(Member.Name), *Debug.Print(Declared.Id),
 				Order.Contains(Member.Name) ? TEXT("appeared in non-declared order") : TEXT("is undeclared"));
 
-			const FMemberSchema DeclaredSchema = DeclaredIt.GrabSchema();
-			checkf(MatchesDeclaredSchema(Member.Schema, DeclaredSchema),
+			const FMemberDeclaration DeclaredMember = DeclaredIt.GrabMember();
+			checkf(MatchesDeclaration(Member.Declaration, DeclaredMember),
 				TEXT("Member '%s' in '%s' is saved as '%s' but the declared schema is '%s'."),
 				*Debug.Print(Member.Name), *Debug.Print(Declared.Id),
-				*Debug.Print(Member.Schema), *Debug.Print(DeclaredSchema));
+				*Debug.Print(Member.Declaration), *Debug.Print(DeclaredMember));
 			++OrderIdx;
 		}
 	}
@@ -268,7 +224,7 @@ FBuiltStruct* FDenseMemberBuilder::BuildHomo(const FStructDeclaration& Declarati
 {
 	check(Declaration.NumMembers == Values.Num());
 
-	FMemberSchema Schema = {Leaf, Leaf};
+	FMemberDeclaration MemberDecl = {Leaf, Leaf};
 	const uint32 Num = static_cast<uint32>(Values.Num());
 	SIZE_T NumBytes = sizeof(FBuiltStruct) + Num * sizeof(FBuiltMember);
 	FBuiltStruct* Out = reinterpret_cast<FBuiltStruct*>(Scratch.Allocate(NumBytes, alignof(FBuiltStruct)));
@@ -277,7 +233,7 @@ FBuiltStruct* FDenseMemberBuilder::BuildHomo(const FStructDeclaration& Declarati
 	const FMemberId* Names = Declaration.MemberNames; 
 	for (uint32 Idx = 0; Idx < Num; ++Idx)
 	{
-		new (Out->Members + Idx) FBuiltMember(Names[Idx], Schema, Values[Idx]);
+		new (Out->Members + Idx) FBuiltMember(Names[Idx], MemberDecl, Values[Idx]);
 	}
 
 	return Out;
@@ -306,33 +262,33 @@ uint64 ValueCast(double Value)
 //////////////////////////////////////////////////////////////////////////
 
 template<typename InnerIdType>
-static FMemberSchema MakeMemberSchema(FMemberType Type, InnerIdType InnerSchema)
+static FMemberDeclaration MakeDeclaration(FMemberType Type, InnerIdType InnermostId)
 {
-	return {Type, Type, 0, FOptionalInnerId(InnerSchema), nullptr};
+	return {Type, Type, 0, FOptionalInnerId(InnermostId), nullptr};
 }
 
 FBuiltMember::FBuiltMember(FMemberId Name, FUnpackedLeafType Leaf, FOptionalEnumId Enum, uint64 Value)
-: FBuiltMember(Name, MakeMemberSchema(Leaf.Pack(), Enum), { .Leaf = Value})
+: FBuiltMember(Name, MakeDeclaration(Leaf.Pack(), Enum), { .Leaf = Value})
 {}
 
 FBuiltMember::FBuiltMember(FMemberId Name, FTypedRange Range)
-: FBuiltMember(Name, MoveTemp(Range.Schema), { .Range = Range.Values })
+: FBuiltMember(Name, MoveTemp(Range.Member), { .Range = Range.Values })
 {}
 
 FBuiltMember::FBuiltMember(FMemberId Name, FStructId Id, FBuiltStruct* Value)
-: FBuiltMember(Name, MakeMemberSchema(DefaultStructType, FInnerId(Id)), { .Struct = Value })
+: FBuiltMember(Name, MakeDeclaration(DefaultStructType, FInnerId(Id)), { .Struct = Value })
 {}
 
 FBuiltMember FBuiltMember::MakeSuper(FStructId Id, FBuiltStruct* Value)
 {
-	return FBuiltMember(NoId, MakeMemberSchema(SuperStructType, FInnerId(Id)), { .Struct = Value });
+	return FBuiltMember(NoId, MakeDeclaration(SuperStructType, FInnerId(Id)), { .Struct = Value });
 }
 
 //////////////////////////////////////////////////////////////////////////
 
 FTypedRange FStructRangeBuilder::BuildAndReset(FScratchAllocator& Scratch, const FStructDeclaration& Declared, const FDebugIds& Debug)
 {
-	FTypedRange Out = { MakeStructRangeSchema(SizeType, Declared.Id) };
+	FTypedRange Out = { MakeStructRangeDeclaration(SizeType, Declared.Id) };
 
 	if (int64 Num = Structs.Num())
 	{
@@ -363,7 +319,7 @@ FTypedRange FNestedRangeBuilder::BuildAndReset(FScratchAllocator& Scratch, ESize
 		Ranges.Reset();
 	}
 
-	return { MakeNestedRangeSchema(Scratch, SizeType, Schema), Out };
+	return { MakeNestedRangeDeclaration(Scratch, SizeType, Member), Out };
 }
 
 } // namespace UE::Ness

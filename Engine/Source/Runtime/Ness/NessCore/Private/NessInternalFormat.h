@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "NessInternalMemberUtil.h"
 #include "NessSchemaTypes.h"
 
 namespace UE::Ness
@@ -150,27 +151,6 @@ TConstArrayView<T> GetConstants(const FEnumSchema& In) requires (UnsignedIntegra
 	return MakeConstArrayView<T>(reinterpret_cast<const T*>(In.Footer + In.Num), In.ExplicitConstants ? In.Num : 0);
 }
 //////////////////////////////////////////////////////////////////////////
-
-inline bool IsEnum(FMemberType Type)
-{
-	return Type.GetKind() == EMemberKind::Leaf && ELeafType::Enum == Type.AsLeaf().Type;
-}
-
-inline bool IsStructOrEnum(FMemberType Type)
-{
-	return Type.IsStruct() || IsEnum(Type);
-}
-
-// True if a struct/enum member stores an inner id (declaration side) / inner schema (save side).
-inline bool HasInnerId(FMemberType Type)
-{
-	return Type.IsStruct() ? !Type.AsStruct().IsDynamic : IsEnum(Type);
-}
-
-inline bool IsSuper(FMemberType Type)
-{
-	return Type.IsStruct() && Type.AsStruct().IsSuper;
-}
 
 inline constexpr uint64 GetLeafRangeSize(uint64 Num, FUnpackedLeafType Leaf)
 {

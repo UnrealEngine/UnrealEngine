@@ -100,13 +100,13 @@ public:
 
 //////////////////////////////////////////////////////////////////////////
 
-// Todo: Should be renamed (to FMemberDeclaration?), see FAnyMemberSchema in VisitSchema.h.
-struct FMemberSchema
+// todo: move to appropriate header
+struct FMemberDeclaration
 {
 	FMemberType						Type;
 	FMemberType						InnerRangeType;
 	uint16							NumInnerRanges;
-	FOptionalInnerId				InnerSchema;
+	FOptionalInnerId				InnermostId;
 	const FMemberType*				NestedRangeTypes;
 
 	TConstArrayView<FMemberType> GetInnerRangeTypes() const
@@ -128,14 +128,14 @@ struct FMemberSchema
 	}
 };
 
-inline bool operator==(FMemberSchema A, FMemberSchema B)
+inline bool operator==(FMemberDeclaration A, FMemberDeclaration B)
 {
-	if (FMemory::Memcmp(&A, &B, sizeof(FMemberSchema)) == 0)
+	if (FMemory::Memcmp(&A, &B, sizeof(FMemberDeclaration)) == 0)
 	{
 		return true;
 	}
 
-	return A.Type == B.Type && A.InnerSchema == B.InnerSchema && Algo::Compare(A.GetInnerRangeTypes(), B.GetInnerRangeTypes());
+	return A.Type == B.Type && A.InnermostId == B.InnermostId && Algo::Compare(A.GetInnerRangeTypes(), B.GetInnerRangeTypes());
 }
 //////////////////////////////////////////////////////////////////////////
 
@@ -165,42 +165,42 @@ inline uint64 ValueCast(char32_t Value)		{ return static_cast<uint32>(Value); }
 
 struct FTypedRange
 {
-	FMemberSchema Schema;
+	FMemberDeclaration Member;
 	FBuiltRange* Values = nullptr;
 };
 
 template<Arithmetic T>
-FMemberSchema MakeLeafRangeSchema(ESizeType MaxSize)
+FMemberDeclaration MakeLeafRangeDeclaration(ESizeType MaxSize)
 {
 	return { FMemberType(MaxSize), ReflectArithmetic<T>.Pack(), 1, NoId, nullptr };
 }
 
 template<Arithmetic T, typename SizeType>
-FMemberSchema MakeLeafRangeSchema()
+FMemberDeclaration MakeLeafRangeDeclaration()
 {
-	return MakeLeafRangeSchema<T>(RangeSizeOf(SizeType{}));
+	return MakeLeafRangeDeclaration<T>(RangeSizeOf(SizeType{}));
 }
 
 template<UnsignedIntegral T>
-FMemberSchema MakeHexRangeSchema(ESizeType MaxSize)
+FMemberDeclaration MakeHexRangeDeclaration(ESizeType MaxSize)
 {
 	return { FMemberType(MaxSize), FMemberType(ELeafType::Hex, ReflectArithmetic<T>.Width), 1, NoId, nullptr };
 }
 
 template<Enumeration T>
-FMemberSchema MakeEnumRangeSchema(FEnumId Id, ESizeType MaxSize)
+FMemberDeclaration MakeEnumRangeDeclaration(FEnumId Id, ESizeType MaxSize)
 {
 	return { FMemberType(MaxSize), ReflectEnum<T>.Pack(), 1, FInnerId(Id), nullptr };
 }
 
 template<Enumeration T, typename SizeType>
-FMemberSchema MakeEnumRangeSchema(FEnumId Id)
+FMemberDeclaration MakeEnumRangeDeclaration(FEnumId Id)
 {
-	return MakeEnumRangeSchema<T>(Id, RangeSizeOf(SizeType{}));
+	return MakeEnumRangeDeclaration<T>(Id, RangeSizeOf(SizeType{}));
 }
 
 template<UnsignedIntegral T>
-FMemberSchema MakeEnumRangeSchema(FEnumId Id, ESizeType MaxSize)
+FMemberDeclaration MakeEnumRangeDeclaration(FEnumId Id, ESizeType MaxSize)
 {
 	return { FMemberType(MaxSize), FMemberType(ELeafType::Enum, ReflectArithmetic<T>.Width), 1, FInnerId(Id), nullptr };
 }
@@ -210,17 +210,17 @@ inline constexpr FMemberType SuperStructType =		FMemberType(FStructType{EMemberK
 inline constexpr FMemberType DynamicStructType =	FMemberType(FStructType{EMemberKind::Struct, /* IsDynamic */ 1, /* IsSuper */ 0});
 
 
-inline FMemberSchema MakeStructRangeSchema(ESizeType SizeType, FStructId Id)
+inline FMemberDeclaration MakeStructRangeDeclaration(ESizeType SizeType, FStructId Id)
 {
 	return { FMemberType(SizeType), DefaultStructType, 1, FInnerId(Id), nullptr };
 }
 
-inline FMemberSchema MakeDynamicStructRangeSchema(ESizeType SizeType)
+inline FMemberDeclaration MakeDynamicStructRangeDeclaration(ESizeType SizeType)
 {
 	return { FMemberType(SizeType), DynamicStructType, 1, NoId, nullptr };
 }
 
-UE_API FMemberSchema MakeNestedRangeSchema(FScratchAllocator& Scratch, ESizeType SizeType, FMemberSchema InnerRangeSchema);
+UE_API FMemberDeclaration MakeNestedRangeDeclaration(FScratchAllocator& Scratch, ESizeType SizeType, FMemberDeclaration InnerRangeMember);
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -230,7 +230,7 @@ template<Arithmetic T>
 [[nodiscard]] FTypedRange BuildLeafRange(FScratchAllocator& Scratch, ESizeType SizeType, const T* Values, uint64 Num)
 {
 	// todo: detect invalid floats
-	return { MakeLeafRangeSchema<T>(SizeType), CloneLeaves(Scratch, Num, Values, sizeof(T)) };
+	return { MakeLeafRangeDeclaration<T>(SizeType), CloneLeaves(Scratch, Num, Values, sizeof(T)) };
 }
 
 template<Arithmetic T, typename SizeType>
@@ -254,30 +254,30 @@ template<Arithmetic T, typename SizeType>
 template<UnsignedIntegral T, typename SizeType>
 [[nodiscard]] FTypedRange BuildHexRange(FScratchAllocator& Scratch, TConstArrayView<T, SizeType> Values)
 {
-	return { MakeHexRangeSchema<T>(RangeSizeOf(SizeType{})), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
+	return { MakeHexRangeDeclaration<T>(RangeSizeOf(SizeType{})), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
 }
 
 template<UnsignedIntegral T>
 [[nodiscard]] FTypedRange BuildHexRange(FScratchAllocator& Scratch, ESizeType SizeType, TConstArrayView<T> Values)
 {
-	return { MakeHexRangeSchema<T>(SizeType), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
+	return { MakeHexRangeDeclaration<T>(SizeType), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
 }
 
 template<Enumeration T, typename SizeType>
 [[nodiscard]] FTypedRange BuildEnumRange(FScratchAllocator& Scratch, FEnumId Enum, TConstArrayView<T, SizeType> Values)
 {
-	return { MakeEnumRangeSchema<T, SizeType>(Enum), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
+	return { MakeEnumRangeDeclaration<T, SizeType>(Enum), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
 }
 
 template<UnsignedIntegral T>
 [[nodiscard]] FTypedRange BuildEnumRange(FScratchAllocator& Scratch, FEnumId Enum, ESizeType SizeType, TConstArrayView<T> Values)
 {
-	return { MakeEnumRangeSchema<T>(Enum, SizeType), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
+	return { MakeEnumRangeDeclaration<T>(Enum, SizeType), CloneLeaves(Scratch, Values.Num(), Values.GetData(), sizeof(T)) };
 }
 
 [[nodiscard]] inline FTypedRange MakeStructRange(FStructId Id, ESizeType SizeType, FBuiltRange* Values )
 {
-	return { MakeStructRangeSchema(SizeType, Id), Values };
+	return { MakeStructRangeDeclaration(SizeType, Id), Values };
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -291,21 +291,21 @@ union FBuiltValue
 
 struct FTypedValue
 {
-	FMemberSchema	Schema;
-	FBuiltValue		Value;
+	FMemberDeclaration	Member;
+	FBuiltValue			Value;
 };
 
 struct FBuiltMember
 {
-	FBuiltMember(FMemberId InName, FTypedValue In) : FBuiltMember(InName, In.Schema, In.Value) {}
-	FBuiltMember(FOptionalMemberId N, FMemberSchema S, FBuiltValue V) : Name(N), Schema(MoveTemp(S)), Value(V) {}
+	FBuiltMember(FMemberId InName, FTypedValue In) : FBuiltMember(InName, In.Member, In.Value) {}
+	FBuiltMember(FOptionalMemberId N, FMemberDeclaration S, FBuiltValue V) : Name(N), Declaration(MoveTemp(S)), Value(V) {}
 	UE_API FBuiltMember(FMemberId Name, FUnpackedLeafType Leaf, FOptionalEnumId Id, uint64 Value);
 	UE_API FBuiltMember(FMemberId Name, FTypedRange Range);
 	UE_API FBuiltMember(FMemberId Name, FStructId Id, FBuiltStruct* Value);
 	UE_API static FBuiltMember MakeSuper(FStructId Id, FBuiltStruct* Value);
 
 	FOptionalMemberId		Name;
-	FMemberSchema			Schema;
+	FMemberDeclaration		Declaration;
 	FBuiltValue				Value;
 };
 
@@ -413,8 +413,8 @@ private:
 class FNestedRangeBuilder
 {
 public:
-	FNestedRangeBuilder(FMemberSchema InSchema, int64 InitialReserve)
-	: Schema(InSchema)
+	FNestedRangeBuilder(FMemberDeclaration InMember, int64 InitialReserve)
+	: Member(InMember)
 	{
 		Ranges.Reserve(InitialReserve);
 	}
@@ -423,7 +423,7 @@ public:
 
 	void Add(FTypedRange Range)
 	{
-		check(Range.Values == nullptr || Range.Schema == Schema);
+		check(Range.Values == nullptr || Range.Member == Member);
 		Ranges.Add(Range.Values);
 	}
 
@@ -431,7 +431,7 @@ public:
 
 private:
 	TArray64<FBuiltRange*> Ranges; 
-	FMemberSchema Schema;
+	FMemberDeclaration Member;
 };
 
 } // namespace UE::Ness

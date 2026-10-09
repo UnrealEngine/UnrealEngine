@@ -538,7 +538,7 @@ public:
 	UE_API FString			Print(FType Type) const;
 	UE_API FString			Print(FEnumId Enum) const;
 	UE_API FString			Print(FStructId Struct) const;
-	UE_API FString			Print(const struct FMemberSchema& Schema) const;
+	UE_API FString			Print(const struct FMemberDeclaration& Member) const;
 
 private:
 	const FIds& Ids;

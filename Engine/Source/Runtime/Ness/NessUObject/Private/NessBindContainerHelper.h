@@ -372,7 +372,7 @@ struct TLeafRangeSerializer
 		return *static_cast<const EquivalentType*>(In);
 	}
 
-	inline FMemberSchema MakeMemberSchema() const
+	inline FMemberDeclaration MakeDeclaration() const
 	{
 		return { FMemberType(DefaultRangeMax), InnerType, 1, EnumId, nullptr };
 	}
@@ -417,7 +417,7 @@ struct FStructRangeSerializer
 		check(Item.RangeBindings.IsEmpty());
 	}
 
-	inline FMemberSchema MakeMemberSchema() const
+	inline FMemberDeclaration MakeDeclaration() const
 	{
 		return { FMemberType(DefaultRangeMax), InnerType, 1, FInnerId(SaveId), nullptr };
 	}
@@ -470,7 +470,7 @@ struct FNestedRangeSerializer
 		InnerBindTypes.Emplace(Item.InnermostType);
 	}
 
-	inline FMemberSchema MakeMemberSchema() const
+	inline FMemberDeclaration MakeDeclaration() const
 	{
 		return { FMemberType(DefaultRangeMax), InnerTypes[0], NumInners, InnermostSaveId, InnerTypes.GetData() };
 	}
@@ -654,7 +654,7 @@ FTypedRange SaveAll(const ScriptType& Set, const LayoutType& Layout, const Seria
 {
 	if (Set.IsEmpty())
 	{
-		return { Serializer.MakeMemberSchema(), nullptr };
+		return { Serializer.MakeDeclaration(), nullptr };
 	}
 
 	typename SerializerType::RangeSaver Range(Ctx.Scratch, static_cast<uint64>(Set.Num()));
@@ -665,7 +665,7 @@ FTypedRange SaveAll(const ScriptType& Set, const LayoutType& Layout, const Seria
 			Range.AddItem(Serializer.SaveItem(Set.GetData(Idx, Layout), Ctx));
 		}
 	}
-	return Range.Finalize(Serializer.MakeMemberSchema());
+	return Range.Finalize(Serializer.MakeDeclaration());
 }
 
 // Helps save TSet/TMap deltas
@@ -677,7 +677,7 @@ FTypedRange SaveSome(SubSetIteratorType& It, const SerializerType& Serializer, c
 	{
 		Range.AddItem(Serializer.SaveItem(*It, Ctx));
 	}
-	return Range.Finalize(Serializer.MakeMemberSchema());
+	return Range.Finalize(Serializer.MakeDeclaration());
 }
 
 // Semantics should match TBaseDeltaBinding::SaveDelta

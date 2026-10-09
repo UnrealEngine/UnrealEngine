@@ -108,7 +108,7 @@ struct FAttributeCurveBinding : ICustomBinding
 		{
 			Out.AddItem(SaveStruct(&Key, Id, Ctx));
 		}
-		return Out.Finalize(MakeStructRangeSchema(DefaultRangeMax, Id));
+		return Out.Finalize(MakeStructRangeDeclaration(DefaultRangeMax, Id));
 	}
 
 	static FTypedRange SaveKeysDynamic(FBindId Id, TConstArrayView<FAttributeKey> Keys, const FSaveContext& Ctx)
@@ -120,7 +120,7 @@ struct FAttributeCurveBinding : ICustomBinding
 		{
 			Out.AddItem(SaveStruct((Key.*_Value).GetPtr<void>(), Id, Ctx));
 		}
-		return Out.Finalize(MakeStructRangeSchema(DefaultRangeMax, Id));
+		return Out.Finalize(MakeStructRangeDeclaration(DefaultRangeMax, Id));
 	}
 
 	void Save(FMemberBuilder& Dst, const FAttributeCurve& Src, const FAttributeCurve* Default, const FSaveContext& Ctx) const

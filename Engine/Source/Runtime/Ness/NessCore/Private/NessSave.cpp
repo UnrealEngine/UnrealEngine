@@ -279,12 +279,12 @@ void SaveRangeMember(FMemberBuilder& Out, const void* Struct, BaselineType Base,
 		const uint8* Range = At(Struct, Member.Offset);
 		if (DiffItem(Range, At(Default, Member.Offset), static_cast<const FSaveContext&>(Ctx), Member))
 		{
-			Out.AddRange(Name, {CreateRangeSchema(Ctx.Scratch, Member), SaveRange(Range, Member, Ctx)});
+			Out.AddRange(Name, {CreateRangeDeclaration(Ctx.Scratch, Member), SaveRange(Range, Member, Ctx)});
 		}
 	}
 	else
 	{
-		Out.AddRange(Name, { CreateRangeSchema(Ctx.Scratch, Member), SaveRange(At(Struct, Member.Offset), Member, Ctx) });
+		Out.AddRange(Name, { CreateRangeDeclaration(Ctx.Scratch, Member), SaveRange(At(Struct, Member.Offset), Member, Ctx) });
 	}
 }
 
@@ -620,7 +620,7 @@ template<typename ContextType>
 	return Out;
 }
 
-[[nodiscard]] FMemberSchema CreateRangeSchema(FScratchAllocator& Scratch, FRangeMemberBinding Member)
+[[nodiscard]] FMemberDeclaration CreateRangeDeclaration(FScratchAllocator& Scratch, FRangeMemberBinding Member)
 {
 	FMemberType* InnerRangeTypes = CreateInnerRangeTypes(Scratch, Member.NumRanges, Member.InnerTypes);
 	return { FMemberType(Member.RangeBindings[0].GetSizeType()), ToMemberType(Member.InnerTypes[0]), Member.NumRanges, Member.InnermostId, InnerRangeTypes };
@@ -686,7 +686,7 @@ void SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, const F
 
 void SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, const FSaveContext& Ctx, FRangeMemberBinding Member)
 {
-	Out.AddRange(Name, { CreateRangeSchema(Ctx.Scratch, Member), SaveRange(At(Struct, Member.Offset), Member, Ctx) });
+	Out.AddRange(Name, { CreateRangeDeclaration(Ctx.Scratch, Member), SaveRange(At(Struct, Member.Offset), Member, Ctx) });
 }
 
 void SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, const FSaveContext& Ctx, FStructMemberBinding Member)

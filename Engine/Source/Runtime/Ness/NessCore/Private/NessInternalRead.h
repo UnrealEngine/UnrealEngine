@@ -20,17 +20,6 @@ inline FOptionalEnumSchemaId GetEnumSchemaId(FLeafRangeView Range)
 	return Range.Enum;
 }
 
-template<typename MemberType, typename IndexType>
-TConstArrayView<MemberType> GrabInnerRangeTypes(TConstArrayView<MemberType> InnerRangeTypes, IndexType& InOutIdx)
-{
-	const int32 StartIdx = InOutIdx;
-	int32 Idx = StartIdx;
-	while (InnerRangeTypes[Idx++].IsRange());
-	
-	InOutIdx = static_cast<IndexType>(Idx);
-	return MakeArrayView(&InnerRangeTypes[StartIdx], Idx - StartIdx);
-}
-
 inline uint64 GrabRangeNum(ESizeType MaxSize, FByteReader& ByteIt, FBitCacheReader& BitIt)
 {
 	switch(MaxSize)

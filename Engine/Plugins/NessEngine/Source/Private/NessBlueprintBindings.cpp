@@ -136,7 +136,7 @@ FTypedRange UEdGraphNodeBinding::SavePinArray(FBindId Id, TConstArrayView<UEdGra
 		check(Pin);
 		Out.AddItem(SaveStruct(Pin, Id, Ctx));
 	}
-	return Out.Finalize(MakeStructRangeSchema(DefaultRangeMax, Id));
+	return Out.Finalize(MakeStructRangeDeclaration(DefaultRangeMax, Id));
 }
 
 void UEdGraphNodeBinding::LoadPinArray(UEdGraphNode& Dst, FStructRangeLoadView Src)
@@ -277,7 +277,7 @@ FTypedRange UEdGraphPinBinding::SavePinReferenceArray(FBindId Id, TConstArrayVie
 		FEdGraphPinReference PinRef(Pin);
 		Out.AddItem(SaveStruct(&PinRef, Id, Ctx));
 	}
-	return Out.Finalize(MakeStructRangeSchema(DefaultRangeMax, Id));
+	return Out.Finalize(MakeStructRangeDeclaration(DefaultRangeMax, Id));
 }
 
 void UEdGraphPinBinding::LoadPinReferenceArray(UEdGraphPin& RequestingPin, TArray<UEdGraphPin*>& Pins, FStructRangeLoadView Src, EPinResolveType ResolveType)
@@ -348,7 +348,7 @@ void UK2Node_EditablePinBaseBinding::Save(FMemberBuilder& Dst, const UK2Node_Edi
 			check(PinInfo.IsValid());
 			Out.AddItem(SaveStruct(PinInfo.Get(), FBindId(UserPinInfoId), Ctx));
 		}
-		Dst.AddRange(MemberIds[M::UserDefinedPins], Out.Finalize(MakeStructRangeSchema(DefaultRangeMax, FBindId(UserPinInfoId))));
+		Dst.AddRange(MemberIds[M::UserDefinedPins], Out.Finalize(MakeStructRangeDeclaration(DefaultRangeMax, FBindId(UserPinInfoId))));
 	}
 }
 

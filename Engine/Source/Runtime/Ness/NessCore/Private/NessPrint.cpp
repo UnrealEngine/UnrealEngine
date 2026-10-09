@@ -317,9 +317,9 @@ static void PrintSchema(FUtf8Builder& Out, const FBatchIds& Ids, FRangeType Type
 	}
 }
 
-void PrintMemberSchema(FUtf8Builder& Out, const FIds& Ids, FMemberSchema Member)
+void PrintMemberDeclaration(FUtf8Builder& Out, const FIds& Ids, FMemberDeclaration Member)
 {
-	PrintInnermostSchema(Out, Ids, Member.GetInnermostType(), Member.InnerSchema);
+	PrintInnermostSchema(Out, Ids, Member.GetInnermostType(), Member.InnermostId);
 
 	if (Member.Type.IsRange())
 	{
@@ -991,13 +991,13 @@ void FBatchPrinter::PrintObjects(TConstArrayView<FStructView> Objects)
 	MarkupBuilder.EndRange();
 }
 
-static void PrintMemberSchema(FUtf8Builder& Out, const FBatchIds& Ids, const FAnyMemberSchema& Schema)
+static void PrintMemberSchema(FUtf8Builder& Out, const FBatchIds& Ids, const FMemberSchema& Member)
 {
-	switch (Schema.Type.GetKind())
+	switch (Member.Type.GetKind())
 	{
-	case EMemberKind::Leaf:		PrintSchema(Out, Ids, Schema.Type.AsLeaf(), ToOptionalEnum(Schema.InnerSchema)); break;
-	case EMemberKind::Range:	PrintSchema(Out, Ids, Schema.Type.AsRange(), ToRangeSchema(Schema)); break;
-	case EMemberKind::Struct:	PrintSchema(Out, Ids, Schema.Type.AsStruct(), ToOptionalStruct(Schema.InnerSchema)); break;
+	case EMemberKind::Leaf:		PrintSchema(Out, Ids, Member.Type.AsLeaf(), ToOptionalEnum(Member.InnerSchema)); break;
+	case EMemberKind::Range:	PrintSchema(Out, Ids, Member.Type.AsRange(), ToRangeSchema(Member)); break;
+	case EMemberKind::Struct:	PrintSchema(Out, Ids, Member.Type.AsStruct(), ToOptionalStruct(Member.InnerSchema)); break;
 	}
 }
 
@@ -1680,10 +1680,10 @@ FString FDebugIds::Print(FStructId Name) const
 	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
 }
 
-FString FDebugIds::Print(const FMemberSchema& Schema) const
+FString FDebugIds::Print(const FMemberDeclaration& Member) const
 {
 	TUtf8StringBuilder<128> Out;
-	PrintMemberSchema(Out, Ids, Schema);
+	PrintMemberDeclaration(Out, Ids, Member);
 	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
 }
 

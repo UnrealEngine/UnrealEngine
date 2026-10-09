@@ -307,10 +307,10 @@ FStructSchemaId FWriteIds::RemapStruct(FStructId OldId) const
 static TArray<FMemberType> GetMemberTypes(const FBuiltStructSchema& Struct)
 {
 	TArray<FMemberType> Out;
-	Out.Reserve(Struct.MemberSchemas.Num());
-	for (const FMemberSchema* Schema : Struct.MemberSchemas)
+	Out.Reserve(Struct.MemberDeclarations.Num());
+	for (const FMemberDeclaration* Member : Struct.MemberDeclarations)
 	{
-		Out.Add(Schema->Type);
+		Out.Add(Member->Type);
 	}
 	return Out;
 }
@@ -318,26 +318,26 @@ static TArray<FMemberType> GetMemberTypes(const FBuiltStructSchema& Struct)
 static TArray<FMemberType> GetInnerRangeTypes(const FBuiltStructSchema& Struct)
 {
 	TArray<FMemberType> Out;
-	for (const FMemberSchema* Schema : Struct.MemberSchemas)
+	for (const FMemberDeclaration* Member : Struct.MemberDeclarations)
 	{
-		Out.Append(Schema->GetInnerRangeTypes());
+		Out.Append(Member->GetInnerRangeTypes());
 	}
 	return Out;
 }
 
-static FOptionalSchemaId GetStaticInnerSchema(const FMemberSchema& Schema, const FWriteIds& NewIds)
+static FOptionalSchemaId GetStaticInnerSchema(const FMemberDeclaration& Member, const FWriteIds& NewIds)
 {
-	if (FOptionalInnerId InnerSchema = Schema.InnerSchema)
+	if (FOptionalInnerId InnermostId = Member.InnermostId)
 	{
-		FMemberType InnermostType = Schema.GetInnermostType();
+		FMemberType InnermostType = Member.GetInnermostType();
 		check(IsStructOrEnum(InnermostType));
 		if (InnermostType.IsLeaf())
 		{
-			return { NewIds.RemapEnum(InnerSchema.Get().AsEnum()) };
+			return { NewIds.RemapEnum(InnermostId.Get().AsEnum()) };
 		}
 		else if (!InnermostType.AsStruct().IsDynamic)
 		{
-			return { NewIds.RemapStruct(InnerSchema.Get().AsStructBindId()) };
+			return { NewIds.RemapStruct(InnermostId.Get().AsStructBindId()) };
 		}
 	}
 	return {};
@@ -351,9 +351,9 @@ static TArray<FSchemaId> GetInnerSchemas(const FBuiltStructSchema& Struct, const
 		Out.Add(NewIds.RemapStruct(FBindId(Struct.Super.Get())));
 	}
 
-	for (const FMemberSchema* Schema : Struct.MemberSchemas)
+	for (const FMemberDeclaration* Member : Struct.MemberDeclarations)
 	{
-		if (FOptionalSchemaId InnerSchema = GetStaticInnerSchema(*Schema, NewIds))
+		if (FOptionalSchemaId InnerSchema = GetStaticInnerSchema(*Member, NewIds))
 		{
 			Out.Add(InnerSchema.Get());
 		}
@@ -372,7 +372,7 @@ static TArray<IdType> RemapIds(const FWriteIds& NewIds, const TArray<IdType>& Na
 	return Out;
 }
 
-static ESuper GetInheritance(FOptionalStructId Super, TConstArrayView<const FMemberSchema*> Members)
+static ESuper GetInheritance(FOptionalStructId Super, TConstArrayView<const FMemberDeclaration*> Members)
 {
 	if (Super)
 	{
@@ -381,7 +381,7 @@ static ESuper GetInheritance(FOptionalStructId Super, TConstArrayView<const FMem
 			return ESuper::Unused;
 		}
 
-		if (Super != ToOptionalStruct(Members[0]->InnerSchema))
+		if (Super != ToOptionalStruct(Members[0]->InnermostId))
 		{
 			return ESuper::Used;
 		}
@@ -395,7 +395,7 @@ static ESuper GetInheritance(FOptionalStructId Super, TConstArrayView<const FMem
 
 static void WriteSchema(TArray64<uint8>& Out, const FBuiltStructSchema& Struct, const FWriteIds& NewIds)
 {
-	ESuper Inheritance = GetInheritance(Struct.Super, Struct.MemberSchemas);
+	ESuper Inheritance = GetInheritance(Struct.Super, Struct.MemberDeclarations);
 	TArray<FMemberType> MemberTypes = GetMemberTypes(Struct);
 	TArray<FMemberType> InnerRangeTypes = GetInnerRangeTypes(Struct);
 	TArray<FMemberId> MemberNames = NewIds.HasStableNames() ? RemapIds(NewIds, Struct.MemberNames) : Struct.MemberNames;
@@ -642,9 +642,9 @@ public:
 		FStructSchemaId WriteId = NewIds.RemapStruct(FBindId(BuiltId));
 		const FBuiltStructSchema& Schema = Schemas.Structs[WriteId.Idx];
 		const TArray<FMemberId>& Order = Schema.MemberNames;
-		const int32 NumSuper = Schema.MemberSchemas.Num() - Schema.MemberNames.Num();
-		check(NumSuper == 0 || NumSuper == 1 && IsSuper(Schema.MemberSchemas[0]->Type));
-		check(Struct.NumMembers <= Schema.MemberSchemas.Num());
+		const int32 NumSuper = Schema.MemberDeclarations.Num() - Schema.MemberNames.Num();
+		check(NumSuper == 0 || NumSuper == 1 && IsSuper(Schema.MemberDeclarations[0]->Type));
+		check(Struct.NumMembers <= Schema.MemberDeclarations.Num());
 
 		int32 Idx = 0;
 		if (Schema.bDense)
@@ -656,7 +656,7 @@ public:
 					Order.Contains(Member.Name) ? TEXT("appeared before missing member") : TEXT("is undeclared"),
 					Order.Contains(Member.Name) ? *Debug.Print(Order[Idx]) : TEXT(""));
 
-				WriteMember(Schema.MemberSchemas[Idx]->GetInnermostType(), Member.Schema, Member.Value);
+				WriteMember(Schema.MemberDeclarations[Idx]->GetInnermostType(), Member.Declaration, Member.Value);
 				++Idx;
 			}
 		}
@@ -673,11 +673,11 @@ public:
 					Bits.WriteBit(bSkip);
 				}
 
-				WriteMember(Schema.MemberSchemas[Idx - 1]->GetInnermostType(), Member.Schema, Member.Value);
+				WriteMember(Schema.MemberDeclarations[Idx - 1]->GetInnermostType(), Member.Declaration, Member.Value);
 			}
 
 			// Skip remaining missing members
-			for (int32 Num = Schema.MemberSchemas.Num(); Idx < Num; ++Idx)
+			for (int32 Num = Schema.MemberDeclarations.Num(); Idx < Num; ++Idx)
 			{
 				Bits.WriteBit(true);
 			}
@@ -698,19 +698,19 @@ private:
 
 	// Tricky! InnermostType comes from FBuiltStructSchema and it's IsDynamic is decided during noting.
 	// Schema.GetInnermostType() IsDynamic is false, it's from immutable FBuiltMember built before noting.
-	void WriteMember(FMemberType InnermostType, const FMemberSchema& Schema, const FBuiltValue& Value)
+	void WriteMember(FMemberType InnermostType, const FMemberDeclaration& Member, const FBuiltValue& Value)
 	{
 		if (InnermostType.IsStruct() && InnermostType.AsStruct().IsDynamic)
 		{
-			FSchemaId WriteId = NewIds.RemapStruct(FBindId(Schema.InnerSchema.Get().AsStruct()));
+			FSchemaId WriteId = NewIds.RemapStruct(FBindId(Member.InnermostId.Get().AsStruct()));
 			Bytes.Append(reinterpret_cast<uint8*>(&WriteId.Idx), sizeof(WriteId.Idx));
 		}
 
-		switch (Schema.Type.GetKind())
+		switch (Member.Type.GetKind())
 		{
-		case EMemberKind::Leaf:		WriteLeaf(Schema.Type.AsLeaf(), Value.Leaf); break;
-		case EMemberKind::Range:	WriteRange(Schema.Type.AsRange().MaxSize, Schema.GetInnerRangeTypes(), Schema.InnerSchema, Value.Range); break;
-		case EMemberKind::Struct:	WriteStruct(Schema.Type.AsStruct(), Schema.InnerSchema.Get().AsStruct(), *Value.Struct); break;
+		case EMemberKind::Leaf:		WriteLeaf(Member.Type.AsLeaf(), Value.Leaf); break;
+		case EMemberKind::Range:	WriteRange(Member.Type.AsRange().MaxSize, Member.GetInnerRangeTypes(), Member.InnermostId, Value.Range); break;
+		case EMemberKind::Struct:	WriteStruct(Member.Type.AsStruct(), Member.InnermostId.Get().AsStruct(), *Value.Struct); break;
 		}
 	}
 

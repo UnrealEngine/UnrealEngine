@@ -46,8 +46,8 @@ struct TStructSerializer : FSplitStructId
 
 	FTypedValue SaveMember(const T& Value, const FSaveContext& Ctx) const
 	{
-		FMemberSchema Schema = { DefaultStructType, DefaultStructType, 0, FInnerId(BindId), nullptr};
-		return { Schema, {.Struct = SaveItem(Value, Ctx)} };
+		FMemberDeclaration Member = { DefaultStructType, DefaultStructType, 0, FInnerId(BindId), nullptr};
+		return { Member, {.Struct = SaveItem(Value, Ctx)} };
 	}
 
 	void LoadMember(T& Dst, /* in-out */ FMemberLoader& Src) const
@@ -83,7 +83,7 @@ struct TStructSerializer : FSplitStructId
 		return SaveStruct(&Value, BindId, Ctx);
 	}
 
-	FMemberSchema MakeMemberRangeSchema(ESizeType MaxSize) const
+	FMemberDeclaration MakeRangeDeclaration(ESizeType MaxSize) const
 	{
 		return { FMemberType(MaxSize), DefaultStructType, 1, FInnerId(BindId), nullptr };
 	}
@@ -196,7 +196,7 @@ public:
 
 	FTypedValue	SaveMember(const T& Value, const FSaveContext& Ctx) const
 	{
-		return { MakeMemberSchema(), {.Range = SaveItem(Value, Ctx)} };
+		return { MakeDeclaration(), {.Range = SaveItem(Value, Ctx)} };
 	}
 
 	template<typename ContextType>
@@ -240,7 +240,7 @@ public:
 		return Track(bDiff, Ctx, BindTypes[0].Value, Name, MakeDiffMetadata(), &A, &B);
 	}
 		
-	FMemberSchema MakeMemberSchema() const
+	FMemberDeclaration MakeDeclaration() const
 	{
 		return { Types[0], Types[1], NumRanges, InnermostId, NumRanges > 1 ? Types + 1 : nullptr };
 	}
@@ -254,7 +254,7 @@ public:
 
 	using BuiltItemType = FBuiltRange*;
 
-	FMemberSchema MakeMemberRangeSchema(ESizeType MaxSize) const
+	FMemberDeclaration MakeRangeDeclaration(ESizeType MaxSize) const
 	{
 		return { FMemberType(MaxSize), Types[0], NumTypes, InnermostId, Types };
 	}
@@ -330,7 +330,7 @@ struct TArithmeticSerializer : TLeafSerializer<T>
 
 	////////// TRangeSaver API //////////
 
-	FMemberSchema MakeMemberRangeSchema(ESizeType MaxSize) const
+	FMemberDeclaration MakeRangeDeclaration(ESizeType MaxSize) const
 	{
 		return { FMemberType(MaxSize), MemberType, 1, NoId, nullptr };
 	}
@@ -368,7 +368,7 @@ struct TEnumSerializer : TLeafSerializer<T>
 
 	////////// TRangeSaver API //////////
 
-	FMemberSchema MakeMemberRangeSchema(ESizeType MaxSize) const
+	FMemberDeclaration MakeRangeDeclaration(ESizeType MaxSize) const
 	{
 		return { FMemberType(MaxSize), MemberType, 1, FInnerId(Id), nullptr };
 	}
@@ -420,12 +420,12 @@ protected:
 		It += sizeof(Item);
 	}
 
-	[[nodiscard]] FTypedRange Finalize(FMemberSchema RangeSchema)
+	[[nodiscard]] FTypedRange Finalize(FMemberDeclaration RangeMember)
 	{
 #if DO_CHECK
 		check(It == End);
 #endif
-		return { RangeSchema, Range };
+		return { RangeMember, Range };
 	}
 
 	FBuiltRange*				Range;
@@ -457,7 +457,7 @@ public:
 
 	[[nodiscard]] FTypedRange Finalize(ESizeType MaxSize)
 	{
-		return FRangeSaverBase::Finalize(Schema.MakeMemberRangeSchema(MaxSize));
+		return FRangeSaverBase::Finalize(Schema.MakeRangeDeclaration(MaxSize));
 	}
 
 private:	
@@ -498,7 +498,7 @@ UE_API void							SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId 
 
 //////////////////////////////////////////////////////////////////////////
 
-[[nodiscard]] UE_API FMemberSchema	CreateRangeSchema(FScratchAllocator& Scratch, FRangeMemberBinding Member);
+[[nodiscard]] UE_API FMemberDeclaration	CreateRangeDeclaration(FScratchAllocator& Scratch, FRangeMemberBinding Member);
 
 } // namespace UE::Ness
 

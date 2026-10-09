@@ -2,7 +2,7 @@
 
 #include "NessVisitSchema.h"
 #include "NessInternalFormat.h"
-#include "NessInternalRead.h" // TODO: only for GrabInnerRangeTypes, should be moved to a slim util header
+#include "NessInternalMemberUtil.h"
 
 namespace UE::Ness
 {
@@ -53,11 +53,11 @@ FOptionalStructSchemaHandle FSchemaVisitor::GetDeclSuper() const
 	return { NoId, Batch };
 }
 
-FAnyMemberSchema FSchemaVisitor::GrabMember()
+FMemberSchema FSchemaVisitor::GrabMember()
 {
 	check(HasMore());
 	FMemberType Type = PeekType();
-	FAnyMemberSchema Out{ Type, Batch };
+	FMemberSchema Out{ Type, Batch };
 
 	switch (PeekKind())
 	{

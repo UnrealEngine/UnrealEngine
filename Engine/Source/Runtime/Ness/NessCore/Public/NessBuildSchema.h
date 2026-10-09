@@ -13,18 +13,18 @@
 namespace UE::Ness
 {
 
-struct FMemberSchema;
+struct FMemberDeclaration;
 struct FEnumSchemaBuilder;
 struct FStructSchemaBuilder;
 
 struct FBuiltStructSchema
 {
-	FType							Type;
-	FStructId						Id;
-	FOptionalStructId				Super;
-	bool							bDense = false;
-	TArray<FMemberId>				MemberNames;
-	TArray<const FMemberSchema*>	MemberSchemas;
+	FType								Type;
+	FStructId							Id;
+	FOptionalStructId					Super;
+	bool								bDense = false;
+	TArray<FMemberId>					MemberNames;
+	TArray<const FMemberDeclaration*>	MemberDeclarations;
 };
 
 struct FBuiltEnumSchema

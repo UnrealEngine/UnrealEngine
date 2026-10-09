@@ -148,7 +148,7 @@ void FInstancedStructContainerBinding::Save(FMemberBuilder& Dst, const FInstance
 	const FRangeBinding ItemRangeBinding(*this, RangeSizeOf(SizeType{}));
 	const FMemberBindType ItemInnermost(DefaultStructBindType);
 	FRangeMemberBinding ItemMember = { &ItemInnermost, &ItemRangeBinding, 1, FInnerId(GUE.Structs.InstancedStructContainerItem), 0 };
-	Dst.AddRange(MemberIds[1], { CreateRangeSchema(Ctx.Scratch, ItemMember), SaveRange(&Src, ItemMember, Ctx) });
+	Dst.AddRange(MemberIds[1], { CreateRangeDeclaration(Ctx.Scratch, ItemMember), SaveRange(&Src, ItemMember, Ctx) });
 }
 
 void FInstancedStructContainerBinding::Load(FInstancedStructContainer& Dst, FStructLoadView Src, ECustomLoadMethod Method) const

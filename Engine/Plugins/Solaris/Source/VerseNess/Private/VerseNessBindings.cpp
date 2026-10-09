@@ -216,8 +216,8 @@ static FTypedRange SaveArrayElements(const FRuntimeTypeArray& Type, const void* 
 	const FScriptArray* Array = static_cast<const FScriptArray*>(Data);
 	const int32 Num = Array->Num();
 
-	const FMemberSchema RangeSchema = MakeStructRangeSchema(DefaultRangeMax, ElementId);
-	FTypedRange Out{ RangeSchema, nullptr };
+	const FMemberDeclaration RangeMember = MakeStructRangeDeclaration(DefaultRangeMax, ElementId);
+	FTypedRange Out{ RangeMember, nullptr };
 	if (Num)
 	{
 		FStructRangeSaver Saver(Ctx.Scratch, static_cast<uint64>(Num));
@@ -226,7 +226,7 @@ static FTypedRange SaveArrayElements(const FRuntimeTypeArray& Type, const void* 
 		{
 			Saver.AddItem(SaveValuePayload(ElementType, ElementData + Idx * ElementSize, WrapperIds, Ctx).Struct);
 		}
-		Out = Saver.Finalize(RangeSchema);
+		Out = Saver.Finalize(RangeMember);
 	}
 	return Out;
 }
@@ -237,8 +237,8 @@ static FTypedRange SaveMapPairs(const FRuntimeTypeMap& Type, const void* Data, c
 	const FScriptMapLayout Layout = MakeMapLayout(Type);
 	const FScriptMap* Map = static_cast<const FScriptMap*>(Data);
 
-	const FMemberSchema RangeSchema = MakeStructRangeSchema(DefaultRangeMax, FBindId(WrapperIds.MapPair));
-	FTypedRange Out{ RangeSchema, nullptr };
+	const FMemberDeclaration RangeMember = MakeStructRangeDeclaration(DefaultRangeMax, FBindId(WrapperIds.MapPair));
+	FTypedRange Out{ RangeMember, nullptr };
 	if (const int32 Num = Map->Num())
 	{
 		const FStructDeclaration& PairDeclaration = GetWrapperDeclaration(WrapperIds.MapPair);
@@ -256,7 +256,7 @@ static FTypedRange SaveMapPairs(const FRuntimeTypeMap& Type, const void* Data, c
 				Saver.AddItem(Pair.BuildAndReset(Ctx.Scratch, PairDeclaration, GUE.Debug));
 			}
 		}
-		Out = Saver.Finalize(RangeSchema);
+		Out = Saver.Finalize(RangeMember);
 	}
 	return Out;
 }

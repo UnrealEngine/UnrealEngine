@@ -56,7 +56,7 @@ static FTypedRange SaveNames(TConstArrayView<FName> Names, const FSaveContext& C
 	{
 		Out.AddItem(SaveStruct(&Name, Id, Ctx));
 	}
-	return Out.Finalize(MakeStructRangeSchema(DefaultRangeMax, Id));
+	return Out.Finalize(MakeStructRangeDeclaration(DefaultRangeMax, Id));
 }
 
 static void LoadNames(TArray<FName>& Dst, FStructRangeLoadView Src)
@@ -151,7 +151,7 @@ static void LoadUnicastDelegate(FUnicastScriptDelegate& Dst, FStructLoadView Src
 static FTypedRange SaveInvocations(const FMulticastInvocationList& In, const FSaveContext& Ctx)
 {
 	FBindId ItemId = GUE.Structs.Delegate;
-	FMemberSchema Schema = MakeStructRangeSchema(DefaultRangeMax, ItemId);
+	FMemberDeclaration Member = MakeStructRangeDeclaration(DefaultRangeMax, ItemId);
 	if (int32 NumTotal = In.Num())
 	{
 		TBitArray<> Keep;
@@ -175,11 +175,11 @@ static FTypedRange SaveInvocations(const FMulticastInvocationList& In, const FSa
 					Dst.AddItem(Tmp.BuildAndReset(Ctx.Scratch, ItemDecl, GUE.Debug));
 				}
 			}
-			return Dst.Finalize(Schema);
+			return Dst.Finalize(Member);
 		}
 	}
 
-	return {Schema, nullptr};
+	return {Member, nullptr};
 }
 
 static FStructDeclarationPtr DeclareMulticastDelegate()
@@ -195,7 +195,7 @@ static void SaveMulticastDelegate(FMemberBuilder& Dst, const FMulticastScriptDel
 
 static void SaveEmptyMulticastDelegate(FMemberBuilder& Dst)
 {
-	Dst.AddRange(GUE.Members.Invocations, { MakeStructRangeSchema(DefaultRangeMax, GUE.Structs.Delegate), nullptr });
+	Dst.AddRange(GUE.Members.Invocations, { MakeStructRangeDeclaration(DefaultRangeMax, GUE.Structs.Delegate), nullptr });
 }
 
 static void LoadInvocations(FMulticastInvocationList& Dst, FStructRangeLoadView Src)

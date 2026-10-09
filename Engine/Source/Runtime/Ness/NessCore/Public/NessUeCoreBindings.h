@@ -812,7 +812,7 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 	{
 		if (Set.IsEmpty())
 		{
-			return { Schema.MakeMemberRangeSchema(MaxSize), nullptr };
+			return { Schema.MakeRangeDeclaration(MaxSize), nullptr };
 		}
 
 		TRangeSaver<ItemType> Items(Ctx, static_cast<uint64>(Set.Num()), Schema);

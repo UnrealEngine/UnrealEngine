@@ -59,7 +59,7 @@ struct FVerseStringWrapperBinding : ICustomBinding
 	void Save(FMemberBuilder& Dst, const FVerseString& Src, const FVerseString*, const FSaveContext& Ctx) const
 	{
 		FBuiltRange* Range = SaveLeafRange(&Src, GetVerseStringLeafBinding(), { ELeafType::Unicode, ELeafWidth::B8 }, Ctx);
-		Dst.AddRange(MemberIds[0], { FMemberSchema{ FMemberType(ESizeType::S32),
+		Dst.AddRange(MemberIds[0], { FMemberDeclaration{ FMemberType(ESizeType::S32),
 													FMemberType(ELeafType::Unicode, ELeafWidth::B8),
 													1, NoId, nullptr }, Range });
 	}

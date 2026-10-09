@@ -2933,7 +2933,7 @@ struct FTargetLooseTypeIterator
 		return Out;
 	}
 
-	FMemberSchema					GrabSchema()
+	FMemberDeclaration					GrabMember()
 	{
 		FNestedMemberType Mid = TypeIt.Grab();
 		FMemberType InnerRangeType = Mid.InnerRangeTypes ? Mid.InnerRangeTypes[0] : Mid.Type;
@@ -3503,9 +3503,9 @@ static bool CompareInnermost(FMemberType Expected, EInnermostKind Actual)
 	return Expected.IsStruct() ? Actual == EInnermostKind::Struct : CompareLeaf(Expected.AsLeaf().Type, Actual);
 }
 
-static void CheckSchema(FMemberSchema Expected, FLooseType Actual)
+static void CheckSchema(FMemberDeclaration Expected, FLooseType Actual)
 {
-	check(Expected.InnerSchema == Actual.InnermostId);
+	check(Expected.InnermostId == Actual.InnermostId);
 	check(Expected.NumInnerRanges == Actual.NumRanges);
 	check(CompareInnermost(Expected.GetInnermostType(), Actual.InnermostType.Kind));
 }
@@ -3543,7 +3543,7 @@ void FBatchRun::FastenMembers(FMemberBuilder& Out, TConstArrayView<FLooseMember>
 	FTargetLooseTypeIterator DeclIt(Declaration, History.Latest);
 	for (FLooseMember Member : Members)
 	{
-		FMemberSchema Declared = DeclIt.GrabSchema();
+		FMemberDeclaration Declared = DeclIt.GrabMember();
 		if (Member)
 		{
 			CheckSchema(Declared, Member.GetType());
@@ -3860,7 +3860,7 @@ FTypedValue	FBatchRun::RebuildValue(FLeafView In) const
 {
 	FOptionalEnumId Enum = In.Enum ? ToOptional(RuntimeIds[In.Enum.Get()]) : NoId;
 	FBuiltMember Out(FMemberId{}, In.Leaf, Enum, GetIntegerValue(In));
-	return {Out.Schema, Out.Value};
+	return {Out.Declaration, Out.Value};
 }
 
 static uint16 CountRanges(FRangeSchema Schema)
@@ -3878,17 +3878,17 @@ static uint16 CountRanges(FRangeSchema Schema)
 FTypedValue	FBatchRun::RebuildValue(FMemberType Type, FRangeView Range) const
 {
 	FRangeSchema InSchema = GetSchema(Range);
-	FMemberSchema OutSchema = { Type, InSchema.ItemType, CountRanges(InSchema), RuntimeIds[InSchema.InnermostSchema], 
+	FMemberDeclaration Member = { Type, InSchema.ItemType, CountRanges(InSchema), RuntimeIds[InSchema.InnermostSchema], 
 								InSchema.ItemType.IsRange() ? InSchema.NestedItemTypes : nullptr };
 	FBuiltRange* OutValue = RebuildRange(Range);
-	return { OutSchema, { .Range = OutValue } };
+	return { Member, { .Range = OutValue } };
 }
 
 FTypedValue FBatchRun::RebuildValue(FStructView Struct) const
 {
 	FDeclId Id = RuntimeIds[Struct.Schema.Id];
-	FMemberSchema Schema = { DefaultStructType, DefaultStructType, 0,  FInnerId(Id), nullptr };
-	return { Schema, { .Struct = RebuildStruct(Struct, Id) } };
+	FMemberDeclaration Member = { DefaultStructType, DefaultStructType, 0,  FInnerId(Id), nullptr };
+	return { Member, { .Struct = RebuildStruct(Struct, Id) } };
 }
 
 FBuiltRange* FBatchRun::RebuildRange(FRangeView Range) const

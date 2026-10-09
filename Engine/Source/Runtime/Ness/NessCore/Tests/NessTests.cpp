@@ -1281,25 +1281,25 @@ TEST_CASE_NAMED(FNessReadWriteTest, "System::Core::Serialization::Ness::ReadWrit
 				U64Range(U64Range(XY)), U32Range(S16Range(S16Range(ZW)))};
 			FDeclId Object = Batch.DeclareStruct("Test", "Object", MemberNames, MemberTypes, EMemberPresence::AllowSparse);
 	
-			FNestedRangeBuilder IntRs(MakeLeafRangeSchema<int32, int32>(), 3);
+			FNestedRangeBuilder IntRs(MakeLeafRangeDeclaration<int32, int32>(), 3);
 			IntRs.Add(BuildLeafRange(Scratch, MakeArrayView({1})));
 			IntRs.Add({});
 			IntRs.Add(BuildLeafRange(Scratch, MakeArrayView({2, 3})));
 
-			FNestedRangeBuilder FloatRs(MakeLeafRangeSchema<float, int64>(), 3);
+			FNestedRangeBuilder FloatRs(MakeLeafRangeDeclaration<float, int64>(), 3);
 			FloatRs.Add(BuildLeafRange(Scratch, TConstArrayView<float, int64>({1.f})));
 			FloatRs.Add({});
 			FloatRs.Add(BuildLeafRange(Scratch, TConstArrayView<float, int64>({2.f, 3.f})));
 
-			FNestedRangeBuilder EnumRs(MakeEnumRangeSchema<EAB, int32>(Enum), 2);
+			FNestedRangeBuilder EnumRs(MakeEnumRangeDeclaration<EAB, int32>(Enum), 2);
 			EnumRs.Add({});
 			EnumRs.Add(BuildEnumRange(Scratch, Enum, MakeArrayView({EAB::A, EAB(0), EAB::B})));
 
-			FNestedRangeBuilder UnusedEnumRs(MakeEnumRangeSchema<EUnused, int32>(UnusedEnum), 2);
+			FNestedRangeBuilder UnusedEnumRs(MakeEnumRangeDeclaration<EUnused, int32>(UnusedEnum), 2);
 			UnusedEnumRs.Add({});
 			UnusedEnumRs.Add(BuildEnumRange(Scratch, UnusedEnum, TConstArrayView<EUnused>()));
 
-			FNestedRangeBuilder UnicodeRs(MakeLeafRangeSchema<char8_t, int32>(), 3);
+			FNestedRangeBuilder UnicodeRs(MakeLeafRangeDeclaration<char8_t, int32>(), 3);
 			UnicodeRs.Add(BuildLeafRange(Scratch, MakeArrayView(u8"Hello")));
 			UnicodeRs.Add({});
 			UnicodeRs.Add(BuildLeafRange(Scratch, MakeArrayView(u8"World!")));
@@ -1309,17 +1309,17 @@ TEST_CASE_NAMED(FNessReadWriteTest, "System::Core::Serialization::Ness::ReadWrit
 			XYs[0].Add(Batch.NameMember("Y"), 2.f);
 			XYs[1].Add(Batch.NameMember("X"), 3.f);
 			XYs[1].Add(Batch.NameMember("Y"), 4.f);
-			FNestedRangeBuilder StructRs(MakeStructRangeSchema(ESizeType::U64, XY), 1);
+			FNestedRangeBuilder StructRs(MakeStructRangeDeclaration(ESizeType::U64, XY), 1);
 			StructRs.Add(XYs.BuildAndReset(Scratch, Batch.Get(XY), Batch.GetDebug()));
 
 			FStructRangeBuilder ZWs(int16(3));
 			ZWs[0].Add(Batch.NameMember("Z"), 1.5f);
 			ZWs[2].Add(Batch.NameMember("Z"), 2.5f);
 			ZWs[2].Add(Batch.NameMember("W"), 3.5f);
-			FMemberSchema ZWRangeSchema = MakeStructRangeSchema(ESizeType::S16, ZW);
-			FNestedRangeBuilder ZWRs(ZWRangeSchema, 1);
+			FMemberDeclaration ZWRangeMember = MakeStructRangeDeclaration(ESizeType::S16, ZW);
+			FNestedRangeBuilder ZWRs(ZWRangeMember, 1);
 			ZWRs.Add(ZWs.BuildAndReset(Scratch, Batch.Get(ZW), Batch.GetDebug()));
-			FNestedRangeBuilder StructRRs(MakeNestedRangeSchema(Scratch, ESizeType::S16, ZWRangeSchema), 1);
+			FNestedRangeBuilder StructRRs(MakeNestedRangeDeclaration(Scratch, ESizeType::S16, ZWRangeMember), 1);
 			StructRRs.Add(ZWRs.BuildAndReset(Scratch, ESizeType::S16));
 
 			FMemberBuilder Members;
@@ -1405,7 +1405,7 @@ TEST_CASE_NAMED(FNessReadWriteTest, "System::Core::Serialization::Ness::ReadWrit
 						
 			const bool True = true;
 			const bool False = false;
-			FNestedRangeBuilder MaybeBs(MakeLeafRangeSchema<bool, bool>(), 1);
+			FNestedRangeBuilder MaybeBs(MakeLeafRangeDeclaration<bool, bool>(), 1);
 			FStructRangeBuilder Structs(10);
 			Structs[5].AddRange(Batch.NameMember("MaybeB"), BuildLeafRange(Scratch, &False, true));
 			Structs[6].AddRange(Batch.NameMember("MaybeB"), BuildLeafRange(Scratch, &True, false));
@@ -1527,7 +1527,7 @@ TEST_CASE_NAMED(FNessReadWriteTest, "System::Core::Serialization::Ness::ReadWrit
 			O1.AddRange(Batch.NameMember("Diff"), BuildStructRange(SA, 12));
 			O1.AddRange(Batch.NameMember("SameEmpty"), BuildStructRange(SA, 13));
 			O1.AddRange(Batch.NameMember("DiffEmpty"), BuildStructRange(SA, 14));
-			FNestedRangeBuilder NestedSA(MakeStructRangeSchema(ESizeType::S32, SA), 1);
+			FNestedRangeBuilder NestedSA(MakeStructRangeDeclaration(ESizeType::S32, SA), 1);
 			NestedSA.Add(BuildStructRange(SA, 100));
 			O1.AddRange(Batch.NameMember("DiffNested"), NestedSA.BuildAndReset(Scratch, ESizeType::S32));
 			
@@ -1537,7 +1537,7 @@ TEST_CASE_NAMED(FNessReadWriteTest, "System::Core::Serialization::Ness::ReadWrit
 			O2.AddRange(Batch.NameMember("SameEmpty"), FStructRangeBuilder(0).BuildAndReset(Scratch, Batch.Get(SA), Batch.GetDebug()));
 			// Ness-TEXT: Handle DiffEmpty in DynamicStructRange Test by printing dynamic type for empty ranges
 			// O2.AddRange(Batch.NameMember("DiffEmpty"), FStructRangeBuilder(0).BuildAndReset(Scratch, Batch.Get(SB), Batch.GetDebug()));
-			FNestedRangeBuilder NestedSB(MakeStructRangeSchema(ESizeType::S32, SB), 1);
+			FNestedRangeBuilder NestedSB(MakeStructRangeDeclaration(ESizeType::S32, SB), 1);
 			NestedSB.Add(BuildStructRange(SB, 200.f));
 			O2.AddRange(Batch.NameMember("DiffNested"), NestedSB.BuildAndReset(Scratch, ESizeType::S32));
 			
