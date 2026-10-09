@@ -699,7 +699,8 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 	const FMaterialShaderMap* ShaderMap = MaterialResource->GetShaderMapForCurrentThread();
 
 	static const TArray<EMaterialShadingModel> AnisoShadingModels = { MSM_DefaultLit, MSM_ClearCoat };
-	const bool bMayUseAnisotropy = MaterialResource->GetShadingModels().HasAnyShadingModel(AnisoShadingModels);
+	const bool bIsSubstrateToon = ShaderMap && MaterialResource->GetShadingModels().HasShadingModel(MSM_Strata) && EnumHasAnyFlags(ShaderMap->GetSubstrateMaterialBsdfFeatures(), ESubstrateBsdfFeature::Toon);
+	const bool bMayUseAnisotropy = MaterialResource->GetShadingModels().HasAnyShadingModel(AnisoShadingModels) || bIsSubstrateToon;
 
 	const EBlendMode BlendMode = (EBlendMode)GetBlendMode();
 	const bool bIsTranslucent = IsTranslucentBlendMode(BlendMode) || bIsSinglePassWaterTranslucent; // We want meshes with water materials to be scheduled for translucent pass on mobile.

@@ -145,6 +145,8 @@ void MainPixelShader(
 		0.0f // Curvature
 		);
 
+	// Note: SubstrateMaterialExportOut already forces Anisotropy to 0 for the legacy shading models that do not support it (see LegacyShadingModelSupportsAnisotropy), using the shading model id of the exported BSDF.
+	// Do not check GetMaterialShadingModel(PixelMaterialInputs) here: Substrate Toon materials compile with the MSM_Strata shading model which is not a legacy shading model.
 	float Anisotropy = clamp(Export.Anisotropy, -1.0f, 1.0f);
 
 	// Similar to CalculateAnisotropyTangent. SUBSTRATE_TODO: merge the code and account for bottom normal.
@@ -164,14 +166,16 @@ void MainPixelShader(
 	float Anisotropy = GetMaterialAnisotropy(PixelMaterialInputs);
 	float3 WorldTangent = MaterialParameters.WorldTangent;
 
-#endif // SUBSTRATE_ENABLED
-
 #if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==0
+	// Case when the material is not using any substrate nodes, but instead the root node with hidden conversion.
+	// When substrate nodes are used, SubstrateMaterialExportOut handles Anisotropy above.
 	if(!LegacyShadingModelSupportsAnisotropy(GetMaterialShadingModel(PixelMaterialInputs)))
 	{
 		Anisotropy = 0.0f;
 	}
 #endif
+
+#endif // SUBSTRATE_ENABLED
 
 	GBufferF = EncodeWorldTangentAndAnisotropy(WorldTangent, Anisotropy);
 }
