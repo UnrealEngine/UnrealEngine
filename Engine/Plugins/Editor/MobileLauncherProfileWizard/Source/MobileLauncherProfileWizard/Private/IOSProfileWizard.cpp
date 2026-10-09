@@ -27,39 +27,40 @@ namespace IOSProfileConstants
 	const FString DLCName(TEXT("DLC1.0"));
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 static void SetupIOSAppProfile(ILauncherProfileRef& AppProfile, const FProfileParameters& Params, const FString& ProjectPath)
 {
+	// profiles created by AddNewProfile always have a first BuildCookRun (created by SetDefaults)
+	ILauncherProfileBuildCookRunRef BuildCookRun = AppProfile->GetFirstBuildCookRun().ToSharedRef();
+
 	AppProfile->SetProjectSpecified(true);
 	AppProfile->SetProjectPath(ProjectPath);
 
 	AppProfile->SetBuildUAT(true);
 	// App build configuration
-	AppProfile->SetBuildMode(ELauncherProfileBuildModes::Auto);
-	AppProfile->SetBuildConfiguration(Params.BuildConfiguration);
+	BuildCookRun->SetBuildMode(ELauncherProfileBuildModes::Auto);
+	BuildCookRun->SetBuildConfiguration(Params.BuildConfiguration);
 	
 	//// Cooking
-	AppProfile->SetCookMode(ELauncherProfileCookModes::ByTheBook);
-	AppProfile->SetCookConfiguration(Params.BuildConfiguration);
+	BuildCookRun->SetCookMode(ELauncherProfileCookModes::ByTheBook);
+	BuildCookRun->SetCookConfiguration(Params.BuildConfiguration);
 	for (const FString& MapName : Params.AppMaps)
 	{
-		AppProfile->AddCookedMap(MapName);
+		BuildCookRun->AddCookedMap(MapName);
 	}
-	AppProfile->AddCookedPlatform(IOSProfileConstants::AppPlatformName);
+	BuildCookRun->AddCookedPlatform(IOSProfileConstants::AppPlatformName);
 
 	// Release settings
-	AppProfile->SetCreateReleaseVersion(true);
-	AppProfile->SetCreateReleaseVersionName(IOSProfileConstants::AppReleaseName);
-	AppProfile->SetIncrementalCooking(false);
-	AppProfile->SetCompressed(false);
-	AppProfile->SetDeployWithUnrealPak(true);
+	BuildCookRun->SetCreateReleaseVersion(true);
+	BuildCookRun->SetCreateReleaseVersionName(IOSProfileConstants::AppReleaseName);
+	BuildCookRun->SetIncrementalCooking(false);
+	BuildCookRun->SetCompressed(false);
+	BuildCookRun->SetDeployWithUnrealPak(true);
 
 	// Packaging
-	AppProfile->SetPackagingMode(ELauncherProfilePackagingModes::Locally);
+	BuildCookRun->SetPackagingMode(ELauncherProfilePackagingModes::Locally);
 
 	// Archive
-	AppProfile->SetArchive(true);
+	BuildCookRun->SetArchive(true);
 	{
 		FString AppDir = Params.ArchiveDirectory / TEXT("App/") / IOSProfileConstants::AppReleaseName;
 		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -69,50 +70,53 @@ static void SetupIOSAppProfile(ILauncherProfileRef& AppProfile, const FProfilePa
 			PlatformFile.CreateDirectoryTree(*AppDir);
 		}
 		
-		AppProfile->SetArchiveDirectory(AppDir);
+		BuildCookRun->SetArchiveDirectory(AppDir);
 	}
 	
 	// Deploy
-	AppProfile->SetDeploymentMode(ELauncherProfileDeploymentModes::DoNotDeploy);
+	BuildCookRun->SetDeploymentMode(ELauncherProfileDeploymentModes::DoNotDeploy);
 
 	// Launch
-	AppProfile->SetLaunchMode(ELauncherProfileLaunchModes::DoNotLaunch);
+	BuildCookRun->SetLaunchMode(ELauncherProfileLaunchModes::DoNotLaunch);
 }
 
 static void SetupIOSDLCProfile(ILauncherProfileRef& DLCProfile, const FProfileParameters& Params, const FString& ProjectPath)
 {
+	// profiles created by AddNewProfile always have a first BuildCookRun (created by SetDefaults)
+	ILauncherProfileBuildCookRunRef BuildCookRun = DLCProfile->GetFirstBuildCookRun().ToSharedRef();
+
 	DLCProfile->SetProjectSpecified(true);
 	DLCProfile->SetProjectPath(ProjectPath);
 
 	DLCProfile->SetBuildUAT(true);
 	// App build configuration
-	DLCProfile->SetBuildMode(ELauncherProfileBuildModes::DoNotBuild);
-	DLCProfile->SetBuildConfiguration(Params.BuildConfiguration);
+	BuildCookRun->SetBuildMode(ELauncherProfileBuildModes::DoNotBuild);
+	BuildCookRun->SetBuildConfiguration(Params.BuildConfiguration);
 	
 	//// Cooking
-	DLCProfile->SetCookMode(ELauncherProfileCookModes::ByTheBook);
-	DLCProfile->SetCookConfiguration(Params.BuildConfiguration);
+	BuildCookRun->SetCookMode(ELauncherProfileCookModes::ByTheBook);
+	BuildCookRun->SetCookConfiguration(Params.BuildConfiguration);
 	for (const FString& MapName : Params.DLCMaps)
 	{
-		DLCProfile->AddCookedMap(MapName);
+		BuildCookRun->AddCookedMap(MapName);
 	}
 	
-	DLCProfile->AddCookedPlatform(IOSProfileConstants::AppPlatformName);
+	BuildCookRun->AddCookedPlatform(IOSProfileConstants::AppPlatformName);
 	
 	// Release settings
-	DLCProfile->SetCreateReleaseVersion(false);
-	DLCProfile->SetBasedOnReleaseVersionName(IOSProfileConstants::AppReleaseName);
-	DLCProfile->SetCreateDLC(true);
-	DLCProfile->SetDLCName(IOSProfileConstants::DLCName);
-	DLCProfile->SetDLCIncludeEngineContent(true);
+	BuildCookRun->SetCreateReleaseVersion(false);
+	BuildCookRun->SetBasedOnReleaseVersionName(IOSProfileConstants::AppReleaseName);
+	BuildCookRun->SetCreateDLC(true);
+	BuildCookRun->SetDLCName(IOSProfileConstants::DLCName);
+	BuildCookRun->SetDLCIncludeEngineContent(true);
 		
-	DLCProfile->SetIncrementalCooking(false);
-	DLCProfile->SetCompressed(false);
-	DLCProfile->SetDeployWithUnrealPak(true);
+	BuildCookRun->SetIncrementalCooking(false);
+	BuildCookRun->SetCompressed(false);
+	BuildCookRun->SetDeployWithUnrealPak(true);
 
 	// HTTP chunk data
-	DLCProfile->SetGenerateHttpChunkData(true);
-	DLCProfile->SetHttpChunkDataReleaseName(IOSProfileConstants::DLCName);
+	BuildCookRun->SetGenerateHttpChunkData(true);
+	BuildCookRun->SetHttpChunkDataReleaseName(IOSProfileConstants::DLCName);
 	{
 		FString CloudDir = Params.ArchiveDirectory / TEXT("HTTPchunks/") / IOSProfileConstants::DLCName;
 		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -122,17 +126,17 @@ static void SetupIOSDLCProfile(ILauncherProfileRef& DLCProfile, const FProfilePa
 			PlatformFile.CreateDirectoryTree(*CloudDir);
 		}
 		
-		DLCProfile->SetHttpChunkDataDirectory(CloudDir);
+		BuildCookRun->SetHttpChunkDataDirectory(CloudDir);
 	}
 
 	// Packaging
-	DLCProfile->SetPackagingMode(ELauncherProfilePackagingModes::DoNotPackage);
+	BuildCookRun->SetPackagingMode(ELauncherProfilePackagingModes::DoNotPackage);
 	
 	// Deploy
-	DLCProfile->SetDeploymentMode(ELauncherProfileDeploymentModes::DoNotDeploy);
+	BuildCookRun->SetDeploymentMode(ELauncherProfileDeploymentModes::DoNotDeploy);
 
 	// Launch
-	DLCProfile->SetLaunchMode(ELauncherProfileLaunchModes::DoNotLaunch);
+	BuildCookRun->SetLaunchMode(ELauncherProfileLaunchModes::DoNotLaunch);
 }
 
 static void CreateIOSProfiles(const FProfileParameters& Params, FString ProjectPath, ILauncherProfileManagerRef ProfileManager)
@@ -172,8 +176,6 @@ static void CreateIOSProfiles(const FProfileParameters& Params, FString ProjectP
 	ProfileManager->ChangeProfileName(DLCProfile, DLCProfileNameUnique);
 	ProfileManager->SaveJSONProfile(DLCProfile);
 }
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FIOSProfileWizard::HandleCreateLauncherProfile(const ILauncherProfileManagerRef& ProfileManager)
 {

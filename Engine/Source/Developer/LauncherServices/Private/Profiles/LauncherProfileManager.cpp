@@ -266,31 +266,6 @@ ILauncherProfilePtr FLauncherProfileManager::GetProfile( const FGuid& ProfileId 
 }
 
 
-ILauncherProfilePtr FLauncherProfileManager::LoadProfile( FArchive& Archive )
-{
-	TSharedRef<FLauncherProfile> Profile = MakeShared<FLauncherProfile>(AsShared());
-	Profile->SetDefaults();
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (Profile->Serialize(Archive))
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	{
-		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Profile->GetBuildCookRunCommands())
-		{
-			ILauncherDeviceGroupPtr DeviceGroup = BuildCookRun->GetDeployedDeviceGroup();
-			if (!DeviceGroup.IsValid())
-			{
-				DeviceGroup = AddNewDeviceGroup();	
-			}
-			BuildCookRun->SetDeployedDeviceGroup(DeviceGroup);
-		}
-
-		return Profile;
-	}
-
-	return nullptr;
-}
-
 ILauncherProfilePtr FLauncherProfileManager::LoadJSONProfile(FString ProfileFile)
 {
 	FString FileContents;
@@ -374,28 +349,6 @@ void FLauncherProfileManager::RemoveProfile( const ILauncherProfileRef& Profile 
 			ProfileRemovedDelegate.Broadcast(Profile);
 		}
 	}
-}
-
-
-bool FLauncherProfileManager::SaveProfile(const ILauncherProfileRef& Profile)
-{
-	if (Profile->GetId().IsValid())
-	{
-		FString ProfileFileName = Profile->GetFilePath();
-		FArchive* ProfileFileWriter = IFileManager::Get().CreateFileWriter(*ProfileFileName);
-
-		if (ProfileFileWriter != nullptr)
-		{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			Profile->Serialize(*ProfileFileWriter);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-			delete ProfileFileWriter;
-
-			return true;
-		}
-	}
-	return false;
 }
 
 
@@ -512,12 +465,6 @@ void FLauncherProfileManager::SetBuildTarget( const FString& InBuildTarget )
 	}
 }
 
-const TArray<FString> FLauncherProfileManager::GetAllExplicitBuildTargetNames() const
-{
-	return FGameProjectHelper::GetExplicitBuildTargetsForProject(ProjectPath);
-}
-
-
 void FLauncherProfileManager::LoadDeviceGroups( )
 {
 	if (GConfig != nullptr)
@@ -547,66 +494,6 @@ void FLauncherProfileManager::LoadDeviceGroups( )
 void FLauncherProfileManager::LoadProfiles( )
 {
 	TArray<FString> ProfileFileNames;
-
-	//load and move legacy profiles
-	{
-		IFileManager::Get().FindFilesRecursive(ProfileFileNames, *GetLegacyProfileFolder(), TEXT("*.ulp"), true, false);
-		for (TArray<FString>::TConstIterator It(ProfileFileNames); It; ++It)
-		{
-			FString ProfileFilePath = *It;
-			FArchive* ProfileFileReader = IFileManager::Get().CreateFileReader(*ProfileFilePath);
-
-			if (ProfileFileReader != nullptr)
-			{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				ILauncherProfilePtr LoadedProfile = LoadProfile(*ProfileFileReader);
-				delete ProfileFileReader;
-
-				//re-save profile to new location
-				if (LoadedProfile.IsValid())
-				{
-					SaveProfile(LoadedProfile.ToSharedRef());
-				}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-				//delete legacy profile.
-				IFileManager::Get().Delete(*ProfileFilePath);				
-			}
-		}
-	}
-
-	// 0 = normal, 1 = NotForLicensees
-	for (int32 Pass = 0; Pass < 2; Pass++)
-	{
-		//load and re-save legacy profiles
-		IFileManager::Get().FindFilesRecursive(ProfileFileNames, *FLauncherProfile::GetProfileFolder(Pass == 1), TEXT("*.ulp"), true, false);
-		for (TArray<FString>::TConstIterator It(ProfileFileNames); It; ++It)
-		{
-			FString ProfileFilePath = *It;
-			FArchive* ProfileFileReader = IFileManager::Get().CreateFileReader(*ProfileFilePath);
-
-			if (ProfileFileReader != nullptr)
-			{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				ILauncherProfilePtr LoadedProfile = LoadProfile(*ProfileFileReader);
-				delete ProfileFileReader;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-				//re-save profile to the new format
-				if (LoadedProfile.IsValid())
-				{
-					if (Pass == 1)
-					{
-						LoadedProfile->SetNotForLicensees();
-					}
-					SaveJSONProfile(LoadedProfile.ToSharedRef());
-				}
-
-				//delete legacy profile.
-				IFileManager::Get().Delete(*ProfileFilePath);
-			}
-		}
-	}
 
 	// 0 = normal, 1 = NotForLicensees
 	for (int32 Pass = 0; Pass < 2; Pass++)

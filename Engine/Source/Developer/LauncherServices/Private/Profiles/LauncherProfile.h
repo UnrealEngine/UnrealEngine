@@ -30,7 +30,7 @@ class Error;
 
 enum ESimpleLauncherVersion
 {
-	LAUNCHERSERVICES_SIMPLEPROFILEVERSION=1,
+	//LAUNCHERSERVICES_SIMPLEPROFILEVERSION=1,
 	LAUNCHERSERVICES_SIMPLEFILEFORMATCHANGE = 2,
 };
 
@@ -91,27 +91,6 @@ public:
 	virtual void SetCookMode(ELauncherProfileCookModes::Type InMode) override
 	{
 		CookMode = InMode;
-	}
-
-	UE_DEPRECATED(5.8, "this will be removed. there is no alternative implementation : ILauncherSimpleProfile is designed to be transient")
-	virtual bool Serialize(FArchive& Archive) override
-	{
-		int32 Version = LAUNCHERSERVICES_SIMPLEPROFILEVERSION;
-
-		Archive << Version;
-
-		if (Version != LAUNCHERSERVICES_SIMPLEPROFILEVERSION)
-		{
-			return false;
-		}
-
-		// IMPORTANT: make sure to bump LAUNCHERSERVICES_SIMPLEPROFILEVERSION when modifying this!
-		Archive << DeviceName
-			<< Variant
-			<< BuildConfiguration
-			<< CookMode;
-
-		return true;
 	}
 
 	virtual void Save(TJsonWriter<>& Writer) override
@@ -243,284 +222,8 @@ public:
 		TMap<FString,FText> CustomWarnings;
 	};
 
-
-
 	//~ Begin ILauncherProfile Interface
 
-	virtual void AddCookedCulture( const FString& CultureName ) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->AddCookedCulture(CultureName);
-	}
-
-	virtual void AddCookedMap( const FString& MapName ) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->AddCookedMap(MapName);
-	}
-
-	virtual void AddCookedPlatform( const FString& PlatformName ) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->AddCookedPlatform(PlatformName);
-		RefreshValidBuildTargets();
-		Validate();
-	}
-
-	virtual void SetDefaultDeployPlatform(const FName PlatformName) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->SetDefaultDeployPlatform(PlatformName);
-	}
-
-	virtual void ClearCookedCultures( ) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->ClearCookedCultures();
-	}
-
-	virtual void ClearCookedMaps( ) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->ClearCookedMaps();
-	}
-
-	virtual void ClearCookedPlatforms( ) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->ClearCookedPlatforms();
-		RefreshValidBuildTargets();
-		Validate();
-	}
-
-	virtual ILauncherProfileLaunchRolePtr CreateLaunchRole( ) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->CreateLaunchRole();
-	}
-
-	virtual EBuildConfiguration GetBuildConfiguration( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetBuildConfiguration();;
-	}
-
-	virtual bool HasBuildTargetSpecified() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->HasBuildTargetSpecified();
-	}
-
-	virtual FString GetBuildTarget() const override
-	{
-		if (HasBuildTargetSpecified())
-		{
-			check(FirstBuildCookRun.IsValid());
-			TArray<FString> BuildTargets = FirstBuildCookRun->GetBuildTargets();
-			UE_CLOGF(BuildTargets.Num() > 0, LogTemp, Warning, "GetBuildTargets is only returning the first build target - legacy project launcher?");
-
-			return (BuildTargets.Num() > 0) ? BuildTargets[0] : FString();
-		}
-		else
-		{
-			return LauncherProfileManager->GetBuildTarget();
-		}
-	}
-
-	virtual EBuildConfiguration GetCookConfiguration( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetCookConfiguration();
-	}
-
-	virtual ELauncherProfileCookModes::Type GetCookMode( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetCookMode();
-	}
-
-	virtual const FString& GetCookOptions( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetCookOptions();
-	}
-
-	virtual const TArray<FString>& GetCookedCultures( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetCookedCultures();
-	}
-
-	virtual const bool GetSkipCookingEditorContent() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetSkipCookingEditorContent();
-	}
-
-	virtual const TArray<FString>& GetCookedMaps( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetCookedMaps();
-	}
-
-	virtual const TArray<FString>& GetCookedPlatforms( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetCookedPlatforms();
-	}
-
-	virtual const ILauncherProfileLaunchRoleRef& GetDefaultLaunchRole( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetDefaultLaunchRole();
-	}
-
-	virtual ILauncherDeviceGroupPtr GetDeployedDeviceGroup( ) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetDeployedDeviceGroup();
-	}
-
-	virtual const FName GetDefaultDeployPlatform() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetDefaultDeployPlatform();
-	}
-
-	virtual bool IsGeneratingPatch() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsGeneratingPatch();
-	}
-
-	virtual bool ShouldAddPatchLevel() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->ShouldAddPatchLevel();
-	}
-
-	virtual bool ShouldStageBaseReleasePaks() const override
-	{
-		return StageBaseReleasePaks;
-	}
-
-	virtual bool IsCreatingDLC() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsCreatingDLC();
-	}
-	virtual void SetCreateDLC(bool InBuildDLC) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->SetCreateDLC(InBuildDLC);
-	}
-
-	virtual FString GetDLCName() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetDLCName();
-	}
-	virtual void SetDLCName(const FString& InDLCName) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->SetDLCName(InDLCName);
-	}
-
-	virtual bool IsDLCIncludingEngineContent() const
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsDLCIncludingEngineContent();
-	}
-	virtual void SetDLCIncludeEngineContent(bool InDLCIncludeEngineContent)
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->SetDLCIncludeEngineContent(InDLCIncludeEngineContent);
-	}
-
-
-
-	virtual bool IsCreatingReleaseVersion() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsCreatingReleaseVersion();
-	}
-
-	virtual void SetCreateReleaseVersion(bool InCreateReleaseVersion) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->SetCreateReleaseVersion(InCreateReleaseVersion);
-	}
-
-	virtual FString GetCreateReleaseVersionName() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetCreateReleaseVersionName();
-	}
-
-	virtual void SetCreateReleaseVersionName(const FString& InCreateReleaseVersionName) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->SetCreateReleaseVersionName(InCreateReleaseVersionName);
-	}
-
-
-	virtual FString GetBasedOnReleaseVersionName() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetBasedOnReleaseVersionName();
-	}
-
-	virtual void SetBasedOnReleaseVersionName(const FString& InBasedOnReleaseVersionName) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->SetBasedOnReleaseVersionName(InBasedOnReleaseVersionName);
-	}
-
-	virtual FString GetOriginalReleaseVersionName() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetOriginalReleaseVersionName(); 
-	}
-
-	virtual void SetOriginalReleaseVersionName(const FString& InOriginalReleaseVersionName) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->SetOriginalReleaseVersionName(InOriginalReleaseVersionName);
-	}
-
-	virtual FString GetReferenceContainerGlobalFileName() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetReferenceContainerGlobalFileName();
-	}
-	virtual void SetReferenceContainerGlobalFileName(const FString& InReferenceContainerGlobalFileName) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->SetReferenceContainerGlobalFileName(InReferenceContainerGlobalFileName);
-	}
-	virtual FString GetReferenceContainerCryptoKeysFileName() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetReferenceContainerCryptoKeysFileName();
-	}
-	virtual void SetReferenceContainerCryptoKeysFileName(const FString& InReferenceContainerCryptoKeysFileName) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->SetReferenceContainerCryptoKeysFileName(InReferenceContainerCryptoKeysFileName);
-	}
-
-	virtual ELauncherProfileDeploymentModes::Type GetDeploymentMode( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetDeploymentMode();
-	}
-
-    virtual bool GetForceClose() const override
-    {
-		check(FirstBuildCookRun.IsValid());
-        return FirstBuildCookRun->GetForceClose();
-    }
-    
 	virtual FGuid GetId( ) const override
 	{
 		return Id;
@@ -546,24 +249,6 @@ public:
 		return GetProfileFolder(bNotForLicensees) / GetFileName();
 	}
 
-	virtual ELauncherProfileLaunchModes::Type GetLaunchMode( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetLaunchMode();
-	}
-
-	virtual const TArray<ILauncherProfileLaunchRolePtr>& GetLaunchRoles( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetLaunchRoles();
-	}
-
-	virtual const int32 GetLaunchRolesFor( const FString& DeviceId, TArray<ILauncherProfileLaunchRolePtr>& OutRoles ) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetLaunchRolesFor( DeviceId, OutRoles );
-	}
-
 	virtual FString GetName( ) const override
 	{
 		return Name;
@@ -572,30 +257,6 @@ public:
 	virtual FString GetDescription() const override
 	{
 		return Description;
-	}
-
-	virtual ELauncherProfilePackagingModes::Type GetPackagingMode( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetPackagingMode();
-	}
-
-	virtual FString GetPackageDirectory( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetPackageDirectory();
-	}
-
-	virtual bool IsArchiving( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsArchiving();
-	}
-
-	virtual FString GetArchiveDirectory( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetArchiveDirectory();
 	}
 
 	virtual bool HasProjectSpecified() const override
@@ -630,12 +291,6 @@ public:
 		}
 		return LauncherProfileManager->GetProjectPath();
 	}
-
-    virtual uint32 GetTimeout() const override
-    {
-		check(FirstBuildCookRun.IsValid());
-        return FirstBuildCookRun->GetTimeout();
-    }
 
 	virtual bool HasValidationError(ILauncherProfileUATCommandPtr UATCommand) const override
 	{
@@ -744,143 +399,11 @@ public:
 		return ValidationData ? ValidationData->InvalidPlatform : FString();
 	}
 
-	virtual ELauncherProfileBuildModes::Type GetBuildMode() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetBuildMode();
-	}
-
-	virtual bool ShouldBuild() override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->ShouldBuild();
-	}
-
-	virtual bool IsFastIterate() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsFastIterate();
-	}
-	
 	virtual bool IsBuildingUAT() const override
 	{
 		return BuildUAT;
 	}
 
-	virtual FString GetAdditionalCommandLineParameters() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetAdditionalCommandLineParameters();
-	}
-
-	virtual FString GetAdditionalTargetCommandLineParameters( EBuildTargetType BuildTargetType ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetAdditionalTargetCommandLineParameters(BuildTargetType);
-	}
-
-	virtual bool IsCookingIncrementally( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsCookingIncrementally();
-	}
-
-	virtual ELauncherProfileIncrementalCookMode::Type GetIncrementalCookMode() const override
-	{
-		// fixme: worth reading LegacyIterative to honor this value?!
-		return IsCookingIncrementally() ? ELauncherProfileIncrementalCookMode::ModifiedAndDependencies : ELauncherProfileIncrementalCookMode::None;
-	}
-
-
-	virtual bool IsIterateSharedCookedBuild() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsIterateSharedCookedBuild();
-	}
-
-	virtual bool IsCompressed() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsCompressed();
-	}
-
-	virtual bool IsEncryptingIniFiles() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsEncryptingIniFiles();
-	}
-
-	virtual bool IsForDistribution() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsForDistribution();
-	}
-
-	virtual bool IsCookingUnversioned( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsCookingUnversioned();
-	}
-
-	virtual bool IsDeployablePlatform( const FString& PlatformName ) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsDeployablePlatform(PlatformName);
-	}
-
-	virtual bool IsDeployingIncrementally( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsDeployingIncrementally();
-	}
-
-	virtual bool IsFileServerHidden( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsFileServerHidden();
-	}
-
-	virtual bool IsFileServerStreaming( ) const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsFileServerStreaming();
-	}
-
-	virtual bool IsPackingWithUnrealPak( ) const  override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsPackingWithUnrealPak();
-	}
-
-	virtual bool IsIncludingPrerequisites() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsIncludingPrerequisites();
-	}
-
-	virtual bool IsGeneratingChunks() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsGeneratingChunks();
-	}
-
-	virtual bool IsGenerateHttpChunkData() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->IsGenerateHttpChunkData();
-	}
-
-	virtual FString GetHttpChunkDataDirectory() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetHttpChunkDataDirectory();
-	}
-
-	virtual FString GetHttpChunkDataReleaseName() const override
-	{
-		check(FirstBuildCookRun.IsValid());
-		return FirstBuildCookRun->GetHttpChunkDataReleaseName();
-	}
 
 	virtual bool IsValidForLaunch( ) override
 	{
@@ -900,42 +423,6 @@ public:
 		return true;
 	}
 
-	virtual void RemoveCookedCulture( const FString& CultureName ) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->RemoveCookedCulture(CultureName);
-
-		Validate();
-	}
-
-	virtual void RemoveCookedMap( const FString& MapName ) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->RemoveCookedMap(MapName);
-
-		Validate();
-	}
-
-	virtual void RemoveCookedPlatform( const FString& PlatformName ) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->RemoveCookedPlatform(PlatformName);
-
-		RefreshValidBuildTargets();
-		Validate();
-	}
-
-	virtual void RemoveLaunchRole( const ILauncherProfileLaunchRoleRef& Role ) override
-	{
-		check(FirstBuildCookRun.IsValid());
-		FirstBuildCookRun->RemoveLaunchRole(Role);
-
-		Validate();
-	}
-
-	UE_DEPRECATED(5.8, "please use the Json Save/Load API instead")
-	virtual bool Serialize( FArchive& Archive ) override;
-
 	virtual void Save(TJsonWriter<>& Writer) override
 	{
 		int32 Version = LAUNCHERSERVICES_FINAL;
@@ -947,7 +434,6 @@ public:
 		Writer.WriteValue("Description", Description);
 		Writer.WriteValue("ProjectSpecified", ProjectSpecified);
 		Writer.WriteValue("ShareableProjectPath", ShareableProjectPath);
-		Writer.WriteValue("StageBaseReleasePaks", StageBaseReleasePaks); // deprecated in 5.6
 		Writer.WriteValue("CustomStringProperties", CustomStringProperties);
 		Writer.WriteValue("CustomBoolProperties", CustomBoolProperties);
 
@@ -992,12 +478,12 @@ public:
 
 		// client configurations
 		Writer.WriteArrayStart("clientconfig");
-		Writer.WriteValue(LexToString(GetBuildConfiguration()));
+		Writer.WriteValue(LexToString(FirstBuildCookRun->GetBuildConfiguration()));
 		Writer.WriteArrayEnd();
 
 		// server configurations
 		Writer.WriteArrayStart("serverconfig");
-		Writer.WriteValue(LexToString(GetBuildConfiguration()));
+		Writer.WriteValue(LexToString(FirstBuildCookRun->GetBuildConfiguration()));
 		Writer.WriteArrayEnd();
 
 		// platforms
@@ -1034,10 +520,10 @@ public:
 		}
 
 		// game command line
-		FString InitialMap = GetDefaultLaunchRole()->GetInitialMap();
-		if (InitialMap.IsEmpty() && GetCookedMaps().Num() == 1)
+		FString InitialMap = FirstBuildCookRun->GetDefaultLaunchRole()->GetInitialMap();
+		if (InitialMap.IsEmpty() && FirstBuildCookRun->GetCookedMaps().Num() == 1)
 		{
-			InitialMap = GetCookedMaps()[0];
+			InitialMap = FirstBuildCookRun->GetCookedMaps()[0];
 		}
 		Writer.WriteObjectStart("cmdline");
 		Writer.WriteValue("", InitialMap);
@@ -1047,9 +533,9 @@ public:
 		// devices
 		ITargetDeviceServicesModule& DeviceServiceModule = FModuleManager::LoadModuleChecked<ITargetDeviceServicesModule>(TEXT("TargetDeviceServices"));
 		TSharedRef<ITargetDeviceProxyManager> DeviceProxyManager = DeviceServiceModule.GetDeviceProxyManager();
-		ILauncherDeviceGroupPtr DeviceGroup = GetDeployedDeviceGroup();
+		ILauncherDeviceGroupPtr DeviceGroup = FirstBuildCookRun->GetDeployedDeviceGroup();
 		TMap<FString, FString> RoleCommands;
-		FString CommandLine = GetDefaultLaunchRole()->GetUATCommandLine();
+		FString CommandLine = FirstBuildCookRun->GetDefaultLaunchRole()->GetUATCommandLine();
 		if (CommandLine.Len() > 0)
 		{
 			// parse out the commands
@@ -1072,7 +558,7 @@ public:
 				if (DeviceProxy.IsValid())
 				{
 					TArray<ILauncherProfileLaunchRolePtr> Roles;
-					if (GetLaunchRolesFor(DeviceId, Roles) > 0)
+					if (FirstBuildCookRun->GetLaunchRolesFor(DeviceId, Roles) > 0)
 					{
 						for (int32 RoleIndex = 0; RoleIndex < Roles.Num(); RoleIndex++)
 						{
@@ -1104,8 +590,8 @@ public:
 
 		// map list
 		Writer.WriteArrayStart("map");
-		const TArray<FString>& CookedMapsArray = GetCookedMaps();
-		if (CookedMapsArray.Num() > 0 && (GetCookMode() == ELauncherProfileCookModes::ByTheBook || GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor))
+		const TArray<FString>& CookedMapsArray = FirstBuildCookRun->GetCookedMaps();
+		if (CookedMapsArray.Num() > 0 && (FirstBuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBook || FirstBuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBookInEditor))
 		{
 			for (int32 MapIndex = 0; MapIndex < CookedMapsArray.Num(); ++MapIndex)
 			{
@@ -1119,71 +605,70 @@ public:
 		Writer.WriteArrayEnd();
 
 		// staging directory
-		auto PackageDirectory = GetPackageDirectory();
+		auto PackageDirectory = FirstBuildCookRun->GetPackageDirectory();
 		if (PackageDirectory.Len() > 0)
 		{
 			Writer.WriteValue("stagingdirectory", PackageDirectory);
 		}
 
 		// build
-		Writer.WriteValue("build", ShouldBuild());
+		Writer.WriteValue("build", FirstBuildCookRun->ShouldBuild());
 
 		// cook
-		switch (GetCookMode())
+		switch (FirstBuildCookRun->GetCookMode())
 		{
 		case ELauncherProfileCookModes::ByTheBook:
 			{
 				Writer.WriteValue("cook", true);
-				Writer.WriteValue("unversionedcookedcontent", IsCookingUnversioned());
-				Writer.WriteValue("pak", IsPackingWithUnrealPak());
+				Writer.WriteValue("unversionedcookedcontent", FirstBuildCookRun->IsCookingUnversioned());
+				Writer.WriteValue("pak", FirstBuildCookRun->IsPackingWithUnrealPak());
 
-				if (IsCreatingReleaseVersion())
+				if (FirstBuildCookRun->IsCreatingReleaseVersion())
 				{
-					Writer.WriteValue("createreleaseversion", GetCreateReleaseVersionName());
+					Writer.WriteValue("createreleaseversion", FirstBuildCookRun->GetCreateReleaseVersionName());
 				}
 
-				if (IsCreatingDLC())
+				if (FirstBuildCookRun->IsCreatingDLC())
 				{
-					Writer.WriteValue("dlcname", GetDLCName());
+					Writer.WriteValue("dlcname", FirstBuildCookRun->GetDLCName());
 				}
 
-				Writer.WriteValue("generatepatch", IsGeneratingPatch());
+				Writer.WriteValue("generatepatch", FirstBuildCookRun->IsGeneratingPatch());
 
-				if (IsGeneratingPatch() || IsCreatingReleaseVersion() || IsCreatingDLC())
+				if (FirstBuildCookRun->IsGeneratingPatch() || FirstBuildCookRun->IsCreatingReleaseVersion() || FirstBuildCookRun->IsCreatingDLC())
 				{
-					if (GetBasedOnReleaseVersionName().IsEmpty() == false)
+					if (FirstBuildCookRun->GetBasedOnReleaseVersionName().IsEmpty() == false)
 					{
-						Writer.WriteValue("basedonreleaseversion", GetBasedOnReleaseVersionName());
-						Writer.WriteValue("stagebasereleasepaks", ShouldStageBaseReleasePaks());
+						Writer.WriteValue("basedonreleaseversion", FirstBuildCookRun->GetBasedOnReleaseVersionName());
 					}
 
-					if (GetOriginalReleaseVersionName().IsEmpty() == false)
+					if (FirstBuildCookRun->GetOriginalReleaseVersionName().IsEmpty() == false)
 					{
-						Writer.WriteValue("originalreleaseversion", GetOriginalReleaseVersionName());
+						Writer.WriteValue("originalreleaseversion", FirstBuildCookRun->GetOriginalReleaseVersionName());
 					}
 				}
 
-				if (IsGeneratingPatch())
+				if (FirstBuildCookRun->IsGeneratingPatch())
 				{
-					Writer.WriteValue("addpatchlevel", ShouldAddPatchLevel());
+					Writer.WriteValue("addpatchlevel", FirstBuildCookRun->ShouldAddPatchLevel());
 				}
 
-				Writer.WriteValue("manifests", IsGeneratingChunks());
+				Writer.WriteValue("manifests", FirstBuildCookRun->IsGeneratingChunks());
 
-				if (IsGenerateHttpChunkData())
+				if (FirstBuildCookRun->IsGenerateHttpChunkData())
 				{
 					Writer.WriteValue("createchunkinstall", true);
-					Writer.WriteValue("chunkinstalldirectory", GetHttpChunkDataDirectory());
-					Writer.WriteValue("chunkinstallversion", GetHttpChunkDataReleaseName());
+					Writer.WriteValue("chunkinstalldirectory", FirstBuildCookRun->GetHttpChunkDataDirectory());
+					Writer.WriteValue("chunkinstallversion", FirstBuildCookRun->GetHttpChunkDataReleaseName());
 				}
 
-				if (IsArchiving())
+				if (FirstBuildCookRun->IsArchiving())
 				{
 					Writer.WriteValue("archive", true);
-					Writer.WriteValue("archivedirectory", GetArchiveDirectory());
+					Writer.WriteValue("archivedirectory", FirstBuildCookRun->GetArchiveDirectory());
 				}
 
-				TMap<FString, FString> CookCommands = ParseCommands(GetCookOptions());
+				TMap<FString, FString> CookCommands = ParseCommands(FirstBuildCookRun->GetCookOptions());
 				for (TMap<FString, FString>::TIterator Iter = CookCommands.CreateIterator(); Iter; ++Iter)
 				{
 					Writer.WriteValue(Iter.Key(), Iter.Value());
@@ -1215,18 +700,18 @@ public:
 			break;
 		}
 
-		Writer.WriteValue("iterativecooking", IsCookingIncrementally());
-		Writer.WriteValue("iteratesharedcookedbuild", IsIterateSharedCookedBuild() );
-		Writer.WriteValue("skipcookingeditorcontent", GetSkipCookingEditorContent());
-		Writer.WriteValue("compressed", IsCompressed());
-		Writer.WriteValue("EncryptIniFiles", IsEncryptingIniFiles());
-		Writer.WriteValue("ForDistribution", IsForDistribution());
+		Writer.WriteValue("iterativecooking", FirstBuildCookRun->IsCookingIncrementally());
+		Writer.WriteValue("iteratesharedcookedbuild", FirstBuildCookRun->IsIterateSharedCookedBuild() );
+		Writer.WriteValue("skipcookingeditorcontent", FirstBuildCookRun->GetSkipCookingEditorContent());
+		Writer.WriteValue("compressed", FirstBuildCookRun->IsCompressed());
+		Writer.WriteValue("EncryptIniFiles", FirstBuildCookRun->IsEncryptingIniFiles());
+		Writer.WriteValue("ForDistribution", FirstBuildCookRun->IsForDistribution());
 
 		// stage/package/deploy
 		bool bIsStaging = false;
-		if (GetDeploymentMode() != ELauncherProfileDeploymentModes::DoNotDeploy)
+		if (FirstBuildCookRun->GetDeploymentMode() != ELauncherProfileDeploymentModes::DoNotDeploy)
 		{
-			switch (GetDeploymentMode())
+			switch (FirstBuildCookRun->GetDeploymentMode())
 			{
 			case ELauncherProfileDeploymentModes::CopyRepository:
 				{
@@ -1237,7 +722,7 @@ public:
 
 			case ELauncherProfileDeploymentModes::CopyToDevice:
 				{
-					Writer.WriteValue("iterativedeploy", IsDeployingIncrementally());
+					Writer.WriteValue("iterativedeploy", FirstBuildCookRun->IsDeployingIncrementally());
 				}
 			case ELauncherProfileDeploymentModes::FileServer:
 				{
@@ -1249,14 +734,14 @@ public:
 			}
 
 			// run
-			if (GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch)
+			if (FirstBuildCookRun->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch)
 			{
 				Writer.WriteValue("run", true);
 			}
 		}
 		else
 		{
-			if (GetPackagingMode() == ELauncherProfilePackagingModes::Locally)
+			if (FirstBuildCookRun->GetPackagingMode() == ELauncherProfilePackagingModes::Locally)
 			{
 				Writer.WriteValue("stage", true);
 				bIsStaging = true;
@@ -1265,27 +750,27 @@ public:
 		}
 
 		if (bIsStaging &&
-			GetReferenceContainerGlobalFileName().Len())
+			FirstBuildCookRun->GetReferenceContainerGlobalFileName().Len())
 		{
 			// (only iostore uses this) - pass reference chunk database
-			Writer.WriteValue("ReferenceContainerGlobalFileName", GetReferenceContainerGlobalFileName());
-			if (GetReferenceContainerCryptoKeysFileName().Len())
+			Writer.WriteValue("ReferenceContainerGlobalFileName", FirstBuildCookRun->GetReferenceContainerGlobalFileName());
+			if (FirstBuildCookRun->GetReferenceContainerCryptoKeysFileName().Len())
 			{
-				Writer.WriteValue("ReferenceContainerCryptoKeys", GetReferenceContainerCryptoKeysFileName());
+				Writer.WriteValue("ReferenceContainerCryptoKeys", FirstBuildCookRun->GetReferenceContainerCryptoKeysFileName());
 			}
 		}
 
-		if (GetClientArchitectures().Num() > 0)
+		if (FirstBuildCookRun->GetClientArchitectures().Num() > 0)
 		{
-			Writer.WriteValue("clientarchitecture", FString::Join(GetClientArchitectures(), TEXT("+")));
+			Writer.WriteValue("clientarchitecture", FString::Join(FirstBuildCookRun->GetClientArchitectures(), TEXT("+")));
 		}
-		if (GetServerArchitectures().Num() > 0)
+		if (FirstBuildCookRun->GetServerArchitectures().Num() > 0)
 		{
-			Writer.WriteValue("serverarchitecture", FString::Join(GetServerArchitectures(), TEXT("+")));
+			Writer.WriteValue("serverarchitecture", FString::Join(FirstBuildCookRun->GetServerArchitectures(), TEXT("+")));
 		}
-		if (GetEditorArchitectures().Num() > 0)
+		if (FirstBuildCookRun->GetEditorArchitectures().Num() > 0)
 		{
-			Writer.WriteValue("editorarchitecture", FString::Join(GetEditorArchitectures(), TEXT("+")));
+			Writer.WriteValue("editorarchitecture", FString::Join(FirstBuildCookRun->GetEditorArchitectures(), TEXT("+")));
 		}
 
 		/*
@@ -1423,13 +908,13 @@ public:
 	TArray<FString> FindPlatforms()
 	{
 		TArray<FString> Platforms;
-		if (GetCookMode() == ELauncherProfileCookModes::ByTheBook)
+		if (FirstBuildCookRun->GetCookMode() == ELauncherProfileCookModes::ByTheBook)
 		{
-			Platforms = GetCookedPlatforms();
+			Platforms = FirstBuildCookRun->GetCookedPlatforms();
 		}
 
 		// determine deployment platforms
-		ILauncherDeviceGroupPtr DeviceGroup = GetDeployedDeviceGroup();
+		ILauncherDeviceGroupPtr DeviceGroup = FirstBuildCookRun->GetDeployedDeviceGroup();
 		FName Variant = NAME_None;
 
 		// Loading the Device Proxy Manager to get the needed Device Manager.
@@ -1661,8 +1146,6 @@ public:
 		BuildUAT = !FApp::GetEngineIsPromotedBuild() && !FApp::IsEngineInstalled();
 
 
-		// default deploy settings
-		StageBaseReleasePaks = false; // deprecated in 5.6
 		// default UAT settings
 		ILauncherServicesModule& LauncherServicesModule = FModuleManager::GetModuleChecked<ILauncherServicesModule>(TEXT("LauncherServices"));
 		EditorExe = LauncherServicesModule.GetExecutableForCommandlets();
@@ -1682,18 +1165,6 @@ public:
 		Validate();
 	}
 
-	virtual void SetBuildMode(ELauncherProfileBuildModes::Type Mode) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetBuildMode(Mode);
-	}
-
-	virtual void SetFastIterate(bool Enable) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetFastIterate(Enable);
-	}
-	
 	virtual void SetBuildUAT(bool Build) override
 	{
 		if (BuildUAT != Build)
@@ -1704,117 +1175,14 @@ public:
 		}
 	}
 
-	virtual void SetAdditionalCommandLineParameters(const FString& Params) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetAdditionalCommandLineParameters(Params);
-	}
 
-	virtual void SetAdditionalTargetCommandLineParameters(const FString& Params, EBuildTargetType BuildTargetType ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetAdditionalTargetCommandLineParameters(Params, BuildTargetType);
-	}
-
-
-
-	virtual void SetBuildConfiguration( EBuildConfiguration Configuration ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetBuildConfiguration(Configuration);
-	}
-
-	virtual void SetBuildTargetSpecified(bool Specified) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetBuildTargetSpecified(Specified);
-	}
 
 	virtual void FallbackBuildTargetUpdated() override
 	{
-		if (!HasBuildTargetSpecified())
-		{
-			Validate();
-		}
+		// any BuildCookRun without an explicit build target depends on the fallback
+		Validate();
 	}
 
-
-	virtual void SetBuildTarget( const FString& TargetName ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		TArray<FString> BuildTargets = FirstBuildCookRun->GetBuildTargets();
-
-		FString BuildTargetName = (BuildTargets.Num() > 0) ? BuildTargets[0] : FString();
-		if (BuildTargetName != TargetName || BuildTargets.Num() > 1)
-		{
-			UE_CLOGF(BuildTargets.Num() > 0, LogTemp, Warning, "SetBuildTarget removed multiple targets - legacy project launcher?");
-
-			FirstBuildCookRun->ClearBuildTargets();
-			FirstBuildCookRun->AddBuildTarget(TargetName);
-
-			Validate();
-		}
-	}
-
-	virtual void SetCookConfiguration( EBuildConfiguration Configuration ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetCookConfiguration(Configuration);
-	}
-
-	virtual void SetCookMode( ELauncherProfileCookModes::Type Mode ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetCookMode(Mode);
-	}
-
-	virtual void SetCookOptions(const FString& Options) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetCookOptions(Options);
-	}
-
-	virtual void SetSkipCookingEditorContent(const bool InSkipCookingEditorContent) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetSkipCookingEditorContent(InSkipCookingEditorContent);
-	}
-
-	virtual void SetDeployWithUnrealPak( bool UseUnrealPak ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetDeployWithUnrealPak(UseUnrealPak);
-	}
-
-	virtual void SetGenerateChunks(bool bInGenerateChunks) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetGenerateChunks(bInGenerateChunks);
-	}
-
-	virtual void SetGenerateHttpChunkData(bool bInGenerateHttpChunkData) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetGenerateHttpChunkData(bInGenerateHttpChunkData);
-	}
-
-	virtual void SetHttpChunkDataDirectory(const FString& InHttpChunkDataDirectory) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetHttpChunkDataDirectory(InHttpChunkDataDirectory);
-	}
-
-	virtual void SetHttpChunkDataReleaseName(const FString& InHttpChunkDataReleaseName) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetHttpChunkDataReleaseName(InHttpChunkDataReleaseName);
-	}
-
-	virtual void SetDeployedDeviceGroup( const ILauncherDeviceGroupPtr& DeviceGroup ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetDeployedDeviceGroup(DeviceGroup);
-	}
 
 	virtual FIsCookFinishedDelegate& OnIsCookFinished() override
 	{
@@ -1826,73 +1194,6 @@ public:
 		return CookCanceledDelegate;
 	}
 
-	virtual void SetDeploymentMode( ELauncherProfileDeploymentModes::Type Mode ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetDeploymentMode(Mode);
-	}
-
-    virtual void SetForceClose( bool Close ) override
-    {
-		check(FirstBuildCookRun.IsValid())
-        FirstBuildCookRun->SetForceClose(Close);
-    }
-    
-	virtual void SetHideFileServerWindow( bool Hide ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetHideFileServerWindow(Hide);
-	}
-
-	virtual void SetIncrementalCooking( bool Incremental ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetIncrementalCooking(Incremental);
-	}
-
-	virtual void SetIncrementalCookMode( ELauncherProfileIncrementalCookMode::Type Mode ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		bool Incremental = (Mode != ELauncherProfileIncrementalCookMode::None);
-		FirstBuildCookRun->SetIncrementalCooking(Incremental);
-	}
-
-
-	virtual void SetIterateSharedCookedBuild( bool SharedCookedBuild ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetIterateSharedCookedBuild(SharedCookedBuild);
-	}
-
-	virtual void SetCompressed( bool Enabled ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetCompressed(Enabled);
-	}
-
-	virtual void SetForDistribution(bool Enabled)override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetForDistribution(Enabled);
-	}
-
-	virtual void SetEncryptingIniFiles(bool Enabled) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetEncryptingIniFiles(Enabled);
-	}
-
-	virtual void SetIncrementalDeploying( bool Incremental ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetIncrementalDeploying(Incremental);
-	}
-
-	virtual void SetLaunchMode( ELauncherProfileLaunchModes::Type Mode ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetLaunchMode(Mode);
-	}
 
 	virtual void SetName( const FString& NewName ) override
 	{
@@ -1917,30 +1218,6 @@ public:
 	virtual void SetNotForLicensees() override
 	{
 		bNotForLicensees = true;
-	}
-
-	virtual void SetPackagingMode( ELauncherProfilePackagingModes::Type Mode ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetPackagingMode(Mode);
-	}
-
-	virtual void SetPackageDirectory( const FString& Dir ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetPackageDirectory(Dir);
-	}
-
-	virtual void SetArchive( bool bInArchive ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetArchive(bInArchive);
-	}
-
-	virtual void SetArchiveDirectory( const FString& Dir ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetArchiveDirectory(Dir);
 	}
 
 	virtual void SetProjectSpecified(bool Specified) override
@@ -2005,47 +1282,6 @@ public:
 		}
 	}
 
-	virtual void SetStreamingFileServer( bool Streaming ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetStreamingFileServer(Streaming);
-	}
-
-	virtual void SetIncludePrerequisites(bool InValue) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetIncludePrerequisites(InValue);
-	}
-
-    virtual void SetTimeout( uint32 InTime ) override
-    {
-		check(FirstBuildCookRun.IsValid())
-        FirstBuildCookRun->SetTimeout(InTime);
-    }
-    
-	virtual void SetUnversionedCooking( bool Unversioned ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetUnversionedCooking(Unversioned);
-	}
-
-	virtual void SetGeneratePatch( bool InGeneratePatch ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetGeneratePatch(InGeneratePatch);
-	}
-
-	virtual void SetAddPatchLevel( bool InAddPatchLevel) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetAddPatchLevel(InAddPatchLevel);
-	}
-
-	virtual void SetStageBaseReleasePaks(bool InStageBaseReleasePaks) override
-	{
-		StageBaseReleasePaks = InStageBaseReleasePaks;
-	}
-
 	virtual bool SupportsEngineMaps( ) const override
 	{
 		return false;
@@ -2054,11 +1290,6 @@ public:
 	virtual FOnProfileProjectChanged& OnProjectChanged() override
 	{
 		return ProjectChangedDelegate;
-	}
-
-	virtual FOnProfileBuildTargetOptionsChanged& OnBuildTargetOptionsChanged() override
-	{
-		return BuildTargetOptionsChangedDelegate;
 	}
 
 	virtual FOnProfileCustomValidation& OnCustomValidation() override
@@ -2081,67 +1312,7 @@ public:
 		return EditorExe;
 	}
 
-	virtual void SetUseIoStore(bool bInUseIoStore) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetUseIoStore(bInUseIoStore);
-	}
-
-	virtual bool IsUsingIoStore() const override
-	{
-		check(FirstBuildCookRun.IsValid())
-		return FirstBuildCookRun->IsUsingIoStore();
-	}
-
-	virtual void SetUseZenStore(bool bInUseZenStore) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetUseZenStore(bInUseZenStore);
-	}
-
-	virtual bool IsUsingZenStore() const override
-	{
-		check(FirstBuildCookRun.IsValid())
-		return FirstBuildCookRun->IsUsingZenStore();
-	}
-
 	virtual int32 GetZenSnapshot() override;
-
-	virtual void SetImportingZenSnapshot( bool Import ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetImportingZenSnapshot(Import);
-	}
-
-	virtual bool IsImportingZenSnapshot() const override
-	{
-		check(FirstBuildCookRun.IsValid())
-		return FirstBuildCookRun->IsImportingZenSnapshot();
-	}
-
-	virtual void SetUseZenPakStreaming( bool UseZenPakStreaming ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetUseZenPakStreaming(UseZenPakStreaming);
-	}
-
-	virtual bool IsUsingZenPakStreaming() const override
-	{
-		check(FirstBuildCookRun.IsValid())
-		return FirstBuildCookRun->IsUsingZenPakStreaming();
-	}
-
-	virtual void SetZenPakStreamingPath( const FString& Path ) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetZenPakStreamingPath(Path);
-	}
-
-	virtual FString GetZenPakStreamingPath() const override
-	{
-		check(FirstBuildCookRun.IsValid())
-		return FirstBuildCookRun->GetZenPakStreamingPath();
-	}
 
 	virtual void SetShouldUpdateDeviceFlash(bool bInShouldUpdateFlash) override
 	{
@@ -2154,79 +1325,6 @@ public:
 	virtual bool ShouldUpdateDeviceFlash() const override
 	{
 		return bShouldUpdateFlash;
-	}
-
-	virtual void SetDeviceIsASimulator(bool bInIsDeviceASimualtor) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetDeviceIsASimulator(bInIsDeviceASimualtor);
-	}
-
-	/**
-	 * Is the Launch device actually a simulator?
-	 */
-	virtual bool IsDeviceASimulator() const override
-	{
-		check(FirstBuildCookRun.IsValid())
-		return FirstBuildCookRun->IsDeviceASimulator();
-	}
-
-	virtual void SetMakeBinaryConfig(bool bInMakeBinaryConfig) override
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetMakeBinaryConfig(bInMakeBinaryConfig);
-	}
-
-	virtual bool MakeBinaryConfig() const override
-	{
-		check(FirstBuildCookRun.IsValid())
-		return FirstBuildCookRun->MakeBinaryConfig();
-	}
-
-	virtual TArray<FString> GetExplicitBuildTargetNames() const override
-	{
-		return ExplictBuildTargetNames;
-	}
-
-	virtual bool RequiresExplicitBuildTargetName() const override
-	{
-		return ExplictBuildTargetNames.Num() > 0;
-	}
-
-	virtual void SetClientArchitectures( const TArray<FString>& InArchitectures )
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetClientArchitectures(InArchitectures);
-	}
-
-	virtual const TArray<FString>& GetClientArchitectures() const override
-	{
-		check(FirstBuildCookRun.IsValid())
-		return FirstBuildCookRun->GetClientArchitectures();
-	}
-
-	virtual void SetServerArchitectures( const TArray<FString>& InArchitectures )
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetServerArchitectures(InArchitectures);
-	}
-
-	virtual const TArray<FString>& GetServerArchitectures() const override
-	{
-		check(FirstBuildCookRun.IsValid())
-		return FirstBuildCookRun->GetServerArchitectures();
-	}
-
-	virtual void SetEditorArchitectures( const TArray<FString>& InArchitectures )
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->SetEditorArchitectures(InArchitectures);
-	}
-
-	virtual const TArray<FString>& GetEditorArchitectures() const override
-	{
-		check(FirstBuildCookRun.IsValid())
-		return FirstBuildCookRun->GetEditorArchitectures();
 	}
 
 	virtual TMap<FString,FString>& GetCustomStringProperties() override
@@ -2433,33 +1531,6 @@ public:
 
 
 
-	virtual TArray<FString> GetBuildTargets() const
-	{
-		check(FirstBuildCookRun.IsValid())
-		return FirstBuildCookRun->GetBuildTargets();
-	}
-
-	virtual void AddBuildTarget( const FString& InBuildTarget )
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->AddBuildTarget(InBuildTarget);
-		Validate();
-	}
-
-	virtual void RemoveBuildTarget( const FString& InBuildTarget )
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->RemoveBuildTarget(InBuildTarget);
-		Validate();
-	}
-
-	virtual void ClearBuildTargets()
-	{
-		check(FirstBuildCookRun.IsValid())
-		FirstBuildCookRun->ClearBuildTargets();
-		Validate();
-	}
-
 
 	virtual ILauncherProfileBuildCookRunPtr GetFirstBuildCookRun() const override
 	{
@@ -2614,11 +1685,6 @@ protected:
 		if (BuildCookRun->ShouldAddPatchLevel() && !BuildCookRun->IsGeneratingPatch() )
 		{
 			ValidationData.Errors.Add(ELauncherProfileValidationErrors::GeneratingMultiLevelPatchesRequiresGeneratePatch);
-		}
-
-		if (ShouldStageBaseReleasePaks() && BuildCookRun->GetBasedOnReleaseVersionName().IsEmpty()) // deprecated
-		{
-			ValidationData.Errors.Add(ELauncherProfileValidationErrors::StagingBaseReleasePaksWithoutABaseReleaseVersion);
 		}
 
 		if ( BuildCookRun->IsGeneratingChunks() && (BuildCookRun->GetCookMode() != ELauncherProfileCookModes::ByTheBook) )
@@ -2789,9 +1855,8 @@ protected:
 
 	void ValidateBuildTarget(const ILauncherProfileBuildCookRunRef& BuildCookRun)
 	{
-		// this is only necessary if the legacy project launcher was used to create complex build target situations
-		// or if the legacy project launcher is being used	
-		if (BuildCookRun->GetCookedPlatforms().Num() <= 1 && BuildCookRun->GetBuildTargets().Num() <= 1 && !BuildTargetOptionsChangedDelegate.IsBound() )
+		// this is only necessary for complex build target situations (multiple cook platforms or build targets)
+		if (BuildCookRun->GetCookedPlatforms().Num() <= 1 && BuildCookRun->GetBuildTargets().Num() <= 1)
 		{
 			return;
 		}
@@ -2823,10 +1888,8 @@ protected:
 		}
 
 		// check all build targets
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		const TArray<FString>& BuildTargetNames = HasProjectSpecified() ? ExplictBuildTargetNames : LauncherProfileManager->GetAllExplicitBuildTargetNames();	
+		const TArray<FString> BuildTargetNames = HasProjectSpecified() ? ExplictBuildTargetNames : FGameProjectHelper::GetExplicitBuildTargetsForProject(LauncherProfileManager->GetProjectPath());
 		const TArray<FTargetInfo>& Targets = FDesktopPlatformModule::Get()->GetTargetsForProject(GetProjectPath());
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		for (const FTargetInfo& Target : Targets)
 		{
 			if (CookTargetTypes.Contains(Target.Type))
@@ -2881,8 +1944,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void RefreshValidBuildTargets()
 	{
-		// this is only necessary if the legacy project launcher was used to create complex build target situations
-		// or if the legacy project launcher is being used	
+		// this is only necessary for complex build target situations (multiple cook platforms or build targets)
 		bool bHasComplexBuildTargets = false;
 		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : GetBuildCookRunCommands())
 		{
@@ -2892,7 +1954,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				break;
 			}
 		}
-		if (!bHasComplexBuildTargets && !BuildTargetOptionsChangedDelegate.IsBound())
+		if (!bHasComplexBuildTargets)
 		{
 			return;
 		}
@@ -2910,7 +1972,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (ExplictBuildTargetNames != LatestExplicitBuildTargetNames)
 		{
 			ExplictBuildTargetNames = LatestExplicitBuildTargetNames;
-			BuildTargetOptionsChangedDelegate.Broadcast();
 		}
 	}
 
@@ -3021,8 +2082,6 @@ private:
 	
 	// Holds a flag indicating whether UAT should be built
 	bool BuildUAT;
-	// This build stages pak files from the release version it is based on (deprecated)
-	bool StageBaseReleasePaks;
 	// Holds the profile's unique identifier.
 	FGuid Id;
 	// Holds the profile's name.
@@ -3068,7 +2127,7 @@ private:
 
 private:
 
-	// Cache of the first BuildCookRun command in the list, for convenience & for backwards compatibilty with Legacy Project Launcher
+	// Cache of the first BuildCookRun command in the list, for convenience
 	// NOTE: a profile is not guaranteed to have a BuildCookRun command - it can be deleted
 	TSharedPtr<ILauncherProfileBuildCookRun> FirstBuildCookRun;
 
@@ -3081,9 +2140,6 @@ private:
 
 	// Holds a delegate to be invoked when the project has changed
 	FOnProfileProjectChanged ProjectChangedDelegate;
-
-	// Holds a delegate to be invoked when the project build target options have changed
-	FOnProfileBuildTargetOptionsChanged BuildTargetOptionsChangedDelegate;
 
 	// Holds a delegate to be invoked when the profile is validated to gather custom warnings and errors
 	FOnProfileCustomValidation CustomValidationDelegate;

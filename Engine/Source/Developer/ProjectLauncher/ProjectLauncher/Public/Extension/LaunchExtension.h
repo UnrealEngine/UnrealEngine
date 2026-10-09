@@ -47,18 +47,6 @@ namespace ProjectLauncher
 		UE_API virtual ~FLaunchExtensionInstance();
 
 		/**
-		 * Returns the parameters that this extension provides. They will be added to the submenu.
-		 */
-		UE_DEPRECATED(5.8, "refactor code to use ICmdLineParametersExtension")
-		UE_API virtual bool GetExtensionParameters( TArray<FString>& OutParameters ) const;
-
-		/**
-		 * Returns the user-facing name for the given parameter. It will default to the parameter itself.
-		 */
-		UE_DEPRECATED(5.8, "refactor code to use ICmdLineParametersExtension")
-		UE_API virtual FText GetExtensionParameterDisplayName( const FString& InParameter ) const;
-
-		/**
 		 * Returns the user facing variables that this extension provides, in "$(name)" format
 		 */
 		UE_API virtual bool GetExtensionVariables( TArray<FString>& OutVariables ) const;
@@ -67,12 +55,6 @@ namespace ProjectLauncher
 		 * Returns the current value for the given variable
 		 */
 		UE_API virtual bool GetExtensionVariableValue( const FString& InParameter, FString& OutValue ) const;
-
-		/**
-		 * Hook to allow the extension to extend the extension parameters menu
-		 */
-		UE_DEPRECATED(5.8, "refactor code to use ICmdLineParametersExtension")
-		virtual void CustomizeParametersSubmenu( FMenuBuilder& MenuBuilder ) {};
 
 		/**
 		 * Hook to allow the extension to add extra fields to the property editing tree, if the tree builder allows it
@@ -207,43 +189,6 @@ namespace ProjectLauncher
 		UE_API static TArray<TSharedPtr<FLaunchExtensionInstance>> GetProfileExtensionInstancesByName(const FString& ExtensionName, ILauncherProfileRef InProfile);
 
 	protected:
-
-		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
-		UE_API bool IsParameterUsed( const FString& InParameter ) const;
-
-		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
-		UE_API void SetParameterUsed( const FString& InParameter, bool bUsed );
-
-		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
-		UE_API void AddParameter( const FString& InParameter );
-
-		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
-		UE_API void RemoveParameter( const FString& InParameter );
-
-		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
-		UE_API FString GetParameterValue( const FString& InParameter ) const;
-
-		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
-		UE_API bool UpdateParameterValue( const FString& InParameter, const FString& InNewValue );
-
-		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
-		UE_API FString GetFinalParameter( const FString& InParameter ) const;
-
-		/** 
-		 * Get the current command line
-		 *
-		 * @returns the current command line string
-		 */
-		UE_DEPRECATED(5.8, "access the appropriate field from a BuildCookRun instance, or use ICmdLineParametersExtension")
-		UE_API FString GetCommandLine() const;
-
-		/** 
-		 * Update the current command line
-		 * 
-		 * @param CommandLine the new command line
-		 */
-		UE_DEPRECATED(5.8, "access the appropriate field from a BuildCookRun instance, or use ICmdLineParametersExtension")
-		UE_API void SetCommandLine( const FString& CommandLine );
 
 		/**
 		 * Get the owner tree data

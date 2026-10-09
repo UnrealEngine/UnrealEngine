@@ -17,19 +17,6 @@ public:
 		, Name(TEXT("Unnamed Role"))
 	{ }
 
-	/**
-	 * Creates and initializes a new instance from the given archive.
-	 *
-	 * @param Archive - The archive to serialize from.
-	 */
-	UE_DEPRECATED(5.8, "please use the Json Save/Load API")
-	FLauncherProfileLaunchRole( FArchive& Archive )
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Serialize(Archive);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	FLauncherProfileLaunchRole(const FJsonObject& Object)
 	{
 		Load(Object);
@@ -98,19 +85,6 @@ public:
 		Writer.WriteValue(TEXT("InstanceType"), InstanceType);
 		Writer.WriteValue(TEXT("VsyncEnabled"), VsyncEnabled);
 		Writer.WriteObjectEnd();
-	}
-
-	UE_DEPRECATED(5.8, "please use the Json Save/Load API")
-	virtual void Serialize( FArchive& Archive ) override final
-	{
-		Archive << AssignedDevice
-				<< CommandLine
-				<< DeviceId
-				<< InitialCulture
-				<< InitialMapName
-				<< Name
-				<< InstanceType
-				<< VsyncEnabled;
 	}
 
 	virtual void SetCommandLine( const FString& NewCommandLine ) override

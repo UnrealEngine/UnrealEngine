@@ -245,17 +245,6 @@ namespace ProjectLauncher
 
 
 
-	const PlatformInfo::FTargetPlatformInfo* FModel::GetPlatformInfo(const ILauncherProfilePtr& Profile)
-	{
-		if (Profile.IsValid() && Profile->GetFirstBuildCookRun() && Profile->GetFirstBuildCookRun()->GetCookedPlatforms().Num() > 0)
-		{
-			FString SelectedPlatform = Profile->GetFirstBuildCookRun()->GetCookedPlatforms()[0];
-			return PlatformInfo::FindPlatformInfo(FName(SelectedPlatform));
-		}
-
-		return nullptr;
-	}
-
 	TArray<const PlatformInfo::FTargetPlatformInfo*> FModel::GetPlatformInfos(const ILauncherProfileBuildCookRunRef& BuildCookRun)
 	{
 		TArray<const PlatformInfo::FTargetPlatformInfo*> Result;
@@ -326,17 +315,6 @@ namespace ProjectLauncher
 
 
 
-	bool FModel::IsHostPlatform(const ILauncherProfilePtr& Profile)
-	{
-		if (Profile.IsValid() && Profile->GetFirstBuildCookRun() && Profile->GetFirstBuildCookRun()->GetCookedPlatforms().Num() > 0)
-		{
-			FString SelectedPlatform = Profile->GetFirstBuildCookRun()->GetCookedPlatforms()[0];
-			return IsHostPlatform(FName(SelectedPlatform));
-		}
-
-		return false;
-	}
-
 	bool FModel::IsHostPlatform(FName PlatformName)
 	{
 		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(PlatformName);
@@ -386,15 +364,6 @@ namespace ProjectLauncher
 		}
 
 		return MoveTemp(Result);
-	}
-
-	FTargetInfo FModel::GetBuildTargetInfo( const ILauncherProfileRef& Profile )
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		const FString& BuildTargetName = Profile->GetBuildTarget();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		const FString& ProjectPath = Profile->GetProjectPath();
-		return GetBuildTargetInfo(BuildTargetName, ProjectPath);
 	}
 
 	TArray<FTargetInfo> FModel::GetBuildTargetInfos(const ILauncherProfileRef& Profile, const ILauncherProfileBuildCookRunRef& BuildCookRun)

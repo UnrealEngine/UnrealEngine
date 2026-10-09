@@ -21,12 +21,6 @@ public:
 	virtual bool Load(const FJsonObject& Object) = 0;
 	virtual void Save(TJsonWriter<>& Writer) = 0;
 
-	UE_DEPRECATED(5.8, "please use the Json Save/Load API")
-	virtual void Serialize( FArchive& Archive ) = 0;
-
-	UE_DEPRECATED(5.8, "Use SetOrder")
-	inline void SetPriority( int32 Priority ) { SetOrder(INT32_MAX-Priority); }
-
 	virtual ~ILauncherProfileAutomatedTest() = default;
 };
 

@@ -208,17 +208,11 @@ namespace ELauncherProfileValidationErrors
 		/** The profile has unversioned and incremental specified these are not compatible together */
 		UnversionedAndIncremental,
 
-		/** Deprecated, do not use */
-		UnversionedAndIncrimental UE_DEPRECATED(5.6, "Update to use the correctly spelt 'ELauncherProfileValidationErrors::UnversionedAndIncremental' instead") = UnversionedAndIncremental,
-
 		/** generating patch requires cook by the book mode*/
 		GeneratingPatchesCanOnlyRunFromByTheBookCookMode,
 
 		/** generating multilevel patch requires generating patch */
 		GeneratingMultiLevelPatchesRequiresGeneratePatch,
-
-		/** staging base release pak files requires a base release version to be specified */
-		StagingBaseReleasePaksWithoutABaseReleaseVersion,
 
 		/** Generating Chunks requires cook by the book mode */
 		GeneratingChunksRequiresCookByTheBook,

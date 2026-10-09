@@ -254,22 +254,16 @@ namespace ProjectLauncher
 		}
 
 		/* Get platform info for a profile or platform name */
-		UE_DEPRECATED(5.8, "Use GetPlatformInfos")
-		static UE_API const PlatformInfo::FTargetPlatformInfo* GetPlatformInfo(const ILauncherProfilePtr& Profile);
 		static UE_API const PlatformInfo::FTargetPlatformInfo* GetPlatformInfo(FName PlatformName, const FTargetInfo& BuildTargetInfo);
 		static UE_API TArray<const PlatformInfo::FTargetPlatformInfo*> GetPlatformInfos(const ILauncherProfileBuildCookRunRef& BuildCookRun);
 		static UE_API TArray<const PlatformInfo::FTargetPlatformInfo*> GetPlatformInfosForAllCommands(const ILauncherProfilePtr& Profile);
 
 		/* Returns true if profile or platform name refers to host platform */
-		UE_DEPRECATED(5.8, "No longer in use. IsUsingRemotePlatform may be of use")
-		static UE_API bool IsHostPlatform(const ILauncherProfilePtr& Profile);
 		static UE_API bool IsHostPlatform(FName PlatformName);
 		static UE_API bool IsUsingRemotePlatform(const ILauncherProfileBuildCookRunRef& BuildCookRun);
 
 		/* Get build target info for a project path or profile */
 		UE_API FTargetInfo GetBuildTargetInfo(FString BuildTargetName, const FString& ProjectPath);
-		UE_DEPRECATED(5.8, "Use GetBuildTargetInfos")
-		UE_API FTargetInfo GetBuildTargetInfo(const ILauncherProfileRef& Profile);
 		UE_API TArray<FTargetInfo> GetBuildTargetInfos(const ILauncherProfileRef& Profile, const ILauncherProfileBuildCookRunRef& BuildCookRun);
 
 		/* Get a device proxy for a profile */

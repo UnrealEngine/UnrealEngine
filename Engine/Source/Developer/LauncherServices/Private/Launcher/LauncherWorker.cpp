@@ -1398,10 +1398,6 @@ FString FLauncherWorker::CreateUATCommandForAutomatedTest( const ILauncherProfil
 		AdditionalCommandLine += AdditionalUATCommandLine;
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	LauncherProfileManager->OnPostProcessAutomatedTestCommandLine().Broadcast(InAutomatedTest, InProfile, AdditionalCommandLine);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	// Dispatch the event which may further customize the command line passed to the automated test.
 	FUATCommandPostProcessParameters PostProcessParameters =
 	{

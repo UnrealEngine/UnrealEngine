@@ -72,13 +72,6 @@ DECLARE_MULTICAST_DELEGATE(FOnLauncherProfileManagerProjectChanged);
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnLauncherProfilePostProcessCommandLine, const ILauncherProfileRef&, EBuildTargetType, FString& );
 
 /**
- * Declares a delegate to be invoked to post-process a command line before launching and automated test
- *
- * The first parameter is the automated test, the second is the profile that is being launched, the third parameter is the command line to modify.
- */
-DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnLauncherProfilePostProcessAutomatedTestCommandLine, const ILauncherProfileAutomatedTestRef&, const ILauncherProfileRef&, FString& );
-
-/**
  * Declares a delegate to be invoked to post-process a command line before launching a UAT command
  */
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnLauncherProfilePostProcessUATCommandLine, FUATCommandPostProcessParameters& );
@@ -251,19 +244,6 @@ public:
 	virtual ILauncherProfilePtr GetProfile( const FGuid& ProfileId ) const = 0;
 
 	/**
-	 * Attempts to load a profile from the specified archive.
-	 *
-	 * The loaded profile is NOT automatically added to the profile manager.
-	 * Use AddProfile() to add it to the collection.
-	 *
-	 * @param Archive The archive to load from.
-	 * @return The loaded profile, or nullptr if loading failed.
-	 * @see AddProfile, SaveProfile
-	 */
-	UE_DEPRECATED(5.8, "Please use LoadJSONProfile")
-	virtual ILauncherProfilePtr LoadProfile( FArchive& Archive ) = 0;
-
-	/**
 	* Attempts to load a profile from the specified file.
 	*
 	* The loaded profile is NOT automatically added to the profile manager.
@@ -280,16 +260,6 @@ public:
 	 * @param Profile The profile to delete.
 	 */
 	virtual void RemoveProfile( const ILauncherProfileRef& Profile ) = 0;
-
-	/**
-	 * Saves the given profile to the specified archive.
-	 *
-	 * @param Profile The profile to save.
-	 * @param Archive The archive to save to.
-	 * @see LoadProfile
-	 */
-	UE_DEPRECATED(5.8, "Please use SaveJSONProfile")
-	virtual bool SaveProfile(const ILauncherProfileRef& Profile) = 0;
 
 	/**
 	* Saves the given profile to the specified file.
@@ -391,13 +361,6 @@ public:
 	 */
 	virtual void SetBuildTarget( const FString& InBuildTarget ) = 0;
 	
-	/**
-	 * Return a list of all build build targets for the current project that need to be specified explicitly via -target=
-	 * If a build target isn't in the list, it does not need to be specified (and BuildTarget can be an empty string)
-	 */
-	UE_DEPRECATED(5.8, "this was only used for the legacy project launcher")
-	virtual const TArray<FString> GetAllExplicitBuildTargetNames() const = 0;
-
 public:
 
 	/**
@@ -443,13 +406,6 @@ public:
 	 * @return The delegate.
 	 */
 	virtual FOnLauncherProfilePostProcessCommandLine& OnPostProcessLaunchCommandLine( ) = 0;
-
-	/**
-	 * Returns a delegate that is invoked to post-process the command line before an automated test is launched
-	 * 
-	 * @return The delegate.
-	 */
-	virtual FOnLauncherProfilePostProcessAutomatedTestCommandLine& OnPostProcessAutomatedTestCommandLine( ) = 0;
 
 	/**
 	 * Returns a delegate that is invoked to post-process the command line before a UAT command is launched

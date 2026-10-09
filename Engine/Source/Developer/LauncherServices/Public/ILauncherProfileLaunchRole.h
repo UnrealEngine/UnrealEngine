@@ -130,14 +130,6 @@ public:
 	virtual void Save(TJsonWriter<>& Writer, const TCHAR* Name = TEXT("")) = 0;
 
 	/**
-	 * Serializes the role from or into the specified archive.
-	 *
-	 * @param Archive The archive to serialize from or into.
-	 */
-	UE_DEPRECATED(5.8, "please use the Json Save/Load API")
-	virtual void Serialize( FArchive& Archive ) = 0;
-
-	/**
 	 * Sets optional command line parameters to launch with.
 	 *
 	 * @param NewCommandLine Command line string.
