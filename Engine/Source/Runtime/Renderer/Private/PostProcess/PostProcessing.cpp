@@ -2405,7 +2405,7 @@ void AddPostProcessingPasses(
 
 	if (!Inputs.CSMDepthBufferTiles.IsEmpty())
 	{
-		AddVisualizeCSMDepthBuffersPass(GraphBuilder, View,	FScreenPassTexture(Inputs.ViewFamilyTexture, View.UnscaledViewRect), Inputs.CSMDepthBufferTiles);
+		(void)AddVisualizeCSMDepthBuffersPass(GraphBuilder, View,	FScreenPassTexture(Inputs.ViewFamilyTexture, View.UnscaledViewRect), Inputs.CSMDepthBufferTiles);
 	}
 }
 
@@ -4101,7 +4101,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 
 	if (!Inputs.CSMDepthBufferTiles.IsEmpty())
 	{
-		AddVisualizeCSMDepthBuffersPass(GraphBuilder, View,	FScreenPassTexture(Inputs.ViewFamilyTexture, View.UnscaledViewRect), Inputs.CSMDepthBufferTiles);
+		(void)AddVisualizeCSMDepthBuffersPass(GraphBuilder, View,	FScreenPassTexture(Inputs.ViewFamilyTexture, View.UnscaledViewRect), Inputs.CSMDepthBufferTiles);
 	}
 }
 

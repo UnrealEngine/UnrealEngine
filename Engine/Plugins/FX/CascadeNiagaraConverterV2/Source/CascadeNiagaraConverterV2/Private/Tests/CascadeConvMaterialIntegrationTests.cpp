@@ -423,7 +423,7 @@ bool FCascadeConvMaterialLightweightFailureWithoutReportTest::RunTest(const FStr
 	Options.MaterialUsagePolicy = ECascadeConvMaterialUsagePolicy::Preserve;
 	AddExpectedErrorPlain(TEXT("preserve policy"), EAutomationExpectedErrorFlags::Contains, 1);
 	UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_NoReport"), nullptr, Options);
-	if (TestNotNull(TEXT("Lightweight system created"), Converted))
+	if (TestNotNull(TEXT("Lightweight system created"), Converted) && Converted)
 	{
 		TestEqual(TEXT("Emitter converted as Lightweight"), Converted->GetEmitterHandles().Num(), 1);
 		if (Converted->GetEmitterHandles().Num() == 1)

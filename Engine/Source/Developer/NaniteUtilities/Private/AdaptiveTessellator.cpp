@@ -1122,7 +1122,7 @@ void TessellateAdaptive(
 		FAdaptiveTessellator AdaptiveTessellator(Verts, Indexes, MaterialIndexes,
 			TargetError, SampleRate, bCrackFree, GetDisplacement, GetErrorBounds, GetNumSamples, bApplyDisplacement);
 	}
-	else if (Mode == AdaptiveTessellationMode::Validation)
+	else //if (Mode == AdaptiveTessellationMode::Validation)
 	{
 		// run both and compare the results
 

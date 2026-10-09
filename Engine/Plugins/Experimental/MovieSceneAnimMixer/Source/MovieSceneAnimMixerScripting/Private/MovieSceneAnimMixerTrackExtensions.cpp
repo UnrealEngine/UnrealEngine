@@ -59,7 +59,7 @@ namespace
 
 TArray<UMovieSceneAnimationMixerLayer*> UMovieSceneAnimMixerTrackExtensions::GetLayers(UMovieSceneAnimationMixerTrack* Track)
 {
-	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, false))
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, false) || !Track)
 	{
 		return TArray<UMovieSceneAnimationMixerLayer*>();
 	}
@@ -74,7 +74,7 @@ TArray<UMovieSceneAnimationMixerLayer*> UMovieSceneAnimMixerTrackExtensions::Get
 
 int32 UMovieSceneAnimMixerTrackExtensions::GetLayerCount(UMovieSceneAnimationMixerTrack* Track)
 {
-	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, false))
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, false) || !Track)
 	{
 		return 0;
 	}
@@ -84,7 +84,7 @@ int32 UMovieSceneAnimMixerTrackExtensions::GetLayerCount(UMovieSceneAnimationMix
 
 UMovieSceneAnimationMixerLayer* UMovieSceneAnimMixerTrackExtensions::AddLayer(UMovieSceneAnimationMixerTrack* Track)
 {
-	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, true))
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, true) || !Track)
 	{
 		return nullptr;
 	}
@@ -95,7 +95,7 @@ UMovieSceneAnimationMixerLayer* UMovieSceneAnimMixerTrackExtensions::AddLayer(UM
 
 UMovieSceneAnimationMixerLayer* UMovieSceneAnimMixerTrackExtensions::InsertLayer(UMovieSceneAnimationMixerTrack* Track, int32 Index)
 {
-	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, true))
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, true) || !Track)
 	{
 		return nullptr;
 	}
@@ -111,7 +111,7 @@ UMovieSceneAnimationMixerLayer* UMovieSceneAnimMixerTrackExtensions::InsertLayer
 
 void UMovieSceneAnimMixerTrackExtensions::RemoveLayer(UMovieSceneAnimationMixerTrack* Track, int32 LayerIndex)
 {
-	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, true))
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, true) || !Track)
 	{
 		return;
 	}
@@ -128,7 +128,7 @@ void UMovieSceneAnimMixerTrackExtensions::RemoveLayer(UMovieSceneAnimationMixerT
 UMovieSceneSection* UMovieSceneAnimMixerTrackExtensions::AddAnimation(UMovieSceneAnimationMixerTrack* Track, int32 LayerIndex, FFrameNumber StartFrame, UAnimSequenceBase* AnimSequence)
 {
 	using namespace UE::MovieSceneAnimMixerScripting::Private;
-	if (!CheckTrackAccess(Track, true))
+	if (!CheckTrackAccess(Track, true) || !Track)
 	{
 		return nullptr;
 	}
@@ -209,7 +209,7 @@ UMovieSceneSection* UMovieSceneAnimMixerTrackExtensions::AddAnimationAtDisplayFr
 	UAnimSequenceBase* AnimSequence)
 {
 	using namespace UE::MovieSceneAnimMixerScripting::Private;
-	if (!CheckTrackAccess(Track, true))
+	if (!CheckTrackAccess(Track, true) || !Track)
 	{
 		return nullptr;
 	}
@@ -247,7 +247,7 @@ UMovieSceneSection* UMovieSceneAnimMixerTrackExtensions::AddAnimationAtDisplayFr
 
 TArray<UMovieSceneAnimTransitionSectionBase*> UMovieSceneAnimMixerTrackExtensions::GetTransitionsForSection(UMovieSceneAnimationMixerTrack* Track, UMovieSceneSection* Section)
 {
-	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, false)
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, false) || !Track
 		|| !CheckOwnedSection(Track, Section, TEXT("Section")))
 	{
 		return {};
@@ -266,7 +266,7 @@ TArray<UMovieSceneAnimTransitionSectionBase*> UMovieSceneAnimMixerTrackExtension
 
 UMovieSceneAnimTransitionSectionBase* UMovieSceneAnimMixerTrackExtensions::GetTransitionBetween(UMovieSceneAnimationMixerTrack* Track, UMovieSceneSection* FromSection, UMovieSceneSection* ToSection)
 {
-	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, false)
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, false) || !Track
 		|| !CheckOwnedSection(Track, FromSection, TEXT("FromSection"))
 		|| !CheckOwnedSection(Track, ToSection, TEXT("ToSection")))
 	{
@@ -283,7 +283,7 @@ UMovieSceneAnimTransitionSectionBase* UMovieSceneAnimMixerTrackExtensions::GetTr
 
 UMovieSceneTrack* UMovieSceneAnimMixerTrackExtensions::AddChildTrackToLayer(UMovieSceneAnimationMixerTrack* Track, FGuid ObjectBinding, TSubclassOf<UMovieSceneTrack> TrackClass, int32 LayerIndex)
 {
-	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, true))
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckTrackAccess(Track, true) || !Track)
 	{
 		return nullptr;
 	}

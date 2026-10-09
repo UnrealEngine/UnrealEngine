@@ -315,11 +315,6 @@ namespace FabAuthentication
 		{
 			FAB_LOG_ERROR("Login failed, account is restricted");
 		}
-		else if (EOS_EResult_IsOperationComplete(Data->ResultCode))
-		{
-			const FString Code = EOS_EResult_ToString(Data->ResultCode);
-			FAB_LOG_ERROR("Login failed - error code: %ls", *Code);
-		}
 		else
 		{
 			const FString Code = EOS_EResult_ToString(Data->ResultCode);
@@ -374,11 +369,6 @@ namespace FabAuthentication
 		{
 			FAB_LOG_ERROR("Login failed, account is restricted");
 		}
-		else if (EOS_EResult_IsOperationComplete(Data->ResultCode))
-		{
-			const FString Code = EOS_EResult_ToString(Data->ResultCode);
-			FAB_LOG_ERROR("Login failed - error code: %ls", *Code);
-		}
 		else
 		{
 			const FString Code = EOS_EResult_ToString(Data->ResultCode);
@@ -429,11 +419,6 @@ namespace FabAuthentication
 		else if (Data->ResultCode == EOS_EResult::EOS_Auth_AccountFeatureRestricted)
 		{
 			FAB_LOG_ERROR("Login failed, account is restricted");
-		}
-		else if (EOS_EResult_IsOperationComplete(Data->ResultCode))
-		{
-			const FString Code = EOS_EResult_ToString(Data->ResultCode);
-			FAB_LOG_ERROR("Login failed - error code: %ls", *Code);
 		}
 		else
 		{

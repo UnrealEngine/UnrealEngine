@@ -209,7 +209,7 @@ TArray<UClass*> UMovieSceneDecorationContainerExtensions::GetCompatibleDecoratio
 
 TArray<UObject*> UMovieSceneDecorationContainerExtensions::GetDecorations(UMovieSceneDecorationContainerObject* Container)
 {
-	if (!CheckContainerArgument(Container, false))
+	if (!CheckContainerArgument(Container, false) || !Container)
 	{
 		return {};
 	}
@@ -292,7 +292,7 @@ UObject* UMovieSceneDecorationContainerExtensions::AddDecoration(UMovieSceneDeco
 
 UObject* UMovieSceneDecorationContainerExtensions::AddDecorationWithSections(UMovieSceneDecorationContainerObject* Container, TSubclassOf<UObject> DecorationClass)
 {
-	if (!CheckContainerArgument(Container, true) || !CheckDecorationClassArgument(DecorationClass.Get()))
+	if (!CheckContainerArgument(Container, true) || !Container || !CheckDecorationClassArgument(DecorationClass.Get()))
 	{
 		return nullptr;
 	}
