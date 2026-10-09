@@ -33,7 +33,7 @@ static UE::UAF::FPoseValueBundleCoWRef MakeFallbackPose(const UE::UAF::FUAFAnimO
 	using namespace UE::UAF;
 
 	FPoseValueBundleStack Empty(EvaluationContext.GetNamedSet());
-	Empty.InitWithValueSpace(FValueSpace(EValueSpaceType::Local), EvaluationContext.GetBoneTransformType());
+	Empty.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local), EvaluationContext.GetBoneTransformType());
 
 	return FPoseValueBundleCoWRef::MakeFrom(MoveTemp(Empty));
 }
@@ -182,7 +182,7 @@ void FMovieSceneLegacyEvalTaskAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueEva
 
 		// Conversion writes into storage the bundle only has once it has been given a value space.
 		FPoseValueBundleStack Output(EvaluationContext.GetNamedSet());
-		Output.InitWithValueSpace(OutputValueSpace, EvaluationContext.GetBoneTransformType());
+		Output.InitPoseWithValueSpace(OutputValueSpace, EvaluationContext.GetBoneTransformType());
 
 		FPoseValueBundle& OutputPose = FPoseValueBundle::From(Output);
 		ConvertBones(Evaluated.Pose, OutputPose);

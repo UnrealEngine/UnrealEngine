@@ -99,12 +99,12 @@ void FMovieSceneMaskedLayerBlendAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueE
 		}
 
 		check(BaseRef.IsMutable());
-		BaseRef.GetMutable().InitWithValueSpace(Layer.GetValueSpace());
+		BaseRef.GetMutable().InitPoseWithValueSpace(Layer.GetValueSpace());
 	}
 	else if (Layer.IsEmpty())
 	{
 		check(LayerRef.IsMutable());
-		LayerRef.GetMutable().InitWithValueSpace(Base.GetValueSpace());
+		LayerRef.GetMutable().InitPoseWithValueSpace(Base.GetValueSpace());
 	}
 
 	// The interpolation reads both sides through one set, so they have to agree on its shape.
@@ -388,7 +388,7 @@ void FMovieSceneExternalPoseAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueEvalu
 		// which also has to agree with the incoming pose on being additive. A mesh space additive has
 		// to keep saying so: the blend and apply-additive ops take their maths from this.
 		const bool bIsAdditive = Pose->LODPose.IsAdditive();
-		Bundle.InitWithValueSpace(bIsAdditive && Pose->LODPose.IsMeshSpaceAdditive()
+		Bundle.InitPoseWithValueSpace(bIsAdditive && Pose->LODPose.IsMeshSpaceAdditive()
 			? FValueSpace(EMixedSpaceFlags::MeshRotation, bIsAdditive)
 			: FValueSpace(EValueSpaceType::Local, bIsAdditive));
 
@@ -409,7 +409,7 @@ void FMovieSceneExternalPoseAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueEvalu
 		// No pose beneath and nothing handed in, so the mixer layers over a reference pose. Left
 		// uninitialised the bundle carries no values at all, which every reader treats as absent
 		// rather than as the bind pose.
-		Bundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+		Bundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 	}
 
 	Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(Bundle)));
@@ -436,7 +436,7 @@ void FMovieSceneReferencePoseAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueEval
 	// Initialising into local space seeds every bound value from the set's defaults, which is the
 	// reference pose. Left uninitialised the bundle would hold no values at all, and a blend against
 	// it takes its empty branch rather than blending against bind pose transforms.
-	Bundle.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+	Bundle.InitPoseWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 	Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(Bundle)));
 }
