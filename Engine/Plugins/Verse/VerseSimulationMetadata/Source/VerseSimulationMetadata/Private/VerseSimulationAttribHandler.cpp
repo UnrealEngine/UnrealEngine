@@ -1718,7 +1718,6 @@ bool FVerseSimulationAttribHandler::ProcessAttribute(const CAttributeValue& Payl
 			bResult &= ProcessEditableContainerAttribute(UeProperty, ClassPayload, Definition, OutErrorMessages);
 		}
 		else if (ClassPayload.ClassType->TypeName == Attribute_Units)
-#if WITH_METADATA
 		{
 			FString StringValue;
 			if (!StringifySimpleProperty(ClassPayload, StringValue) && !StringValue.IsEmpty())
@@ -1734,19 +1733,15 @@ bool FVerseSimulationAttribHandler::ProcessAttribute(const CAttributeValue& Payl
 				return false;
 			}
 
+#if WITH_METADATA
 			UeProperty->SetMetaData( MetaData_Units, *StringValue);
-			return true;
-		}
-#elif WITH_SERVER_CODE // NOTE: (yiliang.siew) For Verse hot-reload purposes, compilation happens on the server, so we can't just raise a glitch there.
-		{
-			return true;
-		}
-#else
-		{
-			OutErrorMessages.Add(FString::Printf(TEXT("Unhandled custom units attribute: %s"), *ClassPayload.ClassType->FullTypeName));
-			return false;
-		}
 #endif // WITH_METADATA
+			return true;
+		}
+		else
+		{
+			OutErrorMessages.Add(FString::Printf(TEXT("Unhandled custom property attribute: %s"), *ClassPayload.ClassType->FullTypeName));
+		}
 	}
 	else if (Payload.Type == EAttributeValueType::Type)
 	{
