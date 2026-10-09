@@ -1083,6 +1083,8 @@ void FSemanticSearchModule::OnFilesLoaded()
 	{
 		return;
 	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSemanticSearchModule::OnFilesLoaded);
 	bFilesLoaded = true;
 	RegisterDefaultAssetProcessors();
 
@@ -1099,7 +1101,13 @@ void FSemanticSearchModule::OnFilesLoaded()
 
 	// Purge of stale pre-processor-failed IDs is folded into the SaveIndex pass below — that pass
 	// already enumerates the AssetRegistry, so we piggyback on it instead of scanning twice.
-	SaveIndex();
+	// When nothing is indexed and no failures were loaded there is nothing to save or purge, and enumerating every
+	// asset to find that out takes seconds, so skip it; the periodic and exit saves still run.
+	const FSemanticSearchIndexStats Stats = FHybridSearchIndex::Get().GetCachedIndexStats();
+	if (Stats.VectorCount > 0 || Stats.BM25Count > 0 || Stats.PreProcessorFailedCount > 0)
+	{
+		SaveIndex();
+	}
 	// Start periodic save timer
 	if (GEditor)
 	{
