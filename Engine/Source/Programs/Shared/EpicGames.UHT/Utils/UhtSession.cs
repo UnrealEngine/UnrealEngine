@@ -2555,7 +2555,9 @@ namespace EpicGames.UHT.Utils
 		/// <returns>The located type of null if not found</returns>
 		private UhtType? FindSourceType(UhtFindOptions options, string name)
 		{
-			return FindSourceType(null, null, options, new(name));
+			UhtTokenList tokens = UhtTokenList.FromName(name);
+			tokens.IsAbsolute = true; // TODO - Should this be set?
+			return FindSourceType(null, null, options, tokens);
 		}
 
 		/// <summary>

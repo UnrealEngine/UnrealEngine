@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using EpicGames.Core;
 using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Tokenizer
@@ -17,12 +18,12 @@ namespace EpicGames.UHT.Tokenizer
 		/// <summary>
 		/// If true the token list begins with an implied '::' or in general a separator 
 		/// </summary>
-		public bool IsAbsolute { get; set; }
+		public bool IsAbsolute { get; set; } = false;
 
 		/// <summary>
 		/// If true, the token list contains a template
 		/// </summary>
-		public bool IsTemplate { get; set; }
+		public bool IsTemplate { get; set; } = false;
 
 		/// <summary>
 		/// The collection of tokens
@@ -30,18 +31,58 @@ namespace EpicGames.UHT.Tokenizer
 		public readonly IReadOnlyList<UhtToken> Tokens => _tokens;
 
 		/// <summary>
-		/// Construct a token list with the initial identifier and absolute setting
+		/// Create a token list with the single identifier
 		/// </summary>
-		/// <param name="identifier">Initial identifier</param>
-		/// <param name="isAbsolute">If true, the identifier is absolute</param>
-		public UhtTokenList(string identifier, bool isAbsolute = true)
+		/// <param name="identifier">Identifier</param>
+		/// <returns>Token list</returns>
+		public static UhtTokenList FromName(string identifier)
 		{
-			IsAbsolute = isAbsolute;
+			UhtTokenList tokens = new();
 			if (!String.IsNullOrWhiteSpace(identifier))
 			{
 				UhtToken token = new(UhtTokenType.Identifier);
 				token.Value = identifier;
-				_tokens.Add(token);
+				tokens.AddToken(token);
+			}
+			return tokens;
+		}
+
+		/// <summary>
+		/// Create a token list from a qualified C++ identifier such as "Name", "Outer::Name", or "::Outer::Name".
+		/// A leading "::" marks the token list as absolute.
+		/// </summary>
+		/// <param name="messageSite">Message site used for any exceptions</param>
+		/// <param name="qualifiedName">Qualified C++ identifier</param>
+		/// <returns>Token list containing an identifier token for each part of the name</returns>
+		/// <exception cref="UhtException">Thrown if the name is empty or contains an empty identifier</exception>
+		public static UhtTokenList FromQualifiedName(IUhtMessageSite messageSite, string qualifiedName)
+		{
+			UhtTokenList tokens = new();
+			int start = 0;
+			if (qualifiedName.StartsWith("::", StringComparison.Ordinal))
+			{
+				tokens.IsAbsolute = true;
+				start = 2;
+			}
+
+			while (true)
+			{
+				int end = qualifiedName.IndexOf("::", start, StringComparison.Ordinal);
+				int length = (end == -1 ? qualifiedName.Length : end) - start;
+				if (length == 0)
+				{
+					throw new UhtException(messageSite, $"\"{qualifiedName}\" is not a valid qualified C++ identifier");
+				}
+
+				UhtToken token = new(UhtTokenType.Identifier);
+				token.Value = new StringView(qualifiedName, start, length);
+				tokens.AddToken(token);
+
+				if (end == -1)
+				{
+					return tokens;
+				}
+				start = end + 2;
 			}
 		}
 

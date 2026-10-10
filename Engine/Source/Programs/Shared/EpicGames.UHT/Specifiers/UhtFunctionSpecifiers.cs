@@ -382,7 +382,7 @@ namespace EpicGames.UHT.Parsers
 			{
 				foreach (string entry in rawGroup.Split('|'))
 				{
-					UhtTokenList trimmed = new(entry.Trim(), false);
+					UhtTokenList trimmed = UhtTokenList.FromName(entry.Trim());
 					if (trimmed.Tokens.Count == 0)
 					{
 						continue;

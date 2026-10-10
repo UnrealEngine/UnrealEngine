@@ -2424,7 +2424,7 @@ namespace EpicGames.UHT.Types
 				{
 					UhtEnum? enumObj = Session.FindRegularEnumValue(dim.ToString());
 					UhtNamespace? namespaceObj = Outer is UhtField fieldObj ? fieldObj.Namespace : null;
-					enumObj ??= Session.FindSourceType(namespaceObj, Outer, UhtFindOptions.Enum, new UhtTokenList(dim.ToString(), false)) as UhtEnum;
+					enumObj ??= Session.FindSourceType(namespaceObj, Outer, UhtFindOptions.Enum, UhtTokenList.FromName(dim.ToString())) as UhtEnum;
 					if (enumObj != null)
 					{
 						MetaData.Add(UhtNames.ArraySizeEnum, enumObj.PathName);
