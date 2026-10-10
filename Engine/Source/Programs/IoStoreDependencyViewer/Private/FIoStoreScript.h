@@ -18,7 +18,7 @@ enum class EIoStoreScriptAction
 	ExportAssets,        // Write assets JSON
 	ExportDeps,          // Write dependencies JSON
 	SelectAsset,         // Set asset search filter
-	Quit,                // Close the app (exit 0)
+	Quit,                // Close the app (0; 1 if an export ran over a partial load, unless -AllowPartialLoad)
 };
 
 /**

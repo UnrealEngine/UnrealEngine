@@ -137,9 +137,9 @@ struct FContainerLoadStats
 };
 
 /**
- * Every FContainerLoadStats failure reason recorded for a .uondemandtoc starts with this, so the
- * five of them stay recognisable as one family. Build the reason strings from it rather than
- * retyping the phrase.
+ * Every FContainerLoadStats failure reason recorded for a .uondemandtoc starts with this, so they
+ * stay recognisable as one family. Build the reason strings from it rather than retyping the
+ * phrase.
  */
 inline const TCHAR* const OnDemandFailureReasonPrefix = TEXT("On-demand container");
 
@@ -359,9 +359,13 @@ private:
 	 * the fields the viewer reads (Header.ContainerName/ContainerId, ChunkIds,
 	 * ChunkEntries[i].RawSize/EncodedSize, ContainerHeaderChunk) are present
 	 * in both. Defined in the .cpp because all callers live there.
+	 *
+	 * @return false if the view could not be loaded. The caller accumulates this across the TOC's
+	 *         containers rather than recording a failure per container -- ContainerLoadStats
+	 *         counts TOC files in Attempted, so one failure per TOC file is all it can carry.
 	 */
 	template<typename ContainerViewT>
-	void ProcessOnDemandContainerView(const ContainerViewT& ContainerView, const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys);
+	bool ProcessOnDemandContainerView(const ContainerViewT& ContainerView, const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys);
 
 	FString FindDirectoryWithTocFiles(const FString& RootDirectory);
 
@@ -374,10 +378,13 @@ private:
 	 * here, because a site that increments the fields directly is easy to forget -- which is how
 	 * the retry pass went uncounted.
 	 *
-	 * On-demand coverage stops at the TOC and at the per-container read: a container that bails
-	 * inside FOnDemandContainerLoadTask::LoadFromView (chunk-count mismatch, header fetch failed)
-	 * is still only logged, because LoadFromView returns void. Giving it a status is the way to
-	 * close that, and it belongs with the on-demand task rather than here.
+	 * On-demand failures are recorded at TOC-file granularity, never per inner container, because
+	 * Attempted counts TOC files: the TOC read, the unsupported-format rejection, the
+	 * per-container read and FOnDemandContainerLoadTask::LoadFromView all collapse into at most
+	 * one call per .uondemandtoc. Recording per container lets Failed exceed Attempted and makes Loaded
+	 * (Attempted - Failed) meaningless. A container that loads but drops individual chunks, or
+	 * whose tag sets stay unresolved because the header could not be fetched, is still only
+	 * logged -- that is a degraded view of a container that loaded, not a container that failed.
 	 *
 	 * GroupedReason is the map key, so a reason that embeds a container name or path gets one
 	 * entry per container instead of one per cause. Keep it container-independent where the cause

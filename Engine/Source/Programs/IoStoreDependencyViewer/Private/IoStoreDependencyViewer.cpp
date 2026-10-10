@@ -129,6 +129,8 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "GUI Mode (default):");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  IoStoreDependencyViewer.exe [-Path=<directory>]");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    -Path names a directory to read. -TestCloudDownload uses -DownloadPath when -Path");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    is absent; every other mode's path flags are listed in its own section below.");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "Script Mode:");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  IoStoreDependencyViewer.exe -Script=<file.json>");
@@ -163,9 +165,11 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    Per-asset entries also carry hard_missing / soft_missing arrays listing");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    deps that point outside the loaded build (cook-completeness).");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "");
-		UE_LOGF(LogIoStoreDependencyViewer, Display, "Partial loads (-ExportAssets and -ExportDeps):");
-		UE_LOGF(LogIoStoreDependencyViewer, Display, "  Both exit 1 if a container failed to load, because the export still writes and");
-		UE_LOGF(LogIoStoreDependencyViewer, Display, "  an asset count cannot tell a whole build from part of one. Detection is at");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "Partial loads (-ExportAssets, -ExportDeps and -Script):");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  The export modes exit 1 if a container failed to load, because the export still");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  writes and an asset count cannot tell a whole build from part of one. -Script");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  exits 1 if any export step it ran was over a load with failed containers, and says");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  nothing about a load it never exported. Detection is at");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  container granularity: a container that loads but drops individual chunks is");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  logged, not counted.");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  -AllowPartialLoad      Exit 0 anyway. Every export carries a containerLoad object");
@@ -197,7 +201,23 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	// Parse command line for initial path, test mode, and script
 	FString InitialPath;
-	FParse::Value(FCommandLine::Get(), TEXT("Path="), InitialPath);
+	// Key anchored with the switch prefix rather than a bare TEXT("Path="): FParse::Value matches
+	// its key after any non-alphanumeric character (FCString::Strifind), so a bare key also
+	// matches "-local-path=" and would hand the cloud suites the baseline test's directory to
+	// write a build into. Both prefixes, matching ExtractInlineCryptoKeyArgs above.
+	if (!FParse::Value(FCommandLine::Get(), TEXT("-Path="), InitialPath))
+	{
+		FParse::Value(FCommandLine::Get(), TEXT("/Path="), InitialPath);
+	}
+	// -DownloadPath is parsed per-mode rather than here. -DownloadBuild and -ExportAssets/
+	// -ExportDeps already read it themselves, so a shared parse would have to validate for every
+	// mode and would reject values those modes accept today.
+	//
+	// It also must not be folded into InitialPath: InitialPath goes to the viewer widget, which
+	// auto-loads it as a container directory 0.1s after construction
+	// (SIoStoreDependencyViewer::Construct) -- pointing that at a download root starts a load
+	// nobody asked for, and in -Script mode whichever of it and the script's own first load lost
+	// the race would fail to start and take the script down.
 
 	FString ScriptPath;
 	FParse::Value(FCommandLine::Get(), TEXT("Script="), ScriptPath);
@@ -230,10 +250,51 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	// Check for cloud download test mode
 	else if (FParse::Param(FCommandLine::Get(), TEXT("TestCloudDownload")))
 	{
-		FString DownloadPath = InitialPath.IsEmpty() ? FPaths::Combine(FPaths::ProjectDir(), TEXT("CookedBuild/IoStoreDependencyViewer/TestDownload")) : InitialPath;
-		TestCloudDownload(DownloadPath);
-		// Note: Test function logs results; assume success if it returns without crashing
-		ExitCode = 0;
+		// Never return early from here -- the shutdown sequence at the end of this function
+		// (RequestEngineExit, OnExit, Slate shutdown, AppPreExit, AppExit) has to run.
+		//
+		// -Path wins over -DownloadPath, which is the pre-existing precedence.
+		const TCHAR* PathSource = TEXT("-Path");
+		FString DownloadPath = InitialPath;
+		if (DownloadPath.IsEmpty())
+		{
+			if (FParse::Value(FCommandLine::Get(), TEXT("DownloadPath="), DownloadPath))
+			{
+				PathSource = TEXT("-DownloadPath");
+			}
+			else
+			{
+				DownloadPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("CookedBuild/IoStoreDependencyViewer/TestDownload"));
+			}
+		}
+
+		// Absolute only, and checked on the resolved value rather than on one flag: whichever of
+		// -Path and -DownloadPath supplied it, a relative value resolves under the tool's binaries
+		// folder on the source drive rather than the caller's directory, and this suite writes a
+		// whole build (150-200 GB). The default above is absolute by construction.
+		//
+		// TestBaselineUcasReading.cpp guards -local-path separately. Folding the two together
+		// needs the drive-ambiguous forms ("Z:Dir", "\Dir", which FPaths::IsRelative calls rooted)
+		// classified and tested; that is a follow-up, not something to grow inside a stability
+		// change.
+		const bool bDownloadPathValid = !DownloadPath.IsEmpty() && !FPaths::IsRelative(DownloadPath);
+		if (!bDownloadPathValid)
+		{
+			UE_LOGF(LogIoStoreDependencyViewer, Error,
+				"%ls='%ls' must be a full path; a relative one resolves under the tool's binaries folder on the source drive.",
+				PathSource, *DownloadPath);
+		}
+
+		if (bDownloadPathValid)
+		{
+			TestCloudDownload(DownloadPath);
+			// Note: Test function logs results; assume success if it returns without crashing
+			ExitCode = 0;
+		}
+		else
+		{
+			ExitCode = 1;
+		}
 		bRunGuiMode = false;
 	}
 	// Check for full cloud download test mode with specific parameters

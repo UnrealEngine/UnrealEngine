@@ -34,6 +34,8 @@
  *     -file=pakchunk30-Android_ASTCClient.utoc
  *     -output=baseline_assets.csv
  *     [-local-path=D:\TestFiles]  (optional - skip download if files exist locally)
+ *     [-DownloadPath=Z:\Dir]      (optional - download under <dir>\BaselineTest\<build-id> instead
+ *                                  of Intermediate\BaselineTest; -local-path wins if both given)
  */
 
 DEFINE_LOG_CATEGORY_STATIC(LogBaselineUcasTest, Log, All);
@@ -536,9 +538,62 @@ bool RunTestBaselineUcas()
 		OutputPath = TEXT("baseline_assets.csv");
 	}
 
+	// This test pulls a whole build (~176 GB observed), so where it lands matters. Accept
+	// -DownloadPath as well as -local-path: the Intermediate default puts that much data on the
+	// source drive, which has filled it before.
+	//
+	// -DownloadPath is a root shared with the other cloud suites, so take a BaselineTest/<build-id>
+	// subdirectory of it rather than the root itself. The download-skip below matches a .utoc by
+	// file name only and never looks at -build-id, so any copy of the same container name under
+	// the search root -- another suite's, or this suite's from a different build -- is treated as
+	// a cache hit and exported as if it came from the build that was asked for. Keying the
+	// directory on -build-id is what makes that skip mean what it says.
+	// -local-path keeps pointing exactly where the caller said, which is its documented meaning.
 	if (!FParse::Value(FCommandLine::Get(), TEXT("local-path="), LocalPath))
 	{
-		LocalPath = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("BaselineTest"));
+		// Branch on whether the flag was GIVEN, not on whether its value is non-empty.
+		// "-DownloadPath=" parses successfully with an empty value, and testing IsEmpty() would
+		// treat that as "not passed" and fall through to the Intermediate default -- the ~176 GB
+		// onto the source drive this is here to prevent. An explicit empty value is an error, and
+		// this guard says so.
+		FString DownloadPathFlag;
+		const bool bDownloadPathGiven = FParse::Value(FCommandLine::Get(), TEXT("DownloadPath="), DownloadPathFlag);
+		FString SharedDownloadPath;
+		if (bDownloadPathGiven)
+		{
+			// Absolute only, and refuse rather than fall back: the fallback is the Intermediate
+			// default, i.e. the ~176 GB onto the source drive that passing -DownloadPath was meant
+			// to avoid. A relative value would resolve under the tool's binaries folder, also on
+			// that drive. Classifying the remaining ambiguous forms ("Z:Dir", "\Dir", which
+			// FPaths::IsRelative both report as rooted) needs a shared helper with its own tests --
+			// a follow-up, not something to grow here.
+			if (DownloadPathFlag.IsEmpty() || FPaths::IsRelative(DownloadPathFlag))
+			{
+				UE_LOGF(LogBaselineUcasTest, Error,
+					"-DownloadPath='%ls' must be a full path; a relative one resolves under the tool's binaries folder on the source drive.",
+					*DownloadPathFlag);
+				return false;
+			}
+			SharedDownloadPath = DownloadPathFlag;
+		}
+		// The Intermediate default keeps its existing layout -- adding -build-id to it would
+		// invalidate every cache already sitting there and re-pull 176 GB.
+		// BuildId becomes a directory name below, and the cache-skip reasoning above only holds if
+		// it is one plain segment -- a separator or ".." would silently place the download
+		// somewhere else and break the per-build keying it exists for.
+		if (!SharedDownloadPath.IsEmpty()
+			&& (BuildId.IsEmpty() || BuildId == TEXT(".") || BuildId.Contains(TEXT("/"))
+				|| BuildId.Contains(TEXT("\\")) || BuildId.Contains(TEXT(".."))))
+		{
+			UE_LOGF(LogBaselineUcasTest, Error,
+				"-build-id=%ls is used as a directory name and must be a single path segment with no separators or '..'.",
+				*BuildId);
+			return false;
+		}
+
+		LocalPath = SharedDownloadPath.IsEmpty()
+			? FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("BaselineTest"))
+			: FPaths::Combine(SharedDownloadPath, TEXT("BaselineTest"), BuildId);
 	}
 
 	// Convert to absolute paths

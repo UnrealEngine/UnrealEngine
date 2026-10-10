@@ -51,9 +51,16 @@ public:
 	 * partial-download mode) and feed it through
 	 * FAssetCollection::ProcessContainerHeader. Tags resolve from there, after
 	 * the header read -- they are indexed against it, not against the chunks.
+	 *
+	 * @return false only when the view is internally inconsistent (ChunkIds and ChunkEntries
+	 *         disagree) and no asset was registered from it, so the caller can count the
+	 *         container. Returning void meant that container was logged and then silently absent
+	 *         from the load stats. An unreadable header, and the unresolved tag sets that follow
+	 *         from it, still return true: the chunks loaded, so that is a degraded view of a
+	 *         container that loaded rather than a failure, and the warning it logs is the record.
 	 */
 	template<typename ContainerViewT>
-	void LoadFromView(
+	bool LoadFromView(
 		const ContainerViewT& ContainerView,
 		FAssetCollection& Assets,
 		const TSharedPtr<FIoContainerMetaReader>& MetaReader);
@@ -96,7 +103,7 @@ private:
 };
 
 template<typename ContainerViewT>
-void FOnDemandContainerLoadTask::LoadFromView(
+bool FOnDemandContainerLoadTask::LoadFromView(
 	const ContainerViewT& ContainerView,
 	FAssetCollection& Assets,
 	const TSharedPtr<FIoContainerMetaReader>& MetaReader)
@@ -105,7 +112,7 @@ void FOnDemandContainerLoadTask::LoadFromView(
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "  Container %ls has mismatched ChunkIds (%d) and ChunkEntries (%d) counts",
 			*ContainerName, ContainerView.ChunkIds.Num(), ContainerView.ChunkEntries.Num());
-		return;
+		return false;
 	}
 
 	// Build the per-container asset list off-lock, then publish in one batch
@@ -209,4 +216,8 @@ void FOnDemandContainerLoadTask::LoadFromView(
 			"    %ls: %d tag set(s) unresolved because the container header was unavailable or unreadable; tags are absent from this view, not from the build.",
 			*ContainerName, PendingTagSets.Num());
 	}
+
+	// Unresolved tag sets are a degraded view, not a failed load -- the chunks still came through,
+	// so this stays a success and the warning above is the record.
+	return true;
 }

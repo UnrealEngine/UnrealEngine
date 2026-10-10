@@ -813,6 +813,12 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 	// goes up with it, so IsComplete() only starts answering once there is an answer to give.
 	{
 		FScopeLock Lock(&ContainerLoadStatsLock);
+		// Every failure site records once per TOC file (see LoadOnDemandTocV1), so Failed cannot
+		// outrun Attempted. Said out loud because the Max() below would otherwise clamp a new
+		// per-inner-container failure site to Loaded = 0 and print "12 of 5 containers failed".
+		ensureMsgf(ContainerLoadStats.Failed <= ContainerLoadStats.Attempted,
+			TEXT("Container load recorded %d failures over %d attempted containers"),
+			ContainerLoadStats.Failed, ContainerLoadStats.Attempted);
 		ContainerLoadStats.Loaded = FMath::Max(0, ContainerLoadStats.Attempted - ContainerLoadStats.Failed);
 		ContainerLoadStats.bFinished = true;
 	}
@@ -923,7 +929,7 @@ FIoStoreLoader::EOnDemandTocFormat FIoStoreLoader::DetectOnDemandTocFormat(const
 }
 
 template<typename ContainerViewT>
-void FIoStoreLoader::ProcessOnDemandContainerView(const ContainerViewT& ContainerView, const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys)
+bool FIoStoreLoader::ProcessOnDemandContainerView(const ContainerViewT& ContainerView, const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys)
 {
 	// Snapshot of the cloud config for the on-demand task's sibling-zen fetch
 	// fallback. Same shape as the .utoc CreateLoadTask path.
@@ -943,7 +949,8 @@ void FIoStoreLoader::ProcessOnDemandContainerView(const ContainerViewT& Containe
 		EncryptionKeys,
 		CloudContext);
 
-	Task.LoadFromView(ContainerView, Assets, MetaReader);
+	// The caller records the failure, once per TOC file -- see the @return note on the declaration.
+	return Task.LoadFromView(ContainerView, Assets, MetaReader);
 }
 
 void FIoStoreLoader::LoadOnDemandTocV1(const FString& TocFile, const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys)
@@ -966,6 +973,7 @@ void FIoStoreLoader::LoadOnDemandTocV1(const FString& TocFile, const FString& Di
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "V1 on-demand TOC loaded: %d containers", Reader.Containers().Num());
 
 	bool bAnyContainerFailed = false;
+	bool bAnyViewFailed = false;
 	for (const FOnDemandContainerEntry& ContainerEntry : Reader.Containers())
 	{
 		FOnDemandTocStorage Storage;
@@ -980,14 +988,22 @@ void FIoStoreLoader::LoadOnDemandTocV1(const FString& TocFile, const FString& Di
 			continue;
 		}
 
-		ProcessOnDemandContainerView(MaybeContainerView.ConsumeValueOrDie(), DirectoryPath, EncryptionKeys);
+		if (!ProcessOnDemandContainerView(MaybeContainerView.ConsumeValueOrDie(), DirectoryPath, EncryptionKeys))
+		{
+			bAnyViewFailed = true;
+		}
 	}
 
 	// One failure per TOC file, not per inner container: Attempted counts TOC files, so counting
-	// inner containers here would let Failed exceed Attempted and make Loaded meaningless.
-	if (bAnyContainerFailed)
+	// inner containers here would let Failed exceed Attempted and make Loaded meaningless. When
+	// both causes hit the same TOC the read failure names it -- it is the earlier of the two and
+	// only one reason can be recorded.
+	if (bAnyContainerFailed || bAnyViewFailed)
 	{
-		RecordContainerFailure(FString(OnDemandFailureReasonPrefix) + TEXT(": one or more containers inside a V1/MemoryMapped TOC could not be read."));
+		const TCHAR* Reason = bAnyContainerFailed
+			? TEXT(": one or more containers inside a V1/MemoryMapped TOC could not be read.")
+			: TEXT(": one or more container views inside a V1/MemoryMapped TOC could not be loaded (chunk id / entry count mismatch).");
+		RecordContainerFailure(FString(OnDemandFailureReasonPrefix) + Reason);
 	}
 }
 
@@ -1011,6 +1027,7 @@ void FIoStoreLoader::LoadOnDemandTocV2(const FString& TocFile, const FString& Di
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "V2 on-demand TOC loaded: %d containers", Reader.Containers().Num());
 
 	bool bAnyContainerFailed = false;
+	bool bAnyViewFailed = false;
 	for (const FOnDemandContainerEntry& ContainerEntry : Reader.Containers())
 	{
 		FOnDemandTocStorage Storage;
@@ -1025,13 +1042,19 @@ void FIoStoreLoader::LoadOnDemandTocV2(const FString& TocFile, const FString& Di
 			continue;
 		}
 
-		ProcessOnDemandContainerView(MaybeContainerView.ConsumeValueOrDie(), DirectoryPath, EncryptionKeys);
+		if (!ProcessOnDemandContainerView(MaybeContainerView.ConsumeValueOrDie(), DirectoryPath, EncryptionKeys))
+		{
+			bAnyViewFailed = true;
+		}
 	}
 
 	// One failure per TOC file, not per inner container: see LoadOnDemandTocV1.
-	if (bAnyContainerFailed)
+	if (bAnyContainerFailed || bAnyViewFailed)
 	{
-		RecordContainerFailure(FString(OnDemandFailureReasonPrefix) + TEXT(": one or more containers inside a V2/Partitions TOC could not be read."));
+		const TCHAR* Reason = bAnyContainerFailed
+			? TEXT(": one or more containers inside a V2/Partitions TOC could not be read.")
+			: TEXT(": one or more container views inside a V2/Partitions TOC could not be loaded (chunk id / entry count mismatch).");
+		RecordContainerFailure(FString(OnDemandFailureReasonPrefix) + Reason);
 	}
 }
 

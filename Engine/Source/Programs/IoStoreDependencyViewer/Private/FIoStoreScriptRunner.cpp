@@ -9,6 +9,69 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/FileHelper.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+
+namespace
+{
+	/**
+	 * Raise ExitCode to 1 if the load an export just ran over had rejected containers.
+	 *
+	 * Called as each export finishes, never at script end. Every Load step resets the loader's
+	 * stats (FIoStoreLoader::LoadAllContainersWithProgress), so by script end they describe the
+	 * last load only -- which is not necessarily the load anything was exported from, and may be
+	 * a load nothing was exported from at all. It only raises ExitCode, and logs the first failure
+	 * once, so one verdict survives to the end however many exports a script has. The
+	 * -AllowPartialLoad warning is not latched and repeats per export, since it leaves ExitCode at
+	 * 0 and so has nothing to suppress it.
+	 */
+	void ApplyLoadStatsToExitCode(const TSharedPtr<SIoStoreDependencyViewer>& Viewer, int32& ExitCode)
+	{
+		// Already recorded against an earlier export in this script. Logging it again would put
+		// two errors in the log for one cause.
+		if (ExitCode != 0 || !Viewer.IsValid())
+		{
+			return;
+		}
+
+		TSharedPtr<FIoStoreLoader> ScriptLoader = Viewer->GetLoader();
+		if (!ScriptLoader.IsValid())
+		{
+			return;
+		}
+
+		const FContainerLoadStats LoadStats = ScriptLoader->GetContainerLoadStats();
+
+		// Failed, not !IsComplete(): the loader's summary is three-way, and neither "nothing
+		// attempted" (a ListBuilds-only script) nor a pass that has not reached its summary is a
+		// partial load. Reporting either would print "0 of N containers failed", which is false.
+		//
+		// This covers a load that rejected containers, not one that failed outright. A load that
+		// fails to START exits through ShowErrorAndExit; one that starts and then fails is not
+		// checked anywhere -- Tick only waits for IsOperationInProgress() to clear.
+		if (LoadStats.Failed == 0)
+		{
+			return;
+		}
+
+		// Same escape hatch as -ExportAssets/-ExportDeps: a caller who downloaded -partial on
+		// purpose needs a way to say so, and script mode is the other front door to the same
+		// exporters.
+		if (FParse::Param(FCommandLine::Get(), TEXT("AllowPartialLoad")))
+		{
+			UE_LOGF(LogTemp, Warning,
+				"Script ran over a PARTIAL load: %d of %d containers failed; -AllowPartialLoad accepted it.",
+				LoadStats.Failed, LoadStats.Attempted);
+			return;
+		}
+
+		UE_LOGF(LogTemp, Error,
+			"Script ran over a PARTIAL load: %d of %d containers failed. Anything exported covers only part "
+			"of this build. Pass -AllowPartialLoad to accept this.",
+			LoadStats.Failed, LoadStats.Attempted);
+		ExitCode = 1;
+	}
+}
 
 FIoStoreScriptRunner::FIoStoreScriptRunner(TSharedPtr<SIoStoreDependencyViewer> InViewer,
 	TSharedPtr<SWindow> InWindow,
@@ -76,6 +139,20 @@ bool FIoStoreScriptRunner::Tick(float DeltaTime)
 		}
 		// Operation finished - advance to next step
 		bWaitingForOperation = false;
+
+		// The exit code is about what this script WROTE, so each export is judged against the load
+		// it actually ran over, here, while the loader's stats still describe that load. Checking
+		// at script end instead would read the last load -- the wrong one for a script that
+		// exports build A and then loads build B, in either direction.
+		if (Script.Steps.IsValidIndex(CurrentStep))
+		{
+			const EIoStoreScriptAction FinishedAction = Script.Steps[CurrentStep].Action;
+			if (FinishedAction == EIoStoreScriptAction::ExportAssets || FinishedAction == EIoStoreScriptAction::ExportDeps)
+			{
+				ApplyLoadStatsToExitCode(Viewer, ExitCode);
+			}
+		}
+
 		CurrentStep++;
 	}
 
@@ -102,10 +179,13 @@ bool FIoStoreScriptRunner::Tick(float DeltaTime)
 		return true;
 	}
 
-	// All steps completed
-	UE_LOGF(LogTemp, Display, "Script completed successfully");
+	// All steps completed. "Ran every step", not "all is well" -- an export that ran over a
+	// partial load has already set ExitCode, and claiming success above it put two contradictory
+	// lines in the log.
+	UE_LOGF(LogTemp, Display, "Script ran all %d step(s); exit code %d", Script.Steps.Num(), ExitCode);
 	bIsFinished = true;
-	ExitCode = 0;
+	// Not reset to 0: ExitCode starts there, and a partial load already recorded against an
+	// export has to survive to here. This path is how a script with no Quit step finishes.
 
 	if (Window.IsValid())
 	{
@@ -349,9 +429,12 @@ bool FIoStoreScriptRunner::ExecuteStep(const FIoStoreScriptStep& Step, FString& 
 
 		case EIoStoreScriptAction::Quit:
 		{
-			UE_LOGF(LogTemp, Display, "Script reached Quit action");
+			UE_LOGF(LogTemp, Display, "Script reached Quit action; exit code %d", ExitCode);
 			bIsFinished = true;
-			ExitCode = 0;
+			// ExitCode is left alone rather than set to 0, so the verdict each export records in
+			// Tick reaches here. Setting it to 0 was how a scripted export of a fraction of the
+			// containers used to exit clean.
+
 			if (Window.IsValid())
 			{
 				Window->RequestDestroyWindow();
