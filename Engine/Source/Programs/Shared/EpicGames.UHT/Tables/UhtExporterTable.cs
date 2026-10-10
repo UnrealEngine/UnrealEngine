@@ -88,65 +88,53 @@ namespace EpicGames.UHT.Tables
 	/// <summary>
 	/// Defines an exporter in the table
 	/// </summary>
-	public readonly struct UhtExporter
+	/// <remarks>
+	/// Construct an exporter table instance
+	/// </remarks>
+	/// <param name="attribute">Source attribute</param>
+	/// <param name="exporterDelegate">Delegate to invoke</param>
+	public readonly struct UhtExporter(UhtExporterAttribute attribute, UhtExporterDelegate exporterDelegate)
 	{
 
 		/// <summary>
 		/// Name of the exporter
 		/// </summary>
-		public string Name { get; }
+		public string Name { get; } = attribute.Name;
 
 		/// <summary>
 		/// Description of the export.  Used to display help
 		/// </summary>
-		public string Description { get; }
+		public string Description { get; } = attribute.Description;
 
 		/// <summary>
 		/// Exporters in plugins need to specify a module name
 		/// </summary>
-		public string ModuleName { get; }
+		public string ModuleName { get; } = attribute.ModuleName;
 
 		/// <summary>
 		/// Exporter options
 		/// </summary>
-		public UhtExporterOptions Options { get; }
+		public UhtExporterOptions Options { get; } = attribute.Options;
 
 		/// <summary>
 		/// Delegate to invoke to start export
 		/// </summary>
-		public UhtExporterDelegate Delegate { get; }
+		public UhtExporterDelegate Delegate { get; } = exporterDelegate;
 
 		/// <summary>
 		/// Collection of filters used to delete old cpp files
 		/// </summary>
-		public IReadOnlyList<string> CppFilters { get; }
+		public IReadOnlyList<string> CppFilters { get; } = attribute.CppFilters != null ? [.. attribute.CppFilters] : new List<string>();
 
 		/// <summary>
 		/// Collection of filters used to delete old h files
 		/// </summary>
-		public IReadOnlyList<string> HeaderFilters { get; }
+		public IReadOnlyList<string> HeaderFilters { get; } = attribute.HeaderFilters != null ? [.. attribute.HeaderFilters] : new List<string>();
 
 		/// <summary>
 		/// Collection of filters for other file types
 		/// </summary>
-		public IReadOnlyList<string> OtherFilters { get; }
-
-		/// <summary>
-		/// Construct an exporter table instance
-		/// </summary>
-		/// <param name="attribute">Source attribute</param>
-		/// <param name="exporterDelegate">Delegate to invoke</param>
-		public UhtExporter(UhtExporterAttribute attribute, UhtExporterDelegate exporterDelegate)
-		{
-			Name = attribute.Name;
-			Description = attribute.Description;
-			ModuleName = attribute.ModuleName;
-			Options = attribute.Options;
-			Delegate = exporterDelegate;
-			CppFilters = attribute.CppFilters != null ? [.. attribute.CppFilters] : new List<string>();
-			HeaderFilters = attribute.HeaderFilters != null ? [.. attribute.HeaderFilters] : new List<string>();
-			OtherFilters = attribute.OtherFilters != null ? [.. attribute.OtherFilters] : new List<string>();
-		}
+		public IReadOnlyList<string> OtherFilters { get; } = attribute.OtherFilters != null ? [.. attribute.OtherFilters] : new List<string>();
 	}
 
 	/// <summary>

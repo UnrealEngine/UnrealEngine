@@ -19,7 +19,12 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Represents the UHT manifest file
 	/// </summary>
-	public class UhtManifestFile : UhtSourceFile
+	/// <remarks>
+	/// Construct a new manifest file
+	/// </remarks>
+	/// <param name="session">Current session</param>
+	/// <param name="filePath">Path of the file</param>
+	public class UhtManifestFile(UhtSession session, string filePath) : UhtSourceFile(session, filePath)
 	{
 		/// <summary>
 		/// Force the serializer metadata for the manifest to be configured.  Even source-generated
@@ -36,15 +41,6 @@ namespace EpicGames.UHT.Types
 		/// Loaded manifest from the json manifest file
 		/// </summary>
 		public UHTManifest? Manifest { get; set; } = null;
-
-		/// <summary>
-		/// Construct a new manifest file
-		/// </summary>
-		/// <param name="session">Current session</param>
-		/// <param name="filePath">Path of the file</param>
-		public UhtManifestFile(UhtSession session, string filePath) : base(session, filePath)
-		{
-		}
 
 		/// <summary>
 		/// Read the contents of the file
