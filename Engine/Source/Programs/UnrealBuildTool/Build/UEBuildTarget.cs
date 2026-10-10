@@ -3046,7 +3046,7 @@ namespace UnrealBuildTool
 						{
 							if (lastRunUObjectModules.TryGetValue(module.ModuleName, out UHTModuleInfo? lastModule))
 							{
-								int CountHeaders(UHTModuleInfo info) => info.PublicUObjectClassesHeaders.Count + info.PublicUObjectHeaders.Count + info.InternalUObjectHeaders.Count + info.PrivateUObjectHeaders.Count;
+								int CountHeaders(UHTModuleInfo info) => info.PublicUObjectClassesHeaders.Count + info.PublicUObjectHeaders.Count + info.InternalUObjectHeaders.Count + info.PrivateUObjectHeaders.Count + info.NativeVerseFiles.Count;
 								if (CountHeaders(module) != CountHeaders(lastModule))
 								{
 									Logger.LogDebug(

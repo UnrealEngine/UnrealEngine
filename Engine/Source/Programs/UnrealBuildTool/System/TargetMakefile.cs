@@ -205,7 +205,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The version number to write
 		/// </summary>
-		public const int CurrentVersion = 38;
+		public const int CurrentVersion = 39;
 
 		/// <summary>
 		/// The time at which the makefile was created
@@ -1094,27 +1094,27 @@ namespace UnrealBuildTool
 
 				// Find the set of files that contain reflection markup
 				ConcurrentBag<FileItem> NewFilesWithMarkupBag = [];
+				ConcurrentBag<FileItem> NewNativeVerseSourceFilesBag = [];
 				ParallelQueue Queue = new();
 				{
 					foreach (DirectoryItem SourceDirectory in Makefile.SourceDirectories)
 					{
-						Queue.Enqueue(() => FindFilesWithMarkup(SourceDirectory, MetadataCache!, ExcludedFolderNames, NewFilesWithMarkupBag, Queue));
+						Queue.Enqueue(() => FindFilesOfInterest(SourceDirectory, MetadataCache!, ExcludedFolderNames, NewFilesWithMarkupBag, NewNativeVerseSourceFilesBag, Queue));
 					}
 					Queue.Drain();
 				}
 
-				// Check whether the list has changed
-				List<FileReference> PrevFilesWithMarkup = [.. Makefile.UObjectModuleHeaders
-					.Where(x => !x.bUsePrecompiled)
-					.SelectMany(x => x.HeaderFiles)
-					.Select(x => x.Location)
-					.Order()];
-				List<FileReference> NextFilesWithMarkup = [.. NewFilesWithMarkupBag
-					.Select(x => x.Location)
-					.Order()];
-				if (!PrevFilesWithMarkup.SequenceEqual(NextFilesWithMarkup))
+				// Check whether the header file list has changed
+				if (CheckForFileListChange(Makefile, NewFilesWithMarkupBag, x => x.HeaderFiles))
 				{
 					ReasonNotLoaded = "UHT files changed";
+					return false;
+				}
+
+				// Check whether the native verse file list has changed
+				if (CheckForFileListChange(Makefile, NewNativeVerseSourceFilesBag, x => x.VerseSourceFiles))
+				{
+					ReasonNotLoaded = "Native verse files changed";
 					return false;
 				}
 
@@ -1151,6 +1151,20 @@ namespace UnrealBuildTool
 			return true;
 		}
 
+		static bool CheckForFileListChange(TargetMakefile Makefile, ConcurrentBag<FileItem> NewFilesBag, Func<UHTModuleHeaderInfo, IEnumerable<FileItem>> Selector)
+		{
+			// Check whether the header file list has changed
+			List<FileReference> PrevFiles = [.. Makefile.UObjectModuleHeaders
+					.Where(x => !x.bUsePrecompiled)
+					.SelectMany(Selector)
+					.Select(x => x.Location)
+					.Order()];
+			List<FileReference> NewFiles = [.. NewFilesBag
+					.Select(x => x.Location)
+					.Order()];
+			return !PrevFiles.SequenceEqual(NewFiles);
+		}
+
 		/// <summary>
 		/// Determines if a directory, or any subdirectory of it, contains new source files or headers
 		/// </summary>
@@ -1183,14 +1197,15 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Finds all the source files under a directory that contain reflection markup
+		/// Finds all the header files under a directory that contain reflection markup or native verse files.
 		/// </summary>
 		/// <param name="Directory">The directory to search</param>
 		/// <param name="MetadataCache">Cache of source file metadata</param>
 		/// <param name="ExcludedFolderNames">Set of folder names to ignore when recursing the directory tree</param>
 		/// <param name="FilesWithMarkup">Receives the set of files which contain reflection markup</param>
+		/// <param name="NativeVerseSourceFiles">Located verse source files</param>
 		/// <param name="Queue">Queue to add sub-tasks to</param>
-		static void FindFilesWithMarkup(DirectoryItem Directory, SourceFileMetadataCache MetadataCache, IReadOnlySet<string> ExcludedFolderNames, ConcurrentBag<FileItem> FilesWithMarkup, ParallelQueue Queue)
+		static void FindFilesOfInterest(DirectoryItem Directory, SourceFileMetadataCache MetadataCache, IReadOnlySet<string> ExcludedFolderNames, ConcurrentBag<FileItem> FilesWithMarkup, ConcurrentBag<FileItem> NativeVerseSourceFiles, ParallelQueue Queue)
 		{
 			if (Directory.TryGetFile(".ubtignore", out FileItem? OutFile))
 			{
@@ -1198,9 +1213,19 @@ namespace UnrealBuildTool
 			}
 
 			// Check for all the headers in this folder
-			foreach (FileItem File in Directory.EnumerateFiles().Where((fi) => fi.HasExtension(".h") && MetadataCache.ContainsReflectionMarkup(fi)))
+			foreach (FileItem File in Directory.EnumerateFiles())
 			{
-				FilesWithMarkup.Add(File);
+				if (File.HasExtension(".h"))
+				{
+					if (MetadataCache.ContainsReflectionMarkup(File))
+					{
+						FilesWithMarkup.Add(File);
+					}
+				}
+				else if (File.HasExtension(".native.verse"))
+				{
+					NativeVerseSourceFiles.Add(File);
+				}
 			}
 
 			// Search through all the subfolders
@@ -1208,7 +1233,7 @@ namespace UnrealBuildTool
 			{
 				if (!ExcludedFolderNames.Contains(SubDirectory.Name))
 				{
-					Queue.Enqueue(() => FindFilesWithMarkup(SubDirectory, MetadataCache, ExcludedFolderNames, FilesWithMarkup, Queue));
+					Queue.Enqueue(() => FindFilesOfInterest(SubDirectory, MetadataCache, ExcludedFolderNames, FilesWithMarkup, NativeVerseSourceFiles, Queue));
 				}
 			}
 		}

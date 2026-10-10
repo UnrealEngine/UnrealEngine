@@ -214,6 +214,11 @@ namespace UnrealBuildTool
 		public required bool HasVerse;
 
 		/// <summary>
+		/// Verse files (*.native.verse) found in the module's Verse directory
+		/// </summary>
+		public List<FileItem> NativeVerseFiles = [];
+
+		/// <summary>
 		/// If true, non-imported native types will require VNI generated code.  Otherwise UHT generated code will be expected.
 		/// </summary>
 		public required bool VerseEnableVNI;
@@ -275,6 +280,7 @@ namespace UnrealBuildTool
 			VerseDirectoryPath = Reader.ReadString()!;
 			VersePublicDependencies = Reader.ReadHashSet(() => Reader.ReadString())!;
 			VersePrivateDependencies = Reader.ReadHashSet(() => Reader.ReadString())!;
+			NativeVerseFiles = Reader.ReadList(() => Reader.ReadFileItem())!;
 			VerseEnableVNI = Reader.ReadBool();
 			AlwaysExportStructs = Reader.ReadBool();
 			AlwaysExportEnums = Reader.ReadBool();
@@ -310,6 +316,7 @@ namespace UnrealBuildTool
 			Writer.WriteString(VerseDirectoryPath);
 			Writer.WriteHashSet(VersePublicDependencies, Item => Writer.WriteString(Item));
 			Writer.WriteHashSet(VersePrivateDependencies, Item => Writer.WriteString(Item));
+			Writer.WriteList(NativeVerseFiles, Item => Writer.WriteFileItem(Item));
 			Writer.WriteBool(VerseEnableVNI);
 			Writer.WriteBool(AlwaysExportStructs);
 			Writer.WriteBool(AlwaysExportEnums);
@@ -328,12 +335,14 @@ namespace UnrealBuildTool
 	{
 		public DirectoryItem SourceFolder;
 		public List<FileItem> HeaderFiles;
+		public List<FileItem> VerseSourceFiles;
 		public bool bUsePrecompiled;
 
-		public UHTModuleHeaderInfo(DirectoryItem SourceFolder, List<FileItem> HeaderFiles, bool bUsePrecompiled)
+		public UHTModuleHeaderInfo(DirectoryItem SourceFolder, List<FileItem> HeaderFiles, List<FileItem> VerseSourceFiles, bool bUsePrecompiled)
 		{
 			this.SourceFolder = SourceFolder;
 			this.HeaderFiles = HeaderFiles;
+			this.VerseSourceFiles = VerseSourceFiles;
 			this.bUsePrecompiled = bUsePrecompiled;
 		}
 
@@ -341,6 +350,7 @@ namespace UnrealBuildTool
 		{
 			SourceFolder = Reader.ReadDirectoryItem()!;
 			HeaderFiles = Reader.ReadList(() => Reader.ReadFileItem())!;
+			VerseSourceFiles = Reader.ReadList(() => Reader.ReadFileItem())!;
 			bUsePrecompiled = Reader.ReadBool();
 		}
 
@@ -348,6 +358,7 @@ namespace UnrealBuildTool
 		{
 			Writer.WriteDirectoryItem(SourceFolder);
 			Writer.WriteList(HeaderFiles, Item => Writer.WriteFileItem(Item));
+			Writer.WriteList(VerseSourceFiles, Item => Writer.WriteFileItem(Item));
 			Writer.WriteBool(bUsePrecompiled);
 		}
 	}
@@ -514,6 +525,24 @@ namespace UnrealBuildTool
 			}
 		}
 
+		/// <summary>
+		/// Recursively find all the native verse files (*.native.verse) in the given directory
+		/// </summary>
+		static void FindNativeVerseFiles(DirectoryItem BaseDirectory, List<FileItem> NativeVerseFiles)
+		{
+			if (BaseDirectory.TryGetFile(".ubtignore", out FileItem? OutIgnoreFile))
+			{
+				return;
+			}
+
+			NativeVerseFiles.AddRange(BaseDirectory.EnumerateFiles().Where((fi) => fi.HasExtension(".native.verse")));
+
+			foreach (DirectoryItem SubDirectory in BaseDirectory.EnumerateDirectories())
+			{
+				FindNativeVerseFiles(SubDirectory, NativeVerseFiles);
+			}
+		}
+
 		public static void SetupUObjectModules(
 			IEnumerable<UEBuildModuleCPP> ModulesToGenerateHeadersFor,
 			UnrealTargetPlatform Platform, 
@@ -613,6 +642,18 @@ namespace UnrealBuildTool
 					};
 					ModuleInfoArray[Idx] = Info;
 
+					if (Module.bHasVerse)
+					{
+						DirectoryItem VerseDirectoryItem = DirectoryItem.GetItemByDirectoryReference(Module.VerseDirectory!);
+						Queue.Enqueue(() =>
+						{
+							List<FileItem> NativeVerseFiles = [];
+							FindNativeVerseFiles(VerseDirectoryItem, NativeVerseFiles);
+							NativeVerseFiles.Sort(FileItem.SortByPath);
+							Info.NativeVerseFiles = NativeVerseFiles;
+						});
+					}
+
 					if (Module.Rules.Target.IsTestTarget)
 					{
 						Info.bShouldExcludeTestsFolder = Module.Rules.Target.ExclusiveTestModuleNames.Count > 0 && !Module.Rules.Target.ExclusiveTestModuleNames.Contains(Module.Name);
@@ -640,7 +681,8 @@ namespace UnrealBuildTool
 				UHTModuleInfo Info = ModuleInfoArray[Idx];
 				Info.PublicDefines.AddRange(Module.PublicDefinitions);
 
-				bool bHasUObjects = Info.PublicUObjectClassesHeaders.Count > 0 || Info.PrivateUObjectHeaders.Count > 0 || Info.PublicUObjectHeaders.Count > 0 || Info.InternalUObjectHeaders.Count > 0;
+				// Do not consider the presence of native verse files until VNI is fully disabled
+				bool bHasUObjects = Info.PublicUObjectClassesHeaders.Count > 0 || Info.PrivateUObjectHeaders.Count > 0 || Info.PublicUObjectHeaders.Count > 0 || Info.InternalUObjectHeaders.Count > 0/* || Info.NativeVerseFiles.Count > 0*/;
 				if (bHasUObjects || (Module.bHasVerse && !Module.Rules.VerseEnableVNI))
 				{
 					Module.bHasUObjects = bHasUObjects;
@@ -669,7 +711,7 @@ namespace UnrealBuildTool
 						.. Info.PrivateUObjectHeaders,
 						.. Info.ExcludedUObjectHeaders,
 					];
-					UObjectModuleHeaders.Add(new UHTModuleHeaderInfo(ModuleDirectoryItem, ReflectedHeaderFiles, Module.Rules.bUsePrecompiled));
+					UObjectModuleHeaders.Add(new UHTModuleHeaderInfo(ModuleDirectoryItem, ReflectedHeaderFiles, Info.NativeVerseFiles, Module.Rules.bUsePrecompiled));
 				}
 			}
 
@@ -1045,6 +1087,7 @@ namespace UnrealBuildTool
 					.. Module.PublicUObjectHeaders,
 					.. Module.InternalUObjectHeaders,
 					.. Module.PrivateUObjectHeaders,
+					.. Module.NativeVerseFiles,
 				];
 
 				foreach (FileItem HeaderFile in AllUObjectHeaders)
@@ -1169,6 +1212,7 @@ namespace UnrealBuildTool
 						VersePackageName = UObjectModule.VersePackageName,
 						VerseDirectoryPath = UObjectModule.VerseDirectoryPath,
 						VerseDependencies = VerseDependencies,
+						NativeVerseFiles = [.. UObjectModule.NativeVerseFiles.Select((File) => File.AbsolutePath)],
 						VerseEnableVNI = UObjectModule.VerseEnableVNI,
 						AlwaysExportStructs = UObjectModule.AlwaysExportStructs,
 						AlwaysExportEnums = UObjectModule.AlwaysExportEnums,
@@ -1266,7 +1310,7 @@ namespace UnrealBuildTool
 		static UInt128 CalculateHash(UHTModuleInfo mi)
 		{
 			XxHash128 xx = new();
-			List<FileItem> files = new(mi.PublicUObjectClassesHeaders.Concat(mi.PublicUObjectHeaders).Concat(mi.InternalUObjectHeaders).Concat(mi.PrivateUObjectHeaders));
+			List<FileItem> files = new(mi.PublicUObjectClassesHeaders.Concat(mi.PublicUObjectHeaders).Concat(mi.InternalUObjectHeaders).Concat(mi.PrivateUObjectHeaders).Concat(mi.NativeVerseFiles));
 			files.Sort(FileItem.SortByPath);
 			foreach (FileItem file in files)
 			{

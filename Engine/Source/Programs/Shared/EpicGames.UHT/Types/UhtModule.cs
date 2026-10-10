@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
+using EpicGames.UHT.Verse.Types;
 using UnrealBuildBase;
 
 namespace EpicGames.UHT.Types
@@ -16,12 +17,13 @@ namespace EpicGames.UHT.Types
 	public class UhtModule
 	{
 		private readonly List<UhtHeaderFile> _headers = [];
+		private readonly List<UhtVerseSourceFile> _verseFiles = [];
 		private readonly SortedDictionary<string, UhtPackage> _packages = [];
 		private readonly Lock _packagesLock = new();
 		private readonly Lazy<UhtInputCache> _inputCache;
 		private readonly List<UhtModule> _sortedReferencedModules = [];
 		private readonly List<UhtType> _anonymousTypes = [];
-		private int _headersParsedCount = 0;
+		private int _sourceParsedCount = 0;
 
 		/// <summary>
 		/// The running session
@@ -101,6 +103,12 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonIgnore]
 		public IReadOnlyList<UhtHeaderFile> Headers => _headers;
+
+		/// <summary>
+		/// Collection of native verse files (*.native.verse) owned by the module
+		/// </summary>
+		[JsonIgnore]
+		public IReadOnlyList<UhtVerseSourceFile> VerseFiles => _verseFiles;
 
 		/// <summary>
 		/// Collection of all the references and exports for anonymous types
@@ -224,14 +232,15 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Prepare to parse all the headers in the module.  This creates all the UhtHeaderFiles.
+		/// Prepare to parse all the headers and verse files in the module.  This creates all the UhtHeaderFiles and UhtVerseSourceFiles.
 		/// </summary>
-		public void PrepareHeaders()
+		public void PrepareSources()
 		{
 			PrepareHeaders(Module.ClassesHeaders, UhtHeaderFileType.Classes);
 			PrepareHeaders(Module.PublicHeaders, UhtHeaderFileType.Public);
 			PrepareHeaders(Module.InternalHeaders, UhtHeaderFileType.Internal);
 			PrepareHeaders(Module.PrivateHeaders, UhtHeaderFileType.Private);
+			PrepareVerseFiles(Module.NativeVerseFiles);
 		}
 
 		/// <summary>
@@ -296,24 +305,60 @@ namespace EpicGames.UHT.Types
 				_headers.Add(headerFile);
 
 				// Save metadata for the class path, both for it's include path and relative to the module base directory
-				if (normalizedFullFilePath.StartsWith(normalizedModuleBaseFullFilePath, true, null))
+				if (TryGetModuleRelativeFilePath(normalizedModuleBaseFullFilePath, normalizedFullFilePath, out string moduleRelativeFilePath))
 				{
-					int stripLength = normalizedModuleBaseFullFilePath.Length;
-					if (stripLength < normalizedFullFilePath.Length && normalizedFullFilePath[stripLength] == '/')
-					{
-						++stripLength;
-					}
-
-					headerFile.ModuleRelativeFilePath = normalizedFullFilePath[stripLength..];
-
-					if (normalizedFullFilePath[stripLength..].StartsWith(typeDirectory, true, null))
-					{
-						stripLength += typeDirectory.Length;
-					}
-
-					headerFile.IncludeFilePath = normalizedFullFilePath[stripLength..];
+					headerFile.ModuleRelativeFilePath = moduleRelativeFilePath;
+					headerFile.IncludeFilePath = moduleRelativeFilePath.StartsWith(typeDirectory, true, null) ? moduleRelativeFilePath[typeDirectory.Length..] : moduleRelativeFilePath;
 				}
 			}
+		}
+
+		/// <summary>
+		/// Given a collection of native verse files, create the UhtVerseSourceFiles
+		/// </summary>
+		/// <param name="verseFiles">Collection of verse file names</param>
+		private void PrepareVerseFiles(IEnumerable<string> verseFiles)
+		{
+			string normalizedModuleBaseFullFilePath = GetNormalizedFullFilePath(Module.BaseDirectory);
+			List<string> sortedVerseFiles = [.. verseFiles];
+			sortedVerseFiles.Sort(StringComparer.Ordinal);
+			foreach (string verseFilePath in sortedVerseFiles)
+			{
+
+				// Create the verse file and add to the collections
+				string normalizedFullFilePath = GetNormalizedFullFilePath(verseFilePath);
+				UhtVerseSourceFile verseFile = new(this, verseFilePath);
+				_verseFiles.Add(verseFile);
+
+				if (TryGetModuleRelativeFilePath(normalizedModuleBaseFullFilePath, normalizedFullFilePath, out string moduleRelativeFilePath))
+				{
+					verseFile.ModuleRelativeFilePath = moduleRelativeFilePath;
+				}
+			}
+		}
+
+		/// <summary>
+		/// Return the path of a file relative to the module base directory
+		/// </summary>
+		/// <param name="normalizedModuleBaseFullFilePath">Normalized module base directory</param>
+		/// <param name="normalizedFullFilePath">Normalized path of the file</param>
+		/// <param name="moduleRelativeFilePath">Path of the file relative to the module base directory</param>
+		/// <returns>True if the file is located under the module base directory</returns>
+		private static bool TryGetModuleRelativeFilePath(string normalizedModuleBaseFullFilePath, string normalizedFullFilePath, out string moduleRelativeFilePath)
+		{
+			if (!normalizedFullFilePath.StartsWith(normalizedModuleBaseFullFilePath, true, null))
+			{
+				moduleRelativeFilePath = String.Empty;
+				return false;
+			}
+
+			int stripLength = normalizedModuleBaseFullFilePath.Length;
+			if (stripLength < normalizedFullFilePath.Length && normalizedFullFilePath[stripLength] == '/')
+			{
+				++stripLength;
+			}
+			moduleRelativeFilePath = normalizedFullFilePath[stripLength..];
+			return true;
 		}
 
 		/// <summary>
@@ -331,15 +376,15 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Counts the number of times a header is parsed and when all are parsed and 
+		/// Counts the number of times a source is parsed and when all are parsed and 
 		/// queues the module for global symbol table population.
-		/// Population runs on a single background consumer (see UhtSession.StepParseHeaders):
+		/// Population runs on a single background consumer (see UhtSession.StepParseSources):
 		/// doing it here from the parse workers serialized them all on the global symbol table
 		/// lock, and nothing may read the table until after parsing anyway.
 		/// </summary>
-		public void OnHeaderParsed()
+		public void OnSourceParsed()
 		{
-			if (Interlocked.Increment(ref _headersParsedCount) == _headers.Count)
+			if (Interlocked.Increment(ref _sourceParsedCount) == _headers.Count + _verseFiles.Count)
 			{
 				Session.QueueModuleSymbolPopulation(this);
 			}

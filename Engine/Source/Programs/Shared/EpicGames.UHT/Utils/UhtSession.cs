@@ -21,6 +21,7 @@ using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
+using EpicGames.UHT.Verse.Types;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Trace;
 using UnrealBuildBase;
@@ -861,6 +862,13 @@ namespace EpicGames.UHT.Utils
 		private readonly List<UhtModule> _modules = [];
 
 		/// <summary>
+		/// Collection of sources files from the manifest.
+		/// of the packages
+		/// </summary>
+		public IReadOnlyList<UhtSourceFile> SourceFiles => _sourceFiles;
+		private readonly List<UhtSourceFile> _sourceFiles = [];
+
+		/// <summary>
 		/// Collection of header files from the manifest.  The header files will also appear as the children 
 		/// of the packages
 		/// </summary>
@@ -1039,7 +1047,6 @@ namespace EpicGames.UHT.Utils
 			if (type == null)
 			{
 				throw new UhtIceException($"{typeName} was not defined.");
-
 			}
 			return type;
 		}
@@ -1527,8 +1534,8 @@ namespace EpicGames.UHT.Utils
 			}
 
 			StepPrepareModules();
-			StepPrepareHeaders();
-			StepParseHeaders();
+			StepPrepareSources();
+			StepParseSources();
 			StepWriteInputCache();
 			StepPopulateTypeTable();
 			StepBindSuperAndBases();
@@ -1602,6 +1609,34 @@ namespace EpicGames.UHT.Utils
 			catch (Exception e)
 			{
 				HandleException(messageSite, e);
+			}
+		}
+
+		/// <summary>
+		/// Execute the given action on all the source files
+		/// </summary>
+		/// <param name="action">Action to be executed</param>
+		/// <param name="allowGoWide">If true, go wide if enabled.  Otherwise single threaded</param>
+		public void ForEachSource(Action<UhtSourceFile> action, bool allowGoWide = true)
+		{
+			if (HasErrors)
+			{
+				return;
+			}
+
+			if (GoWide && allowGoWide)
+			{
+				Parallel2.ForEach(_sourceFiles, sourceFile =>
+				{
+					TrySource(action, sourceFile);
+				});
+			}
+			else
+			{
+				foreach (UhtSourceFile sourceFile in _sourceFiles)
+				{
+					TrySource(action, sourceFile);
+				}
 			}
 		}
 
@@ -2142,7 +2177,7 @@ namespace EpicGames.UHT.Utils
 			});
 		}
 
-		private void StepPrepareHeaders()
+		private void StepPrepareSources()
 		{
 			if (ManifestFile == null)
 			{
@@ -2151,18 +2186,18 @@ namespace EpicGames.UHT.Utils
 
 			Try(ManifestFile, () =>
 			{
-				using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Prepare Headers");
-				Logger.LogTrace("Step - Prepare Headers");
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Prepare Sources");
+				Logger.LogTrace("Step - Prepare Sources");
 
 				if (GoWide)
 				{
-					Parallel2.ForEach(Modules, module => module.PrepareHeaders());
+					Parallel2.ForEach(Modules, module => module.PrepareSources());
 				}
 				else
 				{
 					foreach (UhtModule module in Modules)
 					{
-						module.PrepareHeaders();
+						module.PrepareSources();
 					}
 				}
 
@@ -2188,6 +2223,9 @@ namespace EpicGames.UHT.Utils
 							_headerFileDictionary.Add(fileName, headerFile);
 						}
 					}
+
+					_sourceFiles.AddRange(module.Headers);
+					_sourceFiles.AddRange(module.VerseFiles);
 				}
 
 				// Locate the NoExportTypes.h file
@@ -2198,18 +2236,18 @@ namespace EpicGames.UHT.Utils
 			});
 		}
 
-		private void StepParseHeaders()
+		private void StepParseSources()
 		{
 			if (HasErrors)
 			{
 				return;
 			}
 
-			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Parse Headers");
-			Logger.LogDebug("Step - Parse Headers");
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Parse Sources");
+			Logger.LogDebug("Step - Parse Sources");
 
 			// Populate the symbol tables on background consumers while parsing continues.
-			// Modules are enqueued by OnHeaderParsed as their last header finishes, so population
+			// Modules are enqueued by OnSourceParsed as their last source finishes, so population
 			// overlaps the parse phase instead of costing serial time afterwards.  The work splits
 			// into two consumers over fully disjoint state — source-name tables vs engine-name
 			// tables (see UhtSymbolTableParts) — so neither needs a lock.  Nothing may read the
@@ -2229,39 +2267,56 @@ namespace EpicGames.UHT.Utils
 			Task sourcePopulationTask = RunPopulationConsumer(_sourceSymbolPopulationChannel, UhtSymbolTableParts.Source);
 			Task enginePopulationTask = RunPopulationConsumer(_engineSymbolPopulationChannel, UhtSymbolTableParts.Engine);
 
-			ForEachHeader(headerFile =>
+			ForEachSource(sourceFile =>
 			{
-				headerFile.ReadFromCache();
-				if (!headerFile.WasCached)
+				if (sourceFile is UhtHeaderFile headerFile)
 				{
-					headerFile.Read();
-					UhtHeaderFileParser.Parse(headerFile);
-
-					if (EnableInputCacheWrite && !headerFile.WasCached)
+					headerFile.ReadFromCache();
+					if (!headerFile.WasCached)
 					{
-						try
+						headerFile.Read();
+						UhtHeaderFileParser.Parse(headerFile);
+
+						if (EnableInputCacheWrite && !headerFile.WasCached)
 						{
-							using UhtInputCacheWriter writer = new(headerFile);
-							headerFile.InputCacheEntry = writer.WriteHeader(headerFile.InputCacheEntry.LastWriteTimeUtc);
+							try
+							{
+								using UhtInputCacheWriter writer = new(headerFile);
+								headerFile.InputCacheEntry = writer.WriteHeader(headerFile.InputCacheEntry.LastWriteTimeUtc);
+							}
+							catch (Exception ex)
+							{
+								Logger.LogInformation(ex, "File {Filename} failed to serialize to input cache: {Message}", headerFile.FilePath, ex.Message);
+								FilesCacheWriteErrors.Increment();
+							}
 						}
-						catch (Exception ex)
+
+						if (ReportEmptyHeaders)
 						{
-							Logger.LogInformation(ex, "File {Filename} failed to serialize to input cache: {Message}", headerFile.FilePath, ex.Message);
-							FilesCacheWriteErrors.Increment();
+							Logger.LogWarning("Header '{Filename}' was parsed but contains no definitions.", headerFile.FilePath);
 						}
 					}
 
-					if (ReportEmptyHeaders)
-					{
-						Logger.LogWarning("Header '{Filename}' was parsed but contains no definitions.", headerFile.FilePath);
-					}
+					// Resolve the interfaces on the header
+					headerFile.ResolveInterfaces();
+
+					// Notify the module we are done
+					headerFile.Module.OnSourceParsed();
 				}
+				else if (sourceFile is UhtVerseSourceFile verseSourceFile)
+				{
+					// Read the contents
+					verseSourceFile.Read();
 
-				// Resolve the interfaces on the header
-				headerFile.ResolveInterfaces();
+					// Parsing is not enabled ATM
 
-				// Notify the module we are done
-				headerFile.Module.OnHeaderParsed();
+					// Notify the module we are done
+					verseSourceFile.Module.OnSourceParsed();
+				}
+				else
+				{
+					throw new UhtIceException("Unexpected source file type");
+				}
 			}, true);
 
 			_sourceSymbolPopulationChannel.Writer.Complete();
@@ -2408,6 +2463,18 @@ namespace EpicGames.UHT.Utils
 		private void ResolveAllHeaders(UhtResolvePhase resolvePhase)
 		{
 			ForEachHeader(headerFile => headerFile.Resolve(resolvePhase), resolvePhase.IsMultiThreadedResolvePhase());
+		}
+
+		private void TrySource(Action<UhtSourceFile> action, UhtSourceFile sourceFile)
+		{
+			try
+			{
+				action(sourceFile);
+			}
+			catch (Exception e)
+			{
+				HandleException(sourceFile, e);
+			}
 		}
 
 		private void TryHeader(Action<UhtHeaderFile> action, UhtHeaderFile headerFile)
