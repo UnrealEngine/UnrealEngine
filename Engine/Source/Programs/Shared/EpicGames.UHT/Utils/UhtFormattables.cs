@@ -314,16 +314,53 @@ namespace EpicGames.UHT.Utils
 		}
 	}
 
+
+	/// <summary>
+	/// The modules UE Verse VNI package name
+	/// </summary>
+	/// <param name="Module">Module in question</param>
+	public record struct UhtVerseUEVNIPackageName(UhtModule Module) : ISpanFormattable
+	{
+
+		/// <inheritdoc/>
+		public override readonly string ToString() => $"{this}";
+
+		/// <inheritdoc/>
+		public readonly string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
+
+		/// <inheritdoc/>
+		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+		{
+			return destination.TryWrite($"/{Module.Module.VerseMountPoint}/_Verse/VNI/{Module.Module.Name}", out charsWritten);
+		}
+	}
+
+	/// <summary>
+	/// The modules UE Verse package name
+	/// </summary>
+	/// <param name="Module">Module in question</param>
+	public record struct UhtVerseUEPackageName(UhtModule Module) : ISpanFormattable
+	{
+
+		/// <inheritdoc/>
+		public override readonly string ToString() => $"{this}";
+
+		/// <inheritdoc/>
+		public readonly string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
+
+		/// <inheritdoc/>
+		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+		{
+			return destination.TryWrite($"{Module.Module.VerseMountPoint}/{Module.Module.Name}", out charsWritten);
+		}
+	}
+
 	/// <summary>
 	/// Collection of extensions to return the type expressions
 	/// </summary>
-#pragma warning disable CA1708 // Identifiers should differ by more than case
-	public static class UhtFormattablesExtensions
-#pragma warning restore CA1708 // Identifiers should differ by more than case
+	static class UhtFormattablesExtensions
 	{
-#pragma warning disable CA1034 // Nested types should not be visible
 		extension(UhtObject obj)
-#pragma warning restore CA1034 // Nested types should not be visible
 		{
 
 			/// <summary>
@@ -357,9 +394,7 @@ namespace EpicGames.UHT.Utils
 			public UhtSingletonName GetSingletonName(UhtSingletonType singletonType) => new(obj, singletonType);
 		}
 
-#pragma warning disable CA1034 // Nested types should not be visible
 		extension(UhtField fieldObj)
-#pragma warning restore CA1034 // Nested types should not be visible
 		{
 			/// <summary>
 			/// Fully qualified name of the field in source, i.e. Namespace and SourceName concatenated.
@@ -367,9 +402,7 @@ namespace EpicGames.UHT.Utils
 			public UhtFullyQualifiedSourceName FullyQualifiedSourceName => new(fieldObj);
 		}
 
-#pragma warning disable CA1034 // Nested types should not be visible
 		extension(UhtEnum enumObj)
-#pragma warning restore CA1034 // Nested types should not be visible
 		{
 			/// <summary>
 			/// Fully qualified cpp type name. Include enclosing namespace as well as CppType (which may include enum's own namespace) 
@@ -377,9 +410,7 @@ namespace EpicGames.UHT.Utils
 			public UhtFullyQualifiedCppType FullyQualifiedCppType => new(enumObj);
 		}
 
-#pragma warning disable CA1034 // Nested types should not be visible
 		extension(UhtPackage package)
-#pragma warning restore CA1034 // Nested types should not be visible
 		{
 			/// <summary>
 			/// Source name of the package with the '/' converted to '_'
@@ -387,9 +418,20 @@ namespace EpicGames.UHT.Utils
 			public UhtPackageStrippedName StrippedName => new(package);
 		}
 
-#pragma warning disable CA1034 // Nested types should not be visible
+		extension(UhtModule module)
+		{
+			/// <summary>
+			/// Return the Verse UE VNI package name
+			/// </summary>
+			public UhtVerseUEVNIPackageName VerseUEVNIPackageName => new(module);
+
+			/// <summary>
+			/// Return the Verse UE package name
+			/// </summary>
+			public UhtVerseUEPackageName VerseUEPackageName => new(module);
+		}
+
 		extension(IUhtObjectLinker linker)
-#pragma warning restore CA1034 // Nested types should not be visible
 		{
 			/// <summary>
 			/// Returns a structure that will format a references to a given singleton name for an object.

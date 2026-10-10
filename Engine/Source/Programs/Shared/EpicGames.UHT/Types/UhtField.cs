@@ -365,63 +365,31 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Helper extension methods for fields
 	/// </summary>
-	public static class UhtFieldStringBuilderExtensions
+	static class UhtFieldStringBuilderExtensions
 	{
-
-		/// <summary>
-		/// Append the Verse UE VNI package name
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="fieldObj">Field to serialize</param>
-		/// <returns>Builder</returns>
-		public static StringBuilder AppendVerseUEVNIPackageName(this StringBuilder builder, UhtField fieldObj)
+		extension (StringBuilder builder)
 		{
-			if (!fieldObj.IsVerseField)
+			/// <summary>
+			/// Append the scope and name of the verse type (scope:)name
+			/// </summary>
+			/// <param name="fieldObj">Field to serialize</param>
+			/// <param name="mode">Controls the type of string generated</param>
+			/// <returns>Builder</returns>
+			public StringBuilder AppendVerseScopeAndName(UhtField fieldObj, UhtVerseNameMode mode)
 			{
-				throw new UhtException(fieldObj, "Attempt to write the Verse VNI package name on a field that isn't part of Verse");
+				fieldObj.AppendVerseScopeAndName(builder, mode);
+				return builder;
 			}
-			UhtModule module = fieldObj.Module;
-			return builder.Append('/').Append(module.Module.VerseMountPoint).Append("/_Verse/VNI/").Append(module.Module.Name);
-		}
 
-		/// <summary>
-		/// Append the Verse UE package name (without a leading forward slash)
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="fieldObj">Field to serialize</param>
-		/// <returns>Builder</returns>
-		public static StringBuilder AppendVerseUEPackageName(this StringBuilder builder, UhtField fieldObj)
-		{
-			if (!fieldObj.IsVerseField)
+			/// <summary>
+			/// Append the fields forward declaration
+			/// </summary>
+			/// <param name="fieldObj">Field in question</param>
+			/// <returns>Builder</returns>
+			public StringBuilder AppendForwardDeclaration(UhtField fieldObj)
 			{
-				throw new UhtException(fieldObj, "Attempt to write the Verse package name on a field that isn't part of Verse");
+				return fieldObj.AppendForwardDeclaration(builder);
 			}
-			UhtModule module = fieldObj.Module;
-			return builder.Append(module.Module.VerseMountPoint).Append('/').Append(module.Module.Name);
-		}
-
-		/// <summary>
-		/// Append the scope and name of the verse type (scope:)name
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="fieldObj">Field to serialize</param>
-		/// <param name="mode">Controls the type of string generated</param>
-		/// <returns>Builder</returns>
-		public static StringBuilder AppendVerseScopeAndName(this StringBuilder builder, UhtField fieldObj, UhtVerseNameMode mode)
-		{
-			fieldObj.AppendVerseScopeAndName(builder, mode);
-			return builder;
-		}
-
-		/// <summary>
-		/// Append the fields forward declaration
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="fieldObj">Field in question</param>
-		/// <returns>Builder</returns>
-		public static StringBuilder AppendForwardDeclaration(this StringBuilder builder, UhtField fieldObj)
-		{
-			return fieldObj.AppendForwardDeclaration(builder);
 		}
 	}
 }

@@ -140,7 +140,7 @@ static class UhtCodeGeneratorEnum
 
 			if (enumObj.IsVerseField)
 			{
-				builder.Append($"V_DEFINE_IMPORTED_ENUM({module.Api.TrimEnd()}, \"").AppendVerseUEPackageName(enumObj).Append("\", \"").Append(enumObj.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes)).Append($"\", {enumObj.SourceName});\r\n");
+				builder.Append($"V_DEFINE_IMPORTED_ENUM({module.Api.TrimEnd()}, \"{enumObj.Module.VerseUEPackageName}\", \"").Append(enumObj.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes)).Append($"\", {enumObj.SourceName});\r\n");
 			}
 
 			// Everything from this point on will be part of the definition hash

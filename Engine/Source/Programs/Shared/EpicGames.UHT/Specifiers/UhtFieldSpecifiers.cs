@@ -75,9 +75,7 @@ namespace EpicGames.UHT.Parsers
 			}
 
 			// Create the outer object for the field
-			using BorrowStringBuilder borrowBuilder = new(StringBuilderCache.Small);
-			borrowBuilder.StringBuilder.AppendVerseUEVNIPackageName(fieldObj);
-			fieldObj.Outer = fieldObj.Module.CreatePackage(borrowBuilder.StringBuilder.ToString());
+			fieldObj.Outer = fieldObj.Module.CreatePackage(fieldObj.Module.VerseUEVNIPackageName.ToString());
 		}
 
 		[UhtSpecifier(Extends = UhtTableNames.Enum, Name = "Verse", ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]

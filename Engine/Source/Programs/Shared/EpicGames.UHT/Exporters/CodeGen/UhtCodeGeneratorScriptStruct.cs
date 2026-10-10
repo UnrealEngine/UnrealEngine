@@ -77,8 +77,7 @@ static class UhtCodeGeneratorScriptStruct
 						builder.Append($"namespace verse {{ using {scriptStruct.VerseName} = {scriptStruct.SourceName}; }}\r\n");
 					}
 					builder
-						.Append($"V_DECLARE_STRUCT_RUNTIME_TRAITS({scriptStruct.Namespace.FullSourceNameWithoutTrailingColons}, {scriptStruct.SourceName}, \"")
-						.AppendVerseUEPackageName(scriptStruct).Append("\", \"")
+						.Append($"V_DECLARE_STRUCT_RUNTIME_TRAITS({scriptStruct.Namespace.FullSourceNameWithoutTrailingColons}, {scriptStruct.SourceName}, \"{scriptStruct.Module.VerseUEPackageName}\", \"")
 						.AppendVerseScopeAndName(scriptStruct, UhtVerseNameMode.UnqualifiedWithUnderscores).Append("\")\r\n");
 				}
 
