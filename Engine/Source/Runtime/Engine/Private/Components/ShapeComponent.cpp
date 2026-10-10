@@ -11,6 +11,8 @@
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsInterfaceTypesCore.h"
 #include "Serialization/CustomVersion.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/ObjectSaveOverride.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ShapeComponent)
 
@@ -143,6 +145,26 @@ void UShapeComponent::Serialize(FArchive& Ar)
 		}
 	}
 #endif // WITH_EDITOR
+}
+
+void UShapeComponent::CollectSaveOverrides(FObjectCollectSaveOverridesContext SaveContext)
+{
+	Super::CollectSaveOverrides(SaveContext);
+
+	// A template's save keeps its transient properties, and ShapeBodySetup is one: a template holds a body setup only once an instance
+	// has shared it through PrepareSharedBodySetup, so a Blueprint component class default saved a null reference for it in the cook
+	// processes where an instance had registered first and nothing in the others, and the cooked bytes followed. The body setup is
+	// a transient object rebuilt on demand by GetBodySetup, so the saved reference carries nothing.
+	if (SaveContext.IsCooking() && IsTemplate())
+	{
+		FPropertySaveOverride PropOverride;
+		PropOverride.PropertyPath = FFieldPath(UShapeComponent::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UShapeComponent, ShapeBodySetup)));
+		PropOverride.bMarkTransient = true;
+
+		FObjectSaveOverride ObjSaveOverride;
+		ObjSaveOverride.PropOverrides.Add(MoveTemp(PropOverride));
+		SaveContext.AddSaveOverride(this, MoveTemp(ObjSaveOverride));
+	}
 }
 
 #if WITH_EDITORONLY_DATA

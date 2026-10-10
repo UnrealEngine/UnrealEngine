@@ -117,6 +117,7 @@ public:
 
 	//~ Begin UObject Interface.
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
+	ENGINE_API virtual void CollectSaveOverrides(FObjectCollectSaveOverridesContext SaveContext) override;
 	virtual bool GetIgnoreBoundsForEditorFocus() const override { return true; }
 #if WITH_EDITORONLY_DATA
 	static ENGINE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
