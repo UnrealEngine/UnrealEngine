@@ -335,6 +335,7 @@ namespace uba
 		u32 buffer[48*1024];
 		#endif
 		u32 count = 0;
+		u32 capacity = sizeof_array(buffer);
 		u32* readerOffsets = buffer;
 		readerOffsets[count++] = u32(reader.GetPosition());
 		bool firstIsRoot = true;
@@ -347,12 +348,20 @@ namespace uba
 			}
 			reader.SetPosition(prevTableOffset);
 			prevTableOffset = u32(reader.Read7BitEncoded());
-			readerOffsets[count++] = u32(reader.GetPosition());
-			if (count == sizeof_array(buffer))
+			if (count == capacity)
 			{
-				readerOffsets = new u32[1024*1024]; // This sucks, but sometimes the directory is huuuge. Ideally these files should be spread out over multiple directories
-				memcpy(readerOffsets, buffer, sizeof(buffer));
+				// This sucks, but sometimes the directory is huuuge (the chain gets one link per update of the directory, so it can reach millions of
+				// entries in a long session). Ideally these files should be spread out over multiple directories. Grow geometrically instead of using a fixed
+				// size since writing past a fixed array corrupts the heap and eventually crashes.
+				u32 newCapacity = capacity*2;
+				u32* newOffsets = new u32[newCapacity];
+				memcpy(newOffsets, readerOffsets, count*sizeof(u32));
+				if (readerOffsets != buffer)
+					delete[] readerOffsets;
+				readerOffsets = newOffsets;
+				capacity = newCapacity;
 			}
+			readerOffsets[count++] = u32(reader.GetPosition());
 		}
 
 		for (u32 i=count; i>0; --i)

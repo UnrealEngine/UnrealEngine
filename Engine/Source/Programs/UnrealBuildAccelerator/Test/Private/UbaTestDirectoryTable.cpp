@@ -86,6 +86,37 @@ namespace uba
 		return true;
 	}
 
+	// Every update of a directory appends a link to its chain in the table. A long session (the same files being re-registered over and over) can
+	// make the chain much longer than what PopulateDirectoryRecursive keeps in its inline buffer or its first heap buffer.
+	UBA_TEST(DirectoryTable, LongDirectoryChain)
+	{
+		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
+		holder.SetTreatTempDirAsEmpty();
+		CHECK_TRUE(holder.RefreshDirectory(testRootDir.data, true));
+
+		StringBuffer<> fooFile;
+		CHECK_TRUE(CreateTestFile(fooFile, logger, testRootDir, TCV("foo.txt"), TCV("foo")));
+
+		// A link is only added when the file has changed (last write time) since it was last registered
+		#if !PLATFORM_WINDOWS
+		constexpr u32 chainLength = 2*1024*1024 + 4096; // Past the old fixed 1M entries fallback buffer
+		for (u32 i=0; i!=chainLength; ++i)
+		{
+			timespec times[2] = {{0, UTIME_OMIT}, {time_t(1000000000 + i/1000), long(i%1000)*1000000}};
+			CHECK_TRUE(utimensat(AT_FDCWD, fooFile.data, times, 0) == 0);
+			CHECK_TRUE(holder.RegisterNewFile(fooFile.data));
+		}
+		#else
+		return true;
+		#endif
+
+		MemoryBlock dirMem(TC("Mem"));
+		DirectoryTable dir(dirMem);
+		dir.Init(holder.GetDirectoryTableMemory(), 0, holder.GetDirectoryTableSize(nullptr).main);
+		CHECK_TRUE(dir.EntryExists(fooFile, true) == DirectoryTable::Exists_Yes);
+		return true;
+	}
+
 	UBA_TEST(DirectoryTable, FinalPathCasing)
 	{
 		if constexpr (!IsWindows || !CaseInsensitiveFs)
