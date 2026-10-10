@@ -629,6 +629,15 @@ namespace Chaos
 			{
 				FleshComp->ResetDynamicCollection();
 
+				// The solver lives in the recording world, so the saved template must not reference it
+				if (UChaosCache* Cache = InObserved.GetChaosCache())
+				{
+					if (UFleshComponent* Template = Cast<UFleshComponent>(Cache->GetSpawnableTemplate().DuplicatedTemplate))
+					{
+						Template->PrimarySolverComponent.Reset();
+					}
+				}
+
 #if USE_USD_SDK && DO_USD_CACHING
 				//
 				// USD caching
