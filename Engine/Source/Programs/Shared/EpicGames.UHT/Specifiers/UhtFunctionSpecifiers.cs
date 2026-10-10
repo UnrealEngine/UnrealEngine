@@ -415,6 +415,9 @@ namespace EpicGames.UHT.Parsers
 		{
 			UhtFunction functionObj = (UhtFunction)specifierContext.Type;
 
+			// Mark the field as a verse field
+			functionObj.FieldExportFlags |= UhtFieldExportFlags.VerseField;
+
 			// Extract all the elements of the meta data
 			foreach (KeyValuePair<StringView, StringView> kvp in values)
 			{
@@ -459,11 +462,6 @@ namespace EpicGames.UHT.Parsers
 				{
 					functionObj.LogError($"Verse specifier option '{key}' is unknown");
 				}
-			}
-
-			if (String.IsNullOrEmpty(functionObj.VerseName))
-			{
-				functionObj.VerseName = functionObj.SourceName;
 			}
 		}
 

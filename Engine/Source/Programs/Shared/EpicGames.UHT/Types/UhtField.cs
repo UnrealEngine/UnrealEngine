@@ -30,6 +30,11 @@ namespace EpicGames.UHT.Types
 		/// Type is created anonymously from a C++ type such as verse::tuple.
 		/// </summary>
 		AnonymousType = 1 << 1,
+
+		/// <summary>
+		/// Field is a verse field
+		/// </summary>
+		VerseField = 1 << 2,
 	}
 
 	/// <summary>
@@ -150,7 +155,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Returns true if field is a verse element
 		/// </summary>
-		public bool IsVerseField => VerseName != null;
+		public bool IsVerseField => FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.VerseField);
 
 		/// <summary>
 		/// Namespace where the field was defined

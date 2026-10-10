@@ -41,6 +41,9 @@ namespace EpicGames.UHT.Parsers
 
 		private static void VerseCommonSpecifier(UhtField fieldObj, string what, List<KeyValuePair<StringView, StringView>> values, Func<StringView, StringView, bool> keyAndValueFunc)
 		{
+			// Mark the field as a verse field
+			fieldObj.FieldExportFlags |= UhtFieldExportFlags.VerseField;
+
 			// Extract all the elements of the meta data
 			foreach (KeyValuePair<StringView, StringView> kvp in values)
 			{

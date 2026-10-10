@@ -1086,6 +1086,7 @@ namespace EpicGames.UHT.Types
 				if (IsVerseField)
 				{
 					nativeInterface.VerseName = nativeInterface.SourceName;
+					nativeInterface.FieldExportFlags |= UhtFieldExportFlags.VerseField;
 				}
 
 				// Move native interface children into the interface

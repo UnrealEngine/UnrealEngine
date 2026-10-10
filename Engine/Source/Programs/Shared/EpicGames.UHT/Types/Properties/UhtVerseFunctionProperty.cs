@@ -219,7 +219,7 @@ namespace EpicGames.UHT.Types
 			//function.FunctionFlags |= EFunctionFlags.Private;
 			function.FunctionType = UhtFunctionType.Delegate;
 			function.FunctionFlags |= EFunctionFlags.Private | EFunctionFlags.Delegate;
-			function.VerseName = function.SourceName; // force IsVerseField to be true
+			function.FieldExportFlags |= UhtFieldExportFlags.VerseField;
 			UhtFunctionParser.ParseAnonymousFunctionSignature(function, args.TokenReader);
 			function.VerseName = function.SourceName; // update to include actual source name
 			args.TokenReader.Require('>');
