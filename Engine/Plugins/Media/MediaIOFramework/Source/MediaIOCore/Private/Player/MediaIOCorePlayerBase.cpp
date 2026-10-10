@@ -106,8 +106,6 @@ FMediaIOCorePlayerBase::FMediaIOCorePlayerBase(IMediaEventSink& InEventSink)
 	, Samples(MakeUnique<FMediaIOCoreSamples>())
 	, JITRSamples(MakeUnique<FJITRMediaTextureSamples>())
 {
-	FGPUTextureTransferModule& Module = FGPUTextureTransferModule::Get();
-	GPUTextureTransfer = Module.GetTextureTransfer();
 }
 
 FMediaIOCorePlayerBase::~FMediaIOCorePlayerBase()
@@ -232,6 +230,13 @@ bool FMediaIOCorePlayerBase::Open(const FString& Url, const IMediaOptions* Optio
 	if (UE::MediaIOCore::InterlaceFieldSync::IsEnabled())
 	{
 		UE_LOGF(LogMediaIOCore, Display, "InterlaceFieldSync: opened input '%ls' (use this URL for MediaIO.InterlaceFieldSync.InputUrlFilter to select it).", *OpenUrl);
+	}
+
+	// Don't force the GPUDirect library to initialize unless GPUDirect input is on.
+	FGPUTextureTransferModule& TextureTransferModule = FGPUTextureTransferModule::Get();
+	if (!GPUTextureTransfer && (TextureTransferModule.IsInitialized() || MediaIOCorePlayerDetail::CVarEnableGPUDirectInput.GetValueOnAnyThread()))
+	{
+		GPUTextureTransfer = TextureTransferModule.GetTextureTransfer();
 	}
 
 	// When AutoDetect is true, we can't create textures now as we don't know the video format.
