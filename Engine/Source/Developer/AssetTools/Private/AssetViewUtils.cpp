@@ -3,6 +3,7 @@
 #include "AssetViewUtils.h"
 #include "Algo/Transform.h"
 #include "Bookmarks/BookmarkScoped.h"
+#include "Toolkits/AssetEditorReloadScoped.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
@@ -1970,6 +1971,7 @@ bool AssetViewUtils::SyncPackagesFromSourceControl(const TArray<FString>& Packag
 		if (LoadedPackages.Num() > 0)
 		{
 			FBookmarkScoped BookmarkScoped;
+			FAssetEditorReloadScoped AssetEditorReloadScoped;
 			FScopedSlowTask SlowTaskScoped(1.f, NSLOCTEXT("SourceControl", "Reload", "Reloading..."));
 			SlowTaskScoped.MakeDialog();
 			SlowTaskScoped.EnterProgressFrame(1.f);
@@ -2162,6 +2164,7 @@ static bool SyncPathsFromSourceControl(const FString& Revision, const TArray<FSt
 		if (LoadedPackages.Num() > 0)
 		{
 			FBookmarkScoped BookmarkScoped;
+			FAssetEditorReloadScoped AssetEditorReloadScoped;
 			FScopedSlowTask SlowTaskScoped(1.f, NSLOCTEXT("SourceControl", "Reload", "Reloading..."));
 			SlowTaskScoped.MakeDialog();
 			SlowTaskScoped.EnterProgressFrame(1.f);

@@ -58,6 +58,7 @@
 #include "FileHelpers.h"
 #include "PackageTools.h"
 #include "Bookmarks/BookmarkScoped.h"
+#include "Toolkits/AssetEditorReloadScoped.h"
 #include "MaterialUtilities.h"
 #include "Tests/AutomationEditorCommon.h"
 
@@ -600,6 +601,10 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 	{
 		return MakeShared<FBookmarkScoped>();
 	});
+	GetSourceControlBeginAssetEditorReloadScopeDelegate().BindLambda([]() -> TSharedPtr<void>
+	{
+		return MakeShared<FAssetEditorReloadScoped>();
+	});
 	FEditorDelegates::OnAssetsCanDelete.AddLambda([](const TArray<UObject*>& InObjects, FCanDeleteAssetResult& OutCanDeleteAssetResult)
 	{
 		if (GetSourceControlCanDeleteAssetsDelegate().IsBound() && !GetSourceControlCanDeleteAssetsDelegate().Execute(InObjects))
@@ -995,6 +1000,7 @@ void UUnrealEdEngine::PreExit()
 	GetSourceControlDeleteObjectsDelegate().Unbind();
 	GetSourceControlReloadPackagesDelegate().Unbind();
 	GetSourceControlBeginBookmarkScopeDelegate().Unbind();
+	GetSourceControlBeginAssetEditorReloadScopeDelegate().Unbind();
 
 	// Unbind the PropertyEditor editor hooks bound in Init.
 	{

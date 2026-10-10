@@ -60,6 +60,12 @@ FSourceControlBeginBookmarkScopeDelegate& GetSourceControlBeginBookmarkScopeDele
 	return Delegate;
 }
 
+FSourceControlBeginAssetEditorReloadScopeDelegate& GetSourceControlBeginAssetEditorReloadScopeDelegate()
+{
+	static FSourceControlBeginAssetEditorReloadScopeDelegate Delegate;
+	return Delegate;
+}
+
 FSourceControlCanDeleteAssetsDelegate& GetSourceControlCanDeleteAssetsDelegate()
 {
 	static FSourceControlCanDeleteAssetsDelegate Delegate;
@@ -1267,6 +1273,8 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 		// Bookmark save/restore is editor functionality; the editor binds it so this module needn't depend on UnrealEd.
 		TSharedPtr<void> BookmarkScoped = GetSourceControlBeginBookmarkScopeDelegate().IsBound()
 			? GetSourceControlBeginBookmarkScopeDelegate().Execute() : nullptr;
+		TSharedPtr<void> AssetEditorReloadScoped = GetSourceControlBeginAssetEditorReloadScopeDelegate().IsBound()
+			? GetSourceControlBeginAssetEditorReloadScopeDelegate().Execute() : nullptr;
 		FScopedSlowTask SlowTaskScoped(1.f, NSLOCTEXT("SourceControl", "Reload", "Reloading..."));
 		SlowTaskScoped.MakeDialog();
 		SlowTaskScoped.EnterProgressFrame(1.f);

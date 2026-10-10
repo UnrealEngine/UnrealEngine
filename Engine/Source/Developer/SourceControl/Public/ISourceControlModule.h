@@ -28,6 +28,7 @@ DECLARE_DELEGATE_OneParam(FSourceControlMarkFilesForAddDelegate, const TArray<FS
 DECLARE_DELEGATE_RetVal_OneParam(int32, FSourceControlDeleteObjectsDelegate, const TArray<UObject*>& /*Objects*/);
 DECLARE_DELEGATE_ThreeParams(FSourceControlReloadPackagesDelegate, TArray<UPackage*>& /*Packages*/, FText& /*OutErrorMsg*/, bool /*bInteractive*/);
 DECLARE_DELEGATE_RetVal(TSharedPtr<void>, FSourceControlBeginBookmarkScopeDelegate);
+DECLARE_DELEGATE_RetVal(TSharedPtr<void>, FSourceControlBeginAssetEditorReloadScopeDelegate);
 DECLARE_DELEGATE_RetVal_OneParam(bool, FSourceControlCanDeleteAssetsDelegate, const TArray<UObject*>& /*Objects*/);
 
 SOURCECONTROL_API FSourceControlFindSubmittablePackagesDelegate& GetSourceControlFindSubmittablePackagesDelegate();
@@ -35,7 +36,7 @@ SOURCECONTROL_API FSourceControlMarkFilesForAddDelegate& GetSourceControlMarkFil
 SOURCECONTROL_API FSourceControlDeleteObjectsDelegate& GetSourceControlDeleteObjectsDelegate();
 SOURCECONTROL_API FSourceControlReloadPackagesDelegate& GetSourceControlReloadPackagesDelegate();
 SOURCECONTROL_API FSourceControlBeginBookmarkScopeDelegate& GetSourceControlBeginBookmarkScopeDelegate();
-/** Bound by SourceControl; returns false if any asset is blocked from deletion by source control. */
+SOURCECONTROL_API FSourceControlBeginAssetEditorReloadScopeDelegate& GetSourceControlBeginAssetEditorReloadScopeDelegate();
 SOURCECONTROL_API FSourceControlCanDeleteAssetsDelegate& GetSourceControlCanDeleteAssetsDelegate();
 
 /**
