@@ -17,7 +17,7 @@
 
 #if APPEND_ASSEMBLY_INSTANCES
 #include "NaniteDataDecode.ush"
-#include "NaniteVertexDeformation.ush"
+#include "NaniteAssemblyTransform.ush"
 #endif
 
 ByteAddressBuffer NaniteBLASData;
@@ -230,13 +230,7 @@ void NaniteRayTracingAppendAssemblyInstancesCS(uint GroupThreadIndex : SV_GroupI
 	const uint AssemblyTransformIndex = BLASIndex - 1;
 	check(AssemblyTransformIndex < PrimitiveData.NaniteAssemblyTransformCount);
 
-	float4x4 AssemblyTransform = LoadNaniteHierarchyAssemblyTransform(PrimitiveData.NaniteAssemblyTransformOffset, AssemblyTransformIndex);
-
-	const bool bSkinned = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_SKINNED_MESH) != 0;
-	if (bSkinned)
-	{
-		AssemblyTransform = SkinNaniteHierarchyAssemblyTransform(PrimitiveData, InstanceSceneData, AssemblyTransformIndex, AssemblyTransform, false);
-	}
+	const float4x4 AssemblyTransform = GetNaniteHierarchyAssemblyPartTransform(PrimitiveData, InstanceSceneData, AssemblyTransformIndex, /*bPrevTransform*/ false);
 
 	const float4x4 LocalToTranslatedWorld4x4 = mul(AssemblyTransform, DFFastToTranslatedWorld(InstanceSceneData.LocalToWorld, GetRayTracingPreViewTranslation()));
 
