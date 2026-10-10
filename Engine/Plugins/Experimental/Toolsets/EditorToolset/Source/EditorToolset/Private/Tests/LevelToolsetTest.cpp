@@ -14,6 +14,7 @@
 #include "EditorLevelUtils.h"
 #include "EditorValidatorSubsystem.h"
 #include "Engine/DirectionalLight.h"
+#include "Engine/Level.h"
 #include "Engine/PointLight.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -44,9 +45,12 @@
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionActorContainerID.h"
+#include "WorldPartition/WorldPartitionActorDescInstance.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -59,6 +63,48 @@ namespace
 	{
 	public:
 		FLevelToolsetTestSandbox() : FTestAssetSandbox(TEXT("LevelToolsetTest")) {}
+	};
+}
+
+namespace
+{
+	// One configuration of GetParentLevelInstance: whether the world the level instances are placed in and the
+	// levels they reference are World Partition or regular, and whether a placed level holds another level instance.
+	struct FParentCase
+	{
+		bool bMainWorldPartition = false;
+		bool bAssetWorldPartition = false;
+		bool bNested = false;
+		// Whether the level instances stream their levels, not embed their actors in the world's partition.
+		bool bLevelStreaming = false;
+
+		FString Name() const
+		{
+			return FString::Printf(TEXT("GetParentLevelInstance resolves parents in a %s world with %s%s level instances%s"),
+				bMainWorldPartition ? TEXT("World Partition") : TEXT("regular"),
+				bNested ? TEXT("nested ") : TEXT(""),
+				bAssetWorldPartition ? TEXT("World Partition") : TEXT("regular"),
+				bLevelStreaming ? TEXT(" that use level streaming") : TEXT(""));
+		}
+
+		ELevelInstanceRuntimeBehavior Behavior() const
+		{
+			return bLevelStreaming ? ELevelInstanceRuntimeBehavior::LevelStreaming : ELevelInstanceRuntimeBehavior::Partitioned;
+		}
+
+		// Only a World Partition world with embedded level instances describes the contents of an unloaded one.
+		bool bUnloadedContentsDescribed() const
+		{
+			return bMainWorldPartition && !bLevelStreaming;
+		}
+	};
+
+	// The level instances that hold an actor, worked out while every level instance is loaded.
+	struct FParentExpectation
+	{
+		FGuid Parent;
+		// The level instance that holds Parent, when nested.
+		FGuid Grandparent;
 	};
 }
 
@@ -232,7 +278,8 @@ BEGIN_DEFINE_SPEC(FLevelToolsetSpec, "AIAssistant.Toolsets.EditorToolset.LevelTo
 
 	// Creates a level instance and loads its level before returning, without waiting on world ticks.
 	// Returns nullptr on failure.
-	ALevelInstance* CreateLoadedLevelInstance(const FString& LevelPath, const FString& Name, const FTransform& Xform)
+	ALevelInstance* CreateLoadedLevelInstance(const FString& LevelPath, const FString& Name, const FTransform& Xform,
+		ELevelInstanceRuntimeBehavior Behavior = ELevelInstanceRuntimeBehavior::Partitioned)
 	{
 		const ULevelInstanceAsyncResult* Result = ULevelToolset::CreateLevelInstance(LevelPath, Name, Xform);
 		if (!Result->Error.IsEmpty())
@@ -245,6 +292,10 @@ BEGIN_DEFINE_SPEC(FLevelToolsetSpec, "AIAssistant.Toolsets.EditorToolset.LevelTo
 		{
 			if (It->GetActorLabel() == Name)
 			{
+				if (It->GetDesiredRuntimeBehavior() != Behavior)
+				{
+					It->SetDesiredRuntimeBehavior(Behavior);
+				}
 				World->GetSubsystem<ULevelInstanceSubsystem>()->BlockLoadLevelInstance(*It);
 				if (!It->IsLoaded())
 				{
@@ -259,14 +310,15 @@ BEGIN_DEFINE_SPEC(FLevelToolsetSpec, "AIAssistant.Toolsets.EditorToolset.LevelTo
 	}
 
 	// Places Count loaded level instances of SourceLevelPath side by side in a fresh working level.
-	bool PlaceLevelInstances(const FString& SourceLevelPath, const FString& WorkingLevelPath, int32 Count, bool bWorkingLevelWorldPartition = true)
+	bool PlaceLevelInstances(const FString& SourceLevelPath, const FString& WorkingLevelPath, int32 Count, bool bWorkingLevelWorldPartition = true,
+		ELevelInstanceRuntimeBehavior Behavior = ELevelInstanceRuntimeBehavior::Partitioned)
 	{
 		Les()->NewLevel(WorkingLevelPath, bWorkingLevelWorldPartition);
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
 			const FString Label = FString::Printf(TEXT("PlacedLI%d"), Index);
 			ALevelInstance* LevelInstance = CreateLoadedLevelInstance(
-				SourceLevelPath, Label, FTransform(FVector(Index * 10000.0, 0.0, 0.0)));
+				SourceLevelPath, Label, FTransform(FVector(Index * 10000.0, 0.0, 0.0)), Behavior);
 			if (!LevelInstance)
 			{
 				return false;
@@ -345,6 +397,260 @@ BEGIN_DEFINE_SPEC(FLevelToolsetSpec, "AIAssistant.Toolsets.EditorToolset.LevelTo
 		TArray<TStrongObjectPtr<UAsyncFunctionResultVoid>> Pending;
 		Pending.Emplace(ULevelToolset::LoadLevelInstance(LevelInstance));
 		WaitForAllThen(MoveTemp(Pending), MoveTemp(Then));
+	}
+
+	// Unloads one level instance, then runs Then.
+	void UnloadLevelInstanceThen(AActor* LevelInstance, TFunction<void()> Then)
+	{
+		TArray<TStrongObjectPtr<UAsyncFunctionResultVoid>> Pending;
+		Pending.Emplace(ULevelToolset::UnloadLevelInstance(LevelInstance));
+		WaitForAllThen(MoveTemp(Pending), MoveTemp(Then));
+	}
+
+	// The level instance whose loaded level is Level, or null.
+	ALevelInstance* FindLevelInstanceHolding(const ULevel* Level)
+	{
+		for (TActorIterator<ALevelInstance> It(EditorWorld()); Level && It; ++It)
+		{
+			if (It->GetLoadedLevel() == Level)
+			{
+				return *It;
+			}
+		}
+		return nullptr;
+	}
+
+	bool IsActorLoaded(const FGuid& InstanceGuid)
+	{
+		for (TActorIterator<AActor> It(EditorWorld()); It; ++It)
+		{
+			if (It->GetActorInstanceGuid() == InstanceGuid)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Works out which level instances hold each descriptor's actor, from the levels they have loaded. That doesn't
+	// depend on any descriptor's parent guid, so it is the answer every later state is checked against.
+	bool RecordParents(const FParentCase& Case, const TArray<FActorDesc>& Found, TMap<FGuid, FParentExpectation>& OutExpected)
+	{
+		const TArray<AActor*> Loaded = ULevelToolset::LoadActors(Found);
+		if (!TestEqual(TEXT("Every copy is loaded"), Loaded.Num(), Found.Num()))
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < Found.Num(); ++Index)
+		{
+			const ALevelInstance* Parent = FindLevelInstanceHolding(Loaded[Index]->GetLevel());
+			if (!Parent)
+			{
+				AddError(TEXT("No level instance holds the actor."));
+				return false;
+			}
+			FParentExpectation& Expected = OutExpected.Add(Found[Index].InstanceGuid);
+			Expected.Parent = Parent->GetActorInstanceGuid();
+			if (Case.bNested)
+			{
+				const ALevelInstance* Grandparent = FindLevelInstanceHolding(Parent->GetLevel());
+				if (!Grandparent)
+				{
+					AddError(TEXT("No level instance holds the nested level instance."));
+					return false;
+				}
+				Expected.Grandparent = Grandparent->GetActorInstanceGuid();
+			}
+		}
+		return true;
+	}
+
+	// Checks the parent a descriptor records and the chain GetParentLevelInstance climbs from it. When the parent
+	// can't be described any more, such as a nested level instance that has unloaded, the lookup should raise.
+	void CheckParents(const FParentCase& Case, const FActorDesc& Desc, const FParentExpectation& Expected, bool bResolvable, const TCHAR* Context)
+	{
+		TestEqual(*FString::Printf(TEXT("%s: recorded parent guid"), Context), Desc.ParentInstanceGuid.Get(FGuid()), Expected.Parent);
+
+		FActorDesc Parent;
+		const FString Error = CaptureError([&]() { Parent = ULevelToolset::GetParentLevelInstance(Desc); });
+		if (!bResolvable)
+		{
+			TestTrue(*FString::Printf(TEXT("%s: raises when the parent can't be described (%s)"), Context, *Error),
+				Error.Contains(TEXT("No actor descriptor found")));
+			return;
+		}
+		if (!TestTrue(*FString::Printf(TEXT("%s: parent resolves (%s)"), Context, *Error), Error.IsEmpty()))
+		{
+			return;
+		}
+		TestEqual(*FString::Printf(TEXT("%s: parent is the level instance holding the actor"), Context), Parent.InstanceGuid, Expected.Parent);
+		if (Case.bNested)
+		{
+			TestEqual(*FString::Printf(TEXT("%s: nested level instance's recorded parent guid"), Context),
+				Parent.ParentInstanceGuid.Get(FGuid()), Expected.Grandparent);
+			TestEqual(*FString::Printf(TEXT("%s: grandparent is the outer level instance"), Context),
+				ULevelToolset::GetParentLevelInstance(Parent).InstanceGuid, Expected.Grandparent);
+		}
+	}
+
+	// Every descriptor in a loaded level instance's own container should name that level instance as its parent
+	// when the engine builds the FActorDesc, which is checked here against the level instance actor itself.
+	void CheckConstructedParents()
+	{
+		int32 Checked = 0;
+		for (TActorIterator<ALevelInstance> It(EditorWorld()); It; ++It)
+		{
+			ULevel* Level = It->GetLoadedLevel();
+			UWorldPartition* WorldPartition = Level ? Level->GetWorldPartition() : nullptr;
+			UActorDescContainerInstance* Container = WorldPartition ? WorldPartition->GetActorDescContainerInstance() : nullptr;
+			if (!Container)
+			{
+				continue;
+			}
+			for (UActorDescContainerInstance::TConstIterator<> DescIt(Container); DescIt; ++DescIt)
+			{
+				const FActorDesc Desc(**DescIt);
+				TestEqual(TEXT("Descriptor built by the engine names the level instance holding it"),
+					Desc.ParentInstanceGuid.Get(FGuid()), It->GetActorInstanceGuid());
+				++Checked;
+			}
+		}
+		TestTrue(TEXT("Checked at least one descriptor built by the engine"), Checked > 0);
+	}
+
+	// Builds the levels for one configuration, places two copies, and checks every actor's parents while everything
+	// is loaded, with one placement unloaded, and, in a World Partition world, after reopening it so that the level
+	// instance actors themselves are unloaded.
+	void RunParentCase(const FParentCase& Case)
+	{
+		const FString ActorName = FTestAssetSandbox::UniqueName(TEXT("MatrixActor"));
+		const FString InnerPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("MatrixInner"));
+		const FString OuterPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("MatrixOuter"));
+		const FString WorkingPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("MatrixWorking"));
+
+		bool bInnerCreated = false;
+		if (Case.bAssetWorldPartition)
+		{
+			bInnerCreated = CreateSavedWPLevelWithActor(InnerPath, *ActorName);
+		}
+		else
+		{
+			Les()->NewLevel(InnerPath);
+			bInnerCreated = ULevelToolset::AddToSceneFromClass(AActor::StaticClass(), ActorName, FTransform()) != nullptr
+				&& Les()->SaveCurrentLevel();
+		}
+		if (!TestTrue(TEXT("Inner level created"), bInnerCreated))
+		{
+			return;
+		}
+		FString PlacedPath = InnerPath;
+		if (Case.bNested)
+		{
+			Les()->NewLevel(OuterPath, Case.bAssetWorldPartition);
+			if (!TestNotNull(TEXT("Inner level instance placed in the outer level"),
+				CreateLoadedLevelInstance(InnerPath, TEXT("MatrixInnerLI"), FTransform(), Case.Behavior())))
+			{
+				return;
+			}
+			Les()->SaveCurrentLevel();
+			PlacedPath = OuterPath;
+		}
+		if (!TestTrue(TEXT("Two placements created"), PlaceLevelInstances(PlacedPath, WorkingPath, 2, Case.bMainWorldPartition, Case.Behavior())))
+		{
+			return;
+		}
+
+		// Everything loaded.
+		FActorSearchFilter Filter;
+		Filter.Name = ActorName;
+		const TArray<FActorDesc> LoadedCopies = ULevelToolset::FindActors(Filter);
+		TMap<FGuid, FParentExpectation> Expected;
+		if (!TestEqual(TEXT("One copy per placement"), LoadedCopies.Num(), 2) || !RecordParents(Case, LoadedCopies, Expected))
+		{
+			return;
+		}
+		for (const FActorDesc& Desc : LoadedCopies)
+		{
+			CheckParents(Case, Desc, Expected[Desc.InstanceGuid], /*bResolvable=*/true, TEXT("Loaded"));
+		}
+		if (Case.bAssetWorldPartition)
+		{
+			CheckConstructedParents();
+		}
+
+		ALevelInstance* SecondPlacement = nullptr;
+		for (TActorIterator<ALevelInstance> It(EditorWorld()); It; ++It)
+		{
+			if (It->GetActorLabel() == TEXT("PlacedLI1"))
+			{
+				SecondPlacement = *It;
+			}
+		}
+		if (!SecondPlacement)
+		{
+			AddError(TEXT("Second placement not found."));
+			return;
+		}
+
+		// One placement unloaded, in the same world as the loaded one.
+		UnloadLevelInstanceThen(SecondPlacement, [this, Case, Filter, LoadedCopies, Expected, WorkingPath]()
+		{
+			// An unloaded copy is described only in a World Partition world with embedded level instances, whether
+			// they reference World Partition levels or regular ones, which embed their actor descriptors.
+			const bool bUnloadedCopyDescribed = Case.bUnloadedContentsDescribed();
+			const TArray<FActorDesc> Fresh = ULevelToolset::FindActors(Filter);
+			TestEqual(TEXT("Copies found with one placement unloaded"), Fresh.Num(), bUnloadedCopyDescribed ? 2 : 1);
+			for (const FActorDesc& Desc : Fresh)
+			{
+				const FParentExpectation* Known = Expected.Find(Desc.InstanceGuid);
+				if (!Known)
+				{
+					AddError(TEXT("A found copy is not one of the placed ones."));
+					continue;
+				}
+				CheckParents(Case, Desc, *Known, /*bResolvable=*/true, TEXT("Fresh descriptor"));
+			}
+
+			// Descriptors captured while loaded, used after their level instance has unloaded. A nested parent unloads
+			// with its outer level instance, so only a descriptor can still describe it.
+			for (const FActorDesc& Desc : LoadedCopies)
+			{
+				const bool bLoaded = IsActorLoaded(Desc.InstanceGuid);
+				const bool bResolvable = bLoaded || !Case.bNested || bUnloadedCopyDescribed;
+				CheckParents(Case, Desc, Expected[Desc.InstanceGuid], bResolvable,
+					bLoaded ? TEXT("Stale descriptor of a loaded copy") : TEXT("Stale descriptor of an unloaded copy"));
+			}
+			if (!Case.bMainWorldPartition)
+			{
+				return;
+			}
+
+			// Reopening a World Partition world unloads the level instance actors too, so only their own
+			// descriptors can describe them.
+			SpawnedActors.Reset();
+			Les()->SaveCurrentLevel();
+			if (!OriginalLevel.IsEmpty())
+			{
+				Les()->LoadLevel(OriginalLevel);
+			}
+			Les()->LoadLevel(WorkingPath);
+			WaitForAllThen({}, [this, Case, LoadedCopies, Expected]()
+			{
+				int32 Unloaded = 0;
+				for (const FActorDesc& Desc : LoadedCopies)
+				{
+					const bool bLoaded = IsActorLoaded(Desc.InstanceGuid);
+					Unloaded += bLoaded ? 0 : 1;
+					// The placed level instances have descriptors in the world, whether or not they stream their levels, so
+					// their actors can always be described. A nested one has a descriptor only if its outer level
+					// instance embeds its actors.
+					const bool bResolvable = bLoaded || !Case.bNested || !Case.bLevelStreaming;
+					CheckParents(Case, Desc, Expected[Desc.InstanceGuid], bResolvable,
+						bLoaded ? TEXT("After reopening, copy still loaded") : TEXT("After reopening, level instance actor unloaded"));
+				}
+				TestTrue(TEXT("At least one copy is unloaded after reopening the world"), Unloaded > 0);
+			});
+		});
 	}
 
 END_DEFINE_SPEC(FLevelToolsetSpec)
@@ -1142,6 +1448,7 @@ void FLevelToolsetSpec::Define()
 					FActorDesc Unloaded;
 					Unloaded.Guid = FGuid::NewGuid();
 					Unloaded.InstanceGuid = Unloaded.Guid;
+					Unloaded.ParentInstanceGuid = FGuid::NewGuid();
 					TestTrue(TEXT("LoadActors raises during PIE"),
 						CaptureError([&Unloaded]() { ULevelToolset::LoadActors({Unloaded}); }).Contains(TEXT("PIE")));
 					TestTrue(TEXT("UnloadActors raises during PIE"),
@@ -2262,6 +2569,29 @@ void FLevelToolsetSpec::Define()
 				TestTrue(TEXT("Parents are the placed level instances"),
 					ParentLabels.Contains(TEXT("PlacedLI0")) && ParentLabels.Contains(TEXT("PlacedLI1")));
 
+				// Each descriptor belongs to the placement whose container id produced its instance guid. Neither
+				// that nor the placement's own guid comes from the descriptor's parent guid, so a wrong one fails.
+				for (int32 Index = 0; Index < Found.Num(); ++Index)
+				{
+					const ALevelInstance* Placement = nullptr;
+					for (TActorIterator<ALevelInstance> It(EditorWorld()); It && !Placement; ++It)
+					{
+						if (FActorContainerID(FActorContainerID(), It->GetActorGuid()).GetActorGuid(Found[Index].Guid) == Found[Index].InstanceGuid)
+						{
+							Placement = *It;
+						}
+					}
+					if (!Placement)
+					{
+						AddError(TEXT("Descriptor's placement not found."));
+						continue;
+					}
+					TestEqual(TEXT("Descriptor's parent guid is the placement that holds it"),
+						Found[Index].ParentInstanceGuid.Get(FGuid()), Placement->GetActorInstanceGuid());
+					TestEqual(TEXT("GetParentLevelInstance returns the placement that holds it"),
+						ULevelToolset::GetParentLevelInstance(Found[Index]).InstanceGuid, Placement->GetActorInstanceGuid());
+				}
+
 				// Each placement has its own copy of the folder, holding that placement's actor.
 				TSet<FString> FolderOwners;
 				for (const FSceneFolderGroup& Listed : ULevelToolset::GetFolders())
@@ -2318,6 +2648,106 @@ void FLevelToolsetSpec::Define()
 			TSet<FString> ParentLabels = {FirstParent.Label.ToString(), SecondParent.Label.ToString()};
 			TestTrue(TEXT("Parents are the placed level instances"),
 				ParentLabels.Contains(TEXT("PlacedLI0")) && ParentLabels.Contains(TEXT("PlacedLI1")));
+
+			// A loaded actor's parent is the level instance whose loaded level holds it, which doesn't depend on
+			// the descriptor's parent guid or on how the descriptor was built.
+			if (Loaded.Num() != Found.Num())
+			{
+				return;
+			}
+			TArray<FGuid> ExpectedParents;
+			for (int32 Index = 0; Index < Found.Num(); ++Index)
+			{
+				const ALevelInstance* Placement = nullptr;
+				for (TActorIterator<ALevelInstance> It(EditorWorld()); It && !Placement; ++It)
+				{
+					if (It->GetLoadedLevel() == Loaded[Index]->GetLevel())
+					{
+						Placement = *It;
+					}
+				}
+				if (!Placement)
+				{
+					AddError(TEXT("Loaded actor's placement not found."));
+					return;
+				}
+				ExpectedParents.Add(Placement->GetActorInstanceGuid());
+				TestEqual(TEXT("Descriptor's parent guid is the placement that holds the actor"),
+					Found[Index].ParentInstanceGuid.Get(FGuid()), ExpectedParents[Index]);
+			}
+
+			// The descriptors recorded their parent while the actors were loaded, so it still names the right
+			// level instance once they unload.
+			UnloadLevelInstancesThen([this, Found, ExpectedParents]()
+			{
+				for (int32 Index = 0; Index < Found.Num(); ++Index)
+				{
+					TestEqual(TEXT("Descriptor's parent is still its placement after the level instances unload"),
+						ULevelToolset::GetParentLevelInstance(Found[Index]).InstanceGuid, ExpectedParents[Index]);
+				}
+			});
+		});
+
+		It(TEXT("a descriptor from a level instance placed in a world that is not World Partition records the level instance as its parent"), [this]()
+		{
+			const FString SubLevelPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("NonWPParentSub"));
+			const FString WorkingLevelPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("NonWPParentWorking"));
+			if (!TestTrue(TEXT("Sub-level created"), CreateSavedWPLevelWithActor(SubLevelPath, TEXT("NonWPParentInnerActor"))))
+			{
+				return;
+			}
+			Les()->NewLevel(WorkingLevelPath);
+			ALevelInstance* LevelInstance = CreateLoadedLevelInstance(SubLevelPath, TEXT("NonWPParentLI"), FTransform());
+			if (!TestNotNull(TEXT("Level instance created"), LevelInstance))
+			{
+				return;
+			}
+			SpawnedActors.Add(TStrongObjectPtr<AActor>(LevelInstance));
+
+			ULevel* InstanceLevel = LevelInstance->GetLoadedLevel();
+			UWorldPartition* InstanceWorldPartition = InstanceLevel ? InstanceLevel->GetWorldPartition() : nullptr;
+			UActorDescContainerInstance* Container = InstanceWorldPartition ? InstanceWorldPartition->GetActorDescContainerInstance() : nullptr;
+			if (!Container)
+			{
+				AddError(TEXT("The level instance's level has no actor descriptor container."));
+				return;
+			}
+			// The case under test: the container belongs to a level instance but has no parent container.
+			TestNull(TEXT("No parent container instance"), Container->GetParentContainerInstance());
+			TestTrue(TEXT("Container has an owning actor"), Container->GetContainerActorGuid().IsValid());
+
+			int32 Checked = 0;
+			for (UActorDescContainerInstance::TConstIterator<> It(Container); It; ++It)
+			{
+				const FActorDesc Desc(**It);
+				TestEqual(TEXT("Descriptor records the level instance as its parent"),
+					Desc.ParentInstanceGuid.Get(FGuid()), LevelInstance->GetActorInstanceGuid());
+				++Checked;
+			}
+			TestTrue(TEXT("Checked at least one descriptor"), Checked > 0);
+		});
+
+		Describe(TEXT("GetParentLevelInstance across world and level types"), [this]()
+		{
+			// World Partition and regular worlds, holding World Partition and regular level instances, flat and nested.
+			for (const bool bMainWorldPartition : {true, false})
+			{
+				for (const bool bAssetWorldPartition : {true, false})
+				{
+					for (const bool bNested : {false, true})
+					{
+						for (const bool bLevelStreaming : {false, true})
+						{
+							FParentCase Case;
+							Case.bMainWorldPartition = bMainWorldPartition;
+							Case.bAssetWorldPartition = bAssetWorldPartition;
+							Case.bNested = bNested;
+							Case.bLevelStreaming = bLevelStreaming;
+							It(*Case.Name(), [this, Case]() { RunParentCase(Case); });
+						}
+					}
+				}
+			}
 		});
 
 		It(TEXT("LoadActors raises for an actor inside an unloaded level instance instead of loading the wrong placement"), [this]()
@@ -2531,6 +2961,44 @@ void FLevelToolsetSpec::Define()
 				TestEqual(TEXT("Each copy has its own nested level instance"), NestedParentGuids.Num(), 2);
 				TestTrue(TEXT("Grandparents are the outer placements"),
 					OuterLabels.Contains(TEXT("PlacedLI0")) && OuterLabels.Contains(TEXT("PlacedLI1")));
+
+				// The labels above can't tell which placement holds which copy. Work that out from the container
+				// ids that produced the instance guids, which doesn't involve any descriptor's parent guid.
+				FActorSearchFilter NestedFilter;
+				NestedFilter.Name = TEXT("NestedInnerLI");
+				const TArray<FActorDesc> NestedLevelInstances = ULevelToolset::FindActors(NestedFilter);
+				if (!TestEqual(TEXT("One nested level instance per outer placement"), NestedLevelInstances.Num(), 2))
+				{
+					return;
+				}
+				const FGuid NestedGuid = NestedLevelInstances[0].Guid;
+				for (const FActorDesc& Desc : Found)
+				{
+					const ALevelInstance* Outer = nullptr;
+					FGuid ExpectedNested;
+					for (TActorIterator<ALevelInstance> It(EditorWorld()); It && !Outer; ++It)
+					{
+						const FActorContainerID OuterID(FActorContainerID(), It->GetActorGuid());
+						if (FActorContainerID(OuterID, NestedGuid).GetActorGuid(Desc.Guid) == Desc.InstanceGuid)
+						{
+							Outer = *It;
+							ExpectedNested = OuterID.GetActorGuid(NestedGuid);
+						}
+					}
+					if (!Outer)
+					{
+						AddError(TEXT("Outer placement holding the copy not found."));
+						continue;
+					}
+					TestEqual(TEXT("Descriptor's parent guid is the nested level instance of its own outer placement"),
+						Desc.ParentInstanceGuid.Get(FGuid()), ExpectedNested);
+					const FActorDesc NestedParent = ULevelToolset::GetParentLevelInstance(Desc);
+					TestEqual(TEXT("Parent lookup returns that nested level instance"), NestedParent.InstanceGuid, ExpectedNested);
+					TestEqual(TEXT("Nested level instance's parent guid is its outer placement"),
+						NestedParent.ParentInstanceGuid.Get(FGuid()), Outer->GetActorInstanceGuid());
+					TestEqual(TEXT("Its parent lookup returns the outer placement"),
+						ULevelToolset::GetParentLevelInstance(NestedParent).InstanceGuid, Outer->GetActorInstanceGuid());
+				}
 			});
 		});
 
@@ -2550,8 +3018,18 @@ void FLevelToolsetSpec::Define()
 			{
 				return;
 			}
+			// A top-level descriptor records that its parent is the world, with an invalid guid.
+			TestTrue(TEXT("Top-level descriptor records its parent"), Found[0].ParentInstanceGuid.IsSet());
+			TestFalse(TEXT("Top-level descriptor's parent is the world"), Found[0].ParentInstanceGuid.Get(FGuid()).IsValid());
 			const FString Error = CaptureError([&]() { ULevelToolset::GetParentLevelInstance(Found[0]); });
 			TestTrue(TEXT("Raises"), Error.Contains(TEXT("not inside a level instance")));
+
+			// A descriptor that doesn't record its parent is malformed, which is not the same as the world.
+			FActorDesc Malformed = Found[0];
+			Malformed.ParentInstanceGuid.Reset();
+			const FString MalformedError = CaptureError([&]() { ULevelToolset::GetParentLevelInstance(Malformed); });
+			TestTrue(TEXT("A descriptor without a parent raises"), MalformedError.Contains(TEXT("does not record its parent")));
+			TestFalse(TEXT("It is not reported as the world"), MalformedError.Contains(TEXT("not inside a level instance")));
 		});
 
 		It(TEXT("RemoveFromScene's own RequireEditable guard raises for an actor in a locked (non-editing) level instance"), [this]()

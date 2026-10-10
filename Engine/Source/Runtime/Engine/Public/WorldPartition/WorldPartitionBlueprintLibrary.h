@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Misc/Optional.h"
 #include "WorldPartition/ActorDescContainer.h"
 #include "WorldPartition/WorldPartitionActorDesc.h"
 #include "WorldPartition/LoaderAdapter/LoaderAdapterActorList.h"
@@ -35,6 +36,13 @@ struct FActorDesc
 	/** Unique per placement: Guid combined with the actor's container, matching the loaded actor's instance GUID. Equal to Guid for actors in the main container. */
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category=Actor)
 	FGuid InstanceGuid;
+
+	/**
+	 * InstanceGuid of the level instance whose container holds this actor. Set to an invalid guid if the actor is
+	 * not inside a level instance, i.e. its parent is the world. Unset if the descriptor does not record its parent.
+	 */
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category=Actor)
+	TOptional<FGuid> ParentInstanceGuid;
 
 	/** Actor first native class. */
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category=Actor)

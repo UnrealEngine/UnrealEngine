@@ -206,19 +206,27 @@ namespace
 		return bResult;
 	}
 
-	// Keyed by instance guid; actor paths are shared by repeated placements of a level.
-	TMap<FGuid, AActor*> GetLoadedActorsByInstanceGuid()
+	// The loaded actors among the given instance guids, keyed by instance guid; actor paths are shared by
+	// repeated placements of a level. Only matches are stored, and the walk stops once all are found.
+	TMap<FGuid, AActor*> FindLoadedActors(const TSet<FGuid>& InstanceGuids)
 	{
 		TMap<FGuid, AActor*> Actors;
-		if (UWorld* World = ResolveActiveWorld())
+		UWorld* World = ResolveActiveWorld();
+		if (!World || InstanceGuids.IsEmpty())
 		{
-			// Includes hidden levels, whose actors are still loaded.
-			for (TActorIterator<AActor> It(World, AActor::StaticClass(), EActorIteratorFlags::SkipPendingKill); It; ++It)
+			return Actors;
+		}
+		// Includes hidden levels, whose actors are still loaded.
+		for (TActorIterator<AActor> It(World, AActor::StaticClass(), EActorIteratorFlags::SkipPendingKill); It; ++It)
+		{
+			// An actor without a guid can't be told apart from any other, so it can't be looked up.
+			const FGuid& InstanceGuid = It->GetActorInstanceGuid();
+			if (InstanceGuid.IsValid() && InstanceGuids.Contains(InstanceGuid))
 			{
-				// An actor without a guid can't be told apart from any other, so it can't be looked up.
-				if (It->GetActorInstanceGuid().IsValid())
+				Actors.Add(InstanceGuid, *It);
+				if (Actors.Num() == InstanceGuids.Num())
 				{
-					Actors.Add(It->GetActorInstanceGuid(), *It);
+					break;
 				}
 			}
 		}
@@ -405,59 +413,63 @@ namespace
 		return Handles;
 	}
 
-	// Maps each given instance guid that has a descriptor to its parent's instance guid, which is invalid
-	// for actors in the main container. Guids with no descriptor are absent.
-	TMap<FGuid, FGuid> FindParentInstanceGuids(const TSet<FGuid>& InstanceGuids)
+	// Returns the first descriptor Find returns from the editor world's containers, or null if there is none.
+	const FWorldPartitionActorDescInstance* FindInContainerInstances(
+		TFunctionRef<const FWorldPartitionActorDescInstance*(UActorDescContainerInstance*)> Find)
 	{
-		TMap<FGuid, FGuid> Parents;
 		UWorld* World = ResolveEditorWorld();
 		UWorldPartition* WorldPartition = World ? World->GetWorldPartition() : nullptr;
-		if (!WorldPartition || InstanceGuids.IsEmpty())
+		const FWorldPartitionActorDescInstance* Found = nullptr;
+		if (WorldPartition)
 		{
-			return Parents;
+			WorldPartition->ForEachActorDescContainerInstanceBreakable(
+				[&](UActorDescContainerInstance* ContainerInstance)
+				{
+					Found = Find(ContainerInstance);
+					return !Found;
+				},
+				/*bRecursive=*/true);
 		}
-		WorldPartition->ForEachActorDescContainerInstance(
-			[&](UActorDescContainerInstance* ContainerInstance)
-			{
-				ForEachContainerInstanceActorDesc(ContainerInstance,
-					[&](UActorDescContainerInstance* Container, const FWorldPartitionActorDescInstance& DescInstance)
-					{
-						const FGuid InstanceGuid = Container->GetContainerID().GetActorGuid(DescInstance.GetGuid());
-						if (InstanceGuids.Contains(InstanceGuid))
-						{
-							RecordOwner(Parents, InstanceGuid, GetContainerOwnerInstanceGuid(Container));
-						}
-					});
-			},
-			/*bRecursive=*/true);
-		return Parents;
+		return Found;
 	}
 
-	// Builds the descriptor for one instance guid, so only the match pays for it. Returns false if there is none.
-	bool FindActorDesc(const FGuid& InstanceGuid, FActorDesc& OutDesc)
+	// Returns the descriptor of the level instance actor with the given instance guid, or null if the editor
+	// world has none or the level instance has no child container, as when it streams its level. The pointer is
+	// only good until the descriptors next change.
+	const FWorldPartitionActorDescInstance* FindLevelInstanceDesc(const FGuid& InstanceGuid)
 	{
-		UWorld* World = ResolveEditorWorld();
-		UWorldPartition* WorldPartition = World ? World->GetWorldPartition() : nullptr;
-		if (!WorldPartition)
-		{
-			return false;
-		}
-		bool bFound = false;
-		WorldPartition->ForEachActorDescContainerInstance(
-			[&](UActorDescContainerInstance* ContainerInstance)
+		return FindInContainerInstances(
+			[&InstanceGuid](UActorDescContainerInstance* ContainerInstance) -> const FWorldPartitionActorDescInstance*
 			{
-				ForEachContainerInstanceActorDesc(ContainerInstance,
-					[&](UActorDescContainerInstance* Container, const FWorldPartitionActorDescInstance& DescInstance)
+				// A child container is keyed by the guid of the actor that owns it.
+				for (const TPair<FGuid, TObjectPtr<UActorDescContainerInstance>>& Child : ContainerInstance->GetChildContainerInstances())
+				{
+					if (ContainerInstance->GetContainerID().GetActorGuid(Child.Key) == InstanceGuid)
 					{
-						if (!bFound && Container->GetContainerID().GetActorGuid(DescInstance.GetGuid()) == InstanceGuid)
-						{
-							OutDesc = FActorDesc(DescInstance);
-							bFound = true;
-						}
-					});
-			},
-			/*bRecursive=*/true);
-		return bFound;
+						return ContainerInstance->GetActorDescInstance(Child.Key);
+					}
+				}
+				return nullptr;
+			});
+	}
+
+	// Returns the descriptor of the actor with the given instance guid, or null if the editor world has none.
+	// Finds what FindLevelInstanceDesc can't, but searches every descriptor, so use it as a last resort. The
+	// pointer is only good until the descriptors next change.
+	const FWorldPartitionActorDescInstance* FindActorDescByInstanceGuid(const FGuid& InstanceGuid)
+	{
+		return FindInContainerInstances(
+			[&InstanceGuid](UActorDescContainerInstance* ContainerInstance) -> const FWorldPartitionActorDescInstance*
+			{
+				for (UActorDescContainerInstance::TConstIterator<> It(ContainerInstance); It; ++It)
+				{
+					if (ContainerInstance->GetContainerID().GetActorGuid(It->GetGuid()) == InstanceGuid)
+					{
+						return *It;
+					}
+				}
+				return nullptr;
+			});
 	}
 
 	void LoadWorldPartitionActors(const TArray<FWorldPartitionHandle>& Handles)
@@ -615,13 +627,18 @@ TArray<AActor*> ULevelToolset::LoadActors(const TArray<FActorDesc>& Actors)
 {
 	// Skip actors that are already resident so loading doesn't churn them (e.g. a committed level
 	// instance's contents).
-	TMap<FGuid, AActor*> LoadedActors = GetLoadedActorsByInstanceGuid();
-	TSet<FGuid> ToLoad;
+	TSet<FGuid> Requested;
 	for (const FActorDesc& Desc : Actors)
 	{
-		if (!LoadedActors.Contains(GetInstanceGuid(Desc)))
+		Requested.Add(GetInstanceGuid(Desc));
+	}
+	TMap<FGuid, AActor*> LoadedActors = FindLoadedActors(Requested);
+	TSet<FGuid> ToLoad;
+	for (const FGuid& InstanceGuid : Requested)
+	{
+		if (!LoadedActors.Contains(InstanceGuid))
 		{
-			ToLoad.Add(GetInstanceGuid(Desc));
+			ToLoad.Add(InstanceGuid);
 		}
 	}
 	if (!ToLoad.IsEmpty())
@@ -640,7 +657,6 @@ TArray<AActor*> ULevelToolset::LoadActors(const TArray<FActorDesc>& Actors)
 				Unhandled.Add(InstanceGuid);
 			}
 		}
-		const TMap<FGuid, FGuid> Parents = FindParentInstanceGuids(Unhandled);
 		// Nothing loads unless every descriptor that isn't resident has something to load.
 		for (const FActorDesc& Desc : Actors)
 		{
@@ -649,8 +665,7 @@ TArray<AActor*> ULevelToolset::LoadActors(const TArray<FActorDesc>& Actors)
 				continue;
 			}
 			// Only a descriptor inside a level instance's container gets the level instance explanation.
-			const FGuid* ParentInstanceGuid = Parents.Find(GetInstanceGuid(Desc));
-			UKismetSystemLibrary::RaiseScriptError(ParentInstanceGuid && ParentInstanceGuid->IsValid()
+			UKismetSystemLibrary::RaiseScriptError(Desc.ParentInstanceGuid.Get(FGuid()).IsValid()
 				? FString::Printf(
 					TEXT("Cannot load actor %s (%s): its actors cannot be loaded individually because it is inside a level instance. "
 						"Look up the containing level instance, then load that instead."),
@@ -661,7 +676,7 @@ TArray<AActor*> ULevelToolset::LoadActors(const TArray<FActorDesc>& Actors)
 		TArray<FWorldPartitionHandle> HandleArray;
 		Handles.GenerateValueArray(HandleArray);
 		LoadWorldPartitionActors(HandleArray);
-		LoadedActors = GetLoadedActorsByInstanceGuid();
+		LoadedActors = FindLoadedActors(Requested);
 	}
 	TArray<AActor*> Loaded;
 	Loaded.Reserve(Actors.Num());
@@ -1372,59 +1387,53 @@ bool ULevelToolset::IsLevelInstanceLoaded(AActor* LevelInstance)
 
 FActorDesc ULevelToolset::GetParentLevelInstance(const FActorDesc& Actor)
 {
-	const FGuid InstanceGuid = GetInstanceGuid(Actor);
-	const TMap<FGuid, AActor*> LoadedActors = GetLoadedActorsByInstanceGuid();
-
-	// Loaded actors ask the subsystem, which also handles level instances being edited.
-	if (AActor* const* Loaded = LoadedActors.Find(InstanceGuid))
-	{
-		UWorld* World = (*Loaded)->GetWorld();
-		ULevelInstanceSubsystem* Subsystem = World ? World->GetSubsystem<ULevelInstanceSubsystem>() : nullptr;
-		AActor* Parent = Subsystem ? Cast<AActor>(Subsystem->GetOwningLevelInstance((*Loaded)->GetLevel())) : nullptr;
-		if (!Parent)
-		{
-			UKismetSystemLibrary::RaiseScriptError(
-				FString::Printf(TEXT("Actor %s is not inside a level instance."), *Actor.Label.ToString()));
-			return FActorDesc();
-		}
-		return ActorToDesc(Parent);
-	}
-
-	// Descriptors belong to the editor world, which isn't queryable during PIE.
-	if (IsPie())
+	// Every descriptor made by the toolset records its parent, so one that doesn't is malformed.
+	if (!Actor.ParentInstanceGuid.IsSet())
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Cannot look up the level instance of %s while PIE is active, because it is not loaded."),
+			TEXT("The descriptor of %s does not record its parent. Use a descriptor returned by a LevelToolset function, such as FindActors."),
 			*Actor.Label.ToString()));
 		return FActorDesc();
 	}
-	const TMap<FGuid, FGuid> Parents = FindParentInstanceGuids({InstanceGuid});
-	const FGuid* FoundParent = Parents.Find(InstanceGuid);
-	if (!FoundParent)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("No actor descriptor found for %s (%s)."), *Actor.Label.ToString(), *InstanceGuid.ToString()));
-		return FActorDesc();
-	}
-	const FGuid ParentInstanceGuid = *FoundParent;
+	// An invalid parent means the actor is not inside a level instance.
+	const FGuid ParentInstanceGuid = Actor.ParentInstanceGuid.GetValue();
 	if (!ParentInstanceGuid.IsValid())
 	{
 		UKismetSystemLibrary::RaiseScriptError(
 			FString::Printf(TEXT("Actor %s is not inside a level instance."), *Actor.Label.ToString()));
 		return FActorDesc();
 	}
-	if (AActor* const* LoadedParent = LoadedActors.Find(ParentInstanceGuid))
+
+	// The descriptor leads straight to the parent, whether or not it is loaded.
+	if (const FWorldPartitionActorDescInstance* ParentDesc = FindLevelInstanceDesc(ParentInstanceGuid))
+	{
+		// A repeated level's descriptors share an actor path, so this can find another placement's actor.
+		AActor* LoadedParent = ParentDesc->GetActor();
+		return LoadedParent && LoadedParent->GetActorInstanceGuid() == ParentInstanceGuid
+			? ActorToDesc(LoadedParent)
+			: FActorDesc(*ParentDesc);
+	}
+
+	// Without a descriptor, as in PIE or a level that isn't World Partition, only a loaded parent can answer.
+	const TMap<FGuid, AActor*> LoadedParents = FindLoadedActors({ParentInstanceGuid});
+	if (AActor* const* LoadedParent = LoadedParents.Find(ParentInstanceGuid))
 	{
 		return ActorToDesc(*LoadedParent);
 	}
-	FActorDesc ParentDesc;
-	if (!FindActorDesc(ParentInstanceGuid, ParentDesc))
+	// A level instance that is unloaded and has no child container, as when it streams its level, still has its
+	// own descriptor, which only a search of every descriptor finds.
+	if (const FWorldPartitionActorDescInstance* ParentDesc = FindActorDescByInstanceGuid(ParentInstanceGuid))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("No actor descriptor found for the level instance containing %s."), *Actor.Label.ToString()));
-		return FActorDesc();
+		return FActorDesc(*ParentDesc);
 	}
-	return ParentDesc;
+	// Descriptors belong to the editor world, which isn't queryable during PIE.
+	UKismetSystemLibrary::RaiseScriptError(IsPie()
+		? FString::Printf(
+			TEXT("Cannot look up the level instance of %s while PIE is active, because it is not loaded."),
+			*Actor.Label.ToString())
+		: FString::Printf(
+			TEXT("No actor descriptor found for the level instance containing %s."), *Actor.Label.ToString()));
+	return FActorDesc();
 }
 
 FString ULevelToolset::GetActorAssetPath(AActor* Actor)
@@ -1800,6 +1809,7 @@ FActorDesc ULevelToolset::ActorToDesc(AActor* Actor)
 	FActorDesc Desc;
 	Desc.Guid = Actor->GetActorGuid();
 	Desc.InstanceGuid = Actor->GetActorInstanceGuid();
+	Desc.ParentInstanceGuid = GetOwnerInstanceGuid(Actor);
 	UClass* NativeClass = Actor->GetClass();
 	while (!NativeClass->IsNative())
 	{
@@ -1971,8 +1981,6 @@ TArray<FActorDesc> ULevelToolset::QueryUnloadedActors(
 	}
 
 	const bool bHasBounds = Bounds.IsValid != 0;
-	// Walking the world's actors is only worth it once a descriptor has passed every other filter.
-	TOptional<TMap<FGuid, AActor*>> LoadedActors;
 	TArray<FActorDesc> Result;
 	for (const FActorDesc& Desc : Descs)
 	{
@@ -2011,17 +2019,17 @@ TArray<FActorDesc> ULevelToolset::QueryUnloadedActors(
 				continue;
 			}
 		}
-		// Skip currently-loaded actors; the loaded query already returns them.
-		if (!LoadedActors.IsSet())
-		{
-			LoadedActors = GetLoadedActorsByInstanceGuid();
-		}
-		if (LoadedActors->Contains(GetInstanceGuid(Desc)))
-		{
-			continue;
-		}
 		Result.Add(Desc);
 	}
+
+	// Skip currently-loaded actors; the loaded query already returns them.
+	TSet<FGuid> Candidates;
+	for (const FActorDesc& Desc : Result)
+	{
+		Candidates.Add(GetInstanceGuid(Desc));
+	}
+	const TMap<FGuid, AActor*> LoadedActors = FindLoadedActors(Candidates);
+	Result.RemoveAll([&LoadedActors](const FActorDesc& Desc) { return LoadedActors.Contains(GetInstanceGuid(Desc)); });
 	return Result;
 }
 
