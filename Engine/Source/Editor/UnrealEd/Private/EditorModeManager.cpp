@@ -2251,6 +2251,8 @@ void FEditorModeTools::AddReferencedObjects( FReferenceCollector& Collector )
 	Collector.AddReferencedObjects(PendingDeactivateModes);
 	Collector.AddReferencedObjects(RecycledScriptableModes);
 	Collector.AddReferencedObject(InteractiveToolsContext);
+	Collector.AddReferencedObject(ModelessToolsContext);
+	Collector.AddReferencedObject(VisualizerToolsContext);
 }
 
 FEdMode* FEditorModeTools::GetActiveMode( FEditorModeID InID )
