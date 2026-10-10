@@ -528,6 +528,72 @@ namespace AutomationScripts.Oplog
 		}
 	}
 
+	/// <summary>
+	/// Files a post-cook step asks staging to stage on top of what the cook staged, keyed <c>AdditionalFilesToStage</c>:
+	/// <c>{ key, ufs: [ file ], nonufs: [ file ] }</c>. Each file has the shape of an EndCook <c>files</c> entry
+	/// (<c>id</c>, <c>data</c>, <c>serverpath</c>, <c>clientpath</c>), with <c>data</c> a binary attachment of the file's
+	/// bytes. The op is posted as a plain object rather than through <see cref="OplogWriter.AppendOp"/> so the attachments
+	/// are referenced by the op itself, which keeps them alive in Zen and lets staging fetch them by hash like EndCook files.
+	/// </summary>
+	[OplogEntry("AdditionalFilesToStageOp")]
+	public sealed class AdditionalFilesToStageOp : OplogEntry
+	{
+		public const string OpKey = "AdditionalFilesToStage";
+
+		public List<OplogFileRecord> UFSFiles { get; private set; } = new List<OplogFileRecord>();
+
+		public List<OplogFileRecord> NonUFSFiles { get; private set; } = new List<OplogFileRecord>();
+
+		public override string GetKey() { return OpKey; }
+
+		public override bool ParseData(CbField entryField, string BaseOplogURL)
+		{
+			UFSFiles = ReadFiles(entryField["ufs"]);
+			NonUFSFiles = ReadFiles(entryField["nonufs"]);
+			return true;
+		}
+
+		/// <summary>Serializes the op object (including its <c>key</c>) to post to an oplog's <c>/new</c> endpoint.</summary>
+		public static CbObject CreateOp(IEnumerable<OplogFileRecord> ufsFiles, IEnumerable<OplogFileRecord> nonUfsFiles)
+		{
+			var writer = new CbWriter();
+			writer.BeginObject();
+			writer.WriteString("key", OpKey);
+			WriteFiles(writer, "ufs", ufsFiles);
+			WriteFiles(writer, "nonufs", nonUfsFiles);
+			writer.EndObject();
+			return writer.ToObject();
+		}
+
+		private static List<OplogFileRecord> ReadFiles(CbField filesField)
+		{
+			var files = new List<OplogFileRecord>(filesField.AsArray().Count);
+			foreach (CbField fileField in filesField.AsArray())
+			{
+				files.Add(OplogFileRecord.ReadFrom(fileField));
+			}
+			return files;
+		}
+
+		private static void WriteFiles(CbWriter writer, string name, IEnumerable<OplogFileRecord> files)
+		{
+			writer.BeginArray(name, CbFieldType.Object);
+			foreach (OplogFileRecord file in files)
+			{
+				writer.BeginObject();
+				if (file.ChunkId != CbObjectId.Zero)
+				{
+					writer.WriteObjectId("id", file.ChunkId);
+				}
+				writer.WriteBinaryAttachment("data", file.IoHash);
+				writer.WriteString("serverpath", file.ServerPath);
+				writer.WriteString("clientpath", file.ClientPath);
+				writer.EndObject();
+			}
+			writer.EndArray();
+		}
+	}
+
 	[OplogEntry("CookStartupPackagesOp")]
 	public class CookStartupPackagesOp : OplogEntry
 	{

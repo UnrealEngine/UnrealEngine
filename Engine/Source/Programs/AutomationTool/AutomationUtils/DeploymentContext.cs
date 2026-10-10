@@ -99,6 +99,12 @@ public class ZenCookedFile
 {
 	public string Filename;
 	public IoHash ChunkId;
+
+	/// <summary>
+	/// Write the file to disk from Zen on every stage, even if a copy already exists, for files the cooker did not
+	/// write to the cook directory and whose content can change between stages.
+	/// </summary>
+	public bool bAlwaysMaterialize;
 }
 
 public class PackageStoreData
@@ -117,6 +123,13 @@ public class PackageStoreData
 	/// on AutomationScripts.Oplog — cast to <c>ChunkAssignmentOp</c> at the use site.
 	/// </summary>
 	public object ChunkAssignment { get; set; }
+
+	/// <summary>
+	/// Staging type for cooked files whose type is set by the oplog rather than derived from their extension (files
+	/// listed by the AdditionalFilesToStage op), keyed by the full cook directory path. Populated by
+	/// ReadZenCookedFilesFromZenServer.
+	/// </summary>
+	public Dictionary<string, StagedFileType> CookedFileStageTypeOverrides { get; set; }
 }
 
 public class DeploymentContext //: ProjectParams

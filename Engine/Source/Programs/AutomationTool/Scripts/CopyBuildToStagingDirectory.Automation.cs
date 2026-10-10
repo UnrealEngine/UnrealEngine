@@ -1201,7 +1201,56 @@ namespace AutomationScripts
 				}
 			});
 
-			return ZenCookedFiles.ToList();
+			List<ZenCookedFile> Result = ZenCookedFiles.ToList();
+			AddAdditionalFilesToStage(SC, entries.OfType<AdditionalFilesToStageOp>().FirstOrDefault(), Result);
+			return Result;
+		}
+
+		/// <summary>
+		/// Adds the files listed by the oplog's AdditionalFilesToStage op to the cooked files, with their staging type taken
+		/// from the op. They are always materialized: staging and plugin manifest generation read some of them (plugin
+		/// descriptors, ini files) from disk, and the cooker never wrote them to the cook directory.
+		/// </summary>
+		private static void AddAdditionalFilesToStage(DeploymentContext SC, AdditionalFilesToStageOp Op, List<ZenCookedFile> ZenCookedFiles)
+		{
+			SC.PackageStoreData.CookedFileStageTypeOverrides = new Dictionary<string, StagedFileType>(StringComparer.OrdinalIgnoreCase);
+			if (Op == null)
+			{
+				return;
+			}
+
+			Dictionary<string, ZenCookedFile> FilesByName = new Dictionary<string, ZenCookedFile>(StringComparer.OrdinalIgnoreCase);
+			foreach (ZenCookedFile ExistingFile in ZenCookedFiles)
+			{
+				FilesByName.TryAdd(ExistingFile.Filename, ExistingFile);
+			}
+
+			int NumAdded = 0;
+			foreach ((StagedFileType StageType, List<OplogFileRecord> Files) in new[] { (StagedFileType.UFS, Op.UFSFiles), (StagedFileType.NonUFS, Op.NonUFSFiles) })
+			{
+				foreach (OplogFileRecord File in Files)
+				{
+					FileReference CookedFile = FileReference.Combine(SC.PlatformCookDir, SubstituteOplogPath(File.ClientPath, SC.ShortProjectName));
+					if (File.IoHash == IoHash.Zero || !CookedFile.IsUnderDirectory(SC.PlatformCookDir))
+					{
+						Logger.LogWarning("Skipping invalid AdditionalFilesToStage entry '{ClientPath}'.", File.ClientPath);
+						continue;
+					}
+
+					// A file the EndCook rules already picked up (e.g. localization materialized by an earlier stage) keeps a single entry
+					if (!FilesByName.TryGetValue(CookedFile.FullName, out ZenCookedFile ZenFile))
+					{
+						ZenFile = new ZenCookedFile { Filename = CookedFile.FullName };
+						FilesByName.Add(ZenFile.Filename, ZenFile);
+						ZenCookedFiles.Add(ZenFile);
+					}
+					ZenFile.ChunkId = File.IoHash;
+					ZenFile.bAlwaysMaterialize = true;
+					SC.PackageStoreData.CookedFileStageTypeOverrides[ZenFile.Filename] = StageType;
+					NumAdded++;
+				}
+			}
+			Logger.LogInformation("Added {Count} file(s) listed by the oplog's AdditionalFilesToStage op to the cooked files.", NumAdded);
 		}
 
 		/// <summary>
@@ -1376,6 +1425,16 @@ namespace AutomationScripts
 			return GetStagingTypeForCookedFile(File, bStagingIsUsingPakFiles, out bool bShouldMaterializeZenFile);
 		}
 
+		private static StagedFileType? GetStagingTypeForCookedFile(DeploymentContext SC, FileReference File)
+		{
+			if (SC.PackageStoreData?.CookedFileStageTypeOverrides != null
+				&& SC.PackageStoreData.CookedFileStageTypeOverrides.TryGetValue(File.FullName, out StagedFileType OverrideType))
+			{
+				return OverrideType;
+			}
+			return GetStagingTypeForCookedFile(File);
+		}
+
 		private static StagedFileType? GetStagingTypeForCookedFile(FileReference File, bool bStagingIsUsingPakFiles,
 			out bool bShouldMaterializeZenFile)
 		{
@@ -1508,7 +1567,7 @@ namespace AutomationScripts
 			return await Client.Send(Request).Content.ReadAsByteArrayAsync();
 		}
 
-		private static FileReference ZenCookedFileToFileReference(ProjectParams Params, DeploymentContext SC, ZenCookedFile CookedFile, HttpClient Client, List<Task> TaskList, HashSet<string> TemporaryNonUFSFiles)
+		private static FileReference ZenCookedFileToFileReference(ProjectParams Params, DeploymentContext SC, ZenCookedFile CookedFile, HttpClient Client, List<Task> TaskList, HashSet<string> TemporaryNonUFSFiles, HashSet<string> AlwaysMaterializedFiles)
 		{
 			FileReference CookedFileReference = new FileReference(CookedFile.Filename);
 
@@ -1516,11 +1575,21 @@ namespace AutomationScripts
 			{
 				bool bUsePak = Params.UsePak(SC.StageTargetPlatform);
 				StagedFileType? CookedFileStageType = GetStagingTypeForCookedFile(CookedFileReference, bUsePak, out bool bShouldMaterializeZenFile);
+				if (SC.PackageStoreData.CookedFileStageTypeOverrides != null
+					&& SC.PackageStoreData.CookedFileStageTypeOverrides.TryGetValue(CookedFile.Filename, out StagedFileType OverrideType))
+				{
+					CookedFileStageType = OverrideType;
+				}
+				if (CookedFile.bAlwaysMaterialize)
+				{
+					bShouldMaterializeZenFile = true;
+					AlwaysMaterializedFiles.Add(CookedFile.Filename);
+				}
 				if (CookedFileStageType.HasValue)
 				{
 					if (bShouldMaterializeZenFile)
 					{
-						if (!FileReference.Exists(CookedFileReference))
+						if (CookedFile.bAlwaysMaterialize || !FileReference.Exists(CookedFileReference))
 						{
 							Task NewTask = Task.Run(async () =>
 								{
@@ -1566,12 +1635,38 @@ namespace AutomationScripts
 			}
 		}
 
+		/// <summary>
+		/// Deletes files an earlier stage materialized from the AdditionalFilesToStage op that this stage no longer lists,
+		/// so a full scan of the cook directory cannot stage them. Must run before the cook directory is scanned.
+		/// </summary>
+		private static void SynchronizeAlwaysMaterializedFiles(DeploymentContext SC, HashSet<string> AlwaysMaterializedFiles)
+		{
+			FileReference AlwaysMaterializedFilesManifest = FileReference.Combine(SC.MetadataDir, "AlwaysMaterializedFiles.txt");
+			if (InternalUtils.SafeFileExists(AlwaysMaterializedFilesManifest.FullName))
+			{
+				foreach (string OnDiskFilename in InternalUtils.SafeReadAllLines(AlwaysMaterializedFilesManifest.FullName))
+				{
+					if (!AlwaysMaterializedFiles.Contains(OnDiskFilename))
+					{
+						InternalUtils.SafeDeleteFile(OnDiskFilename);
+					}
+				}
+				InternalUtils.SafeDeleteFile(AlwaysMaterializedFilesManifest.FullName);
+			}
+			if (AlwaysMaterializedFiles.Any())
+			{
+				InternalUtils.SafeCreateDirectory(AlwaysMaterializedFilesManifest.Directory.FullName);
+				InternalUtils.SafeWriteAllLines(AlwaysMaterializedFilesManifest.FullName, AlwaysMaterializedFiles.ToArray());
+			}
+		}
+
 		private static List<FileReference> DiscoverCookedFiles(ProjectParams Params, DeploymentContext SC, bool bAlwaysFullyScanCookDir)
 		{
 			List<FileReference> CookedFiles = new List<FileReference>();
 
 			// When cooking to Zen get the list of cooked package files
 			HashSet<string> TemporaryNonUFSFiles = new HashSet<string>();
+			HashSet<string> AlwaysMaterializedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 			LoadPackageStoreData(Params, SC, true);
 			bool bReadZenCookedFiles = (SC.PackageStoreData != null && SC.PackageStoreData.ZenCookedFiles != null);
 			if (bReadZenCookedFiles)
@@ -1585,11 +1680,12 @@ namespace AutomationScripts
 				List<Task> TaskList = new List<Task>();
 				foreach (ZenCookedFile CookedFile in SC.PackageStoreData.ZenCookedFiles)
 				{
-					CookedFiles.Add(ZenCookedFileToFileReference(Params, SC, CookedFile, Client, TaskList, TemporaryNonUFSFiles));
+					CookedFiles.Add(ZenCookedFileToFileReference(Params, SC, CookedFile, Client, TaskList, TemporaryNonUFSFiles, AlwaysMaterializedFiles));
 				}
 				Task.WaitAll(TaskList.ToArray());
 			}
 			SynchronizeTemporaryNonUFSFiles(SC, TemporaryNonUFSFiles);
+			SynchronizeAlwaysMaterializedFiles(SC, AlwaysMaterializedFiles);
 
 			if (bAlwaysFullyScanCookDir || !bReadZenCookedFiles)
 			{
@@ -1753,7 +1849,7 @@ namespace AutomationScripts
 						continue;
 					}
 
-					StagedFileType? CookedFileStageType = GetStagingTypeForCookedFile(CookedFile);
+					StagedFileType? CookedFileStageType = GetStagingTypeForCookedFile(SC, CookedFile);
 					if (CookedFileStageType.HasValue)
 					{
 						SC.StageFile(CookedFileStageType.Value, CookedFile, new StagedFileReference(CookedFile.MakeRelativeTo(SC.PlatformCookDir)));
@@ -2209,7 +2305,7 @@ namespace AutomationScripts
 								continue;
 							}
 
-							StagedFileType? CookedFileStageType = GetStagingTypeForCookedFile(CookedFile);
+							StagedFileType? CookedFileStageType = GetStagingTypeForCookedFile(SC, CookedFile);
 							if (CookedFileStageType.HasValue)
 							{
 								SC.StageFile(CookedFileStageType.Value, CookedFile, new StagedFileReference(CookedFile.MakeRelativeTo(SC.PlatformCookDir)));
