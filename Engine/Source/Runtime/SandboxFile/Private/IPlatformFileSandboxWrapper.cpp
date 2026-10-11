@@ -77,6 +77,10 @@ bool FSandboxPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine
 
 		InjectedSourceDirectory = CommandLineDirectory.Mid(0, DividerLoc);
 		InjectedTargetDirectory = CommandLineDirectory.Mid(DividerLoc + 1);
+		// Both sides are matched against standardized paths up to a component boundary and spliced onto each other,
+		// which needs forward slashes and no trailing separator whatever form the caller passed them in.
+		FPaths::NormalizeDirectoryName(InjectedSourceDirectory);
+		FPaths::NormalizeDirectoryName(InjectedTargetDirectory);
 		InjectedSourceDirectoryParent = FPaths::GetPath(InjectedSourceDirectory);
 		InjectedTargetDirectoryParent = FPaths::GetPath(InjectedTargetDirectory);
 
@@ -211,6 +215,20 @@ const FString& FSandboxPlatformFile::GetGameSandboxDirectoryName()
 	return GameSandboxDirectoryName;
 }
 
+// Whether Path is Directory itself or lies beneath it; a plain prefix test would also claim a sibling whose name
+// merely starts with the directory's name.
+static bool IsPathWithinDirectory(const FString& Path, const FString& Directory)
+{
+	return Path.StartsWith(Directory) && (Path.Len() == Directory.Len() || Path[Directory.Len()] == TEXT('/'));
+}
+
+// Whether ConvertToSandboxPath handed Filename back as it was. Compared exactly: on a case-sensitive file system two
+// spellings are two files, and FString's comparison operators ignore case.
+static bool IsUntranslated(const FString& SandboxPath, const TCHAR* Filename)
+{
+	return FCString::Strcmp(*SandboxPath, Filename) == 0;
+}
+
 FString FSandboxPlatformFile::ConvertToSandboxPath( const TCHAR* Filename ) const
 {
 	// Mostly for the malloc profiler to flush the data.
@@ -224,8 +242,8 @@ FString FSandboxPlatformFile::ConvertToSandboxPath( const TCHAR* Filename ) cons
 	{
 		if (InjectedTargetDirectory.Len())
 		{
-			// any path into the injected target will map to where we injected from (anyhing under the target path will StartsWith the injection target)
-			if (SandboxPath.StartsWith(InjectedSourceDirectory))
+			// any path into the injected target will map to where we injected from
+			if (IsPathWithinDirectory(SandboxPath, InjectedSourceDirectory))
 			{
 				// replace the start with InjectedTargetDirectory
 				FString NewPath = InjectedTargetDirectory + SandboxPath.Mid(InjectedSourceDirectory.Len());
@@ -535,9 +553,12 @@ void FSandboxPlatformFile::SetSandboxOnly(bool bInSandboxOnly)
 
 bool FSandboxPlatformFile::FileExists(const TCHAR* Filename)
 {
-	// First look for the file in the user dir.
-	bool Result = LowerLevel->FileExists(*ConvertToSandboxPath(Filename));
-	if (Result == false && OkForInnerAccess(Filename))
+	// First look for the file in the user dir. When the sandbox did not translate the path (an injection sandbox
+	// asked about a path outside its injection point) the fallback would repeat the same query, and with sandboxes
+	// stacked on each other that doubles the lower-level calls at every layer; so it is skipped, as IterateDirectory does.
+	FString SandboxPath = ConvertToSandboxPath(Filename);
+	bool Result = LowerLevel->FileExists(*SandboxPath);
+	if (Result == false && !IsUntranslated(SandboxPath, Filename) && OkForInnerAccess(Filename))
 	{
 		Result = LowerLevel->FileExists(Filename);
 	}
@@ -547,8 +568,9 @@ bool FSandboxPlatformFile::FileExists(const TCHAR* Filename)
 int64 FSandboxPlatformFile::FileSize(const TCHAR* Filename)
 {
 	// First look for the file in the user dir.
-	int64 Result = LowerLevel->FileSize(*ConvertToSandboxPath(Filename));
-	if (Result < 0 && OkForInnerAccess(Filename))
+	FString SandboxPath = ConvertToSandboxPath(Filename);
+	int64 Result = LowerLevel->FileSize(*SandboxPath);
+	if (Result < 0 && !IsUntranslated(SandboxPath, Filename) && OkForInnerAccess(Filename))
 	{
 		Result = LowerLevel->FileSize(Filename);
 	}
@@ -561,9 +583,15 @@ bool FSandboxPlatformFile::DeleteFile(const TCHAR* Filename)
 	// assume the delete was successful because we only care if the sandbox version is gone.
 	bool Result = true;
 	FString SandboxFilename(*ConvertToSandboxPath(Filename));
-	if (LowerLevel->FileExists(*SandboxFilename))
+	if (IsUntranslated(SandboxFilename, Filename))
 	{
-		Result = LowerLevel->DeleteFile(*ConvertToSandboxPath(Filename));
+		// Nothing was translated, so the lower level is asked directly; a file that is already gone still counts as
+		// deleted, as it does below, and is only looked for when the delete fails.
+		Result = LowerLevel->DeleteFile(*SandboxFilename) || !LowerLevel->FileExists(*SandboxFilename);
+	}
+	else if (LowerLevel->FileExists(*SandboxFilename))
+	{
+		Result = LowerLevel->DeleteFile(*SandboxFilename);
 	}
 	return Result;
 }
@@ -592,7 +620,7 @@ bool FSandboxPlatformFile::MoveFile(const TCHAR* To, const TCHAR* From)
 	// Only files within the sandbox dir can be moved
 	bool Result = false;
 	FString SandboxFilename(*ConvertToSandboxPath(From));
-	if (LowerLevel->FileExists(*SandboxFilename) || LowerLevel->DirectoryExists(*SandboxFilename))
+	if (IsUntranslated(SandboxFilename, From) || LowerLevel->FileExists(*SandboxFilename) || LowerLevel->DirectoryExists(*SandboxFilename))
 	{
 		Result = LowerLevel->MoveFile(*ConvertToSandboxPath(To), *SandboxFilename);
 	}
@@ -615,7 +643,7 @@ FDateTime FSandboxPlatformFile::GetTimeStamp(const TCHAR* Filename)
 	FDateTime Result = FDateTime::MinValue();
 	FString UserFilename(*ConvertToSandboxPath(Filename));
 	Result = LowerLevel->GetTimeStamp(*UserFilename);
-	if ((Result == FDateTime::MinValue()) && OkForInnerAccess(Filename))
+	if ((Result == FDateTime::MinValue()) && !IsUntranslated(UserFilename, Filename) && OkForInnerAccess(Filename))
 	{
 		Result = LowerLevel->GetTimeStamp(Filename);
 	}
@@ -625,7 +653,10 @@ FDateTime FSandboxPlatformFile::GetTimeStamp(const TCHAR* Filename)
 void FSandboxPlatformFile::SetTimeStamp(const TCHAR* Filename, FDateTime DateTime)
 {
 	FString UserFilename(*ConvertToSandboxPath(Filename));
-	if (LowerLevel->FileExists(*UserFilename))
+	// Untranslated, the sandbox and inner paths are one: the inner-access gate decides, and the file is only looked for
+	// when the gate refuses, which spares the duplicate query that stacked injection sandboxes multiply.
+	const bool bTranslated = !IsUntranslated(UserFilename, Filename);
+	if (bTranslated ? LowerLevel->FileExists(*UserFilename) : (OkForInnerAccess(Filename) || LowerLevel->FileExists(Filename)))
 	{
 		LowerLevel->SetTimeStamp(*UserFilename, DateTime);
 	}
@@ -639,7 +670,9 @@ FDateTime FSandboxPlatformFile::GetAccessTimeStamp(const TCHAR* Filename)
 {
 	FDateTime Result = FDateTime::MinValue();
 	FString UserFilename(*ConvertToSandboxPath(Filename));
-	if (LowerLevel->FileExists(*UserFilename))
+	// As in SetTimeStamp: untranslated, the gate decides and the file is only looked for when it refuses.
+	const bool bTranslated = !IsUntranslated(UserFilename, Filename);
+	if (bTranslated ? LowerLevel->FileExists(*UserFilename) : (OkForInnerAccess(Filename) || LowerLevel->FileExists(Filename)))
 	{
 		Result = LowerLevel->GetAccessTimeStamp(*UserFilename);
 	}
@@ -654,7 +687,9 @@ FString	FSandboxPlatformFile::GetFilenameOnDisk(const TCHAR* Filename)
 {
 	FString Result;
 	FString UserFilename(*ConvertToSandboxPath(Filename));
-	if (LowerLevel->FileExists(*UserFilename))
+	// As in SetTimeStamp: untranslated, the gate decides and the file is only looked for when it refuses.
+	const bool bTranslated = !IsUntranslated(UserFilename, Filename);
+	if (bTranslated ? LowerLevel->FileExists(*UserFilename) : (OkForInnerAccess(Filename) || LowerLevel->FileExists(Filename)))
 	{
 		Result = LowerLevel->GetFilenameOnDisk(*UserFilename);
 	}
@@ -667,8 +702,9 @@ FString	FSandboxPlatformFile::GetFilenameOnDisk(const TCHAR* Filename)
 
 IFileHandle* FSandboxPlatformFile::OpenRead(const TCHAR* Filename, bool bAllowWrite)
 {
-	IFileHandle* Result = LowerLevel->OpenRead(*ConvertToSandboxPath(Filename), bAllowWrite);
-	if (!Result && OkForInnerAccess(Filename))
+	FString SandboxPath = ConvertToSandboxPath(Filename);
+	IFileHandle* Result = LowerLevel->OpenRead(*SandboxPath, bAllowWrite);
+	if (!Result && !IsUntranslated(SandboxPath, Filename) && OkForInnerAccess(Filename))
 	{
 		Result = LowerLevel->OpenRead(Filename);
 	}
@@ -683,8 +719,9 @@ IFileHandle* FSandboxPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend
 
 bool FSandboxPlatformFile::DirectoryExists(const TCHAR* Directory)
 {
-	bool Result = LowerLevel->DirectoryExists(*ConvertToSandboxPath(Directory));
-	if (Result == false && OkForInnerAccess(Directory, true))
+	FString SandboxPath = ConvertToSandboxPath(Directory);
+	bool Result = LowerLevel->DirectoryExists(*SandboxPath);
+	if (Result == false && !IsUntranslated(SandboxPath, Directory) && OkForInnerAccess(Directory, true))
 	{
 		Result = LowerLevel->DirectoryExists(Directory);
 	}
@@ -705,8 +742,9 @@ bool FSandboxPlatformFile::DeleteDirectory(const TCHAR* Directory)
 
 FFileStatData FSandboxPlatformFile::GetStatData(const TCHAR* FilenameOrDirectory)
 {
-	FFileStatData Result = LowerLevel->GetStatData(*ConvertToSandboxPath(FilenameOrDirectory));
-	if (!Result.bIsValid && (OkForInnerAccess(FilenameOrDirectory, false) && OkForInnerAccess(FilenameOrDirectory, true)))
+	FString SandboxPath = ConvertToSandboxPath(FilenameOrDirectory);
+	FFileStatData Result = LowerLevel->GetStatData(*SandboxPath);
+	if (!Result.bIsValid && !IsUntranslated(SandboxPath, FilenameOrDirectory) && (OkForInnerAccess(FilenameOrDirectory, false) && OkForInnerAccess(FilenameOrDirectory, true)))
 	{
 		Result = LowerLevel->GetStatData(FilenameOrDirectory);
 	}
@@ -763,7 +801,7 @@ public:
 				}
 			}
 
-			if (LocalFilename.StartsWith(SandboxFile.InjectedTargetDirectory))
+			if (IsPathWithinDirectory(LocalFilename, SandboxFile.InjectedTargetDirectory))
 			{
 				LocalFilename = SandboxFile.InjectedSourceDirectory + LocalFilename.Mid(SandboxFile.InjectedTargetDirectory.Len());
 				bHasTranslated = true;
@@ -889,7 +927,7 @@ public:
 				}
 			}
 
-			if (LocalFilename.StartsWith(SandboxFile.InjectedTargetDirectory))
+			if (IsPathWithinDirectory(LocalFilename, SandboxFile.InjectedTargetDirectory))
 			{
 				LocalFilename = SandboxFile.InjectedSourceDirectory + LocalFilename.Mid(SandboxFile.InjectedTargetDirectory.Len());
 				bHasTranslated = true;
@@ -978,9 +1016,10 @@ bool FSandboxPlatformFile::CopyFile(const TCHAR* To, const TCHAR* From, EPlatfor
 {
 	// Files can be copied only to the sandbox directory
 	bool Result = false;
-	if (LowerLevel->FileExists(*ConvertToSandboxPath(From)))
+	FString SandboxFrom(*ConvertToSandboxPath(From));
+	if (IsUntranslated(SandboxFrom, From) || LowerLevel->FileExists(*SandboxFrom))
 	{
-		Result = LowerLevel->CopyFile(*ConvertToSandboxPath(To), *ConvertToSandboxPath(From), ReadFlags, WriteFlags);
+		Result = LowerLevel->CopyFile(*ConvertToSandboxPath(To), *SandboxFrom, ReadFlags, WriteFlags);
 	}
 	else
 	{
@@ -992,7 +1031,7 @@ bool FSandboxPlatformFile::CopyFile(const TCHAR* To, const TCHAR* From, EPlatfor
 IAsyncReadFileHandle* FSandboxPlatformFile::OpenAsyncRead(const TCHAR* Filename, bool bAllowWrite /*= false*/)
 {
 	FString UserFilename(*ConvertToSandboxPath(Filename));
-	if (!OkForInnerAccess(Filename) || LowerLevel->FileExists(*UserFilename))
+	if (IsUntranslated(UserFilename, Filename) || !OkForInnerAccess(Filename) || LowerLevel->FileExists(*UserFilename))
 	{
 		return LowerLevel->OpenAsyncRead(*UserFilename, bAllowWrite);
 	}
@@ -1007,7 +1046,7 @@ void FSandboxPlatformFile::SetAsyncMinimumPriority(EAsyncIOPriorityAndFlags Prio
 FOpenMappedResult FSandboxPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
 {
 	FString UserFilename(*ConvertToSandboxPath(Filename));
-	if (!OkForInnerAccess(Filename) || LowerLevel->FileExists(*UserFilename))
+	if (IsUntranslated(UserFilename, Filename) || !OkForInnerAccess(Filename) || LowerLevel->FileExists(*UserFilename))
 	{
 		return LowerLevel->OpenMappedEx(*UserFilename, OpenOptions, MaximumSize);
 	}
@@ -1017,7 +1056,7 @@ FOpenMappedResult FSandboxPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpe
 FOpenMappedResult FSandboxPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions, int64 MaximumSize)
 {
 	FString UserFilename(*ConvertToSandboxPath(Filename));
-	if (!OkForInnerAccess(Filename) || LowerLevel->FileExists(*UserFilename))
+	if (IsUntranslated(UserFilename, Filename) || !OkForInnerAccess(Filename) || LowerLevel->FileExists(*UserFilename))
 	{
 		return LowerLevel->OpenMappedEx2(*UserFilename, OpenOptions, MaximumSize);
 	}
