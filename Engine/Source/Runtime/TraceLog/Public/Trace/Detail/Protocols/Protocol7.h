@@ -5,6 +5,8 @@
 // HEADER_UNIT_SKIP - Not included directly
 // IWYU pragma: private, include "Trace/Trace.inl"
 
+#include "Trace/Config.h"
+
 namespace UE {
 namespace Trace {
 

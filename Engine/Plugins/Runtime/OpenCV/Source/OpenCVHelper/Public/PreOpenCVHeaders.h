@@ -6,7 +6,7 @@
 #error Nesting PostOpenCVHeadersTypes.h is not allowed!
 #endif
 
-#include "OpenCVUtils.h"
+#include "OpenCVUtils.h" // IWYU pragma: keep (PostOpenCVHeaders.h re-includes it under the int64 macro)
 
 #if PLATFORM_WINDOWS
 
