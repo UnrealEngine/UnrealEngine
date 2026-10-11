@@ -11,7 +11,7 @@
 /** 
  * List of supported encoder transfer functions (a.k.a encodings), matching the list in ColorManagementDefines.h.
  */
-UENUM()
+UENUM(BlueprintType)
 enum class ETmvMediaEncoderEncoding : uint8
 {
 	/** Unspecified (no override). */
@@ -31,7 +31,7 @@ enum class ETmvMediaEncoderEncoding : uint8
 /**
  * Reference-white standards for HDR encoder input. Integer values match UE::Color::EReferenceWhite.
  */
-UENUM()
+UENUM(BlueprintType)
 enum class ETmvMediaEncoderReferenceWhite : uint8
 {
 	/** The source reference white is not overridden, defer to system/default behavior. */
@@ -50,7 +50,7 @@ enum class ETmvMediaEncoderReferenceWhite : uint8
  * Carries the information about the YUV conversion matrix.
  * Note: this is independent of the color space. YUV conversion is done prior to the application of the transfer function.
  */
-UENUM()
+UENUM(BlueprintType)
 enum class ETmvMediaEncoderColorMatrix : uint8
 {
 	/** Unspecified (no override). */
@@ -68,7 +68,7 @@ enum class ETmvMediaEncoderColorMatrix : uint8
 /**
  * Carries the information about the range of the YUV conversion matrix (Scaled vs UnScaled)
  */
-UENUM()
+UENUM(BlueprintType)
 enum class ETmvMediaEncoderColorMatrixRange : uint8
 {
 	/** 
@@ -86,7 +86,7 @@ enum class ETmvMediaEncoderColorMatrixRange : uint8
 /**
  * Encoder options.
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FTmvMediaEncoderOptions
 {
 	GENERATED_BODY()

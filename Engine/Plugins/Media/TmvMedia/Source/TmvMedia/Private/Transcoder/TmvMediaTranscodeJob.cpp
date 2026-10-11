@@ -117,6 +117,10 @@ bool UTmvMediaTranscodeJob::Start(double InCurrentTime)
 	JobStatus = ETmvMediaTranscodeJobStatus::Running;
 	StopReason = ETmvMediaTranscodeJobStopReason::None;
 	bIsError = false;
+	{
+		FScopeLock Lock(&ErrorMessageLock);
+		ErrorMessage = FText::GetEmpty();
+	}
 	JobStats = FTmvMediaTranscodingJobStats();
 	JobStats.StartTime = InCurrentTime;
 
@@ -279,6 +283,21 @@ FTmvMediaTranscodingJobStats UTmvMediaTranscodeJob::GetJobStats() const
 {
 	FScopeLock lock(&JobStatsLock);
 	return JobStats;
+}
+
+FText UTmvMediaTranscodeJob::GetErrorMessage() const
+{
+	FScopeLock Lock(&ErrorMessageLock);
+	return ErrorMessage;
+}
+
+void UTmvMediaTranscodeJob::RecordErrorMessage(const FText& InErrorMessage)
+{
+	FScopeLock Lock(&ErrorMessageLock);
+	if (ErrorMessage.IsEmpty())
+	{
+		ErrorMessage = InErrorMessage;
+	}
 }
 
 bool UTmvMediaTranscodeJob::IsCompleted() const

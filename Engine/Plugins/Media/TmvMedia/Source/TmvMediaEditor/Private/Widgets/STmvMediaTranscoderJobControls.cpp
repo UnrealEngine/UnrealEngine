@@ -5,13 +5,12 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "SlateOptMacros.h"
 #include "TmvMediaEditorLog.h"
+#include "TmvMediaEditorTranscodeUtils.h"
 #include "TmvMediaTranscodeListHandle.h"
 #include "TmvMediaTranscodeNotification.h"
-#include "TmvMediaTranscodeTaskMakeMediaSource.h"
 #include "Transcoder/ITmvMediaTranscodeJobManager.h"
 #include "Transcoder/ITmvMediaTranscodeJobRunner.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
-#include "Transcoder/TmvMediaTranscodeJobBuilder.h"
 #include "Transcoder/TmvMediaTranscodeList.h"
 #include "Utils/TmvMediaMessageContext.h"
 #include "Widgets/Input/SButton.h"
@@ -21,14 +20,6 @@
 
 namespace UE::TmvMediaEditor::Transcode
 {
-	UTmvMediaTranscodeJob* MakeJob(const FTmvMediaTranscodeListItem* InJobItem, FTmvMediaMessageContext* OutMessageContext)
-	{
-		// Editor-only extension tasks get attached via the post-build hook.
-		return FTmvMediaTranscodeJobBuilder(*InJobItem)
-			.OnPostBuild(FOnTranscodeJobBuilt::CreateStatic(&UE::TmvMediaEditor::TranscodeTask::AddMakeOrUpdateMediaSourceTask))
-			.Build(OutMessageContext);
-	}
-
 	/** Show a transient error toaster (fire-and-forget). Used to surface job-builder failures inline with the action. */
 	static void ShowBuildErrorNotification(const FText& InErrorText)
 	{

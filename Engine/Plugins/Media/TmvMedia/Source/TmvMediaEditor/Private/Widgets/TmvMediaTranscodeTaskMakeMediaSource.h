@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 
 class UTmvMediaTranscodeJob;
@@ -13,4 +14,7 @@ namespace UE::TmvMediaEditor::TranscodeTask
 	 * @param InTranscodeJob Transcode job to add the task to.
 	 */
 	void AddMakeOrUpdateMediaSourceTask(UTmvMediaTranscodeJob* InTranscodeJob);
+
+	/** Returns the long package name of the media source asset made for the output of the given job. */
+	FString MakeMediaSourceFullAssetName(const UTmvMediaTranscodeJob* InTranscodeJob);
 }

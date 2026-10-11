@@ -345,6 +345,7 @@ public:
 		if (IsValid(InJob))
 		{
 			const TSharedPtr<ITmvMediaTranscodeNotification> Notification = InJob->Notification;
+			InJob->RecordErrorMessage(InErrorMessage);
 			InJob->bIsError = true;
 
 			if (!InErrorMessage.IsEmpty() && Notification.IsValid())
@@ -401,6 +402,9 @@ public:
 	/** Returns a copy of job stats (thread safe). */
 	UE_API FTmvMediaTranscodingJobStats GetJobStats() const;
 
+	/** Returns the first error reported since the job was started, or empty if none was reported (thread safe). */
+	UE_API FText GetErrorMessage() const;
+
 	//~ Begin UObject
 	UE_API virtual void BeginDestroy() override;
 	//~ End UObject
@@ -408,7 +412,10 @@ public:
 private:
 	/** Called when the job stopped (all stages have stopped). */
 	void OnStopped(double InCurrentTime);
-	
+
+	/** Keeps the first non-empty error message (thread safe). */
+	UE_API void RecordErrorMessage(const FText& InErrorMessage);
+
 public:
 	/** Original Job Item Name. */
 	FString JobName;
@@ -446,7 +453,13 @@ protected:
 
 	/** Job statistics. */
 	FTmvMediaTranscodingJobStats JobStats;
-	
+
+	/** Error message critical section. */
+	mutable FCriticalSection ErrorMessageLock;
+
+	/** See GetErrorMessage. */
+	FText ErrorMessage;
+
 private:
 	/** 
 	 * Unique Id of this job item (from a corresponding job list). 
