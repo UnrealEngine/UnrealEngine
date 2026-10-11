@@ -5,6 +5,7 @@
 // IWYU pragma: begin_exports
 
 #include "Templates/NoDestroy.h"
+#include "Templates/SubclassOf.h"
 #include "UObject/RegisterCompiledInObjects.h"
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
