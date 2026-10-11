@@ -15,7 +15,7 @@ namespace UnrealToolbox
 			=> state.Current != null && state.IsManifestMsi && state.HasValidManifestMsiPolicy
 				&& !state.CurrentMsiRequiresToolbox
 				&& state.CurrentMsiProductCode != null && state.CurrentMsiInstallContext != null
-				&& state.Current.Config.Installer?.InstallHandoff == null
+				&& (state.Current.Config.Installer?.InstallHandoff == null || state.Current.Config.Installer.NativeRepair)
 				&& state.MarketplaceSource?.Kind != ToolSourceKind.UnrealGameSync
 				&& state.SaveRecovery == null && state.Pending is not { Failed: false }
 				&& !IsMsiLifecycleBlocked(state);
@@ -73,7 +73,7 @@ namespace UnrealToolbox
 				{
 					RejectRetiredToolboxOwnedMsi(item);
 				}
-				if (declaration.Config.Installer?.InstallHandoff != null)
+				if (declaration.Config.Installer?.InstallHandoff != null && !declaration.Config.Installer.NativeRepair)
 				{
 					throw new InvalidOperationException("Repair is not available for a package that requires an install handoff. Its native maintenance safety boundary must be qualified first.");
 				}

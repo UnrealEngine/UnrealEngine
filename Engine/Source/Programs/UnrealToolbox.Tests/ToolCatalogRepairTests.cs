@@ -367,7 +367,9 @@ namespace UnrealToolbox.Tests
 		[Theory]
 		[InlineData(true)]
 		[InlineData(false)]
-		public async Task MsiRepairRejectsCurrentHandoffDeclarationWithoutRunningAnything(bool helperPresent)
+		[InlineData(true, true)]
+		[InlineData(false, true)]
+		public async Task MsiRepairRequiresExplicitNativeRepairForHandoff(bool helperPresent, bool nativeRepair = false)
 		{
 			int calls = 0;
 			await using ToolCatalog catalog = CreateRepairCatalog((_, _, _) =>
@@ -382,18 +384,29 @@ namespace UnrealToolbox.Tests
 			{
 				File.WriteAllBytes(Path.Combine(item.Current.Dir.FullName, "handoff.exe"), Array.Empty<byte>());
 			}
+			if (nativeRepair)
+			{
+				File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("\"type\":\"msi\"", "\"type\":\"msi\",\"nativeRepair\":true", StringComparison.Ordinal));
+			}
 			item.Repair();
 			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, item.Id));
 			catalog.UpdateMainThread();
-			Assert.Equal(1, calls);
-			Assert.True(item.Pending?.Failed);
-			Assert.Contains("handoff", item.Pending?.Message, StringComparison.OrdinalIgnoreCase);
+			Assert.Equal(helperPresent && nativeRepair ? 2 : 1, calls);
+			if (helperPresent && nativeRepair)
+			{
+				Assert.Null(item.Pending);
+			}
+			else
+			{
+				Assert.True(item.Pending?.Failed);
+				Assert.Contains("handoff", item.Pending?.Message, StringComparison.OrdinalIgnoreCase);
+			}
 			await using ToolCatalog restarted = CreateRepairCatalog((_, _, _) => throw new InvalidOperationException("No native execution during recovery."));
 			restarted.UpdateMainThread();
 			IToolCatalogItem restored = Assert.Single(((IToolCatalog)restarted).Items);
 			if (helperPresent)
 			{
-				Assert.False(restored.CanRepair);
+				Assert.Equal(nativeRepair, restored.CanRepair);
 			}
 		}
 

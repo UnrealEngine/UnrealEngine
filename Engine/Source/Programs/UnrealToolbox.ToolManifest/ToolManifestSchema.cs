@@ -374,6 +374,10 @@ namespace UnrealToolbox
 			writer.WriteString("type", "boolean");
 			writer.WriteString("description", "Requires Toolbox-owned per-user MSI execution and application admission. Requires manualInstall=true, requiresElevation=false, hidden=false and no installHandoff.");
 			writer.WriteEndObject();
+			writer.WriteStartObject("nativeRepair");
+			writer.WriteString("type", "boolean");
+			writer.WriteString("description", "Allows native MSI Repair without the install handoff. Enable only when the MSI can safely repair the application without that helper.");
+			writer.WriteEndObject();
 			writer.WriteStartObject("installHandoff");
 			writer.WriteString("type", "string");
 			writer.WriteString("pattern", @"^(?!/)(?!.*:)(?!.*\\)(?!.*(?:^|/)\.\.[ .]*(?:/|(?![\s\S])))(?=.*\S).*\.exe(?![\s\S])");

@@ -12,6 +12,7 @@ namespace UnrealToolbox.Tests
 	{
 		[Theory]
 		[InlineData("coordinator.exe", true, false, false, true)]
+		[InlineData("coordinator.exe", true, false, false, true, true)]
 		[InlineData("coordinator.exe", false, false, false, false)]
 		[InlineData("coordinator.exe", true, true, false, false)]
 		[InlineData("coordinator.exe", true, false, true, false)]
@@ -19,7 +20,7 @@ namespace UnrealToolbox.Tests
 		[InlineData("C:/coordinator.exe", true, false, false, false)]
 		[InlineData("missing.exe", true, false, false, false)]
 		[InlineData("coordinator.cmd", true, false, false, false)]
-		public void HandoffRequiresAnExplicitVisibleContainedExecutable(string handoff, bool manualInstall, bool requiresElevation, bool hidden, bool valid)
+		public void HandoffRequiresAnExplicitVisibleContainedExecutable(string handoff, bool manualInstall, bool requiresElevation, bool hidden, bool valid, bool nativeRepair = false)
 		{
 			string root = Path.Combine(Path.GetTempPath(), "toolbox-handoff-" + Guid.NewGuid().ToString("N"));
 			Directory.CreateDirectory(root);
@@ -31,13 +32,14 @@ namespace UnrealToolbox.Tests
 				File.WriteAllText(manifest.FullName, JsonSerializer.Serialize(new
 				{
 					manualInstall, requiresElevation, hidden,
-					installer = new { type = "msi", path = "package.msi", productCode = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE", installHandoff = handoff },
+					installer = new { type = "msi", path = "package.msi", productCode = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE", installHandoff = handoff, nativeRepair },
 					runCommand = new { fileName = "Tool.exe" },
 				}));
 				if (valid)
 				{
 					MsiInstallerDeclaration declaration = Assert.IsType<MsiInstallerDeclaration>(MsiInstallerManifest.LoadIfPresent(manifest, new DirectoryReference(root)));
 					Assert.Equal(Path.Combine(root, handoff), declaration.InstallHandoff?.FullName);
+					Assert.Equal(nativeRepair, declaration.Config.Installer!.NativeRepair);
 				}
 				else
 				{

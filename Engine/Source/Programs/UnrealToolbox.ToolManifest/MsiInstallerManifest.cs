@@ -206,6 +206,7 @@ namespace UnrealToolbox
 			bool hasProductCode = false;
 			bool hasUpgradeCode = false;
 			bool hasInstallHandoff = false;
+			bool hasNativeRepair = false;
 			bool hasRequiresToolbox = false;
 			foreach (JsonProperty property in installerElement.EnumerateObject())
 			{
@@ -268,6 +269,14 @@ namespace UnrealToolbox
 						throw InvalidField("installer.requiresToolbox", "must occur at most once as a boolean with canonical spelling");
 					}
 					hasRequiresToolbox = true;
+				}
+				else if (String.Equals(property.Name, "nativeRepair", StringComparison.OrdinalIgnoreCase))
+				{
+					if (hasNativeRepair || property.Name != "nativeRepair" || property.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+					{
+						throw InvalidField("installer.nativeRepair", "must occur at most once as a boolean with canonical spelling");
+					}
+					hasNativeRepair = true;
 				}
 				else if (String.Equals(property.Name, "installHandoff", StringComparison.OrdinalIgnoreCase))
 				{
