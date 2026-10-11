@@ -3,9 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DataTypes/PVGrowerParams.h"
 #include "PVGrowerData.generated.h"
-
-struct FPVLeafTransform;
 
 USTRUCT()
 struct FPVBudDevelopment
