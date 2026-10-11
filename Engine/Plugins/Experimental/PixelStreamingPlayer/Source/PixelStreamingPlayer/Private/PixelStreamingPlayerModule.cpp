@@ -3,7 +3,7 @@
 #include "PixelStreamingPlayerPrivate.h"
 #include "Modules/ModuleManager.h"
 #include "WebSocketsModule.h"
-#include "WebRTCIncludes.h" // IWYU pragma: keep
+#include "WebRTCIncludes.h"
 #include "Async/Async.h"
 #include "HAL/IConsoleManager.h"
 

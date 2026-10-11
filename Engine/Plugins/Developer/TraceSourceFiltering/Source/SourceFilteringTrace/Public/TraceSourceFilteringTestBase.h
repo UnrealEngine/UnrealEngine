@@ -5,7 +5,7 @@
 #include "Misc/AutomationTest.h"
 
 #if WITH_AUTOMATION_TESTS
-#include "Engine/World.h" // IWYU pragma: keep
+#include "Engine/World.h"
 #include "DataSourceFilterSet.h"
 #include "SourceFilterCollection.h"
 #include "UObject/StrongObjectPtr.h"

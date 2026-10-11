@@ -5,7 +5,7 @@
 #include "IMeshPaintComponentAdapter.h"
 #include "TMeshPaintOctree.h"
 #include "MeshAdapter.h"
-#include "Spatial/MeshAABBTree3.h" // IWYU pragma: keep
+#include "Spatial/MeshAABBTree3.h"
 #include "UObject/GCObject.h"
 
 #define UE_API MESHPAINTINGTOOLSET_API

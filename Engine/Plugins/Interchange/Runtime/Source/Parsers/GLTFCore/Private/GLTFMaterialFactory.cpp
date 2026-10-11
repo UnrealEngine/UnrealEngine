@@ -2,7 +2,6 @@
 
 #include "GLTFMaterialFactory.h"
 
-// IWYU pragma: begin_keep
 #include "GLTFAnimation.h"
 #include "GLTFMapFactory.h"
 #include "GLTFMaterial.h"
@@ -12,7 +11,6 @@
 #include "GLTFMesh.h"
 #include "GLTFNode.h"
 #include "GLTFTexture.h"
-// IWYU pragma: end_keep
 
 #define LOCTEXT_NAMESPACE "InterchangeGLTFMaterialFactory"
 

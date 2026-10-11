@@ -5,7 +5,7 @@
 #include "IDetailCustomization.h"
 
 #include "Containers/Array.h"
-#include "Input/Reply.h" // IWYU pragma: keep
+#include "Input/Reply.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class UPCGGraphInstance;

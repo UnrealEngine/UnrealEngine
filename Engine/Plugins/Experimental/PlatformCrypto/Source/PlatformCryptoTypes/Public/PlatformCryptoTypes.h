@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Stats/Stats.h" // IWYU pragma: keep
+#include "Stats/Stats.h"
 
 #define UE_API PLATFORMCRYPTOTYPES_API
 

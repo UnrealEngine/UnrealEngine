@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MeshUVChannelInfo.h"
-#include "UObject/Object.h" // IWYU pragma: keep
+#include "UObject/Object.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"

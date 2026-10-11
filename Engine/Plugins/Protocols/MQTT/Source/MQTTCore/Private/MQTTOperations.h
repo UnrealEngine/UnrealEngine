@@ -5,7 +5,7 @@
 #include "MQTTProtocol.h"
 #include "MQTTShared.h"
 #include "MQTTSharedInternal.h"
-#include "Serialization/BufferArchive.h" // IWYU pragma: keep
+#include "Serialization/BufferArchive.h"
 
 #pragma region Packets
 

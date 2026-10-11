@@ -12,12 +12,10 @@
 
 
 #if WITH_OPENCV
-// IWYU pragma: begin_keep
 #include "OpenCVHelper.h"
 #include "PreOpenCVHeaders.h"
 #include "opencv2/aruco.hpp"
 #include "PostOpenCVHeaders.h"
-// IWYU pragma: end_keep
 #endif //WITH_OPENCV
 
 #define LOCTEXT_NAMESPACE "LedWallCalibration"

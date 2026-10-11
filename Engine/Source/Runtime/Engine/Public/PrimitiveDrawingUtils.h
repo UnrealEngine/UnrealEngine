@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
-#include "PrimitiveDrawInterface.h" // IWYU pragma: keep
+#include "PrimitiveDrawInterface.h"
 
 class FMaterialRenderProxy;
 class FMeshElementCollector;

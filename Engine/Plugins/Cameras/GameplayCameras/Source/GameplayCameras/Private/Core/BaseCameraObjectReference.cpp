@@ -3,7 +3,7 @@
 #include "Core/BaseCameraObjectReference.h"
 
 #include "Core/BaseCameraObject.h"
-#include "Core/CameraParameters.h"  // IWYU pragma: keep
+#include "Core/CameraParameters.h"
 #include "Core/ICustomCameraNodeParameterProvider.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BaseCameraObjectReference)

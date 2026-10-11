@@ -9,7 +9,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDetailsView.h"
 #include "LevelEditor.h"
-#include "Materials/Material.h" // IWYU pragma: keep
+#include "Materials/Material.h"
 #include "Modules/ModuleManager.h"
 #include "ScopedTransaction.h"
 #include "SlateOptMacros.h"

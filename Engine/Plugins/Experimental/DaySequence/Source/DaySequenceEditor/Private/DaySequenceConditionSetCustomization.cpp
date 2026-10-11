@@ -3,7 +3,7 @@
 #include "DaySequenceConditionSetCustomization.h"
 
 #include "DetailWidgetRow.h"
-#include "EditableDaySequenceConditionSet.h" // IWYU pragma: keep
+#include "EditableDaySequenceConditionSet.h"
 #include "PropertyHandle.h"
 #include "SDaySequenceConditionSetCombo.h"
 #include "Widgets/Layout/SBox.h"

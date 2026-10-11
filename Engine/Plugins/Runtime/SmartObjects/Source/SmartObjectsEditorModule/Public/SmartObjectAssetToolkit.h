@@ -1,7 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "AdvancedPreviewScene.h" // IWYU pragma: keep
+#include "AdvancedPreviewScene.h"
 #include "Tools/BaseAssetToolkit.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "EditorUndoClient.h"

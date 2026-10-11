@@ -6,7 +6,7 @@
 #include "OnlineSubsystemModule.h"
 #include "OnlineSubsystemTypes.h"
 #include "OnlineDelegateMacros.h"
-#include "OnlineSubsystemNames.h" // IWYU pragma: keep
+#include "OnlineSubsystemNames.h"
 
 #define UE_API ONLINESUBSYSTEM_API
 

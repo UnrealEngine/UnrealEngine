@@ -5,7 +5,7 @@
 #if UE_VERSION_NEWER_THAN_OR_EQUAL(5,6,0)
 
 #include "Core/CameraAsset.h"
-#include "Core/CameraParameters.h"  // IWYU pragma: keep
+#include "Core/CameraParameters.h"
 #include "EventHandlers/MovieSceneDataEventContainer.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GameFramework/Actor.h"

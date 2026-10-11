@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CompositingElements/CompositingElementTransforms.h"
-#include "ComposurePostProcessingPassProxy.h" // IWYU pragma: keep
+#include "ComposurePostProcessingPassProxy.h"
 #include "Materials/Material.h"
 
 /* TCompositingTargetSwapChain

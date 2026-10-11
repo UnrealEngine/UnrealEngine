@@ -2,7 +2,7 @@
 
 #include "WorldConditionsEditorModule.h"
 
-#include "ComponentVisualizer.h" // IWYU pragma: keep
+#include "ComponentVisualizer.h"
 #include "PropertyEditorModule.h"
 #include "WorldConditionEditorStyle.h"
 #include "Customizations/WorldConditionEditableDetails.h"

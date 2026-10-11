@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Containers/ContainersFwd.h" // IWYU pragma: keep
+#include "Containers/ContainersFwd.h"
 
 #define UE_API FRACTUREENGINE_API
 

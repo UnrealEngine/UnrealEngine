@@ -10,7 +10,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/LazySingleton.h"
 #include "NiagaraDataInterfaceBase.h"
-#include "NiagaraDebugVis.h" // IWYU pragma: keep
+#include "NiagaraDebugVis.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/NameTypes.h"
 #include <atomic>

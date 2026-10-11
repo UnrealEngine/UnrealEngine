@@ -10,7 +10,7 @@
 #include "MVVMDeveloperProjectSettings.h"
 #include "MVVMSubsystem.h"
 #include "Misc/TVariantMeta.h"
-#include <limits> // IWYU pragma: keep
+#include <limits>
 
 #define LOCTEXT_NAMESPACE "CompiledBindingLibraryCompiler"
 

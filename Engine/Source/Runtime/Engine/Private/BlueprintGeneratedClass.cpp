@@ -31,7 +31,7 @@
 #include "Net/Core/PushModel/PushModel.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/ImportExportCollector.h"
-#include "UObject/Package.h" // IWYU pragma: keep
+#include "UObject/Package.h"
 #include "UObject/PrimaryAssetId.h"
 #include "UObject/SparseClassDataUtils.h"
 #include "UObject/UE5MainStreamObjectVersion.h"

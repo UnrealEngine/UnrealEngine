@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "UObject/ObjectMacros.h" // IWYU pragma: keep
+#include "UObject/ObjectMacros.h"
 
 #if PLATFORM_WINDOWS
 #include "Math/Matrix.h"

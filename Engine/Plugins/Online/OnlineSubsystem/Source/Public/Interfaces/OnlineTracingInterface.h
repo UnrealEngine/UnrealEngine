@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Containers/ContainersFwd.h" // IWYU pragma: keep
+#include "Containers/ContainersFwd.h"
 #include "Features/IModularFeature.h"
 
 #define UE_API ONLINESUBSYSTEM_API

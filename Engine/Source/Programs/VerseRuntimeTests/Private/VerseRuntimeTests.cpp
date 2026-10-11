@@ -31,7 +31,7 @@ ULANG_THIRD_PARTY_INCLUDES_START
 #include "Misc/Parse.h"
 #include "Misc/WildcardString.h"
 #include "ProfilingDebugging/ScopedTimers.h"
-#include "RequiredProgramMainCPPInclude.h" // IWYU pragma: keep
+#include "RequiredProgramMainCPPInclude.h"
 #include "ULangUE.h"
 #include "VerseVM/VVMContext.h"
 ULANG_THIRD_PARTY_INCLUDES_END

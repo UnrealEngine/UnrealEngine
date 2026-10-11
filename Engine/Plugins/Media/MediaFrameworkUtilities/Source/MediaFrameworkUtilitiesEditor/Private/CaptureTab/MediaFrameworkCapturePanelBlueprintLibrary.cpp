@@ -2,7 +2,7 @@
 
 #include "CaptureTab/MediaFrameworkCapturePanelBlueprintLibrary.h"
 #include "CaptureTab/SMediaFrameworkCapture.h"
-#include "GameFramework/Actor.h" // IWYU pragma: keep
+#include "GameFramework/Actor.h"
 #include "MediaFrameworkUtilitiesEditorModule.h"
 
 #define LOCTEXT_NAMESPACE "MediaFrameworkUtilities"

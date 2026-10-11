@@ -10,7 +10,7 @@
 #include "SteamSocket.h"
 #include "SteamSocketsPing.h"
 #include "OnlineSubsystemSteam.h"
-#include "SteamSocketsTypes.h" // IWYU pragma: keep
+#include "SteamSocketsTypes.h"
 
 // Log Category for The API Debugger
 DEFINE_LOG_CATEGORY_STATIC(LogSteamSocketsAPI, Log, All);

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "HAL/Platform.h" // IWYU pragma: keep
+#include "HAL/Platform.h"
 
 struct FUIFrameworkWidgetOwner;
 

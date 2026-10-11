@@ -7,10 +7,10 @@
 #include "PCGModule.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 
-#include "Containers/UnrealString.h" // IWYU pragma: keep
-#include "Math/Color.h" // IWYU pragma: keep
-#include "UObject/SoftObjectPath.h" // IWYU pragma: keep
-#include "UObject/UnrealType.h" // IWYU pragma: keep
+#include "Containers/UnrealString.h"
+#include "Math/Color.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/UnrealType.h"
 
 class FEnumProperty;
 

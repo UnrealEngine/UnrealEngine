@@ -7,11 +7,9 @@
 #include "OpenCVHelper.h"
 
 #if WITH_OPENCV
-// IWYU pragma: begin_keep
 #include "PreOpenCVHeaders.h"
 #include <opencv2/calib3d.hpp>
 #include "PostOpenCVHeaders.h"
-// IWYU pragma: end_keep
 #endif
 
 #define LOCTEXT_NAMESPACE "TrackingAlignmentBPLibrary"

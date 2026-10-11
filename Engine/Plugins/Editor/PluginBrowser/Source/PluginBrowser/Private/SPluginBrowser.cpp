@@ -21,7 +21,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Styling/StyleColors.h"
 #include "SWarningOrErrorBox.h"
-#include "Widgets/Views/SListView.h" // IWYU pragma: keep
+#include "Widgets/Views/SListView.h"
 #include "Misc/ConfigCacheIni.h"
 
 #define LOCTEXT_NAMESPACE "PluginsEditor"

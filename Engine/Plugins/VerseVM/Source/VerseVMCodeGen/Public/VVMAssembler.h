@@ -3,7 +3,7 @@
 
 #include "AutoRTFM/Defines.h"
 #include "Containers/ArrayView.h"
-#include "HAL/Platform.h" // IWYU pragma: keep
+#include "HAL/Platform.h"
 #include "UObject/ObjectPtr.h"
 #include "VerseVM/VVMNameValueMap.h"
 #include "uLang/CompilerPasses/IAssemblerPass.h"

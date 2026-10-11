@@ -7,7 +7,7 @@
 #include "Core/CameraAsset.h"
 #include "Core/CameraRigAsset.h"
 #include "Directors/SingleCameraDirector.h"
-#include "GameFramework/Actor.h"  // IWYU pragma: keep
+#include "GameFramework/Actor.h"
 #include "GameplayCamerasDelegates.h"
 #include "Helpers/CameraObjectInterfaceParameterOverrideHelper.h"
 #include "Interfaces/ITargetPlatform.h"

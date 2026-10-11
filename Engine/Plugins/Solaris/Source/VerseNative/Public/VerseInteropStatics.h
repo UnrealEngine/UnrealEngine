@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-// IWYU pragma: begin_keep
 #include "CoreMinimal.h"
 #include "UObject/UnrealType.h"
 #include "UObject/Class.h"
@@ -18,7 +17,6 @@
 #include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMVerseClass.h"
 #endif
-// IWYU pragma: end_keep
 
 namespace Vni
 {

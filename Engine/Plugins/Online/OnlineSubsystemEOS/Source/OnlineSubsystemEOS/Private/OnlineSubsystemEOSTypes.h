@@ -12,7 +12,7 @@
 #include "OnlineSubsystem.h"
 #include "OnlineSubsystemEOS.h"
 #include "OnlineSubsystemTypes.h"
-#include "OnlineSubsystemEOSPackage.h" // IWYU pragma: keep
+#include "OnlineSubsystemEOSPackage.h"
 
 #if defined(EOS_PLATFORM_BASE_FILE_NAME)
 #include EOS_PLATFORM_BASE_FILE_NAME

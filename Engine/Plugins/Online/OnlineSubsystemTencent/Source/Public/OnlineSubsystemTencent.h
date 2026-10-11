@@ -5,7 +5,7 @@
 #if WITH_TENCENTSDK
 
 #include "OnlineSubsystemImpl.h"
-#include "OnlineSubsystemTencentTypes.h" // IWYU pragma: keep
+#include "OnlineSubsystemTencentTypes.h"
 #include "OnlineSubsystemPackage.h"
 
 /**

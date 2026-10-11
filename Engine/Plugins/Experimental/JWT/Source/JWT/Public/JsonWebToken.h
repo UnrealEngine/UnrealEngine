@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Dom/JsonObject.h" // IWYU pragma: keep
+#include "Dom/JsonObject.h"
 
 #define UE_API JWT_API
 

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "EdGraph/EdGraph.h" // IWYU pragma: keep
+#include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectPrivate.h"

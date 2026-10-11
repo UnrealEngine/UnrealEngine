@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Nodes/InterchangeBaseNode.h" // IWYU pragma: keep
+#include "Nodes/InterchangeBaseNode.h"
 #include "Widgets/Views/STreeView.h"
 
 class SBox;

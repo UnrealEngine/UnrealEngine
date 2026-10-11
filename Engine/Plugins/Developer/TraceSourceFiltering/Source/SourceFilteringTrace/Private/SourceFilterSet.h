@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
-#include "SourceFilter.h" // IWYU pragma: keep
+#include "SourceFilter.h"
 
 enum class EFilterSetMode : uint8;
 

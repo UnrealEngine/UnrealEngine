@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "HAL/Platform.h" // IWYU pragma: keep
+#include "HAL/Platform.h"
 
 #ifndef UE_WITH_UMG_DEBUGGING
 #define UE_WITH_UMG_DEBUGGING (WITH_EDITOR || !(UE_BUILD_SHIPPING || UE_BUILD_TEST))

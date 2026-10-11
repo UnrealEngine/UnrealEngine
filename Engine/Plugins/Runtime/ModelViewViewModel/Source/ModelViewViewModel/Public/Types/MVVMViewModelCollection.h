@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Types/MVVMViewModelContext.h"
-#include "Types/MVVMViewModelContextInstance.h" // IWYU pragma: keep
+#include "Types/MVVMViewModelContextInstance.h"
 #include "MVVMViewModelCollection.generated.h"
 
 #define UE_API MODELVIEWVIEWMODEL_API

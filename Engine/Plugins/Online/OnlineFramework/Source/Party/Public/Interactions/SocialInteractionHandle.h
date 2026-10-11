@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "Containers/Map.h" // IWYU pragma: keep
+#include "Containers/Map.h"
 
 #define UE_API PARTY_API
 

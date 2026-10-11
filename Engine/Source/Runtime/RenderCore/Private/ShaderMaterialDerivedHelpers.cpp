@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RHIFeatureLevel.h"
-#include "RHIFwd.h" // IWYU pragma: keep
+#include "RHIFwd.h"
 #include "ShaderMaterial.h"
 
 

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Insights/ITimingViewExtender.h"
-#include "SlateTimingViewSession.h" // IWYU pragma: keep
+#include "SlateTimingViewSession.h"
 #include "Templates/UniquePtr.h"
 
 namespace TraceServices { class IAnalysisSession; }

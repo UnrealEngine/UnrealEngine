@@ -11,7 +11,6 @@
 #endif
 
 THIRD_PARTY_INCLUDES_START
-// IWYU pragma: begin_keep
 
 // Main headers
 #include "steam/steam_api.h"
@@ -22,7 +21,6 @@ THIRD_PARTY_INCLUDES_START
 #include "steam/isteamnetworkingutils.h"
 #include "steam/steamnetworkingtypes.h"
 
-// IWYU pragma: end_keep
 THIRD_PARTY_INCLUDES_END
 
 /** Some flags in the Steam SDK share similar numeral values which could change in the future.

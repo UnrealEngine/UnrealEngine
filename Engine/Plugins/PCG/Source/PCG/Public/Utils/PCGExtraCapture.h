@@ -3,7 +3,7 @@
 #pragma once
 
 #include "PCGCommon.h"
-#include "UObject/WeakObjectPtr.h" // IWYU pragma: keep
+#include "UObject/WeakObjectPtr.h"
 
 #define UE_API PCG_API
 

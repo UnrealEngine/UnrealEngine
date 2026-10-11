@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "OnlineSubsystemSteamPrivate.h" // IWYU pragma: keep
+#include "OnlineSubsystemSteamPrivate.h"
 #include "OnlineAsyncTaskManager.h"
 #include "OnlineSubsystemSteamPackage.h"
 

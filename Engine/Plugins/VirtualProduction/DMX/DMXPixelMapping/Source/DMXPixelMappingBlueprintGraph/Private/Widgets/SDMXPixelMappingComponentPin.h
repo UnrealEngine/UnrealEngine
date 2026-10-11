@@ -7,7 +7,7 @@
 #include "ScopedTransaction.h"
 #include "Widgets/Input/SComboBox.h"
 
-#include "DMXPixelMapping.h" // IWYU pragma: keep
+#include "DMXPixelMapping.h"
 
 struct FComponentUserNameTable;
 

@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "EOSVoiceChat.h" // IWYU pragma: keep
-#include "EOSShared.h" // IWYU pragma: keep
+#include "EOSVoiceChat.h"
+#include "EOSShared.h"
 #include "Logging/LogMacros.h"
 
 #if WITH_EOSVOICECHAT

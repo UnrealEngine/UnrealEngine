@@ -24,7 +24,7 @@ Notes:
 #include "NetAddressResolution.h"
 #include <atomic>
 #include <inttypes.h>
-#include <limits> // IWYU pragma: keep
+#include <limits>
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IpNetDriver)
 

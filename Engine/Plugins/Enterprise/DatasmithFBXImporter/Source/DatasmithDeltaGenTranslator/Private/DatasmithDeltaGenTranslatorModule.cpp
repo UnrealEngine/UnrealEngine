@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DatasmithDeltaGenTranslatorModule.h"
-#include "DatasmithDeltaGenImportOptions.h" // IWYU pragma: keep
+#include "DatasmithDeltaGenImportOptions.h"
 #include "DatasmithDeltaGenTranslator.h"
 #include "ReferenceMaterials/DatasmithReferenceMaterialManager.h"
 #include "DatasmithDeltaGenImporterMaterialSelector.h"

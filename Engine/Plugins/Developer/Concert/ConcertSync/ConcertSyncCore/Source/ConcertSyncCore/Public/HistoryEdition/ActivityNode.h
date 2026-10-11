@@ -5,7 +5,7 @@
 #include "ActivityDependencyEdge.h"
 #include "Containers/Array.h"
 #include "HistoryEdition/ActivityGraphIDs.h"
-#include "Misc/Optional.h" // IWYU pragma: keep
+#include "Misc/Optional.h"
 
 #define UE_API CONCERTSYNCCORE_API
 

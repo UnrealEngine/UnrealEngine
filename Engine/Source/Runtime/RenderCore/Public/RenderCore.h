@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include "Stats/Stats.h" // IWYU pragma: keep
+#include "Stats/Stats.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogRendererCore, Log, All);
 

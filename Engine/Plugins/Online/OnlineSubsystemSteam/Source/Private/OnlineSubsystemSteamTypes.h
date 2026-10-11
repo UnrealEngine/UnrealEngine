@@ -3,7 +3,7 @@
 #pragma once
 
 #include "OnlineSubsystemNames.h"
-#include "OnlineSubsystemSteamPrivate.h" // IWYU pragma: keep
+#include "OnlineSubsystemSteamPrivate.h"
 #include "IPAddress.h"
 #include "OnlineSubsystemSteamPackage.h"
 

@@ -6,7 +6,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataStreamChannel)
 
-// IWYU pragma: begin_keep
 #include "Engine/NetConnection.h"
 #include "Iris/IrisConfig.h"
 #include "Iris/DataStream/DataStreamManager.h"
@@ -31,7 +30,6 @@
 #include "PacketHandler.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Logging/LogMacros.h"
-// IWYU pragma: end_keep
 
 namespace UE::Net::Private
 {

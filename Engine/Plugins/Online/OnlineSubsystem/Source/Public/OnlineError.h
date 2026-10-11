@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Internationalization/Internationalization.h" // IWYU pragma: keep
+#include "Internationalization/Internationalization.h"
 
 #define UE_API ONLINESUBSYSTEM_API
 

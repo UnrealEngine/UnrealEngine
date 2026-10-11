@@ -15,7 +15,7 @@
 #include "VerseRuntimeType.h"
 #include "VerseInteropStatics.h"
 #include "VerseVM/VVMVerseClass.h"
-#include "VerseVM/VVMVerseNativeTypeDesc.h" // IWYU pragma: keep - FVniPackageName, named by UHT-generated X.init.gen.cpp
+#include "VerseVM/VVMVerseNativeTypeDesc.h"
 
 #include <memory> // For `std::addressof`, needed to take the address of template instantiations of incomplete types
 #include <type_traits> // For `std::void_t`

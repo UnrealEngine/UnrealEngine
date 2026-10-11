@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Containers/ContainersFwd.h" // IWYU pragma: keep
+#include "Containers/ContainersFwd.h"
 
 struct FGeometryCacheMeshData;
 struct FGeometryCacheStreamStats;

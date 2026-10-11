@@ -3,7 +3,7 @@
 #pragma once
 
 #include "GameplayTagContainer.h"
-#include "GameFramework/Actor.h" // IWYU pragma: keep
+#include "GameFramework/Actor.h"
 #include "ConversationNode.h"
 #include "ConversationTypes.generated.h"
 

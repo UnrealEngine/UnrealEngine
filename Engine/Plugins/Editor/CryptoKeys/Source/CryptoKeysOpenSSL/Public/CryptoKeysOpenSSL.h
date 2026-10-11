@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Containers/ContainersFwd.h" // IWYU pragma: keep
+#include "Containers/ContainersFwd.h"
 
 namespace CryptoKeysOpenSSL
 {

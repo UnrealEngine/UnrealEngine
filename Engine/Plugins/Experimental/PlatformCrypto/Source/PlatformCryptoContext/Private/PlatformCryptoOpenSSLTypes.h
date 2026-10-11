@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "EncryptionContextOpenSSL.h" // IWYU pragma: keep
+#include "EncryptionContextOpenSSL.h"
 
 THIRD_PARTY_INCLUDES_START
 #include <openssl/evp.h>

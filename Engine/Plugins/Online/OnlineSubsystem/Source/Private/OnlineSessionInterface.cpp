@@ -2,7 +2,7 @@
 
 #include "Interfaces/OnlineSessionInterface.h"
 #include "Interfaces/OnlineSessionDelegates.h"
-#include "OnlineSubsystem.h" // IWYU pragma: keep
+#include "OnlineSubsystem.h"
 #include "OnlineError.h"
 
 const TCHAR* ToLogString(EOnSessionParticipantLeftReason LeaveReason)

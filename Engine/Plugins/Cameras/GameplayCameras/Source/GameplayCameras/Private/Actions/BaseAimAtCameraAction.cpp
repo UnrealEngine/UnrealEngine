@@ -6,7 +6,7 @@
 #include "Core/CameraNodeEvaluator.h"
 #include "Core/CameraNodeEvaluatorHierarchy.h"
 #include "Core/CameraOperation.h"
-#include "Core/CameraRigAsset.h"  // IWYU pragma: keep
+#include "Core/CameraRigAsset.h"
 #include "Debug/CameraDebugBlock.h"
 #include "Debug/CameraDebugBlockBuilder.h"
 #include "Debug/CameraDebugRenderer.h"

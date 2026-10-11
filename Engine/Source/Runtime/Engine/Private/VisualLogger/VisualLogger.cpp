@@ -2,7 +2,7 @@
 
 #include "VisualLogger/VisualLogger.h"
 #include "Editor/EditorEngineDelegates.h"
-#include "AI/NavDataGenerator.h" // IWYU pragma: keep
+#include "AI/NavDataGenerator.h"
 #include "AI/NavigationSystemBase.h"
 #include "AutoRTFM.h"
 #include "Containers/Set.h"

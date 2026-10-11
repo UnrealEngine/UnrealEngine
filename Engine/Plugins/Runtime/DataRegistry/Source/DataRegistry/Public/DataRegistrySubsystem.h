@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "DataRegistry.h" // IWYU pragma: keep
+#include "DataRegistry.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "DataRegistrySubsystem.generated.h"
 

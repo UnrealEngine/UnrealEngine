@@ -3,7 +3,7 @@
 #pragma once
 
 #include "SteamSocketsTaskManagerInterface.h"
-#include "SteamSocketsPrivate.h" // IWYU pragma: keep
+#include "SteamSocketsPrivate.h"
 #include "Containers/Queue.h"
 
 class FSteamSocketsSubsystem;

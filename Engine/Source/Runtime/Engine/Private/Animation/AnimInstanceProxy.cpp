@@ -35,11 +35,11 @@
 #endif
 
 #define DO_ANIMSTAT_PROCESSING(StatName) DEFINE_STAT(STAT_ ## StatName)
-#include "Animation/AnimMTStats.h" // IWYU pragma: keep
+#include "Animation/AnimMTStats.h"
 #undef DO_ANIMSTAT_PROCESSING
 
 #define DO_ANIMSTAT_PROCESSING(StatName) DEFINE_STAT(STAT_ ## StatName ## _WorkerThread)
-#include "Animation/AnimMTStats.h" // IWYU pragma: keep
+#include "Animation/AnimMTStats.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimInstanceProxy)
 

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "PCGData.h"
-#include "PCGNode.h" // IWYU pragma: keep
+#include "PCGNode.h"
 #include "PCGGraphExecutionStateInterface.h"
 #include "Helpers/PCGAsyncState.h"
 #include "Templates/SubclassOf.h"

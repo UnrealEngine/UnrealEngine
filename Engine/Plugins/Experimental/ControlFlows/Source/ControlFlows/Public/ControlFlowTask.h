@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ControlFlow.h" // IWYU pragma: keep
+#include "ControlFlow.h"
 
 //Empty Task
 class FControlFlowSubTaskBase : public TSharedFromThis<FControlFlowSubTaskBase>

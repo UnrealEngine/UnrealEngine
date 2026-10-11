@@ -3,9 +3,9 @@
 #pragma once
 
 #include "Containers/Ticker.h"
-#include "DataSource/GameSettingDataSourceDynamic.h" // IWYU pragma: keep
+#include "DataSource/GameSettingDataSourceDynamic.h"
 #include "GameSettingRegistry.h"
-#include "Settings/LyraSettingsLocal.h" // IWYU pragma: keep
+#include "Settings/LyraSettingsLocal.h"
 
 #include "LyraGameSettingRegistry.generated.h"
 

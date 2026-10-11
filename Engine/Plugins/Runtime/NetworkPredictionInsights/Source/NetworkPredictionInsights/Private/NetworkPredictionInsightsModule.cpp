@@ -3,7 +3,7 @@
 #include "NetworkPredictionInsightsModule.h"
 
 #include "Features/IModularFeatures.h"
-#include "INetworkPredictionInsightsModule.h" // IWYU pragma: keep
+#include "INetworkPredictionInsightsModule.h"
 #include "Insights/IUnrealInsightsModule.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"

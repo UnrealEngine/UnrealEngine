@@ -4,7 +4,7 @@
 
 #include "Build/CameraBuildContext.h"
 #include "Build/CameraShakeAssetBuilder.h"
-#include "Core/ShakeCameraNode.h"  // IWYU pragma: keep
+#include "Core/ShakeCameraNode.h"
 #include "Misc/EngineVersionComparison.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"

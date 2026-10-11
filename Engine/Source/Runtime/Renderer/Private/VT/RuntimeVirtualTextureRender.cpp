@@ -10,7 +10,7 @@
 #include "GPUScene.h"
 #include "MaterialShader.h"
 #include "MeshPassProcessor.h"
-#include "MeshPassProcessor.inl" // IWYU pragma: keep
+#include "MeshPassProcessor.inl"
 #include "PostProcess/SceneRenderTargets.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "RenderCaptureInterface.h"

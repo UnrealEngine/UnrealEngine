@@ -4,7 +4,7 @@
 
 
 #include "Algo/Compare.h"
-#include "FieldNotificationDeclaration.h" // IWYU pragma: keep
+#include "FieldNotificationDeclaration.h"
 #include "IFieldNotificationClassDescriptor.h"
 #include "ViewModel/MVVMFieldNotificationDelegates.h"
 

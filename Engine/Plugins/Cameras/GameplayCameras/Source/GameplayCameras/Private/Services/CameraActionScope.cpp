@@ -3,7 +3,7 @@
 #include "Services/CameraActionScope.h"
 
 #include "Core/CameraNodeEvaluator.h"
-#include "Core/CameraRigAsset.h"  // IWYU pragma: keep
+#include "Core/CameraRigAsset.h"
 #include "Core/CameraRigEvaluationInfo.h"
 #include "Debug/CameraDebugBlockBuilder.h"
 #include "Debug/CameraDebugBlock.h"

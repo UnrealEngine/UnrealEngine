@@ -2,7 +2,7 @@
 
 #include "EffectConvolutionReverb.h"
 #include "Async/AsyncWork.h"
-#include "DSP/AlignedBlockBuffer.h" // IWYU pragma: keep
+#include "DSP/AlignedBlockBuffer.h"
 #include "SynthesisModule.h"
 #include "Misc/Parse.h"
 #include "Misc/CommandLine.h"

@@ -4,7 +4,7 @@
 
 #include "EncryptionComponent.h"
 #include "AESGCMFaultHandler.h"
-#include "IPlatformCrypto.h" // IWYU pragma: keep
+#include "IPlatformCrypto.h"
 #include "Containers/StaticArray.h"
 
 struct FBitWriter;

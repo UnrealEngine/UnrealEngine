@@ -22,7 +22,7 @@
 #include "MeshBatch.h"
 #include "MeshDrawCommands.h"
 #include "MeshMaterialShader.h"
-#include "MeshPassProcessor.inl" // IWYU pragma: keep
+#include "MeshPassProcessor.inl"
 #include "Misc/LargeWorldCoordinates.h"
 #include "Nanite/NaniteComposition.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"

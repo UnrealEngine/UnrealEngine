@@ -4,7 +4,7 @@
 
 #include "Evaluation/MovieSceneEvaluationTrack.h"
 #include "MovieScene/MovieSceneLiveLinkSection.h"
-#include "MovieScene/MovieSceneLiveLinkStructProperties.h" // IWYU pragma: keep
+#include "MovieScene/MovieSceneLiveLinkStructProperties.h"
 #include "MovieSceneLiveLinkSectionTemplate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneLiveLinkTrack)

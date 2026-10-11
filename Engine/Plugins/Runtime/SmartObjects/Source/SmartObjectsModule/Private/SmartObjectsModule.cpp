@@ -3,7 +3,7 @@
 #include "SmartObjectsModule.h"
 
 #include "ShowFlags.h"
-#include "SmartObjectTypes.h" // IWYU pragma: keep
+#include "SmartObjectTypes.h"
 #include "UObject/CoreRedirects.h"
 
 #if WITH_GAMEPLAY_DEBUGGER_MENU && WITH_SMARTOBJECT_DEBUG

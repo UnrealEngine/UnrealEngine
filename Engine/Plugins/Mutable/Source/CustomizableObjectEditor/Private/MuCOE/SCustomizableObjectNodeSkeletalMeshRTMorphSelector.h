@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Widgets/Views/SListView.h" // IWYU pragma: keep
+#include "Widgets/Views/SListView.h"
 
 class FReferenceCollector;
 class FText;

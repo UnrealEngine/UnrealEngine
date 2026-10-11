@@ -16,7 +16,7 @@ ShaderCodeLibrary.cpp: Bound shader state cache implementation.
 #include "HAL/FileManager.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformFileManager.h"
-#include "HAL/PlatformSplash.h" // IWYU pragma: keep
+#include "HAL/PlatformSplash.h"
 #include "Hash/xxhash.h"
 #include "Interfaces/IPluginManager.h"
 #include "Internationalization/Regex.h"

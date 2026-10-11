@@ -2,7 +2,7 @@
 
 #include "SequencerPlaylistsWidgets.h"
 #include "DetailsViewArgs.h"
-#include "Misc/TransactionObjectEvent.h" // IWYU pragma: keep
+#include "Misc/TransactionObjectEvent.h"
 #include "SequencerPlaylist.h"
 #include "Editor.h"
 #include "SequencerPlaylistItem_Sequence.h"

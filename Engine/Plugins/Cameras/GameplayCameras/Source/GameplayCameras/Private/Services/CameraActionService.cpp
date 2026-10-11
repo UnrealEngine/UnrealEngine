@@ -3,7 +3,7 @@
 #include "Services/CameraActionService.h"
 
 #include "Containers/AllowShrinking.h"
-#include "Core/CameraRigAsset.h"  // IWYU pragma: keep
+#include "Core/CameraRigAsset.h"
 #include "Core/CameraSystemEvaluator.h"
 #include "Core/RootCameraNode.h"
 #include "Core/RootCameraNodeCameraRigEvent.h"

@@ -19,7 +19,7 @@
 #include "MovieSceneToolsProjectSettings.h"
 #include "PropertyEditorModule.h"
 #include "Widgets/Docking/SDockTab.h"
-#include "Widgets/Input/SEditableTextBox.h" // IWYU pragma: keep
+#include "Widgets/Input/SEditableTextBox.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Editor.h"
 #include "SPrimaryButton.h"

@@ -6,7 +6,7 @@
 #include "EditorModeManager.h"
 #include "MeshPaintModeCommands.h"
 #include "EditorViewportClient.h"
-#include "GeometryCollection/GeometryCollectionComponent.h" // IWYU pragma: keep
+#include "GeometryCollection/GeometryCollectionComponent.h"
 #include "MeshPaintModeToolkit.h"
 #include "IMeshPaintComponentAdapter.h"
 #include "MeshPaintModeSettings.h"

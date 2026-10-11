@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EntityContainerElement.h"
-#include "Entity.h" // IWYU pragma: keep
+#include "Entity.h"
 #include "EntityQueryIterator.h"
 #include "EntityRegistryLogging.h"
 #include "Misc/DateTime.h"

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "WebSocket.h"
-#include "WebSocketNetworkingPrivate.h" // IWYU pragma: keep
+#include "WebSocketNetworkingPrivate.h"
 
 #if USE_LIBWEBSOCKET
 

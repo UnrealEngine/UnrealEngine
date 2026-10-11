@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "FieldNotificationId.h" // IWYU pragma: keep
+#include "FieldNotificationId.h"
 #include "Types/MVVMObjectVariant.h"
 #include "MVVMCompiledBindingLibrary.generated.h"
 

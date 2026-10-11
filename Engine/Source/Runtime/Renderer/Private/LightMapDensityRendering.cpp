@@ -11,7 +11,7 @@
 #include "Materials/Material.h"
 #include "ScenePrivate.h"
 #include "TextureResource.h"
-#include "MeshPassProcessor.inl" // IWYU pragma: keep
+#include "MeshPassProcessor.inl"
 
 #if !UE_BUILD_DOCS
 // Typedef is necessary because the C preprocessor thinks the comma in the template parameter list is a comma in the macro parameter list.

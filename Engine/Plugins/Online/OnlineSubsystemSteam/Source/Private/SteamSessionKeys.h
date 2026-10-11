@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Interfaces/OnlineSessionInterface.h"
-#include "OnlineSubsystemSteamPrivate.h" // IWYU pragma: keep
+#include "OnlineSubsystemSteamPrivate.h"
 #include "OnlineSessionSettings.h"
 
 /** Internal Steam session keys for advertising */

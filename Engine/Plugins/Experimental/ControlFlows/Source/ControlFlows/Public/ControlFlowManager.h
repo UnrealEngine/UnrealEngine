@@ -2,12 +2,10 @@
 
 #pragma once
 
-// IWYU pragma: begin_keep
 #include "ControlFlow.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Containers/Ticker.h"
 #include "ControlFlowContainer.h"
-// IWYU pragma: end_keep
 
 class FControlFlowStatics
 {

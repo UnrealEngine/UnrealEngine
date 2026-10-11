@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Online/CoreOnline.h"
-#include "OnlineSubsystemNames.h" // IWYU pragma: keep
+#include "OnlineSubsystemNames.h"
 
 
 #if UE_GAME && UE_BUILD_SHIPPING

@@ -11,9 +11,9 @@
 #include "PCGPin.h"
 #include "Elements/PCGCreatePoints.h"
 #include "Data/PCGPointData.h"
-#include "Data/PCGPolyLineData.h" // IWYU pragma: keep
-#include "Data/PCGPrimitiveData.h" // IWYU pragma: keep
-#include "Data/PCGSurfaceData.h" // IWYU pragma: keep
+#include "Data/PCGPolyLineData.h"
+#include "Data/PCGPrimitiveData.h"
+#include "Data/PCGSurfaceData.h"
 #include "Data/PCGVolumeData.h"
 
 #if WITH_EDITOR

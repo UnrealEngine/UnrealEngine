@@ -5,7 +5,7 @@
 #include "UObject/Package.h"
 #include "Engine/Engine.h"
 #include "Engine/Canvas.h"
-#include "RHI.h" // IWYU pragma: keep
+#include "RHI.h"
 #include "RHIContext.h"
 #include "UObject/UObjectThreadContext.h"
 #include "TextureResource.h"

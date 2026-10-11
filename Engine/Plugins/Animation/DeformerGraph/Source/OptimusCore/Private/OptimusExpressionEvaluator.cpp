@@ -1,7 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OptimusExpressionEvaluator.h"
-#include <limits> // IWYU pragma: keep
+#include <limits>
 
 #include "OptimusCoreModule.h"
 

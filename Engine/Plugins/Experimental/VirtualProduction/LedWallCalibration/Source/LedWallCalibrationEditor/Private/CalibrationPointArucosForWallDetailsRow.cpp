@@ -27,14 +27,12 @@
 
 
 #if WITH_OPENCV
-// IWYU pragma: begin_keep
 #include "OpenCVHelper.h"
 #include "PreOpenCVHeaders.h"
 
 #include "opencv2/imgproc.hpp"
 
 #include "PostOpenCVHeaders.h"
-// IWYU pragma: end_keep
 #endif //WITH_OPENCV
 
 

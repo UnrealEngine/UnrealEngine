@@ -7,7 +7,7 @@
 
 #include "Concepts/TSoftClassPtr.h"
 #include "Concepts/TSoftObjectPtr.h"
-#include "Math/Transform.h" // IWYU pragma: keep
+#include "Math/Transform.h"
 #include "Misc/DefaultValueHelper.h"
 #include "UObject/Class.h"
 #include "UObject/SoftObjectPath.h"

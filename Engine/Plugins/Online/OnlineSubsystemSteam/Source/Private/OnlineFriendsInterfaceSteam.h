@@ -6,7 +6,7 @@
 #include "Interfaces/OnlineFriendsInterface.h"
 #include "Interfaces/OnlinePresenceInterface.h"
 #include "OnlineSubsystemSteamPackage.h"
-#include "OnlineSubsystemSteamPrivate.h" // IWYU pragma: keep
+#include "OnlineSubsystemSteamPrivate.h"
 class FOnlineSubsystemSteam;
 
 /**

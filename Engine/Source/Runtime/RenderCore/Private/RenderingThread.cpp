@@ -2,7 +2,7 @@
 
 #include "RenderingThread.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "HAL/ExceptionHandling.h" // IWYU pragma: keep
+#include "HAL/ExceptionHandling.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/Runnable.h"

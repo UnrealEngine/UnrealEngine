@@ -3,7 +3,7 @@
 #include "UI/ScriptableToolGroupSetCustomization.h"
 
 #include "DetailWidgetRow.h"
-#include "Tags/EditableScriptableToolGroupSet.h" // IWYU pragma: keep
+#include "Tags/EditableScriptableToolGroupSet.h"
 #include "PropertyHandle.h"
 #include "UI/SScriptableToolGroupSetCombo.h"
 #include "Widgets/Layout/SBox.h"

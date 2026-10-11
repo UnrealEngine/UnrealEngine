@@ -6,7 +6,7 @@
 #include "PropertyEditorDelegates.h"
 #include "SequencerPlaylistItem.h"
 #include "Widgets/Views/ITableRow.h"
-#include "Widgets/Views/SListView.h" // IWYU pragma: keep
+#include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 
 class STableViewBase;

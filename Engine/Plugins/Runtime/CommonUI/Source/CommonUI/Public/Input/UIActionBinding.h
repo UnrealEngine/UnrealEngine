@@ -4,7 +4,7 @@
 
 #include "Containers/Ticker.h"
 #include "Engine/DataTable.h"
-#include "Input/CommonUIInputSettings.h" // IWYU pragma: keep
+#include "Input/CommonUIInputSettings.h"
 #include "Input/UIActionBindingHandle.h"
 
 #define UE_API COMMONUI_API

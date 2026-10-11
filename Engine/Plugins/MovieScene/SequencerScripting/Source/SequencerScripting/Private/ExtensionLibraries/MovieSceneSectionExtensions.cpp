@@ -30,7 +30,7 @@
 #include "ExtensionLibraries/MovieSceneSequenceExtensions.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "Trace/Trace.inl"
-#include "UObject/Package.h" // IWYU pragma: keep
+#include "UObject/Package.h"
 #include "UObject/Stack.h"
 
 #if WITH_EDITOR

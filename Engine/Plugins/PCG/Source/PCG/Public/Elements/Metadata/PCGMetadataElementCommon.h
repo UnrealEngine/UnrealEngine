@@ -6,7 +6,7 @@
 #include "Algo/AnyOf.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
-#include "Metadata/Accessors/IPCGAttributeAccessor.h" // IWYU pragma: keep
+#include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 #include "Utils/PCGPreconfiguration.h"
 

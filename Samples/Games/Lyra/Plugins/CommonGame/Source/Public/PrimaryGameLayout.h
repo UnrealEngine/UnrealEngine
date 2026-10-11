@@ -7,7 +7,7 @@
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 #include "GameplayTagContainer.h"
-#include "Widgets/CommonActivatableWidgetContainer.h" // IWYU pragma: keep
+#include "Widgets/CommonActivatableWidgetContainer.h"
 
 #include <type_traits>
 

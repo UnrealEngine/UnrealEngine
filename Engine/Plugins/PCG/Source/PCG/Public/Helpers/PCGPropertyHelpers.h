@@ -10,7 +10,7 @@
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
 #include "StructUtils/PropertyBag.h"
-#include "UObject/UnrealType.h" // IWYU pragma: keep
+#include "UObject/UnrealType.h"
 
 #include "PCGPropertyHelpers.generated.h"
 

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "BuoyancyTypes.h" // IWYU pragma: keep
+#include "BuoyancyTypes.h"
 #include "Chaos/SimCallbackObject.h"
 #include "Chaos/GeometryParticlesfwd.h"
 #include "BuoyancyManager.generated.h"

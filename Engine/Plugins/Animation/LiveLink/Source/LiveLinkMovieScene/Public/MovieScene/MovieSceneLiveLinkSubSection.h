@@ -3,7 +3,7 @@
 #pragma once
 
 
-#include "Channels/MovieSceneChannelProxy.h" // IWYU pragma: keep
+#include "Channels/MovieSceneChannelProxy.h"
 #include "LiveLinkTypes.h"
 #include "MovieSceneLiveLinkStructProperties.h"
 #include "Templates/SubclassOf.h"

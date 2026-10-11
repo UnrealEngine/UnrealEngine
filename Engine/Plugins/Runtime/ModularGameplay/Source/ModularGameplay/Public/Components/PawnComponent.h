@@ -3,7 +3,7 @@
 #pragma once
 
 #include "GameFrameworkComponent.h"
-#include "GameFramework/Pawn.h" // IWYU pragma: keep
+#include "GameFramework/Pawn.h"
 #include "PawnComponent.generated.h"
 
 #define UE_API MODULARGAMEPLAY_API

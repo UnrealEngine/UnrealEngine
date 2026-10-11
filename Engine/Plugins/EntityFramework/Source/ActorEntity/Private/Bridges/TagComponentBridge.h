@@ -3,7 +3,7 @@
 #pragma once
 
 #include "ActorEntityBridge.h"
-#include "TagComponent.h" // IWYU pragma: keep
+#include "TagComponent.h"
 
 class AActor;
 

@@ -7,7 +7,7 @@
 #include "RayTracingGeometryManagerInterface.h"
 #include "RenderUtils.h"
 #include "RHIResourceReplace.h"
-#include "RHITextureReference.h" // IWYU pragma: keep
+#include "RHITextureReference.h"
 
 #if RHI_RAYTRACING
 

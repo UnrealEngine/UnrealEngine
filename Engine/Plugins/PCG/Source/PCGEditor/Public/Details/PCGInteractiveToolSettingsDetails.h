@@ -3,7 +3,7 @@
 #pragma once
 
 #include "IDetailCustomization.h"
-#include "Input/Reply.h" // IWYU pragma: keep
+#include "Input/Reply.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Layout/Visibility.h"
 

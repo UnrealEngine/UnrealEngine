@@ -4,7 +4,7 @@
 
 #include "Online/CoreOnline.h"
 #include "Online/OnlineAsyncOp.h"
-#include "Online/OnlineMeta.h" // IWYU pragma: keep
+#include "Online/OnlineMeta.h"
 #include "Containers/Ticker.h"
 
 namespace UE::Online {

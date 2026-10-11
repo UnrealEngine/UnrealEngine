@@ -3,7 +3,7 @@
 #pragma once
 
 #include "PCGData.h"
-#include "PCGPoint.h" // IWYU pragma: keep
+#include "PCGPoint.h"
 #include "Elements/PCGProjectionParams.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGMetadata.h"

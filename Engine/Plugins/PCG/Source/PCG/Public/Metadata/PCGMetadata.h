@@ -4,7 +4,7 @@
 
 #include "PCGCommon.h"
 #include "PCGMetadataAttributeTraits.h"
-#include "PCGMetadataCommon.h" // IWYU pragma: keep
+#include "PCGMetadataCommon.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/PCGMetadataDomain.h"
 

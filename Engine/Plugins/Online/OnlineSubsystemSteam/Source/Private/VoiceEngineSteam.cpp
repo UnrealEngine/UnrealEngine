@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #if WITH_ENGINE
 #include "VoiceEngineSteam.h"
-#include "OnlineSubsystemSteamPrivate.h" // IWYU pragma: keep
+#include "OnlineSubsystemSteamPrivate.h"
 
 FVoiceEngineSteam::FVoiceEngineSteam(IOnlineSubsystem* InSubsystem) :
 	FVoiceEngineImpl(InSubsystem),

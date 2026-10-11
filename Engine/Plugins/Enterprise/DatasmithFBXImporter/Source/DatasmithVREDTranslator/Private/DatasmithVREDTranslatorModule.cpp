@@ -3,7 +3,7 @@
 #include "DatasmithVREDTranslatorModule.h"
 
 #include "DatasmithVREDImporterMaterialSelector.h"
-#include "DatasmithVREDImportOptions.h" // IWYU pragma: keep
+#include "DatasmithVREDImportOptions.h"
 #include "DatasmithVREDTranslator.h"
 #include "ReferenceMaterials/DatasmithReferenceMaterialManager.h"
 

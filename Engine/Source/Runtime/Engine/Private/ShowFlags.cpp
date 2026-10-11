@@ -144,7 +144,7 @@ bool FEngineShowFlags::GetSingleFlag(uint32 Index) const
 	switch( Index )
 	{
 	#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) case SF_##a: return a != 0;
-	#include "ShowFlagsValues.inl" // IWYU pragma: keep
+	#include "ShowFlagsValues.inl"
 	default:
 		if (Index >= SF_FirstCustom)
 		{
@@ -184,7 +184,7 @@ void FEngineShowFlags::SetSingleFlag(uint32 Index, bool bSet)
 	#if UE_BUILD_OPTIMIZED_SHOWFLAGS 
 		#define SHOWFLAG_FIXED_IN_SHIPPING(v,a,...) case SF_##a: break;
 	#endif
-	#include "ShowFlagsValues.inl" // IWYU pragma: keep
+	#include "ShowFlagsValues.inl"
 	default:
 		UpdateNewCustomShowFlags();
 		if (Index >= SF_FirstCustom && (Index - SF_FirstCustom) < (uint32)CustomShowFlags.Num())
@@ -213,7 +213,7 @@ int32 FEngineShowFlags::FindIndexByName(const TCHAR* Name, const TCHAR* CommaSep
 
 		#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) if(Search == UE_STRINGIZE(a)) { return (int32)SF_##a; }
 
-		#include "ShowFlagsValues.inl" // IWYU pragma: keep
+		#include "ShowFlagsValues.inl"
 
 		ECustomShowFlag CustomFlagIndex = FindCustomShowFlagByName(Search);
 		if (CustomFlagIndex != ECustomShowFlag::None)
@@ -263,7 +263,7 @@ FString FEngineShowFlags::FindNameByIndex(uint32 InIndex)
 
 	switch (InIndex)
 	{
-		#include "ShowFlagsValues.inl" // IWYU pragma: keep
+		#include "ShowFlagsValues.inl"
 	default:
 		return GetCustomShowFlagName(ECustomShowFlag(InIndex - SF_FirstCustom));
 	}
@@ -278,7 +278,7 @@ void FEngineShowFlags::AddNameByIndex(uint32 InIndex, FString& Out)
 	#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) case SF_##a: Out += UE_STRINGIZE(a); break;
 	switch (InIndex)
 	{
-		#include "ShowFlagsValues.inl" // IWYU pragma: keep
+		#include "ShowFlagsValues.inl"
 		default:
 			FString Name = GetCustomShowFlagName(ECustomShowFlag(InIndex - SF_FirstCustom));
 			if (Name.IsEmpty() == false)

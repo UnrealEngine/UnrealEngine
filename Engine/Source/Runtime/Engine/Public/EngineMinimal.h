@@ -6,7 +6,6 @@
 
 #pragma once
 
-// IWYU pragma: begin_keep
 
 // Boilerplate
 #include "Misc/MonolithicHeaderBoilerplate.h"
@@ -109,4 +108,3 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Sound/SoundBase.h"
 #include "Sound/SoundWave.h"
 
-// IWYU pragma: end_keep

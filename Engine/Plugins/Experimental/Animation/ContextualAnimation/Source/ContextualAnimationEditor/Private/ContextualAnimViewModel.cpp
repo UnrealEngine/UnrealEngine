@@ -21,7 +21,7 @@
 #include "ContextualAnimSceneAsset.h"
 #include "ContextualAnimSceneActorComponent.h"
 #include "PropertyEditorModule.h"
-#include "Misc/TransactionObjectEvent.h" // IWYU pragma: keep
+#include "Misc/TransactionObjectEvent.h"
 #include "Modules/ModuleManager.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"

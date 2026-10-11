@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Insights/ITimingViewExtender.h"
-#include "RenderGraphTimingViewSession.h" // IWYU pragma: keep
+#include "RenderGraphTimingViewSession.h"
 #include "Templates/UniquePtr.h"
 
 namespace UE::Insights::Timing { class ITimingViewSession; }

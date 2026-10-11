@@ -3,7 +3,7 @@
 #pragma once
 
 #include "GameFrameworkComponent.h"
-#include "GameFramework/PlayerState.h" // IWYU pragma: keep
+#include "GameFramework/PlayerState.h"
 #include "PlayerStateComponent.generated.h"
 
 #define UE_API MODULARGAMEPLAY_API

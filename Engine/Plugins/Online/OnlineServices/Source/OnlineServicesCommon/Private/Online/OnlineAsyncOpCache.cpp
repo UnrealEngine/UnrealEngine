@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Online/OnlineAsyncOpCache.h"
-#include "Online/OnlineExecHandler.h" // IWYU pragma: keep
+#include "Online/OnlineExecHandler.h"
 #include "Online/OnlineServicesCommon.h"
 
 #include "HAL/IConsoleManager.h"

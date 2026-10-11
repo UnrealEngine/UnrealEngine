@@ -5,12 +5,10 @@
 #include "Interfaces/IPluginManager.h"
 
 #if WITH_OPENCV
-// IWYU pragma: begin_keep
 #include "OpenCVHelper.h"
 #include "PreOpenCVHeaders.h"
 #include "opencv2/unreal.hpp"
 #include "PostOpenCVHeaders.h"
-// IWYU pragma: end_keep
 #endif
 
 namespace OpenCVHelperModule

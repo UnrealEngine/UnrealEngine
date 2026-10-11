@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Containers/Map.h"
-#include "Templates/NonNullPointer.h" // IWYU pragma: keep
+#include "Templates/NonNullPointer.h"
 
 class FEntityContainerElement;
 

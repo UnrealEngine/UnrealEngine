@@ -3,7 +3,7 @@
 #include "Sections/EventSection.h"
 
 #include "EditorFontGlyphs.h"
-#include "K2Node_CustomEvent.h"  // IWYU pragma: keep
+#include "K2Node_CustomEvent.h"
 #include "K2Node_FunctionEntry.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "MovieSceneEventUtils.h"

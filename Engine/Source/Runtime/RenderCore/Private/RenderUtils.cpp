@@ -8,7 +8,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreMisc.h"
-#include "Misc/DataDrivenPlatformInfoRegistry.h" // IWYU pragma: keep
+#include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "PackedNormal.h"
 #include "PipelineStateCache.h"
 #include "RenderResource.h"

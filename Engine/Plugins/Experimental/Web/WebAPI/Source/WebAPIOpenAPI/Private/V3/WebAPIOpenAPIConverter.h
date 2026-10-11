@@ -3,7 +3,7 @@
 #pragma once
 
 #include "UObject/StrongObjectPtr.h"
-#include "V3/WebAPIOpenAPISchema.h" // IWYU pragma: keep
+#include "V3/WebAPIOpenAPISchema.h"
 #include "WebAPIProviderSettings.h"
 
 class FWebAPIMessageLog;

@@ -8,7 +8,7 @@
 #include "Misc/TransactionallySafeRWLock.h"
 #include "HAL/IConsoleManager.h"
 #include "Online/OnlineSessionNames.h"
-#include "OnlineIdentityErrors.h" // IWYU pragma: keep
+#include "OnlineIdentityErrors.h"
 #include "OnlineSessionSettings.h"
 #include "Online/OnlineBase.h"
 
