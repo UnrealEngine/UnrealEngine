@@ -8,6 +8,7 @@
 #include "Math/DoubleFloat.h"
 #include "Math/QuatRotationTranslationMatrix.h"
 #include "Math/UnitConversion.h"
+#include "Misc/OutputDevice.h"
 #include "RHI.h"
 #include "RHICommandList.h"
 #include "RHITransition.h"
@@ -16,7 +17,16 @@
 
 static FMaterialCacheFieldProvider* GMaterialCacheFieldProvider = nullptr;
 
-DECLARE_MEMORY_STAT(TEXT("Field payloads"), STAT_MaterialCacheCpu_FieldPayloads, STATGROUP_MaterialCacheCPU);
+static constexpr int32 GMaterialCacheFieldAtlasGrowthNumerator = 3;
+static constexpr int32 GMaterialCacheFieldAtlasGrowthDenominator = 2;
+static constexpr int32 GMaterialCacheFieldAtlasMaxDepthRatio = 4;
+static constexpr int32 GMaterialCacheFieldPoolGrowthNumerator = 3;
+static constexpr int32 GMaterialCacheFieldPoolGrowthDenominator = 2;
+static constexpr uint32 GMaterialCacheFieldEntryBufferMinElements = 512u;
+static constexpr float GMaterialCacheFieldEntryBufferGrowth = 1.5f;
+
+DECLARE_MEMORY_STAT(TEXT("Field snapshots"), STAT_MaterialCacheCpu_FieldSnapshots, STATGROUP_MaterialCacheCPU);
+DECLARE_MEMORY_STAT(TEXT("Field loads in flight"), STAT_MaterialCacheCpu_FieldLoads, STATGROUP_MaterialCacheCPU);
 DECLARE_MEMORY_STAT(TEXT("Field pools"), STAT_MaterialCacheCpu_FieldPools, STATGROUP_MaterialCacheCPU);
 
 DECLARE_MEMORY_STAT_POOL(TEXT("Field atlas, resident fields"), STAT_MaterialCacheGpu_FieldAtlasResident, STATGROUP_MaterialCacheGPU, FPlatformMemory::MCR_GPU);
@@ -29,7 +39,7 @@ DECLARE_CYCLE_STAT(TEXT("Field update"), STAT_MaterialCache_FieldUpdate, STATGRO
 static TAutoConsoleVariable<int32> CVarMaterialCacheFieldAtlasInitialSize(
 	TEXT("r.MaterialCache.FieldAtlasInitialSize"),
 	64,
-	TEXT("Edge length in texels the shared material cache volumetric field atlas is first allocated at"),
+	TEXT("Smallest edge in texels the shared material cache volumetric field atlas is allocated at"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
@@ -38,6 +48,23 @@ static TAutoConsoleVariable<int32> CVarMaterialCacheFieldAtlasMaxSize(
 	1024,
 	TEXT("Ceiling in texels per axis on how far the shared material cache volumetric field atlas grows"),
 	ECVF_RenderThreadSafe
+);
+
+static void ReportMaterialCacheFields(FOutputDevice& Ar)
+{
+	if (!GMaterialCacheFieldProvider)
+	{
+		Ar.Logf(TEXT("Material cache field provider is not initialized"));
+		return;
+	}
+
+	GMaterialCacheFieldProvider->Report(Ar);
+}
+
+static FAutoConsoleCommandWithOutputDevice CCmdMaterialCacheFieldReport(
+	TEXT("r.MaterialCache.Field.Report"),
+	TEXT("Print every registered field with its atlas memory"),
+	FConsoleCommandWithOutputDeviceDelegate::CreateStatic(&ReportMaterialCacheFields)
 );
 
 // TODO: To compress or not
@@ -111,7 +138,7 @@ static UE::HLSL::FMaterialCacheFieldEntry PackFieldEntry(const FMaterialCacheFie
 		for (int32 i = 0; i < 3; i++)
 		{
 			const FVector Row = Rotation.GetScaledAxis(Axes[i]) * Diagonal[i];
-			
+
 			*Rows[i] = FUintVector3(
 				FMath::AsUInt(static_cast<float>(Row.X)),
 				FMath::AsUInt(static_cast<float>(Row.Y)),
@@ -148,22 +175,6 @@ static int32 GetBrickStride(uint32 Meta)
 	return (Meta & MATERIAL_CACHE_FIELD_BRICK_UNSHARED) ? 2 * N : N + 1;
 }
 
-static uint32 PackBrickOrigin(const FIntVector& Origin)
-{
-	return (static_cast<uint32>(Origin.X) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK)
-		| ((static_cast<uint32>(Origin.Y) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK) << MATERIAL_CACHE_FIELD_BRICK_SLOT_BITS)
-		| ((static_cast<uint32>(Origin.Z) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK) << (2 * MATERIAL_CACHE_FIELD_BRICK_SLOT_BITS));
-}
-
-static FIntVector UnpackBrickOrigin(uint32 Packed)
-{
-	return FIntVector(
-		Packed & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK,
-		(Packed >> MATERIAL_CACHE_FIELD_BRICK_SLOT_BITS) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK,
-		(Packed >> (2 * MATERIAL_CACHE_FIELD_BRICK_SLOT_BITS)) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK
-	);
-}
-
 static uint32 PackPageCell(int32 X, int32 Y)
 {
 	return static_cast<uint32>(X) | (static_cast<uint32>(Y) << MATERIAL_CACHE_FIELD_PAGE_CELL_SHIFT);
@@ -174,14 +185,13 @@ static FIntPoint UnpackPageCell(uint32 Cell)
 	return FIntPoint(Cell & MATERIAL_CACHE_FIELD_PAGE_CELL_MASK, Cell >> MATERIAL_CACHE_FIELD_PAGE_CELL_SHIFT);
 }
 
-static void UploadBrickRun(FRHICommandListImmediate& RHICmdList, FRHITexture* Atlas, const FMaterialCacheFieldData& Field, const FIntVector& Source, const FIntVector& Dest, int32 Stride, int32 Count)
+static void UploadBrickRun(FRHICommandListImmediate& RHICmdList, FRHITexture* Atlas, const FIntVector& Box, const uint8* Payload, const FIntVector& Source, const FIntVector& Dest, int32 Stride, int32 Count)
 {
 	if (Count <= 0)
 	{
 		return;
 	}
 
-	const FIntVector& Box = Field.Desc.AtlasSize;
 	const uint32 TexelBytes = GetAtlasTexelBytes();
 	const int64 SourceTexel = (static_cast<int64>(Source.Z) * Box.Y + Source.Y) * Box.X + Source.X;
 
@@ -197,51 +207,8 @@ static void UploadBrickRun(FRHICommandListImmediate& RHICmdList, FRHITexture* At
 		Region,
 		Box.X * TexelBytes,
 		Box.X * Box.Y * TexelBytes,
-		Field.Payload.GetData() + SourceTexel * TexelBytes
+		Payload + SourceTexel * TexelBytes
 	);
-}
-
-template <typename ElementType>
-static void CreatePoolBufferOrResize(FBufferRHIRef& Buffer, FRHIShaderResourceViewRef& SRV, const TCHAR* Name, int32 Count)
-{
-	const uint64 MinBufferSize = sizeof(ElementType) * static_cast<uint64>(Count);
-
-	if (Count <= 0 || (Buffer.IsValid() && Buffer->GetDesc().Size >= MinBufferSize))
-	{
-		return;
-	}
-
-	Buffer = FRHICommandListImmediate::Get().CreateBuffer(
-		FRHIBufferCreateDesc::CreateStructured<ElementType>(Name, static_cast<uint32>(Count))
-			.AddUsage(EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource)
-			.DetermineInitialState()
-	);
-
-	SRV = FRHICommandListImmediate::Get().CreateShaderResourceView(
-		Buffer,
-		FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(Buffer)
-	);
-}
-
-template <typename ElementType>
-static void UploadPool(FRHICommandListImmediate& RHICmdList, FRHIBuffer* Buffer, const TArray<ElementType>& Host, const TCHAR* Name)
-{
-	if (!Buffer || Host.IsEmpty())
-	{
-		return;
-	}
-
-	const FRHIBufferCreateDesc StagingDesc =
-		FRHIBufferCreateDesc::CreateStructured<ElementType>(Name, Host.Num())
-			.AddUsage(EBufferUsageFlags::Static)
-			.SetInitialState(ERHIAccess::CopySrc)
-			.SetInitActionInitializer();
-
-	TRHIBufferInitializer<ElementType> Initializer = RHICmdList.CreateBufferInitializer(StagingDesc);
-	Initializer.WriteArray(MakeConstArrayView(Host));
-	FBufferRHIRef Staging = Initializer.Finalize();
-
-	RHICmdList.CopyBufferRegion(Buffer, 0, Staging, 0, sizeof(ElementType) * Host.Num());
 }
 
 static FString FormatMemory(uint64 Bytes)
@@ -250,12 +217,28 @@ static FString FormatMemory(uint64 Bytes)
 	return FString::Printf(TEXT("%.2f %s"), Quantized.Value, FUnitConversion::GetUnitDisplayString(Quantized.Units));
 }
 
+const TCHAR* FMaterialCacheFieldProvider::GetStateName(EResidencyState State, bool bEvictable)
+{
+	switch (State)
+	{
+	case EResidencyState::Pending:
+		return TEXT("pending");
+	case EResidencyState::Loading:
+		return TEXT("loading");
+	case EResidencyState::Resident:
+		return bEvictable ? TEXT("resident, evictable") : TEXT("resident");
+	default:
+		return TEXT("FAILED");
+	}
+}
+
 FMaterialCacheFieldProvider::FMaterialCacheFieldProvider()
 	: AtlasUnusedStat(GET_STATFNAME(STAT_MaterialCacheGpu_FieldAtlasUnused), EMaterialCacheMemoryKind::Gpu)
 	, AtlasResidentStat(GET_STATFNAME(STAT_MaterialCacheGpu_FieldAtlasResident), EMaterialCacheMemoryKind::Gpu)
 	, BrickTableUnusedStat(GET_STATFNAME(STAT_MaterialCacheGpu_FieldBrickTableUnused), EMaterialCacheMemoryKind::Gpu)
 	, EntryBufferStat(GET_STATFNAME(STAT_MaterialCacheGpu_FieldEntries), EMaterialCacheMemoryKind::Gpu)
-	, PayloadStat(GET_STATFNAME(STAT_MaterialCacheCpu_FieldPayloads), EMaterialCacheMemoryKind::Cpu)
+	, SnapshotStat(GET_STATFNAME(STAT_MaterialCacheCpu_FieldSnapshots), EMaterialCacheMemoryKind::Cpu)
+	, LoadStat(GET_STATFNAME(STAT_MaterialCacheCpu_FieldLoads), EMaterialCacheMemoryKind::Cpu)
 	, PoolStat(GET_STATFNAME(STAT_MaterialCacheCpu_FieldPools), EMaterialCacheMemoryKind::Cpu)
 {
 }
@@ -341,21 +324,231 @@ void FMaterialCacheFieldProvider::FreeRange(TArray<FFreeRange>& Ranges, uint32 O
 	}
 }
 
-void FMaterialCacheFieldProvider::CreateAtlasIfNeeded()
+bool FMaterialCacheFieldProvider::AllocatePoolRange(FPool& Pool, int32 Count, uint32& OutOffset)
+{
+	if (Count <= 0)
+	{
+		OutOffset = 0;
+		return true;
+	}
+
+	if (AllocateRange(Pool.FreeRanges, Count, OutOffset))
+	{
+		return true;
+	}
+
+	OutOffset  = static_cast<uint32>(Pool.Size);
+	Pool.Size += Count;
+
+	return true;
+}
+
+void FMaterialCacheFieldProvider::FreePoolRange(FPool& Pool, uint32 Offset, int32 Count)
+{
+	FreeRange(Pool.FreeRanges, Offset, Count);
+}
+
+template <typename ElementType>
+void FMaterialCacheFieldProvider::GrowPoolBuffer(FRHICommandListImmediate& RHICmdList, FPool& Pool, const TCHAR* Name)
+{
+	const uint64 MinBufferSize = sizeof(ElementType) * static_cast<uint64>(Pool.Size);
+
+	if (Pool.Size <= 0 || (Pool.Buffer.IsValid() && Pool.Buffer->GetDesc().Size >= MinBufferSize))
+	{
+		return;
+	}
+
+	const int32 ElementCount = FMath::Max(Pool.Size, Pool.Size / GMaterialCacheFieldPoolGrowthDenominator * GMaterialCacheFieldPoolGrowthNumerator);
+
+	FBufferRHIRef Grown = RHICmdList.CreateBuffer(
+		FRHIBufferCreateDesc::CreateStructured<ElementType>(Name, static_cast<uint32>(ElementCount))
+			.AddUsage(EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource)
+			.DetermineInitialState()
+	);
+
+	// Placed fields stay where they are, so the old contents carry over
+	if (Pool.Buffer.IsValid())
+	{
+		RHICmdList.CopyBufferRegion(Grown, 0, Pool.Buffer, 0, Pool.Buffer->GetDesc().Size);
+	}
+
+	Pool.Buffer    = Grown;
+	Pool.BufferSRV = RHICmdList.CreateShaderResourceView(
+		Pool.Buffer,
+		FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(Pool.Buffer)
+	);
+}
+
+template <typename ElementType>
+void FMaterialCacheFieldProvider::UploadPoolRange(FRHICommandListImmediate& RHICmdList, const FPool& Pool, uint32 Offset, TConstArrayView<ElementType> Elements, const TCHAR* Name)
+{
+	if (!Pool.Buffer.IsValid() || Elements.IsEmpty())
+	{
+		return;
+	}
+
+	const FRHIBufferCreateDesc StagingDesc =
+		FRHIBufferCreateDesc::CreateStructured<ElementType>(Name, Elements.Num())
+			.AddUsage(EBufferUsageFlags::Static)
+			.SetInitialState(ERHIAccess::CopySrc)
+			.SetInitActionInitializer();
+
+	TRHIBufferInitializer<ElementType> Initializer = RHICmdList.CreateBufferInitializer(StagingDesc);
+	Initializer.WriteArray(Elements);
+	FBufferRHIRef Staging = Initializer.Finalize();
+
+	RHICmdList.CopyBufferRegion(Pool.Buffer, sizeof(ElementType) * static_cast<uint64>(Offset), Staging, 0, sizeof(ElementType) * Elements.Num());
+}
+
+uint64 FMaterialCacheFieldProvider::GetResidentTableBytes(const FTableCounts& Counts)
+{
+	return Counts.Slots * sizeof(FMaterialCacheFieldBrickSlot)
+		+ Counts.Blocks * sizeof(FMaterialCacheFieldBrickBlock)
+		+ Counts.Moments * sizeof(FMaterialCacheFieldBrickMomentsRecord)
+		+ Counts.Mips * sizeof(uint32);
+}
+
+void FMaterialCacheFieldProvider::GatherStrideDemand(const FMaterialCacheFieldBlobView& Blob, FResidency& InOutResidency)
+{
+	InOutResidency.Strides.Reset();
+	InOutResidency.CellCount     = 0;
+	InOutResidency.UnsharedCount = 0;
+
+	for (const FMaterialCacheFieldBrickSlot& Slot : Blob.BrickTable)
+	{
+		if (Slot.Origin == MATERIAL_CACHE_FIELD_EMPTY_BRICK)
+		{
+			continue;
+		}
+
+		const uint64 AxisCellCount = 1ull << (Slot.Meta & MATERIAL_CACHE_FIELD_BRICK_LOG2N_MASK);
+		const int32  Stride        = GetBrickStride(Slot.Meta);
+
+		InOutResidency.CellCount     += AxisCellCount * AxisCellCount * AxisCellCount;
+		InOutResidency.UnsharedCount += (Slot.Meta & MATERIAL_CACHE_FIELD_BRICK_UNSHARED) ? 1 : 0;
+
+		FStrideDemand* Demand = InOutResidency.Strides.FindByPredicate([Stride](const FStrideDemand& Candidate)
+		{
+			return Candidate.Stride == Stride;
+		});
+
+		if (!Demand)
+		{
+			Demand = &InOutResidency.Strides.AddDefaulted_GetRef();
+			Demand->Stride = Stride;
+		}
+
+		Demand->Count++;
+	}
+
+	InOutResidency.Strides.Sort([](const FStrideDemand& A, const FStrideDemand& B)
+	{
+		return A.Stride > B.Stride;
+	});
+}
+
+int32 FMaterialCacheFieldProvider::GetFreeZ() const
+{
+	int32 Free = 0;
+	for (const FFreeRange& Range : FreeZRanges)
+	{
+		Free += Range.Count;
+	}
+
+	return Free;
+}
+
+int32 FMaterialCacheFieldProvider::ComputeNeededZ(const TArray<FStrideDemand>& Demand, const FIntPoint& AtlasXY) const
+{
+	int32 NeededZ = 0;
+
+	for (const FStrideDemand& Stride : Demand)
+	{
+		const FIntPoint PageCells(AtlasXY.X / Stride.Stride, AtlasXY.Y / Stride.Stride);
+		if (PageCells.GetMin() <= 0)
+		{
+			return MAX_int32;
+		}
+
+		// Existing pages of the stride absorb what they can, grown to the candidate edge
+		int32 FreeCells = 0;
+		for (const FBrickPage& Page : Pages)
+		{
+			if (Page.Stride == Stride.Stride)
+			{
+				FreeCells += Page.FreeCells.Num() + PageCells.X * PageCells.Y - Page.Cells.X * Page.Cells.Y;
+			}
+		}
+
+		const int32 Remaining = Stride.Count - FreeCells;
+		if (Remaining > 0)
+		{
+			NeededZ += FMath::DivideAndRoundUp(Remaining, PageCells.X * PageCells.Y) * Stride.Stride;
+		}
+	}
+
+	return NeededZ;
+}
+
+FIntVector FMaterialCacheFieldProvider::ChooseGrownAtlasSize(const TArray<FStrideDemand>& Demand, int32 NeededZ) const
+{
+	const int32 MaxAxis   = GetAtlasMaxAxis();
+	const int32 EdgeXY    = FMath::Max(AtlasSize.X, AtlasSize.Y);
+	const int32 UsedZ     = AtlasSize.Z - GetFreeZ();
+	const int32 Geometric = AtlasSize.Z / GMaterialCacheFieldAtlasGrowthDenominator * GMaterialCacheFieldAtlasGrowthNumerator;
+
+	// Deeper first
+	if (NeededZ != MAX_int32)
+	{
+		const int32 Depth = AlignUp(FMath::Max(UsedZ + NeededZ, Geometric), MATERIAL_CACHE_FIELD_ATLAS_GROW_ALIGNMENT_Z);
+		if (Depth <= FMath::Min(MaxAxis, GMaterialCacheFieldAtlasMaxDepthRatio * EdgeXY))
+		{
+			return FIntVector(AtlasSize.X, AtlasSize.Y, Depth);
+		}
+	}
+
+	// Wider, the pages gain cells as the edge grows
+	for (int32 Edge = EdgeXY + MATERIAL_CACHE_FIELD_ATLAS_GROW_ALIGNMENT_XY; Edge <= MaxAxis; Edge += MATERIAL_CACHE_FIELD_ATLAS_GROW_ALIGNMENT_XY)
+	{
+		const int32 NeededAtEdge = ComputeNeededZ(Demand, FIntPoint(Edge, Edge));
+		if (NeededAtEdge == MAX_int32)
+		{
+			continue;
+		}
+
+		const int32 Depth = AlignUp(FMath::Max(UsedZ + NeededAtEdge, AtlasSize.Z), MATERIAL_CACHE_FIELD_ATLAS_GROW_ALIGNMENT_Z);
+		if (Depth <= FMath::Min(MaxAxis, GMaterialCacheFieldAtlasMaxDepthRatio * Edge))
+		{
+			return FIntVector(Edge, Edge, Depth);
+		}
+	}
+
+	return FIntVector(MaxAxis, MaxAxis, MaxAxis);
+}
+
+void FMaterialCacheFieldProvider::CreateAtlasIfNeeded(const TArray<FStrideDemand>& Demand)
 {
 	if (AtlasTexture.IsValid())
 	{
 		return;
 	}
 
-	const int32 MaxAxis = GetAtlasMaxAxis();
-	const int32 Edge    = FMath::Clamp(
-		AlignUp(CVarMaterialCacheFieldAtlasInitialSize.GetValueOnAnyThread(), MATERIAL_CACHE_FIELD_ATLAS_GROW_ALIGNMENT_XY),
+	const int32 MaxAxis   = GetAtlasMaxAxis();
+	const int32 MaxStride = Demand.IsEmpty() ? 0 : Demand[0].Stride;
+	const int32 Edge      = FMath::Clamp(
+		AlignUp(FMath::Max(CVarMaterialCacheFieldAtlasInitialSize.GetValueOnAnyThread(), MaxStride), MATERIAL_CACHE_FIELD_ATLAS_GROW_ALIGNMENT_XY),
 		MATERIAL_CACHE_FIELD_ATLAS_GROW_ALIGNMENT_XY,
 		MaxAxis
 	);
 
-	RecreateAtlas(FIntVector(Edge, Edge, Edge));
+	// Sized for the first field, then grown like any other step
+	AtlasSize = FIntVector(Edge, Edge, 0);
+
+	const int32 NeededZ = ComputeNeededZ(Demand, FIntPoint(Edge, Edge));
+	FIntVector  Size    = ChooseGrownAtlasSize(Demand, NeededZ);
+	Size.Z = FMath::Clamp(Size.Z, MATERIAL_CACHE_FIELD_ATLAS_GROW_ALIGNMENT_Z, MaxAxis);
+
+	RecreateAtlas(Size);
 }
 
 bool FMaterialCacheFieldProvider::RecreateAtlas(const FIntVector& NewSize)
@@ -408,6 +601,39 @@ bool FMaterialCacheFieldProvider::RecreateAtlas(const FIntVector& NewSize)
 	return true;
 }
 
+bool FMaterialCacheFieldProvider::EnsureAtlasCapacity(const TArray<FStrideDemand>& Demand)
+{
+	CreateAtlasIfNeeded(Demand);
+
+	if (!AtlasTexture.IsValid())
+	{
+		return false;
+	}
+
+	for (;;)
+	{
+		const int32 NeededZ = ComputeNeededZ(Demand, FIntPoint(AtlasSize.X, AtlasSize.Y));
+		if (NeededZ <= GetFreeZ())
+		{
+			return true;
+		}
+
+		// Released fields go before the texture grows
+		if (EvictOne())
+		{
+			continue;
+		}
+
+		const FIntVector Grown = ChooseGrownAtlasSize(Demand, NeededZ);
+		if (Grown == AtlasSize)
+		{
+			return false;
+		}
+
+		return RecreateAtlas(Grown);
+	}
+}
+
 void FMaterialCacheFieldProvider::CreateEntryBufferOrResize()
 {
 	const uint64 MinBufferSize = sizeof(UE::HLSL::FMaterialCacheFieldEntry) * Entries.Num();
@@ -417,7 +643,7 @@ void FMaterialCacheFieldProvider::CreateEntryBufferOrResize()
 		return;
 	}
 
-	const uint32 ElementCount = FMath::Max(512u, static_cast<uint32>(Entries.Num() * 1.5f));
+	const uint32 ElementCount = FMath::Max(GMaterialCacheFieldEntryBufferMinElements, static_cast<uint32>(Entries.Num() * GMaterialCacheFieldEntryBufferGrowth));
 
 	EntryBuffer = FRHICommandListImmediate::Get().CreateBuffer(
 		FRHIBufferCreateDesc::CreateStructured<FUintVector4>(TEXT("MaterialCache.FieldEntryBuffer"), ElementCount * MATERIAL_CACHE_FIELD_ENTRY_UINT4S)
@@ -429,44 +655,8 @@ void FMaterialCacheFieldProvider::CreateEntryBufferOrResize()
 		EntryBuffer,
 		FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(EntryBuffer)
 	);
-}
 
-void FMaterialCacheFieldProvider::CreateBrickTableBuffersOrResize()
-{
-	CreatePoolBufferOrResize<FMaterialCacheFieldBrickSlot>(BrickTableBuffer, BrickTableBufferSRV, TEXT("MaterialCache.FieldBrickTable"), BrickTable.Num());
-	CreatePoolBufferOrResize<FMaterialCacheFieldBrickBlock>(BrickBlocksBuffer, BrickBlocksBufferSRV, TEXT("MaterialCache.FieldBrickBlocks"), BrickBlocks.Num());
-	CreatePoolBufferOrResize<FMaterialCacheFieldBrickMomentsRecord>(BrickMomentsBuffer, BrickMomentsBufferSRV, TEXT("MaterialCache.FieldBrickMoments"), BrickMoments.Num());
-	CreatePoolBufferOrResize<uint32>(OccupancyMipsBuffer, OccupancyMipsBufferSRV, TEXT("MaterialCache.FieldOccupancyMips"), OccupancyMips.Num());
-}
-
-template <typename ElementType>
-bool FMaterialCacheFieldProvider::AllocatePoolRange(TArray<ElementType>& Pool, TArray<FFreeRange>& Ranges, int32 Count, uint32& OutOffset)
-{
-	if (Count <= 0)
-	{
-		OutOffset = 0;
-		return true;
-	}
-
-	if (AllocateRange(Ranges, Count, OutOffset))
-	{
-		return true;
-	}
-
-	OutOffset = static_cast<uint32>(Pool.Num());
-	Pool.AddUninitialized(Count);
-
-	return true;
-}
-
-FMaterialCacheFieldProvider::FTableOffsets FMaterialCacheFieldProvider::GetTableOffsets(const FResidency& Residency)
-{
-	FTableOffsets Out;
-	Out.Slots   = Residency.BrickTableOffset;
-	Out.Blocks  = Residency.BrickBlocksOffset;
-	Out.Moments = Residency.BrickMomentsOffset;
-	Out.Mips    = Residency.OccupancyMipsOffset;
-	return Out;
+	bEntriesDirty = true;
 }
 
 void FMaterialCacheFieldProvider::ExtendPage(FBrickPage& Page, const FIntPoint& Cells)
@@ -549,8 +739,6 @@ bool FMaterialCacheFieldProvider::GrowAtlasForStride(int32 Stride)
 
 bool FMaterialCacheFieldProvider::AllocateBrickCell(int32 Stride, FIntVector& OutOrigin)
 {
-	CreateAtlasIfNeeded();
-
 	if (!AtlasTexture.IsValid())
 	{
 		return false;
@@ -577,6 +765,7 @@ bool FMaterialCacheFieldProvider::AllocateBrickCell(int32 Stride, FIntVector& Ou
 			continue;
 		}
 
+		// Pre-sizing left no room, the last resort step
 		if (!GrowAtlasForStride(Stride))
 		{
 			return false;
@@ -612,15 +801,17 @@ void FMaterialCacheFieldProvider::FreeBrickCell(const FIntVector& Origin, int32 
 	ensureMsgf(false, TEXT("Material cache field brick at %d,%d,%d with stride %d belongs to no page"), Origin.X, Origin.Y, Origin.Z, Stride);
 }
 
-bool FMaterialCacheFieldProvider::AllocateBricks(const FMaterialCacheFieldData& Field, uint32 BrickTableOffset, uint64& OutTexels)
+bool FMaterialCacheFieldProvider::AllocateBricks(const FMaterialCacheFieldBlobView& Blob, TArray<FMaterialCacheFieldBrickSlot>& OutSlots, TArray<FPlacedBrick>& OutPlaced, uint64& OutTexels)
 {
 	OutTexels = 0;
+	OutSlots.SetNumUninitialized(Blob.BrickTable.Num());
+	OutPlaced.Reset();
 
-	for (int32 i = 0; i < Field.BrickTable.Num(); ++i)
+	for (int32 i = 0; i < Blob.BrickTable.Num(); ++i)
 	{
-		const FMaterialCacheFieldBrickSlot& Baked = Field.BrickTable[i];
+		const FMaterialCacheFieldBrickSlot& Baked = Blob.BrickTable[i];
 
-		FMaterialCacheFieldBrickSlot& Slot = BrickTable[BrickTableOffset + i];
+		FMaterialCacheFieldBrickSlot& Slot = OutSlots[i];
 		Slot = Baked;
 
 		if (Baked.Origin == MATERIAL_CACHE_FIELD_EMPTY_BRICK)
@@ -633,37 +824,35 @@ bool FMaterialCacheFieldProvider::AllocateBricks(const FMaterialCacheFieldData& 
 		FIntVector Origin;
 		if (!AllocateBrickCell(Stride, Origin))
 		{
-			Slot.Origin = MATERIAL_CACHE_FIELD_EMPTY_BRICK;
-			FreeBricks(BrickTableOffset, i);
+			FreeBricks(OutPlaced);
+			OutPlaced.Reset();
 			return false;
 		}
 
-		Slot.Origin = PackBrickOrigin(Origin);
+		Slot.Origin = PackMaterialCacheFieldBrickOrigin(Origin);
 		OutTexels  += static_cast<uint64>(Stride) * Stride * Stride;
+
+		FPlacedBrick& Placed = OutPlaced.AddDefaulted_GetRef();
+		Placed.Origin = Slot.Origin;
+		Placed.Meta   = Baked.Meta;
 	}
 
 	return true;
 }
 
-void FMaterialCacheFieldProvider::FreeBricks(uint32 BrickTableOffset, int32 Count)
+void FMaterialCacheFieldProvider::FreeBricks(const TArray<FPlacedBrick>& Placed)
 {
-	for (int32 i = 0; i < Count; ++i)
+	for (const FPlacedBrick& Brick : Placed)
 	{
-		const FMaterialCacheFieldBrickSlot& Slot = BrickTable[BrickTableOffset + i];
-		if (Slot.Origin == MATERIAL_CACHE_FIELD_EMPTY_BRICK)
-		{
-			continue;
-		}
-
-		FreeBrickCell(UnpackBrickOrigin(Slot.Origin), GetBrickStride(Slot.Meta));
+		FreeBrickCell(UnpackMaterialCacheFieldBrickOrigin(Brick.Origin), GetBrickStride(Brick.Meta));
 	}
 }
 
-void FMaterialCacheFieldProvider::UploadFieldBricks(FRHICommandListImmediate& RHICmdList, const FMaterialCacheFieldData& Field, uint32 BrickTableOffset)
+void FMaterialCacheFieldProvider::UploadFieldBricks(FRHICommandListImmediate& RHICmdList, const FMaterialCacheFieldDesc& Desc, const FMaterialCacheFieldBlobView& Blob, const TArray<FMaterialCacheFieldBrickSlot>& Slots)
 {
 	TArray<int32, TInlineAllocator<16>> Strides;
 
-	for (const FMaterialCacheFieldBrickSlot& Baked : Field.BrickTable)
+	for (const FMaterialCacheFieldBrickSlot& Baked : Blob.BrickTable)
 	{
 		if (Baked.Origin != MATERIAL_CACHE_FIELD_EMPTY_BRICK)
 		{
@@ -677,16 +866,16 @@ void FMaterialCacheFieldProvider::UploadFieldBricks(FRHICommandListImmediate& RH
 		FIntVector RunDest   = FIntVector::ZeroValue;
 		int32      RunCount  = 0;
 
-		for (int32 i = 0; i < Field.BrickTable.Num(); ++i)
+		for (int32 i = 0; i < Blob.BrickTable.Num(); ++i)
 		{
-			const FMaterialCacheFieldBrickSlot& Baked = Field.BrickTable[i];
+			const FMaterialCacheFieldBrickSlot& Baked = Blob.BrickTable[i];
 			if (Baked.Origin == MATERIAL_CACHE_FIELD_EMPTY_BRICK || GetBrickStride(Baked.Meta) != Stride)
 			{
 				continue;
 			}
 
-			const FIntVector Source = UnpackBrickOrigin(Baked.Origin);
-			const FIntVector Dest   = UnpackBrickOrigin(BrickTable[BrickTableOffset + i].Origin);
+			const FIntVector Source = UnpackMaterialCacheFieldBrickOrigin(Baked.Origin);
+			const FIntVector Dest   = UnpackMaterialCacheFieldBrickOrigin(Slots[i].Origin);
 			const FIntVector Step(RunCount * Stride, 0, 0);
 
 			if (RunCount > 0 && Source == RunSource + Step && Dest == RunDest + Step)
@@ -695,14 +884,163 @@ void FMaterialCacheFieldProvider::UploadFieldBricks(FRHICommandListImmediate& RH
 				continue;
 			}
 
-			UploadBrickRun(RHICmdList, AtlasTexture, Field, RunSource, RunDest, Stride, RunCount);
+			UploadBrickRun(RHICmdList, AtlasTexture, Desc.AtlasSize, Blob.Payload.GetData(), RunSource, RunDest, Stride, RunCount);
 
 			RunSource = Source;
 			RunDest   = Dest;
 			RunCount  = 1;
 		}
 
-		UploadBrickRun(RHICmdList, AtlasTexture, Field, RunSource, RunDest, Stride, RunCount);
+		UploadBrickRun(RHICmdList, AtlasTexture, Desc.AtlasSize, Blob.Payload.GetData(), RunSource, RunDest, Stride, RunCount);
+	}
+}
+
+void FMaterialCacheFieldProvider::ReleaseResidency(FResidency& Residency)
+{
+	// The dispatcher owns the read buffer, so the request just goes
+	if (Residency.State == EResidencyState::Loading)
+	{
+		Residency.Load.Read.Cancel();
+		Residency.Load = FMaterialCacheFieldBulkRequest();
+	}
+
+	if (Residency.State != EResidencyState::Resident)
+	{
+		return;
+	}
+
+	FreeBricks(Residency.PlacedBricks);
+	FreePoolRange(BrickTablePool, Residency.Tables.Slots, Residency.Counts.Slots);
+	FreePoolRange(BrickBlocksPool, Residency.Tables.Blocks, Residency.Counts.Blocks);
+	FreePoolRange(BrickMomentsPool, Residency.Tables.Moments, Residency.Counts.Moments);
+	FreePoolRange(OccupancyMipsPool, Residency.Tables.Mips, Residency.Counts.Mips);
+
+	Residency.PlacedBricks.Empty();
+	Residency.AtlasTexels = 0;
+	Residency.State       = EResidencyState::Pending;
+}
+
+bool FMaterialCacheFieldProvider::EvictOne()
+{
+	FGuid Victim;
+	uint64 Oldest = MAX_uint64;
+
+	for (const TPair<FGuid, FResidency>& Pair : Fields)
+	{
+		if (Pair.Value.RefCount == 0 && Pair.Value.State == EResidencyState::Resident && Pair.Value.LastUse < Oldest)
+		{
+			Oldest = Pair.Value.LastUse;
+			Victim = Pair.Key;
+		}
+	}
+
+	if (!Victim.IsValid())
+	{
+		return false;
+	}
+
+	FResidency& Residency = Fields[Victim];
+	ReleaseResidency(Residency);
+	Fields.Remove(Victim);
+
+	RefreshEntries(Victim);
+	ResidencyGeneration++;
+
+	return true;
+}
+
+bool FMaterialCacheFieldProvider::Place(FRHICommandListImmediate& RHICmdList, FResidency& Residency, TConstArrayView<uint8> Bytes)
+{
+	const FMaterialCacheFieldData& Field = *Residency.Field;
+	const FMaterialCacheFieldDesc& Desc  = Field.Desc;
+
+	FMaterialCacheFieldBlobView Blob;
+	if (!ParseMaterialCacheFieldBlob(Bytes, Blob))
+	{
+		UE_LOGF(LogRenderer, Error, "Material cache field %ls carries a malformed blob of %d bytes", *Field.Guid.ToString(), Bytes.Num());
+		return false;
+	}
+
+	const int64 ExpectedPayload = static_cast<int64>(Desc.AtlasSize.X) * Desc.AtlasSize.Y * Desc.AtlasSize.Z * GetAtlasTexelBytes();
+	const int64 ExpectedSlots   = static_cast<int64>(Desc.BrickGrid.X) * Desc.BrickGrid.Y * Desc.BrickGrid.Z;
+	if (Blob.Payload.Num() != ExpectedPayload || Blob.BrickTable.Num() != ExpectedSlots)
+	{
+		UE_LOGF(LogRenderer, Error, "Material cache field %ls blob does not match its descriptor", *Field.Guid.ToString());
+		return false;
+	}
+
+	GatherStrideDemand(Blob, Residency);
+	EnsureAtlasCapacity(Residency.Strides);
+
+	// Tables
+	Residency.Counts.Slots   = Blob.BrickTable.Num();
+	Residency.Counts.Blocks  = Blob.BrickBlocks.Num();
+	Residency.Counts.Moments = Blob.BrickMoments.Num();
+	Residency.Counts.Mips    = Blob.OccupancyMips.Num();
+
+	AllocatePoolRange(BrickTablePool, Residency.Counts.Slots, Residency.Tables.Slots);
+	AllocatePoolRange(BrickBlocksPool, Residency.Counts.Blocks, Residency.Tables.Blocks);
+	AllocatePoolRange(BrickMomentsPool, Residency.Counts.Moments, Residency.Tables.Moments);
+	AllocatePoolRange(OccupancyMipsPool, Residency.Counts.Mips, Residency.Tables.Mips);
+
+	// Bricks
+	TArray<FMaterialCacheFieldBrickSlot> Slots;
+	if (!AllocateBricks(Blob, Slots, Residency.PlacedBricks, Residency.AtlasTexels))
+	{
+		FreePoolRange(BrickTablePool, Residency.Tables.Slots, Residency.Counts.Slots);
+		FreePoolRange(BrickBlocksPool, Residency.Tables.Blocks, Residency.Counts.Blocks);
+		FreePoolRange(BrickMomentsPool, Residency.Tables.Moments, Residency.Counts.Moments);
+		FreePoolRange(OccupancyMipsPool, Residency.Tables.Mips, Residency.Counts.Mips);
+
+		UE_LOGF(
+			LogRenderer, Error,
+			"Material cache field atlas at %dx%dx%d cannot place a field of %d bricks and cannot grow past %d texels per axis (r.MaterialCache.FieldAtlasMaxSize)",
+			AtlasSize.X, AtlasSize.Y, AtlasSize.Z, Blob.BrickTable.Num(), GetAtlasMaxAxis()
+		);
+
+		return false;
+	}
+
+	// Device
+	GrowPoolBuffer<FMaterialCacheFieldBrickSlot>(RHICmdList, BrickTablePool, TEXT("MaterialCache.FieldBrickTable"));
+	GrowPoolBuffer<FMaterialCacheFieldBrickBlock>(RHICmdList, BrickBlocksPool, TEXT("MaterialCache.FieldBrickBlocks"));
+	GrowPoolBuffer<FMaterialCacheFieldBrickMomentsRecord>(RHICmdList, BrickMomentsPool, TEXT("MaterialCache.FieldBrickMoments"));
+	GrowPoolBuffer<uint32>(RHICmdList, OccupancyMipsPool, TEXT("MaterialCache.FieldOccupancyMips"));
+
+	UploadPoolRange(RHICmdList, BrickTablePool, Residency.Tables.Slots, MakeConstArrayView(Slots), TEXT("MaterialCache.HostFieldBrickTable"));
+	UploadPoolRange(RHICmdList, BrickBlocksPool, Residency.Tables.Blocks, Blob.BrickBlocks, TEXT("MaterialCache.HostFieldBrickBlocks"));
+	UploadPoolRange(RHICmdList, BrickMomentsPool, Residency.Tables.Moments, Blob.BrickMoments, TEXT("MaterialCache.HostFieldBrickMoments"));
+	UploadPoolRange(RHICmdList, OccupancyMipsPool, Residency.Tables.Mips, Blob.OccupancyMips, TEXT("MaterialCache.HostFieldOccupancyMips"));
+
+	UploadFieldBricks(RHICmdList, Desc, Blob, Slots);
+
+	Residency.BlobBytes = Bytes.Num();
+	Residency.State     = EResidencyState::Resident;
+
+	return true;
+}
+
+void FMaterialCacheFieldProvider::RefreshEntries(const FGuid& Guid)
+{
+	for (int32 i = 0; i < EntryFields.Num(); ++i)
+	{
+		const TSharedPtr<const FMaterialCacheFieldData>& Field = EntryFields[i];
+		if (!Field.IsValid() || Field->Guid != Guid)
+		{
+			continue;
+		}
+
+		UE::HLSL::FMaterialCacheFieldEntry Entry;
+		FMemory::Memzero(Entry);
+
+		const FResidency* It = Fields.Find(Guid);
+		if (It && It->State == EResidencyState::Resident)
+		{
+			Entry = PackFieldEntry(Field->Desc, Field->LocalToWorld, It->Tables, Field->PrimitiveTagOffset);
+		}
+
+		Entries[i]    = Entry;
+		bEntriesDirty = true;
 	}
 }
 
@@ -722,39 +1060,22 @@ FMaterialCacheFieldProvider::FMemoryUsage FMaterialCacheFieldProvider::ComputeMe
 		Usage.EntryBufferBytes = EntryBuffer->GetDesc().Size;
 	}
 
-	if (BrickTableBuffer.IsValid())
+	const FPool* Pools[] = { &BrickTablePool, &BrickBlocksPool, &BrickMomentsPool, &OccupancyMipsPool };
+	for (const FPool* Pool : Pools)
 	{
-		Usage.BrickTableBufferBytes += BrickTableBuffer->GetDesc().Size;
+		if (Pool->Buffer.IsValid())
+		{
+			Usage.BrickTableBufferBytes += Pool->Buffer->GetDesc().Size;
+		}
+
+		Usage.PoolBytes += Pool->FreeRanges.GetAllocatedSize();
 	}
 
-	if (BrickBlocksBuffer.IsValid())
-	{
-		Usage.BrickTableBufferBytes += BrickBlocksBuffer->GetDesc().Size;
-	}
-
-	if (BrickMomentsBuffer.IsValid())
-	{
-		Usage.BrickTableBufferBytes += BrickMomentsBuffer->GetDesc().Size;
-	}
-
-	if (OccupancyMipsBuffer.IsValid())
-	{
-		Usage.BrickTableBufferBytes += OccupancyMipsBuffer->GetDesc().Size;
-	}
-
-	Usage.PoolBytes =
+	Usage.PoolBytes +=
 		  Entries.GetAllocatedSize()
-		+ BrickTable.GetAllocatedSize()
-		+ FreeBrickTableRanges.GetAllocatedSize()
-		+ BrickBlocks.GetAllocatedSize()
-		+ FreeBrickBlockRanges.GetAllocatedSize()
-		+ BrickMoments.GetAllocatedSize()
-		+ FreeBrickMomentsRanges.GetAllocatedSize()
-		+ OccupancyMips.GetAllocatedSize()
-		+ FreeOccupancyMipRanges.GetAllocatedSize()
+		+ EntryFields.GetAllocatedSize()
 		+ FreeZRanges.GetAllocatedSize()
 		+ Pages.GetAllocatedSize()
-		+ PendingUploads.GetAllocatedSize()
 		+ Fields.GetAllocatedSize();
 
 	for (const FBrickPage& Page : Pages)
@@ -764,24 +1085,25 @@ FMaterialCacheFieldProvider::FMemoryUsage FMaterialCacheFieldProvider::ComputeMe
 
 	for (const TPair<FGuid, FResidency>& Pair : Fields)
 	{
-		if (!Pair.Value.Field.IsValid())
+		const FResidency& Residency = Pair.Value;
+		if (!Residency.Field.IsValid())
 		{
 			continue;
 		}
 
-		Usage.PayloadBytes += Pair.Value.Field->Payload.GetAllocatedSize();
-		Usage.PayloadBytes += Pair.Value.Field->BrickTable.GetAllocatedSize();
-		Usage.PayloadBytes += Pair.Value.Field->BrickBlocks.GetAllocatedSize();
-		Usage.PayloadBytes += Pair.Value.Field->BrickMoments.GetAllocatedSize();
-		Usage.PayloadBytes += Pair.Value.Field->OccupancyMips.GetAllocatedSize();
+		Usage.PoolBytes     += Residency.PlacedBricks.GetAllocatedSize() + Residency.Strides.GetAllocatedSize();
+		Usage.SnapshotBytes += sizeof(FMaterialCacheFieldData) + (Residency.Field->Footprint.IsValid() ? Residency.Field->Footprint->Nodes.GetAllocatedSize() : 0);
+		Usage.LoadBytes     += (Residency.State == EResidencyState::Loading && Residency.Field->Bulk.IsValid()) ? Residency.Field->Bulk->GetBlobBytes() : 0;
 
-		if (Pair.Value.bResident)
+		if (Residency.Field->Bulk.IsValid())
 		{
-			Usage.AtlasResidentBytes      += Pair.Value.AtlasTexels * TexelBytes;
-			Usage.BrickTableResidentBytes += Pair.Value.Field->BrickTable.Num() * sizeof(FMaterialCacheFieldBrickSlot);
-			Usage.BrickTableResidentBytes += Pair.Value.Field->BrickBlocks.Num() * sizeof(FMaterialCacheFieldBrickBlock);
-			Usage.BrickTableResidentBytes += Pair.Value.Field->BrickMoments.Num() * sizeof(FMaterialCacheFieldBrickMomentsRecord);
-			Usage.BrickTableResidentBytes += Pair.Value.Field->OccupancyMips.Num() * sizeof(uint32);
+			Usage.BulkResidentBytes += Residency.Field->Bulk->GetResidentBytes();
+		}
+
+		if (Residency.State == EResidencyState::Resident)
+		{
+			Usage.AtlasResidentBytes      += Residency.AtlasTexels * TexelBytes;
+			Usage.BrickTableResidentBytes += GetResidentTableBytes(Residency.Counts);
 		}
 	}
 
@@ -800,7 +1122,8 @@ void FMaterialCacheFieldProvider::UpdateMemoryStats()
 	AtlasUnusedStat.Set(AtlasUnusedBytes);
 	BrickTableUnusedStat.Set(BrickTableUnusedBytes);
 	EntryBufferStat.Set(Usage.EntryBufferBytes);
-	PayloadStat.Set(Usage.PayloadBytes);
+	SnapshotStat.Set(Usage.SnapshotBytes);
+	LoadStat.Set(Usage.LoadBytes);
 	PoolStat.Set(Usage.PoolBytes);
 #endif // STATS
 }
@@ -817,7 +1140,7 @@ FMaterialCacheFieldUniformData FMaterialCacheFieldProvider::GetUniformData(const
 	FScopeLock Lock(&Mutex);
 
 	const FResidency* It = Fields.Find(Field->Guid);
-	if (!It || !It->bResident)
+	if (!It || It->State != EResidencyState::Resident)
 	{
 		return Out;
 	}
@@ -825,7 +1148,7 @@ FMaterialCacheFieldUniformData FMaterialCacheFieldProvider::GetUniformData(const
 	const UE::HLSL::FMaterialCacheFieldEntry Entry = PackFieldEntry(
 		Field->Desc,
 		Field->LocalToWorld,
-		GetTableOffsets(*It),
+		It->Tables,
 		Field->GetPrimitiveTagOffset()
 	);
 
@@ -876,73 +1199,26 @@ void FMaterialCacheFieldProvider::Register(const TSharedPtr<const FMaterialCache
 		return;
 	}
 
-	bool bResidencyChanged = false;
+	FScopeLock Lock(&Mutex);
 
+	// Still placed from an earlier registration?
+	if (FResidency* It = Fields.Find(Field->Guid))
 	{
-		FScopeLock Lock(&Mutex);
+		It->RefCount++;
+		It->Field = Field;
 
-		if (FResidency* It = Fields.Find(Field->Guid))
+		if (It->State == EResidencyState::Failed)
 		{
-			It->RefCount++;
-			return;
+			It->State = EResidencyState::Pending;
 		}
 
-		bResidencyChanged = true;
-
-		FResidency& Residency = Fields.Add(Field->Guid);
-		Residency.Field       = Field;
-		Residency.RefCount    = 1;
-
-		// Try to allocate range
-		if (!Field->BrickTable.IsEmpty() && AllocatePoolRange(BrickTable, FreeBrickTableRanges, Field->BrickTable.Num(), Residency.BrickTableOffset))
-		{
-			if (AllocateBricks(*Field, Residency.BrickTableOffset, Residency.AtlasTexels))
-			{
-				AllocatePoolRange(BrickBlocks, FreeBrickBlockRanges, Field->BrickBlocks.Num(), Residency.BrickBlocksOffset);
-				AllocatePoolRange(BrickMoments, FreeBrickMomentsRanges, Field->BrickMoments.Num(), Residency.BrickMomentsOffset);
-				AllocatePoolRange(OccupancyMips, FreeOccupancyMipRanges, Field->OccupancyMips.Num(), Residency.OccupancyMipsOffset);
-
-				for (int32 i = 0; i < Field->BrickBlocks.Num(); ++i)
-				{
-					BrickBlocks[Residency.BrickBlocksOffset + i] = Field->BrickBlocks[i];
-				}
-
-				for (int32 i = 0; i < Field->BrickMoments.Num(); ++i)
-				{
-					BrickMoments[Residency.BrickMomentsOffset + i] = Field->BrickMoments[i];
-				}
-
-				for (int32 i = 0; i < Field->OccupancyMips.Num(); ++i)
-				{
-					OccupancyMips[Residency.OccupancyMipsOffset + i] = Field->OccupancyMips[i];
-				}
-
-				Residency.bResident = true;
-				bBrickTableDirty    = true;
-
-				CreateBrickTableBuffersOrResize();
-				PendingUploads.Add(Field->Guid);
-			}
-			else
-			{
-				FreeRange(FreeBrickTableRanges, Residency.BrickTableOffset, Field->BrickTable.Num());
-			}
-		}
-
-		if (!Residency.bResident)
-		{
-			UE_LOGF(
-				LogRenderer, Error,
-				"Material cache field atlas at %dx%dx%d cannot place a field of %d bricks and cannot grow past %d texels per axis (r.MaterialCache.FieldAtlasMaxSize)",
-				AtlasSize.X, AtlasSize.Y, AtlasSize.Z, Field->BrickTable.Num(), GetAtlasMaxAxis()
-			);
-		}
+		return;
 	}
 
-	if (bResidencyChanged)
-	{
-		BroadcastFieldInvalidation();
-	}
+	FResidency& Residency = Fields.Add(Field->Guid);
+	Residency.Field    = Field;
+	Residency.RefCount = 1;
+	Residency.State    = EResidencyState::Pending;
 }
 
 void FMaterialCacheFieldProvider::Unregister(const TSharedPtr<const FMaterialCacheFieldData>& Field)
@@ -952,48 +1228,23 @@ void FMaterialCacheFieldProvider::Unregister(const TSharedPtr<const FMaterialCac
 		return;
 	}
 
-	bool bResidencyChanged = false;
+	FScopeLock Lock(&Mutex);
 
+	FResidency* It = Fields.Find(Field->Guid);
+	if (!It || --It->RefCount > 0)
 	{
-		FScopeLock Lock(&Mutex);
-
-		FResidency* It = Fields.Find(Field->Guid);
-		if (!It)
-		{
-			return;
-		}
-
-		if (--It->RefCount > 0)
-		{
-			return;
-		}
-
-		const bool          bWasResident = It->bResident;
-		const FTableOffsets Tables       = GetTableOffsets(*It);
-		const int32         SlotCount    = It->Field->BrickTable.Num();
-		const int32         BlockCount   = It->Field->BrickBlocks.Num();
-		const int32         MomentsCount = It->Field->BrickMoments.Num();
-		const int32         MipsCount    = It->Field->OccupancyMips.Num();
-
-		Fields.Remove(Field->Guid);
-		PendingUploads.Remove(Field->Guid);
-
-		if (bWasResident)
-		{
-			FreeBricks(Tables.Slots, SlotCount);
-			FreeRange(FreeBrickTableRanges, Tables.Slots, SlotCount);
-			FreeRange(FreeBrickBlockRanges, Tables.Blocks, BlockCount);
-			FreeRange(FreeBrickMomentsRanges, Tables.Moments, MomentsCount);
-			FreeRange(FreeOccupancyMipRanges, Tables.Mips, MipsCount);
-		}
-
-		bResidencyChanged = true;
+		return;
 	}
 
-	if (bResidencyChanged)
+	// Placed bricks stay until the space is needed
+	if (It->State == EResidencyState::Resident)
 	{
-		BroadcastFieldInvalidation();
+		It->LastUse = ++EvictionClock;
+		return;
 	}
+
+	ReleaseResidency(*It);
+	Fields.Remove(Field->Guid);
 }
 
 bool FMaterialCacheFieldProvider::GetBrickTableOffsets(const FGuid& Guid, FTableOffsets& OutOffsets)
@@ -1001,13 +1252,20 @@ bool FMaterialCacheFieldProvider::GetBrickTableOffsets(const FGuid& Guid, FTable
 	FScopeLock Lock(&Mutex);
 
 	const FResidency* It = Fields.Find(Guid);
-	if (!It || !It->bResident)
+	if (!It || It->State != EResidencyState::Resident)
 	{
 		return false;
 	}
 
-	OutOffsets = GetTableOffsets(*It);
+	OutOffsets = It->Tables;
 	return true;
+}
+
+uint32 FMaterialCacheFieldProvider::GetResidencyGeneration()
+{
+	FScopeLock Lock(&Mutex);
+
+	return ResidencyGeneration;
 }
 
 void FMaterialCacheFieldProvider::SetFieldEntry(uint32 TagOffset, const TSharedPtr<const FMaterialCacheFieldData>& Field)
@@ -1017,6 +1275,7 @@ void FMaterialCacheFieldProvider::SetFieldEntry(uint32 TagOffset, const TSharedP
 	if (Entries.Num() <= static_cast<int32>(TagOffset))
 	{
 		Entries.SetNumZeroed(static_cast<int32>(TagOffset) + 1);
+		EntryFields.SetNum(static_cast<int32>(TagOffset) + 1);
 	}
 
 	UE::HLSL::FMaterialCacheFieldEntry Entry;
@@ -1025,82 +1284,118 @@ void FMaterialCacheFieldProvider::SetFieldEntry(uint32 TagOffset, const TSharedP
 	if (Field.IsValid())
 	{
 		const FResidency* It = Fields.Find(Field->Guid);
-		if (It && It->bResident)
+		if (It && It->State == EResidencyState::Resident)
 		{
-			Entry = PackFieldEntry(Field->Desc, Field->LocalToWorld, GetTableOffsets(*It), Field->PrimitiveTagOffset);
+			Entry = PackFieldEntry(Field->Desc, Field->LocalToWorld, It->Tables, Field->PrimitiveTagOffset);
 		}
 	}
 
-	Entries[TagOffset] = Entry;
-	bEntriesDirty      = true;
+	Entries[TagOffset]     = Entry;
+	EntryFields[TagOffset] = Field;
+	bEntriesDirty          = true;
 
 	CreateEntryBufferOrResize();
+}
+
+bool FMaterialCacheFieldProvider::UpdateResidencies(FRHICommandListImmediate& RHICmdList)
+{
+	bool bResidencyChanged = false;
+
+	TArray<FGuid, TInlineAllocator<16>> Unplaced;
+	for (const TPair<FGuid, FResidency>& Pair : Fields)
+	{
+		if (Pair.Value.State == EResidencyState::Pending || Pair.Value.State == EResidencyState::Loading)
+		{
+			Unplaced.Add(Pair.Key);
+		}
+	}
+
+	// Reads land, then the field is placed and its bytes dropped
+	for (const FGuid& Guid : Unplaced)
+	{
+		FResidency& Residency = Fields[Guid];
+
+		EMaterialCacheFieldBulkStatus Status = EMaterialCacheFieldBulkStatus::Failed;
+		switch (Residency.State)
+		{
+		case EResidencyState::Pending:
+			Status = Residency.Field->Bulk.IsValid() ? Residency.Field->Bulk->BeginRead(Residency.Load) : EMaterialCacheFieldBulkStatus::Failed;
+			break;
+		case EResidencyState::Loading:
+			Status = FMaterialCacheFieldBulkSource::Poll(Residency.Load);
+			break;
+		default:
+			break;
+		}
+
+		switch (Status)
+		{
+		case EMaterialCacheFieldBulkStatus::Pending:
+			Residency.State = EResidencyState::Loading;
+			break;
+		case EMaterialCacheFieldBulkStatus::Ready:
+			Residency.State = Place(RHICmdList, Residency, FMaterialCacheFieldBulkSource::GetBytes(Residency.Load)) ? EResidencyState::Resident : EResidencyState::Failed;
+			Residency.Load = FMaterialCacheFieldBulkRequest();
+			RefreshEntries(Guid);
+			ResidencyGeneration++;
+			bResidencyChanged = true;
+			break;
+		default:
+			UE_LOGF(LogRenderer, Error, "Material cache field %ls has no readable bulk data", *Guid.ToString());
+			Residency.State = EResidencyState::Failed;
+			Residency.Load = FMaterialCacheFieldBulkRequest();
+			break;
+		}
+	}
+
+	return bResidencyChanged;
+}
+
+void FMaterialCacheFieldProvider::UploadEntries(FRHICommandListImmediate& RHICmdList)
+{
+	if (!bEntriesDirty || Entries.IsEmpty())
+	{
+		return;
+	}
+
+	// TODO: Currently all of them, scatter upload instead?
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::CreateStructured<UE::HLSL::FMaterialCacheFieldEntry>(TEXT("MaterialCache.HostFieldEntryBuffer"), Entries.Num())
+			.AddUsage(EBufferUsageFlags::Static)
+			.SetInitialState(ERHIAccess::CopySrc)
+			.SetInitActionInitializer();
+
+	TRHIBufferInitializer<UE::HLSL::FMaterialCacheFieldEntry> Initializer = RHICmdList.CreateBufferInitializer(CreateDesc);
+	Initializer.WriteArray(MakeConstArrayView(Entries));
+	FBufferRHIRef StagingBufferRHI = Initializer.Finalize();
+
+	RHICmdList.CopyBufferRegion(
+		EntryBuffer, 0,
+		StagingBufferRHI, 0,
+		sizeof(UE::HLSL::FMaterialCacheFieldEntry) * Entries.Num()
+	);
+
+	bEntriesDirty = false;
 }
 
 void FMaterialCacheFieldProvider::Update(FRDGBuilder& GraphBuilder)
 {
 	SCOPE_CYCLE_COUNTER(STAT_MaterialCache_FieldUpdate);
-	FScopeLock Lock(&Mutex);
 
-	const uint32 TexelBytes = GetAtlasTexelBytes();
+	bool bResidencyChanged = false;
 
-	// Handle uploads
-	for (const FGuid& Guid : PendingUploads)
 	{
-		const FResidency* It = Fields.Find(Guid);
-		if (!It || !It->bResident || !It->Field.IsValid())
-		{
-			continue;
-		}
+		FScopeLock Lock(&Mutex);
 
-		const FMaterialCacheFieldData& Field = *It->Field;
-		const FIntVector& Box = Field.Desc.AtlasSize;
-
-		const int64 ExpectedBytes = static_cast<int64>(Box.X) * Box.Y * Box.Z * TexelBytes;
-		if (!ensureMsgf(Field.Payload.Num() == ExpectedBytes, TEXT("Material cache field payload does not match its atlas size")))
-		{
-			continue;
-		}
-
-		UploadFieldBricks(GraphBuilder.RHICmdList, Field, It->BrickTableOffset);
+		bResidencyChanged = UpdateResidencies(GraphBuilder.RHICmdList);
+		UploadEntries(GraphBuilder.RHICmdList);
+		UpdateMemoryStats();
 	}
 
-	PendingUploads.Empty();
-
-	// Update pools
-	if (bBrickTableDirty)
+	if (bResidencyChanged)
 	{
-		UploadPool(GraphBuilder.RHICmdList, BrickTableBuffer.GetReference(), BrickTable, TEXT("MaterialCache.HostFieldBrickTable"));
-		UploadPool(GraphBuilder.RHICmdList, BrickBlocksBuffer.GetReference(), BrickBlocks, TEXT("MaterialCache.HostFieldBrickBlocks"));
-		UploadPool(GraphBuilder.RHICmdList, BrickMomentsBuffer.GetReference(), BrickMoments, TEXT("MaterialCache.HostFieldBrickMoments"));
-		UploadPool(GraphBuilder.RHICmdList, OccupancyMipsBuffer.GetReference(), OccupancyMips, TEXT("MaterialCache.HostFieldOccupancyMips"));
-		bBrickTableDirty = false;
+		BroadcastFieldInvalidation();
 	}
-
-	// Update entries
-	// TODO: Currently all of them, scatter upload instead?
-	if (bEntriesDirty && !Entries.IsEmpty())
-	{
-		const FRHIBufferCreateDesc CreateDesc =
-			FRHIBufferCreateDesc::CreateStructured<UE::HLSL::FMaterialCacheFieldEntry>(TEXT("MaterialCache.HostFieldEntryBuffer"), Entries.Num())
-				.AddUsage(EBufferUsageFlags::Static)
-				.SetInitialState(ERHIAccess::CopySrc)
-				.SetInitActionInitializer();
-
-		TRHIBufferInitializer<UE::HLSL::FMaterialCacheFieldEntry> Initializer = GraphBuilder.RHICmdList.CreateBufferInitializer(CreateDesc);
-		Initializer.WriteArray(MakeConstArrayView(Entries));
-		FBufferRHIRef StagingBufferRHI = Initializer.Finalize();
-
-		GraphBuilder.RHICmdList.CopyBufferRegion(
-			EntryBuffer, 0,
-			StagingBufferRHI, 0,
-			sizeof(UE::HLSL::FMaterialCacheFieldEntry) * Entries.Num()
-		);
-
-		bEntriesDirty = false;
-	}
-
-	UpdateMemoryStats();
 }
 
 void FMaterialCacheFieldProvider::GetDebugVisualizeTagOffsets(TArray<uint32>& OutTagOffsets, int32 TargetFieldIndex)
@@ -1111,7 +1406,7 @@ void FMaterialCacheFieldProvider::GetDebugVisualizeTagOffsets(TArray<uint32>& Ou
 
 	for (const TPair<FGuid, FResidency>& Pair : Fields)
 	{
-		if (!Pair.Value.bResident || !Pair.Value.Field.IsValid())
+		if (Pair.Value.State != EResidencyState::Resident || !Pair.Value.Field.IsValid())
 		{
 			continue;
 		}
@@ -1149,6 +1444,110 @@ void FMaterialCacheFieldProvider::GetDebugVisualizeTagOffsets(TArray<uint32>& Ou
 	OutTagOffsets.Add(Target);
 }
 
+void FMaterialCacheFieldProvider::Report(FOutputDevice& Ar)
+{
+	FScopeLock Lock(&Mutex);
+
+	const uint64       TexelBytes = GetAtlasTexelBytes();
+	const FMemoryUsage Usage      = ComputeMemoryUsage();
+
+	TArray<const FResidency*> Sorted;
+	int32 ResidentCount  = 0;
+	int32 LoadingCount   = 0;
+	int32 EvictableCount = 0;
+
+	for (const TPair<FGuid, FResidency>& Pair : Fields)
+	{
+		if (Pair.Value.Field.IsValid())
+		{
+			Sorted.Add(&Pair.Value);
+			ResidentCount  += Pair.Value.State == EResidencyState::Resident ? 1 : 0;
+			LoadingCount   += Pair.Value.State == EResidencyState::Loading || Pair.Value.State == EResidencyState::Pending ? 1 : 0;
+			EvictableCount += Pair.Value.State == EResidencyState::Resident && Pair.Value.RefCount == 0 ? 1 : 0;
+		}
+	}
+
+	// Tag order, so indices match r.MaterialCache.Field.Visualize.Target
+	Sorted.Sort([](const FResidency& A, const FResidency& B)
+	{
+		return A.Field->PrimitiveTagOffset < B.Field->PrimitiveTagOffset;
+	});
+
+	Ar.Logf(
+		TEXT("Material cache fields: %d registered, %d resident, %d loading, %d evictable, atlas %dx%dx%d in %d pages"),
+		Sorted.Num(), ResidentCount, LoadingCount, EvictableCount, AtlasSize.X, AtlasSize.Y, AtlasSize.Z, Pages.Num()
+	);
+
+	Ar.Logf(
+		TEXT("  Atlas %s of %s, tables %s of %s, entries %s, snapshots %s, loads in flight %s, pools %s, blobs in memory %s"),
+		*FormatMemory(Usage.AtlasResidentBytes),
+		*FormatMemory(Usage.AtlasTextureBytes),
+		*FormatMemory(Usage.BrickTableResidentBytes),
+		*FormatMemory(Usage.BrickTableBufferBytes),
+		*FormatMemory(Usage.EntryBufferBytes),
+		*FormatMemory(Usage.SnapshotBytes),
+		*FormatMemory(Usage.LoadBytes),
+		*FormatMemory(Usage.PoolBytes),
+		*FormatMemory(Usage.BulkResidentBytes)
+	);
+
+	int32 TargetIndex = 0;
+
+	for (const FResidency* Residency : Sorted)
+	{
+		const FMaterialCacheFieldData& Field = *Residency->Field;
+
+		FString Strides;
+		for (const FStrideDemand& Demand : Residency->Strides)
+		{
+			Strides += FString::Printf(TEXT(" %d^3:%d"), Demand.Stride, Demand.Count);
+		}
+
+		const bool   bResident   = Residency->State == EResidencyState::Resident;
+		const uint32 TagOffset   = Field.PrimitiveTagOffset;
+		const bool   bVisualized = bResident
+			&& TagOffset != MATERIAL_CACHE_FIELD_INVALID_TAG
+			&& Entries.IsValidIndex(static_cast<int32>(TagOffset))
+			&& (Entries[TagOffset].PackedFlags & MATERIAL_CACHE_FIELD_FLAG_VALID) != 0;
+
+		const FString Index          = bVisualized ? FString::FromInt(TargetIndex++) : FString(TEXT("-"));
+		const uint64  TableBytes     = bResident ? GetResidentTableBytes(Residency->Counts) : 0;
+		const FVector WorldSize      = GetMaterialCacheFieldWorldBounds(Field).GetSize();
+		const int32   FootprintNodes = Field.Footprint.IsValid() ? Field.Footprint->Nodes.Num() : 0;
+		const uint64  FootprintBytes = Field.Footprint.IsValid() ? Field.Footprint->Nodes.GetAllocatedSize() : 0;
+		const int64   BulkBytes      = Field.Bulk.IsValid() ? Field.Bulk->GetBlobBytes() : 0;
+		const int64   BulkResident   = Field.Bulk.IsValid() ? Field.Bulk->GetResidentBytes() : 0;
+
+		Ar.Logf(
+			TEXT("  [%s] Tag %u, %s, refs %d, %s, snapshot shared %d times"),
+			*Index, TagOffset, *Field.Guid.ToString(), Residency->RefCount,
+			GetStateName(Residency->State, bResident && Residency->RefCount == 0),
+			Residency->Field.GetSharedReferenceCount()
+		);
+
+		Ar.Logf(
+			TEXT("      Bricks: grid %dx%dx%d, %d of %d occupied, %d unshared, %d moments, strides%s"),
+			Field.Desc.BrickGrid.X, Field.Desc.BrickGrid.Y, Field.Desc.BrickGrid.Z,
+			Residency->PlacedBricks.Num(), Residency->Counts.Slots, Residency->UnsharedCount, Residency->Counts.Moments, *Strides
+		);
+
+		Ar.Logf(
+			TEXT("      Cells: %llu resampled, footprint %d nodes (%s)"),
+			Residency->CellCount, FootprintNodes, *FormatMemory(FootprintBytes)
+		);
+
+		Ar.Logf(
+			TEXT("      Atlas %s, tables %s, blob %s (%s), world size %.0fx%.0fx%.0f, peer group %u"),
+			*FormatMemory(Residency->AtlasTexels * TexelBytes),
+			*FormatMemory(TableBytes),
+			*FormatMemory(static_cast<uint64>(BulkBytes)),
+			BulkResident > 0 ? TEXT("shared in memory") : TEXT("on disk"),
+			WorldSize.X, WorldSize.Y, WorldSize.Z,
+			Field.PeerGroup
+		);
+	}
+}
+
 FMaterialCacheFieldBindingData FMaterialCacheFieldProvider::GetBindingData()
 {
 	FScopeLock Lock(&Mutex);
@@ -1158,10 +1557,10 @@ FMaterialCacheFieldBindingData FMaterialCacheFieldProvider::GetBindingData()
 	Out.AtlasTexture   = AtlasTexture.GetReference();
 	Out.EntryBufferSRV = EntryBufferSRV.GetReference();
 
-	Out.BrickTableSRV    = BrickTableBufferSRV.GetReference();
-	Out.BrickBlocksSRV   = BrickBlocksBufferSRV.GetReference();
-	Out.BrickMomentsSRV  = BrickMomentsBufferSRV.GetReference();
-	Out.OccupancyMipsSRV = OccupancyMipsBufferSRV.GetReference();
+	Out.BrickTableSRV    = BrickTablePool.BufferSRV.GetReference();
+	Out.BrickBlocksSRV   = BrickBlocksPool.BufferSRV.GetReference();
+	Out.BrickMomentsSRV  = BrickMomentsPool.BufferSRV.GetReference();
+	Out.OccupancyMipsSRV = OccupancyMipsPool.BufferSRV.GetReference();
 
 	if (AtlasSize.GetMin() > 0)
 	{

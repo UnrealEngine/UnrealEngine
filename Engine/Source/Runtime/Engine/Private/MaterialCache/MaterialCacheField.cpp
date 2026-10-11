@@ -1,14 +1,35 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialCache/MaterialCacheField.h"
+#include "MaterialCache/MaterialCacheFieldBulk.h"
 #include "Containers/BitArray.h"
 #include "EngineModule.h"
 #include "MaterialCache/IMaterialCacheTagProvider.h"
 #include "MaterialShared.h"
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
+#include "ProfilingDebugging/ResourceSize.h"
 #include "RendererInterface.h"
 #include "Serialization/Archive.h"
+#include "Serialization/CustomVersion.h"
+
+struct FMaterialCacheFieldCustomVersion
+{
+	enum Type
+	{
+		Base = 0,
+		BulkPayload,
+		VersionPlusOne,
+		LatestVersion = VersionPlusOne - 1
+	};
+
+	/** Identifies the field serialization version */
+	static const FGuid GUID;
+};
+
+const FGuid FMaterialCacheFieldCustomVersion::GUID(0xE38CB24D, 0x7D1549B3, 0x85A50D40, 0x4507D6A5);
+
+static FCustomVersionRegistration GRegisterMaterialCacheFieldCustomVersion(FMaterialCacheFieldCustomVersion::GUID, FMaterialCacheFieldCustomVersion::LatestVersion, TEXT("MaterialCacheField"));
 
 namespace
 {
@@ -883,7 +904,7 @@ namespace
 		}
 	}
 
-	void BuildBrickTables(const FLattice& Lattice, const TArray<FBrickBake>& Bricks, FMaterialCacheFieldData& OutData)
+	void BuildBrickTables(const FLattice& Lattice, const TArray<FBrickBake>& Bricks, FMaterialCacheFieldBakedData& OutData)
 	{
 		const FIntVector BlockGrid = (Lattice.BrickGrid + FIntVector(MATERIAL_CACHE_FIELD_BRICK_BLOCK_SIZE - 1)) / MATERIAL_CACHE_FIELD_BRICK_BLOCK_SIZE;
 
@@ -894,10 +915,7 @@ namespace
 		{
 			FMaterialCacheFieldBrickSlot& Slot = OutData.BrickTable[FlatIndex(Brick.Brick, Lattice.BrickGrid)];
 
-			Slot.Origin =
-				  (static_cast<uint32>(Brick.Origin.X) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK)
-				| ((static_cast<uint32>(Brick.Origin.Y) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK) << MATERIAL_CACHE_FIELD_BRICK_SLOT_BITS)
-				| ((static_cast<uint32>(Brick.Origin.Z) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK) << (2u * MATERIAL_CACHE_FIELD_BRICK_SLOT_BITS));
+			Slot.Origin = PackMaterialCacheFieldBrickOrigin(Brick.Origin);
 
 			Slot.Meta = (static_cast<uint32>(Brick.Log2N) & MATERIAL_CACHE_FIELD_BRICK_LOG2N_MASK)
 				| (Brick.bUnshared ? MATERIAL_CACHE_FIELD_BRICK_UNSHARED : 0u)
@@ -950,7 +968,7 @@ namespace
 		const FMaterialCacheFieldSource& Source,
 		const FMaterialCacheFieldBakeSettings& Settings,
 		const FLattice& Lattice,
-		FMaterialCacheFieldData& OutData,
+		FMaterialCacheFieldBakedData& OutData,
 		FBakeStats& OutStats)
 	{
 		if (Lattice.EstimatedTexels * MATERIAL_CACHE_FIELD_TEXEL_BYTES > Settings.MaxAtlasBytes)
@@ -1091,7 +1109,7 @@ FArchive& operator<<(FArchive& Ar, FMaterialCacheFieldBrickBlock& Block)
 	return Ar;
 }
 
-void FMaterialCacheFieldData::Serialize(FArchive& Ar)
+void FMaterialCacheFieldBakedData::Serialize(FArchive& Ar)
 {
 	Ar << Guid;
 	Ar << Desc.Offset;
@@ -1106,7 +1124,7 @@ void FMaterialCacheFieldData::Serialize(FArchive& Ar)
 	Ar << OccupancyMips;
 }
 
-FGuid FMaterialCacheFieldData::GetVersionKey()
+FGuid FMaterialCacheFieldBakedData::GetVersionKey()
 {
 	static FGuid VersionKey(TEXT("3d7c1e90-58a2-4f6b-9c41-2b8e6f0a7d15"));
 	return VersionKey;
@@ -1128,18 +1146,111 @@ int32 GetMaterialCacheFieldMipLevelCount(const FIntVector& BrickGrid)
 
 bool UMaterialCacheField::IsValid() const
 {
-	return Desc.BrickGrid.GetMin() > 0 && Desc.AtlasSize.GetMin() > 0 && !Payload.IsEmpty();
+	return Desc.BrickGrid.GetMin() > 0 && Desc.AtlasSize.GetMin() > 0 && GetBlobBytes() > 0;
 }
 
-void UMaterialCacheField::SetFromRenderData(const FMaterialCacheFieldData& Data)
+void UMaterialCacheField::TakeBlobFromBulk()
 {
-	Guid         = Data.Guid;
-	Desc         = Data.Desc;
-	Payload      = Data.Payload;
-	BrickTable    = Data.BrickTable;
-	BrickBlocks   = Data.BrickBlocks;
-	BrickMoments  = Data.BrickMoments;
-	OccupancyMips = Data.OccupancyMips;
+	TArray<uint8> Bytes;
+	Bytes.SetNumUninitialized(static_cast<int32>(BulkData.GetBulkDataSize()));
+	FMemory::Memcpy(Bytes.GetData(), BulkData.LockReadOnly(), Bytes.Num());
+	BulkData.Unlock();
+	BulkData.UnloadBulkData();
+
+	Blob = MakeShared<const TArray<uint8>>(MoveTemp(Bytes));
+}
+
+void UMaterialCacheField::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FMaterialCacheFieldCustomVersion::GUID);
+
+	Super::Serialize(Ar);
+
+	// Saved before the bulk payload? Loads empty until re-baked
+	if (Ar.IsLoading() && Ar.CustomVer(FMaterialCacheFieldCustomVersion::GUID) < FMaterialCacheFieldCustomVersion::BulkPayload)
+	{
+		UE_LOGF(LogMaterial, Warning, "Material cache field %ls predates the bulk payload and needs a re-bake", *GetPathName());
+		return;
+	}
+
+	// Archives that carry the payload take it from the blob, the bulk stays empty otherwise
+	const bool bCarriesPayload = Ar.IsTransacting() || (Ar.IsPersistent() && !Ar.IsObjectReferenceCollector() && !Ar.ShouldSkipBulkData());
+	if (Ar.IsSaving() && bCarriesPayload && Blob.IsValid() && !Blob->IsEmpty())
+	{
+		BulkData.Lock(LOCK_READ_WRITE);
+		FMemory::Memcpy(BulkData.Realloc(Blob->Num()), Blob->GetData(), Blob->Num());
+		BulkData.Unlock();
+	}
+
+	if (Ar.IsSaving())
+	{
+		BulkData.SetBulkDataFlags(BULKDATA_Force_NOT_InlinePayload);
+	}
+
+	BulkData.Serialize(Ar, this);
+
+	if (Ar.IsSaving())
+	{
+		BulkData.UnloadBulkData();
+	}
+
+	SerializeMaterialCacheFieldFootprint(Ar, Footprint);
+
+	if (!Ar.IsLoading())
+	{
+		return;
+	}
+
+	// Payloads that arrive in memory become the shared blob, disk backed ones wait for the first snapshot
+	Blob.Reset();
+
+	if (BulkData.IsBulkDataLoaded() && BulkData.GetBulkDataSize() > 0)
+	{
+		TakeBlobFromBulk();
+	}
+}
+
+void UMaterialCacheField::SetFromRenderData(const FMaterialCacheFieldBakedData& Data)
+{
+	Guid = Data.Guid;
+	Desc = Data.Desc;
+
+	TArray<uint8> Bytes;
+	WriteMaterialCacheFieldBlob(Data, Bytes);
+
+	FMaterialCacheFieldFootprint Built;
+	FMaterialCacheFieldBlobView  View;
+	if (ParseMaterialCacheFieldBlob(Bytes, View))
+	{
+		BuildMaterialCacheFieldFootprint(Desc, View, Built);
+	}
+
+	Footprint = MakeShared<const FMaterialCacheFieldFootprint>(MoveTemp(Built));
+	Blob.Reset();
+
+	if (!Bytes.IsEmpty())
+	{
+		Blob = MakeShared<const TArray<uint8>>(MoveTemp(Bytes));
+	}
+
+	// Whatever the bulk pointed at on disk no longer describes this field
+	BulkData = FByteBulkData();
+}
+
+TSharedPtr<const FMaterialCacheFieldBulkSource> UMaterialCacheField::MakeBulkSource() const
+{
+	if (Blob.IsValid())
+	{
+		return MakeShared<const FMaterialCacheFieldBulkSource>(Blob);
+	}
+
+	// Cooked payloads stay in their container and are read by descriptor
+	FMaterialCacheFieldReadDescriptor Read;
+	Read.ChunkId = BulkData.CreateChunkId();
+	Read.Offset  = BulkData.GetBulkDataOffsetInFile();
+	Read.Size    = BulkData.GetBulkDataSize();
+
+	return MakeShared<const FMaterialCacheFieldBulkSource>(Read);
 }
 
 TSharedPtr<const FMaterialCacheFieldData> UMaterialCacheField::CreateRenderData()
@@ -1152,14 +1263,19 @@ TSharedPtr<const FMaterialCacheFieldData> UMaterialCacheField::CreateRenderData(
 	// Reserved on first use, every snapshot must carry the same one
 	AllocatePrimitiveTagOffset();
 
+#if WITH_EDITOR
+	// Editor re-saves move the payload on disk, so it lives in memory here
+	if (!Blob.IsValid() && BulkData.GetBulkDataSize() > 0)
+	{
+		TakeBlobFromBulk();
+	}
+#endif // WITH_EDITOR
+
 	TSharedPtr<FMaterialCacheFieldData> Data = MakeShared<FMaterialCacheFieldData>();
 	Data->Guid               = Guid;
 	Data->Desc               = Desc;
-	Data->Payload            = Payload;
-	Data->BrickTable         = BrickTable;
-	Data->BrickBlocks        = BrickBlocks;
-	Data->BrickMoments       = BrickMoments;
-	Data->OccupancyMips      = OccupancyMips;
+	Data->Footprint          = Footprint;
+	Data->Bulk               = MakeBulkSource();
 	Data->PrimitiveTagOffset = PrimitiveTagOffset;
 	Data->LocalToWorld       = LocalToWorld;
 	Data->PeerGroup          = PeerGroup;
@@ -1169,10 +1285,10 @@ TSharedPtr<const FMaterialCacheFieldData> UMaterialCacheField::CreateRenderData(
 
 bool UMaterialCacheField::Build(const FMaterialCacheFieldSource& Source, const FMaterialCacheFieldBakeSettings& Settings)
 {
-	FMaterialCacheFieldData Data;
+	FMaterialCacheFieldBakedData Data;
 	if (!BuildMaterialCacheFieldData(Source, Settings, Data))
 	{
-		SetFromRenderData(FMaterialCacheFieldData());
+		SetFromRenderData(FMaterialCacheFieldBakedData());
 		return false;
 	}
 
@@ -1190,6 +1306,16 @@ void UMaterialCacheField::BeginDestroy()
 	}
 
 	Super::BeginDestroy();
+}
+
+void UMaterialCacheField::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	Super::GetResourceSizeEx(CumulativeResourceSize);
+
+	const int64 BlobBytes      = (Blob.IsValid() ? Blob->GetAllocatedSize() : 0) + (BulkData.IsBulkDataLoaded() ? BulkData.GetBulkDataSize() : 0);
+	const int64 FootprintBytes = Footprint.IsValid() ? Footprint->Nodes.GetAllocatedSize() : 0;
+
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(BlobBytes + FootprintBytes);
 }
 
 uint32 UMaterialCacheField::AllocatePrimitiveTagOffset()
@@ -1233,12 +1359,12 @@ FBox GetMaterialCacheFieldWorldBounds(const FMaterialCacheFieldData& Field)
 bool BuildMaterialCacheFieldData(
 	const FMaterialCacheFieldSource& Source,
 	const FMaterialCacheFieldBakeSettings& Settings,
-	FMaterialCacheFieldData& OutData)
+	FMaterialCacheFieldBakedData& OutData)
 {
 	constexpr float OutOfRangeWarnPct = 10.0f;
 	constexpr float BytesPerMiB = 1024.0f * 1024.0f;
 
-	OutData = FMaterialCacheFieldData();
+	OutData = FMaterialCacheFieldBakedData();
 
 	// Depth floor
 	int32 MaxDepth = 0;
@@ -1265,7 +1391,7 @@ bool BuildMaterialCacheFieldData(
 		return A.EstimatedBytes() < B.EstimatedBytes();
 	});
 
-	FMaterialCacheFieldData Best;
+	FMaterialCacheFieldBakedData Best;
 	FBakeStats BestStats;
 	const FLattice* BestLattice = nullptr;
 	int64 BestBytes = 0;
@@ -1279,7 +1405,7 @@ bool BuildMaterialCacheFieldData(
 			break;
 		}
 
-		FMaterialCacheFieldData Candidate;
+		FMaterialCacheFieldBakedData Candidate;
 		FBakeStats Stats;
 		
 		// Try to bake it

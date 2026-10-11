@@ -55,6 +55,7 @@ public:
 	void Register(const TSharedPtr<const FMaterialCacheFieldData>& Field);
 	void Unregister(const TSharedPtr<const FMaterialCacheFieldData>& Field);
 	void SetViewOrigin(const FVector& ViewOrigin);
+	void SyncResidency();
 	void Update(FRDGBuilder& GraphBuilder);
 	void SyncBeforeConsumers(FRDGBuilder& GraphBuilder);
 	FMaterialCacheGlobalFieldGridBindingData GetBindingData() const;
@@ -67,6 +68,9 @@ private:
 		uint32 PeerGroup = 0;
 		uint16 Tag = 0;
 		bool bAligned = false;
+
+		/** Placed in the provider as of the last residency sync */
+		bool bResident = false;
 	};
 
 	struct FPlacementKey
@@ -226,6 +230,9 @@ private:
 
 	/** Each field's index into Instances, so a second Register of the same field is nothing */
 	TMap<FGuid, int32> Registered;
+
+	/** Provider residency generation the instances were last synced to */
+	uint32 SeenResidencyGeneration = 0;
 
 	/** Lattice cells some placement reaches, as of their last build */
 	TMap<FIntVector, FCellState> CellStates;

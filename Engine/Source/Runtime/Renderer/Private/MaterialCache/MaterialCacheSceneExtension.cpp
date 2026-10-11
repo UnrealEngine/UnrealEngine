@@ -355,6 +355,7 @@ void FMaterialCacheSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuild
 	}
 
 	// Update global grid
+	Grid.SyncResidency();
 	Grid.Update(GraphBuilder);
 	UpdateMaterialCacheSceneMemoryStats(*Extension.Data);
 

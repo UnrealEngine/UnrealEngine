@@ -4,12 +4,14 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "MaterialCache/MaterialCacheFieldFootprint.h"
 #include "Math/Box.h"
 #include "Math/IntVector.h"
 #include "Math/Transform.h"
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
 #include "Misc/Guid.h"
+#include "Serialization/BulkData.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
@@ -17,6 +19,8 @@
 #include "MaterialCacheField.generated.h"
 
 class FArchive;
+class FMaterialCacheFieldBulkSource;
+struct FMaterialCacheFieldBlobView;
 
 #define UE_API ENGINE_API
 
@@ -174,7 +178,7 @@ struct FMaterialCacheFieldDesc
 	EMaterialCacheFieldPayload PayloadKind = EMaterialCacheFieldPayload::UV;
 };
 
-struct FMaterialCacheFieldData
+struct FMaterialCacheFieldBakedData
 {
 	UE_API void Serialize(FArchive& Ar);
 	UE_API static FGuid GetVersionKey();
@@ -199,6 +203,21 @@ struct FMaterialCacheFieldData
 
 	/** Brick occupancy bits, finest level first */
 	TArray<uint32> OccupancyMips;
+};
+
+struct FMaterialCacheFieldData
+{
+	/** Residency and dedup identity */
+	FGuid Guid;
+
+	/** Shape of the field */
+	FMaterialCacheFieldDesc Desc;
+
+	/** Conservative UV bounds of the field by region */
+	TSharedPtr<const FMaterialCacheFieldFootprint> Footprint;
+
+	/** Reader of the baked payload and tables */
+	TSharedPtr<const FMaterialCacheFieldBulkSource> Bulk;
 
 	/** Tag offset reserved by the source field */
 	uint32 PrimitiveTagOffset = MATERIAL_CACHE_FIELD_INVALID_TAG;
@@ -216,19 +235,27 @@ class UMaterialCacheField : public UObject
 	GENERATED_BODY()
 
 public:
+	UE_API virtual void Serialize(FArchive& Ar) override;
+
 	UE_API virtual void BeginDestroy() override;
+
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
 	UE_API bool IsValid() const;
 
 	UE_API bool Build(const FMaterialCacheFieldSource& Source, const FMaterialCacheFieldBakeSettings& Settings);
 
-	UE_API void SetFromRenderData(const FMaterialCacheFieldData& Data);
+	UE_API void SetFromRenderData(const FMaterialCacheFieldBakedData& Data);
 
 	UE_API TSharedPtr<const FMaterialCacheFieldData> CreateRenderData();
 
 	UE_API uint32 AllocatePrimitiveTagOffset();
 
 	uint32 GetPrimitiveTagOffset() const { return PrimitiveTagOffset; }
+
+	int64 GetBlobBytes() const { return Blob.IsValid() ? Blob->Num() : BulkData.GetBulkDataSize(); }
+
+	int32 GetFootprintNodeCount() const { return Footprint.IsValid() ? Footprint->Nodes.Num() : 0; }
 
 public:
 	/** Residency and build invalidation identity */
@@ -239,26 +266,6 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Material Cache")
 	FMaterialCacheFieldDesc Desc;
 
-	/** PF_G16R16 texels in atlas order */
-	UPROPERTY()
-	TArray<uint8> Payload;
-
-	/** One slot per brick of Desc.BrickGrid */
-	UPROPERTY()
-	TArray<FMaterialCacheFieldBrickSlot> BrickTable;
-
-	/** One block per 4x4x4 bricks of Desc.BrickGrid */
-	UPROPERTY()
-	TArray<FMaterialCacheFieldBrickBlock> BrickBlocks;
-
-	/** One record per brick with moments */
-	UPROPERTY()
-	TArray<FMaterialCacheFieldBrickMomentsRecord> BrickMoments;
-
-	/** Brick occupancy bits, finest level first */
-	UPROPERTY()
-	TArray<uint32> OccupancyMips;
-
 public:
 	/** Fields describing one surface share a group */
 	uint32 PeerGroup = 0;
@@ -267,10 +274,39 @@ public:
 	FTransform LocalToWorld = FTransform::Identity;
 
 private:
+	UE_API void TakeBlobFromBulk();
+
+	UE_API TSharedPtr<const FMaterialCacheFieldBulkSource> MakeBulkSource() const;
+
 	/** Session reservation identifying the field */
 	UPROPERTY(Transient, VisibleAnywhere, Category = "Material Cache")
 	uint32 PrimitiveTagOffset = MATERIAL_CACHE_FIELD_INVALID_TAG;
+
+	/** Payload and tables as one blob, written through on save */
+	FByteBulkData BulkData;
+
+	/** The same blob while it is held in memory */
+	TSharedPtr<const TArray<uint8>> Blob;
+
+	/** Conservative UV bounds of the field by region */
+	TSharedPtr<const FMaterialCacheFieldFootprint> Footprint;
 };
+
+inline uint32 PackMaterialCacheFieldBrickOrigin(const FIntVector& Origin)
+{
+	return (static_cast<uint32>(Origin.X) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK)
+		| ((static_cast<uint32>(Origin.Y) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK) << MATERIAL_CACHE_FIELD_BRICK_SLOT_BITS)
+		| ((static_cast<uint32>(Origin.Z) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK) << (2u * MATERIAL_CACHE_FIELD_BRICK_SLOT_BITS));
+}
+
+inline FIntVector UnpackMaterialCacheFieldBrickOrigin(uint32 Packed)
+{
+	return FIntVector(
+		Packed & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK,
+		(Packed >> MATERIAL_CACHE_FIELD_BRICK_SLOT_BITS) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK,
+		(Packed >> (2u * MATERIAL_CACHE_FIELD_BRICK_SLOT_BITS)) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK
+	);
+}
 
 UE_API FBox GetMaterialCacheFieldWorldBounds(const FMaterialCacheFieldData& Field);
 
@@ -279,7 +315,7 @@ UE_API int32 GetMaterialCacheFieldMipLevelCount(const FIntVector& BrickGrid);
 UE_API bool BuildMaterialCacheFieldData(
 	const FMaterialCacheFieldSource& Source,
 	const FMaterialCacheFieldBakeSettings& Settings,
-	FMaterialCacheFieldData& OutData
+	FMaterialCacheFieldBakedData& OutData
 );
 
 #undef UE_API

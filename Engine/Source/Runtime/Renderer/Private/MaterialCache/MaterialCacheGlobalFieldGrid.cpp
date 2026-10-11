@@ -518,8 +518,37 @@ void FMaterialCacheGlobalFieldGrid::Register(const TSharedPtr<const FMaterialCac
 	Instance.PeerGroup = Field->PeerGroup;
 	PrepareInstance(Instance);
 
+	FMaterialCacheFieldProvider::FTableOffsets TableOffsets;
+	Instance.bResident = FMaterialCacheFieldProvider::Get().GetBrickTableOffsets(Field->Guid, TableOffsets);
+
 	MarkDirty(Instance.Bounds);
 	Registered.Add(Field->Guid, Instances.Add(MoveTemp(Instance)));
+}
+
+void FMaterialCacheGlobalFieldGrid::SyncResidency()
+{
+	FMaterialCacheFieldProvider& Provider = FMaterialCacheFieldProvider::Get();
+
+	const uint32 Generation = Provider.GetResidencyGeneration();
+	if (Generation == SeenResidencyGeneration)
+	{
+		return;
+	}
+
+	SeenResidencyGeneration = Generation;
+
+	// Fields that arrived or left the atlas since the last build redo their cells
+	for (TSparseArray<FInstance>::TIterator It(Instances); It; ++It)
+	{
+		FMaterialCacheFieldProvider::FTableOffsets TableOffsets;
+		const bool bResident = Provider.GetBrickTableOffsets(It->Field->Guid, TableOffsets);
+
+		if (bResident != It->bResident)
+		{
+			It->bResident = bResident;
+			MarkDirty(It->Bounds);
+		}
+	}
 }
 
 void FMaterialCacheGlobalFieldGrid::Unregister(const TSharedPtr<const FMaterialCacheFieldData>& Field)
@@ -842,9 +871,9 @@ FMaterialCacheGlobalFieldGrid::FBuildPlacements FMaterialCacheGlobalFieldGrid::G
 			continue;
 		}
 
-		// Must be registered
+		// Placed yet?
 		FMaterialCacheFieldProvider::FTableOffsets TableOffsets;
-		if (!ensure(Provider.GetBrickTableOffsets(Field.Guid, TableOffsets)))
+		if (!Provider.GetBrickTableOffsets(Field.Guid, TableOffsets))
 		{
 			continue;
 		}
