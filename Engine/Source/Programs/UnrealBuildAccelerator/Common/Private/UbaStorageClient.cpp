@@ -1116,6 +1116,8 @@ namespace uba
 		TraverseDir(m_logger, ToView(dir), [&](const DirectoryEntry& e)
 			{
 				fullPath.Resize(dirLen).Append(e.name);
+				if (IsSymlink(e.attributes)) // lstat size is the link length, not the target content size
+					return;
 				if (IsDirectory(e.attributes))
 				{
 					SCOPED_FUTEX(seenIdsLock, lock);
