@@ -32,6 +32,7 @@
 #include "Editor.h"
 #include "Editor/Transactor.h"
 #include "Editor/EditorEngine.h"
+#include "ScopedTransaction.h"
 
 #include "JsonObjectConverter.h"
 
@@ -154,7 +155,6 @@ namespace
 		// offending path. Reports at whatever depth JsonDataToProperty rejected the value.
 		TArray<const FProperty*> FailedPropOrder;
 		TMap<const FProperty*, TArray<FString>> FailedPathsByProp;
-		TSet<const FProperty*> DefaultedProps;
 		for (const FConversionFailure& Failure : ConversionFailures)
 		{
 			TArray<FString>& Group = FailedPathsByProp.FindOrAdd(Failure.Property);
@@ -163,10 +163,6 @@ namespace
 				FailedPropOrder.Add(Failure.Property);
 			}
 			Group.Add(Failure.Path);
-			if (Failure.bValueMayBeDefaulted)
-			{
-				DefaultedProps.Add(Failure.Property);
-			}
 		}
 
 		for (const FProperty* FailedProp : FailedPropOrder)
@@ -177,10 +173,6 @@ namespace
 				BadPaths.Add(FString::Printf(TEXT("'%s'"), *Path));
 			}
 			FString Line = FString::Printf(TEXT("could not set %s"), *FString::Join(BadPaths, TEXT(", ")));
-			if (DefaultedProps.Contains(FailedProp))
-			{
-				Line += TEXT(" (the value may have been set to a default)");
-			}
 			if (FailedProp)
 			{
 				if (TSharedPtr<FJsonValue> Exemplar = BuildExemplarJson(FailedProp))
@@ -509,9 +501,12 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		}
 	}
 
-	// Unmatched JSON keys surface only where ImportPropertyWithNotify recurses into a struct.
-	// Anything reaching EmitValueSet instead - object properties, FInstancedStruct, converter
-	// implementors - goes through FJsonObjectConverter, which ignores unknown fields silently.
+	// Kept on failure, so writes that landed before a refused key can still be undone.
+	const FScopedTransaction Transaction(NSLOCTEXT("ToolsetLibrary", "SetObjectProperties", "Set Object Properties"));
+
+	// Unmatched JSON keys surface with their dotted path where ImportPropertyWithNotify recurses into a struct.
+	// A value reaching EmitValueSet instead (object properties, FInstancedStruct, converter implementors)
+	// reports them as converter diagnostics, which refuse that value whole.
 	TArray<FString> ErrorLines;
 	TArray<FString> UnknownTopLevelKeys;
 	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : PropertyData->Values)
@@ -590,15 +585,11 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 				}
 				ErrorLines.Add(Line);
 			}
-			// Sibling fields may have been partially applied, but the key stays out of
-			// OutSetPropertyNames: see the under-report contract on the header.
 		}
 		else if (NestedUnmatchedKeys.IsEmpty() && ConversionFailures.IsEmpty())
 		{
 			OutSetPropertyNames.Add(Property->GetFName());
 		}
-		// else: the leaf write succeeded but failures were recorded beneath it, so the key is
-		// withheld rather than over-reported on a call that returns false.
 	}
 
 	// Bracketed keys resolve to an element address rather than a top-level FProperty, so they take a
@@ -687,9 +678,6 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		{
 			OutSetPropertyNames.Add(FName(*Key));
 		}
-		// else: under-report on purpose, matching the plain-key loop's contract above - a key with
-		// nested failures recorded under it is left out of OutSetPropertyNames even though the leaf
-		// write itself reported success.
 	}
 
 	// All top-level misses are against the same class, so report them as one line with a single

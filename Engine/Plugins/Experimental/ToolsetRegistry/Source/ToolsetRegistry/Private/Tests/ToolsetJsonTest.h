@@ -288,5 +288,78 @@ public:
 #endif
 };
 
+/** Instanced sub-object that SetObjectProperties edits through its owner's property. Records its own change notifications. */
+UCLASS(MinimalAPI, EditInlineNew)
+class UToolsetInstancedTestObject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	int32 Value = 0;
+
+	/** A sub-object of this sub-object, so an edit two levels down has two owners to notify. */
+	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
+	TObjectPtr<UToolsetInstancedTestObject> Nested;
+
+	TArray<FRecordedChangeEvent> RecordedNotifications;
+	/** Member property name of each PreEditChange received, one per entry expected in RecordedNotifications. */
+	TArray<FString> RecordedPreChanges;
+
+#if WITH_EDITOR
+	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& Event) override;
+#endif
+};
+
+/** Struct holding a scalar next to an instanced sub-object, so its type contains an instanced object property. */
+USTRUCT()
+struct FToolsetInstancedHolderTestStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	int32 Count = 0;
+
+	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
+	TObjectPtr<UToolsetInstancedTestObject> InstancedObject;
+};
+
+/** Owns editable instanced sub-objects in every property shape the library handles. Records its own change notifications. */
+UCLASS(MinimalAPI)
+class UToolsetInstancedOwnerTestObject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
+	TObjectPtr<UToolsetInstancedTestObject> InstancedObject;
+
+	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
+	TOptional<TObjectPtr<UToolsetInstancedTestObject>> OptionalInstancedObject;
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	FToolsetInstancedHolderTestStruct Holder;
+
+	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
+	TArray<TObjectPtr<UToolsetInstancedTestObject>> InstancedArray;
+
+	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
+	TMap<FString, TObjectPtr<UToolsetInstancedTestObject>> InstancedMap;
+
+	UPROPERTY(EditAnywhere, Instanced, Category="ToolsetTest")
+	TObjectPtr<UToolsetInstancedTestObject> FixedInstanced[2];
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	TArray<FToolsetInstancedHolderTestStruct> HolderArray;
+
+	TArray<FRecordedChangeEvent> RecordedNotifications;
+	/** Member property name of each PreEditChange received, one per entry expected in RecordedNotifications. */
+	TArray<FString> RecordedPreChanges;
+
+#if WITH_EDITOR
+	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& Event) override;
+#endif
+};
+
 // EnumConverter-specific fixtures (enums, UToolsetJsonEnumDefaultTestObject, FToolsetBScalarStruct)
 // live in EnumConverterTest.h, which includes this file for EToolsetEditCondMode.

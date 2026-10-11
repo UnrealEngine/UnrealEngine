@@ -40,6 +40,10 @@
 #include "ToolsetRegistry/ToolsetRegistrySettings.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "UObject/OverridableManager.h"
+#include "UObject/Package.h"
+#include "UObject/PropertyVisitor.h"
+#include "UObject/UObjectHash.h"
 #include "UObject/UnrealType.h"
 #include "VerseVM/VVMVerseStruct.h"
 
@@ -1748,9 +1752,10 @@ void FToolsetLibrarySpec::Define()
 
 		It(TEXT("reports a non-object color value as a conversion failure."), [this]()
 		{
-			// Diagnostics don't change behavior: the converter still applies the empty/default color,
-			// but a non-object value now emits a TypeMismatch, so the set reports failure.
+			// A non-object value is a TypeMismatch, so the key fails before the previous color is touched.
 			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			const FLinearColor PreviousColor(0.25f, 0.5f, 0.75f, 1.0f);
+			Obj->LinearColorProp = PreviousColor;
 			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
 			Root->SetStringField(TEXT("linearColorProp"), TEXT("not a color"));
 
@@ -1763,15 +1768,14 @@ void FToolsetLibrarySpec::Define()
 			});
 			const FString Msg = ExceptionHandler.GetException();
 			TestTrue(TEXT("names the property"), Msg.Contains(TEXT("LinearColorProp")));
-			TestTrue(TEXT("notes the value may be defaulted"),
-				Msg.Contains(TEXT("may have been set to a default")));
+			TestEqual(TEXT("previous color kept"), Obj->LinearColorProp, PreviousColor);
 		});
 
 		It(TEXT("reports a non-object transform value as a conversion failure."), [this]()
 		{
-			// Diagnostics don't change behavior: the converter still applies the empty/default transform,
-			// but a non-object value now emits a TypeMismatch, so the set reports failure.
 			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			const FVector PreviousLocation(1.0, 2.0, 3.0);
+			Obj->TransformProp.SetTranslation(PreviousLocation);
 			TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
 			Root->SetStringField(TEXT("transformProp"), TEXT("not a transform"));
 
@@ -1784,6 +1788,7 @@ void FToolsetLibrarySpec::Define()
 			});
 			TestTrue(TEXT("names the property"),
 				ExceptionHandler.GetException().Contains(TEXT("TransformProp")));
+			TestEqual(TEXT("previous transform kept"), Obj->TransformProp.GetTranslation(), PreviousLocation);
 		});
 
 		It(TEXT("does not mark engine-emitted (non-converter) paths with the elision sentinel."), [this]()
@@ -3609,6 +3614,840 @@ void FToolsetLibrarySpec::Define()
 				ExceptionHandler.GetException().Contains(TEXT("could not set")));
 			TestEqual(TEXT("number applied to float"), Obj->FloatField, 3.f);
 		});
+
+		It(TEXT("keeps a scalar's previous value when given the wrong JSON type."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->FloatField = 2.5f;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"floatField": "x"})json")));
+			});
+			TestEqual(TEXT("previous value kept"), Obj->FloatField, 2.5f);
+		});
+
+		It(TEXT("keeps a bool's and a string's previous value when given the wrong JSON type."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->BoolFlag = true;
+			Obj->StructProp.Name = TEXT("kept");
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
+					Obj, TEXT(R"json({"boolFlag": {}, "structProp": {"name": {}}})json")));
+			});
+			TestTrue(TEXT("bool kept"), Obj->BoolFlag);
+			TestEqual(TEXT("string kept"), Obj->StructProp.Name, FString(TEXT("kept")));
+		});
+
+		It(TEXT("sends no notification for a value it refuses, while the valid ones apply."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->FloatField = 2.5f;
+			Obj->StructProp.Items = {4};
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
+					Obj, TEXT(R"json({"floatField": "x", "structProp": {"name": "new", "items": "x"}})json")));
+			});
+			TestEqual(TEXT("refused scalar kept"), Obj->FloatField, 2.5f);
+			TestEqual(TEXT("valid struct field written"), Obj->StructProp.Name, FString(TEXT("new")));
+			TestEqual(TEXT("refused struct field kept"), Obj->StructProp.Items, TArray<int32>{4});
+			if (TestEqual(TEXT("one notification, for the written field"), Obj->RecordedNotifications.Num(), 1))
+			{
+				TestEqual(TEXT("for Name"), Obj->RecordedNotifications[0].ActivePropertyName, FString(TEXT("Name")));
+			}
+		});
+
+		It(TEXT("sends no notification when the value is unchanged."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->FloatField = 2.5f;
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"floatField": 2.5})json")));
+			TestEqual(TEXT("no notifications"), Obj->RecordedNotifications.Num(), 0);
+		});
+
+		It(TEXT("records an override only for a key that changes the value, on an overridable object."), [this]()
+		{
+			// Scene Graph prefab instances use overridable serialization, which marks a property overridden
+			// on any edit notification, so a refused or unchanged key must send none.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->FloatField = 2.5f;
+			FOverridableManager::Get().Enable(Obj);
+			FProperty* FloatFieldProperty = FindFProperty<FProperty>(
+				UToolsetContainerTestObject::StaticClass(), GET_MEMBER_NAME_CHECKED(UToolsetContainerTestObject, FloatField));
+			if (!TestNotNull(TEXT("FloatField property"), FloatFieldProperty))
+			{
+				return;
+			}
+			const FPropertyVisitorPath FloatFieldPath{FPropertyVisitorInfo(FloatFieldProperty)};
+			auto GetFloatFieldOperation = [Obj, &FloatFieldPath]()
+			{
+				return FOverridableManager::Get().GetOverriddenPropertyOperation(Obj, FloatFieldPath);
+			};
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"floatField": "x"})json")));
+			});
+			TestTrue(TEXT("refused key records no override"), GetFloatFieldOperation() == EOverriddenPropertyOperation::None);
+
+			TestTrue(TEXT("unchanged value accepted"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"floatField": 2.5})json")));
+			TestTrue(TEXT("unchanged value records no override"), GetFloatFieldOperation() == EOverriddenPropertyOperation::None);
+
+			TestTrue(TEXT("changed value accepted"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"floatField": 3})json")));
+			TestTrue(TEXT("changed value records an override"), GetFloatFieldOperation() == EOverriddenPropertyOperation::Replace);
+		});
+
+		It(TEXT("leaves the package clean for a refused or unchanged key, and dirties it for a change."), [this]()
+		{
+			// The object needs a real package: MarkPackageDirty does nothing for the transient package.
+			UPackage* Package = CreatePackage(*FString::Printf(TEXT("/Temp/ToolsetLibraryDirtyCheck_%s"), *FGuid::NewGuid().ToString()));
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>(Package);
+			Obj->FloatField = 2.5f;
+			Package->SetDirtyFlag(false);
+			ON_SCOPE_EXIT
+			{
+				Package->SetDirtyFlag(false);
+			};
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"floatField": "x"})json")));
+			});
+			TestFalse(TEXT("refused key leaves the package clean"), Package->IsDirty());
+
+			Package->SetDirtyFlag(false);
+			TestTrue(TEXT("unchanged value accepted"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"floatField": 2.5})json")));
+			TestFalse(TEXT("unchanged value leaves the package clean"), Package->IsDirty());
+
+			Package->SetDirtyFlag(false);
+			TestTrue(TEXT("changed value accepted"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"floatField": 3})json")));
+			TestTrue(TEXT("changed value dirties the package"), Package->IsDirty());
+		});
+
+		It(TEXT("leaves an array unchanged and unnotified when an element it would add fails."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->IntArray = {1, 2};
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"intArray": [1, 2, {}]})json")));
+			});
+			TestEqual(TEXT("array unchanged"), Obj->IntArray, TArray<int32>{1, 2});
+			TestEqual(TEXT("no notifications"), Obj->RecordedNotifications.Num(), 0);
+		});
+
+		It(TEXT("leaves a map unchanged and unnotified when an entry it would add fails."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->IntMap.Add(TEXT("A"), 1);
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"intMap": {"A": 1, "B": {}}})json")));
+			});
+			TestEqual(TEXT("map size unchanged"), Obj->IntMap.Num(), 1);
+			TestFalse(TEXT("entry not added"), Obj->IntMap.Contains(TEXT("B")));
+			TestEqual(TEXT("no notifications"), Obj->RecordedNotifications.Num(), 0);
+		});
+
+		It(TEXT("sends no notification for a struct key that changes no field."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->StructProp.Name = TEXT("same");
+			Obj->StructProp.Items = {1};
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
+				Obj, TEXT(R"json({"structProp": {"name": "same", "items": [1]}})json")));
+			TestEqual(TEXT("no notifications"), Obj->RecordedNotifications.Num(), 0);
+		});
+
+		It(TEXT("sends no notification for a fixed-size array element set to its current value."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->FixedArray[2] = 7;
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"FixedArray[2]": 7})json")));
+			TestEqual(TEXT("element unchanged"), Obj->FixedArray[2], 7);
+			TestEqual(TEXT("no notifications"), Obj->RecordedNotifications.Num(), 0);
+		});
+
+		It(TEXT("leaves a property unchanged when a write that bypasses container checks fails."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->IntArray = {1, 2};
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
+					Obj, TEXT(R"json({"intArray": [1, 2, {}]})json"), EBypassContainerCheck::Yes));
+			});
+			TestEqual(TEXT("array unchanged"), Obj->IntArray, TArray<int32>{1, 2});
+			TestEqual(TEXT("no notifications"), Obj->RecordedNotifications.Num(), 0);
+		});
+
+		It(TEXT("refuses a struct written as one value whole when it names an unknown field."), [this]()
+		{
+			// Under bypass the struct is one value, so the converter's unmatched-key diagnostic refuses all of it.
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->StructProp.Name = TEXT("kept");
+
+			AddExpectedErrorPlain(TEXT("bogus"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
+					Obj, TEXT(R"json({"structProp": {"name": "new", "bogus": 1}})json"), EBypassContainerCheck::Yes));
+			});
+			TestEqual(TEXT("known field not applied either"), Obj->StructProp.Name, FString(TEXT("kept")));
+			TestEqual(TEXT("no notifications"), Obj->RecordedNotifications.Num(), 0);
+		});
+
+		It(TEXT("applies the known fields of a bracketed struct element and reports the unknown one."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->OuterArray.SetNum(1);
+			Obj->OuterArray[0].InnerItems = {1, 2};
+
+			AddExpectedErrorPlain(TEXT("bogus"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
+					Obj, TEXT(R"json({"OuterArray[0]": {"innerItems": [1, 2, 3], "bogus": 1}})json")));
+			});
+			TestTrue(TEXT("names the unknown field"), ExceptionHandler.GetException().Contains(TEXT("bogus")));
+			TestEqual(TEXT("known field applied"), Obj->OuterArray[0].InnerItems, TArray<int32>{1, 2, 3});
+		});
+
+		It(TEXT("edits an existing instanced sub-object as its own object, notifying it and its owner."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Instance = NewObject<UToolsetInstancedTestObject>(Owner);
+			Owner->InstancedObject = Instance;
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Owner, TEXT(R"json({"instancedObject": {"value": 5}})json")));
+			TestTrue(TEXT("same instance kept"), Owner->InstancedObject == Instance);
+			TestEqual(TEXT("edited in place"), Instance->Value, 5);
+			if (TestEqual(TEXT("sub-object notified once"), Instance->RecordedNotifications.Num(), 1))
+			{
+				TestEqual(TEXT("for its own field"), Instance->RecordedNotifications[0].ActivePropertyName, FString(TEXT("Value")));
+			}
+			if (TestEqual(TEXT("owner notified once"), Owner->RecordedNotifications.Num(), 1))
+			{
+				TestEqual(TEXT("for the property holding it"), Owner->RecordedNotifications[0].ActivePropertyName, FString(TEXT("InstancedObject")));
+			}
+			TestEqual(TEXT("sub-object pre-changed once"), Instance->RecordedPreChanges.Num(), 1);
+			TestEqual(TEXT("owner pre-changed once"), Owner->RecordedPreChanges.Num(), 1);
+		});
+
+		It(TEXT("edits an instanced sub-object in place when refPath names it, as get_properties returns it."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Instance = NewObject<UToolsetInstancedTestObject>(Owner);
+			Owner->InstancedObject = Instance;
+
+			const FString Json = FString::Printf(TEXT(R"json({"instancedObject": {"refPath": "%s", "value": 5}})json"), *Instance->GetPathName());
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Owner, Json));
+			TestTrue(TEXT("same instance kept"), Owner->InstancedObject == Instance);
+			TestEqual(TEXT("edited in place"), Instance->Value, 5);
+		});
+
+		It(TEXT("leaves an instanced sub-object unchanged and unnotified when one of its fields is refused."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Instance = NewObject<UToolsetInstancedTestObject>(Owner);
+			Instance->Value = 3;
+			Owner->InstancedObject = Instance;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Owner]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Owner, TEXT(R"json({"instancedObject": {"value": {}}})json")));
+			});
+			TestEqual(TEXT("field kept its previous value"), Instance->Value, 3);
+			TestEqual(TEXT("sub-object not notified"), Instance->RecordedNotifications.Num(), 0);
+			TestEqual(TEXT("owner not notified"), Owner->RecordedNotifications.Num(), 0);
+			TestEqual(TEXT("sub-object not pre-changed"), Instance->RecordedPreChanges.Num(), 0);
+			TestEqual(TEXT("owner not pre-changed"), Owner->RecordedPreChanges.Num(), 0);
+		});
+
+		It(TEXT("sends no notification when an instanced sub-object's fields are unchanged."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Instance = NewObject<UToolsetInstancedTestObject>(Owner);
+			Instance->Value = 3;
+			Owner->InstancedObject = Instance;
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Owner, TEXT(R"json({"instancedObject": {"value": 3}})json")));
+			TestEqual(TEXT("sub-object not notified"), Instance->RecordedNotifications.Num(), 0);
+			TestEqual(TEXT("owner not notified"), Owner->RecordedNotifications.Num(), 0);
+			TestEqual(TEXT("sub-object not pre-changed"), Instance->RecordedPreChanges.Num(), 0);
+			TestEqual(TEXT("owner not pre-changed"), Owner->RecordedPreChanges.Num(), 0);
+		});
+
+		It(TEXT("writes each field of a struct holding an instanced sub-object, editing the sub-object as its own object."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Instance = NewObject<UToolsetInstancedTestObject>(Owner);
+			Owner->Holder.InstancedObject = Instance;
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
+				Owner, TEXT(R"json({"holder": {"count": 5, "instancedObject": {"value": 7}}})json")));
+			TestEqual(TEXT("scalar field written"), Owner->Holder.Count, 5);
+			TestTrue(TEXT("same instance kept"), Owner->Holder.InstancedObject == Instance);
+			TestEqual(TEXT("sub-object field written"), Instance->Value, 7);
+			TestEqual(TEXT("sub-object notified once"), Instance->RecordedNotifications.Num(), 1);
+			TestEqual(TEXT("owner notified for the scalar and for the sub-object"), Owner->RecordedNotifications.Num(), 2);
+		});
+
+		It(TEXT("applies the valid fields of a struct holding an instanced sub-object and leaves the refused one untouched."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Instance = NewObject<UToolsetInstancedTestObject>(Owner);
+			Instance->Value = 3;
+			Owner->Holder.InstancedObject = Instance;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Owner]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
+					Owner, TEXT(R"json({"holder": {"count": 5, "instancedObject": {"value": {}}}})json")));
+			});
+			TestEqual(TEXT("valid scalar field written"), Owner->Holder.Count, 5);
+			TestEqual(TEXT("refused sub-object field kept its previous value"), Instance->Value, 3);
+			TestEqual(TEXT("sub-object not notified"), Instance->RecordedNotifications.Num(), 0);
+			TestEqual(TEXT("owner notified for the scalar only"), Owner->RecordedNotifications.Num(), 1);
+		});
+
+		It(TEXT("edits each existing sub-object of an instanced array as its own object."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* First = NewObject<UToolsetInstancedTestObject>(Owner);
+			UToolsetInstancedTestObject* Second = NewObject<UToolsetInstancedTestObject>(Owner);
+			First->Value = 1;
+			Second->Value = 2;
+			Owner->InstancedArray = {First, Second};
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Owner]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
+					Owner, TEXT(R"json({"instancedArray": [{"value": 5}, {"value": {}}]})json")));
+			});
+			TestTrue(TEXT("same instances kept"), Owner->InstancedArray.Num() == 2 &&
+				Owner->InstancedArray[0] == First && Owner->InstancedArray[1] == Second);
+			TestEqual(TEXT("first element's field written"), First->Value, 5);
+			TestEqual(TEXT("second element's refused field kept"), Second->Value, 2);
+			TestEqual(TEXT("second element not notified"), Second->RecordedNotifications.Num(), 0);
+		});
+
+		It(TEXT("edits a kept sub-object of an instanced map as its own object while adding a key."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Kept = NewObject<UToolsetInstancedTestObject>(Owner);
+			Kept->Value = 1;
+			Owner->InstancedMap.Add(TEXT("A"), Kept);
+
+			const FString Json = FString::Printf(TEXT(R"json({"instancedMap": {"A": {"value": 5}, "B": {"refPath": "%s", "value": 7}}})json"),
+				*UToolsetInstancedTestObject::StaticClass()->GetPathName());
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Owner, Json));
+			const TObjectPtr<UToolsetInstancedTestObject>* KeptEntry = Owner->InstancedMap.Find(TEXT("A"));
+			const TObjectPtr<UToolsetInstancedTestObject>* AddedEntry = Owner->InstancedMap.Find(TEXT("B"));
+			TestTrue(TEXT("kept entry is the same instance"), KeptEntry && *KeptEntry == Kept);
+			TestEqual(TEXT("kept entry's field written"), Kept->Value, 5);
+			const UToolsetInstancedTestObject* Added = AddedEntry ? AddedEntry->Get() : nullptr;
+			TestNotNull(TEXT("key added"), Added);
+			if (Added)
+			{
+				TestEqual(TEXT("added entry's field written"), Added->Value, 7);
+			}
+		});
+
+		It(TEXT("adds two keys to an instanced map without creating the first one's sub-object twice."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Kept = NewObject<UToolsetInstancedTestObject>(Owner);
+			Owner->InstancedMap.Add(TEXT("A"), Kept);
+
+			const FString ClassPath = UToolsetInstancedTestObject::StaticClass()->GetPathName();
+			const FString Json = FString::Printf(
+				TEXT(R"json({"instancedMap": {"A": {}, "B": {"refPath": "%s", "value": 7}, "C": {"refPath": "%s", "value": 8}}})json"),
+				*ClassPath, *ClassPath);
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Owner, Json));
+
+			const TObjectPtr<UToolsetInstancedTestObject>* AddedB = Owner->InstancedMap.Find(TEXT("B"));
+			const TObjectPtr<UToolsetInstancedTestObject>* AddedC = Owner->InstancedMap.Find(TEXT("C"));
+			TestTrue(TEXT("both keys added"), AddedB && *AddedB && AddedC && *AddedC);
+			TestEqual(TEXT("first added value"), AddedB && *AddedB ? (*AddedB)->Value : 0, 7);
+			TestEqual(TEXT("second added value"), AddedC && *AddedC ? (*AddedC)->Value : 0, 8);
+
+			// A second add that re-imported the first added key from the caller's JSON
+			// would create its sub-object again, leaving an orphan under the owner.
+			int32 SubObjectCount = 0;
+			ForEachObjectWithOuter(Owner, [&SubObjectCount](UObject* Object)
+			{
+				SubObjectCount += IsValid(Object) && Object->IsA<UToolsetInstancedTestObject>() ? 1 : 0;
+			});
+			TestEqual(TEXT("one sub-object per entry, no orphan"), SubObjectCount, 3);
+			TestEqual(TEXT("two notifications, one per added key"), Owner->RecordedNotifications.Num(), 2);
+		});
+
+		It(TEXT("leaves an instanced map unchanged, unnotified and without a stray sub-object when the entry it would create has a refused field."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Kept = NewObject<UToolsetInstancedTestObject>(Owner);
+			Owner->InstancedMap.Add(TEXT("A"), Kept);
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Owner]()
+			{
+				const FString Json = FString::Printf(TEXT(R"json({"instancedMap": {"A": {}, "B": {"refPath": "%s", "value": {}}}})json"),
+					*UToolsetInstancedTestObject::StaticClass()->GetPathName());
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Owner, Json));
+			});
+			TestEqual(TEXT("map size unchanged"), Owner->InstancedMap.Num(), 1);
+			TestEqual(TEXT("no notifications"), Owner->RecordedNotifications.Num(), 0);
+
+			// The converter marks the sub-object it created as garbage when its fields fail, so only the kept one is still live.
+			int32 LiveSubObjectCount = 0;
+			ForEachObjectWithOuter(Owner, [&LiveSubObjectCount](UObject* Object)
+			{
+				LiveSubObjectCount += IsValid(Object) && Object->IsA<UToolsetInstancedTestObject>() ? 1 : 0;
+			});
+			TestEqual(TEXT("no live sub-object left behind"), LiveSubObjectCount, 1);
+		});
+
+		It(TEXT("refuses to edit the sub-objects of a fixed-size array as one value, and edits one through its element key."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Instance = NewObject<UToolsetInstancedTestObject>(Owner);
+			Instance->Value = 3;
+			Owner->FixedInstanced[0] = Instance;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Owner]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Owner, TEXT(R"json({"fixedInstanced": [{"value": 5}, null]})json")));
+			});
+			TestTrue(TEXT("says the sub-objects cannot be edited in place"), ExceptionHandler.GetException().Contains(TEXT("cannot edit in place")));
+			TestEqual(TEXT("sub-object untouched"), Instance->Value, 3);
+			TestEqual(TEXT("sub-object not notified"), Instance->RecordedNotifications.Num(), 0);
+			TestEqual(TEXT("owner not notified"), Owner->RecordedNotifications.Num(), 0);
+
+			TestTrue(TEXT("element key accepted"), UToolsetLibrary::SetObjectProperties(Owner, TEXT(R"json({"FixedInstanced[0]": {"value": 5}})json")));
+			TestTrue(TEXT("same instance kept"), Owner->FixedInstanced[0] == Instance);
+			TestEqual(TEXT("edited through its element"), Instance->Value, 5);
+			TestEqual(TEXT("sub-object notified once"), Instance->RecordedNotifications.Num(), 1);
+		});
+
+		It(TEXT("refuses to add a container element that would edit an existing sub-object, and adds it by reference alone."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* First = NewObject<UToolsetInstancedTestObject>(Owner);
+			UToolsetInstancedTestObject* Other = NewObject<UToolsetInstancedTestObject>(Owner);
+			Other->Value = 2;
+			Owner->InstancedArray = {First};
+
+			const TSharedPtr<FJsonObject> Current = JsonStringToJsonObject(UToolsetLibrary::GetObjectProperties(Owner, {TEXT("instancedArray")}));
+			const TArray<TSharedPtr<FJsonValue>>* CurrentElements = nullptr;
+			if (Current.IsValid())
+			{
+				Current->TryGetArrayField(TEXT("instancedArray"), CurrentElements);
+			}
+			TestNotNull(TEXT("current array read"), CurrentElements);
+			if (!CurrentElements)
+			{
+				return;
+			}
+			auto MakeRequest = [CurrentElements, Other](bool bWithField)
+			{
+				TArray<TSharedPtr<FJsonValue>> Elements = *CurrentElements;
+				const TSharedRef<FJsonObject> Added = MakeShared<FJsonObject>();
+				Added->SetStringField(TEXT("refPath"), Other->GetPathName());
+				if (bWithField)
+				{
+					Added->SetNumberField(TEXT("value"), 9);
+				}
+				Elements.Add(MakeShared<FJsonValueObject>(Added));
+				const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+				Root->SetArrayField(TEXT("instancedArray"), Elements);
+				return JsonToString(Root);
+			};
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Owner, &MakeRequest]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Owner, MakeRequest(true)));
+			});
+			TestTrue(TEXT("says the sub-object cannot be edited in place"), ExceptionHandler.GetException().Contains(TEXT("cannot edit in place")));
+			TestEqual(TEXT("array unchanged"), Owner->InstancedArray.Num(), 1);
+			TestEqual(TEXT("named sub-object untouched"), Other->Value, 2);
+			TestEqual(TEXT("owner not notified"), Owner->RecordedNotifications.Num(), 0);
+
+			TestTrue(TEXT("reference alone accepted"), UToolsetLibrary::SetObjectProperties(Owner, MakeRequest(false)));
+			TestTrue(TEXT("element added by reference"), Owner->InstancedArray.Num() == 2 && Owner->InstancedArray[1] == Other);
+			TestEqual(TEXT("named sub-object still untouched"), Other->Value, 2);
+		});
+
+		It(TEXT("repoints an instanced property to another of its owner's sub-objects and edits that one as its own object."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Current = NewObject<UToolsetInstancedTestObject>(Owner);
+			UToolsetInstancedTestObject* Other = NewObject<UToolsetInstancedTestObject>(Owner);
+			Current->Value = 1;
+			Other->Value = 2;
+			Owner->InstancedObject = Current;
+
+			const FString Json = FString::Printf(TEXT(R"json({"instancedObject": {"refPath": "%s", "value": 9}})json"), *Other->GetPathName());
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Owner, Json));
+			TestTrue(TEXT("property repointed"), Owner->InstancedObject == Other);
+			TestEqual(TEXT("named sub-object's field written"), Other->Value, 9);
+			TestEqual(TEXT("previous sub-object untouched"), Current->Value, 1);
+		});
+
+		It(TEXT("still edits an instanced sub-object as its own object when container checks are bypassed."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Instance = NewObject<UToolsetInstancedTestObject>(Owner);
+			Instance->Value = 3;
+			Owner->InstancedObject = Instance;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Owner]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
+					Owner, TEXT(R"json({"instancedObject": {"value": {}}})json"), EBypassContainerCheck::Yes));
+			});
+			TestEqual(TEXT("refused field kept its previous value"), Instance->Value, 3);
+		});
+
+		It(TEXT("keeps a static-array element's previous value when given the wrong JSON type."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->FixedArray[2] = 7;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"FixedArray[2]": {}})json")));
+			});
+			TestEqual(TEXT("element kept its previous value"), Obj->FixedArray[2], 7);
+		});
+
+		It(TEXT("keeps and reports only the keys that applied when a sibling key fails."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->FloatField = 2.5f;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			TArray<FName> SetNames;
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj, &SetNames]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
+					Obj, TEXT(R"json({"intField": 5, "floatField": "x"})json"), SetNames));
+			});
+			TestEqual(TEXT("sibling key applied"), Obj->IntField, 5);
+			TestEqual(TEXT("failed key kept its previous value"), Obj->FloatField, 2.5f);
+			TestEqual(TEXT("one key reported"), SetNames.Num(), 1);
+			TestTrue(TEXT("the applied key reported"), SetNames.Contains(GET_MEMBER_NAME_CHECKED(UToolsetContainerTestObject, IntField)));
+		});
+
+		It(TEXT("adds the valid entries of a map and reports the refused one."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->IntMap.Add(TEXT("A"), 1);
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
+					Obj, TEXT(R"json({"intMap": {"A": 1, "B": {}, "C": 3}})json")));
+			});
+			TestEqual(TEXT("valid entry added"), Obj->IntMap.FindRef(TEXT("C")), 3);
+			TestFalse(TEXT("refused entry not added"), Obj->IntMap.Contains(TEXT("B")));
+			if (TestEqual(TEXT("one notification, for the added entry"), Obj->RecordedNotifications.Num(), 1))
+			{
+				TestEqual(TEXT("ArrayAdd"), Obj->RecordedNotifications[0].ChangeType, EPropertyChangeType::ArrayAdd);
+			}
+		});
+
+		It(TEXT("inserts the valid elements of an array at their shifted positions and reports the refused one."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->IntArray = {1, 2};
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"intArray": [1, {}, 3, 2]})json")));
+			});
+			TestEqual(TEXT("valid element inserted where the refused one would have pushed it"), Obj->IntArray, TArray<int32>{1, 3, 2});
+			if (TestEqual(TEXT("one notification, for the inserted element"), Obj->RecordedNotifications.Num(), 1))
+			{
+				TestEqual(TEXT("ArrayAdd"), Obj->RecordedNotifications[0].ChangeType, EPropertyChangeType::ArrayAdd);
+				TestEqual(TEXT("at its live index"), Obj->RecordedNotifications[0].ElementIndices.FindRef(TEXT("IntArray")), 1);
+			}
+		});
+
+		It(TEXT("applies the scalar field of a struct holding a sub-object and keeps the refused sub-object field when container checks are bypassed."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Instance = NewObject<UToolsetInstancedTestObject>(Owner);
+			Instance->Value = 3;
+			Owner->Holder.InstancedObject = Instance;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Owner]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
+					Owner, TEXT(R"json({"holder": {"count": 5, "instancedObject": {"value": {}}}})json"), EBypassContainerCheck::Yes));
+			});
+			TestEqual(TEXT("scalar field written"), Owner->Holder.Count, 5);
+			TestEqual(TEXT("refused sub-object field kept its previous value"), Instance->Value, 3);
+			TestEqual(TEXT("sub-object not notified"), Instance->RecordedNotifications.Num(), 0);
+		});
+
+		It(TEXT("repoints an instanced property to another sub-object and reports that sub-object's refused field."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Current = NewObject<UToolsetInstancedTestObject>(Owner);
+			UToolsetInstancedTestObject* Other = NewObject<UToolsetInstancedTestObject>(Owner);
+			Other->Value = 2;
+			Owner->InstancedObject = Current;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Owner, Other]()
+			{
+				const FString Json = FString::Printf(TEXT(R"json({"instancedObject": {"refPath": "%s", "value": {}}})json"), *Other->GetPathName());
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Owner, Json));
+			});
+			TestTrue(TEXT("property repointed"), Owner->InstancedObject == Other);
+			TestEqual(TEXT("refused field kept its previous value"), Other->Value, 2);
+			TestEqual(TEXT("named sub-object not notified"), Other->RecordedNotifications.Num(), 0);
+			TestEqual(TEXT("owner notified once, for the repoint"), Owner->RecordedNotifications.Num(), 1);
+		});
+
+		It(TEXT("appends two elements to an instanced array, keeping the existing sub-object and creating each new one once."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* First = NewObject<UToolsetInstancedTestObject>(Owner);
+			First->Value = 1;
+			Owner->InstancedArray = {First};
+
+			// The kept element must round-trip exactly as read, which is what a caller appending to the array sends back.
+			const TSharedPtr<FJsonObject> Current = JsonStringToJsonObject(UToolsetLibrary::GetObjectProperties(Owner, {TEXT("instancedArray")}));
+			const TArray<TSharedPtr<FJsonValue>>* CurrentElements = nullptr;
+			if (Current.IsValid())
+			{
+				Current->TryGetArrayField(TEXT("instancedArray"), CurrentElements);
+			}
+			TestNotNull(TEXT("current array read"), CurrentElements);
+			if (!CurrentElements)
+			{
+				return;
+			}
+			TArray<TSharedPtr<FJsonValue>> NewElements = *CurrentElements;
+			for (const int32 Value : {7, 8})
+			{
+				const TSharedRef<FJsonObject> Added = MakeShared<FJsonObject>();
+				Added->SetStringField(TEXT("refPath"), UToolsetInstancedTestObject::StaticClass()->GetPathName());
+				Added->SetNumberField(TEXT("value"), Value);
+				NewElements.Add(MakeShared<FJsonValueObject>(Added));
+			}
+			const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetArrayField(TEXT("instancedArray"), NewElements);
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Owner, JsonToString(Root)));
+			if (TestEqual(TEXT("two elements added"), Owner->InstancedArray.Num(), 3))
+			{
+				TestTrue(TEXT("existing sub-object kept"), Owner->InstancedArray[0] == First);
+				TestTrue(TEXT("new sub-objects created under the owner"), Owner->InstancedArray[1] && Owner->InstancedArray[1]->IsIn(Owner) &&
+					Owner->InstancedArray[2] && Owner->InstancedArray[2]->IsIn(Owner) && Owner->InstancedArray[1] != Owner->InstancedArray[2]);
+				TestEqual(TEXT("first new sub-object's field written"), Owner->InstancedArray[1] ? Owner->InstancedArray[1]->Value : 0, 7);
+				TestEqual(TEXT("second new sub-object's field written"), Owner->InstancedArray[2] ? Owner->InstancedArray[2]->Value : 0, 8);
+			}
+			TestEqual(TEXT("existing sub-object's field unchanged"), First->Value, 1);
+			TestEqual(TEXT("existing sub-object not notified"), First->RecordedNotifications.Num(), 0);
+			if (TestEqual(TEXT("owner notified once per added element"), Owner->RecordedNotifications.Num(), 2))
+			{
+				TestEqual(TEXT("ArrayAdd"), Owner->RecordedNotifications[0].ChangeType, EPropertyChangeType::ArrayAdd);
+				TestEqual(TEXT("ArrayAdd"), Owner->RecordedNotifications[1].ChangeType, EPropertyChangeType::ArrayAdd);
+			}
+
+			// The second step re-imports the first added element as a reference, so no sub-object is created twice.
+			int32 LiveSubObjectCount = 0;
+			ForEachObjectWithOuter(Owner, [&LiveSubObjectCount](UObject* Object)
+			{
+				LiveSubObjectCount += IsValid(Object) && Object->IsA<UToolsetInstancedTestObject>() ? 1 : 0;
+			});
+			TestEqual(TEXT("one live sub-object per element"), LiveSubObjectCount, 3);
+		});
+
+		It(TEXT("leaves an array of structs holding sub-objects unchanged, and destroys the sub-object it created, when an added element's sibling field is refused."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Owner]()
+			{
+				const FString Json = FString::Printf(TEXT(R"json({"holderArray": [{"count": {}, "instancedObject": {"refPath": "%s", "value": 1}}]})json"),
+					*UToolsetInstancedTestObject::StaticClass()->GetPathName());
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Owner, Json));
+			});
+			TestEqual(TEXT("array unchanged"), Owner->HolderArray.Num(), 0);
+			TestEqual(TEXT("no notifications"), Owner->RecordedNotifications.Num(), 0);
+
+			int32 LiveSubObjectCount = 0;
+			ForEachObjectWithOuter(Owner, [&LiveSubObjectCount](UObject* Object)
+			{
+				LiveSubObjectCount += IsValid(Object) && Object->IsA<UToolsetInstancedTestObject>() ? 1 : 0;
+			});
+			TestEqual(TEXT("no live sub-object left behind"), LiveSubObjectCount, 0);
+		});
+
+		It(TEXT("inserts a new sub-object in front of an existing one without reusing it."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Existing = NewObject<UToolsetInstancedTestObject>(Owner);
+			Existing->Value = 1;
+			Owner->InstancedArray = {Existing};
+
+			// The converter keeps the live pointer in a slot it resizes over, so a same-class element inserted in front of
+			// Existing would otherwise be written into Existing instead of a new object.
+			const TSharedPtr<FJsonObject> Current = JsonStringToJsonObject(UToolsetLibrary::GetObjectProperties(Owner, {TEXT("instancedArray")}));
+			const TArray<TSharedPtr<FJsonValue>>* CurrentElements = nullptr;
+			if (Current.IsValid())
+			{
+				Current->TryGetArrayField(TEXT("instancedArray"), CurrentElements);
+			}
+			TestNotNull(TEXT("current array read"), CurrentElements);
+			if (!CurrentElements)
+			{
+				return;
+			}
+			const TSharedRef<FJsonObject> Added = MakeShared<FJsonObject>();
+			Added->SetStringField(TEXT("refPath"), UToolsetInstancedTestObject::StaticClass()->GetPathName());
+			Added->SetNumberField(TEXT("value"), 7);
+			TArray<TSharedPtr<FJsonValue>> NewElements = {MakeShared<FJsonValueObject>(Added)};
+			NewElements.Append(*CurrentElements);
+			const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+			Root->SetArrayField(TEXT("instancedArray"), NewElements);
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Owner, JsonToString(Root)));
+			if (TestEqual(TEXT("one element inserted"), Owner->InstancedArray.Num(), 2))
+			{
+				TestTrue(TEXT("new sub-object in front"), Owner->InstancedArray[0] && Owner->InstancedArray[0] != Existing);
+				TestEqual(TEXT("new sub-object's field written"), Owner->InstancedArray[0] ? Owner->InstancedArray[0]->Value : 0, 7);
+				TestTrue(TEXT("existing sub-object moved back"), Owner->InstancedArray[1] == Existing);
+			}
+			TestEqual(TEXT("existing sub-object untouched"), Existing->Value, 1);
+			TestEqual(TEXT("existing sub-object not notified"), Existing->RecordedNotifications.Num(), 0);
+		});
+
+		It(TEXT("edits the sub-object held by a set option as its own object, and keeps it when a field is refused."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Instance = NewObject<UToolsetInstancedTestObject>(Owner);
+			Instance->Value = 3;
+			Owner->OptionalInstancedObject.Emplace(Instance);
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Owner, TEXT(R"json({"optionalInstancedObject": {"value": 5}})json")));
+			TestTrue(TEXT("same instance kept"), Owner->OptionalInstancedObject.IsSet() && Owner->OptionalInstancedObject.GetValue() == Instance);
+			TestEqual(TEXT("edited in place"), Instance->Value, 5);
+			TestEqual(TEXT("sub-object notified once"), Instance->RecordedNotifications.Num(), 1);
+			if (TestEqual(TEXT("owner notified once"), Owner->RecordedNotifications.Num(), 1))
+			{
+				TestEqual(TEXT("for the option"), Owner->RecordedNotifications[0].ActivePropertyName, FString(TEXT("OptionalInstancedObject")));
+			}
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Owner]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Owner, TEXT(R"json({"optionalInstancedObject": {"value": {}}})json")));
+			});
+			TestEqual(TEXT("refused field kept its previous value"), Instance->Value, 5);
+			TestEqual(TEXT("no further sub-object notification"), Instance->RecordedNotifications.Num(), 1);
+			TestEqual(TEXT("no further owner notification"), Owner->RecordedNotifications.Num(), 1);
+		});
+
+		It(TEXT("notifies a sub-object's own sub-object and both owners for a nested edit, and none of them for a refused one."), [this]()
+		{
+			UToolsetInstancedOwnerTestObject* Owner = NewObject<UToolsetInstancedOwnerTestObject>();
+			UToolsetInstancedTestObject* Instance = NewObject<UToolsetInstancedTestObject>(Owner);
+			UToolsetInstancedTestObject* Nested = NewObject<UToolsetInstancedTestObject>(Instance);
+			Owner->InstancedObject = Instance;
+			Instance->Nested = Nested;
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Owner, TEXT(R"json({"instancedObject": {"nested": {"value": 9}}})json")));
+			TestEqual(TEXT("nested field written"), Nested->Value, 9);
+			if (TestEqual(TEXT("nested sub-object notified once"), Nested->RecordedNotifications.Num(), 1))
+			{
+				TestEqual(TEXT("for its own field"), Nested->RecordedNotifications[0].ActivePropertyName, FString(TEXT("Value")));
+			}
+			if (TestEqual(TEXT("middle sub-object notified once"), Instance->RecordedNotifications.Num(), 1))
+			{
+				TestEqual(TEXT("for the property holding the nested one"), Instance->RecordedNotifications[0].ActivePropertyName, FString(TEXT("Nested")));
+			}
+			if (TestEqual(TEXT("owner notified once"), Owner->RecordedNotifications.Num(), 1))
+			{
+				TestEqual(TEXT("for the property holding the middle one"), Owner->RecordedNotifications[0].ActivePropertyName, FString(TEXT("InstancedObject")));
+			}
+			TestEqual(TEXT("nested sub-object pre-changed once"), Nested->RecordedPreChanges.Num(), 1);
+			TestEqual(TEXT("middle sub-object pre-changed once"), Instance->RecordedPreChanges.Num(), 1);
+			TestEqual(TEXT("owner pre-changed once"), Owner->RecordedPreChanges.Num(), 1);
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Owner]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Owner, TEXT(R"json({"instancedObject": {"nested": {"value": {}}}})json")));
+			});
+			TestEqual(TEXT("refused nested field kept its previous value"), Nested->Value, 9);
+			TestEqual(TEXT("no further nested notification"), Nested->RecordedNotifications.Num(), 1);
+			TestEqual(TEXT("no further middle notification"), Instance->RecordedNotifications.Num(), 1);
+			TestEqual(TEXT("no further owner notification"), Owner->RecordedNotifications.Num(), 1);
+			TestEqual(TEXT("no further nested pre-change"), Nested->RecordedPreChanges.Num(), 1);
+			TestEqual(TEXT("no further middle pre-change"), Instance->RecordedPreChanges.Num(), 1);
+			TestEqual(TEXT("no further owner pre-change"), Owner->RecordedPreChanges.Num(), 1);
+		});
 	});
 
 	Describe(TEXT("SetObjectProperties by dotted key"), [this]()
@@ -4612,6 +5451,49 @@ void FToolsetLibraryUndoTransactionSpec::Define()
 			TestEqual(
 				TEXT("Active undo count unchanged after empty begin/end"),
 				UToolsetLibrary::GetActiveUndoCount(), Before);
+		});
+	});
+
+	Describe("SetObjectProperties", [this]
+	{
+		It("records one undo step for a call that changes a value, which undo reverts", [this]
+		{
+			TestTrue(TEXT("Set succeeded"),
+				UToolsetLibrary::SetObjectProperties(TestObject, TEXT(R"json({"visibleProperty": true})json")));
+			TestEqual(TEXT("One undo step"), UToolsetLibrary::GetActiveUndoCount(), 1);
+
+			UToolsetLibrary::UndoTransaction();
+			TestFalse(TEXT("Undo restored the value"), TestObject->VisibleProperty);
+		});
+
+		It("records no undo step for a refused key or an unchanged value", [this]
+		{
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			UE::ToolsetRegistry::FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this]()
+			{
+				TestFalse(TEXT("Refused key reports failure"),
+					UToolsetLibrary::SetObjectProperties(TestObject, TEXT(R"json({"visibleProperty": {}})json")));
+			});
+			TestTrue(TEXT("Unchanged value accepted"),
+				UToolsetLibrary::SetObjectProperties(TestObject, TEXT(R"json({"visibleProperty": false})json")));
+			TestEqual(TEXT("No undo step"), UToolsetLibrary::GetActiveUndoCount(), 0);
+		});
+
+		It("records one undo step for the keys that apply when another key is refused, which undo reverts", [this]
+		{
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			UE::ToolsetRegistry::FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(
+					TestObject, TEXT(R"json({"structProperty": {"x": 1}, "visibleProperty": {}})json")));
+			});
+			TestEqual(TEXT("Applied key written"), TestObject->StructProperty.X, 1.0);
+			TestEqual(TEXT("One undo step"), UToolsetLibrary::GetActiveUndoCount(), 1);
+
+			UToolsetLibrary::UndoTransaction();
+			TestEqual(TEXT("Undo restored the applied key"), TestObject->StructProperty.X, 0.0);
 		});
 	});
 

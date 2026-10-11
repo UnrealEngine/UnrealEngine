@@ -17,10 +17,10 @@
 
 #if WITH_EDITOR
 
-void UToolsetContainerTestObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& Event)
+namespace
 {
-	Super::PostEditChangeChainProperty(Event);
-
+void RecordChangeEvent(TArray<FRecordedChangeEvent>& RecordedNotifications, const FPropertyChangedChainEvent& Event)
+{
 	FRecordedChangeEvent& Rec = RecordedNotifications.Emplace_GetRef();
 	Rec.ChangeType = Event.ChangeType;
 
@@ -54,6 +54,37 @@ void UToolsetContainerTestObject::PostEditChangeChainProperty(FPropertyChangedCh
 			}
 		}
 	}
+}
+}
+
+void UToolsetContainerTestObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& Event)
+{
+	Super::PostEditChangeChainProperty(Event);
+	RecordChangeEvent(RecordedNotifications, Event);
+}
+
+void UToolsetInstancedTestObject::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+	RecordedPreChanges.Add(GetNameSafe(PropertyAboutToChange));
+}
+
+void UToolsetInstancedTestObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& Event)
+{
+	Super::PostEditChangeChainProperty(Event);
+	RecordChangeEvent(RecordedNotifications, Event);
+}
+
+void UToolsetInstancedOwnerTestObject::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+	RecordedPreChanges.Add(GetNameSafe(PropertyAboutToChange));
+}
+
+void UToolsetInstancedOwnerTestObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& Event)
+{
+	Super::PostEditChangeChainProperty(Event);
+	RecordChangeEvent(RecordedNotifications, Event);
 }
 
 #if WITH_DEV_AUTOMATION_TESTS

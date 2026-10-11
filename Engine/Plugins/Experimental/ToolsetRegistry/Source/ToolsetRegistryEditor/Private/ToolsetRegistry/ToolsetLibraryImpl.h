@@ -12,6 +12,8 @@ class UStruct;
 namespace UE::ToolsetRegistry::Internal
 {
 
+class FDeferredOwnerNotifyScope;
+
 /** One JSON key that did not resolve to an FProperty, plus the struct it was matched against. */
 struct FUnmatchedKey
 {
@@ -24,11 +26,6 @@ struct FConversionFailure
 {
 	FString Path;
 	const FProperty* Property = nullptr;
-	/**
-	 * True for a scalar type mismatch, where the converter coerced the value to a default rather than
-	 * rejecting it outright. The error line then notes that the property may hold a default value.
-	 */
-	bool bValueMayBeDefaulted = false;
 };
 
 /**
@@ -58,8 +55,13 @@ struct FPropertyImportContext
 	 */
 	FString PropertyPath;
 	UObject* Object = nullptr;
-	/** When true, ImportPropertyWithNotify skips container-diff logic and always emits ValueSet. */
+	/**
+	 * When true, ImportPropertyWithNotify skips container-diff logic and writes each value as one
+	 * ValueSet, except for a value whose declared type holds instanced sub-objects, which is still walked.
+	 */
 	bool bBypassContainerChecking = false;
+	/** Set while editing the fields of an instanced sub-object: the owner's notification, pre-sent on the first field that changes. */
+	FDeferredOwnerNotifyScope* OwnerNotify = nullptr;
 	/**
 	 * If non-null, ImportStructFieldsWithNotify appends one FUnmatchedKey here for any JSON key
 	 * that didn't resolve to an FProperty on the nested struct (carrying both the dotted path and
@@ -78,8 +80,10 @@ struct FPropertyImportContext
  * Imports NewJson into the property at PropertyMemory, emitting the correct Pre/Post change
  * notifications (ArrayAdd/ArrayRemove/ArrayClear/ValueSet) based on the detected change type.
  * Recurses into structs and same-size containers to find nested container changes.
- * FObjectProperty and special struct types (FInstancedStruct, IJsonObjectStructConverter
- * implementors) fall through to ValueSet.
+ * FObjectProperty and special struct types (FInstancedStruct, IJsonObjectStructConverter implementors)
+ * fall through to ValueSet. A value that fails to convert or leaves its property unchanged is skipped without a notification,
+ * an existing instanced sub-object is edited field by field, a "refPath" naming another sub-object is its own value,
+ * landing even when that sub-object's fields are refused, and a write that would edit one any other way is refused before converting.
  * TODO: Update JsonObjectConverter to track property and subobject chains and pass
  * this information to its ImportCb. We can then move this logic to the JsonObjectConverter
  * and our ImportCb overrides, making it more tractable to handle notifies within FObjectProperty, 

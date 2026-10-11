@@ -2,6 +2,7 @@
 
 #include "ToolsetLibraryImpl.h"
 
+#include "Algo/AnyOf.h"
 #include "Components/ActorComponent.h"
 #include "Components/ChildActorComponent.h"
 #include "Dom/JsonObject.h"
@@ -10,7 +11,11 @@
 #include "JsonObjectConverter.h"
 #include "JsonObjectStructInterface.h"
 #include "Misc/AssertionMacros.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/PropertyAccessUtil.h"
+#include "UObject/PropertyOptional.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/UObjectHash.h"
 #include "UObject/UnrealType.h"
 
 #include "Kismet/KismetSystemLibrary.h"
@@ -63,6 +68,119 @@ TUniquePtr<FPropertyAccessChangeNotify> BuildNotify(
 #else
 	return nullptr;
 #endif
+}
+
+enum class EScratchCopy
+{
+	// The whole value, every element of a static C-array included.
+	CompleteValue,
+	// The one element of a static C-array at the source address.
+	SingleElement
+};
+
+// A copy of a property value that JSON is converted into before the live value sees it.
+class FScratchPropertyValue
+{
+public:
+	FScratchPropertyValue(const FProperty* InProperty, const void* Source, EScratchCopy InCopy)
+		: Property(InProperty)
+		, bIsSingleElement(InCopy == EScratchCopy::SingleElement)
+		, Value(InProperty->AllocateAndInitializeValue())
+	{
+		Copy(Value, Source);
+	}
+
+	~FScratchPropertyValue()
+	{
+		Property->DestroyAndFreeValue(Value);
+	}
+
+	UE_NONCOPYABLE(FScratchPropertyValue);
+
+	void* Get() const
+	{
+		return Value;
+	}
+
+	bool IsIdenticalTo(const void* Other) const
+	{
+		return bIsSingleElement
+			? PropertyAccessUtil::IsSinglePropertyIdentical(Property, Value, Property, Other)
+			: PropertyAccessUtil::IsCompletePropertyIdentical(Property, Value, Property, Other);
+	}
+
+	void CopyTo(void* Dest) const
+	{
+		Copy(Dest, Value);
+	}
+
+private:
+	void Copy(void* Dest, const void* Source) const
+	{
+		if (bIsSingleElement)
+		{
+			Property->CopySingleValue(Dest, Source);
+		}
+		else
+		{
+			Property->CopyCompleteValue(Dest, Source);
+		}
+	}
+
+	const FProperty* Property;
+	bool bIsSingleElement;
+	void* Value;
+};
+
+// The change notification of the object holding a sub-object whose fields are being edited, sent only when a field changes:
+// the pre-change on the first such field, outermost owner first, and the post-change when the scope ends.
+class FDeferredOwnerNotifyScope
+{
+public:
+	FDeferredOwnerNotifyScope(TUniquePtr<FPropertyAccessChangeNotify> InNotify, FDeferredOwnerNotifyScope* InOuter)
+		: Notify(MoveTemp(InNotify))
+		, Outer(InOuter)
+	{
+	}
+
+	~FDeferredOwnerNotifyScope()
+	{
+		if (bPreSent)
+		{
+			PropertyAccessUtil::EmitPostChangeNotify(Notify.Get(), false);
+		}
+	}
+
+	UE_NONCOPYABLE(FDeferredOwnerNotifyScope);
+
+	void EmitPre()
+	{
+		if (bPreSent)
+		{
+			return;
+		}
+		if (Outer)
+		{
+			Outer->EmitPre();
+		}
+		PropertyAccessUtil::EmitPreChangeNotify(Notify.Get(), false);
+		bPreSent = true;
+	}
+
+private:
+	TUniquePtr<FPropertyAccessChangeNotify> Notify;
+	FDeferredOwnerNotifyScope* Outer;
+	bool bPreSent = false;
+};
+
+// Sends Notify's pre-change, after those of the owners of the sub-object being edited, if any.
+void EmitPreChangeNotifyWithOwners(const FPropertyImportContext& Ctx, const FPropertyAccessChangeNotify* Notify)
+{
+	if (Ctx.OwnerNotify)
+	{
+		Ctx.OwnerNotify->EmitPre();
+	}
+	PropertyAccessUtil::EmitPreChangeNotify(Notify, false);
 }
 
 // Result of a structural diff between two container snapshots.
@@ -279,17 +397,282 @@ void MapDiagnosticsIntoChannels(
 		{
 			if (Ctx.OutConversionFailures)
 			{
-				Ctx.OutConversionFailures->Add(FConversionFailure{ AbsPath, Diagnostic.Property, /*bValueMayBeDefaulted*/ true });
+				Ctx.OutConversionFailures->Add(FConversionFailure{ AbsPath, Diagnostic.Property });
 			}
 		}
 	}
 }
 
-// Emits Pre, writes NewJson into the property via JsonDataToProperty, emits Post.
-// Performs exactly one leaf write — by construction does NOT call
-// ImportPropertyWithNotify or ImportStructFieldsWithNotify, so notifications
-// cannot nest. Callers whose Pre and Post require different ElementIndices
-// (the map-add path) must keep their explicit emission code.
+enum class EJsonConversion
+{
+	Failed,
+	Unchanged,
+	Changed
+};
+
+// True when a JSON object has any field besides the "refPath" selector.
+bool JsonObjectHasFields(const TSharedPtr<FJsonValue>& Json)
+{
+	const TSharedPtr<FJsonObject>* Object = nullptr;
+	return Json.IsValid() && Json->TryGetObject(Object) && (*Object)->Values.Num() > ((*Object)->HasField(TEXT("refPath")) ? 1 : 0);
+}
+
+// Candidate when it is a live object inside Owner other than a class, else null.
+UObject* AsSubObjectOf(UObject* Candidate, const UObject* Owner)
+{
+	return Owner && IsValid(Candidate) && !Candidate->IsA<UClass>() && Candidate->IsIn(Owner) ? Candidate : nullptr;
+}
+
+// True when Json, at any depth, gives fields to a "refPath" naming an existing sub-object of Owner.
+bool JsonEditsExistingSubObject(const TSharedPtr<FJsonValue>& Json, const UObject* Owner, FString& OutRefPath)
+{
+	if (!Json.IsValid())
+	{
+		return false;
+	}
+	const TSharedPtr<FJsonObject>* Object = nullptr;
+	if (Json->TryGetObject(Object))
+	{
+		FString RefPath;
+		if (JsonObjectHasFields(Json) && (*Object)->TryGetStringField(TEXT("refPath"), RefPath) &&
+			AsSubObjectOf(FSoftObjectPath(RefPath).ResolveObject(), Owner))
+		{
+			OutRefPath = RefPath;
+			return true;
+		}
+		for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : (*Object)->Values)
+		{
+			if (JsonEditsExistingSubObject(Pair.Value, Owner, OutRefPath))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+	const TArray<TSharedPtr<FJsonValue>>* Array = nullptr;
+	if (Json->TryGetArray(Array))
+	{
+		for (const TSharedPtr<FJsonValue>& Element : *Array)
+		{
+			if (JsonEditsExistingSubObject(Element, Owner, OutRefPath))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+// True when the struct type, or for an FInstancedStruct the struct it currently holds, has instanced sub-object fields at any depth.
+bool StructTypeHoldsInstancedSubObjects(const FStructProperty* StructProp, const void* StructMemory)
+{
+	if (StructProp->ContainsInstancedObjectProperty())
+	{
+		return true;
+	}
+	if (StructProp->Struct == FInstancedStruct::StaticStruct())
+	{
+		const UScriptStruct* HeldStruct = static_cast<const FInstancedStruct*>(StructMemory)->GetScriptStruct();
+		return HeldStruct && (HeldStruct->StructFlags & STRUCT_HasInstancedReference);
+	}
+	return false;
+}
+
+// Refuses, with a script error: the JSON shapes that make the reference converter write into an existing sub-object.
+bool RefusesInPlaceSubObjectWrite(const FPropertyImportContext& Ctx, const TSharedPtr<FJsonValue>& NewJson, const FProperty* Property, const void* PropertyMemory)
+{
+	FString RefPath;
+	if (JsonEditsExistingSubObject(NewJson, Ctx.Object, RefPath))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("SetObjectProperties: '%s' names %s, which already exists and which this write cannot edit in place. Give only its \"refPath\" to reference it, or set its fields through the property that holds it."),
+			*Ctx.PropertyPath, *RefPath));
+		return true;
+	}
+
+	// The converter fills a slot by writing into the live object it already holds when the class matches.
+	const TArray<TSharedPtr<FJsonValue>>* Elements = nullptr;
+	if (Property->ArrayDim > 1 && Property->ContainsInstancedObjectProperty() && NewJson->TryGetArray(Elements) &&
+		Algo::AnyOf(*Elements, &JsonObjectHasFields))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("SetObjectProperties: '%s' holds instanced sub-objects, which this write cannot edit in place as one value. Give only a \"refPath\" per element, or set an element's fields through '%s[index]'."),
+			*Ctx.PropertyPath, *Ctx.PropertyPath));
+		return true;
+	}
+
+	const FStructProperty* StructProp = CastField<FStructProperty>(Property);
+	if (StructProp && !ShouldRecurseIntoStruct(StructProp) && JsonObjectHasFields(NewJson) &&
+		StructTypeHoldsInstancedSubObjects(StructProp, PropertyMemory))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("SetObjectProperties: '%s' is written as one value and holds instanced sub-objects, which this write cannot edit in place. Editing them through this value is not supported."),
+			*Ctx.PropertyPath));
+		return true;
+	}
+	return false;
+}
+
+// Converts NewJson into Scratch, a copy of the value at PropertyMemory, so a refused conversion never reaches the live value.
+// A hard converter failure (no diagnostic emitted) is recorded under FailurePath.
+EJsonConversion ConvertJsonAside(
+	const FPropertyImportContext& Ctx,
+	const FString& FailurePath,
+	const TSharedPtr<FJsonValue>& NewJson,
+	FProperty* Property,
+	const void* PropertyMemory,
+	FScratchPropertyValue& Scratch)
+{
+	using namespace UE::ToolsetRegistry::Internal::ToolsetJson;
+	if (RefusesInPlaceSubObjectWrite(Ctx, NewJson, Property, PropertyMemory))
+	{
+		return EJsonConversion::Failed;
+	}
+
+	// The converter outers every sub-object it creates to Ctx.Object, so the ones new since this snapshot are its.
+	const bool bMayCreateSubObjects = Property->ContainsInstancedObjectProperty() && Ctx.Object;
+	TSet<UObject*> SubObjectsBefore;
+	if (bMayCreateSubObjects)
+	{
+		ForEachObjectWithOuter(Ctx.Object, [&SubObjectsBefore](UObject* SubObject) { SubObjectsBefore.Add(SubObject); }, EGetObjectsFlags::None);
+	}
+
+	TArray<FJsonImportDiagnostic> Diagnostics;
+	const bool bConverted = JsonDataToProperty(NewJson, Property, Scratch.Get(), Ctx.Object, &Diagnostics);
+
+	MapDiagnosticsIntoChannels(Ctx, Diagnostics);
+	if (!bConverted && Diagnostics.IsEmpty() && Ctx.OutConversionFailures)
+	{
+		Ctx.OutConversionFailures->Add(FConversionFailure{ FailurePath, Property });
+	}
+	const EJsonConversion Result = !bConverted || !Diagnostics.IsEmpty() ? EJsonConversion::Failed :
+		Scratch.IsIdenticalTo(PropertyMemory) ? EJsonConversion::Unchanged : EJsonConversion::Changed;
+	if (bMayCreateSubObjects && Result != EJsonConversion::Changed)
+	{
+		ForEachObjectWithOuter(Ctx.Object, [&SubObjectsBefore](UObject* SubObject)
+		{
+			if (!SubObjectsBefore.Contains(SubObject))
+			{
+				SubObject->MarkAsGarbage();
+			}
+		}, EGetObjectsFlags::None);
+	}
+	return Result;
+}
+
+// Emits Pre, copies Scratch into the live value and emits Post, the owners of an edited sub-object notified first.
+void ApplyScratchWithNotify(
+	const FPropertyImportContext& Ctx,
+	EPropertyChangeType::Type ChangeType,
+	const TMap<FString, int32>& Indices,
+	const FScratchPropertyValue& Scratch,
+	void* PropertyMemory)
+{
+	const TUniquePtr<FPropertyAccessChangeNotify> Notify = BuildNotify(Ctx, ChangeType, Indices);
+	EmitPreChangeNotifyWithOwners(Ctx, Notify.Get());
+	Scratch.CopyTo(PropertyMemory);
+	PropertyAccessUtil::EmitPostChangeNotify(Notify.Get(), false);
+}
+
+// Reads the live container back as JSON into OutWorking.
+// False, with a conversion failure recorded, when it has no JSON form of that shape.
+template <typename TContainerJson>
+bool ReadBackContainerJson(
+	const FPropertyImportContext& Ctx,
+	FProperty* Property,
+	const void* PropertyMemory,
+	bool (FJsonValue::*TryGetContainer)(const TContainerJson*&) const,
+	TContainerJson& OutWorking)
+{
+	using namespace UE::ToolsetRegistry::Internal::ToolsetJson;
+	const TSharedPtr<FJsonValue> CurrentJson = PropertyToJsonData(Property, PropertyMemory);
+	const TContainerJson* Current = nullptr;
+	if (CurrentJson.IsValid())
+	{
+		((*CurrentJson).*TryGetContainer)(Current);
+	}
+	if (!Current)
+	{
+		ensureMsgf(false, TEXT("SetObjectProperties: the live value of '%s' did not export as its JSON container type."), *Ctx.PropertyPath);
+		if (Ctx.OutConversionFailures)
+		{
+			Ctx.OutConversionFailures->Add(FConversionFailure{ Ctx.PropertyPath, Property });
+		}
+		return false;
+	}
+	OutWorking = *Current;
+	return true;
+}
+
+// The live sub-object an instanced property's JSON edits, when the reference converter would write into one rather than create or clear.
+// Null for a sub-object outside Owner, which the converter refuses or replaces but never writes into.
+UObject* FindInstancedSubObjectToEdit(
+	const TSharedPtr<FJsonValue>& NewJson,
+	const FProperty* Property,
+	const void* PropertyMemory,
+	const UObject* Owner)
+{
+	const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property);
+	if (!ObjectProperty || !ObjectProperty->HasAnyPropertyFlags(CPF_PersistentInstance) || !Owner ||
+		!NewJson.IsValid() || NewJson->Type != EJson::Object)
+	{
+		return nullptr;
+	}
+
+	UObject* Existing = ObjectProperty->GetObjectPropertyValue(PropertyMemory);
+	const TSharedPtr<FJsonObject>& JsonObj = NewJson->AsObject();
+	if (!JsonObj->HasField(TEXT("refPath")))
+	{
+		return Existing && Existing->IsIn(Owner) ? Existing : nullptr;
+	}
+
+	FString RefPath;
+	if (!JsonObj->TryGetStringField(TEXT("refPath"), RefPath))
+	{
+		return nullptr;
+	}
+	UObject* Resolved = FSoftObjectPath(RefPath).ResolveObject();
+	if (const UClass* RefClass = Cast<UClass>(Resolved))
+	{
+		return Existing && Existing->GetClass() == RefClass && Existing->IsIn(Owner) ? Existing : nullptr;
+	}
+	UObject* Target = AsSubObjectOf(Resolved, Owner);
+	return Target && Target->IsA(ObjectProperty->PropertyClass) ? Target : nullptr;
+}
+
+// Writes NewJson's fields on SubObject as on an object of its own, so each is checked and notified there,
+// with the owner notified once around them for the holding property. Points the property at SubObject when NewJson named another one.
+bool ImportSubObjectFields(
+	const TSharedPtr<FJsonValue>& NewJson,
+	const FObjectProperty* ObjectProperty,
+	void* PropertyMemory,
+	UObject* SubObject,
+	const FPropertyImportContext& Ctx,
+	const TMap<FString, int32>& Indices)
+{
+	const TSharedRef<FJsonObject> Fields = MakeShared<FJsonObject>();
+	Fields->Values = NewJson->AsObject()->Values;
+	Fields->Values.Remove(TEXT("refPath"));
+
+	FDeferredOwnerNotifyScope OwnerNotify(BuildNotify(Ctx, EPropertyChangeType::ValueSet, Indices), Ctx.OwnerNotify);
+
+	FPropertyImportContext SubObjectCtx = Ctx;
+	SubObjectCtx.Object = SubObject;
+	SubObjectCtx.Chain.Reset();
+	SubObjectCtx.ElementIndices.Reset();
+	SubObjectCtx.OwnerNotify = &OwnerNotify;
+	const bool bAllOk = ImportStructFieldsWithNotify(Fields, SubObject->GetClass(), SubObject, SubObjectCtx);
+
+	if (ObjectProperty->GetObjectPropertyValue(PropertyMemory) != SubObject)
+	{
+		OwnerNotify.EmitPre();
+		ObjectProperty->SetObjectPropertyValue(PropertyMemory, SubObject);
+	}
+	return bAllOk;
+}
+
+// Applies NewJson only when it converts and differs from the live value, so a refused or unchanged value neither lands nor notifies.
+// An existing instanced sub-object that NewJson edits is written field by field as its own object instead.
 bool EmitNotifyAndApplyJson(
 	const FPropertyImportContext& Ctx,
 	EPropertyChangeType::Type ChangeType,
@@ -298,21 +681,32 @@ bool EmitNotifyAndApplyJson(
 	FProperty* Property,
 	void* PropertyMemory)
 {
-	using namespace UE::ToolsetRegistry::Internal::ToolsetJson;
-	TArray<FJsonImportDiagnostic> Diagnostics;
-	TUniquePtr<FPropertyAccessChangeNotify> Notify = BuildNotify(Ctx, ChangeType, Indices);
-	PropertyAccessUtil::EmitPreChangeNotify(Notify.Get(), false);
-	const bool bWriteOk = JsonDataToProperty(NewJson, Property, PropertyMemory, Ctx.Object, &Diagnostics);
-	PropertyAccessUtil::EmitPostChangeNotify(Notify.Get(), false);
-
-	MapDiagnosticsIntoChannels(Ctx, Diagnostics);
-
-	// Hard converter failure (no diagnostic emitted) keeps the existing recording path.
-	if (!bWriteOk && Diagnostics.IsEmpty() && Ctx.OutConversionFailures)
+	// A set option is edited through the property it holds, so a sub-object inside one is found like a direct one.
+	FProperty* HeldProperty = Property;
+	void* HeldMemory = PropertyMemory;
+	if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property);
+		OptionalProperty && OptionalProperty->IsSet(PropertyMemory))
 	{
-		Ctx.OutConversionFailures->Add(FConversionFailure{ Ctx.PropertyPath, Property });
+		HeldProperty = OptionalProperty->GetValueProperty();
+		HeldMemory = OptionalProperty->GetValuePointerForReadOrReplace(PropertyMemory);
 	}
-	return bWriteOk && Diagnostics.IsEmpty();
+	if (UObject* SubObject = FindInstancedSubObjectToEdit(NewJson, HeldProperty, HeldMemory, Ctx.Object))
+	{
+		return ImportSubObjectFields(NewJson, CastFieldChecked<FObjectProperty>(HeldProperty), HeldMemory, SubObject, Ctx, Indices);
+	}
+
+	// Any value but a JSON array written to a static C-array covers the one element at PropertyMemory,
+	// since a JSON array fills it from its base and a bracketed key naming one element is refused a JSON array before the import starts.
+	const bool bWritesOneElement = Property->ArrayDim > 1 && !(NewJson.IsValid() && NewJson->Type == EJson::Array);
+	FScratchPropertyValue Scratch(Property, PropertyMemory, bWritesOneElement ? EScratchCopy::SingleElement : EScratchCopy::CompleteValue);
+	switch (ConvertJsonAside(Ctx, Ctx.PropertyPath, NewJson, Property, PropertyMemory, Scratch))
+	{
+	case EJsonConversion::Failed:    return false;
+	case EJsonConversion::Unchanged: return true;
+	case EJsonConversion::Changed:   break;
+	}
+	ApplyScratchWithNotify(Ctx, ChangeType, Indices, Scratch, PropertyMemory);
+	return true;
 }
 
 // Emits ValueSet Pre/Post around a JsonDataToProperty call. Used as the default fallback path.
@@ -419,30 +813,61 @@ bool HandleContainerClear(
 }
 
 // Applies pure-add insertions incrementally, emitting one ArrayAdd per element.
-// Working stays in sync with the live array so that instanced sub-object outers
-// are correct at each step.
+// Working mirrors the live array, read back before each step rather than taken from the caller's JSON, so an element
+// added by an earlier step is re-imported as the reference to the sub-object that step created, not created again.
 bool HandleArrayAdds(
 	const TArray<TSharedPtr<FJsonValue>>& NewArray,
-	const TArray<TSharedPtr<FJsonValue>>& OldArray,
 	const TArray<int32>& InsertedIndices,
 	FProperty* Property,
 	void* PropertyMemory,
 	const FPropertyImportContext& Ctx)
 {
-	TArray<TSharedPtr<FJsonValue>> Working = OldArray;
+	TArray<TSharedPtr<FJsonValue>> Working;
+	if (!ReadBackContainerJson(Ctx, Property, PropertyMemory, &FJsonValue::TryGetArray, Working))
+	{
+		return false;
+	}
+
+	const int32 OldNum = Working.Num();
+	bool bAllOk = true;
+	int32 ProcessedCount = 0;
 	for (const int32 Idx : InsertedIndices)
 	{
-		Working.Insert(NewArray[Idx], Idx);
-		TMap<FString, int32> Indices = Ctx.ElementIndices;
-		Indices.Add(Property->GetName(), Idx);
-		if (!EmitNotifyAndApplyJson(
-				Ctx, EPropertyChangeType::ArrayAdd, Indices,
-				MakeShared<FJsonValueArray>(Working), Property, PropertyMemory))
+		// An element that was refused, or that a set already held, is missing from Working, so the ones after it land
+		// that many positions earlier than NewArray places them.
+		const int32 MissingCount = OldNum + ProcessedCount - Working.Num();
+		const int32 WorkingIdx = FMath::Min(Idx - MissingCount, Working.Num());
+		++ProcessedCount;
+		Working.Insert(NewArray[Idx], WorkingIdx);
+
+		// The converter resizes the copy in place and keeps whatever its slots hold, so without an empty slot the inserted
+		// element would convert onto the live element it displaces, and a same-class "refPath" would reuse that object.
+		FScratchPropertyValue Scratch(Property, PropertyMemory, EScratchCopy::CompleteValue);
+		if (const FArrayProperty* ArrayProp = CastField<FArrayProperty>(Property))
+		{
+			FScriptArrayHelper(ArrayProp, Scratch.Get()).InsertValues(WorkingIdx, 1);
+		}
+		// Failures are reported at the caller's index, which earlier refused elements may have shifted away from WorkingIdx.
+		const EJsonConversion Conversion = ConvertJsonAside(Ctx, Ctx.PropertyPath + FString::Printf(TEXT("[%d]"), Idx),
+			MakeShared<FJsonValueArray>(Working), Property, PropertyMemory, Scratch);
+		if (Conversion == EJsonConversion::Failed)
+		{
+			Working.RemoveAt(WorkingIdx);
+			bAllOk = false;
+			continue;
+		}
+		if (Conversion == EJsonConversion::Changed)
+		{
+			TMap<FString, int32> Indices = Ctx.ElementIndices;
+			Indices.Add(Property->GetName(), WorkingIdx);
+			ApplyScratchWithNotify(Ctx, EPropertyChangeType::ArrayAdd, Indices, Scratch, PropertyMemory);
+		}
+		if (!ReadBackContainerJson(Ctx, Property, PropertyMemory, &FJsonValue::TryGetArray, Working))
 		{
 			return false;
 		}
 	}
-	return true;
+	return bAllOk;
 }
 
 // Applies pure-remove deletions incrementally, emitting one ArrayRemove per element.
@@ -477,7 +902,8 @@ bool HandleArrayRemoves(
 // detection assumes the incoming JSON array is ordered to match the live set's iteration
 // order. When the orders disagree, DiffArray returns Mixed and the operation is rejected.
 // Callers that need order-independent set updates should pass EBypassContainerCheck::Yes,
-// which skips the diff entirely and emits a single ValueSet for the property.
+// which skips the diff entirely and emits a single ValueSet for the property, unless the
+// set holds instanced sub-objects, which the bypass does not cover.
 bool HandleArraySizeChange(
 	const TSharedPtr<FJsonValue>& NewJson,
 	const TArray<TSharedPtr<FJsonValue>>& NewArray,
@@ -505,7 +931,7 @@ bool HandleArraySizeChange(
 	}
 
 	return bGrowing
-		? HandleArrayAdds(NewArray, OldArray, Diff.Indices, Property, PropertyMemory, Ctx)
+		? HandleArrayAdds(NewArray, Diff.Indices, Property, PropertyMemory, Ctx)
 		: HandleArrayRemoves(OldArray, Diff.Indices, Property, PropertyMemory, Ctx);
 }
 
@@ -563,27 +989,36 @@ bool HandleMapAdds(
 
 	bool bAllOk = HandleMapElementRecursion(NewJsonObj, OldJsonObj, MapProp, PropertyMemory, Ctx);
 
-	// Build Working with the (now-updated) kept entries so subsequent JsonDataToProperty
-	// calls preserve their new values.
-	TSharedPtr<FJsonObject> Working = MakeShared<FJsonObject>();
-	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Pair : NewJsonObj.Values)
+	// Working mirrors the live map, read back before each step rather than taken from the caller's JSON,
+	// so a refused kept value is not re-imported and a sub-object entry kept or added earlier keeps its "refPath" instead of a new object.
+	TSharedPtr<FJsonObject> Working;
+	if (!ReadBackContainerJson(Ctx, MapProp, PropertyMemory, &FJsonValue::TryGetObject, Working))
 	{
-		if (OldJsonObj.HasField(Pair.Key.ToView()))
-		{
-			Working->SetField(Pair.Key, Pair.Value);
-		}
+		return false;
 	}
 
 	for (const FString& AddedKey : AddedKeys)
 	{
 		Working->SetField(AddedKey, NewJsonObj.TryGetField(AddedKey));
+		FScratchPropertyValue Scratch(MapProp, PropertyMemory, EScratchCopy::CompleteValue);
+		const EJsonConversion Conversion = ConvertJsonAside(Ctx, Ctx.PropertyPath + FString::Printf(TEXT("[%s]"), *AddedKey),
+			MakeShared<FJsonValueObject>(Working), MapProp, PropertyMemory, Scratch);
+		if (Conversion == EJsonConversion::Failed)
+		{
+			Working->RemoveField(AddedKey);
+			bAllOk = false;
+			continue;
+		}
+		if (Conversion == EJsonConversion::Unchanged)
+		{
+			continue;
+		}
+
 		// Pre: entry doesn't exist yet so no index is known; emit without element index.
 		TUniquePtr<FPropertyAccessChangeNotify> PreNotify =
 			BuildNotify(Ctx, EPropertyChangeType::ArrayAdd, Ctx.ElementIndices);
-		PropertyAccessUtil::EmitPreChangeNotify(PreNotify.Get(), false);
-		TArray<FJsonImportDiagnostic> Diagnostics;
-		const bool bWriteOk = JsonDataToProperty(
-			MakeShared<FJsonValueObject>(Working), MapProp, PropertyMemory, Ctx.Object, &Diagnostics);
+		EmitPreChangeNotifyWithOwners(Ctx, PreNotify.Get());
+		Scratch.CopyTo(PropertyMemory);
 		// Post: find logical index of the new entry in the post-import map.
 		const int32 LogicalIdx =
 			FindMapLogicalIndexByKeyString(MapProp, PropertyMemory, AddedKey);
@@ -599,24 +1034,8 @@ bool HandleMapAdds(
 			BuildNotify(Ctx, EPropertyChangeType::ArrayAdd, PostIndices);
 		PropertyAccessUtil::EmitPostChangeNotify(PostNotify.Get(), false);
 
-		MapDiagnosticsIntoChannels(Ctx, Diagnostics);
-
-		if (!bWriteOk || !Diagnostics.IsEmpty())
+		if (!ReadBackContainerJson(Ctx, MapProp, PropertyMemory, &FJsonValue::TryGetObject, Working))
 		{
-			// Partial-write (non-transactional, per the SetObjectProperties contract): the entry
-			// has already been written and its ArrayAdd notified above, and reporting failure here
-			// does NOT roll that back - matching EmitNotifyAndApplyJson and the array-add path.
-			// A diagnostic (e.g. an unmatched inner key) means the entry was added with its matching
-			// fields applied while the unknown key was dropped and surfaced; OutSetPropertyNames is
-			// authoritative only on overall success.
-			//
-			// Hard converter failure (no diagnostic emitted) keeps the existing recording path;
-			// a diagnostic-bearing failure was already recorded by MapDiagnosticsIntoChannels.
-			if (!bWriteOk && Diagnostics.IsEmpty() && Ctx.OutConversionFailures)
-			{
-				Ctx.OutConversionFailures->Add(FConversionFailure{
-					Ctx.PropertyPath + FString::Printf(TEXT("[%s]"), *AddedKey), MapProp });
-			}
 			return false;
 		}
 	}
@@ -790,7 +1209,8 @@ bool ImportPropertyWithNotify(
 		return false;
 	}
 
-	if (Ctx.bBypassContainerChecking)
+	// A value holding instanced sub-objects is still walked, so an existing sub-object is edited field by field.
+	if (Ctx.bBypassContainerChecking && !Property->ContainsInstancedObjectProperty())
 	{
 		return EmitValueSet(NewJson, Property, PropertyMemory, Ctx);
 	}

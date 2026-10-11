@@ -19,8 +19,8 @@ enum class EBypassContainerCheck : uint8
 	/// Default. Compare incoming JSON against the live container and emit precise
 	/// ArrayAdd / ArrayRemove / ArrayClear / ValueSet notifications with element indices.
 	No,
-	/// Skip container diff logic and emit a single ValueSet for the property.
-	/// Use when the receiving object handles a top-level ValueSet instead of per-element events.
+	/// Skip container diff logic and emit a single ValueSet for the property, except for a value whose type holds instanced sub-objects,
+	/// which is still walked. Use when the receiving object handles a top-level ValueSet instead of per-element events.
 	Yes,
 };
 
@@ -94,30 +94,24 @@ public:
 	static UE_API FString GetObjectProperties(const UObject* Object, const TArray<FName>& PropertyNames);
 
 	/*
-	 * Sets the values of specific properties in an Object.
+	 * Sets the values of specific properties in an Object. The whole call is one undo transaction.
 	 *
-	 * Partial-write semantics: writes are NOT transactional. Sibling properties whose JSON
-	 * resolves cleanly are committed even when other properties (or other JSON keys within
-	 * a nested struct) fail. A false return value means at least one property could not be
-	 * set; it does not mean the object is unchanged. Callers that need all-or-nothing
-	 * semantics should wrap the call in a transaction and roll back on failure.
-	 *
-	 * Example: passing {"name": "ok", "doesNotExist": 0} into a struct returns false, raises
-	 * a script error naming "doesNotExist", AND leaves "name" set to "ok". Same applies to
-	 * unknown keys inside nested structs, which surface via the same error path.
+	 * Each value is written on its own, and only once it has converted and differs from the live value.
+	 * A refused value is reported and left untouched, an unchanged value is skipped, and neither sends a change notification.
+	 * An existing instanced sub-object is edited field by field as its own object, a "refPath" repoint counting as a value of its own.
+	 * A write that would edit an existing sub-object any other way is refused.
 	 *
 	 * @param Object The object to modify.
 	 * @param PropertiesJson The property names and values in a JSON formatted string.
-	 * @param BypassContainerCheck When Yes, container-size change detection is skipped and
-	 *        every property emits a plain ValueSet. Only use this when you know your object
-	 *        can handle top-level ValueSet changes instead of expecting individual
-	 *        ArrayAdd/ArrayRemove/ArrayClear change events when resizing containers.
+	 * @param BypassContainerCheck When Yes, container-size change detection is skipped and every property emits a plain
+	 *        ValueSet, except a value whose type holds instanced sub-objects.
+	 *        Only use this when you know your object can handle top-level ValueSet changes
+	 *        instead of expecting individual ArrayAdd/ArrayRemove/ArrayClear change events when resizing containers.
 	 * @param PropertyListHint Caller-supplied hint naming the tool that lists valid properties for
 	 *        this object, appended to a truncated "(+N more; <hint>)" suggestion when an unknown
 	 *        property name is reported. Pass the tool the caller's own clients invoke (e.g.
 	 *        "call list_properties for the full list"). Empty omits the suffix.
-	 * @return True if every property was set successfully. False indicates at least one
-	 *         failure; the object may already contain partial writes from sibling properties.
+	 * @return True when every value applied, false when at least one was rejected while the others still applied.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static UE_API bool SetObjectProperties(UObject* Object, const FString& PropertiesJson,
@@ -127,11 +121,8 @@ public:
 	/**
 	 * C++-only overload that also reports which top-level property names were successfully set.
 	 *
-	 * OutSetPropertyNames deliberately UNDER-reports: a key is omitted whenever any nested or
-	 * element-level failure was recorded under it, even if the top-level write itself reported
-	 * success. Treat it as authoritative only when this returns true. On a false return it is a
-	 * conservative lower bound on what was written, not a complete record - the object may hold
-	 * partial writes for keys that are absent from the array.
+	 * OutSetPropertyNames lists the keys whose every value applied, including a key that already held its value.
+	 * A key absent from it had at least one value rejected, though its other values may have applied.
 	 */
 	static UE_API bool SetObjectProperties(UObject* Object, const FString& PropertiesJson,
 		TArray<FName>& OutSetPropertyNames,
