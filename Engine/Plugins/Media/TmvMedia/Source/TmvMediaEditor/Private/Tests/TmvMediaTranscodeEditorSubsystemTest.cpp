@@ -131,6 +131,23 @@ bool FTmvMediaTranscodeEditorSubsystemSubmitTest::RunTest(const FString& Paramet
 	RaisedErrors = SubmitExpectingRaise(*Subsystem, Job);
 	TestTrue(TEXT("A job name with path separators raises when it names the output file"), RaisedErrors.Contains(TEXT("that is not a valid file name")));
 
+	// Jobs accepted here read a missing input, so they fail to start.
+	AddExpectedErrorPlain(TEXT("Failed to validate"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedErrorPlain(TEXT("Failed to create a media source"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedErrorPlain(TEXT("failed to start"), EAutomationExpectedErrorFlags::Contains, -1);
+
+	// Image sequence output does not use the job's Name as a file name, so it is not checked as one.
+	Job = ValidJob;
+	Job.Name = TEXT("Image/Sequence");
+	Job.Settings.OutputFormat = ETmvMediaTranscodeOutputFormat::FileSequence;
+	UTmvMediaTranscodeJobResult* ImageSequenceResult = nullptr;
+	RaisedErrors = CaptureRaisedErrors([Subsystem, &Job, &ImageSequenceResult]() { ImageSequenceResult = Subsystem->SubmitTranscodeJob(Job); });
+	TestTrue(TEXT("An image sequence job whose name is not a valid file name is accepted"), RaisedErrors.IsEmpty() && ImageSequenceResult != nullptr);
+	if (ImageSequenceResult && !ImageSequenceResult->bIsComplete)
+	{
+		CaptureRaisedErrors([Subsystem, ImageSequenceResult]() { Subsystem->CancelTranscodeJob(ImageSequenceResult->JobId); });
+	}
+
 	Job = ValidJob;
 	Job.Settings.OutputBaseName = TEXT("..");
 	RaisedErrors = SubmitExpectingRaise(*Subsystem, Job);
@@ -191,9 +208,6 @@ bool FTmvMediaTranscodeEditorSubsystemSubmitTest::RunTest(const FString& Paramet
 	}
 
 	// A valid job whose input cannot be read is queued, then fails to start; the result carries the job's error.
-	AddExpectedErrorPlain(TEXT("Failed to validate"), EAutomationExpectedErrorFlags::Contains, -1);
-	AddExpectedErrorPlain(TEXT("Failed to create a media source"), EAutomationExpectedErrorFlags::Contains, -1);
-	AddExpectedErrorPlain(TEXT("failed to start"), EAutomationExpectedErrorFlags::Contains, -1);
 	UTmvMediaTranscodeJobResult* Result = nullptr;
 	RaisedErrors = CaptureRaisedErrors([Subsystem, &ValidJob, &Result]() { Result = Subsystem->SubmitTranscodeJob(ValidJob); });
 	TestTrue(TEXT("A valid job raises nothing"), RaisedErrors.IsEmpty());

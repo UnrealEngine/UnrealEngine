@@ -438,6 +438,14 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 	case EState::NotSupported:
 	case EState::Failed:
 		{
+			if (InParentJob->IsRunning() && !InParentJob->bIsError)
+			{
+				UTmvMediaTranscodeJob::SafeReportError(InParentJob,
+					CurrentState == EState::TimedOut ? LOCTEXT("ReaderTimedOut", "The frame producer timed out")
+					: CurrentState == EState::NotSupported ? LOCTEXT("ReaderNotSupported", "The media player does not support this source")
+					: LOCTEXT("ReaderFailed", "The media player failed to read the source"));
+			}
+
 			// Opening failed. No point in doing anything, so close everything.
 			CurrentState = EState::Errored;
 			RequestStop(InParentJob);

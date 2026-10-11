@@ -141,11 +141,12 @@ namespace UE::TmvMediaEditor::TranscodeSubsystem::Private
 			return FString::Printf(TEXT("Transcode job '%s' names an unknown Muxer '%s'."), *InJob.Name, *InJob.Settings.Muxer.Name.ToString());
 		}
 
-		// The output files are named after OutputBaseName, or the job's Name when it is empty.
+		// OutputBaseName names the output files; when it is empty, only container output is named after the job's Name.
+		const bool bNamesOutputFile = !InJob.Settings.OutputBaseName.IsEmpty() || InJob.Settings.OutputFormat == ETmvMediaTranscodeOutputFormat::Container;
 		const FString& OutputBaseName = InJob.Settings.OutputBaseName.IsEmpty() ? InJob.Name : InJob.Settings.OutputBaseName;
 		const FString InvalidFileNameChars = FPaths::GetInvalidFileSystemChars();
 		const bool bHasInvalidFileNameChar = Algo::AnyOf(OutputBaseName, [&InvalidFileNameChars](TCHAR InChar) { return InvalidFileNameChars.Contains(FStringView(&InChar, 1)); });
-		if (bHasInvalidFileNameChar || OutputBaseName.Replace(TEXT("."), TEXT("")).IsEmpty())
+		if (bNamesOutputFile && (bHasInvalidFileNameChar || OutputBaseName.Replace(TEXT("."), TEXT("")).IsEmpty()))
 		{
 			return FString::Printf(TEXT("Transcode job '%s' has an output file name '%s' that is not a valid file name."), *InJob.Name, *OutputBaseName);
 		}

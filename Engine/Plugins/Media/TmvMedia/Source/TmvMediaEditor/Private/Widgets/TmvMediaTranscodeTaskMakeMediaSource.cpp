@@ -256,6 +256,7 @@ namespace UE::TmvMediaEditor::TranscodeTask
 			if (!MediaSourcePackage)
 			{
 				UE_LOGF(LogTmvMediaEditor, Error, "Unable to create media source \"%ls\" ... ", *FullMediaSourcePath);
+				UTmvMediaTranscodeJob::SafeReportError(InTranscodeJob, FText::Format(NSLOCTEXT("TmvMediaTranscodeTaskMakeMediaSource", "CreatePackageFailed", "Unable to create media source \"{0}\""), FText::FromString(FullMediaSourcePath)));
 				return;
 			}
 			
@@ -263,7 +264,14 @@ namespace UE::TmvMediaEditor::TranscodeTask
 			MediaSourcePackage->FullyLoad();
 
 			// See if we have an existing media source.
-			UMediaSource* MediaSource = Cast<UMediaSource>(FindObject<UObject>(MediaSourcePackage, *MediaSourceName));
+			UObject* ExistingAsset = FindObject<UObject>(MediaSourcePackage, *MediaSourceName);
+			UMediaSource* MediaSource = Cast<UMediaSource>(ExistingAsset);
+			if (ExistingAsset && !MediaSource)
+			{
+				UE_LOGF(LogTmvMediaEditor, Error, "\"%ls\" exists and is not a media source.", *FullMediaSourcePath);
+				UTmvMediaTranscodeJob::SafeReportError(InTranscodeJob, FText::Format(NSLOCTEXT("TmvMediaTranscodeTaskMakeMediaSource", "AssetIsNotMediaSource", "\"{0}\" exists and is not a media source"), FText::FromString(FullMediaSourcePath)));
+				return;
+			}
 
 			// Accumulator for existing media source(s) that might be discarded if it can't be updated.
 			TArray<UObject*> DiscardedMediaSourcesToConsolidate;
@@ -320,7 +328,9 @@ namespace UE::TmvMediaEditor::TranscodeTask
 				MediaSource = CreateMediaSourceAsset(FullMediaSourcePath, FullMediaPath, FileExtension, MediaSourcePackage);
 				if (!MediaSource)
 				{
-					return; // CreateMediaSourceAsset already logged an error message.
+					// CreateMediaSourceAsset already logged the reason.
+					UTmvMediaTranscodeJob::SafeReportError(InTranscodeJob, FText::Format(NSLOCTEXT("TmvMediaTranscodeTaskMakeMediaSource", "CreateMediaSourceFailed", "Unable to create media source \"{0}\""), FText::FromString(FullMediaSourcePath)));
+					return;
 				}
 				bNeedSaveMediaSource = true;
 
@@ -345,6 +355,7 @@ namespace UE::TmvMediaEditor::TranscodeTask
 					if (!SaveMediaSourceAsset(MediaSourcePackage, MediaSource, FullMediaSourcePath))
 					{
 						UE_LOGF(LogTmvMediaEditor, Error, "Failed to save media source \"%ls\"", *FullMediaSourcePath);
+						UTmvMediaTranscodeJob::SafeReportError(InTranscodeJob, FText::Format(NSLOCTEXT("TmvMediaTranscodeTaskMakeMediaSource", "SaveMediaSourceFailed", "Failed to save media source \"{0}\""), FText::FromString(FullMediaSourcePath)));
 					}
 				}
 			}

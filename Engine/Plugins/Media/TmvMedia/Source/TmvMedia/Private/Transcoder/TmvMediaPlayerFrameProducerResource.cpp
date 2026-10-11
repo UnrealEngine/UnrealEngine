@@ -202,6 +202,15 @@ namespace UE::TmvMedia
 		}
 	}
 
+	/** A frame that could not be read back is missing from the output, so the job fails. */
+	void ReportReadbackFailure(UTmvMediaTranscodeJob* InParentJob)
+	{
+		if (InParentJob && InParentJob->IsRunning() && !InParentJob->bIsError)
+		{
+			UTmvMediaTranscodeJob::SafeReportError(InParentJob, NSLOCTEXT("TmvMediaPlayerFrameProducer", "ReadbackFailed", "Reading a frame back from the GPU failed"));
+		}
+	}
+
 	TUniquePtr<FTmvMediaFrameMips> ProcessReadbackRequest(const TSharedPtr<FFrameReadbackRequest>& InReadbackRequest)
 	{
 		TUniquePtr<FTmvMediaFrameMips> FrameMips = MakeUnique<FTmvMediaFrameMips>();
@@ -612,13 +621,17 @@ void FTmvMediaPlayerFrameProducerResource::ProcessAndDispatch(TSharedPtr<UE::Tmv
 				TSharedPtr<UE::TmvMedia::FFrameReadbackRequest> ReadbackRequestMovable = ReadbackRequest;
 				LocalThis->ReleaseReadbackRequest(MoveTemp(ReadbackRequestMovable));
 
+				UTmvMediaTranscodeJob* ParentJob = LocalThis->ParentJob_RenderThread.Get();
 				if (FrameMips)
 				{
-					UTmvMediaTranscodeJob* ParentJob = LocalThis->ParentJob_RenderThread.Get();
 					if (UTmvMediaFrameConverter* FrameConverter = ParentJob ? ParentJob->GetStage<UTmvMediaFrameConverter>() : nullptr)
 					{
 						FrameConverter->ReceiveMips(ParentJob, MoveTemp(FrameMips));
 					}
+				}
+				else
+				{
+					UE::TmvMedia::ReportReadbackFailure(ParentJob);
 				}
 				--LocalThis->SubmittedCount;
 			}
@@ -646,6 +659,8 @@ void FTmvMediaPlayerFrameProducerResource::ProcessAndDispatch(TSharedPtr<UE::Tmv
 
 		if (!FrameMips)
 		{
+			UE::TmvMedia::ReportReadbackFailure(ParentJob_RenderThread.Get());
+			--SubmittedCount;
 			return;
 		}
 
