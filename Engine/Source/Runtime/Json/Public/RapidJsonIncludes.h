@@ -2,10 +2,9 @@
 
 #pragma once
 
-#include "HAL/Platform.h"
-#include "HAL/UnrealMemory.h"
-#include "Misc/AssertionMacros.h"
-#include "Misc/CoreMiscDefines.h"
+#include "HAL/UnrealMemory.h" // IWYU pragma: keep for the disabled RAPIDJSON_MALLOC block below
+#include "Misc/AssertionMacros.h"  // IWYU pragma: keep
+#include "Misc/CoreMiscDefines.h" // IWYU pragma: keep for USING_CODE_ANALYSIS
 
 #if defined(_MSC_VER) && USING_CODE_ANALYSIS
 #pragma warning(push)
@@ -55,10 +54,7 @@ THIRD_PARTY_INCLUDES_START
 #define RAPIDJSON_SSE42
 #endif
 
-// This header declares nothing and uses nothing from rapidjson, so every include below is
-// unused as far as IWYU is concerned. Providing them, configured by the macros above, is the
-// entire point of the file, hence the pragmas. ue_mapping.imp additionally maps rapidjson/* to
-// this header so that users are pointed here rather than at the raw headers.
+// IWYU pragma: begin_export
 #include "rapidjson/rapidjson.h"
 #include "rapidjson/document.h"
 #include "rapidjson/encodings.h"
@@ -68,6 +64,9 @@ THIRD_PARTY_INCLUDES_START
 #include "rapidjson/schema.h"
 // just for non-user facing logging purposes use the English error descriptions
 #include "rapidjson/error/en.h"
+// IWYU pragma: end_export
+
+
 THIRD_PARTY_INCLUDES_END
 
 #if defined(_MSC_VER) && USING_CODE_ANALYSIS
