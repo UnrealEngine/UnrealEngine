@@ -20,6 +20,7 @@ struct FMassEntityView;
 struct FMassDebugger;
 struct FMassArchetypeHelper;
 struct FMassArchetypeVersionedHandle;
+struct FMassArchetypeIdentity;
 struct FMassChunkProcessingQueueParams;
 
 using FMassEntityExecuteFunction = TFunction< void(FMassExecutionContext& /*ExecutionContext*/, int32 /*EntityIndex*/) >;
@@ -62,6 +63,7 @@ private:
 	friend FMassArchetypeHelper;
 	friend FMassEntityManager;
 	friend FMassArchetypeVersionedHandle;
+	friend FMassArchetypeIdentity;
 };
 
 struct FMassArchetypeVersionedHandle final
@@ -87,6 +89,36 @@ private:
 	 * Note that the value is not used as part of hash calculation, it's effectively transient.
 	 */
 	uint32 HandleVersion = 0;
+};
+
+//-----------------------------------------------------------------------------
+// FMassArchetypeIdentity
+//-----------------------------------------------------------------------------
+/**
+ * Non-owning archetype identity: equal to another identity only if both name the same archetype instance.
+ * Holds no reference and cannot be dereferenced, so it is safe to store, but an archetype released and re-created
+ * may reuse an identity. Use FMassArchetypeHandle to keep an archetype alive or to act on it.
+ */
+struct FMassArchetypeIdentity final
+{
+	FMassArchetypeIdentity() = default;
+	explicit FMassArchetypeIdentity(const FMassArchetypeHandle& InHandle);
+
+	bool IsValid() const;
+	bool operator==(const FMassArchetypeIdentity& Other) const;
+	bool operator!=(const FMassArchetypeIdentity& Other) const;
+
+	friend uint32 GetTypeHash(const FMassArchetypeIdentity& Instance)
+	{
+		return GetTypeHash(Instance.DataPtr);
+	}
+
+private:
+	explicit FMassArchetypeIdentity(const FMassArchetypeData* InDataPtr);
+
+	const FMassArchetypeData* DataPtr = nullptr;
+
+	friend FMassEntityManager;
 };
 
 //-----------------------------------------------------------------------------
@@ -469,6 +501,31 @@ inline FMassArchetypeHandle::FMassArchetypeHandle(const TSharedPtr<FMassArchetyp
 	: DataPtr(InDataPtr)
 {
 
+}
+
+inline FMassArchetypeIdentity::FMassArchetypeIdentity(const FMassArchetypeHandle& InHandle)
+	: DataPtr(InHandle.DataPtr.Get())
+{
+}
+
+inline FMassArchetypeIdentity::FMassArchetypeIdentity(const FMassArchetypeData* InDataPtr)
+	: DataPtr(InDataPtr)
+{
+}
+
+inline bool FMassArchetypeIdentity::IsValid() const
+{
+	return DataPtr != nullptr;
+}
+
+inline bool FMassArchetypeIdentity::operator==(const FMassArchetypeIdentity& Other) const
+{
+	return DataPtr == Other.DataPtr;
+}
+
+inline bool FMassArchetypeIdentity::operator!=(const FMassArchetypeIdentity& Other) const
+{
+	return DataPtr != Other.DataPtr;
 }
 
 inline FMassArchetypeEntityCollection::FConstEntityRangeArrayView FMassArchetypeEntityCollection::GetRanges() const

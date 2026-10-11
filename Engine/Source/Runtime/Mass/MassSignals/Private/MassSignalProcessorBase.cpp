@@ -73,6 +73,8 @@ void UMassSignalProcessorBase::Execute(FMassEntityManager& EntityManager, FMassE
 			}
 
 			FMassArchetypeHandle Archetype;
+			/** Never invalid, so entities with no archetype (destroyed since the raise, or not yet built) match no set. */
+			FMassArchetypeIdentity ArchetypeIdentity;
 			TArray<FMassEntityHandle> Entities;
 		};
 		TArray<FEntitySet> EntitySets;
@@ -81,6 +83,8 @@ void UMassSignalProcessorBase::Execute(FMassEntityManager& EntityManager, FMassE
 		{
 			FEntitySet& Set = EntitySets.AddDefaulted_GetRef();
 			Set.Archetype = Archetype;
+			Set.ArchetypeIdentity = FMassArchetypeIdentity(Archetype);
+			check(Set.ArchetypeIdentity.IsValid());
 		}
 
 		// SignalNameLookup has limit of how many signals it can handle at once, we'll do passes until all signals are processed.
@@ -110,8 +114,10 @@ void UMassSignalProcessorBase::Execute(FMassEntityManager& EntityManager, FMassE
 				for (const FMassEntityHandle Entity : Entities)
 				{
 					// Add to set of supported archetypes. Dont process if we don't care about the type.
-					FMassArchetypeHandle Archetype = EntityManager.GetArchetypeForEntity(Entity);
-					FEntitySet* Set = PrevSet->Archetype == Archetype ? PrevSet : EntitySets.FindByPredicate([&Archetype](const FEntitySet& Set) { return Archetype == Set.Archetype; });
+					const FMassArchetypeIdentity ArchetypeIdentity = EntityManager.GetArchetypeIdentityForEntity(Entity);
+					FEntitySet* Set = PrevSet->ArchetypeIdentity == ArchetypeIdentity
+						? PrevSet
+						: EntitySets.FindByPredicate([ArchetypeIdentity](const FEntitySet& Set) { return ArchetypeIdentity == Set.ArchetypeIdentity; });
 					if (Set != nullptr)
 					{
 						// We don't care about duplicates here, the FMassArchetypeEntityCollection creation below will handle it

@@ -62,6 +62,43 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Manager::EntityCompacti
 }
 #endif // WITH_MASSENTITY_DEBUG
 
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Manager::ArchetypeIdentityForEntity", "[Mass][Coverage][Manager]")
+{
+	REQUIRE(EntityManager);
+
+	const FMassArchetypeIdentity IntsIdentity(IntsArchetype);
+	const FMassArchetypeIdentity FloatsIntsIdentity(FloatsIntsArchetype);
+	CHECK(IntsIdentity.IsValid());
+	CHECK(IntsIdentity != FloatsIntsIdentity);
+	CHECK(IntsIdentity == FMassArchetypeIdentity(IntsArchetype));
+	CHECK(GetTypeHash(IntsIdentity) == GetTypeHash(FMassArchetypeIdentity(IntsArchetype)));
+
+	INFO("Default identity is invalid");
+	CHECK_FALSE(FMassArchetypeIdentity().IsValid());
+
+	INFO("Invalid handle has no identity");
+	CHECK_FALSE(EntityManager->GetArchetypeIdentityForEntity(FMassEntityHandle()).IsValid());
+
+	// A reserved entity passes IsEntityValid but has no archetype until it is built
+	const FMassEntityHandle Entity = EntityManager->ReserveEntity();
+	REQUIRE(EntityManager->IsEntityValid(Entity));
+	INFO("Reserved, unbuilt entity has no identity");
+	CHECK_FALSE(EntityManager->GetArchetypeIdentityForEntity(Entity).IsValid());
+
+	EntityManager->BuildEntity(Entity, IntsArchetype);
+	INFO("Built entity matches its archetype");
+	CHECK(EntityManager->GetArchetypeIdentityForEntity(Entity) == IntsIdentity);
+	CHECK(EntityManager->GetArchetypeIdentityForEntity(Entity) == FMassArchetypeIdentity(EntityManager->GetArchetypeForEntity(Entity)));
+
+	EntityManager->AddFragmentToEntity(Entity, FTestFragment_Float::StaticStruct());
+	INFO("Identity follows the entity across migration");
+	CHECK(EntityManager->GetArchetypeIdentityForEntity(Entity) == FloatsIntsIdentity);
+
+	EntityManager->DestroyEntity(Entity);
+	INFO("Destroyed entity has no identity");
+	CHECK_FALSE(EntityManager->GetArchetypeIdentityForEntity(Entity).IsValid());
+}
+
 TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::Manager::SwapTagsForEntity", "[Mass][Coverage][Manager]")
 {
 	REQUIRE(EntityManager);

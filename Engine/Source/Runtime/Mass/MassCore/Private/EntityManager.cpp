@@ -679,6 +679,13 @@ FMassArchetypeHandle FMassEntityManager::GetArchetypeForEntityUnsafe(FMassEntity
 	return FMassArchetypeHelper::ArchetypeHandleFromData(GetEntityStorageInterface().GetArchetypeAsShared(Entity.Index));
 }
 
+FMassArchetypeIdentity FMassEntityManager::GetArchetypeIdentityForEntity(FMassEntityHandle Entity) const
+{
+	return FMassArchetypeIdentity(IsEntityValid(Entity)
+		? GetEntityStorageInterface().GetArchetype(Entity.Index)
+		: nullptr);
+}
+
 void FMassEntityManager::GetMatchingArchetypes(const FMassFragmentRequirements& Requirements, TArray<FMassArchetypeHandle>& OutValidArchetypes) const
 {
 	GetMatchingArchetypes(Requirements, OutValidArchetypes, 0);

@@ -285,6 +285,12 @@ public:
 	UE_API FMassArchetypeHandle GetArchetypeForEntityUnsafe(FMassEntityHandle EntityHandle) const;
 
 	/**
+	 * Identity of the archetype the entity is currently in. Invalid for invalid entities and for reserved entities
+	 * not yet built. The answer goes stale when the entity migrates to another archetype.
+	 */
+	UE_API FMassArchetypeIdentity GetArchetypeIdentityForEntity(FMassEntityHandle EntityHandle) const;
+
+	/**
 	 * Searches through all known archetypes and matches them to the provided requirements. All archetypes that pass the requirement check are returned.
 	 * @param Requirements The set of fragments and tags that need to be on available in the request form on an archetype before it's added.
 	 * @param OutValidArchetypes Archetypes that pass the requirements test are added here.
