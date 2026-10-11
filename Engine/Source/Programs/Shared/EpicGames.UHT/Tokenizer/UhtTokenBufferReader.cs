@@ -327,7 +327,7 @@ namespace EpicGames.UHT.Tokenizer
 		}
 
 		/// <inheritdoc/>
-		public bool IsFirstTokenInLine(ref UhtToken token)
+		public bool IsFirstTokenInLine(UhtToken token)
 		{
 			return IsFirstTokenInLine(_data.Span, token.InputStartPos);
 		}
@@ -392,7 +392,7 @@ namespace EpicGames.UHT.Tokenizer
 		}
 
 		/// <inheritdoc/>
-		public void RecordToken(ref UhtToken token)
+		public void RecordToken(UhtToken token)
 		{
 			if (!_recordTokens)
 			{
@@ -706,7 +706,7 @@ Restart:
 					{
 						_preprocessorPendingCommentsCount = _comments != null ? _comments.Count - _committedComments : 0;
 						UhtToken temp = new(tokenType, startPos, startLine, startPos, _inputLine, new StringView(_data[startPos.._inputPos]));
-						bool include = _tokenPreprocessor.ParsePreprocessorDirective(ref temp, true, out bool clearComments, out bool illegalContentsCheck);
+						bool include = _tokenPreprocessor.ParsePreprocessorDirective(temp, true, out bool clearComments, out bool illegalContentsCheck);
 						if (!include)
 						{
 							++_commentsDisableCount;
@@ -721,7 +721,7 @@ Restart:
 								ReadOnlySpan<char> localValueSpan = localToken.Value.Span;
 								if (localToken.IsSymbol('#') && localValueSpan.Length == 1 && localValueSpan[0] == '#' && IsFirstTokenInLine(span, localToken.InputStartPos))
 								{
-									if (_tokenPreprocessor.ParsePreprocessorDirective(ref temp, false, out bool _, out bool scratchIllegalContentsCheck))
+									if (_tokenPreprocessor.ParsePreprocessorDirective(temp, false, out bool _, out bool scratchIllegalContentsCheck))
 									{
 										break;
 									}

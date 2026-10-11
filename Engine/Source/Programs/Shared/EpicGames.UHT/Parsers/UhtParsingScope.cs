@@ -177,7 +177,7 @@ namespace EpicGames.UHT.Parsers
 		/// </summary>
 		/// <param name="scope">Scope being parsed</param>
 		/// <param name="initialToken">Initial toke nto add to the recorder</param>
-		public UhtTokenRecorder(UhtParsingScope scope, ref UhtToken initialToken)
+		public UhtTokenRecorder(UhtParsingScope scope, UhtToken initialToken)
 		{
 			_scope = scope;
 			_compilerDirective = _scope.HeaderParser.GetCurrentCompositeCompilerDirective();
@@ -186,7 +186,7 @@ namespace EpicGames.UHT.Parsers
 			if (_scope.ScopeType is UhtClass or UhtPartial)
 			{
 				_scope.TokenReader.EnableRecording();
-				_scope.TokenReader.RecordToken(ref initialToken);
+				_scope.TokenReader.RecordToken(initialToken);
 			}
 		}
 

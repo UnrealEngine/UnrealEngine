@@ -46,7 +46,7 @@ namespace EpicGames.UHT.Tokenizer
 		/// <param name="clearComments">If true, comments should be cleared</param>
 		/// <param name="illegalContentsCheck">If true, excluded contents should be checked for unparsed UE macros (i.e. UCLASS) </param>
 		/// <returns>True if the source should continue to be included</returns>
-		public bool ParsePreprocessorDirective(ref UhtToken token, bool isBeingIncluded, out bool clearComments, out bool illegalContentsCheck);
+		public bool ParsePreprocessorDirective(UhtToken token, bool isBeingIncluded, out bool clearComments, out bool illegalContentsCheck);
 
 		/// <summary>
 		/// Save the current preprocessor state
@@ -113,7 +113,7 @@ namespace EpicGames.UHT.Tokenizer
 		/// </summary>
 		/// <param name="token">The token to test</param>
 		/// <returns>True if the token is the first token on the line</returns>
-		public bool IsFirstTokenInLine(ref UhtToken token);
+		public bool IsFirstTokenInLine(UhtToken token);
 
 		/// <summary>
 		/// Skip any whitespace and comments at the current buffer position
@@ -201,7 +201,7 @@ namespace EpicGames.UHT.Tokenizer
 		/// Record the given token to the list of recorded tokens
 		/// </summary>
 		/// <param name="token">Token to record</param>
-		public void RecordToken(ref UhtToken token);
+		public void RecordToken(UhtToken token);
 
 		/// <summary>
 		/// Get the current collection of recorded tokens

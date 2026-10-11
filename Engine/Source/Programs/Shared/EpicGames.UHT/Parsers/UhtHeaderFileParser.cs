@@ -500,7 +500,7 @@ namespace EpicGames.UHT.Parsers
 
 		#region ITokenPreprocessor implementation
 		/// <inheritdoc/>
-		public bool ParsePreprocessorDirective(ref UhtToken token, bool isBeingIncluded, out bool clearComments, out bool illegalContentsCheck)
+		public bool ParsePreprocessorDirective(UhtToken token, bool isBeingIncluded, out bool clearComments, out bool illegalContentsCheck)
 		{
 			clearComments = true;
 			if (ParseDirectiveInternal(isBeingIncluded))
@@ -542,6 +542,7 @@ namespace EpicGames.UHT.Parsers
 		/// <param name="initiator">Starting symbol</param>
 		/// <param name="terminator">Ending symbol</param>
 		/// <param name="logUnhandledKeywords">If true, log any unhandled keywords</param>
+		[SuppressMessage("Maintainability", "CA1508:Avoid dead conditional code", Justification = "The methods called from the loop can change _topScope through PushScope and PopScope")]
 		public void ParseStatements(char initiator, char terminator, bool logUnhandledKeywords)
 		{
 			if (_topScope == null)
@@ -584,6 +585,7 @@ namespace EpicGames.UHT.Parsers
 		/// <param name="token">Token starting the statement</param>
 		/// <param name="logUnhandledKeywords">If true, log unhandled keywords</param>
 		/// <returns>Always returns true ATM</returns>
+		[SuppressMessage("Design", "CA1045:Do not pass types by reference", Justification = "The keyword handlers it dispatches to take the token by reference through UhtKeywordDelegate and can change it")]
 		public static bool ParseStatement(UhtParsingScope topScope, ref UhtToken token, bool logUnhandledKeywords)
 		{
 			UhtParseResult parseResult = UhtParseResult.Unhandled;
@@ -633,7 +635,7 @@ namespace EpicGames.UHT.Parsers
 			{
 				if (topScope.ScopeType is UhtClass classObj)
 				{
-					using UhtTokenRecorder recorder = new(topScope, ref token);
+					using UhtTokenRecorder recorder = new(topScope, token);
 					topScope.SkipDeclaration(token);
 					if (recorder.Stop())
 					{
@@ -657,7 +659,7 @@ namespace EpicGames.UHT.Parsers
 				}
 				else if (topScope.ScopeType is UhtPartial partial)
 				{
-					using UhtTokenRecorder recorder = new(topScope, ref token);
+					using UhtTokenRecorder recorder = new(topScope, token);
 					topScope.SkipDeclaration(token);
 					if (recorder.Stop())
 					{

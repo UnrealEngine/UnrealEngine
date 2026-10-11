@@ -220,7 +220,7 @@ namespace EpicGames.UHT.Tokenizer
 		}
 
 		/// <inheritdoc/>
-		public bool IsFirstTokenInLine(ref UhtToken token)
+		public bool IsFirstTokenInLine(UhtToken token)
 		{
 			throw new NotImplementedException();
 		}
@@ -293,7 +293,7 @@ namespace EpicGames.UHT.Tokenizer
 		}
 
 		/// <inheritdoc/>
-		public void RecordToken(ref UhtToken token)
+		public void RecordToken(UhtToken token)
 		{
 			throw new NotImplementedException();
 		}

@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
@@ -241,6 +242,7 @@ namespace EpicGames.UHT.Parsers
 			}
 		}
 
+		[SuppressMessage("Maintainability", "CA1508:Avoid dead conditional code", Justification = "_currentKVPValues is filled in by _parseKVPValueAction, which the analyzer cannot follow")]
 		private bool TryParseValue(UhtSpecifierValueType valueType, out object? value)
 		{
 			value = null;

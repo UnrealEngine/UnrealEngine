@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
@@ -177,6 +178,7 @@ namespace EpicGames.UHT.Utils
 		/// If the token references a remapped identifier, update the value in the token 
 		/// </summary>
 		/// <param name="token">Token to be remapped</param>
+		[SuppressMessage("Design", "CA1045:Do not pass types by reference", Justification = "The token is updated in place")]
 		public void RedirectTypeIdentifier(ref UhtToken token);
 
 		/// <summary>

@@ -2934,6 +2934,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="collection">Destination collection</param>
 		/// <param name="isTemplateArgument">If true, this is a template argument (i.e. TMap argument)</param>
+		[SuppressMessage("Design", "CA1045:Do not pass types by reference", Justification = "The collection is a struct that the callee fills in")]
 		public virtual void CollectVerseWhereIdentifiers(ref UhtVerseWhereCollection collection, bool isTemplateArgument)
 		{
 			return;
