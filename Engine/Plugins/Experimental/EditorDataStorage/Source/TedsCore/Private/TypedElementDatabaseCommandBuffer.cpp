@@ -4,6 +4,7 @@
 #include "Queries/QueryContextCapabilities/ColumnManagement.h"
 #include "Queries/QueryContextCapabilities/ColumnOperations.h"
 
+#include "Elements/Framework/TypedElementColumnUtils.h"
 #include "HAL/UnrealMemory.h"
 #include "Mass/EntityManager.h"
 #include "TypedElementDatabaseEnvironment.h"
@@ -40,16 +41,7 @@ namespace UE::Editor::DataStorage::Legacy
 		void* const SharedData = Stored->bShared ? Stored->Data : nullptr;
 		// Called for a shared value as well, since the queued command writes that one value to every row it covers, so
 		// this row needs a command of its own to carry what's written here.
-		void* Result = Queue_AddDataColumnCommandUnitialized(Row, ColumnType,
-			[](const UScriptStruct& ColumnType, void* Destination, void* Source)
-			{
-				// CopyScriptStruct copy-assigns anything that isn't plain-old-data, so the destination needs a live object first.
-				if (!(ColumnType.StructFlags & STRUCT_IsPlainOldData))
-				{
-					ColumnType.InitializeStruct(Destination);
-				}
-				ColumnType.CopyScriptStruct(Destination, Source);
-			});
+		void* Result = Queue_AddDataColumnCommandUnitialized(Row, ColumnType, &ColumnUtils::CopyConstructColumn);
 
 		// Initialize here else members with non-trivial constructors (e.g. FText) are invalid and later copied over the live column.
 		ColumnType->InitializeStruct(Result);

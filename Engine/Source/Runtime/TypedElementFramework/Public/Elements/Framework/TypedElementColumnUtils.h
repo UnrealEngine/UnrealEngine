@@ -68,6 +68,12 @@ namespace UE::Editor::DataStorage::ColumnUtils
 	 * described by that template, since a generated type has no comment of its own. Empty text for a column without one.
 	 */
 	TYPEDELEMENTFRAMEWORK_API FText GetColumnDescription(const UScriptStruct* InColumn, EDescriptionLineBreaks LineBreaks);
+
+	/**
+	 * Copies the column at Source into Destination, which is uninitialized memory, using only the reflected type. Intended as the
+	 * copy constructor when adding column data whose C++ type isn't known, such as data held as a type and a pointer.
+	 */
+	TYPEDELEMENTFRAMEWORK_API void CopyConstructColumn(const UScriptStruct& ColumnType, void* Destination, void* Source);
 }
 
 // Deprecated old namespace with an alias to the new namespace

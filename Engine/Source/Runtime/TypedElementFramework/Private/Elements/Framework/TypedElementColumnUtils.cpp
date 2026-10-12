@@ -113,4 +113,14 @@ namespace UE::Editor::DataStorage::ColumnUtils
 #endif
 		return Description;
 	}
+
+	void CopyConstructColumn(const UScriptStruct& ColumnType, void* Destination, void* Source)
+	{
+		// CopyScriptStruct copy-assigns anything that isn't plain-old-data, so the destination needs a live object first.
+		if (!(ColumnType.StructFlags & STRUCT_IsPlainOldData))
+		{
+			ColumnType.InitializeStruct(Destination);
+		}
+		ColumnType.CopyScriptStruct(Destination, Source);
+	}
 } // namespace UE::Editor::DataStorage::ColumnUtils

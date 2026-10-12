@@ -6,6 +6,7 @@
 #include <type_traits>
 
 #include "DataStorage/Queries/Conditions.h"
+#include "Elements/Framework/TypedElementColumnUtils.h"
 #include "Elements/Framework/TypedElementRowHandleArrayView.h"
 #include "Misc/EnumClassFlags.h"
 
@@ -273,6 +274,9 @@ namespace UE::Editor::DataStorage::Queries
 		template<TDynamicColumnTemplate T>
 		[[nodiscard]] auto AddZeroed(FName Identifier) && requires TContextSupportsDynamicColumns<TContextType>;
 
+		/** Zero-initializes a column or tag whose type is only known at runtime. */
+		[[nodiscard]] auto AddZeroed(const UScriptStruct* ColumnType) &&;
+
 		/**
 		 * Adds one or more static or unnamed dynamic data columns initialized from their respective values. Rvalues are moved
 		 * from, lvalues are copied and left untouched.
@@ -290,6 +294,17 @@ namespace UE::Editor::DataStorage::Queries
 		[[nodiscard]] auto AddData(const FName& Identifier, T&& Value) &&
 			requires TContextSupportsDynamicColumns<TContextType> && TDataDynamicColumnType<std::decay_t<T>>;
 
+		/**
+		 * Adds a dynamic data column whose type is only known at runtime, initialized from TemplateValue. DynamicColumnType is
+		 * recorded as the column's type and has to be generated from TTemplate, so it shares the template's layout.
+		 */
+		template<typename TTemplate>
+		[[nodiscard]] auto AddData(const UScriptStruct* DynamicColumnType, TTemplate&& TemplateValue) &&
+			requires TDataDynamicColumnType<std::decay_t<TTemplate>>;
+
+		/** Adds a data column whose type is only known at runtime, copied from ColumnData, which has to be a live ColumnType. */
+		[[nodiscard]] auto AddStructData(const UScriptStruct* ColumnType, const void* ColumnData) &&;
+
 		/** Removes one or more static columns or tags, or unnamed dynamic column templates used as plain columns. */
 		template<TConcreteColumnType... Ts>
 		[[nodiscard]] auto Remove() &&;
@@ -301,6 +316,9 @@ namespace UE::Editor::DataStorage::Queries
 		/** Looks up and removes the named dynamic column instance. Silent no-op if not found. */
 		template<TDynamicColumnTemplate T>
 		[[nodiscard]] auto Remove(FName Identifier) && requires TContextSupportsDynamicColumns<TContextType>;
+
+		/** Removes a column or tag whose type is only known at runtime. */
+		[[nodiscard]] auto Remove(const UScriptStruct* ColumnType) &&;
 
 		/** Commits the operation. Must be called exactly once on non-owning builders. */
 		void Commit() &&;

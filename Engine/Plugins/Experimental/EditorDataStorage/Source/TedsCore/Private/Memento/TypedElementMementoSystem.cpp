@@ -3,6 +3,7 @@
 #include "TypedElementMementoSystem.h"
 
 #include "DataStorage/Debug/Log.h"
+#include "Elements/Framework/TypedElementColumnUtils.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "GlobalLock.h"
 #include "Memento/TypedElementMementoTranslators.h"
@@ -69,15 +70,7 @@ namespace UE::Editor::DataStorage
 						FScopedSharedLock Lock(EGlobalLockScope::Public);
 						Translator->TranslateColumnToMemento(SourceColumn, MementoColumn);
 					},
-					[](const UScriptStruct& ColumnType, void* Destination, void* Source)
-					{
-						// CopyScriptStruct copy-assigns anything that isn't plain-old-data, so the destination needs a live object first.
-						if (!(ColumnType.StructFlags & STRUCT_IsPlainOldData))
-						{
-							ColumnType.InitializeStruct(Destination);
-						}
-						ColumnType.CopyScriptStruct(Destination, Source);
-					});
+					&ColumnUtils::CopyConstructColumn);
 
 				UE_LOGF(LogEditorDataStorage, VeryVerbose,
 					"Column->Memento: %llu -> %llu", SourceRow, MementoRow);
@@ -101,15 +94,7 @@ namespace UE::Editor::DataStorage
 						FScopedSharedLock Lock(EGlobalLockScope::Public);
 						Translator->TranslateMementoToColumn(MementoColumn, TargetColumn);
 					},
-					[](const UScriptStruct& ColumnType, void* Destination, void* Source)
-					{
-						// CopyScriptStruct copy-assigns anything that isn't plain-old-data, so the destination needs a live object first.
-						if (!(ColumnType.StructFlags & STRUCT_IsPlainOldData))
-						{
-							ColumnType.InitializeStruct(Destination);
-						}
-						ColumnType.CopyScriptStruct(Destination, Source);
-					});
+					&ColumnUtils::CopyConstructColumn);
 
 				if (const UScriptStruct* Tag = Translator->GetColumnToAddOnRestore())
 				{

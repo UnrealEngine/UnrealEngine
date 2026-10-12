@@ -108,6 +108,19 @@ namespace UE::Editor::DataStorage::Queries
 	}
 
 	template<EColumnOperationFlags Flags, typename TContextType, typename TTarget>
+	auto TColumnOperationBuilder<Flags, TContextType, TTarget>::AddZeroed(const UScriptStruct* ColumnType) &&
+	{
+		checkf(ColumnType, TEXT("AddZeroed was called with a null column type."));
+		checkf(ColumnType->IsChildOf(FColumn::StaticStruct()) || ColumnType->IsChildOf(FTag::StaticStruct()),
+			TEXT("AddZeroed was given '%s', which is neither a column nor a tag."), ColumnType ? *ColumnType->GetName() : TEXT("<unknown>"));
+		GetState().ZeroInitColumns.Add(ColumnType);
+		bCommitted = true;
+		return TColumnOperationBuilder<
+			(Flags | EColumnOperationFlags::HasZeroInit) & ~EColumnOperationFlags::OwnsState,
+			TContextType, TTarget>{Context, Target, StateHolder.Get(), ScopePtr};
+	}
+
+	template<EColumnOperationFlags Flags, typename TContextType, typename TTarget>
 	FColumnOperationState& TColumnOperationBuilder<Flags, TContextType, TTarget>::GetState()
 	{
 		return *StateHolder.Get();
@@ -200,6 +213,44 @@ namespace UE::Editor::DataStorage::Queries
 			TContextType, TTarget>{Context, Target, StateHolder.Get(), ScopePtr};
 	}
 
+	template<EColumnOperationFlags Flags, typename TContextType, typename TTarget>
+	template<typename TTemplate>
+	auto TColumnOperationBuilder<Flags, TContextType, TTarget>::AddData(const UScriptStruct* DynamicColumnType, TTemplate&& TemplateValue) &&
+		requires TDataDynamicColumnType<std::decay_t<TTemplate>>
+	{
+		const UScriptStruct* TemplateType = std::decay_t<TTemplate>::StaticStruct();
+		checkf(DynamicColumnType, TEXT("AddData was called with a null dynamic column type."));
+		checkf(ColumnUtils::IsDerivedFromDynamicTemplate(DynamicColumnType) && DynamicColumnType->GetSuperStruct() == TemplateType,
+			TEXT("AddData was given '%s', which is not a dynamic column type generated from '%s'."),
+			DynamicColumnType ? *DynamicColumnType->GetName() : TEXT("<unknown>"), *TemplateType->GetName());
+		ReplaceOrAddDataColumn(MakeDataColumnInfo(DynamicColumnType, Forward<TTemplate>(TemplateValue)));
+		bCommitted = true;
+		return TColumnOperationBuilder<
+			(Flags | EColumnOperationFlags::HasData) & ~EColumnOperationFlags::OwnsState,
+			TContextType, TTarget>{Context, Target, StateHolder.Get(), ScopePtr};
+	}
+
+	template<EColumnOperationFlags Flags, typename TContextType, typename TTarget>
+	auto TColumnOperationBuilder<Flags, TContextType, TTarget>::AddStructData(const UScriptStruct* ColumnType, const void* ColumnData) &&
+	{
+		checkf(ColumnType, TEXT("AddStructData was called with a null column type."));
+		checkf(ColumnType->IsChildOf(FColumn::StaticStruct()),
+			TEXT("AddStructData was given '%s', which is not a data column."), ColumnType ? *ColumnType->GetName() : TEXT("<unknown>"));
+		checkf(ColumnData, TEXT("AddStructData was called without data for column type '%s'."),
+			ColumnType ? *ColumnType->GetName() : TEXT("<unknown>"));
+		ReplaceOrAddDataColumn(FColumnCreationInfo
+		{
+			.ColumnType = ColumnType,
+			// Without a move constructor the source is only ever read, so casting away const is safe.
+			.ColumnData = const_cast<void*>(ColumnData),
+			.CopyConstructor = &ColumnUtils::CopyConstructColumn
+		});
+		bCommitted = true;
+		return TColumnOperationBuilder<
+			(Flags | EColumnOperationFlags::HasData) & ~EColumnOperationFlags::OwnsState,
+			TContextType, TTarget>{Context, Target, StateHolder.Get(), ScopePtr};
+	}
+
 	// Remove
 
 	template<EColumnOperationFlags Flags, typename TContextType, typename TTarget>
@@ -238,6 +289,19 @@ namespace UE::Editor::DataStorage::Queries
 		{
 			GetState().RemoveColumns.Add(ColumnType);
 		}
+		bCommitted = true;
+		return TColumnOperationBuilder<
+			(Flags | EColumnOperationFlags::HasRemoves) & ~EColumnOperationFlags::OwnsState,
+			TContextType, TTarget>{Context, Target, StateHolder.Get(), ScopePtr};
+	}
+
+	template<EColumnOperationFlags Flags, typename TContextType, typename TTarget>
+	auto TColumnOperationBuilder<Flags, TContextType, TTarget>::Remove(const UScriptStruct* ColumnType) &&
+	{
+		checkf(ColumnType, TEXT("Remove was called with a null column type."));
+		checkf(ColumnType->IsChildOf(FColumn::StaticStruct()) || ColumnType->IsChildOf(FTag::StaticStruct()),
+			TEXT("Remove was given '%s', which is neither a column nor a tag."), ColumnType ? *ColumnType->GetName() : TEXT("<unknown>"));
+		GetState().RemoveColumns.Add(ColumnType);
 		bCommitted = true;
 		return TColumnOperationBuilder<
 			(Flags | EColumnOperationFlags::HasRemoves) & ~EColumnOperationFlags::OwnsState,
