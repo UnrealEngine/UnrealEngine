@@ -1219,7 +1219,12 @@ void AAIController::SetGenericTeamId(const FGenericTeamId& NewTeamID)
 	if (TeamID != NewTeamID)
 	{
 		TeamID = NewTeamID;
-		// @todo notify perception system that a controller changed team ID
+		// perception listeners cache their team and sight bakes affiliation into queries at registration;
+		// an unregistered listener is skipped since UpdateListener would register it
+		if (PerceptionComponent && PerceptionComponent->GetListenerId() != FPerceptionListenerID::InvalidID())
+		{
+			PerceptionComponent->RequestStimuliListenerUpdate();
+		}
 	}
 }
 
