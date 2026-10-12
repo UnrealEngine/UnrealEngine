@@ -488,134 +488,128 @@ namespace
 	Request.AssetFormat = AssetFormat;
 	Request.EngineVersion = RequestedVersion;
 
-	// Fetches the module again rather than capturing it, because the gltf path below calls this on a
-	// later tick.
-	const auto RequestDownload = [ResultRef, Request, ListingId, AssetFormat, RequestedVersion, FileId, DisplayTitle, InstallKind, bIsUnrealEngine](bool bIsQuixel)
-	{
-		IFabModule* const DownloadModule = IFabModule::GetPtr();
-		if (!DownloadModule)
-		{
-			ResultRef->SetError(FabUnavailableMessage);
-			return;
-		}
-
-		DownloadModule->GetDownloadInfo(
-			Request,
-			FFabDownloadInfoDelegate::CreateLambda(
-				[ResultRef, ListingId, AssetFormat, RequestedVersion, FileId, DisplayTitle, InstallKind, bIsUnrealEngine, bIsQuixel](
-					bool bOk, const FFabDownloadInfo& Info, const FString& Error)
+	FabModule->GetDownloadInfo(
+		Request,
+		FFabDownloadInfoDelegate::CreateLambda(
+			[ResultRef, ListingId, AssetFormat, RequestedVersion, FileId, DisplayTitle, InstallKind, bIsUnrealEngine](
+				bool bOk, const FFabDownloadInfo& Info, const FString& Error)
+			{
+				if (!bOk)
 				{
-					if (!bOk)
+					ResultRef->SetError(Error);
+					return;
+				}
+
+				// Declared out here because Download may point into it, and is read after the branch
+				// that fills it.
+				TArray<FFabResolvedDownload> Importable;
+				const FFabResolvedDownload* Download = nullptr;
+				FString AssetType;
+
+				if (bIsUnrealEngine)
+				{
+					// A manifest is what the Unreal format resolves to. A plain file handed to the pack
+					// or plugin workflow would be fetched as though it were a chunked pack and fail inside
+					// BuildPatchServices, with nothing to tell the user.
+					Download = Info.Downloads.FindByPredicate(
+						[](const FFabResolvedDownload& Candidate) { return Candidate.IsManifest(); });
+					if (!Download)
 					{
-						ResultRef->SetError(Error);
+						ResultRef->SetError(TEXT(
+							"Fab resolved this listing to files rather than to an Unreal Engine build, which this tool does not install."));
 						return;
 					}
 
-					// Declared out here because Download may point into it, and is read after the branch
-					// that fills it.
-					TArray<FFabResolvedDownload> Importable;
-					const FFabResolvedDownload* Download = nullptr;
-					FString AssetType;
-
-					if (bIsUnrealEngine)
+					// The download's shape rather than the asset's category: a code plugin and an
+					// asset pack are both BuildPatchServices manifests, and this is what selects the
+					// pack workflow inside InstallAsset. The plugin path does not read it at all.
+					AssetType = TEXT("unreal-engine");
+				}
+				else
+				{
+					// Only the files an import workflow can take. A converted-files download mixes
+					// formats, and offering a usdz as a choice would lead to an import that brings in
+					// nothing.
+					TArray<FString> SkippedNames;
+					for (const FFabResolvedDownload& Candidate : Info.Downloads)
 					{
-						// A manifest is what the Unreal format resolves to. A plain file handed to the pack
-						// or plugin workflow would be fetched as though it were a chunked pack and fail inside
-						// BuildPatchServices, with nothing to tell the user.
-						Download = Info.Downloads.FindByPredicate(
-							[](const FFabResolvedDownload& Candidate) { return Candidate.IsManifest(); });
-						if (!Download)
+						if (!Candidate.IsManifest() && !FabToolsetJson::GetImportAssetType(AssetFormat, Candidate.FileName).IsEmpty())
 						{
-							ResultRef->SetError(TEXT(
-								"Fab resolved this listing to files rather than to an Unreal Engine build, which this tool does not install."));
-							return;
-						}
-
-						// The download's shape rather than the asset's category: a code plugin and an
-						// asset pack are both BuildPatchServices manifests, and this is what selects the
-						// pack workflow inside InstallAsset. The plugin path does not read it at all.
-						AssetType = TEXT("unreal-engine");
-					}
-					else
-					{
-						// Only the files an import workflow can take. A converted-files download mixes
-						// formats, and offering a usdz as a choice would lead to an import that brings in
-						// nothing.
-						TArray<FString> SkippedNames;
-						for (const FFabResolvedDownload& Candidate : Info.Downloads)
-						{
-							if (!Candidate.IsManifest() && !FabToolsetJson::GetImportAssetType(AssetFormat, Candidate.FileName).IsEmpty())
-							{
-								Importable.Add(Candidate);
-							}
-							else
-							{
-								SkippedNames.Add(Candidate.FileName);
-							}
-						}
-
-						if (Importable.IsEmpty())
-						{
-							// MetaHuman takes a file of any name, so for it an empty list can only mean every
-							// download was a manifest, and advice about file types would point the wrong way.
-							if (AssetFormat == TEXT("metahuman"))
-							{
-								ResultRef->SetError(TEXT(
-									"Fab resolved this MetaHuman format to an Unreal Engine build manifest rather than a file, "
-									"which this tool does not install. Try another of the listing's installOptions, or install "
-									"it from the Fab tab."));
-								return;
-							}
-
-							ResultRef->SetError(FString::Printf(
-								TEXT("Fab resolved this format to files the editor does not import (%ls). glb, gltf, fbx and "
-									 "zip files are imported for these formats."),
-								*FString::Join(SkippedNames, TEXT(", "))));
-							return;
-						}
-
-						if (!FileId.IsEmpty())
-						{
-							// Held to the same rule as the choice that hands fileIds out. Where Fab repeats an
-							// id, the first match could be a file other than the one the user picked.
-							if (Importable.Num() > 1 && !FabToolsetJson::HasDistinctFileIds(Importable))
-							{
-								ResultRef->SetError(IndistinctFileIdsMessage);
-								return;
-							}
-
-							Download = Importable.FindByPredicate(
-								[&FileId](const FFabResolvedDownload& Candidate) { return Candidate.ArtifactId == FileId; });
-							if (!Download)
-							{
-								ResultRef->SetError(TEXT(
-									"That fileId is not one of this format's files. Call again without fileId to list them."));
-								return;
-							}
-						}
-						else if (Importable.Num() == 1)
-						{
-							Download = &Importable[0];
+							Importable.Add(Candidate);
 						}
 						else
 						{
-							// A choice whose fileIds cannot be passed back would send the caller round the
-							// same choice on every answer, so it is refused rather than offered.
-							if (!FabToolsetJson::HasDistinctFileIds(Importable))
-							{
-								ResultRef->SetError(IndistinctFileIdsMessage);
-								return;
-							}
+							SkippedNames.Add(Candidate.FileName);
+						}
+					}
 
-							// Several files and no way to tell which one the user wants from anything but
-							// their names, so nothing starts until the caller has asked.
-							ResultRef->SetValue(FabToolsetJson::SerializeChooseFile(ListingId, AssetFormat, DisplayTitle, Importable));
+					if (Importable.IsEmpty())
+					{
+						// MetaHuman takes a file of any name, so for it an empty list can only mean every
+						// download was a manifest, and advice about file types would point the wrong way.
+						if (AssetFormat == TEXT("metahuman"))
+						{
+							ResultRef->SetError(TEXT(
+								"Fab resolved this MetaHuman format to an Unreal Engine build manifest rather than a file, "
+								"which this tool does not install. Try another of the listing's installOptions, or install "
+								"it from the Fab tab."));
 							return;
 						}
 
-						AssetType = FabToolsetJson::GetImportAssetType(AssetFormat, Download->FileName);
+						ResultRef->SetError(FString::Printf(
+							TEXT("Fab resolved this format to files the editor does not import (%ls). glb, gltf, fbx and "
+								 "zip files are imported for these formats."),
+							*FString::Join(SkippedNames, TEXT(", "))));
+						return;
 					}
 
+					if (!FileId.IsEmpty())
+					{
+						// Held to the same rule as the choice that hands fileIds out. Where Fab repeats an
+						// id, the first match could be a file other than the one the user picked.
+						if (Importable.Num() > 1 && !FabToolsetJson::HasDistinctFileIds(Importable))
+						{
+							ResultRef->SetError(IndistinctFileIdsMessage);
+							return;
+						}
+
+						Download = Importable.FindByPredicate(
+							[&FileId](const FFabResolvedDownload& Candidate) { return Candidate.ArtifactId == FileId; });
+						if (!Download)
+						{
+							ResultRef->SetError(TEXT(
+								"That fileId is not one of this format's files. Call again without fileId to list them."));
+							return;
+						}
+					}
+					else if (Importable.Num() == 1)
+					{
+						Download = &Importable[0];
+					}
+					else
+					{
+						// A choice whose fileIds cannot be passed back would send the caller round the
+						// same choice on every answer, so it is refused rather than offered.
+						if (!FabToolsetJson::HasDistinctFileIds(Importable))
+						{
+							ResultRef->SetError(IndistinctFileIdsMessage);
+							return;
+						}
+
+						// Several files and no way to tell which one the user wants from anything but
+						// their names, so nothing starts until the caller has asked.
+						ResultRef->SetValue(FabToolsetJson::SerializeChooseFile(ListingId, AssetFormat, DisplayTitle, Importable));
+						return;
+					}
+
+					AssetType = FabToolsetJson::GetImportAssetType(AssetFormat, Download->FileName);
+				}
+
+				// Copies what it needs, because Info and Importable end with this callback and the gltf path
+				// below installs on a later tick.
+				const auto Install = [ResultRef, ListingId, AssetFormat, RequestedVersion, DisplayTitle, InstallKind, AssetType,
+					Namespace = Info.Namespace, Chosen = *Download](bool bIsQuixel)
+				{
 					// Re-fetched rather than captured: this runs on a later tick, by which point the
 					// module may have been torn down.
 					IFabModule* const InstallModule = IFabModule::GetPtr();
@@ -636,8 +630,8 @@ namespace
 						return;
 					}
 
-					// The signed url is short-lived, so hand it over immediately rather than carrying it
-					// any further.
+					// The signed url expires within minutes: long enough to wait out one detail request,
+					// not to be kept, so nothing holds it past this hand-over.
 					FFabAssetMetadata Metadata;
 
 					// The listing uid, as the Fab tab passes it. It keys the in-flight table, so the two
@@ -645,14 +639,14 @@ namespace
 					// listing page. It reaches a directory name too, but only now that download-info has
 					// resolved it, so it is one Fab issued.
 					Metadata.AssetId = ListingId;
-					Metadata.AssetNamespace = Info.Namespace;
+					Metadata.AssetNamespace = Namespace;
 
 					// What the editor's download notification shows, and the Interchange import's folder
 					// name. The download response carries no title, so the caller's copy of the one
 					// search_fab_my_library returned is the only one that reaches here.
 					Metadata.AssetName = DisplayTitle;
 					Metadata.AssetType = AssetType;
-					Metadata.DistributionPointBaseUrls = Download->DistributionPointBaseUrls;
+					Metadata.DistributionPointBaseUrls = Chosen.DistributionPointBaseUrls;
 					Metadata.IsQuixel = bIsQuixel;
 
 					if (InstallKind == FabToolsetJson::EFabInstallKind::Plugin)
@@ -662,36 +656,44 @@ namespace
 						// the .uproject; a project install is discovered on the next restart and is
 						// undone by deleting a directory. The web app offers both because a person is
 						// choosing.
-						InstallModule->InstallPlugin(Download->DownloadUrl, Metadata, /*bInstallToEngine*/ false);
+						InstallModule->InstallPlugin(Chosen.DownloadUrl, Metadata, /*bInstallToEngine*/ false);
 					}
 					else
 					{
-						InstallModule->InstallAsset(Download->DownloadUrl, Metadata);
+						InstallModule->InstallAsset(Chosen.DownloadUrl, Metadata);
 					}
 
 					ResultRef->SetValue(FabToolsetJson::SerializeInstallStarted(
 						ListingId, AssetFormat, RequestedVersion, DisplayTitle, InstallKind));
+				};
+
+				// Only gltf reaches the Megascans import, so only gltf needs to know whether the listing is one.
+				// download-info does not say; listing detail does, through its seller. Asked only once one file
+				// is chosen, so a "choose-file" answer costs no detail request.
+				if (AssetFormat != TEXT("gltf"))
+				{
+					Install(false);
+					return;
 				}
-			)
-		);
-	};
 
-	// Only gltf reaches the Megascans import, so only gltf needs to know whether the listing is one.
-	// download-info does not say; listing detail does, through its seller.
-	if (AssetFormat != TEXT("gltf"))
-	{
-		RequestDownload(false);
-		return AsyncResult;
-	}
+				IFabModule* const DetailModule = IFabModule::GetPtr();
+				if (!DetailModule)
+				{
+					ResultRef->SetError(FabUnavailableMessage);
+					return;
+				}
 
-	FabModule->GetListingDetail(
-		ListingId,
-		FFabListingDetailDelegate::CreateLambda(
-			[RequestDownload](bool bOk, const FFabListingDetail& Detail, const FString& /*Error*/)
-			{
-				// A failed lookup installs through the generic import rather than failing the install:
-				// detail refuses a listing that is no longer public, which its owner can still download.
-				RequestDownload(bOk && Detail.bIsQuixel);
+				DetailModule->GetListingDetail(
+					ListingId,
+					FFabListingDetailDelegate::CreateLambda(
+						[Install](bool bOk, const FFabListingDetail& Detail, const FString& /*Error*/)
+						{
+							// A failed lookup installs through the generic import rather than failing the install:
+							// detail refuses a listing that is no longer public, which its owner can still download.
+							Install(bOk && Detail.bIsQuixel);
+						}
+					)
+				);
 			}
 		)
 	);
