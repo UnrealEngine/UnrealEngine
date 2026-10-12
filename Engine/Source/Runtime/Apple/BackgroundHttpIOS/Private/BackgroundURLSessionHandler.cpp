@@ -491,6 +491,7 @@ NSProgressUserInfoKey const NSProgressDownloadLastUpdateTime = @"com.epicgames.n
 NSProgressUserInfoKey const NSProgressDownloadCompletedBytes = @"com.epicgames.nsprogress.completedbytes";
 NSProgressUserInfoKey const NSProgressDownloadResultStatusCode = @"com.epicgames.nsprogress.resultstatuscode";
 NSProgressUserInfoKey const NSProgressDownloadResultTempFilePath = @"com.epicgames.nsprogress.tempfilepath";
+NSProgressUserInfoKey const NSProgressDownloadCompletionDelivered = @"com.epicgames.nsprogress.completiondelivered";
 #if !UE_BUILD_SHIPPING
 NSProgressUserInfoKey const NSProgressDownloadStartTime = @"com.epicgames.nsprogress.starttime";
 #endif
@@ -636,6 +637,7 @@ static NSString* GetSessionIdentifierForIndex(NSUInteger SessionIndex)
 	_bPendingDownloadsCompletedBroadcast = false;
 	_bCompletionBroadcastSent = false;
 	_bRetryCompletionClaimAfterEnumeration = false;
+	_SessionsAwaitingExistingTasks = SessionCount;
 
 	// all sessions share one serial delegate queue, keeping the delegate callback single threaded
 	_SessionDelegateQueue = [NSOperationQueue new];
@@ -702,7 +704,6 @@ static NSString* GetSessionIdentifierForIndex(NSUInteger SessionIndex)
 		_SessionDelegateQueue.suspended = NO;
 	}
 
-	_SessionsAwaitingExistingTasks = SessionCount;
 	for (int32 SessionIndex = 0; SessionIndex < SessionCount; ++SessionIndex)
 	{
 		[[Sessions objectAtIndex:SessionIndex] getTasksWithCompletionHandler:^(NSArray<__kindof NSURLSessionDataTask*>*, NSArray<__kindof NSURLSessionUploadTask*>*, NSArray<__kindof NSURLSessionDownloadTask*>* Downloads)
@@ -720,6 +721,12 @@ static NSString* GetSessionIdentifierForIndex(NSUInteger SessionIndex)
 					if (_bUseExistingNonResumableTasks == false && !bCanRestartTask)
 					{
 						UE_DNLD_LOG(@"Skipping tracking for existing download task with taskIdentifier %lu because it's not in resumable state (%lu)", ExistingTask.taskIdentifier, ExistingTask.state);
+						continue;
+					}
+
+					if (!bCancelExistingDownloads && [ExistingTask.progress.userInfo objectForKey:NSProgressDownloadCompletionDelivered] != nil)
+					{
+						UE_DNLD_LOG(@"Skipping tracking for existing download task with taskIdentifier %lu because its completion was already delivered", ExistingTask.taskIdentifier);
 						continue;
 					}
 
@@ -2234,6 +2241,8 @@ static bool IsOutOfDiskSpaceError(NSError* Error, int Depth = 0)
 
 - (void)URLSession:(NSURLSession*)Session task:(NSURLSessionTask*)GenericTask didCompleteWithError:(NSError*)Error
 {
+	[GenericTask.progress setUserInfoObject:@YES forKey:NSProgressDownloadCompletionDelivered];
+
 	if (Error == nil)
 	{
 		UE_DNLD_LOG(@"didCompleteWithError, task '%@' with taskIdentifier %lu is completed", GenericTask.taskDescription, GenericTask.taskIdentifier);
@@ -2261,12 +2270,15 @@ static bool IsOutOfDiskSpaceError(NSError* Error, int Depth = 0)
 		LocalizedDescription = [NSString stringWithFormat:@"%@ (BackgroundTaskCancelledReason=%i)", LocalizedDescription, CancelReason.intValue];
 	}
 
-	const NSUInteger DownloadId = [self FindDownloadIdForTask:Task];
-	const bool bIsTrackedTask = DownloadId != InvalidDownloadId;
+	NSUInteger DownloadId = [self FindDownloadIdForTask:Task];
+
+	// during the enumeration in Initialize an untracked task is an inherited one whose cancellation was replayed before getTasksWithCompletionHandler listed it,
+	// without the delegate wait that callback can also run before _Sessions exists, so leave it untracked as before rather than retry against a nil session
+	const bool bIsUntrackedInheritedTask = DownloadId == InvalidDownloadId && _SessionsAwaitingExistingTasks.load() > 0 && _bMakeSessionDelegatesWait && _bUseExistingNonResumableTasks && !bCancelExistingDownloads;
 
 	FBackgroundNSURLSessionDownloadTaskData* TaskData = [FBackgroundNSURLSessionDownloadTaskData TaskDataFromSerializedString:Task.taskDescription];
 	
-	if (!bOutOfDiskSpaceError && bIsTrackedTask && TaskData != nil)
+	if (!bOutOfDiskSpaceError && TaskData != nil && (DownloadId != InvalidDownloadId || bIsUntrackedInheritedTask))
 	{
 		NSUInteger SessionIndexOfTask = NSNotFound;
 		@synchronized(_AllDownloads)
@@ -2277,12 +2289,29 @@ static bool IsOutOfDiskSpaceError(NSError* Error, int Depth = 0)
 
 		NSData* ResumeData = [Error.userInfo objectForKey:NSURLSessionDownloadTaskResumeData];
 		const bool bHasResumeData = ResumeData != nil && ResumeData.length > 0;
-		
-		NSURL* NextURL = [TaskData GetNextURL];
-		
+
+		bool bHasRetriesRemaining = false;
+		for (NSNumber* RetryCount in TaskData.RetryCountPerURL)
+		{
+			if (RetryCount.integerValue != 0)
+			{
+				bHasRetriesRemaining = true;
+				break;
+			}
+		}
+		NSURL* CurrentURL = Task.originalRequest.URL;
+		const bool bResumeOnCurrentURL = CancelReason != nil && bHasResumeData && CurrentURL != nil && bHasRetriesRemaining;
+		NSURL* NextURL = bResumeOnCurrentURL ? CurrentURL : [TaskData GetNextURL];
+
 		// Continue trying if next URL is available.
 		if (NextURL != nil)
 		{
+			if (DownloadId == InvalidDownloadId)
+			{
+				DownloadId = [self EnsureTaskIsTracked:Task];
+				UE_DNLD_LOG(@"didCompleteWithError, task '%@' with taskIdentifier %lu completed before being tracked, tracking as DownloadId %lu", Task.taskDescription, Task.taskIdentifier, DownloadId);
+			}
+
 			// Create resume request if our URL is the same and we have resume data.
 			if (bHasResumeData && NextURL != nil && [NextURL.absoluteString isEqualToString:Task.originalRequest.URL.absoluteString])
 			{
