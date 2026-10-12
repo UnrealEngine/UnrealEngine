@@ -562,7 +562,7 @@ void FEntityEditorModule::StartupModule()
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
-	// The verse::entity reference customization is the legacy fallback for the TEDS UI based everything picker, 
+	// The verse::entity reference and entity_origin customizations are the legacy fallback for the TEDS UI based everything picker,
 	// so register it only when the TEDS UI property override (TEDS.UI.PropertyEditorOverride) is disabled, 
 	// and keep that in sync if the cvar is toggled at runtime.
 	if (IConsoleVariable* TedsUiOverrideCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.UI.PropertyEditorOverride")))
@@ -579,9 +579,6 @@ void FEntityEditorModule::StartupModule()
 	SetSceneGraphToolsetEnabled(CVarEnableSceneGraphToolset.GetValueOnGameThread());
 	SceneGraphToolsetEnabledChangedHandle = CVarEnableSceneGraphToolset.AsVariable()->OnChangedDelegate().Add(
 		FConsoleVariableDelegate::CreateRaw(this, &FEntityEditorModule::OnSceneGraphToolsetEnabledChanged));
-
-	PropertyModule.RegisterCustomPropertyTypeLayout(verse::entity_origin::StaticClass()->GetFName(),
-		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FEntityOriginCustomization::MakeInstance));
 
 	PropertyModule.RegisterCustomClassLayout(verse::component::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FEntityComponentCustomization::MakeInstance));
@@ -1342,6 +1339,8 @@ void FEntityEditorModule::SetEntityReferenceCustomizationsEnabled(bool bEnabled)
 	{
 		PropertyModule.RegisterCustomPropertyTypeLayout(verse::entity::StaticClass()->GetFName(),
 			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FEntityReferenceCustomization::MakeInstance));
+		PropertyModule.RegisterCustomPropertyTypeLayout(verse::entity_origin::StaticClass()->GetFName(),
+			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FEntityOriginCustomization::MakeInstance));
 
 		if (!OptionalEntityIdentifier.IsValid())
 		{
@@ -1354,6 +1353,9 @@ void FEntityEditorModule::SetEntityReferenceCustomizationsEnabled(bool bEnabled)
 	else
 	{
 		PropertyModule.UnregisterCustomPropertyTypeLayout(verse::entity::StaticClass()->GetFName());
+
+		// With the TEDS UI override, origin properties use the origin widgets, which wrap the picked entity in an entity_origin
+		PropertyModule.UnregisterCustomPropertyTypeLayout(verse::entity_origin::StaticClass()->GetFName());
 
 		// With the TEDS UI override, optionals of entities use the generic optional property widget and the entity value picker
 		if (OptionalEntityIdentifier.IsValid())

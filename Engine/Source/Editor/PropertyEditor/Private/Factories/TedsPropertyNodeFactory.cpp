@@ -162,6 +162,16 @@ UVerseClass* UTedsPropertyEditorFactory::GetPropertyVerseClass(const FProperty& 
 				return VerseClass;
 			}
 		}
+
+		// A Verse interface can't be expressed through PropertyClass, so it's stored as UObject with the interface recorded in metadata
+		if (ObjectProperty->PropertyClass == UObject::StaticClass())
+		{
+			static const FName NAME_ObjectMustImplement("ObjectMustImplement");
+			if (const FProperty* OwnerProperty = ObjectProperty->GetOwnerProperty())
+			{
+				return Cast<UVerseClass>(OwnerProperty->GetClassMetaData(NAME_ObjectMustImplement));
+			}
+		}
 	}
 
 	return nullptr;

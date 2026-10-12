@@ -127,9 +127,14 @@ UE::Editor::DataStorage::RowHandle SVerseObjectPropertyWidgetBase::GetConstructi
 	return DataStorage->GetRelationObject(DataStorage->FindRelationType(IUiProvider::WidgetScopeRelationName), WidgetRow);
 }
 
+bool SVerseObjectPropertyWidgetBase::IsReferenceAllowed(const UObject* Object) const
+{
+	return true;
+}
+
 bool SVerseObjectPropertyWidgetBase::IsObjectCompatible(const UObject* Object) const
 {
-	return Object != nullptr && IsVerseTypeCompatible(Object->GetClass(), GetPickableClass());
+	return Object != nullptr && IsVerseTypeCompatible(Object->GetClass(), GetPickableClass()) && IsReferenceAllowed(Object);
 }
 
 void SVerseObjectPropertyWidgetBase::WriteObjectValue(UObject* Object) const
@@ -419,12 +424,13 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SVerseObjectPickerBase
 		MakeShared<QueryStack::FRowQueryResultsNode>(*DataStorage, InstanceQueryNode,
 			QueryStack::FRowQueryResultsNode::ESyncActions::RefreshOnUpdate);
 
-	// Keep only the instances that can actually be assigned to the property slot.
+	// Keep only the instances that can actually be assigned to the property slot. Filters the same way as IsObjectCompatible, which picked
+	// rows are checked against.
 	return MakeShared<QueryStack::FRowFilterNode>(DataStorage, InstanceResultsNode,
-		[PickableClass](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementUObjectColumn& ObjectColumn)
+		[this, PickableClass](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementUObjectColumn& ObjectColumn)
 		{
 			const UObject* Instance = ObjectColumn.Object.Get();
-			if (Instance == nullptr || !IsVerseTypeCompatible(Instance->GetClass(), PickableClass))
+			if (Instance == nullptr || !IsVerseTypeCompatible(Instance->GetClass(), PickableClass) || !IsReferenceAllowed(Instance))
 			{
 				return false;
 			}
@@ -437,11 +443,6 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SVerseObjectPickerBase
 			const UObject* Outer = Instance->GetOuter();
 			return Outer == nullptr || !Outer->GetClass()->HasAnyClassFlags(CLASS_HideDropDown);
 		});
-}
-
-bool SVerseObjectPickerBase::IsReferenceAllowed(const UObject* Object) const
-{
-	return true;
 }
 
 UE::Editor::DataStorage::RowHandle SVerseObjectPickerBase::GetScopeQueryRow() const

@@ -56,7 +56,11 @@ protected:
 	// Resolve the scope row captured at construction time (via the WidgetScopeRelation on the widget row).
 	UE::Editor::DataStorage::RowHandle GetConstructionScope() const;
 
-	// True if Object is non-null and can be picked for the property, see IsVerseTypeCompatible.
+	// Additional filter for the objects that can be picked for the property, on top of their type (see IsObjectCompatible).
+	virtual bool IsReferenceAllowed(const UObject* Object) const;
+
+	// True if Object is non-null, of a type that can be picked for the property (see IsVerseTypeCompatible) and allowed by IsReferenceAllowed.
+	// Every way of assigning an object (picking, dropping) goes through this check.
 	bool IsObjectCompatible(const UObject* Object) const;
 
 	// Write the picked object back through the property handle. Works for optionals of verse objects too, which it sets.
@@ -116,9 +120,6 @@ protected:
 
 	// Module-level verse constants that can be assigned to the property.
 	TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> MakeModuleInstanceRowsNode();
-
-	// Additional filter for the objects listed by MakeSceneObjectRowsNode.
-	virtual bool IsReferenceAllowed(const UObject* Object) const;
 
 	// The row the Verse picker contexts resolve the editing scope against, so that editing an entity in place lands
 	// on the scope the entity actually belongs to rather than on the last pushed scope.
