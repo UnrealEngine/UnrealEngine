@@ -39,6 +39,9 @@ spec:
         {{- end }}
       {{- end }}
     spec:
+      {{- if and (hasKey $worker "terminationGracePeriodSeconds") (ne $worker.terminationGracePeriodSeconds nil) }}
+      terminationGracePeriodSeconds: {{ $worker.terminationGracePeriodSeconds }}
+      {{- end }}
       serviceAccountName: {{ include "jupiter.serviceAccountName" . }}
       {{- with $worker.imagePullSecrets }}
       imagePullSecrets:
@@ -77,6 +80,17 @@ spec:
         ports:
         - name: http
           containerPort: 80
+        {{- if $worker.startupProbe.enabled }}
+        startupProbe:
+          httpGet:
+            path: {{ default "health/live" $worker.startupProbe.path }}
+            port: http
+          initialDelaySeconds: {{ $worker.startupProbe.initialDelaySeconds }}
+          periodSeconds: {{ $worker.startupProbe.periodSeconds }}
+          timeoutSeconds: {{ $worker.startupProbe.timeoutSeconds }}
+          successThreshold: {{ $worker.startupProbe.successThreshold }}
+          failureThreshold: {{ $worker.startupProbe.failureThreshold }}
+        {{- end }}
         {{- if $worker.livenessProbe.enabled }}
         livenessProbe:
           httpGet:
