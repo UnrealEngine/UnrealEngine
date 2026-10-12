@@ -35,7 +35,8 @@ UObject* UNNEModelTestsFactory::FactoryCreateFile(UClass* InClass, UObject* InPa
 	TObjectPtr<UNNEModelTests> ModelTests = NewObject<UNNEModelTests>(InParent, InClass, InName, Flags);
 	TMap<FString, TArray<FString>> AdditionalFiles;
 	TMap<FString, TSet<FString>> RuntimeFilters;
-	if (!ModelTests->InitializeFromFile(Filename, AdditionalFiles, RuntimeFilters))
+	TMap<FString, TMap<FString, TSet<FGuid>>> PlatformFilters;
+	if (!ModelTests->InitializeFromFile(Filename, AdditionalFiles, RuntimeFilters, PlatformFilters))
 	{
 		return nullptr;
 	}
@@ -112,12 +113,19 @@ UObject* UNNEModelTestsFactory::FactoryCreateFile(UClass* InClass, UObject* InPa
 				}
 
 				TSet<FString> TargetRuntimes = RuntimeFilters[Task->Filename];
+				const TMap<FString, TSet<FGuid>>& ModelPlatformFilter = PlatformFilters[Task->Filename];
 
 				// If asset has been imported already, runtime filters will be merged
 				TargetRuntimes.Append(ModelData->GetTargetRuntimes());
 
 				ModelData->Modify();
 				ModelData->SetTargetRuntimes(TargetRuntimes.Array());
+				for (const auto& RuntimePlatformFilter : ModelPlatformFilter)
+				{
+					TSet<FGuid> TargetPlatforms = RuntimePlatformFilter.Value;
+					TargetPlatforms.Append(ModelData->GetTargetPlatforms(RuntimePlatformFilter.Key));
+					ModelData->SetTargetPlatforms(RuntimePlatformFilter.Key, TargetPlatforms.Array());
+				}
 
 				ModelData->PostEditChange();
 				ModelData->MarkPackageDirty();

@@ -10,6 +10,7 @@
 #include "Containers/UnrealString.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "NNE.h"
@@ -83,7 +84,11 @@ namespace UE::NNEModelTests::Private
 	}
 }
 
-bool UNNEModelTests::InitializeFromFile(const FString& FilePath, TMap<FString, TArray<FString>>& AdditionalFiles, TMap<FString, TSet<FString>>& RuntimeFilters)
+bool UNNEModelTests::InitializeFromFile(
+	const FString& FilePath,
+	TMap<FString, TArray<FString>>& AdditionalFiles,
+	TMap<FString, TSet<FString>>& RuntimeFilters,
+	TMap<FString, TMap<FString, TSet<FGuid>>>& PlatformFilters)
 {
 	using namespace UE::NNEModelTests::Private;
 
@@ -115,14 +120,54 @@ bool UNNEModelTests::InitializeFromFile(const FString& FilePath, TMap<FString, T
 		}
 		InsertReferencedAsset(GetAbsoluteAssetPath(Test.Model), TestAssetReferences);
 
-		// Add all possible runtimes as filter
-		if (!RuntimeFilters.Contains(AbsolutePath))
-		{
-			RuntimeFilters.Add(AbsolutePath, {});
-		}
+		TSet<FString>& ModelRuntimeFilter = RuntimeFilters.FindOrAdd(AbsolutePath);
+		TMap<FString, TSet<FGuid>>& ModelPlatformFilter = PlatformFilters.FindOrAdd(AbsolutePath);
 		for (const FEnvironment& Environment : Test.Environments)
 		{
-			RuntimeFilters[AbsolutePath].Add(Environment.Runtime);
+			// Add this runtime as filter
+			ModelRuntimeFilter.Add(Environment.Runtime);
+
+			// Add all required platforms to this runtime
+			const TArray<FString>* TargetPlatforms;
+			if (Environment.Requirements.PlatformOr.IsEmpty())
+			{
+				TWeakInterfacePtr<INNERuntime> Runtime = UE::NNE::GetRuntime(Environment.Runtime);
+				if (!Runtime.IsValid())
+				{
+					UE_LOGF(LogNNEModelTests, Error, "Runtime %ls is not available", *Environment.Runtime);
+					return false;
+				}
+				TargetPlatforms = &Runtime->GetSupportedPlatforms();
+				if (TargetPlatforms->IsEmpty())
+				{
+					static const TArray<FString> AllPlatforms = []()
+						{
+							TArray<FString> Result;
+							for (const FName& Name : FDataDrivenPlatformInfoRegistry::GetSortedPlatformNames(EPlatformInfoType::TruePlatformsOnly))
+							{
+								Result.Add(Name.ToString());
+							}
+							return Result;
+						}();
+					TargetPlatforms = &AllPlatforms;
+				}
+			}
+			else
+			{
+				TargetPlatforms = &Environment.Requirements.PlatformOr;
+			}
+
+			TSet<FGuid>& RuntimePlatformFilter = ModelPlatformFilter.FindOrAdd(Environment.Runtime);
+			for (const FString& PlatformName : *TargetPlatforms)
+			{
+				FGuid PlatformGuid = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(PlatformName).GlobalIdentifier;
+				if (!PlatformGuid.IsValid())
+				{
+					UE_LOGF(LogNNEModelTests, Error, "Platform %ls is not available.", *PlatformName);
+					return false;
+				}
+				RuntimePlatformFilter.Add(PlatformGuid);
+			}
 		}
 
 		// Add the inputs

@@ -4,6 +4,7 @@
 
 #include "Containers/ContainersFwd.h"
 #include "Logging/LogMacros.h"
+#include "Misc/Guid.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/SoftObjectPath.h"
@@ -23,7 +24,11 @@ class NNEMODELTESTS_API UNNEModelTests : public UObject
 	GENERATED_BODY()
 
 public:
-	bool InitializeFromFile(const FString& FilePath, TMap<FString, TArray<FString>>& AdditionalFiles, TMap<FString, TSet<FString>>& RuntimeFilters);
+	bool InitializeFromFile(
+		const FString& FilePath,
+		TMap<FString, TArray<FString>>& AdditionalFiles,
+		TMap<FString, TSet<FString>>& RuntimeFilters,
+		TMap<FString, TMap<FString, TSet<FGuid>>>& PlatformFilters);
 	bool GetFilteredModelTestParameters(TArray<UE::NNEModelTests::FModelTestParameters>& ModelTestParameters);
 
 private:
