@@ -63,7 +63,6 @@ namespace MegaLights
 
 	EStochasticLightingMode GetStochasticLightingMode(const FSceneViewFamily& ViewFamily, uint8 LightType, bool bLightAllowsMegaLights, TEnumAsByte<EMegaLightsShadowMethod::Type> ShadowMethod);
 	bool UseHardwareRayTracing(const FSceneViewFamily& ViewFamily);
-	bool UseInlineHardwareRayTracing(const FSceneViewFamily& ViewFamily);
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform);
 	bool ShouldCompileShadersForReferenceMode(EShaderPlatform ShaderPlatform, bool HasEditorOnlyData);
 

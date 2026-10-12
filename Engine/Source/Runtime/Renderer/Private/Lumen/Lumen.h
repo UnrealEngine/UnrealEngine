@@ -108,7 +108,6 @@ namespace Lumen
 
 	// Hardware ray tracing
 	bool AnyLumenHardwareRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View);
-	bool AnyLumenHardwareInlineRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View);
 	bool UseHardwareRayTracing(const FSceneViewFamily& ViewFamily);
 	bool UseReSTIRGather(const FSceneViewFamily& ViewFamily, EShaderPlatform ShaderPlatform);
 	bool UseHardwareRayTracedShortRangeAO(const FSceneViewFamily& ViewFamily);
@@ -116,7 +115,6 @@ namespace Lumen
 
 	bool ShouldPrecachePSOs(EShaderPlatform Platform);
 	
-	bool UseHardwareInlineRayTracing(const FSceneViewFamily& ViewFamily);
 	bool IsHardwareRayTracedHitLightingSupported(EShaderPlatform ShaderPlatform);
 
 	enum class ESurfaceCacheSampling

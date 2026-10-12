@@ -118,7 +118,3 @@ struct FLumenMinimalPayload : FMinimalPayload
 		return asint(PackedData[GPU_SCENE_INSTANCE_INDEX]);
 	}
 };
-
-#if IS_PAYLOAD_ENABLED(RT_PAYLOAD_TYPE_LUMEN_MINIMAL)
-	CHECK_RT_PAYLOAD_SIZE(FLumenMinimalPayload)
-#endif

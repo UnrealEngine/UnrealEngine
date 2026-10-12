@@ -331,6 +331,11 @@ class FLumenValidateReservoirs : public FLumenHardwareRayTracingShaderBase
 			return false;
 		}
 
+		if ((ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline) == PermutationVector.Get<FHitLighting>())
+		{
+			return false;
+		}
+
 		return FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
 	}
 
@@ -341,20 +346,13 @@ class FLumenValidateReservoirs : public FLumenHardwareRayTracingShaderBase
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
 	{
-		FPermutationDomain PermutationVector(PermutationId);
-		if (PermutationVector.Get<FHitLighting>())
-		{
-			return ERayTracingPayloadType::RayTracingMaterial;
-		}
-		else
-		{
-			return ERayTracingPayloadType::LumenMinimal;
-		}
+		return ERayTracingPayloadType::RayTracingMaterial;
 	}
 };
 
 IMPLEMENT_LUMEN_RAYGEN_AND_COMPUTE_RAYTRACING_SHADERS(FLumenValidateReservoirs)
 
+IMPLEMENT_GLOBAL_SHADER(FLumenValidateReservoirsCS, "/Engine/Private/Lumen/LumenReSTIRGather.usf", "LumenValidateReservoirsCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FLumenValidateReservoirsRGS, "/Engine/Private/Lumen/LumenReSTIRGather.usf", "LumenValidateReservoirsRGS", SF_RayGen);
 
 class FLumenInitialSampling : public FLumenHardwareRayTracingShaderBase
@@ -385,6 +383,11 @@ class FLumenInitialSampling : public FLumenHardwareRayTracingShaderBase
 			return false;
 		}
 
+		if ((ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline) == PermutationVector.Get<FHitLighting>())
+		{
+			return false;
+		}
+
 		return FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
 	}
 
@@ -395,43 +398,14 @@ class FLumenInitialSampling : public FLumenHardwareRayTracingShaderBase
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
 	{
-		FPermutationDomain PermutationVector(PermutationId);
-		if (PermutationVector.Get<FHitLighting>())
-		{
-			return ERayTracingPayloadType::RayTracingMaterial;
-		}
-		else
-		{
-			return ERayTracingPayloadType::LumenMinimal;
-		}
+		return ERayTracingPayloadType::RayTracingMaterial;
 	}
 };
 
 IMPLEMENT_LUMEN_RAYGEN_AND_COMPUTE_RAYTRACING_SHADERS(FLumenInitialSampling)
 
+IMPLEMENT_GLOBAL_SHADER(FLumenInitialSamplingCS, "/Engine/Private/Lumen/LumenReSTIRGather.usf", "LumenInitialSamplingCS", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FLumenInitialSamplingRGS, "/Engine/Private/Lumen/LumenReSTIRGather.usf", "LumenInitialSamplingRGS", SF_RayGen);
-
-void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReSTIRLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
-{
-	if (Lumen::GetFinalGatherMethod(*View.Family, ShaderPlatform) == ELumenFinalGatherMethod::ReSTIRGather)
-	{
-		{
-			FLumenValidateReservoirsRGS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FLumenValidateReservoirsRGS::FLumenWorldCache>(LumenWorldCache::IsEnabled(*View.Family));
-			PermutationVector.Set<FLumenValidateReservoirsRGS::FHitLighting>(false);
-			TShaderRef<FLumenValidateReservoirsRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenValidateReservoirsRGS>(PermutationVector);
-			OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
-		}
-
-		{
-			FLumenInitialSamplingRGS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FLumenInitialSamplingRGS::FLumenWorldCache>(LumenWorldCache::IsEnabled(*View.Family));
-			PermutationVector.Set<FLumenInitialSamplingRGS::FHitLighting>(false);
-			TShaderRef<FLumenInitialSamplingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenInitialSamplingRGS>(PermutationVector);
-			OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
-		}
-	}
-}
 
 void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingReSTIR(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
@@ -1038,24 +1012,39 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
 			}
 
 			const bool bUseHitLighting = LumenReflections::UseHitLighting(View, EDiffuseIndirectMethod::Lumen);
-			const bool bUseMinimalPayload = !bUseHitLighting;
 
 			FLumenValidateReservoirsRGS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FLumenValidateReservoirsRGS::FLumenWorldCache>(LumenWorldCache::IsEnabled(*View.Family));
 			PermutationVector.Set<FLumenValidateReservoirsRGS::FHitLighting>(bUseHitLighting);
-			TShaderRef<FLumenValidateReservoirsRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenValidateReservoirsRGS>(PermutationVector);
 
-			AddStochasticLightingRayTraceDispatchPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("ValidateReservoirs"),
-				RayGenerationShader,
-				Parameters,
-				Parameters->SharedParameters.TracingParameters.Scene,
-				Parameters->SharedParameters.NaniteRayTracing,
-				TemporalResamplingState.HistoryReservoirViewSize,
-				View,
-				bUseMinimalPayload,
-				ERDGPassFlags::Compute);
+			if (bUseHitLighting)
+			{
+				TShaderRef<FLumenValidateReservoirsRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenValidateReservoirsRGS>(PermutationVector);
+
+				AddStochasticLightingRayTraceDispatchPass(
+					GraphBuilder,
+					RDG_EVENT_NAME("ValidateReservoirs"),
+					RayGenerationShader,
+					Parameters,
+					Parameters->SharedParameters.TracingParameters.Scene,
+					Parameters->SharedParameters.NaniteRayTracing,
+					TemporalResamplingState.HistoryReservoirViewSize,
+					View,
+					ERDGPassFlags::Compute);
+			}
+			else
+			{
+				const FIntPoint ThreadGroupSize = FLumenValidateReservoirsCS::GetThreadGroupSize(View.GetShaderPlatform());
+
+				FLumenValidateReservoirsCS::AddLumenRayTracingDispatch(
+					GraphBuilder,
+					RDG_EVENT_NAME("ValidateReservoirsCS"),
+					View,
+					PermutationVector,
+					Parameters,
+					FComputeShaderUtils::GetGroupCount(TemporalResamplingState.HistoryReservoirViewSize, ThreadGroupSize),
+					ERDGPassFlags::Compute);
+			}
 		}
 	}
 
@@ -1081,24 +1070,39 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
 		}
 
 		const bool bUseHitLighting = LumenReflections::UseHitLighting(View, EDiffuseIndirectMethod::Lumen);
-		const bool bUseMinimalPayload = !bUseHitLighting;
 
 		FLumenInitialSamplingRGS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FLumenInitialSamplingRGS::FLumenWorldCache>(LumenWorldCache::IsEnabled(*View.Family));
 		PermutationVector.Set<FLumenInitialSamplingRGS::FHitLighting>(bUseHitLighting);
-		TShaderRef<FLumenInitialSamplingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenInitialSamplingRGS>(PermutationVector);
 
-		AddStochasticLightingRayTraceDispatchPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("InitialSampling %ux%u", ReSTIRParameters.ReservoirViewSize.X, ReSTIRParameters.ReservoirViewSize.Y),
-			RayGenerationShader,
-			Parameters,
-			Parameters->SharedParameters.TracingParameters.Scene,
-			Parameters->SharedParameters.NaniteRayTracing,
-			ReSTIRParameters.ReservoirViewSize,
-			View,
-			bUseMinimalPayload,
-			ERDGPassFlags::Compute);
+		if (bUseHitLighting)
+		{
+			TShaderRef<FLumenInitialSamplingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenInitialSamplingRGS>(PermutationVector);
+
+			AddStochasticLightingRayTraceDispatchPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("InitialSampling %ux%u", ReSTIRParameters.ReservoirViewSize.X, ReSTIRParameters.ReservoirViewSize.Y),
+				RayGenerationShader,
+				Parameters,
+				Parameters->SharedParameters.TracingParameters.Scene,
+				Parameters->SharedParameters.NaniteRayTracing,
+				ReSTIRParameters.ReservoirViewSize,
+				View,
+				ERDGPassFlags::Compute);
+		}
+		else
+		{
+			const FIntPoint ThreadGroupSize = FLumenInitialSamplingCS::GetThreadGroupSize(View.GetShaderPlatform());
+
+			FLumenInitialSamplingCS::AddLumenRayTracingDispatch(
+				GraphBuilder,
+				RDG_EVENT_NAME("InitialSamplingCS %ux%u", ReSTIRParameters.ReservoirViewSize.X, ReSTIRParameters.ReservoirViewSize.Y),
+				View,
+				PermutationVector,
+				Parameters,
+				FComputeShaderUtils::GetGroupCount(ReSTIRParameters.ReservoirViewSize, ThreadGroupSize),
+				ERDGPassFlags::Compute);
+		}
 	}
 
 	const bool bUseTemporalResampling = GLumenReSTIRTemporalResampling != 0 && View.ViewState;

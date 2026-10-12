@@ -196,7 +196,6 @@ void LumenPTVisualizeTile(
 			PermutationVector,
 			PassParameters,
 			DispatchResolution,
-			/*bUseMinimalPayload*/ false,
 			ERDGPassFlags::Compute);
 	}
 #endif

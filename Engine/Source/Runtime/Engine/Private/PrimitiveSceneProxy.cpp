@@ -1682,11 +1682,8 @@ void FPrimitiveSceneProxy::UpdateVisibleInLumenScene()
 	// Must match the conditions of Lumen::UseHardwareRayTracing().
 	// Uses the scene's shader platform so previewed platforms with ray tracing disabled in project settings get software ray tracing scene rules.
 	const EShaderPlatform ShaderPlatform = GetScene().GetShaderPlatform();
-	const bool bLumenHardwareRayTracingSupported = CanUseInlineRayTracing(ShaderPlatform)
-		|| (CanUseRayTracingShaders(ShaderPlatform) && GRHISupportsRayTracingDispatchIndirect);
-
 	bLumenUsesHardwareRayTracing = IsRayTracingEnabled(ShaderPlatform)
-		&& bLumenHardwareRayTracingSupported
+		&& CanUseInlineRayTracing(ShaderPlatform)
 		&& LumenUseHardwareRayTracingCVar->GetValueOnAnyThread() != 0;
 #endif
 

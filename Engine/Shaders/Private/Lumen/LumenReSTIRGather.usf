@@ -261,19 +261,25 @@ float PrevSceneColorPreExposureCorrection;
 Texture2D<float> DownsampledDepthHistory;
 Texture2D<UNORM float3> DownsampledNormalHistory;
 
-#if LUMEN_HARDWARE_RAYTRACING
+#if LUMEN_HARDWARE_RAYTRACING || LUMEN_HARDWARE_INLINE_RAYTRACING
 
 #include "LumenHardwareRayTracingCommon.ush"
 
 RaytracingAccelerationStructure TLAS;
 RaytracingAccelerationStructure FarFieldTLAS;
+
+#if LUMEN_HARDWARE_INLINE_RAYTRACING
+	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
+	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
+	RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
+#endif // LUMEN_HARDWARE_INLINE_RAYTRACING
 float MaxRayIntensity;
 float MaxTraceDistance;
 int ApplySkyLight;
 
-RAY_TRACING_ENTRY_RAYGEN(LumenValidateReservoirsRGS)
+LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenValidateReservoirs)
 {
-	uint2 HistoryReservoirCoord = DispatchRaysIndex().xy;
+	uint2 HistoryReservoirCoord = DispatchThreadIndex.xy;
 
 	float HistorySceneDepth = DownsampledDepthHistory[HistoryReservoirCoord];
 
@@ -330,6 +336,13 @@ RAY_TRACING_ENTRY_RAYGEN(LumenValidateReservoirsRGS)
 		Context.HitLightingShadowMaxTraceDistance = MaxTraceDistance;
 		Result = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context);
 #else
+		#if LUMEN_HARDWARE_INLINE_RAYTRACING
+		{
+			Context.HitGroupData = HitGroupData;
+			Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
+			Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
+		}
+		#endif
 		Result = TraceSurfaceCacheRay(TLAS, Ray, Context);
 #endif
 		
@@ -384,9 +397,14 @@ RWTexture2D<UNORM float3> RWDownsampledWorldNormal;
 
 float PullbackBias;
 
-RAY_TRACING_ENTRY_RAYGEN(LumenInitialSamplingRGS)
+LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenInitialSampling)
 {
-	uint2 ReservoirCoord = DispatchRaysIndex().xy;
+	uint2 ReservoirCoord = DispatchThreadIndex.xy;
+	if (any(ReservoirCoord >= ReservoirViewSize))
+	{
+		return;
+	}
+
 	uint2 ScreenCoord = GetScreenCoordFromReservoirCoord(ReservoirCoord);
 	const FLumenMaterialData Material = ReadMaterialData(ScreenCoord);
 
@@ -437,6 +455,13 @@ RAY_TRACING_ENTRY_RAYGEN(LumenInitialSamplingRGS)
 			Context.HitLightingShadowMaxTraceDistance = MaxTraceDistance;
 			Result = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context);
 		#else
+			#if LUMEN_HARDWARE_INLINE_RAYTRACING
+			{
+				Context.HitGroupData = HitGroupData;
+				Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
+				Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
+			}
+			#endif
 			Result = TraceSurfaceCacheRay(TLAS, Ray, Context);
 		#endif
 
@@ -498,7 +523,7 @@ RAY_TRACING_ENTRY_RAYGEN(LumenInitialSamplingRGS)
 	}
 }
 
-#endif // LUMEN_HARDWARE_RAYTRACING
+#endif // LUMEN_HARDWARE_RAYTRACING || LUMEN_HARDWARE_INLINE_RAYTRACING
 
 RWTexture2D<float4> RWTemporalReservoirRayDirection;
 RWTexture2D<float> RWTemporalReservoirTraceHitDistance;

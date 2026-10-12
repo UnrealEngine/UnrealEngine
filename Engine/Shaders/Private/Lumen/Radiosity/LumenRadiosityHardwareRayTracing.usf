@@ -39,7 +39,6 @@ float RayTracingNormalBias;
 float HeightfieldSurfaceBias;
 float AvoidSelfIntersectionTraceDistance;
 float MaxRayIntensity;
-uint NumThreadsToDispatch;
 float TanRadiosityRayConeHalfAngle;
 uint MaxTraversalIterations;
 float MinTraceDistanceToSampleSurfaceCache;

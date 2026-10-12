@@ -64,35 +64,11 @@ class FLumenTranslucencyVolumeHardwareRayTracing : public FLumenHardwareRayTraci
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		return FLumenHardwareRayTracingShaderBase::ShouldPrecachePermutation(Parameters);
 	}
-
-	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
-	{
-		return ERayTracingPayloadType::LumenMinimal;
-	}
 };
 
-IMPLEMENT_LUMEN_RAYGEN_AND_COMPUTE_RAYTRACING_SHADERS(FLumenTranslucencyVolumeHardwareRayTracing)
+IMPLEMENT_LUMEN_COMPUTE_RAYTRACING_SHADER(FLumenTranslucencyVolumeHardwareRayTracing)
 
-IMPLEMENT_GLOBAL_SHADER(FLumenTranslucencyVolumeHardwareRayTracingRGS, "/Engine/Private/Lumen/LumenTranslucencyVolumeHardwareRayTracing.usf", "LumenTranslucencyVolumeHardwareRayTracingRGS", SF_RayGen);
 IMPLEMENT_GLOBAL_SHADER(FLumenTranslucencyVolumeHardwareRayTracingCS, "/Engine/Private/Lumen/LumenTranslucencyVolumeHardwareRayTracing.usf", "LumenTranslucencyVolumeHardwareRayTracingCS", SF_Compute);
-
-
-void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingTranslucencyVolumeLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
-{
-	if (Lumen::UseHardwareRayTracing(*View.Family) && !Lumen::UseHardwareInlineRayTracing(*View.Family))
-	{
-		for (int32 VolumeRadianceCache = 0; VolumeRadianceCache < 2; ++VolumeRadianceCache)
-		{
-			FLumenTranslucencyVolumeHardwareRayTracingRGS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FLumenTranslucencyVolumeHardwareRayTracingRGS::FLumenWorldCache>(LumenWorldCache::IsEnabled(*View.Family));
-			PermutationVector.Set<FLumenTranslucencyVolumeHardwareRayTracingRGS::FProbeSourceMode>(VolumeRadianceCache > 0 ? 1 : 0);
-
-			TShaderRef<FLumenTranslucencyVolumeHardwareRayTracingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenTranslucencyVolumeHardwareRayTracingRGS>(PermutationVector);
-
-			OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
-		}
-	}
-}
 
 #endif // RHI_RAYTRACING
 
@@ -109,12 +85,9 @@ void HardwareRayTraceTranslucencyVolume(
 )
 {
 #if RHI_RAYTRACING
-	bool bUseMinimalPayload = true;
-	bool bInlineRayTracing = Lumen::UseHardwareInlineRayTracing(*View.Family);
-
 	// Cast rays
 	{
-		FLumenTranslucencyVolumeHardwareRayTracingRGS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenTranslucencyVolumeHardwareRayTracingRGS::FParameters>();
+		FLumenTranslucencyVolumeHardwareRayTracingCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenTranslucencyVolumeHardwareRayTracingCS::FParameters>();
 
 		SetLumenHardwareRayTracingSharedParameters(
 			GraphBuilder,
@@ -130,36 +103,21 @@ void HardwareRayTraceTranslucencyVolume(
 		PassParameters->RadianceCacheParameters = RadianceCacheParameters;
 		PassParameters->TargetFormatQuantizationError = Lumen::GetLightingQuantizationError();
 
-		FLumenTranslucencyVolumeHardwareRayTracingRGS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FLumenTranslucencyVolumeHardwareRayTracingRGS::FLumenWorldCache>(LumenWorldCache::IsEnabled(*View.Family));
-		PermutationVector.Set<FLumenTranslucencyVolumeHardwareRayTracingRGS::FProbeSourceMode>(RadianceCacheParameters.RadianceProbeIndirectionTexture != nullptr ? 1 : 0);
+		FLumenTranslucencyVolumeHardwareRayTracingCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FLumenTranslucencyVolumeHardwareRayTracingCS::FLumenWorldCache>(LumenWorldCache::IsEnabled(*View.Family));
+		PermutationVector.Set<FLumenTranslucencyVolumeHardwareRayTracingCS::FProbeSourceMode>(RadianceCacheParameters.RadianceProbeIndirectionTexture != nullptr ? 1 : 0);
 
 		const FIntPoint DispatchResolution(VolumeTraceRadiance->Desc.Extent * FIntPoint(VolumeTraceRadiance->Desc.Depth, 1));
 
-		if (bInlineRayTracing)
-		{
-			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DispatchResolution, FLumenTranslucencyVolumeHardwareRayTracingCS::GetThreadGroupSize(View.GetShaderPlatform()));
-			FLumenTranslucencyVolumeHardwareRayTracingCS::AddLumenRayTracingDispatch(
-				GraphBuilder,
-				RDG_EVENT_NAME("HardwareRayTracing (inline) %ux%u", DispatchResolution.X, DispatchResolution.Y),
-				View, 
-				PermutationVector,
-				PassParameters,
-				GroupCount,
-				ComputePassFlags);
-		}
-		else
-		{
-			FLumenTranslucencyVolumeHardwareRayTracingRGS::AddLumenRayTracingDispatch(
-				GraphBuilder,
-				RDG_EVENT_NAME("HardwareRayTracing (raygen) %ux%u", DispatchResolution.X, DispatchResolution.Y),
-				View, 
-				PermutationVector,
-				PassParameters,
-				DispatchResolution,
-				bUseMinimalPayload,
-				ComputePassFlags);
-		}
+		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DispatchResolution, FLumenTranslucencyVolumeHardwareRayTracingCS::GetThreadGroupSize(View.GetShaderPlatform()));
+		FLumenTranslucencyVolumeHardwareRayTracingCS::AddLumenRayTracingDispatch(
+			GraphBuilder,
+			RDG_EVENT_NAME("HardwareRayTracing (inline) %ux%u", DispatchResolution.X, DispatchResolution.Y),
+			View, 
+			PermutationVector,
+			PassParameters,
+			GroupCount,
+			ComputePassFlags);
 	}
 
 #else

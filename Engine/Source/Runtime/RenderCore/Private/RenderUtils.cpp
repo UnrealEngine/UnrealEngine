@@ -1855,7 +1855,8 @@ bool PlatformRequires128bitRT(EPixelFormat PixelFormat)
 
 bool IsRayTracingEnabledForProject(EShaderPlatform ShaderPlatform)
 {
-	return RHISupportsRayTracing(ShaderPlatform) && GRayTracingPlatformMask[(int)ShaderPlatform];
+	// Any kind of ray tracing requires also inline support
+	return RHISupportsRayTracing(ShaderPlatform) && RHISupportsInlineRayTracing(ShaderPlatform) && GRayTracingPlatformMask[(int)ShaderPlatform];
 }
 
 bool ShouldCompileRayTracingShadersForProject(EShaderPlatform ShaderPlatform)
@@ -1885,7 +1886,8 @@ bool IsRayTracingAllowed()
 	}
 #endif // DO_CHECK && WITH_EDITOR
 
-	return (int32)GRayTracingMode >= (int32)ERayTracingMode::Enabled;
+	// Any kind of ray tracing requires also inline support
+	return (int32)GRayTracingMode >= (int32)ERayTracingMode::Enabled && GRHISupportsInlineRayTracing;
 }
 
 bool AreOpacityMicromapsEnabled()
@@ -1908,7 +1910,8 @@ bool IsRayTracingEnabled(EShaderPlatform ShaderPlatform)
 
 bool CanUseRayTracingShaders(EShaderPlatform ShaderPlatform)
 {
-	return GRHISupportsRayTracingShaders && ShouldCompileRayTracingShadersForProject(ShaderPlatform);
+	// Any kind of ray tracing requires also inline support
+	return GRHISupportsRayTracingShaders && GRHISupportsInlineRayTracing && ShouldCompileRayTracingShadersForProject(ShaderPlatform);
 }
 
 bool CanUseInlineRayTracing(EShaderPlatform ShaderPlatform)

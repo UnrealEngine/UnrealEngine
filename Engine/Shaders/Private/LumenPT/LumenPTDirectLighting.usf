@@ -10,7 +10,9 @@
 #include "../IntersectionUtils.ush"
 #include "../SceneTextureParameters.ush"
 #include "../RayTracing/RayTracingCommon.ush"
-#include "../RayTracing/RayTracingDeferredShadingCommon.ush"
+#if !COMPUTESHADER
+	#include "../RayTracing/RayTracingDeferredShadingCommon.ush"
+#endif
 #include "../PathTracing/Utilities/PathTracingRandomSequence.ush"
 #include "../Lumen/LumenHardwareRayTracingPayloadCommon.ush"
 #include "../Lumen/LumenHardwareRayTracingCommon.ush"

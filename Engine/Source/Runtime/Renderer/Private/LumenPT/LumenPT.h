@@ -29,7 +29,6 @@ namespace LumenPT
 	bool WriteWarnings(const FSceneViewFamily& ViewFamily, FScreenMessageWriter* Writer);
 
 	void PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
-	void PrepareHardwareRayTracingLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 
 	TSharedPtr<FLumenPTFrameTemporaries> InitFrameTemporaries(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, const FSceneTextures& SceneTextures);
 }

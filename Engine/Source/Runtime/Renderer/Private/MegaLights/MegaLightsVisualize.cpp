@@ -188,7 +188,7 @@ class FMegaLightsVisualizeHardwareRayTracing : public FLumenHardwareRayTracingSh
 			return false;
 		}
 
-		if (ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline && PermutationVector.Get<FEvaluateMaterials>())
+		if ((ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline) == PermutationVector.Get<FEvaluateMaterials>())
 		{
 			return false;
 		}
@@ -210,15 +210,7 @@ class FMegaLightsVisualizeHardwareRayTracing : public FLumenHardwareRayTracingSh
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
 	{
-		FPermutationDomain PermutationVector(PermutationId);
-		if (PermutationVector.Get<FEvaluateMaterials>())
-		{
-			return ERayTracingPayloadType::RayTracingMaterial;
-		}
-		else
-		{
-			return ERayTracingPayloadType::LumenMinimal;
-		}
+		return ERayTracingPayloadType::RayTracingMaterial;
 	}
 
 	static uint32 GetGroupSize()
@@ -234,28 +226,9 @@ IMPLEMENT_GLOBAL_SHADER(FMegaLightsVisualizeHardwareRayTracingCS, "/Engine/Priva
 
 void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracingVisualize(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode(*View.Family);
+	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode(View.GetShaderPlatform());
 
 	if (MegaLights::UseHardwareRayTracing(*View.Family) && MaterialMode != MegaLights::EMaterialMode::Disabled)
-	{
-		for (int32 HairVoxelTraces = 0; HairVoxelTraces < 2; ++HairVoxelTraces)
-		{
-			FMegaLightsVisualizeHardwareRayTracingRGS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FMegaLightsVisualizeHardwareRayTracingRGS::FHairVoxelTraces>(HairVoxelTraces != 0);
-			PermutationVector.Set<FMegaLightsVisualizeHardwareRayTracingRGS::FEvaluateMaterials>(true);
-			PermutationVector = FMegaLightsVisualizeHardwareRayTracingRGS::RemapPermutation(PermutationVector);
-
-			TShaderRef<FMegaLightsVisualizeHardwareRayTracingRGS> RayGenerationShader = View.ShaderMap->GetShader<FMegaLightsVisualizeHardwareRayTracingRGS>(PermutationVector);
-			OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
-		}
-	}
-}
-
-void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracingVisualizeMaterial(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
-{
-	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode(*View.Family);
-
-	if (MegaLights::UseHardwareRayTracing(*View.Family) && !MegaLights::UseInlineHardwareRayTracing(*View.Family) && MaterialMode != MegaLights::EMaterialMode::Disabled)
 	{
 		for (int32 HairVoxelTraces = 0; HairVoxelTraces < 2; ++HairVoxelTraces)
 		{
@@ -295,7 +268,7 @@ void FMegaLightsViewContext::Visualize(FScreenPassTexture Output, int32 Visualiz
 		&& (VisualizeMode == MEGA_LIGHTS_VISUALIZE_SHADOW_CASTERS || VisualizeMode == MEGA_LIGHTS_VISUALIZE_SHADOW_CASTER_QUALITY))
 	{
 #if RHI_RAYTRACING
-		bEvaluateMaterials = MegaLights::GetMaterialMode(*View.Family) != MegaLights::EMaterialMode::Disabled;
+		bEvaluateMaterials = MegaLights::GetMaterialMode(View.GetShaderPlatform()) != MegaLights::EMaterialMode::Disabled;
 		bUseFarField = MegaLights::UseFarField(*View.Family);
 		bHairVoxelTraces = MegaLights::UseHairVoxelTraces(View);
 
@@ -322,7 +295,7 @@ void FMegaLightsViewContext::Visualize(FScreenPassTexture Output, int32 Visualiz
 			NumTiles.X * NumTiles.Y,
 			FMegaLightsVisualizeHardwareRayTracing::GetGroupSize());
 
-		if (MegaLights::UseInlineHardwareRayTracing(*View.Family) && !PermutationVector.Get<FMegaLightsVisualizeHardwareRayTracing::FEvaluateMaterials>())
+		if (!PermutationVector.Get<FMegaLightsVisualizeHardwareRayTracing::FEvaluateMaterials>())
 		{
 			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DispatchResolution, FMegaLightsVisualizeHardwareRayTracingCS::GetThreadGroupSize(View.GetShaderPlatform()));
 
@@ -344,7 +317,6 @@ void FMegaLightsViewContext::Visualize(FScreenPassTexture Output, int32 Visualiz
 				PermutationVector,
 				PassParameters,
 				DispatchResolution,
-				/*bUseMinimalPayload*/ !bEvaluateMaterials,
 				ERDGPassFlags::Compute);
 		}
 #endif // RHI_RAYTRACING

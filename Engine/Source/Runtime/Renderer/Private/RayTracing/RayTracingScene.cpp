@@ -78,10 +78,15 @@ static FAutoConsoleCommand RayTracingSerializeSceneCmd(
 
 #endif
 
-bool IsRayTracingFeedbackEnabled(const FSceneViewFamily& ViewFamily)
+bool CanUseRayTracingFeedback(EShaderPlatform ShaderPlatform)
 {
 	// TODO: For now Feedback is limited to inline passes
-	return !HasRayTracedOverlay(ViewFamily) && CVarRayTracingSceneUseTracingFeedback.GetValueOnRenderThread() && CanUseInlineRayTracing(ViewFamily.GetShaderPlatform());
+	return CVarRayTracingSceneUseTracingFeedback.GetValueOnAnyThread() && CanUseInlineRayTracing(ShaderPlatform);
+}
+
+bool IsRayTracingFeedbackEnabled(const FSceneViewFamily& ViewFamily)
+{
+	return !HasRayTracedOverlay(ViewFamily) && CanUseRayTracingFeedback(ViewFamily.GetShaderPlatform());
 }
 
 bool IsRayTracingSceneCompactInstancesEnabled()

@@ -297,8 +297,8 @@ FRayTracedLightingResult CreateRayTracedLightingResult(FRayDesc Ray)
 	Result.SceneInstanceIndex = LUMEN_INVALID_SCENE_INSTANCE_INDEX;
 	Result.bValidSurfaceCache = false;
 	Result.MaterialShaderIndex = RAY_TRACING_DEFERRED_MATERIAL_KEY_INVALID;
-	Result.Bookmark.PackedData[0] = 0xFFFFFFFF;
-	Result.Bookmark.PackedData[1] = 0xFFFFFFFF;
+	Result.Bookmark.PackedData[0] = LUMEN_RAYHIT_BOOKMARK_MISS;
+	Result.Bookmark.PackedData[1] = LUMEN_RAYHIT_BOOKMARK_MISS;
 
 	return Result;
 }
@@ -370,8 +370,7 @@ bool TraceLumenHitLightingRay(
 #endif // !COMPUTESHADER
 
 /**
- * Lumen minimal (surface cache) ray any hit shader logic shared between inline and RayGen traces.
- * See LumenHardwareRayTracingMaterials.usf.
+ * Lumen minimal (surface cache) ray any hit logic used by inline ray tracing.
  */
 bool LumenMinimalRayAnyHitShader(uint UserData, float HitT, bool bHitBackFace, bool bShadowRay)
 {
@@ -448,6 +447,7 @@ struct FLumenTraceRayInlineCallback : FDefaultTraceRayInlineCallback
 
 uint RayTracingSceneLightingChannelAndMask;
 
+#if LUMEN_HARDWARE_INLINE_RAYTRACING
 FLumenMinimalRayResult TraceLumenMinimalRay(
 	in RaytracingAccelerationStructure TLAS,
 	FRayDesc Ray,
@@ -455,8 +455,6 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 {
 	FLumenMinimalPayload Payload = (FLumenMinimalPayload)0;
 	FLumenMinimalRayResult MinimalRayResult = InitLumenMinimalRayResult();
-
-	Payload.SetIsShadowRay(Context.bIsShadowRay);
 
 	uint RayFlags = 0;
 	RayFlags |= Context.bAcceptFirstHitAndEndSearch ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : 0;
@@ -507,7 +505,6 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 	}
 #endif
 
-	#if LUMEN_HARDWARE_INLINE_RAYTRACING
 	{
 		FTraceRayInlineContext TraceRayInlineContext = CreateTraceRayInlineContext();
 		TraceRayInlineContext.MaxIterations = Context.MaxTraversalIterations;
@@ -581,13 +578,6 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 		MinimalRayResult.bCompleted = TraceResult.bIsCompleted;
 		MinimalRayResult.NumIterations = TraceResult.TraversalStatistics.TriangleIntersectionCount + TraceResult.TraversalStatistics.NodeIntersectionCount + TraceResult.TraversalStatistics.ClusterIntersectionCount;
 	}
-	#else
-	{
-		// AVOID_SELF_INTERSECTIONS_MODE_AHS permutation is stored as two HitGroups
-		const uint ShaderSlotIndex = AVOID_SELF_INTERSECTIONS_MODE == AVOID_SELF_INTERSECTIONS_MODE_AHS ? RAY_TRACING_SHADER_SLOT_SHADOW : RAY_TRACING_SHADER_SLOT_MATERIAL;
-		TraceLumenRay(TLAS, RayFlags, Context.InstanceMask, ShaderSlotIndex, RAY_TRACING_NUM_SHADER_SLOTS, 0, Ray.GetNativeDesc(), Payload, MinimalRayResult.Bookmark);
-	}
-	#endif
 
 	MinimalRayResult.bHit = Payload.IsHit();
 	if (MinimalRayResult.bHit)
@@ -603,6 +593,7 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 	}
 	return MinimalRayResult;
 }
+#endif // LUMEN_HARDWARE_INLINE_RAYTRACING
 
 float SurfaceCacheSamplingDepthBias;
 
@@ -1202,6 +1193,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 
 #endif // !COMPUTESHADER
 
+#if LUMEN_HARDWARE_INLINE_RAYTRACING
 /**
  * Trace ray without using any material shaders
  * Optionally handle alpha masking through surface cache
@@ -1279,3 +1271,4 @@ FRayTracedLightingResult TraceSurfaceCacheFarFieldRay(
 
 	return CreateRayTracedLightingResult(Ray, Context, MinimalRayResult, SurfaceCacheSample);
 }
+#endif // LUMEN_HARDWARE_INLINE_RAYTRACING
