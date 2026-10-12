@@ -143,7 +143,7 @@ public:
 	 * picks the one to use. What Fab resolves to decides where each download goes. A Manifest
 	 * download goes to InstallAsset with AssetType "unreal-engine", or to InstallPlugin for a code
 	 * plugin. A File download goes to InstallAsset with the matching type - glb, gltf, fbx or
-	 * metahuman. Either way FFabDownloadInfo::ItemId is the asset id.
+	 * metahuman. Either way the listing uid is the asset id, as the Fab tab passes it.
 	 *
 	 * Signs in on demand. As for SearchLibrary, only the failure that asks the user to sign in is
 	 * fixed by SignIn().

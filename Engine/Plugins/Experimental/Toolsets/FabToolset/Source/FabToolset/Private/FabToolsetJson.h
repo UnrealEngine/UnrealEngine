@@ -21,13 +21,13 @@ namespace FabToolsetJson
 	 * Whether an identifier is one the tools will pass on.
 	 *
 	 * Listing ids are opaque strings the model is told to copy from a result, and nothing obliges
-	 * it to. A listing id becomes a url path segment, and the item id Fab resolves it to becomes the
-	 * installed asset's name, which the install workflow turns into a path. Both are reasons to
-	 * bound the character set rather than trust what arrives.
+	 * it to. A listing id becomes a url path segment, and then the installed asset's id, which the
+	 * install workflows turn into a directory name. Both are reasons to bound the character set
+	 * rather than trust what arrives.
 	 *
 	 * Dots pass, because engine versions carry them - "UE_5.7" is one. An id that starts or ends with
 	 * a dot does not: that rules out "." and "..", which a path or url reads as the current and the
-	 * parent directory rather than as a name. An item id of "." would make the download cache itself
+	 * parent directory rather than as a name. An asset id of "." would make the download cache itself
 	 * the install directory. Nothing Fab issues - uuids, hex item ids, names like "MyPackV2_5.6" -
 	 * starts or ends with one. ".." is refused inside an id as well.
 	 *
@@ -38,8 +38,8 @@ namespace FabToolsetJson
 	 *
 	 * That is the whole guarantee: non-empty, ASCII letters, digits, '-', '_' and '.', no leading or
 	 * trailing dot, and no "..". It is not a check that a string is a valid Windows file name -
-	 * "CON" passes. The ids that do reach a directory name are item ids from Fab's own download-info
-	 * response, which issues uuids and hex ids, and the Fab tab passes the same ids to the same
+	 * "CON" passes. A listing id reaches a directory name only after download-info has resolved it,
+	 * so only a uid Fab issued gets that far, and the Fab tab passes the same ids to the same
 	 * workflows unchecked.
 	 */
 	bool IsSafeIdentifier(const FString& Id);
@@ -130,6 +130,9 @@ namespace FabToolsetJson
 	 * with a distribution method this editor installs and a build it can load, and MetaHuman only with
 	 * a loadable build when Fab lists any.
 	 *
+	 * @param bIsQuixel when a Megascans listing is offered gltf, gltf replaces the other Interchange
+	 *        formats. Only gltf reaches the Megascans import, which builds the materials;
+	 *        fbx and glb import the mesh with untextured materials.
 	 * @param OutReason why an installable format that is present is not offered, phrased for the
 	 *        user. The Unreal format's reason is kept over another format's - MetaHuman with no
 	 *        loadable build - because it is the format most listings are bought for. Empty when no
@@ -139,6 +142,7 @@ namespace FabToolsetJson
 	 */
 	TArray<FInstallOption> GetInstallOptions(
 		const TArray<FFabCatalogAssetFormat>& Formats,
+		bool bIsQuixel,
 		const FFabEngineVersion& RunningEngine,
 		FString& OutReason);
 

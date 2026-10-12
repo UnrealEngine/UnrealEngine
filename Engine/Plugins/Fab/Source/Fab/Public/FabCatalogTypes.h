@@ -15,7 +15,7 @@
  *
  * Everything is keyed on listing uids. A listing becomes an install through download-info, which
  * resolves one format of it - for the Unreal Engine format, one engine version and platform - to a
- * download, and reports the catalog item id and namespace the install needs alongside it.
+ * download, and reports the catalog item id and namespace alongside it.
  *
  * Everything is header-only. FabToolset reaches these types through the include path without
  * linking against Fab, because the Fab plugin is optional and can be absent at runtime.
@@ -183,6 +183,13 @@ struct FFabCatalogListing
 	bool bIsDiscounted = false;
 
 	/**
+	 * Whether this is a Quixel Megascans listing, whose materials are built only by the Megascans
+	 * import - see FFabAssetMetadata::IsQuixel. Fab reports no flag for it, so the parser derives it
+	 * from the seller's uid.
+	 */
+	bool bIsQuixel = false;
+
+	/**
 	 * Starting price, and the currency it is quoted in.
 	 *
 	 * Search quotes USD regardless of who is asking - only listing detail localises - so the
@@ -266,6 +273,9 @@ struct FFabListingDetail
 	bool bIsAiForbidden = false;
 	bool bIsAiGenerated = false;
 
+	/** See FFabCatalogListing::bIsQuixel. */
+	bool bIsQuixel = false;
+
 	/** Localised here, unlike search. The currency is whatever the caller's account resolves to. */
 	double StartingPrice = 0.0;
 	FString PriceCurrency;
@@ -304,6 +314,9 @@ struct FFabOwnedListing
 	FString Title;
 	FString ListingType;
 	FString SellerName;
+
+	/** See FFabCatalogListing::bIsQuixel. */
+	bool bIsQuixel = false;
 
 	/** How it was acquired, as reported. */
 	FString Source;
@@ -420,8 +433,8 @@ struct FFabResolvedDownload
 /**
  * What download-info resolved one format of a listing to.
  *
- * ItemId and Namespace name the catalog item behind the listing. An install passes ItemId as the
- * asset id, which keys the module-wide in-flight table and the install directory.
+ * ItemId and Namespace name the catalog item behind the listing. An install keys on the listing uid
+ * rather than on ItemId, as the Fab tab does - see IFabModule::GetDownloadInfo.
  */
 struct FFabDownloadInfo
 {

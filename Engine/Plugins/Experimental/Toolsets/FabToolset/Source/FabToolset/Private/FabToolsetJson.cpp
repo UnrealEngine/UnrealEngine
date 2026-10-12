@@ -238,7 +238,7 @@ namespace
 		// result, and whether it installs at all waits on ownership, which this route cannot see.
 		FString Reason;
 		TArray<FString> InstallableFormats;
-		for (const FabToolsetJson::FInstallOption& Option : FabToolsetJson::GetInstallOptions(Listing.AssetFormats, RunningEngine, Reason))
+		for (const FabToolsetJson::FInstallOption& Option : FabToolsetJson::GetInstallOptions(Listing.AssetFormats, Listing.bIsQuixel, RunningEngine, Reason))
 		{
 			InstallableFormats.Add(Option.AssetFormat);
 		}
@@ -408,6 +408,7 @@ FString FabToolsetJson::GetImportAssetType(const FString& AssetFormat, const FSt
 
 TArray<FabToolsetJson::FInstallOption> FabToolsetJson::GetInstallOptions(
 	const TArray<FFabCatalogAssetFormat>& Formats,
+	bool bIsQuixel,
 	const FFabEngineVersion& RunningEngine,
 	FString& OutReason)
 {
@@ -521,6 +522,15 @@ TArray<FabToolsetJson::FInstallOption> FabToolsetJson::GetInstallOptions(
 		Options.Add(MoveTemp(Option));
 	}
 
+	// Decided on the options rather than the formats, so the others go only once gltf is offered.
+	if (bIsQuixel && Options.ContainsByPredicate([](const FInstallOption& Option) { return Option.AssetFormat == TEXT("gltf"); }))
+	{
+		Options.RemoveAll([](const FInstallOption& Option)
+		{
+			return Option.AssetFormat == TEXT("fbx") || Option.AssetFormat == TEXT("glb") || Option.AssetFormat == TEXT("converted-files");
+		});
+	}
+
 	return Options;
 }
 
@@ -535,7 +545,7 @@ FabToolsetJson::FInstallability FabToolsetJson::GetInstallability(const FFabOwne
 	}
 
 	FString FormatReason;
-	Result.Options = GetInstallOptions(Owned.AssetFormats, RunningEngine, FormatReason);
+	Result.Options = GetInstallOptions(Owned.AssetFormats, Owned.bIsQuixel, RunningEngine, FormatReason);
 	if (Result.IsInstallable())
 	{
 		return Result;

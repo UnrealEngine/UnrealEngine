@@ -698,6 +698,51 @@ void FFabCatalogParserSpec::Define()
 		});
 	});
 
+	Describe("Megascans", [this]()
+	{
+		It("marks a listing by its seller uid, whatever the seller is called", [this]()
+		{
+			// The third entry borrows the name and not the uid, which is all a rename or an impostor
+			// can change.
+			FFabCatalogPage Page;
+			FString ParseError;
+			TestTrue(TEXT("parsed"), FabCatalogParser::ParseSearchPage(TEXT(R"JSON({ "results": [
+				{ "uid": "a", "user": { "sellerName": "Renamed", "uid": "45ea3429-f62c-4f17-aa15-5bb9dfcd0079" } },
+				{ "uid": "b", "user": { "sellerName": "Quixel Megascans Gamedev", "uid": "6abb6089-208e-459d-884f-33a5e495f9dc" } },
+				{ "uid": "c", "user": { "sellerName": "Quixel Megascans", "uid": "someone-else" } }
+			] })JSON"), Page, ParseError));
+
+			if (TestEqual(TEXT("listing count"), Page.Listings.Num(), 3))
+			{
+				TestTrue(TEXT("prod uid"), Page.Listings[0].bIsQuixel);
+				TestTrue(TEXT("gamedev uid"), Page.Listings[1].bIsQuixel);
+				TestFalse(TEXT("name alone"), Page.Listings[2].bIsQuixel);
+			}
+
+			if (const FFabCatalogListing* Listing = RequireListing(TEXT("Medieval Village Pack")))
+			{
+				TestFalse(TEXT("another seller"), Listing->bIsQuixel);
+			}
+		});
+
+		It("reads the seller uid from library and detail results too", [this]()
+		{
+			FFabOwnedListingPage Owned;
+			FString ParseError;
+			TestTrue(TEXT("library parsed"), FabCatalogParser::ParseOwnedListingPage(TEXT(R"JSON({ "results": [
+				{ "listing": { "uid": "a", "publisher": { "uid": "6abb6089-208e-459d-884f-33a5e495f9dc" } } }
+			] })JSON"), Owned, ParseError));
+			TestTrue(TEXT("library entry"), Owned.Listings.Num() == 1 && Owned.Listings[0].bIsQuixel);
+
+			// Shaped after the live detail route, whose user carries a uid and no sellerId.
+			FFabListingDetail Detail;
+			TestTrue(TEXT("detail parsed"), FabCatalogParser::ParseListingDetail(TEXT(R"JSON({ "uid": "fb31361c-eaea-4f2e-aa0e-7e4badc739dc",
+				"user": { "profileUrl": "https://www.fab.com/sellers/Quixel%20Megascans", "sellerName": "Quixel Megascans", "uid": "45ea3429-f62c-4f17-aa15-5bb9dfcd0079" } })JSON"),
+				Detail, ParseError));
+			TestTrue(TEXT("detail"), Detail.bIsQuixel);
+		});
+	});
+
 	Describe("Download info", [this]()
 	{
 		It("takes the manifest url and every CDN root", [this]()

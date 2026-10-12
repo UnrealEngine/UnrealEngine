@@ -138,7 +138,7 @@ void FFabToolsetJsonSpec::Define()
 
 		It("rejects path separators", [this]()
 		{
-			// The item id becomes the installed asset's name, which the install workflow turns
+			// The listing id becomes the installed asset's id, which the install workflows turn
 			// into a directory.
 			TestFalse(TEXT("forward slash"), FabToolsetJson::IsSafeIdentifier(TEXT("assets/evil")));
 			TestFalse(TEXT("backslash"), FabToolsetJson::IsSafeIdentifier(TEXT("assets\\evil")));
@@ -153,7 +153,7 @@ void FFabToolsetJsonSpec::Define()
 
 		It("rejects an id that starts or ends with a dot", [this]()
 		{
-			// "." names the current directory, so an item id of "." would make the download cache
+			// "." names the current directory, so an asset id of "." would make the download cache
 			// itself the install directory, and a url would drop it from the path.
 			TestFalse(TEXT("lone dot"), FabToolsetJson::IsSafeIdentifier(TEXT(".")));
 			TestFalse(TEXT("leading dot"), FabToolsetJson::IsSafeIdentifier(TEXT(".x")));
@@ -526,6 +526,45 @@ void FFabToolsetJsonSpec::Define()
 			TestTrue(TEXT("gltf needs no method"), Result.Options[1].DistributionMethod.IsEmpty());
 			TestEqual(TEXT("metahuman"), Result.Options[2].AssetFormat, TEXT("metahuman"));
 			TestEqual(TEXT("metahuman build"), Result.Options[2].EngineVersion, TEXT("UE_5.6"));
+		});
+
+		It("offers a Megascans listing gltf in place of the other Interchange formats", [this]()
+		{
+			// Only gltf reaches the Megascans import, which builds the materials. fbx imports the mesh
+			// with untextured ones.
+			FFabCatalogAssetFormat Fbx;
+			Fbx.Code = TEXT("fbx");
+
+			FFabCatalogAssetFormat Gltf;
+			Gltf.Code = TEXT("gltf");
+
+			FFabOwnedListing Owned = MakeUnityOnlyOwned();
+			Owned.AssetFormats = {Fbx, Gltf};
+			Owned.bIsQuixel = true;
+
+			const FabToolsetJson::FInstallability Megascans = FabToolsetJson::GetInstallability(Owned, MakeEngine(6, 0));
+			if (TestEqual(TEXT("one option"), Megascans.Options.Num(), 1))
+			{
+				TestEqual(TEXT("gltf"), Megascans.Options[0].AssetFormat, TEXT("gltf"));
+			}
+
+			// With no gltf there is nothing better to offer, so fbx stays.
+			Owned.AssetFormats = {Fbx};
+			TestEqual(TEXT("fbx kept without gltf"), FabToolsetJson::GetInstallability(Owned, MakeEngine(6, 0)).Options.Num(), 1);
+
+			// Nor when gltf is listed but not offered, here for an engine newer than the editor.
+			FFabCatalogAssetFormat SkippedGltf = Gltf;
+			SkippedGltf.EngineVersions = {TEXT("UE_9.0")};
+			Owned.AssetFormats = {Fbx, SkippedGltf};
+			const FabToolsetJson::FInstallability Skipped = FabToolsetJson::GetInstallability(Owned, MakeEngine(6, 0));
+			if (TestEqual(TEXT("fbx kept when gltf is skipped"), Skipped.Options.Num(), 1))
+			{
+				TestEqual(TEXT("fbx"), Skipped.Options[0].AssetFormat, TEXT("fbx"));
+			}
+
+			Owned.AssetFormats = {Fbx, Gltf};
+			Owned.bIsQuixel = false;
+			TestEqual(TEXT("another seller keeps both"), FabToolsetJson::GetInstallability(Owned, MakeEngine(6, 0)).Options.Num(), 2);
 		});
 
 		It("offers MetaHuman without a version when Fab lists none", [this]()

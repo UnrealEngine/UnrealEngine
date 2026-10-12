@@ -222,21 +222,55 @@ namespace
 		}
 	}
 
-	/** The seller's display name. A listing nests it under user, a library entry's listing under publisher. */
-	FString ParseSellerName(const TSharedRef<FJsonObject>& Json)
+	/** A field of the seller. A listing nests the seller under user, a library entry's listing under publisher. */
+	FString ParseSellerField(const TSharedRef<FJsonObject>& Json, const TCHAR* Field)
 	{
 		static const TCHAR* const Containers[] = { TEXT("user"), TEXT("publisher") };
 
 		for (const TCHAR* Container : Containers)
 		{
-			const FString Name = GetFirstStringField(GetObjectField(Json, Container), { TEXT("sellerName") });
-			if (!Name.IsEmpty())
+			const FString Value = GetFirstStringField(GetObjectField(Json, Container), { Field });
+			if (!Value.IsEmpty())
 			{
-				return Name;
+				return Value;
 			}
 		}
 
 		return FString();
+	}
+
+	FString ParseSellerName(const TSharedRef<FJsonObject>& Json)
+	{
+		return ParseSellerField(Json, TEXT("sellerName"));
+	}
+
+	/**
+	 * Whether the seller is Quixel Megascans. Matched on the seller's uid, which Fab assigns, rather
+	 * than on the display name, which the seller can change. Not on sellerId, which listing detail
+	 * leaves out - and detail is what install_fab_listing asks. Each environment has its own
+	 * Megascans seller, and both uids are matched in either.
+	 *
+	 * shortcut: the uids are held here because Fab reports no Megascans flag; replace this with that
+	 * flag once the /p/agents routes report one.
+	 */
+	bool IsQuixelSeller(const TSharedRef<FJsonObject>& Json)
+	{
+		static const TCHAR* const QuixelSellerUids[] =
+		{
+			TEXT("45ea3429-f62c-4f17-aa15-5bb9dfcd0079"), // Prod
+			TEXT("6abb6089-208e-459d-884f-33a5e495f9dc"), // Gamedev
+		};
+
+		const FString SellerUid = ParseSellerField(Json, TEXT("uid"));
+		for (const TCHAR* QuixelSellerUid : QuixelSellerUids)
+		{
+			if (SellerUid.Equals(QuixelSellerUid, ESearchCase::CaseSensitive))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	FString ParseCategoryName(const TSharedRef<FJsonObject>& Json)
@@ -479,6 +513,7 @@ FFabCatalogListing FabCatalogParser::ParseListing(const TSharedRef<FJsonObject>&
 	Listing.bIsFree = GetBoolField(ListingJson, TEXT("isFree"));
 	Listing.bIsMature = GetBoolField(ListingJson, TEXT("isMature"));
 	Listing.bIsDiscounted = GetBoolField(ListingJson, TEXT("isDiscounted"));
+	Listing.bIsQuixel = IsQuixelSeller(ListingJson);
 
 	// Search quotes USD regardless of who is asking, so that is the default when the response
 	// states no currency of its own.
@@ -555,6 +590,7 @@ bool FabCatalogParser::ParseListingDetail(const FString& ResponseJson, FFabListi
 	OutDetail.bIsMature = GetBoolField(JsonRef, TEXT("isMature"));
 	OutDetail.bIsAiForbidden = GetBoolField(JsonRef, TEXT("isAiForbidden"));
 	OutDetail.bIsAiGenerated = GetBoolField(JsonRef, TEXT("isAiGenerated"));
+	OutDetail.bIsQuixel = IsQuixelSeller(JsonRef);
 
 	// Localised on this route, unlike search, so no currency is assumed - an unstated one is left
 	// empty rather than labelled USD, which would misreport every non-US account.
@@ -617,6 +653,7 @@ bool FabCatalogParser::ParseOwnedListingPage(const FString& ResponseJson, FFabOw
 		Owned.Title = MoveTemp(Listing.Title);
 		Owned.ListingType = MoveTemp(Listing.ListingType);
 		Owned.SellerName = MoveTemp(Listing.SellerName);
+		Owned.bIsQuixel = Listing.bIsQuixel;
 		Owned.Thumbnails = MoveTemp(Listing.Thumbnails);
 		Owned.AssetFormats = MoveTemp(Listing.AssetFormats);
 
@@ -650,8 +687,8 @@ bool FabCatalogParser::ParseDownloadInfo(
 	// never leaves the caller holding the acceptable part of a download.
 	FFabDownloadInfo Info;
 
-	// Required because the install is keyed on it: the item id names the in-flight entry and the
-	// install directory, so a download without one cannot be installed even when its url is fine.
+	// Required: every download-info response names its item, so one that does not is malformed and
+	// its urls are not trusted either.
 	Info.ItemId = GetStringField(JsonRef, TEXT("itemId"));
 	if (Info.ItemId.IsEmpty())
 	{
