@@ -777,6 +777,12 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 				PakChunkOptions += TEXT(" encryptionkeyguid=") + Guid.ToString();
 			}
 
+			// Files generated for the chunk as a whole (unique asset registry, chunk data generator output such as shader libraries)
+			// are appended after the package list. When the chunk has a size limit they are pinned to this first subchunk below,
+			// because consumers locate them by the chunk id in their name and should not find them in a later partition.
+			// The unique asset registry is only named here; SaveAssetRegistry writes it after the manifests, so its size is not known yet.
+			const int32 NumPackageFilenames = ChunkFilenames.Num();
+
 			// If this chunk has a separate unique asset registry, add it to first subchunk's manifest here
 			if (SubChunkIndex == 0)
 			{
@@ -790,6 +796,8 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 					ChunkFilenames.Add(AssetRegistryFilename);
 				}
 			}
+			// Entries from here on are generator outputs that already exist on disk, so they can be sized below
+			const int32 FirstGeneratorFilename = ChunkFilenames.Num();
 
 			// Allow the extra data generation steps to run and add their output to the manifest
 			if (ChunkDataGenerators.Num() > 0 && SubChunkIndex == 0)
@@ -804,6 +812,51 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 				for (const TSharedRef<IChunkDataGenerator>& ChunkDataGenerator : ChunkDataGenerators)
 				{
 					ChunkDataGenerator->GenerateChunkDataFiles(PakchunkIndex, PackagesInChunk, TargetPlatform, &SandboxPlatformFile, ChunkFilenames);
+				}
+			}
+
+			// Writes one pak list entry for an already resolved full path: root-relative, backslashes, CRLF
+			auto WritePakListLine = [&PakListFile](FString FullPath)
+			{
+				FPaths::MakePathRelativeTo(FullPath, *FPaths::RootDir());
+				FullPath.ReplaceInline(TEXT("/"), TEXT("\\"));
+				FullPath += TEXT("\r\n");
+				PakListFile->Serialize(TCHAR_TO_ANSI(*FullPath), FullPath.Len());
+			};
+
+			// With a size limit, add the generated files to the first subchunk's pak list and sum the on-disk size of those that exist.
+			// The unique asset registry is not written yet, so it is pinned without being budgeted.
+			int64 PinnedFilesSize = 0;
+			if (SubChunkIndex == 0 && PakChunkMaxChunkSize > 0)
+			{
+				for (int32 Index = NumPackageFilenames; Index < ChunkFilenames.Num(); ++Index)
+				{
+					const FString PinnedFilename = FPaths::ConvertRelativePathToFull(ChunkFilenames[Index].Replace(TEXT("[Platform]"), *Platform));
+					if (Index >= FirstGeneratorFilename)
+					{
+						const int64 PinnedFileSize = IFileManager::Get().FileSize(*PinnedFilename);
+						if (PinnedFileSize >= 0)
+						{
+							PinnedFilesSize += PinnedFileSize;
+						}
+						else
+						{
+							UE_LOGFMT(LogAssetRegistryGenerator, Display, "Generated file '{PinnedFilename}' does not exist yet; its size is not counted toward the limit of '{PakListFilename}'.",
+								("PinnedFilename", PinnedFilename),
+								("PakListFilename", PakListFilename));
+						}
+					}
+					WritePakListLine(PinnedFilename);
+				}
+				// Back to the package list only, so the sort and the fill below never see the generated files
+				ChunkFilenames.SetNum(NumPackageFilenames);
+
+				if (PinnedFilesSize > PakChunkMaxChunkSize)
+				{
+					UE_LOGFMT(LogAssetRegistryGenerator, Display, "Generated files for '{PakListFilename}' total {PinnedFilesSize} bytes, more than the maximum pakfile size of {MaxChunkFileSize} bytes. This subchunk holds only the generated files.",
+						("PakListFilename", PakListFilename),
+						("PinnedFilesSize", PinnedFilesSize),
+						("MaxChunkFileSize", PakChunkMaxChunkSize));
 				}
 			}
 
@@ -875,7 +928,8 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 				}
 			}
 
-			int64 CurrentPakSize = 0;
+			// The pinned generated files count toward this subchunk's limit, so the package fill leaves room for them
+			int64 CurrentPakSize = PinnedFilesSize;
 			int64 NextFileSize = 0;
 			FString NextFilename;
 			bFinishedAllFiles = true;
@@ -897,11 +951,8 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 						break;
 					}
 				}
-				
-				FPaths::MakePathRelativeTo(PakListLine, *FPaths::RootDir());
-				PakListLine.ReplaceInline(TEXT("/"), TEXT("\\"));
-				PakListLine += TEXT("\r\n");
-				PakListFile->Serialize(TCHAR_TO_ANSI(*PakListLine), PakListLine.Len());
+
+				WritePakListLine(PakListLine);
 			}
 
 			const bool bAddedFilesToPakList = PakListFile->Tell() > 0;

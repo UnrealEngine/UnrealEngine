@@ -112,16 +112,19 @@ namespace UE::ShaderLibrary::Private
 		/** Chunk ID */
 		int32 ChunkId;
 
+		/** PakFilename of placeholder entries (AddKnownChunkIDs, loose chunk discovery). They describe an expected chunk, not a mounted pak. */
+		static constexpr const TCHAR* PlaceholderPakFilename = TEXT("Fake");
+
 		// this constructor is used for chunks that we have not yet possibly seen
 		FMountedPakFileInfo(int32 InChunkId)
-			: PakFilename(TEXT("Fake")),
+			: PakFilename(PlaceholderPakFilename),
 			ChunkId(InChunkId)
 		{
 		}
 
 #if UE_SHADERLIB_SUPPORT_CHUNK_DISCOVERY
 		FMountedPakFileInfo(const FString& InMountPoint, int32 InChunkId)
-			: PakFilename(TEXT("Fake")),
+			: PakFilename(PlaceholderPakFilename),
 			MountPoint(InMountPoint),
 			ChunkId(InChunkId)
 		{
@@ -133,6 +136,12 @@ namespace UE::ShaderLibrary::Private
 			MountPoint(PakFile.PakGetMountPoint()),
 			ChunkId(PakFile.PakGetPakchunkIndex())
 		{
+		}
+
+		/** True for entries that do not stand for a mounted pak, so they never keep a chunk library alive on unmount */
+		bool IsPlaceholder() const
+		{
+			return PakFilename == PlaceholderPakFilename;
 		}
 
 		FString ToString() const
@@ -238,9 +247,14 @@ namespace UE::ShaderLibrary::Private
 			ChunkInfo.ChunkLibraryName = GetShaderLibraryNameForChunk(LogicalName, MountInfo.ChunkId);
 			ChunkInfo.ChunkId = MountInfo.ChunkId;
 
-			// A suffixed pakchunk name (e.g. "iad") means the shader library was staged with the same suffix. ChunkId is seeded with the pak chunk index so named pakchunks parse too.
+			// A suffixed pakchunk name (e.g. "iad") means the IoStore shader library processor staged the container's library with that same suffix.
+			// Libraries loaded from files (pak or loose) are named by chunk id alone, so the suffix never applies there
+			// (e.g. a size-based pak partition pakchunk2_s1 still holds the plain Chunk2 library).
+			// ChunkId is seeded with the pak chunk index so named pakchunks parse too.
 			FString ChunkIdSuffix;
-			if (FShaderLibraryNameInfo::ParsePakChunkId(FPaths::GetBaseFilename(MountInfo.PakFilename), ChunkInfo.ChunkId, ChunkIdSuffix) && !ChunkIdSuffix.IsEmpty())
+			if (IsRunningWithIoStore()
+				&& FShaderLibraryNameInfo::ParsePakChunkId(FPaths::GetBaseFilename(MountInfo.PakFilename), ChunkInfo.ChunkId, ChunkIdSuffix)
+				&& !ChunkIdSuffix.IsEmpty())
 			{
 				ChunkInfo.ChunkLibraryName.Append(ChunkIdSuffix);
 
@@ -276,6 +290,24 @@ namespace UE::ShaderLibrary::Private
 			}
 		}
 
+		/** True if a mounted pak other than MountInfo maps to the same chunk library, e.g. another size-based partition of the same pakchunk. Placeholder entries do not count. */
+		bool IsChunkLibraryMappedByAnotherPak(const FMountedPakFileInfo& MountInfo, const FString& ChunkLibraryName) const
+		{
+			TSet<FMountedPakFileInfo> KnownPakFilesCopy;
+			{
+				FScopeLock KnownPakFilesLocker(&FMountedPakFileInfo::KnownPakFilesAccessLock);
+				KnownPakFilesCopy = FMountedPakFileInfo::KnownPakFiles;
+			}
+			for (const FMountedPakFileInfo& KnownPakFile : KnownPakFilesCopy)
+			{
+				if (!KnownPakFile.IsPlaceholder() && KnownPakFile.ChunkId != INDEX_NONE && !(KnownPakFile == MountInfo) && GetLibraryChunkInfo(KnownPakFile).ChunkLibraryName == ChunkLibraryName)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
 		void OnPakFileUnmounting(const FMountedPakFileInfo& MountInfo, const FString& Directory)
 		{
 			// Same as above; closing by the bare name here would release the monolithic component (e.g. Global)
@@ -285,10 +317,20 @@ namespace UE::ShaderLibrary::Private
 			}
 
 			FShaderLibraryChunkInfo ChunkInfo = GetLibraryChunkInfo(MountInfo);
-			if (HasComponent(ChunkInfo.ChunkLibraryName))
+			if (!HasComponent(ChunkInfo.ChunkLibraryName))
 			{
-				CloseShaderCode(Directory, ChunkInfo.ChunkLibraryName, ChunkInfo.ChunkId);
+				return;
 			}
+
+			// Size-based partitions of one pakchunk (pakchunk2, pakchunk2_s1, ...) share a single chunk library. The unmounting pak is already
+			// out of KnownPakFiles, so keep the component while any other mounted pak still maps to it and close it with the last one.
+			if (IsChunkLibraryMappedByAnotherPak(MountInfo, ChunkInfo.ChunkLibraryName))
+			{
+				UE_LOGF(LogShaderLibrary, Verbose, "Keeping shader library '%ls' open on unmount of '%ls': another mounted pak maps to it", *ChunkInfo.ChunkLibraryName, *MountInfo.PakFilename);
+				return;
+			}
+
+			CloseShaderCode(Directory, ChunkInfo.ChunkLibraryName, ChunkInfo.ChunkId);
 		}
 
 		/** Routes any remaining components through the deferred deleter, since the last reference can be dropped on any thread. */
