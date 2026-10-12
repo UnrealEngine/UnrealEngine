@@ -130,7 +130,10 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "GUI Mode (default):");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  IoStoreDependencyViewer.exe [-Path=<directory>]");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    -Path names a directory to read. -TestCloudDownload uses -DownloadPath when -Path");
-		UE_LOGF(LogIoStoreDependencyViewer, Display, "    is absent; every other mode's path flags are listed in its own section below.");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    is absent, and -TestTocToCSV takes -DownloadPath only. Both reject a relative value and");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    write a whole build. -TestTocToCSV writes to an IoStoreDependencyViewer/TocCsvTest");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    subfolder of the path given and wipes only that; -TestCloudDownload wipes the path");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    itself. Every other mode's path flags are in its own section.");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "Script Mode:");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  IoStoreDependencyViewer.exe -Script=<file.json>");
@@ -327,9 +330,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	// Check for TOC to CSV test mode
 	else if (FParse::Param(FCommandLine::Get(), TEXT("TestTocToCSV")))
 	{
-		TestTocToCSVFromCommandLine();
-		// Note: Test function logs results; assume success if it returns without crashing
-		ExitCode = 0;
+		ExitCode = TestTocToCSVFromCommandLine() ? 0 : 1;
 		bRunGuiMode = false;
 	}
 	// Check for baseline UCAS reading test

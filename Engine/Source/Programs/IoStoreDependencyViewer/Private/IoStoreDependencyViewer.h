@@ -17,7 +17,8 @@ void TestCloudDownload(const FString& DownloadPath);
 void TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, const FString& BuildId, const FString& DownloadPath);
 
 // Test function for exporting TOC assets to CSV
-void TestTocToCSVFromCommandLine();
+/** @return false if a required argument is missing, the download produced no TOCs, or the CSV could not be written. */
+bool TestTocToCSVFromCommandLine();
 
 // Baseline test: Downloads full .utoc + .ucas files and exports asset data to CSV
 bool RunTestBaselineUcas();

@@ -747,7 +747,7 @@ void TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, 
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "=== Test Completed Successfully ===");
 }
 
-void TestTocToCSVFromCommandLine()
+bool TestTocToCSVFromCommandLine()
 {
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "=== TOC to CSV Test ===");
 
@@ -758,26 +758,70 @@ void TestTocToCSVFromCommandLine()
 	if (!FParse::Value(FCommandLine::Get(), TEXT("namespace="), Namespace))
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "Missing required parameter: -namespace=");
-		return;
+		return false;
 	}
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("bucket="), Bucket))
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "Missing required parameter: -bucket=");
-		return;
+		return false;
 	}
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("build-id="), BuildId))
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "Missing required parameter: -build-id=");
-		return;
+		return false;
 	}
 
-	FParse::Value(FCommandLine::Get(), TEXT("max-containers="), MaxContainers);
+	// Rejected rather than clamped: the CSV is built from Min(TocFiles, MaxContainers), so a zero
+	// or negative value produces a CSV describing nothing while the download still runs.
+	if (FParse::Value(FCommandLine::Get(), TEXT("max-containers="), MaxContainers) && MaxContainers < 1)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "-max-containers=%d must be at least 1.", MaxContainers);
+		return false;
+	}
 
-	// Setup paths
-	FString TempDir = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("IoStoreDependencyViewer"), TEXT("TocCsvTest"));
-	IFileManager::Get().MakeDirectory(*TempDir, true);
+	// The download pulls *.ucas as well as *.utoc, because the CSV reports each container's
+	// payload size -- so this writes a whole build (~150 GB), not just TOCs. Without
+	// -DownloadPath it lands in the workspace Intermediate dir on the source drive.
+	//
+	// Absolute only, and checked on the resolved value: a relative value resolves under the
+	// tool's binaries folder rather than the caller's directory.
+	//
+	// FPaths::IsRelative is not sufficient on its own -- it calls "D:foo" rooted, but Windows
+	// resolves that against the current directory on D:, which is the same caller-unexpected
+	// location the guard exists to reject. A drive letter must be followed by a separator.
+	FString DownloadRoot;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DownloadPath="), DownloadRoot))
+	{
+		const bool bDriveRelative = DownloadRoot.Len() >= 2 && DownloadRoot[1] == TEXT(':')
+			&& (DownloadRoot.Len() == 2 || (DownloadRoot[2] != TEXT('\\') && DownloadRoot[2] != TEXT('/')));
+
+		if (DownloadRoot.IsEmpty() || FPaths::IsRelative(DownloadRoot) || bDriveRelative)
+		{
+			UE_LOGF(LogIoStoreDependencyViewer, Error,
+				"-DownloadPath='%ls' must be a full path; a relative one resolves under the tool's binaries folder on the source drive.",
+				*DownloadRoot);
+			return false;
+		}
+	}
+	else
+	{
+		DownloadRoot = FPaths::ProjectIntermediateDir();
+	}
+
+	// -DownloadPath chooses the PARENT, never the directory that gets cleaned. The download below
+	// passes --clean, so cleaning the caller's value directly would make -DownloadPath=D:\ erase
+	// D:\. Appending a leaf this mode owns keeps the invariant the fixed Intermediate path always
+	// had: --clean only ever deletes output this mode wrote.
+	FString TempDir = FPaths::Combine(DownloadRoot, TEXT("IoStoreDependencyViewer"), TEXT("TocCsvTest"));
+
+	if (!IFileManager::Get().MakeDirectory(*TempDir, true) && !IFileManager::Get().DirectoryExists(*TempDir))
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to create download directory: %ls", *TempDir);
+		return false;
+	}
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Download Path: %ls", *TempDir);
 
 	// Download TOC files - get zen.exe and OidcToken.exe paths
 	FString ZenExePath;
@@ -827,8 +871,12 @@ void TestTocToCSVFromCommandLine()
 	FString EscapedProxyUrl2 = IoStoreConfig::EscapeCommandLineArgument(ProxyUrl);
 	FString EscapedOidcExePath2 = IoStoreConfig::EscapeCommandLineArgument(OidcExePath);
 
+	// --clean, as the other two download paths in this file already pass: the TOC count below is a
+	// recursive search of the whole root, so containers left by an earlier run would be counted as
+	// this one's. The root is reused by default and can now be any directory the caller names, and
+	// the count drives the exit code -- without this, a download that wrote nothing passes.
 	FString ZenCommand = FString::Printf(
-		TEXT("builds download --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --wildcard=\"*.utoc;*.ucas\" --host \"%s\" --oidctoken-exe-path \"%s\""),
+		TEXT("builds download --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --wildcard=\"*.utoc;*.ucas\" --clean --host \"%s\" --oidctoken-exe-path \"%s\""),
 		*EscapedNamespace2, *EscapedBucket2, *EscapedBuildId2,
 		*EscapedTempDir, *EscapedProxyUrl2, *EscapedOidcExePath2);
 
@@ -838,7 +886,7 @@ void TestTocToCSVFromCommandLine()
 	if (ZenResult != 0)
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "Download failed");
-		return;
+		return false;
 	}
 
 	// Find TOC files
@@ -846,6 +894,16 @@ void TestTocToCSVFromCommandLine()
 	IFileManager::Get().FindFilesRecursive(TocFiles, *TempDir, TEXT("*.utoc"), true, false);
 
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Found %d TOC files", TocFiles.Num());
+
+	// A CSV of zero containers used to be reported as SUCCESS, so a download that produced
+	// nothing passed. There is no build without containers. The CSV is written from
+	// Min(TocFiles, MaxContainers), so this and the -max-containers >= 1 check above are what
+	// together keep that row count off zero -- neither is sufficient alone.
+	if (TocFiles.Num() == 0)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "No .utoc files were downloaded to %ls", *TempDir);
+		return false;
+	}
 
 	// Create CSV
 	FString CsvContent = TEXT("ContainerName,TocPath,TocSizeBytes,HasUcas,UcasSizeBytes\n");
@@ -885,9 +943,9 @@ void TestTocToCSVFromCommandLine()
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "Containers: %d", ProcessCount);
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "Total TOC: %.2f MB", TotalTocSize / (1024.0 * 1024.0));
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "Total UCAS: %.2f MB", TotalUcasSize / (1024.0 * 1024.0));
+		return true;
 	}
-	else
-	{
-		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to write CSV");
-	}
+
+	UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to write CSV");
+	return false;
 }
