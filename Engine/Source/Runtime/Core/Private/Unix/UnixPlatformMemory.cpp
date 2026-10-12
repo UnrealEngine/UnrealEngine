@@ -915,6 +915,7 @@ FPlatformMemoryStats FUnixPlatformMemory::GetStats()
 		{ "VmSize:", &MemoryStats.UsedVirtual },      // In /proc/self/statm (Field 1)
 		{ "VmHWM:",  &MemoryStats.PeakUsedPhysical },
 		{ "VmRSS:",  &MemoryStats.UsedPhysical },     // In /proc/self/statm (Field 2)
+		{ "VmSwap:", &MemoryStats.VMSwap },
 	};
 	if (ReadProcFields("/proc/self/status", SMapsFields2, UE_ARRAY_COUNT(SMapsFields2)))
 	{

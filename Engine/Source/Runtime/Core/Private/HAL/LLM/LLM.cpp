@@ -2125,6 +2125,9 @@ void FLLMGlobals::TickInnerNoLock()
 	const int64 PlatformProcessMemory = FMath::Max((int64)PlatformStats.UsedPhysical, TrackedTotal);
 
 	PlatformTracker.SetTagAmountInUpdate(FindOrAddTagData(ELLMTag::PlatformMMIO), (int64)PlatformStats.RssFile, false);
+#elif PLATFORM_UNIX
+	// VmRSS excludes swapped-out pages, which LLM still tracks.
+	const int64 PlatformProcessMemory = static_cast<int64>(PlatformStats.UsedPhysical + PlatformStats.VMSwap);
 #else
 	const int64 PlatformProcessMemory = static_cast<int64>(PlatformStats.UsedPhysical);
 #endif

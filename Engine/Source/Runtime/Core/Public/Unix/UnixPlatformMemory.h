@@ -22,7 +22,10 @@ class FString;
  *	Unix implementation of the FGenericPlatformMemoryStats.
  */
 struct FPlatformMemoryStats : public FGenericPlatformMemoryStats
-{};
+{
+	/** Swapped-out anonymous memory of the process, in bytes. Not included in UsedPhysical. */
+	uint64 VMSwap = 0;
+};
 
 /**
  *	Struct for more detailed stats that are slower to gather. Useful when using ForkAndWait().
