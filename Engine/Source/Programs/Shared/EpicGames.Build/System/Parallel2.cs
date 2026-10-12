@@ -42,9 +42,9 @@ namespace UnrealBuildBase
 				return;
 			}
 
-			using ManualResetEventSlim Handle = new(initialState: false, spinCount: 20);
+			using ManualResetEventSlim handle = new(initialState: false, spinCount: 20);
 
-			ForEachContext<TSource> context = new() { Enumerator = source.GetEnumerator(), Handle = Handle };
+			ForEachContext<TSource> context = new() { _enumerator = source.GetEnumerator(), _handle = handle };
 
 			void WorkerLoop()
 			{
@@ -54,33 +54,33 @@ namespace UnrealBuildBase
 				{
 					context.Lock.Enter();
 
-					if (!context.Done)
+					if (!context._done)
 					{
-						if (!context.Enumerator.MoveNext())
+						if (!context._enumerator.MoveNext())
 						{
-							context.Done = true;
+							context._done = true;
 						}
 					}
 
-					context.Finished += finished;
+					context._finished += finished;
 
-					if (context.Done)
+					if (context._done)
 					{
-						context.Exception ??= exception;
+						context._exception ??= exception;
 
-						if (context.Finished == context.Count)
+						if (context._finished == context._count)
 						{
-							++context.Finished; // Just to prevent another Set call
-							context.Handle.Set();
+							++context._finished; // Just to prevent another Set call
+							context._handle.Set();
 						}
 
 						context.Lock.Exit();
 						break;
 					}
 
-					++context.Count;
+					++context._count;
 
-					TSource? c = context.Enumerator.Current;
+					TSource? c = context._enumerator.Current;
 
 					context.Lock.Exit();
 
@@ -125,9 +125,9 @@ namespace UnrealBuildBase
 
 			WorkerLoop();
 
-			context.Handle.Wait();
+			context._handle.Wait();
 
-			context.Exception?.Throw();
+			context._exception?.Throw();
 		}
 
 		/// <summary>
@@ -152,16 +152,16 @@ namespace UnrealBuildBase
 				return;
 			}
 
-			using ManualResetEventSlim Handle = new(initialState: false, spinCount: 20);
+			using ManualResetEventSlim handle = new(initialState: false, spinCount: 20);
 
-			ForContext context = new() { Handle = Handle, Index = from, End = to, Finished = from };
+			ForContext context = new() { _handle = handle, _index = from, _end = to, _finished = from };
 
 			void WorkerLoop()
 			{
 				while (true)
 				{
-					int index = Interlocked.Increment(ref context.Index) - 1;
-					if (index >= context.End)
+					int index = Interlocked.Increment(ref context._index) - 1;
+					if (index >= context._end)
 					{
 						return;
 					}
@@ -172,12 +172,12 @@ namespace UnrealBuildBase
 					}
 					catch (Exception ex)
 					{
-						Interlocked.CompareExchange(ref context.Exception, ExceptionDispatchInfo.Capture(ex), null);
+						Interlocked.CompareExchange(ref context._exception, ExceptionDispatchInfo.Capture(ex), null);
 					}
 
-					if (Interlocked.Increment(ref context.Finished) == context.End)
+					if (Interlocked.Increment(ref context._finished) == context._end)
 					{
-						context.Handle.Set();
+						context._handle.Set();
 						return;
 					}
 				}
@@ -207,29 +207,29 @@ namespace UnrealBuildBase
 
 			WorkerLoop();
 
-			context.Handle.Wait();
+			context._handle.Wait();
 
-			context.Exception?.Throw();
+			context._exception?.Throw();
 		}
 
 		private class ForEachContext<TSource>
 		{
 			internal readonly Lock Lock = new();
-			internal required IEnumerator<TSource> Enumerator;
-			internal required ManualResetEventSlim Handle;
-			internal int Count;
-			internal int Finished;
-			internal bool Done;
-			internal ExceptionDispatchInfo? Exception;
+			internal required IEnumerator<TSource> _enumerator;
+			internal required ManualResetEventSlim _handle;
+			internal int _count;
+			internal int _finished;
+			internal bool _done;
+			internal ExceptionDispatchInfo? _exception;
 		}
 
 		private class ForContext
 		{
-			internal required ManualResetEventSlim Handle;
-			internal int Index;
-			internal int End;
-			internal int Finished;
-			internal ExceptionDispatchInfo? Exception;
+			internal required ManualResetEventSlim _handle;
+			internal int _index;
+			internal int _end;
+			internal int _finished;
+			internal ExceptionDispatchInfo? _exception;
 		}
 
 		public static readonly int MaxHelperCount = Math.Max(Environment.ProcessorCount - 1, 0);

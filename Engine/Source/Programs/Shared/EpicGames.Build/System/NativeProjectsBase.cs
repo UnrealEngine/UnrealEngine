@@ -19,25 +19,25 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Object used for synchronizing access to static fields
 		/// </summary>
-		private static readonly Lock LockObject = new();
+		private static readonly Lock s_lockObject = new();
 
 		/// <summary>
 		/// The native project base directories
 		/// </summary>
-		static HashSet<DirectoryReference>? CachedBaseDirectories;
+		static HashSet<DirectoryReference>? s_cachedBaseDirectories;
 
 		/// <summary>
 		/// Cached list of project files within all the base directories
 		/// </summary>
-		static HashSet<FileReference>? CachedProjectFiles;
+		static HashSet<FileReference>? s_cachedProjectFiles;
 
 		/// <summary>
 		/// Clear our cached properties. Generally only needed if your script has modified local files...
 		/// </summary>
 		public static void ClearCacheBase()
 		{
-			CachedBaseDirectories = null;
-			CachedProjectFiles = null;
+			s_cachedBaseDirectories = null;
+			s_cachedProjectFiles = null;
 		}
 
 		/// <summary>
@@ -45,42 +45,42 @@ namespace UnrealBuildBase
 		/// </summary>
 		public static IEnumerable<DirectoryReference> EnumerateBaseDirectories(ILogger Logger)
 		{
-			if (CachedBaseDirectories == null)
+			if (s_cachedBaseDirectories == null)
 			{
-				lock (LockObject)
+				lock (s_lockObject)
 				{
 #pragma warning disable CA1508 // Avoid dead conditional code - required to check for null again after locking
-					if (CachedBaseDirectories == null)
+					if (s_cachedBaseDirectories == null)
 #pragma warning restore CA1508
 					{
-						HashSet<DirectoryReference> BaseDirs = [];
-						foreach (FileReference RootFile in DirectoryLookupCache.EnumerateFiles(Unreal.RootDirectory))
+						HashSet<DirectoryReference> baseDirs = [];
+						foreach (FileReference rootFile in DirectoryLookupCache.EnumerateFiles(Unreal.RootDirectory))
 						{
-							if (RootFile.HasExtension(".uprojectdirs"))
+							if (rootFile.HasExtension(".uprojectdirs"))
 							{
-								foreach (string Line in File.ReadAllLines(RootFile.FullName))
+								foreach (string line in File.ReadAllLines(rootFile.FullName))
 								{
-									string TrimLine = Line.Trim();
-									if (!TrimLine.StartsWith(';'))
+									string trimLine = line.Trim();
+									if (!trimLine.StartsWith(';'))
 									{
-										DirectoryReference BaseProjectDir = DirectoryReference.Combine(Unreal.RootDirectory, TrimLine);
-										if (BaseProjectDir.IsUnderDirectory(Unreal.RootDirectory))
+										DirectoryReference baseProjectDir = DirectoryReference.Combine(Unreal.RootDirectory, trimLine);
+										if (baseProjectDir.IsUnderDirectory(Unreal.RootDirectory))
 										{
-											BaseDirs.Add(BaseProjectDir);
+											baseDirs.Add(baseProjectDir);
 										}
 										else
 										{
-											Logger.LogWarning("Project search path '{SearchPath}' referenced by '{ProjectDirFile}' is not under '{RootDir}', ignoring.", TrimLine, RootFile, Unreal.RootDirectory);
+											Logger.LogWarning("Project search path '{SearchPath}' referenced by '{ProjectDirFile}' is not under '{RootDir}', ignoring.", trimLine, rootFile, Unreal.RootDirectory);
 										}
 									}
 								}
 							}
 						}
-						CachedBaseDirectories = BaseDirs;
+						s_cachedBaseDirectories = baseDirs;
 					}
 				}
 			}
-			return CachedBaseDirectories;
+			return s_cachedBaseDirectories;
 		}
 
 		/// <summary>
@@ -89,43 +89,43 @@ namespace UnrealBuildBase
 		/// <returns>List of projects</returns>
 		public static IEnumerable<FileReference> EnumerateProjectFiles(ILogger Logger)
 		{
-			if (CachedProjectFiles == null)
+			if (s_cachedProjectFiles == null)
 			{
-				lock (LockObject)
+				lock (s_lockObject)
 				{
 #pragma warning disable CA1508 // Avoid dead conditional code - required to check for null again after locking
-					if (CachedProjectFiles == null)
+					if (s_cachedProjectFiles == null)
 #pragma warning restore CA1508
 					{
-						HashSet<FileReference> ProjectFiles = [];
-						foreach (DirectoryReference BaseDirectory in EnumerateBaseDirectories(Logger))
+						HashSet<FileReference> projectFiles = [];
+						foreach (DirectoryReference baseDirectory in EnumerateBaseDirectories(Logger))
 						{
-							if (DirectoryLookupCache.DirectoryExists(BaseDirectory))
+							if (DirectoryLookupCache.DirectoryExists(baseDirectory))
 							{
-								foreach (DirectoryReference SubDirectory in DirectoryLookupCache.EnumerateDirectories(BaseDirectory))
+								foreach (DirectoryReference subDirectory in DirectoryLookupCache.EnumerateDirectories(baseDirectory))
 								{
 									// Ignore system directories (specifically for Mac, since temporary folders are created here)
-									string DirectoryName = SubDirectory.GetDirectoryName();
-									if (DirectoryName.StartsWith('.'))
+									string directoryName = subDirectory.GetDirectoryName();
+									if (directoryName.StartsWith('.'))
 									{
 										continue;
 									}
 
-									foreach (FileReference File in DirectoryLookupCache.EnumerateFiles(SubDirectory))
+									foreach (FileReference file in DirectoryLookupCache.EnumerateFiles(subDirectory))
 									{
-										if (File.HasExtension(".uproject"))
+										if (file.HasExtension(".uproject"))
 										{
-											ProjectFiles.Add(File);
+											projectFiles.Add(file);
 										}
 									}
 								}
 							}
 						}
-						CachedProjectFiles = ProjectFiles;
+						s_cachedProjectFiles = projectFiles;
 					}
 				}
 			}
-			return CachedProjectFiles;
+			return s_cachedProjectFiles;
 		}
 
 		/// <summary>
@@ -174,12 +174,12 @@ namespace UnrealBuildBase
 				return null;
 			}
 
-			string ProjectName = Path.GetFileNameWithoutExtension(Project);
+			string projectName = Path.GetFileNameWithoutExtension(Project);
 
 			// Search known .uprojects by name, then as relative path, then relative path for Project/Project.uproject
-			return EnumerateProjectFiles(Logger).FirstOrDefault(x => String.Equals(x.GetFileNameWithoutExtension(), ProjectName, StringComparison.OrdinalIgnoreCase)) ??
+			return EnumerateProjectFiles(Logger).FirstOrDefault(x => String.Equals(x.GetFileNameWithoutExtension(), projectName, StringComparison.OrdinalIgnoreCase)) ??
 				FindRelativeFileReference(Project, Logger) ??
-				FindRelativeFileReference(Path.Combine(ProjectName, $"{ProjectName}.uproject"), Logger);
+				FindRelativeFileReference(Path.Combine(projectName, $"{projectName}.uproject"), Logger);
 		}
 
 		/// <summary>
@@ -191,7 +191,7 @@ namespace UnrealBuildBase
 		public static bool IsNativeProject(FileReference ProjectFile, ILogger Logger)
 		{
 			EnumerateProjectFiles(Logger);
-			return CachedProjectFiles!.Contains(ProjectFile);
+			return s_cachedProjectFiles!.Contains(ProjectFile);
 		}
 	}
 }

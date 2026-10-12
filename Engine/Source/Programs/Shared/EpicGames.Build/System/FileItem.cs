@@ -53,27 +53,27 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Whether the file exists.
 		/// </summary>
-		public bool Exists => Update().Attributes != 0;
+		public bool Exists => Update()._attributes != 0;
 
 		/// <summary>
 		/// Size of the file if it exists, otherwise -1
 		/// </summary>
-		public long Length => UpdateCheckPlaceholder("Length").Length;
+		public long Length => UpdateCheckPlaceholder("Length")._length;
 
 		/// <summary>
 		/// The attributes for this file
 		/// </summary>
-		public FileAttributes Attributes => Update().Attributes;
+		public FileAttributes Attributes => Update()._attributes;
 
 		/// <summary>
 		/// The last write time of the file.
 		/// </summary>
-		public DateTime LastWriteTimeUtc => UpdateCheckPlaceholder("LastWriteTimeUtc").LastWriteTimeUtc;
+		public DateTime LastWriteTimeUtc => UpdateCheckPlaceholder("LastWriteTimeUtc")._lastWriteTimeUtc;
 
 		/// <summary>
 		/// The creation time of the file.
 		/// </summary>
-		public DateTime CreationTimeUtc => UpdateCheckPlaceholder("CreationTimeUtc").CreationTimeUtc;
+		public DateTime CreationTimeUtc => UpdateCheckPlaceholder("CreationTimeUtc")._creationTimeUtc;
 
 		/// <summary>
 		/// Determines if the file has the given extension
@@ -104,7 +104,7 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Returns true if file is a placeholder file which can only be used to check if it exists. Length, create/write date are not valid
 		/// </summary>
-		public bool IsPlaceholder => Update().Length == long.MaxValue;
+		public bool IsPlaceholder => Update()._length == long.MaxValue;
 
 		/// <summary>
 		/// Gets a FileItem corresponding to the given path
@@ -135,34 +135,34 @@ namespace UnrealBuildBase
 		{
 			Debug.Assert(Exists);
 
-			int MaxRetryCount = 3;
-			int DeleteTryCount = 0;
-			bool bFileDeletedSuccessfully = false;
+			int maxRetryCount = 3;
+			int deleteTryCount = 0;
+			bool fileDeletedSuccessfully = false;
 			do
 			{
 				// If this isn't the first time through, sleep a little before trying again
-				if (DeleteTryCount > 0)
+				if (deleteTryCount > 0)
 				{
 					Thread.Sleep(1000);
 				}
-				DeleteTryCount++;
+				deleteTryCount++;
 				try
 				{
 					// Delete the destination file if it exists
-					FileInfo DeletedFileInfo = new(AbsolutePath);
-					if (DeletedFileInfo.Exists)
+					FileInfo deletedFileInfo = new(AbsolutePath);
+					if (deletedFileInfo.Exists)
 					{
-						DeletedFileInfo.IsReadOnly = false;
-						DeletedFileInfo.Delete();
+						deletedFileInfo.IsReadOnly = false;
+						deletedFileInfo.Delete();
 					}
 					// Success!
-					bFileDeletedSuccessfully = true;
+					fileDeletedSuccessfully = true;
 				}
-				catch (Exception Ex)
+				catch (Exception ex)
 				{
-					Logger.LogInformation(Ex, "Failed to delete file '{Location}'", Location);
-					Logger.LogInformation("    Exception: {Message}", Ex.Message);
-					if (DeleteTryCount < MaxRetryCount)
+					Logger.LogInformation(ex, "Failed to delete file '{Location}'", Location);
+					Logger.LogInformation("    Exception: {Message}", ex.Message);
+					if (deleteTryCount < maxRetryCount)
 					{
 						Logger.LogInformation("Attempting to retry...");
 					}
@@ -172,7 +172,7 @@ namespace UnrealBuildBase
 					}
 				}
 			}
-			while (!bFileDeletedSuccessfully && (DeleteTryCount < MaxRetryCount));
+			while (!fileDeletedSuccessfully && (deleteTryCount < maxRetryCount));
 		}
 
 		/// <summary>
@@ -188,9 +188,9 @@ namespace UnrealBuildBase
 		/// </summary>
 		public static void ResetCachedInfo(string Path)
 		{
-			if (UniqueSourceFileMap.TryGetValue(new(Path), out FileItem? Result))
+			if (UniqueSourceFileMap.TryGetValue(new(Path), out FileItem? result))
 			{
-				Result.ResetCachedInfo();
+				result.ResetCachedInfo();
 			}
 		}
 
@@ -200,7 +200,7 @@ namespace UnrealBuildBase
 		[SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "The _SLOW suffix warns callers about the cost")]
 		public static void ResetAllCachedInfo_SLOW()
 		{
-			UniqueSourceFileMap.Values.AsParallel().ForAll(Item => Item.ResetCachedInfo());
+			UniqueSourceFileMap.Values.AsParallel().ForAll(item => item.ResetCachedInfo());
 		}
 
 		/// <summary>
@@ -220,15 +220,15 @@ namespace UnrealBuildBase
 		public bool HasInfo => _info != null;
 
 		[SetsRequiredMembers]
-		internal FileItem(FileReference Location, string name, Info? info, DirectoryItem? directory)
+		internal FileItem(FileReference location, string name, Info? info, DirectoryItem? directory)
 		{
-			this.Location = Location;
+			Location = location;
 			Name = name;
 			_info = info;
 
 			_cachedDirectory = directory != null
 				? new(directory)
-				: new(() => DirectoryItem.GetItemByDirectoryReference(Location.Directory));
+				: new(() => DirectoryItem.GetItemByDirectoryReference(location.Directory));
 		}
 
 		private Info Update()
@@ -241,10 +241,10 @@ namespace UnrealBuildBase
 			Info newInfo = new();
 			if (DirectoryEnumerator.TryGetFileFromPath(FullName, out DirectoryEnumerator.Entry entry))
 			{
-				newInfo.Attributes = entry.Attributes;
-				newInfo.Length = entry.Size;
-				newInfo.LastWriteTimeUtc = entry.LastWriteTimeUtc;
-				newInfo.CreationTimeUtc = entry.CreationTimeUtc;
+				newInfo._attributes = entry.Attributes;
+				newInfo._length = entry.Size;
+				newInfo._lastWriteTimeUtc = entry.LastWriteTimeUtc;
+				newInfo._creationTimeUtc = entry.CreationTimeUtc;
 			}
 			_info = newInfo;
 			return newInfo;
@@ -253,7 +253,7 @@ namespace UnrealBuildBase
 		private Info UpdateCheckPlaceholder(string property)
 		{
 			Info info = Update();
-			if (info.Length == long.MaxValue)
+			if (info._length == long.MaxValue)
 			{
 				throw new Exception($"{property} can't be accessed, file {FullName} is placeholder");
 			}
@@ -264,7 +264,7 @@ namespace UnrealBuildBase
 		{
 			if (_info == null || force)
 			{
-				_info = new() { Attributes = entry.Attributes, Length = entry.Size, LastWriteTimeUtc = entry.LastWriteTimeUtc, CreationTimeUtc = entry.CreationTimeUtc };
+				_info = new() { _attributes = entry.Attributes, _length = entry.Size, _lastWriteTimeUtc = entry.LastWriteTimeUtc, _creationTimeUtc = entry.CreationTimeUtc };
 			}
 		}
 
@@ -275,10 +275,10 @@ namespace UnrealBuildBase
 
 		internal class Info
 		{
-			internal FileAttributes Attributes;
-			internal long Length;
-			internal DateTime LastWriteTimeUtc;
-			internal DateTime CreationTimeUtc;
+			internal FileAttributes _attributes;
+			internal long _length;
+			internal DateTime _lastWriteTimeUtc;
+			internal DateTime _creationTimeUtc;
 		}
 
 		Info? _info;
@@ -316,7 +316,7 @@ namespace UnrealBuildBase
 		/// <returns>Instance of the serialized file item</returns>
 		public static FileItem? ReadFileItem(this BinaryArchiveReader Reader)
 		{
-			return Reader.ReadObjectReference(Reader => FileItem.GetItemByFileReference(Reader.ReadFileReference()));
+			return Reader.ReadObjectReference(reader => FileItem.GetItemByFileReference(reader.ReadFileReference()));
 		}
 
 		/// <summary>
@@ -333,17 +333,17 @@ namespace UnrealBuildBase
 		/// Read a file item as a DirectoryItem and name. This is slower than reading it directly, but results in a significantly smaller archive
 		/// where most files are in the same directories.
 		/// </summary>
-		/// <param name="Reader">Archive to read from</param>
+		/// <param name="reader">Archive to read from</param>
 		/// <returns>FileItem read from the archive</returns>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		static FileItem ReadCompactFileItemData(this BinaryArchiveReader Reader)
+		static FileItem ReadCompactFileItemData(this BinaryArchiveReader reader)
 		{
-			DirectoryItem Directory = Reader.ReadDirectoryItem()!;
-			string Name = Reader.ReadString()!;
-			FileReference fileRef = FileReference.Combine(Directory.Location, Name);
-			FileItem FileItem = FileItem.UniqueSourceFileMap.GetOrAdd(fileRef, loc => new FileItem(loc, Name, null, Directory));
-			FileItem.UpdateCachedDirectory(Directory);
-			return FileItem;
+			DirectoryItem directory = reader.ReadDirectoryItem()!;
+			string name = reader.ReadString()!;
+			FileReference fileRef = FileReference.Combine(directory.Location, name);
+			FileItem fileItem = FileItem.UniqueSourceFileMap.GetOrAdd(fileRef, loc => new FileItem(loc, name, null, directory));
+			fileItem.UpdateCachedDirectory(directory);
+			return fileItem;
 		}
 
 		/// <summary>
@@ -366,10 +366,10 @@ namespace UnrealBuildBase
 		public static void WriteCompactFileItem(this BinaryArchiveWriter Writer, FileItem FileItem)
 		{
 			// Use lambda that doesn't require anything to be captured thus eliminating an allocation.
-			Writer.WriteObjectReference<FileItem>(FileItem, (Writer, FileItem) =>
+			Writer.WriteObjectReference<FileItem>(FileItem, (writer, fileItem) =>
 			{
-				Writer.WriteDirectoryItem(FileItem.GetDirectoryItem());
-				Writer.WriteString(FileItem.Name);
+				writer.WriteDirectoryItem(fileItem.GetDirectoryItem());
+				writer.WriteString(fileItem.Name);
 			});
 		}
 	}

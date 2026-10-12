@@ -55,18 +55,18 @@ namespace EpicGames.Core
 			}
 
 			// check if all the SDKs not in groups are valid (All returns true if empty set)
-			bool bAllUngroupedAreValid = sdks
+			bool allUngroupedAreValid = sdks
 				.Where(desc => desc.GroupName == null)
 				.All(desc => desc.Validity == SDKStatus.Valid);
 
 			// for each groupname (ToHashSet removes duplicates), check if at least 1 SDK with that group name is valid
-			bool bAllGroupsHaveOneValid = sdks
+			bool allGroupsHaveOneValid = sdks
 				.Where(desc => desc.GroupName != null)
 				.Select(desc => desc.GroupName)
 				.ToHashSet()
 				.All(groupName => sdks.Any(desc => desc.GroupName == groupName && desc.Validity == SDKStatus.Valid));
 
-			return bAllUngroupedAreValid && bAllGroupsHaveOneValid;
+			return allUngroupedAreValid && allGroupsHaveOneValid;
 		}
 
 		public bool IsAutoSDKValid()

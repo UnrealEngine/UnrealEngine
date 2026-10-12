@@ -33,7 +33,7 @@ namespace UnrealBuildBase
 			return await result.Task;
 		}
 
-		static void RunSingleInstanceThread(Func<Task<ExitCode>> main, TaskCompletionSource<ExitCode> result, bool bWaitForUATMutex, ILogger logger)
+		static void RunSingleInstanceThread(Func<Task<ExitCode>> main, TaskCompletionSource<ExitCode> result, bool waitForUATMutex, ILogger logger)
 		{
 			try
 			{
@@ -43,13 +43,13 @@ namespace UnrealBuildBase
 					?? Unreal.DotnetPath;
 
 				string mutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(entryAssemblyLocation.GetFileNameWithoutExtension(), entryAssemblyLocation);
-				using (Mutex singleInstanceMutex = new(true, mutexName, out bool bCreatedMutex))
+				using (Mutex singleInstanceMutex = new(true, mutexName, out bool createdMutex))
 				{
-					IsSoleInstance = bCreatedMutex;
+					IsSoleInstance = createdMutex;
 
 					if (!IsSoleInstance && allowMultipleInsances == false)
 					{
-						if (bWaitForUATMutex)
+						if (waitForUATMutex)
 						{
 							logger.LogWarning("Another instance of UAT at '{File}' is running, and the -WaitForUATMutex parameter has been used. Waiting for other UAT to finish...", entryAssemblyLocation);
 							int seconds = 0;

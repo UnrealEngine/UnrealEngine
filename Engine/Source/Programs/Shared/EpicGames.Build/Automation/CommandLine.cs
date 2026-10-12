@@ -18,18 +18,18 @@ namespace UnrealBuildBase
 
 		public override string ToString()
 		{
-			string Result = CommandName;
-			Result += "(";
-			for (int Index = 0; Index < Arguments.Count; ++Index)
+			string result = CommandName;
+			result += "(";
+			for (int index = 0; index < Arguments.Count; ++index)
 			{
-				if (Index > 0)
+				if (index > 0)
 				{
-					Result += ", ";
+					result += ", ";
 				}
-				Result += Arguments[Index];
+				result += Arguments[index];
 			}
-			Result += ")";
-			return Result;
+			result += ")";
+			return result;
 		}
 	}
 
@@ -50,7 +50,7 @@ namespace UnrealBuildBase
 			private set;
 		} = new HashSet<string>(IgnoredGlobalParameters, StringComparer.InvariantCultureIgnoreCase);
 
-		readonly HashSet<string> GlobalParameterValues = new(StringComparer.InvariantCultureIgnoreCase);
+		readonly HashSet<string> _globalParameterValues = new(StringComparer.InvariantCultureIgnoreCase);
 
 		public void SetGlobal(string Parameter)
 		{
@@ -64,7 +64,7 @@ namespace UnrealBuildBase
 				throw new Exception($"unknown global parameter {Parameter}");
 			}
 
-			GlobalParameterValues.Add(Parameter);
+			_globalParameterValues.Add(Parameter);
 		}
 
 		public bool TrySetGlobal(string Parameter)
@@ -79,7 +79,7 @@ namespace UnrealBuildBase
 				return false;
 			}
 
-			GlobalParameterValues.Add(Parameter);
+			_globalParameterValues.Add(Parameter);
 			return true;
 		}
 
@@ -95,23 +95,23 @@ namespace UnrealBuildBase
 				throw new Exception($"unknown global parameter {Parameter}");
 			}
 
-			return GlobalParameterValues.Contains(Parameter);
+			return _globalParameterValues.Contains(Parameter);
 		}
 
-		readonly Dictionary<string, object?> UncheckedParameters = new(StringComparer.InvariantCultureIgnoreCase);
+		readonly Dictionary<string, object?> _uncheckedParameters = new(StringComparer.InvariantCultureIgnoreCase);
 		public void SetUnchecked(string Name, object? Value = null)
 		{
-			UncheckedParameters[Name] = Value;
+			_uncheckedParameters[Name] = Value;
 		}
 
 		public bool IsSetUnchecked(string Name)
 		{
-			return UncheckedParameters.ContainsKey(Name);
+			return _uncheckedParameters.ContainsKey(Name);
 		}
 
 		public object? GetValueUnchecked(string Name)
 		{
-			return UncheckedParameters.TryGetValue(Name, out object? Out) ? Out : null;
+			return _uncheckedParameters.TryGetValue(Name, out object? value) ? value : null;
 		}
 
 		public bool IsParameterIgnored(string Parameter)

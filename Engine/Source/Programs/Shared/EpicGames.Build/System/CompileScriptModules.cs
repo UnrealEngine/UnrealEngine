@@ -57,75 +57,75 @@ namespace UnrealBuildBase
 
 		class Hook : CsProjBuildHook
 		{
-			private readonly ILogger Logger;
-			private readonly ConcurrentDictionary<string, DateTime> WriteTimes = [];
-			private readonly ConcurrentDictionary<string, ulong> FileHashes = [];
-			private readonly string BuildRecordDirectory;
-			private Dictionary<FileReference, CsProjBuildRecordEntry> ValidBuildRecords = [];
-			private Dictionary<FileReference, CsProjBuildRecordEntry> ReusableBuildRecords = [];
-			private Dictionary<FileReference, CsProjBuildRecordEntry> InvalidBuildRecords = [];
+			private readonly ILogger _logger;
+			private readonly ConcurrentDictionary<string, DateTime> _writeTimes = [];
+			private readonly ConcurrentDictionary<string, ulong> _fileHashes = [];
+			private readonly string _buildRecordDirectory;
+			private Dictionary<FileReference, CsProjBuildRecordEntry> _validBuildRecords = [];
+			private Dictionary<FileReference, CsProjBuildRecordEntry> _reusableBuildRecords = [];
+			private Dictionary<FileReference, CsProjBuildRecordEntry> _invalidBuildRecords = [];
 
-			public Hook(ILogger InLogger, Rules.RulesFileType InRulesFileType)
+			public Hook(ILogger inLogger, Rules.RulesFileType inRulesFileType)
 			{
-				Logger = InLogger;
-				switch (InRulesFileType)
+				_logger = inLogger;
+				switch (inRulesFileType)
 				{
 					case Rules.RulesFileType.AutomationModule:
-						BuildRecordDirectory = "ScriptModules";
+						_buildRecordDirectory = "ScriptModules";
 						break;
 					case Rules.RulesFileType.UbtPlugin:
-						BuildRecordDirectory = "ScriptModules.UBT";
+						_buildRecordDirectory = "ScriptModules.UBT";
 						break;
 					default:
 						throw new ArgumentException("Unexpected rules file type");
 				}
 			}
 
-			public DateTime GetLastWriteTime(DirectoryReference BasePath, string RelativeFilePath)
+			public DateTime GetLastWriteTime(DirectoryReference basePath, string relativeFilePath)
 			{
-				return GetLastWriteTime(BasePath.FullName, RelativeFilePath);
+				return GetLastWriteTime(basePath.FullName, relativeFilePath);
 			}
 
-			public DateTime GetLastWriteTime(string BasePath, string RelativeFilePath)
+			public DateTime GetLastWriteTime(string basePath, string relativeFilePath)
 			{
-				string NormalizedPath = Path.GetFullPath(RelativeFilePath, BasePath);
-				return WriteTimes.GetOrAdd(NormalizedPath, File.GetLastWriteTime);
+				string normalizedPath = Path.GetFullPath(relativeFilePath, basePath);
+				return _writeTimes.GetOrAdd(normalizedPath, File.GetLastWriteTime);
 			}
 
-			public ulong GetFileHash(string BasePath, string RelativeFilePath)
+			public ulong GetFileHash(string basePath, string relativeFilePath)
 			{
-				string NormalizedPath = Path.GetFullPath(RelativeFilePath, BasePath);
-				return FileHashes.GetOrAdd(NormalizedPath, static x =>
+				string normalizedPath = Path.GetFullPath(relativeFilePath, basePath);
+				return _fileHashes.GetOrAdd(normalizedPath, static x =>
 				{
-					using FileStream Stream = File.OpenRead(x);
-					XxHash3 Hasher = new();
-					Hasher.Append(Stream);
-					return Hasher.GetCurrentHashAsUInt64();
+					using FileStream stream = File.OpenRead(x);
+					XxHash3 hasher = new();
+					hasher.Append(stream);
+					return hasher.GetCurrentHashAsUInt64();
 				});
 			}
 
-			public DirectoryReference GetBuildRecordDirectory(DirectoryReference BasePath)
+			public DirectoryReference GetBuildRecordDirectory(DirectoryReference basePath)
 			{
-				return DirectoryReference.Combine(BasePath, "Intermediate", BuildRecordDirectory);
+				return DirectoryReference.Combine(basePath, "Intermediate", _buildRecordDirectory);
 			}
 
-			public void ValidateRecursively(Dictionary<FileReference, CsProjBuildRecordEntry> BuildRecords, FileReference ProjectPath)
+			public void ValidateRecursively(Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords, FileReference projectPath)
 			{
-				ValidateBuildRecordRecursively(BuildRecords, ProjectPath, this, Logger);
+				ValidateBuildRecordRecursively(buildRecords, projectPath, this, _logger);
 			}
 
-			public void SetValidBuildRecords(IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> Records)
+			public void SetValidBuildRecords(IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> records)
 			{
-				ValidBuildRecords = new(Records.Where(x => x.Value.Status == CsProjBuildRecordStatus.Valid));
-				ReusableBuildRecords = new(Records.Where(x => x.Value.Status == CsProjBuildRecordStatus.InvalidReference));
-				InvalidBuildRecords = new(Records.Where(x => x.Value.Status == CsProjBuildRecordStatus.Invalid));
+				_validBuildRecords = new(records.Where(x => x.Value.Status == CsProjBuildRecordStatus.Valid));
+				_reusableBuildRecords = new(records.Where(x => x.Value.Status == CsProjBuildRecordStatus.InvalidReference));
+				_invalidBuildRecords = new(records.Where(x => x.Value.Status == CsProjBuildRecordStatus.Invalid));
 			}
 
-			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> CsProjBuildHook.ValidBuildRecords => ValidBuildRecords;
+			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> CsProjBuildHook.ValidBuildRecords => _validBuildRecords;
 
-			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> CsProjBuildHook.ReusableBuildRecords => ReusableBuildRecords;
+			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> CsProjBuildHook.ReusableBuildRecords => _reusableBuildRecords;
 
-			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> CsProjBuildHook.InvalidBuildRecords => InvalidBuildRecords;
+			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> CsProjBuildHook.InvalidBuildRecords => _invalidBuildRecords;
 
 			DirectoryReference CsProjBuildHook.EngineDirectory => Unreal.EngineDirectory;
 
@@ -173,79 +173,79 @@ namespace UnrealBuildBase
 			string? ScriptsForProjectFileName, List<string>? AdditionalScriptsFolders, List<string>? AutomationProjectIncludeFilter, bool bForceCompile, bool bNoCompile, bool bUseBuildRecords,
 			out bool bBuildSuccess, ILogger Logger)
 		{
-			HashSet<FileReference> FoundProjects = FindScriptModuleProjects(RulesFileType, ScriptsForProjectFileName, AdditionalScriptsFolders, AutomationProjectIncludeFilter,
-				out List<DirectoryReference> BaseDirectories, Logger);
+			HashSet<FileReference> foundProjects = FindScriptModuleProjects(RulesFileType, ScriptsForProjectFileName, AdditionalScriptsFolders, AutomationProjectIncludeFilter,
+				out List<DirectoryReference> baseDirectories, Logger);
 
-			BuildFlags BuildFlags = BuildFlags.None;
+			BuildFlags buildFlags = BuildFlags.None;
 			if (bForceCompile)
 			{
-				BuildFlags |= BuildFlags.ForceCompile;
+				buildFlags |= BuildFlags.ForceCompile;
 			}
 			if (bNoCompile)
 			{
-				BuildFlags |= BuildFlags.NoCompile;
+				buildFlags |= BuildFlags.NoCompile;
 			}
 			if (bUseBuildRecords)
 			{
-				BuildFlags |= BuildFlags.UseBuildRecords;
+				buildFlags |= BuildFlags.UseBuildRecords;
 			}
 
-			Dictionary<FileReference, CsProjBuildRecordEntry> BuildResults;
+			Dictionary<FileReference, CsProjBuildRecordEntry> buildResults;
 			if (Unreal.IsEngineInstalled())
 			{
 				// Warn if not using build records or force compiling
-				if (BuildFlags.HasFlag(BuildFlags.ForceCompile))
+				if (buildFlags.HasFlag(BuildFlags.ForceCompile))
 				{
 					Logger.LogWarning("ForceCompile not supported if Unreal.IsEngineInstalled() == true");
 				}
-				if (!BuildFlags.HasFlag(BuildFlags.UseBuildRecords))
+				if (!buildFlags.HasFlag(BuildFlags.UseBuildRecords))
 				{
 					Logger.LogWarning("Disabling UseBuildRecords not supported if Unreal.IsEngineInstalled() == true");
 				}
-				BuildFlags EngineBuildFlags = BuildFlags | BuildFlags.UseBuildRecords | BuildFlags.NoCompile | BuildFlags.ErrorOnMissingTarget;
+				BuildFlags engineBuildFlags = buildFlags | BuildFlags.UseBuildRecords | BuildFlags.NoCompile | BuildFlags.ErrorOnMissingTarget;
 
-				bool bEngineBuildSuccess = false;
-				Dictionary<FileReference, CsProjBuildRecordEntry> EngineBuildResults = Build(
+				bool engineBuildSuccess = false;
+				Dictionary<FileReference, CsProjBuildRecordEntry> engineBuildResults = Build(
 					RulesFileType,
-					[.. FoundProjects.Where(x => x.IsUnderDirectory(Unreal.EngineDirectory))],
-					[.. BaseDirectories.Where(x => x.IsUnderDirectory(Unreal.EngineDirectory))],
+					[.. foundProjects.Where(x => x.IsUnderDirectory(Unreal.EngineDirectory))],
+					[.. baseDirectories.Where(x => x.IsUnderDirectory(Unreal.EngineDirectory))],
 					null,
-					EngineBuildFlags,
-					out bEngineBuildSuccess,
+					engineBuildFlags,
+					out engineBuildSuccess,
 					Logger);
 
-				bool bProjectBuildSuccess = false;
-				BuildFlags ProjectBuildFlags = BuildFlags | BuildFlags.UseBuildRecords;
+				bool projectBuildSuccess = false;
+				BuildFlags projectBuildFlags = buildFlags | BuildFlags.UseBuildRecords;
 				// ForceCompile not supported for installed builds
-				if (ProjectBuildFlags.HasFlag(BuildFlags.ForceCompile))
+				if (projectBuildFlags.HasFlag(BuildFlags.ForceCompile))
 				{
-					ProjectBuildFlags &= ~BuildFlags.ForceCompile;
+					projectBuildFlags &= ~BuildFlags.ForceCompile;
 				}
-				Dictionary<FileReference, CsProjBuildRecordEntry> ProjectBuildResults = Build(
+				Dictionary<FileReference, CsProjBuildRecordEntry> projectBuildResults = Build(
 					RulesFileType,
-					[.. FoundProjects.Where(x => !x.IsUnderDirectory(Unreal.EngineDirectory))],
-					BaseDirectories,
+					[.. foundProjects.Where(x => !x.IsUnderDirectory(Unreal.EngineDirectory))],
+					baseDirectories,
 					null,
-					ProjectBuildFlags,
-					out bProjectBuildSuccess,
+					projectBuildFlags,
+					out projectBuildSuccess,
 					Logger);
 
-				bBuildSuccess = bEngineBuildSuccess && bProjectBuildSuccess;
-				BuildResults = new(EngineBuildResults);
-				foreach (KeyValuePair<FileReference, CsProjBuildRecordEntry> Item in ProjectBuildResults)
+				bBuildSuccess = engineBuildSuccess && projectBuildSuccess;
+				buildResults = new(engineBuildResults);
+				foreach (KeyValuePair<FileReference, CsProjBuildRecordEntry> item in projectBuildResults)
 				{
-					if (!BuildResults.ContainsKey(Item.Key))
+					if (!buildResults.ContainsKey(item.Key))
 					{
-						BuildResults.Add(Item.Key, Item.Value);
+						buildResults.Add(item.Key, item.Value);
 					}
 				}
 			}
 			else
 			{
-				BuildResults = Build(RulesFileType, FoundProjects, BaseDirectories, null, BuildFlags, out bBuildSuccess, Logger);
+				buildResults = Build(RulesFileType, foundProjects, baseDirectories, null, buildFlags, out bBuildSuccess, Logger);
 			}
 
-			return GetTargetPaths(BuildResults);
+			return GetTargetPaths(buildResults);
 		}
 
 		/// <summary>
@@ -273,7 +273,7 @@ namespace UnrealBuildBase
 				return false;
 			}
 
-			HashSet<FileReference> FoundProjects = FindScriptModuleProjects(
+			HashSet<FileReference> foundProjects = FindScriptModuleProjects(
 				RulesFileType,
 				ScriptsForProjectFileName,
 				AdditionalScriptsFolders,
@@ -283,44 +283,44 @@ namespace UnrealBuildBase
 
 			// A build record left behind is harmless, since a record whose target has been deleted is invalid, and
 			// the next build deletes it.
-			Logger.LogInformation("Cleaning {Count} script modules and the projects they reference...", FoundProjects.Count);
-			return Clean(FoundProjects, new Hook(Logger, RulesFileType), ProtectedDirectories, Logger);
+			Logger.LogInformation("Cleaning {Count} script modules and the projects they reference...", foundProjects.Count);
+			return Clean(foundProjects, new Hook(Logger, RulesFileType), ProtectedDirectories, Logger);
 		}
 
 		/// <summary>
 		/// Finds the script module projects to build, and the base directories whose Intermediate folders hold their build
 		/// records
 		/// </summary>
-		static HashSet<FileReference> FindScriptModuleProjects(Rules.RulesFileType RulesFileType, string? ScriptsForProjectFileName, List<string>? AdditionalScriptsFolders,
-			List<string>? AutomationProjectIncludeFilter, out List<DirectoryReference> BaseDirectories, ILogger Logger)
+		static HashSet<FileReference> FindScriptModuleProjects(Rules.RulesFileType rulesFileType, string? scriptsForProjectFileName, List<string>? additionalScriptsFolders,
+			List<string>? automationProjectIncludeFilter, out List<DirectoryReference> baseDirectories, ILogger logger)
 		{
-			Stopwatch Timer = Stopwatch.StartNew();
-			List<DirectoryReference> GameDirectories = GetGameDirectories(ScriptsForProjectFileName, Logger);
-			List<DirectoryReference> AdditionalDirectories = GetAdditionalDirectories(AdditionalScriptsFolders);
-			List<DirectoryReference> GameBuildDirectories = GetAdditionalBuildDirectories(GameDirectories);
+			Stopwatch timer = Stopwatch.StartNew();
+			List<DirectoryReference> gameDirectories = GetGameDirectories(scriptsForProjectFileName, logger);
+			List<DirectoryReference> additionalDirectories = GetAdditionalDirectories(additionalScriptsFolders);
+			List<DirectoryReference> gameBuildDirectories = GetAdditionalBuildDirectories(gameDirectories);
 
 			// List of directories used to locate Intermediate/ScriptModules dirs for writing build records
-			BaseDirectories =
+			baseDirectories =
 			[
 				Unreal.EngineDirectory,
-				.. GameDirectories,
-				.. AdditionalDirectories,
+				.. gameDirectories,
+				.. additionalDirectories,
 			];
-			BaseDirectories = [.. BaseDirectories.Distinct()];
-			Logger.LogDebug("Find {Count} directories time: {TimeSeconds:0.00} s", BaseDirectories.Count, Timer.Elapsed.TotalSeconds);
+			baseDirectories = [.. baseDirectories.Distinct()];
+			logger.LogDebug("Find {Count} directories time: {TimeSeconds:0.00} s", baseDirectories.Count, timer.Elapsed.TotalSeconds);
 
-			Timer.Restart();
-			HashSet<FileReference> FoundProjects =
-				[.. Rules.FindAllRulesSourceFiles(RulesFileType,
+			timer.Restart();
+			HashSet<FileReference> foundProjects =
+				[.. Rules.FindAllRulesSourceFiles(rulesFileType,
 				// Project scripts require source engine builds
-				GameFolders: Unreal.IsEngineInstalled() ? GameDirectories : [],
-				ForeignPlugins: null, AdditionalSearchPaths: [.. AdditionalDirectories, .. GameBuildDirectories])];
-			if (AutomationProjectIncludeFilter != null && AutomationProjectIncludeFilter.Count > 0)
+				GameFolders: Unreal.IsEngineInstalled() ? gameDirectories : [],
+				ForeignPlugins: null, AdditionalSearchPaths: [.. additionalDirectories, .. gameBuildDirectories])];
+			if (automationProjectIncludeFilter != null && automationProjectIncludeFilter.Count > 0)
 			{
-				FoundProjects = [.. FoundProjects.Where(x => (AutomationProjectIncludeFilter.Contains(x.GetFileNameWithoutAnyExtensions(), StringComparer.OrdinalIgnoreCase)))];
+				foundProjects = [.. foundProjects.Where(x => (automationProjectIncludeFilter.Contains(x.GetFileNameWithoutAnyExtensions(), StringComparer.OrdinalIgnoreCase)))];
 			}
-			Logger.LogDebug("Find {Count} projects time: {TimeSeconds:0.00} s", FoundProjects.Count, Timer.Elapsed.TotalSeconds);
-			return FoundProjects;
+			logger.LogDebug("Find {Count} projects time: {TimeSeconds:0.00} s", foundProjects.Count, timer.Elapsed.TotalSeconds);
+			return foundProjects;
 		}
 
 		/// <summary>
@@ -333,18 +333,18 @@ namespace UnrealBuildBase
 		/// <returns>True if all of the projects are up to date</returns>
 		public static bool AreScriptModulesUpToDate(Rules.RulesFileType RulesFileType, HashSet<FileReference> FoundProjects, List<DirectoryReference> BaseDirectories, ILogger Logger)
 		{
-			CsProjBuildHook Hook = new Hook(Logger, RulesFileType);
+			CsProjBuildHook hook = new Hook(Logger, RulesFileType);
 
 			// Load existing build records, validating them only if (re)compiling script projects is an option
-			Dictionary<FileReference, CsProjBuildRecordEntry> BuildRecords = LoadExistingBuildRecords(Hook, BaseDirectories, Logger);
-			foreach (FileReference Project in FoundProjects)
+			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords = LoadExistingBuildRecords(hook, BaseDirectories, Logger);
+			foreach (FileReference project in FoundProjects)
 			{
-				ValidateBuildRecordRecursively(BuildRecords, Project, Hook, Logger);
+				ValidateBuildRecordRecursively(buildRecords, project, hook, Logger);
 			}
 
 			// If all found records are valid, we can return their targets directly
-			Dictionary<FileReference, CsProjBuildRecordEntry> ValidBuildRecords = new(BuildRecords.Where(x => x.Value.Status == CsProjBuildRecordStatus.Valid));
-			return FoundProjects.All(x => ValidBuildRecords.ContainsKey(x));
+			Dictionary<FileReference, CsProjBuildRecordEntry> validBuildRecords = new(buildRecords.Where(x => x.Value.Status == CsProjBuildRecordStatus.Valid));
+			return FoundProjects.All(x => validBuildRecords.ContainsKey(x));
 		}
 
 		/// <summary>
@@ -362,10 +362,10 @@ namespace UnrealBuildBase
 			HashSet<FileReference> FoundProjects, IEnumerable<DirectoryReference> BaseDirectories, IReadOnlyDictionary<string, IEnumerable<string>>? CustomGlobalProperties,
 			BuildFlags BuildFlags, out bool bBuildSuccess, ILogger Logger)
 		{
-			CsProjBuildHook Hook = new Hook(Logger, RulesFileType);
+			CsProjBuildHook hook = new Hook(Logger, RulesFileType);
 
 			// Load existing build records, validating them only if (re)compiling script projects is an option
-			Dictionary<FileReference, CsProjBuildRecordEntry> BuildRecords = LoadExistingBuildRecords(Hook, BaseDirectories, Logger);
+			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords = LoadExistingBuildRecords(hook, BaseDirectories, Logger);
 
 			// Only validate the build records if requested
 			if (BuildFlags.HasFlag(BuildFlags.UseBuildRecords))
@@ -373,27 +373,27 @@ namespace UnrealBuildBase
 				if (Unreal.IsEngineInstalled())
 				{
 					// Validate build records only for projects to be compiled
-					foreach (FileReference Project in FoundProjects)
+					foreach (FileReference project in FoundProjects)
 					{
-						ValidateBuildRecordRecursively(BuildRecords, Project, Hook, Logger);
+						ValidateBuildRecordRecursively(buildRecords, project, hook, Logger);
 					}
 				}
 				else
 				{
 					// Validate build records for all existing records
-					foreach (FileReference Project in BuildRecords.Keys)
+					foreach (FileReference project in buildRecords.Keys)
 					{
-						ValidateBuildRecordRecursively(BuildRecords, Project, Hook, Logger);
+						ValidateBuildRecordRecursively(buildRecords, project, hook, Logger);
 					}
 				}
 			}
 			else
 			{
 				// If not using build records, mark all existing records as invalid and force compile
-				foreach (CsProjBuildRecordEntry Record in BuildRecords.Values)
+				foreach (CsProjBuildRecordEntry record in buildRecords.Values)
 				{
-					Record.Status = CsProjBuildRecordStatus.Invalid;
-					Record.InvalidReason = "build record usage is disabled";
+					record.Status = CsProjBuildRecordStatus.Invalid;
+					record.InvalidReason = "build record usage is disabled";
 				}
 				BuildFlags |= BuildFlags.ForceCompile;
 			}
@@ -401,54 +401,54 @@ namespace UnrealBuildBase
 			// If we are not compiling, then test to see if the targets exist
 			if (BuildFlags.HasFlag(BuildFlags.NoCompile))
 			{
-				string FilterExtension = String.Empty;
+				string filterExtension = String.Empty;
 				switch (RulesFileType)
 				{
 					case Rules.RulesFileType.AutomationModule:
-						FilterExtension = ".Automation.json";
+						filterExtension = ".Automation.json";
 						break;
 					case Rules.RulesFileType.UbtPlugin:
-						FilterExtension = ".ubtplugin.json";
+						filterExtension = ".ubtplugin.json";
 						break;
 					default:
 						throw new Exception("Unsupported rules file type");
 				}
-				Dictionary<FileReference, CsProjBuildRecordEntry> OutRecords = new(BuildRecords.Count);
-				foreach (KeyValuePair<FileReference, CsProjBuildRecordEntry> Record in BuildRecords.Where(x => x.Value.BuildRecordFile.HasExtension(FilterExtension)))
+				Dictionary<FileReference, CsProjBuildRecordEntry> outRecords = new(buildRecords.Count);
+				foreach (KeyValuePair<FileReference, CsProjBuildRecordEntry> record in buildRecords.Where(x => x.Value.BuildRecordFile.HasExtension(filterExtension)))
 				{
-					FileReference TargetPath = FileReference.Combine(Record.Key.Directory, Record.Value.BuildRecord.TargetPath!);
+					FileReference targetPath = FileReference.Combine(record.Key.Directory, record.Value.BuildRecord.TargetPath!);
 
-					if (FileReference.Exists(TargetPath))
+					if (FileReference.Exists(targetPath))
 					{
-						OutRecords.Add(Record.Key, Record.Value);
+						outRecords.Add(record.Key, record.Value);
 					}
 					else
 					{
 						if (!BuildFlags.HasFlag(BuildFlags.ErrorOnMissingTarget))
 						{
 							// when -NoCompile is on the command line, try to run with whatever is available
-							Logger.LogWarning("Script module \"{TargetPath}\" not found for record \"{BuildRecordPath}\"", TargetPath, Record.Value.BuildRecordFile);
+							Logger.LogWarning("Script module \"{TargetPath}\" not found for record \"{BuildRecordPath}\"", targetPath, record.Value.BuildRecordFile);
 						}
 						else
 						{
 							// when the engine is installed, expect to find a built target assembly for every record that was found
-							throw new Exception($"Script module \"{TargetPath}\" not found for record \"{Record.Value.BuildRecordFile}\"");
+							throw new Exception($"Script module \"{targetPath}\" not found for record \"{record.Value.BuildRecordFile}\"");
 						}
 					}
 				}
 				bBuildSuccess = true;
-				return OutRecords;
+				return outRecords;
 			}
 			else
 			{
 				// when the engine is not installed, delete any build record .json file that is not valid.
 				// InvalidReference records are kept: their structure is reused and they are rewritten after the build
-				foreach (CsProjBuildRecordEntry Entry in BuildRecords.Values.Where(x => x.Status == CsProjBuildRecordStatus.Invalid))
+				foreach (CsProjBuildRecordEntry entry in buildRecords.Values.Where(x => x.Status == CsProjBuildRecordStatus.Invalid))
 				{
-					if (Entry.BuildRecordFile != null)
+					if (entry.BuildRecordFile != null)
 					{
-						Logger.LogDebug("Deleting invalid build record \"{BuildRecordPath}\": {Reason}", Entry.BuildRecordFile, Entry.InvalidReason ?? "unknown reason");
-						FileReference.Delete(Entry.BuildRecordFile);
+						Logger.LogDebug("Deleting invalid build record \"{BuildRecordPath}\": {Reason}", entry.BuildRecordFile, entry.InvalidReason ?? "unknown reason");
+						FileReference.Delete(entry.BuildRecordFile);
 					}
 				}
 			}
@@ -456,17 +456,17 @@ namespace UnrealBuildBase
 			if (!BuildFlags.HasFlag(BuildFlags.ForceCompile))
 			{
 				// If all found records are valid, we can return their targets directly
-				Dictionary<FileReference, CsProjBuildRecordEntry> ValidBuildRecords = new(BuildRecords.Where(x => x.Value.Status == CsProjBuildRecordStatus.Valid));
-				if (FoundProjects.All(x => ValidBuildRecords.ContainsKey(x)))
+				Dictionary<FileReference, CsProjBuildRecordEntry> validBuildRecords = new(buildRecords.Where(x => x.Value.Status == CsProjBuildRecordStatus.Valid));
+				if (FoundProjects.All(x => validBuildRecords.ContainsKey(x)))
 				{
 					bBuildSuccess = true;
-					return new(ValidBuildRecords.Where(x => FoundProjects.Contains(x.Key)));
+					return new(validBuildRecords.Where(x => FoundProjects.Contains(x.Key)));
 				}
-				Hook.SetValidBuildRecords(BuildRecords);
+				hook.SetValidBuildRecords(buildRecords);
 			}
 
 			// Fall back to the slower approach: use msbuild to load csproj files & build as necessary
-			return Build(FoundProjects, BuildFlags.HasFlag(BuildFlags.ForceCompile), out bBuildSuccess, Hook, BaseDirectories, CustomGlobalProperties, Logger);
+			return Build(FoundProjects, BuildFlags.HasFlag(BuildFlags.ForceCompile), out bBuildSuccess, hook, BaseDirectories, CustomGlobalProperties, Logger);
 		}
 
 		/// <summary>
@@ -475,11 +475,11 @@ namespace UnrealBuildBase
 		/// in the possible Microsoft.Build.Framework load issue later on is this method isn't invoked.
 		/// </summary>
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		static Dictionary<FileReference, CsProjBuildRecordEntry> Build(HashSet<FileReference> FoundProjects,
-			bool bForceCompile, out bool bBuildSuccess, CsProjBuildHook Hook, IEnumerable<DirectoryReference> BaseDirectories,
-			IReadOnlyDictionary<string, IEnumerable<string>>? CustomGlobalProperties, ILogger Logger)
+		static Dictionary<FileReference, CsProjBuildRecordEntry> Build(HashSet<FileReference> foundProjects,
+			bool forceCompile, out bool buildSuccess, CsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories,
+			IReadOnlyDictionary<string, IEnumerable<string>>? customGlobalProperties, ILogger logger)
 		{
-			return CsProjBuilder.Build(FoundProjects, bForceCompile, out bBuildSuccess, Hook, BaseDirectories, CustomGlobalProperties ?? ImmutableDictionary<string, IEnumerable<string>>.Empty, Logger);
+			return CsProjBuilder.Build(foundProjects, forceCompile, out buildSuccess, hook, baseDirectories, customGlobalProperties ?? ImmutableDictionary<string, IEnumerable<string>>.Empty, logger);
 		}
 
 		/// <summary>
@@ -489,207 +489,207 @@ namespace UnrealBuildBase
 		/// </summary>
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		static bool Clean(
-			HashSet<FileReference> FoundProjects,
-			CsProjBuildHook Hook,
-			IEnumerable<DirectoryReference> ProtectedDirectories,
-			ILogger Logger)
+			HashSet<FileReference> foundProjects,
+			CsProjBuildHook hook,
+			IEnumerable<DirectoryReference> protectedDirectories,
+			ILogger logger)
 		{
-			return CsProjCleaner.Clean(FoundProjects, Hook, ImmutableDictionary<string, IEnumerable<string>>.Empty, ProtectedDirectories, Logger);
+			return CsProjCleaner.Clean(foundProjects, hook, ImmutableDictionary<string, IEnumerable<string>>.Empty, protectedDirectories, logger);
 		}
 
 		/// <summary>
 		/// Find and load existing build record .json files from any Intermediate/ScriptModules found in the provided lists
 		/// </summary>
-		/// <param name="Hook">Hook object used to query directory</param>
-		/// <param name="BaseDirectories"></param>
-		/// <param name="Logger"></param>
+		/// <param name="hook">Hook object used to query directory</param>
+		/// <param name="baseDirectories"></param>
+		/// <param name="logger"></param>
 		/// <returns></returns>
-		static Dictionary<FileReference, CsProjBuildRecordEntry> LoadExistingBuildRecords(CsProjBuildHook Hook, IEnumerable<DirectoryReference> BaseDirectories, ILogger Logger)
+		static Dictionary<FileReference, CsProjBuildRecordEntry> LoadExistingBuildRecords(CsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories, ILogger logger)
 		{
-			Dictionary<FileReference, CsProjBuildRecordEntry> LoadedBuildRecords = [];
+			Dictionary<FileReference, CsProjBuildRecordEntry> loadedBuildRecords = [];
 
-			foreach (DirectoryReference Directory in BaseDirectories)
+			foreach (DirectoryReference directory in baseDirectories)
 			{
-				DirectoryReference IntermediateDirectory = Hook.GetBuildRecordDirectory(Directory);
-				if (!DirectoryReference.Exists(IntermediateDirectory))
+				DirectoryReference intermediateDirectory = hook.GetBuildRecordDirectory(directory);
+				if (!DirectoryReference.Exists(intermediateDirectory))
 				{
 					continue;
 				}
 
-				foreach (FileReference JsonFile in DirectoryReference.EnumerateFiles(IntermediateDirectory, "*.json"))
+				foreach (FileReference jsonFile in DirectoryReference.EnumerateFiles(intermediateDirectory, "*.json"))
 				{
-					CsProjBuildRecord? BuildRecord = default;
+					CsProjBuildRecord? buildRecord = default;
 
 					// filesystem errors or json parsing might result in an exception. If that happens, we fall back to the
 					// slower path - if compiling, buildrecord files will be re-generated; other filesystem errors may persist
 					try
 					{
-						BuildRecord = JsonSerializer.Deserialize<CsProjBuildRecord>(FileReference.ReadAllText(JsonFile));
-						Logger.LogTrace("Loaded script module build record {JsonFile}", JsonFile);
+						buildRecord = JsonSerializer.Deserialize<CsProjBuildRecord>(FileReference.ReadAllText(jsonFile));
+						logger.LogTrace("Loaded script module build record {JsonFile}", jsonFile);
 					}
 					catch (Exception ex)
 					{
-						Logger.LogWarning(ex, "[{JsonFile}] Failed to load build record: {Message}", JsonFile, ex.Message);
+						logger.LogWarning(ex, "[{JsonFile}] Failed to load build record: {Message}", jsonFile, ex.Message);
 					}
 
-					if (BuildRecord != null && BuildRecord.ProjectPath != null)
+					if (buildRecord != null && buildRecord.ProjectPath != null)
 					{
-						CsProjBuildRecordEntry Entry = new(
-							new(Path.GetFullPath(BuildRecord.ProjectPath, JsonFile.Directory.FullName)),
-							JsonFile,
-							BuildRecord);
-						LoadedBuildRecords.Add(Entry.ProjectFile, Entry);
+						CsProjBuildRecordEntry entry = new(
+							new(Path.GetFullPath(buildRecord.ProjectPath, jsonFile.Directory.FullName)),
+							jsonFile,
+							buildRecord);
+						loadedBuildRecords.Add(entry.ProjectFile, entry);
 					}
 					else
 					{
 						// Delete the invalid build record
-						Logger.LogWarning("Deleting invalid build record {JsonFile}", JsonFile);
+						logger.LogWarning("Deleting invalid build record {JsonFile}", jsonFile);
 					}
 				}
 			}
 
-			return LoadedBuildRecords;
+			return loadedBuildRecords;
 		}
 
-		private static bool ValidateGlobbedFiles(DirectoryReference ProjectDirectory, List<CsProjBuildRecord.Glob> Globs, HashSet<string> Dependencies, out string ValidationFailureMessage)
+		private static bool ValidateGlobbedFiles(DirectoryReference projectDirectory, List<CsProjBuildRecord.Glob> globs, HashSet<string> dependencies, out string validationFailureMessage)
 		{
-			string[] AllFiles = [.. Directory.EnumerateFiles(ProjectDirectory.FullName, "*", SearchOption.AllDirectories)];
+			string[] allFiles = [.. Directory.EnumerateFiles(projectDirectory.FullName, "*", SearchOption.AllDirectories)];
 
 			// First, evaluate globs
 
 			// Files are grouped by ItemType (e.g. Compile, EmbeddedResource) to ensure that Exclude and
 			// Remove act as expected.
-			Dictionary<string, HashSet<string>> Files = [];
-			foreach (CsProjBuildRecord.Glob Glob in Globs)
+			Dictionary<string, HashSet<string>> files = [];
+			foreach (CsProjBuildRecord.Glob glob in globs)
 			{
-				HashSet<string>? TypedFiles;
-				if (!Files.TryGetValue(Glob.ItemType!, out TypedFiles))
+				HashSet<string>? typedFiles;
+				if (!files.TryGetValue(glob.ItemType!, out typedFiles))
 				{
-					TypedFiles = [];
-					Files.Add(Glob.ItemType!, TypedFiles);
+					typedFiles = [];
+					files.Add(glob.ItemType!, typedFiles);
 				}
 
 				Matcher matcher = new();
-				if (Glob.Include?.Count > 0)
+				if (glob.Include?.Count > 0)
 				{
-					matcher.AddIncludePatterns(Glob.Include);
+					matcher.AddIncludePatterns(glob.Include);
 				}
-				if (Glob.Exclude?.Count > 0)
+				if (glob.Exclude?.Count > 0)
 				{
-					matcher.AddExcludePatterns(Glob.Exclude);
+					matcher.AddExcludePatterns(glob.Exclude);
 				}
 
 				// Not using GetResultsInFullPath, as internally it's super slow
 				// Match returns filenames separated with '/'
 				if (OperatingSystem.IsWindows())
 				{
-					TypedFiles.UnionWith(matcher.Match(ProjectDirectory.FullName, AllFiles).Files.Select(x => x.Path.Replace('/', Path.DirectorySeparatorChar)));
+					typedFiles.UnionWith(matcher.Match(projectDirectory.FullName, allFiles).Files.Select(x => x.Path.Replace('/', Path.DirectorySeparatorChar)));
 				}
 				else
 				{
-					TypedFiles.UnionWith(matcher.Match(ProjectDirectory.FullName, AllFiles).Files.Select(x => x.Path));
+					typedFiles.UnionWith(matcher.Match(projectDirectory.FullName, allFiles).Files.Select(x => x.Path));
 				}
 
-				if (Glob.Remove?.Count > 0)
+				if (glob.Remove?.Count > 0)
 				{
 					// Matcher.Match() doesn't handle inconsistent path separators correctly - which is why globs
 					// are normalized when they are added to CsProjBuildRecord
 					Matcher removeMatcher = new();
-					removeMatcher.AddIncludePatterns(Glob.Remove);
-					TypedFiles.RemoveWhere(F => removeMatcher.Match(F).HasMatches);
+					removeMatcher.AddIncludePatterns(glob.Remove);
+					typedFiles.RemoveWhere(f => removeMatcher.Match(f).HasMatches);
 				}
 			}
 
 			// Then, validation that our evaluation matches what we're comparing against
 
 			// Look for extra files that were found.
-			HashSet<string> newFiles = [.. Files.Values.SelectMany(x => x)];
-			newFiles.ExceptWith(Dependencies);
-			ValidationFailureMessage = newFiles.Count > 0
+			HashSet<string> newFiles = [.. files.Values.SelectMany(x => x)];
+			newFiles.ExceptWith(dependencies);
+			validationFailureMessage = newFiles.Count > 0
 				? $"found {newFiles.Count} additional file(s): {String.Join(", ", newFiles.Order().Take(5))}{(newFiles.Count > 5 ? ", ..." : String.Empty)}"
 				: String.Empty;
 
 			return newFiles.Count == 0;
 		}
 
-		private static bool ValidateBuildRecord(CsProjBuildRecord BuildRecord, DirectoryReference ProjectDirectory, out string ValidationFailureMessage, CsProjBuildHook Hook)
+		private static bool ValidateBuildRecord(CsProjBuildRecord buildRecord, DirectoryReference projectDirectory, out string validationFailureMessage, CsProjBuildHook hook)
 		{
-			if (BuildRecord.Version != CsProjBuildRecord.CurrentVersion)
+			if (buildRecord.Version != CsProjBuildRecord.CurrentVersion)
 			{
-				ValidationFailureMessage =
-					$"version does not match: build record has version {BuildRecord.Version}; current version is {CsProjBuildRecord.CurrentVersion}";
+				validationFailureMessage =
+					$"version does not match: build record has version {buildRecord.Version}; current version is {CsProjBuildRecord.CurrentVersion}";
 				return false;
 			}
 
-			if (BuildRecord.RuntimeVersion != Environment.Version)
+			if (buildRecord.RuntimeVersion != Environment.Version)
 			{
-				ValidationFailureMessage =
-					$"runtime version does not match: build record has version {BuildRecord.RuntimeVersion}; current version is {Environment.Version}";
+				validationFailureMessage =
+					$"runtime version does not match: build record has version {buildRecord.RuntimeVersion}; current version is {Environment.Version}";
 				return false;
 			}
 
-			if (BuildRecord.TargetConfiguration != CsProjBuildRecord.CurrentConfiguration)
+			if (buildRecord.TargetConfiguration != CsProjBuildRecord.CurrentConfiguration)
 			{
-				ValidationFailureMessage =
-					$"recorded target configuration ({BuildRecord.TargetConfiguration}) does not match ({CsProjBuildRecord.CurrentConfiguration})";
+				validationFailureMessage =
+					$"recorded target configuration ({buildRecord.TargetConfiguration}) does not match ({CsProjBuildRecord.CurrentConfiguration})";
 				return false;
 			}
 
-			string TargetRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, BuildRecord.TargetPath!);
-			string NormalizedPath = Path.GetFullPath(BuildRecord.TargetPath!, ProjectDirectory.FullName);
-			if (!File.Exists(NormalizedPath))
+			string targetRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, buildRecord.TargetPath!);
+			string normalizedPath = Path.GetFullPath(buildRecord.TargetPath!, projectDirectory.FullName);
+			if (!File.Exists(normalizedPath))
 			{
-				ValidationFailureMessage = $"{TargetRelativePath} not found";
+				validationFailureMessage = $"{targetRelativePath} not found";
 				return false;
 			}
 
-			DateTime TargetWriteTime = Hook.GetLastWriteTime(ProjectDirectory, BuildRecord.TargetPath!);
-			if (BuildRecord.TargetBuildTime != TargetWriteTime)
+			DateTime targetWriteTime = hook.GetLastWriteTime(projectDirectory, buildRecord.TargetPath!);
+			if (buildRecord.TargetBuildTime != targetWriteTime)
 			{
 				// The target was rewritten; accept it if the content is unchanged (e.g. a re-sync or touch)
-				if (BuildRecord.TargetHash == null)
+				if (buildRecord.TargetHash == null)
 				{
-					ValidationFailureMessage =
-						$"recorded target build time ({BuildRecord.TargetBuildTime}) does not match {TargetRelativePath} ({TargetWriteTime}); no recorded content hash";
+					validationFailureMessage =
+						$"recorded target build time ({buildRecord.TargetBuildTime}) does not match {targetRelativePath} ({targetWriteTime}); no recorded content hash";
 					return false;
 				}
-				if (Hook.GetFileHash(ProjectDirectory.FullName, BuildRecord.TargetPath!) != BuildRecord.TargetHash)
+				if (hook.GetFileHash(projectDirectory.FullName, buildRecord.TargetPath!) != buildRecord.TargetHash)
 				{
-					ValidationFailureMessage =
-						$"recorded target build time ({BuildRecord.TargetBuildTime}) does not match {TargetRelativePath} ({TargetWriteTime}) and the content hash differs";
+					validationFailureMessage =
+						$"recorded target build time ({buildRecord.TargetBuildTime}) does not match {targetRelativePath} ({targetWriteTime}) and the content hash differs";
 					return false;
 				}
 			}
 
-			foreach (string Dependency in BuildRecord.Dependencies)
+			foreach (string dependency in buildRecord.Dependencies)
 			{
-				NormalizedPath = Path.GetFullPath(Dependency, ProjectDirectory.FullName);
-				if (!File.Exists(NormalizedPath))
+				normalizedPath = Path.GetFullPath(dependency, projectDirectory.FullName);
+				if (!File.Exists(normalizedPath))
 				{
-					ValidationFailureMessage = $"{Dependency} not found";
+					validationFailureMessage = $"{dependency} not found";
 					return false;
 				}
 
 				// Compare against the recorded build time, not the current target write time: when the target
 				// was accepted through its content hash above, the current write time can postdate a real
 				// dependency change and would hide it from this check
-				if (Hook.GetLastWriteTime(ProjectDirectory, Dependency) > BuildRecord.TargetBuildTime)
+				if (hook.GetLastWriteTime(projectDirectory, dependency) > buildRecord.TargetBuildTime)
 				{
 					// The dependency was rewritten; accept it if the content is unchanged (e.g. a re-sync or touch)
-					if (!BuildRecord.DependencyHashes.TryGetValue(Dependency, out ulong DependencyHash))
+					if (!buildRecord.DependencyHashes.TryGetValue(dependency, out ulong dependencyHash))
 					{
-						ValidationFailureMessage = $"{Dependency} is newer than {TargetRelativePath}; no recorded content hash";
+						validationFailureMessage = $"{dependency} is newer than {targetRelativePath}; no recorded content hash";
 						return false;
 					}
-					if (Hook.GetFileHash(ProjectDirectory.FullName, Dependency) != DependencyHash)
+					if (hook.GetFileHash(projectDirectory.FullName, dependency) != dependencyHash)
 					{
-						ValidationFailureMessage = $"{Dependency} is newer than {TargetRelativePath} and the content hash differs";
+						validationFailureMessage = $"{dependency} is newer than {targetRelativePath} and the content hash differs";
 						return false;
 					}
 				}
 			}
 
-			if (!ValidateGlobbedFiles(ProjectDirectory, BuildRecord.Globs, BuildRecord.Dependencies, out ValidationFailureMessage))
+			if (!ValidateGlobbedFiles(projectDirectory, buildRecord.Globs, buildRecord.Dependencies, out validationFailureMessage))
 			{
 				return false;
 			}
@@ -698,18 +698,18 @@ namespace UnrealBuildBase
 		}
 
 		static void ValidateBuildRecordRecursively(
-			Dictionary<FileReference, CsProjBuildRecordEntry> BuildRecords,
-			FileReference ProjectPath, CsProjBuildHook Hook, ILogger Logger)
+			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords,
+			FileReference projectPath, CsProjBuildHook hook, ILogger logger)
 		{
 			// Was a build record loaded for this project path? (relevant when considering referenced projects)
-			if (!BuildRecords.TryGetValue(ProjectPath, out CsProjBuildRecordEntry? Entry))
+			if (!buildRecords.TryGetValue(projectPath, out CsProjBuildRecordEntry? entry))
 			{
-				Logger.LogTrace("Found project {ProjectPath} with no existing build record", ProjectPath);
+				logger.LogTrace("Found project {ProjectPath} with no existing build record", projectPath);
 				return;
 			}
 
 			// Ignore if the status is known
-			if (Entry.Status != CsProjBuildRecordStatus.Unknown)
+			if (entry.Status != CsProjBuildRecordStatus.Unknown)
 			{
 				// Project validity has already been determined
 				return;
@@ -718,104 +718,104 @@ namespace UnrealBuildBase
 			// If the engine is installed, and the project being validated is under the engine directory, treat it as valid
 			// so it is not built as a dependency when building an external project.
 			// It is assumed these projects exist and have already been verified.
-			if (Unreal.IsEngineInstalled() && ProjectPath.IsUnderDirectory(Unreal.EngineDirectory))
+			if (Unreal.IsEngineInstalled() && projectPath.IsUnderDirectory(Unreal.EngineDirectory))
 			{
-				Entry.Status = CsProjBuildRecordStatus.Valid;
+				entry.Status = CsProjBuildRecordStatus.Valid;
 				return;
 			}
 
 			// Is this particular build record valid?
-			if (!ValidateBuildRecord(Entry.BuildRecord, ProjectPath.Directory, out string ValidationFailureMessage, Hook))
+			if (!ValidateBuildRecord(entry.BuildRecord, projectPath.Directory, out string validationFailureMessage, hook))
 			{
-				string ProjectRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, ProjectPath.FullName);
-				Logger.LogTrace("[{ProjectRelativePath}] {ValidationFailureMessage}", ProjectRelativePath, ValidationFailureMessage);
-				Entry.Status = CsProjBuildRecordStatus.Invalid;
-				Entry.InvalidReason = ValidationFailureMessage;
+				string projectRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, projectPath.FullName);
+				logger.LogTrace("[{ProjectRelativePath}] {ValidationFailureMessage}", projectRelativePath, validationFailureMessage);
+				entry.Status = CsProjBuildRecordStatus.Invalid;
+				entry.InvalidReason = validationFailureMessage;
 				return;
 			}
 
 			// Are all referenced build records valid?
-			foreach (CsProjBuildRecordRef ReferencedProject in Entry.BuildRecord.ProjectReferencesAndTimes)
+			foreach (CsProjBuildRecordRef referencedProject in entry.BuildRecord.ProjectReferencesAndTimes)
 			{
-				FileReference FullProjectPath = new(Path.GetFullPath(ReferencedProject.ProjectPath, ProjectPath.Directory.FullName));
-				ValidateBuildRecordRecursively(BuildRecords, FullProjectPath, Hook, Logger);
+				FileReference fullProjectPath = new(Path.GetFullPath(referencedProject.ProjectPath, projectPath.Directory.FullName));
+				ValidateBuildRecordRecursively(buildRecords, fullProjectPath, hook, logger);
 
-				if (!BuildRecords.TryGetValue(FullProjectPath, out CsProjBuildRecordEntry? RefEntry))
+				if (!buildRecords.TryGetValue(fullProjectPath, out CsProjBuildRecordEntry? refEntry))
 				{
-					string ProjectRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, ProjectPath.FullName);
-					string DependencyRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, FullProjectPath.FullName);
-					Logger.LogTrace("[{ProjectRelativePath}] Existing output is not valid because dependency {DependencyRelativePath} could not be found", ProjectRelativePath, DependencyRelativePath);
+					string projectRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, projectPath.FullName);
+					string dependencyRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, fullProjectPath.FullName);
+					logger.LogTrace("[{ProjectRelativePath}] Existing output is not valid because dependency {DependencyRelativePath} could not be found", projectRelativePath, dependencyRelativePath);
 					// Plain Invalid rather than InvalidReference: with no record for the reference this project
 					// must go through a full evaluation and build so that a broken reference surfaces as an error
-					Entry.Status = CsProjBuildRecordStatus.Invalid;
-					Entry.InvalidReason = $"dependency {DependencyRelativePath} could not be found";
+					entry.Status = CsProjBuildRecordStatus.Invalid;
+					entry.InvalidReason = $"dependency {dependencyRelativePath} could not be found";
 					return;
 				}
 
-				if (RefEntry.Status != CsProjBuildRecordStatus.Valid)
+				if (refEntry.Status != CsProjBuildRecordStatus.Valid)
 				{
-					string ProjectRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, ProjectPath.FullName);
-					string DependencyRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, FullProjectPath.FullName);
-					Logger.LogTrace("[{ProjectRelativePath}] Existing output is not valid because dependency {DependencyRelativePath} is not valid", ProjectRelativePath, DependencyRelativePath);
-					Entry.Status = CsProjBuildRecordStatus.InvalidReference;
-					Entry.InvalidReason = $"dependency {DependencyRelativePath} is not valid";
+					string projectRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, projectPath.FullName);
+					string dependencyRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, fullProjectPath.FullName);
+					logger.LogTrace("[{ProjectRelativePath}] Existing output is not valid because dependency {DependencyRelativePath} is not valid", projectRelativePath, dependencyRelativePath);
+					entry.Status = CsProjBuildRecordStatus.InvalidReference;
+					entry.InvalidReason = $"dependency {dependencyRelativePath} is not valid";
 					return;
 				}
 
 				// Ensure that the dependency was not built more recently than the project
-				if (ReferencedProject.TargetBuildTime == DateTime.MinValue)
+				if (referencedProject.TargetBuildTime == DateTime.MinValue)
 				{
-					if (Entry.BuildRecord.TargetBuildTime < RefEntry.BuildRecord.TargetBuildTime)
+					if (entry.BuildRecord.TargetBuildTime < refEntry.BuildRecord.TargetBuildTime)
 					{
-						string ProjectRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, ProjectPath.FullName);
-						string DependencyRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, FullProjectPath.FullName);
-						Logger.LogTrace("[{ProjectRelativePath}] Existing output is not valid because dependency {DependencyRelativePath} is newer", ProjectRelativePath, DependencyRelativePath);
-						Entry.Status = CsProjBuildRecordStatus.InvalidReference;
-						Entry.InvalidReason = $"dependency {DependencyRelativePath} is newer";
+						string projectRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, projectPath.FullName);
+						string dependencyRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, fullProjectPath.FullName);
+						logger.LogTrace("[{ProjectRelativePath}] Existing output is not valid because dependency {DependencyRelativePath} is newer", projectRelativePath, dependencyRelativePath);
+						entry.Status = CsProjBuildRecordStatus.InvalidReference;
+						entry.InvalidReason = $"dependency {dependencyRelativePath} is newer";
 						return;
 					}
 				}
 				else
 				{
-					if (ReferencedProject.TargetBuildTime != RefEntry.BuildRecord.TargetBuildTime
-						&& (ReferencedProject.TargetHash == null || ReferencedProject.TargetHash != RefEntry.BuildRecord.TargetHash))
+					if (referencedProject.TargetBuildTime != refEntry.BuildRecord.TargetBuildTime
+						&& (referencedProject.TargetHash == null || referencedProject.TargetHash != refEntry.BuildRecord.TargetHash))
 					{
-						string ProjectRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, ProjectPath.FullName);
-						string DependencyRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, FullProjectPath.FullName);
-						Logger.LogTrace("[{ProjectRelativePath}] Existing dependency output time stamp for {DependencyRelativePath} does not match expected value", ProjectRelativePath, DependencyRelativePath);
-						Entry.Status = CsProjBuildRecordStatus.InvalidReference;
-						Entry.InvalidReason = $"dependency output time stamp for {DependencyRelativePath} does not match expected value";
+						string projectRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, projectPath.FullName);
+						string dependencyRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, fullProjectPath.FullName);
+						logger.LogTrace("[{ProjectRelativePath}] Existing dependency output time stamp for {DependencyRelativePath} does not match expected value", projectRelativePath, dependencyRelativePath);
+						entry.Status = CsProjBuildRecordStatus.InvalidReference;
+						entry.InvalidReason = $"dependency output time stamp for {dependencyRelativePath} does not match expected value";
 						return;
 					}
 				}
 			}
 
-			Entry.Status = CsProjBuildRecordStatus.Valid;
+			entry.Status = CsProjBuildRecordStatus.Valid;
 		}
 
-		static List<DirectoryReference> GetGameDirectories(string? ScriptsForProjectFileName, ILogger Logger)
+		static List<DirectoryReference> GetGameDirectories(string? scriptsForProjectFileName, ILogger logger)
 		{
-			List<DirectoryReference> GameDirectories = [];
+			List<DirectoryReference> gameDirectories = [];
 
-			if (String.IsNullOrEmpty(ScriptsForProjectFileName))
+			if (String.IsNullOrEmpty(scriptsForProjectFileName))
 			{
-				GameDirectories = [.. NativeProjectsBase.EnumerateProjectFiles(Logger).Select(x => x.Directory)];
+				gameDirectories = [.. NativeProjectsBase.EnumerateProjectFiles(logger).Select(x => x.Directory)];
 			}
 			else
 			{
-				DirectoryReference ScriptsDir = new(Path.GetDirectoryName(ScriptsForProjectFileName)!);
-				ScriptsDir = DirectoryReference.FindCorrectCase(ScriptsDir);
-				GameDirectories.Add(ScriptsDir);
+				DirectoryReference scriptsDir = new(Path.GetDirectoryName(scriptsForProjectFileName)!);
+				scriptsDir = DirectoryReference.FindCorrectCase(scriptsDir);
+				gameDirectories.Add(scriptsDir);
 			}
-			return GameDirectories;
+			return gameDirectories;
 		}
 
-		static List<DirectoryReference> GetAdditionalDirectories(List<string>? AdditionalScriptsFolders) =>
-			AdditionalScriptsFolders == null ? [] :
-				[.. AdditionalScriptsFolders.Select(x => DirectoryReference.FindCorrectCase(new DirectoryReference(x)))];
+		static List<DirectoryReference> GetAdditionalDirectories(List<string>? additionalScriptsFolders) =>
+			additionalScriptsFolders == null ? [] :
+				[.. additionalScriptsFolders.Select(x => DirectoryReference.FindCorrectCase(new DirectoryReference(x)))];
 
-		static List<DirectoryReference> GetAdditionalBuildDirectories(List<DirectoryReference> GameDirectories) =>
-			[.. GameDirectories.Select(x => DirectoryReference.Combine(x, "Build")).Where(x => DirectoryReference.Exists(x))];
+		static List<DirectoryReference> GetAdditionalBuildDirectories(List<DirectoryReference> gameDirectories) =>
+			[.. gameDirectories.Select(x => DirectoryReference.Combine(x, "Build")).Where(x => DirectoryReference.Exists(x))];
 	}
 }
 

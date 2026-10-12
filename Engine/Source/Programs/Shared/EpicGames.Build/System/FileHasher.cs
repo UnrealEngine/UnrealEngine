@@ -37,7 +37,7 @@ namespace UnrealBuildBase
 		}
 
 		// Dictionary containing cached digests, to prevent rehashing data if the file is unchanged
-		ConcurrentDictionary<string, CachedDigest> CachedDigests = new();
+		ConcurrentDictionary<string, CachedDigest> _cachedDigests = new();
 
 		/// <summary>
 		/// Saves cached digests to disk.
@@ -46,8 +46,8 @@ namespace UnrealBuildBase
 		public async Task Save(FileReference location)
 		{
 			using FileStream stream = FileReference.Open(location, FileMode.Create);
-			await JsonSerializer.SerializeAsync(stream, new SortedDictionary<string, CachedDigest>(CachedDigests));
-			logger?.LogDebug("Saved {Entries} cached digest entries", CachedDigests.Count);
+			await JsonSerializer.SerializeAsync(stream, new SortedDictionary<string, CachedDigest>(_cachedDigests));
+			logger?.LogDebug("Saved {Entries} cached digest entries", _cachedDigests.Count);
 		}
 
 		/// <summary>
@@ -65,8 +65,8 @@ namespace UnrealBuildBase
 			ConcurrentDictionary<string, CachedDigest>? loadedDigests = await JsonSerializer.DeserializeAsync<ConcurrentDictionary<string, CachedDigest>>(stream);
 			if (loadedDigests != null)
 			{
-				CachedDigests = loadedDigests;
-				logger?.LogDebug("Loaded {Entries} cached digest entries", CachedDigests.Count);
+				_cachedDigests = loadedDigests;
+				logger?.LogDebug("Loaded {Entries} cached digest entries", _cachedDigests.Count);
 			}
 		}
 
@@ -75,10 +75,10 @@ namespace UnrealBuildBase
 		/// </summary>
 		public void PurgeStale()
 		{
-			int count = CachedDigests.Count;
-			IEnumerable<KeyValuePair<string, CachedDigest>> valid = CachedDigests.Where((x) => x.Value.UpToDate(FileItem.GetItemByFileReference(new(x.Key))));
-			CachedDigests = new(valid);
-			logger?.LogDebug("Purged {Entries} stale cached digest entries", count - CachedDigests.Count);
+			int count = _cachedDigests.Count;
+			IEnumerable<KeyValuePair<string, CachedDigest>> valid = _cachedDigests.Where((x) => x.Value.UpToDate(FileItem.GetItemByFileReference(new(x.Key))));
+			_cachedDigests = new(valid);
+			logger?.LogDebug("Purged {Entries} stale cached digest entries", count - _cachedDigests.Count);
 		}
 
 		/// <summary>
@@ -90,12 +90,12 @@ namespace UnrealBuildBase
 		/// <returns>The IoHash digest, or IoHash.Zero if the file doesn't exist.</returns>
 		public async Task<IoHash> GetDigestAsync(FileItem item, CancellationToken cancellationToken = default)
 		{
-			if (CachedDigests.TryGetValue(item.FullName, out CachedDigest CachedHash))
+			if (_cachedDigests.TryGetValue(item.FullName, out CachedDigest cachedHash))
 			{
-				if (CachedHash.UpToDate(item))
+				if (cachedHash.UpToDate(item))
 				{
 					// Hash already calculated
-					return CachedHash.Digest;
+					return cachedHash.Digest;
 				}
 			}
 
@@ -104,8 +104,8 @@ namespace UnrealBuildBase
 				return IoHash.Zero;
 			}
 
-			CachedDigest digest = await ComputeDigest(item, logger, cancellationToken);
-			return CachedDigests.AddOrUpdate(item.FullName, digest, (key, oldValue) => digest).Digest;
+			CachedDigest digest = await ComputeDigestAsync(item, logger, cancellationToken);
+			return _cachedDigests.AddOrUpdate(item.FullName, digest, (key, oldValue) => digest).Digest;
 		}
 
 		/// <summary>
@@ -117,7 +117,7 @@ namespace UnrealBuildBase
 		public void SetDigest(FileItem item, IoHash hash)
 		{
 			CachedDigest digest = new(item, hash);
-			CachedDigests.AddOrUpdate(item.FullName, digest, (key, oldValue) => digest);
+			_cachedDigests.AddOrUpdate(item.FullName, digest, (key, oldValue) => digest);
 		}
 
 		/// <summary>
@@ -132,10 +132,10 @@ namespace UnrealBuildBase
 		public IoHash GetDigest(FileItem item) => GetDigestAsync(item).Result;
 		public IoHash GetDigest(FileReference location) => GetDigestAsync(location).Result;
 
-		static async Task<CachedDigest> ComputeDigest(FileItem item, ILogger? logger, CancellationToken CancellationToken = default)
+		static async Task<CachedDigest> ComputeDigestAsync(FileItem item, ILogger? logger, CancellationToken cancellationToken = default)
 		{
 			using FileStream stream = FileReference.Open(item.Location, FileMode.Open, FileAccess.Read, FileShare.Read);
-			CachedDigest digest = new(item, await IoHash.ComputeAsync(stream, item.Length, CancellationToken));
+			CachedDigest digest = new(item, await IoHash.ComputeAsync(stream, item.Length, cancellationToken));
 			logger?.LogDebug("Computed IoHash {Digest} File {Location} Size {Size} LastWrite {LastWrite}", digest.Digest, item.FullName, item.Length, item.LastWriteTimeUtc);
 			return digest;
 		}

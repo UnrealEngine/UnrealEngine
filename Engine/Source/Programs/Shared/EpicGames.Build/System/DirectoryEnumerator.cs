@@ -260,31 +260,31 @@ namespace UnrealBuildBase
 
 		[DllImport("ntdll.dll", ExactSpelling = true)]
 		private static extern unsafe int NtCreateFile(
-			out IntPtr FileHandle,
-			uint DesiredAccess,
-			ref OBJECT_ATTRIBUTES ObjectAttributes,
-			out IO_STATUS_BLOCK IoStatusBlock,
-			ref long AllocationSize,
-			uint FileAttributes,
-			uint ShareAccess,
-			uint CreateDisposition,
-			uint CreateOptions,
-			IntPtr EaBuffer,
-			uint EaLength);
+			out IntPtr fileHandle,
+			uint desiredAccess,
+			ref OBJECT_ATTRIBUTES objectAttributes,
+			out IO_STATUS_BLOCK ioStatusBlock,
+			ref long allocationSize,
+			uint fileAttributes,
+			uint shareAccess,
+			uint createDisposition,
+			uint createOptions,
+			IntPtr eaBuffer,
+			uint eaLength);
 
 		[DllImport("ntdll.dll", ExactSpelling = true)]
 		private static extern unsafe int NtQueryDirectoryFile(
-			IntPtr FileHandle,
-			IntPtr Event,
-			IntPtr ApcRoutine,
-			IntPtr ApcContext,
-			out IO_STATUS_BLOCK IoStatusBlock,
-			void* FileInformation,
-			uint Length,
-			FILE_INFORMATION_CLASS FileInformationClass,
-			[MarshalAs(UnmanagedType.U1)] bool ReturnSingleEntry,
-			UNICODE_STRING* FileName,
-			[MarshalAs(UnmanagedType.U1)] bool RestartScan);
+			IntPtr fileHandle,
+			IntPtr eventHandle,
+			IntPtr apcRoutine,
+			IntPtr apcContext,
+			out IO_STATUS_BLOCK ioStatusBlock,
+			void* fileInformation,
+			uint length,
+			FILE_INFORMATION_CLASS fileInformationClass,
+			[MarshalAs(UnmanagedType.U1)] bool returnSingleEntry,
+			UNICODE_STRING* fileName,
+			[MarshalAs(UnmanagedType.U1)] bool restartScan);
 
 		[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
 		private static extern bool GetFileAttributesExW(string lpFileName, GET_FILEEX_INFO_LEVELS fInfoLevelId, out WIN32_FILE_ATTRIBUTE_DATA fileData);

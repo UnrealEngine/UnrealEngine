@@ -49,38 +49,38 @@ namespace UnrealBuildBase
 		/// <returns></returns>
 		public static List<FileReference> FindAllRulesSourceFiles(RulesFileType RulesFileType, List<DirectoryReference>? GameFolders, List<FileReference>? ForeignPlugins, List<DirectoryReference>? AdditionalSearchPaths, bool bIncludeEngine = true, bool bIncludeTempTargets = true)
 		{
-			List<DirectoryReference> Folders = [];
+			List<DirectoryReference> folders = [];
 
 			// Add all engine source (including third party source)
 			if (bIncludeEngine)
 			{
-				Folders.AddRange(Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Source"));
+				folders.AddRange(Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Source"));
 			}
 
 			// @todo plugin: Disallow modules from including plugin modules as dependency modules? (except when the module is part of that plugin)
 
 			// Get all the root folders for plugins
-			List<DirectoryReference> RootFolders = [];
+			List<DirectoryReference> rootFolders = [];
 			if (bIncludeEngine)
 			{
-				RootFolders.AddRange(Unreal.GetExtensionDirs(Unreal.EngineDirectory));
+				rootFolders.AddRange(Unreal.GetExtensionDirs(Unreal.EngineDirectory));
 			}
 			if (GameFolders != null)
 			{
-				RootFolders.AddRange(GameFolders.SelectMany(x => Unreal.GetExtensionDirs(x)));
+				rootFolders.AddRange(GameFolders.SelectMany(x => Unreal.GetExtensionDirs(x)));
 			}
 
 			// Find all the plugin source and tests directories
-			Parallel2.ForEach(RootFolders, (RootFolder) =>
+			Parallel2.ForEach(rootFolders, (rootFolder) =>
 			{
-				DirectoryReference PluginsFolder = DirectoryReference.Combine(RootFolder, "Plugins");
-				foreach (FileReference PluginFile in PluginsBase.EnumeratePlugins(PluginsFolder))
+				DirectoryReference pluginsFolder = DirectoryReference.Combine(rootFolder, "Plugins");
+				foreach (FileReference pluginFile in PluginsBase.EnumeratePlugins(pluginsFolder))
 				{
-					lock (Folders)
+					lock (folders)
 					{
-						Folders.Add(DirectoryReference.Combine(PluginFile.Directory, "Source"));
-						Folders.Add(DirectoryReference.Combine(PluginFile.Directory, "Tests"));
-						Folders.Add(DirectoryReference.Combine(PluginFile.Directory, "Build")); // this is to pick up plugin's C# automation projects					
+						folders.Add(DirectoryReference.Combine(pluginFile.Directory, "Source"));
+						folders.Add(DirectoryReference.Combine(pluginFile.Directory, "Tests"));
+						folders.Add(DirectoryReference.Combine(pluginFile.Directory, "Build")); // this is to pick up plugin's C# automation projects					
 					}
 				}
 			});
@@ -88,23 +88,23 @@ namespace UnrealBuildBase
 			// Add all the extra plugin folders
 			if (ForeignPlugins != null)
 			{
-				foreach (FileReference ForeignPlugin in ForeignPlugins)
+				foreach (FileReference foreignPlugin in ForeignPlugins)
 				{
-					Folders.Add(DirectoryReference.Combine(ForeignPlugin.Directory, "Source"));
+					folders.Add(DirectoryReference.Combine(foreignPlugin.Directory, "Source"));
 				}
 			}
 
 			// Add in the game folders to search
 			if (GameFolders != null)
 			{
-				foreach (DirectoryReference GameFolder in GameFolders)
+				foreach (DirectoryReference gameFolder in GameFolders)
 				{
-					Folders.AddRange(Unreal.GetExtensionDirs(GameFolder, "Source"));
+					folders.AddRange(Unreal.GetExtensionDirs(gameFolder, "Source"));
 
 					if (bIncludeTempTargets)
 					{
-						DirectoryReference GameIntermediateSourceFolder = DirectoryReference.Combine(GameFolder, "Intermediate", "Source");
-						Folders.Add(GameIntermediateSourceFolder);
+						DirectoryReference gameIntermediateSourceFolder = DirectoryReference.Combine(gameFolder, "Intermediate", "Source");
+						folders.Add(gameIntermediateSourceFolder);
 					}
 				}
 			}
@@ -112,11 +112,11 @@ namespace UnrealBuildBase
 			// Process the additional search path, if sent in, only for paths that exist
 			if (AdditionalSearchPaths != null)
 			{
-				Folders.AddRange(AdditionalSearchPaths.Where(x => x != null && DirectoryReference.Exists(x)));
+				folders.AddRange(AdditionalSearchPaths.Where(x => x != null && DirectoryReference.Exists(x)));
 			}
 
-			Populate(Folders);
-			List<FileReference> files = Get(Folders, RulesFileType);
+			Populate(folders);
+			List<FileReference> files = Get(folders, RulesFileType);
 			DistinctSortedList(files); // Seems like same path is added multiple times and Get is not removing dups, just sorting
 			return files;
 		}
@@ -128,14 +128,14 @@ namespace UnrealBuildBase
 		public static void InvalidateRulesFileCache(string DirectoryPath)
 		{
 			DirectoryReference dirRef = new(DirectoryPath);
-			lock (Root)
+			lock (s_root)
 			{
 				Directory? dir = FindDirectory(dirRef, false);
 				if (dir != null)
 				{
-					dir.IsScanned = false;
-					dir.Files = null;
-					dir.SubDirectories = null;
+					dir._isScanned = false;
+					dir._files = null;
+					dir._subDirectories = null;
 				}
 			}
 			DirectoryLookupCache.InvalidateCachedDirectory(dirRef);
@@ -151,29 +151,29 @@ namespace UnrealBuildBase
 
 		class Directory
 		{
-			internal Files? Files;
-			internal Dictionary<string, Directory>? SubDirectories;
-			internal bool IsScanned;
+			internal Files? _files;
+			internal Dictionary<string, Directory>? _subDirectories;
+			internal bool _isScanned;
 		}
-		static readonly Directory Root = new();
-		static readonly ReaderWriterLockSlim RootLock = new();
+		static readonly Directory s_root = new();
+		static readonly ReaderWriterLockSlim s_rootLock = new();
 
 		static Directory? FindDirectory(DirectoryReference dirRef, bool createIfNotFound)
 		{
 			string[] parts = dirRef.FullName.Split(Path.DirectorySeparatorChar);
 
-			Directory parentDir = Root;
+			Directory parentDir = s_root;
 			for (int i = 0; i != parts.Length; ++i)
 			{
-				parentDir.SubDirectories ??= new(FileSystemReference.Comparer);
-				if (!parentDir.SubDirectories.TryGetValue(parts[i], out Directory? dir))
+				parentDir._subDirectories ??= new(FileSystemReference.Comparer);
+				if (!parentDir._subDirectories.TryGetValue(parts[i], out Directory? dir))
 				{
 					if (!createIfNotFound)
 					{
 						return null;
 					}
 					dir = new Directory();
-					parentDir.SubDirectories[parts[i]] = dir;
+					parentDir._subDirectories[parts[i]] = dir;
 				}
 				parentDir = dir;
 			}
@@ -187,7 +187,7 @@ namespace UnrealBuildBase
 		/// <param name="dirs">Directories to traverse</param>
 		public static void Populate(IEnumerable<DirectoryReference> dirs)
 		{
-			RootLock.EnterWriteLock();
+			s_rootLock.EnterWriteLock();
 			ParallelQueue? queue = null;
 			try
 			{
@@ -195,12 +195,12 @@ namespace UnrealBuildBase
 				{
 					Directory dir = FindDirectory(dirRef, true)!;
 
-					if (dir.IsScanned)
+					if (dir._isScanned)
 					{
 						continue;
 					}
 
-					dir.IsScanned = true;
+					dir._isScanned = true;
 					queue ??= new();
 
 					queue.Enqueue(() =>
@@ -218,7 +218,7 @@ namespace UnrealBuildBase
 			finally
 			{
 				queue?.Dispose();
-				RootLock.ExitWriteLock();
+				s_rootLock.ExitWriteLock();
 			}
 		}
 
@@ -230,7 +230,7 @@ namespace UnrealBuildBase
 		/// <returns></returns>
 		public static List<FileReference> Get(IEnumerable<DirectoryReference> dirs, RulesFileType type)
 		{
-			RootLock.EnterReadLock();
+			s_rootLock.EnterReadLock();
 			try
 			{
 				List<FileReference> files = [];
@@ -242,7 +242,7 @@ namespace UnrealBuildBase
 						GetRecursively(files, dir, type);
 					}
 				}
-				files.Sort(static (A, B) => A.CompareTo(B));
+				files.Sort(static (a, b) => a.CompareTo(b));
 				return files;
 			}
 			catch (Exception)
@@ -251,7 +251,7 @@ namespace UnrealBuildBase
 			}
 			finally
 			{
-				RootLock.ExitReadLock();
+				s_rootLock.ExitReadLock();
 			}
 		}
 
@@ -283,32 +283,32 @@ namespace UnrealBuildBase
 
 		private static void GetRecursively(List<FileReference> outFiles, Directory dir, RulesFileType type)
 		{
-			if (dir.Files != null)
+			if (dir._files != null)
 			{
 				if (type == RulesFileType.Module)
 				{
-					outFiles.AddRange(dir.Files.ModuleRules);
+					outFiles.AddRange(dir._files.ModuleRules);
 				}
 				else if (type == RulesFileType.Target)
 				{
-					outFiles.AddRange(dir.Files.TargetRules);
+					outFiles.AddRange(dir._files.TargetRules);
 				}
 				else if (type == RulesFileType.AutomationModule)
 				{
-					outFiles.AddRange(dir.Files.AutomationModules);
+					outFiles.AddRange(dir._files.AutomationModules);
 				}
 				else if (type == RulesFileType.UbtPlugin)
 				{
-					outFiles.AddRange(dir.Files.UbtPlugins);
+					outFiles.AddRange(dir._files.UbtPlugins);
 				}
 				else
 				{
 					throw new Exception($"Unhandled rules type: {type}");
 				}
 			}
-			if (dir.SubDirectories != null)
+			if (dir._subDirectories != null)
 			{
-				foreach (KeyValuePair<string, Directory> kv in dir.SubDirectories)
+				foreach (KeyValuePair<string, Directory> kv in dir._subDirectories)
 				{
 					GetRecursively(outFiles, kv.Value, type);
 				}
@@ -317,59 +317,59 @@ namespace UnrealBuildBase
 
 		private static void PopulateRecursively(DirectoryItem dirItem, Directory dir, ParallelQueue queue)
 		{
-			bool bSearchSubFolders = true;
-			bool bIsPlugin = false;
-			bool bIsCsProj = false;
+			bool searchSubFolders = true;
+			bool isPlugin = false;
+			bool isCsProj = false;
 
-			foreach (FileItem File in dirItem.EnumerateFiles())
+			foreach (FileItem file in dirItem.EnumerateFiles())
 			{
-				if (File.HasExtension(".build.cs"))
+				if (file.HasExtension(".build.cs"))
 				{
-					dir.Files ??= new();
-					dir.Files.ModuleRules.Add(File.Location);
-					bSearchSubFolders = false;
+					dir._files ??= new();
+					dir._files.ModuleRules.Add(file.Location);
+					searchSubFolders = false;
 				}
-				else if (File.HasExtension(".target.cs"))
+				else if (file.HasExtension(".target.cs"))
 				{
-					dir.Files ??= new();
-					dir.Files.TargetRules.Add(File.Location);
+					dir._files ??= new();
+					dir._files.TargetRules.Add(file.Location);
 				}
 				// UnrealEngine.CSharp.targets recognises plugin projects by these two suffixes as well, in IsUnrealPluginProject
 				// and IsUnrealUbtPluginProject; keep them in sync
-				else if (File.HasExtension(".automation.csproj"))
+				else if (file.HasExtension(".automation.csproj"))
 				{
-					dir.Files ??= new();
-					dir.Files.AutomationModules.Add(File.Location);
-					bSearchSubFolders = false;
+					dir._files ??= new();
+					dir._files.AutomationModules.Add(file.Location);
+					searchSubFolders = false;
 				}
-				else if (File.HasExtension(".ubtplugin.csproj"))
+				else if (file.HasExtension(".ubtplugin.csproj"))
 				{
-					dir.Files ??= new();
-					dir.Files.UbtPlugins.Add(File.Location);
-					bSearchSubFolders = false;
+					dir._files ??= new();
+					dir._files.UbtPlugins.Add(file.Location);
+					searchSubFolders = false;
 				}
-				else if (File.HasExtension(".uplugin"))
+				else if (file.HasExtension(".uplugin"))
 				{
-					bIsPlugin = true;
-					bSearchSubFolders = false;
+					isPlugin = true;
+					searchSubFolders = false;
 				}
-				else if (File.HasExtension(".csproj"))
+				else if (file.HasExtension(".csproj"))
 				{
-					bIsCsProj = true;
+					isCsProj = true;
 				}
-				else if (File.Name == ".ubtignore")
+				else if (file.Name == ".ubtignore")
 				{
-					bSearchSubFolders = false;
+					searchSubFolders = false;
 				}
 			}
 
-			bool checkExisting = dir.SubDirectories != null;
+			bool checkExisting = dir._subDirectories != null;
 
 			void QueueSubDir(DirectoryItem subDirItem)
 			{
-				if (checkExisting && dir.SubDirectories!.TryGetValue(subDirItem.Name, out Directory? subDir))
+				if (checkExisting && dir._subDirectories!.TryGetValue(subDirItem.Name, out Directory? subDir))
 				{
-					if (subDir.IsScanned)
+					if (subDir._isScanned)
 					{
 						return;
 					}
@@ -377,15 +377,15 @@ namespace UnrealBuildBase
 				else
 				{
 					subDir = new();
-					dir.SubDirectories ??= new(FileSystemReference.Comparer);
-					dir.SubDirectories.Add(subDirItem.Name, subDir);
+					dir._subDirectories ??= new(FileSystemReference.Comparer);
+					dir._subDirectories.Add(subDirItem.Name, subDir);
 				}
-				subDir.IsScanned = true;
+				subDir._isScanned = true;
 
 				queue.Enqueue(() => PopulateRecursively(subDirItem, subDir, queue));
 			}
 
-			if (bIsPlugin)
+			if (isPlugin)
 			{
 				if (dirItem.TryGetDirectory("Source", out DirectoryItem? sourceDirItem))
 				{
@@ -398,14 +398,14 @@ namespace UnrealBuildBase
 			}
 
 			// If we didn't find anything to stop the search, search all the subdirectories too
-			if (!bSearchSubFolders)
+			if (!searchSubFolders)
 			{
 				return;
 			}
 
 			foreach (DirectoryItem subDirectory in dirItem.EnumerateDirectories())
 			{
-				if (bIsCsProj)
+				if (isCsProj)
 				{
 					if (subDirectory.Name == "bin" || subDirectory.Name == "obj") // Intermediate files.. we don't want to enter here
 					{

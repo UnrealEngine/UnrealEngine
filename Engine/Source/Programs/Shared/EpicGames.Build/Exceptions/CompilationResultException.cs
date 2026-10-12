@@ -16,7 +16,7 @@ namespace UnrealBuildBase
 		/// </summary>
 		public CompilationResult Result { get; }
 
-		readonly bool HasMessage = true;
+		readonly bool _hasMessage = true;
 
 		/// <summary>
 		/// Constructor
@@ -25,7 +25,7 @@ namespace UnrealBuildBase
 		public CompilationResultException(CompilationResult Result)
 			: base(LogEvent.Create(LogLevel.Error, "{CompilationResult}", Result))
 		{
-			HasMessage = false;
+			_hasMessage = false;
 			this.Result = Result;
 		}
 
@@ -107,7 +107,7 @@ namespace UnrealBuildBase
 		/// <inheritdoc/>
 		public override void LogException(ILogger Logger)
 		{
-			if (HasMessage)
+			if (_hasMessage)
 			{
 				Logger.Log(Event.Level, Event.Id, Event, this, (s, e) => s.ToString());
 			}

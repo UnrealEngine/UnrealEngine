@@ -143,11 +143,11 @@ public sealed record class DotnetProjectInfo : IDotnetProjectInfo
 		using ProjectCollection projectCollection = new();
 
 		// See Gauntlet.Automation.cs for context.
-		const string includeGauntletPluginsKey = "EpicGamesIncludeGauntletPlugins";
+		const string IncludeGauntletPluginsKey = "EpicGamesIncludeGauntletPlugins";
 		Dictionary<string, string> globalPropertiesWithDefaults = new(globalProperties);
-		if (!globalProperties.ContainsKey(includeGauntletPluginsKey))
+		if (!globalProperties.ContainsKey(IncludeGauntletPluginsKey))
 		{
-			globalPropertiesWithDefaults[includeGauntletPluginsKey] = "false";
+			globalPropertiesWithDefaults[IncludeGauntletPluginsKey] = "false";
 		}
 
 		ProjectOptions projectOptions = new()

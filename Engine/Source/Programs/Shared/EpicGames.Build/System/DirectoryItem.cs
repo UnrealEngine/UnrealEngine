@@ -44,17 +44,17 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Whether the directory exists or not
 		/// </summary>
-		public bool Exists => Update().Exists;
+		public bool Exists => Update()._exists;
 
 		/// <summary>
 		/// The last write time of the file.
 		/// </summary>
-		public DateTime LastWriteTimeUtc => Update().LastWriteTimeUtc;
+		public DateTime LastWriteTimeUtc => Update()._lastWriteTimeUtc;
 
 		/// <summary>
 		/// The creation time of the file.
 		/// </summary>
-		public DateTime CreationTimeUtc => Update().CreationTimeUtc;
+		public DateTime CreationTimeUtc => Update()._creationTimeUtc;
 
 		/// <summary>
 		/// Gets the parent directory item
@@ -87,7 +87,7 @@ namespace UnrealBuildBase
 		/// <param name="Location">Path to the directory</param>
 		/// <returns>The directory item for this location</returns>
 		public static DirectoryItem GetItemByDirectoryReference(DirectoryReference Location)
-			=> LocationToItem.GetOrAdd(Location, static loc => new DirectoryItem(loc, loc.GetDirectoryName(), null));
+			=> s_locationToItem.GetOrAdd(Location, static loc => new DirectoryItem(loc, loc.GetDirectoryName(), null));
 
 		/// <summary>
 		/// Finds or creates a directory item from a DirectoryInfo object
@@ -106,13 +106,13 @@ namespace UnrealBuildBase
 			if (_cache.IsValueCreated)
 			{
 				(Dictionary<string, DirectoryItem> dirs, Dictionary<string, FileItem> files) = _cache.Value;
-				foreach (DirectoryItem SubDirectory in dirs.Values)
+				foreach (DirectoryItem subDirectory in dirs.Values)
 				{
-					SubDirectory.ResetCachedInfo();
+					subDirectory.ResetCachedInfo();
 				}
-				foreach (FileItem File in files.Values)
+				foreach (FileItem file in files.Values)
 				{
-					File.ResetCachedInfo();
+					file.ResetCachedInfo();
 				}
 				_cache = new(Scan);
 			}
@@ -164,9 +164,9 @@ namespace UnrealBuildBase
 		/// </summary>
 		public static void ResetCachedInfo(string Path)
 		{
-			if (LocationToItem.TryGetValue(new DirectoryReference(Path), out DirectoryItem? Result))
+			if (s_locationToItem.TryGetValue(new DirectoryReference(Path), out DirectoryItem? result))
 			{
-				Result.ResetCachedInfo();
+				result.ResetCachedInfo();
 			}
 		}
 
@@ -176,10 +176,10 @@ namespace UnrealBuildBase
 		[SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "The _SLOW suffix warns callers about the cost")]
 		public static void ResetAllCachedInfo_SLOW()
 		{
-			LocationToItem.Values.AsParallel().ForAll(Item =>
+			s_locationToItem.Values.AsParallel().ForAll(item =>
 			{
-				Item._info = null;
-				Item._cache = new(Item.Scan);
+				item._info = null;
+				item._cache = new(item.Scan);
 			});
 			FileItem.ResetAllCachedInfo_SLOW();
 		}
@@ -250,9 +250,9 @@ namespace UnrealBuildBase
 			Info newInfo = new();
 			if (DirectoryEnumerator.TryGetDirectoryFromPath(FullName, out DirectoryEnumerator.Entry entry))
 			{
-				newInfo.Exists = true;
-				newInfo.LastWriteTimeUtc = entry.LastWriteTimeUtc;
-				newInfo.CreationTimeUtc = entry.CreationTimeUtc;
+				newInfo._exists = true;
+				newInfo._lastWriteTimeUtc = entry.LastWriteTimeUtc;
+				newInfo._creationTimeUtc = entry.CreationTimeUtc;
 			}
 			_info = newInfo;
 			return newInfo;
@@ -262,7 +262,7 @@ namespace UnrealBuildBase
 		{
 			if (_info == null || force)
 			{
-				_info = new() { Exists = entry.Attributes != FileAttributes.None, LastWriteTimeUtc = entry.LastWriteTimeUtc, CreationTimeUtc = entry.CreationTimeUtc };
+				_info = new() { _exists = entry.Attributes != FileAttributes.None, _lastWriteTimeUtc = entry.LastWriteTimeUtc, _creationTimeUtc = entry.CreationTimeUtc };
 			}
 		}
 
@@ -272,7 +272,7 @@ namespace UnrealBuildBase
 		/// <returns></returns>
 		(Dictionary<string, DirectoryItem>, Dictionary<string, FileItem>) Scan()
 		{
-			if (_info != null && !_info.Exists)
+			if (_info != null && !_info._exists)
 			{
 				return (new(FileSystemReference.Comparer), new(FileSystemReference.Comparer));
 			}
@@ -283,7 +283,7 @@ namespace UnrealBuildBase
 
 				if (entries == null)
 				{
-					_info = new Info() { Exists = false };
+					_info = new Info() { _exists = false };
 					return (new(FileSystemReference.Comparer), new(FileSystemReference.Comparer));
 				}
 				int dirCount = 0;
@@ -302,9 +302,9 @@ namespace UnrealBuildBase
 				{
 					if ((entry.Attributes & FileAttributes.Directory) != 0)
 					{
-						Info info = new() { Exists = true, LastWriteTimeUtc = entry.LastWriteTimeUtc, CreationTimeUtc = entry.CreationTimeUtc };
+						Info info = new() { _exists = true, _lastWriteTimeUtc = entry.LastWriteTimeUtc, _creationTimeUtc = entry.CreationTimeUtc };
 						DirectoryReference loc = DirectoryReference.Combine(Location, entry.Name);
-						DirectoryItem dir = LocationToItem.GetOrAdd(loc, loc => new DirectoryItem(loc, entry.Name, info));
+						DirectoryItem dir = s_locationToItem.GetOrAdd(loc, loc => new DirectoryItem(loc, entry.Name, info));
 
 						// There are folders in linux sdk that has files with same name but different casing.
 						// Ideally FileReference.Comparer should be case sensitive on linux/mac but I don't dare changing that right now
@@ -313,7 +313,7 @@ namespace UnrealBuildBase
 					else
 					{
 						FileReference loc = FileReference.Combine(Location, entry.Name);
-						FileItem file = FileItem.UniqueSourceFileMap.GetOrAdd(loc, loc => new FileItem(loc, entry.Name, new() { Attributes = entry.Attributes, Length = entry.Size, LastWriteTimeUtc = entry.LastWriteTimeUtc, CreationTimeUtc = entry.CreationTimeUtc }, this));
+						FileItem file = FileItem.UniqueSourceFileMap.GetOrAdd(loc, loc => new FileItem(loc, entry.Name, new() { _attributes = entry.Attributes, _length = entry.Size, _lastWriteTimeUtc = entry.LastWriteTimeUtc, _creationTimeUtc = entry.CreationTimeUtc }, this));
 						file.Update(entry, false);
 
 						// There are folders in linux sdk that has files with same name but different casing.
@@ -397,30 +397,30 @@ namespace UnrealBuildBase
 		/// </summary>
 		public static void WriteDebugFileWithAllEnumeratedFiles(string OutFile)
 		{
-			SortedSet<string> AllFiles = [];
-			foreach (DirectoryItem Item in LocationToItem.Values)
+			SortedSet<string> allFiles = [];
+			foreach (DirectoryItem item in s_locationToItem.Values)
 			{
-				if (Item.Files != null)
+				if (item.Files != null)
 				{
-					foreach (FileItem File in Item.EnumerateFiles())
+					foreach (FileItem file in item.EnumerateFiles())
 					{
-						AllFiles.Add(File.FullName);
+						allFiles.Add(file.FullName);
 					}
 				}
 			}
-			File.WriteAllLines(OutFile, AllFiles);
+			File.WriteAllLines(OutFile, allFiles);
 		}
 
 		class Info
 		{
-			internal bool Exists;
-			internal DateTime LastWriteTimeUtc;
-			internal DateTime CreationTimeUtc;
+			internal bool _exists;
+			internal DateTime _lastWriteTimeUtc;
+			internal DateTime _creationTimeUtc;
 		}
 
 		Info? _info;
 		Lazy<(Dictionary<string, DirectoryItem>, Dictionary<string, FileItem>)> _cache;
-		static readonly ConcurrentDictionary<DirectoryReference, DirectoryItem> LocationToItem = [];
+		static readonly ConcurrentDictionary<DirectoryReference, DirectoryItem> s_locationToItem = [];
 
 		class SortByPathComparer : IComparer<DirectoryItem?>
 		{
@@ -456,7 +456,7 @@ namespace UnrealBuildBase
 		public static DirectoryItem? ReadDirectoryItem(this BinaryArchiveReader Reader)
 		{
 			// Use lambda that doesn't require anything to be captured thus eliminating an allocation.
-			return Reader.ReadObjectReference(Reader => DirectoryItem.GetItemByDirectoryReference(Reader.ReadDirectoryReferenceNotNull()));
+			return Reader.ReadObjectReference(reader => DirectoryItem.GetItemByDirectoryReference(reader.ReadDirectoryReferenceNotNull()));
 		}
 
 		/// <summary>
@@ -467,7 +467,7 @@ namespace UnrealBuildBase
 		public static void WriteDirectoryItem(this BinaryArchiveWriter Writer, DirectoryItem DirectoryItem)
 		{
 			// Use lambda that doesn't require anything to be captured thus eliminating an allocation.
-			Writer.WriteObjectReference(DirectoryItem, (Writer, DirectoryItem) => Writer.WriteDirectoryReference(DirectoryItem.Location));
+			Writer.WriteObjectReference(DirectoryItem, (writer, directoryItem) => writer.WriteDirectoryReference(directoryItem.Location));
 		}
 
 		/// <summary>
@@ -477,8 +477,8 @@ namespace UnrealBuildBase
 		/// <param name="Directory">The item to write</param>
 		public static void WriteCompactDirectoryReference(this BinaryArchiveWriter Writer, DirectoryReference Directory)
 		{
-			DirectoryItem Item = DirectoryItem.GetItemByDirectoryReference(Directory);
-			Writer.WriteDirectoryItem(Item);
+			DirectoryItem item = DirectoryItem.GetItemByDirectoryReference(Directory);
+			Writer.WriteDirectoryItem(item);
 		}
 
 		/// <summary>
