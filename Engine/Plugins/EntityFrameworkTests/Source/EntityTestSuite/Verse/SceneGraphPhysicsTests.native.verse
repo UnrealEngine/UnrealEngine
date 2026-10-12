@@ -1134,11 +1134,11 @@ TestPhysicsHook<epic_internal> := module:
                     hit_history_type.Collision => "Collision"
                     hit_history_type.CollisionExited => "CollisionExited"
                     _ => "Unknown"
-                # Read through SourceMeshHit/TargetMeshHit
-                SourceComponent:string = if (C := Hit.Hit.SourceMeshHit.GetMeshComponent[]) then ToDiagnostic(C).String else "<no mesh_component>"
-                SourceMeshPart:string = if (C := Hit.Hit.SourceMeshHit.GetMeshPart[]) then ToDiagnostic(C).String else "<no mesh_part>"
-                TargetComponent:string = if (C := Hit.Hit.TargetMeshHit.GetMeshComponent[]) then ToDiagnostic(C).String else "<no mesh_component>"
-                TargetMeshPart:string = if (C := Hit.Hit.TargetMeshHit.GetMeshPart[]) then ToDiagnostic(C).String else "<no mesh_part>"
+                # Read through SourceMeshPart/TargetMeshPart
+                SourceComponent:string = if (C := Hit.Hit.SourceMeshPart.GetComponent[]) then ToDiagnostic(C).String else "<no mesh_component>"
+                SourceMeshPart:string = if (C := Hit.Hit.SourceMeshPart.GetMeshPart[]) then ToDiagnostic(C).String else "<no mesh_part>"
+                TargetComponent:string = if (C := Hit.Hit.TargetMeshPart.GetComponent[]) then ToDiagnostic(C).String else "<no mesh_component>"
+                TargetMeshPart:string = if (C := Hit.Hit.TargetMeshPart.GetMeshPart[]) then ToDiagnostic(C).String else "<no mesh_part>"
                 var NewEntry:string = ""
                 set NewEntry += "Type: {Type}:\n"
                 set NewEntry += "Source component: {SourceComponent}\n"
@@ -1229,25 +1229,25 @@ TestPhysicsHook<epic_internal> := module:
                     ExitedHit := Test_CollisionEvents_HitsHistoryExited[0]
                 then:
                     if (Test_CollisionEvents_HitsHistoryCollision.Length < 5) then return Fail("Fewer CollisionEvent's than expected.") # Dependent on tick rate, but it should be quite a few.
-                    # Check mesh_hit data is filled
+                    # Check mesh_part_handle data is filled
                     for:
                         I := 0..Test_CollisionEvents_HitsHistory.Length-1
                         Entry := Test_CollisionEvents_HitsHistory[I]
                     do:
                         # mesh_component's filled
-                        if(SourceComponent := Entry.Hit.SourceMeshHit.GetMeshComponent[]):
-                            if(SourceComponent <> SphereMesh) then return Fail("[{I}] Entry.Hit.SourceMeshHit.GetMeshComponent[] wasn't SphereMesh. SourceComponent = {ToDiagnostic(SourceComponent).String}. SphereMesh = {ToDiagnostic(SphereMesh).String}")
-                        else return Fail("[{I}] Entry.Hit.SourceMeshHit.GetMeshComponent[] failed")
-                        if(TargetComponent := Entry.Hit.TargetMeshHit.GetMeshComponent[]):
-                            if(TargetComponent <> LeftRightCubeMesh) then return Fail("[{I}] Entry.Hit.TargetMeshHit.GetMeshComponent[] wasn't LeftRightCubeMesh. TargetComponent = {ToDiagnostic(TargetComponent).String}. LeftRightCubeMesh = {ToDiagnostic(LeftRightCubeMesh).String}")
-                        else return Fail("[{I}] Entry.Hit.TargetMeshHit.GetMeshComponent[] failed")
+                        if(SourceComponent := Entry.Hit.SourceMeshPart.GetComponent[]):
+                            if(SourceComponent <> SphereMesh) then return Fail("[{I}] Entry.Hit.SourceMeshPart.GetComponent[] wasn't SphereMesh. SourceComponent = {ToDiagnostic(SourceComponent).String}. SphereMesh = {ToDiagnostic(SphereMesh).String}")
+                        else return Fail("[{I}] Entry.Hit.SourceMeshPart.GetComponent[] failed")
+                        if(TargetComponent := Entry.Hit.TargetMeshPart.GetComponent[]):
+                            if(TargetComponent <> LeftRightCubeMesh) then return Fail("[{I}] Entry.Hit.TargetMeshPart.GetComponent[] wasn't LeftRightCubeMesh. TargetComponent = {ToDiagnostic(TargetComponent).String}. LeftRightCubeMesh = {ToDiagnostic(LeftRightCubeMesh).String}")
+                        else return Fail("[{I}] Entry.Hit.TargetMeshPart.GetComponent[] failed")
                         # mesh_part's filled
-                        if(SourceMeshPart := Entry.Hit.SourceMeshHit.GetMeshPart[]):
-                            if(SourceMeshPart <> SphereMesh.Body) then return Fail("[{I}] Entry.Hit.SourceMeshHit.GetMeshPart[] wasn't SphereMesh.Body. SourceMeshPart = {ToDiagnostic(SourceMeshPart).String}. SphereMesh.Body = {ToDiagnostic(SphereMesh.Body).String}")
-                        else return Fail("[{I}] Entry.Hit.SourceMeshHit.GetMeshPart[] failed")
-                        if(TargetMeshPart := Entry.Hit.TargetMeshHit.GetMeshPart[]):
-                            if(TargetMeshPart <> LeftRightCubeMesh.Left and TargetMeshPart <> LeftRightCubeMesh.Right) then return Fail("[{I}] Entry.Hit.TargetMeshHit.GetMeshPart[] wasn't LeftRightCubeMesh.Left or LeftRightCubeMesh.Right. TargetMeshPart = {ToDiagnostic(TargetMeshPart).String}. LeftRightCubeMesh.Left = {ToDiagnostic(LeftRightCubeMesh.Left).String}. LeftRightCubeMesh.Right = {ToDiagnostic(LeftRightCubeMesh.Right).String}")
-                        else return Fail("[{I}] Entry.Hit.TargetMeshHit.GetMeshPart[] failed")
+                        if(SourceMeshPart := Entry.Hit.SourceMeshPart.GetMeshPart[]):
+                            if(SourceMeshPart <> SphereMesh.Body) then return Fail("[{I}] Entry.Hit.SourceMeshPart.GetMeshPart[] wasn't SphereMesh.Body. SourceMeshPart = {ToDiagnostic(SourceMeshPart).String}. SphereMesh.Body = {ToDiagnostic(SphereMesh.Body).String}")
+                        else return Fail("[{I}] Entry.Hit.SourceMeshPart.GetMeshPart[] failed")
+                        if(TargetMeshPart := Entry.Hit.TargetMeshPart.GetMeshPart[]):
+                            if(TargetMeshPart <> LeftRightCubeMesh.Left and TargetMeshPart <> LeftRightCubeMesh.Right) then return Fail("[{I}] Entry.Hit.TargetMeshPart.GetMeshPart[] wasn't LeftRightCubeMesh.Left or LeftRightCubeMesh.Right. TargetMeshPart = {ToDiagnostic(TargetMeshPart).String}. LeftRightCubeMesh.Left = {ToDiagnostic(LeftRightCubeMesh.Left).String}. LeftRightCubeMesh.Right = {ToDiagnostic(LeftRightCubeMesh.Right).String}")
+                        else return Fail("[{I}] Entry.Hit.TargetMeshPart.GetMeshPart[] failed")
                 else:
                     return Fail("Too many entered/exited. There should be one enter, one exit. Got: {Test_CollisionEvents_HitsHistoryEntered.Length} entered, {Test_CollisionEvents_HitsHistoryExited.Length} exit")
                 return Succeed()
@@ -1609,17 +1609,17 @@ TestPhysicsHook<epic_internal> := module:
                 then:
                     Hit := First.Hit
                     if:
-                        Src := Hit.SourceMeshHit.GetMeshComponent[]
+                        Src := Hit.SourceMeshPart.GetComponent[]
                     then:
-                        if (Src <> LeftRightCube) then return Fail("Expected SourceMeshHit's component to be LeftRightCube")
+                        if (Src <> LeftRightCube) then return Fail("Expected SourceMeshPart's component to be LeftRightCube")
                     else:
-                        return Fail("SourceMeshHit had no accessible mesh_component; expected LeftRightCube")
+                        return Fail("SourceMeshPart had no accessible mesh_component; expected LeftRightCube")
                     if:
-                        Tgt := Hit.TargetMeshHit.GetMeshComponent[]
+                        Tgt := Hit.TargetMeshPart.GetComponent[]
                     then:
-                        if (Tgt <> SphereMesh) then return Fail("Expected TargetMeshHit's component to be SphereMesh")
+                        if (Tgt <> SphereMesh) then return Fail("Expected TargetMeshPart's component to be SphereMesh")
                     else:
-                        return Fail("TargetMeshHit had no accessible mesh_component; expected SphereMesh")
+                        return Fail("TargetMeshPart had no accessible mesh_component; expected SphereMesh")
                 else:
                     return Fail("OverlapHistory[0] was unexpectedly empty")
                 return Succeed()
@@ -1658,10 +1658,9 @@ TestPhysicsHook<epic_internal> := module:
                 for (Hit : SphereMesh.Entity.FindOverlapHits()):
                     if (Hit.TargetComponent = LeftRightCube):
                         set SawLeftRightCubeHit = true
-                        # The hit mesh_part is carried by TargetMeshHit. collision_element contents are
-                        # placeholder data and no longer list mesh_parts.
+                        # The hit mesh_part is on TargetMeshPart, not collision_element.
                         if:
-                            TargetPart := Hit.TargetMeshHit.GetMeshPart[]
+                            TargetPart := Hit.TargetMeshPart.GetMeshPart[]
                         then:
                             if:
                                 LeftPart := left_cube_mesh_part[TargetPart]
@@ -1724,14 +1723,14 @@ TestPhysicsHook<epic_internal> := module:
                 set Hits += 1
             Hits
 
-        # Hits whose TargetMeshHit names Part. mesh_part is <unique>, so this is identity, not a type test.
+        # Hits whose TargetMeshPart names Part. mesh_part is <unique>, so this is identity, not a type test.
         @experimental
         @available{MinUploadedAtFNVersion := 4300}
         CountOverlapHitsNamingPart<epic_internal>(Volume:test_physics_cube_mesh_component, Part:mesh_part):int =
             var Hits:int = 0
             for (Hit : Volume.Entity.FindOverlapHits()):
                 if:
-                    TargetPart := Hit.TargetMeshHit.GetMeshPart[]
+                    TargetPart := Hit.TargetMeshPart.GetMeshPart[]
                     TargetPart = Part
                 then:
                     set Hits += 1
@@ -1744,7 +1743,7 @@ TestPhysicsHook<epic_internal> := module:
         CountOverlapHitsWithNoPart<epic_internal>(Volume:test_physics_cube_mesh_component):int =
             var Hits:int = 0
             for (Hit : Volume.Entity.FindOverlapHits()):
-                if (Hit.TargetMeshHit.GetMeshPart[]):
+                if (Hit.TargetMeshPart.GetMeshPart[]):
                     set Hits += 0
                 else:
                     set Hits += 1
@@ -1931,15 +1930,14 @@ TestPhysicsHook<epic_internal> := module:
                 then:
                     var TargetIsCube:logic = false
                     if:
-                        TargetComponent := First.TargetMeshHit.GetMeshComponent[]
+                        TargetComponent := First.TargetMeshPart.GetComponent[]
                         TargetComponent = LeftRightCube
                     then:
                         set TargetIsCube = true
-                    if (not TargetIsCube?) then return Fail("First sweep hit's TargetMeshHit did not name LeftRightCube")
-                    # The hit mesh_part is carried by TargetMeshHit. collision_element contents are
-                    # placeholder data and no longer list mesh_parts.
+                    if (not TargetIsCube?) then return Fail("First sweep hit's TargetMeshPart did not name LeftRightCube")
+                    # The hit mesh_part is on TargetMeshPart, not collision_element.
                     if:
-                        TargetPart := First.TargetMeshHit.GetMeshPart[]
+                        TargetPart := First.TargetMeshPart.GetMeshPart[]
                     then:
                         var FoundLeft:logic = false
                         var FoundRight:logic = false
@@ -1954,14 +1952,14 @@ TestPhysicsHook<epic_internal> := module:
                         if (not FoundLeft?) then return Fail("First sweep hit should resolve to the Left mesh_part")
                         if (FoundRight?) then return Fail("First sweep hit should not resolve to the Right mesh_part - sphere contacted +Left side first")
                     else:
-                        return Fail("First sweep hit's TargetMeshHit has no mesh_part; expected the Left mesh_part")
+                        return Fail("First sweep hit's TargetMeshPart has no mesh_part; expected the Left mesh_part")
                 else:
                     return Fail("Hits[0] was unexpectedly empty")
                 return Succeed()
             return Fail("Failed to find simulation entity")
 
         # ----------------------------------------------------------------------
-        # mesh_hit source/target mesh_part rules
+        # mesh_part_handle source/target mesh_part rules
         #
         # The source mesh_part is only meaningful when a hit is result data for a mesh_part
         # has_collision callback. Queries whose geometry is a whole mesh_component, and
@@ -1986,14 +1984,14 @@ TestPhysicsHook<epic_internal> := module:
                 var Checked:int = 0
                 for (Hit : SphereMesh.Entity.FindSweepHits(Displacement)):
                     set Checked += 1
-                    if (Hit.SourceMeshHit.GetMeshPart[]):
+                    if (Hit.SourceMeshPart.GetMeshPart[]):
                         return Fail("A sweep issued from a mesh_component reported a source mesh_part; it must be unset")
                     if:
-                        SourceComp := Hit.SourceMeshHit.GetMeshComponent[]
+                        SourceComp := Hit.SourceMeshPart.GetComponent[]
                     then:
-                        if (SourceComp <> SphereMesh) then return Fail("SourceMeshHit.GetMeshComponent() should be the querying sphere")
+                        if (SourceComp <> SphereMesh) then return Fail("SourceMeshPart.GetComponent() should be the querying sphere")
                     else:
-                        return Fail("SourceMeshHit.GetMeshComponent() failed; expected the querying sphere")
+                        return Fail("SourceMeshPart.GetComponent() failed; expected the querying sphere")
                 if (Checked = 0) then return Fail("Expected at least one sweep hit against the LeftRightCube ground")
                 return Succeed(?AdditionalInfo := "Checked {Checked} sweep hit(s)")
             return Fail("Failed to find simulation entity")
@@ -2019,7 +2017,7 @@ TestPhysicsHook<epic_internal> := module:
                     First := OverlapHistory[0]
                 then:
                     if:
-                        SourcePart := First.Hit.SourceMeshHit.GetMeshPart[]
+                        SourcePart := First.Hit.SourceMeshPart.GetMeshPart[]
                     then:
                         var IsLeft:logic = false
                         if:
@@ -2057,7 +2055,7 @@ TestPhysicsHook<epic_internal> := module:
                     First := HitsHistoryEnteredExited[0]
                 then:
                     if:
-                        SourcePart := First.Hit.SourceMeshHit.GetMeshPart[]
+                        SourcePart := First.Hit.SourceMeshPart.GetMeshPart[]
                     then:
                         var IsLeft:logic = false
                         if:
@@ -2091,7 +2089,7 @@ TestPhysicsHook<epic_internal> := module:
                 Sleep(2.0)
                 if (HitsHistoryEnteredExited.Length = 0) then return Fail("Expected a CollisionEntered event on the mesh_component")
                 for (Entry : HitsHistoryEnteredExited):
-                    if (Entry.Hit.SourceMeshHit.GetMeshPart[]):
+                    if (Entry.Hit.SourceMeshPart.GetMeshPart[]):
                         return Fail("A mesh_component collision event reported a source mesh_part; it must be unset")
                 return Succeed(?AdditionalInfo := "Checked {HitsHistoryEnteredExited.Length} collision event(s)")
             return Fail("Failed to find simulation entity")
@@ -2124,7 +2122,7 @@ TestPhysicsHook<epic_internal> := module:
                 for (Entry : HitsHistoryEnteredExited):
                     if (Entry.Type = hit_history_type.CollisionEntered):
                         if:
-                            TargetPart := Entry.Hit.TargetMeshHit.GetMeshPart[]
+                            TargetPart := Entry.Hit.TargetMeshPart.GetMeshPart[]
                             LeftPart := left_cube_mesh_part[TargetPart]
                         then:
                             set NumEnteredLeft += 1
@@ -2141,7 +2139,7 @@ TestPhysicsHook<epic_internal> := module:
                         set NumExited += 1
                         if (Entry.Hit.ContactPoints.Length > 0) then return Fail("A collision exit reported {Entry.Hit.ContactPoints.Length} contact point(s); an exit carries none")
                         if:
-                            TargetPart := Entry.Hit.TargetMeshHit.GetMeshPart[]
+                            TargetPart := Entry.Hit.TargetMeshPart.GetMeshPart[]
                             LeftPart := left_cube_mesh_part[TargetPart]
                         then:
                             set NumExitedLeft += 1
@@ -2171,11 +2169,11 @@ TestPhysicsHook<epic_internal> := module:
                 var CubeHits:int = 0
                 for (Hit : SphereMesh.Entity.FindOverlapHits()):
                     if:
-                        TargetComponent := Hit.TargetMeshHit.GetMeshComponent[]
+                        TargetComponent := Hit.TargetMeshPart.GetComponent[]
                         TargetComponent = LeftRightCube
                     then:
                         set CubeHits += 1
-                        if (Hit.TargetMeshHit.GetMeshPart[]):
+                        if (Hit.TargetMeshPart.GetMeshPart[]):
                             return Fail("An overlap hit named a target mesh_part. While overlaps report no shape index, only a part claiming the whole body may be named - and neither half of the LeftRightCube claims one, they claim shapes. If overlaps have since started reporting the shape, this test is what needs updating, not the converter.")
                 if (CubeHits = 0) then return Fail("FindOverlapHits returned no hits against the LeftRightCube ground")
                 return Succeed(?AdditionalInfo := "Checked {CubeHits} overlap hit(s) against the LeftRightCube")
@@ -2208,12 +2206,12 @@ TestPhysicsHook<epic_internal> := module:
                 var FoundRight:logic = false
                 for (Hit : SphereMesh.Entity.FindSweepHits(Displacement)):
                     if:
-                        TargetComponent := Hit.TargetMeshHit.GetMeshComponent[]
+                        TargetComponent := Hit.TargetMeshPart.GetComponent[]
                         TargetComponent = LeftRightCube
                     then:
                         set CubeHits += 1
                         if:
-                            TargetPart := Hit.TargetMeshHit.GetMeshPart[]
+                            TargetPart := Hit.TargetMeshPart.GetMeshPart[]
                         then:
                             if:
                                 LeftPart := left_cube_mesh_part[TargetPart]
@@ -2281,6 +2279,125 @@ TestPhysicsHook<epic_internal> := module:
                 PostLeft:float = SphereMesh.Entity.GetLocalTransform().Translation.Left
                 if (PreLeft = PostLeft) then return Fail("Sphere did not travel side to side. Was at {PreLeft}, now {PostLeft}")
                 return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # Handle tests: construction and accessors only; access-denied paths can't be authored yet.
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_Handles_EntityHandle<epic_internal><native_callable>()<suspends>:test_physics_result =
+            Handle:entity_handle = entity_handle{Entity := option{Entity}}
+            if (Got := Handle.GetEntity[]):
+                if (Got <> Entity) then return Fail("entity_handle.GetEntity returned a different entity")
+            else:
+                return Fail("entity_handle.GetEntity failed for a handle built with an entity")
+            Empty:entity_handle = entity_handle{}
+            if (Empty.GetEntity[]) then return Fail("entity_handle.GetEntity succeeded for a handle with no entity")
+            return Succeed()
+
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_Handles_ComponentHandle<epic_internal><native_callable>()<suspends>:test_physics_result =
+            Handle:component_handle(test_physics_component) = component_handle(test_physics_component){Entity := option{Entity}, Component := option{Self}}
+            if (Got := Handle.GetComponent[]):
+                # Typed as t, so no cast is needed.
+                if (Got <> Self) then return Fail("component_handle.GetComponent returned a different component")
+                if (Got.LocationOffset <> LocationOffset) then return Fail("component_handle.GetComponent's result did not read as a test_physics_component")
+            else:
+                return Fail("component_handle.GetComponent failed for a handle built with a component")
+            if (not (Handle.GetEntity[] = Entity)) then return Fail("component_handle.GetEntity (inherited) did not return the handle's entity")
+            AsEntityHandle:entity_handle = Handle
+            if (not (AsEntityHandle.GetEntity[] = Entity)) then return Fail("A component_handle used as an entity_handle did not return its entity")
+            Generic:component_handle(component) = component_handle(component){Entity := option{Entity}, Component := option{Self}}
+            if (not (Generic.GetComponent[] = Self)) then return Fail("component_handle(component).GetComponent did not return the handle's component")
+            NoComponent:component_handle(test_physics_component) = component_handle(test_physics_component){Entity := option{Entity}}
+            if (NoComponent.GetComponent[]) then return Fail("component_handle.GetComponent succeeded for a handle with no component")
+            if (not (NoComponent.GetEntity[] = Entity)) then return Fail("component_handle.GetEntity failed for a handle with an entity but no component")
+            return Succeed()
+
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_Handles_MeshPartHandle<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                SphereMesh := Init_Sphere(Sim, LocationOffset)
+                Handle:mesh_part_handle = mesh_part_handle{Entity := option{SphereMesh.Entity}, Component := option{SphereMesh}, MeshPart := option{SphereMesh.Body}}
+                if (not (Handle.GetEntity[] = SphereMesh.Entity)) then return Fail("mesh_part_handle.GetEntity did not return the sphere's entity")
+                if (not (Handle.GetComponent[] = SphereMesh)) then return Fail("mesh_part_handle.GetComponent did not return the sphere's mesh_component")
+                if (not (Handle.GetMeshPart[] = SphereMesh.Body)) then return Fail("mesh_part_handle.GetMeshPart did not return the sphere's Body mesh_part")
+                AsComponentHandle:component_handle(mesh_component) = Handle
+                if (not (AsComponentHandle.GetComponent[] = SphereMesh)) then return Fail("A mesh_part_handle used as a component_handle(mesh_component) did not return its component")
+                AsEntityHandle:entity_handle = Handle
+                if (not (AsEntityHandle.GetEntity[] = SphereMesh.Entity)) then return Fail("A mesh_part_handle used as an entity_handle did not return its entity")
+                NoPart:mesh_part_handle = mesh_part_handle{Entity := option{SphereMesh.Entity}, Component := option{SphereMesh}}
+                if (NoPart.GetMeshPart[]) then return Fail("mesh_part_handle.GetMeshPart succeeded for a handle with no mesh_part")
+                if (not (NoPart.GetComponent[] = SphereMesh)) then return Fail("mesh_part_handle.GetComponent failed for a handle with no mesh_part")
+                Empty:mesh_part_handle = mesh_part_handle{}
+                if (Empty.GetEntity[]) then return Fail("mesh_part_handle.GetEntity succeeded for an empty handle")
+                if (Empty.GetComponent[]) then return Fail("mesh_part_handle.GetComponent succeeded for an empty handle")
+                if (Empty.GetMeshPart[]) then return Fail("mesh_part_handle.GetMeshPart succeeded for an empty handle")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # MakeMeshPartHandle is the native construction path.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_Handles_MakeMeshPartHandle<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                SphereMesh := Init_Sphere(Sim, LocationOffset)
+                Data:mesh_part_handle_data = mesh_part_handle_data{Entity := option{SphereMesh.Entity}, MeshComponent := option{SphereMesh}, MeshPart := option{SphereMesh.Body}}
+                Handle:mesh_part_handle = MakeMeshPartHandle(Data)
+                if (not (Handle.GetEntity[] = SphereMesh.Entity)) then return Fail("MakeMeshPartHandle did not carry mesh_part_handle_data.Entity")
+                if (not (Handle.GetComponent[] = SphereMesh)) then return Fail("MakeMeshPartHandle did not carry mesh_part_handle_data.MeshComponent into Component")
+                if (not (Handle.GetMeshPart[] = SphereMesh.Body)) then return Fail("MakeMeshPartHandle did not carry mesh_part_handle_data.MeshPart")
+                EmptyData:mesh_part_handle_data = mesh_part_handle_data{Entity := false, MeshComponent := false, MeshPart := false}
+                Empty:mesh_part_handle = MakeMeshPartHandle(EmptyData)
+                if (Empty.GetEntity[] or Empty.GetComponent[] or Empty.GetMeshPart[]) then return Fail("MakeMeshPartHandle of unset data produced a handle with an accessible field")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # Reuse across calls is checked natively by SharedMeshHitWhenGenerationDisabled.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_Handles_DummyMeshPartHandle<epic_internal><native_callable>()<suspends>:test_physics_result =
+            Cache:mesh_part_cache = mesh_part_cache{}
+            if (Cache.DummyMeshPartHandle?) then return Fail("A new mesh_part_cache already held a dummy handle")
+            Dummy:mesh_part_handle = GetOrMakeDummyMeshPartHandle(Cache)
+            if (not Cache.DummyMeshPartHandle?) then return Fail("GetOrMakeDummyMeshPartHandle did not store the dummy in the cache")
+            if (Dummy.GetEntity[] or Dummy.GetComponent[] or Dummy.GetMeshPart[]) then return Fail("The dummy mesh_part_handle had an accessible field")
+            return Succeed()
+
+        # Handles built natively by a real query.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_Handles_FromSweepQuery<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                LeftRightCube := Init_LeftRightCube(Sim, ?Translation:=LocationOffset)
+                StartPos:vector3 = vector3{Left:=200.0, Up:=0.0, Forward:=0.0} + LocationOffset
+                SphereMesh := Init_Sphere(Sim, StartPos)
+                SphereMesh.Body.SetCollidable(true)
+                LeftRightCube.Left.SetCollidable(true)
+                LeftRightCube.Right.SetCollidable(true)
+                Sleep(0.1)
+                Displacement:vector3 = vector3{Left:=-200.0, Up:=0.0, Forward:=0.0}
+                var CubeHits:int = 0
+                for (Hit : SphereMesh.Entity.FindSweepHits(Displacement)):
+                    Source:entity_handle = Hit.SourceMeshPart
+                    if (not (Source.GetEntity[] = SphereMesh.Entity)) then return Fail("A sweep hit's SourceMeshPart, used as an entity_handle, did not name the sphere's entity")
+                    Target:component_handle(mesh_component) = Hit.TargetMeshPart
+                    if (Target.GetComponent[] = LeftRightCube):
+                        set CubeHits += 1
+                        if (not (Hit.TargetMeshPart.GetEntity[] = LeftRightCube.Entity)) then return Fail("A sweep hit on the LeftRightCube did not name its entity")
+                        if:
+                            TargetPart := Hit.TargetMeshPart.GetMeshPart[]
+                        then:
+                            if (TargetPart <> LeftRightCube.Left and TargetPart <> LeftRightCube.Right) then return Fail("A sweep hit on the LeftRightCube named a mesh_part that is neither Left nor Right")
+                        else:
+                            return Fail("A sweep hit on the LeftRightCube had no mesh_part")
+                if (CubeHits = 0) then return Fail("Expected at least one sweep hit against the LeftRightCube")
+                return Succeed(?AdditionalInfo := "Checked {CubeHits} hit(s) against the LeftRightCube")
             return Fail("Failed to find simulation entity")
 
         SetupTestPredicts<epic_internal><native_callable>(Sim:entity):test_physics_predicts_component = 
