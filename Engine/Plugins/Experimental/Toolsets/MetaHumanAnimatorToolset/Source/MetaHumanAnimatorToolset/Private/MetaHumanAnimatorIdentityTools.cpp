@@ -737,6 +737,110 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::CreateId
 	return Result;
 }
 
+UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::AddIdentityTeethPose(UMetaHumanIdentity* Identity)
+{
+	UMetaHumanIdentityMutationAsyncResult* Result = NewObject<UMetaHumanIdentityMutationAsyncResult>();
+
+	FString ResolveError;
+	UMetaHumanIdentityFace* Face = MetaHumanAnimatorToolsetPrivate::ResolveFaceForMutation(Identity, ResolveError);
+	if (Face == nullptr)
+	{
+		Result->Fail(ResolveError);
+		return Result;
+	}
+
+	Result->AttachIdentity(Identity);
+
+	if (Face->FindPoseByType(EIdentityPoseType::Teeth) != nullptr)
+	{
+		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(
+			TEXT("InvalidState:TeethPoseAlreadyExists"),
+			FString::Printf(TEXT("The identity '%s' already has a Teeth pose."), *Identity->GetName()),
+			TEXT("Do not call AddIdentityTeethPose again. To use the existing teeth pose, call PromoteAndTrackFrame with PoseType Teeth.")));
+		return Result;
+	}
+
+	if (!Identity->CanAddPoseOfClass(UMetaHumanIdentityPose::StaticClass(), EIdentityPoseType::Teeth))
+	{
+		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(
+			TEXT("InvalidState:CannotAddTeethPose"),
+			TEXT("The identity cannot accept a Teeth pose in its current state."),
+			TEXT("Inspect the identity asset in the MetaHuman Identity editor.")));
+		return Result;
+	}
+
+	UMetaHumanIdentityPose* NeutralPose = Face->FindPoseByType(EIdentityPoseType::Neutral);
+	UFootageCaptureData* ResolvedCaptureData = NeutralPose != nullptr ? Cast<UFootageCaptureData>(NeutralPose->GetCaptureData()) : nullptr;
+	if (!IsValid(ResolvedCaptureData))
+	{
+		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(
+			TEXT("InvalidState:NoNeutralPose"),
+			TEXT("Cannot inherit capture data because the identity has no Neutral pose holding footage capture data."),
+			TEXT("Re-create the identity with CreateIdentityFromFootage using valid footage capture data.")));
+		return Result;
+	}
+
+	// The pose's cached validity flag is only refreshed when its capture data is reassigned, so verify the footage as it is now.
+	UFootageCaptureData::FVerifyResult InheritedVerifyResult = ResolvedCaptureData->VerifyData(ECaptureDataInitializedCheck::Full);
+	if (InheritedVerifyResult.HasError())
+	{
+		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(
+			TEXT("InputUnavailable"),
+			FString::Printf(TEXT("The Neutral pose footage failed verification and cannot be inherited. Engine detail: %s"), *InheritedVerifyResult.GetError()),
+			TEXT("Re-ingest or repair the Neutral footage asset, then retry.")));
+		return Result;
+	}
+
+	// PopulateCameraNames clears InOutCamera when no views exist, and silently substitutes the first view for
+	// an unknown name. Check camera list emptiness directly so zero views is distinguished from a stale name.
+	TArray<TSharedPtr<FString>> NeutralCameras;
+	FString ResolvedCamera = NeutralPose->Camera;
+	UFootageCaptureData::PopulateCameraNames(ResolvedCaptureData, ResolvedCamera, NeutralCameras);
+	if (NeutralCameras.IsEmpty() || ResolvedCamera.IsEmpty())
+	{
+		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(
+			TEXT("InputUnavailable"),
+			TEXT("The inherited neutral footage exposes no named camera view to read frames from."),
+			TEXT("Re-ingest or repair the footage asset, then retry.")));
+		return Result;
+	}
+
+	if (!NeutralPose->Camera.IsEmpty() && ResolvedCamera != NeutralPose->Camera)
+	{
+		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(
+			TEXT("InputUnavailable"),
+			FString::Printf(TEXT("The Neutral pose camera '%s' is not a camera view of its footage."), *NeutralPose->Camera),
+			TEXT("Select a valid camera on the Neutral pose in the MetaHuman Identity editor, then retry.")));
+		return Result;
+	}
+
+	// All prerequisite and asset validation is complete above this point. Defensive checks below verify successful
+	// pose construction and attachment. bFitEyes keeps its constructor default, as in the editor's add-pose path;
+	// the engine only reads it on the Neutral pose.
+	Face->Modify();
+
+	UMetaHumanIdentityPose* NewTeethPose = NewObject<UMetaHumanIdentityPose>(Face, UMetaHumanIdentityPose::StaticClass(), NAME_None, RF_Transactional);
+	Face->AddPoseOfType(EIdentityPoseType::Teeth, NewTeethPose);
+
+	if (Face->FindPoseByType(EIdentityPoseType::Teeth) != NewTeethPose)
+	{
+		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(
+			TEXT("ComponentCreationFailed"),
+			TEXT("The Teeth pose could not be attached to the Face component."),
+			TEXT("Inspect the identity asset in the MetaHuman Identity editor.")));
+		return Result;
+	}
+
+	// SetCaptureData resets Camera to the footage's first view, so the resolved camera is applied afterwards.
+	NewTeethPose->SetCaptureData(ResolvedCaptureData);
+	NewTeethPose->Camera = MoveTemp(ResolvedCamera);
+
+	Identity->MarkPackageDirty();
+
+	Result->Complete(MetaHumanAnimatorToolsetPrivate::MakeMutationResult(Identity, Identity->GetPathName()));
+	return Result;
+}
+
 UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndTrackFrame(UMetaHumanIdentity* Identity, EIdentityPoseType PoseType, int32 FrameNumber, bool bIsFrontView, FFrameTrackingOutputOptions Options)
 {
 	UMetaHumanIdentityFrameAsyncResult* Result = NewObject<UMetaHumanIdentityFrameAsyncResult>();
@@ -771,9 +875,13 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorIdentityTools::PromoteAndT
 	UMetaHumanIdentityPose* Pose = FacePart->FindPoseByType(PoseType);
 	if (Pose == nullptr)
 	{
+		const FString Recovery = (PoseType == EIdentityPoseType::Teeth)
+			? TEXT("Call AddIdentityTeethPose to add a teeth pose to the identity, then retry.")
+			: TEXT("Recreate the identity from footage with the required pose, then retry.");
+
 		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidState:NoPose"),
 			FString::Printf(TEXT("The identity has no %s pose."), *UMetaHumanIdentityPose::PoseTypeAsString(PoseType)),
-			TEXT("Recreate the identity from footage with the required pose, then retry.")));
+			Recovery));
 		return Result;
 	}
 
@@ -1063,7 +1171,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::FitIdent
 	{
 		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("InvalidState:CannotFitTeeth"),
 			TEXT("Teeth cannot be fitted because the identity has no generated rig, or no teeth pose with valid tracked data."),
-			TEXT("Call GenerateIdentityRig first. If the identity has no teeth pose, recreate it with bAddTeethPose true and track a teeth frame.")));
+			TEXT("Call GenerateIdentityRig first. If the identity has no teeth pose, call AddIdentityTeethPose and track a teeth frame.")));
 		return Result;
 	}
 

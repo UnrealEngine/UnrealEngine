@@ -56,6 +56,23 @@ public:
 	static UMetaHumanIdentityMutationAsyncResult* CreateIdentityFromFootage(UFootageCaptureData* CaptureData, bool bAddTeethPose, const FString& PackagePath, const FString& AssetName);
 
 	/**
+	 * Add a Teeth pose to an existing MetaHuman Identity, enabling teeth frame tracking and teeth fitting.
+	 *
+	 * WORKFLOW: Call when an identity was created without a teeth pose but teeth fitting is now required.
+	 * Promote and track teeth frames, then call FitIdentityTeeth before preparing for performance.
+	 *
+	 * The teeth pose inherits its source footage and camera view from the identity's Neutral pose. When the
+	 * Neutral camera is empty, the footage's first camera view is used.
+	 *
+	 * An identity can hold at most one Teeth pose; duplicate calls fail with [InvalidState:TeethPoseAlreadyExists].
+	 *
+	 * @param Identity REQUIRED. The identity to add the teeth pose to. Must have an existing Face component.
+	 * @return An async result whose Value carries the updated Identity and post-mutation GateLedger, or a classified error. An already-open Identity editor does not show the new pose until it is reopened.
+	 */
+	UFUNCTION(meta=(AICallable, AIAccessMode="Write"))
+	static UMetaHumanIdentityMutationAsyncResult* AddIdentityTeethPose(UMetaHumanIdentity* Identity);
+
+	/**
 	 * Promote one footage frame on an existing MetaHuman Identity and track its facial contours so the frame can contribute
 	 * to the face solve. The promoted frame will be used to solve. WORKFLOW: call this after creating the identity from footage and before conforming the face. The
 	 * neutral pose needs at least one tracked frame before it can be solved, and exactly one promoted frame should be

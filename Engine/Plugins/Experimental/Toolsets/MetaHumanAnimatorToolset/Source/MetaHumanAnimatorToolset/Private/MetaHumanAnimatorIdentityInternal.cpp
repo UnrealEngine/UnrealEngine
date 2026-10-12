@@ -128,15 +128,17 @@ TArray<FIdentityGate> BuildGateLedger(UMetaHumanIdentity* InIdentity)
 			TEXT("Blocked by AutoRigged. Predictive solver data requires a generated rig. Call GenerateIdentityRig."));
 	}
 
-	// What this gate actually proves is uncertain, and saying so is deliberate rather than an oversight. FitTeeth writes
-	// the fitted DNA into DNABufferBulkData, but when it cannot fit it silently copies the un-fitted combined DNA into that
-	// same buffer and still returns success, so HasDNABuffer alone cannot tell a teeth-fitted rig from one that only went
-	// through the motions. The engine exposes no flag that answers the question. Until it does, this gate also requires a
-	// teeth pose to exist, and it should be read as "teeth were plausibly fitted", never as proof that they were. Known
-	// residual: a teeth pose whose frames were promoted but never tracked still reads as satisfied here, because the rig
-	// itself populates the DNA buffer.
+	// What this gate actually proves is uncertain, and saying so is deliberate rather than an oversight. The DNA buffer is
+	// written by autorigging as well as by FitTeeth, and FitTeeth copies the un-fitted combined DNA into it when it cannot
+	// fit, so HasDNABuffer cannot tell a teeth-fitted rig from an unfitted one. The engine exposes no completion flag.
+	// The gate therefore also requires the teeth pose to hold a frame that FitTeeth would actually use (the same
+	// GetValidContourDataFramesFrontFirst set CanFitTeeth checks), and should be read as "teeth were plausibly fitted",
+	// never as proof. Known residual: whenever teeth frames are tracked after the rig was generated (whether the teeth pose
+	// was created upfront or added later), this reads as satisfied before FitIdentityTeeth has run.
 	UMetaHumanIdentityPose* TeethPose = FacePart != nullptr ? FacePart->FindPoseByType(EIdentityPoseType::Teeth) : nullptr;
-	if (FacePart != nullptr && FacePart->HasDNABuffer() && TeethPose != nullptr)
+	const bool bHasTrackedTeeth = FacePart != nullptr && FacePart->HasValidPromotedFramesForPose(EIdentityPoseType::Teeth);
+
+	if (FacePart != nullptr && FacePart->HasDNABuffer() && TeethPose != nullptr && bHasTrackedTeeth)
 	{
 		AddSatisfiedGate(Ledger, EIdentityGateStage::TeethReady);
 	}
@@ -153,7 +155,7 @@ TArray<FIdentityGate> BuildGateLedger(UMetaHumanIdentity* InIdentity)
 	else if (TeethPose == nullptr)
 	{
 		AddBlockedGate(Ledger, EIdentityGateStage::TeethReady, true,
-			TEXT("The rig exists but this identity has no teeth pose, and teeth are optional. Create the identity with bAddTeethPose enabled to get one, then call PromoteAndTrackFrame with PoseType Teeth."));
+			TEXT("The rig exists but this identity has no teeth pose, and teeth are optional. Call AddIdentityTeethPose to add one, then call PromoteAndTrackFrame with PoseType Teeth."));
 	}
 	else
 	{
