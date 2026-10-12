@@ -15,7 +15,7 @@ struct FTmvMediaTranscodeListItem;
 
 namespace UE::TmvMedia::TranscodeSerialization
 {
-	/** Serialize the given job settings and options to the given archive in json format. */
+	/** Serialize the given job settings and options to the given archive in json format, as UTF-8 text. */
 	UE_API bool SerializeTranscodeJobSettingsToJson(
 		FArchive& InArchive,
 		const FTmvMediaTranscodeJobSettings* InJobSettings,
@@ -27,7 +27,7 @@ namespace UE::TmvMedia::TranscodeSerialization
 		FTmvMediaTranscodeJobSettings* OutJobSettings,
 		TInstancedStruct<FTmvMediaEncoderOptions>& OutEncoderOptions);
 	
-	/** Serialize the given transcode list to the given archive in json format. */
+	/** Serialize the given transcode list to the given archive in json format, as UTF-8 text. */
 	UE_API bool SerializeTranscodeListToJson(
 		FArchive& InArchive,
 		const UTmvMediaTranscodeList& InTranscodeList);
