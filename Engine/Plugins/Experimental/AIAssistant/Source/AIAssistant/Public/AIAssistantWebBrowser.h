@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "Async/RecursiveMutex.h"
 #include "Async/Future.h"
 #include "Containers/UnrealString.h"
@@ -32,6 +34,9 @@
 namespace UE::AIAssistant
 {
 	class FCurrentConfig;
+#if WITH_DEV_AUTOMATION_TESTS
+	class FWebApi;
+#endif
 	class FWebApplication;
 	class FWebBrowserSelectionTestAccessor;
 
@@ -109,6 +114,7 @@ private:
 public:
 	using FOnConversationUpdated = TMulticastDelegate<void(const UE::AIAssistant::FConversationUpdateEvent&)>;
 	using FOnConversationSelectionFailed = TMulticastDelegate<void(const UE::AIAssistant::FConversationId&, const FString&)>;
+	using FOnConversationSelectionSucceeded = TMulticastDelegate<void(const UE::AIAssistant::FConversationId&)>;
 
 	SLATE_BEGIN_ARGS(SAIAssistantWebBrowser) {}
 		// This *must* be set to construct this widget.
@@ -147,8 +153,25 @@ public:
 
 	AIASSISTANT_API TFuture<TValueOrError<UE::AIAssistant::FConversation, FString>> GetConversation(const UE::AIAssistant::FConversationId& ConversationId) const;
 
+	// Game thread only. When the web application is in its error state and a connection widget exists, reconnects as a
+	// page load error does; the reconnect handler runs before this returns. Otherwise does nothing. A reconnect does not
+	// always replace the web application (not while the application exits): OnWebApplicationReplaced reports one.
+	AIASSISTANT_API void ReconnectIfWebApplicationFailed();
+
+	// True when the connection state, not the page, is shown: the browser is reconnecting or disconnected, or its web
+	// application failed. The widget shows a throbber while it reconnects, and a Reconnect button otherwise.
+	AIASSISTANT_API bool IsShowingConnectionState() const;
+
 	FOnConversationUpdated OnConversationUpdated;
 	FOnConversationSelectionFailed OnConversationSelectionFailed;
+	// Broadcast once when the latest SelectConversation succeeds: the web API selected the conversation and the route
+	// change was sent to the page. It does not mean that the page has rendered it. A replaced (stale) selection is not
+	// reported.
+	FOnConversationSelectionSucceeded OnConversationSelectionSucceeded;
+	// Broadcast on the game thread, after the lock is released, when a new web application instance replaces the
+	// previous one. Not for the first instance. An unfinished SelectConversation stays desired and is retried on the new
+	// instance; a finished one is not repeated.
+	FSimpleMulticastDelegate OnWebApplicationReplaced;
 
 	// Add a message to the existing conversation.
 	// If a new conversation is being currently being created, clear enqueued messages and
@@ -165,14 +188,32 @@ public:
 		TFunction<void(TSharedRef<UE::AIAssistant::FWebApplication>)>&& UsingWebApplication,
 		bool bCheckUsingWebApplicationIsCalled = true) const;
 
+protected:
+	// Makes WebApplication the one that this browser uses, and forwards its conversation updates. Resets the selection
+	// attempt in flight. Broadcasts OnWebApplicationReplaced when it replaces another web application.
+	AIASSISTANT_API void SetWebApplication(const TSharedPtr<UE::AIAssistant::FWebApplication>& WebApplication);
+#if WITH_DEV_AUTOMATION_TESTS
+	AIASSISTANT_API virtual void ScheduleConversationSelectionRetryForTesting(FTickerDelegate Retry, float RetryDelay);
+	// Tests only, before Construct and once: makes a connection widget with a copy of Construct's connection state
+	// binding and OnReconnect as its reconnect handler.
+	AIASSISTANT_API void SetUpWebConnectionWidget(TFunction<void()>&& OnReconnect, bool bUseReconnectingTicker);
+#endif
+
 private:
 	TSharedPtr<UE::AIAssistant::FWebApplication> CreateWebApplication();
+#if WITH_DEV_AUTOMATION_TESTS
+	// Tests only, defined in AIAssistantWebBrowserTest.cpp: makes a web application as CreateWebApplication does, with
+	// this browser's development options and host services, but on the web API that WebApiFactory makes.
+	TSharedPtr<UE::AIAssistant::FWebApplication> CreateWebApplicationForTesting(TFunction<TSharedPtr<UE::AIAssistant::FWebApi>()>&& WebApiFactory);
+#endif
 
 	// Load the main page.
 	void LoadMainUrl();
 
 	// Handle a page load error.
 	void OnPageLoadError();
+	void HandlePageLoadError(EWebBrowserDocumentState DocumentState);
+	void HandlePageLoadCompleted(EWebBrowserDocumentState DocumentState);
 
 	// Initialize this object to its initial state.
 	// This is used on construction and when reloading the page after the system has gone offline.
@@ -185,6 +226,8 @@ private:
 	void TrySelectDesiredConversation();
 	AIASSISTANT_API virtual bool RequestConversationSelection(const UE::AIAssistant::FConversationId& ConversationId, TFunction<void(bool, FString)> OnComplete);
 	AIASSISTANT_API bool HandleDesiredConversationSelection(uint64 SelectionGeneration, bool bSucceeded, const FString& ErrorMessage);
+	// Sends the route change, then broadcasts OnConversationSelectionSucceeded if SelectionGeneration is still current.
+	void NavigateToSelectedConversation(uint64 SelectionGeneration, const UE::AIAssistant::FConversationId& ConversationId);
 	AIASSISTANT_API virtual void NavigateToConversation(const UE::AIAssistant::FConversationId& ConversationId);
 	AIASSISTANT_API static float GetConversationSelectionRetryDelay(int32 ConsecutiveFailures);
 	AIASSISTANT_API static FString GetConversationRouteSegment(const UE::AIAssistant::FConversationId& ConversationId);
@@ -198,6 +241,8 @@ private:
 
 	// Get the current connection state.
 	EConnectionState GetConnectionState() const;
+	// True when the web application is in its error state, in which it fails every request until it is replaced.
+	bool IsWebApplicationFailed() const;
 
 	// Widgets.
 	TSharedPtr<SWebBrowser> WebBrowserWidget;
@@ -214,6 +259,7 @@ private:
 	mutable UE::FRecursiveMutex WebApplicationMutex;
 	// Web application used by the widget.
 	TSharedPtr<UE::AIAssistant::FWebApplication> MaybeWebApplication;
+	FDelegateHandle ConversationUpdatedDelegateHandle;
 	TOptional<UE::AIAssistant::FConversationId> DesiredConversationId;
 	uint64 DesiredConversationGeneration = 0;
 	int32 DesiredConversationSelectionFailureCount = 0;
@@ -225,5 +271,5 @@ private:
 	TOptional<FLoadTimeout> PageLoadTimeout;
 
 	// Page load state.
-	EPageLoadState PageLoadState = EPageLoadState::NotLoaded;
+	std::atomic<EPageLoadState> PageLoadState = EPageLoadState::NotLoaded;
 };

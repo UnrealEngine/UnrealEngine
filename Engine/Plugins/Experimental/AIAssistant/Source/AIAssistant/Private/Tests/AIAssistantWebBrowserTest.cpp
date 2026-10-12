@@ -3,10 +3,31 @@
 #include "AIAssistantWebBrowser.h"
 #include "Misc/AutomationTest.h"
 
+#include "AIAssistantConfig.h"
 #include "AIAssistantCurrentConfig.h"
 #include "AIAssistantTestFlags.h"
+#include "AIAssistantWebApplication.h"
+#include "AIAssistantWebConnectionWidget.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "Async/UniqueLock.h"
+#include "Containers/Ticker.h"
+#include "Framework/Application/SlateApplication.h"
+#include "IWebBrowserWindow.h"
+#include "Tests/AIAssistantFakeWebApi.h"
+#include "Tests/AIAssistantFakeWebJavaScriptDelegateBinder.h"
+#include "Tests/AIAssistantFakeWebJavaScriptExecutor.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+
+// A member of SAIAssistantWebBrowser, so it has the browser's access to FCurrentConfig::GetOrLoad and
+// FWebApplication::Create. It repeats what the browser's CreateWebApplication passes, with another web API factory.
+TSharedPtr<UE::AIAssistant::FWebApplication> SAIAssistantWebBrowser::CreateWebApplicationForTesting(TFunction<TSharedPtr<UE::AIAssistant::FWebApi>()>&& WebApiFactory)
+{
+	const TSharedPtr<const UE::AIAssistant::FConfig> Config = CurrentConfig->GetOrLoad();
+	return UE::AIAssistant::FWebApplication::Create(MoveTemp(WebApiFactory), Config.IsValid() ? Config->DevOptionsRawJson : FString(), HostServices);
+}
 
 namespace UE::AIAssistant
 {
@@ -15,6 +36,7 @@ namespace UE::AIAssistant
 	public:
 		static void SetSelectionState(SAIAssistantWebBrowser& Browser, const FConversationId& ConversationId, uint64 Generation, int32 FailureCount)
 		{
+			UE::TUniqueLock WebApplicationLock(Browser.WebApplicationMutex);
 			Browser.DesiredConversationId = ConversationId;
 			Browser.DesiredConversationGeneration = Generation;
 			Browser.DesiredConversationSelectionFailureCount = FailureCount;
@@ -27,20 +49,219 @@ namespace UE::AIAssistant
 			return Browser.HandleDesiredConversationSelection(Generation, bSucceeded, ErrorMessage);
 		}
 
-		static bool HasDesiredConversation(const SAIAssistantWebBrowser& Browser) { return Browser.DesiredConversationId.IsSet(); }
-		static bool IsSelectionPending(const SAIAssistantWebBrowser& Browser) { return Browser.bDesiredConversationSelectionPending; }
-		static bool IsRetryScheduled(const SAIAssistantWebBrowser& Browser) { return Browser.bDesiredConversationRetryScheduled; }
-		static uint64 GetSelectionGeneration(const SAIAssistantWebBrowser& Browser) { return Browser.DesiredConversationGeneration; }
-		static void ResetSelectionAttempt(SAIAssistantWebBrowser& Browser) { Browser.ResetDesiredConversationSelectionAttempt(); }
-		static void SetRetryScheduled(SAIAssistantWebBrowser& Browser) { Browser.bDesiredConversationRetryScheduled = true; }
+		static bool HasDesiredConversation(const SAIAssistantWebBrowser& Browser)
+		{
+			UE::TUniqueLock WebApplicationLock(Browser.WebApplicationMutex);
+			return Browser.DesiredConversationId.IsSet();
+		}
+		static bool IsSelectionPending(const SAIAssistantWebBrowser& Browser)
+		{
+			UE::TUniqueLock WebApplicationLock(Browser.WebApplicationMutex);
+			return Browser.bDesiredConversationSelectionPending;
+		}
+		static bool IsRetryScheduled(const SAIAssistantWebBrowser& Browser)
+		{
+			UE::TUniqueLock WebApplicationLock(Browser.WebApplicationMutex);
+			return Browser.bDesiredConversationRetryScheduled;
+		}
+		static uint64 GetSelectionGeneration(const SAIAssistantWebBrowser& Browser)
+		{
+			UE::TUniqueLock WebApplicationLock(Browser.WebApplicationMutex);
+			return Browser.DesiredConversationGeneration;
+		}
+		static void ResetSelectionAttempt(SAIAssistantWebBrowser& Browser)
+		{
+			UE::TUniqueLock WebApplicationLock(Browser.WebApplicationMutex);
+			Browser.ResetDesiredConversationSelectionAttempt();
+		}
+		static void SetRetryScheduled(SAIAssistantWebBrowser& Browser)
+		{
+			UE::TUniqueLock WebApplicationLock(Browser.WebApplicationMutex);
+			Browser.bDesiredConversationRetryScheduled = true;
+		}
 		static float GetRetryDelay(int32 FailureCount) { return SAIAssistantWebBrowser::GetConversationSelectionRetryDelay(FailureCount); }
 		static FString GetRouteSegment(const FConversationId& ConversationId) { return SAIAssistantWebBrowser::GetConversationRouteSegment(ConversationId); }
 		static void SetCurrentConfig(SAIAssistantWebBrowser& Browser, const TSharedPtr<FCurrentConfig>& CurrentConfig) { Browser.CurrentConfig = CurrentConfig; }
+		static void NavigateToSelectedConversation(SAIAssistantWebBrowser& Browser, uint64 Generation, const FConversationId& ConversationId) { Browser.NavigateToSelectedConversation(Generation, ConversationId); }
+		static bool CallsWithWebApplication(const SAIAssistantWebBrowser& Browser)
+		{
+			bool bCalled = false;
+			const bool bResult = Browser.WithWebApplication([&bCalled](TSharedRef<FWebApplication>) { bCalled = true; }, false);
+			return bResult || bCalled;
+		}
+		static void SetWebApplication(SAIAssistantWebBrowser& Browser, const TSharedPtr<FWebApplication>& WebApplication)
+		{
+			UE::TUniqueLock WebApplicationLock(Browser.WebApplicationMutex);
+			Browser.MaybeWebApplication = WebApplication;
+		}
+		/** Gives the browser a web application the way that Construct and a reconnect do. */
+		static void InstallWebApplication(SAIAssistantWebBrowser& Browser, const TSharedPtr<FWebApplication>& WebApplication) { Browser.SetWebApplication(WebApplication); }
+		static TSharedPtr<FWebApplication> GetWebApplication(const SAIAssistantWebBrowser& Browser)
+		{
+			UE::TUniqueLock WebApplicationLock(Browser.WebApplicationMutex);
+			return Browser.MaybeWebApplication;
+		}
+		/**
+		 * Gives the browser a real connection widget with the test seam's copy of Construct's connection state binding, not
+		 * Construct's own widget. The handler from Construct reloads the embedded browser, so OnReconnect replaces it.
+		 */
+		static TSharedRef<SAIAssistantWebConnectionWidget> SetUpWebConnectionWidget(SAIAssistantWebBrowser& Browser, TFunction<void()>&& OnReconnect, bool bUseReconnectingTicker = false)
+		{
+			Browser.SetUpWebConnectionWidget(MoveTemp(OnReconnect), bUseReconnectingTicker);
+			return Browser.WebConnectionWidget.ToSharedRef();
+		}
+		static FString DescribePageLoadState(const SAIAssistantWebBrowser& Browser)
+		{
+			switch (Browser.PageLoadState.load())
+			{
+			case SAIAssistantWebBrowser::EPageLoadState::NotLoaded:
+				return TEXT("NotLoaded");
+			case SAIAssistantWebBrowser::EPageLoadState::Loading:
+				return TEXT("Loading");
+			case SAIAssistantWebBrowser::EPageLoadState::Loaded:
+				return TEXT("Loaded");
+			case SAIAssistantWebBrowser::EPageLoadState::Error:
+				return TEXT("Error");
+			}
+			return TEXT("Unknown");
+		}
+		/** The connection state that the browser reports to its connection widget. */
+		static FString DescribeConnectionState(const SAIAssistantWebBrowser& Browser)
+		{
+			switch (Browser.GetConnectionState())
+			{
+			case SAIAssistantWebBrowser::EConnectionState::Connected:
+				return TEXT("Connected");
+			case SAIAssistantWebBrowser::EConnectionState::Disconnected:
+				return TEXT("Disconnected");
+			case SAIAssistantWebBrowser::EConnectionState::Reconnecting:
+				return TEXT("Reconnecting");
+			}
+			return TEXT("Unknown");
+		}
+		/** Sets the page load state that the browser's load completion sets, directly, not through an embedded browser callback. */
+		static void SetPageLoaded(SAIAssistantWebBrowser& Browser) { Browser.PageLoadState = SAIAssistantWebBrowser::EPageLoadState::Loaded; }
+		static void SetPageLoading(SAIAssistantWebBrowser& Browser) { Browser.PageLoadState = SAIAssistantWebBrowser::EPageLoadState::Loading; }
+		static void HandlePageLoadCompleted(SAIAssistantWebBrowser& Browser, EWebBrowserDocumentState DocumentState) { Browser.HandlePageLoadCompleted(DocumentState); }
+		/** Calls the browser's page load error handling directly, not through an embedded browser callback. */
+		static void HandlePageLoadError(SAIAssistantWebBrowser& Browser) { Browser.OnPageLoadError(); }
+		/** Handles a queued page load error for the browser window's current state. */
+		static void HandlePageLoadError(SAIAssistantWebBrowser& Browser, EWebBrowserDocumentState DocumentState) { Browser.HandlePageLoadError(DocumentState); }
+		/** Makes a web application as the browser does, on the web API that WebApiFactory makes (test-only bridge). */
+		static TSharedPtr<FWebApplication> CreateWebApplication(SAIAssistantWebBrowser& Browser, TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory)
+		{
+			return Browser.CreateWebApplicationForTesting(MoveTemp(WebApiFactory));
+		}
+	};
+
+	/** The switcher on the connection widget between its Reconnect button, at index 0, and its reconnecting throbber. */
+	static TSharedPtr<SWidgetSwitcher> FindReconnectSwitcher(const TSharedRef<SWidget>& Widget)
+	{
+		if (Widget->GetType() == TEXT("SWidgetSwitcher"))
+		{
+			return StaticCastSharedRef<SWidgetSwitcher>(Widget);
+		}
+		FChildren* Children = Widget->GetChildren();
+		for (int32 Index = 0; Children && Index < Children->Num(); ++Index)
+		{
+			if (const TSharedPtr<SWidgetSwitcher> Switcher = FindReconnectSwitcher(Children->GetChildAt(Index)))
+			{
+				return Switcher;
+			}
+		}
+		return nullptr;
+	}
+
+	/** A fake web API with its fake JavaScript environment, which a web application keeps through its web API factory. */
+	struct FFakeWebApiEnvironment
+	{
+		FFakeWebJavaScriptExecutor JavaScriptExecutor;
+		FFakeWebJavaScriptDelegateBinder JavaScriptDelegateBinder;
+		FSimpleMulticastDelegate UnbindDelegate;
+		// Made when the web application first uses its web API, which a load completion does.
+		TSharedPtr<FFakeWebApi> WebApi;
+	};
+
+	/**
+	 * Makes a web application with the browser's development options and host services, on the fake web API of
+	 * Environment, so its load completion asks the web API whether the page is available.
+	 */
+	static TSharedPtr<FWebApplication> MakeFakeWebApiApplication(SAIAssistantWebBrowser& Browser, const TSharedRef<FFakeWebApiEnvironment>& Environment)
+	{
+		return FWebBrowserSelectionTestAccessor::CreateWebApplication(Browser, [Environment]() -> TSharedPtr<FWebApi>
+		{
+			Environment->WebApi = MakeShared<FFakeWebApi>(Environment->JavaScriptExecutor, Environment->JavaScriptDelegateBinder, Environment->UnbindDelegate);
+			return Environment->WebApi;
+		});
+	}
+
+	/** What a browser's reconnect handler and OnWebApplicationReplaced listener saw. */
+	struct FReplacementRecord
+	{
+		int32 ReconnectCount = 0;
+		TArray<bool> ReplacedOnGameThread;
+		TArray<bool> ReplacedWithNewWebApplicationCurrent;
+		TArray<bool> ReplacedBeforeReconnectReturned;
+		bool bReconnectReturned = false;
+	};
+
+	/**
+	 * Gives the browser a real connection widget through the test seam (a copy of Construct's binding), with its
+	 * reconnecting ticker when bUseReconnectingTicker is true.
+	 * The reconnect handler that Construct binds installs a new web application, then reloads the page, which needs the
+	 * embedded browser. This handler installs NewWebApplication through the same SetWebApplication, without the reload.
+	 * Without NewWebApplication, the handler only counts. Also records each OnWebApplicationReplaced broadcast.
+	 */
+	static TSharedRef<SAIAssistantWebConnectionWidget> SetUpRecordedReconnect(const TSharedRef<SAIAssistantWebBrowser>& Browser, const TSharedRef<FReplacementRecord>& Record, const TSharedPtr<FWebApplication>& NewWebApplication, bool bUseReconnectingTicker)
+	{
+		const TWeakPtr<SAIAssistantWebBrowser> WeakBrowser = Browser;
+		Browser->OnWebApplicationReplaced.AddLambda([WeakBrowser, Record, NewWebApplication]()
+		{
+			const TSharedPtr<SAIAssistantWebBrowser> PinnedBrowser = WeakBrowser.Pin();
+			Record->ReplacedOnGameThread.Add(IsInGameThread());
+			Record->ReplacedWithNewWebApplicationCurrent.Add(PinnedBrowser.IsValid() && NewWebApplication.IsValid() && FWebBrowserSelectionTestAccessor::GetWebApplication(*PinnedBrowser) == NewWebApplication);
+			Record->ReplacedBeforeReconnectReturned.Add(!Record->bReconnectReturned);
+		});
+		return FWebBrowserSelectionTestAccessor::SetUpWebConnectionWidget(*Browser, [WeakBrowser, Record, NewWebApplication]()
+		{
+			++Record->ReconnectCount;
+			const TSharedPtr<SAIAssistantWebBrowser> PinnedBrowser = WeakBrowser.Pin();
+			if (PinnedBrowser.IsValid() && NewWebApplication.IsValid())
+			{
+				FWebBrowserSelectionTestAccessor::InstallWebApplication(*PinnedBrowser, NewWebApplication);
+			}
+		}, bUseReconnectingTicker);
+	}
+
+	/** A web application without a page. It runs the real load state, so a page load error puts it in its error state. */
+	class FPagelessWebApplication : public FWebApplication
+	{
+	public:
+		FPagelessWebApplication() = default;
+
+		virtual ~FPagelessWebApplication() override
+		{
+			ResetState();
+		}
 	};
 
 	class FConversationSelectionTestBrowser : public SAIAssistantWebBrowser
 	{
 	public:
+		void ScheduleConversationSelectionRetryForTesting(FTickerDelegate Retry, float RetryDelay) override
+		{
+			PendingRetry = MoveTemp(Retry);
+		}
+
+		void RetrySelection()
+		{
+			FTickerDelegate Retry = MoveTemp(PendingRetry);
+			if (Retry.IsBound())
+			{
+				Retry.Execute(0.0f);
+			}
+		}
+
 		bool RequestConversationSelection(const FConversationId& ConversationId, TFunction<void(bool, FString)> OnComplete) override
 		{
 			RequestedConversationIds.Add(ConversationId);
@@ -51,24 +272,37 @@ namespace UE::AIAssistant
 		void NavigateToConversation(const FConversationId& ConversationId) override
 		{
 			NavigatedConversationIds.Add(ConversationId);
+			if (OnNavigate)
+			{
+				OnNavigate();
+			}
 		}
 
-		void CompleteNextRequest(bool bSucceeded, const FString& ErrorMessage = FString())
+		/** Completes the oldest pending request. Returns false when no request is pending. */
+		bool CompleteNextRequest(bool bSucceeded, const FString& ErrorMessage = FString())
 		{
+			if (PendingCompletions.IsEmpty())
+			{
+				return false;
+			}
 			TFunction<void(bool, FString)> Completion = MoveTemp(PendingCompletions[0]);
 			PendingCompletions.RemoveAt(0);
 			Completion(bSucceeded, ErrorMessage);
+			return true;
 		}
 
 		TArray<FConversationId> RequestedConversationIds;
 		TArray<FConversationId> NavigatedConversationIds;
+		/** Runs inside the route change, to replace the selection before the success event. */
+		TFunction<void()> OnNavigate;
 
 	private:
+		FTickerDelegate PendingRetry;
 		TArray<TFunction<void(bool, FString)>> PendingCompletions;
 	};
 }
 
-BEGIN_DEFINE_SPEC(FAIAssistantWebBrowserSelectionSpec, "AIAssistant.Assistant.WebBrowser.ConversationSelection", AIAssistantTest::Flags)
+BEGIN_DEFINE_SPEC(FAIAssistantWebBrowserSelectionSpec, "AIAssistant.Assistant.WebBrowser.ConversationSelection", AIAssistantTest::Flags | EAutomationTestFlags::ProgramContext)
 	FSimpleMulticastDelegate OnPreExit;
 	TSharedPtr<UE::AIAssistant::FCurrentConfig> CurrentConfig;
 	TSharedPtr<SAIAssistantWebBrowser> Browser;
@@ -77,6 +311,15 @@ END_DEFINE_SPEC(FAIAssistantWebBrowserSelectionSpec)
 void FAIAssistantWebBrowserSelectionSpec::Define()
 {
 	using namespace UE::AIAssistant;
+	const auto CanUseSlate = [this]()
+	{
+		if (FSlateApplication::IsInitialized())
+		{
+			return true;
+		}
+		AddInfo(TEXT("Skipped: Slate is not initialized."));
+		return false;
+	};
 
 	BeforeEach([this]()
 	{
@@ -135,6 +378,25 @@ void FAIAssistantWebBrowserSelectionSpec::Define()
 		TestEqual(TEXT("later retry"), FWebBrowserSelectionTestAccessor::GetRetryDelay(8), 2.0f);
 	});
 
+	It("ignores a load completion after the document starts another load", [this]()
+	{
+		FWebBrowserSelectionTestAccessor::SetPageLoading(*Browser);
+		FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Loading);
+		TestEqual(TEXT("the current load stays loading"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Loading")));
+	});
+
+	It("releases its web application without reporting replacement during destruction", [this]()
+	{
+		int32 ReplacementCount = 0;
+		const TSharedRef<FPagelessWebApplication> WebApplication = MakeShared<FPagelessWebApplication>();
+		TSharedPtr<SAIAssistantWebBrowser> TestBrowser = MakeShared<SAIAssistantWebBrowser>();
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*TestBrowser, WebApplication);
+		TestBrowser->OnWebApplicationReplaced.AddLambda([&ReplacementCount]() { ++ReplacementCount; });
+		TestBrowser.Reset();
+		TestEqual(TEXT("destruction does not report replacement"), ReplacementCount, 0);
+		TestFalse(TEXT("destruction removes the update binding"), WebApplication->OnConversationUpdated.IsBound());
+	});
+
 	It("requests, retries, completes, and navigates a conversation selection", [this]()
 	{
 		TSharedRef<FConversationSelectionTestBrowser> TestBrowser = MakeShared<FConversationSelectionTestBrowser>();
@@ -146,7 +408,7 @@ void FAIAssistantWebBrowserSelectionSpec::Define()
 		}
 		TestBrowser->CompleteNextRequest(false, TEXT("not ready"));
 		TestEqual(TEXT("navigation count after failure"), TestBrowser->NavigatedConversationIds.Num(), 0);
-		FTSTicker::GetCoreTicker().Tick(1.0f);
+		TestBrowser->RetrySelection();
 		if (!TestEqual(TEXT("retry request count"), TestBrowser->RequestedConversationIds.Num(), 2))
 		{
 			return;
@@ -172,6 +434,454 @@ void FAIAssistantWebBrowserSelectionSpec::Define()
 		TestFalse(TEXT("selection is no longer pending"), FWebBrowserSelectionTestAccessor::IsSelectionPending(*Browser));
 		TestFalse(TEXT("retry is no longer scheduled"), FWebBrowserSelectionTestAccessor::IsRetryScheduled(*Browser));
 		TestEqual(TEXT("selection generation advances"), FWebBrowserSelectionTestAccessor::GetSelectionGeneration(*Browser), uint64(3));
+	});
+
+	It("reports success once, after the route change is sent", [this]()
+	{
+		TSharedRef<FConversationSelectionTestBrowser> TestBrowser = MakeShared<FConversationSelectionTestBrowser>();
+		const FConversationId ConversationId = MakeConversationId(TEXT("RestoredConversation"));
+		TArray<FString> SucceededConversationIds;
+		int32 NavigationsBeforeSuccess = INDEX_NONE;
+		bool bFailed = false;
+		TestBrowser->OnConversationSelectionSucceeded.AddLambda([&SucceededConversationIds, &NavigationsBeforeSuccess, TestBrowserPtr = &TestBrowser.Get()](const FConversationId& SucceededConversationId)
+		{
+			SucceededConversationIds.Add(SucceededConversationId.Id);
+			NavigationsBeforeSuccess = TestBrowserPtr->NavigatedConversationIds.Num();
+		});
+		TestBrowser->OnConversationSelectionFailed.AddLambda([&bFailed](const FConversationId&, const FString&) { bFailed = true; });
+		TestBrowser->SelectConversation(ConversationId);
+		TestEqual(TEXT("no success before the web API answers"), SucceededConversationIds.Num(), 0);
+		if (!TestTrue(TEXT("the selection is requested"), TestBrowser->CompleteNextRequest(true)))
+		{
+			return;
+		}
+		if (TestEqual(TEXT("success is reported once"), SucceededConversationIds.Num(), 1))
+		{
+			TestEqual(TEXT("the selected conversation is reported"), SucceededConversationIds[0], ConversationId.Id);
+		}
+		TestEqual(TEXT("the route change is sent before the success event"), NavigationsBeforeSuccess, 1);
+		TestFalse(TEXT("no failure is reported"), bFailed);
+	});
+
+	It("does not report success for a failed attempt that is retried", [this]()
+	{
+		TSharedRef<FConversationSelectionTestBrowser> TestBrowser = MakeShared<FConversationSelectionTestBrowser>();
+		int32 SuccessCount = 0;
+		TestBrowser->OnConversationSelectionSucceeded.AddLambda([&SuccessCount](const FConversationId&) { ++SuccessCount; });
+		TestBrowser->SelectConversation(MakeConversationId(TEXT("RestoredConversation")));
+		if (!TestTrue(TEXT("the selection is requested"), TestBrowser->CompleteNextRequest(false, TEXT("not ready"))))
+		{
+			return;
+		}
+		TestEqual(TEXT("a failed attempt does not report success"), SuccessCount, 0);
+		TestBrowser->RetrySelection();
+		if (!TestEqual(TEXT("the retry is requested"), TestBrowser->RequestedConversationIds.Num(), 2))
+		{
+			return;
+		}
+		TestBrowser->CompleteNextRequest(true);
+		TestEqual(TEXT("the successful retry reports success"), SuccessCount, 1);
+	});
+
+	It("does not report success for a replaced selection", [this]()
+	{
+		TSharedRef<FConversationSelectionTestBrowser> TestBrowser = MakeShared<FConversationSelectionTestBrowser>();
+		TArray<FString> SucceededConversationIds;
+		TestBrowser->OnConversationSelectionSucceeded.AddLambda([&SucceededConversationIds](const FConversationId& ConversationId) { SucceededConversationIds.Add(ConversationId.Id); });
+		TestBrowser->SelectConversation(MakeConversationId(TEXT("ReplacedConversation")));
+		TestBrowser->SelectConversation(MakeConversationId(TEXT("CurrentConversation")));
+		if (!TestEqual(TEXT("both selections are requested"), TestBrowser->RequestedConversationIds.Num(), 2))
+		{
+			return;
+		}
+		TestBrowser->CompleteNextRequest(true);
+		TestEqual(TEXT("the replaced selection does not report success"), SucceededConversationIds.Num(), 0);
+		TestEqual(TEXT("the replaced selection does not navigate"), TestBrowser->NavigatedConversationIds.Num(), 0);
+		TestBrowser->CompleteNextRequest(true);
+		if (TestEqual(TEXT("the current selection reports success"), SucceededConversationIds.Num(), 1))
+		{
+			TestEqual(TEXT("the current conversation is reported"), SucceededConversationIds[0], FString(TEXT("CurrentConversation")));
+		}
+	});
+
+	It("does not report success when the selection is replaced during the route change", [this]()
+	{
+		TSharedRef<FConversationSelectionTestBrowser> TestBrowser = MakeShared<FConversationSelectionTestBrowser>();
+		int32 SuccessCount = 0;
+		TestBrowser->OnConversationSelectionSucceeded.AddLambda([&SuccessCount](const FConversationId&) { ++SuccessCount; });
+		// The newer request is never completed, so this runs only for the first route change.
+		TestBrowser->OnNavigate = [TestBrowserPtr = &TestBrowser.Get()]()
+		{
+			TestBrowserPtr->SelectConversation(MakeConversationId(TEXT("NewerConversation")));
+		};
+		TestBrowser->SelectConversation(MakeConversationId(TEXT("FirstConversation")));
+		if (!TestTrue(TEXT("the first selection is requested"), TestBrowser->CompleteNextRequest(true)))
+		{
+			return;
+		}
+		TestEqual(TEXT("the replaced selection does not report success"), SuccessCount, 0);
+		TestEqual(TEXT("the newer selection is requested"), TestBrowser->RequestedConversationIds.Num(), 2);
+	});
+
+	It("does not report success for a stale generation", [this]()
+	{
+		TSharedRef<FConversationSelectionTestBrowser> TestBrowser = MakeShared<FConversationSelectionTestBrowser>();
+		int32 SuccessCount = 0;
+		TestBrowser->OnConversationSelectionSucceeded.AddLambda([&SuccessCount](const FConversationId&) { ++SuccessCount; });
+		const FConversationId ConversationId = MakeConversationId(TEXT("RestoredConversation"));
+		FWebBrowserSelectionTestAccessor::SetSelectionState(*TestBrowser, ConversationId, 2, 0);
+		FWebBrowserSelectionTestAccessor::NavigateToSelectedConversation(*TestBrowser, 1, ConversationId);
+		TestEqual(TEXT("a stale generation does not report success"), SuccessCount, 0);
+		TestEqual(TEXT("a stale generation does not navigate"), TestBrowser->NavigatedConversationIds.Num(), 0);
+		FWebBrowserSelectionTestAccessor::NavigateToSelectedConversation(*TestBrowser, 2, ConversationId);
+		TestEqual(TEXT("the current generation reports success"), SuccessCount, 1);
+	});
+
+	It("does not report success after the maximum failure count", [this]()
+	{
+		int32 SuccessCount = 0;
+		Browser->OnConversationSelectionSucceeded.AddLambda([&SuccessCount](const FConversationId&) { ++SuccessCount; });
+		FWebBrowserSelectionTestAccessor::SetSelectionState(*Browser, MakeConversationId(TEXT("MissingConversation")), 2, 7);
+		FWebBrowserSelectionTestAccessor::HandleSelection(*Browser, 2, false, TEXT("not found"));
+		TestEqual(TEXT("a terminal failure does not report success"), SuccessCount, 0);
+	});
+
+	It("reconnects through the connection widget only when the web application failed", [this, CanUseSlate]()
+	{
+		if (!CanUseSlate())
+		{
+			return;
+		}
+		const TSharedRef<FPagelessWebApplication> WebApplication = MakeShared<FPagelessWebApplication>();
+		FWebBrowserSelectionTestAccessor::SetWebApplication(*Browser, WebApplication);
+		int32 ReconnectCount = 0;
+		// As the handler from Construct, this one installs a new web application.
+		const TSharedRef<SAIAssistantWebConnectionWidget> WebConnectionWidget = FWebBrowserSelectionTestAccessor::SetUpWebConnectionWidget(*Browser, [this, &ReconnectCount]()
+		{
+			++ReconnectCount;
+			FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, MakeShared<FPagelessWebApplication>());
+		});
+		Browser->ReconnectIfWebApplicationFailed();
+		TestEqual(TEXT("the reconnect handler does not run for a web application that has not failed"), ReconnectCount, 0);
+		TestTrue(TEXT("a web application that has not failed stays current"), FWebBrowserSelectionTestAccessor::GetWebApplication(*Browser) == WebApplication);
+		TestFalse(TEXT("the page is shown while connected"), Browser->IsShowingConnectionState());
+		WebApplication->OnPageLoadError();
+		if (!TestEqual(TEXT("a page load error puts the web application in its error state"), WebApplication->GetLoadState(), FWebApplication::ELoadState::Error))
+		{
+			return;
+		}
+		Browser->ReconnectIfWebApplicationFailed();
+		TestEqual(TEXT("the connection widget runs its reconnect handler once, before the reconnect returns"), ReconnectCount, 1);
+		const TSharedPtr<FWebApplication> NewWebApplication = FWebBrowserSelectionTestAccessor::GetWebApplication(*Browser);
+		TestTrue(TEXT("the reconnect handler replaces the failed web application"), NewWebApplication.IsValid() && NewWebApplication != WebApplication);
+		TestEqual(TEXT("the connection widget is reconnecting"), WebConnectionWidget->GetConnectionState(), SAIAssistantWebConnectionWidget::EConnectionState::Reconnecting);
+		TestTrue(TEXT("the connection widget is shown while reconnecting"), Browser->IsShowingConnectionState());
+	});
+
+	It("reconnects from the Reconnect button when the web application fails a web API call after its page loaded", [this, CanUseSlate]()
+	{
+		if (!CanUseSlate())
+		{
+			return;
+		}
+		AddExpectedError(TEXT("JavaScript Execution Failed IsAvailable"), EAutomationExpectedErrorFlags::Contains, 1);
+		const TSharedRef<FFakeWebApiEnvironment> Environment = MakeShared<FFakeWebApiEnvironment>();
+		const TSharedPtr<FWebApplication> LoadedWebApplication = MakeFakeWebApiApplication(*Browser, Environment);
+		if (!TestTrue(TEXT("the browser makes a web application"), LoadedWebApplication.IsValid()))
+		{
+			return;
+		}
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, LoadedWebApplication);
+		const TSharedRef<FPagelessWebApplication> NewWebApplication = MakeShared<FPagelessWebApplication>();
+		const TSharedRef<FReplacementRecord> Record = MakeShared<FReplacementRecord>();
+		const TSharedRef<SAIAssistantWebConnectionWidget> WebConnectionWidget = SetUpRecordedReconnect(Browser.ToSharedRef(), Record, NewWebApplication, true);
+		// A loaded page, set up directly: the page load state that a load completion sets, and the web application's own
+		// load completion. This does not go through the embedded browser's callbacks.
+		FWebBrowserSelectionTestAccessor::SetPageLoaded(*Browser);
+		LoadedWebApplication->OnPageLoadComplete();
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		if (!TestEqual(TEXT("the page is loaded"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Loaded"))))
+		{
+			return;
+		}
+		if (!TestTrue(TEXT("the load completion reached the web API"), Environment->WebApi.IsValid()))
+		{
+			return;
+		}
+		const TArray<FFakeWebApi::FExecutedAsyncFunction> AvailabilityCalls = Environment->WebApi->FindExecutedAsyncFunctions(TEXT(""), FFakeWebApi::GetWebApiAvailableFunction());
+		if (!TestEqual(TEXT("the load completion asks whether the page is available"), AvailabilityCalls.Num(), 1))
+		{
+			return;
+		}
+		// The web API call fails after the page loaded, so the web application enters its error state. Nothing reports
+		// a page load error, so the page stays loaded and the connection widget stays Connected.
+		Environment->WebApi->CompleteAsyncFunction(AvailabilityCalls[0], TEXT("\"unavailable\""), true);
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		TestEqual(TEXT("the page stays loaded"), FWebBrowserSelectionTestAccessor::DescribePageLoadState(*Browser), FString(TEXT("Loaded")));
+		if (!TestEqual(TEXT("the failed web API call puts the web application in its error state"), LoadedWebApplication->GetLoadState(), FWebApplication::ELoadState::Error))
+		{
+			return;
+		}
+		TestEqual(TEXT("the connection widget was not told"), WebConnectionWidget->GetConnectionState(), SAIAssistantWebConnectionWidget::EConnectionState::Connected);
+		TestEqual(TEXT("the browser reports the failed web application as a lost connection over the loaded page"), FWebBrowserSelectionTestAccessor::DescribeConnectionState(*Browser), FString(TEXT("Disconnected")));
+		TestTrue(TEXT("the browser shows the connection widget"), Browser->IsShowingConnectionState());
+		const TSharedPtr<SWidgetSwitcher> ReconnectSwitcher = FindReconnectSwitcher(WebConnectionWidget);
+		if (!TestTrue(TEXT("the connection widget has a Reconnect button"), ReconnectSwitcher.IsValid() && ReconnectSwitcher->GetNumWidgets() == 2 && ReconnectSwitcher->GetWidget(0).IsValid() && ReconnectSwitcher->GetWidget(0)->GetType() == TEXT("SButton")))
+		{
+			return;
+		}
+		// The switcher index is a bound attribute, so the prepass applies it, as in a frame.
+		WebConnectionWidget->SlatePrepass(1.0f);
+		TestEqual(TEXT("the connection widget shows the Reconnect button"), ReconnectSwitcher->GetActiveWidgetIndex(), 0);
+		const TSharedRef<SButton> ReconnectButton = StaticCastSharedRef<SButton>(ReconnectSwitcher->GetWidget(0).ToSharedRef());
+		TestTrue(TEXT("Reconnect is enabled"), ReconnectButton->IsEnabled());
+		ReconnectButton->SimulateClick();
+		TestEqual(TEXT("Reconnect runs the reconnect handler once"), Record->ReconnectCount, 1);
+		TestTrue(TEXT("Reconnect installs the new web application"), FWebBrowserSelectionTestAccessor::GetWebApplication(*Browser) == NewWebApplication);
+		TestEqual(TEXT("the connection widget is reconnecting"), WebConnectionWidget->GetConnectionState(), SAIAssistantWebConnectionWidget::EConnectionState::Reconnecting);
+	});
+
+	It("shows a working Reconnect button for a web application error that the connection widget did not see", [this, CanUseSlate]()
+	{
+		if (!CanUseSlate())
+		{
+			return;
+		}
+		const TSharedRef<FPagelessWebApplication> WebApplication = MakeShared<FPagelessWebApplication>();
+		FWebBrowserSelectionTestAccessor::SetWebApplication(*Browser, WebApplication);
+		int32 ReconnectCount = 0;
+		const TSharedRef<SAIAssistantWebConnectionWidget> WebConnectionWidget = FWebBrowserSelectionTestAccessor::SetUpWebConnectionWidget(*Browser, [&ReconnectCount]() { ++ReconnectCount; });
+		const TSharedPtr<SWidgetSwitcher> ReconnectSwitcher = FindReconnectSwitcher(WebConnectionWidget);
+		if (!TestTrue(TEXT("the connection widget has a Reconnect button and a throbber"), ReconnectSwitcher.IsValid() && ReconnectSwitcher->GetNumWidgets() == 2 && ReconnectSwitcher->GetWidget(0).IsValid() && ReconnectSwitcher->GetWidget(0)->GetType() == TEXT("SButton")))
+		{
+			return;
+		}
+		const auto DisplaysReconnectButton = [&WebConnectionWidget, &ReconnectSwitcher]()
+		{
+			// The switcher index is a bound attribute, so the prepass applies it, as in a frame.
+			WebConnectionWidget->SlatePrepass(1.0f);
+			return ReconnectSwitcher->GetActiveWidgetIndex() == 0;
+		};
+		// FWebApplication::HandleErrorResult enters this error state after a failed web API call, while the page stays
+		// loaded. Nothing calls the browser's OnPageLoadError, so the connection widget keeps its Connected state.
+		WebApplication->OnPageLoadError();
+		if (!TestEqual(TEXT("the connection widget did not see the error"), WebConnectionWidget->GetConnectionState(), SAIAssistantWebConnectionWidget::EConnectionState::Connected))
+		{
+			return;
+		}
+		TestTrue(TEXT("the browser shows the connection widget for a failed web application"), Browser->IsShowingConnectionState());
+		TestTrue(TEXT("the connection widget shows the Reconnect button, not the throbber"), DisplaysReconnectButton());
+		const TSharedRef<SButton> ReconnectButton = StaticCastSharedRef<SButton>(ReconnectSwitcher->GetWidget(0).ToSharedRef());
+		TestTrue(TEXT("Reconnect is enabled"), ReconnectButton->IsEnabled());
+		ReconnectButton->SimulateClick();
+		TestEqual(TEXT("Reconnect runs the reconnect handler once"), ReconnectCount, 1);
+		TestEqual(TEXT("the connection widget is reconnecting"), WebConnectionWidget->GetConnectionState(), SAIAssistantWebConnectionWidget::EConnectionState::Reconnecting);
+		TestFalse(TEXT("the connection widget shows the throbber while it reconnects"), DisplaysReconnectButton());
+		TestTrue(TEXT("the browser still shows the connection widget"), Browser->IsShowingConnectionState());
+	});
+
+	It("does not reconnect without a connection widget", [this]()
+	{
+		const TSharedRef<FPagelessWebApplication> WebApplication = MakeShared<FPagelessWebApplication>();
+		FWebBrowserSelectionTestAccessor::SetWebApplication(*Browser, WebApplication);
+		WebApplication->OnPageLoadError();
+		Browser->ReconnectIfWebApplicationFailed();
+		TestTrue(TEXT("a browser that was not constructed keeps its failed web application"), FWebBrowserSelectionTestAccessor::GetWebApplication(*Browser) == WebApplication);
+		TestEqual(TEXT("the failed web application stays in its error state"), WebApplication->GetLoadState(), FWebApplication::ELoadState::Error);
+		TestFalse(TEXT("a browser that was not constructed shows no connection state"), Browser->IsShowingConnectionState());
+	});
+
+	It("treats a browser without configuration as having no web application", [this]()
+	{
+		const TSharedRef<SAIAssistantWebBrowser> UnconfiguredBrowser = MakeShared<SAIAssistantWebBrowser>();
+		TestFalse(TEXT("no web application is used"), FWebBrowserSelectionTestAccessor::CallsWithWebApplication(*UnconfiguredBrowser));
+	});
+
+	It("reports a web application that replaces another one, once", [this]()
+	{
+		int32 ReplacedCount = 0;
+		Browser->OnWebApplicationReplaced.AddLambda([&ReplacedCount]() { ++ReplacedCount; });
+		const TSharedRef<FPagelessWebApplication> FirstWebApplication = MakeShared<FPagelessWebApplication>();
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, FirstWebApplication);
+		TestEqual(TEXT("the first web application replaces none"), ReplacedCount, 0);
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, FirstWebApplication);
+		TestEqual(TEXT("the same web application replaces none"), ReplacedCount, 0);
+		const TSharedRef<FPagelessWebApplication> SecondWebApplication = MakeShared<FPagelessWebApplication>();
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, SecondWebApplication);
+		TestEqual(TEXT("a new web application is reported once"), ReplacedCount, 1);
+		TestTrue(TEXT("the browser uses the new web application"), FWebBrowserSelectionTestAccessor::GetWebApplication(*Browser) == SecondWebApplication);
+	});
+
+	It("keeps a selection that has not finished when a new web application replaces the previous one", [this]()
+	{
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, MakeShared<FPagelessWebApplication>());
+		FWebBrowserSelectionTestAccessor::SetSelectionState(*Browser, MakeConversationId(TEXT("RestoredConversation")), 2, 3);
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, MakeShared<FPagelessWebApplication>());
+		TestTrue(TEXT("the desired selection is kept"), FWebBrowserSelectionTestAccessor::HasDesiredConversation(*Browser));
+		TestFalse(TEXT("the request to the replaced web application is no longer pending"), FWebBrowserSelectionTestAccessor::IsSelectionPending(*Browser));
+		TestEqual(TEXT("the selection generation advances, so the replaced request cannot complete it"), FWebBrowserSelectionTestAccessor::GetSelectionGeneration(*Browser), uint64(3));
+	});
+
+	It("forwards conversation updates only from its current web application", [this]()
+	{
+		TArray<FString> UpdatedConversationIds;
+		Browser->OnConversationUpdated.AddLambda([&UpdatedConversationIds](const FConversationUpdateEvent& Event) { UpdatedConversationIds.Add(Event.ConversationId.Id); });
+		const TSharedRef<FPagelessWebApplication> ReplacedWebApplication = MakeShared<FPagelessWebApplication>();
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, ReplacedWebApplication);
+		FConversationUpdateEvent Event;
+		Event.UpdateType = EAIAssistantConversationUpdateType::MessagesUpdated;
+		Event.ConversationId = MakeConversationId(TEXT("FirstPageConversation"));
+		ReplacedWebApplication->OnConversationUpdated.Broadcast(*ReplacedWebApplication, Event);
+		TestEqual(TEXT("an update from the current web application is forwarded"), UpdatedConversationIds.Num(), 1);
+		const TSharedRef<FPagelessWebApplication> CurrentWebApplication = MakeShared<FPagelessWebApplication>();
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, CurrentWebApplication);
+		// Something can still hold the replaced web application after its binding is removed.
+		Event.ConversationId = MakeConversationId(TEXT("StalePageConversation"));
+		ReplacedWebApplication->OnConversationUpdated.Broadcast(*ReplacedWebApplication, Event);
+		TestEqual(TEXT("an update from the replaced web application is not forwarded"), UpdatedConversationIds.Num(), 1);
+		Event.ConversationId = MakeConversationId(TEXT("CurrentPageConversation"));
+		CurrentWebApplication->OnConversationUpdated.Broadcast(*CurrentWebApplication, Event);
+		if (TestEqual(TEXT("an update from the new web application is forwarded"), UpdatedConversationIds.Num(), 2))
+		{
+			TestEqual(TEXT("the forwarded update is the new web application's"), UpdatedConversationIds[1], FString(TEXT("CurrentPageConversation")));
+		}
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, ReplacedWebApplication);
+		ReplacedWebApplication->OnConversationUpdated.Broadcast(*ReplacedWebApplication, Event);
+		TestEqual(TEXT("an update from a reinstalled web application is forwarded once"), UpdatedConversationIds.Num(), 3);
+	});
+
+	It("replaces the web application inside the reconnect of a real connection widget that uses its reconnecting ticker", [this, CanUseSlate]()
+	{
+		if (!CanUseSlate())
+		{
+			return;
+		}
+		const TSharedRef<FPagelessWebApplication> FailedWebApplication = MakeShared<FPagelessWebApplication>();
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, FailedWebApplication);
+		const TSharedRef<FPagelessWebApplication> NewWebApplication = MakeShared<FPagelessWebApplication>();
+		const TSharedRef<FReplacementRecord> Record = MakeShared<FReplacementRecord>();
+		const TSharedRef<SAIAssistantWebConnectionWidget> WebConnectionWidget = SetUpRecordedReconnect(Browser.ToSharedRef(), Record, NewWebApplication, true);
+		FailedWebApplication->OnPageLoadError();
+		Browser->ReconnectIfWebApplicationFailed();
+		Record->bReconnectReturned = true;
+		TestTrue(TEXT("the reconnect installs the new web application"), FWebBrowserSelectionTestAccessor::GetWebApplication(*Browser) == NewWebApplication);
+		TestEqual(TEXT("the reconnect handler runs once"), Record->ReconnectCount, 1);
+		if (TestEqual(TEXT("the replacement is broadcast once"), Record->ReplacedOnGameThread.Num(), 1))
+		{
+			TestTrue(TEXT("the replacement is broadcast before ReconnectIfWebApplicationFailed returns"), Record->ReplacedBeforeReconnectReturned[0]);
+			TestTrue(TEXT("the replacement is broadcast on the game thread"), Record->ReplacedOnGameThread[0]);
+			TestTrue(TEXT("the replacement is broadcast when the new web application is current"), Record->ReplacedWithNewWebApplicationCurrent[0]);
+		}
+		TestEqual(TEXT("the connection widget is reconnecting"), WebConnectionWidget->GetConnectionState(), SAIAssistantWebConnectionWidget::EConnectionState::Reconnecting);
+		// The browser has no page, so the reconnect update reports Disconnected without advancing other tickers.
+		WebConnectionWidget->UpdateReconnecting();
+		TestEqual(TEXT("the reconnect update ends the reconnect"), WebConnectionWidget->GetConnectionState(), SAIAssistantWebConnectionWidget::EConnectionState::Disconnected);
+		TestEqual(TEXT("the reconnect update does not run the reconnect handler again"), Record->ReconnectCount, 1);
+	});
+
+	It("fails the web application of the failed page before the reconnect installs a new one, which keeps the selection it was given until the reload's navigation cancels its request into a retry", [this, CanUseSlate]()
+	{
+		if (!CanUseSlate())
+		{
+			return;
+		}
+		AddExpectedError(TEXT("Load failed"), EAutomationExpectedErrorFlags::Contains, 1);
+		const TSharedRef<FPagelessWebApplication> FailedWebApplication = MakeShared<FPagelessWebApplication>();
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, FailedWebApplication);
+		const TSharedRef<FPagelessWebApplication> NewWebApplication = MakeShared<FPagelessWebApplication>();
+		const TSharedRef<FReplacementRecord> Record = MakeShared<FReplacementRecord>();
+		SetUpRecordedReconnect(Browser.ToSharedRef(), Record, NewWebApplication, true);
+		// As the chat sidebar does, a listener selects the saved conversation on the new web application.
+		const TWeakPtr<SAIAssistantWebBrowser> WeakBrowser = Browser;
+		Browser->OnWebApplicationReplaced.AddLambda([WeakBrowser]()
+		{
+			if (const TSharedPtr<SAIAssistantWebBrowser> PinnedBrowser = WeakBrowser.Pin())
+			{
+				PinnedBrowser->SelectConversation(MakeConversationId(TEXT("SavedConversation")));
+			}
+		});
+		// The browser's page load error handling, called directly, not through the embedded browser's callback.
+		FWebBrowserSelectionTestAccessor::HandlePageLoadError(*Browser);
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		TestEqual(TEXT("the reconnect handler runs once"), Record->ReconnectCount, 1);
+		TestTrue(TEXT("the new web application is current"), FWebBrowserSelectionTestAccessor::GetWebApplication(*Browser) == NewWebApplication);
+		TestEqual(TEXT("the web application of the failed page is in its error state"), FailedWebApplication->GetLoadState(), FWebApplication::ELoadState::Error);
+		TestEqual(TEXT("the new web application waits for its page instead of failing"), NewWebApplication->GetLoadState(), FWebApplication::ELoadState::NotLoaded);
+		TestTrue(TEXT("the saved conversation stays desired"), FWebBrowserSelectionTestAccessor::HasDesiredConversation(*Browser));
+		TestTrue(TEXT("the selection on the new web application stays pending"), FWebBrowserSelectionTestAccessor::IsSelectionPending(*Browser));
+		TestFalse(TEXT("the selection on the new web application is not cancelled into a retry"), FWebBrowserSelectionTestAccessor::IsRetryScheduled(*Browser));
+		// The reload's navigation, given to the new web application directly, not through the embedded browser's callback.
+		// It resets the new web application, which cancels the request that waits for its page.
+		int32 FailureBroadcastCount = 0;
+		Browser->OnConversationSelectionFailed.AddLambda([&FailureBroadcastCount](const FConversationId&, const FString&)
+		{
+			++FailureBroadcastCount;
+		});
+		NewWebApplication->OnBeforeNavigation(TEXT("about:blank"), FWebNavigationRequest());
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		TestEqual(TEXT("the reload's navigation resets the new web application"), NewWebApplication->GetLoadState(), FWebApplication::ELoadState::NotLoaded);
+		TestTrue(TEXT("the reload's navigation keeps the saved conversation desired"), FWebBrowserSelectionTestAccessor::HasDesiredConversation(*Browser));
+		TestFalse(TEXT("the reload's navigation cancels the request that waited for the page"), FWebBrowserSelectionTestAccessor::IsSelectionPending(*Browser));
+		TestTrue(TEXT("the cancelled request is retried after the retry delay"), FWebBrowserSelectionTestAccessor::IsRetryScheduled(*Browser));
+		TestEqual(TEXT("the cancelled request is not reported as a failed selection"), FailureBroadcastCount, 0);
+		Browser->OnConversationSelectionFailed.Clear();
+	});
+
+	It("discards repeated page load error work after reconnect replaces its web application", [this, CanUseSlate]()
+	{
+		if (!CanUseSlate())
+		{
+			return;
+		}
+		AddExpectedError(TEXT("Load failed"), EAutomationExpectedErrorFlags::Contains, 1);
+		const TSharedRef<FPagelessWebApplication> FailedWebApplication = MakeShared<FPagelessWebApplication>();
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, FailedWebApplication);
+		const TSharedRef<FPagelessWebApplication> NewWebApplication = MakeShared<FPagelessWebApplication>();
+		const TSharedRef<FReplacementRecord> Record = MakeShared<FReplacementRecord>();
+		SetUpRecordedReconnect(Browser.ToSharedRef(), Record, NewWebApplication, true);
+		FWebBrowserSelectionTestAccessor::HandlePageLoadError(*Browser);
+		FWebBrowserSelectionTestAccessor::SetPageLoading(*Browser);
+		FWebBrowserSelectionTestAccessor::HandlePageLoadError(*Browser, EWebBrowserDocumentState::Loading);
+		TestEqual(TEXT("the reconnect handler runs once"), Record->ReconnectCount, 1);
+		TestTrue(TEXT("the new web application remains current"), FWebBrowserSelectionTestAccessor::GetWebApplication(*Browser) == NewWebApplication);
+		TestEqual(TEXT("the new web application remains ready for its page"), NewWebApplication->GetLoadState(), FWebApplication::ELoadState::NotLoaded);
+	});
+
+	It("handles an error from the replacement reload", [this, CanUseSlate]()
+	{
+		if (!CanUseSlate())
+		{
+			return;
+		}
+		AddExpectedError(TEXT("Load failed"), EAutomationExpectedErrorFlags::Contains, 2);
+		const TSharedRef<FPagelessWebApplication> FailedWebApplication = MakeShared<FPagelessWebApplication>();
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, FailedWebApplication);
+		const TSharedRef<FPagelessWebApplication> NewWebApplication = MakeShared<FPagelessWebApplication>();
+		const TSharedRef<FReplacementRecord> Record = MakeShared<FReplacementRecord>();
+		SetUpRecordedReconnect(Browser.ToSharedRef(), Record, NewWebApplication, true);
+		FWebBrowserSelectionTestAccessor::HandlePageLoadError(*Browser);
+		FWebBrowserSelectionTestAccessor::SetPageLoading(*Browser);
+		FWebBrowserSelectionTestAccessor::HandlePageLoadError(*Browser, EWebBrowserDocumentState::Error);
+		TestEqual(TEXT("the reload error starts another reconnect"), Record->ReconnectCount, 2);
+		TestEqual(TEXT("the replacement web application enters its error state"), NewWebApplication->GetLoadState(), FWebApplication::ELoadState::Error);
+	});
+
+	It("keeps the failed web application and reports no replacement when the reconnect handler installs nothing", [this, CanUseSlate]()
+	{
+		if (!CanUseSlate())
+		{
+			return;
+		}
+		const TSharedRef<FPagelessWebApplication> FailedWebApplication = MakeShared<FPagelessWebApplication>();
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, FailedWebApplication);
+		const TSharedRef<FReplacementRecord> Record = MakeShared<FReplacementRecord>();
+		// As the handler from Construct while the application exits: it installs nothing.
+		SetUpRecordedReconnect(Browser.ToSharedRef(), Record, nullptr, true);
+		FailedWebApplication->OnPageLoadError();
+		Browser->ReconnectIfWebApplicationFailed();
+		TestEqual(TEXT("the reconnect handler ran"), Record->ReconnectCount, 1);
+		TestTrue(TEXT("the failed web application is still current"), FWebBrowserSelectionTestAccessor::GetWebApplication(*Browser) == FailedWebApplication);
+		TestEqual(TEXT("nothing reports a replacement"), Record->ReplacedOnGameThread.Num(), 0);
 	});
 }
 

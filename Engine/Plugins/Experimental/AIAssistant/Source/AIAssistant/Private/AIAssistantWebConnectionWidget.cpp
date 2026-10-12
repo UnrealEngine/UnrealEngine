@@ -146,6 +146,10 @@ void SAIAssistantWebConnectionWidget::Construct(const FArguments& InArgs)
 																						.VAlign(VAlign_Center)
 																						.ContentPadding(FMargin(16.0f, 8.0f))
 																						.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
+																						.IsEnabled_Lambda([this]() -> bool
+																							{
+																								return ConnectionState == EConnectionState::Disconnected || (ConnectionState == EConnectionState::Connected && OnRequestConnectionStateFunction && OnRequestConnectionStateFunction() == EConnectionState::Disconnected);
+																							})
 																						.OnClicked_Lambda([this]() -> FReply
 																							{
 																								StartReconnecting();
@@ -202,6 +206,13 @@ void SAIAssistantWebConnectionWidget::Disconnect()
 
 void SAIAssistantWebConnectionWidget::StartReconnecting()
 {
+	// The owner can lose the connection without telling this widget, for example when its web application fails after
+	// the page loaded. The owner then shows this widget, so its Reconnect button must work from that Connected state.
+	if (ConnectionState == EConnectionState::Connected && OnRequestConnectionStateFunction && OnRequestConnectionStateFunction() == EConnectionState::Disconnected)
+	{
+		Disconnect();
+	}
+
 	if (ConnectionState == EConnectionState::Connected || ConnectionState == EConnectionState::Reconnecting)
 	{
 		return;	
