@@ -68,4 +68,7 @@ public:
 	virtual void GetShowOptionsFilters(UE::Editor::DataStorage::ICoreProvider* DataStorage, TMap<FName, TSharedPtr<UE::Editor::Outliner::FTedsOutlinerFilter>>& Filters) const override;
 	// Persist expansion state for entity/prefab rows across reinstancing by parenting per-outliner UI rows under the outliner row in the widget hierarchy
 	virtual void GetExpansionStateBridge(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams) override;
+	// Add Scene Graph specific entries (e.g. Show Entity GUIDs) to the Show section of the settings menu
+	virtual void GetInitializeViewMenuExtender(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams) override;
+	virtual void PostOutlinerCreated(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle OutlinerRow, const UE::Editor::Outliner::FTedsOutlinerParams& Params) override;
 };

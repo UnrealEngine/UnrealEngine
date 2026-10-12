@@ -2,6 +2,7 @@
 
 #include "Widgets/OutlinerEntityTextWidget.h"
 
+#include "Columns/EntityEditorWidgetColumns.h"
 #include "Columns/EntityIdentificationColumns.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
@@ -203,7 +204,7 @@ TSharedPtr<SWidget> FOutlinerEntityTextWidgetConstructor::CreateEditableWidget(
 	NameTextBlock->SetOnTextCommitted(FOnTextCommitted::CreateStatic(&FOutlinerEntityTextWidgetConstructor::OnCommitEntityText, DataStorage, TargetRow));
 	NameTextBlock->SetHighlightText(MakeNameHighlightAttr(EntityNameAttr, EntitySuffixAttr, FullHighlightAttr));
 
-	TSharedPtr<STextBlock> SuffixTextBlock = CreateEntitySuffixWidget(DataStorage, TargetRow,
+	TSharedPtr<STextBlock> SuffixTextBlock = CreateEntitySuffixWidget(DataStorage, TargetRow, OutlinerWidgetRowHandle,
 		MakeSuffixHighlightAttr(EntityNameAttr, EntitySuffixAttr, FullHighlightAttr));
 
 	return ConcatenateEntityLabelWidget(MoveTemp(NameTextBlock), MoveTemp(SuffixTextBlock));
@@ -228,16 +229,17 @@ TSharedPtr<SWidget> FOutlinerEntityTextWidgetConstructor::CreateNonEditableWidge
 	NameTextBlock->SetText(EntityNameAttr);
 	NameTextBlock->SetHighlightText(MakeNameHighlightAttr(EntityNameAttr, EntitySuffixAttr, FullHighlightAttr));
 
-	TSharedPtr<STextBlock> SuffixTextBlock = CreateEntitySuffixWidget(DataStorage, TargetRow,
+	TSharedPtr<STextBlock> SuffixTextBlock = CreateEntitySuffixWidget(DataStorage, TargetRow, OutlinerWidgetRowHandle,
 		MakeSuffixHighlightAttr(EntityNameAttr, EntitySuffixAttr, FullHighlightAttr));
 
 	return ConcatenateEntityLabelWidget(MoveTemp(NameTextBlock), MoveTemp(SuffixTextBlock));
 }
 
 TSharedPtr<STextBlock> FOutlinerEntityTextWidgetConstructor::CreateEntitySuffixWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
-	UE::Editor::DataStorage::RowHandle TargetRow, TAttribute<FText> SuffixHighlightAttr)
+	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle OutlinerWidgetRow, TAttribute<FText> SuffixHighlightAttr)
 {
 	UE::Editor::DataStorage::FAttributeBinder TargetRowBinder(TargetRow, DataStorage);
+	UE::Editor::DataStorage::FAttributeBinder OutlinerWidgetRowBinder(OutlinerWidgetRow, DataStorage);
 
 	const bool bShouldUseMiddleEllipsis = GetDefault<UEditorStyleSettings>()->bEnableMiddleEllipsis;
 
@@ -247,7 +249,12 @@ TSharedPtr<STextBlock> FOutlinerEntityTextWidgetConstructor::CreateEntitySuffixW
 		.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
 		.OverflowPolicy(bShouldUseMiddleEllipsis ? ETextOverflowPolicy::MiddleEllipsis : TOptional<ETextOverflowPolicy>())
 		.HighlightText(MoveTemp(SuffixHighlightAttr))
-		.IsEnabled(false);
+		.IsEnabled(false)
+		// Outliners opt into hiding the GUID suffix by tagging their widget row
+		.Visibility(OutlinerWidgetRowBinder.BindColumnsPresence<FHideEntityGuidsTag>([](bool bHideGuids)
+		{
+			return bHideGuids ? EVisibility::Collapsed : EVisibility::Visible;
+		}));
 }
 
 TSharedPtr<SWidget> FOutlinerEntityTextWidgetConstructor::ConcatenateEntityLabelWidget(TSharedPtr<SWidget> LabelWidget,

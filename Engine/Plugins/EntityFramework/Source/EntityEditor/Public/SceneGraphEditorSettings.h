@@ -7,9 +7,9 @@
 #include "SceneGraphEditorSettings.generated.h"
 
 /**
- * Settings for the Entity Framework plug-in.
+ * Settings for the Entity Framework plug-in. Saved per user and shared across projects.
  */
-UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+UCLASS(MinimalAPI, config = EditorSettings)
 class USceneGraphEditorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
@@ -25,5 +25,9 @@ public:
 
 	UPROPERTY(config, EditAnywhere, Category = "Edit in Place", Meta = (DisplayName = "Isolated Rendering"))
 	bool bIsolateSelectionWhenEditingInPlace = true;
+
+	/** Whether entity labels in the Scene Graph outliners (level editor and prefab editor) display their GUID suffix. */
+	UPROPERTY(config, EditAnywhere, Category = "Outliner", Meta = (DisplayName = "Show Entity GUIDs"))
+	bool bShowEntityGuidsInOutliner = true;
 private:
 };

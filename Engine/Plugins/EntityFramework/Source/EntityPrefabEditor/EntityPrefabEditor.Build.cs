@@ -51,6 +51,7 @@ namespace UnrealBuildTool.Rules
 				"ContentBrowser",
 				"ContentBrowserData",
 				"DataValidation",
+				"DeveloperSettings",
 				"EditorSubsystem",
 				"EditorViewport",
 				"EngineAssetDefinitions",

@@ -64,10 +64,11 @@ protected:
 		UE::Editor::DataStorage::RowHandle WidgetRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 	
-	// Helper to create the suffix part of the text widget
+	// Helper to create the suffix part of the text widget. The suffix is hidden while the owning outliner's widget row has FHideEntityGuidsTag.
 	virtual TSharedPtr<STextBlock> CreateEntitySuffixWidget(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle OutlinerWidgetRow,
 		TAttribute<FText> SuffixHighlightAttr);
 	
 	// Combine the label and suffix of the entity name into one widget

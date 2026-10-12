@@ -2,6 +2,7 @@
 
 #include "TedsSceneOutlinerWidget.h"
 
+#include "Columns/EntityEditorWidgetColumns.h"
 #include "Columns/EntityIdentificationColumns.h"
 #include "Columns/SceneOutlinerColumns.h"
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
@@ -14,18 +15,22 @@
 #include "OutlinerEntityLabelWidget.h"
 #include "TedsActorTableNames.h"
 #include "ILevelEditor.h"
+#include "ISceneOutliner.h"
 #include "IVerseAccessSpecifierProvider.h"
 #include "LevelEditor.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "Modules/ModuleManager.h"
+#include "SceneGraphEditorSettings.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneOutlinerModule.h"
+#include "SSceneOutliner.h"
 #include "TedsOutlinerHelpers.h"
 #include "TedsOutlinerImpl.h"
 #include "TedsOutlinerModule.h"
 #include "TedsOutlinerFilter.h"
 #include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "TypedElementOutliner/TedsHybridOutlinerHelpers.h"
 #include "TypedElementOutliner/ActorCompatibility/TEDSActorOutlinerMode.h"
@@ -430,6 +435,97 @@ void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetExpansionStateBridge(UE
 			BaseSet(Row, bIsExpanded);
 		}
 	};
+}
+
+void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetInitializeViewMenuExtender(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams)
+{
+	using namespace UE::Editor::Outliner;
+
+	Super::GetInitializeViewMenuExtender(OutlinerParams);
+
+	FOnExtendViewMenu BaseInitializeViewMenuExtender = MoveTemp(OutlinerParams.OnInitializeViewMenuExtender);
+	OutlinerParams.OnInitializeViewMenuExtender = FOnExtendViewMenu::CreateLambda([BaseInitializeViewMenuExtender](TSharedPtr<FExtender> Extender)
+	{
+		BaseInitializeViewMenuExtender.ExecuteIfBound(Extender);
+
+		// Not a show filter since it doesn't filter rows and is shared across outliners. 
+		// The outliner "Options" section directly follows the "Show" section and there is no hook for the end of "Show", so adding the entry before "Options" places it at the bottom of "Show".
+		Extender->AddMenuExtension("OutlinerSelectionOptions", EExtensionHook::Before, nullptr, FMenuExtensionDelegate::CreateLambda([](FMenuBuilder& MenuBuilder)
+		{
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("ShowEntityGuidsLabel", "Show Entity GUIDs"),
+				LOCTEXT("ShowEntityGuidsTooltip", "Show the GUID suffix of entity names in the Outliner."),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([]()
+					{
+						USceneGraphEditorSettings* Settings = GetMutableDefault<USceneGraphEditorSettings>();
+						Settings->bShowEntityGuidsInOutliner = !Settings->bShowEntityGuidsInOutliner;
+						Settings->SaveConfig();
+
+						// Broadcasts USceneGraphEditorSettings::OnSettingChanged so every outliner showing entities can update
+						FPropertyChangedEvent PropertyChangedEvent(USceneGraphEditorSettings::StaticClass()->FindPropertyByName(
+							GET_MEMBER_NAME_CHECKED(USceneGraphEditorSettings, bShowEntityGuidsInOutliner)));
+						Settings->PostEditChangeProperty(PropertyChangedEvent);
+					}),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateLambda([]()
+					{
+						return GetDefault<USceneGraphEditorSettings>()->bShowEntityGuidsInOutliner;
+					})
+				),
+				NAME_None,
+				EUserInterfaceActionType::ToggleButton
+			);
+		}));
+	});
+}
+
+void FEntityEditorTedsSceneOutlinerWidgetConstructor::PostOutlinerCreated(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::RowHandle OutlinerRow, const UE::Editor::Outliner::FTedsOutlinerParams& Params)
+{
+	using namespace UE::Editor::DataStorage;
+
+	Super::PostOutlinerCreated(DataStorage, OutlinerRow, Params);
+
+	if (!DataStorage || !DataStorage->IsRowAvailable(OutlinerRow))
+	{
+		return;
+		
+	}
+
+	// Keep the outliner row's FHideEntityGuidsTag in sync with USceneGraphEditorSettings::bShowEntityGuidsInOutliner
+	auto ApplyShowEntityGuids = [DataStorage, OutlinerRow]()
+	{
+		if (DataStorage->IsRowAvailable(OutlinerRow))
+		{
+			if (GetDefault<USceneGraphEditorSettings>()->bShowEntityGuidsInOutliner)
+			{
+				DataStorage->RemoveColumn<FHideEntityGuidsTag>(OutlinerRow);
+			}
+			else
+			{
+				DataStorage->AddColumn<FHideEntityGuidsTag>(OutlinerRow);
+			}
+		}
+	};
+	ApplyShowEntityGuids();
+
+	if (const FSceneOutlinerColumn* OutlinerColumn = DataStorage->GetColumn<FSceneOutlinerColumn>(OutlinerRow))
+	{
+		if (TSharedPtr<ISceneOutliner> Outliner = OutlinerColumn->Outliner.Pin())
+		{
+			GetMutableDefault<USceneGraphEditorSettings>()->OnSettingChanged().AddSPLambda(Outliner.Get(),
+				[ApplyShowEntityGuids](UObject*, FPropertyChangedEvent& PropertyChangedEvent)
+				{
+					const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
+					if (PropertyName.IsNone() || PropertyName == GET_MEMBER_NAME_CHECKED(USceneGraphEditorSettings, bShowEntityGuidsInOutliner))
+					{
+						ApplyShowEntityGuids();
+					}
+				});
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

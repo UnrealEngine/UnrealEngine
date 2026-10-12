@@ -3,6 +3,7 @@
 #include "EntityPrefabToolkit.h"
 
 #include "AssetEditorModeManager.h"
+#include "Columns/EntityEditorWidgetColumns.h" // FHideEntityGuidsTag
 #include "Columns/EntityIdentificationColumns.h" // FEntityTag
 #include "EditorViewportCommands.h"
 #include "EditorViewportTabContent.h"
@@ -37,6 +38,7 @@
 #include "ISCSEditorUICustomization.h"
 #include "LevelEditor.h"
 #include "LevelEntity.h"
+#include "SceneGraphEditorSettings.h"
 #include "SceneGraphEditorUIUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphSubobjectEditorUtil.h"
@@ -1371,6 +1373,32 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 		}
 	});
 
+	// Shared with the level editor's Scene Graph outliner through USceneGraphEditorSettings. The hierarchy viewer's widget row tag is synced in
+	// response to USceneGraphEditorSettings::OnSettingChanged once the viewer is created below.
+	TSharedRef<FTedsCompositeHierarchyViewerOption> ShowEntityGuidsOption = MakeShared<FTedsCompositeHierarchyViewerOption>(
+		LOCTEXT("ShowEntityGuids", "Show Entity GUIDs"),
+		LOCTEXT("ShowEntityGuidsToolTip", "Show the GUID suffix of entity names in the outliner."),
+		FTedsCompositeHierarchyViewerOption::EOptionCategories::Show,
+		GetDefault<USceneGraphEditorSettings>()->bShowEntityGuidsInOutliner);
+	
+	ShowEntityGuidsOption->OnToggle().AddLambda([](bool bShow)
+	{
+		USceneGraphEditorSettings* Settings = GetMutableDefault<USceneGraphEditorSettings>();
+		// The option is re-synced when the setting is changed elsewhere, don't save and broadcast again in that case
+		if (Settings->bShowEntityGuidsInOutliner != bShow)
+		{
+			Settings->bShowEntityGuidsInOutliner = bShow;
+			Settings->SaveConfig();
+
+			// Broadcasts USceneGraphEditorSettings::OnSettingChanged so every outliner showing entities can update
+			FPropertyChangedEvent PropertyChangedEvent(USceneGraphEditorSettings::StaticClass()->FindPropertyByName(
+				GET_MEMBER_NAME_CHECKED(USceneGraphEditorSettings, bShowEntityGuidsInOutliner)));
+			Settings->PostEditChangeProperty(PropertyChangedEvent);
+		}
+	});
+	
+	Options.Add(ShowEntityGuidsOption);
+
 	const bool bInitialShowParentRowsWhenFiltered = GetDefault<UEntityPrefabEditorSettings>()->bShowParentRowsWhenFiltered;
 	{
 		TSharedPtr<FTedsCompositeHierarchyViewerOption> ShowParentRowsWhenFilteredOption = MakeShared<FTedsCompositeHierarchyViewerOption>(
@@ -1452,6 +1480,40 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 	const RowHandle WidgetRow = HierarchyViewer->GetWidgetRowHandle();
 
 	DataStorage->AddColumn<FTableViewerRenameSelectionColumn>(WidgetRow);
+
+	// Entity label widgets hide their GUID suffix while the hierarchy viewer's widget row has FHideEntityGuidsTag
+	auto ApplyShowEntityGuids = [DataStorage = DataStorage, WidgetRow, WeakShowEntityGuidsOption = ShowEntityGuidsOption.ToWeakPtr()]()
+	{
+		const bool bShow = GetDefault<USceneGraphEditorSettings>()->bShowEntityGuidsInOutliner;
+		if (DataStorage->IsRowAvailable(WidgetRow))
+		{
+			if (bShow)
+			{
+				DataStorage->RemoveColumn<FHideEntityGuidsTag>(WidgetRow);
+			}
+			else
+			{
+				DataStorage->AddColumn<FHideEntityGuidsTag>(WidgetRow);
+			}
+		}
+		if (TSharedPtr<FTedsCompositeHierarchyViewerOption> ShowEntityGuidsOptionPin = WeakShowEntityGuidsOption.Pin();
+			ShowEntityGuidsOptionPin && ShowEntityGuidsOptionPin->IsActive() != bShow)
+		{
+			ShowEntityGuidsOptionPin->ToggleIsActive();
+		}
+	};
+	
+	ApplyShowEntityGuids();
+	
+	GetMutableDefault<USceneGraphEditorSettings>()->OnSettingChanged().AddSPLambda(this,
+		[ApplyShowEntityGuids](UObject*, FPropertyChangedEvent& PropertyChangedEvent)
+		{
+			const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
+			if (PropertyName.IsNone() || PropertyName == GET_MEMBER_NAME_CHECKED(USceneGraphEditorSettings, bShowEntityGuidsInOutliner))
+			{
+				ApplyShowEntityGuids();
+			}
+		});
 
 	TWeakPtr<FEntityPrefabToolkit> EntityPrefabEditorPtr = StaticCastSharedRef<FEntityPrefabToolkit>(AsShared());
 	
