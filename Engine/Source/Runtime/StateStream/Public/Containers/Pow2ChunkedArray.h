@@ -3,11 +3,12 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "HAL/PlatformAtomics.h"
 #include "HAL/PlatformMath.h"
 #include "HAL/UnrealMemory.h"
+#include "Misc/AssertionMacros.h"
 #include "Templates/UnrealTemplate.h" // MoveTemp / Forward (required for standalone header compilation)
 #include <atomic>
+#include <type_traits>
 
 namespace UE::StateStream::Private
 {
@@ -53,7 +54,8 @@ public:
 	 *  AddUninitialized do NOT give this guarantee - their concurrent-adder contract claims Size
 	 *  first and writes the element after, so a racing prober can pass the bounds check and read an
 	 *  unconstructed slot. Single-threaded with respect to other growers. No-op when NewNum <= Num(). */
-	inline void GrowToNumConstructed(uint32 NewNum, const T& InitValue);
+	template<typename InitType>
+	inline void GrowToNumConstructed(uint32 NewNum, const InitType& InitValue);
 
 	inline const T& operator[](uint32 Index) const;
 	inline T& operator[](uint32 Index);
@@ -94,11 +96,35 @@ private:
 	inline T* GetSlotPtr(uint32 Index)
 	{
 		const uint32 BucketIndex = GetBucketIndex(Index);
-		return reinterpret_cast<T*>(Buckets[BucketIndex]) + (Index - GetBucketStart(BucketIndex));
+		return static_cast<T*>(Buckets[BucketIndex].load(std::memory_order_relaxed)) + (Index - GetBucketStart(BucketIndex));
+	}
+
+	/** Publish a bucket at BucketIndex unless another thread already has, and return the published one */
+	inline void* PublishBucket(uint32 BucketIndex);
+
+	/** Null every bucket pointer without freeing. Single-threaded. */
+	inline void ClearBuckets()
+	{
+		for (std::atomic<void*>& Bucket : Buckets)
+		{
+			Bucket.store(nullptr, std::memory_order_relaxed);
+		}
+	}
+
+	/** Take Other's buckets and leave it empty, so its destructor frees nothing. Single-threaded. */
+	inline void StealBuckets(FPow2ChunkedArray& Other)
+	{
+		Size = Other.Size.load();
+		for (uint32 BucketIndex = 0; BucketIndex < BucketCount; ++BucketIndex)
+		{
+			Buckets[BucketIndex].store(Other.Buckets[BucketIndex].load(std::memory_order_relaxed), std::memory_order_relaxed);
+		}
+		Other.Size = 0;
+		Other.ClearBuckets();
 	}
 
 	std::atomic<uint32> Size;
-	volatile int64 Buckets[BucketCount];
+	std::atomic<void*> Buckets[BucketCount];
 };
 
 template<typename T, uint32 MinSize, uint32 MaxSize>
@@ -108,7 +134,7 @@ void FPow2ChunkedArray<T, MinSize, MaxSize>::Reset()
 	uint32 Left = Size;
 	for (uint32 BucketIndex=0; BucketIndex < BucketCount; ++BucketIndex)
 	{
-		T* Elements = reinterpret_cast<T*>(Buckets[BucketIndex]);
+		T* Elements = static_cast<T*>(Buckets[BucketIndex].load(std::memory_order_relaxed));
 		uint32 LeftInBucket = FPlatformMath::Min(Left, GetBucketSize(BucketIndex));
 		if (!std::is_trivially_destructible_v<T>)
 		{
@@ -122,7 +148,7 @@ void FPow2ChunkedArray<T, MinSize, MaxSize>::Reset()
 	}
 	// Return to a valid empty state (required by move-assign, which Resets then steals the buckets)
 	Size = 0;
-	FMemory::Memset((int64*)Buckets, 0, sizeof(Buckets));
+	ClearBuckets();
 }
 
 template<typename T, uint32 MinSize, uint32 MaxSize>
@@ -134,9 +160,9 @@ void FPow2ChunkedArray<T, MinSize, MaxSize>::CopyFrom(const FPow2ChunkedArray<T,
 	// Ensure buckets cover the target range (reuse existing ones)
 	for (uint32 BucketIndex = 0, LastBucket = NewNum ? GetBucketIndex(NewNum - 1) : 0; NewNum && BucketIndex <= LastBucket; ++BucketIndex)
 	{
-		if (!Buckets[BucketIndex])
+		if (!Buckets[BucketIndex].load(std::memory_order_relaxed))
 		{
-			Buckets[BucketIndex] = int64(FMemory::Malloc(GetBucketSize(BucketIndex) * sizeof(T), alignof(T)));
+			Buckets[BucketIndex].store(FMemory::Malloc(GetBucketSize(BucketIndex) * sizeof(T), alignof(T)), std::memory_order_relaxed);
 		}
 	}
 
@@ -147,8 +173,8 @@ void FPow2ChunkedArray<T, MinSize, MaxSize>::CopyFrom(const FPow2ChunkedArray<T,
 		for (uint32 BucketIndex = 0; Left; ++BucketIndex)
 		{
 			const uint32 CountInBucket = FPlatformMath::Min(Left, GetBucketSize(BucketIndex));
-			FMemory::Memcpy(reinterpret_cast<T*>(Buckets[BucketIndex]),
-				reinterpret_cast<const T*>(Other.Buckets[BucketIndex]), CountInBucket * sizeof(T));
+			FMemory::Memcpy(Buckets[BucketIndex].load(std::memory_order_relaxed),
+				Other.Buckets[BucketIndex].load(std::memory_order_relaxed), CountInBucket * sizeof(T));
 			Left -= CountInBucket;
 		}
 	}
@@ -177,7 +203,7 @@ template<typename T, uint32 MinSize, uint32 MaxSize>
 FPow2ChunkedArray<T, MinSize, MaxSize>::FPow2ChunkedArray(const FPow2ChunkedArray<T, MinSize, MaxSize>& Other)
 {
 	Size = 0;
-	FMemory::Memset((int64*)Buckets, 0, sizeof(Buckets));
+	ClearBuckets();
 	CopyFrom(Other);
 }
 
@@ -195,11 +221,8 @@ FPow2ChunkedArray<T, MinSize, MaxSize>& FPow2ChunkedArray<T, MinSize, MaxSize>::
 template<typename T, uint32 MinSize, uint32 MaxSize>
 FPow2ChunkedArray<T, MinSize, MaxSize>::FPow2ChunkedArray(FPow2ChunkedArray<T, MinSize, MaxSize>&& Other)
 {
-	Size = Other.Size.load();
-	FMemory::Memcpy((void*)Buckets, (const void*)Other.Buckets, sizeof(Buckets));
-	// Empty the source so its destructor is a no-op (the critical double-free guard)
-	Other.Size = 0;
-	FMemory::Memset((int64*)Other.Buckets, 0, sizeof(Other.Buckets));
+	// Empties the source so its destructor is a no-op (the critical double-free guard)
+	StealBuckets(Other);
 }
 
 template<typename T, uint32 MinSize, uint32 MaxSize>
@@ -208,10 +231,7 @@ FPow2ChunkedArray<T, MinSize, MaxSize>& FPow2ChunkedArray<T, MinSize, MaxSize>::
 	if (this != &Other)
 	{
 		Reset();
-		Size = Other.Size.load();
-		FMemory::Memcpy((void*)Buckets, (const void*)Other.Buckets, sizeof(Buckets));
-		Other.Size = 0;
-		FMemory::Memset((int64*)Other.Buckets, 0, sizeof(Other.Buckets));
+		StealBuckets(Other);
 	}
 	return *this;
 }
@@ -219,7 +239,7 @@ FPow2ChunkedArray<T, MinSize, MaxSize>& FPow2ChunkedArray<T, MinSize, MaxSize>::
 template<typename T, uint32 MinSize, uint32 MaxSize>
 FPow2ChunkedArray<T, MinSize, MaxSize>::FPow2ChunkedArray()
 {
-	FMemory::Memset((int64*)Buckets, 0, sizeof(Buckets));
+	ClearBuckets();
 }
 
 template<typename T, uint32 MinSize, uint32 MaxSize>
@@ -273,21 +293,14 @@ void FPow2ChunkedArray<T, MinSize, MaxSize>::GrowToNum(uint32 NewNum)
 	check(LastBucket < BucketCount);
 	for (uint32 BucketIndex = FirstBucket; BucketIndex <= LastBucket; ++BucketIndex)
 	{
-		volatile int64& BucketRef = Buckets[BucketIndex];
-		if (!FPlatformAtomics::AtomicRead(&BucketRef))
-		{
-			void* NewPtr = FMemory::Malloc(GetBucketSize(BucketIndex) * sizeof(T), alignof(T));
-			if (FPlatformAtomics::InterlockedCompareExchange(&BucketRef, int64(NewPtr), 0))
-			{
-				FMemory::Free(NewPtr);
-			}
-		}
+		PublishBucket(BucketIndex);
 	}
 	Size = NewNum;
 }
 
 template<typename T, uint32 MinSize, uint32 MaxSize>
-void FPow2ChunkedArray<T, MinSize, MaxSize>::GrowToNumConstructed(uint32 NewNum, const T& InitValue)
+template<typename InitType>
+void FPow2ChunkedArray<T, MinSize, MaxSize>::GrowToNumConstructed(uint32 NewNum, const InitType& InitValue)
 {
 	const uint32 CurrentNum = Size;
 	if (NewNum <= CurrentNum)
@@ -299,15 +312,7 @@ void FPow2ChunkedArray<T, MinSize, MaxSize>::GrowToNumConstructed(uint32 NewNum,
 	check(LastBucket < BucketCount);
 	for (uint32 BucketIndex = FirstBucket; BucketIndex <= LastBucket; ++BucketIndex)
 	{
-		volatile int64& BucketRef = Buckets[BucketIndex];
-		if (!FPlatformAtomics::AtomicRead(&BucketRef))
-		{
-			void* NewPtr = FMemory::Malloc(GetBucketSize(BucketIndex) * sizeof(T), alignof(T));
-			if (FPlatformAtomics::InterlockedCompareExchange(&BucketRef, int64(NewPtr), 0))
-			{
-				FMemory::Free(NewPtr);
-			}
-		}
+		PublishBucket(BucketIndex);
 	}
 	// Construct every new slot BEFORE the Size publish - the whole point of this primitive (see decl).
 	for (uint32 Index = CurrentNum; Index < NewNum; ++Index)
@@ -325,7 +330,7 @@ const T* FPow2ChunkedArray<T, MinSize, MaxSize>::GetPtr(uint32 Index) const
 		return nullptr;
 	}
 	const uint32 BucketIndex = GetBucketIndex(Index);
-	const T* BucketPtr = reinterpret_cast<const T*>(FPlatformAtomics::AtomicRead(&Buckets[BucketIndex]));
+	const T* BucketPtr = static_cast<const T*>(Buckets[BucketIndex].load());
 	return BucketPtr ? BucketPtr + (Index - GetBucketStart(BucketIndex)) : nullptr;
 }
 
@@ -354,7 +359,7 @@ const T& FPow2ChunkedArray<T, MinSize, MaxSize>::GetElementAt(uint32 Index) cons
 	uint32 BucketIndex = GetBucketIndex(Index);
 	uint32 BucketStart = GetBucketStart(BucketIndex);
 	uint32 BucketOffset = Index - BucketStart;
-	return reinterpret_cast<const T*>(Buckets[BucketIndex])[BucketOffset];
+	return static_cast<const T*>(Buckets[BucketIndex].load(std::memory_order_relaxed))[BucketOffset];
 }
 
 template<typename T, uint32 MinSize, uint32 MaxSize>
@@ -364,29 +369,35 @@ void* FPow2ChunkedArray<T, MinSize, MaxSize>::AddUninitialized(uint32& OutIndex)
 	uint32 BucketIndex = GetBucketIndex(Index);
 	check(BucketIndex < BucketCount);
 
-	volatile int64& BucketRef = Buckets[BucketIndex];
-		
-	int64 BucketRes = FPlatformAtomics::AtomicRead(&BucketRef);
-	if (!BucketRes)
-	{
-		void* NewPtr = FMemory::Malloc(GetBucketSize(BucketIndex) * sizeof(T), alignof(T));
-		BucketRes = FPlatformAtomics::InterlockedCompareExchange(&BucketRef, int64(NewPtr), 0);
-		if (BucketRes)
-		{
-			FMemory::Free(NewPtr);
-		}
-		else
-		{
-			BucketRes = int64(NewPtr);
-		}
-	}
+	void* Bucket = PublishBucket(BucketIndex);
 
 	uint32 BucketStart = GetBucketStart(BucketIndex);
 	uint32 BucketOffset = Index - BucketStart;
 
 	OutIndex = Index;
 
-	return reinterpret_cast<T*>(BucketRes) + BucketOffset;
+	return static_cast<T*>(Bucket) + BucketOffset;
+}
+
+template<typename T, uint32 MinSize, uint32 MaxSize>
+void* FPow2ChunkedArray<T, MinSize, MaxSize>::PublishBucket(uint32 BucketIndex)
+{
+	std::atomic<void*>& Bucket = Buckets[BucketIndex];
+	void* Published = Bucket.load();
+	if (!Published)
+	{
+		void* NewPtr = FMemory::Malloc(GetBucketSize(BucketIndex) * sizeof(T), alignof(T));
+		if (Bucket.compare_exchange_strong(Published, NewPtr))
+		{
+			Published = NewPtr;
+		}
+		else
+		{
+			// Another thread published first, and the exchange loaded its bucket into Published
+			FMemory::Free(NewPtr);
+		}
+	}
+	return Published;
 }
 
 template<typename T, uint32 MinSize, uint32 MaxSize>

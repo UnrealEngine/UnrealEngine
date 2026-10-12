@@ -1,12 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// HEADER_UNIT_SKIP - Internal to EntityStateStream.h (include that header instead; these siblings rely on its include order)
 #pragma once
 
-// Internal to the entity state stream: include "EntityStateStream.h" rather than this header
-// directly: it relies on the enums, debug helpers and sibling Entity headers that
-// EntityStateStream.h provides in dependency order.
+// Internal to the entity state stream: include "EntityStateStream.h" rather than this header directly.
 
 #include "Containers/ChunkedBitArray.h"
+#include "Entity/ComponentConsumerIterator.h"
+#include "Entity/EntityConsumerProxy.h"
 
 namespace UE::StateStream
 {

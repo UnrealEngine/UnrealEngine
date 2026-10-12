@@ -5,9 +5,10 @@
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
 #include "Containers/Array.h"
-#include "HAL/PlatformAtomics.h"
 #include "Pow2ChunkedArray.h"
 #include "ChunkedBitArray.h"
+
+#include <atomic>
 
 namespace UE::StateStream::Private
 {
@@ -58,7 +59,7 @@ private:
 	FPow2ChunkedArray<T> Array;
 	uint32 FirstFreeIndex = ~0u;       // intrusive free list head (default mode)
 	TArray<uint32> FreeIndices;        // side free stack (recycle mode)
-	volatile int32 NumItems = 0;
+	std::atomic<int32> NumItems = 0;
 	FChunkedBitArray ValidItems;
 };
 
@@ -68,7 +69,7 @@ TStableSparseArray<T, bRecycleElements>::TStableSparseArray()
 	// The intrusive free list lives in the freed elements' bytes; recycle mode doesn't need the room.
 	static_assert(bRecycleElements || sizeof(T) >= sizeof(uint32));
 	FirstFreeIndex = ~0u;
-	NumItems = 0;
+	NumItems.store(0, std::memory_order_relaxed);
 }
 
 template<typename T, bool bRecycleElements>
@@ -90,7 +91,7 @@ TStableSparseArray<T, bRecycleElements>::~TStableSparseArray()
 	}
 	// Recycle mode: every slot below Array.Num() (valid or parked) is constructed - the backing
 	// array's destructor handles all of them.
-	NumItems = 0;
+	NumItems.store(0, std::memory_order_relaxed);
 }
 
 template<typename T, bool bRecycleElements>
@@ -117,7 +118,7 @@ uint32 TStableSparseArray<T, bRecycleElements>::ClaimSlot(bool& bOutIsConstructe
 		{
 			const uint32 Index = FreeIndices.Pop(EAllowShrinking::No);
 			ValidItems.SetBit(Index);
-			FPlatformAtomics::InterlockedIncrement(&NumItems);
+			NumItems.fetch_add(1);
 			bOutIsConstructed = true; // parked live element - assign into it
 			return Index;
 		}
@@ -131,7 +132,7 @@ uint32 TStableSparseArray<T, bRecycleElements>::ClaimSlot(bool& bOutIsConstructe
 			// lock so the slot's {free-list membership, valid bit, NumItems} are coherent.
 			FirstFreeIndex = *reinterpret_cast<uint32*>(&Array[Index]);
 			ValidItems.SetBit(Index);
-			FPlatformAtomics::InterlockedIncrement(&NumItems);
+			NumItems.fetch_add(1);
 			bOutIsConstructed = false; // intrusive slots are destructed on removal
 			return Index;
 		}
@@ -145,7 +146,7 @@ uint32 TStableSparseArray<T, bRecycleElements>::ClaimSlot(bool& bOutIsConstructe
 	Array.AddUninitialized(OutIndex);
 	ValidItems.PadToNum(OutIndex + 1);
 	ValidItems.SetBit(OutIndex);
-	FPlatformAtomics::InterlockedIncrement(&NumItems);
+	NumItems.fetch_add(1);
 	bOutIsConstructed = false;
 	return OutIndex;
 }
@@ -187,7 +188,7 @@ void TStableSparseArray<T, bRecycleElements>::RemoveAt(uint32 Index)
 		UE::TUniqueLock Lock(FreeListLock);
 		ValidItems.ClearBit(Index);
 		FreeIndices.Push(Index);
-		FPlatformAtomics::InterlockedDecrement(&NumItems);
+		NumItems.fetch_sub(1);
 	}
 	else
 	{
@@ -202,7 +203,7 @@ void TStableSparseArray<T, bRecycleElements>::RemoveAt(uint32 Index)
 		ValidItems.ClearBit(Index);
 		*reinterpret_cast<uint32*>(&Element) = FirstFreeIndex;
 		FirstFreeIndex = Index;
-		FPlatformAtomics::InterlockedDecrement(&NumItems);
+		NumItems.fetch_sub(1);
 	}
 }
 
@@ -269,11 +270,11 @@ uint32 TStableSparseArray<T, bRecycleElements>::GetUsedCount() const
 			while (Index != ~0u)
 			{
 				--UsedCount;
-				Index = *(uint32*)&Array[Index];
+				Index = *reinterpret_cast<const uint32*>(&Array[Index]);
 			}
 		}
 	}
-	check(UsedCount == static_cast<uint32>(FPlatformAtomics::AtomicRead(&NumItems)));
+	check(UsedCount == static_cast<uint32>(NumItems.load()));
 	return UsedCount;
 }
 

@@ -1,15 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// HEADER_UNIT_SKIP - Internal to EntityStateStream.h (include that header instead; these siblings rely on its include order)
 #pragma once
 
-// Shared entity/component utilities (enums, TFixedString, TComponentPayload, system interfaces).
-// Included first by EntityStateStream.h: every other Entity/ header relies on them.
+// Shared entity/component utilities (debug filters, enums, TFixedString, TComponentPayload, system interfaces).
+// Every other Entity/ header includes it.
 
+#include "StateStreamManager.h"
 #include "StateStreamMath.h"
 #include "StateStreamTypeId.h"
+#include "UObject/NameTypes.h"
 
 namespace UE::StateStream
 {
+	template<typename EntityType>
+	class TEntityStateStream;
+
 	namespace Private
 	{
 		template<typename EntityType>
@@ -17,6 +21,18 @@ namespace UE::StateStream
 
 		template<typename EntityType>
 		struct TConsumerProxy;
+
+		template<typename EntityType>
+		struct TProducerProxy;
+
+		template<typename EntityType>
+		struct TEntityArray;
+
+		template<typename EntityType>
+		struct TComponentInterface;
+
+		template<typename EntityType, typename ComponentType>
+		struct TComponentArray;
 
 		/** First parameter type of a callable's operator(), so callers name the component type once.
 		 *  Needs a CONCRETE parameter: a generic lambda (const auto&) fails to compile here. */
@@ -57,6 +73,29 @@ namespace UE::StateStream
 
 		template<typename F>
 		using TSecondArgOf = typename TSecondArgType<decltype(&std::decay_t<F>::operator())>::Type;
+	}
+
+	/** Debug-only type filter: true unless r.StateStream.DebugEntityName narrows logging to a different
+	 *  type. Compares pre-resolved FName ids (the cvar string is resolved on the game thread) so this is
+	 *  safe on the render thread. Only ever reached behind a CanDebugStateStream() short-circuit. */
+	template<typename EntityType>
+	inline bool CanDebugType()
+	{
+		const uint64 FilterId = GetDebugEntityNameId();
+		return FilterId == 0 || FilterId == FName(EntityType::DebugName).ToUnstableInt();
+	}
+
+	/** Debug-only entity filter: matches CanDebugType<EntityType>() and r.StateStream.DebugEntityIndex
+	 *  (INDEX_NONE = all entities). */
+	template<typename EntityType>
+	inline bool CanDebugEntity(const uint32 EntityIndex)
+	{
+		if (!CanDebugType<EntityType>())
+		{
+			return false;
+		}
+		const int32 DebugIndex = GetDebugEntityIndex();
+		return DebugIndex == INDEX_NONE || DebugIndex == static_cast<int32>(EntityIndex);
 	}
 
 	/** Tick slots of a stream. The producer proxy owns Current and Newest, the consumer proxy the others. */
@@ -116,9 +155,9 @@ namespace UE::StateStream
 	{
 		constexpr TFixedString(const char (&InStringChars)[N]) 
 		{
-			for (size_t i = 0; i < N; ++i) 
+			for (uint32 CharIndex = 0; CharIndex < N; ++CharIndex)
 			{
-				StringChars[i] = InStringChars[i];
+				StringChars[CharIndex] = InStringChars[CharIndex];
 			}
 		}
 		/** String chars to be used */
@@ -191,7 +230,7 @@ namespace UE::StateStream
 	{
 		using Super  = TSystemInterface<EntityType>;
 
-		TStateStreamSystem(uint32 InConsumerTypeId, SystemType&& InputFunction)
+		TStateStreamSystem(uint32 InConsumerTypeId, SystemType InputFunction)
 		:	Super(InConsumerTypeId)
 		,	SystemFunction(MoveTemp(InputFunction))
 		{}

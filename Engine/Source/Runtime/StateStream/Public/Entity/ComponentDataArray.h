@@ -1,18 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// HEADER_UNIT_SKIP - Internal to EntityStateStream.h (include that header instead; these siblings rely on its include order)
 #pragma once
 
-// Internal to the entity state stream: include "EntityStateStream.h" rather than this header
-// directly - it relies on the enums, debug helpers and sibling Entity headers that
-// EntityStateStream.h provides in dependency order.
+// Internal to the entity state stream: include "EntityStateStream.h" rather than this header directly.
 
 #include "StateStreamMath.h"
 #include "Containers/StableSparseArray.h"
 #include "Entity/EntityComponentAccessor.h"
+#include "Entity/EntityComponentUtils.h"
 #include "Async/ParallelFor.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Async/UniqueLock.h"
 #include "Misc/App.h"
+#include "Containers/Array.h"
+#include "Containers/PublishOncePtr.h"
+#include "Entity/EntityDataArray.h"
+#include "StateStreamDefinitions.h"
+#include "StateStreamManager.h"
 
 namespace UE::StateStream::Private
 {
@@ -23,29 +26,29 @@ namespace UE::StateStream::Private
 	{
 		FString Full(FuncSig);
 		// Find the last '::' or last space before '>' to get the short name
-		int32 EndIdx = INDEX_NONE;
-		Full.FindLastChar(TEXT('>'), EndIdx);
-		if (EndIdx == INDEX_NONE)
+		int32 EndIndex = INDEX_NONE;
+		Full.FindLastChar(TEXT('>'), EndIndex);
+		if (EndIndex == INDEX_NONE)
 		{
-			EndIdx = Full.Len();
+			EndIndex = Full.Len();
 		}
-		// Search backwards from EndIdx for '::' or ' ' (struct/class keyword)
-		int32 StartIdx = EndIdx - 1;
-		while (StartIdx > 0)
+		// Search backwards from EndIndex for '::' or ' ' (struct/class keyword)
+		int32 StartIndex = EndIndex - 1;
+		while (StartIndex > 0)
 		{
-			if (Full[StartIdx] == TEXT(':') && Full[StartIdx - 1] == TEXT(':'))
+			if (Full[StartIndex] == TEXT(':') && Full[StartIndex - 1] == TEXT(':'))
 			{
-				StartIdx++;
+				StartIndex++;
 				break;
 			}
-			if (Full[StartIdx] == TEXT(' '))
+			if (Full[StartIndex] == TEXT(' '))
 			{
-				StartIdx++;
+				StartIndex++;
 				break;
 			}
-			StartIdx--;
+			StartIndex--;
 		}
-		return Full.Mid(StartIdx, EndIdx - StartIdx);
+		return Full.Mid(StartIndex, EndIndex - StartIndex);
 	}
 
 	/** Component array interface that will be used to call virtual functions from the state stream without knowing concrete type */
@@ -53,7 +56,7 @@ namespace UE::StateStream::Private
 	struct TComponentInterface
 	{
 		/** Main constructor for which the component item byte size is provided */
-		TComponentInterface(int32 InComponentByteSizeByteSize) : ComponentByteSize(InComponentByteSizeByteSize) {}
+		explicit TComponentInterface(int32 InComponentByteSize) : ComponentByteSize(InComponentByteSize) {}
 		virtual ~TComponentInterface() = default;
 
 		/** Interpolate render data into the consumer's accessor, for the entities in the consumer's own entity set.
@@ -69,15 +72,24 @@ namespace UE::StateStream::Private
 		virtual void CleanDirtyData(const TEntityArray<EntityType>& EntityArray, const TRefCountPtr<FProducerTick<EntityType>> ProducerTick) = 0;
 
 		/** Get a human-readable debug name for this component type */
-		virtual const TCHAR* GetDebugName() const { return TEXT("Unknown"); }
+		virtual const TCHAR* GetDebugName() const
+		{
+			return TEXT("Unknown");
+		}
 		
 		/** Heap footprint of this component's storage in bytes (allocated slots x byte size,
 		 *  not live usage). Reflects the sparse store's high-water mark - slots are returned
 		 *  to the free list on removal but the underlying buffer typically does not shrink. */
-		virtual int32 GetMemorySize() const { return 0; }
+		virtual int32 GetMemorySize() const
+		{
+			return 0;
+		}
 
 		/** Number of live component instances currently stored (excludes freed slots). */
-		virtual int32 GetNumData() const { return 0; }
+		virtual int32 GetNumData() const
+		{
+			return 0;
+		}
 
 		/** Number of bytes for each component item*/
 		int32 ComponentByteSize = 0;
@@ -155,9 +167,18 @@ namespace UE::StateStream::Private
 		 *  offset points DIRECTLY at the game store's slot instead of copying the payload into a
 		 *  render-store slot - zero copy and zero render-side storage for snap frames. Aliased offsets
 		 *  are encoded strictly below INDEX_NONE so every render-side consumer can tell them apart. */
-		static FORCEINLINE bool IsAliasedComponentOffset(const int32 ComponentOffset) { return ComponentOffset < INDEX_NONE; }
-		static FORCEINLINE int32 EncodeAliasedComponentOffset(const int32 ProducerOffset) { return -ProducerOffset - 2; }
-		static FORCEINLINE int32 DecodeAliasedComponentOffset(const int32 ComponentOffset) { return -ComponentOffset - 2; }
+		static FORCEINLINE bool IsAliasedComponentOffset(const int32 ComponentOffset)
+		{
+			return ComponentOffset < INDEX_NONE;
+		}
+		static FORCEINLINE int32 EncodeAliasedComponentOffset(const int32 ProducerOffset)
+		{
+			return -ProducerOffset - 2;
+		}
+		static FORCEINLINE int32 DecodeAliasedComponentOffset(const int32 ComponentOffset)
+		{
+			return -ComponentOffset - 2;
+		}
 
 		/** Game-side counterpart used to decode aliased offsets. Set (each interpolation) on the
 		 *  RENDER-side array only; stays null on game-side arrays, whose accessors never alias. */

@@ -101,9 +101,9 @@ public:
 	/** Shown when a group has more items than stats.MaxPerGroup allows. */
 	virtual void DrawMoreItemsMessage(int32 NumMoreItems)
 	{
-		TStringBuilder<256> Msg;
-		Msg.Appendf(TEXT("[%d more stats. Use the stats.MaxPerGroup CVar to increase the limit]"), NumMoreItems);
-		DrawText(*Msg, FColor::Yellow);
+		TStringBuilder<256> Message;
+		Message.Appendf(TEXT("[%d more stats. Use the stats.MaxPerGroup CVar to increase the limit]"), NumMoreItems);
+		DrawText(*Message, FColor::Yellow);
 	}
 
 	/** From the stats.MaxPerGroup CVar */

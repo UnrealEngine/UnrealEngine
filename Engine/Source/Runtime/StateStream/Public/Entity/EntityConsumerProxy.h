@@ -1,5 +1,4 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// HEADER_UNIT_SKIP - Internal to EntityStateStream.h (include that header instead; these siblings rely on its include order)
 #pragma once
 
 // Internal to the entity state stream: include "EntityStateStream.h" rather than this header
@@ -10,6 +9,9 @@
 #include "Entity/EntityStreamHandle.h"
 #include "Entity/EntityDataArray.h"
 #include "Entity/ComponentDataArray.h"
+#include "Math/NumericLimits.h"
+#include "Containers/Array.h"
+#include "Containers/PublishOncePtr.h"
 
 namespace UE::StateStream::Private
 {
@@ -150,7 +152,7 @@ namespace UE::StateStream::Private
 		template<typename ComponentType>
 		bool HasDirtyComponent(const int32 EntityIndex) const;
 		
-		/** Modify the components given a type */
+		/** Source type (partition) the entity was created with */
 		int32 GetSourceType(const int32 EntityIndex) const;
 
 		/** Query entities created in the (LastTickIndex, InterpolatedTick] window. The
@@ -256,9 +258,6 @@ namespace UE::StateStream::Private
 		 *  store's valid bits, which the producer clears when it frees a slot the consumer already let go of. */
 		FChunkedBitArray ConsumerEntities;
 
-		/** Scratch mask for the const component counts and queries */
-		mutable FChunkedBitArray ConsumerScratchBits;
-
 		/** Entities the consumer was told about by render commands, checked against the tick window */
 		TArray<int32> DeleteCommands;
 		TArray<int32> CreateCommands;
@@ -281,12 +280,8 @@ namespace UE::StateStream::Private
 	{
 		if(EntityAccessor.IsComponentValid(TComponentArray<EntityType,ComponentType>::TypeId))
 		{
-			FChunkedBitArray& DirtyInstances = ConsumerScratchBits;
-			DirtyInstances.CopyFrom(ConsumerEntities);
-			DirtyInstances.CombineWithBitwiseAND(EntityAccessor.ComponentTags[
-					static_cast<uint8>(EComponentTagType::Dirty)][TComponentArray<EntityType,ComponentType>::TypeId]);
-
-			return DirtyInstances.NumSetBits();
+			return ConsumerEntities.NumSetBitsInAnd(EntityAccessor.ComponentTags[
+				static_cast<uint8>(EComponentTagType::Dirty)][TComponentArray<EntityType,ComponentType>::TypeId]);
 		}
 		return 0;
 	}
@@ -297,12 +292,8 @@ namespace UE::StateStream::Private
 	{
 		if(EntityAccessor.IsComponentValid(TComponentArray<EntityType,ComponentType>::TypeId))
 		{
-			FChunkedBitArray& DirtyInstances = ConsumerScratchBits;
-			DirtyInstances.CopyFrom(ConsumerEntities);
-			DirtyInstances.CombineWithBitwiseAND(EntityAccessor.ComponentTags[
-					static_cast<uint8>(EComponentTagType::Valid)][TComponentArray<EntityType,ComponentType>::TypeId]);
-
-			return DirtyInstances.NumSetBits();
+			return ConsumerEntities.NumSetBitsInAnd(EntityAccessor.ComponentTags[
+				static_cast<uint8>(EComponentTagType::Valid)][TComponentArray<EntityType,ComponentType>::TypeId]);
 		}
 		return 0;
 	}
@@ -323,7 +314,7 @@ namespace UE::StateStream::Private
 	void TConsumerProxy<EntityType>::BuildSourceTag(const int32 SourceTypeId, FChunkedBitArray& Out) const
 	{
 		// Lock-free: NumChunks is monotonic; a chunk's binding is published before any of its ids.
-		const auto& EntityState = StateStream.ProducerProxy.GetStreamEntities().EntityState;
+		const TPartitionedSparseArray<EntityType>& EntityState = StateStream.ProducerProxy.GetStreamEntities().EntityState;
 		for (int32 ChunkIndex = 0, NumChunks = EntityState.NumChunks(); ChunkIndex < NumChunks; ++ChunkIndex)
 		{
 			if (EntityState.GetChunkPartition(ChunkIndex) == SourceTypeId)
@@ -351,21 +342,13 @@ namespace UE::StateStream::Private
 			static const int32 ComponentId = TComponentArray<EntityType,ComponentType>::TypeId;
 			if(EntityAccessor.IsComponentValid(ComponentId))
 			{
-				FChunkedBitArray& DirtyInstances = ConsumerScratchBits;
-				DirtyInstances.CopyFrom(ConsumerEntities);
-				if (bDirtyData)
+				// Walked read-only, so the callback may query this proxy again and parallel readers do not collide
+				const FChunkedBitArray& ValidTag = EntityAccessor.ComponentTags[static_cast<uint8>(EComponentTagType::Valid)][ComponentId];
+				const FChunkedBitArray* DirtyTag = bDirtyData
+					? &EntityAccessor.ComponentTags[static_cast<uint8>(EComponentTagType::Dirty)][ComponentId]
+					: nullptr;
+				ConsumerEntities.ForEachSetBitInAnd(ValidTag, DirtyTag, [this, ComponentArray, &SystemFunction](int32 EntityIndex)
 				{
-					DirtyInstances.CombineWithBitwiseAND(EntityAccessor.ComponentTags[
-						static_cast<uint8>(EComponentTagType::Dirty)][ComponentId]);
-				}
-				{
-					DirtyInstances.CombineWithBitwiseAND(EntityAccessor.ComponentTags[
-						static_cast<uint8>(EComponentTagType::Valid)][ComponentId]);
-				}
-				
-				for (auto It = DirtyInstances.IterateSetBits(); It; ++It)
-				{
-					const int32 EntityIndex = It.GetIndex();
 					// Hide entity component data from its deletion tick onward. The render accessor's
 					// (windowed) Deleted tag flags entities deleted as of the render tick; the lifecycle
 					// signals themselves are exposed via QueryCreated/DeletedEntities.
@@ -374,7 +357,7 @@ namespace UE::StateStream::Private
 						SystemFunction(StateStream.ProducerProxy.GetStreamEntities().EntityState[EntityIndex],
 							ComponentArray->GetComponentData(EntityIndex, EntityAccessor), EntityIndex);
 					}
-				}
+				});
 			}
 		}
 	}
@@ -558,7 +541,7 @@ namespace UE::StateStream::Private
 
 		// No published tick yet (e.g. a stream claimed without a reservation, before its first close) means no
 		// data to interpolate, so the frame skips the stream.
-		if (PublishedTick && AbsoluteTime < std::numeric_limits<StateStreamTime>::max()-FLT_EPSILON)
+		if (PublishedTick && AbsoluteTime < TNumericLimits<StateStreamTime>::Max())
 		{
 			checkf(PublishedTick->TickTime >= AbsoluteTime,
 				TEXT("Game tick not yet published to be used by interpolation"));
@@ -802,8 +785,8 @@ namespace UE::StateStream::Private
 	template<typename EntityType>
 	void TConsumerProxy<EntityType>::EnqueueDeleteCommand(const int32 EntityIndex)
 	{
-		// Lock-free: appends to the RT-only DeleteCommands list. The old IsValidIndex pre-check was
-		// redundant - InterpolateFrameData re-validates each command (IsValidIndex) before using it.
+		// Lock-free: appends to the RT-only DeleteCommands list. Not validated here: the frame window only acts
+		// on commands for entities it still holds (ConsumerEntities) and drops the rest.
 		DeleteCommands.Add(EntityIndex);
 	}
 

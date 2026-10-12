@@ -9,6 +9,7 @@
 #include "Containers/Map.h"
 #include "EntityStateStream.h"
 #include "HAL/PlatformTLS.h"
+#include "Misc/Optional.h"
 #include "StateStreamDefinitions.h"
 #include "StateStreamLane.h"
 #include "StateStreamTypeId.h"
@@ -30,11 +31,12 @@ namespace UE::StateStream
 		Deleted
 	};
 
-	/** A consumer's interpolation target, held apart from the consumer so a deferred transport can carry
+	/** A consumer's published interpolation target, held apart from the consumer so a deferred transport can carry
 	 *  it without claiming the consumer's lifetime. */
 	struct FConsumerFrameTime
 	{
-		std::atomic<StateStreamTime> Time{0};
+		/** Time of the newest delivered tick on the slowest lane read; each delivered batch updates it */
+		std::atomic<StateStreamTime> PublishedTime{0};
 
 		/** Record the time a lane's delivered batch reaches, and retarget to the oldest across lanes so no lane
 		 *  is interpolated past what it has published. Call in order with the batch becoming visible. */
@@ -68,33 +70,77 @@ namespace UE::StateStream
 		/** Take over reading streams, from any lanes and any modules declaring them. None may have another consumer
 		 *  of this type. */
 		UE_API void AddStateStreams(TConstArrayView<uint32> StreamIds);
-		void AddStateStream(uint32 StreamId) { AddStateStreams({StreamId}); }
-		void AddStateStream(IStateStream* StateStream) { check(StateStream); AddStateStreams({StateStream->GetStreamId()}); }
-		template<typename EntityType> void AddStateStream() { AddStateStreams({TEntityStateStream<EntityType>::Id}); }
+		void AddStateStream(uint32 StreamId)
+		{
+			AddStateStreams({StreamId});
+		}
+		void AddStateStream(IStateStream* StateStream)
+		{
+			check(StateStream);
+			AddStateStreams({StateStream->GetStreamId()});
+		}
+		template<typename EntityType> void AddStateStream()
+		{
+			AddStateStreams({TEntityStateStream<EntityType>::Id});
+		}
 
 		/** For an AddStateStreams deferred to another thread: call on the producers' timeline first, so ticks
-		 *  closed in between reach this consumer in order. AddStateStreams must follow before the next frame. */
+		 *  closed in between reach this consumer in order. AddStateStreams must follow before the next frame. The
+		 *  reservation may overlap a consumer of this type still holding the streams: both receive every tick until
+		 *  it releases them, and they must not run frames concurrently, since they share the type's proxy. */
 		UE_API void ReserveStateStreams(TConstArrayView<uint32> StreamIds);
-		void ReserveStateStream(uint32 StreamId) { ReserveStateStreams({StreamId}); }
-		void ReserveStateStream(IStateStream* StateStream) { check(StateStream); ReserveStateStreams({StateStream->GetStreamId()}); }
-		template<typename EntityType> void ReserveStateStream() { ReserveStateStreams({TEntityStateStream<EntityType>::Id}); }
+		void ReserveStateStream(uint32 StreamId)
+		{
+			ReserveStateStreams({StreamId});
+		}
+		void ReserveStateStream(IStateStream* StateStream)
+		{
+			check(StateStream);
+			ReserveStateStreams({StateStream->GetStreamId()});
+		}
+		template<typename EntityType> void ReserveStateStream()
+		{
+			ReserveStateStreams({TEntityStateStream<EntityType>::Id});
+		}
 
 		/** Stop reading streams, so another consumer of this type can take them over. A lane left with none read
 		 *  stops holding the interpolation target back. */
 		UE_API void RemoveStateStreams(TConstArrayView<uint32> StreamIds);
-		void RemoveStateStream(uint32 StreamId) { RemoveStateStreams({StreamId}); }
-		void RemoveStateStream(IStateStream* StateStream) { check(StateStream); RemoveStateStreams({StateStream->GetStreamId()}); }
-		template<typename EntityType> void RemoveStateStream() { RemoveStateStreams({TEntityStateStream<EntityType>::Id}); }
+		void RemoveStateStream(uint32 StreamId)
+		{
+			RemoveStateStreams({StreamId});
+		}
+		void RemoveStateStream(IStateStream* StateStream)
+		{
+			check(StateStream);
+			RemoveStateStreams({StateStream->GetStreamId()});
+		}
+		template<typename EntityType> void RemoveStateStream()
+		{
+			RemoveStateStreams({TEntityStateStream<EntityType>::Id});
+		}
 
 		/** Called on the producer's thread with the ticks it just closed on LaneId. The default queues them for
 		 *  BeginConsumerFrame; override to order them against the consumer's own work, then ApplyPublishedTicks
 		 *  and FConsumerFrameTime::PublishLaneTime. */
 		UE_API virtual void PublishProducerTicks(uint32 LaneId, TArray<FPublishedProducerTick>&& Batch);
 
-		/** The point every subscribed lane is interpolated to. Each delivered batch moves it to the oldest newest
-		 *  tick across lanes; set it on the consumer thread to interpolate somewhere in between instead. A frame
-		 *  keeps the target it opened with. */
-		UE_API void SetInterpolationTime(StateStreamTime Time);
+		/** Have the next frame interpolate at Time instead of the published target (the oldest newest tick across
+		 *  lanes). Consumer thread, before the frame opens; deliveries never override it, and it applies to that
+		 *  frame only. */
+		UE_API void RequestInterpolationTime(StateStreamTime Time);
+
+		/** Old name of RequestInterpolationTime, with its contract: one frame only, consumer thread, before the frame
+		 *  opens. Unlike the old function, the time no longer persists until the next delivery. Kept until the
+		 *  remaining callers move over. */
+		void SetInterpolationTime(StateStreamTime Time)
+		{
+			RequestInterpolationTime(Time);
+		}
+
+		/** The open frame's interpolation time. Between frames, the time the next frame would open with: the
+		 *  requested time if any, else the published target. Consumer thread: a request or a frame opening changes it
+		 *  unsynchronized. */
 		UE_API StateStreamTime GetInterpolationTime() const;
 
 		/** Interpolate part of the frame early, for a reader that runs before BeginConsumerFrame. The first call
@@ -110,7 +156,7 @@ namespace UE::StateStream
 		 *  partial interpolations have not. Consumer thread. */
 		UE_API void BeginConsumerFrame();
 		
-		/** Sugar: set the target and interpolate to it. */
+		/** Request Time and begin the frame at it. */
 		UE_API void BeginConsumerFrame(StateStreamTime Time);
 
 		/** Retire ticks older than the interpolated one. Must run after every reader of this frame, or entity
@@ -118,7 +164,10 @@ namespace UE::StateStream
 		UE_API void EndConsumerFrame();
 
 		/** Lanes this consumer reads streams of. */
-		const TArray<uint32>& GetProducerLanes() const { return ProducerLanes; }
+		const TArray<uint32>& GetProducerLanes() const
+		{
+			return ProducerLanes;
+		}
 
 		/** True from AddStateStreams taking the stream with this id until RemoveStateStreams releases it. */
 		bool IsConsumingStream(uint32 StreamId) const
@@ -127,7 +176,10 @@ namespace UE::StateStream
 		}
 
 		/** Consumer type this consumer was constructed with, and the slot of the consumer proxies it reads. */
-		uint32 GetConsumerTypeId() const { return ConsumerTypeId; }
+		uint32 GetConsumerTypeId() const
+		{
+			return ConsumerTypeId;
+		}
 
 		// Queries: consumer thread, between BeginConsumerFrame and EndConsumerFrame. Entity walks live in
 		// TEntityConsumerQueries so they can reach the concrete consumer's gate.
@@ -167,10 +219,17 @@ namespace UE::StateStream
 		static UE_API void ApplyPublishedTicks(uint32 InConsumerTypeId, TArrayView<FPublishedProducerTick> Batch);
 
 		/** Manager owning the streams. Capture this in a deferred transport to keep them alive. */
-		const TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe>& GetStreamManager() const { return Manager; }
+		const TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe>& GetStreamManager() const
+		{
+			return Manager;
+		}
 
-		/** The interpolation target, for a PublishProducerTicks override to capture instead of the consumer. */
-		const TSharedRef<FConsumerFrameTime, ESPMode::ThreadSafe>& GetFrameTime() const { return FrameTime; }
+		/** The published target (never a requested time), for a PublishProducerTicks override to capture instead of the
+		 *  consumer, so it can publish each batch's lane time. */
+		const TSharedRef<FConsumerFrameTime, ESPMode::ThreadSafe>& GetFrameTime() const
+		{
+			return FrameTime;
+		}
 
 	private:
 		template<typename DerivedConsumer> friend class TEntityConsumerQueries;
@@ -243,10 +302,14 @@ namespace UE::StateStream
 		TArray<FPendingBatch> PendingBatches;
 		UE::FMutex PendingBatchesLock;
 
-		/** From the frame's first interpolation to EndConsumerFrame. The target is read once, since a batch
-		 *  delivered mid-frame moves it ahead of the ticks this frame applied. */
+		/** From the frame's first interpolation to EndConsumerFrame. The time is fixed at the open, since a batch
+		 *  delivered mid-frame moves the published target ahead of the ticks this frame applied. */
 		bool bIsFrameOpen = false;
-		StateStreamTime FrameInterpolationTime = 0;
+		StateStreamTime InterpolationTime = 0;
+
+		/** Set by RequestInterpolationTime, cleared by EndConsumerFrame. Consumer thread only, unlike the published
+		 *  target, which is why it is kept apart from it. */
+		TOptional<StateStreamTime> RequestedTime;
 
 #if DO_CHECK
 		/** Thread inside BeginConsumerFrame/EndConsumerFrame, 0 outside. Without a consumer thread validator,
@@ -287,15 +350,33 @@ namespace UE::StateStream
 	{
 	public:
 		/** Entity walks. Callable: (const EntityType&, const TEntityConsumerContext<EntityType>&) */
-		template<typename FunctionType> void ForeachValidEntities(const FunctionType& Function) const   { ForeachEntityData(Function, EFilterDataState::Valid); }
-		template<typename FunctionType> void ForeachDirtyEntities(const FunctionType& Function) const   { ForeachEntityData(Function, EFilterDataState::Dirty); }
-		template<typename FunctionType> void ForeachCreatedEntities(const FunctionType& Function) const { ForeachEntityData(Function, EFilterDataState::Created); }
-		template<typename FunctionType> void ForeachDeletedEntities(const FunctionType& Function) const { ForeachEntityData(Function, EFilterDataState::Deleted); }
+		template<typename FunctionType> void ForeachValidEntities(const FunctionType& Function) const
+		{
+			ForeachEntityData(Function, EFilterDataState::Valid);
+		}
+		template<typename FunctionType> void ForeachDirtyEntities(const FunctionType& Function) const
+		{
+			ForeachEntityData(Function, EFilterDataState::Dirty);
+		}
+		template<typename FunctionType> void ForeachCreatedEntities(const FunctionType& Function) const
+		{
+			ForeachEntityData(Function, EFilterDataState::Created);
+		}
+		template<typename FunctionType> void ForeachDeletedEntities(const FunctionType& Function) const
+		{
+			ForeachEntityData(Function, EFilterDataState::Deleted);
+		}
 
 		/** Every entity holding the component, or only those written this window.
 		 *  Callable: (const ComponentType&, const TEntityConsumerContext<EntityType>&) */
-		template<typename FunctionType> void ForeachValidComponents(const FunctionType& Function) const { ForeachComponentData(Function, false); }
-		template<typename FunctionType> void ForeachDirtyComponents(const FunctionType& Function) const { ForeachComponentData(Function, true); }
+		template<typename FunctionType> void ForeachValidComponents(const FunctionType& Function) const
+		{
+			ForeachComponentData(Function, false);
+		}
+		template<typename FunctionType> void ForeachDirtyComponents(const FunctionType& Function) const
+		{
+			ForeachComponentData(Function, true);
+		}
 
 		/** Components of the entities matching a filter expression (see UE::StateStream::Filter).
 		 *  Callable: (const TComponentIterator<EntityType>&, const TEntityConsumerContext<EntityType>&) */
@@ -310,10 +391,16 @@ namespace UE::StateStream
 		/** Whether a walk visits this entity. Hidden by a consumer that binds entities to its own data;
 		 *  DataState is what tells it which side of that binding the walk is for. */
 		template<typename EntityType>
-		bool IsQueryValid(const TEntityConsumerContext<EntityType>&, const EFilterDataState) const { return true; }
+		bool IsQueryValid(const TEntityConsumerContext<EntityType>&, const EFilterDataState) const
+		{
+			return true;
+		}
 
 	private:
-		const DerivedConsumer& Self() const { return static_cast<const DerivedConsumer&>(*this); }
+		const DerivedConsumer& Self() const
+		{
+			return static_cast<const DerivedConsumer&>(*this);
+		}
 
 		/** Shared implementations behind the named walks. Private so a caller states which set it wants
 		 *  by name rather than by an enum argument. */
@@ -350,7 +437,7 @@ namespace UE::StateStream
 		OpenConsumerFrame();
 		if (Private::TConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
 		{
-			ConsumerProxy->InterpolateFrameData(FrameInterpolationTime);
+			ConsumerProxy->InterpolateFrameData(InterpolationTime);
 		}
 	}
 
@@ -360,7 +447,7 @@ namespace UE::StateStream
 		OpenConsumerFrame();
 		if (Private::TConsumerProxy<EntityType>* ConsumerProxy = FindConsumerProxy<EntityType>())
 		{
-			ConsumerProxy->template InterpolateComponentData<ComponentType>(FrameInterpolationTime);
+			ConsumerProxy->template InterpolateComponentData<ComponentType>(InterpolationTime);
 		}
 	}
 
@@ -564,8 +651,8 @@ namespace UE::StateStream
 		{
 			if (CanDebugStateStream() && CanDebugEntity<EntityType>(EntityIndex))
 			{
-				UE_LOGF(LogStateStream, Log, "[RT][%ls][Entity=%d]-Create render resources | Time=[%f]",
-					EntityType::DebugName, EntityIndex, static_cast<double>(GetInterpolationTime()));
+				UE_LOGF(LogStateStream, Log, "[RT][%ls][Entity=%u]-Create render resources | PublishedTime=[%f]",
+					EntityType::DebugName, EntityIndex, static_cast<double>(FrameTime->PublishedTime.load(std::memory_order_relaxed)));
 			}
 
 			ConsumerProxy->EnqueueCreateCommand(EntityIndex);
@@ -579,8 +666,8 @@ namespace UE::StateStream
 		{
 			if (CanDebugStateStream() && CanDebugEntity<EntityType>(EntityIndex))
 			{
-				UE_LOGF(LogStateStream, Log, "[RT][%ls][Entity=%d]-Destroy render resource | Time=[%f]",
-					EntityType::DebugName, EntityIndex, static_cast<double>(GetInterpolationTime()));
+				UE_LOGF(LogStateStream, Log, "[RT][%ls][Entity=%u]-Destroy render resource | PublishedTime=[%f]",
+					EntityType::DebugName, EntityIndex, static_cast<double>(FrameTime->PublishedTime.load(std::memory_order_relaxed)));
 			}
 
 			ConsumerProxy->EnqueueDeleteCommand(EntityIndex);

@@ -38,13 +38,16 @@ public:
 	virtual void ReclaimRetiredTicks() {}
 
 	/** True when the stream already retains as many ticks as it may, so its lane fuses instead of closing */
-	virtual bool IsAtTickCap() const { return false; }
+	virtual bool IsAtTickCap() const
+	{
+		return false;
+	}
 
 	/** Keep the current tick open past a close. Marks the newest closed tick as fused past, so a consumer
 	 *  running ahead of it holds there instead of asserting. */
 	virtual void FuseCurrentTick() {}
 
-	/** Draw the producer data */
+	/** Draw the producer's debug data. Any thread, so it must not read state only the producer may touch. */
 	virtual void RenderDebugData(IStateStreamDebugRenderer& Renderer) {}
 
 	/** Leak backstop (see ~TStateStreamHandle): a still-valid handle died while its stream is alive */
@@ -79,7 +82,10 @@ class IStateStream
 {
 public:
 	/** Taken by every entity handle. A handle's pointer stays valid until it releases this. */
-	void AddReference() { NumReferences.fetch_add(1, std::memory_order_relaxed); }
+	void AddReference()
+	{
+		NumReferences.fetch_add(1, std::memory_order_relaxed);
+	}
 
 	/** Frees the stream when it drops the last reference */
 	void ReleaseReference()
@@ -105,13 +111,19 @@ public:
 	}
 
 	/** True once nothing may write to the stream anymore: handles only keep it in memory */
-	bool IsHandleAccessDisabled() const { return bHandleAccessDisabled.load(std::memory_order_acquire); }
+	bool IsHandleAccessDisabled() const
+	{
+		return bHandleAccessDisabled.load(std::memory_order_acquire);
+	}
 
 	/** Get the state stream id */
 	virtual uint32 GetStreamId() = 0;
 
 	/** Get the state stream debug name */
-	virtual const TCHAR* GetDebugName() const { return TEXT("Unknown"); }
+	virtual const TCHAR* GetDebugName() const
+	{
+		return TEXT("Unknown");
+	}
 
 	/** Producer-side proxy, driven by the lane's producer */
 	virtual IProducerProxy& GetProducerProxy() = 0;
@@ -136,7 +148,10 @@ public:
 	}
 
 	/** Get the lane id */
-	uint32 GetLaneId() const { return BoundLaneId; }
+	uint32 GetLaneId() const
+	{
+		return BoundLaneId;
+	}
 
 protected:
 	/** Only ReleaseReference deletes a stream */

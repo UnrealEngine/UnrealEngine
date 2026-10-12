@@ -2,91 +2,131 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
 #include "Containers/StaticArray.h"
-#include "HAL/PlatformAtomics.h"
+#include "Misc/AssertionMacros.h"
+#include "Pow2ChunkedArray.h"
+#include <atomic>
 
 namespace UE::StateStream::Private
 {
 
-/** Paged array growing by fixed-size blocks. Pages are allocated lock-free and never move, so concurrent
- *  writes to different indices are safe. RemoveAt and EnsureCapacity are single-threaded. */
+/** Sparse array stored in fixed-size pages, allocated on the first write to them. Pages never move and are only
+ *  freed by TrimEmptyPages or destruction, so a reference from operator[] stays valid until then.
+ *  Threading: operator[], SetDataValue and RemoveAt are lock-free and may run concurrently on different indices;
+ *  a read of an index must not overlap a write of that same index. EnsureCapacity allows one grower at a time,
+ *  concurrently with those calls on indices it already covers. Copy, TrimEmptyPages and destruction need
+ *  exclusive access. */
 template<typename DataType>
 struct TConcurrentPagedArray
 {
 	static constexpr int32 PageSize = 1024;
 
 	TConcurrentPagedArray() = default;
+
+	/** InDefaultValue is fixed for the array's lifetime: the per-page value counts are taken against it */
+	explicit TConcurrentPagedArray(const DataType& InDefaultValue)
+		: DefaultValue(InDefaultValue)
+	{
+	}
+
 	~TConcurrentPagedArray();
 	TConcurrentPagedArray(const TConcurrentPagedArray& Other);
 	TConcurrentPagedArray& operator=(const TConcurrentPagedArray& Other);
 
-	/** Access data value at a given index - lock-free */
+	/** Value at DataIndex, or DefaultValue when nothing was written there or DataIndex is out of range */
 	const DataType& operator[](int32 DataIndex) const;
 
-	/** Remove a value from the array - NOT thread-safe, call single-threaded only */
+	/** Reset the value at DataIndex to DefaultValue */
 	void RemoveAt(int32 DataIndex);
 
-	/** Set the data value at a specific index - lock-free for concurrent writes */
+	/** Write the value at DataIndex, which EnsureCapacity must already cover */
 	void SetDataValue(int32 DataIndex, const DataType& DataValue);
 
-	/** Pre-size the pages array - called single-threaded from EnsureComponentCapacity */
+	/** Grow the page table to cover DataIndex */
 	void EnsureCapacity(int32 DataIndex);
 
-	/** Get the max size of the paged array */
-	int32 GetMaxSize() const { return FPlatformAtomics::AtomicRead(&MaxSize) + 1; }
+	/** One past the highest index ever written, 0 when nothing was */
+	int32 GetMaxSize() const
+	{
+		return MaxIndex.load(std::memory_order_relaxed) + 1;
+	}
 
+	/** Free the pages holding no value other than DefaultValue. Needs exclusive access. */
+	void TrimEmptyPages();
+
+	/** Number of pages currently allocated */
+	int32 GetNumAllocatedPages() const;
+
+	/** Value reported for indices that hold nothing */
+	const DataType& GetDefaultValue() const
+	{
+		return DefaultValue;
+	}
+
+private:
 	struct FPagedBlock
 	{
-		/** Static array of size PageSize */
+		explicit FPagedBlock(const DataType& InDefaultValue);
+		FPagedBlock(const FPagedBlock& Other);
+
 		TStaticArray<DataType, PageSize> DataBlock;
 
-		/** Number of real elements per block */
-		volatile int32 BlockSize = 0;
-
-		/** Initialize all block values to default */
-		void InitDefaults(const DataType& InDefaultValue);
+		/** Slots holding a value other than DefaultValue */
+		std::atomic<int32> NumValues{0};
 	};
 
-	/** List of pages - raw pointers with atomic access via FPlatformAtomics */
-	TArray<FPagedBlock*> PagePtrs;
+	/** Copyable so the page table can grow with GrowToNumConstructed */
+	struct FPageSlot
+	{
+		FPageSlot() = default;
+		FPageSlot(const FPageSlot& Other)
+			: Page(Other.Page.load(std::memory_order_relaxed))
+		{
+		}
 
-	/** Default value used when no data available */
+		std::atomic<FPagedBlock*> Page{nullptr};
+	};
+
+	void CopyPagesFrom(const TConcurrentPagedArray& Other);
+	void FreePages();
+
+	/** Pointer-stable, so growing the table never moves a slot a concurrent reader or writer is using */
+	FPow2ChunkedArray<FPageSlot> PageSlots;
+
+	/** Highest index ever written, INDEX_NONE when none was */
+	std::atomic<int32> MaxIndex{INDEX_NONE};
+
 	DataType DefaultValue{};
-
-	/** Max size that has been allocated */
-	volatile int32 MaxSize = 0;
 };
 
 template<typename DataType>
-inline void TConcurrentPagedArray<DataType>::FPagedBlock::InitDefaults(const DataType& InDefaultValue)
+inline TConcurrentPagedArray<DataType>::FPagedBlock::FPagedBlock(const DataType& InDefaultValue)
 {
-	for (auto& Value : DataBlock)
+	for (DataType& Value : DataBlock)
 	{
 		Value = InDefaultValue;
 	}
 }
 
 template<typename DataType>
+inline TConcurrentPagedArray<DataType>::FPagedBlock::FPagedBlock(const FPagedBlock& Other)
+	: DataBlock(Other.DataBlock)
+	, NumValues(Other.NumValues.load(std::memory_order_relaxed))
+{
+}
+
+template<typename DataType>
 inline TConcurrentPagedArray<DataType>::~TConcurrentPagedArray()
 {
-	for (int32 i = 0; i < PagePtrs.Num(); ++i)
-	{
-		delete PagePtrs[i];
-	}
+	FreePages();
 }
 
 template<typename DataType>
 inline TConcurrentPagedArray<DataType>::TConcurrentPagedArray(const TConcurrentPagedArray<DataType>& Other)
 	: DefaultValue(Other.DefaultValue)
-	, MaxSize(Other.MaxSize)
 {
-	PagePtrs.SetNum(Other.PagePtrs.Num());
-	for (int32 i = 0; i < Other.PagePtrs.Num(); ++i)
-	{
-		FPagedBlock* OtherPage = Other.PagePtrs[i];
-		PagePtrs[i] = OtherPage ? new FPagedBlock(*OtherPage) : nullptr;
-	}
+	CopyPagesFrom(Other);
 }
 
 template<typename DataType>
@@ -94,35 +134,49 @@ inline TConcurrentPagedArray<DataType>& TConcurrentPagedArray<DataType>::operato
 {
 	if (this != &Other)
 	{
-		for (int32 i = 0; i < PagePtrs.Num(); ++i)
-		{
-			delete PagePtrs[i];
-		}
-
-		PagePtrs.SetNum(Other.PagePtrs.Num());
-		for (int32 i = 0; i < Other.PagePtrs.Num(); ++i)
-		{
-			FPagedBlock* OtherPage = Other.PagePtrs[i];
-			PagePtrs[i] = OtherPage ? new FPagedBlock(*OtherPage) : nullptr;
-		}
+		FreePages();
 		DefaultValue = Other.DefaultValue;
-		MaxSize = Other.MaxSize;
+		CopyPagesFrom(Other);
 	}
 	return *this;
 }
 
 template<typename DataType>
+inline void TConcurrentPagedArray<DataType>::CopyPagesFrom(const TConcurrentPagedArray<DataType>& Other)
+{
+	const uint32 NumPages = Other.PageSlots.Num();
+	PageSlots.GrowToNumConstructed(NumPages, FPageSlot());
+	for (uint32 PageIndex = 0; PageIndex < NumPages; ++PageIndex)
+	{
+		if (const FPagedBlock* OtherPage = Other.PageSlots[PageIndex].Page.load(std::memory_order_acquire))
+		{
+			PageSlots[PageIndex].Page.store(new FPagedBlock(*OtherPage), std::memory_order_relaxed);
+		}
+	}
+	MaxIndex.store(Other.MaxIndex.load(std::memory_order_relaxed), std::memory_order_relaxed);
+}
+
+template<typename DataType>
+inline void TConcurrentPagedArray<DataType>::FreePages()
+{
+	for (uint32 PageIndex = 0; PageIndex < PageSlots.Num(); ++PageIndex)
+	{
+		delete PageSlots[PageIndex].Page.exchange(nullptr, std::memory_order_relaxed);
+	}
+	MaxIndex.store(INDEX_NONE, std::memory_order_relaxed);
+}
+
+template<typename DataType>
 inline const DataType& TConcurrentPagedArray<DataType>::operator[](int32 DataIndex) const
 {
-	const int32 PageIdx = DataIndex / PageSize;
-	const int32 InnerIdx = DataIndex % PageSize;
-
-	if (PagePtrs.IsValidIndex(PageIdx))
+	if (DataIndex >= 0)
 	{
-		FPagedBlock* Page = (FPagedBlock*)FPlatformAtomics::AtomicRead((volatile const PTRINT*)&PagePtrs[PageIdx]);
-		if (Page)
+		if (const FPageSlot* Slot = PageSlots.GetPtr(static_cast<uint32>(DataIndex / PageSize)))
 		{
-			return Page->DataBlock[InnerIdx];
+			if (const FPagedBlock* Page = Slot->Page.load(std::memory_order_acquire))
+			{
+				return Page->DataBlock[DataIndex % PageSize];
+			}
 		}
 	}
 	return DefaultValue;
@@ -131,89 +185,91 @@ inline const DataType& TConcurrentPagedArray<DataType>::operator[](int32 DataInd
 template<typename DataType>
 void TConcurrentPagedArray<DataType>::SetDataValue(int32 DataIndex, const DataType& DataValue)
 {
-	const int32 PageIdx = DataIndex / PageSize;
-	const int32 InnerIdx = DataIndex % PageSize;
+	check(DataIndex >= 0);
+	FPageSlot* Slot = PageSlots.GetPtr(static_cast<uint32>(DataIndex / PageSize));
+	checkf(Slot, TEXT("Index %d is not covered by EnsureCapacity"), DataIndex);
 
-	check(PagePtrs.IsValidIndex(PageIdx));
-
-	FPagedBlock* Page = (FPagedBlock*)FPlatformAtomics::AtomicRead((volatile const PTRINT*)&PagePtrs[PageIdx]);
-
+	FPagedBlock* Page = Slot->Page.load(std::memory_order_acquire);
 	if (!Page)
 	{
-		// Lock-free page allocation via compare-exchange
-		FPagedBlock* NewPage = new FPagedBlock();
-		NewPage->InitDefaults(DefaultValue);
-
-		FPagedBlock* Result = (FPagedBlock*)FPlatformAtomics::InterlockedCompareExchangePointer(
-			(void**)&PagePtrs[PageIdx], NewPage, nullptr);
-
-		if (Result == nullptr)
+		FPagedBlock* NewPage = new FPagedBlock(DefaultValue);
+		if (Slot->Page.compare_exchange_strong(Page, NewPage, std::memory_order_acq_rel, std::memory_order_acquire))
 		{
-			Page = NewPage;  // We won the race
+			Page = NewPage;
 		}
 		else
 		{
-			delete NewPage;  // Another thread created it first
-			Page = Result;
+			// Another writer published the page first; Page now holds it.
+			delete NewPage;
 		}
 	}
 
-	Page->DataBlock[InnerIdx] = DataValue;
-	FPlatformAtomics::InterlockedIncrement(&Page->BlockSize);
-
-	// Update max size atomically
-	volatile int32* MaxSizePtr = &MaxSize;
-	int32 OldMax = FPlatformAtomics::AtomicRead(MaxSizePtr);
-	while (OldMax < DataIndex)
+	DataType& Value = Page->DataBlock[DataIndex % PageSize];
+	const bool bWasSet = Value != DefaultValue;
+	const bool bIsSet = DataValue != DefaultValue;
+	Value = DataValue;
+	if (bIsSet != bWasSet)
 	{
-		int32 Result = FPlatformAtomics::InterlockedCompareExchange(MaxSizePtr, DataIndex, OldMax);
-		if (Result == OldMax)
-		{
-			break;
-		}
-		OldMax = Result;
+		Page->NumValues.fetch_add(bIsSet ? 1 : -1, std::memory_order_relaxed);
+	}
+
+	int32 OldMaxIndex = MaxIndex.load(std::memory_order_relaxed);
+	while (OldMaxIndex < DataIndex && !MaxIndex.compare_exchange_weak(OldMaxIndex, DataIndex, std::memory_order_relaxed))
+	{
 	}
 }
 
 template<typename DataType>
 void TConcurrentPagedArray<DataType>::EnsureCapacity(int32 DataIndex)
 {
-	const int32 PageIdx = DataIndex / PageSize;
-	if (PagePtrs.Num() <= PageIdx)
-	{
-		const int32 OldNum = PagePtrs.Num();
-		PagePtrs.SetNum(PageIdx + 1);
-		for (int32 i = OldNum; i <= PageIdx; ++i)
-		{
-			PagePtrs[i] = nullptr;
-		}
-	}
+	check(DataIndex >= 0);
+	PageSlots.GrowToNumConstructed(static_cast<uint32>(DataIndex / PageSize) + 1, FPageSlot());
 }
 
 template<typename DataType>
 inline void TConcurrentPagedArray<DataType>::RemoveAt(int32 DataIndex)
 {
-	const int32 PageIdx = DataIndex / PageSize;
-	const int32 InnerIdx = DataIndex % PageSize;
-
-	if (PagePtrs.IsValidIndex(PageIdx))
+	check(DataIndex >= 0);
+	if (const FPageSlot* Slot = PageSlots.GetPtr(static_cast<uint32>(DataIndex / PageSize)))
 	{
-		FPagedBlock* Page = PagePtrs[PageIdx];
-		if (Page && Page->DataBlock[InnerIdx] != DefaultValue)
+		if (FPagedBlock* Page = Slot->Page.load(std::memory_order_acquire))
 		{
-			int32 NewSize = FPlatformAtomics::InterlockedDecrement(&Page->BlockSize);
-
-			if (NewSize == 0)
+			DataType& Value = Page->DataBlock[DataIndex % PageSize];
+			if (Value != DefaultValue)
 			{
-				delete Page;
-				PagePtrs[PageIdx] = nullptr;
-			}
-			else
-			{
-				Page->DataBlock[InnerIdx] = DefaultValue;
+				Value = DefaultValue;
+				Page->NumValues.fetch_sub(1, std::memory_order_relaxed);
 			}
 		}
 	}
+}
+
+template<typename DataType>
+void TConcurrentPagedArray<DataType>::TrimEmptyPages()
+{
+	for (uint32 PageIndex = 0; PageIndex < PageSlots.Num(); ++PageIndex)
+	{
+		FPagedBlock* Page = PageSlots[PageIndex].Page.load(std::memory_order_relaxed);
+		if (Page && Page->NumValues.load(std::memory_order_relaxed) == 0)
+		{
+			PageSlots[PageIndex].Page.store(nullptr, std::memory_order_relaxed);
+			delete Page;
+		}
+	}
+}
+
+template<typename DataType>
+int32 TConcurrentPagedArray<DataType>::GetNumAllocatedPages() const
+{
+	int32 NumAllocatedPages = 0;
+	for (uint32 PageIndex = 0; PageIndex < PageSlots.Num(); ++PageIndex)
+	{
+		if (PageSlots[PageIndex].Page.load(std::memory_order_relaxed))
+		{
+			++NumAllocatedPages;
+		}
+	}
+	return NumAllocatedPages;
 }
 
 }

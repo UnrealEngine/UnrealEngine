@@ -85,7 +85,7 @@ void FStateStreamDebugElements::DrawDebugElements(const FString& DebugName, ISta
 	// Collect into an array for indexed access
 	TArray<TPair<FString, uint32>> Items;
 	Items.Reserve(Snapshot.Num());
-	for (const auto& Pair : Snapshot)
+	for (const TPair<FString, uint32>& Pair : Snapshot)
 	{
 		Items.Emplace(Pair.Key, Pair.Value);
 	}
@@ -94,21 +94,21 @@ void FStateStreamDebugElements::DrawDebugElements(const FString& DebugName, ISta
 	const int32 MaxRows = IStateStreamDebugRenderer::GetMaxItemsPerGroup();
 	int32 RowCount = 0;
 
-	for (int32 i = 0; i < Items.Num(); i += Repetition)
+	for (int32 ItemIndex = 0; ItemIndex < Items.Num(); ItemIndex += Repetition)
 	{
 		if (RowCount >= MaxRows)
 		{
-			Renderer.DrawMoreItemsMessage(Items.Num() - i);
+			Renderer.DrawMoreItemsMessage(Items.Num() - ItemIndex);
 			break;
 		}
 
 		// Build flat values array: [Command0, Count0, Command1, Count1, Command2, Count2]
 		TArray<FString, TInlineAllocator<8>> ValueStrings;
-		const int32 NumInRow = FMath::Min(Repetition, Items.Num() - i);
-		for (int32 Col = 0; Col < NumInRow; ++Col)
+		const int32 NumInRow = FMath::Min(Repetition, Items.Num() - ItemIndex);
+		for (int32 ColumnIndex = 0; ColumnIndex < NumInRow; ++ColumnIndex)
 		{
-			ValueStrings.Add(Items[i + Col].Key);
-			ValueStrings.Add(FString::Printf(TEXT("%u"), Items[i + Col].Value));
+			ValueStrings.Add(Items[ItemIndex + ColumnIndex].Key);
+			ValueStrings.Add(FString::Printf(TEXT("%u"), Items[ItemIndex + ColumnIndex].Value));
 		}
 
 		TArray<FStringView, TInlineAllocator<8>> ValueViews;

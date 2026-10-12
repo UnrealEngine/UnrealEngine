@@ -531,14 +531,24 @@ void FStateStreamManager::CloseLaneTick(uint32 LaneId, TArray<UE::StateStream::F
 			{
 				continue;
 			}
-			UE::StateStream::FStateStreamConsumer* Destination = Subscription.Consumer ? Subscription.Consumer : Subscription.ReservedConsumer;
-			FDestinationBatch* DestinationBatch = DestinationBatches.FindByPredicate(
-				[Destination](const FDestinationBatch& Entry) { return Entry.Consumer == Destination; });
-			if (!DestinationBatch)
+			// A reservation can overlap the consumer still holding the stream, e.g. across a scene recreate. Both get
+			// the tick: the holder keeps reading until it releases, and the reserver must not start its claim behind.
+			UE::StateStream::FStateStreamConsumer* const Destinations[] = { Subscription.Consumer,
+				Subscription.ReservedConsumer != Subscription.Consumer ? Subscription.ReservedConsumer : nullptr };
+			for (UE::StateStream::FStateStreamConsumer* Destination : Destinations)
 			{
-				DestinationBatch = &DestinationBatches.Add_GetRef(FDestinationBatch{Destination});
+				if (!Destination)
+				{
+					continue;
+				}
+				FDestinationBatch* DestinationBatch = DestinationBatches.FindByPredicate(
+					[Destination](const FDestinationBatch& Entry) { return Entry.Consumer == Destination; });
+				if (!DestinationBatch)
+				{
+					DestinationBatch = &DestinationBatches.Add_GetRef(FDestinationBatch{Destination});
+				}
+				DestinationBatch->Ticks.Add(Published);
 			}
-			DestinationBatch->Ticks.Add(Published);
 		}
 	}
 	for (FDestinationBatch& DestinationBatch : DestinationBatches)

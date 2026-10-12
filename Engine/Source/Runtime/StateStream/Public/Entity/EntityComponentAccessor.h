@@ -1,10 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// HEADER_UNIT_SKIP - Internal to EntityStateStream.h (include that header instead; these siblings rely on its include order)
 #pragma once
 
-// Internal to the entity state stream: include "EntityStateStream.h" rather than this header
-// directly - it relies on the enums, debug helpers and sibling Entity headers that
-// EntityStateStream.h provides in dependency order.
+// Internal to the entity state stream: include "EntityStateStream.h" rather than this header directly.
 
 #include "Async/Mutex.h"
 #include "Containers/Pow2ChunkedArray.h"
@@ -189,9 +186,9 @@ namespace UE::StateStream::Private
 		: ComponentOffsets(Other.ComponentOffsets) // deep copy (FPow2ChunkedArray copy semantics)
 		// StructuralLock is default-constructed, not copied
 	{
-		for (uint8 i = 0; i < static_cast<uint8>(EComponentTagType::Num); ++i)
+		for (uint8 TagTypeIndex = 0; TagTypeIndex < static_cast<uint8>(EComponentTagType::Num); ++TagTypeIndex)
 		{
-			ComponentTags[i] = Other.ComponentTags[i];
+			ComponentTags[TagTypeIndex] = Other.ComponentTags[TagTypeIndex];
 		}
 		ValidComponents = Other.ValidComponents;
 		// EntityTags are transient (per-tick) and intentionally NOT copied - a new accessor starts with
@@ -204,16 +201,16 @@ namespace UE::StateStream::Private
 		if (this != &Other)
 		{
 			ComponentOffsets = Other.ComponentOffsets;
-			for (uint8 i = 0; i < static_cast<uint8>(EComponentTagType::Num); ++i)
+			for (uint8 TagTypeIndex = 0; TagTypeIndex < static_cast<uint8>(EComponentTagType::Num); ++TagTypeIndex)
 			{
-				ComponentTags[i] = Other.ComponentTags[i];
+				ComponentTags[TagTypeIndex] = Other.ComponentTags[TagTypeIndex];
 			}
 			ValidComponents = Other.ValidComponents;
 			// EntityTags are transient: Other's are not copied. This accessor keeps its own tag arrays
 			// (and their capacity) with every bit cleared. OpenCurrentTick uses CopyForwardFrom, not this.
-			for (uint32 i = 0, Num = EntityTags.Num(); i < Num; ++i)
+			for (uint32 EntityTagIndex = 0, Num = EntityTags.Num(); EntityTagIndex < Num; ++EntityTagIndex)
 			{
-				EntityTags[i].ClearAllBits();
+				EntityTags[EntityTagIndex].ClearAllBits();
 			}
 			// StructuralLock stays as-is - each instance owns its own lock
 		}
@@ -243,9 +240,9 @@ namespace UE::StateStream::Private
 		ValidComponents = Other.ValidComponents;
 
 		// Transient tags: cleared, never carried. Capacity is retained (pooled ticks keep their words).
-		for (uint32 i = 0, Num = EntityTags.Num(); i < Num; ++i)
+		for (uint32 EntityTagIndex = 0, Num = EntityTags.Num(); EntityTagIndex < Num; ++EntityTagIndex)
 		{
-			EntityTags[i].ClearAllBits();
+			EntityTags[EntityTagIndex].ClearAllBits();
 		}
 	}
 

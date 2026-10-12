@@ -923,11 +923,15 @@ TEST_CASE("StateStream::ConcurrentGameRenderStress", "[StateStream]")
 		std::atomic<uint32> FramesVerified{0};
 		std::atomic<int32> BadPrints{0}; // diagnostic detail for the first few failures
 
-		// ---- Render thread: apply handoffs, interpolate at the newest received tick, verify, GC ----
-		FThread RenderThread(TEXT("StateStreamFakeRT"), [&]()
+		// Render thread: apply handoffs, interpolate at the newest received tick, verify, GC.
+		FThread RenderThread(TEXT("StateStreamFakeRT"),
+			[&TickQueue, &Consumer, &bGtDone, bExactTick, &StateStream, &BadValues, &TornReads, &BadPrints, &EntitiesVerified,
+				&RtConsumedTick, &FramesVerified]()
 		{
 			while (true)
 			{
+				// Read before draining: GT sets it after its last enqueue, so seeing it means this drain gets every handoff.
+				const bool bGameThreadDone = bGtDone.load(std::memory_order_acquire);
 				FTickHandoff Handoff;
 				bool bGotHandoff = false;
 				while (TickQueue.Dequeue(Handoff))
@@ -937,7 +941,7 @@ TEST_CASE("StateStream::ConcurrentGameRenderStress", "[StateStream]")
 				}
 				if (!bGotHandoff)
 				{
-					if (bGtDone.load(std::memory_order_acquire))
+					if (bGameThreadDone)
 					{
 						break;
 					}
@@ -951,7 +955,7 @@ TEST_CASE("StateStream::ConcurrentGameRenderStress", "[StateStream]")
 
 				Private::TConsumerProxy<FPerfEntity>& Render = GetConsumerProxy(StateStream);
 				Render.QueryFilteredEntities(Filter::Valid<FPerfBonesLinearComponent>,
-					[&](const FPerfEntity&, const int32 EntityIndex, const TComponentIterator<FPerfEntity>&)
+					[&Render, Tick, bExactTick, &BadValues, &TornReads, &BadPrints, &EntitiesVerified](const FPerfEntity&, const int32 EntityIndex, const TComponentIterator<FPerfEntity>&)
 					{
 						const FPerfBonesLinearComponent& Component = Render.GetComponentData<FPerfBonesLinearComponent>(EntityIndex);
 						if (Component.Bones.Num() != NumBones)
@@ -1004,7 +1008,7 @@ TEST_CASE("StateStream::ConcurrentGameRenderStress", "[StateStream]")
 			}
 		});
 
-		// ---- Game thread (this thread): produce ticks with parallel publishes + churn ----
+		// Game thread (this thread): produce ticks with parallel publishes and churn.
 		TArray<FPerfHandle> Handles;
 		Handles.Reserve(BaseEntities + ChurnEntities);
 
@@ -1198,7 +1202,7 @@ TEST_CASE("StateStreamPerf::FusedPose", "[StateStream][Perf][.]")
 		}
 	}
 
-	const auto BlendEntityPacked = [&](const int32 EntityIndex)
+	const auto BlendEntityPacked = [&FromPacked, &ToPacked, &OutPoses, Factor](const int32 EntityIndex)
 	{
 		const TArray<FPerfBoneTransform>& From = FromPacked[EntityIndex];
 		const TArray<FPerfBoneTransform>& To = ToPacked[EntityIndex];
@@ -1212,7 +1216,7 @@ TEST_CASE("StateStreamPerf::FusedPose", "[StateStream][Perf][.]")
 		}
 	};
 
-	const auto BlendEntityVectorized = [&](const int32 EntityIndex)
+	const auto BlendEntityVectorized = [&FromXf, &ToXf, &OutPoses, Factor](const int32 EntityIndex)
 	{
 		const TArray<FTransform3f>& From = FromXf[EntityIndex];
 		const TArray<FTransform3f>& To = ToXf[EntityIndex];
@@ -1225,7 +1229,7 @@ TEST_CASE("StateStreamPerf::FusedPose", "[StateStream][Perf][.]")
 		}
 	};
 
-	const auto ComposeEntityOnly = [&](const int32 EntityIndex)
+	const auto ComposeEntityOnly = [&ToXf, &OutPoses](const int32 EntityIndex)
 	{
 		const TArray<FTransform3f>& To = ToXf[EntityIndex];
 		TArray<FMatrix44f>& Out = OutPoses[EntityIndex];
@@ -1239,18 +1243,18 @@ TEST_CASE("StateStreamPerf::FusedPose", "[StateStream][Perf][.]")
 	// element-wise SIMD lerp - no decompose, no compose. The math ceiling for the shipped design.
 	FStateStreamInterpolateContext LinearContext;
 	LinearContext.Factor = Factor;
-	const auto BlendEntityLinearMatrix = [&](const int32 EntityIndex)
+	const auto BlendEntityLinearMatrix = [&LinearContext, &OutPoses, &FromMat, &ToMat](const int32 EntityIndex)
 	{
 		StateStreamInterpolateLinear(LinearContext, OutPoses[EntityIndex], FromMat[EntityIndex], ToMat[EntityIndex]);
 	};
 
 	// Each variant runs the full 128k-bone pass once per measured frame.
-	const auto Measure = [&](const char* Config, const char* Phase, const bool bParallel, const auto& BlendEntity)
+	const auto Measure = [](const char* Config, const char* Phase, const bool bParallel, const auto& BlendEntity)
 	{
 		FPhaseSamples Samples;
 		for (int32 FrameIndex = 0; FrameIndex < GWarmupFrames + GMeasuredFrames; ++FrameIndex)
 		{
-			const double Seconds = FPerfPipeline::Time([&]
+			const double Seconds = FPerfPipeline::Time([bParallel, &BlendEntity]
 			{
 				if (bParallel)
 				{
@@ -1333,7 +1337,7 @@ TEST_CASE("StateStreamPerf::LegacyComparison", "[StateStream][Perf][.]")
 
 	constexpr double PoseMB = double(NumMeshes) * NumBones * sizeof(FMatrix44f) / (1024.0 * 1024.0); // one full copy set
 
-	// ---- Legacy render-command path ----
+	// Legacy render-command path
 	{
 		const double BaselineMB = UsedPhysicalMB();
 		double PeakMB = BaselineMB;
@@ -1386,7 +1390,7 @@ TEST_CASE("StateStreamPerf::LegacyComparison", "[StateStream][Perf][.]")
 			"LegacyComparison", "legacy commands (snap only)", PeakMB - BaselineMB, PoseMB, PoseMB);
 	}
 
-	// ---- StateStream path: real API, production parallel interpolation, consumer read-out ----
+	// StateStream path: real API, production parallel interpolation, consumer read-out
 	enum class EPublishMode
 	{
 		Copy,     // compose into a pooled payload, copy-assign into the slot (today's shelf handoff)
@@ -1394,7 +1398,7 @@ TEST_CASE("StateStreamPerf::LegacyComparison", "[StateStream][Perf][.]")
 		Compose,  // compose straight into the slot (I2 end state): the producer writes stream memory
 	};
 
-	const auto RunStreamVariant = [&](const char* Config, const EInterpolationTiming Timing, const EPublishMode PublishMode)
+	const auto RunStreamVariant = [&SourcePose, &WriteCounter, &ComposePoseInto](const char* Config, const EInterpolationTiming Timing, const EPublishMode PublishMode)
 	{
 		const double BaselineMB = UsedPhysicalMB();
 		double PeakMB = BaselineMB;
@@ -1476,12 +1480,9 @@ TEST_CASE("StateStreamPerf::LegacyComparison", "[StateStream][Perf][.]")
 			}
 			const double ConsumeSeconds = FPlatformTime::Seconds() - ConsumeStartSeconds;
 
-			Pipeline.GarbageCollect();
-			const double TotalSeconds = FPlatformTime::Seconds() - FrameStartSeconds; // incl. ticks + GC
-
 			// I3 preview (NOT in TOTAL): consume by reference instead of copying, what the shelf's
-			// ApplyInterpolatedPose costs once FSkeletalMeshInterpolatedPose carries views (frame
-			// ordering keeps the store alive through consumption). Replaces "RT consume copy".
+			// ApplyInterpolatedPose costs once FSkeletalMeshInterpolatedPose carries views. Read before the
+			// GC so the views stay inside the consumer frame that keeps the store alive.
 			const double ViewStartSeconds = FPlatformTime::Seconds();
 			float ViewSink = 0.0f;
 			for (int32 MeshIndex = 0; MeshIndex < NumMeshes; ++MeshIndex)
@@ -1490,6 +1491,9 @@ TEST_CASE("StateStreamPerf::LegacyComparison", "[StateStream][Perf][.]")
 			}
 			const double ViewSeconds = FPlatformTime::Seconds() - ViewStartSeconds;
 			ViewSinkTotal += ViewSink;
+
+			Pipeline.GarbageCollect();
+			const double TotalSeconds = FPlatformTime::Seconds() - FrameStartSeconds - ViewSeconds; // incl. ticks + GC
 
 			if (FrameIndex >= GWarmupFrames)
 			{
@@ -1683,15 +1687,15 @@ TEST_CASE("StateStreamPerf::QueryFilter", "[StateStream][Perf][.]")
 		int64 FrameVisited = 0;
 		const auto CountVisit = [&FrameVisited](const FPerfEntity&, const int32, const TComponentIterator<FPerfEntity>&) { ++FrameVisited; };
 
-		const double ValidSeconds = FPerfPipeline::Time([&]
+		const double ValidSeconds = FPerfPipeline::Time([&Pipeline, &CountVisit]
 			{ Pipeline.Render().QueryFilteredEntities(Valid<FSmall0>, CountVisit); });
-		const double DirtySeconds = FPerfPipeline::Time([&]
+		const double DirtySeconds = FPerfPipeline::Time([&Pipeline, &CountVisit]
 			{ Pipeline.Render().QueryFilteredEntities(Dirty<FSmall0>, CountVisit); });
-		const double SourceSeconds = FPerfPipeline::Time([&]
+		const double SourceSeconds = FPerfPipeline::Time([&Pipeline, &CountVisit]
 			{ Pipeline.Render().QueryFilteredEntities(Source<FPerfSourceA>, CountVisit); });
-		const double TaggedSeconds = FPerfPipeline::Time([&]
+		const double TaggedSeconds = FPerfPipeline::Time([&Pipeline, &CountVisit]
 			{ Pipeline.Render().QueryFilteredEntities(Tagged<FPerfHotTag>, CountVisit); });
-		const double ComposedSeconds = FPerfPipeline::Time([&]
+		const double ComposedSeconds = FPerfPipeline::Time([&Pipeline, &CountVisit]
 			{ Pipeline.Render().QueryFilteredEntities((Dirty<FSmall0> || Valid<FSmall1>) && Source<FPerfSourceA>, CountVisit); });
 
 		VisitedTotal += FrameVisited;

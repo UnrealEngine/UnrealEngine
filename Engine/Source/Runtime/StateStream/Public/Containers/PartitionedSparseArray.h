@@ -8,6 +8,8 @@
 #include "Pow2ChunkedArray.h"
 #include "ChunkedBitArray.h"
 
+#include <atomic>
+
 namespace UE::StateStream::Private
 {
 
@@ -37,7 +39,10 @@ public:
 	inline T& operator[](uint32 Index) { return Array[Index]; }
 	inline const T& operator[](uint32 Index) const { return Array[Index]; }
 
-	inline uint32 GetUsedCount() const { return static_cast<uint32>(FPlatformAtomics::AtomicRead(&NumItems)); }
+	inline uint32 GetUsedCount() const
+	{
+		return static_cast<uint32>(NumItems.load());
+	}
 	inline int32 Num() const { return Array.Num(); }
 	inline bool IsValidIndex(const int32 Index) const { return ValidItems.IsSet(Index); }
 	inline const FChunkedBitArray& GetValidItems() const { return ValidItems; }
@@ -110,7 +115,7 @@ private:
 	/** Global pool of fully-empty chunks awaiting re-binding (chained via FChunkInfo::NextAvail) */
 	int32 FirstFreeChunk = INDEX_NONE;
 
-	volatile int32 NumItems = 0;
+	std::atomic<int32> NumItems = 0;
 };
 
 template<typename T>
@@ -127,7 +132,7 @@ TPartitionedSparseArray<T>::~TPartitionedSparseArray()
 	// holding the intrusive link) get reconstructed - the TStableSparseArray destructor pattern.
 	if (!std::is_trivially_destructible_v<T>)
 	{
-		for (uint32 ChunkIndex = 0, NumC = ChunkInfos.Num(); ChunkIndex < NumC; ++ChunkIndex)
+		for (uint32 ChunkIndex = 0, ChunkCount = ChunkInfos.Num(); ChunkIndex < ChunkCount; ++ChunkIndex)
 		{
 			FChunkInfo& Info = ChunkInfos[ChunkIndex];
 			for (uint32 Local = Info.FreshUsed; Local < ChunkSize; ++Local)
@@ -143,7 +148,7 @@ TPartitionedSparseArray<T>::~TPartitionedSparseArray()
 			}
 		}
 	}
-	NumItems = 0;
+	NumItems.store(0, std::memory_order_relaxed);
 }
 
 template<typename T>
@@ -160,21 +165,21 @@ typename TPartitionedSparseArray<T>::FPartitionState& TPartitionedSparseArray<T>
 template<typename T>
 void TPartitionedSparseArray<T>::LinkAvail(const int32 PartitionId, const int32 ChunkIndex)
 {
-	FPartitionState& Part = Partitions[PartitionId];
+	FPartitionState& PartitionState = Partitions[PartitionId];
 	FChunkInfo& Info = ChunkInfos[static_cast<uint32>(ChunkIndex)];
 	Info.PrevAvail = INDEX_NONE;
-	Info.NextAvail = Part.FirstAvailChunk;
-	if (Part.FirstAvailChunk != INDEX_NONE)
+	Info.NextAvail = PartitionState.FirstAvailChunk;
+	if (PartitionState.FirstAvailChunk != INDEX_NONE)
 	{
-		ChunkInfos[static_cast<uint32>(Part.FirstAvailChunk)].PrevAvail = ChunkIndex;
+		ChunkInfos[static_cast<uint32>(PartitionState.FirstAvailChunk)].PrevAvail = ChunkIndex;
 	}
-	Part.FirstAvailChunk = ChunkIndex;
+	PartitionState.FirstAvailChunk = ChunkIndex;
 }
 
 template<typename T>
 void TPartitionedSparseArray<T>::UnlinkAvail(const int32 PartitionId, const int32 ChunkIndex)
 {
-	FPartitionState& Part = Partitions[PartitionId];
+	FPartitionState& PartitionState = Partitions[PartitionId];
 	FChunkInfo& Info = ChunkInfos[static_cast<uint32>(ChunkIndex)];
 	if (Info.PrevAvail != INDEX_NONE)
 	{
@@ -182,7 +187,7 @@ void TPartitionedSparseArray<T>::UnlinkAvail(const int32 PartitionId, const int3
 	}
 	else
 	{
-		Part.FirstAvailChunk = Info.NextAvail;
+		PartitionState.FirstAvailChunk = Info.NextAvail;
 	}
 	if (Info.NextAvail != INDEX_NONE)
 	{
@@ -223,8 +228,8 @@ void* TPartitionedSparseArray<T>::AddUninitialized(uint32& OutIndex, const int32
 {
 	UE::TUniqueLock Lock(FreeListLock);
 
-	FPartitionState& Part = GetPartitionState(PartitionId);
-	int32 ChunkIndex = Part.FirstAvailChunk;
+	FPartitionState& PartitionState = GetPartitionState(PartitionId);
+	int32 ChunkIndex = PartitionState.FirstAvailChunk;
 	if (ChunkIndex == INDEX_NONE)
 	{
 		ChunkIndex = AcquireChunkForPartition(PartitionId);
@@ -250,7 +255,7 @@ void* TPartitionedSparseArray<T>::AddUninitialized(uint32& OutIndex, const int32
 	const uint32 Index = (static_cast<uint32>(ChunkIndex) << ChunkShift) + LocalIndex;
 	ValidItems.PadToNum(Index + 1);
 	ValidItems.SetBit(Index);
-	FPlatformAtomics::InterlockedIncrement(&NumItems);
+	NumItems.fetch_add(1);
 
 	OutIndex = Index;
 	return &Array[Index];
@@ -290,7 +295,7 @@ void TPartitionedSparseArray<T>::RemoveAt(uint32 Index)
 	Info.FirstFreeLocal = Index & (ChunkSize - 1);
 	--Info.LiveCount;
 	ValidItems.ClearBit(Index);
-	FPlatformAtomics::InterlockedDecrement(&NumItems);
+	NumItems.fetch_sub(1);
 
 	if (Info.LiveCount == 0)
 	{

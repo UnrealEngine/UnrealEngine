@@ -35,7 +35,7 @@ namespace UE::StateStream
 		{
 			Target = FMath::Min(Target, LaneTime.Value);
 		}
-		Time.store(Target, std::memory_order_relaxed);
+		PublishedTime.store(Target, std::memory_order_relaxed);
 	}
 
 	void FConsumerFrameTime::RemoveLane(uint32 LaneId)
@@ -153,14 +153,22 @@ namespace UE::StateStream
 		PendingBatches.Add(FPendingBatch{LaneId, MoveTemp(Batch)});
 	}
 
-	void FStateStreamConsumer::SetInterpolationTime(StateStreamTime Time)
+	void FStateStreamConsumer::RequestInterpolationTime(StateStreamTime Time)
 	{
-		FrameTime->Time.store(Time, std::memory_order_relaxed);
+		CheckConsumerThread(TEXT("RequestInterpolationTime"));
+		checkf(!bIsFrameOpen || Time == InterpolationTime,
+			TEXT("Interpolation time requested while a frame is open at another time - request it before the frame opens"));
+		RequestedTime = Time;
 	}
 
 	StateStreamTime FStateStreamConsumer::GetInterpolationTime() const
 	{
-		return FrameTime->Time.load(std::memory_order_relaxed);
+		CheckConsumerThread(TEXT("GetInterpolationTime"));
+		if (bIsFrameOpen)
+		{
+			return InterpolationTime;
+		}
+		return RequestedTime.Get(FrameTime->PublishedTime.load(std::memory_order_relaxed));
 	}
 
 	void FStateStreamConsumer::ApplyPublishedTicks(uint32 InConsumerTypeId, TArrayView<FPublishedProducerTick> Batch)
@@ -197,7 +205,7 @@ namespace UE::StateStream
 		FrameThreadId.store(FPlatformTLS::GetCurrentThreadId(), std::memory_order_relaxed);
 #endif
 
-		FrameInterpolationTime = GetInterpolationTime();
+		InterpolationTime = RequestedTime.Get(FrameTime->PublishedTime.load(std::memory_order_relaxed));
 
 		// Interpolation reads the valid tick these batches publish. Apply outside the lock so a producer
 		// closing a tick never waits on this frame.
@@ -215,9 +223,7 @@ namespace UE::StateStream
 
 	void FStateStreamConsumer::BeginConsumerFrame(StateStreamTime Time)
 	{
-		checkf(!bIsFrameOpen || Time == FrameInterpolationTime,
-			TEXT("Consumer frame already opened by a partial interpolation at another time"));
-		SetInterpolationTime(Time);
+		RequestInterpolationTime(Time);
 		BeginConsumerFrame();
 	}
 
@@ -227,7 +233,7 @@ namespace UE::StateStream
 
 		for (IStateStream* Stream : ConsumedStreams)
 		{
-			Stream->GetConsumerProxy(ConsumerTypeId).InterpolateFrameData(FrameInterpolationTime);
+			Stream->GetConsumerProxy(ConsumerTypeId).InterpolateFrameData(InterpolationTime);
 		}
 	}
 
@@ -253,6 +259,7 @@ namespace UE::StateStream
 		}
 
 		bIsFrameOpen = false;
+		RequestedTime.Reset();
 
 #if DO_CHECK
 		FrameThreadId.store(0, std::memory_order_relaxed);

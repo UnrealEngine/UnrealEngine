@@ -1,5 +1,4 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// HEADER_UNIT_SKIP - Internal to EntityStateStream.h (include that header instead; these siblings rely on its include order)
 #pragma once
 
 // Internal to the entity state stream: include "EntityStateStream.h" rather than this header
@@ -12,6 +11,13 @@
 #include "Entity/ComponentDataArray.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
+#include "Containers/Set.h"
+#include "Containers/Array.h"
+#include "Containers/PublishOncePtr.h"
+#include "Containers/UnrealString.h"
+#include "Misc/StringBuilder.h"
+#include "StateStreamDebugRenderer.h"
+#include <type_traits>
 
 namespace UE::StateStream::Private
 {
@@ -19,7 +25,7 @@ namespace UE::StateStream::Private
 	template<typename EntityType>
 	struct TProducerProxy final : public IProducerProxy
 	{
-		TProducerProxy(TEntityStateStream<EntityType>& InputStream) : StateStream(InputStream)
+		explicit TProducerProxy(TEntityStateStream<EntityType>& InputStream) : StateStream(InputStream)
 		{
 			ProducerComponents.SetNumZeroed(TEntityStateStream<EntityType>::MaxComponentTypes);
 			StreamSystems.SetNumZeroed(TEntityStateStream<EntityType>::MaxComponentTypes);
@@ -120,16 +126,17 @@ namespace UE::StateStream::Private
 
 		virtual void FuseCurrentTick() override;
 
-		/** Draws the stream's stat statestream rows */
+		/** Draws the stream's stat statestream rows from the snapshot the producer built at its last tick close, and
+		 *  asks for the next one. Any thread: it never touches the tick chain. */
 		virtual void RenderDebugData(IStateStreamDebugRenderer& Renderer) override;
 
 		/** Best-effort release of the leaked entity so it does not ghost. Only legal while a tick is open:
 		  * the only closed-tick window is teardown, where the stream dies anyway */
 		virtual void OnRemoveHandle(uint32 HandleId) override
 		{
-			CheckProducerThread();
-			if (IsInTick())
+			if (bIsTickOpen.load(std::memory_order_acquire))
 			{
+				CheckProducerThread();
 				RemoveEntityData(HandleId - 1);
 			}
 		}
@@ -227,6 +234,10 @@ namespace UE::StateStream::Private
 		/** Tick being built between OpenCurrentTick and CloseCurrentTick, null otherwise */
 		TRefCountPtr<FProducerTick<EntityType>> CurrentTick;
 
+		/** Mirrors CurrentTick for OnRemoveHandle. A handle may only die off the producer thread at teardown, while no
+		 *  tick is open, and this lets that case skip the release without reading CurrentTick. */
+		std::atomic<bool> bIsTickOpen = false;
+
 		/** Last closed tick, which the next one copies its topology forward from */
 		TRefCountPtr<FProducerTick<EntityType>> NewestTick;
 
@@ -240,14 +251,54 @@ namespace UE::StateStream::Private
 		/** Max number of ticks stored in the pool */
 		static constexpr int32 MaxPooledTicks = 8;
 
-		/** Closed ticks not reclaimed yet. Atomic only because the debug overlay reads it from the game thread. */
+		/** Closed ticks not reclaimed yet. Atomic because the debug overlay reads it from any thread. */
 		std::atomic<int32> NumRetainedTicks = 0;
 
 		/** Tick counter used to increment tick indices */
 		uint32 TickCounter = 1;
 
-		/** Newest tick the debug overlay already drew, so the next draw accumulates Dirty over the ticks after it */
-		uint32 LastDebugDrawnTickIndex = 0;
+		/** What RenderDebugData draws, built on the producer thread, the only one allowed to walk the tick chain */
+		struct FDebugSnapshot
+		{
+			struct FComponentRow
+			{
+				FString Name;
+				int32 NumData = 0;
+				int32 ComponentByteSize = 0;
+				int32 MemorySize = 0;
+				int32 NumValid = 0;
+
+				/** Written since the last draw. While fusing, every write since the fuse began: the open tick's
+				 *  dirty tags cannot be split per frame. */
+				int32 NumDirty = 0;
+			};
+
+			/** Newest closed tick the snapshot was built at, 0 before the first one */
+			uint32 TickIndex = 0;
+			int32 NumLiveEntities = 0;
+			int32 NumRemovedEntities = 0;
+			int32 NumComponents = 0;
+			int32 TotalMemory = 0;
+
+			/** Filled only while the stream's details are expanded */
+			TArray<FComponentRow> ComponentRows;
+		};
+
+		/** Rebuild DebugSnapshot if a draw asked for one since the last rebuild. Producer thread, at tick close or fuse. */
+		void UpdateDebugSnapshot();
+
+		FDebugSnapshot DebugSnapshot;
+		UE::FMutex DebugSnapshotLock;
+
+		/** Set by each draw, consumed by the next rebuild: one rebuild per draw, none once the overlay closes.
+		 *  Set after LastDebugDrawnTickIndex, so the rebuild that consumes it reads that draw's index. */
+		std::atomic<bool> bDebugSnapshotRequested = false;
+
+		/** Whether the last draw had the details expanded, so the producer only builds the rows then */
+		std::atomic<bool> bDebugRowsRequested = false;
+
+		/** Newest tick the overlay already drew, so the next snapshot accumulates Dirty over the ticks after it */
+		std::atomic<uint32> LastDebugDrawnTickIndex = 0;
 
 		/** Serializes first-time system registration in AddSystemFunction */
 		UE::FMutex SystemRegistrationLock;
@@ -288,25 +339,29 @@ namespace UE::StateStream::Private
 	}
 
 	template<typename EntityType>
-	void TProducerProxy<EntityType>::RenderDebugData(IStateStreamDebugRenderer& Renderer)
+	void TProducerProxy<EntityType>::UpdateDebugSnapshot()
 	{
-		const bool bExpanded = IsStreamExpanded(EntityType::DebugName);
+		// The plain load keeps the closed-overlay case free of a locked exchange on every tick close
+		if (!bDebugSnapshotRequested.load(std::memory_order_relaxed) || !bDebugSnapshotRequested.exchange(false, std::memory_order_acquire))
+		{
+			return;
+		}
+
+		FDebugSnapshot Snapshot;
 
 		// Counted rather than taken from ProducerComponents.Num(): that is the size of the array component type
 		// ids index into, a fixed capacity identical for every stream, not the components this one defines.
-		int32 TotalMemory = 0;
-		int32 NumComponents = 0;
 		for (int32 ComponentId = 0; ComponentId < ProducerComponents.Num(); ++ComponentId)
 		{
 			if (ProducerComponents[ComponentId])
 			{
-				++NumComponents;
-				TotalMemory += ProducerComponents[ComponentId]->GetMemorySize();
+				++Snapshot.NumComponents;
+				Snapshot.TotalMemory += ProducerComponents[ComponentId]->GetMemorySize();
 			}
 		}
 
 		// A removed entity keeps its slot and component data until the tick that deleted it retires, so leave those
-		// out of the counts. Safe to walk here: this runs on the producer thread, the only writer of the chain links.
+		// out of the counts.
 		TArray<const FEntityAccessor*, TInlineAllocator<8>> RetainedAccessors;
 		if (CurrentTick)
 		{
@@ -324,23 +379,117 @@ namespace UE::StateStream::Private
 			RemovedEntities.CombineWithBitwiseOR(RetainedAccessor->EntityTag(EEntityTagType::Deleted));
 		}
 		FChunkedBitArray LiveEntities(ValidEntities);
-		for (auto It = RemovedEntities.IterateSetBits(); It; ++It)
+		for (FChunkedBitArray::FSetBitIterator It = RemovedEntities.IterateSetBits(); It; ++It)
 		{
 			if (LiveEntities.IsSet(It.GetIndex()))
 			{
 				LiveEntities.ClearBit(It.GetIndex());
 			}
 		}
+		Snapshot.NumLiveEntities = LiveEntities.NumSetBits();
+		Snapshot.NumRemovedEntities = ValidEntities.NumSetBits() - Snapshot.NumLiveEntities;
 
-		// Entity stream summary
+		if (NewestTick)
+		{
+			Snapshot.TickIndex = NewestTick->TickIndex;
+		}
+
+		// While fusing, the open tick holds the writes since the newest close
+		const FProducerTick<EntityType>* RowsTick = CurrentTick ? CurrentTick.GetReference() : NewestTick.GetReference();
+		if (RowsTick && bDebugRowsRequested.load(std::memory_order_relaxed))
+		{
+			const FEntityAccessor& Accessor = RowsTick->EntityAccessor;
+
+			// A tick closes on every scene update, so a frame's writes spread over several ticks
+			const uint32 DrawnTickIndex = LastDebugDrawnTickIndex.load(std::memory_order_relaxed);
+			TArray<const FEntityAccessor*, TInlineAllocator<8>> DirtyAccessors;
+			if (CurrentTick)
+			{
+				DirtyAccessors.Add(&CurrentTick->EntityAccessor);
+			}
+			for (const FProducerTick<EntityType>* Tick = NewestTick.GetReference(); Tick && Tick->TickIndex > DrawnTickIndex;
+				Tick = Tick->PrevTick.GetReference())
+			{
+				DirtyAccessors.Add(&Tick->EntityAccessor);
+			}
+			if (DirtyAccessors.IsEmpty())
+			{
+				DirtyAccessors.Add(&Accessor);
+			}
+
+			for (int32 ComponentId = 0; ComponentId < ProducerComponents.Num(); ++ComponentId)
+			{
+				const TComponentInterface<EntityType>* Component = ProducerComponents[ComponentId].Get();
+				if (!Component)
+				{
+					continue;
+				}
+
+				typename FDebugSnapshot::FComponentRow& Row = Snapshot.ComponentRows.AddDefaulted_GetRef();
+				Row.Name = Component->GetDebugName();
+				Row.ComponentByteSize = Component->ComponentByteSize;
+				Row.MemorySize = Component->GetMemorySize();
+
+				if (Accessor.IsComponentValid(ComponentId))
+				{
+					Row.NumValid = LiveEntities.NumSetBitsInAnd(
+						Accessor.ComponentTags[static_cast<uint8>(EComponentTagType::Valid)][ComponentId]);
+				}
+
+				FChunkedBitArray DirtyEntities;
+				for (const FEntityAccessor* DirtyAccessor : DirtyAccessors)
+				{
+					if (DirtyAccessor->IsComponentValid(ComponentId))
+					{
+						DirtyEntities.CombineWithBitwiseOR(
+							DirtyAccessor->ComponentTags[static_cast<uint8>(EComponentTagType::Dirty)][ComponentId]);
+					}
+				}
+				Row.NumDirty = LiveEntities.NumSetBitsInAnd(DirtyEntities);
+
+				TSet<int32> RemovedSlots;
+				for (FChunkedBitArray::FSetBitIterator It = RemovedEntities.IterateSetBits(); It; ++It)
+				{
+					for (const FEntityAccessor* RetainedAccessor : RetainedAccessors)
+					{
+						const int32 ComponentOffset = RetainedAccessor->GetComponentOffset(ComponentId, It.GetIndex());
+						if (ComponentOffset != INDEX_NONE)
+						{
+							RemovedSlots.Add(ComponentOffset);
+						}
+					}
+				}
+				Row.NumData = Component->GetNumData() - RemovedSlots.Num();
+			}
+		}
+
+		UE::TUniqueLock Lock(DebugSnapshotLock);
+		DebugSnapshot = MoveTemp(Snapshot);
+	}
+
+	template<typename EntityType>
+	void TProducerProxy<EntityType>::RenderDebugData(IStateStreamDebugRenderer& Renderer)
+	{
+		const bool bExpanded = IsStreamExpanded(EntityType::DebugName);
+		bDebugRowsRequested.store(bExpanded, std::memory_order_relaxed);
+
+		FDebugSnapshot Snapshot;
+		{
+			UE::TUniqueLock Lock(DebugSnapshotLock);
+			Snapshot = DebugSnapshot;
+		}
+		LastDebugDrawnTickIndex.store(Snapshot.TickIndex, std::memory_order_relaxed);
+		bDebugSnapshotRequested.store(true, std::memory_order_release);
+
+		// Ticks comes from the live counter, the rest from the snapshot, at most one producer tick old
 		TStringBuilder<256> EntityLine;
 		EntityLine.Appendf(TEXT("%s [%s]  Entities: %d (+%d removed)  |  Components: %d  |  Ticks: %d  |  Memory = %d"),
 			bExpanded ? TEXT("-") : TEXT("+"),
 			EntityType::DebugName,
-			LiveEntities.NumSetBits(),
-			ValidEntities.NumSetBits() - LiveEntities.NumSetBits(),
-			NumComponents,
-			NumProducerTicks(), TotalMemory);
+			Snapshot.NumLiveEntities,
+			Snapshot.NumRemovedEntities,
+			Snapshot.NumComponents,
+			NumProducerTicks(), Snapshot.TotalMemory);
 
 		if (!bExpanded)
 		{
@@ -356,89 +505,26 @@ namespace UE::StateStream::Private
 		Renderer.DrawHeader(ColumnNames, FColor(255, 51, 0));
 		Renderer.DrawText(*EntityLine, FColor::Yellow);
 
-		// Per-component data rows using the newest tick's entity accessor (clamped to MaxPerGroup)
-		if (NewestTick)
+		const int32 MaxItems = IStateStreamDebugRenderer::GetMaxItemsPerGroup();
+		for (int32 RowIndex = 0; RowIndex < Snapshot.ComponentRows.Num(); ++RowIndex)
 		{
-			const FEntityAccessor& Accessor = NewestTick->EntityAccessor;
-
-			// A tick closes on every scene update, so a frame's writes spread over several ticks
-			TArray<const FEntityAccessor*, TInlineAllocator<8>> DirtyAccessors;
-			for (const FProducerTick<EntityType>* Tick = NewestTick.GetReference(); Tick && Tick->TickIndex > LastDebugDrawnTickIndex;
-				Tick = Tick->PrevTick.GetReference())
+			if (RowIndex >= MaxItems)
 			{
-				DirtyAccessors.Add(&Tick->EntityAccessor);
+				Renderer.DrawMoreItemsMessage(Snapshot.ComponentRows.Num() - MaxItems);
+				break;
 			}
-			if (DirtyAccessors.IsEmpty())
-			{
-				DirtyAccessors.Add(&Accessor);
-			}
-			LastDebugDrawnTickIndex = NewestTick->TickIndex;
 
-			const int32 MaxItems = IStateStreamDebugRenderer::GetMaxItemsPerGroup();
-			int32 RowCount = 0;
-
-			for (int32 ComponentId = 0; ComponentId < ProducerComponents.Num(); ++ComponentId)
-			{
-				if (!ProducerComponents[ComponentId])
-				{
-					continue;
-				}
-
-				if (RowCount >= MaxItems)
-				{
-					Renderer.DrawMoreItemsMessage(NumComponents - MaxItems);
-					break;
-				}
-
-				int32 NumValid = 0;
-				if (Accessor.IsComponentValid(ComponentId))
-				{
-					FChunkedBitArray Tag(LiveEntities);
-					Tag.CombineWithBitwiseAND(
-						Accessor.ComponentTags[static_cast<uint8>(EComponentTagType::Valid)][ComponentId]);
-					NumValid = Tag.NumSetBits();
-				}
-
-				FChunkedBitArray DirtyEntities;
-				for (const FEntityAccessor* DirtyAccessor : DirtyAccessors)
-				{
-					if (DirtyAccessor->IsComponentValid(ComponentId))
-					{
-						DirtyEntities.CombineWithBitwiseOR(
-							DirtyAccessor->ComponentTags[static_cast<uint8>(EComponentTagType::Dirty)][ComponentId]);
-					}
-				}
-				DirtyEntities.CombineWithBitwiseAND(LiveEntities);
-				const int32 NumDirty = DirtyEntities.NumSetBits();
-
-				TSet<int32> RemovedSlots;
-				for (auto It = RemovedEntities.IterateSetBits(); It; ++It)
-				{
-					for (const FEntityAccessor* RetainedAccessor : RetainedAccessors)
-					{
-						const int32 ComponentOffset = RetainedAccessor->GetComponentOffset(ComponentId, It.GetIndex());
-						if (ComponentOffset != INDEX_NONE)
-						{
-							RemovedSlots.Add(ComponentOffset);
-						}
-					}
-				}
-				const int32 NumData = ProducerComponents[ComponentId]->GetNumData() - RemovedSlots.Num();
-
-				const TCHAR* CompName = ProducerComponents[ComponentId]->GetDebugName();
-
-				const FString RowValues[] = {
-					FString(CompName),
-					FString::Printf(TEXT("%d"), NumData),
-					FString::Printf(TEXT("%d"), ProducerComponents[ComponentId]->ComponentByteSize),
-					FString::Printf(TEXT("%d"), ProducerComponents[ComponentId]->GetMemorySize()),
-					FString::Printf(TEXT("%d"), NumValid),
-					FString::Printf(TEXT("%d"), NumDirty)
-				};
-				const FStringView RowViews[] = { RowValues[0], RowValues[1], RowValues[2], RowValues[3], RowValues[4], RowValues[5] };
-				Renderer.DrawRow(RowViews, FColor::Green, FColor::Green);
-				++RowCount;
-			}
+			const typename FDebugSnapshot::FComponentRow& Row = Snapshot.ComponentRows[RowIndex];
+			const FString RowValues[] = {
+				Row.Name,
+				FString::Printf(TEXT("%d"), Row.NumData),
+				FString::Printf(TEXT("%d"), Row.ComponentByteSize),
+				FString::Printf(TEXT("%d"), Row.MemorySize),
+				FString::Printf(TEXT("%d"), Row.NumValid),
+				FString::Printf(TEXT("%d"), Row.NumDirty)
+			};
+			const FStringView RowViews[] = { RowValues[0], RowValues[1], RowValues[2], RowValues[3], RowValues[4], RowValues[5] };
+			Renderer.DrawRow(RowViews, FColor::Green, FColor::Green);
 		}
 	}
 	
@@ -464,7 +550,7 @@ namespace UE::StateStream::Private
 			FEntityAccessor& Accessor = CurrentTick->EntityAccessor;
 			if (!Accessor.HasEntityCapacity(EntityIndex))
 			{
-				UE::TUniqueLock AccLock(Accessor.StructuralLock);
+				UE::TUniqueLock AccessorLock(Accessor.StructuralLock);
 				Accessor.EnsureEntityCapacity(EntityIndex);
 			}
 			// Tag the entity as created on the current tick (transient; consumed once by interpolation).
@@ -508,7 +594,7 @@ namespace UE::StateStream::Private
 				FEntityAccessor& Accessor = CurrentTick->EntityAccessor;
 				if (!Accessor.HasEntityCapacity(EntityIndex))
 				{
-					UE::TUniqueLock AccLock(Accessor.StructuralLock);
+					UE::TUniqueLock AccessorLock(Accessor.StructuralLock);
 					Accessor.EnsureEntityCapacity(EntityIndex);
 				}
 				Accessor.SetEntityTag(EEntityTagType::Deleted, EntityIndex);
@@ -545,7 +631,7 @@ namespace UE::StateStream::Private
 			FEntityAccessor& Accessor = CurrentTick->EntityAccessor;
 			if (!Accessor.HasTagCapacity(TagId, EntityIndex))
 			{
-				UE::TUniqueLock AccLock(Accessor.StructuralLock);
+				UE::TUniqueLock AccessorLock(Accessor.StructuralLock);
 				Accessor.EnsureTagCapacity(TagId, EntityIndex);
 			}
 			Accessor.SetEntityTag(TagId, EntityIndex);
@@ -577,7 +663,7 @@ namespace UE::StateStream::Private
 		TPublishOncePtr<TSystemInterface<EntityType>>& Slot = StreamSystems[ComponentIndex];
 		if (!Slot.IsValid())
 		{
-			Slot.Publish(MakeUnique<TStateStreamSystem<EntityType,ComponentType,FunctionType>>(ConsumerTypeId, MoveTemp(SystemFunction)));
+			Slot.Publish(MakeUnique<TStateStreamSystem<EntityType,ComponentType,std::decay_t<FunctionType>>>(ConsumerTypeId, Forward<FunctionType>(SystemFunction)));
 		}
 	}
 	
@@ -606,11 +692,12 @@ namespace UE::StateStream::Private
 		}
 		CurrentTick->TickIndex = TickCounter++;
 		CurrentTick->bFusedPast.store(false, std::memory_order_relaxed);
+		bIsTickOpen.store(true, std::memory_order_release);
 
 		if (CanDebugStateStream() && CanDebugType<EntityType>())
 		{
 			UE_LOGF(LogStateStream, Log, "[GT][%ls][Tick=%d]-Begin game tick", 
-				EntityType::DebugName, CurrentTick->TickIndex )
+				EntityType::DebugName, CurrentTick->TickIndex);
 		}
 		if (NewestTick)
 		{
@@ -636,7 +723,7 @@ namespace UE::StateStream::Private
 		if (CanDebugStateStream() && CanDebugType<EntityType>())
 		{
 			UE_LOGF(LogStateStream, Log, "[GT][%ls][Tick=%d]-End game tick | Time=%f",
-				EntityType::DebugName, CurrentTick->TickIndex, static_cast<double>(AbsoluteTime))
+				EntityType::DebugName, CurrentTick->TickIndex, static_cast<double>(AbsoluteTime));
 		}
 		
 		// The returned tick is published to the lane's consumer by FStateStreamManager::CloseLaneTick.
@@ -656,8 +743,11 @@ namespace UE::StateStream::Private
 			OldestProducerTick = CurrentTick;
 		}
 		NewestTick = CurrentTick;
+		bIsTickOpen.store(false, std::memory_order_release);
 		CurrentTick = nullptr;
 		++NumRetainedTicks;
+
+		UpdateDebugSnapshot();
 
 		return TRefCountPtr<FStateStreamTick>(NewestTick.GetReference());
 	}
@@ -669,8 +759,10 @@ namespace UE::StateStream::Private
 
 		// Acquire pairs with the consumer's release in GarbageCollectData: everything it did with these ticks
 		// happened before, and it never reads the PrevTick of the retained tick, the one link written here.
+		// The newest closed tick always stays: a consumer joining later starts from it, and it is the one the
+		// watermark reaches when only retired proxies remain.
 		const uint32 RetainedTickIndex = StateStream.GetOldestRetainedTickIndex();
-		while (OldestProducerTick && OldestProducerTick->TickIndex < RetainedTickIndex)
+		while (OldestProducerTick && OldestProducerTick != NewestTick && OldestProducerTick->TickIndex < RetainedTickIndex)
 		{
 			TRefCountPtr<FProducerTick<EntityType>> RetiredTick = MoveTemp(OldestProducerTick);
 			FProducerTick<EntityType>* NextTick = RetiredTick->NextTick;
@@ -708,13 +800,17 @@ namespace UE::StateStream::Private
 		if (CanDebugStateStream() && CanDebugType<EntityType>())
 		{
 			UE_LOGF(LogStateStream, Log, "[GT][%ls][Tick=%d]-Fuse game tick | Retained=%d",
-				EntityType::DebugName, CurrentTick->TickIndex, NumRetainedTicks.load(std::memory_order_relaxed))
+				EntityType::DebugName, CurrentTick->TickIndex, NumRetainedTicks.load(std::memory_order_relaxed));
 		}
 
 		if (NewestTick)
 		{
 			NewestTick->bFusedPast.store(true, std::memory_order_relaxed);
 		}
+
+		// A fused lane stops closing ticks, so refresh here too or the overlay would freeze while the lane stalls.
+		// The rows then read the open tick, which holds the fused writes.
+		UpdateDebugSnapshot();
 	}
 
 	template<typename EntityType>

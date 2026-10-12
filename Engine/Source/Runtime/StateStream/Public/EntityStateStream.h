@@ -8,6 +8,7 @@
 #include "Containers/StaticArray.h"
 #include "Containers/StableSparseArray.h"
 #include "Containers/ChunkedBitArray.h"
+#include "Containers/PublishOncePtr.h"
 #include "HAL/PlatformTLS.h"
 #include "StateStreamManager.h"
 #include "StateStreamTypeId.h"
@@ -17,75 +18,10 @@ namespace UE::StateStream
 {
 	template<typename EntityType>
 	class TEntityStateStream;
-
-	/** Debug-only type filter: true unless r.StateStream.DebugEntityName narrows logging to a different
-	 *  type. Compares pre-resolved FName ids (the cvar string is resolved on the game thread) so this is
-	 *  safe on the render thread. Only ever reached behind a CanDebugStateStream() short-circuit. */
-	template<typename EntityType>
-	inline bool CanDebugType()
-	{
-		const uint64 FilterId = GetDebugEntityNameId();
-		return FilterId == 0 || FilterId == FName(EntityType::DebugName).ToUnstableInt();
-	}
-
-	/** Debug-only entity filter: matches CanDebugType<EntityType>() and r.StateStream.DebugEntityIndex
-	 *  (INDEX_NONE = all entities). */
-	template<typename EntityType>
-	inline bool CanDebugEntity(const uint32 EntityIndex)
-	{
-		if (!CanDebugType<EntityType>())
-		{
-			return false;
-		}
-		const int32 DebugIndex = GetDebugEntityIndex();
-		return DebugIndex == INDEX_NONE || DebugIndex == static_cast<int32>(EntityIndex);
-	}
 }
 
-namespace UE::StateStream::Private
-{
-	/** Owning pointer filled once and read without a lock. Publish's release store pairs with Get's acquire
-	 *  load, so a reader never sees the pointer before the pointee is constructed. */
-	template<typename T>
-	class TPublishOncePtr
-	{
-	public:
-		TPublishOncePtr() = default;
-		TPublishOncePtr(const TPublishOncePtr&) = delete;
-		TPublishOncePtr& operator=(const TPublishOncePtr&) = delete;
-		~TPublishOncePtr() { delete Pointer.load(std::memory_order_relaxed); }
-
-		T* Get() const { return Pointer.load(std::memory_order_acquire); }
-		bool IsValid() const { return Get() != nullptr; }
-		explicit operator bool() const { return IsValid(); }
-		T* operator->() const { return Get(); }
-
-		/** Take ownership of Value. Writers must serialize, and the slot must still be empty. */
-		void Publish(TUniquePtr<T>&& Value)
-		{
-			check(Pointer.load(std::memory_order_relaxed) == nullptr);
-			Pointer.store(Value.Release(), std::memory_order_release);
-		}
-
-		/** Lock-free Publish for racing writers: the first one wins and the others' Value is deleted. Returns the
-		 *  published pointer either way. */
-		T* PublishOrGet(TUniquePtr<T>&& Value)
-		{
-			T* Published = nullptr;
-			if (Pointer.compare_exchange_strong(Published, Value.Get(), std::memory_order_acq_rel, std::memory_order_acquire))
-			{
-				return Value.Release();
-			}
-			return Published;
-		}
-
-	private:
-		std::atomic<T*> Pointer = nullptr;
-	};
-}
-
-// The entity state stream building blocks, split by class. Order matters: each header relies on
-// the ones before it (and on the enums/debug helpers above).
+// The entity state stream building blocks, split by class. Each compiles on its own; this header
+// is still the one to include.
 #include "Entity/EntityComponentUtils.h"
 #include "Entity/EntityComponentAccessor.h"
 #include "Entity/EntityStreamHandle.h"
@@ -128,16 +64,28 @@ namespace UE::StateStream
 		//~ Begin IStateStream interface (used by StateStreamManager)
 		
 		/** Get the debug name */
-		virtual const TCHAR* GetDebugName() const override {return EntityType::DebugName;}
+		virtual const TCHAR* GetDebugName() const override
+		{
+			return EntityType::DebugName;
+		}
 		
 		/** Get the stream id */
-		virtual uint32 GetStreamId() override { return Id; }
+		virtual uint32 GetStreamId() override
+		{
+			return Id;
+		}
 
 		/** Producer-side proxy, driven by the lane's producer */
-		virtual IProducerProxy& GetProducerProxy() override { return ProducerProxy; }
+		virtual IProducerProxy& GetProducerProxy() override
+		{
+			return ProducerProxy;
+		}
 
 		/** Consumer-side proxy of a consumer type, driven by the consumer of that type */
-		virtual IConsumerProxy& GetConsumerProxy(uint32 ConsumerTypeId) override { return TypedConsumerProxy(ConsumerTypeId); }
+		virtual IConsumerProxy& GetConsumerProxy(uint32 ConsumerTypeId) override
+		{
+			return TypedConsumerProxy(ConsumerTypeId);
+		}
 
 		virtual void RetireConsumerProxy(uint32 ConsumerTypeId) override
 		{
@@ -197,19 +145,21 @@ namespace UE::StateStream
 		}
 
 		/** Oldest tick any consumer proxy still retains: the producer reclaims every tick below it. 0 while no
-		 *  proxy has collected, so nothing is reclaimed before a consumer has read the chain. Retired proxies
-		 *  report MAX_uint32, so they never hold reclaim back. Producer thread. */
+		 *  proxy exists or one has not collected yet, so nothing is reclaimed before a consumer has read the
+		 *  chain. Retired proxies report MAX_uint32, so with only those left nothing is held back. Producer thread. */
 		uint32 GetOldestRetainedTickIndex() const
 		{
 			uint32 OldestRetainedTickIndex = MAX_uint32;
+			bool bHasConsumerProxy = false;
 			for (const Private::TPublishOncePtr<Private::TConsumerProxy<EntityType>>& ConsumerProxy : ConsumerProxies)
 			{
 				if (const Private::TConsumerProxy<EntityType>* Proxy = ConsumerProxy.Get())
 				{
+					bHasConsumerProxy = true;
 					OldestRetainedTickIndex = FMath::Min(OldestRetainedTickIndex, Proxy->GetOldestRetainedTickIndex());
 				}
 			}
-			return OldestRetainedTickIndex == MAX_uint32 ? 0 : OldestRetainedTickIndex;
+			return bHasConsumerProxy ? OldestRetainedTickIndex : 0;
 		}
 
 		/** Producer proxy that will be used on the producer side */
