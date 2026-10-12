@@ -56,7 +56,7 @@ void FOnlineTitleFileNull::InitializeLocalFilesFromPerforceIfNeeded()
 
 	if (LocalPath.ToLower().StartsWith(PerforceProtocol))
 	{
-#if PLATFORM_WINDOWS && !UE_BUILD_SHIPPING
+#if (PLATFORM_WINDOWS || PLATFORM_LINUX) && !UE_BUILD_SHIPPING
 		TArray<FString> OldHotfixDirs;
 		FString FileMatch = FPaths::RemoveDuplicateSlashes(FString::Printf(TEXT("%s/%s*"), *FPaths::EngineIntermediateDir(), HotfixDirBaseName));
 		IFileManager::Get().FindFiles(OldHotfixDirs, *FileMatch, /*Files=*/false, /*Dirs=*/true);
@@ -76,7 +76,6 @@ void FOnlineTitleFileNull::InitializeLocalFilesFromPerforceIfNeeded()
 		// If the path is a perforce path, attempt to use perforce to print the files to a local temp directory
 		FString TempDirectory = FPaths::ConvertRelativePathToFull(FPaths::RemoveDuplicateSlashes(FString::Printf(TEXT("%s/%s%d"), *FPaths::EngineIntermediateDir(), HotfixDirBaseName, FPlatformProcess::GetCurrentProcessId())));
 		FPaths::NormalizeDirectoryName(TempDirectory);
-		FPaths::MakePlatformFilename(TempDirectory);
 		if (IPlatformFile::GetPlatformPhysical().CreateDirectory(*TempDirectory))
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_P4FetchHotfixFiles);
@@ -84,9 +83,10 @@ void FOnlineTitleFileNull::InitializeLocalFilesFromPerforceIfNeeded()
 			UE::HAL::FProcessStartInfo PerforceStartInfo;
 			PerforceStartInfo.bHidden = true;
 			const TCHAR* PerforcePath = (*LocalPath) + ProtocolLength;
-			FString ArgumentsStr = FString::Printf(TEXT("/c \"p4 print -o ^\"%s\\*.ini^\" //%s/*.ini\""), *TempDirectory, PerforcePath);
+			// p4 expands the wildcards itself. CreateProc searches PATH for a bare name on Windows and Linux, not on Mac.
+			FString ArgumentsStr = FString::Printf(TEXT("print -o \"%s/*.ini\" //%s/*.ini"), *TempDirectory, PerforcePath);
 			TArray<FString> Results;
-			bool bSuccess = FMonitoredProcess::RunProcessSynchronous(TEXT("cmd"), ArgumentsStr, Results, /*Timeout=*/30.f);
+			bool bSuccess = FMonitoredProcess::RunProcessSynchronous(TEXT("p4"), ArgumentsStr, Results, /*Timeout=*/30.f);
 			FString OutputString = FString::Join(Results, TEXT("\n"));
 			if (bSuccess && !OutputString.Contains(TEXT("no such file(s)")))
 			{
@@ -102,8 +102,8 @@ void FOnlineTitleFileNull::InitializeLocalFilesFromPerforceIfNeeded()
 			}
 		}
 #else
-		checkf(PLATFORM_WINDOWS, TEXT("Unexpected p4:// TitleFilePath on unsupported platform. Implement FOnlineTitleFileNull::InitializeLocalFilesFromPerforceIfNeeded() if required."));
-#endif //PLATFORM_WINDOWS
+		checkf(PLATFORM_WINDOWS || PLATFORM_LINUX, TEXT("Unexpected p4:// TitleFilePath on unsupported platform. Implement FOnlineTitleFileNull::InitializeLocalFilesFromPerforceIfNeeded() if required."));
+#endif //PLATFORM_WINDOWS || PLATFORM_LINUX
 	}
 }
 
