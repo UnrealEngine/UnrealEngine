@@ -271,7 +271,10 @@ namespace PerfSummaries
 			headingType = "h" + headingLevel.ToString();
 		}
 
-		public void WriteLine(string text) 
+		public string Title => title;
+		public string ElementId => elementId;
+
+		public void WriteLine(string text)
 		{
 			FlushPendingLine();
 			lines.Add(text);

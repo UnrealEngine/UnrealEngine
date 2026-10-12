@@ -24,7 +24,7 @@ namespace PerfReportTool
 	class Version
 	{
 		// Format: Major.Minor.Bugfix
-		private static string VersionString = "4.286.2";
+		private static string VersionString = "4.287.0";
 
 		public static string Get() { return VersionString; }
 	};
@@ -1837,6 +1837,45 @@ namespace PerfReportTool
 			string titleStr = reportTypeInfo.title + " : " + title;
 			System.IO.StreamWriter htmlFile = null;
 
+			if (summaryRowData != null)
+			{
+				summaryRowData.Add(SummaryTableElement.Type.ToolMetadata, "framecount", csvStats.SampleCount.ToString());
+				if (numFramesStripped > 0)
+				{
+					summaryRowData.Add(SummaryTableElement.Type.ToolMetadata, "framecountExcluded", numFramesStripped.ToString());
+				}
+			}
+
+			bool bWriteSummaryCsv = GetBoolArg("writeSummaryCsv") && !bBulkMode;
+
+			List<Summary> summaries = new List<Summary>(reportTypeInfo.summaries);
+			bool bExtraLinksSummary = GetBoolArg("extraLinksSummary");
+			if (bExtraLinksSummary)
+			{
+				bool bLinkTemplates = GetBoolArg("linkTemplates");
+				summaries.Insert(0, new ExtraLinksSummary(null, reportTypeInfo.vars, null, bLinkTemplates));
+			}
+			// Add the standard summary last
+			summaries.Add(new StandardSummary());
+
+			// Assign indices to the final summary list
+			for (int i=0; i<summaries.Count; i++)
+			{
+				summaries[i].SetReportSummaryIndex(i);
+			}
+
+			// Summary sections are generated before any HTML is written so the sidebar can link to them
+			List<HtmlSection> summarySections = new List<HtmlSection>();
+			foreach (Summary summary in summaries)
+			{
+				bool bWriteHtml = htmlFilename != null && !summary.bHideInDetailedReport;
+				HtmlSection htmlSection = summary.WriteSummaryData(bWriteHtml, summary.useUnstrippedCsvStats ? csvStatsUnstripped : csvStats, csvStatsUnstripped, bWriteSummaryCsv, summaryRowData, htmlFilename);
+				if (htmlSection != null)
+				{
+					summarySections.Add(htmlSection);
+				}
+			}
+
 			if (htmlFilename != null)
 			{
 				htmlFile = new System.IO.StreamWriter(htmlFilename);
@@ -1903,6 +1942,9 @@ namespace PerfReportTool
 				htmlFile.WriteLine("        function setSectionExpandedById(id, bExpanded) {");
 				htmlFile.WriteLine("            setSectionExpanded(document.getElementById(id), bExpanded);");
 				htmlFile.WriteLine("        }");
+				htmlFile.WriteLine("        function setSidebarCollapsed(bCollapsed) {");
+				htmlFile.WriteLine("            document.body.classList.toggle('sidebarCollapsed', bCollapsed);");
+				htmlFile.WriteLine("        }");
 
 				htmlFile.WriteLine("    </script>");
 
@@ -1934,9 +1976,24 @@ namespace PerfReportTool
 				htmlFile.WriteLine("      .sectionAnchorText-h2 {font-size:14px}");
 				htmlFile.WriteLine("      .sectionAnchorText-h3 {font-size:12px}");
 
+				// Sidebar
+				htmlFile.WriteLine("      body { margin-left: 250px }");
+				htmlFile.WriteLine("      .sidebar { position: fixed; top: 0; bottom: 0; left: 0; width: 230px; overflow-y: auto; box-sizing: border-box; padding: 8px; background-color: #f4f4f4; border-right: 1px solid #c4c4c4 }");
+				htmlFile.WriteLine("      .sidebar a { display: block; padding: 2px 4px; color: #1a4d8f; text-decoration: none; overflow-wrap: anywhere }");
+				htmlFile.WriteLine("      .sidebar a:hover { background-color: #c4c4c4 }");
+				htmlFile.WriteLine("      .sidebarTitle { display: flex; justify-content: space-between; align-items: center; font-family: 'Verdana', Times, serif; font-size: 18px; font-weight: bold; margin-top: 4px; margin-bottom: 8px; padding-bottom: 4px; border-bottom: 1px solid #c4c4c4 }");
+				htmlFile.WriteLine("      .sidebarHeading { font-family: 'Verdana', Times, serif; font-size: 14px; font-weight: bold; margin-top: 12px; margin-bottom: 4px }");
+				htmlFile.WriteLine("      .sidebarHeading a { color: #000000; font-size: 14px; padding: 0px }");
+				htmlFile.WriteLine("      .sidebarToggle { cursor: pointer; font-size: 14px; padding: 0px 6px }");
+				htmlFile.WriteLine("      .sidebarExpandButton { display: none; position: fixed; top: 8px; left: 4px }");
+				htmlFile.WriteLine("      body.sidebarCollapsed { margin-left: 40px }");
+				htmlFile.WriteLine("      body.sidebarCollapsed .sidebar { display: none }");
+				htmlFile.WriteLine("      body.sidebarCollapsed .sidebarExpandButton { display: block }");
+
 				htmlFile.WriteLine("    </style>");
-				htmlFile.WriteLine("  </head>");  
+				htmlFile.WriteLine("  </head>");
 				htmlFile.WriteLine("  <body>");
+				WriteSidebar(htmlFile, summarySections, csvSvgInfoList);
 				htmlFile.WriteLine("  <h1 name='top'>" + titleStr + "</h1>");
 
 				// show the range
@@ -1987,81 +2044,16 @@ namespace PerfReportTool
 				htmlFile.WriteLine("<br>");
 			}
 
-			if (summaryRowData != null)
+			if (htmlFile != null)
 			{
-				summaryRowData.Add(SummaryTableElement.Type.ToolMetadata, "framecount", csvStats.SampleCount.ToString());
-				if (numFramesStripped > 0)
-				{
-					summaryRowData.Add(SummaryTableElement.Type.ToolMetadata, "framecountExcluded", numFramesStripped.ToString());
-				}
-			}
-
-			bool bWriteSummaryCsv = GetBoolArg("writeSummaryCsv") && !bBulkMode;
-
-			List<Summary> summaries = new List<Summary>(reportTypeInfo.summaries);
-			bool bExtraLinksSummary = GetBoolArg("extraLinksSummary");
-			if (bExtraLinksSummary)
-			{
-				bool bLinkTemplates = GetBoolArg("linkTemplates");
-				summaries.Insert(0, new ExtraLinksSummary(null, reportTypeInfo.vars, null, bLinkTemplates));
-			}
-			// Add the standard summary last
-			summaries.Add(new StandardSummary());
-
-			// Assign indices to the final summary list
-			for (int i=0; i<summaries.Count; i++)
-			{
-				summaries[i].SetReportSummaryIndex(i);
-			}
-
-			// If the reporttype has summary info, then write out the summary]
-			foreach (Summary summary in summaries)
-			{
-				bool bWriteHtml = htmlFile != null && !summary.bHideInDetailedReport;
-				HtmlSection htmlSection = summary.WriteSummaryData(bWriteHtml, summary.useUnstrippedCsvStats ? csvStatsUnstripped : csvStats, csvStatsUnstripped, bWriteSummaryCsv, summaryRowData, htmlFilename);
-				if (htmlSection != null)
+				foreach (HtmlSection htmlSection in summarySections)
 				{
 					htmlSection.WriteToFile(htmlFile);
 				}
-			}
-
-			if (htmlFile != null)
-			{
-				// Output the list of graphs
-				htmlFile.WriteLine("<hr><a name='graphList'></a>");
-				htmlFile.WriteLine("<h2>Graphs</h2>");
-
-				// TODO: support sections for graphs
-				List<string> sections = new List<string>();
-
-				//// We have to at least have the empty string in this array so that we can print the list of links.
-				if (sections.Count() == 0)
-				{
-					sections.Add("");
-				}
-
-				for (int index = 0; index < sections.Count; index++)
-				{
-					htmlFile.WriteLine("<ul>");
-					string currentCategory = sections[index];
-					if (currentCategory.Length > 0)
-					{
-						htmlFile.WriteLine("<h4>" + currentCategory + " Graphs</h4>");
-					}
-
-					foreach (CsvSvgInfo csvSvgInfo in csvSvgInfoList)
-					{
-						string svgTitle = csvSvgInfo.Graph.title;
-						// TODO: Check if this graph belongs in this section.
-						htmlFile.WriteLine("<li><a href='#" + StripSpaces(svgTitle) + "' onclick='setSectionExpandedById(\"" + StripSpaces(svgTitle) + "\", true)'>" + svgTitle + "</a></li>");
-					}
-
-					htmlFile.WriteLine("</ul>");
-				}
-				htmlFile.WriteLine("<a href='#top'>Back to top \u2191</a>");
-
 
 				// Output the Graphs
+				htmlFile.WriteLine("<hr><a name='graphList'></a>");
+				htmlFile.WriteLine("<h2>Graphs</h2>");
 				for (int svgFileIndex = 0; svgFileIndex < csvSvgInfoList.Count; svgFileIndex++)
 				{
 					CsvSvgInfo csvSvgInfo = csvSvgInfoList[svgFileIndex];
@@ -2151,6 +2143,36 @@ namespace PerfReportTool
 			}
 		}
 
+
+		void WriteSidebar(System.IO.StreamWriter htmlFile, List<HtmlSection> summarySections, List<CsvSvgInfo> csvSvgInfoList)
+		{
+			htmlFile.WriteLine("<nav class='sidebar'>");
+			htmlFile.WriteLine("<div class='sidebarTitle'>Contents<button type='button' class='sidebarToggle' onclick='setSidebarCollapsed(true)' title='Collapse sidebar'>&#x00AB;</button></div>");
+			htmlFile.WriteLine("<div class='sidebarHeading'><a href='#top'>Top &#x2191;</a></div>");
+
+			htmlFile.WriteLine("<div class='sidebarHeading'>Summaries</div>");
+			foreach (HtmlSection htmlSection in summarySections)
+			{
+				if (htmlSection.ElementId != null)
+				{
+					WriteSidebarLink(htmlFile, htmlSection.ElementId, htmlSection.Title);
+				}
+			}
+
+			htmlFile.WriteLine("<div class='sidebarHeading'><a href='#graphList'>Graphs</a></div>");
+			foreach (CsvSvgInfo csvSvgInfo in csvSvgInfoList)
+			{
+				string svgTitle = csvSvgInfo.Graph.title;
+				WriteSidebarLink(htmlFile, StripSpaces(svgTitle), svgTitle);
+			}
+			htmlFile.WriteLine("</nav>");
+			htmlFile.WriteLine("<button type='button' class='sidebarToggle sidebarExpandButton' onclick='setSidebarCollapsed(false)' title='Expand sidebar'>&#x00BB;</button>");
+		}
+
+		void WriteSidebarLink(System.IO.StreamWriter htmlFile, string elementId, string title)
+		{
+			htmlFile.WriteLine("<a href='#" + elementId + "' onclick='setSectionExpandedById(\"" + elementId + "\", true)'>" + title + "</a>");
+		}
 
 		void WriteEmail(string htmlFilename, string title, List<CsvSvgInfo> csvSvgInfoList, ReportTypeInfo reportTypeInfo, CsvStats csvStats, CsvStats csvStatsUnstripped, int minX, int maxX, bool bBulkMode)
 		{

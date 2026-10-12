@@ -567,6 +567,7 @@
       },
       "EpicGames.Core/1.0.0": {
         "dependencies": {
+          "EpicGames.SourceGenerators.Annotations": "1.0.0",
           "JetBrains.Annotations": "2024.3.0",
           "Microsoft.Extensions.Configuration": "10.0.10",
           "Microsoft.Extensions.Http.Polly": "10.0.10",
@@ -645,6 +646,14 @@
         },
         "runtime": {
           "EpicGames.Serialization.dll": {
+            "assemblyVersion": "6.0.0.0",
+            "fileVersion": "6.0.0.0"
+          }
+        }
+      },
+      "EpicGames.SourceGenerators.Annotations/1.0.0": {
+        "runtime": {
+          "EpicGames.SourceGenerators.Annotations.dll": {
             "assemblyVersion": "6.0.0.0",
             "fileVersion": "6.0.0.0"
           }
@@ -984,6 +993,11 @@
       "sha512": ""
     },
     "EpicGames.Serialization/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "EpicGames.SourceGenerators.Annotations/1.0.0": {
       "type": "project",
       "serviceable": false,
       "sha512": ""

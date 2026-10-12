@@ -23255,7 +23255,7 @@
         </member>
         <member name="M:EpicGames.Horde.Tools.ITool.CreateDeploymentAsync(EpicGames.Horde.Tools.ToolDeploymentConfig,System.IO.Stream,System.Threading.CancellationToken)">
             <summary>
-            Adds a new deployment to the given tool. The new deployment will replace the current active deployment.
+            Adds a new deployment to the given tool. The deployment is accepted immediately, but only replaces the current deployment once it has finished preparing.
             </summary>
             <param name="options">Options for the new deployment</param>
             <param name="stream">Stream containing the tool data</param>
@@ -23264,7 +23264,7 @@
         </member>
         <member name="M:EpicGames.Horde.Tools.ITool.CreateDeploymentAsync(EpicGames.Horde.Tools.ToolDeploymentConfig,EpicGames.Horde.Storage.HashedBlobRefValue,System.Threading.CancellationToken)">
             <summary>
-            Adds a new deployment to the given tool. The new deployment will replace the current active deployment.
+            Adds a new deployment to the given tool. The deployment is accepted immediately, but only replaces the current deployment once it has finished preparing.
             </summary>
             <param name="options">Options for the new deployment</param>
             <param name="target">Path to the root node containing the tool data</param>
@@ -23314,6 +23314,12 @@
         <member name="P:EpicGames.Horde.Tools.IToolDeployment.Duration">
             <summary>
             Length of time over which to make the deployment
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Tools.IToolDeployment.Preparation">
+            <summary>
+            Whether the deployment has finished preparing. Deployments which are not ready are never selected for
+            download, whatever their rollout state.
             </summary>
         </member>
         <member name="P:EpicGames.Horde.Tools.IToolDeployment.NamespaceId">
@@ -23367,6 +23373,19 @@
             Extension methods for tools
             </summary>
         </member>
+        <member name="M:EpicGames.Horde.Tools.ToolExtensions.IsReady(EpicGames.Horde.Tools.IToolDeployment)">
+            <summary>
+            Whether a deployment has finished preparing, and may be published to clients
+            </summary>
+            <param name="deployment">Deployment to query</param>
+        </member>
+        <member name="M:EpicGames.Horde.Tools.ToolExtensions.GetLatestReadyDeployment(EpicGames.Horde.Tools.ITool)">
+            <summary>
+            Gets the newest deployment which has finished preparing, regardless of its rollout state
+            </summary>
+            <param name="tool">Tool to query</param>
+            <returns>The newest ready deployment, or null if there is none</returns>
+        </member>
         <member name="M:EpicGames.Horde.Tools.ToolExtensions.GetCurrentDeployment(EpicGames.Horde.Tools.ITool,System.Double,System.DateTime)">
             <summary>
             Gets the current deployment
@@ -23374,7 +23393,7 @@
             <param name="tool">Tool to query</param>
             <param name="phase">Adoption phase for the caller. 0 which the </param>
             <param name="utcNow">Current time</param>
-            <returns></returns>
+            <returns>The newest ready deployment whose rollout has reached the given phase, falling back to the oldest ready deployment. Null if no deployment is ready.</returns>
         </member>
         <member name="M:EpicGames.Horde.Tools.ToolExtensions.GetProgressValue(EpicGames.Horde.Tools.IToolDeployment,System.DateTime)">
             <summary>
@@ -23662,8 +23681,9 @@
             <param name="Duration">Length of time over which to make the deployment</param>
             <param name="RefName">Reference to the deployment data</param>
             <param name="Locator">Reference to this tool in Horde Storage</param>
+            <param name="Preparation">Whether the deployment has finished preparing and can be published. Null from servers which predate preparation, whose deployments are always ready.</param>
         </member>
-        <member name="M:EpicGames.Horde.Tools.GetToolDeploymentResponse.#ctor(EpicGames.Horde.Tools.ToolDeploymentId,System.String,EpicGames.Horde.Tools.ToolDeploymentState,System.Double,System.Nullable{System.DateTime},System.TimeSpan,EpicGames.Horde.Storage.RefName,EpicGames.Horde.Storage.BlobLocator)">
+        <member name="M:EpicGames.Horde.Tools.GetToolDeploymentResponse.#ctor(EpicGames.Horde.Tools.ToolDeploymentId,System.String,EpicGames.Horde.Tools.ToolDeploymentState,System.Double,System.Nullable{System.DateTime},System.TimeSpan,EpicGames.Horde.Storage.RefName,EpicGames.Horde.Storage.BlobLocator,System.Nullable{EpicGames.Horde.Tools.ToolDeploymentPreparation})">
             <summary>
             Response object describing the deployment of a tool
             </summary>
@@ -23675,6 +23695,7 @@
             <param name="Duration">Length of time over which to make the deployment</param>
             <param name="RefName">Reference to the deployment data</param>
             <param name="Locator">Reference to this tool in Horde Storage</param>
+            <param name="Preparation">Whether the deployment has finished preparing and can be published. Null from servers which predate preparation, whose deployments are always ready.</param>
         </member>
         <member name="P:EpicGames.Horde.Tools.GetToolDeploymentResponse.Id">
             <summary>Identifier for this deployment. A new identifier will be assigned to each created instance, so an identifier corresponds to a unique deployment.</summary>
@@ -23699,6 +23720,14 @@
         </member>
         <member name="P:EpicGames.Horde.Tools.GetToolDeploymentResponse.Locator">
             <summary>Reference to this tool in Horde Storage</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Tools.GetToolDeploymentResponse.Preparation">
+            <summary>Whether the deployment has finished preparing and can be published. Null from servers which predate preparation, whose deployments are always ready.</summary>
+        </member>
+        <member name="P:EpicGames.Horde.Tools.GetToolDeploymentResponse.IsReady">
+            <summary>
+            Whether this deployment has finished preparing, and may be published to clients
+            </summary>
         </member>
         <member name="T:EpicGames.Horde.Tools.CreateToolDeploymentRequest">
             <summary>
@@ -23770,6 +23799,23 @@
             The deployment has been cancelled.
             </summary>
         </member>
+        <member name="T:EpicGames.Horde.Tools.ToolDeploymentPreparation">
+            <summary>
+            Whether a deployment has finished the work needed before it can be published. This is separate from
+            <see cref="T:EpicGames.Horde.Tools.ToolDeploymentState"/>, which describes the rollout of a deployment once it is ready.
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.Tools.ToolDeploymentPreparation.Pending">
+            <summary>
+            The deployment was accepted, and is waiting for its archive to be built. It is not visible to clients
+            selecting a deployment to download. Failed attempts are retried with a backoff.
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.Tools.ToolDeploymentPreparation.Ready">
+            <summary>
+            The deployment is prepared and may be published
+            </summary>
+        </member>
         <member name="T:EpicGames.Horde.Tools.UpdateDeploymentRequest">
             <summary>
             Update an existing deployment
@@ -23812,7 +23858,7 @@
         </member>
         <member name="F:EpicGames.Horde.Tools.ToolDownloadFormat.TarZstd">
             <summary>
-            Zstd-compressed tar archive. Assembled once when the deployment is created, so it can be served
+            Zstd-compressed tar archive. Assembled once before the deployment is published, so it can be served
             directly from the storage backend. Extracts with a standard 'tar --zstd -xf' and can be streamed
             straight into an extractor while it downloads.
             </summary>
