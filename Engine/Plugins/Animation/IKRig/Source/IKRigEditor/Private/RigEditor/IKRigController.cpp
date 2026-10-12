@@ -1104,7 +1104,9 @@ FName UIKRigController::AddNewGoal(const FName GoalName, const FName BoneName) c
 	FScopedReinitializeIKRig Reinitialize(this, true /*bGoalsChanged*/);
 	Asset->Modify();
 
-	UIKRigEffectorGoal* NewGoal = NewObject<UIKRigEffectorGoal>(Asset, UIKRigEffectorGoal::StaticClass(), NAME_None, RF_Transactional);
+	// only transact the goal if the asset is transactional, otherwise undo destroys the goal but cannot restore the asset's goal array (ie, transient procedural rigs)
+	const EObjectFlags GoalFlags = Asset->HasAnyFlags(RF_Transactional) ? RF_Transactional : RF_NoFlags;
+	UIKRigEffectorGoal* NewGoal = NewObject<UIKRigEffectorGoal>(Asset, UIKRigEffectorGoal::StaticClass(), NAME_None, GoalFlags);
 	NewGoal->BoneName = BoneName;
 	NewGoal->GoalName = GoalName;
 	Asset->Goals.Add(NewGoal);

@@ -111,7 +111,7 @@ void FIKRigProcessor::Initialize(
 			const TArray<UIKRigEffectorGoal*>& EffectorGoals = InRigAsset->GetGoalArray();
 			for (const UIKRigEffectorGoal* EffectorGoal : EffectorGoals)
 			{
-				if (EffectorGoal->GoalName == Goal.Name)
+				if (EffectorGoal && EffectorGoal->GoalName == Goal.Name)
 				{
 					BoneNameToUse = EffectorGoal->BoneName;
 					break;
@@ -228,6 +228,10 @@ bool FIKRigProcessor::IsIKRigCompatibleWithSkeleton(
 	const TArray<UIKRigEffectorGoal*>& Goals = InRigAsset->GetGoalArray();
 	for (const UIKRigEffectorGoal* Goal : Goals)
 	{
+		if (!Goal)
+		{
+			continue; // goal was destroyed (ie, by undo) and nulled by GC
+		}
 		RequiredBones.Add(Goal->BoneName);
 	}
 
