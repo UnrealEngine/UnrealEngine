@@ -3436,7 +3436,7 @@ void FPyWrapperTypeRegistry::GatherWrappedTypesForPropertyReferences(const FProp
 
 	if (const FDelegateProperty* DelegateProp = CastField<const FDelegateProperty>(InProp))
 	{
-		if (!PythonWrappedStructs.Contains(DelegateProp->SignatureFunction))
+		if (DelegateProp->SignatureFunction && !PythonWrappedStructs.Contains(DelegateProp->SignatureFunction))
 		{
 			OutGeneratedWrappedTypeReferences.DelegateReferences.Add(DelegateProp->SignatureFunction);
 		}
@@ -3445,7 +3445,7 @@ void FPyWrapperTypeRegistry::GatherWrappedTypesForPropertyReferences(const FProp
 
 	if (const FMulticastDelegateProperty* DelegateProp = CastField<const FMulticastDelegateProperty>(InProp))
 	{
-		if (!PythonWrappedStructs.Contains(DelegateProp->SignatureFunction))
+		if (DelegateProp->SignatureFunction && !PythonWrappedStructs.Contains(DelegateProp->SignatureFunction))
 		{
 			OutGeneratedWrappedTypeReferences.DelegateReferences.Add(DelegateProp->SignatureFunction);
 		}
