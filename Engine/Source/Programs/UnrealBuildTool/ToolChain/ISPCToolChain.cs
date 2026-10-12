@@ -78,21 +78,31 @@ namespace UnrealBuildTool
 			{
 				if (Arch.bIsX64 || Arch == UnrealArch.Arm64ec)
 				{
-					ISPCTargets.Add("avx512skx-i32x8");
-
 					MinimumCpuArchitectureX64 MinCpuArch = Arch.bIsX64 ? (TargetRules?.MinCpuArchX64 ?? MinimumCpuArchitectureX64.Default) : MinimumCpuArchitectureX64.Default;
+
+					ISPCTargets.Add("avx512skx-i32x8");
 
 					if (MinCpuArch < MinimumCpuArchitectureX64.AVX512)
 					{
 						ISPCTargets.Add("avx2");
 					}
+
 					if (MinCpuArch < MinimumCpuArchitectureX64.AVX2)
 					{
 						ISPCTargets.Add("avx");
 					}
+
 					if (MinCpuArch < MinimumCpuArchitectureX64.AVX)
 					{
 						ISPCTargets.Add("sse4");
+					}
+
+					// The minimum CPU architecture will be the last one added to the list above, so if
+					// we have to only compile for the minimum CPU architecture specified we remove all
+					// but the last item in the list.
+					if (TargetRules?.bOnlyCompileISPCForMinimumCPUArchitecture == true)
+					{
+						ISPCTargets.RemoveRange(0, ISPCTargets.Count - 1);
 					}
 				}
 				else

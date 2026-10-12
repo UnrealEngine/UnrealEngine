@@ -1144,6 +1144,12 @@ namespace UnrealBuildTool
 		public bool bCompileISPC { get; set; }
 
 		/// <summary>
+		/// Only compile ISPC for the minimum CPU architecture specified.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public bool bOnlyCompileISPCForMinimumCPUArchitecture { get; set; }
+
+		/// <summary>
 		/// Whether to compile in python support
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
