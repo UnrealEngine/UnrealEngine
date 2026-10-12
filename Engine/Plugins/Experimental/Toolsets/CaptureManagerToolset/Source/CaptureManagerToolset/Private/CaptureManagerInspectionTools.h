@@ -28,9 +28,11 @@ public:
 	 * Inspects capture content on disk before ingest and reports its frame rate, timecode, and stream layout.
 	 * Use after ScanForTakes when you need the values inside a take rather than just which files exist - for a
 	 * .cptake entry ScanForTakes leaves the file arrays empty, and this tool reads the manifest instead.
-	 * Accepts a .cptake file, a directory containing exactly one .cptake, a recognized take directory, or a
-	 * take metadata JSON file. A directory holding more than one .cptake fails with AmbiguousArchive; pass
-	 * the chosen archive path explicitly.
+	 * Accepts a video file (.mp4, .mov, .avi, .mkv, .webm), a .cptake file, a directory containing exactly one
+	 * .cptake, a recognized take directory, or a take metadata JSON file. A directory holding more than one
+	 * .cptake fails with AmbiguousArchive; pass the chosen archive path explicitly.
+	 * A video file is inspected on its own as MonoVideo footage, ignoring every other file in its directory;
+	 * Slate is then the file name and TakeNumber is 1, matching MonoVideo ingest defaults.
 	 * Read-only: creates no assets, and is safe to call repeatedly on the same path.
 	 *
 	 * Frame rate and start timecode are mandatory - when either cannot be resolved for a video stream the
@@ -41,7 +43,7 @@ public:
 	 *
 	 * This inspection reads from the file system, so unlike ScanForTakes it returns a pending result.
 	 *
-	 * @param TakePath    Absolute path to the .cptake file, take directory, or take metadata JSON file.
+	 * @param TakePath    Absolute path to a video file, .cptake file, take directory, or take metadata JSON file.
 	 * @return A pending result that returns Value with field-level Findings on successful inspection, or
 	 *         completes with a classified call-level Error for path, archive, and route failures.
 	 */

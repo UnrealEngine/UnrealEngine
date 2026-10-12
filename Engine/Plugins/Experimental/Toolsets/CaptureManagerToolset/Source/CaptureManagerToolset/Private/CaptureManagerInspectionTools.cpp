@@ -19,6 +19,7 @@
 #include "Utils/ParseTakeUtils.h"
 
 #include "CaptureManagerExtractionConfig.h"
+#include "CaptureManagerFileExtensions.h"
 #include "LiveLinkFaceMetadataExtractor.h"
 #include "MonoVideoMetadataExtractor.h"
 #include "StereoVideoMetadataExtractor.h"
@@ -653,6 +654,105 @@ static bool ExtractDirectoryMetadata(const FString& Directory, const FExtraction
 	return false;
 }
 
+/** Fills the inspection from resolved take metadata and applies the shared routing and validity checks. */
+static void PopulateInspectionFromMetadata(
+	const FTakeMetadata& Metadata,
+	ECaptureManagerIngestRoute ExtractedRoute,
+	FCaptureManagerCapturedTakeInspection& OutInspection)
+{
+	OutInspection.Slate = Metadata.Slate;
+	OutInspection.TakeNumber = Metadata.TakeNumber;
+	if (Metadata.DateTime.IsSet())
+	{
+		OutInspection.CapturedAt = Metadata.DateTime.GetValue();
+	}
+
+	bool bStreamsTruncated = false;
+	for (const FTakeMetadata::FVideo& Video : Metadata.Video)
+	{
+		PopulateVideoStream(OutInspection, Video, bStreamsTruncated);
+	}
+	for (const FTakeMetadata::FAudio& Audio : Metadata.Audio)
+	{
+		PopulateAudioStream(OutInspection, Audio, bStreamsTruncated);
+	}
+	for (const FTakeMetadata::FVideo& Depth : Metadata.Depth)
+	{
+		const int32 PreviousStreamCount = OutInspection.Streams.Num();
+		PopulateVideoStream(OutInspection, Depth, bStreamsTruncated);
+		if (OutInspection.Streams.Num() > PreviousStreamCount)
+		{
+			OutInspection.Streams.Last().MediaCategory = ECaptureManagerMediaCategory::Depth;
+		}
+	}
+	for (const FTakeMetadata::FCalibration& Calibration : Metadata.Calibration)
+	{
+		if (OutInspection.Calibrations.Num() >= MaxCalibrations)
+		{
+			AddTruncationFinding(OutInspection, ECaptureManagerInspectedField::Calibration, TEXT("Calibration list reached its cap; additional calibrations were omitted."), ECaptureManagerFindingSeverity::Warning);
+			break;
+		}
+		FCaptureManagerCalibrationMetadata& Entry = OutInspection.Calibrations.AddDefaulted_GetRef();
+		Entry.Path = Calibration.Path;
+		Entry.Name = Calibration.Name;
+		Entry.Format = Calibration.Format;
+	}
+	OutInspection.bStereoPair = Metadata.Video.Num() == 2;
+	if (ExtractedRoute != ECaptureManagerIngestRoute::Undetermined)
+	{
+		OutInspection.SuggestedRoute = ExtractedRoute;
+	}
+	else if (Metadata.Video.Num() == 2)
+	{
+		OutInspection.SuggestedRoute = ECaptureManagerIngestRoute::StereoVideo;
+	}
+	else if (Metadata.Video.Num() == 1)
+	{
+		OutInspection.SuggestedRoute = ECaptureManagerIngestRoute::MonoVideo;
+	}
+	else
+	{
+		OutInspection.SuggestedRoute = ECaptureManagerIngestRoute::Undetermined;
+	}
+	CheckCrossCameraConsistency(OutInspection);
+	// Stream truncation is routing-critical: a partial stream list cannot guarantee a complete ingest.
+	OutInspection.bIngestable = !bStreamsTruncated && OutInspection.Streams.Num() > 0 && OutInspection.SuggestedRoute != ECaptureManagerIngestRoute::Undetermined;
+	for (const FCaptureManagerInspectionStream& Stream : OutInspection.Streams)
+	{
+		if (Stream.MediaCategory != ECaptureManagerMediaCategory::Audio && !IsValidFrameRate(Stream.FrameRate))
+		{
+			OutInspection.bIngestable = false;
+		}
+		if (!IsIngestableMediaCategory(Stream.MediaCategory))
+		{
+			OutInspection.bIngestable = false;
+			AddFinding(OutInspection, ECaptureManagerFindingSeverity::Error, ECaptureManagerFindingKind::Unsupported, ECaptureManagerInspectedField::MediaFormat, Stream.CameraName, TEXT("Stream media category is not one any ingest route accepts."));
+		}
+	}
+}
+
+/** Inspects only the supplied video file as standalone mono footage. */
+static ECaptureManagerInspectionError InspectVideoFile(
+	const FString& VideoPath,
+	const FExtractionConfig& Config,
+	FCaptureManagerCapturedTakeInspection& OutInspection,
+	FString& OutErrorMessage)
+{
+	FMonoVideoDescriptor Descriptor;
+	Descriptor.VideoFilePath = VideoPath;
+	TValueOrError<FTakeMetadata, EMonoVideoExtractionError> Result = ExtractMonoVideoMetadata(MoveTemp(Descriptor), Config);
+	if (!Result.IsValid())
+	{
+		TArray<FRouteFailure> Failures;
+		RecordRouteFailure(Result, &DescribeMonoVideoError, Failures);
+		OutErrorMessage = FString::Printf(TEXT("NoRecognizedMedia: the video file could not be inspected. %s"), *Failures[0].Message);
+		return ECaptureManagerInspectionError::NoRecognizedMedia;
+	}
+
+	PopulateInspectionFromMetadata(Result.GetValue(), ECaptureManagerIngestRoute::MonoVideo, OutInspection);
+	return ECaptureManagerInspectionError::None;
+}
+
 static ECaptureManagerInspectionError InspectPath(
 	const FString& TakePath,
 	const FExtractionConfig& Config,
@@ -664,13 +764,19 @@ static ECaptureManagerInspectionError InspectPath(
 
 	if (!FPaths::FileExists(FullPath) && !FPaths::DirectoryExists(FullPath))
 	{
-		OutErrorMessage = TEXT("PathNotFound: provide an existing absolute .cptake file or recognized take directory.");
+		OutErrorMessage = TEXT("PathNotFound: provide an existing absolute path to a video file (.mp4, .mov, .avi, .mkv, .webm), .cptake archive, take directory, or take metadata JSON file.");
 		return ECaptureManagerInspectionError::PathNotFound;
+	}
+
+	// Video files are routed before metadata resolution so their bytes never reach ParseTake.
+	if (FPaths::FileExists(FullPath) && IsVideoExtension(FPaths::GetExtension(FullPath)))
+	{
+		return InspectVideoFile(FullPath, Config, OutInspection, OutErrorMessage);
 	}
 
 	if (FPaths::FileExists(FullPath) && !FPaths::GetExtension(FullPath).Equals(TEXT("cptake"), ESearchCase::IgnoreCase) && !FPaths::GetExtension(FullPath).Equals(TEXT("json"), ESearchCase::IgnoreCase))
 	{
-		OutErrorMessage = TEXT("NotFileOrDirectory: provide a .cptake archive, take directory, or metadata JSON file.");
+		OutErrorMessage = TEXT("NotFileOrDirectory: provide a video file (.mp4, .mov, .avi, .mkv, .webm), .cptake archive, take directory, or take metadata JSON file.");
 		return ECaptureManagerInspectionError::NotFileOrDirectory;
 	}
 
@@ -733,75 +839,7 @@ static ECaptureManagerInspectionError InspectPath(
 	const bool bParsedMetadata = !bExtractedArchive && !bExtractedDirectory && !MetadataFile.IsEmpty() && ParseTake(MetadataFile, Metadata, MetadataParseErrorMessage);
 	if (bExtractedArchive || bExtractedDirectory || bParsedMetadata)
 	{
-		OutInspection.Slate = Metadata.Slate;
-		OutInspection.TakeNumber = Metadata.TakeNumber;
-		if (Metadata.DateTime.IsSet())
-		{
-			OutInspection.CapturedAt = Metadata.DateTime.GetValue();
-		}
-
-		bool bStreamsTruncated = false;
-		for (const FTakeMetadata::FVideo& Video : Metadata.Video)
-		{
-			PopulateVideoStream(OutInspection, Video, bStreamsTruncated);
-		}
-		for (const FTakeMetadata::FAudio& Audio : Metadata.Audio)
-		{
-			PopulateAudioStream(OutInspection, Audio, bStreamsTruncated);
-		}
-		for (const FTakeMetadata::FVideo& Depth : Metadata.Depth)
-		{
-			const int32 PreviousStreamCount = OutInspection.Streams.Num();
-			PopulateVideoStream(OutInspection, Depth, bStreamsTruncated);
-			if (OutInspection.Streams.Num() > PreviousStreamCount)
-			{
-				OutInspection.Streams.Last().MediaCategory = ECaptureManagerMediaCategory::Depth;
-			}
-		}
-		for (const FTakeMetadata::FCalibration& Calibration : Metadata.Calibration)
-		{
-			if (OutInspection.Calibrations.Num() >= MaxCalibrations)
-			{
-				AddTruncationFinding(OutInspection, ECaptureManagerInspectedField::Calibration, TEXT("Calibration list reached its cap; additional calibrations were omitted."), ECaptureManagerFindingSeverity::Warning);
-				break;
-			}
-			FCaptureManagerCalibrationMetadata& Entry = OutInspection.Calibrations.AddDefaulted_GetRef();
-			Entry.Path = Calibration.Path;
-			Entry.Name = Calibration.Name;
-			Entry.Format = Calibration.Format;
-		}
-		OutInspection.bStereoPair = Metadata.Video.Num() == 2;
-		if (ExtractedRoute != ECaptureManagerIngestRoute::Undetermined)
-		{
-			OutInspection.SuggestedRoute = ExtractedRoute;
-		}
-		else if (Metadata.Video.Num() == 2)
-		{
-			OutInspection.SuggestedRoute = ECaptureManagerIngestRoute::StereoVideo;
-		}
-		else if (Metadata.Video.Num() == 1)
-		{
-			OutInspection.SuggestedRoute = ECaptureManagerIngestRoute::MonoVideo;
-		}
-		else
-		{
-			OutInspection.SuggestedRoute = ECaptureManagerIngestRoute::Undetermined;
-		}
-		CheckCrossCameraConsistency(OutInspection);
-		// Stream truncation is routing-critical: a partial stream list cannot guarantee a complete ingest.
-		OutInspection.bIngestable = !bStreamsTruncated && OutInspection.Streams.Num() > 0 && OutInspection.SuggestedRoute != ECaptureManagerIngestRoute::Undetermined;
-		for (const FCaptureManagerInspectionStream& Stream : OutInspection.Streams)
-		{
-			if (Stream.MediaCategory != ECaptureManagerMediaCategory::Audio && !IsValidFrameRate(Stream.FrameRate))
-			{
-				OutInspection.bIngestable = false;
-			}
-			if (!IsIngestableMediaCategory(Stream.MediaCategory))
-			{
-				OutInspection.bIngestable = false;
-				AddFinding(OutInspection, ECaptureManagerFindingSeverity::Error, ECaptureManagerFindingKind::Unsupported, ECaptureManagerInspectedField::MediaFormat, Stream.CameraName, TEXT("Stream media category is not one any ingest route accepts."));
-			}
-		}
+		PopulateInspectionFromMetadata(Metadata, ExtractedRoute, OutInspection);
 		return ECaptureManagerInspectionError::None;
 	}
 

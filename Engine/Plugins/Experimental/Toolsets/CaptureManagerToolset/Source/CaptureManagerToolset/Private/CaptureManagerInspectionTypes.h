@@ -78,7 +78,7 @@ enum class ECaptureManagerInspectionError : uint8
 	/** The supplied take path does not exist. Correct the path or run ScanForTakes; retrying the same path cannot succeed. */
 	PathNotFound,
 
-	/** The supplied path is neither a supported archive file nor a directory. Provide a .cptake file or recognized take directory. */
+	/** The supplied file type is not accepted. Provide a video file (.mp4, .mov, .avi, .mkv, .webm), .cptake file, take metadata JSON file, or take directory. */
 	NotFileOrDirectory,
 
 	/** The directory contains several .cptake archives and cannot be resolved deterministically. Select one archive explicitly. */
@@ -346,7 +346,7 @@ struct FCaptureManagerCapturedTakeInspection
 {
 	GENERATED_BODY()
 
-	/** Canonical resolved archive or take-directory path selected using the same resolution rules as ScanForTakes. Default: empty. */
+	/** Canonical resolved archive, take-directory, or standalone video file path that was inspected. Default: empty. */
 	UPROPERTY(BlueprintReadOnly, Category = "CaptureManager|Inspection")
 	FString ResolvedPath;
 

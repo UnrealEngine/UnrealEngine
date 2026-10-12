@@ -104,7 +104,9 @@ public:
 	 *   CalibrationFiles.Num() > 0 (and no other artefacts) -> call IngestCalibration for each entry
 	 *
 	 * This tool reports which files exist, not what is inside them. Call InspectCapturedTake on an entry's
-	 * Path when you need frame rate, timecode, or stream details before choosing an ingest.
+	 * Path, or on one of its VideoFiles, when you need frame rate, timecode, or stream details before choosing
+	 * an ingest. When an entry lists several videos and the user has not said which one they mean, ask the user
+	 * which video to inspect before calling it.
 	 *
 	 * This scan is synchronous; on large or network-mounted directory trees it may take several seconds.
 	 *
