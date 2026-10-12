@@ -35,6 +35,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Layout/SScrollBar.h"
 #include "Widgets/Layout/SBox.h"
@@ -160,6 +161,31 @@ namespace ModularTestRunnerWindow::Private
 	constexpr FStringView ConfigName = TEXTVIEW("ModularTestRunnerWindow");
 	constexpr FStringView ExpandedItemsConfig = TEXTVIEW("ExpandedItems");
 	constexpr FStringView DetailsPanelVisibleConfig = TEXTVIEW("DetailsPanelVisible");
+	constexpr FStringView RecentExternalRefsConfig = TEXTVIEW("RecentExternalRefs");
+	constexpr int32 MaxRecentExternalRefs = 10;
+
+	TArray<FString> LoadRecentExternalRefs()
+	{
+		TArray<FString> Refs;
+		GConfig->GetArray(ConfigName.GetData(), RecentExternalRefsConfig.GetData(), Refs, GEditorPerProjectIni);
+
+		return Refs;
+	}
+
+	// Most recent first; re-running a ref moves it to the front rather than duplicating it.
+	void RememberExternalRef(const FString& Ref)
+	{
+		TArray<FString> Refs = LoadRecentExternalRefs();
+		Refs.Remove(Ref);
+		Refs.Insert(Ref, 0);
+		if (Refs.Num() > MaxRecentExternalRefs)
+		{
+			Refs.SetNum(MaxRecentExternalRefs);
+		}
+
+		GConfig->SetArray(ConfigName.GetData(), RecentExternalRefsConfig.GetData(), Refs, GEditorPerProjectIni);
+		GConfig->Flush(false, GEditorPerProjectIni);
+	}
 
 	bool LoadExpansionStateFromConfig(TSet<FName>& Keys)
 	{
@@ -304,6 +330,14 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 			.Padding(0.f, 0.f, 2.f, 0.f)
 			[
 				BuildRefreshButton()
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Fill)
+			.Padding(0.f, 0.f, 2.f, 0.f)
+			[
+				BuildResolveButton()
 			]
 
 			+ SHorizontalBox::Slot()
@@ -768,6 +802,96 @@ TSharedRef<SWidget> SModularTestRunnerWindow::BuildRefreshButton() const
 			.Text(LOCTEXT("RefreshTests", "Refresh"))
 		]
 	];
+}
+
+TSharedRef<SWidget> SModularTestRunnerWindow::BuildResolveButton()
+{
+	// The combo's default button style is the dark input look; the plain Button style matches the neighbouring buttons.
+	return SAssignNew(ResolveComboButton, SComboButton)
+		.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Button"))
+		.VAlign(VAlign_Center)
+		.ToolTipText(LOCTEXT("ResolveTooltip", "Resolve and discover tests for a plugin that was not automatically found"))
+		.IsEnabled_Lambda([this]() { return !ViewModel->IsDispatchBusy() && !ViewModel->IsMountInFlight(); })
+		.OnGetMenuContent(this, &SModularTestRunnerWindow::BuildResolveMenuContent)
+		.ButtonContent()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("ResolveButton", "Resolve"))
+		];
+}
+
+TSharedRef<SWidget> SModularTestRunnerWindow::BuildResolveMenuContent()
+{
+	const TSharedRef<SVerticalBox> Content = SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(4.f)
+		[
+			SNew(SBox)
+			.MinDesiredWidth(420.f)
+			[
+				SAssignNew(ResolveTextBox, SEditableTextBox)
+				.HintText(LOCTEXT("ResolveHint", "Plugin to resolve, e.g. /example.com/Project"))
+				.OnTextCommitted_Lambda([this](const FText& Text, ETextCommit::Type CommitType)
+				{
+					if (CommitType == ETextCommit::OnEnter)
+					{
+						ResolveExternal(Text.ToString());
+					}
+				})
+			]
+		];
+
+	for (const FString& RecentRef : ModularTestRunnerWindow::Private::LoadRecentExternalRefs())
+	{
+		Content->AddSlot()
+		.AutoHeight()
+		[
+			SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.HAlign(HAlign_Left)
+			.ToolTipText(FText::FromString(RecentRef))
+			.OnClicked_Lambda([this, RecentRef]()
+			{
+				ResolveExternal(RecentRef);
+				return FReply::Handled();
+			})
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(RecentRef))
+			]
+		];
+	}
+
+	// The combo applies its own focus reply after opening, which would otherwise land on the content rather than the text box.
+	// This runs while the menu is being built, before the combo reads its focus target.
+	if (ResolveComboButton.IsValid())
+	{
+		ResolveComboButton->SetMenuContentWidgetToFocus(ResolveTextBox);
+	}
+
+	return Content;
+}
+
+void SModularTestRunnerWindow::ResolveExternal(const FString& UnresolvedRef)
+{
+	const FString TrimmedRef = UnresolvedRef.TrimStartAndEnd();
+	if (TrimmedRef.IsEmpty())
+	{
+		return;
+	}
+
+	if (ResolveComboButton.IsValid())
+	{
+		ResolveComboButton->SetIsOpen(false);
+	}
+
+	// Only a ref that actually started discovery is remembered, so refused attempts don't push real entries out of the list.
+	if (ViewModel->DiscoverExternal(TrimmedRef))
+	{
+		ModularTestRunnerWindow::Private::RememberExternalRef(TrimmedRef);
+	}
 }
 
 TSharedRef<SWidget> SModularTestRunnerWindow::BuildWorkersButton() const

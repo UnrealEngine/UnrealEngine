@@ -21,6 +21,8 @@ struct FTestLogMessage;
 class FTestItemBase;
 class IDetailsView;
 class SCheckBox;
+class SComboButton;
+class SEditableTextBox;
 class SDockTab;
 class SFilterSearchBox;
 class SHeaderRow;
@@ -110,7 +112,10 @@ private:
 	MODULARTESTRUNNERUI_API FSlateColor GetRunAutomationIconColor() const;
 	TSharedRef<SWidget> BuildRunButton();
 	TSharedRef<SWidget> BuildRefreshButton() const;
+	TSharedRef<SWidget> BuildResolveButton();
+	TSharedRef<SWidget> BuildResolveMenuContent();
 	TSharedRef<SWidget> BuildWorkersButton() const;
+	void ResolveExternal(const FString& UnresolvedRef);
 	TSharedRef<SWidget> BuildResolutionPreferenceComboBox();
 	TSharedRef<SWidget> BuildTagsInsertDropdown();
 	TSharedRef<SWidget> BuildLiveStatusRow() const;
@@ -137,6 +142,8 @@ private:
 	TSharedPtr<SModularTestRunTabs> RunTabs;
 	TSharedPtr<SMultiLineEditableTextBox> LogTextBox;
 	TSharedPtr<SScrollBar> LogScrollBar;
+	TSharedPtr<SComboButton> ResolveComboButton;
+	TSharedPtr<SEditableTextBox> ResolveTextBox;
 	FEditableTextBoxStyle LogTextBoxStyle;
 	FTextLocation LastLogLine;
 	bool bLogTextStale = false;

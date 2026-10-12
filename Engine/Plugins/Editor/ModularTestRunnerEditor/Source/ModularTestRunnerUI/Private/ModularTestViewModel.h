@@ -92,6 +92,9 @@ public:
 
 	void MountPlugin(const TSharedPtr<FTestItemBase>& PluginItem);
 	MODULARTESTRUNNERUI_API void MountPlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems);
+	// Starts discovery for a ref that has no row in the tree, typically a Verse path, and keeps it in the mounted union
+	// if it registers a parent. Returns false when nothing was started (empty ref, or a run or mount is busy).
+	MODULARTESTRUNNERUI_API bool DiscoverExternal(const FString& UnresolvedRef);
 	void MountAll();
 	void UnmountPlugin(const TSharedPtr<FTestItemBase>& PluginItem);
 	void UnmountPlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems);
@@ -141,6 +144,8 @@ private:
 	TSharedPtr<FTestItemBase> GetTestByFullName(const FString& TestFullName) const;
 
 	void RegisterMountedUnion(const FText& SlowTaskLabel);
+	void PruneUnregisteredExternalRefs();
+	void DropPendingExternalRefs();
 
 	/** Polls the mount dialog's Cancel button, and catches a union whose discovery was canceled elsewhere, whose completion never fires. */
 	void WatchMountedUnion(TWeakPtr<FScopedSlowTask> WeakSlowTask, int32 UnionGeneration);
@@ -218,6 +223,9 @@ private:
 	TSharedRef<FItemDetailsVisitor> ItemDetailsVisitor;
 
 	TArray<FModularTestUnresolvedPluginRef> MountedRefs;
+
+	// Refs DiscoverExternal added that no row accounts for yet; pruned from MountedRefs when the union completes without registering them.
+	TArray<FModularTestUnresolvedPluginRef> ExternalRefs;
 	TMap<FString, FModularTestConfig> ConfigsByParent;
 
 	// Loadability probes the module manager per companion, so verdicts are computed once per registry snapshot.

@@ -118,6 +118,21 @@ namespace ModularTestViewModel::Private
 		GConfig->Flush(false, GEditorPerProjectIni);
 	}
 
+	constexpr FStringView ResolutionPreferenceConfigKey = TEXTVIEW("ResolutionPreference");
+
+	bool LoadResolutionPreferenceFromConfig(EModularTestResolutionPreference& OutPreference)
+	{
+		FString StoredValue;
+		return GConfig->GetString(WindowConfigSection.GetData(), ResolutionPreferenceConfigKey.GetData(), StoredValue, GEditorPerProjectIni)
+			&& UE::MTF::TryParseResolutionPreference(StoredValue, OutPreference);
+	}
+
+	void SaveResolutionPreferenceToConfig(EModularTestResolutionPreference Preference)
+	{
+		GConfig->SetString(WindowConfigSection.GetData(), ResolutionPreferenceConfigKey.GetData(), LexToString(Preference), GEditorPerProjectIni);
+		GConfig->Flush(false, GEditorPerProjectIni);
+	}
+
 	bool LoadRunCountFromConfig(int32& OutRunCount)
 	{
 		return GConfig->GetInt(WindowConfigSection.GetData(), RunCountConfigKey.GetData(), OutRunCount, GEditorPerProjectIni);
@@ -259,8 +274,17 @@ void FModularTestViewModel::Initialize()
 		SelectedBackend = UMTFEnv::GetRequestedBackend();
 	}
 
-	// No persisted UI choice for this yet; mirror whatever the runtime already resolves (override or cmdline).
-	ResolutionPreference = UE::MTF::GetRequestedResolutionPreference().Get(EModularTestResolutionPreference::Local);
+	// As with the backend, a persisted choice applies before the first discovery; with none, mirror whatever the runtime already resolves (override or cmdline).
+	EModularTestResolutionPreference PersistedResolutionPreference = EModularTestResolutionPreference::Local;
+	if (ModularTestViewModel::Private::LoadResolutionPreferenceFromConfig(PersistedResolutionPreference))
+	{
+		ResolutionPreference = PersistedResolutionPreference;
+		UE::MTF::SetRequestedResolutionPreferenceOverride(ResolutionPreference);
+	}
+	else
+	{
+		ResolutionPreference = UE::MTF::GetRequestedResolutionPreference().Get(EModularTestResolutionPreference::Local);
+	}
 
 	int32 PersistedRunCount = RunCount;
 	if (ModularTestViewModel::Private::LoadRunCountFromConfig(PersistedRunCount))
@@ -647,6 +671,65 @@ void FModularTestViewModel::MountPlugins(const TArray<TSharedPtr<FTestItemBase>>
 	RegisterMountedUnion(MountLabel);
 }
 
+bool FModularTestViewModel::DiscoverExternal(const FString& UnresolvedRef)
+{
+	const FString TrimmedRef = UnresolvedRef.TrimStartAndEnd();
+	if (TrimmedRef.IsEmpty() || IsDispatchBusy() || IsMountInFlight())
+	{
+		return false;
+	}
+
+	// Cancelled discoveries never fire OnComplete, so clear any Mounting row a superseding registration wedged.
+	ResetMountingItems();
+
+	// The ref joins the mounted union so later refreshes and mounts keep re-registering it with everything else.
+	// A ref that already had a row's entry stays that row's to manage; a new one is tracked so it can be dropped again if it registers nothing.
+	const FModularTestUnresolvedPluginRef ExternalRef(TrimmedRef);
+	if (!MountedRefs.Contains(ExternalRef))
+	{
+		MountedRefs.Add(ExternalRef);
+		ExternalRefs.Add(ExternalRef);
+	}
+
+	OnDataChanged.Broadcast();
+
+	// An external ref has no local row to say whether it resolves locally, so the label allows for a download.
+	RegisterMountedUnion(FText::Format(NSLOCTEXT("ModularTestRunnerWindow", "DiscoveringExternalTask", "Discovering tests for {0} (may download)..."), FText::FromString(TrimmedRef)));
+
+	return true;
+}
+
+void FModularTestViewModel::DropPendingExternalRefs()
+{
+	// A canceled or superseded union never reaches its completion, so its external refs would otherwise linger and be pruned by an unrelated later union.
+	for (const FModularTestUnresolvedPluginRef& ExternalRef : ExternalRefs)
+	{
+		MountedRefs.Remove(ExternalRef);
+	}
+
+	ExternalRefs.Reset();
+}
+
+void FModularTestViewModel::PruneUnregisteredExternalRefs()
+{
+	// A ref that registered no parent has no row to unmount it from, so keeping it would re-resolve it on every later refresh and mount.
+	TArray<FModularTestUnresolvedPluginRef> RegisteredRefs;
+	for (const FModularTestRegisteredParentRecord& Record : FModularTestRunner::GetRegisteredParentRecords())
+	{
+		RegisteredRefs.Add(Record.Ref);
+	}
+
+	for (const FModularTestUnresolvedPluginRef& ExternalRef : ExternalRefs)
+	{
+		if (!RegisteredRefs.Contains(ExternalRef))
+		{
+			MountedRefs.Remove(ExternalRef);
+		}
+	}
+
+	ExternalRefs.Reset();
+}
+
 void FModularTestViewModel::MountAll()
 {
 	MountPlugins(RootItems);
@@ -798,6 +881,7 @@ void FModularTestViewModel::RegisterMountedUnion(const FText& SlowTaskLabel)
 
 			// The union may have mounted parents the pre-union snapshot lacks; re-reading lets the rebuild subsume the broadcasts the window dropped.
 			Self->ConfigsByParent = FModularTestConfigRegistry::Get().AllByParent();
+			Self->PruneUnregisteredExternalRefs();
 
 			const TMap<FString, FString> CompanionSkipReasons = UE::MTF::GetCompanionSkipReasons();
 			const TMap<FString, FString> CompanionFailureReasons = UE::MTF::GetCompanionFailureReasons();
@@ -843,6 +927,7 @@ void FModularTestViewModel::WatchMountedUnion(TWeakPtr<FScopedSlowTask> WeakSlow
 				// This window's mounts still stand, so re-registering them is left to the deferred refresh, which waits for
 				// the runner to go idle rather than rebuilding under whatever the superseding host started.
 				bMountedUnionInFlight = false;
+				DropPendingExternalRefs();
 				ResetMountingItems();
 				OnDataChanged.Broadcast();
 				HandleConfigsInvalidated();
@@ -875,6 +960,7 @@ void FModularTestViewModel::HandleTestsCanceled()
 void FModularTestViewModel::HandleMountedUnionCanceled()
 {
 	bMountedUnionInFlight = false;
+	ExternalRefs.Reset();
 
 	// A canceled union takes the parents registered before it down too, so rebuild from what the runner still holds.
 	MountedRefs.Reset();
@@ -1309,6 +1395,7 @@ void FModularTestViewModel::SetResolutionPreference(EModularTestResolutionPrefer
 
 	ResolutionPreference = NewPreference;
 	UE::MTF::SetRequestedResolutionPreferenceOverride(NewPreference);
+	ModularTestViewModel::Private::SaveResolutionPreferenceToConfig(NewPreference);
 }
 
 void FModularTestViewModel::SetRunCount(int32 NewRunCount)
