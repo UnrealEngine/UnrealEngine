@@ -175,9 +175,37 @@ namespace Chaos
 			SetParticleMassFromDensity(ParticleRangeId, FVector2f(Density), TConstArrayView<FRealSingle>(), MinPerParticleMass, Mesh, KinematicPredicate);
 		}
 
+		// The two transforms defining the reference space: translation and pivot come from the reference bone, rotation and the velocity left out of the pre-simulation rotation from the rotation reference bone.
+		struct FReferenceSpaceTransforms
+		{
+			explicit FReferenceSpaceTransforms(const FRigidTransform3& InTransform) : ReferenceBoneTransform(InTransform), RotationReferenceBoneTransform(InTransform) {}
+			FReferenceSpaceTransforms(const FRigidTransform3& InReferenceBoneTransform, const FRigidTransform3& InRotationReferenceBoneTransform) : ReferenceBoneTransform(InReferenceBoneTransform), RotationReferenceBoneTransform(InRotationReferenceBoneTransform) {}
+
+			FRigidTransform3 ReferenceBoneTransform;
+			FRigidTransform3 RotationReferenceBoneTransform;  // Same as ReferenceBoneTransform when there is no separate rotation reference bone
+		};
+
 		// Set the amount of velocity allowed to filter from the given change in reference space transform, including local simulation space.
 		// NOTE: Force-based solver does not apply FictitiousAngularScale here. It's applied directly via the PropertyCollection.
 		CHAOSCLOTH_API void SetReferenceVelocityScale(
+			uint32 GroupId,
+			const FReferenceSpaceTransforms& OldReferenceSpaceTransforms,
+			const FReferenceSpaceTransforms& ReferenceSpaceTransforms,
+			TVec3<FReal>& InOutAppliedReferenceVelocity, // Old reference velocity is passed in. New reference velocity is returned.
+			TVec3<FReal>& InOutAppliedReferenceAngularVelocity, // Old reference velocity is passed in. New reference velocity is returned.
+			const EChaosSoftsSimulationSpace VelocityScaleSpace, // the space the following linear velocity properties are in.
+			const TVec3<FRealSingle>& LinearVelocityScale,
+			const TVec3<FRealSingle>& MaxLinearVelocity,
+			const TVec3<FRealSingle>& MaxLinearAcceleration,
+			FRealSingle AngularVelocityScale,
+			FRealSingle MaxAngularVelocity,
+			FRealSingle MaxAngularAcceleration,
+			FRealSingle FictitiousAngularScale,
+			FRealSingle MaxVelocityScale,
+			EFictitiousForcesModel FictitiousForcesModel);
+
+		UE_DEPRECATED(6.0, "Use the version that takes FReferenceSpaceTransforms instead.")
+		void SetReferenceVelocityScale(
 			uint32 GroupId,
 			const FRigidTransform3& OldReferenceSpaceTransform,
 			const FRigidTransform3& ReferenceSpaceTransform,
@@ -192,7 +220,25 @@ namespace Chaos
 			FRealSingle MaxAngularAcceleration,
 			FRealSingle FictitiousAngularScale,
 			FRealSingle MaxVelocityScale,
-			EFictitiousForcesModel FictitiousForcesModel);
+			EFictitiousForcesModel FictitiousForcesModel)
+		{
+			SetReferenceVelocityScale(
+				GroupId,
+				FReferenceSpaceTransforms(OldReferenceSpaceTransform),
+				FReferenceSpaceTransforms(ReferenceSpaceTransform),
+				InOutAppliedReferenceVelocity,
+				InOutAppliedReferenceAngularVelocity,
+				VelocityScaleSpace,
+				LinearVelocityScale,
+				MaxLinearVelocity,
+				MaxLinearAcceleration,
+				AngularVelocityScale,
+				MaxAngularVelocity,
+				MaxAngularAcceleration,
+				FictitiousAngularScale,
+				MaxVelocityScale,
+				FictitiousForcesModel);
+		}
 
 		UE_DEPRECATED(5.8, "Use the version that takes a EFictitiousForcesModel argument instead.")
 		void SetReferenceVelocityScale(
@@ -214,8 +260,8 @@ namespace Chaos
 		{
 			SetReferenceVelocityScale(
 				GroupId,
-				OldReferenceSpaceTransform,
-				ReferenceSpaceTransform,
+				FReferenceSpaceTransforms(OldReferenceSpaceTransform),
+				FReferenceSpaceTransforms(ReferenceSpaceTransform),
 				InOutAppliedReferenceVelocity,
 				InOutAppliedReferenceAngularVelocity,
 				VelocityScaleSpace,
@@ -246,8 +292,8 @@ namespace Chaos
 			TVec3<FReal> ReferenceAngularVelocity(0.);
 			SetReferenceVelocityScale(
 				GroupId,
-				OldReferenceSpaceTransform,
-				ReferenceSpaceTransform,
+				FReferenceSpaceTransforms(OldReferenceSpaceTransform),
+				FReferenceSpaceTransforms(ReferenceSpaceTransform),
 				ReferenceVelocity,
 				ReferenceAngularVelocity,
 				EChaosSoftsSimulationSpace::ReferenceBoneSpace,
@@ -583,6 +629,7 @@ namespace Chaos
 		TArrayCollectionArray<Softs::FSolverVec3> FictitiousAngularVelocities;  // Relative angular velocity of the reference bone. Depends on the fictitious angular scale factor when using PBDEvolution (is applied later for Evolution)
 		TArrayCollectionArray<Softs::FSolverVec3> ReferenceSpaceLocations;  // Center of rotations for fictitious forces and local velocity damping in local coordinate to the simulation space location
 		TArrayCollectionArray<Softs::FSolverVec3> AppliedReferenceSpaceVelocities; // Used for local velocity damping.
+		TArrayCollectionArray<Softs::FSolverVec3> AppliedRotationBoneVelocities; // Clamped reference velocity minus the reference bone offset change, kept out of the pre-simulation velocity rotation
 		TArrayCollectionArray<Softs::FSolverVec3> AppliedReferenceSpaceAngularVelocities; // Used for local velocity damping.
 #if CHAOS_DEBUG_DRAW
 		TArrayCollectionArray<Softs::FSolverVec3> OriginalReferenceSpaceVelocities; // Reference space velocity before any scaling or clamping. Used for debug draw.

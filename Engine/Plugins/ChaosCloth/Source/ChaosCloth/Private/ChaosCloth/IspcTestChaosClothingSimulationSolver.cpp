@@ -135,8 +135,8 @@ bool FIspcTestChaosClothingSimulationSolverPreSimulation::RunTest(const FString&
 
 		ISPCSimulation.SetReferenceVelocityScale(
 			GroupId,
-			OldTransform,
-			NewTransform,
+			FClothingSimulationSolver::FReferenceSpaceTransforms(OldTransform),
+			FClothingSimulationSolver::FReferenceSpaceTransforms(NewTransform),
 			ReferenceVelocity,
 			ReferenceAngularVelocity,
 			EChaosSoftsSimulationSpace::ReferenceBoneSpace,
@@ -185,8 +185,8 @@ bool FIspcTestChaosClothingSimulationSolverPreSimulation::RunTest(const FString&
 
 		CPPSimulation.SetReferenceVelocityScale(
 			GroupId,
-			OldTransform,
-			NewTransform,
+			FClothingSimulationSolver::FReferenceSpaceTransforms(OldTransform),
+			FClothingSimulationSolver::FReferenceSpaceTransforms(NewTransform),
 			ReferenceVelocity,
 			ReferenceAngularVelocity,
 			EChaosSoftsSimulationSpace::ReferenceBoneSpace,

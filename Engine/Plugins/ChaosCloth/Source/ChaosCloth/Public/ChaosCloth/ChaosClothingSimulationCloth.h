@@ -150,7 +150,7 @@ namespace Chaos
 		// Return the local reference space transform for this cloth.
 		const FRigidTransform3& GetReferenceSpaceTransform() const { return ReferenceSpaceTransform;  }
 		// Return the orientation of Reference Bone Space used by the velocity scale, wind and local damping, from the rotation reference bone when one is set.
-		const FRotation3& GetReferenceBoneSpaceRotation() const { return ReferenceBoneSpaceRotation; }
+		FRotation3 GetReferenceBoneSpaceRotation() const { return RotationReferenceBoneTransform.GetRotation(); }
 		CHAOSCLOTH_API int32 GetCurrentMorphTargetIndex(const FClothingSimulationSolver* Solver) const;
 		CHAOSCLOTH_API FRealSingle GetCurrentMorphTargetWeight(const FClothingSimulationSolver* Solver) const;
 		CHAOSCLOTH_API TSet<FString> GetAllMorphTargetNames() const;
@@ -239,7 +239,7 @@ namespace Chaos
 
 		// Reference space transform
 		FRigidTransform3 ReferenceSpaceTransform;  // TODO: Add override in the style of LODIndexOverride
-		FRotation3 ReferenceBoneSpaceRotation = FRotation3::Identity;  // Only differs from the reference space rotation with a rotation reference bone
+		FRigidTransform3 RotationReferenceBoneTransform = FRigidTransform3::Identity;  // Same as the reference bone transform without a rotation reference bone
 		FVec3 AppliedReferenceSpaceVelocity; // After scaling/clamping
 		FVec3 AppliedReferenceSpaceAngularVelocity; // After scaling/clamping
 
