@@ -127,6 +127,14 @@ namespace NiagaraComponentPrivate
 		ECVF_Default
 	);
 
+	static bool GbDisableTickOnDeactivateWhileAwaiting = true;
+	static FAutoConsoleVariableRef CVarDisableTickOnDeactivateWhileAwaiting(
+		TEXT("fx.Niagara.Rollback.DisableTickOnDeactivateWhileAwaiting"),
+		GbDisableTickOnDeactivateWhileAwaiting,
+		TEXT("Disable the component tick when a component is deactivated while it waits to activate."),
+		ECVF_Default
+	);
+
 	static bool GbRegisterScalabilityAfterReady = true;
 	static FAutoConsoleVariableRef CVarRegisterScalabilityAfterReady(
 		TEXT("fx.Niagara.Rollback.RegisterScalabilityAfterReady"),
@@ -1247,6 +1255,7 @@ void UNiagaraComponent::DeactivateInternal(bool bIsScalabilityCull /* = false */
 	FNiagaraInsights::NotifyComponentDeactivate(this, false, bIsScalabilityCull);
 
 	bool bWasCulledByScalabiltiy = bIsCulledByScalability;
+	const bool bWasAwaitingActivation = bAwaitingActivationDueToNotReady;
 	bAwaitingActivationDueToNotReady = false;
 
 	if (bIsScalabilityCull)
@@ -1293,6 +1302,11 @@ void UNiagaraComponent::DeactivateInternal(bool bIsScalabilityCull /* = false */
 	else
 	{
 		Super::Deactivate();
+
+		if (bWasAwaitingActivation && NiagaraComponentPrivate::GbDisableTickOnDeactivateWhileAwaiting)
+		{
+			SetComponentTickEnabled(false);
+		}
 
 		if(bWasCulledByScalabiltiy && !bIsCulledByScalability)//We were culled by scalability but no longer, ensure we've handled completion correctly. E.g. returned to the pool etc.
 		{
@@ -1347,6 +1361,11 @@ void UNiagaraComponent::DeactivateImmediateInternal(bool bIsScalabilityCull)
 	}
 
 	SetActiveFlag(false);
+
+	if (bAwaitingActivationDueToNotReady && NiagaraComponentPrivate::GbDisableTickOnDeactivateWhileAwaiting)
+	{
+		SetComponentTickEnabled(false);
+	}
 
 	// Match DeactivateInternal: we are no longer waiting to activate. RequiresSoloMode() reads this flag
 	// ungated, so leaving it set on a component reclaimed into the pool makes the next OnPooledReuse pick
