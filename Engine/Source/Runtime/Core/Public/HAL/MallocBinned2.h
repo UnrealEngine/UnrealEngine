@@ -199,9 +199,11 @@ private:
 	};
 
 public:
-	/** Pool table. */
-	struct FPoolTable
+	/** Pool table, aligned to cache line to prevent false sharing between tables */
+	struct alignas(PLATFORM_CACHE_LINE_SIZE) FPoolTable
 	{
+		UE::FPlatformRecursiveMutex Mutex;
+
 		FPoolList ActivePools;
 		FPoolList ExhaustedPools;
 		uint32 BinSize = 0;
@@ -211,8 +213,6 @@ public:
 		uint32 TotalAllocatedBins = 0;		// used bins divided by total bins number in all allocated blocks
 		uint32 TotalAllocatedMem = 0;
 #endif
-
-		UE::FPlatformRecursiveMutex Mutex;
 
 		FPoolTable() = default;
 	};

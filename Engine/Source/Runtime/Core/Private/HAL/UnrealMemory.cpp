@@ -10,6 +10,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreDelegates.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "Templates/AlignmentTemplates.h"
 
 /*-----------------------------------------------------------------------------
 	Memory functions.
@@ -684,7 +685,7 @@ void FMemory::TestMemory()
 #endif
 }
 
-void* FUseSystemMallocForNew::operator new(size_t Size)
+void* FUseSystemMallocForNew::operator new(size_t Size) noexcept
 {
 	return FMemory::SystemMalloc(Size);
 }
@@ -694,7 +695,7 @@ void FUseSystemMallocForNew::operator delete(void* Ptr)
 	FMemory::SystemFree(Ptr);
 }
 
-void* FUseSystemMallocForNew::operator new[](size_t Size)
+void* FUseSystemMallocForNew::operator new[](size_t Size) noexcept
 {
 	return FMemory::SystemMalloc(Size);
 }
@@ -702,6 +703,51 @@ void* FUseSystemMallocForNew::operator new[](size_t Size)
 void FUseSystemMallocForNew::operator delete[](void* Ptr)
 {
 	FMemory::SystemFree(Ptr);
+}
+
+namespace UE::Private
+{
+	static void* SystemMallocAligned(size_t Size, std::align_val_t Alignment)
+	{
+		const SIZE_T AlignmentValue = FMath::Max<SIZE_T>(static_cast<SIZE_T>(Alignment), sizeof(void*));
+		void* RawPtr = FMemory::SystemMalloc(Size + AlignmentValue + sizeof(void*));
+		if (!RawPtr)
+		{
+			return nullptr;
+		}
+
+		void* AlignedPtr = Align(static_cast<uint8*>(RawPtr) + sizeof(void*), AlignmentValue);
+		static_cast<void**>(AlignedPtr)[-1] = RawPtr;
+		return AlignedPtr;
+	}
+
+	static void SystemFreeAligned(void* Ptr)
+	{
+		if (Ptr)
+		{
+			FMemory::SystemFree(static_cast<void**>(Ptr)[-1]);
+		}
+	}
+}
+
+void* FUseSystemMallocForNew::operator new(size_t Size, std::align_val_t Alignment) noexcept
+{
+	return UE::Private::SystemMallocAligned(Size, Alignment);
+}
+
+void FUseSystemMallocForNew::operator delete(void* Ptr, std::align_val_t Alignment)
+{
+	UE::Private::SystemFreeAligned(Ptr);
+}
+
+void* FUseSystemMallocForNew::operator new[](size_t Size, std::align_val_t Alignment) noexcept
+{
+	return UE::Private::SystemMallocAligned(Size, Alignment);
+}
+
+void FUseSystemMallocForNew::operator delete[](void* Ptr, std::align_val_t Alignment)
+{
+	UE::Private::SystemFreeAligned(Ptr);
 }
 
 void* FMemory::Malloc(SIZE_T Count, uint32 Alignment)

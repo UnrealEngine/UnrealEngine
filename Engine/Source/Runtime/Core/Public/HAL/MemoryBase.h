@@ -68,10 +68,10 @@ public:
 	 * @param	Size	Amount of memory to allocate (in bytes)
 	 * @return			A pointer to a block of memory with size Size or nullptr
 	 */
-	CORE_API void* operator new(size_t Size);
+	CORE_API void* operator new(size_t Size) noexcept;
 
 	/**
-	 * Overloaded delete operator using the system allocator
+	 * Overloaded delete operator using the system allocator.
 	 *
 	 * @param	Ptr		Pointer to delete
 	 */
@@ -83,14 +83,48 @@ public:
 	 * @param	Size	Amount of memory to allocate (in bytes)
 	 * @return			A pointer to a block of memory with size Size or nullptr
 	 */
-	void* operator new[](size_t Size);
+	void* operator new[](size_t Size) noexcept;
 
 	/**
-	 * Overloaded array delete operator using the system allocator
+	 * Overloaded array delete operator using the system allocator.
 	 *
 	 * @param	Ptr		Pointer to delete
 	 */
 	void operator delete[](void* Ptr);
+
+	/**
+	 * Overloaded aligned new operator using the system allocator.
+	 *
+	 * @param	Size		Amount of memory to allocate (in bytes)
+	 * @param	Alignment	Required alignment of the returned block
+	 * @return				A pointer to a block of memory with size Size or nullptr
+	 */
+	CORE_API void* operator new(size_t Size, std::align_val_t Alignment) noexcept;
+
+	/**
+	 * Overloaded aligned delete operator using the system allocator.
+	 *
+	 * @param	Ptr			Pointer to delete
+	 * @param	Alignment	Alignment passed to the matching aligned new
+	 */
+	CORE_API void operator delete(void* Ptr, std::align_val_t Alignment);
+
+	/**
+	 * Overloaded aligned array new operator using the system allocator.
+	 *
+	 * @param	Size		Amount of memory to allocate (in bytes)
+	 * @param	Alignment	Required alignment of the returned block
+	 * @return				A pointer to a block of memory with size Size or nullptr
+	 */
+	CORE_API void* operator new[](size_t Size, std::align_val_t Alignment) noexcept;
+
+	/**
+	 * Overloaded aligned array delete operator using the system allocator.
+	 *
+	 * @param	Ptr			Pointer to delete
+	 * @param	Alignment	Alignment passed to the matching aligned new
+	 */
+	CORE_API void operator delete[](void* Ptr, std::align_val_t Alignment);
 };
 
 /** The global memory allocator's interface. */

@@ -123,9 +123,11 @@ public:
 	struct FPoolTable;
 	struct Private;
 
-	/** Pool table. */
-	struct FPoolTable
+	/** Pool table, aligned to cache line to prevent false sharing between tables */
+	struct alignas(PLATFORM_CACHE_LINE_SIZE) FPoolTable
 	{
+		UE::FPlatformRecursiveMutex Mutex;
+
 		uint32 BinSize;						// Bin size, i.e. 16, 32, 64 etc bytes. Pretty redundant and can be computed
 		uint32 BlockSize;					// Size of a block. A block contains N bins in a way to minimize tail memory waste
 		uint32 NumMemoryPagesPerBlock;		// Num memory pages needed to allocate one block.
@@ -143,8 +145,6 @@ public:
 		uint32 TotalAllocatedBins = 0;		// used bins divided by total bins number in all allocated blocks
 		uint32 TotalAllocatedMem = 0;
 #endif
-
-		UE::FPlatformRecursiveMutex Mutex;
 
 #if UE_M3_ALLOCATOR_PER_BIN_STATS
 		// these are "head end" stats, above the TLS cache
