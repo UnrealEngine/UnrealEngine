@@ -1541,7 +1541,7 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		IRCompiler* CompilerInstance = IRCompilerCreate();
 		IRCompilerSetGlobalRootSignature(CompilerInstance, RootSignature);
 		IRCompilerSetStageInGenerationMode(CompilerInstance, IRStageInCodeGenerationModeUseSeparateStageInFunction);
-		IRCompilerSetCompatibilityFlags(CompilerInstance, GMetalIRCompatibilityFlags);
+		IRCompilerSetCompatibilityFlags(CompilerInstance, Input.IsRayTracingShader() ? GMetalIRRayTracingCompatibilityFlags : GMetalIRCompatibilityFlags);
 		IRCompilerSetMinimumGPUFamily(CompilerInstance, IRGPUFamilyMetal3);
 		IRCompilerSetMinimumDeploymentTarget(CompilerInstance, IROperatingSystem_macOS, "15.0.0");
 		

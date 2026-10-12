@@ -119,6 +119,10 @@ public:
 
 		Result = HashCombine(Result, GetTypeHash(FMetalCompilerToolchain::Get()->GetShaderConverterVersionString()));
 
+		// Compatibility flags change MSC codegen, so they must invalidate cached shaders.
+		Result = HashCombine(Result, GetTypeHash(uint32(GMetalIRCompatibilityFlags)));
+		Result = HashCombine(Result, GetTypeHash(uint32(GMetalIRRayTracingCompatibilityFlags)));
+
 		return Result;
 	}
 

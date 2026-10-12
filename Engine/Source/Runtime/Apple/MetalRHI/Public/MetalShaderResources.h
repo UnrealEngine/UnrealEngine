@@ -17,6 +17,9 @@ THIRD_PARTY_INCLUDES_END
 // Must match between offline compilation and every runtime-synthesized function (stage-in, RT wrappers):
 constexpr IRCompatibilityFlags GMetalIRCompatibilityFlags = (IRCompatibilityFlags)(IRCompatibilityFlagBoundsCheck | IRCompatibilityFlagPositionInvariance | IRCompatibilityFlagSampleNanToZero | IRCompatibilityFlagTexWriteRoundingRTZ);
 
+// RT HLSL relies on D3D NaN/Inf semantics (e.g. uint(NaN) == 0), which MSC fast-math otherwise turns into poison.
+constexpr IRCompatibilityFlags GMetalIRRayTracingCompatibilityFlags = (IRCompatibilityFlags)(GMetalIRCompatibilityFlags | IRCompatibilityFlagDisableNanInfOptimization);
+
 /**
 * Buffer data-types for MetalRHI & MetalSL
 */
