@@ -4151,11 +4151,11 @@ void FVisibilityViewPacket::BeginInitVisibility()
 		TRACE_CPUPROFILER_EVENT_SCOPE(HLODInit);
 
 		// Update HLOD transition/visibility states to allow use during distance culling
-		FLODHierarchySceneExtension& LODHierarchy = Scene.GetExtension<FLODHierarchySceneExtension>();
+		FLODHierarchySceneExtensionRenderer& LODHierarchy = TaskData.SceneRenderer.GetSceneExtensionsRenderers().GetRenderer<FLODHierarchySceneExtensionRenderer>();
 
 		if (LODHierarchy.IsActive())
 		{
-			LODHierarchy.UpdateVisibilityStates(View, Tasks.LightVisibility);
+			LODHierarchy.UpdateVisibilityStates(View, ViewIndex);
 
 			if (ViewState)
 			{

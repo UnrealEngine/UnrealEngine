@@ -187,6 +187,9 @@ public:
 	[[nodiscard]] FIterator begin() const { return FIterator(GetTrackedBits()); }
 	[[nodiscard]] FIterator end() const { return FIterator(GetTrackedBits(), /*bIsEnd*/ true); }
 
+	/** The marked ids as a mask, for composing SceneData filter terms (FFilter::Any). */
+	[[nodiscard]] const Super& GetDirtyMask() const UE_LIFETIMEBOUND { return *this; }
+
 protected:
 	/** The underlying tracked bits; the base is protected to keep the untyped accessors out of reach. */
 	[[nodiscard]] const Super& GetTrackedBits() const UE_LIFETIMEBOUND { return *this; }

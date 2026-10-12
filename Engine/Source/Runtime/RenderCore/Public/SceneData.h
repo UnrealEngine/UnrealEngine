@@ -559,8 +559,8 @@ public:
 		Bits.Words[ChunkIndex] |= Word;
 	}
 
-	/** 
-	 * Clears every bit that is set in Other, keeping the summary and count exact. 
+	/**
+	 * Clears every bit that is set in Other, keeping the summary and count exact.
 	 * Not allowed during parallel marking (for either this or Other).
 	 */
 	void ClearBits(const THierarchicalDirtyMask& Other)
@@ -3463,6 +3463,25 @@ public:
 		FFilter& Any(const TDataArray<DataType, EMapping::Sparse>& Array)
 		{
 			AnyItems.Emplace(FItem{ &Array.GetValidMask(), &Array.GetValidChunkSummary() });
+			return *this;
+		}
+
+		/**
+		 * Union-term for a stand-alone mask, indexed like the manager's ids (a shorter mask reads as zero past its end).
+		 * TODO: FItem is FDefaultAllocator-typed, so masks on other allocators (SceneRenderingAllocator) cannot be passed yet.
+		 * TODO: The mask should be typed on the FId type of the manager.
+		 */
+		FFilter& Any(const FHierarchicalDirtyMask& Mask)
+		{
+			if (!Mask.IsEmpty())
+			{
+				AnyItems.Emplace(FItem{ &Mask.GetBits(), &Mask.GetChunkSummary() });
+			}
+			else
+			{
+				// Signal that we asked for this but there weren't any
+				AnyItems.Emplace(FItem{});
+			}
 			return *this;
 		}
 

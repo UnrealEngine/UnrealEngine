@@ -12,6 +12,7 @@
 #include "CanvasTypes.h"
 #include "CapsuleShadowRendering.h"
 #include "LightingAttachmentGroupSceneExtension.h"
+#include "LODHierarchySceneExtension.h"
 #include "Components/DirectionalLightSceneProxy.h"
 #include "Containers/AllowShrinking.h"
 #include "Containers/ArrayView.h"
@@ -7388,6 +7389,9 @@ void FSceneRenderer::AllocateTranslucentShadowDepthTargets(FRHICommandListBase& 
 void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CreateDynamicShadows);
+
+	// Before any cache mode decision: HLOD transitions recorded during visibility invalidate the cached shadow maps they affect.
+	GetSceneExtensionsRenderers().GetRenderer<FLODHierarchySceneExtensionRenderer>().FlushCachedShadowMaps();
 
 	const bool bMobile = FeatureLevel < ERHIFeatureLevel::SM5;
 	const bool bHairStrands = HairStrands::HasHairInstanceInScene(*Scene);

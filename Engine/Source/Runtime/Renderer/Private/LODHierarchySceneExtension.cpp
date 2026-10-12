@@ -67,7 +67,7 @@ void FLODHierarchySceneExtension::UpdateNodeSceneInfo(FPrimitiveComponentId Node
 	}
 }
 
-void FLODHierarchySceneExtension::ClearVisibilityState(FViewInfo& View)
+void FLODHierarchySceneExtensionRenderer::ClearVisibilityState(FViewInfo& View)
 {
 	if (FSceneViewState* ViewState = GetSceneViewState(View))
 	{
@@ -97,8 +97,11 @@ void FLODHierarchySceneExtension::ClearVisibilityState(FViewInfo& View)
 	}
 }
 
-void FLODHierarchySceneExtension::UpdateVisibilityStates(FViewInfo& View, UE::Tasks::FTaskEvent& FlushCachedShadowsTaskEvent)
+void FLODHierarchySceneExtensionRenderer::UpdateVisibilityStates(FViewInfo& View, int32 ViewIndex)
 {
+	FScene& Scene = Extension.Scene;
+	TMap<FPrimitiveComponentId, FLODSceneNode>& SceneNodes = Extension.SceneNodes;
+
 	if (FSceneViewState* ViewState = GetSceneViewState(View))
 	{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -125,8 +128,6 @@ void FLODHierarchySceneExtension::UpdateVisibilityStates(FViewInfo& View, UE::Ta
 			checkf(0, TEXT("HLOD update incorrectly allocated primitive maps"));
 			return;
 		}
-
-		TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> FlushCachedShadowPrimitives;
 
 		int32 UpdateCount = ++HLODState.UpdateCount;
 
@@ -237,7 +238,7 @@ void FLODHierarchySceneExtension::UpdateVisibilityStates(FViewInfo& View, UE::Ta
 			// Flush cached lighting data when changing visible contents
 			if (NodeVisibility.bIsVisible != NodeVisibility.bWasVisible || bWasFadingPreUpdate || NodeVisibility.bIsFading)
 			{
-				FlushCachedShadowPrimitives.Emplace(SceneInfo);
+				FlushPrimitivesPerView[ViewIndex].Set(ScenePrimitiveId);
 			}
 
 			// Force fully disabled view relevance so shadows don't attempt to recompute
@@ -283,27 +284,10 @@ void FLODHierarchySceneExtension::UpdateVisibilityStates(FViewInfo& View, UE::Ta
 				}
 			}
 		}
-
-		if (!FlushCachedShadowPrimitives.IsEmpty())
-		{
-			// We don't want to block on the LPI creation task as it overlaps with this work. Spawn a new task that will be waited on further down the pipe.
-			FlushCachedShadowsTaskEvent.AddPrerequisites(UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Primitives = MoveTemp(FlushCachedShadowPrimitives)]
-			{
-				for (FPrimitiveSceneInfo* SceneInfo : Primitives)
-				{
-					FLightPrimitiveInteraction* NodeLightList = SceneInfo->LightList;
-					while (NodeLightList)
-					{
-						NodeLightList->FlushCachedShadowMapData();
-						NodeLightList = NodeLightList->GetNextLight();
-					}
-				}
-			}, Scene.GetCreateLightPrimitiveInteractionsTask()));
-		}
 	}
 }
 
-void FLODHierarchySceneExtension::ApplyNodeFadingToChildren(FSceneViewState* ViewState, FLODSceneNode& Node, FHLODSceneNodeVisibilityState& NodeVisibility, const bool bIsFading, const bool bIsFadingOut)
+void FLODHierarchySceneExtensionRenderer::ApplyNodeFadingToChildren(FSceneViewState* ViewState, FLODSceneNode& Node, FHLODSceneNodeVisibilityState& NodeVisibility, const bool bIsFading, const bool bIsFadingOut)
 {
 	checkSlow(ViewState);
 	if (Node.SceneInfo)
@@ -337,7 +321,7 @@ void FLODHierarchySceneExtension::ApplyNodeFadingToChildren(FSceneViewState* Vie
 			}
 
 			// Fading only occurs at the adjacent hierarchy level, below should be hidden
-			if (FLODSceneNode* ChildNode = SceneNodes.Find(Child->PrimitiveComponentId))
+			if (FLODSceneNode* ChildNode = Extension.SceneNodes.Find(Child->PrimitiveComponentId))
 			{
 				HideNodeChildren(ViewState, *ChildNode);
 			}
@@ -345,7 +329,7 @@ void FLODHierarchySceneExtension::ApplyNodeFadingToChildren(FSceneViewState* Vie
 	}
 }
 
-void FLODHierarchySceneExtension::HideNodeChildren(FSceneViewState* ViewState, FLODSceneNode& Node)
+void FLODHierarchySceneExtensionRenderer::HideNodeChildren(FSceneViewState* ViewState, FLODSceneNode& Node)
 {
 	checkSlow(ViewState);
 	if (Node.SceneInfo)
@@ -378,7 +362,7 @@ void FLODHierarchySceneExtension::HideNodeChildren(FSceneViewState* ViewState, F
 				// Clear the force visible flag in case the child was processed before it's parent
 				HLODState.ForcedVisiblePrimitiveMap[ChildScenePrimitiveId] = false;
 
-				if (FLODSceneNode* ChildNode = SceneNodes.Find(Child->PrimitiveComponentId))
+				if (FLODSceneNode* ChildNode = Extension.SceneNodes.Find(Child->PrimitiveComponentId))
 				{
 					HideNodeChildren(ViewState, *ChildNode);
 				}
@@ -440,4 +424,70 @@ private:
 ISceneExtensionUpdater* FLODHierarchySceneExtension::CreateUpdater()
 {
 	return new FLODHierarchySceneExtensionUpdater(*this);
+}
+
+ISceneExtensionRenderer* FLODHierarchySceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
+{
+	return new FLODHierarchySceneExtensionRenderer(InSceneRenderer, *this);
+}
+
+void FLODHierarchySceneExtensionRenderer::PreVisibilityTasks(FRDGBuilder& GraphBuilder)
+{
+	if (!IsActive())
+	{
+		return;
+	}
+
+	FSceneRendererBase& SceneRenderer = GetSceneRenderer();
+	// Indexed by the visibility packet's view index, which runs over the family's AllViews (custom render pass views included), not the renderer's Views.
+	FlushPrimitivesPerView.SetNum(SceneRenderer.GetViewFamily()->AllViews.Num());
+	for (FScenePrimitiveDirtyArray& FlushPrimitives : FlushPrimitivesPerView)
+	{
+		FlushPrimitives.PadToNum(SceneRenderer.Scene->GetMaxPersistentPrimitiveIndex());
+	}
+}
+
+void FLODHierarchySceneExtensionRenderer::FlushCachedShadowMaps()
+{
+	if (FlushPrimitivesPerView.IsEmpty())
+	{
+		return;
+	}
+
+	FScenePrimitiveDataRenderer& PrimitiveData = GetSceneRenderer().Scene->PrimitiveData;
+
+	// One pass over the union of the views' marks, without merging the masks first.
+	auto Filter = PrimitiveData.MakeFilter();
+	for (const FScenePrimitiveDirtyArray& FlushPrimitives : FlushPrimitivesPerView)
+	{
+		Filter.Any(FlushPrimitives.GetDirtyMask());
+	}
+
+	const auto FlushIds = PrimitiveData.GetIdView(Filter);
+	if (FlushIds.GetUpperBoundCount() == 0)
+	{
+		FlushPrimitivesPerView.Reset();
+		return;
+	}
+
+	// The LPI task mutates the LightList walked below. 
+	GetSceneRenderer().Scene->GetCreateLightPrimitiveInteractionsTask().Wait();
+
+	const auto SceneInfos = PrimitiveData.SceneInfos.GetReadView();
+	for (SceneData::FPrimitiveId ScenePrimitiveId : FlushIds)
+	{
+		FLightPrimitiveInteraction* NodeLightList = SceneInfos[ScenePrimitiveId]->LightList;
+		while (NodeLightList)
+		{
+			NodeLightList->FlushCachedShadowMapData();
+			NodeLightList = NodeLightList->GetNextLight();
+		}
+	}
+
+	FlushPrimitivesPerView.Reset();
+}
+
+void FLODHierarchySceneExtensionRenderer::PostRender(FRDGBuilder& GraphBuilder)
+{
+	FlushCachedShadowMaps();
 }
