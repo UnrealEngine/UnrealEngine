@@ -306,7 +306,7 @@ void FDisplayClusterViewportConfiguration::SetCurrentWorldImpl(const UWorld* InW
 			}
 		}
 
-		// Ignore const UWorld
+		// Update current world ref (the cast drops const: nDisplay stores the world but does not modify it)
 		CurrentWorldRef = (UWorld*)InWorld;
 	}
 }

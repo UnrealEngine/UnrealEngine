@@ -30,6 +30,9 @@ enum class EDisplayClusterViewportShowLogMsgOnce : uint16
 	GetViewPointCameraComponent_NotFound = 1 << 11,
 	GetViewPointCameraComponent = GetViewPointCameraComponent_NoRootActorFound | GetViewPointCameraComponent_NotFound,
 
+	// GetExternalViewState() was called for a world other than the nDisplay current world
+	GetExternalViewState_ForeignWorld = 1 << 12,
+
 	ChromakeyViewportHasZeroSize = 1 << 15,
 };
 ENUM_CLASS_FLAGS(EDisplayClusterViewportShowLogMsgOnce);

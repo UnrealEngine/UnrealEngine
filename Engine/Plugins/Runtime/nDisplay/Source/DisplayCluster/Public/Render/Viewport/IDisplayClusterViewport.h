@@ -18,6 +18,7 @@
 
 class UCameraComponent;
 class UWorld;
+class FSceneViewStateInterface;
 class FSceneViewStateReference;
 struct FMinimalViewInfo;
 struct FOpenColorIOColorConversionSettings;
@@ -182,14 +183,22 @@ public:
 	virtual const FDisplayClusterViewportFrameData& GetPrevFrameData() const = 0;
 
 	/**
-	 * Returns the ViewState for the specified viewport context, creating it if necessary.
-	 * The returned reference must be released on the game thread.
+	 * Returns the ViewState interface for the specified viewport context, creating it if necessary.
+	 * The ViewState is always bound to the current UWorld of the nDisplay configuration (see IDisplayClusterViewportConfiguration::GetCurrentWorld()).
+	 * The ViewState is owned by the viewport. It is released when the nDisplay scene ends, and also whenever the viewport
+	 * configuration changes: the number of views per viewport (e.g. mono <-> stereo), ViewState usage being disabled,
+	 * freeze rendering, or viewport resources being released. The returned pointer is valid only for the current frame:
+	 * do not cache it. Game thread only.
 	 *
 	 * @param InContextNum Eye context index for this viewport.
 	 *
-	 * @return Shared pointer to the corresponding ViewState, or nullptr if ViewState usage is not allowed for this viewport.
+	 * @return ViewState interface, or nullptr if:
+	 *         - the nDisplay scene is not open (IDisplayClusterViewportConfiguration::IsSceneOpened()), including when there is no current world,
+	 *           e.g. between HandleEndScene() and the next configuration update;
+	 *         - ViewState usage is not allowed for this viewport;
+	 *         - InContextNum is outside the configured view range.
 	 */
-	virtual TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> GetOrCreateViewState(uint32 InContextNum) = 0;
+	virtual FSceneViewStateInterface* GetOrCreateViewStateInterface(uint32 InContextNum) = 0;
 
 	/** Get clipping planes used by this viewport
 	 * 
@@ -347,4 +356,16 @@ public:
 		return false;
 	}
 
+	/**
+	 * Deprecated: always returns nullptr. Use GetOrCreateViewStateInterface().
+	 *
+	 * @param InContextNum Eye context index for this viewport.
+	 *
+	 * @return Always nullptr.
+	 */
+	UE_DEPRECATED(6.0, "This function is deprecated and always returns nullptr. Use GetOrCreateViewStateInterface() instead.")
+	virtual TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> GetOrCreateViewState(uint32 InContextNum)
+	{
+		return nullptr;
+	}
 };

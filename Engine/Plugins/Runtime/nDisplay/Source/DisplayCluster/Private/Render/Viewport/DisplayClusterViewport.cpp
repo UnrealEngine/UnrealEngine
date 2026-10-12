@@ -299,11 +299,8 @@ void FDisplayClusterViewport::ReleaseAllResources()
 	// Release viewport-owned render resources (textures, RTT).
 	Resources.ReleaseAllResources();
 
-	// Release material/view-state references.
-	CleanupViewState();
-
-	// Drop game-thread view state references held by this viewport
-	ViewStates.Reset();
+	// Release view states owned by this viewport
+	ReleaseViewStates();
 }
 
 void FDisplayClusterViewport::OnHandleStartScene()
@@ -341,13 +338,18 @@ void FDisplayClusterViewport::OnHandleEndScene()
 		ProjectionPolicy.Reset();
 	}
 
-	CleanupViewState();
+	// Release the view states so they don't keep objects from the world of the ending scene alive.
+	ReleaseViewStates();
 }
 
 void FDisplayClusterViewport::AddReferencedObjects(FReferenceCollector& Collector)
 {
+	// Report UObjects referenced by the view states (e.g. the reusable MID pool) to the GC.
+	for (FSceneViewStateReference& ViewState : ViewStates)
+	{
+		ViewState.AddReferencedObjects(Collector);
+	}
 }
-
 
 void FDisplayClusterViewport::SetViewportBufferRatio(const float InBufferRatio)
 {
@@ -559,7 +561,7 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 		Resources.FreezeRendering(EDisplayClusterViewportResource::MipsShaderResources);
 
 		// Release ViewState resources if they are not used for rendering.
-		ViewStates.Empty();
+		ReleaseViewStates();
 
 		// Update context links for freezed viewport
 		for (FDisplayClusterViewport_Context& ContextIt : Contexts)

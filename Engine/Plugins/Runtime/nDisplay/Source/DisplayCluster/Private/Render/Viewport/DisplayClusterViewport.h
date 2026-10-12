@@ -20,6 +20,7 @@
 
 #include "SceneViewExtension.h"
 #include "SceneViewExtensionContext.h"
+#include "SceneViewStateReference.h"
 #include "Templates/SharedPointer.h"
 
 class UDisplayClusterConfigurationViewport;
@@ -205,7 +206,7 @@ public:
 		return PreviousFrameData;
 	}
 
-	virtual TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> GetOrCreateViewState(uint32 InContextNum) override;
+	virtual FSceneViewStateInterface* GetOrCreateViewStateInterface(uint32 InContextNum) override;
 
 	virtual const IDisplayClusterViewport_CustomPostProcessSettings& GetViewport_CustomPostProcessSettings() const override
 	{
@@ -470,8 +471,8 @@ public:
 	/** Sets viewport configuration data. */
 	void SetViewportConfigurationData(const UDisplayClusterConfigurationViewport* InConfigurationData);
 
-	/** Cleanup view states. */
-	void CleanupViewState();
+	/** Destroy all view states. Must be called on the game thread. */
+	void ReleaseViewStates();
 
 	/** Returns true once if this type of log message can be displayed for the first time.*/
 	bool CanShowLogMsgOnce(const EDisplayClusterViewportShowLogMsgOnce& InLogState) const
@@ -595,8 +596,10 @@ private:
 	/** Frame data snapshot from the previous frame; used for motion blur and temporal effects. */
 	FDisplayClusterViewportFrameData PreviousFrameData;
 
-	// View states (preview only)
-	TArray<TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>> ViewStates;
+	/**
+	 * The view state holds persistent scene rendering state.
+	 */
+	TArray<FSceneViewStateReference> ViewStates;
 
 	// The soft ptr to the configuration data of this viewport. Updated every frame.
 	TWeakObjectPtr<const UDisplayClusterConfigurationViewport> ConfigurationData;

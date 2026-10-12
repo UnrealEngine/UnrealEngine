@@ -10,7 +10,6 @@
 #include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "SceneViewExtension.h"
-#include "SceneViewStateReference.h"
 #include "SceneInterface.h"
 
 #include "Engine/Scene.h"
@@ -64,8 +63,7 @@ FSceneView* FDisplayClusterViewportPreview::CalcSceneView(FSceneViewFamilyContex
 		ViewInitOptions.SetViewRectangle(ViewRect);
 		ViewInitOptions.ViewFamily = &InOutViewFamily;
 
-		TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> ViewState = OwningViewport->GetOrCreateViewState(InContextNum);
-		ViewInitOptions.SceneViewStateInterface = ViewState.IsValid() ? ViewState->GetForWorld(InOutViewFamily.Scene ? InOutViewFamily.Scene->GetWorld() : nullptr) : nullptr;
+		ViewInitOptions.SceneViewStateInterface = OwningViewport->GetOrCreateViewStateInterface(InContextNum);
 
 		ViewInitOptions.ViewActor = ViewOwner;
 

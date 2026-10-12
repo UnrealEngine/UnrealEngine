@@ -124,8 +124,8 @@ public:
 	virtual void RenderFrame(FViewport* InViewport) override;
 
 private:
-	/** Called before garbage collection is run */
-	void OnPreGarbageCollect();
+	/** Called when a world is being cleaned up. */
+	void OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources);
 
 public:
 	virtual IDisplayClusterViewport* FindViewport(const FString& InViewportId) const override;
@@ -326,8 +326,6 @@ private:
 	// This is a flag to check in the destructor that Release() has been called before.
 	bool bReleaseFunctionCalledBeforeDestructor = false;
 
-#if WITH_EDITOR
-	/** The handle for FCoreUObjectDelegates::GetPreGarbageCollectDelegate */
-	FDelegateHandle PreGarbageCollectHandle;
-#endif
+	/** The handle for FWorldDelegates::OnWorldCleanup */
+	FDelegateHandle WorldCleanupHandle;
 };

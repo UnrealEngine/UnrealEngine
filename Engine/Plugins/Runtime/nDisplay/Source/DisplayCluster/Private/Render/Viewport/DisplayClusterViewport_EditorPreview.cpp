@@ -47,48 +47,60 @@ UDisplayClusterDisplayDeviceBaseComponent* FDisplayClusterViewport::GetDisplayDe
 	return nullptr;
 }
 
-void FDisplayClusterViewport::CleanupViewState()
+void FDisplayClusterViewport::ReleaseViewStates()
 {
 	check(IsInGameThread());
 
-	for (TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>& ViewState : ViewStates)
-	{
-		if (ViewState.IsValid())
-		{
-			ViewState->ClearObjectReferences();
-		}
-	}
+	ViewStates.Empty();
 }
 
-TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> FDisplayClusterViewport::GetOrCreateViewState(uint32 ViewIndex)
+FSceneViewStateInterface* FDisplayClusterViewport::GetOrCreateViewStateInterface(uint32 InViewIndex)
 {
 	check(IsInGameThread());
+
+	// ViewStates live only while the nDisplay scene is open: HandleEndScene() -> OnHandleEndScene() releases them.
+	// Do not create them outside an open scene, otherwise they would outlive the scene (and its world) until the next end scene.
+	// Nothing to release here: ending the scene already did it.
+	if (!Configuration->IsSceneOpened())
+	{
+		// No current world: the scene has ended or the world was destroyed.
+		// The ViewStates belong to that world and cannot be reused, so release them.
+		ReleaseViewStates();
+		
+		return nullptr;
+	}
 
 	if(!ShouldUseViewStates())
 	{
 		// Release ViewState resources if they are not used for rendering.
-		ViewStates.Empty();
+		ReleaseViewStates();
 
 		return nullptr;
+	}
+
+	// ViewStates are bound to the current UWorld from IDisplayClusterViewportConfiguration.
+	// FDisplayClusterDeviceBase::GetExternalViewState() rejects requests for any other world,
+	// so this never re-creates them for a foreign world.
+	// Not null: IsSceneOpened() above already requires a current world.
+	UWorld* CurrentWorld = Configuration->GetCurrentWorld();
+
+	// One ViewState per view of this viewport (e.g. 1 for mono, 2 for stereo).
+	// When the view layout changes, the existing ViewStates belong to different views, so reset all of them before resizing.
+	const int32 MaxViewIndex = FMath::Max(0, Configuration->GetRenderFrameSettings().GetViewPerViewportAmount());
+	if (ViewStates.Num() != MaxViewIndex)
+	{
+		ReleaseViewStates();
+		ViewStates.SetNum(MaxViewIndex);
 	}
 
 	// Do not create or access ViewState for ViewIndex outside the configured range.
-	const uint32 MaxViewIndex = FMath::Max(0, Configuration->GetRenderFrameSettings().GetViewPerViewportAmount());
-	if (ViewIndex >= MaxViewIndex)
+	// Out-of-range requests are rejected rather than clamped, so two views never share one ViewState.
+	const int32 ViewIndex = static_cast<int32>(InViewIndex);
+	if (ViewStates.IsValidIndex(ViewIndex))
 	{
-		return nullptr;
+		return ViewStates[ViewIndex].GetForWorld(CurrentWorld);
 	}
 
-	int32 RequiredAmount = (int32)ViewIndex - ViewStates.Num() + 1;
-	if (RequiredAmount > 0)
-	{
-		ViewStates.AddDefaulted(RequiredAmount);
-	}
-
-	if (!ViewStates[ViewIndex].IsValid())
-	{
-		ViewStates[ViewIndex] = MakeShared<FSceneViewStateReference>();
-	}
-
-	return ViewStates[ViewIndex];
+	// ViewIndex is outside the configured range.
+	return nullptr;
 }

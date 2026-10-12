@@ -954,6 +954,18 @@ void UDisplayClusterPreviewShareComponent::PostLoad()
 #endif // WITH_EDITOR
 }
 
+void UDisplayClusterPreviewShareComponent::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	UDisplayClusterPreviewShareComponent* This = CastChecked<UDisplayClusterPreviewShareComponent>(InThis);
+	if (This->CustomViewportManager.IsValid())
+	{
+		// The custom viewport manager is not owned by a RootActor, so its view state references must be reported here.
+		This->CustomViewportManager->AddReferencedObjects(Collector);
+	}
+
+	Super::AddReferencedObjects(InThis, Collector);
+}
+
 void UDisplayClusterPreviewShareComponent::SetMode(EDisplayClusterPreviewShareMode NewMode)
 {
 	// Nothing to do if the mode is unchanged.

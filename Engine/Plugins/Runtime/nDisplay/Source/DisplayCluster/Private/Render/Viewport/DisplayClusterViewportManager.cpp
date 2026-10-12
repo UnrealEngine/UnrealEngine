@@ -43,6 +43,7 @@
 #include "Misc/DisplayClusterLog.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/Console.h"
+#include "Engine/World.h"
 
 int32 GDisplayClusterLightcardsAllowNanite = 0;
 static FAutoConsoleVariableRef CVarDisplayClusterLightcardsAllowNanite(
@@ -570,16 +571,18 @@ void FDisplayClusterViewportManager::UpdateCurrentRenderFrameViewports() const
 
 void FDisplayClusterViewportManager::RegisterCallbacks()
 {
-#if WITH_EDITOR
-	PreGarbageCollectHandle = FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddRaw(this, &FDisplayClusterViewportManager::OnPreGarbageCollect);
-#endif
+	UnregisterCallbacks();
+
+	WorldCleanupHandle = FWorldDelegates::OnWorldCleanup.AddRaw(this, &FDisplayClusterViewportManager::OnWorldCleanup);
 }
 
 void FDisplayClusterViewportManager::UnregisterCallbacks()
 {
-#if WITH_EDITOR
-	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(PreGarbageCollectHandle);
-#endif
+	if(WorldCleanupHandle.IsValid())
+	{
+		FWorldDelegates::OnWorldCleanup.Remove(WorldCleanupHandle);
+		WorldCleanupHandle.Reset();
+	}
 }
 
 int32 FDisplayClusterViewportManager::GetViewportStereoViewIndexBase(const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& InViewport) const
@@ -1219,14 +1222,28 @@ FSceneView* FDisplayClusterViewportManager::CalcSceneView(ULocalPlayer* LocalPla
 	return View;
 }
 
-void FDisplayClusterViewportManager::OnPreGarbageCollect()
+void FDisplayClusterViewportManager::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources)
 {
-	// The view state can reference materials from the world being cleaned up. (Example post process materials)
-	for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt : ImplGetEntireClusterViewports())
+	// Nothing to clean up if the nDisplay scene is not open: the last HandleEndScene() already released the ViewStates
+	// and reset the current world. This also keeps HandleEndScene() from running twice, or for a scene that never started.
+	if (!Configuration->IsSceneOpened())
 	{
-		if (ViewportIt.IsValid())
-		{
-			ViewportIt->CleanupViewState();
-		}
+		return;
 	}
+
+	// nDisplay owns the UWorld used for rendering: it is set once per frame by IDisplayClusterViewportConfiguration::UpdateConfigurationForClusterNode()
+	// and stored as the current world. All viewport ViewStates are allocated for that world only
+	// (FDisplayClusterViewport::GetOrCreateViewStateInterface() calls FSceneViewStateReference::GetForWorld(GetCurrentWorld())).
+	// The cleanup of any other world cannot affect them, so ignore it.
+	// The current world is never null here, because IsSceneOpened() above also requires it.
+	// This relies on SetCurrentWorldImpl() ending the scene (releasing the ViewStates) before the current world changes.
+	if (Configuration->GetCurrentWorld() != InWorld)
+	{
+		return;
+	}
+
+	// The current world is being torn down. The ViewStates can reference objects from it (e.g. post process MIDs).
+	// Ending the scene releases the ViewStates and resets the current world, so nDisplay keeps nothing from this world alive
+	// and cannot re-create ViewStates for it. The next configuration update sets a world and restarts the scene.
+	HandleEndScene();
 }

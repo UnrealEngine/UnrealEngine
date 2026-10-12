@@ -25,7 +25,6 @@
 
 #include "RHIStaticStates.h"
 #include "RenderGraphUtils.h"
-#include "SceneViewStateReference.h"
 #include "Slate/SceneViewport.h"
 #include "Slate/SlateViewportProvider.h"
 #include "Framework/Application/SlateApplication.h"
@@ -312,22 +311,72 @@ bool FDisplayClusterDeviceBase::HasExternalViewState(const int32 StereoViewIndex
 FSceneViewStateInterface* FDisplayClusterDeviceBase::GetExternalViewState(const int32 StereoViewIndex, UWorld* InWorld)
 {
 	check(IsInGameThread());
+
+	// Callers must check HasExternalViewState() first (ULocalPlayer::CalcSceneView() does).
 	check(FDisplayClusterViewportStereoscopicPass::IsValidStereoViewIndex(StereoViewIndex));
 
-	FDisplayClusterViewportManager* ViewportManager = GetViewportManager();
-	if (ViewportManager && ViewportManager->GetConfiguration().IsSceneOpened())
-	{
-		uint32 ViewportContextNum = 0;
-		if (FDisplayClusterViewport* ViewportPtr = ViewportManager->ImplFindViewport(StereoViewIndex, &ViewportContextNum))
-		{
-			TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> ViewState = ViewportPtr->GetOrCreateViewState(ViewportContextNum);
-			return ViewState.IsValid() ? ViewState->GetForWorld(InWorld) : nullptr;
-		}
+	// Rendering pipeline that drives this function, all inside UDisplayClusterViewportClient::Draw():
+	//   1. IDisplayClusterRenderDevice::BeginNewFrame(InViewport, MyWorld), where MyWorld is the viewport client's world.
+	//      It calls IDisplayClusterViewportConfiguration::UpdateConfigurationForClusterNode(InWorld), which stores it as the current world
+	//      and opens the scene.
+	//   2. IDisplayClusterRenderDevice::InitializeNewFrame() makes the viewport manager available to this device.
+	//   3. IDisplayClusterViewportManager::CalcSceneView() -> ULocalPlayer::CalcSceneView() calls this function
+	//      with ULocalPlayer::GetWorld(). That returns the viewport client's world, the same MyWorld from step 1.
+	//   4. IDisplayClusterRenderDevice::FinalizeNewFrame() releases the viewport manager again.
 
-		UE_LOGF(LogDisplayClusterRender, Warning, "Viewport StereoViewIndex='%i' not found", StereoViewIndex);
+	// No viewport manager: called outside the InitializeNewFrame()/FinalizeNewFrame() window, so there is no nDisplay frame to serve.
+	FDisplayClusterViewportManager* ViewportManager = GetViewportManager();
+	if (!ViewportManager)
+	{
+		return nullptr;
 	}
 
-	return nullptr;
+	// Defensive: step 1 opens the scene, so inside the frame window this is expected to pass.
+	if (!ViewportManager->GetConfiguration().IsSceneOpened())
+	{
+		return nullptr;
+	}
+
+	// Map StereoViewIndex to its viewport and context. Returns nullptr only if no viewport in the current render frame owns this StereoViewIndex.
+	uint32 ViewportContextNum = 0;
+	FDisplayClusterViewport* ViewportPtr = ViewportManager->ImplFindViewport(StereoViewIndex, &ViewportContextNum);
+	if (ViewportPtr == nullptr)
+	{
+		UE_LOGF(LogDisplayClusterRender, Warning,
+			"GetExternalViewState: No nDisplay viewport owns StereoViewIndex=%d in the current render frame (world '%ls'). "
+			"This view will render without a ViewState (no temporal history).",
+			StereoViewIndex, *GetNameSafe(InWorld));
+
+		return nullptr;
+	}
+
+	// nDisplay owns the UWorld used for rendering, so InWorld is expected to always equal the configured world (steps 1 and 3).
+	// The ViewState is allocated by FSceneViewStateReference::GetForWorld(GetCurrentWorld()), and GetForWorld() destroys and
+	// re-creates the state whenever the world changes. Serving a different InWorld would either hand out a ViewState that
+	// belongs to another world (wrong shader platform, temporal history from another scene) or reset its history.
+	UWorld* CurrentWorld = ViewportManager->GetConfiguration().GetCurrentWorld();
+	if (CurrentWorld && CurrentWorld != InWorld)
+	{
+		// Incorrect rendering pipeline: inside the frame window, a caller other than step 3 is rendering an nDisplay StereoViewIndex
+		// for another world (HasExternalViewState() only checks the index range). Return nullptr so that world never shares
+		// nDisplay ViewStates; the view then renders without a ViewState (no temporal history).
+		if (ViewportPtr->CanShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::GetExternalViewState_ForeignWorld))
+		{
+			UE_LOGF(LogDisplayClusterRender, Warning,
+				"GetExternalViewState: Viewport '%ls' (context %u, StereoViewIndex=%d) requested for world '%ls', but nDisplay is configured to render world '%ls'. "
+				"The caller is outside the nDisplay rendering pipeline; this view will render without a ViewState (no temporal history).",
+				*ViewportPtr->GetId(), ViewportContextNum, StereoViewIndex, *GetNameSafe(InWorld), *GetNameSafe(CurrentWorld));
+		}
+
+		return nullptr;
+	}
+
+	// The worlds match: re-arm the foreign-world warning so a later mismatch is reported again.
+	ViewportPtr->ResetShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::GetExternalViewState_ForeignWorld);
+
+	// The viewport owns one ViewState per context. It may still return nullptr
+	// (ViewStates disabled for this viewport, or the context is outside the configured view range).
+	return ViewportPtr->GetOrCreateViewStateInterface(ViewportContextNum);
 }
 
 bool FDisplayClusterDeviceBase::BeginNewFrame(FViewport* InViewport, UWorld* InWorld, FDisplayClusterRenderFrame& OutRenderFrame)
