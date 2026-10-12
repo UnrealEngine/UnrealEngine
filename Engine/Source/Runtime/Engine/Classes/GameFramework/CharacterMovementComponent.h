@@ -2455,6 +2455,9 @@ protected:
 	 */
 	ENGINE_API virtual bool ServerExceedsAllowablePositionError(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& ClientWorldLocation, const FVector& RelativeClientLocation, FMovementBaseInterfaceData* ClientMovementBaseInterfaceData, FName ClientBaseBoneName, uint8 ClientMovementMode);
 
+	/** Returns true if the pending client adjustment should be dropped instead of sent. */
+	ENGINE_API virtual bool ShouldIgnoreRecordedClientAdjustment(const FNetworkPredictionData_Server_Character& ServerData) const;
+
 	UE_DEPRECATED(5.8, "Movement functions using UPrimitiveComponents have been deprecated. Use functions using the FMovementBaseInterfaceData struct instead.")
 	ENGINE_API virtual bool ServerShouldUseAuthoritativePosition(float ClientTimeStamp, float DeltaTime, const FVector& Accel, const FVector& ClientWorldLocation, const FVector& RelativeClientLocation, UPrimitiveComponent* ClientMovementBase, FName ClientBaseBoneName, uint8 ClientMovementMode);
 

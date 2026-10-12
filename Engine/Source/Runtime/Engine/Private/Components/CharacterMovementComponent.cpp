@@ -11071,6 +11071,25 @@ FRootMotionSourceGroup* FCharacterMoveResponseDataContainer::GetRootMotionSource
 }
 
 
+bool UCharacterMovementComponent::ShouldIgnoreRecordedClientAdjustment(const FNetworkPredictionData_Server_Character& ServerData) const
+{
+	const float CurrentTime = GetWorld()->GetTimeSeconds();
+	if (ServerData.PendingAdjustment.bAckGoodMove)
+	{
+		return CurrentTime - ServerLastClientGoodMoveAckTime <= NetworkMinTimeBetweenClientAckGoodMoves;
+	}
+
+	// We won't be back in here until the next client move and potential correction is received, so use the correct time now.
+	// Protect against bad data by taking appropriate min/max of editable values.
+	const float AdjustmentTimeThreshold = bNetworkLargeClientCorrection ?
+		FMath::Min(NetworkMinTimeBetweenClientAdjustmentsLargeCorrection, NetworkMinTimeBetweenClientAdjustments) :
+		FMath::Max(NetworkMinTimeBetweenClientAdjustmentsLargeCorrection, NetworkMinTimeBetweenClientAdjustments);
+
+	// Check if correction is throttled based on time limit between updates.
+	return CurrentTime - ServerLastClientAdjustmentTime <= AdjustmentTimeThreshold;
+}
+
+
 void UCharacterMovementComponent::SendClientAdjustment()
 {
 	if (!HasValidData())
@@ -11087,10 +11106,12 @@ void UCharacterMovementComponent::SendClientAdjustment()
 	}
 
 	const float CurrentTime = GetWorld()->GetTimeSeconds();
+	const bool bShouldSendClientAdjustment = !ShouldIgnoreRecordedClientAdjustment(*ServerData);
+
 	if (ServerData->PendingAdjustment.bAckGoodMove)
 	{
 		// just notify client this move was received
-		if (CurrentTime - ServerLastClientGoodMoveAckTime > NetworkMinTimeBetweenClientAckGoodMoves)
+		if (bShouldSendClientAdjustment)
 		{
 			ServerLastClientGoodMoveAckTime = CurrentTime;
 			if (ShouldUsePackedMovementRPCs())
@@ -11105,14 +11126,8 @@ void UCharacterMovementComponent::SendClientAdjustment()
 	}
 	else
 	{
-		// We won't be back in here until the next client move and potential correction is received, so use the correct time now.
-		// Protect against bad data by taking appropriate min/max of editable values.
-		const float AdjustmentTimeThreshold = bNetworkLargeClientCorrection ?
-			FMath::Min(NetworkMinTimeBetweenClientAdjustmentsLargeCorrection, NetworkMinTimeBetweenClientAdjustments) :
-			FMath::Max(NetworkMinTimeBetweenClientAdjustmentsLargeCorrection, NetworkMinTimeBetweenClientAdjustments);
-
 		// Check if correction is throttled based on time limit between updates.
-		if (CurrentTime - ServerLastClientAdjustmentTime > AdjustmentTimeThreshold)
+		if (bShouldSendClientAdjustment)
 		{
 			ServerLastClientAdjustmentTime = CurrentTime;
 
