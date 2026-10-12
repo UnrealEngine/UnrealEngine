@@ -185,6 +185,12 @@ public:
 	FString GPUTarget;
 
 	/**
+	The Mali GPU core to compile for, as listed by "malioc --list", e.g. Mali-G57. Leave empty to use the compiler's newest core.
+	*/
+	UPROPERTY(config, EditAnywhere, Category = "Offline Shader Compilers", meta = (DisplayName = "Mali GPU Target", EditCondition = "OfflineCompiler == EOfflineShaderCompiler::Mali"))
+	FString MaliGPUTarget;
+
+	/**
 	Whether to save offline compiler stats files to Engine\Shaders
 	*/
 	UPROPERTY(config, EditAnywhere, Category = "Offline Shader Compilers", meta = (DisplayName = "Save Compiler Stats Files", EditCondition = "OfflineCompiler == EOfflineShaderCompiler::Adreno"))

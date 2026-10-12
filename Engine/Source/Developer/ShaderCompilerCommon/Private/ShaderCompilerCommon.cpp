@@ -17,7 +17,10 @@
 #include "ShaderPreprocessTypes.h"
 #include "ShaderMinifier.h"
 #include "Algo/Sort.h"
+#include "Dom/JsonObject.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, ShaderCompilerCommon);
 
@@ -1934,6 +1937,233 @@ void CompileShaderOffline(const FShaderCompilerInput& Input,
 	IFileManager::Get().Delete(*ShaderSourceFile, true, true);
 }
 
+/** Adds the statistics of one variant of a shader from a Mali Offline Compiler JSON report. */
+static void OfflineCompiler_AddMaliVariantStats(FShaderCompilerOutput& ShaderOutput, const FJsonObject& Variant, const TMap<FString, FString>& PipelineDisplayNames)
+{
+	// Vertex shaders on older GPUs are split into "Position" and "Varying" variants, everything else has a single "Main" variant
+	FString VariantName;
+	Variant.TryGetStringField(TEXT("name"), VariantName);
+	const FString StatSuffix = (VariantName.IsEmpty() || VariantName == TEXT("Main")) ? FString() : FString::Printf(TEXT(" (%s)"), *VariantName);
+
+	auto AddStat = [&ShaderOutput, &StatSuffix](const TCHAR* StatName, auto Value)
+	{
+		ShaderOutput.AddStatistic(*FString::Printf(TEXT("%s%s"), StatName, *StatSuffix), Value);
+	};
+	auto GetDisplayName = [&PipelineDisplayNames](const FString& Pipeline)
+	{
+		const FString* DisplayName = PipelineDisplayNames.Find(Pipeline);
+		return DisplayName ? *DisplayName : Pipeline;
+	};
+
+	const TSharedPtr<FJsonObject>* Performance = nullptr;
+	TArray<FString> Pipelines;
+	if (Variant.TryGetObjectField(TEXT("performance"), Performance) && (*Performance)->TryGetStringArrayField(TEXT("pipelines"), Pipelines))
+	{
+		// Gets the cycles per pipeline for a path through the shader, and the pipelines bounding that path. Cycles malioc can't compute are
+		// null in its report and left unset here, e.g. the whole longest path of a shader with a loop whose count comes from a uniform
+		auto GetPath = [&Performance, &Pipelines](const TCHAR* PathName, TArray<TOptional<double>>& OutCycles, TArray<FString>& OutBoundPipelines)
+		{
+			const TSharedPtr<FJsonObject>* Path = nullptr;
+			const TArray<TSharedPtr<FJsonValue>>* CycleValues = nullptr;
+			if (!(*Performance)->TryGetObjectField(PathName, Path) || !(*Path)->TryGetArrayField(TEXT("cycle_count"), CycleValues) || CycleValues->Num() != Pipelines.Num())
+			{
+				return false;
+			}
+
+			for (const TSharedPtr<FJsonValue>& CycleValue : *CycleValues)
+			{
+				double Cycles = 0.0;
+				OutCycles.Add(CycleValue->TryGetNumber(Cycles) ? TOptional<double>(Cycles) : TOptional<double>());
+			}
+
+			const TArray<TSharedPtr<FJsonValue>>* BoundValues = nullptr;
+			if ((*Path)->TryGetArrayField(TEXT("bound_pipelines"), BoundValues))
+			{
+				for (const TSharedPtr<FJsonValue>& BoundValue : *BoundValues)
+				{
+					FString BoundPipeline;
+					if (BoundValue->TryGetString(BoundPipeline))
+					{
+						OutBoundPipelines.Add(BoundPipeline);
+					}
+				}
+			}
+			return true;
+		};
+
+		// Like malioc's text report, show cycles it couldn't compute as "N/A" rather than a misleading 0
+		auto FormatCycles = [](const TOptional<double>& Cycles)
+		{
+			return Cycles.IsSet() ? FString::Printf(TEXT("%.2f"), Cycles.GetValue()) : FString(TEXT("N/A"));
+		};
+
+		// The cost of a path is the cycle count of the pipeline bounding it
+		auto GetBoundCycles = [&Pipelines](const TArray<TOptional<double>>& Cycles, const TArray<FString>& BoundPipelines)
+		{
+			TOptional<double> BoundCycles;
+			for (const FString& BoundPipeline : BoundPipelines)
+			{
+				const int32 PipelineIndex = Pipelines.Find(BoundPipeline);
+				if (Cycles.IsValidIndex(PipelineIndex) && Cycles[PipelineIndex].IsSet())
+				{
+					BoundCycles = FMath::Max(BoundCycles.Get(0.0), Cycles[PipelineIndex].GetValue());
+				}
+			}
+			return BoundCycles;
+		};
+
+		TArray<TOptional<double>> LongestCycles;
+		TArray<FString> LongestBoundPipelines;
+		if (GetPath(TEXT("longest_path_cycles"), LongestCycles, LongestBoundPipelines))
+		{
+			TArray<FString> BoundDisplayNames;
+			for (const FString& BoundPipeline : LongestBoundPipelines)
+			{
+				BoundDisplayNames.Add(GetDisplayName(BoundPipeline));
+			}
+			AddStat(TEXT("Bound"), BoundDisplayNames.Num() > 0 ? FString::Join(BoundDisplayNames, TEXT(", ")) : FString(TEXT("N/A")));
+			AddStat(TEXT("Longest Path Cycles"), FormatCycles(GetBoundCycles(LongestCycles, LongestBoundPipelines)));
+
+			// One stat per pipeline (e.g. "Longest Path Load/Store Cycles"); like malioc's default text report, leave out the arithmetic
+			// sub-pipelines (FMA, CVT, SFU) and only show their total
+			for (int32 PipelineIndex = 0; PipelineIndex < Pipelines.Num(); ++PipelineIndex)
+			{
+				if (!Pipelines[PipelineIndex].StartsWith(TEXT("arith_")) || Pipelines[PipelineIndex] == TEXT("arith_total"))
+				{
+					const FString StatName = FString::Printf(TEXT("Longest Path %s Cycles"), *GetDisplayName(Pipelines[PipelineIndex]));
+					AddStat(*StatName, FormatCycles(LongestCycles[PipelineIndex]));
+				}
+			}
+		}
+
+		TArray<TOptional<double>> ShortestCycles;
+		TArray<FString> ShortestBoundPipelines;
+		if (GetPath(TEXT("shortest_path_cycles"), ShortestCycles, ShortestBoundPipelines))
+		{
+			AddStat(TEXT("Shortest Path Cycles"), FormatCycles(GetBoundCycles(ShortestCycles, ShortestBoundPipelines)));
+		}
+	}
+
+	const TArray<TSharedPtr<FJsonValue>>* Properties = nullptr;
+	if (Variant.TryGetArrayField(TEXT("properties"), Properties))
+	{
+		TMap<FString, TSharedPtr<FJsonValue>> PropertyValues;
+		for (const TSharedPtr<FJsonValue>& PropertyValue : *Properties)
+		{
+			const TSharedPtr<FJsonObject>* Property = nullptr;
+			FString PropertyName;
+			if (PropertyValue->TryGetObject(Property) && (*Property)->TryGetStringField(TEXT("name"), PropertyName))
+			{
+				PropertyValues.Add(PropertyName, (*Property)->TryGetField(TEXT("value")));
+			}
+		}
+
+		// Negative values mean the property doesn't apply to this shader
+		auto AddIntProperty = [&PropertyValues, &AddStat](const TCHAR* PropertyName, const TCHAR* StatName)
+		{
+			const TSharedPtr<FJsonValue>* Value = PropertyValues.Find(PropertyName);
+			double Number = 0.0;
+			if (Value && Value->IsValid() && (*Value)->TryGetNumber(Number) && Number >= 0.0)
+			{
+				AddStat(StatName, (int32)Number);
+			}
+		};
+
+		AddIntProperty(TEXT("work_registers_used"), TEXT("Work Registers"));
+		AddIntProperty(TEXT("thread_occupancy"), TEXT("Thread Occupancy %"));
+		AddIntProperty(TEXT("uniform_registers_used"), TEXT("Uniform Registers"));
+
+		const TSharedPtr<FJsonValue>* StackSpillingValue = PropertyValues.Find(TEXT("has_stack_spilling"));
+		bool bStackSpilling = false;
+		if (StackSpillingValue && StackSpillingValue->IsValid() && (*StackSpillingValue)->TryGetBool(bStackSpilling))
+		{
+			AddStat(TEXT("Stack Spilling"), bStackSpilling);
+		}
+
+		AddIntProperty(TEXT("fp16_arithmetic"), TEXT("16-bit Arithmetic %"));
+	}
+}
+
+/** Parses the JSON report of the Mali Offline Compiler (malioc --format json) into errors or shader statistics. */
+static void OfflineCompiler_ParseMaliReport(const FString& StdOut, const FString& StdErr, int32 ReturnCode, const FString& CommandLine, FShaderCompilerOutput& ShaderOutput)
+{
+	// The shader itself already compiled (malioc only runs after a successful compile, purely to gather statistics), so the backend's result
+	// leads: report malioc failures as a statistic rather than failing the shader, which would also hide its other statistics.
+	// (The Vulkan backend overwrites bSucceeded after the offline compile anyway, which used to drop such failures silently.)
+	auto AddError = [&ShaderOutput](const FString& Message)
+	{
+		ShaderOutput.AddStatistic(TEXT("Mali Error"), Message);
+	};
+
+	TSharedPtr<FJsonObject> Report;
+	const TArray<TSharedPtr<FJsonValue>>* Shaders = nullptr;
+	const TSharedPtr<FJsonObject>* Shader = nullptr;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(StdOut), Report) || !Report.IsValid()
+		|| !Report->TryGetArrayField(TEXT("shaders"), Shaders) || Shaders->IsEmpty() || !(*Shaders)[0]->TryGetObject(Shader))
+	{
+		// Invalid arguments (e.g. an unknown GPU core) aren't reported as JSON but as plain text on stderr; always include the exit code and
+		// command line, so failures without any output (e.g. a crash) are actionable too
+		FString Message = FString::Printf(TEXT("No valid report (exit code %d)\nCommand line: %s"), ReturnCode, *CommandLine);
+		if (!StdErr.IsEmpty())
+		{
+			Message += TEXT("\n") + StdErr;
+		}
+		if (!StdOut.IsEmpty())
+		{
+			Message += TEXT("\n") + StdOut;
+		}
+		AddError(Message);
+		return;
+	}
+
+	// Shaders that fail to compile are reported in the JSON
+	TArray<FString> Errors;
+	if ((*Shader)->TryGetStringArrayField(TEXT("errors"), Errors) && Errors.Num() > 0)
+	{
+		AddError(FString::Join(Errors, TEXT("\n")));
+		return;
+	}
+
+	TMap<FString, FString> PipelineDisplayNames;
+	const TSharedPtr<FJsonObject>* Hardware = nullptr;
+	if ((*Shader)->TryGetObjectField(TEXT("hardware"), Hardware))
+	{
+		FString Core;
+		if ((*Hardware)->TryGetStringField(TEXT("core"), Core))
+		{
+			ShaderOutput.AddStatistic(TEXT("Mali Core"), Core);
+		}
+
+		const TArray<TSharedPtr<FJsonValue>>* Pipelines = nullptr;
+		if ((*Hardware)->TryGetArrayField(TEXT("pipelines"), Pipelines))
+		{
+			for (const TSharedPtr<FJsonValue>& PipelineValue : *Pipelines)
+			{
+				const TSharedPtr<FJsonObject>* Pipeline = nullptr;
+				FString PipelineName;
+				FString DisplayName;
+				if (PipelineValue->TryGetObject(Pipeline) && (*Pipeline)->TryGetStringField(TEXT("name"), PipelineName) && (*Pipeline)->TryGetStringField(TEXT("display_name"), DisplayName))
+				{
+					PipelineDisplayNames.Add(PipelineName, DisplayName);
+				}
+			}
+		}
+	}
+
+	const TArray<TSharedPtr<FJsonValue>>* Variants = nullptr;
+	if ((*Shader)->TryGetArrayField(TEXT("variants"), Variants))
+	{
+		for (const TSharedPtr<FJsonValue>& VariantValue : *Variants)
+		{
+			const TSharedPtr<FJsonObject>* Variant = nullptr;
+			if (VariantValue->TryGetObject(Variant))
+			{
+				OfflineCompiler_AddMaliVariantStats(ShaderOutput, **Variant, PipelineDisplayNames);
+			}
+		}
+	}
+}
+
 void CompileShaderOffline_Mali(const FShaderCompilerInput& Input,
 	FShaderCompilerOutput& ShaderOutput,
 	const ANSICHAR* ShaderSource,
@@ -1941,41 +2171,63 @@ void CompileShaderOffline_Mali(const FShaderCompilerInput& Input,
 	bool bVulkanSpirV,
 	const ANSICHAR* VulkanSpirVEntryPoint)
 {
-	static FOfflineShaderCompilerOptions Options;
+	const EShaderFrequency Frequency = (EShaderFrequency)Input.Target.Frequency;
 
-	if (bVulkanSpirV)
+	const TCHAR* StageOption = nullptr;
+	const TCHAR* GLSLExt = nullptr;
+	switch (Frequency)
 	{
-		Options.CommonOptions = TEXT(" --vulkan --spirv");
-	}
-	else
-	{
-		Options.CommonOptions = TEXT(" --opengles");
-	}
-
-	if (Options.SpirVExt.IsEmpty())
-	{
-		Options.SpirVExt = TEXT(".spv");
-		Options.DefaultGLSLExt = TEXT(".shd");
-		Options.FrequencyGLSLExts.Emplace(SF_Vertex, TEXT(".vert"));
-		Options.FrequencyGLSLExts.Emplace(SF_Pixel, TEXT(".frag"));
-		Options.FrequencyGLSLExts.Emplace(SF_Geometry, TEXT(".geom"));
-		Options.FrequencyGLSLExts.Emplace(SF_Compute, TEXT(".comp"));
-
-		Options.FrequencyOptions.Emplace(SF_Vertex, FString(" --vertex"));
-		Options.FrequencyOptions.Emplace(SF_Pixel, FString(" --fragment"));
-		Options.FrequencyOptions.Emplace(SF_Geometry, FString(" --geometry"));
-		Options.FrequencyOptions.Emplace(SF_Compute, FString(" --compute"));
-
-		Options.FrequencyEntryPoints.Emplace(SF_Vertex, TEXT(" -n"));
-		Options.FrequencyEntryPoints.Emplace(SF_Pixel, TEXT(" -n"));
-		Options.FrequencyEntryPoints.Emplace(SF_Geometry, TEXT(" -n"));
-		Options.FrequencyEntryPoints.Emplace(SF_Compute, TEXT(" -n"));
-
-		Options.NumInstructionNames.Add("Instructions Emitted:");
-		Options.NumInstructionNames.Add("Total instruction cycles:");
+	case SF_Vertex:		StageOption = TEXT("--vertex");		GLSLExt = TEXT(".vert"); break;
+	case SF_Pixel:		StageOption = TEXT("--fragment");	GLSLExt = TEXT(".frag"); break;
+	case SF_Geometry:	StageOption = TEXT("--geometry");	GLSLExt = TEXT(".geom"); break;
+	case SF_Compute:	StageOption = TEXT("--compute");	GLSLExt = TEXT(".comp"); break;
+	default:			return;
 	}
 
-	CompileShaderOffline(Input, ShaderOutput, ShaderSource, SourceSize, bVulkanSpirV, Options, VulkanSpirVEntryPoint);
+	if (bVulkanSpirV && !VulkanSpirVEntryPoint)
+	{
+		return;
+	}
+
+	// add process and thread ids to the file name to avoid collision between workers
+	const FString ShaderSourceFile = FPaths::ConvertRelativePathToFull(FPlatformProcess::UserTempDir()) / FString::Printf(TEXT("MaliOfflineCompiler-%s-%u-%u%s"),
+		*FOfflineShaderCompilerOptions::GetFrequenceName(Frequency), FPlatformProcess::GetCurrentProcessId(), FPlatformTLS::GetCurrentThreadId(), bVulkanSpirV ? TEXT(".spv") : GLSLExt);
+
+	FArchive* Ar = IFileManager::Get().CreateFileWriter(*ShaderSourceFile, FILEWRITE_EvenIfReadOnly);
+	if (Ar == nullptr)
+	{
+		return;
+	}
+	Ar->Serialize((void*)ShaderSource, SourceSize);
+	delete Ar;
+
+	FString CompilerCommand = bVulkanSpirV
+		? FString::Printf(TEXT("--vulkan --spirv %s -n %s"), StageOption, ANSI_TO_TCHAR(VulkanSpirVEntryPoint))
+		: FString::Printf(TEXT("--opengles %s"), StageOption);
+
+	// Without a GPU target malioc picks its newest Mali core; names are as listed by "malioc --list", e.g. "Mali-G57"
+	if (!Input.ExtraSettings.GPUTarget.IsEmpty())
+	{
+		CompilerCommand += FString::Printf(TEXT(" -c \"%s\""), *Input.ExtraSettings.GPUTarget);
+	}
+	CompilerCommand += FString::Printf(TEXT(" --format json \"%s\""), *ShaderSourceFile);
+
+	// Older versions of the Mali compiler need to be started in the executable folder to find their external tools
+	const FString& CompilerPath = Input.ExtraSettings.OfflineCompilerPath;
+	FString StdOut;
+	FString StdErr;
+	int32 ReturnCode = 0;
+	const bool bLaunched = FPlatformProcess::ExecProcess(*CompilerPath, *CompilerCommand, &ReturnCode, &StdOut, &StdErr, *FPaths::GetPath(CompilerPath));
+
+	IFileManager::Get().Delete(*ShaderSourceFile, false, true);
+
+	if (!bLaunched)
+	{
+		ShaderOutput.AddStatistic(TEXT("Mali Error"), FString::Printf(TEXT("Failed to launch %s"), *CompilerPath));
+		return;
+	}
+
+	OfflineCompiler_ParseMaliReport(StdOut, StdErr, ReturnCode, FString::Printf(TEXT("\"%s\" %s"), *CompilerPath, *CompilerCommand), ShaderOutput);
 }
 
 void CompileShaderOffline_Adreno(const FShaderCompilerInput& Input,

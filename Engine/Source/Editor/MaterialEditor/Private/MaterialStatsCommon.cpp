@@ -156,7 +156,10 @@ void FMaterialStatsUtils::GetPlatformOfflineCompilerSettings(const EShaderPlatfo
 		{
 			SCSettings.OfflineCompiler = GetSCType(GetDefault<UMaterialEditorSettings>()->OfflineCompiler);
 			SCSettings.OfflineCompilerPath = FPaths::ConvertRelativePathToFull(GetDefault<UMaterialEditorSettings>()->OfflineCompilerPath.FilePath);
-			SCSettings.GPUTarget = GetDefault<UMaterialEditorSettings>()->GPUTarget;
+			// Each compiler has its own GPU target setting, as their target names don't overlap
+			SCSettings.GPUTarget = GetDefault<UMaterialEditorSettings>()->OfflineCompiler == EOfflineShaderCompiler::Mali
+				? GetDefault<UMaterialEditorSettings>()->MaliGPUTarget
+				: GetDefault<UMaterialEditorSettings>()->GPUTarget;
 			SCSettings.bDumpAll = GetDefault<UMaterialEditorSettings>()->bDumpAll;
 			SCSettings.bSaveCompilerStatsFiles = GetDefault<UMaterialEditorSettings>()->bSaveCompilerStatsFiles;
 			static const auto CVarMobileMultiView = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("vr.MobileMultiView"));

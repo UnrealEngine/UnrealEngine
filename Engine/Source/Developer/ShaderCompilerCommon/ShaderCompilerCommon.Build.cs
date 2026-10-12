@@ -13,6 +13,7 @@ public class ShaderCompilerCommon : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
+				"Json",
 				"RenderCore",
 				"ShaderPreprocessor",
 			}
