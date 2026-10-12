@@ -85,6 +85,7 @@ namespace VerseFN
         inline bool AnalyzeSkipsFromForLoops(const uint32_t CurrentVersion)                { return CurrentVersion >= 4240; }
         inline bool AssetModulesDefaultToProjectScope(const uint32_t CurrentVersion)       { return CurrentVersion >= 4300; }
         inline bool CapNonClassPersistentVars(const uint32_t CurrentVersion) { return CurrentVersion >= 4300; }
+        inline bool EnableMaterialRedirectorAliases(const uint32_t CurrentVersion) { return CurrentVersion >= 4300; }
         inline bool FirstIsAlwaysFallible(const uint32_t CurrentVersion) { return CurrentVersion >= 4400; }
     }
 }

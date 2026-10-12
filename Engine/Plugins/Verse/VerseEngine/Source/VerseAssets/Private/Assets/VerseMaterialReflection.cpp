@@ -20,6 +20,7 @@
 #include "Templates/Function.h"
 #include "Templates/TypeHash.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
+#include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "ULangUEUtils.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealType.h"
@@ -150,6 +151,7 @@ namespace MaterialReflection
 	FMaterialInstancedReflection::FMaterialInstancedReflection(const FString& AssetTypeName)
 		: IPropertyReflection::InstancedReflection(AssetTypeName)
 	{
+		RedirectorType = ERedirectorType::ClassAlias;
 		bCanReflectWithoutSceneGraph = true;
 		bPreloadAsset = true;
 	}
@@ -758,6 +760,17 @@ namespace MaterialReflection
 	Verse::AssetReflection::EMakeAssetType FMaterialInstancedReflection::GetDefaultMakeAssetType(bool bIsSceneGraphEnabled) const
 	{
 		return bIsSceneGraphEnabled ? IPropertyReflection::InstancedReflection::GetDefaultMakeAssetType(bIsSceneGraphEnabled) : EMakeAssetType::OriginalName;
+	}
+
+	void FMaterialInstancedReflection::AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const
+	{
+		// Material redirector aliases are new in 43.00, so projects uploaded before that must not see them.
+		// The alias also needs the target class, which is only generated when material reflection is enabled.
+		if (IsReflectionEnabledForAssetClass()
+			&& VerseFN::UploadedAtFNVersion::EnableMaterialRedirectorAliases(Input.VerseUploadedAtFNVersion))
+		{
+			IPropertyReflection::InstancedReflection::AddRedirectorFragments(Output, Input);
+		}
 	}
 
 	bool FMaterialInstancedReflection::ValidateParameterName(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput* Output, TSet<FName>& DuplicateNameCheck, FName ParameterName) const
