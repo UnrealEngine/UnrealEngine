@@ -726,7 +726,7 @@ public:
 	 *
 	 * @param InNavigationConfig Navigation config to dump info to log for
 	 */
-	SLATE_API void TryDumpNavigationConfig(TSharedPtr<FNavigationConfig> InNavigationConfig) const;
+	SLATE_API FORCENOINLINE void TryDumpNavigationConfig(TSharedPtr<FNavigationConfig> InNavigationConfig) const;
 #endif // WITH_SLATE_DEBUGGING
 
 	/**

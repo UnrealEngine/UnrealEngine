@@ -155,7 +155,10 @@ public:
 	 * Returns ture if the CrashAddress was handle
 	 *   if false this means some internal error or the same CrashAddress was sent twice in a row
 	*/
-	bool HandleNewCrashAddress(void* CrashAddress);
+	// This frame is one of the ones DumpCallstackInfoToFile's IgnoreCount counts, and its last act is to return the
+	// result of calling that function.  FORCENOINLINE does not stop the compiler turning that into a jump that reuses
+	// this frame, which would silently shift every frame the count is measured against.
+	FORCENOINLINE __attribute__((disable_tail_calls)) bool HandleNewCrashAddress(void* CrashAddress);
 
 	/* 
 	 * Overrides GMalloc with our own allocator so we don't stomp on possible protected pages when allocating
@@ -168,7 +171,7 @@ private:
 
 	void SetupOutputFile();
 
-	bool DumpCallstackInfoToFile();
+	FORCENOINLINE bool DumpCallstackInfoToFile();
 
 	void SetupSignalHandler();
 

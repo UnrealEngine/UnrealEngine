@@ -247,7 +247,6 @@ struct FIOSPlatformMisc : public FApplePlatformMisc
     static CORE_API void OpenAppCustomSettings();
 
 	static CORE_API void SetGracefulTerminationHandler();
-	static CORE_API void SetCrashHandler(void(*CrashHandler)(const FGenericCrashContext& Context));
 
 	static bool SupportsDeviceCheckToken()
 	{

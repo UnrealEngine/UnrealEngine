@@ -595,11 +595,8 @@ struct FGenericPlatformMisc
 	/** Set/restore the Console Interrupt (Control-C, Control-Break, Close) handler. */
 	static void SetGracefulTerminationHandler() { }
 
-	/**
-	 * Installs handler for the unexpected (due to error) termination of the program,
-	 * including, but not limited to, crashes.
-	 */
-	static void SetCrashHandler(void (* CrashHandler)(const FGenericCrashContext& Context)) { }
+	UE_DEPRECATED(6.0, "Use FPlatformCrashContext::SetHandler")
+	static CORE_API void SetCrashHandler(void (* CrashHandler)(const FGenericCrashContext& Context));
 
 	/**
 	 * Gets the current crash handling type.

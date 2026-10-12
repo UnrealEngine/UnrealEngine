@@ -53,7 +53,7 @@ void LogCrashCallstack(const FMacCrashContext& Context)
 /**
  * Full crash handler that logs the callstack and calls a project-overridable crash handler client
  */
-void EngineFullCrashHandler(const FGenericCrashContext& GenericContext)
+void EngineFullCrashHandler(FGenericCrashContext& GenericContext)
 {
     const FMacCrashContext& Context = static_cast<const FMacCrashContext&>( GenericContext );
     LogCrashCallstack(Context);
@@ -266,7 +266,7 @@ void EngineFullCrashHandler(const FGenericCrashContext& GenericContext)
 	else
 	{
 		// Build machines use the full handler as well: the report folder is written there, CrashReportClient is not launched.
-		FPlatformMisc::SetCrashHandler(EngineFullCrashHandler);
+		FPlatformCrashContext::SetHandler(EngineFullCrashHandler);
 		GIsGuarded = 1;
 		// Run the guarded code.
 		GGuardedMainErrorLevel = GuardedMain( *GSavedCommandLine );

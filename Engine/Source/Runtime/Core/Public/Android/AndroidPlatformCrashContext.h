@@ -24,6 +24,13 @@ struct FAndroidCrashContext : public FGenericCrashContext
 	~FAndroidCrashContext() = default;
 
 	/**
+	 * Installs handler for the unexpected (due to error) termination of the program, including (but not limited to)
+	 * crashes.  Passing null installs the signal handlers without a game-specific callback.  Passing (PTRINT)-1
+	 * removes the signal handlers and leaves them uninstalled.
+	 */
+	static CORE_API void SetHandler(UE::HAL::FCrashHandlerFunction CrashHandler);
+
+	/**
 	 * Inits the crash context from data provided by a signal handler.
 	 *
 	 * @param InSignal number (SIGSEGV, etc)

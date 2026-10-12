@@ -654,7 +654,8 @@ bool FForkPageProtector::DumpCallstackInfoToFile()
 	const SIZE_T StackTraceSize = 65535;
 	ANSICHAR StackTrace[StackTraceSize] = {};
 
-	int32 IgnoreCount = 2;
+	// This function <- HandleNewCrashAddress <- ProtectedPagesCrashHandler <- trampoline = 4
+	int32 IgnoreCount = 4;
 	FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, IgnoreCount);
 	uint64 Hash = CityHash64(StackTrace, FCStringAnsi::Strlen(StackTrace));
 

@@ -4,6 +4,7 @@
 #include "Apple/ScopeAutoreleasePool.h"
 #include "CoreMinimal.h"
 #include "HAL/ExceptionHandling.h"
+#include "HAL/PlatformCrashContext.h"
 #include "Misc/CommandLine.h"
 #include "Mac/CocoaThread.h"
 #include "Mac/MacSystemIncludes.h"
@@ -32,7 +33,7 @@
 - (void)runGameThread:(id)Arg
 {
 	FPlatformMisc::SetGracefulTerminationHandler();
-	FPlatformMisc::SetCrashHandler(nullptr);
+	FPlatformCrashContext::SetHandler(nullptr);
 	
 #if !UE_BUILD_SHIPPING
 	if (FParse::Param(*SavedCommandLine,TEXT("crashreports")))

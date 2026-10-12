@@ -12,7 +12,7 @@
 /**
  * Because crash reporters can crash, too - only used for Sandboxed applications
  */
-void CrashReporterCrashHandler(const FGenericCrashContext& GenericContext)
+void CrashReporterCrashHandler(FGenericCrashContext& GenericContext)
 {
 	// We never emit a crash report in Sandboxed builds from CRC as if we do, then the crashed application's
 	// crash report is overwritten by the CRC's when trampolining into the Apple Crash Reporter.
@@ -47,7 +47,7 @@ static bool GIsUnattended = false;
 	// For sandboxed applications CRC can never report a crash, or we break trampolining into Apple's crash reporter.
 	if(FPlatformProcess::IsSandboxedApplication())
 	{
-		FPlatformMisc::SetCrashHandler(CrashReporterCrashHandler);
+		FPlatformCrashContext::SetHandler(CrashReporterCrashHandler);
 	}
 	
 	RunCrashReportClient(*GSavedCommandLine);
