@@ -123,26 +123,27 @@ public:
 	struct FPoolTable;
 	struct Private;
 
-	/** Pool table, aligned to cache line to prevent false sharing between tables */
-	struct alignas(PLATFORM_CACHE_LINE_SIZE) FPoolTable
+	/** Pool table*/
+	struct FPoolTable
 	{
-		UE::FPlatformRecursiveMutex Mutex;
+		// Keep the mutex on a separate cache line to prevent locking threads from trashing next cache line for owner thread
+		alignas(PLATFORM_CACHE_LINE_SIZE) UE::FPlatformRecursiveMutex Mutex;
 
-		uint32 BinSize;						// Bin size, i.e. 16, 32, 64 etc bytes. Pretty redundant and can be computed
-		uint32 BlockSize;					// Size of a block. A block contains N bins in a way to minimize tail memory waste
-		uint32 NumMemoryPagesPerBlock;		// Num memory pages needed to allocate one block.
+		alignas(PLATFORM_CACHE_LINE_SIZE) uint32 BinSize;	// Bin size, i.e. 16, 32, 64 etc bytes. Pretty redundant and can be computed
+		uint32 BlockSize;									// Size of a block. A block contains N bins in a way to minimize tail memory waste
+		uint32 NumMemoryPagesPerBlock;						// Num memory pages needed to allocate one block.
 		uint32 NumEverUsedBlocks = 0;
 
-		FBitTree BlocksAllocatedBits;		// A bit per per block, one indicates a committed block
-		FBitTree BlocksExhaustedBits;		// One here means that the block is completely full
+		FBitTree BlocksAllocatedBits;						// A bit per per block, one indicates a committed block
+		FBitTree BlocksExhaustedBits;						// One here means that the block is completely full
 
-		FPoolInfoSmall** PoolInfos;			// Book keeping info about every allocated area for this bin's pool
+		FPoolInfoSmall** PoolInfos;							// Book keeping info about every allocated area for this bin's pool
 
-		uint64 UnusedAreaOffsetLow = 0;		// High watermark for allocated vm memory for this pool
+		uint64 UnusedAreaOffsetLow = 0;						// High watermark for allocated vm memory for this pool
 
 #if UE_MB3_ALLOCATOR_STATS
-		uint32 TotalUsedBins = 0;			// Used to calculated load factor, i.e.: 
-		uint32 TotalAllocatedBins = 0;		// used bins divided by total bins number in all allocated blocks
+		uint32 TotalUsedBins = 0;							// Used to calculated load factor, i.e.: 
+		uint32 TotalAllocatedBins = 0;						// used bins divided by total bins number in all allocated blocks
 		uint32 TotalAllocatedMem = 0;
 #endif
 

@@ -199,12 +199,13 @@ private:
 	};
 
 public:
-	/** Pool table, aligned to cache line to prevent false sharing between tables */
-	struct alignas(PLATFORM_CACHE_LINE_SIZE) FPoolTable
+	/** Pool table */
+	struct FPoolTable
 	{
-		UE::FPlatformRecursiveMutex Mutex;
+		// Keep the mutex on a separate cache line to prevent locking threads from trashing next cache line for owner thread
+		alignas(PLATFORM_CACHE_LINE_SIZE) UE::FPlatformRecursiveMutex Mutex;
 
-		FPoolList ActivePools;
+		alignas(PLATFORM_CACHE_LINE_SIZE) FPoolList ActivePools;
 		FPoolList ExhaustedPools;
 		uint32 BinSize = 0;
 
