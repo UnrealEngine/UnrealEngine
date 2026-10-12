@@ -1,0 +1,30 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "All MetaHuman Toolsets",
+	"Description": "Aggregator plugin that depends on all MetaHuman Toolsets plugins.",
+	"Category": "Other",
+	"EditorOnly": true,
+	"IsExperimentalVersion": true,
+	"NoRedist": true,
+	"EnabledByDefault": false,
+	"Plugins": [
+		{
+			"Name": "MetaHumanAnimatorToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "MetaHumanCalibrationProcessingToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "MetaHumanDepthGeneratorToolset",
+			"Enabled": true
+		},
+		{
+			"Name": "CaptureManagerToolset",
+			"Enabled": true
+		}
+	]
+}
