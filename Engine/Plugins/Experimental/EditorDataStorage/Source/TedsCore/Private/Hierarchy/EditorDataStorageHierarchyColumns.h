@@ -15,8 +15,9 @@ struct FEditorDataHierarchyData_Template final : public FEditorDataStorageColumn
 	UPROPERTY()
 	FTedsRowHandle Parent;
 
+	// A set so children can be removed without searching.
 	UPROPERTY()
-	TArray<FTedsRowHandle> Children;
+	TSet<FTedsRowHandle> Children;
 };
 
 USTRUCT(meta = (DisplayName = "EditorDataHierarchyParentTag (Template)", EditorDataStorage_DynamicColumnTemplate))
