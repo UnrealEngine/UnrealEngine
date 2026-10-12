@@ -475,8 +475,11 @@ namespace PyUtil
 	/** Validate that the given Python object is valid for a 'type' parameter used by containers */
 	int ValidateContainerTypeParam(PyObject* InPyObj, FPropertyDef& OutPropDef, const char* InPythonArgName, const TCHAR* InErrorCtxt);
 
-	/** Validate that the given Python object is valid for the 'len' parameter used by containers */
+	/** Validate that the given Python object is valid for the 'len' parameter used by containers (a length outside of the int32 range raises OverflowError) */
 	int ValidateContainerLenParam(PyObject* InPyObj, int32 &OutLen, const char* InPythonArgName, const TCHAR* InErrorCtxt);
+
+	/** Validate that the given length (eg, of the result of an operation) can be held by a container, which is int32 sized (a length outside of the int32 range raises OverflowError) */
+	int ValidateContainerLen(const int64 InLen, const TCHAR* InErrorCtxt);
 
 	/** Validate that the given index is valid for the container length */
 	int ValidateContainerIndexParam(const Py_ssize_t InIndex, const Py_ssize_t InLen, const FProperty* InProp, const TCHAR* InErrorCtxt);
@@ -549,6 +552,7 @@ namespace PyUtil
 
 	/**
 	 * Check to see if the given object implements a length function.
+	 * The length function isn't called, so PyObject_Length may still fail (and set an error) for an object that has one.
 	 * @return true if it does, false otherwise.
 	 */
 	bool HasLength(PyObject* InObj);

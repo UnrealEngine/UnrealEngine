@@ -418,6 +418,11 @@ FPyWrapperArray* FPyWrapperArray::CastPyObject(PyObject* InPyObject, PyTypeObjec
 		const Py_ssize_t SequenceLen = PyObject_Length(InPyObject);
 		if (SequenceLen != -1)
 		{
+			if (PyUtil::ValidateContainerLen(SequenceLen, *PyUtil::GetErrorContext(InType)) != 0)
+			{
+				return nullptr;
+			}
+
 			FPyObjectPtr PyObjIter = FPyObjectPtr::StealReference(PyObject_GetIter(InPyObject));
 			if (PyObjIter)
 			{
@@ -648,15 +653,18 @@ int FPyWrapperArray::RepeatInplace(FPyWrapperArray* InSelf, Py_ssize_t InMultipl
 	FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
 	const int32 SelfElementCount = SelfScriptArrayHelper.Num();
 
-	SelfScriptArrayHelper.Resize(SelfElementCount * InMultiplier);
-
-	int32 NewElementIndex = SelfElementCount;
-	for (int32 MultipleIndex = 1; MultipleIndex < (int32)InMultiplier; ++MultipleIndex)
+	// The multiplier is clamped so that the multiplication can't overflow, as any larger multiplier is also out-of-range (unless the array is empty)
+	const int64 NewElementCount = (int64)SelfElementCount * FMath::Min((int64)InMultiplier, (int64)MAX_int32 + 1);
+	if (PyUtil::ValidateContainerLen(NewElementCount, *PyUtil::GetErrorContext(InSelf)) != 0)
 	{
-		for (int32 ElementIndex = 0; ElementIndex < SelfElementCount; ++ElementIndex, ++NewElementIndex)
-		{
-			InSelf->ArrayProp->Inner->CopyCompleteValue(SelfScriptArrayHelper.GetRawPtr(NewElementIndex), SelfScriptArrayHelper.GetRawPtr(ElementIndex));
-		}
+		return -1;
+	}
+
+	SelfScriptArrayHelper.Resize((int32)NewElementCount);
+
+	for (int32 NewElementIndex = SelfElementCount; NewElementIndex < (int32)NewElementCount; ++NewElementIndex)
+	{
+		InSelf->ArrayProp->Inner->CopyCompleteValue(SelfScriptArrayHelper.GetRawPtr(NewElementIndex), SelfScriptArrayHelper.GetRawPtr(NewElementIndex % SelfElementCount));
 	}
 
 	return 0;
@@ -738,8 +746,8 @@ Py_ssize_t FPyWrapperArray::Index(FPyWrapperArray* InSelf, PyObject* InValue, Py
 	const Py_ssize_t ResolvedStartIndex = PyUtil::ResolveContainerIndexParam(InStartIndex, ElementCount);
 	const Py_ssize_t ResolvedStopIndex = PyUtil::ResolveContainerIndexParam(InStopIndex, ElementCount);
 
-	const int32 StartIndex = FMath::Min((int32)ResolvedStartIndex, ElementCount);
-	const int32 StopIndex = FMath::Max((int32)ResolvedStopIndex, ElementCount);
+	const int32 StartIndex = (int32)FMath::Clamp(ResolvedStartIndex, (Py_ssize_t)0, (Py_ssize_t)ElementCount);
+	const int32 StopIndex = (int32)FMath::Clamp(ResolvedStopIndex, (Py_ssize_t)0, (Py_ssize_t)ElementCount);
 
 	int32 ReturnIndex = INDEX_NONE;
 	for (int32 ElementIndex = StartIndex; ElementIndex < StopIndex; ++ElementIndex)
@@ -771,7 +779,8 @@ int FPyWrapperArray::Insert(FPyWrapperArray* InSelf, Py_ssize_t InIndex, PyObjec
 	const int32 ElementCount = SelfScriptArrayHelper.Num();
 	const Py_ssize_t ResolvedIndex = PyUtil::ResolveContainerIndexParam(InIndex, ElementCount);
 
-	const int32 InsertIndex = FMath::Min((int32)ResolvedIndex, ElementCount);
+	// Clamped to the bounds of the array, as for list.insert
+	const int32 InsertIndex = (int32)FMath::Clamp(ResolvedIndex, (Py_ssize_t)0, (Py_ssize_t)ElementCount);
 	SelfScriptArrayHelper.InsertValues(InsertIndex);
 
 	if (!PyConversion::NativizeProperty(InValue, InSelf->ArrayProp->Inner, SelfScriptArrayHelper.GetRawPtr(InsertIndex)))
@@ -1184,7 +1193,13 @@ PyTypeObject InitializePyWrapperArrayType()
 
 			// Array types support numeric and slice based indexing
 			int32 Index = 0;
-			if (PyConversion::Nativize(InIndexer, Index, PyConversion::ESetErrorState::No))
+			const FPyConversionResult IndexResult = PyConversion::Nativize(InIndexer, Index, PyConversion::ESetErrorState::No);
+			if (IndexResult.IsOutOfRange())
+			{
+				PyUtil::SetPythonError(PyExc_OverflowError, InSelf, *FString::Printf(TEXT("Indexer '%s' is out of range for 'int32'"), *PyUtil::GetFriendlyTypename(InIndexer)));
+				return nullptr;
+			}
+			if (IndexResult)
 			{
 				return FPyWrapperArray::GetItem(InSelf, (Py_ssize_t)Index);
 			}
@@ -1223,7 +1238,13 @@ PyTypeObject InitializePyWrapperArrayType()
 
 			// Array types support numeric and slice based indexing
 			int32 Index = 0;
-			if (PyConversion::Nativize(InIndexer, Index, PyConversion::ESetErrorState::No))
+			const FPyConversionResult IndexResult = PyConversion::Nativize(InIndexer, Index, PyConversion::ESetErrorState::No);
+			if (IndexResult.IsOutOfRange())
+			{
+				PyUtil::SetPythonError(PyExc_OverflowError, InSelf, *FString::Printf(TEXT("Indexer '%s' is out of range for 'int32'"), *PyUtil::GetFriendlyTypename(InIndexer)));
+				return -1;
+			}
+			if (IndexResult)
 			{
 				return FPyWrapperArray::SetItem(InSelf, (Py_ssize_t)Index, InValue);
 			}
@@ -1261,6 +1282,17 @@ PyTypeObject InitializePyWrapperArrayType()
 		{
 			Py_INCREF(Type);
 			return Type;
+		}
+
+		static bool ParseIndexArg(FPyWrapperArray* InSelf, PyObject* InPyIndexObj, int32& OutIndex, const char* InArgName)
+		{
+			const FPyConversionResult IndexResult = PyConversion::Nativize(InPyIndexObj, OutIndex);
+			// An out-of-range index has already raised OverflowError
+			if (!IndexResult && !IndexResult.IsOutOfRange())
+			{
+				PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert '%s' (%s) to 'int32'"), UTF8_TO_TCHAR(InArgName), *PyUtil::GetFriendlyTypename(InPyIndexObj)));
+			}
+			return IndexResult.Succeeded();
 		}
 
 		static PyObject* Cast(PyTypeObject* InType, PyObject* InArgs, PyObject* InKwds)
@@ -1360,16 +1392,14 @@ PyTypeObject InitializePyWrapperArrayType()
 			}
 
 			int32 StartIndex = 0;
-			if (PyStartObj && !PyConversion::Nativize(PyStartObj, StartIndex))
+			if (PyStartObj && !ParseIndexArg(InSelf, PyStartObj, StartIndex, "start"))
 			{
-				PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert 'start' (%s) to 'int32'"), *PyUtil::GetFriendlyTypename(PyStartObj)));
 				return nullptr;
 			}
 
-			int32 StopIndex = -1;
-			if (PyStopObj && !PyConversion::Nativize(PyStopObj, StopIndex))
+			int32 StopIndex = MAX_int32;
+			if (PyStopObj && !ParseIndexArg(InSelf, PyStopObj, StopIndex, "stop"))
 			{
-				PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert 'stop' (%s) to 'int32'"), *PyUtil::GetFriendlyTypename(PyStopObj)));
 				return nullptr;
 			}
 
@@ -1394,9 +1424,8 @@ PyTypeObject InitializePyWrapperArrayType()
 			}
 
 			int32 InsertIndex = 0;
-			if (!PyConversion::Nativize(PyIndexObj, InsertIndex))
+			if (!ParseIndexArg(InSelf, PyIndexObj, InsertIndex, "index"))
 			{
-				PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert 'index' (%s) to 'int32'"), *PyUtil::GetFriendlyTypename(PyIndexObj)));
 				return nullptr;
 			}
 
@@ -1417,9 +1446,8 @@ PyTypeObject InitializePyWrapperArrayType()
 			}
 
 			int32 ValueIndex = INDEX_NONE;
-			if (PyObj && !PyConversion::Nativize(PyObj, ValueIndex))
+			if (PyObj && !ParseIndexArg(InSelf, PyObj, ValueIndex, "index"))
 			{
-				PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert 'index' (%s) to 'int32'"), *PyUtil::GetFriendlyTypename(PyObj)));
 				return nullptr;
 			}
 
@@ -1520,7 +1548,7 @@ PyTypeObject InitializePyWrapperArrayType()
 		{ "append", PyCFunctionCast(&FMethods::Append), METH_VARARGS, "append(self, value: _ElemType) -> None -- append the given value to the end of this Unreal array (equivalent to TArray::Add in C++)" },
 		{ "count", PyCFunctionCast(&FMethods::Count), METH_VARARGS, "count(self, value: _ElemType) -> int -- return the number of times that value appears in this this Unreal array" },
 		{ "extend", PyCFunctionCast(&FMethods::Extend), METH_VARARGS, "extend(self, values: Iterable[_ElemType]) -> None -- extend this Unreal array by appending elements from the given iterable (equivalent to TArray::Append in C++)" },
-		{ "index", PyCFunctionCast(&FMethods::Index), METH_VARARGS | METH_KEYWORDS, "index(self, value: _ElemType, start: int = 0, stop: int = -1) -> int -- get the index of the first matching value in this Unreal array, or raise ValueError if missing (equivalent to TArray::IndexOfByKey in C++)" },
+		{ "index", PyCFunctionCast(&FMethods::Index), METH_VARARGS | METH_KEYWORDS, "index(self, value: _ElemType, start: int = 0, stop: int = 2147483647) -> int -- get the index of the first matching value in this Unreal array, or raise ValueError if missing (equivalent to TArray::IndexOfByKey in C++)" },
 		{ "insert", PyCFunctionCast(&FMethods::Insert), METH_VARARGS | METH_KEYWORDS, "insert(self, index: int, value: _ElemType) -> None -- insert the given value at the given index in this Unreal array" },
 		{ "pop", PyCFunctionCast(&FMethods::Pop), METH_VARARGS, "pop(self, index: int = -1) -> _ElemType -- remove and return the value at the given index in this Unreal array, or raise IndexError if the index is out-of-bounds" },
 		{ "clear", PyCFunctionCast(&FMethods::Clear), METH_NOARGS, "clear(self) -> None -- remove all values from this Unreal array" },

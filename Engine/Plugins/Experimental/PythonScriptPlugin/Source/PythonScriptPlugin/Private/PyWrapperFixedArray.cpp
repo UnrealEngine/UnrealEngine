@@ -388,6 +388,11 @@ FPyWrapperFixedArray* FPyWrapperFixedArray::CastPyObject(PyObject* InPyObject, P
 		const Py_ssize_t SequenceLen = PyObject_Length(InPyObject);
 		if (SequenceLen != -1)
 		{
+			if (PyUtil::ValidateContainerLen(SequenceLen, *PyUtil::GetErrorContext(InType)) != 0)
+			{
+				return nullptr;
+			}
+
 			FPyObjectPtr PyObjIter = FPyObjectPtr::StealReference(PyObject_GetIter(InPyObject));
 			if (PyObjIter)
 			{
@@ -562,20 +567,22 @@ FPyWrapperFixedArray* FPyWrapperFixedArray::Repeat(FPyWrapperFixedArray* InSelf,
 	}
 
 	const PyUtil::FPropertyDef SelfPropDef = InSelf->ArrayProp.Get();
-	const int32 NewArrayLen = InSelf->ArrayProp->ArrayDim * InMultiplier;
-	FPyWrapperFixedArrayPtr NewArray = FPyWrapperFixedArrayPtr::StealReference(FPyWrapperFixedArray::New(Py_TYPE(InSelf)));
-	if (FPyWrapperFixedArray::Init(NewArray, SelfPropDef, NewArrayLen) != 0)
+	// The multiplier is clamped so that the multiplication can't overflow, as any larger multiplier is also out-of-range
+	const int64 NewArrayLen = (int64)InSelf->ArrayProp->ArrayDim * FMath::Min((int64)InMultiplier, (int64)MAX_int32 + 1);
+	if (PyUtil::ValidateContainerLen(NewArrayLen, *PyUtil::GetErrorContext(InSelf)) != 0)
 	{
 		return nullptr;
 	}
 
-	int32 NewArrayIndex = 0;
-	for (int32 MultipleIndex = 0; MultipleIndex < (int32)InMultiplier; ++MultipleIndex)
+	FPyWrapperFixedArrayPtr NewArray = FPyWrapperFixedArrayPtr::StealReference(FPyWrapperFixedArray::New(Py_TYPE(InSelf)));
+	if (FPyWrapperFixedArray::Init(NewArray, SelfPropDef, (int32)NewArrayLen) != 0)
 	{
-		for (int32 ArrIndex = 0; ArrIndex < InSelf->ArrayProp->ArrayDim; ++ArrIndex, ++NewArrayIndex)
-		{
-			InSelf->ArrayProp->CopySingleValue(GetItemPtr(NewArray, NewArrayIndex), GetItemPtr(InSelf, ArrIndex));
-		}
+		return nullptr;
+	}
+
+	for (int32 NewArrayIndex = 0; NewArrayIndex < (int32)NewArrayLen; ++NewArrayIndex)
+	{
+		InSelf->ArrayProp->CopySingleValue(GetItemPtr(NewArray, NewArrayIndex), GetItemPtr(InSelf, NewArrayIndex % InSelf->ArrayProp->ArrayDim));
 	}
 	return NewArray.Release();
 }
@@ -791,7 +798,13 @@ PyTypeObject InitializePyWrapperFixedArrayType()
 
 			// Array types support numeric and slice based indexing
 			int32 Index = 0;
-			if (PyConversion::Nativize(InIndexer, Index, PyConversion::ESetErrorState::No))
+			const FPyConversionResult IndexResult = PyConversion::Nativize(InIndexer, Index, PyConversion::ESetErrorState::No);
+			if (IndexResult.IsOutOfRange())
+			{
+				PyUtil::SetPythonError(PyExc_OverflowError, InSelf, *FString::Printf(TEXT("Indexer '%s' is out of range for 'int32'"), *PyUtil::GetFriendlyTypename(InIndexer)));
+				return nullptr;
+			}
+			if (IndexResult)
 			{
 				return FPyWrapperFixedArray::GetItem(InSelf, (Py_ssize_t)Index);
 			}

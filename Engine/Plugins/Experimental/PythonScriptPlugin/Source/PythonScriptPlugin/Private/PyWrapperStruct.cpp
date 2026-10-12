@@ -284,10 +284,14 @@ FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, PyTypeObj
 		}
 
 		// Don't allow conversion from sequences with more items than we have InitParams
-		const int32 SequenceLen = PyObject_Length(InPyObject);
+		const Py_ssize_t SequenceLen = PyObject_Length(InPyObject);
+		if (SequenceLen == -1)
+		{
+			return nullptr;
+		}
 		if (SequenceLen > StructMetaData->InitParams.Num())
 		{
-			PyUtil::SetPythonError(PyExc_Exception, NewStruct.Get(), *FString::Printf(TEXT("Struct has %d initialization parameters, but the given sequence had %d elements"), StructMetaData->InitParams.Num(), SequenceLen));
+			PyUtil::SetPythonError(PyExc_Exception, NewStruct.Get(), *FString::Printf(TEXT("Struct has %d initialization parameters, but the given sequence had %zd elements"), StructMetaData->InitParams.Num(), SequenceLen));
 			return nullptr;
 		}
 
@@ -335,10 +339,14 @@ FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, PyTypeObj
 		}
 
 		// Don't allow conversion from dicts with more items than we have InitParams
-		const int32 DictLen = PyObject_Length(InPyObject);
+		const Py_ssize_t DictLen = PyObject_Length(InPyObject);
+		if (DictLen == -1)
+		{
+			return nullptr;
+		}
 		if (DictLen > StructMetaData->InitParams.Num())
 		{
-			PyUtil::SetPythonError(PyExc_Exception, NewStruct.Get(), *FString::Printf(TEXT("Struct has %d initialization parameters, but the given dict had %d elements"), StructMetaData->InitParams.Num(), DictLen));
+			PyUtil::SetPythonError(PyExc_Exception, NewStruct.Get(), *FString::Printf(TEXT("Struct has %d initialization parameters, but the given dict had %zd elements"), StructMetaData->InitParams.Num(), DictLen));
 			return nullptr;
 		}
 
@@ -413,9 +421,14 @@ int FPyWrapperStruct::MakeStruct(FPyWrapperStruct* InSelf, PyObject* InArgs, PyO
 		if (PyValue)
 		{
 			const PyGenUtil::FGeneratedWrappedMethodParameter& InitParam = StructMetaData->InitParams[ParamIndex];
-			if (!PyConversion::NativizeProperty_InContainer(PyValue, InitParam.ParamProp, InSelf->StructInstance, 0))
+			const FPyConversionResult ConversionResult = PyConversion::NativizeProperty_InContainer(PyValue, InitParam.ParamProp, InSelf->StructInstance, 0);
+			if (!ConversionResult)
 			{
-				PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert type '%s' to property '%s' (%s) for attribute '%s' on '%s'"), *PyUtil::GetFriendlyTypename(PyValue), *InitParam.ParamProp->GetName(), *InitParam.ParamProp->GetClass()->GetName(), UTF8_TO_TCHAR(InitParam.ParamName.GetData()), *InSelf->ScriptStruct->GetName()));
+				// An out-of-range value has already raised OverflowError
+				if (!ConversionResult.IsOutOfRange())
+				{
+					PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert type '%s' to property '%s' (%s) for attribute '%s' on '%s'"), *PyUtil::GetFriendlyTypename(PyValue), *InitParam.ParamProp->GetName(), *InitParam.ParamProp->GetClass()->GetName(), UTF8_TO_TCHAR(InitParam.ParamName.GetData()), *InSelf->ScriptStruct->GetName()));
+				}
 				return -1;
 			}
 		}

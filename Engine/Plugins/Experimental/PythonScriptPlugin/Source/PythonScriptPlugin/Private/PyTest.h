@@ -223,6 +223,31 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	float Float;
 
+	/** Properties of each numeric type, to test conversions at the limits of each type */
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	int8 Int8 = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	uint8 UInt8 = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	int16 Int16 = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	uint16 UInt16 = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	uint32 UInt32 = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	int64 Int64 = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	uint64 UInt64 = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	double Double = 0.0;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	EPyTestEnum Enum;
 

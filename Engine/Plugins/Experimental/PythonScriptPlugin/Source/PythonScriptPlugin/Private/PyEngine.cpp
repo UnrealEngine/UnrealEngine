@@ -113,7 +113,10 @@ PyObject* GetBlueprintGeneratedTypes(PyObject* InSelf, PyObject* InArgs)
 				if (!bIsStringType && PyUtil::HasLength(PyArg))
 				{
 					const Py_ssize_t SequenceLen = PyObject_Length(PyArg);
-					check(SequenceLen != -1);
+					if (SequenceLen == -1)
+					{
+						return nullptr;
+					}
 
 					FPyObjectPtr PyObjIter = FPyObjectPtr::StealReference(PyObject_GetIter(PyArg));
 					if (PyObjIter)

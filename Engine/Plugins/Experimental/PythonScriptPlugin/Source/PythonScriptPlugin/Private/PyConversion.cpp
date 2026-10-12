@@ -25,6 +25,8 @@
 #include "UObject/PropertyOptional.h"
 #include "UObject/PropertyPortFlags.h"
 
+#include <limits>
+
 #if WITH_PYTHON
 
 #define PYCONVERSION_RETURN(RESULT, ERROR_CTX, ERROR_MSG)							\
@@ -34,7 +36,11 @@
 		{																			\
 			if (SetErrorState == ESetErrorState::Yes)								\
 			{																		\
-				PyUtil::SetPythonError(PyExc_TypeError, (ERROR_CTX), (ERROR_MSG));	\
+				/* An out-of-range failure has already set a more specific error */	\
+				if (!PyConversionReturnResult_Internal.IsOutOfRange())				\
+				{																	\
+					PyUtil::SetPythonError(PyExc_TypeError, (ERROR_CTX), (ERROR_MSG));	\
+				}																	\
 			}																		\
 			else																	\
 			{																		\
@@ -42,6 +48,15 @@
 			}																		\
 		}																			\
 		return PyConversionReturnResult_Internal;									\
+	}
+
+#define PYCONVERSION_RETURN_OUT_OF_RANGE(ERROR_CTX, ERROR_MSG)						\
+	{																				\
+		if (SetErrorState == ESetErrorState::Yes)									\
+		{																			\
+			PyUtil::SetPythonError(PyExc_OverflowError, (ERROR_CTX), (ERROR_MSG));	\
+		}																			\
+		return FPyConversionResult::FailureOutOfRange();							\
 	}
 
 namespace PyConversion
@@ -89,6 +104,25 @@ FPyConversionResult PythonizeStructInstance(UScriptStruct* StructType, const voi
 	return FPyConversionResult::Success();
 }
 
+/** Whether the given real value can be truncated (toward zero) to the integer type T without overflowing */
+template <typename T>
+bool IsRealInIntegerRange(const double InValue)
+{
+	// The bounds are powers of two, so are exactly representable as a double (NaN fails both comparisons)
+	const double UpperBound = 2.0 * (double)((uint64)1 << (std::numeric_limits<T>::digits - 1));
+	const double LowerBound = std::numeric_limits<T>::is_signed ? -UpperBound : 0.0;
+	const double TruncatedValue = FMath::TruncToDouble(InValue);
+	return TruncatedValue >= LowerBound && TruncatedValue < UpperBound;
+}
+
+/** Whether the given real value can be converted to the real type T without overflowing (infinity and NaN are representable by every real type) */
+template <typename T>
+bool IsRealInRealRange(const double InValue)
+{
+	// A finite value only overflows if it rounds to infinity (values just above the max of T round down to it), as for PyFloat_Pack4
+	return !FMath::IsFinite(InValue) || FMath::IsFinite((T)InValue);
+}
+
 template <typename T>
 FPyConversionResult NativizeSigned(PyObject* PyObj, T& OutVal, const ESetErrorState SetErrorState, const TCHAR* InErrorType)
 {
@@ -97,14 +131,40 @@ FPyConversionResult NativizeSigned(PyObject* PyObj, T& OutVal, const ESetErrorSt
 	{
 		if (PyLong_Check(PyObj))
 		{
-			OutVal = PyLong_AsLongLong(PyObj);
+			int Overflow = 0;
+			const long long Value = PyLong_AsLongLongAndOverflow(PyObj, &Overflow);
+			if (Value == -1 && PyErr_Occurred())
+			{
+				PYCONVERSION_RETURN(FPyConversionResult::Failure(), TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s'"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+			}
+
+			bool bIsInRange = Overflow == 0;
+			if constexpr (sizeof(T) < sizeof(long long))
+			{
+				bIsInRange &= Value >= std::numeric_limits<T>::min() && Value <= std::numeric_limits<T>::max();
+			}
+			if (!bIsInRange)
+			{
+				PYCONVERSION_RETURN_OUT_OF_RANGE(TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s' (the value is out of range)"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+			}
+
+			OutVal = (T)Value;
 			return FPyConversionResult::Success();
 		}
 
 		if (PyFloat_Check(PyObj))
 		{
-			OutVal = PyFloat_AsDouble(PyObj);
-			return FPyConversionResult::SuccessWithCoercion();
+			const double Value = PyFloat_AsDouble(PyObj);
+			if (!FMath::IsNaN(Value))
+			{
+				if (!IsRealInIntegerRange<T>(Value))
+				{
+					PYCONVERSION_RETURN_OUT_OF_RANGE(TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s' (the value is out of range)"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+				}
+
+				OutVal = (T)Value;
+				return FPyConversionResult::SuccessWithCoercion();
+			}
 		}
 	}
 
@@ -119,14 +179,55 @@ FPyConversionResult NativizeUnsigned(PyObject* PyObj, T& OutVal, const ESetError
 	{
 		if (PyLong_Check(PyObj))
 		{
-			OutVal = PyLong_AsUnsignedLongLong(PyObj);
+			int Overflow = 0;
+			const long long SignedValue = PyLong_AsLongLongAndOverflow(PyObj, &Overflow);
+			if (SignedValue == -1 && PyErr_Occurred())
+			{
+				PYCONVERSION_RETURN(FPyConversionResult::Failure(), TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s'"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+			}
+
+			bool bIsInRange = Overflow == 0 ? SignedValue >= 0 : Overflow > 0;
+			unsigned long long Value = (unsigned long long)SignedValue;
+			if (Overflow > 0)
+			{
+				// Too large for a signed 64-bit integer, but may still fit in an unsigned one
+				Value = PyLong_AsUnsignedLongLong(PyObj);
+				if (Value == (unsigned long long)-1 && PyErr_Occurred())
+				{
+					if (!PyErr_ExceptionMatches(PyExc_OverflowError))
+					{
+						PYCONVERSION_RETURN(FPyConversionResult::Failure(), TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s'"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+					}
+					PyErr_Clear();
+					bIsInRange = false;
+				}
+			}
+			if constexpr (sizeof(T) < sizeof(unsigned long long))
+			{
+				bIsInRange &= Value <= std::numeric_limits<T>::max();
+			}
+			if (!bIsInRange)
+			{
+				PYCONVERSION_RETURN_OUT_OF_RANGE(TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s' (the value is out of range)"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+			}
+
+			OutVal = (T)Value;
 			return FPyConversionResult::Success();
 		}
 
 		if (PyFloat_Check(PyObj))
 		{
-			OutVal = PyFloat_AsDouble(PyObj);
-			return FPyConversionResult::SuccessWithCoercion();
+			const double Value = PyFloat_AsDouble(PyObj);
+			if (!FMath::IsNaN(Value))
+			{
+				if (!IsRealInIntegerRange<T>(Value))
+				{
+					PYCONVERSION_RETURN_OUT_OF_RANGE(TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s' (the value is out of range)"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+				}
+
+				OutVal = (T)Value;
+				return FPyConversionResult::SuccessWithCoercion();
+			}
 		}
 	}
 
@@ -141,13 +242,34 @@ FPyConversionResult NativizeReal(PyObject* PyObj, T& OutVal, const ESetErrorStat
 	{
 		if (PyLong_Check(PyObj))
 		{
-			OutVal = PyLong_AsDouble(PyObj);
+			const double Value = PyLong_AsDouble(PyObj);
+			if (Value == -1.0 && PyErr_Occurred())
+			{
+				if (!PyErr_ExceptionMatches(PyExc_OverflowError))
+				{
+					PYCONVERSION_RETURN(FPyConversionResult::Failure(), TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s'"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+				}
+				PyErr_Clear();
+				PYCONVERSION_RETURN_OUT_OF_RANGE(TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s' (the value is out of range)"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+			}
+			if (!IsRealInRealRange<T>(Value))
+			{
+				PYCONVERSION_RETURN_OUT_OF_RANGE(TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s' (the value is out of range)"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+			}
+
+			OutVal = (T)Value;
 			return FPyConversionResult::SuccessWithCoercion();
 		}
 
 		if (PyFloat_Check(PyObj))
 		{
-			OutVal = PyFloat_AsDouble(PyObj);
+			const double Value = PyFloat_AsDouble(PyObj);
+			if (!IsRealInRealRange<T>(Value))
+			{
+				PYCONVERSION_RETURN_OUT_OF_RANGE(TEXT("Nativize"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s' (the value is out of range)"), *PyUtil::GetFriendlyTypename(PyObj), InErrorType));
+			}
+
+			OutVal = (T)Value;
 			return FPyConversionResult::Success();
 		}
 	}
@@ -1334,5 +1456,6 @@ void EmitPropertyChangeNotifications(const FPropertyAccessChangeNotify* InChange
 }
 
 #undef PYCONVERSION_RETURN
+#undef PYCONVERSION_RETURN_OUT_OF_RANGE
 
 #endif	// WITH_PYTHON

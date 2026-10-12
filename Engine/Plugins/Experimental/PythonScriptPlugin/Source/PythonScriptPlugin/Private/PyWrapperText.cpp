@@ -63,7 +63,10 @@ bool ExtractFormatArguments(FPyWrapperText* InSelf, PyObject* InObj, const int32
 	if (!bIsStringType && PyUtil::HasLength(InObj))
 	{
 		const Py_ssize_t SequenceLen = PyObject_Length(InObj);
-		check(SequenceLen != -1);
+		if (SequenceLen == -1)
+		{
+			return false;
+		}
 
 		FPyObjectPtr PyObjIter = FPyObjectPtr::StealReference(PyObject_GetIter(InObj));
 		if (PyObjIter)

@@ -94,7 +94,7 @@ struct FPyWrapperArray : public FPyWrapperBase
 	static Py_ssize_t Count(FPyWrapperArray* InSelf, PyObject* InValue);
 
 	/** Get the index of the first the given value appears in this container (equivalent to 'x.index(v)' in Python) */
-	static Py_ssize_t Index(FPyWrapperArray* InSelf, PyObject* InValue, Py_ssize_t InStartIndex = 0, Py_ssize_t InStopIndex = INDEX_NONE);
+	static Py_ssize_t Index(FPyWrapperArray* InSelf, PyObject* InValue, Py_ssize_t InStartIndex = 0, Py_ssize_t InStopIndex = MAX_int32);
 
 	/** Insert the given value into this container at the given index (equivalent to 'x.insert(i, v)' in Python) */
 	static int Insert(FPyWrapperArray* InSelf, Py_ssize_t InIndex, PyObject* InValue);

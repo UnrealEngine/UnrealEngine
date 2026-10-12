@@ -81,11 +81,15 @@ namespace PyWrapperElementEditorUtil
 	/** Parse the given element index (taking into account negative indices) and validate that it is within the bounds of a container with the given number of elements (will set an error state on failure) */
 	inline bool ParseElementIndex(PyObject* InContainer, const FProperty* InContainerProp, const Py_ssize_t InElementCount, PyObject* InPyIndexObj, int32& OutIndex)
 	{
-		// Converted as int64, as int32 conversion truncates an out-of-range index to a different (possibly valid) index rather than failing the bounds check
-		int64 Index = 0;
-		if (!PyConversion::Nativize(InPyIndexObj, Index))
+		int32 Index = 0;
+		const FPyConversionResult IndexResult = PyConversion::Nativize(InPyIndexObj, Index);
+		if (!IndexResult)
 		{
-			PyUtil::SetPythonError(PyExc_TypeError, InContainer, *FString::Printf(TEXT("Failed to convert 'index' (%s) to 'int64'"), *PyUtil::GetFriendlyTypename(InPyIndexObj)));
+			// An out-of-range index has already raised OverflowError
+			if (!IndexResult.IsOutOfRange())
+			{
+				PyUtil::SetPythonError(PyExc_TypeError, InContainer, *FString::Printf(TEXT("Failed to convert 'index' (%s) to 'int32'"), *PyUtil::GetFriendlyTypename(InPyIndexObj)));
+			}
 			return false;
 		}
 

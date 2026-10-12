@@ -1139,15 +1139,31 @@ int ValidateContainerTypeParam(PyObject* InPyObj, FPropertyDef& OutPropDef, cons
 
 int ValidateContainerLenParam(PyObject* InPyObj, int32 &OutLen, const char* InPythonArgName, const TCHAR* InErrorCtxt)
 {
-	if (!PyConversion::Nativize(InPyObj, OutLen))
+	const FPyConversionResult ConversionResult = PyConversion::Nativize(InPyObj, OutLen);
+	if (!ConversionResult)
 	{
-		SetPythonError(PyExc_TypeError, InErrorCtxt, *FString::Printf(TEXT("Failed to convert '%s' (%s) to 'int32'"), UTF8_TO_TCHAR(InPythonArgName), *GetFriendlyTypename(InPyObj)));
+		// An out-of-range length has already raised OverflowError
+		if (!ConversionResult.IsOutOfRange())
+		{
+			SetPythonError(PyExc_TypeError, InErrorCtxt, *FString::Printf(TEXT("Failed to convert '%s' (%s) to 'int32'"), UTF8_TO_TCHAR(InPythonArgName), *GetFriendlyTypename(InPyObj)));
+		}
 		return -1;
 	}
 
 	if (OutLen < 0)
 	{
 		SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("'%s' must be positive"), UTF8_TO_TCHAR(InPythonArgName)));
+		return -1;
+	}
+
+	return 0;
+}
+
+int ValidateContainerLen(const int64 InLen, const TCHAR* InErrorCtxt)
+{
+	if (InLen < 0 || InLen > MAX_int32)
+	{
+		SetPythonError(PyExc_OverflowError, InErrorCtxt, *FString::Printf(TEXT("Length %lld is out-of-range for an Unreal container, which is int32 sized"), (long long)InLen));
 		return -1;
 	}
 
@@ -1420,9 +1436,14 @@ int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InVa
 			return -1;
 		}
 
-		if (!PyConversion::NativizeProperty_InContainer(InValue, InProp, InStructData, 0, InArchetypeInstStructData, InChangeNotify))
+		const FPyConversionResult ConversionResult = PyConversion::NativizeProperty_InContainer(InValue, InProp, InStructData, 0, InArchetypeInstStructData, InChangeNotify);
+		if (!ConversionResult)
 		{
-			SetPythonError(PyExc_TypeError, InErrorCtxt, *FString::Printf(TEXT("Failed to convert type '%s' to property '%s' (%s) for attribute '%s' on '%s'"), *GetFriendlyTypename(InValue), *InProp->GetName(), *InProp->GetClass()->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
+			// An out-of-range value has already raised OverflowError
+			if (!ConversionResult.IsOutOfRange())
+			{
+				SetPythonError(PyExc_TypeError, InErrorCtxt, *FString::Printf(TEXT("Failed to convert type '%s' to property '%s' (%s) for attribute '%s' on '%s'"), *GetFriendlyTypename(InValue), *InProp->GetName(), *InProp->GetClass()->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
+			}
 			return -1;
 		}
 	}
@@ -1603,7 +1624,7 @@ void GetArchetypeInstancesInheritingOwnerPropertyValue(const FPyWrapperOwnerCont
 
 bool HasLength(PyObject* InObj)
 {
-	return HasLength(Py_TYPE(InObj)) && PyObject_Length(InObj) != -1;
+	return HasLength(Py_TYPE(InObj));
 }
 
 bool HasLength(PyTypeObject* InType)
