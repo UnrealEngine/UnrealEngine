@@ -383,6 +383,7 @@ html.dark .badge.uefn, html.dark .badge.unknown { color: #000; }
 /* Badges in one +BadgeGroups run sit flush together; a new group gets a small gap, like the merged
    runs the WinForms client draws. */
 .badge.groupstart { margin-left: 6px; }
+.badge.placeholder { visibility: hidden; }
 .cell .badge + .badge { margin-left: 0; }
 .badge.descbadge { padding: 1px 5px; font-weight: 600; }
 .badge.link { cursor: pointer; }

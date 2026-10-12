@@ -102,33 +102,43 @@ function badgeLabel(name) {
 	return match ? match[0].toUpperCase() : "?";
 }
 
-// Order and grouping come from +BadgeGroups in the project's UnrealGameSync.ini. Returns each badge with
-// the index of its configured group so runs can be drawn together, as the WinForms client does.
-function orderBadges(badges) {
+// The CIS column is a set of fixed slots, as in the WinForms client (_badgeNameAndGroupPairs): every name in
+// +BadgeGroups, plus every other non-service badge any listed change reports, ordered by group and then by
+// name. Each row draws every slot, so a badge sits in the same place on every row and a change without a
+// result leaves a gap instead of shifting the rest. Names the config does not mention form a last group.
+function badgeSlots() {
 	const groups = state.badgeConfig.badgeGroups || [];
 	const services = new Set((state.badgeConfig.serviceBadges || []).map((x) => x.toLowerCase()));
-
-	const cis = [];
-	const service = [];
-	for (const badge of badges) {
-		if (services.has((badge.name || "").toLowerCase())) {
-			service.push(badge);
-			continue;
+	const slots = new Map();
+	const addSlot = (name, group) => {
+		const key = name.toLowerCase();
+		if (!services.has(key) && !slots.has(key)) {
+			slots.set(key, { name: name, key: key, group: group });
 		}
-		let groupIndex = -1;
-		let orderInGroup = 0;
-		for (let g = 0; g < groups.length; g++) {
-			const idx = groups[g].findIndex((n) => n.toLowerCase() === (badge.name || "").toLowerCase());
-			if (idx >= 0) {
-				groupIndex = g;
-				orderInGroup = idx;
-				break;
-			}
+	};
+	for (let g = 0; g < groups.length; g++) {
+		for (const name of groups[g]) {
+			addSlot(name, g);
 		}
-		// Anything the config does not mention sorts after the configured groups.
-		cis.push({ badge: badge, group: groupIndex < 0 ? groups.length : groupIndex, order: orderInGroup });
 	}
-	cis.sort((a, b) => (a.group - b.group) || (a.order - b.order));
+	for (const change of state.changes) {
+		for (const badge of change.badges || []) {
+			addSlot(badge.name || "", groups.length);
+		}
+	}
+	return Array.from(slots.values()).sort((a, b) => (a.group - b.group) || a.name.localeCompare(b.name));
+}
+
+// Splits one change's badges into the RoboMerge (service) badges and its CIS slots. A slot the change has no
+// result for comes back with badge: null.
+function orderBadges(badges, slots) {
+	const services = new Set((state.badgeConfig.serviceBadges || []).map((x) => x.toLowerCase()));
+	const service = badges.filter((badge) => services.has((badge.name || "").toLowerCase()));
+	const byName = new Map();
+	for (const badge of badges) {
+		byName.set((badge.name || "").toLowerCase(), badge);
+	}
+	const cis = slots.map((slot) => ({ slot: slot, group: slot.group, badge: byName.get(slot.key) || null }));
 	return { cis: cis, service: service };
 }
 
@@ -205,6 +215,11 @@ function descriptionBadges(fullDescription) {
 		results.push(node);
 	}
 	return results;
+}
+
+// An empty slot keeps the width of a real badge, so the badges after it stay aligned with the other rows.
+function emptyBadge(slot) {
+	return el("span", "badge compact placeholder", badgeLabel(slot.name));
 }
 
 function buildBadge(badge) {
@@ -317,6 +332,7 @@ function renderRows(changes) {
 
 function appendRows(changes) {
 	const container = document.getElementById("buildlist");
+	const slots = badgeSlots();
 	for (const change of changes) {
 		// A heading whenever the changes cross into another day, like the WinForms list's groups. The list
 		// runs newest first, so the headings count backwards.
@@ -365,8 +381,8 @@ function appendRows(changes) {
 		row.appendChild(descriptionCell);
 
 		// Config decides the split: +ServiceBadges (RoboMerge) get their own column, everything else is
-		// CIS, ordered by +BadgeGroups with a gap between groups.
-		const ordered = orderBadges(change.badges || []);
+		// CIS, laid out in the shared slots with a gap between groups.
+		const ordered = orderBadges(change.badges || [], slots);
 		const roboCell = cell("col-robomerge");
 		for (const badge of ordered.service) {
 			roboCell.appendChild(buildBadge(badge));
@@ -374,7 +390,7 @@ function appendRows(changes) {
 		const cisCell = cell("col-cis");
 		let previousGroup = null;
 		for (const entry of ordered.cis) {
-			const node = buildBadge(entry.badge);
+			const node = entry.badge ? buildBadge(entry.badge) : emptyBadge(entry.slot);
 			if (previousGroup !== null && entry.group !== previousGroup) {
 				node.classList.add("groupstart");
 			}
