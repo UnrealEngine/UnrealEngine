@@ -2,9 +2,9 @@
 
 #pragma once
 
+#include "Misc/StdBeginEnd.h"
 #include "Templates/UnrealTemplate.h"
 
-#include <iterator>
 #include <type_traits>
 
 template <typename ElementType, typename SizeType = int32>
@@ -76,14 +76,14 @@ struct TEnumerateRange
 {
 	RangeType Range;
 
-	auto begin() const -> UE::Core::Private::TEnumerateIter<decltype(std::begin(Range)), SizeType>
+	auto begin() const -> UE::Core::Private::TEnumerateIter<decltype(UE::Begin(Range)), SizeType>
 	{
-		return { std::begin(Range) };
+		return { UE::Begin(Range) };
 	}
 
 	auto end() const
 	{
-		return std::end(Range);
+		return UE::End(Range);
 	}
 };
 
@@ -115,3 +115,7 @@ TEnumerateRange<T(&)[N], int32> EnumerateRange(T(&Range)[N])
 	static_assert(N <= MAX_int32, "Array size is not supported by Enumerate");
 	return { Range };
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include <iterator>
+#endif

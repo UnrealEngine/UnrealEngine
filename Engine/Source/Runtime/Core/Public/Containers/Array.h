@@ -3666,10 +3666,10 @@ public:
 		using RangedForReverseIteratorType      = TCheckedPointerIterator<      ElementType, SizeType, true>;
 		using RangedForConstReverseIteratorType = TCheckedPointerIterator<const ElementType, SizeType, true>;
 	#else
-		using RangedForIteratorType             =                               ElementType*;
-		using RangedForConstIteratorType        =                         const ElementType*;
-		using RangedForReverseIteratorType      = TReversePointerIterator<      ElementType>;
-		using RangedForConstReverseIteratorType = TReversePointerIterator<const ElementType>;
+		using RangedForIteratorType             =                                   ElementType*;
+		using RangedForConstIteratorType        =                             const ElementType*;
+		using RangedForReverseIteratorType      = UE::TReversePointerIterator<      ElementType>;
+		using RangedForConstReverseIteratorType = UE::TReversePointerIterator<const ElementType>;
 	#endif
 
 public:

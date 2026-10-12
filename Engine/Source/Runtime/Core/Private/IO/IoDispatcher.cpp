@@ -85,7 +85,7 @@ static const TCHAR* const GetIoErrorText_ErrorCodeTextArray[] =
 	TEXT("File Handle Open"),
 	TEXT("Pending Delete")
 };
-static_assert(std::size(GetIoErrorText_ErrorCodeTextArray) == static_cast<uint32>(EIoErrorCode::Last), "GetIoErrorText_ErrorCodeTextArray is missing entries to match EIoErrorCode. Please update the array.");
+static_assert(UE_ARRAY_COUNT(GetIoErrorText_ErrorCodeTextArray) == static_cast<uint32>(EIoErrorCode::Last), "GetIoErrorText_ErrorCodeTextArray is missing entries to match EIoErrorCode. Please update the array.");
 
 const TCHAR* const* GetIoErrorText_ErrorCodeText = GetIoErrorText_ErrorCodeTextArray;
 

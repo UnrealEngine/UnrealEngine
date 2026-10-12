@@ -553,8 +553,8 @@ public:
 	 */
 	[[nodiscard]] constexpr inline const CharType* begin() const { return DataPtr; }
 	[[nodiscard]] constexpr inline const CharType* end() const { return DataPtr + Size; }
-	[[nodiscard]] constexpr inline TReversePointerIterator<const CharType> rbegin() const { return TReversePointerIterator<const CharType>(DataPtr + Size); }
-	[[nodiscard]] constexpr inline TReversePointerIterator<const CharType> rend() const { return TReversePointerIterator<const CharType>(DataPtr); }
+	[[nodiscard]] constexpr inline UE::TReversePointerIterator<const CharType> rbegin() const { return UE::TReversePointerIterator<const CharType>(DataPtr + Size); }
+	[[nodiscard]] constexpr inline UE::TReversePointerIterator<const CharType> rend() const { return UE::TReversePointerIterator<const CharType>(DataPtr); }
 
 protected:
 	const CharType* DataPtr = nullptr;

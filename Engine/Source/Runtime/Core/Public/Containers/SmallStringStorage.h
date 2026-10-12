@@ -761,8 +761,8 @@ public:
 
 	using RangedForIteratorType             =       ElementType*;
 	using RangedForConstIteratorType        = const ElementType*;
-	using RangedForReverseIteratorType      = TReversePointerIterator<      ElementType>;
-	using RangedForConstReverseIteratorType = TReversePointerIterator<const ElementType>;
+	using RangedForReverseIteratorType      = UE::TReversePointerIterator<      ElementType>;
+	using RangedForConstReverseIteratorType = UE::TReversePointerIterator<const ElementType>;
 
 	[[nodiscard]] FORCEINLINE RangedForIteratorType             begin()        { return GetData(); }
 	[[nodiscard]] FORCEINLINE RangedForConstIteratorType        begin() const  { return GetData(); }

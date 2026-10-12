@@ -3,9 +3,9 @@
 #pragma once
 
 #include "Concepts/Integral.h"
+#include "Misc/StdBeginEnd.h"
 #include "Misc/UEOps.h"
 #include "Templates/Tuple.h"
-#include <iterator>
 
 namespace UE::Core::Private
 {
@@ -150,12 +150,12 @@ namespace UE::Core::Private
 
 		auto begin() const
 		{
-			return MakeIteratorTuple(TransformTuple(this->Ranges, [](auto& Range){ return std::begin(Range); }));
+			return MakeIteratorTuple(TransformTuple(this->Ranges, [](auto& Range){ return UE::Begin(Range); }));
 		}
 
 		auto end() const
 		{
-			return MakeIteratorTuple(TransformTuple(this->Ranges, [](auto& Range){ return std::end(Range); }));
+			return MakeIteratorTuple(TransformTuple(this->Ranges, [](auto& Range){ return UE::End(Range); }));
 		}
 	};
 }
@@ -196,3 +196,7 @@ namespace UE
 		return UE::Core::Private::TRangeTuple{ TTuple<Range0Type, OtherRangeTypes...>((Range0Type&&)Range0, (OtherRangeTypes&&)OtherRanges...) };
 	}
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include <iterator>
+#endif

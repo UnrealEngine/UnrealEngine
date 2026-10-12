@@ -5,6 +5,7 @@
 #include "NessBind.h"
 #include "NessTypes.h"
 #include "Math/PreciseFP.h"
+#include "Misc/StdBeginEnd.h"
 
 namespace UE::Ness 
 {
@@ -21,7 +22,7 @@ bool DiffItems(RangeTypeA&& A, RangeTypeB&& B, uint64& OutIdx)
 	uint64 NumA = IntCastChecked<uint64>(GetNum(A));
 	uint64 NumB = IntCastChecked<uint64>(GetNum(B));
 	OutIdx = 0;
-	auto BIt = std::begin(B);
+	auto BIt = UE::Begin(B);
 	for (auto bA : A)
 	{
 		if (OutIdx >= NumB)

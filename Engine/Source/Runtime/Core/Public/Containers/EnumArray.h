@@ -118,14 +118,14 @@ namespace UE
 			return const_cast<TEnumArray*>(this)->GetData();
 		}
 	
-		[[nodiscard]] UE_REWRITE constexpr InElementType*                               begin ()       { return GetData(); }
-		[[nodiscard]] UE_REWRITE constexpr const InElementType*                         begin () const { return GetData(); }
-		[[nodiscard]] UE_REWRITE constexpr InElementType*                               end   ()       { return GetData() + NumElements; }
-		[[nodiscard]] UE_REWRITE constexpr const InElementType*                         end   () const { return GetData() + NumElements; }
-		[[nodiscard]] UE_REWRITE constexpr TReversePointerIterator<InElementType>       rbegin()       { return TReversePointerIterator<      InElementType>(GetData() + NumElements); }
-		[[nodiscard]] UE_REWRITE constexpr TReversePointerIterator<const InElementType> rbegin() const { return TReversePointerIterator<const InElementType>(GetData() + NumElements); }
-		[[nodiscard]] UE_REWRITE constexpr TReversePointerIterator<InElementType>       rend  ()       { return TReversePointerIterator<      InElementType>(GetData()); }
-		[[nodiscard]] UE_REWRITE constexpr TReversePointerIterator<const InElementType> rend  () const { return TReversePointerIterator<const InElementType>(GetData()); }
+		[[nodiscard]] UE_REWRITE constexpr InElementType*                                   begin ()       { return GetData(); }
+		[[nodiscard]] UE_REWRITE constexpr const InElementType*                             begin () const { return GetData(); }
+		[[nodiscard]] UE_REWRITE constexpr InElementType*                                   end   ()       { return GetData() + NumElements; }
+		[[nodiscard]] UE_REWRITE constexpr const InElementType*                             end   () const { return GetData() + NumElements; }
+		[[nodiscard]] UE_REWRITE constexpr UE::TReversePointerIterator<InElementType>       rbegin()       { return UE::TReversePointerIterator<      InElementType>(GetData() + NumElements); }
+		[[nodiscard]] UE_REWRITE constexpr UE::TReversePointerIterator<const InElementType> rbegin() const { return UE::TReversePointerIterator<const InElementType>(GetData() + NumElements); }
+		[[nodiscard]] UE_REWRITE constexpr UE::TReversePointerIterator<InElementType>       rend  ()       { return UE::TReversePointerIterator<      InElementType>(GetData()); }
+		[[nodiscard]] UE_REWRITE constexpr UE::TReversePointerIterator<const InElementType> rend  () const { return UE::TReversePointerIterator<const InElementType>(GetData()); }
 
 		[[nodiscard]] UE_REWRITE friend uint32 GetTypeHash(const TEnumArray& EnumArray)
 		{
