@@ -548,6 +548,7 @@ FPlatformErrorReport CollectErrorReport(FRecoveryService* RecoveryService, uint3
 	);
 	// Next create a crash context for the crashed process.
 	FPlatformCrashContext CrashContext(SharedCrashContext.CrashType, SharedCrashContext.ErrorMessage);
+	CrashContext.SetCrashContextIndex(SharedCrashContext.CrashIndex);
 	CrashContext.SetCrashedProcess(ProcessHandle);
 	CrashContext.SetCrashedThreadId(SharedCrashContext.CrashingThreadId);
 	CrashContext.SetNumMinidumpFramesToIgnore(0);
@@ -673,7 +674,7 @@ FPlatformErrorReport CollectErrorReport(FRecoveryService* RecoveryService, uint3
 	{
 		DirectoryExists = FGenericCrashContext::CreateCrashReportDirectory(
 			SharedCrashContext.SessionContext.CrashGUIDRoot,
-			0,
+			SharedCrashContext.CrashIndex,
 			ReportDirectoryAbsolutePath);
 	}
 

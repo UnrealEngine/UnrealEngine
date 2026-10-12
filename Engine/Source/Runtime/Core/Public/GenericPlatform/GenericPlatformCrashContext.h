@@ -299,6 +299,9 @@ struct FSharedCrashContext
 
 	// GPU breadcrumbs.
 	FGPUBreadcrumbsSharedContext  GPUBreadcrumbs;
+
+	// Index naming the report directory and crash GUID, allocated by the crashed process
+	int32					CrashIndex;
 };
 
 #if WITH_ADDITIONAL_CRASH_CONTEXTS
@@ -592,6 +595,12 @@ public:
 	 */
 	CORE_API void GetUniqueCrashName(TCHAR* GUIDBuffer, int32 BufferSize) const;
 
+	/** Overrides the index used by GetUniqueCrashName(). Used when reporting on behalf of the process that allocated it. */
+	void SetCrashContextIndex(int32 InCrashContextIndex)
+	{
+		CrashContextIndex = InCrashContextIndex;
+	}
+
 	/**
 	 * @return whether this crash is a full memory minidump
 	 */
@@ -715,6 +724,9 @@ public:
 
 	/** Attempts to create the output report directory. */
 	CORE_API static bool CreateCrashReportDirectory(const TCHAR* CrashGUIDRoot, int32 CrashIndex, FString& OutCrashDirectoryAbsolute);
+
+	/** Allocates a process-unique index shared by in-process and monitor reports. */
+	CORE_API static int32 AllocateCrashContextIndex();
 
 	/** Notify the crash context exit has been requested. */
 	CORE_API static void SetEngineExit(bool bIsRequestExit);
@@ -935,7 +947,6 @@ private:
 	/** The out of process crash reporter exit code, if available. The 32 MSB indicates if the exit code is set and the 32 LSB contains the exit code. The value can be read/write from different threads. */
 	static volatile int64 OutOfProcessCrashReporterExitCode;
 
-	/**	Static counter records how many crash contexts have been constructed */
 	static int32 StaticCrashContextIndex;
 
 #if WITH_ADDITIONAL_CRASH_CONTEXTS

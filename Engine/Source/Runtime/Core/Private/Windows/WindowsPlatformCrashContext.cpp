@@ -34,7 +34,6 @@
 #include "Windows/WindowsPlatformMisc.h"
 #include "Windows/WindowsPlatformProcess.h"
 #include "Windows/WindowsPlatformStackWalk.h"
-#include <atomic>
 #include <signal.h>
 
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -533,7 +532,6 @@ namespace
 {
 
 static int32 ReportCrashCallCount = 0;
-static std::atomic<int32> ReportCallCount(0);
 
 static FORCEINLINE bool CreatePipeWrite(void*& ReadPipe, void*& WritePipe)
 {
@@ -1005,8 +1003,11 @@ int32 ReportCrashForMonitor(
 	SharedContext->NumThreads = ThreadIdx;
 	CloseHandle(ThreadSnapshot);
 
+	// Clear the previous report's directory in case creation fails.
+	SharedContext->CrashFilesDirectory[0] = TEXT('\0');
+	SharedContext->CrashIndex = FGenericCrashContext::AllocateCrashContextIndex();
 	FString CrashDirectoryAbsolute;
-	if (FGenericCrashContext::CreateCrashReportDirectory(SharedContext->SessionContext.CrashGUIDRoot, ReportCallCount++, CrashDirectoryAbsolute))
+	if (FGenericCrashContext::CreateCrashReportDirectory(SharedContext->SessionContext.CrashGUIDRoot, SharedContext->CrashIndex, CrashDirectoryAbsolute))
 	{
 		FCString::Strncpy(SharedContext->CrashFilesDirectory, *CrashDirectoryAbsolute, CR_MAX_DIRECTORY_CHARS);
 		// Copy the log file to output

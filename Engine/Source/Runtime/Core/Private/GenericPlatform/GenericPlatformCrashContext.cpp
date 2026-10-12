@@ -907,7 +907,7 @@ FGenericCrashContext::FGenericCrashContext(ECrashContextType InType, const TCHAR
 	, NumMinidumpFramesToIgnore(0)
 {
 	CommonBuffer.Reserve( 128 * 1024 ); // NOTE: The Editor command 'debug crash' uses about 112K characters on Windows when the crash is serialized by SerializeContentToBuffer()
-	CrashContextIndex = StaticCrashContextIndex++;
+	CrashContextIndex = AllocateCrashContextIndex();
 }
 
 FString FGenericCrashContext::GetTempSessionContextFilePath(uint64 ProcessID)
@@ -2093,6 +2093,11 @@ bool FGenericCrashContext::CreateCrashReportDirectory(const TCHAR* CrashGUIDRoot
 	FString CrashFolder = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("Crashes"), CrashGUID);
 	OutCrashDirectoryAbsolute = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*CrashFolder);
 	return IFileManager::Get().MakeDirectory(*OutCrashDirectoryAbsolute, true);
+}
+
+int32 FGenericCrashContext::AllocateCrashContextIndex()
+{
+	return FPlatformAtomics::InterlockedIncrement(&StaticCrashContextIndex) - 1;
 }
 
 FString RecoveryService::GetRecoveryServerName()
