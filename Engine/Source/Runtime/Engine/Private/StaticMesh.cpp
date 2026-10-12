@@ -10905,40 +10905,30 @@ void UStaticMesh::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, TF
 
 	if (const FStaticMeshRenderData* ThisRenderData = GetRenderData())
 	{
-		int32 LastIndex = 0;
-		TSet<int32> UniqueIndex;
-		for (int32 LODIndex = 0, Num = GetRenderData()->LODResources.Num(); LODIndex < Num; LODIndex++)
+		TBitArray<TInlineAllocator<2>> UsedMaterialIndices;
+		bool bHasInvalidMaterialIndex = false;
+		for (const FStaticMeshLODResources& LODResources : ThisRenderData->LODResources)
 		{
-			const FStaticMeshLODResources& LODResources = ThisRenderData->LODResources[LODIndex];
-			for (int32 SectionIndex = 0; SectionIndex < LODResources.Sections.Num(); SectionIndex++)
+			for (const FStaticMeshSection& Section : LODResources.Sections)
 			{
-				// Get the material for each element at the current lod index
-				const int32 MaterialIndex = LODResources.Sections[SectionIndex].MaterialIndex;
-				UniqueIndex.Add(MaterialIndex);
-				LastIndex = (MaterialIndex < LastIndex) ? -1 : MaterialIndex;
+				const int32 MaterialIndex = Section.MaterialIndex;
+				if (MaterialIndex < 0)
+				{
+					bHasInvalidMaterialIndex = true;
+					continue;
+				}
+				UsedMaterialIndices.PadToNum(MaterialIndex + 1, false);
+				UsedMaterialIndices[MaterialIndex] = true;
 			}
 		}
 
-		OutMaterials.Reserve(UniqueIndex.Num());
-
-		if (LastIndex == -1)
+		if (bHasInvalidMaterialIndex)
 		{
-			// We need to output the material in the correct order (follow the material index),
-			// So we sort the map with the material index
-			TArray<int32> SortedUniqueIndex = UniqueIndex.Array();
-			SortedUniqueIndex.Sort(TLess<int32>());
-			
-			for (int32 MaterialIndex : SortedUniqueIndex)
-			{
-				OutMaterials.Add(OverrideMaterial(MaterialIndex));
-			}
+			OutMaterials.Add(OverrideMaterial(INDEX_NONE));
 		}
-		else
+		for (TConstSetBitIterator<TInlineAllocator<2>> It(UsedMaterialIndices); It; ++It)
 		{
-			for (int32 MaterialIndex : UniqueIndex)
-			{
-				OutMaterials.Add(OverrideMaterial(MaterialIndex));
-			}
+			OutMaterials.Add(OverrideMaterial(It.GetIndex()));
 		}
 	}
 }

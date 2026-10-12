@@ -32,17 +32,19 @@ struct FShaderPlatformCachedIniValue
 
 		const EShaderPlatform ActualShaderPlatform = GetEditorShaderPlatform(ShaderPlatform);
 
-		FName IniPlatformName = ShaderPlatformToPlatformName(ActualShaderPlatform);
 		// find the cvar if needed
 		if (CVar == nullptr)
 		{
 			CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName);
 		}
 
+		const bool bIsCurrentShaderPlatform = ActualShaderPlatform == GMaxRHIShaderPlatform;
+		FName IniPlatformName = bIsCurrentShaderPlatform ? FName() : ShaderPlatformToPlatformName(ActualShaderPlatform);
+
 		// if we are looking up our own platform, just use the current value, however
 		// ShaderPlatformToPlatformName can return the wrong platform than expected - for instance, LinuxArm64 Vulkan will return Linux
 		// so instead of hitting an asser below, we detect that the request SP is the current SP, and use the CVar value that is set currently
-		if (IniPlatformName == FPlatformProperties::IniPlatformName() || ActualShaderPlatform == GMaxRHIShaderPlatform)
+		if (bIsCurrentShaderPlatform || IniPlatformName == FPlatformProperties::IniPlatformName())
 		{
 			// We don't want to link the Renderer on dedicated server, so its cvars may never be registered; tolerate that and fall back to the default which should be safe as these CVars are shader-related and we never care about shaders there.
 			if (FPlatformProperties::IsServerOnly() && CVar == nullptr)
