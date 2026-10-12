@@ -652,8 +652,12 @@ int FPyWrapperArray::RepeatInplace(FPyWrapperArray* InSelf, Py_ssize_t InMultipl
 
 	FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
 	const int32 SelfElementCount = SelfScriptArrayHelper.Num();
+	if (SelfElementCount == 0)
+	{
+		return 0;
+	}
 
-	// The multiplier is clamped so that the multiplication can't overflow, as any larger multiplier is also out-of-range (unless the array is empty)
+	// The multiplier is clamped so that the multiplication can't overflow, as any larger multiplier is also out-of-range
 	const int64 NewElementCount = (int64)SelfElementCount * FMath::Min((int64)InMultiplier, (int64)MAX_int32 + 1);
 	if (PyUtil::ValidateContainerLen(NewElementCount, *PyUtil::GetErrorContext(InSelf)) != 0)
 	{
