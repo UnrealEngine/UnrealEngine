@@ -921,7 +921,7 @@ uint GetDiffuseIndirectSampleOcclusion(FGBufferData GBuffer, float3 V, float3 Wo
 uint GetSelectiveOutputMask()
 {
 	uint Mask = 0;
-#if MATERIAL_USES_ANISOTROPY && !IS_NANITE_PASS
+#if MATERIAL_USES_ANISOTROPY && (!IS_NANITE_PASS || SUBSTRATE_OUTPUT_ANISOTROPY_UAV)
 	Mask |= HAS_ANISOTROPY_MASK;
 #endif
 #if !GBUFFER_HAS_PRECSHADOWFACTOR
@@ -938,7 +938,7 @@ uint GetSelectiveOutputMask()
 
 void RemoveAnisotropyFromSelectiveOutputMask(inout uint InMask)
 {
-#if MATERIAL_USES_ANISOTROPY && !IS_NANITE_PASS
+#if MATERIAL_USES_ANISOTROPY && (!IS_NANITE_PASS || SUBSTRATE_OUTPUT_ANISOTROPY_UAV)
 	InMask &= ~(HAS_ANISOTROPY_MASK >> SELECTIVE_OUTPUT_MASK_OFFSET);
 #endif
 }

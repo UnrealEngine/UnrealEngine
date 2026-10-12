@@ -2,6 +2,7 @@
 
 #include "NaniteShading.h"
 #include "CoreMinimal.h"
+#include "AnisotropyRendering.h"
 #include "Async/ParallelFor.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "BasePassRendering.h"
@@ -1784,7 +1785,9 @@ FNaniteShadingPassParameters CreateNaniteShadingPassParams(
 	const bool bLumenGIEnabled = SceneRenderer.IsLumenGIEnabled(View);
 	const bool bEnableSkylight = bShouldRenderSkylightInBasePass && !bLumenGIEnabled;
 	
-	Result.BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, View, 0, {}, *SceneTextures.DBufferTextures, bEnableSkylight);
+	// Nanite materials can write their anisotropy data (GBufferF) from the compute shading pass through a UAV when using the blendable GBuffer and Substrate nodes and if the feature is enabled.
+	FRDGTextureRef SubstrateAnisotropyTextureForUAV = ShouldWriteAnisotropyFromBasePass(View) ? SceneTextures.GBufferF : nullptr;
+	Result.BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, View, 0, {}, *SceneTextures.DBufferTextures, bEnableSkylight, false, SubstrateAnisotropyTextureForUAV);
 
 	FComputeShadingOutputs* ShadingOutputs = GraphBuilder.AllocParameters<FComputeShadingOutputs>();
 
