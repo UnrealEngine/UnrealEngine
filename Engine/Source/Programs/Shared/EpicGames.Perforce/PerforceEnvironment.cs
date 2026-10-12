@@ -23,6 +23,12 @@ namespace EpicGames.Perforce
 		/// <param name="name">Name of the variable to retrieve</param>
 		/// <returns>The variable value, or null if it's not set</returns>
 		string? GetValue(string name);
+
+		/// <summary>
+		/// Gets every variable defined by this environment
+		/// </summary>
+		/// <returns>Variables by name</returns>
+		IReadOnlyDictionary<string, string> GetAllVariables();
 	}
 
 	/// <summary>
@@ -58,6 +64,12 @@ namespace EpicGames.Perforce
 		{
 			Variables.TryGetValue(name, out string? value);
 			return String.IsNullOrEmpty(value) ? null : value;
+		}
+
+		/// <inheritdoc/>
+		public IReadOnlyDictionary<string, string> GetAllVariables()
+		{
+			return new Dictionary<string, string>(Variables, StringComparer.OrdinalIgnoreCase);
 		}
 	}
 
@@ -141,6 +153,17 @@ namespace EpicGames.Perforce
 			{
 				return Parent.GetValue(name);
 			}
+		}
+
+		/// <inheritdoc/>
+		public IReadOnlyDictionary<string, string> GetAllVariables()
+		{
+			Dictionary<string, string> variables = new(Parent.GetAllVariables(), StringComparer.OrdinalIgnoreCase);
+			foreach (KeyValuePair<string, string> pair in _variables)
+			{
+				variables[pair.Key] = pair.Value;
+			}
+			return variables;
 		}
 	}
 

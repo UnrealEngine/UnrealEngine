@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -164,6 +165,7 @@ namespace UnrealToolbox.Tests
 		sealed class UnsetPerforceEnvironment : IPerforceEnvironment
 		{
 			public string? GetValue(string name) => null;
+			public IReadOnlyDictionary<string, string> GetAllVariables() => ReadOnlyDictionary<string, string>.Empty;
 		}
 
 		/// <summary>Execution-side dependencies the form half never touches — a call here is a test failure by itself.</summary>

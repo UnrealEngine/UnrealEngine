@@ -45,6 +45,7 @@ namespace UnrealToolbox.Tests
 				=> _variables = new Dictionary<string, string>(variables ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
 
 			public string? GetValue(string name) => _variables.TryGetValue(name, out string? value) ? value : null;
+			public IReadOnlyDictionary<string, string> GetAllVariables() => _variables;
 		}
 
 		/// <summary>Execution-side dependencies the form half never touches — a call here is a test failure by itself.</summary>

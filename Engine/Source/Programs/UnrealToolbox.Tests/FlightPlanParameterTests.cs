@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
@@ -1094,6 +1095,7 @@ namespace UnrealToolbox.Tests
 		sealed class EmptyEnvironment : IPerforceEnvironment
 		{
 			public string? GetValue(string name) => null;
+			public IReadOnlyDictionary<string, string> GetAllVariables() => ReadOnlyDictionary<string, string>.Empty;
 		}
 
 		sealed class EmptyWorkspaces : IP4WorkspaceProvider

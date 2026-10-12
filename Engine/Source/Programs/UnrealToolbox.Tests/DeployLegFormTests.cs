@@ -39,6 +39,7 @@ namespace UnrealToolbox.Tests
 				=> _variables = new Dictionary<string, string>(variables ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
 
 			public string? GetValue(string name) => _variables.TryGetValue(name, out string? value) ? value : null;
+			public IReadOnlyDictionary<string, string> GetAllVariables() => _variables;
 		}
 
 		sealed class FakeP4WorkspaceProvider : IP4WorkspaceProvider
