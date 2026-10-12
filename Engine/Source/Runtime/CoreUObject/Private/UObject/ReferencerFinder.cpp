@@ -3,12 +3,9 @@
 #include "UObject/ReferencerFinder.h"
 
 #include "Async/ParallelFor.h"
-#include "Containers/Map.h"
 #include "HAL/IConsoleManager.h"
 #include "Serialization/ArchiveUObject.h"
 #include "UObject/FastReferenceCollector.h"
-#include "UObject/SoftObjectPath.h"
-#include "UObject/SoftObjectPtr.h"
 #include "UObject/UObjectArray.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectGlobals.h"
@@ -92,15 +89,13 @@ struct FReferencerFinderArchive : public FArchiveUObject
 private:
 	UObject* CurrentObject = nullptr;
 	const TSparseSet<UObject*>& Targets;
-	const TMap<FSoftObjectPath, UObject*>& SoftTargets;
 	bool bDoesReferenceAnyTargets = false;
 	const bool bSkipInnerReferences;
 
 public:
-	FReferencerFinderArchive(const TSparseSet<UObject*>& InTargets, const TMap<FSoftObjectPath, UObject*>& InSoftTargets, bool bInSkipInnerReferences)
+	FReferencerFinderArchive(const TSparseSet<UObject*>& InTargets, bool bInSkipInnerReferences)
 		: FArchiveUObject()
 		, Targets(InTargets)
-		, SoftTargets(InSoftTargets)
 		, bDoesReferenceAnyTargets(false)
 		, bSkipInnerReferences(bInSkipInnerReferences)
 	{
@@ -158,19 +153,6 @@ private:
 		return *this;
 	}
 
-	virtual FArchive& operator<<(FSoftObjectPtr& Value) override
-	{
-		// As a saving archive, soft object pointers only serialize their path, so match that against the targets rather than resolving it
-		if (!SoftTargets.IsEmpty())
-		{
-			if (UObject* SoftTarget = SoftTargets.FindRef(Value.GetUniqueID()))
-			{
-				ProcessTargetObject(SoftTarget);
-			}
-		}
-		return FArchiveUObject::operator<<(Value);
-	}
-
 	void ProcessTargetObject(UObject* Object)
 	{
 		if (bSkipInnerReferences && CurrentObject->IsIn(Object))
@@ -183,7 +165,7 @@ private:
 };
 
 static TArray<UObject*> GetAllReferencersIncludingWeak(
-	const TSparseSet<UObject*>& Referencees, const TMap<FSoftObjectPath, UObject*>& SoftReferencees, const TSet<UObject*>* ObjectsToIgnore, const bool bSkipInnerReferences)
+	const TSparseSet<UObject*>& Referencees, const TSet<UObject*>* ObjectsToIgnore, const bool bSkipInnerReferences)
 {
 	// Lock the global array so that nothing can add UObjects while we're iterating over it
 	GUObjectArray.LockInternalArray();
@@ -197,9 +179,8 @@ static TArray<UObject*> GetAllReferencersIncludingWeak(
 	TArrayView<TSparseSet<UObject*>> ThreadResults(ThreadResultsAlloc.Get(), NumThreads);
 
 	ParallelFor(NumThreads, 
-		[&Referencees,
-		&SoftReferencees,
-		ObjectsToIgnore,
+		[&Referencees, 
+		ObjectsToIgnore, 
 		&ThreadResults,
 		NumberOfObjectsPerThread, 
 		NumThreads, 
@@ -207,7 +188,7 @@ static TArray<UObject*> GetAllReferencersIncludingWeak(
 		bSkipInnerReferences](int32 ThreadIndex)
 	{
 		const EReferencerFinderFlags Flags = bSkipInnerReferences ? EReferencerFinderFlags::SkipInnerReferences : EReferencerFinderFlags::None;
-		FReferencerFinderArchive ReferenceFinderArchive(Referencees, SoftReferencees, bSkipInnerReferences);
+		FReferencerFinderArchive ReferenceFinderArchive(Referencees, bSkipInnerReferences);
 		TSparseSet<UObject*>& ThreadResult = ThreadResults[ThreadIndex];
 		TArray<UObject*> ObjectsToSearch;
 		ObjectsToSearch.Reserve(NumberOfObjectsPerThread);
@@ -360,26 +341,11 @@ TArray<UObject*> GetAllReferencers(
 		!= EReferencerFinderFlags::None;
 	const bool bSkipInnerReferences = (Flags & EReferencerFinderFlags::SkipInnerReferences) 
 		!= EReferencerFinderFlags::None;
-	const bool bWithSoftReferences = (Flags & EReferencerFinderFlags::WithSoftReferences)
-		!= EReferencerFinderFlags::None;
-
 	if(!bSkipWeakReferences && UE::Private::GUseSerializeToFindWeakReferencers)
 	{
-		TMap<FSoftObjectPath, UObject*> SoftReferencees;
-
-		if (bWithSoftReferences)
-		{
-			SoftReferencees.Reserve(Referencees.Num());
-			for (UObject* Referencee : Referencees)
-			{
-				SoftReferencees.Add(FSoftObjectPath(Referencee), Referencee);
-			}
-		}
-
 		return UE::Private::GetAllReferencersIncludingWeak(
-			Referencees,
-			SoftReferencees,
-			ObjectsToIgnore,
+			Referencees, 
+			ObjectsToIgnore, 
 			bSkipInnerReferences
 		);
 	}
