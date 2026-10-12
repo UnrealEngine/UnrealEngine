@@ -312,6 +312,11 @@ namespace EpicGames.Horde.Compute
 	public class ResourceNeedsMessage
 	{
 		/// <summary>
+		/// Response header a server sets to "true" when it ignores a numbered report older than the one it holds from the same writer
+		/// </summary>
+		public const string SequencedHeader = "X-Horde-Resource-Needs-Sequenced";
+
+		/// <summary>
 		/// Unique session ID performing compute resource requests
 		/// </summary>
 		public string SessionId { get; set; } = String.Empty;
@@ -325,6 +330,16 @@ namespace EpicGames.Horde.Compute
 		/// Key/value of resources needed by session (such as CPU or memory, see KnownPropertyNames in Horde.Server)
 		/// </summary>
 		public Dictionary<string, int> ResourceNeeds { get; set; } = [];
+
+		/// <summary>
+		/// Increases with each report of a session, so the server can ignore a report that arrives after a newer one. Requires WriterId. Null from older clients.
+		/// </summary>
+		public long? Sequence { get; set; }
+
+		/// <summary>
+		/// The client instance that numbers Sequence, unique per client instance; required when Sequence is set, and numbers are compared only within one writer. Clients number reports only for a session id no other client uses.
+		/// </summary>
+		public string? WriterId { get; set; }
 	}
 
 	/// <summary>

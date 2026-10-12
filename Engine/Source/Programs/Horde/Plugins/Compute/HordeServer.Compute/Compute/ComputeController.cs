@@ -243,8 +243,23 @@ namespace HordeServer.Compute
 				return Forbid(ComputeAclAction.AddComputeTasks, clusterId);
 			}
 
-			await _computeService.SetResourceNeedsAsync(clusterId, request.SessionId, new PoolId(request.Pool).ToString(), request.ResourceNeeds);
-			return Ok(new { message = "Resource needs set" });
+			if (request.ResourceNeeds == null)
+			{
+				return BadRequest("resourceNeeds is required");
+			}
+			if (request.Sequence != null && String.IsNullOrEmpty(request.WriterId))
+			{
+				return BadRequest("writerId is required when sequence is set");
+			}
+
+			if (!await _computeService.SetResourceNeedsAsync(clusterId, request.SessionId, new PoolId(request.Pool).ToString(), request.ResourceNeeds, User.GetUserId(), request.Sequence, request.WriterId))
+			{
+				// Not stored; ServerComputeClient resends it with the same number
+				return Conflict(new { message = "Resource needs changed while being set; report again" });
+			}
+			// Tells clients this server ignores a numbered report older than one it holds. In a header too, so a client need not wait on the body.
+			Response.Headers[ResourceNeedsMessage.SequencedHeader] = "true";
+			return Ok(new { message = "Resource needs set", sequenced = true });
 		}
 	}
 }

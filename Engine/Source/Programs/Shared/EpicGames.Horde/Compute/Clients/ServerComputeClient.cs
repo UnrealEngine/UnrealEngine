@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
@@ -106,9 +107,21 @@ namespace EpicGames.Horde.Compute.Clients
 	}
 
 	/// <summary>
+	/// A compute client that knows whether its server orders a session's resource needs reports
+	/// </summary>
+	public interface IResourceNeedsOrdering
+	{
+		/// <summary>
+		/// True once the server has said it ignores a report older than one it holds. Until then a report that may still be in flight
+		/// can land after a later one, so a client should not rely on its last report being the one the server keeps.
+		/// </summary>
+		bool ServerOrdersResourceNeeds { get; }
+	}
+
+	/// <summary>
 	/// Helper class to enlist remote resources to perform compute-intensive tasks.
 	/// </summary>
-	public sealed class ServerComputeClient : IComputeClient, IDisposable
+	public sealed class ServerComputeClient : IComputeClient, IResourceNeedsOrdering, IDisposable
 	{
 		/// <summary>
 		/// Length of the nonce sent as part of handshaking between initiator and remote
@@ -182,6 +195,13 @@ namespace EpicGames.Horde.Compute.Clients
 
 		readonly HttpClient _httpClient;
 		readonly CancellationTokenSource _cancellationSource = new();
+		long _resourceNeedsSequence;
+		readonly string _resourceNeedsWriterId = Guid.NewGuid().ToString();
+		readonly bool _numberResourceNeeds;
+		volatile bool _serverOrdersResourceNeeds;
+
+		/// <inheritdoc/>
+		public bool ServerOrdersResourceNeeds => _serverOrdersResourceNeeds;
 		readonly string _sessionId;
 		readonly ILogger _logger;
 
@@ -200,10 +220,23 @@ namespace EpicGames.Horde.Compute.Clients
 		/// <param name="httpClient">Factory for constructing http client instances</param>
 		/// <param name="sessionId">Arbitrary ID used for identifying this compute client. If not provided, a random one will be generated</param>
 		/// <param name="logger">Logger for diagnostic messages</param>
-		public ServerComputeClient(HttpClient httpClient, string? sessionId, ILogger logger)
+		public ServerComputeClient(HttpClient httpClient, string? sessionId, ILogger logger) : this(httpClient, sessionId, false, logger)
+		{
+		}
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		/// <param name="httpClient">Factory for constructing http client instances</param>
+		/// <param name="sessionId">Arbitrary ID used for identifying this compute client. If not provided, a random one will be generated</param>
+		/// <param name="sessionIdReused">True if other clients may use the same session ID, such as one per job step. Their resource needs reports are
+		/// not numbered, since the server could not tell which client's report is the latest, so the server keeps whichever arrives last.</param>
+		/// <param name="logger">Logger for diagnostic messages</param>
+		public ServerComputeClient(HttpClient httpClient, string? sessionId, bool sessionIdReused, ILogger logger)
 		{
 			_httpClient = httpClient;
 			_sessionId = sessionId ?? Guid.NewGuid().ToString();
+			_numberResourceNeeds = sessionId == null || !sessionIdReused;
 			_logger = logger;
 		}
 
@@ -264,8 +297,32 @@ namespace EpicGames.Horde.Compute.Clients
 		public async Task DeclareResourceNeedsAsync(ClusterId clusterId, string pool, Dictionary<string, int> resourceNeeds, CancellationToken cancellationToken = default)
 		{
 			ResourceNeedsMessage request = new() { SessionId = _sessionId, Pool = pool, ResourceNeeds = resourceNeeds };
-			using HttpResponseMessage response = await HordeHttpRequest.PostAsync(_httpClient, $"api/v2/compute/{clusterId}/resource-needs", request, _cancellationSource.Token);
-			response.EnsureSuccessStatusCode();
+			if (_numberResourceNeeds)
+			{
+				// Numbered in call order, so a report that stalls cannot overwrite a later one when it finally arrives
+				request.Sequence = Interlocked.Increment(ref _resourceNeedsSequence);
+				request.WriterId = _resourceNeedsWriterId;
+			}
+			using CancellationTokenSource cancellationSource = CancellationTokenSource.CreateLinkedTokenSource(_cancellationSource.Token, cancellationToken);
+			// The server answers 409 to a numbered report it dropped after repeated conflicts; callers may never report again, so it is resent
+			// here with the same number, which the server ignores if a newer report has landed since
+			const int MaxAttempts = 3;
+			for (int attempt = 1; ; attempt++)
+			{
+				// Only the status and headers are awaited; the body is never read, so a slow one cannot hold the caller
+				using HttpResponseMessage response = await HordeHttpRequest.PostForHeadersAsync(_httpClient, $"api/v2/compute/{clusterId}/resource-needs", request, cancellationSource.Token);
+				if (response.StatusCode == HttpStatusCode.Conflict && request.Sequence != null && attempt < MaxAttempts)
+				{
+					await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt), cancellationSource.Token);
+					continue;
+				}
+				response.EnsureSuccessStatusCode();
+				if (_numberResourceNeeds && response.Headers.TryGetValues(ResourceNeedsMessage.SequencedHeader, out IEnumerable<string>? values) && values.Contains("true"))
+				{
+					_serverOrdersResourceNeeds = true;
+				}
+				return;
+			}
 		}
 
 		/// <inheritdoc/>

@@ -6,6 +6,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Leases;
@@ -180,6 +181,11 @@ namespace HordeServer.Compute
 		private readonly TimeSpan _resourceNeedsMaxAge = TimeSpan.FromMinutes(2);
 
 		/// <summary>
+		/// How long an expired, numbered report stays stored, uncounted, so a report of the same writer delivered late is still compared with it
+		/// </summary>
+		internal static readonly TimeSpan ResourceNeedsNumberingRetention = TimeSpan.FromMinutes(10);
+
+		/// <summary>
 		/// Delegate for resource need events
 		/// </summary>
 		public delegate void ResourceNeedEvent(string clusterId, string poolId, string resourceName, int total);
@@ -208,6 +214,17 @@ namespace HordeServer.Compute
 
 		List<Measurement<int>> _unservedMeasurements = new();
 		List<Measurement<int>> _resourceNeedsMeasurements = new();
+		List<ComputeDemand> _demand = new();
+		readonly Dictionary<(ClusterId ClusterId, string Pool), DateTime> _demandLastSeen = new();
+		static readonly TimeSpan s_demandZeroRetention = TimeSpan.FromHours(1);
+
+		// Runs between reading a session's previous report and writing its new one, so tests can land a competing report there
+		internal Func<Task>? OnResourceNeedsReadForTest { get; set; }
+
+		/// <summary>
+		/// Called between finding expired resource needs and deleting them, for tests
+		/// </summary>
+		internal Func<Task>? OnExpiredResourceNeedsFoundForTest { get; set; }
 
 		/// <summary>
 		/// Constructor
@@ -262,6 +279,44 @@ namespace HordeServer.Compute
 				_resourceNeedsMeasurements.Clear();
 				return copy;
 			});
+
+			CreateDemandGauge(meter, "horde.compute.demand.coresNeeded", x => x.CoresNeeded);
+			CreateDemandGauge(meter, "horde.compute.demand.coresDecayed", x => x.CoresDecayed);
+			CreateDemandGauge(meter, "horde.compute.demand.coresGranted", x => x.CoresGranted);
+			CreateDemandGauge(meter, "horde.compute.demand.queueDepth", x => x.QueueDepth);
+			CreateDemandGauge(meter, "horde.compute.demand.oldestWaitSeconds", x => (int)x.OldestWait.TotalSeconds);
+		}
+
+		void CreateDemandGauge(Meter meter, string name, Func<ComputeDemand, long> value)
+		{
+			meter.CreateObservableGauge(name, () => _demand.Select(x => new Measurement<long>(value(x), new KeyValuePair<string, object?>("cluster", x.ClusterId.ToString()), new KeyValuePair<string, object?>("pool", x.Pool))));
+		}
+
+		/// <summary>
+		/// Demand reported by the gauges: every pool with live sessions, plus a zero for pools whose sessions all ended within the last hour
+		/// </summary>
+		internal IReadOnlyList<ComputeDemand> DemandGaugeValues => _demand;
+
+		internal async Task RefreshDemandGaugesAsync()
+		{
+			DateTime utcNow = _clock.UtcNow;
+			List<ComputeDemand> demand = await GetComputeDemandAsync();
+			foreach (ComputeDemand pool in demand)
+			{
+				_demandLastSeen[(pool.ClusterId, pool.Pool)] = utcNow;
+			}
+			foreach (((ClusterId clusterId, string pool), DateTime lastSeen) in _demandLastSeen.ToList())
+			{
+				if (utcNow - lastSeen > s_demandZeroRetention)
+				{
+					_demandLastSeen.Remove((clusterId, pool));
+				}
+				else if (!demand.Any(x => x.ClusterId == clusterId && x.Pool == pool))
+				{
+					demand.Add(new ComputeDemand(clusterId, pool, 0, 0, 0, 0, TimeSpan.Zero));
+				}
+			}
+			_demand = demand;
 		}
 
 		/// <inheritdoc/>
@@ -289,6 +344,7 @@ namespace HordeServer.Compute
 		{
 			_unservedMeasurements = await CalculateUnservedRequestsMetricAsync();
 			_resourceNeedsMeasurements = await CalculateResourceNeedsAsync();
+			await RefreshDemandGaugesAsync();
 		}
 
 		private async ValueTask RelayPortCleanupTickAsync(CancellationToken cancellationToken)
@@ -562,17 +618,190 @@ namespace HordeServer.Compute
 		}
 
 		/// <summary>
-		/// Declare resource needs for a session to help server calculate current demand
-		/// Any previous declaration associated with the same session ID will be replaced.
+		/// Declare resource needs for a session to help server calculate current demand. The report replaces the session's previous one, carrying its
+		/// decay peak and wait start forward, unless it is numbered no later than the stored report of the same writer: then it is ignored, and still
+		/// reported as stored. Unnumbered reports, and reports from another writer, always replace it.
 		/// </summary>
 		/// <param name="clusterId">Id of the compute cluster</param>
 		/// <param name="sessionId">Unique session ID performing compute resource requests</param>
 		/// <param name="pool">Pool of agents requesting resources from</param>
 		/// <param name="resourceNeeds">Resource needs</param>
-		public async Task SetResourceNeedsAsync(ClusterId clusterId, string sessionId, string pool, Dictionary<string, int> resourceNeeds)
+		/// <param name="userId">User the session belongs to, for per-user demand caps</param>
+		/// <param name="sequence">Increases with each report of the session; a report not newer than the stored one from the same writer is ignored. Not ordered without a writerId. Null from older clients.</param>
+		/// <param name="writerId">The client instance numbering the reports. Session ids can be reused by a new client, whose numbering starts again.</param>
+		/// <returns>False if a numbered report was dropped because the session's stored needs kept changing; the caller should report again. An
+		/// unnumbered report, from a client that never resends, is then written as reported instead.</returns>
+		public async Task<bool> SetResourceNeedsAsync(ClusterId clusterId, string sessionId, string pool, Dictionary<string, int> resourceNeeds, UserId? userId = null, long? sequence = null, string? writerId = null)
 		{
-			SessionResourceNeeds needs = new(_clock.UtcNow, clusterId.ToString(), sessionId, pool, resourceNeeds);
-			await _redisService.GetDatabase().HashSetAsync(RedisKeyResourceNeeds(), needs.GetRedisHashKey(), needs.Serialize());
+			IDatabase redis = _redisService.GetDatabase();
+			ComputeClusterConfig config = GetClusterConfig(clusterId);
+
+			// Read, then write only if the session's field is unchanged, so an overlapping report of the same session cannot lose a decay peak.
+			// The check is on the field alone, so other sessions' writes never force a retry.
+			const int MaxAttempts = 5;
+			for (int attempt = 1; ; attempt++)
+			{
+				DateTime utcNow = _clock.UtcNow;
+				SessionResourceNeeds needs = new(utcNow, clusterId.ToString(), sessionId, pool, resourceNeeds, userId?.ToString()) { Sequence = sequence, WriterId = writerId };
+				RedisValue previousValue = await redis.HashGetAsync(RedisKeyResourceNeeds(), needs.GetRedisHashKey());
+				if (OnResourceNeedsReadForTest != null)
+				{
+					await OnResourceNeedsReadForTest();
+				}
+				SessionResourceNeeds? stored = TryDeserialize(previousValue);
+				if (sequence != null && writerId != null && stored?.WriterId == writerId && stored?.Sequence >= sequence)
+				{
+					return true; // A newer report already arrived, such as the session's final zero overtaking a stalled report
+				}
+				needs = WithDecay(needs, previousValue, utcNow, config);
+
+				RedisResult set = await redis.ScriptEvaluateAsync(CompareAndSetScript, [RedisKeyResourceNeeds()],
+					[needs.GetRedisHashKey(), previousValue.HasValue ? previousValue : RedisValue.EmptyString, previousValue.HasValue ? 0 : 1, needs.Serialize()]);
+				if ((int)set == 1)
+				{
+					return true;
+				}
+				if (attempt == MaxAttempts)
+				{
+					if (sequence == null)
+					{
+						// Older clients never resend a report that was not accepted, so theirs is written as reported: nothing carried from a read that is stale
+						SessionResourceNeeds asReported = new(utcNow, clusterId.ToString(), sessionId, pool, resourceNeeds, userId?.ToString());
+						asReported = asReported with { DecayedCores = asReported.CoresNeeded, WaitingSince = CapDemand(asReported.CoresNeeded, config.MaxDemandPerSession) > asReported.CoresGranted ? utcNow : null };
+						await redis.HashSetAsync(RedisKeyResourceNeeds(), asReported.GetRedisHashKey(), asReported.Serialize());
+						return true;
+					}
+					_logger.LogWarning("Resource needs for session {SessionId} kept changing; dropped this report", sessionId);
+					return false;
+				}
+			}
+		}
+
+		SessionResourceNeeds WithDecay(SessionResourceNeeds needs, RedisValue previousValue, DateTime utcNow, ComputeClusterConfig config)
+		{
+			SessionResourceNeeds? previous = TryDeserialize(previousValue);
+			if (previous is SessionResourceNeeds stored && utcNow > stored.Timestamp + _resourceNeedsMaxAge)
+			{
+				previous = null;
+			}
+
+			// The interval since the previous report follows the previous report's rule; the new report then bounds the result
+			double decayed = needs.CoresNeeded;
+			if (previous is SessionResourceNeeds prev)
+			{
+				double carried = prev.DecayFrom(prev.DecayedCores, utcNow - prev.Timestamp, config.DemandDecayHalfLifeSeconds);
+				decayed = needs.DecayFrom(carried, TimeSpan.Zero, config.DemandDecayHalfLifeSeconds);
+			}
+			needs = needs with { DecayedCores = decayed };
+
+			// A session keeps its wait start for as long as it has uncovered demand
+			if (CapDemand(needs.CoresNeeded, config.MaxDemandPerSession) > needs.CoresGranted)
+			{
+				needs = needs with { WaitingSince = previous?.WaitingSince ?? utcNow };
+			}
+			return needs;
+		}
+
+		static SessionResourceNeeds? TryDeserialize(RedisValue value)
+		{
+			try
+			{
+				return value.HasValue ? SessionResourceNeeds.Deserialize(value.ToString()) : null;
+			}
+			catch (JsonException)
+			{
+				return null;
+			}
+		}
+
+		static readonly ComputeClusterConfig s_defaultClusterConfig = new();
+
+		ComputeClusterConfig GetClusterConfig(ClusterId clusterId)
+			=> _computeConfig.CurrentValue.TryGetComputeCluster(clusterId, out ComputeClusterConfig? config) ? config : s_defaultClusterConfig;
+
+		static long CapDemand(long cores, long? cap) => cap is long max ? Math.Min(cores, Math.Max(0, max)) : cores;
+
+
+		/// <summary>
+		/// Demand for cores in one pool of a cluster, summed over the sessions reporting it
+		/// </summary>
+		/// <param name="ClusterId">Cluster ID</param>
+		/// <param name="Pool">Pool ID, empty for sessions that did not name one</param>
+		/// <param name="CoresNeeded">Cores needed, after the cluster's per-session and per-user caps</param>
+		/// <param name="CoresDecayed">Cores needed, with each session's demand decaying instead of dropping, after the same caps. What a pool should scale on.</param>
+		/// <param name="CoresGranted">Cores on helpers the sessions hold or have leased</param>
+		/// <param name="QueueDepth">Cores needed but not granted</param>
+		/// <param name="OldestWait">How long the longest-waiting session with uncovered demand has waited</param>
+		public record ComputeDemand(ClusterId ClusterId, string Pool, long CoresNeeded, long CoresDecayed, long CoresGranted, long QueueDepth, TimeSpan OldestWait);
+
+		/// <summary>
+		/// Sums the reported demand of live sessions per cluster and pool, applying each cluster's demand caps
+		/// </summary>
+		public async Task<List<ComputeDemand>> GetComputeDemandAsync()
+		{
+			DateTime utcNow = _clock.UtcNow;
+			Dictionary<(string ClusterId, string UserId), long> userNeeded = new();
+			Dictionary<(string ClusterId, string UserId), long> userDecayExtra = new();
+			Dictionary<(string ClusterId, string Pool), (long Needed, long Decayed, long Granted, long Queue, DateTime? OldestWait)> pools = new();
+
+			// A user's allowance goes first to the cores each session already holds, so a waiting session never takes it from one whose helpers are busy,
+			// then to the rest of each session's need, longest-waiting first. Every session's current need is reserved before any decay,
+			// so a session decaying elsewhere never pushes another below what it needs now, and the user's total stays within the cap.
+			List<(SessionResourceNeeds Srn, int? UserCap, long Needed, long Decayed)> sessions = new();
+			List<long> wanted = new();
+			foreach (SessionResourceNeeds srn in (await GetResourceNeedsAsync()).OrderBy(x => x.WaitingSince ?? DateTime.MaxValue).ThenBy(x => x.Timestamp))
+			{
+				ComputeClusterConfig config = GetClusterConfig(new ClusterId(srn.ClusterId));
+				int? userCap = srn.UserId != null ? config.MaxDemandPerUser : null;
+				long needed = CapDemand(srn.CoresNeeded, config.MaxDemandPerSession);
+				long decayed = CapDemand((long)Math.Round(srn.DecayFrom(srn.DecayedCores, utcNow - srn.Timestamp, config.DemandDecayHalfLifeSeconds)), config.MaxDemandPerSession);
+				wanted.Add(needed);
+				if (userCap is int cap)
+				{
+					userNeeded.TryGetValue((srn.ClusterId, srn.UserId!), out long used);
+					needed = CapDemand(Math.Min(needed, srn.CoresGranted), cap - used);
+					userNeeded[(srn.ClusterId, srn.UserId!)] = used + needed;
+				}
+				sessions.Add((srn, userCap, needed, decayed));
+			}
+			for (int idx = 0; idx < sessions.Count; idx++)
+			{
+				(SessionResourceNeeds srn, int? userCap, long needed, long decayed) = sessions[idx];
+				if (userCap is int cap)
+				{
+					long used = userNeeded[(srn.ClusterId, srn.UserId!)];
+					long extra = CapDemand(wanted[idx] - needed, cap - used);
+					userNeeded[(srn.ClusterId, srn.UserId!)] = used + extra;
+					needed += extra;
+				}
+				sessions[idx] = (srn, userCap, needed, Math.Max(needed, decayed));
+			}
+
+			foreach ((SessionResourceNeeds srn, int? userCap, long needed, long uncappedDecayed) in sessions)
+			{
+				long decayed = uncappedDecayed;
+				if (userCap is int cap)
+				{
+					userDecayExtra.TryGetValue((srn.ClusterId, srn.UserId!), out long usedExtra);
+					long allowance = Math.Max(0, cap - userNeeded[(srn.ClusterId, srn.UserId!)] - usedExtra);
+					long extra = Math.Min(decayed - needed, allowance);
+					decayed = needed + extra;
+					userDecayExtra[(srn.ClusterId, srn.UserId!)] = usedExtra + extra;
+				}
+				long queue = Math.Max(0, needed - srn.CoresGranted);
+
+				pools.TryGetValue((srn.ClusterId, srn.Pool), out var pool);
+				DateTime? oldestWait = pool.OldestWait;
+				if (queue > 0 && srn.WaitingSince is DateTime since && (oldestWait == null || since < oldestWait))
+				{
+					oldestWait = since;
+				}
+				pools[(srn.ClusterId, srn.Pool)] = (pool.Needed + needed, pool.Decayed + decayed, pool.Granted + srn.CoresGranted, pool.Queue + queue, oldestWait);
+			}
+
+			return pools
+				.Select(x => new ComputeDemand(new ClusterId(x.Key.ClusterId), x.Key.Pool, x.Value.Needed, x.Value.Decayed, x.Value.Granted, x.Value.Queue, x.Value.OldestWait is DateTime since ? utcNow - since : TimeSpan.Zero))
+				.ToList();
 		}
 
 		internal async Task<List<SessionResourceNeeds>> GetResourceNeedsAsync()
@@ -580,7 +809,7 @@ namespace HordeServer.Compute
 			IDatabase redis = _redisService.GetDatabase();
 			HashEntry[] hashEntries = await redis.HashGetAllAsync(RedisKeyResourceNeeds());
 			List<SessionResourceNeeds> validResourceNeeds = new();
-			List<RedisValue> invalidKeys = new();
+			List<HashEntry> invalidEntries = new();
 
 			foreach (HashEntry entry in hashEntries)
 			{
@@ -590,7 +819,11 @@ namespace HordeServer.Compute
 					bool isOutdated = _clock.UtcNow > srn.Timestamp + _resourceNeedsMaxAge;
 					if (isOutdated)
 					{
-						invalidKeys.Add(entry.Name.ToString());
+						// No longer counted, but a numbered one keeps its writer and sequence for a while, so an older report that arrives late is still ignored
+						if (srn.Sequence == null || _clock.UtcNow > srn.Timestamp + _resourceNeedsMaxAge + ResourceNeedsNumberingRetention)
+						{
+							invalidEntries.Add(entry);
+						}
 					}
 					else
 					{
@@ -600,19 +833,43 @@ namespace HordeServer.Compute
 				catch (JsonException je)
 				{
 					_logger.LogWarning(je, "Failed to deserialize compute resource needs (can be normal during version upgrades). Key={Key} Value={Value}", entry.Name, entry.Value);
-					invalidKeys.Add(entry.Name.ToString());
+					invalidEntries.Add(entry);
 				}
 			}
 
-			if (invalidKeys.Any())
+			if (invalidEntries.Count > 0 && OnExpiredResourceNeedsFoundForTest != null)
 			{
-				await redis.HashDeleteAsync(RedisKeyResourceNeeds(), invalidKeys.ToArray());
+				await OnExpiredResourceNeedsFoundForTest();
+			}
+			if (invalidEntries.Count > 0)
+			{
+				// Each only if unchanged since read, since a session may have reported again, such as its final zero. One call for all of them.
+				await redis.ScriptEvaluateAsync(CompareAndDeleteScript, [RedisKeyResourceNeeds()], invalidEntries.SelectMany(x => new[] { x.Name, x.Value }).ToArray());
 			}
 
 			return validResourceNeeds;
 		}
 
 		private static string RedisKeyResourceNeeds() => $"compute/resource-needs";
+
+		// Sets a hash field only if it still holds the expected value (or, when ARGV[3] is 1, does not exist). 1 if set.
+		const string CompareAndSetScript = @"
+local current = redis.call('HGET', KEYS[1], ARGV[1])
+if (ARGV[3] == '1' and current == false) or (ARGV[3] ~= '1' and current == ARGV[2]) then
+	redis.call('HSET', KEYS[1], ARGV[1], ARGV[4])
+	return 1
+end
+return 0";
+
+		// Deletes each hash field (ARGV holds field, expected value pairs) only if it still holds its expected value. The number deleted.
+		const string CompareAndDeleteScript = @"
+local deleted = 0
+for i = 1, #ARGV, 2 do
+	if redis.call('HGET', KEYS[1], ARGV[i]) == ARGV[i + 1] then
+		deleted = deleted + redis.call('HDEL', KEYS[1], ARGV[i])
+	end
+end
+return deleted";
 
 		/// <summary>
 		/// Record describing the resource needs for a session at a particular point in time
@@ -622,11 +879,62 @@ namespace HordeServer.Compute
 		/// <param name="SessionId">Session ID</param>
 		/// <param name="Pool">Pool ID</param>
 		/// <param name="ResourceNeeds">Resource needs</param>
-		internal record struct SessionResourceNeeds(DateTime Timestamp, string ClusterId, string SessionId, string Pool, Dictionary<string, int> ResourceNeeds)
+		/// <param name="UserId">User the session belongs to</param>
+		/// <param name="WaitingSince">When the session's current wait for cores started, or null if its demand is covered</param>
+		/// <param name="DecayedCores">The session's decayed demand at <paramref name="Timestamp"/></param>
+		/// <remarks><see cref="Sequence"/>: the client's number for this report, or null if the client does not number them</remarks>
+		internal record struct SessionResourceNeeds(DateTime Timestamp, string ClusterId, string SessionId, string Pool, Dictionary<string, int> ResourceNeeds, string? UserId = null, DateTime? WaitingSince = null, double DecayedCores = 0)
 		{
+			// Demand keys reported by UnrealBuildTool and UbaCoordinatorHorde
+			public const string CoresNeededKey = KnownResourceNames.LogicalCores;
+			public const string CoresActiveKey = "LogicalCoresActive";
+			public const string CoresQueuedKey = "LogicalCoresQueued";
+			public const string CoresRemainingKey = "LogicalCoresRemaining"; // Optional: all remote-capable work left, including work blocked on dependencies
+
+			public long? Sequence { get; init; }
+			public string? WriterId { get; init; }
+
+			[JsonIgnore]
+			public readonly int CoresNeeded => GetCores(CoresNeededKey);
+			[JsonIgnore]
+			public readonly long CoresGranted => (long)GetCores(CoresActiveKey) + GetCores(CoresQueuedKey);
+			/// <summary>
+			/// Carries an earlier decayed demand forward to now: it holds at up to the session's remaining work when the session reports that,
+			/// decays by the half-life when it does not, and never drops below what is needed now.
+			/// </summary>
+			public readonly double DecayFrom(double previous, TimeSpan elapsed, int halfLifeSeconds)
+			{
+				// A session needing, holding and expecting nothing is done (UBT reports this when a session ends); its helpers serve other sessions now
+				if (halfLifeSeconds <= 0 || IsDone)
+				{
+					return CoresNeeded;
+				}
+
+				double decayed = previous;
+				if (ResourceNeeds.ContainsKey(CoresRemainingKey))
+				{
+					int remaining = GetCores(CoresRemainingKey);
+					decayed = (remaining >= previous) ? previous : remaining;
+				}
+				else
+				{
+					decayed *= Math.Pow(2.0, -Math.Max(0.0, elapsed.TotalSeconds) / halfLifeSeconds);
+				}
+				return Math.Max(CoresNeeded, decayed);
+			}
+
+			[JsonIgnore]
+			public readonly bool IsDone => CoresNeeded == 0 && ResourceNeeds.ContainsKey(CoresActiveKey) && CoresGranted == 0 && GetCores(CoresRemainingKey) == 0;
+
+			readonly int GetCores(string key) => ResourceNeeds.TryGetValue(key, out int value) ? Math.Max(0, value) : 0;
+
 			public string GetRedisHashKey() => $"{ClusterId}:{SessionId}:{Pool}";
 			public string Serialize() => JsonSerializer.Serialize(this);
-			public static SessionResourceNeeds Deserialize(string value) => JsonSerializer.Deserialize<SessionResourceNeeds>(value);
+			public static SessionResourceNeeds Deserialize(string value)
+			{
+				SessionResourceNeeds srn = JsonSerializer.Deserialize<SessionResourceNeeds>(value);
+				return srn.ResourceNeeds == null ? srn with { ResourceNeeds = [] } : srn; // Older servers stored null from a request with "resourceNeeds": null
+			}
 		}
 
 		private static string RedisKeyComputeRequests(DateTimeOffset timestamp)

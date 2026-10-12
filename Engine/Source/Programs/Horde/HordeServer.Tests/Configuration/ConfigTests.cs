@@ -15,6 +15,7 @@ using HordeServer.Plugins;
 using HordeServer.Projects;
 using HordeServer.Server;
 using HordeServer.Streams;
+using HordeServer.Utilities;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -146,6 +147,22 @@ namespace HordeServer.Tests.Configuration
 		{
 			bool result = gc.TryGetNetworkConfig(IPAddress.Parse(ip), out NetworkConfig? networkConfig);
 			return result ? networkConfig : null;
+		}
+
+		[TestMethod]
+		public async Task ComputeClusterDemandCapsAsync()
+		{
+			InMemoryConfigSource source = new InMemoryConfigSource();
+			Uri uri = new Uri("memory:///compute");
+			source.Add(uri, System.Text.Encoding.UTF8.GetBytes("{ \"clusters\": [ { \"id\": \"default\" }, { \"id\": \"farm\", \"maxDemandPerSession\": null, \"maxDemandPerUser\": 64 } ] }"));
+
+			ConfigContext context = new ConfigContext(JsonUtils.DefaultSerializerOptions, new Dictionary<string, IConfigSource> { ["memory"] = source }, NullLogger.Instance);
+			ComputeConfig config = await context.ReadAsync<ComputeConfig>(uri, CancellationToken.None);
+
+			Assert.AreEqual(576, config.Clusters[0].MaxDemandPerSession);
+			Assert.IsNull(config.Clusters[0].MaxDemandPerUser);
+			Assert.IsNull(config.Clusters[1].MaxDemandPerSession);
+			Assert.AreEqual(64, config.Clusters[1].MaxDemandPerUser);
 		}
 
 		[TestMethod]

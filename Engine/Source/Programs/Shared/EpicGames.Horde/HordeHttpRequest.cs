@@ -88,6 +88,13 @@ namespace EpicGames.Horde
 			return await httpClient.PostAsJsonAsync<TRequest>(relativePath, request, s_jsonSerializerOptions, cancellationToken);
 		}
 
+		// Returns once the status and headers arrive, so the caller decides what a failure reading the body means
+		internal static async Task<HttpResponseMessage> PostForHeadersAsync<TRequest>(HttpClient httpClient, string relativePath, TRequest request, CancellationToken cancellationToken = default)
+		{
+			using HttpRequestMessage message = new(HttpMethod.Post, relativePath) { Content = JsonContent.Create(request, options: s_jsonSerializerOptions) };
+			return await httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+		}
+
 		/// <summary>
 		/// Posts an object to an HTTP endpoint as a JSON object, and parses the response object
 		/// </summary>

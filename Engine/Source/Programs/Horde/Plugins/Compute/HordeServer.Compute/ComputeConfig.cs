@@ -322,6 +322,23 @@ namespace HordeServer
 		public UbaComputeClusterConfig? Uba { get; set; }
 
 		/// <summary>
+		/// Most cores one session's reported demand counts for in the demand ledger. Null counts all of it.
+		/// </summary>
+		public int? MaxDemandPerSession { get; set; } = 576;
+
+		/// <summary>
+		/// Most cores one user's reported demand counts for in the demand ledger, across their sessions. Null counts all of it.
+		/// </summary>
+		public int? MaxDemandPerUser { get; set; }
+
+		/// <summary>
+		/// Half-life in seconds of a session's demand decay. Demand rises at once; when it falls it holds at up to the session's reported
+		/// remaining work, or decays by this half-life if the session reports none, never below its current need. A session that needs,
+		/// holds and expects nothing is done and drops out at once. Zero or less turns off both the hold and the decay, so demand follows the current need.
+		/// </summary>
+		public int DemandDecayHalfLifeSeconds { get; set; } = 60;
+
+		/// <summary>
 		/// Callback post loading this config file
 		/// </summary>
 		/// <param name="parentAcl">The parent config instance</param>

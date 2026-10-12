@@ -219,7 +219,8 @@ namespace EpicGames.Horde
 				sessionId = $"{jobId}-{batchId}-{stepId}";
 			}
 
-			return new ServerComputeClient(CreateAuthenticatedHttpClient(), sessionId, _loggerFactory.CreateLogger<ServerComputeClient>());
+			// A job step's ID is shared by every client the step creates
+			return new ServerComputeClient(CreateAuthenticatedHttpClient(), sessionId, sessionIdReused: sessionId != null, _loggerFactory.CreateLogger<ServerComputeClient>());
 		}
 
 		/// <inheritdoc/>

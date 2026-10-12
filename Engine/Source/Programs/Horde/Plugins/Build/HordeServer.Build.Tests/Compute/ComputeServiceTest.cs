@@ -8,10 +8,12 @@ using System.Text.RegularExpressions;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Compute;
+using EpicGames.Horde.Users;
 using HordeServer.Acls;
 using HordeServer.Agents;
 using HordeServer.Compute;
 using HordeServer.Plugins;
+using HordeServer.Server;
 using HordeServer.Utilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -92,6 +94,528 @@ namespace HordeServer.Tests.Compute
 
 			await Clock.AdvanceAsync(TimeSpan.FromMinutes(6));
 			Assert.AreEqual(0, (await ComputeService.GetResourceNeedsAsync()).Count);
+		}
+
+		static Dictionary<string, int> Demand(int needed, int active = 0, int queued = 0, int? remaining = null)
+		{
+			Dictionary<string, int> demand = new() { ["LogicalCores"] = needed, ["LogicalCoresActive"] = active, ["LogicalCoresQueued"] = queued };
+			if (remaining != null)
+			{
+				demand["LogicalCoresRemaining"] = remaining.Value;
+			}
+			return demand;
+		}
+
+		void SetClusterConfig(ComputeClusterConfig cluster)
+		{
+			IOptionsMonitor<ComputeConfig> computeConfig = ServiceProvider.GetRequiredService<IOptionsMonitor<ComputeConfig>>();
+			computeConfig.CurrentValue.Clusters = [cluster];
+			computeConfig.CurrentValue.PostLoad(new PluginConfigOptions(ConfigVersion.Latest, Enumerable.Empty<IPluginConfig>(), new AclConfig()));
+		}
+
+		void SetDemandCaps(int? perSession, int? perUser)
+			=> SetClusterConfig(new ComputeClusterConfig { Id = _cluster1, MaxDemandPerSession = perSession, MaxDemandPerUser = perUser });
+
+		async Task<ComputeService.ComputeDemand> GetSingleDemandAsync()
+		{
+			List<ComputeService.ComputeDemand> demand = await ComputeService.GetComputeDemandAsync();
+			Assert.AreEqual(1, demand.Count);
+			return demand[0];
+		}
+
+		[TestMethod]
+		public async Task PerUserCapNeverPushesDecayedBelowNeedAsync()
+		{
+			SetDemandCaps(null, 100);
+			UserId user = UserId.Parse("63f7d3525119b9aa4c0f0001");
+			// One session decays at 100 cores in pool1 while waiting on 10; the same user's other session needs 90 more in pool2
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(100, remaining: 100), user);
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(10, remaining: 100), user);
+			await Clock.AdvanceAsync(TimeSpan.FromSeconds(1)); // session1 has waited longest, so it takes the user's allowance first
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool2", Demand(100), user);
+
+			List<ComputeService.ComputeDemand> demand = await ComputeService.GetComputeDemandAsync();
+			ComputeService.ComputeDemand pool1 = demand.Single(x => x.Pool == "pool1");
+			ComputeService.ComputeDemand pool2 = demand.Single(x => x.Pool == "pool2");
+			Assert.AreEqual(90, pool2.CoresNeeded); // What the user's allowance leaves after session1's need
+			Assert.AreEqual(90, pool2.CoresDecayed, "Never below need");
+			Assert.AreEqual(10, pool1.CoresDecayed, "Both needs fill the cap, leaving nothing for session1's decay");
+			Assert.AreEqual(100, pool1.CoresDecayed + pool2.CoresDecayed, "The user's total stays within the cap");
+		}
+
+		[TestMethod]
+		public async Task PerUserCapKeepsCoresASessionHoldsAsync()
+		{
+			SetDemandCaps(null, 100);
+			UserId user = UserId.Parse("63f7d3525119b9aa4c0f0001");
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(40, active: 40), user); // Covered, helpers busy
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool2", Demand(100), user); // Waiting
+
+			List<ComputeService.ComputeDemand> demand = await ComputeService.GetComputeDemandAsync();
+			Assert.AreEqual(40, demand.Single(x => x.Pool == "pool1").CoresDecayed, "The waiting session does not take the covered one's cores");
+			Assert.AreEqual(60, demand.Single(x => x.Pool == "pool2").CoresNeeded);
+		}
+
+		[TestMethod]
+		public async Task StoredRecordWithNullResourceNeedsIsReadAsEmptyAsync()
+		{
+			// Older servers stored a request's explicit "resourceNeeds": null
+			ComputeService.SessionResourceNeeds legacy = new(Clock.UtcNow, _cluster1.ToString(), "session1", "pool1", null!);
+			await GetRedisServiceSingleton().GetDatabase().HashSetAsync("compute/resource-needs", legacy.GetRedisHashKey(), legacy.Serialize());
+
+			Assert.AreEqual(0, (await GetSingleDemandAsync()).CoresNeeded);
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(8));
+			Assert.AreEqual(8, (await GetSingleDemandAsync()).CoresNeeded);
+		}
+
+		[TestMethod]
+		public async Task NumberedReportsWithoutAWriterAreNotOrderedAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(40), sequence: Int64.MaxValue);
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(60), sequence: 1);
+			Assert.AreEqual(60, (await GetSingleDemandAsync()).CoresNeeded);
+		}
+
+		[TestMethod]
+		public async Task PerUserCapLeavesDecayTheAllowanceAfterNeedsAsync()
+		{
+			SetDemandCaps(null, 150);
+			UserId user = UserId.Parse("63f7d3525119b9aa4c0f0001");
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(100, remaining: 100), user);
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(10, remaining: 100), user);
+			await Clock.AdvanceAsync(TimeSpan.FromSeconds(1));
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool2", Demand(90), user);
+
+			List<ComputeService.ComputeDemand> demand = await ComputeService.GetComputeDemandAsync();
+			Assert.AreEqual(60, demand.Single(x => x.Pool == "pool1").CoresDecayed, "10 needed plus the 50 the two needs leave of the cap");
+			Assert.AreEqual(90, demand.Single(x => x.Pool == "pool2").CoresDecayed);
+		}
+
+		[TestMethod]
+		public async Task ReportDroppedAfterRepeatedConflictsReturnsFalseAsync()
+		{
+			// Another report of the session lands between every read and write
+			bool inHook = false;
+			int competing = 0;
+			ComputeService.OnResourceNeedsReadForTest = async () =>
+			{
+				if (inHook)
+				{
+					return;
+				}
+				inHook = true;
+				Assert.IsTrue(await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(200 + ++competing)));
+				inHook = false;
+			};
+
+			Assert.IsFalse(await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(10), sequence: 1, writerId: "client"));
+			Assert.AreEqual(5, competing, "Retried up to the attempt limit");
+			Assert.AreEqual(205, (await GetSingleDemandAsync()).CoresNeeded, "The dropped report wrote nothing; the client resends it");
+		}
+
+		[TestMethod]
+		public async Task UnnumberedReportIsWrittenAsItIsAfterRepeatedConflictsAsync()
+		{
+			bool inHook = false;
+			int competing = 0;
+			ComputeService.OnResourceNeedsReadForTest = async () =>
+			{
+				if (!inHook)
+				{
+					inHook = true;
+					await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(200 + ++competing));
+					inHook = false;
+				}
+			};
+
+			// An older client never resends a report that was not accepted, so it is written regardless, with nothing carried from an earlier read
+			Assert.IsTrue(await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(10)));
+			ComputeService.OnResourceNeedsReadForTest = null;
+			ComputeService.ComputeDemand demand = await GetSingleDemandAsync();
+			Assert.AreEqual(10, demand.CoresNeeded);
+			Assert.AreEqual(10, demand.CoresDecayed, "Its own need, not decay carried from the 205-core read it lost the race to");
+		}
+
+		[TestMethod]
+		public async Task ExpiredNumberedSessionStillIgnoresALateOlderReportAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(0), sequence: 5, writerId: "client"); // The final zero
+			await Clock.AdvanceAsync(TimeSpan.FromMinutes(3)); // Expired
+			Assert.AreEqual(0, (await ComputeService.GetResourceNeedsAsync()).Count, "No longer counted");
+
+			// A report numbered before the zero, delivered more than 2 minutes late
+			Assert.IsTrue(await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(48), sequence: 4, writerId: "client"));
+			Assert.AreEqual(0, (await ComputeService.GetResourceNeedsAsync()).Count, "Still compared with the expired zero, so ignored");
+
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(16), sequence: 6, writerId: "client");
+			Assert.AreEqual(16, (await GetSingleDemandAsync()).CoresNeeded, "A newer report is stored as usual");
+		}
+
+		[TestMethod]
+		public async Task ExpiredSessionsAreDeletedOnceTheirNumberingIsNoLongerNeededAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "numbered", "pool1", Demand(8), sequence: 5, writerId: "client");
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "unnumbered", "pool1", Demand(8));
+			await Clock.AdvanceAsync(TimeSpan.FromMinutes(3));
+			await ComputeService.GetResourceNeedsAsync();
+			StackExchange.Redis.HashEntry[] left = await GetRedisServiceSingleton().GetDatabase().HashGetAllAsync("compute/resource-needs");
+			CollectionAssert.AreEqual(new[] { "numbered" }, left.Select(x => ComputeService.SessionResourceNeeds.Deserialize(x.Value.ToString()).SessionId).ToArray(), "The unnumbered one goes at once");
+
+			await Clock.AdvanceAsync(ComputeService.ResourceNeedsNumberingRetention);
+			await ComputeService.GetResourceNeedsAsync();
+			Assert.AreEqual(0, (await GetRedisServiceSingleton().GetDatabase().HashGetAllAsync("compute/resource-needs")).Length);
+		}
+
+		[TestMethod]
+		public async Task OneCleanupKeepsReportsThatLandedAndDeletesTheRestAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(48));
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool1", Demand(16));
+			await Clock.AdvanceAsync(TimeSpan.FromMinutes(3)); // Both expired
+			ComputeService.OnExpiredResourceNeedsFoundForTest = async () =>
+			{
+				ComputeService.OnExpiredResourceNeedsFoundForTest = null;
+				await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(8)); // session1 reports again meanwhile
+			};
+			await ComputeService.GetResourceNeedsAsync();
+
+			List<ComputeService.SessionResourceNeeds> left = await ComputeService.GetResourceNeedsAsync();
+			Assert.AreEqual("session1", left.Single().SessionId, "session2 deleted, session1's new report kept");
+			Assert.AreEqual(8, left.Single().CoresNeeded);
+		}
+
+		[TestMethod]
+		public async Task OverlappingReportKeepsDecayPeakAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(100));
+
+			// A second report of the same session lands between this report's read and write
+			ComputeService.OnResourceNeedsReadForTest = async () =>
+			{
+				ComputeService.OnResourceNeedsReadForTest = null;
+				await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(200));
+			};
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(10));
+
+			Assert.AreEqual(200, (await GetSingleDemandAsync()).CoresDecayed, "The 200-core peak survives the overlapping write");
+		}
+
+		[TestMethod]
+		public async Task ReportArrivingAfterANewerOneIsIgnoredAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(0), sequence: 2, writerId: "client"); // The final zero
+			Assert.IsTrue(await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(100), sequence: 1, writerId: "client"), "Accepted, so the client does not resend it");
+			ComputeService.ComputeDemand demand = await GetSingleDemandAsync();
+			Assert.AreEqual(0, demand.CoresNeeded, "The stalled report did not bring the finished session back");
+			Assert.AreEqual(0, demand.CoresDecayed);
+
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(40), sequence: 3, writerId: "client");
+			Assert.AreEqual(40, (await GetSingleDemandAsync()).CoresNeeded, "Newer reports still land");
+		}
+
+		[TestMethod]
+		public async Task ExpiryCleanupKeepsAReportThatLandedSinceAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(48), sequence: 1, writerId: "client");
+			await Clock.AdvanceAsync(TimeSpan.FromMinutes(3) + ComputeService.ResourceNeedsNumberingRetention); // Expired, and its numbering no longer kept
+
+			// The session's final zero lands between cleanup reading the expired report and deleting it
+			ComputeService.OnExpiredResourceNeedsFoundForTest = async () =>
+			{
+				ComputeService.OnExpiredResourceNeedsFoundForTest = null;
+				await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(0), sequence: 3, writerId: "client");
+			};
+			await ComputeService.GetResourceNeedsAsync();
+
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(100), sequence: 2, writerId: "client"); // A late report sent before the zero
+			Assert.AreEqual(0, (await GetSingleDemandAsync()).CoresNeeded, "The zero survived cleanup, so the late report is still ignored");
+		}
+
+		[TestMethod]
+		public async Task ANewWriterOfAReusedSessionIdIsStoredAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "job-step-session", "pool1", Demand(40), sequence: 5, writerId: "client-a");
+			// A new client for the same job step reuses the session id, and its numbering starts again
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "job-step-session", "pool1", Demand(60), sequence: 1, writerId: "client-b");
+			Assert.AreEqual(60, (await GetSingleDemandAsync()).CoresNeeded, "Stored, not ignored as older than client-a's report");
+
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "job-step-session", "pool1", Demand(10), sequence: 1, writerId: "client-b");
+			Assert.AreEqual(60, (await GetSingleDemandAsync()).CoresNeeded, "Within one writer, an older or repeated number is still ignored");
+		}
+
+		[TestMethod]
+		public async Task OtherSessionsWritingNeverForceARetryAsync()
+		{
+			int reads = 0;
+			ComputeService.OnResourceNeedsReadForTest = async () =>
+			{
+				if (++reads == 1)
+				{
+					await ComputeService.SetResourceNeedsAsync(_cluster1, "other-session", "pool1", Demand(8)); // Lands between this report's read and write
+				}
+			};
+			Assert.IsTrue(await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(40)));
+			ComputeService.OnResourceNeedsReadForTest = null;
+			Assert.AreEqual(2, reads, "One read for this report and one for the other session's; no retry of this one");
+		}
+
+		[TestMethod]
+		public async Task DemandGaugesAreExportedThroughTheMeterAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(40, active: 16));
+			await ComputeService.RefreshDemandGaugesAsync();
+
+			using MetricRecorder recorder = new(Meter, "horde.compute.demand.");
+			recorder.RecordObservableInstruments();
+			Dictionary<string, double> exported = new[] { "coresNeeded", "coresDecayed", "coresGranted", "queueDepth", "oldestWaitSeconds" }
+				.SelectMany(x => recorder.Get($"horde.compute.demand.{x}")).Where(x => x.GetTag("pool") == "pool1").ToDictionary(x => x.Name, x => x.Value);
+
+			Assert.AreEqual(40, exported["horde.compute.demand.coresNeeded"]);
+			Assert.AreEqual(40, exported["horde.compute.demand.coresDecayed"]);
+			Assert.AreEqual(16, exported["horde.compute.demand.coresGranted"]);
+			Assert.AreEqual(24, exported["horde.compute.demand.queueDepth"]);
+			Assert.IsTrue(exported.ContainsKey("horde.compute.demand.oldestWaitSeconds"));
+		}
+
+		[TestMethod]
+		public async Task ReportsWithoutSequenceAreAlwaysStoredAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(40), sequence: 5, writerId: "client");
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(60)); // An older client numbers nothing
+			Assert.AreEqual(60, (await GetSingleDemandAsync()).CoresNeeded);
+		}
+
+		[TestMethod]
+		public async Task CoreSumsDoNotOverflowAsync()
+		{
+			SetDemandCaps(null, null);
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(Int32.MaxValue, active: Int32.MaxValue, queued: Int32.MaxValue));
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool1", Demand(Int32.MaxValue));
+
+			ComputeService.ComputeDemand demand = await GetSingleDemandAsync();
+			Assert.AreEqual(2L * Int32.MaxValue, demand.CoresNeeded);
+			Assert.AreEqual(2L * Int32.MaxValue, demand.CoresDecayed);
+			Assert.AreEqual(2L * Int32.MaxValue, demand.CoresGranted);
+			Assert.AreEqual((long)Int32.MaxValue, demand.QueueDepth); // Only session2's need is uncovered
+		}
+
+		[TestMethod]
+		public async Task DemandGaugesReportZeroAfterSessionsExpireAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(40));
+			await ComputeService.RefreshDemandGaugesAsync();
+			Assert.AreEqual(40, ComputeService.DemandGaugeValues.Single().CoresNeeded);
+
+			await Clock.AdvanceAsync(TimeSpan.FromMinutes(3)); // The report expires
+			await ComputeService.RefreshDemandGaugesAsync();
+			ComputeService.ComputeDemand zero = ComputeService.DemandGaugeValues.Single();
+			Assert.AreEqual("pool1", zero.Pool);
+			Assert.AreEqual(0, zero.CoresNeeded + zero.CoresDecayed + zero.CoresGranted + zero.QueueDepth, "Reports zero rather than its last value");
+
+			await Clock.AdvanceAsync(TimeSpan.FromMinutes(61));
+			await ComputeService.RefreshDemandGaugesAsync();
+			Assert.AreEqual(0, ComputeService.DemandGaugeValues.Count, "Dropped an hour after the pool was last seen");
+		}
+
+		[TestMethod]
+		public async Task ReportWithOnlyLogicalCoresStillCountsAsync()
+		{
+			// Clients older than the demand contract report LogicalCores alone, without active, queued or remaining cores
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", new() { ["LogicalCores"] = 64, ["ram"] = 1000 });
+			ComputeService.ComputeDemand demand = await GetSingleDemandAsync();
+			Assert.AreEqual(64, demand.CoresNeeded);
+			Assert.AreEqual(64, demand.CoresDecayed);
+			Assert.AreEqual(0, demand.CoresGranted);
+			Assert.AreEqual(64, demand.QueueDepth);
+
+			// Without an active key a zero is not read as a finished session, so its demand decays rather than dropping
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", new() { ["LogicalCores"] = 0 });
+			Assert.AreEqual(64, (await GetSingleDemandAsync()).CoresDecayed);
+			await Clock.AdvanceAsync(TimeSpan.FromSeconds(60));
+			Assert.AreEqual(32, (await GetSingleDemandAsync()).CoresDecayed);
+		}
+
+		[TestMethod]
+		public async Task DemandSumsSessionsAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(10));
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool1", Demand(10));
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session3", "pool1", Demand(10));
+
+			ComputeService.ComputeDemand demand = await GetSingleDemandAsync();
+			Assert.AreEqual(_cluster1, demand.ClusterId);
+			Assert.AreEqual("pool1", demand.Pool);
+			Assert.AreEqual(30, demand.CoresNeeded);
+			Assert.AreEqual(0, demand.CoresGranted);
+			Assert.AreEqual(30, demand.QueueDepth);
+		}
+
+		[TestMethod]
+		public async Task DemandQueueDepthExcludesGrantedCoresAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(48, active: 32, queued: 8));
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool1", Demand(16, active: 32)); // Holding more than it needs never offsets another session's queue
+
+			ComputeService.ComputeDemand demand = await GetSingleDemandAsync();
+			Assert.AreEqual(64, demand.CoresNeeded);
+			Assert.AreEqual(72, demand.CoresGranted);
+			Assert.AreEqual(8, demand.QueueDepth);
+		}
+
+		[TestMethod]
+		public async Task DemandPerSessionCapDefaultsTo576Async()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(1000));
+			Assert.AreEqual(576, (await GetSingleDemandAsync()).CoresNeeded);
+		}
+
+		[TestMethod]
+		public async Task DemandNullCapsCountAllDemandAsync()
+		{
+			SetDemandCaps(null, null);
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(1000), UserId.Anonymous);
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool1", Demand(1000), UserId.Anonymous);
+			Assert.AreEqual(2000, (await GetSingleDemandAsync()).CoresNeeded);
+		}
+
+		[TestMethod]
+		public async Task DemandPerUserCapAsync()
+		{
+			SetDemandCaps(null, 20);
+			UserId userA = UserId.Parse("63f7d3525119b9aa4c0f0001");
+			UserId userB = UserId.Parse("63f7d3525119b9aa4c0f0002");
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(15), userA);
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool2", Demand(15), userA); // The cap spans pools
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session3", "pool1", Demand(15), userB);
+
+			List<ComputeService.ComputeDemand> demand = await ComputeService.GetComputeDemandAsync();
+			Assert.AreEqual(35, demand.Sum(x => x.CoresNeeded));
+			Assert.AreEqual(35, demand.Sum(x => x.QueueDepth));
+		}
+
+		[TestMethod]
+		public async Task DemandRisesAtOnceAndDecaysByHalfLifeAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(10));
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(100));
+			Assert.AreEqual(100, (await GetSingleDemandAsync()).CoresDecayed);
+
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(16, active: 16)); // Still holding a helper
+			ComputeService.ComputeDemand demand = await GetSingleDemandAsync();
+			Assert.AreEqual(16, demand.CoresNeeded);
+			Assert.AreEqual(100, demand.CoresDecayed);
+			Assert.AreEqual(0, demand.QueueDepth, "Queue depth uses current demand");
+
+			await Clock.AdvanceAsync(TimeSpan.FromSeconds(60));
+			Assert.AreEqual(50, (await GetSingleDemandAsync()).CoresDecayed, "Decays between reports");
+
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(16, active: 16));
+			await Clock.AdvanceAsync(TimeSpan.FromSeconds(60));
+			Assert.AreEqual(25, (await GetSingleDemandAsync()).CoresDecayed, "Decay carries across reports");
+
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(40));
+			Assert.AreEqual(40, (await GetSingleDemandAsync()).CoresDecayed, "Never below current demand");
+		}
+
+		[TestMethod]
+		public async Task DemandDecayIsCappedByRemainingWorkAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(84, remaining: 383));
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(0, remaining: 300)); // A gate is running with work behind it
+			Assert.AreEqual(84, (await GetSingleDemandAsync()).CoresDecayed);
+
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(0, remaining: 50)); // Less left than is held
+			Assert.AreEqual(50, (await GetSingleDemandAsync()).CoresDecayed);
+
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(0, remaining: 0)); // Done
+			Assert.AreEqual(0, (await GetSingleDemandAsync()).CoresDecayed);
+		}
+
+		[TestMethod]
+		public async Task DemandHoldsWhileRemainingWorkCoversItAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(100, remaining: 400));
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(0, remaining: 300));
+			await Clock.AdvanceAsync(TimeSpan.FromSeconds(60));
+			Assert.AreEqual(100, (await GetSingleDemandAsync()).CoresDecayed, "Holds between reports");
+
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(0, remaining: 300));
+			await Clock.AdvanceAsync(TimeSpan.FromSeconds(60));
+			Assert.AreEqual(100, (await GetSingleDemandAsync()).CoresDecayed, "Holds across reports");
+
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(10, active: 10));
+			await Clock.AdvanceAsync(TimeSpan.FromSeconds(60));
+			Assert.AreEqual(50, (await GetSingleDemandAsync()).CoresDecayed, "Decays once remaining work is no longer reported");
+		}
+
+		[TestMethod]
+		public async Task DemandDecayOffWithZeroHalfLifeAsync()
+		{
+			SetClusterConfig(new ComputeClusterConfig { Id = _cluster1, DemandDecayHalfLifeSeconds = 0 });
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(100, remaining: 400));
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(0, remaining: 300));
+			Assert.AreEqual(0, (await GetSingleDemandAsync()).CoresDecayed);
+		}
+
+		[TestMethod]
+		public async Task DemandDecayIsCappedLikeDemandAsync()
+		{
+			SetDemandCaps(null, 20);
+			UserId user = UserId.Parse("63f7d3525119b9aa4c0f0001");
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(15), user);
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool1", Demand(15), user);
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(1, active: 1), user);
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool1", Demand(1, active: 1), user);
+			Assert.AreEqual(20, (await GetSingleDemandAsync()).CoresDecayed);
+		}
+
+		[TestMethod]
+		public async Task FinishedSessionDropsAtOnceAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(100, active: 64));
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(0)); // Needs, holds and expects nothing
+			Assert.AreEqual(0, (await GetSingleDemandAsync()).CoresDecayed, "A finished session's helpers serve other sessions; decaying it would count them twice");
+
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool1", Demand(100, active: 64));
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool1", Demand(0, remaining: 200)); // Released its helpers, but more work is coming
+			Assert.AreEqual(100, (await GetSingleDemandAsync()).CoresDecayed, "Not finished while remaining work is reported");
+		}
+
+		[TestMethod]
+		public void DemandLoadsRecordsWithoutUserOrWait()
+		{
+			ComputeService.SessionResourceNeeds srn = ComputeService.SessionResourceNeeds.Deserialize(
+				"{\"Timestamp\":\"2026-01-01T00:00:00Z\",\"ClusterId\":\"cluster1\",\"SessionId\":\"s\",\"Pool\":\"pool1\",\"ResourceNeeds\":{\"LogicalCores\":12}}");
+			Assert.IsNull(srn.UserId);
+			Assert.IsNull(srn.WaitingSince);
+			Assert.AreEqual(12, srn.CoresNeeded);
+			StringAssert.DoesNotMatch(srn.Serialize(), new Regex("CoresNeeded|CoresGranted"));
+		}
+
+		[TestMethod]
+		public async Task DemandExpiresAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(10));
+			await Clock.AdvanceAsync(TimeSpan.FromMinutes(3));
+			Assert.AreEqual(0, (await ComputeService.GetComputeDemandAsync()).Count);
+		}
+
+		[TestMethod]
+		public async Task DemandOldestWaitTracksUncoveredDemandAsync()
+		{
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(16));
+			await Clock.AdvanceAsync(TimeSpan.FromSeconds(30));
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(32, queued: 16)); // Still waiting
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool1", Demand(8)); // Starts waiting now
+			Assert.AreEqual(TimeSpan.FromSeconds(30), (await GetSingleDemandAsync()).OldestWait);
+
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(32, active: 32)); // Covered
+			await Clock.AdvanceAsync(TimeSpan.FromSeconds(10));
+			Assert.AreEqual(TimeSpan.FromSeconds(10), (await GetSingleDemandAsync()).OldestWait);
+
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(48, active: 32)); // Waits again, from now
+			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool1", Demand(8, active: 8));
+			Assert.AreEqual(TimeSpan.Zero, (await GetSingleDemandAsync()).OldestWait);
 		}
 
 		[TestMethod]
