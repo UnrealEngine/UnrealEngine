@@ -105,6 +105,8 @@ void Build(const FGridSampleGrassTypeDesc& Type, int32 Lod, float InFootprintSca
 		const float LeanMag = FMath::Lerp(Type.Advanced.LeanMinFraction, 1.0f, GridSampleGrass::SlotRand(Key, (uint32)BladeIndex, Seed, 127u));
 		const float LeanCm = LeanSign * LeanMag * Type.BladeLeanFraction * HeightCm;
 		const float DroopedHeightCm = HeightCm * (1.0f - Type.Advanced.DroopFraction * LeanMag);
+		// Vertex alpha carries a per-blade random for blade materials.
+		const uint8 BladeRandom = (uint8)(GridSampleGrass::SlotRand(Key, (uint32)BladeIndex, Seed, 137u) * 256.0f);
 
 		const FVector2f Root2D(FMath::Cos(AngleRad) * RadialCm, FMath::Sin(AngleRad) * RadialCm);
 		const FVector2f Across(FMath::Cos(FacingRad), FMath::Sin(FacingRad));
@@ -145,7 +147,8 @@ void Build(const FGridSampleGrassTypeDesc& Type, int32 Lod, float InFootprintSca
 			const FVector3f RowNormal(-LeanDir.X * RowVertFrac * LeanSign, -LeanDir.Y * RowVertFrac * LeanSign, FMath::Abs(RowLeanFrac));
 			const FPackedNormal PackedRowNormal((RowNormal + FVector3f(0.0f, 0.0f, Type.Advanced.NormalUpBias)).GetSafeNormal());
 
-			const FColor RowColor = (RootLinear + (Type.TipColor - RootLinear) * RowT).ToFColor(false);
+			FColor RowColor = (RootLinear + (Type.TipColor - RootLinear) * RowT).ToFColor(false);
+			RowColor.A = BladeRandom;
 			OutGeometry.Positions.Add(RowCenter - AcrossRow);
 			OutGeometry.Positions.Add(RowCenter + AcrossRow);
 			for (int32 Side = 0; Side < 2; ++Side)
@@ -162,7 +165,7 @@ void Build(const FGridSampleGrassTypeDesc& Type, int32 Lod, float InFootprintSca
 			const FPackedNormal TipNormal = OutGeometry.Normals.Last();
 			OutGeometry.Positions.Add(TipCenter);
 			OutGeometry.Normals.Add(TipNormal);
-			OutGeometry.Colors.Add(TipColor);
+			OutGeometry.Colors.Add(FColor(TipColor.R, TipColor.G, TipColor.B, BladeRandom));
 			OutGeometry.UVs.Add(FVector2DHalf(0.5f, 0.0f));
 		}
 

@@ -15,6 +15,8 @@
 #define GRIDSAMPLEGRASS_MANUAL_FETCH 0
 #endif
 
+#define GRIDSAMPLEGRASS_INTERPOLATE_PER_INSTANCE_RANDOM (NEEDS_PER_INSTANCE_RANDOM_PS && !GRIDSAMPLEGRASS_IMPOSTOR)
+
 struct FGridSampleGrassVertexData
 {
 	float4 Position : ATTRIBUTE0;
@@ -86,6 +88,10 @@ struct FVertexFactoryInterpolantsVSToPS
 #elif INTERPOLATE_VERTEX_COLOR
 	half4 VertexColor : COLOR0;
 #endif
+
+#if GRIDSAMPLEGRASS_INTERPOLATE_PER_INSTANCE_RANDOM
+	nointerpolation half PerInstanceRandom : PER_INSTANCE_RANDOM;
+#endif
 };
 
 struct FVertexFactoryIntermediates
@@ -143,6 +149,20 @@ half3x3 GridSampleGrassBuildTangentToWorld(half3 WorldNormal)
 half GridSampleGrassGetInstanceTint(FGridSampleGrassVertexData Input)
 {
 	return half(1.0) + (half(Input.InstanceParams0.w) - half(0.5)) * half(GridSampleGrassVF.BladeParams.w);
+}
+
+half GridSampleGrassGetPerInstanceRandom(FGridSampleGrassVertexData Input)
+{
+#if GRIDSAMPLEGRASS_IMPOSTOR
+	return half(0.0);
+#else
+	// Built from the rotation byte, the only per-clump value that stays the same on every ring and as the camera moves.
+	// Round back to the exact byte in fp32 so every pass gets the same value.
+	const float RotationByte = round(float(Input.InstanceParams0.x) * 255.0);
+	// Stepping by the golden ratio scatters neighbouring rotations evenly across 0-1, so the value does not follow the facing.
+	const float GoldenRatioFrac = 0.61803399;
+	return half(frac(RotationByte * GoldenRatioFrac));
+#endif
 }
 
 half4 GridSampleGrassGetSourceVertexColor(FGridSampleGrassVertexData Input)
@@ -219,6 +239,10 @@ void GridSampleGrassStoreModeInterpolants(FVertexFactoryIntermediates Intermedia
 #if USE_WORLDVERTEXNORMAL_CENTER_INTERPOLATION
 	Interpolants.WorldNormal_Center = Interpolants.WorldNormal;
 #endif
+#endif
+
+#if GRIDSAMPLEGRASS_INTERPOLATE_PER_INSTANCE_RANDOM
+	Interpolants.PerInstanceRandom = GridSampleGrassGetPerInstanceRandom(Intermediates.VertexData);
 #endif
 
 #if GRIDSAMPLEGRASS_IMPOSTOR
@@ -324,6 +348,9 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 	Result.UnMirrored = 1.0;
 
 	Result.VertexColor = GridSampleGrassGetPixelVertexColor(Interpolants);
+#if GRIDSAMPLEGRASS_INTERPOLATE_PER_INSTANCE_RANDOM
+	Result.PerInstanceRandom = Interpolants.PerInstanceRandom;
+#endif
 
 	Result.TangentToWorld = AssembleTangentToWorld(TangentToWorld0, half4(WorldNormal, 1.0));
 	Result.TwoSidedSign = 1;
@@ -352,6 +379,7 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 	Result.PositionPrimitiveSpace = LocalPosition;
 
 	Result.VertexColor = Intermediates.VertexColor;
+	Result.PerInstanceRandom = GridSampleGrassGetPerInstanceRandom(Intermediates.VertexData);
 	Result.PreSkinnedPosition = LocalPosition;
 	Result.PreSkinnedNormal = GridSampleGrassGetPreSkinnedNormal(Intermediates);
 
