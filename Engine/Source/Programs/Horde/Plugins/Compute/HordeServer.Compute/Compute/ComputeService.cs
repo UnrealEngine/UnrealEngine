@@ -790,7 +790,7 @@ namespace HordeServer.Compute
 				}
 				long queue = Math.Max(0, needed - srn.CoresGranted);
 
-				pools.TryGetValue((srn.ClusterId, srn.Pool), out var pool);
+				pools.TryGetValue((srn.ClusterId, srn.Pool), out (long Needed, long Decayed, long Granted, long Queue, DateTime? OldestWait) pool);
 				DateTime? oldestWait = pool.OldestWait;
 				if (queue > 0 && srn.WaitingSince is DateTime since && (oldestWait == null || since < oldestWait))
 				{

@@ -181,6 +181,7 @@ namespace HordeServer
 
 				services.AddSingleton<IPoolSizeStrategyFactory, LeaseUtilizationAwsMetricStrategyFactory>();
 				services.AddSingleton<IPoolSizeStrategyFactory, ComputeQueueAwsMetricStrategyFactory>();
+				services.AddSingleton<IPoolSizeStrategyFactory, ComputeDemandAwsMetricStrategyFactory>();
 
 				if (_serverInfo.IsRunModeActive(RunMode.Worker))
 				{

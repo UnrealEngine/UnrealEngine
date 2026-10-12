@@ -378,6 +378,7 @@ Name | Description
 `NoOp` | No-op strategy used as fallback/default behavior
 `ComputeQueueAwsMetric` | A no-op strategy that reports metrics to let an external AWS auto-scaling policy scale the fleet
 `LeaseUtilizationAwsMetric` | A no-op strategy that reports metrics to let an external AWS auto-scaling policy scale the fleet
+`ComputeDemandAwsMetric` | Publishes compute demand to CloudWatch for an AWS auto-scaling policy to scale the fleet on, without resizing the pool itself. Also usable in a pool's `shadowSizeStrategies` to compare the agent count demand proposes against the pool's current strategy
 
 ## ExamplePluginServerConfig
 

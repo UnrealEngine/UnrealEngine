@@ -38,7 +38,13 @@ namespace HordeServer.Agents.Fleet
 		/// A no-op strategy that reports metrics to let an external AWS auto-scaling policy scale the fleet
 		/// <see cref="LeaseUtilizationAwsMetric"/> 
 		/// </summary>
-		LeaseUtilizationAwsMetric
+		LeaseUtilizationAwsMetric,
+
+		/// <summary>
+		/// A no-op strategy that publishes compute demand to let an external AWS auto-scaling policy scale the fleet
+		/// <see cref="ComputeDemandAwsMetric"/>
+		/// </summary>
+		ComputeDemandAwsMetric
 	}
 
 	/// <summary>
@@ -80,6 +86,11 @@ namespace HordeServer.Agents.Fleet
 		/// Log-friendly metadata object describing the output of the size calculation through key/values
 		/// </summary>
 		public IReadOnlyDictionary<string, object>? Status { get; }
+
+		/// <summary>
+		/// Agent count a strategy that only reports would size the pool to, for comparison. Never applied.
+		/// </summary>
+		public int? ProposedAgentCount { get; init; }
 
 		/// <summary>
 		/// Constructor
@@ -190,8 +201,8 @@ namespace HordeServer.Agents.Fleet
 	}
 
 	/// <summary>
-	/// Pool size strategy wrapping a normal strategy and
-	/// applies an extra agent count to the desired agent count.
+	/// Pool size strategy wrapping a normal strategy and applying an extra agent count to its desired agent count. For a strategy that only
+	/// reports (one that sets PoolSizeResult.ProposedAgentCount), the offset applies to the proposal instead, since such a strategy never resizes the pool.
 	/// </summary>
 	public class ExtraAgentCountStrategy : IPoolSizeStrategy
 	{
@@ -213,6 +224,18 @@ namespace HordeServer.Agents.Fleet
 		public async Task<PoolSizeResult> CalculatePoolSizeAsync(IPoolConfig pool, List<IAgent> agents, CancellationToken cancellationToken)
 		{
 			PoolSizeResult result = await _backingStrategy.CalculatePoolSizeAsync(pool, agents, cancellationToken);
+			if (result.ProposedAgentCount is int proposed)
+			{
+				// A strategy that only reports never resizes the pool, so the offset applies to its proposal alone
+				int offset = (int)Math.Clamp((long)proposed + _extraAgentCount, 0, Int32.MaxValue); // An agent count, so never below zero
+				IReadOnlyDictionary<string, object>? status = result.Status;
+				if (status != null && status.ContainsKey(ComputeDemandAwsMetricStrategy.ProposedAgentsStatusKey))
+				{
+					// Only a strategy that reports its proposal there; any other keeps the status it defined
+					status = new Dictionary<string, object>(status) { [ComputeDemandAwsMetricStrategy.ProposedAgentsStatusKey] = offset };
+				}
+				return new PoolSizeResult(result.CurrentAgentCount, result.DesiredAgentCount, status) { ProposedAgentCount = offset };
+			}
 			return new PoolSizeResult(result.CurrentAgentCount, result.DesiredAgentCount + _extraAgentCount, result.Status);
 		}
 

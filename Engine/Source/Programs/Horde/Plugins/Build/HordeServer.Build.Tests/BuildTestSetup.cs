@@ -170,6 +170,7 @@ namespace HordeServer.Tests
 			services.AddSingleton<IPoolSizeStrategyFactory, JobQueueStrategyFactory>();
 			services.AddSingleton<IPoolSizeStrategyFactory, LeaseUtilizationStrategyFactory>();
 			services.AddSingleton<IPoolSizeStrategyFactory, LeaseUtilizationAwsMetricStrategyFactory>();
+			services.AddSingleton<IPoolSizeStrategyFactory, ComputeDemandAwsMetricStrategyFactory>();
 
 			services.AddSingleton<AgentService>();
 			services.AddSingleton(provider => new Lazy<AgentService>(provider.GetRequiredService<AgentService>));
