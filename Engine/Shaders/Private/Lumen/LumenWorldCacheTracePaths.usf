@@ -147,6 +147,13 @@ FRayTracedLightingContext CreateRayContext(uint2 TraceCoord, uint LinearCoord)
 	return Context;
 }
 
+float3 EvaluateContinuationRaySkyRadiance(FRayDesc Ray)
+{
+	// 3.0 matches LumenRadiosity on default settings
+	const float3 SkyRadiance = EvaluateSkyRadiance(Ray.Direction, /*PrefilterCubemapResolution*/ 3.0);
+	return ApplyAmbientLightingVolumeTintToSkylightWorldQuery(SkyRadiance, Ray.Origin);
+}
+
 void AddPreviousVertexIndirectLighting(FWorldCachePathState PathState, float3 ContinuationRayRadiance)
 {
 	if (PathState.PreviousVertexHashTableIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
@@ -329,13 +336,13 @@ float3 GetMaterialRayRadiance(FRayDesc Ray, FPackedMaterialClosestHitPayload Pay
 	{
 		if (IsValidHit(Payload))
 		{
-			const FWorldCacheSample WorldCacheSample = SampleWorldCache(Ray.Origin + Ray.Direction * Payload.HitT, GetHitNormal(Payload));
+			const FWorldCacheSample WorldCacheSample = SampleWorldCache(Ray.Origin + Ray.Direction * Payload.HitT, GetHitNormal(Payload), /*Random*/ 0.5f);
 			RayRadiance = WorldCacheSample.Lighting;
 		}
 	}
 	else
 	{
-		RayRadiance = EvaluateSkyRadiance(Ray.Direction);
+		RayRadiance = EvaluateContinuationRaySkyRadiance(Ray);
 	}
 
 	return RayRadiance;
@@ -594,7 +601,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTraceLastBounce)
 			if (RayResult.bFrontFace || RayResult.bTwoSided)
 			{
 				const float3 HitTranslatedWorldPosition = Ray.Origin + Ray.Direction * RayResult.HitT;
-				const FWorldCacheSample WorldCacheSample = SampleWorldCache(HitTranslatedWorldPosition, RayResult.HitNormal);
+				const FWorldCacheSample WorldCacheSample = SampleWorldCache(HitTranslatedWorldPosition, RayResult.HitNormal, /*Random*/ 0.5f);
 				Radiance = WorldCacheSample.Lighting;
 
 				AddDebugVertex(DebugContext, HitTranslatedWorldPosition, RayResult.HitNormal, WorldCacheSample.HashTableIndex);
@@ -602,7 +609,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTraceLastBounce)
 		}
 		else if (RayResult.bCompleted)
 		{
-			Radiance = EvaluateSkyRadiance(Ray.Direction);
+			Radiance = EvaluateContinuationRaySkyRadiance(Ray);
 		}
 
 		AddPreviousVertexIndirectLighting(PathState, Radiance);

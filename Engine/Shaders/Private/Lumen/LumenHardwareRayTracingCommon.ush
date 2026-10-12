@@ -152,6 +152,7 @@ struct FRayTracedLightingContext
 	FRayCone RayCone;
 	uint2 TraceCoord;
 	uint LinearCoord;
+	float2 Random2D;
 	uint InstanceMask;
 
 	// Max ray tracing traversal iterations on supported platforms
@@ -196,6 +197,7 @@ FRayTracedLightingContext CreateRayTracedLightingContext(
 	Context.RayCone = RayCone;
 	Context.TraceCoord = TraceCoord;
 	Context.LinearCoord = LinearCoord;
+	Context.Random2D = 0.5f;
 	Context.InstanceMask = RAY_TRACING_MASK_OPAQUE;
 
 	Context.MaxTraversalIterations = MaxTraversalIterations;
@@ -615,7 +617,7 @@ FSurfaceCacheSample CalculateSurfaceCacheLighting(
 {
 #if LUMEN_WORLD_CACHE
 	// World cache replaces the surface cache: outgoing radiance is stored per world space cell instead of per card
-	const FWorldCacheSample WorldCacheSample = SampleWorldCache(RayHitTranslatedWorldPosition, RayHitWorldNormal);
+	const FWorldCacheSample WorldCacheSample = SampleWorldCache(RayHitTranslatedWorldPosition, RayHitWorldNormal, Context.Random2D);
 
 	FSurfaceCacheSample SurfaceCacheSample = InitSurfaceCacheSample();
 	SurfaceCacheSample.bValid = WorldCacheSample.bValid;
@@ -759,8 +761,8 @@ struct FLumenHitLightingMaterial
 	float TopLayerRoughness;
 
 	// Return approximate diffuse color as if the entire surface was diffuse in order to conserve energy in secondary bounces
-	// Keep in sync with LumenCardPixelShader.usf
-	// #lumen_todo: refactor and merge with LumenCardPixelShader.usf to ensure that their logic is the same
+	// Keep in sync with LumenCardBasePass.ush and DecodeSurfaceCacheAlbedo
+	// #lumen_todo: refactor and merge with LumenCardBasePass.ush to ensure that their logic is the same
 	float3 ApproxFullyRoughDiffuseColor;
 	float3 DiffuseColor;
 	float3 ApproxFullyRoughSpecularColor;
@@ -839,7 +841,7 @@ FLumenHitLightingMaterial GetLumenHitLightingMaterial(FRayTracedLightingContext 
 
 	LumenMaterial.DiffuseColor = ApplyDiffuseColorBoost(DiffuseAndSubsurfaceColor, DiffuseColorBoost);
 #if SUBSTRATE_GBUFFER_FORMAT==1
-	LumenMaterial.ApproxFullyRoughSpecularColor = SpecularColor; // Match behavior in LumenCardPixelShader.usf
+	LumenMaterial.ApproxFullyRoughSpecularColor = SpecularColor; // Match behavior in LumenCardBasePass.ush
 
 	LumenMaterial.Ior = PackedPayload.GetRayCone().Width;
 	if (LumenMaterial.Ior < 0.0f)
@@ -850,7 +852,8 @@ FLumenHitLightingMaterial GetLumenHitLightingMaterial(FRayTracedLightingContext 
 	EnvBRDFApproxFullyRough(LumenMaterial.ApproxFullyRoughSpecularColor, SpecularColor);
 	LumenMaterial.Ior = PackedPayload.GetIor();
 #endif
-	LumenMaterial.ApproxFullyRoughDiffuseColor = LumenMaterial.DiffuseColor + LumenMaterial.ApproxFullyRoughSpecularColor;
+	// Boost the merged albedo rather than the diffuse part alone, as the card capture merges specular in before the boost is applied on decode
+	LumenMaterial.ApproxFullyRoughDiffuseColor = ApplyDiffuseColorBoost(DiffuseAndSubsurfaceColor + LumenMaterial.ApproxFullyRoughSpecularColor, DiffuseColorBoost);
 
 	return LumenMaterial;
 }

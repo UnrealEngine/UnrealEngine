@@ -14,6 +14,7 @@
 #include "../MonteCarlo.ush"
 #include "../SceneTextureParameters.ush"
 #include "../VelocityCommon.ush"
+#include "../BlueNoise.ush"
 
 // Additional rewiring to make DeferredShadingCommon happy
 #define PreIntegratedGF				ReflectionStruct.PreIntegratedGF
@@ -29,6 +30,7 @@
 #undef ENABLE_TRACING_FEEDBACK
 #endif
 
+#define LUMEN_WORLD_CACHE_ALLOW_FILTERING 1
 #include "LumenHardwareRayTracingCommon.ush"
 #endif
 
@@ -535,9 +537,13 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 		Context.bHiResSurface = VisualizeHiResSurface != 0;
 		Context.MaxReflectionBounces = MaxReflectionBounces;
 
+	#if LUMEN_WORLD_CACHE
+		Context.Random2D = BlueNoiseVec2(TraceCoord, View.StateFrameIndex + BlueNoise.Dimensions.z / 2);
+	#endif
+
 	#if RECURSIVE_REFRACTION_TRACES
 		Context.MaxRefractionBounces = MaxRefractionBounces;
-		Context.InstanceMask |= RAY_TRACING_MASK_TRANSLUCENT;  
+		Context.InstanceMask |= RAY_TRACING_MASK_TRANSLUCENT;
 	#endif
 
 		FRayTracedLightingResult Result = CreateRayTracedLightingResult(Ray);

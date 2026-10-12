@@ -53,6 +53,7 @@ void FLumenReflectionHardwareRayTracingIndirectArgsCS()
 
 #if LUMEN_HARDWARE_RAYTRACING || LUMEN_HARDWARE_INLINE_RAYTRACING
 
+#define LUMEN_WORLD_CACHE_ALLOW_FILTERING 1
 #include "LumenHardwareRayTracingCommon.ush"
 
 RaytracingAccelerationStructure TLAS;
@@ -186,6 +187,10 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 		Context.bHiResSurface = UseHighResSurface != 0;
 		Context.MaxReflectionBounces = MaxReflectionBounces;
 		Context.bUseBookmark = true;
+
+	#if LUMEN_WORLD_CACHE
+		Context.Random2D = BlueNoiseVec2(ReflectionTracingCoord.Coord, ReflectionsStateFrameIndex + BlueNoise.Dimensions.z / 2);
+	#endif
 
 	#if RECURSIVE_REFRACTION_TRACES
 		Context.MaxRefractionBounces = MaxRefractionBounces;

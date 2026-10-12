@@ -368,7 +368,8 @@ class FLumenVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 		SHADER_PARAMETER(float, NearFieldMaxTraceDistanceDitherScale)
 		SHADER_PARAMETER(float, NearFieldSceneRadius)
 		SHADER_PARAMETER(uint32, ApplySkylightStage)
-	
+		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
+
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualVoxelParameters, HairStrandsVoxel)
 
 		// Output
@@ -628,6 +629,7 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 			PassParameters->NearFieldMaxTraceDistanceDitherScale = Lumen::GetNearFieldMaxTraceDistanceDitherScale(bTraceFarField);
 			PassParameters->NearFieldSceneRadius = Lumen::GetNearFieldSceneRadius(View, bTraceFarField);
 			PassParameters->ApplySkylightStage = 1;
+			PassParameters->BlueNoise = CreateUniformBufferImmediate(GetBlueNoiseGlobalParameters(), EUniformBufferUsage::UniformBuffer_SingleDraw);
 
 			if (bNeedTraceHairVoxel)
 			{
@@ -818,6 +820,7 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 			PassParameters->NearFieldSceneRadius = Lumen::GetNearFieldSceneRadius(View, bTraceFarField);
 			// Even though the retrace should only be processing hits, which don't need skylight, the retrace may miss as it uses a different FRayTracingPipelineState
 			PassParameters->ApplySkylightStage = 1;
+			PassParameters->BlueNoise = CreateUniformBufferImmediate(GetBlueNoiseGlobalParameters(), EUniformBufferUsage::UniformBuffer_SingleDraw);
 
 			if (bNeedTraceHairVoxel)
 			{

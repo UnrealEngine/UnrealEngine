@@ -117,22 +117,22 @@ static TAutoConsoleVariable<float> CVarLumenWorldCacheMaxRayIntensity(
 
 static TAutoConsoleVariable<float> CVarLumenWorldCacheMaxFramesAccumulated(
 	TEXT("r.Lumen.WorldCache.MaxFramesAccumulated"),
-	12.0f,
+	16.0f,
 	TEXT("Max history length when accumulating world cache lighting. Lower values have less temporal lag, but exhibit more noise."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<int32> CVarLumenWorldCacheMaxFramesUnused(
 	TEXT("r.Lumen.WorldCache.MaxFramesUnused"),
-	32,
+	64,
 	TEXT("Number of frames an entry can stay unmarked before it gets evicted."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<bool> CVarLumenWorldCacheFilterLookup(
 	TEXT("r.Lumen.WorldCache.FilterLookup"),
-	false,
-	TEXT("Whether to filter world cache lookups"),
+	true,
+	TEXT("Whether to filter world cache lookups."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -215,6 +215,11 @@ namespace LumenWorldCache
 			&& CVarLumenWorldCacheAsyncCompute.GetValueOnRenderThread();
 	}
 
+	static EPixelFormat GetHeaderFormat()
+	{
+		return PF_R16_UINT;
+	}
+
 	static void SetCommonParameters(const FLumenWorldCacheViewContext* ViewContext, FLumenWorldCacheParameters& OutParameters)
 	{
 		OutParameters.LumenWorldCacheMaxEntries = ViewContext ? ViewContext->MaxEntries : 0;
@@ -244,20 +249,22 @@ namespace LumenWorldCache
 
 		SetCommonParameters(ViewContext, OutParameters);
 
+		const EPixelFormat HeaderFormat = GetHeaderFormat();
 		const EPixelFormat LightingDataFormat = Lumen::GetLightingDataFormat();
 
 		if (ViewContext)
 		{
 			OutParameters.LumenWorldCacheHashTable = GraphBuilder.CreateSRV(ViewContext->HashTable);
-			OutParameters.LumenWorldCacheHeader = GraphBuilder.CreateSRV(ViewContext->Header);
+			OutParameters.LumenWorldCacheHeader = GraphBuilder.CreateSRV(ViewContext->Header, HeaderFormat);
 			OutParameters.LumenWorldCacheLighting = GraphBuilder.CreateSRV(ViewContext->Lighting, LightingDataFormat);
 		}
 		else
 		{
+			FRDGBufferRef DummyHeader = GSystemTextures.GetDefaultBuffer(GraphBuilder, GPixelFormats[HeaderFormat].BlockBytes);
 			FRDGBufferRef DummyLighting = GSystemTextures.GetDefaultBuffer(GraphBuilder, GPixelFormats[LightingDataFormat].BlockBytes);
 
 			OutParameters.LumenWorldCacheHashTable = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32)));
-			OutParameters.LumenWorldCacheHeader = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32)));
+			OutParameters.LumenWorldCacheHeader = GraphBuilder.CreateSRV(DummyHeader, HeaderFormat);
 			OutParameters.LumenWorldCacheLighting = GraphBuilder.CreateSRV(DummyLighting, LightingDataFormat);
 		}
 	}
@@ -276,7 +283,7 @@ void FLumenWorldCacheState::SafeRelease()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenWorldCacheUpdateParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenWorldCacheHashTable)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLumenWorldCacheHeader)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWLumenWorldCacheHeader)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float3>, RWLumenWorldCacheLighting)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint4>, RWLumenWorldCacheAccumulation)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint4>, RWPathStateRay)
@@ -548,6 +555,7 @@ static void InitLumenWorldCacheViewContext(FRDGBuilder& GraphBuilder, FViewInfo&
 	// Has to be pow2 as shader replaces modulo with a shift
 	const uint32 MaxEntriesLog2 = FMath::Clamp(CVarLumenWorldCacheMaxEntriesLog2.GetValueOnRenderThread(), 1, 28);
 	const uint32 MaxEntries = 1u << MaxEntriesLog2;
+	const EPixelFormat HeaderFormat = LumenWorldCache::GetHeaderFormat();
 	const EPixelFormat LightingDataFormat = Lumen::GetLightingDataFormat();
 
 	ViewContext.View = &View;
@@ -610,7 +618,7 @@ static void InitLumenWorldCacheViewContext(FRDGBuilder& GraphBuilder, FViewInfo&
 	if (!ViewContext.HashTable)
 	{
 		ViewContext.HashTable = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxEntries), TEXT("Lumen.WorldCache.HashTable"));
-		ViewContext.Header = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxEntries), TEXT("Lumen.WorldCache.Header"));
+		ViewContext.Header = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(GPixelFormats[HeaderFormat].BlockBytes, MaxEntries), TEXT("Lumen.WorldCache.Header"));
 		ViewContext.Lighting = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(GPixelFormats[LightingDataFormat].BlockBytes, MaxEntries), TEXT("Lumen.WorldCache.Lighting"));
 		bClear = true;
 	}
@@ -618,7 +626,7 @@ static void InitLumenWorldCacheViewContext(FRDGBuilder& GraphBuilder, FViewInfo&
 	if (bClear)
 	{
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ViewContext.HashTable), 0, ComputePassFlags);
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ViewContext.Header), 0, ComputePassFlags);
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ViewContext.Header, HeaderFormat), 0, ComputePassFlags);
 		AddClearUAVFloatPass(GraphBuilder, GraphBuilder.CreateUAV(ViewContext.Lighting, LightingDataFormat), 0.0f, ComputePassFlags);
 
 		// Empty cache gets refilled for one frame before freezing again
@@ -717,7 +725,7 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 
 		FLumenWorldCacheUpdateParameters UpdateParameters;
 		UpdateParameters.RWLumenWorldCacheHashTable = GraphBuilder.CreateUAV(ViewContext.HashTable);
-		UpdateParameters.RWLumenWorldCacheHeader = GraphBuilder.CreateUAV(ViewContext.Header);
+		UpdateParameters.RWLumenWorldCacheHeader = GraphBuilder.CreateUAV(ViewContext.Header, LumenWorldCache::GetHeaderFormat());
 		UpdateParameters.RWLumenWorldCacheLighting = GraphBuilder.CreateUAV(ViewContext.Lighting, Lumen::GetLightingDataFormat());
 		UpdateParameters.RWLumenWorldCacheAccumulation = GraphBuilder.CreateUAV(Accumulation);
 		UpdateParameters.RWPathStateRay = GraphBuilder.CreateUAV(PathStateRay);

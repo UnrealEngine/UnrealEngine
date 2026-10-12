@@ -853,6 +853,12 @@ void VisualizeLumenScene(
 	FLumenCardTracingParameters TracingParameters;
 	GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, LumenVisualize::UseSurfaceCacheFeedback(ShowFlags), TracingParameters);
 
+	// Only reflections filter LumenWorldCache lookups
+	if (VisualizeMode != VISUALIZE_MODE_REFLECTION_VIEW)
+	{
+		TracingParameters.WorldCache.LumenWorldCacheFilterLookup = 0;
+	}
+
 	const FRadianceCacheState& RadianceCacheState = View.ViewState->Lumen.RadianceCacheState;
 	const LumenRadianceCache::FRadianceCacheInputs RadianceCacheInputs = GetFinalGatherRadianceCacheInputsForVisualize(View);
 

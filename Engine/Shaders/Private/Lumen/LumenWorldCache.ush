@@ -12,6 +12,10 @@
 	#define LUMEN_WORLD_CACHE_RW 0
 #endif
 
+#ifndef LUMEN_WORLD_CACHE_ALLOW_FILTERING
+	#define LUMEN_WORLD_CACHE_ALLOW_FILTERING 0
+#endif
+
 #define LUMEN_WORLD_CACHE_INVALID_HASH_KEY			0
 #define LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX		0xFFFFFFFF
 #define LUMEN_WORLD_CACHE_MAX_LINEAR_PROBING_STEPS	4
@@ -23,14 +27,14 @@
 #define LUMEN_WORLD_CACHE_ACCUMULATION_SCALE		1000.0
 
 RWStructuredBuffer<uint> RWLumenWorldCacheHashTable;
-RWStructuredBuffer<uint> RWLumenWorldCacheHeader;
+RWBuffer<uint> RWLumenWorldCacheHeader;
 RWBuffer<float3> RWLumenWorldCacheLighting;
 RWStructuredBuffer<uint4> RWLumenWorldCacheAccumulation;
 uint LumenWorldCacheFrameIndex;
 float LumenWorldCacheMaxRayIntensity;
 
 StructuredBuffer<uint> LumenWorldCacheHashTable;
-StructuredBuffer<uint> LumenWorldCacheHeader;
+Buffer<uint> LumenWorldCacheHeader;
 Buffer<float3> LumenWorldCacheLighting;
 
 uint LumenWorldCacheMaxEntries;
@@ -163,16 +167,16 @@ struct FWorldCacheHeader
 FWorldCacheHeader UnpackWorldCacheHeader(uint PackedHeader)
 {
 	FWorldCacheHeader Header;
-	Header.LastUsed = BitFieldExtractU32(PackedHeader, 8, 16);
-	Header.NumFramesAccumulated = BitFieldExtractU32(PackedHeader, 8, 24);
+	Header.LastUsed = BitFieldExtractU32(PackedHeader, 8, 0);
+	Header.NumFramesAccumulated = BitFieldExtractU32(PackedHeader, 8, 8);
 	return Header;
 }
 
 uint PackWorldCacheHeader(FWorldCacheHeader Header)
 {
 	uint PackedHeader = 0;
-	BitFieldSetU32(PackedHeader, Header.LastUsed, 8, 16);
-	BitFieldSetU32(PackedHeader, Header.NumFramesAccumulated, 8, 24);
+	BitFieldSetU32(PackedHeader, Header.LastUsed, 8, 0);
+	BitFieldSetU32(PackedHeader, Header.NumFramesAccumulated, 8, 8);
 	return PackedHeader;
 }
 
@@ -368,18 +372,16 @@ FWorldCacheSample SampleWorldCacheCell(float3 TranslatedWorldPosition, float3 Wo
 	return Sample;
 }
 
-FWorldCacheSample SampleWorldCache(float3 TranslatedWorldPosition, float3 WorldNormal)
+FWorldCacheSample SampleWorldCache(float3 TranslatedWorldPosition, float3 WorldNormal, float2 Random)
 {
+#if LUMEN_WORLD_CACHE_ALLOW_FILTERING
 	if (LumenWorldCacheFilterLookup != 0 && LumenWorldCacheMaxEntries > 0)
 	{
 		const uint ClipmapIndex = GetWorldCacheClipmapIndex(TranslatedWorldPosition + LUMEN_WORLD_CACHE_POSITION_BIAS + LumenWorldCacheOriginOffset);
 		const float CellSize = GetWorldCacheCellSize(ClipmapIndex);
 
-		const uint2 Rand = Rand3DPCG16(int3(asint(TranslatedWorldPosition.xy), asint(TranslatedWorldPosition.z) ^ View.StateFrameIndex)).xy;
-		const float2 Jitter = Rand * (1.0f / 65536.0f) - 0.5f;
-
 		const float3x3 TangentBasis = GetTangentBasis(WorldNormal);
-		const float3 JitteredTranslatedWorldPosition = TranslatedWorldPosition + (TangentBasis[0] * Jitter.x + TangentBasis[1] * Jitter.y) * CellSize;
+		const float3 JitteredTranslatedWorldPosition = TranslatedWorldPosition + (TangentBasis[0] * (Random.x - 0.5f) + TangentBasis[1] * (Random.y - 0.5f)) * CellSize;
 
 		const FWorldCacheSample JitteredSample = SampleWorldCacheCell(JitteredTranslatedWorldPosition, WorldNormal);
 		if (JitteredSample.bValid)
@@ -387,6 +389,7 @@ FWorldCacheSample SampleWorldCache(float3 TranslatedWorldPosition, float3 WorldN
 			return JitteredSample;
 		}
 	}
+#endif
 
 	return SampleWorldCacheCell(TranslatedWorldPosition, WorldNormal);
 }
