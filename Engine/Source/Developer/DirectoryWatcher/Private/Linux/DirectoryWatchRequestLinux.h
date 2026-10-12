@@ -65,6 +65,9 @@ private:
 	/** Set of hashed directory names we're watching */
 	TSet<uint32> PathNameHashSet;
 
+	/** Number of failed inotify_add_watch calls for directories in this request, so diagnostics can report unwatched directories without rescanning */
+	uint32 NumFailedWatches;
+
 	/** A delegate with its corresponding IDirectoryWatcher::WatchOptions flags */
 	typedef TPair<IDirectoryWatcher::FDirectoryChanged, uint32> FWatchDelegate;
 	TArray<FWatchDelegate> Delegates;

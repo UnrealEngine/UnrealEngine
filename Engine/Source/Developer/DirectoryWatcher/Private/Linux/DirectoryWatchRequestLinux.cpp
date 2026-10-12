@@ -34,6 +34,7 @@ static uint32 GetPathNameHash(const FString& Key)
 FDirectoryWatchRequestLinux::FDirectoryWatchRequestLinux()
 :	bWatchSubtree(false)
 ,	bEndWatchRequestInvoked(false)
+,	NumFailedWatches(0)
 {
 }
 
@@ -66,6 +67,7 @@ void FDirectoryWatchRequestLinux::Shutdown()
 	}
 
 	PathNameHashSet.Empty();
+	NumFailedWatches = 0;
 
 	if (GWatchDescriptorsToWatchInfo.IsEmpty() && (GFileDescriptor != -1))
 	{
@@ -267,6 +269,8 @@ void FDirectoryWatchRequestLinux::WatchDirectoryTree(const FString & RootAbsolut
 
 			if (WatchDescriptor == -1)
 			{
+				++NumFailedWatches;
+
 				// ENOSPC: The user limit on the total number of inotify watches was reached or the kernel failed to allocate a needed resource.
 				if (errno == ENOSPC)
 				{
@@ -705,12 +709,12 @@ void FDirectoryWatchRequestLinux::DumpINotifyErrorDetails(TMap<FString, FDirecto
 	INotifyDumpProcessStats();
 
 	uint32 Count = 0;
+	uint32 FailedCount = 0;
 	UE_LOGF(LogDirectoryWatcher, Warning, "Current watch requests");
 
 	for (auto MapIt = RequestMap.CreateConstIterator(); MapIt; ++MapIt)
 	{
-		uint32 DirCount = 1;
-		FDirectoryWatchRequestLinux &WatchRequest = *MapIt.Value();
+		const FDirectoryWatchRequestLinux& WatchRequest = *MapIt.Value();
 
 		if (!IPlatformFile::GetPlatformPhysical().DirectoryExists(*WatchRequest.WatchDirectory))
 		{
@@ -719,26 +723,17 @@ void FDirectoryWatchRequestLinux::DumpINotifyErrorDetails(TMap<FString, FDirecto
 		}
 		else
 		{
-			// Get actual count of subdirectories
-			if (WatchRequest.bWatchSubtree)
-			{
-				IPlatformFile::GetPlatformPhysical().IterateDirectoryRecursively(*WatchRequest.WatchDirectory,
-						[&DirCount](const TCHAR* Name, bool bIsDirectory)
-						{
-						DirCount += bIsDirectory;
-						return true;
-						});
-			}
-
-			UE_LOGF(LogDirectoryWatcher, Warning, "  %ls: %u watches (%u total dirs)",
-					*WatchRequest.WatchDirectory, WatchRequest.PathNameHashSet.Num(), DirCount);
+			// Diagnostics run on the main thread; report failures counted while watching instead of rescanning watched trees.
+			UE_LOGF(LogDirectoryWatcher, Warning, "  %ls: %u watches, %u failed to watch",
+					*WatchRequest.WatchDirectory, WatchRequest.PathNameHashSet.Num(), WatchRequest.NumFailedWatches);
 
 			Count += WatchRequest.PathNameHashSet.Num();
+			FailedCount += WatchRequest.NumFailedWatches;
 		}
 	}
 
-	UE_LOGF(LogDirectoryWatcher, Warning, "Total UE inotify Watches:%u WatchDescriptors:%u Instances:%u ",
-			Count, GWatchDescriptorsToWatchInfo.Num(), RequestMap.Num());
+	UE_LOGF(LogDirectoryWatcher, Warning, "Total UE inotify Watches:%u FailedWatches:%u WatchDescriptors:%u Instances:%u ",
+			Count, FailedCount, GWatchDescriptorsToWatchInfo.Num(), RequestMap.Num());
 }
 
 #if !UE_BUILD_SHIPPING
