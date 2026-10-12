@@ -96,14 +96,12 @@ public class BgGraph
 	/// <summary>
 	/// Mapping from name to agent
 	/// </summary>
-	[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "The setter is part of the existing public API")]
-	public Dictionary<string, BgAgent> NameToAgent { get; set; } = new Dictionary<string, BgAgent>(StringComparer.OrdinalIgnoreCase);
+	public Dictionary<string, BgAgent> NameToAgent { get; private set; } = new Dictionary<string, BgAgent>(StringComparer.OrdinalIgnoreCase);
 
 	/// <summary>
 	/// Mapping of names to the corresponding node.
 	/// </summary>
-	[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "The setter is part of the existing public API")]
-	public Dictionary<string, BgNode> NameToNode { get; set; } = new Dictionary<string, BgNode>(StringComparer.OrdinalIgnoreCase);
+	public Dictionary<string, BgNode> NameToNode { get; private set; } = new Dictionary<string, BgNode>(StringComparer.OrdinalIgnoreCase);
 
 	/// <summary>
 	/// Mapping of names to their corresponding node output.

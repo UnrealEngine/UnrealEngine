@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -184,8 +183,7 @@ public class BgNode
 	/// <summary>
 	/// Ignore modified files matching the patterns provided
 	/// </summary>
-	[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "The setter is part of the existing public API")]
-	public List<string> IgnoreModified { get; set; } = [];
+	public List<string> IgnoreModified { get; } = [];
 
 	/// <summary>
 	/// Diagnostics to output if executing this node

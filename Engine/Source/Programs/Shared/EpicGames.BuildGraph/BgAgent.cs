@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Threading.Tasks;
 using EpicGames.Core;
 
@@ -27,8 +26,7 @@ public class BgAgent
 	/// <summary>
 	/// List of nodes in this agent group.
 	/// </summary>
-	[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "The setter is part of the existing public API")]
-	public List<BgNode> Nodes { get; set; } = [];
+	public List<BgNode> Nodes { get; internal set; } = [];
 
 	/// <summary>
 	/// Diagnostics to output if executing this agent
