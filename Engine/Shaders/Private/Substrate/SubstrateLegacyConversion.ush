@@ -176,7 +176,11 @@ FSubstrateData SubstrateConvertLegacyMaterialDynamic(
 
 	const float OneMinusOpacity = 1.f - Opacity;
 
+#if SUBSTRATE_LEGACY_SHADING_MODELS_OUTPUT_ANISOTROPY
+	if (!LegacyShadingModelsWriteSubstrateAnisotropyThroughBasePass(ShadingModel))
+#else
 	if (!LegacyShadingModelSupportsAnisotropy(ShadingModel))
+#endif
 	{
 		// Legacy Subsurface profile did not support anisotropy so enforcing that to 0 here for backward compatibility.
 		Anisotropy = 0;

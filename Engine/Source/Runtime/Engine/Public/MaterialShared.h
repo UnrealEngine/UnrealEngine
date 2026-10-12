@@ -2901,6 +2901,11 @@ public:
 	ENGINE_API bool MaterialUsesAnisotropy_GameThread() const;
 	ENGINE_API bool MaterialUsesAnisotropy_RenderThread() const;
 
+	/** Returns true when a material writes its anisotropy data from the base pass through a UAV. */
+	static ENGINE_API bool MaterialWritesAnisotropyUAVFromBasePass(EShaderPlatform InPlatform, bool bIsSubstrateMaterial, bool bMaterialUsesAnisotropy, const FMaterialShadingModelField& InShadingModels);
+	ENGINE_API bool MaterialWritesAnisotropyUAVFromBasePass_GameThread() const;
+	ENGINE_API bool MaterialWritesAnisotropyUAVFromBasePass_RenderThread() const;
+
 	/** Returns whether the material uses any Vertex Interpolators(not just contains). */
 	ENGINE_API bool MaterialUsesVertexInterpolator_GameThread() const;
 	ENGINE_API bool MaterialUsesVertexInterpolator_RenderThread() const;

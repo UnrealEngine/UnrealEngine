@@ -60,3 +60,7 @@ protected:
 bool ShouldRenderAnisotropicLighting(const FViewInfo& View);
 bool ShouldRenderAnisotropyPass(const FViewInfo& View);
 bool ShouldRenderAnisotropyPass(TArrayView<FViewInfo> Views);
+
+// True when Substrate materials write their anisotropy datadirectly from the base pass through a UAV for a view.
+bool ShouldWriteAnisotropyFromBasePass(const FViewInfo& View);
+bool ShouldWriteAnisotropyFromBasePass(TArrayView<FViewInfo> Views);

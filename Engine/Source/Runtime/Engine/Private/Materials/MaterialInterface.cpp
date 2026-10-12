@@ -780,8 +780,11 @@ FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Ma
 		MaterialRelevance.bUsesVertexInterpolator = ShaderMap->UsesVertexInterpolator();
 		MaterialRelevance.bIsLightFunctionAtlasCompatible = ShaderMap->IsLightFunctionAtlasCompatible();
 
-		MaterialRelevance.bUsesAnisotropy = bMayUseAnisotropy &&
-			(ShaderMap->UsesAnisotropy() || EnumHasAnyFlags(ShaderMap->GetSubstrateMaterialBsdfFeatures(), ESubstrateBsdfFeature::Anisotropy));
+		// Materials writing their anisotropy data directly from the base pass support anisotropy with any shading models.
+		// This flag is also used to enable anisotropic lighting for views.
+		const bool bShaderMapUsesAnisotropy = ShaderMap->UsesAnisotropy() || EnumHasAnyFlags(ShaderMap->GetSubstrateMaterialBsdfFeatures(), ESubstrateBsdfFeature::Anisotropy);
+		const bool bWritesAnisotropyFromBasePass = FMaterial::MaterialWritesAnisotropyUAVFromBasePass(InShaderPlatform, MaterialResource->IsSubstrateMaterial(), bShaderMapUsesAnisotropy, MaterialResource->GetShadingModels());
+		MaterialRelevance.bUsesAnisotropy = bShaderMapUsesAnisotropy && (bMayUseAnisotropy || bWritesAnisotropyFromBasePass);
 
 		MaterialRelevance.CustomDepthStencilUsageMask =
 			  (ShaderMap->UsesSceneTexture(PPI_CustomDepth) ? 1 << 0 : 0)

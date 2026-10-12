@@ -723,7 +723,7 @@ FSubstrateCommonParameters GetSubstrateCommonParameter(const FSubstrateSceneData
 	return Out;
 }
 
-void BindSubstrateBasePassUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FSubstrateBasePassUniformParameters& OutSubstrateUniformParameters)
+void BindSubstrateBasePassUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef GBufferAnisotropyTexture, FSubstrateBasePassUniformParameters& OutSubstrateUniformParameters)
 {
 	bool bCreateDummyResources = false;
 
@@ -762,6 +762,16 @@ void BindSubstrateBasePassUniformParameters(FRDGBuilder& GraphBuilder, const FVi
 		OutSubstrateUniformParameters.FirstSliceStoringSubstrateSSSDataWithoutMRT = -1;
 		OutSubstrateUniformParameters.MaterialTextureArrayUAVWithoutRTs = DummyWritableTextureArrayUAV;
 		OutSubstrateUniformParameters.OpaqueRoughRefractionTextureUAV = DummyWritableRefracTextureUAV;
+	}
+
+	if (GBufferAnisotropyTexture)
+	{
+		OutSubstrateUniformParameters.AnisotropyUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(GBufferAnisotropyTexture));
+	}
+	else
+	{
+		FRDGTextureRef DummyWritableAnisotropyTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R8G8B8A8, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Substrate.DummyWritableAnisotropyTexture"));
+		OutSubstrateUniformParameters.AnisotropyUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(DummyWritableAnisotropyTexture));
 	}
 }
 

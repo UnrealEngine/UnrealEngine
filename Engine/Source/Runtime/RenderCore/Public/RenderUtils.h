@@ -705,6 +705,11 @@ namespace Substrate
 	RENDERCORE_API bool IsAdvancedVisualizationEnabled(EShaderPlatform InPlatform);
 	RENDERCORE_API bool IsMaterialLayeringSupportEnabled();
 
+	// True when anisotropy is enabled for legacy shading models for any Substrate GBuffer Formats.
+	RENDERCORE_API bool IsAnisotropyEnabledForAllLegacyShadingModels(EShaderPlatform InPlatform);
+	// True when legacy shading models write anisotropy data through UAV during the base pass when using the blendable GBuffer and only for materials using Substrate nodes.
+	RENDERCORE_API bool IsBlendableGBufferAnisotropyUAVEnabled(EShaderPlatform InPlatform);
+
 	RENDERCORE_API bool IsHiddenMaterialAssetConversionEnabled();
 
 	RENDERCORE_API bool AreLightingPassesTiled();

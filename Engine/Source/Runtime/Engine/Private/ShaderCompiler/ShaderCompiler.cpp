@@ -4192,6 +4192,11 @@ void GlobalBeginCompileShader(
 		const bool bSubstrateOpaqueRoughRefrac = bSubstrate && Substrate::IsOpaqueRoughRefractionEnabled(Target.GetPlatform());
 		SET_SHADER_DEFINE(Input.Environment, SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED, bSubstrateOpaqueRoughRefrac ? 1 : 0);
 
+		// Substrate materials support anisotropy for all legacy shading models converted to Substrate. 
+		// When using the blendable GBuffer written through UAV or with Adaptive GBuffer.
+		const bool bSubstrateLegacyShadingModelsAnisotropy = bSubstrate && Substrate::IsAnisotropyEnabledForAllLegacyShadingModels(Target.GetPlatform());
+		SET_SHADER_DEFINE(Input.Environment, SUBSTRATE_LEGACY_SHADING_MODELS_ANISOTROPY_ENABLED, bSubstrateLegacyShadingModelsAnisotropy ? 1 : 0);
+
 		const bool bSubstrateAdvDebug = bSubstrate && Substrate::IsAdvancedVisualizationEnabled(Target.GetPlatform());
 		SET_SHADER_DEFINE(Input.Environment, SUBSTRATE_ADVANCED_DEBUG_ENABLED, bSubstrateAdvDebug ? 1 : 0);
 

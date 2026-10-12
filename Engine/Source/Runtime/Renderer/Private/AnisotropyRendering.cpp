@@ -40,7 +40,8 @@ static bool IsAnisotropyPassCompatible(const EShaderPlatform Platform, FMaterial
 		MaterialParameters.bHasAnisotropyConnected &&
 		!IsTranslucentBlendMode(MaterialParameters) &&
 		MaterialParameters.ShadingModels.HasAnyShadingModel({ MSM_DefaultLit, MSM_ClearCoat, MSM_Strata }) &&
-		(!bSubstrateEnabled || (bSubstrateEnabled && Substrate::IsSubstrateBlendableGBufferEnabled(Platform))); // Substrate renders anisotropy surface natively, without extra pass. Unless blendable gbuffer is used.
+		(!bSubstrateEnabled || (bSubstrateEnabled && Substrate::IsSubstrateBlendableGBufferEnabled(Platform))) && // Substrate renders anisotropy surface natively, without extra pass. Unless blendable gbuffer is used.
+		!FMaterial::MaterialWritesAnisotropyUAVFromBasePass(Platform, MaterialParameters.bIsSubstrateMaterial, MaterialParameters.bHasAnisotropyConnected, MaterialParameters.ShadingModels);
 }
 
 class FAnisotropyVS : public FMeshMaterialShader
@@ -142,8 +143,13 @@ bool GetAnisotropyPassShaders(
 	return true;
 }
 
-static bool ShouldDraw(const FMaterial& Material, bool bMaterialUsesAnisotropy, bool bMaterialIsSubstrateToon)
+static bool ShouldDraw(const FMaterial& Material, bool bMaterialUsesAnisotropy, bool bMaterialIsSubstrateToon, bool bMaterialWritesAnisotropyUAVFromBasePass)
 {
+	// Substrate materials writing their anisotropy data directly from the base pass (UAV) must not be rendered in the anisotropy pass. Must match IsAnisotropyPassCompatible.
+	if (bMaterialWritesAnisotropyUAVFromBasePass)
+	{
+		return false;
+	}
 	const bool bIsNotTranslucent = IsOpaqueOrMaskedBlendMode(Material);
 	return bMaterialUsesAnisotropy && bIsNotTranslucent && (Material.GetShadingModels().HasAnyShadingModel({ MSM_DefaultLit, MSM_ClearCoat }) || (Material.GetShadingModels().HasAnyShadingModel({ MSM_Strata }) && bMaterialIsSubstrateToon));
 }
@@ -183,7 +189,7 @@ bool FAnisotropyMeshProcessor::TryAddMeshBatch(
 	const FMaterial& Material)
 {
 	bool bResult = true;
-	if (ShouldDraw(Material, Material.MaterialUsesAnisotropy_RenderThread(), uint16(Material.MaterialGetSubstrateMaterialBsdfFeatures_RenderThread() & ESubstrateBsdfFeature::Toon) > 0))
+	if (ShouldDraw(Material, Material.MaterialUsesAnisotropy_RenderThread(), uint16(Material.MaterialGetSubstrateMaterialBsdfFeatures_RenderThread() & ESubstrateBsdfFeature::Toon) > 0, Material.MaterialWritesAnisotropyUAVFromBasePass_RenderThread()))
 	{
 		const FMeshDrawingPolicyOverrideSettings OverrideSettings = ComputeMeshOverrideSettings(MeshBatch);
 		const ERasterizerFillMode MeshFillMode = ComputeMeshFillMode(Material, OverrideSettings);
@@ -248,7 +254,7 @@ bool FAnisotropyMeshProcessor::Process(
 
 void FAnisotropyMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& SceneTexturesConfig, const FMaterial& Material, const FPSOPrecacheVertexFactoryData& VertexFactoryData, const FPSOPrecacheParams& PreCacheParams, TArray<FPSOPrecacheData>& PSOInitializers)
 {
-	if (ShouldDraw(Material, Material.MaterialUsesAnisotropy_GameThread(), uint16(Material.MaterialGetSubstrateMaterialBsdfFeatures_GameThread() & ESubstrateBsdfFeature::Toon) > 0) &&
+	if (ShouldDraw(Material, Material.MaterialUsesAnisotropy_GameThread(), uint16(Material.MaterialGetSubstrateMaterialBsdfFeatures_GameThread() & ESubstrateBsdfFeature::Toon) > 0, Material.MaterialWritesAnisotropyUAVFromBasePass_GameThread()) &&
 		SupportsAnisotropicMaterialPass(FeatureLevel, GShaderPlatformForFeatureLevel[FeatureLevel]))
 	{
 		const FMeshDrawingPolicyOverrideSettings OverrideSettings = ComputeMeshOverrideSettings(PreCacheParams);
@@ -273,7 +279,7 @@ void FAnisotropyMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig
 		RenderTargetsInfo.NumSamples = 1;
 
 		ETextureCreateFlags GBufferFCreateFlags;
-		EPixelFormat GBufferFPixelFormat = FSceneTextures::GetGBufferFFormatAndCreateFlags(GBufferFCreateFlags);
+		EPixelFormat GBufferFPixelFormat = FSceneTextures::GetGBufferFFormatAndCreateFlags(GBufferFCreateFlags, GShaderPlatformForFeatureLevel[FeatureLevel]);
 		AddRenderTargetInfo(GBufferFPixelFormat, GBufferFCreateFlags, RenderTargetsInfo);
 		SetupDepthStencilInfo(PF_DepthStencil, SceneTexturesConfig.DepthCreateFlags, ERenderTargetLoadAction::ELoad,
 			ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilNop, RenderTargetsInfo);
@@ -300,13 +306,49 @@ bool ShouldRenderAnisotropicLighting(const FViewInfo& View)
 		return false;
 	}
 
-	if (SupportsAnisotropicMaterialPass(View.FeatureLevel, View.GetShaderPlatform()) && View.ShouldRenderView() && !HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::AnisotropyPass]))
+	if (SupportsAnisotropicMaterialPass(View.FeatureLevel, View.GetShaderPlatform()) && View.ShouldRenderView() && !HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::AnisotropyPass]) && !ShouldWriteAnisotropyFromBasePass(View))
 	{
-		// The setup requires a anisotropy pass for material data but nothing is rendered in it: then skip rendering anisotropy.
+		// The setup requires a anisotropy pass for material data but nothing is rendered in it (and no material writes anisotropy from the base pass): then skip rendering anisotropy.
 		return false;
 	}
 
 	return true;
+}
+
+bool ShouldWriteAnisotropyFromBasePass(const FViewInfo& View)
+{
+	const EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
+
+	if (!SupportsAnisotropicMaterials(View.FeatureLevel, ShaderPlatform) || !Substrate::IsBlendableGBufferAnisotropyUAVEnabled(ShaderPlatform))
+	{
+		return false;
+	}
+
+	if (IsForwardShadingEnabled(ShaderPlatform))
+	{
+		return false;
+	}
+
+	// See ShouldRenderAnisotropyPass.
+	if (View.CustomRenderPass)
+	{
+		return false;
+	}
+
+	// Only when at least one visible material uses anisotropy (see FMaterialRelevance::bUsesAnisotropy).
+	return View.ShouldRenderView() && Substrate::GetSubstrateUsesAnisotropy(View);
+}
+
+bool ShouldWriteAnisotropyFromBasePass(TArrayView<FViewInfo> Views)
+{
+	for (const FViewInfo& View : Views)
+	{
+		if (ShouldWriteAnisotropyFromBasePass(View))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool ShouldRenderAnisotropyPass(const FViewInfo& View)
@@ -367,6 +409,9 @@ void FDeferredShadingSceneRenderer::RenderAnisotropyPass(
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, RenderAnisotropyPass, "RenderAnisotropyPass");
 
+	// When Substrate materials write anisotropy data directly from the base pass through a UAV, GBufferF has already been cleared before the base pass (see RenderBasePass) and now contains valid data: it must only be loaded here.
+	const bool bGBufferFClearedBeforeBasePass = ShouldWriteAnisotropyFromBasePass(InViews);
+
 	for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ViewIndex++)
 	{
 		FViewInfo& View = InViews[ViewIndex];
@@ -394,7 +439,7 @@ void FDeferredShadingSceneRenderer::RenderAnisotropyPass(
 			ParallelMeshPass.BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 			if (bDoParallelPass)
 			{
-				if (ViewIndex == 0)
+				if (ViewIndex == 0 && !bGBufferFClearedBeforeBasePass)
 				{
 					AddClearRenderTargetPass(GraphBuilder, SceneTextures.GBufferF);
 				}
@@ -412,7 +457,7 @@ void FDeferredShadingSceneRenderer::RenderAnisotropyPass(
 			}
 			else
 			{
-				PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneTextures.GBufferF, ViewIndex == 0 ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad);
+				PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneTextures.GBufferF, (ViewIndex == 0 && !bGBufferFClearedBeforeBasePass) ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad);
 
 				GraphBuilder.AddPass(
 					RDG_EVENT_NAME("AnisotropyPass"),

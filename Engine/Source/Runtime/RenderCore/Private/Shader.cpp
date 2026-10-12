@@ -2528,6 +2528,18 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 
 		{
 			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("SUBLEGACYANISO"));
+			KeyGen.Append(Substrate::IsAnisotropyEnabledForAllLegacyShadingModels(Platform));
+		}
+
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("SUBANISOUAV"));
+			KeyGen.Append(Substrate::IsBlendableGBufferAnisotropyUAVEnabled(Platform));
+		}
+
+		{
+			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("BUDGET"));
 			KeyGen.Append(Substrate::GetBytePerPixel(Platform));
 		}

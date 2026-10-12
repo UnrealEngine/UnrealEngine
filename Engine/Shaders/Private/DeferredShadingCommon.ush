@@ -375,6 +375,13 @@ bool LegacyShadingModelSupportsAnisotropy(uint ShadingModelID)
 		|| ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON;
 }
 
+bool LegacyShadingModelsWriteSubstrateAnisotropyThroughBasePass(uint ShadingModelID)
+{
+	// Substrate materials support anisotropy with many more shading models (e.g. Subsurface) for slab stored with the adaptive GBuffer, or written directly from the base pass (UAV) with the blendable GBuffer.
+	// Hair, Eye, Unlit and SingleLayerWater still store anisotropy in a custom way.
+	return ShadingModelID != SHADINGMODELID_HAIR && ShadingModelID != SHADINGMODELID_EYE && ShadingModelID != SHADINGMODELID_SINGLELAYERWATER && ShadingModelID != SHADINGMODELID_UNLIT;
+}
+
 // all values that are output by the forward rendering pass
 struct FGBufferData
 {

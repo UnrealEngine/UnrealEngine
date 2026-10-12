@@ -408,11 +408,14 @@ public:
 			bool bUseSkyMaterial = Material.IsSky();
 			bool bUseSingleLayerWaterMaterial = Material.GetShadingModels().HasShadingModel(MSM_SingleLayerWater);
 			const bool bIsSubstrateToon = Material.GetShadingModels().HasShadingModel(MSM_Strata) && EnumHasAnyFlags(Material.MaterialGetSubstrateMaterialBsdfFeatures_RenderThread(), ESubstrateBsdfFeature::Toon);
-			bool bUseAnisotropy = (Material.GetShadingModels().HasAnyShadingModel({MSM_DefaultLit, MSM_ClearCoat}) || bIsSubstrateToon) && Material.MaterialUsesAnisotropy_RenderThread();
 			bool bSupportsNaniteRendering = SupportsNaniteRendering(StaticMesh.VertexFactory, PrimitiveSceneProxy, Mesh.MaterialRenderProxy, FeatureLevel);
 			bool bSupportsGPUScene = StaticMesh.VertexFactory->SupportsGPUScene(FeatureLevel);
 			bool bUseForWaterInfoTextureDepth = Mesh.bUseForWaterInfoTextureDepth;
 			bool bUseForLumenSceneCapture = Mesh.bUseForLumenSurfaceCacheCapture;
+
+			bool bUseAnisotropy = (Material.GetShadingModels().HasAnyShadingModel({MSM_DefaultLit, MSM_ClearCoat}) || bIsSubstrateToon) && Material.MaterialUsesAnisotropy_RenderThread() 
+				&& IsOpaqueOrMaskedBlendMode(Material.GetBlendMode())
+				&& !Material.MaterialWritesAnisotropyUAVFromBasePass_RenderThread(); // do not schedule the mesh in the anisotropy pass if the material writes to the anisotropy UAV from the base pass.
 
 			uint8 DecalRenderTargetModeMask = 0;
 			if (Mesh.IsDecal(FeatureLevel))

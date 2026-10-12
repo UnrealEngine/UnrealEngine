@@ -189,6 +189,15 @@
 #define SUBSTRATE_FORWARD_SHADING				(FORWARD_SHADING && (SUBSTRATE_OPAQUE_MATERIAL || SUBSTRATE_TRANSLUCENT_MATERIAL))
 #define SUBSTRATE_OUTPUT_ROUGH_REFRACTION		(SUBSTRATE_ENABLED && SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED && SUBSTRATE_MATERIAL_OUTPUT_OPAQUE_ROUGH_REFRACTIONS)
 
+// When using the blendable GBuffer on SM6 platforms, Substrate materials (FrontMaterial connected) using anisotropy write their anisotropy data (world tangent and anisotropy, i.e. GBufferF) directly from the base pass through a UAV,
+// instead of relying on the separate anisotropy pass. This enables anisotropy for all slab based shading models (e.g. Subsurface or Toon).
+// This logic should agree with FMaterial::MaterialWritesAnisotropyUAVFromBasePass in MaterialShared.cpp.
+#define SUBSTRATE_OUTPUT_ANISOTROPY_UAV			(SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==0 && !SUBSTRATE_FORWARD_SHADING && SUBSTRATE_LEGACY_SHADING_MODELS_ANISOTROPY_ENABLED && MATERIAL_IS_SUBSTRATE && !MATERIAL_IS_SUBSTRATEHIDDENCONVERSION && MATERIAL_USES_ANISOTROPY && !IS_NANITE_PASS)
+
+// Substrate materials (FrontMaterial connected) forward anisotropy for all slab based legacy shading models (e.g. Subsurface, Cloth) when converting them to Substrate (Substrate Shading Models / Convert Material Attributes nodes) and when exporting to the legacy GBuffer.
+// With the adaptive GBuffer, anisotropy is natively stored for any slab. With the blendable GBuffer, this requires the anisotropy data to be written from the base pass through a UAV (SUBSTRATE_OUTPUT_ANISOTROPY_UAV).
+#define SUBSTRATE_LEGACY_SHADING_MODELS_OUTPUT_ANISOTROPY	(SUBSTRATE_OUTPUT_ANISOTROPY_UAV || (SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_LEGACY_SHADING_MODELS_ANISOTROPY_ENABLED && MATERIAL_IS_SUBSTRATE && MATERIAL_USES_ANISOTROPY))
+
 // This is used to enable energy conservation when SubstrateGBufferFormat is 0 but a slab (Front pin node) is used together with forward shading.
 #define SUBSTRATE_FORWARD_FRONTMATERIAL			((SUBSTRATE_FORWARD_SHADING || SUBSTRATE_TRANSLUCENT_MATERIAL) && !MATERIAL_IS_SUBSTRATEHIDDENCONVERSION)
 

@@ -1343,6 +1343,28 @@ bool FMaterial::MaterialUsesAnisotropy_RenderThread() const
 	return RenderingThreadShaderMap ? (RenderingThreadShaderMap->UsesAnisotropy() || EnumHasAnyFlags(RenderingThreadShaderMap->GetSubstrateMaterialBsdfFeatures(), ESubstrateBsdfFeature::Anisotropy)) : false;
 }
 
+bool FMaterial::MaterialWritesAnisotropyUAVFromBasePass(EShaderPlatform InPlatform, bool bIsSubstrateMaterial, bool bMaterialUsesAnisotropy, const FMaterialShadingModelField& InShadingModels)
+{
+	// This logic should agree with SUBSTRATE_OUTPUT_ANISOTROPY_UAV in MaterialTemplate.ush.
+	// Only for Substrate materials (FrontMaterial connected => bIsSubstrateMaterial=true).
+	// Legacy materials plugged into the root node keep using the anisotropy pass for backward compatibility.
+	return bIsSubstrateMaterial
+		&& bMaterialUsesAnisotropy
+		&& Substrate::IsBlendableGBufferAnisotropyUAVEnabled(InPlatform);
+}
+
+bool FMaterial::MaterialWritesAnisotropyUAVFromBasePass_GameThread() const
+{
+	const bool bIsOpaqueOrMaskedBlendMode = IsOpaqueOrMaskedBlendMode(GetBlendMode());
+	return MaterialWritesAnisotropyUAVFromBasePass(GetShaderPlatform(), IsSubstrateMaterial(), MaterialUsesAnisotropy_GameThread(), GetShadingModels()) && bIsOpaqueOrMaskedBlendMode;
+}
+
+bool FMaterial::MaterialWritesAnisotropyUAVFromBasePass_RenderThread() const
+{
+	const bool bIsOpaqueOrMaskedBlendMode = IsOpaqueOrMaskedBlendMode(GetBlendMode());
+	return MaterialWritesAnisotropyUAVFromBasePass(GetShaderPlatform(), IsSubstrateMaterial(), MaterialUsesAnisotropy_RenderThread(), GetShadingModels()) && bIsOpaqueOrMaskedBlendMode;
+}
+
 bool FMaterial::MaterialUsesVertexInterpolator_GameThread() const
 {
 	return GameThreadShaderMap ? GameThreadShaderMap->UsesVertexInterpolator() : false;

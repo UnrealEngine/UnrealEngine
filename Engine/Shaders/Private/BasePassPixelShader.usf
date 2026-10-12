@@ -2021,6 +2021,22 @@ void FPixelShaderInOut_MainPS(
 			RemoveAnisotropyFromSelectiveOutputMask(GBuffer.SelectiveOutputMask);
 		}
 
+	#if SUBSTRATE_OUTPUT_ANISOTROPY_UAV
+		// Write the anisotropy data (world tangent and anisotropy, i.e. GBufferF, usually written by the anisotropy pass) directly from the base pass through a UAV.
+		// This is skipped when anisotropy is 0: the anisotropy bit has been removed from SelectiveOutputMask above so the data will not be read (GBufferF is cleared before the base pass).
+		// Hair, Eye and SingleLayerWater BSDFs manage anisotropy in a custom way and always export an anisotropy of 0.
+		// This happens within the manual depth test done for materials with pixel depth offset (see ManualDepthTestEqual) to avoid conflicting UAV writes.
+		BRANCH
+		if (Export.Anisotropy != 0 && QuadPixelWriteMask > 0)
+		{
+			// Similar to CalculateAnisotropyTangent and AnisotropyPassShader.usf. Exported tangent and normal are already normalized.
+			const float3 AnisotropyWorldBiTangent = cross(Export.WorldNormal, Export.WorldTangent);
+			const float3 AnisotropyWorldTangent = normalize(cross(AnisotropyWorldBiTangent, Export.WorldNormal));
+			const float4 EncodedAnisotropyData = EncodeWorldTangentAndAnisotropy(AnisotropyWorldTangent, clamp(Export.Anisotropy, -1.0f, 1.0f));
+			WriteDataToBuffer(SubstrateStruct.AnisotropyUAV, EncodedAnisotropyData, PixelPos, QuadPixelWriteMask, bQuadShadingEnabled ? QuadPixelPos : PixelPos);
+		}
+	#endif
+
 		GBuffer.SpecularColor = ComputeF0(GBuffer.Specular, GBuffer.BaseColor, GBuffer.Metallic);
 		GBuffer.DiffuseColor = GBuffer.BaseColor - GBuffer.BaseColor * GBuffer.Metallic;
 

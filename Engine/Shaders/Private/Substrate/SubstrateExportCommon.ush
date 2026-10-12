@@ -73,3 +73,35 @@ void WriteDataToBuffer(RWTexture2D<float3> OutBuffer, float3 InData, uint2 InCoo
 	#endif
 	}
 }
+
+// Used to write anisotropy data into GBufferF from the base pass when using the blendable GBuffer.
+void WriteDataToBuffer(RWTexture2D<float4> OutBuffer, float4 InData, uint2 InCoord, uint InQuadPixelWriteMask, uint2 InQuadPixelPos)
+{
+	if (InQuadPixelWriteMask > 0u)
+	{
+	#if SUBSTRATE_VRS_WRITE
+		BRANCH
+		if (InQuadPixelWriteMask & 1u)
+	#endif
+		{
+			OutBuffer[InQuadPixelPos] = InData;
+		}
+	#if SUBSTRATE_VRS_WRITE
+		BRANCH
+		if (InQuadPixelWriteMask & 2u) /* Copy H */
+		{
+			OutBuffer[InQuadPixelPos + uint2(1, 0)] = InData;
+		}
+		BRANCH
+		if (InQuadPixelWriteMask & 4u) /* Copy V */
+		{
+			OutBuffer[InQuadPixelPos + uint2(0, 1)] = InData;
+		}
+		BRANCH
+		if (InQuadPixelWriteMask & 8u) /* Copy D */
+		{
+			OutBuffer[InQuadPixelPos + uint2(1, 1)] = InData;
+		}
+	#endif
+	}
+}

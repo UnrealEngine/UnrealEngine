@@ -2078,6 +2078,16 @@ static TAutoConsoleVariable<int32> CVarSubstrateProjectGBufferFormat(
 	- 1: Substrate materials are fit into a bitstream GBuffer. This stores more data to enable complex lighting behavior per pixel. It is more costly than the blendable GBuffer format. This is only support on certain platforms. Non-supported platforms will automatically fallback onto a blendable GBuffer format."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe | ECVF_Preview);
 
+static TAutoConsoleVariable<int32> CVarSubstrateBlendableGBufferAnisotropyUAV(
+	TEXT("r.Substrate.BlendableGBuffer.AnisotropyUAV"),
+	0,
+	TEXT("When Substrate uses the blendable GBuffer on SM6 platforms, anisotropy is only available on DefaultLit, ClearCoat, Hair and Toon shading models.")
+	TEXT("Substrate lighting model supports anisotropy on all shading models. When enabling this cvar, materials will output directly the anisotropy during the base pass through a UAV. Avoiding the other Anisotropy pass.")
+	TEXT("All shading models can then have anisitropy: subsurface, cloth and SubsurfaceProfile. Note that, this feature is restricted to SM6 platforms. Other platforms falls back to the legacy behavior.")
+	TEXT("This work only when anisotropy is specified on a SubstrateSlab, SubstrateToonBSDF, SubstrateShadingModel or SubstrateConvertMaterialAttributes nodes. Legacy materials plugged into the root node keep the previous legacy bahvior, going through the anisotropy pass with its shading model restrictions to for those materials to be backward compatible.\n")
+	TEXT("When Substrate uses the adaptive GBuffer, anisotropy is natively supported everywhere."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarSubstrateBytesPerPixel(
 	TEXT("r.Substrate.BytesPerPixel"),
 	80,
@@ -2226,6 +2236,37 @@ namespace Substrate
 		
 		// Mobile always uses blendable GBuffer, otherwise it is enabled on selected platforms.
 		return (IsMobilePlatform(InPlatform) && IsMobileDeferredShadingEnabled(InPlatform)) || !(bPlatformSupportsAdaptiveGBuffer && bProjectRequestsAdaptiveGBuffer);
+	}
+
+	bool IsAnisotropyEnabledForAllLegacyShadingModels(EShaderPlatform InPlatform)
+	{
+		if (IsSubstrateEnabled()
+			&& !IsMobilePlatform(InPlatform)
+			&& FDataDrivenShaderPlatformInfo::GetSupportsAnisotropicMaterials(InPlatform))
+		{
+			const bool bIsFeatureLevelSupported = IsFeatureLevelSupported(InPlatform, ERHIFeatureLevel::SM6);
+
+			static FShaderPlatformCachedIniValue<int32> CVar(TEXT("r.Substrate.BlendableGBuffer.AnisotropyUAV"));
+			const bool bBlendableGBufferWriteAnisotropyThroughUAV = CVar.Get(InPlatform) > 0 && bIsFeatureLevelSupported;
+
+			const bool bSubstrateBlendableGBufferEnabled = IsSubstrateBlendableGBufferEnabled(InPlatform);
+
+			// Legacy shading models anisotropy can be supported when:
+			//  - AnisotropyThroughUAV is enabled and Substrate uses the blendable GBuffer on SM6 platforms.
+			//  - AnisotropyThroughUAV is enabled and Substrate uses the adaptive GBuffer, which natively supports anisotropy.
+			const bool bLegacyShadingModelsAnisotropyCanBeEnabled = !bSubstrateBlendableGBufferEnabled || (bSubstrateBlendableGBufferEnabled && bIsFeatureLevelSupported);
+
+			const bool bLegacyShadingModelsAnisotropyEnabled = bLegacyShadingModelsAnisotropyCanBeEnabled && bBlendableGBufferWriteAnisotropyThroughUAV;
+			return bLegacyShadingModelsAnisotropyEnabled;
+		}
+
+		return false;
+	}
+
+	bool IsBlendableGBufferAnisotropyUAVEnabled(EShaderPlatform InPlatform)
+	{
+		// We can write anisotropy through a UAV during the base pass only when Substrate uses the blendable GBuffer.
+		return IsSubstrateBlendableGBufferEnabled(InPlatform) && IsAnisotropyEnabledForAllLegacyShadingModels(InPlatform);
 	}
 
 	bool IsStochasticLightingEnabled(EShaderPlatform InPlatform)

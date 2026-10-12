@@ -1201,7 +1201,7 @@ FExportResult SubstrateMaterialExportOut(
 				Out.CustomData.yz = IrisNormalDelta;
 			#else
 				Out.Metallic = IrisDistance;
-				// Always store the tangent which is always initalized/valid
+				// Always store the tangent which is always initialized/valid
 				float3 Tangent = IrisNormal;
 				Out.CustomData.yz = UnitVectorToOctahedron( normalize(Tangent) ) * 0.5 + 0.5;
 			#endif
@@ -1311,9 +1311,12 @@ FExportResult SubstrateMaterialExportOut(
 		#undef CurrentBSDF
 	}
 
+#if SUBSTRATE_LEGACY_SHADING_MODELS_OUTPUT_ANISOTROPY
+	if (!LegacyShadingModelsWriteSubstrateAnisotropyThroughBasePass(Out.ShadingModelID))
+#else
 	if (!LegacyShadingModelSupportsAnisotropy(Out.ShadingModelID))
+#endif
 	{
-		// Legacy Subsurface profile did not support anisotropy so enforcing that to 0 here for backward compatibility.
 		Out.Anisotropy = 0;
 	}
 

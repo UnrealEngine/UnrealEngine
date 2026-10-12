@@ -184,7 +184,8 @@ extern TRDGUniformBufferRef<FOpaqueBasePassUniformParameters> CreateOpaqueBasePa
 	const FForwardBasePassTextures& ForwardBasePassTextures = {},
 	const FDBufferTextures& DBufferTextures = {},
 	bool bEnableSkylight = false,
-	bool bForRealtimeSkyCapture = false);
+	bool bForRealtimeSkyCapture = false,
+	FRDGTextureRef GBufferAnisotropyTexture = nullptr);
 
 extern TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBasePassUniformBuffer(
 	FRDGBuilder& GraphBuilder,

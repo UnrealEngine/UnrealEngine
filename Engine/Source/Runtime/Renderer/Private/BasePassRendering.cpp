@@ -724,7 +724,8 @@ TRDGUniformBufferRef<FOpaqueBasePassUniformParameters> CreateOpaqueBasePassUnifo
 	const FForwardBasePassTextures& ForwardBasePassTextures,
 	const FDBufferTextures& DBufferTextures,
 	bool bEnableSkyLight,
-	bool bForRealtimeSkyCapture)
+	bool bForRealtimeSkyCapture,
+	FRDGTextureRef GBufferAnisotropyTexture)
 {
 	FOpaqueBasePassUniformParameters& BasePassParameters = *GraphBuilder.AllocParameters<FOpaqueBasePassUniformParameters>();
 	SetupSharedBasePassParameters(GraphBuilder, View, ViewIndex, BasePassParameters.Shared, bForRealtimeSkyCapture);
@@ -760,7 +761,7 @@ TRDGUniformBufferRef<FOpaqueBasePassUniformParameters> CreateOpaqueBasePassUnifo
 	BasePassParameters.DBuffer = GetDBufferParameters(GraphBuilder, DBufferTextures, View.GetShaderPlatform());
 
 	// Substrate
-	Substrate::BindSubstrateBasePassUniformParameters(GraphBuilder, View, BasePassParameters.Substrate);
+	Substrate::BindSubstrateBasePassUniformParameters(GraphBuilder, View, GBufferAnisotropyTexture, BasePassParameters.Substrate);
 
 	// Skylight enable for shaders that have skylight support compiled
 	BasePassParameters.Shared.UseBasePassSkylight = bEnableSkyLight;
@@ -1175,6 +1176,12 @@ void FDeferredShadingSceneRenderer::RenderBasePass(
 	}
 	ForwardBasePassTextures.bIs24BitUnormDepthStencil = ForwardBasePassTextures.SceneDepthIfResolved ? GPixelFormats[ForwardBasePassTextures.SceneDepthIfResolved->Desc.Format].bIs24BitUnormDepthStencil : 1;
 
+	// When Substrate materials write their anisotropy data directly from the base pass through a UAV to GBufferF, it must be cleared before the base pass.
+	if (ShouldWriteAnisotropyFromBasePass(InViews))
+	{
+		AddClearRenderTargetPass(GraphBuilder, SceneTextures.GBufferF);
+	}
+
 	RenderBasePassInternal(Renderer, GraphBuilder, InViews, SceneTextures, BasePassRenderTargets, BasePassDepthStencilAccess, ForwardBasePassTextures, bDoParallelBasePass, bRenderLightmapDensity, InstanceCullingManager, NaniteBasePassShadingCommands, NaniteRasterResults);
 	
 	for (const TSharedRef<ISceneViewExtension>& ViewExtension : ViewFamily.ViewExtensions)
@@ -1493,7 +1500,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 				FOpaqueBasePassParameters* PassParameters = GraphBuilder.AllocParameters<FOpaqueBasePassParameters>();
 				PassParameters->View = View.GetShaderParameters();
 				PassParameters->ReflectionCapture = View.ReflectionCaptureUniformBuffer;
-				PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, View, ViewIndex, ForwardBasePassTextures, *SceneTextures.DBufferTextures, bEnableSkylight);
+				PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, View, ViewIndex, ForwardBasePassTextures, *SceneTextures.DBufferTextures, bEnableSkylight, false, ShouldWriteAnisotropyFromBasePass(View) ? SceneTextures.GBufferF : nullptr);
 				PassParameters->RenderTargets = BasePassRenderTargets;
 				PassParameters->RenderTargets.ShadingRateTexture = GVRSImageManager.GetVariableRateShadingImage(GraphBuilder, View, FVariableRateShadingImageManager::EVRSPassType::BasePass);
 
@@ -1577,7 +1584,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 				FOpaqueBasePassParameters* PassParameters = GraphBuilder.AllocParameters<FOpaqueBasePassParameters>();
 				PassParameters->View = View.GetShaderParameters();
 				PassParameters->ReflectionCapture = View.ReflectionCaptureUniformBuffer;
-				PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, View, ViewIndex, ForwardBasePassTextures, *SceneTextures.DBufferTextures, bEnableSkylight);
+				PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, View, ViewIndex, ForwardBasePassTextures, *SceneTextures.DBufferTextures, bEnableSkylight, false, ShouldWriteAnisotropyFromBasePass(View) ? SceneTextures.GBufferF : nullptr);
 				PassParameters->RenderTargets = BasePassRenderTargets;
 				PassParameters->RenderTargets.ShadingRateTexture = GVRSImageManager.GetVariableRateShadingImage(GraphBuilder, View, FVariableRateShadingImageManager::EVRSPassType::BasePass);
 

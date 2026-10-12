@@ -81,16 +81,19 @@ static TAutoConsoleVariable<int32> CVarDefaultBackBufferPixelFormat(
 
 RDG_REGISTER_BLACKBOARD_STRUCT(FSceneTextures);
 
-EPixelFormat FSceneTextures::GetGBufferFFormatAndCreateFlags(ETextureCreateFlags& OutCreateFlags)
+EPixelFormat FSceneTextures::GetGBufferFFormatAndCreateFlags(ETextureCreateFlags& OutCreateFlags, EShaderPlatform ShaderPlatform)
 {
 	const int32 GBufferFormat = CVarGBufferFormat.GetValueOnAnyThread();
 	const bool bHighPrecisionGBuffers = (GBufferFormat >= EGBufferFormat::Force16BitsPerChannel);
 	const bool bEnforce8BitPerChannel = (GBufferFormat == EGBufferFormat::Force8BitsPerChannel);
-	EPixelFormat NormalGBufferFormat = bHighPrecisionGBuffers ? PF_FloatRGBA : PF_B8G8R8A8;
+
+	// Both those formats are always supported when written through a UAV for DX12 SM6 level of features.
+	// And this is required by IsBlendableGBufferAnisotropyUAVEnabled to assume compatibility between cook time and runtime.
+	EPixelFormat NormalGBufferFormat = bHighPrecisionGBuffers ? PF_FloatRGBA : PF_R8G8B8A8;
 
 	if (bEnforce8BitPerChannel)
 	{
-		NormalGBufferFormat = PF_B8G8R8A8;
+		NormalGBufferFormat = PF_R8G8B8A8;
 	}
 	else if (GBufferFormat == EGBufferFormat::HighPrecisionNormals)
 	{
@@ -98,6 +101,10 @@ EPixelFormat FSceneTextures::GetGBufferFFormatAndCreateFlags(ETextureCreateFlags
 	}
 
 	OutCreateFlags = TexCreate_RenderTargetable | TexCreate_ShaderResource | GFastVRamConfig.GBufferF;
+	if (Substrate::IsBlendableGBufferAnisotropyUAVEnabled(ShaderPlatform))
+	{
+		OutCreateFlags |= TexCreate_UAV;
+	}
 	return NormalGBufferFormat;
 }
 
@@ -792,7 +799,7 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 		if (Config.ShadingPath == EShadingPath::Deferred)
 		{
 			ETextureCreateFlags GBufferFCreateFlags;
-			EPixelFormat GBufferFPixelFormat = GetGBufferFFormatAndCreateFlags(GBufferFCreateFlags);
+			EPixelFormat GBufferFPixelFormat = GetGBufferFFormatAndCreateFlags(GBufferFCreateFlags, Config.ShaderPlatform);
 			const FRDGTextureDesc Desc = FRDGTextureDesc::CreateRenderTargetTextureDesc(Config.Extent, GBufferFPixelFormat, FClearValueBinding({ 0.5f, 0.5f, 0.5f, 0.5f }), GBufferFCreateFlags | FlagsToAdd, Config.bRequireMultiView, Config.MobileMultiViewRenderTargetNumLayers);
 			SceneTextures.GBufferF = GraphBuilder.CreateTexture(Desc, TEXT("GBufferF"));
 		}
