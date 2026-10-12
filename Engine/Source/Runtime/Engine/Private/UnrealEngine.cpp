@@ -246,8 +246,6 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 
 #include "HAL/FileManagerGeneric.h"
 #include "UObject/ReferenceChainSearch.h"
-#include "UObject/ReferencerFinder.h"
-#include "Interfaces/Interface_AsyncCompilation.h"
 
 #include "ObjectTrace.h"
 #include "ObjectPropertyTrace.h"
@@ -339,12 +337,6 @@ void FEngineModule::StartupModule()
 
 #if WITH_EDITOR
 	USkinnedMeshComponent::BindWorldDelegates();
-
-	FReferencerFinder::SetIsObjectCompilingFunction([](const UObject* Obj)
-	{
-		const IInterface_AsyncCompilation* AsyncCompilation = Cast<IInterface_AsyncCompilation>(Obj);
-		return AsyncCompilation && AsyncCompilation->IsCompiling();
-	});
 #endif
 
 	FInstancedStruct::NetSerializeScriptStructDelegate.BindLambda([](FInstancedStruct& InstancedStruct, FArchive& Ar, UPackageMap* Map)

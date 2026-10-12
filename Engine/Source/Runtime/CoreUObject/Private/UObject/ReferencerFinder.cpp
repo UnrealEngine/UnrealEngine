@@ -83,13 +83,6 @@ void FReferencerFinder::NotifyRegistrationComplete()
 	GUObjectRegistrationComplete = true;
 }
 
-static bool (*GIsObjectCompilingFunction)(const UObject*) = nullptr;
-
-void FReferencerFinder::SetIsObjectCompilingFunction(bool (*InIsObjectCompilingFunction)(const UObject*))
-{
-	GIsObjectCompilingFunction = InIsObjectCompilingFunction;
-}
-
 namespace UE::Private
 {
 
@@ -132,13 +125,6 @@ public:
 		checkSlow(Obj);
 		CurrentObject = Obj;
 		bDoesReferenceAnyTargets = false;
-		// Async build tasks modify the properties of compiling objects, so reading them here would race. Their
-		// Serialize functions avoid this by checking ShouldSkipCompilingAssets, but SerializeBin bypasses Serialize.
-		// Returning false still sends the object to the GC schema search for strong references.
-		if (GIsObjectCompilingFunction && GIsObjectCompilingFunction(Obj))
-		{
-			return false;
-		}
 		// This could miss some things in a user serialize functions,
 		// but there exist many user Serialize routines that are not threadsafe
 		// and deadlocking would be disastrous.

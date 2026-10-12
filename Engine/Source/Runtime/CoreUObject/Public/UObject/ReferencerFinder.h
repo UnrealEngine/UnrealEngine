@@ -32,11 +32,4 @@ public:
 
 	/** Called when the initial load phase is complete and we're done registering native UObject classes */
 	static COREUOBJECT_API void NotifyRegistrationComplete();
-
-	/**
-	 * Set by a higher-level module that can report whether an object is being compiled asynchronously. Such objects
-	 * are excluded from the search for weak references, because their properties may be modified during the search.
-	 * Must be called before any call to GetAllReferencers that might run concurrently with it.
-	 */
-	static COREUOBJECT_API void SetIsObjectCompilingFunction(bool (*InIsObjectCompilingFunction)(const UObject*));
 };
