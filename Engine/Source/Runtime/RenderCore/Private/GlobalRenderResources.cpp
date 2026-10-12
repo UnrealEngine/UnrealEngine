@@ -332,7 +332,7 @@ FRHIShaderResourceView* FUniformBlockDummyBuffer::GetSRV(EPixelFormat Format) co
 {
 	const int32 Index = GetFormatIndex(Format);
 	checkf(Index != INDEX_NONE, TEXT("Uniform block dummy buffer has no view for format %s."), GPixelFormats[Format].Name);
-	return Index != INDEX_NONE ? SRVs[Index] : nullptr;
+	return Index != INDEX_NONE ? SRVs[Index] : nullptr; //-V547
 }
 
 FRDGBufferSRVRef FUniformBlockDummyBuffer::GetSRV(FRDGBuilder& GraphBuilder, EPixelFormat Format) const
