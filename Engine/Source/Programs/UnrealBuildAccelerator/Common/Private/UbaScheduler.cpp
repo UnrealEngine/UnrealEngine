@@ -1063,6 +1063,30 @@ namespace uba
 		outCrossArchAndPlatform = archAndPlatformWeight;
 	}
 
+	void Scheduler::GetProcessWeightRemainingRemotely(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform)
+	{
+		outTotal = 0;
+		outCrossArchitecture = 0;
+		outCrossPlatform = 0;
+		outCrossArchAndPlatform = 0;
+		if (m_session.IsRemoteExecutionDisabled())
+			return;
+		// Stats are atomic — no lock needed. Running is by helper location, so remote-capable work running locally is not counted.
+		// A state's weight counts only while it holds processes: float adds and subtracts in a different order leave a residue (2.4e-7 for
+		// weights like 1.1 and 0.3) that callers rounding up would report as a core of work still coming
+		#define UBA_STATE_WEIGHT(state, cat) (AtomicStatsLoad(m_stats.state##cat##Count) ? std::max(0.0f, AtomicStatsLoad(m_stats.state##cat##Weight)) : 0.0f)
+		#define UBA_REMAINING_WEIGHT(cat) (UBA_STATE_WEIGHT(ready, cat) + UBA_STATE_WEIGHT(pending, cat) + UBA_STATE_WEIGHT(running, cat))
+		float archAndPlatformWeight = UBA_REMAINING_WEIGHT(RemoteCrossArchAndPlatform);
+		outCrossArchitecture = UBA_REMAINING_WEIGHT(RemoteCrossArch);
+		outCrossPlatform     = UBA_REMAINING_WEIGHT(RemoteCrossPlatform);
+		outTotal             = UBA_REMAINING_WEIGHT(Remote) + outCrossArchitecture + outCrossPlatform + archAndPlatformWeight;
+		#undef UBA_REMAINING_WEIGHT
+		#undef UBA_STATE_WEIGHT
+		outCrossArchitecture += archAndPlatformWeight;
+		outCrossPlatform     += archAndPlatformWeight;
+		outCrossArchAndPlatform = archAndPlatformWeight;
+	}
+
 	void Scheduler::ThreadLoop()
 	{
 		auto& trace = m_session.GetTrace();
@@ -2501,7 +2525,9 @@ namespace uba
 		m_session.UpdateProgress(m_totalProcesses, m_finishedProcesses, m_errorCount);
 	}
 
+	// w is the weight of one process, so it is applied with the count's sign: callers pass the same weight to add and to remove
 	#define UBA_STATS_SWITCH(field) \
+		w *= float(d); \
 		switch (cat) { \
 		case Category_Local:                      AtomicStatsAdd(s.field##LocalCount, d);                       AtomicStatsAdd(s.field##LocalWeight, w);                       return; \
 		case Category_Remote:                     AtomicStatsAdd(s.field##RemoteCount, d);                      AtomicStatsAdd(s.field##RemoteWeight, w);                      return; \
@@ -2521,9 +2547,9 @@ namespace uba
 	{
 		switch (entry.statsState)
 		{
-		case StatsState_Pending: StatsPending(m_stats, entry.category, -1, -weight); break;
-		case StatsState_Ready:   StatsReady  (m_stats, entry.category, -1, -weight); break;
-		case StatsState_Active:  StatsActive (m_stats, entry.category, -1, -weight); break;
+		case StatsState_Pending: StatsPending(m_stats, entry.category, -1, weight); break;
+		case StatsState_Ready:   StatsReady  (m_stats, entry.category, -1, weight); break;
+		case StatsState_Active:  StatsActive (m_stats, entry.category, -1, weight); break;
 		default: break;
 		}
 		entry.statsState = newState;

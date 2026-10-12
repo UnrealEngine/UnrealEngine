@@ -173,6 +173,9 @@ namespace EpicGames.UBA.Impl
 		static extern float Scheduler_GetProcessWeightThatCanRunRemotelyNow3(nint scheduler, out float totalWeight, out float crossArchitecture, out float crossPlatform, out float crossArchAndPlatform);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern void Scheduler_GetProcessWeightRemainingRemotely(nint scheduler, out float totalWeight, out float crossArchitecture, out float crossPlatform, out float crossArchAndPlatform);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern float Scheduler_SetAllowDisableRemoteExecution(nint scheduler, byte allow);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
@@ -310,6 +313,40 @@ namespace EpicGames.UBA.Impl
 			crossArchitecture = crossArchitecture_;
 			crossPlatform = crossPlatform_;
 			crossArchAndPlatform = crossArchAndPlatform_;
+		}
+
+		bool _hasRemainingWeight = true;
+
+		public bool TryGetProcessWeightRemainingRemotely(out double totalWeight, out double crossArchitecture, out double crossPlatform, out double crossArchAndPlatform)
+		{
+			float total = 0, arch = 0, platform = 0, archAndPlatform = 0;
+			bool reported = TryCallOptionalExport(ref _hasRemainingWeight, () => Scheduler_GetProcessWeightRemainingRemotely(_schedulerHandle, out total, out arch, out platform, out archAndPlatform));
+			totalWeight = total;
+			crossArchitecture = arch;
+			crossPlatform = platform;
+			crossArchAndPlatform = archAndPlatform;
+			return reported;
+		}
+
+		/// <summary>
+		/// Calls an export that older UBA binaries lack. Once it is found missing it is never called again and this returns false.
+		/// </summary>
+		internal static bool TryCallOptionalExport(ref bool available, Action call)
+		{
+			if (!available)
+			{
+				return false;
+			}
+			try
+			{
+				call();
+				return true;
+			}
+			catch (EntryPointNotFoundException)
+			{
+				available = false; // UBA binaries older than this export
+				return false;
+			}
 		}
 
 		public nint GetHandle() => _schedulerHandle;
