@@ -130,10 +130,13 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "GUI Mode (default):");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  IoStoreDependencyViewer.exe [-Path=<directory>]");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    -Path names a directory to read. -TestCloudDownload uses -DownloadPath when -Path");
-		UE_LOGF(LogIoStoreDependencyViewer, Display, "    is absent, and -TestTocToCSV takes -DownloadPath only. Both reject a relative value and");
-		UE_LOGF(LogIoStoreDependencyViewer, Display, "    write a whole build. -TestTocToCSV writes to an IoStoreDependencyViewer/TocCsvTest");
-		UE_LOGF(LogIoStoreDependencyViewer, Display, "    subfolder of the path given and wipes only that; -TestCloudDownload wipes the path");
-		UE_LOGF(LogIoStoreDependencyViewer, Display, "    itself. Every other mode's path flags are in its own section.");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    is absent, and -TestTocToCSV takes -DownloadPath only. Every mode that downloads a");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    build REQUIRES one -- there is no default, because every default this used to have");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    wrote to the source drive. The path must be fully qualified: 'D:foo' and '\\foo' are");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    refused along with relative ones, because they resolve against the process's");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    current directory or drive. The path you give is not wiped: the build lands in an");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    IoStoreDependencyViewer subfolder of it, and only that subfolder is cleaned.");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    Every other mode's path flags are in its own section.");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "Script Mode:");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  IoStoreDependencyViewer.exe -Script=<file.json>");
@@ -182,13 +185,13 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "CLI - Download Build (no export):");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  IoStoreDependencyViewer.exe -DownloadBuild -namespace=<ns> -bucket=<name> -BuildId=<id> [-DownloadPath=<dir>]");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    Downloads a cloud build to disk and exits. -DownloadPath overrides the");
-		UE_LOGF(LogIoStoreDependencyViewer, Display, "    download location (default: <project>/CookedBuild/IoStoreDependencyViewer/TestDownload).");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    download location. REQUIRED -- there is no default.");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "Source options (for -ExportAssets and -ExportDeps):");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  -ini=<download.ini>    Load from a previously downloaded cloud build");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  -path=<directory>      Load from a local directory with .utoc files");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  -namespace=<ns> -bucket=<bucket> -BuildId=<id>  Download from cloud then export");
-		UE_LOGF(LogIoStoreDependencyViewer, Display, "    [-DownloadPath=<dir>]  Where to download (default: <project>/CookedBuild/IoStoreDependencyViewer/CLIDownload)");
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "    -DownloadPath=<dir>    Where to download. REQUIRED when the source is a cloud build.");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "    [-partial]             Use partial/metadata-only download");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  -cryptokeys=<file>[+<file>...]    AES keys from keychain crypto.json file(s)");
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  -cryptokey=<GUID>:<base64 key>[,<GUID>:<base64 key>...]  Inline AES key(s)");
@@ -245,9 +248,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	else if (FParse::Param(FCommandLine::Get(), TEXT("TestOnDemandToc")))
 	{
 		FString TestPath = InitialPath.IsEmpty() ? TEXT("D:\\Fortnite4\\CookedBuild\\WindowsClient\\FortniteGame\\Content\\Paks") : InitialPath;
-		TestOnDemandTocLoading(TestPath);
-		// Note: Test function logs results; assume success if it returns without crashing
-		ExitCode = 0;
+		ExitCode = TestOnDemandTocLoading(TestPath) ? 0 : 1;
 		bRunGuiMode = false;
 	}
 	// Check for cloud download test mode
@@ -259,33 +260,40 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		// -Path wins over -DownloadPath, which is the pre-existing precedence.
 		const TCHAR* PathSource = TEXT("-Path");
 		FString DownloadPath = InitialPath;
-		if (DownloadPath.IsEmpty())
+		if (DownloadPath.IsEmpty() && FParse::Value(FCommandLine::Get(), TEXT("DownloadPath="), DownloadPath))
 		{
-			if (FParse::Value(FCommandLine::Get(), TEXT("DownloadPath="), DownloadPath))
-			{
-				PathSource = TEXT("-DownloadPath");
-			}
-			else
-			{
-				DownloadPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("CookedBuild/IoStoreDependencyViewer/TestDownload"));
-			}
+			PathSource = TEXT("-DownloadPath");
 		}
 
-		// Absolute only, and checked on the resolved value rather than on one flag: whichever of
-		// -Path and -DownloadPath supplied it, a relative value resolves under the tool's binaries
-		// folder on the source drive rather than the caller's directory, and this suite writes a
-		// whole build (150-200 GB). The default above is absolute by construction.
-		//
-		// TestBaselineUcasReading.cpp guards -local-path separately. Folding the two together
-		// needs the drive-ambiguous forms ("Z:Dir", "\Dir", which FPaths::IsRelative calls rooted)
-		// classified and tested; that is a follow-up, not something to grow inside a stability
-		// change.
-		const bool bDownloadPathValid = !DownloadPath.IsEmpty() && !FPaths::IsRelative(DownloadPath);
+		// No default. This writes a whole build (150-200 GB), and every default it has had named
+		// a directory under the workspace -- i.e. the source drive this guard exists to keep it
+		// off. Making the caller say where is the only version of that with no wrong answer.
+		bool bDownloadPathValid = !DownloadPath.IsEmpty();
 		if (!bDownloadPathValid)
 		{
 			UE_LOGF(LogIoStoreDependencyViewer, Error,
+				"-TestCloudDownload requires -DownloadPath=<dir> (or -Path=<dir>): it writes a whole "
+				"build, 150-200 GB, and has no default.");
+		}
+		// Absolute only, and checked on the resolved value rather than on one flag: a relative
+		// value resolves under the tool's binaries folder on the source drive rather than the
+		// caller's directory.
+		//
+		// IsFullyQualifiedPath rather than FPaths::IsRelative, which accepts the drive-relative
+		// "D:foo" form -- that resolves against the current directory on D, not D's root.
+		else if (!IoStoreConfig::IsFullyQualifiedPath(DownloadPath))
+		{
+			bDownloadPathValid = false;
+			UE_LOGF(LogIoStoreDependencyViewer, Error,
 				"%ls='%ls' must be a full path; a relative one resolves under the tool's binaries folder on the source drive.",
 				PathSource, *DownloadPath);
+		}
+		else
+		{
+			// The download passes --clean, so a caller-named directory must not be the one cleaned
+			// -- -DownloadPath=D:\ would erase D:\. Append a leaf this mode owns, which is what the
+			// computed default above already is.
+			DownloadPath = FPaths::Combine(DownloadPath, TEXT("IoStoreDependencyViewer"), TEXT("TestDownload"));
 		}
 
 		if (bDownloadPathValid)
@@ -312,16 +320,25 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		if (Namespace.IsEmpty() || Bucket.IsEmpty() || BuildId.IsEmpty())
 		{
 			UE_LOGF(LogIoStoreDependencyViewer, Error, "DownloadBuild requires: -namespace, -bucket, -BuildId");
-			UE_LOGF(LogIoStoreDependencyViewer, Error, "Example: -DownloadBuild -namespace=fortnite.oplog -bucket=fortnitegame.staged-build.fortnite-dev-fn-40.windows-client -BuildId=09ad702765a4b9f4cbd7c521");
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "Example: -DownloadBuild -namespace=fortnite.oplog -bucket=fortnitegame.staged-build.fortnite-dev-fn-40.windows-client -BuildId=09ad702765a4b9f4cbd7c521 -DownloadPath=Z:/Builds");
+			ExitCode = 1;
+		}
+		// No default: this writes a whole build, and the default it had named a directory under
+		// the workspace on the source drive.
+		else if (!IoStoreConfig::IsFullyQualifiedPath(DownloadPath))
+		{
+			UE_LOGF(LogIoStoreDependencyViewer, Error,
+				"-DownloadBuild requires -DownloadPath=<full path>: it writes a whole build, "
+				"150-200 GB, and has no default. Got '%ls'.", *DownloadPath);
 			ExitCode = 1;
 		}
 		else
 		{
-			if (DownloadPath.IsEmpty())
-			{
-				DownloadPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("CookedBuild/IoStoreDependencyViewer/TestDownload"));
-			}
-			TestCloudDownloadSpecific(Namespace, Bucket, BuildId, DownloadPath);
+			// -DownloadPath names the PARENT. TestCloudDownloadSpecific runs the download with
+			// --clean, so handing it the caller's directory would erase it -- the example above
+			// says Z:/Builds, and that would take all of Z:/Builds with it.
+			TestCloudDownloadSpecific(Namespace, Bucket, BuildId,
+				FPaths::Combine(DownloadPath, TEXT("IoStoreDependencyViewer"), TEXT("TestDownload")));
 			// Note: Test function logs results; assume success if it returns without crashing
 			ExitCode = 0;
 		}
@@ -366,6 +383,11 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	else if (FParse::Param(FCommandLine::Get(), TEXT("TestCryptoKeysUnit")))
 	{
 		ExitCode = RunTestCryptoKeysUnit() ? 0 : 1;
+		bRunGuiMode = false;
+	}
+	else if (FParse::Param(FCommandLine::Get(), TEXT("TestPathGuardUnit")))
+	{
+		ExitCode = RunTestPathGuardUnit() ? 0 : 1;
 		bRunGuiMode = false;
 	}
 	// Pins that a container this tool cannot read is reported as a failure rather than
@@ -618,12 +640,25 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		else
 		{
 			// Cloud download first if requested
-			if (bCloudDownload && IniPath.IsEmpty() && DirPath.IsEmpty())
+			const bool bNeedsCloudDownload = bCloudDownload && IniPath.IsEmpty() && DirPath.IsEmpty();
+
+			// No default: this writes a whole build, and the default it had named a directory
+			// under the workspace on the source drive. Only the cloud path downloads -- exporting
+			// from -path= or -ini= needs no download location.
+			if (bNeedsCloudDownload && !IoStoreConfig::IsFullyQualifiedPath(CloudDownloadPath))
 			{
-				if (CloudDownloadPath.IsEmpty())
-				{
-					CloudDownloadPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("CookedBuild/IoStoreDependencyViewer/CLIDownload"));
-				}
+				UE_LOGF(LogIoStoreDependencyViewer, Error,
+					"-%ls from a cloud build requires -DownloadPath=<full path>: it writes a whole "
+					"build, 150-200 GB, and has no default. Got '%ls'.",
+					bExportAssets ? TEXT("ExportAssets") : TEXT("ExportDeps"), *CloudDownloadPath);
+				ExitCode = 1;
+			}
+			else if (bNeedsCloudDownload)
+			{
+				// -DownloadPath names the PARENT. IoStoreZenQuery::DownloadBuild always passes
+				// --clean, and download.ini is written into this directory too, so handing it the
+				// caller's own directory would erase whatever else is in there.
+				CloudDownloadPath = FPaths::Combine(CloudDownloadPath, TEXT("IoStoreDependencyViewer"), TEXT("CLIDownload"));
 
 				FString LZenExePath, LOidcExePath, LProxyUrl;
 				IoStoreConfig::FindZenExePath(LZenExePath);

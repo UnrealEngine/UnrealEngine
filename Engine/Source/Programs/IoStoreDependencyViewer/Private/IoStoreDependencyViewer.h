@@ -8,7 +8,8 @@
 DECLARE_LOG_CATEGORY_EXTERN(LogIoStoreDependencyViewer, Log, All);
 
 // Test function for verifying .uondemandtoc loading
-void TestOnDemandTocLoading(const FString& DirectoryPath);
+/** @return false if the directory is missing or holds no .utoc and no .uondemandtoc. */
+bool TestOnDemandTocLoading(const FString& DirectoryPath);
 
 // Test function for verifying cloud download
 void TestCloudDownload(const FString& DownloadPath);
@@ -31,3 +32,6 @@ bool RunTestPartialDownload();
 
 // Offline unit tests for -cryptokeys / -cryptokey parsing and keychain loading
 bool RunTestCryptoKeysUnit();
+
+/** Unit tests for IoStoreConfig::IsFullyQualifiedPath. @return false if any case failed. */
+bool RunTestPathGuardUnit();

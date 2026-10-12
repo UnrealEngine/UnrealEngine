@@ -6,7 +6,7 @@
 #include "HAL/PlatformFileManager.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 
-void TestOnDemandTocLoading(const FString& DirectoryPath)
+bool TestOnDemandTocLoading(const FString& DirectoryPath)
 {
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "=== Testing OnDemand TOC Loading ===");
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Directory Path: %ls", *DirectoryPath);
@@ -15,7 +15,7 @@ void TestOnDemandTocLoading(const FString& DirectoryPath)
 	if (!FPaths::DirectoryExists(DirectoryPath))
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "Directory does not exist: %ls", *DirectoryPath);
-		return;
+		return false;
 	}
 
 	// Search for .utoc files
@@ -42,5 +42,15 @@ void TestOnDemandTocLoading(const FString& DirectoryPath)
 		UE_LOGF(LogIoStoreDependencyViewer, Display, "  %ls", *OnDemandTocFile);
 	}
 
+	// Reported success regardless of what it found, so a wrong -Path exited 0 having inspected
+	// nothing. A directory with neither container form in it is not a build.
+	if (UtocFiles.Num() == 0 && OnDemandTocFiles.Num() == 0)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error,
+			"No .utoc or .uondemandtoc files found in %ls", *DirectoryPath);
+		return false;
+	}
+
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "=== OnDemand TOC Loading Test Complete ===");
+	return true;
 }

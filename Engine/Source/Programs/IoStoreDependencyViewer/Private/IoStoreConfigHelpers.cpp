@@ -273,6 +273,54 @@ namespace IoStoreConfig
 		return Result;
 	}
 
+	bool IsFullyQualifiedPath(const FString& Path)
+	{
+		// Stated positively, per platform, rather than as exceptions to FPaths::IsRelative. That
+		// function has no platform conditionals (Misc/Paths.cpp): it calls any "<letter>:" prefix
+		// rooted on every platform, so building on it made this both too strict on POSIX (where a
+		// leading '/' is the only absolute form) and too permissive (where "D:foo" is an ordinary
+		// relative filename, ':' being a legal character).
+		if (Path.IsEmpty())
+		{
+			return false;
+		}
+
+		const auto IsSeparator = [](TCHAR C) { return C == TEXT('\\') || C == TEXT('/'); };
+
+#if PLATFORM_WINDOWS
+		// "\\server\share" -- two leading separators name a fixed host and share. One does not:
+		// it resolves against whatever drive the process started on.
+		//
+		// Both names are required. Callers append their own leaf to whatever passes here, so a
+		// bare "//" would become "//<leaf>/<subdir>" -- read by Windows as a server and share,
+		// sending a --clean download to a host nobody named.
+		if (Path.Len() >= 2 && IsSeparator(Path[0]) && IsSeparator(Path[1]))
+		{
+			int32 ShareSeparator = INDEX_NONE;
+			for (int32 Index = 2; Index < Path.Len(); ++Index)
+			{
+				if (IsSeparator(Path[Index]))
+				{
+					ShareSeparator = Index;
+					break;
+				}
+			}
+
+			// Server name non-empty (separator past index 2), and a share name that is itself a
+			// name -- not another separator, which would leave the share empty.
+			return ShareSeparator > 2
+				&& ShareSeparator + 1 < Path.Len()
+				&& !IsSeparator(Path[ShareSeparator + 1]);
+		}
+
+		// "D:\foo" -- the separator is required. "D:" and "D:foo" resolve against the current
+		// directory ON drive D, which is not a fixed location.
+		return Path.Len() > 2 && FChar::IsAlpha(Path[0]) && Path[1] == TEXT(':') && IsSeparator(Path[2]);
+#else
+		return Path[0] == TEXT('/');
+#endif
+	}
+
 	FString FindCryptoJsonInSearchPaths(const TMap<FString, FString>& TemplateVars)
 	{
 		TArray<FString> SearchPaths;

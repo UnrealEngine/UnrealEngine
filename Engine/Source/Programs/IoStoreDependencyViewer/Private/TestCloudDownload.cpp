@@ -788,26 +788,25 @@ bool TestTocToCSVFromCommandLine()
 	// Absolute only, and checked on the resolved value: a relative value resolves under the
 	// tool's binaries folder rather than the caller's directory.
 	//
-	// FPaths::IsRelative is not sufficient on its own -- it calls "D:foo" rooted, but Windows
-	// resolves that against the current directory on D:, which is the same caller-unexpected
-	// location the guard exists to reject. A drive letter must be followed by a separator.
+	// IsFullyQualifiedPath rather than FPaths::IsRelative, which accepts the drive-relative
+	// "D:foo" form -- that resolves against the current directory on D, not D's root.
+	// No default: this writes a whole build, and the default it had was the workspace Intermediate
+	// dir, i.e. the source drive this guard exists to keep it off.
 	FString DownloadRoot;
-	if (FParse::Value(FCommandLine::Get(), TEXT("DownloadPath="), DownloadRoot))
+	if (!FParse::Value(FCommandLine::Get(), TEXT("DownloadPath="), DownloadRoot))
 	{
-		const bool bDriveRelative = DownloadRoot.Len() >= 2 && DownloadRoot[1] == TEXT(':')
-			&& (DownloadRoot.Len() == 2 || (DownloadRoot[2] != TEXT('\\') && DownloadRoot[2] != TEXT('/')));
-
-		if (DownloadRoot.IsEmpty() || FPaths::IsRelative(DownloadRoot) || bDriveRelative)
-		{
-			UE_LOGF(LogIoStoreDependencyViewer, Error,
-				"-DownloadPath='%ls' must be a full path; a relative one resolves under the tool's binaries folder on the source drive.",
-				*DownloadRoot);
-			return false;
-		}
+		UE_LOGF(LogIoStoreDependencyViewer, Error,
+			"-TestTocToCSV requires -DownloadPath=<dir>: it writes a whole build, 150-200 GB, and "
+			"has no default.");
+		return false;
 	}
-	else
+
+	if (!IoStoreConfig::IsFullyQualifiedPath(DownloadRoot))
 	{
-		DownloadRoot = FPaths::ProjectIntermediateDir();
+		UE_LOGF(LogIoStoreDependencyViewer, Error,
+			"-DownloadPath='%ls' must be a full path; a relative one resolves under the tool's binaries folder on the source drive.",
+			*DownloadRoot);
+		return false;
 	}
 
 	// -DownloadPath chooses the PARENT, never the directory that gets cleaned. The download below

@@ -62,6 +62,26 @@ namespace IoStoreConfig
 	FString EscapeCommandLineArgument(const FString& Argument);
 
 	/**
+	 * True only for a path that names one fixed location regardless of the process's current
+	 * directory or drive. Used by the modes that download a whole build (150-200 GB) and pass
+	 * `zen builds download --clean`, where resolving somewhere the caller did not mean is both a
+	 * disk-space and a data-loss hazard.
+	 *
+	 * Accepted, by platform (this target is SupportedPlatforms(Desktop), so both matter):
+	 * - Windows: "D:\foo", "D:/foo", "\\server\share", "//server/share"
+	 * - Mac/Linux: "/home/user/dl"
+	 *
+	 * Not FPaths::IsRelative, which has no platform conditionals and so is wrong here in both
+	 * directions: it calls "D:foo" rooted (it resolves against the current directory ON drive D),
+	 * and it applies that same drive-letter rule on POSIX, where "D:foo" is an ordinary relative
+	 * filename. -TestPathGuardUnit pins both platforms' rules.
+	 *
+	 * @param Path - candidate path, typically straight off the command line
+	 * @return true if Path is fully qualified (e.g. "D:\foo", "D:/foo", "//server/share")
+	 */
+	bool IsFullyQualifiedPath(const FString& Path);
+
+	/**
 	 * Resolve configured CryptoJsonSearchPath templates against TemplateVars and return
 	 * the first existing path on disk. Read-only — does NOT copy the file. Useful for
 	 * UI status preview ("would the search find a crypto.json for this build?").
