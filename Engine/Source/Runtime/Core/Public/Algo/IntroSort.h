@@ -4,12 +4,13 @@
 
 #include "Algo/Impl/BinaryHeap.h"
 #include "Math/UnrealMathUtility.h"
-#include "Misc/StdBeginEnd.h"
 #include "Templates/IdentityFunctor.h"
 #include "Templates/Invoke.h" // for older _MSC_FULL_VER only - see usage below
-#include "Templates/Less.h"
 #include "Templates/Projection.h"
+#include "Templates/Less.h"
 #include "Templates/UnrealTemplate.h" // For GetData, GetNum
+
+#include <iterator>
 
 #ifndef UE_VIRTUAL_PROJECTION_WORKAROUND
 	#error "Expected UE_VIRTUAL_PROJECTION_WORKAROUND from BinaryHeap.h to be defined."
@@ -153,7 +154,7 @@ namespace Algo
 	template <typename RangeType>
 	UE_REWRITE void IntroSort(RangeType&& Range)
 	{
-		AlgoImpl::IntroSortInternal(UE::Begin(Range), UE::End(Range) - UE::Begin(Range), FIdentityFunctor(), TLess<>());
+		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), FIdentityFunctor(), TLess<>());
 	}
 
 	/**
@@ -165,7 +166,7 @@ namespace Algo
 	template <typename RangeType, typename PredicateType>
 	UE_REWRITE void IntroSort(RangeType&& Range, PredicateType Predicate)
 	{
-		AlgoImpl::IntroSortInternal(UE::Begin(Range), UE::End(Range) - UE::Begin(Range), FIdentityFunctor(), MoveTemp(Predicate));
+		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), FIdentityFunctor(), MoveTemp(Predicate));
 	}
 
 	/**
@@ -178,9 +179,9 @@ namespace Algo
 	UE_REWRITE void IntroSortBy(RangeType&& Range, ProjectionType Proj)
 	{
 #if UE_VIRTUAL_PROJECTION_WORKAROUND
-		AlgoImpl::IntroSortInternal(UE::Begin(Range), UE::End(Range) - UE::Begin(Range), MoveTemp(Proj), TLess<>());
+		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), MoveTemp(Proj), TLess<>());
 #else
-		AlgoImpl::IntroSortInternal(UE::Begin(Range), UE::End(Range) - UE::Begin(Range), Projection(MoveTemp(Proj)), TLess<>());
+		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), Projection(MoveTemp(Proj)), TLess<>());
 #endif
 	}
 
@@ -195,13 +196,9 @@ namespace Algo
 	UE_REWRITE void IntroSortBy(RangeType&& Range, ProjectionType Proj, PredicateType Predicate)
 	{
 #if UE_VIRTUAL_PROJECTION_WORKAROUND
-		AlgoImpl::IntroSortInternal(UE::Begin(Range), UE::End(Range) - UE::Begin(Range), MoveTemp(Proj), MoveTemp(Predicate));
+		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), MoveTemp(Proj), MoveTemp(Predicate));
 #else
-		AlgoImpl::IntroSortInternal(UE::Begin(Range), UE::End(Range) - UE::Begin(Range), Projection(MoveTemp(Proj)), Projection(MoveTemp(Predicate)));
+		AlgoImpl::IntroSortInternal(std::begin(Range), std::end(Range) - std::begin(Range), Projection(MoveTemp(Proj)), Projection(MoveTemp(Predicate)));
 #endif
 	}
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
-#include <iterator>
-#endif

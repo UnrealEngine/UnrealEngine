@@ -4,7 +4,6 @@
 
 #include "DisplayClusterMonitorTypes.h"
 #include "MessageEndpoint.h"
-#include "Concepts/DerivedFrom.h"
 #include "Containers/Ticker.h"
 #include "Delegates/DelegateCombinations.h"
 #include "Misc/App.h"
@@ -97,7 +96,8 @@ namespace UE::nDisplay::Monitor
 		 * @param InRecipients - An array of message destinations
 		 * @param InMessage    - A message to send
 		 */
-		template <UE::CDerivedFrom<FDCMMessageBase> MessageType>
+		template <typename MessageType>
+		requires std::derived_from<MessageType, FDCMMessageBase>
 		void Send(const TArray<FMessageAddress>& InRecipients, const MessageType& InMessage)
 		{
 			SendImpl(
@@ -112,7 +112,8 @@ namespace UE::nDisplay::Monitor
 		 * @param InRecipients - An array of message destinations
 		 * @param InMessage    - A message to send
 		 */
-		template <UE::CDerivedFrom<FDCMMessageBase> MessageType>
+		template <typename MessageType>
+		requires std::derived_from<MessageType, FDCMMessageBase>
 		void Send(const TArray<FMessageAddress>& InRecipients, MessageType&& InMessage)
 		{
 			SendImpl(
@@ -128,7 +129,8 @@ namespace UE::nDisplay::Monitor
 		 * @param InEndpointTypes - A set of roles that should receive this message
 		 * @param InMessage       - A message to send
 		 */
-		template <UE::CDerivedFrom<FDCMMessageBase> MessageType>
+		template <typename MessageType>
+		requires std::derived_from<MessageType, FDCMMessageBase>
 		void SendToRoles(const TSet<EDCMessengerRole>& InEndpointTypes, MessageType&& InMessage)
 		{
 			SendToRoles(InEndpointTypes, FMessageEndpoint::MakeMessage<MessageType>(InMessage), MessageType::StaticStruct());
@@ -141,7 +143,8 @@ namespace UE::nDisplay::Monitor
 		 *
 		 * @param InMessage       - A message to send
 		 */
-		template <UE::CDerivedFrom<FDCMMessageBase> MessageType>
+		template <typename MessageType>
+		requires std::derived_from<MessageType, FDCMMessageBase>
 		void Broadcast(MessageType&& InMessage)
 		{
 			BroadcastImpl(FMessageEndpoint::MakeMessage<MessageType>(InMessage), MessageType::StaticStruct());
@@ -181,7 +184,8 @@ namespace UE::nDisplay::Monitor
 		/**
 		 * Universal user delegates wrapper
 		 */
-		template<UE::CDerivedFrom<FDCMMessage> MessageType>
+		template<typename MessageType>
+		requires std::derived_from<MessageType, FDCMMessage>
 		struct FCustomMessageEvent : public FCustomMessageEventBase
 		{
 			/** Actual delegate */
@@ -204,7 +208,8 @@ namespace UE::nDisplay::Monitor
 		 * OnMessage<FDCMMessage_Child2>().AddRaw(...);
 		 * OnMessage<FDCMMessage_Child3>().AddRaw(...);
 		 */
-		template<UE::CDerivedFrom<FDCMMessage> MessageType>
+		template<typename MessageType>
+		requires std::derived_from<MessageType, FDCMMessage>
 		FCustomMessageEvent<MessageType>::FDelegate& OnMessage()
 		{
 			// Find or create a delegate instance for this message type

@@ -48,7 +48,7 @@ inline const TCHAR* LexToString(UE::IoStore::ETocMountOptions MountOptions)
 		TEXT("None"),
 		TEXT("WithSoftReferences")
 	};
-	static_assert(UE_ARRAY_COUNT(Names) == (1 + SIZE_T(UE::IoStore::ETocMountOptions::Last)));
+	static_assert(std::size(Names) == (1 + SIZE_T(UE::IoStore::ETocMountOptions::Last)));
 
 	// Update this if more options are added
 	return Names[int32(MountOptions)];

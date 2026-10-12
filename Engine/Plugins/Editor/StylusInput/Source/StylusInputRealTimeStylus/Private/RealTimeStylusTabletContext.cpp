@@ -30,5 +30,5 @@ namespace UE::StylusInput::RealTimeStylus
 		{EPacketPropertyType::FingerContactConfidence, GUID_PACKETPROPERTY_GUID_FINGERCONTACTCONFIDENCE,  STR_GUID_FINGERCONTACTCONFIDENCE},
 		{EPacketPropertyType::DeviceContactID,         GUID_PACKETPROPERTY_GUID_DEVICE_CONTACT_ID,        STR_GUID_DEVICE_CONTACT_ID      }
 	};
-	static_assert(UE_ARRAY_COUNT(PacketPropertyConstants) == static_cast<uint32>(EPacketPropertyType::Num_Enumerators));
+	static_assert(std::size(PacketPropertyConstants) == static_cast<uint32>(EPacketPropertyType::Num_Enumerators));
 }

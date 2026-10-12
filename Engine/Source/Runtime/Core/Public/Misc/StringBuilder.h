@@ -10,7 +10,6 @@
 #include "HAL/UnrealMemory.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CString.h"
-#include "Misc/StdBeginEnd.h"
 #include "Templates/EnableIf.h"
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
 #include "Templates/IsValidVariadicFunctionArg.h"
@@ -22,6 +21,7 @@
 #include "Traits/IsCharType.h"
 #include "Traits/IsContiguousContainer.h"
 
+#include <iterator>
 #include <type_traits>
 
 template <typename T> struct TIsContiguousContainer;
@@ -336,7 +336,7 @@ public:
 	template <typename RangeType, typename DelimiterType>
 		requires requires (BuilderType& Builder, RangeType&& Range, const DelimiterType& Delimiter)
 		{
-			Builder << *UE::Begin(Range);
+			Builder << *std::begin(Range);
 			Builder << Delimiter;
 		}
 	inline BuilderType& Join(RangeType&& InRange, const DelimiterType& InDelimiter)
@@ -373,7 +373,7 @@ public:
 	template <typename RangeType, typename DelimiterType, typename QuoteType>
 		requires requires (BuilderType& Builder, RangeType&& Range, const DelimiterType& Delimiter, const QuoteType& Quote)
 	{
-		Builder << Quote << *UE::Begin(Range) << Quote;
+		Builder << Quote << *std::begin(Range) << Quote;
 		Builder << Delimiter;
 	}
 	inline BuilderType& JoinQuoted(RangeType&& InRange, const DelimiterType& InDelimiter, const QuoteType& InQuote)
@@ -677,7 +677,3 @@ auto AppendChars(TStringBuilderBase<CharType>& Builder)
 	};
 	return FAppendChar{Builder};
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
-#include <iterator>
-#endif

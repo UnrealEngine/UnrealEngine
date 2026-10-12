@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Concepts/DerivedFrom.h"
 #include "Model/IDMMaterialBuildUtilsInterface.h"
 
 struct FDMMaterialBuildState;
@@ -23,7 +22,8 @@ struct FDMMaterialBuildUtils : public IDMMaterialBuildUtilsInterface
 		UObject* InAsset = nullptr) const override;
 
 	/** @See CreateExpression */
-	template<UE::CDerivedFrom<UMaterialExpression> InExpressionClass>
+	template<typename InExpressionClass
+		UE_REQUIRES(std::derived_from<InExpressionClass, UMaterialExpression>)>
 	InExpressionClass* CreateExpression(const FString& InComment, UObject* InAsset = nullptr) const
 	{
 		return Cast<InExpressionClass>(CreateExpression(TSubclassOf<UMaterialExpression>(InExpressionClass::StaticClass()), InComment, InAsset));
@@ -39,7 +39,8 @@ struct FDMMaterialBuildUtils : public IDMMaterialBuildUtilsInterface
 		EDMMaterialParameterGroup InParameterGroup, const FString& InComment, UObject* InAsset = nullptr) const override;
 
 	/** @See CreateExpressionParameter */
-	template<UE::CDerivedFrom<UMaterialExpression> InExpressionClass>
+	template<typename InExpressionClass
+		UE_REQUIRES(std::derived_from<InExpressionClass, UMaterialExpression>)>
 	InExpressionClass* CreateExpressionParameter(FName InParameterName, EDMMaterialParameterGroup InParameterGroup, const FString& InComment, UObject* InAsset = nullptr) const
 	{
 		return Cast<InExpressionClass>(CreateExpressionParameter(TSubclassOf<UMaterialExpression>(InExpressionClass::StaticClass()), InParameterName, InParameterGroup, InComment, InAsset));

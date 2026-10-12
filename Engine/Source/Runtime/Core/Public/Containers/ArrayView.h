@@ -897,10 +897,10 @@ public:
 	 * DO NOT USE DIRECTLY
 	 * STL-like iterators to enable range-based for loop support.
 	 */
-	[[nodiscard]] UE_FORCEINLINE_HINT constexpr ElementType*                             begin () const { return GetData(); }
-	[[nodiscard]] UE_FORCEINLINE_HINT constexpr ElementType*                             end   () const { return GetData() + Num(); }
-	[[nodiscard]] UE_FORCEINLINE_HINT constexpr UE::TReversePointerIterator<ElementType> rbegin() const { return UE::TReversePointerIterator<ElementType>(GetData() + Num()); }
-	[[nodiscard]] UE_FORCEINLINE_HINT constexpr UE::TReversePointerIterator<ElementType> rend  () const { return UE::TReversePointerIterator<ElementType>(GetData()); }
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr ElementType*                         begin () const { return GetData(); }
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr ElementType*                         end   () const { return GetData() + Num(); }
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr TReversePointerIterator<ElementType> rbegin() const { return TReversePointerIterator<ElementType>(GetData() + Num()); }
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr TReversePointerIterator<ElementType> rend  () const { return TReversePointerIterator<ElementType>(GetData()); }
 
 public:
 	/**

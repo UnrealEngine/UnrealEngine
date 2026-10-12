@@ -38,7 +38,7 @@ namespace UE::StylusInput::RealTimeStylus
 		if (RealTimeStylus.IsValid())
 		{
 			TArray<GUID> DesiredPackets;
-			DesiredPackets.Reserve(UE_ARRAY_COUNT(PacketPropertyConstants));
+			DesiredPackets.Reserve(std::size(PacketPropertyConstants));
 			Algo::Transform(PacketPropertyConstants, DesiredPackets, [](const FPacketPropertyConstant& Property) { return Property.Guid; });
 
 			if (Failed(RealTimeStylus->SetDesiredPacketDescription(DesiredPackets.Num(), DesiredPackets.GetData()), LOG_PREAMBLE))

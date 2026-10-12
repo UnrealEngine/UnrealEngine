@@ -96,14 +96,14 @@ public:
 		return Elements;
 	}
 
-	[[nodiscard]] UE_REWRITE constexpr InElementType*                                   begin ()       { return Elements; }
-	[[nodiscard]] UE_REWRITE constexpr const InElementType*                             begin () const { return Elements; }
-	[[nodiscard]] UE_REWRITE constexpr InElementType*                                   end   ()       { return Elements + NumElements; }
-	[[nodiscard]] UE_REWRITE constexpr const InElementType*                             end   () const { return Elements + NumElements; }
-	[[nodiscard]] UE_REWRITE constexpr UE::TReversePointerIterator<InElementType>       rbegin()       { return UE::TReversePointerIterator<InElementType>(Elements + NumElements); }
-	[[nodiscard]] UE_REWRITE constexpr UE::TReversePointerIterator<const InElementType> rbegin() const { return UE::TReversePointerIterator<const InElementType>(Elements + NumElements); }
-	[[nodiscard]] UE_REWRITE constexpr UE::TReversePointerIterator<InElementType>       rend  ()       { return UE::TReversePointerIterator<InElementType>(Elements); }
-	[[nodiscard]] UE_REWRITE constexpr UE::TReversePointerIterator<const InElementType> rend  () const { return UE::TReversePointerIterator<const InElementType>(Elements); }
+	[[nodiscard]] UE_REWRITE constexpr InElementType*                               begin ()       { return Elements; }
+	[[nodiscard]] UE_REWRITE constexpr const InElementType*                         begin () const { return Elements; }
+	[[nodiscard]] UE_REWRITE constexpr InElementType*                               end   ()       { return Elements + NumElements; }
+	[[nodiscard]] UE_REWRITE constexpr const InElementType*                         end   () const { return Elements + NumElements; }
+	[[nodiscard]] UE_REWRITE constexpr TReversePointerIterator<InElementType>       rbegin()       { return TReversePointerIterator<InElementType>(Elements + NumElements); }
+	[[nodiscard]] UE_REWRITE constexpr TReversePointerIterator<const InElementType> rbegin() const { return TReversePointerIterator<const InElementType>(Elements + NumElements); }
+	[[nodiscard]] UE_REWRITE constexpr TReversePointerIterator<InElementType>       rend  ()       { return TReversePointerIterator<InElementType>(Elements); }
+	[[nodiscard]] UE_REWRITE constexpr TReversePointerIterator<const InElementType> rend  () const { return TReversePointerIterator<const InElementType>(Elements); }
 	
 private:
 	template <uint32... Indices, typename ArgGeneratorType>

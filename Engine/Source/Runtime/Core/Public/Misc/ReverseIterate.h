@@ -3,11 +3,50 @@
 #pragma once
 
 #include "HAL/Platform.h"
-#include "Misc/CoreMiscDefines.h"
-#include "Misc/StdBeginEnd.h"
+#include <iterator>
 
+/**
+ * Pointer-like reverse iterator type.
+ */
 template <typename T>
-using TReversePointerIterator UE_DEPRECATED(6.0, "TReversePointerIterator has been moved into the UE namespace, please use UE::TReversePointerIterator instead.") = UE::TReversePointerIterator<T>;
+struct TReversePointerIterator
+{
+	// This iterator type only supports the minimal functionality needed to support
+	// C++ ranged-for syntax.  For example, it does not provide post-increment ++ nor ==.
+
+	/**
+	 * Constructor for TReversePointerIterator.
+	 *
+	 * @param  InPtr  A pointer to the location after the element being referenced.
+	 *
+	 * @note  Like std::reverse_iterator, this points to one past the element being referenced.
+	 *        Therefore, for an array of size N starting at P, the begin iterator should be
+	 *        constructed at (P+N) and the end iterator should be constructed at P.
+	 */
+	constexpr explicit TReversePointerIterator(T* InPtr UE_LIFETIMEBOUND)
+		: Ptr(InPtr)
+	{
+	}
+
+	constexpr inline T& operator*() const
+	{
+		return *(Ptr - 1);
+	}
+
+	constexpr inline TReversePointerIterator& operator++()
+	{
+		--Ptr;
+		return *this;
+	}
+
+	constexpr inline bool operator!=(const TReversePointerIterator& Rhs) const
+	{
+		return Ptr != Rhs.Ptr;
+	}
+
+private:
+	T* Ptr;
+};
 
 namespace UE::Core::Private
 {
@@ -27,16 +66,46 @@ namespace UE::Core::Private
 
 		UE_FORCEINLINE_HINT constexpr auto begin() const UE_LIFETIMEBOUND
 		{
-			return UE::RBegin(Range);
+			using std::rbegin;
+			return rbegin(Range);
 		}
 
 		UE_FORCEINLINE_HINT constexpr auto end() const UE_LIFETIMEBOUND
 		{
-			return UE::REnd(Range);
+			using std::rend;
+			return rend(Range);
 		}
 
 	private:
 		RangeType& Range;
+	};
+
+	template <typename ElementType, std::size_t N>
+	struct TReverseIterationAdapter<ElementType(&)[N]>
+	{
+		constexpr explicit TReverseIterationAdapter(ElementType* InArray UE_LIFETIMEBOUND)
+			: Array(InArray)
+		{
+		}
+
+		TReverseIterationAdapter(TReverseIterationAdapter&&) = delete;
+		TReverseIterationAdapter& operator=(TReverseIterationAdapter&&) = delete;
+		TReverseIterationAdapter& operator=(const TReverseIterationAdapter&) = delete;
+		TReverseIterationAdapter(const TReverseIterationAdapter&) = delete;
+		~TReverseIterationAdapter() = default;
+
+		inline constexpr TReversePointerIterator<ElementType> begin() const UE_LIFETIMEBOUND
+		{
+			return TReversePointerIterator<ElementType>(Array + N);
+		}
+
+		inline constexpr TReversePointerIterator<ElementType> end() const UE_LIFETIMEBOUND
+		{
+			return TReversePointerIterator<ElementType>(Array);
+		}
+
+	private:
+		ElementType* Array;
 	};
 }
 
@@ -68,7 +137,3 @@ inline constexpr UE::Core::Private::TReverseIterationAdapter<RangeType> ReverseI
 {
 	return UE::Core::Private::TReverseIterationAdapter<RangeType>(Range);
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
-#include <iterator>
-#endif

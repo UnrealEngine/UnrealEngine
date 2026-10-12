@@ -163,7 +163,7 @@ TEST_CASE_NAMED(FEnumArrayTest, "System::Core::Containers::EnumArray", "[Applica
 		CHECK(Count == 1);
 
 		Count = 0;
-		for (UE::TReversePointerIterator<int32> It = Array.rbegin(); It != Array.rend(); ++It)
+		for (TReversePointerIterator<int32> It = Array.rbegin(); It != Array.rend(); ++It)
 		{
 			CHECK(*It == 43);
 			++Count;
@@ -191,7 +191,7 @@ TEST_CASE_NAMED(FEnumArrayTest, "System::Core::Containers::EnumArray", "[Applica
 		CHECK(Count == 0);
 
 		Count = 0;
-		for (UE::TReversePointerIterator<int32> It = Array.rbegin(); It != Array.rend(); ++It)
+		for (TReversePointerIterator<int32> It = Array.rbegin(); It != Array.rend(); ++It)
 		{
 			++Count;
 		}
@@ -413,7 +413,7 @@ TEST_CASE_NAMED(FEnumArrayTest, "System::Core::Containers::EnumArray", "[Applica
 
 		int32 Expected = 3;
 		int32 Count = 0;
-		for (UE::TReversePointerIterator<int32> It = Array.rbegin(); It != Array.rend(); ++It)
+		for (TReversePointerIterator<int32> It = Array.rbegin(); It != Array.rend(); ++It)
 		{
 			CHECK(*It == Expected);
 			--Expected;
@@ -424,7 +424,7 @@ TEST_CASE_NAMED(FEnumArrayTest, "System::Core::Containers::EnumArray", "[Applica
 		const FIntArray& ConstArray = Array;
 		Expected = 3;
 		Count = 0;
-		for (UE::TReversePointerIterator<const int32> It = ConstArray.rbegin(); It != ConstArray.rend(); ++It)
+		for (TReversePointerIterator<const int32> It = ConstArray.rbegin(); It != ConstArray.rend(); ++It)
 		{
 			CHECK(*It == Expected);
 			--Expected;

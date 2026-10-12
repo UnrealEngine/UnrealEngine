@@ -10,8 +10,6 @@
 #include "InsightsCore/Filter/ViewModels/FilterConfigurator.h"
 #include "InsightsCore/Filter/Widgets/SAdvancedFilter.h"
 
-#include <functional>
-
 #define LOCTEXT_NAMESPACE "UE::Insights::Filters"
 
 namespace UE::Insights

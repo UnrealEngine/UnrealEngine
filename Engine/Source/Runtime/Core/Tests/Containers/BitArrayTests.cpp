@@ -2239,7 +2239,7 @@ TEST_CASE_NAMED(FBitArrayTestFindLastTestFrom, "System::Core::Containers::BitArr
 			{ 0b00010000000000000000000011110100
 			, 0b10000001000000000000000000000001 
 			, 0b00000000000000000000000000000010 };
-		TBitArray<> Arr(false, UE_ARRAY_COUNT(InitialDWords) * NumBitsPerDWORD);
+		TBitArray<> Arr(false, std::size(InitialDWords) * NumBitsPerDWORD);
 		Arr.SetRangeFromRange(0, Arr.Num(), InitialDWords);
 
 		auto TestArr = [&Arr](bool bInTestValue, const TCHAR* InTestValueStr)

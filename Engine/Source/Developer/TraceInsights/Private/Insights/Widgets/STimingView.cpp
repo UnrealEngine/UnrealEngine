@@ -109,7 +109,6 @@
 #include "Insights/Widgets/SQuickFind.h"
 #include "Insights/Widgets/STimingViewTrackList.h"
 
-#include <functional>
 #include <limits>
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::STimingView"
