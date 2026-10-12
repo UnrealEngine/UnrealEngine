@@ -5444,6 +5444,8 @@ private:
 
 	EPackageStoreEntryStatus TryGetPackageInfoFromPackageStore(FPackageId& InOutPackageIdToLoad, FName& InOutPackageNameToLoad, FName& InOutUPackageName, FPackagePath& InOutPackagePathToLoad, FPackageStoreEntry& OutPackageStoreEntry)
 	{
+		using namespace UE::Serialization;
+
 		EPackageStoreEntryStatus PackageStatus = PackageStore.GetPackageStoreEntry(InOutPackageIdToLoad, InOutPackageNameToLoad, OutPackageStoreEntry);
 
 		if (PackageStatus != EPackageStoreEntryStatus::Missing)
@@ -5549,6 +5551,13 @@ private:
 						return EPackageStoreEntryStatus::NotInstalled;
 					}
 				}
+			}
+
+			if (EnumHasAnyFlags(OutPackageStoreEntry.Flags, EPackageStoreEntryRuntimeFlags::ReferenceOnly))
+			{
+				UE_LOGF(LogStreaming, Display, "Package %ls (0x%ls) will not be loaded due to being reference-only. This ID should never have been passed to the loader.",
+					*InOutPackageNameToLoad.ToString(), *LexToString(InOutPackageIdToLoad));
+				return EPackageStoreEntryStatus::Ok;
 			}
 
 #if WITH_EDITORONLY_DATA
@@ -6372,6 +6381,7 @@ UE_TRACE_EVENT_END()
 
 bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState2& ThreadState, bool bForceExitForGarbageCollect)
 {
+	using namespace UE::Serialization;
 	TRACE_CPUPROFILER_EVENT_SCOPE(CreateAsyncPackagesFromQueue);
 
 	// Package creation needs access to all objects
@@ -6392,7 +6402,19 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 		FPackageStoreEntry PackageEntry;
 		EPackageStoreEntryStatus PendingPackageStatus = PackageStore.GetPackageStoreEntry(PendingPackage->Desc.PackageIdToLoad,
 			PendingPackage->Desc.UPackageName, PackageEntry);
-		if (PendingPackageStatus == EPackageStoreEntryStatus::Ok)
+		if (EnumHasAnyFlags(PackageEntry.Flags, EPackageStoreEntryRuntimeFlags::ReferenceOnly))
+		{
+			// Initialize package with a fake package store entry, reference-only packages have no package data
+			FPackageStoreEntry FakePackageEntry;
+			InitializeAsyncPackageFromPackageStore(ThreadState, &IoBatch, PendingPackage, FakePackageEntry);
+			// Simulate StartLoading() getting back a failed IoRequest and let it go through all package states
+			PendingPackage->AsyncPackageLoadingState = EAsyncPackageLoadingState2::WaitingForIo;
+			PendingPackage->LoadStatus = EAsyncLoadingResult::NotLoadable;
+			PendingPackage->GetPackageNode(Package_ProcessSummary).ReleaseBarrier(&ThreadState);
+			// Remove from PendingPackages
+			It.RemoveCurrent();
+		}
+		else if (PendingPackageStatus == EPackageStoreEntryStatus::Ok)
 		{
 			SCOPED_CUSTOM_LOADTIMER(CreateAsyncPackage)
 				ADD_CUSTOM_LOADTIMER_META(CreateAsyncPackage, PackageId, PendingPackage->Desc.UPackageId.Value())
@@ -6533,7 +6555,9 @@ bool FAsyncLoadingThread2::CreateAsyncPackagesFromQueue(FAsyncLoadingThreadState
 			}
 
 			FAsyncPackageDesc2 PackageDesc = FAsyncPackageDesc2::FromPackageRequest(Request, UPackageName, PackageIdToLoad, PackageLoader);
-			if (PackageStatus == EPackageStoreEntryStatus::Missing || PackageStatus == EPackageStoreEntryStatus::NotInstalled)
+			if (PackageStatus == EPackageStoreEntryStatus::Missing
+				|| PackageStatus == EPackageStoreEntryStatus::NotInstalled
+				|| EnumHasAnyFlags(PackageEntry.Flags, EPackageStoreEntryRuntimeFlags::ReferenceOnly))
 			{
 				QueueUnresolvedPackage(ThreadState, PackageStatus, PackageDesc, MoveTemp(Request.PackageLoadedDelegate), MoveTemp(Request.PackageProgressDelegate));
 			}
@@ -7361,6 +7385,8 @@ void FGlobalImportStore::RegistrationComplete()
 
 void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& ThreadState, FIoBatch& IoBatch, FPackageStore& PackageStore, FAsyncPackageHeaderData& Header)
 {
+	using namespace UE::Serialization;
+
 	const TArrayView<FPackageId>& ImportedPackageIds = Header.ImportedPackageIds;
 	const int32 ImportedPackageCount = ImportedPackageIds.Num();
 	if (!ImportedPackageCount)
@@ -7493,14 +7519,18 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 			// Add the imported package reference and confirm that its loader and extension match what was found from the package store or import store directly, 
 			// and if not, ensure the package was marked as missing or not installed
 			FWriteLockedPackageRef ImportedPackageRef = ImportStore.AddImportedPackageReference(ImportedPackageId, ImportedPackageUPackageName, ImportedPackageLoader, ImportedPackagePath.GetHeaderExtension());
-			checkf((ImportedPackageStatus == EPackageStoreEntryStatus::Missing || ImportedPackageStatus == EPackageStoreEntryStatus::NotInstalled)
-				|| ImportedPackageRef->GetPackageLoader() == ImportedPackageLoader,
-				TEXT("ImportPackageStatus=%s, ImportedPackageRef.GetPackageLoader()=%s, ImportedPackageLoader=%s"),
-				LexToString(ImportedPackageStatus), LexToString(ImportedPackageRef->GetPackageLoader()), LexToString(ImportedPackageLoader));
-			checkf((ImportedPackageStatus == EPackageStoreEntryStatus::Missing || ImportedPackageStatus == EPackageStoreEntryStatus::NotInstalled)
-				|| ImportedPackageRef->GetPackageHeaderExtension() == ImportedPackagePath.GetHeaderExtension(),
-				TEXT("ImportPackageStatus=%s, ImportedPackageRef.GetPackageHeaderExtension()=%s, ImportedPackagePath.GetHeaderExtension()=%s"),
-				LexToString(ImportedPackageStatus), LexToString(ImportedPackageRef->GetPackageHeaderExtension()), LexToString(ImportedPackagePath.GetHeaderExtension()));
+			if (ImportedPackageStatus != EPackageStoreEntryStatus::Missing && ImportedPackageStatus != EPackageStoreEntryStatus::NotInstalled)
+			{
+				checkf(ImportedPackageRef->GetPackageLoader() == ImportedPackageLoader,
+					TEXT("ImportPackageStatus=%s, ImportedPackageRef.GetPackageLoader()=%s, ImportedPackageLoader=%s"),
+					LexToString(ImportedPackageStatus), LexToString(ImportedPackageRef->GetPackageLoader()), LexToString(ImportedPackageLoader));
+				checkf(ImportedPackageRef->GetPackageHeaderExtension() == ImportedPackagePath.GetHeaderExtension(),
+					TEXT("ImportPackageStatus=%s, ImportedPackageRef.GetPackageHeaderExtension()=%s, ImportedPackagePath.GetHeaderExtension()=%s"),
+					LexToString(ImportedPackageStatus), LexToString(ImportedPackageRef->GetPackageHeaderExtension()), LexToString(ImportedPackagePath.GetHeaderExtension()));
+				checkf(!EnumHasAnyFlags(ImportedPackageEntry.Flags, EPackageStoreEntryRuntimeFlags::ReferenceOnly),
+					TEXT("Package name=%s id=0x%s contained import for references-only ID 0x%s"),
+					*Desc.UPackageName.ToString(), *LexToString(Desc.UPackageId), *LexToString(ImportedPackageId));
+			}
 			
 			bIsFullyLoaded = ImportedPackageRef->AreAllPublicExportsLoaded();
 
@@ -13149,10 +13179,16 @@ void FAsyncLoadingThread2::QueueUnresolvedPackage(FAsyncLoadingThreadState2& Thr
 				"LoadPackage: SkipPackage: %ls (0x%ls) - The package to load, or one of its dependencies (see logs above), does not exist on disk or in the loader but may be installed on demand later.",
 				*FailedPackageName.ToString(), *LexToString(PackageDesc.PackageIdToLoad));
 		}
-		else
+		else if (PackageStatus == EPackageStoreEntryStatus::Missing)
 		{
 			UE_CLOGF(bIssueWarning, LogStreamingMissing, Warning,
 				"LoadPackage: SkipPackage: %ls (0x%ls) - The package to load does not exist on disk or in the loader",
+				*FailedPackageName.ToString(), *LexToString(PackageDesc.PackageIdToLoad));
+		}
+		else
+		{
+			UE_CLOGF(bIssueWarning, LogStreamingMissing, Error,
+				"LoadPackage: SkipPackage: %ls (0x%ls) - Tried to load a references-only package ID",
 				*FailedPackageName.ToString(), *LexToString(PackageDesc.PackageIdToLoad));
 		}
 	}
@@ -13177,6 +13213,11 @@ void FAsyncLoadingThread2::QueueUnresolvedPackage(FAsyncLoadingThreadState2& Thr
 		if (PackageStatus == EPackageStoreEntryStatus::NotInstalled)
 		{
 			Result = EAsyncLoadingResult::FailedNotInstalled;
+		}
+		else if (PackageStatus == EPackageStoreEntryStatus::Ok)
+		{
+			// Reference-only package
+			Result = EAsyncLoadingResult::NotLoadable;
 		}
 
 		FScopeLock _(&FailedPackageRequestsCritical);

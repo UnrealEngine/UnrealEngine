@@ -2801,6 +2801,7 @@ void LogContainerPackageInfo(TConstArrayView<TUniquePtr<FContainerTargetSpec>> C
 {
 	uint64 TotalStoreSize = 0;
 	uint64 TotalPackageCount = 0;
+	uint64 TotalRefOnlyPackageCount = 0;
 	uint64 TotalLocalizedPackageCount = 0;
 
 	// Container name length can vary wildly, so find the longest one so that we can correctly align the output grids
@@ -2815,38 +2816,43 @@ void LogContainerPackageInfo(TConstArrayView<TUniquePtr<FContainerTargetSpec>> C
 	UE_LOGF(LogIoStore, Display, "PackageStore");
 	UE_LOGF(LogIoStore, Display, "=============");
 	UE_LOGF(LogIoStore, Display, "");
-	UE_LOGF(LogIoStore, Display, "%-*ls %15ls %15ls %15ls", ColumnWidth,
+	UE_LOGF(LogIoStore, Display, "%-*ls %15ls %15ls %15ls %15ls", ColumnWidth,
 		TEXT("Container"),
 		TEXT("Size (KiB)"),
 		TEXT("Packages #"),
-		TEXT("Localized #"));
+		TEXT("Localized #"),
+		TEXT("Ref-only #"));
 
-	const int32 BorderLength = ColumnWidth + 3 + 15 + 15 + 15; // +3 to account for spaces between columns
+	const int32 BorderLength = ColumnWidth + 4 + 15 + 15 + 15 + 15; // +4 to account for spaces between columns
 	UE_LOGF(LogIoStore, Display, "%ls", *FString::ChrN(BorderLength, '-'));
 
 	for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 	{
 		uint64 StoreSize = ContainerTarget->Header.StoreEntries.Num();
+		uint64 RefOnlyPackageCount = ContainerTarget->RefOnlyPackages.Num();
 		uint64 PackageCount = ContainerTarget->Packages.Num();
 		uint64 LocalizedPackageCount = ContainerTarget->Header.LocalizedPackages.Num();
 
-		UE_LOGF(LogIoStore, Display, "%-*ls %15.0lf %15llu %15llu", ColumnWidth,
+		UE_LOGF(LogIoStore, Display, "%-*ls %15.0lf %15llu %15llu %15llu", ColumnWidth,
 			*ContainerTarget->Name.ToString(),
 			(double)StoreSize / 1024.0,
 			PackageCount,
-			LocalizedPackageCount);
+			LocalizedPackageCount,
+			RefOnlyPackageCount);
 
 		TotalStoreSize += StoreSize;
 		TotalPackageCount += PackageCount;
 		TotalLocalizedPackageCount += LocalizedPackageCount;
+		TotalRefOnlyPackageCount += RefOnlyPackageCount;
 	}
 
 	UE_LOGF(LogIoStore, Display, "%ls", *FString::ChrN(BorderLength, '-'));
-	UE_LOGF(LogIoStore, Display, "%-*ls %15.0lf %15llu %15llu", ColumnWidth,
+	UE_LOGF(LogIoStore, Display, "%-*ls %15.0lf %15llu %15llu %15llu", ColumnWidth,
 		TEXT("Total"),
 		(double)TotalStoreSize / 1024.0,
 		TotalPackageCount,
-		TotalLocalizedPackageCount);
+		TotalLocalizedPackageCount,
+		TotalRefOnlyPackageCount);
 
 	UE_LOGF(LogIoStore, Display, "");
 	UE_LOGF(LogIoStore, Display, "");
@@ -4800,8 +4806,13 @@ void CreateContainerHeader(FContainerTargetSpec& ContainerTarget, bool bIsOption
 
 	struct FSoftPackageReferenceWriter
 	{
-		explicit FSoftPackageReferenceWriter(TSet<FPackageId>&& SoftReferences, int32 NumPackageEntries)
+		/**
+		 * bInForceGraph writes the graph of empty arrays even when there's no soft references for any package.
+		 * Used to simplify deserialization assumptions when reference-only ids are required.
+		 */
+		FSoftPackageReferenceWriter(TSet<FPackageId>&& SoftReferences, int32 NumPackageEntries, bool bInForceGraph)
 			: SoftPackageReferences(SoftReferences.Array())
+			, bForceGraph(bInForceGraph || SoftPackageReferences.IsEmpty() == false)
 			, TotalEntrySize(NumPackageEntries * sizeof(FFilePackageStoreEntrySoftReferences))
 		{
 			SoftPackageReferences.Sort();
@@ -4809,7 +4820,7 @@ void CreateContainerHeader(FContainerTargetSpec& ContainerTarget, bool bIsOption
 
 		void Append(TConstArrayView<FPackageId> SoftRefs)
 		{
-			if (SoftPackageReferences.IsEmpty())
+			if (!bForceGraph)
 			{
 				// Skip serialization when there's no soft references for any package
 				check(SoftRefs.IsEmpty());
@@ -4834,24 +4845,33 @@ void CreateContainerHeader(FContainerTargetSpec& ContainerTarget, bool bIsOption
 
 		void Flush(FIoContainerHeaderSoftPackageReferences& OutContainerSoftReferences)
 		{
-			const int64 TotalSize = EntryAr.TotalSize() + DataAr.TotalSize();
-			if (TotalSize == 0)
+			Flush(static_cast<FIoContainerHeaderReferenceGraph&>(OutContainerSoftReferences));
+			OutContainerSoftReferences.bContainsSoftPackageReferences =
+				bForceGraph || !OutContainerSoftReferences.PackageIndices.IsEmpty();
+		}
+
+		void Flush(FIoContainerHeaderReferenceGraph& OutReferenceGraph)
+		{
+			OutReferenceGraph.Empty();
+			if (!bForceGraph)
 			{
 				check(SoftPackageReferences.IsEmpty());
-				OutContainerSoftReferences.Empty();
 				return;
 			}
 
-			OutContainerSoftReferences.bContainsSoftPackageReferences = true;
-			OutContainerSoftReferences.PackageIds = MoveTemp(SoftPackageReferences);
-			OutContainerSoftReferences.PackageIndices.AddUninitialized(TotalSize);
-			FBufferWriter Ar(OutContainerSoftReferences.PackageIndices.GetData(), TotalSize);
-			Ar.Serialize(EntryAr.GetData(), EntryAr.TotalSize());
-			Ar.Serialize(DataAr.GetData(), DataAr.TotalSize());
+			OutReferenceGraph.PackageIds = MoveTemp(SoftPackageReferences);
+			if (const int64 TotalSize = EntryAr.TotalSize() + DataAr.TotalSize(); TotalSize > 0)
+			{
+				OutReferenceGraph.PackageIndices.AddUninitialized(TotalSize);
+				FBufferWriter Ar(OutReferenceGraph.PackageIndices.GetData(), TotalSize);
+				Ar.Serialize(EntryAr.GetData(), EntryAr.TotalSize());
+				Ar.Serialize(DataAr.GetData(), DataAr.TotalSize());
+			}
 		}
 
 	private:
 		TArray<FPackageId>	SoftPackageReferences;
+		const bool			bForceGraph;
 		const int64			TotalEntrySize;
 		FLargeMemoryWriter	EntryAr;
 		FLargeMemoryWriter	DataAr;
@@ -4912,7 +4932,22 @@ void CreateContainerHeader(FContainerTargetSpec& ContainerTarget, bool bIsOption
 			}
 		}
 
-		FSoftPackageReferenceWriter SoftRefsWriter(MoveTemp(AllSoftPackageReferences), NonOptionalSegmentStoreEntriesCount);
+		TArray<const FRefOnlyPackage*> SortedRefOnlyPackages;
+		TSet<FPackageId> AllRefOnlySoftPackageReferences;
+		SortedRefOnlyPackages.Reserve(ContainerTarget.RefOnlyPackages.Num());
+		for (const FRefOnlyPackage& RefOnlyPackage : ContainerTarget.RefOnlyPackages)
+		{
+			SortedRefOnlyPackages.Add(&RefOnlyPackage);
+			AllRefOnlySoftPackageReferences.Append(RefOnlyPackage.SoftPackageReferences);
+		}
+		Algo::Sort(SortedRefOnlyPackages, [](const FRefOnlyPackage* A, const FRefOnlyPackage* B)
+		{
+			return A->Id < B->Id;
+		});
+
+		// The reference-only package graph only exists alongside the soft package reference graph
+		const bool bHasRefOnlySoftPackageReferences = AllRefOnlySoftPackageReferences.IsEmpty() == false;
+		FSoftPackageReferenceWriter SoftRefsWriter(MoveTemp(AllSoftPackageReferences), NonOptionalSegmentStoreEntriesCount, bHasRefOnlySoftPackageReferences);
 
 		for (const FCookedPackage* Package : SortedPackages)
 		{
@@ -4958,6 +4993,18 @@ void CreateContainerHeader(FContainerTargetSpec& ContainerTarget, bool bIsOption
 		}
 
 		SoftRefsWriter.Flush(Header.SoftPackageReferences);
+
+		FSoftPackageReferenceWriter RefOnlySoftRefsWriter(
+			MoveTemp(AllRefOnlySoftPackageReferences),
+			SortedRefOnlyPackages.Num(),
+			Header.SoftPackageReferences.bContainsSoftPackageReferences);
+		Header.RefOnlyPackages.PackageIds.Reserve(SortedRefOnlyPackages.Num());
+		for (const FRefOnlyPackage* RefOnlyPackage : SortedRefOnlyPackages)
+		{
+			Header.RefOnlyPackages.PackageIds.Add(RefOnlyPackage->Id);
+			RefOnlySoftRefsWriter.Append(RefOnlyPackage->SoftPackageReferences);
+		}
+		RefOnlySoftRefsWriter.Flush(Header.RefOnlyPackages.SoftPackageReferences);
 	}
 
 	// Inject dedup-originated package redirects (see DetectDuplicatesForContainer).

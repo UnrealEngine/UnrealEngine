@@ -114,6 +114,14 @@ private:
 	TArray<uint32> EntryData;
 	TMap<FPackageId, TTuple<FName, FPackageId>> RedirectsPackageMap;
 	TMap<FPackageId, FName> LocalizedPackages;
+	struct FRefOnlyEntry
+	{
+		const FIoContainerHeader* ContainerHeader = nullptr;
+		/** Index into ContainerHeader->RefOnlyPackages */
+		int32 Index = INDEX_NONE;
+	};
+	/** Reference-only package ID -> mounted container header that contains it, see FIoContainerHeaderRefOnlyPackages */
+	TMap<FPackageId, FRefOnlyEntry> RefOnlyEntries;
 	bool bNeedsContainerUpdate = false;
 
 #if WITH_EDITOR

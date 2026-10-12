@@ -164,6 +164,27 @@ TArray<UE::IoStore::Serialization::V2::FOnDemandTocReader> LoadContainerTocs(con
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+static void WriteSoftPackageReferences(
+	FCbWriter& Writer,
+	const FIoContainerHeaderReferenceGraph& ReferenceGraph,
+	int32 NumEntries,
+	int32 Index)
+{
+	check(ReferenceGraph.PackageIndices.Num() >= sizeof(FFilePackageStoreEntrySoftReferences) * NumEntries);
+	TConstArrayView<FFilePackageStoreEntrySoftReferences> AllSoftReferences =
+		MakeArrayView<const FFilePackageStoreEntrySoftReferences>(
+			reinterpret_cast<const FFilePackageStoreEntrySoftReferences*>(ReferenceGraph.PackageIndices.GetData()),
+			NumEntries);
+
+	Writer.BeginArray(UTF8TEXTVIEW("SoftPackageReferences"));
+	for (int32 SoftRefIndex : AllSoftReferences[Index].Indices)
+	{
+		Writer << LexToString(ReferenceGraph.PackageIds[SoftRefIndex]);
+	}
+	Writer.EndArray();
+}
+
+////////////////////////////////////////////////////////////////////////////////
 static int32 ConvertTocCommandEntry(const FContext& Context)
 {
 	using namespace UE::IoStore::Serialization;
@@ -307,10 +328,24 @@ static int32 ConvertTocCommandEntry(const FContext& Context)
 										ContainerHeader.StoreEntries.GetData()),
 										ContainerHeader.PackageIds.Num());
 
+								if (ContainerHeader.SoftPackageReferencesSerialInfo.Size > 0)
+								{
+									Ar.Seek(ContainerHeader.SoftPackageReferencesSerialInfo.Offset);
+									ContainerHeader.SerializeSoftPackageReferences(Ar);
+									if (Ar.IsError())
+									{
+										UE_LOGF(LogIoStoreOnDemand, Error,
+											"Failed to serialize container soft references");
+										return -1;
+									}
+								}
+								const bool bHasSoftPackageReferences =
+									ContainerHeader.SoftPackageReferences.bContainsSoftPackageReferences;
+
 								Writer.BeginArray(UTF8TEXTVIEW("PackageStoreEntries"));
 								for (int32 Index = 0; const FPackageId& PackageId : ContainerHeader.PackageIds)
 								{
-									const FFilePackageStoreEntry& Entry = PackageStoreEntries[Index++];
+									const FFilePackageStoreEntry& Entry = PackageStoreEntries[Index];
 
 									Writer.BeginObject();
 									{
@@ -331,8 +366,33 @@ static int32 ConvertTocCommandEntry(const FContext& Context)
 											}
 										}
 										Writer.EndArray();
+										if (bHasSoftPackageReferences)
+										{
+											WriteSoftPackageReferences(Writer, ContainerHeader.SoftPackageReferences,
+												ContainerHeader.PackageIds.Num(), Index);
+										}
 									}
 									Writer.EndObject();
+									++Index;
+								}
+								Writer.EndArray();
+
+								const FIoContainerHeaderRefOnlyPackages& RefOnlyPackages =
+									ContainerHeader.RefOnlyPackages;
+								Writer.BeginArray(UTF8TEXTVIEW("RefOnlyPackages"));
+								for (int32 Index = 0; const FPackageId& PackageId : RefOnlyPackages.PackageIds)
+								{
+									Writer.BeginObject();
+									{
+										Writer.AddString(UTF8TEXTVIEW("PackageId"), LexToString(PackageId));
+										if (bHasSoftPackageReferences)
+										{
+											WriteSoftPackageReferences(Writer, RefOnlyPackages.SoftPackageReferences,
+												RefOnlyPackages.PackageIds.Num(), Index);
+										}
+									}
+									Writer.EndObject();
+									++Index;
 								}
 								Writer.EndArray();
 							}

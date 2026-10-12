@@ -531,7 +531,7 @@ TIoStatusOr<TUniquePtr<FContainer>>	FContainer::Open(
 			}
 
 			Ar.Seek(OutContainerHeader.SoftPackageReferencesSerialInfo.Offset);
-			Ar << OutContainerHeader.SoftPackageReferences;
+			OutContainerHeader.SerializeSoftPackageReferences(Ar);
 		}
 	}
 

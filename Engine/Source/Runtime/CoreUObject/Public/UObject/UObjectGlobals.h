@@ -733,7 +733,12 @@ namespace EAsyncLoadingResult
 		/** Package or object loaded successfully */
 		Succeeded,
 		/** Async loading was canceled */
-		Canceled
+		Canceled,
+		/**
+		 * Package cannot be loaded, the given ID has only auxiliary data (e.g. soft references, non-export IO chunks).
+		 * Encountering this result means something was passed into the loader that should not have been.
+		 */
+		NotLoadable
 	};
 }
 

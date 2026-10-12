@@ -332,6 +332,8 @@ bool GetDependenciesWithSizeCommon(const IMemoryUsageInfoProvider* MemoryUsageIn
 
 namespace Internal
 {
+using namespace UE::Serialization;
+
 FMemoryUsageReferenceProcessor::FMemoryUsageReferenceProcessor()
 {
 	int32 Num = GUObjectArray.GetObjectArrayNum();
@@ -696,7 +698,9 @@ class FPackageDependenciesLazyDatabase final
 			FPackageStoreEntry PackageEntry;
 			const EPackageStoreEntryStatus Status = FPackageStore::Get().GetPackageStoreEntry(PackageId, NAME_None,
 				PackageEntry);
-			if (Status == EPackageStoreEntryStatus::Ok)
+			if (Status == EPackageStoreEntryStatus::Ok
+				// This traversal only follows hard-refs.  Shouldn't be possible to reach reference-only IDs that way.
+				&& ensure(!EnumHasAnyFlags(PackageEntry.Flags, EPackageStoreEntryRuntimeFlags::ReferenceOnly)))
 			{
 				// add package dependencies
 				const TArrayView<const FPackageId> ImportedPackageIds = PackageEntry.ImportedPackageIds;

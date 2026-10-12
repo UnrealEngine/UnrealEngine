@@ -50,6 +50,7 @@ class FOnDemandPackageStoreBackend final
 		FLocalizedMap				LocalizedMap;
 		FRedirectMap				RedirectMap;
 		FSoftPackageReferenceMap	SoftRefs;
+		FSoftPackageReferenceMap	RefOnlySoftRefs;
 	};
 
 public:
@@ -74,9 +75,12 @@ public:
 							FPackageId PackageId,
 							FPackageStoreEntry& OutPackageStoreEntry) override;
 	virtual TConstArrayView<uint32> GetSoftReferences(FPackageId PackageId, TConstArrayView<FPackageId>& OutPackageIds) override;
+#if !UE_BUILD_SHIPPING
+	virtual FString GetContainerNameForPackage(FPackageId PackageId) const override;
+#endif
 
 private:
-	const FOnDemandPackageStoreEntry* FindPackageEntry(
+	bool FindPackageEntry(
 							const FPackageId& PackageId,
 							FPackageStoreEntry& OutPackageStoreEntry,
 							bool* bIsReferenced = nullptr) const;
@@ -145,14 +149,16 @@ EPackageStoreEntryStatus FOnDemandPackageStoreBackend::GetPackageStoreEntry(
 	FName PackageName,
 	FPackageStoreEntry& OutPackageStoreEntry)
 {
+	using namespace UE::Serialization;
+
 	bool bIsReferenced = false;
-	const FOnDemandPackageStoreEntry* PackageEntry = FindPackageEntry(PackageId, OutPackageStoreEntry, &bIsReferenced);
-	if (PackageEntry == nullptr)
+	if (!FindPackageEntry(PackageId, OutPackageStoreEntry, &bIsReferenced))
 	{
 		return EPackageStoreEntryStatus::Missing;
 	}
 
-	if (bIsReferenced || IsPackageStreamingEnabled())
+	if (bIsReferenced || EnumHasAnyFlags(OutPackageStoreEntry.Flags, EPackageStoreEntryRuntimeFlags::ReferenceOnly)
+		|| IsPackageStreamingEnabled())
 	{
 		return EPackageStoreEntryStatus::Ok;
 	}
@@ -199,7 +205,7 @@ EPackageStoreEntryStatus FOnDemandPackageStoreBackend::GetPackageStoreEntryInter
 	FPackageId PackageId,
 	FPackageStoreEntry& OutPackageStoreEntry)
 {
-	if (const FOnDemandPackageStoreEntry* PackageEntry = FindPackageEntry(PackageId, OutPackageStoreEntry))
+	if (FindPackageEntry(PackageId, OutPackageStoreEntry))
 	{
 		return EPackageStoreEntryStatus::Ok;
 	}
@@ -249,11 +255,32 @@ TConstArrayView<uint32> FOnDemandPackageStoreBackend::GetSoftReferences(FPackage
 			OutPackageIds = Container.Container->Header->SoftPackageReferences.PackageIds;
 			return TConstArrayView<uint32>(SoftRefs->Indices.Data(), SoftRefs->Indices.Num());
 		}
+
+		if (const FFilePackageStoreEntrySoftReferences* SoftRefs = Container.RefOnlySoftRefs.FindRef(PackageId))
+		{
+			OutPackageIds = Container.Container->Header->RefOnlyPackages.SoftPackageReferences.PackageIds;
+			return TConstArrayView<uint32>(SoftRefs->Indices.Data(), SoftRefs->Indices.Num());
+		}
 	}
 	return TConstArrayView<uint32>();
 }
 
-const FOnDemandPackageStoreBackend::FOnDemandPackageStoreEntry* FOnDemandPackageStoreBackend::FindPackageEntry(
+#if !UE_BUILD_SHIPPING
+FString FOnDemandPackageStoreBackend::GetContainerNameForPackage(FPackageId PackageId) const
+{
+	for (const FContainer& Container : Containers)
+	{
+		if (Container.EntryMap.Contains(PackageId) || Container.RefOnlySoftRefs.Contains(PackageId))
+		{
+			return Container.Container->Name();
+		}
+	}
+
+	return FString();
+}
+#endif
+
+bool FOnDemandPackageStoreBackend::FindPackageEntry(
 	const FPackageId& PackageId,
 	FPackageStoreEntry& OutPackageStoreEntry,
 	bool* bIsReferenced) const
@@ -276,11 +303,17 @@ const FOnDemandPackageStoreBackend::FOnDemandPackageStoreEntry* FOnDemandPackage
 				*bIsReferenced = Container.Container->IsReferenced(PackageEntry->ChunkEntryIndex);
 			}
 
-			return PackageEntry;
+			return true;
+		}
+
+		if (Container.RefOnlySoftRefs.Contains(PackageId))
+		{
+			OutPackageStoreEntry.Flags = UE::Serialization::EPackageStoreEntryRuntimeFlags::ReferenceOnly;
+			return true;
 		}
 	}
 	
-	return nullptr;
+	return false;
 }
 
 void FOnDemandPackageStoreBackend::UpdateLookupTables(const TArray<FSharedOnDemandContainer>& MountedContainers)
@@ -336,6 +369,26 @@ void FOnDemandPackageStoreBackend::UpdateLookupTables(const TArray<FSharedOnDema
 		}
 		EntryMap.Shrink();
 		Container.SoftRefs.Shrink();
+
+		const FIoContainerHeaderRefOnlyPackages& RefOnlyPackages = Hdr.RefOnlyPackages;
+		TConstArrayView<FFilePackageStoreEntrySoftReferences> AllRefOnlySoftReferences;
+		if (Hdr.SoftPackageReferences.bContainsSoftPackageReferences)
+		{
+			AllRefOnlySoftReferences = MakeArrayView<const FFilePackageStoreEntrySoftReferences>(
+				reinterpret_cast<const FFilePackageStoreEntrySoftReferences*>(
+					RefOnlyPackages.SoftPackageReferences.PackageIndices.GetData()),
+					RefOnlyPackages.PackageIds.Num());
+		}
+
+		// Reference-only packages are registered even if their soft references weren't loaded
+		Container.RefOnlySoftRefs.Reserve(RefOnlyPackages.PackageIds.Num());
+		for (int32 EntryIdx = 0; EntryIdx < RefOnlyPackages.PackageIds.Num(); ++EntryIdx)
+		{
+			const FFilePackageStoreEntrySoftReferences* SoftRefs = AllRefOnlySoftReferences.IsEmpty()
+				? nullptr
+				: &AllRefOnlySoftReferences[EntryIdx];
+			Container.RefOnlySoftRefs.Add(RefOnlyPackages.PackageIds[EntryIdx], SoftRefs);
+		}
 
 		FLocalizedMap& LocalizedMap = Container.LocalizedMap;
 		for (const FIoContainerHeaderLocalizedPackage& Localized : Hdr.LocalizedPackages)

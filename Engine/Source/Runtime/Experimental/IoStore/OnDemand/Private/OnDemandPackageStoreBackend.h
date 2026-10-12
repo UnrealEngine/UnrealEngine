@@ -21,6 +21,10 @@ public:
 
 	virtual EPackageStoreEntryStatus GetPackageStoreEntryInternal(FPackageId PackageId, FPackageStoreEntry& Out) = 0;
 	virtual void NeedsUpdate() = 0;
+
+#if !UE_BUILD_SHIPPING
+	virtual FString GetContainerNameForPackage(FPackageId PackageId) const = 0;
+#endif
 };
 
 TSharedPtr<IOnDemandPackageStoreBackend> MakeOnDemandPackageStoreBackend(TWeakPtr<FOnDemandIoStore> OnDemandIoStore);

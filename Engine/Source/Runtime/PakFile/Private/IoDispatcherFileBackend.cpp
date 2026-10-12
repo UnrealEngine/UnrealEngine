@@ -1114,7 +1114,7 @@ TIoStatusOr<FIoContainerHeader> FFileIoStoreReader::ReadContainerHeader(bool bRe
 			return Status;
 		}
 		Ar.Seek(ContainerHeader.SoftPackageReferencesSerialInfo.Offset);
-		Ar << ContainerHeader.SoftPackageReferences;
+		ContainerHeader.SerializeSoftPackageReferences(Ar);
 	}
 
 	return ContainerHeader;

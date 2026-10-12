@@ -335,6 +335,8 @@ void FFilePackageStoreBackend::EndRead()
 EPackageStoreEntryStatus FFilePackageStoreBackend::GetPackageStoreEntry(FPackageId PackageId, FName PackageName,
 	FPackageStoreEntry& OutPackageStoreEntry)
 {
+	using namespace UE::Serialization;
+
 	if (const FEntryHandle* Entry = PackageEntries.Find(PackageId))
 	{
 		if (IsDeleted(*Entry))
@@ -359,7 +361,13 @@ EPackageStoreEntryStatus FFilePackageStoreBackend::GetPackageStoreEntry(FPackage
 
 		return EPackageStoreEntryStatus::Ok;
 	}
-		
+
+	if (RefOnlyEntries.Contains(PackageId))
+	{
+		OutPackageStoreEntry.Flags = EPackageStoreEntryRuntimeFlags::ReferenceOnly;
+		return EPackageStoreEntryStatus::Ok;
+	}
+
 	return EPackageStoreEntryStatus::Missing;
 }
 
@@ -445,6 +453,17 @@ TConstArrayView<uint32> FFilePackageStoreBackend::GetSoftReferences(FPackageId P
 //			}
 //#endif
 		}
+	}
+	else if (const FRefOnlyEntry* RefOnlyEntry = RefOnlyEntries.Find(PackageId);
+		RefOnlyEntry != nullptr && RefOnlyEntry->ContainerHeader->SoftPackageReferences.bContainsSoftPackageReferences)
+	{
+		const FIoContainerHeaderReferenceGraph& RefOnlySoftReferences =
+			RefOnlyEntry->ContainerHeader->RefOnlyPackages.SoftPackageReferences;
+		const FFilePackageStoreEntrySoftReferences& SoftReferences =
+			reinterpret_cast<const FFilePackageStoreEntrySoftReferences*>(RefOnlySoftReferences.PackageIndices.GetData())
+			[RefOnlyEntry->Index];
+		OutPackageIds = RefOnlySoftReferences.PackageIds;
+		return MakeArrayView(SoftReferences.Indices.Data(), SoftReferences.Indices.Num());
 	}
 
 	return TConstArrayView<uint32>();
@@ -705,6 +724,7 @@ void FFilePackageStoreBackend::Update()
 		// Empty old containers but keep old pairs and entry data around temporarily
 		LocalizedPackages.Empty();
 		RedirectsPackageMap.Empty();
+		RefOnlyEntries.Empty();
 #if WITH_EDITOR
 		OptionalSegmentStoreEntriesMap.Empty();
 #endif
@@ -834,6 +854,17 @@ void FFilePackageStoreBackend::Update()
 					RedirectEntry.Value = Redirect.TargetPackageId;
 				}
 			}
+
+			const TArray<FPackageId>& RefOnlyPackageIds = ContainerHeader->RefOnlyPackages.PackageIds;
+			for (int32 RefOnlyIndex = 0; RefOnlyIndex < RefOnlyPackageIds.Num(); ++RefOnlyIndex)
+			{
+				const FPackageId RefOnlyPackageId = RefOnlyPackageIds[RefOnlyIndex];
+				uint32 KeyHash = GetTypeHash(RefOnlyPackageId);
+				if (!RefOnlyEntries.ContainsByHash(KeyHash, RefOnlyPackageId))
+				{
+					RefOnlyEntries.EmplaceByHash(KeyHash, RefOnlyPackageId, FRefOnlyEntry{ ContainerHeader, RefOnlyIndex });
+				}
+			}
 		}
 		
 		// Clear old containers and release all FIoContainerHeader::StoreEntries 
@@ -850,6 +881,7 @@ void FFilePackageStoreBackend::Update()
 		EntryData.Shrink();
 		LocalizedPackages.Shrink();
 		RedirectsPackageMap.Shrink();
+		RefOnlyEntries.Shrink();
 #if WITH_EDITOR
 		OptionalSegmentStoreEntriesMap.Shrink();
 #endif

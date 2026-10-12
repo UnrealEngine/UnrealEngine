@@ -313,6 +313,17 @@ struct FPackageRedirectRequest
 	FName      SourcePackageName;
 };
 
+/**
+ * Nominal container constituent that has a PackageId but lacks a loadable UPackage body.  These softref-only "packages"
+ * enable arbitrary identities (e.g. Verse paths) to participate in the dependency graph without requiring an entire
+ * package header per such identity.
+ */
+struct FRefOnlyPackage
+{
+	FPackageId Id;
+	TArray<FPackageId> SoftPackageReferences;
+};
+
 struct FContainerTargetSpec
 {
 	FIoContainerId ContainerId;
@@ -331,6 +342,7 @@ struct FContainerTargetSpec
 	TArray<TUniquePtr<FIoStoreReader>> PatchSourceReaders;
 	EIoContainerFlags ContainerFlags = EIoContainerFlags::None;
 	TArray<FCookedPackage*> Packages;
+	TArray<FRefOnlyPackage> RefOnlyPackages;
 	TSet<FShaderInfo*> GlobalShaders;
 	TSet<FShaderInfo*> SharedShaders;
 	TSet<FShaderInfo*> UniqueShaders;

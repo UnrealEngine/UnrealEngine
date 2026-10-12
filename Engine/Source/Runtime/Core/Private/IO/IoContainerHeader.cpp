@@ -116,16 +116,17 @@ static FIoStatus TrimPackageStoreEntries(
 	return FIoStatus::Ok;
 }
 
-static FIoStatus TrimSoftPackageReferences(
-	const FIoContainerHeaderSoftPackageReferences& SoftPackageReferences,
+/** Trims the graph to the kept entries. Unless bKeepEmpty, Out is left empty when the kept entries have no references. */
+static FIoStatus TrimReferenceGraph(
+	const FIoContainerHeaderReferenceGraph& SoftPackageReferences,
 	int32 NumPackages,
 	TConstArrayView<int32> KeptIndices,
-	FIoContainerHeaderSoftPackageReferences& Out)
+	bool bKeepEmpty,
+	FIoContainerHeaderReferenceGraph& Out)
 {
 	Out.Empty();
-	Out.bLoadedSoftPackageReferences = SoftPackageReferences.bLoadedSoftPackageReferences;
 
-	if (!SoftPackageReferences.bContainsSoftPackageReferences || KeptIndices.IsEmpty())
+	if (KeptIndices.IsEmpty())
 	{
 		return FIoStatus::Ok;
 	}
@@ -158,7 +159,7 @@ static FIoStatus TrimSoftPackageReferences(
 		}
 	}
 
-	if (UniqueSoftReferences.IsEmpty())
+	if (UniqueSoftReferences.IsEmpty() && !bKeepEmpty)
 	{
 		return FIoStatus::Ok;
 	}
@@ -186,9 +187,32 @@ static FIoStatus TrimSoftPackageReferences(
 		return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Trimmed container header soft package references exceed the maximum size");
 	}
 
-	Out.bContainsSoftPackageReferences = true;
 	Out.PackageIds = MoveTemp(SortedSoftReferences);
 	Writer.Flush(Out.PackageIndices);
+	return FIoStatus::Ok;
+}
+
+static FIoStatus TrimSoftPackageReferences(
+	const FIoContainerHeaderSoftPackageReferences& SoftPackageReferences,
+	int32 NumPackages,
+	TConstArrayView<int32> KeptIndices,
+	bool bKeepEmpty,
+	FIoContainerHeaderSoftPackageReferences& Out)
+{
+	Out.Empty();
+	Out.bLoadedSoftPackageReferences = SoftPackageReferences.bLoadedSoftPackageReferences;
+
+	if (!SoftPackageReferences.bContainsSoftPackageReferences)
+	{
+		return FIoStatus::Ok;
+	}
+
+	if (FIoStatus Status = TrimReferenceGraph(SoftPackageReferences, NumPackages, KeptIndices, bKeepEmpty, Out); !Status.IsOk())
+	{
+		return Status;
+	}
+
+	Out.bContainsSoftPackageReferences = bKeepEmpty || !Out.PackageIds.IsEmpty();
 	return FIoStatus::Ok;
 }
 
@@ -238,10 +262,22 @@ FArchive& operator<<(FArchive& Ar, FIoContainerHeaderLocalizedPackage& Localized
 	return Ar;
 }
 
-void FIoContainerHeaderSoftPackageReferences::Empty()
+void FIoContainerHeaderReferenceGraph::Empty()
 {
 	PackageIds.Empty();
 	PackageIndices.Empty();
+}
+
+FArchive& operator<<(FArchive& Ar, FIoContainerHeaderReferenceGraph& ReferenceGraph)
+{
+	Ar << ReferenceGraph.PackageIds;
+	Ar << ReferenceGraph.PackageIndices;
+	return Ar;
+}
+
+void FIoContainerHeaderSoftPackageReferences::Empty()
+{
+	FIoContainerHeaderReferenceGraph::Empty();
 	bContainsSoftPackageReferences = false;
 }
 
@@ -250,11 +286,16 @@ FArchive& operator<<(FArchive& Ar, FIoContainerHeaderSoftPackageReferences& Soft
 	Ar << SoftPackageReferences.bContainsSoftPackageReferences;
 	if (SoftPackageReferences.bContainsSoftPackageReferences)
 	{
-		Ar << SoftPackageReferences.PackageIds;
-		Ar << SoftPackageReferences.PackageIndices;
+		Ar << static_cast<FIoContainerHeaderReferenceGraph&>(SoftPackageReferences);
 		SoftPackageReferences.bLoadedSoftPackageReferences = true;
 	}
 	return Ar;
+}
+
+void FIoContainerHeaderRefOnlyPackages::Empty()
+{
+	PackageIds.Empty();
+	SoftPackageReferences.Empty();
 }
 
 FArchive& operator<<(FArchive& Ar, FIoContainerHeaderSerialInfo& SerialInfo)
@@ -300,6 +341,11 @@ FArchive& operator<<(FArchive& Ar, FIoContainerHeader& ContainerHeader)
 	}
 	Ar << ContainerHeader.LocalizedPackages;
 	Ar << ContainerHeader.PackageRedirects;
+	if (Version >= EIoContainerHeaderVersion::RefOnlyPackages)
+	{
+		// The reference-only package soft package references are deferred along with the soft package references
+		Ar << ContainerHeader.RefOnlyPackages.PackageIds;
+	}
 
 	if (Version == EIoContainerHeaderVersion::SoftPackageReferences)
 	{
@@ -325,7 +371,7 @@ FArchive& operator<<(FArchive& Ar, FIoContainerHeader& ContainerHeader)
 		else 
 		{
 			ContainerHeader.SoftPackageReferencesSerialInfo.Offset = Ar.Tell();
-			Ar << ContainerHeader.SoftPackageReferences;
+			ContainerHeader.SerializeSoftPackageReferences(Ar);
 			ContainerHeader.SoftPackageReferencesSerialInfo.Size = Ar.Tell() - ContainerHeader.SoftPackageReferencesSerialInfo.Offset;
 			FArchive::FScopeSeekTo _(Ar, SerialInfoOffset);
 			Ar << ContainerHeader.SoftPackageReferencesSerialInfo;
@@ -333,6 +379,17 @@ FArchive& operator<<(FArchive& Ar, FIoContainerHeader& ContainerHeader)
 	}
 
 	return Ar;
+}
+
+void FIoContainerHeader::SerializeSoftPackageReferences(FArchive& Ar)
+{
+	Ar << SoftPackageReferences;
+
+	// Load the reference-only graph only if there are actually reference-only IDs
+	if (SoftPackageReferences.bContainsSoftPackageReferences && !RefOnlyPackages.PackageIds.IsEmpty())
+	{
+		Ar << RefOnlyPackages.SoftPackageReferences;
+	}
 }
 
 TIoStatusOr<FIoContainerHeader> FIoContainerHeader::Trim(const FIoContainerHeader& Header, TConstArrayView<FPackageId> ToKeep)
@@ -352,9 +409,37 @@ TIoStatusOr<FIoContainerHeader> FIoContainerHeader::Trim(const FIoContainerHeade
 		return Status;
 	}
 
-	if (FIoStatus Status = TrimSoftPackageReferences(Header.SoftPackageReferences, Header.PackageIds.Num(), KeptIndices, Result.SoftPackageReferences); !Status.IsOk())
+	TArray<int32> KeptRefOnlyIndices;
+	for (int32 Index = 0; Index < Header.RefOnlyPackages.PackageIds.Num(); ++Index)
+	{
+		if (KeepSet.Contains(Header.RefOnlyPackages.PackageIds[Index]))
+		{
+			KeptRefOnlyIndices.Add(Index);
+			Result.RefOnlyPackages.PackageIds.Add(Header.RefOnlyPackages.PackageIds[Index]);
+		}
+	}
+
+	// The reference-only package graph requires the soft package reference graph to exist
+	const bool bKeepSoftPackageReferences = KeptRefOnlyIndices.IsEmpty() == false;
+	if (FIoStatus Status = TrimSoftPackageReferences(Header.SoftPackageReferences, Header.PackageIds.Num(), KeptIndices,
+	    	bKeepSoftPackageReferences, Result.SoftPackageReferences);
+		!Status.IsOk())
 	{
 		return Status;
+	}
+
+	if (Result.SoftPackageReferences.bContainsSoftPackageReferences)
+	{
+		if (FIoStatus Status = TrimReferenceGraph(
+		    	Header.RefOnlyPackages.SoftPackageReferences,
+		    	Header.RefOnlyPackages.PackageIds.Num(),
+		    	KeptRefOnlyIndices,
+		    	/* bKeepEmpty */ true,
+		    	Result.RefOnlyPackages.SoftPackageReferences);
+		    !Status.IsOk())
+		{
+			return Status;
+		}
 	}
 
 	if (FIoStatus Status = TrimPatchFlags(Header.PatchFlags, Header.PackageIds.Num(), KeptIndices, Result.PatchFlags); !Status.IsOk())

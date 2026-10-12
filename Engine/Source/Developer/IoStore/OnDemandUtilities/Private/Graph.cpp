@@ -274,7 +274,7 @@ void FPackageGraph::Build(
 	};
 	TArray<TUniquePtr<FLoadedContainer>> Containers;
 	Containers.Reserve(ContainerFilenames.Num());
-	int32 TotalPackages = 0;
+	int32 TotalNodes = 0;
 
 	// Load all containers
 	for (const FString& Filename : ContainerFilenames)
@@ -342,7 +342,7 @@ void FPackageGraph::Build(
 					if (Container->Header.SoftPackageReferencesSerialInfo.Size > 0)
 					{
 						Ar.Seek(Container->Header.SoftPackageReferencesSerialInfo.Offset);
-						Ar << Container->Header.SoftPackageReferences;
+						Container->Header.SerializeSoftPackageReferences(Ar);
 					}
 
 					if (Ar.IsError())
@@ -358,7 +358,7 @@ void FPackageGraph::Build(
 				}
 
 				Container->OnDemandContainerView = ContainerView;
-				TotalPackages += Container->Header.PackageIds.Num();
+				TotalNodes += Container->Header.PackageIds.Num() + Container->Header.RefOnlyPackages.PackageIds.Num();
 				Container->Name = FString(ContainerView.Header.ContainerName());
 				Containers.Add(MoveTemp(Container));
 			}
@@ -396,7 +396,7 @@ void FPackageGraph::Build(
 			if (Container->Header.SoftPackageReferencesSerialInfo.Size > 0)
 			{
 				Ar.Seek(Container->Header.SoftPackageReferencesSerialInfo.Offset);
-				Ar << Container->Header.SoftPackageReferences;
+				Container->Header.SerializeSoftPackageReferences(Ar);
 			}
 
 			if (Ar.IsError())
@@ -421,13 +421,13 @@ void FPackageGraph::Build(
 					return true;
 				});
 
-			TotalPackages += Container->Header.PackageIds.Num();
+			TotalNodes += Container->Header.PackageIds.Num() + Container->Header.RefOnlyPackages.PackageIds.Num();
 			Container->Name = FPaths::GetBaseFilename(Filename);
 			Containers.Add(MoveTemp(Container));
 		}
 	}
 
-	Graph.Reserve(Containers.Num(), TotalPackages);
+	Graph.Reserve(Containers.Num(), TotalNodes);
 
 	// Create graph nodes 
 	for (const TUniquePtr<FLoadedContainer>& Container : Containers)
@@ -473,7 +473,14 @@ void FPackageGraph::Build(
 			Graph.AddNode(ContainerNode, PackageId, ChunkFilename, ChunkSize);
 		}
 
-		UE_LOGF(LogIoStoreOnDemand, Display, "Created %d node(s) from '%ls'", Graph.GetNodeCount() - NodeCount, *Container->Name);
+		// Reference-only packages have no package data chunk
+		for (const FPackageId& PackageId : Header.RefOnlyPackages.PackageIds)
+		{
+			Graph.AddNode(ContainerNode, PackageId, /* Filename */ nullptr, /* ChunkSize */ 0);
+		}
+
+		UE_LOGF(LogIoStoreOnDemand, Display, "Created %d node(s) from '%ls'",
+			Graph.GetNodeCount() - NodeCount, *Container->Name);
 	}
 
 	// Create graph edges
@@ -544,6 +551,38 @@ void FPackageGraph::Build(
 			if (bShaderMaps)
 			{
 				Graph.AddShaderMapHashes(FromNode, MakeArrayView(Entry.ShaderMapHashes.Data(), Entry.ShaderMapHashes.Num()));
+			}
+		}
+
+		// Reference-only package soft reference(s)
+		const FIoContainerHeaderReferenceGraph& RefOnlySoftPackageReferences =
+			Header.RefOnlyPackages.SoftPackageReferences;
+		if (bIncludeSoftRefs && Header.SoftPackageReferences.bContainsSoftPackageReferences)
+		{
+			TConstArrayView<FFilePackageStoreEntrySoftReferences> AllRefOnlySoftReferences =
+				MakeArrayView<const FFilePackageStoreEntrySoftReferences>(
+					reinterpret_cast<const FFilePackageStoreEntrySoftReferences*>(
+						RefOnlySoftPackageReferences.PackageIndices.GetData()),
+					Header.RefOnlyPackages.PackageIds.Num());
+
+			for (int32 Idx = 0; Idx < Header.RefOnlyPackages.PackageIds.Num(); ++Idx)
+			{
+				FNode FromNode = Graph.GetNode(Header.RefOnlyPackages.PackageIds[Idx]);
+				check(FromNode.IsValid());
+				for (int32 SoftRefIdx : AllRefOnlySoftReferences[Idx].Indices)
+				{
+					constexpr bool   bSoftEdge = true;
+					const FPackageId SoftRef = RefOnlySoftPackageReferences.PackageIds[SoftRefIdx];
+					const FNode      ToNode = Graph.GetNode(SoftRef);
+					if (ToNode.IsValid())
+					{
+						Graph.AddEdge(FromNode, ToNode, bSoftEdge);
+					}
+					else
+					{
+						Graph.AddMissingEdge(FromNode, SoftRef, bSoftEdge);
+					}
+				}
 			}
 		}
 

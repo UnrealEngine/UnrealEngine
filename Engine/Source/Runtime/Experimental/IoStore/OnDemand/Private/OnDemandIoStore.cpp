@@ -225,7 +225,7 @@ static TIoStatusOr<FSharedContainerHeader> DeserializeContainerHeader(const FOnD
 			return Status;
 		}
 		Ar.Seek(OutHeader->SoftPackageReferencesSerialInfo.Offset);
-		Ar << OutHeader->SoftPackageReferences;
+		OutHeader->SerializeSoftPackageReferences(Ar);
 	}
 	Ar.Close();
 

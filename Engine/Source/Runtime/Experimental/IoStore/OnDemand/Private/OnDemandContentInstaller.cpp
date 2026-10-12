@@ -45,6 +45,16 @@
 #define UE_ONDEMAND_CONTENT_TRACKING_ENABLED !UE_BUILD_SHIPPING
 #endif
 
+#ifndef WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
+#define WITH_IOSTORE_ONDEMAND_GRAPHAUDIT WITH_IOSTORE_ONDEMAND_TESTS && !UE_BUILD_SHIPPING
+#endif
+
+#if WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
+DEFINE_LOG_CATEGORY_STATIC(LogIoStoreOnDemandGraphAudit, Log, All)
+#else
+DEFINE_LOG_CATEGORY_STATIC(LogIoStoreOnDemandGraphAudit, NoLogging, NoLogging)
+#endif
+
 TRACE_DECLARE_INT_COUNTER(OnDemandContentInstaller_HttpRequestsIssued, TEXT("OnDemandContentInstaller/HttpRequestsIssued"));
 TRACE_DECLARE_INT_COUNTER(OnDemandContentInstaller_HttpRequestsTryCanceled, TEXT("OnDemandContentInstaller/HttpRequestsTryCanceled"));
 TRACE_DECLARE_INT_COUNTER(OnDemandContentInstaller_HttpRequestsSuccess, TEXT("OnDemandContentInstaller/HttpRequestsSuccess"));
@@ -242,6 +252,87 @@ static EPackageStoreEntryStatus GetPackageStoreEntry(FGetPackageStoreEntryParams
 	return EntryStatus;
 }
 
+namespace
+{
+enum class EPackageVisitReason : uint8
+{
+	Root,
+	Import,
+	SoftReference,
+	/** Soft reference from a reference-only package */
+	ReferenceOnly,
+};
+
+static const TCHAR* LexToString(EPackageVisitReason Reason)
+{
+	switch (Reason)
+	{
+		case EPackageVisitReason::Root:				return TEXT("root");
+		case EPackageVisitReason::Import:			return TEXT("import");
+		case EPackageVisitReason::SoftReference:	return TEXT("softref");
+		case EPackageVisitReason::ReferenceOnly:	return TEXT("refonly");
+		default:									return TEXT("?");
+	}
+}
+
+struct FQueuedPackage
+{
+	FPackageId			PackageId;
+#if WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
+	FPackageId			ReachedFrom;
+	EPackageVisitReason	Reason = EPackageVisitReason::Root;
+#endif // WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
+};
+
+/**
+ * Emits one line per visited package.
+ * PackageId is the visited package after resolving redirects, which may differ from the queued Package.PackageId.
+ */
+void LogVisitedPackage(
+	const IOnDemandPackageStoreBackend* OnDemandPackageStore,
+	const FQueuedPackage& Package,
+	FPackageId PackageId,
+	EPackageStoreEntryStatus EntryStatus,
+	const FPackageStoreEntry& PackageStoreEntry,
+	bool bOnDemand)
+{
+#if WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
+	TStringBuilder<512> Sb;
+	Sb << TEXT("visit '") << GetPackageIdDebugString(PackageId) << TEXT("'");
+	if (PackageId != Package.PackageId)
+	{
+		Sb << TEXT(" redirectedFrom='") << GetPackageIdDebugString(Package.PackageId) << TEXT("'");
+	}
+	Sb << TEXT(" via=") << LexToString(Package.Reason);
+	if (Package.Reason != EPackageVisitReason::Root)
+	{
+		Sb << TEXT("('") << GetPackageIdDebugString(Package.ReachedFrom) << TEXT("')");
+	}
+	Sb << TEXT(" status=") << ::LexToString(EntryStatus);
+	Sb << TEXT(" ondemand=") << (bOnDemand ? TEXT("1") : TEXT("0"));
+
+	if (EntryStatus != EPackageStoreEntryStatus::Missing)
+	{
+		const bool bRefsOnly = EnumHasAnyFlags(PackageStoreEntry.Flags, UE::Serialization::EPackageStoreEntryRuntimeFlags::ReferenceOnly);
+		Sb << TEXT(" refsOnly=") << (bRefsOnly ? TEXT("1") : TEXT("0"));
+#if !UE_BUILD_SHIPPING
+		if (OnDemandPackageStore)
+		{
+			if (const FString ContainerName = OnDemandPackageStore->GetContainerNameForPackage(PackageId);
+				ContainerName.IsEmpty() == false)
+			{
+				Sb << TEXT(" container='") << ContainerName << TEXT("'");
+			}
+		}
+#endif
+	}
+
+	UE_LOGF(LogIoStoreOnDemandGraphAudit, Log, "%ls", Sb.ToString());
+#endif // WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
+}
+
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 FString GetPackageIdDebugString(FPackageId PackageId)
 {
@@ -271,15 +362,17 @@ void VisitPackageDependencies(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::TVisitPackageDependencies);
 
-	TRingBuffer<FPackageId> Queue;
-	TSet<FPackageId>		Visited;
+	TRingBuffer<FQueuedPackage> Queue;
+	TSet<FPackageId>            Visited;
 
 	Visited.Reserve(PackageIds.Num());
 	Queue.Reserve(PackageIds.Num());
 	for (const FPackageId& PackageId : PackageIds)
 	{
-		Queue.Add(PackageId);
+		Queue.Add(FQueuedPackage{ .PackageId = PackageId });
 	}
+
+	const bool bLogVisits = UE_LOG_ACTIVE(LogIoStoreOnDemandGraphAudit, Log);
 
 	FPackageStore& PackageStore = FPackageStore::Get();
 	TOptional<FPackageStoreReadScope> ReadScope;
@@ -290,7 +383,8 @@ void VisitPackageDependencies(
 
 	while (!Queue.IsEmpty())
 	{
-		FPackageId PackageId = Queue.PopFrontValue();
+		FQueuedPackage Queued = Queue.PopFrontValue();
+		FPackageId PackageId = Queued.PackageId;
 		{
 			FName		SourcePackageName;
 			FPackageId	RedirectedToPackageId;
@@ -321,6 +415,11 @@ void VisitPackageDependencies(
 		UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Dependency walk visited '%ls', Status=%ls, OnDemand=%d, Imports=%d",
 			*GetPackageIdDebugString(PackageId), LexToString(EntryStatus), bOnDemand ? 1 : 0, PackageStoreEntry.ImportedPackageIds.Num());
 
+		if (bLogVisits)
+		{
+			LogVisitedPackage(OnDemandPackageStore.Get(), Queued, PackageId, EntryStatus, PackageStoreEntry, bOnDemand);
+		}
+
 		const bool bContinue = Visitor(PackageId, EntryStatus, PackageStoreEntry, bOnDemand);
 		if (bContinue == false)
 		{
@@ -333,7 +432,14 @@ void VisitPackageDependencies(
 			{
 				if (!Visited.Contains(ImportedPackageId))
 				{
-					Queue.Add(ImportedPackageId);
+					Queue.Add(FQueuedPackage
+					{
+						.PackageId   = ImportedPackageId,
+#if WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
+						.ReachedFrom = PackageId,
+						.Reason      = EPackageVisitReason::Import
+#endif // WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
+					});
 				}
 			}
 
@@ -357,11 +463,23 @@ void VisitPackageDependencies(
 						const bool	bIsRedirected = PackageStore.GetPackageRedirectInfo(SoftRef, SourcePackageName, RedirectedToPackageId);
 						if (!(*SoftRefFilter)(SoftRef, PackageId) || (bIsRedirected && !(*SoftRefFilter)(RedirectedToPackageId, PackageId)))
 						{
+							UE_LOGF(LogIoStoreOnDemandGraphAudit, Log, "skip '%ls' via=softref('%ls') reason=filtered",
+								*GetPackageIdDebugString(SoftRef), *GetPackageIdDebugString(PackageId));
 							continue;
 						}
 					}
 
-					Queue.Add(SoftRef);
+					Queue.Add(FQueuedPackage
+					{
+						.PackageId   = SoftRef,
+#if WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
+						.ReachedFrom = PackageId,
+						.Reason      = EnumHasAnyFlags(PackageStoreEntry.Flags,
+										UE::Serialization::EPackageStoreEntryRuntimeFlags::ReferenceOnly)
+										? EPackageVisitReason::ReferenceOnly
+										: EPackageVisitReason::SoftReference
+#endif // WITH_IOSTORE_ONDEMAND_GRAPHAUDIT
+					});
 				}
 			}
 		}
@@ -433,6 +551,7 @@ void ResolveChunksToInstall(
 	FOnDemandResolvedChunkEntries& OutResolvedContainerChunks,
 	TSet<FIoChunkId>& OutMissing)
 {
+	using namespace UE::Serialization;
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ResolveChunksToInstall);
 
 	for (const FSharedOnDemandContainer& Container : Containers)
@@ -465,6 +584,15 @@ void ResolveChunksToInstall(
 		SoftRefFilter.Emplace(InstallSoftRefFilter);
 	}
 
+	struct FAuditCounts
+	{
+		int32 Visited = 0;
+		int32 RefsOnly = 0;
+		int32 MissingEntries = 0;
+		int32 ChunksUnresolved = 0;
+		int32 ResolvedChunks = 0;
+	} AuditCounts;
+
 	TSet<FPackageId> ResolvedPackageIds;
 	TSet<FIoChunkId> ShaderMapChunkIds;
 	int32 LocalPackageCount = 0;
@@ -472,14 +600,20 @@ void ResolveChunksToInstall(
 		OnDemandPackageStore,
 		PackageIds,
 		bIncludeSoftReferences,
-		[&ResolvedPackageIds, &ShaderMapChunkIds, &OutMissing, &LocalPackageCount](
+		[&ResolvedPackageIds, &ShaderMapChunkIds, &OutMissing, &AuditCounts, &LocalPackageCount](
 			FPackageId PackageId,
 			EPackageStoreEntryStatus EntryStatus,
 			const FPackageStoreEntry& PackageStoreEntry,
 			bool bOnDemand)
 			{
-				if (IsPackageStoreEntryMissing(EntryStatus))
+				++AuditCounts.Visited;
+				if (EnumHasAnyFlags(PackageStoreEntry.Flags, EPackageStoreEntryRuntimeFlags::ReferenceOnly))
 				{
+					++AuditCounts.RefsOnly;
+				}
+				else if (IsPackageStoreEntryMissing(EntryStatus))
+				{
+					++AuditCounts.MissingEntries;
 					OutMissing.Add(CreatePackageDataChunkId(PackageId));
 				}
 				else if (bOnDemand)
@@ -546,6 +680,7 @@ void ResolveChunksToInstall(
 
 		if (ResolvedChunks == nullptr)
 		{
+			++AuditCounts.ChunksUnresolved;
 			UE_LOGF(LogIoStoreOnDemand, Warning, "Failed to resolve I/O store chunk for package ID '%ls'", *LexToString(PackageId));
 			continue;
 		}
@@ -579,6 +714,16 @@ void ResolveChunksToInstall(
 			}
 		}
 	}
+
+	for (const FOnDemandChunkInfoList& ContainerChunks : OutResolvedContainerChunks)
+	{
+		AuditCounts.ResolvedChunks += ContainerChunks.Num();
+	}
+	UE_LOGF(LogIoStoreOnDemandGraphAudit, Log,
+		"Resolved install set: seeds=%d visited=%d (reference-only=%d) containers=%d chunks=%d missing-entries=%d "
+		"unresolved-chunks=%d missing-chunks=%d softrefs=%ls",
+		PackageIds.Num(), AuditCounts.Visited, AuditCounts.RefsOnly, OutResolvedContainerChunks.Entries.Num(), AuditCounts.ResolvedChunks,
+		AuditCounts.MissingEntries, AuditCounts.ChunksUnresolved, OutMissing.Num(), bIncludeSoftReferences ? TEXT("1") : TEXT("0"));
 }
 
 } // namespace Private

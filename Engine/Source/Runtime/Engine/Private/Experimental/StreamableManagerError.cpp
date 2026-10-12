@@ -18,6 +18,7 @@ UE_DEFINE_ERROR(StreamableManager, AsyncLoadCancelled);
 UE_DEFINE_ERROR(StreamableManager, AsyncLoadUnknownError);
 UE_DEFINE_ERROR(StreamableManager, UnknownError);
 UE_DEFINE_ERROR(StreamableManager, AsyncLoadNotInstalled);
+UE_DEFINE_ERROR(StreamableManager, AsyncLoadNotLoadable);
 
 UE_DEFINE_ERROR_CONTEXT(StreamableManager, AdditionalContext)
 UE_DEFINE_ERROR_CONTEXT(StreamableManager, RequestContext);
@@ -62,6 +63,8 @@ UE::UnifiedError::FError GetStreamableError(EAsyncLoadingResult::Type Result)
 		return ::StreamableManager::AsyncLoadNotInstalled();
 	case EAsyncLoadingResult::Canceled:
 		return ::StreamableManager::AsyncLoadCancelled();
+	case EAsyncLoadingResult::NotLoadable:
+		return ::StreamableManager::AsyncLoadNotLoadable();
 	}
 
 	return ::StreamableManager::AsyncLoadUnknownError((int32)Result);

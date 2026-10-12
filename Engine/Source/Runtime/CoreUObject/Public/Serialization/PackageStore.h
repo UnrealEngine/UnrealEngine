@@ -46,6 +46,25 @@ enum class EPackageStoreEntryStatus
 };
 COREUOBJECT_API const TCHAR* LexToString(EPackageStoreEntryStatus PackageLoader);
 
+namespace UE::Serialization
+{
+
+/**
+ * Runtime package store entry flags.
+ */
+enum class EPackageStoreEntryRuntimeFlags : uint8
+{
+	None			= 0,
+	/**
+	 * The entry has no UPackage body (no exports, imports, or shader maps) and cannot be loaded. It consists only of soft package references,
+	 * which enables arbitrary identities (e.g. Verse paths) to participate in the dependency graph, see FPackageStore::GetSoftReferences.
+	 */
+	ReferenceOnly	= 0x01,
+};
+
+}
+ENUM_CLASS_FLAGS(UE::Serialization::EPackageStoreEntryRuntimeFlags);
+
 /**
  * Package store entry.
  */ 
@@ -62,6 +81,8 @@ struct FPackageStoreEntry
 
 	// default to IoDispatcher, since almost all package store entries will use it
 	EPackageLoader LoaderType = EPackageLoader::Zen;
+
+	UE::Serialization::EPackageStoreEntryRuntimeFlags Flags = UE::Serialization::EPackageStoreEntryRuntimeFlags::None;
 
 	TArrayView<const FPackageId> ImportedPackageIds;
 	TArrayView<const FShaderHash> ShaderMapHashes;

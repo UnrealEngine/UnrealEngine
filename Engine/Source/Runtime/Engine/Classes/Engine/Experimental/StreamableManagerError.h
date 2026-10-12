@@ -25,6 +25,7 @@ UE_DECLARE_ERROR(UE_API, StreamableManager, 9, AsyncLoadCancelled, "Async load c
 UE_DECLARE_ERROR(UE_API, StreamableManager, 10, AsyncLoadUnknownError, "Unknown async loading error {AsyncLoadingErrorId}.", (int32, AsyncLoadingErrorId, -1));
 UE_DECLARE_ERROR(UE_API, StreamableManager, 11, UnknownError, "Unknown error occurred while streaming asset");
 UE_DECLARE_ERROR(UE_API, StreamableManager, 12, AsyncLoadNotInstalled, "Async load failed because the package is not installed.");
+UE_DECLARE_ERROR(UE_API, StreamableManager, 13, AsyncLoadNotLoadable, "Async load failed because the given package ID that is not eligible for loading because it has only auxiliary data (e.g. soft references, non-export IO chunks).");
 
 UE_DECLARE_ERROR_CONTEXT(UE_API, StreamableManager, AdditionalContext, "(RequestedPackage: {RequestedPackageName}, MissingObject: {MissingObject})", (FString, RequestedPackageName), (FString, MissingObject));
 
