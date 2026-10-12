@@ -700,12 +700,17 @@ private:
 	{
 		for (const auto& Pair : Replacements)
 		{
-			for (UObject* Object : { Pair.Key, Pair.Value })
+			// Only the new object (Value) is used. The old object (Key) can return a world that was already destroyed after PIE.
+			UObject* Replacement = Pair.Value;
+			if (!Replacement)
 			{
-				if (Object)
-				{
-					GridSampleGrassExclusion::RequestRebuild(Object->GetWorld());
-				}
+				continue;
+			}
+			// Footprints come from every mesh on an exclusion actor, so a replaced mesh component counts too.
+			const AActor* Actor = GetEditedActor(Replacement);
+			if (Replacement->IsA<UGridSampleGrassExclusionComponent>() || Replacement->IsA<UGridSampleGrassComponent>() || (Actor && Actor->FindComponentByClass<UGridSampleGrassExclusionComponent>()))
+			{
+				GridSampleGrassExclusion::RequestRebuild(Replacement->GetWorld());
 			}
 		}
 	}
