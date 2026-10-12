@@ -91,8 +91,19 @@ public:
 	 * @param bIsCollapsedByParent	Is this menu collapsed when a parent menu receives focus/activation? If false, only focus/activation outside the entire stack will auto collapse it.
 	 * @param bEnablePerPixelTransparency Does the menu's content require per pixel transparency?
 	 * @param FocusUserIndex		The index of the user that should focus the menu. INDEX_NONE for all users.
+	 * @param bAllowAnimation		Allow the menu to animate in (slide/fade) if the app is running at its target frame rate. Only applies to menus using EPopupMethod::CreateNewWindow.
 	 */
-	TSharedRef<IMenu> Push(const FWidgetPath& InOwnerPath, const TSharedRef<SWidget>& InContent, const UE::Slate::FDeprecateVector2DParameter& SummonLocation, const FPopupTransitionEffect& TransitionEffect, const bool bFocusImmediately = true, const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize = FVector2f::ZeroVector, TOptional<EPopupMethod> InMethod = TOptional<EPopupMethod>(), const bool bIsCollapsedByParent = true, const bool bEnablePerPixelTransparency = false, const int32 FocusUserIndex = INDEX_NONE);
+	TSharedRef<IMenu> Push(const FWidgetPath& InOwnerPath,
+		const TSharedRef<SWidget>& InContent,
+		const UE::Slate::FDeprecateVector2DParameter& SummonLocation,
+		const FPopupTransitionEffect& TransitionEffect,
+		const bool bFocusImmediately = true,
+		const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize = FVector2f::ZeroVector,
+		TOptional<EPopupMethod> InMethod = TOptional<EPopupMethod>(),
+		const bool bIsCollapsedByParent = true,
+		const bool bEnablePerPixelTransparency = false,
+		const int32 FocusUserIndex = INDEX_NONE,
+		const bool bAllowAnimation = false);
 	
 	/**
 	 * Pushes a new child menu onto the stack.
@@ -107,8 +118,18 @@ public:
 	 * @param bIsCollapsedByParent	Is this menu collapsed when a parent menu receives focus/activation? If false, only focus/activation outside the entire stack will auto collapse it.
 	 * @param bEnablePerPixelTransparency Does the menu's content require per pixel transparency?
 	 * @param FocusUserIndex		The index of the user that should focus the menu. INDEX_NONE for all users.
+	 * @param bAllowAnimation		Allow the menu to animate in (slide/fade) if the app is running at its target frame rate. Only applies to menus using EPopupMethod::CreateNewWindow.
 	 */
-	TSharedRef<IMenu> Push(const TSharedPtr<IMenu>& InParentMenu, const TSharedRef<SWidget>& InContent, const UE::Slate::FDeprecateVector2DParameter& SummonLocation, const FPopupTransitionEffect& TransitionEffect, const bool bFocusImmediately = true, const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize = FVector2f::ZeroVector, const bool bIsCollapsedByParent = true, const bool bEnablePerPixelTransparency = false, const int32 FocusUserIndex = INDEX_NONE);
+	TSharedRef<IMenu> Push(const TSharedPtr<IMenu>& InParentMenu,
+		const TSharedRef<SWidget>& InContent,
+		const UE::Slate::FDeprecateVector2DParameter& SummonLocation,
+		const FPopupTransitionEffect& TransitionEffect,
+		const bool bFocusImmediately = true,
+		const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize = FVector2f::ZeroVector,
+		const bool bIsCollapsedByParent = true,
+		const bool bEnablePerPixelTransparency = false,
+		const int32 FocusUserIndex = INDEX_NONE,
+		const bool bAllowAnimation = false);
 
 	/**
 	 * Pushes a new menu onto the stack that is drawn by an external host widget.
@@ -276,8 +297,9 @@ private:
 		FSlateRect Anchor;
 		FPopupTransitionEffect TransitionEffect;
 		int32 FocusUserIndex = INDEX_NONE;
-		bool bFocusImmediately;
-		bool bIsCollapsedByParent;
+		bool bFocusImmediately = true;
+		bool bIsCollapsedByParent = true;
+		bool bAllowAnimation = false;
 	};
 
 	/** Contains all the options returned from the pre-push stage of the menu creation process */
@@ -315,10 +337,20 @@ private:
 	 * @param bFocusImmediately		Should the popup steal focus when shown?
 	 * @param bIsCollapsedByParent	Is this menu collapsed when a parent menu receives focus/activation? If false, only focus/activation outside the entire stack will auto collapse it.
 	 * @param FocusUserIndex		The index of the user that should focus the menu. INDEX_NONE for all users.
+	 * @param bAllowAnimation		Allow the menu to animate in (slide/fade) if the app is running at its target frame rate. Only applies to menus using EPopupMethod::CreateNewWindow.
 	 *
 	 * @return			The newly created menu.
 	 */
-	TSharedRef<IMenu> PushInternal(const TSharedPtr<IMenu>& InParentMenu, const TSharedRef<SWidget>& InContent, FSlateRect Anchor, const FPopupTransitionEffect& TransitionEffect, const bool bFocusImmediately, EShouldThrottle ShouldThrottle, const bool bIsCollapsedByParent, const bool bEnablePerPixelTransparency, const int32 FocusUserIndex = INDEX_NONE);
+	TSharedRef<IMenu> PushInternal(const TSharedPtr<IMenu>& InParentMenu,
+		const TSharedRef<SWidget>& InContent,
+		FSlateRect Anchor,
+		const FPopupTransitionEffect& TransitionEffect,
+		const bool bFocusImmediately,
+		EShouldThrottle ShouldThrottle,
+		const bool bIsCollapsedByParent,
+		const bool bEnablePerPixelTransparency,
+		const int32 FocusUserIndex = INDEX_NONE,
+		const bool bAllowAnimation = false);
 
 	/**
 	 * This is the actual menu object creation method for FMenuInWindow menus.

@@ -934,7 +934,6 @@ FSlateApplication::FSlateApplication()
 	, bHandleDeviceInputWhenApplicationNotActive(false)
 	, bTouchFallbackToMouse( true )
 	, bSoftwareCursorAvailable( false )	
-	, bMenuAnimationsEnabled( false )
 	, AppIcon(nullptr)
 	, VirtualDesktopRect( 0,0,0,0 )
 	, NavigationConfig(MakeShared<FNavigationConfig>())
@@ -2456,30 +2455,48 @@ TSharedRef<SWindow> FSlateApplication::AddWindowAsNativeChild( TSharedRef<SWindo
 	return InSlateWindow;
 }
 
-TSharedPtr<IMenu> FSlateApplication::PushMenu(const TSharedRef<SWidget>& InParentWidget, const FWidgetPath& InOwnerPath, const TSharedRef<SWidget>& InContent, const UE::Slate::FDeprecateVector2DParameter& SummonLocation, const FPopupTransitionEffect& TransitionEffect, const bool bFocusImmediately, const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize, TOptional<EPopupMethod> Method, const bool bIsCollapsedByParent, const int32 FocusUserIndex)
+TSharedPtr<IMenu> FSlateApplication::PushMenu(const TSharedRef<SWidget>& InParentWidget,
+	const FWidgetPath& InOwnerPath,
+	const TSharedRef<SWidget>& InContent,
+	const UE::Slate::FDeprecateVector2DParameter& SummonLocation,
+	const FPopupTransitionEffect& TransitionEffect,
+	const bool bFocusImmediately,
+	const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize,
+	TOptional<EPopupMethod> Method,
+	const bool bIsCollapsedByParent,
+	const int32 FocusUserIndex,
+	const bool bAllowAnimation)
 {
 	constexpr bool bEnablePerPixelTransparency = false;
 	// Caller supplied a valid path? Pass it to the menu stack.
 	if (InOwnerPath.IsValid())
 	{
-		return MenuStack.Push(InOwnerPath, InContent, SummonLocation, TransitionEffect, bFocusImmediately, SummonLocationSize, Method, bIsCollapsedByParent, bEnablePerPixelTransparency, FocusUserIndex);
+		return MenuStack.Push(InOwnerPath, InContent, SummonLocation, TransitionEffect, bFocusImmediately, SummonLocationSize, Method, bIsCollapsedByParent, bEnablePerPixelTransparency, FocusUserIndex, bAllowAnimation);
 	}
 
 	// If the caller doesn't specify a valid event path we'll generate one from InParentWidget
 	FWidgetPath WidgetPath;
 	if (GeneratePathToWidgetUnchecked(InParentWidget, WidgetPath))
 	{
-		return MenuStack.Push(WidgetPath, InContent, SummonLocation, TransitionEffect, bFocusImmediately, SummonLocationSize, Method, bIsCollapsedByParent, bEnablePerPixelTransparency, FocusUserIndex);
+		return MenuStack.Push(WidgetPath, InContent, SummonLocation, TransitionEffect, bFocusImmediately, SummonLocationSize, Method, bIsCollapsedByParent, bEnablePerPixelTransparency, FocusUserIndex, bAllowAnimation);
 	}
 
 	UE_LOGF(LogSlate, Warning, "Menu could not be pushed.  A path to the parent widget(%ls) could not be found", *InParentWidget->ToString());
 	return TSharedPtr<IMenu>();
 }
 
-TSharedPtr<IMenu> FSlateApplication::PushMenu(const TSharedPtr<IMenu>& InParentMenu, const TSharedRef<SWidget>& InContent, const UE::Slate::FDeprecateVector2DParameter& SummonLocation, const FPopupTransitionEffect& TransitionEffect, const bool bFocusImmediately, const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize, const bool bIsCollapsedByParent, const int32 FocusUserIndex)
+TSharedPtr<IMenu> FSlateApplication::PushMenu(const TSharedPtr<IMenu>& InParentMenu,
+	const TSharedRef<SWidget>& InContent,
+	const UE::Slate::FDeprecateVector2DParameter& SummonLocation,
+	const FPopupTransitionEffect& TransitionEffect,
+	const bool bFocusImmediately,
+	const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize,
+	const bool bIsCollapsedByParent,
+	const int32 FocusUserIndex,
+	const bool bAllowAnimation)
 {
 	constexpr bool bEnablePerPixelTransparency = false;
-	return MenuStack.Push(InParentMenu, InContent, SummonLocation, TransitionEffect, bFocusImmediately, SummonLocationSize, bIsCollapsedByParent, bEnablePerPixelTransparency, FocusUserIndex);
+	return MenuStack.Push(InParentMenu, InContent, SummonLocation, TransitionEffect, bFocusImmediately, SummonLocationSize, bIsCollapsedByParent, bEnablePerPixelTransparency, FocusUserIndex, bAllowAnimation);
 }
 
 TSharedPtr<IMenu> FSlateApplication::PushHostedMenu(const TSharedRef<SWidget>& InParentWidget, const FWidgetPath& InOwnerPath, const TSharedRef<IMenuHost>& InMenuHost, const TSharedRef<SWidget>& InContent, TSharedPtr<SWidget>& OutWrappedContent, const FPopupTransitionEffect& TransitionEffect, EShouldThrottle ShouldThrottle, const bool bIsCollapsedByParent)
@@ -4449,15 +4466,8 @@ bool FSlateApplication::IsRunningAtTargetFrameRate() const
 
 bool FSlateApplication::AreMenuAnimationsEnabled() const
 {
-	return bMenuAnimationsEnabled;
+	return false;
 }
-
-
-void FSlateApplication::EnableMenuAnimations( const bool bEnableAnimations )
-{
-	bMenuAnimationsEnabled = bEnableAnimations;
-}
-
 
 void FSlateApplication::SetAppIcon(const FSlateBrush* const InAppIcon)
 {

@@ -231,7 +231,17 @@ namespace MenuStackInternal
 	FSimpleDelegate MenuStackPushDebuggingInfo;
 }	// anon namespace
 
-TSharedRef<IMenu> FMenuStack::Push(const FWidgetPath& InOwnerPath, const TSharedRef<SWidget>& InContent, const UE::Slate::FDeprecateVector2DParameter& SummonLocation, const FPopupTransitionEffect& TransitionEffect, const bool bFocusImmediately, const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize, TOptional<EPopupMethod> InMethod, const bool bIsCollapsedByParent, const bool bEnablePerPixelTransparency, const int32 FocusUserIndex)
+TSharedRef<IMenu> FMenuStack::Push(const FWidgetPath& InOwnerPath,
+	const TSharedRef<SWidget>& InContent,
+	const UE::Slate::FDeprecateVector2DParameter& SummonLocation,
+	const FPopupTransitionEffect& TransitionEffect,
+	const bool bFocusImmediately,
+	const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize,
+	TOptional<EPopupMethod> InMethod,
+	const bool bIsCollapsedByParent,
+	const bool bEnablePerPixelTransparency,
+	const int32 FocusUserIndex,
+	const bool bAllowAnimation)
 {
 	// We want to ensure that when the window is restored, we restore the current keyboard focus, 
 	// but only if it is valid, otherwise we could end up clearing a previously valid path.
@@ -288,17 +298,26 @@ TSharedRef<IMenu> FMenuStack::Push(const FWidgetPath& InOwnerPath, const TShared
 #endif
 
 	TGuardValue<bool> Guard(bHostWindowGuard, true);
-	return PushInternal(ParentMenu, InContent, Anchor, TransitionEffect, bFocusImmediately, ActiveMethod.GetShouldThrottle(), bIsCollapsedByParent, bEnablePerPixelTransparency, FocusUserIndex);
+	return PushInternal(ParentMenu, InContent, Anchor, TransitionEffect, bFocusImmediately, ActiveMethod.GetShouldThrottle(), bIsCollapsedByParent, bEnablePerPixelTransparency, FocusUserIndex, bAllowAnimation);
 }
 
-TSharedRef<IMenu> FMenuStack::Push(const TSharedPtr<IMenu>& InParentMenu, const TSharedRef<SWidget>& InContent, const UE::Slate::FDeprecateVector2DParameter& SummonLocation, const FPopupTransitionEffect& TransitionEffect, const bool bFocusImmediately, const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize, const bool bIsCollapsedByParent, const bool bEnablePerPixelTransparency, const int32 FocusUserIndex)
+TSharedRef<IMenu> FMenuStack::Push(const TSharedPtr<IMenu>& InParentMenu,
+	const TSharedRef<SWidget>& InContent,
+	const UE::Slate::FDeprecateVector2DParameter& SummonLocation,
+	const FPopupTransitionEffect& TransitionEffect,
+	const bool bFocusImmediately,
+	const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize,
+	const bool bIsCollapsedByParent,
+	const bool bEnablePerPixelTransparency,
+	const int32 FocusUserIndex,
+	const bool bAllowAnimation)
 {
 	check(Stack.Contains(InParentMenu));
 	check(HostWindow.IsValid());
 
 	FSlateRect Anchor(SummonLocation, SummonLocation + SummonLocationSize);
 
-	return PushInternal(InParentMenu, InContent, Anchor, TransitionEffect, bFocusImmediately, EShouldThrottle::Yes, bIsCollapsedByParent, bEnablePerPixelTransparency, FocusUserIndex);
+	return PushInternal(InParentMenu, InContent, Anchor, TransitionEffect, bFocusImmediately, EShouldThrottle::Yes, bIsCollapsedByParent, bEnablePerPixelTransparency, FocusUserIndex, bAllowAnimation);
 }
 
 TSharedRef<IMenu> FMenuStack::PushHosted(const FWidgetPath& InOwnerPath, const TSharedRef<IMenuHost>& InMenuHost, const TSharedRef<SWidget>& InContent, TSharedPtr<SWidget>& OutWrappedContent, const FPopupTransitionEffect& TransitionEffect, EShouldThrottle ShouldThrottle, const bool bIsCollapsedByParent)
@@ -348,7 +367,16 @@ TSharedRef<IMenu> FMenuStack::PushHosted(const TSharedPtr<IMenu>& InParentMenu, 
 	return OutMenu;
 }
 
-TSharedRef<IMenu> FMenuStack::PushInternal(const TSharedPtr<IMenu>& InParentMenu, const TSharedRef<SWidget>& InContent, FSlateRect Anchor, const FPopupTransitionEffect& TransitionEffect, const bool bFocusImmediately, EShouldThrottle ShouldThrottle, const bool bIsCollapsedByParent, const bool bEnablePerPixelTransparency, const int32 FocusUserIndex)
+TSharedRef<IMenu> FMenuStack::PushInternal(const TSharedPtr<IMenu>& InParentMenu,
+	const TSharedRef<SWidget>& InContent,
+	FSlateRect Anchor,
+	const FPopupTransitionEffect& TransitionEffect,
+	const bool bFocusImmediately,
+	EShouldThrottle ShouldThrottle,
+	const bool bIsCollapsedByParent,
+	const bool bEnablePerPixelTransparency,
+	const int32 FocusUserIndex,
+	const bool bAllowAnimation)
 {
 	FPrePushArgs PrePushArgs;
 	PrePushArgs.Content = InContent;
@@ -357,6 +385,7 @@ TSharedRef<IMenu> FMenuStack::PushInternal(const TSharedPtr<IMenu>& InParentMenu
 	PrePushArgs.FocusUserIndex = FocusUserIndex;
 	PrePushArgs.bFocusImmediately = bFocusImmediately;
 	PrePushArgs.bIsCollapsedByParent = bIsCollapsedByParent;
+	PrePushArgs.bAllowAnimation = bAllowAnimation;
 
 	// Pre-push stage
 	//   Determines correct layout
@@ -390,7 +419,7 @@ FMenuStack::FPrePushResults FMenuStack::PrePush(const FPrePushArgs& InArgs)
 	}
 
 	// Only enable window position/size transitions if we're running at a decent frame rate
-	OutResults.bAllowAnimations = FSlateApplication::Get().AreMenuAnimationsEnabled() && FSlateApplication::Get().IsRunningAtTargetFrameRate();
+	OutResults.bAllowAnimations = InArgs.bAllowAnimation && FSlateApplication::Get().IsRunningAtTargetFrameRate();
 
 	// Calc the max height available on screen for the menu
 	float MaxHeight;
@@ -442,7 +471,7 @@ FMenuStack::FPrePushResults FMenuStack::PrePush(const FPrePushArgs& InArgs)
 	}
 
 	// Start the pop-up menu at an offset location, then animate it to its target location over time
-	// @todo: Anims aren't supported or attempted - this is legacy code left in in case we reinstate menu anims
+	// Only used by EPopupMethod::CreateNewWindow menus.
 	if (OutResults.bAllowAnimations)
 	{
 		const bool bSummonRight = OutResults.AnimFinalLocation.X >= OutResults.AnimStartLocation.X;
@@ -551,7 +580,6 @@ TSharedRef<FMenuBase> FMenuStack::PushNewWindow(TSharedPtr<IMenu> InParentMenu, 
 	FSlateApplication::Get().AddWindowAsNativeChild(NewMenuWindow, ParentWindow.ToSharedRef(), true);
 
 	// Kick off the intro animation!
-	// @todo: Anims aren't supported or attempted - this is legacy code left in in case we reinstate menu anims
 	if (InPrePushResults.bAllowAnimations)
 	{
 		FCurveSequence Sequence;

@@ -482,8 +482,19 @@ public:
 	 * @param Method				An optional popup method override. If not set, the widgets in the InOwnerPath will be queried for this.
 	 * @param bIsCollapsedByParent	Is this menu collapsed when a parent menu receives focus/activation? If false, only focus/activation outside the entire stack will auto collapse it.
 	 * @param FocusUserIndex		The index of the user that should focus the menu. INDEX_NONE for all users.
+	 * @param bAllowAnimation		Allow the menu to animate in (slide/fade) if the app is running at its target frame rate. Only applies to menus using EPopupMethod::CreateNewWindow.
 	 */
-	SLATE_API TSharedPtr<IMenu> PushMenu(const TSharedRef<SWidget>& InParentWidget, const FWidgetPath& InOwnerPath, const TSharedRef<SWidget>& InContent, const UE::Slate::FDeprecateVector2DParameter& SummonLocation, const FPopupTransitionEffect& TransitionEffect, const bool bFocusImmediately = true, const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize = FVector2f::ZeroVector, TOptional<EPopupMethod> Method = TOptional<EPopupMethod>(), const bool bIsCollapsedByParent = true, const int32 FocusUserIndex = INDEX_NONE);
+	SLATE_API TSharedPtr<IMenu> PushMenu(const TSharedRef<SWidget>& InParentWidget,
+		const FWidgetPath& InOwnerPath,
+		const TSharedRef<SWidget>& InContent,
+		const UE::Slate::FDeprecateVector2DParameter& SummonLocation,
+		const FPopupTransitionEffect& TransitionEffect,
+		const bool bFocusImmediately = true,
+		const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize = FVector2f::ZeroVector,
+		TOptional<EPopupMethod> Method = TOptional<EPopupMethod>(),
+		const bool bIsCollapsedByParent = true,
+		const int32 FocusUserIndex = INDEX_NONE,
+		const bool bAllowAnimation = false);
 
 	/**
 	 * Creates a new Menu and adds it to the menu stack under the specified parent menu.
@@ -497,8 +508,17 @@ public:
 	 * @param SummonLocationSize	An optional rect which describes an area in which the menu may not appear
 	 * @param bIsCollapsedByParent	Is this menu collapsed when a parent menu receives focus/activation? If false, only focus/activation outside the entire stack will auto collapse it.
 	 * @param FocusUserIndex		The index of the user that should focus the menu. INDEX_NONE for all users.
+	 * @param bAllowAnimation		Allow the menu to animate in (slide/fade) if the app is running at its target frame rate. Only applies to menus using EPopupMethod::CreateNewWindow.
 	 */
-	SLATE_API TSharedPtr<IMenu> PushMenu(const TSharedPtr<IMenu>& InParentMenu, const TSharedRef<SWidget>& InContent, const UE::Slate::FDeprecateVector2DParameter& SummonLocation, const FPopupTransitionEffect& TransitionEffect, const bool bFocusImmediately = true, const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize = FVector2f::ZeroVector, const bool bIsCollapsedByParent = true, const int32 FocusUserIndex = INDEX_NONE);
+	SLATE_API TSharedPtr<IMenu> PushMenu(const TSharedPtr<IMenu>& InParentMenu,
+		const TSharedRef<SWidget>& InContent,
+		const UE::Slate::FDeprecateVector2DParameter& SummonLocation,
+		const FPopupTransitionEffect& TransitionEffect,
+		const bool bFocusImmediately = true,
+		const UE::Slate::FDeprecateVector2DParameter& SummonLocationSize = FVector2f::ZeroVector,
+		const bool bIsCollapsedByParent = true,
+		const int32 FocusUserIndex = INDEX_NONE,
+		const bool bAllowAnimation = false);
 
 	/**
 	 * Creates a new hosted Menu and adds it to the menu stack.
@@ -1061,16 +1081,8 @@ public:
 	/** @return	Returns true if the application's average frame rate is at least as high as our target frame rate that satisfies our requirement for a smooth and responsive UI experience */
 	SLATE_API bool IsRunningAtTargetFrameRate() const;
 
-	/** @return Returns true if transition effects for new menus and windows should be played */
+	UE_DEPRECATED(6.0, "Menu animations are now opt-in per menu via the bAllowAnimation parameter of PushMenu. This always returns false.")
 	SLATE_API bool AreMenuAnimationsEnabled() const;
-
-	/** 
-	 * Sets whether transition effects for new menus and windows should be played.  This can be called at any time.
-	 *
-	 * @param	bEnableAnimations	True if animations should be used, otherwise false.
-	 */
-	UE_DEPRECATED(5.0, "Enable Window Animations is no longer used and is a no-op so calling this function is no longer necessary.")
-	SLATE_API void EnableMenuAnimations( const bool bEnableAnimations );
 
 	SLATE_API void SetPlatformApplication(const TSharedRef<class GenericApplication>& InPlatformApplication);
 
@@ -2292,9 +2304,6 @@ private:
 	/**
 	 * Slate look and feel
 	 */
-
-	/** Globally enables or disables transition effects for pop-up menus (menu stacks) */
-	bool bMenuAnimationsEnabled;
 
 	/** The icon to use on application windows */
 	const FSlateBrush *AppIcon;
