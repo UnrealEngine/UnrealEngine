@@ -228,11 +228,7 @@ private:
 		const FString& AuthEndpoint, const FString& ClientId, const FString& RedirectUri,
 		const FString& Scope, const FString& State, const FString& CodeChallenge);
 
-	// True when an authorize-endpoint probe body positively identifies the client_id as
-	// unknown/rejected by the gateway (an OAuth error object, e.g. {"error":"invalid_request",
-	// "error_description":"unknown client_id"}). Fail-safe: anything else - a redirect the HTTP layer
-	// followed to the IdP's login page, a network error, an unrecognized body - returns false (treat as
-	// alive) so a flaky probe never forces a needless re-registration.
+	// True when an authorize-endpoint probe body identifies a rejected client through an OAuth JSON error or an invalid-client HTML page.
 	static bool IsClientRejectedByProbe(const FString& Body);
 
 	// Per-server INI section name for OAuth token storage; non-alnum chars in ServerName become '_'.

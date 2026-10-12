@@ -12,7 +12,7 @@
 
 BEGIN_DEFINE_SPEC(FMCPClientToolsetSpec,
 	"Editor.Plugins.MCPClientToolset.MCPClientToolset",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::ProductFilter)
 
 	static TArray<uint8> Utf8Bytes(const FString& Text)
 	{
@@ -589,6 +589,12 @@ void FMCPClientToolsetSpec::Define()
 		{
 			TestTrue(TEXT("unknown client_id"), FMCP::IsClientRejectedByProbe(
 				TEXT("{\"error\":\"invalid_request\",\"error_description\":\"unknown client_id\"}")));
+		});
+
+		It(TEXT("treats an HTML invalid-client page as a rejected client"), [this]()
+		{
+			TestTrue(TEXT("expired client registration"), FMCP::IsClientRejectedByProbe(
+				TEXT("<html><body><h1>MCP client registration not found</h1><p>Error: <code>invalid_client</code>.</p></body></html>")));
 		});
 
 		It(TEXT("treats a login page (no error field) as alive"), [this]()

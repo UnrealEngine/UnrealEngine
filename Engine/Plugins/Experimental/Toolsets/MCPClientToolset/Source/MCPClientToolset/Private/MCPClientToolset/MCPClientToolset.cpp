@@ -919,11 +919,7 @@ FString FMCPClientToolset::BuildAuthorizeUrl(
 
 bool FMCPClientToolset::IsClientRejectedByProbe(const FString& Body)
 {
-	// The gateway rejects an unknown/expired client_id at the authorize endpoint with an OAuth error
-	// object and no redirect - it cannot trust the redirect_uri of a client it does not know. A living
-	// client instead earns a 3xx to the IdP, which the HTTP layer follows to a login page carrying no
-	// such "error" field. Keying on that field's presence is the positive "dead" signal; its absence
-	// (or an unparseable body) is treated as alive so a flaky probe can't force a re-registration.
+	// The gateway rejects an unknown client with an OAuth JSON error or an invalid-client HTML page.
 	if (Body.IsEmpty())
 	{
 		return false;
@@ -931,13 +927,13 @@ bool FMCPClientToolset::IsClientRejectedByProbe(const FString& Body)
 
 	TSharedPtr<FJsonObject> Json;
 	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Body);
-	if (!FJsonSerializer::Deserialize(Reader, Json) || !Json.IsValid())
+	if (FJsonSerializer::Deserialize(Reader, Json) && Json.IsValid())
 	{
-		return false;
+		FString OAuthError;
+		return Json->TryGetStringField(TEXT("error"), OAuthError) && !OAuthError.IsEmpty();
 	}
 
-	FString OAuthError;
-	return Json->TryGetStringField(TEXT("error"), OAuthError) && !OAuthError.IsEmpty();
+	return Body.Contains(TEXT("MCP client registration not found"), ESearchCase::IgnoreCase) && Body.Contains(TEXT("invalid_client"), ESearchCase::IgnoreCase);
 }
 
 FString FMCPClientToolset::GetAuthHeader() const
