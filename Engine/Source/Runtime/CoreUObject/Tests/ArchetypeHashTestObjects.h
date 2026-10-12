@@ -11,6 +11,7 @@
 #if WITH_TESTS
 
 #include "Math/Box.h"
+#include "Math/Quat.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
@@ -213,6 +214,18 @@ public:
 	UPROPERTY(Instanced)
 	TMap<int32, TObjectPtr<UObject>> InstancedSubMap;
 
+	/** Instanced object reference behind a TOptional (the Verse TOptional<TInterfaceInstance> shape) -
+	 *  notification chains through it must forward into the referenced sub-object rather than keep
+	 *  addressing this container's layout. Notification-driven only, so no ForcePostConstructLink. */
+	UPROPERTY(Instanced)
+	TOptional<TObjectPtr<UObject>> OptionalInstancedSub;
+
+	/** Natively serialized struct behind a TOptional (see WithSerializer in TQuatStructOpsTypeTraits) -
+	 *  the value serializes as one blob, so restoring an operation on one of its members must promote
+	 *  the optional's node to Replace instead of recording a member sub-node. */
+	UPROPERTY()
+	TOptional<FQuat> OptionalQuat;
+
 	/**
 	 * Mirrors verse::entity::Components. ExperimentalOverridableLogic is what makes the manager record
 	 * per-element Add/Remove sub-nodes; without it any edit degrades to a whole-array Replace.
@@ -231,6 +244,7 @@ public:
 	/** Overridable containers one struct level down, for notifications that fan out from the struct. */
 	UPROPERTY()
 	FArchetypeHashTestOverridableContainers DeltaContainersInStruct;
+
 
 	/** Soft object pointer - exercises the archive operator<<(FSoftObjectPtr&) path (reached via
 	 *  SerializeItem), hashing the soft path string. */

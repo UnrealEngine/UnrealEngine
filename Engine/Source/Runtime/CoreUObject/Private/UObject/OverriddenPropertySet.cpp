@@ -1219,6 +1219,31 @@ bool FOverriddenPropertySet::ClearOverriddenProperty(FOverriddenPropertyNode& Pa
 			}
 			bClearedOverrides = CurrentOverriddenPropertyNode != nullptr;
 		}
+		// Special handling for optionals: a chain stopping at the optional covers its value, so an
+		// instanced value clears like a bare object reference; deeper chains carry the value property
+		// as its own segment and descend like any other property
+		else if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(CurrentProperty))
+		{
+			const bool bIsSet = OptionalProperty->IsSet(SubValuePtr);
+			// An unset optional has no live value storage, so a deeper clear has nothing to descend
+			// into, matching the notify walker's is-set gate. A terminal clear still falls through to
+			// the node cleanup below, clearing an overridden unset state.
+			if (NextPropertyIterator && !bIsSet)
+			{
+				return false;
+			}
+			if (!NextPropertyIterator && bIsSet)
+			{
+				if (const FObjectPropertyBase* ValueObjectProperty = CastField<FObjectPropertyBase>(OptionalProperty->GetValueProperty()))
+				{
+					if (UObject* SubObject = TryGetInstancedSubObjectValue(ValueObjectProperty, OptionalProperty->GetValuePointerForRead(SubValuePtr)))
+					{
+						OverridableManager.ClearOverrides(SubObject);
+					}
+				}
+				bClearedOverrides = CurrentOverriddenPropertyNode != nullptr;
+			}
+		}
 		// Special handling for array of instanced subobjects 
 		else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(CurrentProperty))
 		{
@@ -2130,7 +2155,22 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 		}
 		else if (OptionalProperty->IsSet(SubValuePtr))
 		{
-			NotifyPropertyChange(SubPropertyNode, Notification, NextPropertyIterator, ChangeType, OptionalProperty->GetValuePointerForRead(SubValuePtr), bNeedsCleanup);
+			const FStructProperty* ValueStructProperty = CastField<FStructProperty>(OptionalProperty->GetValueProperty());
+			// A natively serialized value is a single untagged blob and operations only persist through
+			// property tags, so an operation recorded any deeper than the optional's own node can never
+			// be saved and the override evaporates on the next save/load cycle. Record the replace here
+			// instead of recursing into the struct handling, which would record it on the value's node.
+			if (ValueStructProperty && ValueStructProperty->Struct->UseNativeSerialization())
+			{
+				if (Notification == EPropertyNotificationType::PostEdit && SubPropertyNode)
+				{
+					SubPropertyNode->SetOperation(EOverriddenPropertyOperation::Replace);
+				}
+			}
+			else
+			{
+				NotifyPropertyChange(SubPropertyNode, Notification, NextPropertyIterator, ChangeType, OptionalProperty->GetValuePointerForRead(SubValuePtr), bNeedsCleanup);
+			}
 		}
 		return;
 	}

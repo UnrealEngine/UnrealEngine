@@ -3,6 +3,7 @@
 #include "UObject/PropertyVisitor.h"
 #include "Containers/UnrealString.h"
 #include "UObject/NameTypes.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/UnrealType.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 
@@ -35,6 +36,20 @@ FPropertyVisitorPath::FPropertyVisitorPath(const FPropertyChangedEvent& Property
 	while(PropertyIterator)
 	{
 		const FProperty* CurrentProperty = PropertyIterator->GetValue();
+		// Optionals visit and serialize with their value property as its own path segment, but edit
+		// chains never carry it (FPropertyNode::BuildPropertyChain skips properties owned by another
+		// property); insert it to keep a single canonical shape. A repeated identical property is
+		// the panel's container index convention, not a member of the value.
+		if (!Path.IsEmpty())
+		{
+			if (const FOptionalProperty* PreviousOptional = CastField<FOptionalProperty>(Path.Last().Property))
+			{
+				if (CurrentProperty != PreviousOptional->GetValueProperty() && CurrentProperty != PreviousOptional)
+				{
+					Push(FPropertyVisitorInfo{PreviousOptional->GetValueProperty()});
+				}
+			}
+		}
 		FPropertyChangeEventContainerKey IndexKey(CurrentProperty);
 		int32 ArrayIndex = IndexKey.GetContainerType().IsEmpty() ? INDEX_NONE : PropertyEvent.GetArrayIndex(CurrentProperty);
 		if (ArrayIndex == INDEX_NONE)

@@ -340,6 +340,8 @@ void FOptionalProperty::ExportText_Internal(FString& ValueStr, TNotNull<const vo
 	ValueStr += TEXT("(");
 	if (const void* ValuePointer = GetValuePointerForReadIfSet(OptionalValuePointer))
 	{
+		// Match the serialization property chain shape where the value property is its own path segment
+		FOverridablePropertyPathScope OverridablePath(GetValueProperty());
 		ValueProperty->ExportTextItem_Direct(ValueStr, ValuePointer, DefaultValue ? GetValuePointerForReadIfSet(DefaultValue) : nullptr, Parent, PortFlags, ExportRootScope);
 
 		// If we got no value back from our ValueProperty's text export but we are SET (ie: an empty array, map, set, etc), 
@@ -384,6 +386,7 @@ const TCHAR* FOptionalProperty::ImportText_Internal(const TCHAR* Buffer, TNotNul
 	{
 		// Yes, parse it
 		void* ValuePointer = MarkSetAndGetInitializedValuePointerToReplace(Data);
+		FOverridablePropertyPathScope OverridablePath(GetValueProperty());
 		Buffer = ValueProperty->ImportText_Direct(Buffer, ValuePointer, Parent, PortFlags, ErrorText);
 		if (!Buffer)
 		{

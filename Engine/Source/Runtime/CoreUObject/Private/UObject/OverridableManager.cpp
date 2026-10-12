@@ -5,6 +5,7 @@
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/ObjectVisibility.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/PropertyNames.h"
 #include "UObject/UObjectDebugHelpers.h"
 
@@ -203,6 +204,12 @@ EOverriddenState FOverridableManager::GetOverriddenState(TNotNull<UObject*> Obje
 
 			const FProperty* Property = Context.Path.Top().Property;
 			const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property);
+			const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property);
+			const FObjectPropertyBase* ReferencedObjectProperty = ObjectProperty;
+			if (OptionalProperty)
+			{
+				ReferencedObjectProperty = CastField<FObjectPropertyBase>(OptionalProperty->GetValueProperty());
+			}
 
 			if (Context.Path.Num() <= Path.Num())
 			{
@@ -214,7 +221,7 @@ EOverriddenState FOverridableManager::GetOverriddenState(TNotNull<UObject*> Obje
 				// Recurse if we can tell that from the operation that it contains overrides,
 				// if the operation is none, still recurse if it is an object property
 				if (Operation == EOverriddenPropertyOperation::Modified ||
-					(ObjectProperty && Operation == EOverriddenPropertyOperation::None))
+					(ReferencedObjectProperty && Operation == EOverriddenPropertyOperation::None))
 				{
 					return EPropertyVisitorControlFlow::StepInto;
 				}
