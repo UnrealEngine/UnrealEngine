@@ -1439,8 +1439,13 @@ void FNiagaraPlatformSet::OnCookStarted(UE::Cook::ICookInfo& CookInfo)
 {
 	check(IsInGameThread());
 	FScopeLock Lock(&CachedPlatformIniCritSec);
-	// Platforms added later (e.g. cook on the fly) are primed by UNiagaraSystem::BeginCacheForCookedPlatformData.
 	bCookSessionActive = true;
+	// Cook-on-the-fly may have no session platforms yet.
+	// UNiagaraSystem::BeginCacheForCookedPlatformData primes them as needed.
+	if (CookInfo.GetCookType() == UE::Cook::ECookType::OnTheFly)
+	{
+		return;
+	}
 	for (const ITargetPlatform* TargetPlatform : CookInfo.GetSessionPlatforms())
 	{
 		PrimeCookCachesForPlatform(TargetPlatform->IniPlatformName());
