@@ -2,16 +2,22 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "Async/Mutex.h"
-#include "Containers/ChunkedArray.h"
-#include "Containers/Map.h"
+#include "Containers/Array.h"
 #include "DataStorage/CommonTypes.h"
 #include "Elements/Framework/ColumnOperationBuilder.h"
-#include "HAL/CriticalSection.h"
 #include "Mass/ArchetypeTypes.h"
 #include "Mass/EntityHandle.h"
+#include "Templates/UniquePtr.h"
 
 struct FMassEntityManager;
+
+namespace UE::Editor::DataStorage
+{
+	class FScratchBuffer;
+}
 
 namespace UE::Editor::DataStorage::Legacy
 {
@@ -24,51 +30,90 @@ namespace UE::Editor::DataStorage::Queries
 	 * Accumulates per-row column operation states across processor invocations within a phase.
 	 *
 	 * Processors use CreateStagedBuilderScope (on the ColumnManagement capability) to get a
-	 * FBuilderScope or FBatchBuilderScope. When the scope destructs it calls MergeRowOps to
-	 * submit the accumulated ops. The registry is flushed and reset at every flush point: phase
+	 * FBuilderScope or FBatchBuilderScope. When the scope destructs it calls Stage to record
+	 * the accumulated ops. The registry is flushed and reset at every flush point: phase
 	 * completion for processors, and the end of the outermost call for the direct API.
 	 *
-	 * Thread safety model (MergeRowOps):
-	 *   Phase 1: shared read lock on IndexLock to look up an existing entry. Returns a
-	 *             FStagedColumnEntry& resolved while the lock is held.
-	 *   Phase 2: exclusive write lock on IndexLock (only when the row is new) to insert and
-	 *             return the entry. Re-checks inside the write lock to handle the race between
-	 *             Phase 1 and Phase 2. The reference is resolved before the lock releases so
-	 *             no caller ever reads through the TChunkedArray chunk-pointer table without
-	 *             holding IndexLock, which prevents a concurrent Emplace from reallocating
-	 *             that table while the caller reads it.
-	 *   Phase 3: per-entry UE::FMutex to merge ops. No map lock is held at this point.
-	 *             Entries live in a TChunkedArray so their addresses are stable even as the
-	 *             array grows; the reference captured in Phase 1/2 remains valid indefinitely.
+	 * Staging takes no lock after a thread's first use. Each thread appends records to blocks in the scratch buffer through
+	 * its own stand-in, which the registry owns and finds through a TLS slot of its own. FlushAll takes every thread's
+	 * blocks, sorts the records by row and merges them into one entry per row. Each thread's newest block is emptied and kept
+	 * for its next records until ReleaseBlocks drops it. Additions and removals accumulate, and a
+	 * data column staged more than once for a row resolves to the last value staged on one thread. Values staged from
+	 * different threads have no defined order.
 	 *
-	 * Flush-time iteration is single-threaded (called outside phase execution). Entries live in two sets so a flush can
-	 * take the set it drains while merges made during the flush, for example by observers, go into the other one.
+	 * FlushAll must not run while threads other than the game thread are staging, which holds at every flush point.
 	 */
 	class FStagedColumnRegistry
 	{
 	public:
-		FStagedColumnRegistry() = default;
+		FStagedColumnRegistry();
+		~FStagedColumnRegistry();
 
-		/** Copies the provided ops into the per-row entry for Row. Thread-safe. */
-		void MergeRowOps(RowHandle Row, const FColumnOperationState& OpsToMerge);
-		/** Moves the provided ops into the per-row entry for Row. Thread-safe. */
-		void MergeRowOps(RowHandle Row, FColumnOperationState&& OpsToMerge);
+		FStagedColumnRegistry(const FStagedColumnRegistry&) = delete;
+		FStagedColumnRegistry& operator=(const FStagedColumnRegistry&) = delete;
 
-		/** Returns true if there are no pending ops. Not thread-safe. */
+		/** Records the ops for Row. The data column values have to already be secured in Scratch. Thread-safe. */
+		void Stage(FScratchBuffer& Scratch, RowHandle Row, const FColumnOperationState& Ops);
+		/**
+		 * Records the same ops for every row in Rows, which are copied into Scratch. The data column values have to already be
+		 * secured in Scratch and are shared by all rows. Thread-safe.
+		 */
+		void Stage(FScratchBuffer& Scratch, FRowHandleArrayView Rows, const FColumnOperationState& Ops);
+
+		/** Returns true if there are no pending ops. Game thread only, while no other thread is staging. */
 		bool IsEmpty() const;
 
 		/**
 		 * Applies all pending per-row ops directly to Mass and resets the registry. Rows that are still reserved are queued on
-		 * DeferredCommands instead, the same as a direct column operation on a reserved row. Not thread-safe.
+		 * DeferredCommands instead, the same as a direct column operation on a reserved row. Temporary flush storage comes from
+		 * Scratch. Game thread only.
 		 */
-		void FlushAll(FMassEntityManager& EntityManager, Legacy::FCommandBuffer& DeferredCommands);
+		void FlushAll(FMassEntityManager& EntityManager, Legacy::FCommandBuffer& DeferredCommands, FScratchBuffer& Scratch);
+
+		/**
+		 * Drops the record block each thread keeps between flushes. The blocks come from the scratch buffer, so this has to be
+		 * called after the last flush and before the scratch buffer recycles their memory. Game thread only, with nothing staged.
+		 */
+		void ReleaseBlocks();
 
 	private:
+		/** One staged scope. Lives in the scratch buffer, as does everything it points to. */
+		struct FStagedRecord
+		{
+			TConstArrayView<RowHandle> Rows;
+			TArrayView<FColumnCreationInfo> DataColumns;
+			TConstArrayView<const UScriptStruct*> ZeroInitColumns;
+			TConstArrayView<const UScriptStruct*> RemoveColumns;
+			RowHandle SingleRow;
+			EColumnOperationFlags OperationFlags;
+		};
+
+		static constexpr uint32 RecordBlockSize = 16 * 1024;
+		static constexpr int32 RecordBlockCapacity =
+			static_cast<int32>((RecordBlockSize - sizeof(void*) - sizeof(int32)) / sizeof(FStagedRecord));
+
+		/** A fixed-size block of records in the scratch buffer. A thread's blocks form a list from newest to oldest. */
+		struct FRecordBlock
+		{
+			FRecordBlock* Previous;
+			int32 Num;
+			FStagedRecord Records[RecordBlockCapacity];
+		};
+
+		/** Per-thread state. Heap allocated and owned by the registry, so a thread can exit without losing what it staged. */
+		struct FThreadStandIn
+		{
+			FRecordBlock* NewestBlock = nullptr;
+		};
+
+		struct FRowRecord
+		{
+			RowHandle Row;
+			const FStagedRecord* Record;
+		};
+
 		struct FStagedColumnEntry
 		{
-			FStagedColumnEntry() = default;
-			explicit FStagedColumnEntry(RowHandle InRow);
-
 			void Reset();
 
 			TArray<FColumnCreationInfo, TInlineAllocator<8>> DataColumns;
@@ -76,25 +121,25 @@ namespace UE::Editor::DataStorage::Queries
 			FMassElementBitSet ElementsToRemove;
 			FMassEntityHandle Entity;
 			EColumnOperationFlags OperationFlags = EColumnOperationFlags::None;
-			UE::FMutex Lock;
 		};
 
-		struct FEntrySet
-		{
-			/** Forgets every entry while keeping the storage for reuse. */
-			void Reset();
+		FThreadStandIn& GetThreadStandIn();
+		FStagedRecord& AddRecord(FScratchBuffer& Scratch);
+		/** Takes every thread's blocks and merges their records into Entries, one per row. Returns the entries in use. */
+		TArrayView<FStagedColumnEntry> CollectEntries(FScratchBuffer& Scratch);
 
-			TMap<RowHandle, int32> RowIndex;
-			int32 ActiveEntries = 0;
-			TChunkedArray<FStagedColumnEntry> Entries;
-		};
+		uint32 TlsSlot;
+		/** Guards StandIns, which grows the first time a thread stages. */
+		mutable UE::FMutex StandInsLock;
+		TArray<TUniquePtr<FThreadStandIn>> StandIns;
 
-		FStagedColumnEntry& FindOrAddEntry(RowHandle Row);
+		// Flush working storage, kept between flushes to reuse the allocations.
+		TArray<int32> RunStarts;
+		TArray<FStagedColumnEntry> Entries;
 
-		mutable FRWLock IndexLock;
-		FEntrySet EntrySets[2];
-		/** The set merges go into. Only changed by FlushAll, which never runs alongside a merge. */
-		int32 AcceptingSetIndex = 0;
+#if DO_CHECK
+		std::atomic<bool> bIsCollecting = false;
+#endif
 	};
 
 } // namespace UE::Editor::DataStorage::Queries

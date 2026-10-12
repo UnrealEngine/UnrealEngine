@@ -4,22 +4,31 @@
 
 #include <atomic>
 
+#include "Algo/NoneOf.h"
+#include "Algo/StableSort.h"
 #include "Async/ParallelFor.h"
 #include "Async/UniqueLock.h"
 #include "Elements/Framework/ColumnOperationBuilder.h"
 #include "HAL/IConsoleManager.h"
-#include "Misc/ScopeRWLock.h"
+#include "HAL/PlatformTLS.h"
 #include "Mass/EntityUtils.h"
 #include "Queries/QueryContextCapabilities/ColumnManagement.h"
 #include "Queries/QueryContextCapabilities/ColumnOperations.h"
 #include "ProfilingDebugging/CountersTrace.h"
+#include "Templates/Sorting.h"
 #include "TypedElementDatabaseCommandBuffer.h"
+#include "TypedElementDatabaseScratchBuffer.h"
 #include "TypedElementDataStorageProfilingMacros.h"
 
 static TAutoConsoleVariable<int32> CVarStagedColumnRegistryBatchThreshold(
 	TEXT("TEDS.Feature.StagedColumnRegistry.BatchThreshold"), 8,
 	TEXT("Minimum number of pending rows in FStagedColumnRegistry before FlushAll uses batch "
 		"composition change. Below this threshold the per-row path is used instead."));
+
+static TAutoConsoleVariable<int32> CVarStagedColumnRegistryRadixSortThreshold(
+	TEXT("TEDS.Feature.StagedColumnRegistry.RadixSortThreshold"), 256,
+	TEXT("Minimum number of staged row records in FStagedColumnRegistry before FlushAll sorts them with a radix sort. Below this "
+		"threshold a stable comparison sort is used instead, which avoids the radix sort's fixed setup cost."));
 
 TRACE_DECLARE_INT_COUNTER(COUNTER_StagedColumnRegistry_FlushAllEntries, TEXT("TedsCore/StagedColumnRegistry/FlushAll/Entries"));
 
@@ -42,118 +51,83 @@ namespace UE::Editor::DataStorage::Queries
 		}
 	};
 
-	FStagedColumnRegistry::FStagedColumnEntry::FStagedColumnEntry(RowHandle InRow)
-		: Entity(FMassEntityHandle::FromNumber(InRow))
+	FStagedColumnRegistry::FStagedColumnRegistry()
+		: TlsSlot(FPlatformTLS::AllocTlsSlot())
 	{
+		static_assert(sizeof(FRecordBlock) <= RecordBlockSize);
+		static_assert(sizeof(FRecordBlock) <= FScratchBuffer::MaxAllocationSize());
+		checkf(FPlatformTLS::IsValidTlsSlot(TlsSlot), TEXT("FStagedColumnRegistry could not allocate a TLS slot."));
 	}
 
-	FStagedColumnRegistry::FStagedColumnEntry& FStagedColumnRegistry::FindOrAddEntry(RowHandle Row)
+	FStagedColumnRegistry::~FStagedColumnRegistry()
 	{
-		// Phase 1: shared read lock. Resolve existing entry to a reference while lock is held.
-		// Resolving inside the lock prevents a concurrent Phase 2 Emplace from reallocating the
-		// TChunkedArray chunk-pointer table while we read through it.
-		{
-			UE::TReadScopeLock ReadLock(IndexLock);
-			FEntrySet& Set = EntrySets[AcceptingSetIndex];
-			if (const int32* ExistingIndex = Set.RowIndex.Find(Row))
-			{
-				return Set.Entries[*ExistingIndex];
-			}
-		}
-
-		// Phase 2: exclusive write lock. Insert and resolve new entry (re-check for concurrent insertion).
-		UE::TWriteScopeLock WriteLock(IndexLock);
-		FEntrySet& Set = EntrySets[AcceptingSetIndex];
-		if (const int32* ExistingIndex = Set.RowIndex.Find(Row))
-		{
-			return Set.Entries[*ExistingIndex];
-		}
-
-		int32 NewIndex = Set.ActiveEntries++;
-		if (NewIndex < Set.Entries.Num())
-		{
-			Set.Entries[NewIndex].Reset();
-			Set.Entries[NewIndex].Entity = FMassEntityHandle::FromNumber(Row);
-		}
-		else
-		{
-			Set.Entries.Emplace(Row);
-		}
-		Set.RowIndex.Add(Row, NewIndex);
-		// Resolve to a reference while WriteLock is still held. Emplace above may have grown
-		// the chunk-pointer table, and we must not let another thread do the same concurrently
-		// while a caller resolves an index post-lock.
-		return Set.Entries[NewIndex];
+		FPlatformTLS::FreeTlsSlot(TlsSlot);
 	}
 
-	void FStagedColumnRegistry::MergeRowOps(RowHandle Row, const FColumnOperationState& OpsToMerge)
+	void FStagedColumnRegistry::Stage(FScratchBuffer& Scratch, RowHandle Row, const FColumnOperationState& Ops)
 	{
-		FStagedColumnEntry& Entry = FindOrAddEntry(Row);
-		UE::TUniqueLock EntryLock(Entry.Lock);
-		ColumnsToBitSets(Entry.ElementsToAdd, OpsToMerge.DataColumns);
-		ColumnsToBitSets(Entry.ElementsToAdd, OpsToMerge.ZeroInitColumns);
-		ColumnsToBitSets(Entry.ElementsToRemove, OpsToMerge.RemoveColumns);
-		// The zero-initialized and removed column types only ever feed the bitsets above, so the entry
-		// keeps them in that form alone. Data columns still need their values, so they are kept as a list.
-		Entry.OperationFlags |= OpsToMerge.OperationFlags;
-		for (const FColumnCreationInfo& Incoming : OpsToMerge.DataColumns)
+		FStagedRecord& Record = AddRecord(Scratch);
+		Record.SingleRow = Row;
+		// Records never move once added to a block, so the view can point into the record itself.
+		Record.Rows = TConstArrayView<RowHandle>(&Record.SingleRow, 1);
+		Record.DataColumns = CopyDataColumnsToScratch(Scratch, Ops.DataColumns);
+		Record.ZeroInitColumns = CopyColumnTypesToScratch(Scratch, Ops.ZeroInitColumns);
+		Record.RemoveColumns = CopyColumnTypesToScratch(Scratch, Ops.RemoveColumns);
+		Record.OperationFlags = Ops.OperationFlags;
+	}
+
+	void FStagedColumnRegistry::Stage(FScratchBuffer& Scratch, FRowHandleArrayView Rows, const FColumnOperationState& Ops)
+	{
+		if (!Rows.IsEmpty())
 		{
-			FColumnCreationInfo* Existing = Entry.DataColumns.FindByPredicate(
-				[ColumnType = Incoming.ColumnType](const FColumnCreationInfo& Info)
-				{
-					return Info.ColumnType == ColumnType;
-				});
-			if (Existing)
+			FStagedRecord& Record = AddRecord(Scratch);
+			Record.SingleRow = InvalidRowHandle;
+			Record.Rows = CopyRowHandlesToScratch(Scratch, Rows);
+			Record.DataColumns = CopyDataColumnsToScratch(Scratch, Ops.DataColumns);
+			// Every row shares one secured value, and FlushAll fans the entries out with ParallelFor, so the order is undefined
+			// and no entry can be the last reader. InitializeFragmentData prefers MoveConstructor whenever one is set, so
+			// clearing it is what forces each entry to copy.
+			for (FColumnCreationInfo& Info : Record.DataColumns)
 			{
-				*Existing = Incoming;
+				Info.MoveConstructor = nullptr;
 			}
-			else
-			{
-				Entry.DataColumns.Add(Incoming);
-			}
+			Record.ZeroInitColumns = CopyColumnTypesToScratch(Scratch, Ops.ZeroInitColumns);
+			Record.RemoveColumns = CopyColumnTypesToScratch(Scratch, Ops.RemoveColumns);
+			Record.OperationFlags = Ops.OperationFlags;
 		}
 	}
 
-	void FStagedColumnRegistry::MergeRowOps(RowHandle Row, FColumnOperationState&& OpsToMerge)
+	bool FStagedColumnRegistry::IsEmpty() const
 	{
-		FStagedColumnEntry& Entry = FindOrAddEntry(Row);
-		UE::TUniqueLock EntryLock(Entry.Lock);
-		ColumnsToBitSets(Entry.ElementsToAdd, OpsToMerge.DataColumns);
-		ColumnsToBitSets(Entry.ElementsToAdd, OpsToMerge.ZeroInitColumns);
-		ColumnsToBitSets(Entry.ElementsToRemove, OpsToMerge.RemoveColumns);
-		// The zero-initialized and removed column types only ever feed the bitsets above, so the entry
-		// keeps them in that form alone. Data columns still need their values, so they are kept as a list.
-		Entry.OperationFlags |= OpsToMerge.OperationFlags;
-		for (FColumnCreationInfo& Incoming : OpsToMerge.DataColumns)
-		{
-			FColumnCreationInfo* Existing = Entry.DataColumns.FindByPredicate(
-				[ColumnType = Incoming.ColumnType](const FColumnCreationInfo& Info)
-				{
-					return Info.ColumnType == ColumnType;
-				});
-			if (Existing)
+		checkf(IsInGameThread(), TEXT("FStagedColumnRegistry::IsEmpty has to be called from the game thread."));
+
+		UE::TUniqueLock Lock(StandInsLock);
+		return Algo::NoneOf(StandIns,
+			[](const TUniquePtr<FThreadStandIn>& StandIn)
 			{
-				*Existing = MoveTemp(Incoming);
-			}
-			else
-			{
-				Entry.DataColumns.Add(MoveTemp(Incoming));
-			}
-		}
+				// A block kept from the previous flush stays empty until the thread stages again.
+				return StandIn->NewestBlock != nullptr && StandIn->NewestBlock->Num > 0;
+			});
 	}
 
-	void FStagedColumnRegistry::FlushAll(FMassEntityManager& EntityManager, Legacy::FCommandBuffer& DeferredCommands)
+	void FStagedColumnRegistry::FlushAll(
+		FMassEntityManager& EntityManager, Legacy::FCommandBuffer& DeferredCommands, FScratchBuffer& Scratch)
 	{
-		// FlushAll is not thread-safe, since it swaps sets and iterates without locks. It runs on the game thread outside
-		// phase execution, reached through FEnvironment::FlushDeferred when the outermost call scope closes, at phase
-		// finalization and at the end of the update cycle.
-		check(IsInGameThread());
+		// FlushAll runs on the game thread outside phase execution, reached through FEnvironment::FlushDeferred when the
+		// outermost call scope closes, at phase finalization and at the end of the update cycle.
+		checkf(IsInGameThread(), TEXT("FStagedColumnRegistry::FlushAll has to be called from the game thread."));
 
-		// Remove observers fire synchronously during the composition changes below and may stage further ops. Swapping
-		// sets first sends those to the other set, which the flush loop picks up on its next pass.
-		FEntrySet& FlushingSet = EntrySets[AcceptingSetIndex];
-		AcceptingSetIndex = 1 - AcceptingSetIndex;
-		const int32 ActiveEntries = FlushingSet.ActiveEntries;
+		// Remove observers fire synchronously during the composition changes below and may stage further ops. CollectEntries has
+		// already copied every record out and emptied the blocks, so those ops overwrite the old records in place, and the flush
+		// loop picks them up on its next pass.
+#if DO_CHECK
+		bIsCollecting.store(true, std::memory_order_relaxed);
+#endif
+		TArrayView<FStagedColumnEntry> ActiveEntryView = CollectEntries(Scratch);
+#if DO_CHECK
+		bIsCollecting.store(false, std::memory_order_relaxed);
+#endif
+		const int32 ActiveEntries = ActiveEntryView.Num();
 
 		if (ActiveEntries == 0)
 		{
@@ -207,9 +181,8 @@ namespace UE::Editor::DataStorage::Queries
 			// One lock for the whole loop, so observers see the same state here as on the batch path below
 			// rather than firing between rows.
 			TSharedRef<FMassObserverManager::FObserverLock> ObserverLock = EntityManager.GetOrMakeObserversLock();
-			for (int32 Index = 0; Index < ActiveEntries; ++Index)
+			for (FStagedColumnEntry& Entry : ActiveEntryView)
 			{
-				FStagedColumnEntry& Entry = FlushingSet.Entries[Index];
 				if (EntityManager.IsEntityActive(Entry.Entity))
 				{
 					FColumnManagementContextCapability::ApplyColumnOps(EntityManager, Entry.Entity.AsNumber(),
@@ -221,7 +194,6 @@ namespace UE::Editor::DataStorage::Queries
 				}
 				Entry.Reset();
 			}
-			FlushingSet.Reset();
 			return;
 		}
 
@@ -234,9 +206,9 @@ namespace UE::Editor::DataStorage::Queries
 			TArray<GroupMapTable> ThreadLocalGroupMaps;
 			std::atomic<bool> bHasReservedRows = false;
 			ParallelForWithTaskContext(TEXT("FStagedColumnRegistry::FlushAll: Distributed hash calculations"), ThreadLocalGroupMaps, ActiveEntries, 64,
-				[&FlushingSet, &EntityManager, &bHasReservedRows](GroupMapTable& GroupMap, int32 Index)
+				[&ActiveEntryView, &EntityManager, &bHasReservedRows](GroupMapTable& GroupMap, int32 Index)
 				{
-					FStagedColumnEntry& Entry = FlushingSet.Entries[Index];
+					FStagedColumnEntry& Entry = ActiveEntryView[Index];
 					if (EntityManager.IsEntityActive(Entry.Entity))
 					{
 						uint32 ElementsHash = HashCombineFast(GetTypeHash(Entry.ElementsToAdd), GetTypeHash(Entry.ElementsToRemove));
@@ -263,9 +235,8 @@ namespace UE::Editor::DataStorage::Queries
 			// The command buffer isn't thread-safe, so reserved rows are queued here rather than inside the parallel pass.
 			if (bHasReservedRows.load(std::memory_order_relaxed))
 			{
-				for (int32 Index = 0; Index < ActiveEntries; ++Index)
+				for (FStagedColumnEntry& Entry : ActiveEntryView)
 				{
-					FStagedColumnEntry& Entry = FlushingSet.Entries[Index];
 					if (!EntityManager.IsEntityActive(Entry.Entity) && EntityManager.IsEntityValid(Entry.Entity))
 					{
 						QueueReservedRow(Entry);
@@ -297,9 +268,9 @@ namespace UE::Editor::DataStorage::Queries
 		}
 
 		ParallelFor(TEXT("FStagedColumnRegistry::FlushAll: Data init and entry reset"), ActiveEntries, 64,
-			[&FlushingSet, &EntityManager](int32 Index)
+			[&ActiveEntryView, &EntityManager](int32 Index)
 			{
-				FStagedColumnEntry& Entry = FlushingSet.Entries[Index];
+				FStagedColumnEntry& Entry = ActiveEntryView[Index];
 				if (EnumHasAnyFlags(Entry.OperationFlags, EColumnOperationFlags::HasData) &&
 					EntityManager.IsEntityActive(Entry.Entity))
 				{
@@ -310,13 +281,19 @@ namespace UE::Editor::DataStorage::Queries
 			}, EParallelForFlags::Unbalanced);
 		// Unbalanced because entries without data skip InitializeFragmentData, making those tasks
 		// much faster than tasks that need to write fragment memory.
-
-		FlushingSet.Reset();
 	}
 
-	bool FStagedColumnRegistry::IsEmpty() const
+	void FStagedColumnRegistry::ReleaseBlocks()
 	{
-		return EntrySets[AcceptingSetIndex].ActiveEntries == 0;
+		checkf(IsInGameThread(), TEXT("FStagedColumnRegistry::ReleaseBlocks has to be called from the game thread."));
+
+		UE::TUniqueLock Lock(StandInsLock);
+		for (TUniquePtr<FThreadStandIn>& StandIn : StandIns)
+		{
+			checkf(!StandIn->NewestBlock || StandIn->NewestBlock->Num == 0,
+				TEXT("FStagedColumnRegistry released its record blocks while records were still staged."));
+			StandIn->NewestBlock = nullptr;
+		}
 	}
 
 	void FStagedColumnRegistry::FStagedColumnEntry::Reset()
@@ -328,10 +305,170 @@ namespace UE::Editor::DataStorage::Queries
 		Entity = {};
 	}
 
-	void FStagedColumnRegistry::FEntrySet::Reset()
+	FStagedColumnRegistry::FThreadStandIn& FStagedColumnRegistry::GetThreadStandIn()
 	{
-		ActiveEntries = 0;
-		RowIndex.Reset();
+		FThreadStandIn* StandIn = static_cast<FThreadStandIn*>(FPlatformTLS::GetTlsValue(TlsSlot));
+		// A newly allocated slot reads as null on every thread, which is what tells a thread it has no stand-in yet.
+		if (!StandIn)
+		{
+			UE::TUniqueLock Lock(StandInsLock);
+			StandIn = StandIns.Emplace_GetRef(MakeUnique<FThreadStandIn>()).Get();
+			FPlatformTLS::SetTlsValue(TlsSlot, StandIn);
+		}
+		return *StandIn;
+	}
+
+	FStagedColumnRegistry::FStagedRecord& FStagedColumnRegistry::AddRecord(FScratchBuffer& Scratch)
+	{
+#if DO_CHECK
+		checkf(IsInGameThread() || !bIsCollecting.load(std::memory_order_relaxed),
+			TEXT("Columns were staged from a worker thread while FStagedColumnRegistry was collecting staged records."));
+#endif
+
+		FThreadStandIn& StandIn = GetThreadStandIn();
+		FRecordBlock* Block = StandIn.NewestBlock;
+		if (!Block || Block->Num == RecordBlockCapacity)
+		{
+			FRecordBlock* NewBlock = Scratch.AllocateUninitialized<FRecordBlock>();
+			NewBlock->Previous = Block;
+			NewBlock->Num = 0;
+			StandIn.NewestBlock = NewBlock;
+			Block = NewBlock;
+		}
+		return Block->Records[Block->Num++];
+	}
+
+	TArrayView<FStagedColumnRegistry::FStagedColumnEntry> FStagedColumnRegistry::CollectEntries(FScratchBuffer& Scratch)
+	{
+		TEDS_EVENT_SCOPE("StagedColumnRegistry::CollectEntries");
+
+		// The row records and the sort buffer come from the scratch buffer, so a loading spike doesn't stay allocated after the
+		// scratch buffer recycles.
+		TArrayView<FRowRecord> RowRecords;
+		{
+			UE::TUniqueLock Lock(StandInsLock);
+
+			// First count the rows across every thread's records, so the row records can be allocated in one go.
+			int32 NumRowRecords = 0;
+			for (const TUniquePtr<FThreadStandIn>& StandIn : StandIns)
+			{
+				for (const FRecordBlock* Block = StandIn->NewestBlock; Block; Block = Block->Previous)
+				{
+					for (const FStagedRecord& Record : TConstArrayView<FStagedRecord>(Block->Records, Block->Num))
+					{
+						NumRowRecords += Record.Rows.Num();
+					}
+				}
+			}
+
+			// Next is pairing every staged row with the record it came from, after which each thread's blocks are handed back.
+			// Each thread's records are paired newest first, so the sort below keeps them in that order within a row.
+			if (NumRowRecords > 0)
+			{
+				RowRecords = Scratch.AllocateUninitializedArray<FRowRecord>(NumRowRecords);
+			}
+			FRowRecord* NextRowRecord = RowRecords.GetData();
+			for (TUniquePtr<FThreadStandIn>& StandIn : StandIns)
+			{
+				for (const FRecordBlock* Block = StandIn->NewestBlock; Block; Block = Block->Previous)
+				{
+					for (int32 RecordIndex = Block->Num - 1; RecordIndex >= 0; --RecordIndex)
+					{
+						const FStagedRecord& Record = Block->Records[RecordIndex];
+						for (RowHandle Row : Record.Rows)
+						{
+							*NextRowRecord = FRowRecord{ .Row = Row, .Record = &Record };
+							++NextRowRecord;
+						}
+					}
+				}
+				// The newest block is kept for the thread's next records. Its current records stay intact until the merge below
+				// has read them, because nothing stages during collection, and the merge copies out everything an entry needs.
+				if (FRecordBlock* NewestBlock = StandIn->NewestBlock)
+				{
+					NewestBlock->Num = 0;
+					NewestBlock->Previous = nullptr;
+				}
+			}
+		}
+
+		int32 NumEntries = 0;
+		const int32 NumRowRecords = RowRecords.Num();
+		if (NumRowRecords > 0)
+		{
+			// Next is sorting by row, so all records for one row end up next to each other.
+			// Both sorts are stable, which keeps each thread's newest record first within a row.
+			if (NumRowRecords >= CVarStagedColumnRegistryRadixSortThreshold.GetValueOnGameThread())
+			{
+				TArrayView<FRowRecord> SortBuffer = Scratch.AllocateUninitializedArray<FRowRecord>(NumRowRecords);
+				RadixSort64<ERadixSortBufferState::IsUninitialized>(RowRecords.GetData(), SortBuffer.GetData(), NumRowRecords,
+					[](const FRowRecord& RowRecord)
+					{
+						return static_cast<uint64>(RowRecord.Row);
+					});
+			}
+			else if (NumRowRecords > 1)
+			{
+				Algo::StableSortBy(RowRecords, &FRowRecord::Row);
+			}
+
+			// Next is finding where each row's run of records starts. Every run becomes one entry.
+			RunStarts.Reset();
+			RowHandle PreviousRow = RowRecords[0].Row;
+			RunStarts.Add(0);
+			int32 Index = 0;
+			for (const FRowRecord& RowRecord : RowRecords)
+			{
+				if (RowRecord.Row != PreviousRow)
+				{
+					RunStarts.Add(Index);
+					PreviousRow = RowRecord.Row;
+				}
+				++Index;
+			}
+			NumEntries = RunStarts.Num();
+			// Closes the last run, so every entry can read the start of the next one.
+			RunStarts.Add(NumRowRecords);
+
+			// Entries past the previous flush's count are default constructed, the rest were reset when that flush finished.
+			if (Entries.Num() < NumEntries)
+			{
+				Entries.SetNum(NumEntries);
+			}
+
+			// Each run holds every record for one row and merges into its own entry, so runs merge in parallel without locks.
+			// Additions and removals accumulate as bits, and a data column staged more than once for the row keeps the first
+			// value found. That is the last value staged by one of the threads, with no defined order between threads.
+			ParallelFor(TEXT("FStagedColumnRegistry::FlushAll: Merge staged records"), NumEntries, 64,
+				[this, RowRecords](int32 EntryIndex)
+				{
+					FStagedColumnEntry& Entry = Entries[EntryIndex];
+					const int32 RunStart = RunStarts[EntryIndex];
+					const TConstArrayView<FRowRecord> Run(RowRecords.GetData() + RunStart, RunStarts[EntryIndex + 1] - RunStart);
+					Entry.Entity = FMassEntityHandle::FromNumber(Run[0].Row);
+					for (const FRowRecord& RowRecord : Run)
+					{
+						const FStagedRecord& Record = *RowRecord.Record;
+						ColumnsToBitSets(Entry.ElementsToAdd, Record.DataColumns);
+						ColumnsToBitSets(Entry.ElementsToAdd, Record.ZeroInitColumns);
+						ColumnsToBitSets(Entry.ElementsToRemove, Record.RemoveColumns);
+						Entry.OperationFlags |= Record.OperationFlags;
+						for (const FColumnCreationInfo& Incoming : Record.DataColumns)
+						{
+							const bool bAlreadyStaged = Entry.DataColumns.ContainsByPredicate(
+								[ColumnType = Incoming.ColumnType](const FColumnCreationInfo& Info)
+								{
+									return Info.ColumnType == ColumnType;
+								});
+							if (!bAlreadyStaged)
+							{
+								Entry.DataColumns.Add(Incoming);
+							}
+						}
+					}
+				});
+		}
+		return TArrayView<FStagedColumnEntry>(Entries.GetData(), NumEntries);
 	}
 
 } // namespace UE::Editor::DataStorage::Queries

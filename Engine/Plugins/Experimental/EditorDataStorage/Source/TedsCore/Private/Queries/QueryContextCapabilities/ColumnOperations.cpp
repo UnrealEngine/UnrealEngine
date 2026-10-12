@@ -209,10 +209,10 @@ namespace UE::Editor::DataStorage::Queries
 	}
 
 	TArrayView<FColumnCreationInfo> CopyDataColumnsToScratch(
-		UE::Editor::DataStorage::FScratchBuffer& Scratch, TArrayView<FColumnCreationInfo> DataColumns)
+		UE::Editor::DataStorage::FScratchBuffer& Scratch, TConstArrayView<FColumnCreationInfo> DataColumns)
 	{
 		TArrayView<FColumnCreationInfo> ScratchColumns =
-			Scratch.AllocateZeroInitializedArray<FColumnCreationInfo>(DataColumns.Num());
+			Scratch.AllocateUninitializedArray<FColumnCreationInfo>(DataColumns.Num());
 		FColumnCreationInfo* ScratchPtr = ScratchColumns.GetData();
 		for (const FColumnCreationInfo& Info : DataColumns)
 		{
@@ -246,6 +246,19 @@ namespace UE::Editor::DataStorage::Queries
 		TArrayView<RowHandle> ScratchHandles = Scratch.AllocateUninitializedArray<RowHandle>(Rows.Num());
 		FMemory::Memcpy(ScratchHandles.GetData(), Rows.GetData(), Rows.Num() * sizeof(RowHandle));
 		return ScratchHandles;
+	}
+
+	TConstArrayView<const UScriptStruct*> CopyColumnTypesToScratch(
+		UE::Editor::DataStorage::FScratchBuffer& Scratch, TConstArrayView<const UScriptStruct*> ColumnTypes)
+	{
+		TConstArrayView<const UScriptStruct*> Result;
+		if (!ColumnTypes.IsEmpty())
+		{
+			TArrayView<const UScriptStruct*> ScratchTypes = Scratch.AllocateUninitializedArray<const UScriptStruct*>(ColumnTypes.Num());
+			FMemory::Memcpy(ScratchTypes.GetData(), ColumnTypes.GetData(), ColumnTypes.NumBytes());
+			Result = ScratchTypes;
+		}
+		return Result;
 	}
 
 	//

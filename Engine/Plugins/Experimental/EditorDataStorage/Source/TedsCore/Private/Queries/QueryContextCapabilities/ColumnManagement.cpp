@@ -697,8 +697,9 @@ namespace UE::Editor::DataStorage::Queries
 		auto DispatchFn = [](void* ContextPtr, const RowHandle& TargetRow, FColumnOperationState& State)
 		{
 			IContextEnvironment* Env = static_cast<IContextEnvironment*>(ContextPtr);
-			SecureDataColumnsToScratch(Env->GetEnvironment()->GetScratchBuffer(), State.DataColumns);
-			Env->GetEnvironment()->GetStagedColumnRegistry().MergeRowOps(TargetRow, MoveTemp(State));
+			FScratchBuffer& Scratch = Env->GetEnvironment()->GetScratchBuffer();
+			SecureDataColumnsToScratch(Scratch, State.DataColumns);
+			Env->GetEnvironment()->GetStagedColumnRegistry().Stage(Scratch, TargetRow, State);
 		};
 		auto SecureFn = [](void* ContextPtr, FColumnOperationState& State)
 		{
@@ -713,24 +714,9 @@ namespace UE::Editor::DataStorage::Queries
 		auto DispatchFn = [](void* ContextPtr, const FRowHandleArrayView& TargetRows, FColumnOperationState& State)
 		{
 			IContextEnvironment* Env = static_cast<IContextEnvironment*>(ContextPtr);
-			SecureDataColumnsToScratch(Env->GetEnvironment()->GetScratchBuffer(), State.DataColumns);
-			// Every row shares one secured value, and FlushAll fans the entries out with ParallelFor, so the
-			// order is undefined and no entry can be the last reader. InitializeFragmentData prefers
-			// MoveConstructor whenever one is set, so clearing it here is what forces each entry to copy.
-			for (FColumnCreationInfo& Info : State.DataColumns)
-			{
-				Info.MoveConstructor = nullptr;
-			}
-			FStagedColumnRegistry& Registry = Env->GetEnvironment()->GetStagedColumnRegistry();
-			const int32 NumRows = TargetRows.Num();
-			for (int32 Index = 0; Index < NumRows - 1; ++Index)
-			{
-				Registry.MergeRowOps(TargetRows[Index], State);
-			}
-			if (NumRows > 0)
-			{
-				Registry.MergeRowOps(TargetRows[NumRows - 1], MoveTemp(State));
-			}
+			FScratchBuffer& Scratch = Env->GetEnvironment()->GetScratchBuffer();
+			SecureDataColumnsToScratch(Scratch, State.DataColumns);
+			Env->GetEnvironment()->GetStagedColumnRegistry().Stage(Scratch, TargetRows, State);
 		};
 		auto SecureFn = [](void* ContextPtr, FColumnOperationState& State)
 		{

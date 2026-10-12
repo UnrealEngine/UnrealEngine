@@ -62,10 +62,13 @@ namespace UE::Editor::DataStorage::Queries
 	 * Use when the metadata array itself is also ephemeral (e.g. a TArrayView on the caller's stack).
 	 */
 	TArrayView<FColumnCreationInfo> CopyDataColumnsToScratch(
-		UE::Editor::DataStorage::FScratchBuffer& Scratch, TArrayView<FColumnCreationInfo> DataColumns);
+		UE::Editor::DataStorage::FScratchBuffer& Scratch, TConstArrayView<FColumnCreationInfo> DataColumns);
 	/** Copies row handles into the scratch buffer; returns a scratch-resident array. */
 	TArrayView<RowHandle> CopyRowHandlesToScratch(
 		UE::Editor::DataStorage::FScratchBuffer& Scratch, FRowHandleArrayView Rows);
+	/** Copies column types into the scratch buffer; returns a scratch-resident array, or an empty one without allocating. */
+	TConstArrayView<const UScriptStruct*> CopyColumnTypesToScratch(
+		UE::Editor::DataStorage::FScratchBuffer& Scratch, TConstArrayView<const UScriptStruct*> ColumnTypes);
 
 	// Execute-level free functions: authoritative column mutation implementations consumed by the
 	// command buffer, capability API, and processor adaptors.

@@ -194,6 +194,7 @@ namespace UE::Editor::DataStorage
 	{
 		Queries.UpdateActivatableQueries();
 		FlushDeferred();
+		StagedColumnRegistry.ReleaseBlocks();
 		ScratchBuffer.BatchDelete();
 
 		UpdateCycleId++;
@@ -246,7 +247,7 @@ namespace UE::Editor::DataStorage
 			}
 			if (bFlushStagedColumns)
 			{
-				StagedColumnRegistry.FlushAll(MassEntityManager, GetDirectDeferredCommands());
+				StagedColumnRegistry.FlushAll(MassEntityManager, GetDirectDeferredCommands(), ScratchBuffer);
 			}
 			for (FEnvironmentCommand& Command : *ProcessingQueue)
 			{
