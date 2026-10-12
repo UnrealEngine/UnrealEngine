@@ -14,6 +14,32 @@ namespace EpicGames.UHT.Tokenizer
 	/// </summary>
 	public static class UhtTokenReaderGeneralExtensions
 	{
+		/// <summary>
+		/// AutoRTFM attribute macros from AutoRTFM/Defines.h that take no arguments.
+		/// </summary>
+		private static readonly HashSet<StringView> s_autoRTFMAttributes =
+		[
+			"AUTORTFM_CALLER_MUST_BE_ENABLED",
+			"AUTORTFM_DISABLE",
+			"AUTORTFM_DISABLE_NO_SANITIZE",
+			"AUTORTFM_ENABLE",
+			"AUTORTFM_INFER",
+			"AUTORTFM_NO_SANITIZE",
+			"AUTORTFM_OPEN",
+			"AUTORTFM_OPEN_NO_SANITIZE",
+			"AUTORTFM_OPEN_NO_VALIDATION",
+			"AUTORTFM_OVERRIDE_MAY_DISABLE",
+		];
+
+		/// <summary>
+		/// AutoRTFM attribute macros from AutoRTFM/Defines.h that take a parenthesized condition.
+		/// </summary>
+		private static readonly HashSet<StringView> s_autoRTFMConditionalAttributes =
+		[
+			"AUTORTFM_CALLER_MUST_BE_ENABLED_IF",
+			"AUTORTFM_DISABLE_IF",
+			"AUTORTFM_ENABLE_IF",
+		];
 
 		/// <summary>
 		/// Optionally execute action
@@ -298,9 +324,14 @@ namespace EpicGames.UHT.Tokenizer
 					tokenReader.ConsumeToken();
 					attributeAction?.Invoke("no_unique_address");
 				}
-				else if (token.IsIdentifier("AUTORTFM_DISABLE") || token.IsIdentifier("AUTORTFM_ENABLE") || token.IsIdentifier("AUTORTFM_INFER") || token.IsIdentifier("AUTORTFM_OPEN") || token.IsIdentifier("AUTORTFM_OPEN_NO_VALIDATION"))
+				else if (token.IsIdentifier() && s_autoRTFMAttributes.Contains(token.Value))
 				{
 					tokenReader.ConsumeToken();
+				}
+				else if (token.IsIdentifier() && s_autoRTFMConditionalAttributes.Contains(token.Value))
+				{
+					tokenReader.ConsumeToken();
+					tokenReader.SkipBrackets('(', ')', 0, "AutoRTFM attribute macro");
 				}
 				else if (token.IsSymbol("[["))
 				{
