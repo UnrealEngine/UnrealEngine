@@ -247,7 +247,7 @@ namespace AutomationTool.Tasks
 			}
 			foreach (char ch in id)
 			{
-				if (Char.IsControl(ch) || Char.IsWhiteSpace(ch) || "/\\?#%&+;=".Contains(ch))
+				if (Char.IsControl(ch) || Char.IsWhiteSpace(ch) || "/\\?#%&+;=".Contains(ch, StringComparison.Ordinal))
 				{
 					return false;
 				}
