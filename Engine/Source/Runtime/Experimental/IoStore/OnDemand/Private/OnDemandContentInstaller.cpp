@@ -263,7 +263,7 @@ enum class EPackageVisitReason : uint8
 	ReferenceOnly,
 };
 
-static const TCHAR* LexToString(EPackageVisitReason Reason)
+static const TCHAR* PackageVisitReasonToString(EPackageVisitReason Reason)
 {
 	switch (Reason)
 	{
@@ -303,7 +303,7 @@ void LogVisitedPackage(
 	{
 		Sb << TEXT(" redirectedFrom='") << GetPackageIdDebugString(Package.PackageId) << TEXT("'");
 	}
-	Sb << TEXT(" via=") << LexToString(Package.Reason);
+	Sb << TEXT(" via=") << PackageVisitReasonToString(Package.Reason);
 	if (Package.Reason != EPackageVisitReason::Root)
 	{
 		Sb << TEXT("('") << GetPackageIdDebugString(Package.ReachedFrom) << TEXT("')");
