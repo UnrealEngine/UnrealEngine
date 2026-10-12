@@ -147,7 +147,8 @@ static UFootageCaptureData* IngestTakeArchive_Internal(
 	const FString& InTakeArchivePath,
 	const FCaptureManagerConversionParams& InParams,
 	FText& OutErrorMessage,
-	TOptional<UE::CaptureManager::FStopToken> InStopToken = {}
+	TOptional<UE::CaptureManager::FStopToken> InStopToken = {},
+	FCaptureManagerIngestConversionProgress InOnConversionProgress = FCaptureManagerIngestConversionProgress()
 )
 {
 	using namespace UE::CaptureManager;
@@ -240,7 +241,7 @@ static UFootageCaptureData* IngestTakeArchive_Internal(
 
 
 	const FString TakeOriginDirectory = FPaths::GetPath(TakeMetadataFilePath);
-	return IngestFromMetadata(TakeMetadata.GetValue(), TakeOriginDirectory, InParams, Options, OutErrorMessage, InStopToken);
+	return IngestFromMetadata(TakeMetadata.GetValue(), TakeOriginDirectory, InParams, Options, OutErrorMessage, InStopToken, MoveTemp(InOnConversionProgress));
 }
 
 static UFootageCaptureData* IngestMonoVideo_Internal(
@@ -250,7 +251,8 @@ static UFootageCaptureData* IngestMonoVideo_Internal(
 	int32 InTakeNumber,
 	const FCaptureManagerConversionParams& InParams,
 	FText& OutErrorMessage,
-	TOptional<UE::CaptureManager::FStopToken> InStopToken = {}
+	TOptional<UE::CaptureManager::FStopToken> InStopToken = {},
+	FCaptureManagerIngestConversionProgress InOnConversionProgress = FCaptureManagerIngestConversionProgress()
 )
 {
 	using namespace UE::CaptureManager;
@@ -315,7 +317,7 @@ static UFootageCaptureData* IngestMonoVideo_Internal(
 
 
 	const FString TakeOriginDirectory = FPaths::GetPath(InVideoFilePath);
-	return IngestFromMetadata(TakeMetadata.GetValue(), TakeOriginDirectory, InParams, Options, OutErrorMessage, InStopToken);
+	return IngestFromMetadata(TakeMetadata.GetValue(), TakeOriginDirectory, InParams, Options, OutErrorMessage, InStopToken, MoveTemp(InOnConversionProgress));
 }
 
 static UFootageCaptureData* IngestStereoVideo_Internal(
@@ -327,7 +329,8 @@ static UFootageCaptureData* IngestStereoVideo_Internal(
 	int32 InTakeNumber,
 	const FCaptureManagerConversionParams& InParams,
 	FText& OutErrorMessage,
-	TOptional<UE::CaptureManager::FStopToken> InStopToken = {}
+	TOptional<UE::CaptureManager::FStopToken> InStopToken = {},
+	FCaptureManagerIngestConversionProgress InOnConversionProgress = FCaptureManagerIngestConversionProgress()
 )
 {
 	using namespace UE::CaptureManager;
@@ -425,14 +428,15 @@ static UFootageCaptureData* IngestStereoVideo_Internal(
 
 
 	const FString TakeOriginDirectory = FPaths::GetPath(InVideoPathA);
-	return IngestFromMetadata(TakeMetadata.GetValue(), TakeOriginDirectory, InParams, Options, OutErrorMessage, InStopToken);
+	return IngestFromMetadata(TakeMetadata.GetValue(), TakeOriginDirectory, InParams, Options, OutErrorMessage, InStopToken, MoveTemp(InOnConversionProgress));
 }
 
 static UFootageCaptureData* IngestLiveLinkFace_Internal(
 	const FString& InTakeDirectoryPath,
 	const FCaptureManagerConversionParams& InParams,
 	FText& OutErrorMessage,
-	TOptional<UE::CaptureManager::FStopToken> InStopToken = {}
+	TOptional<UE::CaptureManager::FStopToken> InStopToken = {},
+	FCaptureManagerIngestConversionProgress InOnConversionProgress = FCaptureManagerIngestConversionProgress()
 )
 {
 	using namespace UE::CaptureManager;
@@ -501,7 +505,7 @@ static UFootageCaptureData* IngestLiveLinkFace_Internal(
 	}
 
 
-	return IngestFromMetadata(TakeMetadata.GetValue(), InTakeDirectoryPath, InParams, Options, OutErrorMessage, InStopToken);
+	return IngestFromMetadata(TakeMetadata.GetValue(), InTakeDirectoryPath, InParams, Options, OutErrorMessage, InStopToken, MoveTemp(InOnConversionProgress));
 }
 
 static UFootageCaptureData* IngestCalibration_Internal(
@@ -599,13 +603,24 @@ int32 UCaptureManagerIngestBlueprintLibrary::IngestTakeArchive(
 	FCaptureManagerIngestFailed OnFailure
 )
 {
+	return IngestTakeArchiveWithProgress(MoveTemp(InTakeArchivePath), MoveTemp(InParams), MoveTemp(OnSuccess), MoveTemp(OnFailure), FCaptureManagerIngestConversionProgress());
+}
+
+int32 UCaptureManagerIngestBlueprintLibrary::IngestTakeArchiveWithProgress(
+	FString InTakeArchivePath,
+	FCaptureManagerConversionParams InParams,
+	FCaptureManagerIngestSuccess OnSuccess,
+	FCaptureManagerIngestFailed OnFailure,
+	FCaptureManagerIngestConversionProgress OnConversionProgress
+)
+{
 	return UE::CaptureManager::RunIngestAsync(
 		ECaptureManagerIngestType::TakeArchive,
-		[Path = MoveTemp(InTakeArchivePath), Params = MoveTemp(InParams)]
+		[Path = MoveTemp(InTakeArchivePath), Params = MoveTemp(InParams), OnConversionProgress = MoveTemp(OnConversionProgress)]
 		(FText& OutError, int32 IngestId, const UE::CaptureManager::FStopToken& StopToken)
 		{
 			UE_LOGF(LogCaptureManagerIngest, Display, "Ingesting as TakeArchive (IngestId=%d): %ls", IngestId, *Path);
-			return IngestTakeArchive_Internal(Path, Params, OutError, StopToken);
+			return IngestTakeArchive_Internal(Path, Params, OutError, StopToken, OnConversionProgress);
 		},
 		MoveTemp(OnSuccess),
 		MoveTemp(OnFailure)
@@ -634,14 +649,30 @@ int32 UCaptureManagerIngestBlueprintLibrary::IngestMonoVideo(
 	FCaptureManagerIngestFailed OnFailure
 )
 {
+	return IngestMonoVideoWithProgress(MoveTemp(InVideoFilePath), MoveTemp(InAudioFilePath), MoveTemp(InSlate), InTakeNumber,
+		MoveTemp(InParams), MoveTemp(OnSuccess), MoveTemp(OnFailure), FCaptureManagerIngestConversionProgress());
+}
+
+int32 UCaptureManagerIngestBlueprintLibrary::IngestMonoVideoWithProgress(
+	FString InVideoFilePath,
+	FString InAudioFilePath,
+	FString InSlate,
+	int32 InTakeNumber,
+	FCaptureManagerConversionParams InParams,
+	FCaptureManagerIngestSuccess OnSuccess,
+	FCaptureManagerIngestFailed OnFailure,
+	FCaptureManagerIngestConversionProgress OnConversionProgress
+)
+{
 	return UE::CaptureManager::RunIngestAsync(
 		ECaptureManagerIngestType::MonoVideo,
 		[VideoPath = MoveTemp(InVideoFilePath), AudioPath = MoveTemp(InAudioFilePath),
-		 Slate = MoveTemp(InSlate), TakeNumber = InTakeNumber, Params = MoveTemp(InParams)]
+		 Slate = MoveTemp(InSlate), TakeNumber = InTakeNumber, Params = MoveTemp(InParams),
+		 OnConversionProgress = MoveTemp(OnConversionProgress)]
 		(FText& OutError, int32 IngestId, const UE::CaptureManager::FStopToken& StopToken)
 		{
 			UE_LOGF(LogCaptureManagerIngest, Display, "Ingesting as MonoVideo (IngestId=%d): %ls", IngestId, *VideoPath);
-			return IngestMonoVideo_Internal(VideoPath, AudioPath, Slate, TakeNumber, Params, OutError, StopToken);
+			return IngestMonoVideo_Internal(VideoPath, AudioPath, Slate, TakeNumber, Params, OutError, StopToken, OnConversionProgress);
 		},
 		MoveTemp(OnSuccess),
 		MoveTemp(OnFailure)
@@ -674,16 +705,34 @@ int32 UCaptureManagerIngestBlueprintLibrary::IngestStereoVideo(
 	FCaptureManagerIngestFailed OnFailure
 )
 {
+	return IngestStereoVideoWithProgress(MoveTemp(InVideoPathA), MoveTemp(InVideoPathB), MoveTemp(InAudioFilePath), MoveTemp(InCalibrationFilePath),
+		MoveTemp(InSlate), InTakeNumber, MoveTemp(InParams), MoveTemp(OnSuccess), MoveTemp(OnFailure), FCaptureManagerIngestConversionProgress());
+}
+
+int32 UCaptureManagerIngestBlueprintLibrary::IngestStereoVideoWithProgress(
+	FString InVideoPathA,
+	FString InVideoPathB,
+	FString InAudioFilePath,
+	FString InCalibrationFilePath,
+	FString InSlate,
+	int32 InTakeNumber,
+	FCaptureManagerConversionParams InParams,
+	FCaptureManagerIngestSuccess OnSuccess,
+	FCaptureManagerIngestFailed OnFailure,
+	FCaptureManagerIngestConversionProgress OnConversionProgress
+)
+{
 	return UE::CaptureManager::RunIngestAsync(
 		ECaptureManagerIngestType::StereoVideo,
 		[VideoA = MoveTemp(InVideoPathA), VideoB = MoveTemp(InVideoPathB),
 		 Audio = MoveTemp(InAudioFilePath), Calibration = MoveTemp(InCalibrationFilePath),
 		 Slate = MoveTemp(InSlate),
-		 TakeNumber = InTakeNumber, Params = MoveTemp(InParams)]
+		 TakeNumber = InTakeNumber, Params = MoveTemp(InParams),
+		 OnConversionProgress = MoveTemp(OnConversionProgress)]
 		(FText& OutError, int32 IngestId, const UE::CaptureManager::FStopToken& StopToken)
 		{
 			UE_LOGF(LogCaptureManagerIngest, Display, "Ingesting as StereoVideo (IngestId=%d): A=%ls, B=%ls", IngestId, *VideoA, *VideoB);
-			return IngestStereoVideo_Internal(VideoA, VideoB, Audio, Calibration, Slate, TakeNumber, Params, OutError, StopToken);
+			return IngestStereoVideo_Internal(VideoA, VideoB, Audio, Calibration, Slate, TakeNumber, Params, OutError, StopToken, OnConversionProgress);
 		},
 		MoveTemp(OnSuccess),
 		MoveTemp(OnFailure)
@@ -706,13 +755,24 @@ int32 UCaptureManagerIngestBlueprintLibrary::IngestLiveLinkFace(
 	FCaptureManagerIngestFailed OnFailure
 )
 {
+	return IngestLiveLinkFaceWithProgress(MoveTemp(InTakeDirectoryPath), MoveTemp(InParams), MoveTemp(OnSuccess), MoveTemp(OnFailure), FCaptureManagerIngestConversionProgress());
+}
+
+int32 UCaptureManagerIngestBlueprintLibrary::IngestLiveLinkFaceWithProgress(
+	FString InTakeDirectoryPath,
+	FCaptureManagerConversionParams InParams,
+	FCaptureManagerIngestSuccess OnSuccess,
+	FCaptureManagerIngestFailed OnFailure,
+	FCaptureManagerIngestConversionProgress OnConversionProgress
+)
+{
 	return UE::CaptureManager::RunIngestAsync(
 		ECaptureManagerIngestType::LiveLinkFace,
-		[Path = MoveTemp(InTakeDirectoryPath), Params = MoveTemp(InParams)]
+		[Path = MoveTemp(InTakeDirectoryPath), Params = MoveTemp(InParams), OnConversionProgress = MoveTemp(OnConversionProgress)]
 		(FText& OutError, int32 IngestId, const UE::CaptureManager::FStopToken& StopToken)
 		{
 			UE_LOGF(LogCaptureManagerIngest, Display, "Ingesting as LiveLinkFace (IngestId=%d): %ls", IngestId, *Path);
-			return IngestLiveLinkFace_Internal(Path, Params, OutError, StopToken);
+			return IngestLiveLinkFace_Internal(Path, Params, OutError, StopToken, OnConversionProgress);
 		},
 		MoveTemp(OnSuccess),
 		MoveTemp(OnFailure)

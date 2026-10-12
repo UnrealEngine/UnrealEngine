@@ -5,6 +5,7 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "CaptureData.h"
 #include "CaptureManagerConversionTypes.h"
+#include "Delegates/Delegate.h"
 
 #include "CaptureManagerIngestBlueprintLibrary.generated.h"
 
@@ -102,6 +103,20 @@ struct FCaptureManagerTakeDirectoryInfo
 
 DECLARE_DYNAMIC_DELEGATE_ThreeParams(FCaptureManagerIngestSuccess, int32, IngestId, ECaptureManagerIngestType, IngestType, UFootageCaptureData*, FootageCaptureData);
 DECLARE_DYNAMIC_DELEGATE_ThreeParams(FCaptureManagerIngestFailed, int32, IngestId, ECaptureManagerIngestType, IngestType, FText, ErrorMessage);
+
+/**
+ * Native media-conversion progress delegate for the *WithProgress ingest functions.
+ *
+ * Executed on conversion WORKER THREADS, never the game thread - possibly concurrently and out of
+ * order. Handlers must be thread-safe and must not touch UObjects or Slate directly; marshal to the
+ * game thread if needed. Bind once before passing it in; it is copied and never rebound.
+ *
+ * Progress is normalized to [0, 1]: the mean of the take's per-stream conversion tasks (video, audio,
+ * depth, calibration), with streams not yet started counting as 0. It covers media conversion only:
+ * parsing and asset creation follow it, so 1.0 does not mean the ingest has completed - wait for
+ * OnSuccess/OnFailure, which are delivered on the game thread.
+ */
+DECLARE_DELEGATE_OneParam(FCaptureManagerIngestConversionProgress, double /* Progress */);
 
 UCLASS(MinimalAPI)
 class UCaptureManagerIngestBlueprintLibrary : public UBlueprintFunctionLibrary
@@ -293,6 +308,62 @@ public:
 		FString CalibrationName,
 		FCaptureManagerIngestSuccess OnSuccess,
 		FCaptureManagerIngestFailed OnFailure
+	);
+
+	/**
+	 * Native IngestTakeArchive that also reports media-conversion progress.
+	 * OnConversionProgress executes on worker threads; see FCaptureManagerIngestConversionProgress.
+	 */
+	static UE_API int32 IngestTakeArchiveWithProgress(
+		FString TakeArchivePath,
+		FCaptureManagerConversionParams Params,
+		FCaptureManagerIngestSuccess OnSuccess,
+		FCaptureManagerIngestFailed OnFailure,
+		FCaptureManagerIngestConversionProgress OnConversionProgress
+	);
+
+	/**
+	 * Native IngestMonoVideo that also reports media-conversion progress.
+	 * OnConversionProgress executes on worker threads; see FCaptureManagerIngestConversionProgress.
+	 */
+	static UE_API int32 IngestMonoVideoWithProgress(
+		FString VideoFilePath,
+		FString AudioFilePath,
+		FString Slate,
+		int32 TakeNumber,
+		FCaptureManagerConversionParams Params,
+		FCaptureManagerIngestSuccess OnSuccess,
+		FCaptureManagerIngestFailed OnFailure,
+		FCaptureManagerIngestConversionProgress OnConversionProgress
+	);
+
+	/**
+	 * Native IngestStereoVideo that also reports media-conversion progress.
+	 * OnConversionProgress executes on worker threads; see FCaptureManagerIngestConversionProgress.
+	 */
+	static UE_API int32 IngestStereoVideoWithProgress(
+		FString VideoPathA,
+		FString VideoPathB,
+		FString AudioFilePath,
+		FString CalibrationFilePath,
+		FString Slate,
+		int32 TakeNumber,
+		FCaptureManagerConversionParams Params,
+		FCaptureManagerIngestSuccess OnSuccess,
+		FCaptureManagerIngestFailed OnFailure,
+		FCaptureManagerIngestConversionProgress OnConversionProgress
+	);
+
+	/**
+	 * Native IngestLiveLinkFace that also reports media-conversion progress.
+	 * OnConversionProgress executes on worker threads; see FCaptureManagerIngestConversionProgress.
+	 */
+	static UE_API int32 IngestLiveLinkFaceWithProgress(
+		FString TakeDirectoryPath,
+		FCaptureManagerConversionParams Params,
+		FCaptureManagerIngestSuccess OnSuccess,
+		FCaptureManagerIngestFailed OnFailure,
+		FCaptureManagerIngestConversionProgress OnConversionProgress
 	);
 
 	/**

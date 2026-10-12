@@ -4,6 +4,7 @@
 
 #include "Results/CaptureManagerIngestAsyncResult.h"
 #include "CaptureManagerIngestBlueprintLibrary.h"
+#include "Misc/Paths.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CaptureManagerIngestTools)
 
@@ -17,12 +18,34 @@ namespace UE::CaptureManager::Private
 	*/
 static UCaptureManagerIngestAsyncResult* MakeStartedResult(
 	ECaptureManagerIngestType IngestType,
+	const FText& SourceName,
 	FCaptureManagerIngestSuccess& OutSuccess,
 	FCaptureManagerIngestFailed& OutFailure)
 {
 	UCaptureManagerIngestAsyncResult* Result = NewObject<UCaptureManagerIngestAsyncResult>();
-	Result->Start(IngestType, OutSuccess, OutFailure);
+	Result->Start(IngestType, SourceName, OutSuccess, OutFailure);
 	return Result;
+}
+
+/**
+ * Toast label derived from a source path before ingest starts: the leaf folder name for a directory,
+ * or the file name without extension for a file. Take metadata is only parsed later on the ingest
+ * worker, so this names the source on disk, not the slate recorded in the metadata.
+ */
+static FText MakePathSourceLabel(const FString& InPath)
+{
+	FString Path = InPath;
+	FPaths::NormalizeDirectoryName(Path);
+
+	// GetBaseFilename would strip a dotted folder name such as "Take.001" as if it were an extension.
+	const FString Label = FPaths::DirectoryExists(Path) ? FPaths::GetCleanFilename(Path) : FPaths::GetBaseFilename(Path);
+	return FText::AsCultureInvariant(Label);
+}
+
+/** Mirrors the video extractors: an explicit slate wins, otherwise the source is named from its path. */
+static FText MakeSlateSourceLabel(const FString& InSlate, const FString& InFallbackPath)
+{
+	return InSlate.IsEmpty() ? MakePathSourceLabel(InFallbackPath) : FText::AsCultureInvariant(InSlate);
 }
 
 }
@@ -54,10 +77,11 @@ UCaptureManagerIngestAsyncResult* UCaptureManagerIngestTools::IngestTakeArchive(
 
 	FCaptureManagerIngestSuccess OnSuccess;
 	FCaptureManagerIngestFailed OnFailure;
-	UCaptureManagerIngestAsyncResult* Result = MakeStartedResult(ECaptureManagerIngestType::TakeArchive, OnSuccess, OnFailure);
+	UCaptureManagerIngestAsyncResult* Result = MakeStartedResult(
+		ECaptureManagerIngestType::TakeArchive, MakePathSourceLabel(TakeArchivePath), OnSuccess, OnFailure);
 
-	Result->IngestId = UCaptureManagerIngestBlueprintLibrary::IngestTakeArchive(
-		TakeArchivePath, ConversionParams, OnSuccess, OnFailure);
+	Result->IngestId = UCaptureManagerIngestBlueprintLibrary::IngestTakeArchiveWithProgress(
+		TakeArchivePath, ConversionParams, OnSuccess, OnFailure, Result->MakeConversionProgressCallback());
 	return Result;
 }
 
@@ -72,10 +96,11 @@ UCaptureManagerIngestAsyncResult* UCaptureManagerIngestTools::IngestMonoVideo(
 
 	FCaptureManagerIngestSuccess OnSuccess;
 	FCaptureManagerIngestFailed OnFailure;
-	UCaptureManagerIngestAsyncResult* Result = MakeStartedResult(ECaptureManagerIngestType::MonoVideo, OnSuccess, OnFailure);
+	UCaptureManagerIngestAsyncResult* Result = MakeStartedResult(
+		ECaptureManagerIngestType::MonoVideo, MakeSlateSourceLabel(Slate, VideoFilePath), OnSuccess, OnFailure);
 
-	Result->IngestId = UCaptureManagerIngestBlueprintLibrary::IngestMonoVideo(
-		VideoFilePath, AudioFilePath, Slate, TakeNumber, ConversionParams, OnSuccess, OnFailure);
+	Result->IngestId = UCaptureManagerIngestBlueprintLibrary::IngestMonoVideoWithProgress(
+		VideoFilePath, AudioFilePath, Slate, TakeNumber, ConversionParams, OnSuccess, OnFailure, Result->MakeConversionProgressCallback());
 	return Result;
 }
 
@@ -92,10 +117,12 @@ UCaptureManagerIngestAsyncResult* UCaptureManagerIngestTools::IngestStereoVideo(
 
 	FCaptureManagerIngestSuccess OnSuccess;
 	FCaptureManagerIngestFailed OnFailure;
-	UCaptureManagerIngestAsyncResult* Result = MakeStartedResult(ECaptureManagerIngestType::StereoVideo, OnSuccess, OnFailure);
+	UCaptureManagerIngestAsyncResult* Result = MakeStartedResult(
+		ECaptureManagerIngestType::StereoVideo, MakeSlateSourceLabel(Slate, VideoPathA), OnSuccess, OnFailure);
 
-	Result->IngestId = UCaptureManagerIngestBlueprintLibrary::IngestStereoVideo(
-		VideoPathA, VideoPathB, AudioFilePath, CalibrationFilePath, Slate, TakeNumber, ConversionParams, OnSuccess, OnFailure);
+	Result->IngestId = UCaptureManagerIngestBlueprintLibrary::IngestStereoVideoWithProgress(
+		VideoPathA, VideoPathB, AudioFilePath, CalibrationFilePath, Slate, TakeNumber, ConversionParams, OnSuccess, OnFailure,
+		Result->MakeConversionProgressCallback());
 	return Result;
 }
 
@@ -107,10 +134,11 @@ UCaptureManagerIngestAsyncResult* UCaptureManagerIngestTools::IngestLiveLinkFace
 
 	FCaptureManagerIngestSuccess OnSuccess;
 	FCaptureManagerIngestFailed OnFailure;
-	UCaptureManagerIngestAsyncResult* Result = MakeStartedResult(ECaptureManagerIngestType::LiveLinkFace, OnSuccess, OnFailure);
+	UCaptureManagerIngestAsyncResult* Result = MakeStartedResult(
+		ECaptureManagerIngestType::LiveLinkFace, MakePathSourceLabel(TakeDirectoryPath), OnSuccess, OnFailure);
 
-	Result->IngestId = UCaptureManagerIngestBlueprintLibrary::IngestLiveLinkFace(
-		TakeDirectoryPath, ConversionParams, OnSuccess, OnFailure);
+	Result->IngestId = UCaptureManagerIngestBlueprintLibrary::IngestLiveLinkFaceWithProgress(
+		TakeDirectoryPath, ConversionParams, OnSuccess, OnFailure, Result->MakeConversionProgressCallback());
 	return Result;
 }
 

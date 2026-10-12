@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Async/StopToken.h"
+#include "CaptureManagerIngestBlueprintLibrary.h"
 #include "Containers/UnrealString.h"
 #include "Internationalization/Text.h"
 #include "Misc/Optional.h"
@@ -38,6 +39,9 @@ struct FIngestPipelineOptions
  * @param InParams               Conversion output format options.
  * @param InOptions              Pipeline configuration sourced from editor settings by the caller.
  * @param OutErrorMessage        Populated on failure.
+ * @param InStopToken            Optional cooperative cancellation token forwarded to the converter.
+ * @param InOnConversionProgress Optional media-conversion progress delegate, executed on worker
+ *                               threads; see FCaptureManagerIngestConversionProgress.
  * @return                       The created asset, or nullptr on failure.
  */
 UFootageCaptureData* IngestFromMetadata(
@@ -46,7 +50,8 @@ UFootageCaptureData* IngestFromMetadata(
 	const FCaptureManagerConversionParams& InParams,
 	const FIngestPipelineOptions& InOptions,
 	FText& OutErrorMessage,
-	TOptional<FStopToken> InStopToken = {}
+	TOptional<FStopToken> InStopToken = {},
+	FCaptureManagerIngestConversionProgress InOnConversionProgress = FCaptureManagerIngestConversionProgress()
 );
 
 } // namespace UE::CaptureManager

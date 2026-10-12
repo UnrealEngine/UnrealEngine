@@ -89,7 +89,8 @@ UFootageCaptureData* IngestFromMetadata(
 	const FCaptureManagerConversionParams& InParams,
 	const FIngestPipelineOptions& InOptions,
 	FText& OutErrorMessage,
-	TOptional<FStopToken> InStopToken
+	TOptional<FStopToken> InStopToken,
+	FCaptureManagerIngestConversionProgress InOnConversionProgress
 )
 {
 	UFootageCaptureData* FootageCaptureData = nullptr;
@@ -197,7 +198,11 @@ UFootageCaptureData* IngestFromMetadata(
 	ConverterParams.ExternalStopToken = InStopToken;
 
 	FCaptureDataConverter Converter;
-	FCaptureDataConverter::FProgressReporter ProgressReporter = FCaptureDataConverter::FProgressReporter::CreateLambda([](const double) {});
+	FCaptureDataConverter::FProgressReporter ProgressReporter = FCaptureDataConverter::FProgressReporter::CreateLambda(
+		[OnConversionProgress = MoveTemp(InOnConversionProgress)](const double InProgress)
+		{
+			OnConversionProgress.ExecuteIfBound(InProgress);
+		});
 	FCaptureDataConverterResult<void> ConversionResult = Converter.Run(ConverterParams, MoveTemp(ProgressReporter));
 
 	if (InStopToken.IsSet() && InStopToken->IsStopRequested())
