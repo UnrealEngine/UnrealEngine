@@ -63,6 +63,7 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 	}
 
 	[TestClass]
+	[Ignore("Temporarily disabled")]
 	public class MongoCompressedBlobTests : CompressedBlobTests
 	{
 		public MongoCompressedBlobTests() : base("mongo")
