@@ -634,7 +634,8 @@ void FMetalUnorderedAccessView::ClearUAVWithBlitEncoder(TRHICommandList_Recursiv
 
 			Context.CopyFromBufferToBuffer(Temp, 0, Buffer, Info.OffsetInBytes, Size);
 		}
-		// Producer barriers (cross-encoder and same-encoder) are emitted by the fill/copy ops.
+		// UAV transitions don't name the blit stage, so order later same-encoder consumers here.
+		Context.SetIntraPassBarrier(MTL::StageBlit, MTL::StageDispatch | MTL::StageBlit, /*bResourceAlias=*/false);
 	});
 }
 #endif // UE_METAL_RHI_SUPPORT_CLEAR_UAV_WITH_BLIT_ENCODER

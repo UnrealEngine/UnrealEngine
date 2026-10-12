@@ -136,6 +136,13 @@ public:
 	// Producer barrier for RHIBeginTransitions, on the open compute encoder or the (parked) render encoder.
 	void EmitBeginTransitionProducerBarrier(MTL::Stages AfterStages, MTL::Stages BeforeQueueStages);
 
+	// Gates later encoders' BeforeQueueStages on all prior work. The barrier covers prior encoders,
+	// so any open encoder, parked render included, can host it.
+	void EmitQueueWideProducerBarrier(MTL::Stages BeforeQueueStages);
+
+	// Unlike IsAnyCommandEncoderActive(), counts a parked render encoder: it can still host barriers.
+	bool HasOpenEncoder() const { return RenderCommandEncoder.get() != nullptr || ComputeCommandEncoder.get() != nullptr; }
+
 	void InsertDebugSignpost(NS::String* String);
 	void PushDebugGroup(NS::String* String);
 	void PopDebugGroup(void);
@@ -232,11 +239,13 @@ public:
 	void SetIntraPassBarrier(MTL::Stages BeforeStage, MTL::Stages AfterStage, bool bResourceAlias = false);
 	void EmitProducerBarrier(MTL::Stages BeforeStage, MTL::Stages AfterStage, bool bResourceAlias = false);
 	void EmitConsumerBarrier(MTL::Stages BeforeStage, MTL::Stages AfterStage, bool bResourceAlias = false);
+	// Consumer barrier for the open encoder only: stages it can't host are dropped, not deferred.
+	void EmitConsumerBarrierForOpenEncoder(MTL::Stages AfterQueueStages, MTL::Stages BeforeStages);
 	void FlushBarriers(bool bResetAfterFlush = true);
 
-	// Producer barriers for internal blit-stage ops (fill/copy). Engine transitions model these as
-	// dispatch-stage work, so the ops must self-order: cross-encoder via barrierAfterStages, and
-	// same-encoder consumers via a staged intra barrier their FlushBarriers emits.
+	// Producer barrier for internal blit-stage ops (fill/copy): orders later encoders only. Same-encoder
+	// consumers rely on their RHI transition (CopyDest/CopySrc map to StageBlit); ops no transition
+	// models add their own intra barrier.
 	void EmitBlitWorkBarriers();
 
 	void DrawPrimitives(MTL::PrimitiveType PrimitiveType, uint64 VertexStart, uint64 VertexCount, uint64 InstanceCount, uint64 BaseInstance, bool bBindless);
@@ -298,7 +307,7 @@ private:
 	void BarrierAfterEncoderStages(MTL::Stages AfterEncoderStages, MTL::Stages BeforeEncoderStages, MTL4::VisibilityOptions Visibility);
 	// afterQueueStages = producer stages in previous passes; beforeStages = consumer stages in THIS pass that must wait
 	void BarrierAfterQueueStages(MTL::Stages AfterQueueStages, MTL::Stages BeforeStages, MTL4::VisibilityOptions Visibility);
-	// afterStages = producer stages within THIS encoder; beforeQueueStages = consumer stages queue-wide that must wait
+	// afterStages = producer stages of all prior work, this and earlier encoders; beforeQueueStages = consumer stages queue-wide that must wait
 	void BarrierAfterStages(MTL::Stages AfterStages, MTL::Stages BeforeQueueStages, MTL4::VisibilityOptions Visibility);
 
 	// Replay any pending consumer barrier on the now-active encoder. Called from the

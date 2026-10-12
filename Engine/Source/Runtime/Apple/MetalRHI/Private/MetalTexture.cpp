@@ -23,6 +23,12 @@
 #include "RHICoreTexture.h"
 #include <CoreVideo/CVMetalTexture.h>
 
+// Texture uploads aren't modelled by RHI transitions, so order same-encoder readers after the copy.
+static void OrderSameEncoderReadersAfterUpload(FMetalRHICommandContext& Context)
+{
+	Context.SetIntraPassBarrier(MTL::StageBlit, MTL::StageDispatch | MTL::StageBlit | MTL::StageAccelerationStructure, /*bResourceAlias=*/false);
+}
+
 int32 GMetalMaxOutstandingAsyncTexUploads = 100 * 1024 * 1024;
 FAutoConsoleVariableRef CVarMetalMaxOutstandingAsyncTexUploads(
 															   TEXT("rhi.Metal.MaxOutstandingAsyncTexUploads"),
@@ -1303,6 +1309,7 @@ void FMetalSurface::Unlock(const FRHILockTextureArgs& Arguments)
 		{
 			FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(ExecutingCmdList);
 			Surface->UpdateSurfaceAndDestroySourceBuffer(&Context, *SourceData, MipIndex, ResourceIndex);
+			OrderSameEncoderReadersAfterUpload(Context);
 			
 			delete SourceData;
 		});
@@ -1602,6 +1609,11 @@ static UE::RHICore::FDefaultLayoutTextureInitializer CreateWritableTextureInitia
 						}
 					}
 
+					if (bPrivateStorage)
+					{
+						OrderSameEncoderReadersAfterUpload(Context);
+					}
+
 					FMetalDynamicRHI::Get().DeferredDelete(SourceBuffer);
 				}
 			);
@@ -1706,6 +1718,8 @@ FRHITextureInitializer FMetalDynamicRHI::RHICreateTextureInitializer(FRHICommand
 						{
 							Texture->UpdateSurfaceAndDestroySourceBuffer(&Context, Upload.SourceBuffer, Upload.MipIndex, Upload.CombinedArrayIndex);
 						}
+						// Once after the loop: the subresource copies are independent.
+						OrderSameEncoderReadersAfterUpload(Context);
 					});
 
 				return TRefCountPtr<FRHITexture>(MoveTemp(Texture));
@@ -1887,6 +1901,7 @@ static void InternalUpdateTexture2D(FMetalRHICommandContext& Context, FRHITextur
 		// encoder: Blit → StageAll queue-wide, with VisibilityOptionDevice so
 		// device caches are flushed and any future consumer stage sees the update.
 		Context.EmitProducerBarrier(MTL::StageBlit, MTL::StageAll, /*bResourceAlias=*/false);
+		OrderSameEncoderReadersAfterUpload(Context);
 	}
 	else
 	{
@@ -1996,6 +2011,7 @@ static void InternalUpdateTexture3D(FMetalRHICommandContext& Context, FRHITextur
 		// (Blit → StageAll, cache flush) so subsequent reads see the texture update without
 		// having to rely on the engine knowing a Blit producer ran here.
 		Context.EmitProducerBarrier(MTL::StageBlit, MTL::StageAll, /*bResourceAlias=*/false);
+		OrderSameEncoderReadersAfterUpload(Context);
 	}
 	else
 	{
@@ -2174,7 +2190,7 @@ void FMetalRHICommandContext::RHICopyTexture(FRHITexture* SourceTextureRHI, FRHI
                     }
 #endif
                     CopyFromTextureToBuffer(MetalSrcTexture->Texture.get(), SourceSliceIndex, SourceMipIndex, SourceOrigin, SourceSize, Buffer, 0, AlignedStride, BytesPerImage, Options);
-                    // Staging-buffer write->read ordering comes from the copy ops' staged intra barrier.
+                    SetIntraPassBarrier(MTL::StageBlit, MTL::StageBlit, /*bResourceAlias=*/false);
                     CopyFromBufferToTexture(Buffer, 0, Stride, BytesPerImage, DestSize, MetalDestTexture->Texture.get(), DestSliceIndex, DestMipIndex, DestinationOrigin, Options);
                     
 					FMetalDynamicRHI::Get().DeferredDelete(Buffer);

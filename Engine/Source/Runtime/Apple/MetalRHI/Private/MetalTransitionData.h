@@ -47,7 +47,15 @@ public:
 	// Accumulates the producer (after) and consumer (before) stages for a Begin-time producer barrier.
 	void GetBeginProducerStages(MTL::Stages& InOutAfterStages, MTL::Stages& InOutBeforeStages) const;
 
+	bool HasAliasingAcquire() const;
+
+	// First use of transient memory: an aliasing acquire, or a state change out of Discard.
+	bool HasFirstUseOfDiscardedMemory() const;
+
 private:
+	// True when the first-use barrier covers every change: each starts or ends in Discard, or is a same-access UAV->UAV.
+	bool AllStateChangesFromDiscard() const;
+
 	// Resolves access via UE::RHICore::FResourceState and accumulates the Metal stage masks. Returns
 	// false when no info needs a resource-state barrier (all discard or no-op), so callers skip emission.
 	bool ComputeStages(IRHIComputeContext& Context, bool bIsMetal4, MTL::Stages& OutSrcStages, MTL::Stages& OutDstStages, bool& bOutHasUAVAccess) const;

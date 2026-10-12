@@ -172,7 +172,12 @@ bool FMetalTransitionData::ComputeStages(IRHIComputeContext& Context, bool bIsMe
 			continue;
 		}
 
-		OutSrcStages |= GetMetalStagesForAccess(State.AccessBefore);
+		// On Metal 4 the first-use barrier orders memory leaving Discard against all prior work, so it
+		// doesn't widen the source stages of the transition's other state changes.
+		if (!(bIsMetal4 && Info.AccessBefore == ERHIAccess::Discard))
+		{
+			OutSrcStages |= GetMetalStagesForAccess(State.AccessBefore);
+		}
 		OutDstStages |= GetMetalStagesForAccess(State.AccessAfter);
 		bHasStageWork = true;
 
@@ -183,7 +188,8 @@ bool FMetalTransitionData::ComputeStages(IRHIComputeContext& Context, bool bIsMe
 	}
 
 	// Conservative fallback for the transient-aliasing barrier, which reads DstStages even with no
-	// state change. Never reached while bHasStageWork is true.
+	// state change. On Metal 4 SrcStages can also be empty when every change leaves Discard; the
+	// first-use barrier covers those and the state barrier is skipped.
 	if (OutSrcStages == 0)
 	{
 		OutSrcStages = MTL::StageAll;
@@ -211,19 +217,55 @@ void FMetalTransitionData::GetBeginProducerStages(MTL::Stages& InOutAfterStages,
 			continue;
 		}
 
-		InOutAfterStages  |= GetMetalStagesForAccess(Info.AccessBefore);
-		// The next occupant of discarded (aliased) memory is unknown.
-		InOutBeforeStages |= (Info.AccessAfter == ERHIAccess::Discard) ? MTL::StageAll : GetMetalStagesForAccess(Info.AccessAfter);
-	}
-
-	for (const FRHITransientAliasingInfo& AliasingInfo : AliasingInfos)
-	{
-		if (AliasingInfo.Action == FRHITransientAliasingInfo::EAction::Discard)
+		// A discard orders nothing itself, and a first use is ordered by the End's first-use barrier.
+		if (Info.AccessAfter == ERHIAccess::Discard || Info.AccessBefore == ERHIAccess::Discard)
 		{
-			InOutAfterStages  |= MTL::StageAll;
-			InOutBeforeStages |= MTL::StageAll;
+			continue;
+		}
+
+		InOutAfterStages  |= GetMetalStagesForAccess(Info.AccessBefore);
+		InOutBeforeStages |= GetMetalStagesForAccess(Info.AccessAfter);
+	}
+}
+
+bool FMetalTransitionData::AllStateChangesFromDiscard() const
+{
+	for (const FRHITransitionInfo& Info : Infos)
+	{
+		if (Info.Resource && Info.AccessAfter != ERHIAccess::Discard && Info.AccessBefore != Info.AccessAfter && Info.AccessBefore != ERHIAccess::Discard)
+		{
+			return false;
 		}
 	}
+	return true;
+}
+
+bool FMetalTransitionData::HasFirstUseOfDiscardedMemory() const
+{
+	if (HasAliasingAcquire())
+	{
+		return true;
+	}
+	for (const FRHITransitionInfo& Info : Infos)
+	{
+		if (Info.Resource && Info.AccessBefore == ERHIAccess::Discard && Info.AccessAfter != ERHIAccess::Discard)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FMetalTransitionData::HasAliasingAcquire() const
+{
+	for (const FRHITransientAliasingInfo& AliasingInfo : AliasingInfos)
+	{
+		if (AliasingInfo.Action == FRHITransientAliasingInfo::EAction::Acquire)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 template<typename TEnc>
@@ -255,8 +297,12 @@ void FMetalTransitionData::EndResourceTransitions(IRHIComputeContext& Context, T
 		IntraPassStage = MTL::StageVertex | MTL::StageFragment | MTL::StageTile | MTL::StageObject | MTL::StageMesh;
 	}
 
+	// On Metal 4 the first-use barrier below orders discarded memory against all prior work.
+	const bool bFirstUseBarrier = TEnc::bIsMetal4 ? HasFirstUseOfDiscardedMemory() : HasAliasingAcquire();
+	const bool bCoveredByAcquire = TEnc::bIsMetal4 && bFirstUseBarrier && AllStateChangesFromDiscard();
+
 	// Resource-state barrier — only when an access actually changed.
-	if (bHasStageWork)
+	if (bHasStageWork && !bCoveredByAcquire)
 	{
 		// Only an intra-encoder hazard needs this barrier. If the producer stages don't intersect the
 		// active encoder, the producer ran on a prior encoder and the consumer barrier below covers it.
@@ -277,24 +323,27 @@ void FMetalTransitionData::EndResourceTransitions(IRHIComputeContext& Context, T
 
 	// Transient aliasing: when RDG's transient allocator hands the same heap memory from one
 	// resource to another, order the new resource's first use against the prior occupant's work.
-	// Independent of the state barrier - a transition may carry only aliasing info.
-	bool bHasAcquire = false;
-	for (const FRHITransientAliasingInfo& AliasingInfo : AliasingInfos)
-	{
-		if (AliasingInfo.Action == FRHITransientAliasingInfo::EAction::Acquire)
-		{
-			bHasAcquire = true;
-			break;
-		}
-	}
-
-	if (bHasAcquire)
+	// Independent of the state barrier - a transition may carry only aliasing info. The prior
+	// occupant's discard emits nothing, so this waits on all prior work, but only gates the first
+	// access's stages.
+	if (bFirstUseBarrier)
 	{
 		if (IntraPassStage)
 		{
 			Encoder.SetIntraPassBarrier(IntraPassStage, DstStages);
 		}
-		Encoder.EmitConsumerBarrier(MTL::StageAll, DstStages);
+		if constexpr (TEnc::bIsMetal4)
+		{
+			// The consumer barrier only gates this encoder, and RDG may end this before the real first use,
+			// so a producer barrier gates every later encoder instead of deferring the consumer to the next.
+			// Device visibility: transient placement-heap aliasing. ResourceAlias is only for simultaneously-live aliased VAs (sparse tiles).
+			Encoder.EmitConsumerBarrierForOpenEncoder(MTL::StageAll, DstStages);
+			Encoder.EmitQueueWideProducerBarrier(DstStages);
+		}
+		else
+		{
+			Encoder.EmitConsumerBarrier(MTL::StageAll, DstStages);
+		}
 	}
 }
 
@@ -327,6 +376,22 @@ template<typename TEnc>
 void TMetalRHICommandContext<TEnc>::RHIEndTransitions(TArrayView<const FRHITransition*> Transitions)
 {
 	MTL_SCOPED_AUTORELEASE_POOL;
+
+	if constexpr (TEnc::bIsMetal4)
+	{
+		// An acquire's producer barrier needs an encoder to live on; a compute encoder can express it for any stages.
+		if (!bWithinRenderPass && !Encoder.HasOpenEncoder())
+		{
+			for (const FRHITransition* Transition : Transitions)
+			{
+				if (Transition->GetPrivateData<FMetalTransitionData>()->HasFirstUseOfDiscardedMemory())
+				{
+					BeginComputeEncoder();
+					break;
+				}
+			}
+		}
+	}
 
 	MTL::Stages UAVConsumerStages = 0;
 

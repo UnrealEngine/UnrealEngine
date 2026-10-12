@@ -856,9 +856,61 @@ void FMetal4CommandEncoder::CloseParkedRenderEncoder()
 	}
 }
 
+void FMetal4CommandEncoder::EmitConsumerBarrierForOpenEncoder(MTL::Stages AfterQueueStages, MTL::Stages BeforeStages)
+{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	if (IsCrossEncoderConsumerAxisSaturated())
+	{
+		BeforeStages = GetActiveEncoderConsumerStages();
+	}
+#endif
+	const MTL4::VisibilityOptions Visibility = MTL4::VisibilityOptionDevice;
+	if (IsRenderCommandEncoderActive())
+	{
+		const MTL::Stages FilteredBefore = BeforeStages & RenderEncoderValidStages;
+		if (FilteredBefore != 0 && ShouldEmitBatchedBarrier(EMetal4BatchedBarrierType::AfterQueue, AfterQueueStages, FilteredBefore, Visibility))
+		{
+			METAL_TRACE_BARRIER_QUEUE_STAGES(CommandBuffer, AfterQueueStages, FilteredBefore, Visibility);
+			RenderCommandEncoder->barrierAfterQueueStages(AfterQueueStages, FilteredBefore, Visibility);
+		}
+	}
+	else if (ComputeCommandEncoder)
+	{
+		const MTL::Stages FilteredBefore = FilterStagesForComputeEncoder(BeforeStages);
+		if (FilteredBefore != 0)
+		{
+			EmitBatchedComputeBarrier(EMetal4BatchedBarrierType::AfterQueue, AfterQueueStages, FilteredBefore, Visibility);
+		}
+	}
+}
+
+void FMetal4CommandEncoder::EmitQueueWideProducerBarrier(MTL::Stages BeforeQueueStages)
+{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	if (IsCrossEncoderProducerAxisSaturated())
+	{
+		BeforeQueueStages = RenderEncoderConsumerStages | ComputeEncoderValidStages;
+	}
+#endif
+	// The after-stages stay StageAll on either encoder kind: they must cover prior encoders' work of any kind.
+	const MTL4::VisibilityOptions Visibility = MTL4::VisibilityOptionDevice;
+	if (RenderCommandEncoder)
+	{
+		if (ShouldEmitBatchedBarrier(EMetal4BatchedBarrierType::AfterStages, MTL::StageAll, BeforeQueueStages, Visibility))
+		{
+			METAL_TRACE_BARRIER_STAGES(CommandBuffer, MTL::StageAll, BeforeQueueStages, Visibility);
+			RenderCommandEncoder->barrierAfterStages(MTL::StageAll, BeforeQueueStages, Visibility);
+		}
+	}
+	else if (ComputeCommandEncoder)
+	{
+		EmitBatchedComputeBarrier(EMetal4BatchedBarrierType::AfterStages, MTL::StageAll, BeforeQueueStages, Visibility);
+	}
+}
+
 void FMetal4CommandEncoder::EmitBeginTransitionProducerBarrier(MTL::Stages AfterStages, MTL::Stages BeforeQueueStages)
 {
-	// Only the producer's own encoder can host this; otherwise the End's consumer barrier is the only ordering.
+	// Needs an open encoder to host it; with none open, the End's barriers carry the ordering.
 	if (ComputeCommandEncoder)
 	{
 		const MTL::Stages ComputeAfter = FilterStagesForComputeEncoder(AfterStages);
@@ -1477,8 +1529,8 @@ void FMetal4CommandEncoder::EmitBlitWorkBarriers()
 	// can't subsume an identical-masked one needed after it.
 	InvalidateBatchedBarriers();
 
+	// No intra-encoder barrier: same-encoder consumers of a copy are ordered by their RHI transition, as on D3D12.
 	BarrierAfterStages(MTL::StageBlit, MTL::StageAll, MTL4::VisibilityOptionDevice);
-	SetIntraPassBarrier(MTL::StageBlit, MTL::StageDispatch | MTL::StageBlit, /*bResourceAlias=*/false);
 }
 
 void FMetal4CommandEncoder::FillBuffer(MTL::Buffer* Buffer, NS::Range Range, uint8 Value)
