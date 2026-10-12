@@ -246,23 +246,30 @@ bool FIKRigEditorToolkit::MatchesContext(const FTransactionContext& InContext, c
 	{
 		return true;
 	}
+
+	// controller edits call Modify() on the asset, so match transactions on the IK Rig asset too
+	const UIKRigDefinition* Asset = EditorController->AssetController ? EditorController->AssetController->GetAsset() : nullptr;
 	for (const TPair<UObject*, FTransactionObjectEvent>& ObjectTransactionPair : TransactionObjectContexts)
 	{
-		if (ObjectTransactionPair.Get<0>() == EditorController->AssetController)
+		const UObject* TransactedObject = ObjectTransactionPair.Get<0>();
+		if (TransactedObject == EditorController->AssetController || (Asset && TransactedObject == Asset))
 		{
 			return true;
 		}
-	}	
+	}
 	return false;
 }
 
 void FIKRigEditorToolkit::PostUndo(bool bSuccess)
 {
+	// must happen before reinitialization refreshes the details view (ie, undoing "Add Solver" removes the displayed solver)
+	EditorController->ShowAssetDetailsIfShowingStructs();
 	FScopedReinitializeIKRig Reinitialize(EditorController->AssetController);
 }
 
 void FIKRigEditorToolkit::PostRedo(bool bSuccess)
 {
+	EditorController->ShowAssetDetailsIfShowingStructs();
 	FScopedReinitializeIKRig Reinitialize(EditorController->AssetController);
 }
 

@@ -1270,6 +1270,25 @@ void FIKRigEditorController::ShowAssetDetails() const
 	DetailsView->SetObject(AssetController->GetAsset());
 }
 
+void FIKRigEditorController::ShowAssetDetailsIfShowingStructs() const
+{
+	if (!DetailsView.IsValid())
+	{
+		return;
+	}
+
+	// struct viewers locate their memory by solver index, which undo/redo can remove or shift onto a different solver,
+	// so any displayed struct may now be gone or point at the wrong solver (and struct type)
+	for (const TWeakObjectPtr<UObject>& SelectedObject : DetailsView->GetSelectedObjects())
+	{
+		if (Cast<UIKRigStructViewer>(SelectedObject.Get()))
+		{
+			ShowAssetDetails();
+			return;
+		}
+	}
+}
+
 void FIKRigEditorController::ShowDetailsForElements(const TArray<TSharedPtr<FIKRigTreeElement>>& InItems) const
 {
 	if (InItems.IsEmpty())

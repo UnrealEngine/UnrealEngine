@@ -57,19 +57,14 @@ struct FIKRigStructToView
 		UniqueName = NAME_None;
 	}
 	
+	// pure query, callers that require a valid struct are responsible for asserting it
 	bool IsValid() const
 	{
-		if (!ensure(MemoryProvider.IsSet()))
+		if (!MemoryProvider.IsSet() || MemoryProvider() == nullptr)
 		{
-			return false;
+			return false; // struct memory no longer available (ie, removed by undo/redo)
 		}
-		
-		uint8* Memory = MemoryProvider();
-		if (!ensureMsgf(Memory != nullptr, TEXT("Struct memory is no longer available for '%s'."), *UniqueName.ToString()))
-		{
-			return false;
-		}
-		
+
 		return Type && Owner.IsValid() && UniqueName != NAME_None;
 	}
 };
