@@ -148,6 +148,16 @@ namespace verse {
 		// Cached physics object handle for cleanup in OnUninitializingInternal
 		Chaos::FPhysicsObjectHandle CachedPhysicsObject = nullptr;
 
+		/** Gathers the replicated movement right before the net send, so it goes out in the same frame, and from the
+		  * same physics results, as actors' PreReplication gathers. This component's Tick is world-less and runs
+		  * after the send, so a gather there went out one server frame late.
+		  */
+		void OnPreTickFlush(float DeltaSeconds);
+		void UpdatePreTickFlushRegistration(const bool bShouldBeRegistered);
+
+		FDelegateHandle PreTickFlushHandle;
+		TWeakObjectPtr<UWorld> PreTickFlushWorld;
+
 		// ************************************** END NET PHYSICS IMPL **************************************
 
 	};

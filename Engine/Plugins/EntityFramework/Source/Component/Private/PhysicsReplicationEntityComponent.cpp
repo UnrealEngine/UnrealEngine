@@ -49,6 +49,15 @@
 FOnEntityPhysicsSimulationEvent GOnEntityPhysicsSimulationStarted;
 FOnEntityPhysicsSimulationEvent GOnEntityPhysicsSimulationStopped;
 
+namespace PhysicsReplicationEntityComponentCVars
+{
+	static int32 GatherPhysicsAtPreTickFlush = 1;
+	static FAutoConsoleVariableRef CVarGatherPhysicsAtPreTickFlush(
+		TEXT("np2.Verse.GatherPhysicsAtPreTickFlush"),
+		GatherPhysicsAtPreTickFlush,
+		TEXT("Server: gather physics_replication_component replicated movement in UWorld::OnPreTickFlush, right before the net send (1), instead of in its world-less Tick, which runs after the send so the state goes out one server frame late (0)."));
+}
+
 namespace verse
 {
 
@@ -141,12 +150,14 @@ namespace verse
 		}
 
 		SetTickableTickType(ETickableTickType::Never);
+		UpdatePreTickFlushRegistration(/*bShouldBeRegistered*/false);
 		Super::OnUninitializingInternal();
 	}
 
 	void physics_replication_component::OnRemovingFromSceneInternal()
 	{
 		SetTickableTickType(ETickableTickType::Never);
+		UpdatePreTickFlushRegistration(/*bShouldBeRegistered*/false);
 		Super::OnRemovingFromSceneInternal();
 	}
 
@@ -216,6 +227,7 @@ namespace verse
 		}
 
 		SetTickableTickType(ETickableTickType::Never);
+		UpdatePreTickFlushRegistration(/*bShouldBeRegistered*/false);
 
 		// Unregister from per-frame physics quantization
 		UpdatePhysicsReplicationQuantizationRegistration(this, /*bShouldBeRegistered*/false);
@@ -260,6 +272,7 @@ namespace verse
 					bPendingDisableTransformReplication = true;
 				}
 				SetTickableTickType(ETickableTickType::Always);
+				UpdatePreTickFlushRegistration(/*bShouldBeRegistered*/true);
 			}
 			else
 			{
@@ -272,6 +285,7 @@ namespace verse
 				}
 				bPendingDisableTransformReplication = false;
 				SetTickableTickType(ETickableTickType::Never);
+				UpdatePreTickFlushRegistration(/*bShouldBeRegistered*/false);
 			}
 		}
 #endif
@@ -294,12 +308,48 @@ namespace verse
 			bPendingDisableTransformReplication = false;
 		}
 
-		if (bSavedDynamic)
+		if (bSavedDynamic && PhysicsReplicationEntityComponentCVars::GatherPhysicsAtPreTickFlush == 0)
 		{
 			// Only call if we're dynamic and only on the server
 			GatherCurrentMovement();
 		}
 #endif
+	}
+
+	void physics_replication_component::OnPreTickFlush(float DeltaSeconds)
+	{
+#if WITH_SERVER_CODE
+		if (IsValid(this) == false || IsValid(Entity.Get()) == false || Entity->IsInitialized() == false)
+		{
+			return;
+		}
+
+		if (bSavedDynamic && PhysicsReplicationEntityComponentCVars::GatherPhysicsAtPreTickFlush != 0)
+		{
+			GatherCurrentMovement();
+		}
+#endif // WITH_SERVER_CODE
+	}
+
+	void physics_replication_component::UpdatePreTickFlushRegistration(const bool bShouldBeRegistered)
+	{
+		if (UWorld* RegisteredWorld = PreTickFlushWorld.Get())
+		{
+			RegisteredWorld->OnPreTickFlush().Remove(PreTickFlushHandle);
+		}
+		PreTickFlushHandle.Reset();
+		PreTickFlushWorld.Reset();
+
+		if (bShouldBeRegistered == false || IsValid(Entity.Get()) == false)
+		{
+			return;
+		}
+
+		if (UWorld* World = Entity->GetWorld())
+		{
+			PreTickFlushHandle = World->OnPreTickFlush().AddUObject(this, &physics_replication_component::OnPreTickFlush);
+			PreTickFlushWorld = World;
+		}
 	}
 
 	bool physics_replication_component::GetRigidBodyState(FRigidBodyState& OutState, FName BoneName)
