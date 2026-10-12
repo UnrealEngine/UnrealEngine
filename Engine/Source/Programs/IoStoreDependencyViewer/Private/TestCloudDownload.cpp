@@ -175,7 +175,7 @@ int32 RunZenCommand(const FString& ZenExePath, const FString& Command, FString& 
 	return ReturnCode;
 }
 
-void TestCloudDownload(const FString& DownloadPath)
+bool TestCloudDownload(const FString& DownloadPath)
 {
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "=== Testing Cloud Download ===");
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Download Path: %ls", *DownloadPath);
@@ -227,13 +227,13 @@ void TestCloudDownload(const FString& DownloadPath)
 	if (!FPaths::FileExists(ZenExePath))
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "zen.exe not found at: %ls", *ZenExePath);
-		return;
+		return false;
 	}
 
 	if (!FPaths::FileExists(OidcExePath))
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "OidcToken.exe not found at: %ls", *OidcExePath);
-		return;
+		return false;
 	}
 
 	// Ensure intermediate directory exists before creating temp file paths
@@ -260,7 +260,7 @@ void TestCloudDownload(const FString& DownloadPath)
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to query namespaces. Exit code: %d", NamespacesExitCode);
 		IFileManager::Get().Delete(*NamespacesResultPath);
-		return;
+		return false;
 	}
 
 	// Parse namespaces
@@ -269,7 +269,7 @@ void TestCloudDownload(const FString& DownloadPath)
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to read namespaces result file");
 		IFileManager::Get().Delete(*NamespacesResultPath);
-		return;
+		return false;
 	}
 
 	TSharedPtr<FJsonObject> NamespacesJsonObject;
@@ -302,7 +302,7 @@ void TestCloudDownload(const FString& DownloadPath)
 	if (Namespaces.Num() == 0)
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "No namespaces found");
-		return;
+		return false;
 	}
 
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Found %d namespaces", Namespaces.Num());
@@ -347,7 +347,7 @@ void TestCloudDownload(const FString& DownloadPath)
 	if (!FFileHelper::SaveStringToFile(QueryJsonString, *QueryPath))
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to write query file to: %ls (check permissions, disk space, or sandbox restrictions)", *QueryPath);
-		return;
+		return false;
 	}
 
 	// Run zen.exe to query builds
@@ -371,7 +371,7 @@ void TestCloudDownload(const FString& DownloadPath)
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to query builds. Exit code: %d", ExitCode);
 		IFileManager::Get().Delete(*TempResultPath);
-		return;
+		return false;
 	}
 
 	// Parse results
@@ -380,7 +380,7 @@ void TestCloudDownload(const FString& DownloadPath)
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to read build result file");
 		IFileManager::Get().Delete(*TempResultPath);
-		return;
+		return false;
 	}
 
 	TSharedPtr<FJsonObject> JsonObject;
@@ -390,7 +390,7 @@ void TestCloudDownload(const FString& DownloadPath)
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to parse JSON result");
 		IFileManager::Get().Delete(*TempResultPath);
-		return;
+		return false;
 	}
 
 	// Find latest build
@@ -442,7 +442,7 @@ void TestCloudDownload(const FString& DownloadPath)
 	if (LatestBuildId.IsEmpty())
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "No builds found");
-		return;
+		return false;
 	}
 
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Latest build: %ls (ID: %ls, Date: %ls)",
@@ -457,7 +457,7 @@ void TestCloudDownload(const FString& DownloadPath)
 		if (!IFileManager::Get().MakeDirectory(*DownloadPath, true))
 		{
 			UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to create download directory: %ls (check permissions, disk space, or path validity)", *DownloadPath);
-			return;
+			return false;
 		}
 	}
 
@@ -479,10 +479,11 @@ void TestCloudDownload(const FString& DownloadPath)
 	if (ExitCode != 0)
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "Download failed. Exit code: %d", ExitCode);
-		return;
+		return false;
 	}
 
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "=== Cloud Download Test Completed Successfully ===");
+	return true;
 }
 
 // Test function that exercises the SAME loading code path as SIoStoreDependencyViewer
@@ -591,7 +592,7 @@ bool TestLoadFromDirectory(const FString& DirectoryPath)
 	return TotalChunks > 0;
 }
 
-void TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, const FString& BuildId, const FString& DownloadPath)
+bool TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, const FString& BuildId, const FString& DownloadPath)
 {
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "=== Testing Cloud Download with Specific Build ===");
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Namespace: %ls", *Namespace);
@@ -658,12 +659,12 @@ void TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, 
 	if (!FPaths::FileExists(ZenExePath))
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "zen.exe not found at: %ls", *ZenExePath);
-		return;
+		return false;
 	}
 	if (!FPaths::FileExists(OidcExePath))
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "OidcToken.exe not found at: %ls", *OidcExePath);
-		return;
+		return false;
 	}
 
 	// Create download directory
@@ -672,7 +673,7 @@ void TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, 
 		if (!IFileManager::Get().MakeDirectory(*DownloadPath, true))
 		{
 			UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to create download directory: %ls (check permissions, disk space, or path validity)", *DownloadPath);
-			return;
+			return false;
 		}
 	}
 
@@ -704,7 +705,7 @@ void TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, 
 	if (ExitCode != 0)
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "Download failed. Exit code: %d", ExitCode);
-		return;
+		return false;
 	}
 
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Download completed successfully!");
@@ -728,7 +729,7 @@ void TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, 
 	if (TocFiles.Num() == 0)
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "No .utoc or .uondemandtoc files found in download directory: %ls", *DownloadPath);
-		return;
+		return false;
 	}
 
 	// Get the directory of the first TOC file found
@@ -741,10 +742,11 @@ void TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, 
 	if (!TestLoadFromDirectory(ActualDir))
 	{
 		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to load containers from downloaded directory");
-		return;
+		return false;
 	}
 
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "=== Test Completed Successfully ===");
+	return true;
 }
 
 bool TestTocToCSVFromCommandLine()

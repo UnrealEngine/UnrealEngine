@@ -12,10 +12,12 @@ DECLARE_LOG_CATEGORY_EXTERN(LogIoStoreDependencyViewer, Log, All);
 bool TestOnDemandTocLoading(const FString& DirectoryPath);
 
 // Test function for verifying cloud download
-void TestCloudDownload(const FString& DownloadPath);
+/** @return false if any step failed: tooling missing, query/download failed, or nothing downloaded. */
+bool TestCloudDownload(const FString& DownloadPath);
 
 // Test function for downloading specific build from cloud
-void TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, const FString& BuildId, const FString& DownloadPath);
+/** @return false if any step failed: tooling missing, download failed, or the result had no containers. */
+bool TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, const FString& BuildId, const FString& DownloadPath);
 
 // Test function for exporting TOC assets to CSV
 /** @return false if a required argument is missing, the download produced no TOCs, or the CSV could not be written. */

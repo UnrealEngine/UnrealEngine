@@ -296,16 +296,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 			DownloadPath = FPaths::Combine(DownloadPath, TEXT("IoStoreDependencyViewer"), TEXT("TestDownload"));
 		}
 
-		if (bDownloadPathValid)
-		{
-			TestCloudDownload(DownloadPath);
-			// Note: Test function logs results; assume success if it returns without crashing
-			ExitCode = 0;
-		}
-		else
-		{
-			ExitCode = 1;
-		}
+		ExitCode = (bDownloadPathValid && TestCloudDownload(DownloadPath)) ? 0 : 1;
 		bRunGuiMode = false;
 	}
 	// Check for full cloud download test mode with specific parameters
@@ -337,10 +328,9 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 			// -DownloadPath names the PARENT. TestCloudDownloadSpecific runs the download with
 			// --clean, so handing it the caller's directory would erase it -- the example above
 			// says Z:/Builds, and that would take all of Z:/Builds with it.
-			TestCloudDownloadSpecific(Namespace, Bucket, BuildId,
+			const bool bDownloaded = TestCloudDownloadSpecific(Namespace, Bucket, BuildId,
 				FPaths::Combine(DownloadPath, TEXT("IoStoreDependencyViewer"), TEXT("TestDownload")));
-			// Note: Test function logs results; assume success if it returns without crashing
-			ExitCode = 0;
+			ExitCode = bDownloaded ? 0 : 1;
 		}
 		bRunGuiMode = false;
 	}
