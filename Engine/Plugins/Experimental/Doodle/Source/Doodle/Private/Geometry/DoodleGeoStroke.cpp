@@ -453,16 +453,15 @@ void AddJoinFillGeometry(const FGeometryBuilder& InBuilder, const Geometry::FCir
 	const double FirstEndAngle = bLeavingFirst ? LeavingRightAngle : ArrivingLeftAngle;
 	const FJoinCorner& FirstEnd = bLeavingFirst ? InCorners.LeavingRight : InCorners.ArrivingLeft;
 
-	FJoinArc UncoveredArcs[2];
-	int32 UncoveredArcCount = 0;
+	TArray<FJoinArc, TInlineAllocator<2>> UncoveredArcs;
 
 	auto AddUncoveredArc =
-		[&UncoveredArcs, &UncoveredArcCount](const FJoinCorner& InStart, double InStartAngle, const FJoinCorner& InEnd, double InEndAngle)
+		[&UncoveredArcs](const FJoinCorner& InStart, double InStartAngle, const FJoinCorner& InEnd, double InEndAngle)
 		{
 			constexpr double StraightTolerance = 1e-4;
 			if (InEndAngle - InStartAngle > StraightTolerance)
 			{
-				UncoveredArcs[UncoveredArcCount++] = FJoinArc{ .Start = &InStart, .End = &InEnd, .Sweep = InEndAngle - InStartAngle };
+				UncoveredArcs.Add(FJoinArc{ .Start = &InStart, .End = &InEnd, .Sweep = InEndAngle - InStartAngle });
 			}
 		};
 
@@ -480,7 +479,7 @@ void AddJoinFillGeometry(const FGeometryBuilder& InBuilder, const Geometry::FCir
 		AddUncoveredArc(InCorners.LeavingLeft, LeavingLeftAngle - UE_DOUBLE_TWO_PI, FirstEnd, FirstEndAngle);
 	}
 
-	if (UncoveredArcCount == 0)
+	if (UncoveredArcs.IsEmpty())
 	{
 		return;
 	}
@@ -499,7 +498,7 @@ void AddJoinFillGeometry(const FGeometryBuilder& InBuilder, const Geometry::FCir
 		};
 
 	InOutScratch.Vertices.Reset();
-	for (int32 ArcIndex = 0; ArcIndex < UncoveredArcCount; ++ArcIndex)
+	for (int32 ArcIndex = 0; ArcIndex < UncoveredArcs.Num(); ++ArcIndex)
 	{
 		const FJoinArc& Arc = UncoveredArcs[ArcIndex];
 		InOutScratch.Vertices.Add(Arc.Start->Vertex);
@@ -507,7 +506,7 @@ void AddJoinFillGeometry(const FGeometryBuilder& InBuilder, const Geometry::FCir
 		InOutScratch.Vertices.Add(Arc.End->Vertex);
 
 		// Switching chords passes through their crossing
-		const FJoinArc& NextArc = UncoveredArcs[ArcIndex + 1 < UncoveredArcCount ? ArcIndex + 1 : 0];
+		const FJoinArc& NextArc = UncoveredArcs[ArcIndex + 1 < UncoveredArcs.Num() ? ArcIndex + 1 : 0];
 		if (Arc.End->bOnLeavingChord != NextArc.Start->bOnLeavingChord)
 		{
 			const FVector2d ChordCrossing = GetChordCrossing(InDisk
