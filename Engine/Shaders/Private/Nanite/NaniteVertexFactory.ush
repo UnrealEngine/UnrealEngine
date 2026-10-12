@@ -458,23 +458,19 @@ void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData Primiti
 }
 
 template<uint N>
-void FetchTransformedNaniteVerts(
+void DeformAndTransformNaniteVerts(
 	FNaniteView NaniteView,
 	FPrimitiveSceneData PrimitiveData,
 	FInstanceSceneData InstanceData,
 	FInstanceViewData InstanceViewData,
 	FNaniteVertTransforms Transforms,
 	FCluster Cluster,
-	FVisibleCluster VisibleCluster,
-	uint3 VertIndexes,
+	FNaniteLocalVertex LocalVerts[N],
 	FReconstructedVoxelData VoxelData,
 	bool bEvaluateWPO,
 	inout FNaniteTransformedVert OutVerts[N]
 	)
 {
-	FNaniteLocalVertex LocalVerts[N];
-	FetchLocalNaniteVerts<N>(PrimitiveData, InstanceData, InstanceViewData, Cluster, VisibleCluster, VertIndexes, NANITE_NUM_TEXCOORDS_TO_DECODE, LocalVerts);
-
 	FNanitePostDeformVertex DeformedVerts[N];
 
 	BRANCH
@@ -498,6 +494,27 @@ void FetchTransformedNaniteVerts(
 	}
 
 	TransformNaniteVerts<N>(NaniteView, PrimitiveData, InstanceData, Transforms, bEvaluateWPO, DeformedVerts, OutVerts);
+}
+
+template<uint N>
+void FetchTransformedNaniteVerts(
+	FNaniteView NaniteView,
+	FPrimitiveSceneData PrimitiveData,
+	FInstanceSceneData InstanceData,
+	FInstanceViewData InstanceViewData,
+	FNaniteVertTransforms Transforms,
+	FCluster Cluster,
+	FVisibleCluster VisibleCluster,
+	uint3 VertIndexes,
+	FReconstructedVoxelData VoxelData,
+	bool bEvaluateWPO,
+	inout FNaniteTransformedVert OutVerts[N]
+	)
+{
+	FNaniteLocalVertex LocalVerts[N];
+	FetchLocalNaniteVerts<N>(PrimitiveData, InstanceData, InstanceViewData, Cluster, VisibleCluster, VertIndexes, NANITE_NUM_TEXCOORDS_TO_DECODE, LocalVerts);
+
+	DeformAndTransformNaniteVerts<N>(NaniteView, PrimitiveData, InstanceData, InstanceViewData, Transforms, Cluster, LocalVerts, VoxelData, bEvaluateWPO, OutVerts);
 }
 
 FNaniteTransformedVert TransformNaniteVertex(FPrimitiveSceneData PrimitiveData, FInstanceSceneData InstanceData, FNaniteVertTransforms Transforms, FNanitePostDeformVertex InVert, bool bEvaluateWPO)
@@ -1300,16 +1317,23 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 	uint PageIndex;
 	uint ClusterIndex;
 	uint TriIndex;
+	bool bUseTLASPartTransform = false;
 
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
 	if (UsingCLAS)
 	{
+		// We don't have a way to identify the AssemblyTransformIndex the TLAS instance corresponds to in this mode,
+		// so instead have special logic to handle transforms for assemblies below
 		AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
+		// This also applies to the base instance of the assembly not just part instances, because we can't tell which is which here either.
+		bUseTLASPartTransform = PrimitiveData.NaniteAssemblyTransformCount > 0;
 
 		PageIndex = HitClusterID & NANITE_MAX_GPU_PAGES_MASK;
 		ClusterIndex = (HitClusterID >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
 		TriIndex = HitPrimitiveIndex;
 	}
 	else
+#endif // PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
 	{
 		const uint FirstTriangle = HitGroupSystemRootConstants.FirstPrimitive;
 	#if NANITE_ASSEMBLY_DATA
@@ -1338,9 +1362,44 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 	const FNaniteVertTransforms Transforms = CalculateNaniteVertexTransforms(InstanceData, InstanceDynamicData, NaniteView);
 	const bool bEvaluateWPO = false;
 
+	const FInstanceViewData InstanceViewData = GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId);
+
+	FNaniteLocalVertex LocalVerts[3];
+
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+	BRANCH
+	if (bUseTLASPartTransform)
+	{
+		// The TLAS instance of a part is placed with PartToLocal * LocalToTLASWorld, so PartToLocal is recovered from the TLAS transform.
+		// This applies to the base instance too, where it yields identity (within float precision).
+		// CLAS geometry is not skinned, so skinning is disabled to keep the shaded surface on the intersected one.
+		const FDFVector3 TLASPreViewTranslation = MakeDFVector3(View.TLASPreViewTranslationHigh, View.TLASPreViewTranslationLow);
+		const float4x4 TLASWorldToLocal = DFFastToTranslatedWorld(InstanceData.WorldToLocal, TLASPreViewTranslation);
+		const float4x4 PartToTLASWorld = Make4x4Matrix(ObjectToWorld4x3());
+		const float4x4 PartToLocal = mul(PartToTLASWorld, TLASWorldToLocal);
+
+		// TODO: Need a way to tell the base instance apart from part instances to be able to do something like !IsAssemblyPartCluster(VisibleCluster) here
+		// Only necessary once we apply skinning to vertices when building the base mesh CLAS/BLAS
+		const bool bEnableSkinning = false;
+
+		FetchClusterNaniteVerts<3>(Cluster, TriIndices, NANITE_NUM_TEXCOORDS_TO_DECODE, bEnableSkinning, LocalVerts);
+
+		UNROLL
+		for (uint i = 0; i < 3; ++i)
+		{
+			// The TLAS only holds the current part transform
+			TransformNaniteAssemblyVertex(PartToLocal, PartToLocal, LocalVerts[i]);
+		}
+	}
+	else
+#endif // PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+	{
+		FetchLocalNaniteVerts<3>(PrimitiveData, InstanceData, InstanceViewData, Cluster, VisibleCluster, TriIndices, NANITE_NUM_TEXCOORDS_TO_DECODE, LocalVerts);
+	}
+
 	// VOXELTODO: No voxel support for RT
 	FNaniteTransformedVert Verts[3];
-	FetchTransformedNaniteVerts<3>(NaniteView, PrimitiveData, InstanceData, GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId), Transforms, Cluster, VisibleCluster, TriIndices, (FReconstructedVoxelData)0, bEvaluateWPO, Verts);
+	DeformAndTransformNaniteVerts<3>(NaniteView, PrimitiveData, InstanceData, InstanceViewData, Transforms, Cluster, LocalVerts, (FReconstructedVoxelData)0, bEvaluateWPO, Verts);
 
 	const float2 HitBarycentrics = HitAttributes.GetBarycentrics();
 

@@ -37,15 +37,13 @@ void TransformNaniteAssemblyVertex(float4x4 AssemblyTransform, float4x4 PrevAsse
 	Vert.RawAttributeData.TangentXAndSign.xyz = mul(Vert.RawAttributeData.TangentXAndSign.xyz, NormalTransform);
 }
 
+// Decodes vertices in the space they are stored in the cluster
 template<uint N>
-void FetchLocalNaniteVerts(
-	FPrimitiveSceneData PrimitiveData,
-	FInstanceSceneData InstanceData,
-	FInstanceViewData InstanceViewData,
+void FetchClusterNaniteVerts(
 	FCluster Cluster,
-	FVisibleCluster VisibleCluster,
 	uint3 VertIndexes,
 	uint CompileTimeMaxTexCoords,
+	bool bEnableSkinning,
 	inout FNaniteLocalVertex OutVerts[N])
 {
 	float3 Positions[N];
@@ -65,11 +63,27 @@ void FetchLocalNaniteVerts(
 		OutVerts[i].Position			= Positions[i];
 		OutVerts[i].PrevPosition		= Positions[i];
 		OutVerts[i].RawAttributeData	= RawAttributeData[i];
-
-		// HACK: disable skinning on assembly parts until we get their own local skeleton/bones hooked up
-		// TODO: Nanite-Assemblies: Remove when part bones are accessible
-		OutVerts[i].bEnableSkinning = !IsAssemblyPartCluster(VisibleCluster);
+		OutVerts[i].bEnableSkinning		= bEnableSkinning;
 	}
+}
+
+// Decodes vertices into local-space
+template<uint N>
+void FetchLocalNaniteVerts(
+	FPrimitiveSceneData PrimitiveData,
+	FInstanceSceneData InstanceData,
+	FInstanceViewData InstanceViewData,
+	FCluster Cluster,
+	FVisibleCluster VisibleCluster,
+	uint3 VertIndexes,
+	uint CompileTimeMaxTexCoords,
+	inout FNaniteLocalVertex OutVerts[N])
+{
+	// HACK: disable skinning on assembly parts until we get their own local skeleton/bones hooked up
+	// TODO: Nanite-Assemblies: Remove when part bones are accessible
+	const bool bEnableSkinning = !IsAssemblyPartCluster(VisibleCluster);
+
+	FetchClusterNaniteVerts<N>(Cluster, VertIndexes, CompileTimeMaxTexCoords, bEnableSkinning, OutVerts);
 
 	if (IsAssemblyPartCluster(VisibleCluster))
 	{

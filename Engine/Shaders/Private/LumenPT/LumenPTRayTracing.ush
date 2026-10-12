@@ -91,6 +91,10 @@ FHitObjectRayResult TraceHitObject(RaytracingAccelerationStructure TLAS, FRayDes
 		if (UsingCLAS)
 		{
 			ClusterID = HitObject.GetClusterID();
+
+			// #LUMEN_PT_TODO: handle assembly part transform, since InstanceData.WorldToLocal below doesn't include it:
+			// - needs the hit's ObjectToWorld (dxr::HitObject, SM 6.10) to match NaniteVertexFactory.ush
+			// - or bind the instance buffer used to build the TLAS here and index using HitObject.GetInstanceIndex()
 		}
 		#endif
 
