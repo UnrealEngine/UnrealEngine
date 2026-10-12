@@ -436,6 +436,13 @@ namespace Audio
 		SourceManager->SetBusSendInfo(SourceId, InBusSendType, AudioBusId, BusSendLevel, InBusName, InFilter);
 	}
 
+	void FMixerSourceVoice::ClearAudioBusSendInfo(EBusSendType InBusSendType, uint32 AudioBusId)
+	{
+		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
+
+		SourceManager->ClearBusSendInfo(SourceId, InBusSendType, AudioBusId);
+	}
+
 	bool FMixerSourceVoice::IsRenderingToSubmixes() const
 	{
 		return bEnableBaseSubmix || bEnableSubmixSends || bHasAttenuationSubmixSends;

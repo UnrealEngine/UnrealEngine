@@ -152,7 +152,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, bIsAttenuationSettingsOverridden(false)
 	, UserIndex(0)
 	, FadeOut(EFadeOut::None)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	, bHasNewBusSends(false)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, bIsOccluded(false)
 	, bAsyncOcclusionPending(false)
 	, PlaybackTime(0.0f)
@@ -202,11 +204,13 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FActiveSound::FActiveSound(const FActiveSound&) = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FActiveSound::~FActiveSound()
 {
 	ensureMsgf(WaveInstances.Num() == 0, TEXT("Destroyed an active sound that had active wave instances."));
 	check(CanDelete());
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FActiveSound* FActiveSound::CreateVirtualCopy(const FActiveSound& InActiveSoundToCopy, FAudioDevice& InAudioDevice)
 {
@@ -326,11 +330,13 @@ void FActiveSound::AddReferencedObjects(FReferenceCollector& Collector)
 		}
 	}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	for (TTuple<EBusSendType, FSoundSourceBusSendInfo>& BusSendTuple : NewBusSends)
 	{
 		Collector.AddReferencedObject(BusSendTuple.Value.AudioBus);
 		Collector.AddReferencedObject(BusSendTuple.Value.SoundSourceBus);
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	for (TArray<FSoundSourceBusSendInfo>& SendArray : BusSendsOverride)
 	{
@@ -606,33 +612,41 @@ void FActiveSound::SetSubmixSend(const FSoundSubmixSendInfo& SubmixSendInfo)
 	SoundSubmixSendsOverride.Add(SubmixSendInfo);
 }
 
+namespace ActiveSoundPrivate
+{
+	static void SetWaveInstancesHaveRemovedBusSends(const TMap<UPTRINT, FWaveInstance*>& WaveInstances)
+	{
+		for (const TPair<UPTRINT, FWaveInstance*>& Pair : WaveInstances)
+		{
+			if (FWaveInstance* WaveInstance = Pair.Value)
+			{
+				WaveInstance->SetHasRemovedBusSends(true);
+			}
+		}
+	}
+}
+
 void FActiveSound::SetSourceBusSend(EBusSendType BusSendType, const FSoundSourceBusSendInfo& SendInfo)
 {
 	// Override send level if the source bus send is already included in active sound
 	for (FSoundSourceBusSendInfo& Info : BusSendsOverride[(int32)BusSendType])
 	{
-		if ((SendInfo.SoundSourceBus && Info.SoundSourceBus == SendInfo.SoundSourceBus) ||
-			(SendInfo.AudioBus && Info.AudioBus == SendInfo.AudioBus))
+		if (SendInfo.TargetsSameBusAsset(Info))
 		{
 			Info.SendLevel = SendInfo.SendLevel;
 			Info.bEnableLPFCutoff = SendInfo.bEnableLPFCutoff;
 			Info.LPFCutoff = SendInfo.LPFCutoff;
 			Info.bEnableHPFCutoff = SendInfo.bEnableHPFCutoff;
 			Info.HPFCutoff = SendInfo.HPFCutoff;
-
-			bHasNewBusSends = true;
-			NewBusSends.Add(TTuple<EBusSendType, FSoundSourceBusSendInfo>(BusSendType, SendInfo));
 			return;
 		}
 	}
 
 	// Otherwise, add it to the source bus send overrides
 	BusSendsOverride[(int32)BusSendType].Add(SendInfo);
-
-	bHasNewBusSends = true;
-	NewBusSends.Add(TTuple<EBusSendType, FSoundSourceBusSendInfo>(BusSendType,SendInfo));
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool FActiveSound::HasNewBusSends() const
 {
 	return bHasNewBusSends;
@@ -647,6 +661,28 @@ void FActiveSound::ResetNewBusSends()
 {
 	NewBusSends.Empty();
 	bHasNewBusSends = false;
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void FActiveSound::RemoveSourceBusSend(EBusSendType BusSendType, const FSoundSourceBusSendInfo& SendInfo)
+{
+	const int32 NumRemoved = BusSendsOverride[(int32)BusSendType].RemoveAll([&SendInfo](const FSoundSourceBusSendInfo& Existing)
+	{
+		return SendInfo.TargetsSameBusAsset(Existing);
+	});
+
+	if (NumRemoved > 0)
+	{
+		ActiveSoundPrivate::SetWaveInstancesHaveRemovedBusSends(WaveInstances);
+	}
+}
+
+bool FActiveSound::HasSourceBusSendOverride(EBusSendType BusSendType, const FSoundSourceBusSendInfo& SendInfo) const
+{
+	return BusSendsOverride[(int32)BusSendType].ContainsByPredicate([&SendInfo](const FSoundSourceBusSendInfo& Existing)
+	{
+		return SendInfo.TargetsSameBusAsset(Existing);
+	});
 }
 
 void FActiveSound::SetNewModulationRouting(const FSoundModulationDefaultRoutingSettings& NewRouting)

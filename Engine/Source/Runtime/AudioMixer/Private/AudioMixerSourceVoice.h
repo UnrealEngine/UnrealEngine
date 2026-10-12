@@ -143,6 +143,9 @@ namespace Audio
 		// Set the source bus send levels
 		void SetAudioBusSendInfo(EBusSendType InBusSendType, uint32 AudioBusId, float BusSendLevel, const FString& InBusName, const FSendFilterSettings& InFilter = FSendFilterSettings{});
 
+		// Stop sending audio to the given bus
+		void ClearAudioBusSendInfo(EBusSendType InBusSendType, uint32 AudioBusId);
+
 	private:
 
 		friend class FMixerSourceManager;

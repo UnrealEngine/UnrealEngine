@@ -121,6 +121,13 @@ struct FSoundSourceBusSendInfo
 #endif // WITH_EDITORONLY_DATA
 
 	ENGINE_API void PostSerialize(const FArchive& Ar);
+
+	/** Returns true if both sends name the same Source Bus asset or the same Audio Bus asset; FActiveSound uses this to merge, find and remove overrides.
+	 *  Does not resolve a Source Bus to its Audio Bus, so it is not render bus equality. */
+	bool TargetsSameBusAsset(const FSoundSourceBusSendInfo& Other) const
+	{
+		return (SoundSourceBus && SoundSourceBus == Other.SoundSourceBus) || (AudioBus && AudioBus == Other.AudioBus);
+	}
 };
 
 template<>

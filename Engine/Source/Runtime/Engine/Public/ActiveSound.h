@@ -590,6 +590,7 @@ public:
 
 	bool bShouldSourceBufferListenerZeroBuffer = false;
 	// Whether or not there are Source Bus Sends that have not been sent to the render thread
+	UE_DEPRECATED(6.0, "No longer used. Each mixer source picks up bus send changes from its FWaveInstance.")
 	bool bHasNewBusSends;
 
 	/** whether we were occluded the last time we checked */
@@ -691,6 +692,7 @@ public:
 	TArray<uint8> SoundNodeData;
 
 	// Bus send(s) that have not yet been sent to the render thread
+	UE_DEPRECATED(6.0, "Bus sends are resolved on the wave instance instead.")
 	TArray<TTuple<EBusSendType, FSoundSourceBusSendInfo>> NewBusSends;
 
 	FSoundModulationDefaultRoutingSettings ModulationRouting;
@@ -758,15 +760,18 @@ public:
 	 * Checks whether there are Source Bus Sends that have not yet been updated
 	 * @return true when there are new Source Bus Sends, false otherwise
 	 */
+	UE_DEPRECATED(6.0, "Changes are resolved on each FWaveInstance instead.")
 	ENGINE_API bool HasNewBusSends() const;
 
 	/** Lets the audio thread know if additional Source Bus Send information has been added 
 	*
 	*  @return the array of Sound Bus Sends that have not yet been added to the render thread
 	*/
+	UE_DEPRECATED(6.0, "No longer used; each mixer source picks up bus send changes from its FWaveInstance.")
 	ENGINE_API TArray< TTuple<EBusSendType, FSoundSourceBusSendInfo> > const & GetNewBusSends() const;
 
 	/** Resets internal data of new Source Bus Sends */
+	UE_DEPRECATED(6.0, "No longer used; each mixer source picks up bus send changes from its FWaveInstance.")
 	ENGINE_API void ResetNewBusSends();
 
 	/* Gives new Modulation Routing settings to the ActiveSound. This overwrites all previous Modulation Routing settings. */
@@ -821,6 +826,14 @@ public:
 
 	/** Sets the amount of audio from this active sound to send to the source bus. */
 	ENGINE_API void SetSourceBusSend(EBusSendType BusSendType, const FSoundSourceBusSendInfo& SourceBusSendInfo);
+
+	/** Removes Source Bus Sends previously added via SetSourceBusSend. Matching uses FSoundSourceBusSendInfo::TargetsSameBusAsset, so an override
+	 *  that targets multiple buses (source bus and audio bus) is removed whole. Sends authored on the sound asset (not overrides) are unaffected and resume if they were overridden.
+	 *  Playing sources stop sending on their next update. */
+	ENGINE_API void RemoveSourceBusSend(EBusSendType BusSendType, const FSoundSourceBusSendInfo& SourceBusSendInfo);
+
+	/** Returns true if a Source Bus Send to the same bus was added via SetSourceBusSend. Does not consider sends authored on the sound asset. */
+	ENGINE_API bool HasSourceBusSendOverride(EBusSendType BusSendType, const FSoundSourceBusSendInfo& SourceBusSendInfo) const;
 
 	/** Updates the active sound's attenuation settings to the input parse params using the given listener */
 	ENGINE_API void UpdateAttenuation(float DeltaTime, FSoundParseParameters& ParseParams, int32 ListenerIndex, const FSoundAttenuationSettings* SettingsAttenuationNode = nullptr);

@@ -309,6 +309,7 @@ namespace Audio
 		void ClearSubmixSendInfo(const int32 SourceId, const FMixerSourceSubmixSend& SubmixSend);
 
 		void SetBusSendInfo(const int32 SourceId, EBusSendType InAudioBusSendType, uint32 AudiobusId, float BusSendLevel, const FString& InBusName, const FSendFilterSettings& InFilter = FSendFilterSettings{});
+		void ClearBusSendInfo(const int32 SourceId, EBusSendType InAudioBusSendType, uint32 AudioBusId);
 
 		void UpdateDeviceChannelCount(const int32 InNumOutputChannels);
 
@@ -688,6 +689,9 @@ namespace Audio
 		void LogCallstack(uint32 InThreadId);
 
 		TSharedRef<FMixerAudioBus> FindOrAddAudioBus(const FAudioBusKey BusKey, const int32 InNumChannels, const bool bIsAutomatic, bool* bOutAlreadyExisted = nullptr);
+
+		// Render thread. Removes the source's send from the bus, and the bus itself if it was automatic and is now unused.
+		void RemoveSourceFromAudioBus(const int32 SourceId, EBusSendType BusSendType, uint32 AudioBusId);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);

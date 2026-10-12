@@ -7,6 +7,8 @@
 #include "AudioMixerSourceManager.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 
+struct FSoundSourceBusSendInfo;
+
 namespace Audio
 {
 	class FMixerDevice;
@@ -64,8 +66,15 @@ namespace Audio
 
 	private:
 
-		/** Initializes the bus sends. */
-		void SetupBusData(TArray<FInitAudioBusSend>* OutAudioBusSends = nullptr, bool bEnableBusSends = true);
+		/** Initializes the bus sends. 
+		InBusSends is an array of EBusSendType::Count send lists; if null, uses the wave instance's. */
+		void SetupBusData(TArray<FInitAudioBusSend>* OutAudioBusSends = nullptr, bool bEnableBusSends = true, const TArray<FSoundSourceBusSendInfo>* InBusSends = nullptr);
+
+		/* Reconciles entries from the sound's current sends. */
+		void SyncBusSendsWithActiveSound();
+
+		/** Clears bus sends marked as pending remove. */
+		void ClearRemovedBusSends();
 
 		/** Frees any resources for this sound source. */
 		void FreeResources();
@@ -171,9 +180,13 @@ namespace Audio
 			FRuntimeFloatCurve CustomSendLevelCurve;
 			bool bIsInit = true;
 			FSendFilterSettings Filter;
-			// Set when filter params change via the bHasNewBusSends path so the dynamic
+			// Set when SetupBusData sees filter params change so the dynamic
 			// tick loop re-sends the update even if send level didn't change.
 			bool bFilterStateChanged = false;
+			// Set when the Manual level changed or the send was added
+			bool bForceUpdate = false;
+			// Removal tracking
+			bool bPendingRemoval = false;
 		};
 
 		// Mapping of channel map types to channel maps. Determined by what submixes this source sends its audio to.

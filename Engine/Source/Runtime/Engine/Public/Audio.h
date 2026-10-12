@@ -283,6 +283,9 @@ private:
 	/** Whether there's a pending modulation routing update (from the owning active sound). */
 	uint32 bHasModulationRoutingUpdate:1;
 
+	/** Whether the owning active sound has pending removed bus sends. */
+	uint32 bHasRemovedBusSends:1;
+
 public:
 	/** Whether or not to enable the low pass filter */
 	uint32 bEnableLowPassFilter:1;
@@ -525,6 +528,12 @@ public:
 
 	/** Whether the wave instance's modulation routing should be updated on next update. */
 	bool HasModulationRoutingUpdate() const { return bHasModulationRoutingUpdate; }
+
+	/** Set whether the wave instance's source should clear removed bus sends on next update. */
+	void SetHasRemovedBusSends(const bool bInHasRemovedBusSends) { bHasRemovedBusSends = bInHasRemovedBusSends; }
+
+	/** Whether the wave instance's source should clear removed bus sends on next update. */
+	bool HasRemovedBusSends() const { return bHasRemovedBusSends; }
 
 	ENGINE_API float GetEffectiveModulationValue(const EModulationDestination InDestination) const;
 

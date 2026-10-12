@@ -1041,20 +1041,7 @@ namespace Audio
 			for (uint32 AudioBusId : SourceInfo.AudioBusSends[AudioBusSendType])
 			{
 				// we should have a bus registration entry still since the send hasn't been cleaned up yet
-				TSharedPtr<FMixerAudioBus> AudioBusPtr = AudioBuses.FindRef(AudioBusId);
-				if (AudioBusPtr.IsValid())
-				{
-					if (AudioBusPtr->RemoveSend((EBusSendType)AudioBusSendType, SourceId))
-					{
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-						TraceAudioBusStopMessage(MixerDevice->DeviceID, AudioBusId);
-						StopAutoAudioBusEnvelopeFollower(AudioBusId, *AudioBusPtr);
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
-
-						ensure(AudioBusPtr->IsAutomatic());
-						AudioBuses.Remove(AudioBusId);
-					}
-				}
+				RemoveSourceFromAudioBus(SourceId, (EBusSendType)AudioBusSendType, AudioBusId);
 			}
 
 			SourceInfo.AudioBusSends[AudioBusSendType].Reset();
@@ -2503,6 +2490,36 @@ namespace Audio
 				SourceInfo.AudioBusSends[(int32)InAudioBusSendType].Add(AudioBusId);
 			}
 		}, AUDIO_MIXER_THREAD_COMMAND_STRING("SetBusSendInfo()"));
+	}
+
+	void FMixerSourceManager::ClearBusSendInfo(const int32 SourceId, EBusSendType InAudioBusSendType, uint32 AudioBusId)
+	{
+		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
+		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
+		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
+
+		AudioMixerThreadCommand([this, SourceId, InAudioBusSendType, AudioBusId]()
+		{
+			if (SourceInfos[SourceId].AudioBusSends[(int32)InAudioBusSendType].RemoveSwap(AudioBusId, EAllowShrinking::No) > 0)
+			{
+				RemoveSourceFromAudioBus(SourceId, InAudioBusSendType, AudioBusId);
+			}
+		}, AUDIO_MIXER_THREAD_COMMAND_STRING("ClearBusSendInfo()"));
+	}
+
+	void FMixerSourceManager::RemoveSourceFromAudioBus(const int32 SourceId, EBusSendType BusSendType, uint32 AudioBusId)
+	{
+		TSharedPtr<FMixerAudioBus> AudioBusPtr = AudioBuses.FindRef(AudioBusId);
+		if (AudioBusPtr.IsValid() && AudioBusPtr->RemoveSend(BusSendType, SourceId))
+		{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			TraceAudioBusStopMessage(MixerDevice->DeviceID, AudioBusId);
+			StopAutoAudioBusEnvelopeFollower(AudioBusId, *AudioBusPtr);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
+			ensure(AudioBusPtr->IsAutomatic());
+			AudioBuses.Remove(AudioBusId);
+		}
 	}
 
 	void FMixerSourceManager::SetListenerTransforms(const TArray<FTransform>& InListenerTransforms)
