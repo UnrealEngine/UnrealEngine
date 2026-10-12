@@ -35,7 +35,8 @@ namespace UnrealBuildTool.Rules
 					"ContentBrowser",
 					"SourceControl",
 					"GameplayTags",
-                }
+					"EngineAssetDefinitions",
+				}
             );
 
  			PrivateIncludePathModuleNames.AddRange([

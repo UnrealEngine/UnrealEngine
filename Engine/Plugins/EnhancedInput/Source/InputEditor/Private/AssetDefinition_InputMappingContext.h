@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "AssetDefinitionDefault.h"
+#include "AssetDefinition_DataAsset.h"
 #include "InputMappingContext.h"
 #include "AssetDefinition_InputMappingContext.generated.h"
 
 UCLASS()
-class UAssetDefinition_InputMappingContext : public UAssetDefinitionDefault
+class UAssetDefinition_InputMappingContext : public UAssetDefinition_DataAsset
 {
 	GENERATED_BODY()
 public:
