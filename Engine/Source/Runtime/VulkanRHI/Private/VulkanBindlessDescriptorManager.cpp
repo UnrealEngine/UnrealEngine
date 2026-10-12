@@ -5,6 +5,7 @@
 #include "VulkanContext.h"
 #include "VulkanDevice.h"
 #include "RHICore.h"
+#include "RHIStrings.h"
 
 int32 GVulkanBindlessMaxSamplerDescriptorCount = 2048;
 static FAutoConsoleVariableRef CVarVulkanBindlessMaxSamplerDescriptorCount(
@@ -100,6 +101,12 @@ static constexpr VkDescriptorType GetVkDescriptorTypeFromUEDescriptorType(ERHIDe
 	}
 
 	return VK_DESCRIPTOR_TYPE_MAX_ENUM;
+}
+
+static void CheckDescriptorHandleType(FRHIDescriptorHandle DescriptorHandle, ERHIDescriptorTypeMask ExpectedTypes)
+{
+	checkf(EnumHasAnyFlags(ExpectedTypes, DescriptorHandle.GetTypeMask()), TEXT("Unexpected descriptor type [%s], expected one of [%s]."),
+		GetDescriptorTypeString(DescriptorHandle.GetType()), *GetDescriptorMaskString(ExpectedTypes));
 }
 
 extern TAutoConsoleVariable<int32> GCVarRobustBufferAccess;
@@ -1046,7 +1053,19 @@ FRHIDescriptorHandle FVulkanBindlessDescriptorManager::AllocateDescriptor(ERHIDe
 	if (IsSupported())
 	{
 		INC_DWORD_STAT_BY_FName(GetStatForDescriptorType(DescriptorType).GetName(), 1);
-		return GetBindlessState(DescriptorType).Allocator->Allocate(DescriptorType);
+
+		BindlessSetState& State = GetBindlessState(DescriptorType);
+		const FRHIDescriptorHandle DescriptorHandle = State.Allocator->Allocate(DescriptorType);
+
+		// The allocator fails silently when the heap is full, send a clear message
+		const bool bIsSamplerHeap = (DescriptorType == ERHIDescriptorType::Sampler);
+		checkf(DescriptorHandle.IsValid(), TEXT("Vulkan bindless %s descriptor heap exhausted while allocating a [%s] descriptor (capacity %u). Increase r.Vulkan.Bindless.%s."),
+			bIsSamplerHeap ? TEXT("sampler") : TEXT("resource"),
+			GetDescriptorTypeString(DescriptorType),
+			State.Allocator->GetCapacity(),
+			bIsSamplerHeap ? TEXT("MaxSamplerDescriptorCount") : TEXT("MaxResourceDescriptorCount"));
+
+		return DescriptorHandle;
 	}
 
 	return FRHIDescriptorHandle();
@@ -1183,7 +1202,7 @@ void FVulkanBindlessDescriptorManager::UpdateDescriptor(const FVulkanContextArra
 	if (IsSupported())
 	{
 		check(UseDescriptorBuffers());
-		check(DescriptorHandle.GetType() == ERHIDescriptorType::TextureSRV || DescriptorHandle.GetType() == ERHIDescriptorType::TextureUAV);
+		CheckDescriptorHandleType(DescriptorHandle, ERHIDescriptorTypeMask::TextureSRV | ERHIDescriptorTypeMask::TextureUAV);
 
 		VkDescriptorImageInfo DescriptorImageInfo;
 		DescriptorImageInfo.sampler = VK_NULL_HANDLE;
@@ -1213,12 +1232,12 @@ void FVulkanBindlessDescriptorManager::UpdateDescriptor(const FVulkanContextArra
 
 		if (UseDescriptorBuffers())
 		{
-			check(DescriptorHandle.GetType() == ERHIDescriptorType::CBV || DescriptorHandle.GetType() == ERHIDescriptorType::BufferSRV || DescriptorHandle.GetType() == ERHIDescriptorType::BufferUAV);
+			CheckDescriptorHandleType(DescriptorHandle, ERHIDescriptorTypeMask::CBV | ERHIDescriptorTypeMask::BufferSRV | ERHIDescriptorTypeMask::BufferUAV);
 			UpdateDescriptor(Contexts, DescriptorHandle, BufferAddress + BufferOffset, BufferSize, bImmediateUpdate);
 		}
 		else
 		{
-			check(DescriptorHandle.GetType() == ERHIDescriptorType::CBV || DescriptorHandle.GetType() == ERHIDescriptorType::BufferSRV || DescriptorHandle.GetType() == ERHIDescriptorType::BufferUAV || DescriptorHandle.GetType() == ERHIDescriptorType::AccelerationStructure);
+			CheckDescriptorHandleType(DescriptorHandle, ERHIDescriptorTypeMask::CBV | ERHIDescriptorTypeMask::BufferSRV | ERHIDescriptorTypeMask::BufferUAV | ERHIDescriptorTypeMask::AccelerationStructure);
 			check(UseDescriptorHeaps());
 
 			const VkDeviceAddressRangeEXT DeviceAddressRange = {
@@ -1235,7 +1254,7 @@ void FVulkanBindlessDescriptorManager::UpdateDescriptor(const FVulkanContextArra
 {
 	if (IsSupported())
 	{
-		check(DescriptorHandle.GetType() == ERHIDescriptorType::BufferSRV || DescriptorHandle.GetType() == ERHIDescriptorType::CBV || DescriptorHandle.GetType() == ERHIDescriptorType::BufferUAV);
+		CheckDescriptorHandleType(DescriptorHandle, ERHIDescriptorTypeMask::BufferSRV | ERHIDescriptorTypeMask::CBV | ERHIDescriptorTypeMask::BufferUAV);
 
 		if (UseDescriptorBuffers())
 		{
@@ -1266,7 +1285,7 @@ void FVulkanBindlessDescriptorManager::UpdateDescriptor(const FVulkanContextArra
 {
 	if (IsSupported())
 	{
-		check(DescriptorHandle.GetType() == ERHIDescriptorType::TypedBufferSRV || DescriptorHandle.GetType() == ERHIDescriptorType::TypedBufferUAV);
+		CheckDescriptorHandleType(DescriptorHandle, ERHIDescriptorTypeMask::TypedBufferSRV | ERHIDescriptorTypeMask::TypedBufferUAV);
 
 		// :todo-jn: start caching buffer addresses in resources to avoid the extra call
 		const VkBufferDeviceAddressInfo BufferInfo = {
