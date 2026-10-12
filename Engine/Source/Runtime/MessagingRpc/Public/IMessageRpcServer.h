@@ -138,11 +138,24 @@ public:
 	 */
 	virtual FOnMessagePathNameRpcNoHandler& OnNoHandlerWithPathName() = 0;
 
-	/** 
+	/**
 	 * Set if the server sends progress updates
 	 * @param InSendProgress if the server send rpc progress update
 	 */
 	virtual void SetSendProgressUpdate(bool InSendProgress) = 0;
+
+	/**
+	 * Send a no-op message from the server's endpoint to a specific recipient.
+	 *
+	 * This causes the recipient's message bus (and any bridge along the route) to
+	 * observe the server's address and register it as a reachable recipient, so
+	 * that subsequent direct sends to the server are not filtered out before
+	 * dispatch. Intended to be invoked once during a discovery handshake, after
+	 * the recipient address is known.
+	 *
+	 * @param Recipient The recipient to send the announce message to.
+	 */
+	virtual void Ping(const FMessageAddress& Recipient) = 0;
 
 public:
 
@@ -155,7 +168,7 @@ public:
 	template<typename RpcType, typename HandlerType>
 	void RegisterHandler(HandlerType* Handler, typename THandler<RpcType, HandlerType>::FuncType Func)
 	{
-		AddHandler(RpcType::FRequest::StaticStruct()->GetFName(), MakeShareable(new THandler<RpcType, HandlerType>(Handler, Func)));
+		AddHandler(RpcType::FRequest::StaticStruct()->GetStructPathName(), MakeShareable(new THandler<RpcType, HandlerType>(Handler, Func)));
 	}
 
 public:

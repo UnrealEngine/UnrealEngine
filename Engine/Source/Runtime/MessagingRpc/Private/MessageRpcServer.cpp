@@ -76,6 +76,14 @@ void FMessageRpcServer::SetSendProgressUpdate(bool InSendProgress)
 	bSendProgress = InSendProgress;
 }
 
+void FMessageRpcServer::Ping(const FMessageAddress& Recipient)
+{
+	if (MessageEndpoint.IsValid() && Recipient.IsValid())
+	{
+		MessageEndpoint->Send(FMessageEndpoint::MakeMessage<FMessageRpcPing>(), Recipient);
+	}
+}
+
 /* FMessageRpcServer implementation
  *****************************************************************************/
 

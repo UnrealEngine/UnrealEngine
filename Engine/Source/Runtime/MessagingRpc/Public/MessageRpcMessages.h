@@ -77,3 +77,14 @@ struct FMessageRpcUnhandled
 		: CallId(InCallId)
 	{ }
 };
+
+
+// Sent from an RPC server to a recipient so the recipient's message bridge
+// observes the server's address and registers a tunnel for it. Carries no payload.
+USTRUCT()
+struct FMessageRpcPing
+{
+	GENERATED_USTRUCT_BODY()
+
+	FMessageRpcPing() { }
+};

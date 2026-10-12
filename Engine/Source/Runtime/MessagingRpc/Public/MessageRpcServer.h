@@ -48,6 +48,7 @@ MESSAGINGRPC_API PRAGMA_DISABLE_DEPRECATION_WARNINGS
 MESSAGINGRPC_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual FOnMessagePathNameRpcNoHandler& OnNoHandlerWithPathName() override;
 	MESSAGINGRPC_API virtual void SetSendProgressUpdate(bool InSendProgress) override;
+	MESSAGINGRPC_API virtual void Ping(const FMessageAddress& Recipient) override;
 protected:
 	MESSAGINGRPC_API explicit FMessageRpcServer(FMessageEndpointBuilder&& InEndpointBuilder);
 
