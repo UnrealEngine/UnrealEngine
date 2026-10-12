@@ -1220,6 +1220,16 @@ namespace UnrealBuildTool
 					DirectoryReference HeaderIntermediateDirectory = DirectoryReference.Combine(IntermediateDirectory, "H");
 					CreateHeaderForDefinitions(HeaderCompileEnvironment, HeaderIntermediateDirectory, "h", Graph);
 
+					// The gen.cpp files compiled on their own rather than inlined into a source file with UE_INLINE_GENERATED_CPP_BY_NAME,
+					// by file name. UHT names the gen.cpp of header X.h X.gen.cpp, so only headers with a unique name in the module are mapped.
+					Dictionary<string, FileItem> NonInlinedGeneratedCppFiles = new(StringComparer.OrdinalIgnoreCase);
+					foreach (FileItem NonInlinedGeneratedCppFile in GeneratedFileItems.Concat(TestGeneratedFileItems))
+					{
+						NonInlinedGeneratedCppFiles.TryAdd(NonInlinedGeneratedCppFile.Name, NonInlinedGeneratedCppFile);
+					}
+					Dictionary<string, int> HeaderNameCounts = HeaderFileItems.GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(x => x.Key, x => x.Count(), StringComparer.OrdinalIgnoreCase);
+					HeaderCompileEnvironment.HeaderCppGeneratedCppMap = [];
+
 					// Duplicate named headers are allowed, so adjust the IntermediateDirectory to compensate for this by using an index
 					int DirectoryIndex = 0;
 					foreach (DirectoryItem ParentDir in HeaderFileItems.Select(x => x.Directory!).Distinct().OrderBy(x => x.FullName))
@@ -1242,6 +1252,11 @@ namespace UnrealBuildTool
 							FileItem GeneratedHeaderCpp = FileItem.GetItemByFileReference(FileReference.Combine(HeaderSubIntermediateDirectory, $"{Header.Name}.cpp"));
 							Graph.CreateIntermediateTextFile(GeneratedHeaderCpp, GeneratedHeaderCppContents);
 							HeadersToCompile.Add(GeneratedHeaderCpp);
+
+							if (HeaderNameCounts[Header.Name] == 1 && NonInlinedGeneratedCppFiles.TryGetValue($"{Header.Location.GetFileNameWithoutExtension()}.gen.cpp", out FileItem? GeneratedCppFile))
+							{
+								HeaderCompileEnvironment.HeaderCppGeneratedCppMap[GeneratedHeaderCpp] = GeneratedCppFile;
+							}
 						}
 
 						// Add the compile actions

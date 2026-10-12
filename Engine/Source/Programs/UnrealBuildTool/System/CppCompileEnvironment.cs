@@ -703,6 +703,11 @@ namespace UnrealBuildTool
 		public Dictionary<FileItem, HashSet<FileItem>> FileInlineSourceMap;
 		
 		/// <summary>
+		/// A dictionary of the generated header .h.cpp files and the header's gen.cpp file, for headers whose gen.cpp is not inlined into a source file
+		/// </summary>
+		public Dictionary<FileItem, FileItem>? HeaderCppGeneratedCppMap;
+
+		/// <summary>
 		/// Non-default naming conventions that generated CPP files can have (this uses a filter to check the file name for matches) 
 		/// </summary>
 		public List<string> ExtraGeneratedCPPFileTypes;
@@ -991,6 +996,7 @@ namespace UnrealBuildTool
 			ExtraGeneratedCPPFileTypes = Other.ExtraGeneratedCPPFileTypes;
 			CollidingNames = Other.CollidingNames;
 			FileInlineSourceMap = new(Other.FileInlineSourceMap);
+			HeaderCppGeneratedCppMap = Other.HeaderCppGeneratedCppMap; // Shared, not copied: it is only read after the module has filled it in
 			Definitions = new(Other.Definitions);
 			AdditionalResponseFiles = new(Other.AdditionalResponseFiles);
 			AdditionalArguments = Other.AdditionalArguments;
