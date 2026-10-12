@@ -1376,11 +1376,14 @@ PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, co
 			return nullptr;
 		};
 
+		// The property flags would reject a property exposed only by Python meta-data as protected
+		const bool bPythonMetaDataOnly = PyGenUtil::IsPythonMetaDataOnlyProperty(InProp);
+
 #if WITH_EDITOR
 		if (UE::PropertyEditor::ShouldEnforceEditorPropertyAccess())
 		{
 			const UE::PropertyEditor::FPropertyAccessResult AccessCheck =
-				UE::PropertyEditor::CheckCanGetProperty(InStruct, InProp);
+				UE::PropertyEditor::CheckCanGetProperty(InStruct, InProp, bPythonMetaDataOnly);
 			if (!AccessCheck.IsAllowed())
 			{
 				using UE::PropertyEditor::EPropertyAccessDenial;
@@ -1398,7 +1401,7 @@ PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, co
 		else
 #endif // WITH_EDITOR
 		{
-			const EPropertyAccessResultFlags AccessResult = PropertyAccessUtil::CanGetPropertyValue(InProp);
+			const EPropertyAccessResultFlags AccessResult = bPythonMetaDataOnly ? EPropertyAccessResultFlags::Success : PropertyAccessUtil::CanGetPropertyValue(InProp);
 			if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
 			{
 				if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::AccessProtected))
@@ -1482,6 +1485,15 @@ bool ValidateCanSetPropertyValue(const UStruct* InStruct, void* InStructData, co
 		return TEXT("cannot be set");
 	};
 
+	// The property flags would reject a property exposed only by Python meta-data as protected
+	const bool bPythonMetaDataOnly = PyGenUtil::IsPythonMetaDataOnlyProperty(InProp);
+
+	// Such a property has no flags to make it read-only, so PythonReadOnly is enforced here (as the caller's read-only flags would enforce CPF_EditConst)
+	if (bPythonMetaDataOnly && PyGenUtil::IsPythonMetaDataReadOnlyProperty(InProp, InReadOnlyFlags))
+	{
+		return Fail(TEXT("is read-only and cannot be set"));
+	}
+
 #if WITH_EDITOR
 	// A value under construction has no editable identity yet: its EditConditions read from
 	// default-constructed sibling fields, so gating it would reject ordinary conversions such as a
@@ -1495,6 +1507,7 @@ bool ValidateCanSetPropertyValue(const UStruct* InStruct, void* InStructData, co
 		AccessContext.OwnerObject = InOwnerObject;
 		AccessContext.ReadOnlyFlags = InReadOnlyFlags;
 		AccessContext.OwnerIsTemplateOverride = InOwnerIsTemplate;
+		AccessContext.bIgnorePropertyFlags = bPythonMetaDataOnly;
 		const UE::PropertyEditor::FPropertyAccessResult AccessCheck =
 			UE::PropertyEditor::CheckCanSetProperty(AccessContext);
 		if (!AccessCheck.IsAllowed())
@@ -1517,7 +1530,7 @@ bool ValidateCanSetPropertyValue(const UStruct* InStruct, void* InStructData, co
 	else
 #endif // WITH_EDITOR
 	{
-		const EPropertyAccessResultFlags AccessResult = PropertyAccessUtil::CanSetPropertyValue(InProp, InReadOnlyFlags, InOwnerIsTemplate);
+		const EPropertyAccessResultFlags AccessResult = bPythonMetaDataOnly ? EPropertyAccessResultFlags::Success : PropertyAccessUtil::CanSetPropertyValue(InProp, InReadOnlyFlags, InOwnerIsTemplate);
 		if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
 		{
 			return Fail(FlagsReason(AccessResult));

@@ -54,6 +54,8 @@ namespace UE::PropertyEditor
 		uint64 ReadOnlyFlags = PropertyAccessUtil::EditorReadOnlyFlags;
 		/** Overrides the template/instance state that would otherwise be derived from OwnerObject. */
 		TOptional<bool> OwnerIsTemplateOverride;
+		/** Skips the property-flags gate (and so ReadOnlyFlags and OwnerIsTemplateOverride), for callers that expose the property by other means. The edit gates still run. */
+		bool bIgnorePropertyFlags = false;
 	};
 
 	/** Decides whether Property may be set, layering the property editor's own edit gates over the property flags. */
@@ -77,8 +79,9 @@ namespace UE::PropertyEditor
 	 * Decides whether Property may be read. Reads are subject to a subset of the set path's gates.
 	 * Takes the struct that OWNS the property: because UStruct is-a UObject, a UClass* or UScriptStruct*
 	 * binds here rather than to the object overload below, so pass a UObject* only to name an instance.
+	 * bIgnorePropertyFlags skips the property-flags gate, for callers that expose the property by other means.
 	 */
-	PROPERTYEDITOR_API FPropertyAccessResult CheckCanGetProperty(const UStruct* OwnerStruct, const FProperty* Property);
+	PROPERTYEDITOR_API FPropertyAccessResult CheckCanGetProperty(const UStruct* OwnerStruct, const FProperty* Property, bool bIgnorePropertyFlags = false);
 
 	/** Convenience overload for a live object, which supplies its class as the owning struct. */
 	PROPERTYEDITOR_API FPropertyAccessResult CheckCanGetProperty(const UObject* OwnerObject, const FProperty* Property);

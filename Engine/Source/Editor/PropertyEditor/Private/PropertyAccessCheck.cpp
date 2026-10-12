@@ -63,13 +63,16 @@ namespace UE::PropertyEditor
 			? Context.OwnerIsTemplateOverride.GetValue()
 			: (Context.OwnerObject && PropertyAccessUtil::IsObjectTemplate(Context.OwnerObject));
 
-		const EPropertyAccessResultFlags Access =
-			PropertyAccessUtil::CanSetPropertyValue(Property, Context.ReadOnlyFlags, bOwnerIsTemplate);
-		Result.AccessFlags = Access;
-		if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::PermissionDenied))
+		if (!Context.bIgnorePropertyFlags)
 		{
-			Result.Denial = DecodeFlagsDenial(Access);
-			return Result;
+			const EPropertyAccessResultFlags Access =
+				PropertyAccessUtil::CanSetPropertyValue(Property, Context.ReadOnlyFlags, bOwnerIsTemplate);
+			Result.AccessFlags = Access;
+			if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::PermissionDenied))
+			{
+				Result.Denial = DecodeFlagsDenial(Access);
+				return Result;
+			}
 		}
 
 #if WITH_EDITOR
@@ -115,7 +118,7 @@ namespace UE::PropertyEditor
 		return CheckCanSetProperty(Context);
 	}
 
-	FPropertyAccessResult CheckCanGetProperty(const UStruct* OwnerStruct, const FProperty* Property)
+	FPropertyAccessResult CheckCanGetProperty(const UStruct* OwnerStruct, const FProperty* Property, const bool bIgnorePropertyFlags)
 	{
 		FPropertyAccessResult Result;
 		if (!Property)
@@ -123,12 +126,15 @@ namespace UE::PropertyEditor
 			return Result;
 		}
 
-		const EPropertyAccessResultFlags Access = PropertyAccessUtil::CanGetPropertyValue(Property);
-		Result.AccessFlags = Access;
-		if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::PermissionDenied))
+		if (!bIgnorePropertyFlags)
 		{
-			Result.Denial = DecodeFlagsDenial(Access);
-			return Result;
+			const EPropertyAccessResultFlags Access = PropertyAccessUtil::CanGetPropertyValue(Property);
+			Result.AccessFlags = Access;
+			if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::PermissionDenied))
+			{
+				Result.Denial = DecodeFlagsDenial(Access);
+				return Result;
+			}
 		}
 
 #if WITH_EDITOR

@@ -128,6 +128,15 @@ PyAsyncMethods GAsyncFunctionResultAsyncMethods = {
 	.am_await = (unaryfunc)&AsyncFunctionResult_Await,
 };
 
+void ReportInvalidPythonPropertyMetaData(const FProperty* InProp)
+{
+	FString MetaDataError;
+	if (!PyGenUtil::ValidatePythonPropertyMetaData(InProp, &MetaDataError))
+	{
+		REPORT_PYTHON_GENERATION_ISSUE(Error, "Property '%ls.%ls' %ls.", *InProp->GetOwnerStruct()->GetPathName(), *InProp->GetName(), *MetaDataError);
+	}
+}
+
 } // namespace UE::Python::Private
 
 namespace UE::Python
@@ -1581,6 +1590,8 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 
 	auto GenerateWrappedProperty = [this, InClass, &PythonProperties, &PythonDeprecatedProperties, &GeneratedWrappedType, &OutGeneratedWrappedTypeReferences](const FProperty* InProp)
 	{
+		UE::Python::Private::ReportInvalidPythonPropertyMetaData(InProp);
+
 		const bool bExportPropertyToScript = PyGenUtil::ShouldExportProperty(InProp);
 		const bool bExportPropertyToEditor = PyGenUtil::ShouldExportEditorOnlyProperty(InProp);
 
@@ -2695,6 +2706,8 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedStructType(const UScriptStr
 
 	auto GenerateWrappedProperty = [this, &PythonProperties, &PythonDeprecatedProperties, &GeneratedWrappedType, &OutGeneratedWrappedTypeReferences](const FProperty* InProp)
 	{
+		UE::Python::Private::ReportInvalidPythonPropertyMetaData(InProp);
+
 		const bool bExportPropertyToScript = PyGenUtil::ShouldExportProperty(InProp);
 		const bool bExportPropertyToEditor = PyGenUtil::ShouldExportEditorOnlyProperty(InProp);
 

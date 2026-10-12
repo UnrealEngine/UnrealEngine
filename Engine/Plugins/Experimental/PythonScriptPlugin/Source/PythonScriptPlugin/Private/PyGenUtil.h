@@ -52,6 +52,8 @@ namespace PyGenUtil
 	extern const FName BlueprintTypeMetaDataKey;
 	extern const FName NotBlueprintTypeMetaDataKey;
 	extern const FName PythonTypeMetaDataKey;
+	extern const FName PythonReadOnlyMetaDataKey;
+	extern const FName PythonReadWriteMetaDataKey;
 	extern const FName BlueprintSpawnableComponentMetaDataKey;
 	extern const FName BlueprintGetterMetaDataKey;
 	extern const FName BlueprintSetterMetaDataKey;
@@ -1185,6 +1187,35 @@ namespace PyGenUtil
 
 	/** Should the given property be exported to Python? */
 	bool ShouldExportProperty(const FProperty* InProp);
+
+	/** Is the given property tagged with PythonReadOnly or PythonReadWrite meta-data (the Python equivalent of VisibleAnywhere/EditAnywhere), regardless of whether the tags are valid? */
+	bool HasPythonPropertyMetaData(const FProperty* InProp);
+
+	/**
+	 * Check that the PythonReadOnly/PythonReadWrite meta-data on the given property is valid. A property without them is always valid.
+	 * They are only valid on a property with none of the editor/Blueprint flags (CPF_Edit, CPF_BlueprintVisible, CPF_BlueprintAssignable) and no ScriptNoExport, and only one of them can be used.
+	 * @param OutError If given, filled with the reason when the meta-data isn't valid.
+	 */
+	bool ValidatePythonPropertyMetaData(const FProperty* InProp, FString* OutError = nullptr);
+
+	/**
+	 * Is the given property exposed to Python only by valid PythonReadOnly/PythonReadWrite meta-data, so that the flag-based property access checks (which require the editor/Blueprint flags) don't apply to it?
+	 * This matches the conditions of ShouldExportEditorOnlyProperty (so it is always false outside the editor), so that it never grants access to a property that isn't exported.
+	 * Invalid meta-data (see ValidatePythonPropertyMetaData) is ignored.
+	 */
+	bool IsPythonMetaDataOnlyProperty(const FProperty* InProp);
+
+	/**
+	 * Is the given property read-only from Python, given that IsPythonMetaDataOnlyProperty is true for it?
+	 * PythonReadOnly behaves like VisibleAnywhere, so it is read-only wherever InReadOnlyFlags includes CPF_EditConst.
+	 */
+	bool IsPythonMetaDataReadOnlyProperty(const FProperty* InProp, uint64 InReadOnlyFlags);
+
+	/**
+	 * Is the given property read-only from Python?
+	 * A property exposed only by PythonReadOnly behaves like VisibleAnywhere (so is read-only wherever InReadOnlyFlags includes CPF_EditConst), and any other property is read-only if it has any of InReadOnlyFlags.
+	 */
+	bool IsPythonReadOnlyProperty(const FProperty* InProp, uint64 InReadOnlyFlags);
 
 	/** Should the given property be exported to Python as editor-only data? */
 	bool ShouldExportEditorOnlyProperty(const FProperty* InProp);

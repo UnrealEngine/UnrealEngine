@@ -74,6 +74,8 @@ const FName ScriptDefaultBreakMetaDataKey = TEXT("ScriptDefaultBreak");
 const FName BlueprintTypeMetaDataKey = TEXT("BlueprintType");
 const FName NotBlueprintTypeMetaDataKey = TEXT("NotBlueprintType");
 const FName PythonTypeMetaDataKey = TEXT("PythonType");
+const FName PythonReadOnlyMetaDataKey = TEXT("PythonReadOnly");
+const FName PythonReadWriteMetaDataKey = TEXT("PythonReadWrite");
 const FName BlueprintSpawnableComponentMetaDataKey = TEXT("BlueprintSpawnableComponent");
 const FName BlueprintGetterMetaDataKey = TEXT("BlueprintGetter");
 const FName BlueprintSetterMetaDataKey = TEXT("BlueprintSetter");
@@ -1883,6 +1885,72 @@ bool IsScriptExposedProperty(const FProperty* InProp)
 		&& InProp->HasAnyPropertyFlags(CPF_BlueprintVisible | CPF_BlueprintAssignable);
 }
 
+bool HasPythonPropertyMetaData(const FProperty* InProp)
+{
+	return InProp->HasMetaData(PythonReadOnlyMetaDataKey) || InProp->HasMetaData(PythonReadWriteMetaDataKey);
+}
+
+// Validates a property that is already known to have PythonReadOnly or PythonReadWrite
+static bool ValidateTaggedPythonPropertyMetaData(const FProperty* InProp, FString* OutError)
+{
+	auto Fail = [OutError](const TCHAR* InReason)
+	{
+		if (OutError)
+		{
+			*OutError = InReason;
+		}
+		return false;
+	};
+
+	if (InProp->HasMetaData(PythonReadOnlyMetaDataKey) && InProp->HasMetaData(PythonReadWriteMetaDataKey))
+	{
+		return Fail(TEXT("cannot be marked as both PythonReadOnly and PythonReadWrite"));
+	}
+
+	if (InProp->HasAnyPropertyFlags(CPF_Edit | CPF_BlueprintVisible | CPF_BlueprintAssignable))
+	{
+		return Fail(TEXT("cannot be marked as PythonReadOnly or PythonReadWrite as it is already exposed by its editor or Blueprint flags"));
+	}
+
+	if (InProp->HasMetaData(ScriptNoExportMetaDataKey))
+	{
+		return Fail(TEXT("cannot be marked as PythonReadOnly or PythonReadWrite as it is also marked as ScriptNoExport"));
+	}
+
+	return true;
+}
+
+bool ValidatePythonPropertyMetaData(const FProperty* InProp, FString* OutError)
+{
+	return !HasPythonPropertyMetaData(InProp) || ValidateTaggedPythonPropertyMetaData(InProp, OutError);
+}
+
+bool IsPythonMetaDataOnlyProperty(const FProperty* InProp)
+{
+	// Test the flags first as they're cheaper than the meta-data lookups, and most exposed properties have them
+	// An invalid property is treated as untagged, and the editor condition matches ShouldExportEditorOnlyProperty, so that this can't grant access to a property that isn't exported
+	return GIsEditor
+		&& !InProp->HasAnyPropertyFlags(CPF_Edit | CPF_BlueprintVisible | CPF_BlueprintAssignable)
+		&& HasPythonPropertyMetaData(InProp)
+		&& ValidateTaggedPythonPropertyMetaData(InProp, nullptr);
+}
+
+bool IsPythonMetaDataReadOnlyProperty(const FProperty* InProp, const uint64 InReadOnlyFlags)
+{
+	// PythonReadOnly behaves like VisibleAnywhere, so it is read-only wherever the caller treats CPF_EditConst as read-only
+	return InProp->HasMetaData(PythonReadOnlyMetaDataKey) && (InReadOnlyFlags & CPF_EditConst) != 0;
+}
+
+bool IsPythonReadOnlyProperty(const FProperty* InProp, const uint64 InReadOnlyFlags)
+{
+	if (IsPythonMetaDataOnlyProperty(InProp))
+	{
+		return IsPythonMetaDataReadOnlyProperty(InProp, InReadOnlyFlags);
+	}
+
+	return InProp->HasAnyPropertyFlags(InReadOnlyFlags);
+}
+
 bool IsScriptExposedFunction(const UFunction* InFunc)
 {
 	return !InFunc->HasMetaData(ScriptNoExportMetaDataKey)
@@ -2145,7 +2213,8 @@ bool ShouldExportProperty(const FProperty* InProp)
 bool ShouldExportEditorOnlyProperty(const FProperty* InProp)
 {
 	const bool bCanScriptExport = !InProp->HasMetaData(ScriptNoExportMetaDataKey);
-	return bCanScriptExport && GIsEditor && (InProp->HasAnyPropertyFlags(CPF_Edit) || IsDeprecatedProperty(InProp));
+	const bool bIsPythonExposed = InProp->HasAnyPropertyFlags(CPF_Edit) || IsPythonMetaDataOnlyProperty(InProp);
+	return bCanScriptExport && GIsEditor && (bIsPythonExposed || IsDeprecatedProperty(InProp));
 }
 
 bool ShouldExportFunction(const UFunction* InFunc)
@@ -4180,7 +4249,7 @@ void AppendPropertyPythonType(const FProperty* InProp, FString& OutStr)
 
 void AppendPropertyPythonReadWriteState(const FProperty* InProp, FString& OutStr, const uint64 InReadOnlyFlags)
 {
-	OutStr += (InProp->HasAnyPropertyFlags(InReadOnlyFlags) ? TEXT(" [Read-Only]") : TEXT(" [Read-Write]"));
+	OutStr += (IsPythonReadOnlyProperty(InProp, InReadOnlyFlags) ? TEXT(" [Read-Only]") : TEXT(" [Read-Write]"));
 }
 
 template <typename FieldType>

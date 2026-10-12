@@ -169,6 +169,31 @@ public:
 };
 
 /**
+ * Struct to allow testing of the PythonType, PythonReadOnly, and PythonReadWrite meta-data.
+ */
+USTRUCT(meta=(PythonType))
+struct FPyTestPythonMetaDataStruct
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(meta=(PythonReadWrite))
+	int32 ReadWriteOnly = 0;
+
+	UPROPERTY(meta=(PythonReadOnly))
+	int32 ReadOnlyOnly = 0;
+
+	UPROPERTY(meta=(PythonReadWrite))
+	bool bEditConditionGate = false;
+
+	UPROPERTY(meta=(PythonReadWrite, EditCondition="bEditConditionGate"))
+	int32 GatedByEditCondition = 0;
+
+	UPROPERTY()
+	int32 Untagged = 0;
+};
+
+/**
  * Struct to allow testing that objects referenced from structs held by Python are kept alive.
  */
 USTRUCT(BlueprintType)
