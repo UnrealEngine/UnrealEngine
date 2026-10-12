@@ -101,7 +101,14 @@ namespace
 FICUInternationalization::FICUInternationalization(FInternationalization* const InI18N)
 	: I18N(InI18N)
 {
-
+#if WITH_ICU_V78
+	ICUDataIdentifier = TEXT("icudt78l");
+#elif WITH_ICU_V64
+	ICUDataIdentifier = TEXT("icudt64l");
+#else
+	ICUDataIdentifier = TEXT("icudt53l");
+#endif
+	
 }
 
 bool FICUInternationalization::Initialize()
@@ -121,28 +128,25 @@ bool FICUInternationalization::Initialize()
 		FPaths::EngineContentDir() / DataDirectoryRelativeToContent, // Try engine content directory.
 	};
 
-	ICUDataDirectory.Reset();
+	ICUDataFullDirectory.Reset();
+	ICUDataBaseDirectory.Reset();
 	for (const FString& PotentialDataDirectory : PotentialDataDirectories)
 	{
 		if (FPaths::DirectoryExists(PotentialDataDirectory))
 		{
 			u_setDataDirectory(StringCast<char>(*PotentialDataDirectory).Get());
-#if WITH_ICU_V78
-			ICUDataDirectory = PotentialDataDirectory / TEXT("icudt78l") / TEXT(""); // We include the sub-folder here as it prevents ICU I/O requests outside of this folder
-#elif WITH_ICU_V64
-			ICUDataDirectory = PotentialDataDirectory / TEXT("icudt64l") / TEXT(""); // We include the sub-folder here as it prevents ICU I/O requests outside of this folder
-#else
-			ICUDataDirectory = PotentialDataDirectory / TEXT("icudt53l") / TEXT(""); // We include the sub-folder here as it prevents ICU I/O requests outside of this folder
-#endif
+			ICUDataBaseDirectory = PotentialDataDirectory;
+			ICUDataFullDirectory = ICUDataBaseDirectory / ICUDataIdentifier / TEXT(""); // We include the sub-folder here as it prevents ICU I/O requests outside of this folder
+
 			// Normalize so the path is in the same form (lowercased on Windows) that OpenDataFile
 			// produces via FPaths::NormalizeFilename — ensures StartsWith comparisons don't fail
 			// due to casing mismatches on case-insensitive platforms.
-			FPaths::NormalizeFilename(ICUDataDirectory);
+			FPaths::NormalizeFilename(ICUDataFullDirectory);
 			break;
 		}
 	}
 
-	if (ICUDataDirectory.IsEmpty())
+	if (ICUDataFullDirectory.IsEmpty())
 	{
 		auto GetPrioritizedDataDirectoriesString = [&]() -> FString
 		{
@@ -803,7 +807,7 @@ UBool FICUInternationalization::OpenDataFile(const void* InContext, void** OutFi
 	FPaths::NormalizeFilename(PathStr);
 
 	// Skip requests for anything outside the ICU data directory
-	const bool bIsWithinDataDirectory = PathStr.StartsWith(This->ICUDataDirectory);
+	const bool bIsWithinDataDirectory = PathStr.StartsWith(This->ICUDataFullDirectory);
 	if (!bIsWithinDataDirectory)
 	{
 		*OutFileContext = nullptr;
@@ -924,6 +928,55 @@ void FICUInternationalization::CloseDataFile(const void* InContext, void* const 
 
 	// The path string we allocated for tracking is no longer necessary.
 	delete Path;
+}
+
+bool FICUInternationalization::OpenICUDataFile(const FString& InRelativePath, void*& OutFileContext, const void*& OutData, size_t& OutSize)
+{
+	LLM_SCOPE_BYNAME(TEXT("Localization/ICU"));
+
+	FString FullPath = ICUDataBaseDirectory;
+	FullPath /= InRelativePath;
+	FPaths::NormalizeFilename(FullPath);
+	FPaths::CollapseRelativeDirectories(FullPath, true);
+
+#if WITH_ICU_V78
+	void* Context = nullptr;
+	void* Data = nullptr;
+	int32_t Length = 0;
+
+	if (OpenDataFile(this, &Context, &Data, TCHAR_TO_ANSI(*FullPath), &Length))
+	{
+		OutFileContext = Context;
+		OutData = Data;
+		OutSize = Length;
+		return true;
+	}
+	else
+	{
+		OutFileContext = nullptr;
+		OutData = nullptr;
+		OutSize = 0;
+		return false;
+	}
+#else
+	// Does not work unless ICU is of version 78 or above
+	UE_LOG(LogICUInternationalization, Warning, TEXT("OpenICUDataFile requires ICU version 78 or higher"));
+
+	OutFileContext = nullptr;
+	OutData = nullptr;
+	OutSize = 0;
+	return false;
+#endif
+}
+
+void FICUInternationalization::CloseICUDataFile(void* InFileContext, const void* InData)
+{
+	if (!InData)
+	{
+		return;
+	}
+
+	CloseDataFile(this, InFileContext, const_cast<void*>(InData));
 }
 
 FICUInternationalization::FICUCachedFileData::FICUCachedFileData(const int64 InFileSize)

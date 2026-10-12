@@ -51,6 +51,9 @@ public:
 
 	UDate UEDateTimeToICUDate(const FDateTime& DateTime);
 
+	bool OpenICUDataFile(const FString& InRelativePath, void*& OutFileContext, const void*& OutData, size_t& OutSize);
+	void CloseICUDataFile(void* InFileContext, const void* InData);
+
 private:
 #if NEEDS_ICU_DLLS
 	void LoadDLLs();
@@ -91,7 +94,9 @@ private:
 	FInternationalization* const I18N;
 
 	TArray<void*> DLLHandles;
-	FString ICUDataDirectory;
+	FString ICUDataIdentifier;
+	FString ICUDataBaseDirectory;
+	FString ICUDataFullDirectory;
 
 	TArray<FICUCultureData> AllAvailableCultures;
 	TMap<FString, int32> AllAvailableCulturesMap;

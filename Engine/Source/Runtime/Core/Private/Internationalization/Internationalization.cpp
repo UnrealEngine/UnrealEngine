@@ -522,4 +522,17 @@ FInternationalization::~FInternationalization()
 	}
 }
 
+
+#if UE_ENABLE_ICU
+bool UE::Internationalization::ICU::OpenICUDataFile(const FString& InRelativePath, void*& OutFileContext, const void*& OutData, size_t& OutSize)
+{
+	return FInternationalization::Get().Implementation->OpenICUDataFile(InRelativePath, OutFileContext, OutData, OutSize);
+}
+
+void UE::Internationalization::ICU::CloseICUDataFile(void* InFileContext, const void* InData)
+{
+	FInternationalization::Get().Implementation->CloseICUDataFile(InFileContext, InData);
+}
+#endif
+
 #undef LOCTEXT_NAMESPACE

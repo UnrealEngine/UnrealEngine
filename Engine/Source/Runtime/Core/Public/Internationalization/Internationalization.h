@@ -20,6 +20,33 @@ class FICUInternationalization;
 class FLegacyInternationalization;
 class ICustomCulture;
 
+#if UE_ENABLE_ICU
+namespace UE::Internationalization::ICU
+{
+	/**
+	 * Load an ICU data file from the engine's ICU data
+	 * directory. The returned buffer is reference-counted and
+	 * cached; call CloseICUDataFile to release. Thread-safe.
+	 * On success, OutFileContext and OutData need to be cleaned up by passing them into CloseICUDataFile after use.
+	 * Requires ICU 78 or higher.
+	 *
+	 * @param InRelativePath  Path relative to the ICU data directory (e.g. "icudt78l/unames.icu")
+	 * @param OutFileContext  Receives pointer to a context that needs to be passed when closing the file again
+	 * @param OutData  Receives pointer to file contents that needs to be passed when closing the file again
+	 * @param OutSize  Receives file size in bytes
+	 * @return true on success
+	 */
+	CORE_API bool OpenICUDataFile(const FString& InRelativePath, void*& OutFileContext, const void*& OutData, size_t& OutSize);
+
+	/**
+	 * Release a buffer previously returned by OpenICUDataFile.
+	 * @param InFileContext  The pointer to the context received by Open
+	 * @param InData  The pointer written to OutData by Open
+	 */
+	CORE_API void CloseICUDataFile(void* InFileContext, const void* InData);
+}
+#endif
+
 class FInternationalization
 {
 	friend class FTextChronoFormatter;
@@ -219,6 +246,8 @@ private:
 #if UE_ENABLE_ICU
 	friend class FICUInternationalization;
 	typedef FICUInternationalization FImplementation;
+	friend bool UE::Internationalization::ICU::OpenICUDataFile(const FString& InRelativePath, void*& OutFileContext, const void*& OutData, size_t& OutSize);
+	friend void UE::Internationalization::ICU::CloseICUDataFile(void* InFileContext, const void* InData);
 #else
 	friend class FLegacyInternationalization;
 	typedef FLegacyInternationalization FImplementation;
