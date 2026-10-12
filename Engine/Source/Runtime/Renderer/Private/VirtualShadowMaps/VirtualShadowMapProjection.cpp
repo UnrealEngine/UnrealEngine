@@ -557,7 +557,7 @@ IMPLEMENT_GLOBAL_SHADER(FVirtualShadowMapProjectionCS, "/Engine/Private/VirtualS
 * On non-UBO platforms, we don't use FVSMProjectionDataUB and we use the regular ByteAddressBuffer instead.
  */
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FVSMProjectionDataUB, )
-	SHADER_PARAMETER_RDG_UNIFORM_BLOCK(uint4, Data)
+	SHADER_PARAMETER_RDG_UNIFORM_BLOCK(uint4, Data, PLATFORM_MAX_UNIFORM_BUFFER_RANGE_VEC4)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FVSMProjectionDataUB, "ProjectionDataUB");
 

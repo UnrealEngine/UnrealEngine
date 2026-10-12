@@ -437,8 +437,8 @@ public:
 	TArray<FPendingUniformBlockOffset, TInlineAllocator<8>> PendingUniformBlockOffsets;
 
 	// Bindless descriptors that only live as long as the current recording, such as uniform block bindings. Freed by interrupt thread.
-	TMap<VkDeviceAddress, FRHIDescriptorHandle> TransientUniformBlockDescriptors;
-	FRHIDescriptorHandle AllocateTransientUniformBlockDescriptor(VkDeviceAddress Address);
+	TMap<TTuple<VkDeviceAddress, uint32>, FRHIDescriptorHandle> TransientUniformBlockDescriptors;
+	FRHIDescriptorHandle AllocateTransientUniformBlockDescriptor(VkDeviceAddress Address, uint32 Size);
 
 	// A graphics context issues both draws and dispatches, so each consumer keeps its own dirty flag.
 	enum class EUniformBlockConsumer : uint8

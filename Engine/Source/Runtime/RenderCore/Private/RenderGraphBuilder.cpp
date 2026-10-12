@@ -880,6 +880,7 @@ FRHIUniformBuffer* FRDGBuilder::ConvertToExternalUniformBuffer(FRDGUniformBuffer
 			case UBMT_INCLUDED_STRUCT:
 			case UBMT_REFERENCED_STRUCT:
 			case UBMT_RENDER_TARGET_BINDING_SLOTS:
+			case UBMT_UNIFORM_BLOCK:
 			break;
 
 			default:

@@ -14,6 +14,7 @@
 #include "VulkanLLM.h"
 #include "VulkanBindlessDescriptorManager.h"
 #include "RHICoreShader.h"
+#include "RHIUniformBufferUtilities.h"
 #include "GlobalRenderResources.h"  // For GBlackTexture
 
 
@@ -895,6 +896,8 @@ void FVulkanCommonPipelineDescriptorState::SetUniformBlock(uint8 DescriptorSet, 
 
 	const uint32 SRVOffset = SRV->GetDesc().Buffer.SRV.OffsetInBytes;
 	const uint32 ViewOffset = VulkanBuffer->GetOffset() + SRVOffset;
+	// Clamped by view size only, the dynamic descriptor range must stay valid for every later offset.
+	const uint32 BindSize = UE::RHI::Private::GetUniformBlockBindSize(*SRV);
 
 	if (bUseBindless)
 	{
@@ -902,20 +905,20 @@ void FVulkanCommonPipelineDescriptorState::SetUniformBlock(uint8 DescriptorSet, 
 		if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
 		{
 			const VkDeviceAddress Address = VulkanBuffer->GetDeviceAddress() + SRVOffset + InDynamicOffset;
-			MarkDirty(DSWriter[DescriptorSet].WriteBindlessUniformBlock(BindingIndex, Address));
+			MarkDirty(DSWriter[DescriptorSet].WriteBindlessUniformBlock(BindingIndex, Address, BindSize));
 		}
 		else
 		{
-			MarkDirty(DSWriter[DescriptorSet].WriteUniformBuffer(BindingIndex, Allocation.GetBufferHandle(), Allocation.HandleId, ViewOffset + InDynamicOffset, PLATFORM_MAX_UNIFORM_BUFFER_RANGE));
+			MarkDirty(DSWriter[DescriptorSet].WriteUniformBuffer(BindingIndex, Allocation.GetBufferHandle(), Allocation.HandleId, ViewOffset + InDynamicOffset, BindSize));
 		}
 	}
 	else if (GetDescriptorType(DescriptorSet, BindingIndex) == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
 	{
-		SetDynamicUniformBuffer(DescriptorSet, BindingIndex, Allocation.GetBufferHandle(), Allocation.HandleId, ViewOffset, PLATFORM_MAX_UNIFORM_BUFFER_RANGE, InDynamicOffset);
+		SetDynamicUniformBuffer(DescriptorSet, BindingIndex, Allocation.GetBufferHandle(), Allocation.HandleId, ViewOffset, BindSize, InDynamicOffset);
 	}
 	else
 	{
 		// maxDescriptorSetUniformBuffersDynamic was exhausted, so FinalizeBindings made this a static uniform buffer.
-		MarkDirty(DSWriter[DescriptorSet].WriteUniformBuffer(BindingIndex, Allocation.GetBufferHandle(), Allocation.HandleId, ViewOffset + InDynamicOffset, PLATFORM_MAX_UNIFORM_BUFFER_RANGE));
+		MarkDirty(DSWriter[DescriptorSet].WriteUniformBuffer(BindingIndex, Allocation.GetBufferHandle(), Allocation.HandleId, ViewOffset + InDynamicOffset, BindSize));
 	}
 }

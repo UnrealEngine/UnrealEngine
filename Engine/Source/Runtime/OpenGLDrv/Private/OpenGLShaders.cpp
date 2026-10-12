@@ -17,6 +17,7 @@
 #include "SceneUtils.h"
 #include "PsoLruCache.h"
 #include "RHICoreShader.h"
+#include "RHIUniformBufferUtilities.h"
 #include "OpenGLProgramBinaryFileCache.h"
 #include "OpenGLBinaryProgramUtils.h"
 #include "HAL/PlatformFramePacer.h"
@@ -1272,7 +1273,7 @@ void FOpenGLDynamicRHI::BindUniformBufferBase(int32 NumUniformBuffers, FRHIUnifo
 		{
 			Buffer = ResourceCast(BlockSRV->GetBuffer())->Resource;
 			Offset = BlockSRV->GetDesc().Buffer.SRV.OffsetInBytes + DynamicOffsets[BufferIndex];
-			Size   = PLATFORM_MAX_UNIFORM_BUFFER_RANGE;
+			Size   = UE::RHI::Private::GetUniformBlockBindSize(*BlockSRV);
 		}
 		else
 		{

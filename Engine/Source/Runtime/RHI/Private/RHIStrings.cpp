@@ -731,6 +731,10 @@ const TCHAR* GetUniformBufferBaseTypeString(EUniformBufferBaseType BaseType)
 		return TEXT("UBMT_RESOURCE_COLLECTION");
 	case UBMT_DESCRIPTOR_RANGE:
 		return TEXT("UBMT_DESCRIPTOR_RANGE");
+	case UBMT_RDG_UNIFORM_BLOCK:
+		return TEXT("UBMT_RDG_UNIFORM_BLOCK");
+	case UBMT_UNIFORM_BLOCK:
+		return TEXT("UBMT_UNIFORM_BLOCK");
 	}
 	return TEXT("");
 }

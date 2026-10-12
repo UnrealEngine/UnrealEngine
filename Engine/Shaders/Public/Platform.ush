@@ -572,13 +572,20 @@
 #define UB_CB_REMAP_PARAMETER(UBName, StructName, GlobalName) UBName##.##StructName = UBName##_##GlobalName
 #define UB_CB_REMAP_RESOURCE(UBName, StructName, GlobalName)  UBName##.##StructName = UBName##_##GlobalName
 
-// Standalone uniform-block declaration emitted by SHADER_PARAMETER_RDG_UNIFORM_BLOCK
+// Uniform block members (SHADER_PARAMETER_[RDG_]UNIFORM_BLOCK).
+// A standalone cbuffer on UBO platforms, bindless or not: per-draw dynamic offsets (SetUniformBlockOffset) only apply to a real UBO binding.
+// Otherwise a regular uniform buffer SRV member (bindless when enabled), which cannot take dynamic offsets.
+// GLSL backends patch uniform blocks by text search, so the cbuffer name must differ from its member name
+// and must not start with the parent uniform buffer name. The UBO_ prefix must match UE::ShaderParameters::UniformBlockCBufferPrefix.
 #if PLATFORM_SUPPORTS_UNIFORM_BUFFER_OBJECTS
-	#define UB_RDG_UNIFORM_BLOCK(ElementType, GlobalName) \
-		cbuffer GlobalName { ElementType GlobalName[PLATFORM_MAX_UNIFORM_BUFFER_RANGE_VEC4]; }
+	#define UB_UNIFORM_BLOCK_DECL(UBName, Name, ElementType, NumElements) \
+		cbuffer UBO_##UBName##_##Name { ElementType UBName##_##Name[NumElements]; }
+	#define UB_UNIFORM_BLOCK_MEMBER(UBName, Name, ElementType, NumElements)
 #else
-	#define UB_RDG_UNIFORM_BLOCK(ElementType, GlobalName) \
-		Buffer<ElementType> GlobalName
+	#define UB_UNIFORM_BLOCK_DECL(UBName, Name, ElementType, NumElements) \
+		UB_RES_DECL_SRV(Buffer<ElementType>, UBName, Name)
+	#define UB_UNIFORM_BLOCK_MEMBER(UBName, Name, ElementType, NumElements) \
+		UB_RESOURCE_MEMBER_SRV(Buffer<ElementType>, UBName, Name)
 #endif
 
 #if PLATFORM_SUPPORTS_CONSTANTBUFFER_OBJECT

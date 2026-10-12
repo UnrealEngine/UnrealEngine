@@ -533,7 +533,7 @@ public:
 	bool WriteBindlessUniformBuffer(FVulkanDevice& Device, uint32 DescriptorIndex, const FVulkanUniformBuffer* UniformBuffer);
 
 	// Caches the address for a uniform block slot. UpdateBindlessUniformBlockDescriptors writes the descriptor when the slot is pushed.
-	bool WriteBindlessUniformBlock(uint32 DescriptorIndex, VkDeviceAddress Address);
+	bool WriteBindlessUniformBlock(uint32 DescriptorIndex, VkDeviceAddress Address, uint32 Size);
 
 	// Writes a transient descriptor for every uniform block slot.
 	void UpdateBindlessUniformBlockDescriptors(FVulkanCommandListContext& Context);
@@ -813,9 +813,15 @@ protected:
 	// UB handles when running with bindless descriptor heaps
 	TArray<uint32> BindlessUBIndices;
 
-	// Address cached by WriteBindlessUniformBlock for each slot, parallel to BindlessUBIndices. The descriptor in
-	// BindlessUBIndices is stale once the address changes or the context finalizes, since the finalized payload frees it.
-	TArray<VkDeviceAddress> BindlessUniformBlockBindings;
+	struct FBindlessUniformBlockBinding
+	{
+		VkDeviceAddress Address = 0;
+		uint32 Size = 0;
+	};
+
+	// Binding cached by WriteBindlessUniformBlock for each slot, parallel to BindlessUBIndices. The descriptor in
+	// BindlessUBIndices is stale once the binding changes or the context finalizes, since the finalized payload frees it.
+	TArray<FBindlessUniformBlockBinding> BindlessUniformBlockBindings;
 
 	FVulkanHashableDescriptorInfo* HashableDescriptorInfos;
 	mutable FVulkanDSetKey Key;

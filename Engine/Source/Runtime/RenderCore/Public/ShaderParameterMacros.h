@@ -1860,13 +1860,20 @@ private:
 	INTERNAL_SHADER_PARAMETER_EXPLICIT(UBMT_REFERENCED_STRUCT, TShaderParameterTypeInfo<TUniformBufferBinding<StructType>>, TUniformBufferBinding<StructType>,MemberName,,,EShaderPrecisionModifier::Float,TEXT(#StructType),false)
 
 /** Adds an RDG-tracked uniform buffer view binding backed by a UBO on platforms that support it.
- *  On UBO platforms, generates a standalone cbuffer with ElementType[PLATFORM_MAX_UNIFORM_BUFFER_RANGE_VEC4].
- *  On non-UBO platforms, falls back to a Buffer<ElementType> SRV with the same global name
+ *  On UBO platforms, generates a standalone cbuffer with ElementType[NumElements] and binds min(view size, PLATFORM_MAX_UNIFORM_BUFFER_RANGE).
+ *  On non-UBO platforms, falls back to a regular Buffer<ElementType> SRV member with the same global name (bindless when enabled).
+ *  Only the UBO form honors per-draw offsets set with SetUniformBlockOffset.
  *
- *  ElementType must be a 16-byte-aligned vector type: float4, uint4, or int4.
+ *  The buffer must be created with EBufferUsageFlags::UniformBuffer, and the view must hold at least NumElements elements.
+ *  ElementType must be float4 or uint4 (int4 has no matching typed buffer format for the non-UBO fallback).
+ *  NumElements is emitted verbatim into shader code: an integer literal or a shader macro, at most PLATFORM_MAX_UNIFORM_BUFFER_RANGE_VEC4.
  */
-#define SHADER_PARAMETER_RDG_UNIFORM_BLOCK(ElementType, MemberName) \
-	INTERNAL_SHADER_PARAMETER_EXPLICIT(UBMT_RDG_UNIFORM_BLOCK, TShaderResourceParameterTypeInfo<FRDGBufferSRV*>, FRDGBufferSRV*,MemberName,, = nullptr,EShaderPrecisionModifier::Float,TEXT(#ElementType),false)
+#define SHADER_PARAMETER_RDG_UNIFORM_BLOCK(ElementType, MemberName, NumElements) \
+	INTERNAL_SHADER_PARAMETER_EXPLICIT(UBMT_RDG_UNIFORM_BLOCK, TShaderResourceParameterTypeInfo<FRDGBufferSRV*>, FRDGBufferSRV*,MemberName,, = nullptr,EShaderPrecisionModifier::Float,TEXT(#ElementType ", " #NumElements),false)
+
+/** Same as SHADER_PARAMETER_RDG_UNIFORM_BLOCK, but for an RHI buffer view, for uniform buffers built from RHI resources (e.g. the View uniform buffer). */
+#define SHADER_PARAMETER_UNIFORM_BLOCK(ElementType, MemberName, NumElements) \
+	INTERNAL_SHADER_PARAMETER_EXPLICIT(UBMT_UNIFORM_BLOCK, TShaderResourceParameterTypeInfo<FRHIShaderResourceView*>, FRHIShaderResourceView*,MemberName,, = nullptr,EShaderPrecisionModifier::Float,TEXT(#ElementType ", " #NumElements),false)
 
 /** Informs the RDG pass to transition the buffer into the requested state.
  *

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GlobalRenderResources.h"
+#include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "Containers/ResourceArray.h"
 #include "RenderCore.h"
@@ -310,6 +311,66 @@ public:
 };
 
 FBufferWithRDG* GWhiteVertexBufferWithRDG = new TGlobalResource<FWhiteVertexBufferWithRDG, FRenderResource::EInitPhase::Pre>();
+
+// TODO: add an int4 view once a PF_R32G32B32A32_SINT format exists.
+static constexpr EPixelFormat GUniformBlockDummyFormats[] = { PF_A32B32G32R32F, PF_R32G32B32A32_UINT };
+static_assert(UE_ARRAY_COUNT(GUniformBlockDummyFormats) == FUniformBlockDummyBuffer::NumFormats);
+
+int32 FUniformBlockDummyBuffer::GetFormatIndex(EPixelFormat Format)
+{
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(GUniformBlockDummyFormats); ++Index)
+	{
+		if (GUniformBlockDummyFormats[Index] == Format)
+		{
+			return Index;
+		}
+	}
+	return INDEX_NONE;
+}
+
+FRHIShaderResourceView* FUniformBlockDummyBuffer::GetSRV(EPixelFormat Format) const
+{
+	const int32 Index = GetFormatIndex(Format);
+	checkf(Index != INDEX_NONE, TEXT("Uniform block dummy buffer has no view for format %s."), GPixelFormats[Format].Name);
+	return Index != INDEX_NONE ? SRVs[Index] : nullptr;
+}
+
+FRDGBufferSRVRef FUniformBlockDummyBuffer::GetSRV(FRDGBuilder& GraphBuilder, EPixelFormat Format) const
+{
+	checkf(GetFormatIndex(Format) != INDEX_NONE, TEXT("Uniform block dummy buffer has no view for format %s."), GPixelFormats[Format].Name);
+
+	// Never written, created in a readable state, so RDG does not need to track it.
+	FRDGBufferRef RDGBuffer = GraphBuilder.RegisterExternalBuffer(Buffer, ERDGBufferFlags::SkipTracking);
+	return GraphBuilder.CreateSRV(RDGBuffer, Format);
+}
+
+void FUniformBlockDummyBuffer::InitRHI(FRHICommandListBase& RHICmdList)
+{
+	constexpr uint32 NumElements = PLATFORM_MAX_UNIFORM_BUFFER_RANGE / 16;
+	const TCHAR* Name = TEXT("UniformBlockDummyBuffer");
+
+	FRDGBufferDesc Desc = FRDGBufferDesc::CreateBufferDesc(16, NumElements);
+	Desc.Usage = BUF_Static | BUF_VertexBuffer | BUF_ShaderResource | BUF_UniformBuffer;
+
+	const FRHIBufferCreateDesc CreateDesc =
+		FRHIBufferCreateDesc::Create(Name, Desc.GetSize(), Desc.BytesPerElement, Desc.Usage)
+		.SetInitialState(ERHIAccess::SRVMask);
+
+	Buffer = new FRDGPooledBuffer(RHICmdList, UE::RHIResourceUtils::CreateBufferZeroed(RHICmdList, CreateDesc), Desc, NumElements, Name);
+
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(GUniformBlockDummyFormats); ++Index)
+	{
+		SRVs[Index] = Buffer->GetOrCreateSRV(RHICmdList, FRHIBufferSRVCreateInfo(GUniformBlockDummyFormats[Index]));
+	}
+}
+
+void FUniformBlockDummyBuffer::ReleaseRHI()
+{
+	FMemory::Memzero(SRVs);
+	FBufferWithRDG::ReleaseRHI();
+}
+
+FUniformBlockDummyBuffer* GUniformBlockDummyBuffer = new TGlobalResource<FUniformBlockDummyBuffer, FRenderResource::EInitPhase::Pre>();
 
 /**
  * A class representing a 1x1x1 black volume texture.

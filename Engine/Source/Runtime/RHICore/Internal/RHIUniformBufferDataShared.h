@@ -31,6 +31,7 @@ namespace UE::RHICore
 		}
 		break;
 		case UBMT_SRV:
+		case UBMT_UNIFORM_BLOCK:
 		{
 			FRHIShaderResourceView* ShaderResourceView = Reader.Read<FRHIShaderResourceView*>(Resource);
 			return ShaderResourceView ? ShaderResourceView->GetBindlessHandle() : FRHIDescriptorHandle();
@@ -58,6 +59,7 @@ namespace UE::RHICore
 		case UBMT_RDG_TEXTURE_SRV:
 		case UBMT_RDG_TEXTURE_NON_PIXEL_SRV:
 		case UBMT_RDG_BUFFER_SRV:
+		case UBMT_RDG_UNIFORM_BLOCK:
 		{
 			FRDGShaderResourceView* RDGShaderResourceView = Reader.Read<FRDGShaderResourceView*>(Resource);
 			if (RDGShaderResourceView)

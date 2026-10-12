@@ -647,6 +647,9 @@ enum EUniformBufferBaseType : uint8
 	// RDG-tracked view into a buffer bound as a uniform buffer object (UBO) on platforms that support it.
 	UBMT_RDG_UNIFORM_BLOCK,
 
+	// RHI view into a buffer bound as a uniform buffer object (UBO) on platforms that support it.
+	UBMT_UNIFORM_BLOCK,
+
 	EUniformBufferBaseType_Num,
 	EUniformBufferBaseType_NumBits = 5,
 };
@@ -1575,7 +1578,16 @@ inline bool IsShaderParameterTypeReadOnlyRHIResource(EUniformBufferBaseType Base
 		BaseType == UBMT_SRV ||
 		BaseType == UBMT_SAMPLER ||
 		BaseType == UBMT_RESOURCE_COLLECTION ||
-		BaseType == UBMT_DESCRIPTOR_RANGE;
+		BaseType == UBMT_DESCRIPTOR_RANGE ||
+		BaseType == UBMT_UNIFORM_BLOCK;
+}
+
+/** Returns whether the shader parameter type is a buffer view bound as a uniform buffer object on platforms that support it. */
+inline bool IsShaderParameterTypeUniformBlock(EUniformBufferBaseType BaseType)
+{
+	return
+		BaseType == UBMT_RDG_UNIFORM_BLOCK ||
+		BaseType == UBMT_UNIFORM_BLOCK;
 }
 
 inline bool IsShaderParameterTypeRHIResource(EUniformBufferBaseType BaseType)
@@ -1600,7 +1612,7 @@ inline bool IsShaderParameterTypeForUniformBufferLayout(EUniformBufferBaseType B
 		BaseType == UBMT_RENDER_TARGET_BINDING_SLOTS ||
 
 		// Uniform block occupies a UB binding slot.
-		BaseType == UBMT_RDG_UNIFORM_BLOCK;
+		IsShaderParameterTypeUniformBlock(BaseType);
 }
 
 /** Returns whether the shader parameter type in FRHIUniformBufferLayout is actually ignored by the RHI. */

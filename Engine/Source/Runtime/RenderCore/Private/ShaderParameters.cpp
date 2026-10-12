@@ -328,13 +328,6 @@ static void CreateHLSLUniformBufferStructMembersDeclaration(
 		{
 			CreateHLSLUniformBufferStructMembersDeclaration(*Member.GetStructMetadata(), UniformBufferName, StructPrefix, GlobalPrefix, StructOffset + Member.GetOffset(), Decl, HLSLBaseOffset);
 		}
-		else if (Member.GetBaseType() == UBMT_RDG_UNIFORM_BLOCK)
-		{
-			FTempParameterStringBuilder GlobalParameterName;
-			GenerateGlobalMemberName(GlobalParameterName, Member);
-			Decl.ResourceDecls.Appendf(TEXT("UB_RDG_UNIFORM_BLOCK(%s, %s_%s);\n"), Member.GetShaderType(), *UniformBufferName, *GlobalParameterName);
-			AddRemapping(Member, GlobalParameterName, EShaderParameterType::SRV);
-		}
 		else if (IsShaderParameterTypeForUniformBufferLayout(Member.GetBaseType()))
 		{
 			// Add the constant buffer entry for bindless resource indices
@@ -415,8 +408,19 @@ static void CreateHLSLUniformBufferStructMembersDeclaration(
 	for (int32 MemberIndex = 0; MemberIndex < StructMembers.Num(); ++MemberIndex)
 	{
 		const FShaderParametersMetadata::FMember& Member = StructMembers[MemberIndex];
-		if (Member.GetBaseType() == UBMT_RDG_UNIFORM_BLOCK)
+		if (IsShaderParameterTypeUniformBlock(Member.GetBaseType()))
 		{
+			FTempParameterStringBuilder GlobalParameterName;
+			GenerateGlobalMemberName(GlobalParameterName, Member);
+
+			// The shader type of a uniform block is "ElementType, NumElements", passed through to the shader macros.
+			Decl.ResourceDecls.Appendf(TEXT("UB_UNIFORM_BLOCK_DECL(%s, %s, %s);\n"), *UniformBufferName, *GlobalParameterName, Member.GetShaderType());
+			Decl.ResourceMembers.Appendf(TEXT("UB_UNIFORM_BLOCK_MEMBER(%s, %s, %s);\n"), *UniformBufferName, *GlobalParameterName, Member.GetShaderType());
+
+			// The bindless uniform buffer path would load the block as a bindless SRV, which is wrong for the cbuffer form and drops dynamic offsets.
+			checkf(!bBindlessAccessible, TEXT("Uniform block %s::%s is not supported in a bindless accessible uniform buffer."), UniformBufferStruct.GetStructTypeName(), Member.GetName());
+
+			AddRemapping(Member, GlobalParameterName, EShaderParameterType::SRV);
 			continue;
 		}
 

@@ -355,11 +355,5 @@ MediumSampleRGB SampleAtmosphereMediumRGB(in float3 WorldPos)
 
 float3 GetViewDistanceSkyLightColor()
 {
-#if SHADING_PATH_MOBILE && VERTEXSHADER
-	// Some mobile platforms cannot sample structured buffer in vertex shaders (height fog) so in this case a regular buffer is used.
-	return View.MobileDistantSkyLightLutBufferSRV[0].rgb;
-#else
-	// Use a structured buffer for scalar loads.
-	return View.DistantSkyLightLutBufferSRV[0].rgb; 
-#endif
+	return View.DistantSkyLightLutBufferSRV[0].rgb;
 }

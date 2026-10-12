@@ -546,7 +546,7 @@ bool FVulkanDescriptorSetWriter::WriteBindlessUniformBuffer(FVulkanDevice& Devic
 	if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
 	{
 		BindlessUBIndices[DescriptorIndex] = UniformBuffer->GetBindlessHandle().GetIndex();
-		BindlessUniformBlockBindings[DescriptorIndex] = 0;
+		BindlessUniformBlockBindings[DescriptorIndex] = {};
 		return true;
 	}
 	else
@@ -556,9 +556,9 @@ bool FVulkanDescriptorSetWriter::WriteBindlessUniformBuffer(FVulkanDevice& Devic
 	}
 }
 
-bool FVulkanDescriptorSetWriter::WriteBindlessUniformBlock(uint32 DescriptorIndex, VkDeviceAddress Address)
+bool FVulkanDescriptorSetWriter::WriteBindlessUniformBlock(uint32 DescriptorIndex, VkDeviceAddress Address, uint32 Size)
 {
-	BindlessUniformBlockBindings[DescriptorIndex] = Address;
+	BindlessUniformBlockBindings[DescriptorIndex] = { Address, Size };
 	return true;
 }
 
@@ -566,10 +566,10 @@ void FVulkanDescriptorSetWriter::UpdateBindlessUniformBlockDescriptors(FVulkanCo
 {
 	for (int32 DescriptorIndex = 0; DescriptorIndex < BindlessUniformBlockBindings.Num(); ++DescriptorIndex)
 	{
-		const VkDeviceAddress BindingAddress = BindlessUniformBlockBindings[DescriptorIndex];
-		if (BindingAddress != 0)
+		const FBindlessUniformBlockBinding& Binding = BindlessUniformBlockBindings[DescriptorIndex];
+		if (Binding.Address != 0)
 		{
-			BindlessUBIndices[DescriptorIndex] = Context.AllocateTransientUniformBlockDescriptor(BindingAddress).GetIndex();
+			BindlessUBIndices[DescriptorIndex] = Context.AllocateTransientUniformBlockDescriptor(Binding.Address, Binding.Size).GetIndex();
 		}
 	}
 }

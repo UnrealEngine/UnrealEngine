@@ -141,8 +141,16 @@ bool BuildResourceTableMapping(
 	{
 		const FString& Name = Entry.UniformBufferMemberName;
 
+		TOptional<FParameterAllocation> Allocation = ParameterMap.FindAndRemoveParameterAllocation(Name);
+
+		// A uniform block declared as a UBO is reflected under its standalone cbuffer name.
+		if (!Allocation && IsShaderParameterTypeUniformBlock(static_cast<EUniformBufferBaseType>(Entry.Type)))
+		{
+			Allocation = ParameterMap.FindAndRemoveParameterAllocation(UE::ShaderParameters::UniformBlockCBufferPrefix + Name);
+		}
+
 		// If the shaders uses this member (eg View_PerlinNoise3DTexture)...
-		if (TOptional<FParameterAllocation> Allocation = ParameterMap.FindAndRemoveParameterAllocation(Name))
+		if (Allocation)
 		{
 			FStringView UniformBufferName = Entry.GetUniformBufferName();
 
@@ -209,7 +217,9 @@ bool BuildResourceTableMapping(
 				OutSRT.UnorderedAccessViewMap.Add(ResourceMap);
 				break;     
 			case UBMT_RDG_UNIFORM_BLOCK:
-				if (bSupportsUniformBufferObjects)
+			case UBMT_UNIFORM_BLOCK:
+				// Follow what the shader declared (see UB_UNIFORM_BLOCK_DECL).
+				if (bSupportsUniformBufferObjects && ParameterType == EShaderParameterType::UniformBuffer)
 				{
 					// For UBOs the bind target is the standalone cbuffer's BufferIndex (its bind slot), not BaseIndex (which is always 0 for UB-type parameters).
 					OutSRT.UniformBlockMap.Add(FRHIResourceTableEntry::Create(UniformBufferIndex, Entry.ResourceIndex, Allocation->BufferIndex));

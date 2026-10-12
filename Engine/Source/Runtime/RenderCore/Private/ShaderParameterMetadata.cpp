@@ -326,6 +326,7 @@ const TCHAR* const kShaderParameterMacroNames[] = {
 	TEXT("DESCRIPTOR_RANGE"), // UBMT_DESCRIPTOR_RANGE,
 	
 	TEXT("SHADER_PARAMETER_RDG_UNIFORM_BLOCK"), // UBMT_RDG_UNIFORM_BLOCK,
+	TEXT("SHADER_PARAMETER_UNIFORM_BLOCK"), // UBMT_UNIFORM_BLOCK,
 };
 
 static_assert(UE_ARRAY_COUNT(kShaderParameterMacroNames) == int32(EUniformBufferBaseType_Num), "Shader parameter enum does not match name macro name array.");
@@ -718,11 +719,11 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 					UE_LOGF(LogRendererCore, Fatal, "%lsShader parameter struct reference can only be done in shader parameter structs.", *GetMemberErrorPrefix());
 				}
 			}
-			else if (BaseType == UBMT_RDG_UNIFORM_BLOCK)
+			else if (IsShaderParameterTypeUniformBlock(BaseType))
 			{
 				if (UseCase != EUseCase::UniformBuffer)
 				{
-					UE_LOGF(LogRendererCore, Fatal, "%lsSHADER_PARAMETER_RDG_UNIFORM_BLOCK is only allowed inside a uniform buffer struct (BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT / BEGIN_UNIFORM_BUFFER_STRUCT).", *GetMemberErrorPrefix());
+					UE_LOGF(LogRendererCore, Fatal, "%ls%ls is only allowed inside a uniform buffer struct (BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT / BEGIN_UNIFORM_BUFFER_STRUCT).", *GetMemberErrorPrefix(), GetShaderParameterMacroName(BaseType));
 				}
 			}
 			else if (BaseType == UBMT_NESTED_STRUCT || BaseType == UBMT_INCLUDED_STRUCT)
@@ -751,7 +752,7 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 			}
 
 			// Validate the shader binding type.
-			if (bIsRHIResource || (bIsRDGResource && !IsRDGResourceAccessType(BaseType) && BaseType != UBMT_RDG_UNIFORM_BUFFER && BaseType != UBMT_RDG_UNIFORM_BLOCK))
+			if ((bIsRHIResource || (bIsRDGResource && !IsRDGResourceAccessType(BaseType) && BaseType != UBMT_RDG_UNIFORM_BUFFER)) && !IsShaderParameterTypeUniformBlock(BaseType))
 			{
 				EShaderCodeResourceBindingType BindingType = ParseShaderResourceBindingType(ShaderType);
 
@@ -1103,18 +1104,18 @@ void FShaderParametersMetadata::InitializeUniformBufferDeclaration()
 	}
 }
 
-// Register a synthetic FUniformBufferEntry for every UBMT_RDG_UNIFORM_BLOCK
+// Register a synthetic FUniformBufferEntry for every UBMT_RDG_UNIFORM_BLOCK / UBMT_UNIFORM_BLOCK
 static void RegisterUniformBlockEntries(const TCHAR* UniformBufferName, const FString& GlobalPrefix, TConstArrayView<FShaderParametersMetadata::FMember> Members, TMap<FString, FUniformBufferEntry>& UniformBufferMap)
 {
 	for (const FShaderParametersMetadata::FMember& Member : Members)
 	{
 		const EUniformBufferBaseType BaseType = Member.GetBaseType();
 
-		if (BaseType == UBMT_RDG_UNIFORM_BLOCK)
+		if (IsShaderParameterTypeUniformBlock(BaseType))
 		{
 			const FString CBufferName = GlobalPrefix.IsEmpty()
-				? FString::Printf(TEXT("%s_%s"), UniformBufferName, Member.GetName())
-				: FString::Printf(TEXT("%s_%s_%s"), UniformBufferName, *GlobalPrefix, Member.GetName());
+				? FString::Printf(TEXT("%s%s_%s"), UE::ShaderParameters::UniformBlockCBufferPrefix, UniformBufferName, Member.GetName())
+				: FString::Printf(TEXT("%s%s_%s_%s"), UE::ShaderParameters::UniformBlockCBufferPrefix, UniformBufferName, *GlobalPrefix, Member.GetName());
 
 			FUniformBufferEntry Entry;
 			Entry.MemberNameBuffer = MakeShareable(new TArray<TCHAR>());

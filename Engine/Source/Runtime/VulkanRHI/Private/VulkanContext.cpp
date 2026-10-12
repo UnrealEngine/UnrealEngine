@@ -700,9 +700,10 @@ void FVulkanCommandListContext::Finalize(TArray<FVulkanPayload*>& OutPayloads)
 	FVulkanContextCommon::Finalize(OutPayloads);
 }
 
-FRHIDescriptorHandle FVulkanCommandListContext::AllocateTransientUniformBlockDescriptor(VkDeviceAddress Address)
+FRHIDescriptorHandle FVulkanCommandListContext::AllocateTransientUniformBlockDescriptor(VkDeviceAddress Address, uint32 Size)
 {
-	if (FRHIDescriptorHandle* ExistingHandle = TransientUniformBlockDescriptors.Find(Address))
+	const TTuple<VkDeviceAddress, uint32> Key(Address, Size);
+	if (FRHIDescriptorHandle* ExistingHandle = TransientUniformBlockDescriptors.Find(Key))
 	{
 		return *ExistingHandle;
 	}
@@ -710,9 +711,9 @@ FRHIDescriptorHandle FVulkanCommandListContext::AllocateTransientUniformBlockDes
 	FVulkanBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
 	const FRHIDescriptorHandle DescriptorHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::CBV);
 
-	// Uniform block views always leave a full PLATFORM_MAX_UNIFORM_BUFFER_RANGE addressable past the bound offset (see ValidateUniformBlockBind).
-	BindlessDescriptorManager->UpdateDescriptor({}, DescriptorHandle, Address, PLATFORM_MAX_UNIFORM_BUFFER_RANGE, true);
-	TransientUniformBlockDescriptors.Add(Address, DescriptorHandle);
+	// Size is the uniform block bind size, see GetUniformBlockBindSize and ValidateUniformBlockBind.
+	BindlessDescriptorManager->UpdateDescriptor({}, DescriptorHandle, Address, Size, true);
+	TransientUniformBlockDescriptors.Add(Key, DescriptorHandle);
 	return DescriptorHandle;
 }
 
