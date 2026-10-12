@@ -134,6 +134,8 @@ uint32 FUdpMessageBeacon::Run()
 void FUdpMessageBeacon::Stop()
 {
 	Stopping = true;
+	// Wake Run() so shutdown doesn't block until the next beacon interval (1s or more).
+	EndpointLeftEvent->Trigger();
 }
 
 
