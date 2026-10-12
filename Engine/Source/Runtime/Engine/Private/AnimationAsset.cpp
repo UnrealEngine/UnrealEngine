@@ -696,12 +696,17 @@ void UAnimationAsset::ValidateSkeleton()
 	if (Skeleton && Skeleton->GetGuid() != SkeletonGuid)
 	{
 #if WITH_EDITOR
-		// reset Skeleton
-		ReplaceSkeleton(Skeleton);
-		UE_LOGF(LogAnimation, Verbose, "Needed to reset skeleton. Resave this asset to speed up load time: %ls", *GetPathNameSafe(this));
-#else
-		UE_LOGF(LogAnimation, Warning, "Skeleton GUID is out-of-date, this should have been updated during cook. %ls", *GetPathNameSafe(this));
+		if (!GetOutermost()->HasAnyPackageFlags(PKG_Cooked))
+		{
+			// reset Skeleton
+			ReplaceSkeleton(Skeleton);
+			UE_LOGF(LogAnimation, Verbose, "Needed to reset skeleton. Resave this asset to speed up load time: %ls", *GetPathNameSafe(this));
+		}
+		else
 #endif
+		{
+			UE_LOGF(LogAnimation, Warning, "Skeleton GUID is out-of-date, this should have been updated during cook. %ls", *GetPathNameSafe(this));
+		}
 	}
 }
 
