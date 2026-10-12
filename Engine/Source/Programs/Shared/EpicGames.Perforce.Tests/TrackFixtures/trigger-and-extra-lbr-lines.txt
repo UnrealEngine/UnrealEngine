@@ -1,0 +1,25 @@
+Trigger example-trigger .123s
+--- lapse .123s
+--- usage 27+2us 0+32io 0+0net 123k 0pf 
+--- memory cmd/proc 21mb/21mb
+--- rpc msgs/size in+out 2+4/0mb+0mb himarks 123/123 snd/rcv .123s/.123s
+--- filetotals (svr) send/recv files+bytes 0+0mb/0+0mb
+--- db.user
+---   pages in+out+cached 4+0+3
+---   locks read/write 1/0 rows get+pos+scan put+del 1+0+0 0+0
+--- db.group
+---   pages in+out+cached 123+0+96
+---   locks read/write 1/0 rows get+pos+scan put+del 0+123+123 0+0
+---   total lock wait+held read/write 0ms+3ms/0ms+0ms
+---   peek count 1 wait+held total/max 0ms+0ms/0ms+0ms
+--- db.repo
+---   pages in+out+cached 3+0+2
+---   locks read/write 1/0 rows get+pos+scan put+del 0+1+1 0+0
+--- db.protect
+---   pages in+out+cached 123+0+96
+---   locks read/write 0/0 rows get+pos+scan put+del 0+1+123 0+0
+---   peek count 3 wait+held total/max 0ms+24ms/0ms+24ms
+--- lbr Compress
+---   opens+closes+checkins+exists 2+2+0+0
+---   reads+readbytes+writes+writebytes 2+9.4K+0+0
+---   digests+filesizes+modtimes+copies 0+0+0+1

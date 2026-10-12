@@ -21,9 +21,27 @@ namespace EpicGames.Perforce
 	/// <summary>
 	/// Experimental implementation of <see cref="IPerforceConnection"/> which wraps the native C++ API.
 	/// </summary>
-	public sealed class NativePerforceConnection : IPerforceConnection, IDisposable
+	public sealed class NativePerforceConnection : IPerforceConnection, IPerforceServerVariables, IDisposable
 	{
 		const string NativeDll = "EpicGames.Perforce.Native";
+
+		/// <summary>
+		/// Variables to send with the next commands, as requested by the caller
+		/// </summary>
+		readonly PerforceServerVariableScopes _serverVariables = new();
+
+		/// <summary>
+		/// Set once the native library turns out not to have the function for setting variables (an older build). Only touched by the thread that runs commands.
+		/// </summary>
+		bool _serverVariablesUnsupported;
+
+		/// <summary>
+		/// The track handler the native client was created for, or null if it was not asked for track output
+		/// </summary>
+		volatile Action<PerforceTrack>? _trackHandler;
+
+		/// <inheritdoc/>
+		public IDisposable SetServerVariables(IReadOnlyList<KeyValuePair<string, string>> variables) => _serverVariables.Push(variables);
 
 		[StructLayout(LayoutKind.Sequential)]
 		class NativeSettings
@@ -48,6 +66,7 @@ namespace EpicGames.Perforce
 
 			[MarshalAs(UnmanagedType.LPStr)]
 			public string? _appVersion;
+
 		}
 
 		[StructLayout(LayoutKind.Sequential)]
@@ -75,8 +94,24 @@ namespace EpicGames.Perforce
 		[DllImport(NativeDll, CallingConvention = CallingConvention.Cdecl)]
 		static extern IntPtr Client_Create(NativeSettings? settings, NativeWriteBuffer writeBuffer, IntPtr onBufferReadyFnPtr);
 
-		[DllImport(NativeDll, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi, BestFitMapping = false, ThrowOnUnmappableChar = true)]
-		static extern void Client_Command(IntPtr client, [MarshalAs(UnmanagedType.LPStr)] string command, int numArgs, IntPtr[] args, byte[]? inputData, int inputLength, byte[]? promptResponse, bool interceptIo);
+		// Like Client_Create, but a non-zero track asks the server for performance tracking output on every command. Missing from native libraries built before track support.
+		[DllImport(NativeDll, CallingConvention = CallingConvention.Cdecl)]
+		static extern IntPtr Client_CreateWithTrack(NativeSettings? settings, int track, NativeWriteBuffer writeBuffer, IntPtr onBufferReadyFnPtr);
+
+		// The command name is passed as null terminated UTF-8, like the arguments, so no marshalling is left to fail once the variables are set
+		[DllImport(NativeDll, CallingConvention = CallingConvention.Cdecl)]
+		static extern void Client_Command(IntPtr client, byte[] command, int numArgs, IntPtr[] args, byte[]? inputData, int inputLength, byte[]? promptResponse, bool interceptIo);
+
+		// Name and value are null terminated UTF-8, like the command arguments
+		[DllImport(NativeDll, CallingConvention = CallingConvention.Cdecl)]
+		static extern void Client_SetVar(IntPtr client, byte[] name, byte[] value);
+
+		static byte[] ToNullTerminatedUtf8(string text)
+		{
+			byte[] data = new byte[Encoding.UTF8.GetByteCount(text) + 1];
+			Encoding.UTF8.GetBytes(text, data);
+			return data;
+		}
 
 		[DllImport(NativeDll, CallingConvention = CallingConvention.Cdecl)]
 		static extern void Client_CancelCommand(IntPtr client);
@@ -145,9 +180,14 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// Response object for a request
 		/// </summary>
-		class Response : IPerforceOutput
+		class Response : IPerforceOutput, IPerforceTrackSink
 		{
 			readonly NativePerforceConnection _outer;
+			readonly IPerforceTrackSink? _trackSink;
+
+			bool IPerforceTrackSink.IsTracking => _trackSink != null;
+			void IPerforceTrackSink.AddTrackText(string text) => _trackSink?.AddTrackText(text);
+			void IPerforceTrackSink.CompleteTrack() => _trackSink?.CompleteTrack();
 
 			PinnedBuffer? _buffer;
 			int _bufferPos;
@@ -164,9 +204,10 @@ namespace EpicGames.Perforce
 
 			public ReadOnlyMemory<byte> Data => (_buffer == null) ? ReadOnlyMemory<byte>.Empty : _buffer.Data.Slice(_bufferPos, _bufferLen - _bufferPos);
 
-			public Response(NativePerforceConnection outer)
+			public Response(NativePerforceConnection outer, IPerforceTrackSink? trackSink = null)
 			{
 				_outer = outer;
+				_trackSink = trackSink;
 			}
 
 			public async ValueTask DisposeAsync()
@@ -530,11 +571,34 @@ namespace EpicGames.Perforce
 				nativeSettings._appVersion = Settings.AppVersion;
 			}
 
+			// Read once: the client asks the server for track output for its whole life, so commands must follow this decision
+			// even if the setting is changed later
+			Action<PerforceTrack>? trackHandler = (Settings as IPerforceTrackSettings)?.TrackHandler;
+			_trackHandler = trackHandler;
+
 			_requests.Add((() =>
 			{
 				NativeWriteBuffer writeBuffer = new();
 				GetNextWriteBuffer(writeBuffer, 1);
-				_client = Client_Create(nativeSettings, writeBuffer, _onBufferReadyFnPtr);
+				if (trackHandler == null)
+				{
+					_client = Client_Create(nativeSettings, writeBuffer, _onBufferReadyFnPtr);
+				}
+				else
+				{
+					try
+					{
+						_client = Client_CreateWithTrack(nativeSettings, 1, writeBuffer, _onBufferReadyFnPtr);
+					}
+					catch (EntryPointNotFoundException)
+					{
+						// A native library built before track support cannot ask the server for track output. Connect without, and drop the
+						// handler so commands are not treated as tracked (nothing would arrive, and plain text commands would be refused for no reason).
+						_trackHandler = null;
+						Logger.LogWarning("The native Perforce library does not support track output; the track handler will not be called.");
+						_client = Client_Create(nativeSettings, writeBuffer, _onBufferReadyFnPtr);
+					}
+				}
 			}, response));
 
 			List<PerforceResponse> records = await ((IPerforceOutput)response).ReadResponsesAsync(null, default);
@@ -627,12 +691,59 @@ namespace EpicGames.Perforce
 				allArguments.AddRange(fileArguments);
 			}
 
-			Response response = new(this);
-			_requests.Add((() => ExecCommand(command, allArguments, specData, promptResponse, interceptIo), response));
+			// Only collects track output if the settings asked for it, in which case the native client was created asking the server for it
+			Action<PerforceTrack>? trackHandler = _trackHandler;
+			IPerforceTrackSink? trackSink = null;
+			if (trackHandler != null)
+			{
+				if (PerforceTrackCollector.SupportsTracking(command, arguments))
+				{
+					trackSink = new PerforceTrackCollector(trackHandler, command, Logger);
+				}
+				else if (PerforceTrackCollector.ReturnsPlainText(command, arguments))
+				{
+					// The server's track text would be mixed into the command's own text, so this cannot be run on this connection
+					throw new NotSupportedException($"'{command}' returns plain text and cannot be run on a native connection that has a track handler. Use a connection without one.");
+				}
+				else
+				{
+					// The server sends track text for every command on this connection; commands that are not tracked drop it
+					trackSink = PerforceTrackCollector.CreateDiscard(command, Logger);
+				}
+			}
+			Response response = new(this, trackSink);
+			IReadOnlyList<KeyValuePair<string, string>> serverVariables = _serverVariables.Current;
+			_requests.Add((() => ExecCommand(command, allArguments, specData, promptResponse, interceptIo, serverVariables), response));
 			return response;
 		}
 
-		private void ExecCommand(string command, List<string> args, byte[]? inputData, string? promptResponse, bool interceptIo)
+		private void ApplyServerVariables(IReadOnlyList<KeyValuePair<string, string>> wanted)
+		{
+			if (_serverVariablesUnsupported)
+			{
+				return;
+			}
+
+			// The native client drops its variables once a command has run, so they are set again before every command. That also means
+			// nothing carries over to commands that run after the scope that requested them has ended.
+			foreach (KeyValuePair<string, string> variable in wanted)
+			{
+				try
+				{
+					Client_SetVar(_client, ToNullTerminatedUtf8(variable.Key), ToNullTerminatedUtf8(variable.Value));
+				}
+				catch (EntryPointNotFoundException)
+				{
+					// An older native library without this function: the commands run without the variables, which a caller that
+					// depends on them has to detect from the results.
+					_serverVariablesUnsupported = true;
+					Logger.LogWarning("The native Perforce library does not support server variables; '{Name}' was not sent.", variable.Key);
+					return;
+				}
+			}
+		}
+
+		private void ExecCommand(string command, List<string> args, byte[]? inputData, string? promptResponse, bool interceptIo, IReadOnlyList<KeyValuePair<string, string>> serverVariables)
 		{
 			StringBuilder argList = new();
 			for (int idx = 0; idx < args.Count; idx++)
@@ -653,6 +764,7 @@ namespace EpicGames.Perforce
 				: _hangMonitor.Start($"{command} {argList}");
 			long initialAllocatedSize = GetAllocatedSize();
 
+			byte[] commandBytes = ToNullTerminatedUtf8(command);
 			List<IntPtr> nativeArgs = [];
 			try
 			{
@@ -674,7 +786,10 @@ namespace EpicGames.Perforce
 
 				try
 				{
-					Client_Command(_client, command, nativeArgs.Count, [.. nativeArgs], inputData, inputData?.Length ?? 0, promptResponseBytes, interceptIo);
+					// Only now, after everything that can fail while preparing the command: the native client keeps the variables until a command
+					// has run, so setting them earlier could leave them behind for the next command
+					ApplyServerVariables(serverVariables);
+					Client_Command(_client, commandBytes, nativeArgs.Count, [.. nativeArgs], inputData, inputData?.Length ?? 0, promptResponseBytes, interceptIo);
 				}
 				catch (Exception ex)
 				{

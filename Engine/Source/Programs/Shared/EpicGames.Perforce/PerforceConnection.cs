@@ -18,8 +18,13 @@ namespace EpicGames.Perforce
 	/// <summary>
 	/// Stores settings for communicating with a Perforce server.
 	/// </summary>
-	public sealed class PerforceConnection : IPerforceConnection
+	public sealed class PerforceConnection : IPerforceConnection, IPerforceServerVariables
 	{
+		readonly PerforceServerVariableScopes _serverVariables = new();
+
+		/// <inheritdoc/>
+		public IDisposable SetServerVariables(IReadOnlyList<KeyValuePair<string, string>> variables) => _serverVariables.Push(variables);
+
 		/// <summary>
 		/// Default tracer. A custom tracer can also be passed to constructor or factory methods.
 		/// </summary>
@@ -147,6 +152,7 @@ namespace EpicGames.Perforce
 				{
 					settings.AppVersion = AppVersion;
 				}
+				settings.TrackHandler = TrackHandler;
 				return settings;
 			}
 		}
@@ -209,6 +215,14 @@ namespace EpicGames.Perforce
 		/// Additional options to append to the command line
 		/// </summary>
 		public List<string> GlobalOptions { get; } = [];
+
+		/// <summary>
+		/// Optional handler for the server's performance data. When set, the commands that can be tracked (see
+		/// <see cref="IPerforceTrackSettings.TrackHandler"/> for which) are sent with -Ztrack, and the parsed <see cref="PerforceTrack"/> is
+		/// passed to the handler once each of them has been read completely. Other commands are sent exactly as before. Null by default,
+		/// in which case nothing is requested and behaviour is exactly as before.
+		/// </summary>
+		public Action<PerforceTrack>? TrackHandler { get; set; }
 
 		/// <inheritdoc/>
 		public ILogger Logger { get; set; }
@@ -275,6 +289,7 @@ namespace EpicGames.Perforce
 			: this(settings.ServerAndPort, settings.UserName, settings.ClientName, settings.AppName, settings.AppVersion, logger, tracer)
 		{
 			HostName = settings.HostName;
+			TrackHandler = (settings as IPerforceTrackSettings)?.TrackHandler;
 		}
 
 		/// <summary>
@@ -285,6 +300,7 @@ namespace EpicGames.Perforce
 			: this(other.ServerAndPort, other.UserName, other.ClientName, other.AppName, other.AppVersion, other.Logger, other.Tracer)
 		{
 			GlobalOptions.AddRange(other.GlobalOptions);
+			TrackHandler = other.TrackHandler;
 		}
 
 		/// <inheritdoc/>
@@ -292,7 +308,7 @@ namespace EpicGames.Perforce
 		{
 		}
 
-		List<string> GetGlobalArguments()
+		List<string> GetGlobalArguments(bool includeTrack = false)
 		{
 			List<string> arguments = [];
 			if (ServerAndPort != null)
@@ -320,6 +336,25 @@ namespace EpicGames.Perforce
 				arguments.Add($"-zversion={AppVersion}");
 			}
 			arguments.AddRange(GlobalOptions);
+			if (includeTrack)
+			{
+				// Only for commands whose output goes through the marshalled-record reader; plain-text commands such as 'set'
+				// would otherwise get the performance lines mixed into their output.
+				arguments.Add("-Ztrack");
+			}
+			return arguments;
+		}
+
+		/// <summary>
+		/// The global arguments for a command that runs through <see cref="Command"/>, which also carry any server variables set on this connection
+		/// </summary>
+		List<string> GetCommandGlobalArguments(bool includeTrack)
+		{
+			List<string> arguments = GetGlobalArguments(includeTrack);
+			foreach (KeyValuePair<string, string> variable in _serverVariables.Current)
+			{
+				arguments.Add($"-z{variable.Key}={variable.Value}");
+			}
 			return arguments;
 		}
 
@@ -334,7 +369,10 @@ namespace EpicGames.Perforce
 			{
 				throw new NotSupportedException($"{nameof(interceptIo)} option is not supported through legacy Perforce client");
 			}
-			return new PerforceChildProcess(command, arguments, fileArguments, inputData, GetGlobalArguments(), Logger);
+			// Read once, so the decision to send -Ztrack and the collector always agree even if the setting is changed from another thread
+			Action<PerforceTrack>? trackHandler = TrackHandler;
+			IPerforceTrackSink? trackSink = (trackHandler != null && PerforceTrackCollector.SupportsTracking(command, arguments)) ? new PerforceTrackCollector(trackHandler, command, Logger) : null;
+			return new PerforceChildProcess(command, arguments, fileArguments, inputData, GetCommandGlobalArguments(trackSink != null), Logger, trackSink);
 		}
 
 		/// <summary>

@@ -15,7 +15,7 @@ namespace EpicGames.Perforce
 	/// <summary>
 	/// Wraps a call to a p4.exe child process, and allows reading data from it
 	/// </summary>
-	public sealed class PerforceChildProcess : IPerforceOutput, IDisposable
+	public sealed class PerforceChildProcess : IPerforceOutput, IPerforceTrackSink, IDisposable
 	{
 		/// <summary>
 		/// The process group
@@ -60,7 +60,23 @@ namespace EpicGames.Perforce
 		/// <param name="globalOptions"></param>
 		/// <param name="logger">Logging device</param>
 		public PerforceChildProcess(string command, IReadOnlyList<string> arguments, IReadOnlyList<string>? fileArguments, byte[]? inputData, IReadOnlyList<string> globalOptions, ILogger logger)
+			: this(command, arguments, fileArguments, inputData, globalOptions, logger, null)
 		{
+		}
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		/// <param name="command"></param>
+		/// <param name="arguments">Command line arguments</param>
+		/// <param name="fileArguments">File arguments, which may be placed in a response file</param>
+		/// <param name="inputData">Input data to pass to the child process</param>
+		/// <param name="globalOptions"></param>
+		/// <param name="logger">Logging device</param>
+		/// <param name="trackSink">Receives the server's performance records. The caller is responsible for also passing -Ztrack in <paramref name="globalOptions"/>; null if track output was not requested.</param>
+		public PerforceChildProcess(string command, IReadOnlyList<string> arguments, IReadOnlyList<string>? fileArguments, byte[]? inputData, IReadOnlyList<string> globalOptions, ILogger logger, IPerforceTrackSink? trackSink)
+		{
+			_trackSink = trackSink;
 			string perforceFileName = GetExecutable();
 
 			List<string> fullArguments = ["-G", .. globalOptions];
@@ -84,6 +100,17 @@ namespace EpicGames.Perforce
 
 			_buffer = new byte[64 * 1024];
 		}
+
+		readonly IPerforceTrackSink? _trackSink;
+
+		/// <inheritdoc/>
+		bool IPerforceTrackSink.IsTracking => _trackSink != null;
+
+		/// <inheritdoc/>
+		void IPerforceTrackSink.AddTrackText(string text) => _trackSink?.AddTrackText(text);
+
+		/// <inheritdoc/>
+		void IPerforceTrackSink.CompleteTrack() => _trackSink?.CompleteTrack();
 
 		/// <summary>
 		/// Gets the path to the P4.EXE executable

@@ -52,6 +52,8 @@ namespace EpicGames.Perforce
 			public static readonly Utf8String Info = new("info");
 			public static readonly Utf8String Error = new("error");
 			public static readonly Utf8String Io = new("io");
+			public static readonly Utf8String Text = new("text");
+			public static readonly Utf8String Data = new("data");
 			public static readonly Utf8String Func = new("func");
 			public static readonly Utf8String IsSparse = new("isSparse");
 		}
@@ -60,6 +62,52 @@ namespace EpicGames.Perforce
 		/// Standard prefix for a returned record: record indicator, string, 4 bytes, 'code', string, [value]
 		/// </summary>
 		static readonly byte[] s_recordPrefix = [(byte)'{', (byte)'s', 4, 0, 0, 0, (byte)'c', (byte)'o', (byte)'d', (byte)'e', (byte)'s'];
+
+		static readonly CachedRecordInfo s_trackTextRecordInfo = PerforceReflection.GetCachedRecordInfo(typeof(PerforceTrackText));
+
+		/// <summary>
+		/// Returns the output's track sink if track output was requested for it; null otherwise, which keeps the readers
+		/// strict about unexpected record types exactly as they were before track support existed.
+		/// </summary>
+		static IPerforceTrackSink? GetActiveTrackSink(IPerforceOutput perforce) => (perforce is IPerforceTrackSink { IsTracking: true } sink) ? sink : null;
+
+		/// <summary>
+		/// Checks whether an untyped record is a text record carrying track output, and extracts its text. Only called for an output that
+		/// has a track sink. On the command line connection only tracked commands get one (see <see cref="PerforceTrackCollector.SupportsTracking"/>),
+		/// and other commands are not asked for track output at all, so their text records reach the caller exactly as before. On a native
+		/// connection with a handler the server sends track output for every command; commands that are not tracked get a sink that discards
+		/// it, and commands that print plain text are refused, so text that is not track output is never mistaken for it.
+		/// </summary>
+		static bool TryGetTrackText(PerforceRecord record, [NotNullWhen(true)] out string? text)
+		{
+			text = null;
+
+			// Most records are not text records, so decide that first without creating any strings
+			bool isText = false;
+			foreach (KeyValuePair<Utf8String, PerforceValue> row in record.Rows)
+			{
+				if (row.Key == ReadOnlyUtf8StringConstants.Code)
+				{
+					isText = row.Value.AsString() == ReadOnlyUtf8StringConstants.Text;
+					break;
+				}
+			}
+			if (!isText)
+			{
+				return false;
+			}
+
+			foreach (KeyValuePair<Utf8String, PerforceValue> row in record.Rows)
+			{
+				if (row.Key == ReadOnlyUtf8StringConstants.Data)
+				{
+					text = row.Value.ToString();
+				}
+			}
+			// A text record with no data is still a track record, so it is consumed like any other rather than handed to the caller
+			text ??= String.Empty;
+			return true;
+		}
 
 		class BufferedPerforceOutput : IPerforceOutput
 		{
@@ -225,6 +273,8 @@ namespace EpicGames.Perforce
 
 			List<PerforceResponse> responses = [];
 
+			IPerforceTrackSink? trackSink = GetActiveTrackSink(perforce);
+
 			// Read all the records into a list
 			long parsedLen = 0;
 			long maxParsedLen = 0;
@@ -249,13 +299,16 @@ namespace EpicGames.Perforce
 				for (; ; )
 				{
 					int newBufferPos = bufferPos;
-					if (!TryReadResponse(data, ref newBufferPos, statRecordInfo, out PerforceResponse? response))
+					if (!TryReadResponse(data, ref newBufferPos, statRecordInfo, trackSink, out PerforceResponse? response))
 					{
 						maxParsedLen = parsedLen + newBufferPos;
 						break;
 					}
 
-					yield return response;
+					if (response != null)
+					{
+						yield return response;
+					}
 					bufferPos = newBufferPos;
 				}
 
@@ -273,6 +326,9 @@ namespace EpicGames.Perforce
 				string hexDump = FormatDataAsHexDump(perforce.Data.Span.Slice(sliceOffset, Math.Min(1024, perforce.Data.Length - sliceOffset)));
 				throw new PerforceException("Unparsable data at offset {0}+{1}/{2}.\nString data from offset {3}:{4}\nHex data from offset {3}:{5}", parsedLen, maxParsedLen - parsedLen, parsedLen + perforce.Data.Length, dumpOffset, strDump, hexDump);
 			}
+
+			// Only a response that was read completely produces a measurement
+			trackSink?.CompleteTrack();
 		}
 
 		/// <summary>
@@ -287,6 +343,7 @@ namespace EpicGames.Perforce
 			CachedRecordInfo? statRecordInfo = (statRecordType == null) ? null : PerforceReflection.GetCachedRecordInfo(statRecordType);
 
 			List<PerforceResponse> responses = [];
+			IPerforceTrackSink? trackSink = GetActiveTrackSink(perforce);
 
 			// Read all the records into a list
 			long maxParsedLen;
@@ -304,13 +361,16 @@ namespace EpicGames.Perforce
 				for (; ; )
 				{
 					int newBufferPos = bufferPos;
-					if (!TryReadResponse(data, ref newBufferPos, statRecordInfo, out PerforceResponse? response))
+					if (!TryReadResponse(data, ref newBufferPos, statRecordInfo, trackSink, out PerforceResponse? response))
 					{
 						maxParsedLen = newBufferPos;
 						break;
 					}
 
-					responses.Add(response);
+					if (response != null)
+					{
+						responses.Add(response);
+					}
 					bufferPos = newBufferPos;
 				}
 
@@ -334,6 +394,9 @@ namespace EpicGames.Perforce
 				throw new PerforceException("Unparsable data at offset {0}.\nString data from offset {1}:{2}\nHex data from offset {1}:{3}", maxParsedLen, sliceOffset, strDump, hexDump);
 			}
 
+			// Only a response that was read completely produces a measurement
+			trackSink?.CompleteTrack();
+
 			return responses;
 		}
 
@@ -347,6 +410,7 @@ namespace EpicGames.Perforce
 		public static async Task ReadRecordsAsync(this IPerforceOutput perforce, Action<PerforceRecord> handleRecord, CancellationToken cancellationToken)
 		{
 			PerforceRecord record = new();
+			IPerforceTrackSink? trackSink = GetActiveTrackSink(perforce);
 			while (await perforce.ReadAsync(cancellationToken))
 			{
 				// Start a read to add more data
@@ -362,6 +426,13 @@ namespace EpicGames.Perforce
 						bufferPos = initialBufferPos;
 						break;
 					}
+
+					if (trackSink != null && TryGetTrackText(record, out string? trackText))
+					{
+						trackSink.AddTrackText(trackText);
+						continue;
+					}
+
 					handleRecord(record);
 				}
 				perforce.Discard(bufferPos);
@@ -372,6 +443,9 @@ namespace EpicGames.Perforce
 			{
 				throw new PerforceException("Unexpected trailing response data from server:{0}", FormatDataAsString(perforce.Data.Span));
 			}
+
+			// Only a response that was read completely produces a measurement
+			trackSink?.CompleteTrack();
 		}
 
 		/// <summary>
@@ -470,9 +544,10 @@ namespace EpicGames.Perforce
 		/// <param name="buffer">The buffer to read from</param>
 		/// <param name="bufferPos">Current read position within the buffer</param>
 		/// <param name="statRecordInfo">The type of record expected to parse from the response</param>
-		/// <param name="response">Receives the response object on success</param>
-		/// <returns>True if a response was read, false if the buffer needs more data</returns>
-		static bool TryReadResponse(ReadOnlyMemory<byte> buffer, ref int bufferPos, CachedRecordInfo? statRecordInfo, [NotNullWhen(true)] out PerforceResponse? response)
+		/// <param name="trackSink">Receives track text records when tracking is on. Such a record is consumed without producing a response.</param>
+		/// <param name="response">Receives the response object, or null if a track text record was consumed instead</param>
+		/// <returns>True if a record was read (the response is null for a consumed track record), false if the buffer needs more data</returns>
+		static bool TryReadResponse(ReadOnlyMemory<byte> buffer, ref int bufferPos, CachedRecordInfo? statRecordInfo, IPerforceTrackSink? trackSink, out PerforceResponse? response)
 		{
 			if (bufferPos + s_recordPrefix.Length + 4 > buffer.Length)
 			{
@@ -528,6 +603,15 @@ namespace EpicGames.Perforce
 					return false;
 				}
 			}
+			else if (code == ReadOnlyUtf8StringConstants.Text && trackSink != null)
+			{
+				// Only reachable when -Ztrack was requested for this command; otherwise a text record is still unexpected
+				if (!TryReadTypedRecord(buffer, ref bufferPos, s_trackTextRecordInfo, out record))
+				{
+					response = null;
+					return false;
+				}
+			}
 			else
 			{
 				throw new PerforceException("Unknown return code for record: {0}", code);
@@ -539,6 +623,15 @@ namespace EpicGames.Perforce
 				throw new PerforceException("Unexpected record terminator");
 			}
 			bufferPos++;
+
+			// Track text goes to the sink rather than into the response stream. A null response with a true return means
+			// the record was consumed and the caller should carry on reading.
+			if (record is PerforceTrackText trackText)
+			{
+				trackSink!.AddTrackText(trackText.Data);
+				response = null;
+				return true;
+			}
 
 			// Create the response
 			response = new PerforceResponse(record);

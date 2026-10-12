@@ -1,0 +1,57 @@
+--- lapse .123s
+--- usage 38+3us 0+0io 0+0net 123k 0pf 
+--- memory cmd/proc 24mb/24mb
+--- rpc msgs/size in+out 2+13/0mb+0mb himarks 123/123 snd/rcv .123s/.123s
+--- filetotals (svr) send/recv files+bytes 0+0mb/0+0mb
+--- db.user
+---   pages in+out+cached 4+0+3
+---   locks read/write 1/0 rows get+pos+scan put+del 1+0+0 0+0
+--- db.ticket
+---   pages in+out+cached 5+0+4
+---   locks read/write 1/0 rows get+pos+scan put+del 1+0+0 0+0
+--- db.group
+---   pages in+out+cached 123+0+96
+---   locks read/write 1/0 rows get+pos+scan put+del 0+123+123 0+0
+---   total lock wait+held read/write 0ms+3ms/0ms+0ms
+---   peek count 1 wait+held total/max 0ms+0ms/0ms+0ms
+--- db.domain
+---   pages in+out+cached 5+0+4
+---   locks read/write 1/0 rows get+pos+scan put+del 1+0+0 0+0
+--- db.revcx
+---   pages in+out+cached 8+0+7
+---   locks read/write 0/0 rows get+pos+scan put+del 0+1+9 0+0
+---   peek count 1 wait+held total/max 0ms+0ms/0ms+0ms
+--- db.rev
+---   pages in+out+cached 20+0+19
+---   locks read/write 0/0 rows get+pos+scan put+del 0+8+8 0+0
+---   peek count 1 wait+held total/max 0ms+0ms/0ms+0ms
+--- db.trigger
+---   pages in+out+cached 11+0+10
+---   locks read/write 1/0 rows get+pos+scan put+del 0+1+123 0+0
+--- db.change
+---   pages in+out+cached 6+0+5
+---   locks read/write 0/0 rows get+pos+scan put+del 1+0+0 0+0
+---   peek count 1 wait+held total/max 0ms+0ms/0ms+0ms
+--- db.desc
+---   pages in+out+cached 6+0+5
+---   locks read/write 0/0 rows get+pos+scan put+del 1+0+0 0+0
+---   peek count 1 wait+held total/max 0ms+0ms/0ms+0ms
+--- db.graphperm
+---   pages in+out+cached 4+0+2
+---   locks read/write 1/0 rows get+pos+scan put+del 0+1+1 0+0
+---   peek count 1 wait+held total/max 0ms+0ms/0ms+0ms
+--- db.job
+---   pages in+out+cached 1+0+1
+---   locks read/write 0/0 rows get+pos+scan put+del 0+0+0 0+0
+---   peek count 1 wait+held total/max 0ms+0ms/0ms+0ms
+--- db.fixrev
+---   pages in+out+cached 3+0+2
+---   locks read/write 0/0 rows get+pos+scan put+del 0+1+1 0+0
+---   peek count 1 wait+held total/max 0ms+0ms/0ms+0ms
+--- db.bodtext
+---   pages in+out+cached 4+0+3
+---   locks read/write 1/0 rows get+pos+scan put+del 6+0+0 0+0
+--- db.protect
+---   pages in+out+cached 123+0+96
+---   locks read/write 0/0 rows get+pos+scan put+del 0+1+123 0+0
+---   peek count 3 wait+held total/max 0ms+28ms/0ms+28ms

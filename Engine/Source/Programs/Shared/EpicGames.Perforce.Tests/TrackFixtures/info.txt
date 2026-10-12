@@ -1,0 +1,13 @@
+--- lapse .123s
+--- memory cmd/proc 17mb/17mb
+--- rpc msgs/size in+out 0+17/0mb+0mb himarks 123/123 snd/rcv .123s/.123s
+--- filetotals (svr) send/recv files+bytes 0+0mb/0+0mb
+--- db.user
+---   pages in+out+cached 4+0+3
+---   locks read/write 1/0 rows get+pos+scan put+del 1+0+0 0+0
+--- db.domain
+---   pages in+out+cached 5+0+4
+---   locks read/write 1/0 rows get+pos+scan put+del 1+0+0 0+0
+--- db.trigger
+---   pages in+out+cached 11+0+10
+---   locks read/write 1/0 rows get+pos+scan put+del 0+1+123 0+0

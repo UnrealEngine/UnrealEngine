@@ -78,6 +78,7 @@ public:
 	const char* Func = nullptr;
 	const char* PromptResponse = nullptr;
 	bool InterceptIo = false;
+	bool TrackEnabled = false;
 
 	FClientUser(FWriteBuffer* WriteBuffer, FOnBufferReadyFn* OnBufferReady)
 	{
@@ -313,7 +314,49 @@ public:
 
 	virtual void OutputText(const char* InData, int InLength) override
 	{
-		assert(false);
+		// With performance tracking on, the server's trigger timings and tracking report arrive here, and so does any text a
+		// command produces itself. Every text record is passed on, and the managed side decides by command: tracked commands
+		// collect it, commands that print plain text are refused before they run, and other commands drop it (logging any
+		// text that is not track output).
+		// Without tracking nothing is expected here, so keep the original behavior.
+		if (!TrackEnabled)
+		{
+			assert(false);
+			return;
+		}
+
+		while (!TryOutputText(InData, InLength))
+		{
+			FlushOrExpandBuffer();
+		}
+		if (++Count > MaxCount)
+		{
+			Flush();
+		}
+	}
+
+	bool TryOutputText(const char* InText, int InLength)
+	{
+		static const char CodeKey[] = "code";
+		static const char DataKey[] = "data";
+
+		static const char TextCode[] = "text";
+
+		unsigned int RecordLen = 1 + MeasureStringField(CodeKey, TextCode) + MeasureStringField(DataKey, InLength) + 1;
+		if (Length + RecordLen > MaxLength)
+		{
+			return false;
+		}
+
+		unsigned char* Pos = Data + Length;
+		*(Pos++) = '{';
+		Pos = WriteStringField(Pos, CodeKey, TextCode);
+		Pos = WriteStringField(Pos, DataKey, InText, InLength);
+		*(Pos++) = '0';
+		assert(Pos == Data + Length + RecordLen);
+
+		Length += RecordLen;
+		return true;
 	}
 
 	virtual void OutputStat(StrDict* VarList) override
@@ -736,7 +779,7 @@ struct FClientGlobalInit
 	}
 };
 
-extern "C" NATIVE_API FClient* Client_Create(const FSettings* Settings, FWriteBuffer* WriteBuffer, FOnBufferReadyFn* OnBufferReady)
+static FClient* CreateClient(const FSettings* Settings, bool Track, FWriteBuffer* WriteBuffer, FOnBufferReadyFn* OnBufferReady)
 {
 	static FClientGlobalInit GlobalInit;
 
@@ -775,6 +818,12 @@ extern "C" NATIVE_API FClient* Client_Create(const FSettings* Settings, FWriteBu
 	}
 	Client->ClientApi.SetProtocol("tag", "");
 	Client->ClientApi.SetProtocol("unicode", "");
+	if (Track)
+	{
+		// Must be set before Init(), so tracking applies to every command on this client
+		Client->ClientApi.SetProtocol("track", "");
+		Client->User.TrackEnabled = true;
+	}
 
 	Error Err;
 	Client->ClientApi.Init(&Err);
@@ -785,6 +834,18 @@ extern "C" NATIVE_API FClient* Client_Create(const FSettings* Settings, FWriteBu
 	GlobalCharSet::Set(CharSetApi::UTF_8);
 
 	return Client;
+}
+
+extern "C" NATIVE_API FClient* Client_Create(const FSettings* Settings, FWriteBuffer* WriteBuffer, FOnBufferReadyFn* OnBufferReady)
+{
+	return CreateClient(Settings, false, WriteBuffer, OnBufferReady);
+}
+
+// Like Client_Create, but a non-zero Track asks the server for performance tracking output on every command (like 'p4 -Ztrack').
+// A separate export instead of a field in FSettings, so binaries and callers built before it was added keep working together.
+extern "C" NATIVE_API FClient* Client_CreateWithTrack(const FSettings* Settings, int Track, FWriteBuffer* WriteBuffer, FOnBufferReadyFn* OnBufferReady)
+{
+	return CreateClient(Settings, Track != 0, WriteBuffer, OnBufferReady);
 }
 
 extern "C" NATIVE_API void Client_Command(FClient* Client, const char* Func, int ArgCount, const char** Args, const char* InputData, int InputLength, const char* promptResponse, bool InterceptIo)
@@ -806,6 +867,12 @@ extern "C" NATIVE_API void Client_Command(FClient* Client, const char* Func, int
 	Client->User.SetInputBuffer(nullptr, 0);
 	Client->User.Func = nullptr;
 	Client->User.InterceptIo = false;
+}
+
+extern "C" NATIVE_API void Client_SetVar(FClient* Client, const char* Name, const char* Value)
+{
+	// The equivalent of passing -z<Name>=<Value> to the command line client, for the commands that follow
+	Client->ClientApi.SetVar(Name, Value);
 }
 
 extern "C" NATIVE_API void Client_CancelCommand(FClient* Client)

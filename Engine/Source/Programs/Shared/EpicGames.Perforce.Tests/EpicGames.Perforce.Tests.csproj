@@ -2,4 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="..\EpicGames.Perforce.Managed\EpicGames.Perforce.Managed.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Update="TrackFixtures\*.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

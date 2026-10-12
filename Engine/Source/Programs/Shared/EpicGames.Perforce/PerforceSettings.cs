@@ -61,7 +61,7 @@ namespace EpicGames.Perforce
 	/// <summary>
 	/// Settings for a new Perforce connection
 	/// </summary>
-	public class PerforceSettings : IPerforceSettings
+	public class PerforceSettings : IPerforceSettings, IPerforceTrackSettings
 	{
 		static readonly Assembly? s_entryAssembly = Assembly.GetEntryAssembly();
 
@@ -119,6 +119,13 @@ namespace EpicGames.Perforce
 		public bool EnableHangMonitor { get; set; }
 
 		/// <summary>
+		/// Optional handler that receives the server's performance data ('p4 -Ztrack') after each command. Null by default,
+		/// in which case nothing is requested and behaviour is unchanged. Both the p4 child process and the native client honour
+		/// it. See <see cref="IPerforceTrackSettings.TrackHandler"/> for which commands are tracked and when the handler runs.
+		/// </summary>
+		public Action<PerforceTrack>? TrackHandler { get; set; }
+
+		/// <summary>
 		/// Default constructor
 		/// </summary>
 		public PerforceSettings(IPerforceEnvironment environment)
@@ -157,6 +164,7 @@ namespace EpicGames.Perforce
 			_appVersion = other.AppVersion;
 			PreferNativeClient = other.PreferNativeClient;
 			EnableHangMonitor = other.EnableHangMonitor;
+			TrackHandler = (other as IPerforceTrackSettings)?.TrackHandler;
 		}
 
 		/// <summary>
