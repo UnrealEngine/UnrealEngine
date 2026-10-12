@@ -5,7 +5,7 @@
 #include "Curve/GeneralPolygon2.h"
 #include "DoodleLog.h"
 #include "Geometry/DoodleGeo.h"
-#include "Geometry/DoodleGeometryUtils.h"
+#include "Geometry/DoodleGeoStroke.h"
 #include "Math/Color.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector2D.h"
@@ -44,6 +44,7 @@ uint32 HashGeometry(const FDoodleLassos& InLassos, int32 InLassoIndex)
 {
 	uint32 Hash = HashBrushGeometry(InLassos.GetBrushStyles(), InLassoIndex);
 	Hash = HashCombineFast(Hash, HashPoints(InLassos.GetPoints(InLassoIndex)));
+	Hash = HashCombineFast(Hash, HashStrokeScales(InLassos.GetStrokeScales(InLassoIndex)));
 
 	const bool bHasFillOpacity = InLassos.GetFillOpacities()[InLassoIndex] > 0.f;
 	Hash = HashCombineFast(Hash, GetTypeHash(bHasFillOpacity));
@@ -85,6 +86,7 @@ FGeometrySize GetGeometrySize(const FDoodleLassos& InLassos, const FGeometryOpti
 			Size.Accumulate(GetPolylineGeometrySize(PointCount,
 				{
 					.BrushSize = BrushSizes[Index],
+					.StrokeScales = InLassos.GetStrokeScales(Index),
 				}));
 			continue;
 		}
@@ -99,14 +101,19 @@ FGeometrySize GetGeometrySize(const FDoodleLassos& InLassos, const FGeometryOpti
 		// Self intersecting lassos can go well past this.
 		const int32 TotalRoundStepCount = 2 * FMath::CeilToInt32(2.0 * HalfCircleStepCount);
 
-		const int32 BorderVertexCount = PointCount * 2 + TotalRoundStepCount;
+		// Stroke scales outline each disk side with two points, the brush size with one
+		const int32 OutlineVertexCountPerPoint = InLassos.GetStrokeScales(Index).IsEmpty() ? 2 : 4;
+
+		const int32 BorderVertexCount = PointCount * OutlineVertexCountPerPoint + TotalRoundStepCount;
 		Size.VertexCount += BorderVertexCount;
 		Size.TriangleCount += GetTriangulationTriangleCount(BorderVertexCount);
 
 		if (FillOpacities[Index] > 0.f)
 		{
-			Size.VertexCount += PointCount;
-			Size.TriangleCount += GetTriangulationTriangleCount(PointCount);
+			// The fill is outlined by the inner side of the border
+			const int32 FillVertexCount = PointCount * OutlineVertexCountPerPoint / 2;
+			Size.VertexCount += FillVertexCount;
+			Size.TriangleCount += GetTriangulationTriangleCount(FillVertexCount);
 		}
 	}
 
@@ -122,23 +129,26 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleLassos& InLas
 		return;
 	}
 
+	const FPolylineStyle Style
+		{
+			.BrushSize = BrushSize,
+			.StrokeScales = InLassos.GetStrokeScales(InLassoIndex),
+		};
+
 	// A preview is an open lasso with no fill, and a lasso short of three distinct points encloses nothing and caps into a dot.
 	// Both skip the more expensive steps of path offset + triangulation.
 	if (InOptions.bPreview || Points.Num() < 3 || !HasValidPath(Points))
 	{
-		BuildPolylineGeometry(InBuilder, Points,
-			{
-				.BrushSize = BrushSize,
-			});
+		BuildPolylineGeometry(InBuilder, Points, Style);
 		return;
 	}
 
 	constexpr bool bClosedPath = true;
 
 	TArray<Geometry::FGeneralPolygon2d> BorderPolygons;
-	if (!OffsetPath(Points, BrushSize, bClosedPath, BorderPolygons))
+	if (!OffsetPath(Points, Style, bClosedPath, BorderPolygons))
 	{
-		UE_LOGF(LogDoodle, Verbose, "The lasso at index %d was left undrawn as its path could not be offset by the brush size", InLassoIndex);
+		UE_LOGF(LogDoodle, Warning, "The lasso at index %d was left undrawn as its path could not be offset by the brush size", InLassoIndex);
 		return;
 	}
 

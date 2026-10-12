@@ -116,6 +116,9 @@ UE_API uint32 HashPoints(TConstArrayView<FVector2f> InPoints);
 /** Hashes the parts of the brush style at the given index that the built geometry depends on. */
 UE_API uint32 HashBrushGeometry(const FDoodleBrushStyles& InBrushStyles, int32 InIndex);
 
+/** Hashes the stroke scales of a primitive's points */
+UE_API uint32 HashStrokeScales(TConstArrayView<float> InStrokeScales);
+
 /** Gets the number of segments used to approximate a semicircle of the given radius. */
 UE_API int32 GetSemiCircleSegmentCount(float InRadius);
 

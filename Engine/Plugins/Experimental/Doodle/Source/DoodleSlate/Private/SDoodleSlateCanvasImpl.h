@@ -4,7 +4,7 @@
 
 #include "DoodleSlateSceneDrawParams.h"
 #include "Geometry/DoodleGeoScene.h"
-#include "Input/DoodleSlateStylusStrokeSource.h"
+#include "Input/DoodleSlateStylusStrokeProcessor.h"
 #include "SDoodleSlateCanvas.h"
 #include "Tools/DoodleSlateTool.h"
 #include "Tools/DoodleSlateToolContext.h"
@@ -112,6 +112,8 @@ protected:
 	//~ End SWidget
 
 private:
+	friend class FStylusStrokeProcessor;
+
 	/** Returns true if a given mouse event should be considered by this widget */
 	bool ShouldProcessMouseEvent(const FPointerEvent& InMouseEvent) const;
 
@@ -120,15 +122,6 @@ private:
 
 	/** Commits the active tool with an already built context, for finishing a stroke without a pointer event */
 	void FinishStroke(const FSlateToolContext& InContext);
-
-	/** Begins a stroke from the packet stream, at the packet where the pen touched the surface */
-	void BeginStylusStroke(FVector2f InCanvasPoint);
-
-	/** Finishes the stroke started by BeginStylusStroke, at the packet where the pen left the surface */
-	void EndStylusStroke();
-
-	/** Drives the tool from the stylus packet stream, driving the stroke phases the source reports */
-	void PollStylusStroke();
 
 	/** Updates the last known cursor position from the given pointer event */
 	void UpdateCursorPosition(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
@@ -147,9 +140,6 @@ private:
 
 	/** Makes the context for the draw tools from the given pointer event */
 	FSlateToolContext MakeToolContext(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
-
-	/** Makes the context for the draw tools purely from the collected stylus points */
-	FSlateToolContext MakeStylusToolContext();
 
 	/** Makes the arguments the current tool paints itself from */
 	FSlateToolPaintArgs MakeToolPaintArgs(const FGeometry& InAllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId) const;
@@ -214,11 +204,8 @@ private:
 	/** Draw-order counter incremented when drawing a primitive */
 	uint32 CurrentDrawOrder = 0;
 
-	/** Stylus packet stream this widget draws from */
-	FStylusStrokeSource StylusStroke;
-
-	/** Last point handed to the tool from the packet streams */
-	TOptional<FVector2f> LastStylusToolPoint;
+	/** Drives the tool from the stylus */
+	FStylusStrokeProcessor StylusProcessor;
 };
 
 } // UE::Doodle

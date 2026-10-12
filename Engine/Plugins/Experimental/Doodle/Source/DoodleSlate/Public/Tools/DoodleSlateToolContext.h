@@ -78,6 +78,12 @@ struct FSlateToolContext
 	/** Additional points prior before the point above, in the order they were captured, in the scene's view box space. */
 	TArray<FVector2f> IntermediatePoints;
 
+	/** Pressure (0 to 1) at the point above. Unset until the tablet reports pressure. */
+	TOptional<float> Pressure;
+
+	/** Pressures at the intermediate points above, one per point when pressure is reported */
+	TArray<float> IntermediatePressures;
+
 	/** How much the pointer moved since the previous step, in the scene's view box space */
 	FVector2f Delta = FVector2f::ZeroVector;
 

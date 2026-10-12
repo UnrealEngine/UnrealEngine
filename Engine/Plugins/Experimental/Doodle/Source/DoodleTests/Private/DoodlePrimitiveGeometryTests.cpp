@@ -2,8 +2,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Algo/Reverse.h"
 #include "Containers/Array.h"
 #include "Containers/Set.h"
+#include "Curve/GeneralPolygon2.h"
 #include "DoodlePrimitiveTestUtils.h"
 #include "DoodleScene.h"
 #include "DoodleSceneFunctions.h"
@@ -18,9 +20,11 @@
 #include "Geometry/DoodleGeoTriangle.h"
 #include "Math/Box2D.h"
 #include "Math/Color.h"
+#include "Math/RandomStream.h"
 #include "Math/Vector2D.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
 #include "Primitives/DoodleArrow.h"
 #include "Primitives/DoodleBrushStyle.h"
 #include "Primitives/DoodleEllipse.h"
@@ -30,7 +34,7 @@
 #include "Primitives/DoodlePrimitive.h"
 #include "Primitives/DoodleRectangle.h"
 #include "Primitives/DoodleTriangle.h"
-#include "TriangleTypes.h"
+#include <limits>
 
 namespace UE::Doodle
 {
@@ -94,71 +98,6 @@ FGeometrySize BuildGeometrySize(const InPrimitivesType& InPrimitives, const FGeo
 	return BuiltSize;
 }
 
-struct FBuiltGeometry
-{
-	TArray<FVector2f> Vertices;
-	TArray<int32> Indices;
-
-	bool Covers(const FVector2f& InPoint) const
-	{
-		for (int32 Index = 0; Index + 2 < Indices.Num(); Index += 3)
-		{
-			const UE::Geometry::FTriangle2f Triangle(Vertices[Indices[Index]], Vertices[Indices[Index + 1]], Vertices[Indices[Index + 2]]);
-			if (!FMath::IsNearlyZero(Triangle.Area()) && Triangle.IsInsideOrOn(InPoint))
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/** Returns the area of the built geometry by adding the area of all the triangles */
-	float GetArea() const
-	{
-		float TotalCross = 0.f;
-		for (int32 Index = 0; Index + 2 < Indices.Num(); Index += 3)
-		{
-			const FVector2f& A = Vertices[Indices[Index]];
-			const FVector2f& B = Vertices[Indices[Index + 1]];
-			const FVector2f& C = Vertices[Indices[Index + 2]];
-			TotalCross += FMath::Abs(FVector2f::CrossProduct(B - A, C - A));
-		}
-		return TotalCross * 0.5f;
-	}
-};
-
-/** Builds the geometry of every given primitive and returns what got built */
-template<typename InPrimitivesType>
-FBuiltGeometry BuildGeometryData(const InPrimitivesType& InPrimitives, const FGeometryOptions& InOptions)
-{
-	FBuiltGeometry Built;
-
-	auto AddVertex = [&Built](FVector2f InPoint)->int32
-		{
-			return Built.Vertices.Add(InPoint);
-		};
-	auto SetVertexGroup = [](EVertexGroup)
-		{
-		};
-	auto AddTriangle = [&Built](int32 InIndex0, int32 InIndex1, int32 InIndex2)
-		{
-			Built.Indices.Append({ InIndex0, InIndex1, InIndex2 });
-		};
-
-	const FGeometryBuilder GeometryBuilder{
-		.AddVertex = AddVertex,
-		.SetVertexGroup = SetVertexGroup,
-		.AddTriangle = AddTriangle,
-	};
-
-	for (int32 Index = 0; Index < InPrimitives.Num(); ++Index)
-	{
-		BuildGeometry(GeometryBuilder, InPrimitives, Index, InOptions);
-	}
-
-	return Built;
-}
-
 template<typename InPrimitivesType>
 bool TestGeometry(TNotNull<FAutomationTestBase*> InTest, const InPrimitivesType& InPrimitives, const TCHAR* InLabel, const FGeometryOptions& InOptions)
 {
@@ -187,6 +126,103 @@ bool TestGeometry(TNotNull<FAutomationTestBase*> InTest, const InPrimitivesType&
 
 	bResult &= InTest->TestGreaterThan(*FormatString(InLabel, TEXT("Built vertex count"), OptionsStr), ActualSize.VertexCount, 0);
 	bResult &= InTest->TestGreaterThan(*FormatString(InLabel, TEXT("Built triangle count"), OptionsStr), ActualSize.TriangleCount, 0);
+	return bResult;
+}
+
+/** Tests that the built geometry covers the ideal area: the union of each segment's disk hull */
+bool TestIdealCoverage(TNotNull<FAutomationTestBase*> InTest, const FBuiltGeometry& InBuilt, TConstArrayView<FVector2f> InPoints, TConstArrayView<float> InRadii, const TCHAR* InLabel, const FString& InOptions)
+{
+	const TArray<Geometry::FGeneralPolygon2d> Ideal = MakeIdealStrokePolygons(InPoints, InRadii);
+	const TArray<Geometry::FGeneralPolygon2d> Built = GetCoveredPolygons(InBuilt);
+
+	// The two only differ by the slivers between the built arcs and true circles
+	const double Tolerance = GetArcSliverTolerance(InRadii);
+
+	bool bResult = true;
+
+	// A failed union comes back empty, and empty matches empty
+	bResult &= InTest->TestFalse(*FormatString(InLabel, TEXT("Ideal area is empty"), InOptions), Ideal.IsEmpty());
+	bResult &= InTest->TestFalse(*FormatString(InLabel, TEXT("Covered area is empty"), InOptions), Built.IsEmpty());
+
+	bResult &= InTest->TestLessEqual(*FormatString(InLabel, TEXT("Thickness of the ideal area left uncovered"), InOptions), GetDifferenceThickness(Ideal, Built), Tolerance);
+	bResult &= InTest->TestLessEqual(*FormatString(InLabel, TEXT("Thickness of what is covered outside the ideal area"), InOptions), GetDifferenceThickness(Built, Ideal), Tolerance);
+	return bResult;
+}
+
+/** Tests that the committed geometry has no overlapping triangles, as an overlap blends twice */
+bool TestNoOverlap(TNotNull<FAutomationTestBase*> InTest, const FBuiltGeometry& InBuilt, const TCHAR* InLabel, const FString& InOptions)
+{
+	double CoveredArea = 0.0;
+	for (const Geometry::FGeneralPolygon2d& Polygon : GetCoveredPolygons(InBuilt))
+	{
+		CoveredArea += FMath::Abs(Polygon.SignedArea());
+	}
+
+	// The triangles only add up to more than the area they cover where they overlap. Room for float noise.
+	return InTest->TestLessEqual(*FormatString(InLabel, TEXT("Area of the triangles against the area they cover"), InOptions), static_cast<double>(InBuilt.GetArea()), CoveredArea * 1.001 + 0.1);
+}
+
+/** A stroke and its width at each of its points */
+struct FTestStroke
+{
+	const TCHAR* Name = TEXT("");
+	TArray<FVector2f> Points;
+	TArray<float> Widths;
+
+	/** A point only a lasso's fill covers */
+	TOptional<FVector2f> Inside;
+};
+
+/** Returns the widest of the widths */
+float GetMaxWidth(TConstArrayView<float> InWidths)
+{
+	float MaxWidth = 0.f;
+	for (const float Width : InWidths)
+	{
+		MaxWidth = FMath::Max(MaxWidth, Width);
+	}
+	return MaxWidth;
+}
+
+/** Returns the multiple of the brush size each of the widths is */
+TArray<float> ToStrokeScales(TConstArrayView<float> InWidths, float InBrushSize)
+{
+	TArray<float> StrokeScales;
+	StrokeScales.Reserve(InWidths.Num());
+	for (const float Width : InWidths)
+	{
+		StrokeScales.Add(Width / InBrushSize);
+	}
+	return StrokeScales;
+}
+
+/** Returns half of each of the widths */
+TArray<float> ToRadii(TConstArrayView<float> InWidths)
+{
+	TArray<float> Radii;
+	Radii.Reserve(InWidths.Num());
+	for (const float Width : InWidths)
+	{
+		Radii.Add(Width * 0.5f);
+	}
+	return Radii;
+}
+
+/** Tests that primitives with an unusable stroke scale build as if at their brush size */
+template<typename InPrimitivesType>
+bool TestUnusableStrokeScale(TNotNull<FAutomationTestBase*> InTest, const InPrimitivesType& InUnusable, const InPrimitivesType& InBrushSize, const FString& InLabel)
+{
+	bool bResult = true;
+	ForEachGeometryOption(
+		[&bResult, &InUnusable, &InBrushSize, &InLabel, InTest](const FGeometryOptions& InOptions)
+		{
+			const FBuiltGeometry UnusableBuilt = BuildGeometryData(InUnusable, InOptions);
+			const FBuiltGeometry BrushSizeBuilt = BuildGeometryData(InBrushSize, InOptions);
+
+			bResult &= InTest->TestTrue(*FormatString(*InLabel, TEXT("Builds at its brush size"), ToString(InOptions)),
+				UnusableBuilt.Vertices == BrushSizeBuilt.Vertices && UnusableBuilt.Indices == BrushSizeBuilt.Indices);
+			bResult &= TestGeometry(InTest, InUnusable, *InLabel, InOptions);
+		});
 	return bResult;
 }
 
@@ -223,9 +259,9 @@ bool FDoodleFreeLinesGeometrySizeTest::RunTest(const FString& InParameters)
 	constexpr float SinglePointBrushSize = 8.f;
 	FDoodleFreeLines SinglePointLine;
 	SinglePointLine.AddFreeLine({
-		.Points =
+		.Stroke =
 			{
-				FVector2f(25.f, 25.f)
+				.Points = { FVector2f(25.f, 25.f) }
 			},
 		.BrushStyle =
 			{
@@ -267,7 +303,10 @@ bool FDoodleFreeLinesZigZagJoinTest::RunTest(const FString& InParameters)
 
 	FDoodleFreeLines FreeLines;
 	FreeLines.AddFreeLine({
-		.Points = Points,
+		.Stroke =
+			{
+				.Points = Points
+			},
 		.BrushStyle =
 			{
 				.Size = BrushSize
@@ -280,7 +319,7 @@ bool FDoodleFreeLinesZigZagJoinTest::RunTest(const FString& InParameters)
 		[&bResult, &FreeLines, &Points, this](const FGeometryOptions& InOptions)
 		{
 			const FString OptionsStr = Private::ToString(InOptions);
-			const Private::FBuiltGeometry Built = Private::BuildGeometryData(FreeLines, InOptions);
+			const FBuiltGeometry Built = BuildGeometryData(FreeLines, InOptions);
 
 			for (int32 PointIndex = 1; PointIndex < Points.Num() - 1; ++PointIndex)
 			{
@@ -322,7 +361,10 @@ bool FDoodleFreeLinesSelfIntersectionTest::RunTest(const FString& InParameters)
 
 	FDoodleFreeLines FreeLines;
 	FreeLines.AddFreeLine({
-		.Points = Points,
+		.Stroke =
+			{
+				.Points = Points
+			},
 		.BrushStyle =
 			{
 				.Size = BrushSize
@@ -334,10 +376,10 @@ bool FDoodleFreeLinesSelfIntersectionTest::RunTest(const FString& InParameters)
 	FGeometryOptions Options;
 
 	Options.bPreview = true;
-	const Private::FBuiltGeometry PreviewGeometry = Private::BuildGeometryData(FreeLines, Options);
+	const FBuiltGeometry PreviewGeometry = BuildGeometryData(FreeLines, Options);
 
 	Options.bPreview = false;
-	const Private::FBuiltGeometry CommittedGeometry = Private::BuildGeometryData(FreeLines, Options);
+	const FBuiltGeometry CommittedGeometry = BuildGeometryData(FreeLines, Options);
 
 	bResult &= TestTrue(TEXT("Preview geometry covers the intersection"), PreviewGeometry.Covers(Intersection));
 	bResult &= TestTrue(TEXT("Committed geometry covers the intersection"), CommittedGeometry.Covers(Intersection));
@@ -385,7 +427,10 @@ bool FDoodleFreeLinesRepeatedPointTest::RunTest(const FString& InParameters)
 
 	FDoodleFreeLines FreeLines;
 	FreeLines.AddFreeLine({
-		.Points = Points,
+		.Stroke =
+			{
+				.Points = Points
+			},
 		.BrushStyle =
 			{
 				.Size = BrushSize
@@ -399,7 +444,7 @@ bool FDoodleFreeLinesRepeatedPointTest::RunTest(const FString& InParameters)
 		[&bResult, &FreeLines, &Apex, this](const FGeometryOptions& InOptions)
 		{
 			const FString OptionsStr = Private::ToString(InOptions);
-			const Private::FBuiltGeometry Built = Private::BuildGeometryData(FreeLines, InOptions);
+			const FBuiltGeometry Built = BuildGeometryData(FreeLines, InOptions);
 
 			constexpr int32 ProbeCount = 16;
 			for (int32 ProbeIndex = 0; ProbeIndex < ProbeCount; ++ProbeIndex)
@@ -417,7 +462,10 @@ bool FDoodleFreeLinesRepeatedPointTest::RunTest(const FString& InParameters)
 	// A stroke that never moves forms a dot rather than dropping its geometry
 	FDoodleFreeLines StillLines;
 	StillLines.AddFreeLine({
-		.Points = { Apex, Apex, Apex },
+		.Stroke =
+			{
+				.Points = { Apex, Apex, Apex }
+			},
 		.BrushStyle =
 			{
 				.Size = BrushSize
@@ -756,6 +804,438 @@ bool FDoodleSceneSceneTransformTest::RunTest(const FString& InParameters)
 			bResult &= TestTrue(*FString::Printf(TEXT("Bounding box %d moved by the offset"), BoxIndex)
 				, Box.Min.Equals(BuiltBox.Min + Offset) && Box.Max.Equals(BuiltBox.Max + Offset));
 		}
+	}
+
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleFreeLinesUniformWidthTest, "VirtualProduction.Doodle.Primitives.Geometry.FreeLine.UniformWidth", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleFreeLinesUniformWidthTest::RunTest(const FString& InParameters)
+{
+	constexpr float BrushSize = 20.f;
+	constexpr float StrokeScale = 0.75f;
+
+	const TArray<FVector2f> Points = { FVector2f(0.f, 0.f), FVector2f(50.f, 40.f), FVector2f(100.f, 0.f), FVector2f(150.f, 40.f) };
+
+	// An evenly scaled line builds like a line of that brush size
+	const FDoodleFreeLines EvenLine = MakeScaledFreeLine(Points, { StrokeScale, StrokeScale, StrokeScale, StrokeScale }, BrushSize);
+	const FDoodleFreeLines ConstantLine = MakeScaledFreeLine(Points, {}, BrushSize * StrokeScale);
+
+	bool bResult = true;
+
+	Private::ForEachGeometryOption(
+		[&bResult, &EvenLine, &ConstantLine, this](const FGeometryOptions& InOptions)
+		{
+			const FString OptionsStr = Private::ToString(InOptions);
+			const FBuiltGeometry EvenBuilt = BuildGeometryData(EvenLine, InOptions);
+			const FBuiltGeometry ConstantBuilt = BuildGeometryData(ConstantLine, InOptions);
+
+			bResult &= TestTrue(*Private::FormatString(TEXT("Uniform Width FreeLine"), TEXT("Builds the vertices of a constant width line"), OptionsStr), EvenBuilt.Vertices == ConstantBuilt.Vertices);
+			bResult &= TestTrue(*Private::FormatString(TEXT("Uniform Width FreeLine"), TEXT("Builds the triangles of a constant width line"), OptionsStr), EvenBuilt.Indices == ConstantBuilt.Indices);
+			bResult &= Private::TestGeometry(this, EvenLine, TEXT("Uniform Width FreeLine"), InOptions);
+		});
+
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleFreeLinesUnusableWidthTest, "VirtualProduction.Doodle.Primitives.Geometry.FreeLine.UnusableWidth", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleFreeLinesUnusableWidthTest::RunTest(const FString& InParameters)
+{
+	constexpr float BrushSize = 20.f;
+
+	const TArray<FVector2f> LinePoints = { FVector2f(0.f, 0.f), FVector2f(50.f, 40.f), FVector2f(100.f, 0.f) };
+	const TArray<FVector2f> LassoPoints = { FVector2f(0.f, 0.f), FVector2f(100.f, 0.f), FVector2f(100.f, 100.f), FVector2f(0.f, 100.f) };
+
+	const FDoodleFreeLines BrushSizeLine = MakeScaledFreeLine(LinePoints, {}, BrushSize);
+	const FDoodleLassos BrushSizeLasso = MakeScaledLasso(LassoPoints, {}, BrushSize);
+
+	bool bResult = true;
+	for (const float UnusableScale : { 0.f, -0.5f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity() })
+	{
+		const FDoodleFreeLines UnusableLine = MakeScaledFreeLine(LinePoints, { 0.5f, UnusableScale, 1.5f }, BrushSize);
+		bResult &= Private::TestUnusableStrokeScale(this, UnusableLine, BrushSizeLine, FString::Printf(TEXT("FreeLine with a stroke scale of %f"), UnusableScale));
+
+		const FDoodleLassos UnusableLasso = MakeScaledLasso(LassoPoints, { 0.5f, 1.5f, UnusableScale, 1.f }, BrushSize);
+		bResult &= Private::TestUnusableStrokeScale(this, UnusableLasso, BrushSizeLasso, FString::Printf(TEXT("Lasso with a stroke scale of %f"), UnusableScale));
+	}
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleFreeLinesWidthHashTest, "VirtualProduction.Doodle.Primitives.Geometry.FreeLine.WidthHash", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleFreeLinesWidthHashTest::RunTest(const FString& InParameters)
+{
+	constexpr float BrushSize = 16.f;
+	const TArray<FVector2f> Points = { FVector2f(0.f, 0.f), FVector2f(50.f, 40.f), FVector2f(100.f, 0.f) };
+
+	const FDoodleFreeLines Line = MakeScaledFreeLine(Points, { 0.125f, 0.875f, 0.375f }, BrushSize);
+	const FDoodleFreeLines RewidenedLine = MakeScaledFreeLine(Points, { 0.125f, 0.75f, 0.375f }, BrushSize);
+	const FDoodleFreeLines BrushSizeLine = MakeScaledFreeLine(Points, { 1.f, 1.f, 1.f }, BrushSize);
+	const FDoodleFreeLines UnscaledLine = MakeScaledFreeLine(Points, {}, BrushSize);
+
+	bool bResult = true;
+	bResult &= TestNotEqual(TEXT("Stroke scales are part of the hash"), HashGeometry(Line, 0), HashGeometry(RewidenedLine, 0));
+	bResult &= TestEqual(TEXT("A line added without stroke scales hashes as one at its brush size"), HashGeometry(UnscaledLine, 0), HashGeometry(BrushSizeLine, 0));
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleFreeLinesVariableWidthTest, "VirtualProduction.Doodle.Primitives.Geometry.FreeLine.VariableWidth", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleFreeLinesVariableWidthTest::RunTest(const FString& InParameters)
+{
+	TArray<Private::FTestStroke> Cases;
+
+	// A straight line widening along its length
+	{
+		Private::FTestStroke Case{ .Name = TEXT("Widening free line") };
+		for (int32 PointIndex = 0; PointIndex <= 10; ++PointIndex)
+		{
+			Case.Points.Add(FVector2f(20.f * PointIndex, 0.f));
+			Case.Widths.Add(FMath::Lerp(2.f, 64.f, PointIndex / 10.f));
+		}
+		Cases.Add(MoveTemp(Case));
+	}
+
+	// A wandering line, at a constant width and rising and falling along it
+	{
+		Private::FTestStroke Constant{ .Name = TEXT("Constant width wandering free line") };
+		Private::FTestStroke Varying{ .Name = TEXT("Varying width wandering free line") };
+
+		FRandomStream RandomStream(1234);
+		FVector2f Point = FVector2f::ZeroVector;
+		float Heading = 0.f;
+		for (int32 PointIndex = 0; PointIndex < 40; ++PointIndex)
+		{
+			Constant.Points.Add(Point);
+			Constant.Widths.Add(24.f);
+			Varying.Points.Add(Point);
+			Varying.Widths.Add(24.f * (1.f + 0.8f * FMath::Sin(0.5f * PointIndex)));
+
+			Heading += RandomStream.FRandRange(-0.8f, 0.8f);
+			Point += FVector2f(FMath::Cos(Heading), FMath::Sin(Heading)) * 12.f;
+		}
+
+		Cases.Add(MoveTemp(Constant));
+		Cases.Add(MoveTemp(Varying));
+	}
+
+	// Widening and narrowing as fast as a drawn stroke can, straight and around a bend
+	{
+		Private::FTestStroke Straight{ .Name = TEXT("Steep taper free line") };
+		Private::FTestStroke Bend{ .Name = TEXT("Steep taper free line around a bend") };
+
+		for (int32 PointIndex = 0; PointIndex <= 20; ++PointIndex)
+		{
+			const float Width = 2.f + 4.f * (10 - FMath::Abs(PointIndex - 10));
+			Straight.Points.Add(FVector2f(4.f * PointIndex, 0.f));
+			Straight.Widths.Add(Width);
+
+			const float Angle = 0.15f * PointIndex;
+			Bend.Points.Add(FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) * 30.f);
+			Bend.Widths.Add(Width);
+		}
+
+		Cases.Add(MoveTemp(Straight));
+		Cases.Add(MoveTemp(Bend));
+	}
+
+	// Wide at the apex of a reversal, narrower on both sides of it
+	Cases.Add({
+		.Name = TEXT("Tapered reversal free line"),
+		.Points = { FVector2f(0.f, 0.f), FVector2f(100.f, 0.f), FVector2f(0.f, 1.f) },
+		.Widths = { 10.f, 16.f, 6.f },
+	});
+
+	// Doubling back while narrowing
+	Cases.Add({
+		.Name = TEXT("Doubling back free line"),
+		.Points = { FVector2f(0.f, 0.f), FVector2f(40.f, 0.f), FVector2f(5.f, 1.f) },
+		.Widths = { 20.f, 30.f, 6.f },
+	});
+
+	// Turning sharply back and forth while widening and narrowing
+	Cases.Add({
+		.Name = TEXT("Zigzag free line"),
+		.Points = { FVector2f(0.f, 0.f), FVector2f(20.f, 30.f), FVector2f(40.f, 0.f), FVector2f(60.f, 30.f), FVector2f(80.f, 0.f) },
+		.Widths = { 4.f, 24.f, 8.f, 30.f, 6.f },
+	});
+
+	// Every other point inside the next one
+	{
+		Private::FTestStroke Case{ .Name = TEXT("Contained free line") };
+		for (int32 PointIndex = 0; PointIndex < 40; ++PointIndex)
+		{
+			Case.Points.Add(FVector2f(0.5f * PointIndex, 0.f));
+			Case.Widths.Add(PointIndex % 2 == 0 ? 0.8f : 32.f);
+		}
+		Cases.Add(MoveTemp(Case));
+	}
+
+	// A thin line pressed hard at one point, with its points far apart and close together
+	{
+		Private::FTestStroke Far{ .Name = TEXT("Jabbed free line") };
+		Private::FTestStroke Close{ .Name = TEXT("Jabbed free line with close points") };
+		for (int32 PointIndex = 0; PointIndex <= 20; ++PointIndex)
+		{
+			const float Width = PointIndex == 10 ? 24.f : 2.f;
+			Far.Points.Add(FVector2f(10.f * PointIndex, 1.f * PointIndex));
+			Far.Widths.Add(Width);
+			Close.Points.Add(FVector2f(4.f * PointIndex, 0.5f * PointIndex));
+			Close.Widths.Add(Width);
+		}
+		Cases.Add(MoveTemp(Far));
+		Cases.Add(MoveTemp(Close));
+	}
+
+	// A thin line ending in a wide disk on its last point
+	Cases.Add({
+		.Name = TEXT("Wide ended free line"),
+		.Points = { FVector2f(0.f, 0.f), FVector2f(20.f, 0.f), FVector2f(20.f, 0.f) },
+		.Widths = { 2.f, 2.f, 20.f },
+	});
+
+	// Light, pressed hard partway, then light again: held in place, and moving
+	{
+		Private::FTestStroke InPlace{ .Name = TEXT("Pressed in place free line") };
+		Private::FTestStroke Moving{ .Name = TEXT("Pressed while moving free line") };
+		for (int32 PointIndex = 0; PointIndex <= 20; ++PointIndex)
+		{
+			const FVector2f Point(3.f * PointIndex, 0.f);
+
+			InPlace.Points.Add(Point);
+			InPlace.Widths.Add(2.f);
+			if (PointIndex == 10)
+			{
+				InPlace.Points.Add(Point);
+				InPlace.Widths.Add(32.f);
+			}
+
+			Moving.Points.Add(Point);
+			Moving.Widths.Add(PointIndex == 10 ? 32.f : 2.f);
+		}
+		Cases.Add(MoveTemp(InPlace));
+		Cases.Add(MoveTemp(Moving));
+	}
+
+	// Pressed down in place before moving off, and lifted off in place
+	Cases.Add({
+		.Name = TEXT("Pressed and lifted free line"),
+		.Points = { FVector2f(0.f, 0.f), FVector2f(0.f, 0.f), FVector2f(0.5f, 0.f), FVector2f(10.f, 0.f), FVector2f(20.f, 0.f), FVector2f(30.f, 5.f), FVector2f(30.f, 5.f), FVector2f(30.2f, 5.f) },
+		.Widths = { 4.f, 12.f, 20.f, 20.f, 18.f, 16.f, 10.f, 2.f },
+	});
+
+	// Pressed in place with changing pressure
+	Cases.Add({
+		.Name = TEXT("Dot free line"),
+		.Points = { FVector2f(10.f, 10.f), FVector2f(10.f, 10.f), FVector2f(10.f, 10.f) },
+		.Widths = { 8.f, 16.f, 4.f },
+	});
+
+	// Thick, flicking sideways at its end
+	Cases.Add({
+		.Name = TEXT("Thick flicked free line"),
+		.Points = { FVector2f(0.0f, 0.0f), FVector2f(-1.5f, -10.4f), FVector2f(-4.4f, -20.4f), FVector2f(-8.2f, -30.2f), FVector2f(-12.4f, -39.7f), FVector2f(-17.1f, -49.1f), FVector2f(-22.0f, -58.4f),
+			FVector2f(-27.1f, -67.5f), FVector2f(-30.9f, -77.3f), FVector2f(-35.5f, -86.7f), FVector2f(-38.7f, -96.7f), FVector2f(-42.9f, -106.2f), FVector2f(-48.5f, -115.1f), FVector2f(-54.7f, -123.5f),
+			FVector2f(-62.0f, -131.0f), FVector2f(-68.0f, -139.6f), FVector2f(-73.6f, -148.5f), FVector2f(-81.5f, -153.8f), FVector2f(-84.1f, -158.6f) },
+		.Widths = { 67.3f, 75.9f, 65.3f, 64.4f, 77.3f, 79.2f, 68.9f, 74.0f, 65.4f, 78.1f, 82.6f, 71.9f, 67.8f, 66.0f, 65.4f, 76.3f, 66.0f, 82.1f, 71.9f },
+	});
+
+	// Crossing over itself, widely and tightly
+	Cases.Add({
+		.Name = TEXT("Self crossing free line"),
+		.Points = { FVector2f(0.f, 0.f), FVector2f(100.f, 100.f), FVector2f(100.f, 0.f), FVector2f(0.f, 100.f) },
+		.Widths = { 4.f, 16.f, 8.f, 12.f },
+	});
+	Cases.Add({
+		.Name = TEXT("Tightly self crossing free line"),
+		.Points = { FVector2f(0.f, 0.f), FVector2f(40.f, 0.f), FVector2f(40.f, 40.f), FVector2f(20.f, -10.f), FVector2f(0.f, 20.f) },
+		.Widths = { 6.f, 20.f, 10.f, 24.f, 8.f },
+	});
+
+	bool bResult = true;
+	for (const Private::FTestStroke& Case : Cases)
+	{
+		const float BrushSize = Private::GetMaxWidth(Case.Widths);
+		const FDoodleFreeLines FreeLines = MakeScaledFreeLine(Case.Points, Private::ToStrokeScales(Case.Widths, BrushSize), BrushSize);
+		const TArray<float> Radii = Private::ToRadii(Case.Widths);
+
+		Private::ForEachGeometryOption(
+			[&bResult, &Case, &FreeLines, &Radii, this](const FGeometryOptions& InOptions)
+			{
+				const FString OptionsStr = Private::ToString(InOptions);
+				const FBuiltGeometry Built = BuildGeometryData(FreeLines, InOptions);
+
+				bResult &= Private::TestIdealCoverage(this, Built, Case.Points, Radii, Case.Name, OptionsStr);
+				if (!InOptions.bPreview)
+				{
+					bResult &= Private::TestNoOverlap(this, Built, Case.Name, OptionsStr);
+				}
+				bResult &= Private::TestGeometry(this, FreeLines, Case.Name, InOptions);
+			});
+	}
+
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleLassosVariableWidthTest, "VirtualProduction.Doodle.Primitives.Geometry.Lasso.VariableWidth", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleLassosVariableWidthTest::RunTest(const FString& InParameters)
+{
+	TArray<Private::FTestStroke> Cases;
+
+	// A square widening and narrowing around it
+	Cases.Add({
+		.Name = TEXT("Varying width square lasso"),
+		.Points = { FVector2f(0.f, 0.f), FVector2f(100.f, 0.f), FVector2f(100.f, 100.f), FVector2f(0.f, 100.f) },
+		.Widths = { 2.f, 32.f, 12.f, 24.f },
+		.Inside = FVector2f(50.f, 50.f),
+	});
+
+	// Touched down lightly inside the next point, and lifted lightly far from the start
+	{
+		Private::FTestStroke LightStart{
+			.Name = TEXT("Light start lasso"),
+			.Points = { FVector2f(0.f, 0.f), FVector2f(2.f, 0.f), FVector2f(60.f, 0.f), FVector2f(60.f, 60.f), FVector2f(0.f, 60.f) },
+			.Widths = { 1.6f, 32.f, 16.f, 8.f, 2.f },
+			.Inside = FVector2f(30.f, 30.f),
+		};
+
+		// Drawn the other way round, it ends lightly inside its last wide point
+		Private::FTestStroke LightEnd = LightStart;
+		LightEnd.Name = TEXT("Light end lasso");
+		Algo::Reverse(LightEnd.Points);
+		Algo::Reverse(LightEnd.Widths);
+
+		Cases.Add(MoveTemp(LightStart));
+		Cases.Add(MoveTemp(LightEnd));
+	}
+
+	// A circle pressed hard at one point
+	{
+		Private::FTestStroke Case{ .Name = TEXT("Jabbed circle lasso"), .Inside = FVector2f::ZeroVector };
+		for (int32 PointIndex = 0; PointIndex < 40; ++PointIndex)
+		{
+			const float Angle = UE_TWO_PI * PointIndex / 40.f;
+			Case.Points.Add(FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) * 60.f);
+			Case.Widths.Add(PointIndex == 10 ? 32.f : 4.f);
+		}
+		Cases.Add(MoveTemp(Case));
+	}
+
+	// A loop left open, at a constant width, varying along it, and pressed hard at one point
+	{
+		Private::FTestStroke Constant{ .Name = TEXT("Constant width lasso left open"), .Inside = FVector2f::ZeroVector };
+		Private::FTestStroke Varying{ .Name = TEXT("Varying width lasso left open"), .Inside = FVector2f::ZeroVector };
+		Private::FTestStroke Jabbed{ .Name = TEXT("Jabbed lasso left open"), .Inside = FVector2f::ZeroVector };
+
+		for (int32 PointIndex = 0; PointIndex < 24; ++PointIndex)
+		{
+			const float Angle = UE_TWO_PI * PointIndex / 26.f;
+			const FVector2f Point = FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) * (60.f + 10.f * FMath::Sin(3.f * Angle));
+
+			Constant.Points.Add(Point);
+			Constant.Widths.Add(16.f);
+			Varying.Points.Add(Point);
+			Varying.Widths.Add(16.f * (1.f + 0.6f * FMath::Sin(0.7f * PointIndex)));
+			Jabbed.Points.Add(Point);
+			Jabbed.Widths.Add(PointIndex == 8 ? 40.f : 4.f);
+		}
+
+		Cases.Add(MoveTemp(Constant));
+		Cases.Add(MoveTemp(Varying));
+		Cases.Add(MoveTemp(Jabbed));
+	}
+
+	// Too short to enclose anything: pressed hard, then lightly just past it
+	Cases.Add({
+		.Name = TEXT("Dot lasso"),
+		.Points = { FVector2f(10.f, 10.f), FVector2f(12.f, 10.f) },
+		.Widths = { 16.f, 4.f },
+	});
+
+	bool bResult = true;
+	for (const Private::FTestStroke& Case : Cases)
+	{
+		const float BrushSize = Private::GetMaxWidth(Case.Widths);
+		const TArray<float> StrokeScales = Private::ToStrokeScales(Case.Widths, BrushSize);
+		const FDoodleLassos Lassos = MakeScaledLasso(Case.Points, StrokeScales, BrushSize);
+
+		const TArray<float> Radii = Private::ToRadii(Case.Widths);
+
+		// An end disk inside its neighbor adds nothing
+		auto IsInsideNeighbor = [&Case, &Radii](int32 InIndex, int32 InNeighborIndex)
+			{
+				return FVector2f::Distance(Case.Points[InIndex], Case.Points[InNeighborIndex]) + Radii[InIndex] <= Radii[InNeighborIndex];
+			};
+
+		int32 FirstIndex = 0;
+		while (FirstIndex < Case.Points.Num() - 1 && IsInsideNeighbor(FirstIndex, FirstIndex + 1))
+		{
+			++FirstIndex;
+		}
+
+		int32 LastIndex = Case.Points.Num() - 1;
+		while (LastIndex > FirstIndex && IsInsideNeighbor(LastIndex, LastIndex - 1))
+		{
+			--LastIndex;
+		}
+
+		// Once committed, the lasso closes between the end disks left
+		TArray<FVector2f> ClosedPoints;
+		TArray<float> ClosedRadii;
+		for (int32 Index = FirstIndex; Index <= LastIndex; ++Index)
+		{
+			ClosedPoints.Add(Case.Points[Index]);
+			ClosedRadii.Add(Radii[Index]);
+		}
+		if (LastIndex > FirstIndex)
+		{
+			ClosedPoints.Add(Case.Points[FirstIndex]);
+			ClosedRadii.Add(Radii[FirstIndex]);
+		}
+
+		Private::ForEachGeometryOption(
+			[&bResult, &Case, &Lassos, &Radii, &ClosedPoints, &ClosedRadii, this](const FGeometryOptions& InOptions)
+			{
+				const FString OptionsStr = Private::ToString(InOptions);
+				const FBuiltGeometry Built = BuildGeometryData(Lassos, InOptions);
+
+				if (InOptions.bPreview)
+				{
+					bResult &= Private::TestIdealCoverage(this, Built, Case.Points, Radii, Case.Name, OptionsStr);
+				}
+				else
+				{
+					bResult &= Private::TestIdealCoverage(this, Built, ClosedPoints, ClosedRadii, Case.Name, OptionsStr);
+					bResult &= Private::TestNoOverlap(this, Built, Case.Name, OptionsStr);
+				}
+				bResult &= Private::TestGeometry(this, Lassos, Case.Name, InOptions);
+			});
+
+		if (!Case.Inside.IsSet())
+		{
+			continue;
+		}
+
+		FDoodleLassos FilledLassos;
+		FilledLassos.AddLasso({
+			.Stroke =
+				{
+					.Points = Case.Points,
+					.Scales = StrokeScales
+				},
+			.FillOpacity = 0.25f,
+			.BrushStyle =
+				{
+					.Size = BrushSize
+				},
+		});
+
+		FGeometryOptions Options;
+		Options.bPreview = false;
+		const FString OptionsStr = Private::ToString(Options);
+		const FBuiltGeometry FilledBuilt = BuildGeometryData(FilledLassos, Options);
+
+		bResult &= TestTrue(*Private::FormatString(Case.Name, TEXT("Fills its middle"), OptionsStr), FilledBuilt.Covers(Case.Inside.GetValue()));
+		bResult &= Private::TestNoOverlap(this, FilledBuilt, Case.Name, OptionsStr);
+		bResult &= Private::TestGeometry(this, FilledLassos, Case.Name, Options);
 	}
 
 	return bResult;

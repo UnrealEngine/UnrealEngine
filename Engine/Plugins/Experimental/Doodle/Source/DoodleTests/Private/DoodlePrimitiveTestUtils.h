@@ -2,9 +2,12 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/ContainersFwd.h"
+#include "Curve/GeneralPolygon2.h"
 #include "HAL/Platform.h"
 #include "Math/MathFwd.h"
+#include "Math/Vector2D.h"
 #include "Misc/NotNull.h"
 #include "Templates/FunctionFwd.h"
 
@@ -26,6 +29,7 @@ struct FDoodleRectangles;
 struct FDoodleTriangles;
 struct FEllipse;
 struct FFreeLine;
+struct FGeometryOptions;
 struct FLasso;
 struct FLine;
 struct FPrimitiveDesc;
@@ -112,6 +116,40 @@ FDoodleTriangles MakeTriangles();
 
 /** Makes multiple arrows (valid and invalid) to test with */
 FDoodleArrows MakeArrows();
+
+/** Makes a single free line at the given stroke scale at each of its points */
+FDoodleFreeLines MakeScaledFreeLine(TArray<FVector2f> InPoints, TArray<float> InStrokeScales, float InBrushSize);
+
+/** Makes a single lasso at the given stroke scale at each of its points, with no fill */
+FDoodleLassos MakeScaledLasso(TArray<FVector2f> InPoints, TArray<float> InStrokeScales, float InBrushSize);
+
+/** Geometry built for primitives, to probe what it covers */
+struct FBuiltGeometry
+{
+	TArray<FVector2f> Vertices;
+	TArray<int32> Indices;
+
+	bool Covers(const FVector2f& InPoint) const;
+
+	/** Returns the area of the built geometry by adding the area of all the triangles */
+	float GetArea() const;
+};
+
+/** Builds the geometry of every given primitive and returns what got built */
+FBuiltGeometry BuildGeometryData(const FDoodleFreeLines& InFreeLines, const FGeometryOptions& InOptions);
+FBuiltGeometry BuildGeometryData(const FDoodleLassos& InLassos, const FGeometryOptions& InOptions);
+
+/** Polygons covering what the triangles of the built geometry cover. Empty if their union fails. */
+TArray<Geometry::FGeneralPolygon2d> GetCoveredPolygons(const FBuiltGeometry& InBuilt);
+
+/** Polygons covering the ideal area of a stroke whose width varies along its points: the union of each segment's disk hull. Empty if the union fails. */
+TArray<Geometry::FGeneralPolygon2d> MakeIdealStrokePolygons(TConstArrayView<FVector2f> InCenters, TConstArrayView<float> InRadii);
+
+/** Thickness of the thickest part the first polygons cover and the second do not, as twice its area over its perimeter */
+double GetDifferenceThickness(TConstArrayView<Geometry::FGeneralPolygon2d> InPolygons, TConstArrayView<Geometry::FGeneralPolygon2d> InSubtracted);
+
+/** Widest sliver the built arcs leave against a true circle of any of the radii, plus room for float noise */
+double GetArcSliverTolerance(TConstArrayView<float> InRadii);
 
 #if WITH_DEV_AUTOMATION_TESTS
 

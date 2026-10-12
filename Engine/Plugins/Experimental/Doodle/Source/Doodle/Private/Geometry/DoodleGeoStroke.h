@@ -4,10 +4,8 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
-#include "CoreTypes.h"
 #include "Curve/GeneralPolygon2.h"
 #include "Geometry/DoodleGeo.h"
-#include "Math/Color.h"
 #include "Math/Vector2D.h"
 
 namespace UE::Doodle
@@ -25,32 +23,39 @@ int32 GetTriangulationTriangleCount(int32 InVertexCount);
 /** Returns true if the given points form a valid path (i.e. not all the points are the same) */
 bool HasValidPath(TConstArrayView<FVector2f> InPoints);
 
+/** Style a polyline is stroked with */
+struct FPolylineStyle
+{
+	/** Size of the stroke */
+	float BrushSize = 0.f;
+
+	/** Scale to use with BrushSize for each point. Must match stroke points, or be empty. If empty or mismatch, no scaling will be done on brush size. */
+	TConstArrayView<float> StrokeScales;
+};
+
 /**
- * Builds a geometry that 'thickens' the given points in a path.
+ * Builds geometry along a path by the given points. This path is thickened by the polyline style.
  * @param InPoints the points forming the path to thicken
- * @param InThickness the amount of thickness to apply
+ * @param InStyle how wide the stroke is (in general and per point, if specified)
  * @param bInClosedPath whether the points should be in a closed loop. If false, the open ends will have round end caps
  * @param OutPolygons the resulting polygons.
  * @return true if the offset succeeded.
  */
-bool OffsetPath(TConstArrayView<FVector2f> InPoints, double InThickness, bool bInClosedPath, TArray<Geometry::FGeneralPolygon2d>& OutPolygons);
+bool OffsetPath(TConstArrayView<FVector2f> InPoints, const FPolylineStyle& InStyle, bool bInClosedPath, TArray<Geometry::FGeneralPolygon2d>& OutPolygons);
 
 /** Triangulates the given polygons and adds the result to the geometry. */
 void AddPolygonsGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<Geometry::FGeneralPolygon2d> InPolygons, EVertexGroup InGroup, int32 InPrimitiveIndex, const TCHAR* InDebugName);
 
-/** Style a polyline is stroked with */
-struct FPolylineStyle
-{
-	/** Width of the stroke, centered on the polyline's points */
-	float BrushSize = 0.f;
-};
 /**
  * Gets the number of vertices and triangles stroking a polyline of the given point count will need.
- * Exact up to two points. Beyond that an upper bound, as each join's arc scales with how far it turns.
+ * Exact up to two points of constant width. Otherwise an upper bound.
  */
 FGeometrySize GetPolylineGeometrySize(int32 InPointCount, const FPolylineStyle& InStyle);
 
-/** Strokes a polyline into quads of the style's brush size, centered on the given points. It returns geometry with overlapping quads so resolving these overlaps needs to be done separately. */
+/**
+ * Strokes a polyline into quads as wide as the style, centered on the given points. It returns geometry with overlapping quads so resolving these overlaps needs to be done separately.
+ * Covers the same area OffsetPath outlines for the open path.
+ */
 void BuildPolylineGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<FVector2f> InPoints, const FPolylineStyle& InStyle);
 
 } // UE::Doodle

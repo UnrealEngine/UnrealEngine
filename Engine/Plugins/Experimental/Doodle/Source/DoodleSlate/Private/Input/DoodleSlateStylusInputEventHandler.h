@@ -5,6 +5,7 @@
 #include "Containers/SpscQueue.h"
 #include "Math/Vector2D.h"
 #include "Misc/CoreMiscDefines.h"
+#include "Misc/Optional.h"
 #include "StylusInputInstance.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
@@ -19,7 +20,14 @@ namespace UE::Doodle
 struct FStylusPacket
 {
 	FVector2f Position = FVector2f::ZeroVector;
+
+	/** Pressure (0 to 1) of the sample, or unset when the stylus packet does not report any */
+	TOptional<float> Pressure;
+
 	bool bTouchingSurface = false;
+
+	/** When the packet was delivered, in FPlatformTime::Seconds */
+	double Time = 0.0;
 };
 
 /** Doodle implementation of UE::StylusInput::IStylusInputEventHandler. */

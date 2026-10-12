@@ -18,6 +18,7 @@ public class DoodleTests : ModuleRules
                 "DoodleEditor",
                 "DoodleSlate",
                 "Engine",
+                "GeometryAlgorithms",
                 "GeometryCore",
                 "Slate",
                 "SlateCore",

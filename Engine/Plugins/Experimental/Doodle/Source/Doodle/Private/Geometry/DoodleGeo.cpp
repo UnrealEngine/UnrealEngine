@@ -74,6 +74,16 @@ uint32 HashBrushGeometry(const FDoodleBrushStyles& InBrushStyles, int32 InIndex)
 	return GetTypeHash(InBrushStyles.GetBrushSizes()[InIndex]);
 }
 
+uint32 HashStrokeScales(TConstArrayView<float> InStrokeScales)
+{
+	uint32 Hash = GetTypeHash(InStrokeScales.Num());
+	for (const float StrokeScale : InStrokeScales)
+	{
+		Hash = HashCombineFast(Hash, GetTypeHash(StrokeScale));
+	}
+	return Hash;
+}
+
 void FGeometrySize::Accumulate(const FGeometrySize& InOther)
 {
 	VertexCount += InOther.VertexCount;

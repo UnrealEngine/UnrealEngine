@@ -3,8 +3,12 @@
 #include "Input/DoodleSlateStylusInputEventHandler.h"
 #include "IStylusInput.h"
 #include "StylusInputPacket.h"
+#include "StylusInputTabletContext.h"
 #include "Features/IModularFeatures.h"
+#include "HAL/PlatformTime.h"
 #include "HAL/PlatformTLS.h"
+#include "Math/UnrealMathUtility.h"
+#include "Misc/EnumClassFlags.h"
 
 namespace UE::Doodle
 {
@@ -18,12 +22,30 @@ bool IsTouchingSurface(const StylusInput::FStylusInputPacket& InPacket)
 	return InPacket.Type == StylusInput::EPacketType::OnDigitizer || InPacket.Type == StylusInput::EPacketType::StylusDown;
 }
 
-FStylusPacket MakePacket(const StylusInput::FStylusInputPacket& InPacket)
+/** Determines whether the tablet supports normal pressure */
+bool SupportsNormalPressure(const StylusInput::FStylusInputPacket& InPacket, StylusInput::IStylusInputInstance& InInstance)
 {
+	if (const TSharedPtr<StylusInput::IStylusInputTabletContext> TabletContext = InInstance.GetTabletContext(InPacket.TabletContextID))
+	{
+		return EnumHasAllFlags(TabletContext->GetSupportedProperties(), StylusInput::ETabletSupportedProperties::NormalPressure);
+	}
+	return false;
+}
+
+FStylusPacket MakePacket(const StylusInput::FStylusInputPacket& InPacket, bool bInSupportsPressure)
+{
+	TOptional<float> Pressure;
+	if (bInSupportsPressure)
+	{
+		Pressure = FMath::Clamp(InPacket.NormalPressure, 0.f, 1.f);
+	}
+
 	return
 		{
 			.Position = { InPacket.X, InPacket.Y },
+			.Pressure = Pressure,
 			.bTouchingSurface = IsTouchingSurface(InPacket),
+			.Time = FPlatformTime::Seconds(),
 		};
 }
 
@@ -130,7 +152,10 @@ void FStylusInputEventHandler::OnPacket(const UE::StylusInput::FStylusInputPacke
 {
 	if (InInstance && Instance.load(std::memory_order_acquire) == InInstance)
 	{
-		PendingPackets.Enqueue(Private::MakePacket(InPacket));
+		// Looked up per packet, as a tablet can reconnect under the same ID
+		const bool bSupportsNormalPressure = Private::SupportsNormalPressure(InPacket, *InInstance);
+
+		PendingPackets.Enqueue(Private::MakePacket(InPacket, bSupportsNormalPressure));
 	}
 }
 

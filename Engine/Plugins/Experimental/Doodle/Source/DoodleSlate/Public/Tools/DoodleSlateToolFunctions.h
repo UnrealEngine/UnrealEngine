@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "Misc/Optional.h"
 
 #define UE_API DOODLESLATE_API
 
@@ -13,10 +14,11 @@ struct FSlateToolPaintArgs;
 
 /**
  * Paints a circular cursor at the pointer position to show the canvas' brush color and size.
+ * InSize (view box space) is shown instead of the brush size when set, e.g. the width a stroke is being drawn at.
  * Paints nothing when the pointer is away from the canvas, or if cursor size is zero.
  * Returns the last layer painted to.
  */
-UE_API int32 PaintBrushCursor(const FSlateToolPaintArgs& InArgs);
+UE_API int32 PaintBrushCursor(const FSlateToolPaintArgs& InArgs, TOptional<float> InSize = {});
 
 } // UE::Doodle
 

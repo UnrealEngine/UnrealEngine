@@ -1,7 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodlePrimitiveTestUtils.h"
+#include "CompGeom/ConvexHull2.h"
 #include "Containers/UnrealString.h"
+#include "Curve/PolygonIntersectionUtils.h"
+#include "Geometry/DoodleGeo.h"
+#include "Geometry/DoodleGeoFreeLine.h"
+#include "Geometry/DoodleGeoLasso.h"
 #include "Math/UnrealMathUtility.h"
 #include "Primitives/DoodleArrow.h"
 #include "Primitives/DoodleBrushStyle.h"
@@ -12,6 +17,8 @@
 #include "Primitives/DoodleRectangle.h"
 #include "Primitives/DoodleSceneTransform.h"
 #include "Primitives/DoodleTriangle.h"
+#include "Polygon2.h"
+#include "TriangleTypes.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -37,6 +44,50 @@ FBrushStyle MakeBrushStyle(float InBrushSize)
 	{
 		.Size = InBrushSize,
 	};
+}
+
+/** Whether the stroke made for the key has stroke scales. Every other one does. */
+bool HasStrokeScalesFromKey(int32 InKey)
+{
+	return InKey % 2 == 0;
+}
+
+/** Deterministic stroke scale for the point at the given index of the stroke made for a given key */
+float StrokeScaleFromKey(int32 InKey, int32 InPointIndex)
+{
+	return 0.5f + 0.25f * static_cast<float>(InKey) + 0.125f * static_cast<float>(InPointIndex);
+}
+
+/** Builds the geometry of every given primitive and returns what got built */
+template<typename InPrimitivesType>
+FBuiltGeometry BuildPrimitivesGeometry(const InPrimitivesType& InPrimitives, const FGeometryOptions& InOptions)
+{
+	FBuiltGeometry Built;
+
+	auto AddVertex = [&Built](FVector2f InPoint)->int32
+		{
+			return Built.Vertices.Add(InPoint);
+		};
+	auto SetVertexGroup = [](EVertexGroup)
+		{
+		};
+	auto AddTriangle = [&Built](int32 InIndex0, int32 InIndex1, int32 InIndex2)
+		{
+			Built.Indices.Append({ InIndex0, InIndex1, InIndex2 });
+		};
+
+	const FGeometryBuilder GeometryBuilder{
+		.AddVertex = AddVertex,
+		.SetVertexGroup = SetVertexGroup,
+		.AddTriangle = AddTriangle,
+	};
+
+	for (int32 Index = 0; Index < InPrimitives.Num(); ++Index)
+	{
+		BuildGeometry(GeometryBuilder, InPrimitives, Index, InOptions);
+	}
+
+	return Built;
 }
 
 } // Anonymous namespace
@@ -105,13 +156,18 @@ FFreeLine MakeFreeLine(int32 InKey)
 	FFreeLine FreeLine;
 
 	const int32 PointCount = CountFromKey(InKey);
-	FreeLine.Points.Reserve(PointCount);
+	FreeLine.Stroke.Points.Reserve(PointCount);
 
 	for (int32 PointIndex = 0; PointIndex < PointCount; ++PointIndex)
 	{
 		FVector2f Point;
 		FromKey(Point, InKey);
-		FreeLine.Points.Add(Point);
+		FreeLine.Stroke.Points.Add(Point);
+
+		if (Private::HasStrokeScalesFromKey(InKey))
+		{
+			FreeLine.Stroke.Scales.Add(Private::StrokeScaleFromKey(InKey, PointIndex));
+		}
 	}
 
 	FromKey(FreeLine.BrushStyle, InKey);
@@ -125,13 +181,18 @@ FLasso MakeLasso(int32 InKey)
 	FLasso Lasso;
 
 	const int32 PointCount = CountFromKey(InKey);
-	Lasso.Points.Reserve(PointCount);
+	Lasso.Stroke.Points.Reserve(PointCount);
 
 	for (int32 PointIndex = 0; PointIndex < PointCount; ++PointIndex)
 	{
 		FVector2f Point;
 		FromKey(Point, InKey);
-		Lasso.Points.Add(Point);
+		Lasso.Stroke.Points.Add(Point);
+
+		if (Private::HasStrokeScalesFromKey(InKey))
+		{
+			Lasso.Stroke.Scales.Add(Private::StrokeScaleFromKey(InKey, PointIndex));
+		}
 	}
 
 	FromKey(Lasso.FillOpacity, InKey);
@@ -228,37 +289,62 @@ FDoodleFreeLines MakeFreeLines()
 	FreeLines.AddFreeLines({
 		// Normal brush free line
 		{
-			.Points = { FVector2f(0.f, 0.f), FVector2f(50.f, 50.f), FVector2f(90.f, 90.f), FVector2f(150.f, 150.f) },
+			.Stroke = { .Points = { FVector2f(0.f, 0.f), FVector2f(50.f, 50.f), FVector2f(90.f, 90.f), FVector2f(150.f, 150.f) } },
 			.BrushStyle = Private::MakeBrushStyle(Private::NormalBrushSize),
 		},
 		// Normal brush "lasso""
 		{
-			.Points = { FVector2f(0.f, 0.f), FVector2f(50.f, 50.f), FVector2f(90.f, 90.f), FVector2f(0.f, 0.f) },
+			.Stroke = { .Points = { FVector2f(0.f, 0.f), FVector2f(50.f, 50.f), FVector2f(90.f, 90.f), FVector2f(0.f, 0.f) } },
 			.BrushStyle = Private::MakeBrushStyle(Private::NormalBrushSize),
 		},
 		// Large brush free line
 		{
-			.Points = { FVector2f(5.f, 5.f), FVector2f(55.f, 55.f), FVector2f(100.f, 100.f), FVector2f(200.f, 200.f) },
+			.Stroke = { .Points = { FVector2f(5.f, 5.f), FVector2f(55.f, 55.f), FVector2f(100.f, 100.f), FVector2f(200.f, 200.f) } },
 			.BrushStyle = Private::MakeBrushStyle(Private::LargeBrushSize),
 		},
 		// Large brush "lasso"
 		{
-			.Points = { FVector2f(5.f, 5.f), FVector2f(55.f, 55.f), FVector2f(100.f, 100.f), FVector2f(5.f, 5.f) },
+			.Stroke = { .Points = { FVector2f(5.f, 5.f), FVector2f(55.f, 55.f), FVector2f(100.f, 100.f), FVector2f(5.f, 5.f) } },
 			.BrushStyle = Private::MakeBrushStyle(Private::LargeBrushSize),
 		},
 		// Zero brush size. No geometry
 		{
-			.Points = { FVector2f(100.f, 0.f), FVector2f(100.f, 50.f), FVector2f(200.f, 100.f), FVector2f(300.f, 0.f) },
+			.Stroke = { .Points = { FVector2f(100.f, 0.f), FVector2f(100.f, 50.f), FVector2f(200.f, 100.f), FVector2f(300.f, 0.f) } },
 			.BrushStyle = Private::MakeBrushStyle(Private::ZeroBrushSize),
 		},
 		// Only 1 point free line. Draws a dot (i.e. two round caps joined together)
 		{
-			.Points = { FVector2f(25.f, 25.f) },
+			.Stroke = { .Points = { FVector2f(25.f, 25.f) } },
 			.BrushStyle = Private::MakeBrushStyle(Private::NormalBrushSize),
 		},
 		// Empty free line. Invalid, no geometry.
 		{
-			.Points = {},
+			.Stroke = { .Points = {} },
+			.BrushStyle = Private::MakeBrushStyle(Private::NormalBrushSize),
+		},
+		// Large brush free line zig zagging as it widens then narrows
+		{
+			.Stroke = { .Points = { FVector2f(0.f, 300.f), FVector2f(40.f, 320.f), FVector2f(80.f, 300.f), FVector2f(120.f, 320.f), FVector2f(160.f, 300.f) }, .Scales = { 0.0625f, 0.625f, 1.f, 0.625f, 0.0625f } },
+			.BrushStyle = Private::MakeBrushStyle(Private::LargeBrushSize),
+		},
+		// Large brush free line doubling back on itself where it is widest
+		{
+			.Stroke = { .Points = { FVector2f(0.f, 400.f), FVector2f(100.f, 400.f), FVector2f(0.f, 410.f) }, .Scales = { 0.3125f, 1.f, 0.125f } },
+			.BrushStyle = Private::MakeBrushStyle(Private::LargeBrushSize),
+		},
+		// Normal brush free line narrowing along it, with a repeated point
+		{
+			.Stroke = { .Points = { FVector2f(0.f, 500.f), FVector2f(60.f, 500.f), FVector2f(60.f, 500.f), FVector2f(120.f, 540.f) }, .Scales = { 1.f, 0.5f, 0.5f, 0.125f } },
+			.BrushStyle = Private::MakeBrushStyle(Private::NormalBrushSize),
+		},
+		// Normal brush free line as wide throughout, narrower than its brush
+		{
+			.Stroke = { .Points = { FVector2f(0.f, 600.f), FVector2f(100.f, 650.f) }, .Scales = { 0.75f, 0.75f } },
+			.BrushStyle = Private::MakeBrushStyle(Private::NormalBrushSize),
+		},
+		// Only 1 point free line narrower than its brush. Draws a dot as wide as the point
+		{
+			.Stroke = { .Points = { FVector2f(300.f, 300.f) }, .Scales = { 0.25f } },
 			.BrushStyle = Private::MakeBrushStyle(Private::NormalBrushSize),
 		},
 	});
@@ -271,49 +357,61 @@ FDoodleLassos MakeLassos()
 	Lassos.AddLassos({
 		// Normal brush convex lasso, with fill
 		{
-			.Points      = { FVector2f(0.f, 0.f), FVector2f(100.f, 0.f), FVector2f(100.f, 100.f), FVector2f(0.f, 100.f) },
+			.Stroke      = { .Points = { FVector2f(0.f, 0.f), FVector2f(100.f, 0.f), FVector2f(100.f, 100.f), FVector2f(0.f, 100.f) } },
 			.FillOpacity = 0.25f,
 			.BrushStyle  = Private::MakeBrushStyle(Private::NormalBrushSize),
 		},
 		// Normal brush concave lasso wound the other way around, with fill
 		{
-			.Points      = { FVector2f(0.f, 0.f), FVector2f(0.f, 100.f), FVector2f(50.f, 50.f), FVector2f(100.f, 100.f), FVector2f(100.f, 0.f) },
+			.Stroke      = { .Points = { FVector2f(0.f, 0.f), FVector2f(0.f, 100.f), FVector2f(50.f, 50.f), FVector2f(100.f, 100.f), FVector2f(100.f, 0.f) } },
 			.FillOpacity = 0.5f,
 			.BrushStyle  = Private::MakeBrushStyle(Private::NormalBrushSize),
 		},
 		// Large brush lasso crossing over itself, with fill
 		{
-			.Points      = { FVector2f(0.f, 0.f), FVector2f(100.f, 100.f), FVector2f(100.f, 0.f), FVector2f(0.f, 100.f) },
+			.Stroke      = { .Points = { FVector2f(0.f, 0.f), FVector2f(100.f, 100.f), FVector2f(100.f, 0.f), FVector2f(0.f, 100.f) } },
 			.FillOpacity = 0.25f,
 			.BrushStyle  = Private::MakeBrushStyle(Private::LargeBrushSize),
 		},
 		// Normal brush lasso closing back on itself in the opposite direction, no fill
 		{
-			.Points      = { FVector2f(0.f, 0.f), FVector2f(100.f, 0.f), FVector2f(100.f, 4.f), FVector2f(0.f, 8.f) },
+			.Stroke      = { .Points = { FVector2f(0.f, 0.f), FVector2f(100.f, 0.f), FVector2f(100.f, 4.f), FVector2f(0.f, 8.f) } },
 			.FillOpacity = 0.f,
 			.BrushStyle  = Private::MakeBrushStyle(Private::NormalBrushSize),
 		},
 		// Collinear points, with fill. Encloses no area, so no fill geometry
 		{
-			.Points      = { FVector2f(0.f, 0.f), FVector2f(50.f, 50.f), FVector2f(100.f, 100.f) },
+			.Stroke      = { .Points = { FVector2f(0.f, 0.f), FVector2f(50.f, 50.f), FVector2f(100.f, 100.f) } },
 			.FillOpacity = 0.25f,
 			.BrushStyle  = Private::MakeBrushStyle(Private::NormalBrushSize),
 		},
 		// Zero brush size. No geometry
 		{
-			.Points      = { FVector2f(0.f, 0.f), FVector2f(100.f, 0.f), FVector2f(100.f, 100.f) },
+			.Stroke      = { .Points = { FVector2f(0.f, 0.f), FVector2f(100.f, 0.f), FVector2f(100.f, 100.f) } },
 			.FillOpacity = 0.25f,
 			.BrushStyle  = Private::MakeBrushStyle(Private::ZeroBrushSize),
 		},
 		// Only 2 points. Not enough to close a loop, no geometry
 		{
-			.Points     = { FVector2f(25.f, 25.f), FVector2f(125.f, 125.f) },
+			.Stroke     = { .Points = { FVector2f(25.f, 25.f), FVector2f(125.f, 125.f) } },
 			.BrushStyle = Private::MakeBrushStyle(Private::NormalBrushSize),
 		},
 		// All points at the same position, with fill. No geometry
 		{
-			.Points      = { FVector2f(25.f, 25.f), FVector2f(25.f, 25.f), FVector2f(25.f, 25.f) },
+			.Stroke      = { .Points = { FVector2f(25.f, 25.f), FVector2f(25.f, 25.f), FVector2f(25.f, 25.f) } },
 			.FillOpacity = 0.25f,
+			.BrushStyle  = Private::MakeBrushStyle(Private::NormalBrushSize),
+		},
+		// Large brush lasso varying its width along it, with fill
+		{
+			.Stroke      = { .Points = { FVector2f(0.f, 300.f), FVector2f(100.f, 300.f), FVector2f(100.f, 400.f), FVector2f(0.f, 400.f) }, .Scales = { 0.0625f, 1.f, 0.375f, 0.75f } },
+			.FillOpacity = 0.25f,
+			.BrushStyle  = Private::MakeBrushStyle(Private::LargeBrushSize),
+		},
+		// Normal brush lasso crossing over itself as it tapers, no fill
+		{
+			.Stroke      = { .Points = { FVector2f(0.f, 500.f), FVector2f(100.f, 600.f), FVector2f(100.f, 500.f), FVector2f(0.f, 600.f) }, .Scales = { 1.f, 0.25f, 0.75f, 0.125f } },
+			.FillOpacity = 0.f,
 			.BrushStyle  = Private::MakeBrushStyle(Private::NormalBrushSize),
 		},
 	});
@@ -468,6 +566,191 @@ FDoodleArrows MakeArrows()
 	return Arrows;
 }
 
+FDoodleFreeLines MakeScaledFreeLine(TArray<FVector2f> InPoints, TArray<float> InStrokeScales, float InBrushSize)
+{
+	FDoodleFreeLines FreeLines;
+	FreeLines.AddFreeLine({
+		.Stroke =
+			{
+				.Points = MoveTemp(InPoints),
+				.Scales = MoveTemp(InStrokeScales)
+			},
+		.BrushStyle =
+			{
+				.Size = InBrushSize
+			},
+	});
+	return FreeLines;
+}
+
+FDoodleLassos MakeScaledLasso(TArray<FVector2f> InPoints, TArray<float> InStrokeScales, float InBrushSize)
+{
+	FDoodleLassos Lassos;
+	Lassos.AddLasso({
+		.Stroke =
+			{
+				.Points = MoveTemp(InPoints),
+				.Scales = MoveTemp(InStrokeScales)
+			},
+		.BrushStyle =
+			{
+				.Size = InBrushSize
+			},
+	});
+	return Lassos;
+}
+
+bool FBuiltGeometry::Covers(const FVector2f& InPoint) const
+{
+	for (int32 Index = 0; Index + 2 < Indices.Num(); Index += 3)
+	{
+		const UE::Geometry::FTriangle2f Triangle(Vertices[Indices[Index]], Vertices[Indices[Index + 1]], Vertices[Indices[Index + 2]]);
+		if (!FMath::IsNearlyZero(Triangle.Area()) && Triangle.IsInsideOrOn(InPoint))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+float FBuiltGeometry::GetArea() const
+{
+	float TotalCross = 0.f;
+	for (int32 Index = 0; Index + 2 < Indices.Num(); Index += 3)
+	{
+		const FVector2f& A = Vertices[Indices[Index]];
+		const FVector2f& B = Vertices[Indices[Index + 1]];
+		const FVector2f& C = Vertices[Indices[Index + 2]];
+		TotalCross += FMath::Abs(FVector2f::CrossProduct(B - A, C - A));
+	}
+	return TotalCross * 0.5f;
+}
+
+TArray<Geometry::FGeneralPolygon2d> GetCoveredPolygons(const FBuiltGeometry& InBuilt)
+{
+	TArray<Geometry::FGeneralPolygon2d> Triangles;
+	Triangles.Reserve(InBuilt.Indices.Num() / 3);
+	for (int32 Index = 0; Index + 2 < InBuilt.Indices.Num(); Index += 3)
+	{
+		Geometry::FPolygon2d Triangle(TArray<FVector2d>{ FVector2d(InBuilt.Vertices[InBuilt.Indices[Index]]), FVector2d(InBuilt.Vertices[InBuilt.Indices[Index + 1]]), FVector2d(InBuilt.Vertices[InBuilt.Indices[Index + 2]]) });
+		if (FMath::IsNearlyZero(Triangle.SignedArea()))
+		{
+			continue;
+		}
+
+		// The union adds windings as they are, so every triangle has to wind the same way
+		if (Triangle.SignedArea() < 0.0)
+		{
+			Triangle.Reverse();
+		}
+		Triangles.Add(Geometry::FGeneralPolygon2d(MoveTemp(Triangle)));
+	}
+
+	TArray<Geometry::FGeneralPolygon2d> Covered;
+	if (!Geometry::PolygonsUnion(Triangles, Covered, /*bCopyInputOnFailure*/false))
+	{
+		return {};
+	}
+	return Covered;
+}
+
+TArray<Geometry::FGeneralPolygon2d> MakeIdealStrokePolygons(TConstArrayView<FVector2f> InCenters, TConstArrayView<float> InRadii)
+{
+	if (InCenters.IsEmpty() || !ensure(InCenters.Num() == InRadii.Num()))
+	{
+		return {};
+	}
+
+	// Fine enough to be all but a true circle
+	constexpr int32 CircleSampleCount = 256;
+
+	auto AddCircleSamples = [](TArray<FVector2d>& OutSamples, const FVector2f& InCenter, float InRadius)
+		{
+			for (int32 SampleIndex = 0; SampleIndex < CircleSampleCount; ++SampleIndex)
+			{
+				const double Angle = UE_DOUBLE_TWO_PI * SampleIndex / CircleSampleCount;
+				OutSamples.Add(FVector2d(InCenter) + FVector2d(FMath::Cos(Angle), FMath::Sin(Angle)) * InRadius);
+			}
+		};
+
+	// A single point is its own disk
+	const int32 SegmentCount = FMath::Max(InCenters.Num() - 1, 1);
+
+	TArray<Geometry::FGeneralPolygon2d> Hulls;
+	TArray<FVector2d> Samples;
+	for (int32 SegmentIndex = 0; SegmentIndex < SegmentCount; ++SegmentIndex)
+	{
+		const int32 EndIndex = FMath::Min(SegmentIndex + 1, InCenters.Num() - 1);
+
+		Samples.Reset();
+		AddCircleSamples(Samples, InCenters[SegmentIndex], InRadii[SegmentIndex]);
+		AddCircleSamples(Samples, InCenters[EndIndex], InRadii[EndIndex]);
+
+		Geometry::FConvexHull2d Hull;
+		if (!Hull.Solve(Samples))
+		{
+			continue;
+		}
+
+		TArray<FVector2d> HullPoints;
+		for (const int32 SampleIndex : Hull.GetPolygonIndices())
+		{
+			HullPoints.Add(Samples[SampleIndex]);
+		}
+
+		Geometry::FPolygon2d Polygon(MoveTemp(HullPoints));
+		if (Polygon.SignedArea() < 0.0)
+		{
+			Polygon.Reverse();
+		}
+		Hulls.Add(Geometry::FGeneralPolygon2d(MoveTemp(Polygon)));
+	}
+
+	TArray<Geometry::FGeneralPolygon2d> Ideal;
+	if (!Geometry::PolygonsUnion(Hulls, Ideal, /*bCopyInputOnFailure*/false))
+	{
+		return {};
+	}
+	return Ideal;
+}
+
+double GetDifferenceThickness(TConstArrayView<Geometry::FGeneralPolygon2d> InPolygons, TConstArrayView<Geometry::FGeneralPolygon2d> InSubtracted)
+{
+	TArray<Geometry::FGeneralPolygon2d> Difference;
+	if (!Geometry::PolygonsDifference(InPolygons, InSubtracted, Difference))
+	{
+		return TNumericLimits<double>::Max();
+	}
+
+	// About the width of a thin sliver
+	double MaxThickness = 0.0;
+	for (const Geometry::FGeneralPolygon2d& Part : Difference)
+	{
+		MaxThickness = FMath::Max(MaxThickness, 2.0 * FMath::Abs(Part.SignedArea()) / Part.Perimeter());
+	}
+	return MaxThickness;
+}
+
+double GetArcSliverTolerance(TConstArrayView<float> InRadii)
+{
+	double MaxSagitta = 0.0;
+	for (const float Radius : InRadii)
+	{
+		MaxSagitta = FMath::Max(MaxSagitta, Radius * (1.0 - FMath::Cos(UE_DOUBLE_HALF_PI / GetSemiCircleSegmentCount(Radius))));
+	}
+	return MaxSagitta + 0.01;
+}
+
+FBuiltGeometry BuildGeometryData(const FDoodleFreeLines& InFreeLines, const FGeometryOptions& InOptions)
+{
+	return Private::BuildPrimitivesGeometry(InFreeLines, InOptions);
+}
+
+FBuiltGeometry BuildGeometryData(const FDoodleLassos& InLassos, const FGeometryOptions& InOptions)
+{
+	return Private::BuildPrimitivesGeometry(InLassos, InOptions);
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 TConstArrayView<int32> GetIndicesToRemove()
@@ -528,6 +811,15 @@ bool TestArrayCounts(TNotNull<FAutomationTestBase*> InTest, const FDoodleFreeLin
 {
 	bool bResult = true;
 	bResult &= InTest->TestEqual(TEXT("Point ranges match expected num"), In.GetPointRanges().Num(), InExpectedNum);
+	bResult &= InTest->TestEqual(TEXT("Stroke ranges match expected num"), In.GetStrokeRanges().Num(), InExpectedNum);
+
+	bool bStrokeScalesMatchPoints = true;
+	for (int32 Index = 0; Index < In.Num(); ++Index)
+	{
+		const int32 StrokeScaleCount = In.GetStrokeScales(Index).Num();
+		bStrokeScalesMatchPoints &= StrokeScaleCount == 0 || StrokeScaleCount == In.GetPoints(Index).Num();
+	}
+	bResult &= InTest->TestTrue(TEXT("Stroke scales are either none or one per point"), bStrokeScalesMatchPoints);
 	bResult &= TestArrayCounts(InTest, In.GetDescs(), InExpectedNum);
 	bResult &= TestArrayCounts(InTest, In.GetBrushStyles(), InExpectedNum);
 	bResult &= TestArrayCounts(InTest, In.GetSceneTransforms(), InExpectedNum);
@@ -538,7 +830,16 @@ bool TestArrayCounts(TNotNull<FAutomationTestBase*> InTest, const FDoodleLassos&
 {
 	bool bResult = true;
 	bResult &= InTest->TestEqual(TEXT("Lasso point ranges match expected num"), In.GetPointRanges().Num(), InExpectedNum);
+	bResult &= InTest->TestEqual(TEXT("Lasso stroke ranges match expected num"), In.GetStrokeRanges().Num(), InExpectedNum);
 	bResult &= InTest->TestEqual(TEXT("Lasso fill opacities match expected num"), In.GetFillOpacities().Num(), InExpectedNum);
+
+	bool bStrokeScalesMatchPoints = true;
+	for (int32 Index = 0; Index < In.Num(); ++Index)
+	{
+		const int32 StrokeScaleCount = In.GetStrokeScales(Index).Num();
+		bStrokeScalesMatchPoints &= StrokeScaleCount == 0 || StrokeScaleCount == In.GetPoints(Index).Num();
+	}
+	bResult &= InTest->TestTrue(TEXT("Lasso stroke scales are either none or one per point"), bStrokeScalesMatchPoints);
 	bResult &= TestArrayCounts(InTest, In.GetDescs(), InExpectedNum);
 	bResult &= TestArrayCounts(InTest, In.GetBrushStyles(), InExpectedNum);
 	bResult &= TestArrayCounts(InTest, In.GetSceneTransforms(), InExpectedNum);
@@ -662,12 +963,21 @@ bool TestCompareWithKey(TNotNull<FAutomationTestBase*> InTest, const FDoodleFree
 		const FFreeLine FreeLine = MakeFreeLine(Key);
 
 		const TConstArrayView<FVector2f> Points = In.GetPoints(Index);
-		bResult &= InTest->TestEqual(*FString::Printf(TEXT("Free line point count at %d matches with key"), Index), Points.Num(), FreeLine.Points.Num());
+		bResult &= InTest->TestEqual(*FString::Printf(TEXT("Free line point count at %d matches with key"), Index), Points.Num(), FreeLine.Stroke.Points.Num());
 
-		const int32 PointNum = FMath::Min(Points.Num(), FreeLine.Points.Num());
+		const int32 PointNum = FMath::Min(Points.Num(), FreeLine.Stroke.Points.Num());
 		for (int32 PointIndex = 0; PointIndex < PointNum; ++PointIndex)
 		{
-			bResult &= InTest->TestEqual(*FString::Printf(TEXT("Free line point %d at %d matches with key"), PointIndex, Index), Points[PointIndex], FreeLine.Points[PointIndex]);
+			bResult &= InTest->TestEqual(*FString::Printf(TEXT("Free line point %d at %d matches with key"), PointIndex, Index), Points[PointIndex], FreeLine.Stroke.Points[PointIndex]);
+		}
+
+		const TConstArrayView<float> StrokeScales = In.GetStrokeScales(Index);
+		bResult &= InTest->TestEqual(*FString::Printf(TEXT("Free line stroke scale count at %d matches with key"), Index), StrokeScales.Num(), FreeLine.Stroke.Scales.Num());
+
+		const int32 StrokeScaleNum = FMath::Min(StrokeScales.Num(), FreeLine.Stroke.Scales.Num());
+		for (int32 StrokeScaleIndex = 0; StrokeScaleIndex < StrokeScaleNum; ++StrokeScaleIndex)
+		{
+			bResult &= InTest->TestEqual(*FString::Printf(TEXT("Free line stroke scale %d at %d matches with key"), StrokeScaleIndex, Index), StrokeScales[StrokeScaleIndex], FreeLine.Stroke.Scales[StrokeScaleIndex]);
 		}
 
 		bResult &= TestKeys(InTest, In.GetDescs(), Index, Key, InOriginalIds);
@@ -689,12 +999,21 @@ bool TestCompareWithKey(TNotNull<FAutomationTestBase*> InTest, const FDoodleLass
 		const FLasso Lasso = MakeLasso(Key);
 
 		const TConstArrayView<FVector2f> Points = In.GetPoints(Index);
-		bResult &= InTest->TestEqual(*FString::Printf(TEXT("Lasso point count at %d matches with key"), Index), Points.Num(), Lasso.Points.Num());
+		bResult &= InTest->TestEqual(*FString::Printf(TEXT("Lasso point count at %d matches with key"), Index), Points.Num(), Lasso.Stroke.Points.Num());
 
-		const int32 PointNum = FMath::Min(Points.Num(), Lasso.Points.Num());
+		const int32 PointNum = FMath::Min(Points.Num(), Lasso.Stroke.Points.Num());
 		for (int32 PointIndex = 0; PointIndex < PointNum; ++PointIndex)
 		{
-			bResult &= InTest->TestEqual(*FString::Printf(TEXT("Lasso point %d at %d matches with key"), PointIndex, Index), Points[PointIndex], Lasso.Points[PointIndex]);
+			bResult &= InTest->TestEqual(*FString::Printf(TEXT("Lasso point %d at %d matches with key"), PointIndex, Index), Points[PointIndex], Lasso.Stroke.Points[PointIndex]);
+		}
+
+		const TConstArrayView<float> StrokeScales = In.GetStrokeScales(Index);
+		bResult &= InTest->TestEqual(*FString::Printf(TEXT("Lasso stroke scale count at %d matches with key"), Index), StrokeScales.Num(), Lasso.Stroke.Scales.Num());
+
+		const int32 StrokeScaleNum = FMath::Min(StrokeScales.Num(), Lasso.Stroke.Scales.Num());
+		for (int32 StrokeScaleIndex = 0; StrokeScaleIndex < StrokeScaleNum; ++StrokeScaleIndex)
+		{
+			bResult &= InTest->TestEqual(*FString::Printf(TEXT("Lasso stroke scale %d at %d matches with key"), StrokeScaleIndex, Index), StrokeScales[StrokeScaleIndex], Lasso.Stroke.Scales[StrokeScaleIndex]);
 		}
 
 		bResult &= InTest->TestEqual(*FString::Printf(TEXT("Lasso fill opacity at %d matches with key"), Index), In.GetFillOpacities()[Index], Lasso.FillOpacity);

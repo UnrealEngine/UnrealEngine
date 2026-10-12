@@ -11,7 +11,7 @@
 namespace UE::Doodle
 {
 
-int32 PaintBrushCursor(const FSlateToolPaintArgs& InArgs)
+int32 PaintBrushCursor(const FSlateToolPaintArgs& InArgs, TOptional<float> InSize)
 {
 	if (!InArgs.CursorPosition.IsSet())
 	{
@@ -21,7 +21,7 @@ int32 PaintBrushCursor(const FSlateToolPaintArgs& InArgs)
 	const FBrushStyle BrushStyle = InArgs.Canvas.GetBrushStyle();
 
 	// Convert brush size from view box space to viewport space
-	const FVector2f Radius = FVector2f(FMath::Abs(InArgs.ViewTransform.TransformScalar(BrushStyle.Size * 0.5f)));
+	const FVector2f Radius = FVector2f(FMath::Abs(InArgs.ViewTransform.TransformScalar(InSize.Get(BrushStyle.Size) * 0.5f)));
 	if (FMath::IsNearlyZero(Radius.X))
 	{
 		return InArgs.LayerId;

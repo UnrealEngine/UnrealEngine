@@ -6,10 +6,14 @@
 #include "DoodleBrushStyle.h"
 #include "DoodlePrimitive.h"
 #include "DoodleSceneTransform.h"
+#include "DoodleStroke.h"
 #include "Math/Vector2D.h"
+#include "UObject/StructOpsTypeTraits.h"
 #include "DoodleLasso.generated.h"
 
 #define UE_API DOODLE_API
+
+class FArchive;
 
 namespace UE::Doodle
 {
@@ -17,8 +21,8 @@ namespace UE::Doodle
 /** Mirrors the composition of a lasso in FDoodleLassos. Only used when adding. */
 struct FLasso
 {
-	/** Points in the lasso in local view box space */
-	TArray<FVector2f> Points;
+	/** Stroke data of the lasso */
+	FStroke Stroke;
 
 	/** Fill opacity of the lasso. If zero or negative, no fill will be applied. */
 	float FillOpacity = 0.f;
@@ -35,14 +39,14 @@ struct FLasso
 
 /**
  * Struct of arrays of lasso data.
- * Each array (including the arrays in BrushStyles, Descs and SceneTransforms) except 'Points' have the same number of elements,
+ * Each array (including the arrays in Strokes, BrushStyles, Descs and SceneTransforms) except the points and stroke scales has the same number of elements,
  * where a lasso is composed by an entry at a given index of each array.
- * 'Points' will contain all the points of all lassos, where the range of points for a lasso is determined by the index of the lasso in 'PointRanges'.
  */
 USTRUCT()
 struct FDoodleLassos
 #if CPP
-	: public TBrushStylesProvider<FDoodleLassos>
+	: public TStrokesProvider<FDoodleLassos>
+	, public TBrushStylesProvider<FDoodleLassos>
 	, public TPrimitiveDescsProvider<FDoodleLassos>
 	, public TSceneTransformsProvider<FDoodleLassos>
 #endif
@@ -51,25 +55,7 @@ struct FDoodleLassos
 
 	int32 Num() const
 	{
-		return PointRanges.Num();
-	}
-
-	TConstArrayView<int32> GetPointRanges() const
-	{
-		return PointRanges;
-	}
-	TArrayView<int32> GetPointRangesMutable()
-	{
-		return PointRanges;
-	}
-
-	TConstArrayView<FVector2f> GetAllPoints() const
-	{
-		return Points;
-	}
-	TArrayView<FVector2f> GetAllPointsMutable()
-	{
-		return Points;
+		return GetStrokes().Num();
 	}
 
 	TConstArrayView<float> GetFillOpacities() const
@@ -81,41 +67,27 @@ struct FDoodleLassos
 		return FillOpacities;
 	}
 
-	UE_API TConstArrayView<FVector2f> GetPoints(int32 InIndex) const;
-	UE_API TArrayView<FVector2f> GetPointsMutable(int32 InIndex);
-
 	/** Adds a lasso with the given parameters. Returns the index to the added primitive */
 	UE_API int32 AddLasso(FLasso InLasso);
+
 	/** Adds lassos with the given parameters. Returns the index to the first added primitive, or INDEX_NONE if called with an empty array. */
 	UE_API int32 AddLassos(const TArray<FLasso>& InLassos);
+
 	/** Adds lassos with the given parameters. Returns the index to the first added primitive, or INDEX_NONE if called with an empty array. */
 	UE_API int32 AddLassos(TArray<FLasso>&& InLassos);
+
 	UE_API void Append(FDoodleLassos&& InOther);
 	UE_API void Remove(TConstArrayView<int32> InIndices);
 
-	/** Appends a single point to the lasso at the given index */
-	UE_INTERNAL UE_API void AddPoint(int32 InIndex, FVector2f InPoint);
-
-	/** Replaces all points of the lasso at the given index, resizing the point range as needed */
-	UE_INTERNAL UE_API void SetPoints(int32 InIndex, TConstArrayView<FVector2f> InPoints);
+	UE_API void PostSerialize(const FArchive& Ar);
 
 protected:
 	bool EnsureValidNum() const;
 	void Empty();
 
-	/**
-	 * Indices to the starting points of the lassos.
-	 * The end range of the lasso is determined by the next element in this array.
-	 * E.g. if the PointRanges are (0, 5, 9, 11) then the effective point ranges evaluate to:
-	 * [0, 5), [5, 9), [9, 11), [11, PointsNum).
-	 * These indices map to the 'Points' array.
-	 */
+	/** Points and stroke scales of the lassos */
 	UPROPERTY()
-	TArray<int32> PointRanges;
-
-	/** All the points used by all the lassos */
-	UPROPERTY()
-	TArray<FVector2f> Points;
+	FDoodleStrokes Strokes;
 
 	/** Fill opacities of the lassos. 0 or negative opacity disables fill. */
 	UPROPERTY()
@@ -133,11 +105,29 @@ protected:
 	UPROPERTY()
 	FDoodleSceneTransforms SceneTransforms;
 
+	/** Point ranges of the lassos, moved into 'Strokes' by PostSerialize */
+	UPROPERTY()
+	TArray<int32> PointRanges_DEPRECATED;
+
+	/** Points of the lassos, moved into 'Strokes' by PostSerialize */
+	UPROPERTY()
+	TArray<FVector2f> Points_DEPRECATED;
+
+	friend TStrokesProvider<FDoodleLassos>;
 	friend TBrushStylesProvider<FDoodleLassos>;
 	friend TPrimitiveDescsProvider<FDoodleLassos>;
 	friend TSceneTransformsProvider<FDoodleLassos>;
 };
 
 } // UE::Doodle
+
+template<>
+struct TStructOpsTypeTraits<UE::Doodle::FDoodleLassos> : public TStructOpsTypeTraitsBase2<UE::Doodle::FDoodleLassos>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
+};
 
 #undef UE_API

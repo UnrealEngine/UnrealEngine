@@ -4,7 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
-#include "Geometry/DoodleGeoMisc.h"
+#include "Geometry/DoodleGeoSmoothing.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector2D.h"
 #include "Misc/AutomationTest.h"
@@ -52,6 +52,12 @@ TConstArrayView<FVector2f> GetSmoothingTestPoints(int32 InPointCount)
 	return TConstArrayView<FVector2f>(Points, InPointCount);
 }
 
+/** Runs one smoothing pass, keeping the output for the unchanged points */
+void SmoothPointsOnce(TConstArrayView<FVector2f> InPoints, int32 InCachedPointCount, TArray<FVector2f>& InOutPoints)
+{
+	SmoothPoints(InPoints, InCachedPointCount, MakeArrayView(&InOutPoints, 1));
+}
+
 bool TestPointsEqual(TNotNull<FAutomationTestBase*> InTest, const FString& InWhat, TConstArrayView<FVector2f> InActual, TConstArrayView<FVector2f> InExpected)
 {
 	if (InActual.Num() != InExpected.Num())
@@ -94,11 +100,11 @@ bool FDoodleSmoothPointsBasicTest::RunTest(const FString& InParameters)
 			};
 
 		TArray<FVector2f> Out;
-		SmoothPoints(Points, 0, Out);
+		Private::SmoothPointsOnce(Points, 0, Out);
 		bResult &= Private::TestPointsEqual(this, TEXT("One point"), Out, Points);
 
 		// Point from previous pass has to go
-		SmoothPoints(TConstArrayView<FVector2f>(), 0, Out);
+		Private::SmoothPointsOnce(TConstArrayView<FVector2f>(), 0, Out);
 		bResult &= TestEqual(TEXT("No points"), Out.Num(), 0);
 	}
 
@@ -111,11 +117,11 @@ bool FDoodleSmoothPointsBasicTest::RunTest(const FString& InParameters)
 			};
 
 		TArray<FVector2f> Out;
-		SmoothPoints(Points, 0, Out);
+		Private::SmoothPointsOnce(Points, 0, Out);
 		bResult &= Private::TestPointsEqual(this, TEXT("Two points"), Out, Points);
 
-		// The base index is ignored
-		SmoothPoints(Points, 1, Out);
+		// Resuming with every point unchanged passes both through as well
+		Private::SmoothPointsOnce(Points, UE_ARRAY_COUNT(Points), Out);
 		bResult &= Private::TestPointsEqual(this, TEXT("Two points resumed"), Out, Points);
 	}
 
@@ -129,7 +135,7 @@ bool FDoodleSmoothPointsBasicTest::RunTest(const FString& InParameters)
 			};
 
 		TArray<FVector2f> Out;
-		SmoothPoints(Points, 0, Out);
+		Private::SmoothPointsOnce(Points, 0, Out);
 
 		const FVector2f Expected[] =
 			{
@@ -142,22 +148,33 @@ bool FDoodleSmoothPointsBasicTest::RunTest(const FString& InParameters)
 		bResult &= Private::TestPointsEqual(this, TEXT("Three points"), Out, Expected);
 	}
 
-	// A base index past what the output holds cannot be resumed from, so it falls back to a full pass
+	// Too many unchanged points falls back to a full pass
 	{
 		const TConstArrayView<FVector2f> Points = Private::GetSmoothingTestPoints(5);
 
 		TArray<FVector2f> Full;
-		SmoothPoints(Points, 0, Full);
+		Private::SmoothPointsOnce(Points, 0, Full);
 
 		TArray<FVector2f> Out;
-		SmoothPoints(Points, 99, Out);
-		bResult &= Private::TestPointsEqual(this, TEXT("Base index past an empty output"), Out, Full);
+		Private::SmoothPointsOnce(Points, 99, Out);
+		bResult &= Private::TestPointsEqual(this, TEXT("Unchanged points past an empty output"), Out, Full);
 
-		// Resuming from a pass over fewer points leaves a prefix shorter than the base index claims
+		// The output is shorter than the unchanged count claims
 		TArray<FVector2f> Stale;
-		SmoothPoints(Points.Left(3), 0, Stale);
-		SmoothPoints(Points, 99, Stale);
-		bResult &= Private::TestPointsEqual(this, TEXT("Base index past a stale output"), Stale, Full);
+		Private::SmoothPointsOnce(Points.Left(3), 0, Stale);
+		Private::SmoothPointsOnce(Points, 99, Stale);
+		bResult &= Private::TestPointsEqual(this, TEXT("Unchanged points past a stale output"), Stale, Full);
+
+		// The same over two passes
+		TArray<TArray<FVector2f>> StalePasses;
+		StalePasses.SetNum(2);
+		SmoothPoints(Points.Left(3), 0, StalePasses);
+		SmoothPoints(Points, 99, StalePasses);
+
+		TArray<TArray<FVector2f>> FullPasses;
+		FullPasses.SetNum(2);
+		SmoothPoints(Points, 0, FullPasses);
+		bResult &= Private::TestPointsEqual(this, TEXT("Unchanged points past a stale output, over two passes"), StalePasses.Last(), FullPasses.Last());
 	}
 
 	// Two points per interior point, plus the two that are kept
@@ -166,7 +183,7 @@ bool FDoodleSmoothPointsBasicTest::RunTest(const FString& InParameters)
 		const TConstArrayView<FVector2f> Points = Private::GetSmoothingTestPoints(PointCount);
 
 		TArray<FVector2f> Out;
-		SmoothPoints(Points, 0, Out);
+		Private::SmoothPointsOnce(Points, 0, Out);
 
 		bResult &= TestEqual(*FString::Printf(TEXT("Output count for %d points"), PointCount), Out.Num(), 2 * (PointCount - 1));
 	}
@@ -256,6 +273,49 @@ bool FDoodleSmoothPointsReuseTest::RunTest(const FString& InParameters)
 			, bResetBetweenStrokes ? TEXT("Second stroke after reset") : TEXT("Second stroke without reset")
 			, Reused.Last()
 			, Expected.Last());
+	}
+
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleSmoothPointsValuesTest, "VirtualProduction.Doodle.SmoothPoints.Values", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleSmoothPointsValuesTest::RunTest(const FString& InParameters)
+{
+	bool bResult = true;
+
+	const TConstArrayView<FVector2f> AllPoints = Private::GetSmoothingTestPoints(24);
+
+	TArray<float> AllValues;
+	for (const FVector2f& Point : AllPoints)
+	{
+		AllValues.Add(Point.X);
+	}
+
+	// Values smoothed incrementally match the points smoothed in full
+	for (int32 PassCount = 1; PassCount <= 3; ++PassCount)
+	{
+		TArray<TArray<float>> IncrementalValues;
+		IncrementalValues.SetNum(PassCount);
+
+		for (int32 PointCount = 2; PointCount <= AllPoints.Num(); ++PointCount)
+		{
+			TArray<TArray<FVector2f>> SmoothedPoints;
+			SmoothedPoints.SetNum(PassCount);
+			SmoothPoints(AllPoints.Left(PointCount), 0, SmoothedPoints);
+
+			SmoothPointScalars(TConstArrayView<float>(AllValues).Left(PointCount), PointCount - 1, IncrementalValues);
+
+			const TArray<FVector2f>& Points = SmoothedPoints.Last();
+			const TArray<float>& Values = IncrementalValues.Last();
+
+			bool bValuesFollowPoints = Points.Num() == Values.Num();
+			for (int32 Index = 0; bValuesFollowPoints && Index < Points.Num(); ++Index)
+			{
+				bValuesFollowPoints = FMath::IsNearlyEqual(Points[Index].X, Values[Index], 1e-4f);
+			}
+
+			bResult &= TestTrue(*FString::Printf(TEXT("%d passes over %d values follow their points"), PassCount, PointCount), bValuesFollowPoints);
+		}
 	}
 
 	return bResult;

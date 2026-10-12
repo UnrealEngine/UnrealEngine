@@ -5,7 +5,7 @@
 #include "Curve/GeneralPolygon2.h"
 #include "DoodleLog.h"
 #include "Geometry/DoodleGeo.h"
-#include "Geometry/DoodleGeometryUtils.h"
+#include "Geometry/DoodleGeoStroke.h"
 #include "Math/Color.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector2D.h"
@@ -16,7 +16,9 @@ namespace UE::Doodle
 
 uint32 HashGeometry(const FDoodleFreeLines& InFreeLines, int32 InFreeLineIndex)
 {
-	return HashCombineFast(HashBrushGeometry(InFreeLines.GetBrushStyles(), InFreeLineIndex), HashPoints(InFreeLines.GetPoints(InFreeLineIndex)));
+	uint32 Hash = HashCombineFast(HashBrushGeometry(InFreeLines.GetBrushStyles(), InFreeLineIndex), HashPoints(InFreeLines.GetPoints(InFreeLineIndex)));
+	Hash = HashCombineFast(Hash, HashStrokeScales(InFreeLines.GetStrokeScales(InFreeLineIndex)));
+	return Hash;
 }
 
 FGeometrySize GetGeometrySize(const FDoodleFreeLines& InFreeLines, const FGeometryOptions& InOptions)
@@ -47,6 +49,7 @@ FGeometrySize GetGeometrySize(const FDoodleFreeLines& InFreeLines, const FGeomet
 			Size.Accumulate(GetPolylineGeometrySize(PointCount,
 				{
 					.BrushSize = BrushSizes[Index],
+					.StrokeScales = InFreeLines.GetStrokeScales(Index),
 				}));
 			continue;
 		}
@@ -61,7 +64,10 @@ FGeometrySize GetGeometrySize(const FDoodleFreeLines& InFreeLines, const FGeomet
 		// Self intersecting lines can go well past this.
 		const int32 TotalRoundStepCount = 2 * FMath::CeilToInt32(2.0 * HalfCircleStepCount);
 
-		const int32 StrokeVertexCount = PointCount * 2 + TotalRoundStepCount;
+		// Stroke scales outline each disk side with two points, the brush size with one
+		const int32 OutlineVertexCountPerPoint = InFreeLines.GetStrokeScales(Index).IsEmpty() ? 2 : 4;
+
+		const int32 StrokeVertexCount = PointCount * OutlineVertexCountPerPoint + TotalRoundStepCount;
 		Size.VertexCount += StrokeVertexCount;
 		Size.TriangleCount += GetTriangulationTriangleCount(StrokeVertexCount);
 	}
@@ -78,13 +84,16 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleFreeLines& In
 		return;
 	}
 
-	// A preview rebuilds on every input sample, so use a fast path that skips the more expensive path offset + triangulation
+	const FPolylineStyle Style
+		{
+			.BrushSize = BrushSize,
+			.StrokeScales = InFreeLines.GetStrokeScales(InFreeLineIndex),
+		};
+
+	// A preview rebuilds on every input sample, so use a fast path that skips the more expensive path offset + triangulation.
 	if (InOptions.bPreview || !HasValidPath(Points))
 	{
-		BuildPolylineGeometry(InBuilder, Points,
-			{
-				.BrushSize = BrushSize,
-			});
+		BuildPolylineGeometry(InBuilder, Points, Style);
 		return;
 	}
 
@@ -92,9 +101,9 @@ void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleFreeLines& In
 
 	// Thickening the path into the area it covers resolves the overlap a turn or a self crossing would otherwise double blend
 	TArray<Geometry::FGeneralPolygon2d> StrokePolygons;
-	if (!OffsetPath(Points, BrushSize, bClosedPath, StrokePolygons))
+	if (!OffsetPath(Points, Style, bClosedPath, StrokePolygons))
 	{
-		UE_LOGF(LogDoodle, Verbose, "The free line at index %d was left undrawn as its path could not be offset by the brush size", InFreeLineIndex);
+		UE_LOGF(LogDoodle, Warning, "The free line at index %d was left undrawn as its path could not be offset by the brush size", InFreeLineIndex);
 		return;
 	}
 
