@@ -51,6 +51,7 @@ namespace PyGenUtil
 	extern const FName ScriptDefaultBreakMetaDataKey;
 	extern const FName BlueprintTypeMetaDataKey;
 	extern const FName NotBlueprintTypeMetaDataKey;
+	extern const FName PythonTypeMetaDataKey;
 	extern const FName BlueprintSpawnableComponentMetaDataKey;
 	extern const FName BlueprintGetterMetaDataKey;
 	extern const FName BlueprintSetterMetaDataKey;

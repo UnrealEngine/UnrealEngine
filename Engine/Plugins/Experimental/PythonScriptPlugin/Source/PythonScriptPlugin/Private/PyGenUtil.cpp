@@ -73,6 +73,7 @@ const FName ScriptDefaultMakeMetaDataKey = TEXT("ScriptDefaultMake");
 const FName ScriptDefaultBreakMetaDataKey = TEXT("ScriptDefaultBreak");
 const FName BlueprintTypeMetaDataKey = TEXT("BlueprintType");
 const FName NotBlueprintTypeMetaDataKey = TEXT("NotBlueprintType");
+const FName PythonTypeMetaDataKey = TEXT("PythonType");
 const FName BlueprintSpawnableComponentMetaDataKey = TEXT("BlueprintSpawnableComponent");
 const FName BlueprintGetterMetaDataKey = TEXT("BlueprintGetter");
 const FName BlueprintSetterMetaDataKey = TEXT("BlueprintSetter");
@@ -1781,8 +1782,20 @@ FString BuildFunctionDocString(const UFunction* InFunc, const FString& InFuncPyt
 
 bool IsScriptExposedClass(const UClass* InClass)
 {
+	// PythonType overrides NotBlueprintType, so keep walking after one is found to look for a PythonType on a parent
+	bool bIsBlockedByNotBlueprintType = false;
 	for (const UClass* ParentClass = InClass; ParentClass; ParentClass = ParentClass->GetSuperClass())
 	{
+		if (ParentClass->HasMetaData(PythonTypeMetaDataKey))
+		{
+			return true;
+		}
+
+		if (bIsBlockedByNotBlueprintType)
+		{
+			continue;
+		}
+
 		if (IsBlueprintGeneratedClass(ParentClass))
 		{
 			return true;
@@ -1795,7 +1808,7 @@ bool IsScriptExposedClass(const UClass* InClass)
 
 		if (ParentClass->GetBoolMetaData(NotBlueprintTypeMetaDataKey))
 		{
-			return false;
+			bIsBlockedByNotBlueprintType = true;
 		}
 	}
 
@@ -1804,8 +1817,20 @@ bool IsScriptExposedClass(const UClass* InClass)
 
 bool IsScriptExposedStruct(const UScriptStruct* InStruct)
 {
+	// PythonType overrides NotBlueprintType, so keep walking after one is found to look for a PythonType on a parent
+	bool bIsBlockedByNotBlueprintType = false;
 	for (const UScriptStruct* ParentStruct = InStruct; ParentStruct; ParentStruct = Cast<UScriptStruct>(ParentStruct->GetSuperStruct()))
 	{
+		if (ParentStruct->HasMetaData(PythonTypeMetaDataKey))
+		{
+			return true;
+		}
+
+		if (bIsBlockedByNotBlueprintType)
+		{
+			continue;
+		}
+
 		if (IsBlueprintGeneratedStruct(ParentStruct))
 		{
 			return true;
@@ -1818,7 +1843,7 @@ bool IsScriptExposedStruct(const UScriptStruct* InStruct)
 
 		if (ParentStruct->GetBoolMetaData(NotBlueprintTypeMetaDataKey))
 		{
-			return false;
+			bIsBlockedByNotBlueprintType = true;
 		}
 	}
 
@@ -1832,7 +1857,8 @@ bool IsScriptExposedEnum(const UEnum* InEnum)
 		return true;
 	}
 
-	if (InEnum->GetBoolMetaData(BlueprintTypeMetaDataKey))
+	// UEnum::HasMetaData hides the FName overload of UField::HasMetaData
+	if (InEnum->GetBoolMetaData(BlueprintTypeMetaDataKey) || InEnum->UField::HasMetaData(PythonTypeMetaDataKey))
 	{
 		return true;
 	}

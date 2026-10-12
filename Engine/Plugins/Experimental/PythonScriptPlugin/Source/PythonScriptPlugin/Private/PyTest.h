@@ -110,6 +110,65 @@ struct FPyTestChildStruct : public FPyTestStruct
 };
 
 /**
+ * Enum to allow testing that PythonType exposes an enum to Python without BlueprintType.
+ */
+UENUM(meta=(PythonType))
+enum class EPyTestPythonTypeEnum : uint8
+{
+	One,
+	Two,
+};
+
+/**
+ * Struct to allow testing that PythonType exposes a struct to Python without BlueprintType.
+ */
+USTRUCT(meta=(PythonType))
+struct FPyTestPythonTypeStruct
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Struct to allow testing that PythonType wins over NotBlueprintType on the same type.
+ */
+USTRUCT(NotBlueprintType, meta=(PythonType))
+struct FPyTestPythonTypeNotBlueprintTypeStruct
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Struct to allow testing that PythonType on a parent wins over NotBlueprintType on a child.
+ */
+USTRUCT(NotBlueprintType)
+struct FPyTestNotBlueprintTypeChildStruct : public FPyTestPythonTypeStruct
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Struct with no exposed properties, to allow testing that a NotBlueprintType child hides itself from a BlueprintType parent.
+ */
+USTRUCT(BlueprintType)
+struct FPyTestBlueprintTypeParentStruct
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Struct to allow testing that NotBlueprintType, with no PythonType on the type or its parents, hides it from Python even when a parent is BlueprintType.
+ */
+USTRUCT(NotBlueprintType)
+struct FPyTestNotBlueprintTypeStruct : public FPyTestBlueprintTypeParentStruct
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	int32 Value = 0;
+};
+
+/**
  * Struct to allow testing that objects referenced from structs held by Python are kept alive.
  */
 USTRUCT(BlueprintType)
