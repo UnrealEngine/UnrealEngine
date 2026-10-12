@@ -244,6 +244,16 @@ void ULensFile::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& P
 			LensDataTableUtils::EmptyTable(DistortionTable);
 			LensDataTableUtils::EmptyTable(FocalLengthTable);
 		}
+		else if (ActiveMemberName == GET_MEMBER_NAME_CHECKED(ULensFile, CameraFeedInfo))
+		{
+			// Property edits bypass SetDimensions. Sanitize them before refreshing the derived state.
+			const FIntPoint Dimensions = CameraFeedInfo.GetDimensions().ComponentMax(FIntPoint::ZeroValue);
+			const bool bValidDimensions = Dimensions.X > 0 && Dimensions.Y > 0;
+			// Invalid/default dimensions must remain eligible for automatic initialization.
+			const bool bMarkAsOverridden = bValidDimensions
+				&& (CameraFeedInfo.IsOverridden() || (PropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet) != 0);
+			CameraFeedInfo.SetDimensions(Dimensions, bMarkAsOverridden);
+		}
 		else if (ActiveMemberName == GET_MEMBER_NAME_CHECKED(ULensFile, LensInfo))
 		{
 			//Make sure sensor dimensions have valid values
