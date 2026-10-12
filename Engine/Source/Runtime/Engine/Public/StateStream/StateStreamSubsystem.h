@@ -16,18 +16,26 @@ UCLASS(MinimalAPI)
 class UStateStreamSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
-	
-	UStateStreamSubsystem() {}
-	virtual ~UStateStreamSubsystem() override  = default;
-	
-public :
+
+	UStateStreamSubsystem()
+	{
+	}
+	virtual ~UStateStreamSubsystem() override = default;
+
+public:
 
 	/** Get a state stream given an interface type */
 	template<typename InterfaceType>
-	InterfaceType* GetStateStream() { return static_cast<InterfaceType*>(InternalGetStateStream(InterfaceType::Id)); }
-	
+	InterfaceType* GetStateStream()
+	{
+		return static_cast<InterfaceType*>(InternalGetStateStream(InterfaceType::Id));
+	}
+
 	/** Returns the shared state stream manager used by the world and the scene */
-	TSharedPtr<UE::StateStream::FStateStreamManager, ESPMode::ThreadSafe> GetStreamManager() const {return StateStreamManager;}
+	TSharedPtr<UE::StateStream::FStateStreamManager, ESPMode::ThreadSafe> GetStreamManager() const
+	{
+		return StateStreamManager;
+	}
 
 	/** Close the game tick and reopen a new one in order not to miss any state stream updates. A stream
 	 *  at its retained-tick cap keeps the tick open instead (fused) until its consumer catches up. No-op
@@ -36,7 +44,10 @@ public :
 
 	/** This world's game-lane producer: what creates entities and opens/closes its ticks. Null before
 	 *  Initialize and after Deinitialize. Reach it through UE::StateStream::GetGameProducer(World). */
-	UE::StateStream::FStateStreamProducer* GetGameProducer() const { return GameProducer.Get(); }
+	UE::StateStream::FStateStreamProducer* GetGameProducer()
+	{
+		return GameProducer.Get();
+	}
 
 protected:
 	//~ Begin UWorldSubsystem interface
@@ -46,10 +57,10 @@ protected:
 	UE_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 	//~ End UWorldSubsystem interface
 
-private :
+private:
 
-	/** Get the state stream pointer given an interface id*/
-	UE::StateStream::IStateStream* InternalGetStateStream(const uint32 InterfaceId) const;
+	/** Get the state stream pointer given an interface id. Exported: GetStateStream() inlines a call to it. */
+	UE_API UE::StateStream::IStateStream* InternalGetStateStream(const uint32 InterfaceId) const;
 
 	/** Shared state stream manager in between world/scene */
 	TSharedPtr<UE::StateStream::FStateStreamManager, ESPMode::ThreadSafe> StateStreamManager = nullptr;

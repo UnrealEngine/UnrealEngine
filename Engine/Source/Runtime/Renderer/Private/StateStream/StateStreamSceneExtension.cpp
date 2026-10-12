@@ -2,7 +2,6 @@
 
 #include "StateStreamSceneExtension.h"
 #include "ScenePrivate.h"
-#include "ViewData.h"
 #include "RenderingThread.h"
 #include "StateStream/StateStreamSubsystem.h"
 
@@ -27,7 +26,8 @@ FStateStreamSceneExtension::FStateStreamSceneExtension(FScene& InScene) : IScene
 
 bool FStateStreamSceneExtension::ShouldCreateExtension(FScene& Scene)
 {
-	return true;
+	// Same switch as UStateStreamSubsystem, so a scene only gets a consumer when its world gets a producer.
+	return UE::StateStream::IsStateStreamEnabled();
 }
 
 ISceneExtensionRenderer* FStateStreamSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)

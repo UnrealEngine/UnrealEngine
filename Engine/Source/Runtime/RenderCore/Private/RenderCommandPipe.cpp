@@ -120,11 +120,14 @@ void FRenderThreadCommandPipe::EnqueueAndLaunch(FRenderCommandList* CommandList)
 
 void FRenderThreadCommandPipe::EnqueueAndLaunch(TUniqueFunction<void(FRHICommandListImmediate&)>&& Function, const FRenderCommandTag& Tag)
 {
+#if !UE_BUILD_SHIPPING
+	// Feeds 'stat statestream'. A command list enqueued through the overload above counts once, under its own tag.
 	if (IsInGameThread() || IsInParallelGameThread())
 	{
 		UE::StateStream::DebugElementCount(Tag.GetName(), 1);
 	}
-	
+#endif
+
 	UE::TScopeLock Lock(Mutex);
 	const bool bWasEmpty = Context->CommandList.Enqueue(FRenderCommandFunctionVariant(TInPlaceType<TUniqueFunction<void(FRHICommandListImmediate&)>>(), MoveTemp(Function)), Tag);
 

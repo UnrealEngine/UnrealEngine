@@ -7,6 +7,7 @@
 #include "UnrealClient.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "StateStreamInterface.h"
 #include "StateStreamManager.h"
@@ -30,12 +31,15 @@ namespace UE::StateStream::Private
 		virtual void DrawHeader(TConstArrayView<FStringView> ColumnNames, const FColor& Color,
 			int32 Repetition = 1) override;
 		//~ End IStateStreamDebugRenderer interface
-			
+
 		/** Draw a group name line (no background, no columns) */
 		void DrawGroupName(const FStringView& Text, const FColor& Color);
 
 		/** Get the Y value if multiple stat are displayed */
-		inline float GetY() const { return Y; }
+		float GetY() const
+		{
+			return Y;
+		}
 
 	private:
 		/** Draw the alternating-color striped background rectangle behind the current row.
@@ -85,15 +89,15 @@ namespace UE::StateStream::Private
 
 		/** Vertical pixel offset applied to the row background tile so it sits slightly
 		 *  below the text baseline (matches StatsRender2's visual alignment). */
-		static constexpr float BgYOffset = 2.0f;
+		static constexpr float BackgroundYOffset = 2.0f;
 	};
-	
+
 	FStateStreamStatRenderer::FStateStreamStatRenderer(FCanvas* InCanvas, FViewport* InViewport, float InX, float InStartY)
 			: Canvas(InCanvas), X(InX), Y(InStartY), RowIndex(0)
 	{
 		// Match StatsRender2 font selection: use viewport size divided by DPI scale (same as StatsRender2)
 		const float DPIScale = InCanvas->GetDPIScale();
-		const int32 ViewportWidth = (int32)(InViewport->GetSizeXY().X / DPIScale);
+		const int32 ViewportWidth = static_cast<int32>(InViewport->GetSizeXY().X / DPIScale);
 		const bool bUseTinyFont = ViewportWidth < 1280;
 		Font = bUseTinyFont ? GEngine->GetTinyFont() : GEngine->GetSmallFont();
 		LineHeight = Font->GetMaxCharHeight();
@@ -103,11 +107,12 @@ namespace UE::StateStream::Private
 		const int32 DataChars = bUseTinyFont ? 7 : 8;
 
 		int32 Unused = 0;
-		int32 NameW = 0, DataW = 0;
-		StringSize(Font, NameW, Unused, FString::ChrN(NameChars, TEXT('S')));
-		StringSize(Font, DataW, Unused, FString::ChrN(DataChars, TEXT('W')));
-		AfterNameColumnOffset = NameW;
-		InterColumnOffset = DataW;
+		int32 NameWidth = 0;
+		int32 DataWidth = 0;
+		StringSize(Font, NameWidth, Unused, FString::ChrN(NameChars, TEXT('S')));
+		StringSize(Font, DataWidth, Unused, FString::ChrN(DataChars, TEXT('W')));
+		AfterNameColumnOffset = NameWidth;
+		InterColumnOffset = DataWidth;
 	}
 
 	void FStateStreamStatRenderer::DrawText(const FStringView& Text, const FColor& Color)
@@ -130,22 +135,23 @@ namespace UE::StateStream::Private
 		float GroupX = X;
 		for (int32 Group = 0; Group < Repetition; ++Group)
 		{
-			const int32 BaseIdx = Group * ColsPerGroup;
+			const int32 BaseIndex = Group * ColsPerGroup;
 
 			// First column of each group: left-justified (name column)
-			if (BaseIdx < Values.Num())
+			if (BaseIndex < Values.Num())
 			{
-				Canvas->DrawShadowedString(GroupX, Y, Values[BaseIdx], Font, LabelColor.ReinterpretAsLinear());
+				Canvas->DrawShadowedString(GroupX, Y, Values[BaseIndex], Font, LabelColor.ReinterpretAsLinear());
 			}
 
 			// Remaining columns: right-justified (data columns)
-			float CurrX = GroupX + AfterNameColumnOffset;
-			for (int32 Col = 1; Col < ColsPerGroup && (BaseIdx + Col) < Values.Num(); ++Col)
+			float CurrentX = GroupX + AfterNameColumnOffset;
+			for (int32 Column = 1; Column < ColsPerGroup && (BaseIndex + Column) < Values.Num(); ++Column)
 			{
-				int32 TextW = 0, TextH = 0;
-				StringSize(Font, TextW, TextH, Values[BaseIdx + Col]);
-				Canvas->DrawShadowedString(CurrX + InterColumnOffset - TextW, Y, Values[BaseIdx + Col], Font, ValueColor.ReinterpretAsLinear());
-				CurrX += InterColumnOffset;
+				int32 TextWidth = 0;
+				int32 TextHeight = 0;
+				StringSize(Font, TextWidth, TextHeight, Values[BaseIndex + Column]);
+				Canvas->DrawShadowedString(CurrentX + InterColumnOffset - TextWidth, Y, Values[BaseIndex + Column], Font, ValueColor.ReinterpretAsLinear());
+				CurrentX += InterColumnOffset;
 			}
 
 			GroupX += GroupStride;
@@ -157,6 +163,11 @@ namespace UE::StateStream::Private
 
 	void FStateStreamStatRenderer::DrawHeader(TConstArrayView<FStringView> ColumnNames, const FColor& Color, int32 Repetition)
 	{
+		if (ColumnNames.IsEmpty())
+		{
+			return;
+		}
+
 		// ColumnNames is one group, tiled Repetition times
 		// Remember layout for subsequent DrawText background width
 		const int32 ColsPerGroup = ColumnNames.Num();
@@ -173,13 +184,14 @@ namespace UE::StateStream::Private
 			Canvas->DrawShadowedString(GroupX, Y, ColumnNames[0], Font, Color.ReinterpretAsLinear());
 
 			// Remaining columns: right-justified (data columns)
-			float CurrX = GroupX + AfterNameColumnOffset;
-			for (int32 Col = 1; Col < ColsPerGroup; ++Col)
+			float CurrentX = GroupX + AfterNameColumnOffset;
+			for (int32 Column = 1; Column < ColsPerGroup; ++Column)
 			{
-				int32 TextW = 0, TextH = 0;
-				StringSize(Font, TextW, TextH, ColumnNames[Col]);
-				Canvas->DrawShadowedString(CurrX + InterColumnOffset - TextW, Y, ColumnNames[Col], Font, Color.ReinterpretAsLinear());
-				CurrX += InterColumnOffset;
+				int32 TextWidth = 0;
+				int32 TextHeight = 0;
+				StringSize(Font, TextWidth, TextHeight, ColumnNames[Column]);
+				Canvas->DrawShadowedString(CurrentX + InterColumnOffset - TextWidth, Y, ColumnNames[Column], Font, Color.ReinterpretAsLinear());
+				CurrentX += InterColumnOffset;
 			}
 
 			GroupX += GroupStride;
@@ -199,7 +211,7 @@ namespace UE::StateStream::Private
 		const int32 ColsPerGroup = NumValues / FMath::Max(1, Repetition);
 		const int32 GroupWidth = AfterNameColumnOffset + InterColumnOffset * FMath::Max(0, ColsPerGroup - 1);
 		const int32 GapWidth = (Repetition > 1) ? InterColumnOffset : 0;
-		return (float)(Repetition * GroupWidth + FMath::Max(0, Repetition - 1) * GapWidth);
+		return static_cast<float>(Repetition * GroupWidth + FMath::Max(0, Repetition - 1) * GapWidth);
 	}
 
 	void FStateStreamStatRenderer::DrawRowBackground(float Width) const
@@ -209,30 +221,30 @@ namespace UE::StateStream::Private
 			FLinearColor(0.02f, 0.02f, 0.02f, 0.88f)
 		};
 
-		FCanvasTileItem BgTile(
-			FVector2D(X, Y + BgYOffset),
+		FCanvasTileItem BackgroundTile(
+			FVector2D(X, Y + BackgroundYOffset),
 			FVector2D(Width, LineHeight),
 			BackgroundColors[RowIndex & 1]);
-		BgTile.BlendMode = SE_BLEND_Translucent;
-		Canvas->DrawItem(BgTile);
+		BackgroundTile.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(BackgroundTile);
 	}
 }
 
 namespace UE::StateStream
 {
-	/** Stat render callback for 'stat statestream' */
 	int32 RenderStatStateStream(UWorld* World, FViewport* Viewport, FCanvas* Canvas,
 		int32 X, int32 Y, const FVector* ViewLocation, const FRotator* ViewRotation)
 	{
-		// Stamp the current frame so render-command enqueues (on this and the next
-		// frame) record their tags; AddDebugElements bails out otherwise.
-		IStateStreamDebugRenderer::GetDebugElements().MarkActive();
-
 		if (World && World->GetSubsystem<UStateStreamSubsystem>())
 		{
 			if (TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> StateStreamManager =
 				World->GetSubsystem<UStateStreamSubsystem>()->GetStreamManager())
 			{
+				// Stamp the current frame so render-command enqueues (on this and the next
+				// frame) record their tags; AddDebugElements bails out otherwise. Only where the
+				// counts get drawn and reset, so nothing is counted while state stream is disabled.
+				IStateStreamDebugRenderer::GetDebugElements().MarkActive();
+
 				Private::FStateStreamStatRenderer StatRenderer(Canvas, Viewport, static_cast<float>(X), static_cast<float>(Y));
 
 				// Group name (no background, matching stat system style)
@@ -254,7 +266,7 @@ namespace UE::StateStream
 		return Y;
 	}
 
-	/** 
+	/**
 	 * Stat toggle callback for 'stat statestream'.
 	 *  Called on every 'stat statestream [args]' invocation. The engine tracks on/off
 	 *  state internally, so we only use this to plumb an optional stream-name filter
@@ -263,6 +275,7 @@ namespace UE::StateStream
 	 *    stat statestream *           -> CVar = "*"       (expand every stream)
 	 *    stat statestream Primitive   -> CVar = "Primitive" (expand the streams whose name contains it)
 	 *    stat statestream Prim,Light  -> CVar = "Prim,Light"
+	 *  A filter set here persists like any console-set CVar, until it is set again.
 	 */
 	bool ToggleStatStateStream(UWorld* World, FCommonViewportClient* ViewportClient, const TCHAR* Stream)
 	{
@@ -279,24 +292,23 @@ namespace UE::StateStream
 	}
 }
 
-/** 
+/**
  * Process-scoped registration of the 'stat statestream' engine stat.
  *  UEngine::EngineStats lives on GEngine, so a single registration covers every
  *  world in the process. FDelayedAutoRegisterHelper fires once at EndOfEngineInit,
  *  which is after GEngine is constructed. No paired unregister: the stat array is
  *  owned by GEngine and dies with it at shutdown. */
-
 static const FDelayedAutoRegisterHelper GStateStreamStatRegistrar(
 	EDelayedRegisterRunPhase::EndOfEngineInit,
 	[]
 	{
 		if (GEngine)
 		{
-			static const FName StatName(TEXT("STAT_StateStream"));
+			static const FName StatName("STAT_StateStream");
 			GEngine->AddEngineStat(
 				StatName,
-				FName(TEXT("STATCAT_StateStream")),
-				FText::FromString(TEXT("State Stream debug information")),
+				FName("STATCAT_StateStream"),
+				NSLOCTEXT("StateStream", "StatStateStreamDescription", "State Stream debug information"),
 				UEngine::FEngineStatRender::CreateStatic(&UE::StateStream::RenderStatStateStream),
 				UEngine::FEngineStatToggle::CreateStatic(&UE::StateStream::ToggleStatStateStream),
 				false);

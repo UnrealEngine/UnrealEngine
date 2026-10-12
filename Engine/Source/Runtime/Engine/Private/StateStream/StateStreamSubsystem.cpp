@@ -11,7 +11,8 @@
 bool UStateStreamSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 	// A process that never renders gets null scenes, so no consumer would ever reclaim what the producer writes.
-	return FApp::CanEverRender() && Super::ShouldCreateSubsystem(Outer);
+	// r.StateStream.EnableStateStream is read when the world is created: toggling it only affects later worlds.
+	return UE::StateStream::IsStateStreamEnabled() && FApp::CanEverRender() && Super::ShouldCreateSubsystem(Outer);
 }
 
 void UStateStreamSubsystem::Initialize(FSubsystemCollectionBase& Collection)

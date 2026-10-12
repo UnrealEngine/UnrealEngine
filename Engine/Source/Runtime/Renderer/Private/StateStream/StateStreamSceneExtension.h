@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 #include "EntityStateStream.h"
-#include "MeshPassProcessor.h"
 #include "SceneExtensions.h"
 #include "StateStreamManager.h"
 #include "StateStreamTypeId.h"
@@ -14,11 +13,9 @@ class FStateStreamSceneExtension : public ISceneExtension
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FStateStreamSceneExtension);
 
 public:
-	using ISceneExtension::ISceneExtension;
-
-	FStateStreamSceneExtension(FScene& InScene);
+	explicit FStateStreamSceneExtension(FScene& InScene);
 	static bool ShouldCreateExtension(FScene& Scene);
-	
+
 	/** Open the consumer frame at the newest published tick, or the render loop's sub-frame time. Must
 	 *  run BEFORE any consumer code (RemoveSceneLights, AllocateSceneLights, primitive equivalents) that
 	 *  iterates ForeachDeletedEntities/ForeachCreatedEntities, so the (LastTickIndex, InterpolatedTick]
@@ -30,13 +27,13 @@ public:
 	 *  window. Retiring earlier would drop destroyed entities before consumers iterate them,
 	 *  leaking scene state (FLightSceneInfo etc.) until next add. */
 	void GarbageCollectStateStreamData() const;
-	
+
 	//~ Begin ISceneExtension interface
 	virtual void InitExtension(FScene& InScene) override;
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
 	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 	//~ End ISceneExtension interface
-	
+
 	TSharedPtr<UE::StateStream::FStateStreamManager, ESPMode::ThreadSafe> GetStreamManager() const
 	{
 		return StateStreamManager;
@@ -49,9 +46,9 @@ public:
 		return StateStreamConsumer.Get();
 	}
 
-	/** Subscribe this scene to streams, for any scene extension reading them, including one in a plugin. Call
-	 *  on the game thread from InitExtension: the consumer exists before any InitExtension runs, and reads the
-	 *  streams from the next render frame. Does nothing for a scene without a manager. */
+	/** Subscribe this scene to streams, for any scene extension reading them. Call on the game thread from
+	 *  InitExtension: the consumer exists before any InitExtension runs, and reads the streams from the next
+	 *  render frame. Does nothing for a scene without a manager. */
 	RENDERER_API void AddStateStreams(TConstArrayView<uint32> StreamIds);
 
 	void AddStateStream(uint32 StreamId)
@@ -72,36 +69,42 @@ public:
 	}
 
 private:
-	friend class FUpdater;
-	
 	class FUpdater : public ISceneExtensionUpdater
 	{
 		DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FStateStreamSceneExtension);
-		
+
 	public:
-		FUpdater(FStateStreamSceneExtension& InStateStreamSceneExtension) : StateStreamSceneExtension(InStateStreamSceneExtension) {}
+		explicit FUpdater(FStateStreamSceneExtension& InStateStreamSceneExtension)
+			: StateStreamSceneExtension(InStateStreamSceneExtension)
+		{
+		}
 
 		//~ Begin ISceneExtensionUpdater interface
 		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
-		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override {}
+		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override
+		{
+		}
 		//~ End ISceneExtensionUpdater interface
 
 	private:
 		FStateStreamSceneExtension& StateStreamSceneExtension;
 	};
-	
+
 	class FRenderer : public ISceneExtensionRenderer
 	{
-		DECLARE_SCENE_EXTENSION_RENDERER(FUpdater, FStateStreamSceneExtension);
-		
+		DECLARE_SCENE_EXTENSION_RENDERER(FRenderer, FStateStreamSceneExtension);
+
 	public:
 		FRenderer(FSceneRendererBase& InSceneRenderer, FStateStreamSceneExtension& InSceneExtension)
-			: ISceneExtensionRenderer(InSceneRenderer), StateStreamSceneExtension(InSceneExtension) {}
+			: ISceneExtensionRenderer(InSceneRenderer)
+			, StateStreamSceneExtension(InSceneExtension)
+		{
+		}
 
 	private:
 		FStateStreamSceneExtension& StateStreamSceneExtension;
 	};
-	
+
 	/** Shared state stream manager in between world/scene */
 	TSharedPtr<UE::StateStream::FStateStreamManager, ESPMode::ThreadSafe> StateStreamManager = nullptr;
 

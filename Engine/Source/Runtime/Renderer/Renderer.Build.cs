@@ -30,7 +30,6 @@ public class Renderer : ModuleRules
 					"TargetPlatform",
 					"GeometryCore",
 					"NaniteUtilities",
-					"StateStream",
 				}
 			);
 

@@ -10,8 +10,6 @@
 
 namespace UE::StateStream
 {
-	////////////////////////////////////////////////////////////////////////////////////////////////
-
 	namespace Private
 	{
 		/** True when the renderer allocates scene data per entity of this type, which it declares by
@@ -24,8 +22,6 @@ namespace UE::StateStream
 		template<typename EntityType>
 		struct TBindsSceneData<EntityType, std::void_t<typename EntityType::SceneDataIdType>> : std::true_type {};
 	}
-
-	////////////////////////////////////////////////////////////////////////////////////////////////
 
 	/** Consumer that reads its lanes on the render thread, and owns the binding between an entity and
 	 *  the scene-side data allocated for it.
@@ -43,7 +39,10 @@ namespace UE::StateStream
 		:	FStateStreamConsumer(MoveTemp(InManager), UE::StateStream::GetConsumerTypeId<FRenderConsumerType>())
 		{
 		}
-		virtual ~FRenderStateStreamConsumer() override { Shutdown(); }
+		virtual ~FRenderStateStreamConsumer() override
+		{
+			Shutdown();
+		}
 
 		/** What the render side allocated for one entity. */
 		struct FEntityRenderData
@@ -114,9 +113,6 @@ namespace UE::StateStream
 		TArray<TArray<int32>> EntityMapping;
 	};
 
-
-	////////////////////////////////////////////////////////////////////////////////////////////////
-
 	template<typename EntityType>
 	void FRenderStateStreamConsumer::AddRenderData(const uint32 EntityIndex, const int32 PersistentIndex)
 	{
@@ -163,8 +159,10 @@ namespace UE::StateStream
 			return;
 		}
 
+		// Only while the index is still ours, as in AddRenderData: it may already be bound to another entity.
 		const int32 PersistentIndex = RenderData[TypeId][EntityIndex].PersistentIndex;
-		if (EntityMapping.IsValidIndex(TypeId) && EntityMapping[TypeId].IsValidIndex(PersistentIndex))
+		if (EntityMapping.IsValidIndex(TypeId) && EntityMapping[TypeId].IsValidIndex(PersistentIndex)
+			&& EntityMapping[TypeId][PersistentIndex] == static_cast<int32>(EntityIndex))
 		{
 			EntityMapping[TypeId][PersistentIndex] = INDEX_NONE;
 		}

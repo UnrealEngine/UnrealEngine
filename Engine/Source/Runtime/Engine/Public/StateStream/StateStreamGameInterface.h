@@ -2,20 +2,23 @@
 
 #pragma once
 
+#include "Containers/Set.h"
 #include "Engine/World.h"
-#include "StateStreamSubsystem.h"
 #include "EntityStateStream.h"
-#include "StateStream/StateStreamTypes.h"
-#include "Templates/UnrealTemplate.h"
+#include "Misc/App.h"
 #include "RenderingThread.h"
 #include "RHICommandList.h"
+#include "StateStream/StateStreamSubsystem.h"
+#include "StateStream/StateStreamTypes.h"
+#include "StateStreamManager.h"
+#include "Templates/UnrealTemplate.h"
 
 namespace UE::StateStream
 {
 	namespace Private
 	{
 		/** Extract the scene pointer from a range element. Two forms:
-		 *   - the element IS a scene pointer (TArray<FSceneInterface*>, TSet<FScene*>, initializer_list): return as-is;
+		 *   - the element IS a scene pointer (TArray<FSceneInterface*>, TSet<FScene*>): return as-is;
 		 *   - the element is a key/value pair (TMap<FScene*, V> yields TPair<FScene*, V>): return Element.Key.
 		 *  Selected by overload resolution on the element type. */
 		template<typename ElementType>
@@ -30,8 +33,8 @@ namespace UE::StateStream
 			return Element.Key; // element is a TMap pair keyed by the scene pointer
 		}
 
-		/** ENQUEUE_SCENE_UPDATE single-scene overload, since a braced-init-list cannot deduce the range type.
-		 *  Templated so this header only needs a forward declaration of FSceneInterface. */
+		/** ENQUEUE_SCENE_UPDATE overload for a single scene pointer. Templated so this header only needs a
+		 *  forward declaration of FSceneInterface. */
 		template<typename SceneType, typename = decltype(std::declval<SceneType*>()->GetWorld())>
 		inline void CloseScenesTicks(SceneType* Scene)
 		{
@@ -86,11 +89,12 @@ namespace UE::StateStream
 				return Subsystem->GetGameProducer();
 			}
 
-			// Only warn for world types that are expected to have the subsystem at all.
+			// Only warn where the subsystem should exist: ShouldCreateSubsystem skips processes that can never render.
 			const EWorldType::Type WorldType = World->WorldType.GetValue();
-			const bool bExpectsSubsystem = (WorldType == EWorldType::Editor
-				|| WorldType == EWorldType::Game
-				|| WorldType == EWorldType::PIE);
+			const bool bExpectsSubsystem = FApp::CanEverRender()
+				&& (WorldType == EWorldType::Editor
+					|| WorldType == EWorldType::Game
+					|| WorldType == EWorldType::PIE);
 			if (bExpectsSubsystem && CanDebugStateStream())
 			{
 				UE_LOGF(LogStateStream, Warning, "[GT]-State stream subsystem missing for world=[%p|%ls] with type=%d and initialized=%d - producer unavailable",
@@ -159,7 +163,7 @@ UE::StateStream::Private::EnqueueQueryUpdate<#Name, UE_JOIN(FRenderCommandTag_, 
  * Same call shape as ENQUEUE_RENDER_COMMAND: the macro takes the name and the scenes, and the caller
  * appends the render-thread lambda as the trailing call, e.g.
  *
- *   ENQUEUE_SCENE_UPDATE(FApplyWorldOffset, { Scene })(
+ *   ENQUEUE_SCENE_UPDATE(FApplyWorldOffset, Scene)(
  *       [Scene](FRHICommandListImmediate& RHICmdList)
  *       {
  *           Scene->UpdateAllPrimitiveSceneInfos(RHICmdList);
@@ -172,8 +176,9 @@ UE::StateStream::Private::EnqueueQueryUpdate<#Name, UE_JOIN(FRenderCommandTag_, 
  * (fused) and those writes are published by a later seal, once the consumer catches up.
  *
  *   Name   - render command name (as for ENQUEUE_RENDER_COMMAND).
- *   Scenes - a forward-iterable range of pointers convertible to FSceneInterface* (e.g. { Scene } for a
- *            single scene, a TArray<FSceneInterface*>, or the TSet used by UpdateAllPrimitiveSceneInfosForScenes).
+ *   Scenes - a single scene pointer, or a named forward-iterable range of them (a TArray<FSceneInterface*>,
+ *            the TSet used by UpdateAllPrimitiveSceneInfosForScenes, or a TMap keyed by scene). Not a braced
+ *            list: { Scene } cannot be deduced, and { SceneA, SceneB } splits into extra macro arguments.
  *            FSceneInterface must be a complete type at the call site (include SceneInterface.h).
  *
  * Like ENQUEUE_RENDER_COMMAND / ENQUEUE_RENDER_STATE this expands to more than one statement and is not
@@ -184,5 +189,3 @@ UE::StateStream::Private::EnqueueQueryUpdate<#Name, UE_JOIN(FRenderCommandTag_, 
 DECLARE_RENDER_COMMAND_TAG(UE_JOIN(FRenderCommandTag_, Name, __LINE__), Name) \
 UE::StateStream::Private::CloseScenesTicks(Scenes); \
 FRenderCommandDispatcher::Enqueue<UE_JOIN(FRenderCommandTag_, Name, __LINE__)>
-
-
