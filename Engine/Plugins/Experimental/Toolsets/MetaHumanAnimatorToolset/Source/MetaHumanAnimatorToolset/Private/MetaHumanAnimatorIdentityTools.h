@@ -10,6 +10,7 @@
 class UFootageCaptureData;
 class UMetaHumanIdentity;
 class UMetaHumanIdentityMutationAsyncResult;
+class UMetaHumanIdentityPreparationResult;
 class UMetaHumanIdentityRigAsyncResult;
 class UMetaHumanIdentityFrameAsyncResult;
 
@@ -32,7 +33,8 @@ class UMetaHumanIdentityFrameAsyncResult;
  * asset path alongside that ledger, and every failure is reported as a single classified bracketed error naming the
  * failing condition and the recovery action.
  *
- * All verbs resolve in-call except GenerateIdentityRig, which resolves asynchronously when the external AutoRig service completes.
+ * GenerateIdentityRig and PrepareIdentityForPerformance complete asynchronously. Each tool call waits for its final
+ * result; no second status call is needed.
  */
 UCLASS(BlueprintType, Hidden)
 class UMetaHumanAnimatorIdentityTools : public UToolsetDefinition
@@ -123,15 +125,16 @@ public:
 	 * Train the predictive solvers a rigged MetaHuman Identity needs before it can drive a MetaHuman Performance. WORKFLOW:
 	 * this is the last stage. Run it after the rig and after any teeth fitting, both of which discard trained solvers.
 	 *
-	 * Training runs on this machine on the calling thread and takes several minutes, during which the editor is
-	 * unresponsive and the work cannot be cancelled. Tell the user what is about to happen before calling it.
+	 * Training runs locally in the background and can take several minutes. The editor remains usable and shows a
+	 * progress notification with a Cancel button. Success is returned only after training finishes and its results are
+	 * applied. Cancellation returns [Canceled] without applying the trained results.
 	 *
 	 * @param Identity REQUIRED. The identity to prepare. It must already have a generated rig, otherwise the call is
 	 * rejected with [InvalidState:NotAutoRigged].
 	 * @return An async result whose Value carries the identity and the recomputed gate ledger.
 	 */
 	UFUNCTION(meta=(AICallable, AIAccessMode="Write"))
-	static UMetaHumanIdentityMutationAsyncResult* PrepareIdentityForPerformance(UMetaHumanIdentity* Identity);
+	static UMetaHumanIdentityPreparationResult* PrepareIdentityForPerformance(UMetaHumanIdentity* Identity);
 
 	/**
 	 * Report where an existing MetaHuman Identity stands in the pipeline without changing it. WORKFLOW: call this when

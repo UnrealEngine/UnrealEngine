@@ -1086,9 +1086,9 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::FitIdent
 	return Result;
 }
 
-UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::PrepareIdentityForPerformance(UMetaHumanIdentity* Identity)
+UMetaHumanIdentityPreparationResult* UMetaHumanAnimatorIdentityTools::PrepareIdentityForPerformance(UMetaHumanIdentity* Identity)
 {
-	UMetaHumanIdentityMutationAsyncResult* Result = NewObject<UMetaHumanIdentityMutationAsyncResult>();
+	UMetaHumanIdentityPreparationResult* Result = NewObject<UMetaHumanIdentityPreparationResult>();
 	Result->AttachIdentity(Identity);
 
 	FString ResolveError;
@@ -1117,22 +1117,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::PrepareI
 		return Result;
 	}
 
-	Identity->Modify();
-
-	// The synchronous entry point is used because it stores the trained solvers on the face itself. The asynchronous
-	// variant hands its results to the caller instead, which would leave this verb unable to report a completed identity
-	// without a second call, and the platform allows no second call while this one is in flight.
-	if (!Face->RunPredictiveSolverTraining())
-	{
-		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(TEXT("TrainingFailed"),
-			TEXT("Predictive solver training did not produce solver data for this identity."),
-			TEXT("Confirm the rig was generated from a conformed face with tracked depth data, then retry. Check the editor log for the underlying solver error.")));
-		return Result;
-	}
-
-	Identity->MarkPackageDirty();
-
-	Result->Complete(MetaHumanAnimatorToolsetPrivate::MakeMutationResult(Identity, Identity->GetPathName()));
+	Result->Start(Face);
 	return Result;
 }
 

@@ -4,12 +4,15 @@
 
 #include "CoreMinimal.h"
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include "MetaHumanAnimatorIdentityTypes.h"
 
 #include "MetaHumanAnimatorIdentityAsyncResult.generated.h"
 
 class UMetaHumanIdentity;
+class UMetaHumanIdentityFace;
+struct FPredictiveSolversResult;
 
 /**
  * Shared lifetime and failure handling for the MetaHuman Identity async results.
@@ -62,10 +65,8 @@ public:
 /**
  * Async result envelope for GenerateIdentityRig.
  *
- * Rig generation is the one identity verb that cannot resolve inside its own call. CreateDNAForIdentity dispatches a
- * request to the AutoRig cloud service and returns void, and the outcome arrives later on the identity's
- * OnAutoRigServiceFinishedDelegate. This result binds that delegate and settles when it fires, so the wait is
- * event-driven.
+ * CreateDNAForIdentity dispatches a request to the AutoRig cloud service and returns void. The outcome arrives later
+ * on the identity's OnAutoRigServiceFinishedDelegate. This result binds that delegate and settles when it fires.
  */
 UCLASS(BlueprintType)
 class UMetaHumanIdentityRigAsyncResult : public UMetaHumanIdentityMutationAsyncResult
@@ -91,6 +92,39 @@ private:
 
 	/** Handle of the bound completion delegate, if any. */
 	FDelegateHandle AutoRigFinishedHandle;
+};
+
+/**
+ * Async result envelope for PrepareIdentityForPerformance.
+ *
+ * Predictive solver training runs in the background. This result settles after the trained solvers are applied on the
+ * game thread, or with a classified error when training fails or is cancelled. Edits to the identity's rig during
+ * training are not detected; the solvers trained from the starting rig are applied.
+ */
+UCLASS(BlueprintType)
+class UMetaHumanIdentityPreparationResult : public UMetaHumanIdentityMutationAsyncResult
+{
+	GENERATED_BODY()
+
+public:
+	/** Start background solver training for the attached identity's face. Call once, after AttachIdentity. */
+	void Start(UMetaHumanIdentityFace* InFace);
+
+protected:
+	/** Also cancels the background training if this result is settled before training reports back. */
+	virtual void ReleaseRetainedObjects() override;
+
+private:
+	//~ Operation state for the training run. It lives no longer than this result; if the result is collected first, its
+	//~ callbacks become no-ops. The completion delegate separately keeps the face alive until the engine removes its task.
+	struct FPreparationState;
+	TSharedPtr<FPreparationState> State;
+
+	void UpdateTrainingProgress(float InProgress);
+	void RequestCancel();
+	//~ InTrainedFace is the completion delegate's payload; it only keeps the face alive until the engine removes its task.
+	void ReceiveTrainingResult(const FPredictiveSolversResult& InResult, TStrongObjectPtr<UMetaHumanIdentityFace> InTrainedFace);
+	void FailPreparation(FPreparationState& InState, const TCHAR* InCode, const TCHAR* InMessage, const TCHAR* InRecovery);
 };
 
 /**
