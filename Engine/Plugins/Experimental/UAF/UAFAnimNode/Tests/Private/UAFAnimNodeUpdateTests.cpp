@@ -10,6 +10,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodeCore/UAFBlendOutModifierNode.h"
 #include "UAF/AnimNodes/UAFSimpleTransitionNode.h"
+#include "UAF/AnimNodes/Montage/UAFMontageBlendTransitionNode.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -681,6 +682,70 @@ TEST_CASE("UpdateGraph.CompletedTransitionHasNoSource", "[UAF][UAFAnimNode][unit
 		Source = nullptr;
 		Target = nullptr;
 		Transition = nullptr;
+	}
+}
+
+// ReleaseSource drops the blend out modifier that wraps the source. The modifier is only queued for
+// destruction, so the released source must not point to it or it cannot be handed to a new parent.
+TEST_CASE("UpdateGraph.ReleasedSourceCanBeReparented", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::UpdateGraphTests;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	FNodeTrace Trace;
+	FUAFAnimNodePtr Transition;
+	FUAFAnimNodePtr Source;
+	FUAFAnimNodePtr Target;
+	FUAFAnimNodePtr NewOwner;
+
+	// A montage transition keeps its source when it completes, unlike a timed transition that drops it
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+
+		Source = MakeAnimNode<FTestNode>(Context, 1, Trace);
+		Target = MakeAnimNode<FTestNode>(Context, 2, Trace);
+
+		Transition = MakeAnimNode<FUAFMontageBlendTransitionNode>(Context, Source, Target, /*InMontageInstanceID*/ 0);
+
+		CHECK(Source->GetParent() != nullptr);
+	}
+
+	// Without montage slot data the transition resolves back to its source
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+		UpdateGraph(Context, *Transition);
+	}
+
+	// Release and re-parent within one update, before the context destroys the modifier
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+
+		IUAFTransitionNode* TransitionNode = Cast<IUAFTransitionNode>(Transition.GetReference());
+		REQUIRE(TransitionNode != nullptr);
+		REQUIRE(TransitionNode->IsComplete());
+
+		const FUAFAnimNodePtr ReleasedSource = TransitionNode->ReleaseSource();
+		CHECK_EQUAL(ReleasedSource, Source);
+		REQUIRE(Source->GetParent() == nullptr);
+
+		NewOwner = MakeAnimNode<FTestNode>(Context, 3, Trace);
+		static_cast<FTestNode*>(NewOwner.GetReference())->TestAddChild(Source);
+	}
+
+	// Destroying the modifier must leave the new parent intact
+	CHECK_EQUAL(Source->GetParent(), NewOwner.GetReference());
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
+		Source = nullptr;
+		Target = nullptr;
+		Transition = nullptr;
+		NewOwner = nullptr;
 	}
 }
 
