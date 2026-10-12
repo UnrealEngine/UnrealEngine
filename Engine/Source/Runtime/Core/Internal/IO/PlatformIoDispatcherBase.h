@@ -179,6 +179,7 @@ struct FIoPlatformReadRequest
 	std::atomic<EIoErrorCode>	ErrorCode{EIoErrorCode::Ok};
 	EType						Type = EType::ScatterGather;
 	std::atomic_uint16_t		RemainingBlocks{0};
+	bool						bAnyFileBlockReadStarted = false;
 };
 
 using FIoPlatformReadRequestAllocator	= TSingleThreadedSlabAllocator<FIoPlatformReadRequest, 1024>;

@@ -637,7 +637,9 @@ bool FPlatformIoDispatcherRequestMgr::TryCancelReadRequest(FIoPlatformReadReques
 		return bCompleteReadRequest;
 	}
 
-	bCompleteReadRequest = true;
+	// File block keys can be reused once a file block has completed, so the lookup below can't tell if data for this request is
+	// already being decoded. Once any file block read has started the request must complete through the regular path.
+	bCompleteReadRequest = ReadRequest.bAnyFileBlockReadStarted == false;
 	for (FIoFileBlockLink* Link = &ReadRequest.FileBlockLink; Link != nullptr; Link = Link->NextLink)
 	{
 		check(Link->FileBlockCount > 0);
@@ -1129,7 +1131,7 @@ void FPlatformIoDispatcherBase::CancelRequest(FIoFileReadRequest Request)
 	}
 
 	EIoErrorCode Expected = EIoErrorCode::Ok;
-	if (ReadRequest.ErrorCode.compare_exchange_weak(Expected, EIoErrorCode::Cancelled) == false)
+	if (ReadRequest.ErrorCode.compare_exchange_strong(Expected, EIoErrorCode::Cancelled) == false)
 	{
 		return;
 	}
@@ -1346,7 +1348,7 @@ int64 FPlatformIoDispatcherBase::TryGetFileSize(IPlatformFile& PlatformFile, con
 
 void FPlatformIoDispatcherBase::CompleteFileBlock(FIoFileBlockRequest& FileBlockRequest)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(CompleteeFileBlock);
+	TRACE_CPUPROFILER_EVENT_SCOPE(CompleteFileBlock);
 	check(IsIoErrorAnyOf(FileBlockRequest.ErrorCode, EIoErrorCode::Ok, EIoErrorCode::Cancelled, EIoErrorCode::ReadError, EIoErrorCode::FileOpenFailed));
 
 	const EIoErrorCode							FileBlockErrorCode = FileBlockRequest.ErrorCode;
@@ -1354,26 +1356,44 @@ void FPlatformIoDispatcherBase::CompleteFileBlock(FIoFileBlockRequest& FileBlock
 	FIoBufferHandle								FileBlockBufferHandle = FileBlockRequest.BufferHandle;
 	FMutableMemoryView							FileBlockBufferView(FileBlockRequest.Buffer, FileBlockRequest.Size);
 	FIoFileBlockRequest::FEncodedBlocksArray	EncodedBlockRequests;
+	FTempArray<EIoErrorCode, 16>				EncodedBlockStatus;
+	FIoEncodedBlockRequestList					CancelledOrFailedBlocks;
 
 	Stats.OnFileBlockCompleted(FileBlockRequest);
 	{
 		TUniqueLock Lock(RequestMgr);
 		EncodedBlockRequests = MoveTemp(FileBlockRequest.EncodedBlockRequests);
 		RequestMgr.Destroy(FileBlockRequest);
+
+		EncodedBlockStatus.Reserve(EncodedBlockRequests.Num());
+		for (FIoEncodedBlockRequest* EncodedBlockRequest : EncodedBlockRequests)
+		{
+			check(IsIoErrorAnyOf(EncodedBlockRequest->ErrorCode, EIoErrorCode::Unknown, EIoErrorCode::Cancelled, EIoErrorCode::ReadError, EIoErrorCode::FileOpenFailed));
+			check(EncodedBlockRequest->RemainingFileBlocks > 0);
+
+			if (FileBlockErrorCode != EIoErrorCode::Ok && EncodedBlockRequest->ErrorCode == EIoErrorCode::Unknown)
+			{
+				EncodedBlockRequest->ErrorCode = FileBlockErrorCode;
+			}
+			EncodedBlockStatus.Add(EncodedBlockRequest->ErrorCode);
+
+			for (FIoEncodedBlockRequest::FScatterTarget& ScatterTarget : EncodedBlockRequest->ScatterTargets)
+			{
+				ScatterTarget.Request->bAnyFileBlockReadStarted = true;
+			}
+
+			if (--EncodedBlockRequest->RemainingFileBlocks == 0)
+			{
+				RequestMgr.Remove(*EncodedBlockRequest);
+			}
+		}
 	}
 
-	FIoEncodedBlockRequestList	CancelledOrFailedBlocks;
-	for (FIoEncodedBlockRequest* EncodedBlockRequest : EncodedBlockRequests)
+	// Copy or reference data from the file block for all requests still pending
+	for (int32 Idx = 0; FIoEncodedBlockRequest* EncodedBlockRequest : EncodedBlockRequests)
 	{
-		check(IsIoErrorAnyOf(EncodedBlockRequest->ErrorCode, EIoErrorCode::Unknown, EIoErrorCode::Cancelled, EIoErrorCode::ReadError, EIoErrorCode::FileOpenFailed));
-		check(EncodedBlockRequest->RemainingFileBlocks > 0);
-
-		if (FileBlockErrorCode != EIoErrorCode::Ok && EncodedBlockRequest->ErrorCode == EIoErrorCode::Unknown)
-		{
-			EncodedBlockRequest->ErrorCode = FileBlockErrorCode;
-		}
-
-		if (EncodedBlockRequest->ErrorCode == EIoErrorCode::Unknown)
+		const EIoErrorCode ErrorCode = EncodedBlockStatus[Idx++];
+		if (ErrorCode == EIoErrorCode::Unknown)
 		{
 			const uint64 EncodedBlockFileSize	= Align(EncodedBlockRequest->BlockCompressedSize, FAES::AESBlockSize);
 			const int64 OffsetInFileBlock		= EncodedBlockRequest->FileOffset - FileBlockOffset;
@@ -1413,11 +1433,9 @@ void FPlatformIoDispatcherBase::CompleteFileBlock(FIoFileBlockRequest& FileBlock
 			}
 		}
 
-		if (--EncodedBlockRequest->RemainingFileBlocks == 0)
+		if (EncodedBlockRequest->RemainingFileBlocks == 0)
 		{
-			TUniqueLock Lock(RequestMgr);
-			RequestMgr.Remove(*EncodedBlockRequest);
-			if (EncodedBlockRequest->ErrorCode == EIoErrorCode::Unknown)
+			if (ErrorCode == EIoErrorCode::Unknown)
 			{
 				BlocksToDecode.AddTail(EncodedBlockRequest);
 				Stats.OnDecodeRequestEnqueued(*EncodedBlockRequest);
@@ -1557,7 +1575,7 @@ void FPlatformIoDispatcherBase::CompleteDecodedBlock(FIoEncodedBlockRequest& Enc
 		else
 		{
 			EIoErrorCode Expected = EIoErrorCode::Ok;
-			Request.ErrorCode.compare_exchange_weak(Expected, EncodedBlockRequest.ErrorCode);
+			Request.ErrorCode.compare_exchange_strong(Expected, EncodedBlockRequest.ErrorCode);
 		}
 
 		if (1 == Request.RemainingBlocks.fetch_sub(1, std::memory_order_relaxed))
