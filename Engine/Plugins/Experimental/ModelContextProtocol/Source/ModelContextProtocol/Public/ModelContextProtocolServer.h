@@ -5,6 +5,7 @@
 #include "ModelContextProtocolResources.h"
 #include "ModelContextProtocolSession.h"
 
+#include "Containers/Array.h"
 #include "Containers/Ticker.h"
 #include "HttpResultCallback.h"
 #include "HttpRouteHandle.h"
@@ -13,6 +14,7 @@
 class IHttpRouter;
 class FJsonValue;
 class FJsonObject;
+struct IModelContextProtocolTool;
 
 namespace UE::ModelContextProtocol
 {
@@ -62,6 +64,12 @@ public:
 	/** Schedules a notifications/tools/list_changed broadcast to all initialized sessions with active SSE streams on the next Tick. */
 	MODELCONTEXTPROTOCOL_API void ScheduleToolsListChangedBroadcast();
 
+	/**
+	 * Keeps the server responsive while a modal loop stalls the core ticker.
+	 * Requests that would run tool or resource-provider code get a retryable error with `data.reason = "modalDialogOpen"`.
+	 */
+	MODELCONTEXTPROTOCOL_API void TickDuringModalLoop(float DeltaTime);
+
 	UE_DEPRECATED(6.0, "Use Start() instead.")
 	void StartServer(uint32 Port, const FString& UrlPath) { Start(Port, UrlPath); }
 
@@ -81,15 +89,37 @@ private:
 	/** Set by ScheduleToolsListChangedBroadcast; drained on the next Tick. */
 	bool bToolsListChangedBroadcastScheduled = false;
 
+	/** Set while TickDuringModalLoop runs. Static so it can be reset after a handler destroys the server. */
+	static bool bIsTickingDuringModalLoop;
+
+	/** A CancelAsync postponed by the modal loop. */
+	struct FDeferredToolCancellation
+	{
+		TSharedPtr<IModelContextProtocolTool> Tool;
+		FModelContextProtocolToolRequestId RequestId;
+	};
+
+	/** Drained by the next Tick or by Stop. */
+	TArray<FDeferredToolCancellation> DeferredToolCancellations;
+
 	TArray<TSharedPtr<FModelContextProtocolSession>> Sessions;
 
 	TSharedPtr<FModelContextProtocolSession> FindSession(const FString& SessionId) const;
 
 	/** Cancel the tool requests active on `Session` at entry (server-initiated teardown), iterating a key snapshot so the map can safely mutate under a synchronous completion. No-op if none are active. */
-	static void CancelActiveRequests(FModelContextProtocolSession& Session);
+	static void CancelActiveRequests(
+		FModelContextProtocolSession& Session,
+		TArray<FDeferredToolCancellation>* OutDeferredToolCancellations = nullptr);
 
-	/** Client cancellation and disconnect use bWriteCancelledResponse=false because neither sends a JSON-RPC cancellation error; RequestId is copied because removing the entry invalidates its key. */
-	static void CancelActiveRequest(FModelContextProtocolSession& Session, FModelContextProtocolToolRequestId RequestId, bool bWriteCancelledResponse = true);
+	/** Supply OutDeferredToolCancellations to postpone CancelAsync. RequestId is by value because removing the entry invalidates its key. */
+	static void CancelActiveRequest(
+		FModelContextProtocolSession& Session,
+		FModelContextProtocolToolRequestId RequestId,
+		bool bWriteCancelledResponse = true,
+		TArray<FDeferredToolCancellation>* OutDeferredToolCancellations = nullptr);
+
+	/** Owns the queue because CancelAsync can re-enter or destroy the server. */
+	static void DrainDeferredToolCancellations(TArray<FDeferredToolCancellation> Cancellations);
 
 	/** Runs outside the progress gate because calls without progress can also lose their connections. */
 	void SweepDisconnectedRequests();

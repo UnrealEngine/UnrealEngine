@@ -10,6 +10,7 @@
 #include "ModelContextProtocolUtils.h"
 
 #include "Async/Async.h"
+#include "CoreGlobals.h"
 #include "Dom/JsonObject.h"
 #include "Misc/Base64.h"
 #include "Misc/ScopeExit.h"
@@ -19,6 +20,7 @@
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/GCObject.h"
 
 
@@ -98,6 +100,16 @@ namespace UE::ModelContextProtocol::Private
 			Methods::ResourcesRead,
 		};
 		return MethodNames;
+	}
+
+	/**
+	 * Post-initialize methods served while a modal dialog is open. The rest run tool or resource-provider code, so they are refused with a retryable error.
+	 * ping and initialize are routed before this check and always served, so a client with a stale session can reinitialize during a modal.
+	 */
+	bool IsServedDuringModalLoop(const FString& Method)
+	{
+		return Method == Methods::NotificationsInitialized
+			|| Method == Methods::NotificationsCancelled;
 	}
 
 	bool GetProtocolVersionFromRequestHeaders(const FHttpServerRequest& Request, FString& OutProtocolVersion)
@@ -284,11 +296,15 @@ namespace UE::ModelContextProtocol::Private
 		return nullptr;
 	}
 
-	TUniquePtr<FHttpServerResponse> CreateJsonRpcErrorResponse(const TSharedPtr<FJsonValue>& RequestId, int32 ErrorCode, const FString& ErrorMessage, EHttpServerResponseCodes ResponseCode = EHttpServerResponseCodes::BadRequest)
+	TUniquePtr<FHttpServerResponse> CreateJsonRpcErrorResponse(const TSharedPtr<FJsonValue>& RequestId, int32 ErrorCode, const FString& ErrorMessage, EHttpServerResponseCodes ResponseCode = EHttpServerResponseCodes::BadRequest, const TSharedPtr<FJsonObject>& ErrorData = nullptr)
 	{
 		FJsonDomBuilder::FObject ErrorObject;
 		ErrorObject.Set(TEXT("code"), ErrorCode);
 		ErrorObject.Set(TEXT("message"), ErrorMessage);
+		if (ErrorData.IsValid())
+		{
+			ErrorObject.Set(TEXT("data"), ErrorData);
+		}
 
 		FJsonDomBuilder::FObject ResponseObject;
 		ResponseObject.Set(TEXT("jsonrpc"), UE::ModelContextProtocol::JsonRpcVersion);
@@ -340,6 +356,17 @@ namespace UE::ModelContextProtocol::Private
 	{
 		UE_LOGF(LogModelContextProtocol, Verbose, "%ls", *ErrorMessage);
 		OnComplete(CreateJsonRpcErrorResponse(RequestId, static_cast<int32>(ErrorCode), ErrorMessage, EHttpServerResponseCodes::BadRequest));
+	}
+
+	/** Refuses a method not served during a modal dialog, with a retryable error that clients detect by data.reason. */
+	void CompleteWithModalDialogRejection(const FHttpResultCallback& OnComplete, const TSharedPtr<FJsonValue>& RequestId)
+	{
+		const FString ErrorMessage = TEXT("An editor modal dialog is open; retry when it closes.");
+		UE_LOGF(LogModelContextProtocol, Verbose, "%ls", *ErrorMessage);
+
+		const TSharedRef<FJsonObject> ErrorData = MakeShared<FJsonObject>();
+		ErrorData->SetStringField(TEXT("reason"), TEXT("modalDialogOpen"));
+		OnComplete(CreateJsonRpcErrorResponse(RequestId, static_cast<int32>(EJsonRpcErrorCode::InternalError), ErrorMessage, EHttpServerResponseCodes::BadRequest, ErrorData));
 	}
 
 	void CompleteWithResult(const FHttpResultCallback& OnComplete, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonValue>& Result, const FString* SessionId = nullptr)
@@ -568,9 +595,11 @@ namespace UE::ModelContextProtocol::Private
 	}
 }
 
+bool FModelContextProtocolServer::bIsTickingDuringModalLoop = false;
+
 FModelContextProtocolServer::~FModelContextProtocolServer()
 {
-	// Resetting ServerLifetimeToken makes any late async completion bail before touching the destroyed server; Stop()'s own cancellation writes stay safe because CancelActiveRequest is static and the callbacks belong to the HTTP server module.
+	// Resetting ServerLifetimeToken makes late async completions bail; Stop()'s cancellation writes are safe because the HTTP module owns those callbacks.
 	ServerLifetimeToken.Reset();
 	Stop();
 }
@@ -584,7 +613,9 @@ TSharedPtr<FModelContextProtocolSession> FModelContextProtocolServer::FindSessio
 	return SessionPtr ? *SessionPtr : nullptr;
 }
 
-void FModelContextProtocolServer::CancelActiveRequests(FModelContextProtocolSession& Session)
+void FModelContextProtocolServer::CancelActiveRequests(
+	FModelContextProtocolSession& Session,
+	TArray<FDeferredToolCancellation>* OutDeferredToolCancellations)
 {
 	if (Session.ActiveRequests.IsEmpty())
 	{
@@ -599,11 +630,15 @@ void FModelContextProtocolServer::CancelActiveRequests(FModelContextProtocolSess
 	Session.ActiveRequests.GenerateKeyArray(RequestIds);
 	for (const FModelContextProtocolToolRequestId& RequestId : RequestIds)
 	{
-		CancelActiveRequest(Session, RequestId);
+		CancelActiveRequest(Session, RequestId, /*bWriteCancelledResponse*/true, OutDeferredToolCancellations);
 	}
 }
 
-void FModelContextProtocolServer::CancelActiveRequest(FModelContextProtocolSession& Session, FModelContextProtocolToolRequestId RequestId, bool bWriteCancelledResponse)
+void FModelContextProtocolServer::CancelActiveRequest(
+	FModelContextProtocolSession& Session,
+	FModelContextProtocolToolRequestId RequestId,
+	bool bWriteCancelledResponse,
+	TArray<FDeferredToolCancellation>* OutDeferredToolCancellations)
 {
 	// Remove the entry before `CancelAsync` so a tool completing synchronously from inside it re-enters `HandleToolResult`, finds nothing, and bails; this primitive then owns the single terminating write.
 	FModelContextProtocolToolContext Context;
@@ -619,7 +654,16 @@ void FModelContextProtocolServer::CancelActiveRequest(FModelContextProtocolSessi
 		{
 			Session.CancelledRequestsPendingCompletion.Add(RequestId, Context.InvocationSerial);
 		}
-		Context.Tool->CancelAsync(FModelContextProtocolToolRequestId(RequestId.RequestId, Session.ID, Context.InvocationSerial));
+		const FModelContextProtocolToolRequestId ToolRequestId(RequestId.RequestId, Session.ID, Context.InvocationSerial);
+		if (OutDeferredToolCancellations)
+		{
+			// The entry is already gone, so a completion arriving before the drain is discarded as it would be after an ordinary cancel.
+			OutDeferredToolCancellations->Add({Context.Tool, ToolRequestId});
+		}
+		else
+		{
+			Context.Tool->CancelAsync(ToolRequestId);
+		}
 	}
 
 	// InternalError (-32603) rather than a -32000..-32099 code: the SDKs assign ConnectionClosed/RequestTimeout in that range, so a client could misread a cancellation as a timeout.
@@ -641,6 +685,14 @@ void FModelContextProtocolServer::CancelActiveRequest(FModelContextProtocolSessi
 				TEXT("Tool request cancelled by the server."),
 				EHttpServerResponseCodes::Ok)
 			: UE::ModelContextProtocol::Private::CreateJsonRpcNoContentResponse());
+	}
+}
+
+void FModelContextProtocolServer::DrainDeferredToolCancellations(TArray<FDeferredToolCancellation> Cancellations)
+{
+	for (const FDeferredToolCancellation& Cancellation : Cancellations)
+	{
+		Cancellation.Tool->CancelAsync(Cancellation.RequestId);
 	}
 }
 
@@ -675,7 +727,13 @@ void FModelContextProtocolServer::Start(uint32 Port, const FString& UrlPath)
 	if (HttpRouter.IsValid())
 	{
 		UE_LOGF(LogModelContextProtocol, Warning, "MCP server is already running on port %u, stopping first.", ActivePort);
+		// Tool cancellation code can destroy this server; if it did, the lifetime token has expired.
+		const TWeakPtr<bool> WeakServerLifetimeToken = ServerLifetimeToken;
 		Stop();
+		if (!WeakServerLifetimeToken.IsValid())
+		{
+			return;
+		}
 	}
 
 	HttpRouter = MoveTemp(AcquiredRouter);
@@ -715,24 +773,9 @@ void FModelContextProtocolServer::Start(uint32 Port, const FString& UrlPath)
 
 void FModelContextProtocolServer::Stop()
 {
-	// Move `Sessions` out up front: cancellation drives tool code that can re-enter the server, and a re-entrant Stop must not double-emit RecordSessionEndEvent or free the array under this loop.
+	// Detach all server state before cancellation, because tool callbacks can re-enter Stop or destroy the server.
 	TArray<TSharedPtr<FModelContextProtocolSession>> SessionsToEnd = MoveTemp(Sessions);
-	for (const TSharedPtr<FModelContextProtocolSession>& Session : SessionsToEnd)
-	{
-		if (!Session.IsValid())
-		{
-			continue;
-		}
-
-		CancelActiveRequests(*Session);
-
-		// Only emit SessionEnd for sessions that reached Initialized; SessionStart is emitted from
-		// ProcessInitializedNotificationJsonRpcCall, so an Initializing session has no paired Start.
-		if (Session->Status == EModelContextProtocolSessionStatus::Initialized)
-		{
-			UE::ModelContextProtocol::Analytics::RecordSessionEndEvent(Session->ID);
-		}
-	}
+	TArray<FDeferredToolCancellation> Cancellations = MoveTemp(DeferredToolCancellations);
 
 	if (TickerHandle.IsValid())
 	{
@@ -770,6 +813,26 @@ void FModelContextProtocolServer::Stop()
 	HttpRouter.Reset();
 	ActivePort = 0;
 	ActiveUrlPath.Reset();
+
+	for (const TSharedPtr<FModelContextProtocolSession>& Session : SessionsToEnd)
+	{
+		if (!Session.IsValid())
+		{
+			continue;
+		}
+
+		CancelActiveRequests(*Session);
+
+		// Only emit SessionEnd for sessions that reached Initialized; SessionStart is emitted from
+		// ProcessInitializedNotificationJsonRpcCall, so an Initializing session has no paired Start.
+		if (Session->Status == EModelContextProtocolSessionStatus::Initialized)
+		{
+			UE::ModelContextProtocol::Analytics::RecordSessionEndEvent(Session->ID);
+		}
+	}
+
+	// Drained even inside the modal loop: no ordinary tick follows a stopped server, so a deferred CancelAsync would never arrive.
+	DrainDeferredToolCancellations(MoveTemp(Cancellations));
 }
 
 bool FModelContextProtocolServer::IsRunning() const
@@ -802,7 +865,33 @@ void FModelContextProtocolServer::ScheduleToolsListChangedBroadcast()
 	// stack of an in-flight tool handler (e.g. `FLoadToolsetTool::Run` invoking `RegisterToolset`)
 	// would reenter the HTTP connection state machine mid-write and trip the
 	// `AwaitingProcessing == State` assertion in `FHttpConnection::CompleteRead`.
+	// A modal opened by that handler still runs `Tick` on its stack, but `TickDuringModalLoop` ticks the listener first, so writes drain as in an ordinary tick.
 	bToolsListChangedBroadcastScheduled = true;
+}
+
+void FModelContextProtocolServer::TickDuringModalLoop(float DeltaTime)
+{
+	check(IsInGameThread());
+
+	if (!IsRunning())
+	{
+		return;
+	}
+
+	checkf(!bIsTickingDuringModalLoop, TEXT("TickDuringModalLoop must not be re-entered; the modal dialog pump's re-entry guard prevents this."));
+	TGuardValue<bool> ModalLoopGuard(bIsTickingDuringModalLoop, true);
+	const TWeakPtr<bool> WeakServerLifetimeToken = ServerLifetimeToken;
+
+	// Only this server's listener: ticking every listener would run other modules' route handlers inside the modal.
+	FHttpServerModule::Get().TickListener(ActivePort, DeltaTime);
+
+	// Another route handler on this port can destroy the server.
+	if (!WeakServerLifetimeToken.IsValid())
+	{
+		return;
+	}
+
+	Tick(DeltaTime);
 }
 
 bool FModelContextProtocolServer::ProcessPostRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
@@ -893,6 +982,13 @@ bool FModelContextProtocolServer::ProcessJsonRpcCall(const FHttpServerRequest& R
 		&& HeaderProtocolVersion != Session->NegotiatedProtocolVersion)
 	{
 		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, FString::Printf(TEXT("Mcp-Protocol-Version header '%s' does not match negotiated version '%s'"), *HeaderProtocolVersion, *Session->NegotiatedProtocolVersion));
+		return true;
+	}
+
+	// After session validation, so a client with a stale session still gets 404 and can reinitialize while the modal is open.
+	if (bIsTickingDuringModalLoop && !UE::ModelContextProtocol::Private::IsServedDuringModalLoop(Method))
+	{
+		UE::ModelContextProtocol::Private::CompleteWithModalDialogRejection(OnComplete, RequestId);
 		return true;
 	}
 
@@ -1014,7 +1110,7 @@ bool FModelContextProtocolServer::ProcessNotificationCancelledJsonRpcCall(const 
 	FModelContextProtocolToolRequestId ToolRequestId(CancelId.ToSharedRef());
 
 	// A request that already finished is a no-op, not an error, per MCP spec; only the notification is acked.
-	CancelActiveRequest(*Session, ToolRequestId, /*bWriteCancelledResponse*/false);
+	CancelActiveRequest(*Session, ToolRequestId, /*bWriteCancelledResponse*/false, bIsTickingDuringModalLoop ? &DeferredToolCancellations : nullptr);
 
 	// Accept notification
 	UE::ModelContextProtocol::Private::CompleteWithResponseCode(OnComplete, EHttpServerResponseCodes::Accepted);
@@ -1268,6 +1364,7 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 		OnComplete(MoveTemp(ServerResponse));
 	};
 
+	checkf(!bIsTickingDuringModalLoop, TEXT("Tool code must not run inside a modal loop; ProcessJsonRpcCall refuses tools/call there."));
 	Tool->RunAsync(FModelContextProtocolToolRequestId(RequestId, SessionId, InvocationSerial), ToolArguments, [HandleToolResult = MoveTemp(HandleToolResult)](const FModelContextProtocolToolResult& Result)
 	{
 		if (IsInGameThread())
@@ -1405,6 +1502,7 @@ void FModelContextProtocolServer::SweepDisconnectedRequests()
 		}
 	}
 
+	TArray<FDeferredToolCancellation>* CancellationQueue = bIsTickingDuringModalLoop ? &DeferredToolCancellations : nullptr;
 	for (const FDisconnectedRequest& Entry : Disconnected)
 	{
 		FModelContextProtocolSession& Session = *Entry.Session;
@@ -1426,7 +1524,7 @@ void FModelContextProtocolServer::SweepDisconnectedRequests()
 		UE_LOGF(LogModelContextProtocol, Log, "Session '%ls': client disconnected, cancelling in-flight tool '%ls' (request '%ls').", *Session.ID, *ToolName, *RequestIdText);
 
 		// A disconnected peer cannot receive a JSON-RPC cancellation error.
-		CancelActiveRequest(Session, Entry.RequestId, /*bWriteCancelledResponse*/false);
+		CancelActiveRequest(Session, Entry.RequestId, /*bWriteCancelledResponse*/false, CancellationQueue);
 	}
 }
 
@@ -1463,6 +1561,17 @@ void FModelContextProtocolServer::Tick(float DeltaTime)
 	}
 
 	const TWeakPtr<bool> WeakServerLifetimeToken = ServerLifetimeToken;
+	// CancelAsync is tool code, which must not run inside a modal loop because tools may assume an ordinary engine tick, so the queue waits for the next ordinary Tick or Stop.
+	if (!bIsTickingDuringModalLoop)
+	{
+		DrainDeferredToolCancellations(MoveTemp(DeferredToolCancellations));
+		// A tool's CancelAsync can re-enter and destroy this server.
+		if (!WeakServerLifetimeToken.IsValid())
+		{
+			return;
+		}
+	}
+
 	SweepDisconnectedRequests();
 	if (!WeakServerLifetimeToken.IsValid())
 	{
@@ -1559,7 +1668,7 @@ bool FModelContextProtocolServer::ProcessDeleteRequest(const FHttpServerRequest&
 
 		if (Session.IsValid())
 		{
-			CancelActiveRequests(*Session);
+			CancelActiveRequests(*Session, bIsTickingDuringModalLoop ? &DeferredToolCancellations : nullptr);
 		}
 
 		if (RemovedCount > 0)

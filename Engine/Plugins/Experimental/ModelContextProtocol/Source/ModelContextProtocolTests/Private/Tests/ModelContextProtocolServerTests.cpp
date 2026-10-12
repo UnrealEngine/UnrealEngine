@@ -5,10 +5,13 @@
 #include "ModelContextProtocolServerAccessor.h"
 #include "ModelContextProtocolSettings.h"
 #include "ModelContextProtocolToolResults.h"
+#include "Mocks/MockModelContextProtocolResourceProvider.h"
 #include "Mocks/MockModelContextProtocolTool.h"
 
 #include "Async/Async.h"
+#include "Containers/Array.h"
 #include "Containers/StringConv.h"
+#include "Containers/UnrealString.h"
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
@@ -16,6 +19,7 @@
 #include "HttpServerModule.h"
 #include "HttpServerRequest.h"
 #include "HttpServerResponse.h"
+#include "IHttpRouter.h"
 #include "IPAddress.h"
 #include "Math/NumericLimits.h"
 #include "Misc/AutomationTest.h"
@@ -1370,6 +1374,631 @@ void FModelContextProtocolServerInitializeInstructionsTests::Define()
 		{
 			TestFalse("Instructions are present", Result->HasField(TEXT("instructions")));
 		}
+	});
+}
+
+namespace
+{
+	// A raw HTTP/1.1 client on a loopback socket; Received accumulates every byte read so far.
+	struct FLoopbackHttpClient
+	{
+		FUniqueSocket Socket;
+		FString Received;
+
+		bool Connect(ISocketSubsystem& SocketSubsystem, uint32 Port)
+		{
+			Socket = SocketSubsystem.CreateUniqueSocket(NAME_Stream, TEXT("McpModalLoopTestClient"));
+			if (!Socket)
+			{
+				return false;
+			}
+			const TSharedRef<FInternetAddr> Address = SocketSubsystem.CreateInternetAddr();
+			Address->SetLoopbackAddress();
+			Address->SetPort(Port);
+			return Socket->Connect(*Address) && Socket->SetNonBlocking(true);
+		}
+
+		bool Send(const TCHAR* Verb, const TCHAR* Path, const FString& SessionId, const FString& Body)
+		{
+			const FTCHARToUTF8 BodyUtf8(*Body);
+			const FString SessionHeader = SessionId.IsEmpty() ? FString() : FString::Printf(TEXT("Mcp-Session-Id: %s\r\n"), *SessionId);
+			const FString Request = FString::Printf(TEXT("%s %s HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n%sContent-Length: %d\r\n\r\n%s"), Verb, Path, *SessionHeader, BodyUtf8.Length(), *Body);
+			const FTCHARToUTF8 RequestUtf8(*Request);
+			int32 BytesSent = 0;
+			return Socket->Send(reinterpret_cast<const uint8*>(RequestUtf8.Get()), RequestUtf8.Length(), BytesSent) && BytesSent == RequestUtf8.Length();
+		}
+
+		void Receive()
+		{
+			uint32 PendingBytes = 0;
+			while (Socket && Socket->HasPendingData(PendingBytes) && PendingBytes > 0)
+			{
+				TArray<uint8> Buffer;
+				Buffer.SetNumUninitialized(PendingBytes);
+				int32 BytesRead = 0;
+				if (!Socket->Recv(Buffer.GetData(), Buffer.Num(), BytesRead) || BytesRead <= 0)
+				{
+					return;
+				}
+				Received += FString(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Buffer.GetData()), BytesRead));
+			}
+		}
+	};
+
+	// Pumps until IsComplete holds or the timeout passes, then reports IsComplete.
+	bool PumpUntil(TFunctionRef<void()> Pump, TFunctionRef<bool()> IsComplete, double TimeoutSeconds = 5.0)
+	{
+		const double Deadline = FPlatformTime::Seconds() + TimeoutSeconds;
+		while (!IsComplete() && FPlatformTime::Seconds() < Deadline)
+		{
+			Pump();
+			FPlatformProcess::Sleep(0.001f);
+		}
+		return IsComplete();
+	}
+
+	FString MakeToolCallBody(const FString& ToolName)
+	{
+		return FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"%s\",\"arguments\":{}}}"), *ToolName);
+	}
+
+	/** How one JSON-RPC method must behave while a modal dialog is open. */
+	struct FModalLoopMethodCase
+	{
+		const TCHAR* Method;
+		/** The params object as JSON text, or empty for none. */
+		const TCHAR* Params;
+		bool bIsNotification;
+		bool bIsServedDuringModalLoop;
+	};
+
+	// Every JSON-RPC method the server dispatches; a new method needs a row here.
+	const FModalLoopMethodCase ModalLoopMethodCases[] = {
+		{TEXT("ping"), TEXT(""), false, true},
+		{TEXT("initialize"), TEXT("{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"ModalLoopTest\",\"version\":\"1.0\"}}"), false, true},
+		{TEXT("notifications/initialized"), TEXT(""), true, true},
+		{TEXT("notifications/cancelled"), TEXT("{\"requestId\":99}"), true, true},
+		{TEXT("tools/list"), TEXT(""), false, false},
+		{TEXT("tools/call"), TEXT("{\"name\":\"modal_loop_tool\",\"arguments\":{}}"), false, false},
+		{TEXT("resources/list"), TEXT(""), false, false},
+		{TEXT("resources/read"), TEXT("{\"uri\":\"test://modal-loop\"}"), false, false},
+	};
+
+	FString MakeJsonRpcBody(const FModalLoopMethodCase& Case)
+	{
+		const FString IdField = Case.bIsNotification ? FString() : FString(TEXT("\"id\":1,"));
+		const FString ParamsField = FCString::Strlen(Case.Params) > 0 ? FString::Printf(TEXT(",\"params\":%s"), Case.Params) : FString();
+		return FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",%s\"method\":\"%s\"%s}"), *IdField, Case.Method, *ParamsField);
+	}
+}
+
+BEGIN_DEFINE_SPEC(FModelContextProtocolServerModalLoopTests, "AIAssistant.ModelContextProtocol.Server.ModalLoop", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
+	static constexpr uint32 TestPort = 15884;
+	static constexpr uint32 OtherListenerPort = 15885;
+	static constexpr const TCHAR* TestUrlPath = TEXT("/mcp-modal-loop-test");
+
+	ISocketSubsystem* SocketSubsystem = nullptr;
+	TSharedPtr<FMockModelContextProtocolTool> Tool;
+	TSharedPtr<FMockModelContextProtocolResourceProvider> ResourceProvider;
+	TUniquePtr<FModelContextProtocolServer> Server;
+
+	void PumpModalLoop()
+	{
+		Server->TickDuringModalLoop(0.001f);
+	}
+
+	void PumpOrdinaryTick()
+	{
+		FHttpServerModule::Get().Tick(0.001f);
+		UE::ModelContextProtocol::FServerAccessor::Tick(*Server, 0.001f);
+	}
+
+	// Leaves a tool call parked in flight on Client, dispatched by an ordinary tick as it would be before the modal opened.
+	bool StartToolCall(FLoopbackHttpClient& Client, const FString& SessionId)
+	{
+		return TestTrue("The tool-call client connected", Client.Connect(*SocketSubsystem, TestPort))
+			&& TestTrue("The tool-call request was sent", Client.Send(TEXT("POST"), TestUrlPath, SessionId, MakeToolCallBody(Tool->Name)))
+			&& TestTrue("An ordinary tick dispatched the tool call", PumpUntil([this]()
+			{
+				PumpOrdinaryTick();
+			}, [this]()
+			{
+				return Tool->bRunAsyncCalled;
+			}));
+	}
+END_DEFINE_SPEC(FModelContextProtocolServerModalLoopTests)
+
+void FModelContextProtocolServerModalLoopTests::Define()
+{
+	using namespace UE::ModelContextProtocol;
+
+	BeforeEach([this]()
+	{
+		SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+		TestNotNull("The socket subsystem is available", SocketSubsystem);
+
+		Tool = MakeShared<FMockModelContextProtocolTool>();
+		Tool->Name = TEXT("modal_loop_tool");
+		Tool->bCompleteOnCancel = true;
+		IModelContextProtocolModule::GetChecked().AddTool(Tool.ToSharedRef());
+
+		ResourceProvider = MakeShared<FMockModelContextProtocolResourceProvider>();
+		ResourceProvider->AddTextResource(TEXT("test://modal-loop"), TEXT("modal loop resource"));
+		IModelContextProtocolModule::GetChecked().AddResourceProvider(ResourceProvider.ToSharedRef());
+
+		Server = MakeUnique<FModelContextProtocolServer>();
+		AddExpectedError(TEXT("Licensed Technology under the UE EULA"), EAutomationExpectedErrorFlags::Contains, 1);
+		Server->Start(TestPort, TestUrlPath);
+		TestTrue("The test server started", Server->IsRunning());
+	});
+
+	AfterEach([this]()
+	{
+		Tool->CompleteAllDeferred();
+		Server.Reset();
+		IModelContextProtocolModule::GetChecked().RemoveResourceProvider(ResourceProvider.ToSharedRef());
+		ResourceProvider.Reset();
+		IModelContextProtocolModule::GetChecked().RemoveTool(Tool.ToSharedRef());
+		Tool.Reset();
+	});
+
+	for (const FModalLoopMethodCase& Case : ModalLoopMethodCases)
+	{
+		It(FString::Printf(TEXT("%s %s without running tool or resource-provider code"), Case.bIsServedDuringModalLoop ? TEXT("serves") : TEXT("refuses"), Case.Method), [this, Case]()
+		{
+			if (!SocketSubsystem || !Server->IsRunning())
+			{
+				return;
+			}
+
+			const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(*Server, FString(Case.Method).Replace(TEXT("/"), TEXT("-")));
+			FLoopbackHttpClient Client;
+			if (!TestTrue("The client connected", Client.Connect(*SocketSubsystem, TestPort))
+				|| !TestTrue("The request was sent", Client.Send(TEXT("POST"), TestUrlPath, Session->ID, MakeJsonRpcBody(Case))))
+			{
+				return;
+			}
+
+			// A refused method carries data.reason, so clients can detect the refusal without matching the message.
+			const TCHAR* ExpectedResponse = !Case.bIsServedDuringModalLoop ? TEXT("\"modalDialogOpen\"")
+				: Case.bIsNotification ? TEXT("HTTP/1.1 202")
+				: TEXT("\"result\"");
+			TestTrue(FString::Printf(TEXT("%s gets the expected response"), Case.Method), PumpUntil([this]()
+			{
+				PumpModalLoop();
+			}, [&Client, ExpectedResponse]()
+			{
+				Client.Receive();
+				return Client.Received.Contains(ExpectedResponse);
+			}));
+			if (Case.bIsServedDuringModalLoop)
+			{
+				TestFalse("A served method returns no error", Client.Received.Contains(TEXT("\"error\"")));
+			}
+			TestFalse("No tool code ran", Tool->bRunAsyncCalled || Tool->bCancelAsyncCalled);
+			TestFalse("No resource-provider code ran", ResourceProvider->bListResourcesCalled || ResourceProvider->bReadResourceCalled);
+		});
+	}
+
+	It("gives a stale session 404 rather than a refusal, so the client can reinitialize", [this]()
+	{
+		if (!SocketSubsystem || !Server->IsRunning())
+		{
+			return;
+		}
+
+		const FString StaleSessionId = TEXT("modal-stale-session");
+		FLoopbackHttpClient StaleClient;
+		if (!TestTrue("The stale client connected", StaleClient.Connect(*SocketSubsystem, TestPort))
+			|| !TestTrue("The stale request was sent", StaleClient.Send(TEXT("POST"), TestUrlPath, StaleSessionId, TEXT("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}"))))
+		{
+			return;
+		}
+
+		AddExpectedError(FString::Printf(TEXT("Unknown session id '%s'"), *StaleSessionId), EAutomationExpectedErrorFlags::Contains, 1);
+		TestTrue("A request on an unknown session gets 404", PumpUntil([this]()
+		{
+			PumpModalLoop();
+		}, [&StaleClient]()
+		{
+			StaleClient.Receive();
+			return StaleClient.Received.Contains(TEXT("HTTP/1.1 404"));
+		}));
+		TestFalse("The stale session is not told a modal is open", StaleClient.Received.Contains(TEXT("\"modalDialogOpen\"")));
+
+		FLoopbackHttpClient InitializeClient;
+		if (!TestTrue("The reinitializing client connected", InitializeClient.Connect(*SocketSubsystem, TestPort))
+			|| !TestTrue("The initialize request was sent", InitializeClient.Send(TEXT("POST"), TestUrlPath, StaleSessionId, TEXT("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"ModalLoopTest\",\"version\":\"1.0\"}}}"))))
+		{
+			return;
+		}
+
+		TestTrue("The client reinitializes inside the modal loop", PumpUntil([this]()
+		{
+			PumpModalLoop();
+		}, [&InitializeClient]()
+		{
+			InitializeClient.Receive();
+			return InitializeClient.Received.Contains(TEXT("\"result\""));
+		}));
+		TestFalse("Reinitializing returns no error", InitializeClient.Received.Contains(TEXT("\"error\"")));
+	});
+
+	It("accepts a client cancellation and defers it to the next ordinary tick", [this]()
+	{
+		if (!SocketSubsystem || !Server->IsRunning())
+		{
+			return;
+		}
+
+		const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(*Server, TEXT("modal-client-cancel"));
+		FLoopbackHttpClient ToolCallClient;
+		if (!StartToolCall(ToolCallClient, Session->ID))
+		{
+			return;
+		}
+
+		FLoopbackHttpClient CancelClient;
+		if (!TestTrue("The cancelling client connected", CancelClient.Connect(*SocketSubsystem, TestPort))
+			|| !TestTrue("The cancellation was sent", CancelClient.Send(TEXT("POST"), TestUrlPath, Session->ID, TEXT("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":1}}"))))
+		{
+			return;
+		}
+
+		TestTrue("notifications/cancelled is accepted inside the modal loop", PumpUntil([this]()
+		{
+			PumpModalLoop();
+		}, [&CancelClient]()
+		{
+			CancelClient.Receive();
+			return CancelClient.Received.Contains(TEXT("HTTP/1.1 202"));
+		}));
+		TestTrue("The cancelled call is no longer active", Session->ActiveRequests.IsEmpty());
+		TestFalse("No tool code runs inside the modal loop", Tool->bCancelAsyncCalled);
+
+		FServerAccessor::Tick(*Server, 0.001f);
+		TestTrue("The next ordinary tick cancels the tool", Tool->bCancelAsyncCalled);
+	});
+
+	It("ends a session on DELETE and defers its tool cancellation to the next ordinary tick", [this]()
+	{
+		if (!SocketSubsystem || !Server->IsRunning())
+		{
+			return;
+		}
+
+		const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(*Server, TEXT("modal-delete"));
+		FLoopbackHttpClient ToolCallClient;
+		if (!StartToolCall(ToolCallClient, Session->ID))
+		{
+			return;
+		}
+
+		FLoopbackHttpClient DeleteClient;
+		if (!TestTrue("The DELETE client connected", DeleteClient.Connect(*SocketSubsystem, TestPort))
+			|| !TestTrue("The DELETE request was sent", DeleteClient.Send(TEXT("DELETE"), TestUrlPath, Session->ID, FString())))
+		{
+			return;
+		}
+
+		TestTrue("DELETE is accepted inside the modal loop", PumpUntil([this]()
+		{
+			PumpModalLoop();
+		}, [&DeleteClient]()
+		{
+			DeleteClient.Receive();
+			return DeleteClient.Received.Contains(TEXT("HTTP/1.1 202"));
+		}));
+		TestFalse("The session ended", FServerAccessor::HasSession(*Server, Session->ID));
+		TestTrue("The tool call's client is told it was cancelled", PumpUntil([this]()
+		{
+			PumpModalLoop();
+		}, [&ToolCallClient]()
+		{
+			ToolCallClient.Receive();
+			return ToolCallClient.Received.Contains(TEXT("cancelled by the server"));
+		}));
+		TestFalse("No tool code runs inside the modal loop", Tool->bCancelAsyncCalled);
+
+		FServerAccessor::Tick(*Server, 0.001f);
+		TestTrue("The next ordinary tick cancels the tool", Tool->bCancelAsyncCalled);
+	});
+
+	It("retires a disconnected tool call and defers its cancellation to the next ordinary tick", [this]()
+	{
+		if (!SocketSubsystem || !Server->IsRunning())
+		{
+			return;
+		}
+
+		const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(*Server, TEXT("modal-disconnect"));
+		FLoopbackHttpClient ToolCallClient;
+		if (!StartToolCall(ToolCallClient, Session->ID))
+		{
+			return;
+		}
+
+		ToolCallClient.Socket.Reset();
+		TestTrue("The modal loop retires the disconnected call", PumpUntil([this]()
+		{
+			PumpModalLoop();
+		}, [&Session]()
+		{
+			return Session->ActiveRequests.IsEmpty();
+		}));
+		TestFalse("No tool code runs inside the modal loop", Tool->bCancelAsyncCalled);
+
+		FServerAccessor::Tick(*Server, 0.001f);
+		TestTrue("The next ordinary tick cancels the tool", Tool->bCancelAsyncCalled);
+		TestTrue("The cancelled tool completed and drained its marker", Session->CancelledRequestsPendingCompletion.IsEmpty());
+	});
+
+	const bool RestartModes[] = {false, true};
+	for (const bool bRestart : RestartModes)
+	{
+		It(bRestart
+			? "finishes cancellations when a deferred callback destroys the server during restart"
+			: "finishes cancellations when a deferred callback destroys the server during Stop", [this, bRestart]()
+		{
+			TSharedPtr<FHttpConnectionLiveness> ConnectionLiveness = MakeShared<FHttpConnectionLiveness>();
+			FServerAccessor::AddInitializedSessionWithTool(*Server, TEXT("modal-stop-first"), Tool, FHttpResultCallback(), FHttpResultCallback(), ConnectionLiveness);
+			FServerAccessor::AddInitializedSessionWithTool(*Server, TEXT("modal-stop-second"), Tool, FHttpResultCallback(), FHttpResultCallback(), ConnectionLiveness);
+			ConnectionLiveness.Reset();
+			PumpModalLoop();
+			TestFalse("The modal loop deferred both cancellations", Tool->bCancelAsyncCalled);
+
+			FServerAccessor::AddInitializedSessionWithTool(*Server, TEXT("modal-stop-active"), Tool, FHttpResultCallback(), FHttpResultCallback(), nullptr);
+			TArray<FString> CancelledSessionIds;
+			Tool->CancelFunction = [this, &CancelledSessionIds](const FModelContextProtocolToolRequestId& RequestId)
+			{
+				CancelledSessionIds.Add(RequestId.SessionId);
+				if (Server)
+				{
+					const bool bStopped = !Server->IsRunning();
+					TestTrue("Transport stops before tool cancellation", bStopped);
+					TestEqual("The port is cleared before tool cancellation", Server->GetPort(), 0u);
+					TestTrue("The URL path is cleared before tool cancellation", Server->GetUrlPath().IsEmpty());
+					TestFalse("Sessions are detached before tool cancellation", FServerAccessor::HasSession(*Server, TEXT("modal-stop-active")));
+
+					// Only destroy a stopped server so a teardown-order regression reports assertions instead of crashing.
+					if (bStopped && RequestId.SessionId == TEXT("modal-stop-first"))
+					{
+						Server.Reset();
+					}
+				}
+			};
+			ON_SCOPE_EXIT
+			{
+				Tool->CancelFunction = nullptr;
+			};
+
+			if (bRestart)
+			{
+				AddExpectedError(TEXT("MCP server is already running"), EAutomationExpectedErrorFlags::Contains, 1);
+				Server->Start(TestPort, TestUrlPath);
+			}
+			else
+			{
+				Server->Stop();
+			}
+
+			TestFalse("A deferred cancellation destroyed the server", Server.IsValid());
+			TestEqual("Every pending request was cancelled exactly once", CancelledSessionIds.Num(), 3);
+			TestTrue("The active request was cancelled", CancelledSessionIds.Contains(TEXT("modal-stop-active")));
+			TestTrue("The first deferred request was cancelled", CancelledSessionIds.Contains(TEXT("modal-stop-first")));
+			TestTrue("The second deferred request was cancelled", CancelledSessionIds.Contains(TEXT("modal-stop-second")));
+		});
+	}
+
+	It("leaves other listeners untouched", [this]()
+	{
+		if (!SocketSubsystem || !Server->IsRunning())
+		{
+			return;
+		}
+
+		const TSharedPtr<IHttpRouter> OtherRouter = FHttpServerModule::Get().GetHttpRouter(OtherListenerPort, /*bFailOnBindFailure=*/true);
+		if (!TestTrue("The other listener started", OtherRouter.IsValid()))
+		{
+			return;
+		}
+
+		const TSharedRef<bool> bOtherHandlerRan = MakeShared<bool>(false);
+		const FHttpRouteHandle OtherRoute = OtherRouter->BindRoute(FHttpPath(TEXT("/other-listener")), EHttpServerRequestVerbs::VERB_GET,
+			FHttpRequestHandler::CreateLambda([bOtherHandlerRan](const FHttpServerRequest&, const FHttpResultCallback& OnComplete)
+			{
+				*bOtherHandlerRan = true;
+				OnComplete(FHttpServerResponse::Ok());
+				return true;
+			}));
+		ON_SCOPE_EXIT
+		{
+			OtherRouter->UnbindRoute(OtherRoute);
+		};
+
+		FLoopbackHttpClient Client;
+		if (!TestTrue("The client connected to the other listener", Client.Connect(*SocketSubsystem, OtherListenerPort))
+			|| !TestTrue("The request to the other listener was sent", Client.Send(TEXT("GET"), TEXT("/other-listener"), FString(), FString())))
+		{
+			return;
+		}
+
+		PumpUntil([this]()
+		{
+			PumpModalLoop();
+		}, [&bOtherHandlerRan]()
+		{
+			return *bOtherHandlerRan;
+		}, 0.25);
+		TestFalse("The modal loop does not tick another listener", *bOtherHandlerRan);
+
+		TestTrue("An ordinary tick serves the other listener", PumpUntil([]()
+		{
+			FHttpServerModule::Get().Tick(0.001f);
+		}, [&bOtherHandlerRan]()
+		{
+			return *bOtherHandlerRan;
+		}));
+	});
+
+	It("answers ping from a modal opened by a tool running inside a route handler", [this]()
+	{
+		if (!SocketSubsystem || !Server->IsRunning())
+		{
+			return;
+		}
+
+		const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(*Server, TEXT("modal-nested"));
+		Tool->bCompleteOnCancel = false;
+
+		// Stands in for a tool that opens a modal dialog: Slate would broadcast the modal-loop tick from inside this route handler, and automation cancels a real modal.
+		FLoopbackHttpClient PingClient;
+		bool bPingAnsweredInsideModal = false;
+		Tool->RunFunction = [this, &PingClient, &bPingAnsweredInsideModal](const TSharedPtr<FJsonObject>&)
+		{
+			bPingAnsweredInsideModal = PingClient.Connect(*SocketSubsystem, TestPort)
+				&& PingClient.Send(TEXT("POST"), TestUrlPath, FString(), TEXT("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}"))
+				&& PumpUntil([this]()
+				{
+					PumpModalLoop();
+				}, [&PingClient]()
+				{
+					PingClient.Receive();
+					return PingClient.Received.Contains(TEXT("\"result\""));
+				});
+			return MakeTextResult(TEXT("the modal closed"));
+		};
+
+		FLoopbackHttpClient ToolCallClient;
+		if (!TestTrue("The tool-call client connected", ToolCallClient.Connect(*SocketSubsystem, TestPort))
+			|| !TestTrue("The tool-call request was sent", ToolCallClient.Send(TEXT("POST"), TestUrlPath, Session->ID, MakeToolCallBody(Tool->Name))))
+		{
+			return;
+		}
+
+		TestTrue("The tool call completes after its modal closes", PumpUntil([this]()
+		{
+			PumpOrdinaryTick();
+		}, [&ToolCallClient]()
+		{
+			ToolCallClient.Receive();
+			return ToolCallClient.Received.Contains(TEXT("the modal closed"));
+		}));
+		TestTrue("ping is answered inside the nested modal loop", bPingAnsweredInsideModal);
+	});
+
+	It("streams progress heartbeats from a modal opened by a tool running inside a route handler", [this]()
+	{
+		if (!SocketSubsystem || !Server->IsRunning())
+		{
+			return;
+		}
+
+		TGuardValue<float> ProgressInterval(UE::ModelContextProtocol::ProgressIntervalSeconds, 0.05f);
+		const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(*Server, TEXT("modal-progress"));
+		Tool->bCompleteOnCancel = false;
+
+		FLoopbackHttpClient ToolCallClient;
+		const auto CountHeartbeats = [&ToolCallClient]()
+		{
+			int32 Count = 0;
+			for (int32 Index = ToolCallClient.Received.Find(TEXT("notifications/progress")); Index != INDEX_NONE; Index = ToolCallClient.Received.Find(TEXT("notifications/progress"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Index + 1))
+			{
+				++Count;
+			}
+			return Count;
+		};
+
+		// Each heartbeat writes to this tool call's connection while its handler is still on the stack.
+		bool bHeartbeatsStreamedInsideModal = false;
+		Tool->RunFunction = [this, &ToolCallClient, &CountHeartbeats, &bHeartbeatsStreamedInsideModal](const TSharedPtr<FJsonObject>&)
+		{
+			bHeartbeatsStreamedInsideModal = PumpUntil([this]()
+			{
+				PumpModalLoop();
+			}, [&ToolCallClient, &CountHeartbeats]()
+			{
+				ToolCallClient.Receive();
+				return CountHeartbeats() >= 4;
+			});
+			return MakeTextResult(TEXT("the modal closed"));
+		};
+
+		const FString Body = FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"%s\",\"arguments\":{},\"_meta\":{\"progressToken\":\"modal-progress\"}}}"), *Tool->Name);
+		if (!TestTrue("The tool-call client connected", ToolCallClient.Connect(*SocketSubsystem, TestPort))
+			|| !TestTrue("The tool-call request was sent", ToolCallClient.Send(TEXT("POST"), TestUrlPath, Session->ID, Body)))
+		{
+			return;
+		}
+
+		TestTrue("The tool call completes after its modal closes", PumpUntil([this]()
+		{
+			PumpOrdinaryTick();
+		}, [&ToolCallClient]()
+		{
+			ToolCallClient.Receive();
+			return ToolCallClient.Received.Contains(TEXT("the modal closed"));
+		}));
+		TestTrue("Progress heartbeats stream inside the modal loop", bHeartbeatsStreamedInsideModal);
+	});
+
+	It("survives a route handler on its port destroying the server, and still cancels the tool it was running", [this]()
+	{
+		if (!SocketSubsystem || !Server->IsRunning())
+		{
+			return;
+		}
+
+		const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(*Server, TEXT("modal-destroy"));
+		FLoopbackHttpClient ToolCallClient;
+		if (!StartToolCall(ToolCallClient, Session->ID))
+		{
+			return;
+		}
+
+		// The router for a shared port is the one MCP bound to, so TickDuringModalLoop runs this route too.
+		const TSharedPtr<IHttpRouter> SharedRouter = FHttpServerModule::Get().GetHttpRouter(TestPort);
+		if (!TestTrue("The shared router is available", SharedRouter.IsValid()))
+		{
+			return;
+		}
+
+		const FHttpRouteHandle DestroyRoute = SharedRouter->BindRoute(FHttpPath(TEXT("/destroy-mcp-server")), EHttpServerRequestVerbs::VERB_GET,
+			FHttpRequestHandler::CreateLambda([this](const FHttpServerRequest&, const FHttpResultCallback& OnComplete)
+			{
+				Server.Reset();
+				OnComplete(FHttpServerResponse::Ok());
+				return true;
+			}));
+		ON_SCOPE_EXIT
+		{
+			SharedRouter->UnbindRoute(DestroyRoute);
+		};
+
+		FLoopbackHttpClient DestroyClient;
+		if (!TestTrue("The destroying client connected", DestroyClient.Connect(*SocketSubsystem, TestPort))
+			|| !TestTrue("The destroying request was sent", DestroyClient.Send(TEXT("GET"), TEXT("/destroy-mcp-server"), FString(), FString())))
+		{
+			return;
+		}
+
+		// PumpUntil checks completion before each pump, so the destroyed server is never ticked again.
+		TestTrue("The route handler destroys the server inside the modal loop", PumpUntil([this]()
+		{
+			PumpModalLoop();
+		}, [this]()
+		{
+			return !Server.IsValid();
+		}));
+		TestTrue("Destroying the server inside the modal loop still cancels its in-flight tool", Tool->bCancelAsyncCalled);
+		TestTrue("The tool call's client is told it was cancelled", PumpUntil([]()
+		{
+			FHttpServerModule::Get().Tick(0.001f);
+		}, [&ToolCallClient]()
+		{
+			ToolCallClient.Receive();
+			return ToolCallClient.Received.Contains(TEXT("cancelled by the server"));
+		}));
 	});
 }
 

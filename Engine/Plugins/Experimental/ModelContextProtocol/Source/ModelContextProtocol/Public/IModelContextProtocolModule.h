@@ -64,6 +64,8 @@ public:
 	/**
 	 * @return	A multicast delegate which is executed on each MCP initialize request. Listeners add their own model instructions, which the server
 	 *			joins into the initialize result's `instructions` field. Clients receive the instructions once, at initialize.
+	 *			initialize is also served while an editor modal dialog is open, so listeners can run inside a modal loop: only gather text,
+	 *			and don't open dialogs or change editor state.
 	 */
 	virtual FOnGatherInstructions& OnGatherInstructions() = 0;
 

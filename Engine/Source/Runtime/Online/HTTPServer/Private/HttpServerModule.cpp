@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HttpServerModule.h"
+#include "CoreGlobals.h"
 #include "HttpListener.h"
 #include "Modules/ModuleManager.h"
 #include "Stats/Stats.h"
@@ -200,4 +201,21 @@ bool FHttpServerModule::Tick(float DeltaTime)
 		}
 	}
 	return true;
+}
+
+void FHttpServerModule::TickListener(uint32 Port, float DeltaTime)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpServerModule_TickListener);
+	check(IsInGameThread());
+	check(Singleton == this);
+
+	if (Impl->bHttpListenersEnabled)
+	{
+		// Hold a ref - a handler can rebind this port, which would free the listener mid-tick.
+		if (const TSharedPtr<FHttpListener>* Listener = Impl->Listeners.Find(Port))
+		{
+			TSharedPtr<FHttpListener> ListenerToTick = *Listener;
+			ListenerToTick->Tick(DeltaTime);
+		}
+	}
 }

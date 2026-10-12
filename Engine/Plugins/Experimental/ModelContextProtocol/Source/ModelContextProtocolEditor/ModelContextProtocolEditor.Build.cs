@@ -8,6 +8,12 @@ public class ModelContextProtocolEditor : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		// ModelContextProtocolModalDialogPump.cpp schedules an NSTimer on Mac, which needs the platform SDK headers.
+		if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			bRequiresPlatformSDK = true;
+		}
+
 		// Cross-module access to base ModelContextProtocol private headers so editor-only
 		// code (e.g. the ToolHashMapping commandlet) can include them without promoting
 		// them to the public API surface.

@@ -63,6 +63,16 @@ public:
 	 bool Tick(float DeltaTime) override;
 
 	 /**
+	  * Ticks only the listener on Port, for use while the core ticker is stalled (e.g. a modal loop).
+	  * Every handler on this port's router may run, including other modules'; the caller must ensure that is safe.
+	  * Game thread only. Runs in addition to the module tick.
+	  *
+	  * @param Port       The listener's bound port
+	  * @param DeltaTime  The time in seconds since the last tick
+	  */
+	 HTTPSERVER_API void TickListener(uint32 Port, float DeltaTime);
+
+	 /**
 	  * Starts all listeners
 	  */
 	 HTTPSERVER_API void StartAllListeners();

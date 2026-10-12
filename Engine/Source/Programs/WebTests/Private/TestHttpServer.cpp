@@ -2,6 +2,8 @@
 
 #if UE_HTTP_SUPPORT_LOCAL_SERVER
 
+#include "CoreGlobals.h"
+#include "HAL/PlatformProcess.h"
 #include "HttpConstants.h"
 #include "HttpPath.h"
 #include "HttpRouteHandle.h"
@@ -1629,6 +1631,213 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server unwinds when a decl
 	{
 		HttpServerModule->Tick(TickFrequency);
 	}
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server TickListener serves only the selected port", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	const uint32 OtherPort = LocalHttpServerPort + 1;
+	TSharedPtr<bool> bOtherHandlerRan = MakeShared<bool>(false);
+
+	// Bound before the listeners start so both ports accept from the first tick.
+	TSharedPtr<IHttpRouter> OtherRouter = HttpServerModule->GetHttpRouter(OtherPort);
+	REQUIRE(OtherRouter.IsValid());
+	FHttpRouteHandle OtherRoute = OtherRouter->BindRoute(FHttpPath(TEXT("/other")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([bOtherHandlerRan](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+	{
+		*bOtherHandlerRan = true;
+		OnComplete(FHttpServerResponse::Create(FString(TEXT("other")), TEXT("text/plain")));
+		return true;
+	}));
+	REQUIRE(OtherRoute.IsValid());
+	ON_SCOPE_EXIT
+	{
+		OtherRouter->UnbindRoute(OtherRoute);
+	};
+
+	StartServerWithHandler(FHttpPath(TEXT("/selected")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+	{
+		CHECK(IsInGameThread());
+		OnComplete(FHttpServerResponse::Create(FString(TEXT("selected")), TEXT("text/plain")));
+		return true;
+	}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+
+	FSocket* SelectedClient = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(SelectedClient != nullptr);
+	ON_SCOPE_EXIT
+	{
+		if (SelectedClient != nullptr)
+		{
+			SocketSubsystem->DestroySocket(SelectedClient);
+		}
+	};
+
+	FSocket* OtherClient = ConnectClient(SocketSubsystem, OtherPort);
+	REQUIRE(OtherClient != nullptr);
+	ON_SCOPE_EXIT
+	{
+		if (OtherClient != nullptr)
+		{
+			SocketSubsystem->DestroySocket(OtherClient);
+		}
+	};
+
+	SendRequest(SelectedClient, TEXT("GET /selected HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	SendRequest(OtherClient, TEXT("GET /other HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+
+	// A port with no listener is a no-op.
+	HttpServerModule->TickListener(OtherPort + 1, TickFrequency);
+
+	FString SelectedOutput;
+	FString OtherOutput;
+	for (int32 Index = 0; Index < 600 && !SelectedOutput.Contains(TEXT("selected")); ++Index)
+	{
+		HttpServerModule->TickListener(LocalHttpServerPort, TickFrequency);
+		SelectedOutput += ReadAvailable(SelectedClient, 0.01f);
+	}
+	CHECK(SelectedOutput.Contains(TEXT("selected")));
+
+	// Keep ticking only the selected port long enough that the other request would have been served by a module tick.
+	for (int32 Index = 0; Index < 60; ++Index)
+	{
+		HttpServerModule->TickListener(LocalHttpServerPort, TickFrequency);
+		OtherOutput += ReadAvailable(OtherClient, 0.01f);
+	}
+	CHECK(!*bOtherHandlerRan);
+	CHECK(OtherOutput.IsEmpty());
+
+	// The ordinary module tick still serves the port TickListener skipped.
+	TickUntil(HttpServerModule, TickFrequency, 600, [&OtherOutput, OtherClient]()
+	{
+		OtherOutput += ReadAvailable(OtherClient, 0.01f);
+		return OtherOutput.Contains(TEXT("other"));
+	});
+	CHECK(*bOtherHandlerRan);
+	CHECK(OtherOutput.Contains(TEXT("other")));
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server TickListener nested in a handler serves its own port only", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	const uint32 OtherPort = LocalHttpServerPort + 1;
+	TSharedPtr<bool> bSecondHandlerRan = MakeShared<bool>(false);
+	TSharedPtr<bool> bSecondHandlerRanDuringPump = MakeShared<bool>(false);
+	TSharedPtr<bool> bOtherHandlerRan = MakeShared<bool>(false);
+	TSharedPtr<bool> bOtherHandlerRanDuringPump = MakeShared<bool>(false);
+
+	TSharedPtr<IHttpRouter> OtherRouter = HttpServerModule->GetHttpRouter(OtherPort);
+	REQUIRE(OtherRouter.IsValid());
+	FHttpRouteHandle OtherRoute = OtherRouter->BindRoute(FHttpPath(TEXT("/other")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([bOtherHandlerRan](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+	{
+		*bOtherHandlerRan = true;
+		OnComplete(FHttpServerResponse::Create(FString(TEXT("other")), TEXT("text/plain")));
+		return true;
+	}));
+	REQUIRE(OtherRoute.IsValid());
+	ON_SCOPE_EXIT
+	{
+		OtherRouter->UnbindRoute(OtherRoute);
+	};
+
+	FHttpServerModule* ModuleCapture = HttpServerModule;
+	const uint32 SelectedPort = LocalHttpServerPort;
+	const float NestedTickFrequency = TickFrequency;
+
+	// Stands in for a handler that opens a blocking UI loop and keeps only its own port serviced.
+	StartServerWithHandler(FHttpPath(TEXT("/pumping")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([ModuleCapture, SelectedPort, NestedTickFrequency, bSecondHandlerRan, bSecondHandlerRanDuringPump, bOtherHandlerRan, bOtherHandlerRanDuringPump](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+	{
+		// Cleared here so a second connection served BEFORE this handler ran cannot satisfy the assertion below.
+		*bSecondHandlerRan = false;
+
+		for (int32 Index = 0; Index < 120 && !*bSecondHandlerRan; ++Index)
+		{
+			ModuleCapture->TickListener(SelectedPort, NestedTickFrequency);
+			FPlatformProcess::Sleep(NestedTickFrequency);
+		}
+
+		*bSecondHandlerRanDuringPump = *bSecondHandlerRan;
+		*bOtherHandlerRanDuringPump = *bOtherHandlerRan;
+
+		OnComplete(FHttpServerResponse::Create(FString(TEXT("pumped")), TEXT("text/plain")));
+		return true;
+	}));
+
+	FHttpRouteHandle SecondRoute = HttpRouter->BindRoute(FHttpPath(TEXT("/served")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([bSecondHandlerRan](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+	{
+		*bSecondHandlerRan = true;
+		OnComplete(FHttpServerResponse::Create(FString(TEXT("served")), TEXT("text/plain")));
+		return true;
+	}));
+	REQUIRE(SecondRoute.IsValid());
+	ON_SCOPE_EXIT
+	{
+		if (SecondRoute.IsValid())
+		{
+			HttpRouter->UnbindRoute(SecondRoute);
+		}
+	};
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+
+	FSocket* PumpingClient = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(PumpingClient != nullptr);
+	ON_SCOPE_EXIT
+	{
+		if (PumpingClient != nullptr)
+		{
+			SocketSubsystem->DestroySocket(PumpingClient);
+		}
+	};
+
+	FSocket* SecondClient = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(SecondClient != nullptr);
+	ON_SCOPE_EXIT
+	{
+		if (SecondClient != nullptr)
+		{
+			SocketSubsystem->DestroySocket(SecondClient);
+		}
+	};
+
+	FSocket* OtherClient = ConnectClient(SocketSubsystem, OtherPort);
+	REQUIRE(OtherClient != nullptr);
+	ON_SCOPE_EXIT
+	{
+		if (OtherClient != nullptr)
+		{
+			SocketSubsystem->DestroySocket(OtherClient);
+		}
+	};
+
+	// All requests are on the wire before the first tick so the nested pump has both to choose from.
+	SendRequest(PumpingClient, TEXT("GET /pumping HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	SendRequest(SecondClient, TEXT("GET /served HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	SendRequest(OtherClient, TEXT("GET /other HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+
+	// The outer tick is selective too, so the other port is never ticked until the module tick below.
+	FString PumpingOutput;
+	for (int32 Index = 0; Index < 600 && !PumpingOutput.Contains(TEXT("pumped")); ++Index)
+	{
+		HttpServerModule->TickListener(LocalHttpServerPort, TickFrequency);
+		PumpingOutput += ReadAvailable(PumpingClient, 0.01f);
+	}
+	REQUIRE(PumpingOutput.Contains(TEXT("pumped")));
+
+	CHECK(*bSecondHandlerRanDuringPump);
+	CHECK(!*bOtherHandlerRanDuringPump);
+
+	FString OtherOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&OtherOutput, OtherClient]()
+	{
+		OtherOutput += ReadAvailable(OtherClient, 0.01f);
+		return OtherOutput.Contains(TEXT("other"));
+	});
+	CHECK(OtherOutput.Contains(TEXT("other")));
 }
 
 #endif // UE_HTTP_SUPPORT_LOCAL_SERVER

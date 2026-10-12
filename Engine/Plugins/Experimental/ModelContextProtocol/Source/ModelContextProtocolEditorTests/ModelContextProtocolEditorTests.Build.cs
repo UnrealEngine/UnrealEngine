@@ -8,6 +8,12 @@ public class ModelContextProtocolEditorTests : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		// ModelContextProtocolModalDialogPumpTests.cpp includes Mac/CocoaThread.h on Mac (for MainThreadCall and ProcessGameThreadEvents), which pulls in Cocoa.
+		if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			bRequiresPlatformSDK = true;
+		}
+
 		// Include paths for shared test utilities and mocks from ModelContextProtocolTests
 		PrivateIncludePaths.Add(System.IO.Path.Combine(PluginDirectory, "Source", "ModelContextProtocolTests", "Private"));
 
