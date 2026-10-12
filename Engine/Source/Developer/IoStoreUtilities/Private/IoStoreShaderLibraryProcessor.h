@@ -176,6 +176,16 @@ class FIoStoreShaderLibraryProcessor
 	// PackagesInChunk during shader assignment.
 	TMap<const FContainerTargetSpec*, TSet<FName>> AdditionalAssignmentPackages;
 
+	// Split IAD pair (e.g. pakchunk40iadshared -> pakchunk40) with IAD shader assignment allowed: the shadermaps the IAD
+	// container shares with a resident child of its base are assigned to the base so the children keep deduplicating
+	// against it, and the IAD container keeps the rest on demand. Keyed by the base.
+	struct FIADSplitPromotion
+	{
+		TSet<FName> IADPackages;
+		TSet<FShaderHash> ShaderMaps;
+	};
+	TMap<const FContainerTargetSpec*, FIADSplitPromotion> IADSplitPromotions;
+
 	// Debug information (used with CVar `r.ShaderCodeLibrary.PakChunkOverride.DumpDebugInfo`)
 	enum EChunkAssignmentType
 	{
@@ -216,6 +226,10 @@ private:
 	// Qualifies: IAD containers when IAD assignment is disabled, or non-numeric pakchunks with no
 	// cook-emitted shader library. Skips FormatTargetContainer overrides.
 	void BuildShaderAssignmentRedirects(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets);
+
+	// Fills IADSplitPromotions for every hinted IAD container whose base resolves, and makes the IAD container a dedup
+	// child of its base. Needs chunk dependencies and the preloaded asset associations.
+	void BuildIADSplitPromotions(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets);
 
 	// Builds the chunk dependency information for the specified container target.
 	void BuildContainerTargetChunkDependencies(const FContainerTargetSpec* ContainerTarget);

@@ -1160,25 +1160,45 @@ public:
 
 				auto FindChunkIdTreeDepthForTargetFile = [&InContainerTargetToChunkDependencies, &ChunkIdToTreeDepthMap](const FContainerTargetFile& TargetFile) -> int32
 					{
-						if (const FContainerChunkDependency* ContainerChunkDependency = InContainerTargetToChunkDependencies.Find(TargetFile.ContainerTarget))
-						{
-							if (const int32* TreeDepth = ChunkIdToTreeDepthMap.Find(ContainerChunkDependency->ChunkId))
-							{
-								return *TreeDepth;
-							}
-						}
-
 						// TargetFiles that are not in a container (should be impossible, but not important to this algorithm)
 						// or that are in a container which is not part of the AssetManager's chunk dependency tree (could be possible, depending on the project's config data)
 						// can be processed in any order since they don't have parents. We arbitrarily process them first by setting their level to INDEX_NONE.
-						return INDEX_NONE;
+						int32 TreeDepth = INDEX_NONE;
+						if (const FContainerChunkDependency* ContainerChunkDependency = InContainerTargetToChunkDependencies.Find(TargetFile.ContainerTarget))
+						{
+							if (const int32* OwnTreeDepth = ChunkIdToTreeDepthMap.Find(ContainerChunkDependency->ChunkId))
+							{
+								TreeDepth = *OwnTreeDepth;
+							}
+							// A container sorts below every chunk it dedups against. For tree members that is its own depth; for an IAD container it also
+							// places it below the base BuildIADSplitPromotions added, whether the base shares its chunk id or sits deeper in the tree.
+							for (int32 ChunkDependencyId : ContainerChunkDependency->ChunkDependencies)
+							{
+								if (const int32* ParentTreeDepth = ChunkIdToTreeDepthMap.Find(ChunkDependencyId))
+								{
+									TreeDepth = FMath::Max(TreeDepth, *ParentTreeDepth + 1);
+								}
+							}
+						}
+						return TreeDepth;
 					};
 
-				// Use StableSort to prevent indeterminism during staging.
-				CachedTargetFiles.StableSort([&FindChunkIdTreeDepthForTargetFile](FContainerTargetFile& Lhs, FContainerTargetFile& Rhs) -> bool {
+				auto IsExternalTargetFile = [&InContainerTargetToChunkDependencies](const FContainerTargetFile& TargetFile) -> bool
+					{
+						const FContainerChunkDependency* ContainerChunkDependency = InContainerTargetToChunkDependencies.Find(TargetFile.ContainerTarget);
+						return ContainerChunkDependency && ContainerChunkDependency->bIsExternalContainer;
+					};
+
+				// Use StableSort to prevent indeterminism during staging. At equal depth a resident container assigns before an
+				// external one sharing its chunk id (pakchunk40 before pakchunk40iadshared), since the external one dedups against it.
+				CachedTargetFiles.StableSort([&FindChunkIdTreeDepthForTargetFile, &IsExternalTargetFile](FContainerTargetFile& Lhs, FContainerTargetFile& Rhs) -> bool {
 					const int32 LhsTreeDepth = FindChunkIdTreeDepthForTargetFile(Lhs);
 					const int32 RhsTreeDepth = FindChunkIdTreeDepthForTargetFile(Rhs);
-					return LhsTreeDepth < RhsTreeDepth;
+					if (LhsTreeDepth != RhsTreeDepth)
+					{
+						return LhsTreeDepth < RhsTreeDepth;
+					}
+					return !IsExternalTargetFile(Lhs) && IsExternalTargetFile(Rhs);
 				});
 
 				UE_LOGF(LogIoStore, Verbose, "SortByChunkDependency: Target files *after* sorting:%ls", *PrintCachedTargetFiles());
@@ -1411,33 +1431,42 @@ static FContainerTargetSpec* FindIADShaderRedirectDestination(TConstArrayView<TU
 	return FindAlwaysInstalledContainer(ContainerTargets);
 }
 
-// Resolves the per-container FContainerTargetSpec::IADShaderRedirectContainer set by the chunk assigner, e.g. so a
-// split pakchunk40iadshared keeps its shaders in the resident pakchunk40 instead of the global redirect container.
-// Returns DefaultDestination when no hint is set, or when the hint doesn't resolve to a non-external container.
-static FContainerTargetSpec* FindIADShaderRedirectDestinationForContainer(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets,
-	const FContainerTargetSpec& IADContainer, FContainerTargetSpec* DefaultDestination)
+// Resolves the per-container FContainerTargetSpec::IADShaderRedirectContainer set by the chunk assigner to the resident base
+// of a split IAD container, e.g. pakchunk40 for pakchunk40iadshared. Returns nullptr when no hint is set or it doesn't resolve to a non-external container.
+static FContainerTargetSpec* FindIADShaderRedirectBase(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets, const FContainerTargetSpec& IADContainer)
 {
 	const FString& HintName = IADContainer.IADShaderRedirectContainer;
 	if (HintName.IsEmpty())
 	{
-		return DefaultDestination;
+		return nullptr;
 	}
 
 	for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
 	{
 		if (DoesContainerNameMatchSpec(ContainerTarget->Name.ToString(), HintName))
 		{
-			if (IsExternalContainer(*ContainerTarget))
-			{
-				break;
-			}
-			return ContainerTarget.Get();
+			return IsExternalContainer(*ContainerTarget) ? nullptr : ContainerTarget.Get();
 		}
+	}
+	return nullptr;
+}
+
+// Redirect destination for an IAD container: its hinted base, else DefaultDestination (the global redirect container).
+static FContainerTargetSpec* FindIADShaderRedirectDestinationForContainer(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets,
+	const FContainerTargetSpec& IADContainer, FContainerTargetSpec* DefaultDestination)
+{
+	if (IADContainer.IADShaderRedirectContainer.IsEmpty())
+	{
+		return DefaultDestination;
+	}
+	if (FContainerTargetSpec* Base = FindIADShaderRedirectBase(ContainerTargets, IADContainer))
+	{
+		return Base;
 	}
 
 	UE_LOGF(LogIoStore, Error,
 		"IAD shader redirect container '%ls' for '%ls' does not match any non-external container; falling back to '%ls'.",
-		*HintName, *IADContainer.Name.ToString(), DefaultDestination ? *DefaultDestination->Name.ToString() : TEXT("<none>"));
+		*IADContainer.IADShaderRedirectContainer, *IADContainer.Name.ToString(), DefaultDestination ? *DefaultDestination->Name.ToString() : TEXT("<none>"));
 	return DefaultDestination;
 }
 
@@ -2029,6 +2058,14 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 			}
 		}
 
+		// Split IAD pairs: the base takes the shadermaps its resident children share with the IAD container.
+		BuildIADSplitPromotions(ContainerTargets);
+		if (!IADSplitPromotions.IsEmpty())
+		{
+			// The IAD containers now depend on their bases, so re-sort to assign each base first.
+			TargetFileIterator.SortByChunkDependency(ContainerTargetToChunkDependencies);
+		}
+
 		// Now assign shader archives to their final target files
 		{
 			IOSTORE_CPU_SCOPE(AssignShaderArchives);
@@ -2490,6 +2527,77 @@ void FIoStoreShaderLibraryProcessor::BuildShaderAssignmentRedirects(TConstArrayV
 	}
 }
 
+void FIoStoreShaderLibraryProcessor::BuildIADSplitPromotions(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets)
+{
+	IADSplitPromotions.Empty();
+	if (!IsIADShaderAssignmentAllowed())
+	{
+		return;
+	}
+
+	for (const TUniquePtr<FContainerTargetSpec>& IADContainer : ContainerTargets)
+	{
+		if (!IsIADContainer(*IADContainer) || IADContainer->IADShaderRedirectContainer.IsEmpty() || ContainersRedirectedFromAssignment.Contains(IADContainer.Get()))
+		{
+			continue;
+		}
+
+		FContainerTargetSpec* Base = FindIADShaderRedirectBase(ContainerTargets, *IADContainer);
+		const FContainerChunkDependency* BaseDependency = Base ? ContainerTargetToChunkDependencies.Find(Base) : nullptr;
+		FContainerChunkDependency* IADDependency = ContainerTargetToChunkDependencies.Find(IADContainer.Get());
+		if (!BaseDependency || BaseDependency->ChunkId == INDEX_NONE || !IADDependency)
+		{
+			UE_LOGF(LogIoStore, Warning, "IAD split: no resident base '%ls' with a chunk id for '%ls'; all of its shadermaps stay on demand and children of the base cannot deduplicate against them.",
+				*IADContainer->IADShaderRedirectContainer, *IADContainer->Name.ToString());
+			continue;
+		}
+
+		FIADSplitPromotion& Promotion = IADSplitPromotions.FindOrAdd(Base);
+		TSet<FShaderHash> IADShaderMaps;
+		for (const FCookedPackage* CookedPackage : IADContainer->Packages)
+		{
+			Promotion.IADPackages.Add(CookedPackage->PackageName);
+			if (const FShaderMapAssetAssociations::FAssociatedAssetData* AssetData = ShaderMapAssetAssociations.FindAsset(CookedPackage->PackageName))
+			{
+				IADShaderMaps.Append(AssetData->ShaderMaps);
+			}
+		}
+
+		// A resident container that lists the base among its parents dedups against it, so anything it shares with the IAD container must live in the base
+		TSet<FShaderHash> SharedShaderMaps;
+		int32 NumChildren = 0;
+		for (const TUniquePtr<FContainerTargetSpec>& Child : ContainerTargets)
+		{
+			const FContainerChunkDependency* ChildDependency = (Child.Get() != Base && Child.Get() != IADContainer.Get()) ? ContainerTargetToChunkDependencies.Find(Child.Get()) : nullptr;
+			if (!ChildDependency || ChildDependency->bIsExternalContainer || !ChildDependency->ChunkDependencies.Contains(BaseDependency->ChunkId))
+			{
+				continue;
+			}
+			++NumChildren;
+			for (const FCookedPackage* CookedPackage : Child->Packages)
+			{
+				if (const FShaderMapAssetAssociations::FAssociatedAssetData* AssetData = ShaderMapAssetAssociations.FindAsset(CookedPackage->PackageName))
+				{
+					for (const FShaderHash& ShaderMapHash : AssetData->ShaderMaps)
+					{
+						if (IADShaderMaps.Contains(ShaderMapHash))
+						{
+							SharedShaderMaps.Add(ShaderMapHash);
+						}
+					}
+				}
+			}
+		}
+
+		// The IAD container drops whatever the base and its ancestors hold: it requires the base installed, so they are all parents for dedup
+		IADDependency->ChunkDependencies.Add(BaseDependency->ChunkId);
+		IADDependency->ChunkDependencies.Append(BaseDependency->ChunkDependencies);
+		Promotion.ShaderMaps.Append(SharedShaderMaps);
+		UE_LOGF(LogIoStore, Display, "IAD split: '%ls' shares %d of %d shadermaps with %d resident children of '%ls'; those are assigned to the base and the rest stay on demand.",
+			*IADContainer->Name.ToString(), SharedShaderMaps.Num(), IADShaderMaps.Num(), NumChildren, *Base->Name.ToString());
+	}
+}
+
 void FIoStoreShaderLibraryProcessor::BuildContainerTargetChunkDependencies(const FContainerTargetSpec* ContainerTarget)
 {
 	if (UChunkDependencyInfo* DependencyInfo = GetMutableDefault<UChunkDependencyInfo>())
@@ -2796,6 +2904,22 @@ bool FIoStoreShaderLibraryProcessor::AssignShaderArchives(const FContainerTarget
 		PackagesInChunk.Append(*RedirectedPackages);
 	}
 
+	// Split IAD pair: the base also filters the IAD container's packages but keeps only its own and the promoted shadermaps (see below).
+	// Own is everything in PackagesInChunk at this point, including packages redirected here.
+	const FIADSplitPromotion* SplitPromotion = IADSplitPromotions.Find(ContainerTarget);
+	TSet<FShaderHash> OwnShaderMaps;
+	if (SplitPromotion)
+	{
+		for (FName PackageName : PackagesInChunk)
+		{
+			if (const FShaderMapAssetAssociations::FAssociatedAssetData* AssetData = ShaderMapAssetAssociations.FindAsset(PackageName))
+			{
+				OwnShaderMaps.Append(AssetData->ShaderMaps);
+			}
+		}
+		PackagesInChunk.Append(SplitPromotion->IADPackages);
+	}
+
 	// Gather all chunk dependencies to deduplicate redundant shadermap entries
 	FContainerChunkDependency* ContainerChunkDependency = ContainerTargetToChunkDependencies.Find(ContainerTarget);
 
@@ -2856,6 +2980,17 @@ bool FIoStoreShaderLibraryProcessor::AssignShaderArchives(const FContainerTarget
 				ensureMsgf(ContainerChunkDependency != nullptr, TEXT("Failed to find container chunk dependency information for container target '%s'"), *ContainerTarget->Name.ToString())
 					? ExcludeShaderMap
 					: FShaderMapAssetAssociations::FShaderMapFilterFunction(nullptr);
+			if (SplitPromotion)
+			{
+				ShaderMapFilterFunction = [ParentFilter = MoveTemp(ShaderMapFilterFunction), OwnShaderMaps = MoveTemp(OwnShaderMaps), SplitPromotion](const FShaderHash& ShaderMapHash) -> bool
+					{
+						if (ParentFilter && ParentFilter(ShaderMapHash))
+						{
+							return true;
+						}
+						return !OwnShaderMaps.Contains(ShaderMapHash) && !SplitPromotion->ShaderMaps.Contains(ShaderMapHash);
+					};
+			}
 			NewChunkShaderArchive = MonolithicShaderArchive->CreateNamedChunk(LibraryNameInfo.ChunkName, PackagesInChunk, ShaderMapFilterFunction);
 		}
 		check(NewChunkShaderArchive);
