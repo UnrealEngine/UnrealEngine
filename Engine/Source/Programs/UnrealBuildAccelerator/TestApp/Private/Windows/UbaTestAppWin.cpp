@@ -2,6 +2,7 @@
 
 #define WINDOWS_LEAN_AND_MEAN
 #include <Windows.h>
+#include <winternl.h>
 #include <io.h>
 #include <stdio.h>
 #include <wchar.h> 
@@ -934,6 +935,44 @@ int wmain(int argc, wchar_t* argv[])
 					return exitCode;
 				char output[6];
 				return ReadTestFile(output, sizeof(output), L"suspended-child.out") == sizeof(output) && memcmp(output, "output", sizeof(output)) == 0 ? 0 : 93;
+			}
+			if (wcscmp(str, L"query-std-name") == 0)
+			{
+				using NtQueryObjectFunc = LONG NTAPI(HANDLE, int, void*, ULONG, ULONG*);
+				auto ntQueryObject = (NtQueryObjectFunc*)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryObject");
+				if (!ntQueryObject)
+					return GetLastError();
+				for (DWORD stream : { STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE })
+				{
+					alignas(8) unsigned char buffer[1024];
+					ULONG returnLength = 0;
+					if (ntQueryObject(GetStdHandle(stream), 1, buffer, sizeof(buffer), &returnLength) < 0) // ObjectNameInformation
+						return 96;
+					if (ntQueryObject(GetStdHandle(stream), 1, buffer, sizeof(buffer), nullptr) < 0)
+						return 97;
+					ULONG requiredLength = 0;
+					if (ntQueryObject(GetStdHandle(stream), 1, buffer, 0, &requiredLength) >= 0 || requiredLength < sizeof(UNICODE_STRING))
+						return 98;
+				}
+				return 0;
+			}
+			if (wcscmp(str, L"detached-child-query-std-name") == 0)
+			{
+				// A detoured child started without std handles gets UBA's fake std handles
+				STARTUPINFOW si = { sizeof(si) };
+				si.dwFlags = STARTF_USESTDHANDLES;
+				wchar_t childArg[2048];
+				swprintf_s(childArg, L"\"%s\" -stdout=query-std-name", argv[0]);
+				PROCESS_INFORMATION pi;
+				if (!CreateProcessW(nullptr, childArg, nullptr, nullptr, TRUE, DETACHED_PROCESS, nullptr, nullptr, &si, &pi))
+					return GetLastError();
+				CloseHandle(pi.hThread);
+				if (WaitForSingleObject(pi.hProcess, INFINITE) != WAIT_OBJECT_0)
+					return GetLastError();
+				DWORD exitCode;
+				GetExitCodeProcess(pi.hProcess, &exitCode);
+				CloseHandle(pi.hProcess);
+				return exitCode;
 			}
 			bool defaultChild = wcsncmp(str, L"default-child-", 14) == 0;
 			if (defaultChild || wcsncmp(str, L"inherit-", 8) == 0)

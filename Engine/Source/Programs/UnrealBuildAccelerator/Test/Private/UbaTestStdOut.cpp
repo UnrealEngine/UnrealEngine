@@ -304,6 +304,16 @@ namespace uba
 		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=inherit-no-console"), nullptr, 0);
 	}
 
+	UBA_TEST(StdOut, QueryStdHandleName)
+	{
+		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=query-std-name"), nullptr, 0);
+	}
+
+	UBA_TEST(StdOut, DetachedChildQueryStdHandleName)
+	{
+		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=detached-child-query-std-name"), nullptr, 0);
+	}
+
 	UBA_TEST(StdOut, ExitWithInheritedWriter)
 	{
 		ExpectedStdOutLine expected[] = { { TC("out-tail"), LogEntryType_Info } };

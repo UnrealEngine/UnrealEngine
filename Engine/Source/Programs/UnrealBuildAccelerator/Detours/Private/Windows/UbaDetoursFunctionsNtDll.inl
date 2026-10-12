@@ -2915,7 +2915,19 @@ NTSTATUS Detoured_NtQueryObject(HANDLE Handle, OBJECT_INFORMATION_CLASS ObjectIn
 			if (ObjectInformationClass == 1) // ObjectNameInformation
 			{
 				auto fo = dh.fileObject;
-				UBA_ASSERT(fo);
+				if (!fo) // Non-file handles, e.g. the fake std handles of a detached process, report an unnamed object
+				{
+					if (ReturnLength)
+						*ReturnLength = sizeof(UNICODE_STRING);
+					if (ObjectInformationLength < sizeof(UNICODE_STRING))
+					{
+						DEBUG_LOG_DETOURED(L"NtQueryObject", L"(ObjectNameInformation) %s -> STATUS_INFO_LENGTH_MISMATCH", HandleToName(Handle));
+						return STATUS_INFO_LENGTH_MISMATCH;
+					}
+					*(PUNICODE_STRING)ObjectInformation = {};
+					DEBUG_LOG_DETOURED(L"NtQueryObject", L"(ObjectNameInformation) %s -> Success (unnamed)", HandleToName(Handle));
+					return STATUS_SUCCESS;
+				}
 				auto& fi = *fo->fileInfo;
 				UBA_ASSERT(fi.originalName);
 				const wchar_t* fileName = fi.originalName;
@@ -2941,6 +2953,8 @@ NTSTATUS Detoured_NtQueryObject(HANDLE Handle, OBJECT_INFORMATION_CLASS ObjectIn
 
 				u64 bufferSize = (buffer.count+1)*sizeof(tchar);
 				u64 totalSize = sizeof(UNICODE_STRING) + bufferSize;
+				if (ReturnLength)
+					*ReturnLength = (ULONG)totalSize;
 
 				if (ObjectInformationLength < totalSize)
 				{
@@ -2952,7 +2966,6 @@ NTSTATUS Detoured_NtQueryObject(HANDLE Handle, OBJECT_INFORMATION_CLASS ObjectIn
 				ustr.MaximumLength = u16(bufferSize);
 				ustr.Buffer = (wchar_t*)((&ustr) + 1);
 				memcpy(ustr.Buffer, buffer.data, bufferSize);
-				*ReturnLength = (ULONG)totalSize;
 
 				DEBUG_LOG_DETOURED(L"NtQueryObject", L"(ObjectNameInformation) %llu -> Success (%s)", uintptr_t(Handle), buffer.data);
 				return STATUS_SUCCESS;
