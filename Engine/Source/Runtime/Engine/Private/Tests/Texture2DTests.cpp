@@ -240,15 +240,12 @@ bool FTexture2DMissingPreEditChange::RunTest(const FString& Parameters)
 					TestTexture->PostEditChange();
 				}
 				
-				// Overwrite source again without calling PreEditChange, this should log some errors
+				// Modify a property that is part of the DDC key without calling PreEditChange, this should log some errors.
+				// We deliberately avoid rewriting the source here: the async build may still be reading it, so overwriting
+				// the source data would race with the build instead of exercising the missing PreEditChange detection.
 				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(FTexture2DAsyncCompileCancelation::OverwriteWriteSource);
-					TestTexture->Source.Init(TextureSize, TextureSize, 1, 1, TSF_BGRA8);
-					int32* Data = (int32*)TestTexture->Source.LockMip(0);
-
-					ParallelFor(TextureSize * TextureSize, [&](int32 Index) { Data[Index] = FMath::Rand(); });
-
-					TestTexture->Source.UnlockMip(0);
+					TRACE_CPUPROFILER_EVENT_SCOPE(FTexture2DMissingPreEditChange::ModifyProperty);
+					TestTexture->AdjustBrightness = 0.5f;
 				}
 
 				FAssetCompilingManager::Get().FinishCompilationForObjects({ TestTexture });
