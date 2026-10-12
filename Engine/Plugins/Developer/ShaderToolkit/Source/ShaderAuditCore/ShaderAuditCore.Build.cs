@@ -27,6 +27,7 @@ public class ShaderAuditCore : ModuleRules
 				"ToolWidgets",
 				"TreeMap",
 				"xxhash",
+				"Zen",
 			}
 		);
 	}
