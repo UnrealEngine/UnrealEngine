@@ -155,8 +155,8 @@ namespace UnrealBuildBase
 			internal Dictionary<string, Directory>? SubDirectories;
 			internal bool IsScanned;
 		}
-		static Directory Root = new();
-		static ReaderWriterLockSlim RootLock = new();
+		static readonly Directory Root = new();
+		static readonly ReaderWriterLockSlim RootLock = new();
 
 		static Directory? FindDirectory(DirectoryReference dirRef, bool createIfNotFound)
 		{

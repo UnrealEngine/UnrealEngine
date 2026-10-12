@@ -57,10 +57,10 @@ namespace UnrealBuildBase
 
 		class Hook : CsProjBuildHook
 		{
-			private ILogger Logger;
-			private ConcurrentDictionary<string, DateTime> WriteTimes = [];
-			private ConcurrentDictionary<string, ulong> FileHashes = [];
-			private string BuildRecordDirectory;
+			private readonly ILogger Logger;
+			private readonly ConcurrentDictionary<string, DateTime> WriteTimes = [];
+			private readonly ConcurrentDictionary<string, ulong> FileHashes = [];
+			private readonly string BuildRecordDirectory;
 			private Dictionary<FileReference, CsProjBuildRecordEntry> ValidBuildRecords = [];
 			private Dictionary<FileReference, CsProjBuildRecordEntry> ReusableBuildRecords = [];
 			private Dictionary<FileReference, CsProjBuildRecordEntry> InvalidBuildRecords = [];

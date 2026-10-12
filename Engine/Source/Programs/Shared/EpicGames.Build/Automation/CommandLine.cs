@@ -96,7 +96,7 @@ namespace UnrealBuildBase
 			return GlobalParameterValues.Contains(Parameter);
 		}
 
-		Dictionary<string, object?> UncheckedParameters = new(StringComparer.InvariantCultureIgnoreCase);
+		readonly Dictionary<string, object?> UncheckedParameters = new(StringComparer.InvariantCultureIgnoreCase);
 		public void SetUnchecked(string Name, object? Value = null)
 		{
 			UncheckedParameters[Name] = Value;

@@ -18,7 +18,7 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Object used for synchronizing access to static fields
 		/// </summary>
-		static protected Lock LockObject = new();
+		protected static readonly Lock LockObject = new();
 
 		/// <summary>
 		/// The native project base directories

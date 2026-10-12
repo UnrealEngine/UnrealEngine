@@ -9,7 +9,6 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
-using OpenTelemetry.Trace;
 using UnrealBuildBase;
 
 namespace EpicGames.Core
@@ -534,7 +533,7 @@ namespace EpicGames.Core
 			}
 
 			// look for a range for this hinted type of SDK
-			versionInfo = versionInfo ?? GetSDKVersionForHint(GetValidVersions(), sdkType);
+			versionInfo ??= GetSDKVersionForHint(GetValidVersions(), sdkType);
 
 			// if we couldn't find the Info, we can't do anything, so fail
 			if (versionInfo == null)
@@ -573,7 +572,7 @@ namespace EpicGames.Core
 			}
 
 			// look for a range for this hinted type of SDK
-			versionInfo = versionInfo ?? GetSDKVersionForHint(GetValidSoftwareVersions(), deviceType);
+			versionInfo ??= GetSDKVersionForHint(GetValidSoftwareVersions(), deviceType);
 
 			// if we couldn't find the Info, we can't do anything, so fail
 			if (versionInfo == null)
@@ -750,11 +749,11 @@ namespace EpicGames.Core
 
 		// this is the SDK version that was set before activating AutoSDK, since AutoSDK may remove ability to retrieve the Manual SDK version
 		protected Dictionary<string, string> CachedManualSDKVersions = [];
-		private static Dictionary<string, UEBuildPlatformSDK> SDKRegistry = [];
+		private static readonly Dictionary<string, UEBuildPlatformSDK> SDKRegistry = [];
 
 		// this map holds on to some temporary SDK objects that are generally used once and don't want to stick around, but they could be used multiple times, 
 		// like in MicrosoftPlatofrmSDK.Version.cs, if one of the versions is needed, C# will go construct every version, needing the SDK multiple times
-		private static Dictionary<string, UEBuildPlatformSDK> TempSDKRegistry = [];
+		private static readonly Dictionary<string, UEBuildPlatformSDK> TempSDKRegistry = [];
 
 		private static SDKDescriptor? GetSDKVersionForHint(SDKCollection collection, string? hint)
 		{
@@ -779,8 +778,8 @@ namespace EpicGames.Core
 		}
 
 		// cached SDK info from the SDK.json file
-		private Dictionary<string, string> ConfigSDKVersions = new(StringComparer.OrdinalIgnoreCase);
-		private Dictionary<string, string[]> ConfigSDKVersionArrays = new(StringComparer.OrdinalIgnoreCase);
+		private readonly Dictionary<string, string> ConfigSDKVersions = new(StringComparer.OrdinalIgnoreCase);
+		private readonly Dictionary<string, string[]> ConfigSDKVersionArrays = new(StringComparer.OrdinalIgnoreCase);
 
 		private void LoadJsonFile(string platform)
 		{
@@ -1447,7 +1446,7 @@ namespace EpicGames.Core
 			}
 		}
 
-		private static string[] AutoSDKLevels =
+		private static readonly string[] AutoSDKLevels =
 		[
 			"NONE",
 			"BUILD",

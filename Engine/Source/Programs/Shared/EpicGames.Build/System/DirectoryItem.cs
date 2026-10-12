@@ -419,7 +419,7 @@ namespace UnrealBuildBase
 
 		Info? _info;
 		Lazy<(Dictionary<string, DirectoryItem>, Dictionary<string, FileItem>)> _cache;
-		static ConcurrentDictionary<DirectoryReference, DirectoryItem> LocationToItem = [];
+		static readonly ConcurrentDictionary<DirectoryReference, DirectoryItem> LocationToItem = [];
 
 		class SortByPathComparer : IComparer<DirectoryItem?>
 		{

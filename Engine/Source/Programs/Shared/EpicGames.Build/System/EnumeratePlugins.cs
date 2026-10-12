@@ -20,7 +20,7 @@ namespace UnrealBuildBase
 		/// Cache of all UBT plugins that have been built.  When generating projects, there is a good chance that a UBT project
 		/// might need to be rebuilt.
 		/// </summary>
-		static Dictionary<FileReference, FileReference> UbtPluginFileCache = [];
+		static readonly Dictionary<FileReference, FileReference> UbtPluginFileCache = [];
 
 		/// <summary>
 		/// Invalidate cached plugin data so that we can pickup new things

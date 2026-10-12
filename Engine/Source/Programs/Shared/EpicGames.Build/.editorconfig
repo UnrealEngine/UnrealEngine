@@ -9,29 +9,14 @@ dotnet_diagnostic.CA1051.severity = none
 # CA2211: Non-constant fields should not be visible
 dotnet_diagnostic.CA2211.severity = none
 
-# IDE0036: Order modifiers
-dotnet_diagnostic.IDE0036.severity = none
-
-# IDE0049: Use framework type
-dotnet_diagnostic.IDE0049.severity = none
-
 # IDE1006: Naming Styles
 dotnet_diagnostic.IDE1006.severity = none
-
-# IDE0044: Add readonly modifier
-dotnet_diagnostic.IDE0044.severity = none
 
 # CA2227: Collection properties should be read only
 dotnet_diagnostic.CA2227.severity = none
 
 # CA1052: Static holder types should be Static or NotInheritable
 dotnet_diagnostic.CA1052.severity = none
-
-# IDE0005: Using directive is unnecessary.
-dotnet_diagnostic.IDE0005.severity = none
-
-# IDE0054: Use compound assignment
-dotnet_diagnostic.IDE0054.severity = none
 
 # CA1707: Identifiers should not contain underscores
 dotnet_diagnostic.CA1707.severity = none
@@ -44,9 +29,3 @@ dotnet_diagnostic.CA1508.severity = none
 
 # IDE0060: Remove unused parameter
 dotnet_diagnostic.IDE0060.severity = none
-
-# CA1819: Properties should not return arrays
-dotnet_diagnostic.CA1819.severity = none
-
-# IDE0130: Namespace does not match folder structure
-dotnet_diagnostic.IDE0130.severity = none
