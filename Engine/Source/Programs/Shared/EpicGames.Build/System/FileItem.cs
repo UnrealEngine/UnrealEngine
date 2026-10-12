@@ -197,6 +197,7 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Resets all cached file info. Significantly reduces performance; do not use unless strictly necessary.
 		/// </summary>
+		[SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "The _SLOW suffix warns callers about the cost")]
 		public static void ResetAllCachedInfo_SLOW()
 		{
 			UniqueSourceFileMap.Values.AsParallel().ForAll(Item => Item.ResetCachedInfo());

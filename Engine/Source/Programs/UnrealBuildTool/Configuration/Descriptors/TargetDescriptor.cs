@@ -575,7 +575,7 @@ namespace UnrealBuildTool
 						if (TargetProjectFile == null)
 						{
 							// find one with a matching name
-							TargetProjectFile = NativeProjects.EnumerateProjectFiles(Logger)
+							TargetProjectFile = NativeProjectsBase.EnumerateProjectFiles(Logger)
 								.Where(x => x.GetFileNameWithoutAnyExtensions().Equals(TargetName, StringComparison.OrdinalIgnoreCase))
 								.FirstOrDefault();
 						}

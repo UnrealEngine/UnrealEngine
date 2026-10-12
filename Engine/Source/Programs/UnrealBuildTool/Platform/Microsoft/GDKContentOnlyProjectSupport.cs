@@ -57,7 +57,7 @@ namespace UnrealBuildTool
 			}
 			if (String.IsNullOrEmpty(Path.GetDirectoryName(ProjectFileName)))
 			{
-				FileReference? FoundProject = NativeProjects.EnumerateProjectFiles(Logger).FirstOrDefault(X => X.GetFileName().Equals(ProjectFileName, StringComparison.OrdinalIgnoreCase));
+				FileReference? FoundProject = NativeProjectsBase.EnumerateProjectFiles(Logger).FirstOrDefault(X => X.GetFileName().Equals(ProjectFileName, StringComparison.OrdinalIgnoreCase));
 				if (FoundProject != null)
 				{
 					ProjectFileName = FoundProject.FullName;

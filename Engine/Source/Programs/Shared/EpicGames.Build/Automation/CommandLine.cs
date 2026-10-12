@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 
 namespace UnrealBuildBase
 {
@@ -12,6 +13,7 @@ namespace UnrealBuildBase
 	{
 		public string CommandName { get; } = CommandNameIn;
 
+		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Turnkey's ExecuteBuild command replaces the whole list")]
 		public List<string> Arguments { get; set; } = [];
 
 		public override string ToString()
@@ -117,6 +119,6 @@ namespace UnrealBuildBase
 			return IgnoredGlobalParameters.Contains(Parameter);
 		}
 
-		public List<CommandInfo> CommandsToExecute = [];
+		public List<CommandInfo> CommandsToExecute { get; } = [];
 	}
 }

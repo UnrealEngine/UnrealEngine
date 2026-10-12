@@ -576,7 +576,7 @@ namespace AutomationTool
 			}
 
 			// Search NativeProjects (sibling folders).
-			IEnumerable<FileReference> Projects = NativeProjects.EnumerateProjectFiles(Log.Logger);
+			IEnumerable<FileReference> Projects = NativeProjectsBase.EnumerateProjectFiles(Log.Logger);
 
 			FileReference ProjectPath = Projects.Where(R => string.Equals(R.GetFileName(), ProjectFile, StringComparison.OrdinalIgnoreCase)).FirstOrDefault();
 
@@ -716,7 +716,7 @@ namespace AutomationTool
 
         public BranchInfo()
         {
-            IEnumerable<FileReference> ProjectFiles = UnrealBuildTool.NativeProjects.EnumerateProjectFiles(Log.Logger);
+            IEnumerable<FileReference> ProjectFiles = NativeProjectsBase.EnumerateProjectFiles(Log.Logger);
 			foreach (FileReference InfoEntry in ProjectFiles)
 			{
 				AllProjects.Add(new BranchUProject(InfoEntry));

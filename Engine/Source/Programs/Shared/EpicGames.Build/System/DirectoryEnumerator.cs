@@ -4,6 +4,7 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Runtime.InteropServices;
 using EpicGames.Core.Pools;
@@ -23,6 +24,7 @@ namespace UnrealBuildBase
 		/// <param name="Attributes"></param>
 		/// <param name="CreationTimeUtc"></param>
 		/// <param name="LastWriteTimeUtc"></param>
+		[SuppressMessage("Design", "CA1034:Nested types should not be visible", Justification = "Returned by the public Enumerate methods and used by EpicGames.UHT")]
 		public readonly record struct Entry(string Name, long Size, FileAttributes Attributes, DateTime CreationTimeUtc, DateTime LastWriteTimeUtc);
 
 		/// <summary>

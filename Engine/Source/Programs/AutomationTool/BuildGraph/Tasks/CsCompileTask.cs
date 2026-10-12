@@ -279,7 +279,7 @@ namespace AutomationTool.Tasks
 					// Add any files which are only referenced
 					foreach (KeyValuePair<FileReference, bool> reference in projectInfo.References)
 					{
-						projectInfo.AddReferencedAssemblyAndSupportFiles(reference.Key, outReferences);
+						IDotnetProjectInfo.AddReferencedAssemblyAndSupportFiles(reference.Key, outReferences);
 					}
 				}
 			}

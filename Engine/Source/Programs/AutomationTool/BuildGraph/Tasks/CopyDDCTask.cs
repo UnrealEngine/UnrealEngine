@@ -134,7 +134,7 @@ namespace AutomationTool.Tasks
 				}
 				else
 				{
-					projectFile = NativeProjects.EnumerateProjectFiles(Log.Logger).FirstOrDefault(x => x.GetFileNameWithoutExtension().Equals(_parameters.Project, StringComparison.OrdinalIgnoreCase));
+					projectFile = NativeProjectsBase.EnumerateProjectFiles(Log.Logger).FirstOrDefault(x => x.GetFileNameWithoutExtension().Equals(_parameters.Project, StringComparison.OrdinalIgnoreCase));
 				}
 
 				if (projectFile == null || !FileReference.Exists(projectFile))

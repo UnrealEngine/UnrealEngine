@@ -4,6 +4,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -347,6 +348,7 @@ namespace UnrealBuildBase
 			return RootDirectory;
 		}
 
+		[SuppressMessage("Design", "CA1034:Nested types should not be visible", Justification = "Public API for tools to set before Unreal.RootDirectory is first read")]
 		public static class LocationOverride
 		{
 			/// <summary>

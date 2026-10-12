@@ -9,7 +9,7 @@ using System.Threading;
 
 namespace UnrealBuildBase
 {
-	public class Rules
+	public static class Rules
 	{
 		/// <summary>
 		/// Enum for types of rules files. Should match extensions in RulesFileExtensions.

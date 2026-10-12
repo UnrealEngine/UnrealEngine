@@ -20,9 +20,9 @@ namespace EpicGames.Core
 	{
 		// Public SDK handling, not specific to AutoSDK
 
-		protected readonly ILogger Logger = inLogger;
+		protected ILogger Logger { get; } = inLogger;
 
-		protected readonly HashSet<FileReference> LoadedConfigFiles = [];
+		protected HashSet<FileReference> LoadedConfigFiles { get; } = [];
 
 		#region Global SDK Registration
 
@@ -141,19 +141,19 @@ namespace EpicGames.Core
 		public static UEBuildPlatformSDK[] AllPlatformSDKObjects => [.. SDKRegistry.Values];
 
 		// True if at least one platform has had its version changed from the standard SDK version, which means it may not be compatible with other projects
-		public static bool bHasAnySDKOverride = false;
+		public static bool bHasAnySDKOverride { get; private set; }
 
 		// True if this SDK has had its version changed from the standard SDK version, which means it may not be compatible with other projects
-		public bool bHasSDKOverride = false;
+		public bool bHasSDKOverride { get; private set; }
 
 		// Contains a list of projects that had per-project SDK overrides, used for validating conflicting SDKs
-		public List<FileReference> ProjectsThatOverrodeSDK = [];
+		public List<FileReference> ProjectsThatOverrodeSDK { get; } = [];
 
 		// String name of the platform (will match an UnrealTargetPlatform)
-		public string? PlatformName;
+		public string? PlatformName { get; private set; }
 
-		// True if this Sdk is allowed to be used by this host - if not, we can skip a lot 
-		public bool bIsSdkAllowedOnHost;
+		// True if this Sdk is allowed to be used by this host - if not, we can skip a lot
+		public bool bIsSdkAllowedOnHost { get; private set; }
 
 		// External dependencies for this Sdk (config files)
 		public IEnumerable<FileItem> ExternalDependencies => LoadedConfigFiles.Select(FileItem.GetItemByFileReference);
@@ -665,7 +665,7 @@ namespace EpicGames.Core
 		#region Print SDK Info
 		private static bool bHasShownTurnkey = false;
 		private SDKStatus? SDKInfoValidity = null;
-		public static bool bSuppressSDKWarnings = false;
+		public static bool bSuppressSDKWarnings { get; set; }
 
 		public virtual SDKStatus PrintSDKInfoAndReturnValidity(LogEventType verbosity = LogEventType.Console, LogFormatOptions options = LogFormatOptions.None,
 			LogEventType errorVerbosity = LogEventType.Error, LogFormatOptions errorOptions = LogFormatOptions.None, bool bBriefInvalidSDKWarnings = false)
@@ -690,7 +690,7 @@ namespace EpicGames.Core
 			{
 				if (sdkInfo.AreAllManualSDKsValid())
 				{
-					Log.WriteLine(verbosity, options, "{0} Installed SDK(s): {1}", PlatformName, sdkInfo.ToString(true));
+					Log.WriteLine(verbosity, options, "{0} Installed SDK(s): {1}", PlatformName, sdkInfo.ToString());
 				}
 				else
 				{
@@ -748,7 +748,7 @@ namespace EpicGames.Core
 		#region Private/Protected general functionality
 
 		// this is the SDK version that was set before activating AutoSDK, since AutoSDK may remove ability to retrieve the Manual SDK version
-		protected Dictionary<string, string> CachedManualSDKVersions = [];
+		protected Dictionary<string, string> CachedManualSDKVersions { get; private set; } = [];
 		private static readonly Dictionary<string, UEBuildPlatformSDK> SDKRegistry = [];
 
 		// this map holds on to some temporary SDK objects that are generally used once and don't want to stick around, but they could be used multiple times, 
@@ -961,12 +961,6 @@ namespace EpicGames.Core
 			}
 
 			return VersionNumberRange.Parse(versions[0], versions[1]);
-		}
-
-		public VersionNumberRange? GetRequiredVersionNumberRangeFromConfig(string versionName, bool bIsRequired = false)
-		{
-			// required won't ever return null
-			return GetVersionNumberRangeFromConfig(versionName, true)!;
 		}
 
 		public VersionNumberRange? GetVersionNumberRangeFromConfig(string versionName, bool bIsRequired = false)
@@ -1973,7 +1967,7 @@ namespace EpicGames.Core
 		};
 
 		/* Whether or not we should try to automatically switch SDKs when asked to validate the platform's SDK state. */
-		public static bool bAllowAutoSDKSwitching = true;
+		public static bool bAllowAutoSDKSwitching { get; set; } = true;
 
 		public SDKStatus SetupEnvironmentFromAutoSDK()
 		{

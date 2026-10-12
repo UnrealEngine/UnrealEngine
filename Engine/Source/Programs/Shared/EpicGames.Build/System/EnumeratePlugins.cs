@@ -5,11 +5,15 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 
 namespace UnrealBuildBase
 {
-	public class PluginsBase
+	/// <summary>
+	/// Shared-library plugin functionality. Not intended as a base-class, name is misleading.
+	/// </summary>
+	public static class PluginsBase
 	{
 		/// <summary>
 		/// Cache of plugin filenames under each directory
@@ -26,6 +30,7 @@ namespace UnrealBuildBase
 		/// Invalidate cached plugin data so that we can pickup new things
 		/// Warning: Will make subsequent plugin lookups and directory scans slow until the caches are repopulated
 		/// </summary>
+		[SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "The _SLOW suffix warns callers about the cost")]
 		public static void InvalidateCache_SLOW()
 		{
 			PluginFileCache = new();

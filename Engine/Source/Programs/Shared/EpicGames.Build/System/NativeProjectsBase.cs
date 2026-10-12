@@ -11,14 +11,15 @@ using Microsoft.Extensions.Logging;
 namespace UnrealBuildBase
 {
 	/// <summary>
-	/// Utility functions for querying native projects (ie. those found via a .uprojectdirs query)
+	/// Utility functions for querying native projects (ie. those found via a .uprojectdirs query).
+	/// Not intended as a base-class, name is misleading.
 	/// </summary>
-	public class NativeProjectsBase
+	public static class NativeProjectsBase
 	{
 		/// <summary>
 		/// Object used for synchronizing access to static fields
 		/// </summary>
-		protected static readonly Lock LockObject = new();
+		private static readonly Lock LockObject = new();
 
 		/// <summary>
 		/// The native project base directories
@@ -48,7 +49,9 @@ namespace UnrealBuildBase
 			{
 				lock (LockObject)
 				{
+#pragma warning disable CA1508 // Avoid dead conditional code - required to check for null again after locking
 					if (CachedBaseDirectories == null)
+#pragma warning restore CA1508
 					{
 						HashSet<DirectoryReference> BaseDirs = [];
 						foreach (FileReference RootFile in DirectoryLookupCache.EnumerateFiles(Unreal.RootDirectory))
@@ -90,7 +93,9 @@ namespace UnrealBuildBase
 			{
 				lock (LockObject)
 				{
+#pragma warning disable CA1508 // Avoid dead conditional code - required to check for null again after locking
 					if (CachedProjectFiles == null)
+#pragma warning restore CA1508
 					{
 						HashSet<FileReference> ProjectFiles = [];
 						foreach (DirectoryReference BaseDirectory in EnumerateBaseDirectories(Logger))

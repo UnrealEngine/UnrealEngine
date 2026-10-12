@@ -224,7 +224,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				List<FileReference> Projects = ProjectFileArg != null ? [ProjectFileArg] : [.. NativeProjects.EnumerateProjectFiles(Logger)];
+				List<FileReference> Projects = ProjectFileArg != null ? [ProjectFileArg] : [.. NativeProjectsBase.EnumerateProjectFiles(Logger)];
 				List<FileReference> AllTargetFiles = ProjectFileGenerator.DiscoverTargets(Projects, Logger, null, Platforms, bIncludeEngineSource: bIncludeEngineSource, bIncludeTempTargets: false);
 
 				Dictionary<string, TargetConfigs> Targets = [];

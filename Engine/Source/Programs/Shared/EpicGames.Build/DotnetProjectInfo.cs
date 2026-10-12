@@ -45,6 +45,28 @@ public interface IDotnetProjectInfo
 	/// Path to the CSProject file
 	/// </summary>
 	public FileReference ProjectPath { get; }
+
+	/// <summary>
+	/// Adds the given file and any additional build products to the output set
+	/// </summary>
+	/// <param name="outputFile">The assembly to add</param>
+	/// <param name="outputFiles">Set to receive the file and support files</param>
+	public static void AddReferencedAssemblyAndSupportFiles(FileReference outputFile, HashSet<FileReference> outputFiles)
+	{
+		outputFiles.Add(outputFile);
+
+		FileReference symbolFile = outputFile.ChangeExtension(".pdb");
+		if (FileReference.Exists(symbolFile))
+		{
+			outputFiles.Add(symbolFile);
+		}
+
+		FileReference documentationFile = outputFile.ChangeExtension(".xml");
+		if (FileReference.Exists(documentationFile))
+		{
+			outputFiles.Add(documentationFile);
+		}
+	}
 }
 
 /// <summary>
@@ -421,29 +443,6 @@ public static class IDotnetProjectInfoExtensions
 	}
 
 	/// <summary>
-	/// Adds the given file and any additional build products to the output set
-	/// </summary>
-	/// <param name="self">The target .NET project info</param>
-	/// <param name="outputFile">The assembly to add</param>
-	/// <param name="outputFiles">Set to receive the file and support files</param>
-	public static void AddReferencedAssemblyAndSupportFiles(this IDotnetProjectInfo self, FileReference outputFile, HashSet<FileReference> outputFiles)
-	{
-		outputFiles.Add(outputFile);
-
-		FileReference symbolFile = outputFile.ChangeExtension(".pdb");
-		if (FileReference.Exists(symbolFile))
-		{
-			outputFiles.Add(symbolFile);
-		}
-
-		FileReference documentationFile = outputFile.ChangeExtension(".xml");
-		if (FileReference.Exists(documentationFile))
-		{
-			outputFiles.Add(documentationFile);
-		}
-	}
-
-	/// <summary>
 	/// Finds all build products from this project. This includes content and other assemblies marked to be copied local.
 	/// </summary>
 	/// <param name="self">The target .NET project info</param>
@@ -465,7 +464,7 @@ public static class IDotnetProjectInfoExtensions
 			if (reference.Value)
 			{
 				FileReference outputFile = FileReference.Combine(outputDir, reference.Key.GetFileName());
-				self.AddReferencedAssemblyAndSupportFiles(outputFile, buildProducts);
+				IDotnetProjectInfo.AddReferencedAssemblyAndSupportFiles(outputFile, buildProducts);
 			}
 		}
 

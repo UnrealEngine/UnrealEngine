@@ -944,7 +944,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				ProjectFiles.AddRange(NativeProjects.EnumerateProjectFiles(Logger));
+				ProjectFiles.AddRange(NativeProjectsBase.EnumerateProjectFiles(Logger));
 			}
 			return ProjectFiles;
 		}
@@ -3651,7 +3651,7 @@ namespace UnrealBuildTool
 				}
 
 				ProjectFile ProjectFile = FindOrAddProject(ProjectFilePath, BaseFolder);
-				ProjectFile.IsForeignProject = CheckProjectFile != null && !NativeProjects.IsNativeProject(CheckProjectFile, Logger);
+				ProjectFile.IsForeignProject = CheckProjectFile != null && !NativeProjectsBase.IsNativeProject(CheckProjectFile, Logger);
 				ProjectFile.IsGeneratedProject = true;
 				ProjectFile.IsStubProject = Unreal.IsProjectInstalled();
 				ProjectFile.IsHybridContentOnlyProject = IsHybridContentOnlyProject;

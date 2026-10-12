@@ -273,7 +273,7 @@ namespace UnrealBuildTool
 						// find arguments that start with one of the hard-coded parameters
 						.Where(x => UATProjectParams.Any(y => x.StartsWith(y, StringComparison.OrdinalIgnoreCase)))
 						// treat the part after the = as a path to a uproject, and ask the NativeProjects class to find a .uproject
-						.Select(x => NativeProjects.FindProjectFile(x.Substring(x.IndexOf('=', StringComparison.Ordinal) + 1), Logger))
+						.Select(x => NativeProjectsBase.FindProjectFile(x.Substring(x.IndexOf('=', StringComparison.Ordinal) + 1), Logger))
 						// only use existant projects
 						.Where(x => x != null && FileReference.Exists(x));
 			}

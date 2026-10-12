@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
 using OpenTelemetry.Trace;
+using UnrealBuildBase;
 using UnrealBuildTool;
 
 namespace AutomationTool.Tasks
@@ -274,7 +275,7 @@ namespace AutomationTool.Tasks
 				}
 				else
 				{
-					projectFile = NativeProjects.EnumerateProjectFiles(Log.Logger).FirstOrDefault(x => x.GetFileNameWithoutExtension().Equals(Parameters.Project, StringComparison.OrdinalIgnoreCase));
+					projectFile = NativeProjectsBase.EnumerateProjectFiles(Log.Logger).FirstOrDefault(x => x.GetFileNameWithoutExtension().Equals(Parameters.Project, StringComparison.OrdinalIgnoreCase));
 				}
 
 				if (projectFile == null || !FileReference.Exists(projectFile))

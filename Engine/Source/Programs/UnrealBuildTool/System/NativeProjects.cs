@@ -11,9 +11,14 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Utility functions for querying native projects (ie. those found via a .uprojectdirs query)
 	/// </summary>
-	public class NativeProjects : NativeProjectsBase
+	public static class NativeProjects
 	{
 		private readonly record struct TargetProjectCandidate(FileReference? TargetFile, FileReference ProjectFile);
+
+		/// <summary>
+		/// Object used for synchronizing access to static fields
+		/// </summary>
+		private static readonly Lock LockObject = new();
 
 		private static Dictionary<string, FileReference>? CachedTargetNameToProjectFile;
 
@@ -30,7 +35,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static void ClearCache()
 		{
-			ClearCacheBase();
+			NativeProjectsBase.ClearCacheBase();
 			CachedTargetNameToProjectFile = null;
 		}
 
@@ -65,14 +70,14 @@ namespace UnrealBuildTool
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("Find target files");
 
-			IEnumerable<DirectoryReference> AllPotentialTargetDirectories = EnumerateProjectFiles(Logger)
+			IEnumerable<DirectoryReference> AllPotentialTargetDirectories = NativeProjectsBase.EnumerateProjectFiles(Logger)
 				.SelectMany(ProjectFile => Unreal.GetExtensionDirs(ProjectFile.Directory))
 				.SelectMany(ExpandSource);
 			Rules.Populate(AllPotentialTargetDirectories);
 
 			// Collect every project that declares a target of each name. A name mapping to more than one project is invalid.
 			Dictionary<string, List<TargetProjectCandidate>> TargetNameToCandidates = [];
-			foreach (FileReference ProjectFile in EnumerateProjectFiles(Logger))
+			foreach (FileReference ProjectFile in NativeProjectsBase.EnumerateProjectFiles(Logger))
 			{
 				IEnumerable<DirectoryReference> ProjectTargetDirectories = Unreal.GetExtensionDirs(ProjectFile.Directory).SelectMany(ExpandSource);
 				List<FileReference> TargetFiles = Rules.Get(ProjectTargetDirectories, Rules.RulesFileType.Target);

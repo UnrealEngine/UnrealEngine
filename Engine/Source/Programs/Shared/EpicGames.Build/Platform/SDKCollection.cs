@@ -74,7 +74,7 @@ namespace EpicGames.Core
 			return AutoSdk?.Validity == SDKStatus.Valid;
 		}
 
-		public string ToString(bool bIncludeCurrent = true)
+		public override string ToString()
 		{
 			// by default print something like "MinVersion=1.0, MaxVersion=2.0"
 			return ToString("Version", "Version");
@@ -87,11 +87,6 @@ namespace EpicGames.Core
 				return Sdks[0].ToString(descriptor, currentDescriptor, false);
 			}
 			return String.Join(", ", Sdks.Select(x => x.ToString(descriptor, currentDescriptor, true)));
-		}
-
-		public static string ToMultilineString(bool bIncludeCurrent = true)
-		{
-			return $"";// MinVersion={Min ?? ""}, MaxVersion={Max ?? ""}" + (bIncludeCurrent ? $", Current={Current ?? ""}" : "");
 		}
 
 		public void SetupSDK(string name, string? min, string? max, string? current, string? groupName)

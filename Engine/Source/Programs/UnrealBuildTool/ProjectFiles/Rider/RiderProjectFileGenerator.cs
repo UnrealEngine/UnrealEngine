@@ -323,7 +323,7 @@ namespace UnrealBuildTool
 
 					ProjectFile ProjectFile = FindOrAddProject(ProjectFilePath, BaseFolder);
 					ProjectFile.IsForeignProject =
-						CheckProjectFile != null && !NativeProjects.IsNativeProject(CheckProjectFile, Logger);
+						CheckProjectFile != null && !NativeProjectsBase.IsNativeProject(CheckProjectFile, Logger);
 					ProjectFile.IsGeneratedProject = true;
 					ProjectFile.IsStubProject = Unreal.IsProjectInstalled();
 					if (TargetRulesObject.bBuildInSolutionByDefault.HasValue)

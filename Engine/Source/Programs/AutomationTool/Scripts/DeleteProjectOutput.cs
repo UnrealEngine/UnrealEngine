@@ -170,7 +170,7 @@ namespace AutomationTool
 			if (string.IsNullOrEmpty(PathArg))
 			{ 
 				// If no path arg just find the files we naturally find
-				ProjectFiles = NativeProjects.EnumerateProjectFiles(Log.Logger);					
+				ProjectFiles = NativeProjectsBase.EnumerateProjectFiles(Log.Logger);					
 			}
 			else
 			{

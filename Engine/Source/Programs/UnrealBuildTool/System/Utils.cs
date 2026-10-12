@@ -1320,7 +1320,7 @@ namespace UnrealBuildTool
 					string ProjectName = CandidateProjectFile.ChangeExtension("uproject").GetFileName();
 
 					// check native project paths (uprojectdirs)
-					IEnumerable<FileReference> NativeProjectFiles = NativeProjects.EnumerateProjectFiles(Logger);
+					IEnumerable<FileReference> NativeProjectFiles = NativeProjectsBase.EnumerateProjectFiles(Logger);
 
 					CandidateProjectFile = NativeProjectFiles.Where(F => F.GetFileName().Equals(ProjectName, StringComparison.OrdinalIgnoreCase)).FirstOrDefault();
 				}
