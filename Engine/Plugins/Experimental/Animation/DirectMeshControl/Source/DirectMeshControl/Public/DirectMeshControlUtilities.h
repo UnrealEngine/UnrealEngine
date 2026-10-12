@@ -141,6 +141,9 @@ namespace UE::DMC
 	
 	/** Lazy-loads and returns the DMC deformer or nullptr on failure. */
 	UE_API UOptimusDeformer* GetDeformer();
+
+	/** Logs a warning and also shows it as an editor notification, since the output log alone is easy to miss. */
+	UE_API void NotifyWarning(const FText& InNotification);
 }
 	
 #undef UE_API

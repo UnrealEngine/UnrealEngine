@@ -30,6 +30,62 @@ namespace
 	};
 }
 
+void UDirectMeshControlComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	if (const USkinnedMeshComponent* Source = SourceComponent.Get())
+	{
+		// follow the source bounds as it animates
+		SourceBounds = Source->Bounds;
+		const FBoxSphereBounds PreviousBounds = Bounds;
+		UpdateBounds();
+		if (!Bounds.Origin.Equals(PreviousBounds.Origin) || !Bounds.BoxExtent.Equals(PreviousBounds.BoxExtent))
+		{
+			MarkRenderTransformDirty();
+		}
+	}
+	else if (SourceComponent.IsStale())
+	{
+		// the source is gone, fall back to the inflated sub mesh bounds once
+		SourceComponent.Reset();
+		SourceBounds.Reset();
+		UpdateBounds();
+		MarkRenderTransformDirty();
+	}
+}
+
+void UDirectMeshControlComponent::SetSourceComponent(USkinnedMeshComponent* InSourceComponent)
+{
+	SourceComponent = InSourceComponent;
+	SourceBounds = InSourceComponent ? InSourceComponent->Bounds : TOptional<FBoxSphereBounds>();
+	UpdateBounds();
+	MarkRenderTransformDirty();
+}
+
+FBoxSphereBounds UDirectMeshControlComponent::CalcBounds(const FTransform& LocalToWorld) const
+{
+	if (SourceBounds.IsSet())
+	{
+		// world space query (UpdateBounds), no need to go through this component's transform
+		if (LocalToWorld.Equals(GetComponentTransform()))
+		{
+			return SourceBounds.GetValue();
+		}
+
+		// the source bounds are in world space, express them in the space requested by LocalToWorld (identity for local bounds)
+		const FMatrix WorldToRequested = GetComponentTransform().ToInverseMatrixWithScale() * LocalToWorld.ToMatrixWithScale();
+		return SourceBounds->TransformBy(WorldToRequested);
+	}
+
+	// without a source the sub mesh bounds placed at the shape transform can be far from the rendered geometry, so inflate them
+	constexpr double NoSourceBoundsScale = 1000.0;
+	FBoxSphereBounds FallbackBounds = Super::CalcBounds(LocalToWorld);
+	FallbackBounds.BoxExtent *= NoSourceBoundsScale;
+	FallbackBounds.SphereRadius *= NoSourceBoundsScale;
+	return FallbackBounds;
+}
+
 void UDirectMeshControlComponent::SendRenderDynamicData_Concurrent()
 {
 	USkeletalMesh* SkeletalMeshPtr = GetSkeletalMeshAsset();

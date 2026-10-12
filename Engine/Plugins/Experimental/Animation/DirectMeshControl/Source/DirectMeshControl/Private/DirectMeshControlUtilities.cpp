@@ -36,7 +36,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogDirectMeshControl, Log, All);
 namespace UE::DMC
 {
 
-static void NotifyWarning(const FText& InNotification)
+void NotifyWarning(const FText& InNotification)
 {
 	// output log notification
 	UE_LOGF(LogDirectMeshControl, Warning, "%ls", *InNotification.ToString());
