@@ -36,6 +36,9 @@
 #include "ShaderCompiler.h"
 #include "UObject/UObjectIterator.h"
 #include "MaterialCachedData.h"
+#include "GraphEditorSettings.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Materials/MaterialExpressionComment.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialEditingLibrary)
 
@@ -404,6 +407,139 @@ namespace MaterialEditingLibraryImpl
 		}
 	}
 
+
+	// Node sizes exist only in Slate. These constants are tuned to over-estimate slightly, since a node
+	// poking out of its comment is worse than a comment with some spare room.
+	constexpr int32 MinNodeWidth = 140;
+	constexpr int32 NodeWidthPerCaptionChar = 8;
+	constexpr int32 NodeWidthMargin = 50;
+	constexpr int32 NodeHeaderHeight = 50;
+	constexpr int32 NodeHeightPerPinRow = 24;
+	constexpr int32 NodePreviewHeight = 100;
+
+	FMaterialExpressionCollection* GetExpressionCollection(UObject* MaterialOrFunction)
+	{
+		if (UMaterial* Material = Cast<UMaterial>(MaterialOrFunction))
+		{
+			return &Material->GetExpressionCollection();
+		}
+		if (UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(MaterialOrFunction))
+		{
+			return &MaterialFunction->GetExpressionCollection();
+		}
+		return nullptr;
+	}
+
+	// Raises and returns null unless the object is a Material or a MaterialFunction.
+	FMaterialExpressionCollection* RequireExpressionCollection(UObject* MaterialOrFunction)
+	{
+		if (!MaterialOrFunction)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("MaterialOrFunction must not be null."));
+			return nullptr;
+		}
+
+		FMaterialExpressionCollection* Collection = GetExpressionCollection(MaterialOrFunction);
+		if (!Collection)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is a %s, not a Material or a MaterialFunction."), *MaterialOrFunction->GetPathName(), *MaterialOrFunction->GetClass()->GetName()));
+		}
+		return Collection;
+	}
+
+	// Raises and returns false if the size is unusable.
+	bool RequirePositiveSize(int32 Width, int32 Height)
+	{
+		if (Width <= 0 || Height <= 0)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Width and Height must be positive, got %d x %d."), Width, Height));
+			return false;
+		}
+		return true;
+	}
+
+	// Raises and returns false if the right or bottom edge does not fit in int32. Readers such as GetNodesInComment
+	// add the size to the position.
+	bool RequireEdgesFit(int32 X, int32 Y, int32 Width, int32 Height)
+	{
+		if ((int64)X + Width > TNumericLimits<int32>::Max() || (int64)Y + Height > TNumericLimits<int32>::Max())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("The comment box at (%d, %d) with size %d x %d extends past the largest 32-bit graph coordinate."), X, Y, Width, Height));
+			return false;
+		}
+		return true;
+	}
+
+	FIntPoint EstimateNodeSize(UMaterialExpression* Expression)
+	{
+		if (const UMaterialExpressionComment* Comment = Cast<UMaterialExpressionComment>(Expression))
+		{
+			return FIntPoint(Comment->SizeX, Comment->SizeY);
+		}
+
+		TArray<FString> Captions;
+		Expression->GetCaption(Captions);
+		int32 LongestCaption = 0;
+		for (const FString& Caption : Captions)
+		{
+			LongestCaption = FMath::Max(LongestCaption, Caption.Len());
+		}
+
+		const int32 PinRows = FMath::Max(Expression->CountInputs(), Expression->GetOutputs().Num());
+		const int32 PreviewHeight = Expression->bCollapsed ? 0 : NodePreviewHeight;
+		return FIntPoint(
+			FMath::Max(MinNodeWidth, LongestCaption * NodeWidthPerCaptionChar + NodeWidthMargin),
+			NodeHeaderHeight + PinRows * NodeHeightPerPinRow + PreviewHeight);
+	}
+
+	// SubgraphExpression is the composite whose subgraph the comment is placed in, or null for the root graph.
+	UMaterialExpressionComment* CreateCommentBox(UObject* MaterialOrFunction, FMaterialExpressionCollection& Collection, UMaterialExpression* SubgraphExpression, const FString& Text, int32 X, int32 Y, int32 Width, int32 Height)
+	{
+		MaterialOrFunction->Modify();
+
+		UMaterialExpressionComment* Comment = NewObject<UMaterialExpressionComment>(MaterialOrFunction, NAME_None, RF_Transactional);
+		Collection.AddComment(Comment);
+		Comment->Material = Cast<UMaterial>(MaterialOrFunction);
+		Comment->SubgraphExpression = SubgraphExpression;
+		Comment->MaterialExpressionEditorX = X;
+		Comment->MaterialExpressionEditorY = Y;
+		Comment->SizeX = Width;
+		Comment->SizeY = Height;
+		Comment->Text = Text;
+		Comment->CommentColor = GetDefault<UGraphEditorSettings>()->DefaultCommentNodeTitleColor;
+		Comment->UpdateMaterialExpressionGuid(true, true);
+
+		MaterialOrFunction->MarkPackageDirty();
+		return Comment;
+	}
+
+	// Raises and returns null if the comment is null, is not owned by a Material or MaterialFunction, or has been
+	// removed from it (a Python handle to a removed comment still points at the same object).
+	FMaterialExpressionCollection* RequireCommentOwnerCollection(const UMaterialExpressionComment* CommentBox)
+	{
+		if (!CommentBox)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("CommentBox must not be null."));
+			return nullptr;
+		}
+
+		FMaterialExpressionCollection* Collection = IsValid(CommentBox) ? GetExpressionCollection(CommentBox->GetOuter()) : nullptr;
+		if (!Collection)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Comment '%s' is not owned by a Material or a MaterialFunction."), *CommentBox->GetPathName()));
+			return nullptr;
+		}
+
+		// A comment made through CreateMaterialExpression is stored with the other expressions.
+		const bool bInCollection = Collection->EditorComments.ContainsByPredicate([CommentBox](const UMaterialExpressionComment* Item) { return Item == CommentBox; })
+			|| Collection->Expressions.ContainsByPredicate([CommentBox](const UMaterialExpression* Item) { return Item == CommentBox; });
+		if (!bInCollection)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Comment '%s' has been removed from its Material or MaterialFunction."), *CommentBox->GetPathName()));
+			return nullptr;
+		}
+		return Collection;
+	}
 }
 
 void UMaterialEditingLibrary::RebuildMaterialInstanceEditors(UMaterial* BaseMaterial)
@@ -2262,4 +2398,227 @@ FMaterialStatistics UMaterialEditingLibrary::GetStatistics(class UMaterialInterf
 UMaterialInterface* UMaterialEditingLibrary::GetNaniteOverrideMaterial(UMaterialInterface* Material)
 {
 	return Material->GetNaniteOverride();
+}
+
+UMaterialExpressionComment* UMaterialEditingLibrary::AddCommentBox(UObject* MaterialOrFunction, const FString& Text, int32 X, int32 Y, int32 Width, int32 Height)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	FMaterialExpressionCollection* Collection = RequireExpressionCollection(MaterialOrFunction);
+	if (!Collection || !RequirePositiveSize(Width, Height) || !RequireEdgesFit(X, Y, Width, Height))
+	{
+		return nullptr;
+	}
+
+	return CreateCommentBox(MaterialOrFunction, *Collection, nullptr, Text, X, Y, Width, Height);
+}
+
+UMaterialExpressionComment* UMaterialEditingLibrary::AddCommentBoxAroundNodes(UObject* MaterialOrFunction, const FString& Text, const TArray<UMaterialExpression*>& Nodes, int32 Padding)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	FMaterialExpressionCollection* Collection = RequireExpressionCollection(MaterialOrFunction);
+	if (!Collection)
+	{
+		return nullptr;
+	}
+
+	if (Nodes.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Nodes must not be empty."));
+		return nullptr;
+	}
+
+	if (Padding < 0)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Padding must not be negative, got %d."), Padding));
+		return nullptr;
+	}
+
+	// Accumulate in 64 bits: node coordinates and Padding come from script and can be arbitrarily large.
+	int64 MinX = TNumericLimits<int64>::Max();
+	int64 MinY = TNumericLimits<int64>::Max();
+	int64 MaxX = TNumericLimits<int64>::Lowest();
+	int64 MaxY = TNumericLimits<int64>::Lowest();
+	UMaterialExpression* SubgraphExpression = nullptr;
+	for (UMaterialExpression* Node : Nodes)
+	{
+		// A node removed with DeleteMaterialExpression is garbage but keeps its outer, so test validity, not just null.
+		if (!IsValid(Node))
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("Nodes must not contain a null or deleted entry."));
+			return nullptr;
+		}
+		if (Node->GetOuter() != MaterialOrFunction)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Node '%s' does not belong to '%s'."), *Node->GetName(), *MaterialOrFunction->GetPathName()));
+			return nullptr;
+		}
+		// Each composite's subgraph has its own coordinate space, so a box can only enclose nodes from one graph.
+		if (Node == Nodes[0])
+		{
+			SubgraphExpression = Node->SubgraphExpression;
+		}
+		else if (Node->SubgraphExpression != SubgraphExpression)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Node '%s' is in a different graph than node '%s'."), *Node->GetName(), *Nodes[0]->GetName()));
+			return nullptr;
+		}
+
+		const FIntPoint Size = EstimateNodeSize(Node);
+		MinX = FMath::Min<int64>(MinX, Node->MaterialExpressionEditorX);
+		MinY = FMath::Min<int64>(MinY, Node->MaterialExpressionEditorY);
+		MaxX = FMath::Max<int64>(MaxX, (int64)Node->MaterialExpressionEditorX + Size.X);
+		MaxY = FMath::Max<int64>(MaxY, (int64)Node->MaterialExpressionEditorY + Size.Y);
+	}
+
+	const int64 Left = MinX - Padding;
+	const int64 Top = MinY - Padding;
+	const int64 Right = MaxX + Padding;
+	const int64 Bottom = MaxY + Padding;
+	// The right and bottom edges must fit too, since readers such as GetNodesInComment add the size to the position.
+	constexpr int64 IntMin = TNumericLimits<int32>::Lowest();
+	constexpr int64 IntMax = TNumericLimits<int32>::Max();
+	if (Left < IntMin || Top < IntMin || Right > IntMax || Bottom > IntMax || Right - Left > IntMax || Bottom - Top > IntMax)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("The comment box around these nodes with Padding %d does not fit in 32-bit graph coordinates."), Padding));
+		return nullptr;
+	}
+
+	const int32 Width = (int32)(Right - Left);
+	const int32 Height = (int32)(Bottom - Top);
+	if (!RequirePositiveSize(Width, Height))
+	{
+		return nullptr;
+	}
+
+	return CreateCommentBox(MaterialOrFunction, *Collection, SubgraphExpression, Text, (int32)Left, (int32)Top, Width, Height);
+}
+
+void UMaterialEditingLibrary::RemoveCommentBox(UMaterialExpressionComment* CommentBox)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	FMaterialExpressionCollection* Collection = RequireCommentOwnerCollection(CommentBox);
+	if (!Collection)
+	{
+		return;
+	}
+
+	UObject* Owner = CommentBox->GetOuter();
+	Owner->Modify();
+	// A comment made through CreateMaterialExpression is stored with the other expressions, so clear both lists.
+	Collection->RemoveComment(CommentBox);
+	Collection->RemoveExpression(CommentBox);
+	// Recorded so that undo also clears the garbage flag on the revived comment.
+	CommentBox->Modify();
+	CommentBox->MarkAsGarbage();
+	Owner->MarkPackageDirty();
+}
+
+void UMaterialEditingLibrary::ResizeCommentBox(UMaterialExpressionComment* CommentBox, int32 X, int32 Y, int32 Width, int32 Height)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	if (!RequireCommentOwnerCollection(CommentBox) || !RequirePositiveSize(Width, Height) || !RequireEdgesFit(X, Y, Width, Height))
+	{
+		return;
+	}
+
+	CommentBox->Modify();
+	CommentBox->MaterialExpressionEditorX = X;
+	CommentBox->MaterialExpressionEditorY = Y;
+	CommentBox->SizeX = Width;
+	CommentBox->SizeY = Height;
+	CommentBox->GetOuter()->MarkPackageDirty();
+}
+
+TArray<UMaterialExpressionComment*> UMaterialEditingLibrary::GetCommentBoxes(UObject* MaterialOrFunction)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	TArray<UMaterialExpressionComment*> CommentBoxes;
+
+	FMaterialExpressionCollection* Collection = RequireExpressionCollection(MaterialOrFunction);
+	if (!Collection)
+	{
+		return CommentBoxes;
+	}
+
+	for (UMaterialExpressionComment* CommentBox : Collection->EditorComments)
+	{
+		if (CommentBox)
+		{
+			CommentBoxes.Add(CommentBox);
+		}
+	}
+
+	// Comments made through CreateMaterialExpression or DuplicateMaterialExpression land in Expressions instead.
+	for (UMaterialExpression* Expression : Collection->Expressions)
+	{
+		if (UMaterialExpressionComment* CommentBox = Cast<UMaterialExpressionComment>(Expression))
+		{
+			CommentBoxes.Add(CommentBox);
+		}
+	}
+	return CommentBoxes;
+}
+
+void UMaterialEditingLibrary::GetCommentBoxBounds(UMaterialExpressionComment* CommentBox, int32& OutX, int32& OutY, int32& OutWidth, int32& OutHeight)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	OutX = 0;
+	OutY = 0;
+	OutWidth = 0;
+	OutHeight = 0;
+
+	if (!RequireCommentOwnerCollection(CommentBox))
+	{
+		return;
+	}
+
+	OutX = CommentBox->MaterialExpressionEditorX;
+	OutY = CommentBox->MaterialExpressionEditorY;
+	OutWidth = CommentBox->SizeX;
+	OutHeight = CommentBox->SizeY;
+}
+
+TArray<UMaterialExpression*> UMaterialEditingLibrary::GetNodesInComment(UMaterialExpressionComment* CommentBox)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	TArray<UMaterialExpression*> NodesInComment;
+
+	FMaterialExpressionCollection* Collection = RequireCommentOwnerCollection(CommentBox);
+	if (!Collection)
+	{
+		return NodesInComment;
+	}
+
+	// Positions and sizes can be any int32 (comments authored in the editor or loaded from disk are not range checked),
+	// so add them in 64 bits.
+	const int64 Left = CommentBox->MaterialExpressionEditorX;
+	const int64 Top = CommentBox->MaterialExpressionEditorY;
+	const int64 Right = Left + CommentBox->SizeX;
+	const int64 Bottom = Top + CommentBox->SizeY;
+	for (UMaterialExpression* Node : Collection->Expressions)
+	{
+		// A comment made through CreateMaterialExpression is stored in Expressions and would otherwise fit inside itself.
+		// Nodes in other subgraphs share the flat list but not the comment's coordinate space.
+		if (!Node || Node->IsA<UMaterialExpressionComment>() || Node->SubgraphExpression != CommentBox->SubgraphExpression)
+		{
+			continue;
+		}
+
+		const FIntPoint Size = EstimateNodeSize(Node);
+		if (Node->MaterialExpressionEditorX >= Left
+			&& Node->MaterialExpressionEditorY >= Top
+			&& (int64)Node->MaterialExpressionEditorX + Size.X <= Right
+			&& (int64)Node->MaterialExpressionEditorY + Size.Y <= Bottom)
+		{
+			NodesInComment.Add(Node);
+		}
+	}
+	return NodesInComment;
 }

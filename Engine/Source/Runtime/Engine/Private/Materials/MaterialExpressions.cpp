@@ -14042,6 +14042,16 @@ void UMaterialFunctionInterface::PostEditChangeProperty(FPropertyChangedEvent& P
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
+bool UMaterialFunctionInterface::Modify(bool bAlwaysMarkDirty)
+{
+	// The expression collection lives on the editor-only data, so it must be recorded for undo along with the function.
+	if (EditorOnlyData)
+	{
+		EditorOnlyData->Modify(bAlwaysMarkDirty);
+	}
+	return Super::Modify(bAlwaysMarkDirty);
+}
+
 void UMaterialFunctionInterface::ForceRecompileForRendering(FMaterialUpdateContext& UpdateContext, UMaterial* InPreviewMaterial)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialFunctionInterface::ForceRecompileForRendering)

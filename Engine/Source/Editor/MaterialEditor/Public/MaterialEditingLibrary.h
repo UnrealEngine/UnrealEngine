@@ -11,6 +11,7 @@
 
 #define UE_API MATERIALEDITOR_API
 
+class UMaterialExpressionComment;
 class UMaterialFunction;
 class UMaterialInstance;
 class FMaterialUpdateContext;
@@ -629,6 +630,82 @@ public:
 	/** Returns any nanite override material for the given material */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API UMaterialInterface* GetNaniteOverrideMaterial(UMaterialInterface* Material);
+
+	/**
+	 * Adds a comment box with an explicit position and size to a Material or MaterialFunction.
+	 * Raises if the asset is neither, if Width or Height is not positive, or if X + Width or Y + Height exceeds the
+	 * largest 32-bit graph coordinate.
+	 *
+	 * This edits the asset itself. An open Material Editor works on a preview copy and does not show the change
+	 * until RefreshMaterialEditor (RefreshMaterialFunctionEditor for a function) is called, which discards unsaved
+	 * edits in that editor; saving from the editor first would overwrite the change. The same applies to
+	 * AddCommentBoxAroundNodes, RemoveCommentBox and ResizeCommentBox.
+	 *
+	 * The comment is placed in the root graph. To comment nodes inside a composite's subgraph, use AddCommentBoxAroundNodes.
+	 *
+	 * @param	MaterialOrFunction	Material or MaterialFunction asset to add the comment to
+	 * @param	Text				Comment text
+	 * @param	X					Graph-space X of the top-left corner
+	 * @param	Y					Graph-space Y of the top-left corner
+	 * @param	Width				Graph-space width
+	 * @param	Height				Graph-space height
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API UMaterialExpressionComment* AddCommentBox(UObject* MaterialOrFunction, const FString& Text, int32 X, int32 Y, int32 Width, int32 Height);
+
+	/**
+	 * Adds a comment box that encloses the given nodes, without needing an open Material Editor.
+	 * Node sizes are estimated from each expression's caption and pin count, because the real sizes exist only
+	 * in Slate. The estimate errs large so that the nodes stay inside; use Padding to add more room.
+	 * The comment is placed in the graph that holds the nodes: the root graph or a composite's subgraph.
+	 * Raises if the asset is neither a Material nor a MaterialFunction, if Nodes is empty, if a node is null,
+	 * deleted or not owned by the asset, if the nodes are not all in the same graph, if Padding is negative, or if the
+	 * resulting box does not fit in 32-bit graph coordinates.
+	 *
+	 * @param	MaterialOrFunction	Material or MaterialFunction asset that owns the nodes
+	 * @param	Text				Comment text
+	 * @param	Nodes				Expressions to enclose
+	 * @param	Padding				Graph-space margin added on every side of the estimated bounds
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API UMaterialExpressionComment* AddCommentBoxAroundNodes(UObject* MaterialOrFunction, const FString& Text, const TArray<UMaterialExpression*>& Nodes, int32 Padding);
+
+	/** Removes a comment box from the Material or MaterialFunction that owns it. The nodes inside are left alone. */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API void RemoveCommentBox(UMaterialExpressionComment* CommentBox);
+
+	/**
+	 * Sets the position and size of a comment box. Nodes are not moved.
+	 * Raises if the comment has no owning Material or MaterialFunction or has been removed from it, if Width or Height
+	 * is not positive, or if X + Width or Y + Height exceeds the largest 32-bit graph coordinate.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API void ResizeCommentBox(UMaterialExpressionComment* CommentBox, int32 X, int32 Y, int32 Width, int32 Height);
+
+	/**
+	 * Returns every comment box in a Material or MaterialFunction, including the ones authored in the editor and the
+	 * ones inside composite subgraphs (a comment's SubgraphExpression is its composite, or None in the root graph).
+	 * Editor-authored comments are stored apart from the other expressions, so GetMaterialExpressions and
+	 * GetMaterialFunctionExpressions do not return them. Raises if the asset is neither a Material nor a
+	 * MaterialFunction.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API TArray<UMaterialExpressionComment*> GetCommentBoxes(UObject* MaterialOrFunction);
+
+	/**
+	 * Reads the position and size of a comment box, which are otherwise not exposed to Python.
+	 * Raises if the comment is null, has no owning Material or MaterialFunction, or has been removed from it.
+	 * In Python the outputs come back as the tuple (x, y, width, height).
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API void GetCommentBoxBounds(UMaterialExpressionComment* CommentBox, int32& OutX, int32& OutY, int32& OutWidth, int32& OutHeight);
+
+	/**
+	 * Returns the nodes that a group-mode comment moves with it: those in the comment's graph (root or composite
+	 * subgraph) whose estimated bounds lie fully inside the comment. The comment boxes themselves are not returned.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API TArray<UMaterialExpression*> GetNodesInComment(UMaterialExpressionComment* CommentBox);
 
 private:
 	static void RecompileMaterialInternal(const TArray<UMaterial*>& Material, const FOnItemComplete* OnItemComplete);
