@@ -1113,7 +1113,8 @@ bool SIKRigHierarchy::CanSetRootBoneOnSolvers()
 	Controller->GetSelectedSolvers(SelectedSolvers);
 	for (const TSharedPtr<FSolverStackElement>& Solver : SelectedSolvers)
 	{
-		if (AssetController->GetSolverAtIndex(Solver->IndexInStack)->UsesStartBone())
+		const FIKRigSolverBase* SolverInStack = AssetController->GetSolverAtIndex(Solver->IndexInStack);
+		if (SolverInStack && SolverInStack->UsesStartBone())
 		{
 			return true;
 		}
@@ -1177,7 +1178,8 @@ bool SIKRigHierarchy::CanSetEndBoneOnSolvers() const
 	Controller->GetSelectedSolvers(SelectedSolvers);
 	for (const TSharedPtr<FSolverStackElement>& Solver : SelectedSolvers)
 	{
-		if (AssetController->GetSolverAtIndex(Solver->IndexInStack)->UsesEndBone())
+		const FIKRigSolverBase* SolverInStack = AssetController->GetSolverAtIndex(Solver->IndexInStack);
+		if (SolverInStack && SolverInStack->UsesEndBone())
 		{
 			return true;
 		}
