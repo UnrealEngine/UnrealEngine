@@ -1666,11 +1666,12 @@ private:
 
                     { // IDENT
                         TSPtr<CExprIdentifierData> AttribArgIdentData = AttribArgDef->Element().As<CExprIdentifierData>();
-                        if (bIsEditableAttribute && AttribArgIdentData->GetName().AsStringView() == "ToolTip")
+                        const CUTF8StringView ArgName = AttribArgIdentData->GetName().AsStringView();
+                        if (bIsEditableAttribute && (ArgName == "ToolTip" || ArgName == "Categories"))
                         {
-                            // We exclude "ToolTip" from the digest so we don't have to write the logic to
+                            // We exclude "ToolTip" and "Categories" from the digest so we don't have to write the logic to
                             // ensure that the message is also part of the digest. In the future, if we ever
-                            // find a need to include the ToolTip, we can write that logic.
+                            // find a need to include those, we can write that logic.
                             continue;
                         }
                         ArgIdent = TNodePtr<Identifier>::New(AttribArgIdentData->GetName().AsStringView(), NullWhence());
