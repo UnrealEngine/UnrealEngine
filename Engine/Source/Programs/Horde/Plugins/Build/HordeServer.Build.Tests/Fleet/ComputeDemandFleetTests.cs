@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde.Compute;
-using HordeServer.Agents;
 using HordeServer.Agents.Fleet;
 using HordeServer.Agents.Pools;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,7 +27,7 @@ namespace HordeServer.Tests.Fleet
 			return ActivatorUtilities.CreateInstance<FleetService>(ServiceProvider, new StubFleetManagerFactory(_fleetManagerSpy), factories);
 		}
 
-		async Task ScaleAsync(FleetService service, IPool pool)
+		static async Task ScaleAsync(FleetService service, IPool pool)
 		{
 			PoolWithAgents poolWithAgents = (await service.GetPoolsWithAgentsAsync()).Single(x => x.Pool.Id == pool.Id);
 			await service.CalculateSizeAndScaleAsync(poolWithAgents.Pool, poolWithAgents.Agents, CancellationToken.None);

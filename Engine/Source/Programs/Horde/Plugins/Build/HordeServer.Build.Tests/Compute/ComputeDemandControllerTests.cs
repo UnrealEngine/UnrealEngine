@@ -53,7 +53,7 @@ namespace HordeServer.Tests.Compute
 			await client2.DeclareResourceNeedsAsync(s_cluster, "uba-pool", Demand(60, active: 32, queued: 8));
 
 			Assert.IsTrue(client1.ServerOrdersResourceNeeds, "This server says it orders reports");
-			ComputeService.ComputeDemand demand = (await computeService.GetComputeDemandAsync()).Single();
+			ComputeDemand demand = (await computeService.GetComputeDemandAsync()).Single();
 			Assert.AreEqual("uba-pool", demand.Pool);
 			Assert.AreEqual(100, demand.CoresNeeded);
 			Assert.AreEqual(100, demand.CoresDecayed);
@@ -134,7 +134,7 @@ namespace HordeServer.Tests.Compute
 			await using FakeHordeWebApp app = CreateApp();
 			using HttpClient http = app.CreateHttpClient();
 			using StringContent content = new(body, System.Text.Encoding.UTF8, "application/json");
-			using HttpResponseMessage response = await http.PostAsync($"api/v2/compute/{s_cluster}/resource-needs", content);
+			using HttpResponseMessage response = await http.PostAsync(new Uri($"api/v2/compute/{s_cluster}/resource-needs", UriKind.Relative), content);
 			Assert.AreEqual(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
 		}
 
@@ -151,9 +151,9 @@ namespace HordeServer.Tests.Compute
 			await client1.DeclareResourceNeedsAsync(s_cluster, "uba-pool", Demand(40));
 			await client2.DeclareResourceNeedsAsync(s_cluster, "", Demand(24));
 
-			List<ComputeService.ComputeDemand> demand = await computeService.GetComputeDemandAsync();
+			List<ComputeDemand> demand = await computeService.GetComputeDemandAsync();
 			Assert.AreEqual(40, demand.Single(x => x.Pool == "uba-pool").CoresNeeded);
-			Assert.AreEqual(24, demand.Single(x => x.Pool == "").CoresNeeded);
+			Assert.AreEqual(24, demand.Single(x => x.Pool.Length == 0).CoresNeeded);
 		}
 	}
 
@@ -167,8 +167,7 @@ namespace HordeServer.Tests.Compute
 		{
 			public List<string> Bodies { get; } = [];
 			public bool Stall { get; set; }
-			public string ResponseBody { get; set; } = "";
-			public Func<HttpContent>? Content { get; set; }
+			public Func<HttpContent> Content { get; set; } = () => new StringContent("");
 			public bool SequencedHeader { get; set; }
 			public int Conflicts { get; set; }
 
@@ -184,7 +183,7 @@ namespace HordeServer.Tests.Compute
 					Conflicts--;
 					return new HttpResponseMessage(System.Net.HttpStatusCode.Conflict);
 				}
-				HttpResponseMessage response = new(System.Net.HttpStatusCode.OK) { Content = Content?.Invoke() ?? new StringContent(ResponseBody) };
+				HttpResponseMessage response = new(System.Net.HttpStatusCode.OK) { Content = Content() };
 				if (SequencedHeader)
 				{
 					response.Headers.Add(ResourceNeedsMessage.SequencedHeader, "true");
@@ -253,7 +252,7 @@ namespace HordeServer.Tests.Compute
 		[DataRow(false, "", false, DisplayName = "No body")]
 		public async Task ClientLearnsWhetherTheServerOrdersReportsAsync(bool header, string body, bool ordered)
 		{
-			using Handler handler = new() { ResponseBody = body, SequencedHeader = header };
+			using Handler handler = new() { Content = () => new StringContent(body), SequencedHeader = header };
 			using HttpClient http = new(handler) { BaseAddress = new Uri("http://localhost/") };
 			using ServerComputeClient client = new(http, "session1", NullLogger.Instance);
 			Assert.IsFalse(client.ServerOrdersResourceNeeds, "Not assumed before the server says so");
@@ -267,14 +266,24 @@ namespace HordeServer.Tests.Compute
 		sealed class FailingContent : HttpContent
 		{
 			protected override Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context) => throw new IOException("Connection reset while reading the body");
-			protected override bool TryComputeLength(out long length) { length = 0; return false; }
+
+			protected override bool TryComputeLength(out long length)
+			{
+				length = 0;
+				return false;
+			}
 		}
 
 		// A body that never finishes arriving
 		sealed class StalledContent : HttpContent
 		{
 			protected override Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context) => Task.Delay(Timeout.Infinite);
-			protected override bool TryComputeLength(out long length) { length = 0; return false; }
+
+			protected override bool TryComputeLength(out long length)
+			{
+				length = 0;
+				return false;
+			}
 		}
 
 		[TestMethod]

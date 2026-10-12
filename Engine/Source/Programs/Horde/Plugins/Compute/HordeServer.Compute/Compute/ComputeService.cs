@@ -156,6 +156,18 @@ namespace HordeServer.Compute
 	}
 
 	/// <summary>
+	/// Demand for cores in one pool of a cluster, summed over the sessions reporting it
+	/// </summary>
+	/// <param name="ClusterId">Cluster ID</param>
+	/// <param name="Pool">Pool ID, empty for sessions that did not name one</param>
+	/// <param name="CoresNeeded">Cores needed, after the cluster's per-session and per-user caps</param>
+	/// <param name="CoresDecayed">Cores needed, with each session's demand decaying instead of dropping, after the same caps. What a pool should scale on.</param>
+	/// <param name="CoresGranted">Cores on helpers the sessions hold or have leased</param>
+	/// <param name="QueueDepth">Cores needed but not granted</param>
+	/// <param name="OldestWait">How long the longest-waiting session with uncovered demand has waited</param>
+	public record ComputeDemand(ClusterId ClusterId, string Pool, long CoresNeeded, long CoresDecayed, long CoresGranted, long QueueDepth, TimeSpan OldestWait);
+
+	/// <summary>
 	/// Assigns compute leases to agents
 	/// </summary>
 	public sealed class ComputeService : IHostedService, IAsyncDisposable
@@ -720,19 +732,6 @@ namespace HordeServer.Compute
 			=> _computeConfig.CurrentValue.TryGetComputeCluster(clusterId, out ComputeClusterConfig? config) ? config : s_defaultClusterConfig;
 
 		static long CapDemand(long cores, long? cap) => cap is long max ? Math.Min(cores, Math.Max(0, max)) : cores;
-
-
-		/// <summary>
-		/// Demand for cores in one pool of a cluster, summed over the sessions reporting it
-		/// </summary>
-		/// <param name="ClusterId">Cluster ID</param>
-		/// <param name="Pool">Pool ID, empty for sessions that did not name one</param>
-		/// <param name="CoresNeeded">Cores needed, after the cluster's per-session and per-user caps</param>
-		/// <param name="CoresDecayed">Cores needed, with each session's demand decaying instead of dropping, after the same caps. What a pool should scale on.</param>
-		/// <param name="CoresGranted">Cores on helpers the sessions hold or have leased</param>
-		/// <param name="QueueDepth">Cores needed but not granted</param>
-		/// <param name="OldestWait">How long the longest-waiting session with uncovered demand has waited</param>
-		public record ComputeDemand(ClusterId ClusterId, string Pool, long CoresNeeded, long CoresDecayed, long CoresGranted, long QueueDepth, TimeSpan OldestWait);
 
 		/// <summary>
 		/// Sums the reported demand of live sessions per cluster and pool, applying each cluster's demand caps

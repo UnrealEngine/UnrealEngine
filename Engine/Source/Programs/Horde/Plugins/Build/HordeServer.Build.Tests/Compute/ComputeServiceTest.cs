@@ -116,9 +116,9 @@ namespace HordeServer.Tests.Compute
 		void SetDemandCaps(int? perSession, int? perUser)
 			=> SetClusterConfig(new ComputeClusterConfig { Id = _cluster1, MaxDemandPerSession = perSession, MaxDemandPerUser = perUser });
 
-		async Task<ComputeService.ComputeDemand> GetSingleDemandAsync()
+		async Task<ComputeDemand> GetSingleDemandAsync()
 		{
-			List<ComputeService.ComputeDemand> demand = await ComputeService.GetComputeDemandAsync();
+			List<ComputeDemand> demand = await ComputeService.GetComputeDemandAsync();
 			Assert.AreEqual(1, demand.Count);
 			return demand[0];
 		}
@@ -134,9 +134,9 @@ namespace HordeServer.Tests.Compute
 			await Clock.AdvanceAsync(TimeSpan.FromSeconds(1)); // session1 has waited longest, so it takes the user's allowance first
 			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool2", Demand(100), user);
 
-			List<ComputeService.ComputeDemand> demand = await ComputeService.GetComputeDemandAsync();
-			ComputeService.ComputeDemand pool1 = demand.Single(x => x.Pool == "pool1");
-			ComputeService.ComputeDemand pool2 = demand.Single(x => x.Pool == "pool2");
+			List<ComputeDemand> demand = await ComputeService.GetComputeDemandAsync();
+			ComputeDemand pool1 = demand.Single(x => x.Pool == "pool1");
+			ComputeDemand pool2 = demand.Single(x => x.Pool == "pool2");
 			Assert.AreEqual(90, pool2.CoresNeeded); // What the user's allowance leaves after session1's need
 			Assert.AreEqual(90, pool2.CoresDecayed, "Never below need");
 			Assert.AreEqual(10, pool1.CoresDecayed, "Both needs fill the cap, leaving nothing for session1's decay");
@@ -151,7 +151,7 @@ namespace HordeServer.Tests.Compute
 			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(40, active: 40), user); // Covered, helpers busy
 			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool2", Demand(100), user); // Waiting
 
-			List<ComputeService.ComputeDemand> demand = await ComputeService.GetComputeDemandAsync();
+			List<ComputeDemand> demand = await ComputeService.GetComputeDemandAsync();
 			Assert.AreEqual(40, demand.Single(x => x.Pool == "pool1").CoresDecayed, "The waiting session does not take the covered one's cores");
 			Assert.AreEqual(60, demand.Single(x => x.Pool == "pool2").CoresNeeded);
 		}
@@ -186,7 +186,7 @@ namespace HordeServer.Tests.Compute
 			await Clock.AdvanceAsync(TimeSpan.FromSeconds(1));
 			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool2", Demand(90), user);
 
-			List<ComputeService.ComputeDemand> demand = await ComputeService.GetComputeDemandAsync();
+			List<ComputeDemand> demand = await ComputeService.GetComputeDemandAsync();
 			Assert.AreEqual(60, demand.Single(x => x.Pool == "pool1").CoresDecayed, "10 needed plus the 50 the two needs leave of the cap");
 			Assert.AreEqual(90, demand.Single(x => x.Pool == "pool2").CoresDecayed);
 		}
@@ -231,7 +231,7 @@ namespace HordeServer.Tests.Compute
 			// An older client never resends a report that was not accepted, so it is written regardless, with nothing carried from an earlier read
 			Assert.IsTrue(await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(10)));
 			ComputeService.OnResourceNeedsReadForTest = null;
-			ComputeService.ComputeDemand demand = await GetSingleDemandAsync();
+			ComputeDemand demand = await GetSingleDemandAsync();
 			Assert.AreEqual(10, demand.CoresNeeded);
 			Assert.AreEqual(10, demand.CoresDecayed, "Its own need, not decay carried from the 205-core read it lost the race to");
 		}
@@ -305,7 +305,7 @@ namespace HordeServer.Tests.Compute
 		{
 			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(0), sequence: 2, writerId: "client"); // The final zero
 			Assert.IsTrue(await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(100), sequence: 1, writerId: "client"), "Accepted, so the client does not resend it");
-			ComputeService.ComputeDemand demand = await GetSingleDemandAsync();
+			ComputeDemand demand = await GetSingleDemandAsync();
 			Assert.AreEqual(0, demand.CoresNeeded, "The stalled report did not bring the finished session back");
 			Assert.AreEqual(0, demand.CoresDecayed);
 
@@ -392,7 +392,7 @@ namespace HordeServer.Tests.Compute
 			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(Int32.MaxValue, active: Int32.MaxValue, queued: Int32.MaxValue));
 			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool1", Demand(Int32.MaxValue));
 
-			ComputeService.ComputeDemand demand = await GetSingleDemandAsync();
+			ComputeDemand demand = await GetSingleDemandAsync();
 			Assert.AreEqual(2L * Int32.MaxValue, demand.CoresNeeded);
 			Assert.AreEqual(2L * Int32.MaxValue, demand.CoresDecayed);
 			Assert.AreEqual(2L * Int32.MaxValue, demand.CoresGranted);
@@ -408,7 +408,7 @@ namespace HordeServer.Tests.Compute
 
 			await Clock.AdvanceAsync(TimeSpan.FromMinutes(3)); // The report expires
 			await ComputeService.RefreshDemandGaugesAsync();
-			ComputeService.ComputeDemand zero = ComputeService.DemandGaugeValues.Single();
+			ComputeDemand zero = ComputeService.DemandGaugeValues.Single();
 			Assert.AreEqual("pool1", zero.Pool);
 			Assert.AreEqual(0, zero.CoresNeeded + zero.CoresDecayed + zero.CoresGranted + zero.QueueDepth, "Reports zero rather than its last value");
 
@@ -422,7 +422,7 @@ namespace HordeServer.Tests.Compute
 		{
 			// Clients older than the demand contract report LogicalCores alone, without active, queued or remaining cores
 			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", new() { ["LogicalCores"] = 64, ["ram"] = 1000 });
-			ComputeService.ComputeDemand demand = await GetSingleDemandAsync();
+			ComputeDemand demand = await GetSingleDemandAsync();
 			Assert.AreEqual(64, demand.CoresNeeded);
 			Assert.AreEqual(64, demand.CoresDecayed);
 			Assert.AreEqual(0, demand.CoresGranted);
@@ -442,7 +442,7 @@ namespace HordeServer.Tests.Compute
 			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool1", Demand(10));
 			await ComputeService.SetResourceNeedsAsync(_cluster1, "session3", "pool1", Demand(10));
 
-			ComputeService.ComputeDemand demand = await GetSingleDemandAsync();
+			ComputeDemand demand = await GetSingleDemandAsync();
 			Assert.AreEqual(_cluster1, demand.ClusterId);
 			Assert.AreEqual("pool1", demand.Pool);
 			Assert.AreEqual(30, demand.CoresNeeded);
@@ -456,7 +456,7 @@ namespace HordeServer.Tests.Compute
 			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(48, active: 32, queued: 8));
 			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool1", Demand(16, active: 32)); // Holding more than it needs never offsets another session's queue
 
-			ComputeService.ComputeDemand demand = await GetSingleDemandAsync();
+			ComputeDemand demand = await GetSingleDemandAsync();
 			Assert.AreEqual(64, demand.CoresNeeded);
 			Assert.AreEqual(72, demand.CoresGranted);
 			Assert.AreEqual(8, demand.QueueDepth);
@@ -488,7 +488,7 @@ namespace HordeServer.Tests.Compute
 			await ComputeService.SetResourceNeedsAsync(_cluster1, "session2", "pool2", Demand(15), userA); // The cap spans pools
 			await ComputeService.SetResourceNeedsAsync(_cluster1, "session3", "pool1", Demand(15), userB);
 
-			List<ComputeService.ComputeDemand> demand = await ComputeService.GetComputeDemandAsync();
+			List<ComputeDemand> demand = await ComputeService.GetComputeDemandAsync();
 			Assert.AreEqual(35, demand.Sum(x => x.CoresNeeded));
 			Assert.AreEqual(35, demand.Sum(x => x.QueueDepth));
 		}
@@ -501,7 +501,7 @@ namespace HordeServer.Tests.Compute
 			Assert.AreEqual(100, (await GetSingleDemandAsync()).CoresDecayed);
 
 			await ComputeService.SetResourceNeedsAsync(_cluster1, "session1", "pool1", Demand(16, active: 16)); // Still holding a helper
-			ComputeService.ComputeDemand demand = await GetSingleDemandAsync();
+			ComputeDemand demand = await GetSingleDemandAsync();
 			Assert.AreEqual(16, demand.CoresNeeded);
 			Assert.AreEqual(100, demand.CoresDecayed);
 			Assert.AreEqual(0, demand.QueueDepth, "Queue depth uses current demand");

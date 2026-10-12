@@ -91,7 +91,7 @@ public class ComputeDemandAwsMetricStrategy : IPoolSizeStrategy
 
 		ClusterId clusterId = new(Settings.ComputeClusterId);
 		string demandPool = Settings.DemandPool ?? pool.Id.ToString();
-		ComputeService.ComputeDemand? demand = (await _computeService.GetComputeDemandAsync()).FirstOrDefault(x => x.ClusterId == clusterId && x.Pool == demandPool);
+		ComputeDemand? demand = (await _computeService.GetComputeDemandAsync()).FirstOrDefault(x => x.ClusterId == clusterId && x.Pool == demandPool);
 
 		DateTime utcNow = _clock.UtcNow;
 		long demandCores = demand?.CoresDecayed ?? 0;
