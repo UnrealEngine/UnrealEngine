@@ -703,7 +703,7 @@ static void StartSetSplashText( const SplashTextType::Type InType, const TCHAR* 
 
 void FWindowsPlatformSplash::Show()
 {
-	if(!GSplashScreenThread && FParse::Param(FCommandLine::Get(),TEXT("NOSPLASH")) != true && CVarWindowsApplicationShowSplash->GetBool())
+	if(!GSplashScreenThread && FParse::Param(FCommandLine::Get(),TEXT("NOSPLASH")) != true && CVarWindowsApplicationShowSplash->GetBool() && IsSplashAllowed())
 	{
 		const FText GameName = FText::FromString( FApp::GetProjectName() );
 

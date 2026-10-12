@@ -106,6 +106,9 @@ struct FGenericPlatformSplash
 	/** Hide the splash screen. */
 	inline static void Hide() { }
 
+	/** Checks Splash.ShowInGame; editor sessions bypass this setting. */
+	APPLICATIONCORE_API static bool IsSplashAllowed();
+
 	/**
 	 * Sets a custom splash image to display
 	 * 

@@ -178,12 +178,12 @@ static void StartSetSplashText( const SplashTextType::Type InType, const FText& 
 
 void FMacPlatformSplash::Show()
 {
-	if( !GSplashWindow && FParse::Param(FCommandLine::Get(),TEXT("NOSPLASH")) != true )
+	if( !GSplashWindow && FParse::Param(FCommandLine::Get(),TEXT("NOSPLASH")) != true && IsSplashAllowed() )
 	{
 		SCOPED_AUTORELEASE_POOL;
 
-        const FText GameName = FText::FromString(FApp::GetProjectName());
-        
+		const FText GameName = FText::FromString(FApp::GetProjectName());
+
 		const TCHAR* SplashImage = GIsEditor ? TEXT("EdSplash") : TEXT("Splash");
 
 		// make sure a splash was found

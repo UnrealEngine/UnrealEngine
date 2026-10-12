@@ -3,7 +3,9 @@
 #include "GenericPlatform/GenericPlatformSplash.h"
 
 #include "Containers/UnrealString.h"
+#include "CoreGlobals.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformSplash.h"
 #include "Internationalization/Text.h"
 #include "Misc/Paths.h"
@@ -48,6 +50,16 @@ void FGenericPlatformSplash::SetCustomSplashImage(const TCHAR* SplashFilename)
 void FGenericPlatformSplash::SetSplashText(const SplashTextType::Type InType, const TCHAR* InText)
 {
 	FPlatformSplash::SetSplashText(InType, FText::AsCultureInvariant(InText));
+}
+
+static TAutoConsoleVariable<bool> CVarSplashShowInGame(
+	TEXT("Splash.ShowInGame"),
+	true,
+	TEXT("Whether to show the splash screen when starting the game (default = true). Ignored by the editor."));
+
+bool FGenericPlatformSplash::IsSplashAllowed()
+{
+	return GIsEditor || CVarSplashShowInGame.GetValueOnAnyThread();
 }
 
 /**

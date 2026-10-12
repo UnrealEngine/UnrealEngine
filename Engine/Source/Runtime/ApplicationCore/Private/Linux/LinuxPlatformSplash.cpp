@@ -770,7 +770,7 @@ void FLinuxSplashState::Pump()
 void FLinuxPlatformSplash::Show( )
 {
 	// need to do a splash screen?
-	if(GSplashState || !FApp::CanEverRender() || FParse::Param(FCommandLine::Get(), TEXT("NOSPLASH")) == true)
+	if(GSplashState || !FApp::CanEverRender() || FParse::Param(FCommandLine::Get(), TEXT("NOSPLASH")) == true || !IsSplashAllowed())
 	{
 		return;
 	}
