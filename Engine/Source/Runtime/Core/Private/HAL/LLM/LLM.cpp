@@ -2116,8 +2116,8 @@ void FLLMGlobals::TickInnerNoLock()
 	// Cache the amount of memory used early, since some of these functions (FindOrAddTagData) can
 	// cause allocations, which will throw the numbers off slightly.
 	FPlatformMemoryStats PlatformStats = FPlatformMemory::GetStats();
-#if PLATFORM_DESKTOP
-	// virtual is working set + paged out memory.
+#if PLATFORM_WINDOWS
+	// UsedVirtual measures commit charge on Windows, but address space on Mac/Linux.
 	const int64 PlatformProcessMemory = static_cast<int64>(PlatformStats.UsedVirtual);
 #elif PLATFORM_ANDROID
 	// On some Android devices total used mem (VmRss + VmSwap) does not include GPU memory allocations
