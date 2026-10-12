@@ -540,6 +540,9 @@ namespace HordeServer.Storage
 		static readonly FieldDefinition<BlobInfo, string> s_blobAliasField
 			= new StringFieldDefinition<BlobInfo, string>($"{GetFieldName<BlobInfo>(x => x.Aliases)}.{GetFieldName<AliasInfo>(x => x.Name)}");
 
+		static readonly string s_blobImportsField = GetFieldName<BlobInfo>(x => x.Imports);
+		static readonly string s_refTargetBlobIdField = GetFieldName<RefInfo>(x => x.TargetBlobId);
+
 		class ObjectIdRedisConverter : IRedisConverter<ObjectId>
 		{
 			public ObjectId FromRedisValue(RedisValue value)
@@ -916,6 +919,70 @@ namespace HordeServer.Storage
 				return true;
 			}
 			return await _primaryRefCollection.Find(GetIncomingRefFilter(blobInfoId)).Limit(1).CountDocumentsAsync(cancellationToken) > 0;
+		}
+
+		const int GcImportQueryLimit = 1000;
+
+		/// <summary>
+		/// Batch form of <see cref="IsBlobReferencedAsync"/>. Returns the subset of the given blobs that are imported by another blob or targeted by a ref.
+		/// </summary>
+		internal async Task<HashSet<ObjectId>> FindReferencedBlobsAsync(IReadOnlyCollection<ObjectId> blobInfoIds, CancellationToken cancellationToken = default)
+		{
+			HashSet<ObjectId> referenced = new HashSet<ObjectId>();
+
+			// Each ref has a single target, so the result is bounded by the refs that point into the batch. Hinted for the same reason as
+			// the import query below.
+			List<BsonDocument> refs = await _primaryRefCollection
+				.Find(Builders<RefInfo>.Filter.In(x => x.TargetBlobId, blobInfoIds), new FindOptions { Hint = new BsonDocument(s_refTargetBlobIdField, 1) })
+				.Project(Builders<RefInfo>.Projection.Include(x => x.TargetBlobId).Exclude(x => x.Id))
+				.ToListAsync(cancellationToken);
+			foreach (BsonDocument refDocument in refs)
+			{
+				referenced.Add(refDocument[s_refTargetBlobIdField].AsObjectId);
+			}
+
+			// The positional projection returns only the first queried id that each document imports, so repeat the query with the ids
+			// not found yet until it finds nothing new. The limit bounds a single round for blobs with thousands of importers.
+			//
+			// The hint is required: without it, DocumentDB plans a full collection scan of Storage.Blobs once the $in list reaches about
+			// 40 ids. Do not remove it.
+			HashSet<ObjectId> remaining = new HashSet<ObjectId>(blobInfoIds.Where(x => !referenced.Contains(x)));
+			FindOptions options = new FindOptions { Hint = new BsonDocument(s_blobImportsField, 1) };
+			ProjectionDefinition<BlobInfo> projection = Builders<BlobInfo>.Projection.Include($"{s_blobImportsField}.$").Exclude(x => x.Id);
+			while (remaining.Count > 0)
+			{
+				List<BsonDocument> importers = await _primaryBlobCollection
+					.Find(Builders<BlobInfo>.Filter.AnyIn(x => x.Imports, remaining), options)
+					.Project(projection)
+					.Limit(GcImportQueryLimit)
+					.ToListAsync(cancellationToken);
+				if (importers.Count == 0)
+				{
+					break;
+				}
+
+				int numFound = 0;
+				foreach (BsonDocument importer in importers)
+				{
+					foreach (BsonValue import in importer[s_blobImportsField].AsBsonArray)
+					{
+						ObjectId importId = import.AsObjectId;
+						if (remaining.Remove(importId))
+						{
+							referenced.Add(importId);
+							numFound++;
+						}
+					}
+				}
+				if (numFound == 0)
+				{
+					// Every importer matched one of the remaining ids, so the projection is broken. Treating them as unreferenced
+					// would delete referenced blobs.
+					throw new StorageException("Import query returned importers without any of the queried blob ids.");
+				}
+			}
+
+			return referenced;
 		}
 
 		/// <summary>
@@ -1572,6 +1639,11 @@ namespace HordeServer.Storage
 			long _bytesFreed;
 			int _numItemsChecked;
 
+			int _flushedItemsRemoved;
+			long _flushedBytesFreed;
+			int _flushedItemsChecked;
+			double _flushedElapsedMs;
+
 			public int NumRemovedItems => _numItemsRemoved;
 			public long BytesFreed => Interlocked.Read(ref _bytesFreed);
 			public int NumItemsChecked => _numItemsChecked;
@@ -1584,7 +1656,28 @@ namespace HordeServer.Storage
 
 			public void OnCheckedItem()
 				=> Interlocked.Increment(ref _numItemsChecked);
+
+			public void OnCheckedItems(int count)
+				=> Interlocked.Add(ref _numItemsChecked, count);
+
+			/// <summary>
+			/// Adds the progress since the previous flush to the namespace counters, so long sweeps show up in the metrics while they run.
+			/// Not thread-safe: calls must not overlap.
+			/// </summary>
+			public void FlushTo(GcCounters counters, double elapsedMs)
+			{
+				int numItemsRemoved = NumRemovedItems;
+				long bytesFreed = BytesFreed;
+				int numItemsChecked = NumItemsChecked;
+				counters.AddSweep(numItemsRemoved - _flushedItemsRemoved, numItemsChecked - _flushedItemsChecked, bytesFreed - _flushedBytesFreed, elapsedMs - _flushedElapsedMs);
+				_flushedItemsRemoved = numItemsRemoved;
+				_flushedBytesFreed = bytesFreed;
+				_flushedItemsChecked = numItemsChecked;
+				_flushedElapsedMs = elapsedMs;
+			}
 		}
+
+		static readonly TimeSpan s_gcCounterFlushInterval = TimeSpan.FromSeconds(30.0);
 
 		async Task TickGcForNamespaceAsync(NamespaceInfo namespaceInfo, DateTime utcNow, CancellationToken cancellationToken)
 		{
@@ -1604,19 +1697,35 @@ namespace HordeServer.Storage
 				_logger.LogInformation("Running garbage collection for namespace {NamespaceId}...", namespaceInfo.Id);
 				GcSweepState sweepState = new GcSweepState();
 				AsyncEvent queueChangeEvent = new AsyncEvent();
-				Channel<SortedSetEntry<ObjectId>> channel = Channel.CreateBounded<SortedSetEntry<ObjectId>>(new BoundedChannelOptions(128));
+				int batchSize = Math.Max(1, storageConfig.GcBatchSize);
+				// Entries stay in the read window until they are acknowledged, so it must hold a full batch for every worker.
+				int readCount = Math.Max(1024, batchSize * storageConfig.GcWorkerCount);
+				Channel<SortedSetEntry<ObjectId>[]> channel = Channel.CreateBounded<SortedSetEntry<ObjectId>[]>(new BoundedChannelOptions(128));
 
+				using CancellationTokenSource flushCancellationSource = new CancellationTokenSource();
+				Task flushTask = FlushGcCountersDuringSweepAsync(namespaceInfo.Id, sweepState, timer, flushCancellationSource.Token);
 				try
 				{
+					// GcWorkerCount is the number of concurrent units of work: single entries, or batches when GcBatchSize is above 1.
 					await using AsyncPipeline pipeline = new AsyncPipeline(cancellationSource.Token);
-					_ = pipeline.AddTask(ctx => FindBlobsForReachabilityCheckAsync(namespaceInfo, channel.Writer, queueChangeEvent, ctx));
-					pipeline.AddTasks(storageConfig.GcWorkerCount, channel.Reader, (entry, ctx) => CheckReachabilityAsync(namespaceInfo, entry, sweepState, storageConfig, queueChangeEvent, ctx));
+					_ = pipeline.AddTask(ctx => FindBlobsForReachabilityCheckAsync(namespaceInfo, batchSize, readCount, channel.Writer, queueChangeEvent, ctx));
+					if (batchSize == 1)
+					{
+						pipeline.AddTasks(storageConfig.GcWorkerCount, channel.Reader, (batch, ctx) => CheckReachabilityAsync(namespaceInfo, batch[0], sweepState, storageConfig, queueChangeEvent, ctx));
+					}
+					else
+					{
+						pipeline.AddTasks(storageConfig.GcWorkerCount, channel.Reader, (batch, ctx) => CheckReachabilityBatchAsync(namespaceInfo, batch, sweepState, storageConfig, queueChangeEvent, ctx));
+					}
 					await pipeline.WaitForCompletionAsync();
 				}
 				finally
 				{
+					await flushCancellationSource.CancelAsync();
+					await flushTask;
+
 					// Failed or cancelled sweeps may already have committed deletions.
-					GetOrAddCounters(namespaceInfo.Id).AddSweep(sweepState.NumRemovedItems, sweepState.NumItemsChecked, sweepState.BytesFreed, timer.Elapsed.TotalMilliseconds);
+					sweepState.FlushTo(GetOrAddCounters(namespaceInfo.Id), timer.Elapsed.TotalMilliseconds);
 				}
 
 				await _gcState.UpdateAsync(state => state.FindOrAddNamespace(namespaceInfo.Id).LastTime = utcNow, cancellationToken);
@@ -1624,8 +1733,23 @@ namespace HordeServer.Storage
 			}
 		}
 
-		// Reads batches of blobs from the check set and queues them for reachability checking.
-		async Task FindBlobsForReachabilityCheckAsync(NamespaceInfo namespaceInfo, ChannelWriter<SortedSetEntry<ObjectId>> writer, AsyncEvent queueChangeEvent, CancellationToken cancellationToken)
+		async Task FlushGcCountersDuringSweepAsync(NamespaceId namespaceId, GcSweepState sweepState, Stopwatch timer, CancellationToken cancellationToken)
+		{
+			try
+			{
+				for (; ; )
+				{
+					await Task.Delay(s_gcCounterFlushInterval, cancellationToken);
+					sweepState.FlushTo(GetOrAddCounters(namespaceId), timer.Elapsed.TotalMilliseconds);
+				}
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+			}
+		}
+
+		// Reads the first readCount entries of the check set and queues them for reachability checking, in batches of up to batchSize entries.
+		async Task FindBlobsForReachabilityCheckAsync(NamespaceInfo namespaceInfo, int batchSize, int readCount, ChannelWriter<SortedSetEntry<ObjectId>[]> writer, AsyncEvent queueChangeEvent, CancellationToken cancellationToken)
 		{
 			HashSet<SortedSetEntry<ObjectId>> queuedItems = new HashSet<SortedSetEntry<ObjectId>>();
 			Stopwatch? timer = null;
@@ -1642,7 +1766,7 @@ namespace HordeServer.Storage
 					timer = Stopwatch.StartNew();
 				}
 
-				SortedSetEntry<ObjectId>[] entries = await _redisService.GetDatabase().SortedSetRangeByRankWithScoresAsync(checkSet, 0, 1023).WaitAsync(cancellationToken);
+				SortedSetEntry<ObjectId>[] entries = await _redisService.GetDatabase().SortedSetRangeByRankWithScoresAsync(checkSet, 0, readCount - 1).WaitAsync(cancellationToken);
 				if (entries.Length == 0)
 				{
 					_logger.LogInformation("Garbage collection complete for namespace {NamespaceId}", namespaceInfo.Id);
@@ -1653,13 +1777,23 @@ namespace HordeServer.Storage
 				// Entries already handed to a worker are identified by their generation. A republished entry carries a new
 				// generation and is checked again.
 				HashSet<SortedSetEntry<ObjectId>> nextQueuedItems = new HashSet<SortedSetEntry<ObjectId>>(entries.Length);
+				List<SortedSetEntry<ObjectId>> batch = new List<SortedSetEntry<ObjectId>>(batchSize);
 				foreach (SortedSetEntry<ObjectId> entry in entries)
 				{
 					if (!queuedItems.Contains(entry))
 					{
-						await writer.WriteAsync(entry, cancellationToken);
+						batch.Add(entry);
+						if (batch.Count == batchSize)
+						{
+							await writer.WriteAsync(batch.ToArray(), cancellationToken);
+							batch.Clear();
+						}
 					}
 					nextQueuedItems.Add(entry);
+				}
+				if (batch.Count > 0)
+				{
+					await writer.WriteAsync(batch.ToArray(), cancellationToken);
 				}
 				queuedItems = nextQueuedItems;
 
@@ -1737,6 +1871,139 @@ namespace HordeServer.Storage
 				queueChangeEvent.Latch();
 			}
 		}
+
+		/// <summary>
+		/// Checks a batch of entries with a fixed number of round trips, keeping the guarantees of <see cref="CheckReachabilityAsync"/>: an
+		/// object is deleted before its metadata, children are published only after the parent metadata is gone, and an entry is only
+		/// acknowledged once its check is complete and its generation is unchanged.
+		/// </summary>
+		/// <remarks>
+		/// The time between the reachability check and the object delete grows from one entry to one batch. The race with writers that
+		/// reattach an eligible unreferenced locator (see <see cref="TickGcForNamespaceAsync"/>) is unchanged, but its window is wider, so
+		/// keep batches small enough to finish well within a second.
+		/// </remarks>
+		async ValueTask CheckReachabilityBatchAsync(NamespaceInfo namespaceInfo, SortedSetEntry<ObjectId>[] entries, GcSweepState state, StorageConfig storageConfig, AsyncEvent queueChangeEvent, CancellationToken cancellationToken)
+		{
+			try
+			{
+				using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(StorageService)}.{nameof(CheckReachabilityBatchAsync)}");
+				span.SetAttribute("BatchSize", entries.Length);
+				long startTimestamp = Stopwatch.GetTimestamp();
+
+				ObjectId[] blobInfoIds = entries.Select(x => x.Element).ToArray();
+				HashSet<ObjectId> referenced = await FindReferencedBlobsAsync(blobInfoIds, cancellationToken);
+				span.SetAttribute("Referenced", referenced.Count);
+				span.SetAttribute("ReachabilityMs", Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds);
+
+				HashSet<ObjectId> failedIds = new HashSet<ObjectId>();
+				ObjectId[] unreferenced = blobInfoIds.Where(x => !referenced.Contains(x)).ToArray();
+				if (unreferenced.Length > 0)
+				{
+					long readTimestamp = Stopwatch.GetTimestamp();
+					FilterDefinition<BlobInfo> filter = GetBlobBatchFilter(namespaceInfo.Id, unreferenced);
+					ProjectionDefinition<BlobInfo> projection = Builders<BlobInfo>.Projection.Include(x => x.Path).Include(x => x.Length).Include(x => x.Imports);
+					List<BlobInfo> blobInfos = await _primaryBlobCollection.Find(filter).Project<BlobInfo>(projection).ToListAsync(cancellationToken);
+					span.SetAttribute("ReadMs", Stopwatch.GetElapsedTime(readTimestamp).TotalMilliseconds);
+
+					if (blobInfos.Count > 0)
+					{
+						if (storageConfig.EnableGc)
+						{
+							failedIds = await DeleteBlobBatchAsync(namespaceInfo, blobInfos, state, span, cancellationToken);
+						}
+						else
+						{
+							await _blobCollection.UpdateManyAsync(filter, Builders<BlobInfo>.Update.Set(x => x.GcVersion, CurrentGcVersion), cancellationToken: cancellationToken);
+							ObjectId[] imports = FilterGcEligible(blobInfos.SelectMany(x => x.Imports ?? []));
+							await PublishGcCascadeChecksAsync(namespaceInfo.Id, imports, cancellationToken);
+						}
+					}
+				}
+
+				// Entries whose object could not be deleted keep their metadata and stay queued.
+				SortedSetEntry<ObjectId>[] completed = entries.Where(x => !failedIds.Contains(x.Element)).ToArray();
+				state.OnCheckedItems(completed.Length);
+
+				// Recorded once per entry with the batch time divided evenly, so the histogram stays comparable with the per-blob path.
+				double durationMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds / entries.Length;
+				KeyValuePair<string, object?> namespaceTag = new KeyValuePair<string, object?>("namespace", namespaceInfo.Id.ToString());
+				for (int idx = 0; idx < entries.Length; idx++)
+				{
+					_gcReachabilityCheckDuration.Record(durationMs, namespaceTag);
+				}
+
+				long ackTimestamp = Stopwatch.GetTimestamp();
+				await RemoveGcChecksIfScoresMatchAsync(namespaceInfo.Id, completed, cancellationToken);
+				span.SetAttribute("AckMs", Stopwatch.GetElapsedTime(ackTimestamp).TotalMilliseconds);
+
+				if (failedIds.Count > 0)
+				{
+					// The producer does not dispatch an entry again while it stays queued, so end the sweep. The next sweep retries it.
+					throw new StorageException($"Unable to delete {failedIds.Count} objects in namespace {namespaceInfo.Id}. Their blobs remain queued for the next sweep.");
+				}
+			}
+			catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+			{
+				throw new StorageException("A garbage collection operation was cancelled without cancelling the sweep.", ex);
+			}
+			finally
+			{
+				queueChangeEvent.Latch();
+			}
+		}
+
+		/// <summary>
+		/// Deletes the objects and then the metadata of a batch of unreferenced blobs, and publishes their children.
+		/// </summary>
+		/// <returns>Ids of the blobs whose object could not be deleted. Their metadata is left in place.</returns>
+		async Task<HashSet<ObjectId>> DeleteBlobBatchAsync(NamespaceInfo namespaceInfo, List<BlobInfo> blobInfos, GcSweepState state, TelemetrySpan span, CancellationToken cancellationToken)
+		{
+			KeyValuePair<string, object?> namespaceTag = new KeyValuePair<string, object?>("namespace", namespaceInfo.Id.ToString());
+			Dictionary<ObjectKey, BlobInfo> keyToBlobInfo = blobInfos.ToDictionary(x => GetObjectKey(new BlobLocator(x.Path)));
+			_logger.LogDebug("Deleting {Count} {NamespaceId} blobs", keyToBlobInfo.Count, namespaceInfo.Id);
+
+			long deleteTimestamp = Stopwatch.GetTimestamp();
+			IReadOnlyList<ObjectKey> failedKeys = await namespaceInfo.Store.DeleteManyAsync(keyToBlobInfo.Keys.ToArray(), cancellationToken);
+			span.SetAttribute("ObjectDeleteMs", Stopwatch.GetElapsedTime(deleteTimestamp).TotalMilliseconds);
+			span.SetAttribute("ObjectDeleteFailures", failedKeys.Count);
+
+			HashSet<ObjectId> failedIds = failedKeys.Select(x => keyToBlobInfo[x].Id).ToHashSet();
+			if (failedIds.Count > 0)
+			{
+				_gcObjectDeleteFailuresCounter.Add(failedIds.Count, namespaceTag);
+				_logger.LogWarning("Unable to delete {FailedCount} of {Count} objects in namespace {NamespaceId} (first: {ObjectKey} for blob {BlobId})", failedIds.Count, keyToBlobInfo.Count, namespaceInfo.Id, failedKeys[0], keyToBlobInfo[failedKeys[0]].Id);
+			}
+
+			List<BlobInfo> deleted = blobInfos.Where(x => !failedIds.Contains(x.Id)).ToList();
+			span.SetAttribute("Deleted", deleted.Count);
+			if (deleted.Count > 0)
+			{
+				long metadataTimestamp = Stopwatch.GetTimestamp();
+				DeleteResult result = await _blobCollection.DeleteManyAsync(GetBlobBatchFilter(namespaceInfo.Id, deleted.Select(x => x.Id)), cancellationToken);
+				span.SetAttribute("MetadataDeleteMs", Stopwatch.GetElapsedTime(metadataTimestamp).TotalMilliseconds);
+				if (result.DeletedCount != deleted.Count)
+				{
+					_logger.LogWarning("Deleted {DeletedCount} blob documents in namespace {NamespaceId}, expected {ExpectedCount}", result.DeletedCount, namespaceInfo.Id, deleted.Count);
+				}
+
+				_gcBlobsDeletedCounter.Add(deleted.Count, namespaceTag);
+				foreach (BlobInfo blobInfo in deleted)
+				{
+					state.OnRemovedItem(blobInfo.Length);
+				}
+
+				// Publish children only after the parent edges are gone. The imports of an unreferenced blob only change if a writer
+				// reattaches it (the unfenced race described in TickGcForNamespaceAsync), so the documents read before the delete give
+				// the same children. If another consumer removed one of them concurrently, its children are only checked twice.
+				// Children still inside the grace period are left for ingestion. If this handoff fails, a scan reset is required.
+				ObjectId[] imports = FilterGcEligible(deleted.SelectMany(x => x.Imports ?? []));
+				await PublishGcCascadeChecksAsync(namespaceInfo.Id, imports, cancellationToken);
+			}
+			return failedIds;
+		}
+
+		static FilterDefinition<BlobInfo> GetBlobBatchFilter(NamespaceId namespaceId, IEnumerable<ObjectId> blobInfoIds)
+			=> Builders<BlobInfo>.Filter.In(x => x.Id, blobInfoIds) & Builders<BlobInfo>.Filter.Eq(x => x.NamespaceId, namespaceId);
 
 		async Task PublishGcCascadeChecksAsync(NamespaceId namespaceId, ObjectId[] blobIds, CancellationToken cancellationToken)
 		{

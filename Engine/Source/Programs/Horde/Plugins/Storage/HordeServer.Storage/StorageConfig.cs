@@ -61,6 +61,8 @@ namespace HordeServer.Storage
 
 		/// <summary>
 		/// Number of concurrent GC reachability-check workers. Default 8.
+		/// Each worker processes one queue entry at a time, or one batch of up to
+		/// <see cref="GcBatchSize"/> entries when that is greater than 1.
 		/// Reachability checks are I/O-bound (MongoDB queries), so higher values
 		/// scale throughput roughly linearly up to the database's capacity.
 		/// </summary>
@@ -87,9 +89,13 @@ namespace HordeServer.Storage
 		public int GcBlobIngestionBatchSize { get; set; } = 500;
 
 		/// <summary>
-		/// Number of blob IDs to batch together for the import-reachability check.
-		/// Default 1 (current per-blob behavior). When greater than 1, uses $in query to check
-		/// multiple blobs in a single MongoDB round-trip. Values of 50-200 recommended.
+		/// Number of GC queue entries each worker processes together. Default 1 (per-blob behavior).
+		/// When greater than 1, a batch costs a fixed number of round trips: one reachability query
+		/// per collection (repeated for imports until nothing new is found), one metadata read,
+		/// one batch object delete, one metadata delete, one cascade publish and one queue ack.
+		/// Only the S3 backend deletes a batch of objects in one request; other backends delete
+		/// them one at a time, so keep this at 1 for them.
+		/// Values of 50-200 recommended, with fewer workers than the per-blob path needs.
 		/// </summary>
 		public int GcBatchSize { get; set; } = 1;
 

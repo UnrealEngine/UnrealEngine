@@ -32,6 +32,10 @@ namespace HordeServer.Storage.Storage.ObjectStores
 			=> _primary.DeleteAsync(key, cancellationToken);
 
 		/// <inheritdoc/>
+		public Task<IReadOnlyList<ObjectKey>> DeleteManyAsync(IReadOnlyList<ObjectKey> keys, CancellationToken cancellationToken = default)
+			=> _primary.DeleteManyAsync(keys, cancellationToken);
+
+		/// <inheritdoc/>
 		public async Task<bool> ExistsAsync(ObjectKey key, CancellationToken cancellationToken = default)
 			=> await _primary.ExistsAsync(key, cancellationToken) || await _secondary.ExistsAsync(key, cancellationToken);
 

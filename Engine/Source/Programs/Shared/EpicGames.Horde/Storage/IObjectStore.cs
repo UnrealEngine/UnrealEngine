@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -72,6 +73,35 @@ namespace EpicGames.Horde.Storage
 		Task DeleteAsync(ObjectKey key, CancellationToken cancellationToken = default);
 
 		/// <summary>
+		/// Deletes a set of files. Failures to delete individual keys are reported through the return value rather than thrown.
+		/// The default implementation deletes each key with <see cref="DeleteAsync"/>; wrappers must forward this call so that
+		/// a batch implementation in the store they wrap is used.
+		/// </summary>
+		/// <param name="keys">Relative paths within the bucket</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Keys that could not be deleted</returns>
+		async Task<IReadOnlyList<ObjectKey>> DeleteManyAsync(IReadOnlyList<ObjectKey> keys, CancellationToken cancellationToken = default)
+		{
+			List<ObjectKey> failedKeys = [];
+			foreach (ObjectKey key in keys)
+			{
+				try
+				{
+					await DeleteAsync(key, cancellationToken);
+				}
+				catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+				{
+					throw;
+				}
+				catch (Exception)
+				{
+					failedKeys.Add(key);
+				}
+			}
+			return failedKeys;
+		}
+
+		/// <summary>
 		/// Gets a HTTP redirect for a read request
 		/// </summary>
 		/// <param name="key">Path to read from</param>
@@ -117,6 +147,7 @@ namespace EpicGames.Horde.Storage
 			public Task<IReadOnlyMemoryOwner<byte>> ReadAsync(ObjectKey key, int offset, int? length, CancellationToken cancellationToken) => _inner.ReadAsync(key, offset, length, cancellationToken);
 			public Task WriteAsync(ObjectKey key, Stream stream, CancellationToken cancellationToken) => _inner.WriteAsync(key, stream, cancellationToken);
 			public Task DeleteAsync(ObjectKey path, CancellationToken cancellationToken) => _inner.DeleteAsync(path, cancellationToken);
+			public Task<IReadOnlyList<ObjectKey>> DeleteManyAsync(IReadOnlyList<ObjectKey> keys, CancellationToken cancellationToken) => _inner.DeleteManyAsync(keys, cancellationToken);
 			public Task<bool> ExistsAsync(ObjectKey path, CancellationToken cancellationToken) => _inner.ExistsAsync(path, cancellationToken);
 			public Task<long> GetSizeAsync(ObjectKey path, CancellationToken cancellationToken) => _inner.GetSizeAsync(path, cancellationToken);
 			public ValueTask<Uri?> TryGetReadRedirectAsync(ObjectKey path, CancellationToken cancellationToken = default) => _inner.TryGetReadRedirectAsync(path, cancellationToken);

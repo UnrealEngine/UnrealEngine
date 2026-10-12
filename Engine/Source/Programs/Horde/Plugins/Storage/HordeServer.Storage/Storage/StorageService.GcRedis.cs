@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde.Storage;
+using EpicGames.Redis;
 using HordeServer.Server;
 using MongoDB.Bson;
 using StackExchange.Redis;
@@ -147,6 +148,15 @@ namespace HordeServer.Storage
 			return 0
 			""";
 
+		const string RemoveGcChecksScript = """
+			for index = 1, #ARGV, 2 do
+				local score = redis.call('ZSCORE', KEYS[1], ARGV[index])
+				if score and tonumber(score) == tonumber(ARGV[index + 1]) then
+					redis.call('ZREM', KEYS[1], ARGV[index])
+				end
+			end
+			""";
+
 		internal async Task PublishGcChecksAsync(NamespaceId namespaceId, IReadOnlyCollection<ObjectId> blobIds, CancellationToken cancellationToken)
 		{
 			ObjectId[] uniqueBlobIds = blobIds.Distinct().ToArray();
@@ -235,6 +245,27 @@ namespace HordeServer.Storage
 			RedisKey[] keys = [GetGcCheckSet(namespaceId).Inner];
 			RedisValue[] arguments = [blobId.ToByteArray(), score];
 			return (long)await _redisService.GetDatabase().ScriptEvaluateAsync(RemoveGcCheckScript, keys, arguments).WaitAsync(cancellationToken) != 0;
+		}
+
+		/// <summary>
+		/// Batch form of <see cref="RemoveGcCheckIfScoreMatchesAsync"/>.
+		/// </summary>
+		async Task RemoveGcChecksIfScoresMatchAsync(NamespaceId namespaceId, IReadOnlyCollection<SortedSetEntry<ObjectId>> entries, CancellationToken cancellationToken)
+		{
+			if (entries.Count == 0)
+			{
+				return;
+			}
+
+			RedisKey[] keys = [GetGcCheckSet(namespaceId).Inner];
+			RedisValue[] arguments = new RedisValue[entries.Count * 2];
+			int idx = 0;
+			foreach (SortedSetEntry<ObjectId> entry in entries)
+			{
+				arguments[idx++] = entry.Element.ToByteArray();
+				arguments[idx++] = entry.Score;
+			}
+			await _redisService.GetDatabase().ScriptEvaluateAsync(RemoveGcChecksScript, keys, arguments).WaitAsync(cancellationToken);
 		}
 	}
 }

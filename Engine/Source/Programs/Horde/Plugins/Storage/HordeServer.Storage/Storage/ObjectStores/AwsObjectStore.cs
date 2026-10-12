@@ -531,6 +531,81 @@ namespace HordeServer.Storage.ObjectStores
 			await _client.DeleteObjectAsync(newDeleteRequest, cancellationToken);
 		}
 
+		/// <summary>
+		/// Maximum number of keys S3 accepts in a single DeleteObjects request
+		/// </summary>
+		const int MaxKeysPerDeleteRequest = 1000;
+
+		/// <inheritdoc/>
+		public async Task<IReadOnlyList<ObjectKey>> DeleteManyAsync(IReadOnlyList<ObjectKey> keys, CancellationToken cancellationToken)
+		{
+			List<ObjectKey> failedKeys = new List<ObjectKey>();
+			foreach (ObjectKey[] chunk in keys.Chunk(MaxKeysPerDeleteRequest))
+			{
+				failedKeys.AddRange(await DeleteChunkAsync(chunk, cancellationToken));
+			}
+			return failedKeys;
+		}
+
+		async Task<IEnumerable<ObjectKey>> DeleteChunkAsync(ObjectKey[] keys, CancellationToken cancellationToken)
+		{
+			using TelemetrySpan span = OpenTelemetryTracers.Horde.StartActiveSpan($"{nameof(AwsObjectStore)}.{nameof(DeleteManyAsync)}");
+			span.SetAttribute("count", keys.Length);
+
+			Dictionary<string, ObjectKey> pathToKey = new Dictionary<string, ObjectKey>(keys.Length, StringComparer.Ordinal);
+			DeleteObjectsRequest request = new DeleteObjectsRequest();
+			request.BucketName = _options.AwsBucketName;
+			request.Quiet = true;
+			foreach (ObjectKey key in keys)
+			{
+				string path = GetFullPath(key);
+				if (pathToKey.TryAdd(path, key))
+				{
+					request.AddKey(path);
+				}
+			}
+
+			List<DeleteError> errors;
+			try
+			{
+				DeleteObjectsResponse response = await _client.DeleteObjectsAsync(request, cancellationToken);
+				errors = response.DeleteErrors ?? new List<DeleteError>();
+			}
+			catch (DeleteObjectsException ex)
+			{
+				// Thrown by the SDK when the request succeeds but some keys were not deleted
+				errors = ex.Response?.DeleteErrors ?? new List<DeleteError>();
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				throw;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "S3 delete of {Count} objects from {BucketName} failed: {Message}", pathToKey.Count, request.BucketName, ex.Message);
+				span.SetAttribute("failed", pathToKey.Count);
+				return pathToKey.Values;
+			}
+
+			List<ObjectKey> failedKeys = new List<ObjectKey>(errors.Count);
+			foreach (DeleteError error in errors)
+			{
+				if (!pathToKey.TryGetValue(error.Key, out ObjectKey key))
+				{
+					// An error that cannot be attributed could belong to any key in the request
+					failedKeys = [.. pathToKey.Values];
+					break;
+				}
+				failedKeys.Add(key);
+			}
+			if (errors.Count > 0)
+			{
+				_logger.LogWarning("S3 delete of {Count} objects from {BucketName} failed for {FailedCount} keys (first: {Key}, {Code}: {Message})", pathToKey.Count, request.BucketName, errors.Count, errors[0].Key, errors[0].Code, errors[0].Message);
+			}
+			span.SetAttribute("failed", failedKeys.Count);
+			return failedKeys;
+		}
+
 		/// <inheritdoc/>
 		public async Task<bool> ExistsAsync(ObjectKey key, CancellationToken cancellationToken)
 		{

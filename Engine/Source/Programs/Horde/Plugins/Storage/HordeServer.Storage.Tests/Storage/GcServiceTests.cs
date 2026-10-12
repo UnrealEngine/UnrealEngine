@@ -20,9 +20,9 @@ namespace HordeServer.Tests.Storage
 
 	[TestClass]
 	[DoNotParallelize]
-	public sealed class GcServiceTests : GcTestSetup
+	public class GcServiceTests : GcTestSetup
 	{
-		FaultingObjectStore FaultingStore => ServiceProvider.GetRequiredService<FaultingObjectStore>();
+		protected FaultingObjectStore FaultingStore => ServiceProvider.GetRequiredService<FaultingObjectStore>();
 		protected override MemoryObjectStore ObjectStore => FaultingStore.Inner;
 
 		protected override void ConfigureServices(IServiceCollection services)
@@ -262,6 +262,67 @@ namespace HordeServer.Tests.Storage
 			Assert.IsFalse(ObjectStore.Blobs.ContainsKey(GetObjectKey(child)));
 		}
 
+		[TestMethod]
+		public async Task MixedBatch_DeletesOnlyUnreferencedBlobsAndAcksEveryEntryAsync()
+		{
+			await SetupAsync(config => config.GcWorkerCount = 1);
+			(IHashedBlobRef imported, ObjectId importedId) = await WriteBlobWithMetadataAsync();
+			(IHashedBlobRef importer, ObjectId importerId) = await WriteBlobWithMetadataAsync(imported);
+			await Store.AddRefAsync(new RefName("importer"), importer);
+			(IHashedBlobRef unreferenced, ObjectId unreferencedId) = await WriteBlobWithMetadataAsync();
+			await AdvanceGcWatermarkAsync();
+			ObjectId missingId = ObjectId.GenerateNewId();
+			await StorageService.PublishGcChecksAsync(NamespaceId, [importedId, importerId, unreferencedId, missingId], CancellationToken.None);
+
+			await TickGcAsync();
+
+			Assert.IsTrue(await BlobExistsAsync(importedId));
+			Assert.IsTrue(await BlobExistsAsync(importerId));
+			Assert.IsTrue(ObjectStore.Blobs.ContainsKey(GetObjectKey(imported)));
+			Assert.IsTrue(ObjectStore.Blobs.ContainsKey(GetObjectKey(importer)));
+			Assert.IsFalse(await BlobExistsAsync(unreferencedId));
+			Assert.IsFalse(ObjectStore.Blobs.ContainsKey(GetObjectKey(unreferenced)));
+			Assert.AreEqual(0, (await GetCheckSetAsync()).Count);
+			Assert.AreEqual(4, StorageService.ReadAndResetGcCounters()[NamespaceId].BlobsChecked);
+		}
+
+		[TestMethod]
+		public async Task ScoreChangedDuringCheck_EntryIsCheckedAgainAsync()
+		{
+			await SetupAsync(config => config.GcWorkerCount = 1);
+			(_, ObjectId targetId) = await WriteBlobWithMetadataAsync();
+			await AdvanceGcWatermarkAsync();
+			await StorageService.PublishGcChecksAsync(NamespaceId, [targetId], CancellationToken.None);
+			FaultingStore.AfterNextDeleteAsync = () => StorageService.PublishGcChecksAsync(NamespaceId, [targetId], CancellationToken.None);
+
+			await TickGcAsync();
+
+			Assert.IsFalse(await BlobExistsAsync(targetId));
+			Assert.AreEqual(0, (await GetCheckSetAsync()).Count);
+			(long blobsDeleted, long blobsChecked, _, _, _, _, _) = StorageService.ReadAndResetGcCounters()[NamespaceId];
+			Assert.AreEqual(1, blobsDeleted);
+			Assert.AreEqual(2, blobsChecked);
+		}
+
+		[TestMethod]
+		public async Task ParentAndChildQueuedTogether_ChildIsCollectedInSameSweepAsync()
+		{
+			// The child looks referenced until its parent is deleted. The cascade then gives it a new generation, so the ack of the
+			// generation it was checked under must not remove it.
+			await SetupAsync();
+			(IHashedBlobRef child, ObjectId childId) = await WriteBlobWithMetadataAsync();
+			(_, ObjectId parentId) = await WriteBlobWithMetadataAsync(child);
+			await AdvanceGcWatermarkAsync();
+			await StorageService.PublishGcChecksAsync(NamespaceId, [childId, parentId], CancellationToken.None);
+
+			await TickGcAsync();
+
+			Assert.IsFalse(await BlobExistsAsync(parentId));
+			Assert.IsFalse(await BlobExistsAsync(childId));
+			Assert.AreEqual(0, ObjectStore.Blobs.Count);
+			Assert.AreEqual(0, (await GetCheckSetAsync()).Count);
+		}
+
 		static async Task<HashSet<BlobLocator>> FindNodesAsync(IStorageNamespace store, IEnumerable<IBlobRef> roots)
 		{
 			HashSet<BlobLocator> nodes = new HashSet<BlobLocator>();
@@ -325,9 +386,10 @@ namespace HordeServer.Tests.Storage
 			public IObjectStore CreateObjectStore(BackendConfig backendConfig) => store;
 		}
 
-		sealed class FaultingObjectStore : IObjectStore
+		protected sealed class FaultingObjectStore : IObjectStore
 		{
 			public MemoryObjectStore Inner { get; } = new MemoryObjectStore();
+			public HashSet<ObjectKey> FailingKeys { get; } = new HashSet<ObjectKey>();
 			public Exception? NextDeleteException { get; set; }
 			public Func<Task>? AfterNextDeleteAsync { get; set; }
 			public bool SupportsRedirects => Inner.SupportsRedirects;
@@ -345,6 +407,11 @@ namespace HordeServer.Tests.Storage
 
 			public async Task DeleteAsync(ObjectKey key, CancellationToken cancellationToken = default)
 			{
+				if (FailingKeys.Contains(key))
+				{
+					throw new IOException($"Injected delete failure for {key}.");
+				}
+
 				Exception? exception = NextDeleteException;
 				NextDeleteException = null;
 				if (exception != null)
@@ -369,6 +436,83 @@ namespace HordeServer.Tests.Storage
 		}
 	}
 
+	[TestClass]
+	[DoNotParallelize]
+	public sealed class GcServiceBatchedTests : GcServiceTests
+	{
+		protected override int GcBatchSize => 50;
+
+		[TestMethod]
+		public async Task PartialObjectDeleteFailure_RetainsOnlyFailedBlobsAsync()
+		{
+			// The namespace prefix routes deletes through PrefixedObjectStore, which has to map the failed keys back.
+			await SetupAsync(config => config.Namespaces[0].Prefix = "ns");
+			(IHashedBlobRef failingChild, ObjectId failingChildId) = await WriteBlobWithMetadataAsync();
+			(IHashedBlobRef failing, ObjectId failingId) = await WriteBlobWithMetadataAsync(failingChild);
+			(IHashedBlobRef deleted, ObjectId deletedId) = await WriteBlobWithMetadataAsync();
+			await AdvanceGcWatermarkAsync();
+			await StorageService.PublishGcChecksAsync(NamespaceId, [failingId, deletedId], CancellationToken.None);
+			FaultingStore.FailingKeys.Add(GetPrefixedObjectKey(failing));
+
+			await TickGcAsync();
+
+			HashSet<ObjectId> queued = await GetCheckSetAsync();
+			Assert.IsTrue(await BlobExistsAsync(failingId));
+			Assert.IsTrue(ObjectStore.Blobs.ContainsKey(GetPrefixedObjectKey(failing)));
+			Assert.IsTrue(queued.Contains(failingId));
+			Assert.IsFalse(queued.Contains(failingChildId));
+			Assert.IsFalse(await BlobExistsAsync(deletedId));
+			Assert.IsFalse(ObjectStore.Blobs.ContainsKey(GetPrefixedObjectKey(deleted)));
+			Assert.IsFalse(queued.Contains(deletedId));
+
+			FaultingStore.FailingKeys.Clear();
+			await TickGcAsync();
+
+			Assert.IsFalse(await BlobExistsAsync(failingId));
+			Assert.IsFalse(ObjectStore.Blobs.ContainsKey(GetPrefixedObjectKey(failing)));
+			Assert.IsFalse(await BlobExistsAsync(failingChildId));
+			Assert.IsFalse(ObjectStore.Blobs.ContainsKey(GetPrefixedObjectKey(failingChild)));
+			Assert.AreEqual(0, (await GetCheckSetAsync()).Count);
+		}
+
+		static ObjectKey GetPrefixedObjectKey(IHashedBlobRef handle)
+			=> new ObjectKey($"ns/{GetObjectKey(handle)}");
+
+		[TestMethod]
+		public async Task Cascade_LeavesYoungChildrenForIngestionAsync()
+		{
+			await SetupAsync();
+			await AdvanceGcWatermarkAsync();
+			BlobInfo child = await AddYoungMetadataBlobAsync("young-child");
+			BlobInfo parent = await AddMetadataBlobAsync("old-parent", child.Locator);
+			await StorageService.PublishGcChecksAsync(NamespaceId, [parent.Id], CancellationToken.None);
+
+			await TickGcAsync();
+
+			Assert.IsFalse(await BlobExistsAsync(parent.Id));
+			Assert.IsTrue(await BlobExistsAsync(child.Id));
+			Assert.AreEqual(0, (await GetCheckSetAsync()).Count);
+		}
+
+		[TestMethod]
+		public async Task FindReferencedBlobs_FindsEveryReferencedBlobInBatchAsync()
+		{
+			await SetupAsync();
+			List<BlobInfo> blobs = new List<BlobInfo>();
+			for (int idx = 0; idx < 60; idx++)
+			{
+				blobs.Add(await AddMetadataBlobAsync($"batch-{idx}"));
+			}
+			await AddMetadataBlobAsync("importer", blobs[3].Locator, blobs[7].Locator, blobs[50].Locator);
+			await AddMetadataBlobAsync("second-importer", blobs[7].Locator);
+			await Store.AddRefAsync(new RefName("ref"), Store.CreateBlobRef(IoHash.Zero, new BlobLocator($"{blobs[10].Locator}#0")));
+
+			HashSet<ObjectId> referenced = await StorageService.FindReferencedBlobsAsync(blobs.Select(x => x.Id).ToArray());
+
+			CollectionAssert.AreEquivalent(new[] { blobs[3].Id, blobs[7].Id, blobs[10].Id, blobs[50].Id }, referenced.ToArray());
+		}
+	}
+
 	public abstract class GcTestSetup : ServerTestSetup
 	{
 		protected static readonly BackendId BackendId = new BackendId("default-backend");
@@ -377,6 +521,7 @@ namespace HordeServer.Tests.Storage
 		protected StorageService StorageService => ServiceProvider.GetRequiredService<StorageService>();
 		protected IStorageNamespace Store => StorageService.GetNamespace(NamespaceId);
 		protected StorageConfig StorageConfig { get; private set; } = new StorageConfig();
+		protected virtual int GcBatchSize => 1;
 
 		protected GcTestSetup()
 		{
@@ -389,6 +534,7 @@ namespace HordeServer.Tests.Storage
 			StorageConfig storageConfig = new StorageConfig();
 			storageConfig.Backends.Add(new BackendConfig { Id = BackendId, Type = StorageBackendType.Memory });
 			storageConfig.Namespaces.Add(new NamespaceConfig { Id = NamespaceId, Backend = BackendId, GcDelayHrs = 0.0 });
+			storageConfig.GcBatchSize = GcBatchSize;
 			configure?.Invoke(storageConfig);
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.Add(new PluginName("storage"), storageConfig);

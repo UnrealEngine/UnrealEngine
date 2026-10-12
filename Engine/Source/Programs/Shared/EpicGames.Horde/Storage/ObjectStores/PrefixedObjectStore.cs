@@ -1,7 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -36,6 +38,19 @@ namespace EpicGames.Horde.Storage.ObjectStores
 
 		/// <inheritdoc/>
 		public Task DeleteAsync(ObjectKey locator, CancellationToken cancellationToken = default) => _inner.DeleteAsync(GetKeyWithPrefix(locator), cancellationToken);
+
+		/// <inheritdoc/>
+		public async Task<IReadOnlyList<ObjectKey>> DeleteManyAsync(IReadOnlyList<ObjectKey> keys, CancellationToken cancellationToken = default)
+		{
+			Dictionary<ObjectKey, ObjectKey> prefixedKeyToKey = new(keys.Count);
+			foreach (ObjectKey key in keys)
+			{
+				prefixedKeyToKey[GetKeyWithPrefix(key)] = key;
+			}
+
+			IReadOnlyList<ObjectKey> failedKeys = await _inner.DeleteManyAsync([.. prefixedKeyToKey.Keys], cancellationToken);
+			return [.. failedKeys.Select(x => prefixedKeyToKey[x])];
+		}
 
 		/// <inheritdoc/>
 		public Task<bool> ExistsAsync(ObjectKey locator, CancellationToken cancellationToken = default) => _inner.ExistsAsync(GetKeyWithPrefix(locator), cancellationToken);
