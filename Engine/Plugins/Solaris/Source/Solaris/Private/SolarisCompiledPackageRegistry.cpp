@@ -365,6 +365,7 @@ void FCompiledPackageRegistry::AddDigest(FName VersePackageName, const uLang::CU
 			PreloadSet.PreloadAssets = Entry.Value;
 			VariantDigest->PreloadableAssets.Emplace(MoveTemp(PreloadSet));
 		}
+		VariantDigest->PreloadableAssetObjectPaths = CompiledPackage.PreloadExportObjectPaths;
 	}
 
 	TSet<uLang::CUTF8String> Dependencies;
@@ -712,6 +713,19 @@ bool FCompiledPackageRegistry::SetPackagePreloadExports(FName VersePackageName, 
 		bDidPackageExist = false;
 	}
 	CompiledPackage->PreloadExports = PreloadExports;
+	return bDidPackageExist;
+}
+
+bool FCompiledPackageRegistry::SetPackagePreloadExportObjectPaths(FName VersePackageName, const FVersePathPreloadObjectPathMap& ObjectPaths)
+{
+	bool bDidPackageExist = true;
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		CompiledPackage = &Packages.Add(VersePackageName);
+		bDidPackageExist = false;
+	}
+	CompiledPackage->PreloadExportObjectPaths = ObjectPaths;
 	return bDidPackageExist;
 }
 

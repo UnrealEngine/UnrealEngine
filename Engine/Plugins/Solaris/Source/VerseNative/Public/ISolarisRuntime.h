@@ -6,6 +6,7 @@
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/SoftObjectPath.h"
 #include "uLang/CompilerPasses/CompilerTypes.h"
 #include "uLang/Diagnostics/Diagnostics.h"
 
@@ -20,6 +21,8 @@ class UVerseDigest;
 struct FSolMethodDiagnosticLocus;
 typedef TMap<uLang::CUTF8String, TSet<FName>> FVersePathAssetPathMap;
 typedef TMap<FString, TSet<FPrimaryAssetId>> FVersePathPreloadPathMap;
+// Verse path -> object paths of the assets it requests for preload, before AssetRegistry resolution
+typedef TMap<FString, TSet<FSoftObjectPath>> FVersePathPreloadObjectPathMap;
 
 // One Verse definition's DIRECT (single-hop) dependencies
 struct FVersePathDeps
@@ -142,6 +145,7 @@ public:
 	virtual bool SetPackagePluginDependencies(const FName VersePackageName, const TArray<FName>& PluginDependencies) = 0;
 	virtual bool GetPackagePreloadExports(const FName VersePackageName, FVersePathPreloadPathMap& OutAssetExports) = 0;
 	virtual bool SetPackagePreloadExports(const FName VersePackageName, const FVersePathPreloadPathMap& AssetExports) = 0;
+	virtual bool SetPackagePreloadExportObjectPaths(const FName VersePackageName, const FVersePathPreloadObjectPathMap& ObjectPaths) = 0;
 	virtual bool GetPackagePreloadDependencies(const FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadDependencies) = 0;
 	virtual bool SetPackagePreloadDependencies(const FName VersePackageName, const TSet<FPrimaryAssetId>& PreloadDependencies) = 0;
 

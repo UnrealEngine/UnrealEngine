@@ -499,6 +499,12 @@ bool FSolarisRuntime::SetPackagePreloadExports(const FName VersePackageName, con
 	return CompiledPackageRegistry->SetPackagePreloadExports(VersePackageName, AssetExports);
 }
 
+bool FSolarisRuntime::SetPackagePreloadExportObjectPaths(const FName VersePackageName, const FVersePathPreloadObjectPathMap& ObjectPaths)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->SetPackagePreloadExportObjectPaths(VersePackageName, ObjectPaths);
+}
+
 bool FSolarisRuntime::GetPackagePreloadDependencies(const FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadDependencies)
 {
 	EnsureCompiledPackageRegistryExists();

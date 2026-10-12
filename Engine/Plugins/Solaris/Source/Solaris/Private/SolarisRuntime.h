@@ -105,6 +105,7 @@ public:
 	virtual bool SetPackagePluginDependencies(const FName VersePackageName, const TArray<FName>& PluginDependencies) override;
 	virtual bool GetPackagePreloadExports(const FName VersePackageName, FVersePathPreloadPathMap& OutAssetExports) override;
 	virtual bool SetPackagePreloadExports(const FName VersePackageName, const FVersePathPreloadPathMap& AssetExports) override;
+	virtual bool SetPackagePreloadExportObjectPaths(const FName VersePackageName, const FVersePathPreloadObjectPathMap& ObjectPaths) override;
 	virtual bool GetPackagePreloadDependencies(const FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadDependencies) override;
 	virtual bool SetPackagePreloadDependencies(const FName VersePackageName, const TSet<FPrimaryAssetId>& PreloadDependencies) override;
 

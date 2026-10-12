@@ -101,7 +101,7 @@ namespace SolarisIde_Impl
 struct AUTORTFM_DISABLE FAssetUsageVisitor : public uLang::SAstVisitor
 {
 	virtual ~FAssetUsageVisitor() = default;
-	explicit FAssetUsageVisitor(const uLang::TSRef<uLang::CSemanticProgram>& InSemanticProgram, TMap<uLang::CUTF8String, FVersePathAssetPathMap>& InPackageToUsedAssets, TMap<uLang::CUTF8String, FVersePathDepsMap>& InPackageToDepsGraph, TMap<uLang::CUTF8String, FVersePathPreloadPathMap>& InPackageToPreloadAssets, TMap<uLang::CUTF8String, TSet<FPrimaryAssetId>>& PackageToPreloadDependencies, FVersePathPreloadPathMap& InPreloadAssetList);
+	explicit FAssetUsageVisitor(const uLang::TSRef<uLang::CSemanticProgram>& InSemanticProgram, TMap<uLang::CUTF8String, FVersePathAssetPathMap>& InPackageToUsedAssets, TMap<uLang::CUTF8String, FVersePathDepsMap>& InPackageToDepsGraph, TMap<uLang::CUTF8String, FVersePathPreloadPathMap>& InPackageToPreloadAssets, TMap<uLang::CUTF8String, FVersePathPreloadObjectPathMap>& InPackageToPreloadObjectPaths, TMap<uLang::CUTF8String, TSet<FPrimaryAssetId>>& PackageToPreloadDependencies, FVersePathPreloadPathMap& InPreloadAssetList);
 
 	//~ Begin SAstVisitor interface
 	virtual void Visit(const char* FieldName, uLang::CAstNode& AstNode) override
@@ -288,6 +288,8 @@ private:
 	TMap<uLang::CUTF8String, FVersePathDepsMap>& PackageToDepsGraph;
 	// AssetInjection owned map of all assets available for preload per package
 	TMap<uLang::CUTF8String, FVersePathPreloadPathMap>& PackageToPreloadAssets;
+	// AssetInjection owned map of the object paths behind PackageToPreloadAssets, including unresolved ones
+	TMap<uLang::CUTF8String, FVersePathPreloadObjectPathMap>& PackageToPreloadObjectPaths;
 	// AssetInjection owned map of all assets needing preload per package
 	TMap<uLang::CUTF8String, TSet<FPrimaryAssetId>>& PackageToPreloadAssetDependencies;
 	// AssetInjection owned map of all assets that globally qualify for preload, including cooked packages.
@@ -298,11 +300,12 @@ private:
 	bool bProcessingUserPackages = false;
 };
 
-FAssetUsageVisitor::FAssetUsageVisitor(const uLang::TSRef<uLang::CSemanticProgram>& InSemanticProgram, TMap<uLang::CUTF8String, FVersePathAssetPathMap>& InPackageToUsedAssets, TMap<uLang::CUTF8String, FVersePathDepsMap>& InPackageToDepsGraph, TMap<uLang::CUTF8String, FVersePathPreloadPathMap>& InPackageToPreloadAssets, TMap<uLang::CUTF8String, TSet<FPrimaryAssetId>>& InPackageToPreloadDependencies, FVersePathPreloadPathMap& InPreloadAssetList)
+FAssetUsageVisitor::FAssetUsageVisitor(const uLang::TSRef<uLang::CSemanticProgram>& InSemanticProgram, TMap<uLang::CUTF8String, FVersePathAssetPathMap>& InPackageToUsedAssets, TMap<uLang::CUTF8String, FVersePathDepsMap>& InPackageToDepsGraph, TMap<uLang::CUTF8String, FVersePathPreloadPathMap>& InPackageToPreloadAssets, TMap<uLang::CUTF8String, FVersePathPreloadObjectPathMap>& InPackageToPreloadObjectPaths, TMap<uLang::CUTF8String, TSet<FPrimaryAssetId>>& InPackageToPreloadDependencies, FVersePathPreloadPathMap& InPreloadAssetList)
 	: SemanticProgram(InSemanticProgram)
 	, PackageToUsedAssets(InPackageToUsedAssets)
 	, PackageToDepsGraph(InPackageToDepsGraph)
 	, PackageToPreloadAssets(InPackageToPreloadAssets)
+	, PackageToPreloadObjectPaths(InPackageToPreloadObjectPaths)
 	, PackageToPreloadAssetDependencies(InPackageToPreloadDependencies)
 	, PreloadAssetList(InPreloadAssetList)
 {
@@ -666,10 +669,15 @@ void FAssetUsageVisitor::ProcessInvocation(const uLang::CExprInvocation& Invocat
 					if (AssetClass && GetQualifiedNameString(*AssetClass) == "(/UnrealEngine.com/Itemization:)item_definition")
 					{
 						const FString ObjectPath = FULangConversionUtils::ULangStrToFString(StringExpr._String);
+						const char* VersePathName = PreloadScopePathStack.Top().AsCString();
+
+						// This can run before the AssetRegistry has finished gathering or before the item's plugin is
+						// mounted, so the lookup below may miss. Keep the path so the digest re-resolves it when cooked.
+						PackageToPreloadObjectPaths.FindOrAdd(CurrentPackage->_Name).FindOrAdd(VersePathName).Add(FSoftObjectPath(ObjectPath));
+
 						const FAssetData AssetData = FAssetRegistryModule::GetRegistry().GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
 						if (const FPrimaryAssetId PreloadId = AssetData.GetPrimaryAssetId(); PreloadId.IsValid())
 						{
-							const char* VersePathName = PreloadScopePathStack.Top().AsCString();
 							PreloadAssetList.FindOrAdd(VersePathName).Add(PreloadId);
 							PackageToPreloadAssets.FindOrAdd(CurrentPackage->_Name).FindOrAdd(VersePathName).Add(PreloadId);
 						}
@@ -1141,6 +1149,9 @@ private:
 	// Map of all package + their preload assets available per package
 	TMap<uLang::CUTF8String, FVersePathPreloadPathMap> PackageToPreloadAssets;
 
+	// Map of all package + the object paths behind their preload assets, including unresolved ones
+	TMap<uLang::CUTF8String, FVersePathPreloadObjectPathMap> PackageToPreloadObjectPaths;
+
 	// Map of all package + their preload asset references per package
 	TMap<uLang::CUTF8String, TSet<FPrimaryAssetId>> PackageToPreloadAssetDependencies;
 
@@ -1156,6 +1167,7 @@ void FAssetUsageInjection::Reset()
 	PackageToUsedAssets.Empty();
 	PackageToDepsGraph.Empty();
 	PackageToPreloadAssets.Empty();
+	PackageToPreloadObjectPaths.Empty();
 	PackageToPreloadAssetDependencies.Empty();
 	PreloadAssetList.Empty();
 }
@@ -1246,7 +1258,7 @@ bool FAssetUsageInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& S
 			}
 		}
 	}	
-	FAssetUsageVisitor Visitor(SemanticResult, PackageToUsedAssets, PackageToDepsGraph, PackageToPreloadAssets, PackageToPreloadAssetDependencies, PreloadAssetList);
+	FAssetUsageVisitor Visitor(SemanticResult, PackageToUsedAssets, PackageToDepsGraph, PackageToPreloadAssets, PackageToPreloadObjectPaths, PackageToPreloadAssetDependencies, PreloadAssetList);
 
 	// First walk the API Packages to collect preloads
 	for (const uLang::CAstPackage* Package : SourceAPIPackages)
@@ -1256,6 +1268,10 @@ bool FAssetUsageInjection::Ingest(const uLang::TSRef<uLang::CSemanticProgram>& S
 		const FVersePathPreloadPathMap* VersePathToPreloadPaths = PackageToPreloadAssets.Find(Package->_Name);
 		ISolarisModule::Get().GetRuntime()->SetPackagePreloadExports(FULangConversionUtils::ULangStrToFName(Package->_Name), 
 			VersePathToPreloadPaths ? *VersePathToPreloadPaths : FVersePathPreloadPathMap{});
+
+		const FVersePathPreloadObjectPathMap* VersePathToPreloadObjectPaths = PackageToPreloadObjectPaths.Find(Package->_Name);
+		ISolarisModule::Get().GetRuntime()->SetPackagePreloadExportObjectPaths(FULangConversionUtils::ULangStrToFName(Package->_Name),
+			VersePathToPreloadObjectPaths ? *VersePathToPreloadObjectPaths : FVersePathPreloadObjectPathMap{});
 	}
 
 	// Now walk all source asset packages to generate an export map

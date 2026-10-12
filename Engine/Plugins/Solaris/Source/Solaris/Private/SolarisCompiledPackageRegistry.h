@@ -90,6 +90,10 @@ struct FCompiledPackageRegistry : FGCObject
 	// Returns `true` if the entry exists, `false` otherwise.
 	bool SetPackagePreloadExports(FName VersePackageName, const FVersePathPreloadPathMap& PreloadExports);
 
+	// Stores the unresolved object paths behind the preload exports; digests re-resolve them when cooked
+	// Returns `true` if the entry exists, `false` otherwise.
+	bool SetPackagePreloadExportObjectPaths(FName VersePackageName, const FVersePathPreloadObjectPathMap& ObjectPaths);
+
 	// Records the asset paths requested for preload by the compiled verse package (may be empty)
 	// Returns `true` if the entry exists, `false` otherwise.
 	bool GetPackagePreloadAssetDependencies(FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadAssetDependencies) const;
@@ -193,6 +197,9 @@ private:
 
 		// Map of all verse paths and assets provided for preload
 		FVersePathPreloadPathMap PreloadExports;
+
+		// Object paths behind PreloadExports from the last compile, resolved again when the digest is cooked
+		FVersePathPreloadObjectPathMap PreloadExportObjectPaths;
 
 		// List of preloads the package depended on when last compiled
 		TSet<FPrimaryAssetId> PreloadAssetDependencies;
