@@ -26,7 +26,8 @@ namespace HordeServer.Agents.Fleet
 	/// </summary>
 	public class JobQueueStrategy : IPoolSizeStrategy
 	{
-		private const string CacheKey = nameof(JobQueueStrategy);
+		// Pools may use different settings, so the key holds every input to the cached sizes
+		string CacheKey => $"{nameof(JobQueueStrategy)}:{Settings.SamplePeriodMin}:{Settings.ReadyTimeThresholdSec}:{_isDowntimeActive}";
 		internal JobQueueSettings Settings { get; }
 
 		private readonly IJobCollection _jobs;

@@ -10,6 +10,8 @@ using HordeServer.Agents.Fleet;
 using HordeServer.Agents.Leases;
 using HordeServer.Agents.Pools;
 using HordeServer.Utilities;
+using Microsoft.Extensions.DependencyInjection;
+using System.Text.Json.Nodes;
 
 namespace HordeServer.Tests.Fleet
 {
@@ -87,6 +89,24 @@ namespace HordeServer.Tests.Fleet
 
 			// Even with no utilization, expect at least the min number of agents
 			await AssertPoolSizeAsync(pool, 2);
+		}
+
+		[TestMethod]
+		public async Task StrategiesWithDifferentSettingsDoNotShareCachedDataAsync()
+		{
+			IPool pool = await CreatePoolAsync(new PoolConfig { Name = "AutoscalePool1", EnableAutoscaling = true, MinAgents = 0, NumReserveAgents = 0 });
+			CreateAgents(pool);
+			foreach (IAgent agent in _poolAgents)
+			{
+				await AddPlaceholderLeaseAsync(agent, pool, Clock.UtcNow - TimeSpan.FromMinutes(60), TimeSpan.FromMinutes(30));
+			}
+
+			IPoolSizeStrategyFactory factory = ServiceProvider.GetServices<IPoolSizeStrategyFactory>().First(x => x.Type == PoolSizeStrategy.LeaseUtilization);
+			IPoolSizeStrategy lastTenMinutes = factory.Create(JsonNode.Parse("{ \"sampleTimeSec\": 60, \"numSamples\": 10, \"numSamplesForResult\": 10, \"minAgents\": 0, \"numReserveAgents\": 0 }")!.AsObject());
+			IPoolSizeStrategy lastHundredMinutes = factory.Create(JsonNode.Parse("{ \"sampleTimeSec\": 600, \"numSamples\": 10, \"numSamplesForResult\": 10, \"minAgents\": 0, \"numReserveAgents\": 0 }")!.AsObject());
+
+			Assert.AreEqual(0, (await lastTenMinutes.CalculatePoolSizeAsync(pool, _poolAgents)).DesiredAgentCount, "The leases ended before the last ten minutes");
+			Assert.AreEqual(4, (await lastHundredMinutes.CalculatePoolSizeAsync(pool, _poolAgents)).DesiredAgentCount, "Sees the leases, not data cached for the other window");
 		}
 
 		private async Task AssertPoolSizeAsync(IPool pool, int expectedNumAgents)

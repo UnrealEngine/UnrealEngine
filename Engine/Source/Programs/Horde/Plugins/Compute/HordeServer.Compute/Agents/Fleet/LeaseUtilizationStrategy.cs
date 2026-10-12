@@ -62,7 +62,8 @@ namespace HordeServer.Agents.Fleet
 	/// </summary>
 	public class LeaseUtilizationStrategy : IPoolSizeStrategy
 	{
-		private const string CacheKey = nameof(LeaseUtilizationStrategy);
+		// Pools may use different settings, so the key holds every input to the cached data
+		string CacheKey => $"{nameof(LeaseUtilizationStrategy)}:{Settings.SampleTimeSec}:{Settings.NumSamples}";
 
 		struct UtilizationSample
 		{

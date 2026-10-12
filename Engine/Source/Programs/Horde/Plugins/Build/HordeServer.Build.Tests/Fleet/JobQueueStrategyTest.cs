@@ -177,6 +177,17 @@ namespace HordeServer.Tests.Fleet
 			Assert.AreEqual(numBusy, result.Status!["PreservedAgentCount"]);
 		}
 
+		[TestMethod]
+		public async Task StrategiesWithDifferentSettingsDoNotShareCachedSizesAsync()
+		{
+			(JobQueueStrategy patient, _, IPool pool, List<IAgent> agents) = await SetUpJobsAsync(1, 6, settings: new JobQueueSettings { ReadyTimeThresholdSec = 3600 });
+			JobQueueStrategy eager = new(JobCollection, GraphCollection, Clock, Cache, false, ServiceProvider.GetRequiredService<IOptionsMonitor<BuildConfig>>(), new JobQueueSettings());
+			await Clock.AdvanceAsync(TimeSpan.FromSeconds(eager.Settings.ReadyTimeThresholdSec) + TimeSpan.FromSeconds(5));
+
+			Assert.AreEqual(agents.Count - 1, (await patient.CalculatePoolSizeAsync(pool, agents)).DesiredAgentCount, "No batch has waited an hour");
+			Assert.AreEqual(agents.Count + 2, (await eager.CalculatePoolSizeAsync(pool, agents)).DesiredAgentCount, "Sees the six waiting batches, not sizes cached for the other threshold");
+		}
+
 		public async Task AssertAgentCountAsync(int numBatchesReady, int expectedAgentDelta, bool waitedBeyondThreshold = true, int numAgents = 8, bool isDowntimeActive = false)
 		{
 			(JobQueueStrategy strategy, _, IPool pool, List<IAgent> agents) = await SetUpJobsAsync(1, numBatchesReady, numAgents, isDowntimeActive);
