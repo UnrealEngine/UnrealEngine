@@ -445,7 +445,7 @@ void TransformClusterVertsToGroupShared(uint GroupThreadIndex, inout FMaterialSh
 
 #if NANITE_PLATFORM_RASTER_STAGE_UNIFORMS_TO_LDS
 	#define LOCAL_TO_TRANSLATED_WORLD GroupLocalToTranslatedWorld
-	#define LOCAL_TO_TRANSLATED_WORLD_4X4 float4x4(float4(GroupLocalToTranslatedWorld[0], 0.0f), float4(GroupLocalToTranslatedWorld[1], 0.0f), float4(GroupLocalToTranslatedWorld[2], 0.0f), float4(GroupLocalToTranslatedWorld[3], 1.0f))
+	#define LOCAL_TO_TRANSLATED_WORLD_4X4 Make4x4Matrix(GroupLocalToTranslatedWorld)
 	#define TRANSLATED_WORLD_TO_CLIP  GroupTranslatedWorldToClip
 	#define FIRST_PERSON_TRANSFORM    GroupFirstPersonTransform
 	#define VIEWPORT_SCALE            GroupViewportScale

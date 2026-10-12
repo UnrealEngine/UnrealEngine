@@ -4,6 +4,7 @@
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/SceneData.ush"
 #include "/Engine/Private/BoneTransform.ush"
+#include "/Engine/Private/Matrices.ush"
 #include "/Engine/Private/Visualization.ush"
 #include "/Engine/Private/Skinning/SkinningSceneDataDecode.ush"
 
@@ -48,16 +49,6 @@ FPackedBone GetPackedBone(FSkinningHeader SkinningHeader, uint BoneIndex)
 	return Scene.Skinning.BoneHierarchy.Load<FPackedBone>(BaseOffset + BoneOffset);
 }
 
-float4x4 MatrixFrom4x3(float4x3 M)
-{
-	return float4x4(
-		float4(M[0], 0.0f),
-		float4(M[1], 0.0f),
-		float4(M[2], 0.0f),
-		float4(M[3], 1.0f)
-	);
-}
-
 void LineVS(
 	in uint InstanceID		: SV_InstanceID,
 	in uint VertexID		: SV_VertexID,
@@ -85,7 +76,7 @@ void LineVS(
 		}
 	}
 
-	const float4x4 BoneTransform = MatrixFrom4x3(LoadSkinningBoneTransform(GetSkinningBoneTransformOffset(SkinningHeader, InstanceData.SkinningData, bPreviousTransform) + BoneIndex));
+	const float4x4 BoneTransform = Make4x4Matrix(LoadSkinningBoneTransform(GetSkinningBoneTransformOffset(SkinningHeader, InstanceData.SkinningData, bPreviousTransform) + BoneIndex));
 
 	float4x4 BoneObjectSpace;
 
@@ -93,7 +84,7 @@ void LineVS(
 	if (SkinningHeader.ObjectSpaceBufferOffset == SKINNING_BUFFER_OBJECT_SPACE_OFFSET_INVALID)
 	{
 		// Object-space buffer released (ref-pose fallback); use identity.
-		BoneObjectSpace = MatrixFrom4x3(float4x3(1, 0, 0,  0, 1, 0,  0, 0, 1,  0, 0, 0));
+		BoneObjectSpace = Make4x4Matrix(float4x3(1, 0, 0,  0, 1, 0,  0, 0, 1,  0, 0, 0));
 	}
 	else if (SkinningHeader.bHasScale)
 	{

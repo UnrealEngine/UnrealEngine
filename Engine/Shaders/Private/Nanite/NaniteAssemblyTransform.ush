@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "../Matrices.ush"
 #include "NaniteAttributeDecode.ush"
 
 float4x4 Orthogonalize(float4x4 Input)
@@ -47,12 +48,7 @@ float4x4 SkinNaniteHierarchyAssemblyTransform(FPrimitiveSceneData PrimitiveData,
 		}
 
 		// multiply and remove shear
-		AssemblyTransform = Orthogonalize(mul(AssemblyTransform, float4x4(
-			float4(SkinningTransform[0], 0.f),
-			float4(SkinningTransform[1], 0.f),
-			float4(SkinningTransform[2], 0.f),
-			float4(SkinningTransform[3], 1.f)
-		)));
+		AssemblyTransform = Orthogonalize(mul(AssemblyTransform, Make4x4Matrix(SkinningTransform)));
 	}
 #endif
 	return AssemblyTransform;
