@@ -321,7 +321,6 @@ namespace Jupiter.FunctionalTests.Storage
 	}
 
 	[TestClass]
-	[Ignore("Temporarily disabled")]
 	public class MongoBlobIndexTests : BlobIndexTests
 	{
 		public MongoBlobIndexTests() : base("mongo")

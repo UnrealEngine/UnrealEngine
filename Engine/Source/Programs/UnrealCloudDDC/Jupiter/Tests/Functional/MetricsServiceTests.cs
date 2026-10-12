@@ -38,7 +38,6 @@ namespace Jupiter.FunctionalTests.Metrics
 	[TestClass]
 	[TestCategory("SlowTests")]
 	[DoNotParallelize]
-	[Ignore("Temporarily disabled")]
 	public class MongoMetricsServiceTests : MetricsServiceTests
 	{
 		protected override NamespaceId TestNamespace { get; } = new NamespaceId("test-namespace-metrics");
