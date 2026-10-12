@@ -2893,7 +2893,6 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const MI
 				// The native getter above stays at native precision, so this wrapper is the getters' only conversion:
 				// exactly one WSDemote for an LWC output, one WSPromote for a non-LWC one.
 				AddCustomOutputLWCFuncUsage(Output.Frequency, bIsLWC ? ELWCFunctionKind::Demote : ELWCFunctionKind::Promote);
-
 				Printer << ReturnType << TEXTVIEW(" Get") << Output.Name << WrapperSuffix << Signature << OpenBlock;
 				Printer << TEXTVIEW("return ") << ConversionName << TEXTVIEW("(Get") << Output.Name << NativeSuffix << TEXTVIEW("(Parameters))") << EndOfStatement;
 				Printer << CloseBlock << NewLine;
