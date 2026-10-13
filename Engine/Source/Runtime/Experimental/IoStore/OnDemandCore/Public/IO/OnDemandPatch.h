@@ -54,6 +54,14 @@ UE_API TIoStatusOr<FOnDemandTocPatchResult> PatchOnDemandContainerToc(
 	const TCHAR* PatchedUTocPath,
 	const FOnDemandTocPatchOptions& Options = FOnDemandTocPatchOptions());
 
+/**
+ * Verify a patched on-demand container TOC against the backup of the original TOC, by making sure that every partition
+ * hash of every container in the patched TOC exists in the same container of the backup TOC.
+ * @param	OnDemandTocPath			Path to the patched on-demand container TOC (.uondemandtoc).
+ * @param	OnDemandBackupTocPath	Path to the backup of the original on-demand container TOC (.ubackup).
+ */
+UE_API FIoStatus VerifyPatchedOnDemandContainerToc(const TCHAR* OnDemandTocPath, const TCHAR* OnDemandBackupTocPath);
+
 } // namespace UE::IoStore
 
 #undef UE_API

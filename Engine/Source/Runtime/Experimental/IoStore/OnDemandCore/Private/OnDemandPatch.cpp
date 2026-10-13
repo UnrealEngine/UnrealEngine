@@ -199,4 +199,73 @@ TIoStatusOr<FOnDemandTocPatchResult> PatchOnDemandContainerToc(
 	return Result;
 }
 
+FIoStatus VerifyPatchedOnDemandContainerToc(const TCHAR* OnDemandTocPath, const TCHAR* OnDemandBackupTocPath)
+{
+	using namespace UE::IoStore::Serialization;
+	using namespace UE::IoStore::Serialization::V2;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(VerifyPatchedOnDemandContainerToc);
+
+	TIoStatusOr<FOnDemandTocReader> MaybeBackupReader = FOnDemandTocReader::Read(OnDemandBackupTocPath);
+	if (MaybeBackupReader.IsOk() == false)
+	{
+		return MaybeBackupReader.Status();
+	}
+	const FOnDemandTocReader BackupReader = MaybeBackupReader.ConsumeValueOrDie();
+
+	TIoStatusOr<FOnDemandTocReader> MaybePatchedReader = FOnDemandTocReader::Read(OnDemandTocPath);
+	if (MaybePatchedReader.IsOk() == false)
+	{
+		return MaybePatchedReader.Status();
+	}
+	const FOnDemandTocReader PatchedReader = MaybePatchedReader.ConsumeValueOrDie();
+
+	for (const FOnDemandContainerEntry& PatchedEntry : PatchedReader.Containers())
+	{
+		const FOnDemandContainerEntry* BackupEntry = BackupReader.Containers().FindByPredicate(
+			[&PatchedEntry](const FOnDemandContainerEntry& Entry) { return Entry.ContainerId == PatchedEntry.ContainerId; });
+		if (BackupEntry == nullptr)
+		{
+			return FIoStatusBuilder(EIoErrorCode::NotFound)
+				<< TEXT("Container ") << LexToString(PatchedEntry.ContainerId) << TEXT(" of '") << OnDemandTocPath
+				<< TEXT("' is missing from '") << OnDemandBackupTocPath << TEXT("'");
+		}
+
+		FOnDemandTocStorage BackupStorage;
+		TIoStatusOr<FOnDemandContainerTocView> MaybeBackupView = BackupReader.ReadContainer(*BackupEntry, BackupStorage, EOnDemandTocReaderOptions::None);
+		if (MaybeBackupView.IsOk() == false)
+		{
+			return MaybeBackupView.Status();
+		}
+		const FOnDemandContainerTocView BackupView = MaybeBackupView.ConsumeValueOrDie();
+
+		TSet<FOnDemandPartitionHash> BackupHashes;
+		BackupHashes.Reserve(BackupView.PartitionEntries.Num());
+		for (const FOnDemandPartitionEntry& Partition : BackupView.PartitionEntries)
+		{
+			BackupHashes.Add(Partition.Hash);
+		}
+
+		FOnDemandTocStorage PatchedStorage;
+		TIoStatusOr<FOnDemandContainerTocView> MaybePatchedView = PatchedReader.ReadContainer(PatchedEntry, PatchedStorage, EOnDemandTocReaderOptions::None);
+		if (MaybePatchedView.IsOk() == false)
+		{
+			return MaybePatchedView.Status();
+		}
+		const FOnDemandContainerTocView PatchedView = MaybePatchedView.ConsumeValueOrDie();
+
+		for (const FOnDemandPartitionEntry& Partition : PatchedView.PartitionEntries)
+		{
+			if (BackupHashes.Contains(Partition.Hash) == false)
+			{
+				return FIoStatusBuilder(EIoErrorCode::CorruptToc)
+					<< TEXT("Partition hash ") << LexToString(Partition.Hash) << TEXT(" in '") << OnDemandTocPath
+					<< TEXT("' does not exist in '") << OnDemandBackupTocPath << TEXT("'");
+			}
+		}
+	}
+
+	return FIoStatus::Ok;
+}
+
 } // namespace UE::IoStore
