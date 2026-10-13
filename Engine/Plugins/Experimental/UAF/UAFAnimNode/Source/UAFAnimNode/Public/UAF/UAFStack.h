@@ -66,6 +66,8 @@ namespace UE::UAF
 	class FUAFStack
 	{
 	public:
+		UE_NONCOPYABLE(FUAFStack);
+
 		// Virtual destructor to simplify destruction
 		virtual ~FUAFStack() = default;
 
@@ -128,6 +130,8 @@ namespace UE::UAF
 	class TUAFStack : public FUAFStack
 	{
 	public:
+		UE_NONCOPYABLE(TUAFStack);
+
 		// Constructs a named stack
 		TUAFStack(const FUAFStackName& Name);
 		virtual ~TUAFStack() override;
