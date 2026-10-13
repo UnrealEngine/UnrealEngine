@@ -14,7 +14,7 @@ namespace Trace
 class IAnalyzer;
 class IInDataStream;
 
-} // namepsace Trace
+} // namespace Trace
 } // namespace UE
 
 namespace TraceServices
@@ -59,5 +59,15 @@ TRACESERVICES_API TSharedPtr<UE::Trace::IAnalyzer> CreateCountersAnalyzer(IAnaly
 * @param InEditableThreadProvider			The thread provider interface to receive the thread event callbacks.
 */
 TRACESERVICES_API TSharedPtr<UE::Trace::IAnalyzer> CreateCpuProfilerAnalyzer(IAnalysisSession& InSession, IEditableTimingProfilerProvider& InEditableTimingProfilerProvider, IEditableThreadProvider& InEditableThreadProvider);
+
+/*
+* Create an IAnalyzer object for analyzing the CSV profiler minimal trace events, which carry the
+* timing of a trace captured on the "csv" channel. Emitted as cpu timing events on separate threads.
+*
+* @param InSession							The session object to interact with.
+* @param InEditableTimingProfilerProvider	The timing profiler provider interface to receive the cpu timing event callbacks.
+* @param InEditableThreadProvider			The thread provider interface to receive the thread event callbacks.
+*/
+TRACESERVICES_API TSharedPtr<UE::Trace::IAnalyzer> CreateCsvProfilerMinTraceAnalyzer(IAnalysisSession& InSession, IEditableTimingProfilerProvider& InEditableTimingProfilerProvider, IEditableThreadProvider& InEditableThreadProvider);
 
 } // namespace TraceServices
