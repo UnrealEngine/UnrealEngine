@@ -43,6 +43,15 @@ FAutoConsoleVariableRef CVarNaniteMaxNodes(
 	ECVF_RenderThreadSafe
 );
 
+int32 GNaniteNodeCullAdaptiveFanoutThreadBudget = 6144;
+FAutoConsoleVariableRef CVarNaniteNodeCullAdaptiveFanoutThreadBudget(
+	TEXT("r.Nanite.Culling.AdaptiveFanoutThreadBudget"),
+	GNaniteNodeCullAdaptiveFanoutThreadBudget,
+	TEXT("Thread-budget target for adaptive node-culling fanout. Narrow frontiers use more threads per node to descend further per dispatch. ")
+	TEXT("Set to 0 to use the hierarchy's native fanout."),
+	ECVF_RenderThreadSafe
+);
+
 int32 GNaniteMaxCandidateClusters = 16 * 1048576;
 FAutoConsoleVariableRef CVarNaniteMaxCandidateClusters(
 	TEXT("r.Nanite.MaxCandidateClusters"),
@@ -462,9 +471,6 @@ void FGlobalResources::ReleaseRHI()
 		MainPassBuffers.StatsRasterizeArgsSWHWBuffer.SafeRelease();
 		PostPassBuffers.StatsRasterizeArgsSWHWBuffer.SafeRelease();
 
-		CandidateNodesBuffer.SafeRelease();
-		ClusterBatchesBuffer.SafeRelease();
-
 		StatsBuffer.SafeRelease();
 		ShadingBinDataBuffer.SafeRelease();
 		FastClearTileVis.SafeRelease();
@@ -484,15 +490,8 @@ void FGlobalResources::Update(FRDGBuilder& GraphBuilder)
 uint32 FGlobalResources::GetMaxCandidateClusters()
 {
 	// NOTE: Candidate clusters can currently be allowed to exceed MAX_CLUSTERS
-	const uint32 MaxCandidateClusters = GNaniteMaxCandidateClusters & -NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE;
+	const uint32 MaxCandidateClusters = (uint32)GNaniteMaxCandidateClusters;
 	return MaxCandidateClusters;
-}
-
-uint32 FGlobalResources::GetMaxClusterBatches()
-{
-	const uint32 MaxCandidateClusters = GetMaxCandidateClusters();
-	check(MaxCandidateClusters % NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE == 0);
-	return MaxCandidateClusters / NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE;
 }
 
 uint32 FGlobalResources::GetMaxVisibleClusters()
@@ -503,7 +502,12 @@ uint32 FGlobalResources::GetMaxVisibleClusters()
 
 uint32 FGlobalResources::GetMaxNodes()
 {
-	return GNaniteMaxNodes & -NANITE_MAX_BVH_NODES_PER_GROUP;
+	return GNaniteMaxNodes;
+}
+
+uint32 FGlobalResources::GetNodeCullAdaptiveFanoutGroupBudget()
+{
+	return (uint32)FMath::Max(GNaniteNodeCullAdaptiveFanoutThreadBudget, 0) / NANITE_NODE_CULLING_GROUP_SIZE;
 }
 
 uint32 FGlobalResources::GetMaxCandidatePatches()

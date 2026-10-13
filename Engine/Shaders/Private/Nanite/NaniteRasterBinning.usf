@@ -15,7 +15,6 @@
 #include "NaniteAttributeDecode.ush"
 #include "NaniteTessellation.ush"
 
-#define RASTER_BIN_INIT						(RASTER_BIN_PASS == NANITE_RASTER_BIN_INIT)
 #define RASTER_BIN_COUNT					(RASTER_BIN_PASS == NANITE_RASTER_BIN_COUNT)
 #define RASTER_BIN_SCATTER					(RASTER_BIN_PASS == NANITE_RASTER_BIN_SCATTER)
 #define RASTER_BIN_RESERVE					(RASTER_BIN_PASS == NANITE_RASTER_BIN_RESERVE)
@@ -39,13 +38,13 @@ uint MinSupportedWaveSize;
 uint MaxVisiblePatches;
 uint MaxClusterIndirections;
 
-RWStructuredBuffer<FNaniteRasterBinMeta>	OutRasterBinMeta;
+StructuredBuffer<FNaniteRasterBinMeta>		InRasterBinMeta;
 RWStructuredBuffer<FNaniteRasterGroupMeta>	OutRasterGroupMeta;
 RWStructuredBuffer<uint>					OutDepthBuckets;
 
 FNaniteMaterialFlags GetRasterBinMaterialFlags(uint RasterBin)
 {
-	return GetRasterBinMaterialFlags(OutRasterBinMeta, RasterBin);
+	return GetRasterBinMaterialFlags(InRasterBinMeta, RasterBin);
 }
 
 uint GetRasterBinGroup(uint RasterBinIndex)
@@ -54,14 +53,7 @@ uint GetRasterBinGroup(uint RasterBinIndex)
 	{
 		return NANITE_INVALID_RASTER_GROUP;
 	}
-	return OutRasterBinMeta[RasterBinIndex].GroupIndex;
-}
-
-void InitRasterGroup(uint GroupIndex)
-{
-	OutRasterGroupMeta[GroupIndex].ClusterOffset	= 0;
-	OutRasterGroupMeta[GroupIndex].SWCount			= 0;
-	OutRasterGroupMeta[GroupIndex].HWCount			= 0;
+	return InRasterBinMeta[RasterBinIndex].GroupIndex;
 }
 
 uint2 GetRasterGroupCount(uint GroupIndex)
@@ -103,7 +95,7 @@ uint GetRemappedRasterBinFromIndex(
 {
 	FNaniteMaterialFlags MaterialFlags = (FNaniteMaterialFlags)0;
 	uint RasterBin = GetMaterialRasterBinAndFlagsFromIndex(
-		OutRasterBinMeta,
+		InRasterBinMeta,
 		NaniteView,
 		InRelativeMaterialIndex,
 		InPrimitiveIndex,
@@ -130,20 +122,7 @@ void InitVisiblePatchesArgs()
 
 #endif
 
-#if RASTER_BIN_INIT
-
-uint RasterGroupCount;
-
-[numthreads(64, 1, 1)]
-void RasterGroupInit(uint RasterGroupIndex : SV_DispatchThreadID)
-{
-	if (RasterGroupIndex < RasterGroupCount)
-	{
-		InitRasterGroup(RasterGroupIndex);
-	}
-}
-
-#elif RASTER_BIN_RESERVE
+#if RASTER_BIN_RESERVE
 
 uint RasterGroupCount;
 
@@ -266,7 +245,7 @@ void RasterGroupDepthBlock(uint DepthBlockIndex : SV_GroupID, uint ThreadIndex :
 
 Buffer<uint> InClusterOffsetSWHW;
 
-StructuredBuffer<uint2> InClusterCountSWHW;
+Buffer<uint> InRasterizerArgsSWHW;
 StructuredBuffer<uint2> InTotalPrevDrawClusters;
 
 uint bUsePrimOrMeshShader;
@@ -615,8 +594,8 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 	#endif
 	}
 #else
-	const uint SWClusterCount = InClusterCountSWHW[0].x;
-	const uint HWClusterCount = InClusterCountSWHW[0].y;
+	const uint SWClusterCount = InRasterizerArgsSWHW[0];
+	const uint HWClusterCount = InRasterizerArgsSWHW[GetHWClusterCounterIndex(RenderFlags)];
 
 	const bool bSoftware = RelativeClusterIndex < SWClusterCount;
 	const uint ClusterCount = SWClusterCount + HWClusterCount;

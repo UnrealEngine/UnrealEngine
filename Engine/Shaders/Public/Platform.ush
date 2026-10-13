@@ -993,6 +993,10 @@ precise float4 MakePrecise(in precise float4 v) { precise float4 pv = v; return 
 #define SCHEDULER_MIN_PRESSURE
 #endif
 
+#ifndef SCHEDULER_MIN_LATENCY
+#define SCHEDULER_MIN_LATENCY
+#endif
+
 #ifndef MAX_OCCUPANCY
 #define MAX_OCCUPANCY
 #endif

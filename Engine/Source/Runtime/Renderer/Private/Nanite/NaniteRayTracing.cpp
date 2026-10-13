@@ -321,9 +321,10 @@ namespace Nanite
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingQueueParameters, )
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FQueuePassState>, QueueState)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FQueueState>, QueueState)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, Nodes)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, CandidateClusters)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, CandidateRangeHeaders)
 		SHADER_PARAMETER(uint32, MaxNodes)
 		SHADER_PARAMETER(uint32, MaxCandidateClusters)
 	END_SHADER_PARAMETER_STRUCT()
@@ -385,8 +386,8 @@ namespace Nanite
 
 			SHADER_PARAMETER_STRUCT_INCLUDE(FRayTracingQueueParameters, QueueParameters)
 
-			SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CurrentNodeIndirectArgs)
-			SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, NextNodeIndirectArgs)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, CurrentNodeIndirectArgs)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, NextNodeIndirectArgs)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, OutStreamingRequests)
 			SHADER_PARAMETER(uint32, StreamingRequestsBufferVersion)
@@ -404,6 +405,7 @@ namespace Nanite
 			SHADER_PARAMETER(uint32, NumStreamingTraversalRequests)
 
 			SHADER_PARAMETER(uint32, NodeLevel)
+			SHADER_PARAMETER(uint32, NodeCullAdaptiveFanoutGroupBudget)
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPackedNaniteView>, PackedNaniteViews)
 
@@ -412,9 +414,8 @@ namespace Nanite
 			RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
 		END_SHADER_PARAMETER_STRUCT()
 
-		class FCullingTypeDim : SHADER_PERMUTATION_SPARSE_INT("CULLING_TYPE", NANITE_CULLING_TYPE_NODES, NANITE_CULLING_TYPE_CLUSTERS); // don't need cluster permutation
 		class FUseReferenceInstancesDim : SHADER_PERMUTATION_BOOL("USE_REFERENCE_INSTANCES");
-		using FPermutationDomain = TShaderPermutationDomain<FCullingTypeDim, FUseReferenceInstancesDim>;
+		using FPermutationDomain = TShaderPermutationDomain<FUseReferenceInstancesDim>;
 
 		static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
@@ -422,6 +423,8 @@ namespace Nanite
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
 			OutEnvironment.SetDefine(TEXT("NANITE_HIERARCHY_TRAVERSAL"), 1);
+			OutEnvironment.SetDefine(TEXT("CULLING_TYPE"), NANITE_CULLING_TYPE_NODES);
+			OutEnvironment.SetDefine(TEXT("NANITE_TRAVERSAL_OUTPUT_CLUSTERS"), 0);
 		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingStreamingTraversalCS, "/Engine/Private/Nanite/NaniteRayTracing.usf", "NaniteRayTracingStreamingTraversalCS", SF_Compute);
@@ -740,11 +743,13 @@ namespace Nanite
 
 			SHADER_PARAMETER_STRUCT_INCLUDE(FRayTracingQueueParameters, QueueParameters)
 
-			SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CurrentNodeIndirectArgs)
-			SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, NextNodeIndirectArgs)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, CurrentNodeIndirectArgs)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, NextNodeIndirectArgs)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutClusterCullArgs)
 
 			SHADER_PARAMETER(float, MinCutError)
 			SHADER_PARAMETER(uint32, NodeLevel)
+			SHADER_PARAMETER(uint32, NodeCullAdaptiveFanoutGroupBudget)
 
 			SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrint)
 
@@ -1419,8 +1424,7 @@ namespace Nanite
 		VisiblePrimitives.Add(SceneInfo);
 	}
 
-	void AddPass_InitNodeCullArgs(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGEventName&& PassName, FRDGBufferUAVRef QueueState, FRDGBufferRef NodeCullArgs0, FRDGBufferRef NodeCullArgs1, uint32 CullingPass);
-	void AddPass_InitClusterCullArgs(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGEventName&& PassName, FRDGBufferUAVRef QueueState, FRDGBufferRef ClusterCullArgs, uint32 CullingPass);
+	void AddPass_InitNodeCullArgs(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGEventName&& PassName, FRDGBufferUAVRef QueueState, FRDGBufferRef NodeCullArgs0, FRDGBufferRef NodeCullArgs1, uint32 NodeCullAdaptiveFanoutGroupBudget);
 
 	static void AddInitQueuePass(
 		FRDGBuilder& GraphBuilder,
@@ -1465,7 +1469,7 @@ namespace Nanite
 		const uint32 MaxNodes = Nanite::FGlobalResources::GetMaxNodes();
 		const uint32 MaxCandidateClusters = bStreamingRequestsOnly ? 0 : Nanite::FGlobalResources::GetMaxCandidateClusters();
 
-		FRDGBufferRef QueueState = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32) + 2 * (6 * sizeof(uint32)), 1), TEXT("NaniteRayTracing.QueueState"));
+		FRDGBufferRef QueueState = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FQueueState), 1), TEXT("NaniteRayTracing.QueueState"));
 
 		// Allocate buffer for nodes
 		FRDGBufferRef NodesBuffer = nullptr;
@@ -1478,17 +1482,22 @@ namespace Nanite
 
 		// Allocate candidate cluster buffer
 		FRDGBufferRef CandidateClustersBuffer = nullptr;
+		FRDGBufferRef CandidateRangeHeaders = nullptr;
 		if (MaxCandidateClusters > 0)
 		{
 			const uint32 CandidateClusterSizeInUints = 3;
 			FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxCandidateClusters * CandidateClusterSizeInUints);
 			Desc.Usage = EBufferUsageFlags(Desc.Usage | BUF_ByteAddressBuffer);
-			CandidateClustersBuffer = GraphBuilder.CreateBuffer(Desc, TEXT("NaniteStreamOut.CandidateClustersBuffer"));
+			CandidateClustersBuffer = GraphBuilder.CreateBuffer(Desc, TEXT("NaniteRayTracing.CandidateClustersBuffer"));
+
+			const uint32 CandidateClusterHeaderCount = NANITE_CANDIDATE_HEADER_COUNT(MaxCandidateClusters);
+			CandidateRangeHeaders = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(CandidateClusterHeaderCount * NANITE_CANDIDATE_HEADER_SIZE_DWORDS * sizeof(uint32)), TEXT("NaniteRayTracing.CandidateRangeHeaders"));
 		}
 
 		OutQueueParameters.QueueState = GraphBuilder.CreateUAV(QueueState);
 		OutQueueParameters.Nodes = GraphBuilder.CreateUAV(NodesBuffer);
 		OutQueueParameters.CandidateClusters = CandidateClustersBuffer ? GraphBuilder.CreateUAV(CandidateClustersBuffer) : nullptr;
+		OutQueueParameters.CandidateRangeHeaders = CandidateRangeHeaders ? GraphBuilder.CreateUAV(CandidateRangeHeaders) : nullptr;
 		OutQueueParameters.MaxNodes = MaxNodes;
 		OutQueueParameters.MaxCandidateClusters = MaxCandidateClusters;
 	}
@@ -1546,6 +1555,8 @@ namespace Nanite
 
 		ShaderPrint::SetParameters(GraphBuilder, SharedParameters.ShaderPrint);
 
+		const uint32 NodeCullAdaptiveFanoutGroupBudget = FGlobalResources::GetNodeCullAdaptiveFanoutGroupBudget();
+
 		FNaniteRayTracingStreamingTraversalCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FNaniteRayTracingStreamingTraversalCS::FUseReferenceInstancesDim>(bUseReferenceErrors);
 
@@ -1554,12 +1565,11 @@ namespace Nanite
 
 			// Node passes
 			{
-				FRDGBufferRef NodeCullArgs0 = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc((NANITE_MAX_CLUSTER_HIERARCHY_DEPTH + 1) * NANITE_NODE_CULLING_ARG_COUNT), TEXT("Nanite.CullArgs0"));
-				FRDGBufferRef NodeCullArgs1 = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc((NANITE_MAX_CLUSTER_HIERARCHY_DEPTH + 1) * NANITE_NODE_CULLING_ARG_COUNT), TEXT("Nanite.CullArgs1"));
+				FRDGBufferRef NodeCullArgs0 = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateRawIndirectDesc(NANITE_NODE_CULLING_ARG_LEVEL_COUNT * NANITE_NODE_CULLING_ARG_COUNT * sizeof(uint32)), TEXT("Nanite.CullArgs0"));
+				FRDGBufferRef NodeCullArgs1 = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateRawIndirectDesc(NANITE_NODE_CULLING_ARG_LEVEL_COUNT * NANITE_NODE_CULLING_ARG_COUNT * sizeof(uint32)), TEXT("Nanite.CullArgs1"));
 
-				AddPass_InitNodeCullArgs(GraphBuilder, ShaderMap, RDG_EVENT_NAME("InitNodeCullArgs"), QueueParameters.QueueState, NodeCullArgs0, NodeCullArgs1, 0);
+				AddPass_InitNodeCullArgs(GraphBuilder, ShaderMap, RDG_EVENT_NAME("InitNodeCullArgs"), QueueParameters.QueueState, NodeCullArgs0, NodeCullArgs1, NodeCullAdaptiveFanoutGroupBudget);
 
-				PermutationVector.Set<FNaniteRayTracingStreamingTraversalCS::FCullingTypeDim>(NANITE_CULLING_TYPE_NODES);
 				auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingStreamingTraversalCS>(PermutationVector);
 
 				const uint32 MaxLevels = Nanite::GStreamingManager.GetMaxHierarchyLevels();
@@ -1574,6 +1584,7 @@ namespace Nanite
 					PassParameters->NextNodeIndirectArgs = GraphBuilder.CreateUAV(NextIndirectArgs);
 					PassParameters->IndirectArgs = CurrentIndirectArgs;
 					PassParameters->NodeLevel = NodeLevel;
+					PassParameters->NodeCullAdaptiveFanoutGroupBudget = NodeCullAdaptiveFanoutGroupBudget;
 					PassParameters->PackedNaniteViews = PackedNaniteViews;
 
 					FComputeShaderUtils::AddPass(
@@ -3884,6 +3895,10 @@ namespace Nanite
 			FNaniteRayTracingGeometryClusterCutTraversalCS::FParameters SharedParameters;
 
 			SharedParameters.QueueParameters = QueueParameters;
+			const uint32 InitialClusterCullArgs[3] = { 0u, 1u, 1u };
+			FRDGBufferRef ClusterCullArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateRawIndirectDesc(sizeof(InitialClusterCullArgs)), TEXT("Nanite.ClusterCullArgs"));
+			GraphBuilder.QueueBufferUpload(ClusterCullArgs, InitialClusterCullArgs, sizeof(InitialClusterCullArgs));
+			SharedParameters.OutClusterCullArgs = GraphBuilder.CreateUAV(ClusterCullArgs, ERDGUnorderedAccessViewFlags::SkipBarrier);
 
 			SharedParameters.HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
 			SharedParameters.ClusterPageData = Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
@@ -3902,10 +3917,12 @@ namespace Nanite
 
 			// Node passes
 			{
-				FRDGBufferRef NodeCullArgs0 = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc((NANITE_MAX_CLUSTER_HIERARCHY_DEPTH + 1) * NANITE_NODE_CULLING_ARG_COUNT), TEXT("Nanite.CullArgs0"));
-				FRDGBufferRef NodeCullArgs1 = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc((NANITE_MAX_CLUSTER_HIERARCHY_DEPTH + 1) * NANITE_NODE_CULLING_ARG_COUNT), TEXT("Nanite.CullArgs1"));
+				FRDGBufferRef NodeCullArgs0 = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateRawIndirectDesc(NANITE_NODE_CULLING_ARG_LEVEL_COUNT * NANITE_NODE_CULLING_ARG_COUNT * sizeof(uint32)), TEXT("Nanite.CullArgs0"));
+				FRDGBufferRef NodeCullArgs1 = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateRawIndirectDesc(NANITE_NODE_CULLING_ARG_LEVEL_COUNT * NANITE_NODE_CULLING_ARG_COUNT * sizeof(uint32)), TEXT("Nanite.CullArgs1"));
 
-				AddPass_InitNodeCullArgs(GraphBuilder, ShaderMap, RDG_EVENT_NAME("InitNodeCullArgs"), QueueParameters.QueueState, NodeCullArgs0, NodeCullArgs1, 0);
+				const uint32 NodeCullAdaptiveFanoutGroupBudget = FGlobalResources::GetNodeCullAdaptiveFanoutGroupBudget();
+
+				AddPass_InitNodeCullArgs(GraphBuilder, ShaderMap, RDG_EVENT_NAME("InitNodeCullArgs"), QueueParameters.QueueState, NodeCullArgs0, NodeCullArgs1, NodeCullAdaptiveFanoutGroupBudget);
 
 				FNaniteRayTracingGeometryClusterCutTraversalCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FNaniteRayTracingGeometryClusterCutTraversalCS::FCullingTypeDim>(NANITE_CULLING_TYPE_NODES);
@@ -3923,6 +3940,7 @@ namespace Nanite
 					PassParameters->NextNodeIndirectArgs = GraphBuilder.CreateUAV(NextIndirectArgs);
 					PassParameters->IndirectArgs = CurrentIndirectArgs;
 					PassParameters->NodeLevel = NodeLevel;
+					PassParameters->NodeCullAdaptiveFanoutGroupBudget = NodeCullAdaptiveFanoutGroupBudget;
 
 					FComputeShaderUtils::AddPass(
 						GraphBuilder,
@@ -3937,15 +3955,13 @@ namespace Nanite
 
 			// Cluster culling pass
 			{
-				FRDGBufferRef ClusterCullArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(3), TEXT("Nanite.ClusterCullArgs"));
-				AddPass_InitClusterCullArgs(GraphBuilder, ShaderMap, RDG_EVENT_NAME("InitClusterCullArgs"), QueueParameters.QueueState, ClusterCullArgs, 0);
-
 				FNaniteRayTracingGeometryClusterCutTraversalCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FNaniteRayTracingGeometryClusterCutTraversalCS::FCullingTypeDim>(NANITE_CULLING_TYPE_CLUSTERS);
 				auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingGeometryClusterCutTraversalCS>(PermutationVector);
 
 				auto* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingGeometryClusterCutTraversalCS::FParameters>(&SharedParameters);
 				PassParameters->IndirectArgs = ClusterCullArgs;
+				PassParameters->OutClusterCullArgs = nullptr;
 
 				PassParameters->PageDataBuffer = GraphBuilder.CreateSRV(PageDataBufferRDG);
 				PassParameters->CLASDataBuffer = GraphBuilder.CreateSRV(CLASDataBufferRDG);

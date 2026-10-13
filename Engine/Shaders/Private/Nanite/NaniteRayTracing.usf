@@ -9,9 +9,6 @@
 
 #if NANITE_HIERARCHY_TRAVERSAL
 
-#	define NANITE_HIERARCHY_TRAVERSAL_TYPE (CULLING_TYPE)
-#	define GROUP_NODE_SIZE 3
-
 #	include "NaniteHierarchyTraversal.ush"
 
 #endif
@@ -24,6 +21,7 @@
 #include "NaniteDataDecode.ush"
 #include "NaniteAttributeDecode.ush"
 #include "NaniteCulling.ush"
+#include "NaniteCullingQueue.ush"
 #include "NaniteCullingCommon.ush"
 #include "NaniteStreaming.ush"
 
@@ -104,12 +102,6 @@ void StoreCandidateNodeRT(RWByteAddressBuffer InNodes, uint NodeIndex, FCandidat
 	StoreCandidateNodeDataRT(InNodes, NodeIndex, PackCandidateNodeRT(Node));
 }
 
-void ClearCandidateNodeRT(RWByteAddressBuffer InNodes, uint NodeIndex)
-{
-	checkSlow(NodeIndex < MaxNodes);
-	StoreCandidateNodeDataRT(InNodes, NodeIndex, 0xFFFFFFFFu);
-}
-
 #if NANITE_HIERARCHY_TRAVERSAL
 
 RWByteAddressBuffer Nodes;
@@ -173,10 +165,9 @@ struct FNaniteTraversalRayTracingStreamingCallback
 
 	uint HierarchyAssemblyTransformIndex;
 
-	void Init(uint InChildIndex, uint InLocalNodeIndex, uint GroupNodeFetchIndex)
+	void Init(uint NodeIndex)
 	{
-		const uint4 NodeData = GetGroupNodeData(GroupNodeFetchIndex);
-
+		const uint4 NodeData = LoadCandidateNodeDataRT(Nodes, NodeIndex);
 		CandidateNode = UnpackCandidateNodeRT(NodeData);
 
 		NaniteView = UnpackNaniteView(PackedNaniteViews[0]);
@@ -191,12 +182,12 @@ struct FNaniteTraversalRayTracingStreamingCallback
 		HierarchyAssemblyTransformIndex = CandidateNode.HierarchyAssemblyTransformIndex;
 	}
 
-	uint GetHierarchyNodeOffset()
+	uint GetHierarchyBaseOffset()
 	{
 #if USE_REFERENCE_INSTANCES
-		return ::GetHierarchyNodeOffset(RequestData.HierarchyOffset, CandidateNode.NodeIndex);
+		return RequestData.HierarchyOffset;
 #else
-		return ::GetHierarchyNodeOffset(InstanceData.NaniteHierarchyOffset, CandidateNode.NodeIndex);
+		return InstanceData.NaniteHierarchyOffset;
 #endif
 	}
 
@@ -275,12 +266,7 @@ struct FNaniteTraversalRayTracingStreamingCallback
 		return bVisible;
 	}
 
-	void OnPreProcessNodeBatch(uint GroupIndex)
-	{
-		// Nothing to do
-	}
-
-	void OnPostNodeVisit(FHierarchyNodeSlice HierarchyNodeSlice)
+	void RequestNodeStreaming(FHierarchyNodeSlice HierarchyNodeSlice)
 	{
 		if (bVisible && HierarchyNodeSlice.bLeaf)
 		{
@@ -306,70 +292,12 @@ struct FNaniteTraversalRayTracingStreamingCallback
 		StoreCandidateNodeRT(Nodes, StoreIndex, Node);
 	}
 
-	void StoreCluster(uint StoreIndex, FHierarchyNodeSlice HierarchyNodeSlice, uint ClusterIndex)
-	{
-		// do nothing
-	}
-
-	uint4 LoadPackedCluster(uint CandidateIndex)
-	{
-		check(false);
-		return 0;
-	}
-
-	bool IsNodeDataReady(uint4 RawData)
-	{
-		return RawData.x != 0xFFFFFFFFu && RawData.y != 0xFFFFFFFFu && RawData.z != 0xFFFFFFFFu;
-	}
-
-	bool LoadCandidateNodeDataToGroup(uint NodeIndex, uint GroupIndex, bool bCheckIfReady = true)
-	{
-		uint4 NodeData = LoadCandidateNodeDataRT(Nodes, NodeIndex);
-
-		bool bNodeReady = IsNodeDataReady(NodeData);
-		if (!bCheckIfReady || bNodeReady)
-		{
-			SetGroupNodeData(GroupIndex, NodeData);
-		}
-
-		return bNodeReady;
-	}
-
-	void ClearCandidateNodeData(uint NodeIndex)
-	{
-		ClearCandidateNodeRT(Nodes, NodeIndex);
-	}
-
-	void AddToClusterBatch(uint BatchIndex, uint Num)
-	{
-		check(false);
-	}
-
-	void ClearClusterBatch(uint BatchIndex)
-	{
-		check(false);
-	}
-
-	uint LoadClusterBatch(uint BatchIndex)
-	{
-		check(false);
-		return 0;
-	}
-
-	void ProcessCluster(uint4 PackedCluster)
-	{
-		check(false);
-	}
 };
 
-[numthreads(NANITE_PERSISTENT_CLUSTER_CULLING_GROUP_SIZE, 1, 1)]
+[numthreads(NANITE_CULLING_GROUP_SIZE, 1, 1)]
 void NaniteRayTracingStreamingTraversalCS(uint GroupID : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
-#if CULLING_TYPE == NANITE_CULLING_TYPE_NODES
-	NodeCull<FNaniteTraversalRayTracingStreamingCallback>(GroupID, GroupIndex, 0);
-#elif CULLING_TYPE == NANITE_CULLING_TYPE_CLUSTERS
-	ClusterCull<FNaniteTraversalRayTracingStreamingCallback>(GroupID, GroupIndex, 0);
-#endif
+	NodeCull<FNaniteTraversalRayTracingStreamingCallback>(GroupID, GroupIndex);
 }
 
 #endif
@@ -378,7 +306,6 @@ void NaniteRayTracingStreamingTraversalCS(uint GroupID : SV_GroupID, uint GroupI
 
 #include "../InstanceCulling/InstanceCullingLoadBalancer.ush"
 
-RWStructuredBuffer<FQueueState> QueueState;
 RWByteAddressBuffer Nodes;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
@@ -394,9 +321,11 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 
 	const FStreamingTraversalRequest RequestData = StreamingTraversalRequests[Index];
 
-	uint NodeOffset = 0;
-	WaveInterlockedAddScalar_(QueueState[0].PassState[0].NodeWriteOffset, 1, NodeOffset);
-	WaveInterlockedAddScalar(QueueState[0].PassState[0].NodeCount, 1);
+	uint NodeOffset;
+	if (!AllocateCandidateNode<0u, 0u>(NodeOffset))
+	{
+		return;
+	}
 
 	{
 		FCandidateNodeRT Node;
@@ -417,9 +346,11 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 
 	// TODO: ray tracing instance culling
 
-	uint NodeOffset = 0;
-	WaveInterlockedAddScalar_(QueueState[0].PassState[0].NodeWriteOffset, 1, NodeOffset);
-	WaveInterlockedAddScalar(QueueState[0].PassState[0].NodeCount, 1);
+	uint NodeOffset;
+	if (!AllocateCandidateNode<0u, 0u>(NodeOffset))
+	{
+		return;
+	}
 
 	{
 		FCandidateNodeRT Node;
