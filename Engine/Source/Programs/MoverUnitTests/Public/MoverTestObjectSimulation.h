@@ -44,6 +44,7 @@ public:
 		FRotator InitialRotation = FRotator::ZeroRotator;
 		FVector InitialVelocity = FVector::ZeroVector;
 		TMap<FName, TObjectPtr<UBaseMovementMode>> ModesToRegister;
+		TArray<TObjectPtr<UBaseMovementModeTransition>> GlobalTransitionsToRegister;
 		FName StartingMovementMode = NAME_None;
 	};
 

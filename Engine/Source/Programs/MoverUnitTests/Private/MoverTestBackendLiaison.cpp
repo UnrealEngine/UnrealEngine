@@ -39,6 +39,7 @@ void UMoverTestBackendLiaison::Initialize(IMoverObjectInterface* InMoverObject)
 	Params.InitialRotation = TestObj->GetRotation();
 	Params.InitialVelocity = TestObj->GetVelocity();
 	Params.ModesToRegister = TestObj->MovementModes;
+	Params.GlobalTransitionsToRegister = TestObj->Transitions;
 	Params.StartingMovementMode = MoveForwardModeName;
 	Simulation->Init(Params);
 

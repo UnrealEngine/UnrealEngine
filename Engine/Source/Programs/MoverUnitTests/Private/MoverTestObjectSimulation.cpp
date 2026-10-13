@@ -3,6 +3,7 @@
 #include "MoverTestObjectSimulation.h"
 #include "MovementModeStateMachine.h"
 #include "MovementMode.h"
+#include "MovementModeTransition.h"
 #include "MoverSimulationTypes.h"
 #include "MoverDataModelTypes.h"
 #include "MoverObjectInterface.h"
@@ -28,6 +29,14 @@ void UMoverTestObjectSimulation::Init(const FInitParams& InInitParams)
 	ModeFSM->SetSimulation(*this);
 
 	RegisterMovementModes(InitParams.ModesToRegister, InitParams.StartingMovementMode);
+
+	for (UBaseMovementModeTransition* Transition : InitParams.GlobalTransitionsToRegister)
+	{
+		if (Transition)
+		{
+			ModeFSM->RegisterGlobalTransition(Transition);
+		}
+	}
 }
 
 void UMoverTestObjectSimulation::InitializeSimulationState(FMoverSyncState& OutSync, FMoverAuxStateContext& OutAux)
@@ -55,6 +64,14 @@ void UMoverTestObjectSimulation::DoSimulationTick(const FMoverTimeStep& InTimeSt
 
 	// Carry aux state forward.
 	EndData.AuxState = StartData.AuxState;
+
+	// Carry the default sync state over from the prior frame, matching UMoverComponent's default persistent sync state types and
+	// UKinematicActorSimulation::PrepareStateDataForNewFrame. Without this, a substep where a transition replaces the mode's simulation
+	// tick would start from a default-initialized state instead of the prior frame's.
+	if (const FMoverDataStructBase* PriorDefaultSyncState = StartData.SyncState.SyncStateCollection.FindDataByType(FMoverDefaultSyncState::StaticStruct()))
+	{
+		EndData.SyncState.SyncStateCollection.AddDataByCopy(PriorDefaultSyncState);
+	}
 
 	// Build the sim context. There is no UMoverComponent for a standalone test object,
 	// so SimulationOwner is the test object (or null); the state machine tolerates a

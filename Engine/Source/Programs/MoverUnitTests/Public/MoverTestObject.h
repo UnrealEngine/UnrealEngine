@@ -118,6 +118,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Instanced, Category = "Mover|Test", meta = (FullyExpand = true))
 	TMap<FName, TObjectPtr<UBaseMovementMode>> MovementModes;
 
+	/** Transitions evaluated regardless of the active mode, after the mode's own transitions. Mirrors UMoverComponent::Transitions. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Instanced, Category = "Mover|Test")
+	TArray<TObjectPtr<UBaseMovementModeTransition>> Transitions;
+
 	/** Most recently reported sync state from the simulation tick */
 	UPROPERTY(Transient)
 	FMoverSyncState LastSyncState;
