@@ -3,6 +3,7 @@
 #include "CapsuleMeshEntityComponent.h"
 
 #include "Engine/StaticMesh.h"
+#include "Misc/App.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "MeshDescription.h"
@@ -289,6 +290,13 @@ namespace verse
 				GeneratedMaterialSlotName = GeneratedMesh->AddMaterial(UMaterial::GetDefaultMaterial(MD_Surface));
 			}
 
+			// Building render data initializes GPU resources, which asserts in headless cooked runs (dedicated server).
+			// Collision does not depend on it; ApplyCapsuleDimensions authors an analytic sphyl.
+			if (!FApp::CanEverRender())
+			{
+				return;
+			}
+
 			FMeshDescription MeshDescription;
 			BuildCapsuleMeshDescription(ReferenceRadius, ReferenceHeight, CapsuleNumSides, CapsuleNumCapRings, GeneratedMaterialSlotName, MeshDescription);
 
@@ -334,14 +342,7 @@ namespace verse
 
 	void capsule_mesh_component::ApplyCapsuleDimensions()
 	{
-		FStaticMeshRenderData* RenderData = GeneratedMesh ? GeneratedMesh->GetRenderData() : nullptr;
-		if (!RenderData || RenderData->LODResources.IsEmpty() || !VertexBases.IsValid())
-		{
-			return;
-		}
-
-		FPositionVertexBuffer& PositionBuffer = RenderData->LODResources[0].VertexBuffers.PositionVertexBuffer;
-		if (PositionBuffer.GetNumVertices() != static_cast<uint32>(VertexBases->Num()))
+		if (!GeneratedMesh)
 		{
 			return;
 		}
@@ -361,15 +362,7 @@ namespace verse
 		AppliedHalfHeight = HalfHeight;
 		AppliedOffset = OffsetFloat;
 
-		// Update bound
-		{
-			const FVector BoxExtent(Radius, Radius, HalfHeight + Radius);
-			const FBoxSphereBounds LocalBounds(Offset, BoxExtent, HalfHeight + Radius);
-			RenderData->Bounds = LocalBounds;
-			GeneratedMesh->CalculateExtendedBounds();
-		}
-
-		// Update collision
+		// Update collision. Independent of render data so it also runs headless (dedicated server).
 		{
 			GeneratedMesh->CreateBodySetup();
 
@@ -385,6 +378,35 @@ namespace verse
 					VerseRigidBody->GetBodyInstance().UpdateBodyScale(GetTransform().GetScale3D(), /*bForceUpdate*/ true);
 				}
 			}
+		}
+
+		FStaticMeshRenderData* RenderData = GeneratedMesh->GetRenderData();
+
+		// Update bound
+		{
+			const FVector BoxExtent(Radius, Radius, HalfHeight + Radius);
+			const FBoxSphereBounds LocalBounds(Offset, BoxExtent, HalfHeight + Radius);
+			if (RenderData)
+			{
+				RenderData->Bounds = LocalBounds;
+				GeneratedMesh->CalculateExtendedBounds();
+			}
+			else
+			{
+				// Headless (dedicated server): CalculateExtendedBounds derives from render data, which is never built here.
+				GeneratedMesh->SetExtendedBounds(LocalBounds);
+			}
+		}
+
+		if (!RenderData || RenderData->LODResources.IsEmpty() || !VertexBases.IsValid())
+		{
+			return;
+		}
+
+		FPositionVertexBuffer& PositionBuffer = RenderData->LODResources[0].VertexBuffers.PositionVertexBuffer;
+		if (PositionBuffer.GetNumVertices() != static_cast<uint32>(VertexBases->Num()))
+		{
+			return;
 		}
 
 		// * Positions are computed on the render thread directly into the mapped buffer.
