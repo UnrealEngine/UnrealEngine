@@ -705,7 +705,7 @@ namespace EpicGames.Perforce.Managed
 				_logger.LogDebug("  Workspace:");
 				foreach (WorkspaceFileInfo file in workspaceFiles)
 				{
-					_logger.LogDebug("    {File,-128} [{ContentId,-48}] [{Length,20:n0}] [{LastModified,20}]{Writable}", file.GetClientPath(), file.ContentId, file._length, file._lastModifiedTicks, file._readOnly ? "" : " [ writable ]");
+					_logger.LogDebug("    {File,-128} [{ContentId,-48}] [{Length,20:n0}] [{LastModified,20}]{Writable}", file.GetClientPath(), file.ContentId, file.Length, file.LastModifiedTicks, file.ReadOnly ? "" : " [ writable ]");
 				}
 			}
 
@@ -970,7 +970,7 @@ namespace EpicGames.Perforce.Managed
 
 			// Print size stats
 			_logger.LogInformation("Cache contains {NumFiles:n0} files, {TotalSize:n1}mb", _contentIdToTrackedFile.Count, _contentIdToTrackedFile.Values.Sum(x => x.Length) / (1024.0 * 1024.0));
-			_logger.LogInformation("Stage contains {NumFiles:n0} files, {TotalSize:n1}mb", _workspace.GetFiles().Count, _workspace.GetFiles().Sum(x => x._length) / (1024.0 * 1024.0));
+			_logger.LogInformation("Stage contains {NumFiles:n0} files, {TotalSize:n1}mb", _workspace.GetFiles().Count, _workspace.GetFiles().Sum(x => x.Length) / (1024.0 * 1024.0));
 
 			// Print the contents of the workspace
 			string[] differences = await _workspace.FindDifferencesAsync(_options.MaxFileScanConcurrency);
@@ -2016,7 +2016,7 @@ namespace EpicGames.Perforce.Managed
 			}
 
 			// Move files into the cache
-			KeyValuePair<FileContentId, WorkspaceFileInfo>[] filesToMove = [.. transaction._filesToMove];
+			KeyValuePair<FileContentId, WorkspaceFileInfo>[] filesToMove = [.. transaction.FilesToMove];
 			if (filesToMove.Length > 0)
 			{
 				using (Trace("MoveToCache"))
@@ -2029,7 +2029,7 @@ namespace EpicGames.Perforce.Managed
 					foreach (KeyValuePair<FileContentId, WorkspaceFileInfo> fileToMove in filesToMove)
 					{
 						ulong cacheId = GetUniqueCacheId(fileToMove.Key);
-						CachedFileInfo newTrackingInfo = new(_cacheDir, fileToMove.Key, cacheId, fileToMove.Value._length, fileToMove.Value._lastModifiedTicks, fileToMove.Value._readOnly, _nextSequenceNumber);
+						CachedFileInfo newTrackingInfo = new(_cacheDir, fileToMove.Key, cacheId, fileToMove.Value.Length, fileToMove.Value.LastModifiedTicks, fileToMove.Value.ReadOnly, _nextSequenceNumber);
 						_contentIdToTrackedFile.Add(fileToMove.Key, newTrackingInfo);
 						files.Add((fileToMove.Key, fileToMove.Value.GetLocation(), newTrackingInfo.GetLocation()));
 					}
@@ -2047,7 +2047,7 @@ namespace EpicGames.Perforce.Managed
 			}
 
 			// Remove files which are no longer needed
-			WorkspaceFileInfo[] filesToDelete = [.. transaction._filesToDelete];
+			WorkspaceFileInfo[] filesToDelete = [.. transaction.FilesToDelete];
 			if (filesToDelete.Length > 0)
 			{
 				using (Trace("DeleteFiles"))
@@ -2067,7 +2067,7 @@ namespace EpicGames.Perforce.Managed
 			}
 
 			// Remove directories which are no longer needed
-			WorkspaceDirectoryInfo[] directoriesToDelete = [.. transaction._directoriesToDelete];
+			WorkspaceDirectoryInfo[] directoriesToDelete = [.. transaction.DirectoriesToDelete];
 			if (directoriesToDelete.Length > 0)
 			{
 				using (Trace("DeleteDirectories"))
@@ -2085,7 +2085,7 @@ namespace EpicGames.Perforce.Managed
 			}
 
 			// Update the workspace and save the new state
-			_workspace = transaction._newWorkspaceRootDir;
+			_workspace = transaction.NewWorkspaceRootDir;
 			await SaveAsync(TransactionState.Clean, cancellationToken);
 		}
 
@@ -2173,14 +2173,14 @@ namespace EpicGames.Perforce.Managed
 				Stopwatch timer = Stopwatch.StartNew();
 
 				transaction = await AddTransaction.CreateAsync(_workspace, stream, _contentIdToTrackedFile, _options.MaxFileScanConcurrency);
-				_workspace = transaction._newWorkspaceRootDir;
+				_workspace = transaction.NewWorkspaceRootDir;
 				await SaveAsync(TransactionState.Dirty, cancellationToken);
 
 				status.Progress = $"({timer.Elapsed.TotalSeconds:0.0}s)";
 			}
 
 			// Swap files in and out of the cache
-			WorkspaceFileToMove[] filesToMove = [.. transaction._filesToMove.Values];
+			WorkspaceFileToMove[] filesToMove = [.. transaction.FilesToMove.Values];
 			if (filesToMove.Length > 0)
 			{
 				using (Trace("MoveFromCache"))
@@ -2190,17 +2190,17 @@ namespace EpicGames.Perforce.Managed
 					ParallelOptions options = new() { MaxDegreeOfParallelism = _options.MaxFileConcurrency, CancellationToken = cancellationToken };
 					await Parallel.ForEachAsync(filesToMove, options, (fileToMove, ct) =>
 					{
-						MoveFileFromCache(fileToMove, transaction._filesToSync);
+						MoveFileFromCache(fileToMove, transaction.FilesToSync);
 						return ValueTask.CompletedTask;
 					});
 
-					_contentIdToTrackedFile = _contentIdToTrackedFile.Where(x => !transaction._filesToMove.ContainsKey(x.Value)).ToDictionary(x => x.Key, x => x.Value);
+					_contentIdToTrackedFile = _contentIdToTrackedFile.Where(x => !transaction.FilesToMove.ContainsKey(x.Value)).ToDictionary(x => x.Key, x => x.Value);
 					status.Progress = $"({timer.Elapsed.TotalSeconds:0.0}s)";
 				}
 			}
 
 			// Swap files in and out of the cache
-			WorkspaceFileToCopy[] filesToCopy = [.. transaction._filesToCopy];
+			WorkspaceFileToCopy[] filesToCopy = [.. transaction.FilesToCopy];
 			if (filesToCopy.Length > 0)
 			{
 				using (Trace("CopyFiles"))
@@ -2210,7 +2210,7 @@ namespace EpicGames.Perforce.Managed
 					ParallelOptions options = new() { MaxDegreeOfParallelism = _options.MaxFileConcurrency, CancellationToken = cancellationToken };
 					await Parallel.ForEachAsync(filesToCopy, options, (fileToCopy, ct) =>
 					{
-						CopyFileWithinWorkspace(fileToCopy, transaction._filesToSync);
+						CopyFileWithinWorkspace(fileToCopy, transaction.FilesToSync);
 						return ValueTask.CompletedTask;
 					});
 					status.Progress = $"({timer.Elapsed.TotalSeconds:0.0}s)";
@@ -2218,10 +2218,10 @@ namespace EpicGames.Perforce.Managed
 			}
 
 			// Find all the files we want to sync
-			WorkspaceFileToSync[] filesToSync = [.. transaction._filesToSync];
+			WorkspaceFileToSync[] filesToSync = [.. transaction.FilesToSync];
 			if (filesToSync.Length > 0)
 			{
-				long syncSize = filesToSync.Sum(x => x._streamFile.Length);
+				long syncSize = filesToSync.Sum(x => x.StreamFile.Length);
 
 				// Make sure there's enough space on this drive
 				if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -2261,7 +2261,7 @@ namespace EpicGames.Perforce.Managed
 						long batchSize = 0;
 						for (; endIdx < filesToSync.Length && batchSize < 256 * 1024 * 1024; endIdx++)
 						{
-							batchSize += filesToSync[endIdx]._streamFile.Length;
+							batchSize += filesToSync[endIdx].StreamFile.Length;
 						}
 
 						// Add this batch to the list
@@ -2304,7 +2304,7 @@ namespace EpicGames.Perforce.Managed
 							ParallelOptions options = new() { MaxDegreeOfParallelism = _options.MaxFileScanConcurrency, CancellationToken = cancellationToken };
 							await Parallel.ForEachAsync(indexesToUpdate, options, (idx, ct) =>
 							{
-								filesToSync[idx]._workspaceFile.UpdateMetadata();
+								filesToSync[idx].WorkspaceFile.UpdateMetadata();
 								return ValueTask.CompletedTask;
 							});
 
@@ -2320,7 +2320,7 @@ namespace EpicGames.Perforce.Managed
 							// Update the status
 							for (int idx = beginIdx; idx < endIdx; idx++)
 							{
-								syncedSize += filesToSync[idx]._streamFile.Length;
+								syncedSize += filesToSync[idx].StreamFile.Length;
 							}
 							status.Progress = String.Format("{0:n1}% ({1:n1}mb/{2:n1}mb)", syncedSize * 100.0 / syncSize, syncedSize / (1024.0 * 1024.0), syncSize / (1024.0 * 1024.0));
 						}
@@ -2338,7 +2338,7 @@ namespace EpicGames.Perforce.Managed
 			}
 
 			// Save the clean state
-			_workspace = transaction._newWorkspaceRootDir;
+			_workspace = transaction.NewWorkspaceRootDir;
 			await SaveAsync(TransactionState.Clean, cancellationToken);
 		}
 
@@ -2360,7 +2360,7 @@ namespace EpicGames.Perforce.Managed
 			{
 				for (int idx = beginIdx; idx < endIdx; idx++)
 				{
-					FileReference localFile = filesToSync[idx]._workspaceFile.GetLocation();
+					FileReference localFile = filesToSync[idx].WorkspaceFile.GetLocation();
 					DirectoryReference.CreateDirectory(localFile.Directory);
 					await FileReference.WriteAllBytesAsync(localFile, [], cancellationToken);
 				}
@@ -2370,7 +2370,7 @@ namespace EpicGames.Perforce.Managed
 				List<string> files = [];
 				for (int idx = beginIdx; idx < endIdx; idx++)
 				{
-					files.Add($"{filesToSync[idx]._streamFile.Path}#{filesToSync[idx]._streamFile.Revision}");
+					files.Add($"{filesToSync[idx].StreamFile.Path}#{filesToSync[idx].StreamFile.Revision}");
 				}
 
 				SyncOptions options = SyncOptions.FullDepotSyntax;
@@ -2416,7 +2416,7 @@ namespace EpicGames.Perforce.Managed
 				{
 					for (int idx = beginIdx; idx < endIdx; idx++)
 					{
-						await writer.WriteLineAsync($"{filesToSync[idx]._streamFile.Path}#{filesToSync[idx]._streamFile.Revision}");
+						await writer.WriteLineAsync($"{filesToSync[idx].StreamFile.Path}#{filesToSync[idx].StreamFile.Revision}");
 					}
 				}
 
@@ -2446,16 +2446,16 @@ namespace EpicGames.Perforce.Managed
 		{
 			try
 			{
-				FileReference targetFile = fileToMove._workspaceFile.GetLocation();
-				FileReference.Move(fileToMove._trackedFile.GetLocation(), targetFile);
+				FileReference targetFile = fileToMove.WorkspaceFile.GetLocation();
+				FileReference.Move(fileToMove.TrackedFile.GetLocation(), targetFile);
 				try
 				{
 					DateTime lastWriteTime = _options.UseModTime
-						? new DateTime(fileToMove._workspaceFile._lastModifiedTicks, DateTimeKind.Utc)
+						? new DateTime(fileToMove.WorkspaceFile.LastModifiedTicks, DateTimeKind.Utc)
 						: DateTime.UtcNow;
 
 					FileReference.SetLastWriteTimeUtc(targetFile, lastWriteTime);
-					fileToMove._workspaceFile.UpdateMetadata();
+					fileToMove.WorkspaceFile.UpdateMetadata();
 				}
 				catch
 				{
@@ -2464,8 +2464,8 @@ namespace EpicGames.Perforce.Managed
 			}
 			catch (Exception ex)
 			{
-				_logger.LogWarning(ex, "warning: Unable to move {CacheFile} from cache to {WorkspaceFile}. Syncing instead.", fileToMove._trackedFile.GetLocation(), fileToMove._workspaceFile.GetLocation());
-				filesToSync.Enqueue(new WorkspaceFileToSync(fileToMove._streamFile, fileToMove._workspaceFile));
+				_logger.LogWarning(ex, "warning: Unable to move {CacheFile} from cache to {WorkspaceFile}. Syncing instead.", fileToMove.TrackedFile.GetLocation(), fileToMove.WorkspaceFile.GetLocation());
+				filesToSync.Enqueue(new WorkspaceFileToSync(fileToMove.StreamFile, fileToMove.WorkspaceFile));
 				_requiresRepair = true;
 			}
 		}
@@ -2479,13 +2479,13 @@ namespace EpicGames.Perforce.Managed
 		{
 			try
 			{
-				FileReference.Copy(fileToCopy._sourceWorkspaceFile.GetLocation(), fileToCopy._targetWorkspaceFile.GetLocation());
-				fileToCopy._targetWorkspaceFile.UpdateMetadata();
+				FileReference.Copy(fileToCopy.SourceWorkspaceFile.GetLocation(), fileToCopy.TargetWorkspaceFile.GetLocation());
+				fileToCopy.TargetWorkspaceFile.UpdateMetadata();
 			}
 			catch (Exception ex)
 			{
-				_logger.LogWarning(ex, "warning: Unable to copy {SourceFile} to {TargetFile}. Syncing instead.", fileToCopy._sourceWorkspaceFile.GetLocation(), fileToCopy._targetWorkspaceFile.GetLocation());
-				filesToSync.Enqueue(new WorkspaceFileToSync(fileToCopy._streamFile, fileToCopy._targetWorkspaceFile));
+				_logger.LogWarning(ex, "warning: Unable to copy {SourceFile} to {TargetFile}. Syncing instead.", fileToCopy.SourceWorkspaceFile.GetLocation(), fileToCopy.TargetWorkspaceFile.GetLocation());
+				filesToSync.Enqueue(new WorkspaceFileToSync(fileToCopy.StreamFile, fileToCopy.TargetWorkspaceFile));
 				_requiresRepair = true;
 			}
 		}

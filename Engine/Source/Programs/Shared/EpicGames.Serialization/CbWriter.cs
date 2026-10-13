@@ -105,46 +105,46 @@ namespace EpicGames.Serialization
 		/// </summary>
 		class Scope
 		{
-			public CbFieldType _fieldType;
-			public bool _writeFieldType;
-			public CbFieldType _uniformFieldType;
-			public Utf8String _name;
-			public int _itemCount;
-			public ReadOnlyMemory<byte> _data;
-			public long _length;
-			public Scope? _firstChild;
-			public Scope? _lastChild;
-			public Scope? _nextSibling;
+			public CbFieldType FieldType;
+			public bool WriteFieldType;
+			public CbFieldType UniformFieldType;
+			public Utf8String Name;
+			public int ItemCount;
+			public ReadOnlyMemory<byte> Data;
+			public long Length;
+			public Scope? FirstChild;
+			public Scope? LastChild;
+			public Scope? NextSibling;
 
 			public void Reset()
 			{
-				_fieldType = CbFieldType.None;
-				_writeFieldType = true;
-				_uniformFieldType = CbFieldType.None;
-				_name = default;
-				_itemCount = 0;
-				_data = default;
-				_length = 0;
-				_firstChild = null;
-				_lastChild = null;
-				_nextSibling = null;
+				FieldType = CbFieldType.None;
+				WriteFieldType = true;
+				UniformFieldType = CbFieldType.None;
+				Name = default;
+				ItemCount = 0;
+				Data = default;
+				Length = 0;
+				FirstChild = null;
+				LastChild = null;
+				NextSibling = null;
 			}
 
 			public void AddChild(Scope child)
 			{
-				if (_lastChild == null)
+				if (LastChild == null)
 				{
-					_firstChild = child;
+					FirstChild = child;
 				}
 				else
 				{
-					_lastChild._nextSibling = child;
+					LastChild.NextSibling = child;
 				}
-				_lastChild = child;
+				LastChild = child;
 			}
 		}
 
-		readonly Scope _rootScope = new() { _fieldType = CbFieldType.Array };
+		readonly Scope _rootScope = new() { FieldType = CbFieldType.Array };
 		readonly Stack<Scope> _openScopes = new();
 		readonly Stack<Scope> _freeScopes = new();
 
@@ -171,7 +171,7 @@ namespace EpicGames.Serialization
 
 		void AddChildrenToFreeList(Scope root)
 		{
-			for (Scope? child = root._firstChild; child != null; child = child._nextSibling)
+			for (Scope? child = root.FirstChild; child != null; child = child.NextSibling)
 			{
 				AddChildrenToFreeList(child);
 				child.Reset();
@@ -200,8 +200,8 @@ namespace EpicGames.Serialization
 		void AddLeafData(ReadOnlyMemory<byte> data)
 		{
 			Scope scope = AllocScope();
-			scope._data = data;
-			scope._length = data.Length;
+			scope.Data = data;
+			scope.Length = data.Length;
 
 			Scope currentScope = _openScopes.Peek();
 			currentScope.AddChild(scope);
@@ -215,9 +215,9 @@ namespace EpicGames.Serialization
 			Scope currentScope = _openScopes.Peek();
 
 			Scope scope = AllocScope();
-			scope._fieldType = fieldType;
-			scope._writeFieldType = currentScope._uniformFieldType == CbFieldType.None;
-			scope._name = name.Text;
+			scope.FieldType = fieldType;
+			scope.WriteFieldType = currentScope.UniformFieldType == CbFieldType.None;
+			scope.Name = name.Text;
 
 			currentScope.AddChild(scope);
 
@@ -235,32 +235,32 @@ namespace EpicGames.Serialization
 
 			// Measure the length of all children
 			long childrenLength = 0;
-			for (Scope? child = scope._firstChild; child != null; child = child._nextSibling)
+			for (Scope? child = scope.FirstChild; child != null; child = child.NextSibling)
 			{
-				childrenLength += child._length;
+				childrenLength += child.Length;
 			}
 
 			// Measure the total length of this scope
-			if (scope._fieldType != CbFieldType.None)
+			if (scope.FieldType != CbFieldType.None)
 			{
 				// Measure the size of the field header
 				int headerLength = 0;
-				if (scope._writeFieldType)
+				if (scope.WriteFieldType)
 				{
 					headerLength++;
-					if (!scope._name.IsEmpty)
+					if (!scope.Name.IsEmpty)
 					{
-						headerLength += VarInt.MeasureUnsigned(scope._name.Length) + scope._name.Length;
+						headerLength += VarInt.MeasureUnsigned(scope.Name.Length) + scope.Name.Length;
 					}
 				}
 
 				// Measure the size of the payload
 				int payloadLength = 0;
-				if (CbFieldUtils.IsArray(scope._fieldType))
+				if (CbFieldUtils.IsArray(scope.FieldType))
 				{
-					payloadLength += VarInt.MeasureUnsigned(scope._itemCount);
+					payloadLength += VarInt.MeasureUnsigned(scope.ItemCount);
 				}
-				if (scope._fieldType == CbFieldType.UniformObject || scope._fieldType == CbFieldType.UniformArray)
+				if (scope.FieldType == CbFieldType.UniformObject || scope.FieldType == CbFieldType.UniformArray)
 				{
 					payloadLength++;
 				}
@@ -270,44 +270,44 @@ namespace EpicGames.Serialization
 
 				// Allocate the header
 				Memory<byte> header = Allocate(headerLength + payloadLengthBytes + payloadLength);
-				scope._data = header;
+				scope.Data = header;
 				_bufferPos = _bufferEnd;
 
 				// Write all the fields to the header buffer
 				Span<byte> span = header.Span;
-				if (scope._writeFieldType)
+				if (scope.WriteFieldType)
 				{
-					if (scope._name.IsEmpty)
+					if (scope.Name.IsEmpty)
 					{
-						span[0] = (byte)scope._fieldType;
+						span[0] = (byte)scope.FieldType;
 						span = span.Slice(1);
 					}
 					else
 					{
-						span[0] = (byte)(scope._fieldType | CbFieldType.HasFieldName);
+						span[0] = (byte)(scope.FieldType | CbFieldType.HasFieldName);
 						span = span.Slice(1);
 
-						int bytesWritten = VarInt.WriteUnsigned(span, scope._name.Length);
+						int bytesWritten = VarInt.WriteUnsigned(span, scope.Name.Length);
 						span = span.Slice(bytesWritten);
 
-						scope._name.Span.CopyTo(span);
-						span = span.Slice(scope._name.Length);
+						scope.Name.Span.CopyTo(span);
+						span = span.Slice(scope.Name.Length);
 					}
 				}
 
 				VarInt.WriteUnsigned(span, payloadLength + childrenLength);
 				span = span.Slice(payloadLengthBytes);
 
-				if (CbFieldUtils.IsArray(scope._fieldType))
+				if (CbFieldUtils.IsArray(scope.FieldType))
 				{
-					int itemCountBytes = VarInt.WriteUnsigned(span, scope._itemCount);
+					int itemCountBytes = VarInt.WriteUnsigned(span, scope.ItemCount);
 					span = span.Slice(itemCountBytes);
 				}
 
 				// Write the type for uniform arrays
-				if (scope._fieldType == CbFieldType.UniformObject || scope._fieldType == CbFieldType.UniformArray)
+				if (scope.FieldType == CbFieldType.UniformObject || scope.FieldType == CbFieldType.UniformArray)
 				{
-					span[0] = (byte)scope._uniformFieldType;
+					span[0] = (byte)scope.UniformFieldType;
 					span = span.Slice(1);
 				}
 
@@ -315,7 +315,7 @@ namespace EpicGames.Serialization
 			}
 
 			// Set the final size of this scope, and pop it from the current open stack
-			scope._length = childrenLength + scope._data.Length;
+			scope.Length = childrenLength + scope.Data.Length;
 			_openScopes.Pop();
 		}
 
@@ -328,7 +328,7 @@ namespace EpicGames.Serialization
 			WriteFields();
 
 			Scope parentScope = _openScopes.Peek();
-			parentScope._itemCount++;
+			parentScope.ItemCount++;
 
 			EnterScope(CbFieldType.Object, name);
 		}
@@ -343,10 +343,10 @@ namespace EpicGames.Serialization
 			WriteFields();
 
 			Scope parentScope = _openScopes.Peek();
-			parentScope._itemCount++;
+			parentScope.ItemCount++;
 
 			Scope scope = EnterScope(CbFieldType.UniformObject, name);
-			scope._uniformFieldType = elementType;
+			scope.UniformFieldType = elementType;
 		}
 
 		/// <summary>
@@ -364,10 +364,10 @@ namespace EpicGames.Serialization
 			WriteFields();
 
 			Scope parentScope = _openScopes.Peek();
-			parentScope._itemCount++;
+			parentScope.ItemCount++;
 
 			Scope scope = EnterScope((elementType == CbFieldType.None) ? CbFieldType.Array : CbFieldType.UniformArray, name);
-			scope._uniformFieldType = elementType;
+			scope.UniformFieldType = elementType;
 		}
 
 		/// <summary>
@@ -431,13 +431,13 @@ namespace EpicGames.Serialization
 			Scope scope = _openScopes.Peek();
 			if (name.IsEmpty)
 			{
-				CbFieldType scopeType = scope._fieldType;
+				CbFieldType scopeType = scope.FieldType;
 				if (!CbFieldUtils.IsArray(scopeType))
 				{
 					throw new CbWriterException($"Anonymous fields are not allowed within fields of type {scopeType}");
 				}
 
-				CbFieldType elementType = scope._uniformFieldType;
+				CbFieldType elementType = scope.UniformFieldType;
 				if (elementType == CbFieldType.None)
 				{
 					Allocate(1).Span[0] = (byte)type;
@@ -447,17 +447,17 @@ namespace EpicGames.Serialization
 					throw new CbWriterException($"Mismatched type for uniform array - expected {elementType}, not {type}");
 				}
 
-				scope._itemCount++;
+				scope.ItemCount++;
 			}
 			else
 			{
-				CbFieldType scopeType = scope._fieldType;
+				CbFieldType scopeType = scope.FieldType;
 				if (!CbFieldUtils.IsObject(scopeType))
 				{
 					throw new CbWriterException($"Named fields are not allowed within fields of type {scopeType}");
 				}
 
-				CbFieldType elementType = scope._uniformFieldType;
+				CbFieldType elementType = scope.UniformFieldType;
 
 				int nameVarIntLength = VarInt.MeasureUnsigned(name.Length);
 				if (elementType == CbFieldType.None)
@@ -476,7 +476,7 @@ namespace EpicGames.Serialization
 					WriteBinaryPayload(buffer.Span, name.Span);
 				}
 
-				scope._itemCount++;
+				scope.ItemCount++;
 			}
 		}
 
@@ -513,9 +513,9 @@ namespace EpicGames.Serialization
 			}
 
 			long length = 0;
-			for (Scope? child = _rootScope._firstChild; child != null; child = child._nextSibling)
+			for (Scope? child = _rootScope.FirstChild; child != null; child = child.NextSibling)
 			{
-				length += child._length;
+				length += child.Length;
 			}
 
 			return length;
@@ -539,12 +539,12 @@ namespace EpicGames.Serialization
 
 		static Span<byte> Copy(Scope scope, Span<byte> span)
 		{
-			if (scope._data.Length > 0)
+			if (scope.Data.Length > 0)
 			{
-				scope._data.Span.CopyTo(span);
-				span = span.Slice(scope._data.Length);
+				scope.Data.Span.CopyTo(span);
+				span = span.Slice(scope.Data.Length);
 			}
-			for (Scope? child = scope._firstChild; child != null; child = child._nextSibling)
+			for (Scope? child = scope.FirstChild; child != null; child = child.NextSibling)
 			{
 				span = Copy(child, span);
 			}
@@ -607,11 +607,11 @@ namespace EpicGames.Serialization
 
 		static void GetSegments(Scope scope, List<ReadOnlyMemory<byte>> segments)
 		{
-			if (scope._data.Length > 0)
+			if (scope.Data.Length > 0)
 			{
-				segments.Add(scope._data);
+				segments.Add(scope.Data);
 			}
-			for (Scope? child = scope._firstChild; child != null; child = child._nextSibling)
+			for (Scope? child = scope.FirstChild; child != null; child = child.NextSibling)
 			{
 				GetSegments(child, segments);
 			}

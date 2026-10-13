@@ -170,31 +170,31 @@ namespace EpicGames.Core
 	{
 		class LogSpan
 		{
-			public string _name;
-			public int _offset;
-			public int _length;
-			public object? _value;
+			public string Name;
+			public int Offset;
+			public int Length;
+			public object? Value;
 
 			public LogSpan(string name, int offset, int length, object? value)
 			{
-				_name = name;
-				_offset = offset;
-				_length = length;
-				_value = value;
+				Name = name;
+				Offset = offset;
+				Length = length;
+				Value = value;
 			}
 		}
 
 		class LogLine
 		{
-			public string _message;
-			public string? _format;
-			public Dictionary<string, object>? _properties;
+			public string Message;
+			public string? Format;
+			public Dictionary<string, object>? Properties;
 
 			public LogLine(string message, string? format, Dictionary<string, object>? properties)
 			{
-				_message = message;
-				_format = format;
-				_properties = properties;
+				Message = message;
+				Format = format;
+				Properties = properties;
 			}
 		}
 
@@ -254,11 +254,11 @@ namespace EpicGames.Core
 				StringBuilder builder = new();
 				foreach (LogSpan span in _spans)
 				{
-					if (span._offset >= offset)
+					if (span.Offset >= offset)
 					{
-						builder.Append(currentLine, offset, span._offset - offset);
-						builder.Append($"{{{span._name}}}");
-						offset = span._offset + span._length;
+						builder.Append(currentLine, offset, span.Offset - offset);
+						builder.Append($"{{{span.Name}}}");
+						offset = span.Offset + span.Length;
 					}
 				}
 				builder.Append(currentLine, offset, currentLine.Length - offset);
@@ -286,7 +286,7 @@ namespace EpicGames.Core
 			_spans ??= [];
 			for (int insertIdx = _spans.Count; ; insertIdx--)
 			{
-				if (insertIdx == 0 || _spans[insertIdx - 1]._offset < offset)
+				if (insertIdx == 0 || _spans[insertIdx - 1].Offset < offset)
 				{
 					_spans.Insert(insertIdx, span);
 					break;
@@ -365,7 +365,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				return _lines[0]._message;
+				return _lines[0].Message;
 			}
 		}
 
@@ -439,20 +439,20 @@ namespace EpicGames.Core
 		static LogEvent CreateEvent(DateTime time, LogLevel level, EventId eventId, int lineIndex, int lineCount, LogLine line)
 		{
 			Dictionary<string, object?>? properties = null;
-			if (line._properties != null)
+			if (line.Properties != null)
 			{
 				properties = [];
-				foreach ((string name, object value) in line._properties)
+				foreach ((string name, object value) in line.Properties)
 				{
 					object newValue;
 					if (value is LogSpan span)
 					{
-						string text = line._message.Substring(span._offset, span._length);
-						if (span._value == null)
+						string text = line.Message.Substring(span.Offset, span.Length);
+						if (span.Value == null)
 						{
 							newValue = text;
 						}
-						else if (span._value is LogValue newLogValue)
+						else if (span.Value is LogValue newLogValue)
 						{
 							newLogValue.Text = text;
 							newValue = newLogValue;
@@ -469,7 +469,7 @@ namespace EpicGames.Core
 					properties[name] = newValue;
 				}
 			}
-			return new LogEvent(time, level, eventId, lineIndex, lineCount, line._message, line._format, properties, null);
+			return new LogEvent(time, level, eventId, lineIndex, lineCount, line.Message, line.Format, properties, null);
 		}
 
 		/// <summary>

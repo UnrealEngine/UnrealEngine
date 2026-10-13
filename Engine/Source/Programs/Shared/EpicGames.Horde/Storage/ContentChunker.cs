@@ -163,11 +163,11 @@ namespace EpicGames.Horde.Storage
 			readonly SerialBuzHashChunker _pipeline;
 			public readonly ChunkerSource Input;
 
-			public bool _firstOutput = true;
-			public uint _rollingHash;
-			public long _inputOffset;
-			public long _outputOffset;
-			public ReadOnlyMemory<byte> _data;
+			public bool FirstOutput = true;
+			internal uint _rollingHash;
+			public long InputOffset;
+			public long OutputOffset;
+			internal ReadOnlyMemory<byte> _data;
 
 			public override uint RollingHash => _rollingHash;
 			public override ReadOnlyMemory<byte> Data => _data;
@@ -241,10 +241,10 @@ namespace EpicGames.Horde.Storage
 
 		async ValueTask<bool> MoveNextAsync(ChunkerSource input, Output output, CancellationToken cancellationToken)
 		{
-			bool firstOutput = output._firstOutput;
-			output._firstOutput = false;
+			bool firstOutput = output.FirstOutput;
+			output.FirstOutput = false;
 
-			if (output._outputOffset == output.Input.Length)
+			if (output.OutputOffset == output.Input.Length)
 			{
 				output._data = ReadOnlyMemory<byte>.Empty;
 				return firstOutput;
@@ -253,7 +253,7 @@ namespace EpicGames.Horde.Storage
 			{
 				lock (_order)
 				{
-					while (_order.TryPeek(out Output? current) && current._outputOffset == current.Input.Length)
+					while (_order.TryPeek(out Output? current) && current.OutputOffset == current.Input.Length)
 					{
 						_order.Dequeue();
 					}
@@ -279,13 +279,13 @@ namespace EpicGames.Horde.Storage
 					}
 
 					// Top up the input buffer
-					int readLength = (int)Math.Min(input.Length - output._inputOffset, _buffer.Length - _bufferLength);
+					int readLength = (int)Math.Min(input.Length - output.InputOffset, _buffer.Length - _bufferLength);
 					if (readLength > 0)
 					{
 						Task readTask = await input.StartReadAsync(_buffer.Slice(_bufferLength, readLength), cancellationToken);
 						await readTask;
 
-						output._inputOffset += readLength;
+						output.InputOffset += readLength;
 						_bufferLength += readLength;
 					}
 				}
@@ -293,7 +293,7 @@ namespace EpicGames.Horde.Storage
 				// Find the next chunk
 				_chunkLength = BuzHash.FindChunkLength(_buffer.Span.Slice(_bufferOffset, _bufferLength), _options.MinSize, _options.MaxSize, _options.TargetSize, out output._rollingHash);
 				output._data = _buffer.Slice(_bufferOffset, _chunkLength);
-				output._outputOffset += _chunkLength;
+				output.OutputOffset += _chunkLength;
 				return true;
 			}
 		}

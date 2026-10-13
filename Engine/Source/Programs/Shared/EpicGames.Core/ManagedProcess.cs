@@ -499,8 +499,8 @@ namespace EpicGames.Core
 
 		class ChannelBuffer
 		{
-			public byte[] _data = new byte[1024];
-			public int _length = 0;
+			public byte[] Data = new byte[1024];
+			public int Length = 0;
 		}
 
 		class ChannelReadStream : Stream
@@ -536,7 +536,7 @@ namespace EpicGames.Core
 
 			public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken)
 			{
-				if (_currentBuf != null && _currentPos == _currentBuf._length)
+				if (_currentBuf != null && _currentPos == _currentBuf.Length)
 				{
 					_bufferPool.Return(_currentBuf);
 					_currentBuf = null;
@@ -555,8 +555,8 @@ namespace EpicGames.Core
 					}
 				}
 
-				int readLen = Math.Min(_currentBuf._length - _currentPos, buffer.Length);
-				_currentBuf._data.AsSpan(_currentPos, readLen).CopyTo(buffer.Span);
+				int readLen = Math.Min(_currentBuf.Length - _currentPos, buffer.Length);
+				_currentBuf.Data.AsSpan(_currentPos, readLen).CopyTo(buffer.Span);
 				_currentPos += readLen;
 				return readLen;
 			}
@@ -951,14 +951,14 @@ namespace EpicGames.Core
 			for (; ; )
 			{
 				ChannelBuffer buffer = _frameworkBufferPool!.Get();
-				int readLen = await source.ReadAsync(buffer._data, 0, buffer._data.Length, cancellationToken);
+				int readLen = await source.ReadAsync(buffer.Data, 0, buffer.Data.Length, cancellationToken);
 
 				if (readLen == 0)
 				{
 					break;
 				}
 
-				buffer._length = readLen;
+				buffer.Length = readLen;
 				await target.WriteAsync(buffer, cancellationToken);
 			}
 		}

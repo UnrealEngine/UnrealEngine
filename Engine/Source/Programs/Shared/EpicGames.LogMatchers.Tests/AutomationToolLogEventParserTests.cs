@@ -25,7 +25,7 @@ namespace EpicGames.LogMatchers.Tests
 		{
 			int _logLineIndex;
 
-			public List<LogEvent> _events = [];
+			public List<LogEvent> Events = [];
 
 			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null!;
 
@@ -38,7 +38,7 @@ namespace EpicGames.LogMatchers.Tests
 				{
 					KeyValuePair<string, object?>[] items = [new KeyValuePair<string, object?>(LogLine, _logLineIndex)];
 					logEvent.Properties = (logEvent.Properties == null) ? items : Enumerable.Concat(logEvent.Properties, items);
-					_events.Add(logEvent);
+					Events.Add(logEvent);
 				}
 
 				_logLineIndex++;
@@ -1693,7 +1693,7 @@ namespace EpicGames.LogMatchers.Tests
 					pos += len;
 				}
 			}
-			return logger._events;
+			return logger.Events;
 		}
 
 		static void CheckEventGroup(IEnumerable<LogEvent> logEvents, int index, int count, LogLevel level, EventId eventId = default, bool isComplete = true)

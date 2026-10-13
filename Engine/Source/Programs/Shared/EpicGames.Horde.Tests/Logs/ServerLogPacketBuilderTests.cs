@@ -30,7 +30,7 @@ namespace EpicGames.Horde.Tests
 	{
 		class JsonLoggerImpl : ILogger
 		{
-			public List<LogEvent> _lines = [];
+			public List<LogEvent> Lines = [];
 
 			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null!;
 
@@ -39,7 +39,7 @@ namespace EpicGames.Horde.Tests
 			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
 			{
 				JsonLogEvent logEvent = JsonLogEvent.FromLoggerState(logLevel, eventId, state, exception, formatter);
-				_lines.Add(LogEvent.Read(logEvent.Data.Span));
+				Lines.Add(LogEvent.Read(logEvent.Data.Span));
 			}
 		}
 
@@ -50,11 +50,11 @@ namespace EpicGames.Horde.Tests
 			impl.LogInformation("Hello {Text}", "world");
 			impl.LogInformation("Hello {Text}", "world");
 
-			Assert.AreEqual(2, impl._lines.Count);
-			Assert.AreEqual("Hello world", impl._lines[0].ToString());
-			Assert.AreEqual("world", impl._lines[0].GetProperty("Text")?.ToString());
-			Assert.AreEqual("Hello world", impl._lines[1].ToString());
-			Assert.AreEqual("world", impl._lines[1].GetProperty("Text")?.ToString());
+			Assert.AreEqual(2, impl.Lines.Count);
+			Assert.AreEqual("Hello world", impl.Lines[0].ToString());
+			Assert.AreEqual("world", impl.Lines[0].GetProperty("Text")?.ToString());
+			Assert.AreEqual("Hello world", impl.Lines[1].ToString());
+			Assert.AreEqual("world", impl.Lines[1].GetProperty("Text")?.ToString());
 		}
 
 		static string[] SplitMultiLineMessage(string message)

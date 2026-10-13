@@ -95,23 +95,23 @@ namespace AutomationTool.Tasks
 
 		class PackageInfo
 		{
-			public string _name;
-			public string _version;
-			public string _projectUrl;
-			public LicenseInfo _license;
-			public string _licenseSource;
-			public PackageState _state;
-			public FileReference _descriptor;
+			public string Name;
+			public string Version;
+			public string ProjectUrl;
+			public LicenseInfo License;
+			public string LicenseSource;
+			public PackageState State;
+			public FileReference Descriptor;
 		}
 
 		class LicenseInfo
 		{
-			public IoHash _hash;
-			public string _text;
-			public string _normalizedText;
-			public string _extension;
-			public bool _approved;
-			public FileReference _file;
+			public IoHash Hash;
+			public string Text;
+			public string NormalizedText;
+			public string Extension;
+			public bool Approved;
+			public FileReference File;
 		}
 
 		static LicenseInfo FindOrAddLicense(Dictionary<IoHash, LicenseInfo> licenses, string text, string extension)
@@ -131,10 +131,10 @@ namespace AutomationTool.Tasks
 			if (!licenses.TryGetValue(hash, out licenseInfo))
 			{
 				licenseInfo = new LicenseInfo();
-				licenseInfo._hash = hash;
-				licenseInfo._text = text;
-				licenseInfo._normalizedText = normalizedText;
-				licenseInfo._extension = extension;
+				licenseInfo.Hash = hash;
+				licenseInfo.Text = text;
+				licenseInfo.NormalizedText = normalizedText;
+				licenseInfo.Extension = extension;
 				licenses.Add(hash, licenseInfo);
 			}
 			return licenseInfo;
@@ -186,9 +186,9 @@ namespace AutomationTool.Tasks
 				if (match.Success)
 				{
 					PackageInfo info = new PackageInfo();
-					info._name = match.Groups[1].Value;
-					info._version = match.Groups[2].Value;
-					packages.TryAdd($"{info._name}@{info._version}", info);
+					info.Name = match.Groups[1].Value;
+					info.Version = match.Groups[2].Value;
+					packages.TryAdd($"{info.Name}@{info.Version}", info);
 				}
 			}
 
@@ -220,8 +220,8 @@ namespace AutomationTool.Tasks
 							{
 								string text = await FileReference.ReadAllTextAsync(file);
 								LicenseInfo license = FindOrAddLicense(licenses, text, file.GetFileNameWithoutExtension());
-								license._file = file;
-								license._approved = true;
+								license.File = file;
+								license.Approved = true;
 							}
 						}
 						catch (Exception ex)
@@ -241,27 +241,27 @@ namespace AutomationTool.Tasks
 			Dictionary<string, LicenseInfo> licenseUrlToInfo = new Dictionary<string, LicenseInfo>(StringComparer.OrdinalIgnoreCase);
 			foreach (PackageInfo info in packages.Values)
 			{
-				if (ignorePackages.Contains(info._name) || ignorePackages.Contains($"{info._name}@{info._version}"))
+				if (ignorePackages.Contains(info.Name) || ignorePackages.Contains($"{info.Name}@{info.Version}"))
 				{
-					info._state = PackageState.IgnoredViaArgs;
+					info.State = PackageState.IgnoredViaArgs;
 					continue;
 				}
 
-				DirectoryReference packageDir = nuGetPackageDirs.Select(x => DirectoryReference.Combine(x, info._name.ToLowerInvariant(), info._version.ToLowerInvariant())).FirstOrDefault(x => DirectoryReference.Exists(x));
+				DirectoryReference packageDir = nuGetPackageDirs.Select(x => DirectoryReference.Combine(x, info.Name.ToLowerInvariant(), info.Version.ToLowerInvariant())).FirstOrDefault(x => DirectoryReference.Exists(x));
 				if (packageDir == null)
 				{
-					info._state = PackageState.MissingPackageFolder;
+					info.State = PackageState.MissingPackageFolder;
 					continue;
 				}
 
-				info._descriptor = FileReference.Combine(packageDir, $"{info._name.ToLowerInvariant()}.nuspec");
-				if (!FileReference.Exists(info._descriptor))
+				info.Descriptor = FileReference.Combine(packageDir, $"{info.Name.ToLowerInvariant()}.nuspec");
+				if (!FileReference.Exists(info.Descriptor))
 				{
-					info._state = PackageState.MissingPackageDescriptor;
+					info.State = PackageState.MissingPackageDescriptor;
 					continue;
 				}
 
-				using (Stream stream = FileReference.Open(info._descriptor, FileMode.Open, FileAccess.Read, FileShare.Read))
+				using (Stream stream = FileReference.Open(info.Descriptor, FileMode.Open, FileAccess.Read, FileShare.Read))
 				{
 					using XmlTextReader xmlReader = new XmlTextReader(stream);
 					xmlReader.Namespaces = false;
@@ -270,9 +270,9 @@ namespace AutomationTool.Tasks
 					xmlDocument.Load(xmlReader);
 
 					XmlNode projectUrlNode = xmlDocument.SelectSingleNode("/package/metadata/projectUrl");
-					info._projectUrl = projectUrlNode?.InnerText;
+					info.ProjectUrl = projectUrlNode?.InnerText;
 
-					if (info._license == null)
+					if (info.License == null)
 					{
 						XmlNode licenseNode = xmlDocument.SelectSingleNode("/package/metadata/license");
 						if (licenseNode?.Attributes["type"]?.InnerText?.Equals("file", StringComparison.Ordinal) ?? false)
@@ -281,13 +281,13 @@ namespace AutomationTool.Tasks
 							if (FileReference.Exists(licenseFile))
 							{
 								string text = await FileReference.ReadAllTextAsync(licenseFile);
-								info._license = FindOrAddLicense(licenses, text, licenseFile.GetExtension());
-								info._licenseSource = licenseFile.FullName;
+								info.License = FindOrAddLicense(licenses, text, licenseFile.GetExtension());
+								info.LicenseSource = licenseFile.FullName;
 							}
 						}
 					}
 
-					if (info._license == null)
+					if (info.License == null)
 					{
 						XmlNode licenseUrlNode = xmlDocument.SelectSingleNode("/package/metadata/licenseUrl");
 
@@ -295,9 +295,9 @@ namespace AutomationTool.Tasks
 						if (licenseUrl != null)
 						{
 							licenseUrl = Regex.Replace(licenseUrl, @"^https://github.com/(.*)/blob/(.*)$", @"https://raw.githubusercontent.com/$1/$2");
-							info._licenseSource = licenseUrl;
+							info.LicenseSource = licenseUrl;
 
-							if (!licenseUrlToInfo.TryGetValue(licenseUrl, out info._license))
+							if (!licenseUrlToInfo.TryGetValue(licenseUrl, out info.License))
 							{
 								using HttpResponseMessage response = await HttpClientSingleton<NuGetLicenseCheckTask>.Client.GetAsync(licenseUrl);
 								if (!response.IsSuccessStatusCode)
@@ -308,52 +308,52 @@ namespace AutomationTool.Tasks
 								{
 									string text = await response.Content.ReadAsStringAsync();
 									string type = (response.Content.Headers.ContentType?.MediaType == "text/html") ? ".html" : ".txt";
-									info._license = FindOrAddLicense(licenses, text, type);
-									if (!info._license._approved)
+									info.License = FindOrAddLicense(licenses, text, type);
+									if (!info.License.Approved)
 									{
-										info._license._approved = licenseUrls.Contains(licenseUrl);
+										info.License.Approved = licenseUrls.Contains(licenseUrl);
 									}
-									licenseUrlToInfo.Add(licenseUrl, info._license);
+									licenseUrlToInfo.Add(licenseUrl, info.License);
 								}
 							}
 						}
 					}
 				}
 
-				info._state = PackageState.Valid;
+				info.State = PackageState.Valid;
 			}
 
 			Logger.LogInformation("Referenced Packages:");
 			Logger.LogInformation("");
-			foreach (PackageInfo info in packages.Values.OrderBy(x => x._name).ThenBy(x => x._version))
+			foreach (PackageInfo info in packages.Values.OrderBy(x => x.Name).ThenBy(x => x.Version))
 			{
-				switch (info._state)
+				switch (info.State)
 				{
 					case PackageState.IgnoredViaArgs:
-						Logger.LogInformation("  {Name,-60} {Version,-10} Explicitly ignored via task arguments", info._name, info._version);
+						Logger.LogInformation("  {Name,-60} {Version,-10} Explicitly ignored via task arguments", info.Name, info.Version);
 						break;
 					case PackageState.MissingPackageFolder:
-						Logger.LogInformation("  {Name,-60} {Version,-10} NuGet package not found", info._name, info._version);
+						Logger.LogInformation("  {Name,-60} {Version,-10} NuGet package not found", info.Name, info.Version);
 						break;
 					case PackageState.MissingPackageDescriptor:
-						Logger.LogWarning("  {Name,-60} {Version,-10} Missing package descriptor: {NuSpecFile}", info._name, info._version, info._descriptor);
+						Logger.LogWarning("  {Name,-60} {Version,-10} Missing package descriptor: {NuSpecFile}", info.Name, info.Version, info.Descriptor);
 						break;
 					case PackageState.Valid:
-						if (info._license == null)
+						if (info.License == null)
 						{
-							Logger.LogError("  {Name,-60} {Version,-10} No license metadata found", info._name, info._version);
+							Logger.LogError("  {Name,-60} {Version,-10} No license metadata found", info.Name, info.Version);
 						}
-						else if (!info._license._approved)
+						else if (!info.License.Approved)
 						{
-							Logger.LogWarning("  {Name,-60} {Version,-10} {Hash}", info._name, info._version, info._license._hash);
+							Logger.LogWarning("  {Name,-60} {Version,-10} {Hash}", info.Name, info.Version, info.License.Hash);
 						}
 						else
 						{
-							Logger.LogInformation("  {Name,-60} {Version,-10} {Hash}", info._name, info._version, info._license._hash);
+							Logger.LogInformation("  {Name,-60} {Version,-10} {Hash}", info.Name, info.Version, info.License.Hash);
 						}
 						break;
 					default:
-						Logger.LogError("  {Name,-60} {Version,-10} Unhandled state: {State}", info._name, info._version, info._state);
+						Logger.LogError("  {Name,-60} {Version,-10} Unhandled state: {State}", info.Name, info.Version, info.State);
 						break;
 				}
 			}
@@ -361,13 +361,13 @@ namespace AutomationTool.Tasks
 			Dictionary<LicenseInfo, List<PackageInfo>> missingLicenses = new Dictionary<LicenseInfo, List<PackageInfo>>();
 			foreach (PackageInfo packageInfo in packages.Values)
 			{
-				if (packageInfo._license != null && !packageInfo._license._approved)
+				if (packageInfo.License != null && !packageInfo.License.Approved)
 				{
 					List<PackageInfo> licensePackages;
-					if (!missingLicenses.TryGetValue(packageInfo._license, out licensePackages))
+					if (!missingLicenses.TryGetValue(packageInfo.License, out licensePackages))
 					{
 						licensePackages = new List<PackageInfo>();
-						missingLicenses.Add(packageInfo._license, licensePackages);
+						missingLicenses.Add(packageInfo.License, licensePackages);
 					}
 					licensePackages.Add(packageInfo);
 				}
@@ -380,16 +380,16 @@ namespace AutomationTool.Tasks
 
 				Logger.LogInformation("");
 				Logger.LogInformation("Missing licenses:");
-				foreach ((LicenseInfo missingLicense, List<PackageInfo> missingLicensePackages) in missingLicenses.OrderBy(x => x.Key._hash))
+				foreach ((LicenseInfo missingLicense, List<PackageInfo> missingLicensePackages) in missingLicenses.OrderBy(x => x.Key.Hash))
 				{
-					FileReference outputFile = FileReference.Combine(licenseDir, $"{UnknownPrefix}{missingLicense._hash}{missingLicense._extension}");
-					await FileReference.WriteAllTextAsync(outputFile, missingLicense._text);
+					FileReference outputFile = FileReference.Combine(licenseDir, $"{UnknownPrefix}{missingLicense.Hash}{missingLicense.Extension}");
+					await FileReference.WriteAllTextAsync(outputFile, missingLicense.Text);
 
 					Logger.LogInformation("");
 					Logger.LogInformation("  {LicenseFile}", outputFile);
 					foreach (PackageInfo licensePackage in missingLicensePackages)
 					{
-						Logger.LogInformation("  -> {Name} {Version} ({Source})", licensePackage._name, licensePackage._version, licensePackage._licenseSource);
+						Logger.LogInformation("  -> {Name} {Version} ({Source})", licensePackage.Name, licensePackage.Version, licensePackage.LicenseSource);
 					}
 				}
 			}
@@ -404,18 +404,18 @@ namespace AutomationTool.Tasks
 					foreach (PackageInfo packageInfo in packages.Values)
 					{
 						string relativeLicensePath = "";
-						if (packageInfo._license?._file != null)
+						if (packageInfo.License?.File != null)
 						{
-							relativeLicensePath = packageInfo._license._file.MakeRelativeTo(_parameters.CsvFile.Directory);
+							relativeLicensePath = packageInfo.License.File.MakeRelativeTo(_parameters.CsvFile.Directory);
 						}
 
 						string licenseUrl = "";
-						if (packageInfo._licenseSource != null && packageInfo._licenseSource.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+						if (packageInfo.LicenseSource != null && packageInfo.LicenseSource.StartsWith("http", StringComparison.OrdinalIgnoreCase))
 						{
-							licenseUrl = packageInfo._licenseSource;
+							licenseUrl = packageInfo.LicenseSource;
 						}
 
-						await writer.WriteLineAsync($"\"{packageInfo._name}\",\"{packageInfo._version}\",{packageInfo._projectUrl},{licenseUrl},{packageInfo._license?._hash},{relativeLicensePath}");
+						await writer.WriteLineAsync($"\"{packageInfo.Name}\",\"{packageInfo.Version}\",{packageInfo.ProjectUrl},{licenseUrl},{packageInfo.License?.Hash},{relativeLicensePath}");
 					}
 				}
 			}

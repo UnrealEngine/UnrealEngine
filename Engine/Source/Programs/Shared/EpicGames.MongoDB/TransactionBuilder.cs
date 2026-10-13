@@ -23,12 +23,12 @@ namespace EpicGames.MongoDB
 			/// <summary>
 			/// The update definition
 			/// </summary>
-			public UpdateDefinition<TDocument> _update;
+			public UpdateDefinition<TDocument> Update;
 
 			/// <summary>
 			/// Applies an update to the given object
 			/// </summary>
-			public Action<object> _apply;
+			public Action<object> Apply;
 
 			/// <summary>
 			/// Constructor
@@ -37,8 +37,8 @@ namespace EpicGames.MongoDB
 			/// <param name="apply">Applies the update to a given object</param>
 			public FieldUpdate(UpdateDefinition<TDocument> update, Action<object> apply)
 			{
-				_update = update;
-				_apply = apply;
+				Update = update;
+				Apply = apply;
 			}
 		}
 
@@ -136,7 +136,7 @@ namespace EpicGames.MongoDB
 		{
 			foreach (FieldUpdate setting in _fieldUpdates)
 			{
-				setting._apply(target);
+				setting.Apply(target);
 			}
 		}
 
@@ -294,7 +294,7 @@ namespace EpicGames.MongoDB
 		/// </summary>
 		public UpdateDefinition<TDocument> ToUpdateDefinition()
 		{
-			return Builders<TDocument>.Update.Combine(_fieldUpdates.Select(x => x._update));
+			return Builders<TDocument>.Update.Combine(_fieldUpdates.Select(x => x.Update));
 		}
 	}
 }

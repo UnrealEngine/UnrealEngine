@@ -45,34 +45,34 @@ namespace EpicGames.Horde.Storage
 
 		class WrappedHandle : IHashedBlobRef
 		{
-			public object _lockObject = new();
-			public IHashedBlobRef? _inner;
+			public object LockObject = new();
+			public IHashedBlobRef? Inner;
 
 			/// <inheritdoc/>
 			public IBlobRef Innermost
-				=> _inner!.Innermost;
+				=> Inner!.Innermost;
 
 			/// <inheritdoc/>
 			public IoHash Hash
-				=> _inner!.Hash;
+				=> Inner!.Hash;
 
 			/// <inheritdoc/>
 			public bool TryGetLocator(out BlobLocator locator)
-				=> _inner!.TryGetLocator(out locator);
+				=> Inner!.TryGetLocator(out locator);
 
 			/// <inheritdoc/>
 			public ValueTask FlushAsync(CancellationToken cancellationToken)
-				=> _inner!.FlushAsync(cancellationToken);
+				=> Inner!.FlushAsync(cancellationToken);
 
 			/// <inheritdoc/>
 			public ValueTask<BlobData> ReadBlobDataAsync(CancellationToken cancellationToken = default)
-				=> _inner!.ReadBlobDataAsync(cancellationToken);
+				=> Inner!.ReadBlobDataAsync(cancellationToken);
 
 			/// <inheritdoc/>
-			public override bool Equals(object? obj) => _inner is not null && obj is WrappedHandle other && _inner == other._inner;
+			public override bool Equals(object? obj) => Inner is not null && obj is WrappedHandle other && Inner == other.Inner;
 
 			/// <inheritdoc/>
-			public override int GetHashCode() => HashCode.Combine((_inner is null) ? 0 : _inner.GetHashCode(), 1);
+			public override int GetHashCode() => HashCode.Combine((Inner is null) ? 0 : Inner.GetHashCode(), 1);
 		}
 
 		/// <summary>
@@ -158,7 +158,7 @@ namespace EpicGames.Horde.Storage
 				}
 			}
 
-			wrappedHandle._inner = await _inner.WriteBlobAsync(type, size, imports.ConvertAll(x => x.Innermost), aliases, cancellationToken);
+			wrappedHandle.Inner = await _inner.WriteBlobAsync(type, size, imports.ConvertAll(x => x.Innermost), aliases, cancellationToken);
 			return wrappedHandle;
 		}
 

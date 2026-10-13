@@ -173,27 +173,27 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// The enum type
 		/// </summary>
-		public Type _enumType;
+		public Type EnumType;
 
 		/// <summary>
 		/// Whether the enum has the [Flags] attribute
 		/// </summary>
-		public bool _bHasFlagsAttribute;
+		public bool HasFlagsAttribute;
 
 		/// <summary>
 		/// Map of name to value
 		/// </summary>
-		public Dictionary<Utf8String, int> _nameToValue = [];
+		public Dictionary<Utf8String, int> NameToValue = [];
 
 		/// <summary>
 		/// Map of value to name
 		/// </summary>
-		public Dictionary<int, Utf8String> _valueToName = [];
+		public Dictionary<int, Utf8String> ValueToName = [];
 
 		/// <summary>
 		/// List of name/value pairs
 		/// </summary>
-		public List<KeyValuePair<string, int>> _nameValuePairs = [];
+		public List<KeyValuePair<string, int>> NameValuePairs = [];
 
 		/// <summary>
 		/// Constructor
@@ -201,9 +201,9 @@ namespace EpicGames.Perforce
 		/// <param name="enumType">The type to construct from</param>
 		public CachedEnumInfo(Type enumType)
 		{
-			_enumType = enumType;
+			EnumType = enumType;
 
-			_bHasFlagsAttribute = enumType.GetCustomAttribute<FlagsAttribute>() != null;
+			HasFlagsAttribute = enumType.GetCustomAttribute<FlagsAttribute>() != null;
 
 			FieldInfo[] fields = enumType.GetFields(BindingFlags.Public | BindingFlags.Static);
 			foreach (FieldInfo field in fields)
@@ -215,10 +215,10 @@ namespace EpicGames.Perforce
 					if (value != null)
 					{
 						Utf8String name = new(attribute.Name);
-						_nameToValue[name] = (int)value;
-						_valueToName[(int)value] = name;
+						NameToValue[name] = (int)value;
+						ValueToName[(int)value] = name;
 
-						_nameValuePairs.Add(new KeyValuePair<string, int>(attribute.Name, (int)value));
+						NameValuePairs.Add(new KeyValuePair<string, int>(attribute.Name, (int)value));
 					}
 				}
 			}
@@ -229,7 +229,7 @@ namespace EpicGames.Perforce
 		/// </summary>
 		/// <param name="value"></param>
 		/// <returns></returns>
-		public Utf8String GetName(int value) => _valueToName[value];
+		public Utf8String GetName(int value) => ValueToName[value];
 
 		/// <summary>
 		/// Parses the given integer as an enum
@@ -238,7 +238,7 @@ namespace EpicGames.Perforce
 		/// <returns>The enum value corresponding to the given value</returns>
 		public object ParseInteger(int value)
 		{
-			return Enum.ToObject(_enumType, value);
+			return Enum.ToObject(EnumType, value);
 		}
 
 		/// <summary>
@@ -248,7 +248,7 @@ namespace EpicGames.Perforce
 		/// <returns>The enum value corresponding to the given text</returns>
 		public object ParseString(Utf8String text)
 		{
-			return Enum.ToObject(_enumType, ParseToInteger(text));
+			return Enum.ToObject(EnumType, ParseToInteger(text));
 		}
 
 		/// <summary>
@@ -258,7 +258,7 @@ namespace EpicGames.Perforce
 		/// <returns></returns>
 		public int ParseToInteger(Utf8String name)
 		{
-			if (_bHasFlagsAttribute)
+			if (HasFlagsAttribute)
 			{
 				int result = 0;
 				for (int offset = 0; offset < name.Length;)
@@ -281,7 +281,7 @@ namespace EpicGames.Perforce
 
 						// Get the value
 						int itemValue;
-						if (_nameToValue.TryGetValue(item, out itemValue))
+						if (NameToValue.TryGetValue(item, out itemValue))
 						{
 							result |= itemValue;
 						}
@@ -292,7 +292,7 @@ namespace EpicGames.Perforce
 			else
 			{
 				int result;
-				_nameToValue.TryGetValue(name, out result);
+				NameToValue.TryGetValue(name, out result);
 				return result;
 			}
 		}
@@ -304,12 +304,12 @@ namespace EpicGames.Perforce
 		/// <returns>Text for the enum.</returns>
 		public string GetEnumText(int value)
 		{
-			if (_bHasFlagsAttribute)
+			if (HasFlagsAttribute)
 			{
 				List<string> names = [];
 
 				int combinedIntegerValue = 0;
-				foreach (KeyValuePair<string, int> pair in _nameValuePairs)
+				foreach (KeyValuePair<string, int> pair in NameValuePairs)
 				{
 					if ((value & pair.Value) != 0)
 					{
@@ -328,7 +328,7 @@ namespace EpicGames.Perforce
 			else
 			{
 				string? name = null;
-				foreach (KeyValuePair<string, int> pair in _nameValuePairs)
+				foreach (KeyValuePair<string, int> pair in NameValuePairs)
 				{
 					if (value == pair.Value)
 					{

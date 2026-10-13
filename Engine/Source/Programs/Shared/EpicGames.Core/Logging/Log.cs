@@ -936,31 +936,31 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Temporary status message displayed on the console.
 		/// </summary>
-		[DebuggerDisplay("{_headingText}")]
+		[DebuggerDisplay("{HeadingText}")]
 		class StatusMessage
 		{
 			/// <summary>
 			/// The heading for this status message.
 			/// </summary>
-			public string _headingText;
+			public string HeadingText;
 
 			/// <summary>
 			/// The current status text.
 			/// </summary>
-			public string _currentText;
+			public string CurrentText;
 
 			/// <summary>
 			/// Whether the heading has been written to the console. Before the first time that lines are output to the log in the midst of a status scope, the heading will be written on a line of its own first.
 			/// </summary>
-			public bool _hasFlushedHeadingText;
+			public bool HasFlushedHeadingText;
 
 			/// <summary>
 			/// Constructor
 			/// </summary>
 			public StatusMessage(string headingText, string currentText)
 			{
-				_headingText = headingText;
-				_currentText = currentText;
+				HeadingText = headingText;
+				CurrentText = currentText;
 			}
 		}
 
@@ -1389,7 +1389,7 @@ namespace EpicGames.Core
 
 					if (_statusMessageStack.Count > 0 && AllowStatusUpdates)
 					{
-						SetStatusText(_statusMessageStack.Peek()._currentText);
+						SetStatusText(_statusMessageStack.Peek().CurrentText);
 					}
 				}
 			}
@@ -1403,12 +1403,12 @@ namespace EpicGames.Core
 			if (_statusMessageStack.Count > 0)
 			{
 				StatusMessage currentStatus = _statusMessageStack.Peek();
-				if (currentStatus._headingText.Length > 0 && !currentStatus._hasFlushedHeadingText && AllowStatusUpdates)
+				if (currentStatus.HeadingText.Length > 0 && !currentStatus.HasFlushedHeadingText && AllowStatusUpdates)
 				{
-					SetStatusText(currentStatus._headingText);
+					SetStatusText(currentStatus.HeadingText);
 					Console.WriteLine();
 					_statusText = "";
-					currentStatus._hasFlushedHeadingText = true;
+					currentStatus.HasFlushedHeadingText = true;
 				}
 				else
 				{
@@ -1452,7 +1452,7 @@ namespace EpicGames.Core
 			lock (_syncObject)
 			{
 				StatusMessage currentStatusMessage = _statusMessageStack.Peek();
-				currentStatusMessage._currentText = message;
+				currentStatusMessage.CurrentText = message;
 
 				if (AllowStatusUpdates || _statusTimer.Elapsed.TotalSeconds > 10.0)
 				{
@@ -1471,7 +1471,7 @@ namespace EpicGames.Core
 			lock (_syncObject)
 			{
 				StatusMessage currentStatusMessage = _statusMessageStack.Peek();
-				SetStatusText(currentStatusMessage._currentText);
+				SetStatusText(currentStatusMessage.CurrentText);
 
 				if (_statusText.Length > 0)
 				{

@@ -904,7 +904,6 @@ namespace EpicGames.Core
 		[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
 		internal static extern int GetFileAttributesW(string lpFileName);
 
-#pragma warning disable IDE1006 // Naming Styles
 		// Default retry schedule for ERROR_ACCESS_DENIED / ERROR_SHARING_VIOLATION. Total ~6.3s worst case.
 		// Matches the canonical Win32 retry idiom in ManagedProcess.
 		private static readonly int[] s_defaultRetryDelaysMs = [100, 200, 1000, 5000];
@@ -917,7 +916,6 @@ namespace EpicGames.Core
 		// Test seam: a callback fired between retry attempts in ForceDeleteFileWin32. Lets a test release
 		// a transient lock at a deterministic point, removing all wall-clock assumptions from B's test.
 		internal static readonly AsyncLocal<Action?> s_betweenRetriesHook = new();
-#pragma warning restore IDE1006 // Naming Styles
 
 		private static int[] CurrentRetryDelays => s_retryDelaysOverride.Value ?? s_defaultRetryDelaysMs;
 		private static Action? CurrentBetweenRetriesHook => s_betweenRetriesHook.Value;

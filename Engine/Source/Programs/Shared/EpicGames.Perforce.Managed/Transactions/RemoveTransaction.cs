@@ -11,16 +11,16 @@ namespace EpicGames.Perforce.Managed
 	{
 		readonly Dictionary<FileContentId, CachedFileInfo> _contentIdToTrackedFile;
 
-		public WorkspaceDirectoryInfo _newWorkspaceRootDir;
-		public StreamSnapshot _streamSnapshot;
-		public ConcurrentDictionary<FileContentId, WorkspaceFileInfo> _filesToMove = new();
-		public ConcurrentQueue<WorkspaceFileInfo> _filesToDelete = new();
-		public ConcurrentQueue<WorkspaceDirectoryInfo> _directoriesToDelete = new();
+		public WorkspaceDirectoryInfo NewWorkspaceRootDir;
+		public StreamSnapshot StreamSnapshot;
+		public ConcurrentDictionary<FileContentId, WorkspaceFileInfo> FilesToMove = new();
+		public ConcurrentQueue<WorkspaceFileInfo> FilesToDelete = new();
+		public ConcurrentQueue<WorkspaceDirectoryInfo> DirectoriesToDelete = new();
 
 		public RemoveTransaction(WorkspaceDirectoryInfo workspaceRootDir, StreamSnapshot streamSnapshot, Dictionary<FileContentId, CachedFileInfo> contentIdToTrackedFile)
 		{
-			_newWorkspaceRootDir = new WorkspaceDirectoryInfo(workspaceRootDir.GetLocation());
-			_streamSnapshot = streamSnapshot;
+			NewWorkspaceRootDir = new WorkspaceDirectoryInfo(workspaceRootDir.GetLocation());
+			StreamSnapshot = streamSnapshot;
 			_contentIdToTrackedFile = contentIdToTrackedFile;
 		}
 
@@ -29,14 +29,14 @@ namespace EpicGames.Perforce.Managed
 			RemoveTransaction transaction = new(workspaceRootDir, streamSnapshot, contentIdToTrackedFile);
 
 			using AsyncThreadPoolWorkQueue queue = new(numWorkers);
-			await queue.EnqueueAsync(_ => transaction.MergeAsync(workspaceRootDir, transaction._newWorkspaceRootDir, streamSnapshot.Root, queue));
+			await queue.EnqueueAsync(_ => transaction.MergeAsync(workspaceRootDir, transaction.NewWorkspaceRootDir, streamSnapshot.Root, queue));
 			await queue.ExecuteAsync();
 			return transaction;
 		}
 
 		async Task MergeAsync(WorkspaceDirectoryInfo workspaceDir, WorkspaceDirectoryInfo newWorkspaceDir, StreamTreeRef streamTreeRef, AsyncThreadPoolWorkQueue queue)
 		{
-			StreamTree streamDir = _streamSnapshot.Lookup(streamTreeRef);
+			StreamTree streamDir = StreamSnapshot.Lookup(streamTreeRef);
 
 			// Update all the subdirectories
 			foreach (WorkspaceDirectoryInfo workspaceSubDir in workspaceDir.NameToSubDirectory.Values)
@@ -76,7 +76,7 @@ namespace EpicGames.Perforce.Managed
 
 		async Task RemoveDirectoryAsync(WorkspaceDirectoryInfo workspaceDir, AsyncThreadPoolWorkQueue queue)
 		{
-			_directoriesToDelete.Enqueue(workspaceDir);
+			DirectoriesToDelete.Enqueue(workspaceDir);
 
 			foreach (WorkspaceDirectoryInfo workspaceSubDir in workspaceDir.NameToSubDirectory.Values)
 			{
@@ -90,9 +90,9 @@ namespace EpicGames.Perforce.Managed
 
 		void RemoveFile(WorkspaceFileInfo workspaceFile)
 		{
-			if (_contentIdToTrackedFile.ContainsKey(workspaceFile.ContentId) || !_filesToMove.TryAdd(workspaceFile.ContentId, workspaceFile))
+			if (_contentIdToTrackedFile.ContainsKey(workspaceFile.ContentId) || !FilesToMove.TryAdd(workspaceFile.ContentId, workspaceFile))
 			{
-				_filesToDelete.Enqueue(workspaceFile);
+				FilesToDelete.Enqueue(workspaceFile);
 			}
 		}
 	}

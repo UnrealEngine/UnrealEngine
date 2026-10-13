@@ -2,7 +2,6 @@
 
 using System;
 using System.ComponentModel;
-using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -52,7 +51,6 @@ public sealed class AppContainer : IDisposable
 	}
 
 	[StructLayout(LayoutKind.Sequential)]
-	[SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "Win32 API naming convention")]
 	private struct SID_AND_ATTRIBUTES
 	{
 		public IntPtr Sid;
@@ -60,7 +58,6 @@ public sealed class AppContainer : IDisposable
 	}
 
 	[StructLayout(LayoutKind.Sequential)]
-	[SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "Win32 API naming convention")]
 	private struct SECURITY_CAPABILITIES
 	{
 		public IntPtr AppContainerSid;

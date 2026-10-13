@@ -113,12 +113,12 @@ namespace EpicGames.Core
 					while (stack.Count > 0)
 					{
 						(int vertex, int nextEdge) = stack[stack.Count - 1];
-						List<GraphNode> edges = _nodes[vertex]._links;
+						List<GraphNode> edges = _nodes[vertex].Links;
 						bool pushed = false;
 
 						while (nextEdge < edges.Count)
 						{
-							int edgeVertex = edges[nextEdge]._index;
+							int edgeVertex = edges[nextEdge].Index;
 							++nextEdge;
 
 							if (status[edgeVertex] == VisitStatus.Visited)
@@ -163,7 +163,7 @@ namespace EpicGames.Core
 
 				for (int sCCIndex = 0; sCCIndex < numVertices; ++sCCIndex)
 				{
-					T nodeData = _nodes[postOrder[numVertices - 1 - sCCIndex]]._data;
+					T nodeData = _nodes[postOrder[numVertices - 1 - sCCIndex]].Data;
 					_resultSCCs.Add([nodeData]);
 					_resultNodeToSCCIndex[nodeData] = sCCIndex;
 				}
@@ -195,12 +195,12 @@ namespace EpicGames.Core
 					while (stack.Count > 0)
 					{
 						(int vertex, int nextEdge) = stack[stack.Count - 1];
-						List<GraphNode> transposeEdges = _nodes[vertex]._transposeLinks;
+						List<GraphNode> transposeEdges = _nodes[vertex].TransposeLinks;
 						bool pushed = false;
 
 						while (nextEdge < transposeEdges.Count)
 						{
-							int edgeVertex = transposeEdges[nextEdge]._index;
+							int edgeVertex = transposeEdges[nextEdge].Index;
 							++nextEdge;
 
 							if (!assigned[edgeVertex])
@@ -224,7 +224,7 @@ namespace EpicGames.Core
 					T[] sCCData = new T[sCCVertices.Count];
 					for (int j = 0; j < sCCVertices.Count; ++j)
 					{
-						T nodeData = _nodes[sCCVertices[j]]._data;
+						T nodeData = _nodes[sCCVertices[j]].Data;
 						sCCData[j] = nodeData;
 						_resultNodeToSCCIndex[nodeData] = sCCIndex;
 					}
@@ -246,9 +246,9 @@ namespace EpicGames.Core
 
 					foreach (T inNode in _resultSCCs[sCCIndex])
 					{
-						foreach (GraphNode neighbor in _nodeMap[inNode]._links)
+						foreach (GraphNode neighbor in _nodeMap[inNode].Links)
 						{
-							int neighborSCC = _resultNodeToSCCIndex[neighbor._data];
+							int neighborSCC = _resultNodeToSCCIndex[neighbor.Data];
 							// NeighborSCC != SCCIndex also removes condensed self-edges
 							if (neighborSCC != sCCIndex && !edgeAdded[neighborSCC])
 							{
@@ -323,8 +323,8 @@ namespace EpicGames.Core
 				{
 					continue;
 				}
-				src._links.Add(dst);
-				dst._transposeLinks.Add(src);
+				src.Links.Add(dst);
+				dst.TransposeLinks.Add(src);
 			}
 		}
 
@@ -338,21 +338,21 @@ namespace EpicGames.Core
 		private class GraphNode
 		{
 			/// <summary>User-provided node object.</summary>
-			public T _data;
+			public T Data;
 
 			/// <summary>Position in the Nodes list; used as an array index during Build().</summary>
-			public int _index;
+			public int Index;
 
 			/// <summary>Outgoing edges in the original graph.</summary>
-			public List<GraphNode> _links = [];
+			public List<GraphNode> Links = [];
 
 			/// <summary>Incoming edges in the original graph (outgoing edges in the transpose graph).</summary>
-			public List<GraphNode> _transposeLinks = [];
+			public List<GraphNode> TransposeLinks = [];
 
 			public GraphNode(T data, int index)
 			{
-				_data  = data;
-				_index = index;
+				Data  = data;
+				Index = index;
 			}
 		}
 	}

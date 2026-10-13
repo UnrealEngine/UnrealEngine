@@ -10,58 +10,58 @@ namespace EpicGames.Perforce.Managed
 {
 	class WorkspaceFileToMove
 	{
-		public StreamFile _streamFile;
-		public CachedFileInfo _trackedFile;
-		public WorkspaceFileInfo _workspaceFile;
+		public StreamFile StreamFile;
+		public CachedFileInfo TrackedFile;
+		public WorkspaceFileInfo WorkspaceFile;
 
 		public WorkspaceFileToMove(StreamFile streamFile, CachedFileInfo trackedFile, WorkspaceFileInfo workspaceFile)
 		{
-			_streamFile = streamFile;
-			_trackedFile = trackedFile;
-			_workspaceFile = workspaceFile;
+			StreamFile = streamFile;
+			TrackedFile = trackedFile;
+			WorkspaceFile = workspaceFile;
 		}
 	}
 
 	class WorkspaceFileToCopy
 	{
-		public StreamFile _streamFile;
-		public WorkspaceFileInfo _sourceWorkspaceFile;
-		public WorkspaceFileInfo _targetWorkspaceFile;
+		public StreamFile StreamFile;
+		public WorkspaceFileInfo SourceWorkspaceFile;
+		public WorkspaceFileInfo TargetWorkspaceFile;
 
 		public WorkspaceFileToCopy(StreamFile streamFile, WorkspaceFileInfo sourceWorkspaceFile, WorkspaceFileInfo targetWorkspaceFile)
 		{
-			_streamFile = streamFile;
-			_sourceWorkspaceFile = sourceWorkspaceFile;
-			_targetWorkspaceFile = targetWorkspaceFile;
+			StreamFile = streamFile;
+			SourceWorkspaceFile = sourceWorkspaceFile;
+			TargetWorkspaceFile = targetWorkspaceFile;
 		}
 	}
 
 	class WorkspaceFileToSync
 	{
-		public StreamFile _streamFile;
-		public WorkspaceFileInfo _workspaceFile;
+		public StreamFile StreamFile;
+		public WorkspaceFileInfo WorkspaceFile;
 
 		public WorkspaceFileToSync(StreamFile streamFile, WorkspaceFileInfo workspaceFile)
 		{
-			_streamFile = streamFile;
-			_workspaceFile = workspaceFile;
+			StreamFile = streamFile;
+			WorkspaceFile = workspaceFile;
 		}
 	}
 
 	class AddTransaction
 	{
-		public WorkspaceDirectoryInfo _newWorkspaceRootDir;
-		public StreamSnapshot _streamSnapshot;
-		public ConcurrentDictionary<CachedFileInfo, WorkspaceFileToMove> _filesToMove = new();
-		public ConcurrentQueue<WorkspaceFileToCopy> _filesToCopy = new();
-		public ConcurrentQueue<WorkspaceFileToSync> _filesToSync = new();
+		public WorkspaceDirectoryInfo NewWorkspaceRootDir;
+		public StreamSnapshot StreamSnapshot;
+		public ConcurrentDictionary<CachedFileInfo, WorkspaceFileToMove> FilesToMove = new();
+		public ConcurrentQueue<WorkspaceFileToCopy> FilesToCopy = new();
+		public ConcurrentQueue<WorkspaceFileToSync> FilesToSync = new();
 		readonly Dictionary<FileContentId, CachedFileInfo> _contentIdToTrackedFile;
 		readonly Dictionary<FileContentId, WorkspaceFileInfo> _contentIdToWorkspaceFile = [];
 
 		private AddTransaction(WorkspaceDirectoryInfo workspaceRootDir, StreamSnapshot streamSnapshot, Dictionary<FileContentId, CachedFileInfo> contentIdToTrackedFile)
 		{
-			_streamSnapshot = streamSnapshot;
-			_newWorkspaceRootDir = new WorkspaceDirectoryInfo(workspaceRootDir.GetLocation());
+			StreamSnapshot = streamSnapshot;
+			NewWorkspaceRootDir = new WorkspaceDirectoryInfo(workspaceRootDir.GetLocation());
 
 			_contentIdToTrackedFile = contentIdToTrackedFile;
 
@@ -76,7 +76,7 @@ namespace EpicGames.Perforce.Managed
 		{
 			AddTransaction transaction = new(workspaceRootDir, streamSnapshot, contentIdToTrackedFile);
 			using AsyncThreadPoolWorkQueue queue = new(numWorkers);
-			await queue.EnqueueAsync(_ => transaction.MergeDirectoryAsync(workspaceRootDir, transaction._newWorkspaceRootDir, streamSnapshot.Root, queue));
+			await queue.EnqueueAsync(_ => transaction.MergeDirectoryAsync(workspaceRootDir, transaction.NewWorkspaceRootDir, streamSnapshot.Root, queue));
 			await queue.ExecuteAsync();
 			return transaction;
 		}
@@ -87,7 +87,7 @@ namespace EpicGames.Perforce.Managed
 			Directory.CreateDirectory(workspaceDir.GetFullName());
 
 			// Update all the subdirectories
-			StreamTree streamDir = _streamSnapshot.Lookup(streamTreeRef);
+			StreamTree streamDir = StreamSnapshot.Lookup(streamTreeRef);
 			foreach ((Utf8String subDirName, StreamTreeRef subDirRef) in streamDir.NameToTree)
 			{
 				WorkspaceDirectoryInfo? workspaceSubDir;
@@ -118,7 +118,7 @@ namespace EpicGames.Perforce.Managed
 
 		async Task AddDirectoryAsync(WorkspaceDirectoryInfo newWorkspaceDir, StreamTreeRef streamTreeRef, AsyncThreadPoolWorkQueue queue)
 		{
-			StreamTree streamDir = _streamSnapshot.Lookup(streamTreeRef);
+			StreamTree streamDir = StreamSnapshot.Lookup(streamTreeRef);
 
 			// Make sure the directory exists
 			Directory.CreateDirectory(newWorkspaceDir.GetFullName());
@@ -158,13 +158,13 @@ namespace EpicGames.Perforce.Managed
 			CachedFileInfo? trackedFile;
 			if (_contentIdToTrackedFile.TryGetValue(streamFile.ContentId, out trackedFile))
 			{
-				if (_filesToMove.TryAdd(trackedFile, new WorkspaceFileToMove(streamFile, trackedFile, workspaceFile)))
+				if (FilesToMove.TryAdd(trackedFile, new WorkspaceFileToMove(streamFile, trackedFile, workspaceFile)))
 				{
 					workspaceFile.SetMetadata(trackedFile.Length, trackedFile.LastModifiedTicks, trackedFile.ReadOnly);
 				}
 				else
 				{
-					_filesToCopy.Enqueue(new WorkspaceFileToCopy(streamFile, _filesToMove[trackedFile]._workspaceFile, workspaceFile));
+					FilesToCopy.Enqueue(new WorkspaceFileToCopy(streamFile, FilesToMove[trackedFile].WorkspaceFile, workspaceFile));
 				}
 			}
 			else
@@ -172,11 +172,11 @@ namespace EpicGames.Perforce.Managed
 				WorkspaceFileInfo? sourceWorkspaceFile;
 				if (_contentIdToWorkspaceFile.TryGetValue(streamFile.ContentId, out sourceWorkspaceFile))
 				{
-					_filesToCopy.Enqueue(new WorkspaceFileToCopy(streamFile, sourceWorkspaceFile, workspaceFile));
+					FilesToCopy.Enqueue(new WorkspaceFileToCopy(streamFile, sourceWorkspaceFile, workspaceFile));
 				}
 				else
 				{
-					_filesToSync.Enqueue(new WorkspaceFileToSync(streamFile, workspaceFile));
+					FilesToSync.Enqueue(new WorkspaceFileToSync(streamFile, workspaceFile));
 				}
 			}
 		}

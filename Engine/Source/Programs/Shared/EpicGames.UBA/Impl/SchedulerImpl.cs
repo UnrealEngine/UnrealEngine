@@ -111,8 +111,8 @@ namespace EpicGames.UBA.Impl
 			// Build the native start info from a per-process config table, then attach the exit callback and our native
 			// this handle as user data (*not* the client-provided user data) in one call.
 			string configTable = scheduler.InitProcessConfigTable(info);
-			_startInfoHandle = ProcessStartInfo_Create3(scheduler.ConfigHandle, configTable);
-			ProcessStartInfo_SetExitedCallback(_startInfoHandle, _exitCallbackDelegate, nativeThis);
+			StartInfoHandle = ProcessStartInfo_Create3(scheduler.ConfigHandle, configTable);
+			ProcessStartInfo_SetExitedCallback(StartInfoHandle, _exitCallbackDelegate, nativeThis);
 		}
 
 		public object UserData => _userData;
@@ -120,7 +120,7 @@ namespace EpicGames.UBA.Impl
 		void RaiseExited(nint userData, nint processHandle, ref byte exitedResponse)
 		{
 			// This to prevent a (most likely impossible) race condition (Index is set after process is enqueued)
-			while (_index == UInt32.MaxValue)
+			while (Index == UInt32.MaxValue)
 			{
 				Thread.Sleep(1);
 			}
@@ -144,8 +144,8 @@ namespace EpicGames.UBA.Impl
 		readonly object _userData;
 		readonly ExitCallback _exitCallbackDelegate;
 		GCHandle _selfHandle;
-		public nint _startInfoHandle;
-		public uint _index = UInt32.MaxValue;
+		public nint StartInfoHandle;
+		public uint Index = UInt32.MaxValue;
 	}
 
 	internal class SchedulerImpl : IScheduler
@@ -253,8 +253,8 @@ namespace EpicGames.UBA.Impl
 		public uint EnqueueProcess(ProcessStartInfo info, double weight, bool canDetour, bool canExecuteRemotely, byte crossCapabilities, int[]? dependencies, byte[]? knownInputs, uint knownInputsCount, uint cacheBucket, ulong memoryGroup, ulong predictedMemoryUsage, object userData)
 		{
 			SchedulerProcess process = new(this, info, userData);
-			uint index = Scheduler_EnqueueProcess6(_schedulerHandle, process._startInfoHandle, (float)weight, (byte)(canDetour ? 1 : 0), (byte)(canExecuteRemotely ? 1 : 0), crossCapabilities, dependencies, dependencies != null ? dependencies.Length : 0, knownInputs, knownInputs != null ? knownInputs.Length : 0, knownInputsCount, cacheBucket, memoryGroup, predictedMemoryUsage);
-			process._index = index;
+			uint index = Scheduler_EnqueueProcess6(_schedulerHandle, process.StartInfoHandle, (float)weight, (byte)(canDetour ? 1 : 0), (byte)(canExecuteRemotely ? 1 : 0), crossCapabilities, dependencies, dependencies != null ? dependencies.Length : 0, knownInputs, knownInputs != null ? knownInputs.Length : 0, knownInputsCount, cacheBucket, memoryGroup, predictedMemoryUsage);
+			process.Index = index;
 			_processes.Add(process);
 			return index;
 		}

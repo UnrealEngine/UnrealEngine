@@ -13,9 +13,9 @@ namespace EpicGames.Perforce.Managed
 	{
 		public readonly WorkspaceDirectoryInfo Directory;
 		public readonly Utf8String Name;
-		public long _length;
-		public long _lastModifiedTicks;
-		public bool _readOnly;
+		public long Length;
+		public long LastModifiedTicks;
+		public bool ReadOnly;
 		public readonly FileContentId ContentId;
 
 		public WorkspaceFileInfo(WorkspaceDirectoryInfo directory, Utf8String name, FileContentId contentId)
@@ -34,17 +34,17 @@ namespace EpicGames.Perforce.Managed
 		{
 			Directory = directory;
 			Name = name;
-			_length = length;
-			_lastModifiedTicks = lastModifiedTicks;
-			_readOnly = readOnly;
+			Length = length;
+			LastModifiedTicks = lastModifiedTicks;
+			ReadOnly = readOnly;
 			ContentId = contentId;
 		}
 
 		public void SetMetadata(long length, long lastModifiedTicks, bool readOnly)
 		{
-			_length = length;
-			_lastModifiedTicks = lastModifiedTicks;
-			_readOnly = readOnly;
+			Length = length;
+			LastModifiedTicks = lastModifiedTicks;
+			ReadOnly = readOnly;
 		}
 
 		public void UpdateMetadata()
@@ -52,15 +52,15 @@ namespace EpicGames.Perforce.Managed
 			FileInfo info = new(GetFullName());
 			if (info.Exists)
 			{
-				_length = info.Length;
-				_lastModifiedTicks = info.LastWriteTimeUtc.Ticks;
-				_readOnly = info.Attributes.HasFlag(FileAttributes.ReadOnly);
+				Length = info.Length;
+				LastModifiedTicks = info.LastWriteTimeUtc.Ticks;
+				ReadOnly = info.Attributes.HasFlag(FileAttributes.ReadOnly);
 			}
 		}
 
 		public bool MatchesAttributes(FileInfo info)
 		{
-			return _length == info.Length && _lastModifiedTicks == info.LastWriteTimeUtc.Ticks && (info.Attributes.HasFlag(FileAttributes.ReadOnly) == _readOnly);
+			return Length == info.Length && LastModifiedTicks == info.LastWriteTimeUtc.Ticks && (info.Attributes.HasFlag(FileAttributes.ReadOnly) == ReadOnly);
 		}
 
 		public string GetClientPath()
@@ -106,9 +106,9 @@ namespace EpicGames.Perforce.Managed
 		public static void WriteWorkspaceFileInfo(this MemoryWriter writer, WorkspaceFileInfo fileInfo)
 		{
 			writer.WriteNullTerminatedUtf8String(fileInfo.Name);
-			writer.WriteInt64(fileInfo._length);
-			writer.WriteInt64(fileInfo._lastModifiedTicks);
-			writer.WriteBoolean(fileInfo._readOnly);
+			writer.WriteInt64(fileInfo.Length);
+			writer.WriteInt64(fileInfo.LastModifiedTicks);
+			writer.WriteBoolean(fileInfo.ReadOnly);
 			writer.WriteFileContentId(fileInfo.ContentId);
 		}
 

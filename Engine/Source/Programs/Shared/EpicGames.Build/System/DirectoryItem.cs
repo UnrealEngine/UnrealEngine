@@ -313,7 +313,7 @@ namespace UnrealBuildBase
 					else
 					{
 						FileReference loc = FileReference.Combine(Location, entry.Name);
-						FileItem file = FileItem.UniqueSourceFileMap.GetOrAdd(loc, loc => new FileItem(loc, entry.Name, new() { _attributes = entry.Attributes, _length = entry.Size, _lastWriteTimeUtc = entry.LastWriteTimeUtc, _creationTimeUtc = entry.CreationTimeUtc }, this));
+						FileItem file = FileItem.s_uniqueSourceFileMap.GetOrAdd(loc, loc => new FileItem(loc, entry.Name, new() { _attributes = entry.Attributes, _length = entry.Size, _lastWriteTimeUtc = entry.LastWriteTimeUtc, _creationTimeUtc = entry.CreationTimeUtc }, this));
 						file.Update(entry, false);
 
 						// There are folders in linux sdk that has files with same name but different casing.

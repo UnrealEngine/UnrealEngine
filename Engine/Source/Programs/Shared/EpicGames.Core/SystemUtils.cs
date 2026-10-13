@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -209,17 +210,18 @@ public static class SystemUtils
 	// MEMORYSTATUSEX, from <sysinfoapi.h>
 	[SupportedOSPlatform("windows")]
 	[StructLayout(LayoutKind.Sequential)]
+	[SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "Field names match the Win32 definition")]
 	struct MemoryStatusEx
 	{
-		public uint _dwLength;
-		public uint _dwMemoryLoad;
-		public ulong _ullTotalPhys;
-		public ulong _ullAvailPhys;
-		public ulong _ullTotalPageFile;
-		public ulong _ullAvailPageFile;
-		public ulong _ullTotalVirtual;
-		public ulong _ullAvailVirtual;
-		public ulong _ullAvailExtendedVirtual;
+		public uint dwLength;
+		public uint dwMemoryLoad;
+		public ulong ullTotalPhys;
+		public ulong ullAvailPhys;
+		public ulong ullTotalPageFile;
+		public ulong ullAvailPageFile;
+		public ulong ullTotalVirtual;
+		public ulong ullAvailVirtual;
+		public ulong ullAvailExtendedVirtual;
 	}
 
 	[SupportedOSPlatform("windows")]
@@ -228,64 +230,65 @@ public static class SystemUtils
 
 	// vm_statistics64, based on the definition in <mach/vm_statistics.h>
 	[StructLayout(LayoutKind.Sequential)]
+	[SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "Field names match the definition in <mach/vm_statistics.h>")]
 	struct VmStatistics64
 	{
 		/*natural_t*/
-		public int _freeCount;              /* # of pages free */
+		public int free_count;              /* # of pages free */
 		/*natural_t*/
-		public int _activeCount;            /* # of pages active */
+		public int active_count;            /* # of pages active */
 		/*natural_t*/
-		public int _inactiveCount;          /* # of pages inactive */
+		public int inactive_count;          /* # of pages inactive */
 		/*natural_t*/
-		public int _wireCount;              /* # of pages wired down */
+		public int wire_count;              /* # of pages wired down */
 		/*uint64_t */
-		public ulong _zeroFillCount;        /* # of zero fill pages */
+		public ulong zero_fill_count;        /* # of zero fill pages */
 		/*uint64_t */
-		public ulong _reactivations;        /* # of pages reactivated */
+		public ulong reactivations;        /* # of pages reactivated */
 		/*uint64_t */
-		public ulong _pageins;              /* # of pageins */
+		public ulong pageins;              /* # of pageins */
 		/*uint64_t */
-		public ulong _pageouts;             /* # of pageouts */
+		public ulong pageouts;             /* # of pageouts */
 		/*uint64_t */
-		public ulong _faults;               /* # of faults */
+		public ulong faults;               /* # of faults */
 		/*uint64_t */
-		public ulong _cowFaults;            /* # of copy-on-writes */
+		public ulong cow_faults;            /* # of copy-on-writes */
 		/*uint64_t */
-		public ulong _lookups;              /* object cache lookups */
+		public ulong lookups;              /* object cache lookups */
 		/*uint64_t */
-		public ulong _hits;                 /* object cache hits */
+		public ulong hits;                 /* object cache hits */
 		/*uint64_t */
-		public ulong _purges;               /* # of pages purged */
+		public ulong purges;               /* # of pages purged */
 		/*natural_t*/
-		public int _purgeableCount;         /* # of pages purgeable */
+		public int purgeable_count;         /* # of pages purgeable */
 		/*
-          	 * NB: speculative pages are already accounted for in "_freeCount",
-          	 * so "_speculativeCount" is the number of "free" pages that are
+          	 * NB: speculative pages are already accounted for in "free_count",
+          	 * so "speculative_count" is the number of "free" pages that are
           	 * used to hold data that was read speculatively from disk but
           	 * haven't actually been used by anyone so far.
           	 */
 		/*natural_t*/
-		public int _speculativeCount;       /* # of pages speculative */
+		public int speculative_count;       /* # of pages speculative */
 
 		/* added for rev1 */
 		/*uint64_t */
-		public ulong _decompressions;       /* # of pages decompressed */
+		public ulong decompressions;       /* # of pages decompressed */
 		/*uint64_t */
-		public ulong _compressions;         /* # of pages compressed */
+		public ulong compressions;         /* # of pages compressed */
 		/*uint64_t */
-		public ulong _swapins;              /* # of pages swapped in (via compression segments) */
+		public ulong swapins;              /* # of pages swapped in (via compression segments) */
 		/*uint64_t */
-		public ulong _swapouts;             /* # of pages swapped out (via compression segments) */
+		public ulong swapouts;             /* # of pages swapped out (via compression segments) */
 		/*natural_t*/
-		public int _compressorPageCount;    /* # of pages used by the compressed pager to hold all the compressed data */
+		public int compressor_page_count;    /* # of pages used by the compressed pager to hold all the compressed data */
 		/*natural_t*/
-		public int _throttledCount;         /* # of pages throttled */
+		public int throttled_count;         /* # of pages throttled */
 		/*natural_t*/
-		public int _externalPageCount;      /* # of pages that are file-backed (non-swap) */
+		public int external_page_count;      /* # of pages that are file-backed (non-swap) */
 		/*natural_t*/
-		public int _internalPageCount;      /* # of pages that are anonymous */
+		public int internal_page_count;      /* # of pages that are anonymous */
 		/*uint64_t */
-		public ulong _totalUncompressedPagesInCompressor; /* # of pages (uncompressed) held within the compressor. */
+		public ulong total_uncompressed_pages_in_compressor; /* # of pages (uncompressed) held within the compressor. */
 	} // __attribute__((aligned(8)));
 
 	// kern_return_t host_statistics64(host_t host_priv, host_flavor_t flavor, host_info64_t host_info64_out, mach_msg_type_number_t *host_info64_outCnt); // from <mach/mach_host.h>
@@ -350,7 +353,7 @@ public static class SystemUtils
 				pageSize = 4096; // likely result
 			}
 
-			freeMemoryBytes += (long)pageSize * (long)vmStats._externalPageCount;
+			freeMemoryBytes += (long)pageSize * (long)vmStats.external_page_count;
 		}
 		return freeMemoryBytes;
 	}
@@ -366,10 +369,10 @@ public static class SystemUtils
 	{
 		if (OperatingSystem.IsWindows())
 		{
-			MemoryStatusEx status = new() { _dwLength = (uint)Marshal.SizeOf<MemoryStatusEx>() };
+			MemoryStatusEx status = new() { dwLength = (uint)Marshal.SizeOf<MemoryStatusEx>() };
 			if (GlobalMemoryStatusEx(ref status))
 			{
-				return (long)(status._ullTotalPageFile - status._ullAvailPageFile);
+				return (long)(status.ullTotalPageFile - status.ullAvailPageFile);
 			}
 		}
 		else if (OperatingSystem.IsLinux())
@@ -393,7 +396,7 @@ public static class SystemUtils
 				{
 					pageSize = 4096;
 				}
-				long committed = (long)pageSize * ((long)vmStats._wireCount + vmStats._activeCount + vmStats._inactiveCount + vmStats._compressorPageCount);
+				long committed = (long)pageSize * ((long)vmStats.wire_count + vmStats.active_count + vmStats.inactive_count + vmStats.compressor_page_count);
 				return committed;
 			}
 		}
@@ -411,10 +414,10 @@ public static class SystemUtils
 	{
 		if (OperatingSystem.IsWindows())
 		{
-			MemoryStatusEx status = new() { _dwLength = (uint)Marshal.SizeOf<MemoryStatusEx>() };
+			MemoryStatusEx status = new() { dwLength = (uint)Marshal.SizeOf<MemoryStatusEx>() };
 			if (GlobalMemoryStatusEx(ref status))
 			{
-				return (long)status._ullTotalPageFile;
+				return (long)status.ullTotalPageFile;
 			}
 		}
 		else if (OperatingSystem.IsLinux())
@@ -477,10 +480,11 @@ public static class SystemUtils
 	static extern uint PdhCollectQueryData(IntPtr phQuery);
 
 	[SupportedOSPlatform("windows")]
+	[SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "Field names match the Win32 definition")]
 	struct PdhFmtCounterValue
 	{
-		public uint _cStatus;
-		public double _doubleValue;
+		public uint CStatus;
+		public double doubleValue;
 	};
 
 	[SupportedOSPlatform("windows")]
@@ -534,7 +538,7 @@ public static class SystemUtils
 					return false;
 				}
 
-				utilization = (float)counterVal._doubleValue;
+				utilization = (float)counterVal.doubleValue;
 				return true;
 			}
 		}

@@ -11,15 +11,15 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 	/// </summary>
 	class PacketReaderStats
 	{
-		public long _numBytesRead;
-		public long _numEncodedBytesRead;
-		public long _numDecodedBytesRead;
+		public long NumBytesRead;
+		public long NumEncodedBytesRead;
+		public long NumDecodedBytesRead;
 
 		public void GetStats(StorageStats stats)
 		{
-			stats.Add("bundle.packet_reader.num_bytes_read", _numBytesRead);
-			stats.Add("bundle.packet_reader.num_encoded_bytes_read", _numEncodedBytesRead);
-			stats.Add("bundle.packet_reader.num_decoded_bytes_read", _numDecodedBytesRead);
+			stats.Add("bundle.packet_reader.num_bytes_read", NumBytesRead);
+			stats.Add("bundle.packet_reader.num_encoded_bytes_read", NumEncodedBytesRead);
+			stats.Add("bundle.packet_reader.num_decoded_bytes_read", NumDecodedBytesRead);
 		}
 	}
 

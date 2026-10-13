@@ -126,7 +126,7 @@ namespace UnrealBuildBase
 		/// <param name="location">Location of the file</param>
 		/// <returns>The FileItem that represents the given a full file path.</returns>
 		public static FileItem GetItemByFileReference(FileReference location)
-			=> UniqueSourceFileMap.GetOrAdd(location, static loc => new FileItem(loc, loc.GetFileName(), null, null));
+			=> s_uniqueSourceFileMap.GetOrAdd(location, static loc => new FileItem(loc, loc.GetFileName(), null, null));
 
 		/// <summary>
 		/// Deletes the file.
@@ -188,7 +188,7 @@ namespace UnrealBuildBase
 		/// </summary>
 		public static void ResetCachedInfo(string path)
 		{
-			if (UniqueSourceFileMap.TryGetValue(new(path), out FileItem? result))
+			if (s_uniqueSourceFileMap.TryGetValue(new(path), out FileItem? result))
 			{
 				result.ResetCachedInfo();
 			}
@@ -200,7 +200,7 @@ namespace UnrealBuildBase
 		[SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "The _SLOW suffix warns callers about the cost")]
 		public static void ResetAllCachedInfo_SLOW()
 		{
-			UniqueSourceFileMap.Values.AsParallel().ForAll(item => item.ResetCachedInfo());
+			s_uniqueSourceFileMap.Values.AsParallel().ForAll(item => item.ResetCachedInfo());
 		}
 
 		/// <summary>
@@ -271,7 +271,7 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// A case-insensitive dictionary that's used to map each unique file name to a single FileItem object.
 		/// </summary>
-		internal static ConcurrentDictionary<FileReference, FileItem> UniqueSourceFileMap = new(-1, 100000);// [];
+		internal static ConcurrentDictionary<FileReference, FileItem> s_uniqueSourceFileMap = new(-1, 100000);// [];
 
 		internal class Info
 		{
@@ -341,7 +341,7 @@ namespace UnrealBuildBase
 			DirectoryItem directory = reader.ReadDirectoryItem()!;
 			string name = reader.ReadString()!;
 			FileReference fileRef = FileReference.Combine(directory.Location, name);
-			FileItem fileItem = FileItem.UniqueSourceFileMap.GetOrAdd(fileRef, loc => new FileItem(loc, name, null, directory));
+			FileItem fileItem = FileItem.s_uniqueSourceFileMap.GetOrAdd(fileRef, loc => new FileItem(loc, name, null, directory));
 			fileItem.UpdateCachedDirectory(directory);
 			return fileItem;
 		}

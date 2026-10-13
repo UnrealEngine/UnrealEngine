@@ -32,12 +32,12 @@ namespace EpicGames.Horde.Logs
 			/// <summary>
 			/// The current node index
 			/// </summary>
-			public int _index;
+			public int Index;
 
 			/// <summary>
 			/// Value in the current node (0-15)
 			/// </summary>
-			public int _value;
+			public int Value;
 		}
 
 		/// <summary>
@@ -134,12 +134,12 @@ namespace EpicGames.Horde.Logs
 			ulong value = 0;
 
 			StackItem[] stack = new StackItem[Height];
-			stack[1]._index = _firstChildIndex[0];
+			stack[1].Index = _firstChildIndex[0];
 
 			for (; ; )
 			{
 				StackItem current = stack[depth];
-				if (current._value >= 16)
+				if (current.Value >= 16)
 				{
 					// Move up the tree if we've enumerated all the branches at the current level
 					depth--;
@@ -147,47 +147,47 @@ namespace EpicGames.Horde.Logs
 					{
 						yield break;
 					}
-					stack[depth]._value++;
+					stack[depth].Value++;
 
 					// Increment the child index too. These are stored sequentially for a given parent. The value will be cleared when we recurse into it.
-					stack[depth + 1]._index++;
+					stack[depth + 1].Index++;
 				}
-				else if ((_nodeData[current._index] & (1 << current._value)) == 0)
+				else if ((_nodeData[current.Index] & (1 << current.Value)) == 0)
 				{
 					// This branch does not exist. Skip it.
-					stack[depth]._value++;
+					stack[depth].Value++;
 				}
 				else
 				{
 					// Get the value and mask for the current node
 					int shift = (stack.Length - depth - 1) * 4;
 					ulong mask = ~((1UL << shift) - 1);
-					value = (value & (mask << 4)) | ((ulong)(uint)current._value << shift);
+					value = (value & (mask << 4)) | ((ulong)(uint)current.Value << shift);
 
 					if (!predicate(value, mask))
 					{
 						// This node is excluded, skip it
-						stack[depth]._value++;
+						stack[depth].Value++;
 						if (depth + 1 < stack.Length)
 						{
-							stack[depth + 1]._index++;
+							stack[depth + 1].Index++;
 						}
 					}
 					else if (depth + 1 < stack.Length)
 					{
 						// Move down the tree
 						depth++;
-						stack[depth]._value = 0;
+						stack[depth].Value = 0;
 						if (depth + 1 < stack.Length)
 						{
-							stack[depth + 1]._index = _firstChildIndex[stack[depth]._index];
+							stack[depth + 1].Index = _firstChildIndex[stack[depth].Index];
 						}
 					}
 					else
 					{
 						// Yield the current value
 						yield return value;
-						stack[depth]._value++;
+						stack[depth].Value++;
 					}
 				}
 			}

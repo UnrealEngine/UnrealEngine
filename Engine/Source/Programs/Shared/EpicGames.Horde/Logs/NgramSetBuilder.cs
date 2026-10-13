@@ -14,7 +14,7 @@ namespace EpicGames.Horde.Logs
 		/// </summary>
 		class Node
 		{
-			public Node?[]? _children;
+			public Node?[]? Children;
 		}
 
 		/// <summary>
@@ -41,9 +41,9 @@ namespace EpicGames.Horde.Logs
 			for (int shift = (sizeof(ulong) * 8) - 4; shift >= 0; shift -= 4)
 			{
 				int index = (int)(value >> shift) & 15;
-				leaf._children ??= new Node[16];
-				leaf._children[index] ??= new Node();
-				leaf = leaf._children[index]!;
+				leaf.Children ??= new Node[16];
+				leaf.Children[index] ??= new Node();
+				leaf = leaf.Children[index]!;
 			}
 		}
 
@@ -58,15 +58,15 @@ namespace EpicGames.Horde.Logs
 			for (int shift = (sizeof(ulong) * 8) - 4; shift >= 0; shift -= 4)
 			{
 				int index = (int)(value >> shift) & 15;
-				if (leaf._children == null)
+				if (leaf.Children == null)
 				{
 					return false;
 				}
-				if (leaf._children[index] == null)
+				if (leaf.Children[index] == null)
 				{
 					return false;
 				}
-				leaf = leaf._children[index]!;
+				leaf = leaf.Children[index]!;
 			}
 			return true;
 		}
@@ -87,14 +87,14 @@ namespace EpicGames.Horde.Logs
 				foreach (Node node in nodes)
 				{
 					ushort value = 0;
-					if (node._children != null)
+					if (node.Children != null)
 					{
-						for (int idx = 0; idx < node._children.Length; idx++)
+						for (int idx = 0; idx < node.Children.Length; idx++)
 						{
-							if (node._children[idx] != null)
+							if (node.Children[idx] != null)
 							{
 								value |= (ushort)(1 << idx);
-								nextNodes.Add(node._children[idx]!);
+								nextNodes.Add(node.Children[idx]!);
 							}
 						}
 					}

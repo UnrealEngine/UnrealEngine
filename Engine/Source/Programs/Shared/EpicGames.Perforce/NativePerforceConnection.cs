@@ -47,25 +47,25 @@ namespace EpicGames.Perforce
 		class NativeSettings
 		{
 			[MarshalAs(UnmanagedType.LPStr)]
-			public string? _serverAndPort;
+			public string? ServerAndPort;
 
 			[MarshalAs(UnmanagedType.LPStr)]
-			public string? _userName;
+			public string? User;
 
 			[MarshalAs(UnmanagedType.LPStr)]
-			public string? _password;
+			public string? Password;
 
 			[MarshalAs(UnmanagedType.LPStr)]
-			public string? _hostName;
+			public string? Host;
 
 			[MarshalAs(UnmanagedType.LPStr)]
-			public string? _clientName;
+			public string? Client;
 
 			[MarshalAs(UnmanagedType.LPStr)]
-			public string? _appName;
+			public string? AppName;
 
 			[MarshalAs(UnmanagedType.LPStr)]
-			public string? _appVersion;
+			public string? AppVersion;
 
 		}
 
@@ -73,19 +73,19 @@ namespace EpicGames.Perforce
 		[SuppressMessage("Compiler", "CA1812")]
 		class NativeReadBuffer
 		{
-			public IntPtr _data;
-			public int _length;
-			public int _count;
-			public int _maxLength;
-			public int _maxCount;
+			public IntPtr Data;
+			public int Length;
+			public int Count;
+			public int MaxLength;
+			public int MaxCount;
 		};
 
 		[StructLayout(LayoutKind.Sequential)]
 		class NativeWriteBuffer
 		{
-			public IntPtr _data;
-			public int _maxLength;
-			public int _maxCount;
+			public IntPtr Data;
+			public int MaxLength;
+			public int MaxCount;
 		};
 
 		[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -200,7 +200,7 @@ namespace EpicGames.Perforce
 			CancellationTokenRegistration _cancelRegistration;
 			bool _cancelRegistered;
 
-			public Channel<(PinnedBuffer Buffer, int Length)> _readBuffers = Channel.CreateUnbounded<(PinnedBuffer, int)>();
+			public Channel<(PinnedBuffer Buffer, int Length)> ReadBuffers = Channel.CreateUnbounded<(PinnedBuffer, int)>();
 
 			public ReadOnlyMemory<byte> Data => (_buffer == null) ? ReadOnlyMemory<byte>.Empty : _buffer.Data.Slice(_bufferPos, _bufferLen - _bufferPos);
 
@@ -223,10 +223,10 @@ namespace EpicGames.Perforce
 					_outer._writeBuffers.Add(_nextBuffer);
 				}
 
-				while (await _readBuffers.Reader.WaitToReadAsync())
+				while (await ReadBuffers.Reader.WaitToReadAsync())
 				{
 					(PinnedBuffer, int) buffer;
-					if (_readBuffers.Reader.TryRead(out buffer))
+					if (ReadBuffers.Reader.TryRead(out buffer))
 					{
 						_outer._writeBuffers.Add(buffer.Item1);
 					}
@@ -239,13 +239,13 @@ namespace EpicGames.Perforce
 			{
 				for (; ; )
 				{
-					if (!await _readBuffers.Reader.WaitToReadAsync(token))
+					if (!await ReadBuffers.Reader.WaitToReadAsync(token))
 					{
 						return (null, 0);
 					}
 
 					(PinnedBuffer, int) pair;
-					if (_readBuffers.Reader.TryRead(out pair))
+					if (ReadBuffers.Reader.TryRead(out pair))
 					{
 						return pair;
 					}
@@ -465,9 +465,9 @@ namespace EpicGames.Perforce
 				buffer.Resize(minSize);
 			}
 
-			nativeWriteBuffer._data = buffer.BasePtr;
-			nativeWriteBuffer._maxLength = buffer.Data.Length;
-			nativeWriteBuffer._maxCount = Int32.MaxValue;
+			nativeWriteBuffer.Data = buffer.BasePtr;
+			nativeWriteBuffer.MaxLength = buffer.Data.Length;
+			nativeWriteBuffer.MaxCount = Int32.MaxValue;
 
 			_hangMonitor.Tick();
 			_stallTimer.Stop();
@@ -562,13 +562,13 @@ namespace EpicGames.Perforce
 			if (Settings != null)
 			{
 				nativeSettings = new NativeSettings();
-				nativeSettings._serverAndPort = Settings.ServerAndPort;
-				nativeSettings._userName = Settings.UserName;
-				nativeSettings._password = Settings.Password;
-				nativeSettings._hostName = Settings.HostName;
-				nativeSettings._clientName = Settings.ClientName;
-				nativeSettings._appName = Settings.AppName;
-				nativeSettings._appVersion = Settings.AppVersion;
+				nativeSettings.ServerAndPort = Settings.ServerAndPort;
+				nativeSettings.User = Settings.UserName;
+				nativeSettings.Password = Settings.Password;
+				nativeSettings.Host = Settings.HostName;
+				nativeSettings.Client = Settings.ClientName;
+				nativeSettings.AppName = Settings.AppName;
+				nativeSettings.AppVersion = Settings.AppVersion;
 			}
 
 			// Read once: the client asks the server for track output for its whole life, so commands must follow this decision
@@ -642,7 +642,7 @@ namespace EpicGames.Perforce
 					_stallTimer.Reset();
 					request.Value.Action();
 
-					_currentResponse._readBuffers.Writer.TryComplete();
+					_currentResponse.ReadBuffers.Writer.TryComplete();
 					_responseCompleteEvent.WaitOne();
 
 					_currentResponse = null;
@@ -662,15 +662,15 @@ namespace EpicGames.Perforce
 		/// <param name="writeBuffer">Receives information about the next buffer to write to</param>
 		void OnBufferReady(NativeReadBuffer readBuffer, [In, Out] NativeWriteBuffer writeBuffer)
 		{
-			PinnedBuffer buffer = _buffers.First(x => x.BasePtr == readBuffer._data);
+			PinnedBuffer buffer = _buffers.First(x => x.BasePtr == readBuffer.Data);
 			buffer.CheckGuardBytes();
 
-			_currentResponse!._readBuffers.Writer.TryWrite((buffer, readBuffer._length)); // Unbounded; will always succeed
+			_currentResponse!.ReadBuffers.Writer.TryWrite((buffer, readBuffer.Length)); // Unbounded; will always succeed
 
 			int nextWriteSize = 0;
-			if (readBuffer._length == 0)
+			if (readBuffer.Length == 0)
 			{
-				nextWriteSize = readBuffer._maxLength * 2;
+				nextWriteSize = readBuffer.MaxLength * 2;
 			}
 
 			GetNextWriteBuffer(writeBuffer, nextWriteSize);

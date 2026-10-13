@@ -52,7 +52,7 @@ namespace UnrealBuildBase
 				ExceptionDispatchInfo? exception = null;
 				while (true)
 				{
-					context.Lock.Enter();
+					context._lock.Enter();
 
 					if (!context._done)
 					{
@@ -74,7 +74,7 @@ namespace UnrealBuildBase
 							context._handle.Set();
 						}
 
-						context.Lock.Exit();
+						context._lock.Exit();
 						break;
 					}
 
@@ -82,7 +82,7 @@ namespace UnrealBuildBase
 
 					TSource? c = context._enumerator.Current;
 
-					context.Lock.Exit();
+					context._lock.Exit();
 
 					try
 					{
@@ -214,7 +214,7 @@ namespace UnrealBuildBase
 
 		private class ForEachContext<TSource>
 		{
-			internal readonly Lock Lock = new();
+			internal readonly Lock _lock = new();
 			internal required IEnumerator<TSource> _enumerator;
 			internal required ManualResetEventSlim _handle;
 			internal int _count;

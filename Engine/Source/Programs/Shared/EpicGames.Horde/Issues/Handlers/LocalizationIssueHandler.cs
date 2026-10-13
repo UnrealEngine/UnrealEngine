@@ -15,25 +15,25 @@ namespace EpicGames.Horde.Issues.Handlers
 	{
 		private class LocalizationData
 		{
-			public string _file = "";
-			public bool _fileFromObjectPath = false; // True when _file was derived from an Unreal asset object path (so the on-disk extension - .uasset vs .umap - is ambiguous).
-			public int _line = -1;
-			public string _location = ""; // This can be {pathToFile}({line}), just {pathToFile} or multiple other possibilities including {notAFile}. Let's never assume it is easy to parse.
-			public string _localizationNamespace = "";
-			public string _localizationKey = "";
+			public string File = "";
+			public bool FileFromObjectPath = false; // True when _file was derived from an Unreal asset object path (so the on-disk extension - .uasset vs .umap - is ambiguous).
+			public int Line = -1;
+			public string Location = ""; // This can be {pathToFile}({line}), just {pathToFile} or multiple other possibilities including {notAFile}. Let's never assume it is easy to parse.
+			public string LocalizationNamespace = "";
+			public string LocalizationKey = "";
 
-			public string _conflictFile = "";
-			public bool _conflictFileFromObjectPath = false; // See _fileFromObjectPath.
-			public int _conflictLine = -1;
-			public string _conflictLocation = ""; // This can be {pathToFile}({line}), just {pathToFile} or multiple other possibilities including {notAFile}. Let's never assume it is easy to parse.
-			public string _conflictLocalizationNamespace = "";
-			public string _conflictLocalizationKey = "";
+			public string ConflictFile = "";
+			public bool ConflictFileFromObjectPath = false; // See _fileFromObjectPath.
+			public int ConflictLine = -1;
+			public string ConflictLocation = ""; // This can be {pathToFile}({line}), just {pathToFile} or multiple other possibilities including {notAFile}. Let's never assume it is easy to parse.
+			public string ConflictLocalizationNamespace = "";
+			public string ConflictLocalizationKey = "";
 
-			public bool HasLocalizationKey() { return !System.String.IsNullOrEmpty(_localizationKey); }
-			public string GetNamespaceKeyString() { return HasLocalizationKey() ? _localizationNamespace + "," + _localizationKey : ""; }
+			public bool HasLocalizationKey() { return !System.String.IsNullOrEmpty(LocalizationKey); }
+			public string GetNamespaceKeyString() { return HasLocalizationKey() ? LocalizationNamespace + "," + LocalizationKey : ""; }
 
-			public bool HasFile() { return !System.String.IsNullOrEmpty(_file); }
-			public bool HasConflictFile() { return !System.String.IsNullOrEmpty(_conflictFile); }
+			public bool HasFile() { return !System.String.IsNullOrEmpty(File); }
+			public bool HasConflictFile() { return !System.String.IsNullOrEmpty(ConflictFile); }
 			public bool HasAnyFile() { return HasFile() || HasConflictFile(); }
 		}
 
@@ -103,12 +103,12 @@ namespace EpicGames.Horde.Issues.Handlers
 		{
 			if (data.HasFile())
 			{
-				AddFileKeys(keys, data._file, data._fileFromObjectPath);
+				AddFileKeys(keys, data.File, data.FileFromObjectPath);
 			}
 
 			if (data.HasConflictFile())
 			{
-				AddFileKeys(keys, data._conflictFile, data._conflictFileFromObjectPath);
+				AddFileKeys(keys, data.ConflictFile, data.ConflictFileFromObjectPath);
 			}
 
 			if (data.HasLocalizationKey())
@@ -159,44 +159,44 @@ namespace EpicGames.Horde.Issues.Handlers
 					{
 						if (property.NameEquals("file") && property.Value.ValueKind == JsonValueKind.String)
 						{
-							data._file = property.Value.GetString()!;
+							data.File = property.Value.GetString()!;
 						}
 						else if (property.NameEquals("line") && property.Value.ValueKind == JsonValueKind.Number)
 						{
-							data._line = property.Value.GetInt32();
+							data.Line = property.Value.GetInt32();
 						}
 						else if (property.NameEquals("location") && property.Value.ValueKind == JsonValueKind.String)
 						{
-							data._location = property.Value.GetString()!;
+							data.Location = property.Value.GetString()!;
 						}
 						else if (property.NameEquals("locNamespace") && property.Value.ValueKind == JsonValueKind.String)
 						{
-							data._localizationNamespace = property.Value.GetString()!;
+							data.LocalizationNamespace = property.Value.GetString()!;
 						}
 						// "locID" is deprecated and will be removed soon
 						else if ((property.NameEquals("locKey") || property.NameEquals("locID")) && property.Value.ValueKind == JsonValueKind.String)
 						{
-							data._localizationKey = property.Value.GetString()!;
+							data.LocalizationKey = property.Value.GetString()!;
 						}
 						else if (property.NameEquals("conflictFile") && property.Value.ValueKind == JsonValueKind.String)
 						{
-							data._conflictFile = property.Value.GetString()!;
+							data.ConflictFile = property.Value.GetString()!;
 						}
 						else if (property.NameEquals("conflictLine") && property.Value.ValueKind == JsonValueKind.Number)
 						{
-							data._conflictLine = property.Value.GetInt32();
+							data.ConflictLine = property.Value.GetInt32();
 						}
 						else if (property.NameEquals("conflictLocation") && property.Value.ValueKind == JsonValueKind.String)
 						{
-							data._conflictLocation = property.Value.GetString()!;
+							data.ConflictLocation = property.Value.GetString()!;
 						}
 						else if (property.NameEquals("conflictLocNamespace") && property.Value.ValueKind == JsonValueKind.String)
 						{
-							data._conflictLocalizationNamespace = property.Value.GetString()!;
+							data.ConflictLocalizationNamespace = property.Value.GetString()!;
 						}
 						else if (property.NameEquals("conflictLocKey") && property.Value.ValueKind == JsonValueKind.String)
 						{
-							data._conflictLocalizationKey = property.Value.GetString()!;
+							data.ConflictLocalizationKey = property.Value.GetString()!;
 						}
 					}
 				}
@@ -205,13 +205,13 @@ namespace EpicGames.Horde.Issues.Handlers
 			// The 'file'/'conflictFile' properties are already concrete on-disk filenames (with their
 			// extension) emitted by the localization commandlets, so we keep them verbatim. Only fall back
 			// to parsing 'location'/'conflictLocation' when no explicit file was provided.
-			if (System.String.IsNullOrEmpty(data._file))
+			if (System.String.IsNullOrEmpty(data.File))
 			{
-				data._file = ConvertLocationToFileName(data._location, out data._fileFromObjectPath);
+				data.File = ConvertLocationToFileName(data.Location, out data.FileFromObjectPath);
 			}
-			if (System.String.IsNullOrEmpty(data._conflictFile))
+			if (System.String.IsNullOrEmpty(data.ConflictFile))
 			{
-				data._conflictFile = ConvertLocationToFileName(data._conflictLocation, out data._conflictFileFromObjectPath);
+				data.ConflictFile = ConvertLocationToFileName(data.ConflictLocation, out data.ConflictFileFromObjectPath);
 			}
 
 			return data;

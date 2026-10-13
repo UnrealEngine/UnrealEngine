@@ -70,8 +70,8 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 			RefCountedMemoryWriter? _encodedPacketWriter;
 			readonly HashSet<BlobLocator> _bundleImports = [];
 
-			public Task? _lockTask;
-			public Task? _writeTask;
+			public Task? LockTask;
+			public Task? WriteTask;
 
 			public FlushedBundleHandle? FlushedHandle => _flushedHandle;
 
@@ -339,26 +339,26 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		{
 			lock (bundle.LockObject)
 			{
-				Task lockTask = bundle._lockTask ??= _bundleCache.WriteSemaphore.WaitAsync(_cancellationToken);
-				bundle._writeTask ??= Task.Run(() => HandleBundleWriteAsync(lockTask, bundle), CancellationToken.None);
+				Task lockTask = bundle.LockTask ??= _bundleCache.WriteSemaphore.WaitAsync(_cancellationToken);
+				bundle.WriteTask ??= Task.Run(() => HandleBundleWriteAsync(lockTask, bundle), CancellationToken.None);
 			}
 
 			try
 			{
-				await bundle._lockTask.WaitAsync(cancellationToken);
+				await bundle.LockTask.WaitAsync(cancellationToken);
 			}
 			catch
 			{
-				await bundle._writeTask; // Allow this exception to be observed as well, since we're discarding it
+				await bundle.WriteTask; // Allow this exception to be observed as well, since we're discarding it
 				throw;
 			}
 
 			lock (_lockObject)
 			{
-				_flushTask = Task.WhenAll(_flushTask, bundle._writeTask);
+				_flushTask = Task.WhenAll(_flushTask, bundle.WriteTask);
 			}
 
-			return bundle._writeTask;
+			return bundle.WriteTask;
 		}
 
 		async Task HandleBundleWriteAsync(Task lockTask, PendingBundleHandle bundle)

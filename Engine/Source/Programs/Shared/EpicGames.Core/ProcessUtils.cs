@@ -46,20 +46,20 @@ namespace EpicGames.Core
 		struct ProcessBasicInformation
 		{
 			// These members must match PROCESS_BASIC_INFORMATION
-			public IntPtr _exitStatus;
-			public IntPtr _pebBaseAddress;
-			public IntPtr _affinityMask;
-			public IntPtr _basePriority;
-			public IntPtr _uniqueProcessId;
-			public IntPtr _inheritedFromUniqueProcessId;
+			public IntPtr ExitStatus;
+			public IntPtr PebBaseAddress;
+			public IntPtr AffinityMask;
+			public IntPtr BasePriority;
+			public IntPtr UniqueProcessId;
+			public IntPtr InheritedFromUniqueProcessId;
 		}
 
 		[StructLayout(LayoutKind.Sequential)]
 		struct UnicodeString
 		{
-			public ushort _length;
-			public ushort _maximumLength;
-			public IntPtr _buffer;
+			public ushort Length;
+			public ushort MaximumLength;
+			public IntPtr Buffer;
 		}
 
 		const int ProcessBasicInformationClass = 0;
@@ -308,7 +308,7 @@ namespace EpicGames.Core
 				ProcessBasicInformation pbi = new();
 				if (NtQueryInformationProcess(process.Handle, 0, ref pbi, Marshal.SizeOf(pbi), out _) == 0)
 				{
-					return Process.GetProcessById(pbi._inheritedFromUniqueProcessId.ToInt32());
+					return Process.GetProcessById(pbi.InheritedFromUniqueProcessId.ToInt32());
 				}
 			}
 			catch (Exception)
@@ -475,8 +475,8 @@ namespace EpicGames.Core
 					return false;
 				}
 
-				pebBaseAddress = pbi._pebBaseAddress;
-				parentPid = pbi._inheritedFromUniqueProcessId.ToInt32();
+				pebBaseAddress = pbi.PebBaseAddress;
+				parentPid = pbi.InheritedFromUniqueProcessId.ToInt32();
 				return true;
 			}
 			catch
@@ -531,16 +531,16 @@ namespace EpicGames.Core
 				{
 					UnicodeString unicodeString = Marshal.PtrToStructure<UnicodeString>(handle.AddrOfPinnedObject());
 
-					if (unicodeString._length == 0 || unicodeString._buffer == IntPtr.Zero)
+					if (unicodeString.Length == 0 || unicodeString.Buffer == IntPtr.Zero)
 					{
 						return null;
 					}
 
 					// Read the actual command line string
-					byte[] commandLineBytes = new byte[unicodeString._length];
+					byte[] commandLineBytes = new byte[unicodeString.Length];
 					if (!ReadProcessMemory(
 						hProcess,
-						unicodeString._buffer,
+						unicodeString.Buffer,
 						commandLineBytes,
 						commandLineBytes.Length,
 						out _))

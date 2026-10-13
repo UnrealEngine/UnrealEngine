@@ -273,8 +273,8 @@ namespace EpicGames.Horde.Tests.Storage
 		}
 		private struct ChunkOffsetsAndSizes
 		{
-			public List<int> _offsets;
-			public List<int> _sizes;
+			public List<int> Offsets;
+			public List<int> Sizes;
 		}
 
 		/// <summary>
@@ -284,19 +284,19 @@ namespace EpicGames.Horde.Tests.Storage
 		{
 			ChunkOffsetsAndSizes chunks;
 
-			chunks._offsets = [];
-			chunks._sizes = [];
+			chunks.Offsets = [];
+			chunks.Sizes = [];
 
 			int currentOffset = 0;
 			while (currentOffset != data.Length)
 			{
-				chunks._offsets.Add(currentOffset);
+				chunks.Offsets.Add(currentOffset);
 				int chunkLength = BuzHash.FindChunkLength(data.Slice(currentOffset), minSize, maxSize, targetSize, out _);
 				currentOffset += chunkLength;
-				chunks._sizes.Add(currentOffset);
+				chunks.Sizes.Add(currentOffset);
 			}
 
-			Assert.AreEqual(chunks._offsets.Count, chunks._sizes.Count);
+			Assert.AreEqual(chunks.Offsets.Count, chunks.Sizes.Count);
 
 			return chunks;
 		}
@@ -331,7 +331,7 @@ namespace EpicGames.Horde.Tests.Storage
 			int targetSize = 65536;
 			ChunkOffsetsAndSizes chunks = FindChunks(data, targetSize);
 
-			CollectionAssert.AreEqual(expectedChunkOffsets, chunks._offsets);
+			CollectionAssert.AreEqual(expectedChunkOffsets, chunks.Offsets);
 		}
 
 		/// <summary>
@@ -366,12 +366,12 @@ namespace EpicGames.Horde.Tests.Storage
 
 				ChunkOffsetsAndSizes chunks = FindChunks(data, targetSize);
 
-				int avgChunkSize = dataSize / chunks._offsets.Count;
+				int avgChunkSize = dataSize / chunks.Offsets.Count;
 				int absError = Math.Abs(avgChunkSize - targetSize);
 				double absErrorPct = (100.0 * absError) / targetSize;
 
 				Assert.IsTrue(absErrorPct < 5.0, $"Average chunk size {avgChunkSize} is more than 5% different from target {targetSize}");
-				Assert.AreEqual(expectedNumChunks, chunks._offsets.Count);
+				Assert.AreEqual(expectedNumChunks, chunks.Offsets.Count);
 			});
 		}
 

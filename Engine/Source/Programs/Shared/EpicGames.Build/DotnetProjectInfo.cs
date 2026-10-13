@@ -108,7 +108,7 @@ public sealed record class DotnetProjectInfo : IDotnetProjectInfo
 		// First register MSBuild so we can use it to parse our project file. By not having the internal routine
 		// inline, we avoid having the issue of the Microsoft.Build libraries being resolved prior to the build path
 		// being set.
-		MsBuildSupport.RegisterMsBuildPath(MsBuildRegistration.Instance);
+		MsBuildSupport.RegisterMsBuildPath(MsBuildRegistration.s_instance);
 
 		return ReadImpl(file, globalProperties);
 	}
@@ -259,7 +259,7 @@ public sealed record class DotnetProjectInfo : IDotnetProjectInfo
 
 	private class MsBuildRegistration : IMsBuildRegistration
 	{
-		internal static readonly MsBuildRegistration Instance = new();
+		internal static readonly MsBuildRegistration s_instance = new();
 
 		public DirectoryReference DotnetDirectory => Unreal.DotnetDirectory;
 

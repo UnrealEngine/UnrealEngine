@@ -12,11 +12,11 @@ namespace EpicGames.Serialization.Tests
 	{
 		class CbFieldAccessors(object defaultValue, Func<CbField, bool> isType, Func<CbField, object> asType, Func<CbField, object, object> asTypeWithDefault)
 		{
-			public object _defaultValue = defaultValue;
-			public Func<CbField, bool> _isType = isType;
-			public Func<CbField, object> _asType = asType;
-			public Func<CbField, object, object> _asTypeWithDefault = asTypeWithDefault;
-			public Func<object, object, bool> _comparer = (x, y) => x.Equals(y);
+			public object DefaultValue = defaultValue;
+			public Func<CbField, bool> IsType = isType;
+			public Func<CbField, object> AsType = asType;
+			public Func<CbField, object, object> AsTypeWithDefault = asTypeWithDefault;
+			public Func<object, object, bool> Comparer = (x, y) => x.Equals(y);
 
 			public static CbFieldAccessors FromStruct<T>(Func<CbField, bool> isType, Func<CbField, T, object> asTypeWithDefault) where T : struct
 			{
@@ -30,7 +30,7 @@ namespace EpicGames.Serialization.Tests
 
 			public static CbFieldAccessors FromStruct<T>(Func<CbField, bool> isType, Func<CbField, T, object> asTypeWithDefault, Func<T, T, bool> comparer) where T : struct
 			{
-				return new CbFieldAccessors(new T(), isType, x => asTypeWithDefault(x, new T()), (x, y) => asTypeWithDefault(x, (T)y)) { _comparer = (x, y) => comparer((T)x, (T)y) };
+				return new CbFieldAccessors(new T(), isType, x => asTypeWithDefault(x, new T()), (x, y) => asTypeWithDefault(x, (T)y)) { Comparer = (x, y) => comparer((T)x, (T)y) };
 			}
 		}
 
@@ -59,10 +59,10 @@ namespace EpicGames.Serialization.Tests
 		void TestField(CbFieldType fieldType, CbField field, object? expectedValue = null, object? defaultValue = null, CbFieldError expectedError = CbFieldError.None, CbFieldAccessors? accessors = null)
 		{
 			accessors ??= _typeAccessors[fieldType];
-			expectedValue ??= accessors._defaultValue;
-			defaultValue ??= accessors._defaultValue;
+			expectedValue ??= accessors.DefaultValue;
+			defaultValue ??= accessors.DefaultValue;
 
-			Assert.AreEqual(accessors._isType(field), expectedError != CbFieldError.TypeError);
+			Assert.AreEqual(accessors.IsType(field), expectedError != CbFieldError.TypeError);
 			if (expectedError == CbFieldError.None && !field.IsBool())
 			{
 				Assert.IsFalse(field.AsBool());
@@ -70,8 +70,8 @@ namespace EpicGames.Serialization.Tests
 				Assert.AreEqual(CbFieldError.TypeError, field.GetError());
 			}
 
-			object value = accessors._asTypeWithDefault(field, defaultValue);
-			Assert.IsTrue(accessors._comparer(accessors._asTypeWithDefault(field, defaultValue), expectedValue));
+			object value = accessors.AsTypeWithDefault(field, defaultValue);
+			Assert.IsTrue(accessors.Comparer(accessors.AsTypeWithDefault(field, defaultValue), expectedValue));
 			Assert.AreEqual(field.HasError(), expectedError != CbFieldError.None);
 			Assert.AreEqual(expectedError, field.GetError());
 		}

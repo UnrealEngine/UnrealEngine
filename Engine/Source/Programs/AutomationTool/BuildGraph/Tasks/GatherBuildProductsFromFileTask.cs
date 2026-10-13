@@ -75,6 +75,6 @@ namespace AutomationTool.Tasks
 			yield break;
 		}
 
-		public GatherBuildProductsFromFileTaskParameters _parameters;
+		private readonly GatherBuildProductsFromFileTaskParameters _parameters;
 	}
 }

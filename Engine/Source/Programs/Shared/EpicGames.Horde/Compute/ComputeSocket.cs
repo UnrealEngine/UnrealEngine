@@ -316,17 +316,17 @@ namespace EpicGames.Horde.Compute
 
 		class RecvBuffer : IDisposable
 		{
-			public ComputeBufferWriter? _writer;
+			public ComputeBufferWriter? Writer;
 			public readonly SemaphoreSlim Semaphore = new(1);
-			public int _refCount = 1;
+			public int RefCount = 1;
 
-			public RecvBuffer(ComputeBufferWriter writer) => _writer = writer;
+			public RecvBuffer(ComputeBufferWriter writer) => Writer = writer;
 
-			public void AddRef() => Interlocked.Increment(ref _refCount);
+			public void AddRef() => Interlocked.Increment(ref RefCount);
 
 			public void Release()
 			{
-				if (Interlocked.Decrement(ref _refCount) == 0)
+				if (Interlocked.Decrement(ref RefCount) == 0)
 				{
 					Dispose();
 				}
@@ -334,14 +334,14 @@ namespace EpicGames.Horde.Compute
 
 			public void Dispose()
 			{
-				_writer?.Dispose();
+				Writer?.Dispose();
 				Semaphore.Dispose();
 			}
 		}
 
 		class SendBuffer : IDisposable
 		{
-			public ComputeBufferReader? _reader;
+			public ComputeBufferReader? Reader;
 			public readonly SemaphoreSlim Semaphore = new(1);
 			[SuppressMessage("Usage", "CA2213:Disposable fields should be disposed")]
 			public readonly BackgroundTask Task;
@@ -349,7 +349,7 @@ namespace EpicGames.Horde.Compute
 
 			public SendBuffer(ComputeBufferReader reader, Func<SendBuffer, CancellationToken, Task> func)
 			{
-				_reader = reader;
+				Reader = reader;
 				Task = BackgroundTask.StartNew(ctx => func(this, ctx));
 			}
 
@@ -365,7 +365,7 @@ namespace EpicGames.Horde.Compute
 
 			public void Dispose()
 			{
-				_reader?.Dispose();
+				Reader?.Dispose();
 				Semaphore.Dispose();
 			}
 		}
@@ -580,7 +580,7 @@ namespace EpicGames.Horde.Compute
 				await recvBuffer.Semaphore.WaitAsync(cancellationToken);
 				try
 				{
-					ComputeBufferWriter? writer = recvBuffer._writer;
+					ComputeBufferWriter? writer = recvBuffer.Writer;
 					if (writer != null)
 					{
 						Memory<byte> memory = writer.GetWriteBuffer();
@@ -710,8 +710,8 @@ namespace EpicGames.Horde.Compute
 			await recvBuffer.Semaphore.WaitAsync(cancellationToken);
 			try
 			{
-				recvBuffer._writer?.Dispose();
-				recvBuffer._writer = null;
+				recvBuffer.Writer?.Dispose();
+				recvBuffer.Writer = null;
 			}
 			finally
 			{
@@ -815,8 +815,8 @@ namespace EpicGames.Horde.Compute
 				await sendBuffer.Semaphore.WaitAsync(cancellationToken);
 				try
 				{
-					sendBuffer._reader?.Dispose();
-					sendBuffer._reader = null;
+					sendBuffer.Reader?.Dispose();
+					sendBuffer.Reader = null;
 				}
 				finally
 				{
@@ -852,7 +852,7 @@ namespace EpicGames.Horde.Compute
 		{
 			try
 			{
-				ComputeBufferReader reader = sendBuffer._reader!;
+				ComputeBufferReader reader = sendBuffer.Reader!;
 				while (!cancellationToken.IsCancellationRequested)
 				{
 					ReadOnlyMemory<byte> memory = reader.GetReadBuffer();

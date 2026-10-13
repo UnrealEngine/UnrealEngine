@@ -258,7 +258,7 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		private static bool IsUnixSocketHost(ExportSourceData exportSource)
 		{
-			return !String.IsNullOrEmpty(exportSource._hostName) && exportSource._hostName.EndsWith(".sock", StringComparison.OrdinalIgnoreCase);
+			return !String.IsNullOrEmpty(exportSource.HostName) && exportSource.HostName.EndsWith(".sock", StringComparison.OrdinalIgnoreCase);
 		}
 
 		/// <summary>
@@ -269,20 +269,20 @@ namespace AutomationTool.Tasks
 		{
 			if (IsUnixSocketHost(exportSource))
 			{
-				return String.Format("--hosturl {0}", CommandUtils.MakePathSafeToUseWithCommandLine("unix://" + exportSource._hostName));
+				return String.Format("--hosturl {0}", CommandUtils.MakePathSafeToUseWithCommandLine("unix://" + exportSource.HostName));
 			}
-			return String.Format("--hosturl http://{0}:{1}", exportSource._isLocalHost ? "localhost" : exportSource._hostName, exportSource._hostPort);
+			return String.Format("--hosturl http://{0}:{1}", exportSource.IsLocalHost ? "localhost" : exportSource.HostName, exportSource.HostPort);
 		}
 
 		private class ExportSourceData
 		{
-			public bool _isLocalHost;
-			public string _hostName;
-			public int _hostPort;
-			public string _projectId;
-			public string _oplogId;
-			public string _targetPlatform;
-			public SnapshotDescriptor _snapshotBaseDescriptor;
+			public bool IsLocalHost;
+			public string HostName;
+			public int HostPort;
+			public string ProjectId;
+			public string OplogId;
+			public string TargetPlatform;
+			public SnapshotDescriptor SnapshotBaseDescriptor;
 		}
 
 		/// <summary>
@@ -384,7 +384,7 @@ namespace AutomationTool.Tasks
 			string targetPlatform = _parameters.SnapshotDescriptorPlatform;
 			if (String.IsNullOrEmpty(targetPlatform))
 			{
-				targetPlatform = exportSource._targetPlatform;
+				targetPlatform = exportSource.TargetPlatform;
 			}
 			writer.WriteObjectStart();
 			switch (destinationStorageType)
@@ -602,13 +602,13 @@ namespace AutomationTool.Tasks
 				if (TryLoadJson(projectStoreFile, out parsedProjectStore) && (parsedProjectStore != null) && (parsedProjectStore.ZenServer != null))
 				{
 					ExportSourceData newExportSource = new ExportSourceData();
-					newExportSource._isLocalHost = parsedProjectStore.ZenServer.IsLocalHost;
-					newExportSource._hostName = parsedProjectStore.ZenServer.HostName;
-					newExportSource._hostPort = parsedProjectStore.ZenServer.HostPort;
-					newExportSource._projectId = parsedProjectStore.ZenServer.ProjectId;
-					newExportSource._oplogId = parsedProjectStore.ZenServer.OplogId;
-					newExportSource._targetPlatform = platform;
-					newExportSource._snapshotBaseDescriptor = null;
+					newExportSource.IsLocalHost = parsedProjectStore.ZenServer.IsLocalHost;
+					newExportSource.HostName = parsedProjectStore.ZenServer.HostName;
+					newExportSource.HostPort = parsedProjectStore.ZenServer.HostPort;
+					newExportSource.ProjectId = parsedProjectStore.ZenServer.ProjectId;
+					newExportSource.OplogId = parsedProjectStore.ZenServer.OplogId;
+					newExportSource.TargetPlatform = platform;
+					newExportSource.SnapshotBaseDescriptor = null;
 
 					if (_parameters.SnapshotBaseDescriptorFile != null)
 					{
@@ -621,7 +621,7 @@ namespace AutomationTool.Tasks
 							{
 								if (parsedDescriptor.TargetPlatform == platform)
 								{
-									newExportSource._snapshotBaseDescriptor = parsedDescriptor;
+									newExportSource.SnapshotBaseDescriptor = parsedDescriptor;
 									break;
 								}
 							}
@@ -716,15 +716,15 @@ namespace AutomationTool.Tasks
 						string hostUrlArg = GetHostUrlArg(exportSource);
 
 						string baseKeyArg = String.Empty;
-						if ((destinationStorageType == SnapshotStorageType.Cloud) && (exportSource._snapshotBaseDescriptor != null) && !String.IsNullOrEmpty(exportSource._snapshotBaseDescriptor.Key))
+						if ((destinationStorageType == SnapshotStorageType.Cloud) && (exportSource.SnapshotBaseDescriptor != null) && !String.IsNullOrEmpty(exportSource.SnapshotBaseDescriptor.Key))
 						{
-							if (exportSource._snapshotBaseDescriptor.Type == SnapshotStorageType.Cloud)
+							if (exportSource.SnapshotBaseDescriptor.Type == SnapshotStorageType.Cloud)
 							{
-								baseKeyArg = " --basekey " + exportSource._snapshotBaseDescriptor.Key;
+								baseKeyArg = " --basekey " + exportSource.SnapshotBaseDescriptor.Key;
 							}
 							else
 							{
-								Logger.LogWarning("Base snapshot descriptor was for a snapshot storage type {Type}, but we're producing a snapshot of type cloud.  Skipping use of base snapshot.", exportSource._snapshotBaseDescriptor.Type);
+								Logger.LogWarning("Base snapshot descriptor was for a snapshot storage type {Type}, but we're producing a snapshot of type cloud.  Skipping use of base snapshot.", exportSource.SnapshotBaseDescriptor.Type);
 							}
 						}
 
@@ -732,7 +732,7 @@ namespace AutomationTool.Tasks
 						exportSingleSourceCommandline.Append(oplogExportCommandline);
 
 						StringBuilder destinationNameBuilder = new StringBuilder();
-						destinationNameBuilder.AppendFormat("{0}.{1}.{2}", bucketName, _parameters.DestinationIdentifier, exportSource._oplogId);
+						destinationNameBuilder.AppendFormat("{0}.{1}.{2}", bucketName, _parameters.DestinationIdentifier, exportSource.OplogId);
 						exportNames[exportIndex] = destinationNameBuilder.ToString().ToLowerInvariant();
 
 						string destinationId;
@@ -778,7 +778,7 @@ namespace AutomationTool.Tasks
 						}
 
 						exportIds[exportIndex] = destinationId;
-						exportSingleSourceCommandline.AppendFormat(" {0} --{1} {2} {3} {4} {5}", hostUrlArg, storageIdentifierName, destinationId, baseKeyArg, exportSource._projectId, exportSource._oplogId);
+						exportSingleSourceCommandline.AppendFormat(" {0} --{1} {2} {3} {4} {5}", hostUrlArg, storageIdentifierName, destinationId, baseKeyArg, exportSource.ProjectId, exportSource.OplogId);
 						if (_parameters.SkipExport || TryExportOplogCommand(zenExe.FullName, exportSingleSourceCommandline.ToString()))
 						{
 							successfullyExportedSources.Add(exportSource);
@@ -815,11 +815,11 @@ namespace AutomationTool.Tasks
 						exportSingleSourceCommandline.Append(oplogExportCommandline);
 
 						StringBuilder destinationKeyBuilder = new StringBuilder();
-						destinationKeyBuilder.AppendFormat("{0}.{1}", _parameters.DestinationIdentifier, exportSource._oplogId);
+						destinationKeyBuilder.AppendFormat("{0}.{1}", _parameters.DestinationIdentifier, exportSource.OplogId);
 						exportNames[exportIndex] = destinationKeyBuilder.ToString().ToLowerInvariant();
 						string destinationOplog = SanitizeOplogName(exportNames[exportIndex]);
 
-						exportSingleSourceCommandline.AppendFormat(" {0} --target-project {1} --target-oplog {2} {3} {4}", hostUrlArg, projectName, destinationOplog, exportSource._projectId, exportSource._oplogId);
+						exportSingleSourceCommandline.AppendFormat(" {0} --target-project {1} --target-oplog {2} {3} {4}", hostUrlArg, projectName, destinationOplog, exportSource.ProjectId, exportSource.OplogId);
 						if (_parameters.SkipExport || TryExportOplogCommand(zenExe.FullName, exportSingleSourceCommandline.ToString()))
 						{
 							successfullyExportedSources.Add(exportSource);
@@ -835,26 +835,26 @@ namespace AutomationTool.Tasks
 					foreach (ExportSourceData exportSource in exportSources)
 					{
 						StringBuilder exportNameBuilder = new StringBuilder();
-						exportNameBuilder.AppendFormat("{0}.{1}.{2}", projectFile.GetFileNameWithoutAnyExtensions().ToLowerInvariant(), _parameters.DestinationIdentifier, exportSource._oplogId);
+						exportNameBuilder.AppendFormat("{0}.{1}.{2}", projectFile.GetFileNameWithoutAnyExtensions().ToLowerInvariant(), _parameters.DestinationIdentifier, exportSource.OplogId);
 						exportNames[exportIndex] = exportNameBuilder.ToString().ToLowerInvariant();
 
 						StringBuilder exportSingleSourceCommandline = new StringBuilder(oplogExportCommandline.Length);
 						exportSingleSourceCommandline.Append(oplogExportCommandline);
 
-						string destinationFileName = exportSource._oplogId;
+						string destinationFileName = exportSource.OplogId;
 						if (!String.IsNullOrEmpty(_parameters.DestinationFileName))
 						{
-							destinationFileName = _parameters.DestinationFileName.Replace("{Platform}", exportSource._targetPlatform, StringComparison.InvariantCultureIgnoreCase);
+							destinationFileName = _parameters.DestinationFileName.Replace("{Platform}", exportSource.TargetPlatform, StringComparison.InvariantCultureIgnoreCase);
 						}
 
-						string projectId = String.IsNullOrEmpty(exportSource._projectId) ? defaultProjectId : exportSource._projectId;
+						string projectId = String.IsNullOrEmpty(exportSource.ProjectId) ? defaultProjectId : exportSource.ProjectId;
 						string baseNameArg = String.Empty;
-						DirectoryReference platformDestinationFileDir = new DirectoryReference(_parameters.DestinationFileDir.FullName.Replace("{Platform}", exportSource._targetPlatform, StringComparison.InvariantCultureIgnoreCase));
-						if ((exportSource._snapshotBaseDescriptor != null) && !String.IsNullOrEmpty(exportSource._snapshotBaseDescriptor.Directory) && !String.IsNullOrEmpty(exportSource._snapshotBaseDescriptor.Filename))
+						DirectoryReference platformDestinationFileDir = new DirectoryReference(_parameters.DestinationFileDir.FullName.Replace("{Platform}", exportSource.TargetPlatform, StringComparison.InvariantCultureIgnoreCase));
+						if ((exportSource.SnapshotBaseDescriptor != null) && !String.IsNullOrEmpty(exportSource.SnapshotBaseDescriptor.Directory) && !String.IsNullOrEmpty(exportSource.SnapshotBaseDescriptor.Filename))
 						{
-							if (exportSource._snapshotBaseDescriptor.Type == SnapshotStorageType.File)
+							if (exportSource.SnapshotBaseDescriptor.Type == SnapshotStorageType.File)
 							{
-								FileReference baseSnapshotFile = new FileReference(Path.Combine(exportSource._snapshotBaseDescriptor.Directory, exportSource._snapshotBaseDescriptor.Filename));
+								FileReference baseSnapshotFile = new FileReference(Path.Combine(exportSource.SnapshotBaseDescriptor.Directory, exportSource.SnapshotBaseDescriptor.Filename));
 								if (FileReference.Exists(baseSnapshotFile))
 								{
 									baseNameArg = " --basename " + CommandUtils.MakePathSafeToUseWithCommandLine(baseSnapshotFile.FullName);
@@ -866,10 +866,10 @@ namespace AutomationTool.Tasks
 							}
 							else
 							{
-								Logger.LogWarning("Base snapshot descriptor was for a snapshot storage type {Type}, but we're producing a snapshot of type file.  Skipping use of base snapshot.", exportSource._snapshotBaseDescriptor.Type);
+								Logger.LogWarning("Base snapshot descriptor was for a snapshot storage type {Type}, but we're producing a snapshot of type file.  Skipping use of base snapshot.", exportSource.SnapshotBaseDescriptor.Type);
 							}
 						}
-						exportSingleSourceCommandline.AppendFormat(" --file {0} --name {1} {2} {3} {4}", CommandUtils.MakePathSafeToUseWithCommandLine(platformDestinationFileDir.FullName), destinationFileName, baseNameArg, projectId, exportSource._oplogId);
+						exportSingleSourceCommandline.AppendFormat(" --file {0} --name {1} {2} {3} {4}", CommandUtils.MakePathSafeToUseWithCommandLine(platformDestinationFileDir.FullName), destinationFileName, baseNameArg, projectId, exportSource.OplogId);
 
 						if (_parameters.SkipExport || TryExportOplogCommand(zenExe.FullName, exportSingleSourceCommandline.ToString()))
 						{
@@ -891,7 +891,7 @@ namespace AutomationTool.Tasks
 					exportIndex = 0;
 					foreach (ExportSourceData exportSource in successfullyExportedSources)
 					{
-						FileReference platformSnapshotDescriptorFile = new FileReference(_parameters.SnapshotDescriptorFile.FullName.Replace("{Platform}", exportSource._targetPlatform, StringComparison.InvariantCultureIgnoreCase));
+						FileReference platformSnapshotDescriptorFile = new FileReference(_parameters.SnapshotDescriptorFile.FullName.Replace("{Platform}", exportSource.TargetPlatform, StringComparison.InvariantCultureIgnoreCase));
 						DirectoryReference.CreateDirectory(platformSnapshotDescriptorFile.Directory);
 						using (JsonWriter writer = new JsonWriter(platformSnapshotDescriptorFile))
 						{
@@ -958,11 +958,9 @@ namespace AutomationTool.Tasks
 
 	struct CloudConfiguration
 	{
-#pragma warning disable IDE1006 // Static analysis wants these to be named differently, but they must be named the same as the config file properties
 		public string Host = "";
 		public string BuildsNamespace = "";
 		public string BuildsBaselineBranch = "";
-#pragma warning restore IDE1006
 
 		public CloudConfiguration() {}
 	}

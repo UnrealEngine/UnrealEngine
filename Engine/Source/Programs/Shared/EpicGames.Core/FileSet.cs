@@ -254,7 +254,7 @@ namespace EpicGames.Core
 	{
 		readonly Dictionary<string, FileReference> _files = [];
 		readonly Dictionary<string, FileSetFromFiles> _subTrees = [];
-		internal static readonly char[] Separator = ['/', '\\'];
+		internal static readonly char[] s_separator = ['/', '\\'];
 
 		/// <summary>
 		/// Private constructor
@@ -274,7 +274,7 @@ namespace EpicGames.Core
 		{
 			foreach ((string path, FileReference file) in inputFiles)
 			{
-				string[] fragments = path.Split(Separator, StringSplitOptions.RemoveEmptyEntries);
+				string[] fragments = path.Split(s_separator, StringSplitOptions.RemoveEmptyEntries);
 
 				FileSetFromFiles current = this;
 				for (int idx = 0; idx < fragments.Length - 1; idx++)
