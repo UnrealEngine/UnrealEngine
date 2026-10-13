@@ -205,10 +205,10 @@ bool UMetaHumanConfig::VerifySolverConfig(const FString& InSolverTemplateDataJso
 		OutErrorString = TEXT("Please make sure Depth Processing plugin is enabled");
 		return false;
 	}
-	
+
 	IFaceTrackerNodeImplFactory& FaceTrackerImplFactory = IModularFeatures::Get().GetModularFeature<IFaceTrackerNodeImplFactory>(IFaceTrackerNodeImplFactory::GetModularFeatureName());
 	TSharedPtr<IMetaHumanFaceTrackerInterface> FaceTracker = FaceTrackerImplFactory.CreateFaceTrackerImplementor();
-	
+
 	if (!FaceTracker->Init(InSolverTemplateDataJson, InSolverConfigDataJson, {}, ""))
 	{
 		OutErrorString = TEXT("face tracking config contains invalid data.");
@@ -217,7 +217,7 @@ bool UMetaHumanConfig::VerifySolverConfig(const FString& InSolverTemplateDataJso
 
 	// check the optical flow config
 	auto OpticalFlow = FaceTrackerImplFactory.CreateOpticalFlowImplementor();
-	
+
 	if (!OpticalFlow->Init(InSolverConfigDataJson, FString{}))
 	{
 		OutErrorString = TEXT("optical flow part of face tracking config contains invalid data.");
@@ -226,7 +226,7 @@ bool UMetaHumanConfig::VerifySolverConfig(const FString& InSolverTemplateDataJso
 
 	const FString PathToDNA = FMetaHumanCommonDataUtils::GetFaceDNAFilesystemPath();
 	TObjectPtr<UDNA> ArchetypeDnaAsset = ReadDNAAssetFromFile(PathToDNA, GetTransientPackage());
-	
+
 	if (!ArchetypeDnaAsset)
 	{
 		OutErrorString = TEXT("failed to get face archetype DNA");
@@ -342,7 +342,7 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 	IFaceTrackerNodeImplFactory& FaceTrackerImplFactory = IModularFeatures::Get().GetModularFeature<IFaceTrackerNodeImplFactory>(IFaceTrackerNodeImplFactory::GetModularFeatureName());
 	TSharedPtr<IMetaHumanFaceTrackerInterface> FaceTracker = FaceTrackerImplFactory.CreateFaceTrackerImplementor();
 	bool bV2Config = false;
-	
+
 	if (ConfigType == EMetaHumanConfigType::Solver)
 	{
 		if (!FaceTracker->CreateFlattenedJsonStringWrapper(SolverTemplateDataFile, SolverTemplateDataJson))
@@ -650,7 +650,7 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 	return true;
 }
 
-bool UMetaHumanConfig::VerifyFittingConfig(const FString& InFittingTemplateDataJson, const FString& InFittingConfigDataJson, const FString& InFittingConfigTeethDataJson, 
+bool UMetaHumanConfig::VerifyFittingConfig(const FString& InFittingTemplateDataJson, const FString& InFittingConfigDataJson, const FString& InFittingConfigTeethDataJson,
 	const FString& InFittingIdentityModelDataJson, const FString& InFittingControlsDataJson, FString& OutErrorString) const
 {
 #if WITH_EDITOR
@@ -856,12 +856,25 @@ TArray<uint8> UMetaHumanConfig::GetPredictiveTrainingData() const
 
 void UMetaHumanConfig::Serialize(FArchive& Ar)
 {
-	// Bump InternalVersion *before* Super::Serialize so the upgraded value is the one
-	// that gets written to disk as a tagged property. The bump cannot be done later in this
-	// method because Super::Serialize() will already have serialized InternalVersion by then.
-	if (Ar.IsSaving() && !Ar.IsObjectReferenceCollector() && !Ar.IsTransacting() && (InternalVersion & BulkDataMask) == 0)
+	// Ensure the modern-format flag is set before the tagged property is written to disk.
+	// This must happen on BOTH the reference-collection pass and the actual write pass so the
+	// InternalVersion property is consistently harvested into the name table on pass 1 and
+	// written to disk on pass 2 (determinism requirement of UPackage::Save). Transactions
+	// (undo/redo) also serialize via IsSaving(), and must stamp consistently with persistent
+	// saves to avoid recording data in one format and restoring it as another.
+	//
+	// Covers freshly constructed objects whose InternalVersion was never upgraded by the
+	// back-compat load branch below (e.g. a UMetaHumanConfig created via NewObject and
+	// populated via ReadFromDirectory before being saved).
+	//
+	// InternalVersion defaults to 1 (see header); no code path sets it to 0. If a legacy
+	// asset ever appeared with InternalVersion==0 on disk, it would stamp to BulkDataMask
+	// here with no version bits set, match no branch below, and hit the "Unknown config
+	// version" Fatal. That is an acceptable failure mode for a case not seen in practice.
+	if (Ar.IsSaving() && !HasAnyFlags(RF_ClassDefaultObject)
+		&& (InternalVersion & BulkDataMask) == 0)
 	{
-		InternalVersion = (InternalVersion | BulkDataMask);
+		InternalVersion |= BulkDataMask;
 	}
 
 	Super::Serialize(Ar);
@@ -909,15 +922,17 @@ void UMetaHumanConfig::Serialize(FArchive& Ar)
 		UpgradeEditorBulkData(PredictiveGlobalTeethTrainingData_DEPRECATED, PredictiveGlobalTeethTrainingData);
 		UpgradeEditorBulkData(PredictiveTrainingData_DEPRECATED, PredictiveTrainingData);
 
-        if (Ar.IsLoading())
-        {
-            // Older assets do not contain this; default to empty.
-            SolverHierarchicalDefinitionsPlusChinCompressCipherText = {};
-        }
+		if (Ar.IsLoading())
+		{
+			// Older assets do not contain this; default to empty.
+			SolverHierarchicalDefinitionsPlusChinCompressCipherText = {};
+		}
 
-		// InternalVersion is bumped above, before Super::Serialize(), so the new value is the one
-		// written to disk as a tagged property. It cannot be done here because Super::Serialize()
-		// has already serialized InternalVersion by this point.
+		// Stamp BulkDataMask now that the payload has been migrated into modern FByteBulkData
+		// members. This ensures the next save takes the modern branch below rather than
+		// re-entering this back-compat path. Mirrors the save-side stamp above, which also
+		// covers freshly constructed objects that never ran through this load path.
+		InternalVersion |= BulkDataMask;
 	}
 	else if ((InternalVersion & ~BulkDataMask) == 1 || (InternalVersion & ~BulkDataMask) == 2)
 	{
@@ -934,12 +949,12 @@ void UMetaHumanConfig::Serialize(FArchive& Ar)
 		PredictiveGlobalTeethTrainingData.Serialize(Ar, this);
 		PredictiveTrainingData.Serialize(Ar, this);
 
-        if (Ar.IsLoading())
-        {
-            // Older assets do not contain this; default to empty.
-            SolverHierarchicalDefinitionsPlusChinCompressCipherText = {};
-        }
-    }
+		if (Ar.IsLoading())
+		{
+			// Older assets do not contain this; default to empty.
+			SolverHierarchicalDefinitionsPlusChinCompressCipherText = {};
+		}
+	}
 	else if ((InternalVersion & ~BulkDataMask) == 3) // version 3, add in the chin compress data
 	{
 		SolverTemplateDataCipherText.Serialize(Ar, this);
