@@ -1090,14 +1090,17 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 	ClampedMinLOD = FMath::Clamp(EffectiveMinLOD, FirstAvailableLOD, RenderData->LODResources.Num() - 1);
 
 #if RHI_RAYTRACING
+	const int32 RayTracingClampedMinLOD = RenderData->RayTracingProxy != nullptr && RenderData->RayTracingProxy->bUsingRenderingLODs ? ClampedMinLOD : 0;
+
 	bSupportRayTracing = IsRayTracingEnabled() && ProxyDesc.GetStaticMesh()->bSupportRayTracing;
 
-	const int32 RayTracingClampedMinLOD = RenderData->RayTracingProxy != nullptr && RenderData->RayTracingProxy->bUsingRenderingLODs ? ClampedMinLOD : 0;
+	if (bSupportRayTracing && !ensureMsgf(RenderData->RayTracingProxy, TEXT("StaticMesh [%s] missing RayTracingProxy."), StaticMesh ? *StaticMesh->GetName() : TEXT("None")))
+	{
+		bSupportRayTracing = false;
+	}
 
 	if (bSupportRayTracing)
 	{
-		check(RenderData->RayTracingProxy != nullptr);
-
 		bHasRayTracingRepresentation = RenderData->RayTracingProxy->LODs[RayTracingClampedMinLOD].VertexBuffers->StaticMeshVertexBuffer.GetNumVertices() > 0;
 		bDynamicRayTracingGeometry = false;
 
