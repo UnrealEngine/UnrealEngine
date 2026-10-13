@@ -28,7 +28,17 @@ namespace UE::Subsonic
 		virtual int32 GetNumChannels() const override;
 		virtual bool IsFinished() const override;
 
+		// Render thread: the wave's length and the player's position in it, in seconds of source time. The player
+		// never loops, so the position only rises.
+		float GetDurationSeconds() const;
+		float GetPlaybackSeconds() const;
+
+		// Render thread: moves playback Seconds into the wave. A wave without seek support decodes its way there,
+		// which costs that much decoding at once.
+		void SeekToSeconds(float Seconds);
+
 	protected:
 		TUniquePtr<FSoundWaveProxyPlayer> Player;
+		bool bIsSeekable = false;
 	};
 }

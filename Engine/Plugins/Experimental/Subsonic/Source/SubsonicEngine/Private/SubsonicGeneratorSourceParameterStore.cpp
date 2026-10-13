@@ -195,7 +195,7 @@ namespace UE::Subsonic
 					FAudioParameter(BuiltInParameters::PitchShift, 0.0f),
 					FAudioParameter(BuiltInParameters::HighpassCutoff, 0.0f),
 					FAudioParameter(BuiltInParameters::LowpassCutoff, 0.0f),
-					FAudioParameter(BuiltInParameters::FadeOutTime, 0.0f),
+					FAudioParameter(BuiltInParameters::ReleaseTime, 0.0f),
 				};
 			};
 			static TArray<FAudioParameter> DefaultParams = MakeSignature();

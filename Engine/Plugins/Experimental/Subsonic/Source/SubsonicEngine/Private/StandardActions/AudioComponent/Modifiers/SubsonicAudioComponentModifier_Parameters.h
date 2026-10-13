@@ -30,7 +30,7 @@ namespace UE::Subsonic
 		bool bResetParameters = false;
 
 		// Parameters to apply.
-		UPROPERTY(EditAnywhere, Category = "Parameters", meta = (HiddenSourceParameters = "FadeOutTime"))
+		UPROPERTY(EditAnywhere, Category = "Parameters", meta = (HiddenSourceParameters = "ReleaseTime"))
 		FGeneratorSourceParameterStore SourceParameters;
 	};
 

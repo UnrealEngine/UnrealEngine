@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "HAL/CriticalSection.h"
+#include "Misc/Optional.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
 #include "Templates/SharedPointer.h"
 
@@ -34,6 +35,9 @@ namespace UE::Subsonic
 		EType Type = EType::SetParameters;
 		FRelayPayload Payload;
 		TSharedPtr<FSubsonicGenerator> Target;
+
+		// Stop only: the release this stop takes in place of the target's own ReleaseTime.
+		TOptional<float> ReleaseTime;
 	};
 
 	// Per-device object responsible for communicating state changes to the audio render thread.

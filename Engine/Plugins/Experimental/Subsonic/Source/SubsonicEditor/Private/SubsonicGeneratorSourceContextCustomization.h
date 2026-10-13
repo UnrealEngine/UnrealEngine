@@ -28,6 +28,10 @@ namespace UE::Subsonic::Editor
 		void OnResetToDefault(FName SanitizedBagName);
 
 	private:
+		// False when the owning property's SourceParametersSoundClass metadata names a class the Sound is not
+		// of. Read when the rows are built; OnSoundChanged rebuilds them.
+		bool AreSourceParametersShown() const;
+
 		// Builds the "Set Parameter" drop-down menu, organised by group
 		TSharedRef<SWidget> BuildSetParameterMenu();
 

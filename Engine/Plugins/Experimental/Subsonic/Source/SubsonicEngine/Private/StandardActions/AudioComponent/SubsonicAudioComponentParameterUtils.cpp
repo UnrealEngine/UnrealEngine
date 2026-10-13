@@ -22,7 +22,7 @@ namespace UE::Subsonic::AudioComponentPrivate
 			|| Name == BuiltInParameters::PitchShift
 			|| Name == BuiltInParameters::HighpassCutoff
 			|| Name == BuiltInParameters::LowpassCutoff
-			|| Name == BuiltInParameters::FadeOutTime;
+			|| Name == BuiltInParameters::ReleaseTime;
 	}
 
 	// Parameter names the Sound exposes as its own inputs. A plain USoundWave exposes none; a
@@ -86,11 +86,11 @@ namespace UE::Subsonic::AudioComponentPrivate
 				AudioComponent.SetLowPassFilterFrequency(Value);
 			}
 		}
-		else if (Name == BuiltInParameters::FadeOutTime)
+		else if (Name == BuiltInParameters::ReleaseTime)
 		{
-			// A UAudioComponent has no fade-out-time control and a component FadeOut cannot reproduce
-			// the generator's per-source fade, so a FadeOutTime the Sound does not consume is ignored.
-			// A Sound that exposes a FadeOutTime input receives it via SetParameters instead.
+			// A UAudioComponent has no release-time control and a component FadeOut cannot reproduce
+			// the generator's per-source release, so a ReleaseTime the Sound does not consume is ignored.
+			// A Sound that exposes a ReleaseTime input receives it via SetParameters instead.
 		}
 	}
 

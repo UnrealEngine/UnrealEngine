@@ -3,7 +3,9 @@
 #include "SubsonicWaveGenerator.h"
 
 #include "AudioMixerDevice.h"
+#include "Containers/Array.h"
 #include "DSP/MultichannelBuffer.h"
+#include "Math/UnrealMathUtility.h"
 #include "Sound/SoundGenerator.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundWaveProxyPlayer.h"
@@ -29,6 +31,7 @@ namespace UE::Subsonic
 	}
 
 	FWaveGenerator::FWaveGenerator(TSharedRef<const FSoundWaveData> SoundWaveData, Audio::FMixerDevice* MixerDevice)
+		: bIsSeekable(SoundWaveData->IsSeekable())
 	{
 		const float SampleRate = MixerDevice->GetSampleRate();
 		FSoundWaveProxyPlayer::FSettings Settings(SampleRate, SoundWaveData->GetNumChannels());
@@ -69,5 +72,54 @@ namespace UE::Subsonic
 	bool FWaveGenerator::IsFinished() const
 	{
 		return Player->IsFinished();
+	}
+
+	float FWaveGenerator::GetDurationSeconds() const
+	{
+		return Player->IsPlayerValid() ? Player->GetSourceDuration() : 0.0f;
+	}
+
+	float FWaveGenerator::GetPlaybackSeconds() const
+	{
+		return Player->GetCurrentPlaybackTimeSeconds();
+	}
+
+	void FWaveGenerator::SeekToSeconds(float Seconds)
+	{
+		if (Seconds <= 0.0f || !Player->IsPlayerValid())
+		{
+			return;
+		}
+
+		// The player warns on every seek a wave cannot take, so only a seekable wave is asked.
+		if (bIsSeekable && Player->SeekToTime(Seconds))
+		{
+			return;
+		}
+
+		constexpr int32 DiscardBlockFrames = 1024;
+		const int32 NumChannels = GetNumChannels();
+		const float OutputSampleRate = Player->GetOutputSampleRate();
+		if (NumChannels <= 0 || OutputSampleRate <= 0.0f)
+		{
+			return;
+		}
+
+		TArray<float> Discarded;
+		Discarded.SetNumUninitialized(DiscardBlockFrames * NumChannels);
+
+		// Bounded, in case the player stops advancing short of the target.
+		const int32 MaxBlocks = FMath::CeilToInt32(Seconds * OutputSampleRate / DiscardBlockFrames) + 1;
+		for (int32 Block = 0; Block < MaxBlocks && !Player->IsFinished(); ++Block)
+		{
+			const float RemainingSeconds = Seconds - Player->GetCurrentPlaybackTimeSeconds();
+			if (RemainingSeconds <= 0.0f)
+			{
+				break;
+			}
+
+			const int32 NumFrames = FMath::Clamp(FMath::CeilToInt32(RemainingSeconds * OutputSampleRate), 1, DiscardBlockFrames);
+			OnGenerateAudio(Discarded.GetData(), NumFrames * NumChannels);
+		}
 	}
 } // namespace UE::Subsonic

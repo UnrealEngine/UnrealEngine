@@ -24,6 +24,7 @@
 #include "SSubsonicSubmixAnalyzer.h"
 #include "ScopedTransaction.h"
 #include "Settings/LevelEditorMiscSettings.h"
+#include "Sound/SoundWave.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
 #include "StandardEventSubscribers/SubsonicGeneratorSourceSubscriber.h"
 #include "Styling/StyleColors.h"
@@ -3185,7 +3186,10 @@ namespace UE::Subsonic::Editor
 		{
 			SourceName = PlayAction->Name;
 			Scope = PlayAction->Scope;
-			SourceParameters = PlayAction->Context.SourceParameters;
+
+			// The set the action plays its Sound with: the base parameters for a plain wave, the store otherwise.
+			const USoundWave* Sound = PlayAction->Context.Sound;
+			SourceParameters = Sound && Sound->GetClass() == USoundWave::StaticClass() ? PlayAction->Parameters.MakeParameterStore() : PlayAction->Context.SourceParameters;
 		}
 		else
 		{

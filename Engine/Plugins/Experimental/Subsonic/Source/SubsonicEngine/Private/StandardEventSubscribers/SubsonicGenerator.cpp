@@ -5,6 +5,7 @@
 #include "DSP/Dsp.h"
 #include "DSP/FloatArrayMath.h"
 #include "IAudioMixerGeneratorSource.h"
+#include "Math/NumericLimits.h"
 #include "StandardEventSubscribers/SubsonicWaveGenerator.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicBuiltInParameters.h"
@@ -47,13 +48,23 @@ namespace UE::Subsonic
 			{ BuiltInParameters::PitchShift,     &FSubsonicGenerator::SetPitchShift },
 			{ BuiltInParameters::HighpassCutoff, &FSubsonicGenerator::SetHighpassCutoff },
 			{ BuiltInParameters::LowpassCutoff,  &FSubsonicGenerator::SetLowpassCutoff },
-			{ BuiltInParameters::FadeOutTime,    &FSubsonicGenerator::SetFadeOutTime },
+			{ BuiltInParameters::StartTime,      &FSubsonicGenerator::SetStartTime },
+			{ BuiltInParameters::StopTime,       &FSubsonicGenerator::SetStopTime },
+			{ BuiltInParameters::AttackTime,     &FSubsonicGenerator::SetAttackTime },
+			{ BuiltInParameters::DecayTime,      &FSubsonicGenerator::SetDecayTime },
+			{ BuiltInParameters::ReleaseTime,    &FSubsonicGenerator::SetReleaseTime },
 		};
 		return Map;
 	}
 
+	bool FSubsonicGenerator::IsBuiltInParameter(FName Name)
+	{
+		return GetBuiltInParams().Contains(Name);
+	}
+
 	FSubsonicGenerator::FSubsonicGenerator(TSharedRef<FWaveGenerator> InWave, float InSampleRate)
 		: InnerGenerator(InWave)
+		, WaveGenerator(InWave)
 		, bGraphReady(true) // Wave path: no graph to wait for.
 		, SampleRate(InSampleRate)
 	{
@@ -158,6 +169,7 @@ namespace UE::Subsonic
 		constexpr int32 PitchShiftInterpolationFrames = 64;
 		const float Ratio = FMath::Pow(2.0f, Semitones / 12.0f);
 		Resampler->SetFrameRatio(Ratio, PitchShiftInterpolationFrames);
+		PitchRatio = Ratio;
 		if (!FMath::IsNearlyZero(Semitones))
 		{
 			bPitchShiftActive = true;
@@ -190,12 +202,83 @@ namespace UE::Subsonic
 		}
 	}
 
-	void FSubsonicGenerator::SetFadeOutTime(float Seconds)
+	void FSubsonicGenerator::SetStartTime(float Seconds)
 	{
-		if (FMath::IsNearlyZero(FadeGainDelta))
+		// Seeking under an audible sound would jump it.
+		if (!bHasOnsetStarted)
 		{
-			FadeOutTimeSec = Seconds;
+			StartTimeSec = FMath::Max(0.0f, Seconds);
 		}
+	}
+
+	void FSubsonicGenerator::SetStopTime(float Seconds)
+	{
+		StopTimeSec = FMath::Max(0.0f, Seconds);
+	}
+
+	void FSubsonicGenerator::SetAttackTime(float Seconds)
+	{
+		// Restarting the ramp now would drop an audible sound to silence.
+		if (bHasOnsetStarted)
+		{
+			return;
+		}
+
+		if (Seconds > 0.0f)
+		{
+			AttackGain = 0.0f;
+			AttackGainDelta = 1.0f / (Seconds * SampleRate);
+		}
+		else
+		{
+			AttackGain = 1.0f;
+			AttackGainDelta = 0.0f;
+		}
+	}
+
+	void FSubsonicGenerator::SetDecayTime(float Seconds)
+	{
+		DecayTimeSec = FMath::Max(0.0f, Seconds);
+	}
+
+	void FSubsonicGenerator::SetReleaseTime(float Seconds)
+	{
+		if (FMath::IsNearlyZero(ReleaseGainDelta))
+		{
+			ReleaseTimeSec = Seconds;
+		}
+	}
+
+	float FSubsonicGenerator::GetDecayGain(float RemainingSeconds) const
+	{
+		if (DecayTimeSec <= 0.0f || !WaveGenerator.IsValid())
+		{
+			return 1.0f;
+		}
+
+		return FMath::Clamp(RemainingSeconds / DecayTimeSec, 0.0f, 1.0f);
+	}
+
+	float FSubsonicGenerator::GetOutputPlaybackSeconds() const
+	{
+		// The player's position runs ahead by what was decoded but not yet output: the block carry-over and, while a
+		// pitch shift runs, the resampler's unconsumed input. Both hold inner frames at the output rate, a frame each
+		// of the wave's time.
+		const int32 NumChannels = InnerGenerator->GetNumChannels();
+		const int32 NumBufferedFrames = NumChannels > 0 ? (InnerLeftover.Num() + ResampleInputBuffer.Num()) / NumChannels : 0;
+		return WaveGenerator->GetPlaybackSeconds() - NumBufferedFrames / SampleRate;
+	}
+
+	float FSubsonicGenerator::GetRemainingWindowSeconds() const
+	{
+		if (!WaveGenerator.IsValid())
+		{
+			return TNumericLimits<float>::Max();
+		}
+
+		const float DurationSeconds = WaveGenerator->GetDurationSeconds();
+		const float EndSeconds = StopTimeSec > 0.0f ? FMath::Min(StopTimeSec, DurationSeconds) : DurationSeconds;
+		return EndSeconds - GetOutputPlaybackSeconds();
 	}
 
 	void FSubsonicGenerator::SetSource(TWeakPtr<Audio::IAudioMixerGeneratorSource> InSource)
@@ -211,17 +294,18 @@ namespace UE::Subsonic
 		}
 	}
 
-	void FSubsonicGenerator::Stop()
+	void FSubsonicGenerator::Stop(TOptional<float> ReleaseTimeOverride)
 	{
-		if (FadeGainDelta != 0.0f)
+		if (ReleaseGainDelta != 0.0f)
 		{
 			return;
 		}
 
-		if (FadeOutTimeSec > 0.0f)
+		const float StopReleaseTimeSec = ReleaseTimeOverride.Get(ReleaseTimeSec);
+		if (StopReleaseTimeSec > 0.0f)
 		{
-			// Begin fade - OnGenerateAudio will null Source when fade completes.
-			FadeGainDelta = 1.0f / (FadeOutTimeSec * SampleRate);
+			// Begin the release - OnGenerateAudio will null Source when it completes.
+			ReleaseGainDelta = 1.0f / (StopReleaseTimeSec * SampleRate);
 			return;
 		}
 
@@ -321,7 +405,18 @@ namespace UE::Subsonic
 				ApplyParameters(*DeferredParams);
 				DeferredParams.Reset();
 			}
+
+			// A graph that is not ready renders silence, so the onset is the first block after it is.
+			if (!bHasOnsetStarted && WaveGenerator.IsValid() && StartTimeSec > 0.0f)
+			{
+				WaveGenerator->SeekToSeconds(StartTimeSec);
+			}
+			bHasOnsetStarted = true;
 		}
+
+		// Read before the block advances the wave.
+		const float RemainingWindowStart = GetRemainingWindowSeconds();
+		const float DecayStart = GetDecayGain(RemainingWindowStart);
 
 		const int32 NumChannels = InnerGenerator->GetNumChannels();
 		const int32 NumFrames = (NumChannels > 0) ? (InNumSamples / NumChannels) : InNumSamples;
@@ -375,23 +470,42 @@ namespace UE::Subsonic
 		HighpassFilter.ProcessAudio(OutAudio, InNumSamples, OutAudio);
 		LowpassFilter.ProcessAudio(OutAudio, InNumSamples, OutAudio);
 
-		// Apply volume and fade-out in a single pass via SIMD-optimized ramp.
+		// Apply volume and every envelope stage in a single pass via SIMD-optimized ramp.
 		{
-			const float FadeStart = FadeGain;
-			if (FadeGainDelta != 0.0f)
+			const float AttackStart = AttackGain;
+			if (AttackGainDelta != 0.0f)
 			{
-				FadeGain = FMath::Max(0.0f, FadeGain - FadeGainDelta * NumFrames);
+				// On the wave path the ramp follows the wave rather than the clock, as the decay does, so at any pitch
+				// both span the part of the wave their times describe.
+				const float AttackFrames = WaveGenerator.IsValid() ? NumFrames * PitchRatio : static_cast<float>(NumFrames);
+				AttackGain = FMath::Min(1.0f, AttackGain + AttackGainDelta * AttackFrames);
 			}
 
-			const float StartGain = VolumeLinear * FadeStart;
-			const float EndGain = VolumeLinear * FadeGain;
+			const float ReleaseStart = ReleaseGain;
+			if (ReleaseGainDelta != 0.0f)
+			{
+				ReleaseGain = FMath::Max(0.0f, ReleaseGain - ReleaseGainDelta * NumFrames);
+			}
+
+			const float RemainingWindowEnd = GetRemainingWindowSeconds();
+			const float StartGain = VolumeLinear * AttackStart * DecayStart * ReleaseStart;
+			const float EndGain = VolumeLinear * AttackGain * GetDecayGain(RemainingWindowEnd) * ReleaseGain;
 			if (StartGain != 1.0f || EndGain != 1.0f)
 			{
 				Audio::ArrayFade(TArrayView<float>(OutAudio, InNumSamples), StartGain, EndGain);
 			}
+
+			// The block ran past the window's end: silence the frames after it, so the cut lands on the sample
+			// rather than the block.
+			if (RemainingWindowEnd <= 0.0f && NumChannels > 0)
+			{
+				const int32 NumFramesInWindow = FMath::Clamp(FMath::CeilToInt32(RemainingWindowStart * SampleRate / PitchRatio), 0, NumFrames);
+				FMemory::Memzero(OutAudio + NumFramesInWindow * NumChannels, (InNumSamples - NumFramesInWindow * NumChannels) * sizeof(float));
+				bHasReachedStop = true;
+			}
 		}
 
-		// When the generator is done (fade finished or inner generator ended),
+		// When the generator is done (release finished, playback reached its stop or the inner generator ended),
 		// stop the source and null the pointer so the subscriber knows to clean up.
 		if (IsFinished())
 		{
@@ -412,7 +526,7 @@ namespace UE::Subsonic
 
 	bool FSubsonicGenerator::IsFinished() const
 	{
-		return FadeGain <= 0.0f || InnerGenerator->IsFinished();
+		return ReleaseGain <= 0.0f || bHasReachedStop || InnerGenerator->IsFinished();
 	}
 
 } // namespace UE::Subsonic

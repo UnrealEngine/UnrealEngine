@@ -55,7 +55,7 @@ namespace UE::Subsonic
 
 					case FRelayCommand::EType::Stop:
 					{
-						Cmd.Target->Stop();
+						Cmd.Target->Stop(Cmd.ReleaseTime);
 					}
 					break;
 				}

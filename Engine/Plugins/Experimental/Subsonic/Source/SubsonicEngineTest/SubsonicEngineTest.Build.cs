@@ -15,6 +15,7 @@ public class SubsonicEngineTest : ModuleRules
 				"CoreUObject",
 				"CQTest",
 				"Engine",
+				"MetasoundEngine",
 				"SubsonicCore",
 				"SubsonicEngine"
 			}

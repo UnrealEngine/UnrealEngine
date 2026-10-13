@@ -22,9 +22,10 @@ and the on-disk data layout are treated as freely breakable. The plugin carries 
 `CoreRedirects`, custom versions, `PostSerialize` migration, or deprecation shims -- see
 [Development conventions](#development-conventions).
 
-Automated coverage is thin: CQTest classes over the collection model, asset tags, and the editor's
-event view registry (see [Testing](#testing)). The generator-source playback path and the rest of the
-editor have no automated coverage, so changes there are validated by hand.
+Automated coverage is thin: CQTest classes over the collection model, asset tags, GeneratorSource
+action validation, and the editor's event view registry (see [Testing](#testing)). The
+generator-source playback path and the rest of the editor have no automated coverage, so changes
+there are validated by hand.
 
 ## Concepts
 
@@ -271,6 +272,7 @@ live in `SubsonicEditor` under `Private/Tests`, next to the private types they c
 |---|---|---|
 | `Audio.Subsonic.Engine` | `SubsonicEngineTest` | Collection creation and executor dispatch |
 | `Audio.Subsonic.Engine.CollectionAssetTags` | `SubsonicEngineTest` | Event duplication semantics, asset-registry tag round-trip |
+| `Audio.Subsonic.Engine.GeneratorSourceActions` | `SubsonicEngineTest` | The Play Source base parameters' built-in store; the Sound classes Play Source warns on, and its base parameters showing only for a plain wave |
 | `Audio.Subsonic.Editor` | `SubsonicEditor` | Waveform lane peak binning, envelope gain, envelope outline and its gain-to-height mapping, which lane handle a press takes (bars, ramps, level) and how far a drag moves it, and clip rule; event view registry lookup and scoped action edit transactions |
 
 No test needs an audio device, world, or rendering context, so they run in any editor target that
@@ -332,6 +334,7 @@ Detail lives in the header that owns the feature. Paths relative to `Source/`.
 | Validation findings, producers, consumers | `SubsonicCore/Public/SubsonicValidation.h` |
 | Writing an event subscriber | `SubsonicEngine/Public/StandardEventSubscribers/SubsonicEventSubscriberBase.h` |
 | Per-sound parameter surface, MetaSound interface opt-in | `SubsonicEngine/Public/SubsonicGeneratorSourceParameterStore.h` |
+| The GeneratorSource actions: Play Source (a plain wave with the built-in DSP parameters, or a MetaSound with its own), Set Parameters, Stop Source (with an optional release of its own) | `SubsonicEngine/Public/StandardActions/SubsonicAction_GeneratorSource.h` |
 | Generators, DSP chain, block reconciliation, thread ownership | `SubsonicEngine/Private/StandardEventSubscribers/SubsonicGenerator.h` |
 | The modifier pattern and one-modifier action shells | `SubsonicEngine/Private/StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h` |
 | The asset editor: tree, inspector, audition, clipboard, transactions, undo | `SubsonicEditor/Private/SubsonicEventCollectionEditor.h` |

@@ -18,7 +18,6 @@
 #include "StandardEventSubscribers/SubsonicRelay.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicAudioParameterConversion.h"
-#include "SubsonicBuiltInParameters.h"
 #include "SubsonicCoreLog.h"
 #include "SubsonicGenerator.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
@@ -62,22 +61,13 @@ namespace UE::Subsonic
 			// FSourceParameterInfo::ParameterName, so the recovery is a direct lookup.
 			const TMap<FName, FSourceParameterInfo>& ParamInfo = ParameterStore.GetParameterInfo();
 
-			auto IsBuiltInGeneratorParameter = [](FName Name)
-			{
-				return Name == BuiltInParameters::Volume
-					|| Name == BuiltInParameters::PitchShift
-					|| Name == BuiltInParameters::HighpassCutoff
-					|| Name == BuiltInParameters::LowpassCutoff
-					|| Name == BuiltInParameters::FadeOutTime;
-			};
-
 			TArray<FPropertyBagPropertyDesc> BuiltInDescs;
 			for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
 			{
 				const FSourceParameterInfo* Info = ParamInfo.Find(Desc.Name);
 				const FName OriginalName = Info ? Info->ParameterName : Desc.Name;
 
-				if (IsBuiltInGeneratorParameter(OriginalName))
+				if (FSubsonicGenerator::IsBuiltInParameter(OriginalName))
 				{
 					if (!Generator.HasGraphInput<float>(OriginalName))
 					{
@@ -238,7 +228,7 @@ namespace UE::Subsonic
 			}
 		}
 
-		void StopSoundOnInstance(FInstanceSources& Instances, FSubsonicRelay& Relay)
+		void StopSoundOnInstance(FInstanceSources& Instances, FSubsonicRelay& Relay, TOptional<float> ReleaseTime)
 		{
 			if (Instances.ActiveSource != nullptr)
 			{
@@ -250,7 +240,8 @@ namespace UE::Subsonic
 				Relay.EnqueueCommand(FRelayCommand
 				{
 					.Type = FRelayCommand::EType::Stop,
-					.Target = Instances.Generator
+					.Target = Instances.Generator,
+					.ReleaseTime = ReleaseTime
 				});
 
 				Instances.Generator.Reset();
@@ -411,19 +402,19 @@ namespace UE::Subsonic
 		SubscriberPrivate::PlaySoundOnInstance(*this, Sound, Instances, *Relay, Params, bReleaseExisting);
 	}
 
-	void USubsonicGeneratorSourceSubscriber::StopSound(FName Name)
+	void USubsonicGeneratorSourceSubscriber::StopSound(FName Name, TOptional<float> ReleaseTime)
 	{
 		if (FInstanceSources* Instances = SourcesDataStore.Find(Name))
 		{
-			SubscriberPrivate::StopSoundOnInstance(*Instances, *Relay);
+			SubscriberPrivate::StopSoundOnInstance(*Instances, *Relay, ReleaseTime);
 		}
 	}
 
-	void USubsonicGeneratorSourceSubscriber::StopSound(const FExecutorScopeKey& InKey, FName Name)
+	void USubsonicGeneratorSourceSubscriber::StopSound(const FExecutorScopeKey& InKey, FName Name, TOptional<float> ReleaseTime)
 	{
 		if (FInstanceSources* Instances = SourcesDataStore.Find(InKey, Name))
 		{
-			SubscriberPrivate::StopSoundOnInstance(*Instances, *Relay);
+			SubscriberPrivate::StopSoundOnInstance(*Instances, *Relay, ReleaseTime);
 		}
 	}
 

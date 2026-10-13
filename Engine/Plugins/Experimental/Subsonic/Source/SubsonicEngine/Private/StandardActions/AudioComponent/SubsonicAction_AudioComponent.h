@@ -49,7 +49,7 @@ namespace UE::Subsonic
 		TArray<TInstancedStruct<FSubsonicEventAction_AudioComponentModifierBase>> Modifiers;
 	};
 
-	USTRUCT(MinimalAPI, DisplayName = "Play Sound")
+	USTRUCT(MinimalAPI, DisplayName = "Play AudioComponent (Legacy)")
 	struct FSubsonicEventAction_AudioComponentPlay : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
@@ -85,11 +85,11 @@ namespace UE::Subsonic
 		bool bResetParameters = false;
 
 		// Sound to play and the parameter set applied on start.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (HiddenSourceParameters = "FadeOutTime"))
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (HiddenSourceParameters = "ReleaseTime"))
 		FGeneratorSourceContext Context;
 	};
 
-	USTRUCT(MinimalAPI, DisplayName = "Stop Sound")
+	USTRUCT(MinimalAPI, DisplayName = "Stop AudioComponent (Legacy)")
 	struct FSubsonicEventAction_AudioComponentStop : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()

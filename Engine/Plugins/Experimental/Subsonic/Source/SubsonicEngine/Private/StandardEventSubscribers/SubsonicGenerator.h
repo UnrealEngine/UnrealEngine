@@ -5,6 +5,7 @@
 #include "DSP/Filter.h"
 #include "DSP/RuntimeResampler.h"
 #include "MetasoundGenerator.h"
+#include "Misc/Optional.h"
 #include "Sound/SoundGenerator.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
 
@@ -22,7 +23,7 @@ namespace UE::Subsonic
 	 * returned by UMetaSoundSource, and applying the built-in DSP chain on top of whatever the
 	 * inner generator produces:
 	 *
-	 *     Inner -> [Resample] -> [Highpass] -> [Lowpass] -> Volume * FadeGain -> Output
+	 *     Inner -> [Resample] -> [Highpass] -> [Lowpass] -> Volume * AttackGain * DecayGain * ReleaseGain -> Output
 	 *
 	 * THREADING. Audio state belongs to the audio render thread: Play, Stop and ApplyParameters are
 	 * reached only through FSubsonicRelay, which batches a game tick's commands into a single hop
@@ -36,7 +37,18 @@ namespace UE::Subsonic
 	 * interpreted as Decibels (dB), not linear gain. PitchShift sets a resampler ratio and latches
 	 * bPitchShiftActive, which is never cleared -- returning to zero leaves the resampling path
 	 * engaged at a 1.0 ratio. LowpassCutoff disables at or above Nyquist rather than clamping.
-	 * FadeOutTime is ignored while a fade is already running, so a late write cannot retime it.
+	 * StartTime and StopTime bound the part of a wave that plays: the first block seeks to StartTime,
+	 * and playback ends at StopTime (0 plays to the end), cut on the output sample. The window and the
+	 * decay read the wave's position as heard: the wave player's position less the frames decoded but
+	 * not yet output, which wait in the resampler's input while a pitch shift runs. AttackTime fades
+	 * in from the onset and DecayTime fades out up to the window's end, whether or not the source is
+	 * stopped.
+	 * On the wave path the window and both fades are measured along the wave, so a pitch shift speeds
+	 * or slows them with the playback; ReleaseTime runs on the clock.
+	 * StartTime and AttackTime are ignored once the first graph-ready block renders, so a live write
+	 * cannot seek or restart the ramp under a playing sound. A MetaSound has no timeline to seek and
+	 * no end known ahead, so the MetaSound path has no window and no decay. ReleaseTime is ignored
+	 * while a release is already running, so a late write cannot retime it.
 	 *
 	 * Graph readiness. A MetaSound graph may not exist when parameters arrive, so ApplyParameters
 	 * stores a whole-store copy in DeferredParams and OnGenerateAudio drains it once the graph goes
@@ -51,8 +63,9 @@ namespace UE::Subsonic
 	 * pitch shift is active a second, independent carry-over buffer stacks on top for the
 	 * resampler, and the callback legitimately returns fewer samples than requested.
 	 *
-	 * Completion. Stop begins a fade when FadeOutTime is set and returns immediately if one is
-	 * already running; otherwise it stops at once. When the fade finishes or the inner generator
+	 * Completion. Stop begins a release over the stop's own release time when it carries one, else
+	 * over ReleaseTime, and returns immediately if a release is already running; with no release time
+	 * it stops at once. When the release finishes, playback reaches StopTime or the inner generator
 	 * ends, OnGenerateAudio stops the source and NULLS the Source weak pointer -- that null is the
 	 * handshake telling the game thread the generator is done and the source can be reaped.
 	 */
@@ -73,11 +86,14 @@ namespace UE::Subsonic
 		virtual bool IsFinished() const override;
 		//~ End ISoundGenerator
 
-		// Audio render thread: apply named parameters from the store to the built-in DSP
-		// handlers (Volume, PitchShift, HighpassCutoff, LowpassCutoff, FadeOutTime). Names
-		// the graph already exposes are filtered out upstream by FInstanceSources::ApplyParameters,
-		// so this method only ever sees DSP entries.
+		// Audio render thread: apply named parameters from the store to the built-in DSP handlers (Volume,
+		// PitchShift, HighpassCutoff, LowpassCutoff, StartTime, StopTime, AttackTime, DecayTime, ReleaseTime).
+		// Names the graph already exposes are filtered out upstream by
+		// FInstanceSources::ApplyParameters, so this method only ever sees DSP entries.
 		void ApplyParameters(const FGeneratorSourceParameterStore& Store);
+
+		// Whether ApplyParameters has a DSP handler for Name, which is one of BuiltInParameters.
+		static bool IsBuiltInParameter(FName Name);
 
 		// Game thread: returns true when the inner MetaSound graph exposes an input vertex named
 		// Name, which is a vertex name and so carries the unsanitized form a bag key would have
@@ -104,9 +120,9 @@ namespace UE::Subsonic
 		// Game thread: associates the GeneratorSource this generator plays and stops.
 		void SetSource(TWeakPtr<Audio::IAudioMixerGeneratorSource> InSource);
 
-		// Render thread, via the relay.
+		// Render thread, via the relay. A set ReleaseTimeOverride replaces ReleaseTime for this stop.
 		void Play();
-		void Stop();
+		void Stop(TOptional<float> ReleaseTimeOverride = { });
 
 		// Game thread: returns the source weak ptr. An invalid (expired or never-set) weak ptr
 		// means the generator is done and the subscriber can safely destroy the source.
@@ -121,7 +137,20 @@ namespace UE::Subsonic
 		void SetPitchShift(float Semitones);
 		void SetHighpassCutoff(float FreqHz);
 		void SetLowpassCutoff(float FreqHz);
-		void SetFadeOutTime(float Seconds);
+		void SetStartTime(float Seconds);
+		void SetStopTime(float Seconds);
+		void SetAttackTime(float Seconds);
+		void SetDecayTime(float Seconds);
+		void SetReleaseTime(float Seconds);
+
+		// Render thread: the decay's gain with RemainingSeconds of the window left; 1 without a decay or a wave.
+		float GetDecayGain(float RemainingSeconds) const;
+
+		// Render thread: the wave's position as heard, in source seconds. Wave path only.
+		float GetOutputPlaybackSeconds() const;
+
+		// Render thread: source seconds left before the wave's window ends, as heard; unbounded off the wave path.
+		float GetRemainingWindowSeconds() const;
 
 		// Initializes DSP state (filters, resampler) after InnerGenerator is set.
 		void InitDSP();
@@ -131,6 +160,10 @@ namespace UE::Subsonic
 		int32 GenerateFromInner(float* Dest, int32 NumSamples);
 
 		ISoundGeneratorPtr InnerGenerator;
+
+		// InnerGenerator again on the wave path, kept typed so the decay can ask how much of the wave is left.
+		// Null on the MetaSound path.
+		TSharedPtr<FWaveGenerator> WaveGenerator;
 
 		// Samples fetched from InnerGenerator beyond what a call consumed, drained first on the
 		// next fetch. Always smaller than one inner block. Render thread only.
@@ -165,16 +198,34 @@ namespace UE::Subsonic
 		Audio::FBiquadFilter HighpassFilter;
 		Audio::FBiquadFilter LowpassFilter;
 
-		// Pitch shifting via resampling.
+		// Pitch shifting via resampling. PitchRatio is source frames per output frame. Render thread only.
 		TUniquePtr<Audio::FRuntimeResampler> Resampler;
 		TArray<float> ResampleInputBuffer;
+		float PitchRatio = 1.0f;
 		bool bPitchShiftActive = false;
 
-		// Fade-out envelope state. Render thread only.
-		// FadeGainDelta > 0 means a fade is in progress; FadeGain <= 0 means it has completed.
-		float FadeOutTimeSec = 0.0f;
-		float FadeGain = 1.0f;
-		float FadeGainDelta = 0.0f;
+		// Release envelope state. Render thread only.
+		// ReleaseGainDelta > 0 means a release is in progress; ReleaseGain <= 0 means it has completed.
+		float ReleaseTimeSec = 0.0f;
+		float ReleaseGain = 1.0f;
+		float ReleaseGainDelta = 0.0f;
+
+		// Attack envelope state, kept apart from the release's so completion reads ReleaseGain alone.
+		// AttackGain rises by AttackGainDelta per frame until it reaches 1. Render thread only.
+		float AttackGain = 1.0f;
+		float AttackGainDelta = 0.0f;
+
+		// Length of the fade over the end of the window; 0 plays the tail at full level. Render thread only.
+		float DecayTimeSec = 0.0f;
+
+		// The part of the wave that plays, in source seconds; a StopTimeSec of 0 plays to the end. Set once
+		// playback passes StopTimeSec, which finishes the generator. Render thread only.
+		float StartTimeSec = 0.0f;
+		float StopTimeSec = 0.0f;
+		bool bHasReachedStop = false;
+
+		// Set by the first graph-ready block, after which StartTime and AttackTime are ignored. Render thread only.
+		bool bHasOnsetStarted = false;
 
 		// Non-owning pointer to the associated GeneratorSource. Set on the game thread
 		//  at creation, nulled on the render thread when the generator is done.

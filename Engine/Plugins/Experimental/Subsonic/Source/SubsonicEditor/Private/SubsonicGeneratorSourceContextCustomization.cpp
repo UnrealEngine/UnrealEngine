@@ -13,6 +13,8 @@
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
 #include "SubsonicSourceParameterRows.h"
+#include "UObject/Class.h"
+#include "UObject/Object.h"
 #include "Widgets/SNullWidget.h"
 
 #define LOCTEXT_NAMESPACE "GeneratorSourceContextCustomization"
@@ -20,6 +22,13 @@
 
 namespace UE::Subsonic::Editor
 {
+	namespace GeneratorSourceContextCustomizationPrivate
+	{
+		// Metadata on the owning property naming the one Sound class (a path) the store applies to, for an owner
+		// that plays any other Sound with parameters of its own. The store shows only while the Sound is of it.
+		const FName SourceParametersSoundClassName = "SourceParametersSoundClass";
+	} // namespace GeneratorSourceContextCustomizationPrivate
+
 	TSharedRef<IPropertyTypeCustomization> FGeneratorSourceContextCustomization::MakeInstance()
 	{
 		return MakeShareable(new FGeneratorSourceContextCustomization());
@@ -54,7 +63,7 @@ namespace UE::Subsonic::Editor
 			ChildBuilder.AddProperty(SoundHandle.ToSharedRef());
 		}
 
-		if (!SourceParametersHandle.IsValid())
+		if (!SourceParametersHandle.IsValid() || !AreSourceParametersShown())
 		{
 			return;
 		}
@@ -123,6 +132,19 @@ namespace UE::Subsonic::Editor
 		return !SourceParameterRows::FilterHiddenParameters(StructPropertyHandle, Context->GetAvailableParameters()).IsEmpty();
 	}
 
+	bool FGeneratorSourceContextCustomization::AreSourceParametersShown() const
+	{
+		const FString& SoundClassPath = StructPropertyHandle->GetMetaData(GeneratorSourceContextCustomizationPrivate::SourceParametersSoundClassName);
+		if (SoundClassPath.IsEmpty())
+		{
+			return true;
+		}
+
+		const UClass* SoundClass = UClass::TryFindTypeSlow<UClass>(SoundClassPath);
+		UObject* Sound = nullptr;
+		return SoundClass && SoundHandle.IsValid() && SoundHandle->GetValue(Sound) == FPropertyAccess::Success && Sound && Sound->IsA(SoundClass);
+	}
+
 	bool FGeneratorSourceContextCustomization::HasValidContextHandle() const
 	{
 		return StructPropertyHandle.IsValid() && StructPropertyHandle->IsValidHandle();
@@ -149,7 +171,10 @@ namespace UE::Subsonic::Editor
 		}
 
 		StructPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
-		if (bRebuilt && PropertyUtilitiesWeak.IsValid())
+
+		// With SourceParametersSoundClass, the new Sound may also show or hide the store.
+		const bool bMayToggleStore = !StructPropertyHandle->GetMetaData(GeneratorSourceContextCustomizationPrivate::SourceParametersSoundClassName).IsEmpty();
+		if ((bRebuilt || bMayToggleStore) && PropertyUtilitiesWeak.IsValid())
 		{
 			PropertyUtilitiesWeak.Pin()->RequestForceRefresh();
 		}

@@ -3,6 +3,7 @@
 
 #include "IAudioMixerGeneratorSource.h"
 #include "IAudioParameterTransmitter.h"
+#include "Misc/Optional.h"
 #include "StandardEventSubscribers/SubsonicEventSubscriberBase.h"
 #include "StandardEventSubscribers/SubsonicRelay.h"
 #include "SubsonicExecutor.h"
@@ -104,8 +105,9 @@ namespace UE::Subsonic
 		// those globally scoped that outlive the executor that created them.
 		UE_API void StopAllSounds();
 
-		void StopSound(FName Name);
-		void StopSound(const FExecutorScopeKey& InKey, FName Name);
+		// A set ReleaseTime replaces the release the source was played with, for this stop only.
+		void StopSound(FName Name, TOptional<float> ReleaseTime = { });
+		void StopSound(const FExecutorScopeKey& InKey, FName Name, TOptional<float> ReleaseTime = { });
 
 		// FTickableGameObject interface
 		virtual void Tick(float DeltaTime) override;

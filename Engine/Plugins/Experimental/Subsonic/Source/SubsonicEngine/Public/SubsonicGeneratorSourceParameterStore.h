@@ -104,7 +104,7 @@ namespace UE::Subsonic
 	 * Confusing the two is the most common mistake in this area.
 	 *
 	 * Holds an opt-in subset of the always-available "Default" built-in DSP parameters (Volume,
-	 * PitchShift, HighpassCutoff, LowpassCutoff, FadeOutTime), whichever audio parameters a
+	 * PitchShift, HighpassCutoff, LowpassCutoff, ReleaseTime), whichever audio parameters a
 	 * referenced sound exposes, and free-form parameters added by name and type. Two parallel
 	 * members keyed by the same sanitized bag name: the bag holds values, ParameterInfo holds
 	 * metadata.
