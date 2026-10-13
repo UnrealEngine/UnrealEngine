@@ -26,7 +26,7 @@ FString FDiagnosticInfo::ToString() const
 
 		default:
 			SeverityTxt = TEXT("unknown");
-			ULANG_UNREACHABLE();
+			checkNoEntry();
 	};
 	PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 
