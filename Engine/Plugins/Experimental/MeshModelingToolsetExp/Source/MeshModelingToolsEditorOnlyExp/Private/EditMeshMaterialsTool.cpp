@@ -202,7 +202,8 @@ void UEditMeshMaterialsTool::OnTick(float DeltaTime)
 {
 	UMeshSelectionTool::OnTick(DeltaTime);
 
-	if (bHavePendingSubAction)
+	// Defer pending actions while a brush stroke is in progress (matches UMeshSelectionTool::OnTick)
+	if (bHavePendingSubAction && ActiveSelectionChange == nullptr)
 	{
 		ApplyMaterialAction(PendingSubAction);
 		bHavePendingSubAction = false;
@@ -267,26 +268,28 @@ void UEditMeshMaterialsTool::RegisterActions(FInteractiveToolActionSet& ActionSe
 	);
 #endif
 
+	// Route these through RequestAction rather than applying them immediately: the actions modify the selection,
+	// which is not safe while a brush stroke has a selection change in progress (see UMeshSelectionTool::OnTick)
 	ActionSet.RegisterAction(this, (int32)EMeshSelectionToolActions::ShrinkSelection,
 		TEXT("ShrinkSelection"),
 		LOCTEXT("ShrinkSelection", "Shrink Selection"),
 		LOCTEXT("ShrinkSelectionTooltip", "Shrink selection"),
 		EModifierKey::Shift, EKeys::Comma,
-		[this]() { GrowShrinkSelection(false); });
+		[this]() { RequestAction(EMeshSelectionToolActions::ShrinkSelection); });
 
 	ActionSet.RegisterAction(this, (int32)EMeshSelectionToolActions::GrowSelection,
 		TEXT("GrowSelection"),
 		LOCTEXT("GrowSelection", "Grow Selection"),
 		LOCTEXT("GrowSelectionTooltip", "Grow selection"),
 		EModifierKey::Shift, EKeys::Period,
-		[this]() { GrowShrinkSelection(true); });
+		[this]() { RequestAction(EMeshSelectionToolActions::GrowSelection); });
 
 	ActionSet.RegisterAction(this, (int32)EMeshSelectionToolActions::OptimizeSelection,
 		TEXT("OptimizeSelection"),
 		LOCTEXT("OptimizeSelection", "Optimize Selection"),
 		LOCTEXT("OptimizeSelectionTooltip", "Optimize selection"),
 		EModifierKey::None, EKeys::O,
-		[this]() { OptimizeSelection(); });
+		[this]() { RequestAction(EMeshSelectionToolActions::OptimizeSelection); });
 }
 
 
