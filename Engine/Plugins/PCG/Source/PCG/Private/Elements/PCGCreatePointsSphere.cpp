@@ -195,7 +195,7 @@ namespace PCGCreatePointsSphere
 		// Call the recursive algorithm on the original triangles
 		if (SubdivisionCount > 0)
 		{
-			for (int I = 2; I < std::size(InitialTriangles); I += 3)
+			for (int I = 2; I < UE_ARRAY_COUNT(InitialTriangles); I += 3)
 			{
 				SubdivideTriangleRecursive(InitialPointLocations[InitialTriangles[I - 2]], InitialPointLocations[InitialTriangles[I - 1]], InitialPointLocations[InitialTriangles[I]], SubdivisionCount, SubdivideTriangleRecursive);
 			}

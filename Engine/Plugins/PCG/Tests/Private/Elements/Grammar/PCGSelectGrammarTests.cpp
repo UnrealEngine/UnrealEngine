@@ -105,7 +105,7 @@ TEST_CASE_METHOD(FPCGSelectGrammarBaseTest, "PCG::SelectGrammar", "[PCG][SelectG
 			TransformsRange[i].SetScale3D(FVector::OneVector * (i + 1));
 			DensityRange[i] = i;
 			MetadataEntryRange[i] = InputData->MutableMetadata()->AddEntry();
-			KeyAttribute->SetValue(MetadataEntryRange[i], Keys[i % std::size(Keys)]);
+			KeyAttribute->SetValue(MetadataEntryRange[i], Keys[i % UE_ARRAY_COUNT(Keys)]);
 		}
 
 		EmplaceData(InputData, PCGPinConstants::DefaultInputLabel, /*bResetData=*/true);

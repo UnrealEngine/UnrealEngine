@@ -350,7 +350,7 @@ bool FPCGSelectGrammarElement::ExecuteInternal(FPCGContext* InContext) const
 					{
 						// Convert enum index to static function array index
 						const uint16 CompIndex = EnumIndex - PCGSelectGrammar::Constants::BinaryEnumIndex;
-						check(CompIndex < std::size(PCGSelectGrammar::BinaryCompare<double>))
+						check(CompIndex < UE_ARRAY_COUNT(PCGSelectGrammar::BinaryCompare<double>))
 						if (PCGSelectGrammar::BinaryCompare<double>[CompIndex](CompareValues[i], Criterion.FirstValue))
 						{
 							bFoundGrammar = true;
@@ -361,7 +361,7 @@ bool FPCGSelectGrammarElement::ExecuteInternal(FPCGContext* InContext) const
 					else // Ternary comparison
 					{
 						const uint16 CompIndex = EnumIndex - PCGSelectGrammar::Constants::TernaryEnumIndex;
-						check(CompIndex < std::size(PCGSelectGrammar::TernaryCompare<double>))
+						check(CompIndex < UE_ARRAY_COUNT(PCGSelectGrammar::TernaryCompare<double>))
 						if (PCGSelectGrammar::TernaryCompare<double>[CompIndex](CompareValues[i], Criterion.FirstValue, Criterion.SecondValue))
 						{
 							bFoundGrammar = true;
