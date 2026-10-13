@@ -6,6 +6,7 @@
 #include "UAF/UAFStack.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <type_traits>
 
 namespace UE::UAF
 {
@@ -73,6 +74,23 @@ TEST_CASE("TUAFStack.GetTypeID", "[UAF][UAFAnimNode][unit][MustPass]")
 
 	// Two stacks of different types must have distinct type IDs
 	CHECK_NOT_EQUAL(IntStack.GetTypeID(), StructStack.GetTypeID());
+}
+
+TEST_CASE("TUAFStack.IsNotCopyableOrMovable", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	// A stack owns its entries through raw pointers, so a copied or moved stack would free them twice.
+	STATIC_REQUIRE(!std::is_copy_constructible_v<TUAFStack<int32>>);
+	STATIC_REQUIRE(!std::is_copy_assignable_v<TUAFStack<int32>>);
+	STATIC_REQUIRE(!std::is_move_constructible_v<TUAFStack<int32>>);
+	STATIC_REQUIRE(!std::is_move_assignable_v<TUAFStack<int32>>);
+
+	// Copying or moving into the base type would slice a typed stack.
+	STATIC_REQUIRE(!std::is_copy_constructible_v<FUAFStack>);
+	STATIC_REQUIRE(!std::is_copy_assignable_v<FUAFStack>);
+	STATIC_REQUIRE(!std::is_move_constructible_v<FUAFStack>);
+	STATIC_REQUIRE(!std::is_move_assignable_v<FUAFStack>);
 }
 
 // ---------------------------------------------------------------------------
