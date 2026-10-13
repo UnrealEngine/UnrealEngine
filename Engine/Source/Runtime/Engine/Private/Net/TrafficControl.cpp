@@ -1498,6 +1498,8 @@ namespace UE::Net
 
 	FTimespan FCongestionController::CalculateProbeTimeout() const
 	{
+		// False positive: the clamp keeps the shift inside 32 bits before it widens to double.
+		CA_SUPPRESS(6297)
 		return CalculateBaseProbeTimeout() * (1u << FMath::Clamp<uint32>(PTOCount, 0u, 31u));
 	}
 
