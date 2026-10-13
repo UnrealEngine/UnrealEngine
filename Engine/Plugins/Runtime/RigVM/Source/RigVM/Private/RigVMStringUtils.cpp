@@ -3,6 +3,7 @@
 #include "RigVMStringUtils.h"
 
 #include "Internationalization/BreakIterator.h"
+#include "Misc/Parse.h"
 #include "String/Split.h"
 
 FString RigVMStringUtils::JoinStrings(const FString& InStringA, const FString& InStringB, const TCHAR* InSeparator, const TCHAR* InPrefix, const TCHAR* InSuffix)
@@ -327,6 +328,15 @@ FString RigVMStringUtils::UnquoteDefaultValue(const FString& InDefaultValue)
 {
 	if (InDefaultValue.Len() >= 2 && InDefaultValue.StartsWith(TEXT("\"")) && InDefaultValue.EndsWith(TEXT("\"")))
 	{
+		// Decode with the parser ImportText uses, so an escaped backslash followed by n, r or t stays a backslash
+		FString DecodedValue;
+		int32 NumCharsRead = 0;
+		const bool bDecodedWholeValue = FParse::QuotedString(*InDefaultValue, DecodedValue, &NumCharsRead) && NumCharsRead == InDefaultValue.Len();
+		if (bDecodedWholeValue)
+		{
+			return DecodedValue;
+		}
+
 		// strip exactly one pair, otherwise an escaped quote closing the content gets eaten along with it
 		return InDefaultValue.Mid(1, InDefaultValue.Len() - 2).ReplaceEscapedCharWithChar();
 	}
