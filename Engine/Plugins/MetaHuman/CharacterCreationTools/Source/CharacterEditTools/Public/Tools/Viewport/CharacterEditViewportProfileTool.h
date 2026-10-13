@@ -1,0 +1,138 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/ArrayView.h"
+#include "Tools/CharacterEditToolBase.h"
+#include "Tools/Viewport/CharacterViewportProfileConfig.h"
+#include "UObject/ObjectPtr.h"
+#include "ViewportProfiles/CharacterEditViewportProfileState.h"
+
+#include "CharacterEditViewportProfileTool.generated.h"
+
+#define UE_API CHARACTEREDITTOOLS_API
+
+class ICharacterViewportProfileController;
+
+USTRUCT(BlueprintType)
+struct FCharacterEditViewportProfileToolInitParams
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CharacterEdit|Viewport Profile")
+	TObjectPtr<UCharacterViewportProfileConfig> Config = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CharacterEdit|Viewport Profile")
+	FCharacterEditViewportProfileState InitialState;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CharacterEdit|Viewport Profile")
+	FName ToolName = TEXT("ViewportProfile");
+};
+
+/** Viewport selection and temporary preview settings. Only State is saved on the character. */
+UCLASS(BlueprintType, Transient, MinimalAPI)
+class UCharacterEditViewportProfileTool : public UCharacterEditToolBase
+{
+	GENERATED_BODY()
+
+public:
+	using FInitParams = FCharacterEditViewportProfileToolInitParams;
+
+	/** Initialize once. Missing saved profiles use the config default. */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Profile")
+	UE_API bool Initialize(const FCharacterEditViewportProfileToolInitParams& InParams);
+
+	/** Null restores and detaches. Detach or shut down before destroying the controller. */
+	UE_API void SetViewportController(ICharacterViewportProfileController* InController);
+
+	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Viewport Profile")
+	UE_API bool HasViewportController() const;
+
+	/** Select with undo support. Reject unknown keys; leave the config unchanged. */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Profile")
+	UE_API bool SetActiveProfile(FName InProfileName);
+
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Profile")
+	UE_API bool ResetToDefaultProfile();
+
+	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Viewport Profile")
+	UE_API FName GetActiveProfileName() const;
+
+	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Viewport Profile")
+	UE_API FText GetActiveDisplayName() const;
+
+	/** Profiles in config order. The config owns the returned data. */
+	UE_API TConstArrayView<FCharacterEditViewportProfile> GetProfiles() const;
+
+	UE_API const FCharacterEditViewportProfile* GetActiveProfile() const;
+
+	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Viewport Profile")
+	UE_API UCharacterViewportProfileConfig* GetConfig() const;
+
+	/** Shared texture streaming boost, clamped to 1-5. */
+	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Viewport Profile")
+	UE_API int32 GetTextureStreamingBoost() const;
+
+	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Viewport Profile")
+	UE_API const FCharacterEditViewportProfileState& GetState() const;
+
+	/** Restore selection without undo or commit. Missing profiles use the default. */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Profile")
+	UE_API void SetState(const FCharacterEditViewportProfileState& InState);
+
+	/** Has the viewport changed from the selected profile's defaults? */
+	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Viewport Profile")
+	UE_API bool HasViewportProfileChanges() const;
+
+	UFUNCTION(BlueprintPure, Category = "CharacterEdit|Viewport Profile")
+	UE_API const FPostProcessSettings& GetPostProcessSettings() const;
+
+	/** Edit preview post processing; do not change the config or save character state. */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Profile")
+	UE_API void SetPostProcessSettings(const FPostProcessSettings& InSettings);
+
+	/** Restore the current profile's defaults without changing selection. */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Profile")
+	UE_API void RefreshViewport();
+
+	/** Restore and detach the viewport. This tool cannot be restarted. */
+	UFUNCTION(BlueprintCallable, Category = "CharacterEdit|Viewport Profile")
+	UE_API virtual void Shutdown() override;
+
+#if WITH_EDITOR
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditUndo() override;
+#endif
+
+protected:
+	UE_API virtual void ReconcileAfterUndo() override;
+
+private:
+	FName ResolveProfileName(FName InProfileName) const;
+	void ApplyToViewport();
+	void ApplyPostProcessSettings();
+	void RestoreAuthoredPostProcessSettings();
+
+	/** Preview edits; not saved on the character. */
+	UPROPERTY(EditAnywhere, Transient, Category = "Post Process")
+	FPostProcessSettings PostProcessSettings;
+
+	UPROPERTY(Transient, NonTransactional)
+	FName AppliedProfileName;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "State", meta = (AllowPrivateAccess = "true"))
+	FCharacterEditViewportProfileState State;
+
+	UPROPERTY(Transient, NonTransactional)
+	TObjectPtr<UCharacterViewportProfileConfig> Config;
+
+	UPROPERTY(Transient, NonTransactional)
+	bool bInitialized = false;
+
+	UPROPERTY(Transient, NonTransactional)
+	bool bShutDown = false;
+
+	ICharacterViewportProfileController* ViewportController = nullptr;
+};
+
+#undef UE_API
