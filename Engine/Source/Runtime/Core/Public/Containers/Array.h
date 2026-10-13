@@ -3344,6 +3344,44 @@ public:
 	}
 
 	/**
+	 * Reserves memory such that the array can contain at least Number elements, adding slack according to the
+	 * allocator's growth policy, as Add does.
+	 *
+	 * @param Number The number of elements that the array should be able to contain after allocation.
+	 * @see Reserve, Shrink
+	 */
+	void ReserveWithSlack(SizeType Number)
+	{
+		checkSlow(Number >= 0);
+		if (Number < 0)
+		{
+			// Cast to USizeType first to prevent sign extension on negative sizes, producing unusually large values.
+			UE::Core::Private::OnInvalidArrayNum((unsigned long long)(USizeType)Number);
+		}
+		else if (Number > ArrayMax)
+		{
+			SizeType NewMax;
+			if constexpr (TAllocatorTraits<AllocatorType>::SupportsElementAlignment)
+			{
+				NewMax = AllocatorInstance.CalculateSlackGrow(Number, ArrayMax, sizeof(ElementType), alignof(ElementType));
+			}
+			else
+			{
+				NewMax = AllocatorInstance.CalculateSlackGrow(Number, ArrayMax, sizeof(ElementType));
+			}
+
+			UE::Core::Private::ReallocTo<UE::Core::Private::GetAllocatorFlags<AllocatorType>()>(
+				sizeof(ElementType),
+				alignof(ElementType),
+				NewMax,
+				AllocatorInstance,
+				ArrayNum,
+				ArrayMax
+			);
+		}
+	}
+
+	/**
 	 * Sets the size of the array, filling it with the given element.
 	 *
 	 * @param Element The element to fill array with.
