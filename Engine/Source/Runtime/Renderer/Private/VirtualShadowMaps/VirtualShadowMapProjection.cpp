@@ -572,7 +572,7 @@ FVSMProjectionDataUniformBuffer FVSMProjectionDataUniformBuffer::Create(FRDGBuil
 	Result.MaxNumVSMs = uint32(MaxNumVSMs);
 	Result.Buffer = GraphBuilder.CreateBuffer(UBODesc, TEXT("VSM.ProjectionDataUBO"));
 	Result.UniformBufferStruct = GraphBuilder.AllocParameters<FVSMProjectionDataUB>();
-	Result.UniformBufferStruct->Data = GraphBuilder.CreateSRV(Result.Buffer, PF_R32G32B32A32_UINT);
+	Result.UniformBufferStruct->Data = GraphBuilder.CreateSRV(Result.Buffer);
 	return Result;
 }
 

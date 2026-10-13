@@ -723,7 +723,7 @@ const TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> FInstanceCullingConte
 	InstanceCullingGlobalUniforms->PageInfoBuffer = GraphBuilder.CreateSRV(DummyBuffer);
 	InstanceCullingGlobalUniforms->DrawCommandDescs = GraphBuilder.CreateSRV(DummyDrawCmdDescBuffer);
 	InstanceCullingGlobalUniforms->BufferCapacity = 0;
-	InstanceCullingGlobalUniforms->BatchedPrimitiveData = GUniformBlockDummyBuffer->GetSRV(GraphBuilder, PF_A32B32G32R32F);
+	InstanceCullingGlobalUniforms->BatchedPrimitiveData = GUniformBlockDummyBuffer->GetSRV(GraphBuilder);
 	InstanceCullingGlobalUniforms->BatchedInstanceData = InstanceCullingGlobalUniforms->BatchedPrimitiveData;
 
 	return GraphBuilder.CreateUniformBuffer(InstanceCullingGlobalUniforms);
@@ -1105,8 +1105,9 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 	UniformParameters->InstanceIdsBuffer = GraphBuilder.CreateSRV(InstanceIdsBuffer);
 	UniformParameters->PageInfoBuffer = GraphBuilder.CreateSRV(InstanceIdsBuffer);
 	UniformParameters->BufferCapacity = InstanceIdsBuffer->Desc.NumElements;
-	UniformParameters->BatchedInstanceData = GraphBuilder.CreateSRV(BatchedInstanceDataBuffer, PF_A32B32G32R32F);
-	UniformParameters->BatchedPrimitiveData = GraphBuilder.CreateSRV(BatchedPrimitiveDataBuffer, PF_A32B32G32R32F);
+	// Without the UBO path the batched buffers are typed placeholders, which cannot back the structured uniform block fallback.
+	UniformParameters->BatchedInstanceData = bUsesUniformBufferView ? GraphBuilder.CreateSRV(BatchedInstanceDataBuffer) : GUniformBlockDummyBuffer->GetSRV(GraphBuilder);
+	UniformParameters->BatchedPrimitiveData = bUsesUniformBufferView ? GraphBuilder.CreateSRV(BatchedPrimitiveDataBuffer) : UniformParameters->BatchedInstanceData;
 	UniformParameters->DrawCommandDescs = DrawCommandDescsSRV;
 
 	InstanceCullingDrawParams->InstanceCulling = GraphBuilder.CreateUniformBuffer(UniformParameters);
@@ -1508,8 +1509,9 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	UniformParameters->InstanceIdsBuffer = GraphBuilder.CreateSRV(InstanceIdsBuffer);
 	UniformParameters->PageInfoBuffer = GraphBuilder.CreateSRV(InstanceIdsBuffer);
 	UniformParameters->BufferCapacity = 0U; // TODO: this is not used at the moment, but is intended for range checks so would have been good.
-	UniformParameters->BatchedInstanceData = GraphBuilder.CreateSRV(BatchedInstanceDataBuffer, PF_A32B32G32R32F);
-	UniformParameters->BatchedPrimitiveData = GraphBuilder.CreateSRV(BatchedPrimitiveDataBuffer, PF_A32B32G32R32F);
+	// Without the UBO path the batched buffers are typed placeholders, which cannot back the structured uniform block fallback.
+	UniformParameters->BatchedInstanceData = bUsesUniformBufferView ? GraphBuilder.CreateSRV(BatchedInstanceDataBuffer) : GUniformBlockDummyBuffer->GetSRV(GraphBuilder);
+	UniformParameters->BatchedPrimitiveData = bUsesUniformBufferView ? GraphBuilder.CreateSRV(BatchedPrimitiveDataBuffer) : UniformParameters->BatchedInstanceData;
 	UniformParameters->DrawCommandDescs = DrawCommandDescsSRV;
 
 	DeferredContext->UniformBuffer = GraphBuilder.CreateUniformBuffer(UniformParameters);

@@ -1861,11 +1861,12 @@ private:
 
 /** Adds an RDG-tracked uniform buffer view binding backed by a UBO on platforms that support it.
  *  On UBO platforms, generates a standalone cbuffer with ElementType[NumElements] and binds min(view size, PLATFORM_MAX_UNIFORM_BUFFER_RANGE).
- *  On non-UBO platforms, falls back to a regular Buffer<ElementType> SRV member with the same global name (bindless when enabled).
+ *  On non-UBO platforms, falls back to a regular StructuredBuffer<ElementType> SRV member with the same global name (bindless when enabled).
  *  Only the UBO form honors per-draw offsets set with SetUniformBlockOffset.
  *
- *  The buffer must be created with EBufferUsageFlags::UniformBuffer, and the view must hold at least NumElements elements.
- *  ElementType must be float4 or uint4 (int4 has no matching typed buffer format for the non-UBO fallback).
+ *  The buffer must be a structured buffer with a 16-byte stride, created with EBufferUsageFlags::UniformBuffer,
+ *  and the view must hold at least NumElements elements.
+ *  ElementType must be float4, uint4 or int4, so the cbuffer and structured buffer layouts match.
  *  NumElements is emitted verbatim into shader code: an integer literal or a shader macro, at most PLATFORM_MAX_UNIFORM_BUFFER_RANGE_VEC4.
  */
 #define SHADER_PARAMETER_RDG_UNIFORM_BLOCK(ElementType, MemberName, NumElements) \

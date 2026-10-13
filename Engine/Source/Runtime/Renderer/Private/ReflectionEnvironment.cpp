@@ -880,8 +880,8 @@ void UpdateSkyIrradianceGpuBuffer(FRDGBuilder& GraphBuilder, const FEngineShowFl
 	// their brightness for reflection normalization (GetSkyLightCubemapBrightness).
 	const bool bUploadDiffuseSH = SkyLight && (!SkyLight->bHasStaticLighting || !IsStaticLightingAllowed());
 
-	// Typed and usable as a uniform buffer, since it is read through the View.SkyIrradianceEnvironmentMap uniform block.
-	FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(FVector4f), SKY_IRRADIANCE_ENVIRONMENT_MAP_VEC4_COUNT);
+	// Structured and usable as a uniform buffer, since it is read through the View.SkyIrradianceEnvironmentMap uniform block.
+	FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), SKY_IRRADIANCE_ENVIRONMENT_MAP_VEC4_COUNT);
 	BufferDesc.Usage |= EBufferUsageFlags::UniformBuffer;
 	const bool bNewAlloc = AllocatePooledBuffer(
 		BufferDesc,
@@ -889,7 +889,7 @@ void UpdateSkyIrradianceGpuBuffer(FRDGBuilder& GraphBuilder, const FEngineShowFl
 		TEXT("SkyIrradianceEnvironmentMap"),
 		ERDGPooledBufferAlignment::None);
 
-	Scene->SkyIrradianceEnvironmentMapSRV = Buffer->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo(PF_A32B32G32R32F));
+	Scene->SkyIrradianceEnvironmentMapSRV = Buffer->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo());
 
 	FRDGBufferRef BufferRDG = GraphBuilder.RegisterExternalBuffer(Buffer, TEXT("SkyIrradianceEnvironmentMap"));
 	const uint32 BufferSizeInBytes = BufferRDG->GetSize();

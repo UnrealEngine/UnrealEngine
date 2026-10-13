@@ -872,7 +872,7 @@ void DiffuseIrradianceReferenceCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 #include "SHCommon.ush"
 #include "MonteCarlo.ush"
 
-RWBuffer<float4> OutIrradianceEnvMapSH;
+RWStructuredBuffer<float4> OutIrradianceEnvMapSH;
 float UniformSampleSolidAngle;
 
 #define THREADGROUP_SIZE (THREADGROUP_SIZE_X * THREADGROUP_SIZE_Y)
@@ -975,7 +975,6 @@ void ComputeSkyEnvMapDiffuseIrradianceCS(uint3 ThreadId : SV_DispatchThreadID)
 		const float Coefficient3 = sqrt(5.0f) / (16.0f * SqrtPI);
 		const float Coefficient4 = 0.5f * Coefficient2;
 
-		// Typed UAV: write whole float4 elements, partial writes would need typed UAV loads.
 		OutIrradianceEnvMapSH[0] = float4(
 			-Coefficient1 * SkyIrradiance.R.V0[3],
 			-Coefficient1 * SkyIrradiance.R.V0[1],

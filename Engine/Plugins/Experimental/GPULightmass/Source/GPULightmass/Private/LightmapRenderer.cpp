@@ -973,7 +973,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 			}
 			else
 			{
-				View.CachedViewUniformShaderParameters->SkyIrradianceEnvironmentMap = GUniformBlockDummyBuffer->GetSRV(PF_A32B32G32R32F);
+				View.CachedViewUniformShaderParameters->SkyIrradianceEnvironmentMap = GUniformBlockDummyBuffer->GetSRV();
 			}
 
 			View.ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(*View.CachedViewUniformShaderParameters, UniformBuffer_SingleFrame);
@@ -2181,7 +2181,7 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 		// Note redundant, but must have non-null reference even if not used it would seem
 		InstanceCullingUniforms->PageInfoBuffer = GraphBuilder.CreateSRV(InstanceIdsIdentityBuffer);
 		InstanceCullingUniforms->BufferCapacity = 0;
-		InstanceCullingUniforms->BatchedPrimitiveData = GUniformBlockDummyBuffer->GetSRV(GraphBuilder, PF_A32B32G32R32F);
+		InstanceCullingUniforms->BatchedPrimitiveData = GUniformBlockDummyBuffer->GetSRV(GraphBuilder);
 		InstanceCullingUniforms->BatchedInstanceData = InstanceCullingUniforms->BatchedPrimitiveData;
 		InstanceCullingUniformBuffer = GraphBuilder.CreateUniformBuffer(InstanceCullingUniforms);
 	}

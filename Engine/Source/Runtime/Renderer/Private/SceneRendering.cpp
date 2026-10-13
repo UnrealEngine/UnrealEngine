@@ -1631,7 +1631,7 @@ void FViewInfo::SetupUniformBufferParameters(
 	}
 	else
 	{
-		ViewUniformShaderParameters.DistantSkyLightLutBufferSRV = GUniformBlockDummyBuffer->GetSRV(PF_A32B32G32R32F);
+		ViewUniformShaderParameters.DistantSkyLightLutBufferSRV = GUniformBlockDummyBuffer->GetSRV();
 	}
 	ViewUniformShaderParameters.SkyViewLutTexture = OrBlack2DIfNull(SkyViewLutTextureFound);
 	ViewUniformShaderParameters.SkyViewLutTextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
@@ -2036,7 +2036,7 @@ void FViewInfo::SetupUniformBufferParameters(
 	}
 	else
 	{
-		ViewUniformShaderParameters.SkyIrradianceEnvironmentMap = GUniformBlockDummyBuffer->GetSRV(PF_A32B32G32R32F);
+		ViewUniformShaderParameters.SkyIrradianceEnvironmentMap = GUniformBlockDummyBuffer->GetSRV();
 	}
 	ViewUniformShaderParameters.MobilePreviewMode =
 		(GIsEditor &&

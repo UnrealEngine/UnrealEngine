@@ -634,7 +634,7 @@ void FScene::AddLight(USkyLightComponent* SkyLight)
 		NewSkyLightRenderState.ProcessedTextureSampler = ProcessedSkyTexture->SamplerStateRHI;
 
 		// Bound as the View.SkyIrradianceEnvironmentMap uniform block, which declares 8 float4 elements.
-		NewSkyLightRenderState.SkyIrradianceEnvironmentMap.Initialize(RHICmdList, TEXT("SkyIrradianceEnvironmentMap"), sizeof(FVector4f), 8, PF_A32B32G32R32F, BUF_UniformBuffer);
+		NewSkyLightRenderState.SkyIrradianceEnvironmentMap.Initialize(RHICmdList, TEXT("SkyIrradianceEnvironmentMap"), sizeof(FVector4f), 8, BUF_UniformBuffer);
 
 		NewSkyLightRenderState.PrepareSkyTexture(RHICmdList, ShaderPlatform);
 

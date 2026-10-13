@@ -574,7 +574,8 @@
 
 // Uniform block members (SHADER_PARAMETER_[RDG_]UNIFORM_BLOCK).
 // A standalone cbuffer on UBO platforms, bindless or not: per-draw dynamic offsets (SetUniformBlockOffset) only apply to a real UBO binding.
-// Otherwise a regular uniform buffer SRV member (bindless when enabled), which cannot take dynamic offsets.
+// Otherwise a regular uniform buffer StructuredBuffer member (bindless when enabled), which cannot take dynamic offsets.
+// StructuredBuffer rather than Buffer, so uniform loads can use scalar/constant paths instead of typed (texture) loads.
 // GLSL backends patch uniform blocks by text search, so the cbuffer name must differ from its member name
 // and must not start with the parent uniform buffer name. The UBO_ prefix must match UE::ShaderParameters::UniformBlockCBufferPrefix.
 #if PLATFORM_SUPPORTS_UNIFORM_BUFFER_OBJECTS
@@ -583,9 +584,9 @@
 	#define UB_UNIFORM_BLOCK_MEMBER(UBName, Name, ElementType, NumElements)
 #else
 	#define UB_UNIFORM_BLOCK_DECL(UBName, Name, ElementType, NumElements) \
-		UB_RES_DECL_SRV(Buffer<ElementType>, UBName, Name)
+		UB_RES_DECL_SRV(StructuredBuffer<ElementType>, UBName, Name)
 	#define UB_UNIFORM_BLOCK_MEMBER(UBName, Name, ElementType, NumElements) \
-		UB_RESOURCE_MEMBER_SRV(Buffer<ElementType>, UBName, Name)
+		UB_RESOURCE_MEMBER_SRV(StructuredBuffer<ElementType>, UBName, Name)
 #endif
 
 #if PLATFORM_SUPPORTS_CONSTANTBUFFER_OBJECT

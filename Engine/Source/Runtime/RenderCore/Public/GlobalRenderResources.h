@@ -3,7 +3,6 @@
 #pragma once
 
 #include "RenderResource.h"
-#include "PixelFormat.h"
 #include "RenderGraphFwd.h"
 
 // A global white texture.
@@ -49,26 +48,21 @@ extern RENDERCORE_API FVertexBufferWithSRV* GBlackVertexBufferWithSRV;
 extern RENDERCORE_API FBufferWithRDG* GWhiteVertexBufferWithRDG;
 
 /**
- * Zero-filled fallback for any SHADER_PARAMETER_[RDG_]UNIFORM_BLOCK member.
- * It spans PLATFORM_MAX_UNIFORM_BUFFER_RANGE so it fits any block size. The SRV format must match the block element type:
- * PF_A32B32G32R32F (float4) or PF_R32G32B32A32_UINT (uint4).
+ * Zero-filled fallback for any SHADER_PARAMETER_[RDG_]UNIFORM_BLOCK member, of any element type (16-byte structured stride).
+ * It spans PLATFORM_MAX_UNIFORM_BUFFER_RANGE so it fits any block size.
  */
 class FUniformBlockDummyBuffer : public FBufferWithRDG
 {
 public:
-	static constexpr int32 NumFormats = 2;
-
 	/** Returns null until the resource is initialized. */
-	RENDERCORE_API FRHIShaderResourceView* GetSRV(EPixelFormat Format) const;
-	RENDERCORE_API FRDGBufferSRVRef GetSRV(FRDGBuilder& GraphBuilder, EPixelFormat Format) const;
+	RENDERCORE_API FRHIShaderResourceView* GetSRV() const;
+	RENDERCORE_API FRDGBufferSRVRef GetSRV(FRDGBuilder& GraphBuilder) const;
 
 	RENDERCORE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 	RENDERCORE_API virtual void ReleaseRHI() override;
 
 private:
-	static int32 GetFormatIndex(EPixelFormat Format);
-
-	FRHIShaderResourceView* SRVs[NumFormats] = {};
+	FRHIShaderResourceView* SRV = nullptr;
 };
 
 extern RENDERCORE_API FUniformBlockDummyBuffer* GUniformBlockDummyBuffer;

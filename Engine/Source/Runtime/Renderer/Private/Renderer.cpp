@@ -374,8 +374,8 @@ TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> FRendererModule::CreateSing
 	GraphBuilder.QueueBufferUpload(SinglePrimitiveBuffer, PrimitiveShaderData.Data.GetData(), PrimitiveShaderData.Data.Num() * sizeof(FVector4f));
 	GraphBuilder.QueueBufferUpload(SingleInstanceBuffer, InstanceShaderData.Data.GetData(), InstanceShaderData.Data.Num() * sizeof(FVector4f));
 	
-	InstanceCullingGlobalUniforms->BatchedPrimitiveData = GraphBuilder.CreateSRV(SinglePrimitiveBuffer, PF_A32B32G32R32F);
-	InstanceCullingGlobalUniforms->BatchedInstanceData = GraphBuilder.CreateSRV(SingleInstanceBuffer, PF_A32B32G32R32F);
+	InstanceCullingGlobalUniforms->BatchedPrimitiveData = GraphBuilder.CreateSRV(SinglePrimitiveBuffer);
+	InstanceCullingGlobalUniforms->BatchedInstanceData = GraphBuilder.CreateSRV(SingleInstanceBuffer);
 	return GraphBuilder.CreateUniformBuffer(InstanceCullingGlobalUniforms);
 }
 

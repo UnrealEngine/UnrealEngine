@@ -639,11 +639,11 @@ void FSkyAtmosphereRenderSceneInfo::InitializeAtmosphere(FSkyAtmosphereSceneProx
 
 void FSkyAtmosphereRenderSceneInfo::CreateDistantSkyLightLutBufferAndSRV(FRDGBuilder& GraphBuilder)
 {
-	// Read through the View.DistantSkyLightLutBufferSRV uniform block: a UBO where supported, a typed buffer SRV otherwise.
-	FRDGBufferDesc DistantSkyLightLutBufferDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(FVector4f), 1);
+	// Read through the View.DistantSkyLightLutBufferSRV uniform block: a UBO where supported, a structured buffer SRV otherwise.
+	FRDGBufferDesc DistantSkyLightLutBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), 1);
 	DistantSkyLightLutBufferDesc.Usage |= EBufferUsageFlags::UniformBuffer;
 	DistantSkyLightLutBuffer = AllocatePooledBuffer(DistantSkyLightLutBufferDesc, TEXT("SkyAtmosphere.DistantSkyLightLutBuffer"));
-	DistantSkyLightLutBufferSRV = DistantSkyLightLutBuffer->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo(PF_A32B32G32R32F));
+	DistantSkyLightLutBufferSRV = DistantSkyLightLutBuffer->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo());
 }
 
 TRefCountPtr<FRDGPooledBuffer>& FSkyAtmosphereRenderSceneInfo::GetDistantSkyLightLutBuffer()
@@ -658,7 +658,7 @@ FRHIShaderResourceView* FSkyAtmosphereRenderSceneInfo::GetDistantSkyLightLutBuff
 	{
 		return DistantSkyLightLutBufferSRV;
 	}
-	return GUniformBlockDummyBuffer->GetSRV(PF_A32B32G32R32F);
+	return GUniformBlockDummyBuffer->GetSRV();
 }
 
 
@@ -988,7 +988,7 @@ public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FAtmosphereUniformShaderParameters, Atmosphere)
 		SHADER_PARAMETER_STRUCT_REF(FSkyAtmosphereInternalCommonParameters, SkyAtmosphere)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float4>, DistantSkyLightLutBufferUAV)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, DistantSkyLightLutBufferUAV)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, TransmittanceLutTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, MultiScatteredLuminanceLutTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, TransmittanceLutTextureSampler)
@@ -1562,7 +1562,7 @@ void FSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, 
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "SkyAtmosphere::DistantSkyLightLut");
 		FRDGBufferRef DistantSkyLightLutBuffer = GraphBuilder.RegisterExternalBuffer(SkyInfo.GetDistantSkyLightLutBuffer());
-		FRDGBufferUAVRef DistantSkyLightLutBufferUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(DistantSkyLightLutBuffer, PF_A32B32G32R32F));
+		FRDGBufferUAVRef DistantSkyLightLutBufferUAV = GraphBuilder.CreateUAV(DistantSkyLightLutBuffer);
 
 		FRenderDistantSkyLightLutCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FSecondAtmosphereLight>(bSecondAtmosphereLightEnabled);

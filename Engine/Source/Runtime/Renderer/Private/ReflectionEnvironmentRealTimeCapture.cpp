@@ -166,7 +166,7 @@ class FComputeSkyEnvMapDiffuseIrradianceCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(TextureCube, SourceCubemapTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SourceCubemapSampler)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float4>, OutIrradianceEnvMapSH)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, OutIrradianceEnvMapSH)
 		SHADER_PARAMETER(float, UniformSampleSolidAngle)
 		SHADER_PARAMETER(uint32, MipIndex)
 	END_SHADER_PARAMETER_STRUCT()
@@ -1180,7 +1180,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 		FComputeSkyEnvMapDiffuseIrradianceCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FComputeSkyEnvMapDiffuseIrradianceCS::FParameters>();
 		PassParameters->SourceCubemapSampler = TStaticSamplerState<SF_Point>::GetRHI();
 		PassParameters->SourceCubemapTexture = SourceCubemapTextureSRV;
-		PassParameters->OutIrradianceEnvMapSH = GraphBuilder.CreateUAV(SkyIrradianceEnvironmentMapRDG, PF_A32B32G32R32F);
+		PassParameters->OutIrradianceEnvMapSH = GraphBuilder.CreateUAV(SkyIrradianceEnvironmentMapRDG);
 		PassParameters->UniformSampleSolidAngle = UniformSampleSolidAngle;
 
 		// For 64 uniform samples on the unit sphere, we roughly have 10 samples per face.
