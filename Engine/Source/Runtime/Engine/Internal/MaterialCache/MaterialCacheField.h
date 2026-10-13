@@ -30,6 +30,13 @@ enum class EMaterialCacheFieldPayload : uint8
 	UV
 };
 
+UENUM()
+enum class EMaterialCacheFieldStorage : uint8
+{
+	Dense,
+	Sparse
+};
+
 struct FMaterialCacheFieldSource
 {
 	struct FMoments
@@ -86,38 +93,25 @@ struct FMaterialCacheFieldSource
 
 struct FMaterialCacheFieldBakeSettings
 {
-	/** Upper bound on bricks per axis */
-	int32 MaxBrickCount = 512;
+	/** Upper bound on lattice cells per axis */
+	int32 MaxCellCount = 512;
 
-	/** Atlas budget for one field */
+	/** Dense volume budget for one field */
 	int32 MaxAtlasBytes = 16 * 1024 * 1024;
 
-	/** Brick table budget for one field */
-	int32 MaxBrickTableBytes = 8 * 1024 * 1024;
+	/** Lattice table budget for one field */
+	int32 MaxTableBytes = 8 * 1024 * 1024;
+
+	/** Sparse storage competes with the dense volume on bytes */
+	bool bAllowSparse = true;
 };
 
 USTRUCT()
-struct FMaterialCacheFieldBrickSlot
+struct FMaterialCacheFieldMomentsRecord
 {
 	GENERATED_BODY()
 
-	friend UE_API FArchive& operator<<(FArchive& Ar, FMaterialCacheFieldBrickSlot& Slot);
-
-	/** Atlas texel origin, ten bits per axis */
-	UPROPERTY()
-	uint32 Origin = MATERIAL_CACHE_FIELD_EMPTY_BRICK;
-
-	/** Cell count shift, sharing flag and packed normal */
-	UPROPERTY()
-	uint32 Meta = 0;
-};
-
-USTRUCT()
-struct FMaterialCacheFieldBrickMomentsRecord
-{
-	GENERATED_BODY()
-
-	friend UE_API FArchive& operator<<(FArchive& Ar, FMaterialCacheFieldBrickMomentsRecord& Record);
+	friend UE_API FArchive& operator<<(FArchive& Ar, FMaterialCacheFieldMomentsRecord& Record);
 
 	/** Packed surface mean and in-plane variances */
 	UPROPERTY()
@@ -126,20 +120,28 @@ struct FMaterialCacheFieldBrickMomentsRecord
 	/** Packed boundary plane */
 	UPROPERTY()
 	uint32 Boundary = 0;
+
+	/** Packed surface normal and major axis angle */
+	UPROPERTY()
+	uint32 Frame = 0;
+
+	/** Keeps the record at one uint4 */
+	UPROPERTY()
+	uint32 Pad = 0;
 };
 
 USTRUCT()
-struct FMaterialCacheFieldBrickBlock
+struct FMaterialCacheFieldMomentsBlock
 {
 	GENERATED_BODY()
 
-	friend UE_API FArchive& operator<<(FArchive& Ar, FMaterialCacheFieldBrickBlock& Block);
+	friend UE_API FArchive& operator<<(FArchive& Ar, FMaterialCacheFieldMomentsBlock& Block);
 
-	/** Bricks 0 to 31 of the block carrying moments */
+	/** Cells 0 to 31 of the block carrying moments */
 	UPROPERTY()
 	uint32 MaskLow = 0;
 
-	/** Bricks 32 to 63 of the block carrying moments */
+	/** Cells 32 to 63 of the block carrying moments */
 	UPROPERTY()
 	uint32 MaskHigh = 0;
 
@@ -165,17 +167,25 @@ struct FMaterialCacheFieldDesc
 	UPROPERTY(VisibleAnywhere, Category = "Material Cache")
 	FVector3f InvExtent = FVector3f::ZeroVector;
 
-	/** Bricks per axis */
+	/** Lattice cells per axis */
 	UPROPERTY(VisibleAnywhere, Category = "Material Cache")
-	FIntVector BrickGrid = FIntVector::ZeroValue;
+	FIntVector CellGrid = FIntVector::ZeroValue;
 
-	/** Texels per axis of the baked atlas block */
+	/** Dense volume cells per axis */
 	UPROPERTY(VisibleAnywhere, Category = "Material Cache")
-	FIntVector AtlasSize = FIntVector::ZeroValue;
+	FIntVector DenseResolution = FIntVector::ZeroValue;
+
+	/** Dense cells own their eight texels */
+	UPROPERTY(VisibleAnywhere, Category = "Material Cache")
+	bool bDensePadded = false;
 
 	/** What the texels hold */
 	UPROPERTY(VisibleAnywhere, Category = "Material Cache")
 	EMaterialCacheFieldPayload PayloadKind = EMaterialCacheFieldPayload::UV;
+
+	/** How the sampled data is stored */
+	UPROPERTY(VisibleAnywhere, Category = "Material Cache")
+	EMaterialCacheFieldStorage Storage = EMaterialCacheFieldStorage::Dense;
 };
 
 struct FMaterialCacheFieldBakedData
@@ -189,20 +199,23 @@ struct FMaterialCacheFieldBakedData
 	/** Shape of the field */
 	FMaterialCacheFieldDesc Desc;
 
-	/** PF_G16R16 texels in atlas order */
+	/** PF_G16R16 texels of the dense volume */
 	TArray<uint8> Payload;
 
-	/** One slot per brick of Desc.BrickGrid */
-	TArray<FMaterialCacheFieldBrickSlot> BrickTable;
+	/** One block per 4x4x4 cells of Desc.CellGrid */
+	TArray<FMaterialCacheFieldMomentsBlock> MomentsBlocks;
 
-	/** One block per 4x4x4 bricks of Desc.BrickGrid */
-	TArray<FMaterialCacheFieldBrickBlock> BrickBlocks;
+	/** One record per cell with moments */
+	TArray<FMaterialCacheFieldMomentsRecord> Moments;
 
-	/** One record per brick with moments */
-	TArray<FMaterialCacheFieldBrickMomentsRecord> BrickMoments;
-
-	/** Brick occupancy bits, finest level first */
+	/** Cell occupancy bits, finest level first */
 	TArray<uint32> OccupancyMips;
+
+	/** Sparse lattice table and extension slots */
+	TArray<FUintVector4> LeafSlots;
+
+	/** Sparse corner records */
+	TArray<FUintVector4> LeafRecords;
 };
 
 struct FMaterialCacheFieldData
@@ -292,25 +305,33 @@ private:
 	TSharedPtr<const FMaterialCacheFieldFootprint> Footprint;
 };
 
-inline uint32 PackMaterialCacheFieldBrickOrigin(const FIntVector& Origin)
+inline uint32 PackMaterialCacheFieldAxes(const FIntVector& Axes)
 {
-	return (static_cast<uint32>(Origin.X) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK)
-		| ((static_cast<uint32>(Origin.Y) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK) << MATERIAL_CACHE_FIELD_BRICK_SLOT_BITS)
-		| ((static_cast<uint32>(Origin.Z) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK) << (2u * MATERIAL_CACHE_FIELD_BRICK_SLOT_BITS));
+	return (static_cast<uint32>(Axes.X) & MATERIAL_CACHE_FIELD_AXIS_MASK)
+		| ((static_cast<uint32>(Axes.Y) & MATERIAL_CACHE_FIELD_AXIS_MASK) << MATERIAL_CACHE_FIELD_AXIS_BITS)
+		| ((static_cast<uint32>(Axes.Z) & MATERIAL_CACHE_FIELD_AXIS_MASK) << (2u * MATERIAL_CACHE_FIELD_AXIS_BITS));
 }
 
-inline FIntVector UnpackMaterialCacheFieldBrickOrigin(uint32 Packed)
+inline FIntVector GetMaterialCacheFieldDenseSize(const FMaterialCacheFieldDesc& Desc)
 {
-	return FIntVector(
-		Packed & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK,
-		(Packed >> MATERIAL_CACHE_FIELD_BRICK_SLOT_BITS) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK,
-		(Packed >> (2u * MATERIAL_CACHE_FIELD_BRICK_SLOT_BITS)) & MATERIAL_CACHE_FIELD_BRICK_SLOT_MASK
-	);
+	return Desc.bDensePadded ? Desc.DenseResolution * 2 : Desc.DenseResolution + FIntVector(1);
+}
+
+inline uint16 QuantizeMaterialCacheFieldChannel(float Value, int32& InOutOutOfRangeCount)
+{
+	if (Value < 0.0f || Value > 1.0f)
+	{
+		InOutOutOfRangeCount++;
+	}
+
+	const float Clamped = FMath::Clamp(Value, 0.0f, 1.0f);
+
+	return static_cast<uint16>(FMath::RoundToInt(Clamped * static_cast<float>(MATERIAL_CACHE_FIELD_MAX_VALUE)));
 }
 
 UE_API FBox GetMaterialCacheFieldWorldBounds(const FMaterialCacheFieldData& Field);
 
-UE_API int32 GetMaterialCacheFieldMipLevelCount(const FIntVector& BrickGrid);
+UE_API int32 GetMaterialCacheFieldMipLevelCount(const FIntVector& CellGrid);
 
 UE_API bool BuildMaterialCacheFieldData(
 	const FMaterialCacheFieldSource& Source,

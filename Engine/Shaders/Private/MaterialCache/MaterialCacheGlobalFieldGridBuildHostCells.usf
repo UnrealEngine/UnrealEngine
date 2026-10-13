@@ -4,8 +4,9 @@
 #include "/Engine/Shared/MaterialCacheDefinitions.h"
 #include "/Engine/Private/MaterialCache/MaterialCacheGlobalFieldGridBuildCommon.ush"
 
-StructuredBuffer<uint2> HostCells;
-RWBuffer<uint>          Cells;
+StructuredBuffer<uint4> HostCells;
+
+RWStructuredBuffer<uint4> Cells;
 
 uint HostCellCount;
 
@@ -17,14 +18,8 @@ void HostCellsCS(uint Thread : SV_DispatchThreadID)
 		return;
 	}
 
-	const uint2 Entry = HostCells[Thread];
-	
-	if (Entry.y != MATERIAL_CACHE_GLOBAL_GRID_NONE)
-	{
-		Cells[Entry.x] = MakeSlot(MATERIAL_CACHE_GLOBAL_GRID_KIND_TAG, Entry.y);
-	}
-	else
-	{
-		Cells[Entry.x] = MATERIAL_CACHE_GLOBAL_GRID_NONE;
-	}
+	// The cell index leads its entry
+	const uint Base = Thread * MATERIAL_CACHE_GLOBAL_GRID_HOST_CELL_UINT4S;
+
+	Cells[HostCells[Base].x] = HostCells[Base + 1u];
 }

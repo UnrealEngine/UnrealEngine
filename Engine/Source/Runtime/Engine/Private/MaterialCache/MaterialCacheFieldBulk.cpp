@@ -2,7 +2,7 @@
 
 #include "MaterialCache/MaterialCacheFieldBulk.h"
 
-static constexpr uint32 GMaterialCacheFieldBlobMagic = 0x4C464D43u;
+static constexpr uint32 GMaterialCacheFieldBlobMagic = 0x4C464D44u;
 
 struct FMaterialCacheFieldBlobHeader
 {
@@ -12,10 +12,7 @@ struct FMaterialCacheFieldBlobHeader
 	/** Bytes of PF_G16R16 texels */
 	uint32 PayloadBytes = 0;
 
-	/** Brick slots */
-	uint32 SlotCount = 0;
-
-	/** Brick blocks */
+	/** Moments blocks */
 	uint32 BlockCount = 0;
 
 	/** Moments records */
@@ -24,11 +21,14 @@ struct FMaterialCacheFieldBlobHeader
 	/** Occupancy mip words */
 	uint32 MipWords = 0;
 
-	/** Keeps the header at 32 bytes */
-	uint32 Pad0 = 0;
+	/** Sparse slot uint4s */
+	uint32 LeafSlotUint4s = 0;
+
+	/** Sparse record uint4s */
+	uint32 LeafRecordUint4s = 0;
 
 	/** Keeps the header at 32 bytes */
-	uint32 Pad1 = 0;
+	uint32 Pad = 0;
 };
 
 template <typename ElementType>
@@ -49,27 +49,29 @@ static TConstArrayView<ElementType> ViewBlobArray(TConstArrayView<uint8> Bytes, 
 void WriteMaterialCacheFieldBlob(const FMaterialCacheFieldBakedData& Data, TArray<uint8>& OutBytes)
 {
 	FMaterialCacheFieldBlobHeader Header;
-	Header.Magic        = GMaterialCacheFieldBlobMagic;
-	Header.PayloadBytes = static_cast<uint32>(Data.Payload.Num());
-	Header.SlotCount    = static_cast<uint32>(Data.BrickTable.Num());
-	Header.BlockCount   = static_cast<uint32>(Data.BrickBlocks.Num());
-	Header.MomentsCount = static_cast<uint32>(Data.BrickMoments.Num());
-	Header.MipWords     = static_cast<uint32>(Data.OccupancyMips.Num());
+	Header.Magic            = GMaterialCacheFieldBlobMagic;
+	Header.PayloadBytes     = static_cast<uint32>(Data.Payload.Num());
+	Header.BlockCount       = static_cast<uint32>(Data.MomentsBlocks.Num());
+	Header.MomentsCount     = static_cast<uint32>(Data.Moments.Num());
+	Header.MipWords         = static_cast<uint32>(Data.OccupancyMips.Num());
+	Header.LeafSlotUint4s   = static_cast<uint32>(Data.LeafSlots.Num());
+	Header.LeafRecordUint4s = static_cast<uint32>(Data.LeafRecords.Num());
 
 	OutBytes.Reset();
 	OutBytes.Reserve(sizeof(Header)
 		+ Data.Payload.Num()
-		+ Data.BrickTable.Num() * sizeof(FMaterialCacheFieldBrickSlot)
-		+ Data.BrickBlocks.Num() * sizeof(FMaterialCacheFieldBrickBlock)
-		+ Data.BrickMoments.Num() * sizeof(FMaterialCacheFieldBrickMomentsRecord)
-		+ Data.OccupancyMips.Num() * sizeof(uint32));
+		+ Data.MomentsBlocks.Num() * sizeof(FMaterialCacheFieldMomentsBlock)
+		+ Data.Moments.Num() * sizeof(FMaterialCacheFieldMomentsRecord)
+		+ Data.OccupancyMips.Num() * sizeof(uint32)
+		+ (Data.LeafSlots.Num() + Data.LeafRecords.Num()) * sizeof(FUintVector4));
 
 	OutBytes.Append(reinterpret_cast<const uint8*>(&Header), sizeof(Header));
 	AppendBlobArray(MakeConstArrayView(Data.Payload), OutBytes);
-	AppendBlobArray(MakeConstArrayView(Data.BrickTable), OutBytes);
-	AppendBlobArray(MakeConstArrayView(Data.BrickBlocks), OutBytes);
-	AppendBlobArray(MakeConstArrayView(Data.BrickMoments), OutBytes);
+	AppendBlobArray(MakeConstArrayView(Data.MomentsBlocks), OutBytes);
+	AppendBlobArray(MakeConstArrayView(Data.Moments), OutBytes);
 	AppendBlobArray(MakeConstArrayView(Data.OccupancyMips), OutBytes);
+	AppendBlobArray(MakeConstArrayView(Data.LeafSlots), OutBytes);
+	AppendBlobArray(MakeConstArrayView(Data.LeafRecords), OutBytes);
 }
 
 bool ParseMaterialCacheFieldBlob(TConstArrayView<uint8> Bytes, FMaterialCacheFieldBlobView& OutView)
@@ -91,10 +93,10 @@ bool ParseMaterialCacheFieldBlob(TConstArrayView<uint8> Bytes, FMaterialCacheFie
 
 	const int64 ExpectedBytes = static_cast<int64>(sizeof(Header))
 		+ Header.PayloadBytes
-		+ static_cast<int64>(Header.SlotCount) * sizeof(FMaterialCacheFieldBrickSlot)
-		+ static_cast<int64>(Header.BlockCount) * sizeof(FMaterialCacheFieldBrickBlock)
-		+ static_cast<int64>(Header.MomentsCount) * sizeof(FMaterialCacheFieldBrickMomentsRecord)
-		+ static_cast<int64>(Header.MipWords) * sizeof(uint32);
+		+ static_cast<int64>(Header.BlockCount) * sizeof(FMaterialCacheFieldMomentsBlock)
+		+ static_cast<int64>(Header.MomentsCount) * sizeof(FMaterialCacheFieldMomentsRecord)
+		+ static_cast<int64>(Header.MipWords) * sizeof(uint32)
+		+ (static_cast<int64>(Header.LeafSlotUint4s) + Header.LeafRecordUint4s) * sizeof(FUintVector4);
 
 	if (ExpectedBytes != Bytes.Num())
 	{
@@ -103,10 +105,11 @@ bool ParseMaterialCacheFieldBlob(TConstArrayView<uint8> Bytes, FMaterialCacheFie
 
 	int64 Offset = sizeof(Header);
 	OutView.Payload       = ViewBlobArray<uint8>(Bytes, Offset, Header.PayloadBytes);
-	OutView.BrickTable    = ViewBlobArray<FMaterialCacheFieldBrickSlot>(Bytes, Offset, Header.SlotCount);
-	OutView.BrickBlocks   = ViewBlobArray<FMaterialCacheFieldBrickBlock>(Bytes, Offset, Header.BlockCount);
-	OutView.BrickMoments  = ViewBlobArray<FMaterialCacheFieldBrickMomentsRecord>(Bytes, Offset, Header.MomentsCount);
+	OutView.MomentsBlocks = ViewBlobArray<FMaterialCacheFieldMomentsBlock>(Bytes, Offset, Header.BlockCount);
+	OutView.Moments       = ViewBlobArray<FMaterialCacheFieldMomentsRecord>(Bytes, Offset, Header.MomentsCount);
 	OutView.OccupancyMips = ViewBlobArray<uint32>(Bytes, Offset, Header.MipWords);
+	OutView.LeafSlots     = ViewBlobArray<FUintVector4>(Bytes, Offset, Header.LeafSlotUint4s);
+	OutView.LeafRecords   = ViewBlobArray<FUintVector4>(Bytes, Offset, Header.LeafRecordUint4s);
 
 	return true;
 }

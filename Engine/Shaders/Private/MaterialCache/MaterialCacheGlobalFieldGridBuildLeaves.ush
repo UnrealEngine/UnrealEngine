@@ -12,8 +12,8 @@ uint2 AllocationOf(FSegment Leaf, uint InDepth)
 {
 	if (!IsMixed(Leaf))
 	{
-		const bool bBrick = InDepth == Levels && Leaf.Second == MATERIAL_CACHE_GLOBAL_GRID_NO_PLACEMENT && (LoadIdentity(Leaf.First).Flags & MATERIAL_CACHE_GLOBAL_GRID_INSTANCE_ALIGNED) != 0u;
-		return uint2(0u, bBrick ? 1u : 0u);
+		const bool bLeaf = InDepth == Levels && Leaf.Second == MATERIAL_CACHE_GLOBAL_GRID_NO_PLACEMENT && (LoadIdentity(Leaf.First).Flags & MATERIAL_CACHE_GLOBAL_GRID_INSTANCE_ALIGNED) != 0u;
+		return uint2(0u, bLeaf ? 1u : 0u);
 	}
 
 	if (Leaf.Second == MATERIAL_CACHE_GLOBAL_GRID_NO_PLACEMENT || bContest == 0u)
@@ -27,14 +27,81 @@ uint2 AllocationOf(FSegment Leaf, uint InDepth)
 	return uint2(bPeers ? 0u : 1u, 0u);
 }
 
+uint SubCellOctant(uint3 SubCell, uint Bit)
+{
+	return ((SubCell.x >> Bit) & 1u) * 4u + ((SubCell.y >> Bit) & 1u) * 2u + ((SubCell.z >> Bit) & 1u);
+}
+
 void WriteLeaf(uint Index, uint Cell, uint Path, uint InDepth, FSegment Leaf)
 {
 	const float  SlotSize = CellSize / (float)(1u << (MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2 * InDepth));
 	const float3 SlotMin  = SlotMinOf(CellCoords[Cell].xyz, Path, InDepth);
 
-	const FClaim Claim = LoadClaim(Leaf.First);
-	const int3   Brick = clamp((int3)floor(ToBrick(Claim, SlotMin + 0.5f * SlotSize)), (int3)0, (int3)Claim.BrickGrid - 1);
-	Bricks[Index] = uint2(Claim.BrickTableOffset + FlatOf(Brick, Claim.BrickGrid), LoadIdentity(Leaf.First).Tag);
+	const FClaim    Claim     = LoadClaim(Leaf.First);
+	const FIdentity Identity  = LoadIdentity(Leaf.First);
+	const float3    CellPos   = ToCell(Claim, SlotMin + 0.5f * SlotSize);
+	const int3      FieldCell = clamp((int3)floor(CellPos), (int3)0, (int3)Claim.CellGrid - 1);
+	const uint      Flat      = FlatOf(FieldCell, Claim.CellGrid);
+
+	// Dense fields sample through their header
+	if ((Claim.Flags & MATERIAL_CACHE_GLOBAL_GRID_CLAIM_SPARSE) == 0u)
+	{
+		Leaves[Index] = uint2(0u, Identity.Tag);
+		return;
+	}
+
+	// The grid slot is one sub-cell of the field cell, 2^Shift per axis
+	const uint  Shift   = (Identity.Flags >> MATERIAL_CACHE_GLOBAL_GRID_INSTANCE_SHIFT_SHIFT) & ((1u << MATERIAL_CACHE_GLOBAL_GRID_INSTANCE_SHIFT_BITS) - 1u);
+	const uint3 SubCell = min((uint3)floor((CellPos - float3(FieldCell)) * (float)(1u << Shift)), (1u << Shift) - 1u);
+
+	uint SlotIndex = Claim.LeafSlotsOffset + Flat * MATERIAL_CACHE_FIELD_LEAF_UINT4S;
+	uint Level     = 0u;
+	uint Node      = 0u;
+
+	FMaterialCacheFieldLeafSlot Slot = LoadMaterialCacheFieldLeafSlot(SlotIndex);
+
+	// Extension slots whose child still holds the whole grid slot
+	[loop]
+	for (; Level < Shift && Slot.Kind == MATERIAL_CACHE_FIELD_LEAF_KIND_EXTENSION; ++Level)
+	{
+		SlotIndex = Slot.Base + SubCellOctant(SubCell, Shift - 1u - Level) * MATERIAL_CACHE_FIELD_LEAF_UINT4S;
+		Slot      = LoadMaterialCacheFieldLeafSlot(SlotIndex);
+	}
+
+	// Then the tree nodes the same way
+	if (Slot.Kind == MATERIAL_CACHE_FIELD_LEAF_KIND_TREE)
+	{
+		[loop]
+		for (; Level < Shift; ++Level)
+		{
+			const uint Octant = SubCellOctant(SubCell, Shift - 1u - Level);
+
+			uint SplitMask;
+			uint LeafMask;
+			GetMaterialCacheFieldLeafNodeMasks(Slot, Node, SplitMask, LeafMask);
+
+			// Leaf or empty below? The sample finds it from here
+			if ((SplitMask & (1u << Octant)) == 0u)
+			{
+				break;
+			}
+
+			Node = 1u + CountMaterialCacheFieldLeafMaskBitsBefore(Slot, 0u, Node, Octant);
+		}
+	}
+
+	const uint  Remaining = Shift - Level;
+	const uint3 Sub       = SubCell & ((1u << Remaining) - 1u);
+
+	Leaves[Index] = uint2(
+		SlotIndex | MATERIAL_CACHE_GLOBAL_GRID_LEAF_SPARSE,
+		Identity.Tag
+			| (Node << MATERIAL_CACHE_GLOBAL_GRID_LEAF_NODE_SHIFT)
+			| (Remaining << MATERIAL_CACHE_GLOBAL_GRID_LEAF_SHIFT_SHIFT)
+			| (Sub.x << MATERIAL_CACHE_GLOBAL_GRID_LEAF_SUB_SHIFT)
+			| (Sub.y << (MATERIAL_CACHE_GLOBAL_GRID_LEAF_SUB_SHIFT + MATERIAL_CACHE_GLOBAL_GRID_LEAF_SUB_BITS))
+			| (Sub.z << (MATERIAL_CACHE_GLOBAL_GRID_LEAF_SUB_SHIFT + 2u * MATERIAL_CACHE_GLOBAL_GRID_LEAF_SUB_BITS))
+	);
 }
 
 void WriteCell(uint Cell, uint Entry)
@@ -42,6 +109,6 @@ void WriteCell(uint Cell, uint Entry)
 	const int3 Rel = CellCoords[Cell].xyz - OriginCell;
 	if (all(Rel >= 0) && all(Rel < (int)Resolution))
 	{
-		Cells[(Rel.z * Resolution + Rel.y) * Resolution + Rel.x] = Entry;
+		Cells[(Rel.z * Resolution + Rel.y) * Resolution + Rel.x] = uint4(Entry, 0u, 0u, 0u);
 	}
 }

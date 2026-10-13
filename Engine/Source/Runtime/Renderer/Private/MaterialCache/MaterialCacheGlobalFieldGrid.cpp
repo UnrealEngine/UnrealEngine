@@ -26,7 +26,7 @@ DECLARE_MEMORY_STAT(TEXT("Grid upload staging"), STAT_MaterialCacheCpu_GridUploa
 DECLARE_MEMORY_STAT_POOL(TEXT("Grid cells"), STAT_MaterialCacheGpu_GridCells, STATGROUP_MaterialCacheGPUGrid, FPlatformMemory::MCR_GPU);
 DECLARE_MEMORY_STAT_POOL(TEXT("Grid nodes"), STAT_MaterialCacheGpu_GridNodes, STATGROUP_MaterialCacheGPUGrid, FPlatformMemory::MCR_GPU);
 DECLARE_MEMORY_STAT_POOL(TEXT("Grid contests"), STAT_MaterialCacheGpu_GridContests, STATGROUP_MaterialCacheGPUGrid, FPlatformMemory::MCR_GPU);
-DECLARE_MEMORY_STAT_POOL(TEXT("Grid bricks"), STAT_MaterialCacheGpu_GridBricks, STATGROUP_MaterialCacheGPUGrid, FPlatformMemory::MCR_GPU);
+DECLARE_MEMORY_STAT_POOL(TEXT("Grid leaves"), STAT_MaterialCacheGpu_GridLeaves, STATGROUP_MaterialCacheGPUGrid, FPlatformMemory::MCR_GPU);
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("Global grid instances"), STAT_MaterialCacheGlobalGridFields, STATGROUP_MaterialCacheCPU);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Global grid placements"), STAT_MaterialCacheGlobalGridPlacements, STATGROUP_MaterialCacheCPU);
@@ -36,7 +36,7 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("Global grid cells covered"), STAT_MaterialCache
 DECLARE_DWORD_COUNTER_STAT(TEXT("Global grid records"), STAT_MaterialCacheGlobalGridRecords, STATGROUP_MaterialCacheCPU);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Global grid nodes"), STAT_MaterialCacheGlobalGridNodes, STATGROUP_MaterialCacheCPU);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Global grid contests"), STAT_MaterialCacheGlobalGridContests, STATGROUP_MaterialCacheCPU);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Global grid brick leaves"), STAT_MaterialCacheGlobalGridBrickLeaves, STATGROUP_MaterialCacheCPU);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Global grid leaves"), STAT_MaterialCacheGlobalGridLeaves, STATGROUP_MaterialCacheCPU);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Global grid rebuilds"), STAT_MaterialCacheGlobalGridRebuilds, STATGROUP_MaterialCacheCPU);
 
 DECLARE_CYCLE_STAT(TEXT("Grid update"), STAT_MaterialCache_GridUpdate, STATGROUP_MaterialCacheCPU);
@@ -68,32 +68,57 @@ static TAutoConsoleVariable<float> CVarMaterialCacheGlobalGridVoxelSize(
 static TAutoConsoleVariable<int32> CVarMaterialCacheGlobalGridContest(
 	TEXT("r.MaterialCache.GlobalGrid.Contest"),
 	1,
-	TEXT("1: a brick two fields both reach is split by the bisector of the planes each field baked for it (default).\n")
-	TEXT("0: the field covering more of the cell keeps the brick outright."),
+	TEXT("How a slot two fields reach is resolved\n")
+	TEXT(" 0: larger coverage keeps it\n")
+	TEXT(" 1: split by a plane (default)"),
 	ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<int32> CVarMaterialCacheGlobalGridFisherContest(
 	TEXT("r.MaterialCache.GlobalGrid.FisherContest"),
 	1,
-	TEXT("1: a contested brick's plane is Fisher's discriminant of the two fields' surface moments in it, which follows where each surface ends (default).\n")
-	TEXT("0: the bisector of the two fields' surface planes, less ALU and blind to extent."),
+	TEXT("Plane splitting a contested slot\n")
+	TEXT(" 0: bisector of the surface planes\n")
+	TEXT(" 1: Fisher discriminant of the surface moments (default)"),
 	ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<int32> CVarMaterialCacheGlobalGridBoundaryTest(
 	TEXT("r.MaterialCache.GlobalGrid.BoundaryTest"),
 	0,
-	TEXT("1: a field whose brick under a slot has an open edge the whole slot lies past yields the slot to the other fields present, fewer contests under large bricks.\n")
-	TEXT("0: presence alone decides, every slot two fields reach is a contest (default)."),
+	TEXT("Which fields count as present in a slot\n")
+	TEXT(" 0: any field reaching it (default)\n")
+	TEXT(" 1: fields whose open edge the slot is not past"),
 	ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<int32> CVarMaterialCacheGlobalGridShareContests(
 	TEXT("r.MaterialCache.GlobalGrid.ShareContests"),
 	1,
-	TEXT("1: the children of one node that sit in the same pair of field bricks share a single contest record, its plane in the node's cube.\n")
-	TEXT("0: every contested slot has its own record."),
+	TEXT("Contest records per node\n")
+	TEXT(" 0: one per contested slot\n")
+	TEXT(" 1: one per pair of field cells (default)"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarMaterialCacheGlobalGridWideEntries(
+	TEXT("r.MaterialCache.GlobalGrid.WideEntries"),
+	1,
+	TEXT("1: root cells one translated sparse field owns map straight to its slots, skipping the field header"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarMaterialCacheGlobalGridStartNodes(
+	TEXT("r.MaterialCache.GlobalGrid.StartNodes"),
+	1,
+	TEXT("1: direct leaves of fields whose cells are 2, 4 or 8 slots wide start the walk at the deepest node holding the slot"),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarMaterialCacheGlobalGridReport(
+	TEXT("r.MaterialCache.GlobalGrid.Report"),
+	0,
+	TEXT("1: log every registered instance on each build"),
 	ECVF_RenderThreadSafe
 );
 
@@ -125,6 +150,10 @@ static TAutoConsoleVariable<int32> CVarMaterialCacheGlobalGridMaxNodes(
 	ECVF_RenderThreadSafe
 );
 
+static constexpr double GMaterialCacheGlobalGridWideCubicTolerance = 1e-6;
+static constexpr float GMaterialCacheGlobalGridWideRotationTolerance = 1e-4f;
+static constexpr double GMaterialCacheGlobalGridWideScaleTolerance = 1e-4;
+
 static uint32 MaterialCacheGlobalGridShareWave()
 {
 	if (CVarMaterialCacheGlobalGridShareContests.GetValueOnRenderThread() == 0 || 
@@ -143,27 +172,27 @@ namespace
 		return (Coord.Z * Size.Y + Coord.Y) * Size.X + Coord.X;
 	}
 
-	FVector FieldBrickOfWorld(const FMaterialCacheFieldData& Field, const FVector& Origin, const FVector& Relative)
+	FVector FieldCellOfWorld(const FMaterialCacheFieldData& Field, const FVector& Origin, const FVector& Relative)
 	{
 		const FVector Local = Field.LocalToWorld.InverseTransformPosition(Relative + Origin);
 
-		return (Local - FVector(Field.Desc.Offset)) * FVector(Field.Desc.InvExtent) * FVector(Field.Desc.BrickGrid);
+		return (Local - FVector(Field.Desc.Offset)) * FVector(Field.Desc.InvExtent) * FVector(Field.Desc.CellGrid);
 	}
 
-	FVector WorldOfFieldBrick(const FMaterialCacheFieldData& Field, const FVector& Origin, const FVector& Brick)
+	FVector WorldOfFieldCell(const FMaterialCacheFieldData& Field, const FVector& Origin, const FVector& Cell)
 	{
-		const FVector Local = Brick / (FVector(Field.Desc.InvExtent) * FVector(Field.Desc.BrickGrid)) + FVector(Field.Desc.Offset);
+		const FVector Local = Cell / (FVector(Field.Desc.InvExtent) * FVector(Field.Desc.CellGrid)) + FVector(Field.Desc.Offset);
 
 		return Field.LocalToWorld.TransformPosition(Local) - Origin;
 	}
 
-	uint32 PackBrickGrid(const FIntVector& Grid)
+	uint32 PackCellGrid(const FIntVector& Grid)
 	{
-		check(Grid.GetMax() <= static_cast<int32>(MATERIAL_CACHE_GLOBAL_GRID_BRICK_GRID_MASK));
+		check(Grid.GetMax() <= static_cast<int32>(MATERIAL_CACHE_GLOBAL_GRID_CELL_GRID_MASK));
 
 		return static_cast<uint32>(Grid.X)
-			| (static_cast<uint32>(Grid.Y) << MATERIAL_CACHE_GLOBAL_GRID_BRICK_GRID_BITS)
-			| (static_cast<uint32>(Grid.Z) << (2 * MATERIAL_CACHE_GLOBAL_GRID_BRICK_GRID_BITS));
+			| (static_cast<uint32>(Grid.Y) << MATERIAL_CACHE_GLOBAL_GRID_CELL_GRID_BITS)
+			| (static_cast<uint32>(Grid.Z) << (2 * MATERIAL_CACHE_GLOBAL_GRID_CELL_GRID_BITS));
 	}
 
 	void WriteAffineRows(const FVector& AtZero, const FVector& AtX, const FVector& AtY, const FVector& AtZ, FVector4f* OutRows)
@@ -239,12 +268,12 @@ FMaterialCacheGlobalFieldGrid::FMaterialCacheGlobalFieldGrid()
 	, GridBufferStat(GET_STATFNAME(STAT_MaterialCacheGpu_GridCells), EMaterialCacheMemoryKind::GpuGrid)
 	, NodesBufferStat(GET_STATFNAME(STAT_MaterialCacheGpu_GridNodes), EMaterialCacheMemoryKind::GpuGrid)
 	, ContestsBufferStat(GET_STATFNAME(STAT_MaterialCacheGpu_GridContests), EMaterialCacheMemoryKind::GpuGrid)
-	, BricksBufferStat(GET_STATFNAME(STAT_MaterialCacheGpu_GridBricks), EMaterialCacheMemoryKind::GpuGrid)
+	, LeavesBufferStat(GET_STATFNAME(STAT_MaterialCacheGpu_GridLeaves), EMaterialCacheMemoryKind::GpuGrid)
 {
 	WalkCapacity    = MATERIAL_CACHE_GLOBAL_GRID_MIN_WALK;
 	NodeCapacity    = MATERIAL_CACHE_GLOBAL_GRID_MIN_NODES;
 	ContestCapacity = MATERIAL_CACHE_GLOBAL_GRID_MIN_CONTESTS;
-	BrickCapacity   = MATERIAL_CACHE_GLOBAL_GRID_MIN_BRICKS;
+	LeafCapacity    = MATERIAL_CACHE_GLOBAL_GRID_MIN_LEAVES;
 
 	ApplySettings();
 }
@@ -257,9 +286,9 @@ bool FMaterialCacheGlobalFieldGrid::ApplySettings()
 	const uint32 NewResolution = static_cast<uint32>(FMath::Clamp(CVarMaterialCacheGlobalGridResolution.GetValueOnAnyThread(), 1, MATERIAL_CACHE_GLOBAL_GRID_MAX_RESOLUTION));
 
 	const double RequestedVoxel = FMath::Max(0.01, static_cast<double>(CVarMaterialCacheGlobalGridVoxelSize.GetValueOnAnyThread()));
-	const int32 RequestedBricks = FMath::Max(1, FMath::RoundToInt32(NewCellSize / (MATERIAL_CACHE_GLOBAL_GRID_BRICK_VOXELS * RequestedVoxel)));
-	const uint32 RequestedLog2 = FMath::Clamp(FMath::FloorLog2(static_cast<uint32>(RequestedBricks)), MATERIAL_CACHE_GLOBAL_GRID_MIN_BRICKS_LOG2, MATERIAL_CACHE_GLOBAL_GRID_MAX_BRICKS_LOG2);
-	const uint32 NewBricksLog2 = RequestedLog2 - (RequestedLog2 % MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2);
+	const int32 RequestedSlots = FMath::Max(1, FMath::RoundToInt32(NewCellSize / (MATERIAL_CACHE_GLOBAL_GRID_SLOT_VOXELS * RequestedVoxel)));
+	const uint32 RequestedLog2 = FMath::Clamp(FMath::FloorLog2(static_cast<uint32>(RequestedSlots)), MATERIAL_CACHE_GLOBAL_GRID_MIN_SLOTS_LOG2, MATERIAL_CACHE_GLOBAL_GRID_MAX_SLOTS_LOG2);
+	const uint32 NewSlotsLog2 = RequestedLog2 - (RequestedLog2 % MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2);
 
 	const bool bNewContest = CVarMaterialCacheGlobalGridContest.GetValueOnAnyThread() != 0;
 	if (bNewContest != bContest)
@@ -282,17 +311,37 @@ bool FMaterialCacheGlobalFieldGrid::ApplySettings()
 		MarkAllDirty();
 	}
 
-	if (NewCellSize == CellSize && NewResolution == Resolution && NewBricksLog2 == BricksPerCellLog2)
+	const bool bNewWideEntries = CVarMaterialCacheGlobalGridWideEntries.GetValueOnAnyThread() != 0;
+	if (bNewWideEntries != bWideEntries)
+	{
+		bWideEntries = bNewWideEntries;
+		MarkAllDirty();
+	}
+
+	const bool bNewStartNodes = CVarMaterialCacheGlobalGridStartNodes.GetValueOnAnyThread() != 0;
+	if (bNewStartNodes != bStartNodes)
+	{
+		bStartNodes = bNewStartNodes;
+
+		for (TSparseArray<FInstance>::TIterator It(Instances); It; ++It)
+		{
+			PrepareInstance(*It);
+		}
+
+		MarkAllDirty();
+	}
+
+	if (NewCellSize == CellSize && NewResolution == Resolution && NewSlotsLog2 == SlotsPerCellLog2)
 	{
 		return false;
 	}
 
-	CellSize          = NewCellSize;
-	Resolution        = NewResolution;
-	BricksPerCellLog2 = NewBricksLog2;
-	Levels            = BricksPerCellLog2 / MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2;
-	BrickSize         = CellSize / static_cast<double>(1u << BricksPerCellLog2);
-	VoxelSize         = BrickSize / MATERIAL_CACHE_GLOBAL_GRID_BRICK_VOXELS;
+	CellSize         = NewCellSize;
+	Resolution       = NewResolution;
+	SlotsPerCellLog2 = NewSlotsLog2;
+	Levels           = SlotsPerCellLog2 / MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2;
+	SlotSize         = CellSize / static_cast<double>(1u << SlotsPerCellLog2);
+	VoxelSize        = SlotSize / MATERIAL_CACHE_GLOBAL_GRID_SLOT_VOXELS;
 	bPhaseAdopted = false;
 	bOriginPlaced = false;
 
@@ -451,21 +500,148 @@ FBox FMaterialCacheGlobalFieldGrid::LatticeCellBox(const FIntVector& Cell) const
 void FMaterialCacheGlobalFieldGrid::PrepareInstance(FInstance& Instance) const
 {
 	const FMaterialCacheFieldData& Field = *Instance.Field;
-	const FVector FieldBrickSize = FVector(1.0) / (FVector(Field.Desc.InvExtent) * FVector(Field.Desc.BrickGrid));
-	const FVector BrickZero = WorldOfFieldBrick(Field, FVector::ZeroVector, FVector::ZeroVector) - Phase;
+	const FVector FieldCellSize = FVector(1.0) / (FVector(Field.Desc.InvExtent) * FVector(Field.Desc.CellGrid));
+	const FVector CellZero = WorldOfFieldCell(Field, FVector::ZeroVector, FVector::ZeroVector) - Phase;
 
 	bool bAligned = Field.LocalToWorld.GetRotation().IsIdentity(1e-4f) && Field.LocalToWorld.GetScale3D().Equals(FVector::OneVector, 1e-4);
-	
+
+	// Field cells one or a power of two slots wide, on the slot lattice
+	const double SlotsPerCell = FieldCellSize.X / SlotSize;
+	const uint32 MaxShift     = bStartNodes ? MATERIAL_CACHE_GLOBAL_GRID_INSTANCE_MAX_SHIFT : 0u;
+	const uint32 Shift        = FMath::Clamp<uint32>(FMath::FloorLog2(static_cast<uint32>(FMath::Max(SlotsPerCell, 1.0) + MATERIAL_CACHE_GLOBAL_GRID_ALIGN_TOLERANCE)), 0u, MaxShift);
+	const double CellWidth    = SlotSize * static_cast<double>(1u << Shift);
+
 	for (int32 i = 0; i < 3 && bAligned; i++)
 	{
-		const double SizeError   = FMath::Abs(FieldBrickSize[i] - BrickSize) / BrickSize;
-		const double OriginCells = BrickZero[i] / BrickSize;
+		const double SizeError   = FMath::Abs(FieldCellSize[i] - CellWidth) / CellWidth;
+		const double OriginCells = CellZero[i] / SlotSize;
 		const double OriginError = FMath::Abs(OriginCells - FMath::RoundToDouble(OriginCells));
 
 		bAligned = SizeError <= MATERIAL_CACHE_GLOBAL_GRID_ALIGN_TOLERANCE && OriginError <= MATERIAL_CACHE_GLOBAL_GRID_ALIGN_TOLERANCE;
 	}
 
-	Instance.bAligned = bAligned;
+	Instance.bAligned     = bAligned;
+	Instance.AlignedShift = static_cast<uint8>(bAligned ? Shift : 0u);
+}
+
+bool FMaterialCacheGlobalFieldGrid::MakeWideEntry(const FInstance& Instance, const FIntVector& Cell, FUintVector4& OutEntry) const
+{
+	const FMaterialCacheFieldData& Field = *Instance.Field;
+	const FMaterialCacheFieldDesc& Desc  = Field.Desc;
+
+	// Translated sparse fields of cubic cells, small enough to address
+	if (!bWideEntries
+		|| Desc.Storage != EMaterialCacheFieldStorage::Sparse
+		|| !Field.LocalToWorld.GetRotation().IsIdentity(GMaterialCacheGlobalGridWideRotationTolerance)
+		|| !Field.LocalToWorld.GetScale3D().Equals(FVector::OneVector, GMaterialCacheGlobalGridWideScaleTolerance)
+		|| Desc.CellGrid.GetMax() >= (1 << MATERIAL_CACHE_GLOBAL_GRID_WIDE_GRID_BITS))
+	{
+		return false;
+	}
+
+	const FVector FieldCellSize = FVector(1.0) / (FVector(Desc.InvExtent) * FVector(Desc.CellGrid));
+	const double  CellWidth     = FieldCellSize.X;
+	const double  Scale         = CellSize / CellWidth;
+
+	if (!FMath::IsNearlyEqual(FieldCellSize.Y, CellWidth, CellWidth * GMaterialCacheGlobalGridWideCubicTolerance)
+		|| !FMath::IsNearlyEqual(FieldCellSize.Z, CellWidth, CellWidth * GMaterialCacheGlobalGridWideCubicTolerance)
+		|| Scale < 1.0)
+	{
+		return false;
+	}
+
+	// Scale as a short float
+	uint32 Exponent = FMath::FloorLog2(static_cast<uint32>(Scale));
+	uint32 Mantissa = static_cast<uint32>(FMath::RoundToDouble((Scale / static_cast<double>(1u << Exponent) - 1.0) * static_cast<double>(1u << MATERIAL_CACHE_GLOBAL_GRID_WIDE_SCALE_MANTISSA_BITS)));
+
+	if (Mantissa == (1u << MATERIAL_CACHE_GLOBAL_GRID_WIDE_SCALE_MANTISSA_BITS))
+	{
+		Mantissa = 0;
+		Exponent++;
+	}
+
+	if (Exponent > MATERIAL_CACHE_GLOBAL_GRID_WIDE_SCALE_MAX_EXPONENT)
+	{
+		return false;
+	}
+
+	FMaterialCacheFieldProvider::FTableOffsets Tables;
+	if (!FMaterialCacheFieldProvider::Get().GetTableOffsets(Field.Guid, Tables))
+	{
+		return false;
+	}
+
+	// The tag slot leads the table, so the base is never zero
+	const uint32 SlotBase = Tables.LeafSlots / MATERIAL_CACHE_FIELD_LEAF_UINT4S;
+	if (SlotBase == 0 || SlotBase >= (1u << MATERIAL_CACHE_GLOBAL_GRID_WIDE_SLOT_BITS))
+	{
+		return false;
+	}
+
+	// Offsets in field cells from the root cell's min corner, with the fraction bits the range leaves
+	const uint32  Range        = FMath::Max(static_cast<uint32>(FMath::CeilToDouble(Scale)), static_cast<uint32>(Desc.CellGrid.GetMax()));
+	const int32   IntegerBits  = static_cast<int32>(FMath::FloorLog2(Range)) + 2;
+	const int32   Shift        = FMath::Clamp(static_cast<int32>(MATERIAL_CACHE_GLOBAL_GRID_WIDE_OFFSET_BITS) - IntegerBits - static_cast<int32>(MATERIAL_CACHE_GLOBAL_GRID_WIDE_OFFSET_MIN_FRACTION), 0, (1 << MATERIAL_CACHE_GLOBAL_GRID_WIDE_SHIFT_BITS) - 1);
+	const double  FractionUnit = static_cast<double>(1u << (MATERIAL_CACHE_GLOBAL_GRID_WIDE_OFFSET_MIN_FRACTION + Shift));
+	const FVector Offset       = (LatticeCellBox(Cell).Min - Field.LocalToWorld.TransformPosition(FVector(Desc.Offset))) / CellWidth;
+
+	const uint32 OffsetMask = (1u << MATERIAL_CACHE_GLOBAL_GRID_WIDE_OFFSET_BITS) - 1u;
+	const uint32 SlotLowMask = (1u << MATERIAL_CACHE_GLOBAL_GRID_WIDE_SLOT_LOW_BITS) - 1u;
+
+	uint32 Axes[3];
+	for (int32 i = 0; i < 3; i++)
+	{
+		const int64 Fixed = FMath::RoundToInt64(Offset[i] * FractionUnit);
+		if (FMath::Abs(Fixed) >= (1ll << (MATERIAL_CACHE_GLOBAL_GRID_WIDE_OFFSET_BITS - 1)))
+		{
+			return false;
+		}
+
+		Axes[i] = (static_cast<uint32>(Fixed) & OffsetMask)
+			| (static_cast<uint32>(Desc.CellGrid[i]) << MATERIAL_CACHE_GLOBAL_GRID_WIDE_GRID_SHIFT)
+			| (((SlotBase >> (i * MATERIAL_CACHE_GLOBAL_GRID_WIDE_SLOT_LOW_BITS)) & SlotLowMask) << MATERIAL_CACHE_GLOBAL_GRID_WIDE_SLOT_LOW_SHIFT);
+	}
+
+	// Contests never reach the root, their code marks the wide entry there
+	OutEntry.X = (MATERIAL_CACHE_GLOBAL_GRID_KIND_CONTEST << MATERIAL_CACHE_GLOBAL_GRID_KIND_SHIFT)
+		| ((SlotBase >> (3 * MATERIAL_CACHE_GLOBAL_GRID_WIDE_SLOT_LOW_BITS)) << MATERIAL_CACHE_GLOBAL_GRID_WIDE_SLOT_HIGH_SHIFT)
+		| (static_cast<uint32>(Shift) << MATERIAL_CACHE_GLOBAL_GRID_WIDE_SHIFT_SHIFT)
+		| (Exponent << MATERIAL_CACHE_GLOBAL_GRID_WIDE_SCALE_MANTISSA_BITS)
+		| Mantissa;
+	OutEntry.Y = Axes[0];
+	OutEntry.Z = Axes[1];
+	OutEntry.W = Axes[2];
+	return true;
+}
+
+void FMaterialCacheGlobalFieldGrid::AddHostCell(FBuildCells& Cells, const FIntVector& Cell, const FUintVector4& Entry) const
+{
+	const FIntVector Rel = Cell - OriginCell;
+
+	Cells.HostCells.Add(FUintVector4(static_cast<uint32>((Rel.Z * static_cast<int32>(Resolution) + Rel.Y) * static_cast<int32>(Resolution) + Rel.X), 0u, 0u, 0u));
+	Cells.HostCells.Add(Entry);
+}
+
+void FMaterialCacheGlobalFieldGrid::ReportInstances() const
+{
+	UE_LOGF(LogRenderer, Display, "Material cache global field grid: %d instance(s), origin %ls, cell size %.0f, slot size %.1f", Instances.Num(), *Origin.ToString(), CellSize, SlotSize);
+
+	for (TSparseArray<FInstance>::TConstIterator It(Instances); It; ++It)
+	{
+		FIntVector CellMin;
+		FIntVector CellMax;
+		const bool bReached = GetCellRange(It->Bounds, CellMin, CellMax);
+
+		UE_LOGF(
+			LogRenderer, Display,
+			"  tag %u %ls: bounds %ls to %ls, %ls, %ls, %ls, cells %ls to %ls%ls",
+			It->Tag, *It->Field->Guid.ToString(), *It->Bounds.Min.ToString(), *It->Bounds.Max.ToString(),
+			It->Field->Desc.Storage == EMaterialCacheFieldStorage::Sparse ? TEXT("sparse") : TEXT("dense"),
+			It->bResident ? TEXT("resident") : TEXT("not resident"),
+			It->bAligned ? *FString::Printf(TEXT("aligned, %u slot(s) per cell"), 1u << It->AlignedShift) : TEXT("unaligned"),
+			*CellMin.ToString(), *CellMax.ToString(), bReached ? TEXT("") : TEXT(" (outside the grid)")
+		);
+	}
 }
 
 uint32 FMaterialCacheGlobalFieldGrid::GrownCapacity(uint32 Demand)
@@ -481,23 +657,23 @@ void FMaterialCacheGlobalFieldGrid::ShrinkPoolsToDemand(const FUintVector4& Dema
 
 	const uint32 Nodes    = FMath::Min(NodeCapacity, FMath::Max(MATERIAL_CACHE_GLOBAL_GRID_MIN_NODES, GrownCapacity(Demand.X)));
 	const uint32 Contests = FMath::Min(ContestCapacity, FMath::Max(MATERIAL_CACHE_GLOBAL_GRID_MIN_CONTESTS, GrownCapacity(Demand.Y)));
-	const uint32 Bricks   = FMath::Min(BrickCapacity, FMath::Max(MATERIAL_CACHE_GLOBAL_GRID_MIN_BRICKS, GrownCapacity(Demand.Z)));
+	const uint32 Leaves   = FMath::Min(LeafCapacity, FMath::Max(MATERIAL_CACHE_GLOBAL_GRID_MIN_LEAVES, GrownCapacity(Demand.Z)));
 
 	// Content?
-	if (Nodes == NodeCapacity && Contests == ContestCapacity && Bricks == BrickCapacity)
+	if (Nodes == NodeCapacity && Contests == ContestCapacity && Leaves == LeafCapacity)
 	{
 		return;
 	}
 
 	UE_LOGF(
 		LogRenderer, Display,
-		"Material cache global field grid: full rebuilds needed at most %u of %u nodes, %u of %u contest records and %u of %u brick leaves over the trim window; shrinking to %u, %u and %u and rebuilding",
-		Demand.X, NodeCapacity, Demand.Y, ContestCapacity, Demand.Z, BrickCapacity, Nodes, Contests, Bricks
+		"Material cache global field grid: full rebuilds needed at most %u of %u nodes, %u of %u contest records and %u of %u leaves over the trim window; shrinking to %u, %u and %u and rebuilding",
+		Demand.X, NodeCapacity, Demand.Y, ContestCapacity, Demand.Z, LeafCapacity, Nodes, Contests, Leaves
 	);
 
 	NodeCapacity    = Nodes;
 	ContestCapacity = Contests;
-	BrickCapacity   = Bricks;
+	LeafCapacity    = Leaves;
 
 	bAwaitingFull = true;
 	MarkAllDirty();
@@ -519,7 +695,7 @@ void FMaterialCacheGlobalFieldGrid::Register(const TSharedPtr<const FMaterialCac
 	PrepareInstance(Instance);
 
 	FMaterialCacheFieldProvider::FTableOffsets TableOffsets;
-	Instance.bResident = FMaterialCacheFieldProvider::Get().GetBrickTableOffsets(Field->Guid, TableOffsets);
+	Instance.bResident = FMaterialCacheFieldProvider::Get().GetTableOffsets(Field->Guid, TableOffsets);
 
 	MarkDirty(Instance.Bounds);
 	Registered.Add(Field->Guid, Instances.Add(MoveTemp(Instance)));
@@ -541,7 +717,7 @@ void FMaterialCacheGlobalFieldGrid::SyncResidency()
 	for (TSparseArray<FInstance>::TIterator It(Instances); It; ++It)
 	{
 		FMaterialCacheFieldProvider::FTableOffsets TableOffsets;
-		const bool bResident = Provider.GetBrickTableOffsets(It->Field->Guid, TableOffsets);
+		const bool bResident = Provider.GetTableOffsets(It->Field->Guid, TableOffsets);
 
 		if (bResident != It->bResident)
 		{
@@ -604,6 +780,12 @@ void FMaterialCacheGlobalFieldGrid::MarkAllDirty()
 void FMaterialCacheGlobalFieldGrid::Update(FRDGBuilder& GraphBuilder)
 {
 	SCOPE_CYCLE_COUNTER(STAT_MaterialCache_GridUpdate);
+
+	// The build shaders are SM6 only
+	if (!IsFeatureLevelSupported(GMaxRHIShaderPlatform, ERHIFeatureLevel::SM6))
+	{
+		return;
+	}
 	
 	// Always apply
 	ApplySettings();
@@ -661,7 +843,7 @@ void FMaterialCacheGlobalFieldGrid::SyncBeforeConsumers(FRDGBuilder& GraphBuilde
 		FRDGBufferAccess(GraphBuilder.RegisterExternalBuffer(GridBuffer), ERHIAccess::SRVMask),
 		FRDGBufferAccess(GraphBuilder.RegisterExternalBuffer(NodesBuffer), ERHIAccess::SRVMask),
 		FRDGBufferAccess(GraphBuilder.RegisterExternalBuffer(ContestsBuffer), ERHIAccess::SRVMask),
-		FRDGBufferAccess(GraphBuilder.RegisterExternalBuffer(BricksBuffer), ERHIAccess::SRVMask) });
+		FRDGBufferAccess(GraphBuilder.RegisterExternalBuffer(LeavesBuffer), ERHIAccess::SRVMask) });
 }
 
 void FMaterialCacheGlobalFieldGrid::AddArgsPass(FRDGBuilder& GraphBuilder, const FMaterialCacheGlobalFieldGridBuildParameters& Common, const FBuildPasses& Passes, uint32 CountSlot, uint32 BaseInSlot, uint32 TotalSlot, uint32 CountClamp, uint32 CountBias, uint32 ElementsPerGroup, uint32 ArgSlot)
@@ -687,7 +869,7 @@ bool FMaterialCacheGlobalFieldGrid::EnsurePools()
 	const uint32 CellCount = Resolution * Resolution * Resolution;
 	if (!GridBuffer.IsValid() || GridBuffer->Desc.NumElements != CellCount)
 	{
-		GridBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), CellCount), TEXT("MaterialCache.GlobalFieldGrid"));
+		GridBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector4), CellCount), TEXT("MaterialCache.GlobalFieldGrid"));
 		bRecreated = true;
 	}
 
@@ -704,9 +886,9 @@ bool FMaterialCacheGlobalFieldGrid::EnsurePools()
 		bRecreated = true;
 	}
 
-	if (!BricksBuffer.IsValid() || BricksBuffer->Desc.NumElements != BrickCapacity)
+	if (!LeavesBuffer.IsValid() || LeavesBuffer->Desc.NumElements != LeafCapacity)
 	{
-		BricksBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector2), BrickCapacity), TEXT("MaterialCache.GlobalFieldGridBricks"));
+		LeavesBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector2), LeafCapacity), TEXT("MaterialCache.GlobalFieldGridLeaves"));
 		bRecreated = true;
 	}
 
@@ -724,13 +906,13 @@ void FMaterialCacheGlobalFieldGrid::ReleasePools()
 	GridBuffer     = nullptr;
 	NodesBuffer    = nullptr;
 	ContestsBuffer = nullptr;
-	BricksBuffer   = nullptr;
+	LeavesBuffer   = nullptr;
 	CountersBuffer = nullptr;
 
 	GridSRV     = nullptr;
 	NodesSRV    = nullptr;
 	ContestsSRV = nullptr;
-	BricksSRV   = nullptr;
+	LeavesSRV   = nullptr;
 
 	CountersReadback.Reset();
 	bReadbackPending = false;
@@ -741,7 +923,7 @@ void FMaterialCacheGlobalFieldGrid::ReleasePools()
 	WalkCapacity    = MATERIAL_CACHE_GLOBAL_GRID_MIN_WALK;
 	NodeCapacity    = MATERIAL_CACHE_GLOBAL_GRID_MIN_NODES;
 	ContestCapacity = MATERIAL_CACHE_GLOBAL_GRID_MIN_CONTESTS;
-	BrickCapacity   = MATERIAL_CACHE_GLOBAL_GRID_MIN_BRICKS;
+	LeafCapacity    = MATERIAL_CACHE_GLOBAL_GRID_MIN_LEAVES;
 
 	BuiltNodes    = 0;
 	BuiltContests = 0;
@@ -782,8 +964,8 @@ FMaterialCacheGlobalFieldGrid::FBuildBatch FMaterialCacheGlobalFieldGrid::BeginB
 	{
 		UE_LOGF(
 			LogRenderer, Display,
-			"Material cache global field grid: compacting; an incremental build filled a pool (tails %u nodes of %u, %u contests of %u, %u brick leaves of %u), rebuilding all %d reached cell(s) after %u builds",
-			BuiltNodes, NodeCapacity, BuiltContests, ContestCapacity, BuiltLeaves, BrickCapacity, CellStates.Num(), RebuildCount
+			"Material cache global field grid: compacting; an incremental build filled a pool (tails %u nodes of %u, %u contests of %u, %u leaves of %u), rebuilding all %d reached cell(s) after %u builds",
+			BuiltNodes, NodeCapacity, BuiltContests, ContestCapacity, BuiltLeaves, LeafCapacity, CellStates.Num(), RebuildCount
 		);
 
 		bCompacting = false;
@@ -873,7 +1055,7 @@ FMaterialCacheGlobalFieldGrid::FBuildPlacements FMaterialCacheGlobalFieldGrid::G
 
 		// Placed yet?
 		FMaterialCacheFieldProvider::FTableOffsets TableOffsets;
-		if (!Provider.GetBrickTableOffsets(Field.Guid, TableOffsets))
+		if (!Provider.GetTableOffsets(Field.Guid, TableOffsets))
 		{
 			continue;
 		}
@@ -900,31 +1082,32 @@ FMaterialCacheGlobalFieldGrid::FBuildPlacements FMaterialCacheGlobalFieldGrid::G
 		UE::HLSL::FMaterialCacheGlobalGridInstancePlacement& Rows = Out.Rows.AddDefaulted_GetRef();
 
 		WriteAffineRows(
-			FieldBrickOfWorld(Field, Origin, FVector::ZeroVector),
-			FieldBrickOfWorld(Field, Origin, FVector::XAxisVector),
-			FieldBrickOfWorld(Field, Origin, FVector::YAxisVector),
-			FieldBrickOfWorld(Field, Origin, FVector::ZAxisVector),
-			&Claim.WorldToBrickRow0
+			FieldCellOfWorld(Field, Origin, FVector::ZeroVector),
+			FieldCellOfWorld(Field, Origin, FVector::XAxisVector),
+			FieldCellOfWorld(Field, Origin, FVector::YAxisVector),
+			FieldCellOfWorld(Field, Origin, FVector::ZAxisVector),
+			&Claim.WorldToCellRow0
 		);
 
 		WriteAffineRows(
-			WorldOfFieldBrick(Field, Origin, FVector::ZeroVector),
-			WorldOfFieldBrick(Field, Origin, FVector::XAxisVector),
-			WorldOfFieldBrick(Field, Origin, FVector::YAxisVector),
-			WorldOfFieldBrick(Field, Origin, FVector::ZAxisVector),
-			&Rows.BrickToWorldRow0
+			WorldOfFieldCell(Field, Origin, FVector::ZeroVector),
+			WorldOfFieldCell(Field, Origin, FVector::XAxisVector),
+			WorldOfFieldCell(Field, Origin, FVector::YAxisVector),
+			WorldOfFieldCell(Field, Origin, FVector::ZAxisVector),
+			&Rows.CellToWorldRow0
 		);
 
-		Claim.PackedBrickGrid    = PackBrickGrid(Field.Desc.BrickGrid);
-		Claim.BrickTableOffset   = TableOffsets.Slots;
-		Claim.OccupancyOffset    = TableOffsets.Mips;
-		Claim.MipCount           = static_cast<uint32>(GetMaterialCacheFieldMipLevelCount(Field.Desc.BrickGrid));
-		Claim.BrickBlocksOffset  = TableOffsets.Blocks;
-		Claim.BrickMomentsOffset = TableOffsets.Moments;
-		Claim.Pad0               = 0;
-		Claim.Pad1               = 0;
+		Claim.PackedCellGrid      = PackCellGrid(Field.Desc.CellGrid);
+		Claim.OccupancyOffset     = TableOffsets.Mips;
+		Claim.MipCount            = static_cast<uint32>(GetMaterialCacheFieldMipLevelCount(Field.Desc.CellGrid));
+		Claim.Flags               = Field.Desc.Storage == EMaterialCacheFieldStorage::Sparse ? MATERIAL_CACHE_GLOBAL_GRID_CLAIM_SPARSE : 0u;
+		Claim.MomentsBlocksOffset = TableOffsets.Blocks;
+		Claim.MomentsOffset       = TableOffsets.Moments;
+		Claim.LeafSlotsOffset     = TableOffsets.LeafSlots;
 
-		Identity.TagAndFlags = Instance.Tag | ((Instance.bAligned ? MATERIAL_CACHE_GLOBAL_GRID_INSTANCE_ALIGNED : 0u) << MATERIAL_CACHE_GLOBAL_GRID_IDENTITY_FLAGS_SHIFT);
+		Identity.TagAndFlags = Instance.Tag
+			| ((Instance.bAligned ? MATERIAL_CACHE_GLOBAL_GRID_INSTANCE_ALIGNED : 0u) << MATERIAL_CACHE_GLOBAL_GRID_IDENTITY_FLAGS_SHIFT)
+			| (static_cast<uint32>(Instance.AlignedShift) << (MATERIAL_CACHE_GLOBAL_GRID_IDENTITY_FLAGS_SHIFT + MATERIAL_CACHE_GLOBAL_GRID_INSTANCE_SHIFT_SHIFT));
 		Identity.PeerGroup   = Instance.PeerGroup;
 	}
 
@@ -970,16 +1153,14 @@ FMaterialCacheGlobalFieldGrid::FBuildCells FMaterialCacheGlobalFieldGrid::Gather
 	return Out;
 }
 
-void FMaterialCacheGlobalFieldGrid::RankCells(const FBuildBatch& Batch, FBuildCells& Cells)
+void FMaterialCacheGlobalFieldGrid::RankCells(const FBuildBatch& Batch, const TArray<FPlacement>& Placements, FBuildCells& Cells)
 {
 	for (const FIntVector& Cell : Batch.Cells)
 	{
 		if (!Cells.Lists.Contains(Cell))
 		{
 			CellStates.Remove(Cell);
-			
-			const FIntVector Rel = Cell - OriginCell;
-			Cells.HostCells.Add(FUintVector2(static_cast<uint32>((Rel.Z * static_cast<int32>(Resolution) + Rel.Y) * static_cast<int32>(Resolution) + Rel.X), MATERIAL_CACHE_GLOBAL_GRID_NONE));
+			AddHostCell(Cells, Cell, FUintVector4(MATERIAL_CACHE_GLOBAL_GRID_NONE));
 		}
 	}
 
@@ -1005,13 +1186,16 @@ void FMaterialCacheGlobalFieldGrid::RankCells(const FBuildBatch& Batch, FBuildCe
 			bOneTag = bOneTag && Candidate.Tag == List[0].Tag;
 		}
 
-		const FIntVector Rel  = Cell - OriginCell;
-		const uint32     Flat = static_cast<uint32>((Rel.Z * static_cast<int32>(Resolution) + Rel.Y) * static_cast<int32>(Resolution) + Rel.X);
-
-		// Early setter
+		// Early setter, straight to the owner's slots where it can
 		if (bOneTag)
 		{
-			Cells.HostCells.Add(FUintVector2(Flat, List[0].Tag));
+			FUintVector4 Entry;
+			if (!MakeWideEntry(*Placements[List[0].Placement].Instance, Cell, Entry))
+			{
+				Entry = FUintVector4((MATERIAL_CACHE_GLOBAL_GRID_KIND_TAG << MATERIAL_CACHE_GLOBAL_GRID_KIND_SHIFT) | List[0].Tag, 0u, 0u, 0u);
+			}
+
+			AddHostCell(Cells, Cell, Entry);
 			continue;
 		}
 
@@ -1053,7 +1237,7 @@ FMaterialCacheGlobalFieldGrid::FBuildGraph FMaterialCacheGlobalFieldGrid::Create
 	
 	if (Cells.HostCells.IsEmpty())
 	{
-		Cells.HostCells.Add(FUintVector2(0, 0));
+		Cells.HostCells.AddZeroed(MATERIAL_CACHE_GLOBAL_GRID_HOST_CELL_UINT4S);
 	}
 
 	UploadBytes =
@@ -1089,13 +1273,13 @@ FMaterialCacheGlobalFieldGrid::FBuildGraph FMaterialCacheGlobalFieldGrid::Create
 	FRDGBufferRef RecordArrivals = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), RecordCapacity), TEXT("MaterialCache.GlobalFieldGrid.RecordArrivals"));
 	FRDGBufferRef Nodes        = GraphBuilder.RegisterExternalBuffer(NodesBuffer);
 	FRDGBufferRef Contests     = GraphBuilder.RegisterExternalBuffer(ContestsBuffer);
-	FRDGBufferRef Bricks       = GraphBuilder.RegisterExternalBuffer(BricksBuffer);
+	FRDGBufferRef Leaves       = GraphBuilder.RegisterExternalBuffer(LeavesBuffer);
 	FRDGBufferRef GridCells    = GraphBuilder.RegisterExternalBuffer(GridBuffer);
 	
 	FRDGBufferRef Counters     = GraphBuilder.RegisterExternalBuffer(CountersBuffer);
 	FRDGBufferRef IndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(MATERIAL_CACHE_GLOBAL_GRID_ARGS), TEXT("MaterialCache.GlobalFieldGrid.IndirectArgs"));
 
-	FRDGBufferUAVRef CellsUAV        = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(GridCells, PF_R32_UINT));
+	FRDGBufferUAVRef CellsUAV        = GraphBuilder.CreateUAV(GridCells);
 	FRDGBufferUAVRef IndirectArgsUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(IndirectArgs, PF_R32_UINT));
 
 	if (Batch.bFull)
@@ -1118,10 +1302,10 @@ FMaterialCacheGlobalFieldGrid::FBuildGraph FMaterialCacheGlobalFieldGrid::Create
 	Common.CellRanges = GraphBuilder.CreateSRV(CellRangesBuffer);
 	Common.CellCandidates = GraphBuilder.CreateSRV(CandidatesBuffer);
 	Common.HostCells = GraphBuilder.CreateSRV(HostCellsBuffer);
-	Common.FieldBrickTable = FieldBinding.BrickTableSRV ? FieldBinding.BrickTableSRV : EmptyStructured;
-	Common.FieldBrickBlocks = FieldBinding.BrickBlocksSRV ? FieldBinding.BrickBlocksSRV : EmptyStructured;
-	Common.FieldBrickMoments = FieldBinding.BrickMomentsSRV ? FieldBinding.BrickMomentsSRV : EmptyStructured;
+	Common.FieldMomentsBlocks = FieldBinding.MomentsBlocksSRV ? FieldBinding.MomentsBlocksSRV : EmptyStructured;
+	Common.FieldMoments = FieldBinding.MomentsSRV ? FieldBinding.MomentsSRV : EmptyStructured;
 	Common.FieldOccupancyMips = FieldBinding.OccupancyMipsSRV ? FieldBinding.OccupancyMipsSRV : EmptyStructured;
+	Common.FieldLeafSlots = FieldBinding.LeafSlotsSRV ? FieldBinding.LeafSlotsSRV : EmptyStructured;
 	Common.WalkList = GraphBuilder.CreateUAV(WalkList);
 	Common.Records = GraphBuilder.CreateUAV(Records);
 	Common.RecordMeta = GraphBuilder.CreateUAV(RecordMeta);
@@ -1130,7 +1314,7 @@ FMaterialCacheGlobalFieldGrid::FBuildGraph FMaterialCacheGlobalFieldGrid::Create
 	Common.RecordArrivals = GraphBuilder.CreateUAV(RecordArrivals);
 	Common.Nodes = GraphBuilder.CreateUAV(Nodes);
 	Common.Contests = GraphBuilder.CreateUAV(Contests);
-	Common.Bricks = GraphBuilder.CreateUAV(Bricks);
+	Common.Leaves = GraphBuilder.CreateUAV(Leaves);
 	Common.Cells = CellsUAV;
 	Common.Counters = GraphBuilder.CreateUAV(Counters);
 	Common.IndirectArgs = nullptr;
@@ -1147,7 +1331,7 @@ FMaterialCacheGlobalFieldGrid::FBuildGraph FMaterialCacheGlobalFieldGrid::Create
 	Common.WalkEndSlot = MATERIAL_CACHE_GLOBAL_GRID_COUNTER_WALK_END_FIRST;
 	Common.NodeCapacity = NodeCapacity;
 	Common.ContestCapacity = ContestCapacity;
-	Common.BrickCapacity = BrickCapacity;
+	Common.LeafCapacity = LeafCapacity;
 	Common.CountSlot = 0;
 	Common.CountClamp = 0;
 	Common.CountBias = 0;
@@ -1257,7 +1441,7 @@ void FMaterialCacheGlobalFieldGrid::AddStatsPass(FRDGBuilder& GraphBuilder, cons
 	Parameters->WalkCapacity    = WalkCapacity;
 	Parameters->NodeCapacity    = NodeCapacity;
 	Parameters->ContestCapacity = ContestCapacity;
-	Parameters->BrickCapacity   = BrickCapacity;
+	Parameters->LeafCapacity    = LeafCapacity;
 
 	FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("PrintStats"), Shader, Parameters, FIntVector(1, 1, 1));
 }
@@ -1281,10 +1465,10 @@ void FMaterialCacheGlobalFieldGrid::EnqueueCountersReadback(FRDGBuilder& GraphBu
 
 void FMaterialCacheGlobalFieldGrid::PublishPoolViews(FRDGBuilder& GraphBuilder)
 {
-	GridSRV     = GridBuffer->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo(PF_R32_UINT));
+	GridSRV     = GridBuffer->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo());
 	NodesSRV    = NodesBuffer->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo());
 	ContestsSRV = ContestsBuffer->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo());
-	BricksSRV   = BricksBuffer->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo());
+	LeavesSRV   = LeavesBuffer->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo());
 }
 
 void FMaterialCacheGlobalFieldGrid::Build(FRDGBuilder& GraphBuilder)
@@ -1303,10 +1487,15 @@ void FMaterialCacheGlobalFieldGrid::Build(FRDGBuilder& GraphBuilder)
 		return;
 	}
 
-	RankCells(Batch, Cells);
+	RankCells(Batch, Placements.List, Cells);
+
+	if (CVarMaterialCacheGlobalGridReport.GetValueOnRenderThread() != 0)
+	{
+		ReportInstances();
+	}
 
 	LastBuildCells = static_cast<uint32>(Cells.Coords.Num());
-	LastHostCells  = static_cast<uint32>(Cells.HostCells.Num());
+	LastHostCells  = static_cast<uint32>(Cells.HostCells.Num() / MATERIAL_CACHE_GLOBAL_GRID_HOST_CELL_UINT4S);
 	LastPlacements = static_cast<uint32>(Placements.List.Num());
 	LastCandidates = static_cast<uint32>(Cells.Candidates.Num());
 
@@ -1335,7 +1524,7 @@ void FMaterialCacheGlobalFieldGrid::PollReadback()
 	const uint32* Data = static_cast<const uint32*>(CountersReadback->Lock(MATERIAL_CACHE_GLOBAL_GRID_COUNTERS * sizeof(uint32)));
 	BuiltNodes    = Data[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_TAIL_NODES];
 	BuiltContests = Data[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_TAIL_CONTESTS];
-	BuiltLeaves   = Data[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_TAIL_BRICKS];
+	BuiltLeaves   = Data[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_TAIL_LEAVES];
 	BuiltWalk     = Data[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_WALK];
 	
 	uint32     Overflow = Data[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_OVERFLOW];
@@ -1421,8 +1610,8 @@ void FMaterialCacheGlobalFieldGrid::PollReadback()
 	if (Overflow & MATERIAL_CACHE_GLOBAL_GRID_OVERFLOW_LEAVES)
 	{
 		const uint32 Grown = GrownCapacity(BuiltLeaves);
-		UE_LOGF(LogRenderer, Display, "Material cache global field grid: the build wanted %u brick leaves and the pool held %u; growing to %u and rebuilding", BuiltLeaves, BrickCapacity, Grown);
-		BrickCapacity = Grown;
+		UE_LOGF(LogRenderer, Display, "Material cache global field grid: the build wanted %u leaves and the pool held %u; growing to %u and rebuilding", BuiltLeaves, LeafCapacity, Grown);
+		LeafCapacity = Grown;
 	}
 
 	MarkAllDirty();
@@ -1439,15 +1628,15 @@ FMaterialCacheGlobalFieldGridBindingData FMaterialCacheGlobalFieldGrid::GetBindi
 
 	const FDFVector3 DFOrigin(Origin);
 
-	Out.GridSRV           = GridSRV;
-	Out.NodesSRV          = NodesSRV;
-	Out.ContestsSRV       = ContestsSRV;
-	Out.BricksSRV         = BricksSRV;
-	Out.OriginHigh        = DFOrigin.High;
-	Out.OriginLow         = DFOrigin.Low;
-	Out.InvCellSize       = static_cast<float>(1.0 / CellSize);
-	Out.Resolution        = Resolution;
-	Out.BricksPerCellLog2 = BricksPerCellLog2;
+	Out.GridSRV          = GridSRV;
+	Out.NodesSRV         = NodesSRV;
+	Out.ContestsSRV      = ContestsSRV;
+	Out.LeavesSRV        = LeavesSRV;
+	Out.OriginHigh       = DFOrigin.High;
+	Out.OriginLow        = DFOrigin.Low;
+	Out.InvCellSize      = static_cast<float>(1.0 / CellSize);
+	Out.Resolution       = Resolution;
+	Out.SlotsPerCellLog2 = SlotsPerCellLog2;
 
 	return Out;
 }
@@ -1462,7 +1651,7 @@ void FMaterialCacheGlobalFieldGrid::UpdateStats()
 	GridBufferStat.Set(GridBuffer.IsValid() ? GridBuffer->GetSize() : 0);
 	NodesBufferStat.Set(NodesBuffer.IsValid() ? NodesBuffer->GetSize() : 0);
 	ContestsBufferStat.Set(ContestsBuffer.IsValid() ? ContestsBuffer->GetSize() : 0);
-	BricksBufferStat.Set(BricksBuffer.IsValid() ? BricksBuffer->GetSize() : 0);
+	LeavesBufferStat.Set(LeavesBuffer.IsValid() ? LeavesBuffer->GetSize() : 0);
 
 	SET_DWORD_STAT(STAT_MaterialCacheGlobalGridFields, Instances.Num());
 	SET_DWORD_STAT(STAT_MaterialCacheGlobalGridPlacements, LastPlacements);
@@ -1472,7 +1661,7 @@ void FMaterialCacheGlobalFieldGrid::UpdateStats()
 	SET_DWORD_STAT(STAT_MaterialCacheGlobalGridRecords, LastBuildCells + BuiltWalk);
 	SET_DWORD_STAT(STAT_MaterialCacheGlobalGridNodes, BuiltNodes);
 	SET_DWORD_STAT(STAT_MaterialCacheGlobalGridContests, BuiltContests);
-	SET_DWORD_STAT(STAT_MaterialCacheGlobalGridBrickLeaves, BuiltLeaves);
+	SET_DWORD_STAT(STAT_MaterialCacheGlobalGridLeaves, BuiltLeaves);
 	SET_DWORD_STAT(STAT_MaterialCacheGlobalGridRebuilds, RebuildCount);
 #endif // STATS
 }

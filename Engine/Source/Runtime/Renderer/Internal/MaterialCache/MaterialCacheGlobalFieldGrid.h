@@ -33,12 +33,17 @@ struct FMaterialCacheGlobalFieldGridBindingData
 	FRHIShaderResourceView* GridSRV = nullptr;
 	FRHIShaderResourceView* NodesSRV = nullptr;
 	FRHIShaderResourceView* ContestsSRV = nullptr;
-	FRHIShaderResourceView* BricksSRV = nullptr;
+
+	/** View of the direct leaf pool */
+	FRHIShaderResourceView* LeavesSRV = nullptr;
+
 	FVector3f OriginHigh = FVector3f::ZeroVector;
 	FVector3f OriginLow = FVector3f::ZeroVector;
 	float InvCellSize = 0.0f;
 	uint32 Resolution = 0;
-	uint32 BricksPerCellLog2 = 0;
+
+	/** Log2 of slots per cell per axis */
+	uint32 SlotsPerCellLog2 = 0;
 };
 
 struct FBuildBatch;
@@ -68,6 +73,9 @@ private:
 		uint32 PeerGroup = 0;
 		uint16 Tag = 0;
 		bool bAligned = false;
+
+		/** Log2 of grid slots per field cell when aligned */
+		uint8 AlignedShift = 0;
 
 		/** Placed in the provider as of the last residency sync */
 		bool bResident = false;
@@ -143,7 +151,9 @@ private:
 		TArray<FIntVector4> Coords;
 		TArray<FUintVector2> Ranges;
 		TArray<uint32> Candidates;
-		TArray<FUintVector2> HostCells;
+
+		/** Cell index then entry, per cell the host decides */
+		TArray<FUintVector4> HostCells;
 	};
 
 	struct FBuildPasses
@@ -177,6 +187,12 @@ private:
 
 	void PrepareInstance(FInstance& Instance) const;
 
+	bool MakeWideEntry(const FInstance& Instance, const FIntVector& Cell, FUintVector4& OutEntry) const;
+
+	void AddHostCell(FBuildCells& Cells, const FIntVector& Cell, const FUintVector4& Entry) const;
+
+	void ReportInstances() const;
+
 	void MarkDirty(const FBox& Bounds);
 
 	void MarkAllDirty();
@@ -201,7 +217,7 @@ private:
 
 	FBuildCells GatherCellCandidates(const FBuildBatch& Batch, const TArray<FPlacement>& Placements) const;
 
-	void RankCells(const FBuildBatch& Batch, FBuildCells& Cells);
+	void RankCells(const FBuildBatch& Batch, const TArray<FPlacement>& Placements, FBuildCells& Cells);
 
 	FBuildGraph CreateBuildGraph(FRDGBuilder& GraphBuilder, const FBuildBatch& Batch, FBuildPlacements& Placements, FBuildCells& Cells);
 
@@ -274,16 +290,17 @@ private:
 
 	double CellSize = 0.0;
 
-	/** World size of one brick and of one voxel on the grid's lattice, derived from the cell size and the shift */
-	double BrickSize = 0.0;
+	/** World size of one slot on the grid's lattice */
+	double SlotSize = 0.0;
 
 	double VoxelSize = 0.0;
 
 	uint32 Resolution = 0;
 
-	uint32 BricksPerCellLog2 = 0;
+	/** Log2 of slots per cell per axis */
+	uint32 SlotsPerCellLog2 = 0;
 
-	/** Tree depth below a cell, the bricks-per-cell shift over the node shift */
+	/** Tree depth below a cell */
 	uint32 Levels = 0;
 
 	/** Where the view last was, before snapping */
@@ -292,6 +309,12 @@ private:
 	bool bContest = true;
 	bool bFisherContest = true;
 	bool bBoundaryTest = false;
+
+	/** Single owner root cells carry the owner's cell scale, offset and slot base */
+	bool bWideEntries = true;
+
+	/** Direct leaves of fields coarser than the slot start at the deepest node holding the slot */
+	bool bStartNodes = true;
 
 	uint32 BuiltNodes = 0;
 
@@ -307,7 +330,8 @@ private:
 
 	uint32 ContestCapacity = 0;
 
-	uint32 BrickCapacity = 0;
+	/** Direct leaves the pool holds */
+	uint32 LeafCapacity = 0;
 
 	uint32 LastBuildCells = 0;
 
@@ -329,7 +353,8 @@ private:
 
 	TRefCountPtr<FRDGPooledBuffer> ContestsBuffer;
 
-	TRefCountPtr<FRDGPooledBuffer> BricksBuffer;
+	/** Direct leaf pool */
+	TRefCountPtr<FRDGPooledBuffer> LeavesBuffer;
 
 	TRefCountPtr<FRDGPooledBuffer> CountersBuffer;
 
@@ -339,7 +364,8 @@ private:
 
 	FRHIShaderResourceView* ContestsSRV = nullptr;
 
-	FRHIShaderResourceView* BricksSRV = nullptr;
+	/** View of the direct leaf pool */
+	FRHIShaderResourceView* LeavesSRV = nullptr;
 
 	/** The counters of the build in flight, one at a time */
 	TUniquePtr<FRHIGPUBufferReadback> CountersReadback;
@@ -360,5 +386,5 @@ private:
 	FMaterialCacheMemoryStat GridBufferStat;
 	FMaterialCacheMemoryStat NodesBufferStat;
 	FMaterialCacheMemoryStat ContestsBufferStat;
-	FMaterialCacheMemoryStat BricksBufferStat;
+	FMaterialCacheMemoryStat LeavesBufferStat;
 };

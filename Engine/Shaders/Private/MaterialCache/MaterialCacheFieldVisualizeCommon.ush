@@ -3,14 +3,16 @@
 
 #include "/Engine/Private/MaterialCache/MaterialCacheField.ush"
 
-#define MATERIAL_CACHE_VISUALIZE_ALPHA_CUTOFF     0.99f
-#define MATERIAL_CACHE_VISUALIZE_SAFE_DIRECTION   1e-8f
-#define MATERIAL_CACHE_VISUALIZE_PLANE_EPSILON    1e-6f
+#define MATERIAL_CACHE_VISUALIZE_ALPHA_CUTOFF      0.99f
+#define MATERIAL_CACHE_VISUALIZE_SAFE_DIRECTION    1e-8f
+#define MATERIAL_CACHE_VISUALIZE_PLANE_EPSILON     1e-6f
+#define MATERIAL_CACHE_VISUALIZE_MIN_CELL_SCALE    1e-12f
 #define MATERIAL_CACHE_VISUALIZE_BROKEN_FACE_ALPHA 0.4f
 
-static const float3 MaterialCacheVisualizeBrokenColor = float3(1.00f, 0.04f, 0.04f);
-static const float3 MaterialCacheVisualizeFaintColor  = float3(0.05f, 0.35f, 0.45f);
-static const float3 MaterialCacheVisualizeRimColor    = float3(1.00f, 1.00f, 1.00f);
+static const float3 MaterialCacheVisualizeBrokenColor         = float3(1.00f, 0.04f, 0.04f);
+static const float3 MaterialCacheVisualizeRimColor            = float3(1.00f, 1.00f, 1.00f);
+static const float  MaterialCacheVisualizePlaneOutlineOpacity = 0.35f;
+static const float  MaterialCacheVisualizePlaneLift           = 0.35f;
 
 struct FCellWalk
 {
@@ -21,8 +23,16 @@ struct FCellWalk
 	uint   EnterAxis;
 };
 
-struct FFieldBrickAxes
+struct FSlabHit
 {
+	float TEnter;
+	float TLeave;
+	uint  EnterAxis;
+};
+
+struct FFieldCellFrame
+{
+	float3 OriginTWS;
 	float3 X;
 	float3 Y;
 	float3 Z;
@@ -75,17 +85,22 @@ bool AdvanceCellWalk(inout FCellWalk Walk, int3 CellCount)
 	return all(Walk.Cell >= 0) && all(Walk.Cell < CellCount);
 }
 
+bool StepCellWalk(inout FCellWalk Walk, int3 CellCount, float CellExit, float TEnd, inout float T)
+{
+	// Last cell?
+	if (CellExit >= TEnd)
+	{
+		return false;
+	}
+
+	T = CellExit;
+
+	return AdvanceCellWalk(Walk, CellCount);
+}
+
 float3 SafeDirection(float3 Direction)
 {
 	return Direction + (abs(Direction) < MATERIAL_CACHE_VISUALIZE_SAFE_DIRECTION) * MATERIAL_CACHE_VISUALIZE_SAFE_DIRECTION;
-}
-
-void IntersectSlab(float3 Origin, float3 InvDirection, float3 BoxMin, float3 BoxMax, out float3 OutTMin3, out float3 OutTMax3)
-{
-	const float3 T0 = (BoxMin - Origin) * InvDirection;
-	const float3 T1 = (BoxMax - Origin) * InvDirection;
-	OutTMin3 = min(T0, T1);
-	OutTMax3 = max(T0, T1);
 }
 
 uint GetSlabEntryAxis(float3 TMin3)
@@ -103,10 +118,26 @@ uint GetSlabEntryAxis(float3 TMin3)
 	return 0;
 }
 
-float GetCellEdgeDistance(float3 LocalIn)
+FSlabHit IntersectSlab(float3 Origin, float3 InvDirection, float3 BoxMin, float3 BoxMax)
 {
-	const float3 EdgeDist3 = min(LocalIn, 1.0f - LocalIn);
-	return max(min(EdgeDist3.x, EdgeDist3.y), min(max(EdgeDist3.x, EdgeDist3.y), EdgeDist3.z));
+	const float3 T0    = (BoxMin - Origin) * InvDirection;
+	const float3 T1    = (BoxMax - Origin) * InvDirection;
+	const float3 TMin3 = min(T0, T1);
+	const float3 TMax3 = max(T0, T1);
+
+	FSlabHit Hit;
+	Hit.TEnter    = max(max(TMin3.x, TMin3.y), max(TMin3.z, 0.0f));
+	Hit.TLeave    = min(TMax3.x, min(TMax3.y, TMax3.z));
+	Hit.EnterAxis = GetSlabEntryAxis(TMin3);
+	return Hit;
+}
+
+bool LoadSceneTWS(Texture2D SceneDepth, float2 PixelPos, out float3 OutSceneTWS)
+{
+	const float DeviceZ = SceneDepth.Load(int3(PixelPos, 0)).r;
+	OutSceneTWS = SvPositionToTranslatedWorld(float4(PixelPos, DeviceZ, 1.0f));
+
+	return DeviceZ > 0.0f;
 }
 
 bool IsOnCellEdge(float3 Local, float Width)
@@ -165,10 +196,26 @@ float GetPlaneShade(float Along, float3 Direction, float Floor, float Ceiling)
 	return lerp(Floor, Ceiling, abs(Along) / max(length(Direction), MATERIAL_CACHE_VISUALIZE_PLANE_EPSILON));
 }
 
-bool IsCheckerDark(float2 InPlane, float Cells)
+float3 GetPlaneFaceColor(float3 BaseColor, float Lift, float Along, float3 Direction, float2 InPlane, float CheckerDarken)
 {
-	const float2 Checker = InPlane * Cells;
-	return (((uint)floor(Checker.x) + (uint)floor(Checker.y)) & 1u) != 0u;
+	const float ShadeFloor   = 0.55f;
+	const float ShadeCeiling = 1.25f;
+	const float CheckerCells = 4.0f;
+
+	const float2 Checker = InPlane * CheckerCells;
+	const bool   bDark   = (((uint)floor(Checker.x) + (uint)floor(Checker.y)) & 1u) != 0u;
+	const float  Shade   = GetPlaneShade(Along, Direction, ShadeFloor, ShadeCeiling);
+	const float  Darken  = bDark ? 1.0f - CheckerDarken : 1.0f;
+
+	return saturate(lerp(BaseColor, (float3)1.0f, Lift) * Shade * Darken);
+}
+
+float GetPlaneFaceAlpha(bool bRim, float Opacity)
+{
+	const float FaceOpacityScale = 8.0f;
+	const float FaceMinOpacity   = 0.85f;
+
+	return bRim ? 1.0f : max(Opacity * FaceOpacityScale, FaceMinOpacity);
 }
 
 float3 DepthRamp(float X)
@@ -211,9 +258,9 @@ float3 GetHashColor(uint Hash)
 	return Color * 0.75f + 0.25f;
 }
 
-float3 GetBrickColor(uint3 Brick)
+float3 GetCellColor(uint3 Cell)
 {
-	return GetHashColor(Brick.x * 73856093u ^ Brick.y * 19349663u ^ Brick.z * 83492791u);
+	return GetHashColor(Cell.x * 73856093u ^ Cell.y * 19349663u ^ Cell.z * 83492791u);
 }
 
 float3 GetTagColor(uint Tag)
@@ -221,19 +268,20 @@ float3 GetTagColor(uint Tag)
 	return GetHashColor(Tag * 2654435761u);
 }
 
-float3 FieldDeltaToBrick(FMaterialCacheField Field, float3 Delta)
+float3 FieldDeltaToCell(FMaterialCacheField Field, float3 Delta)
 {
 	if (Field.bPlacement)
 	{
 		return float3(dot(Field.PlacementRow0, Delta), dot(Field.PlacementRow1, Delta), dot(Field.PlacementRow2, Delta));
 	}
 
-	return Delta * Field.InvExtentTimesBrickGrid;
+	return Delta * Field.InvExtentTimesCellGrid;
 }
 
-FFieldBrickAxes GetFieldBrickAxes(FMaterialCacheField Field)
+FFieldCellFrame GetFieldCellFrame(FMaterialCacheField Field)
 {
-	FFieldBrickAxes Out;
+	FFieldCellFrame Out;
+	Out.OriginTWS = DFFastToTranslatedWorld(Field.Offset, PrimaryView.PreViewTranslation);
 
 	if (Field.bPlacement)
 	{
@@ -243,25 +291,25 @@ FFieldBrickAxes GetFieldBrickAxes(FMaterialCacheField Field)
 		return Out;
 	}
 
-	const float3 BrickSize = rcp(max(Field.InvExtentTimesBrickGrid, 1e-12f));
+	const float3 CellSize = rcp(max(Field.InvExtentTimesCellGrid, MATERIAL_CACHE_VISUALIZE_MIN_CELL_SCALE));
 
-	Out.X = float3(BrickSize.x, 0.0f, 0.0f);
-	Out.Y = float3(0.0f, BrickSize.y, 0.0f);
-	Out.Z = float3(0.0f, 0.0f, BrickSize.z);
+	Out.X = float3(CellSize.x, 0.0f, 0.0f);
+	Out.Y = float3(0.0f, CellSize.y, 0.0f);
+	Out.Z = float3(0.0f, 0.0f, CellSize.z);
 	return Out;
 }
 
-float3 GetFieldBricksPerWorld(FMaterialCacheField Field)
+float3 GetFieldCellsPerWorld(FMaterialCacheField Field)
 {
 	if (Field.bPlacement)
 	{
 		return float3(length(Field.PlacementRow0), length(Field.PlacementRow1), length(Field.PlacementRow2));
 	}
 
-	return Field.InvExtentTimesBrickGrid;
+	return Field.InvExtentTimesCellGrid;
 }
 
-float3 FieldBrickToDelta(FFieldBrickAxes Axes, float3 BrickPos)
+float3 FieldCellToTWS(FFieldCellFrame Frame, float3 CellPos)
 {
-	return Axes.X * BrickPos.x + Axes.Y * BrickPos.y + Axes.Z * BrickPos.z;
+	return Frame.OriginTWS + (Frame.X * CellPos.x + Frame.Y * CellPos.y + Frame.Z * CellPos.z);
 }

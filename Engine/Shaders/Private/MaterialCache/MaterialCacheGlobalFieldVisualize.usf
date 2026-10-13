@@ -10,53 +10,24 @@
 #include "/Engine/Private/ShaderPrint.ush"
 
 // Must match EMaterialCacheGlobalFieldVisualizeMode
-#define MATERIAL_CACHE_GLOBAL_VISUALIZE_FIELDS  0
-#define MATERIAL_CACHE_GLOBAL_VISUALIZE_CLAIMS  1
-#define MATERIAL_CACHE_GLOBAL_VISUALIZE_CONTEST 2
-#define MATERIAL_CACHE_GLOBAL_VISUALIZE_CELLS   3
-#define MATERIAL_CACHE_GLOBAL_VISUALIZE_PLANES  4
-#define MATERIAL_CACHE_GLOBAL_VISUALIZE_COST    5
+#define MATERIAL_CACHE_GLOBAL_VISUALIZE_FIELDS        0
+#define MATERIAL_CACHE_GLOBAL_VISUALIZE_CLAIMS        1
+#define MATERIAL_CACHE_GLOBAL_VISUALIZE_CONTEST       2
+#define MATERIAL_CACHE_GLOBAL_VISUALIZE_CELLS         3
+#define MATERIAL_CACHE_GLOBAL_VISUALIZE_PLANES        4
+#define MATERIAL_CACHE_GLOBAL_VISUALIZE_COST          5
 #define MATERIAL_CACHE_GLOBAL_VISUALIZE_SURFACE       6
 #define MATERIAL_CACHE_GLOBAL_VISUALIZE_SURFACE_TICKS 7
 
-static const float3 ContestEdgeColor          = float3(0.95f, 0.95f, 0.95f);
-static const float3 FirstWinsEdgeColor        = float3(0.55f, 0.55f, 0.55f);
-static const float  PlaneFaceOpacityScale     = 8.0f;
-static const float  PlaneFaceMinOpacity       = 0.85f;
-static const float  PlaneOutlineOpacity       = 0.35f;
-static const float  PlaneShadeFloor           = 0.55f;
-static const float  PlaneShadeCeiling         = 1.25f;
-static const float  PlaneLift                 = 0.35f;
-static const float  PlaneCheckerCells         = 4.0f;
-static const float  PlaneCheckerDarken        = 0.35f;
-static const float  ContestEdgeMinAlpha       = 0.6f;
-static const float  ContestVoxelFaceScale     = 6.0f;
-static const float  FieldVoxelFaceScale       = 3.0f;
-static const float  VoxelEdgeOpacityScale     = 4.0f;
-static const float  SlotFaceOpacityScale      = 2.0f;
-static const float  SlotEdgeOpacityScale      = 3.0f;
-static const float  CoarseEdgeAlphaBase       = 0.9f;
-static const float  CoarseEdgeAlphaStep       = 0.2f;
-static const float  CoarseEdgeAlphaMin        = 0.35f;
-static const float  EmptyBrickDarken          = 0.6f;
-static const float  EmptyBrickEdgeScale       = 0.5f;
-static const float  ClaimsFaceAlpha           = 1.0f;
-static const float  ClaimsEdgeDarken          = 0.35f;
-static const float  ClaimsDepthRampFloor      = 0.5f;
-static const float  MinCellSize               = 1e-12f;
-static const float3 SurfaceNoFieldColor       = float3(1.00f, 0.00f, 1.00f);
-static const float3 SurfaceNoPageColor        = float3(0.25f, 0.25f, 0.25f);
-static const float3 SurfaceTickColor          = float3(1.00f, 0.95f, 0.20f);
-static const float  SurfaceStatusOpacity      = 0.5f;
-static const float  SurfaceQuadHalfWorld      = 2.0f;
-static const float  SurfaceTilePadding        = 0.08f;
-static const float  SurfaceTangentPick        = 0.9f;
-static const float  SurfaceQuadLiftMin        = 0.5f;
-static const float  SurfaceQuadLiftPerDistance = 0.003f;
-static const float  SurfaceQuadLiftMinFacing  = 0.2f;
-static const uint   SurfaceInvalidTagOffset   = 0xFFFFu;
+static const float VoxelEdgeOpacityScale = 4.0f;
+static const float SlotFaceOpacityScale  = 2.0f;
 
-Texture2D SceneDepthTexture;
+Texture2D                                SceneDepthTexture;
+StructuredBuffer<FMaterialCacheTagEntry> SurfaceTagBuffer;
+Texture2D<uint4>                         SurfacePageTable;
+Texture2D                                SurfaceNormalPhysical;
+Texture2D                                SurfacePlanePhysical;
+SamplerState                             SurfacePointSampler;
 
 uint  bDrawInside;
 uint  VisualizeMode;
@@ -64,14 +35,7 @@ uint  MaxSteps;
 uint  CostSteps;
 float Opacity;
 float LineWidth;
-uint  bShowEmptyBricks;
-
-StructuredBuffer<FMaterialCacheTagEntry> SurfaceTagBuffer;
-Texture2D<uint4>                         SurfacePageTable;
-Texture2D                                SurfaceNormalPhysical;
-Texture2D                                SurfacePlanePhysical;
-SamplerState                             SurfacePointSampler;
-
+uint  bShowEmptyCells;
 uint4 SurfacePhysicalUniform;
 uint  SurfaceTileSize;
 uint  SurfaceRadius;
@@ -133,7 +97,7 @@ FGridBox GetGridBox()
 
 	FGridBox Out;
 	Out.Resolution = Scene.MaterialCacheField.FieldGlobalGridResolution;
-	Out.CellSize   = rcp(max(Scene.MaterialCacheField.FieldGlobalGridInvCellSize, MinCellSize));
+	Out.CellSize   = rcp(max(Scene.MaterialCacheField.FieldGlobalGridInvCellSize, MATERIAL_CACHE_VISUALIZE_MIN_CELL_SCALE));
 	Out.Extent     = (float)Out.Resolution * Out.CellSize;
 	Out.Min        = DFFastToTranslatedWorld(Origin, PrimaryView.PreViewTranslation);
 	Out.Max        = Out.Min + Out.Extent;
@@ -142,7 +106,7 @@ FGridBox GetGridBox()
 
 uint GetGridLevels()
 {
-	return Scene.MaterialCacheField.FieldGlobalGridBricksPerCellLog2 / MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2;
+	return Scene.MaterialCacheField.FieldGlobalGridSlotsPerCellLog2 / MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2;
 }
 
 float GetSlotDepthFraction(uint Depth)
@@ -186,19 +150,25 @@ FSlotRay ScaleSlotRay(FSlotRay Ray, float Scale)
 	return Ray;
 }
 
-bool HasFieldBrickAt(FMaterialCacheField Field, float3 TranslatedWorldPosition)
+FLevelWalk MakeLevelWalk(uint Node, FSlotRay Ray, uint3 NodeInCell)
+{
+	FLevelWalk Out;
+	Out.Node       = Node;
+	Out.EntryPos   = Ray.LocalIn;
+	Out.TEntry     = Ray.T;
+	Out.TExit      = Ray.TExit;
+	Out.NodeInCell = NodeInCell;
+	Out.Walk       = InitCellWalk(Ray.LocalIn, Ray.T, Ray.InvDir, (float3)((float)MATERIAL_CACHE_GLOBAL_GRID_NODE_CHILDREN - 1.0f), Ray.EnterAxis);
+	return Out;
+}
+
+bool HasFieldCellAt(FMaterialCacheField Field, float3 TranslatedWorldPosition)
 {
 	const FDFVector3 AbsoluteWorldPosition = DFFastSubtract(TranslatedWorldPosition, PrimaryView.PreViewTranslation);
 
-	uint3  Brick;
-	float3 InBrick;
-	if (!GetMaterialCacheFieldBrick(Field, AbsoluteWorldPosition, Brick, InBrick))
-	{
-		return false;
-	}
-
-	FMaterialCacheFieldBrick Layout;
-	return LoadMaterialCacheFieldBrick(Field, Brick, Layout);
+	uint3  Cell;
+	float3 InCell;
+	return GetMaterialCacheFieldCell(Field, AbsoluteWorldPosition, Cell, InCell) && IsMaterialCacheFieldCellOccupied(Field, Cell);
 }
 
 uint GetSlotTag(FSlot Slot, float3 LocalIn)
@@ -236,6 +206,11 @@ void CompositeBrokenSlot(FSlot Slot, inout FMarch March)
 
 float GetSlotEdgeAlpha(float3 SlotLocal, uint3 SlotInCell, uint Level, float SlotsPerCellF)
 {
+	const float SlotEdgeOpacityScale = 3.0f;
+	const float CoarseEdgeAlphaBase  = 0.9f;
+	const float CoarseEdgeAlphaStep  = 0.2f;
+	const float CoarseEdgeAlphaMin   = 0.35f;
+
 	// Cell edge?
 	const float3 CellLocal = (float3(SlotInCell) + SlotLocal) / SlotsPerCellF;
 	if (IsOnCellEdge(CellLocal, LineWidth / SlotsPerCellF))
@@ -263,6 +238,9 @@ float GetSlotEdgeAlpha(float3 SlotLocal, uint3 SlotInCell, uint Level, float Slo
 
 void MarchContestedSlot(uint2 Record, FSlot Slot, FSlotRay Ray, inout FMarch March)
 {
+	const float ContestVoxelFaceScale = 6.0f;
+	const float FieldVoxelFaceScale   = 3.0f;
+
 	const uint FirstTag  = GetMaterialCacheGlobalGridContestFirstTag(Record);
 	const uint SecondTag = GetMaterialCacheGlobalGridContestSecondTag(Record);
 	const uint Plane     = GetMaterialCacheGlobalGridContestPlane(Record);
@@ -274,7 +252,7 @@ void MarchContestedSlot(uint2 Record, FSlot Slot, FSlotRay Ray, inout FMarch Mar
 	const float3 SecondColor = GetTagColor(SecondTag);
 
 	const float FaceAlpha = Opacity * (VisualizeMode == MATERIAL_CACHE_GLOBAL_VISUALIZE_CONTEST ? ContestVoxelFaceScale : FieldVoxelFaceScale);
-	const float VoxelsF   = (float)MATERIAL_CACHE_GLOBAL_GRID_BRICK_VOXELS;
+	const float VoxelsF   = (float)MATERIAL_CACHE_GLOBAL_GRID_SLOT_VOXELS;
 
 	const FSlotRay Voxel = ScaleSlotRay(Ray, VoxelsF);
 
@@ -295,7 +273,7 @@ void MarchContestedSlot(uint2 Record, FSlot Slot, FSlotRay Ray, inout FMarch Mar
 			Winner = SecondField;
 		}
 
-		if (HasFieldBrickAt(Winner, Slot.MinTWS + VoxelCentre * Slot.SizeWorld))
+		if (HasFieldCellAt(Winner, Slot.MinTWS + VoxelCentre * Slot.SizeWorld))
 		{
 			const float3 LocalIn = Voxel.LocalIn + Voxel.Dir * (T - Voxel.T) - float3(Walk.Cell);
 			const float3 Color   = bSecondWins ? SecondColor : FirstColor;
@@ -305,15 +283,7 @@ void MarchContestedSlot(uint2 Record, FSlot Slot, FSlotRay Ray, inout FMarch Mar
 			CompositeSlot(March, Color * (bEdge ? 1.0f : GetFaceShade(Walk.EnterAxis)), bEdge ? Opacity * VoxelEdgeOpacityScale : FaceAlpha);
 		}
 
-		// Last voxel?
-		if (VoxelExit >= Voxel.TExit)
-		{
-			break;
-		}
-
-		T = VoxelExit;
-
-		if (!AdvanceCellWalk(Walk, (int3)MATERIAL_CACHE_GLOBAL_GRID_BRICK_VOXELS))
+		if (!StepCellWalk(Walk, (int3)MATERIAL_CACHE_GLOBAL_GRID_SLOT_VOXELS, VoxelExit, Voxel.TExit, T))
 		{
 			break;
 		}
@@ -322,6 +292,9 @@ void MarchContestedSlot(uint2 Record, FSlot Slot, FSlotRay Ray, inout FMarch Mar
 
 void CompositeContestPlane(uint2 Record, FSlot Slot, FSlotRay Ray, inout FMarch March)
 {
+	const float3 FirstWinsEdgeColor = float3(0.55f, 0.55f, 0.55f);
+	const float  CheckerDarken      = 0.35f;
+
 	const uint   FirstTag  = GetMaterialCacheGlobalGridContestFirstTag(Record);
 	const uint   SecondTag = GetMaterialCacheGlobalGridContestSecondTag(Record);
 	const uint   Packed    = GetMaterialCacheGlobalGridContestPlane(Record);
@@ -334,7 +307,7 @@ void CompositeContestPlane(uint2 Record, FSlot Slot, FSlotRay Ray, inout FMarch 
 	{
 		const bool   bCentreSecond = MaterialCacheGlobalGridEvaluateDiscriminator(Packed, (float3)0.5f);
 		const float3 EdgeColor     = bHasPlane ? GetTagColor(bCentreSecond ? SecondTag : FirstTag) : FirstWinsEdgeColor;
-		CompositeSlot(March, EdgeColor, max(Slot.EdgeAlpha, PlaneOutlineOpacity));
+		CompositeSlot(March, EdgeColor, max(Slot.EdgeAlpha, MaterialCacheVisualizePlaneOutlineOpacity));
 	}
 
 	if (!bHasPlane)
@@ -350,29 +323,14 @@ void CompositeContestPlane(uint2 Record, FSlot Slot, FSlotRay Ray, inout FMarch 
 	}
 
 	const bool   bFromSecond = dot(Normal, Ray.LocalIn) - PlaneD > 0.0f;
-	const float3 FaceColor   = lerp(GetTagColor(bFromSecond ? SecondTag : FirstTag), (float3)1.0f, PlaneLift);
-	const float  Shade       = GetPlaneShade(Along, Ray.Dir, PlaneShadeFloor, PlaneShadeCeiling);
 	const float3 Ref         = abs(Normal.x) < MATERIAL_CACHE_FIELD_TANGENT_AXIS_LIMIT ? float3(1.0f, 0.0f, 0.0f) : float3(0.0f, 1.0f, 0.0f);
 	const float3 Tangent     = normalize(cross(Normal, Ref));
 	const float3 Bitangent   = cross(Normal, Tangent);
-	const float  Darken      = IsCheckerDark(float2(dot(Hit, Tangent), dot(Hit, Bitangent)), PlaneCheckerCells) ? 1.0f - PlaneCheckerDarken : 1.0f;
+	const float2 InPlane     = float2(dot(Hit, Tangent), dot(Hit, Bitangent));
 	const bool   bRim        = IsOnCellRim(Hit, LineWidth);
+	const float3 FaceColor   = GetPlaneFaceColor(GetTagColor(bFromSecond ? SecondTag : FirstTag), MaterialCacheVisualizePlaneLift, Along, Ray.Dir, InPlane, CheckerDarken);
 
-	const float3 Color     = bRim ? MaterialCacheVisualizeRimColor : saturate(FaceColor * Shade * Darken);
-	const float  UnitAlpha = bRim ? 1.0f : max(Opacity * PlaneFaceOpacityScale, PlaneFaceMinOpacity);
-
-	CompositeSlot(March, Color, UnitAlpha);
-}
-
-float3 GetOwnedSlotColor(uint Tag)
-{
-	switch (VisualizeMode)
-	{
-		case MATERIAL_CACHE_GLOBAL_VISUALIZE_CONTEST:
-			return MaterialCacheVisualizeFaintColor;
-		default:
-			return GetTagColor(Tag);
-	}
+	CompositeSlot(March, bRim ? MaterialCacheVisualizeRimColor : FaceColor, GetPlaneFaceAlpha(bRim, Opacity));
 }
 
 float GetOwnedSlotFaceAlpha()
@@ -380,24 +338,21 @@ float GetOwnedSlotFaceAlpha()
 	return Opacity * (VisualizeMode == MATERIAL_CACHE_GLOBAL_VISUALIZE_CONTEST ? 1.0f : SlotFaceOpacityScale);
 }
 
-void MarchOwnedSlotBricks(FMaterialCacheField Owner, FSlot Slot, FSlotRay Ray, float3 Color, inout FMarch March)
+void MarchOwnedSlotCells(FMaterialCacheField Owner, FSlot Slot, FSlotRay Ray, float3 Color, inout FMarch March)
 {
-	const float3 OriginTWS   = DFFastToTranslatedWorld(Owner.Offset, PrimaryView.PreViewTranslation);
-	const float3 EntryTWS    = Slot.MinTWS + Ray.LocalIn * Slot.SizeWorld;
-	const float3 BrickOrigin = FieldDeltaToBrick(Owner, EntryTWS - OriginTWS);
-	const float3 BrickDir    = FieldDeltaToBrick(Owner, Ray.Dir * Slot.SizeWorld);
-	const float3 InvBrickDir = rcp(SafeDirection(BrickDir));
-	const float3 BrickScale  = GetFieldBricksPerWorld(Owner);
-	const float  EdgeWidth   = LineWidth * Slot.SizeWorld * max(BrickScale.x, max(BrickScale.y, BrickScale.z));
-	const float  FaceAlpha   = GetOwnedSlotFaceAlpha();
+	const float3 OriginTWS  = DFFastToTranslatedWorld(Owner.Offset, PrimaryView.PreViewTranslation);
+	const float3 EntryTWS   = Slot.MinTWS + Ray.LocalIn * Slot.SizeWorld;
+	const float3 CellOrigin = FieldDeltaToCell(Owner, EntryTWS - OriginTWS);
+	const float3 CellDir    = FieldDeltaToCell(Owner, Ray.Dir * Slot.SizeWorld);
+	const float3 InvCellDir = rcp(SafeDirection(CellDir));
+	const float3 CellScale  = GetFieldCellsPerWorld(Owner);
+	const float  EdgeWidth  = LineWidth * Slot.SizeWorld * max(CellScale.x, max(CellScale.y, CellScale.z));
+	const float  FaceAlpha  = GetOwnedSlotFaceAlpha();
 
 	// Clip to the field's box
-	float3 TMin3;
-	float3 TMax3;
-	IntersectSlab(BrickOrigin, InvBrickDir, (float3)0.0f, Owner.BrickGridF, TMin3, TMax3);
-
-	const float TEnter = Ray.T + max(max(TMin3.x, TMin3.y), max(TMin3.z, 0.0f));
-	const float TLeave = min(Ray.TExit, Ray.T + min(TMax3.x, min(TMax3.y, TMax3.z)));
+	const FSlabHit Slab   = IntersectSlab(CellOrigin, InvCellDir, (float3)0.0f, Owner.CellGridF);
+	const float    TEnter = Ray.T + Slab.TEnter;
+	const float    TLeave = min(Ray.TExit, Ray.T + Slab.TLeave);
 
 	// Misses the field?
 	if (TEnter >= TLeave)
@@ -406,38 +361,27 @@ void MarchOwnedSlotBricks(FMaterialCacheField Owner, FSlot Slot, FSlotRay Ray, f
 		return;
 	}
 
-	const float3 EntryBrickPos = BrickOrigin + BrickDir * (TEnter - Ray.T);
-	const uint   EnterAxis     = TEnter > Ray.T ? GetSlabEntryAxis(TMin3) : Ray.EnterAxis;
+	const float3 EntryCellPos = CellOrigin + CellDir * (TEnter - Ray.T);
+	const uint   EnterAxis    = TEnter > Ray.T ? Slab.EnterAxis : Ray.EnterAxis;
 
-	FCellWalk Walk = InitCellWalk(EntryBrickPos, TEnter, InvBrickDir, Owner.BrickGridMinusOneF, EnterAxis);
+	FCellWalk Walk = InitCellWalk(EntryCellPos, TEnter, InvCellDir, Owner.CellGridMinusOneF, EnterAxis);
 
 	float T = TEnter;
 
 	for (; MarchContinues(March); March.Iteration++)
 	{
-		const float BrickExit = min(GetCellWalkExit(Walk), TLeave);
+		const float CellExit = min(GetCellWalkExit(Walk), TLeave);
 
-		FMaterialCacheFieldBrick Layout;
-		const bool bPopulated = LoadMaterialCacheFieldBrick(Owner, (uint3)Walk.Cell, Layout);
-
-		// Populated, and not under the slot's own edge?
-		if (bPopulated && (Slot.EdgeAlpha <= 0.0f || T > Ray.T))
+		// Occupied, and not under the slot's own edge?
+		if (IsMaterialCacheFieldCellOccupied(Owner, (uint3)Walk.Cell) && (Slot.EdgeAlpha <= 0.0f || T > Ray.T))
 		{
-			const float3 LocalIn = EntryBrickPos + BrickDir * (T - TEnter) - float3(Walk.Cell);
+			const float3 LocalIn = EntryCellPos + CellDir * (T - TEnter) - float3(Walk.Cell);
 			const bool   bEdge   = IsOnCellEdge(LocalIn, EdgeWidth);
 
 			CompositeSlot(March, Color * (bEdge ? 1.0f : GetFaceShade(Walk.EnterAxis)), bEdge ? Opacity * VoxelEdgeOpacityScale : FaceAlpha);
 		}
 
-		// Last brick?
-		if (BrickExit >= TLeave)
-		{
-			break;
-		}
-
-		T = BrickExit;
-
-		if (!AdvanceCellWalk(Walk, (int3)Owner.BrickGrid))
+		if (!StepCellWalk(Walk, (int3)Owner.CellGrid, CellExit, TLeave, T))
 		{
 			break;
 		}
@@ -446,6 +390,10 @@ void MarchOwnedSlotBricks(FMaterialCacheField Owner, FSlot Slot, FSlotRay Ray, f
 
 void CompositeOwnedSlot(FSlot Slot, FSlotRay Ray, inout FMarch March)
 {
+	const float3 FaintColor         = float3(0.05f, 0.35f, 0.45f);
+	const float  EmptyCellDarken    = 0.6f;
+	const float  EmptyCellEdgeScale = 0.5f;
+
 	const uint                Tag   = GetSlotTag(Slot, Ray.LocalIn);
 	const FMaterialCacheField Owner = LoadMaterialCacheField(Tag);
 
@@ -456,10 +404,10 @@ void CompositeOwnedSlot(FSlot Slot, FSlotRay Ray, inout FMarch March)
 		return;
 	}
 
-	const float3 Color = GetOwnedSlotColor(Tag);
+	const float3 Color = VisualizeMode == MATERIAL_CACHE_GLOBAL_VISUALIZE_CONTEST ? FaintColor : GetTagColor(Tag);
 
-	// Direct brick? The slot is the data
-	if (Slot.Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_BRICK)
+	// Direct leaf? The slot is the data
+	if (Slot.Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_LEAF)
 	{
 		CompositeSlot(March, Color * (Slot.EdgeAlpha > 0.0f ? 1.0f : Slot.FaceShade), Slot.EdgeAlpha > 0.0f ? Slot.EdgeAlpha : GetOwnedSlotFaceAlpha());
 		March.Iteration++;
@@ -469,21 +417,27 @@ void CompositeOwnedSlot(FSlot Slot, FSlotRay Ray, inout FMarch March)
 	// Slot edge? Lit where the slot is entered on data
 	if (Slot.EdgeAlpha > 0.0f)
 	{
-		if (HasFieldBrickAt(Owner, Slot.MinTWS + Ray.LocalIn * Slot.SizeWorld))
+		if (HasFieldCellAt(Owner, Slot.MinTWS + Ray.LocalIn * Slot.SizeWorld))
 		{
 			CompositeSlot(March, Color, Slot.EdgeAlpha);
 		}
-		else if (bShowEmptyBricks != 0)
+
+		// Empty? Darkened on request
+		else if (bShowEmptyCells != 0)
 		{
-			CompositeSlot(March, Color * EmptyBrickDarken, Slot.EdgeAlpha * EmptyBrickEdgeScale);
+			CompositeSlot(March, Color * EmptyCellDarken, Slot.EdgeAlpha * EmptyCellEdgeScale);
 		}
 	}
 
-	MarchOwnedSlotBricks(Owner, Slot, Ray, Color, March);
+	MarchOwnedSlotCells(Owner, Slot, Ray, Color, March);
 }
 
 void CompositeClaimSlot(FSlot Slot, inout FMarch March)
 {
+	const float ClaimsFaceAlpha      = 1.0f;
+	const float ClaimsEdgeDarken     = 0.35f;
+	const float ClaimsDepthRampFloor = 0.5f;
+
 	const float3 Color = DepthRamp(lerp(ClaimsDepthRampFloor, 1.0f, GetSlotDepthFraction(Slot.Depth)));
 
 	CompositeSlot(March, Color * (Slot.EdgeAlpha > 0.0f ? ClaimsEdgeDarken : Slot.FaceShade), ClaimsFaceAlpha);
@@ -492,6 +446,9 @@ void CompositeClaimSlot(FSlot Slot, inout FMarch March)
 
 void CompositeLeafSlot(FSlot Slot, FSlotRay Ray, inout FMarch March)
 {
+	const float3 ContestEdgeColor    = float3(0.95f, 0.95f, 0.95f);
+	const float  ContestEdgeMinAlpha = 0.6f;
+
 	switch (VisualizeMode)
 	{
 		case MATERIAL_CACHE_GLOBAL_VISUALIZE_CLAIMS:
@@ -559,17 +516,10 @@ void MarchCellTree(uint Root, uint3 Cell, FGridBox Box, FSlotRay CellRay, inout 
 	const float3 CellMinTWS = Box.Min + float3(Cell) * Box.CellSize;
 
 	FLevelWalk Stack[MATERIAL_CACHE_GLOBAL_GRID_MAX_LEVELS];
-	uint Depth = 0;
+	Stack[0] = MakeLevelWalk(Root, ScaleSlotRay(CellRay, ChildrenF), (uint3)0);
 
-	const FSlotRay RootRay = ScaleSlotRay(CellRay, ChildrenF);
-	Stack[0].Node       = Root;
-	Stack[0].EntryPos   = RootRay.LocalIn;
-	Stack[0].TEntry     = RootRay.T;
-	Stack[0].TExit      = RootRay.TExit;
-	Stack[0].NodeInCell = (uint3)0;
-	Stack[0].Walk       = InitCellWalk(RootRay.LocalIn, RootRay.T, RootRay.InvDir, (float3)(ChildrenF - 1.0f), RootRay.EnterAxis);
-
-	float T = CellRay.T;
+	uint  Depth = 0;
+	float T     = CellRay.T;
 
 	while (MarchContinues(March))
 	{
@@ -607,39 +557,26 @@ void MarchCellTree(uint Root, uint3 Cell, FGridBox Box, FSlotRay CellRay, inout 
 			Slot.FaceShade = GetFaceShade(Cur.Walk.EnterAxis);
 			Slot.Depth     = Depth + 1u;
 
+			// Subdivided? Descend
 			if (Slot.Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_SUBDIVIDE && Depth + 1u < Levels)
 			{
-				const uint     Next     = Depth + 1u;
-				const FSlotRay ChildRay = ScaleSlotRay(Ray, ChildrenF);
-				Stack[Next].Node       = Slot.Payload;
-				Stack[Next].EntryPos   = ChildRay.LocalIn;
-				Stack[Next].TEntry     = ChildRay.T;
-				Stack[Next].TExit      = ChildRay.TExit;
-				Stack[Next].NodeInCell = SlotInCell;
-				Stack[Next].Walk       = InitCellWalk(ChildRay.LocalIn, ChildRay.T, ChildRay.InvDir, (float3)(ChildrenF - 1.0f), ChildRay.EnterAxis);
-				Depth = Next;
+				Depth++;
+				Stack[Depth] = MakeLevelWalk(Slot.Payload, ScaleSlotRay(Ray, ChildrenF), SlotInCell);
 				continue;
 			}
 
 			// Shared contest? Its plane lives in the parent slot's cube, so it is met in that frame
 			if (Slot.Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_CONTEST && (Slot.Payload & MATERIAL_CACHE_GLOBAL_GRID_CONTEST_SHARED) != 0u)
 			{
-				FSlotRay ParentRay = Ray;
-				ParentRay.LocalIn += float3(InNode);
-				ParentRay = ScaleSlotRay(ParentRay, 1.0f / ChildrenF);
-
-				FSlot Parent = Slot;
-				Parent.Payload   = Slot.Payload & ~MATERIAL_CACHE_GLOBAL_GRID_CONTEST_SHARED;
-				Parent.MinTWS    = CellMinTWS + float3(Cur.NodeInCell) * SlotSizeWorld * ChildrenF;
-				Parent.SizeWorld = SlotSizeWorld * ChildrenF;
-				Parent.Depth     = Depth;
-
-				CompositeLeafSlot(Parent, ParentRay, March);
+				Ray.LocalIn   += float3(InNode);
+				Ray            = ScaleSlotRay(Ray, 1.0f / ChildrenF);
+				Slot.Payload  &= ~MATERIAL_CACHE_GLOBAL_GRID_CONTEST_SHARED;
+				Slot.MinTWS    = CellMinTWS + float3(Cur.NodeInCell) * SlotSizeWorld * ChildrenF;
+				Slot.SizeWorld = SlotSizeWorld * ChildrenF;
+				Slot.Depth     = Depth;
 			}
-			else
-			{
-				CompositeLeafSlot(Slot, Ray, March);
-			}
+
+			CompositeLeafSlot(Slot, Ray, March);
 		}
 
 		for (;;)
@@ -663,6 +600,38 @@ void MarchCellTree(uint Root, uint3 Cell, FGridBox Box, FSlotRay CellRay, inout 
 	}
 }
 
+void MarchCell(uint4 Entry, uint3 Cell, FGridBox Box, FSlotRay CellRay, inout FMarch March)
+{
+	// Empty cells are left in one jump
+	if (Entry.x == MATERIAL_CACHE_GLOBAL_GRID_NONE)
+	{
+		March.Iteration++;
+		return;
+	}
+
+	const uint Kind    = Entry.x >> MATERIAL_CACHE_GLOBAL_GRID_KIND_SHIFT;
+	const uint Payload = Entry.x & MATERIAL_CACHE_GLOBAL_GRID_PAYLOAD_MASK;
+
+	// Subdivided cells descend the tree
+	if (Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_SUBDIVIDE)
+	{
+		MarchCellTree(Payload, Cell, Box, CellRay, March);
+		return;
+	}
+
+	// A cell one field owns, wide entries by the tag before the field's slots
+	FSlot Slot;
+	Slot.Kind      = Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_CONTEST ? MATERIAL_CACHE_GLOBAL_GRID_KIND_TAG : Kind;
+	Slot.Payload   = Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_CONTEST ? GetMaterialCacheGlobalGridWideTag(Entry) : Payload;
+	Slot.MinTWS    = Box.Min + float3(Cell) * Box.CellSize;
+	Slot.SizeWorld = Box.CellSize;
+	Slot.EdgeAlpha = IsOnCellEdge(CellRay.LocalIn, LineWidth) ? 1.0f : 0.0f;
+	Slot.FaceShade = GetFaceShade(CellRay.EnterAxis);
+	Slot.Depth     = 0;
+
+	CompositeLeafSlot(Slot, CellRay, March);
+}
+
 float3 DecodeSurfaceNormal(float4 Encoded)
 {
 	if (bSurfaceWorldSpaceNormal != 0)
@@ -678,20 +647,30 @@ bool GetSurfacePixelUV(float2 PixelPos, FMaterialCacheField Header, out float2 O
 	OutUV = 0.0f;
 
 	// Any surface?
-	const float DeviceZ = SceneDepthTexture.Load(int3(PixelPos, 0)).r;
-	if (DeviceZ <= 0.0f)
+	float3 SceneTWS;
+	if (!LoadSceneTWS(SceneDepthTexture, PixelPos, SceneTWS))
 	{
 		return false;
 	}
 
 	float4 Value;
-	const bool bHit = SampleMaterialCacheField(Header, DFFastSubtract(SvPositionToTranslatedWorld(float4(PixelPos, DeviceZ, 1.0f)), PrimaryView.PreViewTranslation), Value);
+	const bool bHit = SampleMaterialCacheField(Header, DFFastSubtract(SceneTWS, PrimaryView.PreViewTranslation), Value);
 	OutUV = Value.xy;
 	return bHit;
 }
 
 float4 VisualizeSurfaceDistance(float2 PixelPos)
 {
+	const float3 NoFieldColor        = float3(1.00f, 0.00f, 1.00f);
+	const float3 NoPageColor         = float3(0.25f, 0.25f, 0.25f);
+	const float3 TickColor           = float3(1.00f, 0.95f, 0.20f);
+	const float  StatusOpacity       = 0.5f;
+	const float  QuadHalfWorld       = 2.0f;
+	const float  TilePadding         = 0.08f;
+	const float  QuadLiftMin         = 0.5f;
+	const float  QuadLiftPerDistance = 0.003f;
+	const float  QuadLiftMinFacing   = 0.2f;
+
 	const int2   CursorCoord = ShaderPrintData.CursorCoord;
 	const float2 Cursor      = all(CursorCoord >= 0) ? float2(CursorCoord) : PrimaryView.ViewRectMin.xy + PrimaryView.ViewSizeAndInvSize.xy * 0.5f;
 
@@ -703,44 +682,42 @@ float4 VisualizeSurfaceDistance(float2 PixelPos)
 	}
 
 	// Any surface?
-	const float DeviceZ = SceneDepthTexture.Load(int3(PixelPos, 0)).r;
-	if (DeviceZ <= 0.0f)
+	float3 SceneTWS;
+	if (!LoadSceneTWS(SceneDepthTexture, PixelPos, SceneTWS))
 	{
 		return 0.0f;
 	}
 
-	const float3     SceneTWS      = SvPositionToTranslatedWorld(float4(PixelPos, DeviceZ, 1.0f));
-	const FDFVector3 ScenePosition = DFFastSubtract(SceneTWS, PrimaryView.PreViewTranslation);
-
-	const FMaterialCacheField Field = LoadMaterialCacheFieldAt(ScenePosition, SurfaceInvalidTagOffset);
+	const FDFVector3          ScenePosition = DFFastSubtract(SceneTWS, PrimaryView.PreViewTranslation);
+	const FMaterialCacheField Field         = LoadMaterialCacheFieldAt(ScenePosition, MATERIAL_CACHE_FIELD_INVALID_TAG);
 
 	float4 FieldValue;
 	if (!SampleMaterialCacheField(Field, ScenePosition, FieldValue))
 	{
-		return float4(SurfaceNoFieldColor * SurfaceStatusOpacity, SurfaceStatusOpacity);
+		return float4(NoFieldColor * StatusOpacity, StatusOpacity);
 	}
 
 	const float2 UV = FieldValue.xy;
 
-	const FMaterialCacheField      Header           = LoadMaterialCacheFieldHeader(Field);
-	const FMaterialCacheTagEntry   TagEntry         = SurfaceTagBuffer[Header.TagOffset];
-	const VTPageTableUniform       PageTableUniform = MaterialCacheUnpackPageTableUniform(TagEntry.PackedUniform);
+	const FMaterialCacheField    Header           = LoadMaterialCacheFieldHeader(Field);
+	const FMaterialCacheTagEntry TagEntry         = SurfaceTagBuffer[Header.TagOffset];
+	const VTPageTableUniform     PageTableUniform = MaterialCacheUnpackPageTableUniform(TagEntry.PackedUniform);
 
 	VTPageTableResult PageTable = TextureLoadVirtualPageTableLevel(SurfacePageTable, PageTableUniform, UV, VTADDRESSMODE_CLAMP, VTADDRESSMODE_CLAMP, 0.0f);
 	if (!IsValid(PageTable, 0))
 	{
-		return float4(SurfaceNoPageColor * SurfaceStatusOpacity, SurfaceStatusOpacity);
+		return float4(NoPageColor * StatusOpacity, StatusOpacity);
 	}
 
 	const float2 PhysicalUV = VTComputePhysicalUVs(PageTable, 0, VTUniform_Unpack(SurfacePhysicalUniform));
 	const float3 Normal     = DecodeSurfaceNormal(SurfaceNormalPhysical.SampleLevel(SurfacePointSampler, PhysicalUV, 0.0f));
-
 	const float  Plane      = SurfacePlanePhysical.SampleLevel(SurfacePointSampler, PhysicalUV, 0.0f).x;
 
 	const FMaterialCacheFieldFrame Frame       = GetMaterialCacheFieldFrame(Header);
 	const float                    PlaneOffset = (Plane - 0.5f) * (2.0f * Frame.HalfDiagonal);
 	const float                    Distance    = GetMaterialCacheFieldPlaneOffset(Header, Frame, ScenePosition, Normal) - PlaneOffset;
 
+	// One print per texel, by the pixel nearest its centre
 	const uint   Texels   = ((uint)PageTableUniform.SizeInPages.x << PageTableUniform.AllocatedAdaptiveLevelBias) * SurfaceTileSize;
 	const float2 CentreUV = (floor(UV * (float)Texels) + 0.5f) / (float)Texels;
 
@@ -757,37 +734,28 @@ float4 VisualizeSurfaceDistance(float2 PixelPos)
 		return 0.0f;
 	}
 
-	const float3 Tangent   = normalize(cross(Normal, abs(Normal.x) < SurfaceTangentPick ? float3(1.0f, 0.0f, 0.0f) : float3(0.0f, 1.0f, 0.0f)));
-	const float3 Bitangent = cross(Normal, Tangent);
 	const float3 Projected = SceneTWS - Normal * Distance;
-	const float3 Centre    = Projected;
-	const float  Half      = SurfaceQuadHalfWorld * (1.0f - SurfaceTilePadding);
-	const float2 Corner00  = float2(-Half, -Half);
-	const float2 Corner10  = float2( Half, -Half);
-	const float2 Corner11  = float2( Half,  Half);
-	const float2 Corner01  = float2(-Half,  Half);
 
-	const float3 ToCamera     = PrimaryView.TranslatedWorldCameraOrigin - SceneTWS;
-	const float  ViewDistance = length(ToCamera);
-	const float  Facing       = dot(Normal, ToCamera) / max(ViewDistance, SurfaceQuadLiftMin);
-	const float  Lift         = max(SurfaceQuadLiftMin, ViewDistance * SurfaceQuadLiftPerDistance) / clamp(abs(Facing), SurfaceQuadLiftMinFacing, 1.0f);
-	const float3 Lifted       = Centre + Normal * (Facing >= 0.0f ? Lift : -Lift);
-
+	// Tick from the surface to its plane
 	if (VisualizeMode == MATERIAL_CACHE_GLOBAL_VISUALIZE_SURFACE_TICKS)
 	{
-		AddLineTWS(SceneTWS, Projected, float4(SurfaceTickColor, 1.0f));
+		AddLineTWS(SceneTWS, Projected, float4(TickColor, 1.0f));
 		return 0.0f;
 	}
 
-	const float4 Color = float4(Normal * 0.5f + 0.5f, 1.0f);
+	// Plane quad, lifted towards the camera so it clears the surface
+	const float3 Tangent      = normalize(cross(Normal, abs(Normal.x) < MATERIAL_CACHE_FIELD_TANGENT_AXIS_LIMIT ? float3(1.0f, 0.0f, 0.0f) : float3(0.0f, 1.0f, 0.0f)));
+	const float3 Bitangent    = cross(Normal, Tangent);
+	const float3 ToCamera     = PrimaryView.TranslatedWorldCameraOrigin - SceneTWS;
+	const float  ViewDistance = length(ToCamera);
+	const float  Facing       = dot(Normal, ToCamera) / max(ViewDistance, QuadLiftMin);
+	const float  Lift         = max(QuadLiftMin, ViewDistance * QuadLiftPerDistance) / clamp(abs(Facing), QuadLiftMinFacing, 1.0f);
+	const float3 Lifted       = Projected + Normal * (Facing >= 0.0f ? Lift : -Lift);
+	const float  Half         = QuadHalfWorld * (1.0f - TilePadding);
+	const float3 HalfX        = Tangent * Half;
+	const float3 HalfY        = Bitangent * Half;
 
-	AddFilledQuadTWS(
-		Lifted + Tangent * Corner00.x + Bitangent * Corner00.y,
-		Lifted + Tangent * Corner10.x + Bitangent * Corner10.y,
-		Lifted + Tangent * Corner11.x + Bitangent * Corner11.y,
-		Lifted + Tangent * Corner01.x + Bitangent * Corner01.y,
-		Color
-	);
+	AddFilledQuadTWS(Lifted - HalfX - HalfY, Lifted + HalfX - HalfY, Lifted + HalfX + HalfY, Lifted - HalfX + HalfY, float4(Normal * 0.5f + 0.5f, 1.0f));
 
 	return 0.0f;
 }
@@ -805,27 +773,23 @@ void MainPS(
 		discard;
 	}
 
-	const float3 RayOrigin = PrimaryView.TranslatedWorldCameraOrigin;
-	const float3 RayDir    = normalize(TranslatedWorldPosition - RayOrigin);
-
-	if (VisualizeMode == MATERIAL_CACHE_GLOBAL_VISUALIZE_SURFACE || 
-		VisualizeMode == MATERIAL_CACHE_GLOBAL_VISUALIZE_SURFACE_TICKS)
+	// Surface modes print at the cursor instead of marching
+	if (VisualizeMode == MATERIAL_CACHE_GLOBAL_VISUALIZE_SURFACE || VisualizeMode == MATERIAL_CACHE_GLOBAL_VISUALIZE_SURFACE_TICKS)
 	{
 		OutColor = VisualizeSurfaceDistance(SvPosition.xy);
 		return;
 	}
 
-	float3 TMin3;
-	float3 TMax3;
-	IntersectSlab(RayOrigin, rcp(SafeDirection(RayDir)), Box.Min, Box.Max, TMin3, TMax3);
+	const float3 RayOrigin = PrimaryView.TranslatedWorldCameraOrigin;
+	const float3 RayDir    = normalize(TranslatedWorldPosition - RayOrigin);
 
-	float TStart = max(max(TMin3.x, TMin3.y), max(TMin3.z, 0.0f));
-	float TEnd   = min(TMax3.x, min(TMax3.y, TMax3.z));
+	// Clip to the grid's box and the scene
+	float3 SceneTWS;
+	LoadSceneTWS(SceneDepthTexture, SvPosition.xy, SceneTWS);
 
-	const float  DeviceZ  = SceneDepthTexture.Load(int3(SvPosition.xy, 0)).r;
-	const float3 SceneTWS = SvPositionToTranslatedWorld(float4(SvPosition.xy, DeviceZ, 1.0f));
-
-	TEnd = min(TEnd, dot(SceneTWS - RayOrigin, RayDir));
+	const FSlabHit Slab   = IntersectSlab(RayOrigin, rcp(SafeDirection(RayDir)), Box.Min, Box.Max);
+	const float    TStart = Slab.TEnter;
+	const float    TEnd   = min(Slab.TLeave, dot(SceneTWS - RayOrigin, RayDir));
 
 	// Missed?
 	if (TStart >= TEnd)
@@ -838,7 +802,7 @@ void MainPS(
 	const float3 InvCellDir   = rcp(SafeDirection(CellDir));
 	const float3 EntryCellPos = (RayOrigin + RayDir * TStart - Box.Min) * Scene.MaterialCacheField.FieldGlobalGridInvCellSize;
 
-	FCellWalk CellWalk = InitCellWalk(EntryCellPos, TStart, InvCellDir, (float3)(Resolution - 1u), GetSlabEntryAxis(TMin3));
+	FCellWalk CellWalk = InitCellWalk(EntryCellPos, TStart, InvCellDir, (float3)(Resolution - 1u), Slab.EnterAxis);
 
 	FMarch March;
 	March.Accum     = 0.0f;
@@ -849,10 +813,7 @@ void MainPS(
 
 	while (MarchContinues(March))
 	{
-		const uint3 Cell    = (uint3)CellWalk.Cell;
-		const uint  Entry   = Scene.MaterialCacheField.FieldGlobalGrid[(Cell.z * Resolution + Cell.y) * Resolution + Cell.x];
-		const uint  Kind    = Entry >> MATERIAL_CACHE_GLOBAL_GRID_KIND_SHIFT;
-		const uint  Payload = Entry & MATERIAL_CACHE_GLOBAL_GRID_PAYLOAD_MASK;
+		const uint3 Cell = (uint3)CellWalk.Cell;
 
 		FSlotRay CellRay;
 		CellRay.Dir       = CellDir;
@@ -862,42 +823,9 @@ void MainPS(
 		CellRay.LocalIn   = EntryCellPos + CellDir * (T - TStart) - float3(Cell);
 		CellRay.EnterAxis = CellWalk.EnterAxis;
 
-		// Empty cells are left in one jump
-		if (Entry == MATERIAL_CACHE_GLOBAL_GRID_NONE)
-		{
-			March.Iteration++;
-		}
+		MarchCell(Scene.MaterialCacheField.FieldGlobalGrid[(Cell.z * Resolution + Cell.y) * Resolution + Cell.x], Cell, Box, CellRay, March);
 
-		// Subdivided cells descend the tree
-		else if (Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_SUBDIVIDE)
-		{
-			MarchCellTree(Payload, Cell, Box, CellRay, March);
-		}
-
-		// A cell one field owns
-		else
-		{
-			FSlot Slot;
-			Slot.Kind      = Kind;
-			Slot.Payload   = Payload;
-			Slot.MinTWS    = Box.Min + float3(Cell) * Box.CellSize;
-			Slot.SizeWorld = Box.CellSize;
-			Slot.EdgeAlpha = IsOnCellEdge(CellRay.LocalIn, LineWidth) ? 1.0f : 0.0f;
-			Slot.FaceShade = GetFaceShade(CellWalk.EnterAxis);
-			Slot.Depth     = 0;
-
-			CompositeLeafSlot(Slot, CellRay, March);
-		}
-
-		// Last cell?
-		if (CellRay.TExit >= TEnd)
-		{
-			break;
-		}
-
-		T = CellRay.TExit;
-
-		if (!AdvanceCellWalk(CellWalk, (int3)Resolution))
+		if (!StepCellWalk(CellWalk, (int3)Resolution, CellRay.TExit, TEnd, T))
 		{
 			break;
 		}

@@ -19564,6 +19564,12 @@ int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compile
 		return Compiler->GetMaterialCacheGeometricNormal(TagLayout, AttributeIndex);
 	}
 
+	// Pin left over from an older tag?
+	if (!TagAttributes.IsValidIndex(OutputIndex))
+	{
+		return CompilerError(Compiler, TEXT("Output no longer exists in the tag"));
+	}
+
 	const FMaterialCacheAttributeDecl& Output      = TagAttributes[OutputIndex];
 	const uint32                       PackedIndex = GetPackedAttributeIndex(Output.Name);
 
@@ -19801,6 +19807,12 @@ void UMaterialExpressionMaterialCache::PostLoad()
 	Super::PostLoad();
 
 	ConstructLayout();
+
+	// Tag gained or lost attributes since save? Rebuild the pins, connections follow by name
+	if (Attributes.Num() != TagAttributes.Num())
+	{
+		RefreshFromTag();
+	}
 }
 
 uint32 UMaterialExpressionMaterialCache::GetPackedAttributeIndex(FName Name) const

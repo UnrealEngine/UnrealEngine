@@ -28,21 +28,22 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMaterialCacheFieldParameters, RENDERER_API)
 	/** Local field data*/
 	SHADER_PARAMETER_TEXTURE(Texture3D<float4>, FieldAtlas)
 	SHADER_PARAMETER_SRV(StructuredBuffer<uint4>, FieldEntries)
-	SHADER_PARAMETER_SRV(StructuredBuffer<uint2>, FieldBrickTable)
-	SHADER_PARAMETER_SRV(StructuredBuffer<uint4>, FieldBrickBlocks)
-	SHADER_PARAMETER_SRV(StructuredBuffer<uint2>, FieldBrickMoments)
+	SHADER_PARAMETER_SRV(StructuredBuffer<uint4>, FieldMomentsBlocks)
+	SHADER_PARAMETER_SRV(StructuredBuffer<uint4>, FieldMoments)
+	SHADER_PARAMETER_SRV(StructuredBuffer<uint>, FieldOccupancyMips)
+	SHADER_PARAMETER_SRV(StructuredBuffer<uint4>, FieldLeafSlots)
 	SHADER_PARAMETER(FVector3f, FieldInvAtlasSize)
 
 	/** Global field data*/
-	SHADER_PARAMETER_SRV(Buffer<uint>, FieldGlobalGrid)
+	SHADER_PARAMETER_SRV(StructuredBuffer<uint4>, FieldGlobalGrid)
 	SHADER_PARAMETER_SRV(StructuredBuffer<uint>, FieldGlobalGridNodes)
 	SHADER_PARAMETER_SRV(StructuredBuffer<uint2>, FieldGlobalGridContests)
-	SHADER_PARAMETER_SRV(StructuredBuffer<uint2>, FieldGlobalGridBricks)
+	SHADER_PARAMETER_SRV(StructuredBuffer<uint2>, FieldGlobalGridLeaves)
 	SHADER_PARAMETER(FVector3f, FieldGlobalGridOriginHigh)
 	SHADER_PARAMETER(FVector3f, FieldGlobalGridOriginLow)
 	SHADER_PARAMETER(float, FieldGlobalGridInvCellSize)
 	SHADER_PARAMETER(uint32, FieldGlobalGridResolution)
-	SHADER_PARAMETER(uint32, FieldGlobalGridBricksPerCellLog2)
+	SHADER_PARAMETER(uint32, FieldGlobalGridSlotsPerCellLog2)
 END_SHADER_PARAMETER_STRUCT()
 
 DECLARE_SCENE_UB_STRUCT(FMaterialCacheFieldParameters, MaterialCacheField, RENDERER_API)
@@ -52,23 +53,25 @@ static void GetMaterialCacheFieldParameters(
 	const FMaterialCacheGlobalFieldGridBindingData& GridBinding,
 	FMaterialCacheFieldParameters& OutParameters)
 {
-	OutParameters.FieldAtlas        = Binding.AtlasTexture ? Binding.AtlasTexture : static_cast<FRHITexture*>(GBlackVolumeTexture->TextureRHI);
-	OutParameters.FieldEntries      = Binding.EntryBufferSRV ? Binding.EntryBufferSRV : static_cast<FRHIShaderResourceView*>(GEmptyStructuredBufferWithUAV->ShaderResourceViewRHI);
-	OutParameters.FieldBrickTable   = Binding.BrickTableSRV ? Binding.BrickTableSRV : static_cast<FRHIShaderResourceView*>(GEmptyStructuredBufferWithUAV->ShaderResourceViewRHI);
-	OutParameters.FieldBrickBlocks  = Binding.BrickBlocksSRV ? Binding.BrickBlocksSRV : static_cast<FRHIShaderResourceView*>(GEmptyStructuredBufferWithUAV->ShaderResourceViewRHI);
-	OutParameters.FieldBrickMoments = Binding.BrickMomentsSRV ? Binding.BrickMomentsSRV : static_cast<FRHIShaderResourceView*>(GEmptyStructuredBufferWithUAV->ShaderResourceViewRHI);
-	OutParameters.FieldInvAtlasSize = Binding.InvAtlasSize;
-
 	FRHIShaderResourceView* EmptyStructured = static_cast<FRHIShaderResourceView*>(GEmptyStructuredBufferWithUAV->ShaderResourceViewRHI);
-	OutParameters.FieldGlobalGrid                 = GridBinding.GridSRV ? GridBinding.GridSRV : static_cast<FRHIShaderResourceView*>(GEmptyVertexBufferWithUAV->ShaderResourceViewRHI);
+
+	OutParameters.FieldAtlas         = Binding.AtlasTexture ? Binding.AtlasTexture : static_cast<FRHITexture*>(GBlackVolumeTexture->TextureRHI);
+	OutParameters.FieldEntries       = Binding.EntryBufferSRV ? Binding.EntryBufferSRV : EmptyStructured;
+	OutParameters.FieldMomentsBlocks = Binding.MomentsBlocksSRV ? Binding.MomentsBlocksSRV : EmptyStructured;
+	OutParameters.FieldMoments       = Binding.MomentsSRV ? Binding.MomentsSRV : EmptyStructured;
+	OutParameters.FieldOccupancyMips = Binding.OccupancyMipsSRV ? Binding.OccupancyMipsSRV : EmptyStructured;
+	OutParameters.FieldLeafSlots     = Binding.LeafSlotsSRV ? Binding.LeafSlotsSRV : EmptyStructured;
+	OutParameters.FieldInvAtlasSize  = Binding.InvAtlasSize;
+
+	OutParameters.FieldGlobalGrid                 = GridBinding.GridSRV ? GridBinding.GridSRV : EmptyStructured;
 	OutParameters.FieldGlobalGridNodes            = GridBinding.NodesSRV ? GridBinding.NodesSRV : EmptyStructured;
 	OutParameters.FieldGlobalGridContests         = GridBinding.ContestsSRV ? GridBinding.ContestsSRV : EmptyStructured;
-	OutParameters.FieldGlobalGridBricks           = GridBinding.BricksSRV ? GridBinding.BricksSRV : EmptyStructured;
+	OutParameters.FieldGlobalGridLeaves           = GridBinding.LeavesSRV ? GridBinding.LeavesSRV : EmptyStructured;
 	OutParameters.FieldGlobalGridOriginHigh       = GridBinding.OriginHigh;
 	OutParameters.FieldGlobalGridOriginLow        = GridBinding.OriginLow;
 	OutParameters.FieldGlobalGridInvCellSize      = GridBinding.InvCellSize;
 	OutParameters.FieldGlobalGridResolution       = GridBinding.Resolution;
-	OutParameters.FieldGlobalGridBricksPerCellLog2 = GridBinding.BricksPerCellLog2;
+	OutParameters.FieldGlobalGridSlotsPerCellLog2 = GridBinding.SlotsPerCellLog2;
 }
 
 static void GetDefaultMaterialCacheFieldParameters(FMaterialCacheFieldParameters& OutParameters, FRDGBuilder& GraphBuilder)

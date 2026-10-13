@@ -21,14 +21,13 @@ static constexpr uint32 GMaterialCacheFieldVisualizeCubeTriangles = 12;
 static TAutoConsoleVariable CVarMaterialCacheFieldVisualize(
 	TEXT("r.MaterialCache.Field.Visualize"),
 	0,
-	TEXT("Ray march the resident fields, cells with missing corners read red\n")
+	TEXT("Ray march the resident fields\n")
 	TEXT(" 0: off\n")
 	TEXT(" 1: leaf depth\n")
 	TEXT(" 2: uv\n")
-	TEXT(" 3: bricks\n")
-	TEXT(" 4: contamination only\n")
-	TEXT(" 5: moments, fitted plane and spread\n")
-	TEXT(" 6: boundaries"),
+	TEXT(" 3: cells\n")
+	TEXT(" 4: moments\n")
+	TEXT(" 5: boundaries"),
 	ECVF_RenderThreadSafe
 );
 
@@ -42,39 +41,38 @@ static TAutoConsoleVariable CVarMaterialCacheFieldVisualizeTarget(
 static TAutoConsoleVariable CVarMaterialCacheFieldVisualizeMaxSteps(
 	TEXT("r.MaterialCache.Field.Visualize.MaxSteps"),
 	256,
-	TEXT("Cells one ray may walk"),
+	TEXT("Leaves one ray may walk"),
 	ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable CVarMaterialCacheFieldVisualizeOpacity(
 	TEXT("r.MaterialCache.Field.Visualize.Opacity"),
 	0.04f,
-	TEXT("Face opacity per cell"),
+	TEXT("Face opacity per leaf"),
 	ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable CVarMaterialCacheFieldVisualizeLineWidth(
 	TEXT("r.MaterialCache.Field.Visualize.LineWidth"),
 	0.06f,
-	TEXT("Edge width in cell units"),
+	TEXT("Edge width in leaf units"),
 	ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable CVarMaterialCacheFieldVisualizeShowEmptyCells(
 	TEXT("r.MaterialCache.Field.Visualize.ShowEmptyCells"),
 	0,
-	TEXT("Outline empty cells of resident bricks"),
+	TEXT("Outline empty regions of resident fields"),
 	ECVF_RenderThreadSafe
 );
 
 enum class EMaterialCacheFieldVisualizeMode : uint32
 {
-	LeafDepth     = 0,
-	UV            = 1,
-	Bricks        = 2,
-	Contamination = 3,
-	Moments       = 4,
-	Boundaries    = 5,
+	LeafDepth  = 0,
+	UV         = 1,
+	Cells      = 2,
+	Moments    = 3,
+	Boundaries = 4,
 
 	Count
 };

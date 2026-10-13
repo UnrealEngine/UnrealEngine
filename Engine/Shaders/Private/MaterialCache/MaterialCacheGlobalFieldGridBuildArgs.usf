@@ -16,9 +16,14 @@ uint  ElementsPerGroup;
 
 void WriteArgs(uint Slot, uint Groups)
 {
-	IndirectArgs[Slot * 3u + 0u] = min(Groups, MATERIAL_CACHE_GLOBAL_GRID_MAX_GROUPS);
-	IndirectArgs[Slot * 3u + 1u] = (Groups + MATERIAL_CACHE_GLOBAL_GRID_MAX_GROUPS - 1u) / MATERIAL_CACHE_GLOBAL_GRID_MAX_GROUPS;
-	IndirectArgs[Slot * 3u + 2u] = 1u;
+	// Indirect args stride is platform dependent
+	WriteDispatchIndirectArgs(
+		IndirectArgs,
+		Slot,
+		min(Groups, MATERIAL_CACHE_GLOBAL_GRID_MAX_GROUPS),
+		(Groups + MATERIAL_CACHE_GLOBAL_GRID_MAX_GROUPS - 1u) / MATERIAL_CACHE_GLOBAL_GRID_MAX_GROUPS,
+		1u
+	);
 }
 
 [numthreads(1, 1, 1)]

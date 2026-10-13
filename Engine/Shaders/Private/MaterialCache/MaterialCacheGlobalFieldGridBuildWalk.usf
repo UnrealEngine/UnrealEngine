@@ -16,9 +16,8 @@ StructuredBuffer<float4>  InstancePlacements;
 StructuredBuffer<int4>    CellCoords;
 StructuredBuffer<uint2>   CellRanges;
 StructuredBuffer<uint>    CellCandidates;
-StructuredBuffer<uint2>   FieldBrickTable;
-StructuredBuffer<uint4>   FieldBrickBlocks;
-StructuredBuffer<uint2>   FieldBrickMoments;
+StructuredBuffer<uint4>   FieldMomentsBlocks;
+StructuredBuffer<uint4>   FieldMoments;
 StructuredBuffer<uint>    FieldOccupancyMips;
 
 RWStructuredBuffer<uint2> WalkList;
@@ -45,13 +44,13 @@ bool FieldRangeOf(FClaim Claim, float3 SlotMin, float SlotSize, out int3 OutMin,
 	float3 Lo = (float3)1e30f;
 	float3 Hi = (float3)-1e30f;
 
-	// Brick bounds
+	// Cell bounds
 	for (uint Corner = 0u; Corner < 8u; Corner++)
 	{
 		const float3 Offset = float3((Corner & 1u) ? 1.0f : 0.0f, (Corner & 2u) ? 1.0f : 0.0f, (Corner & 4u) ? 1.0f : 0.0f);
-		const float3 Brick  = ToBrick(Claim, SlotMin + Offset * SlotSize);
-		Lo = min(Lo, Brick);
-		Hi = max(Hi, Brick);
+		const float3 Cell   = ToCell(Claim, SlotMin + Offset * SlotSize);
+		Lo = min(Lo, Cell);
+		Hi = max(Hi, Cell);
 	}
 
 	// Small padding
@@ -60,7 +59,7 @@ bool FieldRangeOf(FClaim Claim, float3 SlotMin, float SlotSize, out int3 OutMin,
 	Hi -= Inset;
 
 	OutMin = max((int3)floor(Lo), (int3)0);
-	OutMax = min((int3)floor(Hi), (int3)Claim.BrickGrid - 1);
+	OutMax = min((int3)floor(Hi), (int3)Claim.CellGrid - 1);
 	return all(OutMin <= OutMax);
 }
 
@@ -87,7 +86,7 @@ bool BeyondBoundaryOf(uint Placement, float3 SlotMin, float SlotSize)
 	const float3 Centre = SlotMin + 0.5f * SlotSize;
 
 	FMaterialCacheFisherSurface Surface;
-	if (!GetFieldBrickSurface(LoadClaim(Placement), LoadPlacement(Placement), Centre, Surface) || !Surface.bBoundary)
+	if (!GetFieldCellSurface(LoadClaim(Placement), LoadPlacement(Placement), Centre, Surface) || !Surface.bBoundary)
 	{
 		return false;
 	}
@@ -144,7 +143,7 @@ void WalkCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 	AllMemoryBarrierWithGroupSync();
 
 	const uint   Path     = (ParentPath << SLOT_BITS) | GroupIndex;
-	const bool   bBricks  = Depth == Levels;
+	const bool   bLeaves  = Depth == Levels;
 	const float  SlotSize = CellSize / (float)(1u << (MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2 * Depth));
 	const float3 SlotMin  = SlotMinOf(CellCoords[Cell].xyz, Path, Depth);
 	const uint2  Range    = CellRanges[Cell];
@@ -165,7 +164,7 @@ void WalkCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 
 		// Check presence
 		bool bSingleSlot;
-		if (!PresentIn(Placement, SlotMin, SlotSize, bBricks, bSingleSlot))
+		if (!PresentIn(Placement, SlotMin, SlotSize, bLeaves, bSingleSlot))
 		{
 			continue;
 		}
@@ -201,7 +200,7 @@ void WalkCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 #endif // BOUNDARY_TEST
 
 	// Are we singular, or do we need to subdivide?
-	const bool bSingular  = Present > 0u && (Present == 1u || bOneTag || bBricks || bSingle);
+	const bool bSingular  = Present > 0u && (Present == 1u || bOneTag || bLeaves || bSingle);
 	const bool bSubdivide = Present > 0u && !bSingular;
 
 	uint2 Entry = uint2(MATERIAL_CACHE_GLOBAL_GRID_NONE, MATERIAL_CACHE_GLOBAL_GRID_NONE);

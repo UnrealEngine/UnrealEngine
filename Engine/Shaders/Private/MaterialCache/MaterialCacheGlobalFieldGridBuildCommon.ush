@@ -9,13 +9,14 @@
 
 struct FClaim
 {
-	float4 WorldToBrick[3];
-	uint3  BrickGrid;
-	uint   BrickTableOffset;
+	float4 WorldToCell[3];
+	uint3  CellGrid;
 	uint   OccupancyOffset;
 	uint   MipCount;
-	uint   BrickBlocksOffset;
-	uint   BrickMomentsOffset;
+	uint   Flags;
+	uint   MomentsBlocksOffset;
+	uint   MomentsOffset;
+	uint   LeafSlotsOffset;
 };
 
 struct FIdentity
@@ -27,7 +28,7 @@ struct FIdentity
 
 struct FPlacement
 {
-	float4 BrickToWorld[3];
+	float4 CellToWorld[3];
 };
 
 struct FSegment
@@ -51,33 +52,33 @@ uint MakeSlot(uint Kind, uint Payload)
 uint3 UnpackGrid(uint Packed)
 {
 	return uint3(
-		Packed & MATERIAL_CACHE_GLOBAL_GRID_BRICK_GRID_MASK,
-		(Packed >> MATERIAL_CACHE_GLOBAL_GRID_BRICK_GRID_BITS) & MATERIAL_CACHE_GLOBAL_GRID_BRICK_GRID_MASK,
-		Packed >> (2u * MATERIAL_CACHE_GLOBAL_GRID_BRICK_GRID_BITS));
+		Packed & MATERIAL_CACHE_GLOBAL_GRID_CELL_GRID_MASK,
+		(Packed >> MATERIAL_CACHE_GLOBAL_GRID_CELL_GRID_BITS) & MATERIAL_CACHE_GLOBAL_GRID_CELL_GRID_MASK,
+		Packed >> (2u * MATERIAL_CACHE_GLOBAL_GRID_CELL_GRID_BITS));
 }
 
-float3 ToBrick(FClaim Claim, float3 World)
+float3 ToCell(FClaim Claim, float3 World)
 {
 	return float3(
-		dot(Claim.WorldToBrick[0].xyz, World) + Claim.WorldToBrick[0].w,
-		dot(Claim.WorldToBrick[1].xyz, World) + Claim.WorldToBrick[1].w,
-		dot(Claim.WorldToBrick[2].xyz, World) + Claim.WorldToBrick[2].w);
+		dot(Claim.WorldToCell[0].xyz, World) + Claim.WorldToCell[0].w,
+		dot(Claim.WorldToCell[1].xyz, World) + Claim.WorldToCell[1].w,
+		dot(Claim.WorldToCell[2].xyz, World) + Claim.WorldToCell[2].w);
 }
 
-float3 ToWorld(FPlacement Placement, float3 Brick)
+float3 ToWorld(FPlacement Placement, float3 Cell)
 {
 	return float3(
-		dot(Placement.BrickToWorld[0].xyz, Brick) + Placement.BrickToWorld[0].w,
-		dot(Placement.BrickToWorld[1].xyz, Brick) + Placement.BrickToWorld[1].w,
-		dot(Placement.BrickToWorld[2].xyz, Brick) + Placement.BrickToWorld[2].w);
+		dot(Placement.CellToWorld[0].xyz, Cell) + Placement.CellToWorld[0].w,
+		dot(Placement.CellToWorld[1].xyz, Cell) + Placement.CellToWorld[1].w,
+		dot(Placement.CellToWorld[2].xyz, Cell) + Placement.CellToWorld[2].w);
 }
 
 float3 DirectionToWorld(FPlacement Placement, float3 Direction)
 {
 	return normalize(float3(
-		dot(Placement.BrickToWorld[0].xyz, Direction),
-		dot(Placement.BrickToWorld[1].xyz, Direction),
-		dot(Placement.BrickToWorld[2].xyz, Direction)));
+		dot(Placement.CellToWorld[0].xyz, Direction),
+		dot(Placement.CellToWorld[1].xyz, Direction),
+		dot(Placement.CellToWorld[2].xyz, Direction)));
 }
 
 uint FlatOf(int3 Coord, uint3 Grid)

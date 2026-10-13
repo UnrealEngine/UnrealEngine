@@ -111,7 +111,7 @@ float2 DitherMaterialCacheSampleUV(float2 UV, float2 SvPosition)
 
 float GetMaterialCacheSurfaceDistance(FMaterialCacheField Field, FDFVector3 AbsoluteWorldPosition, float2 UV, float3 WorldNormal, float PackedPlane, float Fallback)
 {
-	// No brick? The field sample already walked the bricks
+	// No field? The sample already missed
 	if (IsMaterialCacheFieldUVMiss(UV))
 	{
 		return Fallback;
@@ -140,3 +140,5 @@ float3 UnpackMaterialCacheTSNormal(float2 Normal)
 	Normal = Normal * 2.0f - 1.0f;
 	return float3(Normal, sqrt(saturate(1.0f - dot(Normal, Normal))));
 }
+
+

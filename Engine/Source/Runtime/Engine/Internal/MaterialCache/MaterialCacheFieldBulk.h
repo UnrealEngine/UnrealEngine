@@ -19,20 +19,23 @@ enum class EMaterialCacheFieldBulkStatus : uint8
 
 struct FMaterialCacheFieldBlobView
 {
-	/** PF_G16R16 texels in atlas order */
+	/** PF_G16R16 texels of the dense volume */
 	TConstArrayView<uint8> Payload;
 
-	/** One slot per brick of the brick grid */
-	TConstArrayView<FMaterialCacheFieldBrickSlot> BrickTable;
+	/** One block per 4x4x4 cells of the cell grid */
+	TConstArrayView<FMaterialCacheFieldMomentsBlock> MomentsBlocks;
 
-	/** One block per 4x4x4 bricks of the brick grid */
-	TConstArrayView<FMaterialCacheFieldBrickBlock> BrickBlocks;
+	/** One record per cell with moments */
+	TConstArrayView<FMaterialCacheFieldMomentsRecord> Moments;
 
-	/** One record per brick with moments */
-	TConstArrayView<FMaterialCacheFieldBrickMomentsRecord> BrickMoments;
-
-	/** Brick occupancy bits, finest level first */
+	/** Cell occupancy bits, finest level first */
 	TConstArrayView<uint32> OccupancyMips;
+
+	/** Sparse lattice table and extension slots */
+	TConstArrayView<FUintVector4> LeafSlots;
+
+	/** Sparse corner records */
+	TConstArrayView<FUintVector4> LeafRecords;
 };
 
 struct FMaterialCacheFieldReadDescriptor

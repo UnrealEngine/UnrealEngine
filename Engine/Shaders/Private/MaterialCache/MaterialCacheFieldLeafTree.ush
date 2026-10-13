@@ -1,0 +1,181 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "/Engine/Shared/MaterialCacheDefinitions.h"
+
+#ifndef MATERIAL_CACHE_FIELD_LEAF_SLOTS
+#define MATERIAL_CACHE_FIELD_LEAF_SLOTS Scene.MaterialCacheField.FieldLeafSlots
+#endif // MATERIAL_CACHE_FIELD_LEAF_SLOTS
+
+struct FMaterialCacheFieldLeafSlot
+{
+	uint Base;
+	uint Kind;
+	uint Meta;
+	uint Nodes[MATERIAL_CACHE_FIELD_LEAF_NODE_WORDS];
+};
+
+uint3 UnpackMaterialCacheFieldAxes(uint Packed)
+{
+	return uint3(Packed, Packed >> MATERIAL_CACHE_FIELD_AXIS_BITS, Packed >> (2u * MATERIAL_CACHE_FIELD_AXIS_BITS)) & MATERIAL_CACHE_FIELD_AXIS_MASK;
+}
+
+FMaterialCacheFieldLeafSlot LoadMaterialCacheFieldLeafSlot(uint Index)
+{
+	const uint4 Lo = MATERIAL_CACHE_FIELD_LEAF_SLOTS[Index];
+	const uint4 Hi = MATERIAL_CACHE_FIELD_LEAF_SLOTS[Index + 1u];
+
+	FMaterialCacheFieldLeafSlot Out;
+	Out.Base     = Lo.x;
+	Out.Kind     = Lo.y & MATERIAL_CACHE_FIELD_LEAF_KIND_MASK;
+	Out.Meta     = Lo.y >> MATERIAL_CACHE_FIELD_LEAF_META_SHIFT;
+	Out.Nodes[0] = Lo.z;
+	Out.Nodes[1] = Lo.w;
+	Out.Nodes[2] = Hi.x;
+	Out.Nodes[3] = Hi.y;
+	Out.Nodes[4] = Hi.z;
+	Out.Nodes[5] = Hi.w;
+	return Out;
+}
+
+uint LoadMaterialCacheFieldLeafTag(uint SlotIndex)
+{
+	return MATERIAL_CACHE_FIELD_LEAF_SLOTS[SlotIndex - MATERIAL_CACHE_FIELD_LEAF_TAG_SLOT_UINT4S].x;
+}
+
+uint DescendMaterialCacheFieldLeafOctant(inout float3 Local)
+{
+	const uint3 Half = (uint3)(Local >= 0.5f);
+	Local = Local * 2.0f - (float3)Half;
+
+	return Half.x * 4u + Half.y * 2u + Half.z;
+}
+
+uint GetMaterialCacheFieldLeafMaskWord(FMaterialCacheFieldLeafSlot Slot, uint FirstWord, uint Word)
+{
+	// Selects, so no lane-indexed register array
+	return Word == 0u ? Slot.Nodes[FirstWord] : (Word == 1u ? Slot.Nodes[FirstWord + 1u] : Slot.Nodes[FirstWord + 2u]);
+}
+
+uint CountMaterialCacheFieldLeafMaskBitsBefore(FMaterialCacheFieldLeafSlot Slot, uint FirstWord, uint Node, uint Octant)
+{
+	const uint Word    = Node / MATERIAL_CACHE_FIELD_LEAF_NODES_PER_MASK_WORD;
+	const uint Partial = (Node % MATERIAL_CACHE_FIELD_LEAF_NODES_PER_MASK_WORD) * MATERIAL_CACHE_FIELD_LEAF_OCTANT_BITS + Octant;
+
+	// Whole words before the node's, then its own bits below the octant
+	uint Count = countbits(GetMaterialCacheFieldLeafMaskWord(Slot, FirstWord, Word) & ((1u << Partial) - 1u));
+	Count += Word > 0u ? countbits(Slot.Nodes[FirstWord]) : 0u;
+	Count += Word > 1u ? countbits(Slot.Nodes[FirstWord + 1u]) : 0u;
+	return Count;
+}
+
+void GetMaterialCacheFieldLeafNodeMasks(FMaterialCacheFieldLeafSlot Slot, uint Node, out uint OutSplitMask, out uint OutLeafMask)
+{
+	// Split masks in the first words, leaf masks in the last
+	const uint Word  = Node / MATERIAL_CACHE_FIELD_LEAF_NODES_PER_MASK_WORD;
+	const uint Shift = (Node % MATERIAL_CACHE_FIELD_LEAF_NODES_PER_MASK_WORD) * MATERIAL_CACHE_FIELD_LEAF_OCTANT_BITS;
+	OutSplitMask = (GetMaterialCacheFieldLeafMaskWord(Slot, 0u, Word) >> Shift) & MATERIAL_CACHE_FIELD_LEAF_OCTANT_MASK;
+	OutLeafMask  = (GetMaterialCacheFieldLeafMaskWord(Slot, MATERIAL_CACHE_FIELD_LEAF_MASK_WORDS, Word) >> Shift) & MATERIAL_CACHE_FIELD_LEAF_OCTANT_MASK;
+}
+
+bool WalkMaterialCacheFieldLeafTree(FMaterialCacheFieldLeafSlot Slot, float3 InCell, uint StartNode, out uint OutLeaf, out float3 OutInLeaf)
+{
+	OutLeaf   = 0u;
+	OutInLeaf = (float3)0;
+
+	float3 Local = InCell;
+	uint   Node  = StartNode;
+
+	[unroll]
+	for (uint Level = 0u; Level < MATERIAL_CACHE_FIELD_LEAF_SLOT_NODES; ++Level)
+	{
+		const uint Octant = DescendMaterialCacheFieldLeafOctant(Local);
+		const uint Bit    = 1u << Octant;
+
+		uint SplitMask;
+		uint LeafMask;
+		GetMaterialCacheFieldLeafNodeMasks(Slot, Node, SplitMask, LeafMask);
+
+		// Descend?
+		if (SplitMask & Bit)
+		{
+			Node = 1u + CountMaterialCacheFieldLeafMaskBitsBefore(Slot, 0u, Node, Octant);
+			continue;
+		}
+
+		// Empty?
+		if ((LeafMask & Bit) == 0u)
+		{
+			return false;
+		}
+
+		OutLeaf   = CountMaterialCacheFieldLeafMaskBitsBefore(Slot, MATERIAL_CACHE_FIELD_LEAF_MASK_WORDS, Node, Octant);
+		OutInLeaf = Local;
+		return true;
+	}
+
+	return false;
+}
+
+uint3 GetMaterialCacheFieldLeafBrick(uint PackedBrick, uint Layout, uint Leaf)
+{
+	const uint3 First  = UnpackMaterialCacheFieldAxes(PackedBrick);
+	const uint  ShiftX = Layout & MATERIAL_CACHE_FIELD_LEAF_LAYOUT_MASK;
+	const uint  ShiftY = (Layout >> MATERIAL_CACHE_FIELD_LEAF_LAYOUT_BITS) & MATERIAL_CACHE_FIELD_LEAF_LAYOUT_MASK;
+
+	// Leaves run along the brick rows, then down the planes
+	const uint Linear = First.x + (First.y << ShiftX) + (First.z << (ShiftX + ShiftY)) + Leaf;
+
+	return uint3(Linear & ((1u << ShiftX) - 1u), (Linear >> ShiftX) & ((1u << ShiftY) - 1u), Linear >> (ShiftX + ShiftY));
+}
+
+bool GetMaterialCacheFieldSparseTexel(uint SlotIndex, float3 InCell, uint StartNode, out float3 OutTexel)
+{
+	OutTexel = (float3)0;
+
+	FMaterialCacheFieldLeafSlot Slot = LoadMaterialCacheFieldLeafSlot(SlotIndex);
+
+	// Overflowing cells continue in child slots
+	[loop]
+	for (uint Step = 0u; Step < MATERIAL_CACHE_FIELD_LEAF_MAX_EXTENSIONS && Slot.Kind == MATERIAL_CACHE_FIELD_LEAF_KIND_EXTENSION; ++Step)
+	{
+		Slot = LoadMaterialCacheFieldLeafSlot(Slot.Base + DescendMaterialCacheFieldLeafOctant(InCell) * MATERIAL_CACHE_FIELD_LEAF_UINT4S);
+	}
+
+	uint3  Brick;
+	float3 InLeaf;
+	switch (Slot.Kind)
+	{
+		default:
+		{
+			return false;
+		}
+		case MATERIAL_CACHE_FIELD_LEAF_KIND_COARSE:
+		{
+			// Cell sits inside a larger leaf, shared brick
+			const uint  Shift      = Slot.Meta & ((1u << MATERIAL_CACHE_FIELD_LEAF_COARSE_SHIFT_BITS) - 1u);
+			const uint  Packed     = Slot.Meta >> MATERIAL_CACHE_FIELD_LEAF_COARSE_SHIFT_BITS;
+			const uint  OffsetMask = (1u << MATERIAL_CACHE_FIELD_LEAF_COARSE_OFFSET_BITS) - 1u;
+			const uint3 Offset     = uint3(Packed, Packed >> MATERIAL_CACHE_FIELD_LEAF_COARSE_OFFSET_BITS, Packed >> (2u * MATERIAL_CACHE_FIELD_LEAF_COARSE_OFFSET_BITS)) & OffsetMask;
+
+			Brick  = UnpackMaterialCacheFieldAxes(Slot.Base);
+			InLeaf = ((float3)Offset + InCell) / (float)(1u << Shift);
+			break;
+		}
+		case MATERIAL_CACHE_FIELD_LEAF_KIND_TREE:
+		{
+			uint Leaf;
+			if (!WalkMaterialCacheFieldLeafTree(Slot, InCell, StartNode, Leaf, InLeaf))
+			{
+				return false;
+			}
+
+			Brick = GetMaterialCacheFieldLeafBrick(Slot.Base, Slot.Meta, Leaf);
+			break;
+		}
+	}
+
+	// Filtering stays within the brick's eight texels
+	OutTexel = float3(Brick << MATERIAL_CACHE_FIELD_LEAF_BRICK_LOG2) + 0.5f + InLeaf;
+	return true;
+}

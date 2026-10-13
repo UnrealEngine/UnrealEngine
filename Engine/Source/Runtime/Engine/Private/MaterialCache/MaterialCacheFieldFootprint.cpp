@@ -3,6 +3,7 @@
 #include "MaterialCache/MaterialCacheFieldFootprint.h"
 #include "MaterialCache/MaterialCacheField.h"
 #include "MaterialCache/MaterialCacheFieldBulk.h"
+#include "MaterialCache/MaterialCacheFieldLeafTree.h"
 #include "Serialization/Archive.h"
 
 static constexpr float GMaterialCacheFieldFootprintLeafSize = 400.0f;
@@ -18,6 +19,7 @@ static constexpr uint32 GMaterialCacheFieldFootprintCutBit = 1u << 31u;
 static constexpr uint8 GMaterialCacheFieldFootprintDefined = 1u;
 static constexpr uint8 GMaterialCacheFieldFootprintCut = 2u;
 static constexpr uint8 GMaterialCacheFieldFootprintMixedCut = 4u;
+static constexpr int32 GMaterialCacheFieldFootprintCornersPerUint4 = 4;
 
 struct FMaterialCacheFieldFootprintCell
 {
@@ -37,22 +39,16 @@ struct FMaterialCacheFieldFootprintCell
 	uint8 Flags = 0;
 };
 
-struct FMaterialCacheFieldFootprintBrick
+struct FMaterialCacheFieldFootprintPiece
 {
-	/** Bricks per axis of the field */
+	/** Lattice cells per axis of the field */
 	FIntVector Grid = FIntVector::ZeroValue;
 
-	/** Brick coordinate in the grid */
+	/** Lattice cell coordinate */
 	FIntVector Coord = FIntVector::ZeroValue;
 
-	/** Texel origin in the baked atlas */
-	FIntVector Origin = FIntVector::ZeroValue;
-
-	/** Cells per axis */
-	int32 CellCount = 1;
-
-	/** Each cell owns its eight texels */
-	bool bUnshared = false;
+	/** Subdivisions of the lattice cell per axis */
+	FIntVector Splits = FIntVector(1);
 };
 
 struct FMaterialCacheFieldFootprintLevels
@@ -120,20 +116,6 @@ static void AccumulateFootprintCell(FMaterialCacheFieldFootprintCell& InOut, con
 	InOut.Flags |= Cell.Flags;
 }
 
-static int32 GetFootprintMaxLog2N(const FMaterialCacheFieldBlobView& Blob)
-{
-	int32 MaxLog2N = 0;
-	for (const FMaterialCacheFieldBrickSlot& Slot : Blob.BrickTable)
-	{
-		if (Slot.Origin != MATERIAL_CACHE_FIELD_EMPTY_BRICK)
-		{
-			MaxLog2N = FMath::Max(MaxLog2N, static_cast<int32>(Slot.Meta & MATERIAL_CACHE_FIELD_BRICK_LOG2N_MASK));
-		}
-	}
-
-	return MaxLog2N;
-}
-
 static FIntVector ChooseFootprintSplits(const FMaterialCacheFieldDesc& Desc, int32 MaxLog2N)
 {
 	FIntVector Splits = FIntVector::ZeroValue;
@@ -146,7 +128,7 @@ static FIntVector ChooseFootprintSplits(const FMaterialCacheFieldDesc& Desc, int
 		}
 
 		const double Extent = 1.0 / Desc.InvExtent[i];
-		const int32  Finest = static_cast<int32>(FMath::CeilLogTwo(static_cast<uint32>(Desc.BrickGrid[i]))) + MaxLog2N;
+		const int32  Finest = static_cast<int32>(FMath::CeilLogTwo(static_cast<uint32>(Desc.CellGrid[i]))) + MaxLog2N;
 
 		while (Splits[i] < Finest && Extent / static_cast<double>(1ll << Splits[i]) > GMaterialCacheFieldFootprintLeafSize)
 		{
@@ -169,18 +151,26 @@ static FIntVector ChooseFootprintSplits(const FMaterialCacheFieldDesc& Desc, int
 	return Splits;
 }
 
-static bool ReadFootprintCell(const FMaterialCacheFieldDesc& Desc, const FMaterialCacheFieldBlobView& Blob, const FMaterialCacheFieldFootprintBrick& Brick, const FIntVector& Cell, FMaterialCacheFieldFootprintCell& OutCell)
+static void AccumulateFootprintCorner(FMaterialCacheFieldFootprintCell& InOut, uint16 U, uint16 V)
 {
-	const FIntVector& AtlasSize = Desc.AtlasSize;
-	const uint16* Texels = reinterpret_cast<const uint16*>(Blob.Payload.GetData());
+	InOut.MinU = FMath::Min(InOut.MinU, U);
+	InOut.MinV = FMath::Min(InOut.MinV, V);
+	InOut.MaxU = FMath::Max(InOut.MaxU, U);
+	InOut.MaxV = FMath::Max(InOut.MaxV, V);
+}
+
+static bool ReadDenseFootprintCell(const FMaterialCacheFieldDesc& Desc, const FMaterialCacheFieldBlobView& Blob, const FIntVector& Cell, FMaterialCacheFieldFootprintCell& OutCell)
+{
+	const FIntVector Size   = GetMaterialCacheFieldDenseSize(Desc);
+	const uint16*    Texels = reinterpret_cast<const uint16*>(Blob.Payload.GetData());
 
 	OutCell = FMaterialCacheFieldFootprintCell();
 
 	for (int32 Corner = 0; Corner < MATERIAL_CACHE_FIELD_CELL_CORNERS; ++Corner)
 	{
 		const FIntVector CornerOffset(Corner & 1, (Corner >> 1) & 1, Corner >> 2);
-		const FIntVector Texel = Brick.Origin + (Brick.bUnshared ? Cell * 2 + CornerOffset : Cell + CornerOffset);
-		const int32      Index = ((Texel.Z * AtlasSize.Y + Texel.Y) * AtlasSize.X + Texel.X) * MATERIAL_CACHE_FIELD_CHANNELS;
+		const FIntVector Texel = Desc.bDensePadded ? Cell * 2 + CornerOffset : Cell + CornerOffset;
+		const int32      Index = ((Texel.Z * Size.Y + Texel.Y) * Size.X + Texel.X) * MATERIAL_CACHE_FIELD_CHANNELS;
 
 		// Any sentinel corner leaves the cell undefined
 		const uint16 U = Texels[Index];
@@ -190,28 +180,45 @@ static bool ReadFootprintCell(const FMaterialCacheFieldDesc& Desc, const FMateri
 			return false;
 		}
 
-		OutCell.MinU = FMath::Min(OutCell.MinU, U);
-		OutCell.MinV = FMath::Min(OutCell.MinV, V);
-		OutCell.MaxU = FMath::Max(OutCell.MaxU, U);
-		OutCell.MaxV = FMath::Max(OutCell.MaxV, V);
+		AccumulateFootprintCorner(OutCell, U, V);
 	}
 
-	OutCell.Flags = GMaterialCacheFieldFootprintDefined | (Brick.bUnshared ? GMaterialCacheFieldFootprintCut : 0);
+	OutCell.Flags = GMaterialCacheFieldFootprintDefined | (Desc.bDensePadded ? GMaterialCacheFieldFootprintCut : 0);
 
 	return true;
 }
 
-static void SpreadFootprintCell(const FMaterialCacheFieldFootprintCell& Value, const FMaterialCacheFieldFootprintBrick& Brick, const FIntVector& Cell, const FIntVector& LeafDims, TArray<FMaterialCacheFieldFootprintCell>& InOutLeaves)
+static FMaterialCacheFieldFootprintCell ReadLeafRecordCell(const FMaterialCacheFieldBlobView& Blob, int32 Record)
 {
-	const FVector LeavesPerBrick = FVector(LeafDims) / FVector(Brick.Grid);
+	FMaterialCacheFieldFootprintCell Out;
+
+	for (int32 Corner = 0; Corner < MATERIAL_CACHE_FIELD_CELL_CORNERS; ++Corner)
+	{
+		const uint32 Packed = Blob.LeafRecords[Record * MATERIAL_CACHE_FIELD_LEAF_UINT4S + Corner / GMaterialCacheFieldFootprintCornersPerUint4][Corner % GMaterialCacheFieldFootprintCornersPerUint4];
+
+		AccumulateFootprintCorner(
+			Out,
+			static_cast<uint16>(Packed & GMaterialCacheFieldFootprintUVMask),
+			static_cast<uint16>(Packed >> GMaterialCacheFieldFootprintUVBits)
+		);
+	}
+
+	Out.Flags = GMaterialCacheFieldFootprintDefined;
+
+	return Out;
+}
+
+static void SpreadFootprintCell(const FMaterialCacheFieldFootprintCell& Value, const FMaterialCacheFieldFootprintPiece& Piece, const FIntVector& Cell, const FIntVector& LeafDims, TArray<FMaterialCacheFieldFootprintCell>& InOutLeaves)
+{
+	const FVector LeavesPerPiece = FVector(LeafDims) / FVector(Piece.Grid);
 
 	// Leaves the cell box touches
 	FIntVector Lo;
 	FIntVector Hi;
 	for (int32 i = 0; i < 3; ++i)
 	{
-		const double CellMin = (Brick.Coord[i] + Cell[i] / static_cast<double>(Brick.CellCount)) * LeavesPerBrick[i];
-		const double CellMax = (Brick.Coord[i] + (Cell[i] + 1) / static_cast<double>(Brick.CellCount)) * LeavesPerBrick[i];
+		const double CellMin = (Piece.Coord[i] + Cell[i] / static_cast<double>(Piece.Splits[i])) * LeavesPerPiece[i];
+		const double CellMax = (Piece.Coord[i] + (Cell[i] + 1) / static_cast<double>(Piece.Splits[i])) * LeavesPerPiece[i];
 
 		Lo[i] = FMath::Clamp(FMath::FloorToInt32(CellMin), 0, LeafDims[i] - 1);
 		Hi[i] = FMath::Clamp(FMath::CeilToInt32(CellMax) - 1, Lo[i], LeafDims[i] - 1);
@@ -229,51 +236,77 @@ static void SpreadFootprintCell(const FMaterialCacheFieldFootprintCell& Value, c
 	}
 }
 
-static void GatherBrickLeaves(const FMaterialCacheFieldDesc& Desc, const FMaterialCacheFieldBlobView& Blob, const FMaterialCacheFieldFootprintBrick& Brick, const FIntVector& LeafDims, TArray<FMaterialCacheFieldFootprintCell>& InOutLeaves)
+static void GatherDenseLeaves(const FMaterialCacheFieldDesc& Desc, const FMaterialCacheFieldBlobView& Blob, const FIntVector& LeafDims, TArray<FMaterialCacheFieldFootprintCell>& OutLeaves)
 {
-	for (int32 cz = 0; cz < Brick.CellCount; ++cz)
+	OutLeaves.SetNum(LeafDims.X * LeafDims.Y * LeafDims.Z);
+
+	FMaterialCacheFieldFootprintPiece Piece;
+	Piece.Grid   = FIntVector(1);
+	Piece.Splits = Desc.DenseResolution;
+
+	for (int32 z = 0; z < Desc.DenseResolution.Z; ++z)
 	{
-		for (int32 cy = 0; cy < Brick.CellCount; ++cy)
+		for (int32 y = 0; y < Desc.DenseResolution.Y; ++y)
 		{
-			for (int32 cx = 0; cx < Brick.CellCount; ++cx)
+			for (int32 x = 0; x < Desc.DenseResolution.X; ++x)
 			{
-				const FIntVector Cell(cx, cy, cz);
+				const FIntVector Cell(x, y, z);
 
 				FMaterialCacheFieldFootprintCell Value;
-				if (!ReadFootprintCell(Desc, Blob, Brick, Cell, Value))
+				if (ReadDenseFootprintCell(Desc, Blob, Cell, Value))
 				{
-					continue;
+					SpreadFootprintCell(Value, Piece, Cell, LeafDims, OutLeaves);
 				}
-
-				SpreadFootprintCell(Value, Brick, Cell, LeafDims, InOutLeaves);
 			}
 		}
 	}
 }
 
-static void GatherFootprintLeaves(const FMaterialCacheFieldDesc& Desc, const FMaterialCacheFieldBlobView& Blob, const FIntVector& LeafDims, TArray<FMaterialCacheFieldFootprintCell>& OutLeaves)
+static void GatherLeafTreeLeaves(const FMaterialCacheFieldDesc& Desc, const FMaterialCacheFieldBlobView& Blob, const FIntVector& LeafDims, TArray<FMaterialCacheFieldFootprintCell>& OutLeaves)
 {
-	const FIntVector& BrickGrid = Desc.BrickGrid;
+	const FIntVector& CellGrid = Desc.CellGrid;
 
 	OutLeaves.SetNum(LeafDims.X * LeafDims.Y * LeafDims.Z);
 
-	for (int32 Flat = 0; Flat < Blob.BrickTable.Num(); ++Flat)
+	TArray<FMaterialCacheFieldLeafTreeLeaf> Leaves;
+
+	for (int32 Flat = 0; Flat < CellGrid.X * CellGrid.Y * CellGrid.Z; ++Flat)
 	{
-		const FMaterialCacheFieldBrickSlot& Slot = Blob.BrickTable[Flat];
-		if (Slot.Origin == MATERIAL_CACHE_FIELD_EMPTY_BRICK)
+		DecodeMaterialCacheFieldLeafTreeCell(Blob.LeafSlots, Flat, Leaves);
+
+		for (const FMaterialCacheFieldLeafTreeLeaf& Leaf : Leaves)
 		{
-			continue;
+			if (!Blob.LeafRecords.IsValidIndex(Leaf.Record * MATERIAL_CACHE_FIELD_LEAF_UINT4S + 1))
+			{
+				continue;
+			}
+
+			FMaterialCacheFieldFootprintPiece Piece;
+			Piece.Grid   = CellGrid;
+			Piece.Coord  = FIntVector(Flat % CellGrid.X, (Flat / CellGrid.X) % CellGrid.Y, Flat / (CellGrid.X * CellGrid.Y));
+			Piece.Splits = FIntVector(1 << Leaf.Depth);
+
+			SpreadFootprintCell(ReadLeafRecordCell(Blob, Leaf.Record), Piece, Leaf.Cell, LeafDims, OutLeaves);
 		}
-
-		FMaterialCacheFieldFootprintBrick Brick;
-		Brick.Grid      = BrickGrid;
-		Brick.Coord     = FIntVector(Flat % BrickGrid.X, (Flat / BrickGrid.X) % BrickGrid.Y, Flat / (BrickGrid.X * BrickGrid.Y));
-		Brick.Origin    = UnpackMaterialCacheFieldBrickOrigin(Slot.Origin);
-		Brick.CellCount = 1 << (Slot.Meta & MATERIAL_CACHE_FIELD_BRICK_LOG2N_MASK);
-		Brick.bUnshared = (Slot.Meta & MATERIAL_CACHE_FIELD_BRICK_UNSHARED) != 0;
-
-		GatherBrickLeaves(Desc, Blob, Brick, LeafDims, OutLeaves);
 	}
+}
+
+static int32 GetLeafTreeMaxDepth(const FMaterialCacheFieldDesc& Desc, const FMaterialCacheFieldBlobView& Blob)
+{
+	TArray<FMaterialCacheFieldLeafTreeLeaf> Leaves;
+
+	int32 MaxDepth = 0;
+	for (int32 Flat = 0; Flat < Desc.CellGrid.X * Desc.CellGrid.Y * Desc.CellGrid.Z; ++Flat)
+	{
+		DecodeMaterialCacheFieldLeafTreeCell(Blob.LeafSlots, Flat, Leaves);
+
+		for (const FMaterialCacheFieldLeafTreeLeaf& Leaf : Leaves)
+		{
+			MaxDepth = FMath::Max(MaxDepth, Leaf.Depth);
+		}
+	}
+
+	return MaxDepth;
 }
 
 static FMaterialCacheFieldFootprintCell ReduceFootprintCell(const FIntVector& Splits, int32 Depth, const FIntVector& Coord, const TArray<FMaterialCacheFieldFootprintCell>& Below)
@@ -400,20 +433,32 @@ bool BuildMaterialCacheFieldFootprint(const FMaterialCacheFieldDesc& Desc, const
 {
 	OutFootprint = FMaterialCacheFieldFootprint();
 
-	const FIntVector& BrickGrid = Desc.BrickGrid;
-	if (BrickGrid.GetMin() <= 0 || Desc.AtlasSize.GetMin() <= 0 || Blob.BrickTable.Num() != BrickGrid.X * BrickGrid.Y * BrickGrid.Z)
+	const bool       bSparse    = Desc.Storage == EMaterialCacheFieldStorage::Sparse;
+	const FIntVector DenseSize  = GetMaterialCacheFieldDenseSize(Desc);
+	const bool       bHasVolume = bSparse || (Desc.DenseResolution.GetMin() > 0 && Blob.Payload.Num() == DenseSize.X * DenseSize.Y * DenseSize.Z * MATERIAL_CACHE_FIELD_TEXEL_BYTES);
+	if (Desc.CellGrid.GetMin() <= 0 || !bHasVolume)
 	{
 		return false;
 	}
 
+	const int32 MaxLog2N = bSparse ? GetLeafTreeMaxDepth(Desc, Blob) : static_cast<int32>(FMath::CeilLogTwo(static_cast<uint32>(Desc.DenseResolution.GetMax())));
+
 	FMaterialCacheFieldFootprintLevels Levels;
-	Levels.Splits = ChooseFootprintSplits(Desc, GetFootprintMaxLog2N(Blob));
+	Levels.Splits = ChooseFootprintSplits(Desc, MaxLog2N);
 
 	const int32 MaxDepth = Levels.Splits.GetMax();
 	Levels.Cells.SetNum(MaxDepth + 1);
 
 	// Leaves first, then each coarser level from the one below
-	GatherFootprintLeaves(Desc, Blob, GetFootprintLevelDims(Levels.Splits, MaxDepth), Levels.Cells[MaxDepth]);
+	switch (Desc.Storage)
+	{
+	case EMaterialCacheFieldStorage::Sparse:
+		GatherLeafTreeLeaves(Desc, Blob, GetFootprintLevelDims(Levels.Splits, MaxDepth), Levels.Cells[MaxDepth]);
+		break;
+	default:
+		GatherDenseLeaves(Desc, Blob, GetFootprintLevelDims(Levels.Splits, MaxDepth), Levels.Cells[MaxDepth]);
+		break;
+	}
 
 	for (int32 Depth = MaxDepth - 1; Depth >= 0; --Depth)
 	{

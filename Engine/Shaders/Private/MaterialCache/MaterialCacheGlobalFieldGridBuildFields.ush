@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "/Engine/Private/MaterialCache/MaterialCacheFieldBrickMoments.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheFieldMoments.ush"
 #include "/Engine/Private/MaterialCache/MaterialCacheFieldFisher.ush"
 #include "/Engine/Private/MaterialCache/MaterialCacheGlobalFieldGridBuildCommon.ush"
 
@@ -10,16 +10,16 @@
 
 float3 SlotMinOf(int3 CellCoord, uint Path, uint InDepth)
 {
-	uint3 Brick = (uint3)0;
-	
+	uint3 Coord = (uint3)0;
+
 	for (uint Level = 0u; Level < InDepth; Level++)
 	{
 		const uint Slot = (Path >> (SLOT_BITS * (InDepth - 1u - Level))) & SLOT_MASK;
-		Brick = Brick * NODE_CHILDREN + SlotCoord(Slot);
+		Coord = Coord * NODE_CHILDREN + SlotCoord(Slot);
 	}
 
 	const float SlotSize = CellSize / (float)(1u << (MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2 * InDepth));
-	return float3(CellCoord - OriginCell) * CellSize + float3(Brick) * SlotSize;
+	return float3(CellCoord - OriginCell) * CellSize + float3(Coord) * SlotSize;
 }
 
 FClaim LoadClaim(uint Index)
@@ -29,15 +29,16 @@ FClaim LoadClaim(uint Index)
 	const uint4 Tables = InstanceClaims[Base + 4];
 
 	FClaim Out;
-	Out.WorldToBrick[0]    = asfloat(InstanceClaims[Base + 0]);
-	Out.WorldToBrick[1]    = asfloat(InstanceClaims[Base + 1]);
-	Out.WorldToBrick[2]    = asfloat(InstanceClaims[Base + 2]);
-	Out.BrickGrid          = UnpackGrid(Packed.x);
-	Out.BrickTableOffset   = Packed.y;
-	Out.OccupancyOffset    = Packed.z;
-	Out.MipCount           = Packed.w;
-	Out.BrickBlocksOffset  = Tables.x;
-	Out.BrickMomentsOffset = Tables.y;
+	Out.WorldToCell[0]      = asfloat(InstanceClaims[Base + 0]);
+	Out.WorldToCell[1]      = asfloat(InstanceClaims[Base + 1]);
+	Out.WorldToCell[2]      = asfloat(InstanceClaims[Base + 2]);
+	Out.CellGrid            = UnpackGrid(Packed.x);
+	Out.OccupancyOffset     = Packed.y;
+	Out.MipCount            = Packed.z;
+	Out.Flags               = Packed.w;
+	Out.MomentsBlocksOffset = Tables.x;
+	Out.MomentsOffset       = Tables.y;
+	Out.LeafSlotsOffset     = Tables.z;
 	return Out;
 }
 
@@ -57,62 +58,58 @@ FPlacement LoadPlacement(uint Index)
 	const uint Base = Index * PLACEMENT_FLOAT4S;
 
 	FPlacement Out;
-	Out.BrickToWorld[0] = InstancePlacements[Base + 0];
-	Out.BrickToWorld[1] = InstancePlacements[Base + 1];
-	Out.BrickToWorld[2] = InstancePlacements[Base + 2];
+	Out.CellToWorld[0] = InstancePlacements[Base + 0];
+	Out.CellToWorld[1] = InstancePlacements[Base + 1];
+	Out.CellToWorld[2] = InstancePlacements[Base + 2];
 	return Out;
 }
 
-float BrickWorldScale(FPlacement Placement)
+float CellWorldScale(FPlacement Placement)
 {
-	return length(float3(Placement.BrickToWorld[0].x, Placement.BrickToWorld[1].x, Placement.BrickToWorld[2].x));
+	return length(float3(Placement.CellToWorld[0].x, Placement.CellToWorld[1].x, Placement.CellToWorld[2].x));
 }
 
-bool GetFieldBrickSurfaceOf(FClaim Claim, FPlacement Placement, uint3 Brick, out FMaterialCacheFisherSurface Out)
+bool GetFieldCellSurfaceOf(FClaim Claim, FPlacement Placement, uint3 Cell, out FMaterialCacheFisherSurface Out)
 {
 	Out = (FMaterialCacheFisherSurface)0;
 
-	// Any brick?
-	const uint2 Slot = FieldBrickTable[Claim.BrickTableOffset + FlatOf((int3)Brick, Claim.BrickGrid)];
-	if (Slot.x == MATERIAL_CACHE_FIELD_EMPTY_BRICK || (Slot.y & MATERIAL_CACHE_FIELD_BRICK_MOMENTS) == 0u)
-	{
-		return false;
-	}
-
-	// Moments address
+	// Any moments?
 	uint Bit;
-	const uint  BlockIndex = MaterialCacheFieldBrickBlockIndex(Brick, Claim.BrickGrid, Bit);
-	const uint4 Block      = FieldBrickBlocks[Claim.BrickBlocksOffset + BlockIndex];
-	const uint2 Record     = FieldBrickMoments[Claim.BrickMomentsOffset + MaterialCacheFieldBrickMomentsIndex(Block, Bit)];
-
-	// No moments?
-	FMaterialCacheFieldBrickMoments Moments;
-	if (!UnpackMaterialCacheFieldBrickMoments(Slot.y, Record.x, Record.y, Moments))
+	const uint  BlockIndex = MaterialCacheFieldMomentsBlockIndex(Cell, Claim.CellGrid, Bit);
+	const uint4 Block      = FieldMomentsBlocks[Claim.MomentsBlocksOffset + BlockIndex];
+	if (!MaterialCacheFieldMomentsBlockHas(Block, Bit))
 	{
 		return false;
 	}
 
-	const float  Scale = BrickWorldScale(Placement);
+	// Valid moments?
+	FMaterialCacheFieldMoments Moments;
+	if (!UnpackMaterialCacheFieldMoments(FieldMoments[Claim.MomentsOffset + MaterialCacheFieldMomentsIndex(Block, Bit)], Moments))
+	{
+		return false;
+	}
+
+	const float  Scale = CellWorldScale(Placement);
 	const float3 Major = DirectionToWorld(Placement, Moments.Major);
 	const float3 Minor = DirectionToWorld(Placement, Moments.Minor);
-	Out.Mean       = ToWorld(Placement, float3(Brick) + 0.5f + Moments.Mean);
+	Out.Mean       = ToWorld(Placement, float3(Cell) + 0.5f + Moments.Mean);
 	Out.Normal     = DirectionToWorld(Placement, Moments.Normal);
 	Out.Covariance = (Moments.VarianceMajor * MaterialCacheOuterProduct(Major, Major) + Moments.VarianceMinor * MaterialCacheOuterProduct(Minor, Minor)) * Scale * Scale;
 	Out.bBoundary      = Moments.bBoundary;
 	Out.BoundaryNormal = Moments.bBoundary ? DirectionToWorld(Placement, Moments.BoundaryNormal) : (float3)0;
-	Out.BoundaryPoint  = Moments.bBoundary ? ToWorld(Placement, float3(Brick) + 0.5f + Moments.BoundaryNormal * Moments.BoundaryOffset) : (float3)0;
+	Out.BoundaryPoint  = Moments.bBoundary ? ToWorld(Placement, float3(Cell) + 0.5f + Moments.BoundaryNormal * Moments.BoundaryOffset) : (float3)0;
 	return true;
 }
 
-bool GetFieldBrickSurface(FClaim Claim, FPlacement Placement, float3 World, out FMaterialCacheFisherSurface Out)
+bool GetFieldCellSurface(FClaim Claim, FPlacement Placement, float3 World, out FMaterialCacheFisherSurface Out)
 {
 	Out = (FMaterialCacheFisherSurface)0;
 
-	const float3 BrickPos = ToBrick(Claim, World);
-	if (any(BrickPos < 0.0f) || any(BrickPos >= float3(Claim.BrickGrid)))
+	const float3 CellPos = ToCell(Claim, World);
+	if (any(CellPos < 0.0f) || any(CellPos >= float3(Claim.CellGrid)))
 	{
 		return false;
 	}
 
-	return GetFieldBrickSurfaceOf(Claim, Placement, (uint3)floor(BrickPos), Out);
+	return GetFieldCellSurfaceOf(Claim, Placement, (uint3)floor(CellPos), Out);
 }

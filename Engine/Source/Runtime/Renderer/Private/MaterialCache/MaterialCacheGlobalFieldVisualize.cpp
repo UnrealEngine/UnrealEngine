@@ -30,9 +30,9 @@ static TAutoConsoleVariable CVarMaterialCacheGlobalFieldVisualize(
 	TEXT("Ray march the global field grid, slots with no valid field read red\n")
 	TEXT(" 0: off\n")
 	TEXT(" 1: fields\n")
-	TEXT(" 2: claims by kind\n")
+	TEXT(" 2: slot depth\n")
 	TEXT(" 3: contested slots only\n")
-	TEXT(" 4: cells, edges by depth\n")
+	TEXT(" 4: slots, edges by depth\n")
 	TEXT(" 5: contest planes\n")
 	TEXT(" 6: cost, steps per ray\n")
 	TEXT(" 7: surface distance planes around the cursor\n")
@@ -57,21 +57,21 @@ static TAutoConsoleVariable CVarMaterialCacheGlobalFieldVisualizeCostSteps(
 static TAutoConsoleVariable CVarMaterialCacheGlobalFieldVisualizeOpacity(
 	TEXT("r.MaterialCache.GlobalField.Visualize.Opacity"),
 	0.04f,
-	TEXT("Face opacity per brick"),
+	TEXT("Face opacity per slot"),
 	ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable CVarMaterialCacheGlobalFieldVisualizeLineWidth(
 	TEXT("r.MaterialCache.GlobalField.Visualize.LineWidth"),
 	0.06f,
-	TEXT("Edge width in brick units"),
+	TEXT("Edge width in slot units"),
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable CVarMaterialCacheGlobalFieldVisualizeShowEmptyBricks(
-	TEXT("r.MaterialCache.GlobalField.Visualize.ShowEmptyBricks"),
+static TAutoConsoleVariable CVarMaterialCacheGlobalFieldVisualizeShowEmptyCells(
+	TEXT("r.MaterialCache.GlobalField.Visualize.ShowEmptyCells"),
 	0,
-	TEXT("Outline claimed bricks with no data"),
+	TEXT("Outline claimed cells with no data"),
 	ECVF_RenderThreadSafe
 );
 
@@ -184,7 +184,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMaterialCacheGlobalFieldVisualizeCommonParameters
 	SHADER_PARAMETER(uint32, CostSteps)
 	SHADER_PARAMETER(float, Opacity)
 	SHADER_PARAMETER(float, LineWidth)
-	SHADER_PARAMETER(uint32, bShowEmptyBricks)
+	SHADER_PARAMETER(uint32, bShowEmptyCells)
 END_SHADER_PARAMETER_STRUCT()
 
 class FMaterialCacheGlobalFieldVisualizeVS : public FGlobalShader
@@ -335,7 +335,7 @@ void RenderMaterialCacheGlobalFieldVisualization(
 			PassParameters->Common.CostSteps         = static_cast<uint32>(FMath::Max(1, CVarMaterialCacheGlobalFieldVisualizeCostSteps.GetValueOnRenderThread()));
 			PassParameters->Common.Opacity           = FMath::Clamp(CVarMaterialCacheGlobalFieldVisualizeOpacity.GetValueOnRenderThread(), 0.0f, 1.0f);
 			PassParameters->Common.LineWidth         = FMath::Clamp(CVarMaterialCacheGlobalFieldVisualizeLineWidth.GetValueOnRenderThread(), 0.0f, GMaterialCacheGlobalFieldVisualizeMaxLineWidth);
-			PassParameters->Common.bShowEmptyBricks  = CVarMaterialCacheGlobalFieldVisualizeShowEmptyBricks.GetValueOnRenderThread() != 0 ? 1u : 0u;
+			PassParameters->Common.bShowEmptyCells   = CVarMaterialCacheGlobalFieldVisualizeShowEmptyCells.GetValueOnRenderThread() != 0 ? 1u : 0u;
 
 			const bool bClockwise = (DrawInside != 0) != View.bReverseCulling;
 

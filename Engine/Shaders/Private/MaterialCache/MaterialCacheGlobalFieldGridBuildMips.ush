@@ -6,10 +6,10 @@
 uint MipOffsetOf(FClaim Claim, uint Level, out uint3 OutGrid)
 {
 	uint  Offset = Claim.OccupancyOffset;
-	uint3 Grid   = Claim.BrickGrid;
+	uint3 Grid   = Claim.CellGrid;
 	for (uint i = 0u; i < Level; i++)
 	{
-		Offset += (Grid.x * Grid.y * Grid.z + 31u) >> 5u;
+		Offset += (Grid.x * Grid.y * Grid.z + MATERIAL_CACHE_FIELD_OCCUPANCY_WORD_MASK) >> MATERIAL_CACHE_FIELD_OCCUPANCY_WORD_LOG2;
 		Grid = (Grid + 1u) >> 1u;
 	}
 
@@ -30,7 +30,7 @@ bool AnyOccupiedAt(FClaim Claim, uint Level, int3 Min, int3 Max)
 			{
 				const uint Bit = FlatOf(int3(x, y, z), Grid);
 				
-				if ((FieldOccupancyMips[Offset + (Bit >> 5u)] & (1u << (Bit & 31u))) != 0u)
+				if ((FieldOccupancyMips[Offset + (Bit >> MATERIAL_CACHE_FIELD_OCCUPANCY_WORD_LOG2)] & (1u << (Bit & MATERIAL_CACHE_FIELD_OCCUPANCY_WORD_MASK))) != 0u)
 				{
 					return true;
 				}

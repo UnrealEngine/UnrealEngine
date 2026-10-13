@@ -10,9 +10,9 @@ StructuredBuffer<uint4>   InstanceClaims;
 StructuredBuffer<uint2>   InstanceIdentities;
 StructuredBuffer<float4>  InstancePlacements;
 StructuredBuffer<int4>    CellCoords;
-StructuredBuffer<uint2>   FieldBrickTable;
-StructuredBuffer<uint4>   FieldBrickBlocks;
-StructuredBuffer<uint2>   FieldBrickMoments;
+StructuredBuffer<uint4>   FieldMomentsBlocks;
+StructuredBuffer<uint4>   FieldMoments;
+StructuredBuffer<uint4>   FieldLeafSlots;
 
 RWStructuredBuffer<uint2> Records;
 RWStructuredBuffer<uint4> RecordMeta;
@@ -21,8 +21,8 @@ globallycoherent RWStructuredBuffer<uint2> RecordSlots;
 RWStructuredBuffer<uint>  RecordArrivals;
 RWStructuredBuffer<uint>  Nodes;
 RWStructuredBuffer<uint2> Contests;
-RWStructuredBuffer<uint2> Bricks;
-RWBuffer<uint>            Cells;
+RWStructuredBuffer<uint2> Leaves;
+RWStructuredBuffer<uint4> Cells;
 RWStructuredBuffer<uint>  Counters;
 
 int3  OriginCell;
@@ -32,10 +32,13 @@ uint  CellCount;
 uint  RecordCapacity;
 uint  NodeCapacity;
 uint  ContestCapacity;
-uint  BrickCapacity;
+uint  LeafCapacity;
 float CellSize;
 uint  bContest;
 
+#define MATERIAL_CACHE_FIELD_LEAF_SLOTS FieldLeafSlots
+
+#include "/Engine/Private/MaterialCache/MaterialCacheFieldLeafTree.ush"
 #include "/Engine/Private/MaterialCache/MaterialCacheGlobalFieldGridBuildFields.ush"
 #include "/Engine/Private/MaterialCache/MaterialCacheGlobalFieldGridBuildContests.ush"
 #include "/Engine/Private/MaterialCache/MaterialCacheGlobalFieldGridBuildLeaves.ush"
@@ -87,12 +90,12 @@ uint2 ReduceRecord(uint Record, uint4 Meta, uint Lane, uint Lanes, uint EntriesP
 		
 		if (Demand.y > 0u)
 		{
-			InterlockedAdd(Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_TAIL_BRICKS], Demand.y, Base.y);
+			InterlockedAdd(Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_TAIL_LEAVES], Demand.y, Base.y);
 		}
 
 		uint Overflow = 0u;
 		Overflow |= Base.x + Demand.x > ContestCapacity ? MATERIAL_CACHE_GLOBAL_GRID_OVERFLOW_CONTESTS : 0u;
-		Overflow |= Base.y + Demand.y > BrickCapacity ? MATERIAL_CACHE_GLOBAL_GRID_OVERFLOW_LEAVES : 0u;
+		Overflow |= Base.y + Demand.y > LeafCapacity ? MATERIAL_CACHE_GLOBAL_GRID_OVERFLOW_LEAVES : 0u;
 		
 		// Mark as overflow if needed
 		if (Overflow != 0u)
@@ -131,7 +134,7 @@ uint2 ReduceRecord(uint Record, uint4 Meta, uint Lane, uint Lanes, uint EntriesP
 				{
 					// Contested
 #if SHARE_CONTESTS
-					WriteContestOfBricks(Index.x, Meta.x, Meta.w, Meta.z, Leaf, Key[k].y, Key[k].z);
+					WriteContestOfCells(Index.x, Meta.x, Meta.w, Meta.z, Leaf, Key[k].y, Key[k].z);
 					Slotted = MakeSlot(MATERIAL_CACHE_GLOBAL_GRID_KIND_CONTEST, MATERIAL_CACHE_GLOBAL_GRID_CONTEST_SHARED | Index.x);
 #else // SHARE_CONTESTS
 					WriteContest(Index.x, Meta.x, ChildBase | Slot, LeafDepth, Leaf);
@@ -140,9 +143,9 @@ uint2 ReduceRecord(uint Record, uint4 Meta, uint Lane, uint Lanes, uint EntriesP
 				}
 				else if (Kind[k].y != 0u)
 				{
-					// Direct brick
+					// Direct leaf
 					WriteLeaf(Index.y, Meta.x, ChildBase | Slot, LeafDepth, Leaf);
-					Slotted = MakeSlot(MATERIAL_CACHE_GLOBAL_GRID_KIND_BRICK, Index.y);
+					Slotted = MakeSlot(MATERIAL_CACHE_GLOBAL_GRID_KIND_LEAF, Index.y);
 				}
 				
 				Running += PackCounts(Kind[k]);

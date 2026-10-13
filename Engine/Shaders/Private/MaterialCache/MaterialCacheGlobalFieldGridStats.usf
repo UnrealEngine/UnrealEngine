@@ -18,7 +18,7 @@ uint CandidateCount;
 uint WalkCapacity;
 uint NodeCapacity;
 uint ContestCapacity;
-uint BrickCapacity;
+uint LeafCapacity;
 
 void PrintColumn(inout FShaderPrintContext Ctx, float StartX, uint Column, uint Value, FFontColor Color)
 {
@@ -97,7 +97,7 @@ void PrintStatsCS()
 	PrintDemand(Ctx, TEXT("walk list, records"),          Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_WALK], WalkCapacity);
 	PrintDemand(Ctx, TEXT("nodes, pool tail"),            Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_TAIL_NODES], NodeCapacity);
 	PrintDemand(Ctx, TEXT("contests, pool tail"),         Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_TAIL_CONTESTS], ContestCapacity);
-	PrintDemand(Ctx, TEXT("brick leaves, pool tail"),     Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_TAIL_BRICKS], BrickCapacity);
+	PrintDemand(Ctx, TEXT("leaves, pool tail"),           Counters[MATERIAL_CACHE_GLOBAL_GRID_COUNTER_TAIL_LEAVES], LeafCapacity);
 
 	AddTextBackground(Ctx, float4(0.0f, 0.0f, 0.0f, 0.85f));
 }

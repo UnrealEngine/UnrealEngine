@@ -10,7 +10,7 @@
 #include "MaterialCache/MaterialCacheFieldBulk.h"
 #include "MaterialCache/MaterialCacheStats.h"
 #include "MaterialCacheDefinitions.h"
-#include "Math/IntPoint.h"
+#include "Math/IntRect.h"
 #include "Math/IntVector.h"
 #include "Math/Vector.h"
 #include "Misc/Guid.h"
@@ -23,24 +23,25 @@ class FRHICommandListImmediate;
 
 struct FMaterialCacheFieldBindingData
 {
-	/** Brick atlas, PF_G16R16 */
+	/** Dense volumes and leaf bricks, PF_G16R16 */
 	FRHITexture* AtlasTexture = nullptr;
 
 	/** Packed field headers, indexed by primitive tag offset */
 	FRHIShaderResourceView* EntryBufferSRV = nullptr;
 
-	/** One FMaterialCacheFieldBrickSlot per brick of every resident field */
-	FRHIShaderResourceView* BrickTableSRV = nullptr;
+	/** One FMaterialCacheFieldMomentsBlock per 4x4x4 cells of every resident field */
+	FRHIShaderResourceView* MomentsBlocksSRV = nullptr;
 
-	/** One FMaterialCacheFieldBrickBlock per 4x4x4 bricks of every resident field */
-	FRHIShaderResourceView* BrickBlocksSRV = nullptr;
+	/** One FMaterialCacheFieldMomentsRecord per cell with moments of every resident field */
+	FRHIShaderResourceView* MomentsSRV = nullptr;
 
-	/** One FMaterialCacheFieldBrickMomentsRecord per brick with moments of every resident field */
-	FRHIShaderResourceView* BrickMomentsSRV = nullptr;
-
-	/** Brick occupancy mip bits of every resident field */
+	/** Cell occupancy mip bits of every resident field */
 	FRHIShaderResourceView* OccupancyMipsSRV = nullptr;
 
+	/** Sparse slots of every resident field */
+	FRHIShaderResourceView* LeafSlotsSRV = nullptr;
+
+	/** Reciprocal atlas texel size per axis */
 	FVector3f InvAtlasSize = FVector3f::ZeroVector;
 };
 
@@ -49,10 +50,17 @@ class FMaterialCacheFieldProvider final : public IMaterialCacheFieldProvider
 public:
 	struct FTableOffsets
 	{
-		uint32 Slots = 0;
+		/** First moments block of the field */
 		uint32 Blocks = 0;
+
+		/** First moments record of the field */
 		uint32 Moments = 0;
+
+		/** First occupancy mip word of the field */
 		uint32 Mips = 0;
+
+		/** First uint4 of the field's sparse slots */
+		uint32 LeafSlots = 0;
 	};
 
 	FMaterialCacheFieldUniformData GetUniformData(const UMaterialCacheField* Field) override;
@@ -63,7 +71,7 @@ public:
 	void Register(const TSharedPtr<const FMaterialCacheFieldData>& Field);
 	void Unregister(const TSharedPtr<const FMaterialCacheFieldData>& Field);
 	void SetFieldEntry(uint32 TagOffset, const TSharedPtr<const FMaterialCacheFieldData>& Field);
-	bool GetBrickTableOffsets(const FGuid& Guid, FTableOffsets& OutOffsets);
+	bool GetTableOffsets(const FGuid& Guid, FTableOffsets& OutOffsets);
 	uint32 GetResidencyGeneration();
 	void Update(FRDGBuilder& GraphBuilder);
 
@@ -73,17 +81,40 @@ public:
 	{
 		uint64 GetTotalBytes() const
 		{
-			return AtlasTextureBytes + EntryBufferBytes + BrickTableBufferBytes + SnapshotBytes + LoadBytes + PoolBytes;
+			return AtlasTextureBytes + EntryBufferBytes + PoolBufferBytes + SnapshotBytes + LoadBytes + HostBytes;
 		}
 
+		/** Atlas texture as allocated */
 		uint64 AtlasTextureBytes = 0;
-		uint64 AtlasResidentBytes = 0;
+
+		/** Dense volumes of the resident fields */
+		uint64 DenseResidentBytes = 0;
+
+		/** Leaf bricks of the resident fields */
+		uint64 BricksResidentBytes = 0;
+
+		/** Header buffer as allocated */
 		uint64 EntryBufferBytes = 0;
-		uint64 BrickTableBufferBytes = 0;
-		uint64 BrickTableResidentBytes = 0;
+
+		/** Pool buffers as allocated */
+		uint64 PoolBufferBytes = 0;
+
+		/** Grid tables of the resident fields */
+		uint64 TablesResidentBytes = 0;
+
+		/** Sparse slots of the resident fields */
+		uint64 SlotsResidentBytes = 0;
+
+		/** Field snapshots and footprints */
 		uint64 SnapshotBytes = 0;
+
+		/** Blob reads in flight */
 		uint64 LoadBytes = 0;
-		uint64 PoolBytes = 0;
+
+		/** Host side bookkeeping */
+		uint64 HostBytes = 0;
+
+		/** Blobs held in memory by their assets */
 		uint64 BulkResidentBytes = 0;
 	};
 
@@ -109,30 +140,22 @@ private:
 		Failed
 	};
 
-	struct FPlacedBrick
-	{
-		/** Absolute atlas origin, ten bits per axis */
-		uint32 Origin = 0;
-
-		/** Baked slot meta the stride derives from */
-		uint32 Meta = 0;
-	};
-
-	struct FStrideDemand
-	{
-		/** Texels per brick axis */
-		int32 Stride = 0;
-
-		/** Bricks of this stride */
-		int32 Count = 0;
-	};
-
 	struct FTableCounts
 	{
-		int32 Slots = 0;
+		/** Moments blocks */
 		int32 Blocks = 0;
+
+		/** Moments records */
 		int32 Moments = 0;
+
+		/** Occupancy mip words */
 		int32 Mips = 0;
+
+		/** Sparse slot uint4s */
+		int32 LeafSlots = 0;
+
+		/** Leaf bricks */
+		int32 Bricks = 0;
 	};
 
 	struct FResidency
@@ -143,32 +166,32 @@ private:
 		/** Blob read in flight */
 		FMaterialCacheFieldBulkRequest Load;
 
-		/** Occupied bricks and where they landed */
-		TArray<FPlacedBrick> PlacedBricks;
-
-		/** Occupied bricks per stride */
-		TArray<FStrideDemand> Strides;
-
 		/** First element of the field in each pool */
 		FTableOffsets Tables;
 
 		/** Elements of the field in each pool */
 		FTableCounts Counts;
 
-		/** Atlas texels the placed bricks cover */
-		uint64 AtlasTexels = 0;
+		/** Atlas texel origin of the dense volume */
+		FIntVector AtlasOrigin = FIntVector::ZeroValue;
+
+		/** Atlas texels of the dense volume */
+		FIntVector DenseSize = FIntVector::ZeroValue;
+
+		/** First leaf brick, linear in its layout */
+		uint32 BrickBase = 0;
+
+		/** Brick layout holding the leaves */
+		int32 BrickLayout = INDEX_NONE;
 
 		/** Blob bytes the field was placed from */
 		uint64 BlobBytes = 0;
 
-		/** Cells of the occupied bricks */
-		uint64 CellCount = 0;
-
 		/** Eviction clock at the last release */
 		uint64 LastUse = 0;
 
-		/** Occupied bricks laid out unshared */
-		int32 UnsharedCount = 0;
+		/** Cells some leaf reaches */
+		int32 OccupiedCount = 0;
 
 		/** Registrations holding the field */
 		int32 RefCount = 0;
@@ -177,19 +200,25 @@ private:
 		EResidencyState State = EResidencyState::Pending;
 	};
 
-	struct FBrickPage
-	{
-		int32 Stride = 0;
-		int32 ZOrigin = 0;
-		FIntPoint Cells = FIntPoint::ZeroValue;
-		TArray<uint32> FreeCells;
-		int32 LiveCells = 0;
-	};
-
 	struct FFreeRange
 	{
+		/** First free element */
 		uint32 Offset = 0;
+
+		/** Free elements */
 		int32 Count = 0;
+	};
+
+	struct FBrickLayout
+	{
+		/** Log2 bricks per plane row */
+		uint32 ShiftX = 0;
+
+		/** Log2 rows per plane */
+		uint32 ShiftY = 0;
+
+		/** Bricks no field holds, linear in this layout */
+		TArray<FFreeRange> FreeRanges;
 	};
 
 	struct FPool
@@ -200,8 +229,10 @@ private:
 		/** Elements no field holds */
 		TArray<FFreeRange> FreeRanges;
 
+		/** Device buffer */
 		FBufferRHIRef Buffer;
 
+		/** View of the device buffer */
 		FRHIShaderResourceViewRef BufferSRV;
 	};
 
@@ -223,43 +254,55 @@ private:
 
 	static uint64 GetResidentTableBytes(const FTableCounts& Counts);
 
-	static void GatherStrideDemand(const FMaterialCacheFieldBlobView& Blob, FResidency& InOutResidency);
+	static uint64 GetResidentSlotBytes(const FTableCounts& Counts);
+
+	static uint64 GetResidentBrickBytes(const FTableCounts& Counts);
+
+	static int32 CountOccupiedCells(const FMaterialCacheFieldBlobView& Blob, const FIntVector& CellGrid);
+
+	static uint32 PackBrick(const FBrickLayout& Layout, uint32 Linear);
+
+	static uint32 PackLayoutMeta(const FBrickLayout& Layout);
+
+	void RelocateLeafSlots(TConstArrayView<FUintVector4> Baked, const FResidency& Residency, TArray<FUintVector4>& OutSlots) const;
+
+	static int32 GetLeafSlotLead(const FResidency& Residency);
 
 	void CreateEntryBufferOrResize();
 
-	void CreateAtlasIfNeeded(const TArray<FStrideDemand>& Demand);
+	bool RecreateAtlas(const FIntVector& NewSize);
 
-	int32 GetFreeZ() const;
+	bool GrowAtlas(const FIntVector& Size);
 
-	int32 ComputeNeededZ(const TArray<FStrideDemand>& Demand, const FIntPoint& AtlasXY) const;
+	bool AllocateSlab(const FIntVector& Size, FIntVector& OutOrigin);
 
-	FIntVector ChooseGrownAtlasSize(const TArray<FStrideDemand>& Demand, int32 NeededZ) const;
+	bool AllocateDense(const FIntVector& Size, FIntVector& OutOrigin);
 
-	bool EnsureAtlasCapacity(const TArray<FStrideDemand>& Demand);
+	void FreeDense(const FIntVector& Origin, const FIntVector& Size);
+
+	void UploadDense(FRHICommandListImmediate& RHICmdList, const FResidency& Residency, TConstArrayView<uint8> Payload);
+
+	FIntVector GetBrickPlanes(int32 Count) const;
+
+	bool ClaimBrickPlanes(int32 Count);
+
+	bool AllocateBricks(FResidency& Residency);
+
+	void FreeBricks(const FResidency& Residency);
+
+	void ReleaseBrickPlanes(int32 LayoutIndex);
+
+	void UploadBrickRect(FRHICommandListImmediate& RHICmdList, const FResidency& Residency, TConstArrayView<FUintVector4> Records, uint32 Plane, const FIntRect& Rect);
+
+	void UploadBricks(FRHICommandListImmediate& RHICmdList, const FResidency& Residency, TConstArrayView<FUintVector4> Records);
 
 	bool EvictOne();
 
 	void ReleaseResidency(FResidency& Residency);
 
-	bool AllocateBricks(const FMaterialCacheFieldBlobView& Blob, TArray<FMaterialCacheFieldBrickSlot>& OutSlots, TArray<FPlacedBrick>& OutPlaced, uint64& OutTexels);
+	void AllocateTables(FResidency& Residency);
 
-	void FreeBricks(const TArray<FPlacedBrick>& Placed);
-
-	bool AllocateBrickCell(int32 Stride, FIntVector& OutOrigin);
-
-	void FreeBrickCell(const FIntVector& Origin, int32 Stride);
-
-	bool TryAddPage(int32 Stride);
-
-	static void ExtendPage(FBrickPage& Page, const FIntPoint& Cells);
-
-	void ExtendPagesToAtlasXY();
-
-	void UploadFieldBricks(FRHICommandListImmediate& RHICmdList, const FMaterialCacheFieldDesc& Desc, const FMaterialCacheFieldBlobView& Blob, const TArray<FMaterialCacheFieldBrickSlot>& Slots);
-
-	bool GrowAtlasForStride(int32 Stride);
-
-	bool RecreateAtlas(const FIntVector& NewSize);
+	void FreeTables(const FResidency& Residency);
 
 	bool Place(FRHICommandListImmediate& RHICmdList, FResidency& Residency, TConstArrayView<uint8> Bytes);
 
@@ -276,6 +319,16 @@ private:
 	void UpdateMemoryStats();
 
 private:
+	struct FInvalidationListener
+	{
+		/** Called when residency changes */
+		FMaterialCacheFieldProviderInvalidationDelegate Delegate = nullptr;
+
+		/** Listener identity */
+		void* Baton = nullptr;
+	};
+
+	/** Guards every member */
 	FCriticalSection Mutex;
 
 	/** Residency by field guid */
@@ -287,31 +340,38 @@ private:
 	/** Field each header was set from */
 	TArray<TSharedPtr<const FMaterialCacheFieldData>> EntryFields;
 
+	/** Headers changed since the last upload */
 	bool bEntriesDirty = false;
 
-	FBufferRHIRef             EntryBuffer;
+	/** Device header buffer */
+	FBufferRHIRef EntryBuffer;
 
+	/** View of the device header buffer */
 	FRHIShaderResourceViewRef EntryBufferSRV;
 
-	/** Brick slots of every resident field */
-	FPool BrickTablePool;
-
-	/** Brick blocks of every resident field */
-	FPool BrickBlocksPool;
+	/** Moments blocks of every resident field */
+	FPool MomentsBlocksPool;
 
 	/** Moments records of every resident field */
-	FPool BrickMomentsPool;
+	FPool MomentsPool;
 
 	/** Occupancy mip words of every resident field */
 	FPool OccupancyMipsPool;
 
+	/** Sparse slots of every resident field */
+	FPool LeafSlotsPool;
+
+	/** Dense volumes and brick planes stacked along z */
 	FTextureRHIRef AtlasTexture;
 
+	/** Atlas texels per axis */
 	FIntVector AtlasSize = FIntVector::ZeroValue;
 
+	/** Atlas z slabs no field holds */
 	TArray<FFreeRange> FreeZRanges;
 
-	TArray<FBrickPage> Pages;
+	/** Brick planes by row width, oldest first */
+	TArray<FBrickLayout> BrickLayouts;
 
 	/** Advances on every release, orders eviction */
 	uint64 EvictionClock = 0;
@@ -319,26 +379,36 @@ private:
 	/** Advances whenever a field becomes or stops being resident */
 	uint32 ResidencyGeneration = 0;
 
-	struct FInvalidationListener
-	{
-		FMaterialCacheFieldProviderInvalidationDelegate Delegate = nullptr;
-
-		void* Baton = nullptr;
-	};
-
+	/** Who to tell when residency changes */
 	TArray<FInvalidationListener> InvalidationListeners;
 
+	/** Atlas texels no field holds */
 	FMaterialCacheMemoryStat AtlasUnusedStat;
 
-	FMaterialCacheMemoryStat AtlasResidentStat;
+	/** Dense volumes of the resident fields */
+	FMaterialCacheMemoryStat DenseResidentStat;
 
-	FMaterialCacheMemoryStat BrickTableUnusedStat;
+	/** Leaf bricks of the resident fields */
+	FMaterialCacheMemoryStat BricksResidentStat;
 
+	/** Pool elements no field holds */
+	FMaterialCacheMemoryStat PoolsUnusedStat;
+
+	/** Grid tables of the resident fields */
+	FMaterialCacheMemoryStat TablesResidentStat;
+
+	/** Sparse slots of the resident fields */
+	FMaterialCacheMemoryStat SlotsResidentStat;
+
+	/** Header buffer */
 	FMaterialCacheMemoryStat EntryBufferStat;
 
+	/** Field snapshots and footprints */
 	FMaterialCacheMemoryStat SnapshotStat;
 
+	/** Blob reads in flight */
 	FMaterialCacheMemoryStat LoadStat;
 
-	FMaterialCacheMemoryStat PoolStat;
+	/** Host side bookkeeping */
+	FMaterialCacheMemoryStat HostStat;
 };

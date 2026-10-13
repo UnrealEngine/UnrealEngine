@@ -8,6 +8,15 @@ struct FMaterialCacheGlobalGridHit
 	uint   Kind;
 	uint   Payload;
 	float3 InSlot;
+	uint4  Entry;
+};
+
+struct FMaterialCacheGlobalGridWideEntry
+{
+	float  Scale;
+	float3 Offset;
+	uint3  CellGrid;
+	uint   SlotBase;
 };
 
 float4 UnpackMaterialCacheGlobalGridSnorm8x4(uint Packed)
@@ -20,6 +29,37 @@ bool MaterialCacheGlobalGridEvaluateDiscriminator(uint PackedPlane, float3 InSlo
 {
 	const float4 Plane = UnpackMaterialCacheGlobalGridSnorm8x4(PackedPlane);
 	return dot(InSlot, Plane.xyz) + Plane.w * MATERIAL_CACHE_GLOBAL_GRID_PLANE_OFFSET_SCALE >= 0.0f;
+}
+
+FMaterialCacheGlobalGridWideEntry UnpackMaterialCacheGlobalGridWideEntry(uint4 Entry)
+{
+	const uint Shift    = (Entry.x >> MATERIAL_CACHE_GLOBAL_GRID_WIDE_SHIFT_SHIFT) & ((1u << MATERIAL_CACHE_GLOBAL_GRID_WIDE_SHIFT_BITS) - 1u);
+	const uint Exponent = (Entry.x >> MATERIAL_CACHE_GLOBAL_GRID_WIDE_SCALE_MANTISSA_BITS) & ((1u << (MATERIAL_CACHE_GLOBAL_GRID_WIDE_SCALE_BITS - MATERIAL_CACHE_GLOBAL_GRID_WIDE_SCALE_MANTISSA_BITS)) - 1u);
+	const uint Mantissa = Entry.x & ((1u << MATERIAL_CACHE_GLOBAL_GRID_WIDE_SCALE_MANTISSA_BITS) - 1u);
+	const uint Fraction = MATERIAL_CACHE_GLOBAL_GRID_WIDE_OFFSET_MIN_FRACTION + Shift;
+
+	// Fixed point offsets sign extend from their top bit
+	const int3 Fixed = int3(Entry.yzw << (32u - MATERIAL_CACHE_GLOBAL_GRID_WIDE_OFFSET_BITS)) >> (32u - MATERIAL_CACHE_GLOBAL_GRID_WIDE_OFFSET_BITS);
+
+	FMaterialCacheGlobalGridWideEntry Out;
+	Out.Scale    = asfloat(((Exponent + 127u) << 23u) | (Mantissa << (23u - MATERIAL_CACHE_GLOBAL_GRID_WIDE_SCALE_MANTISSA_BITS)));
+	Out.Offset   = float3(Fixed) * asfloat((127u - Fraction) << 23u);
+	Out.CellGrid = (Entry.yzw >> MATERIAL_CACHE_GLOBAL_GRID_WIDE_GRID_SHIFT) & ((1u << MATERIAL_CACHE_GLOBAL_GRID_WIDE_GRID_BITS) - 1u);
+	Out.SlotBase = (Entry.y >> MATERIAL_CACHE_GLOBAL_GRID_WIDE_SLOT_LOW_SHIFT)
+		| ((Entry.z >> MATERIAL_CACHE_GLOBAL_GRID_WIDE_SLOT_LOW_SHIFT) << MATERIAL_CACHE_GLOBAL_GRID_WIDE_SLOT_LOW_BITS)
+		| ((Entry.w >> MATERIAL_CACHE_GLOBAL_GRID_WIDE_SLOT_LOW_SHIFT) << (2u * MATERIAL_CACHE_GLOBAL_GRID_WIDE_SLOT_LOW_BITS))
+		| (((Entry.x >> MATERIAL_CACHE_GLOBAL_GRID_WIDE_SLOT_HIGH_SHIFT) & ((1u << MATERIAL_CACHE_GLOBAL_GRID_WIDE_SLOT_HIGH_BITS) - 1u)) << (3u * MATERIAL_CACHE_GLOBAL_GRID_WIDE_SLOT_LOW_BITS));
+	return Out;
+}
+
+uint GetMaterialCacheGlobalGridWideTag(uint4 Entry)
+{
+	return LoadMaterialCacheFieldLeafTag(UnpackMaterialCacheGlobalGridWideEntry(Entry).SlotBase * MATERIAL_CACHE_FIELD_LEAF_UINT4S);
+}
+
+uint GetMaterialCacheGlobalGridLeafTag(uint2 Leaf)
+{
+	return Leaf.y & MATERIAL_CACHE_GLOBAL_GRID_LEAF_TAG_MASK;
 }
 
 bool ResolveMaterialCacheGlobalGrid(FDFVector3 AbsoluteWorldPosition, out FMaterialCacheGlobalGridHit OutHit)
@@ -49,27 +89,29 @@ bool ResolveMaterialCacheGlobalGrid(FDFVector3 AbsoluteWorldPosition, out FMater
 	}
 
 	// Sample S-base entry
-	const uint Entry = Scene.MaterialCacheField.FieldGlobalGrid[(Cell.z * Resolution + Cell.y) * Resolution + Cell.x];
-	if (Entry == MATERIAL_CACHE_GLOBAL_GRID_NONE)
+	const uint4 Entry = Scene.MaterialCacheField.FieldGlobalGrid[(Cell.z * Resolution + Cell.y) * Resolution + Cell.x];
+	if (Entry.x == MATERIAL_CACHE_GLOBAL_GRID_NONE)
 	{
 		return false;
 	}
 
 	float3 InCellPosition = Relative - floor(Relative);
 
-	// Direct entry?
-	if ((Entry >> MATERIAL_CACHE_GLOBAL_GRID_KIND_SHIFT) != MATERIAL_CACHE_GLOBAL_GRID_KIND_SUBDIVIDE)
+	// Direct entry? Contests never reach the root, their code is the wide entry there
+	const uint RootKind = Entry.x >> MATERIAL_CACHE_GLOBAL_GRID_KIND_SHIFT;
+	if (RootKind != MATERIAL_CACHE_GLOBAL_GRID_KIND_SUBDIVIDE)
 	{
-		OutHit.Kind    = Entry >> MATERIAL_CACHE_GLOBAL_GRID_KIND_SHIFT;
-		OutHit.Payload = Entry & MATERIAL_CACHE_GLOBAL_GRID_PAYLOAD_MASK;
+		OutHit.Kind    = RootKind == MATERIAL_CACHE_GLOBAL_GRID_KIND_CONTEST ? MATERIAL_CACHE_GLOBAL_GRID_KIND_WIDE : RootKind;
+		OutHit.Payload = Entry.x & MATERIAL_CACHE_GLOBAL_GRID_PAYLOAD_MASK;
 		OutHit.InSlot  = InCellPosition;
+		OutHit.Entry   = Entry;
 		return true;
 	}
 
-	uint Node = Entry & MATERIAL_CACHE_GLOBAL_GRID_PAYLOAD_MASK;
+	uint Node = Entry.x & MATERIAL_CACHE_GLOBAL_GRID_PAYLOAD_MASK;
 
 	// We need to traverse down until we reach a direct cell
-	const uint  Levels   = Scene.MaterialCacheField.FieldGlobalGridBricksPerCellLog2 / MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2;
+	const uint  Levels   = Scene.MaterialCacheField.FieldGlobalGridSlotsPerCellLog2 / MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2;
 	const float Children = (float)(1u << MATERIAL_CACHE_GLOBAL_GRID_NODE_LOG2);
 
 	// TODO: This is highly bounded, we could unroll this for S1..2 later
@@ -90,7 +132,7 @@ bool ResolveMaterialCacheGlobalGrid(FDFVector3 AbsoluteWorldPosition, out FMater
 		}
 
 		const uint Kind = Slot >> MATERIAL_CACHE_GLOBAL_GRID_KIND_SHIFT;
-		
+
 		// Direct?
 		if (Kind != MATERIAL_CACHE_GLOBAL_GRID_KIND_SUBDIVIDE)
 		{
@@ -121,7 +163,7 @@ uint GetMaterialCacheGlobalGridHitTag(FMaterialCacheGlobalGridHit Hit)
 	if (Hit.Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_CONTEST)
 	{
 		const uint2 Record = Scene.MaterialCacheField.FieldGlobalGridContests[Hit.Payload];
-		
+
 		if (MaterialCacheGlobalGridEvaluateDiscriminator(GetMaterialCacheGlobalGridContestPlane(Record), Hit.InSlot))
 		{
 			return GetMaterialCacheGlobalGridContestSecondTag(Record);
@@ -132,14 +174,59 @@ uint GetMaterialCacheGlobalGridHitTag(FMaterialCacheGlobalGridHit Hit)
 		}
 	}
 
-	// Direct brick?
-	if (Hit.Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_BRICK)
+	// Direct leaf?
+	if (Hit.Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_LEAF)
 	{
-		return Scene.MaterialCacheField.FieldGlobalGridBricks[Hit.Payload].y;
+		return GetMaterialCacheGlobalGridLeafTag(Scene.MaterialCacheField.FieldGlobalGridLeaves[Hit.Payload]);
+	}
+
+	// Wide root cell?
+	if (Hit.Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_WIDE)
+	{
+		return GetMaterialCacheGlobalGridWideTag(Hit.Entry);
 	}
 
 	// Otherwise this is the tag offset
 	return Hit.Payload;
+}
+
+FMaterialCacheField MakeMaterialCacheFieldDirectSlot(uint SlotIndex, float3 InCell, uint StartNode, uint TagOffset)
+{
+	FMaterialCacheField Out = (FMaterialCacheField)0;
+	Out.bValid          = true;
+	Out.bSparse         = true;
+	Out.bDirectSlot     = true;
+	Out.DirectSlotIndex = SlotIndex;
+	Out.DirectStartNode = StartNode;
+	Out.DirectInCell    = InCell;
+	Out.TagOffset       = TagOffset;
+	return Out;
+}
+
+FMaterialCacheField MakeMaterialCacheFieldLeafSlot(uint2 Leaf, float3 InSlot)
+{
+	const uint  StartNode = (Leaf.y >> MATERIAL_CACHE_GLOBAL_GRID_LEAF_NODE_SHIFT) & ((1u << MATERIAL_CACHE_GLOBAL_GRID_LEAF_NODE_BITS) - 1u);
+	const uint  Shift     = (Leaf.y >> MATERIAL_CACHE_GLOBAL_GRID_LEAF_SHIFT_SHIFT) & ((1u << MATERIAL_CACHE_GLOBAL_GRID_LEAF_SHIFT_BITS) - 1u);
+	const uint3 Sub       = (Leaf.yyy >> (MATERIAL_CACHE_GLOBAL_GRID_LEAF_SUB_SHIFT + uint3(0u, 1u, 2u) * MATERIAL_CACHE_GLOBAL_GRID_LEAF_SUB_BITS)) & ((1u << MATERIAL_CACHE_GLOBAL_GRID_LEAF_SUB_BITS) - 1u);
+
+	// The grid slot is sub-cell Sub of the start node's region, 2^Shift slots wide
+	const float3 InNode = (float3(Sub) + InSlot) * asfloat((127u - Shift) << 23u);
+
+	return MakeMaterialCacheFieldDirectSlot(Leaf.x & ~MATERIAL_CACHE_GLOBAL_GRID_LEAF_SPARSE, InNode, StartNode, GetMaterialCacheGlobalGridLeafTag(Leaf));
+}
+
+FMaterialCacheField MakeMaterialCacheFieldWideSlot(FMaterialCacheGlobalGridWideEntry Wide, float3 InCell)
+{
+	// Affine slot, clamped so off-field lanes still address a slot
+	const float3 CellPos = InCell * Wide.Scale + Wide.Offset;
+	const uint3  Cell    = min((uint3)max(CellPos, 0.0f), Wide.CellGrid - 1u);
+	const uint   Slot    = (Wide.SlotBase + (Cell.z * Wide.CellGrid.y + Cell.y) * Wide.CellGrid.x + Cell.x) * MATERIAL_CACHE_FIELD_LEAF_UINT4S;
+
+	FMaterialCacheField Out = MakeMaterialCacheFieldDirectSlot(Slot, CellPos - float3(Cell), 0u, LoadMaterialCacheFieldLeafTag(Wide.SlotBase * MATERIAL_CACHE_FIELD_LEAF_UINT4S));
+
+	// Out of field? Selected, not branched
+	Out.bValid = all(CellPos >= 0.0f) && all(CellPos <= float3(Wide.CellGrid));
+	return Out;
 }
 
 FMaterialCacheField LoadMaterialCacheFieldAt(FDFVector3 AbsoluteWorldPosition, uint FallbackTagOffset)
@@ -151,18 +238,24 @@ FMaterialCacheField LoadMaterialCacheFieldAt(FDFVector3 AbsoluteWorldPosition, u
 		return LoadMaterialCacheField(FallbackTagOffset);
 	}
 
-	// Matched a direct brick?
-	if (Hit.Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_BRICK)
+	// Wide root cell? Scaled and offset into the field, the tag sits before the field's slots
+	if (Hit.Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_WIDE)
 	{
-		const uint2 Leaf = Scene.MaterialCacheField.FieldGlobalGridBricks[Hit.Payload];
+		return MakeMaterialCacheFieldWideSlot(UnpackMaterialCacheGlobalGridWideEntry(Hit.Entry), Hit.InSlot);
+	}
 
-		FMaterialCacheField Out = (FMaterialCacheField)0;
-		Out.bValid           = true;
-		Out.bDirectBrick     = true;
-		Out.DirectBrickIndex = Leaf.x;
-		Out.DirectInBrick    = Hit.InSlot;
-		Out.TagOffset        = Leaf.y;
-		return Out;
+	// Matched a direct leaf?
+	if (Hit.Kind == MATERIAL_CACHE_GLOBAL_GRID_KIND_LEAF)
+	{
+		const uint2 Leaf = Scene.MaterialCacheField.FieldGlobalGridLeaves[Hit.Payload];
+
+		// Dense leaf? Sample through the header
+		if ((Leaf.x & MATERIAL_CACHE_GLOBAL_GRID_LEAF_SPARSE) == 0u)
+		{
+			return LoadMaterialCacheField(GetMaterialCacheGlobalGridLeafTag(Leaf));
+		}
+
+		return MakeMaterialCacheFieldLeafSlot(Leaf, Hit.InSlot);
 	}
 
 	// Otherwise fetch field
