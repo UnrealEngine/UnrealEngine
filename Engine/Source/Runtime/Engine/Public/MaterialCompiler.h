@@ -672,9 +672,6 @@ public:
 	UE_DEPRECATED(5.9, "Now implemented with ExternalCode().")
 	virtual int32 GetVolumeSampleConservativeDensity() final { return INDEX_NONE; }
 
-	virtual int32 GetCloudEmptySpaceSkippingSphereCenterWorldPosition() = 0;
-	virtual int32 GetCloudEmptySpaceSkippingSphereRadius() = 0;
-
 	virtual int32 GetHairUV() = 0;
 	virtual int32 GetHairDimensions() = 0;
 	virtual int32 GetHairSeed() = 0;
@@ -1391,16 +1388,6 @@ public:
 	virtual int32 GetCloudSampleShadowSampleDistance() override
 	{
 		return Compiler->GetCloudSampleShadowSampleDistance();
-	}
-
-	virtual int32 GetCloudEmptySpaceSkippingSphereCenterWorldPosition() override
-	{
-		return Compiler->GetCloudEmptySpaceSkippingSphereCenterWorldPosition();
-	}
-
-	virtual int32 GetCloudEmptySpaceSkippingSphereRadius() override
-	{
-		return Compiler->GetCloudEmptySpaceSkippingSphereRadius();
 	}
 
 	virtual int32 SceneDepthWithoutWater(int32 Offset, int32 ViewportUV, bool bUseOffset, float FallbackDepth) override

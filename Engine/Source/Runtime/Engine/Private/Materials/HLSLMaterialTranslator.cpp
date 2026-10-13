@@ -302,7 +302,6 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 	bool bMaterialVolumetricAdvancedConservativeDensity;
 	bool bMaterialVolumetricAdvancedOverrideAmbientOcclusion;
 	bool bMaterialVolumetricAdvancedAdvancedGroundContribution;
-	bool bMaterialVolumetricCloudEmptySpaceSkippingOutput;
 	bool bDualSourceColorBlendingEnabled;
 	TArray<TPair<FString, int32>> SubstrateDefines;
 	uint8 NumCustomizedUVs;
@@ -392,7 +391,6 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 		Ar << bMaterialVolumetricAdvancedConservativeDensity;
 		Ar << bMaterialVolumetricAdvancedOverrideAmbientOcclusion;
 		Ar << bMaterialVolumetricAdvancedAdvancedGroundContribution;
-		Ar << bMaterialVolumetricCloudEmptySpaceSkippingOutput;
 		Ar << bDualSourceColorBlendingEnabled;
 		Ar << SubstrateDefines;
 		Ar << NumCustomizedUVs;
@@ -2571,11 +2569,6 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 		OutEnvironment.SetDefine(TEXT("MATERIAL_VOLUMETRIC_ADVANCED_CONSERVATIVE_DENSITY"), EnvironmentDefines->bMaterialVolumetricAdvancedConservativeDensity);
 		OutEnvironment.SetDefine(TEXT("MATERIAL_VOLUMETRIC_ADVANCED_OVERRIDE_AMBIENT_OCCLUSION"), EnvironmentDefines->bMaterialVolumetricAdvancedOverrideAmbientOcclusion);
 		OutEnvironment.SetDefine(TEXT("MATERIAL_VOLUMETRIC_ADVANCED_GROUND_CONTRIBUTION"), EnvironmentDefines->bMaterialVolumetricAdvancedAdvancedGroundContribution);
-	}
-
-	if (EnvironmentDefines->bMaterialVolumetricCloudEmptySpaceSkippingOutput)
-	{
-		OutEnvironment.SetDefine(TEXT("MATERIAL_VOLUMETRIC_CLOUD_EMPTY_SPACE_SKIPPING_OUTPUT"), TEXT("1"));
 	}
 
 	OutEnvironment.SetDefine(TEXT("DUAL_SOURCE_COLOR_BLENDING_ENABLED"), EnvironmentDefines->bDualSourceColorBlendingEnabled);
@@ -12805,16 +12798,6 @@ int32 FHLSLMaterialTranslator::GetCloudSampleShadowSampleDistance()
 	return AddExternalCodeChunk(TEXT("GetCloudSampleShadowSampleDistance"));
 }
 
-int32 FHLSLMaterialTranslator::GetCloudEmptySpaceSkippingSphereCenterWorldPosition()
-{
-	return AddExternalCodeChunk(TEXT("GetCloudEmptySpaceSkippingSphereCenterWorldPosition"));
-}
-
-int32 FHLSLMaterialTranslator::GetCloudEmptySpaceSkippingSphereRadius()
-{
-	return AddExternalCodeChunk(TEXT("GetCloudEmptySpaceSkippingSphereRadius"));
-}
-
 int32 FHLSLMaterialTranslator::CustomPrimitiveData(int32 OutputIndex, EMaterialValueType Type)
 {
 	check(OutputIndex < FCustomPrimitiveData::NumCustomPrimitiveDataFloats);
@@ -15444,17 +15427,6 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 			EnvironmentDefines->bMaterialVolumetricAdvancedConservativeDensity = VolumetricAdvancedNode->ConservativeDensity.IsConnected();
 			EnvironmentDefines->bMaterialVolumetricAdvancedOverrideAmbientOcclusion = Material->HasAmbientOcclusionConnected() || SubstrateTranslatorData.bSubstrateWritesAmbientOcclusion;
 			EnvironmentDefines->bMaterialVolumetricAdvancedAdvancedGroundContribution = VolumetricAdvancedNode->bGroundContribution;
-		}
-
-		TArray<const UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput*> EmptySpaceSkippingOutputExpressions;
-		Material->GetMaterialInterface()->GetMaterial()->GetAllExpressionsOfType(EmptySpaceSkippingOutputExpressions);
-		if (EmptySpaceSkippingOutputExpressions.Num() > 0)
-		{
-			if (VolumetricAdvancedExpressions.Num() > 1)
-			{
-				UE_LOGF(LogMaterial, Fatal, "Only a single UMaterialExpressionEmptySpaceSkippingOutput node is supported.");
-			}
-			EnvironmentDefines->bMaterialVolumetricCloudEmptySpaceSkippingOutput = true;
 		}
 	}
 

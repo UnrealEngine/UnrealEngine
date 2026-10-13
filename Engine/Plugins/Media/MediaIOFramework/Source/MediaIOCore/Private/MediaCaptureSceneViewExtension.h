@@ -52,7 +52,6 @@ public:
 					!InView.Family->EngineShowFlags.VisualizeDistanceFieldAO &&
 					!InView.Family->EngineShowFlags.VisualizeShadingModels &&
 					!InView.Family->EngineShowFlags.VisualizeVolumetricCloudConservativeDensity &&
-					!InView.Family->EngineShowFlags.VisualizeVolumetricCloudEmptySpaceSkipping &&
 					!InView.Family->EngineShowFlags.ShaderComplexity;
 			}
 			else
