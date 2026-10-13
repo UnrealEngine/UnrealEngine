@@ -90,6 +90,7 @@ void FInstancedSkinnedMeshSceneProxyDesc::InitializeFromInstancedSkinnedMeshComp
 
 	bUseGpuLodSelection = InComponent->bUseGpuLodSelection;
 	bForceAnimateSockets = InComponent->bForceAnimateSockets;
+	InstancedSkinCacheUsage = InComponent->InstancedSkinCacheUsage;
 
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 	DebugDrawCollisionGeometry = InComponent->GetDebugDrawCollisionGeometry();	

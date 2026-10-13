@@ -229,8 +229,10 @@ FInstancedSkinningSceneExtensionProxy::FInstancedSkinningSceneExtensionProxy(
 	const FSkeletalMeshObject* InMeshObject,
 	const USkinnedAsset* InSkinnedAsset,
 	bool bAllowScaling,
-	bool bInIncludeSocketsInBoneMap)
+	bool bInIncludeSocketsInBoneMap,
+	const FInstancedSkinningCacheState& InSkinningCacheState)
 	: FSkinningSceneExtensionProxy(InMeshObject, InSkinnedAsset, bAllowScaling, bInIncludeSocketsInBoneMap)
+	, SkinningCacheState(InSkinningCacheState)
 {
 	bUseInstancing = true;
 

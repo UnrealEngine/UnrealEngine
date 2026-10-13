@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VirtualShadowMapArray.h"
+#include "InstanceCulling/InstanceLODOverrides.h"
 #include "CoreMinimal.h"
 #include "CanvasTypes.h"
 #include "ComponentRecreateRenderStateContext.h"
@@ -4207,6 +4208,7 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FVirtualShadowMapGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		UE::InstanceLODOverrides::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 		FInstanceProcessingGPULoadBalancer::SetShaderDefines(OutEnvironment);
 
 		OutEnvironment.SetDefine(TEXT("NANITE_MULTI_VIEW"), 1);
@@ -4262,6 +4264,7 @@ public:
 		SHADER_PARAMETER(uint32, LargeInstancePageAreaThreshold)
 
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< uint >, OutStatsBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< uint >, InstancesInView)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FCullPerPageDrawCommandsCs, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapBuildPerPageDrawCommands.usf", "CullPerPageDrawCommandsCs", SF_Compute);
@@ -4446,6 +4449,8 @@ static FCullingResult AddCullingPasses(FRDGBuilder& GraphBuilder,
 		PassParameters->NumPageAreaDiagnosticSlots = 0U;
 
 		PassParameters->HZBShaderParameters = HZBShaderParameters;
+
+		PassParameters->InstancesInView = UE::InstanceLODOverrides::GetInstancesInViewUAV(GraphBuilder, &VirtualShadowMapArray.GetScene());
 
 		FCullPerPageDrawCommandsCs::FPermutationDomain PermutationVector;
 

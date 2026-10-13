@@ -109,6 +109,15 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Animation)
 	float AnimationMinScreenSize = 0.0f;
 
+	/**
+	 * Whether instances draw skinned vertices from the skinning cache instead of skinning in the vertex shader. Auto follows the
+	 * project default (r.Skinning.Cache.Raster.DefaultBehavior). When inline skinning shaders are not compiled (r.SkinCache.CompileShaders=2),
+	 * meshes the cache can serve always use it and instances beyond the memory budget draw in the reference pose. Applies to all LODs and instances;
+	 * the per-LOD Skin Cache Usage of skinned mesh components does not apply to instanced skinned meshes.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Optimization)
+	ESkinCacheUsage InstancedSkinCacheUsage = ESkinCacheUsage::Auto;
+
 	/** Distance from camera at which each instance begins to draw. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Culling)
 	int32 InstanceMinDrawDistance;
@@ -158,6 +167,7 @@ public:
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
 	virtual void BeginDestroy() override;
+	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) override;
 #if WITH_EDITOR
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	virtual void PostEditUndo() override;
@@ -424,6 +434,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API void SetForceAnimateSockets(bool bInForceAnimateSockets);
+
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	ENGINE_API void SetInstancedSkinCacheUsage(ESkinCacheUsage InSkinCacheUsage);
 
 	int32 GetNumCustomDataFloats() const { return NumCustomDataFloats; }
 	const TArray<float>& GetInstanceCustomData() const { return InstanceCustomData; }

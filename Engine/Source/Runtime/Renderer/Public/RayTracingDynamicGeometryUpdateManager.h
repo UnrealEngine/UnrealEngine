@@ -12,6 +12,7 @@
 #include "SceneRenderingAllocator.h"
 #include "MeshPassProcessor.h"
 #include "SceneManagement.h"
+#include "ScenePrimitiveId.h"
 
 class FPrimitiveSceneProxy;
 class FScene;
@@ -35,6 +36,12 @@ class IRayTracingExternalGeometryUpdater
 {
 public:
 	virtual ~IRayTracingExternalGeometryUpdater() = default;
+
+	/**
+	 * Render thread. The primitives relevant to the dynamic ray tracing instances of the current render, by scene primitive id.
+	 * A primitive appears once per view and may produce no instances. The view is only valid during the call.
+	 */
+	virtual void SetGatheredPrimitives(TConstArrayView<SceneData::FPrimitiveId> GatheredPrimitives) {}
 
 	/** Render thread, from ScheduleUpdates. Builds are never skipped or budgeted; refits are budgeted with the manager's own. */
 	virtual void GetRequests(TArray<FRayTracingExternalUpdateRequest>& OutBuilds, TArray<FRayTracingExternalUpdateRequest>& OutRefits) = 0;
@@ -84,6 +91,22 @@ public:
 
 	/** Render thread. Held by weak reference. */
 	RENDERER_API void RegisterExternalUpdater(const TSharedRef<IRayTracingExternalGeometryUpdater>& Updater);
+
+	bool HasExternalUpdaters() const
+	{
+		return !ExternalUpdaters.IsEmpty();
+	}
+
+	void SetGatheredPrimitives(TConstArrayView<SceneData::FPrimitiveId> GatheredPrimitives)
+	{
+		for (const FExternalUpdater& External : ExternalUpdaters)
+		{
+			if (const TSharedPtr<IRayTracingExternalGeometryUpdater> Updater = External.Updater.Pin())
+			{
+				Updater->SetGatheredPrimitives(GatheredPrimitives);
+			}
+		}
+	}
 
 private:
 

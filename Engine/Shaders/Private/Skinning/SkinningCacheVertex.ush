@@ -1,0 +1,35 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "/Engine/Shared/SkinningCacheDefinitions.h"
+
+struct FSkinningCacheVertex
+{
+	float3 Position;
+	float3 PreviousPosition;
+	half3 TangentX;
+	half4 TangentZ;
+};
+
+half4 UnpackSkinningCacheTangent(uint Packed)
+{
+	const int4 Signed = asint(uint4(Packed << 24, Packed << 16, Packed << 8, Packed)) >> 24;
+	return half4(max(float4(Signed) * (1.0f / 127.0f), -1.0f));
+}
+
+// Raster entries: the current pose (float3 position, SNORM8x4 TangentX and TangentZ per vertex), then the previous positions starting
+// PreviousPositionsByteOffset bytes in.
+FSkinningCacheVertex LoadSkinningCacheVertex(uint State, uint PreviousPositionsByteOffset, uint VertexIndex)
+{
+	const uint EntryAddress = (State & SKINNING_INSTANCE_STATE_ENTRY_MASK) * SKINNING_CACHE_ENTRY_ALIGNMENT;
+	const uint VertexAddress = EntryAddress + VertexIndex * SKINNING_CACHE_VERTEX_BYTES;
+	const uint2 Tangents = Scene.Skinning.SkinningCacheVertexBuffer.Load2(VertexAddress + 12u);
+
+	FSkinningCacheVertex Vertex;
+	Vertex.Position = asfloat(Scene.Skinning.SkinningCacheVertexBuffer.Load3(VertexAddress));
+	Vertex.PreviousPosition = asfloat(Scene.Skinning.SkinningCacheVertexBuffer.Load3(EntryAddress + PreviousPositionsByteOffset + VertexIndex * SKINNING_CACHE_PREVIOUS_POSITION_BYTES));
+	Vertex.TangentX = UnpackSkinningCacheTangent(Tangents.x).xyz;
+	Vertex.TangentZ = UnpackSkinningCacheTangent(Tangents.y);
+	return Vertex;
+}

@@ -555,7 +555,9 @@ public:
 	{
 	private:
 		friend class FSkinningSceneExtension;
+		friend class FInstancedSkeletalMeshObject;
 		int32 CachedPrimitiveIndex = INDEX_NONE;
+		bool bUseRasterSkinningCache = false;
 
 	} SkinningSceneExtensionPrivateData;
 

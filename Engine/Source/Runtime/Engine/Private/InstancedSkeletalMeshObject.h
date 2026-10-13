@@ -5,8 +5,10 @@
 #include "SkeletalRenderPublic.h"
 #include "SkeletalMeshUpdater.h"
 #include "GPUSkinVertexFactory.h"
+#include "SkinningCacheVertexFactory.h"
 #include "Animation/AnimBank.h"
 #include "InstancedSkinnedMeshSceneProxy.h"
+#include "SkinningSceneExtensionProxy.h"
 
 struct FSkinningHeader;
 
@@ -86,7 +88,17 @@ public:
 		return Type;
 	}
 
+	const FInstancedSkinningCacheState& GetSkinningCacheState() const
+	{
+		return SkinningCacheState;
+	}
+
+	/** A component with this usage can draw from the skinning cache on the platform (its mesh may still not qualify). */
+	static bool MayDrawFromSkinningCache(ESkinCacheUsage Usage, EShaderPlatform ShaderPlatform);
+
 protected:
+	void InitSkinningCacheState(const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, ERHIFeatureLevel::Type InFeatureLevel);
+
 	class FDynamicData : public TSkeletalMeshDynamicData<FInstancedSkeletalMeshObject, FDynamicData>
 	{
 	};
@@ -95,19 +107,29 @@ protected:
 	{
 		FSkeletalMeshRenderData* RenderData;
 		FLocalVertexFactory	LocalVertexFactory;
+		TUniquePtr<FSkinningCacheVertexFactory> SkinningCacheVertexFactory;
 		TArray<TUniquePtr<FGPUBaseSkinVertexFactory>> VertexFactories;
 		int32 LODIndex;
 		bool bStaticRayTracingGeometryInitialized = false;
+		bool bHasSkinningCacheVertexFactory = false;
 		bool bRenderShadowStatic = false;
 
 		FLOD(FSkeletalMeshRenderData* InRenderData, int32 InLOD, ERHIFeatureLevel::Type InFeatureLevel);
 
-		void InitResources(const FSkelMeshComponentLODInfo* InLODInfo, ERHIFeatureLevel::Type InFeatureLevel, EType Type, EBoneTransformStorageMode InBoneTransformStorageMode, bool bInRenderShadowStatic);
+		void InitResources(
+			const FSkelMeshComponentLODInfo* InLODInfo,
+			ERHIFeatureLevel::Type InFeatureLevel,
+			EType Type,
+			EBoneTransformStorageMode InBoneTransformStorageMode,
+			bool bInRenderShadowStatic,
+			ESkinningCacheMode SkinningCacheMode);
+
 		void ReleaseResources();
 
 		void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 		{
 			CumulativeResourceSize.AddUnknownMemoryBytes(VertexFactories.GetAllocatedSize());
+			CumulativeResourceSize.AddUnknownMemoryBytes(bHasSkinningCacheVertexFactory ? sizeof(FSkinningCacheVertexFactory) : 0);
 		}
 	};
 
@@ -117,6 +139,7 @@ protected:
 	FSkeletalMeshUpdateHandle UpdateHandle;
 	FDynamicData* DynamicData = nullptr;
 	EType Type;
+	FInstancedSkinningCacheState SkinningCacheState;
 	bool bUseGpuLodSelection = false;
 	bool bForceAnimateSockets = false;
 

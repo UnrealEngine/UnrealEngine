@@ -6,6 +6,8 @@
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "IndirectLightingSceneExtension.h"
 #include "StaticMeshes/StaticMeshSceneExtension.h"
+#include "InstanceCulling/InstanceLODOverrides.h"
+#include "Skinning/SkinningCacheScheduler.h"
 #include "CoreMinimal.h"
 #include "ComputeWorkerInterface.h"
 #include "HAL/ThreadSafeCounter.h"
@@ -1595,7 +1597,7 @@ void FRelevancePacket::Finalize()
 	}
 }
 
-FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, SceneData::FPrimitiveId ScenePrimitiveId, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery)
+FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, SceneData::FPrimitiveId ScenePrimitiveId, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery, const UE::InstanceLODOverrides::FOverrides& InstanceLODOverrides)
 {
 	const FDesiredLODLevel DesiredLODLevel = PrimitiveSceneProxy->GetDesiredLODLevel_RenderThread(&View);
 	// Always perform this first, since it will also calculate culling results that are needed for rendering (not just LOD selection).
@@ -1606,20 +1608,29 @@ FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLeve
 	}
 
 	check(DesiredLODLevel.LOD >= 0);
+	FLODMask LODToRender;
 	if (DesiredLODLevel.IsFixed())
 	{
-		FLODMask LODToRender;
 		LODToRender.SetLOD(DesiredLODLevel.LOD);
-		return LODToRender;
 	}
 	else if (InstanceLODMask.IsSet())
 	{
-		return InstanceLODMask.GetValue();
+		LODToRender = InstanceLODMask.GetValue();
+	}
+	else
+	{
+		float MeshScreenSizeSquared = 0.0f;
+		// TODO: Clean up PrimitiveSceneInfo->GpuLodInstanceRadius
+		LODToRender = ComputeLODForMeshes(StaticMeshesEntry.Relevances, View, Bounds.Origin, Bounds.SphereRadius, PrimitiveSceneInfo->GpuLodInstanceRadius, ViewForcedLODLevel, MeshScreenSizeSquared, DesiredLODLevel.LOD, ViewLODScale);
 	}
 
-	float MeshScreenSizeSquared = 0.0f;
-	// TODO: Clean up PrimitiveSceneInfo->GpuLodInstanceRadius
-	return ComputeLODForMeshes(StaticMeshesEntry.Relevances, View, Bounds.Origin, Bounds.SphereRadius, PrimitiveSceneInfo->GpuLodInstanceRadius, ViewForcedLODLevel, MeshScreenSizeSquared, DesiredLODLevel.LOD, ViewLODScale);
+	// Instance culling draws each instance at its own LOD, so every LOD the instances use is drawn. A culled primitive (invalid mask) stays culled.
+	const UE::InstanceLODOverrides::FRange InstanceLODRange = InstanceLODOverrides.GetRange(ScenePrimitiveId);
+	if (LODToRender.IsValid() && !InstanceLODRange.IsEmpty())
+	{
+		LODToRender.SetLODRange(InstanceLODRange.Min, InstanceLODRange.Max);
+	}
+	return LODToRender;
 }
 
 void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimitiveIndexList)
@@ -1655,6 +1666,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 	const bool bHLODActive = Scene.GetExtension<FLODHierarchySceneExtension>().IsActive();
 	const bool bUsingSingleLayerWaterFallback = IsUsingSingleLayerWaterFallback(View.GetShaderPlatform());
 	const bool bSkipAlwaysVisible = Scene.ShouldSkipAlwaysVisible();
+	const UE::InstanceLODOverrides::FOverrides InstanceLODOverrides = UE::InstanceLODOverrides::Get(Scene);
 	const bool bAllowOverlayDistanceCull = !View.Family->EngineShowFlags.DistanceCulledPrimitives;
 	const FHLODVisibilityState* const HLODState = bHLODActive && ViewState ? &ViewState->HLODVisibilityState : nullptr;
 	float MaxDrawDistanceScale = GetCachedScalabilityCVars().ViewDistanceScale;
@@ -1750,7 +1762,8 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 			const FPrimitiveBounds& Bounds = ScenePrimitiveBounds[ScenePrimitiveId];
 			const bool bIsPrimitiveDistanceCullFading = View.PrimitiveFadeUniformBufferMap[ScenePrimitiveId];
 
-			FLODMask LODToRender = ComputePrimitiveMeshLODs(View, ViewData.ForcedLODLevel, ViewData.LODScale, StaticMeshesEntry, PrimitiveSceneProxy, PrimitiveSceneInfo, ScenePrimitiveId, Bounds.BoxSphereBounds, SceneCullingQuery);
+			const FLODMask LODToRender = ComputePrimitiveMeshLODs(View, ViewData.ForcedLODLevel, ViewData.LODScale, StaticMeshesEntry, PrimitiveSceneProxy, PrimitiveSceneInfo, ScenePrimitiveId, Bounds.BoxSphereBounds, SceneCullingQuery, InstanceLODOverrides);
+			const UE::InstanceLODOverrides::FRange InstanceLODRange = InstanceLODOverrides.GetRange(ScenePrimitiveId);
 			PrimitivesLODMask.AddPrim(FRelevancePacket::FPrimitiveLODMask(ScenePrimitiveId, LODToRender));
 
 			const bool bIsHLODFading = HLODState ? HLODState->IsNodeFading(ScenePrimitiveId) : false;
@@ -2088,7 +2101,10 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 						}
 #endif
 
-						if (ViewRelevance.bHasVolumeMaterialDomain)
+						// Passes without instance culling draw every instance of a mesh batch: they get one LOD of a primitive with per-instance LODs.
+						const bool bSubmitsToUnculledPasses = InstanceLODRange.IsEmpty() || StaticMeshLODIndex == int8(InstanceLODRange.Min);
+
+						if (bSubmitsToUnculledPasses && ViewRelevance.bHasVolumeMaterialDomain)
 						{
 							if (ShouldRenderMeshBatchWithHeterogeneousVolumes(&StaticMesh, PrimitiveSceneProxy, View.FeatureLevel))
 							{
@@ -2106,7 +2122,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 							}
 						}
 
-						if (ViewRelevance.bUsesSkyMaterial)
+						if (bSubmitsToUnculledPasses && ViewRelevance.bUsesSkyMaterial)
 						{
 							SkyMeshBatches.AddUninitialized(1);
 							FSkyMeshBatch& BatchAndProxy = SkyMeshBatches.Last();
@@ -2116,7 +2132,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 							BatchAndProxy.bVisibleInRealTimeSkyCapture = PrimitiveSceneInfo->bVisibleInRealTimeSkyCapture;
 						}
 
-						if (ViewRelevance.HasTranslucency() && PrimitiveSceneProxy->SupportsSortedTriangles()) // Need to check material as well
+						if (bSubmitsToUnculledPasses && ViewRelevance.HasTranslucency() && PrimitiveSceneProxy->SupportsSortedTriangles()) // Need to check material as well
 						{
 							SortedTrianglesMeshBatches.AddUninitialized(1);
 							FSortedTrianglesMeshBatch& BatchAndProxy = SortedTrianglesMeshBatches.Last();
@@ -4910,6 +4926,7 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 
 		Scene.GetExtension<FStaticMeshSceneExtension>().DeclareReadAccess(RelevanceParams);
 		Scene.GetExtension<FSceneCulling>().DeclareCullingInfoReadAccess(RelevanceParams);
+		UE::InstanceLODOverrides::DeclareReadAccess(Scene, RelevanceParams);
 
 		TArray<UE::Tasks::FTask> AccessPrerequisites;
 		Tasks.RelevanceAccess = SceneData::DeclareExternalTaskAccess(RelevanceParams, /*bIsRunningAsync*/ true, AccessPrerequisites, Tasks.ComputeRelevance, TEXT("VisibilityRelevanceTasks"));
@@ -5228,8 +5245,14 @@ void FVisibilityTaskData::ProcessRenderThreadTasks()
 			ViewPacket.Tasks.OcclusionCull.Trigger();
 		}
 
-		// Relevance requires that cached mesh commands be available first.
+		// Relevance requires that cached mesh commands be available first, and reads the instance LOD ranges.
 		Scene.WaitForCacheMeshDrawCommandsTask();
+
+		{
+			SceneData::FParameters InstanceLODParams = Scene.PrimitiveData.MakeParameters();
+			UE::InstanceLODOverrides::DeclareReadAccess(Scene, InstanceLODParams);
+			SceneData::Wait(InstanceLODParams);
+		}
 
 		for (FVisibilityViewPacket& ViewPacket : ViewPackets)
 		{
@@ -6405,6 +6428,8 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 	// Start processing dynamic ray tracing instances early enough to overlap with shadows and GPU scene update.
 	if (TaskDatas.RayTracingGatherInstances != nullptr)
 	{
+		// Instanced skinned meshes publish their ray tracing views in the frame's skinning cache plan.
+		RayTracing::AddGatherDynamicInstancesPrerequisite(*TaskDatas.RayTracingGatherInstances, UE::SkinningCache::GetPlanTask(GraphBuilder));
 		RayTracing::BeginGatherDynamicRayTracingInstances(*TaskDatas.RayTracingGatherInstances);
 	}
 #endif

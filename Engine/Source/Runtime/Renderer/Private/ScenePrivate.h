@@ -384,6 +384,7 @@ struct FLightSceneChangeSet
 
 struct FViewSceneChangeSet
 {
+	TConstArrayView<FViewInfo*> Views;
 	TArray<FPersistentViewId, SceneRenderingAllocator> AddedViewIds;
 	TArray<FPersistentViewId> RemovedViewIds;
 	FGameTime CurrentTime;
@@ -471,14 +472,22 @@ public:
 	/** Primitives whose cached static meshes baked a fallback material render proxy for a still proxy-less material instance (see AddMaterialFallbackProxyDependency). */
 	struct FMaterialFallbackDependents
 	{
-		/** Guards both containers: written by the parallel static-mesh bake and by game-thread materialization/destruction, consumed by the render-thread Update. */
+		/** Written by the parallel static-mesh bake and by game-thread materialization/destruction. */
 		FCriticalSection Lock;
 		/** Keys are identities only, never dereferenced; purged on materialization/destruction. Stale or recycled indices are tolerated at drain. */
 		TMap<const UMaterialInterface*, TSet<SceneData::FPrimitiveId>> DependentsByInstance;
-		/** Primitives to rebuild in the next Update because a fallback proxy they baked has materialized. */
-		TArray<SceneData::FPrimitiveId> PendingRebuilds;
 	};
 	FMaterialFallbackDependents MaterialFallbackDependents;
+
+	/** Rebuilds the primitive's static meshes (DrawStaticElements again, not only the cached commands) in the next Update. Any thread. */
+	void RequestStaticMeshRebuild(SceneData::FPrimitiveId ScenePrimitiveId)
+	{
+		FScopeLock ScopeLock(&PendingStaticMeshRebuildsLock);
+		PendingStaticMeshRebuilds.Add(ScenePrimitiveId);
+	}
+
+	FCriticalSection PendingStaticMeshRebuildsLock;
+	TArray<SceneData::FPrimitiveId> PendingStaticMeshRebuilds;
 
 	/**
 	 * Defines a bucket "type" in the sorted order of the primitive arrays, as defined by the type-offset table.

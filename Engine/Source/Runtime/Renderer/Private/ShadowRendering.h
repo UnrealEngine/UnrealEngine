@@ -26,6 +26,7 @@
 #include "MeshDrawCommands.h"
 #include "MeshPassProcessor.h"
 #include "StaticMeshes/StaticMeshSceneExtension.h"
+#include "InstanceCulling/InstanceLODOverrides.h"
 #include "PSOPrecache.h"
 #include "RHICommandList.h"
 #include "RHIDefinitions.h"
@@ -319,6 +320,7 @@ struct FShadowRenderingStaticMeshContext
 	FShadowRenderingStaticMeshContext(const FScene& Scene);
 
 	FStaticMeshSceneExtension::FStaticMeshReadContext CacheData;
+	UE::InstanceLODOverrides::FOverrides InstanceLODOverrides;
 	bool bUseCachedMeshDrawCommands;
 	const EShadingPath ShadingPath;
 };
