@@ -953,8 +953,7 @@ void FTextRenderSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 
 	RayTracingInstance.MaterialsView = MakeArrayView(CachedRayTracingMaterials);
 	RayTracingInstance.Geometry = &RayTracingGeometry;
-	const FMatrix& ThisLocalToWorld = GetLocalToWorld();
-	RayTracingInstance.InstanceTransformsView = MakeArrayView(&ThisLocalToWorld, 1);
+	RayTracingInstance.NumTransforms = 1;
 
 	if (bRayTracingWithWPO && VertexFactory.GetType()->SupportsRayTracingDynamicGeometry())
 	{

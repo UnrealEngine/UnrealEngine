@@ -2206,7 +2206,9 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 
 	{
 		FRayTracingInstance RayTracingInstance;
-	
+		RayTracingInstance.Geometry = &Geometry;
+		RayTracingInstance.NumTransforms = 1;
+
 		const int32 NumBatches = GetNumMeshBatches();
 		const int32 NumRayTracingMaterialEntries = RayTracingLOD.Sections->Num() * NumBatches;
 
@@ -2243,23 +2245,19 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 					}
 				}
 			}
-			
+
+			// scene proxies live for the duration of Render(), so referencing it with an array view here is safe
 			RayTracingInstance.MaterialsView = MakeArrayView(CachedRayTracingMaterials);
 			CachedRayTracingMaterialsLODIndex = LODIndex;
 		}
 		else
 		{
+			// scene proxies live for the duration of Render(), so referencing it with an array view here is safe
 			RayTracingInstance.MaterialsView = MakeArrayView(CachedRayTracingMaterials);
 
 			// Skip computing the mask and flags in the renderer since we are using cached values.
 			RayTracingInstance.bInstanceMaskAndFlagsDirty = false;
 		}
-
-		RayTracingInstance.Geometry = &Geometry;
-
-		// scene proxies live for the duration of Render(), making array views below safe
-		const FMatrix& ThisLocalToWorld = GetLocalToWorld();
-		RayTracingInstance.InstanceTransformsView = MakeArrayView(&ThisLocalToWorld, 1);
 
 		if (bEvaluateWPO && (*RenderData->RayTracingProxy->LODVertexFactories)[LODIndex].VertexFactory.GetType()->SupportsRayTracingDynamicGeometry())
 		{

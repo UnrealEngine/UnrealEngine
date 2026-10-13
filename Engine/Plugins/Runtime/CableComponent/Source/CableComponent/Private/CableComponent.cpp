@@ -560,8 +560,7 @@ public:
 		}
 
 		RayTracingInstance.Geometry = &Geometry;
-		const FMatrix& ThisLocalToWorld = GetLocalToWorld();
-		RayTracingInstance.InstanceTransformsView = MakeArrayView(&ThisLocalToWorld, 1);
+		RayTracingInstance.NumTransforms = 1;
 
 		// TODO: Checking if VertexFactory.GetType()->SupportsRayTracingDynamicGeometry() should be done when initializing bDynamicRayTracingGeometry otherwise we end up with unbuilt BLAS
 		if (bEvaluateWPO && VertexFactory.GetType()->SupportsRayTracingDynamicGeometry())
