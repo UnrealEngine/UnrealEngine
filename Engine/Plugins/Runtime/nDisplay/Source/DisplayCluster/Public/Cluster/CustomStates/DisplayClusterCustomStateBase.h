@@ -4,8 +4,10 @@
 
 #include "Cluster/CustomStates/IDisplayClusterCustomState.h"
 
-#include "IDisplayCluster.h"
 #include "Cluster/IDisplayClusterClusterManager.h"
+#include "Concepts/ConvertibleTo.h"
+#include "Concepts/DerivedFrom.h"
+#include "IDisplayCluster.h"
 
 
 namespace UE::nDisplay::Private
@@ -115,8 +117,7 @@ namespace UE::nDisplay::Private
 		}
 
 		/** Sets new state data for the next frame. */
-		template <typename TValue>
-		requires std::convertible_to<TValue, TDataType>
+		template <UE::CConvertibleTo<TDataType> TValue>
 		void SetData(TValue&& NewData)
 		{
 			FScopeLock Lock(&GetCritSec());
@@ -258,7 +259,7 @@ namespace UE::nDisplay::Private
 		 * Custom states factory method
 		 */
 		template <typename... TArgs>
-		requires std::derived_from<TDataType, FCustomStateBase>
+		requires UE::CDerivedFrom<TDataType, FCustomStateBase>
 		static TSharedPtr<TDataType> Create(const FName& InUniqueName, TArgs&&... Args)
 		{
 			// Invalid names not allowed

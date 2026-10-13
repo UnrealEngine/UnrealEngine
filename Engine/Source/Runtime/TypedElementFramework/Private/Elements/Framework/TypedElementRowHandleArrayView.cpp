@@ -21,7 +21,7 @@ namespace UE::Editor::DataStorage
 	{}
 
 	FRowHandleArrayView::FRowHandleArrayView(std::initializer_list<RowHandle> Rows, EFlags Flags)
-		: Rows(std::data(Rows))
+		: Rows(Rows.begin())
 		, RowCount(static_cast<int32>(Rows.size()))
 		, bIsSorted(EnumHasAllFlags(Flags, EFlags::IsSorted))
 		, bIsUnique(EnumHasAllFlags(Flags, EFlags::IsUnique))
