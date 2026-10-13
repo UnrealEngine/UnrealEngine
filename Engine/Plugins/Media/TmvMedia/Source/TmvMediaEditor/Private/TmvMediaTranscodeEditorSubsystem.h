@@ -19,7 +19,7 @@ class UMediaSource;
 class UTmvMediaTranscodeJob;
 
 /** Where a transcode job is in its life. */
-UENUM(BlueprintType)
+UENUM(meta = (PythonType))
 enum class ETmvMediaTranscodeJobState : uint8
 {
 	/** Queued behind the running job. */
@@ -31,53 +31,53 @@ enum class ETmvMediaTranscodeJobState : uint8
 };
 
 /** A transcode job and its progress. */
-USTRUCT(BlueprintType)
+USTRUCT(meta = (PythonType))
 struct FTmvMediaTranscodeJobInfo
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadOnly, Category = "Media|TMV")
+	UPROPERTY(meta = (PythonReadOnly))
 	FGuid Id;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Media|TMV")
+	UPROPERTY(meta = (PythonReadOnly))
 	FString Name;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Media|TMV")
+	UPROPERTY(meta = (PythonReadOnly))
 	ETmvMediaTranscodeJobState State = ETmvMediaTranscodeJobState::Pending;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Media|TMV")
+	UPROPERTY(meta = (PythonReadOnly))
 	int32 ProcessedFrames = 0;
 
 	/** 0 until the job knows how many frames it will process. */
-	UPROPERTY(BlueprintReadOnly, Category = "Media|TMV")
+	UPROPERTY(meta = (PythonReadOnly))
 	int32 TotalFrames = 0;
 
 	/** Seconds since the job started, 0 while pending. */
-	UPROPERTY(BlueprintReadOnly, Category = "Media|TMV")
+	UPROPERTY(meta = (PythonReadOnly))
 	double ElapsedSeconds = 0.0;
 
 	/** Absolute path of the output file for a container output, or of the output directory for a file sequence. */
-	UPROPERTY(BlueprintReadOnly, Category = "Media|TMV")
+	UPROPERTY(meta = (PythonReadOnly))
 	FString OutputPath;
 
 	/** The media source asset made for the output. Set once a job with bMakeOutputAsset has completed. */
-	UPROPERTY(BlueprintReadOnly, Category = "Media|TMV")
+	UPROPERTY(meta = (PythonReadOnly))
 	TObjectPtr<UMediaSource> OutputMediaSource;
 };
 
 /** Completes when a submitted transcode job completes. Completes with an error if the job fails or is cancelled. */
-UCLASS(BlueprintType)
+UCLASS(NotBlueprintType, meta = (PythonType))
 class UTmvMediaTranscodeJobResult : public UAsyncFunctionResult
 {
 	GENERATED_BODY()
 
 public:
 	/** Set on submission, to follow or cancel the job before it completes. */
-	UPROPERTY(BlueprintReadOnly, Category = "Media|TMV")
+	UPROPERTY(meta = (PythonReadOnly))
 	FGuid JobId;
 
 	/** The completed job. */
-	UPROPERTY(BlueprintReadOnly, Category = "Media|TMV")
+	UPROPERTY(meta = (PythonReadOnly))
 	FTmvMediaTranscodeJobInfo Value;
 
 	bool SetValue(const FTmvMediaTranscodeJobInfo& InValue)
