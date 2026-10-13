@@ -48,7 +48,8 @@ private:
 	TArray<NNE::FTensorDesc>	OutputTensorDescs;
 	bool bOutputTensorDescsValid = false;
 #if defined(__APPLE__)
-	MLModel *					CoreMLModelInstance;
+	MLModel*					CoreMLModelInstance = nullptr;
+	FString						CompiledModelPath;
 #endif
 };
 

@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "NNEModelData.h"
@@ -285,6 +286,14 @@ FModelInstanceCoreMLBase<InstanceType>::~FModelInstanceCoreMLBase()
 {
 #if defined(__APPLE__)
 	[CoreMLModelInstance release];
+	if (!CompiledModelPath.IsEmpty())
+	{
+		// Cleanup the compiled model, it is written to a new temp directory on each compilation
+		if (!IFileManager::Get().DeleteDirectory(*CompiledModelPath, false, true))
+		{
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Could not cleanup compiled model directory %ls.", *CompiledModelPath);
+		}
+	}
 #endif // defined(__APPLE__)
 }
 
@@ -567,7 +576,8 @@ bool FModelInstanceCoreMLBase<InstanceType>::Init(TConstArrayView64<uint8> Model
 	ModelConfiguration.computeUnits = Detail::InstanceTypeTrait<InstanceType>::GetComputeUnits();
 	
 	MLModel* ModelInstance = [MLModel modelWithContentsOfURL:CompiledModelURL configuration:ModelConfiguration error:&ErrorCreationObj];
-	
+	CompiledModelPath = [CompiledModelURL path];
+
 	if (ErrorCreationObj != nullptr)
 	{
 		FString Error = [ErrorCreationObj localizedDescription];
