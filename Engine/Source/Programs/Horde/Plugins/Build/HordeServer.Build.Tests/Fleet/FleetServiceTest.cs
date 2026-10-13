@@ -3,7 +3,6 @@
 extern alias HordeAgent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Common;
 using HordeServer.Agents;
 using HordeServer.Agents.Fleet;
@@ -21,8 +20,26 @@ namespace HordeServer.Tests.Fleet
 	public class FleetManagerSpy : IFleetManager
 	{
 		// Pools are scaled in parallel, so the counts and lists are updated under a lock
-		public int ExpandPoolAsyncCallCount { get { lock (_lock) { return _expandCount; } } }
-		public int ShrinkPoolAsyncCallCount { get { lock (_lock) { return _shrinkCount; } } }
+		public int ExpandPoolAsyncCallCount
+		{
+			get
+			{
+				lock (_lock)
+				{
+					return _expandCount;
+				}
+			}
+		}
+		public int ShrinkPoolAsyncCallCount
+		{
+			get
+			{
+				lock (_lock)
+				{
+					return _shrinkCount;
+				}
+			}
+		}
 		private readonly object _lock = new();
 		private int _expandCount;
 		private int _shrinkCount;
@@ -115,8 +132,12 @@ namespace HordeServer.Tests.Fleet
 			await UpdateConfigAsync(x => x.Plugins.GetComputeConfig().Pools.Clear());
 		}
 
-		[TestCleanup]
-		public void DisposeShadows() => _shadows?.Dispose();
+		public override async ValueTask DisposeAsync()
+		{
+			_shadows?.Dispose();
+			await base.DisposeAsync();
+			GC.SuppressFinalize(this);
+		}
 
 		[TestMethod]
 		public void ShadowStrategiesAreHookedIntoTheFleetService()
@@ -398,7 +419,14 @@ namespace HordeServer.Tests.Fleet
 		public async Task EveryPoolIsScaledBeforeAnyShadowRunsAsync()
 		{
 			List<int> expandCallsSeenByShadows = new();
-			IPoolSizeStrategyFactory shadowFactory = new StubStrategyFactory(PoolSizeStrategy.JobQueue, () => { lock (expandCallsSeenByShadows) { expandCallsSeenByShadows.Add(_fleetManagerSpy.ExpandPoolAsyncCallCount); } return 0; });
+			IPoolSizeStrategyFactory shadowFactory = new StubStrategyFactory(PoolSizeStrategy.JobQueue, () =>
+			{
+				lock (expandCallsSeenByShadows)
+				{
+					expandCallsSeenByShadows.Add(_fleetManagerSpy.ExpandPoolAsyncCallCount);
+				}
+				return 0;
+			});
 			await using FleetService service = GetFleetService(_fleetManagerSpy, extraFactories: [shadowFactory]);
 			List<PoolSizeStrategyInfo> shadows = [new PoolSizeStrategyInfo(PoolSizeStrategy.JobQueue, null, "{}")];
 			IPool pool1 = await CreatePoolAsync(ShadowPool(extraAgentCount: 3, shadows: shadows, name: "pool-1"));
@@ -648,7 +676,11 @@ namespace HordeServer.Tests.Fleet
 			public async Task<PoolSizeResult> CalculatePoolSizeAsync(IPoolConfig pool, List<IAgent> agents, CancellationToken cancellationToken = default)
 			{
 				Starts++;
-				using CancellationTokenRegistration registration = cancellationToken.Register(() => { Cancelled.TrySetResult(); OnCancel?.Invoke(); });
+				using CancellationTokenRegistration registration = cancellationToken.Register(() =>
+				{
+					Cancelled.TrySetResult();
+					OnCancel?.Invoke();
+				});
 				Started.TrySetResult();
 				await Release.Task;
 				return new PoolSizeResult(agents.Count, 0);

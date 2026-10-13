@@ -2,7 +2,6 @@
 
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
-using System.Text.Json.Nodes;
 using EpicGames.Horde.Agents.Pools;
 using HordeServer.Agents.Pools;
 using EpicGames.Core;
@@ -133,32 +132,16 @@ namespace HordeServer.Agents.Fleet
 				return;
 			}
 
-			// Cancellation callbacks run on the cancelling thread and a strategy's may block, so shadows are always cancelled off-thread. Not linked to the
-			// tick's token for the same reason: that would run them inline on whatever cancels the tick, such as shutdown.
-			CancellationTokenSource shadowCts = new();
-			void CancelShadows() => _ = Task.Run(() =>
-			{
-				try
-				{
-					shadowCts.Cancel();
-				}
-				catch (ObjectDisposedException)
-				{
-				}
-				catch (Exception ex)
-				{
-					_logger.LogWarning(ex, "Cancelling shadow pool size strategies failed");
-				}
-			}, CancellationToken.None);
-			CancellationTokenRegistration onTickCancelled = cancellationToken.Register(CancelShadows);
-			Task pass = RunShadowPassAsync(poolsWithShadows, shadowCts.Token);
-			_shadowPass = pass.ContinueWith(_ => { onTickCancelled.Dispose(); shadowCts.Dispose(); }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+			// Completes asynchronously, so whatever stops the shadows never runs their cancellation callbacks inline
+			TaskCompletionSource stopShadows = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			Task pass = RunShadowPassAsync(poolsWithShadows, stopShadows, cancellationToken);
+			_shadowPass = pass;
 
 			using CancellationTokenSource deadlineCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 			if (await Task.WhenAny(pass, WaitForShadowDeadlineAsync(deadlineCts.Token)) != pass)
 			{
 				bool tickCancelled = cancellationToken.IsCancellationRequested; // Then the shadows are being cancelled already, and no deadline passed
-				CancelShadows();
+				stopShadows.TrySetResult();
 				if (!tickCancelled)
 				{
 					_logger.LogWarning("Shadow pool size strategies ran past {Deadline}; stopped waiting for them", ShadowDeadline);
@@ -167,7 +150,31 @@ namespace HordeServer.Agents.Fleet
 			await deadlineCts.CancelAsync();
 		}
 
-		async Task RunShadowPassAsync(List<ScaledPool> pools, CancellationToken cancellationToken)
+		/// <summary>
+		/// Runs the shadow strategies until they finish, or cancels them once asked to stop or the tick is cancelled
+		/// </summary>
+		async Task RunShadowPassAsync(List<ScaledPool> pools, TaskCompletionSource stop, CancellationToken tickToken)
+		{
+			// Cancellation callbacks run on the cancelling thread and a strategy's may block, so shadows are cancelled from this pass instead. Not linked
+			// to the tick's token for the same reason: that would run them inline on whatever cancels the tick, such as shutdown.
+			using CancellationTokenSource shadowCts = new();
+			using CancellationTokenRegistration onTickCancelled = tickToken.Register(() => stop.TrySetResult());
+			Task work = RunShadowStrategiesAsync(pools, shadowCts.Token);
+			if (await Task.WhenAny(work, stop.Task) != work)
+			{
+				try
+				{
+					await shadowCts.CancelAsync();
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Cancelling shadow pool size strategies failed");
+				}
+				await work;
+			}
+		}
+
+		async Task RunShadowStrategiesAsync(List<ScaledPool> pools, CancellationToken cancellationToken)
 		{
 			try
 			{
