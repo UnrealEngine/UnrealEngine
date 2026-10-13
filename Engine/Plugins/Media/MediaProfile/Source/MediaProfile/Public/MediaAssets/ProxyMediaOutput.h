@@ -44,6 +44,7 @@ public:
 	 *
 	 * @return The media output, or nullptr if not set.
 	 */
+	UFUNCTION(BlueprintPure, Category = "Media Proxy")
 	UE_API UMediaOutput* GetLeafMediaOutput() const;
 
 	/**
