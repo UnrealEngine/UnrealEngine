@@ -492,12 +492,14 @@ struct FRootModule : public FModule
 		const CUTF8String& InPackageVersePath,
 		const uLang::TSet<uLang::CUTF8String>& InReservedWords,
 		TSet<uLang::CUTF8String>& OutUsingPaths,
-		TSet<uLang::CUTF8String>& OutDependencyPackages
+		TSet<uLang::CUTF8String>& OutDependencyPackages,
+		const uint32 InVerseUploadedAtFNVersion
 	) : FModule(this),
 		PackageVersePath(InPackageVersePath),
 		ReservedWords(InReservedWords),
 		UsingPaths(OutUsingPaths),
-		DependencyPackages(OutDependencyPackages)
+		DependencyPackages(OutDependencyPackages),
+		VerseUploadedAtFNVersion(InVerseUploadedAtFNVersion)
 	{}
 
 	/**
@@ -534,6 +536,9 @@ struct FRootModule : public FModule
 
 	TSet<uLang::CUTF8String>& UsingPaths;
 	TSet<uLang::CUTF8String>& DependencyPackages;
+
+	// Fortnite version the project was uploaded at, used to gate asset reflection behavior changes
+	const uint32 VerseUploadedAtFNVersion;
 };
 
 } // namespace Verse::AssetReflection

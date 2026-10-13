@@ -24,6 +24,7 @@
 #include "VerseInteropTypes.h"
 #include "VerseScope.h"
 #include "uLang/Parser/ReservedSymbols.h"
+#include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "ULangUEUtils.h"
 
 // DDC includes
@@ -53,7 +54,7 @@ FAutoConsoleVariableRef CVarEnableVerseRelativeAssetRemapping(
 	TEXT("Reflect known digest assets when referenced by other assets instead of using MakeAsset\n")
 	TEXT("0 = Disabled\n")
 	TEXT("1 = Enabled when CanHackPublicAccess is true\n")
-	TEXT("2 = Enabled")
+	TEXT("2 = Enabled when upload version is 43.00 or later")
 );
 
 void Verse::AssetReflection::FModule::AddAsset(TArray<FString>& PathParts, FModuleAsset&& Asset)
@@ -263,7 +264,9 @@ bool Verse::AssetReflection::FModule::IsRootModule() const
 const uLang::CUTF8String Verse::AssetReflection::FRootModule::FindVerseAssetDecl(const EAccessLevel& RequiredAccessLevel, EAssetDeclKind Kind, const FString& FolderPath, const FString& AssetName, const FString& ReferencingFolderPath) const
 {
 	uLang::CUTF8String Decl;
-	if (GEnableVerseRelativeAssetRemapping == 0 || (GEnableVerseRelativeAssetRemapping == 1 && !CanHackPublicAccess()))
+	if (GEnableVerseRelativeAssetRemapping == 0
+		|| (GEnableVerseRelativeAssetRemapping == 1 && !CanHackPublicAccess())
+		|| (GEnableVerseRelativeAssetRemapping == 2 && !VerseFN::UploadedAtFNVersion::EnableVerseRelativeAssetRemapping(VerseUploadedAtFNVersion)))
 	{
 		//Modules must be accessible to reference known asset types
 		return Decl;
@@ -754,7 +757,7 @@ namespace
 
 // Bump GAssetManifestCacheVersion whenever verse asset manifest generation logic changes.
 // Bump GTypeSystemCacheVersion whenever KnownAssetTypes registration/type system changes.
-static const FGuid GAssetManifestCacheVersion(0x3B7E91C4, 0x5A2D4F18, 0x8E6C0B37, 0xD94A2F61);
+static const FGuid GAssetManifestCacheVersion(0x80702DAA, 0x1DCF4C21, 0x87A88CA8, 0xE9AB1CCE);
 static const FGuid GTypeSystemCacheVersion(0x1E3F9B47, 0xC6A28D50, 0x73E4012C, 0xB95D8A67);
 
 // Per-asset payload stored in DDC. Captures everything Fragment.Function() writes for one asset.
@@ -1732,7 +1735,8 @@ FRootModule FKnownAssetTypesImpl::SplitAssetsIntoModules(
 		Ctx.PackageVersePath,
 		Ctx.ReservedWords,
 		Ctx.UsingPaths,
-		Ctx.OutDependencyPackages);
+		Ctx.OutDependencyPackages,
+		Ctx.VerseUploadedAtFNVersion);
 
 	TArray<FString> PathParts; // Sadly, we need the FStrings to perform searches
 	for (const FAssetData& AssetData : BinaryAssets)
