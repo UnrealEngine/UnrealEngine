@@ -16,6 +16,17 @@ namespace UE::HLSL
 {
 #endif
 
+struct FRayTracingInstanceDescriptor
+{
+	uint GPUSceneInstanceOrTransformIndex;
+	uint OutputDescriptorIndex;
+	uint AccelerationStructureIndex;
+	uint InstanceId;
+	uint InstanceMaskAndFlags;
+	uint InstanceContributionToHitGroupIndex;
+	uint SceneInstanceIndexAndApplyLocalBoundsTransform;
+};
+
 struct FRTLightingData
 {
 	uint   Type;
@@ -91,6 +102,7 @@ HLSL_STATIC_ASSERT(sizeof(FRayTracingDecal) == 96, "Ray tracing decal structure 
 #ifdef __cplusplus
 } // namespace UE::HLSL
 
+using FRayTracingInstanceDescriptor = UE::HLSL::FRayTracingInstanceDescriptor;
 using FRTLightingData = UE::HLSL::FRTLightingData;
 using FPathTracingLight = UE::HLSL::FPathTracingLight;
 using FPathTracingPackedPathState = UE::HLSL::FPathTracingPackedPathState;

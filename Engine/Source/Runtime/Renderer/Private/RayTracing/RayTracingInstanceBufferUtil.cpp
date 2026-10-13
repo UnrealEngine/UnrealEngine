@@ -54,17 +54,6 @@ static TAutoConsoleVariable<bool> CVarRayTracingInstanceBufferParallelFill(
 	TEXT("Whether to fill the ray tracing instance upload buffer using parallel loops. 0=disabled, 1=enabled (default)"),
 	ECVF_RenderThreadSafe);
 
-struct FRayTracingInstanceDescriptor
-{
-	uint32 GPUSceneInstanceOrTransformIndex;
-	uint32 OutputDescriptorIndex;
-	uint32 AccelerationStructureIndex;
-	uint32 InstanceId;
-	uint32 InstanceMaskAndFlags;
-	uint32 InstanceContributionToHitGroupIndex;
-	uint32 SceneInstanceIndexAndApplyLocalBoundsTransform;
-};
-
 struct FRayTracingInstanceGroup
 {
 	uint32 BaseInstanceIndex : 30;
@@ -543,8 +532,9 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParametersRHI, GPUSceneParameters)
 
-		SHADER_PARAMETER_UAV(RWStructuredBuffer, OutPlatformInstanceDescriptors)
-		SHADER_PARAMETER_UAV(RWStructuredBuffer, OutHitGroupContributions)
+		SHADER_PARAMETER_UAV(RWStructuredBuffer, RWPlatformInstanceDescriptors)
+		SHADER_PARAMETER_UAV(RWStructuredBuffer, RWHitGroupContributions)
+		SHADER_PARAMETER_UAV(RWStructuredBuffer, RWInstanceExtraData)
 
 		SHADER_PARAMETER_SRV(StructuredBuffer, InstanceGroupDescriptors)
 		SHADER_PARAMETER_SRV(StructuredBuffer, InstanceDescriptors)
@@ -573,21 +563,18 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 
 		SHADER_PARAMETER_UAV(RWStructuredBuffer<uint>, RWOutputStats)
 		SHADER_PARAMETER(uint32, OutputStatsOffset)
-
-		// Debug parameters
-		SHADER_PARAMETER_UAV(RWStructuredBuffer, RWInstanceExtraData)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FSupportInstanceGroupsDim : SHADER_PERMUTATION_BOOL("SUPPORT_INSTANCE_GROUPS");
 	class FUseGPUSceneDim : SHADER_PERMUTATION_BOOL("USE_GPUSCENE");
-	class FOutputInstanceExtraDataDim : SHADER_PERMUTATION_BOOL("OUTPUT_INSTANCE_EXTRA_DATA");
 	class FGpuCullingDim : SHADER_PERMUTATION_BOOL("GPU_CULLING");
 	class FNaniteRayTracingDim : SHADER_PERMUTATION_BOOL("NANITE_RAYTRACING");
 	class FOutputStatsDim : SHADER_PERMUTATION_BOOL("OUTPUT_STATS");
 	class FCompactOutputDim : SHADER_PERMUTATION_BOOL("COMPACT_OUTPUT");
 	class FUseWaveOpsDim : SHADER_PERMUTATION_BOOL("USE_WAVE_OPS");
-	class FUseSeparateHitContributionBuffer : SHADER_PERMUTATION_BOOL("USE_SEPARATE_HIT_CONTRIBUTION_BUFFER");
-	using FPermutationDomain = TShaderPermutationDomain<FSupportInstanceGroupsDim, FUseGPUSceneDim, FOutputInstanceExtraDataDim, FGpuCullingDim, FNaniteRayTracingDim, FOutputStatsDim, FCompactOutputDim, FUseWaveOpsDim, FUseSeparateHitContributionBuffer>;
+	class FOutputInstanceExtraDataDim : SHADER_PERMUTATION_BOOL("OUTPUT_INSTANCE_EXTRA_DATA");
+	class FOutputSeparateHitContributionBufferDim : SHADER_PERMUTATION_BOOL("OUTPUT_SEPARATE_HIT_CONTRIBUTION_BUFFER");
+	using FPermutationDomain = TShaderPermutationDomain<FSupportInstanceGroupsDim, FUseGPUSceneDim, FGpuCullingDim, FNaniteRayTracingDim, FOutputStatsDim, FCompactOutputDim, FOutputInstanceExtraDataDim, FOutputSeparateHitContributionBufferDim, FUseWaveOpsDim>;
 		
 	static constexpr uint32 ThreadGroupSize = GRayTracingInstanceGroupSize;
 
@@ -615,7 +602,7 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 		// TODO: The build pass is now schedulable through FRDGBuilder, but this shader is still dispatched with raw
 		// RHI parameters (see ::BuildRayTracingInstanceBuffer). Once the parameter struct is fully RDG-based we could
 		// replace this permutation with a dynamic branch and simply bind a dummy RDG buffer when none is provided.
-		if (PermutationVector.Get<FUseSeparateHitContributionBuffer>() != IsMetalPlatform(Parameters.Platform))
+		if (PermutationVector.Get<FOutputSeparateHitContributionBufferDim>() != IsMetalPlatform(Parameters.Platform))
 		{
 			return false;
 		}
@@ -644,7 +631,7 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 			return EShaderPermutationPrecacheRequest::NotPrecached;
 		}
 
-		if (PermutationVector.Get<FUseSeparateHitContributionBuffer>() != GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
+		if (PermutationVector.Get<FOutputSeparateHitContributionBufferDim>() != GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
 		{
 			return EShaderPermutationPrecacheRequest::NotPrecached;
 		}
@@ -678,8 +665,8 @@ void BuildRayTracingInstanceBuffer(
 	FRHIUnorderedAccessView* InstanceExtraDataUAV)
 {
 	FRayTracingBuildInstanceBufferCS::FParameters PassParams;
-	PassParams.OutPlatformInstanceDescriptors = InstancesUAV;
-	PassParams.OutHitGroupContributions = HitGroupContributionsUAV;
+	PassParams.RWPlatformInstanceDescriptors = InstancesUAV;
+	PassParams.RWHitGroupContributions = HitGroupContributionsUAV;
 	PassParams.InstanceGroupDescriptors = InstanceGroupUploadSRV;
 	PassParams.InstanceDescriptors = InstanceUploadSRV;
 	PassParams.AccelerationStructureAddresses = AccelerationStructureAddressesSRV;
@@ -726,7 +713,7 @@ void BuildRayTracingInstanceBuffer(
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FCompactOutputDim>(bCompactOutput);
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FUseWaveOpsDim>(GRHIGlobals.SupportsWaveOperations);
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FGpuCullingDim>(CullingParameters != nullptr);
-	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FUseSeparateHitContributionBuffer>(GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer);
+	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FOutputSeparateHitContributionBufferDim>(GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer);
 
 	auto ComputeShader = GetGlobalShaderMap(GMaxRHIShaderPlatform)->GetShader<FRayTracingBuildInstanceBufferCS>(PermutationVector);
 

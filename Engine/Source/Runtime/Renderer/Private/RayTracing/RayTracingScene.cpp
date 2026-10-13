@@ -389,12 +389,12 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 				BuildParams.CullingParameters = ViewParameters[ViewIndex].CullingParameters;
 				BuildParams.InstancesUAV = GraphBuilder.CreateUAV(LayerView.InstanceBuffer);
 				BuildParams.HitGroupContributionsUAV = GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer ? GraphBuilder.CreateUAV(LayerView.HitGroupContributionsBuffer) : nullptr;
+				BuildParams.InstanceExtraDataUAV = InstanceExtraDataBufferUAV;
 				BuildParams.MaxNumInstances = NumNativeInstances;
 				BuildParams.NaniteBLASDataSRV = Nanite::GRayTracingManager.GetBLASDataSRV(GraphBuilder);
 				BuildParams.bCompactOutput = bCompactInstanceBuffer;
 				BuildParams.OutputStatsUAV = (bCompactInstanceBuffer || bStatsEnabled) ? InstanceStatsBufferUAV : nullptr;
 				BuildParams.OutputStatsOffset = OutputStatsOffset;
-				BuildParams.InstanceExtraDataUAV = InstanceExtraDataBufferUAV;
 				BuildParams.ComputePassFlags = ComputePassFlags;
 
 				LayerView.InstanceBufferBuilder.BuildRayTracingInstanceBuffer(GraphBuilder, BuildParams);
