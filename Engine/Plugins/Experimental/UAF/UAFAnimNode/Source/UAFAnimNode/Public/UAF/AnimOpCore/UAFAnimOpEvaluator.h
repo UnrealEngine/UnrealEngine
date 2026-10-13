@@ -80,7 +80,7 @@ namespace UE::UAF
 			return *static_cast<TUAFStack<ValueType>*>(Stack->Get());
 		}
 
-		TUniquePtr<FUAFStack> Stack = MakeUnique<FUAFStack>(TUAFStack<ValueType>(StackName));
+		TUniquePtr<FUAFStack> Stack = MakeUnique<TUAFStack<ValueType>>(StackName);
 		return *static_cast<TUAFStack<ValueType>*>(UserDefinedStacks.AddByHash(StackName.GetNameHash(), StackName.GetName(), MoveTemp(Stack)).Get());
 	}
 
