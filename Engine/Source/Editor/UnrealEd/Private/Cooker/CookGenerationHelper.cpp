@@ -1972,6 +1972,8 @@ void FGenerationHelper::FinishGeneratedPlatformSave(FPackageData& PackageData, c
 	check(Package);
 	ForEachObjectWithPackage(Package, [&PackageClasses, Package](UObject* Object)
 		{
+			check(Object);
+
 			// Transient, garbage and subsystem objects are created per process (InitWorld subsystems depend on enabled
 			// plugins) and are not saved; they must not affect the digest.
 			for (const UObject* OuterChainObject = Object; OuterChainObject && OuterChainObject != Package;
