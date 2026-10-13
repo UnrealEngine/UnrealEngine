@@ -60,6 +60,6 @@ namespace UE::Core::Private::PointerIsConvertibleFromTo
  * Tests if a From* is convertible to a To*
  **/
 template <typename From, typename To>
-struct TPointerIsConvertibleFromTo : UE::Core::Private::PointerIsConvertibleFromTo::TImpl<From, To>
+struct UE_DEPRECATED(6.0, "TPointerIsConvertibleFromTo has been deprecated, please use the UE::CPointerConvertibleTo concept instead.") TPointerIsConvertibleFromTo : UE::Core::Private::PointerIsConvertibleFromTo::TImpl<From, To>
 {
 };
