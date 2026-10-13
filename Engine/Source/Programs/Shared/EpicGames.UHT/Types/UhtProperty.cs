@@ -199,22 +199,6 @@ namespace EpicGames.UHT.Types
 	}
 
 	/// <summary>
-	/// Allocator used for container
-	/// </summary>
-	public enum UhtPropertyAllocator
-	{
-		/// <summary>
-		/// Default allocator
-		/// </summary>
-		Default,
-
-		/// <summary>
-		/// Memory image allocator
-		/// </summary>
-		MemoryImage
-	};
-
-	/// <summary>
 	/// Type of pointer
 	/// </summary>
 	public enum UhtPointerType
@@ -891,11 +875,6 @@ namespace EpicGames.UHT.Types
 		public UhtDefineScope DefineScope { get; set; }
 
 		/// <summary>
-		/// Allocator used for containers
-		/// </summary>
-		public UhtPropertyAllocator Allocator { get; set; }
-
-		/// <summary>
 		/// Options for property parsing
 		/// </summary>
 		public UhtPropertyOptions Options { get; set; }
@@ -977,7 +956,6 @@ namespace EpicGames.UHT.Types
 			PropertyExportFlags = UhtPropertyExportFlags.Public;
 			DefineScope = parentPropertySettings.DefineScope;
 			RepNotifyName = null;
-			Allocator = UhtPropertyAllocator.Default;
 			Options = parentPropertySettings.Options;
 			PointerType = UhtPointerType.None;
 			ArrayDimensions = null;
@@ -1008,7 +986,6 @@ namespace EpicGames.UHT.Types
 			PropertyExportFlags = propertySettings.PropertyExportFlags;
 			DefineScope = propertySettings.DefineScope;
 			RepNotifyName = propertySettings.RepNotifyName;
-			Allocator = propertySettings.Allocator;
 			Options = propertySettings.Options;
 			PointerType = propertySettings.PointerType;
 			ArrayDimensions = propertySettings.ArrayDimensions;
@@ -1042,7 +1019,6 @@ namespace EpicGames.UHT.Types
 			DefineScope = UhtDefineScope.None;
 			PropertyExportFlags = UhtPropertyExportFlags.Public;
 			RepNotifyName = null;
-			Allocator = UhtPropertyAllocator.Default;
 			PointerType = UhtPointerType.None;
 			ArrayDimensions = null;
 			DefaultValueTokens = null;
@@ -1077,7 +1053,6 @@ namespace EpicGames.UHT.Types
 			DisallowPropertyFlags = property.DisallowPropertyFlags;
 			PropertyExportFlags = property.PropertyExportFlags;
 			DefineScope = property.DefineScope;
-			Allocator = property.Allocator;
 			Options = options;
 			PointerType = property.PointerType;
 			RepNotifyName = property.RepNotifyName;
@@ -1242,13 +1217,6 @@ namespace EpicGames.UHT.Types
 		[JsonConverter(typeof(JsonStringEnumConverter))]
 		[UhtElement]
 		public UhtPointerType PointerType { get; set; } = UhtPointerType.None;
-
-		/// <summary>
-		/// Allocator to be used with containers
-		/// </summary>
-		[JsonConverter(typeof(JsonStringEnumConverter))]
-		[UhtElement]
-		public UhtPropertyAllocator Allocator { get; set; } = UhtPropertyAllocator.Default;
 
 		/// <summary>
 		/// Collection of tokens that declare the type of the property.
@@ -1422,7 +1390,6 @@ namespace EpicGames.UHT.Types
 			DisallowPropertyFlags = propertySettings.DisallowPropertyFlags;
 			PropertyExportFlags = propertySettings.PropertyExportFlags;
 			DefineScope = propertySettings.DefineScope;
-			Allocator = propertySettings.Allocator;
 			PointerType = propertySettings.PointerType;
 			RepNotifyName = propertySettings.RepNotifyName;
 			ArrayDimensions = propertySettings.ArrayDimensions;

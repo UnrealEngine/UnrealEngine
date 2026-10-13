@@ -1050,7 +1050,7 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		public const string CacheFilename = ".inputcache.data";
 
-		private const int CacheVersion = 3;
+		private const int CacheVersion = 4;
 		private readonly Dictionary<string, UhtInputFile> _files = [];
 		private readonly ReadOnlyMemory<byte> _data;
 

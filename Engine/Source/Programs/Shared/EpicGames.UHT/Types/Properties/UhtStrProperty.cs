@@ -84,7 +84,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		[UhtPropertyType(Keyword = "FString")]
-		[UhtPropertyType(Keyword = "FMemoryImageString", Options = UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtStrProperty? StrProperty(UhtPropertyResolveArgs args)

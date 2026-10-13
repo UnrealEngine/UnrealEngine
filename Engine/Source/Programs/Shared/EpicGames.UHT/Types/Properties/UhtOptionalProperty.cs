@@ -171,7 +171,7 @@ namespace EpicGames.UHT.Types
 
 			if (PropertyFlags.HasAnyFlags(EPropertyFlags.Net))
 			{
-				this.LogError("Replicated Optionals with MemoryImageAllocators are not yet supported");
+				this.LogError("Replicated Optionals are not yet supported");
 			}
 
 			if (ValueProperty is UhtStructProperty structProperty)

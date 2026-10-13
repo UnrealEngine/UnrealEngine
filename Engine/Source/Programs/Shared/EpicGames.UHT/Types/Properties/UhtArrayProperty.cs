@@ -123,16 +123,18 @@ namespace EpicGames.UHT.Types
 			yield return new(ValueProperty, identifier.AppendSuffix("_Inner"));
 		}
 
+		// The EArrayPropertyFlags argument is always None, and is only emitted until the parameter is removed from CoreUObject
+
 		/// <inheritdoc/>
 		protected override StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return builder.Append(Allocator == UhtPropertyAllocator.MemoryImage ? "EArrayPropertyFlags::UsesMemoryImageAllocator" : "EArrayPropertyFlags::None").Append(", ");
+			return builder.Append("EArrayPropertyFlags::None, ");
 		}
 
 		/// <inheritdoc/>
 		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			builder.Append(Allocator == UhtPropertyAllocator.MemoryImage ? "EArrayPropertyFlags::UsesMemoryImageAllocator" : "EArrayPropertyFlags::None").Append(", ");
+			builder.Append("EArrayPropertyFlags::None, ");
 			base.AppendConstInitDefExtra(builder, context, identifier);
 			return builder;
 		}
@@ -177,14 +179,6 @@ namespace EpicGames.UHT.Types
 		public override void Validate(UhtStruct outerStruct, UhtProperty outermostProperty, UhtValidationOptions options)
 		{
 			base.Validate(outerStruct, outermostProperty, options);
-
-			if (Allocator != UhtPropertyAllocator.Default)
-			{
-				if (PropertyFlags.HasAnyFlags(EPropertyFlags.Net))
-				{
-					this.LogError("Replicated arrays with MemoryImageAllocators are not yet supported");
-				}
-			}
 
 			if (ValueProperty is UhtStructProperty structProperty)
 			{
@@ -236,19 +230,7 @@ namespace EpicGames.UHT.Types
 			{
 				// If we found a comma, read the next thing, assume it's an allocator, and report that
 				UhtToken allocatorToken = tokenReader.GetIdentifier();
-				if (allocatorToken.IsIdentifier("FMemoryImageAllocator"))
-				{
-					propertySettings.Allocator = UhtPropertyAllocator.MemoryImage;
-				}
-				else if (allocatorToken.IsIdentifier("TMemoryImageAllocator"))
-				{
-					tokenReader.RequireList('<', '>', "TMemoryImageAllocator template arguments");
-					propertySettings.Allocator = UhtPropertyAllocator.MemoryImage;
-				}
-				else
-				{
-					throw new UhtException(tokenReader, $"Found '{allocatorToken.Value}' - explicit allocators are not supported in TArray properties.");
-				}
+				throw new UhtException(tokenReader, $"Found '{allocatorToken.Value}' - explicit allocators are not supported in TArray properties.");
 			}
 			tokenReader.Require('>');
 
