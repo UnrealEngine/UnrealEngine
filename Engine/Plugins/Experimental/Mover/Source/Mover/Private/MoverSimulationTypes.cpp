@@ -53,6 +53,7 @@ namespace UE::Mover
 		AdditionalOutputData.Interpolate(From.AdditionalOutputData, To.AdditionalOutputData, Alpha);
 		InternalGameplayTags = From.InternalGameplayTags;
 		Events.Empty();
+		bIsValid = From.bIsValid && To.bIsValid;
 	}
 
 	void FSimulationOutputRecord::FData::Reset()
