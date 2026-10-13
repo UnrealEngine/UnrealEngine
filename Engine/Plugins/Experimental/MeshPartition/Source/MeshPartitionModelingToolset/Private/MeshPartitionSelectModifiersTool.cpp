@@ -43,6 +43,9 @@ namespace MeshPartitionSelectModifiersToolLocals
 	/** Nesting depth of a cluster row, which the picker turns into an indent. */
 	constexpr int32 ClusterEntryDepth = 1;
 
+	/** Wheel behavior modifier that switches the wheel from resizing to stepping through the picker. */
+	constexpr int32 CtrlModifierID = 1;
+
 	/** @return The priority layers the target Mesh Partition declares, in stack order. Empty without a target or a definition. */
 	TConstArrayView<FName> GetDeclaredLayers(const USelectModifiersToolProperties& InProperties)
 	{
@@ -413,10 +416,11 @@ void USelectModifiersTool::Setup()
 	HoverBehavior->Initialize(this);
 	AddInputBehavior(HoverBehavior);
 
-	// Gate capture to shift so unmodified wheel is left to the viewport (camera zoom).
+	// Gate capture to shift or ctrl so unmodified wheel is left to the viewport (camera zoom).
 	UMouseWheelInputBehavior* WheelBehavior = NewObject<UMouseWheelInputBehavior>(this);
 	WheelBehavior->Initialize(this);
-	WheelBehavior->ModifierCheckFunc = [](const FInputDeviceState& InInput) { return InInput.bShiftKeyDown; };
+	WheelBehavior->ModifierCheckFunc = [](const FInputDeviceState& InInput) { return InInput.bShiftKeyDown || InInput.bCtrlKeyDown; };
+	WheelBehavior->Modifiers.RegisterModifier(MeshPartitionSelectModifiersToolLocals::CtrlModifierID, FInputDeviceState::IsCtrlKeyDown);
 	AddInputBehavior(WheelBehavior);
 
 	Properties = NewObject<USelectModifiersToolProperties>(this);
@@ -430,7 +434,7 @@ void USelectModifiersTool::Setup()
 	IsolationShading = MakeUnique<FIsolationShading>();
 	UpdateIsolationShading();
 
-	GetToolManager()->DisplayMessage(LOCTEXT("ToolMessage", "Move the cursor to position the selection shape, then click to select the modifiers of the chosen layer or cluster inside it. Shift + Mouse Wheel resizes the volume."),
+	GetToolManager()->DisplayMessage(LOCTEXT("ToolMessage", "Move the cursor to position the selection shape, then click to select the modifiers of the chosen layer or cluster inside it. Shift + Mouse Wheel resizes the volume, Ctrl + Mouse Wheel changes the layer or cluster."),
 									 EToolMessageLevel::UserNotification);
 }
 
@@ -844,7 +848,7 @@ void USelectModifiersTool::OnEndHover()
 
 FInputRayHit USelectModifiersTool::ShouldRespondToMouseWheel(const FInputDeviceRay& InCurrentPos)
 {
-	// The shift gate is applied by the behavior's ModifierCheckFunc, so always accept here.
+	// The shift/ctrl gate is applied by the behavior's ModifierCheckFunc, so always accept here.
 	FInputRayHit Result;
 	Result.bHit = true;
 	return Result;
@@ -852,14 +856,68 @@ FInputRayHit USelectModifiersTool::ShouldRespondToMouseWheel(const FInputDeviceR
 
 void USelectModifiersTool::OnMouseWheelScrollUp(const FInputDeviceRay& InCurrentPos)
 {
+	if (bCtrlKeyDown)
+	{
+		constexpr bool bForward = false;
+		StepSelectionTarget(bForward);
+		return;
+	}
+
 	constexpr bool bGrow = true;
 	ApplyUniformResize(bGrow);
 }
 
 void USelectModifiersTool::OnMouseWheelScrollDown(const FInputDeviceRay& InCurrentPos)
 {
+	if (bCtrlKeyDown)
+	{
+		constexpr bool bForward = true;
+		StepSelectionTarget(bForward);
+		return;
+	}
+
 	constexpr bool bGrow = false;
 	ApplyUniformResize(bGrow);
+}
+
+void USelectModifiersTool::OnUpdateModifierState(const int InModifierID, const bool bInIsOn)
+{
+	if (InModifierID == MeshPartitionSelectModifiersToolLocals::CtrlModifierID)
+	{
+		bCtrlKeyDown = bInIsOn;
+	}
+}
+
+void USelectModifiersTool::StepSelectionTarget(const bool bInForward)
+{
+	if (!Properties)
+	{
+		return;
+	}
+
+	const TArray<FModifierSelectionEntry> Entries = Properties->GetSelectionEntries();
+	const int32 CurrentIndex = Entries.IndexOfByPredicate([this](const FModifierSelectionEntry& InEntry)
+	{
+		return RefersToSameSelection(InEntry.Target, Properties->SelectionTarget);
+	});
+
+	if (CurrentIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	// Clamped rather than wrapped: scrolling past either end stays on the first or last row.
+	const int32 NextIndex = FMath::Clamp(CurrentIndex + (bInForward ? 1 : -1), 0, Entries.Num() - 1);
+
+	if (NextIndex == CurrentIndex)
+	{
+		return;
+	}
+
+	Properties->SelectionTarget = Entries[NextIndex].Target;
+
+	// The picker caches its rows, so it has to be rebuilt to show the new selection.
+	NotifyOfPropertyChangeByTool(Properties);
 }
 
 void USelectModifiersTool::ApplyUniformResize(bool bInGrow)

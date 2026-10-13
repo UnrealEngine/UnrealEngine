@@ -112,7 +112,7 @@ public:
 	TObjectPtr<MeshPartition::AMeshPartition> TargetMeshPartition = nullptr;
 
 	/** Which stack layer or cluster to select. Edited through FModifierSelectionTargetCustomization, which lists the
-	    layers with their clusters nested beneath them. */
+	    layers with their clusters nested beneath them. Ctrl + Mouse Wheel in the viewport steps to the next or previous entry. */
 	UPROPERTY(EditAnywhere, Category = Target, meta = (DisplayName = "Layer or Cluster"))
 	MeshPartition::FModifierSelectionTarget SelectionTarget;
 
@@ -120,15 +120,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = Selection)
 	MeshPartition::EMeshPartitionSelectionShape SelectionShape = MeshPartition::EMeshPartitionSelectionShape::Box;
 
-	/** Full world-space extents of the selection box (centered on the cursor). */
+	/** Full world-space extents of the selection box (centered on the cursor). Shift + Mouse Wheel in the viewport resizes it uniformly. */
 	UPROPERTY(EditAnywhere, Category = Selection, meta = (EditCondition = "SelectionShape == EMeshPartitionSelectionShape::Box", UIMin = "1.0", ClampMin = "1.0"))
 	FVector BoxSize = FVector(2500.0, 2500.0, 2500.0);
 
-	/** World-space radius of the selection sphere or cylinder (centered on the cursor). */
+	/** World-space radius of the selection sphere or cylinder (centered on the cursor). Shift + Mouse Wheel in the viewport resizes it uniformly. */
 	UPROPERTY(EditAnywhere, Category = Selection, meta = (EditCondition = "SelectionShape == EMeshPartitionSelectionShape::Sphere || SelectionShape == EMeshPartitionSelectionShape::Cylinder", UIMin = "1.0", ClampMin = "1.0"))
 	double Radius = 2500.0;
 
-	/** Full world-space height of the selection cylinder (Z-axis aligned, centered on the cursor). */
+	/** Full world-space height of the selection cylinder (Z-axis aligned, centered on the cursor). Shift + Mouse Wheel in the viewport resizes it uniformly. */
 	UPROPERTY(EditAnywhere, Category = Selection, meta = (EditCondition = "SelectionShape == EMeshPartitionSelectionShape::Cylinder", UIMin = "1.0", ClampMin = "1.0"))
 	double CylinderHeight = 5000.0;
 
@@ -183,14 +183,19 @@ public:
 	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& InDevicePos) override;
 	UE_API virtual void OnEndHover() override;
 
-	// IMouseWheelBehaviorTarget — Shift + wheel uniformly resizes the selection shape.
+	// IMouseWheelBehaviorTarget — Shift + wheel uniformly resizes the selection shape, Ctrl + wheel steps through the
+	// layer or cluster picker.
 	UE_API virtual FInputRayHit ShouldRespondToMouseWheel(const FInputDeviceRay& InCurrentPos) override;
 	UE_API virtual void OnMouseWheelScrollUp(const FInputDeviceRay& InCurrentPos) override;
 	UE_API virtual void OnMouseWheelScrollDown(const FInputDeviceRay& InCurrentPos) override;
+	UE_API virtual void OnUpdateModifierState(int InModifierID, bool bInIsOn) override;
 
 protected:
 	/** Uniformly scale the active selection shape's size by a fixed factor (grow when bInGrow, else shrink). */
 	UE_API void ApplyUniformResize(bool bInGrow);
+
+	/** Move SelectionTarget to the next picker row (previous when !bInForward), stopping at the first and last rows. */
+	UE_API void StepSelectionTarget(bool bInForward);
 
 	/** Raycast the cursor ray into the scene (with ground-plane fallback) and cache the resulting box center. */
 	UE_API void UpdateBoxCenter(const FInputDeviceRay& InDevicePos);
@@ -226,6 +231,9 @@ private:
 
 	FVector CurrentBoxCenter = FVector::ZeroVector;
 	bool bHasValidPosition = false;
+
+	// Updated by the wheel behavior right before each scroll; picks between stepping the picker and resizing.
+	bool bCtrlKeyDown = false;
 
 	// Non-empty in the mode-driven "select-then-edit" flow; see SetNextToolIdentifier.
 	FString NextToolIdentifier;
