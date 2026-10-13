@@ -726,8 +726,9 @@ namespace JobDriver.Utility
 		/// <param name="manifestDir">Local directory containing manifests</param>
 		/// <param name="logger">Logger for output</param>
 		/// <param name="cancellationToken"></param>
-		/// <returns>Manifest of the files retrieved</returns>
-		public static async Task<TempStorageBlockManifest> RetrieveBlockAsync(IHordeClient hordeClient, JobId jobId, JobStepId stepId, string nodeName, string blockName, DirectoryReference rootDir, DirectoryReference manifestDir, ILogger logger, CancellationToken cancellationToken)
+		/// <returns>Manifest of the files retrieved, and whether the block was fetched from temp storage
+		/// rather than already being present locally (produced by a step earlier in this batch)</returns>
+		public static async Task<(TempStorageBlockManifest manifest, bool fetchedFromTempStorage)> RetrieveBlockAsync(IHordeClient hordeClient, JobId jobId, JobStepId stepId, string nodeName, string blockName, DirectoryReference rootDir, DirectoryReference manifestDir, ILogger logger, CancellationToken cancellationToken)
 		{
 			// Get the path to the local manifest
 			FileReference localManifestFile = GetBlockManifestLocation(manifestDir, nodeName, blockName);
@@ -816,7 +817,7 @@ namespace JobDriver.Utility
 				}
 			}
 
-			return manifest;
+			return (manifest, !local);
 		}
 
 		/// <summary>

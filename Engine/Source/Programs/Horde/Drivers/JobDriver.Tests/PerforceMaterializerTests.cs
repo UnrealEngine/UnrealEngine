@@ -1400,4 +1400,64 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		Assert.AreEqual(PerforceMaterializer.TransactionStatus.Clean, state!.Status, "Status should remain Clean");
 		Assert.AreEqual(0, state.DirtyFiles.Count, "No files should be marked dirty");
 	}
+
+	[TestMethod]
+	public async Task PreserveTrackedFiles_DeletedAtHeadNotInHave_IsNotPreservedAsync()
+	{
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+		await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
+		await pm.FinalizeAsync(CancellationToken.None);
+
+		// unused.cpp was deleted at CL 4, so it has no have record and its head action is delete.
+		// A local file with that name (e.g. a step output) must not be treated as a tracked file to restore.
+		FileReference deletedAtHead = FileReference.Combine(pm.SyncDir, "unused.cpp");
+		await File.WriteAllTextAsync(deletedAtHead.FullName, "local file at a path deleted in the depot");
+		HashSet<FileReference> candidates = new() { deletedAtHead };
+
+		int preserved = await pm.PreserveTrackedFilesAsync(candidates, new TestLogger(), CancellationToken.None);
+
+		Assert.AreEqual(0, preserved, "File deleted at head has no live revision to restore");
+		Assert.Contains(deletedAtHead, candidates, "File should remain eligible for cleanup");
+
+		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
+		Assert.AreEqual(0, state!.DirtyFiles.Count, "File deleted at head must not be queued for re-sync");
+	}
+
+	[TestMethod]
+	public async Task PreserveTrackedFiles_SyncedAtHeadLiveRevision_IsPreservedAsync()
+	{
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+		await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
+		await pm.FinalizeAsync(CancellationToken.None);
+
+		FileReference tracked = FileReference.Combine(pm.SyncDir, "main.cpp");
+		HashSet<FileReference> candidates = new() { tracked };
+
+		int preserved = await pm.PreserveTrackedFilesAsync(candidates, new TestLogger(), CancellationToken.None);
+
+		Assert.AreEqual(1, preserved);
+		Assert.DoesNotContain(tracked, candidates, "Tracked file must be removed from the cleanup set");
+
+		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
+		Assert.AreEqual(1, state!.DirtyFiles.Count);
+	}
+
+	[TestMethod]
+	public async Task PreserveTrackedFiles_HaveOlderRevisionThanDeletedHead_IsPreservedAsync()
+	{
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+
+		// At CL 3 unused.cpp#1 is live and synced; head (#2) is a delete.
+		await pm.SyncAsync(3, -1, new SyncOptions(), CancellationToken.None);
+		await pm.FinalizeAsync(CancellationToken.None);
+
+		FileReference tracked = FileReference.Combine(pm.SyncDir, "unused.cpp");
+		HashSet<FileReference> candidates = new() { tracked };
+
+		int preserved = await pm.PreserveTrackedFilesAsync(candidates, new TestLogger(), CancellationToken.None);
+
+		Assert.AreEqual(1, preserved, "Synced live revision exists in the have table and is restorable");
+		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
+		Assert.AreEqual(1, state!.DirtyFiles.Count);
+	}
 }

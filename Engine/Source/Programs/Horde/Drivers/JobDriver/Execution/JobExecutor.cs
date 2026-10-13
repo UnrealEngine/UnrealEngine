@@ -1622,16 +1622,13 @@ namespace JobDriver.Execution
 				span.SetAttribute(Prefix + "blocks", inputStorageBlocks.Count);
 				foreach (TempStorageBlockRef inputStorageBlock in inputStorageBlocks)
 				{
-					TempStorageBlockManifest manifest = await TempStorage.RetrieveBlockAsync(HordeClient, JobId, step.StepId, inputStorageBlock.NodeName, inputStorageBlock.OutputName, unrealRootDir, manifestDir, logger, cancellationToken);
+					(TempStorageBlockManifest manifest, bool fetchedFromTempStorage) = await TempStorage.RetrieveBlockAsync(HordeClient, JobId, step.StepId, inputStorageBlock.NodeName, inputStorageBlock.OutputName, unrealRootDir, manifestDir, logger, cancellationToken);
 					inputManifests[inputStorageBlock] = manifest;
 
-					// Track files for cleanup during finalization. Only accumulate when cleanup is
-					// enabled for this executor, so executors that never clean up (e.g. LocalExecutor,
-					// which runs against the developer's real workspace) don't build a delete list.
-					// Files are extracted under unrealRootDir (see RetrieveBlockAsync above), so the
-					// tracked paths must use the same root - workspaceDir only matches when EnginePath
-					// is the default "Engine".
-					if (ShouldTrackStepInputs)
+					// Track downloaded inputs for cleanup in FinalizeAsync, if enabled for this executor (not LocalExecutor).
+					// Blocks found locally are this batch's own output and should persist, so they are skipped.
+					// Files are extracted under unrealRootDir, so track them there rather than under workspaceDir.
+					if (ShouldTrackStepInputs && fetchedFromTempStorage)
 					{
 						foreach (TempStorageFile inputFile in manifest.Files)
 						{

@@ -922,6 +922,15 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			return;
 		}
 
+		// A file deleted at head is never in the have table (syncing a delete revision removes the have
+		// record), so there is no live revision to restore. Leave it in the candidate set to be cleaned
+		// up as untracked. If have > 0 the synced revision is still live (head has moved past it) and
+		// is restorable, so it stays tracked.
+		if (record.HaveRevision == 0 && (record.HeadAction is FileAction.Delete or FileAction.MoveDelete))
+		{
+			return;
+		}
+
 		FileReference trackedFile;
 		try
 		{

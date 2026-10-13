@@ -100,8 +100,9 @@ public sealed class TempStorageTests : IDisposable
 
 		// RetrieveBlockAsync throws if the manifest is extracted somewhere other than where it looks it
 		// up, so a successful return is itself the core assertion; the restored file confirms the rest.
-		TempStorageBlockManifest manifest = await TempStorage.RetrieveBlockAsync(hordeClient, JobId.Parse("65bd0655591b5d5d7d047b58"), JobStepId.Parse("1234"), NodeName, BlockName, dstUnrealRoot, dstManifestDir, NullLogger.Instance, cancellationToken);
+		(TempStorageBlockManifest manifest, bool fetchedFromTempStorage) = await TempStorage.RetrieveBlockAsync(hordeClient, JobId.Parse("65bd0655591b5d5d7d047b58"), JobStepId.Parse("1234"), NodeName, BlockName, dstUnrealRoot, dstManifestDir, NullLogger.Instance, cancellationToken);
 
+		Assert.IsTrue(fetchedFromTempStorage);
 		Assert.AreEqual(FilePath, manifest.Files.Single().RelativePath);
 		Assert.AreEqual(Content, await File.ReadAllTextAsync(FileReference.Combine(dstUnrealRoot, "Engine", "Binaries", "Win64", "Sample.txt").FullName, cancellationToken));
 
