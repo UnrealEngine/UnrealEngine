@@ -3884,7 +3884,7 @@ namespace MaterialInstanceImpl
 			}
 #endif // WITH_EDITOR
 
-			if (ShouldMaterialLogErrorOnFailure())
+			if (ShouldMaterialInstanceLogErrorOnFailure())
 			{
 				UE_ASSET_LOG(LogMaterial, Error, This, TEXT("%s"), *ErrorString);
 			}

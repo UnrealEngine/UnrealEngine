@@ -58,8 +58,14 @@ bool AreShaderErrorsFatal();
 bool CreateShadersOnLoad();
 bool UseMaterialVSUniformBuffer();
 
-// Returns true if a material shader map failing to produce a complete result should be logged as an Error rather than a Warning (r.MaterialLogErrorOnFailure).
+// Returns true if a material failing to translate should be logged as an Error rather than a Warning (r.MaterialLogErrorOnFailure).
 bool ShouldMaterialLogErrorOnFailure();
+
+// Returns true if a material instance failing to translate should be logged as an Error rather than a Warning (r.MaterialInstanceLogErrorOnFailure).
+bool ShouldMaterialInstanceLogErrorOnFailure();
+
+// Returns true if failed shader compile jobs for a material or material instance should be logged as an Error rather than a Warning (r.MaterialShaderCompileLogErrorOnFailure).
+bool ShouldMaterialShaderCompileLogErrorOnFailure();
 
 extern ENGINE_API bool IsShaderJobCacheDDCEnabled();
 extern ENGINE_API bool IsMaterialMapDDCEnabled();
