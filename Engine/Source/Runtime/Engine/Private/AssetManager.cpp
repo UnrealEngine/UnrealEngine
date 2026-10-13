@@ -2792,6 +2792,7 @@ namespace UE::AssetManager::Private
 		{
 			Params.DownloadParams.Emplace();
 			Params.DownloadParams->Priority = LoadParams.DownloadParams->Priority;
+			Params.DownloadParams->ExcludedReferences = LoadParams.DownloadParams->ExcludedReferences;
 			Params.DownloadParams->bInstallSoftReferences = LoadParams.DownloadParams->bInstallSoftReferences;
 		}
 
