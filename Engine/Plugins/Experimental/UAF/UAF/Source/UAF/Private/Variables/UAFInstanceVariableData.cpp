@@ -17,7 +17,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFInstanceVariableData)
 
-void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides)
+void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, bool bInstanceLocalOwnVariables)
 {
 	using namespace UE::UAF;
 
@@ -31,7 +31,7 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 	RegisterOutputProviders(InInstance);
 
 	// Add the primary asset's variables
-	AddVariablesContainer(InInstance.GetAsset<UUAFRigVMAsset>(), InInstance, InOverrides);
+	AddVariablesContainer(InInstance.GetAsset<UUAFRigVMAsset>(), InInstance, InOverrides, bInstanceLocalOwnVariables);
 
 	auto AddVariablesVisitor = [&](const UObject* InReferencedVariableSource)
 	{
@@ -109,7 +109,7 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 #endif
 }
 
-void FUAFInstanceVariableData::AddVariablesContainer(const UObject* InAsset, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides)
+void FUAFInstanceVariableData::AddVariablesContainer(const UObject* InAsset, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, bool bInstanceLocal)
 {
 	using namespace UE::UAF;
 
@@ -133,7 +133,9 @@ void FUAFInstanceVariableData::AddVariablesContainer(const UObject* InAsset, con
 	// Share an ancestor's container when one exists. A host allocated with overrides
 	// (e.g. RunGraph's Override Variables) holds the override container for this source,
 	// and a locally created container would shadow it during resolution.
-	if (!NewVariables.IsValid())
+	// Instance-local sources (e.g. an Anim Tree's own variables) skip sharing so each
+	// instance of the asset holds its own copy.
+	if (!NewVariables.IsValid() && !bInstanceLocal)
 	{
 		const FUAFAssetInstance* CurrentHostInstance = InInstance.GetHost();
 		while (CurrentHostInstance)
@@ -149,7 +151,7 @@ void FUAFInstanceVariableData::AddVariablesContainer(const UObject* InAsset, con
 
 	// Reuse (or create) the module-wide shared container for this source. The instance
 	// co-owns the container.
-	if (!NewVariables.IsValid())
+	if (!NewVariables.IsValid() && !bInstanceLocal)
 	{
 		// GetRootInstance only walks the host chain; the instance is not mutated
 		if (FAnimNextModuleInstance* RootInstance = const_cast<FUAFAssetInstance&>(InInstance).GetRootInstance())
@@ -159,7 +161,7 @@ void FUAFInstanceVariableData::AddVariablesContainer(const UObject* InAsset, con
 		}
 	}
 
-	// No module root (headless instances, tests): create a container this instance owns alone
+	// Instance-local, or no module root (headless instances, tests): create a container this instance owns alone
 	if (!NewVariables.IsValid())
 	{
 		NewVariables = MakeShared<FUAFInstanceVariableContainer>(InInstance, InAsset);

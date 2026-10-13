@@ -57,9 +57,14 @@ private:
 	friend struct UE::UAF::Tests::FUAFNotifyHandlerTestFixture;
 
 	// Initialize from a host's asset and its references
-	void Initialize(const FUAFAssetInstance& InHostInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);
+	// @param	bInstanceLocalOwnVariables	If true, the variables declared on the instance's own asset are allocated in a container
+	//										owned by this instance rather than shared with ancestors or the module registry
+	void Initialize(const FUAFAssetInstance& InHostInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, bool bInstanceLocalOwnVariables = false);
 
-	void AddVariablesContainer(const UObject* InAsset, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);
+	// Adds a container for InAsset's variables. Overrides take precedence; otherwise the container is shared with the
+	// nearest ancestor holding one, then the module-wide registry.
+	// @param	bInstanceLocal		If true (and no override applies), skip sharing and create a container owned by this instance alone
+	void AddVariablesContainer(const UObject* InAsset, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, bool bInstanceLocal = false);
 
 	void RegisterOutputProviders(const FUAFAssetInstance& InInstance);
 
