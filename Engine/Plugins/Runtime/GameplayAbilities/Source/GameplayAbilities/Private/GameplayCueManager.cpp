@@ -230,6 +230,7 @@ void UGameplayCueManager::RouteGameplayCue(AActor* TargetActor, FGameplayTag Gam
 	// Don't handle gameplay cues when world is tearing down
 	if (!GetWorld() || GetWorld()->bIsTearingDown)
 	{
+		CurrentWorld = nullptr;
 		return;
 	}
 
@@ -418,6 +419,7 @@ void UGameplayCueManager::OnMissingCueAsyncLoadComplete(FSoftObjectPath LoadedNo
 				if (!GetWorld() || GetWorld()->bIsTearingDown)
 				{
 					ABILITY_LOGF(Verbose, "Skipping deferred gameplay cue due to invalid world. GCN class: %ls | GameplayCueTag: %ls | EventType: %d", *LoadedNotifyClass.ToString(), *PendingEvent.GameplayCueTag.ToString(), int32(PendingEvent.EventType));
+					CurrentWorld = nullptr;
 					continue;
 				}
 
