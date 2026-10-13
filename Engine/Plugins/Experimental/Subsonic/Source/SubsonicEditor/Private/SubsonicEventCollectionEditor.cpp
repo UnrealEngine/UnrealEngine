@@ -3131,6 +3131,7 @@ namespace UE::Subsonic::Editor
 		if (Mutation == EActionEventViewMutation::Interactive)
 		{
 			PushActionParametersToAudition(ActionHandle);
+			NotifyActionEdited(ActionHandle, true /* bIsInteractive */);
 			return;
 		}
 
@@ -3151,6 +3152,7 @@ namespace UE::Subsonic::Editor
 		Collection->PropagateChangeToLoadedDescendants();
 
 		PushActionParametersToAudition(ActionHandle);
+		NotifyActionEdited(ActionHandle, false /* bIsInteractive */);
 
 		if (Mutation == EActionEventViewMutation::Structural)
 		{
@@ -3215,6 +3217,25 @@ namespace UE::Subsonic::Editor
 
 			default:
 				checkNoEntry();
+		}
+	}
+
+	void FEventCollectionEditor::NotifyActionEdited(const FActionHandle& ActionHandle, bool bIsInteractive)
+	{
+		using namespace UE::Subsonic::Core;
+
+		USubsonicEventCollection* Collection = GetEventCollection();
+		FSubsonicEventActionDefinition* ActionDef = Collection ? Collection->GetMutableDefinition().FindMutableAction(ActionHandle) : nullptr;
+		FSubsonicEventActionBase* Action = ActionDef ? ActionDef->GetMutableActionBase() : nullptr;
+		if (Action && Action->OnPostEditChange(ActionHandle, bIsInteractive))
+		{
+			// The hook ran after this edit's own rebind and propagation, so its changes need another pass.
+			FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
+			Definition.RemoveStaleBindings(Collection->GetHandle(), true /* bPromptRemoval */);
+			Definition.BindAllParameters();
+			Collection->PropagateChangeToLoadedDescendants();
+
+			RequestActionEventViewRefresh();
 		}
 	}
 
@@ -4178,6 +4199,7 @@ namespace UE::Subsonic::Editor
 		};
 
 		PushActionParametersToAudition(ActionHandle);
+		NotifyActionEdited(ActionHandle, (PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) != 0);
 	}
 
 	void FEventCollectionEditor::RefreshAllViews()

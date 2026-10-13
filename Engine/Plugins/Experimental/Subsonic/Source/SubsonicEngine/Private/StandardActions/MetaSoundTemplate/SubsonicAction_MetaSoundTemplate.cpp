@@ -1,0 +1,320 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "StandardActions/MetaSoundTemplate/SubsonicAction_MetaSoundTemplate.h"
+
+#include "AudioDevice.h"
+#include "AudioDeviceManager.h"
+#include "Components/AudioComponent.h"
+#include "IAudioParameterInterfaceRegistry.h"
+#include "MetasoundBuilderSubsystem.h"
+#include "MetasoundDataReference.h"
+#include "MetasoundFrontendDataTypeRegistry.h"
+#include "MetasoundFrontendDocument.h"
+#include "MetasoundSource.h"
+#include "MetasoundTrigger.h"
+#include "StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h"
+#include "StandardEventSubscribers/SubsonicMetaSoundTemplateSubscriber.h"
+#include "StructUtils/PropertyBag.h"
+#include "SubsonicCoreLog.h"
+#include "SubsonicDeviceUtils.h"
+#include "SubsonicHandles.h"
+#include "SubsonicValidation.h"
+
+#if WITH_EDITOR
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
+#endif // WITH_EDITOR
+
+#if WITH_EDITOR
+namespace UE::Subsonic::MetaSoundTemplatePrivate
+{
+	bool SupportsMetaSoundSource(const TInstancedStruct<FMetaSoundFrontendDocumentTemplate>& InTemplate)
+	{
+		if (InTemplate.GetScriptStruct() == FMetaSoundFrontendPresetTemplate::StaticStruct())
+		{
+			return false;
+		}
+
+		const TArray<TSoftClassPtr<UObject>>& MetaSoundClasses = InTemplate.Get().GetEditorOptions().MetaSoundClasses;
+		return MetaSoundClasses.IsEmpty() || MetaSoundClasses.Contains(TSoftClassPtr<UObject>(UMetaSoundSource::StaticClass()));
+	}
+
+	// Mirrors the literal type mapping of FGeneratorSourceContext::GetAvailableParameters.
+	bool FindBagType(Metasound::ELiteralType InLiteralType, EPropertyBagContainerType& OutContainerType, EPropertyBagPropertyType& OutValueType)
+	{
+		using namespace Metasound;
+
+		OutContainerType = EPropertyBagContainerType::None;
+		switch (InLiteralType)
+		{
+			case ELiteralType::Boolean: OutValueType = EPropertyBagPropertyType::Bool; return true;
+			case ELiteralType::Integer: OutValueType = EPropertyBagPropertyType::Int32; return true;
+			case ELiteralType::Float: OutValueType = EPropertyBagPropertyType::Float; return true;
+			case ELiteralType::String: OutValueType = EPropertyBagPropertyType::String; return true;
+			case ELiteralType::UObjectProxy: OutValueType = EPropertyBagPropertyType::Object; return true;
+			default: break;
+		}
+
+		OutContainerType = EPropertyBagContainerType::Array;
+		switch (InLiteralType)
+		{
+			case ELiteralType::BooleanArray: OutValueType = EPropertyBagPropertyType::Bool; return true;
+			case ELiteralType::IntegerArray: OutValueType = EPropertyBagPropertyType::Int32; return true;
+			case ELiteralType::FloatArray: OutValueType = EPropertyBagPropertyType::Float; return true;
+			case ELiteralType::StringArray: OutValueType = EPropertyBagPropertyType::String; return true;
+			case ELiteralType::UObjectProxyArray: OutValueType = EPropertyBagPropertyType::Object; return true;
+			default: return false;
+		}
+	}
+
+	bool MakeAvailableParameter(FName InName, FName InDataType, const FAudioParameter& InDefault, int32 InSortOrder, FAvailableSourceParameter& OutParameter)
+	{
+		using namespace Metasound::Frontend;
+
+		FDataTypeRegistryInfo DataTypeInfo;
+		if (InDataType == Metasound::GetMetasoundDataTypeName<Metasound::FTrigger>() || !IDataTypeRegistry::Get().GetDataTypeInfo(InDataType, DataTypeInfo))
+		{
+			return false;
+		}
+
+		EPropertyBagContainerType ContainerType = EPropertyBagContainerType::None;
+		EPropertyBagPropertyType ValueType = EPropertyBagPropertyType::None;
+		if (!FindBagType(DataTypeInfo.PreferredLiteralType, ContainerType, ValueType))
+		{
+			return false;
+		}
+
+		const UObject* ValueClass = nullptr;
+		FName ObjectDataType;
+		if (ValueType == EPropertyBagPropertyType::Object)
+		{
+			ObjectDataType = ContainerType == EPropertyBagContainerType::Array ? Metasound::CreateElementTypeNameFromArrayTypeName(InDataType) : InDataType;
+			FDataTypeRegistryInfo ObjectDataTypeInfo;
+			const bool bHasClass = IDataTypeRegistry::Get().GetDataTypeInfo(ObjectDataType, ObjectDataTypeInfo) && ObjectDataTypeInfo.ProxyGeneratorClass;
+			ValueClass = bHasClass ? ObjectDataTypeInfo.ProxyGeneratorClass : UObject::StaticClass();
+		}
+
+		FName Namespace;
+		FName LeafName;
+		Audio::FParameterPath::SplitName(InName, Namespace, LeafName);
+
+		OutParameter.Info.ParameterName = InName;
+		OutParameter.Info.ObjectDataType = ObjectDataType;
+		OutParameter.Info.ParameterGroup = Namespace;
+		OutParameter.Info.DisplayName = FText::FromName(LeafName);
+		OutParameter.Info.SortOrderIndex = InSortOrder;
+		OutParameter.InitValue = InDefault;
+		OutParameter.InitValue.ParamName = InName;
+		OutParameter.BagDesc = FPropertyBagPropertyDesc(FInstancedPropertyBag::SanitizePropertyName(InName), ContainerType, ValueType, ValueClass);
+		OutParameter.DataType = InDataType;
+		return true;
+	}
+
+	// Graph inputs the engine sets through the MetaSound's interfaces, e.g. UE.Source.StartTime.
+	TSet<FName> GetInterfaceInputNames(const USoundBase& InSound)
+	{
+		TSet<FName> Names;
+		Audio::IAudioParameterInterfaceRegistry::Get().IterateInterfaces([&InSound, &Names](Audio::FParameterInterfacePtr InInterface)
+		{
+			if (InSound.ImplementsParameterInterface(InInterface))
+			{
+				for (const Audio::FParameterInterface::FInput& Input : InInterface->GetInputs())
+				{
+					Names.Add(Input.InitValue.ParamName);
+				}
+			}
+		});
+		return Names;
+	}
+} // namespace UE::Subsonic::MetaSoundTemplatePrivate
+#endif // WITH_EDITOR
+
+namespace UE::Subsonic
+{
+	void FSubsonicEventAction_MetaSoundTemplatePlay::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
+	{
+		if (USubsonicMetaSoundTemplateSubscriber* Subscriber = FindDeviceSubsystem<USubsonicMetaSoundTemplateSubscriber>(Core::FExecutorScopeKey(InExecutor)))
+		{
+			const FGeneratorSourceParameterStore Parameters = ResolveParameter<FGeneratorSourceParameterStore>(InContext, GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_MetaSoundTemplatePlay, SourceParameters));
+			Subscriber->Play(InExecutor, InHandle, *this, Parameters);
+		}
+	}
+
+#if WITH_EDITOR
+	FText FSubsonicEventAction_MetaSoundTemplatePlay::GetDisplayInfo() const
+	{
+		if (Name.IsNone())
+		{
+			return Super::GetDisplayInfo();
+		}
+
+		if (const UScriptStruct* TemplateStruct = Template.GetScriptStruct())
+		{
+			return FText::Format(NSLOCTEXT("SubsonicEngine", "MetaSoundTemplatePlay_DisplayInfo", "{0} ({1})"), FText::FromName(Name), TemplateStruct->GetDisplayNameText());
+		}
+
+		return FText::FromName(Name);
+	}
+
+	void FSubsonicEventAction_MetaSoundTemplatePlay::IsDataValid(const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
+	{
+		using namespace Subsonic::Core::Validation;
+
+		if (!Template.IsValid())
+		{
+			OutValidationContext.Add(FSubsonicDataValidationContext
+			{
+				.Severity = ESeverity::Warning,
+				.Message = NSLOCTEXT("SubsonicEngine", "MetaSoundTemplatePlay_NoTemplate", "Play MetaSound Template action has no 'Template' assigned; it will not produce audio."),
+				.ProducerId = "ActionConfig"
+			});
+		}
+		else if (!MetaSoundTemplatePrivate::SupportsMetaSoundSource(Template))
+		{
+			OutValidationContext.Add(FSubsonicDataValidationContext
+			{
+				.Severity = ESeverity::Warning,
+				.Message = FText::Format(NSLOCTEXT("SubsonicEngine", "MetaSoundTemplatePlay_UnsupportedTemplate", "Template '{0}' does not build MetaSound Sources; it will not produce audio."), Template.GetScriptStruct()->GetDisplayNameText()),
+				.ProducerId = "ActionConfig"
+			});
+		}
+	}
+
+	bool FSubsonicEventAction_MetaSoundTemplatePlay::OnPostEditChange(const Core::FActionHandle& InHandle, bool bInIsInteractive)
+	{
+		bool bRowsChanged = false;
+		if (!bInIsInteractive && !(SyncedTemplate == Template))
+		{
+			bRowsChanged = UpdateFromTemplate();
+			SyncedTemplate = Template;
+		}
+
+		if (FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
+		{
+			DeviceManager->IterateOverAllDevices([this, &InHandle](Audio::FDeviceId, FAudioDevice* InDevice)
+			{
+				if (USubsonicMetaSoundTemplateSubscriber* Subscriber = InDevice ? InDevice->GetSubsystem<USubsonicMetaSoundTemplateSubscriber>() : nullptr)
+				{
+					Subscriber->UpdatePlayingSounds(InHandle, *this);
+				}
+			});
+		}
+
+		return bRowsChanged;
+	}
+#endif // WITH_EDITOR
+
+	FName FSubsonicEventAction_MetaSoundTemplatePlay::ResolveSoundName(FName InEventName) const
+	{
+		if (!SoundName.IsNone())
+		{
+			return SoundName;
+		}
+
+		return !Name.IsNone() ? Name : InEventName;
+	}
+
+#if WITH_EDITOR
+	bool FSubsonicEventAction_MetaSoundTemplatePlay::UpdateFromTemplate()
+	{
+		using namespace MetaSoundTemplatePrivate;
+
+		const UPropertyBag* PreviousBagStruct = SourceParameters.GetConstParameters().GetPropertyBagStruct();
+		bool bTemplateReplaced = false;
+		TMap<FName, FAvailableSourceParameter> Available;
+
+		if (Template.IsValid())
+		{
+			UMetaSoundSourceBuilder* Builder = SupportsMetaSoundSource(Template) ? CreateTemplateBuilder("SubsonicMetaSoundTemplatePreview", Template) : nullptr;
+			if (!Builder)
+			{
+				return false;
+			}
+
+			EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+			TInstancedStruct<FMetaSoundFrontendDocumentTemplate> ConfiguredTemplate = Builder->GetDocumentTemplate(Result);
+			if (Result == EMetaSoundBuilderResult::Succeeded && ConfiguredTemplate.GetScriptStruct() == Template.GetScriptStruct() && !(ConfiguredTemplate == Template))
+			{
+				Template = MoveTemp(ConfiguredTemplate);
+				bTemplateReplaced = true;
+			}
+
+			UMetaSoundSource& MetaSound = Builder->GetBuilder().CastDocumentObjectChecked<UMetaSoundSource>();
+			MetaSound.InitResources();
+			TArray<FAudioParameter> Defaults;
+			static_cast<const USoundBase&>(MetaSound).GetAllDefaultParameters(Defaults);
+			const TSet<FName> InterfaceInputNames = GetInterfaceInputNames(MetaSound);
+
+			const FMetasoundFrontendDocument& Document = Builder->GetConstBuilder().GetConstDocumentChecked();
+			for (const FMetasoundFrontendClassInput& Input : Document.RootGraph.GetDefaultInterface().Inputs)
+			{
+				if (InterfaceInputNames.Contains(Input.Name))
+				{
+					continue;
+				}
+
+				const FAudioParameter* Default = Defaults.FindByPredicate([&Input](const FAudioParameter& InParameter) { return InParameter.ParamName == Input.Name; });
+				FAvailableSourceParameter Parameter;
+				if (MakeAvailableParameter(Input.Name, Input.TypeName, Default ? *Default : FAudioParameter(), Available.Num(), Parameter))
+				{
+					Available.Add(Parameter.BagDesc.Name, MoveTemp(Parameter));
+				}
+			}
+		}
+
+		SourceParameters.RemoveStaleParameters(Available);
+		for (const TPair<FName, FAvailableSourceParameter>& Pair : Available)
+		{
+			if (!SourceParameters.HasParameter(Pair.Key))
+			{
+				SourceParameters.AddParameter(Pair.Value.Info.ParameterName, Pair.Value.Info, Pair.Value.BagDesc, Pair.Value.InitValue);
+			}
+		}
+
+		return bTemplateReplaced || SourceParameters.GetConstParameters().GetPropertyBagStruct() != PreviousBagStruct;
+	}
+#endif // WITH_EDITOR
+
+	void FSubsonicEventAction_MetaSoundTemplateStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
+	{
+		if (UAudioComponent* AudioComponent = AudioComponentPrivate::FindScopedComponent(Core::FExecutorScopeKey(InExecutor), Scope, Name))
+		{
+			AudioComponent->Stop();
+		}
+	}
+
+#if WITH_EDITOR
+	FText FSubsonicEventAction_MetaSoundTemplateStop::GetDisplayInfo() const
+	{
+		if (!Name.IsNone())
+		{
+			return FText::FromName(Name);
+		}
+
+		return Super::GetDisplayInfo();
+	}
+#endif // WITH_EDITOR
+
+	namespace MetaSoundTemplatePrivate
+	{
+		UMetaSoundSourceBuilder* CreateTemplateBuilder(FName InSoundName, const TInstancedStruct<FMetaSoundFrontendDocumentTemplate>& InTemplate)
+		{
+			FMetaSoundBuilderNodeOutputHandle OnPlayOutput;
+			FMetaSoundBuilderNodeInputHandle OnFinishedInput;
+			TArray<FMetaSoundBuilderNodeInputHandle> AudioOutInputs;
+			EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+			UMetaSoundSourceBuilder* Builder = UMetaSoundBuilderSubsystem::GetChecked().CreateSourceBuilder(InSoundName, OnPlayOutput, OnFinishedInput, AudioOutInputs, Result);
+			if (Result != EMetaSoundBuilderResult::Succeeded || !Builder)
+			{
+				UE_LOGF(LogSubsonic, Error, "Failed to create a MetaSound builder for MetaSound Template '%ls'.", *InSoundName.ToString());
+				return nullptr;
+			}
+
+			// Gives the transient MetaSound a readable name in Audio Insights.
+			UMetaSoundSource& MetaSound = Builder->GetBuilder().CastDocumentObjectChecked<UMetaSoundSource>();
+			MetaSound.Rename(*MakeUniqueObjectName(MetaSound.GetOuter(), MetaSound.GetClass(), InSoundName).ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+
+			Builder->SetTemplate(InTemplate);
+			return Builder;
+		}
+	} // namespace MetaSoundTemplatePrivate
+} // namespace UE::Subsonic

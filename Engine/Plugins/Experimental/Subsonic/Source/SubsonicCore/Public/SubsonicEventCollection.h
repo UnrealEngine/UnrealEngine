@@ -128,6 +128,14 @@ namespace UE::Subsonic::Core
 		// state derived from referenced assets (e.g. parameter interface metadata sourced from a
 		// USoundWave field). Base implementation is a no-op.
 		virtual void OnPostLoad() { }
+
+		// Per-action edit hook, invoked by the collection editor after each edit to this action made in the Inspector
+		// or on the event card, inside that edit's transaction. Undo / redo does not call it. bInIsInteractive is true
+		// for each step of a gesture such as a slider drag; a non-interactive call follows when it commits. InHandle
+		// addresses this action, e.g. to find what it is playing. Return true after changing what the action's rows are
+		// built from (e.g. adding or removing parameter entries); the editor then rebinds parameters, propagates to loaded
+		// descendants and rebuilds the rows. Base implementation does nothing.
+		virtual bool OnPostEditChange(const FActionHandle& InHandle, bool bInIsInteractive) { return false; }
 #endif // WITH_EDITOR
 
 	public:

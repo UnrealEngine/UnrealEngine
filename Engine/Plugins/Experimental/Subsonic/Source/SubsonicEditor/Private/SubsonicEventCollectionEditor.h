@@ -293,6 +293,9 @@ namespace UE::Subsonic
 			// Sends a local Play action's source parameters to the running audition.
 			void PushActionParametersToAudition(const Core::FActionHandle& ActionHandle);
 
+			// Runs the edited local action's OnPostEditChange, rebuilding its rows when the action asks.
+			void NotifyActionEdited(const Core::FActionHandle& ActionHandle, bool bIsInteractive);
+
 			// Selects the row without foregrounding the Details tab, so the Inspector follows the card.
 			// Skips an already-selected row: reselecting would re-run the Inspector's synchronous refresh.
 			void SelectActionRowInList(TWeakPtr<FHandleVariant> WeakHandle);
