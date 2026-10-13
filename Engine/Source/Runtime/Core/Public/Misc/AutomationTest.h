@@ -2589,6 +2589,7 @@ public:
 	 * @see TestNull
 	 */
 	template<typename ValueType>
+	UE_RETURN_TRUE_IMPLIES_NON_NULL(Pointer)
 	inline bool TestNotNull(const TCHAR* What, const ValueType* Pointer)
 	{
 		if (Pointer == nullptr)
@@ -2599,7 +2600,9 @@ public:
 		return true;
 	}
 
-	template<typename ValueType> bool TestNotNull(const FString& What, const ValueType* Pointer)
+	template<typename ValueType>
+	UE_RETURN_TRUE_IMPLIES_NON_NULL(Pointer)
+	bool TestNotNull(const FString& What, const ValueType* Pointer)
 	{
 		return TestNotNull(*What, Pointer);
 	}
