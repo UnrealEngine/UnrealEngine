@@ -236,7 +236,7 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 	{
 		// one counter per layer in the stats buffer
 		FRDGBufferDesc InstanceStatsBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FInstanceBufferStats), NumLayers * MaxNumViews);
-		InstanceStatsBufferDesc.Usage |= BUF_SourceCopy;
+		InstanceStatsBufferDesc.Usage |= EBufferUsageFlags::SourceCopy | EBufferUsageFlags::DrawIndirect;
 
 		InstanceStatsBuffer = GraphBuilder.CreateBuffer(InstanceStatsBufferDesc, TEXT("FRayTracingScene::InstanceStatsBuffer"));
 		InstanceStatsBufferUAV = GraphBuilder.CreateUAV(InstanceStatsBuffer);
@@ -254,13 +254,7 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 		{
 			FLayerView& LayerView = Layer.Views[ViewIndex];
 
-			uint32 NumTLASInstances = LayerView.InstanceBufferBuilder.GetMaxNumInstances();
-
-			if (bCompactInstanceBuffer && !GRHIGlobals.RayTracing.SupportsBuildTopLevelAccelerationStructureIndirect)
-			{
-				NumTLASInstances = FMath::Max<uint32>(CVarRayTracingSceneCompactInstancesMin.GetValueOnRenderThread(), LayerView.NumActiveInstances + CVarRayTracingSceneCompactInstancesMargin.GetValueOnRenderThread());
-				NumTLASInstances = FMath::Min<uint32>(NumTLASInstances, LayerView.InstanceBufferBuilder.GetMaxNumInstances());
-			}
+			const uint32 NumTLASInstances = LayerView.InstanceBufferBuilder.GetMaxNumInstances();
 
 			LayerView.MaxNumInstances = NumTLASInstances;
 
@@ -313,9 +307,10 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 
 				LayerView.InstanceBuffer = GraphBuilder.CreateBuffer(InstanceBufferDesc, TEXT("FRayTracingScene::InstanceBuffer"));
 
-				if (bCompactInstanceBuffer)
+				if (bCompactInstanceBuffer && !GRHIGlobals.RayTracing.SupportsBuildTopLevelAccelerationStructureIndirect)
 				{
-					// need to clear since FRayTracingBuildInstanceBufferCS will only write active instances
+					// when RHI doesn't support indirect builds we need to clear the instance buffer
+					// since FRayTracingBuildInstanceBufferCS will only write active instances
 					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(LayerView.InstanceBuffer), 0, ComputePassFlags);
 				}
 			}
@@ -439,6 +434,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingSceneBuildPassParams, )
 	RDG_BUFFER_ACCESS_ARRAY(TLASBuildBuffers)
 	RDG_BUFFER_ACCESS_ARRAY(NaniteDependencies)
 	RDG_BUFFER_ACCESS(DynamicGeometryScratchBuffer, ERHIAccess::UAVCompute)
+	RDG_BUFFER_ACCESS(InstanceCountBuffer, ERHIAccess::IndirectArgs)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingSceneSerializePassParams, )
@@ -448,9 +444,14 @@ END_SHADER_PARAMETER_STRUCT()
 void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, FRDGBufferRef DynamicGeometryScratchBuffer)
 {
 	const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
+	const bool bCompactInstanceBuffer = IsRayTracingSceneCompactInstancesEnabled();
 
 	FRayTracingSceneBuildPassParams* PassParams = GraphBuilder.AllocParameters<FRayTracingSceneBuildPassParams>();
 	PassParams->DynamicGeometryScratchBuffer = DynamicGeometryScratchBuffer; // TODO: Is this necessary?
+	if (bCompactInstanceBuffer && GRHIGlobals.RayTracing.SupportsBuildTopLevelAccelerationStructureIndirect)
+	{
+		PassParams->InstanceCountBuffer = InstanceStatsBuffer;
+	}
 
 	for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
 	{
@@ -477,10 +478,11 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 	Nanite::GRayTracingManager.GetTLASBuildDependencies(GraphBuilder, PassParams->NaniteDependencies);
 
 	GraphBuilder.AddPass(RDG_EVENT_NAME("RayTracingBuildScene"), PassParams, ComputePassFlags,
-		[PassParams, this](FRHICommandList& RHICmdList)
+		[PassParams, this, bCompactInstanceBuffer](FRHICommandList& RHICmdList)
 		{
 			const bool bUseBatchedBuild = CVarRayTracingSceneBatchedBuild.GetValueOnRenderThread();
-			const bool bCompactInstanceBuffer = IsRayTracingSceneCompactInstancesEnabled();
+			const uint32 CompactInstancesMin = FMath::Max(0, CVarRayTracingSceneCompactInstancesMin.GetValueOnRenderThread());
+			const uint32 CompactInstancesMargin = FMath::Max(0, CVarRayTracingSceneCompactInstancesMargin.GetValueOnRenderThread());
 			const uint32 MaxNumViews = ActiveViews.GetMaxIndex();
 
 			TArray<FRHIBuffer*> ReferencedBuffers;
@@ -508,6 +510,7 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 					BuildParams.ScratchBufferOffset = 0;
 					BuildParams.InstanceBuffer = LayerView.InstanceBuffer->GetRHI();
 					BuildParams.InstanceBufferOffset = 0;
+					BuildParams.NumInstances = LayerView.MaxNumInstances;
 					
 					if(GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
 					{
@@ -516,13 +519,23 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 						BuildParams.HitGroupContributionsBufferOffset = 0;
 					}
 
-					if (bCompactInstanceBuffer && GRHIGlobals.RayTracing.SupportsBuildTopLevelAccelerationStructureIndirect)
+					if (bCompactInstanceBuffer)
 					{
-						BuildParams.InstanceCountBuffer = InstanceStatsBuffer ? InstanceStatsBuffer->GetRHI() : nullptr;
-						BuildParams.InstanceCountBufferOffset = (LayerIndex * MaxNumViews + ViewIndex) * sizeof(FInstanceBufferStats);
+						if (GRHIGlobals.RayTracing.SupportsBuildTopLevelAccelerationStructureIndirect)
+						{
+							check(InstanceStatsBuffer);
+							BuildParams.InstanceCountBuffer = InstanceStatsBuffer->GetRHI();
+							BuildParams.InstanceCountBufferOffset = (LayerIndex * MaxNumViews + ViewIndex) * sizeof(FInstanceBufferStats);
+						}
+						else
+						{
+							// Without indirect build support the instance count must come from the CPU, and the only number available is a readback that is several frames old.
+							// Pad it and clamp to the allocated size - instances beyond this count are dropped from the TLAS for a frame, which is why the instance buffer is still cleared above.
+							BuildParams.NumInstances = FMath::Max<uint32>(CompactInstancesMin, LayerView.NumActiveInstances + CompactInstancesMargin);
+							BuildParams.NumInstances = FMath::Min(BuildParams.NumInstances, LayerView.MaxNumInstances);
+						}
 					}
 					
-					BuildParams.NumInstances = LayerView.MaxNumInstances;
 					BuildParams.ReferencedGeometries = LayerView.InstanceBufferBuilder.GetReferencedGeometries();
 					BuildParams.ReferencedBuffers = ReferencedBuffers;
 
