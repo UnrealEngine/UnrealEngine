@@ -77,7 +77,7 @@ struct FStateTreeEditorColor
 	}
 
 	/** ID unique per State Tree Color Entry. Marked as struct export transient so that copy-pasting this entry does not result in the same repeating ID */
-	UPROPERTY(meta=(StructExportTransient))
+	UPROPERTY(VisibleAnywhere, Category = "Theme", meta=(StructExportTransient))
 	FStateTreeEditorColorRef ColorRef;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Theme")
