@@ -2,9 +2,9 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "Misc/Change.h"
 #include "Engine/Engine.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Misc/ITransaction.h"
 
 #if WITH_EDITOR	
@@ -95,8 +95,8 @@ struct FChangeTransactor
 	template<typename T, typename... TArgs>
 	void AddTransactionChange(TArgs&&... Args)
 	{
-		static_assert(TPointerIsConvertibleFromTo</*typename*/ T, FChange>::Value, "Invalid type T, not derived from FChange");
-		const bool bSwapBasedChange = TPointerIsConvertibleFromTo</*typename*/ T, FSwapChange>::Value;
+		static_assert(UE::CPointerConvertibleTo</*typename*/ T, FChange>, "Invalid type T, not derived from FChange");
+		const bool bSwapBasedChange = UE::CPointerConvertibleTo</*typename*/ T, FSwapChange>;
 
 		CheckTransactionObject();
 
@@ -166,3 +166,7 @@ struct FScopedCompoundTransaction
 
 }
 #endif // WITH_EDITOR
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
+#endif

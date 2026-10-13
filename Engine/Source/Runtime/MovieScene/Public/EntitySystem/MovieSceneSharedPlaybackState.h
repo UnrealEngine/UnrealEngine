@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Compilation/MovieSceneCompiledDataID.h"
+#include "Concepts/PointerConvertibleTo.h"
 #include "CoreTypes.h"
 #include "EntitySystem/MovieSceneSequenceInstanceHandle.h"
 #include "Evaluation/MovieSceneEvaluationOperand.h"
@@ -312,7 +313,7 @@ private:
 	template<typename T>
 	void MaybeInitialize(T& Cap)
 	{
-		if constexpr (TPointerIsConvertibleFromTo<T, IPlaybackCapability>::Value)
+		if constexpr (UE::CPointerConvertibleTo<T, IPlaybackCapability>)
 		{
 			IPlaybackCapability* InterfacePtr = static_cast<IPlaybackCapability*>(&Cap);
 			InterfacePtr->Initialize(SharedThis(this));

@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "CoreTypes.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Containers/UnrealString.h"
@@ -232,7 +232,7 @@ public:
 	template<class R, class T, typename... P>
 	void RegisterClass(ETypeContainerScope Scope = ETypeContainerScope::Process)
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, R>::Value, "T must implement R");
+		static_assert(UE::CPointerConvertibleTo<T, R>, "T must implement R");
 
 		TSharedPtr<IInstanceProvider> Provider;
 		
@@ -376,7 +376,7 @@ public:
 	template<class R, class T>
 	void RegisterInstance(const TSharedRef<T, Mode>& Instance)
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, R>::Value, "T must implement R");
+		static_assert(UE::CPointerConvertibleTo<T, R>, "T must implement R");
 
 		AddProvider(TNameOf<R>::GetName(), MakeShareable(new TSharedInstanceProvider<R>(Instance)));
 	}
@@ -424,3 +424,7 @@ private:
 
 /** For backwards compatibility. */
 class FTypeContainer : public TTypeContainer<ESPMode::ThreadSafe> { };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
+#endif

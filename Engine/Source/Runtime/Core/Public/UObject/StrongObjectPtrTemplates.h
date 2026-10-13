@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "Templates/EnableIf.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/StrongObjectPtrTemplatesFwd.h"
 
@@ -85,19 +85,19 @@ public:
 
 	[[nodiscard]] UE_FORCEINLINE_HINT TStrongObjectPtr(TYPE_OF_NULLPTR = nullptr)
 	{
-		static_assert(TPointerIsConvertibleFromTo<ObjectType, const volatile UObject>::Value, "TStrongObjectPtr can only be constructed with UObject types");
+		static_assert(UE::CPointerConvertibleTo<ObjectType, const volatile UObject>, "TStrongObjectPtr can only be constructed with UObject types");
 	}
 
 #if UE_WITH_STRONGOBJECTPTR_TRACKING
 	[[nodiscard]] inline explicit TStrongObjectPtr(ObjectType* InObject, UE::FSourceLocation Location = UE::FSourceLocation::Current())
 	{
-		static_assert(TPointerIsConvertibleFromTo<ObjectType, const volatile UObject>::Value, "TStrongObjectPtr can only be constructed with UObject types");
+		static_assert(UE::CPointerConvertibleTo<ObjectType, const volatile UObject>, "TStrongObjectPtr can only be constructed with UObject types");
 		Reset(InObject, Location);
 	}
 #else
 	[[nodiscard]] inline explicit TStrongObjectPtr(ObjectType* InObject)
 	{
-		static_assert(TPointerIsConvertibleFromTo<ObjectType, const volatile UObject>::Value, "TStrongObjectPtr can only be constructed with UObject types");
+		static_assert(UE::CPointerConvertibleTo<ObjectType, const volatile UObject>, "TStrongObjectPtr can only be constructed with UObject types");
 		Reset(InObject);
 	}
 #endif
@@ -326,3 +326,7 @@ private:
 	}
 #endif
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
+#endif

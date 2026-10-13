@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "CoreMinimal.h"
 #include "RenderGraphFwd.h"
 #include "Engine/EngineTypes.h"
@@ -129,8 +130,8 @@ public:
 	ENGINE_API void SetUserData(TUniquePtr<ICustomRenderPassUserData>&& InUserData);
 	ENGINE_API ICustomRenderPassUserData* GetUserData(const FName& InTypeName) const;
 
-	template <typename UserDataType>
-	typename TEnableIf<TPointerIsConvertibleFromTo<UserDataType, ICustomRenderPassUserData>::Value, UserDataType>::Type* GetUserDataTyped() const
+	template <UE::CPointerConvertibleTo<ICustomRenderPassUserData> UserDataType>
+	UserDataType* GetUserDataTyped() const
 	{
 		if (ICustomRenderPassUserData* UserData = GetUserData(UserDataType::GetTypeNameStatic()))
 		{

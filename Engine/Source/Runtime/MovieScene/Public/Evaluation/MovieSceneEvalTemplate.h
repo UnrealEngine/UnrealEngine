@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "CoreMinimal.h"
 #include "CoreTypes.h"
 #include "Evaluation/MovieSceneCompletionMode.h"
@@ -16,8 +17,6 @@
 #include "Misc/InlineValue.h"
 #include "MovieSceneSection.h"
 #include "Templates/Decay.h"
-#include "Templates/EnableIf.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/Class.h"
@@ -218,10 +217,8 @@ struct FMovieSceneEvalTemplatePtr
 	FMovieSceneEvalTemplatePtr(){}
 
 	/** Construction from any FMovieSceneEvalTemplate derivative */
-	template<
-		typename T,
-		typename = typename TEnableIf<TPointerIsConvertibleFromTo<typename TDecay<T>::Type, FMovieSceneEvalTemplate>::Value>::Type
-	>
+	template<typename T>
+		requires (UE::CPointerConvertibleTo<typename TDecay<T>::Type, FMovieSceneEvalTemplate>)
 	FMovieSceneEvalTemplatePtr(T&& In)
 		: TInlineValue(Forward<T>(In))
 	{
@@ -267,3 +264,8 @@ template<> struct TStructOpsTypeTraits<FMovieSceneEvalTemplatePtr> : public TStr
 {
 	enum { WithSerializer = true, WithCopy = true };
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/EnableIf.h"
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
+#endif

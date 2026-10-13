@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Concepts/PointerConvertibleTo.h"
 #include "RootMotionModifier.h"
 #include "MotionWarpingComponent.generated.h"
 
@@ -126,7 +127,7 @@ public:
 	template <class T>
 	T* CreateOwnerAdapter()
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, const UMotionWarpingBaseAdapter>::Value, "'T' template parameter to CreateOwnerAdapter must be derived from UMotionWarpingBaseAdapter");
+		static_assert(UE::CPointerConvertibleTo<T, const UMotionWarpingBaseAdapter>, "'T' template parameter to CreateOwnerAdapter must be derived from UMotionWarpingBaseAdapter");
 		return CastChecked<T>(CreateOwnerAdapter(T::StaticClass()));
 	}
 

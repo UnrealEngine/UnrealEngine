@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "CoreTypes.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/UEOps.h"
@@ -115,7 +116,7 @@ private:
 template <typename ObjectType>
 class TDisplayStringPtrBase
 {
-	static_assert(TPointerIsConvertibleFromTo<ObjectType, const FString>::Value, "TDisplayStringPtrBase can only be constructed with FString types");
+	static_assert(UE::CPointerConvertibleTo<ObjectType, const FString>, "TDisplayStringPtrBase can only be constructed with FString types");
 
 public:
 	TDisplayStringPtrBase() = default;

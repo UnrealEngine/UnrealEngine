@@ -10,8 +10,8 @@
 
 #include "BaseSignal.h"
 
+#include "Concepts/UObject.h"
 #include "Templates/Identity.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Misc/Attribute.h"
 #include "UObject/Interface.h"
 #include "UObject/ObjectPtr.h"
@@ -25,16 +25,13 @@ namespace UE::Signals
 
 namespace Private
 {
-	template<typename ObjectType>
-	inline constexpr bool TIsUObject_V = TPointerIsConvertibleFromTo<ObjectType, const UObject>::Value;
-
 	/**
 	 * An IInterface's generated body declares its UInterface as UClassType.
 	 * @remark This deliberately avoids TIsIInterface, which evaluates UClassType::StaticClassFlags inside a SFINAE array bound.
 	 * The compiler handles that, but IDE analyzers (e.g. Rider) evaluate it as false and report errors on IInterface signals.
 	 */
 	template<typename ObjectType>
-	concept CIInterface = !TIsUObject_V<ObjectType>
+	concept CIInterface = !UE::CUObject<ObjectType>
 		&& requires { typename ObjectType::UClassType; }
 		&& std::is_base_of_v<UInterface, typename ObjectType::UClassType>;
 
@@ -42,7 +39,7 @@ namespace Private
 	inline constexpr bool TIsIInterface_V = CIInterface<ObjectType>;
 
 	/**
-	 * TPointerIsConvertibleFromTo hard-errors on incomplete types, so completeness must be checked before TIsUObject_V.
+	 * UE::CUObject hard-errors on incomplete types, so completeness must be checked before using it.
 	 * @remark A forward-declared type can't be identified as a UObject. This must only gate diagnostics or force an explicit error,
 	 * never select different storage, or the same signal type would differ between translation units.
 	 */
@@ -59,7 +56,7 @@ namespace Private
 	{
 		if constexpr (CComplete<ObjectType>)
 		{
-			return TIsUObject_V<ObjectType> || TIsIInterface_V<ObjectType>;
+			return UE::CUObject<ObjectType> || TIsIInterface_V<ObjectType>;
 		}
 		else
 		{
@@ -90,7 +87,7 @@ struct TSignalTraits
 };
 
 /** UObjects are held weakly. TSignal<UFoo> is set with and returns UFoo*, and returns nullptr once the object is invalid. */
-template<typename ObjectType> requires Private::TIsUObject_V<ObjectType>
+template<UE::CUObject ObjectType>
 struct TSignalTraits<ObjectType>
 {
 	using FValue = ObjectType*;
@@ -282,3 +279,7 @@ private:
 };
 
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
+#endif

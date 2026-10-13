@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Components/Widget.h"
+#include "Concepts/PointerConvertibleTo.h"
 #include "MVVMViewModelBase.h"
 #include "Types/UIFParentWidget.h"
 #include "Types/UIFWidgetId.h"
@@ -76,7 +77,7 @@ public:
 	template <class T = APlayerController>
 	T* GetPlayerController() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APlayerController>::Value, "'T' template parameter to GetPlayerController must be derived from APlayerController");
+		static_assert(UE::CPointerConvertibleTo<T, APlayerController>, "'T' template parameter to GetPlayerController must be derived from APlayerController");
 		UObject* TestOuter = GetOuter();
 		while (TestOuter != nullptr)
 		{

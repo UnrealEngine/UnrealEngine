@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "Containers/Array.h"
 #include "Containers/Queue.h"
 #include "Misc/ScopeLock.h"
@@ -68,7 +69,7 @@ public:
 template<typename ObjectType, typename ObjectAllocator=TMediaPoolDefaultObjectAllocator<ObjectType>>
 class TMediaObjectPool
 {
-	static_assert(TPointerIsConvertibleFromTo<ObjectType, IMediaPoolable>::Value, "Poolable objects must implement the IMediaPoolable interface.");
+	static_assert(UE::CPointerConvertibleTo<ObjectType, IMediaPoolable>, "Poolable objects must implement the IMediaPoolable interface.");
 
 	/** Object pool storage. */
 	class TStorage

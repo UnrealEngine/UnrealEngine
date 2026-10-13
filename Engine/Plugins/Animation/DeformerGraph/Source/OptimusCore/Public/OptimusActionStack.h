@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "Containers/Array.h"
 
 #include "OptimusActionStack.generated.h"
@@ -26,9 +27,8 @@ public:
 	/// no longer valid.
 	UE_API bool RunAction(FOptimusAction* InAction);
 
-	template<typename T, typename... ArgsType>
-	typename TEnableIf<TPointerIsConvertibleFromTo<T, FOptimusAction>::Value, bool>::Type 
-	RunAction(ArgsType&& ...Args)
+	template<UE::CPointerConvertibleTo<FOptimusAction> T, typename... ArgsType>
+	bool RunAction(ArgsType&& ...Args)
 	{
 		return RunAction(MakeShared<T>(Forward<ArgsType>(Args)...));
 	}

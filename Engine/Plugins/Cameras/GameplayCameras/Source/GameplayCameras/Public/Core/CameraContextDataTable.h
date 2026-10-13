@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "Core/CameraContextDataTableFwd.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
@@ -9,7 +10,6 @@
 #include "GameplayCameras.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/StructView.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include <type_traits>
 
 #define UE_API GAMEPLAYCAMERAS_API
@@ -531,11 +531,11 @@ ECameraContextDataType TCameraContextDataTraits<DataType>::GetDataType()
 	{
 		return ECameraContextDataType::Enum;
 	}
-	else if constexpr(TPointerIsConvertibleFromTo<DataType, UClass>::Value)
+	else if constexpr(UE::CPointerConvertibleTo<DataType, UClass>)
 	{
 		return ECameraContextDataType::Class;
 	}
-	else if constexpr(TPointerIsConvertibleFromTo<DataType, UObject>::Value)
+	else if constexpr(UE::CPointerConvertibleTo<DataType, UObject>)
 	{
 		return ECameraContextDataType::Object;
 	}
@@ -574,3 +574,7 @@ const UObject* TCameraContextDataTraits<DataType>::GetDataTypeObject()
 }  // namespace UE::Cameras
 
 #undef UE_API 
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
+#endif

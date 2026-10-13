@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "CoreMinimal.h"
 #include "UObject/UObjectBase.h"
 #include "UObject/GCObject.h"
@@ -14,7 +15,7 @@ struct FSparseItemInfo;
  * Lists/Trees only work with shared pointer types, and UObjbectBase*.
  * Type traits to ensure that the user does not accidentally make a List/Tree of value types.
  */
-template <typename T, typename Enable = void>
+template <typename T>
 struct TIsValidListItem
 {
 	enum
@@ -62,8 +63,8 @@ struct TIsValidListItem<TWeakPtr<T, Mode>>
 		Value = true
 	};
 };
-template <typename T>
-struct TIsValidListItem<T*, typename TEnableIf<TPointerIsConvertibleFromTo<T, UObjectBase>::Value>::Type>
+template <UE::CPointerConvertibleTo<UObjectBase> T>
+struct TIsValidListItem<T*>
 {
 	enum
 	{
@@ -71,8 +72,8 @@ struct TIsValidListItem<T*, typename TEnableIf<TPointerIsConvertibleFromTo<T, UO
 	};
 };
 
-template <typename T>
-struct TIsValidListItem<const T*, typename TEnableIf<TPointerIsConvertibleFromTo<T, UObjectBase>::Value>::Type>
+template <UE::CPointerConvertibleTo<UObjectBase> T>
+struct TIsValidListItem<const T*>
 {
 	enum
 	{
@@ -117,7 +118,7 @@ struct TIsValidListItem<FName>
  * ListTypeTraits provide the specialized functionality such as pointer testing, resetting,
  * and optional serialization for UObject garbage collection.
  */
-template <typename T, typename Enable=void> struct TListTypeTraits
+template <typename T> struct TListTypeTraits
 {
 	static_assert(TIsValidListItem<T>::Value, "Item type T must be a UObjectBase pointer, TFieldPath, TSharedRef, TSharedPtr or FName.");
 };
@@ -516,8 +517,8 @@ public:
  * In addition to testing and setting the pointers to nullptr, Lists of UObjects
  * will serialize the objects they are holding onto.
  */
-template <typename T>
-struct TListTypeTraits<T*, typename TEnableIf<TPointerIsConvertibleFromTo<T, UObjectBase>::Value>::Type>
+template <UE::CPointerConvertibleTo<UObjectBase> T>
+struct TListTypeTraits<T*>
 {
 public:
 	typedef T* NullableType;
@@ -562,8 +563,8 @@ public:
 	typedef FGCObject SerializerType;
 };
 
-template <typename T>
-struct TListTypeTraits<const T*, typename TEnableIf<TPointerIsConvertibleFromTo<T, UObjectBase>::Value>::Type>
+template <UE::CPointerConvertibleTo<UObjectBase> T>
+struct TListTypeTraits<const T*>
 {
 public:
 	typedef const T* NullableType;

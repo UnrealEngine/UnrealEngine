@@ -7,6 +7,7 @@
 #pragma once
 
 #include "AutoRTFM/Defines.h"
+#include "Concepts/PointerConvertibleTo.h"
 #include "Concepts/SameAs.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -34,7 +35,6 @@
 #include "Stats/Stats.h"
 #include "Templates/Function.h"
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/IsTObjectPtr.h"
@@ -2835,7 +2835,7 @@ public:
 	void AddReferencedObject(TObjectPtr<const UObjectType>& Object, const UObject* ReferencingObject = nullptr, const FProperty* ReferencingProperty = nullptr)
 	{
 		static_assert(sizeof(UObjectType) > 0, "AddReferencedObject: Element must be a pointer to a fully-defined type");
-		static_assert(TPointerIsConvertibleFromTo<UObjectType, const UObjectBase>::Value, "AddReferencedObject: Element must be a pointer to a type derived from UObject");
+		static_assert(UE::CPointerConvertibleTo<UObjectType, const UObjectBase>, "AddReferencedObject: Element must be a pointer to a type derived from UObject");
 		if (IsObjectHandleResolved_ForGC(Object.GetHandle()))
 		{
 			HandleObjectReference(*reinterpret_cast<UObject**>(&Object), ReferencingObject, ReferencingProperty);
@@ -2874,7 +2874,7 @@ public:
 	void AddReferencedObjects(TArray<TObjectPtr<UObjectType>>& ObjectArray, const UObject* ReferencingObject = nullptr, const FProperty* ReferencingProperty = nullptr)
 	{
 		static_assert(sizeof(UObjectType) > 0, "AddReferencedObjects: Elements must be pointers to a fully-defined type");
-		static_assert(TPointerIsConvertibleFromTo<UObjectType, const UObjectBase>::Value, "AddReferencedObjects: Elements must be pointers to a type derived from UObject");
+		static_assert(UE::CPointerConvertibleTo<UObjectType, const UObjectBase>, "AddReferencedObjects: Elements must be pointers to a type derived from UObject");
 		// Cannot use a reinterpret_cast due to MSVC (and not Clang) emitting a warning:
 		// C4946: reinterpret_cast used between related classes: ...
 		HandleObjectReferences((FObjectPtr*)(ObjectArray.GetData()), ObjectArray.Num(), ReferencingObject, ReferencingProperty);
@@ -2891,7 +2891,7 @@ public:
 	void AddReferencedObjects(TArray<TObjectPtr<const UObjectType>>& ObjectArray, const UObject* ReferencingObject = nullptr, const FProperty* ReferencingProperty = nullptr)
 	{
 		static_assert(sizeof(UObjectType) > 0, "AddReferencedObjects: Elements must be pointers to a fully-defined type");
-		static_assert(TPointerIsConvertibleFromTo<UObjectType, const UObjectBase>::Value, "AddReferencedObjects: Elements must be pointers to a type derived from UObject");
+		static_assert(UE::CPointerConvertibleTo<UObjectType, const UObjectBase>, "AddReferencedObjects: Elements must be pointers to a type derived from UObject");
 		// Cannot use a reinterpret_cast due to MSVC (and not Clang) emitting a warning:
 		// C4946: reinterpret_cast used between related classes: ...
 		HandleObjectReferences((FObjectPtr*)(ObjectArray.GetData()), ObjectArray.Num(), ReferencingObject, ReferencingProperty);
@@ -2908,7 +2908,7 @@ public:
 	void AddReferencedObjects(TSet<TObjectPtr<UObjectType>>& ObjectSet, const UObject* ReferencingObject = nullptr, const FProperty* ReferencingProperty = nullptr)
 	{
 		static_assert(sizeof(UObjectType) > 0, "AddReferencedObjects: Elements must be pointers to a fully-defined type");
-		static_assert(TPointerIsConvertibleFromTo<UObjectType, const UObjectBase>::Value, "AddReferencedObjects: Elements must be pointers to a type derived from UObject");
+		static_assert(UE::CPointerConvertibleTo<UObjectType, const UObjectBase>, "AddReferencedObjects: Elements must be pointers to a type derived from UObject");
 		for (auto& Object : ObjectSet)
 		{
 			if (IsObjectHandleResolved_ForGC(Object.GetHandle()))
@@ -2929,7 +2929,7 @@ public:
 	void AddReferencedObjects(TMapBase<TObjectPtr<KeyType>, ValueType, Allocator, KeyFuncs>& Map, const UObject* ReferencingObject = nullptr, const FProperty* ReferencingProperty = nullptr)
 	{
 		static_assert(sizeof(KeyType) > 0, "AddReferencedObjects: Keys must be pointers to a fully-defined type");
-		static_assert(TPointerIsConvertibleFromTo<KeyType, const UObjectBase>::Value, "AddReferencedObjects: Keys must be pointers to a type derived from UObject");
+		static_assert(UE::CPointerConvertibleTo<KeyType, const UObjectBase>, "AddReferencedObjects: Keys must be pointers to a type derived from UObject");
 		static_assert(!UE_REFERENCE_COLLECTOR_REQUIRE_OBJECTPTR ||
 									!(std::is_pointer_v<ValueType> && std::is_convertible_v<ValueType, const UObjectBase*>));
 		for (auto& It : Map)
@@ -2944,7 +2944,7 @@ public:
 	void AddReferencedObjects(TMapBase<KeyType, TObjectPtr<ValueType>, Allocator, KeyFuncs>& Map, const UObject* ReferencingObject = nullptr, const FProperty* ReferencingProperty = nullptr)
 	{
 		static_assert(sizeof(ValueType) > 0, "AddReferencedObjects: Values must be pointers to a fully-defined type");
-		static_assert(TPointerIsConvertibleFromTo<ValueType, const UObjectBase>::Value, "AddReferencedObjects: Values must be pointers to a type derived from UObject");
+		static_assert(UE::CPointerConvertibleTo<ValueType, const UObjectBase>, "AddReferencedObjects: Values must be pointers to a type derived from UObject");
 		static_assert(!UE_REFERENCE_COLLECTOR_REQUIRE_OBJECTPTR ||
 									!(std::is_pointer_v<KeyType> && std::is_convertible_v<KeyType, const UObjectBase*>));
 		for (auto& It : Map)
@@ -2960,8 +2960,8 @@ public:
 	{
 		static_assert(sizeof(KeyType) > 0, "AddReferencedObjects: Keys must be pointers to a fully-defined type");
 		static_assert(sizeof(ValueType) > 0, "AddReferencedObjects: Values must be pointers to a fully-defined type");
-		static_assert(TPointerIsConvertibleFromTo<KeyType, const UObjectBase>::Value, "AddReferencedObjects: Keys must be pointers to a type derived from UObject");
-		static_assert(TPointerIsConvertibleFromTo<ValueType, const UObjectBase>::Value, "AddReferencedObjects: Values must be pointers to a type derived from UObject");
+		static_assert(UE::CPointerConvertibleTo<KeyType, const UObjectBase>, "AddReferencedObjects: Keys must be pointers to a type derived from UObject");
+		static_assert(UE::CPointerConvertibleTo<ValueType, const UObjectBase>, "AddReferencedObjects: Values must be pointers to a type derived from UObject");
 		for (auto& It : Map)
 		{
 			if (IsObjectHandleResolved_ForGC(It.Key.GetHandle()))
@@ -3098,7 +3098,7 @@ public:
 		{
 			// @todo: should be uncommented when proper usage is fixed everywhere
 			// static_assert(sizeof(UObjectType) > 0, "AddReferencedObject: Element must be a pointer to a fully-defined type");
-			// static_assert(TPointerIsConvertibleFromTo<UObjectType, const UObjectBase>::Value, "AddReferencedObject: Element must be a pointer to a type derived from UObject");
+			// static_assert(UE::CPointerConvertibleTo<UObjectType, const UObjectBase>, "AddReferencedObject: Element must be a pointer to a type derived from UObject");
 			Coll.HandleObjectReference(*(UObject**)&Object, ReferencingObject, ReferencingProperty);
 		}
 
@@ -3110,7 +3110,7 @@ public:
 		{
 			// @todo: should be uncommented when proper usage is fixed everywhere
 			// static_assert(sizeof(UObjectType) > 0, "AddReferencedObject: Element must be a pointer to a fully-defined type");
-			// static_assert(TPointerIsConvertibleFromTo<UObjectType, const UObjectBase>::Value, "AddReferencedObject: Element must be a pointer to a type derived from UObject");
+			// static_assert(UE::CPointerConvertibleTo<UObjectType, const UObjectBase>, "AddReferencedObject: Element must be a pointer to a type derived from UObject");
 			Coll.HandleObjectReference(*(UObject**)const_cast<UObjectType**>(&Object), ReferencingObject, ReferencingProperty);
 		}
 
@@ -3121,7 +3121,7 @@ public:
 																		 const FProperty* ReferencingProperty = nullptr)
 		{
 			static_assert(sizeof(UObjectType) > 0, "AddReferencedObjects: Elements must be pointers to a fully-defined type");
-			static_assert(TPointerIsConvertibleFromTo<UObjectType, const UObjectBase>::Value, "AddReferencedObjects: Elements must be pointers to a type derived from UObject");
+			static_assert(UE::CPointerConvertibleTo<UObjectType, const UObjectBase>, "AddReferencedObjects: Elements must be pointers to a type derived from UObject");
 			Coll.HandleObjectReferences(reinterpret_cast<UObject**>(ObjectArray.GetData()), ObjectArray.Num(), ReferencingObject, ReferencingProperty);
 		}
 		
@@ -3139,7 +3139,7 @@ public:
 																		 const FProperty* ReferencingProperty = nullptr)
 		{
 			static_assert(sizeof(UObjectType) > 0, "AddReferencedObjects: Elements must be pointers to a fully-defined type");
-			static_assert(TPointerIsConvertibleFromTo<UObjectType, const UObjectBase>::Value, "AddReferencedObjects: Elements must be pointers to a type derived from UObject");
+			static_assert(UE::CPointerConvertibleTo<UObjectType, const UObjectBase>, "AddReferencedObjects: Elements must be pointers to a type derived from UObject");
 			Coll.HandleObjectReferences(reinterpret_cast<UObject**>(const_cast<UObjectType**>(ObjectArray.GetData())), ObjectArray.Num(), ReferencingObject, ReferencingProperty);
 		}
 
@@ -3150,7 +3150,7 @@ public:
 																		 const FProperty* ReferencingProperty = nullptr)
 		{
 			static_assert(sizeof(UObjectType) > 0, "AddReferencedObjects: Elements must be pointers to a fully-defined type");
-			static_assert(TPointerIsConvertibleFromTo<UObjectType, const UObjectBase>::Value, "AddReferencedObjects: Elements must be pointers to a type derived from UObject");
+			static_assert(UE::CPointerConvertibleTo<UObjectType, const UObjectBase>, "AddReferencedObjects: Elements must be pointers to a type derived from UObject");
 			for (auto& Object : ObjectSet)
 			{
 				Coll.HandleObjectReference(*(UObject**)&Object, ReferencingObject, ReferencingProperty);
@@ -3164,7 +3164,7 @@ public:
 																		 const FProperty* ReferencingProperty = nullptr)
 		{
 			static_assert(sizeof(KeyType) > 0, "AddReferencedObjects: Keys must be pointers to a fully-defined type");
-			static_assert(TPointerIsConvertibleFromTo<KeyType, const UObjectBase>::Value, "AddReferencedObjects: Keys must be pointers to a type derived from UObject");
+			static_assert(UE::CPointerConvertibleTo<KeyType, const UObjectBase>, "AddReferencedObjects: Keys must be pointers to a type derived from UObject");
 			for (auto& It : Map)
 			{
 				Coll.HandleObjectReference(*(UObject**)&It.Key, ReferencingObject, ReferencingProperty);
@@ -3178,7 +3178,7 @@ public:
 																		 const FProperty* ReferencingProperty = nullptr)
 		{
 			static_assert(sizeof(ValueType) > 0, "AddReferencedObjects: Values must be pointers to a fully-defined type");
-			static_assert(TPointerIsConvertibleFromTo<ValueType, const UObjectBase>::Value, "AddReferencedObjects: Values must be pointers to a type derived from UObject");
+			static_assert(UE::CPointerConvertibleTo<ValueType, const UObjectBase>, "AddReferencedObjects: Values must be pointers to a type derived from UObject");
 			for (auto& It : Map)
 			{
 				Coll.HandleObjectReference(*(UObject**)&It.Value, ReferencingObject, ReferencingProperty);
@@ -3190,8 +3190,8 @@ public:
 		{
 			static_assert(sizeof(KeyType) > 0, "AddReferencedObjects: Keys must be pointers to a fully-defined type");
 			static_assert(sizeof(ValueType) > 0, "AddReferencedObjects: Values must be pointers to a fully-defined type");
-			static_assert(TPointerIsConvertibleFromTo<KeyType, const UObjectBase>::Value, "AddReferencedObjects: Keys must be pointers to a type derived from UObject");
-			static_assert(TPointerIsConvertibleFromTo<ValueType, const UObjectBase>::Value, "AddReferencedObjects: Values must be pointers to a type derived from UObject");
+			static_assert(UE::CPointerConvertibleTo<KeyType, const UObjectBase>, "AddReferencedObjects: Keys must be pointers to a type derived from UObject");
+			static_assert(UE::CPointerConvertibleTo<ValueType, const UObjectBase>, "AddReferencedObjects: Values must be pointers to a type derived from UObject");
 			for (auto& It : Map)
 			{
 				Coll.HandleObjectReference(*(UObject**)&It.Key, ReferencingObject, ReferencingProperty);
@@ -4511,6 +4511,7 @@ namespace UE::CodeGen::ConstInit
 #endif // UE_WITH_CONSTINIT_UOBJECT
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
 #include "UObject/PrimaryAssetId.h"
 #include "UObject/TopLevelAssetPath.h"
 #endif

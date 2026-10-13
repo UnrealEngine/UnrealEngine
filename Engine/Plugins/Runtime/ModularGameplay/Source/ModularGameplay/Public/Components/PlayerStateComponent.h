@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "GameFrameworkComponent.h"
 #include "GameFramework/PlayerState.h"
 #include "PlayerStateComponent.generated.h"
@@ -26,14 +27,14 @@ public:
 	template <class T>
 	T* GetPlayerState() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APlayerState>::Value, "'T' template parameter to GetPlayerState must be derived from APlayerState");
+		static_assert(UE::CPointerConvertibleTo<T, APlayerState>, "'T' template parameter to GetPlayerState must be derived from APlayerState");
 		return Cast<T>(GetOwner());
 	}
 
 	template <class T>
 	T* GetPlayerStateChecked() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APlayerState>::Value, "'T' template parameter to GetPlayerStateChecked must be derived from APlayerState");
+		static_assert(UE::CPointerConvertibleTo<T, APlayerState>, "'T' template parameter to GetPlayerStateChecked must be derived from APlayerState");
 		return CastChecked<T>(GetOwner());
 	}
 
@@ -45,7 +46,7 @@ public:
 	template <class T>
 	T* GetPawn() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APawn>::Value, "'T' template parameter to GetPawn must be derived from APawn");
+		static_assert(UE::CPointerConvertibleTo<T, APawn>, "'T' template parameter to GetPawn must be derived from APawn");
 		APlayerState* PlayerState = GetPlayerState<APlayerState>();
 		return PlayerState ? PlayerState->GetPawn<T>() : nullptr;
 	}
@@ -54,7 +55,7 @@ public:
 	template <class T>
 	T* GetPawnChecked() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APawn>::Value, "'T' template parameter to GetPawnChecked must be derived from APawn");
+		static_assert(UE::CPointerConvertibleTo<T, APawn>, "'T' template parameter to GetPawnChecked must be derived from APawn");
 		T* Pawn = GetPlayerStateChecked<APlayerState>()->GetPawn<T>();
 		check(Pawn);
 		return Pawn;

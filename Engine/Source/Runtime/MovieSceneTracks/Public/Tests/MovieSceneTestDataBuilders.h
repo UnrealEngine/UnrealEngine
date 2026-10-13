@@ -13,7 +13,6 @@
 #include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
 #include "Templates/EnableIf.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Tracks/MovieScenePropertyTrack.h"
 
 #include "MovieSceneTestDataBuilders.generated.h"
@@ -297,3 +296,6 @@ struct FSequenceSectionBuilder
 
 } // namespace UE::MovieScene::Test
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
+#endif

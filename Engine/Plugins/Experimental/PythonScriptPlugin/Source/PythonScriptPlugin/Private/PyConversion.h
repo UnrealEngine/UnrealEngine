@@ -2,14 +2,13 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "IncludePython.h"
 #include "PyConversionMethod.h"
 #include "PyConversionResult.h"
 #include "PyWrapperOwnerContext.h"
 #include "UObject/Class.h"
-#include "Templates/EnableIf.h"
 #include "Templates/UnrealTemplate.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 
 #include <type_traits>
 
@@ -123,7 +122,7 @@ namespace PyConversion
 		FPyConversionResult PythonizeStructInstance(UScriptStruct* StructType, const void* StructInstance, PyObject*& OutPyObj, const ESetErrorState SetErrorState);
 
 		/** Dummy catch-all for type conversions that aren't yet implemented */
-		template <typename T, typename Spec = void>
+		template <typename T>
 		struct FTypeConv
 		{
 			static FPyConversionResult Nativize(PyObject* PyObj, T& OutVal, const ESetErrorState SetErrorState)
@@ -140,15 +139,15 @@ namespace PyConversion
 		};
 
 		/** Override the catch-all for UObject types */
-		template <typename T>
-		struct FTypeConv<T, typename TEnableIf<TPointerIsConvertibleFromTo<std::remove_pointer_t<T>, UObject>::Value>::Type>
+		template <UE::CPointerConvertibleTo<UObject> T>
+		struct FTypeConv<T*>
 		{
-			static FPyConversionResult Nativize(PyObject* PyObj, T& OutVal, const ESetErrorState SetErrorState)
+			static FPyConversionResult Nativize(PyObject* PyObj, T*& OutVal, const ESetErrorState SetErrorState)
 			{
-				return PyConversion::NativizeObject(PyObj, (UObject*&)OutVal, std::remove_pointer_t<T>::StaticClass(), SetErrorState);
+				return PyConversion::NativizeObject(PyObj, (UObject*&)OutVal, T::StaticClass(), SetErrorState);
 			}
 
-			static FPyConversionResult Pythonize(const T& Val, PyObject*& OutPyObj, const ESetErrorState SetErrorState)
+			static FPyConversionResult Pythonize(T* Val, PyObject*& OutPyObj, const ESetErrorState SetErrorState)
 			{
 				return PyConversion::PythonizeObject((UObject*)Val, OutPyObj, SetErrorState);
 			}

@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "CoreMinimal.h"
 #include "Animation/AnimTypes.h"
 #include "UObject/ObjectMacros.h"
@@ -467,7 +468,7 @@ public:
 	template<typename Type, typename... TArgs>
 	void MakeContextData(TArgs&&... Args)
 	{
-		static_assert(TPointerIsConvertibleFromTo<Type, const UE::Anim::IAnimNotifyEventContextDataInterface>::Value, "'Type' template parameter to MakeContextData must be derived from IAnimNotifyEventContextDataInterface");
+		static_assert(UE::CPointerConvertibleTo<Type, const UE::Anim::IAnimNotifyEventContextDataInterface>, "'Type' template parameter to MakeContextData must be derived from IAnimNotifyEventContextDataInterface");
 		if (!ContextData.IsValid())
 		{
 			AllocateContextDataContainer();
@@ -1089,7 +1090,7 @@ public:
 	template<class T>
 	T* FindMetaDataByClass() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, const UAnimMetaData>::Value, "'T' template parameter to FindMetaDataByClass must be derived from UAnimMetaData");
+		static_assert(UE::CPointerConvertibleTo<T, const UAnimMetaData>, "'T' template parameter to FindMetaDataByClass must be derived from UAnimMetaData");
 
 		return (T*)FindMetaDataByClass(T::StaticClass());
 	}

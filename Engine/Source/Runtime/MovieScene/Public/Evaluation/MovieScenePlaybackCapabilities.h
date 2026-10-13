@@ -2,12 +2,12 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "CoreTypes.h"
 #include "Evaluation/IMovieScenePlaybackCapability.h"
 #include "EntitySystem/RelativePtr.h"
 #include "MovieSceneFwd.h"
 #include "Templates/AlignmentTemplates.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include <type_traits>
 
 class IMovieScenePlayer;
@@ -82,7 +82,7 @@ struct TPlaybackCapabilityInterfaceCast
 {
 	static IPlaybackCapability* InterfaceCast(void* Ptr)
 	{
-		if constexpr (TPointerIsConvertibleFromTo<StorageType, IPlaybackCapability>::Value)
+		if constexpr (UE::CPointerConvertibleTo<StorageType, IPlaybackCapability>)
 		{
 			return static_cast<IPlaybackCapability*>((StorageType*)Ptr);
 		}
@@ -97,7 +97,7 @@ struct TPlaybackCapabilityInterfaceCast<PointedType*>
 {
 	static IPlaybackCapability* InterfaceCast(void* Ptr) 
 	{
-		if constexpr (TPointerIsConvertibleFromTo<PointedType, IPlaybackCapability>::Value)
+		if constexpr (UE::CPointerConvertibleTo<PointedType, IPlaybackCapability>)
 		{
 			PointedType* TypedPtr = *(PointedType**)Ptr;
 			return static_cast<IPlaybackCapability*>(TypedPtr);
@@ -113,7 +113,7 @@ struct TPlaybackCapabilityInterfaceCast<TSharedPtr<PointedType>>
 {
 	static IPlaybackCapability* InterfaceCast(void* Ptr) 
 	{
-		if constexpr (TPointerIsConvertibleFromTo<PointedType, IPlaybackCapability>::Value)
+		if constexpr (UE::CPointerConvertibleTo<PointedType, IPlaybackCapability>)
 		{
 			TSharedPtr<PointedType>& TypedPtr = *(TSharedPtr<PointedType>*)Ptr;
 			return static_cast<IPlaybackCapability*>(TypedPtr.Get());
@@ -157,11 +157,12 @@ struct TPlaybackCapabilityHelpers
 };
 
 // Storage traits for playback capabilities, only for internal use.
-template<typename StorageType, typename CapabilityType, typename=void>
+template<typename StorageType, typename CapabilityType>
 struct TPlaybackCapabilityStorageTraits;
 
 template<typename StorageType, typename CapabilityType>
-struct TPlaybackCapabilityStorageTraits<StorageType, CapabilityType, typename TEnableIf<TPointerIsConvertibleFromTo<StorageType, CapabilityType>::Value>::Type>
+	requires (UE::CPointerConvertibleTo<StorageType, CapabilityType>)
+struct TPlaybackCapabilityStorageTraits<StorageType, CapabilityType>
 {
 	static EPlaybackCapabilityStorageMode GetStorageMode() { return EPlaybackCapabilityStorageMode::Inline; }
 
@@ -177,7 +178,7 @@ struct TPlaybackCapabilityStorageTraits<StorageType, CapabilityType, typename TE
 };
 
 template<typename CapabilityType>
-struct TPlaybackCapabilityStorageTraits<CapabilityType*, CapabilityType, void>
+struct TPlaybackCapabilityStorageTraits<CapabilityType*, CapabilityType>
 {
 	static EPlaybackCapabilityStorageMode GetStorageMode() { return EPlaybackCapabilityStorageMode::RawPointer; }
 
@@ -185,7 +186,7 @@ struct TPlaybackCapabilityStorageTraits<CapabilityType*, CapabilityType, void>
 };
 
 template<typename CapabilityType>
-struct TPlaybackCapabilityStorageTraits<TSharedPtr<CapabilityType>, CapabilityType, void>
+struct TPlaybackCapabilityStorageTraits<TSharedPtr<CapabilityType>, CapabilityType>
 {
 	static EPlaybackCapabilityStorageMode GetStorageMode() { return EPlaybackCapabilityStorageMode::SharedPointer; }
 
@@ -816,3 +817,7 @@ private:
 };
 
 } // namespace UE::MovieScene
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
+#endif

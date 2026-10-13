@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Compilation/MovieSceneSegmentCompiler.h"
+#include "Concepts/PointerConvertibleTo.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "CoreMinimal.h"
@@ -16,8 +17,6 @@
 #include "Misc/Guid.h"
 #include "Misc/InlineValue.h"
 #include "MovieSceneTrack.h"
-#include "Templates/EnableIf.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
@@ -334,9 +333,8 @@ public:
 	 *
 	 * @param InImplementation	The track implementation to use
 	 */
-	template<typename T>
-	typename TEnableIf<TPointerIsConvertibleFromTo<T, FMovieSceneTrackImplementation>::Value>::Type 
-		SetTrackImplementation(T&& InImpl)
+	template<UE::CPointerConvertibleTo<FMovieSceneTrackImplementation> T>
+	void SetTrackImplementation(T&& InImpl)
 	{
 		TrackTemplate = FMovieSceneTrackImplementationPtr(MoveTemp(InImpl));
 		TrackTemplate->SetupOverrides();
@@ -445,4 +443,9 @@ struct FScopedOverrideTrackSegmentBlender
 	FScopedOverrideTrackSegmentBlender& operator=(const FScopedOverrideTrackSegmentBlender&) = delete;
 };
 
+#endif
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/EnableIf.h"
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
 #endif

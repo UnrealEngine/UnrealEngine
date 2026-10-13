@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "GameFramework/Actor.h"
 #include "GameFrameworkComponent.generated.h"
 
@@ -23,7 +24,7 @@ public:
 	template <class T>
 	T* GetGameInstance() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, UGameInstance>::Value, "'T' template parameter to GetGameInstance must be derived from UGameInstance");
+		static_assert(UE::CPointerConvertibleTo<T, UGameInstance>, "'T' template parameter to GetGameInstance must be derived from UGameInstance");
 		AActor* Owner = GetOwner();
 		return Owner ? Owner->GetGameInstance<T>() : nullptr;
 	}
@@ -31,7 +32,7 @@ public:
 	template <class T>
 	T* GetGameInstanceChecked() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, UGameInstance>::Value, "'T' template parameter to GetGameInstance must be derived from UGameInstance");
+		static_assert(UE::CPointerConvertibleTo<T, UGameInstance>, "'T' template parameter to GetGameInstance must be derived from UGameInstance");
 		AActor* Owner = GetOwner();
 		check(Owner);
 		T* GameInstance = Owner->GetGameInstance<T>();

@@ -71,7 +71,6 @@
 #include "Templates/AlignmentTemplates.h"
 #include "Misc/StructBuilder.h"
 #include "Templates/Decay.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Templates/Invoke.h"
 #include "Templates/Function.h"
 #include "Templates/TypeHash.h"
@@ -152,6 +151,7 @@
 #include "Templates/IsClass_DeprecatedIncludeOrder.h"
 #include "Templates/IsEnumClass_DeprecatedIncludeOrder.h"
 #include "Templates/IsPointer_DeprecatedIncludeOrder.h"
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
 #include "Templates/RemoveExtent_DeprecatedIncludeOrder.h"
 #include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
 #endif

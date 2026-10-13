@@ -5,7 +5,6 @@
 #include "CoreTypes.h"
 #include "AutoRTFM/ReturnFromOpenMode.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Misc/AssertionMacros.h"
 #include "HAL/UnrealMemory.h"
 #include "Containers/Array.h"
@@ -2199,3 +2198,7 @@ template <typename ObjectType, ESPMode Mode>
 
 // Shared pointer testing
 #include "Templates/SharedPointerTesting.inl" // IWYU pragma: export
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
+#endif

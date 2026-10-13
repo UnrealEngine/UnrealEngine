@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "Containers/Ticker.h"
 #include "GameFramework/PlayerController.h"
 #include "Types/UIFSlotBase.h"
@@ -154,7 +155,7 @@ public:
 	template <class T = APlayerController>
 	T* GetPlayerController() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APlayerController>::Value, "'T' template parameter to GetPlayerController must be derived from APlayerController");
+		static_assert(UE::CPointerConvertibleTo<T, APlayerController>, "'T' template parameter to GetPlayerController must be derived from APlayerController");
 		AActor* Owner = GetOwner();
 		while (Owner != nullptr)
 		{
@@ -171,7 +172,7 @@ public:
 	template <class T = APlayerController>
 	T* GetPlayerControllerChecked() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APlayerController>::Value, "'T' template parameter to GetPlayerControllerChecked must be derived from APlayerController");
+		static_assert(UE::CPointerConvertibleTo<T, APlayerController>, "'T' template parameter to GetPlayerControllerChecked must be derived from APlayerController");
 		T* Result = GetPlayerController<T>();
 		check(Result);
 		return Result;

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "Containers/Array.h"
 
 #include "OptimusAction.generated.h"
@@ -88,9 +89,8 @@ struct FOptimusCompoundAction :
 	/// Returns a weakptr for subsequent actions reference the result of this action
 	TWeakPtr<FOptimusAction> AddSubAction(FOptimusAction* InAction);
 
-	template<typename T, typename... ArgTypes>
-	typename TEnableIf<TPointerIsConvertibleFromTo<T, FOptimusAction>::Value, TWeakPtr<T>>::Type 
-	AddSubAction(ArgTypes&& ...Args)
+	template<UE::CPointerConvertibleTo<FOptimusAction> T, typename... ArgTypes>
+	TWeakPtr<T> AddSubAction(ArgTypes&& ...Args)
 	{
 		TSharedPtr<T> Action = MakeShared<T>(Forward<ArgTypes>(Args)...);
 		SubActions.Add(Action);

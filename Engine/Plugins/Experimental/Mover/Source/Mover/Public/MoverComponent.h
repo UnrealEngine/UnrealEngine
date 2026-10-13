@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Concepts/PointerConvertibleTo.h"
 #include "MotionWarpingAdapter.h"
 #include "MovementMode.h"
 #include "MoverTypes.h"
@@ -479,7 +480,7 @@ public:	// Queries
 	template<class T>
 	T* GetUpdatedComponent() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, const USceneComponent>::Value, "'T' template parameter to GetUpdatedComponent must be derived from USceneComponent");
+		static_assert(UE::CPointerConvertibleTo<T, const USceneComponent>, "'T' template parameter to GetUpdatedComponent must be derived from USceneComponent");
 		return Cast<T>(GetUpdatedComponent());
 	}
 

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "UObject/GCObject.h"
 
 /**
@@ -11,7 +12,7 @@
 template <typename ObjectType>
 class TGCObjectScopeGuard : public FGCObject
 {
-	static_assert(TPointerIsConvertibleFromTo<ObjectType, const UObjectBase>::Value, "TGCObjectScopeGuard: ObjectType must be pointers to a type derived from UObject");
+	static_assert(UE::CPointerConvertibleTo<ObjectType, const UObjectBase>, "TGCObjectScopeGuard: ObjectType must be pointers to a type derived from UObject");
 
 public:
 	explicit TGCObjectScopeGuard(ObjectType* InObject)
@@ -53,7 +54,7 @@ using FGCObjectScopeGuard = TGCObjectScopeGuard<const UObject>;
 template <typename ObjectType>
 class TGCObjectsScopeGuard : public FGCObject
 {
-	static_assert(TPointerIsConvertibleFromTo<ObjectType, const UObjectBase>::Value, "TGCObjectsScopeGuard: ObjectType must be pointers to a type derived from UObject");
+	static_assert(UE::CPointerConvertibleTo<ObjectType, const UObjectBase>, "TGCObjectsScopeGuard: ObjectType must be pointers to a type derived from UObject");
 
 public:
 	explicit TGCObjectsScopeGuard(const TArray<ObjectType*>& InObjects)

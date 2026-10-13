@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
@@ -9,7 +10,6 @@
 #include "CoreMinimal.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectKey.h"
@@ -106,7 +106,7 @@ public:
 	template <typename InObjectType, typename OutObjectType>
 	inline bool GetRepointedObject(InObjectType* InObject, OutObjectType*& OutRepointedObject) const
 	{
-		static_assert(TPointerIsConvertibleFromTo<InObjectType, const volatile UObject>::Value && TPointerIsConvertibleFromTo<OutObjectType, const volatile UObject>::Value, "FPackageReloadedEvent::GetRepointedObject can only be used with UObject types");
+		static_assert(UE::CPointerConvertibleTo<InObjectType, const volatile UObject> && UE::CPointerConvertibleTo<OutObjectType, const volatile UObject>, "FPackageReloadedEvent::GetRepointedObject can only be used with UObject types");
 		return GetRepointedObjectInternal((const UObject*)InObject, (const UObject*&)OutRepointedObject);
 	}
 
@@ -117,7 +117,7 @@ public:
 	template <typename ObjectType>
 	inline bool RepointObject(ObjectType*& Object) const
 	{
-		static_assert(TPointerIsConvertibleFromTo<ObjectType, const volatile UObject>::Value, "FPackageReloadedEvent::RepointObject can only be used with UObject types");
+		static_assert(UE::CPointerConvertibleTo<ObjectType, const volatile UObject>, "FPackageReloadedEvent::RepointObject can only be used with UObject types");
 		return GetRepointedObjectInternal((const UObject*)Object, (const UObject*&)Object);
 	}
 
@@ -192,3 +192,7 @@ COREUOBJECT_API UPackage* ReloadPackage(UPackage* InPackageToReload, const uint3
  * @param	InNumPackagesPerBatch	The number of packages to process before running a pointer fix-up and GC. More packages per-batch will process faster, but consume more memory.
  */
 COREUOBJECT_API void ReloadPackages(const TArrayView<FReloadPackageData>& InPackagesToReload, TArray<UPackage*>& OutReloadedPackages, const int32 InNumPackagesPerBatch = 1);
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
+#endif

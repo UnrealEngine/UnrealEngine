@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFrameworkComponent.h"
 #include "ControllerComponent.generated.h"
@@ -24,14 +25,14 @@ public:
 	template <class T>
 	T* GetController() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, AController>::Value, "'T' template parameter to GetController must be derived from AController");
+		static_assert(UE::CPointerConvertibleTo<T, AController>, "'T' template parameter to GetController must be derived from AController");
 		return Cast<T>(GetOwner());
 	}
 
 	template <class T>
 	T* GetControllerChecked() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, AController>::Value, "'T' template parameter to GetControllerChecked must be derived from AController");
+		static_assert(UE::CPointerConvertibleTo<T, AController>, "'T' template parameter to GetControllerChecked must be derived from AController");
 		return CastChecked<T>(GetOwner());
 	}
 
@@ -44,7 +45,7 @@ public:
 	template <class T>
 	T* GetPawn() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APawn>::Value, "'T' template parameter to GetPawn must be derived from APawn");
+		static_assert(UE::CPointerConvertibleTo<T, APawn>, "'T' template parameter to GetPawn must be derived from APawn");
 		AController* Controller = GetController<AController>();
 		return Controller ? Controller->GetPawn<T>() : nullptr;
 	}
@@ -53,7 +54,7 @@ public:
 	template <class T>
 	T* GetPawnChecked() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APawn>::Value, "'T' template parameter to GetPawnChecked must be derived from APawn");
+		static_assert(UE::CPointerConvertibleTo<T, APawn>, "'T' template parameter to GetPawnChecked must be derived from APawn");
 		T* Pawn = GetControllerChecked<AController>()->GetPawn<T>();
 		check(Pawn);
 		return Pawn;
@@ -63,7 +64,7 @@ public:
 	template <class T>
 	T* GetViewTarget() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, AActor>::Value, "'T' template parameter to GetViewTarget must be derived from AActor");
+		static_assert(UE::CPointerConvertibleTo<T, AActor>, "'T' template parameter to GetViewTarget must be derived from AActor");
 		AController* Controller = GetController<AController>();
 		return Cast<T>(Controller ? Controller->GetViewTarget() : nullptr);
 	}
@@ -72,7 +73,7 @@ public:
 	template <class T>
 	T* GetViewTargetChecked() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, AActor>::Value, "'T' template parameter to GetViewTargetChecked must be derived from AActor");
+		static_assert(UE::CPointerConvertibleTo<T, AActor>, "'T' template parameter to GetViewTargetChecked must be derived from AActor");
 		return CastChecked<T>(GetControllerChecked<AController>()->GetViewTarget());
 	}
 
@@ -94,7 +95,7 @@ public:
 	template <class T>
 	T* GetPlayerState() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APlayerState>::Value, "'T' template parameter to GetPlayerState must be derived from APlayerState");
+		static_assert(UE::CPointerConvertibleTo<T, APlayerState>, "'T' template parameter to GetPlayerState must be derived from APlayerState");
 		AController* Controller = GetController<AController>();
 		return Controller ? Controller->GetPlayerState<T>() : nullptr;
 	}
@@ -103,7 +104,7 @@ public:
 	template <class T>
 	T* GetPlayerStateChecked() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APlayerState>::Value, "'T' template parameter to GetPlayerStateChecked must be derived from APlayerState");
+		static_assert(UE::CPointerConvertibleTo<T, APlayerState>, "'T' template parameter to GetPlayerStateChecked must be derived from APlayerState");
 		T* PlayerState = GetControllerChecked<AController>()->GetPlayerState<T>();
 		check(PlayerState);
 		return PlayerState;
@@ -123,7 +124,7 @@ public:
 	template <class T>
 	T* GetPlayer() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, UPlayer>::Value, "'T' template parameter to GetPlayer must be derived from UPlayer");
+		static_assert(UE::CPointerConvertibleTo<T, UPlayer>, "'T' template parameter to GetPlayer must be derived from UPlayer");
 		APlayerController* PC = Cast<APlayerController>(GetOwner());
 		return PC ? Cast<T>(PC->Player) : nullptr;
 	}

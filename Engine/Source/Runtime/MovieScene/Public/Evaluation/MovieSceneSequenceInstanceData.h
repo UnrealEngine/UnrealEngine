@@ -2,14 +2,13 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/InlineValue.h"
 #include "Templates/Decay.h"
-#include "Templates/EnableIf.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/Class.h"
@@ -70,10 +69,8 @@ struct FMovieSceneSequenceInstanceDataPtr
 	/**
 	 * Construction from any FMovieSceneSequenceInstanceData derivative
 	 */
-	template<
-		typename T,
-		typename = typename TEnableIf<TPointerIsConvertibleFromTo<typename TDecay<T>::Type, FMovieSceneSequenceInstanceData>::Value>::Type
-	>
+	template<typename T>
+		requires (UE::CPointerConvertibleTo<typename TDecay<T>::Type, FMovieSceneSequenceInstanceData>)
 	FMovieSceneSequenceInstanceDataPtr(T&& In)
 		: TInlineValue(Forward<T>(In))
 	{
@@ -103,3 +100,8 @@ template<> struct TStructOpsTypeTraits<FMovieSceneSequenceInstanceDataPtr> : pub
 {
 	enum { WithSerializer = true, WithCopy = true };
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/EnableIf.h"
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
+#endif

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "CoreMinimal.h"
 #include "Concepts/StaticStructProvider.h"
 #include "Templates/Models.h"
@@ -643,7 +644,7 @@ private:
 	template<typename PropertyClass>
 	FORCEINLINE bool CanCastObject() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<PropertyClass, FObjectPropertyBase>::Value,
+		static_assert(UE::CPointerConvertibleTo<PropertyClass, FObjectPropertyBase>,
 						"PropertyClass must derive from FObjectPropertyBase");
 
 		bool bReturnVal = false;

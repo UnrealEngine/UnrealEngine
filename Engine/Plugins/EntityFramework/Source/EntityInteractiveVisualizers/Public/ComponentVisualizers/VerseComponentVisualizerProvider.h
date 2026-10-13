@@ -2,13 +2,13 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "CoreMinimal.h"
 #include "Component.h"
 #include "Entity.h"
 #include "IComponentVisualizerProvider.h"
 #include "SceneGraphUtil.h"
 #include "Misc/NotNull.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 
 namespace UE::InteractiveVisualizers::Entity
 {
@@ -21,7 +21,7 @@ namespace UE::InteractiveVisualizers::Entity
 	template <typename ComponentType>
 	class TVerseComponentVisualizerProvider : public IComponentVisualizerProvider
 	{
-		static_assert(TPointerIsConvertibleFromTo<ComponentType, verse::component>::Value, "ComponentType must derive from verse::component.");
+		static_assert(UE::CPointerConvertibleTo<ComponentType, verse::component>, "ComponentType must derive from verse::component.");
 
 	public:
 		virtual void GatherImpliedComponents(UObject* ContextObject, TArray<verse::component*>& OutComponents) const override final
@@ -49,3 +49,7 @@ namespace UE::InteractiveVisualizers::Entity
 		}
 	};
 } // namespace UE::InteractiveVisualizers::Entity
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
+#endif

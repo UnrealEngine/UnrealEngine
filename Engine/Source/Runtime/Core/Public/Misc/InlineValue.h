@@ -2,11 +2,11 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "HAL/UnrealMemory.h"
 #include "Templates/MemoryOps.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Templates/Decay.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Templates/UnrealTemplate.h"
@@ -32,10 +32,8 @@ public:
 	/**
 	 * Construction from any type relating to BaseType.
 	 */
-	template<
-		typename T,
-		typename = typename TEnableIf<TPointerIsConvertibleFromTo<typename TDecay<T>::Type, BaseType>::Value>::Type
-	>
+	template<typename T>
+		requires (UE::CPointerConvertibleTo<typename TDecay<T>::Type, BaseType>)
 	TInlineValue(T&& In)
 		: bIsValid(false)
 	{
@@ -84,7 +82,8 @@ public:
 	 * Move assignment from any type relating to BaseType.
 	 */
 	template<typename T>
-	typename TEnableIf<TPointerIsConvertibleFromTo<typename TDecay<T>::Type, BaseType>::Value, TInlineValue&>::Type operator=(T&& In)
+		requires (UE::CPointerConvertibleTo<typename TDecay<T>::Type, BaseType>)
+	TInlineValue& operator=(T&& In)
 	{
 		*this = TInlineValue(Forward<T>(In));
 		return *this;
@@ -129,7 +128,7 @@ public:
 	template <typename T, typename... ArgsType>
 	inline void Emplace(ArgsType&&... Args)
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, BaseType>::Value, "T must derive from BaseType.");
+		static_assert(UE::CPointerConvertibleTo<T, BaseType>, "T must derive from BaseType.");
 		Reset();
 		InitializeFrom<T>(Forward<ArgsType>(Args)...);
 	}
@@ -246,3 +245,7 @@ TInlineValue<BaseType, MaxInlineSize, DefaultAlignment> MakeInlineValue(ArgsType
 {
 	return TInlineValue<BaseType, MaxInlineSize, DefaultAlignment>(UserType(Forward<ArgsType>(Args)...));
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
+#endif

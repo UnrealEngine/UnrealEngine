@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "Containers/Map.h"
 #include "Containers/SparseArray.h"
 #include "CoreTypes.h"
@@ -11,7 +12,6 @@
 #include "EntitySystem/MovieSceneEntitySystem.h"
 #include "EntitySystem/MovieSceneEntitySystemTask.h"
 #include "EntitySystem/MovieSceneEntitySystemTypes.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -272,8 +272,8 @@ namespace Private
 		return false;
 	}
 
-	template<typename T>
-	typename TEnableIf<TPointerIsConvertibleFromTo<T, UObject>::Value, bool>::Type ReplaceGroupKeyObjectElement(T& InOutElem, const TMap<UObject*, UObject*>& ReplacementMap)
+	template<UE::CPointerConvertibleTo<UObject> T>
+	bool ReplaceGroupKeyObjectElement(T& InOutElem, const TMap<UObject*, UObject*>& ReplacementMap)
 	{
 		UObject* CurrentObject = InOutElem;
 		if (UObject* const* NewObject = ReplacementMap.Find(CurrentObject))
@@ -460,3 +460,7 @@ private:
 
 
 #undef UE_API 
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
+#endif

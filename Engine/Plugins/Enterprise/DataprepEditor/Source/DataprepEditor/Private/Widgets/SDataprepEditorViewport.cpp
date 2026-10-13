@@ -3,6 +3,7 @@
 #include "SDataprepEditorViewport.h"
 
 #include "AdvancedPreviewScene.h"
+#include "Concepts/PointerConvertibleTo.h"
 #include "DataprepCorePrivateUtils.h"
 #include "DataprepCoreUtils.h"
 #include "DataprepEditor.h"
@@ -171,7 +172,7 @@ namespace DataprepEditor3DPreviewUtils
 	template<class T>
 	TArray< T* > GetComponentsFromWorld( UWorld* World )
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, const UMeshComponent>::Value, "'T' template parameter to FindComponentByClass must be derived from UActorComponent");
+		static_assert(UE::CPointerConvertibleTo<T, const UMeshComponent>, "'T' template parameter to FindComponentByClass must be derived from UActorComponent");
 
 		TArray< T* > Result;
 

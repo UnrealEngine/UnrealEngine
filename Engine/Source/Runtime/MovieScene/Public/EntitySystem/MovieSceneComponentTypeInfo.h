@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "CoreTypes.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/MemoryOps.h"
@@ -31,8 +32,8 @@ using FComponentReferenceCollectionPtr = void (*)(FReferenceCollector&, void*, i
 inline FNotImplemented* AddReferencedObjectForComponent(...) { return nullptr; }
 
 /** Instantiation for raw pointers */
-template<typename T>
-typename TEnableIf<TPointerIsConvertibleFromTo<T, UObject>::Value>::Type AddReferencedObjectForComponent(FReferenceCollector* ReferenceCollector, T** Component)
+template<UE::CPointerConvertibleTo<UObject> T>
+void AddReferencedObjectForComponent(FReferenceCollector* ReferenceCollector, T** Component)
 {
 	// Ideally this would be a compile-time check buyt 
 	constexpr bool bTypeDependentFalse = !std::is_same_v<T, T>;

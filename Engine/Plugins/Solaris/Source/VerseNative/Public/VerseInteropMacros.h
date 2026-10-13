@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AutoRTFM.h"
+#include "Concepts/PointerConvertibleTo.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
@@ -555,7 +556,7 @@ namespace _Verse_Private___
 			\
 			static_assert(std::is_class_v<ThisType>, "It's expected that this block of code be placed inside a class."); \
 			static_assert(TIsExpectedType<ThisType, class VClassName>::Value, "It's expected that the implementing class be named `" #VClassName "`"); \
-			static_assert(TPointerIsConvertibleFromTo<ThisType, SuperVName>::Value, "It's expected that the implementing class is a sub-class of `" #SuperVName "`"); \
+			static_assert(UE::CPointerConvertibleTo<ThisType, SuperVName>, "It's expected that the implementing class is a sub-class of `" #SuperVName "`"); \
 			static_assert(TIsIsDefaultConstructable<ThisType>::Value, "It's expected that the implementing class defines a default constructor."); \
 			return ensureAlways(Registrar::bRegistered); \
 		} \
@@ -634,7 +635,7 @@ namespace _Verse_Private___
 																	\
 		static_assert(std::is_class_v<ThisType>, "It's expected that this block of code be placed inside a class."); \
 		static_assert(TIsExpectedType<ThisType, class VClassName>::Value, "It's expected that the implementing class be named `" #VClassName "`"); \
-		static_assert(TPointerIsConvertibleFromTo<ThisType, SuperVName>::Value, "It's expected that the implementing class is a sub-class of `" #SuperVName "`"); \
+		static_assert(UE::CPointerConvertibleTo<ThisType, SuperVName>, "It's expected that the implementing class is a sub-class of `" #SuperVName "`"); \
 		static_assert(TIsIsDefaultConstructable<ThisType>::Value, "It's expected that the implementing class defines a default constructor."); \
 		static_assert(std::is_same_v<decltype(&VClassName::PostInitProperties), decltype(&SuperVName::PostInitProperties)>, \
 			"\n Verse classes are forbidden from overriding PostInitProperties; the Verse constructor runs " \

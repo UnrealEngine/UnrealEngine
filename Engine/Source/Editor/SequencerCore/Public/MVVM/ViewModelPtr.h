@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
 #include "MVVM/ViewModels/ViewModel.h"
@@ -130,7 +131,7 @@ struct TViewModelPtr : TViewModelConversions<T>
 	template<typename OtherType>
 	TViewModelPtr(const TViewModelPtr<OtherType>& In)
 	{
-		if constexpr (TPointerIsConvertibleFromTo<OtherType, T>::Value)
+		if constexpr (UE::CPointerConvertibleTo<OtherType, T>)
 		{
 			Storage.Set(In.Storage.SharedModel, In.Storage.Get());
 		}
@@ -143,7 +144,7 @@ struct TViewModelPtr : TViewModelConversions<T>
 	template<typename OtherType>
 	TViewModelPtr& operator=(const TViewModelPtr<OtherType>& In)
 	{
-		if constexpr (TPointerIsConvertibleFromTo<OtherType, T>::Value)
+		if constexpr (UE::CPointerConvertibleTo<OtherType, T>)
 		{
 			Storage.Set(In.Storage.SharedModel, In.Storage.Get());
 		}
@@ -169,7 +170,7 @@ struct TViewModelPtr : TViewModelConversions<T>
 	template<typename ModelType>
 	TViewModelPtr(const TSharedPtr<ModelType>& InModel)
 	{
-		static_assert(TPointerIsConvertibleFromTo<ModelType, T>::Value && TPointerIsConvertibleFromTo<ModelType, ViewModelType>::Value,
+		static_assert(UE::CPointerConvertibleTo<ModelType, T> && UE::CPointerConvertibleTo<ModelType, ViewModelType>,
 			"Construction from shared pointers is only supported for related types. Please use CastViewModel<> to cast to the correct type.");
 
 		Storage.Set(InModel, InModel.Get());
@@ -178,7 +179,7 @@ struct TViewModelPtr : TViewModelConversions<T>
 	template<typename ModelType>
 	TViewModelPtr& operator=(const TSharedPtr<ModelType>& InModel)
 	{
-		static_assert(TPointerIsConvertibleFromTo<ModelType, T>::Value && TPointerIsConvertibleFromTo<ModelType, ViewModelType>::Value,
+		static_assert(UE::CPointerConvertibleTo<ModelType, T> && UE::CPointerConvertibleTo<ModelType, ViewModelType>,
 			"Construction from shared pointers is only supported for related types. Please use CastViewModel<> to cast to the correct type.");
 
 		Storage.Set(InModel, InModel.Get());
@@ -189,7 +190,7 @@ struct TViewModelPtr : TViewModelConversions<T>
 	template<typename ModelType>
 	TViewModelPtr(const TSharedRef<ModelType>& InModel)
 	{
-		static_assert(TPointerIsConvertibleFromTo<ModelType, T>::Value && TPointerIsConvertibleFromTo<ModelType, ViewModelType>::Value,
+		static_assert(UE::CPointerConvertibleTo<ModelType, T> && UE::CPointerConvertibleTo<ModelType, ViewModelType>,
 			"Construction from shared pointers is only supported for related types. Please use CastViewModel<> to cast to the correct type.");
 
 		Storage.Set(TSharedPtr<ModelType>(InModel), &InModel.Get());
@@ -199,7 +200,7 @@ struct TViewModelPtr : TViewModelConversions<T>
 	template<typename ModelType>
 	TViewModelPtr& operator=(const TSharedRef<ModelType>& InModel)
 	{
-		static_assert(TPointerIsConvertibleFromTo<ModelType, T>::Value && TPointerIsConvertibleFromTo<ModelType, ViewModelType>::Value,
+		static_assert(UE::CPointerConvertibleTo<ModelType, T> && UE::CPointerConvertibleTo<ModelType, ViewModelType>,
 			"Construction from shared pointers is only supported for related types. Please use CastViewModel<> to cast to the correct type.");
 
 		Storage.Set(TSharedPtr<ModelType>(InModel), &InModel.Get());
@@ -429,7 +430,7 @@ struct TWeakViewModelPtr : TWeakViewModelConversions<T>
 	template<typename OtherType>
 	TWeakViewModelPtr(const TWeakPtr<OtherType>& InModel)
 	{
-		static_assert(TPointerIsConvertibleFromTo<OtherType, T>::Value,
+		static_assert(UE::CPointerConvertibleTo<OtherType, T>,
 			"Construction from shared pointers is only supported for related types. Please use CastViewModel<> to cast to the correct type.");
 
 		WeakModel = InModel;
@@ -437,7 +438,7 @@ struct TWeakViewModelPtr : TWeakViewModelConversions<T>
 	template<typename OtherType>
 	TWeakViewModelPtr(const TSharedPtr<OtherType>& InModel)
 	{
-		static_assert(TPointerIsConvertibleFromTo<OtherType, T>::Value,
+		static_assert(UE::CPointerConvertibleTo<OtherType, T>,
 			"Construction from shared pointers is only supported for related types. Please use CastViewModel<> to cast to the correct type.");
 
 		WeakModel = InModel;
@@ -445,7 +446,7 @@ struct TWeakViewModelPtr : TWeakViewModelConversions<T>
 	template<typename OtherType>
 	TWeakViewModelPtr(const TSharedRef<OtherType>& InModel)
 	{
-		static_assert(TPointerIsConvertibleFromTo<OtherType, T>::Value,
+		static_assert(UE::CPointerConvertibleTo<OtherType, T>,
 			"Construction from shared pointers is only supported for related types. Please use CastViewModel<> to cast to the correct type.");
 
 		WeakModel = InModel;
@@ -454,7 +455,7 @@ struct TWeakViewModelPtr : TWeakViewModelConversions<T>
 	template<typename OtherType>
 	TWeakViewModelPtr(const TViewModelPtr<OtherType>& InModel)
 	{
-		static_assert(std::is_same_v<T, ViewModelType> || TPointerIsConvertibleFromTo<OtherType, T>::Value,
+		static_assert(std::is_same_v<T, ViewModelType> || UE::CPointerConvertibleTo<OtherType, T>,
 			"Construction from shared pointers is only supported for related types. Please use CastViewModel<> to cast to the correct type.");
 
 		WeakModel = InModel.AsModel();
@@ -463,7 +464,7 @@ struct TWeakViewModelPtr : TWeakViewModelConversions<T>
 	template<typename OtherType>
 	TWeakViewModelPtr& operator=(const TViewModelPtr<OtherType>& InModel)
 	{
-		static_assert(std::is_same_v<T, ViewModelType> || TPointerIsConvertibleFromTo<OtherType, T>::Value,
+		static_assert(std::is_same_v<T, ViewModelType> || UE::CPointerConvertibleTo<OtherType, T>,
 			"Construction from shared pointers is only supported for related types. Please use CastViewModel<> to cast to the correct type.");
 
 		WeakModel = InModel.AsModel();

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFrameworkComponent.h"
 #include "Engine/World.h"
@@ -25,14 +26,14 @@ public:
 	template <class T>
 	T* GetGameState() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, AGameStateBase>::Value, "'T' template parameter to GetGameState must be derived from AGameStateBase");
+		static_assert(UE::CPointerConvertibleTo<T, AGameStateBase>, "'T' template parameter to GetGameState must be derived from AGameStateBase");
 		return Cast<T>(GetOwner());
 	}
 
 	template <class T>
 	T* GetGameStateChecked() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, AGameStateBase>::Value, "'T' template parameter to GetGameStateChecked must be derived from AGameStateBase");
+		static_assert(UE::CPointerConvertibleTo<T, AGameStateBase>, "'T' template parameter to GetGameStateChecked must be derived from AGameStateBase");
 		return CastChecked<T>(GetOwner());
 	}
 
@@ -45,7 +46,7 @@ public:
 	T* GetGameMode() const
 	{
 		// Note: Intentionally getting the game mode from the world instead of the game state as it can be null during game state initialization
-		static_assert(TPointerIsConvertibleFromTo<T, AGameModeBase>::Value, "'T' template parameter to GetGameMode must be derived from AGameModeBase");
+		static_assert(UE::CPointerConvertibleTo<T, AGameModeBase>, "'T' template parameter to GetGameMode must be derived from AGameModeBase");
 		const UWorld* World = GetWorld();
 		return World ? World->GetAuthGameMode<T>() : nullptr;
 	}

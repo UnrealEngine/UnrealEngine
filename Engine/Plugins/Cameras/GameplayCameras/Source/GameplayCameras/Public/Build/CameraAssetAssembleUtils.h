@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "Core/BlendCameraNode.h"
 #include "Core/CameraAsset.h"
 #include "Core/CameraDirector.h"
@@ -15,7 +16,6 @@
 #include "Core/CameraVariableTableFwd.h"
 #include "Directors/SingleCameraDirector.h"
 #include "Nodes/Common/ArrayCameraNode.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/Package.h"
 
@@ -134,11 +134,7 @@ struct IHasNamedObjectRegistry
 /**
  * An assembler class for camera nodes.
  */
-template<
-	typename ParentType,
-	typename NodeType,
-	typename V = std::enable_if_t<TPointerIsConvertibleFromTo<NodeType, UCameraNode>::Value>
-	>
+template<typename ParentType, UE::CPointerConvertibleTo<UCameraNode> NodeType>
 class TCameraNodeAssembler 
 	: public TScopedConstruction<ParentType>
 	, public TCameraObjectInitializer<NodeType>
@@ -146,7 +142,7 @@ class TCameraNodeAssembler
 {
 public:
 
-	using ThisType = TCameraNodeAssembler<ParentType, NodeType, V>;
+	using ThisType = TCameraNodeAssembler<ParentType, NodeType>;
 
 	/** Creates a new instance of this assembler class. */
 	TCameraNodeAssembler(ParentType& InParent, UObject* Outer = nullptr)
@@ -167,8 +163,8 @@ public:
 	ThisType& Pin(NodeType*& OutPtr) { OutPtr = CameraNode; return *this; }
 
 	/** Give a name to the built camera node, to be recalled later. */
-	template<typename VV = std::enable_if_t<TPointerIsConvertibleFromTo<ParentType, IHasNamedObjectRegistry>::Value>>
 	ThisType& Named(const TCHAR* InName)
+		requires (UE::CPointerConvertibleTo<ParentType, IHasNamedObjectRegistry>)
 	{
 		TSharedPtr<FNamedObjectRegistry> NamedObjectRegistry = GetNamedObjectRegistry();
 		if (ensure(NamedObjectRegistry))
@@ -215,9 +211,9 @@ public:
 	 */
 	template<
 		typename ChildNodeType, 
-		typename ArrayItemType,
-		typename = std::enable_if_t<TPointerIsConvertibleFromTo<ChildNodeType, ArrayItemType>::Value>
+		typename ArrayItemType
 		>
+		requires (UE::CPointerConvertibleTo<ChildNodeType, ArrayItemType>)
 	TCameraNodeAssembler<ThisType, ChildNodeType>
 	AddChild(TArray<TObjectPtr<ArrayItemType>> NodeType::*ArrayField)
 	{
@@ -230,12 +226,8 @@ public:
 	/**
 	 * Convenience implementation of AddChild specifically for array nodes.
 	 */
-	template<
-		typename ChildNodeType,
-		typename = std::enable_if_t<
-			TPointerIsConvertibleFromTo<NodeType, UArrayCameraNode>::Value &&
-			TPointerIsConvertibleFromTo<ChildNodeType, UCameraNode>::Value>
-		>
+	template<UE::CPointerConvertibleTo<UCameraNode> ChildNodeType>
+		requires (UE::CPointerConvertibleTo<NodeType, UArrayCameraNode>)
 	TCameraNodeAssembler<ThisType, ChildNodeType>
 	AddArrayChild()
 	{
@@ -249,10 +241,8 @@ public:
 	 * around a parent class of the camera node's class. Mostly useful for implicit casting
 	 * when using AddChild().
 	 */
-	template<
-		typename OtherNodeType,
-		typename = std::enable_if_t<TPointerIsConvertibleFromTo<NodeType, OtherNodeType>::Value>
-		>
+	template<typename OtherNodeType>
+		requires (UE::CPointerConvertibleTo<NodeType, OtherNodeType>)
 	operator TCameraNodeAssembler<ParentType, OtherNodeType>() const
 	{
 		return TCameraNodeAssembler<ParentType, OtherNodeType>(
@@ -264,7 +254,7 @@ public:
 	/** Gets the named object registry from the parent. */
 	virtual TSharedPtr<FNamedObjectRegistry> GetNamedObjectRegistry() override
 	{
-		if constexpr (TPointerIsConvertibleFromTo<ParentType, IHasNamedObjectRegistry>::Value)
+		if constexpr (UE::CPointerConvertibleTo<ParentType, IHasNamedObjectRegistry>)
 		{
 			return TScopedConstruction<ParentType>::Parent.GetNamedObjectRegistry();
 		}
@@ -323,8 +313,8 @@ public:
 	ThisType& Pin(UCameraRigTransition*& OutPtr) { OutPtr = Transition; return *this; }
 
 	/** Give a name to the built transition, to be recalled later. */
-	template<typename VV = std::enable_if_t<TPointerIsConvertibleFromTo<ParentType, IHasNamedObjectRegistry>::Value>>
 	ThisType& Named(const TCHAR* InName)
+		requires (UE::CPointerConvertibleTo<ParentType, IHasNamedObjectRegistry>)
 	{
 		TSharedPtr<FNamedObjectRegistry> NamedObjectRegistry = GetNamedObjectRegistry();
 		if (ensure(NamedObjectRegistry))
@@ -338,10 +328,7 @@ public:
 	 * Creates a blend node of the given type, and returns an assembler for it.
 	 * You can go back to this transition assembler by calling Done() on the blend assembler.
 	 */
-	template<
-		typename BlendType,
-		typename = std::enable_if_t<TPointerIsConvertibleFromTo<BlendType, UBlendCameraNode>::Value>
-		>
+	template<UE::CPointerConvertibleTo<UBlendCameraNode> BlendType>
 	TCameraNodeAssembler<ThisType, BlendType> MakeBlend()
 	{
 		TCameraNodeAssembler<ThisType, BlendType> BlendAssembler(*this, Transition->GetOuter());
@@ -350,10 +337,7 @@ public:
 	}
 
 	/** Adds a transition condition. */
-	template<
-		typename ConditionType,
-		typename = std::enable_if_t<TPointerIsConvertibleFromTo<ConditionType, UCameraRigTransitionCondition>::Value>
-		>
+	template<UE::CPointerConvertibleTo<UCameraRigTransitionCondition> ConditionType>
 	ThisType& AddCondition()
 	{
 		ConditionType* NewCondition = NewObject<ConditionType>(Transition->GetOuter());
@@ -362,10 +346,7 @@ public:
 	}
 
 	/** Adds a transition condition. */
-	template<
-		typename ConditionType,
-		typename = std::enable_if_t<TPointerIsConvertibleFromTo<ConditionType, UCameraRigTransitionCondition>::Value>
-		>
+	template<UE::CPointerConvertibleTo<UCameraRigTransitionCondition> ConditionType>
 	ThisType& AddCondition(TFunction<void(ConditionType*)> SetupCallback)
 	{
 		ConditionType* NewCondition = NewObject<ConditionType>(Transition->GetOuter());
@@ -377,7 +358,7 @@ public:
 	/** Gets the named object registry from the parent. */
 	virtual TSharedPtr<FNamedObjectRegistry> GetNamedObjectRegistry() override
 	{
-		if constexpr (TPointerIsConvertibleFromTo<ParentType, IHasNamedObjectRegistry>::Value)
+		if constexpr (UE::CPointerConvertibleTo<ParentType, IHasNamedObjectRegistry>)
 		{
 			return TScopedConstruction<ParentType>::Parent.GetNamedObjectRegistry();
 		}
@@ -829,8 +810,7 @@ public:
  */
 template<
 	typename ParentType,
-	typename DirectorType,
-	typename V = std::enable_if_t<TPointerIsConvertibleFromTo<DirectorType, UCameraDirector>::Value>
+	UE::CPointerConvertibleTo<UCameraDirector> DirectorType
 	>
 class TCameraDirectorAssembler
 	: public TScopedConstruction<ParentType>
@@ -839,7 +819,7 @@ class TCameraDirectorAssembler
 {
 public:
 
-	using ThisType = TCameraDirectorAssembler<ParentType, DirectorType, V>;
+	using ThisType = TCameraDirectorAssembler<ParentType, DirectorType>;
 
 	/** Creates a new instance of this assembler class. */
 	TCameraDirectorAssembler(ParentType& InParent, UObject* Outer = nullptr)
@@ -860,8 +840,8 @@ public:
 	ThisType& Pin(DirectorType*& OutPtr) { OutPtr = CameraDirector; return *this; }
 
 	/** Give a name to the built camera drector, to be recalled later. */
-	template<typename VV = std::enable_if_t<TPointerIsConvertibleFromTo<ParentType, IHasNamedObjectRegistry>::Value>>
 	ThisType& Named(const TCHAR* InName)
+		requires (UE::CPointerConvertibleTo<ParentType, IHasNamedObjectRegistry>)
 	{
 		TSharedPtr<FNamedObjectRegistry> NamedObjectRegistry = GetNamedObjectRegistry();
 		if (ensure(NamedObjectRegistry))
@@ -900,7 +880,7 @@ public:
 	/** Gets the named object registry from the parent. */
 	virtual TSharedPtr<FNamedObjectRegistry> GetNamedObjectRegistry() override
 	{
-		if constexpr (TPointerIsConvertibleFromTo<ParentType, IHasNamedObjectRegistry>::Value)
+		if constexpr (UE::CPointerConvertibleTo<ParentType, IHasNamedObjectRegistry>)
 		{
 			return TScopedConstruction<ParentType>::Parent.GetNamedObjectRegistry();
 		}
@@ -1110,3 +1090,7 @@ public:
 }  // namespace UE::Cameras::Build
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
+#endif

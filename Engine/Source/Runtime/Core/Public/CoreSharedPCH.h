@@ -220,7 +220,6 @@
 #include "Templates/IsTriviallyCopyConstructible.h"
 #include "Templates/Less.h"
 #include "Templates/MemoryOps.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Templates/RefCounting.h"
 #include "Templates/ScopedCallback.h"
 #include "Templates/SharedPointer.h"
@@ -250,6 +249,7 @@
 #include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
 #include "Templates/IsPointer_DeprecatedIncludeOrder.h"
 #include "Templates/IsSigned_DeprecatedIncludeOrder.h"
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
 #include "Templates/RemoveExtent_DeprecatedIncludeOrder.h"
 #include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
 #endif

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "CoreTypes.h"
 #include "Containers/Map.h"
 #include "Containers/SparseArray.h"
@@ -34,8 +35,8 @@ struct FGarbageTraits
 	{
 		return false;
 	}
-	template<typename T>
-	inline static std::enable_if_t<TPointerIsConvertibleFromTo<T, const UObject>::Value, bool> IsGarbage(T* InObject)
+	template<UE::CPointerConvertibleTo<const UObject> T>
+	inline static bool IsGarbage(T* InObject)
 	{
 		constexpr bool bTypeDependentFalse = !std::is_same_v<T, T>;
 		static_assert(bTypeDependentFalse, "Raw object pointers are no longer supported. Please use TObjectPtr<T> instead.");

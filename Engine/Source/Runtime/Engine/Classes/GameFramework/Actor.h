@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "Stats/Stats.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectBaseUtility.h"
@@ -3829,7 +3830,7 @@ public:
 	template<class T>
 	T* FindComponentByClass() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, const UActorComponent>::Value, "'T' template parameter to FindComponentByClass must be derived from UActorComponent");
+		static_assert(UE::CPointerConvertibleTo<T, const UActorComponent>, "'T' template parameter to FindComponentByClass must be derived from UActorComponent");
 
 		return (T*)FindComponentByClass(T::StaticClass());
 	}
@@ -3838,13 +3839,13 @@ public:
 	template<class T>
 	T* FindComponentByTag(const FName& Tag) const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, const UActorComponent>::Value, "'T' template parameter to FindComponentByTag must be derived from UActorComponent");
+		static_assert(UE::CPointerConvertibleTo<T, const UActorComponent>, "'T' template parameter to FindComponentByTag must be derived from UActorComponent");
 
 		return (T*)FindComponentByTag(T::StaticClass(), Tag);
 	}
 
 	/** Templatized version of FindComponentByInterface that handles casting for you */
-	template<class T UE_REQUIRES(TPointerIsConvertibleFromTo<T, UInterface>::Value)>
+	template<UE::CPointerConvertibleTo<UInterface> T>
 	UE_DEPRECATED(5.5, "This version incorrectly casts to the UInterface type used for reflection. Use FindComponentByInterface<IMyInterface>() instead")
 	T* FindComponentByInterface() const
 	{
@@ -3923,7 +3924,7 @@ private:
 	template<class ComponentType, typename Func>
 	void ForEachComponent_Internal(TSubclassOf<UActorComponent> ComponentClass, bool bIncludeFromChildActors, Func InFunc) const
 	{
-		static_assert(TPointerIsConvertibleFromTo<ComponentType, const UActorComponent>::Value, "'ComponentType' template parameter to ForEachComponent must be derived from UActorComponent");
+		static_assert(UE::CPointerConvertibleTo<ComponentType, const UActorComponent>, "'ComponentType' template parameter to ForEachComponent must be derived from UActorComponent");
 		if (ComponentClass == UActorComponent::StaticClass())
 		{
 			if (bIncludeFromChildActors)

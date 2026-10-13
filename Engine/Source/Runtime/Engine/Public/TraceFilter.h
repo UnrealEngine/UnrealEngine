@@ -9,14 +9,11 @@
 #include "Animation/AnimInstance.h"
 #include "Components/ActorComponent.h"
 #include "Components/SkeletalMeshComponent.h" // Needed because AnimInstance::GetOwningComponent. (this only fails on clang compilers)
+#include "Concepts/PointerConvertibleTo.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
-#include "Templates/EnableIf.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
-
-#include <type_traits>
 
 #define TRACE_FILTERING_ENABLED (UE_TRACE_FORCE_ENABLED || UE_TRACE_MINIMAL_ENABLED || (UE_TRACE_ENABLED && !IS_PROGRAM && !UE_BUILD_SHIPPING))
 
@@ -26,43 +23,43 @@ struct FTraceFilter
 {
 	struct TObjectFilter
 	{
-		template<typename T>
-		static TEnableIf<TPointerIsConvertibleFromTo<std::remove_pointer_t<T>, UWorld>::Value, bool>::Type FORCEINLINE CanTrace(const T* Object)
+		template<UE::CPointerConvertibleTo<UWorld> T>
+		static bool FORCEINLINE CanTrace(const T* Object)
 		{
 			const UWorld* World = (const UWorld*)Object;
 			return IsObjectTraceable(World);
 		}
 
-		template<typename T>
-		static TEnableIf<TPointerIsConvertibleFromTo<std::remove_pointer_t<T>, AActor>::Value, bool>::Type FORCEINLINE CanTrace(const T* Object)
+		template<UE::CPointerConvertibleTo<AActor> T>
+		static bool FORCEINLINE CanTrace(const T* Object)
 		{
 			/** For an individual Actor, we expect it and the owning world to both be marked traceable */
 			const AActor* Actor = (const AActor*)Object;
 			return (IsObjectTraceable(Cast<UObject>(Actor)) && (Actor && CanTrace(Actor->GetWorld())));
 		}
 
-		template<typename T>
-		static TEnableIf<TPointerIsConvertibleFromTo<std::remove_pointer_t<T>, UActorComponent>::Value, bool>::Type FORCEINLINE CanTrace(const T* Object)
+		template<UE::CPointerConvertibleTo<UActorComponent> T>
+		static bool FORCEINLINE CanTrace(const T* Object)
 		{
 			/** For an individual Actor Component, we expect it or the owning actor to be marked traceable */
 			const UActorComponent* ActorComponent = (const UActorComponent*)Object;
 			return IsObjectTraceable(ActorComponent) || (ActorComponent && CanTrace(ActorComponent->GetOwner()));
 		}
 
-		template<typename T>
-		static TEnableIf<TPointerIsConvertibleFromTo<std::remove_pointer_t<T>, UAnimInstance>::Value, bool>::Type FORCEINLINE CanTrace(const T* Object)
+		template<UE::CPointerConvertibleTo<UAnimInstance> T>
+		static bool FORCEINLINE CanTrace(const T* Object)
 		{
 			/** For an AnimInstance object, we expect it or the owning component to be marked traceable */
 			const UAnimInstance* AnimInstance = (const UAnimInstance*)Object;
 			return IsObjectTraceable(AnimInstance) || (AnimInstance && CanTrace(AnimInstance->GetOwningComponent()));
 		}
 
-		template<typename T>
-		static TEnableIf<(!TPointerIsConvertibleFromTo<std::remove_pointer_t<T>, UActorComponent>::Value
-			&& !TPointerIsConvertibleFromTo<std::remove_pointer_t<T>, AActor>::Value
-			&& !TPointerIsConvertibleFromTo<std::remove_pointer_t<T>, UWorld>::Value
-			&& !TPointerIsConvertibleFromTo<std::remove_pointer_t<T>, UAnimInstance>::Value
-			&& TPointerIsConvertibleFromTo<std::remove_pointer_t<T>, UObject>::Value), bool>::Type FORCEINLINE CanTrace(const T* Object)
+		template<UE::CPointerConvertibleTo<UObject> T>
+			requires (!UE::CPointerConvertibleTo<T, UActorComponent>
+				&& !UE::CPointerConvertibleTo<T, AActor>
+				&& !UE::CPointerConvertibleTo<T, UWorld>
+				&& !UE::CPointerConvertibleTo<T, UAnimInstance>)
+		static bool FORCEINLINE CanTrace(const T* Object)
 		{
 			/** For an individual UObject, we expect it or the owning world to be marked traceable */
 			const UObject* BaseObject = (const UObject*)Object;
@@ -128,3 +125,9 @@ extern template ENGINE_API bool FTraceFilter::IsObjectTraceable<false>(const UOb
 	false
 
 #endif // TRACE_FILTERING_ENABLED
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/EnableIf.h"
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
+#include <type_traits>
+#endif

@@ -2,12 +2,11 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "CoreTypes.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/UnrealMathUtility.h"
 #include "Templates/AlignmentTemplates.h"
-#include "Templates/EnableIf.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Templates/UnrealTemplate.h"
 
 namespace UE::Cameras
@@ -49,12 +48,8 @@ protected:
 	 * Creates an object of the given type. Will allocate a new page buffer
 	 * if needed.
 	 */
-	template<typename ObjectType, typename ...ArgTypes>
-	typename TEnableIf<
-		TPointerIsConvertibleFromTo<ObjectType, BaseObjectType>::Value,
-		ObjectType*>
-		::Type
-	BuildObject(ArgTypes&&... InArgs);
+	template<UE::CPointerConvertibleTo<BaseObjectType> ObjectType, typename ...ArgTypes>
+	ObjectType* BuildObject(ArgTypes&&... InArgs);
 
 	/**
 	 * Allocates memory for an object of the given size and alignment, but
@@ -145,9 +140,8 @@ TCameraObjectStorage<BaseObjectType>::~TCameraObjectStorage()
 }
 
 template<typename BaseObjectType>
-template<typename ObjectType, typename ...ArgTypes>
-typename TEnableIf<TPointerIsConvertibleFromTo<ObjectType, BaseObjectType>::Value, ObjectType*>::Type
-TCameraObjectStorage<BaseObjectType>::BuildObject(ArgTypes&&... InArgs)
+template<UE::CPointerConvertibleTo<BaseObjectType> ObjectType, typename ...ArgTypes>
+ObjectType* TCameraObjectStorage<BaseObjectType>::BuildObject(ArgTypes&&... InArgs)
 {
 	const uint32 Sizeof = sizeof(ObjectType);
 	const uint32 Alignof = alignof(ObjectType);
@@ -306,3 +300,7 @@ void TCameraObjectStorage<BaseObjectType>::AllocatePage(uint32 InCapacity, uint3
 
 }  // namespace UE::Cameras
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Templates/EnableIf.h"
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
+#endif

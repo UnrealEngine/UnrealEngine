@@ -59,7 +59,6 @@
 #include "Templates/Function.h"
 #include "Templates/Decay.h"
 #include "Templates/Invoke.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Containers/Set.h"
 #include "Templates/TypeHash.h"
 #include "Containers/SparseArray.h"

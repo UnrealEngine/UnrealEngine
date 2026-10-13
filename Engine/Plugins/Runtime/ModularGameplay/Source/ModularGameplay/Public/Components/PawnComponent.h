@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "GameFrameworkComponent.h"
 #include "GameFramework/Pawn.h"
 #include "PawnComponent.generated.h"
@@ -26,14 +27,14 @@ public:
 	template <class T>
 	T* GetPawn() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APawn>::Value, "'T' template parameter to GetPawn must be derived from APawn");
+		static_assert(UE::CPointerConvertibleTo<T, APawn>, "'T' template parameter to GetPawn must be derived from APawn");
 		return Cast<T>(GetOwner());
 	}
 
 	template <class T>
 	T* GetPawnChecked() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APawn>::Value, "'T' template parameter to GetPawnChecked must be derived from APawn");
+		static_assert(UE::CPointerConvertibleTo<T, APawn>, "'T' template parameter to GetPawnChecked must be derived from APawn");
 		return CastChecked<T>(GetOwner());
 	}
 
@@ -45,7 +46,7 @@ public:
 	template <class T>
 	T* GetPlayerState() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APlayerState>::Value, "'T' template parameter to GetPlayerState must be derived from APlayerState");
+		static_assert(UE::CPointerConvertibleTo<T, APlayerState>, "'T' template parameter to GetPlayerState must be derived from APlayerState");
 		APawn* Pawn = GetPawn<APawn>();
 		return Pawn ? Pawn->GetPlayerState<T>() : nullptr;
 	}
@@ -54,7 +55,7 @@ public:
 	template <class T>
 	T* GetPlayerStateChecked() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APlayerState>::Value, "'T' template parameter to GetPlayerStateChecked must be derived from APlayerState");
+		static_assert(UE::CPointerConvertibleTo<T, APlayerState>, "'T' template parameter to GetPlayerStateChecked must be derived from APlayerState");
 		T* PlayerState = GetPawnChecked<APawn>()->GetPlayerState<T>();
 		check(PlayerState);
 		return PlayerState;
@@ -64,7 +65,7 @@ public:
 	template <class T>
 	T* GetController() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, AController>::Value, "'T' template parameter to GetController must be derived from AController");
+		static_assert(UE::CPointerConvertibleTo<T, AController>, "'T' template parameter to GetController must be derived from AController");
 		APawn* Pawn = GetPawn<APawn>();
 		return Pawn ? Pawn->GetController<T>() : nullptr;
 	}
@@ -73,7 +74,7 @@ public:
 	template <class T>
 	T* GetControllerChecked() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, AController>::Value, "'T' template parameter to GetControllerChecked must be derived from AController");
+		static_assert(UE::CPointerConvertibleTo<T, AController>, "'T' template parameter to GetControllerChecked must be derived from AController");
 		T* Controller = GetPawnChecked<APawn>()->GetController<T>();
 		check(Controller);
 		return Controller;

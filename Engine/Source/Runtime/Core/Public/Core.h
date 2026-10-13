@@ -55,7 +55,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "HAL/PlatformFileManager.h"
 #include "Misc/AssertionMacros.h"
 #include "HAL/UnrealMemory.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/IntegralConstant.h"
 #include "Templates/TypeCompatibleBytes.h"
@@ -312,6 +311,7 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Templates/IsIntegral_DeprecatedIncludeOrder.h"
 #include "Templates/IsPointer_DeprecatedIncludeOrder.h"
 #include "Templates/IsSigned_DeprecatedIncludeOrder.h"
+#include "Templates/PointerIsConvertibleFromTo_DeprecatedIncludeOrder.h"
 #include "Templates/RemoveExtent_DeprecatedIncludeOrder.h"
 #include "Templates/RemoveReference_DeprecatedIncludeOrder.h"
 #endif

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Chaos/Declares.h"
+#include "Concepts/PointerConvertibleTo.h"
 #include "Features/IModularFeature.h"
 #include "Math/Transform.h"
 
@@ -238,7 +239,7 @@ namespace Chaos
 	template<typename AdapterType>
 	struct TAutoRegisterCacheAdapter
 	{
-		static_assert(TPointerIsConvertibleFromTo<AdapterType, FComponentCacheAdapter>::Value, "AdapterType is not an adapter");
+		static_assert(UE::CPointerConvertibleTo<AdapterType, FComponentCacheAdapter>, "AdapterType is not an adapter");
 
 		TAutoRegisterCacheAdapter()
 		{

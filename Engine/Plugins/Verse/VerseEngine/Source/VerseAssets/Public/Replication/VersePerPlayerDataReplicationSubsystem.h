@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "Containers/Set.h"
 #include "GameFramework/Info.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -28,14 +29,14 @@ public:
 	template <class T = APlayerController>
 	T* GetPlayerController() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APlayerController>::Value, "'T' template parameter to GetPlayerController must be derived from APlayerController");
+		static_assert(UE::CPointerConvertibleTo<T, APlayerController>, "'T' template parameter to GetPlayerController must be derived from APlayerController");
 		return Cast<T>(GetOwner());
 	}
 
 	template <class T = APlayerController>
 	T* GetPlayerControllerChecked() const
 	{
-		static_assert(TPointerIsConvertibleFromTo<T, APlayerController>::Value, "'T' template parameter to GetPlayerControllerChecked must be derived from APlayerController");
+		static_assert(UE::CPointerConvertibleTo<T, APlayerController>, "'T' template parameter to GetPlayerControllerChecked must be derived from APlayerController");
 		return CastChecked<T>(GetOwner());
 	}
 

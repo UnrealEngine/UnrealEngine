@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "CoreMinimal.h"
 #include "Math/RandomStream.h"
 #include "Animation/AnimTypes.h"
@@ -93,7 +94,7 @@ struct FAnimNotifyEventReference
 	template<typename Type, typename... TArgs>
 	void AddContextData(TArgs&&... Args)
 	{
-		static_assert(TPointerIsConvertibleFromTo<Type, const UE::Anim::IAnimNotifyEventContextDataInterface>::Value, "'Type' template parameter to MakeContextData must be derived from IAnimNotifyEventContextDataInterface");
+		static_assert(UE::CPointerConvertibleTo<Type, const UE::Anim::IAnimNotifyEventContextDataInterface>, "'Type' template parameter to MakeContextData must be derived from IAnimNotifyEventContextDataInterface");
 		if (!ContextData.IsValid())
 		{
 			ContextData = MakeShared<TArray<TUniquePtr<const UE::Anim::IAnimNotifyEventContextDataInterface>>>();

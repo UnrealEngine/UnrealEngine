@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/PointerConvertibleTo.h"
 #include "SourceUri.h"
 #include "CoreMinimal.h"
 #include "Delegates/DelegateCombinations.h"
@@ -77,7 +78,7 @@ namespace UE::DatasmithImporter
 		template<typename ExternalSourceType>
 		void RegisterDirectLinkExternalSource(FName InName)
 		{
-			static_assert(TPointerIsConvertibleFromTo<ExternalSourceType, const FDirectLinkExternalSource>::Value, "RegisterDirectLinkExternalSource: ExternalSourceType must be a type derived from FDirectLinkExternalSource");
+			static_assert(UE::CPointerConvertibleTo<ExternalSourceType, const FDirectLinkExternalSource>, "RegisterDirectLinkExternalSource: ExternalSourceType must be a type derived from FDirectLinkExternalSource");
 
 			FDirectLinkExternalSourceRegisterInformation RegisterInformation;
 			RegisterInformation.Name = InName;
