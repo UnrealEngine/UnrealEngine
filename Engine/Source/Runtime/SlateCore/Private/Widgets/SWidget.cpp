@@ -119,6 +119,16 @@ static void ClearSparseAnnotationsForWidget(const SWidget* Widget)
 #endif
 }
 
+namespace UE::Slate
+{
+	static TAutoConsoleVariable<bool> CVarRepaintWidgetsThatCulledInOnPaint(
+		TEXT("Slate.RenderTransformFastPath.RepaintWidgetsThatCulledInOnPaint"),
+		true,
+		TEXT("When the render transform fast path moves a widget that skipped part of its own content in OnPaint because it was outside the culling rect "
+			"(for example a text layout skipping lines or runs), repaint it once it is inside the culling rect. Moving the cached drawing never restores the skipped content."),
+		ECVF_Default);
+}
+
 #if SLATE_CULL_WIDGETS
 
 float GCullingSlackFillPercent = 0.25f;
@@ -996,6 +1006,15 @@ void SWidget::UpdateFastPathRenderTransform(const FSlateRenderTransform& Delta, 
 	// If the culling rect didn't intersect before but does now, we need to repaint next frame.
 	if (bMayNeedCullRepaint
 		&& !FSlateRect::DoRectanglesIntersect(PreDeltaRect, InheritedCullingBounds)
+		&& FSlateRect::DoRectanglesIntersect(PersistentState.AllottedGeometry.GetRenderBoundingRect(), InheritedCullingBounds))
+	{
+		Invalidate(EInvalidateWidgetReason::Paint);
+	}
+	// A widget that skipped part of its own content when it painted (for example a text layout skipping lines or runs outside the
+	// culling rect) still has cached drawing, but moving it never brings the skipped content back. Repaint it once it is inside the
+	// culling rect. The flag is recomputed every paint, so this stops as soon as nothing is culled.
+	else if (PersistentState.bCulledInOnPaint
+		&& UE::Slate::CVarRepaintWidgetsThatCulledInOnPaint.GetValueOnGameThread()
 		&& FSlateRect::DoRectanglesIntersect(PersistentState.AllottedGeometry.GetRenderBoundingRect(), InheritedCullingBounds))
 	{
 		Invalidate(EInvalidateWidgetReason::Paint);

@@ -261,6 +261,7 @@ struct FSlateWidgetPersistentState
 		, bInheritedHittestability(false)
 		, bDeferredPainting(false)
 		, bClipsInOnPaint(false)
+		, bCulledInOnPaint(false)
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		, bIsInGameLayer(false)
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -290,6 +291,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * moving its cached drawing. Recomputed every paint, so a conditional push is tracked correctly.
 	 */
 	uint8 bClipsInOnPaint : 1;
+
+	/**
+	 * Set during paint when the widget skipped part of its own content from inside its OnPaint because it was outside
+	 * the culling rect (for example a text layout skipping lines or runs). The render transform fast path only moves
+	 * cached drawing, so it repaints these widgets once they move into the culling rect instead. Recomputed every
+	 * paint, so it clears once nothing is culled any more.
+	 */
+	uint8 bCulledInOnPaint : 1;
 
 	UE_DEPRECATED(5.8, "Use methods instead of direct field access")
 	uint8 bIsInGameLayer : 1;

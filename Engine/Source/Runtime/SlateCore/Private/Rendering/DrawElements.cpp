@@ -194,6 +194,7 @@ void FSlateWindowElementList::PushPaintingWidget(const SWidget& CurrentWidget, i
 
 		// Reset per paint - PushClip sets it again if this widget clips inside its own OnPaint.
 		CurrentWidget.PersistentState.bClipsInOnPaint = false;
+		CurrentWidget.PersistentState.bCulledInOnPaint = false;
 
 		WidgetDrawStack.Emplace(CurrentCacheHandle, CurrentWidget.IsVolatileIndirectly() || CurrentWidget.IsVolatile(), &CurrentWidget);
 	}
@@ -329,6 +330,18 @@ void FSlateWindowElementList::SetIsInOnPaint(bool bInOnPaint)
 	if (WidgetDrawStack.Num() > 0)
 	{
 		WidgetDrawStack.Top().bInOnPaint = bInOnPaint;
+	}
+}
+
+void FSlateWindowElementList::NotifyContentCulledInOnPaint()
+{
+	if (WidgetDrawStack.Num() > 0)
+	{
+		const FWidgetDrawElementState& CurrentWidgetState = WidgetDrawStack.Top();
+		if (CurrentWidgetState.bInOnPaint && CurrentWidgetState.Widget)
+		{
+			CurrentWidgetState.Widget->PersistentState.bCulledInOnPaint = true;
+		}
 	}
 }
 

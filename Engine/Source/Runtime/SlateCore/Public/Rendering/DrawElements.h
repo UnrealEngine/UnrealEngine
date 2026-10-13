@@ -334,6 +334,13 @@ public:
 	 */
 	SLATECORE_API void SetIsInOnPaint(bool bInOnPaint);
 
+	/**
+	 * Call from a widget's OnPaint when it leaves out part of its own content because it is outside the culling rect.
+	 * Cached drawing only moves with a render transform, so the render transform fast path uses this to repaint the
+	 * widget when it moves into view rather than leaving the culled content missing.
+	 */
+	SLATECORE_API void NotifyContentCulledInOnPaint();
+
 
 	FSlateClippingManager& GetClippingManager() { return ClippingManager; }
 	const FSlateClippingManager& GetClippingManager() const { return ClippingManager; }
