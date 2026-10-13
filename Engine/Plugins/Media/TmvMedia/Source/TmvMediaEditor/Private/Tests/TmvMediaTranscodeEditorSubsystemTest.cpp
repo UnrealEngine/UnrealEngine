@@ -4,12 +4,15 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Algo/AnyOf.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "Editor.h"
+#include "Encoder/ITmvMediaMuxerFactory.h"
 #include "Encoder/TmvMediaEncoderOptions.h"
 #include "Engine/TextureDefines.h"
 #include "HAL/FileManager.h"
 #include "IAssetTools.h"
+#include "ITmvMediaModule.h"
 #include "Misc/FileHelper.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/Paths.h"
@@ -48,6 +51,17 @@ namespace UE::TmvMediaEditor::Tests
 		return GEditor ? GEditor->GetEditorSubsystem<UTmvMediaTranscodeEditorSubsystem>() : nullptr;
 	}
 
+	/** Not every platform registers a muxer; container output needs one. */
+	static bool HasMuxerFactory()
+	{
+		TArray<TWeakPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe>> MuxerFactories;
+		if (const ITmvMediaModule* TmvMediaModule = ITmvMediaModule::Get())
+		{
+			TmvMediaModule->GetMuxerFactories(MuxerFactories);
+		}
+		return Algo::AnyOf(MuxerFactories, [](const TWeakPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe>& InFactory) { return InFactory.IsValid(); });
+	}
+
 	/** A job that passes validation, reading a file that does not exist. */
 	static FTmvMediaTranscodeListItem MakeJobWithMissingInput(const UTmvMediaTranscodeEditorSubsystem& InSubsystem)
 	{
@@ -55,6 +69,10 @@ namespace UE::TmvMediaEditor::Tests
 		Job.Name = TEXT("TmvMediaTranscodeEditorSubsystemTest");
 		Job.Settings.InputPath.FilePath = FPaths::Combine(FPaths::AutomationTransientDir(), TEXT("NoSuchInput"), TEXT("Missing.0001.exr"));
 		Job.Settings.OutputPath.Path = FPaths::Combine(FPaths::AutomationTransientDir(), TEXT("TmvMediaTranscodeEditorSubsystemSubmitTest"));
+		if (!HasMuxerFactory())
+		{
+			Job.Settings.OutputFormat = ETmvMediaTranscodeOutputFormat::FileSequence;
+		}
 		return Job;
 	}
 }
@@ -74,10 +92,11 @@ bool FTmvMediaTranscodeEditorSubsystemSubmitTest::RunTest(const FString& Paramet
 		return false;
 	}
 
+	const bool bHasMuxer = HasMuxerFactory();
 	const FTmvMediaTranscodeListItem DefaultJob = Subsystem->MakeTranscodeJob();
 	TestFalse(TEXT("A new job has a name"), DefaultJob.Name.IsEmpty());
 	TestTrue(TEXT("A new job has encoder options"), DefaultJob.EncoderOptions.IsValid());
-	TestFalse(TEXT("A new job has a muxer"), DefaultJob.Settings.Muxer.Name.IsNone());
+	TestEqual(TEXT("A new job has a muxer when one is registered"), !DefaultJob.Settings.Muxer.Name.IsNone(), bHasMuxer);
 	TestNotEqual(TEXT("New jobs have unique names"), DefaultJob.Name, Subsystem->MakeTranscodeJob().Name);
 
 	// Raise paths. A raise is also logged, so each is declared to keep the run free of unexpected errors.
@@ -91,7 +110,7 @@ bool FTmvMediaTranscodeEditorSubsystemSubmitTest::RunTest(const FString& Paramet
 	AddExpectedErrorPlain(TEXT("the asset path is longer than"), EAutomationExpectedErrorFlags::Contains, 1);
 	AddExpectedErrorPlain(TEXT("its encoder does not support the destination color space"), EAutomationExpectedErrorFlags::Contains, -1);
 	AddExpectedErrorPlain(TEXT("names an unknown Muxer"), EAutomationExpectedErrorFlags::Contains, 1);
-	AddExpectedErrorPlain(TEXT("that is not a valid file name"), EAutomationExpectedErrorFlags::Contains, 2);
+	AddExpectedErrorPlain(TEXT("that is not a valid file name"), EAutomationExpectedErrorFlags::Contains, bHasMuxer ? 2 : 1);
 
 	const FTmvMediaTranscodeListItem ValidJob = MakeJobWithMissingInput(*Subsystem);
 	ON_SCOPE_EXIT
@@ -126,10 +145,14 @@ bool FTmvMediaTranscodeEditorSubsystemSubmitTest::RunTest(const FString& Paramet
 	RaisedErrors = SubmitExpectingRaise(*Subsystem, Job);
 	TestTrue(TEXT("A container job with an unknown muxer raises"), RaisedErrors.Contains(TEXT("names an unknown Muxer")));
 
-	Job = ValidJob;
-	Job.Name = TEXT("../OutsideTheOutputFolder");
-	RaisedErrors = SubmitExpectingRaise(*Subsystem, Job);
-	TestTrue(TEXT("A job name with path separators raises when it names the output file"), RaisedErrors.Contains(TEXT("that is not a valid file name")));
+	// Only container output is named after the job's Name.
+	if (bHasMuxer)
+	{
+		Job = ValidJob;
+		Job.Name = TEXT("../OutsideTheOutputFolder");
+		RaisedErrors = SubmitExpectingRaise(*Subsystem, Job);
+		TestTrue(TEXT("A job name with path separators raises when it names the output file"), RaisedErrors.Contains(TEXT("that is not a valid file name")));
+	}
 
 	// Jobs accepted here read a missing input, so they fail to start.
 	AddExpectedErrorPlain(TEXT("Failed to validate"), EAutomationExpectedErrorFlags::Contains, -1);
