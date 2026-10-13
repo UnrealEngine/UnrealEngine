@@ -9,6 +9,7 @@
 #include "HAL/FileManager.h"
 #include "IDesktopPlatform.h"
 #include "IShaderAuditExtension.h"
+#include "Misc/Guid.h"
 #include "NasSHKScanner.h"
 #include "PipelineCacheUtilities.h"
 #include "ShaderAuditProgress.h"
@@ -275,9 +276,11 @@ FSessionFileInventory CacheSessionFiles(
 	{
 		FString SrcPath;
 		FString DstPath;
+		FString TempPath;
 		int64 FileSize;
 	};
 	TArray<FFileCopyEntry> FilesToCopy;
+	const FString DownloadSuffix = TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".sav-download");
 
 	auto QueueFiles = [&](const TArray<FString>& SrcFiles, const FString& DestSubDir)
 	{
@@ -297,7 +300,7 @@ FSessionFileInventory CacheSessionFiles(
 			}
 			else if (SrcSize > 0)
 			{
-				FilesToCopy.Add({ Src, Dst, SrcSize });
+				FilesToCopy.Add({ Src, Dst, Dst + DownloadSuffix, SrcSize });
 			}
 
 			LocalPaths.Add(MoveTemp(Dst));
@@ -343,7 +346,7 @@ FSessionFileInventory CacheSessionFiles(
 		if (!IFileManager::Get().MakeDirectory(*LocalSHKDir, true))
 		{
 			UE_LOGF(LogShaderAuditSessionCache, Error, "Failed to create directory: %ls", *LocalSHKDir);
-			return Result;
+			return FSessionFileInventory();
 		}
 	}
 	if (Options.bIncludeBytecode)
@@ -351,7 +354,7 @@ FSessionFileInventory CacheSessionFiles(
 		if (!IFileManager::Get().MakeDirectory(*LocalShaderLibDir, true))
 		{
 			UE_LOGF(LogShaderAuditSessionCache, Error, "Failed to create directory: %ls", *LocalShaderLibDir);
-			return Result;
+			return FSessionFileInventory();
 		}
 	}
 
@@ -360,12 +363,13 @@ FSessionFileInventory CacheSessionFiles(
 	std::atomic<int32> FilesDone{0};
 	std::atomic<bool> bCopyDone{false};
 	std::atomic<bool> bCancelled{false};
+	std::atomic<bool> bCopyFailed{false};
 
 	// Launch parallel copy on a worker thread
 	const int32 NumFiles = FilesToCopy.Num();
-	TFuture<void> CopyTask = Async(EAsyncExecution::Thread, [&FilesToCopy, &BytesCopied, &FilesDone, &bCopyDone, &bCancelled]()
+	TFuture<void> CopyTask = Async(EAsyncExecution::Thread, [&FilesToCopy, &BytesCopied, &FilesDone, &bCopyDone, &bCancelled, &bCopyFailed]()
 	{
-		ParallelFor(FilesToCopy.Num(), [&](int32 Idx)
+		ParallelFor(FilesToCopy.Num(), [&FilesToCopy, &BytesCopied, &FilesDone, &bCancelled, &bCopyFailed](int32 Idx)
 		{
 			if (bCancelled.load(std::memory_order_relaxed))
 			{
@@ -402,15 +406,28 @@ FSessionFileInventory CacheSessionFiles(
 
 			FAtomicCopyProgress Progress(BytesCopied, Entry.FileSize, bCancelled);
 			uint32 CopyResult = IFileManager::Get().Copy(
-				*Entry.DstPath, *Entry.SrcPath,
+				*Entry.TempPath, *Entry.SrcPath,
 				true,  // Replace
 				true,  // EvenIfReadOnly
 				false, // Attributes
 				&Progress);
 
-			if (CopyResult != COPY_OK)
+			// A copy that finished before the cancel is still published.
+			if (CopyResult == COPY_Canceled)
 			{
+				return;
+			}
+			// The scan's file size may be stale, so compare against the source as it is now.
+			const int64 CopiedSize = IFileManager::Get().FileSize(*Entry.TempPath);
+			if (CopyResult != COPY_OK || CopiedSize <= 0 || CopiedSize != IFileManager::Get().FileSize(*Entry.SrcPath))
+			{
+				bCopyFailed.store(true, std::memory_order_relaxed);
 				UE_LOGF(LogShaderAuditSessionCache, Error, "Failed to copy: %ls", *Entry.SrcPath);
+			}
+			else if (!IFileManager::Get().Move(*Entry.DstPath, *Entry.TempPath, true, true, false, true))
+			{
+				bCopyFailed.store(true, std::memory_order_relaxed);
+				UE_LOGF(LogShaderAuditSessionCache, Error, "Failed to publish cached file: %ls", *Entry.DstPath);
 			}
 
 			FilesDone.fetch_add(1, std::memory_order_relaxed);
@@ -469,14 +486,17 @@ FSessionFileInventory CacheSessionFiles(
 	// (locals captured by reference must outlive the task)
 	CopyTask.Wait();
 
-	if (bCancelled.load(std::memory_order_relaxed))
+	for (const FFileCopyEntry& Entry : FilesToCopy)
 	{
-		// Clean up partially copied files
-		for (const FFileCopyEntry& Entry : FilesToCopy)
+		IFileManager::Get().Delete(*Entry.TempPath, false, false, true);
+	}
+	// A cancel that came after the last copy finished skipped nothing, so only skipped files count as canceled.
+	if (FilesDone.load(std::memory_order_relaxed) != NumFiles || bCopyFailed.load(std::memory_order_relaxed))
+	{
+		if (!bCopyFailed.load(std::memory_order_relaxed))
 		{
-			IFileManager::Get().Delete(*Entry.DstPath, false, false, true);
+			UE_LOGF(LogShaderAuditSessionCache, Display, "Caching canceled by user: %d of %d file(s) cached to %ls.", FilesDone.load(std::memory_order_relaxed), NumFiles, *DestDir);
 		}
-		UE_LOGF(LogShaderAuditSessionCache, Display, "Caching cancelled by user, cleaned up partial files.");
 		return FSessionFileInventory();
 	}
 
@@ -729,7 +749,7 @@ bool ClearCachedSessionDir(const FString& DirToDelete)
 	// Safety: only delete known shader cache file types. Never do a blind recursive
 	// directory delete -- if DirToDelete somehow points at the wrong place we don't
 	// want to destroy arbitrary user data.
-	static const TArray<FString> AllowedExtensions = { TEXT(".shk"), TEXT(".ushaderbytecode") };
+	static const TArray<FString> AllowedExtensions = { TEXT(".shk"), TEXT(".ushaderbytecode"), TEXT(".sav-download") };
 
 	IFileManager& FM = IFileManager::Get();
 	int32 FilesDeleted = 0;
@@ -748,8 +768,14 @@ bool ClearCachedSessionDir(const FString& DirToDelete)
 		{
 			if (PathView.EndsWith(Ext, ESearchCase::IgnoreCase))
 			{
-				FM.Delete(Path, false, false, true);
-				++FilesDeleted;
+				if (FM.Delete(Path, false, false, true))
+				{
+					++FilesDeleted;
+				}
+				else
+				{
+					UE_LOGF(LogShaderAuditSessionCache, Warning, "Failed to delete cached file: %ls", Path);
+				}
 				break;
 			}
 		}

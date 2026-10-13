@@ -6,6 +6,8 @@
 #include "ShaderAuditSession.h"
 #include <atomic>
 
+class FNasScanProgress;
+
 /**
  * Parsed representation of a NAS SHK filename.
  * Filename format: {Branch}-{Project}-{CL}-{TargetType}-{LibraryName}-{FormatName}.shk
@@ -103,10 +105,11 @@ struct FNasBuildGroup
 	int32 GetNumFormats() const;
 
 	/**
-	 * Resolve the best format key per base key (Local preferred over NAS).
+	 * Resolve the best format key per base key. A cached row wins unless it has fewer SHK bytes than the remote row,
+	 * or, with bRequireBytecode, fewer known bytecode bytes.
 	 * Returns a map of BaseKey -> best full FormatKey.
 	 */
-	TMap<FString, FString> ResolveBestFormats() const;
+	TMap<FString, FString> ResolveBestFormats(bool bRequireBytecode) const;
 };
 
 /** Result of a NAS scan operation. */
@@ -168,6 +171,8 @@ public:
 		bool bIsCached,
 		TFunction<void(const FNasScanResult&)> OnProgress = nullptr,
 		const std::atomic<bool>* bCancelFlag = nullptr);
+
+	static TSharedRef<FNasScanProgress, ESPMode::ThreadSafe> StartProgressScan(const FString& NasDir);
 
 	/**
 	 * Scan a local cache directory recursively for ShaderStableInfo-*.shk files.

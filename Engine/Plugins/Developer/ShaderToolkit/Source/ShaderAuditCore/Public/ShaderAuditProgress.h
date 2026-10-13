@@ -10,6 +10,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
 #include "Framework/Application/SlateApplication.h"
+#include <atomic>
 
 /**
  * RAII progress reporter that works in both editor and standalone.
@@ -30,6 +31,8 @@ public:
 		{
 			return;
 		}
+
+		GetActiveCount().fetch_add(1, std::memory_order_relaxed);
 
 		if (GIsEditor)
 		{
@@ -86,11 +89,26 @@ public:
 
 	~FScopedProgressTask()
 	{
+		if (!bSilent)
+		{
+			GetActiveCount().fetch_sub(1, std::memory_order_relaxed);
+		}
 		if (ProgressWindow.IsValid())
 		{
 			ProgressWindow->RequestDestroyWindow();
 			ProgressWindow.Reset();
 		}
+	}
+
+	FScopedProgressTask(const FScopedProgressTask&) = delete;
+	FScopedProgressTask& operator=(const FScopedProgressTask&) = delete;
+	FScopedProgressTask(FScopedProgressTask&&) = delete;
+	FScopedProgressTask& operator=(FScopedProgressTask&&) = delete;
+
+	/** True while a non-silent task in any module may pump Slate, so UI callbacks can re-enter. */
+	static bool IsAnyActive()
+	{
+		return GetActiveCount().load(std::memory_order_relaxed) > 0;
 	}
 
 	void EnterProgressFrame(float Work = 1.f, const FText& Text = FText())
@@ -123,6 +141,9 @@ public:
 	}
 
 private:
+	/** Defined in ShaderAuditCore so that every module shares one counter. */
+	SHADERAUDITCORE_API static std::atomic<int32>& GetActiveCount();
+
 	float TotalWork;
 	float CompletedWork;
 	FText Description;

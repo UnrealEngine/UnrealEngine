@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NasSHKScanner.h"
+#include "NasSHKScanProgress.h"
 
 #include "Async/Async.h"
 #include "HAL/FileManager.h"
@@ -150,16 +151,29 @@ int32 FNasBuildGroup::GetNumFormats() const
 	return BaseKeys.Num();
 }
 
-TMap<FString, FString> FNasBuildGroup::ResolveBestFormats() const
+TMap<FString, FString> FNasBuildGroup::ResolveBestFormats(bool bRequireBytecode) const
 {
 	TMap<FString, FString> BestFormatKeys;
 	for (const TPair<FString, FSessionFileInventory>& Pair : Formats)
 	{
 		const FString BaseKey = GetBaseFormatKey(Pair.Key);
 		FString* Existing = BestFormatKeys.Find(BaseKey);
-		if (!Existing || IsFormatCached(Pair.Key))
+		if (!Existing)
 		{
 			BestFormatKeys.Add(BaseKey, Pair.Key);
+		}
+		else if (IsFormatCached(Pair.Key) != IsFormatCached(*Existing))
+		{
+			// A failed or canceled copy leaves a partial cached row. Keep the remote row visible so Cache can finish it.
+			// Bytecode sizes are known only after a Gather (-1 before), so compare them only when both are known.
+			const FString CachedKey = IsFormatCached(Pair.Key) ? Pair.Key : *Existing;
+			const FString RemoteKey = IsFormatCached(Pair.Key) ? *Existing : Pair.Key;
+			const FSessionFileInventory& Cached = Formats.FindChecked(CachedKey);
+			const FSessionFileInventory& Remote = Formats.FindChecked(RemoteKey);
+			const bool bMissingBytecode = bRequireBytecode && Remote.BytecodeTotalBytes > 0 && Cached.BytecodeTotalBytes >= 0
+				&& Cached.BytecodeTotalBytes < Remote.BytecodeTotalBytes;
+			const bool bCachedComplete = Cached.SHKTotalBytes >= Remote.SHKTotalBytes && !bMissingBytecode;
+			*Existing = bCachedComplete ? CachedKey : RemoteKey;
 		}
 	}
 	return BestFormatKeys;
@@ -334,6 +348,66 @@ FNasScanResult FNasSHKScanner::ScanDirectory(
 	});
 
 	return Acc.Finalize();
+}
+
+TSharedRef<FNasScanProgress, ESPMode::ThreadSafe> FNasSHKScanner::StartProgressScan(const FString& NasDir)
+{
+	TSharedRef<FNasScanProgress, ESPMode::ThreadSafe> Progress = MakeShared<FNasScanProgress, ESPMode::ThreadSafe>();
+	if (NasDir.IsEmpty())
+	{
+		Progress->Complete(FString());
+		return Progress;
+	}
+
+	Async(EAsyncExecution::Thread, [NasDir, Progress]()
+	{
+		// An unreachable share would otherwise look like an empty one.
+		if (!IFileManager::Get().DirectoryExists(*NasDir))
+		{
+			Progress->Complete(FString::Printf(TEXT("NAS directory '%s' is not reachable."), *NasDir));
+			return;
+		}
+
+		const bool bIterated = IFileManager::Get().IterateDirectoryStat(*NasDir, [Progress](const TCHAR* FilenameOrDir, const FFileStatData& StatData) -> bool
+		{
+			if (Progress->IsCanceled())
+			{
+				return false;
+			}
+
+			if (StatData.bIsDirectory)
+			{
+				return true;
+			}
+
+			const FString Filename = FPaths::GetCleanFilename(FilenameOrDir);
+			if (!Filename.EndsWith(TEXT(".shk"), ESearchCase::IgnoreCase))
+			{
+				return true;
+			}
+
+			FNasSHKEntry Entry;
+			if (!FNasSHKEntry::Parse(Filename, Entry))
+			{
+				return true;
+			}
+
+			Entry.FullPath = FString(FilenameOrDir);
+			Entry.bIsCached = false;
+			Progress->AddEntry(MoveTemp(Entry), StatData);
+			return true;
+		});
+
+		// Directory iteration stops silently if the share drops, so check that it is still there.
+		if (!Progress->IsCanceled() && (!bIterated || !IFileManager::Get().DirectoryExists(*NasDir)))
+		{
+			Progress->Complete(FString::Printf(TEXT("NAS directory '%s' became unreachable during the scan."), *NasDir));
+			return;
+		}
+		Progress->Complete(FString());
+	});
+
+	return Progress;
 }
 
 FNasScanResult FNasSHKScanner::ScanLocalCache(const FString& CacheDir)

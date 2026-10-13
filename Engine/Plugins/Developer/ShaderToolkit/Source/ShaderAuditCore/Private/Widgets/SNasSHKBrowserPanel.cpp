@@ -2,20 +2,20 @@
 
 #include "Widgets/SNasSHKBrowserPanel.h"
 
-#include "Async/Async.h"
+#include "Algo/Compare.h"
 #include "DesktopPlatformModule.h"
-#include "Dialog/SCustomDialog.h"
-#include "Framework/Application/SlateApplication.h"
 #include "IDesktopPlatform.h"
 #include "Misc/App.h"
+#include "Misc/Paths.h"
 #include "NasSHKScanner.h"
 #include "ShaderAuditSession.h"
 #include "ShaderAuditTypes.h"
+#include "ShaderAuditProgress.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
@@ -24,6 +24,33 @@
 #include "Widgets/Views/STableRow.h"
 
 #define LOCTEXT_NAMESPACE "NasSHKBrowser"
+
+namespace
+{
+	using UE::ShaderAudit::EShaderAuditBuildSource;
+	using UE::ShaderAudit::FShaderAuditBuildBackend;
+	using UE::ShaderAudit::FShaderAuditRowLabel;
+
+	const TCHAR* const AllBranchesOption = TEXT("(All)");
+
+	FSlateColor GetLabelColor(const FShaderAuditRowLabel& Label)
+	{
+		if (Label.Color.IsSet())
+		{
+			return FSlateColor(Label.Color.GetValue());
+		}
+		return Label.bSubdued ? FSlateColor::UseSubduedForeground() : FSlateColor::UseForeground();
+	}
+
+	TSharedRef<STextBlock> MakeLabelText(const FShaderAuditRowLabel& Label, int32 FontSize)
+	{
+		return SNew(STextBlock)
+			.Text(Label.Text)
+			.ToolTipText(Label.ToolTip)
+			.ColorAndOpacity(GetLabelColor(Label))
+			.Font(FCoreStyle::GetDefaultFontStyle("Regular", FontSize));
+	}
+}
 
 // ============================================================================
 // Row widget
@@ -34,81 +61,74 @@ class SNasBrowserRow : public SMultiColumnTableRow<TSharedPtr<FNasBrowserItem>>
 public:
 	SLATE_BEGIN_ARGS(SNasBrowserRow) {}
 		SLATE_ARGUMENT(TSharedPtr<FNasBrowserItem>, Item)
+		SLATE_ARGUMENT(TWeakPtr<FShaderAuditBuildBackend>, Backend)
 		SLATE_EVENT(FSimpleDelegate, OnClearCache)
 		SLATE_EVENT(FSimpleDelegate, OnLoad)
-		SLATE_ARGUMENT(TWeakPtr<SNasSHKBrowserPanel>, OwnerPanel)
-		SLATE_ARGUMENT(FString, GroupKey)
-		SLATE_ARGUMENT(FString, FormatKey)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable)
 	{
 		Item = InArgs._Item;
+		WeakBackend = InArgs._Backend;
 		OnClearCache = InArgs._OnClearCache;
 		OnLoad = InArgs._OnLoad;
-		WeakPanel = InArgs._OwnerPanel;
-		GroupKey = InArgs._GroupKey;
-		FormatKey = InArgs._FormatKey;
+		if (Item.IsValid() && Item->Group.IsValid())
+		{
+			GroupKey = Item->Group->GetGroupKey();
+			FormatKey = Item->FormatKey;
+		}
 		SMultiColumnTableRow::Construct(SMultiColumnTableRow::FArguments().Padding(FMargin(4.f, 2.f)), OwnerTable);
 	}
+
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override
 	{
-		if (!Item.IsValid())
+		const TSharedPtr<FShaderAuditBuildBackend> Backend = WeakBackend.Pin();
+		if (!Item.IsValid() || !Item->Group.IsValid() || !Backend.IsValid())
 		{
 			return SNullWidget::NullWidget;
 		}
 
 		const bool bIsHeader = Item->Type == FNasBrowserItem::EType::GroupHeader;
+		const FNasBuildGroup& Group = *Item->Group;
 
 		// ---- Branch column ----
 		if (InColumnName == TEXT("Branch"))
 		{
-			if (bIsHeader && Item->Group.IsValid())
-			{
-				return SNew(STextBlock)
-					.Text(FText::FromString(Item->Group->Branch))
-					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 10));
-			}
-			return SNullWidget::NullWidget;
+			return bIsHeader ? MakeLabelText(Backend->GetGroupBranchLabel(Group), 10) : SNullWidget::NullWidget;
 		}
 
 		// ---- CL column ----
 		if (InColumnName == TEXT("CL"))
 		{
-			if (bIsHeader && Item->Group.IsValid())
+			if (bIsHeader)
 			{
 				return SNew(STextBlock)
-					.Text(FText::AsNumber(Item->Group->CL))
+					.Text(FText::AsNumber(Group.CL))
 					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 10));
 			}
-			// Child rows: empty CL column
 			return SNullWidget::NullWidget;
 		}
 
 		// ---- Formats column ----
 		if (InColumnName == TEXT("Formats"))
 		{
-			if (bIsHeader && Item->Group.IsValid())
+			if (bIsHeader)
 			{
-				// Show format count (row click handles expand/collapse)
-				const int32 NumFormats = Item->Group->GetNumFormats();
+				const FShaderAuditRowLabel Label = Backend->GetGroupFormatsLabel(Group);
 				return SNew(STextBlock)
-					.Text(FText::Format(
-						LOCTEXT("FormatCount", "   {0} format(s)"),
-						FText::AsNumber(NumFormats)));
+					.Text(Label.Text)
+					.ToolTipText(Label.ToolTip)
+					.ColorAndOpacity(GetLabelColor(Label));
 			}
-			else if (const FSessionFileInventory* Inv = Item->GetInventory())
+			if (const FSessionFileInventory* Inv = Item->GetInventory())
 			{
-				// Child row: indented format name + size info
-				// Extract FormatName from the FormatKey ("TargetType|FormatName|Source")
-				const FString BaseKey = FNasBuildGroup::GetBaseFormatKey(Item->FormatKey);
-				FString DisplayFormatName = BaseKey;
+				// FormatKey is "TargetType|FormatName|Source".
+				FString DisplayFormatName = FNasBuildGroup::GetBaseFormatKey(Item->FormatKey);
 				int32 PipeIdx;
 				if (DisplayFormatName.FindChar(TEXT('|'), PipeIdx))
 				{
 					DisplayFormatName = DisplayFormatName.Mid(PipeIdx + 1);
 				}
-				FText DisplayText = FText::FromString(DisplayFormatName);
 
 				return SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
@@ -116,7 +136,7 @@ public:
 					.Padding(20.f, 0.f, 4.f, 0.f)
 					[
 						SNew(STextBlock)
-						.Text(DisplayText)
+						.Text(FText::FromString(DisplayFormatName))
 					]
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
@@ -126,13 +146,12 @@ public:
 						SNew(STextBlock)
 						.Text_Lambda([GroupWeak = TWeakPtr<FNasBuildGroup>(Item->Group), FKey = FormatKey]() -> FText
 						{
-							auto Group = GroupWeak.Pin();
-							const FSessionFileInventory* LiveInv = Group ? Group->Formats.Find(FKey) : nullptr;
+							auto LiveGroup = GroupWeak.Pin();
+							const FSessionFileInventory* LiveInv = LiveGroup ? LiveGroup->Formats.Find(FKey) : nullptr;
 							if (!LiveInv || LiveInv->SHKTotalBytes <= 0) { return FText::GetEmpty(); }
 
 							const int32 SHKCount = LiveInv->SHKFiles.Num();
 							const FString SHKSize = UE::ShaderAudit::Utils::FormatBytes(LiveInv->SHKTotalBytes);
-
 							if (LiveInv->BytecodeTotalBytes > 0)
 							{
 								const FString BytecodeSize = UE::ShaderAudit::Utils::FormatBytes(LiveInv->BytecodeTotalBytes);
@@ -154,10 +173,10 @@ public:
 						.Radius(6.f)
 						.NumPieces(4)
 						.Period(0.75f)
-						.Visibility_Lambda([PanelWeak = WeakPanel, GKey = GroupKey, FKey = FormatKey]() -> EVisibility
+						.Visibility_Lambda([BackendWeak = WeakBackend, GKey = GroupKey, FKey = FormatKey]() -> EVisibility
 						{
-							auto Panel = PanelWeak.Pin();
-							return (Panel && Panel->IsFormatPending(GKey, FKey)) ? EVisibility::Visible : EVisibility::Collapsed;
+							const TSharedPtr<FShaderAuditBuildBackend> LiveBackend = BackendWeak.Pin();
+							return (LiveBackend && LiveBackend->IsFormatPending(GKey, FKey)) ? EVisibility::Visible : EVisibility::Collapsed;
 						})
 					];
 			}
@@ -207,38 +226,17 @@ public:
 		// ---- Status column ----
 		if (InColumnName == TEXT("Status"))
 		{
-			if (bIsHeader && Item->Group.IsValid())
+			const bool bCanClear = Backend->SupportsClearCache();
+			if (bIsHeader)
 			{
-				// Group header: overall status + clear cache button
-				const int32 NumCached = Item->Group->GetNumCachedFormats();
-				const int32 NumFormats = Item->Group->GetNumFormats();
-				const bool bHasCached = NumCached > 0;
-				const bool bAllCached = (NumCached == NumFormats);
-				FText StatusText;
-				FLinearColor StatusColor;
-				if (bAllCached)
-				{
-					StatusText = LOCTEXT("StatusCached", "Cached");
-					StatusColor = FLinearColor::Green;
-				}
-				else if (bHasCached)
-				{
-					StatusText = LOCTEXT("StatusPartial", "Partial");
-					StatusColor = FLinearColor(0.8f, 0.7f, 0.2f);
-				}
-				else
-				{
-					StatusText = LOCTEXT("StatusNAS", "NAS");
-					StatusColor = FSlateColor::UseForeground().GetSpecifiedColor();
-				}
+				const bool bHasCached = bCanClear && Group.GetNumCachedFormats() > 0;
 				return SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					.VAlign(VAlign_Center)
 					[
-						SNew(STextBlock)
-						.Text(StatusText)
-						.ColorAndOpacity(FSlateColor(StatusColor))
+						// Read once: every backend change rebuilds the rows.
+						MakeLabelText(Backend->GetGroupStatusLabel(Group), 9)
 					]
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
@@ -249,6 +247,11 @@ public:
 						.ContentPadding(0)
 						.Visibility(bHasCached ? EVisibility::Visible : EVisibility::Collapsed)
 						.ToolTipText(LOCTEXT("ClearCLTip", "Remove cached files for this CL"))
+						.IsEnabled_Lambda([BackendWeak = WeakBackend]()
+						{
+							const TSharedPtr<FShaderAuditBuildBackend> LiveBackend = BackendWeak.Pin();
+							return LiveBackend && LiveBackend->CanClearCache();
+						})
 						.OnClicked_Lambda([this]() -> FReply
 						{
 							OnClearCache.ExecuteIfBound();
@@ -262,37 +265,76 @@ public:
 						]
 					];
 			}
-			else if (Item->GetInventory())
+			if (Item->GetInventory())
 			{
-				const bool bEntryCached = Item->IsCached();
-				// Format entry: Load button + cached/NAS label + clear cache
+				const bool bEntryCached = bCanClear && Item->IsCached();
 				return SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					.VAlign(VAlign_Center)
 					[
 						SNew(SButton)
-						.Text(LOCTEXT("LoadEntryBtn", "Load"))
-						.Visibility_Lambda([PanelWeak = WeakPanel, GKey = GroupKey, FKey = FormatKey]() -> EVisibility
+						.Text_Lambda([BackendWeak = WeakBackend, GKey = GroupKey, FKey = FormatKey]()
 						{
-							auto Panel = PanelWeak.Pin();
-							return (Panel && !Panel->IsFormatPending(GKey, FKey)) ? EVisibility::Visible : EVisibility::Hidden;
+							const TSharedPtr<FShaderAuditBuildBackend> LiveBackend = BackendWeak.Pin();
+							if (!LiveBackend)
+							{
+								return LOCTEXT("LoadEntryBtn", "Load");
+							}
+							if (LiveBackend->IsFormatQueued(GKey, FKey))
+							{
+								return LOCTEXT("CancelQueuedLoadEntryBtn", "Cancel queued");
+							}
+							return LiveBackend->IsFormatLoading(GKey, FKey)
+								? (LiveBackend->CanCancelFormat(GKey, FKey) ? LOCTEXT("CancelLoadEntryBtn", "Cancel") : LOCTEXT("CancelingLoadEntryBtn", "Canceling"))
+								: (FNasBuildGroup::IsFormatCached(FKey) ? LOCTEXT("LoadEntryBtn", "Load") : LOCTEXT("CacheEntryBtn", "Cache"));
 						})
-						.OnClicked_Lambda([this]() -> FReply
+						.IsEnabled_Lambda([BackendWeak = WeakBackend, GKey = GroupKey, FKey = FormatKey]()
 						{
-							OnLoad.ExecuteIfBound();
+							const TSharedPtr<FShaderAuditBuildBackend> LiveBackend = BackendWeak.Pin();
+							return LiveBackend && (LiveBackend->CanCancelFormat(GKey, FKey) || LiveBackend->CanLoadFormat(GKey, FKey));
+						})
+						.OnClicked_Lambda([this, BackendWeak = WeakBackend, GKey = GroupKey, FKey = FormatKey]() -> FReply
+						{
+							const TSharedPtr<FShaderAuditBuildBackend> LiveBackend = BackendWeak.Pin();
+							if (LiveBackend && (LiveBackend->IsFormatLoading(GKey, FKey) || LiveBackend->IsFormatQueued(GKey, FKey)))
+							{
+								LiveBackend->CancelFormat(GKey, FKey);
+							}
+							else
+							{
+								OnLoad.ExecuteIfBound();
+							}
 							return FReply::Handled();
 						})
 					]
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					.VAlign(VAlign_Center)
+					.Padding(4.f, 0.f, 0.f, 0.f)
+					[
+						SNew(SBox)
+						.WidthOverride(100.f)
+						[
+						SNew(SProgressBar)
+						.Percent_Lambda([BackendWeak = WeakBackend, GKey = GroupKey, FKey = FormatKey]()
+						{
+							const TSharedPtr<FShaderAuditBuildBackend> LiveBackend = BackendWeak.Pin();
+							return LiveBackend ? LiveBackend->GetFormatProgress(GKey, FKey) : TOptional<float>();
+						})
+						.Visibility_Lambda([BackendWeak = WeakBackend, GKey = GroupKey, FKey = FormatKey]()
+						{
+							const TSharedPtr<FShaderAuditBuildBackend> LiveBackend = BackendWeak.Pin();
+							return LiveBackend && LiveBackend->IsFormatLoading(GKey, FKey) ? EVisibility::Visible : EVisibility::Collapsed;
+						})
+						]
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
 					.Padding(6.f, 0.f, 0.f, 0.f)
 					[
-						SNew(STextBlock)
-						.Text(bEntryCached ? LOCTEXT("EntryCached", "Cached") : LOCTEXT("EntryNAS", "NAS"))
-						.ColorAndOpacity(bEntryCached ? FLinearColor::Green : FSlateColor::UseForeground())
-						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
+						MakeLabelText(Backend->GetFormatStatusLabel(Group, FormatKey), 9)
 					]
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
@@ -303,6 +345,11 @@ public:
 						.ContentPadding(0)
 						.Visibility(bEntryCached ? EVisibility::Visible : EVisibility::Collapsed)
 						.ToolTipText(LOCTEXT("ClearEntryTip", "Remove this cached file"))
+						.IsEnabled_Lambda([BackendWeak = WeakBackend]()
+						{
+							const TSharedPtr<FShaderAuditBuildBackend> LiveBackend = BackendWeak.Pin();
+							return LiveBackend && LiveBackend->CanClearCache();
+						})
 						.OnClicked_Lambda([this]() -> FReply
 						{
 							OnClearCache.ExecuteIfBound();
@@ -324,74 +371,33 @@ public:
 
 private:
 	TSharedPtr<FNasBrowserItem> Item;
+	TWeakPtr<FShaderAuditBuildBackend> WeakBackend;
 	FSimpleDelegate OnClearCache;
 	FSimpleDelegate OnLoad;
-	TWeakPtr<SNasSHKBrowserPanel> WeakPanel;
 	FString GroupKey;
 	FString FormatKey;
 };
-
-SNasSHKBrowserPanel::~SNasSHKBrowserPanel()
-{
-	if (ScanCancelToken)
-	{
-		ScanCancelToken->store(true, std::memory_order_relaxed);
-	}
-}
 
 // ============================================================================
 // SNasSHKBrowserPanel
 // ============================================================================
 
+SNasSHKBrowserPanel::~SNasSHKBrowserPanel()
+{
+	if (ActiveBackend.IsValid())
+	{
+		ActiveBackend->OnChanged().RemoveAll(this);
+		ActiveBackend->OnSessionsLoaded().RemoveAll(this);
+		ActiveBackend->Cancel();
+	}
+}
+
 void SNasSHKBrowserPanel::Construct(const FArguments& InArgs)
 {
 	OnSessionsLoaded = InArgs._OnSessionsLoaded;
 
-	NasDir = FNasSHKScanner::GetNasLocationFromConfig();
-	CacheDir = FNasSHKScanner::GetDefaultCacheDir();
-	CurrentBranchName = FApp::GetBranchName();
-	BuildRoot = FNasSHKScanner::GetBuildRootFromConfig();
-
-	// Detect misconfiguration: no project set means config won't have project-specific settings
-	const bool bHasProject = FPaths::IsProjectFilePathSet() && !FPaths::GetProjectFilePath().IsEmpty();
-
-	FString NasDisplayText;
-	FLinearColor NasTextColor;
-	if (!bHasProject)
-	{
-		NasDisplayText = TEXT("No project loaded -- launch with a .uproject path to read SHKFilesLocation from config");
-		NasTextColor = FLinearColor(0.9f, 0.3f, 0.1f);
-	}
-	else if (NasDir.IsEmpty())
-	{
-		NasDisplayText = FString::Printf(TEXT("Not configured -- add SHKFilesLocation to [/Script/Engine.ShaderCompilerStats] in %sConfig/DefaultGame.ini"),
-			*FPaths::ProjectDir());
-		NasTextColor = FLinearColor(0.6f, 0.4f, 0.2f);
-	}
-	else
-	{
-		NasDisplayText = NasDir;
-		NasTextColor = FLinearColor(0.5f, 0.5f, 0.5f);
-	}
-
-	// BuildRoot configuration
-	FString BuildRootDisplayText;
-	FLinearColor BuildRootTextColor;
-	if (!bHasProject)
-	{
-		BuildRootDisplayText = TEXT("(no project)");
-		BuildRootTextColor = FLinearColor(0.9f, 0.3f, 0.1f);
-	}
-	else if (BuildRoot.IsEmpty())
-	{
-		BuildRootDisplayText = TEXT("Not configured -- add BuildRoot to [NASBrowser] in Plugins/ShaderAudit/Config/ShaderAudit.ini (required for bytecode fetch)");
-		BuildRootTextColor = FLinearColor(0.9f, 0.6f, 0.2f);
-	}
-	else
-	{
-		BuildRootDisplayText = BuildRoot;
-		BuildRootTextColor = FLinearColor(0.5f, 0.5f, 0.5f);
-	}
+	const FString CurrentBranchName = FApp::GetBranchName();
+	bHasProject = FPaths::IsProjectFilePathSet() && !FPaths::GetProjectFilePath().IsEmpty();
 
 	// Header row for the list view
 	TSharedPtr<SHeaderRow> HeaderRow = SNew(SHeaderRow)
@@ -415,7 +421,6 @@ void SNasSHKBrowserPanel::Construct(const FArguments& InArgs)
 	[
 		SNew(SVerticalBox)
 
-		// --- Branch + path info header ---
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.Padding(12.f, 8.f, 12.f, 2.f)
@@ -424,46 +429,73 @@ void SNasSHKBrowserPanel::Construct(const FArguments& InArgs)
 			.Text(FText::Format(
 				LOCTEXT("BranchHeader", "Branch: {0}   Project: {1}"),
 				FText::FromString(CurrentBranchName.IsEmpty() ? TEXT("(unknown)") : CurrentBranchName),
-				FText::FromString(!FPaths::IsProjectFilePathSet() ? TEXT("(unknown)") : FPaths::GetBaseFilename(FPaths::GetProjectFilePath()))))
+				FText::FromString(!bHasProject ? TEXT("(unknown)") : FPaths::GetBaseFilename(FPaths::GetProjectFilePath()))))
 			.Font(FCoreStyle::GetDefaultFontStyle("Bold", 10))
 		]
 
 		+ SVerticalBox::Slot()
 		.AutoHeight()
-		.Padding(12.f, 2.f, 12.f, 2.f)
+		.Padding(12.f, 0.f, 12.f, 4.f)
 		[
-			SNew(STextBlock)
-			.Text(FText::Format(
-				LOCTEXT("LocalPath", "Local: {0}"),
-				FText::FromString(CacheDir)))
-			.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
-			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.f, 0.f, 6.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("SourceLabel", "Source:"))
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.f, 0.f, 4.f, 0.f)
+			[
+				SNew(SButton)
+				.Text_Lambda([this]()
+				{
+					return IsActiveSource(EShaderAuditBuildSource::NAS) ? LOCTEXT("NasSelected", "NAS (selected)") : LOCTEXT("NasSource", "NAS");
+				})
+				.IsEnabled_Lambda([this]()
+				{
+					return !IsModalOperationActive();
+				})
+				.OnClicked_Lambda([this]() -> FReply
+				{
+					bUserSelectedNas = true;
+					SetActiveSource(EShaderAuditBuildSource::NAS);
+					return FReply::Handled();
+				})
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SButton)
+				.Visibility_Lambda([this]()
+				{
+					return AvailableSources.Contains(EShaderAuditBuildSource::Zen) ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				.Text_Lambda([this]()
+				{
+					return IsActiveSource(EShaderAuditBuildSource::Zen) ? LOCTEXT("ZenSelected", "Zen (selected)") : LOCTEXT("ZenSource", "Zen");
+				})
+				.IsEnabled_Lambda([this]()
+				{
+					return !IsModalOperationActive();
+				})
+				.OnClicked_Lambda([this]() -> FReply
+				{
+					bUserSelectedNas = false;
+					SetActiveSource(EShaderAuditBuildSource::Zen);
+					return FReply::Handled();
+				})
+			]
 		]
 
 		+ SVerticalBox::Slot()
 		.AutoHeight()
-		.Padding(12.f, 0.f, 12.f, 4.f)
+		.Padding(12.f, 0.f, 12.f, 0.f)
 		[
-			SNew(STextBlock)
-			.Text(FText::Format(
-				LOCTEXT("NasPath", "NAS: {0}"),
-				FText::FromString(NasDisplayText)))
-			.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
-			.ColorAndOpacity(FSlateColor(NasTextColor))
-			.AutoWrapText(true)
-		]
-
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(12.f, 0.f, 12.f, 4.f)
-		[
-			SNew(STextBlock)
-			.Text(FText::Format(
-				LOCTEXT("BuildRootPath", "Build Root: {0}"),
-				FText::FromString(BuildRootDisplayText)))
-			.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
-			.ColorAndOpacity(FSlateColor(BuildRootTextColor))
-			.AutoWrapText(true)
+			SAssignNew(SettingsBox, SBox)
 		]
 
 		+ SVerticalBox::Slot()
@@ -505,7 +537,7 @@ void SNasSHKBrowserPanel::Construct(const FArguments& InArgs)
 					SNew(STextBlock)
 					.Text_Lambda([this]()
 					{
-						return FText::FromString(SelectedBranch.IsValid() ? *SelectedBranch : TEXT("(All)"));
+						return FText::FromString(SelectedBranch.IsValid() ? *SelectedBranch : TEXT("(None)"));
 					})
 				]
 			]
@@ -516,10 +548,13 @@ void SNasSHKBrowserPanel::Construct(const FArguments& InArgs)
 			[
 				SNew(SButton)
 				.Text(LOCTEXT("RefreshBtn", "Refresh"))
+				.IsEnabled_Lambda([this]()
+				{
+					return !IsModalOperationActive();
+				})
 				.OnClicked_Lambda([this]() -> FReply
 				{
-					ResetScanState();
-					StartScan();
+					RefreshActiveSource();
 					return FReply::Handled();
 				})
 			]
@@ -531,9 +566,21 @@ void SNasSHKBrowserPanel::Construct(const FArguments& InArgs)
 				SNew(SButton)
 				.Text(LOCTEXT("ClearAllBtn", "Clear Cache"))
 				.ToolTipText(LOCTEXT("ClearAllTip", "Delete all locally cached SHK files"))
+				.IsEnabled_Lambda([this]()
+				{
+					return ActiveBackend.IsValid() && ActiveBackend->CanClearCache();
+				})
+				.Visibility_Lambda([this]()
+				{
+					return ActiveBackend.IsValid() && ActiveBackend->SupportsClearCache() ? EVisibility::Visible : EVisibility::Collapsed;
+				})
 				.OnClicked_Lambda([this]() -> FReply
 				{
-					OnClearAllCache();
+					KeepNasSelected();
+					if (ActiveBackend.IsValid())
+					{
+						ActiveBackend->ClearCache(FString(), FString());
+					}
 					return FReply::Handled();
 				})
 			]
@@ -545,6 +592,10 @@ void SNasSHKBrowserPanel::Construct(const FArguments& InArgs)
 				SNew(SButton)
 				.Text(LOCTEXT("BrowseBtn", "Browse..."))
 				.ToolTipText(LOCTEXT("BrowseTip", "Browse for local SHK files manually"))
+				.IsEnabled_Lambda([this]()
+				{
+					return !IsModalOperationActive();
+				})
 				.OnClicked_Lambda([this]() -> FReply
 				{
 					OnBrowseLocal();
@@ -604,8 +655,11 @@ void SNasSHKBrowserPanel::Construct(const FArguments& InArgs)
 				.FillWidth(1.f)
 				.VAlign(VAlign_Center)
 				[
-					SAssignNew(NasStatusText, STextBlock)
-					.Text(LOCTEXT("ScanIdle", "Press Refresh to scan for available builds."))
+					SNew(STextBlock)
+					.Text_Lambda([this]()
+					{
+						return ActiveBackend.IsValid() ? ActiveBackend->GetStatusText() : FText::GetEmpty();
+					})
 					.Font(FCoreStyle::GetDefaultFontStyle("Italic", 9))
 					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 				]
@@ -618,10 +672,17 @@ void SNasSHKBrowserPanel::Construct(const FArguments& InArgs)
 					SNew(SButton)
 					.ButtonStyle(FCoreStyle::Get(), "NoBorder")
 					.ContentPadding(FMargin(4.f, 2.f))
-					.Visibility_Lambda([this]() { return bNasScanComplete ? EVisibility::Collapsed : EVisibility::Visible; })
+					.Visibility_Lambda([this]()
+					{
+						return ActiveBackend.IsValid() && ActiveBackend->IsBusy() ? EVisibility::Visible : EVisibility::Hidden;
+					})
 					.OnClicked_Lambda([this]() -> FReply
 					{
-						CancelScan();
+						KeepNasSelected();
+						if (ActiveBackend.IsValid())
+						{
+							ActiveBackend->Cancel();
+						}
 						return FReply::Handled();
 					})
 					[
@@ -637,449 +698,255 @@ void SNasSHKBrowserPanel::Construct(const FArguments& InArgs)
 			.AutoHeight()
 			.Padding(0.f, 2.f, 0.f, 0.f)
 			[
-				SAssignNew(LocalProgressBar, SProgressBar)
-				.Visibility(EVisibility::Collapsed)
-				.FillColorAndOpacity(FLinearColor(0.2f, 0.8f, 0.3f))
+				SNew(SProgressBar)
+				.Percent_Lambda([this]()
+				{
+					return ActiveBackend.IsValid() ? ActiveBackend->GetProgress() : TOptional<float>();
+				})
+				// Hidden keeps the layout fixed: collapsing would resize the list.
+				.Visibility_Lambda([this]()
+				{
+					return ActiveBackend.IsValid() && ActiveBackend->HasWorkInFlight() ? EVisibility::Visible : EVisibility::Hidden;
+				})
 			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(0.f, 2.f, 0.f, 0.f)
-			[
-				SAssignNew(NasProgressBar, SProgressBar)
-				.Visibility(EVisibility::Collapsed)
-			]
-		]
-
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(8.f, 0.f)
-		[
-			SNew(SSeparator)
-		]
-
-		// --- Bottom buttons ---
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.HAlign(HAlign_Right)
-		.Padding(12.f, 6.f, 12.f, 10.f)
-		[
-			SNew(SHorizontalBox)
 		]
 	];
 
-	// Auto-start local cache scan on next tick (SharedThis is unsafe during Construct)
-	RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateLambda(
-		[this](double /*InCurrentTime*/, float /*InDeltaTime*/) -> EActiveTimerReturnType
-		{
-			StartScan(EScanFlags::Local);
-			return EActiveTimerReturnType::Stop;
-		}));
+	// SharedThis is unsafe during Construct, so start the first source on the next tick.
+	RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateLambda([this](double /*InCurrentTime*/, float /*InDeltaTime*/) -> EActiveTimerReturnType
+	{
+		SetActiveSource(EShaderAuditBuildSource::NAS);
+		QuerySourceAvailability();
+		return EActiveTimerReturnType::Stop;
+	}));
 }
 
 // ============================================================================
-// Scanning
+// Source selection
 // ============================================================================
 
-void SNasSHKBrowserPanel::ResetScanState()
+bool SNasSHKBrowserPanel::IsModalOperationActive() const
 {
-	++ScanGeneration[ScanFlagIndex(EScanFlags::Local)];
-	++ScanGeneration[ScanFlagIndex(EScanFlags::NAS)];
-	Groups.Empty();
-	Branches.Empty();
-	DisplayItems.Empty();
-	ExpandedGroups.Empty();
-	FormatStates.Empty();
-
-	if (ListView.IsValid())
-	{
-		ListView->RequestListRefresh();
-	}
+	return (ActiveBackend && ActiveBackend->IsCacheOperationInProgress()) || FScopedProgressTask::IsAnyActive();
 }
 
-void SNasSHKBrowserPanel::StartScan(EScanFlags Flags)
+void SNasSHKBrowserPanel::SetActiveSource(EShaderAuditBuildSource Source)
 {
-	const bool bScanLocal = EnumHasAnyFlags(Flags, EScanFlags::Local);
-	const bool bScanNas = EnumHasAnyFlags(Flags, EScanFlags::NAS);
-
-	bNasScanComplete = !bScanNas;
-	if (bScanLocal) { ++ScanGeneration[ScanFlagIndex(EScanFlags::Local)]; }
-	if (bScanNas)   { ++ScanGeneration[ScanFlagIndex(EScanFlags::NAS)]; }
-
-	// Cancel any in-flight scan and create a fresh token
-	if (ScanCancelToken)
+	if (IsModalOperationActive())
 	{
-		ScanCancelToken->store(true, std::memory_order_relaxed);
+		return;
 	}
-	ScanCancelToken = MakeShared<std::atomic<bool>>(false);
-	if (ListView.IsValid())
-	{
-		ListView->RequestListRefresh();
-	}
-
-	if (NasStatusText.IsValid())
-	{
-		NasStatusText->SetText(LOCTEXT("Scanning", "Scanning..."));
-	}
-
-	// Show appropriate progress bar(s)
-	if (bScanLocal && LocalProgressBar.IsValid())
-	{
-		LocalProgressBar->SetVisibility(EVisibility::Visible);
-		LocalProgressBar->SetPercent(TOptional<float>()); // indeterminate
-	}
-
-	if (bScanNas && NasProgressBar.IsValid())
-	{
-		NasProgressBar->SetVisibility(EVisibility::Visible);
-		NasProgressBar->SetPercent(TOptional<float>()); // indeterminate
-	}
-
-	TWeakPtr<SNasSHKBrowserPanel> WeakThis(SharedThis(this));
-	const uint32 LocalGen = ScanGeneration[ScanFlagIndex(EScanFlags::Local)];
-	const uint32 NasGen = ScanGeneration[ScanFlagIndex(EScanFlags::NAS)];
-
-	// Pass empty strings for sources we don't want to scan --
-	// ScanAsync handles empty NasDir (fires OnNasComplete immediately)
-	// and empty CacheDir (skips local scan) gracefully.
-	FNasSHKScanner::ScanAsync(
-		bScanNas ? NasDir : FString(),
-		bScanLocal ? CacheDir : FString(),
-		[WeakThis, LocalGen](FNasScanResult Result)
-		{
-			if (TSharedPtr<SNasSHKBrowserPanel> This = WeakThis.Pin())
-			{
-				if (This->ScanGeneration[ScanFlagIndex(EScanFlags::Local)] == LocalGen)
-				{
-					This->OnLocalScanComplete(MoveTemp(Result));
-				}
-			}
-		},
-		bScanNas ? TFunction<void(FNasScanResult)>([WeakThis, NasGen](FNasScanResult Result)
-		{
-			if (TSharedPtr<SNasSHKBrowserPanel> This = WeakThis.Pin())
-			{
-				if (This->ScanGeneration[ScanFlagIndex(EScanFlags::NAS)] == NasGen)
-				{
-					This->OnNasScanProgress(MoveTemp(Result));
-				}
-			}
-		}) : nullptr,
-		bScanNas ? TFunction<void(FNasScanResult)>([WeakThis, NasGen](FNasScanResult Result)
-		{
-			if (TSharedPtr<SNasSHKBrowserPanel> This = WeakThis.Pin())
-			{
-				if (This->ScanGeneration[ScanFlagIndex(EScanFlags::NAS)] == NasGen)
-				{
-					This->OnNasScanComplete(MoveTemp(Result));
-				}
-			}
-		}) : nullptr,
-		ScanCancelToken);
-}
-
-void SNasSHKBrowserPanel::CancelScan()
-{
-	if (ScanCancelToken)
-	{
-		ScanCancelToken->store(true, std::memory_order_relaxed);
-	}
-
-	if (LocalProgressBar.IsValid())
-	{
-		LocalProgressBar->SetVisibility(EVisibility::Collapsed);
-	}
-
-	if (NasProgressBar.IsValid())
-	{
-		NasProgressBar->SetVisibility(EVisibility::Collapsed);
-	}
-
-	if (NasStatusText.IsValid())
-	{
-		NasStatusText->SetText(LOCTEXT("ScanCancelled", "Scan cancelled"));
-	}
-
-	bNasScanComplete = true;
-}
-
-void SNasSHKBrowserPanel::RefreshLocalCache(const FString& GroupKey)
-{
-	// Remove pending keys and cached format entries for the affected scope
-	if (GroupKey.IsEmpty())
-	{
-		// All groups: remove cached format entries and their FormatStates.
-		// Preserve NAS FormatStates so in-flight Gather tasks aren't accepted as stale.
-		for (TPair<FString, TSharedPtr<FNasBuildGroup>>& GroupPair : Groups)
-		{
-			for (auto It = GroupPair.Value->Formats.CreateIterator(); It; ++It)
-			{
-				if (FNasBuildGroup::IsFormatCached(It.Key()))
-				{
-					FormatStates.Remove(MakePendingKey(GroupPair.Key, It.Key()));
-					It.RemoveCurrent();
-				}
-			}
-		}
-	}
-	else
-	{
-		// Single group: remove cached format entries and their FormatStates.
-		// Preserve NAS FormatStates so in-flight Gather tasks keep their generation.
-		if (TSharedPtr<FNasBuildGroup>* GroupPtr = Groups.Find(GroupKey))
-		{
-			for (auto It = (*GroupPtr)->Formats.CreateIterator(); It; ++It)
-			{
-				if (FNasBuildGroup::IsFormatCached(It.Key()))
-				{
-					FormatStates.Remove(MakePendingKey(GroupKey, It.Key()));
-					It.RemoveCurrent();
-				}
-			}
-		}
-	}
-
-	// Immediately rebuild display with NAS-only state while local scan runs
-	RebuildFilteredItems();
-	// Kick async local-only scan; generation check in StartScan's callback
-	// ensures stale results are discarded.
-	StartScan(EScanFlags::Local);
-}
-
-void SNasSHKBrowserPanel::UpdateBranchList()
-{
-	BranchOptions.Empty();
-	TSharedPtr<FString> AllOption = MakeShared<FString>(TEXT("(All)"));
-	BranchOptions.Add(AllOption);
-
-	for (const FString& B : Branches)
-	{
-		TSharedPtr<FString> Opt = MakeShared<FString>(B);
-		BranchOptions.Add(Opt);
-	}
-
-	// If nothing selected yet, default to (All)
-	if (!SelectedBranch.IsValid())
-	{
-		SelectedBranch = AllOption;
-	}
-	else
-	{
-		// Preserve current selection across rebuilds (pointer changed, match by value)
-		bool bFound = false;
-		for (const TSharedPtr<FString>& Opt : BranchOptions)
-		{
-			if (*Opt == *SelectedBranch)
-			{
-				SelectedBranch = Opt;
-				bFound = true;
-				break;
-			}
-		}
-		if (!bFound)
-		{
-			SelectedBranch = AllOption;
-		}
-	}
-
-	if (BranchCombo.IsValid())
-	{
-		BranchCombo->SetSelectedItem(SelectedBranch);
-		BranchCombo->RefreshOptions();
-	}
-}
-
-void SNasSHKBrowserPanel::OnLocalScanComplete(FNasScanResult Result)
-{
-	if (LocalProgressBar.IsValid())
-	{
-		LocalProgressBar->SetVisibility(EVisibility::Collapsed);
-	}
-
-	MergeScanResult(Result);
-	UpdateBranchList();
-	RebuildFilteredItems();
-	UpdateStatusText();
-
-	// Re-fire bytecode discovery for all expanded groups
-	// (ToggleGroupExpanded skips formats that already have bytecode)
-	TArray<FString> ExpandedKeys = ExpandedGroups.Array();
-	for (const FString& Key : ExpandedKeys)
-	{
-		ExpandedGroups.Remove(Key);
-		ToggleGroupExpanded(Key);
-	}
-}
-
-void SNasSHKBrowserPanel::OnNasScanProgress(FNasScanResult PartialResult)
-{
-	MergeScanResult(PartialResult);
-	UpdateBranchList();
-	RebuildFilteredItems();
-	UpdateStatusText();
-}
-
-void SNasSHKBrowserPanel::OnNasScanComplete(FNasScanResult Result)
-{
-	bNasScanComplete = true;
-
-	if (NasProgressBar.IsValid())
-	{
-		NasProgressBar->SetVisibility(EVisibility::Collapsed);
-	}
-
-	MergeScanResult(Result);
-	UpdateBranchList();
-	RebuildFilteredItems();
-	UpdateStatusText();
-}
-
-void SNasSHKBrowserPanel::UpdateStatusText()
-{
-	if (!NasStatusText.IsValid())
+	if (IsActiveSource(Source) || (Source != EShaderAuditBuildSource::NAS && !AvailableSources.Contains(Source)))
 	{
 		return;
 	}
 
-	// Count cached vs remote builds
-	int32 NumCached = 0;
-	int32 NumRemote = 0;
-	for (const TPair<FString, TSharedPtr<FNasBuildGroup>>& Pair : Groups)
+	if (ActiveBackend.IsValid())
 	{
-		if (Pair.Value->GetNumCachedFormats() > 0)
-		{
-			++NumCached;
-		}
-		else
-		{
-			++NumRemote;
-		}
+		ActiveBackend->OnChanged().RemoveAll(this);
+		ActiveBackend->OnSessionsLoaded().RemoveAll(this);
+		ActiveBackend->Cancel();
 	}
 
-	if (!bNasScanComplete)
+	ActiveBackend = UE::ShaderAudit::MakeBuildBackend(Source);
+	ActiveBackend->OnChanged().AddSP(this, &SNasSHKBrowserPanel::OnBackendChanged);
+	ActiveBackend->OnSessionsLoaded().AddSP(this, &SNasSHKBrowserPanel::OnBackendSessionsLoaded);
+	if (SettingsBox.IsValid())
 	{
-		// NAS scan still in progress
-		NasStatusText->SetText(FText::Format(
-			LOCTEXT("StatusScanning", "{0} cached, {1} remote (scanning NAS...)"),
-			FText::AsNumber(NumCached),
-			FText::AsNumber(NumRemote)));
+		const TSharedPtr<SWidget> Settings = ActiveBackend->MakeSettingsWidget();
+		SettingsBox->SetContent(Settings.IsValid() ? Settings.ToSharedRef() : SNullWidget::NullWidget);
 	}
-	else
+
+	SelectedBranch.Reset();
+	ActiveBackend->Start();
+	OnBackendChanged();
+}
+
+void SNasSHKBrowserPanel::QuerySourceAvailability()
+{
+	if (!bHasProject)
 	{
-		// All scans complete
-		NasStatusText->SetText(FText::Format(
-			LOCTEXT("StatusDone", "{0} cached, {1} remote"),
-			FText::AsNumber(NumCached),
-			FText::AsNumber(NumRemote)));
+		return;
+	}
+	const TWeakPtr<SNasSHKBrowserPanel> WeakThis = SharedThis(this);
+	UE::ShaderAudit::QueryBuildSourceAvailability(EShaderAuditBuildSource::Zen, [WeakThis](bool bAvailable)
+	{
+		const TSharedPtr<SNasSHKBrowserPanel> This = WeakThis.Pin();
+		if (!This.IsValid())
+		{
+			return;
+		}
+		if (!bAvailable)
+		{
+			This->AvailableSources.Remove(EShaderAuditBuildSource::Zen);
+			return;
+		}
+		This->AvailableSources.Add(EShaderAuditBuildSource::Zen);
+		// Focus inside the panel means the user is working with NAS, e.g. typing a cache directory.
+		if (!This->bUserSelectedNas && !This->HasFocusedDescendants())
+		{
+			This->SetActiveSource(EShaderAuditBuildSource::Zen);
+		}
+	});
+}
+
+void SNasSHKBrowserPanel::KeepNasSelected()
+{
+	bUserSelectedNas |= IsActiveSource(EShaderAuditBuildSource::NAS);
+}
+
+void SNasSHKBrowserPanel::RefreshActiveSource()
+{
+	if (IsModalOperationActive())
+	{
+		return;
+	}
+	KeepNasSelected();
+	if (ActiveBackend.IsValid())
+	{
+		ActiveBackend->Reset();
+		ActiveBackend->Refresh();
+	}
+	if (!AvailableSources.Contains(EShaderAuditBuildSource::Zen))
+	{
+		QuerySourceAvailability();
 	}
 }
 
-bool SNasSHKBrowserPanel::TryMergeInventory(
-	const FString& GroupKey, const FString& FormatKey,
-	FSessionFileInventory&& Inventory, int32 Generation)
+void SNasSHKBrowserPanel::OnBackendChanged()
 {
-	TSharedPtr<FNasBuildGroup>* GroupPtr = Groups.Find(GroupKey);
-	if (!GroupPtr || !GroupPtr->IsValid())
-	{
-		return false;
-	}
-
-	const FString StateKey = MakePendingKey(GroupKey, FormatKey);
-	const int32 CurrentGen = FMath::Abs(FormatStates.FindRef(StateKey));
-
-	if (Generation < CurrentGen)
-	{
-		// Stale data — a higher-generation inventory is already stored.
-		return false;
-	}
-
-	(*GroupPtr)->Formats.FindOrAdd(FormatKey) = MoveTemp(Inventory);
-	FormatStates.FindOrAdd(StateKey) = Generation;
-	return true;
+	UpdateBranchList();
+	RebuildFilteredItems();
 }
 
-void SNasSHKBrowserPanel::MergeScanResult(const FNasScanResult& InResult)
+void SNasSHKBrowserPanel::OnBackendSessionsLoaded()
 {
-	// Format keys include the source suffix (|Local or |NAS), so NAS and Local
-	// entries for the same format never collide. Groups merge by Branch|CL.
-	for (const FNasBuildGroup& InGroup : InResult.Groups)
-	{
-		const FString Key = InGroup.GetGroupKey();
-		TSharedPtr<FNasBuildGroup>& ExistingPtr = Groups.FindOrAdd(Key);
+	OnSessionsLoaded.ExecuteIfBound();
+}
 
-		if (!ExistingPtr)
+// ============================================================================
+// Branch filter and rows
+// ============================================================================
+
+void SNasSHKBrowserPanel::UpdateBranchList()
+{
+	const TSharedPtr<FString> PreviousSelection = SelectedBranch;
+	const FString PreviousBranch = SelectedBranch.IsValid() ? *SelectedBranch : FString();
+	SelectedBranch.Reset();
+	if (!ActiveBackend.IsValid())
+	{
+		BranchOptions.Empty();
+		return;
+	}
+
+	const bool bCanShowAll = ActiveBackend->CanShowAllBranches();
+	TArray<FString> NewOptions;
+	if (bCanShowAll)
+	{
+		NewOptions.Add(AllBranchesOption);
+	}
+	NewOptions.Append(ActiveBackend->GetBranchOptions());
+
+	// The NAS scan broadcasts every 0.5 s; replacing unchanged options would reset an open dropdown.
+	const bool bOptionsChanged = !Algo::Compare(NewOptions, BranchOptions, [](const FString& NewOption, const TSharedPtr<FString>& Option)
+	{
+		return NewOption == *Option;
+	});
+	if (bOptionsChanged)
+	{
+		BranchOptions.Reset(NewOptions.Num());
+		for (FString& Option : NewOptions)
 		{
-			ExistingPtr = MakeShared<FNasBuildGroup>(InGroup);
-		}
-		else
-		{
-			for (const TPair<FString, FSessionFileInventory>& Pair : InGroup.Formats)
-			{
-				if (!ExistingPtr->Formats.Contains(Pair.Key))
-				{
-					ExistingPtr->Formats.Add(Pair.Key, Pair.Value);
-				}
-				else
-				{
-					// Scanner data is always generation 0.
-					// Enriched inventories (gen >= 1 from Gather) always win.
-					TryMergeInventory(Key, Pair.Key, FSessionFileInventory(Pair.Value), /*Generation=*/ 0);
-				}
-			}
+			BranchOptions.Add(MakeShared<FString>(MoveTemp(Option)));
 		}
 	}
 
-	// Merge branches
-	TSet<FString> BranchSet(Branches);
-	for (const FString& B : InResult.Branches)
+	const FString DefaultBranch = ActiveBackend->GetDefaultBranch();
+	auto FindOption = [this](const FString& Value) -> TSharedPtr<FString>
 	{
-		BranchSet.Add(B);
+		const TSharedPtr<FString>* Found = BranchOptions.FindByPredicate([&Value](const TSharedPtr<FString>& Option)
+		{
+			return *Option == Value;
+		});
+		return Found ? *Found : TSharedPtr<FString>();
+	};
+	// A backend that lists one branch at a time owns the selection; otherwise keep the user's filter.
+	SelectedBranch = bCanShowAll ? FindOption(PreviousBranch) : FindOption(DefaultBranch);
+	if (!SelectedBranch.IsValid() && bCanShowAll)
+	{
+		SelectedBranch = FindOption(DefaultBranch);
 	}
-	Branches = BranchSet.Array();
-	Branches.Sort();
+	if (!SelectedBranch.IsValid() && !BranchOptions.IsEmpty())
+	{
+		SelectedBranch = BranchOptions[0];
+	}
+
+	if (BranchCombo.IsValid() && (bOptionsChanged || SelectedBranch != PreviousSelection))
+	{
+		TGuardValue<bool> Guard(bUpdatingBranchList, true);
+		if (bOptionsChanged)
+		{
+			BranchCombo->RefreshOptions();
+		}
+		BranchCombo->SetSelectedItem(SelectedBranch);
+	}
+}
+
+void SNasSHKBrowserPanel::OnBranchSelected(TSharedPtr<FString> Item, ESelectInfo::Type /*SelectInfo*/)
+{
+	if (bUpdatingBranchList || !Item.IsValid() || !ActiveBackend.IsValid())
+	{
+		return;
+	}
+	KeepNasSelected();
+	SelectedBranch = Item;
+	if (!ActiveBackend->CanShowAllBranches())
+	{
+		ActiveBackend->SelectBranch(*Item);
+	}
+	RebuildFilteredItems();
 }
 
 void SNasSHKBrowserPanel::RebuildFilteredItems()
 {
 	DisplayItems.Empty();
-
-	const bool bFilterAll = !SelectedBranch.IsValid() || *SelectedBranch == TEXT("(All)");
-
-	// Sort groups by CL descending
-	TArray<TSharedPtr<FNasBuildGroup>> SortedGroups;
-	Groups.GenerateValueArray(SortedGroups);
-	SortedGroups.Sort([](const TSharedPtr<FNasBuildGroup>& A, const TSharedPtr<FNasBuildGroup>& B)
+	if (ActiveBackend.IsValid())
 	{
-		return A->CL > B->CL;
-	});
+		const bool bFilterBranch = SelectedBranch.IsValid() && *SelectedBranch != AllBranchesOption;
+		const TSet<FString>& ExpandedGroups = ActiveBackend->GetExpandedGroups();
 
-	for (const TSharedPtr<FNasBuildGroup>& GroupPtr : SortedGroups)
-	{
-		if (bFilterAll || GroupPtr->Branch == *SelectedBranch)
+		TArray<TSharedPtr<FNasBuildGroup>> SortedGroups;
+		ActiveBackend->GetGroups().GenerateValueArray(SortedGroups);
+		SortedGroups.Sort([](const TSharedPtr<FNasBuildGroup>& A, const TSharedPtr<FNasBuildGroup>& B)
 		{
-			const FString GroupKey = GroupPtr->GetGroupKey();
-			DisplayItems.Add(FNasBrowserItem::MakeGroupHeader(GroupPtr));
+			return A->CL > B->CL;
+		});
 
-			// If expanded, show one row per base format, preferring Local over NAS.
-			if (ExpandedGroups.Contains(GroupKey))
+		for (const TSharedPtr<FNasBuildGroup>& GroupPtr : SortedGroups)
+		{
+			if (bFilterBranch && !ActiveBackend->IsGroupInBranch(*GroupPtr, *SelectedBranch))
 			{
-				const TMap<FString, FString> BestFormatKeys = GroupPtr->ResolveBestFormats();
+				continue;
+			}
+			DisplayItems.Add(FNasBrowserItem::MakeGroupHeader(GroupPtr));
+			if (!ExpandedGroups.Contains(GroupPtr->GetGroupKey()))
+			{
+				continue;
+			}
 
-				// Sort by base key (TargetType|FormatName) for stable alphabetical order
-				TArray<TPair<FString, FString>> SortedFormats;
-				for (const TPair<FString, FString>& BestPair : BestFormatKeys)
-				{
-					SortedFormats.Emplace(BestPair.Key, BestPair.Value);
-				}
-				SortedFormats.Sort([](const TPair<FString, FString>& A, const TPair<FString, FString>& B)
-				{
-					return A.Key < B.Key;
-				});
-
-				for (const TPair<FString, FString>& SortedPair : SortedFormats)
-				{
-					DisplayItems.Add(FNasBrowserItem::MakeFormatEntry(GroupPtr, SortedPair.Value));
-				}
+			// One row per base format (TargetType|FormatName), preferring complete Local rows over remote ones, in alphabetical order.
+			TArray<TPair<FString, FString>> SortedFormats;
+			for (const TPair<FString, FString>& BestPair : GroupPtr->ResolveBestFormats(ActiveBackend->ShouldIncludeBytecode()))
+			{
+				SortedFormats.Emplace(BestPair.Key, BestPair.Value);
+			}
+			SortedFormats.Sort([](const TPair<FString, FString>& A, const TPair<FString, FString>& B)
+			{
+				return A.Key < B.Key;
+			});
+			for (const TPair<FString, FString>& SortedPair : SortedFormats)
+			{
+				DisplayItems.Add(FNasBrowserItem::MakeFormatEntry(GroupPtr, SortedPair.Value));
 			}
 		}
 	}
@@ -1096,65 +963,27 @@ void SNasSHKBrowserPanel::RebuildFilteredItems()
 
 void SNasSHKBrowserPanel::ToggleGroupExpanded(const FString& GroupKey)
 {
-	if (ExpandedGroups.Contains(GroupKey))
+	if (!ActiveBackend.IsValid())
 	{
-		ExpandedGroups.Remove(GroupKey);
+		return;
+	}
+	KeepNasSelected();
+	TSet<FString>& SourceExpandedGroups = ActiveBackend->GetExpandedGroups();
+	if (SourceExpandedGroups.Contains(GroupKey))
+	{
+		SourceExpandedGroups.Remove(GroupKey);
 	}
 	else
 	{
-		ExpandedGroups.Add(GroupKey);
+		SourceExpandedGroups.Add(GroupKey);
 	}
 	RebuildFilteredItems();
 
-	// Fire async bytecode discovery per format if not already done (after RebuildFilteredItems so DisplayItems are current)
-	if (!BuildRoot.IsEmpty() && ExpandedGroups.Contains(GroupKey))
+	if (SourceExpandedGroups.Contains(GroupKey))
 	{
-		TSharedPtr<FNasBuildGroup>* FoundGroupPtr = Groups.Find(GroupKey);
-
-		if (FoundGroupPtr && FoundGroupPtr->IsValid())
-		{
-			TWeakPtr<SNasSHKBrowserPanel> WeakThis(SharedThis(this));
-			const TMap<FString, FString> BestFormatKeys = (*FoundGroupPtr)->ResolveBestFormats();
-
-			for (const TPair<FString, FString>& BestPair : BestFormatKeys)
-			{
-				const FString& FormatKey = BestPair.Value;
-				const FSessionFileInventory& Inv = (*FoundGroupPtr)->Formats.FindChecked(FormatKey);
-
-				// Skip if bytecode already attempted (>= 0) or currently pending/enriched
-				const FString StateKey = MakePendingKey(GroupKey, FormatKey);
-				if (Inv.BytecodeTotalBytes >= 0)
-				{
-					continue;
-				}
-
-				// Mark pending: negative, abs = generation (one higher than current)
-				const int32 GatherGen = FMath::Abs(FormatStates.FindRef(StateKey)) + 1;
-				FormatStates.Add(StateKey, -GatherGen);
-
-				// Pass pre-computed file stats to avoid re-statting on NAS
-				TSharedRef<TMap<FString, FFileStatData>> PrecomputedStats = MakeShared<TMap<FString, FFileStatData>>(Inv.FileStats);
-
-				Async(EAsyncExecution::TaskGraph, [SiblingPaths = Inv.SHKFiles, PrecomputedStats, WeakThis, FormatKey, GroupKey, GatherGen]()
-				{
-					FSessionFileInventory GatheredInv = FSessionFileInventory::Gather(SiblingPaths, /*bShowProgress=*/ false, &(*PrecomputedStats));
-
-					Async(EAsyncExecution::TaskGraphMainThread, [WeakThis, FormatKey, GroupKey, GatherGen, GatheredInv = MoveTemp(GatheredInv)]() mutable
-					{
-						if (TSharedPtr<SNasSHKBrowserPanel> This = WeakThis.Pin())
-						{
-							if (This->TryMergeInventory(GroupKey, FormatKey, MoveTemp(GatheredInv), GatherGen))
-							{
-								This->RebuildFilteredItems();
-							}
-						}
-					});
-				});
-			}
-		}
+		ActiveBackend->OnGroupExpanded(GroupKey);
 	}
 }
-
 
 // ============================================================================
 // UI callbacks
@@ -1165,160 +994,45 @@ TSharedRef<ITableRow> SNasSHKBrowserPanel::OnGenerateRow(
 	const TSharedRef<STableViewBase>& OwnerTable)
 {
 	FSimpleDelegate ClearDelegate;
-
-	if (Item.IsValid() && Item->Group.IsValid())
-	{
-		const int32 CL = Item->Group->CL;
-		const FString Branch = Item->Group->Branch;
-		TWeakPtr<SNasSHKBrowserPanel> WeakThis(SharedThis(this));
-
-		if (Item->Type == FNasBrowserItem::EType::FormatEntry)
-		{
-			// Per-format clear: delete only this TargetType's cached directory
-			// Extract TargetType from FormatKey ("TargetType|FormatName")
-			FString TargetType = Item->FormatKey;
-			int32 PipeIdx;
-			if (TargetType.FindChar(TEXT('|'), PipeIdx))
-			{
-				TargetType.LeftInline(PipeIdx);
-			}
-			ClearDelegate = FSimpleDelegate::CreateLambda([WeakThis, Branch, CL, TargetType]()
-			{
-				if (TSharedPtr<SNasSHKBrowserPanel> This = WeakThis.Pin())
-				{
-					This->OnClearCachedEntry(Branch, CL, TargetType);
-				}
-			});
-		}
-		else
-		{
-			// Group header clear: delete entire CL directory (all platforms)
-			ClearDelegate = FSimpleDelegate::CreateLambda([WeakThis, Branch, CL]()
-			{
-				if (TSharedPtr<SNasSHKBrowserPanel> This = WeakThis.Pin())
-				{
-					This->OnClearCachedEntry(Branch, CL, FString());
-				}
-			});
-		}
-	}
-
-	// Compute keys for the row
-	FString GroupKey;
-	FString FormatKey;
-
-	if (Item.IsValid() && Item->Type == FNasBrowserItem::EType::FormatEntry && Item->Group.IsValid())
-	{
-		GroupKey = Item->Group->GetGroupKey();
-		FormatKey = Item->FormatKey;
-	}
-
-	// Build load delegate for format entries
 	FSimpleDelegate LoadDelegate;
-	if (Item.IsValid() && Item->Type == FNasBrowserItem::EType::FormatEntry && Item->Group.IsValid())
+	if (Item.IsValid() && Item->Group.IsValid() && ActiveBackend.IsValid())
 	{
-		TWeakPtr<SNasSHKBrowserPanel> WeakThis(SharedThis(this));
-
-		LoadDelegate = FSimpleDelegate::CreateLambda([WeakThis, GroupKey, FormatKey]()
+		const FString GroupKey = Item->Group->GetGroupKey();
+		const FString FormatKey = Item->Type == FNasBrowserItem::EType::FormatEntry ? Item->FormatKey : FString();
+		const TWeakPtr<FShaderAuditBuildBackend> WeakBackend = ActiveBackend;
+		const TWeakPtr<SNasSHKBrowserPanel> WeakPanel = SharedThis(this);
+		ClearDelegate = FSimpleDelegate::CreateLambda([WeakBackend, WeakPanel, GroupKey, FormatKey]()
 		{
-			if (TSharedPtr<SNasSHKBrowserPanel> This = WeakThis.Pin())
+			if (const TSharedPtr<SNasSHKBrowserPanel> Panel = WeakPanel.Pin())
 			{
-				This->OnLoadEntry(GroupKey, FormatKey);
+				Panel->KeepNasSelected();
+			}
+			if (const TSharedPtr<FShaderAuditBuildBackend> Backend = WeakBackend.Pin())
+			{
+				Backend->ClearCache(GroupKey, FormatKey);
 			}
 		});
+		if (Item->Type == FNasBrowserItem::EType::FormatEntry)
+		{
+			LoadDelegate = FSimpleDelegate::CreateLambda([WeakBackend, WeakPanel, GroupKey, FormatKey]()
+			{
+				if (const TSharedPtr<SNasSHKBrowserPanel> Panel = WeakPanel.Pin())
+				{
+					Panel->KeepNasSelected();
+				}
+				if (const TSharedPtr<FShaderAuditBuildBackend> Backend = WeakBackend.Pin())
+				{
+					Backend->Load(GroupKey, FormatKey);
+				}
+			});
+		}
 	}
 
 	return SNew(SNasBrowserRow, OwnerTable)
 		.Item(Item)
+		.Backend(ActiveBackend)
 		.OnClearCache(ClearDelegate)
-		.OnLoad(LoadDelegate)
-		.OwnerPanel(SharedThis(this))
-		.GroupKey(GroupKey)
-		.FormatKey(FormatKey);
-}
-
-void SNasSHKBrowserPanel::OnBranchSelected(TSharedPtr<FString> Item, ESelectInfo::Type SelectInfo)
-{
-	SelectedBranch = Item;
-	RebuildFilteredItems();
-}
-
-void SNasSHKBrowserPanel::OnLoadEntry(
-	const FString& GroupKey,
-	const FString& FormatKey)
-{
-	// Direct lookup from the Groups map
-	const FSessionFileInventory* Inv = nullptr;
-	if (const TSharedPtr<FNasBuildGroup>* GroupPtr = Groups.Find(GroupKey))
-	{
-		Inv = (*GroupPtr)->Formats.Find(FormatKey);
-	}
-
-	if (Inv && Inv->SHKFiles.Num() > 0)
-	{
-		TArray<TSharedPtr<FShaderAuditSession>> NewSessions = FShaderAuditSession::LoadFromInventory(*Inv);
-		FShaderAuditSession::GetSessions().Append(NewSessions);
-		OnSessionsLoaded.ExecuteIfBound();
-	}
-
-	// Refresh this group's cache state (loading may have cached new files)
-	RefreshLocalCache(GroupKey);
-}
-
-void SNasSHKBrowserPanel::ConfirmAndClearCache(const FText& Message, TFunction<void()> OnConfirmed, const FString& GroupKeyToRefresh)
-{
-	const TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
-		.Title(LOCTEXT("ClearCacheTitle", "Clear Cache"))
-		.Content()
-		[
-			SNew(STextBlock)
-			.Text(Message)
-			.AutoWrapText(true)
-		]
-		.Buttons({
-			SCustomDialog::FButton(LOCTEXT("ClearBtn", "Clear")),
-			SCustomDialog::FButton(LOCTEXT("CancelBtn2", "Cancel"))
-		});
-
-	if (Dialog->ShowModal() == 0)
-	{
-		OnConfirmed();
-		RefreshLocalCache(GroupKeyToRefresh);
-	}
-}
-
-void SNasSHKBrowserPanel::OnClearAllCache()
-{
-	ConfirmAndClearCache(
-		FText::Format(LOCTEXT("ClearAllMsg", "Delete all cached SHK files in:\n{0}"),
-			FText::FromString(CacheDir)),
-		[this]() { ClearCachedSessionDir(CacheDir); });
-}
-
-void SNasSHKBrowserPanel::OnClearCachedEntry(const FString& Branch, int32 CL, const FString& TargetType)
-{
-	FString DirToDelete;
-	FText Message;
-
-	if (TargetType.IsEmpty())
-	{
-		// Group-level: delete entire CL directory (all platforms)
-		DirToDelete = FPaths::Combine(CacheDir, FString::Printf(TEXT("%s-CL-%d"), *Branch, CL));
-		Message = FText::Format(LOCTEXT("ClearCLMsg", "Delete all cached files for CL {0}?"),
-			FText::AsNumber(CL));
-	}
-	else
-	{
-		// Entry-level: delete only the specific TargetType subdirectory
-		DirToDelete = FPaths::Combine(CacheDir, FString::Printf(TEXT("%s-CL-%d"), *Branch, CL), TargetType);
-		Message = FText::Format(LOCTEXT("ClearEntryMsg", "Delete cached files for CL {0} ({1})?"),
-			FText::AsNumber(CL), FText::FromString(TargetType));
-	}
-
-	const FString GroupKey = FNasBuildGroup::MakeGroupKey(Branch, CL);
-	ConfirmAndClearCache(Message,
-		[DirToDelete]() { ClearCachedSessionDir(DirToDelete); },
-		GroupKey);
+		.OnLoad(LoadDelegate);
 }
 
 void SNasSHKBrowserPanel::OnBrowseLocal()
@@ -1343,6 +1057,11 @@ void SNasSHKBrowserPanel::OnBrowseLocal()
 
 	if (OutFiles.Num() > 0)
 	{
+		const TSharedRef<SNasSHKBrowserPanel> KeepAlive = SharedThis(this);
+		if (IsModalOperationActive())
+		{
+			return;
+		}
 		// Expand to include all SHK siblings (same session name)
 		TArray<FString> AllSiblings = FSessionFileInventory::FindSHKSiblings(OutFiles[0], /*bShowProgress=*/ true);
 		FSessionFileInventory Inventory = FSessionFileInventory::Gather(AllSiblings);
