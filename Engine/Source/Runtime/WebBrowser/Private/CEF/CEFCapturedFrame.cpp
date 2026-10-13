@@ -67,11 +67,11 @@ FSlateTextureData* FCEFCapturedFrame::CreateSlateTextureData(const FIntPoint& Te
 
 	TArray<uint8> TextureDataBuffer;
 	TextureDataBuffer.SetNum(TextureSizeChecked.X * TextureSizeChecked.Y * BUFFER_ELEMENT_SIZE);
-	for (uint32 Row = 0, MaxRow = std::min(BufferDimensions.Y, TextureSizeChecked.Y); Row < MaxRow; ++Row)
+	for (uint32 Row = 0, MaxRow = FMath::Min(BufferDimensions.Y, TextureSizeChecked.Y); Row < MaxRow; ++Row)
 	{
 		const size_t SourceOffset = Row * BufferDimensions.X * BUFFER_ELEMENT_SIZE;
 		const size_t TargetOffset = Row * TextureSizeChecked.X * BUFFER_ELEMENT_SIZE;
-		FMemory::Memcpy(TextureDataBuffer.GetData() + TargetOffset, BufferData.GetData() + SourceOffset, std::min(BufferDimensions.X, TextureSizeChecked.X) * BUFFER_ELEMENT_SIZE);
+		FMemory::Memcpy(TextureDataBuffer.GetData() + TargetOffset, BufferData.GetData() + SourceOffset, FMath::Min(BufferDimensions.X, TextureSizeChecked.X) * BUFFER_ELEMENT_SIZE);
 	}
 
 	return new FSlateTextureData(TextureSizeChecked.X, TextureSizeChecked.Y, BUFFER_ELEMENT_SIZE, std::move(TextureDataBuffer));
