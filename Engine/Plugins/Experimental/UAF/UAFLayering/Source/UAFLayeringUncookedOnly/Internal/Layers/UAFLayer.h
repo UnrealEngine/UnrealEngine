@@ -104,7 +104,20 @@ protected:
 	// Signals that the content node should be wrapped with a MakeAndCacheAdditive Pose modifier on compile.
 	bool RequiresAdditiveCachedPoseModifier() const;
 
-protected:	
+#if WITH_EDITOR
+	// Provider types the details panel hides for this layer, so it only offers the same providers as the layer stack context menu.
+	UFUNCTION()
+	TArray<TSoftObjectPtr<UScriptStruct>> GetDisallowedContentProviderTypes() const;
+
+	UFUNCTION()
+	TArray<TSoftObjectPtr<UScriptStruct>> GetDisallowedBlendProviderTypes() const;
+
+	// Returns all child types of ProviderBaseStruct whose GetSupportedLayers() excludes this layer.
+	// The picker matches the returned types exactly (ExcludeChildStructs), so each type is checked on its own.
+	TArray<TSoftObjectPtr<UScriptStruct>> GetUnsupportedProviderTypes(const UScriptStruct* ProviderBaseStruct) const;
+#endif
+
+protected:
 	// The current state of the layer. 
 	UPROPERTY(EditAnywhere, Category = "Layer")
 	EUAFLayerState LayerState = EUAFLayerState::Enabled;
@@ -119,10 +132,10 @@ protected:
 	// Used to communicate back to the layer widget when a rename has been requested
 	FSimpleDelegate OnRenameRequestedDelegate;
 	
-	UPROPERTY(EditAnywhere, Category = "Layer", meta = (ExcludeBaseStruct))
+	UPROPERTY(EditAnywhere, Category = "Layer", meta = (ExcludeBaseStruct, ExcludeChildStructs, GetDisallowedClasses = "GetDisallowedContentProviderTypes"))
 	TInstancedStruct<FUAFLayerContentProviderBase> LayerContentProvider;
-	
-	UPROPERTY(EditAnywhere, Category = "Layer", meta = (ExcludeBaseStruct))
+
+	UPROPERTY(EditAnywhere, Category = "Layer", meta = (ExcludeBaseStruct, ExcludeChildStructs, GetDisallowedClasses = "GetDisallowedBlendProviderTypes"))
 	TInstancedStruct<FUAFLayerBlendProviderBase> LayerBlendProvider;
 	
 	// The name to store the cached output pose of this layer under 
