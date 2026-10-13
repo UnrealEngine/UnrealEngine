@@ -236,7 +236,8 @@ void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> InOutfit, UE:
 	// LODInfo needs one entry per render LOD
 	const int32 NumLODs = GetResourceForRendering()->LODRenderData.Num();
 	LODInfo.Reset(NumLODs);
-	LODInfo.AddDefaulted(NumLODs);
+	LODInfo.SetNum(NumLODs);
+	SetDefaultScreenSizes(0);
 
 	CalculateBounds();
 
@@ -309,6 +310,7 @@ void UChaosOutfitAsset::Serialize(FArchive& Ar)
 				{
 					const int32 NumPreviousLODInfoEntries = LODInfo.Num();
 					LODInfo.SetNum(NumCookedLODs);
+					SetDefaultScreenSizes(NumPreviousLODInfoEntries);
 					UE_LOGF(LogChaosOutfitAsset, Display,
 						"[%ls] Serialize: reconciled LODInfo from %d to %d entries to match the cooked render LODs.",
 						*GetName(), NumPreviousLODInfoEntries, NumCookedLODs);
@@ -488,6 +490,7 @@ void UChaosOutfitAsset::BeginPostLoadAssetImpl(FSkinnedAssetPostLoadContext& Con
 					{
 						const int32 NumPreviousLODInfoEntries = LODInfo.Num();
 						LODInfo.SetNum(NumPlaceholderLODs);
+						SetDefaultScreenSizes(NumPreviousLODInfoEntries);
 						UE_LOGF(LogChaosOutfitAsset, Display,
 							"[%ls] PostLoad: reconciled LODInfo from %d to %d entries to match the placeholder render LODs.",
 							*GetName(), NumPreviousLODInfoEntries, NumPlaceholderLODs);

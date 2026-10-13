@@ -383,6 +383,9 @@ protected:
 	/** Calculate bounds from the render data's position vertex buffer. */
 	UE_API void CalculateBounds();
 
+	/** Set the screen sizes of the LODInfo entries from FirstLODIndex onward, each LOD halving the previous LOD's screen size. */
+	UE_API void SetDefaultScreenSizes(int32 FirstLODIndex);
+
 	UE_DEPRECATED(5.6, "This property isn't deprecated, but the proper getter and setter should be used instead in order to preserve correct behavior.")
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
 	FDataflowInstance DataflowInstance;

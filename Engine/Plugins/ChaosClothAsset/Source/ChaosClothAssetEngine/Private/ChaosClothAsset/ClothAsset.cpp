@@ -604,7 +604,8 @@ void UChaosClothAsset::Build(TArray<FChaosDeformableLodTransitionDataCache>* InO
 
 	// Rebuild LOD Infos
 	LODInfo.Reset(NumLods);
-	LODInfo.AddDefaulted(NumLods);  // TODO: Expose some properties to fill up the LOD infos
+	LODInfo.SetNum(NumLods);
+	SetDefaultScreenSizes(0);  // TODO: Expose some properties to fill up the LOD infos
 
 	// Build simulation model
 	BuildClothSimulationModel(InOutTransitionCache);

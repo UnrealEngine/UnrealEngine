@@ -621,6 +621,7 @@ void UChaosDeformableAssetBase::CacheDerivedData(FSkinnedAssetCompilationContext
 		{
 			const int32 NumPreviousLODInfoEntries = LODInfo.Num();
 			LODInfo.SetNum(NumFetchedLODs);
+			SetDefaultScreenSizes(NumPreviousLODInfoEntries);
 
 			// Resizing LODInfo changed the key the platform walk asserts against, so the head key is re-stamped.
 			// The fetched render data is stored under the new key only when it is non-empty and not already cached.
@@ -944,6 +945,15 @@ void UChaosDeformableAssetBase::CalculateBounds()
 		}
 	}
 	Bounds = FBoxSphereBounds(BoundingBox);
+}
+
+void UChaosDeformableAssetBase::SetDefaultScreenSizes(int32 FirstLODIndex)
+{
+	constexpr float ScreenSizeRatio = 0.5f;  // Matches the skeletal mesh auto generated LOD convention
+	for (int32 LODIndex = FMath::Max(FirstLODIndex, 1); LODIndex < LODInfo.Num(); ++LODIndex)
+	{
+		LODInfo[LODIndex].ScreenSize.Default = LODInfo[LODIndex - 1].ScreenSize.Default * ScreenSizeRatio;
+	}
 }
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, ChaosDeformableBaseEngine);
