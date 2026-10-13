@@ -970,6 +970,28 @@ private:
 	FThreadStatsPool
 -----------------------------------------------------------------------------*/
 
+/** Preallocates FThreadStats to avoid dynamic memory allocation. */
+struct FThreadStatsPool
+{
+private:
+	/** Lock free pool of FThreadStats instances. */
+	TLockFreePointerListUnordered<void, 0> Pool;
+
+public:
+	/** Default constructor. */
+	CORE_API FThreadStatsPool();
+
+	/** Singleton accessor. */
+	CORE_API static FThreadStatsPool& Get();
+
+	/** Gets an instance from the pool and call the default constructor on it. */
+	CORE_API FThreadStats* GetFromPool();
+
+	/** Return an instance to the pool. */
+	CORE_API void ReturnToPool(FThreadStats* Instance);
+};
+
+
 FThreadStatsPool::FThreadStatsPool()
 {
 }
@@ -1026,6 +1048,16 @@ FThreadStats::FThreadStats(EThreadType::Type InThreadType)
 		check(FPlatformTLS::IsValidTlsSlot(TlsSlot));
 		FPlatformTLS::SetTlsValue(TlsSlot, this);
 	}
+}
+
+FThreadStats* FThreadStats::GetThreadStats()
+{
+	FThreadStats* Stats = (FThreadStats*)FPlatformTLS::GetTlsValue(TlsSlot);
+	if (!Stats)
+	{
+		Stats = FThreadStatsPool::Get().GetFromPool();
+	}
+	return Stats;
 }
 
 void FThreadStats::CheckEnable()
@@ -1255,6 +1287,18 @@ void FThreadStats::CheckForCollectingStartupStats()
 	}
 
 	STAT_ADD_CUSTOMMESSAGE_NAME(STAT_NamedMarker, TEXT("CheckForCollectingStartupStats"));
+}
+
+void FThreadStats::Shutdown()
+{
+	FThreadStats* Stats = IsThreadingReady() ? (FThreadStats*)FPlatformTLS::GetTlsValue(TlsSlot) : nullptr;
+	if (Stats)
+	{
+		// Send all remaining messages.
+		Stats->Flush(false, true);
+		FPlatformTLS::SetTlsValue(TlsSlot, nullptr);
+		FThreadStatsPool::Get().ReturnToPool(Stats);
+	}
 }
 
 void FThreadStats::ExplicitFlush(bool DiscardCallstack)

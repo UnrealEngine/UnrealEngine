@@ -50,6 +50,7 @@
 #include "Misc/ScopeLock.h"
 
 class FThreadStats;
+struct FThreadStatsPool;
 template <typename T> struct TIsPODType;
 
 struct TStatIdData
@@ -1113,27 +1114,6 @@ protected:
 	int32& MessageScope;
 };
 
-/** Preallocates FThreadStats to avoid dynamic memory allocation. */
-struct FThreadStatsPool
-{
-private:
-	/** Lock free pool of FThreadStats instances. */
-	TLockFreePointerListUnordered<void, 0> Pool;
-
-public:
-	/** Default constructor. */
-	CORE_API FThreadStatsPool();
-
-	/** Singleton accessor. */
-	CORE_API static FThreadStatsPool& Get();
-
-	/** Gets an instance from the pool and call the default constructor on it. */
-	CORE_API FThreadStats* GetFromPool();
-
-	/** Return an instance to the pool. */
-	CORE_API void ReturnToPool(FThreadStats* Instance);
-};
-
 /**
 * This is thread-private information about the stats we are acquiring. Pointers to these objects are held in TLS.
 */
@@ -1192,15 +1172,7 @@ protected:
 
 public:
 	/** Checks the TLS for a thread packet and if it isn't found, it makes a new one. **/
-	static inline FThreadStats* GetThreadStats()
-	{
-		FThreadStats* Stats = (FThreadStats*)FPlatformTLS::GetTlsValue(TlsSlot);
-		if (!Stats)
-		{
-			Stats = FThreadStatsPool::Get().GetFromPool();
-		}
-		return Stats;
-	}
+	static CORE_API FThreadStats* GetThreadStats();
 
 	/** This should be called when conditions have changed such that stat collection may now be enabled or not **/
 	static CORE_API void CheckEnable();
@@ -1308,17 +1280,7 @@ protected:
 
 public:
 	/** This should be called when a thread exits, this deletes FThreadStats from the heap and TLS. **/
-	static void Shutdown()
-	{
-		FThreadStats* Stats = IsThreadingReady() ? (FThreadStats*)FPlatformTLS::GetTlsValue(TlsSlot) : nullptr;
-		if (Stats)
-		{
-			// Send all remaining messages.
-			Stats->Flush(false, true);
-			FPlatformTLS::SetTlsValue(TlsSlot, nullptr);
-			FThreadStatsPool::Get().ReturnToPool(Stats);
-		}
-	}
+	static CORE_API void Shutdown();
 
 	/** Clock operation. **/
 	static inline void AddMessage(FName InStatName, EStatOperation::Type InStatOperation)
