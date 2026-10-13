@@ -48,6 +48,13 @@ public:
 	}
 
 	/**
+	 * Whether this run supports background hot reload (IDE-triggered reloads and asynchronous recompiles): built with WITH_HOT_RELOAD, an interactive editor run, and not disabled with -NoHotReload.
+	 * UnrealBuildTool never hot reloads into game, server or commandlet runs. Explicitly requested synchronous recompiles are not affected, nor is Live Coding.
+	 * Evaluated once, on the first call, so it must not be called before the engine has determined the run mode.
+	 */
+	static COREUOBJECT_API bool IsHotReloadSupportedForThisRun();
+
+	/**
 	 * Save the current state to disk before quitting.
 	 */
 	virtual void SaveConfig() = 0;

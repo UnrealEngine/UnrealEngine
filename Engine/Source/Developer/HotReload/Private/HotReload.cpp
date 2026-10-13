@@ -129,6 +129,8 @@ public:
 		bRequestCancelCompilation = false;
 		bIsAnyGameModuleLoaded = EThreeStateBool::Unknown;
 		bDirectoryWatcherInitialized = false;
+		bActive = false;
+		bWatchForIDEBuilds = false;
 	}
 
 	/** IModuleInterface implementation */
@@ -364,6 +366,12 @@ private:
 	/** True if the directory watcher has been successfully initialized */
 	bool bDirectoryWatcherInitialized;
 
+	/** True if StartupModule registered the ticker and callbacks; without them asynchronous compiles are never completed */
+	bool bActive;
+
+	/** False when the project sets [BuildConfiguration] bAllowHotReloadFromIDE=false, so UnrealBuildTool never produces binaries for the watcher to pick up */
+	bool bWatchForIDEBuilds;
+
 	/** Keeps record of hot-reload session starting time. */
 	double HotReloadStartTime;
 
@@ -531,8 +539,7 @@ namespace HotReloadModule
 {
 	inline bool DisableHotReloadForThisRun()
 	{
-		// HotReload will be disabled when either running in -unattended mode or running a commandlet.
-		return FApp::IsUnattended() || IsRunningCommandlet();
+		return !IHotReloadInterface::IsHotReloadSupportedForThisRun();
 	}
 }
 
@@ -544,6 +551,10 @@ void FHotReloadModule::StartupModule()
 	{
 		return;
 	}
+	bActive = true;
+
+	bWatchForIDEBuilds = true;
+	GConfig->GetBool(TEXT("BuildConfiguration"), TEXT("bAllowHotReloadFromIDE"), bWatchForIDEBuilds, GEngineIni);
 
 	UEHotReload_Private::CreateFileThatIndicatesEditorRunIfNeeded();
 
@@ -642,6 +653,7 @@ FString FHotReloadModule::GetModuleCompileMethod(FName InModuleName)
 bool FHotReloadModule::RecompileModule(const FName InModuleName, FOutputDevice &Ar, ERecompileModuleFlags Flags)
 {
 #if WITH_HOT_RELOAD
+	// Not gated on bActive: the compile below is synchronous and does not need Tick.
 
 #if WITH_LIVE_CODING
 	ILiveCodingModule* LiveCoding = FModuleManager::GetModulePtr<ILiveCodingModule>(LIVE_CODING_MODULE_NAME);
@@ -924,6 +936,13 @@ ECompilationResult::Type FHotReloadModule::RebindPackages(const TArray<UPackage*
 ECompilationResult::Type FHotReloadModule::RebindPackagesInternal(const TArray<UPackage*>& InPackages, const TArray<FName>& DependentModules, EHotReloadFlags Flags, FOutputDevice& Ar)
 {
 #if WITH_HOT_RELOAD
+	// Only asynchronous compiles depend on Tick, which is not registered when inactive.
+	if (!bActive && !(Flags & EHotReloadFlags::WaitForCompletion))
+	{
+		Ar.Logf(ELogVerbosity::Warning, TEXT("RebindPackages not possible (asynchronous hot reload is disabled for this run)"));
+		return ECompilationResult::Unsupported;
+	}
+
 	if (InPackages.Num() == 0)
 	{
 		Ar.Logf(ELogVerbosity::Warning, TEXT("RebindPackages not possible (no packages specified)"));
@@ -1194,6 +1213,11 @@ void FHotReloadModule::RefreshHotReloadWatcher()
 
 void FHotReloadModule::AddHotReloadDirectory(IDirectoryWatcher* DirectoryWatcher, const FString& BaseDir)
 {
+	if (!bWatchForIDEBuilds)
+	{
+		return;
+	}
+
 	FString BinariesPath = FPaths::ConvertRelativePathToFull(BaseDir / TEXT("Binaries") / FPlatformProcess::GetBinariesSubdirectory());
 	if (FPaths::DirectoryExists(BinariesPath) && !BinariesFolderChangedDelegateHandles.Contains(BinariesPath))
 	{
@@ -1813,7 +1837,8 @@ bool FHotReloadModule::GetModuleFileTimeStamp(FName ModuleName, FDateTime& OutFi
 
 bool FHotReloadModule::IsAnyGameModuleLoaded()
 {
-	if (bIsAnyGameModuleLoaded == EThreeStateBool::Unknown)
+	// The cache is only invalidated by ModulesChangedCallback, which is registered only when active.
+	if (bIsAnyGameModuleLoaded == EThreeStateBool::Unknown || !bActive)
 	{
 		bool bGameModuleFound = false;
 		// Ask the module manager for a list of currently-loaded gameplay modules

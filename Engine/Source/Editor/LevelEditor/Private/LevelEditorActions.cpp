@@ -1509,6 +1509,11 @@ bool FLevelEditorActionCallbacks::Recompile_CanExecute()
 		return false;
 	}
 
+	if (!IHotReloadInterface::IsHotReloadSupportedForThisRun())
+	{
+		return false;
+	}
+
 	// We're not able to recompile if a compile is already in progress!
 
 	IHotReloadInterface& HotReloadSupport = FModuleManager::LoadModuleChecked<IHotReloadInterface>(HotReloadModule);
