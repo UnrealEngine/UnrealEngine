@@ -426,6 +426,20 @@ void UNiagaraStackScriptHierarchyRoot::ToClipboardFunctionInputs(UObject* InOute
 			OutClipboardFunctionInputs.Add(ClipboardFunctionInput);
 		}
 	}
+
+	// Inputs at their default aren't copied, so their notes are stored on the function rather than the clipboard inputs
+	if (UNiagaraClipboardFunction* ClipboardFunction = Cast<UNiagaraClipboardFunction>(InOuter))
+	{
+		TArray<UNiagaraStackFunctionInput*> AllInputs;
+		GetUnfilteredChildrenOfType(AllInputs, true);
+		for (UNiagaraStackFunctionInput* Input : AllInputs)
+		{
+			if (&Input->GetInputFunctionCallNode() == OwningFunctionCallNode.Get() && Input->HasStackNoteData())
+			{
+				ClipboardFunction->InputStackNotes.Add(Input->GetInputParameterHandle().GetParameterHandleString(), Input->GetStackNoteData());
+			}
+		}
+	}
 }
 
 void UNiagaraStackScriptHierarchyRoot::SetValuesFromClipboardFunctionInputs(const TArray<const UNiagaraClipboardFunctionInput*>& ClipboardFunctionInputs)

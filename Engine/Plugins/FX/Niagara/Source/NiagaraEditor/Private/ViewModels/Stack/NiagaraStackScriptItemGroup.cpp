@@ -29,6 +29,7 @@
 #include "ViewModels/NiagaraSystemSelectionViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/Stack/NiagaraStackErrorItem.h"
+#include "ViewModels/Stack/NiagaraStackFunctionInput.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 #include "ViewModels/Stack/NiagaraStackModuleItem.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -554,7 +555,7 @@ private:
 		FNiagaraStackGraphUtilities::GetStackFunctionInputs(*NewAssignmentModule, InputVariables, FNiagaraStackGraphUtilities::ENiagaraGetStackFunctionInputPinsOptions::AllInputs);
 		if (InputVariables.Num() == 1)
 		{
-			FString FunctionInputEditorDataKey = FNiagaraStackGraphUtilities::StackKeys::GenerateStackFunctionInputEditorDataKey(*NewAssignmentModule, InputVariables[0].GetName());
+			FString FunctionInputEditorDataKey = UNiagaraStackFunctionInput::GenerateInputStackEditorDataKey(*NewAssignmentModule, InputVariables[0].GetName());
 			if (bRenameParameterOnAdd)
 			{
 				StackEditorData.SetStackEntryIsRenamePending(FunctionInputEditorDataKey, true);
@@ -1532,6 +1533,7 @@ void RenameInputsFromClipboard(TMap<FName, FName> OldModuleOutputNameToNewModule
 		{
 			const UNiagaraClipboardFunctionInput* RenamedDynamicInput = UNiagaraClipboardFunctionInput::CreateDynamicValue(InOuter, SourceInput->InputName, SourceInput->InputType, bEditConditionValue, SourceInput->Dynamic->FunctionName, SourceInput->Dynamic->Script.Get(), SourceInput->Dynamic->ScriptVersion);
 			RenameInputsFromClipboard(OldModuleOutputNameToNewModuleOutputNameMap, RenamedDynamicInput->Dynamic, SourceInput->Dynamic->Inputs, MutableView(RenamedDynamicInput->Dynamic->Inputs));
+			RenamedDynamicInput->Dynamic->InputStackNotes = SourceInput->Dynamic->InputStackNotes;
 			OutRenamedInputs.Add(RenamedDynamicInput);
 		}
 		else
@@ -1617,10 +1619,31 @@ void UNiagaraStackScriptItemGroup::PasteModules(const UNiagaraClipboardContent* 
 
 			if (NewFunctionCallNode != nullptr)
 			{
+				if (ClipboardFunction->StackNoteData.IsValid() || ClipboardFunction->InputStackNotes.Num() > 0)
+				{
+					GetStackEditorData().Modify();
+				}
+
 				if(ClipboardFunction->StackNoteData.IsValid())
 				{
 					FString NewModuleStackEditorDataKey = FNiagaraStackGraphUtilities::StackKeys::GenerateStackModuleEditorDataKey(*NewFunctionCallNode);
-					GetStackEditorData().AddOrReplaceStackNote(NewModuleStackEditorDataKey, ClipboardFunction->StackNoteData);	
+					GetStackEditorData().AddOrReplaceStackNote(NewModuleStackEditorDataKey, ClipboardFunction->StackNoteData);
+				}
+
+				// Assignment targets can be skipped for incorrect usage, so only restore notes for inputs that made it onto the new node
+				TArray<FNiagaraVariable> NewAssignmentInputs;
+				if (ClipboardFunction->ScriptMode == ENiagaraClipboardFunctionScriptMode::Assignment)
+				{
+					FNiagaraStackGraphUtilities::GetStackFunctionInputs(*NewFunctionCallNode, NewAssignmentInputs, FNiagaraStackGraphUtilities::ENiagaraGetStackFunctionInputPinsOptions::AllInputs);
+				}
+
+				for (const TPair<FName, FNiagaraStackNoteData>& InputStackNote : ClipboardFunction->InputStackNotes)
+				{
+					if (ClipboardFunction->ScriptMode == ENiagaraClipboardFunctionScriptMode::Assignment && !NewAssignmentInputs.ContainsByPredicate([&InputStackNote](const FNiagaraVariable& Input) { return Input.GetName() == InputStackNote.Key; }))
+					{
+						continue;
+					}
+					GetStackEditorData().AddOrReplaceStackNote(UNiagaraStackFunctionInput::GenerateInputStackEditorDataKey(*NewFunctionCallNode, InputStackNote.Key), InputStackNote.Value);
 				}
 				
 				ClipboardFunction->OnPastedFunctionCallNodeDelegate.ExecuteIfBound(NewFunctionCallNode);

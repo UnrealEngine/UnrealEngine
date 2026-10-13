@@ -161,6 +161,10 @@ public:
 	
 	UPROPERTY()
 	FNiagaraStackNoteData StackNoteData;
+
+	/** Stack notes on this function's inputs keyed by input parameter handle, kept separately so inputs left at their default keep their notes. */
+	UPROPERTY()
+	TMap<FName, FNiagaraStackNoteData> InputStackNotes;
 };
 
 USTRUCT()

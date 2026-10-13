@@ -94,7 +94,6 @@ namespace FNiagaraStackGraphUtilities
 
 	namespace StackKeys
 	{
-		FString GenerateStackFunctionInputEditorDataKey(const UNiagaraNodeFunctionCall& FunctionCallNode, FNiagaraParameterHandle InputParameterHandle);
 		FString GenerateStackModuleEditorDataKey(const UNiagaraNodeFunctionCall& ModuleNode);
 		FString GenerateStackRendererEditorDataKey(const UNiagaraRendererProperties& Renderer);
 	}

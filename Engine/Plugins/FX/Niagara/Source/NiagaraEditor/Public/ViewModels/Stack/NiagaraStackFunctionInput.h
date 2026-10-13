@@ -115,6 +115,9 @@ public:
 		EStackParameterBehavior InParameterBehavior,
 		FString InOwnerStackItemEditorDataKey);
 
+	/** Stack editor data key for an input, used for its notes, expansion and other per entry editor data. */
+	static FString GenerateInputStackEditorDataKey(const UNiagaraNodeFunctionCall& InputFunctionCallNode, FName InputParameterHandle);
+
 	/** Gets the function call node which owns this input. */
 	NIAGARAEDITOR_API const UNiagaraNodeFunctionCall& GetInputFunctionCallNode() const;
 
@@ -523,9 +526,6 @@ private:
 
 	// Stack issues generated when updating from metadata.
 	TArray<FStackIssue> InputMetaDataIssues;
-
-	/** A unique key for this input for looking up editor only UI data. */
-	FString StackEditorDataKey;
 
 	/** An array representing the path of Namespace.Name handles starting from the owning module to this function input. */
 	TArray<FNiagaraParameterHandle> InputParameterHandlePath;

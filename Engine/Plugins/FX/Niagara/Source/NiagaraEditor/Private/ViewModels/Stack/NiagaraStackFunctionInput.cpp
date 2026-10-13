@@ -128,6 +128,11 @@ void GenerateInputParameterHandlePath(UNiagaraNodeFunctionCall& ModuleNode, UNia
 	}
 }
 
+FString UNiagaraStackFunctionInput::GenerateInputStackEditorDataKey(const UNiagaraNodeFunctionCall& InputFunctionCallNode, FName InputParameterHandle)
+{
+	return FString::Printf(TEXT("%s-Input-%s"), *InputFunctionCallNode.NodeGuid.ToString(EGuidFormats::DigitsWithHyphens), *InputParameterHandle.ToString());
+}
+
 void UNiagaraStackFunctionInput::Initialize(
 	FRequiredEntryData InRequiredEntryData,
 	UNiagaraNodeFunctionCall& InModuleNode,
@@ -139,8 +144,7 @@ void UNiagaraStackFunctionInput::Initialize(
 {
 	checkf(OwningModuleNode.IsValid() == false && OwningFunctionCallNode.IsValid() == false, TEXT("Can only initialize once."));
 	ParameterBehavior = InParameterBehavior;
-	FString InputStackEditorDataKey = FString::Printf(TEXT("%s-Input-%s"), *InInputFunctionCallNode.NodeGuid.ToString(EGuidFormats::DigitsWithHyphens), *InInputParameterHandle.ToString());
-	Super::Initialize(InRequiredEntryData, InOwnerStackItemEditorDataKey, InputStackEditorDataKey);
+	Super::Initialize(InRequiredEntryData, InOwnerStackItemEditorDataKey, GenerateInputStackEditorDataKey(InInputFunctionCallNode, InInputParameterHandle));
 	OwningModuleNode = &InModuleNode;
 	OwningFunctionCallNode = &InInputFunctionCallNode;
 	OwningFunctionCallInitialScript = OwningFunctionCallNode->FunctionScript;
@@ -186,7 +190,6 @@ void UNiagaraStackFunctionInput::Initialize(
 	DisplayName = FText::FromName(InputParameterHandle.GetName());
 
 	InputType = InInputType;
-	StackEditorDataKey = FNiagaraStackGraphUtilities::StackKeys::GenerateStackFunctionInputEditorDataKey(*OwningFunctionCallNode.Get(), InputParameterHandle);
 
 	TArray<UNiagaraScript*> AffectedScriptsNotWeak;
 	for (TWeakObjectPtr<UNiagaraScript> AffectedScript : AffectedScripts)
@@ -3340,6 +3343,16 @@ void UNiagaraStackFunctionInput::SetValueFromClipboardFunctionInput(const UNiaga
 						NewDynamicInputScript = GetSystemViewModel()->GetScriptScratchPadViewModel()->CreateNewScriptAsDuplicate(ClipboardFunctionScript)->GetOriginalScript();
 					}
 					SetDynamicInput(NewDynamicInputScript, ClipboardFunctionInput.Dynamic->FunctionName, ClipboardFunctionInput.Dynamic->ScriptVersion);
+
+					UNiagaraNodeFunctionCall* NewDynamicInputNode = InputValues.DynamicNode.Get();
+					if (NewDynamicInputNode != nullptr && ClipboardFunctionInput.Dynamic->InputStackNotes.Num() > 0)
+					{
+						GetStackEditorData().Modify();
+						for (const TPair<FName, FNiagaraStackNoteData>& InputStackNote : ClipboardFunctionInput.Dynamic->InputStackNotes)
+						{
+							GetStackEditorData().AddOrReplaceStackNote(GenerateInputStackEditorDataKey(*NewDynamicInputNode, InputStackNote.Key), InputStackNote.Value);
+						}
+					}
 
 					TArray<UNiagaraStackScriptHierarchyRoot*> DynamicInputRoots;
 					GetUnfilteredChildrenOfType(DynamicInputRoots);

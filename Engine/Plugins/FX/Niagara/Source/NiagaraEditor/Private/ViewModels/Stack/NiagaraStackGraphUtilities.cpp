@@ -1026,11 +1026,6 @@ void FNiagaraStackGraphUtilities::InitializeStackFunctionInput(TSharedRef<FNiaga
 	InitializeStackFunctionInputsInternal(SystemViewModel, EmitterViewModel, StackEditorData, ModuleNode, InputFunctionCallNode, InputSelector);
 }
 
-FString FNiagaraStackGraphUtilities::StackKeys::GenerateStackFunctionInputEditorDataKey(const UNiagaraNodeFunctionCall& FunctionCallNode, FNiagaraParameterHandle InputParameterHandle)
-{
-	return FunctionCallNode.GetFunctionName() + InputParameterHandle.GetParameterHandleString().ToString();
-}
-
 FString FNiagaraStackGraphUtilities::StackKeys::GenerateStackModuleEditorDataKey(const UNiagaraNodeFunctionCall& ModuleNode)
 {
 	return ModuleNode.NodeGuid.ToString(EGuidFormats::DigitsWithHyphens);
@@ -3781,10 +3776,6 @@ void FNiagaraStackGraphUtilities::RenameAssignmentTarget(
 		StackEditorData = SystemEditorData != nullptr ? &SystemEditorData->GetStackEditorData() : nullptr;
 	}
 
-	bool bIsCurrentlyExpanded = StackEditorData != nullptr 
-		? StackEditorData->GetStackEntryIsExpanded(StackKeys::GenerateStackModuleEditorDataKey(OwningAssignmentNode), false) 
-		: false;
-
 	if (ensureMsgf(OwningAssignmentNode.RenameAssignmentTarget(CurrentAssignmentTarget.GetName(), NewAssignmentTargetName), TEXT("Failed to rename assignment node input.")))
 	{
 		// Fixing up the stack graph and rapid iteration parameters must happen first so that when the stack is refreshed the UI is correct.
@@ -3815,9 +3806,17 @@ void FNiagaraStackGraphUtilities::RenameAssignmentTarget(
 
 		if (StackEditorData != nullptr)
 		{
-			// Restore the expanded state with the new editor data key.
-			FString NewStackEditorDataKey = StackKeys::GenerateStackFunctionInputEditorDataKey(OwningAssignmentNode, NewInputParameterHandle);
-			StackEditorData->SetStackEntryIsExpanded(NewStackEditorDataKey, bIsCurrentlyExpanded);
+			// The input's editor data is keyed by its name, so move the expanded state and note to the new key.
+			const FString CurrentInputStackEditorDataKey = UNiagaraStackFunctionInput::GenerateInputStackEditorDataKey(OwningAssignmentNode, CurrentInputParameterHandle.GetParameterHandleString());
+			const FString NewInputStackEditorDataKey = UNiagaraStackFunctionInput::GenerateInputStackEditorDataKey(OwningAssignmentNode, NewInputParameterHandle.GetParameterHandleString());
+
+			StackEditorData->Modify();
+			StackEditorData->SetStackEntryIsExpanded(NewInputStackEditorDataKey, StackEditorData->GetStackEntryIsExpanded(CurrentInputStackEditorDataKey, true));
+			if (TOptional<FNiagaraStackNoteData> InputStackNote = StackEditorData->GetStackNote(CurrentInputStackEditorDataKey))
+			{
+				StackEditorData->AddOrReplaceStackNote(NewInputStackEditorDataKey, InputStackNote.GetValue());
+				StackEditorData->DeleteStackNote(CurrentInputStackEditorDataKey);
+			}
 		}
 
 		// This refresh call must come last because it will finalize this input entry which would cause earlier fixup to fail.
