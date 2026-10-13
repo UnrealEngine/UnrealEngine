@@ -31,6 +31,7 @@
 #include "HAL/IConsoleManager.h"
 #include "InstanceCulling/InstanceCullingContext.h"
 #include "InstanceCulling/InstanceCullingManager.h"
+#include "InstanceCulling/InstanceLODOverrides.h"
 #include "LightComponentId.h"
 #include "LightRendering.h"
 #include "LightSceneInfo.h"
@@ -2525,18 +2526,27 @@ FLODMask FProjectedShadowInfo::CalcAndUpdateLODToRender(const FShadowRenderingSt
 		// Must always trigger the culling calculations for this case as they compute both the LOD mask and culling result.
 		|| (SceneCullingRendererCullingQuery && SceneCullingRendererCullingQuery->HasCullingInfo(ScenePrimitiveId));
 
+	// Instance culling draws each instance at its own LOD (the LOD mask covers the instances' LOD range), so no shadow LOD bias applies.
+	const UE::InstanceLODOverrides::FOverrides& InstanceLODOverrides = StaticMeshContext.InstanceLODOverrides;
+	const bool bHasInstanceLODOverride = !InstanceLODOverrides.GetRange(ScenePrimitiveId).IsEmpty();
+
 	FLODMask ShadowLODToRender = CurrentView.PrimitivesLODMask[ScenePrimitiveId];
 	// calculate it it's not set OR if LOD is overridden
 	if (ForcedLOD > -1 || !ShadowLODToRender.IsValid() || bNeedsIndependentLODMask)
 	{
 		const float LODScale = ShadowLODDistanceFactor * CurrentView.LODDistanceFactor * GetCachedScalabilityCVars().StaticMeshLODDistanceScale;
-		ShadowLODToRender = ComputePrimitiveMeshLODs(CurrentView, ForcedLOD, LODScale, StaticMeshesEntry, PrimitiveSceneInfo->Proxy, PrimitiveSceneInfo, ScenePrimitiveId, Bounds, SceneCullingRendererCullingQuery);
+		ShadowLODToRender = ComputePrimitiveMeshLODs(CurrentView, ForcedLOD, LODScale, StaticMeshesEntry, PrimitiveSceneInfo->Proxy, PrimitiveSceneInfo, ScenePrimitiveId, Bounds, SceneCullingRendererCullingQuery, InstanceLODOverrides);
 
 		// TODO: support caching when ShadowLODDistanceFactorEnabled (cascades of the same type (regular/far) could reuse results)
 		if (!bNeedsIndependentLODMask)
 		{
 			CurrentView.PrimitivesLODMask[ScenePrimitiveId] = ShadowLODToRender;
 		}
+	}
+
+	if (bHasInstanceLODOverride)
+	{
+		return ShadowLODToRender;
 	}
 
 	// Use lowest LOD for PreShadow
@@ -6417,6 +6427,7 @@ void FSceneRenderer::BeginGatherShadowPrimitives(FDynamicShadowsTaskData* TaskDa
 		Scene->GetExtension<FSceneCulling>().DeclareCullingInfoReadAccess(SceneDataParams);
 		Scene->GetExtension<FLightingAttachmentGroupSceneExtension>().DeclareReadAccess(SceneDataParams);
 		Scene->GetExtension<FStaticMeshSceneExtension>().DeclareReadAccess(SceneDataParams);
+		UE::InstanceLODOverrides::DeclareReadAccess(*Scene, SceneDataParams);
 
 		if (TaskData->bUseOctreeForShadowCulling)
 		{

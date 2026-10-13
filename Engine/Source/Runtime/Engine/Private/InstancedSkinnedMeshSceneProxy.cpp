@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InstancedSkinnedMeshSceneProxy.h"
+#include "InstancedSkeletalMeshObject.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Elements/SMInstance/SMInstanceElementData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -91,6 +92,7 @@ FInstancedSkinnedMeshSceneProxy::FInstancedSkinnedMeshSceneProxy(const FInstance
 
 	bAlwaysHasVelocity = true;
 	bInstancedSkinnedMesh = true;
+	bDrawsAllDynamicLODs = MeshObject && static_cast<const FInstancedSkeletalMeshObject*>(MeshObject)->GetSkinningCacheState().bUsesInstanceLODs;
 	bUseGpuLodSelection = NumLODs > 1 && InMeshDesc.bUseGpuLodSelection && (InMeshDesc.bRenderStatic || InRenderData->HasUnifiedBoneMap());
 
 #if RHI_RAYTRACING

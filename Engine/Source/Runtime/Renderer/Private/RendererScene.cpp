@@ -3789,7 +3789,7 @@ void FScene::AddMaterialFallbackProxyDependency(const UMaterialInstance* Materia
 	FMaterialInstanceRenderProxy* InstanceRenderProxy = nullptr;
 	if (!MaterialInstance->TryGetInstanceRenderProxy(InstanceRenderProxy) || InstanceRenderProxy)
 	{
-		MaterialFallbackDependents.PendingRebuilds.Add(Primitive->GetSceneDataId());
+		RequestStaticMeshRebuild(Primitive->GetSceneDataId());
 		return;
 	}
 
@@ -4618,6 +4618,8 @@ FViewSceneChangeSet* FScene::ProcessViewChanges(FRDGBuilder& GraphBuilder, TCons
 		ChangeSet->CurrentTime = Views[0]->Family->Time;
 	}
 
+	ChangeSet->Views = Views;
+
 	return ChangeSet;
 }
 
@@ -5000,15 +5002,14 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		}
 	}
 
-	// Rebuild static draws that baked a fallback material proxy for an instance that has since materialized, so DrawStaticElements re-resolves GetRenderProxy.
 	TArray<SceneData::FPrimitiveId> StaticMeshRebuilds;
 	{
-		FScopeLock Lock(&MaterialFallbackDependents.Lock);
-		StaticMeshRebuilds = MoveTemp(MaterialFallbackDependents.PendingRebuilds);
+		FScopeLock Lock(&PendingStaticMeshRebuildsLock);
+		StaticMeshRebuilds = MoveTemp(PendingStaticMeshRebuilds);
 	}
 	if (StaticMeshRebuilds.Num() > 0)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(MaterialFallbackProxyRebuild);
+		TRACE_CPUPROFILER_EVENT_SCOPE(StaticMeshRebuilds);
 		CSV_CUSTOM_STAT(MaterialInstance, StaticMeshRebuilds, StaticMeshRebuilds.Num(), ECsvCustomStatOp::Accumulate);
 		for (const SceneData::FPrimitiveId ScenePrimitiveId : StaticMeshRebuilds)
 		{
@@ -5646,11 +5647,11 @@ void FRendererModule::NotifyMaterialFallbackProxiesMaterialized(TConstArrayView<
 			TSet<SceneData::FPrimitiveId> Dependents;
 			if (Scene->MaterialFallbackDependents.DependentsByInstance.RemoveAndCopyValue(Instance, Dependents) && bInvalidateDependents)
 			{
-				TArray<SceneData::FPrimitiveId>& PendingRebuilds = Scene->MaterialFallbackDependents.PendingRebuilds;
-				PendingRebuilds.Reserve(PendingRebuilds.Num() + Dependents.Num());
+				FScopeLock RebuildsLock(&Scene->PendingStaticMeshRebuildsLock);
+				Scene->PendingStaticMeshRebuilds.Reserve(Scene->PendingStaticMeshRebuilds.Num() + Dependents.Num());
 				for (const SceneData::FPrimitiveId ScenePrimitiveId : Dependents)
 				{
-					PendingRebuilds.Add(ScenePrimitiveId);
+					Scene->PendingStaticMeshRebuilds.Add(ScenePrimitiveId);
 				}
 			}
 		}

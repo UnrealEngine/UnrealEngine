@@ -25,13 +25,15 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLocalVertexFactoryInstanceDitherParameters, ENGIN
 	SHADER_PARAMETER(FVector4f, InstancingTranslatedWorldViewOriginOne)
 END_SHADER_PARAMETER_STRUCT()
 
-/** Bits of FLocalVertexFactoryUniformShaderParameters::Flags. Must match LOCAL_VF_FLAG_* in LocalVertexFactory.ush. */
+/** Bits of FLocalVertexFactoryUniformShaderParameters::Flags. Must match LOCAL_VF_FLAG_* in LocalVertexFactory.ush; the bits above SkinningCache hold its payload. */
 enum class ELocalVertexFactoryFlags : uint32
 {
 	None = 0,
 	GPUSkinPassThrough = 1 << 0,
 	/** Ray tracing hit shaders read SNORM8x4 tangents from the hit group vertex buffer, right after the float3 position. */
 	TangentsInHitGroupVertexBuffer = 1 << 1,
+	/** Vertex shaders read each instance's positions and tangents from the skinning cache. */
+	SkinningCache = 1 << 2,
 };
 ENUM_CLASS_FLAGS(ELocalVertexFactoryFlags);
 
@@ -199,9 +201,15 @@ public:
 		return UniformBuffer.GetReference();
 	}
 
+	/** FLocalVertexFactoryUniformShaderParameters::Flags. */
+	uint32 GetUniformFlags() const
+	{
+		return UniformFlags;
+	}
+
 	inline const bool IsGPUSkinPassThrough() const
 	{
-		return bGPUSkinPassThrough;
+		return (UniformFlags & uint32(ELocalVertexFactoryFlags::GPUSkinPassThrough)) != 0;
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -229,8 +237,7 @@ protected:
 	TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters> UniformBuffer;
 	
 	int32 ColorStreamIndex;
-
-	bool bGPUSkinPassThrough = false;
+	uint32 UniformFlags = 0;
 
 	struct FDebugName
 	{

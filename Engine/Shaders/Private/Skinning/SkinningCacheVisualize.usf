@@ -1,0 +1,54 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/SceneData.ush"
+#include "/Engine/Shared/SkinningCacheDefinitions.h"
+
+// (GPU scene instance, entry byte offset or ~0u for the reference pose, FColor of the entry state, unused)
+StructuredBuffer<uint4> Instances;
+Buffer<float> ReferencePositions;
+uint FirstInstance;
+
+void VisualizeVS(
+	uint VertexId : SV_VertexID,
+	uint InstanceIndex : SV_InstanceID,
+	out float4 OutPosition : SV_POSITION,
+	out float3 OutColor : COLOR0,
+	out float3 OutTranslatedWorldPosition : TEXCOORD0,
+	out float3 OutToCamera : TEXCOORD1)
+{
+	ResolvedView = ResolveView();
+	const uint4 Instance = Instances[FirstInstance + InstanceIndex];
+
+	float3 LocalPosition;
+	if (Instance.y != 0xFFFFFFFFu)
+	{
+		LocalPosition = asfloat(Scene.Skinning.SkinningCacheVertexBuffer.Load3(Instance.y + VertexId * SKINNING_CACHE_VERTEX_BYTES));
+	}
+	else
+	{
+		LocalPosition = float3(ReferencePositions[VertexId * 3 + 0], ReferencePositions[VertexId * 3 + 1], ReferencePositions[VertexId * 3 + 2]);
+	}
+
+	const FInstanceSceneData InstanceData = GetInstanceSceneData(Instance.x);
+	const float4 TranslatedWorldPosition = DFTransformLocalToTranslatedWorld(LocalPosition, InstanceData.LocalToWorld, ResolvedView.PreViewTranslation);
+
+	OutPosition = mul(TranslatedWorldPosition, ResolvedView.TranslatedWorldToClip);
+	OutColor = float3((Instance.z >> 16) & 0xFF, (Instance.z >> 8) & 0xFF, Instance.z & 0xFF) / 255.0f;
+	OutTranslatedWorldPosition = TranslatedWorldPosition.xyz;
+	OutToCamera = ResolvedView.TranslatedWorldCameraOrigin - TranslatedWorldPosition.xyz;
+}
+
+void VisualizePS(
+	float4 SvPosition : SV_POSITION,
+	float3 Color : COLOR0,
+	float3 TranslatedWorldPosition : TEXCOORD0,
+	float3 ToCamera : TEXCOORD1,
+	out float4 OutColor : SV_Target0)
+{
+	const float3 FaceNormal = cross(ddx(TranslatedWorldPosition), ddy(TranslatedWorldPosition));
+	const float LengthsSquared = dot(FaceNormal, FaceNormal) * dot(ToCamera, ToCamera);
+	const float Facing = LengthsSquared > 1e-20f ? abs(dot(FaceNormal, ToCamera)) * rsqrt(LengthsSquared) : 1.0f;
+	OutColor = float4(Color * (0.35f + 0.65f * saturate(Facing)), 1.0f);
+}

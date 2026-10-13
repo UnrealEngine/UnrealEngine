@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenSceneCardCapture.h"
+#include "SkinningCacheVertexFactory.h"
 #include "ScenePrivate.h"
 #include "StaticMeshes/StaticMeshSceneExtension.h"
 #include "SceneUtils.h"
@@ -55,6 +56,14 @@ namespace LumenCardCapture
 {
 	constexpr int32 LandscapeLOD = 0;
 };
+
+// Mesh batches that stay out of mesh cards although their vertex factory type supports them.
+static bool ShouldExcludeFromMeshCardCapture(const FMeshBatch& MeshBatch)
+{
+	// Instanced skinned meshes drawn from the skinning cache, like their inline GPU skin vertex factories (which do not support mesh cards).
+	const FVertexFactory* VertexFactory = MeshBatch.VertexFactory;
+	return FSkinningCacheVertexFactory::IsSkinningCacheDraw(VertexFactory);
+}
 
 // Called at runtime and during cook.
 bool ShouldCompileLumenMeshCardShaders(EMaterialDomain Domain, EBlendMode BlendMode, const FVertexFactoryType* VertexFactoryType, EShaderPlatform Platform)
@@ -438,7 +447,7 @@ void FLumenCardMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch,
 					const ERasterizerCullMode MeshCullMode = ComputeMeshCullMode(Material, OverrideSettings);
 
 					const FVertexFactory* VertexFactory = MeshBatch.VertexFactory;
-					if (ShouldCompileLumenMeshCardShaders(Material.GetMaterialDomain(), Material.GetBlendMode(), VertexFactory->GetType(), Platform))
+					if (!ShouldExcludeFromMeshCardCapture(MeshBatch) && ShouldCompileLumenMeshCardShaders(Material.GetMaterialDomain(), Material.GetBlendMode(), VertexFactory->GetType(), Platform))
 					{
 						FVertexFactoryType* VertexFactoryType = VertexFactory->GetType();
 

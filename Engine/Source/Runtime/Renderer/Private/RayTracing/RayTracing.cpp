@@ -2211,6 +2211,16 @@ namespace RayTracing
 		TaskData.bValid = true;
 	}
 
+	void AddGatherDynamicInstancesPrerequisite(FGatherInstancesTaskData& TaskData, const UE::Tasks::FTask& Prerequisite)
+	{
+		check(!TaskData.bGatherDynamicRayTracingInstancesPrerequisitesTriggered);
+
+		if (Prerequisite.IsValid())
+		{
+			TaskData.GatherDynamicRayTracingInstancesPrerequisites.AddPrerequisites(Prerequisite);
+		}
+	}
+
 	void BeginGatherDynamicRayTracingInstances(FGatherInstancesTaskData& TaskData)
 	{
 		if (!TaskData.bGatherDynamicRayTracingInstancesPrerequisitesTriggered)
@@ -2314,6 +2324,27 @@ namespace RayTracing
 			{
 				DynamicRayTracingInstancesContext->CollectRDGResources(GraphBuilder);
 			}
+		}
+
+		if (DynamicGeometryUpdateManager->HasExternalUpdaters())
+		{
+			int32 NumGatheredPrimitives = 0;
+			for (const FGatherInstancesViewTaskData& ViewTaskData : TaskData.ViewTaskDatas)
+			{
+				NumGatheredPrimitives += ViewTaskData.DynamicPrimitivesIndices.Num();
+			}
+
+			TArray<SceneData::FPrimitiveId, SceneRenderingAllocator> GatheredPrimitives;
+			GatheredPrimitives.Reserve(NumGatheredPrimitives);
+
+			for (const FGatherInstancesViewTaskData& ViewTaskData : TaskData.ViewTaskDatas)
+			{
+				for (int32 PrimitiveIndex : ViewTaskData.DynamicPrimitivesIndices)
+				{
+					GatheredPrimitives.Add(SceneData::FPrimitiveId{ PrimitiveIndex });
+				}
+			}
+			DynamicGeometryUpdateManager->SetGatheredPrimitives(GatheredPrimitives);
 		}
 
 		DynamicGeometryUpdateManager->ScheduleUpdates(GraphBuilder, RayTracingScene.IsRayTracingFeedbackEnabled());

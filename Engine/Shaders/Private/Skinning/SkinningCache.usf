@@ -2,8 +2,10 @@
 
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/Skinning/SkinningSceneDataDecode.ush"
+#include "/Engine/Shared/SkinningDefinitions.h"
+#include "/Engine/Shared/SkinningCacheDefinitions.h"
 
-// Two entries per slot: the slot index and the offset of its block in the output page, in uints.
+// Two entries per record: the slot with SKINNING_CACHE_RECORD_* flags, and the entry's offset in uints.
 Buffer<uint> SlotList;
 
 Buffer<float> SourcePositions;
@@ -13,13 +15,14 @@ Buffer<float4> SourceTangents;
 Buffer<uint> Weights;
 Buffer<uint> WeightLookup;
 
-// FSkinningCacheVertex: [float3 Position][SNORM8x4 TangentX][SNORM8x4 TangentZ], 5 uints.
-#define SKINNING_CACHE_VERTEX_STRIDE 5
-RWBuffer<uint> OutVertices;
+// Entries: [float3 Position][SNORM8x4 TangentX][SNORM8x4 TangentZ] per vertex, then (raster entries) the previous positions
+// PreviousPositionsByteOffset bytes in.
+RWByteAddressBuffer OutVertices;
 
 uint PrimitiveIndex;
 uint NumVertices;
-uint SlotListOffset;
+uint FirstSkinRecord;
+uint PreviousPositionsByteOffset;
 uint WeightStride;
 uint MaxInfluences;
 uint WeightIndexSize;
@@ -124,15 +127,24 @@ void SkinningCacheSkinCS(uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV
 		return;
 	}
 
-	const uint SlotRecord = (SlotListOffset + GroupId.y) * 2;
-	const uint Slot = SlotList[SlotRecord + 0];
-	const uint VertexOffset = SlotList[SlotRecord + 1] + VertexIndex * SKINNING_CACHE_VERTEX_STRIDE;
-	const FSkinnedVertex Vertex = SkinVertex(Slot, VertexIndex);
+	const uint SlotRecord = (FirstSkinRecord + GroupId.y) * 2;
+	const uint SlotAndFlags = SlotList[SlotRecord + 0];
+	const uint EntryWordOffset = SlotList[SlotRecord + 1];
+	const FSkinnedVertex Vertex = SkinVertex(SlotAndFlags & SKINNING_CACHE_RECORD_SLOT_MASK, VertexIndex);
+	const uint VertexAddress = EntryWordOffset * 4u + VertexIndex * SKINNING_CACHE_VERTEX_BYTES;
+	const uint PreviousAddress = EntryWordOffset * 4u + PreviousPositionsByteOffset + VertexIndex * SKINNING_CACHE_PREVIOUS_POSITION_BYTES;
 
-	OutVertices[VertexOffset + 0] = asuint(Vertex.Position.x);
-	OutVertices[VertexOffset + 1] = asuint(Vertex.Position.y);
-	OutVertices[VertexOffset + 2] = asuint(Vertex.Position.z);
-	OutVertices[VertexOffset + 3] = Vertex.TangentX;
-	OutVertices[VertexOffset + 4] = Vertex.TangentZ;
+	// Last frame's position becomes the previous one before this frame's overwrites it (same thread); a restarted entry has no motion.
+	if ((SlotAndFlags & SKINNING_CACHE_RECORD_COPY_PREVIOUS) != 0u)
+	{
+		OutVertices.Store3(PreviousAddress, OutVertices.Load3(VertexAddress));
+	}
+	else if ((SlotAndFlags & SKINNING_CACHE_RECORD_RESET_PREVIOUS) != 0u)
+	{
+		OutVertices.Store3(PreviousAddress, asuint(Vertex.Position));
+	}
+
+	OutVertices.Store3(VertexAddress, asuint(Vertex.Position));
+	OutVertices.Store2(VertexAddress + 12u, uint2(Vertex.TangentX, Vertex.TangentZ));
 }
 

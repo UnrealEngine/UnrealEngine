@@ -853,9 +853,8 @@ static bool ShouldCompileSkinningPermutation(FVertexFactoryShaderPermutationPara
 		return true;
 	}
 
-	// Instanced skinned meshes use inline skinning even when the skin cache is active,
-	// so compile these shaders regardless of the r.SkinCache.CompileShaders setting.
-	if (bInSupportsInstancedSkinnedMesh && Parameters.MaterialParameters.bIsUsedWithInstancedSkinnedMesh)
+	// Instanced skinned meshes skin inline unless the skinning cache replaces it (r.SkinCache.CompileShaders=2 on platforms that support it).
+	if (bInSupportsInstancedSkinnedMesh && Parameters.MaterialParameters.bIsUsedWithInstancedSkinnedMesh && !AreInstancedSkinningCacheShadersRequired(Parameters.Platform))
 	{
 		return true;
 	}
@@ -1395,7 +1394,7 @@ FGPUSkinPassthroughVertexFactory::FGPUSkinPassthroughVertexFactory(ERHIFeatureLe
 	, NumVertices(InNumVertices)
 	, VertexAttributesRequested(InVertexAttributeMask)
 {
-	bGPUSkinPassThrough = true;
+	UniformFlags = uint32(ELocalVertexFactoryFlags::GPUSkinPassThrough);
 }
 
 void FGPUSkinPassthroughVertexFactory::ResetVertexAttributes(FRHICommandListBase& RHICmdList)
