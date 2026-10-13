@@ -401,7 +401,7 @@ void UUAFAnimTreeEdGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAssetDa
 	else
 	{
 		OutTooltipText = RejectionReason.IsEmpty()
-			? LOCTEXT("NoAnimNodeForAsset", "No anim node type is registered for this asset.").ToString()
+			? LOCTEXT("NoAnimNodeForAsset", "No anim node can be made from this asset.").ToString()
 			: RejectionReason;
 	}
 }
@@ -423,14 +423,43 @@ void UUAFAnimTreeEdGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& A
 		return;
 	}
 
+	// The factory can still refuse a loaded asset that its registry data let through, so the descriptors are made
+	// before the transaction. A drop whose assets are all refused then changes and dirties nothing
+	TArray<TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>> Descs;
+	Descs.Reserve(Droppable.Num());
+	const UObject* FirstRefusedAsset = nullptr;
+	for (UObject* Asset : Droppable)
+	{
+		TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Desc = FUAFAnimNodeDescFactoryBridge::MakeDesc(Asset, TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>());
+		if (Desc.IsValid())
+		{
+			Descs.Add(MoveTemp(Desc));
+		}
+		else if (FirstRefusedAsset == nullptr)
+		{
+			FirstRefusedAsset = Asset;
+		}
+	}
+
+	// Tell the author once, because the hover accepted the drop
+	if (FirstRefusedAsset != nullptr)
+	{
+		FUAFAnimNodeDescFactoryBridge::SpawnAssetRefusedNotification.ExecuteIfBound(FirstRefusedAsset);
+	}
+
+	if (Descs.IsEmpty())
+	{
+		return;
+	}
+
 	const FScopedTransaction Transaction(LOCTEXT("DropAssetsOnGraph", "Add Anim Nodes For Assets"));
 	AnimTreeGraph->Modify();
 
 	TArray<UUAFAnimTreeEdGraphNode*> CreatedNodes;
 	FVector2f NodeLocation = GraphPosition;
-	for (UObject* Asset : Droppable)
+	for (const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& Desc : Descs)
 	{
-		if (UUAFAnimTreeEdGraphNode* Node = CreateNodeForAsset(*AnimTreeGraph, Asset, NodeLocation))
+		if (UUAFAnimTreeEdGraphNode* Node = CreateNodeForDesc(*AnimTreeGraph, Desc, NodeLocation))
 		{
 			CreatedNodes.Add(Node);
 			NodeLocation.Y += 160.0f;
@@ -468,10 +497,18 @@ void UUAFAnimTreeEdGraphSchema::DroppedAssetsOnPin(const TArray<FAssetData>& Ass
 
 	// Only the first asset can connect to a single pin; the rest would need somewhere else to go, so they are ignored
 	// rather than silently piling up unconnected.
+	// The descriptor is made before the transaction, as for a drop on the graph, so a refused asset changes nothing
+	const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Desc = FUAFAnimNodeDescFactoryBridge::MakeDesc(Droppable[0], TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>());
+	if (!Desc.IsValid())
+	{
+		FUAFAnimNodeDescFactoryBridge::SpawnAssetRefusedNotification.ExecuteIfBound(Droppable[0]);
+		return;
+	}
+
 	const FScopedTransaction Transaction(LOCTEXT("DropAssetOnPin", "Add Anim Node For Asset"));
 	AnimTreeGraph->Modify();
 
-	if (UUAFAnimTreeEdGraphNode* Node = CreateNodeForAsset(*AnimTreeGraph, Droppable[0], GraphPosition))
+	if (UUAFAnimTreeEdGraphNode* Node = CreateNodeForDesc(*AnimTreeGraph, Desc, GraphPosition))
 	{
 		Node->AutowireNewNode(Pin);
 		AnimTreeGraph->MarkModifiedForCompile();

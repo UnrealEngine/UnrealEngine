@@ -24,7 +24,7 @@
 #include "Math/NumericLimits.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
-#include "UAF/AnimNodes/UAFControlRigNode.h"
+#include "UAF/AnimNodes/UAFControlRigModifierNode.h"
 #include "UAF/AnimNodes/UAFUseExternalPoseNode.h"
 #include "UAFControlRigAssetData.h"
 #include "ModifierStack/EntitySkeletonModifierStackImpl.h"
@@ -100,12 +100,13 @@ void UEntityControlRigBaseImpl::EnsureUAFDataPresent(TInterfaceInstance<verse::m
 		}
 
 		// Build a control-rig anim node, feeding it the stack's input pose so the rig operates on the pose beneath it.
-		TInstancedStruct<FUAFAnimNodeDesc> BaseNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFControlRigDesc>();
-		FUAFControlRigDesc& ControlRigDesc = BaseNode.GetMutable<FUAFControlRigDesc>();
+		// This consumes a pose, so it is the modifier node rather than the one that produces a full pose.
+		TInstancedStruct<FUAFAnimNodeDesc> BaseNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFControlRigModifierDesc>();
+		FUAFControlRigModifierDesc& ControlRigDesc = BaseNode.GetMutable<FUAFControlRigModifierDesc>();
 		ControlRigDesc.SetControlRigReference(ControlRigReference);
 		TInstancedStruct<FUAFAnimNodeDesc> InputNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFUseExternalPoseNodeDesc>();
 		InputNode.GetMutable<FUAFUseExternalPoseNodeDesc>().InputPose = FUAFRunAnimNodeData::GetInputPoseVariableReference();
-		ControlRigDesc.Input = FUAFAnimNodeDescEx::Make(InputNode, {});
+		ControlRigDesc.Input = InputNode;
 
 		// Use the control-rig asset (not the plain anim-node one) so the rig's RigVM variables are exposed as public
 		// system variables for HandleSetPropertyFromVerse to set.

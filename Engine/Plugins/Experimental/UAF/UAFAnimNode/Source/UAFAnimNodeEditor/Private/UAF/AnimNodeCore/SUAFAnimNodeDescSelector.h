@@ -72,6 +72,7 @@ namespace UE::UAF::AnimNodeEditor
 			, _MenuWidth(300.0f)
 			, _AllowAssetContextMenu(true)
 			, _ShowOtherNodesMenu(true)
+			, _AllowModifiers(true)
 		{}
 			SLATE_EVENT(FOnGetSelection, OnGetSelection)
 
@@ -111,6 +112,12 @@ namespace UE::UAF::AnimNodeEditor
 			 * to choose rather than the selector's, which also makes the selector read as the asset picker it then is.
 			 */
 			SLATE_ARGUMENT(bool, ShowOtherNodesMenu)
+
+			/**
+			 * Off for a slot that gives the node it holds no input pose, such as a FUAFAnimNodeDescEx base. The
+			 * selector then offers no asset that makes a modifier, because a modifier there would wrap nothing.
+			 */
+			SLATE_ARGUMENT(bool, AllowModifiers)
 		SLATE_END_ARGS()
 
 		void Construct(const FArguments& InArgs);
@@ -121,6 +128,9 @@ namespace UE::UAF::AnimNodeEditor
 	private:
 		/** What the owner currently has selected, or an empty selection when nothing is bound. */
 		FUAFAnimNodeDescSelection GetSelection() const;
+
+		/** Whether an asset can replace the current descriptor, by the same rules for the picker, a drop and a paste. */
+		bool CanAssignAsset(const FAssetData& AssetData) const;
 
 		/** Drag and drop handling for assets with a registered Anim Node Desc factory. */
 		bool OnAllowAssetDrop(TSharedPtr<FDragDropOperation> DragDropOperation) const;
@@ -215,6 +225,9 @@ namespace UE::UAF::AnimNodeEditor
 
 		/** Whether the dropdown offers the asset-less node types, and so whether the selector selects nodes or assets. */
 		bool bShowOtherNodesMenu = true;
+
+		/** Whether the slot accepts a modifier, handed to the descriptor factory when it filters the assets. */
+		bool bAllowModifiers = true;
 
 		int32 ThumbnailSize = 46;
 		float MenuWidth = 300.0f;

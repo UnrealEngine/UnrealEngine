@@ -90,7 +90,7 @@ struct FUAFTestInterfaceModifierDesc : public UE::UAF::FUAFModifierAnimNodeDesc
 	}
 };
 
-// A descriptor that wraps a FUAFAnimNodeDescEx and implements nothing, the way FUAFControlRigDesc wraps its input
+// A descriptor that wraps a FUAFAnimNodeDescEx and implements nothing
 USTRUCT(meta = (Hidden))
 struct FUAFTestDescExWrapperDesc : public UE::UAF::FUAFAnimNodeDesc
 {
@@ -108,8 +108,8 @@ struct FUAFTestDescExWrapperDesc : public UE::UAF::FUAFAnimNodeDesc
 	}
 };
 
-// A descriptor that wraps a FUAFAnimNodeDescEx and implements the test interface as well. FUAFControlRigDesc has
-// this shape: it answers for its own asset and wraps its input
+// A descriptor that wraps a FUAFAnimNodeDescEx and implements the test interface as well: it answers for itself
+// and wraps its input
 USTRUCT(meta = (Hidden))
 struct FUAFTestInterfaceDescExWrapperDesc : public UE::UAF::FUAFAnimNodeDesc
 #if CPP

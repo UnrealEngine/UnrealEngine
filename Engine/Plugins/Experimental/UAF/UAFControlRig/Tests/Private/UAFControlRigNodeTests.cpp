@@ -9,10 +9,12 @@
 #include "ControlRigAssetReference.h"
 #include "ControlRigObjectBinding.h"
 #include "Graph/UAFSystemOutputComponent.h"
+#include "Misc/ScopeExit.h"
 #include "UAFControlRigTestUtils.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodes/UAFControlRigNode.h"
+#include "UAF/AnimOps/UAFControlRigAnimOp.h"
 #include "UAFAssetInstance.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -133,5 +135,61 @@ TEST_CASE("FUAFControlRig.UpdatesARigThatExposesNoBindableProperty", "[UAF][UAFC
 	{
 		FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
 		Node = nullptr;
+	}
+}
+
+/**
+ * The node has no input pin, but the AnimOp that runs the rig still consumes one pose: the rig writes its result
+ * into a bundle popped off the evaluation stack. Without a child to put one there, ValidateAnimOps reports
+ * "Not enough inputs for this AnimOp to consume" and the graph produces nothing.
+ */
+TEST_CASE("FUAFControlRig.KeepsAPoseOnTheStackForTheRigToWrite", "[UAF][UAFControlRig][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	TStrongObjectPtr<UPackage> HostObject(CreatePackage(TEXT("/Temp/UAFControlRigNodeTests_KeepsAPoseOnTheStack")));
+	REQUIRE_MESSAGE("Failed to create host object", HostObject.IsValid());
+
+	TStrongObjectPtr<USkeletalMeshComponent> MeshComponent(NewObject<USkeletalMeshComponent>(GetTransientPackage(), USkeletalMeshComponent::StaticClass(), TEXT("TestMeshComponentKeepsAPoseOnTheStack"), RF_Transient));
+	REQUIRE_MESSAGE("Failed to create skeletal mesh component", MeshComponent.IsValid());
+
+	FUAFAssetInstance AssetInstance;
+	Tests::FUAFControlRigNodeTests::SetSkeletalMeshComponent(AssetInstance.GetOrAddComponent<FUAFSystemOutputComponent>(), MeshComponent.Get());
+
+	FUAFControlRigDesc Desc;
+	Desc.SetControlRigReference(FControlRigAssetStrongReference(TSubclassOf<UControlRig>(UControlRig::StaticClass())));
+
+	FUAFAnimNodeReferenceCollector GCReferences;
+	FUAFAnimNodePtr Node;
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
+		Node = Desc.CreateInstance(Context);
+	}
+
+	// Also runs when a REQUIRE fails: releasing the last reference outside a live update context asserts
+	ON_SCOPE_EXIT
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
+		Node = nullptr;
+	};
+
+	REQUIRE_MESSAGE("Control rig node should have been created", Node.GetReference() != nullptr);
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
+		const TArray<FUAFAnimOp*> AnimOps = UpdateGraph(Context, *Node);
+		REQUIRE_FALSE(AnimOps.IsEmpty());
+		CHECK_EQUAL(AnimOps.Last()->GetStruct(), FUAFControlRigAnimOp::StaticStruct());
+
+		// Replays the evaluation stack. UpdateGraph reports an unbalanced graph with an ensure only, so the test
+		// checks the balance itself: no AnimOp may consume a pose that is not there, and one pose must remain
+		int32 NumPosesOnStack = 0;
+		for (const FUAFAnimOp* AnimOp : AnimOps)
+		{
+			REQUIRE(NumPosesOnStack >= static_cast<int32>(AnimOp->GetNumInputs()));
+			NumPosesOnStack += static_cast<int32>(AnimOp->GetNumOutputs()) - static_cast<int32>(AnimOp->GetNumInputs());
+		}
+		CHECK_EQUAL(NumPosesOnStack, 1);
 	}
 }

@@ -20,6 +20,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAFAnimNodeDescFactory.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -349,6 +350,13 @@ namespace UE::UAF::AnimNodeEditor::AnimTreeGraph
 		const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Desc = FUAFAnimNodeDescFactoryBridge::MakeDesc(Asset, Node.NodeData);
 		if (!Desc.IsValid())
 		{
+			// The node selector offers only assets that the factory allows, so a registered asset refused here has
+			// registry data that is out of date, which the author needs to hear about. An unregistered asset makes no
+			// node at all, so the refusal message does not apply to it
+			if (Asset != nullptr && FUAFAnimNodeDataFactory::IsAssetRegistered(Asset->GetClass()))
+			{
+				FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(Asset);
+			}
 			return false;
 		}
 

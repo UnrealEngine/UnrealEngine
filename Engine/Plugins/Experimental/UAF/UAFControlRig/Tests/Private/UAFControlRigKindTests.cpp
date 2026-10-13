@@ -42,7 +42,7 @@ namespace UE::UAF::ControlRig::Tests
 	}
 }
 
-TEST_CASE("UAFControlRigKind.AssetData_SupportsInversionTagDecides", "[UAF][UAFControlRig][unit][MustPass]")
+TEST_CASE("UAFControlRigKind.AssetData_FallsBackToTheBoolTag", "[UAF][UAFControlRig][unit][MustPass]")
 {
 	using namespace UE::UAF::ControlRig;
 	using namespace UE::UAF::ControlRig::Tests;
@@ -56,12 +56,12 @@ TEST_CASE("UAFControlRigKind.AssetData_SupportsInversionTagDecides", "[UAF][UAFC
 	CHECK_EQUAL(Generator.GetValue(), EUAFControlRigKind::Generator);
 }
 
-TEST_CASE("UAFControlRigKind.AssetData_FallsBackToTheEventList", "[UAF][UAFControlRig][unit][MustPass]")
+TEST_CASE("UAFControlRigKind.AssetData_EventListDecides", "[UAF][UAFControlRig][unit][MustPass]")
 {
 	using namespace UE::UAF::ControlRig;
 	using namespace UE::UAF::ControlRig::Tests;
 
-	// An asset saved before bSupportsInversion was written still carries its event list
+	// Every RigVM asset saved in years carries its event list, which is the record that the bool tag is computed from
 	const FString EventList = FString::Printf(TEXT("Construction Event,Forward Solve,%s"), *BackwardsSolveEventName());
 
 	const TOptional<EUAFControlRigKind> Modifier = GetControlRigKind(MakeRigAssetDataWithTag(TEXT("SupportedEventNames"), *EventList));
@@ -85,20 +85,20 @@ TEST_CASE("UAFControlRigKind.AssetData_MatchesTheLegacyEventName", "[UAF][UAFCon
 	CHECK_EQUAL(Kind.GetValue(), EUAFControlRigKind::Modifier);
 }
 
-TEST_CASE("UAFControlRigKind.AssetData_PrefersTheBoolTagOverTheEventList", "[UAF][UAFControlRig][unit][MustPass]")
+TEST_CASE("UAFControlRigKind.AssetData_PrefersTheEventListOverTheBoolTag", "[UAF][UAFControlRig][unit][MustPass]")
 {
 	using namespace UE::UAF::ControlRig;
 	using namespace UE::UAF::ControlRig::Tests;
 
-	// bSupportsInversion is rewritten from the compiled rig on every save, so it is the fresher of the
-	// two. This pins the precedence, because the tags can only disagree on content that predates one
+	// bSupportsInversion holds its default false on every rig saved before it was computed from the events, and the
+	// registry still tags that false. This is the state of CR_Mannequin_Body and of the Control Rig modules
 	FAssetDataTagMap Tags;
 	Tags.Add(FName(TEXT("bSupportsInversion")), TEXT("False"));
 	Tags.Add(FName(TEXT("SupportedEventNames")), *FString::Printf(TEXT("Forward Solve,%s"), *BackwardsSolveEventName()));
 
 	const TOptional<EUAFControlRigKind> Kind = GetControlRigKind(MakeRigAssetData(MoveTemp(Tags)));
 	REQUIRE(Kind.IsSet());
-	CHECK_EQUAL(Kind.GetValue(), EUAFControlRigKind::Generator);
+	CHECK_EQUAL(Kind.GetValue(), EUAFControlRigKind::Modifier);
 }
 
 TEST_CASE("UAFControlRigKind.AssetData_ReportsNothingWithoutEitherTag", "[UAF][UAFControlRig][unit][MustPass]")
@@ -125,6 +125,40 @@ TEST_CASE("UAFControlRigKind.AssetData_MatchesAnEventNameAsASubstring", "[UAF][U
 	const TOptional<EUAFControlRigKind> Kind = GetControlRigKind(MakeRigAssetDataWithTag(TEXT("SupportedEventNames"), TEXT("Forward Solve,MyInverseKinematics")));
 	REQUIRE(Kind.IsSet());
 	CHECK_EQUAL(Kind.GetValue(), EUAFControlRigKind::Modifier);
+}
+
+TEST_CASE("UAFControlRigKind.AssetData_RecognizesARigModule", "[UAF][UAFControlRig][unit][MustPass]")
+{
+	using namespace UE::UAF::ControlRig;
+	using namespace UE::UAF::ControlRig::Tests;
+
+	// A rig module runs only inside a modular rig, so the pickers must leave it out. The package stores the enum by
+	// its full name, so accept that and the short name
+	CHECK(IsRigModule(MakeRigAssetDataWithTag(TEXT("ControlRigType"), TEXT("EControlRigType::RigModule"))));
+	CHECK(IsRigModule(MakeRigAssetDataWithTag(TEXT("ControlRigType"), TEXT("RigModule"))));
+	CHECK_FALSE(IsRigModule(MakeRigAssetDataWithTag(TEXT("ControlRigType"), TEXT("IndependentRig"))));
+	CHECK_FALSE(IsRigModule(MakeRigAssetDataWithTag(TEXT("ControlRigType"), TEXT("ModularRig"))));
+
+	// A rig saved before the type existed is an independent rig
+	CHECK_FALSE(IsRigModule(MakeRigAssetData(FAssetDataTagMap())));
+}
+
+TEST_CASE("UAFControlRigKind.ScopedEnforcementRestoresTheMode", "[UAF][UAFControlRig][unit][MustPass]")
+{
+	using namespace UE::UAF::ControlRig;
+
+	// Tests set the mode through this scope, so it must nest and must leave the mode as it found it
+	const bool bWasEnforced = IsRigKindEnforced();
+	{
+		const FScopedRigKindEnforcement NotEnforced(false);
+		CHECK_FALSE(IsRigKindEnforced());
+		{
+			const FScopedRigKindEnforcement Enforced(true);
+			CHECK(IsRigKindEnforced());
+		}
+		CHECK_FALSE(IsRigKindEnforced());
+	}
+	CHECK_EQUAL(IsRigKindEnforced(), bWasEnforced);
 }
 
 TEST_CASE("UAFControlRigKind.Loaded_InvalidReferenceIsAGenerator", "[UAF][UAFControlRig][unit][MustPass]")

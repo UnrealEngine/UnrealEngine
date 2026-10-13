@@ -4,24 +4,40 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "AnimNode/UAFAnimTreeEdGraph.h"
+#include "AnimNode/UAFAnimTreeEdGraphNode.h"
+#include "AnimNode/UAFAnimTreeEdGraphSchema.h"
+#include "AnimNode/UAFAnimTreeGraphUtils.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "ControlRig.h"
 #include "ControlRigAssetReference.h"
 #include "ControlRigRuntimeAsset.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/ScopeExit.h"
 #include "Rigs/RigHierarchy.h"
 #include "Rigs/RigHierarchyDefines.h"
 #include "RigVMCore/RigVM.h"
 #include "RigVMCore/RigVMPropertyBag.h"
 #include "RigVMTypeUtils.h"
+#include "Rigs/FKControlRig.h"
 #include "StructUtils/PropertyBag.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescUpgrade.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodeCore/UAFAnimTree.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescValidationSink.h"
+#include "UAF/AnimNodes/UAFControlRigModifierNode.h"
 #include "UAF/AnimNodes/UAFControlRigNode.h"
+#include "UAF/AnimNodes/UAFSequencePlayerNode.h"
+#include "UAFAnimNodeDescFactory.h"
+#include "UAFAnimTreeTestUtils.h"
+#include "UAFControlRigKind.h"
 #include "UAFAssetInstance.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectHash.h"
+#include "Units/Execution/RigUnit_InverseExecution.h"
 
 // A unity build merges this suite's test files into one translation unit, where an anonymous namespace
 // does not keep names apart. This file's own namespace keeps its helpers apart from those of the sibling files.
@@ -126,6 +142,99 @@ namespace UE::UAF::AnimNode::Tests::ControlRigNode
 			}
 
 			return nullptr;
+		}
+
+		// A rig that GetControlRigKind reports as a modifier. UFKControlRig maps an incoming pose onto its
+		// controls, which is what makes it one
+		FControlRigAssetStrongReference MakeModifierRig()
+		{
+			return FControlRigAssetStrongReference(TSubclassOf<UControlRig>(UFKControlRig::StaticClass()));
+		}
+
+		// A bare UControlRig class has no VM, so it reports no events at all
+		FControlRigAssetStrongReference MakeGeneratorRig()
+		{
+			return FControlRigAssetStrongReference(TSubclassOf<UControlRig>(UControlRig::StaticClass()));
+		}
+
+		// Collects what a descriptor reports, so a test can check the severity and the wording
+		struct FRecordingSink : public IUAFAnimNodeDescValidationSink
+		{
+			virtual void AddError(const FText& Message) override
+			{
+				Errors.Add(Message.ToString());
+			}
+
+			virtual void AddWarning(const FText& Message) override
+			{
+				Warnings.Add(Message.ToString());
+			}
+
+			TArray<FString> Errors;
+			TArray<FString> Warnings;
+		};
+
+		template<typename TDesc>
+		FRecordingSink Validate(const TDesc& Desc)
+		{
+			FRecordingSink Sink;
+			Desc.Validate(Sink);
+			return Sink;
+		}
+
+		// Old content saved the input under the name "Input". The lookup uses that name, so a test also fails
+		// if the deprecated member stops receiving what old content saved
+		FUAFAnimNodeDescEx& GetDeprecatedInput(FUAFControlRigDesc& Desc)
+		{
+			return GetReflectedMember<FUAFAnimNodeDescEx>(*FUAFControlRigDesc::StaticStruct(), &Desc, TEXT("Input"));
+		}
+
+		TInstancedStruct<FUAFAnimNodeDesc> MakeLeafDesc()
+		{
+			return TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>(FUAFSequencePlayerNodeDesc());
+		}
+
+		// Gives a node of type TDesc a rig with a variable, and authors a constant that exposes the variable. Then gives
+		// the node a rig without the variable through the factory. The two rigs have the same kind, so the node keeps
+		// its type and the factory keeps its settings
+		template<typename TDesc>
+		void TestRigSwapDropsTheOldBindings(FAutomationTestBase& Test, const TStrongObjectPtr<UControlRigRuntimeAsset>& OldRig,
+			const TStrongObjectPtr<UControlRigRuntimeAsset>& NewRig)
+		{
+			const UScriptStruct* DescStruct = TDesc::StaticStruct();
+			const FString DescName = DescStruct->GetName();
+
+			TInstancedStruct<FUAFAnimNodeDesc> Node = TInstancedStruct<FUAFAnimNodeDesc>::Make<TDesc>();
+			Node.GetMutable<TDesc>().SetControlRigReference(MakeReference(OldRig));
+
+			TDesc& OldDesc = Node.GetMutable<TDesc>();
+			FBindableFloat* SpeedBinding = FindBinding<FBindableFloat>(GetReflectedMember<FInstancedPropertyBag>(*DescStruct, &OldDesc, TEXT("InputBindings")), SpeedName);
+			if (!Test.TestNotNull(FString::Printf(TEXT("The old rig gives %s a binding"), *DescName), SpeedBinding))
+			{
+				return;
+			}
+
+			SpeedBinding->SetConstantValue(5.0f);
+			OldDesc.Refresh();
+			if (!Test.TestTrue(FString::Printf(TEXT("The authored constant exposes the variable on %s"), *DescName),
+				GetReflectedMember<TArray<FName>>(*DescStruct, &OldDesc, TEXT("ExposedPropertyVariableNames")).Contains(SpeedName)))
+			{
+				return;
+			}
+
+			TInstancedStruct<FUAFAnimNodeDesc> Result = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(NewRig.Get(), Node, /*bAllowModifiers*/ true);
+			if (!Test.TestTrue(FString::Printf(TEXT("The new rig keeps %s"), *DescName), Result.GetScriptStruct() == DescStruct))
+			{
+				return;
+			}
+
+			TDesc& NewDesc = Result.GetMutable<TDesc>();
+			Test.TestTrue(FString::Printf(TEXT("%s runs the new rig"), *DescName), NewDesc.GetControlRigReference().GetControlRigAsset() == NewRig.Get());
+
+			const FInstancedPropertyBag& NewBindings = GetReflectedMember<FInstancedPropertyBag>(*DescStruct, &NewDesc, TEXT("InputBindings"));
+			Test.TestTrue(FString::Printf(TEXT("%s drops the binding of the old rig"), *DescName), GetBindingType(NewBindings, SpeedName) == nullptr);
+			Test.TestFalse(FString::Printf(TEXT("%s no longer exposes the variable of the old rig"), *DescName),
+				GetReflectedMember<TArray<FName>>(*DescStruct, &NewDesc, TEXT("ExposedPropertyVariableNames")).Contains(SpeedName));
 		}
 	}
 
@@ -314,6 +423,477 @@ namespace UE::UAF::AnimNode::Tests::ControlRigNode
 		{
 			FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
 			Node = nullptr;
+		}
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_ValidateChecksTheRigKind, "Animation.UAF.AnimNode.ControlRig.Validate.ChecksTheRigKind", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// Each Control Rig descriptor must accept a rig of its own kind and fail the compile for a rig of the
+	// other kind. The Control Rig node has no input pin, so a modifier rig there gets no pose to modify. The
+	// modifier node discards its input under a generator rig, which makes its weight and its pin useless.
+	bool FControlRigNode_ValidateChecksTheRigKind::RunTest(const FString& InParameters)
+	{
+		// The kind limits under test hold only while the kind is enforced, whatever the console variable holds
+		const ControlRig::FScopedRigKindEnforcement EnforceRigKind(true);
+
+		{
+			FUAFControlRigDesc Desc;
+			Desc.SetControlRigReference(MakeGeneratorRig());
+
+			const FRecordingSink Sink = Validate(Desc);
+			TestTrue(TEXT("The Control Rig node accepts a generator rig"), Sink.Errors.IsEmpty() && Sink.Warnings.IsEmpty());
+		}
+
+		{
+			FUAFControlRigDesc Desc;
+			Desc.SetControlRigReference(MakeModifierRig());
+
+			const FRecordingSink Sink = Validate(Desc);
+			if (TestEqual(TEXT("The Control Rig node rejects a modifier rig with one error"), Sink.Errors.Num(), 1))
+			{
+				TestTrue(TEXT("The error names the node to use instead"), Sink.Errors[0].Contains(TEXT("Control Rig Modifier")));
+			}
+		}
+
+		{
+			FUAFControlRigModifierDesc Desc;
+			Desc.SetControlRigReference(MakeModifierRig());
+
+			const FRecordingSink Sink = Validate(Desc);
+			TestTrue(TEXT("The Control Rig Modifier node accepts a modifier rig"), Sink.Errors.IsEmpty() && Sink.Warnings.IsEmpty());
+		}
+
+		{
+			FUAFControlRigModifierDesc Desc;
+			Desc.SetControlRigReference(MakeGeneratorRig());
+
+			const FRecordingSink Sink = Validate(Desc);
+			if (TestEqual(TEXT("The Control Rig Modifier node rejects a generator rig with one error"), Sink.Errors.Num(), 1))
+			{
+				TestTrue(TEXT("The error names the node to use instead"), Sink.Errors[0].Contains(TEXT("Control Rig node")));
+			}
+		}
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_ValidateWarnsWithoutARig, "Animation.UAF.AnimNode.ControlRig.Validate.WarnsWithoutARig", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// An unassigned rig is an unfinished graph, so it must warn and must not fail the compile.
+	bool FControlRigNode_ValidateWarnsWithoutARig::RunTest(const FString& InParameters)
+	{
+		{
+			const FRecordingSink Sink = Validate(FUAFControlRigDesc());
+			TestTrue(TEXT("The Control Rig node reports no error without a rig"), Sink.Errors.IsEmpty());
+			TestEqual(TEXT("The Control Rig node warns once without a rig"), Sink.Warnings.Num(), 1);
+		}
+
+		{
+			const FRecordingSink Sink = Validate(FUAFControlRigModifierDesc());
+			TestTrue(TEXT("The Control Rig Modifier node reports no error without a rig"), Sink.Errors.IsEmpty());
+			TestEqual(TEXT("The Control Rig Modifier node warns once without a rig"), Sink.Warnings.Num(), 1);
+		}
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_UpgradeMovesAnInputToTheModifier, "Animation.UAF.AnimNode.ControlRig.Upgrade.MovesAnInputToTheModifier", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// Old content wired a pose into the Control Rig node, which no longer has an input pin. A node that held
+	// such an input must load as a Control Rig Modifier that wraps the same input. A node with nothing wired
+	// must stay as it is, because it already ran its rig over a null pose.
+	bool FControlRigNode_UpgradeMovesAnInputToTheModifier::RunTest(const FString& InParameters)
+	{
+		{
+			FUAFControlRigDesc OldDesc;
+			OldDesc.SetControlRigReference(MakeGeneratorRig());
+			OldDesc.Settings.bResetInputPoseToInitial = false;
+			GetDeprecatedInput(OldDesc) = FUAFAnimNodeDescEx::Make(MakeLeafDesc(), {});
+
+			TInstancedStruct<FUAFAnimNodeDesc> Tree = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFControlRigDesc>(OldDesc);
+			TestTrue(TEXT("The walk reports a change"), UpgradeDescTree(Tree));
+
+			const FUAFControlRigModifierDesc* Upgraded = Tree.GetPtr<FUAFControlRigModifierDesc>();
+			if (TestNotNull(TEXT("A stored node with an input becomes a Control Rig Modifier"), Upgraded))
+			{
+				TestTrue(TEXT("The modifier wraps the old input"), Upgraded->Input.GetScriptStruct() == FUAFSequencePlayerNodeDesc::StaticStruct());
+				TestTrue(TEXT("The modifier keeps the rig"), Upgraded->GetControlRigReference().GetRigClass() == UControlRig::StaticClass());
+				TestFalse(TEXT("The modifier keeps the settings"), Upgraded->Settings.bResetInputPoseToInitial);
+			}
+		}
+
+		{
+			FUAFControlRigDesc OldDesc;
+			OldDesc.SetControlRigReference(MakeGeneratorRig());
+
+			TInstancedStruct<FUAFAnimNodeDesc> Tree = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFControlRigDesc>(OldDesc);
+			TestFalse(TEXT("A node with no input reports no change"), UpgradeDescTree(Tree));
+			TestTrue(TEXT("A node with no input stays a Control Rig node"), Tree.GetScriptStruct() == FUAFControlRigDesc::StaticStruct());
+		}
+
+		{
+			// An authored graph node keeps the old input as a link on its pin, and reports the pin by name
+			const FUAFControlRigDesc OldDesc;
+
+			const TInstancedStruct<FUAFAnimNodeDesc> Upgraded = OldDesc.Upgrade({ FUAFControlRigDesc::OldInputPinName });
+			TestTrue(TEXT("A link on the old input pin converts the node"), Upgraded.GetScriptStruct() == FUAFControlRigModifierDesc::StaticStruct());
+
+			const TInstancedStruct<FUAFAnimNodeDesc> Unchanged = OldDesc.Upgrade({ FName(TEXT("SomeOtherPin")) });
+			TestFalse(TEXT("A link on another pin does not convert the node"), Unchanged.IsValid());
+		}
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_UpgradeKeepsTheBindingsWithoutTheRig, "Animation.UAF.AnimNode.ControlRig.Upgrade.KeepsTheBindingsWithoutTheRig", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// Upgrade runs during load, where the rig may still be loading, so it must not read the rig. The modifier
+	// must still get the bindings and the authored constants that the old node built from that rig.
+	bool FControlRigNode_UpgradeKeepsTheBindingsWithoutTheRig::RunTest(const FString& InParameters)
+	{
+		const TStrongObjectPtr<UControlRigRuntimeAsset> Asset = MakeRigAsset(
+		{
+			MakeVariable(SpeedName, RigVMTypeUtils::FloatType),
+		});
+
+		FUAFControlRigDesc OldDesc;
+		OldDesc.SetControlRigReference(MakeReference(Asset));
+
+		FBindableFloat* SpeedBinding = FindBinding<FBindableFloat>(GetInputBindings(OldDesc), SpeedName);
+		if (!TestNotNull(TEXT("The float variable has a binding"), SpeedBinding))
+		{
+			return false;
+		}
+
+		SpeedBinding->SetConstantValue(5.0f);
+		OldDesc.Refresh();
+		GetDeprecatedInput(OldDesc) = FUAFAnimNodeDescEx::Make(MakeLeafDesc(), {});
+
+		// Make the rig look like it is still loading. A refresh cannot run then, so a modifier that rebuilt
+		// its bindings from the rig would come out with none
+		Asset->SetFlags(RF_NeedPostLoad);
+		ON_SCOPE_EXIT
+		{
+			Asset->ClearFlags(RF_NeedPostLoad);
+		};
+
+		TInstancedStruct<FUAFAnimNodeDesc> Upgraded = OldDesc.Upgrade({});
+		FUAFControlRigModifierDesc* Modifier = Upgraded.GetMutablePtr<FUAFControlRigModifierDesc>();
+		if (!TestNotNull(TEXT("The node becomes a Control Rig Modifier"), Modifier))
+		{
+			return false;
+		}
+
+		const UScriptStruct& ModifierStruct = *FUAFControlRigModifierDesc::StaticStruct();
+
+		const FInstancedPropertyBag& Bindings = GetReflectedMember<FInstancedPropertyBag>(ModifierStruct, Modifier, TEXT("InputBindings"));
+		const FBindableFloat* UpgradedBinding = FindBinding<FBindableFloat>(Bindings, SpeedName);
+		TestTrue(TEXT("The modifier keeps the authored constant"), UpgradedBinding != nullptr && UpgradedBinding->GetConstantValue() == 5.0f);
+
+		const TArray<FName>& ExposedNames = GetReflectedMember<TArray<FName>>(ModifierStruct, Modifier, TEXT("ExposedPropertyVariableNames"));
+		TestTrue(TEXT("The modifier keeps the exposed variable"), ExposedNames.Contains(SpeedName));
+
+		const FInstancedPropertyBag& Defaults = GetReflectedMember<FInstancedPropertyBag>(ModifierStruct, Modifier, TEXT("InputDefaults"));
+		TestNotNull(TEXT("The modifier keeps the default values"), Defaults.FindPropertyDescByName(SpeedName));
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_UpgradeKeepsTheLinkOfAGraphNode, "Animation.UAF.AnimNode.ControlRig.Upgrade.KeepsTheLinkOfAGraphNode", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// An authored graph node keeps its input as a link on the pin that the old descriptor declared. The upgrade
+	// must turn the node into a Control Rig Modifier, and the link must survive, because the modifier declares
+	// an input of the same name.
+	bool FControlRigNode_UpgradeKeepsTheLinkOfAGraphNode::RunTest(const FString& InParameters)
+	{
+		UUAFAnimTree* Asset = NewObject<UUAFAnimTree>(GetTransientPackage(), NAME_None, RF_Transient);
+		UUAFAnimTreeEdGraph* Graph = NewObject<UUAFAnimTreeEdGraph>(Asset, TEXT("TestGraph"), RF_Transient);
+		Graph->Schema = UUAFAnimTreeEdGraphSchema::StaticClass();
+		Graph->GetSchema()->CreateDefaultNodesForGraph(*Graph);
+
+		FUAFControlRigDesc OldDesc;
+		OldDesc.SetControlRigReference(MakeGeneratorRig());
+
+		UUAFAnimTreeEdGraphNode* Node = AddNode(*Graph, OldDesc);
+		UUAFAnimTreeEdGraphNode* Leaf = AddNode(*Graph, FUAFSequencePlayerNodeDesc());
+
+		// The current descriptor does not declare this pin, so create it by hand as old content still holds it
+		UEdGraphPin* OldPin = Node->CreatePin(EGPD_Input, UUAFAnimTreeEdGraphSchema::MakePosePinType(), FUAFControlRigDesc::OldInputPinName);
+		OldPin->MakeLinkTo(Leaf->GetOutputPin());
+
+		Node->UpgradeNodeData();
+
+		TestTrue(TEXT("A linked old input pin turns the node into a Control Rig Modifier"),
+			Node->NodeData.GetScriptStruct() == FUAFControlRigModifierDesc::StaticStruct());
+
+		const UEdGraphPin* InputPin = Node->FindPin(FUAFControlRigDesc::OldInputPinName, EGPD_Input);
+		TestTrue(TEXT("The link survives the upgrade"),
+			InputPin != nullptr && InputPin->LinkedTo.Num() == 1 && InputPin->LinkedTo[0] == Leaf->GetOutputPin());
+
+		Node->ReconstructNode();
+
+		const UEdGraphPin* ReconstructedPin = Node->FindPin(FUAFControlRigDesc::OldInputPinName, EGPD_Input);
+		TestTrue(TEXT("The link survives a reconstruct of the upgraded node"),
+			ReconstructedPin != nullptr && ReconstructedPin->LinkedTo.Num() == 1 && ReconstructedPin->LinkedTo[0] == Leaf->GetOutputPin());
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_CanPlaceRigMatchesTheSlot, "Animation.UAF.AnimNode.ControlRig.Picker.CanPlaceRigMatchesTheSlot", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// A rig picked for a slot replaces whatever node the slot holds, so only a slot that allows no modifier limits
+	// the kind. A rig with no known Backwards Solve event counts as a generator.
+	bool FControlRigNode_CanPlaceRigMatchesTheSlot::RunTest(const FString& InParameters)
+	{
+		// The kind limits under test hold only while the kind is enforced, whatever the console variable holds
+		const ControlRig::FScopedRigKindEnforcement EnforceRigKind(true);
+
+		using ControlRig::CanPlaceRig;
+		using ControlRig::EUAFControlRigKind;
+
+		const TOptional<EUAFControlRigKind> Generator = EUAFControlRigKind::Generator;
+		const TOptional<EUAFControlRigKind> Modifier = EUAFControlRigKind::Modifier;
+		const TOptional<EUAFControlRigKind> Unknown;
+
+		TestTrue(TEXT("A slot with modifiers takes a generator rig"), CanPlaceRig(Generator, true));
+		TestTrue(TEXT("A slot with modifiers takes a modifier rig"), CanPlaceRig(Modifier, true));
+		TestTrue(TEXT("A slot with modifiers takes a rig of unknown kind"), CanPlaceRig(Unknown, true));
+
+		TestTrue(TEXT("A slot without modifiers takes a generator rig"), CanPlaceRig(Generator, false));
+		TestFalse(TEXT("A slot without modifiers refuses a modifier rig"), CanPlaceRig(Modifier, false));
+		TestTrue(TEXT("A slot without modifiers takes a rig of unknown kind"), CanPlaceRig(Unknown, false));
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_DoesRigSuitDescMatchesTheKind, "Animation.UAF.AnimNode.ControlRig.Picker.DoesRigSuitDescMatchesTheKind", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// The rig row in the details panel changes the rig and keeps the descriptor, so it offers only rigs of the kind
+	// that the descriptor runs.
+	bool FControlRigNode_DoesRigSuitDescMatchesTheKind::RunTest(const FString& InParameters)
+	{
+		// The kind limits under test hold only while the kind is enforced, whatever the console variable holds
+		const ControlRig::FScopedRigKindEnforcement EnforceRigKind(true);
+
+		using ControlRig::DoesRigSuitDesc;
+		using ControlRig::EUAFControlRigKind;
+
+		const TOptional<EUAFControlRigKind> Generator = EUAFControlRigKind::Generator;
+		const TOptional<EUAFControlRigKind> Modifier = EUAFControlRigKind::Modifier;
+		const TOptional<EUAFControlRigKind> Unknown;
+
+		const UScriptStruct* GeneratorNode = FUAFControlRigDesc::StaticStruct();
+		TestTrue(TEXT("A Control Rig node takes a generator rig"), DoesRigSuitDesc(Generator, GeneratorNode));
+		TestFalse(TEXT("A Control Rig node refuses a modifier rig"), DoesRigSuitDesc(Modifier, GeneratorNode));
+		TestTrue(TEXT("A Control Rig node takes a rig of unknown kind"), DoesRigSuitDesc(Unknown, GeneratorNode));
+
+		const UScriptStruct* ModifierNode = FUAFControlRigModifierDesc::StaticStruct();
+		TestTrue(TEXT("A Control Rig Modifier node takes a modifier rig"), DoesRigSuitDesc(Modifier, ModifierNode));
+		TestFalse(TEXT("A Control Rig Modifier node refuses a generator rig"), DoesRigSuitDesc(Generator, ModifierNode));
+		TestFalse(TEXT("A Control Rig Modifier node refuses a rig of unknown kind"), DoesRigSuitDesc(Unknown, ModifierNode));
+
+		const UScriptStruct* OtherNode = FUAFSequencePlayerNodeDesc::StaticStruct();
+		TestTrue(TEXT("A node of another type takes a generator rig"), DoesRigSuitDesc(Generator, OtherNode));
+		TestTrue(TEXT("A node of another type takes a modifier rig"), DoesRigSuitDesc(Modifier, OtherNode));
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_ValidateWarnsWhileTheRigLoads, "Animation.UAF.AnimNode.ControlRig.Validate.WarnsWhileTheRigLoads", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// A compile that runs during a load cannot read the kind of a rig that is still loading. It must say so, because
+	// that compile clears the flag that would compile the graph again, and the kind would go unchecked.
+	bool FControlRigNode_ValidateWarnsWhileTheRigLoads::RunTest(const FString& InParameters)
+	{
+		// The kind limits under test hold only while the kind is enforced, whatever the console variable holds
+		const ControlRig::FScopedRigKindEnforcement EnforceRigKind(true);
+
+		const TStrongObjectPtr<UControlRigRuntimeAsset> Asset = MakeRigAsset({});
+
+		FUAFControlRigDesc GeneratorDesc;
+		GeneratorDesc.SetControlRigReference(MakeReference(Asset));
+		FUAFControlRigModifierDesc ModifierDesc;
+		ModifierDesc.SetControlRigReference(MakeReference(Asset));
+
+		// Make the rig look like it is still loading
+		Asset->SetFlags(RF_NeedPostLoad);
+		ON_SCOPE_EXIT
+		{
+			Asset->ClearFlags(RF_NeedPostLoad);
+		};
+
+		{
+			const FRecordingSink Sink = Validate(GeneratorDesc);
+			TestTrue(TEXT("The Control Rig node reports no error for a rig that is still loading"), Sink.Errors.IsEmpty());
+			TestEqual(TEXT("The Control Rig node warns once for a rig that is still loading"), Sink.Warnings.Num(), 1);
+		}
+
+		{
+			const FRecordingSink Sink = Validate(ModifierDesc);
+			TestTrue(TEXT("The Control Rig Modifier node reports no error for a rig that is still loading"), Sink.Errors.IsEmpty());
+			TestEqual(TEXT("The Control Rig Modifier node warns once for a rig that is still loading"), Sink.Warnings.Num(), 1);
+		}
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_FactoryChecksTheLoadedRig, "Animation.UAF.AnimNode.ControlRig.Picker.FactoryChecksTheLoadedRig", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// The kind of the loaded rig picks the node, whatever node the slot held. The pickers filter on asset registry
+	// tags, which a rig writes only when it is saved, so the factory that the Control Rig editor module registers
+	// checks the loaded rig again and refuses a modifier rig where no modifier is allowed. A rig asset with no
+	// Backwards Solve event is a generator.
+	bool FControlRigNode_FactoryChecksTheLoadedRig::RunTest(const FString& InParameters)
+	{
+		// The kind limits under test hold only while the kind is enforced, whatever the console variable holds
+		const ControlRig::FScopedRigKindEnforcement EnforceRigKind(true);
+
+		const TStrongObjectPtr<UControlRigRuntimeAsset> Asset = MakeRigAsset({});
+		if (!TestTrue(TEXT("The Control Rig editor module registers the rig asset class"), FUAFAnimNodeDataFactory::IsAssetRegistered(UControlRigRuntimeAsset::StaticClass())))
+		{
+			return false;
+		}
+
+		const TInstancedStruct<FUAFAnimNodeDesc> NoDesc;
+		const TInstancedStruct<FUAFAnimNodeDesc> GeneratorNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFControlRigDesc>();
+		const TInstancedStruct<FUAFAnimNodeDesc> ModifierNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFControlRigModifierDesc>();
+
+		const TInstancedStruct<FUAFAnimNodeDesc> InEmptySlot = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(Asset.Get(), NoDesc, /*bAllowModifiers*/ true);
+		TestTrue(TEXT("A generator rig in an empty slot makes a Control Rig node"), InEmptySlot.GetScriptStruct() == FUAFControlRigDesc::StaticStruct());
+
+		const TInstancedStruct<FUAFAnimNodeDesc> OverGenerator = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(Asset.Get(), GeneratorNode, /*bAllowModifiers*/ true);
+		TestTrue(TEXT("A generator rig replaces the rig of a Control Rig node"), OverGenerator.GetScriptStruct() == FUAFControlRigDesc::StaticStruct());
+
+		const TInstancedStruct<FUAFAnimNodeDesc> OverModifier = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(Asset.Get(), ModifierNode, /*bAllowModifiers*/ true);
+		TestTrue(TEXT("A generator rig turns a Control Rig Modifier node into a Control Rig node"), OverModifier.GetScriptStruct() == FUAFControlRigDesc::StaticStruct());
+
+		const TInstancedStruct<FUAFAnimNodeDesc> InBaseSlot = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(Asset.Get(), NoDesc, /*bAllowModifiers*/ false);
+		TestTrue(TEXT("A generator rig can be the base of a node list"), InBaseSlot.GetScriptStruct() == FUAFControlRigDesc::StaticStruct());
+
+		// The loaded rig decides, so the event list of the asset is enough to make it a modifier
+		const TStrongObjectPtr<UControlRigRuntimeAsset> ModifierAsset = MakeRigAsset({});
+		ModifierAsset->GetSupportedEventNames().Add(FRigUnit_InverseExecution::EventName);
+
+		const TInstancedStruct<FUAFAnimNodeDesc> ModifierOverGenerator = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(ModifierAsset.Get(), GeneratorNode, /*bAllowModifiers*/ true);
+		TestTrue(TEXT("A modifier rig turns a Control Rig node into a Control Rig Modifier node"), ModifierOverGenerator.GetScriptStruct() == FUAFControlRigModifierDesc::StaticStruct());
+
+		const TInstancedStruct<FUAFAnimNodeDesc> ModifierInBaseSlot = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(ModifierAsset.Get(), NoDesc, /*bAllowModifiers*/ false);
+		TestFalse(TEXT("A modifier rig cannot be the base of a node list"), ModifierInBaseSlot.IsValid());
+
+		// A rig module runs only inside a modular rig, whatever its kind
+		const TStrongObjectPtr<UControlRigRuntimeAsset> ModuleAsset = MakeRigAsset({});
+		EControlRigType ModuleType = EControlRigType::RigModule;
+		ModuleAsset->SetControlRigType(ModuleType);
+
+		TestFalse(TEXT("A rig module cannot make a node"),
+			FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(ModuleAsset.Get(), NoDesc, /*bAllowModifiers*/ true).IsValid());
+
+		// A drop or a paste onto an anim tree graph asks the same question before it opens a transaction
+		using UncookedOnly::AnimTreeGraph::FUAFAnimNodeDescFactoryBridge;
+		TestTrue(TEXT("A graph builds a node for a rig"), FUAFAnimNodeDescFactoryBridge::CanMakeNodeFromAsset(ModifierAsset.Get()));
+		TestFalse(TEXT("A graph builds no node for a rig module"), FUAFAnimNodeDescFactoryBridge::CanMakeNodeFromAsset(ModuleAsset.Get()));
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_FactoryRebuildsTheBindingsOfANewRig, "Animation.UAF.AnimNode.ControlRig.Picker.FactoryRebuildsTheBindingsOfANewRig", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// A rig that replaces the rig of a node of the same type keeps the other settings of the node. The factory takes
+	// from the new rig only the values that differ from their defaults, and a fresh rig exposes no variable, which is
+	// the default. So the node must rebuild its bindings from the new rig, or it keeps exposing a variable that the
+	// new rig does not have.
+	bool FControlRigNode_FactoryRebuildsTheBindingsOfANewRig::RunTest(const FString& InParameters)
+	{
+		// The kind picks the node type, so the test holds it fixed whatever the console variable holds
+		const ControlRig::FScopedRigKindEnforcement EnforceRigKind(true);
+
+		const TStrongObjectPtr<UControlRigRuntimeAsset> OldGeneratorRig = MakeRigAsset({ MakeVariable(SpeedName, RigVMTypeUtils::FloatType) });
+		const TStrongObjectPtr<UControlRigRuntimeAsset> NewGeneratorRig = MakeRigAsset({});
+		TestRigSwapDropsTheOldBindings<FUAFControlRigDesc>(*this, OldGeneratorRig, NewGeneratorRig);
+
+		const TStrongObjectPtr<UControlRigRuntimeAsset> OldModifierRig = MakeRigAsset({ MakeVariable(SpeedName, RigVMTypeUtils::FloatType) });
+		OldModifierRig->GetSupportedEventNames().Add(FRigUnit_InverseExecution::EventName);
+		const TStrongObjectPtr<UControlRigRuntimeAsset> NewModifierRig = MakeRigAsset({});
+		NewModifierRig->GetSupportedEventNames().Add(FRigUnit_InverseExecution::EventName);
+		TestRigSwapDropsTheOldBindings<FUAFControlRigModifierDesc>(*this, OldModifierRig, NewModifierRig);
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_KindNotEnforcedAllowsAnyRig, "Animation.UAF.AnimNode.ControlRig.Picker.KindNotEnforcedAllowsAnyRig", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// The kind is a proxy that misses rigs which modify the pose without a Backwards Solve event, so a console
+	// variable turns its limits off. Then every slot and both Control Rig nodes take any rig, and the compile is silent.
+	bool FControlRigNode_KindNotEnforcedAllowsAnyRig::RunTest(const FString& InParameters)
+	{
+		IConsoleVariable* EnforceRigKind = IConsoleManager::Get().FindConsoleVariable(TEXT("UAF.ControlRig.EnforceRigKind"));
+		if (!TestNotNull(TEXT("The Control Rig module registers UAF.ControlRig.EnforceRigKind"), EnforceRigKind))
+		{
+			return false;
+		}
+
+		// The test overrides the mode in place of setting the variable, which would raise its priority for the session
+		const ControlRig::FScopedRigKindEnforcement NotEnforced(false);
+
+		using ControlRig::EUAFControlRigKind;
+		const TOptional<EUAFControlRigKind> Generator = EUAFControlRigKind::Generator;
+		const TOptional<EUAFControlRigKind> Modifier = EUAFControlRigKind::Modifier;
+
+		TestTrue(TEXT("A slot without modifiers takes a modifier rig"), ControlRig::CanPlaceRig(Modifier, false));
+		TestTrue(TEXT("A Control Rig node takes a modifier rig"), ControlRig::DoesRigSuitDesc(Modifier, FUAFControlRigDesc::StaticStruct()));
+		TestTrue(TEXT("A Control Rig Modifier node takes a generator rig"), ControlRig::DoesRigSuitDesc(Generator, FUAFControlRigModifierDesc::StaticStruct()));
+
+		{
+			FUAFControlRigDesc Desc;
+			Desc.SetControlRigReference(MakeModifierRig());
+			const FRecordingSink Sink = Validate(Desc);
+			TestTrue(TEXT("The Control Rig node reports nothing for a modifier rig"), Sink.Errors.IsEmpty() && Sink.Warnings.IsEmpty());
+		}
+
+		{
+			FUAFControlRigModifierDesc Desc;
+			Desc.SetControlRigReference(MakeGeneratorRig());
+			const FRecordingSink Sink = Validate(Desc);
+			TestTrue(TEXT("The Control Rig Modifier node reports nothing for a generator rig"), Sink.Errors.IsEmpty() && Sink.Warnings.IsEmpty());
+		}
+
+		const TStrongObjectPtr<UControlRigRuntimeAsset> ModifierAsset = MakeRigAsset({});
+		ModifierAsset->GetSupportedEventNames().Add(FRigUnit_InverseExecution::EventName);
+		const TInstancedStruct<FUAFAnimNodeDesc> InBaseSlot = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(ModifierAsset.Get(), TInstancedStruct<FUAFAnimNodeDesc>(), /*bAllowModifiers*/ false);
+		TestTrue(TEXT("A modifier rig in a slot without modifiers makes a Control Rig node"), InBaseSlot.GetScriptStruct() == FUAFControlRigDesc::StaticStruct());
+
+		const TInstancedStruct<FUAFAnimNodeDesc> InGraph = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(ModifierAsset.Get(), TInstancedStruct<FUAFAnimNodeDesc>(), /*bAllowModifiers*/ true);
+		TestTrue(TEXT("The kind still picks the node that a modifier rig makes"), InGraph.GetScriptStruct() == FUAFControlRigModifierDesc::StaticStruct());
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_ImportTextAdvancesTheBuffer, "Animation.UAF.AnimNode.ControlRig.ImportText.AdvancesTheBuffer", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// A struct with a custom text import must leave the buffer after the text that it read, because the caller
+	// continues to parse from there. Each Control Rig descriptor imports its own text and calls a refresh.
+	bool FControlRigNode_ImportTextAdvancesTheBuffer::RunTest(const FString& InParameters)
+	{
+		const TCHAR* const Trailer = TEXT(",Next=1");
+
+		{
+			FUAFControlRigDesc Source;
+			FString Text;
+			FUAFControlRigDesc::StaticStruct()->ExportText(Text, &Source, &Source, nullptr, PPF_None, nullptr);
+			Text += Trailer;
+
+			FUAFControlRigDesc Imported;
+			const TCHAR* Buffer = *Text;
+			TestTrue(TEXT("The Control Rig node imports its text"), Imported.ImportTextItem(Buffer, PPF_None, nullptr, GLog));
+			TestEqual(TEXT("The Control Rig node leaves the buffer after its text"), FString(Buffer), FString(Trailer));
+		}
+
+		{
+			FUAFControlRigModifierDesc Source;
+			FString Text;
+			FUAFControlRigModifierDesc::StaticStruct()->ExportText(Text, &Source, &Source, nullptr, PPF_None, nullptr);
+			Text += Trailer;
+
+			FUAFControlRigModifierDesc Imported;
+			const TCHAR* Buffer = *Text;
+			TestTrue(TEXT("The Control Rig Modifier node imports its text"), Imported.ImportTextItem(Buffer, PPF_None, nullptr, GLog));
+			TestEqual(TEXT("The Control Rig Modifier node leaves the buffer after its text"), FString(Buffer), FString(Trailer));
 		}
 
 		return true;

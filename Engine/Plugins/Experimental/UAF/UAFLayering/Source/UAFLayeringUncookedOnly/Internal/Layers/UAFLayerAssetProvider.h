@@ -12,6 +12,7 @@
 #include "UAFLayerAssetProvider.generated.h"
 
 class UUAFLayer;
+class UUAFLayerStack_EditorData;
 class SWidget;
 
 // Layer content provider to support any pose outputting asset 
@@ -39,7 +40,13 @@ public:
 	virtual bool GetIndicatorConfigOverride(UE::UAF::Layering::FLayerIndicatorConfig& OutIndicator) const override;
 
 	void SetOwningLayer(UUAFLayer* InOwningLayer);
-	void SetLayerAsset(UObject* InNewAsset);
+	// Returns false and leaves the layer as it was when the provider has no owning layer, or when the anim node factory
+	// refuses the asset. Only the refusal tells the author
+	bool SetLayerAsset(UObject* InNewAsset);
+
+	// Whether an asset can be the content of a layer in the stack that EditorData edits, by the rule that SetLayerAsset
+	// applies. For the pickers and drop targets, so that they offer no asset that SetLayerAsset then refuses
+	static bool CanUseAsLayerAsset(const FAssetData& InAssetData, const UUAFLayerStack_EditorData* EditorData);
 	
 #if WITH_EDITOR
 	virtual void GetObjectReferences(TArray<const UObject*>& OutReferencedObjects) const override;

@@ -4,6 +4,7 @@
 
 #include "AnimNextAnimGraphSettings.h"
 #include "LayerDragDropOp.h"
+#include "Layers/UAFLayerAssetProvider.h"
 #include "SAssetDropTarget.h"
 #include "UAFLayerStack_EditorData.h"
 #include "UAFLayeringStyle.h"
@@ -138,12 +139,13 @@ TSharedRef<ITableRow> FLayerStackAssetDropZoneItem::GenerateRow(const TSharedRef
 			[
 				SNew(SAssetDropTarget)
 				.bSupportsMultiDrop(false)
-				.OnAreAssetsAcceptableForDrop_Lambda([](TArrayView<FAssetData> InAssets)
+				.OnAreAssetsAcceptableForDrop_Lambda([WeakEditorData](TArrayView<FAssetData> InAssets)
 					{
 						const TArray<UClass*> AllowedClasses = UAnimNextAnimGraphSettings::GetAllowedAssetClasses();
 						for (const FAssetData& AssetData : InAssets)
 						{
-							if (AllowedClasses.Contains(AssetData.GetClass()))
+							// The same rule as the layer asset picker. The loaded asset is checked again when the layer is added
+							if (AllowedClasses.Contains(AssetData.GetClass()) && FUAFLayerAssetProvider::CanUseAsLayerAsset(AssetData, WeakEditorData.Get()))
 							{
 								return true;
 							}
@@ -157,7 +159,7 @@ TSharedRef<ITableRow> FLayerStackAssetDropZoneItem::GenerateRow(const TSharedRef
 							const TArray<UClass*> AllowedClasses = UAnimNextAnimGraphSettings::GetAllowedAssetClasses();
 							for (const FAssetData& AssetData : InAssets)
 							{
-								if (AllowedClasses.Contains(AssetData.GetClass()))
+								if (AllowedClasses.Contains(AssetData.GetClass()) && FUAFLayerAssetProvider::CanUseAsLayerAsset(AssetData, EditorData))
 								{
 									EditorData->AddDefaultAssetBasedLayer(AssetData);
 								}

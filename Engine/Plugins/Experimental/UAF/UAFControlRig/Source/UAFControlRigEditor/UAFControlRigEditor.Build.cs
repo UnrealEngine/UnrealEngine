@@ -36,6 +36,8 @@ namespace UnrealBuildTool.Rules
 					"UAFUncookedOnly",
 					"UAFAnimGraphUncookedOnly",
 					"UAFAnimNodeEditor",
+					"PropertyEditor",
+					"ApplicationCore",
 				}
 			);
 		}

@@ -47,18 +47,25 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 	 */
 	struct FUAFAnimNodeDescFactoryBridge
 	{
-		DECLARE_DELEGATE_RetVal_OneParam(bool, FIsAssetSupported, const UClass*);
+		DECLARE_DELEGATE_RetVal_OneParam(bool, FIsAssetSupported, const UObject*);
 		DECLARE_DELEGATE_RetVal_TwoParams(TInstancedStruct<FUAFAnimNodeDesc>, FMakeDescFromAsset, UObject*, const TInstancedStruct<FUAFAnimNodeDesc>&);
+		DECLARE_DELEGATE_OneParam(FSpawnAssetRefusedNotification, const UObject*);
 
 		static UE_API FIsAssetSupported IsAssetSupported;
 		static UE_API FMakeDescFromAsset MakeDescFromAsset;
 
-		/** Whether a node can be built for this asset's class. False when nothing has bound the bridge. */
+		/** Shows the author a notification that the factory refused Asset after the asset filter let it through. Once per action. */
+		static UE_API FSpawnAssetRefusedNotification SpawnAssetRefusedNotification;
+
+		/**
+		 * Whether a node can be built for this asset: the factory knows its class and allows the asset in a graph. A
+		 * rig module, for one, has a registered class and makes no node. False when nothing has bound the bridge.
+		 */
 		static UE_API bool CanMakeNodeFromAsset(const UObject* Asset);
 
 		/**
 		 * A descriptor for Asset, keeping any settings from CurrentDesc that still apply.
-		 * Returns an invalid descriptor when the asset has no registered factory.
+		 * Returns an invalid descriptor when the asset has no registered factory, or when the factory refuses it.
 		 */
 		static UE_API TInstancedStruct<FUAFAnimNodeDesc> MakeDesc(UObject* Asset, const TInstancedStruct<FUAFAnimNodeDesc>& CurrentDesc);
 	};
@@ -109,6 +116,12 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 
 	/** Builds a node for an asset that has a registered descriptor factory, or returns null if it has none. */
 	UE_API UUAFAnimTreeEdGraphNode* CreateNodeForAsset(UUAFAnimTreeEdGraph& Graph, UObject* Asset, const FVector2f& Location);
+
+	/**
+	 * Builds a node that holds Desc, or returns null when Desc is invalid. Lets a caller make every descriptor before it
+	 * opens a transaction, so that an action whose assets are all refused changes nothing.
+	 */
+	UE_API UUAFAnimTreeEdGraphNode* CreateNodeForDesc(UUAFAnimTreeEdGraph& Graph, const TInstancedStruct<FUAFAnimNodeDesc>& Desc, const FVector2f& Location);
 
 	/**
 	 * What the asset owning Graph is allowed to reference - an asset in an unrelated game feature plugin is not.
