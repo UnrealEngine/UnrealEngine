@@ -2420,16 +2420,7 @@ inline FArchive& operator<<(FArchive& Ar, TEnumAsByte<TEnum>& Value)
 * @param Ar The archive to serialize from or to.
 * @param Value The value to serialize.
 */
-#if defined(__INTEL_LLVM_COMPILER)
-// Workaround for Intel oneAPI 2026 failing to reject this overload for non-enum types in some contexts
-// (e.g. TArrayCollectionArray in Chaos), causing ambiguous overloads - see FORT-1168813
-template <
-	typename EnumType,
-	std::enable_if_t<UE::CScopedEnum<EnumType>, int> = 0
->
-#else
 template <UE::CScopedEnum EnumType>
-#endif
 UE_FORCEINLINE_HINT FArchive& operator<<(FArchive& Ar, EnumType& Value)
 {
 	return Ar << (__underlying_type(EnumType)&)Value;
