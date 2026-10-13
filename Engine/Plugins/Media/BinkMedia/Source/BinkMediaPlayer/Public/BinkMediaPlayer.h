@@ -411,6 +411,10 @@ public:
 	UPROPERTY(EditAnywhere, Category=Playback)
 	uint32 DelayedOpen:1;
 
+	/** With Start Immediately off, decode and hold the first frame on open; otherwise the texture stays black until the first Play, which shows as a black frame when swapped in. */
+	UPROPERTY(EditAnywhere, Category=Playback)
+	uint32 PrimeFirstFrame:1;
+
 	/** Used to specify the sounds to open at playback. */
 	UPROPERTY(EditAnywhere, Category=Playback)
 	FVector2D BinkDestinationUpperLeft;
@@ -489,6 +493,9 @@ public:
 	FBinkTextures *bink_textures; // render-thread GPU texture state (lazily created)
 	bool paused;
 	bool reached_end;
+
+	// True from an open with PrimeFirstFrame until Bink decodes the first frame or playback is changed.
+	bool bPrimingFirstFrame = false;
 	FDelegateHandle overlayHook;
 
 };

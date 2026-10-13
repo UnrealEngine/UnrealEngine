@@ -63,6 +63,7 @@ UBinkMediaPlayer::UBinkMediaPlayer( const FObjectInitializer& ObjectInitializer 
 	, Looping(true)
 	, StartImmediately(true)
 	, DelayedOpen(true)
+	, PrimeFirstFrame(false)
 	, BinkDestinationUpperLeft(0,0)
 	, BinkDestinationLowerRight(1,1)
 	, BinkBufferMode(BMASM_Bink_Stream)
@@ -208,6 +209,8 @@ bool UBinkMediaPlayer::SetLooping( bool InLooping )
 
 bool UBinkMediaPlayer::SetRate( float Rate ) 
 { 
+	bPrimingFirstFrame = false;
+
 	if(bnk) 
 	{
 		BINKHLINFO info = {};
@@ -463,7 +466,14 @@ void UBinkMediaPlayer::InitializePlayer()
 	}
 
 	SetLooping(Looping);
-	SetRate(StartImmediately ? 1 : 0);
+
+	// Bink only decodes players that are playing, so leave it playing until Tick sees the first frame.
+	bPrimingFirstFrame = bnk && !StartImmediately && PrimeFirstFrame;
+
+	if (!bPrimingFirstFrame)
+	{
+		SetRate(StartImmediately ? 1 : 0);
+	}
 }
 
 void UBinkMediaPlayer::HandleMediaPlayerMediaClosed() 
@@ -480,6 +490,17 @@ void UBinkMediaPlayer::HandleMediaPlayerMediaOpened( FString OpenedUrl )
 
 void UBinkMediaPlayer::Tick(float DeltaTime) 
 {
+	if (bPrimingFirstFrame && bnk)
+	{
+		BINKHLINFO PrimeInfo = {};
+		BinkHLGetInfo(bnk, &PrimeInfo);
+
+		if (PrimeInfo.TextureDrawFrame >= 1)
+		{
+			SetRate(0);
+		}
+	}
+
 	// Fire the reached-end event once when playback stops at the end
 	if (bnk && !reached_end && !IsPlaying() && !IsGotoing() && !IsPaused() && !IsLooping()) 
 	{
