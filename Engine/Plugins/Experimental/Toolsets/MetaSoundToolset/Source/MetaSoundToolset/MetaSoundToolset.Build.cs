@@ -27,6 +27,7 @@ public class MetaSoundToolset : ModuleRules
 				"MetasoundFrontend",
 				"MetasoundGraphCore",
 				"Projects",
+				"PythonScriptPlugin",
 				"ToolsetRegistry",
 				"ToolsetRegistryEditor",
 				"UnrealEd",
