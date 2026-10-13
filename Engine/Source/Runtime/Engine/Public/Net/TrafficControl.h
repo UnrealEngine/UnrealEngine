@@ -13,6 +13,10 @@
 #include "UObject/CoreNet.h"
 #include "UObject/NameTypes.h"
 
+#ifndef EXPLICIT_TESTS_TARGET
+#define EXPLICIT_TESTS_TARGET 0
+#endif
+
 struct FAckSample;
 struct FSeqSample;
 class FNetworkTrafficAnalyzer;
