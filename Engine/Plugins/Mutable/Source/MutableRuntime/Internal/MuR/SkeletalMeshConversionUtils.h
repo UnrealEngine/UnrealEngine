@@ -123,14 +123,6 @@ namespace SkeletalMeshConversionUtils
 	UE_API void ReconstructMorphTargetsFromMeshCompressedData(const FMesh& Mesh, TArray<FMorphTargetCompressedLODModel>& OutMorphTargets, EMorphUsageFlags UsageFilter);
 #endif
 
-	UE_API void MorphTargetVertexInfoBuffers(
-		FSkeletalMeshLODRenderData& LODResource,
-		const USkeletalMesh& Owner,
-		const FMesh& MutableMesh,
-		int32 LODIndex,
-		bool bGenerateCPUMorphTargets,
-		TOptional<TConstArrayView<int32>> RenderToMutableSectionIndexMap = {});
-
 	UE_API void ClothVertexBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
 		const FMesh& MutableMesh,

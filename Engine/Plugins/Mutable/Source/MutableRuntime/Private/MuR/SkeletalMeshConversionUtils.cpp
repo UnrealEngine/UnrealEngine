@@ -1015,142 +1015,6 @@ namespace SkeletalMeshConversionUtils
 		}
 	}
 
-	void MorphTargetVertexInfoBuffers(
-		FSkeletalMeshLODRenderData& LODResource,
-		const USkeletalMesh& Owner,
-		const FMesh& MutableMesh,
-		int32 LODIndex,
-		bool bGenerateCPUMorphTargetsIfNeeded,
-		TOptional<TConstArrayView<int32>> RenderToMutableSectionIndexMap
-	)
-	{
-		if (Owner.GetMorphTargets().IsEmpty())
-		{
-			return;
-		}
-
-		if (!MutableMesh.HasMorphs())
-		{
-			return;
-		}
-
-		TOptional<TArray<int32, TInlineAllocator<16>>> ReverseSectionIndexMap;
-		if (RenderToMutableSectionIndexMap)
-		{
-			ReverseSectionIndexMap.Emplace();
-			ReverseSectionIndexMap->Init(INDEX_NONE, MutableMesh.Surfaces.Num());
-
-			for (int32 I = 0; I < RenderToMutableSectionIndexMap->Num(); ++I)
-			{
-				int32 SectionIndex = (*RenderToMutableSectionIndexMap)[I];
-				if (SectionIndex != INDEX_NONE)
-				{
-					(*ReverseSectionIndexMap)[SectionIndex] = I;
-				}
-			}
-		}
-
-		// Get the global names map.
-		const TMap<FName, int32>& IndexMap = Owner.GetMorphTargetIndexMap();
-
-		// Reconstruct the final Morph Targets using the global names.
-
-		const bool bGenerateCPUMorphTargets =
-			bGenerateCPUMorphTargetsIfNeeded && !FMorphTargetVertexInfoBuffers::IsPlatformShaderSupported(GMaxRHIShaderPlatform);
-
-#if WITH_EDITOR
-		TArray<FMorphTargetLODModel> MorphTargetLODs;
-		ReconstructMorphTargetsFromMeshCompressedData(MutableMesh, MorphTargetLODs, EMorphUsageFlags::RealTime);
-#else
-		TArray<FMorphTargetCompressedLODModel> CompressedMorphs;
-		ReconstructMorphTargetsFromMeshCompressedData(MutableMesh, CompressedMorphs, EMorphUsageFlags::RealTime);
-#endif
-
-#if WITH_EDITOR
-		TArray<FMorphTargetLODModel*> MorphsToInit;
-		MorphsToInit.Init(nullptr, Owner.GetMorphTargets().Num());
-
-		for (int32 MorphIndex = MutableMesh.Morph.Names.Num() - 1; MorphIndex >= 0; --MorphIndex)
-		{
-			const int32* FoundIndex = IndexMap.Find(MutableMesh.Morph.Names[MorphIndex]);
-
-			if (FoundIndex && MorphTargetLODs[MorphIndex].NumVertices)
-			{
-				MorphsToInit[*FoundIndex] = &MorphTargetLODs[MorphIndex];
-			}
-		}
-
-		const float ErrorTolerance = Owner.GetLODInfo(LODIndex)->MorphTargetPositionErrorTolerance;
-		const int32 NumVertices = LODResource.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices();
-
-		const TBitArray UsesBuiltinMorphTargetCompression(true, MorphTargetLODs.Num());
-		LODResource.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(GMaxRHIShaderPlatform, LODResource.RenderSections, MorphsToInit, NumVertices, ErrorTolerance);
-#else
-		TArray<FVector4f> MorphTargetMinimumValues;
-		TArray<FVector4f> MorphTargetMaximumValues;
-
-		MorphTargetMinimumValues.SetNum(Owner.GetMorphTargets().Num());
-		MorphTargetMaximumValues.SetNum(Owner.GetMorphTargets().Num());
-
-		TArray<FMorphTargetCompressedLODModel*> CompressedMorphsToInit;
-		CompressedMorphsToInit.Init(nullptr, Owner.GetMorphTargets().Num());
-
-		for (int32 MorphIndex = MutableMesh.Morph.Names.Num() - 1; MorphIndex >= 0; --MorphIndex)
-		{
-			const int32* FoundIndex = IndexMap.Find(MutableMesh.Morph.Names[MorphIndex]);
-
-			if (FoundIndex && CompressedMorphs[MorphIndex].PackedDeltaHeaders.Num())
-			{
-				CompressedMorphsToInit[*FoundIndex] = &CompressedMorphs[MorphIndex];
-				MorphTargetMinimumValues[*FoundIndex] = MutableMesh.Morph.MinimumValuePerMorph[MorphIndex];
-				MorphTargetMaximumValues[*FoundIndex] = MutableMesh.Morph.MaximumValuePerMorph[MorphIndex];
-
-				check(Owner.GetMorphTargets().IsValidIndex(*FoundIndex));
-				UMorphTarget* MorphLOD = Owner.GetMorphTargets()[*FoundIndex];
-
-				check(MorphLOD->GetMorphLODModels().IsValidIndex(LODIndex));
-
-				MorphLOD->GetMorphLODModels()[LODIndex].SectionIndices = MutableMesh.Morph.SurfacesInUsePerMorph[MorphIndex];
-				if (ReverseSectionIndexMap)
-				{
-					for (int32& SectionIndex : MorphLOD->GetMorphLODModels()[LODIndex].SectionIndices)
-					{
-						SectionIndex = (*ReverseSectionIndexMap)[SectionIndex];
-					}
-				}
-			}
-		}
-
-		LODResource.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(GMaxRHIShaderPlatform, CompressedMorphsToInit, MorphTargetMinimumValues, MorphTargetMaximumValues);
-#endif
-		if (bGenerateCPUMorphTargets)
-		{
-#if !WITH_EDITOR
-			for (int32 Index = 0, NumMorphs = Owner.GetMorphTargets().Num(); Index < NumMorphs; ++Index)
-			{
-				if (CompressedMorphsToInit[Index])
-				{
-					UMorphTarget* MorphLOD = Owner.GetMorphTargets()[Index];
-					check(MorphLOD->GetCompressedLODModels().IsValidIndex(LODIndex));
-					MorphLOD->GetCompressedLODModels()[LODIndex] = MoveTemp(*CompressedMorphsToInit[Index]);
-				}
-			}
-#else
-			for (int32 Index = 0, NumMorphs = Owner.GetMorphTargets().Num(); Index < NumMorphs; ++Index)
-			{
-				if (MorphsToInit[Index])
-				{
-					UMorphTarget* MorphLOD = Owner.GetMorphTargets()[Index];
-
-					check(MorphLOD->GetMorphLODModels().IsValidIndex(LODIndex));
-					MorphLOD->GetMorphLODModels()[LODIndex].NumVertices = MorphsToInit[Index]->Vertices.Num();
-					MorphLOD->GetMorphLODModels()[LODIndex].Vertices = MoveTemp(MorphsToInit[Index]->Vertices);
-				}
-			}
-#endif
-		}
-	}
-
 
 	void ClothVertexBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
@@ -3374,6 +3238,9 @@ namespace SkeletalMeshConversionUtils
 
 						CompressedMorph.PackedDeltaHeaders.SetNumUninitialized(MorphNumBatches);
 						CompressedMorph.PackedDeltaData.SetNumUninitialized(MorphDeltaDataInDWords);
+						
+						CompressedMorph.PositionPrecision = PositionPrecision;
+						CompressedMorph.TangentPrecision = TangentZPrecision;
 
 						uint32 BatchHeaderOffsetInDwords = NumBatchHeaderDwords * MorphNumBatches;
 						int32 BatchOffset = 0;
@@ -3527,6 +3394,7 @@ namespace SkeletalMeshConversionUtils
 					LODResource.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(GMaxRHIShaderPlatform, LODResource.RenderSections, MorphsToInit, NumVertices, ErrorTolerance);
 #endif
 
+#if !WITH_EDITOR
 					// Strip CPU Data if not required
 					bool bStripCPUMorphTargets = FMorphTargetVertexInfoBuffers::IsPlatformShaderSupported(GMaxRHIShaderPlatform);
 					if (bStripCPUMorphTargets)
@@ -3535,17 +3403,12 @@ namespace SkeletalMeshConversionUtils
 						{
 							if (MorphTarget)
 							{
-#if !WITH_EDITOR
 								check(MorphTarget->GetCompressedLODModels().IsValidIndex(LODIndex));
 								MorphTarget->GetCompressedLODModels()[LODIndex] = {};
-#else
-								check(MorphTarget->GetMorphLODModels().IsValidIndex(LODIndex));
-								MorphTarget->GetMorphLODModels()[LODIndex].Vertices.Empty();
-#endif
 							}
 						}
-
 					}
+#endif
 				}
 			}
 
