@@ -67,6 +67,8 @@ FString ToString(ETabLabels TabLabels)
 		return TEXT("WorkspaceRoot");
 	case ETabLabels::ProjectFile:
 		return TEXT("ProjectFile");
+	case ETabLabels::Custom:
+		return TEXT("Custom");
 	default:
 		check(false);
 		return FString();
@@ -93,6 +95,11 @@ bool TryParse(const TCHAR* Text, ETabLabels& OutTabLabels)
 	else if (FCString::Stricmp(Text, TEXT("ProjectFile")) == 0)
 	{
 		OutTabLabels = ETabLabels::ProjectFile;
+		return true;
+	}
+	else if (FCString::Stricmp(Text, TEXT("Custom")) == 0)
+	{
+		OutTabLabels = ETabLabels::Custom;
 		return true;
 	}
 	return false;

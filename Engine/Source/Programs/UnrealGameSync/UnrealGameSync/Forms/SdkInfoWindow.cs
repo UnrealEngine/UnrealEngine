@@ -87,6 +87,7 @@ namespace UnrealGameSync
 		}
 
 		readonly Font _badgeFont;
+		Font? _boldDescriptionFont;
 		string? _hoverBadgeUniqueId;
 
 		public SdkInfoWindow(string[] sdkInfoEntries, Dictionary<string, string> variables, Font badgeFont)
@@ -95,6 +96,7 @@ namespace UnrealGameSync
 			Font = new System.Drawing.Font("Segoe UI", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
 
 			_badgeFont = badgeFont;
+			_boldDescriptionFont = new Font(SdkListView.Font, FontStyle.Bold);
 
 			Dictionary<string, ConfigObject> uniqueIdToObject = new Dictionary<string, ConfigObject>(StringComparer.InvariantCultureIgnoreCase);
 			foreach (string sdkInfoEntry in sdkInfoEntries)
@@ -244,7 +246,16 @@ namespace UnrealGameSync
 			}
 			else if (e.ColumnIndex != columnHeader3.Index)
 			{
-				TextRenderer.DrawText(e.Graphics, e.SubItem.Text, SdkListView.Font, e.Bounds, Theme.TextColor, TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+				string text = e.SubItem.Text;
+				if (text.IndexOf("**", StringComparison.Ordinal) < 0)
+				{
+					// Fast path - unchanged from the original behaviour for entries without bold markers.
+					TextRenderer.DrawText(e.Graphics, text, SdkListView.Font, e.Bounds, Theme.TextColor, TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+				}
+				else
+				{
+					DrawDescriptionWithBoldSegments(e.Graphics, text, e.Bounds);
+				}
 			}
 			else
 			{
@@ -317,7 +328,15 @@ namespace UnrealGameSync
 
 			foreach (SdkAction action in sdk.Actions)
 			{
-				Action clickAction = () => { action.Execute(); };
+				Action clickAction;
+				if (action is SdkActionRun runAction && IsExternalUrlAction(runAction))
+				{
+					clickAction = () => { ConfirmExternalUrlAndRun(runAction); };
+				}
+				else
+				{
+					clickAction = () => { action.Execute(); };
+				}
 
 				badges.Add(new BadgeInfo($"{uniqueIdPrefix}_{action.Name}", action.Name) { OnClick = clickAction });
 			}
@@ -331,6 +350,109 @@ namespace UnrealGameSync
 			}
 
 			return badges;
+		}
+
+		private void DrawDescriptionWithBoldSegments(Graphics graphics, string text, Rectangle bounds)
+		{
+			Font baseFont = SdkListView.Font;
+			Font boldFont = _boldDescriptionFont ?? baseFont;
+			const TextFormatFlags MeasureFlags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+			// EndEllipsis when drawing, to match the plain-text path; without it a description too long for the
+			// column is cut mid-glyph instead of trailing off. Not when measuring: the flag only has an effect
+			// against a constrained width, and measuring is deliberately unconstrained.
+			const TextFormatFlags DrawFlags = MeasureFlags | TextFormatFlags.EndEllipsis;
+
+			int x = bounds.Left;
+			int right = bounds.Right;
+			foreach ((string segment, bool isBold, Color? colorOverride) in ParseDescriptionSegments(text))
+			{
+				if (x >= right || segment.Length == 0)
+				{
+					continue;
+				}
+				Font font = isBold ? boldFont : baseFont;
+				Color color = colorOverride ?? Theme.TextColor;
+				Size size = TextRenderer.MeasureText(graphics, segment, font, new Size(Int32.MaxValue, bounds.Height), MeasureFlags);
+				int width = Math.Min(size.Width, right - x);
+				Rectangle segmentBounds = new Rectangle(x, bounds.Top, width, bounds.Height);
+				TextRenderer.DrawText(graphics, segment, font, segmentBounds, color, (width < size.Width) ? DrawFlags : MeasureFlags);
+				x += size.Width;
+			}
+		}
+
+		private static IEnumerable<(string Text, bool Bold, Color? Color)> ParseDescriptionSegments(string text)
+		{
+			int i = 0;
+			while (i < text.Length)
+			{
+				int boldStart = text.IndexOf("**", i, StringComparison.Ordinal);
+				if (boldStart < 0)
+				{
+					yield return (text.Substring(i), false, null);
+					yield break;
+				}
+				if (boldStart > i)
+				{
+					yield return (text.Substring(i, boldStart - i), false, null);
+				}
+				int boldEnd = text.IndexOf("**", boldStart + 2, StringComparison.Ordinal);
+				if (boldEnd < 0)
+				{
+					// Unmatched "**" - render the rest as plain text including the asterisks.
+					yield return (text.Substring(boldStart), false, null);
+					yield break;
+				}
+				string boldText = text.Substring(boldStart + 2, boldEnd - boldStart - 2);
+				Color? color = null;
+				if (boldText.StartsWith("[ok]", StringComparison.Ordinal))
+				{
+					boldText = boldText.Substring(4);
+					color = Theme.SuccessColor;
+				}
+				else if (boldText.StartsWith("[bad]", StringComparison.Ordinal))
+				{
+					boldText = boldText.Substring(5);
+					color = Theme.ErrorColor;
+				}
+				if (boldText.Length > 0)
+				{
+					yield return (boldText, true, color);
+				}
+				i = boldEnd + 2;
+			}
+		}
+
+		private static bool IsExternalUrlAction(SdkActionRun run)
+		{
+			return StartsWithUrlScheme(run.Args) || StartsWithUrlScheme(run.Program);
+		}
+
+		private static bool StartsWithUrlScheme(string value)
+		{
+			string trimmed = value.TrimStart();
+			return trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+				|| trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+		}
+
+		private void ConfirmExternalUrlAndRun(SdkActionRun run)
+		{
+			TaskDialogButton continueBtn = new TaskDialogButton("Continue");
+			TaskDialogPage page = new TaskDialogPage
+			{
+				Caption = "Open External Link",
+				Heading = "This link will redirect you to an external website.",
+				// The exact command is shown because these come from the project's SdkInfo config rather than from
+				// UGS. Showing only the URL isn't enough: when it sits in Args, Program is what actually runs.
+				Text = $"{run.Program} {run.Args}".Trim(),
+				Buttons = { continueBtn, TaskDialogButton.Cancel },
+				DefaultButton = continueBtn,
+				Icon = TaskDialogIcon.Information,
+			};
+			TaskDialogButton result = TaskDialog.ShowDialog(this, page);
+			if (result == continueBtn)
+			{
+				run.Execute();
+			}
 		}
 
 		private Size GetBadgeSize(string badgeText)

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -30,6 +31,7 @@ namespace UnrealGameSync
 		WorkspaceName,
 		WorkspaceRoot,
 		ProjectFile,
+		Custom,
 	}
 
 	public enum BisectState
@@ -63,11 +65,18 @@ namespace UnrealGameSync
 		public bool Enabled { get; set; } = false;
 		public bool Locked { get; set; } = false;
 
-		public LockableEditorArgument( string name, bool enabled, bool locked = false )
+		/// <summary>
+		/// Free text describing what the argument does, shown in the Functionality column of the arguments dialog.
+		/// Purely informational - it never reaches the editor command line.
+		/// </summary>
+		public string Description { get; set; } = "";
+
+		public LockableEditorArgument( string name, bool enabled, bool locked = false, string description = "" )
 		{
 			Name = name;
 			Enabled = enabled;
 			Locked = locked;
+			Description = description;
 		}
 
 		public LockableEditorArgument(LockableEditorArgument lockableEditorArgument)
@@ -75,6 +84,7 @@ namespace UnrealGameSync
 			Name = lockableEditorArgument.Name;
 			Enabled = lockableEditorArgument.Enabled;
 			Locked = lockableEditorArgument.Locked;
+			Description = lockableEditorArgument.Description;
 		}
 
 		public static bool TryParseConfigEntry(string text, [NotNullWhen(true)] out LockableEditorArgument? editorArgument)
@@ -412,6 +422,36 @@ namespace UnrealGameSync
 
 		public bool SyncBaseContent { get; set; } = false;
 
+		// Custom tab label settings. The color is stored as a six digit "RRGGBB" hex string; use
+		// ParseCustomTabColor/FormatCustomTabColor rather than converting it at each call site.
+		public string? CustomTabName { get; set; }
+		public string? CustomTabColor { get; set; }
+
+		// Height of the log panel for this workspace's tab, in pixels. Zero means "never set", in which case the
+		// splitter keeps its designer-supplied proportional position.
+		public int LogWindowHeight { get; set; }
+
+		/// <summary>
+		/// Converts a stored "RRGGBB" tab color to a <see cref="Color"/>, returning null if it's missing or malformed.
+		/// </summary>
+		public static Color? ParseCustomTabColor(string? hexColor)
+		{
+			if (hexColor == null || hexColor.Length != 6
+				|| !Int32.TryParse(hexColor, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int rgb))
+			{
+				return null;
+			}
+			return Color.FromArgb((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+		}
+
+		/// <summary>
+		/// Converts a tab color to the stored "RRGGBB" form, returning null if there's no color set.
+		/// </summary>
+		public static string? FormatCustomTabColor(Color? color)
+		{
+			return color.HasValue ? $"{color.Value.R:X2}{color.Value.G:X2}{color.Value.B:X2}" : null;
+		}
+
 		[JsonIgnore]
 		public FileReference ConfigFile => GetConfigFile(RootDir);
 
@@ -668,7 +708,18 @@ namespace UnrealGameSync
 
 		// Run configuration
 		public List<LockableEditorArgument> EditorArguments { get; init; } = new List<LockableEditorArgument>();
+
+		// Descriptions are held separately from EditorArguments, keyed by argument name, rather than as a field on
+		// the arguments themselves. An argument only appears in EditorArguments when the user has diverged from the
+		// project default, so storing descriptions there would force a described default to be saved as a user
+		// argument - freezing its Enabled state against any later change to the project default.
+		// Ordinal on purpose: argument names are stored and compared case-sensitively everywhere else.
+		public Dictionary<string, string> EditorArgumentDescriptions { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
 		public bool EditorArgumentsPrompt { get; set; }
+		// Width of the Argument column in the arguments dialog, in pixels. Zero means "never set", in which case
+		// the designer's default split is used.
+		public int EditorArgumentsColumnWidth { get; set; }
 
 		// Notification settings
 		public List<string> NotifyProjects { get; init; } = new List<string>();
@@ -895,7 +946,23 @@ namespace UnrealGameSync
 					EditorArguments.Add(new LockableEditorArgument(argument, /* Enabled = */ true));
 				}
 			}
+			// Descriptions are kept in a separate key rather than folded into the "<enabled>:<name>" entries above,
+			// so the existing EditorArguments format - and anyone's existing settings - stay untouched.
+			foreach (string descriptionEntry in _configFile.GetValues("General.EditorArgumentDescription", Array.Empty<string>()))
+			{
+				ConfigObject descriptionObject = new ConfigObject(descriptionEntry);
+				string name = descriptionObject.GetValue("Name", "");
+				string description = descriptionObject.GetValue("Description", "");
+				if (name.Length == 0 || description.Length == 0)
+				{
+					continue;
+				}
+
+				EditorArgumentDescriptions[name] = description;
+			}
+
 			EditorArgumentsPrompt = _configFile.GetValue("General.EditorArgumentsPrompt", false);
+			EditorArgumentsColumnWidth = _configFile.GetValue("General.EditorArgumentsColumnWidth", 0);
 
 			// Precompiled binaries
 			string[] archiveValues = _configFile.GetValues("PrecompiledBinaries.Archives", Array.Empty<string>());
@@ -1271,7 +1338,22 @@ namespace UnrealGameSync
 				editorArgumentList.Add(String.Format("{0}:{1}", editorArgument.Enabled ? 1 : 0, editorArgument.Name));
 			}
 			generalSection.SetValues("EditorArguments", editorArgumentList.ToArray());
+
+			List<string> editorArgumentDescriptionList = new List<string>();
+			foreach (KeyValuePair<string, string> description in EditorArgumentDescriptions)
+			{
+				if (description.Value.Length > 0)
+				{
+					ConfigObject descriptionObject = new ConfigObject();
+					descriptionObject.SetValue("Name", description.Key);
+					descriptionObject.SetValue("Description", description.Value);
+					editorArgumentDescriptionList.Add(descriptionObject.ToString());
+				}
+			}
+			generalSection.SetValues("EditorArgumentDescription", editorArgumentDescriptionList.ToArray());
+
 			generalSection.SetValue("EditorArgumentsPrompt", EditorArgumentsPrompt);
+			generalSection.SetValue("EditorArgumentsColumnWidth", EditorArgumentsColumnWidth);
 
 			// Schedule settings
 			ConfigSection scheduleSection = _configFile.FindOrAddSection("Schedule");

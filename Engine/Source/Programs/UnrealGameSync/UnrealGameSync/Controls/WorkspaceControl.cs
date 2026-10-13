@@ -165,6 +165,7 @@ namespace UnrealGameSync
 		static Rectangle BisectFailIcon { get; } = new Rectangle(273, 0, 16, 16);
 		static Rectangle BisectImplicitPassIcon { get; } = new Rectangle(290, 0, 16, 16);
 		static Rectangle BisectImplicitFailIcon { get; } = new Rectangle(307, 0, 16, 16);
+		static Rectangle BisectExcludeIcon { get; } = new Rectangle(324, 0, 16, 16);
 
 		[DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
 		static extern int SetWindowTheme(IntPtr hWnd, string pszSubAppName, string pszSubIdList);
@@ -173,6 +174,13 @@ namespace UnrealGameSync
 		static extern bool FlashWindow(IntPtr hwnd, bool bInvert);
 
 		const int BuildListExpandCount = 250;
+
+		/// <summary>
+		/// Upper bound on how many changes the build list will load by itself to reach a bisect range. Only a
+		/// mistyped Start CL should ever get near it - a range that really does lie this far back costs too many
+		/// queries to chase automatically, so past this point the user asks for more with "Show more..." instead.
+		/// </summary>
+		const int MaxBisectChangesToAutoLoad = 4000;
 
 		readonly IWorkspaceControlOwner _owner;
 		readonly DirectoryReference _appDataFolder;
@@ -200,6 +208,7 @@ namespace UnrealGameSync
 		string BranchRootPrefix => BranchDirectoryName.FullName.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
 		public string? StreamName => ProjectInfo.StreamName;
 		public string ClientName => ProjectInfo.ClientName;
+		public UserWorkspaceSettings WorkspaceSettings => _workspaceSettings;
 
 		readonly SynchronizationContext _mainThreadSynchronizationContext;
 		bool _isDisposing;
@@ -223,6 +232,10 @@ namespace UnrealGameSync
 		int _numChanges;
 		int _pendingSelectedChangeNumber = -1;
 		bool _hasBuildSteps = false;
+		bool _bisectAutoLoadCancelled;
+		IReadOnlyList<BisectEntry>? _bisectRangeSource;
+		int _bisectRangeMinChange;
+		int _bisectRangeMaxChange;
 
 		readonly Dictionary<string, int> _notifiedBuildTypeToChangeNumber = new Dictionary<string, int>();
 
@@ -459,6 +472,7 @@ namespace UnrealGameSync
 			BuildList.ListViewItemSorter = new BuildListItemComparer();
 
 			Splitter.OnVisibilityChanged += Splitter_OnVisibilityChanged;
+			Splitter.OnLogHeightChanged += Splitter_OnLogHeightChanged;
 
 			_updateTimer = new System.Windows.Forms.Timer();
 			_updateTimer.Interval = 30;
@@ -553,6 +567,14 @@ namespace UnrealGameSync
 
 			SyncLog.OpenFile(projectLogBaseName);
 
+			// Detect GPUs in the background now, so clicking SDK Info later never waits on a WMI query. Harmless
+			// to call per tab - detection happens once per process.
+			GpuDriverInfo.BeginPrewarm(_logger);
+
+			if (_workspaceSettings.LogWindowHeight > 0)
+			{
+				Splitter.LogHeight = _workspaceSettings.LogWindowHeight;
+			}
 			Splitter.SetLogVisibility(_settings.ShowLogWindow);
 
 			BuildList.Items.Clear();
@@ -1079,8 +1101,11 @@ namespace UnrealGameSync
 				}
 				newPendingMaxChanges = PerforceMonitor.InitialMaxChangesValue + ((Math.Max(newPendingMaxChanges - PerforceMonitor.InitialMaxChangesValue, 0) + BuildListExpandCount - 1) / BuildListExpandCount) * BuildListExpandCount;
 
-				// Shrink the number of changes retained by the PerforceMonitor class
-				if (_perforceMonitor.PendingMaxChanges > newPendingMaxChanges)
+				// Shrink the number of changes retained by the PerforceMonitor class. Skipped while bisecting: the
+				// list only shows the bisect range, so the last visible row maps to a much lower change index than
+				// it would otherwise, and shrinking to it would throw away the pages that "Show more..." loaded to
+				// reach back to the start of the range.
+				if (_perforceMonitor.PendingMaxChanges > newPendingMaxChanges && !IsBisectModeEnabled())
 				{
 					_perforceMonitor.PendingMaxChanges = newPendingMaxChanges;
 				}
@@ -1575,11 +1600,20 @@ namespace UnrealGameSync
 				_listIndexToChangeIndex = new List<int>();
 				_sortedChangeNumbers = new List<int>();
 
+				bool isBisecting = IsBisectModeEnabled();
+
 				List<ChangesRecord> filteredChanges = new List<ChangesRecord>();
 				for (int changeIdx = 0; changeIdx < changes.Count; changeIdx++)
 				{
 					ChangesRecord change = changes[changeIdx];
-					if (ShouldShowChange(change, excludeChanges) || _promotedChangeNumbers.Contains(change.Number))
+					// Promoted changes are normally shown regardless of the filters, but while bisecting the list is
+					// restricted to the bisect range so that it matches the range that was picked. The range check
+					// lives here rather than in ShouldShowChange so that StartBisect can gather candidates for a new
+					// range without the running bisect's range filtering them out.
+					bool showChange = isBisecting
+						? ShouldShowChange(change, excludeChanges) && IsChangeInBisectRange(change.Number)
+						: ShouldShowChange(change, excludeChanges) || _promotedChangeNumbers.Contains(change.Number);
+					if (showChange)
 					{
 						_sortedChangeNumbers.Add(change.Number);
 
@@ -1594,6 +1628,12 @@ namespace UnrealGameSync
 							_listIndexToChangeIndex.Add(changeIdx);
 						}
 					}
+				}
+
+				if (IsBisectModeEnabled())
+				{
+					TrackNewBisectCandidates(filteredChanges);
+					RequestMoreBisectChanges(changes);
 				}
 
 				UpdateBuildListInternal(filteredChanges, changes.Count > 0);
@@ -1927,10 +1967,6 @@ namespace UnrealGameSync
 				{
 					return false;
 				}
-			}
-			if (IsBisectModeEnabled() && !_workspace.State.BisectChanges.Any(x => x.Change == change.Number))
-			{
-				return false;
 			}
 			return true;
 		}
@@ -2878,16 +2914,19 @@ namespace UnrealGameSync
 						int firstPass, firstFail;
 						GetRemainingBisectRange(out firstPass, out firstFail);
 
-						BisectEntry? entry = _workspace?.State.BisectChanges.FirstOrDefault(x => x.Change == change.Number);
-						if (entry == null || entry.State == BisectState.Exclude)
+						// An in-range change with no entry yet is an untested candidate, so it draws the same as an
+						// Include one. Entries are only created when the user marks a change, and the list now shows
+						// the whole range rather than just the changes that have them.
+						BisectState bisectState = _workspace?.State.BisectChanges.FirstOrDefault(x => x.Change == change.Number)?.State ?? BisectState.Include;
+						if (bisectState == BisectState.Exclude)
 						{
-							qualityIcon = new Rectangle(0, 0, 0, 0);
+							qualityIcon = BisectExcludeIcon;
 						}
-						else if (entry.State == BisectState.Pass)
+						else if (bisectState == BisectState.Pass)
 						{
 							qualityIcon = BisectPassIcon;
 						}
-						else if (entry.State == BisectState.Fail)
+						else if (bisectState == BisectState.Fail)
 						{
 							qualityIcon = BisectFailIcon;
 						}
@@ -4311,6 +4350,9 @@ namespace UnrealGameSync
 					programsLine.AddText("  |  ");
 				}
 
+				programsLine.AddLink("Bisect", FontStyle.Regular, () => { ShowBisectWindow(); });
+				programsLine.AddText("  |  ");
+
 				programsLine.AddLink("Perforce", FontStyle.Regular, () => { OpenPerforce(); });
 				programsLine.AddText("  |  ");
 				if (!ShouldSyncPrecompiledEditor)
@@ -4659,7 +4701,9 @@ namespace UnrealGameSync
 			if (TryGetProjectSetting(_perforceMonitor.LatestProjectConfigFile, "SdkInfo", out sdkInfoEntries))
 			{
 				Dictionary<string, string> variables = _workspace.GetVariables(GetEditorBuildConfig());
-				using SdkInfoWindow window = new SdkInfoWindow(sdkInfoEntries, variables, _badgeFont!);
+				string[] gpuEntries = GpuDriverInfo.CollectSdkInfoEntries(BranchDirectoryName, _logger);
+				string[] combined = sdkInfoEntries.Concat(gpuEntries).ToArray();
+				using SdkInfoWindow window = new SdkInfoWindow(combined, variables, _badgeFont!);
 				window.ShowDialog();
 			}
 		}
@@ -4967,11 +5011,15 @@ namespace UnrealGameSync
 							int currentMaxChanges = _perforceMonitor.CurrentMaxChanges;
 							if (_perforceMonitor.PendingMaxChanges > currentMaxChanges)
 							{
+								// Cancelling also stops RequestMoreBisectChanges from starting another fetch, which
+								// would otherwise undo the cancel on the next update.
 								_perforceMonitor.PendingMaxChanges = currentMaxChanges;
+								_bisectAutoLoadCancelled = true;
 							}
 							else
 							{
 								_perforceMonitor.PendingMaxChanges = currentMaxChanges + BuildListExpandCount;
+								_bisectAutoLoadCancelled = false;
 							}
 							BuildList.Invalidate();
 						}
@@ -6231,6 +6279,18 @@ namespace UnrealGameSync
 			UpdateStatusPanel();
 		}
 
+		private void Splitter_OnLogHeightChanged(int logHeight)
+		{
+			// Per-workspace, so each tab keeps its own log height. Raised when a drag finishes or an arrow key
+			// nudges the splitter, not for every intermediate position, so this costs one write per adjustment.
+			// The equality check also absorbs a nudge that didn't move anything, such as one at a size limit.
+			if (_workspaceSettings.LogWindowHeight != logHeight)
+			{
+				_workspaceSettings.LogWindowHeight = logHeight;
+				_workspaceSettings.Save(_logger);
+			}
+		}
+
 		private void OptionsContextMenu_AutoResolveConflicts_Click(object sender, EventArgs e)
 		{
 			OptionsContextMenu_AutoResolveConflicts.Checked ^= true;
@@ -6335,6 +6395,16 @@ namespace UnrealGameSync
 				}
 			}
 
+			// Descriptions live in their own store keyed by name, so they attach here regardless of whether the
+			// argument came from the user's list or straight from the project defaults.
+			foreach (LockableEditorArgument editorArgument in currentEditorArguments)
+			{
+				if (_settings.EditorArgumentDescriptions.TryGetValue(editorArgument.Name, out string? description))
+				{
+					editorArgument.Description = description;
+				}
+			}
+
 			return currentEditorArguments;
 		}
 
@@ -6343,7 +6413,7 @@ namespace UnrealGameSync
 			List<LockableEditorArgument> tempEditorArguments = GetEditorArgumentsWithDefaults();
 			List<LockableEditorArgument> defaultEditorArguments = GetDefaultEditorArguments();
 
-			using ArgumentsWindow arguments = new ArgumentsWindow(tempEditorArguments, defaultEditorArguments, _settings.EditorArgumentsPrompt);
+			using ArgumentsWindow arguments = new ArgumentsWindow(tempEditorArguments, defaultEditorArguments, _settings.EditorArgumentsPrompt, _settings.EditorArgumentsColumnWidth);
 			if (arguments.ShowDialog(this) == DialogResult.OK)
 			{
 				_settings.EditorArguments.Clear();
@@ -6367,7 +6437,24 @@ namespace UnrealGameSync
 					_settings.EditorArguments.Add(new LockableEditorArgument(editorArgument));
 				}
 
+				// Descriptions are stored by name, separately from the arguments, so describing a default doesn't
+				// drag it into the user's list and freeze its Enabled state. Only the names this dialog showed are
+				// updated: the store is shared by every project, but the dialog lists just this project's defaults,
+				// so rebuilding it wholesale would delete descriptions written against another project's defaults.
+				foreach (LockableEditorArgument editorArgument in arguments.GetItems())
+				{
+					if (editorArgument.Description.Length > 0)
+					{
+						_settings.EditorArgumentDescriptions[editorArgument.Name] = editorArgument.Description;
+					}
+					else
+					{
+						_settings.EditorArgumentDescriptions.Remove(editorArgument.Name);
+					}
+				}
+
 				_settings.EditorArgumentsPrompt = arguments.PromptBeforeLaunch;
+				_settings.EditorArgumentsColumnWidth = arguments.ArgumentColumnWidth;
 				_settings.Save(_logger);
 				return true;
 			}
@@ -7631,34 +7718,209 @@ namespace UnrealGameSync
 			return _workspace.State.BisectChanges.Count >= 2;
 		}
 
-		private void EnableBisectMode()
+		/// <summary>
+		/// Tests whether a change falls inside the range being bisected. The build list filters on the range rather
+		/// than on the set of tracked changes, so "Show more..." keeps revealing older changes inside the range the
+		/// same way it does outside bisect mode. Filtering on the set would only ever show the changes that happened
+		/// to be loaded when the bisect was seeded, and nothing newly loaded could join them.
+		/// </summary>
+		private bool IsChangeInBisectRange(int changeNumber)
 		{
-			if (BuildList.SelectedItems.Count >= 2)
+			EnsureBisectRange();
+			return changeNumber >= _bisectRangeMinChange && changeNumber <= _bisectRangeMaxChange;
+		}
+
+		/// <summary>
+		/// Refreshes the cached bisect range. The range is derived rather than stored, so it needs no extra
+		/// workspace state, but <see cref="UpdateBuildList"/> asks for it once per loaded change and the entry
+		/// list grows as the range pages in, so recomputing it every time would be quadratic on the UI thread.
+		///
+		/// Keyed on the list itself: every state change produces a new state object with its own list, so a
+		/// different list is exactly the signal that the bounds may have moved.
+		/// </summary>
+		private void EnsureBisectRange()
+		{
+			IReadOnlyList<BisectEntry> bisectChanges = _workspace.State.BisectChanges;
+			if (!ReferenceEquals(_bisectRangeSource, bisectChanges))
 			{
-				Dictionary<int, BisectState> changeNumberToBisectState = new Dictionary<int, BisectState>();
-				foreach (ListViewItem? selectedItem in BuildList.SelectedItems)
+				_bisectRangeSource = bisectChanges;
+				_bisectRangeMinChange = bisectChanges.Min(x => x.Change);
+				_bisectRangeMaxChange = bisectChanges.Max(x => x.Change);
+			}
+		}
+
+		/// <summary>
+		/// Loads more history by itself until enough of the bisect range is on screen to work with. A range more than
+		/// a few hundred changes back isn't loaded when the bisect starts, and without this the list opens empty and
+		/// the user has to click "Show more..." before seeing anything at all. Makes the same request the expand
+		/// link does, a page at a time, so the window stays responsive while the list fills in.
+		/// </summary>
+		private void RequestMoreBisectChanges(List<ChangesRecord> changes)
+		{
+			// Enough of the range is loaded to work with. Matches the number of changes the list starts with outside
+			// bisect mode, so the filtered view opens about as full as the normal one.
+			if (_sortedChangeNumbers.Count >= PerforceMonitor.InitialMaxChangesValue)
+			{
+				return;
+			}
+
+			// The user cancelled a fetch; don't immediately start another one behind their back.
+			if (_bisectAutoLoadCancelled)
+			{
+				return;
+			}
+
+			// Something is already on its way. Asking again now would only raise the count being fetched.
+			int currentMaxChanges = _perforceMonitor.CurrentMaxChanges;
+			if (_perforceMonitor.PendingMaxChanges != currentMaxChanges || currentMaxChanges >= MaxBisectChangesToAutoLoad)
+			{
+				return;
+			}
+
+			// Nothing older left to ask for: the whole range is already loaded, so the range simply holds fewer
+			// changes than we were willing to show.
+			EnsureBisectRange();
+			if (changes.Count > 0 && changes.Min(x => x.Number) <= _bisectRangeMinChange)
+			{
+				return;
+			}
+
+			_perforceMonitor.PendingMaxChanges = currentMaxChanges + BuildListExpandCount;
+		}
+
+		/// <summary>
+		/// Gives an entry to any change that has come into the bisect range since it was seeded, so that paging older
+		/// changes into view also makes them available to Sync Next. Without this they would be visible but could
+		/// never be picked as a midpoint, and a bisect that narrowed into the newly loaded part of the range would
+		/// dead-end. Only rows the list actually shows become candidates, so Sync Next never picks a change hidden
+		/// by the unreviewed filter.
+		/// </summary>
+		private void TrackNewBisectCandidates(List<ChangesRecord> visibleChanges)
+		{
+			// Cheap check first, since this runs on every build list update and most of the time nothing is new.
+			HashSet<int> trackedChangeNumbers = new HashSet<int>(_workspace.State.BisectChanges.Select(x => x.Change));
+			if (visibleChanges.All(x => trackedChangeNumbers.Contains(x.Number)))
+			{
+				return;
+			}
+
+			// What to add is decided against the state being modified, not _workspace.State. That is only replaced
+			// once the change notification is posted back to this thread, so straight after a bisect is started or
+			// cancelled it still describes the previous one - deciding from it would append duplicates, or put the old
+			// range's changes into a new or just-cancelled bisect.
+			_workspace.ModifyState(state =>
+			{
+				if (state.BisectChanges.Count < 2)
 				{
-					if (selectedItem != null)
-					{
-						ChangesRecord change = (ChangesRecord)selectedItem.Tag!;
-						changeNumberToBisectState[change.Number] = BisectState.Include;
-					}
+					return;
 				}
 
-				changeNumberToBisectState[changeNumberToBisectState.Keys.Min()] = BisectState.Pass;
-				changeNumberToBisectState[changeNumberToBisectState.Keys.Max()] = BisectState.Fail;
+				int minChange = state.BisectChanges.Min(x => x.Change);
+				int maxChange = state.BisectChanges.Max(x => x.Change);
+				HashSet<int> currentChangeNumbers = new HashSet<int>(state.BisectChanges.Select(x => x.Change));
 
-				_workspace.ModifyState(state =>
-				{
-					state.BisectChanges.Clear();
-					state.BisectChanges.AddRange(changeNumberToBisectState.Select(x => new BisectEntry { Change = x.Key, State = x.Value }));
-				});
+				state.BisectChanges.AddRange(visibleChanges
+					.Where(x => x.Number >= minChange && x.Number <= maxChange && !currentChangeNumbers.Contains(x.Number))
+					.Select(x => new BisectEntry { Change = x.Number, State = BisectState.Include }));
+			});
+		}
+
+		private void ShowBisectWindow()
+		{
+			using BisectWindow window = new BisectWindow();
+			if (window.ShowDialog(this) == DialogResult.OK)
+			{
+				StartBisect(window.StartChangeNumber, window.EndChangeNumber);
 			}
+		}
+
+		/// <summary>
+		/// Seeds bisect mode with every change between the two given changelists which passes the active filters, so
+		/// that the candidate set matches what the build list displays. Changes in the range that haven't been loaded
+		/// yet are picked up by <see cref="TrackNewBisectCandidates"/> as "Show more..." pages them in.
+		/// </summary>
+		private void StartBisect(int startChangeNumber, int endChangeNumber)
+		{
+			string[] excludeChanges = _perforceMonitor.LatestProjectConfigFile?.GetValues("Options.ExcludeChanges", Array.Empty<string>()) ?? Array.Empty<string>();
+
+			List<ChangesRecord> changes = _perforceMonitor.GetChanges();
+
+			List<int> changeNumbers = new List<int>();
+			foreach (ChangesRecord change in changes)
+			{
+				if (change.Number >= startChangeNumber && change.Number <= endChangeNumber && ShouldShowChange(change, excludeChanges))
+				{
+					changeNumbers.Add(change.Number);
+				}
+			}
+
+			// Only complain when the whole range has been looked at and found wanting. A range older than anything
+			// loaded isn't empty, it just hasn't been paged in - UGS holds the newest few hundred changes, and a
+			// range from last week is usually entirely below that. The bisect starts regardless and fills in as
+			// "Show more..." reaches it, so treating this as an error would reject most real bisects.
+			int oldestLoadedChangeNumber = (changes.Count > 0) ? changes.Min(x => x.Number) : Int32.MaxValue;
+			if (changeNumbers.Count < 2 && oldestLoadedChangeNumber <= startChangeNumber)
+			{
+				MessageBox.Show(String.Format("There aren't enough changes between {0} and {1} to bisect. Check the changelist numbers, or widen the range.", startChangeNumber, endChangeNumber), "Bisect Changes", MessageBoxButtons.OK, MessageBoxIcon.Information);
+				return;
+			}
+
+			SeedBisectChanges(changeNumbers, startChangeNumber, endChangeNumber);
+		}
+
+		private void EnableBisectMode()
+		{
+			List<int> changeNumbers = new List<int>();
+			foreach (ListViewItem? selectedItem in BuildList.SelectedItems)
+			{
+				if (selectedItem?.Tag is ChangesRecord change)
+				{
+					changeNumbers.Add(change.Number);
+				}
+			}
+
+			if (changeNumbers.Count < 2)
+			{
+				return;
+			}
+
+			SeedBisectChanges(changeNumbers, changeNumbers.Min(), changeNumbers.Max());
+		}
+
+		/// <summary>
+		/// Replaces the set of changes being bisected, marking <paramref name="passChangeNumber"/> as good and
+		/// <paramref name="failChangeNumber"/> as bad. The endpoints are added even when they aren't loaded yet,
+		/// because they are what <see cref="IsChangeInBisectRange"/> filters the build list on.
+		/// </summary>
+		private void SeedBisectChanges(IEnumerable<int> changeNumbers, int passChangeNumber, int failChangeNumber)
+		{
+			List<int> sortedChangeNumbers = changeNumbers.Append(passChangeNumber).Append(failChangeNumber).Distinct().OrderBy(x => x).ToList();
+			if (sortedChangeNumbers.Count < 2)
+			{
+				return;
+			}
+
+			_bisectAutoLoadCancelled = false;
+
+			_workspace.ModifyState(state =>
+			{
+				state.BisectChanges.Clear();
+				state.BisectChanges.AddRange(sortedChangeNumbers.Select(x => new BisectEntry { Change = x, State = BisectState.Include }));
+				state.SetBisectState(passChangeNumber, BisectState.Pass);
+				state.SetBisectState(failChangeNumber, BisectState.Fail);
+			});
+
+			UpdateBuildList();
+			UpdateStatusPanel();
 		}
 
 		private void CancelBisectMode()
 		{
+			_bisectAutoLoadCancelled = false;
 			_workspace.ModifyState(x => x.BisectChanges.Clear());
+
+			UpdateBuildList();
+			UpdateStatusPanel();
 		}
 
 		private void SetBisectStateForSelection(BisectState state)

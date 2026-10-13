@@ -27,6 +27,7 @@ enum class ETabLabels
 	WorkspaceName,
 	WorkspaceRoot,
 	ProjectFile,
+	Custom,
 };
 
 FString ToString(ETabLabels Lables);

@@ -601,6 +601,11 @@ namespace UnrealGameSync
 
 				TabMenu_OpenProject.Enabled = _tabMenuTabIdx != -1;
 
+				// Custom... needs a workspace to name, not just any tab. Its handler already bails out when the menu
+				// was opened over empty tab-strip space or an error tab, so without this the item looks available and
+				// then does nothing. Same two conditions as the guards in TabMenu_TabNames_Custom_Click.
+				TabMenu_TabNames_Custom.Enabled = _tabMenuTabIdx != -1 && TabControl.GetTabData(_tabMenuTabIdx) is WorkspaceControl;
+
 				foreach (UserSelectedProjectSettings recentProject in _settings.RecentProjects)
 				{
 #pragma warning disable CA2000 // warning CA2000: Call System.IDisposable.Dispose on object created by 'new ToolStripMenuItem(recentProject.ToString(), null, new EventHandler((o, e) => TabMenu_OpenRecentProject_Click(recentProject, _tabMenuTabIdx)))' before all references to it are out of scope
@@ -616,6 +621,7 @@ namespace UnrealGameSync
 				TabMenu_TabNames_WorkspaceName.Checked = _settings.TabLabels == TabLabels.WorkspaceName;
 				TabMenu_TabNames_WorkspaceRoot.Checked = _settings.TabLabels == TabLabels.WorkspaceRoot;
 				TabMenu_TabNames_ProjectFile.Checked = _settings.TabLabels == TabLabels.ProjectFile;
+				TabMenu_TabNames_Custom.Checked = _settings.TabLabels == TabLabels.Custom;
 				TabMenu.Show(TabControl, location);
 				ThemeManager?.ApplyThemeRecursively(TabMenu);
 
@@ -1353,9 +1359,11 @@ namespace UnrealGameSync
 
 			// Add the tab
 			string newTabName = GetTabName(newWorkspace);
+			Color? tintColor = GetTabTintColor(newWorkspace);
+
 			if (replaceTabIdx == -1)
 			{
-				int newTabIdx = TabControl.InsertTab(-1, newTabName, newWorkspace, newWorkspace.TintColor);
+				int newTabIdx = TabControl.InsertTab(-1, newTabName, newWorkspace, tintColor);
 				ThemeManager?.ApplyThemeRecursively(newWorkspace);
 				_logger.LogInformation("  Inserted tab {TabIdx}", newTabIdx);
 				return newTabIdx;
@@ -1363,7 +1371,7 @@ namespace UnrealGameSync
 			else
 			{
 				_logger.LogInformation("  Replacing tab {TabIdx}", replaceTabIdx);
-				TabControl.InsertTab(replaceTabIdx + 1, newTabName, newWorkspace, newWorkspace.TintColor);
+				TabControl.InsertTab(replaceTabIdx + 1, newTabName, newWorkspace, tintColor);
 				ThemeManager?.ApplyThemeRecursively(newWorkspace);
 				TabControl.RemoveTab(replaceTabIdx);
 				return replaceTabIdx;
@@ -1439,6 +1447,17 @@ namespace UnrealGameSync
 					break;
 				case TabLabels.WorkspaceRoot:
 					tabName = workspace.BranchDirectoryName.FullName;
+					break;
+				case TabLabels.Custom:
+					string? customName = workspace.WorkspaceSettings?.CustomTabName;
+					if (!String.IsNullOrEmpty(customName))
+					{
+						tabName = customName.Length > 25 ? customName.Substring(0, 25) + "..." : customName;
+					}
+					else
+					{
+						tabName = workspace.StreamName ?? workspace.ClientName;
+					}
 					break;
 				default:
 					break;
@@ -1678,6 +1697,8 @@ namespace UnrealGameSync
 						TabControl.SetTabName(idx, GetErrorTabName(error.SelectedProject));
 					}
 				}
+
+				UpdateTintColors();
 			}
 		}
 
@@ -1710,6 +1731,64 @@ namespace UnrealGameSync
 		private void TabMenu_TabNames_ProjectFile_Click(object sender, EventArgs e)
 		{
 			SetTabNames(TabLabels.ProjectFile);
+		}
+
+		private void TabMenu_TabNames_Custom_Click(object sender, EventArgs e)
+		{
+			if (_tabMenuTabIdx < 0 || _tabMenuTabIdx >= TabControl.GetTabCount())
+			{
+				return;
+			}
+
+			WorkspaceControl? workspace = TabControl.GetTabData(_tabMenuTabIdx) as WorkspaceControl;
+			if (workspace == null)
+			{
+				return;
+			}
+
+			UserWorkspaceSettings workspaceSettings = workspace.WorkspaceSettings;
+			// The fallback GetTabName() uses for an unnamed tab. Passed separately from the stored name so the
+			// dialog can show it as a placeholder without treating it as something the user chose.
+			string automaticName = workspace.StreamName ?? workspace.ClientName;
+			Color? currentColor = UserWorkspaceSettings.ParseCustomTabColor(workspaceSettings.CustomTabColor);
+
+			using (CustomTabWindow dialog = new CustomTabWindow(workspaceSettings.CustomTabName, automaticName, currentColor))
+			{
+				if (dialog.ShowDialog(this) == DialogResult.OK)
+				{
+					workspaceSettings.CustomTabName = dialog.CustomName;
+					workspaceSettings.CustomTabColor = UserWorkspaceSettings.FormatCustomTabColor(dialog.TabColor);
+					workspaceSettings.Save(_logger);
+
+					SetTabNames(TabLabels.Custom);
+
+					int tabIdx = TabControl.FindTabIndex(workspace);
+					if (tabIdx != -1)
+					{
+						TabControl.SetTabName(tabIdx, GetTabName(workspace));
+						// Not dialog.TabColor: resetting the colour leaves that null, which would strip the tab of
+						// the workspace tint it would otherwise have rather than falling back to it.
+						TabControl.SetTint(tabIdx, GetTabTintColor(workspace));
+					}
+				}
+			}
+		}
+
+		/// <summary>
+		/// The tint for a tab: the panel's own color, overridden by the user's custom color while custom
+		/// tab labels are active.
+		/// </summary>
+		private Color? GetTabTintColor(IMainWindowTabPanel tabPanel)
+		{
+			if (_settings.TabLabels == TabLabels.Custom && tabPanel is WorkspaceControl workspace)
+			{
+				Color? customColor = UserWorkspaceSettings.ParseCustomTabColor(workspace.WorkspaceSettings?.CustomTabColor);
+				if (customColor.HasValue)
+				{
+					return customColor;
+				}
+			}
+			return tabPanel.TintColor;
 		}
 
 		private void TabMenu_RecentProjects_ClearList_Click(object sender, EventArgs e)
@@ -1780,7 +1859,7 @@ namespace UnrealGameSync
 			for (int idx = 0; idx < TabControl.GetTabCount(); idx++)
 			{
 				IMainWindowTabPanel tabPanel = (IMainWindowTabPanel)TabControl.GetTabData(idx)!;
-				TabControl.SetTint(idx, tabPanel.TintColor);
+				TabControl.SetTint(idx, GetTabTintColor(tabPanel));
 			}
 		}
 

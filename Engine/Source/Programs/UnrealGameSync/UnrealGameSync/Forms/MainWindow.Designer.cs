@@ -32,6 +32,7 @@ namespace UnrealGameSync
 			this.TabMenu_TabNames_WorkspaceName = new System.Windows.Forms.ToolStripMenuItem();
 			this.TabMenu_TabNames_WorkspaceRoot = new System.Windows.Forms.ToolStripMenuItem();
 			this.TabMenu_TabNames_ProjectFile = new System.Windows.Forms.ToolStripMenuItem();
+			this.TabMenu_TabNames_Custom = new System.Windows.Forms.ToolStripMenuItem();
 			this.tableLayoutPanel1 = new System.Windows.Forms.TableLayoutPanel();
 			this.TabControl = new UnrealGameSync.TabControl();
 			this.UpdateAlertPositionsTimer = new System.Windows.Forms.Timer(this.components);
@@ -116,7 +117,8 @@ namespace UnrealGameSync
             this.TabMenu_TabNames_Stream,
             this.TabMenu_TabNames_WorkspaceName,
             this.TabMenu_TabNames_WorkspaceRoot,
-            this.TabMenu_TabNames_ProjectFile});
+            this.TabMenu_TabNames_ProjectFile,
+            this.TabMenu_TabNames_Custom});
 			this.labelsToolStripMenuItem.Name = "labelsToolStripMenuItem";
 			this.labelsToolStripMenuItem.Size = new System.Drawing.Size(155, 22);
 			this.labelsToolStripMenuItem.Text = "Labels";
@@ -148,7 +150,14 @@ namespace UnrealGameSync
 			this.TabMenu_TabNames_ProjectFile.Size = new System.Drawing.Size(167, 22);
 			this.TabMenu_TabNames_ProjectFile.Text = "Project File";
 			this.TabMenu_TabNames_ProjectFile.Click += new System.EventHandler(this.TabMenu_TabNames_ProjectFile_Click);
-			// 
+			//
+			// TabMenu_TabNames_Custom
+			//
+			this.TabMenu_TabNames_Custom.Name = "TabMenu_TabNames_Custom";
+			this.TabMenu_TabNames_Custom.Size = new System.Drawing.Size(167, 22);
+			this.TabMenu_TabNames_Custom.Text = "Custom...";
+			this.TabMenu_TabNames_Custom.Click += new System.EventHandler(this.TabMenu_TabNames_Custom_Click);
+			//
 			// tableLayoutPanel1
 			// 
 			this.tableLayoutPanel1.ColumnCount = 1;
@@ -223,6 +232,7 @@ namespace UnrealGameSync
 		private System.Windows.Forms.ToolStripMenuItem TabMenu_TabNames_WorkspaceName;
 		private System.Windows.Forms.ToolStripMenuItem TabMenu_TabNames_WorkspaceRoot;
 		private System.Windows.Forms.ToolStripMenuItem TabMenu_TabNames_ProjectFile;
+		private System.Windows.Forms.ToolStripMenuItem TabMenu_TabNames_Custom;
 		private System.Windows.Forms.ToolStripMenuItem TabMenu_OpenProject;
 		private System.Windows.Forms.ToolStripMenuItem TabMenu_RecentProjects;
 		private System.Windows.Forms.ToolStripSeparator TabMenu_Recent_Separator;

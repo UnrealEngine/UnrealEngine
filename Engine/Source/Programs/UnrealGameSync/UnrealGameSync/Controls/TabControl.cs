@@ -591,11 +591,11 @@ namespace UnrealGameSync
 					TabData tab = _tabs[idx];
 					if (idx == _hoverTabIdx || idx == _highlightTabIdx)
 					{
-						DrawBackground(e.Graphics, tab, hoverBrush, hoverStripeBrush, tab._highlight);
+						DrawBackground(e.Graphics, tab, hoverBrush, hoverStripeBrush, tab._highlight, false);
 					}
 					else
 					{
-						DrawBackground(e.Graphics, tab, backBrush, backBrush, tab._highlight);
+						DrawBackground(e.Graphics, tab, backBrush, backBrush, tab._highlight, false);
 					}
 				}
 			}
@@ -637,7 +637,7 @@ namespace UnrealGameSync
 				using (SolidBrush backBrush = new SolidBrush(tabBackColor))
 				using (SolidBrush selectedBrush = new SolidBrush(_selectedColor))
 				{
-					DrawBackground(e.Graphics, selectedTab, backBrush, selectedBrush, selectedTab._highlight);
+					DrawBackground(e.Graphics, selectedTab, backBrush, selectedBrush, selectedTab._highlight, true);
 				}
 
 				DrawText(e.Graphics, selectedTab);
@@ -691,7 +691,7 @@ namespace UnrealGameSync
 			}
 		}
 
-		void DrawBackground(Graphics graphics, TabData tab, Brush backgroundBrush, Brush stripeBrush, Tuple<Color, float>? highlight)
+		void DrawBackground(Graphics graphics, TabData tab, Brush backgroundBrush, Brush stripeBrush, Tuple<Color, float>? highlight, bool isSelected)
 		{
 			float dpiScaleY = graphics.DpiY / 96.0f;
 
@@ -706,6 +706,18 @@ namespace UnrealGameSync
 				using (LinearGradientBrush brush = new LinearGradientBrush(new Rectangle(midX, 1, 1, ClientSize.Height), Color.FromArgb(64, tab._tintColor.Value), Color.FromArgb(32, tab._tintColor.Value), LinearGradientMode.Vertical))
 				{
 					graphics.FillRectangle(brush, tab._minX + 1, 1, tab._width - 1, ClientSize.Height - 3);
+				}
+
+				// The tint takes over the selection stripe so a tinted tab keeps its colour coding while selected,
+				// but only when it will read against the tab background. A tint on the same side of the brightness
+				// midpoint would leave the selected tab indistinguishable from the rest, so in that case the stripe
+				// keeps the themed selection colour already painted beneath. The tint still shows in the gradient.
+				if (isSelected && ApplicationTheme.IsColorLight(tab._tintColor.Value) != ApplicationTheme.IsColorLight(_hoverColor))
+				{
+					using (SolidBrush tintStripeBrush = new SolidBrush(tab._tintColor.Value))
+					{
+						graphics.FillRectangle(tintStripeBrush, tab._minX + 1, ClientSize.Height - (int)(5 * dpiScaleY), tab._width - 1, (int)(5 * dpiScaleY) - 2);
+					}
 				}
 			}
 

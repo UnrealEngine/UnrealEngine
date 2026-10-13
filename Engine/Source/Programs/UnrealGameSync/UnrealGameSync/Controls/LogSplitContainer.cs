@@ -16,10 +16,71 @@ namespace UnrealGameSync
 		bool _logVisible = true;
 		bool _splitterMoved = false;
 		bool _changingLogVisibility = false;
+		bool _restoringLogHeight = false;
 
 		const int CaptionPadding = 4;
 
 		int _logHeight = 200;
+
+		// Set when a caller has asked for a specific log height but the control isn't laid out yet. Applied on the
+		// next layout that gives us a usable size.
+		int? _pendingLogHeight;
+
+		// While the splitter is being repositioned by us rather than the user, _logHeight must not be recomputed
+		// from SplitterDistance - doing so would immediately overwrite the value we're trying to apply.
+		private bool TrackingLogHeight => _logVisible && !_changingLogVisibility && !_restoringLogHeight;
+
+		/// <summary>
+		/// Height of the log panel, in pixels. Assigning this while the log is hidden - or before the control has
+		/// been sized - defers the change until the log is next shown at a usable size.
+		/// </summary>
+		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+		public int LogHeight
+		{
+			get => _logHeight;
+			set
+			{
+				_pendingLogHeight = value;
+				ApplyPendingLogHeight();
+			}
+		}
+
+		/// <summary>
+		/// Applies a pending log height once the control is large enough for it to mean anything. Returns true if the
+		/// splitter was repositioned, in which case the caller must not recompute <see cref="_logHeight"/> from it.
+		/// </summary>
+		private bool ApplyPendingLogHeight()
+		{
+			if (_pendingLogHeight == null || !_logVisible)
+			{
+				return false;
+			}
+
+			int maxLogHeight = Height - SplitterWidth - Panel1MinSize;
+			if (maxLogHeight < Panel2MinSize)
+			{
+				// Not laid out yet, or too small to honour the request. Leave it pending and try again next layout.
+				return false;
+			}
+
+			int logHeight = Math.Clamp(_pendingLogHeight.Value, Panel2MinSize, maxLogHeight);
+
+			// Only treat the request as satisfied once it could be honoured in full. WorkspaceControl assigns
+			// LogHeight from its constructor, before the tab is docked, while this control still has its designer
+			// size - clamping against that and clearing the request there would permanently shrink a height the real
+			// window has room for. Leaving it pending lets a later layout at the true size restore it exactly.
+			if (logHeight == _pendingLogHeight.Value)
+			{
+				_pendingLogHeight = null;
+			}
+
+			_restoringLogHeight = true;
+			SplitterDistance = Height - logHeight - SplitterWidth;
+			_restoringLogHeight = false;
+
+			_logHeight = logHeight;
+			return true;
+		}
 
 		Color _textColor = SystemColors.ControlText;
 		Color _borderColor = SystemColors.ControlDark;
@@ -29,6 +90,12 @@ namespace UnrealGameSync
 		readonly InvertibleImage _logIcon = new InvertibleImage(Properties.Resources.Log, false);
 
 		public event Action<bool>? OnVisibilityChanged;
+
+		/// <summary>
+		/// Raised once the user finishes dragging the splitter, with the resulting log height. Deliberately not
+		/// raised for every intermediate position, so handlers can persist the value without throttling.
+		/// </summary>
+		public event Action<int>? OnLogHeightChanged;
 
 		[Browsable(true)]
 		[DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -44,6 +111,11 @@ namespace UnrealGameSync
 
 			Caption = "Log";
 			Orientation = System.Windows.Forms.Orientation.Horizontal;
+
+			// Keep the log at a fixed height when the window resizes, so the build list takes the extra space. The
+			// default (FixedPanel.None) scales both panels proportionally, which silently rescaled a restored log
+			// height moments after it was applied - and the rescaled value was then what got saved.
+			FixedPanel = FixedPanel.Panel2;
 
 			SplitterMoved += OnSplitterMoved;
 		}
@@ -74,18 +146,53 @@ namespace UnrealGameSync
 			base.OnKeyUp(e);
 			ResumeLayout();
 			Invalidate();
+
+			// SplitContainer also moves the splitter with the arrow keys. That updates _logHeight through
+			// SplitterMoved but used to persist nothing, since only the mouse path raised this - so a
+			// keyboard-adjusted log was forgotten on exit. Mirrors OnMouseUp, including dropping any pending
+			// restore now that the user has chosen a height themselves.
+			if (_logVisible && IsSplitterNudgeKey(e.KeyCode))
+			{
+				_pendingLogHeight = null;
+				OnLogHeightChanged?.Invoke(_logHeight);
+			}
+		}
+
+		/// <summary>
+		/// The keys SplitContainer uses to nudge the splitter. All four are accepted rather than just the pair
+		/// matching the current orientation, so this keeps working if the splitter is ever turned round.
+		/// </summary>
+		private static bool IsSplitterNudgeKey(Keys keyCode)
+		{
+			return keyCode == Keys.Up || keyCode == Keys.Down || keyCode == Keys.Left || keyCode == Keys.Right;
 		}
 
 		private void OnSplitterMoved(object? obj, EventArgs args)
 		{
 			_splitterMoved = true;
 
-			if (_logVisible && !_changingLogVisibility)
-			{
-				_logHeight = Height - (SplitterDistance + SplitterWidth);
-			}
+			UpdateLogHeightFromSplitter();
 
 			Invalidate();
+		}
+
+		/// <summary>
+		/// Records the log height implied by the current splitter position. Layout runs before the control has a
+		/// usable size, which would otherwise record a meaningless height - and zero doubles as "never set" once
+		/// persisted, so a bad value doesn't just resize the log, it silently discards the saved one.
+		/// </summary>
+		private void UpdateLogHeightFromSplitter()
+		{
+			if (!TrackingLogHeight)
+			{
+				return;
+			}
+
+			int logHeight = Height - (SplitterDistance + SplitterWidth);
+			if (logHeight >= Panel2MinSize)
+			{
+				_logHeight = logHeight;
+			}
 		}
 
 		public void SetLogVisibility(bool visible)
@@ -155,10 +262,12 @@ namespace UnrealGameSync
 		{
 			base.OnLayout(e);
 
-			if (_logVisible && !_changingLogVisibility)
+			if (ApplyPendingLogHeight())
 			{
-				_logHeight = Height - (SplitterDistance + SplitterWidth);
+				return;
 			}
+
+			UpdateLogHeightFromSplitter();
 		}
 
 		public bool IsLogVisible()
@@ -217,9 +326,20 @@ namespace UnrealGameSync
 
 			base.OnMouseUp(e);
 
-			if (e.Button.HasFlag(MouseButtons.Left) && !_splitterMoved)
+			if (e.Button.HasFlag(MouseButtons.Left))
 			{
-				SetLogVisibility(!IsLogVisible());
+				if (!_splitterMoved)
+				{
+					SetLogVisibility(!IsLogVisible());
+				}
+				else if (_logVisible)
+				{
+					// The user has now chosen a height, so abandon any restore still waiting to be applied -
+					// otherwise a request that never fit would keep reasserting itself over the drag.
+					_pendingLogHeight = null;
+
+					OnLogHeightChanged?.Invoke(_logHeight);
+				}
 			}
 		}
 

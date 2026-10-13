@@ -19,6 +19,12 @@ namespace UnrealGameSync
 			{
 				components.Dispose();
 			}
+			if (disposing)
+			{
+				_cellToolTip.Dispose();
+				// Normally already gone - EndEditDescription disposes it - but the dialog can close mid-edit.
+				_descriptionEditor?.Dispose();
+			}
 			base.Dispose(disposing);
 		}
 
@@ -35,11 +41,14 @@ namespace UnrealGameSync
 			System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(ArgumentsWindow));
 			this.OkButton = new System.Windows.Forms.Button();
 			this.CancelBtn = new System.Windows.Forms.Button();
-			this.ArgumentsList = new System.Windows.Forms.ListView();
+			this.ArgumentsList = new ScrollNotifyListView();
 			this.columnHeader1 = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
+			this.columnHeader2 = ((System.Windows.Forms.ColumnHeader)(new System.Windows.Forms.ColumnHeader()));
 			this.MoveUpButton = new System.Windows.Forms.Button();
 			this.MoveDownButton = new System.Windows.Forms.Button();
 			this.ResetToDefaultsButton = new System.Windows.Forms.Button();
+			this.ImportButton = new System.Windows.Forms.Button();
+			this.ExportButton = new System.Windows.Forms.Button();
 			this.PromptBeforeLaunchCheckBox = new System.Windows.Forms.CheckBox();
 			this.SuspendLayout();
 			// 
@@ -72,10 +81,11 @@ namespace UnrealGameSync
             | System.Windows.Forms.AnchorStyles.Right)));
 			this.ArgumentsList.CheckBoxes = true;
 			this.ArgumentsList.Columns.AddRange(new System.Windows.Forms.ColumnHeader[] {
-            this.columnHeader1});
+            this.columnHeader1,
+            this.columnHeader2});
 			this.ArgumentsList.FullRowSelect = true;
 			this.ArgumentsList.GridLines = true;
-			this.ArgumentsList.HeaderStyle = System.Windows.Forms.ColumnHeaderStyle.None;
+			this.ArgumentsList.HeaderStyle = System.Windows.Forms.ColumnHeaderStyle.Nonclickable;
 			listViewItem1.Checked = true;
 			listViewItem1.StateImageIndex = 1;
 			listViewItem2.Checked = true;
@@ -95,6 +105,9 @@ namespace UnrealGameSync
 			this.ArgumentsList.AfterLabelEdit += new System.Windows.Forms.LabelEditEventHandler(this.ArgumentsList_AfterLabelEdit);
 			this.ArgumentsList.BeforeLabelEdit += new System.Windows.Forms.LabelEditEventHandler(this.ArgumentsList_BeforeLabelEdit);
 			this.ArgumentsList.DrawItem += new System.Windows.Forms.DrawListViewItemEventHandler(this.ArgumentsList_DrawItem);
+			this.ArgumentsList.DrawSubItem += new System.Windows.Forms.DrawListViewSubItemEventHandler(this.ArgumentsList_DrawSubItem);
+			this.ArgumentsList.DrawColumnHeader += new System.Windows.Forms.DrawListViewColumnHeaderEventHandler(this.ArgumentsList_DrawColumnHeader);
+			this.ArgumentsList.ColumnWidthChanged += new System.Windows.Forms.ColumnWidthChangedEventHandler(this.ArgumentsList_ColumnWidthChanged);
 			this.ArgumentsList.SelectedIndexChanged += new System.EventHandler(this.ArgumentsList_SelectedIndexChanged);
 			this.ArgumentsList.KeyPress += new System.Windows.Forms.KeyPressEventHandler(this.ArgumentsList_KeyPress);
 			this.ArgumentsList.KeyUp += new System.Windows.Forms.KeyEventHandler(this.ArgumentsList_KeyUp);
@@ -103,8 +116,13 @@ namespace UnrealGameSync
 			// 
 			// columnHeader1
 			// 
-			this.columnHeader1.Text = "Arguments";
-			this.columnHeader1.Width = 536;
+			this.columnHeader1.Text = "Argument";
+			this.columnHeader1.Width = 374;
+			// 
+			// columnHeader2
+			// 
+			this.columnHeader2.Text = "Functionality";
+			this.columnHeader2.Width = 249;
 			// 
 			// MoveUpButton
 			// 
@@ -139,13 +157,35 @@ namespace UnrealGameSync
 			this.ResetToDefaultsButton.UseVisualStyleBackColor = true;
 			this.ResetToDefaultsButton.Click += new System.EventHandler(this.ResetToDefaultsButton_Click);
 			// 
+			// ImportButton
+			// 
+			this.ImportButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+			this.ImportButton.Location = new System.Drawing.Point(671, 108);
+			this.ImportButton.Name = "ImportButton";
+			this.ImportButton.Size = new System.Drawing.Size(108, 26);
+			this.ImportButton.TabIndex = 9;
+			this.ImportButton.Text = "Import...";
+			this.ImportButton.UseVisualStyleBackColor = true;
+			this.ImportButton.Click += new System.EventHandler(this.ImportButton_Click);
+			// 
+			// ExportButton
+			// 
+			this.ExportButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+			this.ExportButton.Location = new System.Drawing.Point(671, 140);
+			this.ExportButton.Name = "ExportButton";
+			this.ExportButton.Size = new System.Drawing.Size(108, 26);
+			this.ExportButton.TabIndex = 10;
+			this.ExportButton.Text = "Export...";
+			this.ExportButton.UseVisualStyleBackColor = true;
+			this.ExportButton.Click += new System.EventHandler(this.ExportButton_Click);
+			// 
 			// PromptBeforeLaunchCheckBox
 			// 
 			this.PromptBeforeLaunchCheckBox.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.PromptBeforeLaunchCheckBox.Location = new System.Drawing.Point(12, 381);
 			this.PromptBeforeLaunchCheckBox.Name = "PromptBeforeLaunchCheckBox";
 			this.PromptBeforeLaunchCheckBox.Size = new System.Drawing.Size(647, 26);
-			this.PromptBeforeLaunchCheckBox.TabIndex = 9;
+			this.PromptBeforeLaunchCheckBox.TabIndex = 11;
 			this.PromptBeforeLaunchCheckBox.Text = "Always show this dialog before launching the editor";
 			this.PromptBeforeLaunchCheckBox.UseVisualStyleBackColor = true;
 			// 
@@ -157,6 +197,8 @@ namespace UnrealGameSync
 			this.CancelButton = this.CancelBtn;
 			this.ClientSize = new System.Drawing.Size(791, 419);
 			this.Controls.Add(this.PromptBeforeLaunchCheckBox);
+			this.Controls.Add(this.ExportButton);
+			this.Controls.Add(this.ImportButton);
 			this.Controls.Add(this.ResetToDefaultsButton);
 			this.Controls.Add(this.MoveDownButton);
 			this.Controls.Add(this.MoveUpButton);
@@ -177,11 +219,14 @@ namespace UnrealGameSync
 
 		private System.Windows.Forms.Button OkButton;
 		private System.Windows.Forms.Button CancelBtn;
-		private System.Windows.Forms.ListView ArgumentsList;
+		private ScrollNotifyListView ArgumentsList;
 		private System.Windows.Forms.ColumnHeader columnHeader1;
+		private System.Windows.Forms.ColumnHeader columnHeader2;
 		private System.Windows.Forms.Button MoveUpButton;
 		private System.Windows.Forms.Button MoveDownButton;
 		private System.Windows.Forms.Button ResetToDefaultsButton;
+		private System.Windows.Forms.Button ImportButton;
+		private System.Windows.Forms.Button ExportButton;
 		private System.Windows.Forms.CheckBox PromptBeforeLaunchCheckBox;
 	}
 }

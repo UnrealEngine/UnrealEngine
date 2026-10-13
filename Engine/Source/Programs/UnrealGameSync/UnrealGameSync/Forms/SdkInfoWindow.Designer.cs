@@ -17,6 +17,14 @@ namespace UnrealGameSync
 			{
 				components.Dispose();
 			}
+			if (disposing)
+			{
+				// Nulled as well as disposed: the window can be built and discarded without ever being shown, and
+				// DrawDescriptionWithBoldSegments falls back to the list's own font when this is null rather than
+				// painting with a disposed one.
+				_boldDescriptionFont?.Dispose();
+				_boldDescriptionFont = null;
+			}
 			base.Dispose(disposing);
 		}
 
