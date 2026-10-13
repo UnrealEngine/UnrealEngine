@@ -7006,7 +7006,8 @@ void FEditorViewportClient::DrawActorScreenSpaceBoundingBox( FCanvas* InCanvas, 
 void FEditorViewportClient::SetGameView(bool bGameViewEnable)
 {
 	// backup this state as we want to preserve it
-	bool bCompositeEditorPrimitives = EngineShowFlags.CompositeEditorPrimitives;
+	const bool bAuthoringOverlay = EngineShowFlags.AuthoringOverlay;
+	const bool bEditorPrimitives = EngineShowFlags.EditorPrimitives;
 
 	// defaults
 	FEngineShowFlags GameFlags(ESFIM_Game);
@@ -7038,8 +7039,10 @@ void FEditorViewportClient::SetGameView(bool bGameViewEnable)
 	}
 
 	// maintain this state
-	EngineShowFlags.SetCompositeEditorPrimitives(bCompositeEditorPrimitives);
-	LastEngineShowFlags.SetCompositeEditorPrimitives(bCompositeEditorPrimitives);
+	EngineShowFlags.SetAuthoringOverlay(bAuthoringOverlay);
+	LastEngineShowFlags.SetAuthoringOverlay(bAuthoringOverlay);
+	EngineShowFlags.SetEditorPrimitives(bEditorPrimitives);
+	LastEngineShowFlags.SetEditorPrimitives(bEditorPrimitives);
 
 	//reset game engine show flags that may have been turned on by making a selection in game view
 	if(bGameViewEnable)
@@ -7062,7 +7065,8 @@ void FEditorViewportClient::SetGameView(bool bGameViewEnable)
 void FEditorViewportClient::SetVREditView(bool bVREditViewEnable)
 {
 	// backup this state as we want to preserve it
-	bool bCompositeEditorPrimitives = EngineShowFlags.CompositeEditorPrimitives;
+	const bool bAuthoringOverlay = EngineShowFlags.AuthoringOverlay;
+	const bool bEditorPrimitives = EngineShowFlags.EditorPrimitives;
 
 	// defaults
 	FEngineShowFlags VREditFlags(ESFIM_VREditing);
@@ -7093,8 +7097,10 @@ void FEditorViewportClient::SetVREditView(bool bVREditViewEnable)
 		LastEngineShowFlags = VREditFlags;
 	}
 	// maintain this state
-	EngineShowFlags.SetCompositeEditorPrimitives(bCompositeEditorPrimitives);
-	LastEngineShowFlags.SetCompositeEditorPrimitives(bCompositeEditorPrimitives);
+	EngineShowFlags.SetAuthoringOverlay(bAuthoringOverlay);
+	LastEngineShowFlags.SetAuthoringOverlay(bAuthoringOverlay);
+	EngineShowFlags.SetEditorPrimitives(bEditorPrimitives);
+	LastEngineShowFlags.SetEditorPrimitives(bEditorPrimitives);
 
 	//reset game engine show flags that may have been turned on by making a selection in game view
 	if (bVREditViewEnable)

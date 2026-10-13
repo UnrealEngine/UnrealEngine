@@ -222,11 +222,14 @@ public:
 	 * @param bHitTesting	Whether or not we are hit testing
 	 * @param Gamma			Optional gamma override
 	 * @param DepthTexture	DepthTexture for manual depth testing with editor compositing in the pixel shader
+	 * @param bWriteAlphaCoverage	Accumulate premultiplied coverage in alpha, for render targets that interpret alpha as coverage:
+	 *							opaque and masked elements write an alpha of 1, translucent elements blend alpha as a premultiplied "over".
+	 *							Modulate and elements with custom batched element parameters are not affected.
 	 */
-	ENGINE_API bool Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& View, bool bHitTesting, float Gamma = 1.0f, EBlendModeFilter::Type Filter = EBlendModeFilter::All, uint32 NumInstances = 1) const;
+	ENGINE_API bool Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& View, bool bHitTesting, float Gamma = 1.0f, EBlendModeFilter::Type Filter = EBlendModeFilter::All, uint32 NumInstances = 1, bool bWriteAlphaCoverage = false) const;
 
 	/** Draws the batch; HDROutput is the encoding for a display-encoded HDR target and overrides Gamma on HDR formats for the built-in element shaders. */
-	ENGINE_API bool Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& View, bool bHitTesting, float Gamma, EBlendModeFilter::Type Filter, uint32 NumInstances, const FBatchedElementsHDROutput& HDROutput) const;
+	ENGINE_API bool Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& View, bool bHitTesting, float Gamma, EBlendModeFilter::Type Filter, uint32 NumInstances, const FBatchedElementsHDROutput& HDROutput, bool bWriteAlphaCoverage = false) const;
 	
 	UE_DEPRECATED(5.9, "Use the Draw overload without FeatureLevel - View now carries both ShaderPlatform and FeatureLevel.")
 	ENGINE_API bool Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, ERHIFeatureLevel::Type FeatureLevel, const FSceneView& View, bool bHitTesting, float Gamma = 1.0f, EBlendModeFilter::Type Filter = EBlendModeFilter::All, uint32 NumInstances = 1) const;
@@ -243,6 +246,9 @@ public:
 	{
 		return( LineVertices.Num() || Points.Num() || Sprites.Num() || MeshElements.Num() || ThickLines.Num() || WireTris.Num() > 0 );
 	}
+
+	/** Whether Draw with EBlendModeFilter::Translucent has anything to draw. Lines, points and wire triangles only draw as opaque. */
+	ENGINE_API bool HasTranslucentPrimsToDraw() const;
 
 	/** Adds a triangle to the batch. Extensive version where all parameters can be passed in. */
 	ENGINE_API void AddTriangleExtensive(int32 V0,int32 V1,int32 V2,FBatchedElementParameters* BatchedElementParameters,const FTexture* Texture,ESimpleElementBlendMode BlendMode, const FDepthFieldGlowInfo& GlowInfo = FDepthFieldGlowInfo());
@@ -394,6 +400,7 @@ private:
 		const FBatchedElementsHDROutput& HDROutput,
 		const FDepthFieldGlowInfo* GlowInfo,
 		const FSceneView& View,
+		bool bWriteAlphaCoverage,
 		float OpacityMaskRefVal = .5f
 		) const;
 };

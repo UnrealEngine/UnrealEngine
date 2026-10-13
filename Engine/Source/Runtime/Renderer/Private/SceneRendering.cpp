@@ -5061,26 +5061,52 @@ bool FSceneRenderer::ShouldCompositeEditorPrimitives(const FViewInfo& View)
 		return false;
 	}
 
-	if (ShowFlags.Wireframe || ShowFlags.MeshEdges)
+	// In editor builds, wireframe is drawn to the EditorPrimitives buffer because it uses MSAA, and so it requires the composition step.
+	// Other builds draw wireframe directly into scene color, so nothing would produce the EditorPrimitives buffer.
+	if ((WITH_EDITOR && ShowFlags.Wireframe) || ShowFlags.MeshEdges)
 	{
-		// Wireframe is drawn to EditorPrimitives buffer because it uses MSAA, and so it requires the composition step
 		return true;
 	}
-	else if (ShowFlags.CompositeEditorPrimitives)
+
+#if UE_ENABLE_DEBUG_DRAWING
+	if (ShowFlags.AuthoringOverlay && ShowFlags.EditorPrimitives)
 	{
-	    // Any elements that needed compositing were drawn then compositing should be done
-	    if (View.ViewMeshElements.Num() 
-		    || View.TopViewMeshElements.Num() 
-		    || View.BatchedViewElements.HasPrimsToDraw() 
-		    || View.TopBatchedViewElements.HasPrimsToDraw() 
-		    || View.NumVisibleDynamicEditorPrimitives > 0
-			|| IsMobileColorsRGB())
-	    {
-		    return true;
-	    }
+		return View.ViewMeshElements.Num() > 0
+			|| View.TopViewMeshElements.Num() > 0
+			|| View.BatchedViewElements.HasPrimsToDraw()
+			|| View.TopBatchedViewElements.HasPrimsToDraw()
+			|| View.NumVisibleDynamicEditorPrimitives > 0
+			|| (GIsEditor && IsMobileColorsRGB());
 	}
+#endif
 
 	return false;
+}
+
+bool FSceneRenderer::ShouldDrawViewElementsIntoSceneColor(const FViewInfo& View)
+{
+#if UE_ENABLE_DEBUG_DRAWING
+	return false;
+#else
+	const bool bHasViewElements = View.ViewMeshElements.Num() > 0
+		|| View.TopViewMeshElements.Num() > 0
+		|| View.BatchedViewElements.HasPrimsToDraw()
+		|| View.TopBatchedViewElements.HasPrimsToDraw();
+
+	if (!bHasViewElements || !View.Family->EngineShowFlags.EditorPrimitives)
+	{
+		return false;
+	}
+
+	static std::atomic<bool> bHasWarned = false;
+	if (!bHasWarned.exchange(true))
+	{
+		UE_LOGF(LogRenderer, Warning, "View elements (ViewMeshElements, BatchedViewElements and their foreground variants) are drawn directly into scene color "
+			"because this build has no authoring overlay (UE_ENABLE_DEBUG_DRAWING=0). This path is deprecated and will be removed.");
+	}
+
+	return true;
+#endif
 }
 
 void FSceneRenderer::UpdatePrimitiveIndirectLightingCacheBuffers(FRHICommandListBase& RHICmdList)

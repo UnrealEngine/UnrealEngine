@@ -6,7 +6,6 @@
 
 class FRDGBuilder;
 class FViewInfo;
-struct FCompositePrimitiveInputs;
 struct FScreenPassRenderTarget;
 
 void InitMeshEdgesViewExtension();

@@ -530,6 +530,109 @@ float3x3 OutputGamutMappingMatrix( uint OutputGamut )
 	return GamutMappingMatrix; 
 }
 
+//
+// Output device encoding, without the tone curve, color grading and gamut mapping of the tonemapper. Used to blend linear
+// content into color that has already been encoded for the output device.
+// Note: Mirrors the device encoding in PostProcessCombineLUTs.usf and PostProcessDeviceEncodingOnly.usf; changes there
+// must be reflected here.
+//
+
+// Inverse EOTF used by the tonemapper for TONEMAPPER_OUTPUT_sRGB, see GetTonemappingSDRInvEOTF.
+#define TONEMAPPING_SDR_INVEOTF_SRGB 0
+#define TONEMAPPING_SDR_INVEOTF_BT1886 1
+
+static const float Bt1886Gamma = 2.4;
+
+// Display gamma adjustment applied by the tonemapper on SDR output devices. Only the Filmic tone curve applies it, HDR output
+// folds it into the HDR remap where it is not undone.
+float GetOutputDeviceDisplayGammaAdjustment(bool bInDisplayGammaAdjusted)
+{
+	return bInDisplayGammaAdjusted ? InverseGamma.y : 1.0f;
+}
+
+// Decodes output device color to linear, in the output device's primaries and units: nits for PQ, 1.0 = 80 nits for scRGB.
+// Only the non-linear encodings clamp: linear outputs (e.g. scRGB) may hold negative components for colors outside the Rec.709 gamut.
+float3 DecodeOutputDeviceColor(float3 Color, uint InOutputDevice, uint InSDRInvEOTF, bool bInDisplayGammaAdjusted)
+{
+	const float DisplayGammaAdjustment = GetOutputDeviceDisplayGammaAdjustment(bInDisplayGammaAdjusted);
+
+	switch (InOutputDevice)
+	{
+	case TONEMAPPER_OUTPUT_sRGB:
+		Color = max(Color, 0.0f);
+		return pow(InSDRInvEOTF == TONEMAPPING_SDR_INVEOTF_BT1886 ? pow(Color, Bt1886Gamma) : sRGBToLinear(Color), rcp(DisplayGammaAdjustment));
+	case TONEMAPPER_OUTPUT_Rec709:
+		return pow(Rec709ToLinear(max(Color, 0.0f)), rcp(DisplayGammaAdjustment));
+	case TONEMAPPER_OUTPUT_ExplicitGammaMapping:
+		return pow(max(Color, 0.0f), rcp(DisplayGammaAdjustment * InverseGamma.z));
+	case TONEMAPPER_OUTPUT_ACES1000nitST2084:
+	case TONEMAPPER_OUTPUT_ACES2000nitST2084:
+		return ST2084ToLinear(max(Color, 0.0f));
+	default:
+		// scRGB and linear outputs.
+		return Color;
+	}
+}
+
+// Inverse of DecodeOutputDeviceColor.
+float3 EncodeOutputDeviceColor(float3 Color, uint InOutputDevice, uint InSDRInvEOTF, bool bInDisplayGammaAdjusted)
+{
+	const float DisplayGammaAdjustment = GetOutputDeviceDisplayGammaAdjustment(bInDisplayGammaAdjusted);
+
+	switch (InOutputDevice)
+	{
+	case TONEMAPPER_OUTPUT_sRGB:
+		Color = pow(max(Color, 0.0f), DisplayGammaAdjustment);
+		return InSDRInvEOTF == TONEMAPPING_SDR_INVEOTF_BT1886 ? pow(Color, rcp(Bt1886Gamma)) : LinearToSrgb(Color);
+	case TONEMAPPER_OUTPUT_Rec709:
+		return LinearTo709Branchless(pow(max(Color, 0.0f), DisplayGammaAdjustment));
+	case TONEMAPPER_OUTPUT_ExplicitGammaMapping:
+		return pow(max(Color, 0.0f), DisplayGammaAdjustment * InverseGamma.z);
+	case TONEMAPPER_OUTPUT_ACES1000nitST2084:
+	case TONEMAPPER_OUTPUT_ACES2000nitST2084:
+		return LinearToST2084(max(Color, 0.0f));
+	default:
+		// scRGB and linear outputs.
+		return Color;
+	}
+}
+
+// Converts linear Rec.709 color, where 1.0 is WhiteNits on HDR output devices, to the linear space of DecodeOutputDeviceColor.
+float3 LinearRec709ToOutputDeviceLinear(float3 Color, uint InOutputDevice, uint InOutputGamut, float WhiteNits)
+{
+	if (InOutputDevice == TONEMAPPER_OUTPUT_NoToneCurve)
+	{
+		// Scene color is output in the working color space (see CombineLUTs / DeviceEncodingOnly).
+#if WORKING_COLOR_SPACE_IS_SRGB
+		return Color;
+#else
+		return mul(SRGB_TO_WORKING_COLOR_SPACE_MAT, Color);
+#endif
+	}
+
+	// The tonemapper outputs all other devices in the output gamut's primaries (AP1_2_Output in CombineLUTs), including PQ and scRGB.
+	float3 OutputGamutColor = Color;
+	if (InOutputGamut != TONEMAPPER_GAMUT_sRGB_D65)
+	{
+		const float3x3 sRGB_2_AP1 = mul(XYZ_2_AP1_MAT, mul(D65_2_D60_CAT, sRGB_2_XYZ_MAT));
+		OutputGamutColor = mul(OutputGamutMappingMatrix(InOutputGamut), mul(sRGB_2_AP1, Color));
+	}
+
+	switch (InOutputDevice)
+	{
+	case TONEMAPPER_OUTPUT_ACES1000nitST2084:
+	case TONEMAPPER_OUTPUT_ACES2000nitST2084:
+		// PQ is in nits.
+		return OutputGamutColor * WhiteNits;
+	case TONEMAPPER_OUTPUT_ACES1000nitScRGB:
+	case TONEMAPPER_OUTPUT_ACES2000nitScRGB:
+		// scRGB has 1.0 = 80 nits.
+		return OutputGamutColor * (WhiteNits / UE_SCRGB_WHITE_NITS);
+	default:
+		return OutputGamutColor;
+	}
+}
+
 float3x3 OutputInverseGamutMappingMatrix( uint OutputGamut )
 {
 	// Gamut mapping matrices used later

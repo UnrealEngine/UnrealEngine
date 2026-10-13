@@ -1424,7 +1424,7 @@ public:
 		return 0;
 	}
 
-	ENGINE_API void DrawBatchedElements(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& InView, EBlendModeFilter::Type Filter, ESceneDepthPriorityGroup DPG, uint32 NumInstances = 1) const;
+	ENGINE_API void DrawBatchedElements(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& InView, EBlendModeFilter::Type Filter, ESceneDepthPriorityGroup DPG, uint32 NumInstances = 1, bool bWriteAlphaCoverage = false) const;
 
 	class FAllocationInfo
 	{
@@ -1461,6 +1461,11 @@ public:
 		}
 
 		return TopBatchedElements.HasPrimsToDraw();
+	}
+
+	bool HasTranslucentPrimitives(ESceneDepthPriorityGroup DPG) const
+	{
+		return (DPG == SDPG_World ? BatchedElements : TopBatchedElements).HasTranslucentPrimsToDraw();
 	}
 
 	/** The batched simple elements. */

@@ -2312,6 +2312,11 @@ public:
 	*/
 	static bool ShouldCompositeEditorPrimitives(const FViewInfo& View);
 
+	/**
+	 * Deprecated fallback, to be removed.
+	 */
+	static bool ShouldDrawViewElementsIntoSceneColor(const FViewInfo& View);
+
 	/** Quantize the ViewRect.Min according to various renderer's downscale requirements. */
 	static FIntPoint QuantizeViewRectMin(const FIntPoint& ViewRectMin);
 

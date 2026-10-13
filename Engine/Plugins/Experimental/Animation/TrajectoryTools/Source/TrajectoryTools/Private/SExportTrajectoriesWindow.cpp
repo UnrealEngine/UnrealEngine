@@ -293,8 +293,6 @@ FPreviewTrajectoryViewportClient::FPreviewTrajectoryViewportClient(FPreviewScene
 	// This seems to be needed to get the correct world time in the preview.
 	// SetIsSimulateInEditorViewport(true);
 	
-	// Always composite editor objects after post-processing in the editor
-	EngineShowFlags.SetCompositeEditorPrimitives(true);
 	EngineShowFlags.DisableAdvancedFeatures();
 	
 	// Setup defaults for the common draw helper.

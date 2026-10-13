@@ -43,7 +43,6 @@ FSingleTileEditorViewportClient::FSingleTileEditorViewportClient(UPaperTileSet* 
 	((FAssetEditorModeManager*)ModeTools.Get())->SetPreviewScene(PreviewScene);
 
 	EngineShowFlags.DisableAdvancedFeatures();
-	EngineShowFlags.SetCompositeEditorPrimitives(true);
 
 	// Create a render component for the tile preview
 	PreviewTileSpriteComponent = NewObject<UPaperSpriteComponent>();

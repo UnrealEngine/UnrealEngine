@@ -19,18 +19,24 @@ struct FDebugPrimitivesDrawingContext
 	const FViewInfo* DebugView = nullptr;
 	FRDGTextureRef DebugPrimitiveColor = nullptr;
 	FRDGTextureRef DebugPrimitiveDepth = nullptr;
+
+	// Scene depth at post-TSR SceneColor resolution, depth tested and written by SDPG_World primitives.
 	FRDGTextureRef UpscaledSceneDepth = nullptr;
+
+	// SDPG_World primitives are drawn here instead of into the overlay when lens distortion is applied, so they can be distorted when resolved.
+	FRDGTextureRef WorldPrimitiveColor = nullptr;
+
+	FLensDistortionLUT LensDistortionLUT;
+
 	FScreenPassTexture SceneColor {};
 	FScreenPassTexture SceneDepth {};
-	FScreenPassRenderTarget OutputRT {};
-	FScreenPassRenderTarget OutputDepthRT {};
 };
 
 static FDebugPrimitivesDrawingContext InitializeDebugPrimitiveTextures(
 	FRDGBuilder& GraphBuilder, 
 	const FViewInfo& View,
-	const FCompositePrimitiveInputs& Inputs,
-	const FScreenPassRenderTarget& Output)
+	const FDebugPrimitiveInputs& Inputs,
+	const FScreenPassTexture& Output)
 {
 	// Setup view
 	const FIntRect ViewRect = Output.ViewRect;
@@ -57,37 +63,32 @@ static FDebugPrimitivesDrawingContext InitializeDebugPrimitiveTextures(
 	AddClearRenderTargetPass(GraphBuilder, DebugPrimitiveColor);
 	AddClearDepthStencilPass(GraphBuilder, DebugPrimitiveDepth);
 
-	FRDGTextureDesc UpscaledSceneDepthDesc(FRDGTextureDesc::Create2D(SceneColorExtent, PF_DepthStencil, FClearValueBinding::DepthFar, TexCreate_ShaderResource | TexCreate_DepthStencilTargetable, 1, Inputs.SceneColor.Texture->Desc.NumSamples));
+	// Matches the single sampled authoring overlay, which SDPG_World primitives are drawn into.
+	FRDGTextureDesc UpscaledSceneDepthDesc(FRDGTextureDesc::Create2D(SceneColorExtent, PF_DepthStencil, FClearValueBinding::DepthFar, TexCreate_ShaderResource | TexCreate_DepthStencilTargetable));
 	
+	UpscaledSceneDepthDesc.AliasableFormats.Add(PF_X24_G8);
 	FRDGTextureRef UpscaledSceneDepth = GraphBuilder.CreateTexture(UpscaledSceneDepthDesc, TEXT("Debug.UpscaledWorldDepth"));
 
-	// Debug primitives with SDPG_World are depth tested against the scene depth, and immediately composed on SceneColor.
+	FRDGTextureRef WorldPrimitiveColor = nullptr;
+	if (Inputs.LensDistortionLUT.IsEnabled() && View.DebugSimpleElementCollector.HasPrimitives(SDPG_World))
+	{
+		const FRDGTextureDesc WorldColorDesc(FRDGTextureDesc::Create2D(SceneColorExtent, PF_B8G8R8A8, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable));
+		WorldPrimitiveColor = GraphBuilder.CreateTexture(WorldColorDesc, TEXT("Debug.WorldPrimitivesColor"));
+	}
+
+	// Debug primitives with SDPG_World are depth tested against the scene depth, and drawn into the authoring overlay (or WorldPrimitiveColor with lens distortion).
 	// SceneDepth is upscaled, to match the size of post-TSR SceneColor.
 	// Other debug primitives are only depth tested amongst themselves, and drawn to PrimitivesColor/PrimitivesDepth.
-	// Finally, PrimitivesColor is drawn to SceneColor, with occluded lines (tested against SceneDepth) drawn in a dithered style.
+	// Finally, PrimitivesColor is resolved into the authoring overlay, unaffected by SceneDepth occlusion (neither dithered nor darkened).
 	{
-		FScreenPassTexture UpsampledDepth = Inputs.SceneDepth;
-		FVector2f SceneDepthJitter = FVector2f(View.TemporalJitterPixels);
-
-		if (IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod))
-		{
-			TemporalUpscaleDepthPass(GraphBuilder,
-									 *DebugView,
-									 Inputs.SceneColor,
-									 UpsampledDepth,
-									 SceneDepthJitter);
-		}
-
-		//Simple element pixel shaders do not output background color for composite, 
-		//so this allows the background to be drawn to the RT at the same time as depth without adding extra draw calls
 		PopulateDepthPass(GraphBuilder,
 						  *DebugView,
 						  Inputs.SceneColor,
-						  UpsampledDepth,
+						  Inputs.StableSceneDepth,
 						  nullptr,
 						  UpscaledSceneDepth,
 						  Inputs.SceneColor.ViewRect,
-						  SceneDepthJitter,
+						  Inputs.StableSceneDepthJitter,
 						  UpscaledSceneDepth->Desc.NumSamples,
 						  false,
 						  Inputs.bUseMetalMSAAHDRDecode);
@@ -98,30 +99,34 @@ static FDebugPrimitivesDrawingContext InitializeDebugPrimitiveTextures(
 	Result.DebugPrimitiveColor = DebugPrimitiveColor;
 	Result.DebugPrimitiveDepth = DebugPrimitiveDepth;
 	Result.UpscaledSceneDepth = UpscaledSceneDepth;
+	Result.WorldPrimitiveColor = WorldPrimitiveColor;
+	Result.LensDistortionLUT = Inputs.LensDistortionLUT;
 	Result.SceneColor = Inputs.SceneColor;
 	Result.SceneDepth = Inputs.SceneDepth;
-	Result.OutputRT = Output;
-	Result.OutputDepthRT = Inputs.OverrideDepthOutput;
 
 	return Result;
 }
 
 static bool DrawDebugPDE(
 	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
 	FDebugPrimitivesDrawingContext& Context,
-	const FScreenPassTextureViewport& OutputViewport)
+	const FScreenPassTextureViewport& OutputViewport,
+	FAuthoringOverlay& Overlay)
 {
 	if (!Context.DebugView->DebugSimpleElementCollector.HasAnyPrimitives())
 	{
 		return false;
 	}
 
-	// Draw SDPG_World elements, depth tested with SceneColor
+	// Draw SDPG_World elements into the overlay, depth tested with SceneDepth.
 	if (Context.DebugView->DebugSimpleElementCollector.HasPrimitives(SDPG_World))
 	{
 		FDebugPrimitivesPassParameters* PassParameters = GraphBuilder.AllocParameters<FDebugPrimitivesPassParameters>();
 		PassParameters->View = Context.DebugView->GetShaderParameters();
-		PassParameters->RenderTargets[0] = FRenderTargetBinding(Context.SceneColor.Texture, ERenderTargetLoadAction::ELoad);
+		PassParameters->RenderTargets[0] = Context.WorldPrimitiveColor
+			? FRenderTargetBinding(Context.WorldPrimitiveColor, ERenderTargetLoadAction::EClear)
+			: FRenderTargetBinding(Overlay.Color.Texture, ERenderTargetLoadAction::ELoad);
 		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(Context.UpscaledSceneDepth, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite);
 
 		GraphBuilder.AddPass(
@@ -132,13 +137,32 @@ static bool DrawDebugPDE(
 		{
 			RHICmdList.SetViewport(ViewportRect.Min.X, ViewportRect.Min.Y, 0.0f, ViewportRect.Max.X, ViewportRect.Max.Y, 1.0f);
 
+			// The blend state is overridden per element by FBatchedElements, based on the element's blend mode.
 			FMeshPassProcessorRenderState DrawRenderState;
 			DrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthWrite_StencilWrite);
-			DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI());
+			DrawRenderState.SetBlendState(TStaticBlendState<>::GetRHI());
 
-			DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI());		
-			DebugView->DebugSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, *DebugView, EBlendModeFilter::OpaqueAndMasked, SDPG_World);	
+			DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI());
+
+			const uint32 NumInstances = 1;
+			const bool bWriteAlphaCoverage = true;
+			DebugView->DebugSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, *DebugView, EBlendModeFilter::OpaqueAndMasked, SDPG_World, NumInstances, bWriteAlphaCoverage);
 		});
+
+		// Resolving the premultiplied color "over" the overlay matches drawing directly into it, but also applies lens distortion.
+		if (Context.WorldPrimitiveColor)
+		{
+			FComposePrimitivesToOverlayInputs ResolveInputs;
+			ResolveInputs.PrimitivesColor = Context.WorldPrimitiveColor;
+			ResolveInputs.PrimitivesDepth = Context.UpscaledSceneDepth;
+			ResolveInputs.PrimitivesViewRect = Context.SceneColor.ViewRect;
+			ResolveInputs.SceneDepth = Context.SceneDepth;
+			ResolveInputs.bTestAgainstSceneDepth = false;
+			ResolveInputs.LensDistortionLUT = Context.LensDistortionLUT;
+			ResolveInputs.bWriteOverlayDepth = false;
+
+			AddComposePrimitivesToOverlayPass(GraphBuilder, View, ResolveInputs, Overlay);
+		}
 	}
 
 	// Draw SDPG_Foreground elements, depth tested only with other debug primitives
@@ -157,12 +181,16 @@ static bool DrawDebugPDE(
 		{
 			RHICmdList.SetViewport(OutputViewport.Rect.Min.X, OutputViewport.Rect.Min.Y, 0.0f, OutputViewport.Rect.Max.X, OutputViewport.Rect.Max.Y, 1.0f);
 
+			// The blend state is overridden per element by FBatchedElements, based on the element's blend mode.
 			FMeshPassProcessorRenderState DrawRenderState;
 			DrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthWrite_StencilWrite);
-			DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI());
+			DrawRenderState.SetBlendState(TStaticBlendState<>::GetRHI());
 
 			DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_Always>::GetRHI());
-			DebugView->DebugSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, *DebugView, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground);		
+
+			const uint32 NumInstances = 1;
+			const bool bWriteAlphaCoverage = true;
+			DebugView->DebugSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, *DebugView, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground, NumInstances, bWriteAlphaCoverage);
 		});
 	}
 
@@ -172,123 +200,48 @@ static bool DrawDebugPDE(
 static void ComposeDebugPrimitives(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
-	const FCompositePrimitiveInputs& Inputs,
-	FDebugPrimitivesDrawingContext& Context)
+	const FDebugPrimitiveInputs& Inputs,
+	FDebugPrimitivesDrawingContext& Context,
+	FAuthoringOverlay& Overlay)
 {
-	const FScreenPassRenderTarget& DepthOutput = Context.OutputDepthRT;
-	int NumMSAASamples = Context.DebugPrimitiveColor->Desc.NumSamples;
-	
-	const FScreenPassTexture& SceneDepth = Context.SceneDepth;
-	FVector2f SceneDepthJitter = FVector2f(View.TemporalJitterPixels);
+	FComposePrimitivesToOverlayInputs ResolveInputs;
+	ResolveInputs.PrimitivesColor = Context.DebugPrimitiveColor;
+	ResolveInputs.PrimitivesDepth = Context.DebugPrimitiveDepth;
+	ResolveInputs.PrimitivesViewRect = Context.DebugView->ViewRect;
+	ResolveInputs.SceneDepth = Context.SceneDepth;
+	ResolveInputs.SceneDepthJitter = FVector2f(View.TemporalJitterPixels);
+	ResolveInputs.bTestAgainstSceneDepth = true;
+	ResolveInputs.LensDistortionLUT = Inputs.LensDistortionLUT;
+	ResolveInputs.bOpaqueEditorGizmo = View.Family->EngineShowFlags.OpaqueCompositeEditorPrimitives || View.Family->EngineShowFlags.Wireframe;
+	ResolveInputs.bCompositeAnyNonNullDepth = false;
+	// Occluded debug primitives are neither dithered nor darkened.
+	ResolveInputs.OccludedDithering = 0.0f;
+	ResolveInputs.OccludedBrightness = 1.0f;
+	ResolveInputs.bWriteOverlayDepth = false;
 
-	const FScreenPassTextureViewport DebugPrimitivesViewport(Context.DebugPrimitiveColor, Context.DebugView->ViewRect);
-
-	bool bCompositeAnyNonNullDepth = false;
-
-	FRHISamplerState* PointClampSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-
-	const bool bOpaqueEditorGizmo = View.Family->EngineShowFlags.OpaqueCompositeEditorPrimitives || View.Family->EngineShowFlags.Wireframe;
-
-	FCompositePostProcessPrimitivesPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePostProcessPrimitivesPS::FParameters>();
-	PassParameters->RenderTargets[0] = Context.OutputRT.GetRenderTargetBinding();
-
-	bool bOutputIsMSAA = Context.OutputRT.Texture->Desc.NumSamples > 1;
-	if (DepthOutput.IsValid())
-	{
-		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(DepthOutput.Texture, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthWrite);
-		verify(Context.OutputRT.Texture->Desc.NumSamples == DepthOutput.Texture->Desc.NumSamples);
-	}
-
-	PassParameters->View = View.ViewUniformBuffer;
-	PassParameters->Color = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Context.SceneColor));
-	PassParameters->Depth = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(SceneDepth));
-	PassParameters->EditorPrimitives = GetScreenPassTextureViewportParameters(DebugPrimitivesViewport);
-
-	PassParameters->UndistortingDisplacementTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
-	PassParameters->UndistortingDisplacementSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-	if (Inputs.LensDistortionLUT.IsEnabled())
-	{
-		PassParameters->UndistortingDisplacementTexture = Inputs.LensDistortionLUT.UndistortingDisplacementTexture;
-	}
-
-	PassParameters->ColorTexture = Context.SceneColor.Texture;
-	PassParameters->ColorSampler = PointClampSampler;
-	PassParameters->DepthTexture = SceneDepth.Texture;
-	PassParameters->DepthSampler = PointClampSampler;
-	PassParameters->EditorPrimitivesDepth = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(Context.DebugPrimitiveDepth, PF_DepthStencil));
-	PassParameters->EditorPrimitivesStencil = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(Context.DebugPrimitiveDepth, PF_X24_G8));
-	PassParameters->EditorPrimitivesColor = Context.DebugPrimitiveColor;
-		
-	PassParameters->PassSvPositionToViewportUV = FScreenTransform::SvPositionToViewportUV(Context.OutputRT.ViewRect);
-	PassParameters->ViewportUVToColorUV = FScreenTransform::ChangeTextureBasisFromTo(
-		FScreenPassTextureViewport(Context.SceneColor), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
-	PassParameters->ViewportUVToDepthUV = FScreenTransform::ChangeTextureBasisFromTo(
-		FScreenPassTextureViewport(SceneDepth), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
-	PassParameters->ViewportUVToEditorPrimitivesUV = FScreenTransform::ChangeTextureBasisFromTo(
-		DebugPrimitivesViewport, FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
-		
-	PassParameters->bOpaqueEditorGizmo = bOpaqueEditorGizmo;
-	PassParameters->bCompositeAnyNonNullDepth = bCompositeAnyNonNullDepth;
-	PassParameters->DepthTextureJitter = SceneDepthJitter;
-	PassParameters->bProcessAlpha = IsPostProcessingWithAlphaChannelSupported();
-	PassParameters->OccludedDitheringPatternSize = Inputs.OccludedDitheringPatternSize; // Initialize, but this won't have any visual effect (dithering is disabled below)
-	PassParameters->OccludedDithering = 0.0f;
-	PassParameters->OccludedBrightness = 1.0f;
-
-	for (int32 i = 0; i < int32(NumMSAASamples); i++)
-	{
-		PassParameters->SampleOffsetArray[i].X = GetMSAASampleOffsets(NumMSAASamples, i).X;
-		PassParameters->SampleOffsetArray[i].Y = GetMSAASampleOffsets(NumMSAASamples, i).Y;
-	}
-
-	FCompositePostProcessPrimitivesPS::FPermutationDomain PermutationVector;
-	PermutationVector.Set<FCompositePostProcessPrimitivesPS::FSampleCountDimension>(NumMSAASamples);
-	PermutationVector.Set<FCompositePostProcessPrimitivesPS::FMSAADontResolve>(bOutputIsMSAA);
-	PermutationVector.Set<FCompositePostProcessPrimitivesPS::FWriteDepth>(DepthOutput.IsValid());
-
-	TShaderMapRef<FCompositePostProcessPrimitivesPS> PixelShader(View.ShaderMap, PermutationVector);
-		
-	FRHIDepthStencilState* DepthStencilState = nullptr;
-	if (DepthOutput.IsValid())
-	{
-		DepthStencilState = TStaticDepthStencilState<true, CF_Always>::GetRHI();
-	}
-
-	FPixelShaderUtils::AddFullscreenPass(
-		GraphBuilder,
-		View.ShaderMap,
-		RDG_EVENT_NAME("Composite %dx%d MSAA=%d", Context.OutputRT.ViewRect.Width(), Context.OutputRT.ViewRect.Height(), NumMSAASamples),
-		PixelShader,
-		PassParameters,
-		Context.OutputRT.ViewRect,
-		nullptr,
-		nullptr,
-		DepthStencilState);
+	AddComposePrimitivesToOverlayPass(GraphBuilder, View, ResolveInputs, Overlay);
 }
 
-FScreenPassTexture AddDebugPrimitivePass(
+void AddDebugPrimitivePass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	int32 ViewIndex,
 	FSceneUniformBuffer& SceneUniformBuffer,
-	FVirtualShadowMapArray* VirtualShadowMapArray,
-	const FCompositePrimitiveInputs& Inputs)
+	const FDebugPrimitiveInputs& Inputs,
+	FAuthoringOverlay& Overlay)
 {
 	check(Inputs.SceneColor.IsValid());
 	check(Inputs.SceneDepth.IsValid());
+	check(Inputs.StableSceneDepth.IsValid());
+	check(Overlay.IsValid());
 
 	RDG_EVENT_SCOPE(GraphBuilder, "CompositeDebugPrimitives");
 
-	FScreenPassRenderTarget Output = Inputs.OverrideOutput;
-	if (!Output.IsValid())
-	{
-		Output = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, Inputs.SceneColor, View.GetOverwriteLoadAction(), TEXT("Debug.DrawPrimitivesColor"));
-	}
-	const FScreenPassTextureViewport OutputViewport(Output);
+	const FScreenPassTextureViewport OutputViewport(Overlay.Color);
 
-	FDebugPrimitivesDrawingContext Context = InitializeDebugPrimitiveTextures(GraphBuilder, View, Inputs, Output);
+	FDebugPrimitivesDrawingContext Context = InitializeDebugPrimitiveTextures(GraphBuilder, View, Inputs, Overlay.Color);
 
-	bool bHasDrawn = DrawDebugPDE(GraphBuilder, Context, OutputViewport);
+	bool bHasDrawn = DrawDebugPDE(GraphBuilder, View, Context, OutputViewport, Overlay);
 
 	{
 		const EDebugViewShaderMode DebugViewMode = View.Family->GetDebugViewShaderMode();
@@ -300,10 +253,10 @@ FScreenPassTexture AddDebugPrimitivePass(
 			bHasDrawn = true;
 		}
 
-		if (VirtualShadowMapArray && DebugViewMode == DVSM_ShadowCasters)
+		if (Inputs.VirtualShadowMapArray && DebugViewMode == DVSM_ShadowCasters)
 		{
 #if VSM_ENABLE_VISUALIZATION
-			VirtualShadowMapArray->RenderShadowCasterBounds(GraphBuilder, *Context.DebugView, ViewIndex, SceneUniformBuffer, OutputViewport.Rect, Context.DebugPrimitiveColor, Context.DebugPrimitiveDepth, Context.UpscaledSceneDepth);
+			Inputs.VirtualShadowMapArray->RenderShadowCasterBounds(GraphBuilder, *Context.DebugView, ViewIndex, SceneUniformBuffer, OutputViewport.Rect, Context.DebugPrimitiveColor, Context.DebugPrimitiveDepth, Context.UpscaledSceneDepth);
 			bHasDrawn = true;
 #endif
 		}
@@ -311,14 +264,8 @@ FScreenPassTexture AddDebugPrimitivePass(
 
 	if (bHasDrawn)
 	{
-		ComposeDebugPrimitives(GraphBuilder, View, Inputs, Context);
+		ComposeDebugPrimitives(GraphBuilder, View, Inputs, Context, Overlay);
 	}
-	else
-	{
-		AddDrawTexturePass(GraphBuilder, View, Inputs.SceneColor, Output);
-	}
-
-	return MoveTemp(Output);
 }
 
 #endif // UE_ENABLE_DEBUG_DRAWING

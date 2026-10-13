@@ -1,0 +1,133 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Common.ush"
+#include "ScreenPass.ush"
+#include "TonemapCommon.ush"
+
+// Scene color, encoded for the output device.
+Texture2D ColorTexture;
+SamplerState ColorSampler;
+SCREEN_PASS_TEXTURE_VIEWPORT(Color)
+
+FScreenTransform PassSvPositionToViewportUV;
+FScreenTransform ViewportUVToColorUV;
+
+uint bProcessAlpha;
+uint bClearAlpha;
+
+// Authoring overlay (editor and debug primitives): linear premultiplied color (Rec.709 primaries, 1.0 = SDR reference white), coverage in alpha.
+// Shares the scene color extent and view rect. Multisampled when the output is, see FAuthoringOverlay.
+#if MSAA_OVERLAY
+Texture2DMS<float4> OverlayColorTexture;
+Texture2DMS<float> OverlayDepthTexture;
+#else
+Texture2D OverlayColorTexture;
+Texture2D<float> OverlayDepthTexture;
+#endif
+
+// Output device of the tonemapper, see FTonemapperOutputDeviceParameters. InverseGamma is declared in TonemapCommon.ush.
+uint OutputDevice;
+uint OutputGamut;
+float OutputMaxLuminance;
+uint bOutputDeviceIsHDR;
+
+// TONEMAPPING_SDR_INVEOTF_*, see GetTonemappingSDRInvEOTF.
+uint TonemappingSDRInvEOTF;
+
+// Whether the tonemapper applied the display gamma adjustment (InverseGamma.y), see DoesTonemapperApplyDisplayGammaAdjustment.
+uint bDisplayGammaAdjusted;
+
+// Must match EAuthoringOverlaySceneColorEncoding.
+#define SCENE_COLOR_ENCODING_OUTPUT_DEVICE 0
+#define SCENE_COLOR_ENCODING_DISPLAY_GAMMA 1
+#define SCENE_COLOR_ENCODING_LINEAR 2
+
+uint SceneColorEncoding;
+
+// Luminance in nits of the overlay's 1.0 white on HDR output devices.
+float UILuminance;
+
+// Scene color is decoded to linear to blend the overlay, see DecodeOutputDeviceColor. Only the display gamma is undone when
+// the tonemapper's output device encoding was not applied, and nothing when the hardware already decoded it (sRGB texture).
+float3 DecodeSceneColor(float3 Color)
+{
+	if (SceneColorEncoding == SCENE_COLOR_ENCODING_OUTPUT_DEVICE)
+	{
+		return DecodeOutputDeviceColor(Color, OutputDevice, TonemappingSDRInvEOTF, bDisplayGammaAdjusted != 0);
+	}
+	else if (SceneColorEncoding == SCENE_COLOR_ENCODING_DISPLAY_GAMMA)
+	{
+		return pow(max(Color, 0.0f), rcp(InverseGamma.x));
+	}
+	return Color;
+}
+
+float3 EncodeSceneColor(float3 Color)
+{
+	if (SceneColorEncoding == SCENE_COLOR_ENCODING_OUTPUT_DEVICE)
+	{
+		return EncodeOutputDeviceColor(Color, OutputDevice, TonemappingSDRInvEOTF, bDisplayGammaAdjusted != 0);
+	}
+	else if (SceneColorEncoding == SCENE_COLOR_ENCODING_DISPLAY_GAMMA)
+	{
+		return pow(max(Color, 0.0f), InverseGamma.x);
+	}
+	return Color;
+}
+
+// Converts overlay color to the decoded scene color's primaries and scale.
+float3 OverlayToSceneLinear(float3 Color)
+{
+	return SceneColorEncoding == SCENE_COLOR_ENCODING_OUTPUT_DEVICE ? LinearRec709ToOutputDeviceLinear(Color, OutputDevice, OutputGamut, UILuminance) : Color;
+}
+
+void MainCompositeAuthoringOverlayPS(
+	float4 SvPosition : SV_POSITION,
+#if MSAA_OVERLAY
+	uint SampleIndex : SV_SampleIndex,
+#endif
+	out float4 OutColor : SV_Target0
+#if WRITE_DEPTH
+	, out float OutDepth : SV_Depth
+#endif
+	)
+{
+	const float2 ViewportUV = ApplyScreenTransform(SvPosition.xy, PassSvPositionToViewportUV);
+	const float2 ColorUV = ApplyScreenTransform(ViewportUV, ViewportUVToColorUV);
+	const int2 OverlayPixelPos = int2(ColorUV * Color_Extent);
+
+	const float4 SceneColor = Texture2DSample(ColorTexture, ColorSampler, ColorUV);
+#if MSAA_OVERLAY
+	const float4 Overlay = OverlayColorTexture.Load(OverlayPixelPos, SampleIndex);
+#else
+	const float4 Overlay = OverlayColorTexture.Load(int3(OverlayPixelPos, 0));
+#endif
+
+	// Blend in linear space: additive elements have color without coverage, which can't be blended in the encoded space.
+	// Pixels without overlay pass the scene color through untouched.
+	if (any(Overlay != 0))
+	{
+		const float3 SceneLinear = DecodeSceneColor(SceneColor.rgb);
+		OutColor.rgb = EncodeSceneColor(SceneLinear * (1 - Overlay.a) + OverlayToSceneLinear(Overlay.rgb));
+	}
+	else
+	{
+		OutColor.rgb = SceneColor.rgb;
+	}
+
+	FLATTEN
+	if (bProcessAlpha)
+	{
+		OutColor.a = lerp(SceneColor.a, 1, Overlay.a);
+	}
+	else
+	{
+		OutColor.a = bClearAlpha ? 0 : SceneColor.a;
+	}
+
+	#if WRITE_DEPTH && MSAA_OVERLAY
+	OutDepth = OverlayDepthTexture.Load(OverlayPixelPos, SampleIndex);
+	#elif WRITE_DEPTH
+	OutDepth = OverlayDepthTexture.Load(int3(OverlayPixelPos, 0));
+	#endif
+}

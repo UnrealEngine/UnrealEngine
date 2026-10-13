@@ -58,6 +58,7 @@ FSimpleElementPS::FSimpleElementPS(const ShaderMetaType::CompiledShaderInitializ
 	InTextureSampler.Bind(Initializer.ParameterMap,TEXT("InTextureSampler"));
 	TextureComponentReplicate.Bind(Initializer.ParameterMap,TEXT("TextureComponentReplicate"));
 	TextureComponentReplicateAlpha.Bind(Initializer.ParameterMap,TEXT("TextureComponentReplicateAlpha"));
+	ForceOpaqueAlpha.Bind(Initializer.ParameterMap,TEXT("ForceOpaqueAlpha"));
 }
 
 void FSimpleElementPS::SetEditorCompositingParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView* View)
@@ -79,6 +80,12 @@ void FSimpleElementPS::SetParameters(FRHIBatchedShaderParameters& BatchedParamet
 
 	SetShaderValue(BatchedParameters, TextureComponentReplicate, TextureValue->bGreyScaleFormat ? FLinearColor(1, 0, 0, 0) : FLinearColor(0, 0, 0, 0));
 	SetShaderValue(BatchedParameters, TextureComponentReplicateAlpha, TextureValue->bGreyScaleFormat ? FLinearColor(1, 0, 0, 0) : FLinearColor(0, 0, 0, 1));
+	SetForceOpaqueAlpha(BatchedParameters, false);
+}
+
+void FSimpleElementPS::SetForceOpaqueAlpha(FRHIBatchedShaderParameters& BatchedParameters, bool bForceOpaqueAlpha)
+{
+	SetShaderValue(BatchedParameters, ForceOpaqueAlpha, bForceOpaqueAlpha ? 1.0f : 0.0f);
 }
 
 void FSimpleElementPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView* View, const FTexture* TextureValue)

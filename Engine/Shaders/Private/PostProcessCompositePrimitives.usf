@@ -112,7 +112,6 @@ FScreenTransform ViewportUVToEditorPrimitivesUV;
 
 float2 DepthTextureJitter;
 uint bCameraCut;
-uint bProcessAlpha;
 
 float OccludedDitheringPatternSize;
 float OccludedDithering;
@@ -310,62 +309,40 @@ float ComputeDepthMask(float SceneDeviceZ, float EditorDeviceZ)
 	return saturate(1.0f - (SceneDeviceZ - EditorDeviceZ) / DeviceDepthFade);
 }
 
-void ResolveEditorPrimitiveColor(int2 PixelPos, out float4 OutColor, out float OutDeviceZ)
-{
-	// Furthest device Z or 0 if there is none.
-	OutDeviceZ = 0;
-	OutColor = 0;
-	
-
-	// Bring out of premultiplied.
-	OutColor.rgb /= max(OutColor.a, 0.0001f);
-	// Fix gamma.
-	OutColor.rgb = pow(OutColor.rgb, 1.0f / 2.2f);
-	// Bring back to premultiplied
-	OutColor.rgb *= OutColor.a;
-}
-
-void MainCompositePostProcessPrimitivesPS(
+void MainComposePrimitivesToOverlayPS(
 	float4 SvPosition : SV_POSITION,
-#if MSAA_DONT_RESOLVE && MSAA_SAMPLE_COUNT > 1
+#if MSAA_DONT_RESOLVE
 	uint TargetSampleIndex : SV_SampleIndex,
 #endif
 	out float4 OutColor : SV_Target0
- #if WRITE_DEPTH
-	,out float OutDepth : SV_Depth
- #endif
-    )
+#if WRITE_DEPTH
+	, out float OutDeviceZ : SV_Target1
+#endif
+	)
 {
 	const float2 DistortedViewportUV = ApplyScreenTransform(SvPosition.xy, PassSvPositionToViewportUV);
 	const float2 UndistortedViewportUV = ApplyLensDistortionOnViewportUV(UndistortingDisplacementTexture, UndistortingDisplacementSampler, DistortedViewportUV);
 
-	const float2 DistortedColorUV = ApplyScreenTransform(DistortedViewportUV, ViewportUVToColorUV);
-	const float2 ColorUV = ApplyScreenTransform(UndistortedViewportUV, ViewportUVToColorUV);
-	const float2 DepthUV = ApplyScreenTransform(UndistortedViewportUV, ViewportUVToDepthUV);
 	const float2 EditorPrimitivesUV = ApplyScreenTransform(UndistortedViewportUV, ViewportUVToEditorPrimitivesUV);
-
 	const int2 EditorPrimitivesPixelPos = int2(EditorPrimitivesUV * EditorPrimitives_Extent);
-	
-	float4 SceneColor = Texture2DSample(ColorTexture, ColorSampler, DistortedColorUV);
 
-	// Resolve editor primitive scene color and depth.
+	// Resolve editor primitive color and depth.
 	float4 EditorPrimitiveColor;
 	float DepthMask;
-	#if WRITE_DEPTH
-	OutDepth = 0;
-    #endif
-	#if MSAA_DONT_RESOLVE && MSAA_SAMPLE_COUNT > 1
+	float CompositeDeviceZ = 0;
+	#if MSAA_DONT_RESOLVE
 	{
-		TargetSampleIndex = min(TargetSampleIndex, MSAA_SAMPLE_COUNT-1);
-		const float2 SampleOffset = SampleOffsetArray[TargetSampleIndex].xy;
+		// Multisampled overlay: copy the matching sample, so its coverage survives into the multisampled output.
+		const uint SampleIndex = min(TargetSampleIndex, MSAA_SAMPLE_COUNT - 1);
+		const float2 SampleOffset = SampleOffsetArray[SampleIndex].xy;
 
 		float2 SampleDepthUV = (UndistortedViewportUV * Depth_ViewportSize + Depth_ViewportMin + SampleOffset - DepthTextureJitter) * Depth_ExtentInverse;
 		SampleDepthUV = clamp(SampleDepthUV, Depth_UVViewportBilinearMin, Depth_UVViewportBilinearMax);
-
-		EditorPrimitiveColor = EditorPrimitivesColor.Load(EditorPrimitivesPixelPos, TargetSampleIndex);
-		float SampleEditorDeviceZ = EditorPrimitivesDepth.Load(EditorPrimitivesPixelPos, TargetSampleIndex).r;
-		uint SampleEditorStencil = EditorPrimitivesStencil.Load(EditorPrimitivesPixelPos, TargetSampleIndex).g;
 		float SampleSceneDeviceZ = Texture2DSampleLevel(DepthTexture, DepthSampler, SampleDepthUV, 0).r;
+
+		EditorPrimitiveColor = EditorPrimitivesColor.Load(EditorPrimitivesPixelPos, SampleIndex);
+		float SampleEditorDeviceZ = EditorPrimitivesDepth.Load(EditorPrimitivesPixelPos, SampleIndex).r;
+		uint SampleEditorStencil = EditorPrimitivesStencil.Load(EditorPrimitivesPixelPos, SampleIndex).g;
 
 		bool bIsForegroundNoDitheringSample = SampleEditorStencil & EDITOR_STENCIL_FLAG_FOREGROUND_NO_DITHERING;
 		if (bIsForegroundNoDitheringSample)
@@ -379,15 +356,14 @@ void MainCompositePostProcessPrimitivesPS(
 		}
 
 		DepthMask = ComputeDepthMask(SampleSceneDeviceZ, SampleEditorDeviceZ);
-		#if WRITE_DEPTH
-		OutDepth = max(SampleSceneDeviceZ, SampleEditorDeviceZ);
-        #endif
+		CompositeDeviceZ = max(SampleSceneDeviceZ, SampleEditorDeviceZ);
 	}
 	#elif MSAA_SAMPLE_COUNT > 1
 	{
 		EditorPrimitiveColor = 0.0;
 		DepthMask = 0.0;
 		float DepthMaskWeight = 0.0;
+		float UnweightedDepthMask = 0.0;
 
 		UNROLL_N(MSAA_SAMPLE_COUNT)
 		for (uint SampleIndex = 0; SampleIndex < MSAA_SAMPLE_COUNT; ++SampleIndex)
@@ -408,7 +384,8 @@ void MainCompositePostProcessPrimitivesPS(
 				SampleEditorDeviceZ = NearDepthValue;
 			}
 
-			// Check if any color was applied to this pixel. Note: This prevents actual black pixels from being visible.
+			// Coverage of the sample. Color is premultiplied and uncovered samples are cleared to 0, so color is averaged over all
+			// samples: additive elements contribute color without coverage.
 			float Weight = Sample.a;
 
 			float SampleDepthMask = ComputeDepthMask(SampleSceneDeviceZ, SampleEditorDeviceZ);
@@ -418,24 +395,20 @@ void MainCompositePostProcessPrimitivesPS(
 				Weight = 1;
 			}
 
-			FLATTEN
-			if (Weight)
-			{
-				EditorPrimitiveColor += float4(Sample.rgb, Weight);
+			EditorPrimitiveColor += float4(Sample.rgb, Weight);
 
-				DepthMask += SampleDepthMask * Weight;
-				DepthMaskWeight += Weight;
-			}
+			DepthMask += SampleDepthMask * Weight;
+			DepthMaskWeight += Weight;
+			UnweightedDepthMask += SampleDepthMask;
 
-			#if WRITE_DEPTH
-			OutDepth = max3(OutDepth, SampleSceneDeviceZ, SampleEditorDeviceZ);
-            #endif
+			CompositeDeviceZ = max3(CompositeDeviceZ, SampleSceneDeviceZ, SampleEditorDeviceZ);
 		}
 
 		EditorPrimitiveColor.rgb /= MSAA_SAMPLE_COUNT;
 		EditorPrimitiveColor.a /= MSAA_SAMPLE_COUNT;
 		
-		DepthMask *= DepthMaskWeight > 0 ? rcp(DepthMaskWeight) : 0.0;
+		// Without coverage (e.g. only additive elements), fall back to the plain average, as the single sample path does.
+		DepthMask = DepthMaskWeight > 0 ? DepthMask * rcp(DepthMaskWeight) : UnweightedDepthMask / MSAA_SAMPLE_COUNT;
 	}
 	#else
 	{
@@ -455,9 +428,7 @@ void MainCompositePostProcessPrimitivesPS(
 		
 		EditorPrimitiveColor = EditorPrimitivesColor.Load(int3(EditorPrimitivesPixelPos, 0));
 		DepthMask = ComputeDepthMask(SceneDeviceZ, EditorDeviceZ);
-		#if WRITE_DEPTH
-		OutDepth = HAS_INVERTED_Z_BUFFER ? max(SceneDeviceZ, EditorDeviceZ) : min(SceneDeviceZ, EditorDeviceZ);
-        #endif
+		CompositeDeviceZ = HAS_INVERTED_Z_BUFFER ? max(SceneDeviceZ, EditorDeviceZ) : min(SceneDeviceZ, EditorDeviceZ);
 
 		if (EditorDeviceZ > 0.0 && bCompositeAnyNonNullDepth)
 		{
@@ -466,16 +437,6 @@ void MainCompositePostProcessPrimitivesPS(
 	}
 	#endif
 	
-	// Fixes the gama of editor primitives
-	{
-		// Bring out of premultiplied.
-		EditorPrimitiveColor.rgb /= max(EditorPrimitiveColor.a, 0.0001f);
-		// Fix gamma.
-		EditorPrimitiveColor.rgb = pow(EditorPrimitiveColor.rgb, 1.0f / 2.2f);
-		// Bring back to premultiplied
-		EditorPrimitiveColor.rgb *= EditorPrimitiveColor.a;
-	}
-
 	// Generate NxN square tiling pattern for foreground primitive that end up behind scene opaque primitives.
 	float PatternMask = fmod(
 		floor(EditorPrimitivesPixelPos.x / OccludedDitheringPatternSize)
@@ -490,16 +451,13 @@ void MainCompositePostProcessPrimitivesPS(
 	float HiddenMask = lerp(OccludedBrightness, 1.0f, DepthMask);
 	float DarkenMask = lerp(LowContrastPatternMask, 1.0f, DepthMask);
 
-	// Blend editor primitives with scene color.
-	OutColor.rgb = SceneColor.rgb * (1 - EditorPrimitiveColor.a) + EditorPrimitiveColor.rgb * (DarkenMask * HiddenMask);
+	// The occluded darkening factors were tuned on gamma encoded colors, while the overlay is linear.
+	const float LinearDarkening = pow(DarkenMask * HiddenMask, 2.2f);
 
-	FLATTEN
-	if (bProcessAlpha)
-	{
-		OutColor.a = lerp(SceneColor.a, 1, EditorPrimitiveColor.a * DarkenMask * HiddenMask);
-	}
-	else
-	{
-		OutColor.a = 0;
-	}
+	// Premultiplied linear contribution, blended "over" the overlay.
+	OutColor = float4(EditorPrimitiveColor.rgb * LinearDarkening, EditorPrimitiveColor.a);
+
+	#if WRITE_DEPTH
+	OutDeviceZ = CompositeDeviceZ;
+	#endif
 }

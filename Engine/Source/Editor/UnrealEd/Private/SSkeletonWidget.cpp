@@ -542,8 +542,6 @@ public:
 	{
 		SetViewMode(VMI_Lit);
 
-		// Always composite editor objects after post processing in the editor
-		EngineShowFlags.SetCompositeEditorPrimitives(true);
 		EngineShowFlags.DisableAdvancedFeatures();
 
 		UpdateLighting();

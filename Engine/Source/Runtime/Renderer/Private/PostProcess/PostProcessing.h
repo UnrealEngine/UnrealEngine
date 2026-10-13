@@ -65,7 +65,8 @@ void AddDebugViewPostProcessingPasses(
 	FSceneUniformBuffer& SceneUniformBuffer, 
 	const FPostProcessingInputs& Inputs, 
 	const Nanite::FRasterResults* NaniteRasterResults, 
-	FVirtualShadowMapArray* VirtualShadowMapArray);
+	FVirtualShadowMapArray* VirtualShadowMapArray,
+	FInstanceCullingManager& InstanceCullingManager);
 
 void AddVisualizeCalibrationMaterialPostProcessingPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FPostProcessingInputs& Inputs, const UMaterialInterface* InMaterialInterface);
 

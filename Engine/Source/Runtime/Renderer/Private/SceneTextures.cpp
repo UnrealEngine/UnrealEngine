@@ -845,7 +845,7 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 		SceneTextures.SeparatedSubsurfaceDiffuse = GraphBuilder.CreateTexture(Desc, TEXT("SeparatedSubsurfaceDiffuse"));
 	}
 
-#if WITH_EDITOR
+#if UE_ENABLE_DEBUG_DRAWING
 	{
 		const FRDGTextureDesc ColorDesc(FRDGTextureDesc::Create2D(Config.Extent, PF_B8G8R8A8, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable, 1, Config.EditorPrimitiveNumSamples));
 		SceneTextures.EditorPrimitiveColor = GraphBuilder.CreateTexture(ColorDesc, TEXT("Editor.PrimitivesColor"));
@@ -1017,7 +1017,7 @@ TArray<FRDGTextureRef> FSceneTextures::EnumerateSceneTextures() const
 	AddTextureIfNonNull(Velocity, Results);
 	AddTextureIfNonNull(ScreenSpaceAO, Results);
 	AddTextureIfNonNull(DebugAux, Results);
-#if WITH_EDITOR
+#if UE_ENABLE_DEBUG_DRAWING
 	AddTextureIfNonNull(EditorPrimitiveColor, Results);
 	AddTextureIfNonNull(EditorPrimitiveDepth, Results);
 #endif

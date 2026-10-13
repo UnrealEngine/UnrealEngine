@@ -162,7 +162,7 @@ struct FSceneTextures : public FMinimalSceneTextures
 	FRDGTextureRef SeparatedSubsurfaceDiffuse{};
 
 	// Textures used to composite editor primitives. Also used by the base pass when in wireframe mode.
-#if WITH_EDITOR
+#if UE_ENABLE_DEBUG_DRAWING
 	FRDGTextureRef EditorPrimitiveColor{};
 	FRDGTextureRef EditorPrimitiveDepth{};
 #endif

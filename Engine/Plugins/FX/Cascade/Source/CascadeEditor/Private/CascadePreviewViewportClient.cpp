@@ -70,7 +70,6 @@ FCascadeEdPreviewViewportClient::FCascadeEdPreviewViewportClient(TWeakPtr<FCasca
 	SetViewMode(VMI_Lit);
 
 	EngineShowFlags.DisableAdvancedFeatures();
-	EngineShowFlags.SetCompositeEditorPrimitives(true);
 	EngineShowFlags.SeparateTranslucency = true;
 
 	OverrideNearClipPlane(1.0f);

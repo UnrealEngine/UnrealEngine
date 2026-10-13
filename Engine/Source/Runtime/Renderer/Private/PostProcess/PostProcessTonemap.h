@@ -22,6 +22,9 @@ END_SHADER_PARAMETER_STRUCT()
 
 RENDERER_API FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSceneViewFamily& Family);
 
+// Whether the showflags force the tonemap pass to only apply display gamma, instead of the full tonemap and output device encoding.
+bool DoShowFlagsForceTonemapperGammaOnly(const FSceneViewFamily& Family);
+
 static void GrainRandomFromFrame(FVector3f* RESTRICT const Constant, uint32 FrameNumber)
 {
 	Constant->X = Halton(FrameNumber & 1023, 2);

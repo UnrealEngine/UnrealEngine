@@ -67,7 +67,6 @@ float  ColorCorrectionHighlightsMax;
 static const float DefaultTemperature = 6500.0;
 static const float DefaultTint = 0.0;
 static const float Epsilon = 1e-8;
-static const float Bt1886Gamma = 2.4;
 
 float3 ColorCorrect( float3 WorkingColor,
 	float4 ColorSaturation,
@@ -281,8 +280,6 @@ float3 InnerLookupTable(float3 LUTEncodedColor, int InvEOTF)
 	return Color;
 }
 
-#define TONEMAPPING_SDR_INVEOTF_SRGB 0
-#define TONEMAPPING_SDR_INVEOTF_BT1886 1
 uint TonemappingSDRInvEOTF;
 
 float3 ApplyToneCurve(float3 ColorAP1, float3x3 AP1_2_Output, int InvEOTF)

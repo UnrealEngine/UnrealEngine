@@ -1028,10 +1028,18 @@ bool FSceneRenderer::ShouldRenderTranslucency(ETranslucencyPass::Type Translucen
 	{
 		for (const FViewInfo& View : InViews)
 		{
-			if (View.bHasTranslucentViewMeshElements || View.SimpleElementCollector.BatchedElements.HasPrimsToDraw())
+			if (View.SimpleElementCollector.BatchedElements.HasPrimsToDraw())
 			{
 				return true;
 			}
+
+#if !UE_ENABLE_DEBUG_DRAWING
+			// Deprecated, to be removed: see FSceneRenderer::ShouldDrawViewElementsIntoSceneColor.
+			if (View.bHasTranslucentViewMeshElements && FSceneRenderer::ShouldDrawViewElementsIntoSceneColor(View))
+			{
+				return true;
+			}
+#endif
 		}
 	}
 
@@ -1483,7 +1491,7 @@ FViewShaderParameters GetSeparateTranslucencyViewParameters(const FViewInfo& Vie
 	return GetSeparateTranslucencyViewParameters(View, SeparateTranslucencyDimensions.Extent, SeparateTranslucencyDimensions.Scale, TranslucencyPass);
 }
 
-// Draws the view/editor translucent elements (simple batched elements + view mesh elements) into ColorTarget with
+// Draws the translucent simple batched elements into ColorTarget with
 // conventional blending. Extracted so AVBOIT's separate-translucency path can defer them until after the resolve (which
 // replaces the color target), while the other paths keep drawing them in place before their (element-preserving) resolve.
 static void AddTranslucencyMeshElementsPass(
@@ -1494,7 +1502,14 @@ static void AddTranslucencyMeshElementsPass(
 	FTranslucentBasePassParameters* TemplatePassParameters,
 	FRDGTextureRef ColorTarget)
 {
-	if (!IsMainTranslucencyPass(TranslucencyPass) || !(View.SimpleElementCollector.HasAnyPrimitives() || View.bHasTranslucentViewMeshElements))
+#if UE_ENABLE_DEBUG_DRAWING
+	const bool bDrawTranslucentViewMeshElements = false;
+#else
+	// Deprecated, to be removed: see FSceneRenderer::ShouldDrawViewElementsIntoSceneColor.
+	const bool bDrawTranslucentViewMeshElements = View.bHasTranslucentViewMeshElements && FSceneRenderer::ShouldDrawViewElementsIntoSceneColor(View);
+#endif
+
+	if (!IsMainTranslucencyPass(TranslucencyPass) || !(View.SimpleElementCollector.HasAnyPrimitives() || bDrawTranslucentViewMeshElements))
 	{
 		return;
 	}
@@ -1514,7 +1529,7 @@ static void AddTranslucencyMeshElementsPass(
 			int32(View.ViewRect.Height() * ViewportScale)),
 		ElementsPassParameters,
 		ERDGPassFlags::Raster,
-		[&View, TranslucencyPass, ViewportScale] (FRHICommandList& RHICmdList)
+		[&View, ViewportScale, TranslucencyPass, bDrawTranslucentViewMeshElements] (FRHICommandList& RHICmdList)
 	{
 		FSceneRenderer::SetStereoViewport(RHICmdList, View, ViewportScale);
 
@@ -1524,14 +1539,12 @@ static void AddTranslucencyMeshElementsPass(
 		View.SimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::Translucent, SDPG_World);
 		View.SimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::Translucent, SDPG_Foreground);
 
-		// editor and debug rendering
-		if (View.bHasTranslucentViewMeshElements)
+		if (bDrawTranslucentViewMeshElements)
 		{
+			for (const TIndirectArray<FMeshBatch, SceneRenderingAllocator>* ViewMeshElements : { &View.ViewMeshElements, &View.TopViewMeshElements })
 			{
-				QUICK_SCOPE_CYCLE_COUNTER(RenderTranslucencyParallel_SDPG_World);
-
 				DrawDynamicMeshPass(View, RHICmdList,
-					[&View, &DrawRenderState, TranslucencyPass](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+					[&View, &DrawRenderState, TranslucencyPass, ViewMeshElements](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
 				{
 					FBasePassMeshProcessor PassMeshProcessor(
 						EMeshPass::Num,
@@ -1545,36 +1558,8 @@ static void AddTranslucencyMeshElementsPass(
 
 					const uint64 DefaultBatchElementMask = ~0ull;
 
-					for (int32 MeshIndex = 0; MeshIndex < View.ViewMeshElements.Num(); MeshIndex++)
+					for (const FMeshBatch& MeshBatch : *ViewMeshElements)
 					{
-						const FMeshBatch& MeshBatch = View.ViewMeshElements[MeshIndex];
-						PassMeshProcessor.AddMeshBatch(MeshBatch, DefaultBatchElementMask, nullptr);
-					}
-				});
-			}
-
-			if (!View.Family->EngineShowFlags.CompositeEditorPrimitives)
-			{
-				QUICK_SCOPE_CYCLE_COUNTER(RenderTranslucencyParallel_SDPG_Foreground);
-
-				DrawDynamicMeshPass(View, RHICmdList,
-					[&View, &DrawRenderState, TranslucencyPass](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
-				{
-					FBasePassMeshProcessor PassMeshProcessor(
-						EMeshPass::Num,
-						View.Family->Scene->GetRenderScene(),
-						View.GetFeatureLevel(),
-						&View,
-						DrawRenderState,
-						DynamicMeshPassContext,
-						FBasePassMeshProcessor::EFlags::CanUseDepthStencil | FBasePassMeshProcessor::EFlags::ForceDisableAVBOIT,
-						TranslucencyPass);
-
-					const uint64 DefaultBatchElementMask = ~0ull;
-
-					for (int32 MeshIndex = 0; MeshIndex < View.TopViewMeshElements.Num(); MeshIndex++)
-					{
-						const FMeshBatch& MeshBatch = View.TopViewMeshElements[MeshIndex];
 						PassMeshProcessor.AddMeshBatch(MeshBatch, DefaultBatchElementMask, nullptr);
 					}
 				});

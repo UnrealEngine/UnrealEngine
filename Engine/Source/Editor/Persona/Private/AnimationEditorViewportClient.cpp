@@ -240,7 +240,6 @@ FAnimationViewportClient::FAnimationViewportClient(const TSharedRef<IPersonaPrev
 	CameraSpeedSettings = ConfigOption->GetAssetEditorOptions(InAssetEditorToolkit->GetEditorName()).ViewportConfigs[ViewportIndex].CameraSpeedSettings;
 
 	EngineShowFlags.SetSeparateTranslucency(true);
-	EngineShowFlags.SetCompositeEditorPrimitives(true);
 
 	EngineShowFlags.SetSelectionOutline(true);
 

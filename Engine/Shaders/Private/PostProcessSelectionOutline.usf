@@ -2,8 +2,6 @@
 
 #include "Common.ush"
 #include "ScreenPass.ush"
-#include "GammaCorrectionCommon.ush"
-#include "ACES/ACESCommon.ush"
 #include "LensDistortion.ush"
 
 
@@ -18,9 +16,6 @@ Texture2DMS<uint2, MSAA_SAMPLE_COUNT> EditorPrimitivesStencil;
 Texture2D EditorPrimitivesDepth;
 Texture2D<uint2> EditorPrimitivesStencil;
 #endif
-
-Texture2D ColorTexture;
-SamplerState ColorSampler;
 
 Texture2D DepthTexture;
 SamplerState DepthSampler;
@@ -38,7 +33,6 @@ float4 OutlineColors[8];
 int OutlineColorIndexBits;
 float SelectionHighlightIntensity;
 float BSPSelectionIntensity;
-float UILuminanceAndIsSCRGB;
 float SecondaryViewportOffset;
 
 struct FPixelInfo
@@ -269,7 +263,7 @@ void MainPS(
 	FPixelInfo CenterPixelInfo = GetPixelInfo(ColorPixelPos, 0, SecondaryViewportOffset, 0, DeviceZPlane, DeviceZMinMax);
 
 	float4 OverlayColor = Texture2DSample(OverlayLookupTexture, OverlayLookupSampler, DistortedColorUV);
-	OutColor = Texture2DSample(ColorTexture, ColorSampler, DistortedColorUV);
+	OutColor = 0;
 
 	// Dilate overlay color to mitigate TSR artefacts
 	if (OverlayColor.a == 0)
@@ -309,44 +303,13 @@ void MainPS(
 		SelectionEffect = Sum / MSAA_SAMPLE_COUNT;
 	}
 	
-	// Scene color has gamma applied. Need to remove and re-apply after linear operations.
+	// Output the linear premultiplied contribution to the authoring overlay: "over" of the overlay color and the selection effect.
 	if (SelectionEffect.a > 0 || OverlayColor.a > 0)
 	{
-#if SELECTION_OUTLINE_HDR
-		static const float ScRGBScaleFactor = 80.0f; // used to convert between ScRGB and nits
-		SelectionEffect.rgb *= abs(UILuminanceAndIsSCRGB);
-		OverlayColor.rgb *= abs(UILuminanceAndIsSCRGB);
-		if (UILuminanceAndIsSCRGB > 0.0)
-		{
-			OutColor.rgb *= ScRGBScaleFactor;
-		}
-		else
-		{
-			const float3x3 Rec2020_2_sRGB = mul(XYZ_2_sRGB_MAT, Rec2020_2_XYZ_MAT);
-			OutColor.rgb = ST2084ToLinear(OutColor.rgb);
-			OutColor.rgb = mul(Rec2020_2_sRGB, OutColor.rgb);
-		}
-#else
-		OutColor.rgb = sRGBToLinear(OutColor.rgb);
-#endif
-		
-		OutColor.rgb = lerp(OutColor.rgb, OverlayColor.rgb, OverlayColor.a);
-		OutColor.rgb = lerp(OutColor.rgb, SelectionEffect.rgb, SelectionEffect.a);
+		const float Coverage = 1 - (1 - OverlayColor.a) * (1 - SelectionEffect.a);
+		const float3 PremultipliedColor = lerp(OverlayColor.rgb * OverlayColor.a, SelectionEffect.rgb, SelectionEffect.a);
 
-#if SELECTION_OUTLINE_HDR
-		if (UILuminanceAndIsSCRGB > 0.0)
-		{
-			OutColor.rgb /= ScRGBScaleFactor;
-		}
-		else
-		{
-			const float3x3 sRGB_2_Rec2020 = mul(XYZ_2_Rec2020_MAT, sRGB_2_XYZ_MAT);
-			OutColor.xyz = mul(sRGB_2_Rec2020, OutColor.xyz);
-			OutColor.rgb = LinearToST2084(OutColor.rgb);
-		}
-#else
-		OutColor.rgb = LinearToSrgbBranchless(OutColor.rgb);
-#endif
+		OutColor = float4(PremultipliedColor, Coverage);
 	}
 }
 

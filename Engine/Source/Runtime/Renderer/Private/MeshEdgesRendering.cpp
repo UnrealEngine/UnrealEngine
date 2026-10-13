@@ -417,7 +417,7 @@ void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 		WireframeShowFlags.SetAtmosphere(false);
 		WireframeShowFlags.SetPostProcessing(false);
 		WireframeShowFlags.SetCompositeDebugPrimitives(false);
-		WireframeShowFlags.SetCompositeEditorPrimitives(false);
+		WireframeShowFlags.SetAuthoringOverlay(false);
 		WireframeShowFlags.SetGrid(false);
 		WireframeShowFlags.SetShaderPrint(false);
 		WireframeShowFlags.SetLensDistortion(false);

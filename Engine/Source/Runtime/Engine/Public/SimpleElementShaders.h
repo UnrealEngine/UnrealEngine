@@ -59,11 +59,15 @@ public:
 
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView* View, const FTexture* TextureValue);
 
+	/** Overrides the output alpha with 1, for opaque elements drawn into render targets that interpret alpha as coverage. Must be set after SetParameters, which resets it. */
+	void SetForceOpaqueAlpha(FRHIBatchedShaderParameters& BatchedParameters, bool bForceOpaqueAlpha);
+
 private:
 	LAYOUT_FIELD(FShaderResourceParameter, InTexture)
 	LAYOUT_FIELD(FShaderResourceParameter, InTextureSampler)
 	LAYOUT_FIELD(FShaderParameter, TextureComponentReplicate)
 	LAYOUT_FIELD(FShaderParameter, TextureComponentReplicateAlpha)
+	LAYOUT_FIELD(FShaderParameter, ForceOpaqueAlpha)
 	LAYOUT_FIELD(FShaderParameter, EditorCompositeDepthTestParameter)
 	LAYOUT_FIELD(FShaderParameter, ScreenToPixel)
 };

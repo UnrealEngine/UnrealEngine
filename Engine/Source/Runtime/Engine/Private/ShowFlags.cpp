@@ -723,7 +723,7 @@ void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex V
 
 	if (EngineShowFlags.VisualizeColorGrading)
 	{
-		EngineShowFlags.SetCompositeEditorPrimitives(false);
+		EngineShowFlags.SetAuthoringOverlay(false);
 		EngineShowFlags.SetCompositeDebugPrimitives(false);
 		EngineShowFlags.SetAudioRadius(false);
 		EngineShowFlags.SetEditor(false);

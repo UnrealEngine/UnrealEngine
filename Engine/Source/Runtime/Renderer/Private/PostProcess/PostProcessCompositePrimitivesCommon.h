@@ -52,44 +52,6 @@ public:
 	{}
 };
 
-struct FCompositePrimitiveInputs
-{
-	enum class EBasePassType : uint32
-	{
-		Deferred,
-		Mobile,
-		MAX
-	};
-	// [Required] The type of base pass to use for rendering editor primitives.
-	EBasePassType BasePassType = EBasePassType::MAX;
-
-	// [Optional] Render to the specified output. If invalid, a new texture is created and returned.
-	FScreenPassRenderTarget OverrideOutput;
-
-	// [Optional] Render the depth to the specified output.
-	FScreenPassRenderTarget OverrideDepthOutput;
-
-	// [Required] The scene color to composite with editor primitives.
-	FScreenPassTexture SceneColor;
-
-	// [Required] The scene depth to composite with editor primitives.
-	FScreenPassTexture SceneDepth;
-
-	// [Optional] Lens distortion applied on the scene color.
-	FLensDistortionLUT LensDistortionLUT;
-
-	// [Optional] Size (in pixels) of the dithering pattern applied to occluded primitives.
-	float OccludedDitheringPatternSize = 2.0f;
-
-	// [Optional] The strength of the dithering applied to occluded primitives.
-	float OccludedDithering = 0.8f;
-
-	// [Optional] The brightness of occluded primitives.
-	float OccludedBrightness = 0.7f;
-
-	bool bUseMetalMSAAHDRDecode = false;
-};
-
 // Constructs a new view suitable for rendering debug primitives.
 const FViewInfo* CreateCompositePrimitiveView(const FViewInfo& ParentView, FIntRect ViewRect, uint32 NumMSAASamples);
 
@@ -111,21 +73,78 @@ void PopulateDepthPass(FRDGBuilder& GraphBuilder,
 	uint32 NumMSAASamples,
 	bool bForceDrawColor = false,
 	bool bUseMetalPlatformHDRDecode = false);
+	
+
+/**
+ * Authoring overlay: off-screen layer receiving all editor and debug elements.
+ */
+struct FAuthoringOverlay
+{
+	static constexpr EPixelFormat ColorFormat = PF_FloatRGBA;
+	static constexpr EPixelFormat DepthFormat = PF_R32_FLOAT;
+
+	FScreenPassTexture Color;
+
+	// [Optional] Device Z to write to the view family depth output. Only allocated when that output is requested, and fully
+	// written by the editor primitive pass.
+	FRDGTextureRef Depth = nullptr;
+
+	// When the alpha channel isn't processed, output 0 alpha instead of the scene alpha. Set when editor or debug primitives are resolved.
+	bool bClearSceneAlpha = false;
+
+	bool IsValid() const
+	{
+		return Color.IsValid();
+	}
+};
+
+// Premultiplied "over" blending into the overlay.
+FRHIBlendState* GetAuthoringOverlayBlendState();
+
+struct FComposePrimitivesToOverlayInputs
+{
+	// [Required] Primitive color/depth/stencil (optionally MSAA) to resolve into the overlay.
+	FRDGTextureRef PrimitivesColor = nullptr;
+	FRDGTextureRef PrimitivesDepth = nullptr;
+	FIntRect PrimitivesViewRect;
+
+	// [Required] Scene depth used to detect occluded primitives, and its jitter.
+	FScreenPassTexture SceneDepth;
+	FVector2f SceneDepthJitter = FVector2f::ZeroVector;
+
+	// When false, primitives are never considered occluded.
+	bool bTestAgainstSceneDepth = true;
+
+	// [Optional] Lens distortion applied on the scene color.
+	FLensDistortionLUT LensDistortionLUT;
+
+	bool bOpaqueEditorGizmo = false;
+	bool bCompositeAnyNonNullDepth = false;
+	float OccludedDitheringPatternSize = 2.0f;
+	float OccludedDithering = 0.0f;
+	float OccludedBrightness = 1.0f;
+
+	// Write max(scene, primitive) device Z into Overlay.Depth, if allocated.
+	bool bWriteOverlayDepth = false;
+};
+
+// Resolves primitives drawn off-screen into the overlay: MSAA resolve and dithering of occluded parts. With a multisampled
+// overlay, samples are copied one to one instead of resolved, which requires matching sample counts.
+void AddComposePrimitivesToOverlayPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FComposePrimitivesToOverlayInputs& Inputs, FAuthoringOverlay& Overlay);
 
 
-class FCompositePostProcessPrimitivesPS : public FCompositePrimitiveShaderBase
+class FComposePrimitivesToOverlayPS : public FCompositePrimitiveShaderBase
 {
 public:
 	class FWriteDepth : SHADER_PERMUTATION_BOOL("WRITE_DEPTH");
 					
 	using FPermutationDomain = TShaderPermutationDomain<FWriteDepth, FSampleCountDimension, FMSAADontResolve>;
 			
-	DECLARE_GLOBAL_SHADER(FCompositePostProcessPrimitivesPS);
-	SHADER_USE_PARAMETER_STRUCT(FCompositePostProcessPrimitivesPS, FCompositePrimitiveShaderBase);
+	DECLARE_GLOBAL_SHADER(FComposePrimitivesToOverlayPS);
+	SHADER_USE_PARAMETER_STRUCT(FComposePrimitivesToOverlayPS, FCompositePrimitiveShaderBase);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Color)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Depth)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, EditorPrimitives)
 		SHADER_PARAMETER_ARRAY(FVector4f, SampleOffsetArray, [FCompositePrimitiveShaderBase::kMSAASampleCountMax])
@@ -135,19 +154,15 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float>, EditorPrimitivesDepth)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<uint2>, EditorPrimitivesStencil)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EditorPrimitivesColor)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ColorTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState,  ColorSampler)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DepthTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState,  DepthSampler)
 
 		SHADER_PARAMETER(FScreenTransform, PassSvPositionToViewportUV)
-		SHADER_PARAMETER(FScreenTransform, ViewportUVToColorUV)
 		SHADER_PARAMETER(FScreenTransform, ViewportUVToDepthUV)
 		SHADER_PARAMETER(FScreenTransform, ViewportUVToEditorPrimitivesUV)
 		SHADER_PARAMETER(uint32, bOpaqueEditorGizmo)
 		SHADER_PARAMETER(uint32, bCompositeAnyNonNullDepth)
 		SHADER_PARAMETER(FVector2f, DepthTextureJitter)
-		SHADER_PARAMETER(uint32, bProcessAlpha)
 		SHADER_PARAMETER(float, OccludedDitheringPatternSize)
 		SHADER_PARAMETER(float, OccludedDithering)
 		SHADER_PARAMETER(float, OccludedBrightness)
@@ -158,17 +173,21 @@ public:
 	// The stencil flag marks which areas should *not* receive dithering.
 	static constexpr uint32 EditorStencilFlagForegroundNoDithering = 0x1;
 
-	static bool ShouldCompilePermutation(const FPermutationDomain& PermutationVector, const EShaderPlatform Platform)
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
 		const int32 SampleCount = PermutationVector.Get<FSampleCountDimension>();
-		const bool bMSAADontResolve = PermutationVector.Get<FMSAADontResolve>();
 
 		// Only use permutations with valid MSAA sample counts.
 		if (!FMath::IsPowerOfTwo(SampleCount))
 		{
 			return false;
 		}
-		if (!RHISupportsMSAA(Platform) && (SampleCount > 1 || bMSAADontResolve))
+		if (!RHISupportsMSAA(Parameters.Platform) && SampleCount > 1)
+		{
+			return false;
+		}
+		if (PermutationVector.Get<FMSAADontResolve>() && SampleCount == 1)
 		{
 			return false;
 		}
@@ -176,17 +195,18 @@ public:
 		return true;
 	}
 
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		const FPermutationDomain PermutationVector(Parameters.PermutationId);
-		return ShouldCompilePermutation(PermutationVector, Parameters.Platform);
-	}
-
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FCompositePrimitiveShaderBase::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
 		OutEnvironment.SetDefine(TEXT("EDITOR_STENCIL_FLAG_FOREGROUND_NO_DITHERING"), EditorStencilFlagForegroundNoDithering);
+		OutEnvironment.SetRenderTargetOutputFormat(0, FAuthoringOverlay::ColorFormat);
+
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FWriteDepth>())
+		{
+			OutEnvironment.SetRenderTargetOutputFormat(1, FAuthoringOverlay::DepthFormat);
+		}
 	}
 };
 

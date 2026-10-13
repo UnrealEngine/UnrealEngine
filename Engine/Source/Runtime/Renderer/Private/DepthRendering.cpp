@@ -439,76 +439,18 @@ static void RenderPrePassEditorPrimitives(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	FDepthPassParameters* PassParameters,
-	const FMeshPassProcessorRenderState& DrawRenderState,
-	EDepthDrawingMode DepthDrawingMode)
+	const FMeshPassProcessorRenderState& DrawRenderState)
 {
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("EditorPrimitives"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[&View, DrawRenderState, DepthDrawingMode](FRHICommandList& RHICmdList)
+		[&View, DrawRenderState](FRHICommandList& RHICmdList)
 	{
-		const bool bRespectUseAsOccluderFlag = true;
-
 		FSceneRenderer::SetStereoViewport(RHICmdList, View, 1.0f);
 
 		View.SimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_World, View.GetStereoPassInstanceFactor());
 		View.SimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground, View.GetStereoPassInstanceFactor());
-
-		if (!View.Family->EngineShowFlags.CompositeEditorPrimitives)
-		{
-			DrawDynamicMeshPass(View, RHICmdList, [&](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
-			{
-				FDepthPassMeshProcessor PassMeshProcessor(
-					EMeshPass::DepthPass,
-					View.Family->Scene->GetRenderScene(),
-					View.GetFeatureLevel(),
-					&View,
-					DrawRenderState,
-					bRespectUseAsOccluderFlag,
-					DepthDrawingMode,
-					false,
-					false,
-					DynamicMeshPassContext);
-
-				const uint64 DefaultBatchElementMask = ~0ull;
-
-				for (int32 MeshIndex = 0; MeshIndex < View.ViewMeshElements.Num(); MeshIndex++)
-				{
-					const FMeshBatch& MeshBatch = View.ViewMeshElements[MeshIndex];
-					PassMeshProcessor.AddMeshBatch(MeshBatch, DefaultBatchElementMask, nullptr);
-				}
-			});
-
-			// Draw the view's batched simple elements(lines, sprites, etc).
-			View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false, 1.0f, EBlendModeFilter::All, View.GetStereoPassInstanceFactor());
-
-			DrawDynamicMeshPass(View, RHICmdList, [&](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
-			{
-				FDepthPassMeshProcessor PassMeshProcessor(
-					EMeshPass::DepthPass,
-					View.Family->Scene->GetRenderScene(),
-					View.GetFeatureLevel(),
-					&View,
-					DrawRenderState,
-					bRespectUseAsOccluderFlag,
-					DepthDrawingMode,
-					false,
-					false,
-					DynamicMeshPassContext);
-
-				const uint64 DefaultBatchElementMask = ~0ull;
-
-				for (int32 MeshIndex = 0; MeshIndex < View.TopViewMeshElements.Num(); MeshIndex++)
-				{
-					const FMeshBatch& MeshBatch = View.TopViewMeshElements[MeshIndex];
-					PassMeshProcessor.AddMeshBatch(MeshBatch, DefaultBatchElementMask, nullptr);
-				}
-			});
-
-			// Draw the view's batched simple elements(lines, sprites, etc).
-			View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false, 1.0f, EBlendModeFilter::All, View.GetStereoPassInstanceFactor());
-		}
 	});
 }
 
@@ -579,7 +521,7 @@ void FDeferredShadingSceneRenderer::RenderPrePass(FRDGBuilder& GraphBuilder, TAr
 						InstanceCullingManager.SetDummyCullingParams(GraphBuilder, PassParameters->InstanceCullingDrawParams);
 					}
 
-					RenderPrePassEditorPrimitives(GraphBuilder, View, PassParameters, DrawRenderState, DepthPass.EarlyZPassMode);
+					RenderPrePassEditorPrimitives(GraphBuilder, View, PassParameters, DrawRenderState);
 				}
 			}
 		}
@@ -620,7 +562,7 @@ void FDeferredShadingSceneRenderer::RenderPrePass(FRDGBuilder& GraphBuilder, TAr
 						InstanceCullingManager.SetDummyCullingParams(GraphBuilder, PassParameters->InstanceCullingDrawParams);
 					}
 
-					RenderPrePassEditorPrimitives(GraphBuilder, View, PassParameters, DrawRenderState, DepthPass.EarlyZPassMode);
+					RenderPrePassEditorPrimitives(GraphBuilder, View, PassParameters, DrawRenderState);
 				}
 			}
 		}

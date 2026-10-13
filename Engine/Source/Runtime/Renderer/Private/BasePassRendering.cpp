@@ -1239,10 +1239,14 @@ static void RenderEditorPrimitivesForDPG(
 
 		View.SimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, DepthPriorityGroup, View.GetStereoPassInstanceFactor());
 
-		if (!View.Family->EngineShowFlags.CompositeEditorPrimitives)
+#if !UE_ENABLE_DEBUG_DRAWING
+		// Deprecated, to be removed: see FSceneRenderer::ShouldDrawViewElementsIntoSceneColor.
+		if (FSceneRenderer::ShouldDrawViewElementsIntoSceneColor(View))
 		{
+			const TIndirectArray<FMeshBatch, SceneRenderingAllocator>& ViewMeshElements = DepthPriorityGroup == SDPG_World ? View.ViewMeshElements : View.TopViewMeshElements;
+
 			DrawDynamicMeshPass(View, RHICmdList,
-				[&View, &DrawRenderState](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+				[&View, &DrawRenderState, &ViewMeshElements](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
 			{
 				FEditorPrimitivesBasePassMeshProcessor PassMeshProcessor(
 					View.Family->Scene->GetRenderScene(),
@@ -1254,38 +1258,16 @@ static void RenderEditorPrimitivesForDPG(
 
 				const uint64 DefaultBatchElementMask = ~0ull;
 
-				for (int32 MeshIndex = 0; MeshIndex < View.ViewMeshElements.Num(); MeshIndex++)
+				for (const FMeshBatch& MeshBatch : ViewMeshElements)
 				{
-					const FMeshBatch& MeshBatch = View.ViewMeshElements[MeshIndex];
 					PassMeshProcessor.AddMeshBatch(MeshBatch, DefaultBatchElementMask, nullptr);
 				}
 			});
 
 			const FBatchedElements& BatchedViewElements = DepthPriorityGroup == SDPG_World ? View.BatchedViewElements : View.TopBatchedViewElements;
-
-			DrawDynamicMeshPass(View, RHICmdList,
-				[&View, &DrawRenderState](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
-			{
-				FEditorPrimitivesBasePassMeshProcessor PassMeshProcessor(
-					View.Family->Scene->GetRenderScene(),
-					View.GetFeatureLevel(),
-					&View,
-					DrawRenderState,
-					false,
-					DynamicMeshPassContext);
-
-				const uint64 DefaultBatchElementMask = ~0ull;
-
-				for (int32 MeshIndex = 0; MeshIndex < View.TopViewMeshElements.Num(); MeshIndex++)
-				{
-					const FMeshBatch& MeshBatch = View.TopViewMeshElements[MeshIndex];
-					PassMeshProcessor.AddMeshBatch(MeshBatch, DefaultBatchElementMask, nullptr);
-				}
-			});
-
-			// Draw the view's batched simple elements(lines, sprites, etc).
-			View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false, 1.0f, EBlendModeFilter::All, View.GetStereoPassInstanceFactor());
+			BatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false, 1.0f, EBlendModeFilter::All, View.GetStereoPassInstanceFactor());
 		}
+#endif
 	});
 }
 
@@ -1293,14 +1275,14 @@ static bool HasEditorPrimitivesForDPG(const FViewInfo& View, ESceneDepthPriority
 {
 	bool bHasPrimitives = View.SimpleElementCollector.HasPrimitives(DepthPriorityGroup);
 
-	if (!View.Family->EngineShowFlags.CompositeEditorPrimitives)
+#if !UE_ENABLE_DEBUG_DRAWING
+	if (FSceneRenderer::ShouldDrawViewElementsIntoSceneColor(View))
 	{
-		const TIndirectArray<FMeshBatch, SceneRenderingAllocator>& ViewMeshElementList = (DepthPriorityGroup == SDPG_Foreground ? View.TopViewMeshElements : View.ViewMeshElements);
-		bHasPrimitives |= ViewMeshElementList.Num() > 0;
-
-		const FBatchedElements& BatchedViewElements = DepthPriorityGroup == SDPG_World ? View.BatchedViewElements : View.TopBatchedViewElements;
-		bHasPrimitives |= BatchedViewElements.HasPrimsToDraw();
+		const bool bIsWorld = DepthPriorityGroup == SDPG_World;
+		bHasPrimitives |= (bIsWorld ? View.ViewMeshElements : View.TopViewMeshElements).Num() > 0;
+		bHasPrimitives |= (bIsWorld ? View.BatchedViewElements : View.TopBatchedViewElements).HasPrimsToDraw();
 	}
+#endif
 
 	return bHasPrimitives;
 }

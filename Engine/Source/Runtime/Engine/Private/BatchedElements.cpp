@@ -463,7 +463,7 @@ bool FBatchedElementsHDROutput::IsST2084() const
 }
 
 /** Translates a ESimpleElementBlendMode into a RHI state change for rendering a mesh with the blend mode normally. */
-static void SetBlendState(FRHICommandList& RHICmdList, FGraphicsPipelineStateInitializer& GraphicsPSOInit, ESimpleElementBlendMode BlendMode)
+static void SetBlendState(FRHICommandList& RHICmdList, FGraphicsPipelineStateInitializer& GraphicsPSOInit, ESimpleElementBlendMode BlendMode, bool bWriteAlphaCoverage)
 {
 	// Override blending operations to accumulate alpha
 	static const auto CVarCompositeMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.UI.CompositeMode"));
@@ -471,8 +471,9 @@ static void SetBlendState(FRHICommandList& RHICmdList, FGraphicsPipelineStateIni
 	const bool bCompositeUI = GRHISupportsHDROutput
 		&& CVarCompositeMode && CVarCompositeMode->GetValueOnRenderThread() != 0 
 		&& IsHDREnabled();
-
-	if (bCompositeUI)
+	bWriteAlphaCoverage = bWriteAlphaCoverage || bCompositeUI;
+	
+	if (bWriteAlphaCoverage)
 	{
 		// Compositing to offscreen buffer, so alpha needs to be accumulated in a sensible manner
 		switch (BlendMode)
@@ -573,6 +574,16 @@ static TShaderRef<TSimpleElementPixelShader> GetPixelShader(ESimpleElementBlendM
 	return TShaderMapRef<TSimpleElementPixelShader>(GetGlobalShaderMap(ShaderPlatform));
 }
 
+/** Sets all legacy parameters of a simple element pixel shader, followed by the ForceOpaqueAlpha override, in the same batch. */
+template<typename TShaderType, typename... TArguments>
+static void SetSimpleElementPSParameters(FRHICommandList& RHICmdList, const TShaderRef<TShaderType>& PixelShader, bool bForceOpaqueAlpha, TArguments&&... Arguments)
+{
+	FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
+	PixelShader->SetParameters(BatchedParameters, Forward<TArguments>(Arguments)...);
+	PixelShader->SetForceOpaqueAlpha(BatchedParameters, bForceOpaqueAlpha);
+	RHICmdList.SetBatchedShaderParameters(PixelShader.GetPixelShader(), BatchedParameters);
+}
+
 /**
  * Sets the appropriate vertex and pixel shader.
  */
@@ -589,10 +600,15 @@ void FBatchedElements::PrepareShaders(
 	const FBatchedElementsHDROutput& HDROutput,
 	const FDepthFieldGlowInfo* GlowInfo,
 	const FSceneView& View,
+	bool bWriteAlphaCoverage,
 	float OpacityMaskRefVal
 	) const
 {
 	const EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
+
+	// Opaque and masked elements fully cover their pixels. Translucent blend modes rely on the shader's alpha output for blending,
+	// so their coverage is accumulated by the blend state instead (see SetBlendState).
+	const bool bForceOpaqueAlpha = bWriteAlphaCoverage && GetBlendModeFilter(BlendMode) == EBlendModeFilter::OpaqueAndMasked;
 
 	// used to mask individual channels and desaturate
 	FMatrix ColorWeights( FPlane(1, 0, 0, 0), FPlane(0, 1, 0, 0), FPlane(0, 0, 1, 0), FPlane(0, 0, 0, 0) );
@@ -632,14 +648,14 @@ void FBatchedElements::PrepareShaders(
 		if( bAlphaOnly )
 		{
 			MaskedBlendMode = SE_BLEND_Opaque;
-			SetBlendState(RHICmdList, GraphicsPSOInit, MaskedBlendMode);
+			SetBlendState(RHICmdList, GraphicsPSOInit, MaskedBlendMode, bWriteAlphaCoverage);
 			
 			R.W = G.W = B.W = 1.0f;
 		}
 		else
 		{
 			MaskedBlendMode = !bAlphaChannel ? SE_BLEND_Opaque : SE_BLEND_Translucent;  // If alpha channel is disabled, do not allow alpha blending
-			SetBlendState(RHICmdList, GraphicsPSOInit, MaskedBlendMode);
+			SetBlendState(RHICmdList, GraphicsPSOInit, MaskedBlendMode, bWriteAlphaCoverage);
 
 			// Determine the red, green, blue and alpha components of their respective weights to enable that colours prominence
 			R.X = bRedChannel ? 1.0f : 0.0f;
@@ -706,7 +722,7 @@ void FBatchedElements::PrepareShaders(
 					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
 
 
-					SetShaderParametersLegacyPS(RHICmdList, MaskedPixelShader, &View, Texture, Gamma, HDROutput, OpacityMaskRefVal, BlendMode);
+					SetSimpleElementPSParameters(RHICmdList, MaskedPixelShader, bForceOpaqueAlpha, &View, Texture, Gamma, HDROutput, OpacityMaskRefVal, BlendMode);
 				}
 				else
 				{
@@ -715,7 +731,7 @@ void FBatchedElements::PrepareShaders(
 
 					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
 
-					SetShaderParametersLegacyPS(RHICmdList, MaskedPixelShader, &View, Texture, Gamma, HDROutput, OpacityMaskRefVal, BlendMode);
+					SetSimpleElementPSParameters(RHICmdList, MaskedPixelShader, bForceOpaqueAlpha, &View, Texture, Gamma, HDROutput, OpacityMaskRefVal, BlendMode);
 				}
 			}
 			// render distance field elements
@@ -730,7 +746,9 @@ void FBatchedElements::PrepareShaders(
 					BlendMode == SE_BLEND_TranslucentDistanceFieldShadowed)
 				{
 					// enable alpha blending and disable clip ref value for translucent rendering
-					GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGB, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha>::GetRHI();
+					GraphicsPSOInit.BlendState = bWriteAlphaCoverage
+						? TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI()
+						: TStaticBlendState<CW_RGB, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha>::GetRHI();
 					AlphaRefVal = 0.0f;
 				}
 				else
@@ -754,9 +772,10 @@ void FBatchedElements::PrepareShaders(
 					BlendMode == SE_BLEND_TranslucentDistanceFieldShadowed
 					);
 
-				SetShaderParametersLegacyPS(
+				SetSimpleElementPSParameters(
 					RHICmdList,
 					DistanceFieldPixelShader,
+					bForceOpaqueAlpha,
 					Texture,
 					Gamma,
 					HDROutput,
@@ -772,7 +791,7 @@ void FBatchedElements::PrepareShaders(
 			}
 			else if(BlendMode == SE_BLEND_TranslucentAlphaOnly || BlendMode == SE_BLEND_TranslucentAlphaOnlyWriteAlpha)
 			{
-				SetBlendState(RHICmdList, GraphicsPSOInit, BlendMode);
+				SetBlendState(RHICmdList, GraphicsPSOInit, BlendMode, bWriteAlphaCoverage);
 
 				if (FMath::Abs(Gamma - 1.0f) < UE_KINDA_SMALL_NUMBER && !HDROutput.IsHDR())
 				{
@@ -804,7 +823,7 @@ void FBatchedElements::PrepareShaders(
 			}
 			else
 			{
-				SetBlendState(RHICmdList, GraphicsPSOInit, BlendMode);
+				SetBlendState(RHICmdList, GraphicsPSOInit, BlendMode, bWriteAlphaCoverage);
 	
 				if (FMath::Abs(Gamma - 1.0f) < UE_KINDA_SMALL_NUMBER && !HDROutput.IsHDR())
 				{
@@ -814,7 +833,7 @@ void FBatchedElements::PrepareShaders(
 
 					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
 
-					SetShaderParametersLegacyPS(RHICmdList, PixelShader, &View, Texture);
+					SetSimpleElementPSParameters(RHICmdList, PixelShader, bForceOpaqueAlpha, &View, Texture);
 				}
 				else
 				{
@@ -837,7 +856,7 @@ void FBatchedElements::PrepareShaders(
 					GraphicsPSOInit.BoundShaderState.PixelShaderRHI = BasePixelShader.GetPixelShader();
 					SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
 
-					SetShaderParametersLegacyPS(RHICmdList, BasePixelShader, &View, Texture, Gamma, HDROutput, BlendMode);
+					SetSimpleElementPSParameters(RHICmdList, BasePixelShader, bForceOpaqueAlpha, &View, Texture, Gamma, HDROutput, BlendMode);
 				}
 			}
 		}
@@ -921,12 +940,25 @@ FSceneView FBatchedElements::CreateProxySceneView(const FMatrix& ProjectionMatri
 	return CreateProxySceneView(ProjectionMatrix, ViewRect, GMaxRHIShaderPlatform);
 }
 
-bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& View, bool bHitTesting, float Gamma /* = 1.0f */, EBlendModeFilter::Type Filter /* = EBlendModeFilter::All */, uint32 NumInstances /* = 1 */) const
+bool FBatchedElements::HasTranslucentPrimsToDraw() const
 {
-	return Draw(RHICmdList, DrawRenderState, View, bHitTesting, Gamma, Filter, NumInstances, FBatchedElementsHDROutput());
+	const bool bHasTranslucentSprite = Sprites.ContainsByPredicate([](const FBatchedSprite& Sprite)
+	{
+		return GetBlendModeFilter((ESimpleElementBlendMode)Sprite.BlendMode) == EBlendModeFilter::Translucent;
+	});
+
+	return bHasTranslucentSprite || MeshElements.ContainsByPredicate([](const FBatchedMeshElement& MeshElement)
+	{
+		return GetBlendModeFilter(MeshElement.BlendMode) == EBlendModeFilter::Translucent;
+	});
 }
 
-bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& View, bool bHitTesting, float Gamma, EBlendModeFilter::Type Filter, uint32 NumInstances, const FBatchedElementsHDROutput& HDROutput) const
+bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& View, bool bHitTesting, float Gamma /* = 1.0f */, EBlendModeFilter::Type Filter /* = EBlendModeFilter::All */, uint32 NumInstances /* = 1 */, bool bWriteAlphaCoverage /* = false */) const
+{
+	return Draw(RHICmdList, DrawRenderState, View, bHitTesting, Gamma, Filter, NumInstances, FBatchedElementsHDROutput(), bWriteAlphaCoverage);
+}
+
+bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcessorRenderState& DrawRenderState, const FSceneView& View, bool bHitTesting, float Gamma, EBlendModeFilter::Type Filter, uint32 NumInstances, const FBatchedElementsHDROutput& HDROutput, bool bWriteAlphaCoverage /* = false */) const
 {
 	const FViewMatrices& ViewMatrices = View.ViewMatrices;
 	const FIntRect& UnscaledViewRect = View.UnscaledViewRect;
@@ -978,7 +1010,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 				GraphicsPSOInit.PrimitiveType = PT_LineList;
 
 				// Set the appropriate pixel shader parameters & shader state for the non-textured elements.
-				PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, SE_BLEND_Opaque, RelativeMatrices, BatchedElementParameters, GWhiteTexture, bHitTesting, Gamma, HDROutput, /*GlowInfo=*/ nullptr, View);
+				PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, SE_BLEND_Opaque, RelativeMatrices, BatchedElementParameters, GWhiteTexture, bHitTesting, Gamma, HDROutput, /*GlowInfo=*/ nullptr, View, bWriteAlphaCoverage);
 
 				FBufferRHIRef VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("Lines"), BUF_Volatile, MakeConstArrayView(LineVertices));
 
@@ -1005,7 +1037,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 			GraphicsPSOInit.PrimitiveType = PT_TriangleList;
 
 			// Set the appropriate pixel shader parameters & shader state for the non-textured elements.
-			PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, SE_BLEND_Opaque, RelativeMatrices, BatchedElementParameters, GWhiteTexture, bHitTesting, Gamma, HDROutput, /*GlowInfo=*/ nullptr, View);
+			PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, SE_BLEND_Opaque, RelativeMatrices, BatchedElementParameters, GWhiteTexture, bHitTesting, Gamma, HDROutput, /*GlowInfo=*/ nullptr, View, bWriteAlphaCoverage);
 
 			// Draw points
 			DrawPointElements(RHICmdList, WorldToClip, ViewportSizeX, ViewportSizeY, CameraX, CameraY, NumInstances);
@@ -1052,7 +1084,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 					FRasterizerStateInitializerRHI Initializer(FM_Solid, CM_None, 0, DepthBiasThisBatch, ERasterizerDepthClipMode::DepthClip, bEnableMSAA);
 					auto RasterState = RHICreateRasterizerState(Initializer);
 					GraphicsPSOInit.RasterizerState = RasterState.GetReference();
-					PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, SE_BLEND_AlphaBlend, RelativeMatrices, BatchedElementParameters, GWhiteTexture, bHitTesting, Gamma, HDROutput, /*GlowInfo=*/ nullptr, View);
+					PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, SE_BLEND_AlphaBlend, RelativeMatrices, BatchedElementParameters, GWhiteTexture, bHitTesting, Gamma, HDROutput, /*GlowInfo=*/ nullptr, View, bWriteAlphaCoverage);
 
 					const FRHIBufferCreateDesc Desc =
 						FRHIBufferCreateDesc::CreateVertex<FSimpleElementVertex>(TEXT("ThickLines"), VertPerLine * NumLinesThisBatch)
@@ -1326,7 +1358,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 					Initializer.DepthBias = DepthBias;
 					auto RasterState = RHICreateRasterizerState(Initializer);
 					GraphicsPSOInit.RasterizerState = RasterState.GetReference();
-					PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, SE_BLEND_Opaque, RelativeMatrices, BatchedElementParameters, GWhiteTexture, bHitTesting, Gamma, HDROutput, /*GlowInfo=*/ nullptr, View);
+					PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, SE_BLEND_Opaque, RelativeMatrices, BatchedElementParameters, GWhiteTexture, bHitTesting, Gamma, HDROutput, /*GlowInfo=*/ nullptr, View, bWriteAlphaCoverage);
 
 					int32 NumTris = MaxTri - MinTri;
 					RHICmdList.DrawPrimitive(MinTri * 3, NumTris, NumInstances);
@@ -1437,7 +1469,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 						const int32 SpriteNum = SpriteIndex - BatchStartIndex;
 						const int32 BaseVertex = BatchStartIndex * 6;
 						const int32 PrimCount = SpriteNum * 2;
-						PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, CurrentBlendMode, RelativeMatrices, BatchedElementParameters, CurrentTexture, bHitTesting, Gamma, HDROutput, /*GlowInfo=*/ nullptr, View, CurrentOpacityMask);
+						PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, CurrentBlendMode, RelativeMatrices, BatchedElementParameters, CurrentTexture, bHitTesting, Gamma, HDROutput, /*GlowInfo=*/ nullptr, View, bWriteAlphaCoverage, CurrentOpacityMask);
 						RHICmdList.SetStreamSource(0, VertexBufferRHI, 0);
 						RHICmdList.DrawPrimitive(BaseVertex, PrimCount, NumInstances);
 
@@ -1484,7 +1516,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 						MeshElement.Texture ? *MeshElement.Texture->GetFriendlyName() : TEXT(""));
 
 					// Set the appropriate pixel shader for the mesh.
-					PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, MeshElement.BlendMode, RelativeMatrices, MeshElement.BatchedElementParameters, MeshElement.Texture, bHitTesting, Gamma, HDROutput, &MeshElement.GlowInfo, View);
+					PrepareShaders(RHICmdList, GraphicsPSOInit, StencilRef, MeshElement.BlendMode, RelativeMatrices, MeshElement.BatchedElementParameters, MeshElement.Texture, bHitTesting, Gamma, HDROutput, &MeshElement.GlowInfo, View, bWriteAlphaCoverage);
 
 					FBufferRHIRef IndexBufferRHI = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("MeshElements"), EBufferUsageFlags::Volatile, MakeConstArrayView(MeshElement.Indices));
 

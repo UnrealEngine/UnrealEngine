@@ -59,17 +59,13 @@
 #include "PostProcess/DiaphragmDOF.h"
 #include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessAA.h"
+#include "PostProcess/PostProcessAuthoringOverlay.h"
 #include "PostProcess/PostProcessBloomSetup.h"
 #include "PostProcess/PostProcessBokehDOF.h"
 #if WITH_EDITOR
 	#include "PostProcess/PostProcessBufferInspector.h"
 #endif
 #include "PostProcess/PostProcessCombineLUTs.h"
-#include "PostProcess/PostProcessCompositeDebugPrimitives.h"
-#if WITH_EDITOR
-	#include "PostProcess/PostProcessCompositeEditorPrimitives.h"
-#endif
-#include "PostProcess/PostProcessCompositePrimitivesCommon.h"
 #include "PostProcess/PostProcessDeviceEncodingOnly.h"
 #include "PostProcess/PostProcessDOF.h"
 #include "PostProcess/PostProcessDownsample.h"
@@ -87,7 +83,6 @@
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "PostProcess/PostProcessMobile.h"
 #include "PostProcess/PostProcessMotionBlur.h"
-#include "PostProcess/PostProcessSelectionOutline.h"
 #include "PostProcess/PostProcessStreamingAccuracyLegend.h"
 #include "PostProcess/PostProcessSubsurface.h"
 #include "PostProcess/PostProcessTestImage.h"
@@ -589,9 +584,7 @@ void AddPostProcessingPasses(
 		VisualizeVirtualShadowMaps_PreEditorPrimitives,
 		VisualizeGBuffer,
 		ChannelMask,
-		SelectionOutline,
-		EditorPrimitive,
-		DebugPrimitive,
+		AuthoringOverlay,
 		VisualizeVirtualShadowMaps_PostEditorPrimitives,
 		VisualizeVirtualTexture,
 		VisualizeShadingModels,
@@ -658,9 +651,7 @@ void AddPostProcessingPasses(
 		TEXT("VisualizeVirtualShadowMaps_PreEditorPrimitives"),
 		TEXT("VisualizeGBuffer"),
 		TEXT("ChannelMask"),
-		TEXT("SelectionOutline"),
-		TEXT("EditorPrimitive"),
-		TEXT("DebugPrimitive"),
+		TEXT("AuthoringOverlay"),
 		TEXT("VisualizeVirtualShadowMaps_PostEditorPrimitives"),
 		TEXT("VisualizeVirtualTexture"),
 		TEXT("VisualizeShadingModels"),
@@ -709,8 +700,6 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeAmbientLightingVolumes, GIsEditor && Scene && View.Family && ShouldRenderAmbientLightingVolume(Scene, *View.Family) && View.Family->EngineShowFlags.VisualizeAmbientLightingVolumes);
 	PassSequence.SetEnabled(EPass::VisualizeLevelInstance, GIsEditor && EngineShowFlags.EditingLevelInstance && EngineShowFlags.VisualizeLevelInstanceEditing && !bVisualizeHDR);
 	PassSequence.SetEnabled(EPass::ChannelMask, View.Family->ChannelMaskParams.ColorChannelMask != EColorChannelMask::All || View.Family->ChannelMaskParams.bDrawAlphaBlendedCheckerboard);
-	PassSequence.SetEnabled(EPass::SelectionOutline, GIsEditor && EngineShowFlags.Selection && EngineShowFlags.SelectionOutline && !EngineShowFlags.Wireframe && !bVisualizeHDR);
-	PassSequence.SetEnabled(EPass::EditorPrimitive, FSceneRenderer::ShouldCompositeEditorPrimitives(View));
 #else
 	PassSequence.SetEnabled(EPass::VisualizeSkyAtmosphere, false);
 	PassSequence.SetEnabled(EPass::VisualizeSkyLightIlluminanceMeter, false);
@@ -720,8 +709,6 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeAmbientLightingVolumes, false);
 	PassSequence.SetEnabled(EPass::VisualizeLevelInstance, false);
 	PassSequence.SetEnabled(EPass::ChannelMask, false);
-	PassSequence.SetEnabled(EPass::SelectionOutline, false);
-	PassSequence.SetEnabled(EPass::EditorPrimitive, false);
 #endif
 
 #if WITH_EDITOR || !UE_BUILD_SHIPPING
@@ -732,7 +719,8 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeVirtualShadowMaps_PostEditorPrimitives, false);
 #endif
 
-	PassSequence.SetEnabled(EPass::DebugPrimitive, IsDebugPrimitivePassEnabled(View));
+	const FAuthoringOverlayLayers AuthoringOverlayLayers = GetAuthoringOverlayLayers(View, EShadingPath::Deferred);
+	PassSequence.SetEnabled(EPass::AuthoringOverlay, AuthoringOverlayLayers.IsAnyEnabled());
 	PassSequence.SetEnabled(EPass::VisualizeVirtualTexture, EngineShowFlags.VisualizeVirtualTexture && bViewDebugMaterialsEnabled);
 	PassSequence.SetEnabled(EPass::VisualizeShadingModels, EngineShowFlags.VisualizeShadingModels);
 	PassSequence.SetEnabled(EPass::VisualizeGBufferHints, EngineShowFlags.GBufferHints);
@@ -2060,51 +2048,34 @@ void AddPostProcessingPasses(
 		PassInputs.SceneColor = SceneColor;
 		SceneColor = ChannelMask::AddChannelMaskPass(GraphBuilder, View, PassInputs);
 	}
-
-	if (PassSequence.IsEnabled(EPass::SelectionOutline))
-	{
-		FSelectionOutlineInputs PassInputs;
-		PassSequence.AcceptOverrideIfLastPass(EPass::SelectionOutline, PassInputs.OverrideOutput);
-		PassInputs.SceneColor = SceneColor;
-		PassInputs.SceneDepth = SceneDepth;
-		PassInputs.SceneTextures.SceneTextures = Inputs.SceneTextures;
-		if (bApplyLensDistortionInTSR)
-		{
-			PassInputs.LensDistortionLUT = View.LensDistortionLUT;
-		}
-		SceneColor = AddSelectionOutlinePass(GraphBuilder, View, SceneUniformBuffer, PassInputs, NaniteRasterResults, InstancedEditorDepthTexture);
-	}
-
-	if (PassSequence.IsEnabled(EPass::EditorPrimitive))
-	{
-		FCompositePrimitiveInputs PassInputs;
-		if (PassSequence.AcceptOverrideIfLastPass(EPass::EditorPrimitive, PassInputs.OverrideOutput))
-		{
-			PassInputs.OverrideDepthOutput = ViewFamilyDepthOutput;
-		}
-		PassInputs.SceneColor = SceneColor;
-		PassInputs.SceneDepth = SceneDepth;
-		PassInputs.BasePassType = FCompositePrimitiveInputs::EBasePassType::Deferred;
-		if (bApplyLensDistortionInTSR)
-		{
-			PassInputs.LensDistortionLUT = View.LensDistortionLUT;
-		}
-		PassInputs.OccludedDitheringPatternSize = View.CompositePrimitiveParams.OccludedDitheringPatternSize;
-		PassInputs.OccludedDithering = View.CompositePrimitiveParams.OccludedDithering;
-		PassInputs.OccludedBrightness = View.CompositePrimitiveParams.OccludedBrightness;
-		SceneColor = AddEditorPrimitivePass(GraphBuilder, View, PassInputs, InstanceCullingManager);
-	}
 #endif //WITH_EDITOR
 
 #if UE_ENABLE_DEBUG_DRAWING
-	if (PassSequence.IsEnabled(EPass::DebugPrimitive))
+	if (PassSequence.IsEnabled(EPass::AuthoringOverlay))
 	{
-		FCompositePrimitiveInputs PassInputs;
-		PassSequence.AcceptOverrideIfLastPass(EPass::DebugPrimitive, PassInputs.OverrideOutput);
+		FAuthoringOverlayPassInputs PassInputs;
+		if (PassSequence.AcceptOverrideIfLastPass(EPass::AuthoringOverlay, PassInputs.OverrideOutput))
+		{
+			PassInputs.OverrideDepthOutput = ViewFamilyDepthOutput;
+		}
+		PassInputs.Layers = AuthoringOverlayLayers;
 		PassInputs.SceneColor = SceneColor;
 		PassInputs.SceneDepth = SceneDepth;
+		PassInputs.SceneColorEncoding = PassSequence.IsEnabled(EPass::Tonemap) && bPostProcessingEnabled && !DoShowFlagsForceTonemapperGammaOnly(*View.Family)
+			? EAuthoringOverlaySceneColorEncoding::OutputDevice
+			: EAuthoringOverlaySceneColorEncoding::DisplayGamma;
+		PassInputs.SceneTextures.SceneTextures = Inputs.SceneTextures;
+		PassInputs.InstancedEditorDepthTexture = &InstancedEditorDepthTexture;
+		PassInputs.NaniteRasterResults = NaniteRasterResults;
+		PassInputs.ShadingPath = EShadingPath::Deferred;
+		PassInputs.InstanceCullingManager = &InstanceCullingManager;
+		if (bApplyLensDistortionInTSR)
+		{
+			PassInputs.LensDistortionLUT = View.LensDistortionLUT;
+		}
+		PassInputs.VirtualShadowMapArray = VirtualShadowMapArray;
 
-		SceneColor = AddDebugPrimitivePass(GraphBuilder, View, ViewIndex, SceneUniformBuffer, VirtualShadowMapArray, PassInputs);
+		SceneColor = AddAuthoringOverlayPasses(GraphBuilder, View, ViewIndex, SceneUniformBuffer, PassInputs);
 	}
 #endif
 	
@@ -2416,7 +2387,8 @@ void AddDebugViewPostProcessingPasses(
 	FSceneUniformBuffer& SceneUniformBuffer,
 	const FPostProcessingInputs& Inputs,
 	const Nanite::FRasterResults* NaniteRasterResults,
-	FVirtualShadowMapArray* VirtualShadowMapArray)
+	FVirtualShadowMapArray* VirtualShadowMapArray,
+	FInstanceCullingManager& InstanceCullingManager)
 {
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderPostProcessing);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PostProcessing_Process);
@@ -2446,8 +2418,7 @@ void AddDebugViewPostProcessingPasses(
 		Visualize,
 		TonemapAfter,
 		VisualizeVirtualShadowMaps_PreEditorPrimitives,
-		SelectionOutline,
-		DebugPrimitive,
+		AuthoringOverlay,
 		VisualizeVirtualShadowMaps_PostEditorPrimitives,
 		PrimaryUpscale,
 		SecondaryUpscale,
@@ -2459,8 +2430,7 @@ void AddDebugViewPostProcessingPasses(
 		TEXT("Visualize"),
 		TEXT("TonemapAfter"),
 		TEXT("VisualizeVirtualShadowMaps_PreEditorPrimitives"),
-		TEXT("SelectionOutline"),
-		TEXT("DebugPrimitive"),
+		TEXT("AuthoringOverlay"),
 		TEXT("VisualizeVirtualShadowMaps_PostEditorPrimitives"),
 		TEXT("PrimaryUpscale"),
 		TEXT("SecondaryUpscale")
@@ -2472,7 +2442,6 @@ void AddDebugViewPostProcessingPasses(
 	PassSequence.SetNames(PassNames, UE_ARRAY_COUNT(PassNames));
 	PassSequence.SetEnabled(EPass::Visualize, true);
 	PassSequence.SetEnabled(EPass::TonemapAfter, bTonemapAfter);
-	PassSequence.SetEnabled(EPass::SelectionOutline, GIsEditor);
 
 #if WITH_EDITOR || !UE_BUILD_SHIPPING
 	PassSequence.SetEnabled(EPass::VisualizeVirtualShadowMaps_PreEditorPrimitives, VirtualShadowMapArray != nullptr && VirtualShadowMapArray->IsVisualizePassEnabled(View, ViewIndex, EVSMVisualizationPostPass::PreEditorPrimitives));
@@ -2481,7 +2450,9 @@ void AddDebugViewPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeVirtualShadowMaps_PreEditorPrimitives, false);
 	PassSequence.SetEnabled(EPass::VisualizeVirtualShadowMaps_PostEditorPrimitives, false);
 #endif
-	PassSequence.SetEnabled(EPass::DebugPrimitive, IsDebugPrimitivePassEnabled(View));
+
+	const FAuthoringOverlayLayers AuthoringOverlayLayers = GetAuthoringOverlayLayers(View, EShadingPath::Deferred);
+	PassSequence.SetEnabled(EPass::AuthoringOverlay, AuthoringOverlayLayers.IsAnyEnabled());
 	PassSequence.SetEnabled(EPass::PrimaryUpscale, View.ViewRect.Size() != View.GetSecondaryViewRectSize() && View.PrimaryScreenPercentageMethod != EPrimaryScreenPercentageMethod::TemporalUpscale);
 	PassSequence.SetEnabled(EPass::SecondaryUpscale, View.RequiresSecondaryUpscale() || View.Family->GetSecondarySpatialUpscalerInterface() != nullptr);
 	PassSequence.Finalize();
@@ -2703,29 +2674,23 @@ void AddDebugViewPostProcessingPasses(
 		SceneColor = VirtualShadowMapArray->AddVisualizePass(GraphBuilder, View, ViewIndex, EVSMVisualizationPostPass::PreEditorPrimitives, SceneUniformBuffer, SceneColor, SceneDepth, OverrideOutput);
 	}
 
-#if WITH_EDITOR
-	if (PassSequence.IsEnabled(EPass::SelectionOutline))
-	{
-		FSelectionOutlineInputs PassInputs;
-		PassSequence.AcceptOverrideIfLastPass(EPass::SelectionOutline, PassInputs.OverrideOutput);
-		PassInputs.SceneColor = SceneColor;
-		PassInputs.SceneDepth = SceneDepth;
-		PassInputs.SceneTextures.SceneTextures = Inputs.SceneTextures;
-
-		FRDGTextureRef DummyStencilTexture = nullptr;
-		SceneColor = AddSelectionOutlinePass(GraphBuilder, View, SceneUniformBuffer, PassInputs, NaniteRasterResults, DummyStencilTexture);
-	}
-#endif
-
 #if UE_ENABLE_DEBUG_DRAWING
-	if (PassSequence.IsEnabled(EPass::DebugPrimitive))
+	if (PassSequence.IsEnabled(EPass::AuthoringOverlay))
 	{
-		FCompositePrimitiveInputs PassInputs;
-		PassSequence.AcceptOverrideIfLastPass(EPass::DebugPrimitive, PassInputs.OverrideOutput);
+		FAuthoringOverlayPassInputs PassInputs;
+		PassSequence.AcceptOverrideIfLastPass(EPass::AuthoringOverlay, PassInputs.OverrideOutput);
+		PassInputs.Layers = AuthoringOverlayLayers;
 		PassInputs.SceneColor = SceneColor;
 		PassInputs.SceneDepth = SceneDepth;
+		// Debug view modes only use the gamma-only tonemapper, if any.
+		PassInputs.SceneColorEncoding = EAuthoringOverlaySceneColorEncoding::DisplayGamma;
+		PassInputs.SceneTextures.SceneTextures = Inputs.SceneTextures;
+		PassInputs.NaniteRasterResults = NaniteRasterResults;
+		PassInputs.ShadingPath = EShadingPath::Deferred;
+		PassInputs.VirtualShadowMapArray = VirtualShadowMapArray;
+		PassInputs.InstanceCullingManager = &InstanceCullingManager;
 
-		SceneColor = AddDebugPrimitivePass(GraphBuilder, View, ViewIndex, SceneUniformBuffer, VirtualShadowMapArray, PassInputs);
+		SceneColor = AddAuthoringOverlayPasses(GraphBuilder, View, ViewIndex, SceneUniformBuffer, PassInputs);
 	}
 #endif
 
@@ -2930,9 +2895,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		VisualizeSkyLightIlluminanceMeter,
 		VisualizeGBuffer,
 		ChannelMask,
-		SelectionOutline,
-		EditorPrimitive,
-		DebugPrimitive,
+		AuthoringOverlay,
 		PrimaryUpscale,
 		SecondaryUpscale,
 		Visualize,
@@ -2979,9 +2942,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		TEXT("VisualizeSkyLightIlluminanceMeter"),
 		TEXT("VisualizeGBuffer"),
 		TEXT("ChannelMask"),
-		TEXT("SelectionOutline"),
-		TEXT("EditorPrimitive"),
-		TEXT("DebugPrimitive"),
+		TEXT("AuthoringOverlay"),
 		TEXT("PrimaryUpscale"),
 		TEXT("SecondaryUpscale"),
 		TEXT("Visualize"),
@@ -3038,17 +2999,13 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 #if WITH_EDITOR
 	PassSequence.SetEnabled(EPass::VisualizeSkyLightIlluminanceMeter, Scene && Scene->SkyLight && View.Family->EngineShowFlags.VisualizeSkyLightIlluminance);
 	PassSequence.SetEnabled(EPass::ChannelMask, View.Family->ChannelMaskParams.ColorChannelMask != EColorChannelMask::All || View.Family->ChannelMaskParams.bDrawAlphaBlendedCheckerboard);
-	PassSequence.SetEnabled(EPass::SelectionOutline, GIsEditor && View.Family->EngineShowFlags.Selection && View.Family->EngineShowFlags.SelectionOutline && !View.Family->EngineShowFlags.Wireframe);
-	PassSequence.SetEnabled(EPass::EditorPrimitive, FSceneRenderer::ShouldCompositeEditorPrimitives(View));
 #else
 	PassSequence.SetEnabled(EPass::VisualizeSkyLightIlluminanceMeter, false);
 	PassSequence.SetEnabled(EPass::ChannelMask, false);
-	PassSequence.SetEnabled(EPass::SelectionOutline, false);
-	PassSequence.SetEnabled(EPass::EditorPrimitive, false);
 #endif
 
-	// Debug primitive compositing does not currently support mobile multi-view
-	PassSequence.SetEnabled(EPass::DebugPrimitive, IsDebugPrimitivePassEnabled(View) && !View.UsesMobileMultiViewShaders());
+	const FAuthoringOverlayLayers AuthoringOverlayLayers = GetAuthoringOverlayLayers(View, EShadingPath::Mobile);
+	PassSequence.SetEnabled(EPass::AuthoringOverlay, AuthoringOverlayLayers.IsAnyEnabled());
 	PassSequence.SetEnabled(EPass::PrimaryUpscale, bShouldPrimaryUpscale);
 	// Mobile is different from the deferred that the secondary upscale logic only runs when the interface is available
 	// While the deferred itself has a fallback when secondary upscaler interface is not present.
@@ -3898,48 +3855,39 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		PassInputs.SceneColor = SceneColor;
 		SceneColor = ChannelMask::AddChannelMaskPass(GraphBuilder, View, PassInputs);
 	}
-	
-	// Show the selection outline if it is in the editor and we aren't in wireframe 
-	// If the engine is in demo mode and game view is on we also do not show the selection outline
-	if (PassSequence.IsEnabled(EPass::SelectionOutline))
-	{
-		FSelectionOutlineInputs PassInputs;
-		PassSequence.AcceptOverrideIfLastPass(EPass::SelectionOutline, PassInputs.OverrideOutput);
-		PassInputs.SceneColor = SceneColor;
-		PassInputs.SceneDepth = SceneDepth;
-		PassInputs.SceneTextures = GetSceneTextureShaderParameters(Inputs.SceneTextures);
+#endif
 
-		// TODO: Nanite - pipe through results
-		FRDGTextureRef DummyStencilTexture = nullptr;
-		SceneColor = AddSelectionOutlinePass(GraphBuilder, View, SceneUniformBuffer, PassInputs, nullptr, DummyStencilTexture);
-	}
-
-	if (PassSequence.IsEnabled(EPass::EditorPrimitive))
+#if UE_ENABLE_DEBUG_DRAWING
+	if (PassSequence.IsEnabled(EPass::AuthoringOverlay))
 	{
-		FCompositePrimitiveInputs PassInputs;
-		if (PassSequence.AcceptOverrideIfLastPass(EPass::EditorPrimitive, PassInputs.OverrideOutput))
+		FAuthoringOverlayPassInputs PassInputs;
+		if (PassSequence.AcceptOverrideIfLastPass(EPass::AuthoringOverlay, PassInputs.OverrideOutput))
 		{
 			PassInputs.OverrideDepthOutput = ViewFamilyDepthOutput;
 		}
+		PassInputs.Layers = AuthoringOverlayLayers;
 		PassInputs.SceneColor = SceneColor;
 		PassInputs.SceneDepth = SceneDepth;
-		PassInputs.BasePassType = FCompositePrimitiveInputs::EBasePassType::Mobile;
-
-		SceneColor = AddEditorPrimitivePass(GraphBuilder, View, PassInputs, InstanceCullingManager);
-	}
-#endif
-
-
-#if UE_ENABLE_DEBUG_DRAWING
-	if (PassSequence.IsEnabled(EPass::DebugPrimitive)) //Create new debug pass sequence
-	{
-		FCompositePrimitiveInputs PassInputs;
-		PassSequence.AcceptOverrideIfLastPass(EPass::DebugPrimitive, PassInputs.OverrideOutput);
-		PassInputs.SceneColor = SceneColor;
-		PassInputs.SceneDepth = SceneDepth;
+		if (PassSequence.IsEnabled(EPass::Tonemap))
+		{
+			PassInputs.SceneColorEncoding = !IsMobileHDR() || DoShowFlagsForceTonemapperGammaOnly(*View.Family)
+				? EAuthoringOverlaySceneColorEncoding::DisplayGamma
+				: EAuthoringOverlaySceneColorEncoding::OutputDevice;
+		}
+		else
+		{
+			// The tonemapper is skipped when the scene color and view family textures are sRGB (IsMobileColorsRGB()).
+			PassInputs.SceneColorEncoding = EnumHasAnyFlags(SceneColor.Texture->Desc.Flags, TexCreate_SRGB)
+				? EAuthoringOverlaySceneColorEncoding::Linear
+				: EAuthoringOverlaySceneColorEncoding::DisplayGamma;
+		}
+		PassInputs.SceneTextures = GetSceneTextureShaderParameters(Inputs.SceneTextures);
+		// TODO: Nanite - pipe through results for selection outlines
+		PassInputs.ShadingPath = EShadingPath::Mobile;
+		PassInputs.InstanceCullingManager = &InstanceCullingManager;
 		PassInputs.bUseMetalMSAAHDRDecode = bMetalMSAAHDRDecode;
 
-		SceneColor = AddDebugPrimitivePass(GraphBuilder, View, ViewIndex, SceneUniformBuffer, nullptr, PassInputs);
+		SceneColor = AddAuthoringOverlayPasses(GraphBuilder, View, ViewIndex, SceneUniformBuffer, PassInputs);
 	}
 #endif
 

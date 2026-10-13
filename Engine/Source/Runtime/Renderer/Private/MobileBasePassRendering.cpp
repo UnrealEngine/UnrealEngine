@@ -610,10 +610,14 @@ void FMobileSceneRenderer::RenderMobileEditorPrimitives(FRHICommandList& RHICmdL
 	View.SimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_World);
 	View.SimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground);
 
-	if (!View.Family->EngineShowFlags.CompositeEditorPrimitives)
+#if !UE_ENABLE_DEBUG_DRAWING
+	// Deprecated, to be removed: see FSceneRenderer::ShouldDrawViewElementsIntoSceneColor.
+	if (FSceneRenderer::ShouldDrawViewElementsIntoSceneColor(View))
 	{
-		DrawDynamicMeshPass(View, RHICmdList,
-			[&View, &DrawRenderState](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+		for (const TIndirectArray<FMeshBatch, SceneRenderingAllocator>* ViewMeshElements : { &View.ViewMeshElements, &View.TopViewMeshElements })
+		{
+			DrawDynamicMeshPass(View, RHICmdList,
+				[&View, &DrawRenderState, ViewMeshElements](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
 			{
 				FEditorPrimitivesBasePassMeshProcessor PassMeshProcessor(
 					View.Family->Scene->GetRenderScene(),
@@ -624,36 +628,13 @@ void FMobileSceneRenderer::RenderMobileEditorPrimitives(FRHICommandList& RHICmdL
 					DynamicMeshPassContext);
 
 				const uint64 DefaultBatchElementMask = ~0ull;
-					
-				for (int32 MeshIndex = 0; MeshIndex < View.ViewMeshElements.Num(); MeshIndex++)
+
+				for (const FMeshBatch& MeshBatch : *ViewMeshElements)
 				{
-					const FMeshBatch& MeshBatch = View.ViewMeshElements[MeshIndex];
 					PassMeshProcessor.AddMeshBatch(MeshBatch, DefaultBatchElementMask, nullptr);
 				}
 			});
-
-		// Draw the view's batched simple elements(lines, sprites, etc).
-		View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false);
-
-		DrawDynamicMeshPass(View, RHICmdList,
-			[&View, &DrawRenderState](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
-		{
-			FEditorPrimitivesBasePassMeshProcessor PassMeshProcessor(
-				View.Family->Scene->GetRenderScene(),
-				View.GetFeatureLevel(),
-				&View,
-				DrawRenderState,
-				false,
-				DynamicMeshPassContext);
-
-			const uint64 DefaultBatchElementMask = ~0ull;
-
-			for (int32 MeshIndex = 0; MeshIndex < View.TopViewMeshElements.Num(); MeshIndex++)
-			{
-				const FMeshBatch& MeshBatch = View.TopViewMeshElements[MeshIndex];
-				PassMeshProcessor.AddMeshBatch(MeshBatch, DefaultBatchElementMask, nullptr);
-			}
-		});
+		}
 		
 		// DrawDynamicMeshPass may change global InstanceCulling binding, so we need to restore it
 		{
@@ -663,10 +644,10 @@ void FMobileSceneRenderer::RenderMobileEditorPrimitives(FRHICommandList& RHICmdL
 			FUniformBufferStaticSlot InstanceCullingUBOSlot = FInstanceCullingContext::GetStaticUniformBufferSlot(View.GetShaderPlatform());
 			RHICmdList.SetStaticUniformBuffer(InstanceCullingUBOSlot, InstanceCullingBufferRHI);
 		}
-
-		// Draw the view's batched simple elements(lines, sprites, etc).
+		View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false);
 		View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false);
 	}
+#endif
 }
 
 #if UE_ENABLE_DEBUG_DRAWING

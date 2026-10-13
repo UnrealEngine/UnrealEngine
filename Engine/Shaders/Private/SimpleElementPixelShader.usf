@@ -23,6 +23,15 @@ SamplerState InTextureSampler;
 half4 TextureComponentReplicate;
 half4 TextureComponentReplicateAlpha;
 
+// 1 when opaque or masked elements are drawn into a render target which interprets alpha as coverage.
+float ForceOpaqueAlpha;
+
+float4 ApplyForceOpaqueAlpha(float4 Color)
+{
+	Color.a = ForceOpaqueAlpha > 0.0f ? 1.0f : Color.a;
+	return Color;
+}
+
 void ReplicateChannelSimpleElementShader(inout float4 BaseColor)
 {
 	ReplicateChannel(BaseColor, TextureComponentReplicate, TextureComponentReplicateAlpha);
@@ -84,7 +93,7 @@ void Main(
 	float4 BaseColor = ColourTexture2DSample(InTexture, InTextureSampler,TextureCoordinate);
 
 	ReplicateChannelSimpleElementShader(BaseColor);
-	OutColor = RETURN_COLOR(BaseColor * Color);	
+	OutColor = RETURN_COLOR(ApplyForceOpaqueAlpha(BaseColor * Color));	
 
 #if WRITE_TO_SHADING_MODEL
 	// Set the G buffer bits that indicate unlit
@@ -195,7 +204,7 @@ void GammaMain(
 {
 	float4 BaseColor = ColourTexture2DSample(InTexture, InTextureSampler,TextureCoordinate);
 	ReplicateChannelSimpleElementShader(BaseColor);
-	OutColor = BaseColor * Color;
+	OutColor = ApplyForceOpaqueAlpha(BaseColor * Color);
 	OutColor.rgb = EncodeOutputColor(OutColor.rgb, OutColor.a);
 	OutColor = RETURN_COLOR(OutColor);
 
@@ -250,7 +259,7 @@ void GammaMaskedMain(
 	float4 BaseColor = ColourTexture2DSample(InTexture, InTextureSampler,TextureCoordinate);
 	ReplicateChannelSimpleElementShader(BaseColor);
 	clip(BaseColor.a - ClipRef);
-	OutColor.rgba = BaseColor * Color;
+	OutColor.rgba = ApplyForceOpaqueAlpha(BaseColor * Color);
 	OutColor.rgb = EncodeOutputColor(OutColor.rgb, OutColor.a);
 	OutColor = RETURN_COLOR(OutColor);
 
@@ -346,6 +355,7 @@ void GammaDistanceFieldMain(
 	clip(BaseColor.a - ClipRef);
 	OutColor = BaseColor;
 	OutColor.a *= Color.a;
+	OutColor = ApplyForceOpaqueAlpha(OutColor);
 	OutColor.rgb = EncodeOutputColor(OutColor.rgb, OutColor.a);
 
 	OutColor = SimpleElementEncodeFor32BPPHDR(OutColor);

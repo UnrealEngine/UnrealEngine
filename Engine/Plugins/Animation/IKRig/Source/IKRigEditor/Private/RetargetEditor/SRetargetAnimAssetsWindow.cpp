@@ -584,8 +584,6 @@ FRetargetPoseViewportClient::FRetargetPoseViewportClient(FPreviewScene& InPrevie
 {
 	SetViewMode(VMI_Lit);
 
-	// always composite editor objects after post processing in the editor
-	EngineShowFlags.SetCompositeEditorPrimitives(true);
 	EngineShowFlags.DisableAdvancedFeatures();
 
 	// update lighting

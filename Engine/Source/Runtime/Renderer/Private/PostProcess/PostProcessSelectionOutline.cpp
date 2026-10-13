@@ -5,13 +5,13 @@
 #include "PostProcess/PostProcessSelectionOutline.h"
 #include "CoreMinimal.h"
 #include "ClearQuad.h"
+#include "CommonRenderResources.h"
 #include "Containers/StaticArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "EditorPrimitivesRendering.h"
 #include "Engine/Engine.h"
 #include "GlobalShader.h"
 #include "HairStrands/HairStrandsData.h"
-#include "HDRHelper.h"
 #include "HAL/IConsoleManager.h"
 #include "InstanceCulling/InstanceCullingContext.h"
 #include "Logging/LogMacros.h"
@@ -61,8 +61,6 @@ class FSelectionOutlinePS : public FCompositePrimitiveShaderBase
 public:
 	DECLARE_GLOBAL_SHADER(FSelectionOutlinePS);
 	SHADER_USE_PARAMETER_STRUCT(FSelectionOutlinePS, FCompositePrimitiveShaderBase);
-	class FSelectionOutlineHDRDim : SHADER_PERMUTATION_BOOL("SELECTION_OUTLINE_HDR");
-	using FPermutationDomain = TShaderPermutationDomain< FCompositePrimitiveShaderBase::FPermutationDomain, FSelectionOutlineHDRDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
@@ -71,8 +69,6 @@ public:
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, UndistortingDisplacementTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState,  UndistortingDisplacementSampler)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ColorTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState,  ColorSampler)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DepthTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState,  DepthSampler)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EditorPrimitivesDepth)
@@ -87,38 +83,20 @@ public:
 		SHADER_PARAMETER(int, OutlineColorIndexBits)
 		SHADER_PARAMETER(float, SelectionHighlightIntensity)
 		SHADER_PARAMETER(float, BSPSelectionIntensity)
-		SHADER_PARAMETER(float, UILuminanceAndIsSCRGB)
 		SHADER_PARAMETER(float, SecondaryViewportOffset)
 
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
-	static bool SupportHDR(const EShaderPlatform Platform)
-	{
-		return IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5);
-	}
-
-	static bool ShouldCompilePermutation(const FPermutationDomain& PermutationVector, const EShaderPlatform Platform)
-	{
-		FCompositePrimitiveShaderBase::FPermutationDomain EditorPrimitiveShaderDomain = PermutationVector.Get<FCompositePrimitiveShaderBase::FPermutationDomain>();
-		bool bIsHDR = PermutationVector.Get<FSelectionOutlineHDRDim>();
-		if (bIsHDR && !SupportHDR(Platform))
-		{
-			return false;
-		}
-
-		if (!IsPCPlatform(Platform))
-		{
-			return false;
-		}
-
-		return FCompositePrimitiveShaderBase::ShouldCompilePermutation(EditorPrimitiveShaderDomain, Platform);
-	}
-
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		if (!IsPCPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		const FPermutationDomain PermutationVector(Parameters.PermutationId);
-		return ShouldCompilePermutation(PermutationVector, Parameters.Platform);
+		return FCompositePrimitiveShaderBase::ShouldCompilePermutation(PermutationVector, Parameters.Platform);
 	}
 };
 
@@ -163,16 +141,36 @@ BEGIN_SHADER_PARAMETER_STRUCT(FSelectionOutlineClearBorderParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-FScreenPassTexture AddSelectionOutlinePass(
+// Selection outlines are rendered at no more than this resolution on either axis, then upsampled into the overlay,
+// which bounds their cost on high resolution displays.
+constexpr int32 SelectionOutlineMaxResolution = 2048;
+
+static FIntPoint GetSelectionOutlineResolution(FIntPoint Resolution)
+{
+	const int32 MaxDimension = Resolution.GetMax();
+	if (MaxDimension <= SelectionOutlineMaxResolution)
+	{
+		return Resolution;
+	}
+
+	const float Scale = float(SelectionOutlineMaxResolution) / float(MaxDimension);
+	return FIntPoint(
+		FMath::Clamp(FMath::RoundToInt(float(Resolution.X) * Scale), 1, SelectionOutlineMaxResolution),
+		FMath::Clamp(FMath::RoundToInt(float(Resolution.Y) * Scale), 1, SelectionOutlineMaxResolution));
+}
+
+void AddSelectionOutlinePass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	FSceneUniformBuffer &SceneUniformBuffer,
 	const FSelectionOutlineInputs& Inputs,
 	const Nanite::FRasterResults* NaniteRasterResults,
-	FRDGTextureRef& DepthStencilTexture)
+	FRDGTextureRef& DepthStencilTexture,
+	FAuthoringOverlay& Overlay)
 {
 	check(Inputs.SceneColor.IsValid());
-	check(Inputs.SceneDepth.IsValid());
+	check(Inputs.StableSceneDepth.IsValid());
+	check(Overlay.IsValid());
 
 	const bool bNaniteEnabled = NaniteRasterResults != nullptr;
 
@@ -182,22 +180,25 @@ FScreenPassTexture AddSelectionOutlinePass(
 
 	// Patch uniform buffers with updated state for rendering the outline mesh draw commands.
 	const bool bIsInstancedStereoView = View.bIsInstancedStereoEnabled && IStereoRendering::IsStereoEyePass(View.StereoPass);
-	const FViewInfo* EditorView = CreateCompositePrimitiveView(View, bIsInstancedStereoView ? View.ViewRect : Inputs.SceneColor.ViewRect, NumSamples);
-	
-	// Temporally upscale scene depth to stabilize edges under TSR jitter.
-	FScreenPassTexture StableSceneDepth = Inputs.SceneDepth;
-	FVector2f SceneDepthJitter = FVector2f(View.TemporalJitterPixels);
-	if (IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod))
-	{
-		TemporalUpscaleDepthPass(GraphBuilder, *EditorView, Inputs.SceneColor,
-			StableSceneDepth, SceneDepthJitter);
-	}
-	
+
+	// Stereo views are never capped: instanced stereo shares a double-wide depth stencil between views.
+	const FIntPoint OutlineResolution = IStereoRendering::IsStereoEyePass(View.StereoPass)
+		? Inputs.SceneColor.ViewRect.Size()
+		: GetSelectionOutlineResolution(Inputs.SceneColor.ViewRect.Size());
+	const bool bIsOutlineDownscaled = OutlineResolution != Inputs.SceneColor.ViewRect.Size();
+	const FScreenPassTextureViewport OutlineViewport = bIsOutlineDownscaled
+		? FScreenPassTextureViewport(OutlineResolution, FIntRect(FIntPoint::ZeroValue, OutlineResolution))
+		: FScreenPassTextureViewport(Inputs.SceneColor);
+
+	const FViewInfo* EditorView = CreateCompositePrimitiveView(View, bIsInstancedStereoView ? View.ViewRect : OutlineViewport.Rect, NumSamples);
+
+	const FScreenPassTexture StableSceneDepth = Inputs.StableSceneDepth;
+
 	FRDGTextureMSAA OverlayColorTexture;
 
 	// Generate custom depth / stencil for outline shapes.
 	{
-		FScreenPassTextureViewport DepthStencilViewport(Inputs.SceneColor);
+		FScreenPassTextureViewport DepthStencilViewport(OutlineViewport);
 		RDG_EVENT_SCOPE(GraphBuilder, "OutlineDepth %dx%d", DepthStencilViewport.Rect.Width(), DepthStencilViewport.Rect.Height());
 
 		FScene* Scene = View.Family->Scene->GetRenderScene();
@@ -205,6 +206,7 @@ FScreenPassTexture AddSelectionOutlinePass(
 		{
 			FRDGTextureDesc OverlayColorDesc = Inputs.SceneColor.Texture->Desc;
 			OverlayColorDesc.Reset();
+			OverlayColorDesc.Extent = OutlineViewport.Extent;
 			OverlayColorDesc.Format = PF_R8G8B8A8;
 			OverlayColorDesc.ClearValue = FClearValueBinding::Transparent;
 			OverlayColorDesc.Flags = TexCreate_RenderTargetable | TexCreate_ShaderResource;
@@ -414,18 +416,23 @@ FScreenPassTexture AddSelectionOutlinePass(
 		}
 	}
 
-	FScreenPassRenderTarget Output = Inputs.OverrideOutput;
-
-	if (!Output.IsValid())
+	// Render selection outlines into the overlay, or into an intermediate at the outline resolution when downscaled.
+	FScreenPassTexture OutlineColor(Overlay.Color);
+	if (bIsOutlineDownscaled)
 	{
-		Output = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, Inputs.SceneColor, View.GetOverwriteLoadAction(), TEXT("SelectionOutlineColor"));
+		const FRDGTextureDesc OutlineColorDesc = FRDGTextureDesc::Create2D(
+			OutlineViewport.Extent,
+			Overlay.Color.Texture->Desc.Format,
+			FClearValueBinding::Transparent,
+			TexCreate_RenderTargetable | TexCreate_ShaderResource);
+
+		OutlineColor = FScreenPassTexture(GraphBuilder.CreateTexture(OutlineColorDesc, TEXT("Editor.SelectionOutlineColor")), OutlineViewport.Rect);
 	}
 
-	// Render selection outlines.
 	{
-		const FScreenPassTextureViewport OutputViewport(Output);
-		const FScreenPassTextureViewport ColorViewport(Inputs.SceneColor);
-		const FScreenPassTextureViewport DepthViewport(Inputs.SceneDepth);
+		const FScreenPassTextureViewport OutputViewport(OutlineColor);
+		const FScreenPassTextureViewport ColorViewport(OutlineViewport);
+		const FScreenPassTextureViewport DepthViewport(StableSceneDepth);
 
 		FRHISamplerState* PointClampSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
@@ -436,7 +443,7 @@ FScreenPassTexture AddSelectionOutlinePass(
 		const float SecondaryViewOffset = (bIsInstancedSecondaryView && Inputs.SceneColor.ViewRect.Min.X == 0) ? View.ViewRect.Min.X : 0.0f;
 
 		FSelectionOutlinePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSelectionOutlinePS::FParameters>();
-		PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
+		PassParameters->RenderTargets[0] = FRenderTargetBinding(OutlineColor.Texture, bIsOutlineDownscaled ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad);
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->Color = GetScreenPassTextureViewportParameters(ColorViewport);
 		PassParameters->Depth = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(StableSceneDepth));
@@ -447,9 +454,6 @@ FScreenPassTexture AddSelectionOutlinePass(
 		{
 			PassParameters->UndistortingDisplacementTexture = Inputs.LensDistortionLUT.UndistortingDisplacementTexture;
 		}
-
-		PassParameters->ColorTexture = Inputs.SceneColor.Texture;
-		PassParameters->ColorSampler = PointClampSampler;
 
 		PassParameters->DepthTexture = StableSceneDepth.Texture;
 		PassParameters->DepthSampler = PointClampSampler;
@@ -488,56 +492,8 @@ FScreenPassTexture AddSelectionOutlinePass(
 		PassParameters->BSPSelectionIntensity = GEngine->BSPSelectionHighlightIntensity;
 		PassParameters->SecondaryViewportOffset = SecondaryViewOffset;
 
-		EDisplayOutputFormat DisplayOutputFormat = View.Family->RenderTarget->GetDisplayOutputFormat();
-		bool bIsHDR = false;
-		bool bIsSCRGB = false;
-		if (FSelectionOutlinePS::SupportHDR(GetFeatureLevelShaderPlatform(GMaxRHIFeatureLevel)))
-		{
-			switch (DisplayOutputFormat)
-			{
-			case EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB:
-			case EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB:
-				bIsHDR = true;
-				bIsSCRGB = true;
-				break;
-			case EDisplayOutputFormat::HDR_ACES_1000nit_ST2084:
-			case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084:
-				bIsHDR = true;
-				break;
-			case EDisplayOutputFormat::SDR_sRGB:
-			case EDisplayOutputFormat::SDR_Rec709:
-			case EDisplayOutputFormat::SDR_ExplicitGammaMapping:
-			case EDisplayOutputFormat::HDR_LinearEXR:
-			case EDisplayOutputFormat::HDR_LinearNoToneCurve:
-			case EDisplayOutputFormat::HDR_LinearWithToneCurve:
-				break;
-			default:
-				checkNoEntry();
-				break;
-			}
-		}
-
-		float UILuminance = UE_HDR_REFERENCE_WHITE_NITS;
-		static const auto* const CVarHDRUILuminanceMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.UI.Luminance.Mode"));
-		if (CVarHDRUILuminanceMode && (CVarHDRUILuminanceMode->GetValueOnRenderThread() == 0))
-		{
-			UILuminance = View.Family->RenderTarget->GetHDRPaperWhiteInNits();
-		}
-		else
-		{
-			static const auto* const CVarHDRUILuminance = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.HDR.UI.Luminance"));
-			if (CVarHDRUILuminance)
-			{
-				UILuminance = CVarHDRUILuminance->GetValueOnRenderThread();
-			}
-		}
-		PassParameters->UILuminanceAndIsSCRGB = bIsSCRGB ? UILuminance : -UILuminance;
-
 		FSelectionOutlinePS::FPermutationDomain PermutationVector;
-		FCompositePrimitiveShaderBase::FPermutationDomain PermutationVectorBase;
-		PermutationVectorBase.Set<FSelectionOutlinePS::FSampleCountDimension>(NumSamples);
-		PermutationVector.Set<FCompositePrimitiveShaderBase::FPermutationDomain>(PermutationVectorBase);
-		PermutationVector.Set<FSelectionOutlinePS::FSelectionOutlineHDRDim>(bIsHDR);
+		PermutationVector.Set<FSelectionOutlinePS::FSampleCountDimension>(NumSamples);
 
 		TShaderMapRef<FSelectionOutlinePS> PixelShader(View.ShaderMap, PermutationVector);
 
@@ -547,10 +503,35 @@ FScreenPassTexture AddSelectionOutlinePass(
 			RDG_EVENT_NAME("OutlineColor %dx%d", OutputViewport.Rect.Width(), OutputViewport.Rect.Height()),
 			PixelShader,
 			PassParameters,
-			Output.ViewRect);
+			OutputViewport.Rect,
+			GetAuthoringOverlayBlendState());
 	}
 
-	return MoveTemp(Output);
+	// Premultiplied color, so bilinear filtering is correct.
+	if (bIsOutlineDownscaled)
+	{
+		const FScreenPassTextureViewport InputViewport(OutlineColor);
+		const FScreenPassTextureViewport OutputViewport(Overlay.Color);
+
+		FCopyRectPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCopyRectPS::FParameters>();
+		PassParameters->InputTexture = OutlineColor.Texture;
+		PassParameters->InputSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		PassParameters->RenderTargets[0] = FRenderTargetBinding(Overlay.Color.Texture, ERenderTargetLoadAction::ELoad);
+
+		TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
+		TShaderMapRef<FCopyRectPS> PixelShader(View.ShaderMap);
+
+		AddDrawScreenPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("UpsampleOutline %dx%d -> %dx%d", InputViewport.Rect.Width(), InputViewport.Rect.Height(), OutputViewport.Rect.Width(), OutputViewport.Rect.Height()),
+			View,
+			OutputViewport,
+			InputViewport,
+			VertexShader,
+			PixelShader,
+			GetAuthoringOverlayBlendState(),
+			PassParameters);
+	}
 }
 
 #endif

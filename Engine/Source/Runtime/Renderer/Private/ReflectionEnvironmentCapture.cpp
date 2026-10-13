@@ -2437,7 +2437,7 @@ void FReflectionEnvironmentSceneExtension::AllocateReflectionCaptures(const TArr
 						CaptureComponent->ShowFlags.Particles = false;
 						CaptureComponent->ShowFlags.ReflectionEnvironment = false;			// Disable the reflection environment, to avoid feedback
 						CaptureComponent->ShowFlags.ScreenSpaceReflections = false;
-						CaptureComponent->ShowFlags.SetCompositeEditorPrimitives(false);
+						CaptureComponent->ShowFlags.SetAuthoringOverlay(false);
 						CaptureComponent->ShowFlags.SkeletalMeshes = false;
 						CaptureComponent->ShowFlags.DisableOcclusionQueries = true;			// Timesliced one cube face at a time, occlusion queries aren't useful
 						CaptureComponent->bCaptureRotation = false;
@@ -2942,7 +2942,7 @@ void CaptureSceneIntoScratchCubemap(
 		// Conditionally exclude particles and light functions as they are usually dynamic, and can't be captured well
 		ViewFamily.EngineShowFlags.Particles = 0;
 		ViewFamily.EngineShowFlags.LightFunctions = abs(GReflectionCaptureEnableLightFunctions) ? 1 : 0;
-		ViewFamily.EngineShowFlags.SetCompositeEditorPrimitives(false);
+		ViewFamily.EngineShowFlags.SetAuthoringOverlay(false);
 		// These are highly dynamic and can't be captured effectively
 		ViewFamily.EngineShowFlags.LightShafts = 0;
 		// Don't apply sky lighting diffuse when capturing the sky light source, or we would have feedback

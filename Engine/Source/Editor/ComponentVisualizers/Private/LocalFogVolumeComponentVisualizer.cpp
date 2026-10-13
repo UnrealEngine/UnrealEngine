@@ -9,7 +9,7 @@
 
 void FLocalFogVolumeComponentVisualizer::DrawVisualization( const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI )
 {
-	if(View->Family->EngineShowFlags.CompositeEditorPrimitives)
+	if(View->Family->EngineShowFlags.EditorPrimitives)
 	{
 		const ULocalFogVolumeComponent* LocalFogVolume = Cast<const ULocalFogVolumeComponent>(Component);
 		if(LocalFogVolume != NULL)

@@ -731,9 +731,6 @@ void SLevelViewport::ConstructLevelEditorViewportClient(FLevelEditorViewportInst
 	// Set the selection outline flag based on preferences
 	LevelViewportClient->EngineShowFlags.SetSelectionOutline(GetDefault<ULevelEditorViewportSettings>()->bUseSelectionOutline);
 	
-	// Always composite editor objects after post processing in the editor
-	LevelViewportClient->EngineShowFlags.SetCompositeEditorPrimitives(true);
-
 	LevelViewportClient->SetViewModes(ViewportInstanceSettings.PerspViewModeIndex, ViewportInstanceSettings.OrthoViewModeIndex );
 
 	LevelViewportClient->InitializeViewportInteraction();
@@ -5007,7 +5004,8 @@ void SLevelViewport::UpdateActorPreviewViewports()
 			CurActorPreview.LevelViewportClient->bDrawBaseInfo = LevelViewportClient->bDrawBaseInfo;
 			CurActorPreview.LevelViewportClient->bDrawVertices = LevelViewportClient->bDrawVertices;
 			CurActorPreview.LevelViewportClient->EngineShowFlags.SetSelectionOutline(LevelViewportClient->EngineShowFlags.SelectionOutline);
-			CurActorPreview.LevelViewportClient->EngineShowFlags.SetCompositeEditorPrimitives(LevelViewportClient->EngineShowFlags.CompositeEditorPrimitives);
+			CurActorPreview.LevelViewportClient->EngineShowFlags.SetAuthoringOverlay(LevelViewportClient->EngineShowFlags.AuthoringOverlay);
+			CurActorPreview.LevelViewportClient->EngineShowFlags.SetEditorPrimitives(LevelViewportClient->EngineShowFlags.EditorPrimitives);
 		}
 	}
 }

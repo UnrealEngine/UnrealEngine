@@ -346,6 +346,20 @@ ETonemappingMethod GetTonemappingMethod(const FPostProcessSettings& Settings)
 		ETonemappingMethod::StandardACES : ETonemappingMethod::Filmic;
 }
 
+uint32 GetTonemappingSDRInvEOTF(const FPostProcessSettings& Settings)
+{
+	const int32 TonemappingSDRInvEOTFOverride = CVarLUTTonemappingSDRInvEOTF.GetValueOnRenderThread();
+	return (TonemappingSDRInvEOTFOverride >= 0) ?
+		static_cast<uint32>(TonemappingSDRInvEOTFOverride) :
+		static_cast<uint32>(GetTonemappingMethod(Settings) == ETonemappingMethod::StandardACES);
+}
+
+bool DoesTonemapperApplyDisplayGammaAdjustment(const FPostProcessSettings& Settings)
+{
+	// Only the Filmic tone curve applies InverseGamma.y, see ApplyToneCurve in PostProcessCombineLUTs.usf.
+	return GetTonemappingMethod(Settings) == ETonemappingMethod::Filmic;
+}
+
 float GetTonemappingMax(const FTonemapperOutputDeviceParameters& Parameters, ETonemappingMethod TonemappingMethod)
 {
 	float LUTMax = 1.f;
@@ -524,11 +538,7 @@ struct FCachedLUTSettings
 		UPDATE_CACHE_SETTINGS(Parameters.ExpandGamut, Settings.ExpandGamut, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.ToneCurveAmount, Settings.ToneCurveAmount, bHasChanged);
 
-		const int32 TonemappingSDRInvEOTFOverride = CVarLUTTonemappingSDRInvEOTF.GetValueOnRenderThread();
-		const uint32 TonemappingSDRInvEOTF = (TonemappingSDRInvEOTFOverride >= 0) ?
-			static_cast<uint32>(TonemappingSDRInvEOTFOverride) :
-			static_cast<uint32>(TonemappingMethod == ETonemappingMethod::StandardACES);
-		UPDATE_CACHE_SETTINGS(Parameters.TonemappingSDRInvEOTF, TonemappingSDRInvEOTF, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.TonemappingSDRInvEOTF, GetTonemappingSDRInvEOTF(View.FinalPostProcessSettings), bHasChanged);
 
 		UPDATE_CACHE_SETTINGS(Parameters.FilmSlope, Settings.FilmSlope, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.FilmToe, Settings.FilmToe, bHasChanged);

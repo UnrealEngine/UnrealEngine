@@ -9,7 +9,7 @@
 
 void FAmbientLightingVolumeComponentVisualizer::DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI)
 {
-	if (View->Family->EngineShowFlags.CompositeEditorPrimitives)
+	if (View->Family->EngineShowFlags.EditorPrimitives)
 	{
 		const UAmbientLightingVolumeComponent* AmbientLightingVolume = Cast<const UAmbientLightingVolumeComponent>(Component);
 		if (AmbientLightingVolume != NULL)

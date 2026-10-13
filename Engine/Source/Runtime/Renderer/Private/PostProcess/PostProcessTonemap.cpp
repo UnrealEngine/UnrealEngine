@@ -171,9 +171,7 @@ FCommonDomain BuildCommonPermutationDomain(const FViewInfo& View, bool bGammaOnl
 	FCommonDomain PermutationVector;
 
 	// Gamma
-	if (bGammaOnly ||
-		(Family->EngineShowFlags.Tonemapper == 0) ||
-		(Family->EngineShowFlags.PostProcessing == 0))
+	if (bGammaOnly || DoShowFlagsForceTonemapperGammaOnly(*Family))
 	{
 		PermutationVector.Set<FTonemapperGammaOnlyDim>(true);
 		return PermutationVector;
@@ -237,6 +235,11 @@ FDesktopDomain RemapPermutation(FDesktopDomain PermutationVector, EShaderPlatfor
 } // namespace
 
 RDG_REGISTER_BLACKBOARD_STRUCT(FOutputLuminance);
+
+bool DoShowFlagsForceTonemapperGammaOnly(const FSceneViewFamily& Family)
+{
+	return !Family.EngineShowFlags.Tonemapper || !Family.EngineShowFlags.PostProcessing;
+}
 
 FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSceneViewFamily& Family)
 {

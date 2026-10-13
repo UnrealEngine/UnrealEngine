@@ -9,6 +9,7 @@
 #include "PostProcess/LensDistortion.h"
 
 class FSceneUniformBuffer;
+struct FAuthoringOverlay;
 namespace Nanite
 {
 	struct FRasterResults;
@@ -16,14 +17,11 @@ namespace Nanite
 
 struct FSelectionOutlineInputs
 {
-	// [Optional] Render to the specified output. If invalid, a new texture is created and returned.
-	FScreenPassRenderTarget OverrideOutput;
-
-	// [Required] The scene color to composite with selection outlines.
+	// [Required] The scene color the overlay is composited onto.
 	FScreenPassTexture SceneColor;
 
-	// [Required] The scene depth to composite with selection outlines.
-	FScreenPassTexture SceneDepth;
+	// [Required] Scene depth the outlines are tested against, temporally upsampled to stabilize edges under TSR jitter if needed. See TemporalUpscaleDepthPass.
+	FScreenPassTexture StableSceneDepth;
 
 	// [Required] Used when scene textures are required by the material.
 	FSceneTextureShaderParameters SceneTextures;
@@ -32,12 +30,14 @@ struct FSelectionOutlineInputs
 	FLensDistortionLUT LensDistortionLUT;
 };
 
-FScreenPassTexture AddSelectionOutlinePass(
+// Renders selection outlines (and the editor selection color overlay) into the authoring overlay.
+void AddSelectionOutlinePass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	FSceneUniformBuffer &SceneUniformBuffer,
 	const FSelectionOutlineInputs& Inputs,
 	const Nanite::FRasterResults* NaniteRasterResults,
-	FRDGTextureRef& DepthStencilTexture);
+	FRDGTextureRef& DepthStencilTexture,
+	FAuthoringOverlay& Overlay);
 
 #endif

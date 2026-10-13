@@ -10,9 +10,32 @@
 #define MIN_DEPTHTEX_UPSCALE_FACTOR 1
 #define MAX_DEPTHTEX_UPSCALE_FACTOR 4
 TAutoConsoleVariable<int32> CVarCompositeTemporalUpsampleDepth(
-	TEXT("r.Composite.TemporalUpsampleDepth"), 2,
-	TEXT("Temporal upsample factor of the depth buffer for depth testing editor primitives against."),
+	TEXT("r.Composite.TemporalUpsampleDepth"), -1,
+	TEXT("Temporal upsample factor of the depth buffer for depth testing editor primitives against, relative to the output resolution.\n")
+	TEXT(" -1: auto\n")
+	TEXT(" 0: disabled\n")
+	TEXT(" >0: upsample factor"),
 	ECVF_RenderThreadSafe);
+
+static int32 GetCompositeTemporalUpsampleDepthFactor(FIntPoint OutputResolution)
+{
+	const int32 Factor = CVarCompositeTemporalUpsampleDepth.GetValueOnRenderThread();
+	if (Factor >= 0)
+	{
+		return Factor;
+	}
+
+	const int64 NumPixels = int64(OutputResolution.X) * int64(OutputResolution.Y);
+	if (NumPixels <= int64(2560 * 1440))
+	{
+		return 2;
+	}
+	else if (NumPixels <= int64(3840 * 2160))
+	{
+		return 1;
+	}
+	return 0;
+}
 
 const FViewInfo* CreateCompositePrimitiveView(const FViewInfo& ParentView, FIntRect ViewRect, uint32 NumMSAASamples)
 {
@@ -148,6 +171,99 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FTemporalUpsampleDepthPS, "/Engine/Private/PostProcessCompositePrimitives.usf", "MainTemporalUpsampleDepthPS", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FPopulateCompositeDepthPS, "/Engine/Private/PostProcessCompositePrimitives.usf", "MainPopulateSceneDepthPS", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FComposePrimitivesToOverlayPS, "/Engine/Private/PostProcessCompositePrimitives.usf", "MainComposePrimitivesToOverlayPS", SF_Pixel);
+
+FRHIBlendState* GetAuthoringOverlayBlendState()
+{
+	return TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
+}
+
+void AddComposePrimitivesToOverlayPass(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	const FComposePrimitivesToOverlayInputs& Inputs,
+	FAuthoringOverlay& Overlay)
+{
+	check(Overlay.IsValid());
+	check(Inputs.PrimitivesColor && Inputs.PrimitivesDepth);
+	check(Inputs.SceneDepth.IsValid());
+
+	const uint32 NumMSAASamples = Inputs.PrimitivesColor->Desc.NumSamples;
+	const bool bMSAADontResolve = Overlay.Color.Texture->Desc.NumSamples > 1;
+	check(!bMSAADontResolve || Overlay.Color.Texture->Desc.NumSamples == NumMSAASamples);
+	const bool bWriteDepth = Inputs.bWriteOverlayDepth && Overlay.Depth != nullptr;
+	const FScreenPassTextureViewport PrimitivesViewport(Inputs.PrimitivesColor, Inputs.PrimitivesViewRect);
+	const FScreenPassTextureViewport OverlayViewport(Overlay.Color);
+	FRHISamplerState* PointClampSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+
+	FComposePrimitivesToOverlayPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FComposePrimitivesToOverlayPS::FParameters>();
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(Overlay.Color.Texture, ERenderTargetLoadAction::ELoad);
+	if (bWriteDepth)
+	{
+		// The resolve covers the whole view rect, so no load is needed.
+		PassParameters->RenderTargets[1] = FRenderTargetBinding(Overlay.Depth, ERenderTargetLoadAction::ENoAction);
+	}
+
+	PassParameters->View = View.ViewUniformBuffer;
+	PassParameters->Depth = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Inputs.SceneDepth));
+	PassParameters->EditorPrimitives = GetScreenPassTextureViewportParameters(PrimitivesViewport);
+
+	PassParameters->UndistortingDisplacementTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
+	PassParameters->UndistortingDisplacementSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	if (Inputs.LensDistortionLUT.IsEnabled())
+	{
+		PassParameters->UndistortingDisplacementTexture = Inputs.LensDistortionLUT.UndistortingDisplacementTexture;
+	}
+
+	PassParameters->DepthTexture = Inputs.bTestAgainstSceneDepth ? Inputs.SceneDepth.Texture : GSystemTextures.GetDepthDummy(GraphBuilder);
+	PassParameters->DepthSampler = PointClampSampler;
+	PassParameters->EditorPrimitivesDepth = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(Inputs.PrimitivesDepth, PF_DepthStencil));
+	PassParameters->EditorPrimitivesStencil = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(Inputs.PrimitivesDepth, PF_X24_G8));
+	PassParameters->EditorPrimitivesColor = Inputs.PrimitivesColor;
+
+	PassParameters->PassSvPositionToViewportUV = FScreenTransform::SvPositionToViewportUV(OverlayViewport.Rect);
+	PassParameters->ViewportUVToDepthUV = FScreenTransform::ChangeTextureBasisFromTo(
+		FScreenPassTextureViewport(Inputs.SceneDepth), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
+	PassParameters->ViewportUVToEditorPrimitivesUV = FScreenTransform::ChangeTextureBasisFromTo(
+		PrimitivesViewport, FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
+
+	PassParameters->bOpaqueEditorGizmo = Inputs.bOpaqueEditorGizmo;
+	PassParameters->bCompositeAnyNonNullDepth = Inputs.bCompositeAnyNonNullDepth;
+	PassParameters->DepthTextureJitter = Inputs.SceneDepthJitter;
+	PassParameters->OccludedDitheringPatternSize = Inputs.OccludedDitheringPatternSize;
+	PassParameters->OccludedDithering = Inputs.OccludedDithering;
+	PassParameters->OccludedBrightness = Inputs.OccludedBrightness;
+
+	for (int32 SampleIndex = 0; SampleIndex < int32(NumMSAASamples); SampleIndex++)
+	{
+		PassParameters->SampleOffsetArray[SampleIndex].X = GetMSAASampleOffsets(NumMSAASamples, SampleIndex).X;
+		PassParameters->SampleOffsetArray[SampleIndex].Y = GetMSAASampleOffsets(NumMSAASamples, SampleIndex).Y;
+	}
+
+	FComposePrimitivesToOverlayPS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FComposePrimitivesToOverlayPS::FSampleCountDimension>(NumMSAASamples);
+	PermutationVector.Set<FComposePrimitivesToOverlayPS::FWriteDepth>(bWriteDepth);
+	PermutationVector.Set<FComposePrimitivesToOverlayPS::FMSAADontResolve>(bMSAADontResolve);
+	TShaderMapRef<FComposePrimitivesToOverlayPS> PixelShader(View.ShaderMap, PermutationVector);
+
+	// Depth is a plain overwrite (no blending), the color is composited "over" previous overlay content.
+	FRHIBlendState* BlendState = bWriteDepth
+		? TStaticBlendState<
+			CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha,
+			CW_RED, BO_Add, BF_One, BF_Zero, BO_Add, BF_One, BF_Zero>::GetRHI()
+		: GetAuthoringOverlayBlendState();
+
+	FPixelShaderUtils::AddFullscreenPass(
+		GraphBuilder,
+		View.ShaderMap,
+		RDG_EVENT_NAME("ComposePrimitivesToOverlay %dx%d MSAA=%d", OverlayViewport.Rect.Width(), OverlayViewport.Rect.Height(), NumMSAASamples),
+		PixelShader,
+		PassParameters,
+		OverlayViewport.Rect,
+		BlendState);
+
+	Overlay.bClearSceneAlpha = true;
+}
 
 void TemporalUpscaleDepthPass(
 	FRDGBuilder& GraphBuilder,
@@ -171,7 +287,7 @@ void TemporalUpscaleDepthPass(
 
 		const int32 ComputeMaxUpsampleFactor = FMath::Clamp(ComputeMaxUpsampleFactorDueToTAA, 0, MaxRHIUpsampleFactor);
 
-		const int32 DepthUpsampleFactor = FMath::Clamp(CVarCompositeTemporalUpsampleDepth.GetValueOnRenderThread(), 0, ComputeMaxUpsampleFactor);
+		const int32 DepthUpsampleFactor = FMath::Clamp(GetCompositeTemporalUpsampleDepthFactor(ViewRect.Size()), 0, ComputeMaxUpsampleFactor);
 
 		// Upsample the depth at higher resolution to reduce depth intersection instability of editor primitives.
 		if (DepthUpsampleFactor > 0 && View.ViewState && IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod))
