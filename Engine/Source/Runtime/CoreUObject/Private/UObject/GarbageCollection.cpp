@@ -6943,8 +6943,7 @@ void FArrayProperty::EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 Bas
 	using namespace UE::GC;
 	if (Inner->ContainsObjectReference(EncounteredStructProps, EPropertyObjectReferenceType::Strong))
 	{
-		bool bUsesFreezableAllocator = EnumHasAnyFlags(ArrayFlags, EArrayPropertyFlags::UsesMemoryImageAllocator);
-		EMemberType Type = bUsesFreezableAllocator ?  EMemberType::FreezableStructArray : EMemberType::StructArray;
+		EMemberType Type = EMemberType::StructArray;
 		FSchemaBuilder InnerSchema(Inner->GetElementSize());
 
 		// Structs and nested arrays share the same implementation on the Garbage Collector side
@@ -6952,7 +6951,7 @@ void FArrayProperty::EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 Bas
 		// which is exactly what is required for nested arrays to work
 		if( Inner->IsA(FObjectProperty::StaticClass()) )
 		{
-			Type = bUsesFreezableAllocator ?  EMemberType::FreezableReferenceArray :  EMemberType::ReferenceArray;
+			Type = EMemberType::ReferenceArray;
 		}
 		else if( Inner->IsA(FInterfaceProperty::StaticClass()) )
 		{

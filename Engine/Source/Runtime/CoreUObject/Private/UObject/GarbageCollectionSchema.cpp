@@ -16,7 +16,7 @@ namespace UE::GC {
 //////////////////////////////////////////////////////////////////////////
 
 static constexpr uint32 ToBit(EMemberType Type)		{ return 1u << static_cast<uint32>(Type); }
-static constexpr uint32 InnerSchemaTypes =			ToBit(EMemberType::StructArray) | ToBit(EMemberType::StructSet) | ToBit(EMemberType::FreezableStructArray) | ToBit(EMemberType::Optional);
+static constexpr uint32 InnerSchemaTypes =			ToBit(EMemberType::StructArray) | ToBit(EMemberType::StructSet) | ToBit(EMemberType::Optional);
 static constexpr uint32 AROTypes =					ToBit(EMemberType::ARO) | ToBit(EMemberType::SlowARO) | ToBit(EMemberType::MemberARO);
 static constexpr uint32 AROPointerTypes =			ToBit(EMemberType::ARO) | ToBit(EMemberType::MemberARO);
 static constexpr uint32 ExtraWordTypes =			InnerSchemaTypes | AROPointerTypes | ToBit(EMemberType::StridedArray);
@@ -51,8 +51,6 @@ FName ToName(EMemberType Type)
 			Names[(uint8)EMemberType::StructSet] =						"StructSet";
 			Names[(uint8)EMemberType::FieldPath] =						"FieldPath";
 			Names[(uint8)EMemberType::FieldPathArray] =					"FieldPathArray";
-			Names[(uint8)EMemberType::FreezableReferenceArray] =		"FreezableReferenceArray";
-			Names[(uint8)EMemberType::FreezableStructArray] =			"FreezableStructArray";
 			Names[(uint8)EMemberType::Optional] =						"Optional";
 			Names[(uint8)EMemberType::DynamicallyTypedValue] =			"DynamicallyTypedValue";
 			Names[(uint8)EMemberType::ARO] =							"ARO";
@@ -658,8 +656,6 @@ struct FStructMemberStats
 			break;
 			case EMemberType::StructSet:			VisitSet(*(const FScriptSet*)Container, Visitor);
 			break;
-			case EMemberType::FreezableStructArray:	VisitArray(*(const FFreezableScriptArray*)Container, Visitor);
-			break;
 			case EMemberType::Optional:				VisitElements(Container, *(const bool*)(Container + Schema.GetStructStride()), Visitor);
 			break;
 			default:								check(false); 
@@ -678,8 +674,8 @@ private:
 		}
 	}
 	
-	template<class ArrayType, typename Fn>
-	void VisitArray(const ArrayType& Array, Fn Visitor) const
+	template<typename Fn>
+	void VisitArray(const FScriptArray& Array, Fn Visitor) const
 	{
 		VisitElements((const uint8*)Array.GetData(), Array.Num(), Visitor);
 	}

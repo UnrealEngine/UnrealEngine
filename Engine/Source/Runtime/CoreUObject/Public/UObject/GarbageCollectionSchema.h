@@ -32,8 +32,6 @@ enum class EMemberType : uint8
 	StructSet,							// TMap/TSet of structs
 	FieldPath,							// Field path strong reference to owner
 	FieldPathArray,					 	// Array of field paths
-	FreezableReferenceArray,			// Freezable array of references
-	FreezableStructArray,				// Freezable array of structs
 	Optional,							// TOptional
 	DynamicallyTypedValue,				// FDynamicallyTypedValue
 	ARO,								// Call Add[Struct]ReferencedObjects() on current object / struct

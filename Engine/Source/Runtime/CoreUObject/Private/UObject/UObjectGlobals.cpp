@@ -5372,8 +5372,7 @@ void CollectArrayReferences(FReferenceCollector& Collector, FArrayProperty& Prop
 	EClassCastFlags InnerCastFlags = static_cast<EClassCastFlags>(InnerProperty.GetClass()->GetCastFlags());
 	if (MayContainStrongReference(InnerCastFlags))
 	{
-		bool bIsReferenceArray = EnumHasAnyFlags(InnerCastFlags, ObjectCastFlags) &
-								!EnumHasAnyFlags(Property.ArrayFlags, EArrayPropertyFlags::UsesMemoryImageAllocator);
+		bool bIsReferenceArray = EnumHasAnyFlags(InnerCastFlags, ObjectCastFlags);
 		if (bIsReferenceArray && !EnumHasAnyFlags(CollectFlags, EPropertyCollectFlags::NeedsReferencer))
 		{
 			Collector.AddStableReferenceArray(reinterpret_cast<TArray<TObjectPtr<UObject>>*>(Instance));
