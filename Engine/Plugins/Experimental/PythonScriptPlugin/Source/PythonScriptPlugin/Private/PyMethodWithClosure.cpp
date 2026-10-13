@@ -6,6 +6,17 @@
 
 #if WITH_PYTHON
 
+static_assert(sizeof(FPyCFunctionWithClosureObject) == sizeof(PyCFunctionObject), "FPyCFunctionWithClosureObject size must match PyCFunctionObject! Has the CPython layout changed?");
+static_assert(STRUCT_OFFSET(FPyCFunctionWithClosureObject, MethodDef) == STRUCT_OFFSET(PyCFunctionObject, m_ml), "FPyCFunctionWithClosureObject::MethodDef must match PyCFunctionObject::m_ml!");
+static_assert(STRUCT_OFFSET(FPyCFunctionWithClosureObject, SelfArg) == STRUCT_OFFSET(PyCFunctionObject, m_self), "FPyCFunctionWithClosureObject::SelfArg must match PyCFunctionObject::m_self!");
+static_assert(STRUCT_OFFSET(FPyCFunctionWithClosureObject, ModuleAttr) == STRUCT_OFFSET(PyCFunctionObject, m_module), "FPyCFunctionWithClosureObject::ModuleAttr must match PyCFunctionObject::m_module!");
+#if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
+static_assert(STRUCT_OFFSET(FPyCFunctionWithClosureObject, WeakRefList) == STRUCT_OFFSET(PyCFunctionObject, m_weakreflist), "FPyCFunctionWithClosureObject::WeakRefList must match PyCFunctionObject::m_weakreflist!");
+#endif	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
+#if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 8
+static_assert(STRUCT_OFFSET(FPyCFunctionWithClosureObject, VectorCall) == STRUCT_OFFSET(PyCFunctionObject, vectorcall), "FPyCFunctionWithClosureObject::VectorCall must match PyCFunctionObject::vectorcall!");
+#endif	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 8
+
 /** Free list of FPyCFunctionWithClosureObject instances to avoid allocation churn (chained via SelfArg) */
 struct FPyCFunctionWithClosureObjectFreeList
 {
@@ -229,6 +240,14 @@ FPyCFunctionWithClosureObject* FPyCFunctionWithClosureObject::New(FPyMethodWithC
 		Py_XINCREF(InModule);
 		Self->ModuleAttr = InModule;
 
+#if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
+		Self->WeakRefList = nullptr;
+#endif	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
+
+#if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 8
+		Self->VectorCall = nullptr;
+#endif	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 8
+
 		PyObject_GC_Track(Self);
 	}
 
@@ -238,6 +257,14 @@ FPyCFunctionWithClosureObject* FPyCFunctionWithClosureObject::New(FPyMethodWithC
 void FPyCFunctionWithClosureObject::Free(FPyCFunctionWithClosureObject* InSelf)
 {
 	PyObject_GC_UnTrack(InSelf);
+
+#if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
+	// Must happen before the instance is freed or recycled via the free list, otherwise any weakrefs would be left dangling
+	if (InSelf->WeakRefList)
+	{
+		PyObject_ClearWeakRefs((PyObject*)InSelf);
+	}
+#endif	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
 
 	InSelf->MethodDef = nullptr;
 
@@ -493,6 +520,10 @@ PyTypeObject InitializePyCFunctionWithClosureType()
 	PyType.tp_getattro = (getattrofunc)&PyObject_GenericGetAttr;
 
 	PyType.tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC;
+
+#if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
+	PyType.tp_weaklistoffset = STRUCT_OFFSET(FPyCFunctionWithClosureObject, WeakRefList);
+#endif	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
 
 	PyType.tp_members = PyMembers;
 	PyType.tp_getset = PyGetSets;

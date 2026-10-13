@@ -61,7 +61,10 @@ struct FPyMethodWithClosureDef
 	static PyObject* Call(FPyMethodWithClosureDef* InDef, PyObject* InSelf, PyObject* InArgs, PyObject* InKwds);
 };
 
-/** Python object for the bound callable form of method with a closure (equivalent to PyCFunctionObject) */
+/**
+ * Python object for the bound callable form of method with a closure (equivalent to PyCFunctionObject).
+ * PyCFunctionWithClosureType uses PyCFunction_Type as its base, so this layout must match PyCFunctionObject exactly (enforced by static_asserts in the cpp).
+ */
 struct FPyCFunctionWithClosureObject
 {
 	/** Common Python Object */
@@ -75,6 +78,16 @@ struct FPyCFunctionWithClosureObject
 	
 	/* The __module__ attribute, can be anything */
     PyObject* ModuleAttr;
+
+#if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
+	/* List of weak references */
+	PyObject* WeakRefList;
+#endif	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 5
+
+#if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 8
+	/* Unused, as we override tp_call and don't set Py_TPFLAGS_HAVE_VECTORCALL, but must exist to match the PyCFunctionObject layout */
+	vectorcallfunc VectorCall;
+#endif	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 8
 
 	/** New this instance */
 	static FPyCFunctionWithClosureObject* New(FPyMethodWithClosureDef* InMethod, PyObject* InSelf, PyObject* InModule);
