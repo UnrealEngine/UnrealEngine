@@ -26,6 +26,7 @@ void FMetasoundExperimentalRuntimeModule::StartupModule()
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableClampNode::GetNodeUpdateSpecs()));
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableMaxNode::GetNodeUpdateSpecs()));
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableMinNode::GetNodeUpdateSpecs()));
+	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurablePerlinNoiseNode::GetNodeUpdateSpecs()));
 	NodeUpdateRegistrations.Append(DynamicInterface::RegisterNodeUpdates(ConfigurableTriggerAnyNode::GetNodeUpdateSpecs()));
 #endif // WITH_EDITOR
 }

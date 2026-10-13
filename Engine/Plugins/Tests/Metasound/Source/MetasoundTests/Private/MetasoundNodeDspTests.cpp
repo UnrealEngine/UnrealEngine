@@ -2,9 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 
-#include "AudioTest/AudioTestSignalGenerators.h"
 #include "Containers/Array.h"
-#include "DSP/AlignedBuffer.h"
 #include "MetasoundFrontendGraph.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundNodeDocumentTestUtils.h"
@@ -71,19 +69,10 @@ bool FMetasoundNodeEquivalenceTest::RunTest(const FString& InParameters)
 		return false;
 	}
 
-	// A generated sine pins one audio input to a known waveform signal rather than noise. Fuzz stays on regardless:
-	// the harness skips the vertex the initializer bound and drives every remaining pin, buffers included.
-	FInputInitializer BindInputs;
-	if (Case.Input == EEquivalenceInput::GeneratedSine)
-	{
-		Audio::FAlignedFloatBuffer Signal;
-		AudioTest::GenerateSineWave(Signal, Settings.GetNumFramesPerBlock(), MonoChannelCount);
-		const TCHAR* AudioInputVertex = Case.AudioInputVertex;
-		BindInputs = [Signal = MoveTemp(Signal), AudioInputVertex](FInputVertexInterfaceData& InInputData, const FOperatorSettings& InSettings) { return BindAudioSignal(Signal, InInputData, InSettings, AudioInputVertex); };
-	}
-
+	// The case's pinned inputs first, then for a generated sine one audio input bound to a known waveform rather than noise.
+	// Fuzz stays on regardless: the harness skips every vertex the initializer bound and drives the rest, buffers included.
 	TestTrue(FString::Printf(TEXT("%s: old and new nodes are equivalent"), *Case.Description),
-		NodesAreEquivalent(*this, *OldNode, *NewNode, Settings, Case.Tolerance, ComparisonNumBlocks, EInputFuzzMode::Random, MoveTemp(BindInputs), Case.VertexRemap));
+		NodesAreEquivalent(*this, *OldNode, *NewNode, Settings, Case.Tolerance, ComparisonNumBlocks, EInputFuzzMode::Random, MakeCaseInputInitializer(Case, Settings), Case.VertexRemap));
 
 	return true;
 }
@@ -91,8 +80,9 @@ bool FMetasoundNodeEquivalenceTest::RunTest(const FString& InParameters)
 #if WITH_EDITORONLY_DATA
 // Migration symmetry: a document containing the node must behave identically before and after autoupdate applies whatever
 // migration the registry has registered for it. Values go through the same NodesAreEquivalent the sweep above uses, since a
-// graph built from a document is itself an INode. The node's own pins are checked separately, because autoupdate never touches
-// the promoted graph input and output nodes that make up the graph interface.
+// graph built from a document is itself an INode, with the case's pinned inputs held and everything else fuzzed. The node's
+// own pins are checked separately, because autoupdate never touches the promoted graph input and output nodes that make up
+// the graph interface.
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FMetasoundNodeMigrationSymmetryTest, "Audio.Metasound.Nodes.DSPTests.MigrationSymmetry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 void FMetasoundNodeMigrationSymmetryTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
@@ -199,8 +189,10 @@ bool FMetasoundNodeMigrationSymmetryTest::RunTest(const FString& InParameters)
 		return false;
 	}
 
+	// The case's pinned inputs are honored so a node with a random default renders the same on both sides. Every other pin is
+	// registry-fuzzed, and both graphs replay the identical set.
 	TestTrue(FString::Printf(TEXT("%s: the migrated document renders identically to the control"), *Case.Description),
-		NodesAreEquivalent(*this, *NodeGraph.Graph, *GraphAfter, Settings, MigrationTolerance, ComparisonNumBlocks));
+		NodesAreEquivalent(*this, *NodeGraph.Graph, *GraphAfter, Settings, MigrationTolerance, ComparisonNumBlocks, EInputFuzzMode::Random, MakePinnedInputInitializer(Case)));
 
 	return true;
 }

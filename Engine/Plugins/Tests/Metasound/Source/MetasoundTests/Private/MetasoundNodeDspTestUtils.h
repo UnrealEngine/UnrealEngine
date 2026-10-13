@@ -14,12 +14,14 @@
 #include "MetasoundAudioBuffer.h"
 #include "MetasoundDataReference.h"
 #include "MetasoundDynamicInterfaceNodeConfiguration.h"
+#include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendGraphBuilder.h"
 #include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendQuery.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundFrontendSearchEngine.h"
+#include "MetasoundLiteral.h"
 #include "MetasoundLog.h"
 #include "MetasoundNodeInterface.h"
 #include "MetasoundNodeTestHarness.h"
@@ -131,6 +133,15 @@ namespace MetasoundNodeTestsPrivate
 		GeneratedSine  // Pin one audio input to a known waveform, then fuzz the rest.
 	};
 
+	// An input held at one value for the whole comparison, for a node whose default on that pin is a random seed or otherwise
+	// makes two instances diverge, or whose type the fuzzer cannot drive, such as an enum. The literal is turned into a value of
+	// the vertex's own data type through the registry, so a row never names a C++ type. Enums take their int32 value.
+	struct FPinnedInput
+	{
+		FName Vertex;
+		Metasound::FLiteral Value;
+	};
+
 	// One old-vs-new pair, shared by every test that sweeps the node table. Adding coverage is one row.
 	struct FNodeEquivalenceCase
 	{
@@ -154,6 +165,10 @@ namespace MetasoundNodeTestsPrivate
 
 		// Authored here rather than read off the registered node update, so a wrong rename fails the row instead of being followed.
 		FNodeVertexRemap VertexRemap;
+
+		// Inputs both nodes read at a fixed value instead of a fuzzed or default one. Honored by every test that sweeps the table,
+		// migration symmetry included.
+		TArray<FPinnedInput> PinnedInputs;
 	};
 
 	// The node pairs to check. A row whose replacement has landed points at it, configured to the shape the old registration
@@ -229,6 +244,38 @@ namespace MetasoundNodeTestsPrivate
 				Case.NewNode = AtHighestVersion({ "UE", "Trigger Any", "" });
 				Case.NewNode.SubInterfaceCounts.Add(TEXT("Inputs"), static_cast<uint32>(NumInputs));
 				Case.VertexRemap.Inputs = MakeIndexedVertexRemap(TEXT("In {0}"), TEXT("In"), NumInputs);
+			}
+
+			// Perlin Noise shipped a float and an audio registration, both under Variant "Audio" with the rate in the Name, collapsing
+			// onto one Type variant. Seed defaults to -1, which the operator replaces with a random value at reset and the fuzzer never
+			// touches, so every row pins it or no two instances would agree.
+			constexpr float PerlinNoiseTestSeed = 0.25f;
+
+			struct FPerlinFloatRow { const TCHAR* Description; float X; };
+			constexpr FPerlinFloatRow PerlinFloatRows[] =
+			{
+				{ TEXT("PerlinNoiseFloat"), 0.5f },           // Small enough that the seed shows. A fuzzed X near 1.8e19 swallows it.
+				{ TEXT("PerlinNoiseFloatNegativeX"), -3.f },  // Lifted to FLT_MIN / 2.
+				{ TEXT("PerlinNoiseFloatHugeX"), 3.0e38f },   // Clamped to FLT_MAX / 2, then the X plus Seed sum again by octave count.
+			};
+
+			for (const FPerlinFloatRow& Row : PerlinFloatRows)
+			{
+				FNodeEquivalenceCase& Case = Result.AddDefaulted_GetRef();
+				Case.Description = Row.Description;
+				Case.OldNode = AtVersion({ "UE", "Perlin Noise (float)", "Audio" }, 1, 0);
+				Case.NewNode = WithVariant(AtHighestVersion({ "UE", "Perlin Noise", "" }), "Type", "Float");
+				Case.PinnedInputs = { { TEXT("X"), Metasound::FLiteral{ Row.X } }, { TEXT("Seed"), Metasound::FLiteral{ PerlinNoiseTestSeed } } };
+			}
+
+			{
+				FNodeEquivalenceCase& Case = Result.AddDefaulted_GetRef();
+				Case.Description = TEXT("PerlinNoiseAudio");
+				Case.OldNode = AtVersion({ "UE", "Perlin Noise (audio)", "Audio" }, 1, 0);
+				Case.NewNode = WithVariant(AtHighestVersion({ "UE", "Perlin Noise", "" }), "Type", "Audio");
+				Case.Input = EEquivalenceInput::GeneratedSine;
+				Case.AudioInputVertex = TEXT("X");
+				Case.PinnedInputs.Add({ TEXT("Seed"), Metasound::FLiteral{ PerlinNoiseTestSeed } });
 			}
 
 			return Result;
@@ -416,11 +463,95 @@ namespace MetasoundNodeTestsPrivate
 		if (!InInputData.IsVertexBound(InInputVertex))
 		{
 			UE_LOGF(LogMetaSound, Error, "Could not bind the test signal to input vertex '%ls': the node has no input with that name.", InInputVertex);
-			
+
 			return false;
 		}
 
 		return true;
+	}
+
+	// Binds each pinned input as a Value reference of its vertex's own data type, built through the registry the way the engine
+	// builds defaults, and returns false after logging for a vertex the node lacks or a literal its type does not accept, which
+	// the harness turns into a test failure. Must run before CreateDefaultsIfNotBound, which leaves an already bound vertex alone.
+	inline bool BindPinnedInputs(const TArray<FPinnedInput>& InPinnedInputs, Metasound::FInputVertexInterfaceData& InInputData, const Metasound::FOperatorSettings& InSettings)
+	{
+		using namespace Metasound;
+		using namespace Metasound::Frontend;
+
+		for (const FPinnedInput& PinnedInput : InPinnedInputs)
+		{
+			if (!InInputData.Contains(PinnedInput.Vertex))
+			{
+				UE_LOGF(LogMetaSound, Error, "Could not pin input vertex '%ls': the node has no input with that name.", *PinnedInput.Vertex.ToString());
+
+				return false;
+			}
+
+			const FName DataTypeName = InInputData.GetVertex(PinnedInput.Vertex).DataTypeName;
+			const IDataTypeRegistry& Registry = IDataTypeRegistry::Get();
+			if (!Registry.IsRegistered(DataTypeName))
+			{
+				UE_LOGF(LogMetaSound, Error, "Could not pin input vertex '%ls': its data type '%ls' is not registered.",
+					*PinnedInput.Vertex.ToString(), *DataTypeName.ToString());
+
+				return false;
+			}
+
+			if (!Registry.IsLiteralTypeSupported(DataTypeName, PinnedInput.Value.GetType()))
+			{
+				UE_LOGF(LogMetaSound, Error, "Could not pin input vertex '%ls': its data type '%ls' cannot be built from the literal %ls.",
+					*PinnedInput.Vertex.ToString(), *DataTypeName.ToString(), *LexToString(PinnedInput.Value));
+
+				return false;
+			}
+
+			const TOptional<FAnyDataReference> PinnedValue = Registry.CreateDataReference(DataTypeName, EDataReferenceAccessType::Value, PinnedInput.Value, InSettings);
+			if (!PinnedValue.IsSet())
+			{
+				UE_LOGF(LogMetaSound, Error, "Could not pin input vertex '%ls': the registry did not build a '%ls' from the literal %ls.",
+					*PinnedInput.Vertex.ToString(), *DataTypeName.ToString(), *LexToString(PinnedInput.Value));
+
+				return false;
+			}
+
+			InInputData.SetVertex(PinnedInput.Vertex, *PinnedValue);
+			if (!InInputData.IsVertexBound(PinnedInput.Vertex))
+			{
+				UE_LOGF(LogMetaSound, Error, "Could not pin input vertex '%ls'.", *PinnedInput.Vertex.ToString());
+
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	// The initializer for a case's pinned inputs alone, which is all migration symmetry binds. 
+	inline FInputInitializer MakePinnedInputInitializer(const FNodeEquivalenceCase& InCase)
+	{
+		// Copied so the initializer does not depend on the case outliving it.
+		return [PinnedInputs = InCase.PinnedInputs](Metasound::FInputVertexInterfaceData& InInputData, const Metasound::FOperatorSettings& InBindSettings)
+		{
+			return BindPinnedInputs(PinnedInputs, InInputData, InBindSettings);
+		};
+	}
+
+	// The initializer for the equivalence sweep: the case's pinned inputs first, then for a GeneratedSine case one block of
+	// sine on its audio input vertex. 
+	inline FInputInitializer MakeCaseInputInitializer(const FNodeEquivalenceCase& InCase, const Metasound::FOperatorSettings& InSettings)
+	{
+		if (InCase.Input == EEquivalenceInput::Fuzz)
+		{
+			return MakePinnedInputInitializer(InCase);
+		}
+
+		Audio::FAlignedFloatBuffer Signal;
+		AudioTest::GenerateSineWave(Signal, InSettings.GetNumFramesPerBlock(), MonoChannelCount);
+
+		return [PinnedInputs = InCase.PinnedInputs, Signal = MoveTemp(Signal), AudioInputVertex = InCase.AudioInputVertex](Metasound::FInputVertexInterfaceData& InInputData, const Metasound::FOperatorSettings& InBindSettings)
+		{
+			return BindPinnedInputs(PinnedInputs, InInputData, InBindSettings) && BindAudioSignal(Signal, InInputData, InBindSettings, AudioInputVertex);
+		};
 	}
 
 	// Doubles the batch until one takes at least PerfTargetIterationSeconds (or hits the cap), then returns that count.
