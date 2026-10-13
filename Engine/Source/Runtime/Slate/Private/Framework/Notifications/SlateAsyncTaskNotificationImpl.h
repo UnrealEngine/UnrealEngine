@@ -59,8 +59,8 @@ private:
 	/* Cleanly destroy the current notification, if any */
 	void DestroyNotification();
 
-	/* Static function to update the notification from the main thread */
-	static bool UpdateNotificationDeferred(float InDeltaTime, TWeakPtr<FSlateAsyncTaskNotificationImpl> WeakThis, TSharedPtr<SNotificationItem> OwningNotification, FText TitleText, FText ProgressText, FText PromptText, FSimpleDelegate Hyperlink, FText HyperlinkText);
+	/* Static function to update the notification from the main thread. The notification is held weakly so a stranded ticker element cannot keep the widget alive past ICU teardown. */
+	static bool UpdateNotificationDeferred(float InDeltaTime, TWeakPtr<FSlateAsyncTaskNotificationImpl> WeakThis, TWeakPtr<SNotificationItem> WeakOwningNotification, FText TitleText, FText ProgressText, FText PromptText, FSimpleDelegate Hyperlink, FText HyperlinkText);
 
 private:
 

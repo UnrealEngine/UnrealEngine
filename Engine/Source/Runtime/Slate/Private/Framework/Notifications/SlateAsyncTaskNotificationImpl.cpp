@@ -272,7 +272,9 @@ void FSlateAsyncTaskNotificationImpl::UpdateNotification()
 			{
 				// Slate requires the notification to be updated from the game thread, so we add a one frame ticker for it using the values captured from whichever thread is calling UpdateNotification
 				// Note: We also capture OwningNotification as transitioning to a success/fail state can reset this->OwningNotification before UpdateNotificationDeferred runs, which would cause the deferred update to fail if using this->OwningNotification
-				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&FSlateAsyncTaskNotificationImpl::UpdateNotificationDeferred, AsWeak(), OwningNotification, TitleText, ProgressText, PromptText, Hyperlink, HyperlinkText));
+				// Note: The capture must be weak. An update issued after FEngineLoop::Exit has run FTSTicker::Reset enqueues an element that is never ticked or drained again, so a strong capture would hold the widget until ~FTSTicker at static destruction, by which point u_cleanup has restored ICU's default allocator and tearing down the widget's text layout frees ICU memory through the wrong one
+				// The conversion is explicit because CreateStatic deduces its payload types from these arguments rather than from the target signature
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&FSlateAsyncTaskNotificationImpl::UpdateNotificationDeferred, AsWeak(), OwningNotification.ToWeakPtr(), TitleText, ProgressText, PromptText, Hyperlink, HyperlinkText));
 			}
 			else
 			{
@@ -287,11 +289,14 @@ void FSlateAsyncTaskNotificationImpl::UpdateNotification()
 	}
 }
 
-bool FSlateAsyncTaskNotificationImpl::UpdateNotificationDeferred(float InDeltaTime, TWeakPtr<FSlateAsyncTaskNotificationImpl> WeakThis, TSharedPtr<SNotificationItem> OwningNotification, FText TitleText, FText ProgressText, FText PromptText, FSimpleDelegate Hyperlink, FText HyperlinkText)
+bool FSlateAsyncTaskNotificationImpl::UpdateNotificationDeferred(float InDeltaTime, TWeakPtr<FSlateAsyncTaskNotificationImpl> WeakThis, TWeakPtr<SNotificationItem> WeakOwningNotification, FText TitleText, FText ProgressText, FText PromptText, FSimpleDelegate Hyperlink, FText HyperlinkText)
 {
-	OwningNotification->SetText(TitleText);
-	OwningNotification->SetSubText(ProgressText);
-	OwningNotification->SetHyperlink(Hyperlink, HyperlinkText);
+	if (TSharedPtr<SNotificationItem> OwningNotification = WeakOwningNotification.Pin())
+	{
+		OwningNotification->SetText(TitleText);
+		OwningNotification->SetSubText(ProgressText);
+		OwningNotification->SetHyperlink(Hyperlink, HyperlinkText);
+	}
 
 	if (TSharedPtr<FSlateAsyncTaskNotificationImpl> This = WeakThis.Pin())
 	{
