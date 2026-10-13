@@ -834,17 +834,19 @@ namespace ConsumeAllMpmcQueueTests
 			FQueue* LocalQueue = Queue.exchange(new FQueue, std::memory_order_seq_cst);
 
 			T Value;
-			bool bHasValue = false;
-			// it's possible that a queue is exchanged and depleted after a producer has gotten the queue but before it has finished enqueuing. 
-			// we use the following counter to make the consumer wait until all producers have finished enqueing to the current queue
+			bool bProducersActive = false;
+			// it's possible that a queue is exchanged and depleted after a producer has gotten the queue but before it has finished enqueuing.
+			// we use the following counter to make the consumer wait until all producers have finished enqueing to the current queue.
+			// the counter must be sampled before draining: checking it after the last failed `Dequeue` misses an item enqueued by
+			// a producer that finished in between, which would then be deleted with the queue
 			do
 			{
-				bHasValue = LocalQueue->Dequeue(Value);
-				if (bHasValue)
+				bProducersActive = SubscribingThreadsNum.load(std::memory_order_seq_cst) != 0;
+				while (LocalQueue->Dequeue(Value))
 				{
 					Consumer(MoveTemp(Value));
 				}
-			} while (bHasValue || SubscribingThreadsNum.load(std::memory_order_seq_cst) != 0);
+			} while (bProducersActive);
 
 			delete LocalQueue;
 		}
@@ -882,17 +884,19 @@ namespace ConsumeAllMpmcQueueTests
 			// `seq_cst` to pair with the producers' Dekker handshake in `ProduceItem`
 			TMpscQueue<T>* LocalQueue = Queue.exchange(new TMpscQueue<T>, std::memory_order_seq_cst);
 
-			TOptional<T> Value;
-			// it's possible that a queue is exchanged and depleted after a producer has gotten the queue but before it has finished enqueuing. 
-			// we use the following counter to make the consumer wait until all producers have finished enqueing to the current queue
+			bool bProducersActive = false;
+			// it's possible that a queue is exchanged and depleted after a producer has gotten the queue but before it has finished enqueuing.
+			// we use the following counter to make the consumer wait until all producers have finished enqueing to the current queue.
+			// the counter must be sampled before draining: checking it after the last failed `Dequeue` misses an item enqueued by
+			// a producer that finished in between, which would then be deleted with the queue
 			do
 			{
-				Value = LocalQueue->Dequeue();
-				if (Value.IsSet())
+				bProducersActive = SubscribingThreadsNum.load(std::memory_order_seq_cst) != 0;
+				while (TOptional<T> Value = LocalQueue->Dequeue())
 				{
 					Consumer(MoveTemp(Value.GetValue()));
 				}
-			} while (Value.IsSet() || SubscribingThreadsNum.load(std::memory_order_seq_cst) != 0);
+			} while (bProducersActive);
 
 			delete LocalQueue;
 		}
