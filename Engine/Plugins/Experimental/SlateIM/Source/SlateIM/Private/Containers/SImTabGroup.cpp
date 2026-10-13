@@ -346,17 +346,25 @@ void SImTabGroup::BeginTabSplitter(EOrientation Orientation)
 	WorkingLayoutNodeStack.Emplace(FImTabLayoutNode{ TabSplitter });
 }
 
-void SImTabGroup::BeginTabStack()
+void SImTabGroup::BeginTabStack(float InMinTabWidth)
 {
-	TSharedRef<FTabManager::FStack> TabStack = [this]()
+	// FStack stores negative values as 0, compare against what it stores
+	const float MinTabWidth = FMath::Max(InMinTabWidth, 0.f);
+	TSharedRef<FTabManager::FStack> TabStack = [this, MinTabWidth]()
 	{
 		checkf(!WorkingLayoutNodeStack.IsEmpty(), TEXT("The Tab Group's WorkingLayoutNodeStack should not be empty. Are your Begin and End function calls mismatched?"));
 		FImTabLayoutNode& ParentNode = WorkingLayoutNodeStack.Last();
 		TSharedPtr<FSlateImTabSplitter> ParentSplitter = StaticCastSharedPtr<FSlateImTabSplitter>(ParentNode.Node->AsSplitter());
 		checkf(ParentSplitter.IsValid(), TEXT("Tab Stacks can only be added to the Tab Group or other Tab Splitters. Are your Begin and End function calls mismatched?"));
-		
+
 		if (TSharedPtr<FTabManager::FStack> ExistingStack = ParentSplitter->GetChildAsStack(ParentNode.CurrentChildIndex))
 		{
+			// the tab well reads this at construction, so a change needs the layout rebuilt
+			if (ExistingStack->GetMinTabWidth() != MinTabWidth)
+			{
+				ExistingStack->SetMinTabWidth(MinTabWidth);
+				bIsLayoutUpToDate = false;
+			}
 			return ExistingStack.ToSharedRef();
 		}
 
@@ -364,7 +372,8 @@ void SImTabGroup::BeginTabStack()
 		bIsLayoutUpToDate = false;
 		TSharedRef<FTabManager::FStack> TabStack = FTabManager::NewStack()
 			->SetSizeCoefficient(CurrentSizeCoefficient)
-			->SetHideTabWell(false);
+			->SetHideTabWell(false)
+			->SetMinTabWidth(MinTabWidth);
 		return TabStack;
 	}();
 	

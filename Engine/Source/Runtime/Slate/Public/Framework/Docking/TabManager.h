@@ -595,6 +595,23 @@ class FTabManager : public TSharedFromThis<FTabManager>
 					return SharedThis(this);
 				}
 
+				/**
+				 * Minimum width of the tabs in this stack. When they do not all fit, the tab well keeps them at this width and
+				 * scrolls (mouse wheel, scroll arrows, and when a tab is activated) instead of shrinking them until their labels vanish.
+				 * The width is capped by the maximum tab size of the tab role, and tabs with a hidden name keep their fixed narrow size.
+				 * 0 keeps the default behavior of shrinking tabs to fit the tab well. Negative values are treated as 0.
+				 */
+				TSharedRef<FStack> SetMinTabWidth( const float InMinTabWidth )
+				{
+					MinTabWidth = FMath::Max(InMinTabWidth, 0.f);
+					return SharedThis(this);
+				}
+
+				float GetMinTabWidth() const
+				{
+					return MinTabWidth;
+				}
+
 				TSharedRef<FStack> SetForegroundTab( const FTabId& TabId )
 				{
 					ForegroundTabId = TabId;
@@ -629,12 +646,14 @@ class FTabManager : public TSharedFromThis<FTabManager>
 				FStack()
 				: Tabs()
 				, bHideTabWell(false)
+				, MinTabWidth(0.f)
 				, ForegroundTabId(NAME_None)
 				{
 				}
 
 				TArray<FTab> Tabs;
 				bool bHideTabWell;
+				float MinTabWidth;
 				FTabId ForegroundTabId;
 				FName ExtensionId;
 

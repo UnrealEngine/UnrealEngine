@@ -353,6 +353,13 @@ TSharedRef<FTabManager::FLayoutNode> FTabManager::FLayout::NewFromString_Helper(
 				NewStack->SetMinSize((float)MinSize);
 			}
 		}
+		{
+			double MinTabWidth = 0.0;
+			if (JsonObject->TryGetNumberField(TEXT("MinTabWidth"), MinTabWidth))
+			{
+				NewStack->SetMinTabWidth((float)MinTabWidth);
+			}
+		}
 
 		if(JsonObject->HasField(TEXT("ForegroundTab")))
 		{
@@ -562,6 +569,10 @@ TSharedRef<FJsonObject> FTabManager::FLayout::PersistToString_Helper(const TShar
 		if (NodeAsStack->MinSize != 0.f)
 		{
 			JsonObj->SetNumberField( TEXT("MinSize"), NodeAsStack->MinSize );
+		}
+		if (NodeAsStack->MinTabWidth != 0.f)
+		{
+			JsonObj->SetNumberField( TEXT("MinTabWidth"), NodeAsStack->MinTabWidth );
 		}
 
 		if (NodeAsStack->ForegroundTabId.ShouldSaveLayout())

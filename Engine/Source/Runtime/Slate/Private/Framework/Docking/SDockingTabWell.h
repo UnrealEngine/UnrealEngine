@@ -34,8 +34,11 @@ public:
 
 	SLATE_BEGIN_ARGS( SDockingTabWell )
 		: _ParentStackNode( TSharedPtr<SDockingTabStack>( NULL ) )
+		, _MinTabWidth( 0.f )
 		{}
 		SLATE_ATTRIBUTE( TSharedPtr<SDockingTabStack>, ParentStackNode )
+		/** See FTabManager::FStack::SetMinTabWidth. 0 shrinks tabs to fit, anything else makes the well scroll instead. */
+		SLATE_ARGUMENT( float, MinTabWidth )
 	SLATE_END_ARGS()
 
 	SDockingTabWell();
@@ -44,6 +47,19 @@ public:
 
 	/** @return How many tabs there are. */
 	int32 GetNumTabs() const;
+
+	/** @return The minimum width tabs keep before the well scrolls, 0 when tabs shrink to fit. */
+	float GetMinTabWidth() const { return MinTabWidth; }
+
+	/** @return Whether the MinTabWidth would make the tabs overflow a well of this width, so that some need scrolling. False for a width of 0 (no layout yet). */
+	bool WouldOverflow( float WellWidth ) const;
+
+	/** @return Whether tabs are scrolled out of view at the start (backward) or the end (forward) of the well. */
+	bool CanScrollBackward() const;
+	bool CanScrollForward() const;
+
+	/** Scrolls so the start of the well lines up with the start of a tab, NumTabs tabs away; negative values scroll towards the first tab. */
+	void ScrollByTabs( int32 NumTabs );
 
 	/** @return All child tabs in this node */
 	const TSlotlessChildren<SDockTab>& GetTabs() const;
@@ -116,10 +132,30 @@ public:
 	virtual EWindowZone::Type GetWindowZoneOverride() const override;
 	virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	virtual FReply OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	virtual FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 	// End of SWidget interface
 
 private:
-	
+
+	/** Tab size for one tab: tabs with a hidden name are narrower than the uniform ChildSize. */
+	FVector2D GetTabSize( const TSharedPtr<SDockTab>& InTab, const FVector2D& ChildSize ) const;
+
+	/** Width of all tabs laid side by side, including the tab being dragged. */
+	float ComputeTotalTabsWidth( const FGeometry& AllottedGeometry ) const;
+
+	/** How far the tabs can scroll; 0 unless a MinTabWidth makes them overflow the well. */
+	float GetMaxScrollOffset( const FGeometry& AllottedGeometry ) const;
+
+	/** ScrollOffset limited to what the current geometry allows. */
+	float GetClampedScrollOffset( const FGeometry& AllottedGeometry ) const;
+
+	/** Scrolls so the tab at this index is fully visible in the given geometry. */
+	void ScrollTabIntoView( int32 TabIndex, const FGeometry& WellGeometry );
+
+	/** Sets ScrollOffset and invalidates the layout when it changes, so cached (invalidated) widgets move the tabs too. */
+	void SetScrollOffset( float NewScrollOffset );
+
 	/**
 	 * Compute the offset of the tab being dragged given:
 	 *
@@ -159,6 +195,21 @@ private:
 
 	/** The index of the tab that is in the foreground right now. INDEX_NONE if either none are active or a tab is being dragged through. */
 	int32 ForegroundTabIndex;
+
+	/** See FTabManager::FStack::SetMinTabWidth. */
+	float MinTabWidth;
+
+	/** Horizontal scroll of the tabs when they overflow the well, in local units. Tick clamps it to the current range. */
+	float ScrollOffset;
+
+	/**
+	 * Set when the foreground tab changes; Tick then scrolls it into view with the current geometry. Deferring it handles
+	 * a well that has no geometry yet and tab removal, which brings the next tab to front before removing the old one.
+	 */
+	bool bScrollForegroundTabIntoView;
+
+	/** Well width seen by the last Tick. A width change (resize, scroll arrows appearing) can move the foreground tab out of view. */
+	float LastTickWellWidth;
 };
 
 

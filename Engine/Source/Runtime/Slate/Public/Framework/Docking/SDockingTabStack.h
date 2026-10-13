@@ -209,6 +209,7 @@ public:
 	SLATE_API virtual void OnFocusChanging( const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent ) override;
 	SLATE_API virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	SLATE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	SLATE_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	//~ End SWidget
 
@@ -302,6 +303,13 @@ private:
 	/** Show the stuff needed to unhide the tab well? */
 	SLATE_API EVisibility GetUnhideButtonVisibility() const;
 
+	/** Arrows on both sides of the tab well, shown while a MinTabWidth makes tabs overflow it (see FTabManager::FStack::SetMinTabWidth) */
+	SLATE_API EVisibility GetTabWellScrollArrowVisibility() const;
+	SLATE_API bool CanScrollTabWellBackward() const;
+	SLATE_API bool CanScrollTabWellForward() const;
+	SLATE_API FReply ScrollTabWellBackward();
+	SLATE_API FReply ScrollTabWellForward();
+
 	/** Show/Hide the tab well; do it smoothly with an animation */
 	SLATE_API void ToggleTabWellVisibility();
 
@@ -342,6 +350,12 @@ private:
 
 	/** The tab well widget shows all tabs, keeps track of the selected tab, allows tab rearranging, etc. */
 	TSharedPtr<class SDockingTabWell> TabWell;
+
+	/** The tab well and its scroll arrows, see GetTabWellScrollArrowVisibility */
+	TSharedPtr<SWidget> TabWellArea;
+
+	/** Whether both scroll arrows show, decided once per frame in Tick so the two arrows always agree */
+	bool bShowTabWellScrollArrows = false;
 
 	/** The borders that hold any potential inline content areas. */
 	SHorizontalBox::FSlot* InlineContentAreaLeft;

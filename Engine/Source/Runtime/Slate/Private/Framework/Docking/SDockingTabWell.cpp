@@ -29,8 +29,18 @@ void SDockingTabWell::Construct( const FArguments& InArgs )
 	TabBeingDraggedPtr = nullptr;
 	ChildBeingDraggedOffset = 0.0f;
 	TabGrabOffsetFraction = FVector2D::ZeroVector;
-		
+	MinTabWidth = FMath::Max(InArgs._MinTabWidth, 0.f);
+	ScrollOffset = 0.0f;
+	bScrollForegroundTabIntoView = false;
+	LastTickWellWidth = 0.0f;
+
 	SeparatorBrush = nullptr; // No separater between tabs
+
+	// Tabs scrolled past the edges must not paint or receive hits outside the well
+	if (MinTabWidth > 0.f)
+	{
+		SetClipping(EWidgetClipping::ClipToBounds);
+	}
 
 	// We need a valid parent here. TabPanels must exist in a SDockingNode
 	check( InArgs._ParentStackNode.Get().IsValid() );
@@ -112,27 +122,6 @@ void SDockingTabWell::OnArrangeChildren( const FGeometry& AllottedGeometry, FArr
 
 	// Tabs have a uniform size.
 	const FVector2D ChildSize = ComputeChildSize(AllottedGeometry);
-	const FVector2D ChildSizeNoName = FVector2D(FDockingConstants::MaxTabSizeNoNameWidth, ChildSize.Y);
-	const FVector2D ChildSizeNoNameCantClose = FVector2D(FDockingConstants::MaxTabSizeNoNameCantCloseWidth, ChildSize.Y);
-
-	// Get the correct child size to use for the current tab
-	const auto GetChildSizeToUse = [ChildSize, ChildSizeNoName, ChildSizeNoNameCantClose] (const TSharedPtr<SDockTab>& InCurTab)
-		{
-			if (!InCurTab.IsValid())
-			{
-				return ChildSize;
-			}
-
-			if (InCurTab->IsTabNameHidden())
-			{
-				if (InCurTab->CanCloseTab())
-				{
-					return ChildSizeNoName;
-				}
-				return ChildSizeNoNameCantClose;
-			}
-			return ChildSize;
-		};
 
 	int32 ExpectedTabDropIndex = INDEX_NONE;
 	if (TabBeingDragged.IsValid())
@@ -141,15 +130,15 @@ void SDockingTabWell::OnArrangeChildren( const FGeometry& AllottedGeometry, FArr
 		ExpectedTabDropIndex = ComputeChildDropIndex(AllottedGeometry, TabBeingDragged.ToSharedRef());
 	}
 
-	// Arrange all the tabs left to right.
-	float XOffset = 0;
+	// Arrange all the tabs left to right, shifted by the scroll when a MinTabWidth makes them overflow the well.
+	float XOffset = -GetClampedScrollOffset(AllottedGeometry);
 
 	int32 TabDropIndexVisualGap = INDEX_NONE;
 
 	for( int32 TabIndex=0; TabIndex < NumChildren; ++TabIndex )
 	{
 		const TSharedRef<SDockTab> CurTab = Tabs[TabIndex];
-		FVector2D ChildSizeToUse = GetChildSizeToUse(CurTab);
+		FVector2D ChildSizeToUse = GetTabSize(CurTab, ChildSize);
 
 		const float DraggedChildCenter = ChildBeingDraggedOffset + ChildSizeToUse.X / 2;
 
@@ -183,8 +172,185 @@ void SDockingTabWell::OnArrangeChildren( const FGeometry& AllottedGeometry, FArr
 	// Arrange the tab currently being dragged by the user, if any
 	if ( TabBeingDragged.IsValid() )
 	{
-		const FVector2D ChildSizeToUse = GetChildSizeToUse(TabBeingDragged);
+		const FVector2D ChildSizeToUse = GetTabSize(TabBeingDragged, ChildSize);
 		ArrangedChildren.AddWidget( AllottedGeometry.MakeChild( TabBeingDragged.ToSharedRef(), FVector2D(ChildBeingDraggedOffset,0), ChildSizeToUse) );
+	}
+}
+
+FVector2D SDockingTabWell::GetTabSize( const TSharedPtr<SDockTab>& InTab, const FVector2D& ChildSize ) const
+{
+	if (InTab.IsValid() && InTab->IsTabNameHidden())
+	{
+		const float NoNameWidth = InTab->CanCloseTab() ? FDockingConstants::MaxTabSizeNoNameWidth : FDockingConstants::MaxTabSizeNoNameCantCloseWidth;
+		return FVector2D(NoNameWidth, ChildSize.Y);
+	}
+
+	return ChildSize;
+}
+
+float SDockingTabWell::ComputeTotalTabsWidth( const FGeometry& AllottedGeometry ) const
+{
+	const FVector2D ChildSize = ComputeChildSize(AllottedGeometry);
+
+	float TotalWidth = 0.f;
+	float LastOverlapWidth = 0.f;
+	for (int32 TabIndex = 0; TabIndex < Tabs.Num(); ++TabIndex)
+	{
+		const TSharedRef<SDockTab>& SomeTab = Tabs[TabIndex];
+		LastOverlapWidth = SomeTab->GetOverlapWidth();
+		TotalWidth += GetTabSize(SomeTab, ChildSize).X - LastOverlapWidth;
+	}
+
+	if (TabBeingDraggedPtr.IsValid() && Tabs.Find(TabBeingDraggedPtr.ToSharedRef()) == INDEX_NONE)
+	{
+		LastOverlapWidth = TabBeingDraggedPtr->GetOverlapWidth();
+		TotalWidth += GetTabSize(TabBeingDraggedPtr, ChildSize).X - LastOverlapWidth;
+	}
+
+	// Nothing overlaps the last tab, which keeps its full width
+	return TotalWidth + LastOverlapWidth;
+}
+
+float SDockingTabWell::GetMaxScrollOffset( const FGeometry& AllottedGeometry ) const
+{
+	if (MinTabWidth <= 0.f)
+	{
+		return 0.f;
+	}
+
+	return FMath::Max(0.f, ComputeTotalTabsWidth(AllottedGeometry) - static_cast<float>(AllottedGeometry.GetLocalSize().X));
+}
+
+float SDockingTabWell::GetClampedScrollOffset( const FGeometry& AllottedGeometry ) const
+{
+	return FMath::Clamp(ScrollOffset, 0.f, GetMaxScrollOffset(AllottedGeometry));
+}
+
+bool SDockingTabWell::WouldOverflow( float WellWidth ) const
+{
+	// Before the first layout there is no width, and every tab would count as overflowing
+	if (WellWidth <= 0.f)
+	{
+		return false;
+	}
+
+	const FGeometry& WellGeometry = GetCachedGeometry();
+	const FGeometry TestGeometry = WellGeometry.MakeChild(FVector2D(WellWidth, WellGeometry.GetLocalSize().Y), FSlateLayoutTransform());
+	return GetMaxScrollOffset(TestGeometry) > 0.f;
+}
+
+bool SDockingTabWell::CanScrollBackward() const
+{
+	return GetClampedScrollOffset(GetCachedGeometry()) > 0.f;
+}
+
+bool SDockingTabWell::CanScrollForward() const
+{
+	const FGeometry& WellGeometry = GetCachedGeometry();
+	return GetClampedScrollOffset(WellGeometry) < GetMaxScrollOffset(WellGeometry);
+}
+
+void SDockingTabWell::ScrollByTabs( int32 NumTabs )
+{
+	const FGeometry& WellGeometry = GetCachedGeometry();
+	const float MaxScrollOffset = GetMaxScrollOffset(WellGeometry);
+	if (MaxScrollOffset <= 0.f || NumTabs == 0 || Tabs.Num() == 0)
+	{
+		return;
+	}
+
+	const FVector2D ChildSize = ComputeChildSize(WellGeometry);
+	const float CurrentScroll = GetClampedScrollOffset(WellGeometry);
+
+	TArray<float, TInlineAllocator<16>> TabStarts;
+	float TabStart = 0.f;
+	for (int32 TabIndex = 0; TabIndex < Tabs.Num(); ++TabIndex)
+	{
+		const TSharedRef<SDockTab>& SomeTab = Tabs[TabIndex];
+		TabStarts.Add(TabStart);
+		TabStart += GetTabSize(SomeTab, ChildSize).X - SomeTab->GetOverlapWidth();
+	}
+
+	// Count from the first tab start past the current scroll in the scroll direction
+	int32 TargetIndex = INDEX_NONE;
+	if (NumTabs > 0)
+	{
+		const int32 NextIndex = TabStarts.IndexOfByPredicate([CurrentScroll](float Start) { return Start > CurrentScroll + UE_KINDA_SMALL_NUMBER; });
+		TargetIndex = (NextIndex == INDEX_NONE) ? TabStarts.Num() - 1 : NextIndex + NumTabs - 1;
+	}
+	else
+	{
+		const int32 PreviousIndex = TabStarts.FindLastByPredicate([CurrentScroll](float Start) { return Start < CurrentScroll - UE_KINDA_SMALL_NUMBER; });
+		TargetIndex = (PreviousIndex == INDEX_NONE) ? 0 : PreviousIndex + NumTabs + 1;
+	}
+	TargetIndex = FMath::Clamp(TargetIndex, 0, TabStarts.Num() - 1);
+
+	SetScrollOffset(FMath::Clamp(TabStarts[TargetIndex], 0.f, MaxScrollOffset));
+}
+
+void SDockingTabWell::SetScrollOffset( float NewScrollOffset )
+{
+	if (ScrollOffset != NewScrollOffset)
+	{
+		ScrollOffset = NewScrollOffset;
+		Invalidate(EInvalidateWidgetReason::Layout);
+	}
+}
+
+void SDockingTabWell::ScrollTabIntoView( int32 TabIndex, const FGeometry& WellGeometry )
+{
+	if (MinTabWidth <= 0.f || TabIndex < 0 || TabIndex >= Tabs.Num())
+	{
+		return;
+	}
+
+	const float WellWidth = static_cast<float>(WellGeometry.GetLocalSize().X);
+	if (WellWidth <= 0.f)
+	{
+		return;
+	}
+
+	const FVector2D ChildSize = ComputeChildSize(WellGeometry);
+	float TabStart = 0.f;
+	for (int32 Index = 0; Index < TabIndex; ++Index)
+	{
+		TabStart += GetTabSize(Tabs[Index], ChildSize).X - Tabs[Index]->GetOverlapWidth();
+	}
+	const float TabEnd = TabStart + GetTabSize(Tabs[TabIndex], ChildSize).X;
+
+	const float CurrentScroll = GetClampedScrollOffset(WellGeometry);
+	if (TabStart < CurrentScroll)
+	{
+		SetScrollOffset(TabStart);
+	}
+	else if (TabEnd > CurrentScroll + WellWidth)
+	{
+		SetScrollOffset(TabEnd - WellWidth);
+	}
+	else
+	{
+		SetScrollOffset(CurrentScroll);
+	}
+}
+
+void SDockingTabWell::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
+{
+	SPanel::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	if (MinTabWidth <= 0.f)
+	{
+		return;
+	}
+
+	// Keep the stored scroll in range, so it does not come back when the range shrinks and later grows again
+	SetScrollOffset(GetClampedScrollOffset(AllottedGeometry));
+
+	const float WellWidth = static_cast<float>(AllottedGeometry.GetLocalSize().X);
+	if (bScrollForegroundTabIntoView || WellWidth != LastTickWellWidth)
+	{
+		bScrollForegroundTabIntoView = false;
+		LastTickWellWidth = WellWidth;
+		ScrollTabIntoView(ForegroundTabIndex, AllottedGeometry);
 	}
 }
 	
@@ -336,24 +502,24 @@ FVector2D SDockingTabWell::ComputeChildSize( const FGeometry& AllottedGeometry )
 	}
 
 	// Don't let the tabs get too big, or they'll look ugly.
-	return FVector2D (
+	FVector2D ClampedChildSize(
 		FMath::Min( ChildSize.X, MaxTabSize.X ),
 		FMath::Min( ChildSize.Y, MaxTabSize.Y )
 	);
+
+	// A minimum width lets the tabs overflow the well, which then scrolls, instead of shrinking their labels away
+	if (MinTabWidth > 0.f)
+	{
+		ClampedChildSize.X = FMath::Max( ClampedChildSize.X, FMath::Min( MinTabWidth, static_cast<float>(MaxTabSize.X) ) );
+	}
+
+	return ClampedChildSize;
 }
 
 
 float SDockingTabWell::ComputeDraggedTabOffset( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, const FVector2D& InTabGrabOffsetFraction ) const
 {
-	const FVector2D ComputedChildSize = ComputeChildSize(MyGeometry);
-	const FVector2D ChildSizeNoName = FVector2D(FDockingConstants::MaxTabSizeNoNameWidth, ComputedChildSize.Y);
-	const FVector2D ChildSizeNoNameCantClose = FVector2D(FDockingConstants::MaxTabSizeNoNameCantCloseWidth, ComputedChildSize.Y);
-
-	FVector2D ChildSizeToUse = ComputedChildSize;
-	if (TabBeingDraggedPtr.IsValid() && TabBeingDraggedPtr->IsTabNameHidden())
-	{
-		ChildSizeToUse = TabBeingDraggedPtr->CanCloseTab() ? ChildSizeNoName : ChildSizeNoNameCantClose;
-	}
+	const FVector2D ChildSizeToUse = GetTabSize(TabBeingDraggedPtr, ComputeChildSize(MyGeometry));
 
 	return MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ).X - InTabGrabOffsetFraction .X * ChildSizeToUse.X;
 }
@@ -363,13 +529,16 @@ int32 SDockingTabWell::ComputeChildDropIndex(const FGeometry& MyGeometry, const 
 {
 	const float ChildWidth = ComputeChildSize(MyGeometry).X;
 	const float ChildWidthWithOverlap = ChildWidth - TabBeingDragged->GetOverlapWidth();
-	float DraggedChildCenter = ChildBeingDraggedOffset + ChildWidth / 2;
+
+	// The dragged offset is in visible (well) space, the tab positions below are in unscrolled content space
+	const float DraggedChildOffset = ChildBeingDraggedOffset + GetClampedScrollOffset(MyGeometry);
+	float DraggedChildCenter = DraggedChildOffset + ChildWidth / 2;
 
 	// Consider difference in TabSize to adjust the dropped index to the correct one
 	float XOffset = 0.f;
 	for ( int32 TabIndex=0; TabIndex < Tabs.Num(); ++TabIndex )
 	{
-		if (XOffset >= ChildBeingDraggedOffset)
+		if (XOffset >= DraggedChildOffset)
 		{
 			break;
 		}
@@ -626,8 +795,9 @@ FReply SDockingTabWell::OnMouseButtonUp( const FGeometry& MyGeometry, const FPoi
 	if (this->HasMouseCapture() && TabBeingDraggedPtr.IsValid()) 
 	{
 		const TSharedRef<SDockTab> TabBeingDragged = TabBeingDraggedPtr.ToSharedRef();
-		this->TabBeingDraggedPtr.Reset();
+		// Compute the index while the dragged tab still counts in the tab sizes and the scroll, as it did for the drop gap shown during the drag
 		const int32 DropLocationIndex = ComputeChildDropIndex(MyGeometry, TabBeingDragged);
+		this->TabBeingDraggedPtr.Reset();
 	
 		// Reorder the tab
 		Tabs.Remove(TabBeingDragged);
@@ -658,6 +828,20 @@ FReply SDockingTabWell::OnMouseMove( const FGeometry& MyGeometry, const FPointer
 	}
 }
 
+FReply SDockingTabWell::OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
+{
+	const float MaxScrollOffset = GetMaxScrollOffset(MyGeometry);
+	if (MaxScrollOffset <= 0.f)
+	{
+		return FReply::Unhandled();
+	}
+
+	// About one tab per wheel notch (tabs with a hidden name are narrower); wheel up scrolls back towards the first tab
+	const float ScrollStep = ComputeChildSize(MyGeometry).X - (Tabs.Num() > 0 ? Tabs[0]->GetOverlapWidth() : 0.f);
+	SetScrollOffset(FMath::Clamp(GetClampedScrollOffset(MyGeometry) - MouseEvent.GetWheelDelta() * ScrollStep, 0.f, MaxScrollOffset));
+	return FReply::Handled();
+}
+
 
 void SDockingTabWell::BringTabToFront( int32 TabIndexToActivate )
 {
@@ -671,6 +855,8 @@ void SDockingTabWell::BringTabToFront( int32 TabIndexToActivate )
 
 		// For positive indexes, don't go out of bounds on the array.
 		ForegroundTabIndex = FMath::Min(TabIndexToActivate, Tabs.Num()-1);
+
+		bScrollForegroundTabIntoView = true;
 
 		TSharedPtr<SDockingArea> MyDockArea = GetDockArea();
 		if ( Tabs.Num() > 0 && MyDockArea.IsValid() )

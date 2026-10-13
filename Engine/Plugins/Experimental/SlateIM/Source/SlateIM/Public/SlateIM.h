@@ -1263,8 +1263,11 @@ namespace SlateIM
 
 	/**
 	 * Begin a tab stack, can only contain Tabs
+	 *
+	 * @param Params (optional) Additional parameters to create the tab stack. By default tabs keep a minimum width and the
+	 *               stack scrolls when they overflow; set MinTabWidth to 0 for the regular Slate behavior of shrinking tabs.
 	 */
-	SLATEIM_API void BeginTabStack();
+	SLATEIM_API void BeginTabStack(const FTabStackParams& Params = FTabStackParams());
 
 	/**
 	 * Ends the current Tab Stack

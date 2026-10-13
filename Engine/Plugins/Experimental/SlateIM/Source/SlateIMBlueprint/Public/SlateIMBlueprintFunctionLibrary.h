@@ -917,11 +917,13 @@ public:
 
 	/**
 	 * Begin a tab stack, can only contain Tabs
+	 *
+	 * @param Params Additional parameters used to create this tab stack
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SlateIM|Tabs")
-	static void BeginTabStack()
+	static void BeginTabStack(const FSlateIMTabStackParams& Params)
 	{
-		SlateIM::BeginTabStack();
+		SlateIM::BeginTabStack(Params);
 	}
 
 	/**

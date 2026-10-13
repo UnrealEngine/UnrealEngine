@@ -108,26 +108,75 @@ void SDockingTabStack::Construct( const FArguments& InArgs, const TSharedRef<FTa
 		.AutoWidth()
 		.Expose(InlineContentAreaLeft)
 
-		+ SHorizontalBox::Slot() 
+		// The well with scroll arrows for when its tabs overflow. Both arrows appear together (disabled at the limits) so the
+		// well's width does not change with the scroll position. The overflow test measures this whole area, which the arrows
+		// do not resize, so showing them cannot change the outcome of the test.
+		+ SHorizontalBox::Slot()
 		.FillWidth(1.0f)
-		.VAlign(VAlign_Bottom)
-		.Padding(0.0f, 0.0f, 0.0f, 0.0f)
 		[
-			SNew(SVerticalBox)
+			SAssignNew(TabWellArea, SHorizontalBox)
 			.Visibility(EVisibility::SelfHitTestInvisible)
-			+ SVerticalBox::Slot()
-			.AutoHeight()
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
 			[
-				SNew(SSpacer)
-				.Visibility(this, &SDockingTabStack::GetMaximizeSpacerVisibility)
-				.Size(FVector2D(0.0f, 10.0f))
+				SNew(SButton)
+				.ButtonStyle(&FCoreStyle::Get(), "SimpleButton")
+				.ContentPadding(FMargin(2.0f, 0.0f))
+				.IsFocusable(false)
+				.Visibility(this, &SDockingTabStack::GetTabWellScrollArrowVisibility)
+				.IsEnabled(this, &SDockingTabStack::CanScrollTabWellBackward)
+				.OnClicked(this, &SDockingTabStack::ScrollTabWellBackward)
+				.ToolTipText(LOCTEXT("ScrollTabWellBackwardToolTip", "Scroll to the previous tabs"))
+				[
+					SNew(SImage)
+					.Image(FCoreStyle::Get().GetBrush("Icons.ChevronLeft"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
 			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
+
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.VAlign(VAlign_Bottom)
+			.Padding(0.0f, 0.0f, 0.0f, 0.0f)
 			[
-				// TabWell
-				SAssignNew(TabWell, SDockingTabWell)
-				.ParentStackNode(SharedThis(this))
+				SNew(SVerticalBox)
+				.Visibility(EVisibility::SelfHitTestInvisible)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SSpacer)
+					.Visibility(this, &SDockingTabStack::GetMaximizeSpacerVisibility)
+					.Size(FVector2D(0.0f, 10.0f))
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					// TabWell
+					SAssignNew(TabWell, SDockingTabWell)
+					.ParentStackNode(SharedThis(this))
+					.MinTabWidth(PersistentNode->GetMinTabWidth())
+				]
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SButton)
+				.ButtonStyle(&FCoreStyle::Get(), "SimpleButton")
+				.ContentPadding(FMargin(2.0f, 0.0f))
+				.IsFocusable(false)
+				.Visibility(this, &SDockingTabStack::GetTabWellScrollArrowVisibility)
+				.IsEnabled(this, &SDockingTabStack::CanScrollTabWellForward)
+				.OnClicked(this, &SDockingTabStack::ScrollTabWellForward)
+				.ToolTipText(LOCTEXT("ScrollTabWellForwardToolTip", "Scroll to the next tabs"))
+				[
+					SNew(SImage)
+					.Image(FCoreStyle::Get().GetBrush("Icons.ChevronRight"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
 			]
 		]
 
@@ -957,7 +1006,8 @@ TSharedPtr<FTabManager::FLayoutNode> SDockingTabStack::GatherPersistentLayout() 
 			FTabManager::NewStack()
 			->SetSizeCoefficient( this->GetSizeCoefficient() )
 			->SetHideTabWell( this->IsTabWellHidden() )
-			->SetMinSize( NodeMinSize );
+			->SetMinSize( NodeMinSize )
+			->SetMinTabWidth( TabWell->GetMinTabWidth() );
 
 		TSharedPtr<SDockTab> ForegroundTab = TabWell->GetForegroundTab();
 		if(ForegroundTab.IsValid())
@@ -1152,7 +1202,7 @@ TSharedRef< SDockingTabStack > SDockingTabStack::CreateNewTabStackBySplitting( c
 	TSharedPtr<SDockingSplitter> ParentNode = ParentNodePtr.Pin();
 	check(ParentNode.IsValid());
 	
-	TSharedRef<SDockingTabStack> NewStack = SNew(SDockingTabStack, FTabManager::NewStack());
+	TSharedRef<SDockingTabStack> NewStack = SNew(SDockingTabStack, FTabManager::NewStack()->SetMinTabWidth( TabWell->GetMinTabWidth() ));
 	{
 		NewStack->SetSizeCoefficient( this->GetSizeCoefficient() );
 	}	
@@ -1338,6 +1388,55 @@ FReply SDockingTabStack::UnhideTabWell()
 {
 	SetTabWellHidden(false);
 
+	return FReply::Handled();
+}
+
+void SDockingTabStack::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
+{
+	SDockingNode::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	if (!TabWell.IsValid() || TabWell->GetMinTabWidth() <= 0.f)
+	{
+		bShowTabWellScrollArrows = false;
+		return;
+	}
+
+	// Test the width of the whole area, which does not depend on whether the arrows show. Testing the well itself would
+	// loop: visible arrows narrow the well, which then overflows because of them.
+	const float AreaWidth = TabWellArea.IsValid() ? static_cast<float>(TabWellArea->GetCachedGeometry().GetLocalSize().X) : 0.f;
+	bShowTabWellScrollArrows = TabWell->WouldOverflow(AreaWidth);
+}
+
+EVisibility SDockingTabStack::GetTabWellScrollArrowVisibility() const
+{
+	return bShowTabWellScrollArrows ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+bool SDockingTabStack::CanScrollTabWellBackward() const
+{
+	return TabWell.IsValid() && TabWell->CanScrollBackward();
+}
+
+bool SDockingTabStack::CanScrollTabWellForward() const
+{
+	return TabWell.IsValid() && TabWell->CanScrollForward();
+}
+
+FReply SDockingTabStack::ScrollTabWellBackward()
+{
+	if (TabWell.IsValid())
+	{
+		TabWell->ScrollByTabs(-1);
+	}
+	return FReply::Handled();
+}
+
+FReply SDockingTabStack::ScrollTabWellForward()
+{
+	if (TabWell.IsValid())
+	{
+		TabWell->ScrollByTabs(1);
+	}
 	return FReply::Handled();
 }
 

@@ -207,6 +207,18 @@ namespace SlateIM
 		bool bFillSlot = true;
 	};
 
+	// Sync with FSlateIMTabStackParams
+	struct FTabStackParams
+	{
+		/**
+		 * Minimum width of the tabs in the stack (slate units). When they do not all fit, the tab well scrolls
+		 * (mouse wheel, scroll arrows, and when a tab is activated) instead of shrinking the labels away.
+		 * The width is capped by the maximum tab size, and tabs with a hidden name keep their fixed narrow size.
+		 * 0 shrinks tabs to fit like a regular Slate tab well. Negative values are treated as 0.
+		 */
+		float MinTabWidth = 100.f;
+	};
+
 	// Sync with FSlateIMTabParams
 	struct FTabParams
 	{
@@ -670,6 +682,26 @@ struct FSlateIMCollapsiblePanelParams
 	operator SlateIM::FCollapsiblePanelParams() const
 	{
 		return { bFillSlot };
+	}
+};
+
+USTRUCT(BlueprintType)
+struct FSlateIMTabStackParams
+{
+	GENERATED_BODY()
+
+	/**
+	 * Minimum width of the tabs in the stack (slate units). When they do not all fit, the tab well scrolls
+	 * (mouse wheel, scroll arrows, and when a tab is activated) instead of shrinking the labels away.
+	 * The width is capped by the maximum tab size, and tabs with a hidden name keep their fixed narrow size.
+	 * 0 shrinks tabs to fit like a regular Slate tab well. Negative values are treated as 0.
+	 */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "SlateIM")
+	float MinTabWidth = 100.f;
+
+	operator SlateIM::FTabStackParams() const
+	{
+		return { MinTabWidth };
 	}
 };
 

@@ -43,7 +43,9 @@ public:
 	UE_API void SetSizeCoefficient(float SizeCoefficient);
 	
 	UE_API void BeginTabSplitter(EOrientation Orientation);
-	UE_API void BeginTabStack();
+
+	/** @param MinTabWidth See FTabManager::FStack::SetMinTabWidth */
+	UE_API void BeginTabStack(float MinTabWidth);
 	UE_API void EndTabLayoutNode();
 
 	UE_API TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args);

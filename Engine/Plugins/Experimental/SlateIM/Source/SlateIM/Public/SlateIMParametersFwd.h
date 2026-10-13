@@ -39,6 +39,7 @@ struct FSlateIMSelectionListParams;
 struct FSlateIMMenuButtonParams;
 struct FSlateIMCollapsiblePanelParams;
 struct FSlateIMIcon;
+struct FSlateIMTabStackParams;
 struct FSlateIMTabParams;
 struct FSlateIMModalDialogParams;
 enum class ESlateIMFocusDepth : uint8;
@@ -77,6 +78,7 @@ namespace SlateIM
 #endif
 
 	struct FWindowParams;
+	struct FTabStackParams;
 	struct FTableParams;
 	struct FTableColumnParams;
 	struct FTableRowChildrenParams;

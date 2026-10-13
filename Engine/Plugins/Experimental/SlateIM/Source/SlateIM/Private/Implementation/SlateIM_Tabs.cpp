@@ -41,12 +41,12 @@ namespace SlateIM
 		FSlateIMManager::Get().PopContainer<SImTabGroup>();
 	}
 
-	void BeginTabStack()
+	void BeginTabStack(const FTabStackParams& Params)
 	{
 		TSharedPtr<SImTabGroup> TabGroup = FSlateIMManager::Get().GetCurrentContainer<SImTabGroup>();
 		if (ensureMsgf(TabGroup, TEXT("Cannot begin a Tab Stack - the current container is not a Tab Group. Are your Begin and End function calls mismatched?")))
 		{
-			TabGroup->BeginTabStack();
+			TabGroup->BeginTabStack(Params.MinTabWidth);
 		}
 	}
 
