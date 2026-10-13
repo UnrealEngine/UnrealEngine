@@ -261,7 +261,7 @@ FTransform FIKRetargetPinBoneOp::GetNewBoneTransform(
 	const FRetargetSkeleton& CopyTo = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
 
 	// get the current translational offset of BoneToCopyFrom relative to it's parent
-	auto GetBoneToCopyFromCurrentVector = [PoseToCopyFrom, CopyFrom, PinData]()
+	auto GetBoneToCopyFromCurrentVector = [&PoseToCopyFrom, &CopyFrom, &PinData]()
 	{
 		const FTransform& BoneToCopyFromCurrent = PoseToCopyFrom[PinData.BoneToCopyFrom.BoneIndex];
 		const FTransform& ParentOfBoneToCopyFromCurrent = CopyFrom.GetParentTransform(PinData.BoneToCopyFrom.BoneIndex, PoseToCopyFrom);

@@ -32,7 +32,7 @@ FTransform ComputePinBoneTransform(
 	FTransform TargetTransform = SourceTransform;
 
 	// get the current translational offset of BoneToCopyFrom relative to it's parent
-	auto GetSourceLocalBoneVector = [SourceSkeleton, SourceBoneIdx, InSourceGlobalPose]()
+	auto GetSourceLocalBoneVector = [SourceBoneIdx, &SourceSkeleton, &InSourceGlobalPose]()
 	{
 		const FTransform& SourceTransform = InSourceGlobalPose[SourceBoneIdx];
 		const FTransform& ParentTransform = GetParentTransform(SourceSkeleton, SourceBoneIdx, InSourceGlobalPose);
