@@ -23,10 +23,9 @@ struct FArrayPropertyInfo
 	{
 		struct
 		{
-			uint32	bFreezable : 1;
 			uint32	bDestructor : 1;
 			uint32	bConstructor : 1;
-			uint32	ItemAlign : 29;
+			uint32	ItemAlign : 30;
 		};
 		uint32		Int;
 	};
@@ -79,9 +78,7 @@ class FArrayPropertyBindings
 
 	inline const ILeafRangeBinding& DownCast(const ILeafRangeBinding& In) { return In; }
 
-	template<typename ScriptArray>
 	FRefCountedItemRangeBinding*	CreateTrivial(FArrayPropertyInfo Info);
-	template<typename ScriptArray>
 	IItemRangeBinding*				CreateNonTrivial(FArrayPropertyInfo Info, FProperty* Inner);
 
 	FRangeBinding					RangeBindTrivial(FArrayPropertyInfo Info, uint64 InnerCastFlags);

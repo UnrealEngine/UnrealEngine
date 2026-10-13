@@ -313,15 +313,11 @@ DEFINE_FUNCTION(USolarisArrayLibrary::execConcatEquals)
 	}
 	else
 	{
-		// FFreezableScriptArray TmpFreezableScriptArray; // Not sure, maybe FScriptArray. Depend what Lhs is.
-		if (ensureAlways(!(LhsArrayProperty->ArrayFlags & EArrayPropertyFlags::UsesMemoryImageAllocator)))
-		{
-			FScriptArray TmpArray;
-			Internal_Copy(&TmpArray, LhsArrayAddr, LhsArrayProperty);
-			Verse::Stm::StmSave(LhsArrayProperty, LhsArrayAddr, LhsArrayProperty->GetOwnerUObject() == Stack.Node);
-			Internal_Concat(LhsArrayAddr, &TmpArray, LhsArrayProperty, RhsArrayAddr, RhsArrayProperty);
-			Internal_Empty(&TmpArray, LhsArrayProperty);
-		}
+		FScriptArray TmpArray;
+		Internal_Copy(&TmpArray, LhsArrayAddr, LhsArrayProperty);
+		Verse::Stm::StmSave(LhsArrayProperty, LhsArrayAddr, LhsArrayProperty->GetOwnerUObject() == Stack.Node);
+		Internal_Concat(LhsArrayAddr, &TmpArray, LhsArrayProperty, RhsArrayAddr, RhsArrayProperty);
+		Internal_Empty(&TmpArray, LhsArrayProperty);
 	}
 
 	LhsArrayProperty->CopySingleValue(RESULT_PARAM, LhsArrayAddr);

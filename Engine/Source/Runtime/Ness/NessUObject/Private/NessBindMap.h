@@ -12,7 +12,7 @@ namespace UE::Ness
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 // Flat TMap binding
-template<class ScriptMap, EPropertyKind KeyKind, EPropertyKind ValueKind>
+template<EPropertyKind KeyKind, EPropertyKind ValueKind>
 struct TMapPropertyItemBinding : FRefCountedItemRangeBinding
 {
 	const FScriptMapLayout							Layout;
@@ -31,7 +31,7 @@ struct TMapPropertyItemBinding : FRefCountedItemRangeBinding
 
 	inline SIZE_T GetStride() const	{ return Layout.SetLayout.Size; }
 
-	inline uint8* InitMap(ScriptMap& Map, int32 Num) const
+	inline uint8* InitMap(FScriptMap& Map, int32 Num) const
 	{
 		uint8* It = SetNumUninitialized(Map, Layout, Num);
 		InitStridedItems(InnerKey, It, Num, GetStride());
@@ -39,12 +39,12 @@ struct TMapPropertyItemBinding : FRefCountedItemRangeBinding
 		return It;
 	}
 
-	inline void Rehash(ScriptMap& Map) const
+	inline void Rehash(FScriptMap& Map) const
 	{
 		Map.Rehash(Layout, MakeHashFn(InnerKey));
 	}
 
-	inline void DestroyAll(ScriptMap& Map) const
+	inline void DestroyAll(FScriptMap& Map) const
 	{
 		if (InnerKey.bDestruct || InnerValue.bDestruct)
 		{
@@ -84,7 +84,7 @@ struct TMapPropertyItemBinding : FRefCountedItemRangeBinding
 
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
 	{
-		ScriptMap& Map = Ctx.Request.GetRange<ScriptMap>();
+		FScriptMap& Map = Ctx.Request.GetRange<FScriptMap>();
 		int32 NewNum = static_cast<int32>(Ctx.Request.NumTotal());
 
 		if (Ctx.Request.IsFirstCall())
@@ -116,9 +116,9 @@ struct FMapMemberBindings
 };
 
 template <EPropertyKind KeyKind, EPropertyKind ValueKind>
-struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, ValueKind>, FRefCountedCustomBinding
+struct TMapPropertyCustomBinding : TMapPropertyItemBinding<KeyKind, ValueKind>, FRefCountedCustomBinding
 {
-	using Super = TMapPropertyItemBinding<FScriptMap, KeyKind, ValueKind>;
+	using Super = TMapPropertyItemBinding<KeyKind, ValueKind>;
 	using Super::Layout;
 	using Super::InnerKey;
 	using Super::InnerValue;
@@ -339,8 +339,8 @@ struct FRefCountedMapBinding
 	bool									bBoundDefault;
 };
 
-// Constructs the per-key/value-shape range or custom binding for a map property.
-FRefCountedItemRangeBinding* MakeMapBinding(FMapProperty* Property, FMapMemberBindings Members, const FSplitStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom);
+// Constructs the per-key/value-shape custom binding for a map property.
+FRefCountedCustomBinding* MakeMapBinding(FMapProperty* Property, FMapMemberBindings Members, const FSplitStructId& BothMap, TConstArrayView<FInnerStruct> Inners);
 
 // Finds or creates the custom delta binding for a map property in Cache.
 // Overridable maps use a distinct typename, an extra Modify member and no zeroed defaults.
@@ -355,18 +355,15 @@ FBindId UnbindMapCustom(TMap<FBindId, FRefCountedMapBinding>& Cache, FBindId Cus
 class FMapBindings
 {
 	// Cached bindings shared per key/value shape, released when the last bound property unbinds
-	TMap<FBindId, FRefCountedMapBinding>					NormalBindings;
-	TMap<FBindId, TUniquePtr<FRefCountedItemRangeBinding>>	FrozenBindings;
+	TMap<FBindId, FRefCountedMapBinding>					Bindings;
 
 public:
 	~FMapBindings();
 
-	FBindId BindNormal(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members);
-	FRangeBinding BindFreezable(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members);
+	FBindId Bind(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members);
 
 	// Returns the pair id the dropped binding referenced so the caller can release it
-	FBindId UnbindNormal(FBindId CustomId);
-	void UnbindFreezable(FBindId PairId);
+	FBindId Unbind(FBindId CustomId);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

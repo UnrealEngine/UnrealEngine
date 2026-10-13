@@ -12,32 +12,30 @@ namespace UE::Ness
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FArrayPropertyInfo::FArrayPropertyInfo(FArrayProperty* Property)
-: bFreezable(!!(Property->ArrayFlags & EArrayPropertyFlags::UsesMemoryImageAllocator))
-, bDestructor(HasDestructor(Property->Inner))
+: bDestructor(HasDestructor(Property->Inner))
 , bConstructor(HasConstructor(Property->Inner))
 , ItemAlign(Property->Inner->GetMinAlignment())
 , ItemSize(Property->Inner->GetElementSize())
 {}
 
 // Cacheable FArrayProperty binding
-template<class ScriptArray>
-struct TTrivialArrayBinding : FRefCountedItemRangeBinding
+struct FTrivialArrayBinding : FRefCountedItemRangeBinding
 {
 	const FArrayPropertyInfo Info;
 
-	TTrivialArrayBinding(FArrayPropertyInfo InFo, FConcreteTypenameId BindName = GUE.Ranges.TrivialArray)
+	FTrivialArrayBinding(FArrayPropertyInfo InFo, FConcreteTypenameId BindName = GUE.Ranges.TrivialArray)
 	: FRefCountedItemRangeBinding(BindName)
 	, Info(InFo) {}
 
 	virtual void ReadItems(FSaveRangeContext& Ctx) const override
 	{
-		const ScriptArray& Array = Ctx.Request.GetRange<ScriptArray>();
+		const FScriptArray& Array = Ctx.Request.GetRange<FScriptArray>();
 		Ctx.Items.SetAll(Array.GetData(), static_cast<uint64>(Array.Num()), Info.ItemSize);
 	}
 
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
 	{
-		ScriptArray& Array = Ctx.Request.GetRange<ScriptArray>();
+		FScriptArray& Array = Ctx.Request.GetRange<FScriptArray>();
 
 		int32 NewNum = static_cast<int32>(Ctx.Request.NumTotal());
 		Array.SetNumUninitialized(NewNum, Info.ItemSize, Info.ItemAlign);
@@ -52,22 +50,19 @@ struct TTrivialArrayBinding : FRefCountedItemRangeBinding
 
 // Currently can't extract constructor/destructor function pointers from FProperty, which
 // requires keeping FProperty* and prevents range binding reuse, @see FArrayPropertyBindings::RangeBindNonTrivial()
-template<class ScriptArray>
-struct TNonTrivialArrayBinding : TTrivialArrayBinding<ScriptArray>
+struct FNonTrivialArrayBinding : FTrivialArrayBinding
 {
 	const TUniquePtr<FProperty> Inner;
 
-	using TTrivialArrayBinding<ScriptArray>::Info;
-
-	TNonTrivialArrayBinding(FArrayPropertyInfo InInfo, const FProperty* In)
-	: TTrivialArrayBinding<ScriptArray>(InInfo, GUE.Ranges.NonTrivialArray)
+	FNonTrivialArrayBinding(FArrayPropertyInfo InInfo, const FProperty* In)
+	: FTrivialArrayBinding(InInfo, GUE.Ranges.NonTrivialArray)
 	, Inner(DuplicateProperty(In))
 	{}
-	virtual ~TNonTrivialArrayBinding() = default;
+	virtual ~FNonTrivialArrayBinding() = default;
 
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
 	{
-		ScriptArray& Array = Ctx.Request.GetRange<ScriptArray>();
+		FScriptArray& Array = Ctx.Request.GetRange<FScriptArray>();
 
 		int32 NumDestroy = Info.bDestructor * Array.Num();
 		DestroyValues(Inner.Get(), static_cast<uint8*>(Array.GetData()), NumDestroy, Info.ItemSize);
@@ -155,22 +150,20 @@ template struct TLeafArrayBinding<ELeafType::IntU, ELeafWidth::B64>;
 
 FArrayPropertyBindings::~FArrayPropertyBindings() = default;
 
-template<typename ScriptArray>
 FRefCountedItemRangeBinding* FArrayPropertyBindings::CreateTrivial(FArrayPropertyInfo Info)
 {
-	return Trivials.Emplace(Info, MakeUnique<TTrivialArrayBinding<ScriptArray>>(Info)).Get();
+	return Trivials.Emplace(Info, MakeUnique<FTrivialArrayBinding>(Info)).Get();
 }
 
-template<typename ScriptArray>
 IItemRangeBinding* FArrayPropertyBindings::CreateNonTrivial(FArrayPropertyInfo Info, FProperty* Inner)
 {
-	IItemRangeBinding* Out = new TNonTrivialArrayBinding<ScriptArray>(Info, Inner);
+	IItemRangeBinding* Out = new FNonTrivialArrayBinding(Info, Inner);
 	return Out;
 }
 
 FRangeBinding FArrayPropertyBindings::RangeBindTrivial(FArrayPropertyInfo Info, uint64 InnerCastFlags)
 {
-	if (HasAny<LeafMask>(InnerCastFlags) && !Info.bFreezable)
+	if (HasAny<LeafMask>(InnerCastFlags))
 	{
 		uint32 SizeIdx = FMath::FloorLog2NonZero(Info.ItemSize);
 		check(SizeIdx < 4);
@@ -192,8 +185,7 @@ FRangeBinding FArrayPropertyBindings::RangeBindTrivial(FArrayPropertyInfo Info, 
 		return FRangeBinding(**Cached, SizeType);
 	}
 
-	FRefCountedItemRangeBinding* New = Info.bFreezable	? CreateTrivial<FFreezableScriptArray>(Info)
-														: CreateTrivial<FScriptArray>(Info);
+	FRefCountedItemRangeBinding* New = CreateTrivial(Info);
 	return FRangeBinding(*New, SizeType);
 }
 
@@ -201,9 +193,7 @@ FRangeBinding FArrayPropertyBindings::RangeBindNonTrivial(FArrayPropertyInfo Inf
 {
 	// Todo: Ownership, Cache and share per shape instead of per property
 	// by making FProperty ctor/dtor extractable, currently unique
-	IItemRangeBinding* Out = Info.bFreezable
-		? CreateNonTrivial<FFreezableScriptArray>(Info, Inner)
-		: CreateNonTrivial<FScriptArray>(Info, Inner);
+	IItemRangeBinding* Out = CreateNonTrivial(Info, Inner);
 	return FRangeBinding(*Out, ESizeType::S32);
 }
 
@@ -249,7 +239,7 @@ void FArrayPropertyBindings::RangeUnbind(FRangeMemberBinding RangeMember, FArray
 		//FMemory::Free(Binding);
 	}
 	// Shared leaf bindings are factory members and never released
-	else if (!HasAny<LeafMask>(Inner->GetCastFlags()) || Info.bFreezable)
+	else if (!HasAny<LeafMask>(Inner->GetCastFlags()))
 	{
 		TUniquePtr<FRefCountedItemRangeBinding>& Cached = Trivials.FindChecked(Info);
 		if (--Cached->RefCount == 0)

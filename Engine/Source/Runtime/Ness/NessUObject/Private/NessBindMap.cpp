@@ -13,64 +13,54 @@ namespace
 {
 
 template<EPropertyKind KeyKind, EPropertyKind ValueKind>
-FRefCountedItemRangeBinding* New3(FMapProperty* Property, FMapMemberBindings Members, const FSplitStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom)
+FRefCountedCustomBinding* New3(FMapProperty* Property, FMapMemberBindings Members, const FSplitStructId& BothMap, TConstArrayView<FInnerStruct> Inners)
 {
-	if (BothMap == nullptr) // Freezable maps aren't delta serialized
-	{
-		return new TMapPropertyItemBinding<FFreezableScriptMap, KeyKind, ValueKind>(Property);
-	}
-
-	TMapPropertyCustomBinding<KeyKind, ValueKind>* Out = nullptr;
 	if (Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic))
 	{
-		auto Binding = new TOverridableMapBinding<KeyKind, ValueKind>(Property, Members);
-		GUE.Customs.BindStruct(BothMap->BindId, *Binding, Binding->Declare(BothMap->DeclId), Inners);
-		Out = Binding;
-	}
-	else
-	{
-		Out = new TMapPropertyCustomBinding<KeyKind, ValueKind>(Property, Members);
-		GUE.Customs.BindStruct(BothMap->BindId, *Out, Out->Declare(BothMap->DeclId), Inners);
-		GUE.Defaults.BindZeroes(BothMap->BindId, Property->GetElementSize(), Property->GetMinAlignment());
+		TOverridableMapBinding<KeyKind, ValueKind>* Binding = new TOverridableMapBinding<KeyKind, ValueKind>(Property, Members);
+		GUE.Customs.BindStruct(BothMap.BindId, *Binding, Binding->Declare(BothMap.DeclId), Inners);
+		return Binding;
 	}
 
-	*OutCustom = Out;
-	return Out;
+	TMapPropertyCustomBinding<KeyKind, ValueKind>* Binding = new TMapPropertyCustomBinding<KeyKind, ValueKind>(Property, Members);
+	GUE.Customs.BindStruct(BothMap.BindId, *Binding, Binding->Declare(BothMap.DeclId), Inners);
+	GUE.Defaults.BindZeroes(BothMap.BindId, Property->GetElementSize(), Property->GetMinAlignment());
+	return Binding;
 }
 
 template<EPropertyKind KeyKind>
-FRefCountedItemRangeBinding* New2(FMapProperty* Property, FMapMemberBindings Members, const FSplitStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom)
+FRefCountedCustomBinding* New2(FMapProperty* Property, FMapMemberBindings Members, const FSplitStructId& BothMap, TConstArrayView<FInnerStruct> Inners)
 {
 	switch (GetPropertyKind(Members.Value))
 	{
-	case EPropertyKind::Range:		return New3<KeyKind, EPropertyKind::Range>(Property, Members, BothMap, Inners, OutCustom);
-	case EPropertyKind::Struct:		return New3<KeyKind, EPropertyKind::Struct>(Property, Members, BothMap, Inners, OutCustom);
-	case EPropertyKind::Bool:		return New3<KeyKind, EPropertyKind::Bool>(Property, Members, BothMap, Inners, OutCustom);
-	case EPropertyKind::U8:			return New3<KeyKind, EPropertyKind::U8>(Property, Members, BothMap, Inners, OutCustom);
-	case EPropertyKind::U16:		return New3<KeyKind, EPropertyKind::U16>(Property, Members, BothMap, Inners, OutCustom);
-	case EPropertyKind::U32:		return New3<KeyKind, EPropertyKind::U32>(Property, Members, BothMap, Inners, OutCustom);
-	case EPropertyKind::U64:		return New3<KeyKind, EPropertyKind::U64>(Property, Members, BothMap, Inners, OutCustom);
-	case EPropertyKind::F32:		return New3<KeyKind, EPropertyKind::F32>(Property, Members, BothMap, Inners, OutCustom);
-	case EPropertyKind::F64:		return New3<KeyKind, EPropertyKind::F64>(Property, Members, BothMap, Inners, OutCustom);
+	case EPropertyKind::Range:		return New3<KeyKind, EPropertyKind::Range>(Property, Members, BothMap, Inners);
+	case EPropertyKind::Struct:		return New3<KeyKind, EPropertyKind::Struct>(Property, Members, BothMap, Inners);
+	case EPropertyKind::Bool:		return New3<KeyKind, EPropertyKind::Bool>(Property, Members, BothMap, Inners);
+	case EPropertyKind::U8:			return New3<KeyKind, EPropertyKind::U8>(Property, Members, BothMap, Inners);
+	case EPropertyKind::U16:		return New3<KeyKind, EPropertyKind::U16>(Property, Members, BothMap, Inners);
+	case EPropertyKind::U32:		return New3<KeyKind, EPropertyKind::U32>(Property, Members, BothMap, Inners);
+	case EPropertyKind::U64:		return New3<KeyKind, EPropertyKind::U64>(Property, Members, BothMap, Inners);
+	case EPropertyKind::F32:		return New3<KeyKind, EPropertyKind::F32>(Property, Members, BothMap, Inners);
+	case EPropertyKind::F64:		return New3<KeyKind, EPropertyKind::F64>(Property, Members, BothMap, Inners);
 	default:						check(false); return nullptr;
 	}
 }
 
 } // anonymous namespace
 
-FRefCountedItemRangeBinding* MakeMapBinding(FMapProperty* Property, FMapMemberBindings Members, const FSplitStructId* BothMap, TConstArrayView<FInnerStruct> Inners, FRefCountedCustomBinding** OutCustom)
+FRefCountedCustomBinding* MakeMapBinding(FMapProperty* Property, FMapMemberBindings Members, const FSplitStructId& BothMap, TConstArrayView<FInnerStruct> Inners)
 {
 	switch (GetPropertyKind(Members.Key))
 	{
-	case EPropertyKind::Range:		return New2<EPropertyKind::Range>(Property, Members, BothMap, Inners, OutCustom);
-	case EPropertyKind::Struct:		return New2<EPropertyKind::Struct>(Property, Members, BothMap, Inners, OutCustom);
-	case EPropertyKind::Bool:		return New2<EPropertyKind::Bool>(Property, Members, BothMap, Inners, OutCustom);
-	case EPropertyKind::U8:			return New2<EPropertyKind::U8>(Property, Members, BothMap, Inners, OutCustom);
-	case EPropertyKind::U16:		return New2<EPropertyKind::U16>(Property, Members, BothMap, Inners, OutCustom);
-	case EPropertyKind::U32:		return New2<EPropertyKind::U32>(Property, Members, BothMap, Inners, OutCustom);
-	case EPropertyKind::U64:		return New2<EPropertyKind::U64>(Property, Members, BothMap, Inners, OutCustom);
-	case EPropertyKind::F32:		return New2<EPropertyKind::F32>(Property, Members, BothMap, Inners, OutCustom);
-	case EPropertyKind::F64:		return New2<EPropertyKind::F64>(Property, Members, BothMap, Inners, OutCustom);
+	case EPropertyKind::Range:		return New2<EPropertyKind::Range>(Property, Members, BothMap, Inners);
+	case EPropertyKind::Struct:		return New2<EPropertyKind::Struct>(Property, Members, BothMap, Inners);
+	case EPropertyKind::Bool:		return New2<EPropertyKind::Bool>(Property, Members, BothMap, Inners);
+	case EPropertyKind::U8:			return New2<EPropertyKind::U8>(Property, Members, BothMap, Inners);
+	case EPropertyKind::U16:		return New2<EPropertyKind::U16>(Property, Members, BothMap, Inners);
+	case EPropertyKind::U32:		return New2<EPropertyKind::U32>(Property, Members, BothMap, Inners);
+	case EPropertyKind::U64:		return New2<EPropertyKind::U64>(Property, Members, BothMap, Inners);
+	case EPropertyKind::F32:		return New2<EPropertyKind::F32>(Property, Members, BothMap, Inners);
+	case EPropertyKind::F64:		return New2<EPropertyKind::F64>(Property, Members, BothMap, Inners);
 	default:						check(false); return nullptr;
 	}
 }
@@ -141,45 +131,19 @@ FBindId BindMapCustom(TMap<FBindId, FRefCountedMapBinding>& Cache, FMapProperty*
 		return BothMap.BindId;
 	}
 
-	FRefCountedCustomBinding* Custom = nullptr;
-	MakeMapBinding(Property, Members, &BothMap, Inners, /* out */ &Custom);
+	FRefCountedCustomBinding* Custom = MakeMapBinding(Property, Members, BothMap, Inners);
 	Cache.Emplace(BothMap.BindId, FRefCountedMapBinding{TUniquePtr<FRefCountedCustomBinding>(Custom), PairId, /*bBoundDefault*/ !bOverridable});
 	return BothMap.BindId;
 }
 
-FBindId FMapBindings::BindNormal(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members)
+FBindId FMapBindings::Bind(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members)
 {
-	return BindMapCustom(NormalBindings, Property, PairId, Members, /*bOverridable*/ false);
+	return BindMapCustom(Bindings, Property, PairId, Members, /*bOverridable*/ false);
 }
 
-FRangeBinding FMapBindings::BindFreezable(FMapProperty* Property, FBindId PairId, FMapMemberBindings Members)
+FBindId FMapBindings::Unbind(FBindId CustomId)
 {
-	if (TUniquePtr<FRefCountedItemRangeBinding>* Cached = FrozenBindings.Find(PairId))
-	{
-		++(*Cached)->RefCount;
-		return FRangeBinding(**Cached, DefaultRangeMax);
-	}
-
-	FRefCountedItemRangeBinding* Binding = MakeMapBinding(Property, Members, nullptr, {}, nullptr);
-	FrozenBindings.Emplace(PairId, TUniquePtr<FRefCountedItemRangeBinding>(Binding));
-	return FRangeBinding(*Binding, DefaultRangeMax);
-}
-
-FBindId FMapBindings::UnbindNormal(FBindId CustomId)
-{
-	return UnbindMapCustom(NormalBindings, CustomId);
-}
-
-void FMapBindings::UnbindFreezable(FBindId PairId)
-{
-	TUniquePtr<FRefCountedItemRangeBinding>& Cached = FrozenBindings.FindChecked(PairId);
-	if (--Cached->RefCount == 0)
-	{
-		// Todo: leaked like the normal map bindings, schema footers and cloned load
-		// plans hold the instance pointer
-		(void)Cached.Release();
-		FrozenBindings.Remove(PairId);
-	}
+	return UnbindMapCustom(Bindings, CustomId);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

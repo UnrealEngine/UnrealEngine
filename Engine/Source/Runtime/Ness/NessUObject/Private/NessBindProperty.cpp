@@ -208,15 +208,9 @@ private:
 		FMemberBinding Pair = GUE.Factories->Pairs.Bind(Key, Value);
 		FBindId PairId = Pair.InnermostId.Get().AsStructBindId();
 
-		bool bFreezable = EnumHasAnyFlags(Property->MapFlags, EMapPropertyFlags::UsesMemoryImageAllocator);
-		if (bFreezable)
-		{
-			return BindAsRange(Property, GUE.Factories->Maps.BindFreezable(Property, PairId, {Key, Value, Pair}), Pair);
-		}
-
 		const bool bIsOverridable = Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic);
 		FBindId BoundId = bIsOverridable	? GUE.Factories->OverridableMaps.Bind(Property, PairId, {Key, Value, Pair})
-											: GUE.Factories->Maps.BindNormal(Property, PairId, {Key, Value, Pair});
+											: GUE.Factories->Maps.Bind(Property, PairId, {Key, Value, Pair});
 		return BindAsStruct(Property, BoundId);
 	}
 	inline FMemberBinding BindSet(FSetProperty* Property)
@@ -436,15 +430,7 @@ void UnbindMap(FStructMemberBinding MemberStruct, FMapProperty* Prop)
 	// Normal / Overridable
 	FBindId PairId = Prop->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic)
 		? GUE.Factories->OverridableMaps.Unbind(Prop, MemberStruct.Id)
-		: GUE.Factories->Maps.UnbindNormal(MemberStruct.Id);
-	UnbindPair(PairId, Prop);
-}
-
-void UnbindMap(FRangeMemberBinding MemberRange, FMapProperty* Prop)
-{
-	// Freezable
-	FBindId PairId = MemberRange.InnermostId.Get().AsStructBindId();
-	GUE.Factories->Maps.UnbindFreezable(PairId);
+		: GUE.Factories->Maps.Unbind(MemberStruct.Id);
 	UnbindPair(PairId, Prop);
 }
 
@@ -565,18 +551,14 @@ void UnbindMember(FRangeMemberBinding Member, FProperty* Prop)
 			UnbindInner(ArrayProp->Inner);
 			UnbindArray(Member, ArrayProp);
 		}
-		else if (HasAny<CASTCLASS_FMapProperty>(Flags))
-		{
-			UnbindMap(Member, static_cast<FMapProperty*>(Prop));
-		}
 		else if (HasAny<CASTCLASS_FOptionalProperty>(Flags))
 		{
 			FOptionalProperty* OptionalProp = static_cast<FOptionalProperty*>(Prop);
 			UnbindInner(OptionalProp->GetValueProperty());
 			UnbindOptional(Member, OptionalProp);
 		}
-		// Set should be bound as struct
-		check(!HasAny<CASTCLASS_FSetProperty>(Flags));
+		// Sets and maps are bound as structs
+		check(!HasAny<CASTCLASS_FSetProperty | CASTCLASS_FMapProperty>(Flags));
 	}
 }
 
