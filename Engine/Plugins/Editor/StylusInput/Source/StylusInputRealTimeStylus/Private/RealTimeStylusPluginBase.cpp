@@ -364,7 +364,7 @@ namespace UE::StylusInput::RealTimeStylus
 			checkSlow(false)
 		}
 
-		check(std::distance(Data, DataCurrent) <= DataBufferLength)
+		check(DataCurrent - Data <= DataBufferLength)
 	}
 
 	bool SetupTabletContextPacketDescriptionData(IRealTimeStylus* RealTimeStylus, const FWindowContext& WindowContext, FTabletContext& TabletContext)
@@ -446,7 +446,7 @@ namespace UE::StylusInput::RealTimeStylus
 				if (!bFoundProperty)
 				{
 					wchar_t GUIDStringBuffer[64];
-					const int32 GUIDStringLength = RealTimeStylusAPI.StringFromGUID2(Property.guid, GUIDStringBuffer, std::size(GUIDStringBuffer));
+					const int32 GUIDStringLength = RealTimeStylusAPI.StringFromGUID2(Property.guid, GUIDStringBuffer, UE_ARRAY_COUNT(GUIDStringBuffer));
 					if (ensure(GUIDStringLength > 0))
 					{
 						LogWarning(LOG_PREAMBLE, FString::Format(

@@ -7,6 +7,7 @@
 #include "HAL/PlatformMemory.h"
 #include "Memory/MemoryView.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/StdBeginEnd.h"
 #include "Serialization/VarInt.h"
 
 #define UE_API NESSCORE_API
@@ -395,7 +396,7 @@ bool EqualItems(RangeTypeA&& A, RangeTypeB&& B)
 		return false;
 	}
 
-	auto BIt = std::begin(B);
+	auto BIt = UE::Begin(B);
 	for (auto bA : A)
 	{
 		if (bA != *BIt++)

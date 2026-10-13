@@ -4,6 +4,7 @@
 
 #if WITH_EDITOR
 
+#include "Concepts/DerivedFrom.h"
 #include "Containers/ContainersFwd.h"
 #include "Model/IDMMaterialBuildStateInterface.h"
 #include "Templates/SubclassOf.h"
@@ -52,15 +53,13 @@ struct IDMMaterialBuildUtilsInterface
 	virtual UMaterialExpression* CreateExpressionParameter(TSubclassOf<UMaterialExpression> InExpressionClass, FName InParameterName,
 		EDMMaterialParameterGroup InParameterGroup, const FString& InComment, UObject* InAsset = nullptr) const = 0;
 
-	template<typename InExpressionClass
-		UE_REQUIRES(std::derived_from<InExpressionClass, UMaterialExpression>)>
+	template<UE::CDerivedFrom<UMaterialExpression> InExpressionClass>
 	InExpressionClass* CreateExpression(const FString& InComment, UObject* InAsset = nullptr) const
 	{
 		return Cast<InExpressionClass>(CreateExpression(TSubclassOf<UMaterialExpression>(InExpressionClass::StaticClass()), InComment, InAsset));
 	}
 
-	template<typename InExpressionClass
-		UE_REQUIRES(std::derived_from<InExpressionClass, UMaterialExpression>)>
+	template<UE::CDerivedFrom<UMaterialExpression> InExpressionClass>
 	InExpressionClass* CreateExpressionParameter(FName InParameterName, EDMMaterialParameterGroup InParameterGroup, const FString& InComment, UObject* InAsset = nullptr) const
 	{
 		return Cast<InExpressionClass>(CreateExpressionParameter(TSubclassOf<UMaterialExpression>(InExpressionClass::StaticClass()), 
