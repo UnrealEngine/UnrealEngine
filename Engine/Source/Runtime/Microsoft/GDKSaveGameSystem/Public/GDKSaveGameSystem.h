@@ -65,6 +65,10 @@ private:
 	XTaskQueueRegistrationToken UserChangeCallbackToken;
 	UE_API void OnUserChange(XUserLocalId UserLocalId, XUserChangeEvent Event);
 
+	// resume from suspend callback - the providers expire while suspended, so close and recreate them
+	FDelegateHandle ResumeHandle;
+	UE_API void OnApplicationResumed();
+
 	// get the final blob and container names
 	static UE_API void GetContainerAndBlobNames( FString& OutContainerName, FString& OutBlobName, const FString& InSaveName );
 
