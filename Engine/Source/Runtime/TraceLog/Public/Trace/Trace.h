@@ -482,8 +482,67 @@ enum class ESecureTraceMode : uint8
 	PreSharedKeys,
 };
 
+namespace Private
+{
+	class FSSLConnection;
+}
+
 /**
- * Options for initializing secure tracing. Supports three modes of operation 
+ * Shared, refcounted result of an asynchronous external authorization decision
+ * (see FSecureTraceSettings::AuthValidator). The secure connection polls it on
+ * its IO thread while the validator resolves the decision on whatever thread it
+ * likes, possibly long after the connection has gone away; each side holds a
+ * reference and the handle is freed once both release, so the pending decision
+ * never touches a destroyed connection.
+ *
+ * This is essentially TSharedPtr, and could be replaced if the TraceLog/Core
+ * relationship changes in the future. TraceLog has no dependency on Core, so it
+ * cannot use TSharedPtr/TSharedRef here and hand-rolls a minimal atomic refcount.
+ */
+class FSecureAuthResult
+{
+public:
+	enum class EDecision : uint8
+	{
+		Pending  = 0,
+		Accepted = 1,
+		Rejected = 2,
+	};
+
+	/** Records the authorization decision. Call exactly once, from any thread, then Release(). */
+	UE_TRACE_API void Complete(bool bAuthorized);
+
+	/** Returns the current decision; Pending until the validator calls Complete(). */
+	UE_TRACE_API EDecision GetDecision();
+
+	/** Releases one reference; frees the handle once the last reference is dropped. */
+	UE_TRACE_API void Release();
+
+private:
+	friend class Private::FSSLConnection;
+
+	/** Allocates a handle pre-referenced for both the connection and the validator. */
+	static FSecureAuthResult* Create();
+
+	FSecureAuthResult() = default;
+	~FSecureAuthResult() = default;
+	FSecureAuthResult(FSecureAuthResult&) = delete;
+	void operator=(FSecureAuthResult&) = delete;
+
+	volatile uint8 Decision = (uint8)EDecision::Pending; // EDecision, accessed atomically
+	volatile uint8 RefCount = 0;                         // accessed atomically
+};
+
+/**
+ * Optional external authorization callback. When set an incoming peer's authorization token is handed to this function 
+ * for an (optionally asynchronous) accept/reject decision instead of being compared against a fixed pre-shared token. 
+ * Function must resolve by calling Result->Complete(bAuthorized) exactly once followed by Result->Release() exactly once. 
+ * The token bytes are only valid for the duration of the call.
+ */
+typedef void (*FSecureAuthValidator)(const uint8* Token, uint32 TokenSize, void* UserData, FSecureAuthResult* Result);
+
+/**
+ * Options for initializing secure tracing. Supports three modes of operation
  * depending on what values are set.
  * * External certificate + private key and optional authentication token.
  * * Self signed certificate and optional authentication token.
@@ -510,6 +569,19 @@ struct FSecureTraceSettings
 	 * Path to private key. Only used if Mode is CertificateFile.
 	 */
 	const ANSICHAR* PrivateKeyPath = nullptr;
+
+	/**
+	 * Optional external authorization validator, used by connections that set
+	 * FSecureTraceOptions::bExternalAuth. The peer of such a connection must send a
+	 * little-endian uint32 token length followed by the token bytes, which are passed
+	 * to this callback for an (optionally asynchronous) accept/reject decision. The
+	 * length must be non-zero and at most 64 KiB; otherwise the connection is closed.
+	 * Not supported in ESecureTraceMode::PreSharedKeys.
+	 */
+	FSecureAuthValidator AuthValidator = nullptr;
+
+	/** User data passed verbatim to AuthValidator. */
+	void* AuthValidatorUserData = nullptr;
 };
 
 /**
@@ -560,11 +632,19 @@ struct FSecureTraceOptions
 	bool bCanReceive = false;
 
 	/**
+	 * Authorize the peer with FSecureTraceSettings::AuthValidator instead of comparing against
+	 * AuthorizationToken. Requires a validator set at initialization and AuthorizationToken to be
+	 * unset; otherwise the connection is refused. Not supported in PreSharedKeys mode.
+	 */
+	bool bExternalAuth = false;
+
+	/**
 	 * Timeout in ms for connect and handshakes. If peer doesn't connect
 	 * or supply handshake within this time connection is closed. Zero is
-	 * interpreted as no timeouts should be applied.
+	 * interpreted as no timeouts should be applied. Only disable timeouts
+	 * during development.
 	 */
-	uint32 TimeoutMs = 0u;
+	uint32 TimeoutMs = 8000u;
 };
 
 

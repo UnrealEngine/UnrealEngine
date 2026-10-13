@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/AnsiString.h"
+#include "Containers/ArrayView.h"
 #include "Containers/StringFwd.h"
 #include "CoreGlobals.h"
 #include "Delegates/Delegate.h"
@@ -12,6 +13,7 @@
 #include "Logging/LogMacros.h"
 #include "Misc/Build.h"
 #include "Misc/CoreMiscDefines.h"
+#include "Templates/Function.h"
 
 #if !defined(UE_TRACE_SERVER_CONTROLS_ENABLED)
 #	define UE_TRACE_SERVER_CONTROLS_ENABLED (PLATFORM_DESKTOP && !UE_BUILD_SHIPPING && !IS_PROGRAM)
@@ -191,7 +193,7 @@ public:
 		// Authorization token
 		TArray<uint8> AuthorizationToken;
 		// Timeout for connecting steps. A zero value means no timeouts.
-		float TimeoutSeconds = 0;
+		float TimeoutSeconds = 8;
 	};
 
 	/**
@@ -202,6 +204,48 @@ public:
 	 * @param Channels Comma separated list of channels to enable. Default set of channels are enabled if argument is not specified. If the pointer is null no channels are enabled.
 	 */
 	static CORE_API bool StartSecure(FSecureOptions& SecureOptions, FOptions* Options = nullptr, const TCHAR* Channels = TEXT("default"));
+
+	/**
+	 * Delegate invoked to authorize an incoming secure peer connection. Receives the peer's
+	 * authorization token and a completion callback; call OnComplete(true) to accept or
+	 * OnComplete(false) to reject. May complete asynchronously (e.g. after an online round-trip);
+	 * the connection waits for the decision or timeout. The token bytes are only valid for the synchronous
+	 * duration of the call; copy anything needed for asynchronous work.
+	 *
+	 * OnComplete may be copied and called from any thread. Only the first call, on any copy, decides;
+	 * later calls are ignored, If every copy is destroyed without being called, the
+	 * connection is rejected.
+	 *
+	 * The delegate is executed on the thread that pumps trace updates: the trace worker thread, or the
+	 * game thread at end of frame when there is no worker thread. Bind it with a thread-safe binding
+	 * static, thread-safe shared pointer (need to outlive all connections) or lambda. Do not uyse UObject. 
+	 * Return quickly and do slow work asynchronously, since trace data is not sent while the delegate runs.
+	 */
+	using FSecureAuthValidatorDelegate = TDelegate<void(TConstArrayView<uint8> Token, TFunction<void(bool)> OnComplete)>;
+
+	/**
+	 * Registers an external authorization validator for incoming secure connections. It authorizes
+	 * connections started by StartSecure with an empty FSecureOptions::AuthorizationToken. A non-empty
+	 * token takes precedence and keeps the token comparison. Not used in pre-shared keys mode, where
+	 * the TLS handshake already authenticates the peer. Without a validator, StartSecure requires a token.
+	 *
+	 * Wire format: when the validator is used, the connecting peer must send, after the TLS handshake,
+	 * the token length as a little-endian uint32 (non-zero, at most 64 KiB) followed by the token bytes.
+	 * With a token comparison the peer sends the raw token, as before.
+	 *
+	 * Call once, before the first secure trace is started. The validator then applies for the rest of
+	 * the process and cannot be replaced or cleared, so whatever it is bound to must stay valid for as
+	 * long as secure tracing may run. A second call, an unbound delegate, or a call after secure tracing
+	 * has started is refused (and ensures).
+	 * @return True if the validator was registered.
+	 */
+	static CORE_API bool SetSecureAuthValidator(FSecureAuthValidatorDelegate Validator);
+
+	/**
+	 * @return True if a validator is registered via SetSecureAuthValidator. It authorizes secure connections
+	 * started without an authorization token, except in pre-shared keys mode where it is not used.
+	 */
+	static CORE_API bool HasSecureAuthValidator();
 
 	/**
 	 * Retrieve the certificate if secure tracing was initialized with using self-signed certificates.

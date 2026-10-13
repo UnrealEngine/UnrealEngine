@@ -84,6 +84,9 @@ class FSSLContext
 		uint8* CertificateDER = nullptr;
 		int32 CertificateDERSize = 0;
 		ESecureTraceMode Mode;
+		FSecureAuthValidator AuthValidator = nullptr;
+		void* AuthValidatorUserData = nullptr;
+		bool HasAuthValidator() const { return AuthValidator != nullptr; }
 
 	private:
 		bool InitCertificates(const FSecureTraceSettings& Options);
@@ -119,6 +122,7 @@ class FSSLConnection
 			Listening,
 			Handshake,
 			Authenticating,
+			AuthPending,
 			Open,
 			Error = 0xff
 		};
@@ -133,12 +137,24 @@ class FSSLConnection
 
 		bool CheckForTimeout(const char* Reason);
 
+		// Transition to Open: disables non-blocking mode on the socket/bio. Shared
+		// by the pre-shared-token and external-validator accept paths.
+		bool FinalizeOpen();
+
 		uint8* AuthRecvBuffer;
 		const uint8* AuthToken;
 		char* Identity;
 		uint32 IdentitySize;
 		uint32 AuthSize;
 		uint32 AuthRead;
+
+		// External-authorization (set when the context carries an FSecureAuthValidator).
+		bool bExternalAuth;
+		bool bHaveExternalLength;
+		uint32 ExternalLengthRead;
+		uint8 ExternalLengthBuffer[4];
+		FSecureAuthResult* AuthResult;
+
 		const FSSLContext& Context;
 		SSL* Ssl;
 		BIO* Bio;
@@ -174,6 +190,8 @@ bool FSSLContext::Initialize(const FSecureTraceSettings& Options)
 {
 	Mode = Options.Mode;
 	Port = Options.Port;
+	AuthValidator = Options.AuthValidator;
+	AuthValidatorUserData = Options.AuthValidatorUserData;
 
 	{
 		uint64 OpenSSLOptions = OPENSSL_INIT_NO_ATEXIT;
@@ -434,7 +452,13 @@ FSSLConnection::FSSLConnection(const FSSLContext& InContext, const FSecureTraceO
 	, ListenHandle(0)
 	, SocketHandle(0)
 {
-	const bool bAdditionalAuthentication = Options.AuthorizationTokenSize > 0 && InContext.Mode != ESecureTraceMode::PreSharedKeys;
+	// FSecure::CreateConnection has verified the context has a validator, the mode supports it and no token is set.
+	bExternalAuth = Options.bExternalAuth;
+	bHaveExternalLength = false;
+	ExternalLengthRead = 0;
+	AuthResult = nullptr;
+
+	const bool bAdditionalAuthentication = (Options.AuthorizationTokenSize > 0 || bExternalAuth) && InContext.Mode != ESecureTraceMode::PreSharedKeys;
 	Mode = (EMode) (
 		Send |
 		(Options.bCanReceive ? Receive : 0u) |
@@ -445,7 +469,8 @@ FSSLConnection::FSSLConnection(const FSSLContext& InContext, const FSecureTraceO
 	AuthSize = Options.AuthorizationTokenSize;
 	AuthToken = Options.AuthorizationToken;
 
-	if (Mode & Authenticated)
+	// External auth allocates its receive buffer lazily, once the peer's length-prefix is read.
+	if ((Mode & Authenticated) && !bExternalAuth)
 	{
 		AuthRecvBuffer = (uint8*) Writer_MemoryAllocate(AuthSize, 8);
 	}
@@ -465,6 +490,13 @@ FSSLConnection::~FSSLConnection()
 	if (Ssl)
 	{
 		SSL_free(Ssl);
+	}
+	// Drop our reference to any in-flight external-auth decision; the validator
+	// keeps its own reference, so a late completion stays safe.
+	if (AuthResult)
+	{
+		AuthResult->Release();
+		AuthResult = nullptr;
 	}
 	if (AuthRecvBuffer)
 	{
@@ -603,72 +635,207 @@ bool FSSLConnection::Update()
 
 		case EState::Authenticating:
 			{
-				const int BytesRead = SSL_read(Ssl, AuthRecvBuffer + AuthRead, AuthSize - AuthRead);
-				if (BytesRead < 0)
+				if (!bExternalAuth)
 				{
-					const int SslError = SSL_get_error(Ssl, BytesRead);
-					if (SslError == SSL_ERROR_WANT_READ || SslError == SSL_ERROR_WANT_WRITE)
+					// Pre-shared token: the peer echoes back the token we generated and we compare it.
+					const int BytesRead = SSL_read(Ssl, AuthRecvBuffer + AuthRead, AuthSize - AuthRead);
+					if (BytesRead < 0)
 					{
-						if (CheckForTimeout("Timeout waiting for authentication"))
+						const int SslError = SSL_get_error(Ssl, BytesRead);
+						if (SslError == SSL_ERROR_WANT_READ || SslError == SSL_ERROR_WANT_WRITE)
 						{
-							return false;
+							if (CheckForTimeout("Timeout waiting for authentication"))
+							{
+								return false;
+							}
+							return true;
 						}
-						return true;
-					}
-					UE_TRACE_OPENSSL_ERROR_IDENT("Transfer error", this);
-					AtomicStoreRelaxed(&State, EState::Error); 
-					Close();
-					return false;
-				}
-				else if (BytesRead == 0)
-				{
-					UE_TRACE_LOG_IDENT(Log, "Connection closed by peer", this);
-					AtomicStoreRelaxed(&State, EState::Closed);
-					Close();
-					return false;
-				}
-				AuthRead += BytesRead;
-				if (AuthRead == AuthSize)
-				{
-					if (memcmp(AuthRecvBuffer, AuthToken, AuthSize) == 0)
-					{
-						UE_TRACE_LOG_IDENT(Log, "Authorisation token accepted.", this);
-						AtomicStoreRelaxed(&State, EState::Open);
-
-						// Disable non-blocking mode. This cannot happen if there is
-						// pending data, which we don't expect from the peer at this point.
-						if (SSL_pending(Ssl))
-						{
-							UE_TRACE_ERROR_IDENT("Unexpected pending data in connection", this);
-							return false;
-						}
-
-						if (!TcpSocketSetNonBlocking(SocketHandle, false)) 
-						{
-							UE_TRACE_ERROR_IDENT("Failed to reset non-blocking mode on socket", this);
-							return false;
-						}
-
-						// BIO control macros sometimes return the 0 event though
-						// no actual error occurred, so also check error stack
-						int BioRes = BIO_set_nbio(Bio, 0);
-						if (BioRes != 1 && ERR_peek_error() != 0) 
-						{
-							UE_TRACE_OPENSSL_ERROR_IDENT("Failed to disable non-blocking mode on bio", this);
-							return false;
-						}
-						
-						return true;
-					}
-					else
-					{
-						UE_TRACE_ERROR_IDENT("Authorisation token rejected.", this);
+						UE_TRACE_OPENSSL_ERROR_IDENT("Transfer error", this);
+						AtomicStoreRelaxed(&State, EState::Error);
 						Close();
 						return false;
+					}
+					else if (BytesRead == 0)
+					{
+						UE_TRACE_LOG_IDENT(Log, "Connection closed by peer", this);
+						AtomicStoreRelaxed(&State, EState::Closed);
+						Close();
+						return false;
+					}
+					AuthRead += uint32(BytesRead);
+					if (AuthRead == AuthSize)
+					{
+						if (memcmp(AuthRecvBuffer, AuthToken, AuthSize) == 0)
+						{
+							UE_TRACE_LOG_IDENT(Log, "Authorisation token accepted.", this);
+							return FinalizeOpen();
+						}
+						else
+						{
+							UE_TRACE_ERROR_IDENT("Authorisation token rejected.", this);
+							Close();
+							return false;
+						}
+					}
+				}
+				else
+				{
+					// External authorization: the peer sends a uint32 little-endian length
+					// followed by an opaque token, which is handed to the registered validator.
+					static const uint32 MaxExternalTokenSize = 64u * 1024u;
+
+					if (!bHaveExternalLength)
+					{
+						const int BytesRead = SSL_read(Ssl, ExternalLengthBuffer + ExternalLengthRead, sizeof(ExternalLengthBuffer) - ExternalLengthRead);
+						if (BytesRead < 0)
+						{
+							const int SslError = SSL_get_error(Ssl, BytesRead);
+							if (SslError == SSL_ERROR_WANT_READ || SslError == SSL_ERROR_WANT_WRITE)
+							{
+								if (CheckForTimeout("Timeout waiting for authentication"))
+								{
+									return false;
+								}
+								return true;
+							}
+							UE_TRACE_OPENSSL_ERROR_IDENT("Transfer error", this);
+							AtomicStoreRelaxed(&State, EState::Error);
+							Close();
+							return false;
+						}
+						else if (BytesRead == 0)
+						{
+							UE_TRACE_LOG_IDENT(Log, "Connection closed by peer", this);
+							AtomicStoreRelaxed(&State, EState::Closed);
+							Close();
+							return false;
+						}
+						ExternalLengthRead += uint32(BytesRead);
+						if (ExternalLengthRead < sizeof(ExternalLengthBuffer))
+						{
+							return true;
+						}
+						AuthSize =  uint32(ExternalLengthBuffer[0])
+								| (uint32(ExternalLengthBuffer[1]) << 8)
+								| (uint32(ExternalLengthBuffer[2]) << 16)
+								| (uint32(ExternalLengthBuffer[3]) << 24);
+						if (AuthSize == 0 || AuthSize > MaxExternalTokenSize)
+						{
+							UE_TRACE_ERROR_IDENT_F("Rejected authorization token of invalid size %u", this, AuthSize);
+							AtomicStoreRelaxed(&State, EState::Error);
+							Close();
+							return false;
+						}
+						AuthRecvBuffer = (uint8*) Writer_MemoryAllocate(AuthSize, 8);
+						AuthRead = 0;
+						bHaveExternalLength = true;
+					}
+
+					const int BytesRead = SSL_read(Ssl, AuthRecvBuffer + AuthRead, AuthSize - AuthRead);
+					if (BytesRead < 0)
+					{
+						const int SslError = SSL_get_error(Ssl, BytesRead);
+						if (SslError == SSL_ERROR_WANT_READ || SslError == SSL_ERROR_WANT_WRITE)
+						{
+							if (CheckForTimeout("Timeout waiting for authentication"))
+							{
+								return false;
+							}
+							return true;
+						}
+						UE_TRACE_OPENSSL_ERROR_IDENT("Transfer error", this);
+						AtomicStoreRelaxed(&State, EState::Error);
+						Close();
+						return false;
+					}
+					else if (BytesRead == 0)
+					{
+						UE_TRACE_LOG_IDENT(Log, "Connection closed by peer", this);
+						AtomicStoreRelaxed(&State, EState::Closed);
+						Close();
+						return false;
+					}
+					AuthRead += uint32(BytesRead);
+					if (AuthRead == AuthSize)
+					{
+						// Token fully received; hand it to the validator. The decision may be
+						// resolved asynchronously, so move to AuthPending and poll the result.
+						AuthResult = FSecureAuthResult::Create();
+						WaitStartCycles = 0; // restart the timeout for the validation wait
+						AtomicStoreRelaxed(&State, EState::AuthPending);
+						Context.AuthValidator(AuthRecvBuffer, AuthSize, Context.AuthValidatorUserData, AuthResult);
 					}
 				}
 			}
 			break;
+
+		case EState::AuthPending:
+			{
+				const FSecureAuthResult::EDecision Decision = AuthResult
+					? AuthResult->GetDecision()
+					: FSecureAuthResult::EDecision::Rejected;
+
+				if (Decision == FSecureAuthResult::EDecision::Pending)
+				{
+					if (CheckForTimeout("Timeout waiting for external authorization"))
+					{
+						if (AuthResult)
+						{
+							AuthResult->Release();
+							AuthResult = nullptr;
+						}
+						return false;
+					}
+					return true;
+				}
+
+				if (AuthResult)
+				{
+					AuthResult->Release();
+					AuthResult = nullptr;
+				}
+
+				if (Decision == FSecureAuthResult::EDecision::Accepted)
+				{
+					UE_TRACE_LOG_IDENT(Log, "Authorisation token accepted.", this);
+					return FinalizeOpen();
+				}
+
+				UE_TRACE_ERROR_IDENT("Authorisation token rejected.", this);
+				Close();
+				return false;
+			}
+			break;
+	}
+
+	return true;
+}
+
+bool FSSLConnection::FinalizeOpen()
+{
+	AtomicStoreRelaxed(&State, EState::Open);
+
+	// Disable non-blocking mode. This cannot happen if there is
+	// pending data, which we don't expect from the peer at this point.
+	if (SSL_pending(Ssl))
+	{
+		UE_TRACE_ERROR_IDENT("Unexpected pending data in connection", this);
+		return false;
+	}
+
+	if (!TcpSocketSetNonBlocking(SocketHandle, false))
+	{
+		UE_TRACE_ERROR_IDENT("Failed to reset non-blocking mode on socket", this);
+		return false;
+	}
+
+	// BIO control macros sometimes return the 0 event though
+	// no actual error occurred, so also check error stack
+	int BioRes = BIO_set_nbio(Bio, 0);
+	if (BioRes != 1 && ERR_peek_error() != 0)
+	{
+		UE_TRACE_OPENSSL_ERROR_IDENT("Failed to disable non-blocking mode on bio", this);
+		return false;
 	}
 
 	return true;
@@ -836,8 +1003,31 @@ FSSLConnection* FSecure::CreateConnection(const FSecureTraceOptions& Options)
 
 	if (SSLContext.Mode == ESecureTraceMode::PreSharedKeys && Options.Identity == nullptr)
 	{
-		UE_TRACE_MESSAGE(ConnectError, "An identity must be provided in PreSharedKeys mode"); 
+		UE_TRACE_MESSAGE(ConnectError, "An identity must be provided in PreSharedKeys mode");
 		return nullptr;
+	}
+
+	// Refuse rather than fall back: a connection that asked for external authorization must not
+	// silently open with a different check, or with none.
+	if (Options.bExternalAuth)
+	{
+		if (SSLContext.Mode == ESecureTraceMode::PreSharedKeys)
+		{
+			UE_TRACE_MESSAGE(ConnectError, "External authorization is not supported in PreSharedKeys mode");
+			return nullptr;
+		}
+
+		if (!SSLContext.HasAuthValidator())
+		{
+			UE_TRACE_MESSAGE(ConnectError, "External authorization requested but no validator was set at initialization");
+			return nullptr;
+		}
+
+		if (Options.AuthorizationTokenSize != 0 || Options.AuthorizationToken != nullptr)
+		{
+			UE_TRACE_MESSAGE(ConnectError, "External authorization and an authorization token are mutually exclusive");
+			return nullptr;
+		}
 	}
 
 	// For now we only support one secure connection
@@ -963,6 +1153,65 @@ bool Writer_SecureSendTo(const FSecureTraceOptions& Options, uint16 Flags)
 }
 
 } //namespace Private
+
+////////////////////////////////////////////////////////////////////////////////
+FSecureAuthResult* FSecureAuthResult::Create()
+{
+	void* Memory = Private::Writer_MemoryAllocate(sizeof(FSecureAuthResult), alignof(FSecureAuthResult));
+	FSecureAuthResult* Result = new (Memory) FSecureAuthResult();
+	// One reference for the secure connection, one for the validator.
+	Result->Decision = (uint8)EDecision::Pending;
+	Result->RefCount = 2;
+	return Result;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FSecureAuthResult::Complete(bool bAuthorized)
+{
+	const uint8 Desired = (uint8)(bAuthorized ? EDecision::Accepted : EDecision::Rejected);
+
+	// Publish the decision exactly once (Pending -> Accepted/Rejected). The weak CAS
+	// can fail spuriously, so retry while the value is still Pending; if another call
+	// already resolved it, leave that decision intact.
+	for (;;)
+	{
+		if (Private::AtomicCompareExchangeRelease<uint8>(&Decision, Desired, (uint8)EDecision::Pending))
+		{
+			break;
+		}
+		if (Private::AtomicLoadRelaxed<uint8>(&Decision) != (uint8)EDecision::Pending)
+		{
+			break;
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FSecureAuthResult::EDecision FSecureAuthResult::GetDecision()
+{
+	return (EDecision)Private::AtomicLoadAcquire<uint8>(&Decision);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FSecureAuthResult::Release()
+{
+	uint8 Old;
+	uint8 New;
+	do
+	{
+		Old = Private::AtomicLoadRelaxed<uint8>(&RefCount);
+		New = (uint8)(Old - 1);
+	}
+	while (!Private::AtomicCompareExchangeRelease<uint8>(&RefCount, New, Old));
+
+	if (New == 0)
+	{
+		// Acquire so all writes made under the prior references are visible before we free.
+		Private::AtomicLoadAcquire<uint8>(&RefCount);
+		this->~FSecureAuthResult();
+		Private::Writer_MemoryFree(this, sizeof(FSecureAuthResult));
+	}
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 bool SecureIsInitialized()

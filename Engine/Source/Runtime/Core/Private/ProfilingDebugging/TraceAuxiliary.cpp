@@ -175,6 +175,9 @@ public:
 	void SetSecureHost(FStringView Host);
 	FString GetSecureHost() const;
 	uint16 GetSecurePort() const;
+	bool SetSecureAuthValidator(FTraceAuxiliary::FSecureAuthValidatorDelegate Validator);
+	bool HasSecureAuthValidator() const;
+	static void AuthValidatorThunk(const uint8* Token, uint32 TokenSize, void* UserData, UE::Trace::FSecureAuthResult* Result);
 #endif
 	bool Stop(const FTraceAuxiliary::FLogCategoryAlias& LogCategory);
 	void OnClosed();
@@ -249,10 +252,12 @@ private:
 	mutable FRWLock SecureAuthLock;
 	TArray<uint8> SecureToken;
 	bool bSecureInit = false;
+	bool bSecureExternalAuth = false;
 	FAnsiString SecureIdentity;
 	FString SecureHost;
 	FString SecureHostOverride;
 	uint16 SecurePort = 0;
+	FTraceAuxiliary::FSecureAuthValidatorDelegate SecureAuthValidator;
 #endif
 
 	struct FCurrentTraceTarget
@@ -800,12 +805,28 @@ bool FTraceAuxiliaryImpl::InitSecure()
 			UE_LOGF(LogTrace, Verbose, "Secure trace mode: Using self signed certificate");
 		}
 
+		// SetSecureAuthValidator is refused once secure tracing is initialized, so the validator seen here is
+		// the one for the rest of the process. Each connection still opts in via bExternalAuth.
+		if (SecureAuthValidator.IsBound())
+		{
+			if (Settings.Mode != UE::Trace::ESecureTraceMode::PreSharedKeys)
+			{
+				Settings.AuthValidator = &FTraceAuxiliaryImpl::AuthValidatorThunk;
+				Settings.AuthValidatorUserData = this;
+			}
+			else
+			{
+				UE_LOGF(LogTrace, Warning, "Secure trace: pre-shared keys mode authenticates the peer itself; the registered authorization validator is not used.");
+			}
+		}
+
 		if (!UE::Trace::SecureInitialize(Settings))
 		{
 			UE_LOGF(LogTrace, Error, "Secure trace initialization failed.");
 			return false;
 		}
 		bSecureInit = true;
+		bSecureExternalAuth = Settings.AuthValidator != nullptr;
 	}
 	return true;
 }
@@ -819,7 +840,6 @@ bool FTraceAuxiliaryImpl::ConnectSecure(FTraceAuxiliary::FSecureOptions& InOptio
 		return false;
 	}
 	UE::Trace::FSecureTraceOptions SecureOptions;
-	if (!InOptions.AuthorizationToken.IsEmpty())
 	{
 		// We're okay to write this before the actual connection
 		// is created here since we don't allow overlapping ongoing
@@ -829,17 +849,34 @@ bool FTraceAuxiliaryImpl::ConnectSecure(FTraceAuxiliary::FSecureOptions& InOptio
 		{
 			return false;
 		}
-		SecureToken = InOptions.AuthorizationToken;
-		SecureIdentity = InOptions.Identity;
-		SecureOptions.AuthorizationTokenSize = SecureToken.Num();
-		SecureOptions.AuthorizationToken = SecureToken.GetData();
-		SecureOptions.Identity = *SecureIdentity;
-	}
-	else
-	{
-		SecureOptions.AuthorizationTokenSize = 0u;
-		SecureOptions.AuthorizationToken = nullptr;
-		SecureOptions.Identity = nullptr;
+
+		if (!InOptions.AuthorizationToken.IsEmpty())
+		{
+			// An explicit token keeps the existing token check and wire format, so existing callers are
+			// unaffected by a validator registered elsewhere.
+			if (bSecureExternalAuth)
+			{
+				UE_LOGF(LogTrace, Verbose, "Secure trace: an authorization token was supplied; it is used instead of the registered authorization validator.");
+			}
+			SecureToken = InOptions.AuthorizationToken;
+			SecureIdentity = InOptions.Identity;
+			SecureOptions.AuthorizationTokenSize = SecureToken.Num();
+			SecureOptions.AuthorizationToken = SecureToken.GetData();
+			SecureOptions.Identity = *SecureIdentity;
+		}
+		else if (bSecureExternalAuth)
+		{
+			SecureOptions.AuthorizationTokenSize = 0u;
+			SecureOptions.AuthorizationToken = nullptr;
+			SecureOptions.Identity = nullptr;
+			SecureOptions.bExternalAuth = true;
+		}
+		else
+		{
+			// Without either the peer would not be authenticated at all.
+			UE_LOGF(LogTrace, Error, "Secure trace requires an authorization token unless an authorization validator is in use.");
+			return false;
+		}
 	}
 	SecureOptions.TimeoutMs = uint32(InOptions.TimeoutSeconds * 1000);
 
@@ -881,6 +918,110 @@ uint16 FTraceAuxiliaryImpl::GetSecurePort() const
 {
 	FWriteScopeLock _(SecureAuthLock);
 	return SecurePort;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FTraceAuxiliaryImpl::SetSecureAuthValidator(FTraceAuxiliary::FSecureAuthValidatorDelegate Validator)
+{
+	// Set once, before secure tracing starts, and never changed. The validator is executed on the trace thread
+	// outside any lock, so replacing or clearing it could release its bound object while a validation still uses it.
+	FWriteScopeLock _(SecureAuthLock);
+	if (!ensureMsgf(Validator.IsBound(), TEXT("SetSecureAuthValidator requires a bound delegate.")))
+	{
+		return false;
+	}
+	if (!ensureMsgf(!SecureAuthValidator.IsBound(), TEXT("SetSecureAuthValidator may only be called once; the validator cannot be replaced.")))
+	{
+		return false;
+	}
+	if (!ensureMsgf(!bSecureInit, TEXT("SetSecureAuthValidator must be called before the first secure trace is started.")))
+	{
+		return false;
+	}
+	SecureAuthValidator = MoveTemp(Validator);
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FTraceAuxiliaryImpl::HasSecureAuthValidator() const
+{
+	FReadScopeLock _(SecureAuthLock);
+	return SecureAuthValidator.IsBound();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FTraceAuxiliaryImpl::AuthValidatorThunk(const uint8* Token, uint32 TokenSize, void* UserData, UE::Trace::FSecureAuthResult* Result)
+{
+	// Bridges TraceLog's C-callback (no Core dependency) to the registered delegate. Runs on whichever thread
+	// pumps trace updates (the trace worker thread, or the game thread at end of frame when there is none); the
+	// delegate may resolve the decision asynchronously.
+	FTraceAuxiliaryImpl* Self = static_cast<FTraceAuxiliaryImpl*>(UserData);
+
+	FTraceAuxiliary::FSecureAuthValidatorDelegate Validator;
+	{
+		FReadScopeLock _(Self->SecureAuthLock);
+		Validator = Self->SecureAuthValidator;
+	}
+
+	if (!Validator.IsBound())
+	{
+		Result->Complete(false);
+		Result->Release();
+		return;
+	}
+
+	// One per validation, shared by every copy of the completion callback. TFunction is copyable and the validator
+	// gets it by value, so it may keep several copies (an async path plus a timeout path, say). Result holds exactly
+	// one validator-side reference, so the decision and that Release() must happen once across all copies: a
+	// per-copy flag would let each copy release, freeing Result while the connection still uses it.
+	struct FPendingDecision
+	{
+		// The shared result with the worker thread establishing the connection
+		UE::Trace::FSecureAuthResult* Result;
+		// The token bytes are only valid for the validator call itself; this copy lives as long as any callback does.
+		TArray<uint8> Token;
+		// Guard for multiple decisions 
+		std::atomic<bool> bDecided = false;
+
+		FPendingDecision(UE::Trace::FSecureAuthResult* InResult, const uint8* InToken, uint32 InTokenSize)
+			: Result(InResult)
+			, Token(InToken, static_cast<int32>(InTokenSize))
+		{
+		}
+
+		/** Gives the decision and the validator's reference, the first time only. Returns false if already decided. */
+		bool Decide(bool bAuthorized)
+		{
+			if (bDecided.exchange(true))
+			{
+				return false;
+			}
+			Result->Complete(bAuthorized);
+			Result->Release();
+			return true;
+		}
+
+		~FPendingDecision()
+		{
+			Decide(false);
+		}
+	};
+
+	TSharedRef<FPendingDecision> Pending = MakeShared<FPendingDecision>(Result, Token, TokenSize);
+
+	const bool bExecuted = Validator.ExecuteIfBound(TConstArrayView<uint8>(Pending->Token),
+		[Pending](bool bAuthorized)
+		{
+			if (!Pending->Decide(bAuthorized))
+			{
+				UE_LOGF(LogTrace, Warning, "Secure auth validator completed a connection more than once; only the first decision counts.");
+			}
+		});
+
+	if (!bExecuted)
+	{
+		UE_LOGF(LogTrace, Warning, "External authorization was setup, but validator wasn't executed (gone out of scope?). Connection rejected.");
+	}
 }
 
 #endif // UE_TRACE_ALLOW_SECURE_TRACING
@@ -2321,6 +2462,18 @@ bool FTraceAuxiliary::StartSecure(FSecureOptions& SecureOptions, FOptions* Optio
 #else // UE_TRACE_MINIMAL_ENABLED
 	return false;
 #endif
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FTraceAuxiliary::SetSecureAuthValidator(FSecureAuthValidatorDelegate Validator)
+{
+	return GTraceAuxiliary.SetSecureAuthValidator(MoveTemp(Validator));
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FTraceAuxiliary::HasSecureAuthValidator()
+{
+	return GTraceAuxiliary.HasSecureAuthValidator();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
