@@ -48,6 +48,14 @@ static FAutoConsoleVariableRef CVarMetalMaxBucketSize(
 	GMetalMaxBucketSize,
 	TEXT("Set the Max Bucket Size for the Pooled Buffer. (Default: 33547255)"));
 
+static int32 GMetalStandaloneRenderTargets = 1;
+static FAutoConsoleVariableRef CVarMetalStandaloneRenderTargets(
+	TEXT("rhi.Metal.PoolAllocator.StandaloneRenderTargets"),
+	GMetalStandaloneRenderTargets,
+	TEXT("Allocate render target and depth-stencil textures standalone instead of placing them in texture pools, matching D3D12's committed RT/DS textures.\n")
+	TEXT("Pooled render targets cannot be defragmented by default, so a single long-lived one pins its 64MB pool.\n")
+	TEXT("Only affects textures created after a change. (Default: 1)"));
+
 #if METAL_DEBUG_OPTIONS
 extern int32 GMetalBufferScribble;
 #endif
@@ -66,7 +74,9 @@ FMetalBuffer::FMetalBuffer(MTL::Buffer* Handle, FreePolicy InFreePolicy)
 , GPUAddress(0)
 , OnFreePolicy(InFreePolicy)
 {
-	if(OnFreePolicy == FreePolicy::Owner)
+	// Heap-placed buffers are accounted for by their heap (see LogAllocHeap); logging them here too
+	// would double-count them in the Platform tracker.
+	if(OnFreePolicy == FreePolicy::Owner && Handle->heap() == nullptr)
 	{
 		INC_MEMORY_STAT_BY(STAT_MetalDeviceBufferMemory, GetLength());
 		MetalLLM::LogAllocBufferNative(Buffer);
@@ -104,9 +114,11 @@ void FMetalBuffer::FreeResource()
 	}
 	else if(OnFreePolicy == FreePolicy::Owner)
 	{
-		MetalLLM::LogFreeBufferNative(Buffer);
-		
-		DEC_MEMORY_STAT_BY(STAT_MetalDeviceBufferMemory, GetLength());
+		if (!Buffer->heap())
+		{
+			MetalLLM::LogFreeBufferNative(Buffer);
+			DEC_MEMORY_STAT_BY(STAT_MetalDeviceBufferMemory, GetLength());
+		}
 		if (GMetalResourcePurgeOnDelete && !Buffer->heap())
 		{
 			Buffer->setPurgeableState(MTL::PurgeableStateEmpty);
@@ -2061,10 +2073,11 @@ MTLTexturePtr FMetalResourceHeap::CreateTexture(MTL::TextureDescriptor* Desc, FM
 
 	if (bPoolingEnabled)
 	{
-		if (Desc->storageMode() != MTL::StorageModeMemoryless)
+		const bool bIsRenderTarget = (Desc->usage() & MTL::TextureUsageRenderTarget) != 0;
+		if (Desc->storageMode() != MTL::StorageModeMemoryless && !(bIsRenderTarget && GMetalStandaloneRenderTargets != 0))
 		{
 			const EMetalMemoryClass MemoryClass = MetalMemoryClassForResourceOptions(Desc->resourceOptions());
-			const ERHIPoolResourceTypes ResourceType = (Desc->usage() & MTL::TextureUsageRenderTarget)
+			const ERHIPoolResourceTypes ResourceType = bIsRenderTarget
 				? ERHIPoolResourceTypes::RTDSTextures
 				: ERHIPoolResourceTypes::NonRTDSTextures;
 
@@ -2085,7 +2098,7 @@ MTLTexturePtr FMetalResourceHeap::CreateTexture(MTL::TextureDescriptor* Desc, FM
 			}
 		}
 
-		// Memoryless, oversized, over-aligned (MSAA), or no matching pool.
+		// Memoryless, standalone render target, oversized, over-aligned (MSAA), or no matching pool.
 		return CreateStandaloneTexture(Desc);
 	}
 

@@ -639,6 +639,7 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 			NewCreateDesc.Desc->setStorageMode(HeapStorageMode);
 			NewCreateDesc.Desc->setResourceOptions((MTL::ResourceOptions)(MTL::ResourceCPUCacheModeDefaultCache
 				| ((NS::UInteger)HeapStorageMode << MTL::ResourceStorageModeShift)));
+			bHeapPlaced = true;
 		}
 
 		const FMetalTextureBufferLayout Layout = GetMetalTextureBufferLayout(Device, CreateDesc);
@@ -693,6 +694,11 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 	// calculate size of the texture
 	TotalTextureSize = GetMemorySize();
 
+	// The placement heap already accounts for the texture it holds. Anything created outside it below,
+	// such as the MSAA target, is a standalone allocation and still has to be reported.
+	bool bHeapAccountsForTexture = bHeapPlaced;
+	uint64 HeapAccountedSize = bHeapPlaced ? TotalTextureSize : 0;
+
 	if (bIsMSAARequired)
 	{
 		MTLTextureDescriptorPtr Desc = CreateDesc.Desc;
@@ -732,6 +738,10 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 				
 			// we don't have the resolve texture, so we just update the memory size with the MSAA size
 			TotalTextureSize = TotalTextureSize * CreateDesc.NumSamples;
+
+			// The placed texture was just released in favour of the standalone MSAA one.
+			bHeapAccountsForTexture = false;
+			HeapAccountedSize = 0;
 		}
 		else if (!bMemoryless)
 		{
@@ -776,12 +786,22 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 	if (CreateDesc.Format == PF_DepthStencil)
 	{
 		// 1 byte per texel
-		TotalTextureSize += CreateDesc.Extent.X * CreateDesc.Extent.Y;
+		const uint64 StencilSize = (uint64)CreateDesc.Extent.X * CreateDesc.Extent.Y;
+		TotalTextureSize += StencilSize;
+		if (bHeapAccountsForTexture)
+		{
+			HeapAccountedSize += StencilSize;
+		}
 	}
 	
-	// track memory usage
-	const bool bOnlyStreamableTexturesInTexturePool = false;
-	UE::RHICore::UpdateGlobalTextureStats(GetDesc(), TotalTextureSize, bOnlyStreamableTexturesInTexturePool, true);
+	// track memory usage. Heap-placed (transient) textures are accounted for by their heap (as in
+	// D3D12), so only the bytes allocated outside it are reported here and decremented on destruction.
+	StatTrackedTextureSize = TotalTextureSize - HeapAccountedSize;
+	if (StatTrackedTextureSize > 0)
+	{
+		const bool bOnlyStreamableTexturesInTexturePool = false;
+		UE::RHICore::UpdateGlobalTextureStats(GetDesc(), StatTrackedTextureSize, bOnlyStreamableTexturesInTexturePool, true);
+	}
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	if (IsMetalBindlessEnabled())
@@ -807,9 +827,10 @@ FMetalExternalSurface::FMetalExternalSurface(FMetalDevice& MetalDevice, MTLTextu
 	
 	// calculate size of the texture
 	TotalTextureSize = GetMemorySize();
+	StatTrackedTextureSize = TotalTextureSize;
 	
 	const bool bOnlyStreamableTexturesInTexturePool = false;
-	UE::RHICore::UpdateGlobalTextureStats(GetDesc(), TotalTextureSize, bOnlyStreamableTexturesInTexturePool, true);
+	UE::RHICore::UpdateGlobalTextureStats(GetDesc(), StatTrackedTextureSize, bOnlyStreamableTexturesInTexturePool, true);
 	
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	if (IsMetalBindlessEnabled())
@@ -924,14 +945,17 @@ FMetalSurface::~FMetalSurface()
     Texture.reset();
 	
 	// track memory usage
-	FMetalDeferredStats* DeferredStats = new FMetalDeferredStats;
-    DeferredStats->Dimension = GetDesc().Dimension;
-    DeferredStats->Flags = GetDesc().Flags;
-    DeferredStats->TextureSize = TotalTextureSize;
-    
-	FMetalDynamicRHI::Get().DeferredDelete([DeferredStats]() {
-        delete DeferredStats;
-    });
+	if (StatTrackedTextureSize > 0)
+	{
+		FMetalDeferredStats* DeferredStats = new FMetalDeferredStats;
+		DeferredStats->Dimension = GetDesc().Dimension;
+		DeferredStats->Flags = GetDesc().Flags;
+		DeferredStats->TextureSize = StatTrackedTextureSize;
+
+		FMetalDynamicRHI::Get().DeferredDelete([DeferredStats]() {
+			delete DeferredStats;
+		});
+	}
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	if(IsMetalBindlessEnabled())

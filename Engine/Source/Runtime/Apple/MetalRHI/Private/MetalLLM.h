@@ -62,8 +62,11 @@ namespace MetalLLM
     void LogAllocBufferNative(MTL::Buffer* Buffer);
 	void LogFreeBufferNative(MTL::Buffer* Buffer);
 	void LogAllocHeap(MTL::Heap* Heap);
-	
+
 	void LogAliasTexture(MTL::Texture* Texture);
+
+	// Publishes the live heap totals to STAT_MetalHeapMemory/STAT_MetalHeapCount. Call once per frame.
+	void UpdateHeapStats();
 }
 
 namespace MetalBufferStats

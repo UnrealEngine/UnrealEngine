@@ -30,6 +30,7 @@
 #include "MetalStaticSamplers.h"
 #include "MetalProfiler.h"
 #include "MetalCommandBuffer.h"
+#include "MetalLLM.h"
 
 #include "MetalBindlessDescriptors.h"
 #include "MetalTempAllocator.h"
@@ -635,6 +636,8 @@ void FMetalDevice::GarbageCollect()
 	
 	TransferBufferAllocator->Cleanup();
 	UniformBufferAllocator->Cleanup();
+
+	MetalLLM::UpdateHeapStats();
 }
 
 MTLTexturePtr FMetalDevice::CreateTexture(FMetalSurface* Surface, MTL::TextureDescriptor* Descriptor)

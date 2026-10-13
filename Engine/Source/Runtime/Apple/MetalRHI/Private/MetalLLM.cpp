@@ -8,6 +8,7 @@
 #include "RenderUtils.h"
 #include "HAL/LowLevelMemStats.h"
 
+#include <atomic>
 #include <objc/runtime.h>
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
@@ -74,6 +75,12 @@ APPLE_PLATFORM_OBJECT_ALLOC_OVERRIDES(FMetalDeallocHandler)
 	[super dealloc];
 }
 @end
+
+// Heaps are freed from their dealloc handler on whichever thread drops the last reference. Stat messages
+// from such threads can be held until that thread posts again in a later frame, so the heap stats are
+// accumulated here and published from the RHI frame tick instead.
+static std::atomic<int64> GMetalLiveHeapBytes{0};
+static std::atomic<int32> GMetalLiveHeapCount{0};
 
 static MTL::PixelFormat FromSRGBFormat(MTL::PixelFormat Format)
 {
@@ -264,8 +271,8 @@ void MetalLLM::LogAllocHeap(MTL::Heap* Heap)
 	uint64 Size = Heap->size();
 
 	LLM_PLATFORM_SCOPE_METAL(ELLMTagMetal::Heaps);
-	INC_MEMORY_STAT_BY(STAT_MetalHeapMemory, Size);
-	INC_DWORD_STAT(STAT_MetalHeapCount);
+	GMetalLiveHeapBytes.fetch_add((int64)Size, std::memory_order_relaxed);
+	GMetalLiveHeapCount.fetch_add(1, std::memory_order_relaxed);
 
 	LogAllocToTrackers(Ptr, Size, true /* bPlatformTrackerOnly */);
 	// Assign a dealloc handler to untrack the memory - but don't track the dispatch block!
@@ -276,8 +283,8 @@ void MetalLLM::LogAllocHeap(MTL::Heap* Heap)
 								 [[[FMetalDeallocHandler alloc] initWithBlock:^{
 			LogFreeFromTrackers(Ptr, true /* bPlatformTrackerOnly */);
 
-			DEC_MEMORY_STAT_BY(STAT_MetalHeapMemory, Size);
-			DEC_DWORD_STAT(STAT_MetalHeapCount);
+			GMetalLiveHeapBytes.fetch_sub((int64)Size, std::memory_order_relaxed);
+			GMetalLiveHeapCount.fetch_sub(1, std::memory_order_relaxed);
 		}] autorelease],
 		OBJC_ASSOCIATION_RETAIN);
 	}
@@ -286,6 +293,12 @@ void MetalLLM::LogAllocHeap(MTL::Heap* Heap)
 void MetalLLM::LogAliasTexture(MTL::Texture* Texture)
 {
 	objc_setAssociatedObject((__bridge id<MTLTexture>)Texture, (void*)&MetalLLM::LogAllocTexture, nullptr, OBJC_ASSOCIATION_RETAIN);
+}
+
+void MetalLLM::UpdateHeapStats()
+{
+	SET_MEMORY_STAT(STAT_MetalHeapMemory, GMetalLiveHeapBytes.load(std::memory_order_relaxed));
+	SET_DWORD_STAT(STAT_MetalHeapCount, GMetalLiveHeapCount.load(std::memory_order_relaxed));
 }
 
 void MetalBufferStats::UpdateBufferStats(const FRHIBufferDesc& BufferDesc, int64 BufferSize, bool bAllocating)

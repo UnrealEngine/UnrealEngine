@@ -402,7 +402,15 @@ protected:
 
 	// how much memory is allocated for this texture
 	uint64 TotalTextureSize;
-	
+
+	// True when Texture is placed in an RDG transient placement heap. The heap accounts for the placed
+	// bytes (as in D3D12), so they are excluded from the global texture stats.
+	bool bHeapPlaced = false;
+
+	// Bytes of this surface reported to the global texture stats: everything for a standalone surface,
+	// only the allocations made outside the heap (the MSAA target) for a heap-placed one.
+	uint64 StatTrackedTextureSize = 0;
+
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	FRHIDescriptorHandle 	BindlessHandle;
 #endif
