@@ -43,11 +43,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AI|Perception")
 	AIMODULE_API void RegisterForSense(TSubclassOf<UAISense> SenseClass);
 
-	/** Unregister owning actor from being a source of sense stimuli */
+	/**
+	 * Unregister owning actor from being a source of sense stimuli.
+	 * Covers only the senses in RegisterAsSourceForSenses, and only once this component has registered the owner.
+	 * UnregisterFromSense covers every other registration.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "AI|Perception")
 	AIMODULE_API void UnregisterFromPerceptionSystem();
 
-	/** Unregisters owning actor from sources list of a specified sense class */
+	/**
+	 * Unregisters owning actor from sources list of a specified sense class.
+	 * Removes the owner's existing registration however it was made, a sense's pawn auto-registration included,
+	 * so adding this component at runtime unregisters an actor that never had one.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "AI|Perception")
 	AIMODULE_API void UnregisterFromSense(TSubclassOf<UAISense> SenseClass);
 };

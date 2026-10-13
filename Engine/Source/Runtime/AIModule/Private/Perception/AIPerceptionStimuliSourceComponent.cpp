@@ -177,8 +177,9 @@ void UAIPerceptionStimuliSourceComponent::PostEditChangeProperty(FPropertyChange
 					RegisterAsSourceForSenses[ChangeAtIndex] = nullptr;
 				}
 			}
-			// toolset writes into the array notify one ArrayAdd per element rather than a ValueSet
+			// external script write the whole array as Unspecified, and toolset writes notify one ArrayAdd per element
 			else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet
+				|| PropertyChangedEvent.ChangeType == EPropertyChangeType::Unspecified
 				|| PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)
 			{
 				// the details panel's add button inserts empty entries for the user to fill, so an ArrayAdd keeps every empty entry
