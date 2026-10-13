@@ -340,13 +340,18 @@ void ULevelSnapshot::SetSnapshotDescription(const FString& InSnapshotDescription
 	SnapshotDescription = InSnapshotDescription;
 }
 
-void ULevelSnapshot::BeginDestroy()
+void ULevelSnapshot::ReleaseSnapshotWorld()
 {
 	if (RootSnapshotWorld)
 	{
 		DestroyWorld();
 	}
-	
+}
+
+void ULevelSnapshot::BeginDestroy()
+{
+	ReleaseSnapshotWorld();
+
 	Super::BeginDestroy();
 }
 

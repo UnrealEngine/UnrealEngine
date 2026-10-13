@@ -50,10 +50,11 @@ UE::LevelSnapshots::Private::Tests::FSnapshotTestRunner::~FSnapshotTestRunner()
 	
 	for (auto SnapshotIt = Snapshots.CreateIterator(); SnapshotIt; ++SnapshotIt)
 	{
-		SnapshotIt->Value->ConditionalBeginDestroy();
+		SnapshotIt->Value->ReleaseSnapshotWorld();
 		SnapshotIt->Value->RemoveFromRoot();
-		// ULevelSnapshot::BeginDestroy marks it as RF_Standalone again
+		// ULevelSnapshot::ReleaseSnapshotWorld marks it as RF_Standalone again
 		SnapshotIt->Value->ClearFlags(RF_Standalone);
+		SnapshotIt->Value->MarkAsGarbage();
 	}
 	
 	if (EnumHasAnyFlags(Flags, ETestFlags::NonTransientWorld))

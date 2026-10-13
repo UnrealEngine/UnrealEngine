@@ -21,9 +21,14 @@ UPixelStreamingMediaOutput* UPixelStreamingMediaOutput::Create(UObject* Outer, c
 
 void UPixelStreamingMediaOutput::BeginDestroy()
 {
+	Shutdown();
+	Super::BeginDestroy();
+}
+
+void UPixelStreamingMediaOutput::Shutdown()
+{
 	StopStreaming();
 	Streamer = nullptr;
-	Super::BeginDestroy();
 }
 
 UMediaCapture* UPixelStreamingMediaOutput::CreateMediaCaptureImpl()

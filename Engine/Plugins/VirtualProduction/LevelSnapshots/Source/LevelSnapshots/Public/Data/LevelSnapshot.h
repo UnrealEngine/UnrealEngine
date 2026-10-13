@@ -114,8 +114,11 @@ public:
 #endif
 	/** Clears the diff state of the actor. Designed to be called by the transaction system (or manually in non-editor builds if EnableDiffCacheSupport has been called). */
 	void ResetDiffCacheToUninitialized(TArrayView<AActor*> ModifiedActors);
-	void ResetDiffCacheToUninitialized(UObject* ModifiedObject); 
-	
+	void ResetDiffCacheToUninitialized(UObject* ModifiedObject);
+
+	/** Cleans up the snapshot world (if it was created) and unbinds its callbacks. Call before MarkAsGarbage when the world must be cleaned up immediately. */
+	void ReleaseSnapshotWorld();
+
 	//~ Begin UObject Interface
 	virtual void BeginDestroy() override;
 	//~ End UObject Interface

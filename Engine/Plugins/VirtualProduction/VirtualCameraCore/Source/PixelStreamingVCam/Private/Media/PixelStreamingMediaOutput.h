@@ -34,6 +34,8 @@ public:
 
 	void StartStreaming();
 	void StopStreaming();
+	/** Stops streaming and releases the streamer. Call before MarkAsGarbage so the streamer is released immediately. */
+	void Shutdown();
 
 	DECLARE_EVENT_OneParam(UPixelStreamingMediaOutput, FRemoteResolutionChangedEvent, const FIntPoint&)
 	FRemoteResolutionChangedEvent& OnRemoteResolutionChanged() { return RemoteResolutionChangedEvent; }

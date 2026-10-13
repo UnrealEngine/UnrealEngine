@@ -785,12 +785,13 @@ namespace UE::PixelStreamingVCam
 	{
 		if (MediaOutput)
 		{
-			// BeginDestroy will
+			// Shutdown will
 			// 1. call UPixelStreamingMediaOutput::StopStreaming, and
 			// 2. set its Streamer to nullptr - so get it beforehand
 			const TSharedPtr<IPixelStreamingStreamer> Streamer = MediaOutput->GetStreamer();
-			MediaOutput->ConditionalBeginDestroy();
+			MediaOutput->Shutdown();
 			MediaOutput->OnRemoteResolutionChanged().RemoveAll(this);
+			MediaOutput->MarkAsGarbage();
 
 			// We should clean this up because of good RAII practices, however, there is one more reason:
 			// Our MediaOutput is usually the only to have registered Streamer, so it should be nullptr by now.
