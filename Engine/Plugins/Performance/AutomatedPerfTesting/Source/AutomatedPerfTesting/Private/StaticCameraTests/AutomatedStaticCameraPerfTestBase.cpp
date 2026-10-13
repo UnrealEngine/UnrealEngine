@@ -5,6 +5,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "AutomatedPerfTesting.h"
 #include "Camera/CameraActor.h"
+#include "Engine/World.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -169,6 +170,42 @@ void UAutomatedStaticCameraPerfTestBase::NextMap()
 {
 	UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedStaticCameraPerfTestBase::NextMap");
 
+	if (bWaitForServerTravel && !IsRunningAsNetClient())
+	{
+		UE_LOGF(LogAutomatedPerfTest, Log, "Waiting for the server to travel this client; not opening a test map locally from %ls", *GetCurrentMap());
+		return;
+	}
+
+	if (IsRunningAsNetClient())
+	{
+		// The world can report NM_Client while the connection is still pending, so only start once the server has
+		// actually put us in a map under test.
+		const FString CurrentWorldMap = GetCurrentMap();
+		const int32 MapIndex = MapsToTest.IndexOfByPredicate([&CurrentWorldMap](const FSoftObjectPath& MapPath)
+		{
+			return MapPath.GetAssetName() == CurrentWorldMap;
+		});
+
+		if (MapIndex != INDEX_NONE)
+		{
+			CurrentMapPath = MapsToTest[MapIndex];
+			MapsToTest.RemoveAt(MapIndex);
+			UE_LOGF(LogAutomatedPerfTest, Log, "Connected as client on %ls, starting test without travel", *CurrentWorldMap);
+			SetupTest();
+			return;
+		}
+
+		if (!CurrentMapPath.IsNull())
+		{
+			UE_LOGF(LogAutomatedPerfTest, Log, "Connected as client, finished testing %ls; the server owns map travel, exiting after delay.", *CurrentMapPath.GetAssetName());
+			TriggerExitAfterDelay();
+			return;
+		}
+
+		UE_LOGF(LogAutomatedPerfTest, Log, "Connected as client on %ls, waiting for the server to travel to a map under test", *CurrentWorldMap);
+		return;
+	}
+
 	if(MapsToTest.Num() > 0)
 	{
 		CurrentMapPath = MapsToTest.Pop();
@@ -190,6 +227,12 @@ void UAutomatedStaticCameraPerfTestBase::NextMap()
 		UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedStaticCameraPerfTestBase::NextMap, all maps complete, exiting after delay.");
 		TriggerExitAfterDelay();
 	}
+}
+
+bool UAutomatedStaticCameraPerfTestBase::IsRunningAsNetClient() const
+{
+	const UWorld* const World = GetWorld();
+	return World && World->GetNetMode() == NM_Client;
 }
 
 TArray<ACameraActor*> UAutomatedStaticCameraPerfTestBase::GetMapCameraActors()
@@ -252,6 +295,12 @@ void UAutomatedStaticCameraPerfTestBase::OnInit()
 	UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedStaticCameraPerfTestBase::OnInit");
 
 	Settings = GetDefault<UAutomatedStaticCameraPerfTestProjectSettings>();
+
+	bWaitForServerTravel = FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.StaticCameraPerfTest.WaitForServer"));
+	if (bWaitForServerTravel)
+	{
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "Client/server run: map travel is driven by the server.");
+	}
 
 	// if an explicit map/sequence name was set from commandline, use this to override the test
 	if (FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.StaticCameraPerfTest.MapName="), CurrentMapName))

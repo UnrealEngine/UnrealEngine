@@ -112,6 +112,9 @@ protected:
 	UE_API virtual void TriggerExitAfterDelay() override;
 
 private:
+	/** When connected to a server, map travel is server-driven; the controller must not OpenLevel locally. */
+	bool IsRunningAsNetClient() const;
+
 	UPROPERTY()
 	TArray<TObjectPtr<ACameraActor>> CamerasToTest;
 
@@ -122,6 +125,12 @@ private:
 	FSoftObjectPath CurrentMapPath;
 	TArray<FSoftObjectPath> MapsToTest;
 	const UAutomatedStaticCameraPerfTestProjectSettings* Settings;
+
+	/**
+	 * Set by -AutomatedPerfTest.StaticCameraPerfTest.WaitForServer. The client boots standalone into the default map
+	 * before it connects, so it must not OpenLevel the test map itself; it waits for the server to travel it there.
+	 */
+	bool bWaitForServerTravel = false;
 };
 
 #undef UE_API
