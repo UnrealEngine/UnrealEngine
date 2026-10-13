@@ -6645,8 +6645,15 @@ namespace UnrealGameSync
 					DateTime.Now,
 					scheduledSyncTypeId ?? "Default");
 
+				// Logged through _logger like the lines above, since starting the sync clears SyncLog
+				LatestChangeType? scheduledSyncType = FindLatestChangeType(scheduledSyncTypeId);
+				if (scheduledSyncTypeId != null && scheduledSyncType == null)
+				{
+					_logger.LogWarning("Scheduled sync type '{Type}' is no longer available; using Sync to Latest Good", scheduledSyncTypeId);
+				}
+
 				int changeNumber;
-				if (!FindChangeToSync(scheduledSyncTypeId, out changeNumber))
+				if (!FindChangeToSync(scheduledSyncType ?? LatestChangeType.LatestGoodChange(), out changeNumber))
 				{
 					SyncLog.AppendLine("Couldn't find any matching change");
 				}
@@ -6673,27 +6680,28 @@ namespace UnrealGameSync
 
 		bool FindChangeToSync(string? changeTypeId, out int changeNumber)
 		{
+			// No type chosen, or one that no longer exists: Latest Good is the default. Callers that need to say so do it themselves;
+			// this also runs at startup and for the Sync button, where the default is normal and not worth a log line.
+			return FindChangeToSync(FindLatestChangeType(changeTypeId) ?? LatestChangeType.LatestGoodChange(), out changeNumber);
+		}
+
+		/// <summary>
+		/// Finds a sync type by name, or null if there is no name or no such type. Reads the project's custom types once, since a
+		/// malformed entry shows an error dialog each time they are read.
+		/// </summary>
+		LatestChangeType? FindLatestChangeType(string? changeTypeId)
+		{
 			if (changeTypeId != null)
 			{
-				LatestChangeType? changeTypeToSyncTo = null;
 				foreach (LatestChangeType changeType in GetCustomLatestChangeTypes())
 				{
 					if (changeType.Name == changeTypeId)
 					{
-						changeTypeToSyncTo = changeType;
-						break;
+						return changeType;
 					}
 				}
-
-				if (changeTypeToSyncTo != null)
-				{
-					return FindChangeToSync(changeTypeToSyncTo, out changeNumber);
-				}
 			}
-
-			SyncLog.AppendLine("Invalid or not set Scheduled Sync type using (Sync to Latest Good)");
-
-			return FindChangeToSync(LatestChangeType.LatestGoodChange(), out changeNumber);
+			return null;
 		}
 
 		bool FindChangeToSync(LatestChangeType changeType, out int changeNumber)
