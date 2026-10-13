@@ -1637,7 +1637,7 @@ bool URigVM::ValidateOperandTypes_NoLock(FRigVMRegistryHandle& InRegistry, bool 
 						if(ArgumentInfo)
 						{
 							bIsSliced = ArgumentInfo->Direction == ERigVMPinDirection::Hidden &&
-								!Function->Factory->HasArgumentMetaData(ArgumentName, FRigVMStruct::SingletonMetaName);
+								Function->Factory && !Function->Factory->HasArgumentMetaData(ArgumentName, FRigVMStruct::SingletonMetaName);
 						}
 					}
 					if(bIsSliced)
