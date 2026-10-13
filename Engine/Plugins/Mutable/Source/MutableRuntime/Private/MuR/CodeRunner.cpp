@@ -8976,8 +8976,11 @@ namespace UE::Mutable::Private
 
 			int32 LODIndexIndex = Program.ConstantImages[ImageIndex].FirstIndex;
 			{
+				// The compacted mip tail occupies one index entry.
+				const int32 FirstTailLOD = Result.m_lods - Program.ConstantImages[ImageIndex].NumLODsInTail;
+
 				int32 LODIndex = 0;
-				for (; LODIndex < Result.m_lods; ++LODIndex)
+				for (; LODIndex <= FirstTailLOD; ++LODIndex)
 				{
 					const int32 CurrentIndexIndex = LODIndexIndex + LODIndex;
 					const FConstantResourceIndex CurrentIndex = Program.ConstantImageLODIndices[CurrentIndexIndex];
@@ -8999,7 +9002,8 @@ namespace UE::Mutable::Private
 					}
 				}
 
-				Result.FirstLODAvailable = LODIndex;
+				// LODCount means no mip is available, including the tail.
+				Result.FirstLODAvailable = LODIndex <= FirstTailLOD ? LODIndex : Result.m_lods;
 			}
 
 			ImageDescConstantImages.Add(ImageIndex);
