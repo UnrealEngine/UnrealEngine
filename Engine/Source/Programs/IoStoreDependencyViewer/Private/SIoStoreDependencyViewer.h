@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "IoStoreConfigHelpers.h"
 #include "IoStoreLoader.h"
+#include "ViewerPresentation.h"
 #include "Tasks/Task.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
@@ -84,18 +85,14 @@ public:
 	bool GetAutoCloseProgressDialogs() const { return bAutoCloseProgressDialogs; }
 
 	/**
-	 * File name to show for an asset. A .uondemandtoc container has no directory index, so
-	 * its chunks only ever get the "Chunk_<hex>" placeholder; the real name lives on the
-	 * .utoc twin, which shares the PackageId. Following the on-demand variant would
-	 * otherwise re-display the very placeholders this change exists to remove, so fall back
-	 * to the canonical entry's name while still showing the followed variant's own data.
-	 * Static and public so the graph panel labels nodes the same way the lists do.
+	 * IoStoreViewer::GetDisplayFileName against this widget's loader, taking the loader's
+	 * DataLock for the call. The name resolution itself lives in ViewerPresentation.h, which is
+	 * where its tests can reach it; this widget only supplies the lock and the map.
+	 *
+	 * A .uondemandtoc container has no directory index, so its chunks only ever get the
+	 * "Chunk_<hex>" placeholder; the real name lives on the .utoc twin, which shares the
+	 * PackageId.
 	 */
-	static FString GetDisplayFileName(
-		const TSharedPtr<FIoStoreAssetInfo>& AssetInfo,
-		const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>* PackageIdToAsset);
-
-	/** GetDisplayFileName against this widget's loader, taking the loader's DataLock. */
 	FString GetDisplayFileNameLocked(const TSharedPtr<FIoStoreAssetInfo>& AssetInfo) const;
 
 private:
@@ -131,9 +128,6 @@ private:
 	void OnContainerVariantChanged(TSharedPtr<FString> NewVariant, ESelectInfo::Type SelectInfo);
 	TSharedRef<SWidget> OnGenerateContainerVariantWidget(TSharedPtr<FString> InItem);
 	FText GetCurrentContainerVariantText() const;
-
-	/** Row tint for a resolved asset's container variant (.utoc vs .uondemandtoc). */
-	static FLinearColor GetContainerVariantColor(const TSharedPtr<FIoStoreAssetInfo>& AssetInfo);
 
 	void OnGraphSearchTextChanged(const FText& InText);
 
@@ -188,7 +182,6 @@ private:
 	TArray<TSharedPtr<FString>> GraphViewModeOptions;
 	// Which container variant dependencies follow when a chunk exists in both a
 	// .utoc and its .uondemandtoc twin. Tie-breaker only.
-	TSharedPtr<SComboBox<TSharedPtr<FString>>> ContainerVariantComboBox;
 	TArray<TSharedPtr<FString>> ContainerVariantOptions;
 	EContainerVariantPreference ContainerVariantPreference = EContainerVariantPreference::Utoc;
 
@@ -241,13 +234,9 @@ private:
 	void DrainSearchPendingResult();
 	void ApplyFilteredResultDisplay();
 
-	// Graph view mode
-	enum class EGraphViewMode
-	{
-		SelectedAssetDependencies,
-		AllAssets,
-		ContainerDependencies
-	};
+	// Graph view mode -- the enum lives in ViewerPresentation.h, shared with the presentation
+	// decisions that switch on it.
+	using EGraphViewMode = IoStoreViewer::EGraphViewMode;
 	EGraphViewMode CurrentGraphViewMode = EGraphViewMode::SelectedAssetDependencies;
 
 	// Tree depth

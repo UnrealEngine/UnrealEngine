@@ -37,3 +37,6 @@ bool RunTestCryptoKeysUnit();
 
 /** Unit tests for IoStoreConfig::IsFullyQualifiedPath. @return false if any case failed. */
 bool RunTestPathGuardUnit();
+
+/** Unit tests for the viewer presentation decisions. @return false if any case failed. */
+bool RunTestViewModelUnit();

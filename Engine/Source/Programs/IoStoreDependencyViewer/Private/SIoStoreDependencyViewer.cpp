@@ -572,7 +572,7 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 					.AutoWidth()
 					.Padding(4.0f, 0.0f)
 					[
-						SAssignNew(ContainerVariantComboBox, SComboBox<TSharedPtr<FString>>)
+						SNew(SComboBox<TSharedPtr<FString>>)
 						.OptionsSource(&ContainerVariantOptions)
 						// Without this the dropdown opens with nothing highlighted, even though the
 						// closed-state label reads correctly (it binds to the preference, not to the
@@ -1682,57 +1682,10 @@ FString SIoStoreDependencyViewer::GetDisplayFileNameLocked(const TSharedPtr<FIoS
 		return AssetInfo.IsValid() ? AssetInfo->FileName : FString();
 	}
 	FScopeLock Lock(&Loader->GetDataLock());
-	return GetDisplayFileName(AssetInfo, &Loader->GetPackageIdToAsset());
+	return IoStoreViewer::GetDisplayFileName(AssetInfo, &Loader->GetPackageIdToAsset());
 }
 
-FString SIoStoreDependencyViewer::GetDisplayFileName(
-	const TSharedPtr<FIoStoreAssetInfo>& AssetInfo,
-	const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>* PackageIdToAsset)
-{
-	// Returns by value, not a reference into PackageIdToAsset: a load in flight can rehash or
-	// Empty() that map, which would dangle a returned reference.
-	if (!AssetInfo.IsValid())
-	{
-		return FString();
-	}
 
-	// Both load paths fall back to this exact form when a container cannot name a chunk
-	// (ContainerLoadTask.cpp and OnDemandContainerLoadTask.h).
-	auto IsPlaceholder = [](const FString& Name)
-	{
-		return Name.IsEmpty() || Name.StartsWith(TEXT("Chunk_"));
-	};
-
-	if (!IsPlaceholder(AssetInfo->FileName) || !PackageIdToAsset || !AssetInfo->PackageId.IsValid())
-	{
-		return AssetInfo->FileName;
-	}
-
-	// Canonicalize puts the .utoc entry here, and that is the variant carrying the
-	// directory-index name -- see FAssetCollection::Canonicalize.
-	if (const TSharedPtr<FIoStoreAssetInfo>* Canonical = PackageIdToAsset->Find(AssetInfo->PackageId))
-	{
-		if (Canonical->IsValid() && !IsPlaceholder((*Canonical)->FileName))
-		{
-			return (*Canonical)->FileName;
-		}
-	}
-
-	return AssetInfo->FileName;
-}
-
-FLinearColor SIoStoreDependencyViewer::GetContainerVariantColor(const TSharedPtr<FIoStoreAssetInfo>& AssetInfo)
-{
-	// Matches the graph panel's variant tints (SDependencyGraphPanel node colors) so the
-	// tree and the lists read as one scheme. Unresolved rows stay neutral.
-	if (!AssetInfo.IsValid())
-	{
-		return FLinearColor(0.7f, 0.7f, 0.7f);
-	}
-	return AssetInfo->IsOnDemandContainer()
-		? FLinearColor(0.78f, 0.55f, 1.0f)   // Purple-ish for .uondemandtoc
-		: FLinearColor(1.0f, 0.62f, 0.55f);  // Salmon for .utoc / resident
-}
 
 TSharedRef<ITableRow> SIoStoreDependencyViewer::OnGenerateRowForAssetList(TSharedPtr<FIoStoreAssetInfo> AssetInfo, const TSharedRef<STableViewBase>& OwnerTable)
 {
@@ -1764,7 +1717,7 @@ TSharedRef<ITableRow> SIoStoreDependencyViewer::OnGenerateRowForAssetList(TShare
 				SNew(STextBlock)
 				.Text(FText::FromString(Subtitle))
 				.Font(FAppStyle::GetFontStyle("SmallFont"))
-				.ColorAndOpacity(GetContainerVariantColor(AssetInfo))
+				.ColorAndOpacity(IoStoreViewer::GetContainerVariantColor(AssetInfo))
 			]
 		];
 }
@@ -1844,7 +1797,7 @@ TSharedRef<ITableRow> SIoStoreDependencyViewer::OnGenerateRowForDependencyList(T
 			SNew(STextBlock)
 			.Text(FText::FromString(DisplayName))
 			.ToolTipText(FText::FromString(TooltipText))
-			.ColorAndOpacity(GetContainerVariantColor(DepAsset))
+			.ColorAndOpacity(IoStoreViewer::GetContainerVariantColor(DepAsset))
 		];
 }
 
@@ -1979,19 +1932,23 @@ void SIoStoreDependencyViewer::OnContainerVariantChanged(TSharedPtr<FString> New
 		GraphPanel->SetContainerVariantPreference(ContainerVariantPreference);
 	}
 
-	// The dependency / referencer lists resolve each row through the preference, so
-	// they have to be rebuilt rather than just redrawn.
-	if (CurrentSelectedAsset.IsValid())
+	// What needs rebuilding is a decision, not a side effect -- it lives in ViewerPresentation so
+	// -TestViewModelUnit can cover every (selection, mode) pair. The modes that draw without a
+	// selection still resolve edges through the preference, which is what the old inline version
+	// got wrong.
+	switch (IoStoreViewer::DecideVariantRefresh(CurrentSelectedAsset.IsValid(), CurrentGraphViewMode))
 	{
+	case IoStoreViewer::EVariantRefresh::SelectedAsset:
 		UpdateAssetInfoPanel(CurrentSelectedAsset);
 		BuildDependencyGraph(CurrentSelectedAsset);
-	}
-	else if (CurrentGraphViewMode != EGraphViewMode::SelectedAssetDependencies)
-	{
-		// All Assets and Container Dependencies draw without a selection, and both resolve
-		// dependency edges through the preference -- so they must rebuild too, or changing
-		// "Follow:" silently does nothing in exactly the modes that show the most edges.
+		break;
+
+	case IoStoreViewer::EVariantRefresh::WholeGraph:
 		BuildDependencyGraph(nullptr);
+		break;
+
+	case IoStoreViewer::EVariantRefresh::None:
+		break;
 	}
 }
 

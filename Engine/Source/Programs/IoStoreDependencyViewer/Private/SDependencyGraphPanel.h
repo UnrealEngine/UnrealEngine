@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SCanvas.h"
-#include "SIoStoreDependencyViewer.h"
+#include "ViewerPresentation.h"
 
 /** Represents a node in the visual graph */
 struct FGraphNode
@@ -161,7 +161,7 @@ private:
 	 */
 	FString DisplayNameFor(const TSharedPtr<FIoStoreAssetInfo>& InAsset) const
 	{
-		return SIoStoreDependencyViewer::GetDisplayFileName(InAsset, PackageIdToAssetPtr);
+		return IoStoreViewer::GetDisplayFileName(InAsset, PackageIdToAssetPtr);
 	}
 
 	/**

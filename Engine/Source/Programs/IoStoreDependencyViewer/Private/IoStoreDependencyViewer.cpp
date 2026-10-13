@@ -380,6 +380,11 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		ExitCode = RunTestPathGuardUnit() ? 0 : 1;
 		bRunGuiMode = false;
 	}
+	else if (FParse::Param(FCommandLine::Get(), TEXT("TestViewModelUnit")))
+	{
+		ExitCode = RunTestViewModelUnit() ? 0 : 1;
+		bRunGuiMode = false;
+	}
 	// Pins that a container this tool cannot read is reported as a failure rather than
 	// disappearing into an asset count that still looks like a whole build.
 	else if (FParse::Param(FCommandLine::Get(), TEXT("TestContainerLoadUnit")))
