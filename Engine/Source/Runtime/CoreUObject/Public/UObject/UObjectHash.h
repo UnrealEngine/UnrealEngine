@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "AutoRTFM.h"
 #include "Concepts/SameAs.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -80,7 +81,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT bool StaticFindAllObjectsFastInternal(TArray<UObj
  * @param	ExclusiveInternalFlags	Ignores objects that contain any of the specified internal exclusive flags
  * @return	Returns first object with the specified name and class, null if not found
  */
-COREUOBJECT_API UObject* StaticFindFirstObjectFastInternal(const UClass* ObjectClass, FName ObjectName, EFindObjectFlags Flags = EFindObjectFlags::None, EObjectFlags ExcludeFlag = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None);
+AUTORTFM_OPEN COREUOBJECT_API UObject* StaticFindFirstObjectFastInternal(const UClass* ObjectClass, FName ObjectName, EFindObjectFlags Flags = EFindObjectFlags::None, EObjectFlags ExcludeFlag = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None);
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindFirstObjectFastInternal")
 UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindFirstObjectFastInternal(const UClass* ObjectClass, FName ObjectName, ExactClassType bExactClass, EObjectFlags ExcludeFlag = RF_NoFlags, EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::None)
@@ -98,7 +99,7 @@ UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindFirstObjectFastInternal(const 
  * @param	ExclusiveFlags	Ignores objects that contain any of the specified exclusive flags
  * @return	Returns a pointer to the found object or NULL if none could be found
  */
-UObject* StaticFindObjectFastExplicit(const UClass* ObjectClass, FName ObjectName, const FString& ObjectPathName, EFindObjectFlags Flags = EFindObjectFlags::None, EObjectFlags ExcludeFlags = RF_NoFlags);
+AUTORTFM_OPEN UObject* StaticFindObjectFastExplicit(const UClass* ObjectClass, FName ObjectName, const FString& ObjectPathName, EFindObjectFlags Flags = EFindObjectFlags::None, EObjectFlags ExcludeFlags = RF_NoFlags);
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObjectFastExplicit")
 UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObjectFastExplicit(const UClass* ObjectClass, FName ObjectName, const FString& ObjectPathName, ExactClassType bExactClass, EObjectFlags ExcludeFlags = RF_NoFlags)
@@ -179,7 +180,7 @@ inline void ForEachObjectWithOuter(const class UObjectBase* Outer, TFunctionRef<
  * @param	ClassToLookFor				if NULL, ignore this parameter, otherwise require the returned object have this class
  * @param	NameToLookFor				if NAME_None, ignore this parameter, otherwise require the returned object have this name
  */
-COREUOBJECT_API class UObjectBase* FindObjectWithOuter(const class UObjectBase* Outer, const class UClass* ClassToLookFor = nullptr, FName NameToLookFor = NAME_None);
+AUTORTFM_OPEN COREUOBJECT_API class UObjectBase* FindObjectWithOuter(const class UObjectBase* Outer, const class UClass* ClassToLookFor = nullptr, FName NameToLookFor = NAME_None);
 
 /**
  * Returns an array of all objects found within a given package
@@ -267,20 +268,20 @@ COREUOBJECT_API TMap<UClass*, TSet<UClass*>> GetAllDerivedClasses();
  * @param	ClassToLookFor				The class in question
  * @return	True if there are any instances of the class being async loaded - includes instances based on derived classes. Otherwise, false
  */
-COREUOBJECT_API bool ClassHasInstancesAsyncLoading(const UClass* ClassToLookFor);
+AUTORTFM_OPEN COREUOBJECT_API bool ClassHasInstancesAsyncLoading(const UClass* ClassToLookFor);
 
 /**
  * Add an object to the name hash tables
  *
  * @param	Object		Object to add to the hash tables
  */
-void HashObject(class UObjectBase* Object);
+AUTORTFM_DISABLE void HashObject(class UObjectBase* Object);
 /**
  * Remove an object to the name hash tables
  *
  * @param	Object		Object to remove from the hash tables
  */
-void UnhashObject(class UObjectBase* Object);
+AUTORTFM_DISABLE void UnhashObject(class UObjectBase* Object);
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 /**
  * Remove an object from the remote id map only, leaving the name hash tables and GUObjectArray untouched.
@@ -290,19 +291,21 @@ void UnhashObject(class UObjectBase* Object);
  *
  * @param	Object		Object to remove from the remote id map
  */
-void UnhashObjectFromRemoteIdMap(class UObjectBase* Object);
+AUTORTFM_DISABLE void UnhashObjectFromRemoteIdMap(class UObjectBase* Object);
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 
 /**
- * Assign an external package directly to an object in the hash tables
+ * Assign an external package directly to an object in the hash tables.
+ * Performs automatic rollback on transaction abort.
  * @param Object	Object to assign a package to
  * @param Package	Package to assign, null will call UnhashObjectExternalPackage
  */
 void HashObjectExternalPackage(class UObjectBase* Object, class UPackage* Package);
 
 /**
- * Assign an external package directly to an object in the hash tables
+ * Assign an external package directly to an object in the hash tables.
+ * Performs automatic rollback on transaction abort.
  * @param Object	Object to unassign a package from
  */
 void UnhashObjectExternalPackage(class UObjectBase* Object);
@@ -312,7 +315,7 @@ void UnhashObjectExternalPackage(class UObjectBase* Object);
  * @param Object	Object to get the external package of
  * @return the assigned external package if any
  */
-UPackage* GetObjectExternalPackageThreadSafe(const class UObjectBase* Object);
+AUTORTFM_OPEN UPackage* GetObjectExternalPackageThreadSafe(const class UObjectBase* Object);
 
 /**
  * Return the assigned external package of an object, if any
@@ -320,26 +323,26 @@ UPackage* GetObjectExternalPackageThreadSafe(const class UObjectBase* Object);
  * @return the assigned external package if any
  * @note DO NOT USE, only for internal GC reference collecting
  */
-UPackage* GetObjectExternalPackageInternal(const class UObjectBase* Object);
+AUTORTFM_OPEN UPackage* GetObjectExternalPackageInternal(const class UObjectBase* Object);
 
 /**
 * Shrink the UObject hash tables
 */
-COREUOBJECT_API void ShrinkUObjectHashTables();
+AUTORTFM_DISABLE COREUOBJECT_API void ShrinkUObjectHashTables();
 
 /**
 * Get a version number representing the current state of registered classes.
 *
 * Can be stored and then compared to invalidate external caching of classes hierarchy whenever it changes. 
 */
-COREUOBJECT_API uint64 GetRegisteredClassesVersionNumber();
+AUTORTFM_OPEN COREUOBJECT_API uint64 GetRegisteredClassesVersionNumber();
 
 /**
 * Get a version number representing the current state of registered native classes.
 *
 * Can be stored and then compared to invalidate external caching of native classes hierarchy whenever it changes.
 */
-COREUOBJECT_API uint64 GetRegisteredNativeClassesVersionNumber();
+AUTORTFM_OPEN COREUOBJECT_API uint64 GetRegisteredNativeClassesVersionNumber();
 
 /**
  * Logs out information about the object hash for debug purposes
@@ -347,7 +350,7 @@ COREUOBJECT_API uint64 GetRegisteredNativeClassesVersionNumber();
  * @param Ar the archive to write the log data to
  * @param bShowHashBucketCollisionInfo whether to log each bucket's collision count
  */
-COREUOBJECT_API void LogHashStatistics(FOutputDevice& Ar, const bool bShowHashBucketCollisionInfo);
+AUTORTFM_DISABLE COREUOBJECT_API void LogHashStatistics(FOutputDevice& Ar, const bool bShowHashBucketCollisionInfo);
 
 /**
  * Logs out information about the outer object hash for debug purposes
@@ -355,7 +358,7 @@ COREUOBJECT_API void LogHashStatistics(FOutputDevice& Ar, const bool bShowHashBu
  * @param Ar the archive to write the log data to
  * @param bShowHashBucketCollisionInfo whether to log each bucket's collision count
  */
-COREUOBJECT_API void LogHashOuterStatistics(FOutputDevice& Ar, const bool bShowHashBucketCollisionInfo);
+AUTORTFM_DISABLE COREUOBJECT_API void LogHashOuterStatistics(FOutputDevice& Ar, const bool bShowHashBucketCollisionInfo);
 
 enum class EObjectMemoryOverheadOptions
 {
@@ -371,16 +374,16 @@ ENUM_CLASS_FLAGS(EObjectMemoryOverheadOptions)
  * @param Ar the archive to write the log data to
  * @param InOptions Logging options
  */
-COREUOBJECT_API void LogHashMemoryOverheadStatistics(FOutputDevice& Ar, const EObjectMemoryOverheadOptions InOptions);
+AUTORTFM_DISABLE COREUOBJECT_API void LogHashMemoryOverheadStatistics(FOutputDevice& Ar, const EObjectMemoryOverheadOptions InOptions);
 
 /**
  * Locks UObject hash tables so that other threads can't hash or find new UObjects 
  */
-void LockUObjectHashTables();
+AUTORTFM_DISABLE void LockUObjectHashTables();
 /**
  * Unlocks UObject hash tables
  */
-void UnlockUObjectHashTables();
+AUTORTFM_DISABLE void UnlockUObjectHashTables();
 
 /** Helper class for scoped hash tables lock */
 class FScopedUObjectHashTablesLock
@@ -388,10 +391,21 @@ class FScopedUObjectHashTablesLock
 public:
 	UE_FORCEINLINE_HINT FScopedUObjectHashTablesLock()
 	{
-		LockUObjectHashTables();
+		UE_AUTORTFM_OPEN
+		{
+			LockUObjectHashTables();
+		};
+		AutoRTFM::PushOnAbortHandler(this, []
+		{
+			UnlockUObjectHashTables();
+		});
 	}
 	UE_FORCEINLINE_HINT ~FScopedUObjectHashTablesLock()
 	{
-		UnlockUObjectHashTables();
+		AutoRTFM::PopOnAbortHandler(this);
+		UE_AUTORTFM_OPEN
+		{
+			UnlockUObjectHashTables();
+		};
 	}
 };

@@ -561,6 +561,8 @@ void UObjectBase::SetExternalPackage(UPackage* InPackage)
 #if WITH_EDITOR
 void UObjectBase::SetClass(UClass* NewClass)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 #if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
 	ResetStatID(); // reset the stat id since this thing now has a different name
 #endif

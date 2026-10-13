@@ -12,11 +12,53 @@
 #include "Tests/CaptureWarningContext.h"
 
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <string>
 #include <vector>
 
 namespace AutoRTFMTestUtils
 {
+
+// A manually reset event, built on a condition variable, that one thread can
+// use to wake other threads. Every member function runs in the open, so the
+// event can be signalled and waited upon from within a transaction without
+// the transaction tracking its internal state.
+class AUTORTFM_OPEN FEvent final
+{
+public:
+	// Sets the event and wakes every thread blocked in Wait(). Once set, the
+	// event stays set, so later calls to Wait() return immediately.
+	void Signal()
+	{
+		{
+			std::lock_guard Lock(Mutex);
+			bSignalled = true;
+		}
+		CV.notify_all();
+	}
+
+	// Blocks until the event has been signalled.
+	void Wait()
+	{
+		std::unique_lock Lock(Mutex);
+		CV.wait(Lock, [this] { return bSignalled; });
+	}
+
+	// Blocks until the event has been signalled or Timeout has elapsed.
+	// Returns true if the event was signalled, or false if the wait timed out.
+	bool Wait(std::chrono::milliseconds Timeout)
+	{
+		std::unique_lock Lock(Mutex);
+		return CV.wait_for(Lock, Timeout, [this] { return bSignalled; });
+	}
+
+private:
+	std::mutex Mutex;
+	std::condition_variable CV;
+	bool bSignalled = false;
+};
 
 // Temporarily changes the AutoRTFM retry mode for the lifetime of the FScopedRetry object.
 struct FScopedRetry

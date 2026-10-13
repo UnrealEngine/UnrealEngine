@@ -16,4 +16,4 @@
  * @param	ObjectName		The object name to search for.
  * @return	Returns a true if the object may possibly exist, false if it definitely does not exist.
  */
-bool DoesObjectPossiblyExist(const UObject* InOuter, FName ObjectName);
+AUTORTFM_OPEN bool DoesObjectPossiblyExist(const UObject* InOuter, FName ObjectName);

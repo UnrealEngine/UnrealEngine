@@ -23,7 +23,7 @@ namespace UE::CoreUObject::Private
 		}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		static void ChangeRemoteId(UObjectBase* Object, FRemoteObjectId Id);
+		AUTORTFM_DISABLE static void ChangeRemoteId(UObjectBase* Object, FRemoteObjectId Id);
 #endif
 	};
 }

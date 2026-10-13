@@ -671,7 +671,7 @@ struct TBucketMapLock
 	}
 };
 
-class FUObjectHashTables
+class AUTORTFM_DISABLE FUObjectHashTables
 {
 	/** Critical section that guards against concurrent adds from multiple threads */
 	FTransactionallySafeCriticalSection CriticalSection;
@@ -710,8 +710,6 @@ public:
 
 	void ShrinkMaps()
 	{
-		AutoRTFM::UnreachableIfClosed();
-
 		const EParallelForFlags BaseFlags = FTaskGraphInterface::IsRunning() ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread;
 		double StartTime = FPlatformTime::Seconds();
 		constexpr int32 NumHashTables = UE_WITH_REMOTE_OBJECT_HANDLE ? 8 : 7;
@@ -821,7 +819,7 @@ public:
 	}
 };
 
-class FHashTableLock
+class AUTORTFM_DISABLE FHashTableLock
 {
 #if THREADSAFE_UOBJECTS
 	FUObjectHashTables* Tables;
@@ -878,7 +876,7 @@ static int32 GetObjectOuterHash(FName ObjName, PTRINT Outer)
 	return GetTypeHash(ObjName) + static_cast<int32>(Outer >> 6);
 }
 
-UObject* StaticFindObjectFastExplicitThreadSafe(FUObjectHashTables& ThreadHash, const UClass* ObjectClass, FName ObjectName, const FString& ObjectPathName, EFindObjectFlags Flags, EObjectFlags ExcludeFlags/*=0*/)
+AUTORTFM_DISABLE static UObject* StaticFindObjectFastExplicitThreadSafe(FUObjectHashTables& ThreadHash, const UClass* ObjectClass, FName ObjectName, const FString& ObjectPathName, EFindObjectFlags Flags, EObjectFlags ExcludeFlags/*=0*/)
 {
 	const EInternalObjectFlags ExclusiveInternalFlags = GetMandatoryInternalExclusionFlags();
 
@@ -1009,7 +1007,7 @@ struct FObjectSearchPath
 	}
 };
 
-UObject* StaticFindObjectInPackageInternal(FUObjectHashTables& ThreadHash, const UClass* ObjectClass, const UPackage* ObjectPackage, FName ObjectName, EFindObjectFlags Flags, EObjectFlags ExcludeFlags, EInternalObjectFlags ExclusiveInternalFlags)
+AUTORTFM_DISABLE static UObject* StaticFindObjectInPackageInternal(FUObjectHashTables& ThreadHash, const UClass* ObjectClass, const UPackage* ObjectPackage, FName ObjectName, EFindObjectFlags Flags, EObjectFlags ExcludeFlags, EInternalObjectFlags ExclusiveInternalFlags)
 {
 	ExclusiveInternalFlags |= GetMandatoryInternalExclusionFlags();
 	UObject* Result = nullptr;
@@ -1044,7 +1042,7 @@ UObject* StaticFindObjectInPackageInternal(FUObjectHashTables& ThreadHash, const
 	return Result;
 }
 
-UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, const UClass* ObjectClass, const UObject* ObjectOuter, FName ObjectName, EFindObjectFlags Flags, EObjectFlags ExcludeFlags, EInternalObjectFlags ExclusiveInternalFlags)
+AUTORTFM_DISABLE static UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, const UClass* ObjectClass, const UObject* ObjectOuter, FName ObjectName, EFindObjectFlags Flags, EObjectFlags ExcludeFlags, EInternalObjectFlags ExclusiveInternalFlags)
 {
 	ExclusiveInternalFlags |= GetMandatoryInternalExclusionFlags();
 
@@ -1178,7 +1176,7 @@ UObject* StaticFindObjectFastInternal(const UClass* ObjectClass, const UObject* 
 }
 
 // Approximate search for finding unused object names
-bool DoesObjectPossiblyExist(const UObject* InOuter, FName ObjectName)
+AUTORTFM_OPEN bool DoesObjectPossiblyExist(const UObject* InOuter, FName ObjectName)
 {
 	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 	check(InOuter != nullptr);
@@ -1190,6 +1188,18 @@ bool DoesObjectPossiblyExist(const UObject* InOuter, FName ObjectName)
 
 bool StaticFindAllObjectsFastInternal(TArray<UObject*>& OutFoundObjects, const UClass* ObjectClass, FName ObjectName, EFindObjectFlags Flags, EObjectFlags ExcludeFlags, EInternalObjectFlags ExclusiveInternalFlags)
 {
+	if (AutoRTFM::IsClosed())
+	{
+		bool bFoundObjects = false;
+		OutFoundObjects.Append(AutoRTFM::Open([&]
+		{
+			TArray<UObject*> OpenFoundObjects;
+			bFoundObjects = StaticFindAllObjectsFastInternal(OpenFoundObjects, ObjectClass, ObjectName, Flags, ExcludeFlags, ExclusiveInternalFlags);
+			return OpenFoundObjects;
+		}));
+		return bFoundObjects;
+	}
+
 	INC_DWORD_STAT(STAT_FindObjectFast);
 
 	ExclusiveInternalFlags |= GetMandatoryInternalExclusionFlags();
@@ -1279,7 +1289,7 @@ UObject* StaticFindFirstObjectFastInternal(const UClass* ObjectClass, FName Obje
 	return Result;
 }
 
-UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, FRemoteObjectId RemoteId, EObjectFlags InExclusiveFlags, EInternalObjectFlags InExlusiveInternalFlags)
+AUTORTFM_DISABLE UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, FRemoteObjectId RemoteId, EObjectFlags InExclusiveFlags, EInternalObjectFlags InExlusiveInternalFlags)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	const EInternalObjectFlags ExclusiveInternalFlags = GetMandatoryInternalExclusionFlags() | InExlusiveInternalFlags;
@@ -1333,9 +1343,8 @@ UObject* StaticFindObjectFastInternal(FRemoteObjectId RemoteId, EObjectFlags InE
 
 
 // Assumes that ThreadHash's critical is already locked
-FORCEINLINE static void AddToOuterMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
+AUTORTFM_DISABLE FORCEINLINE static void AddToOuterMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
 {
-	ensureMsgf(!AutoRTFM::IsClosed(), TEXT("ObjectOuterMap must not be modified from a closed transaction"));
 	FHashBucket& Bucket = ThreadHash.ObjectOuterMap.FindOrAdd(Object->GetOuter());
 	checkSlow(!Bucket.Contains(Object)); // if it already exists, something is wrong with the external code
 	Bucket.Add(Object);
@@ -1373,7 +1382,7 @@ FORCEINLINE void AddToClassMap(FUObjectHashTables& ThreadHash, UObjectBase* Obje
 }
 
 // Assumes that ThreadHash's critical is already locked
-FORCEINLINE static void AddToPackageMap(FUObjectHashTables& ThreadHash, UObjectBase* Object, UPackage* Package)
+AUTORTFM_DISABLE FORCEINLINE static void AddToPackageMap(FUObjectHashTables& ThreadHash, UObjectBase* Object, UPackage* Package)
 {
 	check(Package != nullptr);
 	FHashBucket& Bucket = ThreadHash.PackageToObjectListMap.FindOrAdd(Package);
@@ -1382,7 +1391,7 @@ FORCEINLINE static void AddToPackageMap(FUObjectHashTables& ThreadHash, UObjectB
 }
 
 // Assumes that ThreadHash's critical is already locked
-FORCEINLINE static UPackage* AssignExternalPackageToObject(FUObjectHashTables& ThreadHash, UObjectBase* Object, UPackage* Package)
+AUTORTFM_DISABLE FORCEINLINE static UPackage* AssignExternalPackageToObject(FUObjectHashTables& ThreadHash, UObjectBase* Object, UPackage* Package)
 {
 	UPackage*& ExternalPackageRef = ThreadHash.ObjectToPackageMap.FindOrAdd(Object);
 	UPackage* OldPackage = ExternalPackageRef;
@@ -1392,7 +1401,7 @@ FORCEINLINE static UPackage* AssignExternalPackageToObject(FUObjectHashTables& T
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 // Assumes that ThreadHash's critical is already locked
-FORCEINLINE static void AddToRemoteIdMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
+AUTORTFM_DISABLE FORCEINLINE static void AddToRemoteIdMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
 {
 	FRemoteObjectId RemoteId(Object);
 	FHashBucket& Bucket = ThreadHash.HashId.FindOrAdd(GetTypeHash(RemoteId));
@@ -1410,9 +1419,8 @@ FORCEINLINE static void AddToRemoteIdMap(FUObjectHashTables& ThreadHash, UObject
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 // Assumes that ThreadHash's critical is already locked
-FORCEINLINE static void RemoveFromOuterMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
+AUTORTFM_DISABLE FORCEINLINE static void RemoveFromOuterMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
 {
-	ensureMsgf(!AutoRTFM::IsClosed(), TEXT("ObjectOuterMap must not be modified from a closed transaction"));
 	UObject* Outer = UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object);
 	FHashBucket& Bucket = ThreadHash.ObjectOuterMap.FindOrAdd(Outer);
 	int32 NumRemoved = Bucket.Remove(Object);
@@ -1485,7 +1493,7 @@ FORCEINLINE void RemoveFromClassMap(FUObjectHashTables& ThreadHash, UObjectBase*
 }
 
 // Assumes that ThreadHash's critical is already locked
-FORCEINLINE static void RemoveFromPackageMap(FUObjectHashTables& ThreadHash, UObjectBase* Object, UPackage* Package)
+AUTORTFM_DISABLE FORCEINLINE static void RemoveFromPackageMap(FUObjectHashTables& ThreadHash, UObjectBase* Object, UPackage* Package)
 {
 	check(Package != nullptr);
 	FHashBucket& Bucket = ThreadHash.PackageToObjectListMap.FindOrAdd(Package);
@@ -1503,7 +1511,7 @@ FORCEINLINE static void RemoveFromPackageMap(FUObjectHashTables& ThreadHash, UOb
 }
 
 // Assumes that ThreadHash's critical is already locked
-FORCEINLINE static UPackage* UnassignExternalPackageFromObject(FUObjectHashTables& ThreadHash, UObjectBase* Object)
+AUTORTFM_DISABLE FORCEINLINE static UPackage* UnassignExternalPackageFromObject(FUObjectHashTables& ThreadHash, UObjectBase* Object)
 {
 	UPackage* OldPackage = nullptr;
 	ThreadHash.ObjectToPackageMap.RemoveAndCopyValue(Object, OldPackage);
@@ -1512,7 +1520,7 @@ FORCEINLINE static UPackage* UnassignExternalPackageFromObject(FUObjectHashTable
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 // Assumes that ThreadHash's critical is already locked
-FORCEINLINE static void RemoveFromRemoteIdMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
+AUTORTFM_DISABLE FORCEINLINE static void RemoveFromRemoteIdMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
 {
 	const uint32 Hash = GetTypeHash(FRemoteObjectId(Object));
 	FHashBucket& Bucket = ThreadHash.HashId.FindOrAdd(Hash);
@@ -1570,7 +1578,7 @@ uint64 GetRegisteredNativeClassesVersionNumber()
 	return ThreadHash.NativeClassesVersion;
 }
 
-static void ShrinkUObjectHashTablesDel(const TArray<FString>& Args)
+AUTORTFM_DISABLE static void ShrinkUObjectHashTablesDel(const TArray<FString>& Args)
 {
 	ShrinkUObjectHashTables();
 }
@@ -1600,6 +1608,17 @@ static inline void ConditionallyRemoveUnreachableFlag(EInternalObjectFlags& InOu
 
 void GetObjectsWithOuter(const class UObjectBase* Outer, TArray<UObject *>& Results, EGetObjectsFlags Flags, EObjectFlags ExclusionFlags, EInternalObjectFlags ExclusionInternalFlags)
 {
+	if (AutoRTFM::IsClosed())
+	{
+		Results.Append(AutoRTFM::Open([&]
+		{
+			TArray<UObject*> OpenResults;
+			GetObjectsWithOuter(Outer, OpenResults, Flags, ExclusionFlags, ExclusionInternalFlags);
+			return OpenResults;
+		}));
+		return;
+	}
+
 	checkf(Outer != nullptr, TEXT("Getting objects with a null outer is no longer supported. If you want to get all packages you might consider using GetObjectsOfClass instead."));
 
 #if WITH_EDITOR
@@ -1668,6 +1687,24 @@ void GetObjectsWithOuter(const class UObjectBase* Outer, TArray<UObject *>& Resu
 
 void ForEachObjectWithOuterBreakable(const class UObjectBase* Outer, TFunctionRef<bool(UObject*)> Operation, EGetObjectsFlags Flags, EObjectFlags ExclusionFlags, EInternalObjectFlags ExclusionInternalFlags)
 {
+	if (AutoRTFM::IsClosed())
+	{
+		const TArray<UObject*> Objects = AutoRTFM::Open([&]
+		{
+			TArray<UObject*> OpenObjects;
+			ForEachObjectWithOuterBreakable(Outer, [&OpenObjects](UObject* Object) { OpenObjects.Add(Object); return true; }, Flags, ExclusionFlags, ExclusionInternalFlags);
+			return OpenObjects;
+		});
+		for (UObject* Object : Objects)
+		{
+			if (!Operation(Object))
+			{
+				break;
+			}
+		}
+		return;
+	}
+
 	checkf(Outer != nullptr, TEXT("Getting objects with a null outer is no longer supported. If you want to get all packages you might consider using GetObjectsOfClass instead."));
 	
 #if WITH_EDITOR
@@ -1778,6 +1815,24 @@ void GetObjectsWithPackage(const class UPackage* Package, TArray<UObject *>& Res
 
 void ForEachObjectWithPackage(const class UPackage* Package, TFunctionRef<bool(UObject*)> Operation, EGetObjectsFlags Flags, EObjectFlags ExclusionFlags, EInternalObjectFlags ExclusionInternalFlags)
 {
+	if (AutoRTFM::IsClosed())
+	{
+		const TArray<UObject*> Objects = AutoRTFM::Open([&]
+		{
+			TArray<UObject*> OpenObjects;
+			ForEachObjectWithPackage(Package, [&OpenObjects](UObject* Object) { OpenObjects.Add(Object); return true; }, Flags, ExclusionFlags, ExclusionInternalFlags);
+			return OpenObjects;
+		});
+		for (UObject* Object : Objects)
+		{
+			if (!Operation(Object))
+			{
+				break;
+			}
+		}
+		return;
+	}
+
 	check(Package != nullptr);
 
 	// We don't want to return any objects that are currently being background loaded unless we're using the object iterator during async loading.
@@ -1839,7 +1894,7 @@ void ForEachObjectWithPackage(const class UPackage* Package, TFunctionRef<bool(U
 
 /** Helper function that returns all the children of the specified class recursively */
 template<typename ClassType, typename ArrayAllocator>
-static void RecursivelyPopulateDerivedClasses(FUObjectHashTables& ThreadHash, const UClass* ParentClass, TArray<ClassType, ArrayAllocator>& OutAllDerivedClass, const EInternalObjectFlags ExclusionFlags)
+AUTORTFM_DISABLE static void RecursivelyPopulateDerivedClasses(FUObjectHashTables& ThreadHash, const UClass* ParentClass, TArray<ClassType, ArrayAllocator>& OutAllDerivedClass, const EInternalObjectFlags ExclusionFlags)
 {
 	// Start search with the parent class at virtual index Num-1, then continue searching from index Num as things are added
 	int32 SearchIndex = OutAllDerivedClass.Num() - 1;
@@ -1888,7 +1943,7 @@ void GetObjectsOfClass(const UClass* ClassToLookFor, TArray<UObject *>& Results,
 	check(Results.Num() <= GUObjectArray.GetObjectArrayNum()); // otherwise we have a cycle in the outer chain, which should not be possible
 }
 
-FORCEINLINE void ForEachObjectOfClasses_Implementation(FUObjectHashTables& ThreadHash, TArrayView<const UClass* const> ClassesToLookFor, TFunctionRef<void(UObject*)> Operation, EObjectFlags ExcludeFlags /*= RF_ClassDefaultObject*/, EInternalObjectFlags ExclusionInternalFlags /*= EInternalObjectFlags::None*/)
+AUTORTFM_DISABLE static FORCEINLINE void ForEachObjectOfClasses_Implementation(FUObjectHashTables& ThreadHash, TArrayView<const UClass* const> ClassesToLookFor, TFunctionRef<void(UObject*)> Operation, EObjectFlags ExcludeFlags /*= RF_ClassDefaultObject*/, EInternalObjectFlags ExclusionInternalFlags /*= EInternalObjectFlags::None*/)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ForEachObjectOfClasses_Implementation);
 
@@ -1920,6 +1975,21 @@ FORCEINLINE void ForEachObjectOfClasses_Implementation(FUObjectHashTables& Threa
 
 void ForEachObjectOfClass(const UClass* ClassToLookFor, TFunctionRef<void(UObject*)> Operation, bool bIncludeDerivedClasses, EObjectFlags ExclusionFlags, EInternalObjectFlags ExclusionInternalFlags)
 {
+	if (AutoRTFM::IsClosed())
+	{
+		const TArray<UObject*> Objects = AutoRTFM::Open([&]
+		{
+			TArray<UObject*> OpenObjects;
+			ForEachObjectOfClass(ClassToLookFor, [&OpenObjects](UObject* Object) { OpenObjects.Add(Object); }, bIncludeDerivedClasses, ExclusionFlags, ExclusionInternalFlags);
+			return OpenObjects;
+		});
+		for (UObject* Object : Objects)
+		{
+			Operation(Object);
+		}
+		return;
+	}
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(ForEachObjectOfClass);
 
 	// Most classes searched for have around 10 subclasses, some have hundreds
@@ -1940,6 +2010,21 @@ void ForEachObjectOfClass(const UClass* ClassToLookFor, TFunctionRef<void(UObjec
 
 void ForEachObjectOfClasses(TArrayView<const UClass* const> ClassesToLookFor, TFunctionRef<void(UObject*)> Operation, EObjectFlags ExcludeFlags /*= RF_ClassDefaultObject*/, EInternalObjectFlags ExclusionInternalFlags /*= EInternalObjectFlags::None*/)
 {
+	if (AutoRTFM::IsClosed())
+	{
+		const TArray<UObject*> Objects = AutoRTFM::Open([&]
+		{
+			TArray<UObject*> OpenObjects;
+			ForEachObjectOfClasses(ClassesToLookFor, [&OpenObjects](UObject* Object) { OpenObjects.Add(Object); }, ExcludeFlags, ExclusionInternalFlags);
+			return OpenObjects;
+		});
+		for (UObject* Object : Objects)
+		{
+			Operation(Object);
+		}
+		return;
+	}
+
 	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 	FHashTableLock HashLock(ThreadHash);
 
@@ -1948,6 +2033,17 @@ void ForEachObjectOfClasses(TArrayView<const UClass* const> ClassesToLookFor, TF
 
 void GetDerivedClasses(const UClass* ClassToLookFor, TArray<UClass*>& Results, bool bRecursive)
 {
+	if (AutoRTFM::IsClosed())
+	{
+		Results.Append(AutoRTFM::Open([&]
+		{
+			TArray<UClass*> OpenResults;
+			GetDerivedClasses(ClassToLookFor, OpenResults, bRecursive);
+			return OpenResults;
+		}));
+		return;
+	}
+
 	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 	FHashTableLock HashLock(ThreadHash);
 
@@ -1975,6 +2071,14 @@ void GetDerivedClasses(const UClass* ClassToLookFor, TArray<UClass*>& Results, b
 
 TMap<UClass*, TSet<UClass*>> GetAllDerivedClasses()
 {
+	if (AutoRTFM::IsClosed())
+	{
+		return AutoRTFM::Open([&]
+		{
+			return GetAllDerivedClasses();
+		});
+	}
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(GetAllDerivedClasses);
 
 	TMap<UClass*, TSet<UClass*>> Classes;
@@ -2053,8 +2157,6 @@ bool ClassHasInstancesAsyncLoading(const UClass* ClassToLookFor)
 
 void HashObject(UObjectBase* Object)
 {
-	AutoRTFM::UnreachableIfClosed();
-
 	FName Name = Object->GetFName();
 	if (!Name.IsNone())
 	{
@@ -2109,8 +2211,6 @@ void HashObject(UObjectBase* Object)
  */
 void UnhashObject(UObjectBase* Object)
 {
-	AutoRTFM::UnreachableIfClosed();
-
 	FName Name = Object->GetFName();
 	if (!Name.IsNone())
 	{
@@ -2158,6 +2258,33 @@ void UnhashObject(UObjectBase* Object)
 
 void HashObjectExternalPackage(UObjectBase* Object, UPackage* Package)
 {
+	if (AutoRTFM::IsClosed())
+	{
+		UPackage* const OldPackage = AutoRTFM::Open([&]
+		{
+			FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
+			FHashTableLock LockHash(ThreadHash);
+			UPackage* const Previous = ThreadHash.ObjectToPackageMap.FindRef(Object);
+			HashObjectExternalPackage(Object, Package);
+			return Previous;
+		});
+		if (OldPackage != Package)
+		{
+			// Restore the previous package on abort, unless something outside of the transaction has
+			// assigned a different package in the meantime.
+			UE_AUTORTFM_ONABORT(Object, Package, OldPackage)
+			{
+				FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
+				FHashTableLock LockHash(ThreadHash);
+				if (ensureMsgf(ThreadHash.ObjectToPackageMap.FindRef(Object) == Package, TEXT("Unable to restore the external package of an object on transaction abort, as it was reassigned outside of the transaction")))
+				{
+					HashObjectExternalPackage(Object, OldPackage);
+				}
+			};
+		}
+		return;
+	}
+
 	LLM_SCOPE_BYTAG(UObjectHash);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
@@ -2185,6 +2312,13 @@ void HashObjectExternalPackage(UObjectBase* Object, UPackage* Package)
 
 void UnhashObjectExternalPackage(class UObjectBase* Object)
 {
+	if (AutoRTFM::IsClosed())
+	{
+		// HashObjectExternalPackage() handles unassigning in the closed when given a null package.
+		HashObjectExternalPackage(Object, nullptr);
+		return;
+	}
+
 	LLM_SCOPE_BYTAG(UObjectHash);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
@@ -2237,7 +2371,7 @@ void UnlockUObjectHashTables()
 #endif
 }
 
-void LogHashStatisticsInternal(TMultiMap<int32, uint32>& Hash, FOutputDevice& Ar, const bool bShowHashBucketCollisionInfo)
+AUTORTFM_DISABLE static void LogHashStatisticsInternal(TMultiMap<int32, uint32>& Hash, FOutputDevice& Ar, const bool bShowHashBucketCollisionInfo)
 {
 	TArray<int32> HashBuckets;
 	// Get the set of keys in use, which is the number of hash buckets
@@ -2301,7 +2435,7 @@ void LogHashStatisticsInternal(TMultiMap<int32, uint32>& Hash, FOutputDevice& Ar
 	Ar.Logf(TEXT("Total memory allocated for Object Outer Hash: %" SIZE_T_FMT " bytes."), HashtableAllocatedSize);
 }
 
-void LogHashStatisticsInternal(TBucketMap<int32>& Hash, FOutputDevice& Ar, const bool bShowHashBucketCollisionInfo)
+AUTORTFM_DISABLE static void LogHashStatisticsInternal(TBucketMap<int32>& Hash, FOutputDevice& Ar, const bool bShowHashBucketCollisionInfo)
 {
 	TArray<int32> HashBuckets;
 	// Get the set of keys in use, which is the number of hash buckets

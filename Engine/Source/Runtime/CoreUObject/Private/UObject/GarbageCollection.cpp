@@ -138,7 +138,7 @@ void NotifyUnreachableObjects(const TArrayView<FUObjectItem*>& UnreachableObject
 /** Locks all UObject hash tables for performing GC reachability analysis.
  * Can be queried with IsGarbageCollectingAndLockingUObjectHashTables().
  * */
-class FGCHashTableScopeLock
+class AUTORTFM_DISABLE FGCHashTableScopeLock
 {
 public:
 

@@ -23,11 +23,13 @@ UE_INTERNAL COREUOBJECT_API bool IsUnsaveable(const FLinkerSave& LinkerSave, con
 
 UE_INTERNAL COREUOBJECT_API void HashObject(UObjectBase* Object)
 {
+	AutoRTFM::UnreachableIfClosed();
 	::HashObject(Object);
 }
 
 UE_INTERNAL COREUOBJECT_API void UnhashObject(UObjectBase* Object)
 {
+	AutoRTFM::UnreachableIfClosed();
 	::UnhashObject(Object);
 }
 

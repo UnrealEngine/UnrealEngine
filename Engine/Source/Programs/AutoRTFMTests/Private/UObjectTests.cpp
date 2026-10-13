@@ -9,7 +9,9 @@
 #include "MyAutoRTFMTestObject.h"
 #include "MyAutoRTFMTestObjectWithSubObjects.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/GCObject.h"
+#include "UObject/Package.h"
 #include "UObject/ReachabilityAnalysis.h"
 #include "UObject/UObjectAnnotation.h"
 #include "UObject/UObjectGlobals.h"
@@ -17,6 +19,9 @@
 #include "UObject/WeakObjectPtr.h"
 
 #include "Catch2Includes.h"
+
+#include <chrono>
+#include <thread>
 
 TEST_CASE("UObject.NewObject")
 {
@@ -240,6 +245,99 @@ TEST_CASE("UObject.NewObjectWithOuter")
 		REQUIRE(nullptr == Object);
 		REQUIRE(42 == Outer->Value);
 	}
+}
+
+// Constructing UObjects within a transaction must not leave a lock held for
+// the remainder of the transaction. The transaction below constructs an
+// object, then waits for another thread to allocate an object of its own. If
+// the transaction were still holding a lock that StaticAllocateObject() needs,
+// the other thread would block until the transaction ended and the wait would
+// time out.
+TEST_CASE("UObject.StaticAllocateObjectOnOtherThreadDuringTransaction")
+{
+	using namespace std::chrono_literals;
+
+	// The other thread only allocates once, so a retried transaction would not
+	// exercise the contention again.
+	AUTORTFM_SCOPED_DISABLE_RETRY();
+
+	UClass* const Class = UMyAutoRTFMTestObject::StaticClass();
+	AutoRTFMTestUtils::FEvent StartEvent;
+	AutoRTFMTestUtils::FEvent EndEvent;
+	UObject* OtherThreadObject = nullptr;
+
+	std::thread OtherThread([&]
+	{
+		StartEvent.Wait();
+		// Objects may only be created off the game thread while garbage
+		// collection is prevented from running.
+		FGCScopeGuard GCGuard;
+		OtherThreadObject = StaticAllocateObject(Class, GetTransientPackage(), NAME_None, RF_NoFlags);
+		EndEvent.Signal();
+		// Run the class constructor so that the object is fully formed before
+		// the garbage collector encounters it. This happens after signalling,
+		// as construction may still contend with the transaction for locks
+		// other than those taken by StaticAllocateObject().
+		(*Class->ClassConstructor)(FObjectInitializer(OtherThreadObject, nullptr, EObjectInitializerOptions::None));
+	});
+
+	UMyAutoRTFMTestObject* FirstObject = nullptr;
+	UMyAutoRTFMTestObject* SecondObject = nullptr;
+	bool bOtherThreadFinished = false;
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		FirstObject = NewObject<UMyAutoRTFMTestObject>();
+		StartEvent.Signal();
+		SecondObject = NewObject<UMyAutoRTFMTestObject>();
+		bOtherThreadFinished = EndEvent.Wait(10s);
+	});
+
+	// If the wait timed out, the other thread is unblocked once the transaction
+	// releases its locks, so joining here cannot deadlock.
+	OtherThread.join();
+
+	REQUIRE(bOtherThreadFinished);
+	REQUIRE(FirstObject);
+	REQUIRE(SecondObject);
+	REQUIRE(OtherThreadObject);
+}
+
+// Allocating a UObject in the open from within a transaction must not deadlock
+// on, or corrupt, the state left behind by the objects that the transaction
+// constructs in the closed before and after it.
+TEST_CASE("UObject.StaticAllocateObjectInOpenDuringTransaction")
+{
+	// The object allocated in the open is not rolled back, so a retried
+	// transaction would allocate a second object that is never constructed.
+	AUTORTFM_SCOPED_DISABLE_RETRY();
+
+	UClass* const Class = UMyAutoRTFMTestObject::StaticClass();
+	UMyAutoRTFMTestObject* FirstObject = nullptr;
+	UMyAutoRTFMTestObject* SecondObject = nullptr;
+	UObject* OpenObject = nullptr;
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		FirstObject = NewObject<UMyAutoRTFMTestObject>();
+		AutoRTFM::Open([&]
+		{
+			OpenObject = StaticAllocateObject(Class, GetTransientPackage(), NAME_None, RF_NoFlags);
+		});
+		SecondObject = NewObject<UMyAutoRTFMTestObject>();
+	});
+
+	REQUIRE(FirstObject);
+	REQUIRE(SecondObject);
+	REQUIRE(OpenObject);
+	REQUIRE(OpenObject != FirstObject);
+	REQUIRE(OpenObject != SecondObject);
+	REQUIRE(FindObjectWithOuter(GetTransientPackage(), nullptr, OpenObject->GetFName()) == OpenObject);
+
+	// Run the class constructor so that the object is fully formed before the
+	// garbage collector encounters it. This happens after the transaction, as
+	// construction takes locks that the transaction holds until it completes.
+	(*Class->ClassConstructor)(FObjectInitializer(OpenObject, nullptr, EObjectInitializerOptions::None));
 }
 
 TEST_CASE("UObject.Rename")

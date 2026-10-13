@@ -10179,12 +10179,14 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 	else if (FParse::Command(&Cmd, TEXT("HASH")))
 	{
 		const bool bShowHashBucketCollisionInfo = FParse::Param(Cmd, TEXT("SHOWBUCKETCOLLISIONS"));
+		AutoRTFM::UnreachableIfClosed();
 		LogHashStatistics(Ar, bShowHashBucketCollisionInfo);
 		return true;
 	}
 	else if (FParse::Command(&Cmd, TEXT("HASHOUTER")))
 	{
 		const bool bShowHashBucketCollisionInfo = FParse::Param(Cmd, TEXT("SHOWBUCKETCOLLISIONS"));
+		AutoRTFM::UnreachableIfClosed();
 		LogHashOuterStatistics(Ar, bShowHashBucketCollisionInfo);
 		return true;
 	}
@@ -10204,6 +10206,7 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 		{
 			Options |= EObjectMemoryOverheadOptions::IncludeReflectionData;
 		}
+		AutoRTFM::UnreachableIfClosed();
 		LogHashMemoryOverheadStatistics(Ar, Options);
 		return true;
 	}

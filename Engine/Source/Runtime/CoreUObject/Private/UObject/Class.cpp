@@ -5949,6 +5949,7 @@ void UClass::SetSuperStruct(UStruct* NewSuperStruct)
 		return;
 	}
 #endif
+	AutoRTFM::UnreachableIfClosed();
 	UnhashObject(this);
 	ClearFunctionMapsCaches();
 	Super::SetSuperStruct(NewSuperStruct);
@@ -6116,6 +6117,7 @@ void UClass::Serialize( FArchive& Ar )
 	if ( Ar.IsLoading() || (Ar.IsModifyingWeakAndStrongReferences() && !Ar.IsSaving()) )
 	{
 		// Rehash since SuperStruct will be serialized in UStruct::Serialize
+		AutoRTFM::UnreachableIfClosed();
 		UnhashObject(this);
 	}
 
@@ -6123,6 +6125,7 @@ void UClass::Serialize( FArchive& Ar )
 
 	if ( Ar.IsLoading() || (Ar.IsModifyingWeakAndStrongReferences() && !Ar.IsSaving()) )
 	{
+		AutoRTFM::UnreachableIfClosed();
 		HashObject(this);
 	}
 
