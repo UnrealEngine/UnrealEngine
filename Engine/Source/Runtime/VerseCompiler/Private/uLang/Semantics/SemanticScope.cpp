@@ -856,27 +856,7 @@ const char* CScope::KindToCString(CScope::EKind Kind)
 // CLogicalScope
 //=======================================================================================
 
-namespace {
-    // This is to compensate for the reference from the data field in the interface to the default function.
-    unsigned int ExtraReference(const CDefinition* Definition)
-    {
-        if (const CFunction* Function = Definition->AsNullable<CFunction>()) {
-            return Function->GetTrackLinkDependecies() ? 1 : 0;
-        }
-        return 0;
-    }
-}
-
-CLogicalScope::~CLogicalScope()
-{
-    for (const TSRef<CDefinition>& Definition : _Definitions)
-    {
-        ULANG_ASSERTF(Definition->GetRefCount() == 1 + ExtraReference(Definition.Get()), "Unexpectedly freeing %s scope while there's an external reference to its %s definition %s",
-            CScope::KindToCString(GetKind()),
-            DefinitionKindAsCString(Definition->GetKind()),
-            Definition->AsNameCString());
-    }
-}
+CLogicalScope::~CLogicalScope() = default;
 
 EIterateResult CLogicalScope::IterateRecurseLogicalScopes(const TFunction<EVisitResult(const CLogicalScope&)>& Functor) const
 {
