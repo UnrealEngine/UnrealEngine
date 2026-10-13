@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMModel/RigVMClient.h"
 
@@ -9,6 +9,7 @@
 #include "Exporters/Exporter.h"
 #include "UObject/ObjectSaveContext.h"
 #include "RigVMModel/RigVMControllerActions.h"
+#include "RigVMModel/RigVMSchema.h"
 #include "RigVMModel/Nodes/RigVMDispatchNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
 #include "RigVMCore/RigVMGraphFunctionHost.h"
@@ -1879,8 +1880,13 @@ URigVMController* FRigVMClient::CreateController(const URigVMGraph* InModel)
 			}
 		}
 
+		static const FString ControllerNameSuffix = TEXT("_Controller");
 		const FString ModelName = InModel ? InModel->GetName() : TEXT("__NullGraph");
-		const FName SafeControllerName = GetUniqueName(*FString::Printf(TEXT("%s_Controller"), *ModelName));
+
+		// Cut ModelName so the controller name keeps ControllerNameSuffix within URigVMSchema::GetMaxNameLength()
+		const FString ControllerName = ModelName.Left(URigVMSchema::GetMaxNameLength() - ControllerNameSuffix.Len()) + ControllerNameSuffix;
+		const FName SafeControllerName = GetUniqueName(*ControllerName);
+		
 		Controller = NewObject<URigVMController>(GetOuter(), ControllerClass, SafeControllerName);
 		Controllers.FindOrAdd(Key, nullptr) = Controller;
 		if(InModel && InModel->GetSchemaClass() != nullptr)
