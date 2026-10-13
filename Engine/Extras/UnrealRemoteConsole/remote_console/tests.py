@@ -649,6 +649,35 @@ def _run_self_tests():
         print(f"  {_format_log_msg(msg)}")
     print()
 
+    # --- Reconnect endpoint rediscovery ---
+    print("Reconnect rediscovery:")
+
+    # The entry-point script owns rediscovery; its directory is on sys.path.
+    from ue_remote_console import _rediscover
+
+    class _FakeBackend:
+        def __init__(self, targets):
+            self.targets = targets
+
+        def discover(self, args=None, quiet=False):
+            return self.targets
+
+        def resolve(self, target_info):
+            return target_info
+
+    other = ("127.0.0.1", 4601, "DevkitB")
+    _check("does not switch to another target",
+           _rediscover(_FakeBackend([other]), None, "DevkitA") == (None, None, None))
+    _check("finds pinned target when it is not first, even if its port changed",
+           _rediscover(_FakeBackend([other, ("127.0.0.1", 4700, "DevkitA")]), None, "DevkitA")
+           == ("127.0.0.1", 4700, "DevkitA"))
+    _check("no label never switches, even to an unlabeled target",
+           _rediscover(_FakeBackend([other, ("127.0.0.1", 4602, "")]), None, "") == (None, None, None))
+    _check("ambiguous label waits instead of guessing",
+           _rediscover(_FakeBackend([("127.0.0.1", 4601, "DevkitA"), ("127.0.0.1", 4602, "DevkitA")]),
+                       None, "DevkitA") == (None, None, None))
+    print()
+
     # --- Summary ---
     print()
     total = passed + failed

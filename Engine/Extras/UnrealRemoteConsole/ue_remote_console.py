@@ -338,9 +338,11 @@ Examples:
     if label:
         console.label = label
 
-    if platform_mod and not args.host:
+    # Without a label there is no identity to re-find the target by, so reconnect
+    # retries the same endpoint instead of risking a switch to another device.
+    if platform_mod and not args.host and label:
         console.set_endpoint_discovery(
-            lambda: _rediscover(platform_mod, args))
+            lambda: _rediscover(platform_mod, args, label))
 
     print(f"Connecting to {host}:{port}...", file=sys.stderr)
 
@@ -380,11 +382,37 @@ Examples:
         console.close(permanent=True)
 
 
-def _rediscover(platform_mod, args):
-    targets = platform_mod.discover(args=args, quiet=True)
-    if targets:
-        return platform_mod.resolve(targets[0])
-    return None, None, None
+def _rediscover(platform_mod, args, label):
+    """Re-find the target identified by label (the port may change across game restarts).
+
+    Never switch to a different target: that would show another device's output in
+    this console, and kick that device's own console from servers that accept one
+    client. Backends must therefore return a label that identifies the device; if
+    several targets still share it, or there is no label, none is chosen.
+    """
+    if not label:
+        return None, None, None
+    # Runs on the reconnect thread, which an exception would end for good: a failing
+    # backend means nothing found this time, and a bad entry only skips that target.
+    try:
+        targets = platform_mod.discover(args=args, quiet=True)
+    except Exception:
+        targets = []
+    resolved = []
+    for target in targets:
+        try:
+            resolved.append(platform_mod.resolve(target))
+        except Exception:
+            pass
+    matches = [r for r in resolved if r[2] == label]
+    if len(matches) > 1 and label not in _ambiguous_labels_reported:
+        _ambiguous_labels_reported.add(label)
+        print(f"  [{len(matches)} targets are labeled '{label}'; not reconnecting to any of them]",
+              file=sys.stderr)
+    return matches[0] if len(matches) == 1 else (None, None, None)
+
+
+_ambiguous_labels_reported = set()
 
 
 if __name__ == "__main__":
