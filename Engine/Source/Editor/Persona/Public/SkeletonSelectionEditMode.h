@@ -51,6 +51,9 @@ public:
 	
 protected:
 	FTransform GetBoneTransform(const int32 BoneIndex) const;
+
+	/** Returns the transform orienting the gizmo of a bone in CoordSystem: its parent's transform in parent space (if it has one), its own otherwise */
+	FTransform GetBoneCoordinateSystemTransform(const FReferenceSkeleton& ReferenceSkeleton, const int32 BoneIndex, const ECoordSystem CoordSystem) const;
 	FTransform GetSocketTransform(const USkeletalMeshSocket* Socket) const;
 	FTransform GetWorldSpaceBoneTransform(const FReferenceSkeleton& ReferenceSkeleton, const int32 BoneIndex) const;
 	const FReferenceSkeleton& GetReferenceSkeletonForComponent(const USkeletalMeshComponent* Component) const;
@@ -61,6 +64,22 @@ private:
 
 	/** Check whether the currently selected bone is in the required bones list */
 	bool IsSelectedBoneRequired() const;
+
+	/**
+	 * Returns the mesh bone indices of all the selected bones, the primary selected bone (which drives the gizmo) being first.
+	 * The selection cannot change during a manipulation: the cache is only validated when the manipulation starts, see UpdateSelectedBonesCache.
+	 */
+	const TArray<int32>& GetSelectedBoneIndices() const;
+
+	/**
+	 * Returns the selected bones that have no selected ancestor, sorted parent first.
+	 * Transforming only these is enough for the transform to propagate to the whole selected hierarchy.
+	 * Same validation as GetSelectedBoneIndices.
+	 */
+	const TArray<int32>& GetTopSelectedBoneIndices() const;
+
+	/** Rebuilds the selected bones cache if the preview scene bone selection or the skeleton hierarchy changed since it was built. Must be called when a manipulation starts. */
+	void UpdateSelectedBonesCache() const;
 
 	/** Unscale a viewport's size by its DPI factor */
 	static FIntPoint GetDPIUnscaledSize(FViewport* Viewport, FViewportClient* Client);
@@ -74,4 +93,17 @@ private:
 
 	/** Whether we are currently in a transaction  */
 	bool bInTransaction;
+
+	/** Bone selection derived data, lazily rebuilt as gizmo manipulations query it every frame */
+	struct FSelectedBonesCache
+	{
+		const FReferenceSkeleton* SourceReferenceSkeleton = nullptr;
+		TArray<int32> SourceParentIndices;
+		int32 SourcePrimaryBoneIndex = INDEX_NONE;
+		TArray<int32> SourceBonesOfInterest;
+
+		TArray<int32> SelectedBoneIndices;
+		TArray<int32> TopSelectedBoneIndices;
+	};
+	mutable FSelectedBonesCache SelectedBonesCache;
 };

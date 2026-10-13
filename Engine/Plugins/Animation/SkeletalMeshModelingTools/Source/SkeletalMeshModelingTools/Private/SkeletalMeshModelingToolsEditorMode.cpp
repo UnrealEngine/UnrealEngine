@@ -1562,7 +1562,9 @@ bool USkeletalMeshModelingToolsEditorMode::HandleClick(FEditorViewportClient* In
 	}
 	
 	// Making sure we can still select bones from viewport even if FPersonaEditModes::SkeletonSelection is deactivated
-	if (TSharedPtr<ISkeletalMeshEditorBinding> EditorBindingPtr = GetEditorBinding())
+	// When it is active, it already handles the click (including multi-selection) and this single bone selection would override it
+	TSharedPtr<ISkeletalMeshEditorBinding> EditorBindingPtr = GetEditorBinding();
+	if (EditorBindingPtr && !IsSkeletalMeshBoneManipulationEnabled())
 	{
 		TArray<FName> Selected;
 		if (HitProxy && EditorBindingPtr->GetNameFunction())
