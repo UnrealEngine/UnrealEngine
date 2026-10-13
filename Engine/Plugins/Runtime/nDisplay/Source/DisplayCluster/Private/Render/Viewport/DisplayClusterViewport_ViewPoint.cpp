@@ -335,10 +335,11 @@ bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimal
 		// Optionally set the previous-frame view transform for motion blur.
 		if (PreviousFrameData.Contexts.IsValidIndex(InContextNum))
 		{
+			// UE-394781: Use the per-eye render origin.
 			const FDisplayClusterViewport_Context& PrevFrameContext = PreviousFrameData.Contexts[InContextNum];
 			InOutViewInfo.PreviousViewTransform = FTransform(
 				PrevFrameContext.ViewData.RenderRotation,
-				PrevFrameContext.ViewData.RenderCameraLocation);
+				PrevFrameContext.ViewData.RenderLocation);
 		}
 	}
 
