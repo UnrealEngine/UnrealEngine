@@ -48,11 +48,25 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogMaterialEditingLibrary, Log, All);
 
+/** The name scripts use for an input: the shortened name the graph shows on the pin, or the property name when the graph shows no name. */
+static FName GetExpressionInputScriptName(UMaterialExpression* Expression, int32 InputIndex)
+{
+	if (UMaterialExpressionMaterialFunctionCall* FuncCall = Cast<UMaterialExpressionMaterialFunctionCall>(Expression))
+	{
+		// If a function call, don't want to compare string with type postfix
+		return FuncCall->GetInputNameWithType(InputIndex, false);
+	}
+
+	const FName ExpressionInputName = Expression->GetInputName(InputIndex);
+	const FName ShortenedName = UMaterialGraphNode::GetShortenPinName(ExpressionInputName);
+	// The graph hides the name of an expression's lone "Input" pin, which would leave scripts nothing to pass but "".
+	return ShortenedName.IsNone() ? ExpressionInputName : ShortenedName;
+}
+
 /** Util to find expression  */
 static FExpressionInput* GetExpressionInputByName(UMaterialExpression* Expression, const FName InputName)
 {
 	check(Expression);
-	FExpressionInput* Result = nullptr;
 
 	// Return first input if no name specified
 	if (InputName.IsNone())
@@ -60,24 +74,24 @@ static FExpressionInput* GetExpressionInputByName(UMaterialExpression* Expressio
 		return Expression->GetInput(0);
 	}
 
-	// Get all inputs. Get name of each input, see if its the one we want
 	for (FExpressionInputIterator It{ Expression }; It; ++It)
 	{
-		FName TestName;
-		if (UMaterialExpressionMaterialFunctionCall* FuncCall = Cast<UMaterialExpressionMaterialFunctionCall>(Expression))
-		{
-			// If a function call, don't want to compare string with type postfix
-			TestName = FuncCall->GetInputNameWithType(It.Index, false);
-		}
-		else
-		{
-			const FName ExpressionInputName = Expression->GetInputName(It.Index);
-			TestName = UMaterialGraphNode::GetShortenPinName(ExpressionInputName);
-		}
-
-		if (TestName == InputName)
+		if (GetExpressionInputScriptName(Expression, It.Index) == InputName)
 		{
 			return It.Input;
+		}
+	}
+
+	// Also accept the full property name of a shortened pin (e.g. "Coordinates" for "UVs"). Checked only after every
+	// script name, so it can't take a match that worked before.
+	if (!Expression->IsA<UMaterialExpressionMaterialFunctionCall>())
+	{
+		for (FExpressionInputIterator It{ Expression }; It; ++It)
+		{
+			if (Expression->GetInputName(It.Index) == InputName)
+			{
+				return It.Input;
+			}
 		}
 	}
 
@@ -1383,20 +1397,7 @@ TArray<FString> UMaterialEditingLibrary::GetMaterialExpressionInputNames(UMateri
 
 	for (FExpressionInputIterator It{ MaterialExpression }; It; ++It)
 	{
-		FName Name;
-		if (UMaterialExpressionMaterialFunctionCall* FuncCall = Cast<UMaterialExpressionMaterialFunctionCall>(MaterialExpression))
-		{
-			// If a function call, don't want to compare string with type postfix
-			Name = FuncCall->GetInputNameWithType(It.Index, false);
-		}
-		else
-		{
-			const FName ExpressionInputName = MaterialExpression->GetInputName(It.Index);
-			Name = UMaterialGraphNode::GetShortenPinName(ExpressionInputName);
-		}
-
-
-		InputNames.Add(Name.ToString());
+		InputNames.Add(GetExpressionInputScriptName(MaterialExpression, It.Index).ToString());
 	}
 
 	return InputNames;

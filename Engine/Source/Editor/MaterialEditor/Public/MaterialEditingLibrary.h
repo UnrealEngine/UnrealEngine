@@ -309,7 +309,8 @@ public:
 	 *	@param	FromExpression		Expression to make connection from
 	 *	@param	FromOutputName		Name of output of FromExpression to make connection from. Leave empty to use first output.
 	 *	@param	ToExpression		Expression to make connection to
-	 *	@param	ToInputName			Name of input of ToExpression to make connection to. Leave empty to use first input.
+	 *	@param	ToInputName			Name of input of ToExpression to make connection to, as listed by GetMaterialExpressionInputNames.
+	 *								The full property name of a shortened pin also works (e.g. "Coordinates" for "UVs"). Leave empty to use first input.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API bool ConnectMaterialExpressions(UMaterialExpression* FromExpression, FString FromOutputName, UMaterialExpression* ToExpression, FString ToInputName);
@@ -317,7 +318,7 @@ public:
 	/**
 	 *	Disconnect the input pin of a material expression, removing whatever is currently connected to it.
 	 *	@param	ToExpression	Expression whose input pin should be disconnected
-	 *	@param	ToInputName		Name of the input pin to disconnect.
+	 *	@param	ToInputName		Name of the input pin to disconnect, as accepted by ConnectMaterialExpressions.
 	 *	@return	true if a connection was broken, false if the pin was already disconnected or not found
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
@@ -403,7 +404,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API FString GetMaterialPropertyInputNodeOutputName(UMaterial* Material, EMaterialProperty Property);
 
-	/** Get the array of input pin names for a material expression. For a MaterialFunctionCall, GetMaterialFunctionInputs also gives each pin's type and whether it is optional. */
+	/**
+	 * Get the array of input pin names for a material expression, as ConnectMaterialExpressions accepts them. These are the
+	 * shortened names the graph shows (e.g. "UVs"), or the property name for a pin the graph shows unnamed (e.g. "Input").
+	 * For a MaterialFunctionCall, GetMaterialFunctionInputs also gives each pin's type and whether it is optional.
+	 */
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API TArray<FString> GetMaterialExpressionInputNames(UMaterialExpression* MaterialExpression);
 
