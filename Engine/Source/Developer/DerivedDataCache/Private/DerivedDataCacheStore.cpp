@@ -60,12 +60,12 @@ bool ICacheStoreOwner::TryStart(FCacheStoreIndex StoreIndex, FCacheRequestIndex 
 	UE_LOGFMT(LogDerivedDataCache, Fatal, "TryStart() is not implemented on this owner.");
 }
 
-bool ICacheStoreOwner::TryRecoverValueData(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex)
+bool ICacheStoreOwner::TryRecoverValueData(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex, FCacheStoreRequestStats&& Stats)
 {
 	UE_LOGFMT(LogDerivedDataCache, Fatal, "TryRecoverValueData() is not implemented on this owner.");
 }
 
-void ICacheStoreOwner::Complete(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex, EStatus Status)
+void ICacheStoreOwner::Complete(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex, EStatus Status, FCacheStoreRequestStats&& Stats)
 {
 	UE_LOGFMT(LogDerivedDataCache, Fatal, "Complete() is not implemented on this owner.");
 }
@@ -114,6 +114,8 @@ void FCacheRequest::SetValues(TConstArrayView<FValueWithId> InValues)
 	UE_CLOGFMT(!CanWriteRequest(Op), LogDerivedDataCache, Fatal,
 		"Request is not in a state that allows setting values for request for {Key} from '{Name}'.", Key, Name);
 	CheckValuesForType(*this, InValues);
+
+	++ValuesVersion;
 
 	TArray<FIoHash, TInlineAllocator<16>> ChunkValueHashes;
 	if (Algo::AnyOf(Chunks, &FCacheChunk::HasRawData))

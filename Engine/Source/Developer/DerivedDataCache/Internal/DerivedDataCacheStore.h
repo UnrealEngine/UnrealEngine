@@ -6,6 +6,7 @@
 #include "Containers/ContainersFwd.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheTraits.h"
+#include "DerivedDataStats.h"
 #include "Features/IModularFeature.h"
 #include "HAL/PlatformMath.h"
 #include "Math/NumericLimits.h"
@@ -337,9 +338,10 @@ public:
 	 *
 	 * @param StoreIndex   Index of the store that is releasing ownership.
 	 * @param RequestIndex   Index of the request that is being released.
+	 * @param Stats   Stats for the visit, which are moved from only if this returns true.
 	 * @return true if value recovery has started, otherwise false.
 	 */
-	[[nodiscard]] UE_API virtual bool TryRecoverValueData(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex) /*= 0*/;
+	[[nodiscard]] UE_API virtual bool TryRecoverValueData(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex, FCacheStoreRequestStats&& Stats) /*= 0*/;
 
 	/**
 	 * Completes processing of a request by a store.
@@ -350,8 +352,9 @@ public:
 	 * @param StoreIndex   Index of the store that is releasing ownership.
 	 * @param RequestIndex   Index of the request that is being released.
 	 * @param Status   Status of the operation as processed by the store.
+	 * @param Stats   Stats for the visit, which are moved from.
 	 */
-	UE_API virtual void Complete(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex, EStatus Status) /*= 0*/;
+	UE_API virtual void Complete(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex, EStatus Status, FCacheStoreRequestStats&& Stats) /*= 0*/;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -612,6 +615,7 @@ protected:
 	TArray<FCacheChunk> Chunks;
 	ECacheStoreOp Op = ECacheStoreOp::Construct;
 	ECacheStoreRequestType Type = ECacheStoreRequestType::None;
+	uint8 ValuesVersion = 0;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -621,28 +625,6 @@ enum class ECacheStoreStatusCode : uint8
 	None = 0,
 	Warning,
 	Error,
-};
-
-/** Sizes of reads from and writes to a cache store. */
-struct FCacheStatsSizes
-{
-	/** Size of the raw data and metadata that was read from the cache store. */
-	uint64 LogicalRead = 0;
-	/** Size of the raw data and metadata that was written to the cache store. */
-	uint64 LogicalWrite = 0;
-	/** Size of the compressed data and anything else that was read from the cache store. */
-	uint64 PhysicalRead = 0;
-	/** Size of the compressed data and anything else that was written to the cache store. */
-	uint64 PhysicalWrite = 0;
-
-	inline FCacheStatsSizes& operator+=(const FCacheStatsSizes& Other)
-	{
-		LogicalRead += Other.LogicalRead;
-		LogicalWrite += Other.LogicalWrite;
-		PhysicalRead += Other.PhysicalRead;
-		PhysicalWrite += Other.PhysicalWrite;
-		return *this;
-	}
 };
 
 /** Stats reported by a cache store for one visit of one request. */

@@ -4,46 +4,10 @@
 
 #include "Algo/BinarySearch.h"
 #include "DerivedDataPrivate.h"
+#include "Logging/StructuredLog.h"
 
 namespace UE::DerivedData
 {
-
-void FRequestCounter::AddRequest(const ERequestType Type, const ERequestOp Op, const EStatus Status)
-{
-	switch (Type)
-	{
-	case ERequestType::Record:
-		switch (Op)
-		{
-		case ERequestOp::Put:
-			++(Status == EStatus::Ok ? PutRecord.Hits : PutRecord.Misses);
-			break;
-		case ERequestOp::Get:
-			++(Status == EStatus::Ok ? GetRecord.Hits : GetRecord.Misses);
-			break;
-		case ERequestOp::GetChunk:
-			++(Status == EStatus::Ok ? GetRecordChunk.Hits : GetRecordChunk.Misses);
-			break;
-		}
-		break;
-	case ERequestType::Value:
-		switch (Op)
-		{
-		case ERequestOp::Put:
-			++(Status == EStatus::Ok ? PutValue.Hits : PutValue.Misses);
-			break;
-		case ERequestOp::Get:
-			++(Status == EStatus::Ok ? GetValue.Hits : GetValue.Misses);
-			break;
-		case ERequestOp::GetChunk:
-			++(Status == EStatus::Ok ? GetValueChunk.Hits : GetValueChunk.Misses);
-			break;
-		}
-		break;
-	}
-}
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FTimeAveragedStat::Add(FMonotonicTimePoint StartTime, FMonotonicTimePoint EndTime, double Value)
 {
@@ -215,6 +179,7 @@ FCacheStoreStats::FCacheStoreStats(FCacheStats& InCacheStats, ECacheStoreFlags I
 	AverageLatency.SetPeriod(Period);
 	AveragePhysicalReadSize.SetPeriod(Period);
 	AveragePhysicalWriteSize.SetPeriod(Period);
+	AverageQueueTime.SetPeriod(Period);
 }
 
 void FCacheStoreStats::SetFlags(ECacheStoreFlags InFlags)
@@ -248,96 +213,11 @@ void FCacheStoreStats::SetAttribute(FStringView Key, FStringView Value)
 	Attributes.Emplace(Key, Value);
 }
 
-void FCacheStoreStats::AddRequest(const FCacheStoreFullRequestStats& Stats)
-{
-	checkf(Stats.Bucket.IsValid(), TEXT("Stats for request '%s' did not set a bucket."), *Stats.Name);
-
-#if ENABLE_COOK_STATS
-	using FCallStats = FCookStats::CallStats;
-	using EHitOrMiss = FCallStats::EHitOrMiss;
-	using EStatType = FCallStats::EStatType;
-
-	const EHitOrMiss HitOrMiss = Stats.Status == EStatus::Ok ? EHitOrMiss::Hit : EHitOrMiss::Miss;
-	const bool bIsCanceled = Stats.Status == EStatus::Canceled;
-	const bool bIsGet = Stats.Op != ECacheStoreRequestOp::Put;
-	const bool bIsInGameThread = IsInGameThread();
-#endif
-
-	{
-		// Accumulate only physical size and time from each cache store.
-		// Request count and logical size are tracked by the cache hierarchy.
-
-		FCacheBucketStats& BucketStats = CacheStats.GetBucket(Stats.Bucket);
-		TUniqueLock Lock(BucketStats.Mutex);
-
-		BucketStats.PhysicalReadSize += Stats.Sizes.PhysicalRead;
-		BucketStats.PhysicalWriteSize += Stats.Sizes.PhysicalWrite;
-		BucketStats.MainThreadTime += Stats.MainThreadTime;
-		BucketStats.OtherThreadTime += Stats.OtherThreadTime;
-
-	#if ENABLE_COOK_STATS
-		// FCallStats is a legacy stat codepath that isn't aware of cancellations. In order to avoid skewing miss% rates
-		// by accumulating cancellation requests as misses, we simply ignore cancellation requests for stat tracking
-		if (!bIsCanceled)
-		{
-			FCallStats& CallStats = bIsGet ? BucketStats.GetStats : BucketStats.PutStats;
-			CallStats.Accumulate(HitOrMiss, EStatType::Cycles, int64(Stats.MainThreadTime.ToSeconds() / FPlatformTime::GetSecondsPerCycle64()), /*bIsInGameThread*/ true);
-			CallStats.Accumulate(HitOrMiss, EStatType::Cycles, int64(Stats.OtherThreadTime.ToSeconds() / FPlatformTime::GetSecondsPerCycle64()), /*bIsInGameThread*/ false);
-			CallStats.Accumulate(HitOrMiss, EStatType::Bytes, bIsGet ? Stats.Sizes.PhysicalRead : Stats.Sizes.PhysicalWrite, bIsInGameThread);
-		}
-	#endif
-	}
-
-	TUniqueLock Lock(Mutex);
-
-	LogicalReadSize += Stats.Sizes.LogicalRead;
-	LogicalWriteSize += Stats.Sizes.LogicalWrite;
-	PhysicalReadSize += Stats.Sizes.PhysicalRead;
-	PhysicalWriteSize += Stats.Sizes.PhysicalWrite;
-
-	MainThreadTime += Stats.MainThreadTime;
-	OtherThreadTime += Stats.OtherThreadTime;
-
-	RequestCount.AddRequest(Stats.Type, Stats.Op, Stats.Status);
-
-	if (!Stats.Latency.IsInfinity())
-	{
-		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Adding request latency of %.2fms from %ls on %ls with status %ls",
-			*Name, Stats.Latency.ToMilliseconds(), LexToString(Stats.Op), LexToString(Stats.Type), *WriteToString<32>(Stats.Status));
-		AverageLatency.Add(Stats.StartTime, Stats.EndTime, Stats.Latency.ToSeconds());
-	}
-
-	if (Stats.Sizes.PhysicalRead && !Stats.Sizes.LogicalWrite)
-	{
-		// Skip physical reads for put operations because they pull down the read rate in time periods with few gets.
-		AveragePhysicalReadSize.Add(Stats.StartTime, Stats.EndTime, double(Stats.Sizes.PhysicalRead));
-	}
-
-	if (Stats.Sizes.PhysicalWrite && !Stats.Sizes.LogicalRead)
-	{
-		// Skip physical writes for get operations because they pull down the write rate in time periods with few puts.
-		AveragePhysicalWriteSize.Add(Stats.StartTime, Stats.EndTime, double(Stats.Sizes.PhysicalWrite));
-	}
-
-#if ENABLE_COOK_STATS
-	// FCallStats is a legacy stat codepath that isn't aware of cancellations. In order to avoid skewing miss% rates
-	// by accumulating cancellation requests as misses, we simply ignore cancellation requests for stat tracking
-	if (!bIsCanceled)
-	{
-		FCookStats::CallStats& CallStats = bIsGet ? GetStats : PutStats;
-		CallStats.Accumulate(HitOrMiss, EStatType::Counter, 1, bIsInGameThread);
-		CallStats.Accumulate(HitOrMiss, EStatType::Cycles, int64(Stats.MainThreadTime.ToSeconds() / FPlatformTime::GetSecondsPerCycle64()), /*bIsInGameThread*/ true);
-		CallStats.Accumulate(HitOrMiss, EStatType::Cycles, int64(Stats.OtherThreadTime.ToSeconds() / FPlatformTime::GetSecondsPerCycle64()), /*bIsInGameThread*/ false);
-		CallStats.Accumulate(HitOrMiss, EStatType::Bytes, bIsGet ? Stats.Sizes.PhysicalRead : Stats.Sizes.PhysicalWrite, bIsInGameThread);
-	}
-#endif
-}
-
 void FCacheStoreStats::AddLatency(FMonotonicTimePoint StartTime, FMonotonicTimePoint EndTime, FMonotonicTimeSpan Latency)
 {
 	if (!Latency.IsInfinity())
 	{
-		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Adding non-request latency of %.2fms",
+		UE_LOGFMT(LogDerivedDataCache, VeryVerbose, "{Name}: Adding non-request latency of {Latency:.2}ms",
 			*Name, Latency.ToMilliseconds());
 		AverageLatency.Add(StartTime, EndTime, Latency.ToSeconds());
 	}

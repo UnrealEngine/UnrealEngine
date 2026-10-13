@@ -90,14 +90,14 @@ public:
 		return OuterOwner.TryStart(StoreIndex, RequestIndex);
 	}
 
-	bool TryRecoverValueData(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex) override
+	bool TryRecoverValueData(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex, FCacheStoreRequestStats&& Stats) override
 	{
-		return OuterOwner.TryRecoverValueData(StoreIndex, RequestIndex);
+		return OuterOwner.TryRecoverValueData(StoreIndex, RequestIndex, MoveTemp(Stats));
 	}
 
-	void Complete(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex, EStatus Status) override
+	void Complete(FCacheStoreIndex StoreIndex, FCacheRequestIndex RequestIndex, EStatus Status, FCacheStoreRequestStats&& Stats) override
 	{
-		OuterOwner.Complete(StoreIndex, RequestIndex, Status);
+		OuterOwner.Complete(StoreIndex, RequestIndex, Status, MoveTemp(Stats));
 	}
 
 	void PostOwnerWaitForIdle() override

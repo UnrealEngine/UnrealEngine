@@ -25,6 +25,7 @@
 #include "DerivedDataCachePolicy.h"
 #include "DerivedDataCacheRecord.h"
 #include "DerivedDataCacheReplay.h"
+#include "DerivedDataCacheRequestStats.h"
 #include "DerivedDataCacheStats.h"
 #include "DerivedDataCacheStore.h"
 #include "DerivedDataCacheUsageStats.h"
@@ -162,14 +163,13 @@ public:
 
 private:
 	using ERequestOp = ECacheStoreRequestOp;
-	using ERequestType = ECacheStoreRequestType;
 
 	struct FCacheStoreNode;
 
 	// Caller must hold a write lock on CacheStoresLock.
 	void UpdateNodeFlags();
 
-	void RecordStats(FCacheBucket Bucket, ERequestType Type, ERequestOp Op, EStatus Status, uint64 LogicalReadSize, uint64 LogicalWriteSize);
+	void RecordStats(FCacheBucket Bucket, ERequestOp Op, EStatus Status, uint64 LogicalReadSize, uint64 LogicalWriteSize);
 
 	template <typename RequestType>
 	void SendToStore(
@@ -358,7 +358,6 @@ struct FCacheStoreHierarchy::TBatchParams
 	static FGetRequest MakeGetRequest(const FPutRequest& Request, int32 RequestIndex);
 	static uint64 MeasureLogicalSize(const FGetResponse& Response);
 	static uint64 MeasureLogicalSize(const FPutRequest& Request);
-	static ERequestType GetBatchType();
 
 	static void VerifyUpdateTestsStats(FDerivedDataCacheVerificationStat& Stat, const FPutRequest& Request);
 	static void VerifyUpdateMatchedStats(FDerivedDataCacheVerificationStat& Stat, const FPutRequest& Request);
@@ -736,23 +735,11 @@ void FCacheStoreHierarchy::RecordStoreStats(
 	FCacheStoreRequestStats&& Stats)
 {
 	constexpr ECacheMethod Method = CacheMethodFor<ResponseType>;
-	FCacheStoreFullRequestStats FullStats{MoveTemp(Stats)};
-	FullStats.Name = Response.Name;
-	FullStats.Bucket = GetCacheKey(Response).Bucket;
-	FullStats.StartTime = StartTime;
-	FullStats.EndTime = FMonotonicTimePoint::Now();
-	if constexpr (Method == ECacheMethod::GetChunks)
-	{
-		FullStats.Type = Response.Id.IsNull() ? ERequestType::Value : ERequestType::Record;
-		FullStats.Op = ERequestOp::GetChunk;
-	}
-	else
-	{
-		FullStats.Type = Method == ECacheMethod::Put || Method == ECacheMethod::Get ? ERequestType::Record : ERequestType::Value;
-		FullStats.Op = Method == ECacheMethod::Put || Method == ECacheMethod::PutValue ? ERequestOp::Put : ERequestOp::Get;
-	}
-	FullStats.Status = Response.Status;
-	StoreStats.AddRequest(FullStats);
+	constexpr ECacheStoreOp Op = Method == ECacheMethod::Put || Method == ECacheMethod::PutValue ? ECacheStoreOp::Store : ECacheStoreOp::Query;
+	constexpr ECacheStatsRequestKind Kind = IsStoreOp(Op) ? ECacheStatsRequestKind::Put : ECacheStatsRequestKind::Get;
+	const FCacheStatsVisit Visit{Stats, StartTime, FMonotonicTimePoint::Now(), FMonotonicTimeSpan::Zero(), {}, Op, Kind, Response.Status};
+	PublishVisitStats(StoreStats, Visit);
+	PublishBucketVisitStats(StoreStats.CacheStats, GetCacheKey(Response).Bucket, Visit);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -782,7 +769,6 @@ class FCacheStoreHierarchy::TPutBatch final : public FBatchBase, public Params
 	using Params::Get;
 	using Params::MakeGetRequest;
 	using Params::MeasureLogicalSize;
-	using Params::GetBatchType;
 
 public:
 	static void Begin(
@@ -1113,7 +1099,7 @@ void FCacheStoreHierarchy::TPutBatch<Params>::CompletePutRequest(FPutResponse&& 
 template <typename Params>
 void FCacheStoreHierarchy::TPutBatch<Params>::FinishRequest(const FState& State)
 {
-	Hierarchy.RecordStats(GetCacheKey(State.Response).Bucket, GetBatchType(), ERequestOp::Put, State.Response.Status, 0, MeasureLogicalSize(State.Request));
+	Hierarchy.RecordStats(GetCacheKey(State.Response).Bucket, ERequestOp::Put, State.Response.Status, 0, MeasureLogicalSize(State.Request));
 	if ((ReplayEpoch & 1) && ReplayRemaining.fetch_sub(1, std::memory_order_acq_rel) == 1)
 	{
 		Hierarchy.WriteReplayBatch<FState>(ReplayEpoch, States, BatchOwner.GetPriority());
@@ -1356,7 +1342,6 @@ class FCacheStoreHierarchy::TGetBatch final : public FBatchBase, public Params
 	using Params::FilterResponseByRequest;
 	using Params::MakePutRequest;
 	using Params::MeasureLogicalSize;
-	using Params::GetBatchType;
 
 public:
 	static void Begin(
@@ -1679,7 +1664,7 @@ void FCacheStoreHierarchy::TGetBatch<Params>::CompleteRequest(FGetResponse&& Res
 template <typename Params>
 void FCacheStoreHierarchy::TGetBatch<Params>::FinishRequest(const FState& State)
 {
-	Hierarchy.RecordStats(State.Request.Key.Bucket, GetBatchType(), ERequestOp::Get, State.Response.Status, MeasureLogicalSize(State.Response), 0);
+	Hierarchy.RecordStats(State.Request.Key.Bucket, ERequestOp::Get, State.Response.Status, MeasureLogicalSize(State.Response), 0);
 	if ((ReplayEpoch & 1) && ReplayRemaining.fetch_sub(1, std::memory_order_acq_rel) == 1)
 	{
 		Hierarchy.WriteReplayBatch<FState>(ReplayEpoch, States, Owner.GetPriority());
@@ -1849,12 +1834,6 @@ template <>
 uint64 FCacheStoreHierarchy::FCacheRecordBatchParams::MeasureLogicalSize(const FPutRequest& Request)
 {
 	return MeasureLogicalRecordSize(Request.Record);
-}
-
-template <>
-ECacheStoreRequestType FCacheStoreHierarchy::FCacheRecordBatchParams::GetBatchType()
-{
-	return ERequestType::Record;
 }
 
 template <>
@@ -2124,12 +2103,6 @@ template <>
 uint64 FCacheStoreHierarchy::FCacheValueBatchParams::MeasureLogicalSize(const FPutRequest& Request)
 {
 	return MeasureLogicalValueSize(Request.Value);
-}
-
-template <>
-ECacheStoreRequestType FCacheStoreHierarchy::FCacheValueBatchParams::GetBatchType()
-{
-	return ERequestType::Value;
 }
 
 template <>
@@ -2431,8 +2404,7 @@ void FCacheStoreHierarchy::FGetChunksBatch::CompleteRequest(FCacheGetChunkRespon
 
 void FCacheStoreHierarchy::FGetChunksBatch::FinishRequest(const FState& State)
 {
-	const ERequestType RequestType = State.Response.Id.IsNull() ? ERequestType::Value : ERequestType::Record;
-	Hierarchy.RecordStats(State.Response.Key.Bucket, RequestType, ERequestOp::GetChunk, State.Response.Status, State.Response.RawData.GetSize(), 0);
+	Hierarchy.RecordStats(State.Response.Key.Bucket, ERequestOp::GetChunk, State.Response.Status, State.Response.RawData.GetSize(), 0);
 	if ((ReplayEpoch & 1) && ReplayRemaining.fetch_sub(1, std::memory_order_acq_rel) == 1)
 	{
 		Hierarchy.WriteReplayBatch<FState>(ReplayEpoch, States, Owner.GetPriority());
@@ -2597,16 +2569,17 @@ void FCacheStoreHierarchy::GatherVerifyStats(FDerivedDataCacheVerificationStats&
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FCacheStoreHierarchy::RecordStats(FCacheBucket Bucket, ERequestType Type, ERequestOp Op, EStatus Status, uint64 LogicalReadSize, uint64 LogicalWriteSize)
+void FCacheStoreHierarchy::RecordStats(FCacheBucket Bucket, ERequestOp Op, EStatus Status, uint64 LogicalReadSize, uint64 LogicalWriteSize)
 {
 	// Accumulate only request count and logical size from the hierarchy.
 	// Physical size and time are tracked by the individual cache stores.
 
 	FCacheBucketStats& BucketStats = CacheStats.GetBucket(Bucket);
 	TUniqueLock Lock(BucketStats.Mutex);
-	BucketStats.LogicalReadSize += LogicalReadSize;
-	BucketStats.LogicalWriteSize += LogicalWriteSize;
-	BucketStats.RequestCount.AddRequest(Type, Op, Status);
+	FCacheStatsCounters& Counters = Op == ERequestOp::Put ? BucketStats.Puts : BucketStats.Gets;
+	++Counters.CountByStatus[Status];
+	Counters.Sizes.LogicalRead += LogicalReadSize;
+	Counters.Sizes.LogicalWrite += LogicalWriteSize;
 
 #if ENABLE_COOK_STATS
 	using FCallStats = FCookStats::CallStats;

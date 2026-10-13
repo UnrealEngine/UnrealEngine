@@ -97,12 +97,12 @@ private:
 	void ExecuteQueuedRequest(FCacheRequestIndex Index);
 	void ExecuteRequest(FCacheRequestIndex Index);
 
-	bool ExecuteQuery(FCacheRequest& Request, EStatus& OutStatus) const;
-	bool ExecuteRecover(FCacheRequest& Request, EStatus& OutStatus) const;
-	bool ExecuteStore(FCacheRequest& Request, EStatus& OutStatus);
+	bool ExecuteQuery(FCacheRequest& Request, FCacheStoreRequestStats& Stats, EStatus& OutStatus) const;
+	bool ExecuteRecover(FCacheRequest& Request, FCacheStoreRequestStats& Stats, EStatus& OutStatus) const;
+	bool ExecuteStore(FCacheRequest& Request, FCacheStoreRequestStats& Stats, EStatus& OutStatus);
 	bool HoldsPopulatedValues(const FCacheRequest& Request) const;
 
-	bool LoadChunks(FCacheRequest& Request, TConstArrayView<FValueWithId> SourceValues) const;
+	bool LoadChunks(FCacheRequest& Request, TConstArrayView<FValueWithId> SourceValues, FCacheStoreRequestStats& Stats) const;
 
 	bool FindEntry(ECacheStoreRequestType Type, const FCacheKey& Key, FCbObject& OutMeta, TArray<FValueWithId>& OutValues) const;
 	void StoreEntry(ECacheStoreRequestType Type, const FCacheKey& Key, const FCbObject& Meta, TConstArrayView<FValueWithId> Values);
@@ -186,6 +186,7 @@ FTestCacheStore::FTestCacheStore(const TCHAR* Name, ICacheStoreOwner& Owner, con
 	CacheStorePolicy |= EnumHasAllFlags(Flags, ECacheStoreFlags::Store | ECacheStoreFlags::Remote) ? ECachePolicy::StoreRemote : ECachePolicy::None;
 
 	StoreIndex = Owner.Add({Name}, this, CacheStoreFlags);
+	Owner.GetStoreStats(StoreIndex).SetType(TEXTVIEW("Test"));
 }
 
 FTestCacheStore::~FTestCacheStore()
@@ -193,6 +194,24 @@ FTestCacheStore::~FTestCacheStore()
 	while (!Queue.IsEmpty() || !RequestQueue.IsEmpty())
 	{
 		ExecuteAsync();
+	}
+}
+
+static void AddValueSizes(FCacheStatsSizes& Sizes, const FValue& Value, const bool bWrite)
+{
+	if (Value.HasData())
+	{
+		(bWrite ? Sizes.LogicalWrite : Sizes.LogicalRead) += Value.GetRawSize();
+		(bWrite ? Sizes.PhysicalWrite : Sizes.PhysicalRead) += Value.GetData().GetCompressedSize();
+	}
+}
+
+static void AddMetaSizes(FCacheStatsSizes& Sizes, const FCbObject& Meta, const bool bWrite)
+{
+	if (Meta)
+	{
+		(bWrite ? Sizes.LogicalWrite : Sizes.LogicalRead) += Meta.GetSize();
+		(bWrite ? Sizes.PhysicalWrite : Sizes.PhysicalRead) += Meta.GetSize();
 	}
 }
 
@@ -707,7 +726,7 @@ void FTestCacheStore::Cancel(const FCacheRequestIndex Index)
 	RequestQueue.RemoveAt(QueueIndex);
 	++CanceledRequestCount;
 
-	StoreOwner.Complete(StoreIndex, Index, EStatus::Canceled);
+	StoreOwner.Complete(StoreIndex, Index, EStatus::Canceled, {});
 }
 
 void FTestCacheStore::Wait(const FCacheRequestIndex Index)
@@ -760,42 +779,47 @@ void FTestCacheStore::ExecuteRequest(const FCacheRequestIndex Index)
 {
 	FCacheRequest& Request = StoreOwner.GetRequest(Index);
 
+	FCacheStoreRequestStats Stats;
 	EStatus Status = EStatus::Error;
 	bool bMissingData = false;
-	switch (Request.GetOp())
 	{
-	case ECacheStoreOp::Query:
-		bMissingData = ExecuteQuery(Request, Status);
-		break;
-	case ECacheStoreOp::Recover:
-		ExecuteRecover(Request, Status);
-		break;
-	case ECacheStoreOp::RecoverOrQuery:
-		if (!ExecuteRecover(Request, Status))
+		FCacheStoreRequestTimer Timer(Stats);
+		switch (Request.GetOp())
 		{
-			bMissingData = ExecuteQuery(Request, Status);
+		case ECacheStoreOp::Query:
+			bMissingData = ExecuteQuery(Request, Stats, Status);
+			break;
+		case ECacheStoreOp::Recover:
+			ExecuteRecover(Request, Stats, Status);
+			break;
+		case ECacheStoreOp::RecoverOrQuery:
+			if (!ExecuteRecover(Request, Stats, Status))
+			{
+				Stats.Sizes = FCacheStatsSizes();
+				bMissingData = ExecuteQuery(Request, Stats, Status);
+			}
+			break;
+		case ECacheStoreOp::Store:
+		case ECacheStoreOp::Replicate:
+			bMissingData = ExecuteStore(Request, Stats, Status);
+			break;
+		case ECacheStoreOp::Touch:
+			Status = EStatus::Ok;
+			break;
+		default:
+			checkNoEntry();
+			break;
 		}
-		break;
-	case ECacheStoreOp::Store:
-	case ECacheStoreOp::Replicate:
-		bMissingData = ExecuteStore(Request, Status);
-		break;
-	case ECacheStoreOp::Touch:
-		Status = EStatus::Ok;
-		break;
-	default:
-		checkNoEntry();
-		break;
 	}
 
-	if (bMissingData && StoreOwner.TryRecoverValueData(StoreIndex, Index))
+	if (bMissingData && StoreOwner.TryRecoverValueData(StoreIndex, Index, MoveTemp(Stats)))
 	{
 		return;
 	}
-	StoreOwner.Complete(StoreIndex, Index, Status);
+	StoreOwner.Complete(StoreIndex, Index, Status, MoveTemp(Stats));
 }
 
-bool FTestCacheStore::ExecuteQuery(FCacheRequest& Request, EStatus& OutStatus) const
+bool FTestCacheStore::ExecuteQuery(FCacheRequest& Request, FCacheStoreRequestStats& Stats, EStatus& OutStatus) const
 {
 	const FCacheRecordPolicy& Policy = Request.GetPolicy();
 	const ECachePolicy RecordPolicy = Policy.GetRecordPolicy();
@@ -824,14 +848,24 @@ bool FTestCacheStore::ExecuteQuery(FCacheRequest& Request, EStatus& OutStatus) c
 		ResponseValues.Add(EnumHasAnyFlags(ValuePolicy, ECachePolicy::SkipData) ? Value.RemoveData() : Value);
 	}
 
-	Request.SetMeta(EnumHasAnyFlags(RecordPolicy, ECachePolicy::SkipMeta) ? FCbObject() : Meta);
+	if (EnumHasAnyFlags(RecordPolicy, ECachePolicy::SkipMeta))
+	{
+		Meta = FCbObject();
+	}
+	AddMetaSizes(Stats.Sizes, Meta, /*bWrite*/ false);
+	for (const FValueWithId& Value : ResponseValues)
+	{
+		AddValueSizes(Stats.Sizes, Value, /*bWrite*/ false);
+	}
+
+	Request.SetMeta(Meta);
 	Request.SetValues(ResponseValues);
-	const bool bHasChunkData = LoadChunks(Request, Values);
+	const bool bHasChunkData = LoadChunks(Request, Values, Stats);
 	OutStatus = !bMissingData && bHasChunkData ? EStatus::Ok : EStatus::Error;
 	return bMissingData;
 }
 
-bool FTestCacheStore::ExecuteRecover(FCacheRequest& Request, EStatus& OutStatus) const
+bool FTestCacheStore::ExecuteRecover(FCacheRequest& Request, FCacheStoreRequestStats& Stats, EStatus& OutStatus) const
 {
 	const FCacheRecordPolicy& Policy = Request.GetPolicy();
 	if (!EnumHasAnyFlags(CacheStorePolicy, Policy.GetRecordPolicy() & ECachePolicy::Query))
@@ -855,6 +889,7 @@ bool FTestCacheStore::ExecuteRecover(FCacheRequest& Request, EStatus& OutStatus)
 		}
 		if (Content)
 		{
+			AddValueSizes(Stats.Sizes, FValue(Content), /*bWrite*/ false);
 			Request.SetValueData(Value.GetId(), Content);
 		}
 		else
@@ -863,12 +898,12 @@ bool FTestCacheStore::ExecuteRecover(FCacheRequest& Request, EStatus& OutStatus)
 		}
 	}
 
-	const bool bOk = LoadChunks(Request, Request.GetValues()) && bHasValueData;
+	const bool bOk = LoadChunks(Request, Request.GetValues(), Stats) && bHasValueData;
 	OutStatus = bOk ? EStatus::Ok : EStatus::Error;
 	return bOk;
 }
 
-bool FTestCacheStore::ExecuteStore(FCacheRequest& Request, EStatus& OutStatus)
+bool FTestCacheStore::ExecuteStore(FCacheRequest& Request, FCacheStoreRequestStats& Stats, EStatus& OutStatus)
 {
 	const ECacheStoreRequestType Type = Request.GetType();
 	const FCacheKey& Key = Request.GetKey();
@@ -886,16 +921,23 @@ bool FTestCacheStore::ExecuteStore(FCacheRequest& Request, EStatus& OutStatus)
 	const bool bReplaceExisting = !EnumHasAnyFlags(CacheStorePolicy, RecordPolicy & ECachePolicy::Query);
 
 	const TConstArrayView<FValueWithId> RequestValues = Request.GetValues();
+	FCacheStatsSizes WriteSizes;
 	FCbObject Meta;
 	TArray<FValueWithId> Values;
 	if (bReplaceExisting || !FindEntry(Type, Key, Meta, Values))
 	{
 		Meta = Request.GetMeta();
 		Values = RequestValues;
+		AddMetaSizes(WriteSizes, Meta, /*bWrite*/ true);
+		for (const FValueWithId& Value : Values)
+		{
+			AddValueSizes(WriteSizes, Value, /*bWrite*/ true);
+		}
 	}
 	else if (!Meta)
 	{
 		Meta = Request.GetMeta();
+		AddMetaSizes(WriteSizes, Meta, /*bWrite*/ true);
 	}
 
 	bool bMissingData = false;
@@ -911,6 +953,7 @@ bool FTestCacheStore::ExecuteStore(FCacheRequest& Request, EStatus& OutStatus)
 			RequestValues[RequestValueIndex].GetRawHash() == Value.GetRawHash())
 		{
 			Value = RequestValues[RequestValueIndex];
+			AddValueSizes(WriteSizes, Value, /*bWrite*/ true);
 		}
 		else if (FCompressedBuffer Content = FindContent(Value.GetRawHash(), Value.GetRawSize()))
 		{
@@ -925,6 +968,7 @@ bool FTestCacheStore::ExecuteStore(FCacheRequest& Request, EStatus& OutStatus)
 	const bool bOk = !bMissingData || bPartial;
 	if (bOk)
 	{
+		Stats.Sizes += WriteSizes;
 		StoreEntry(Type, Key, Meta, Values);
 	}
 	if (bCanWriteRequest)
@@ -953,7 +997,7 @@ bool FTestCacheStore::HoldsPopulatedValues(const FCacheRequest& Request) const
 	});
 }
 
-bool FTestCacheStore::LoadChunks(FCacheRequest& Request, const TConstArrayView<FValueWithId> SourceValues) const
+bool FTestCacheStore::LoadChunks(FCacheRequest& Request, const TConstArrayView<FValueWithId> SourceValues, FCacheStoreRequestStats& Stats) const
 {
 	const FCacheRecordPolicy& Policy = Request.GetPolicy();
 	const TConstArrayView<FCacheChunk> Chunks = Request.GetChunks();
@@ -991,6 +1035,8 @@ bool FTestCacheStore::LoadChunks(FCacheRequest& Request, const TConstArrayView<F
 			bHasChunkData = false;
 			continue;
 		}
+		Stats.Sizes.LogicalRead += RawSize;
+		Stats.Sizes.PhysicalRead += RawSize;
 		Request.SetChunkData(ChunkIndex, MoveTemp(RawData));
 	}
 	return bHasChunkData;
