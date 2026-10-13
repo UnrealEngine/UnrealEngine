@@ -312,6 +312,11 @@ namespace uba
 			return true;
 		}
 
+		bool IsFullyStopped()
+		{
+			return m_refCount == 0 && m_disconnectCallbackCalled.IsSet(0);
+		}
+
 		bool SendInitialResponse(u8 value, const Guid& cryptoIV = {})
 		{
 			u8 data[33];
@@ -538,8 +543,8 @@ namespace uba
 				if (server.m_onConnectionFunction)
 					if (!server.m_onConnectionFunction(clientUid, clientId))
 					{
-						--client.refCount;
 						client.connectionCount.fetch_sub(1);
+						--client.refCount;
 						conn.m_client = nullptr;
 						return false;
 					}
@@ -1943,27 +1948,47 @@ namespace uba
 
 	void NetworkServer::RemoveDisconnectedConnections()
 	{
-		bool updateClients = false;
+		List<Connection> removed;
+		{
+			SCOPED_WRITE_LOCK(m_connectionsLock, lock);
+			RemoveDisconnectedConnectionsNoLock(removed);
+		}
+		DestroyRemovedConnections(removed);
+	}
 
+	void NetworkServer::RemoveDisconnectedConnectionsNoLock(List<Connection>& outRemoved)
+	{
 		for (auto it=m_connections.begin(); it!=m_connections.end();)
 		{
 			Connection& con = *it;
-			if (!con.m_disconnected)
+			if (!con.IsFullyStopped())
 			{
 				++it;
 				continue;
 			}
 			m_sendTimer += con.m_sendTimer;
+			m_encryptTimer += con.m_encryptTimer;
+			m_decryptTimer += con.m_decryptTimer;
+			it = outRemoved.splice_back(m_connections, it);
+		}
+	}
+
+	void NetworkServer::DestroyRemovedConnections(List<Connection>& removed)
+	{
+		bool sweepClients = false;
+		while (!removed.empty())
+		{
+			Connection& con = removed.front();
 			auto& backend = con.m_backend;
 			void* backendConnection = con.m_backendConnection;
-			if (auto client = con.m_client)
-				--client->refCount;
-			it = m_connections.erase(it);
+			Client* client = con.m_client;
+			removed.pop_front();
 			backend.DeleteConnection(backendConnection);
-			updateClients = true;
+			if (client && --client->refCount == 0)
+				sweepClients = true;
 		}
 
-		if (!updateClients)
+		if (!sweepClients)
 			return;
 
 		SCOPED_WRITE_LOCK(m_clientsLock, lock);
@@ -2075,9 +2100,11 @@ namespace uba
 	bool NetworkServer::AddConnection(NetworkBackend& backend, void* backendConnection, const sockaddr& remoteSocketAddr, bool requiresCrypto, CryptoKey cryptoKey)
 	{
 		LOG_STALL_SCOPE(m_logger, 5, TC("NetworkServer::AddConnection took more than %s"));
+		List<Connection> removed;
+		auto removedGuard = MakeGuard([&]() { DestroyRemovedConnections(removed); });
 		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
 
-		RemoveDisconnectedConnections();
+		RemoveDisconnectedConnectionsNoLock(removed);
 
 		if (!m_workersEnabled || m_allClientsDisconnected)
 		{

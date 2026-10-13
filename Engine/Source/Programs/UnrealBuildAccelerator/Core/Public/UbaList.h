@@ -223,6 +223,18 @@ namespace uba
 			return iterator(nx);
 		}
 
+		iterator splice_back(List& o, const_iterator it)
+		{
+			UBA_ASSERT(it != o.end());
+			NodeBase* target = const_cast<NodeBase*>(it.m_node);
+			NodeBase* nx = target->next;
+			o.unlink(target);
+			--o.m_size;
+			link_before(&m_sentinel, target);
+			++m_size;
+			return iterator(nx);
+		}
+
 		void swap(List& o) noexcept
 		{
 			// Sentinels are embedded, so nodes' prev/next point AT the sentinel

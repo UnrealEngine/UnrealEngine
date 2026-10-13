@@ -181,6 +181,9 @@ namespace uba
 		class Connection;
 		friend ConnectionInfo;
 
+		void RemoveDisconnectedConnectionsNoLock(List<Connection>& outRemoved);
+		void DestroyRemovedConnections(List<Connection>& removed);
+
 		bool SendResponse(Connection& connection, u16 messageId, const u8* body, u32 bodySize);
 		Worker* PopWorker();
 		Worker* PopWorkerNoLock();
