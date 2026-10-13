@@ -52,7 +52,8 @@ void FD3D12DescriptorCache::Init(uint32 InNumLocalViewDescriptors, uint32 InNumS
 	bCouldUseBindless = IsBindlessEnabledForAnyGraphics(BindlessConfiguration);
 	bFullyBindless = IsBindlessFullyEnabled(BindlessConfiguration);
 
-	bUsingViewHeap = !IsFullyBindless();
+	// Static root signatures bind constant buffers through descriptor tables, which need a view heap even when fully bindless.
+	bUsingViewHeap = !IsFullyBindless() || GetParentDevice()->GetParentAdapter()->UsesCBVDescriptorTables();
 #endif
 
 	// Always Init a local sampler heap as the high level cache will always miss initialy
@@ -1178,6 +1179,12 @@ bool FD3D12SubAllocatedOnlineHeap::AllocateBlock()
 	}
 	else
 	{
+		// When fully bindless, the bindless heap is the only bindable view heap, so there is no local heap to fall back to.
+		if (DescriptorCache.IsFullyBindless())
+		{
+			UE_LOGF(LogD3D12RHI, Fatal, "Descriptor cache ran out of sub allocated descriptor blocks in the bindless heap! Increase D3D12.BindlessOnlineDescriptorHeapSize.");
+		}
+
 		// Notify parent that we have run out of sub allocations
 		// This should *never* happen but we will handle it and revert to local heaps to be safe
 		UE_LOGF(LogD3D12RHI, Warning, "Descriptor cache ran out of sub allocated descriptor blocks! Moving to Context local View heap strategy");

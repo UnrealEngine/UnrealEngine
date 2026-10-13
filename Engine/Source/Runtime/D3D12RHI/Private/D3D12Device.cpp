@@ -389,6 +389,12 @@ PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 		OnlineDescriptorManager.Init(HeapSize, BlockSize, bFullyBindless);
 	}
 
+	// Only a custom bindless resource manager hosts the online view heap that these descriptor tables need inside the bindless heap.
+	if (bFullyBindless && GetParentAdapter()->UsesCBVDescriptorTables() && OnlineDescriptorManager.GetDescriptorHeap(ERHIPipeline::Graphics) == nullptr)
+	{
+		UE_LOGF(LogD3D12RHI, Fatal, "Fully bindless rendering is not supported with static root signatures on this platform: constant buffer descriptor tables have no view heap inside the bindless heap.");
+	}
+
 	// Make sure we create the default views before the first command context
 	CreateDefaultViews();
 
