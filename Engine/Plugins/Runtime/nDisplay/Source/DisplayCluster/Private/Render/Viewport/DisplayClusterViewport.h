@@ -473,6 +473,12 @@ public:
 	/** Cleanup view states. */
 	void CleanupViewState();
 
+	/** Destroy all view states. Must be called on the game thread. */
+	void ReleaseViewStates();
+
+	/** Called before garbage collection is run */
+	void OnPreGarbageCollect();
+
 	/** Returns true once if this type of log message can be displayed for the first time.*/
 	bool CanShowLogMsgOnce(const EDisplayClusterViewportShowLogMsgOnce& InLogState) const
 	{
@@ -595,7 +601,7 @@ private:
 	/** Frame data snapshot from the previous frame; used for motion blur and temporal effects. */
 	FDisplayClusterViewportFrameData PreviousFrameData;
 
-	// View states (preview only)
+	// View states used by cluster and preview rendering.
 	TArray<TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>> ViewStates;
 
 	// The soft ptr to the configuration data of this viewport. Updated every frame.

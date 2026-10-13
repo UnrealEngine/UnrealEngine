@@ -22,12 +22,8 @@
 ////////////////////////////////////////////////////////////////////////////////////////
 // FDisplayClusterViewportPreview
 ////////////////////////////////////////////////////////////////////////////////////////
-FSceneView* FDisplayClusterViewportPreview::CalcSceneView(FSceneViewFamilyContext& InOutViewFamily, uint32 InContextNum,
-	TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>& OutViewState)
+FSceneView* FDisplayClusterViewportPreview::CalcSceneView(FSceneViewFamilyContext& InOutViewFamily, uint32 InContextNum)
 {
-	// Reset the output ViewState before attempting to create a new scene view.
-	OutViewState.Reset();
-
 	// Keeps a reference to the owning viewport so that it is not deleted within this logic.
 	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> OwningViewport = OwningViewportWeakPtr.Pin();
 	if (!OwningViewport.IsValid() || !OwningViewport->GetContexts().IsValidIndex(InContextNum))
@@ -66,9 +62,10 @@ FSceneView* FDisplayClusterViewportPreview::CalcSceneView(FSceneViewFamilyContex
 		ViewInitOptions.SetViewRectangle(ViewRect);
 		ViewInitOptions.ViewFamily = &InOutViewFamily;
 
-		// Keeps a reference to the ViewState so that it is not destroyed before rendering is complete.
-		OutViewState = OwningViewport->GetOrCreateViewState(InContextNum);
-		ViewInitOptions.SceneViewStateInterface = OutViewState.IsValid() ? OutViewState->GetReference() : nullptr;
+		// The ViewState is owned by the viewport and released on the game thread.
+		// Its deletion is deferred to the rendering thread, after this view family is rendered.
+		TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> ViewState = OwningViewport->GetOrCreateViewState(InContextNum);
+		ViewInitOptions.SceneViewStateInterface = ViewState.IsValid() ? ViewState->GetReference() : nullptr;
 
 		ViewInitOptions.ViewActor = ViewOwner;
 

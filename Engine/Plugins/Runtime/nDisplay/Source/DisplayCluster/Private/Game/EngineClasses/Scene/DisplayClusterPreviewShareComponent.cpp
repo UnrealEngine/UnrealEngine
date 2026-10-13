@@ -332,6 +332,12 @@ void UDisplayClusterPreviewShareComponent::CloseAllMedia()
 
 void UDisplayClusterPreviewShareComponent::RestoreDefaultPreviewSettings()
 {
+	// IDisplayClusterViewportManager::Release() must be called before destructor.
+	if (CustomViewportManager.IsValid() && CustomViewportManager.IsUnique())
+	{
+		CustomViewportManager->Release();
+	}
+
 	// Release custom viewport manager (used by 'Send')
 	CustomViewportManager.Reset();
 

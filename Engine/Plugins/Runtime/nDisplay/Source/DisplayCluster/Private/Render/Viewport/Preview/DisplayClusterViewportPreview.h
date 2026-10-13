@@ -91,13 +91,10 @@ public:
 	 *
 	 * @param InOutViewFamily View family used to render this viewport.
 	 * @param ContextNum      Rendering context index.
-	 * @param OutViewState    Receives the ViewState used by the SceneView.
-	 *                        This must be passed to the render thread to ensure it is not destroyed before rendering is complete.
 	 *
 	 * @return A pointer to the created FSceneView, or nullptr if creation fails.
-	 */	
-	FSceneView* CalcSceneView(class FSceneViewFamilyContext& InOutViewFamily, uint32 ContextNum,
-		TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>& OutViewState);
+	 */
+	FSceneView* CalcSceneView(class FSceneViewFamilyContext& InOutViewFamily, uint32 ContextNum);
 
 	/** Returns true once if this type of log message can be displayed for the first time.*/
 	bool CanShowLogMsgOnce(const EDisplayClusterViewportPreviewShowLogMsgOnce& InLogState)

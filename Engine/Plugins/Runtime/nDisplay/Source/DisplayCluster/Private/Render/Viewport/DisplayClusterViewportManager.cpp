@@ -571,6 +571,7 @@ void FDisplayClusterViewportManager::UpdateCurrentRenderFrameViewports() const
 void FDisplayClusterViewportManager::RegisterCallbacks()
 {
 #if WITH_EDITOR
+	UnregisterCallbacks();
 	PreGarbageCollectHandle = FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddRaw(this, &FDisplayClusterViewportManager::OnPreGarbageCollect);
 #endif
 }
@@ -578,7 +579,11 @@ void FDisplayClusterViewportManager::RegisterCallbacks()
 void FDisplayClusterViewportManager::UnregisterCallbacks()
 {
 #if WITH_EDITOR
-	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(PreGarbageCollectHandle);
+	if (PreGarbageCollectHandle.IsValid())
+	{
+		FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(PreGarbageCollectHandle);
+		PreGarbageCollectHandle.Reset();
+	}
 #endif
 }
 
@@ -1226,7 +1231,7 @@ void FDisplayClusterViewportManager::OnPreGarbageCollect()
 	{
 		if (ViewportIt.IsValid())
 		{
-			ViewportIt->CleanupViewState();
+			ViewportIt->OnPreGarbageCollect();
 		}
 	}
 }

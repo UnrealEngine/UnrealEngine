@@ -200,10 +200,6 @@ bool FDisplayClusterViewportManagerPreview::RenderViewportPreview(FViewport* InV
 				}
 			}
 
-			// ViewState references that must stay alive until rendering is complete.
-			// They are passed to the render thread to prevent premature destruction.
-			TArray<TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>> ViewStatesToKeepAlive;
-
 			TArray<FSceneView*> Views;
 			for(const FDisplayClusterRenderFrameTargetView& ViewIt : ViewFamiliesIt.Views)
 			{
@@ -217,8 +213,7 @@ bool FDisplayClusterViewportManagerPreview::RenderViewportPreview(FViewport* InV
 
 				// Always call CalcSceneView() because this function also starts VE and after that calls FDisplayClusterViewport::SetupSceneView() -> OCIO
 				// uvLC viewport is not rendered, but late OCIO is used in FDisplayClusterViewportProxy::ApplyOCIO_RenderThread()
-				TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> ReferencedViewState;
-				FSceneView* View = ViewportPtr->ViewportPreview->CalcSceneView(ViewFamily, ViewIt.ContextNum, ReferencedViewState);
+				FSceneView* View = ViewportPtr->ViewportPreview->CalcSceneView(ViewFamily, ViewIt.ContextNum);
 
 				// Remove the view that is not used for rendering.
 				if (View && (!ViewIt.IsViewportContextCanBeRendered() || ViewFamily.RenderTarget == nullptr))
@@ -232,12 +227,6 @@ bool FDisplayClusterViewportManagerPreview::RenderViewportPreview(FViewport* InV
 				if (View)
 				{
 					Views.Add(View);
-
-					// Keep the ViewState alive until rendering is complete.
-					if (ReferencedViewState.IsValid())
-					{
-						ViewStatesToKeepAlive.Add(ReferencedViewState);
-					}
 				}
 			}
 
@@ -258,10 +247,6 @@ bool FDisplayClusterViewportManagerPreview::RenderViewportPreview(FViewport* InV
 
 					GetRendererModule().BeginRenderingViewFamily(&Canvas, &ViewFamily);
 				}
-
-				// Pass ViewState references to the render thread to keep them alive until rendering is complete.
-				ENQUEUE_RENDER_COMMAND(FDisplayClusterViewportManagerPreview_KeepViewStatesAlive)(
-					[ViewStatesToKeepAlive = MoveTemp(ViewStatesToKeepAlive)](FRHICommandListImmediate& RHICmdList) { });
 
 				if (GNumExplicitGPUsForRendering > 1)
 				{

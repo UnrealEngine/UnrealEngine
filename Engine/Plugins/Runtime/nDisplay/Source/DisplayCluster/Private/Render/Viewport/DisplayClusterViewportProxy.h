@@ -437,9 +437,6 @@ protected:
 	// Unified repository of viewport resources
 	FDisplayClusterViewportResources Resources;
 
-	// Used ViewStates
-	TArray<TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>> ViewStates;
-
 private:
 	/** A raw RHI texture paired with the subrect it occupies within that texture. */
 	struct FResourceWithRect

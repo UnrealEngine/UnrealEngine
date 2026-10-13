@@ -60,12 +60,34 @@ void FDisplayClusterViewport::CleanupViewState()
 	}
 }
 
+void FDisplayClusterViewport::ReleaseViewStates()
+{
+	check(IsInGameThread());
+
+	// FSceneViewStateReference must be released on the game thread: it unlinks itself from a global list,
+	// and FSceneViewState::Destroy() enqueues the actual deletion to the rendering thread, after any frames already in flight.
+	// Call Destroy() explicitly instead of relying on the destructor, because whoever drops the last
+	// shared reference would otherwise decide which thread the release happens on.
+	for (TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>& ViewState : ViewStates)
+	{
+		if (ViewState.IsValid())
+		{
+			// The viewport is expected to be the only owner. Any other holder is left with an empty reference after Destroy().
+			ensureMsgf(ViewState.IsUnique(), TEXT("ViewState of viewport '%s' is still referenced elsewhere. It must not be passed to the rendering thread."), *GetId());
+
+			ViewState->Destroy();
+		}
+	}
+
+	ViewStates.Empty();
+}
+
 TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> FDisplayClusterViewport::GetOrCreateViewState(uint32 ViewIndex)
 {
 	if(!ShouldUseViewStates())
 	{
 		// Release ViewState resources if they are not used for rendering.
-		ViewStates.Empty();
+		ReleaseViewStates();
 
 		return nullptr;
 	}

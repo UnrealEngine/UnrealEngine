@@ -130,6 +130,9 @@ FDisplayClusterViewport::~FDisplayClusterViewport()
 	// Handle projection policy EndScene event
 	OnHandleEndScene();
 
+	// Destroy view states on the game thread.
+	ReleaseViewStates();
+
 	// Handle projection policy event
 	ProjectionPolicy.Reset();
 	UninitializedProjectionPolicy.Reset();
@@ -177,7 +180,6 @@ FDisplayClusterViewportProxyData* FDisplayClusterViewport::CreateViewportProxyDa
 	OutViewportProxyData->CurrentFrameData = CurrentFrameData;
 
 	OutViewportProxyData->Resources = Resources;
-	OutViewportProxyData->ViewStates = ViewStates;
 
 	return OutViewportProxyData;
 }
@@ -303,9 +305,8 @@ void FDisplayClusterViewport::ReleaseAllResources()
 	// Release material/view-state references on the game thread.
 	CleanupViewState();
 
-	// Drop game-thread view state references held by this viewport.
-	// The viewport proxy keeps its own copy of these references.
-	ViewStates.Reset();
+	// Destroy view states on the game thread.
+	ReleaseViewStates();
 }
 
 void FDisplayClusterViewport::OnHandleStartScene()
@@ -348,9 +349,20 @@ void FDisplayClusterViewport::OnHandleEndScene()
 
 void FDisplayClusterViewport::AddReferencedObjects(FReferenceCollector& Collector)
 {
-	// ViewStates released on rendering thread from viewport proxy object
+	// Report UObjects referenced by the view states (e.g. the reusable MID pool) to the GC.
+	for (const TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>& ViewState : ViewStates)
+	{
+		if (FSceneViewStateInterface* ViewStateInterface = ViewState.IsValid() ? ViewState->GetReference() : nullptr)
+		{
+			ViewStateInterface->AddReferencedObjects(Collector);
+		}
+	}
 }
 
+void FDisplayClusterViewport::OnPreGarbageCollect()
+{
+	CleanupViewState();
+}
 
 void FDisplayClusterViewport::SetViewportBufferRatio(const float InBufferRatio)
 {
@@ -562,7 +574,7 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 		Resources.FreezeRendering(EDisplayClusterViewportResource::MipsShaderResources);
 
 		// Release ViewState resources if they are not used for rendering.
-		ViewStates.Empty();
+		ReleaseViewStates();
 
 		// Update context links for freezed viewport
 		for (FDisplayClusterViewport_Context& ContextIt : Contexts)
