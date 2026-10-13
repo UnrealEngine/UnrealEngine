@@ -236,7 +236,7 @@ private:
 
 		// Feedback		
 		FRDGBufferRef InstanceHitCountBuffer = nullptr;
-		FRDGBufferUAVRef InstanceHitCountBufferUAV;
+		FRDGBufferUAVRef InstanceHitCountBufferUAV = nullptr;
 		FRDGBufferRef AccelerationStructureIndexBuffer = nullptr;
 
 		TRefCountPtr<FRDGPooledBuffer> RayTracingScenePooledBuffer;
@@ -256,8 +256,8 @@ private:
 		uint32 GetCachedInstanceSectionSize();
 
 		// Feedback
-		FRDGBufferRef GeometryHandleBuffer = nullptr;
-		TArray<RayTracing::FGeometryHandle> GeometryHandles;
+		FRDGBufferRef InstanceGeometryHandleBuffer = nullptr;
+		TArray<RayTracing::FGeometryHandle> InstanceGeometryHandles;
 
 		// Special data for debugging purposes
 		FRDGBufferRef InstanceDebugBuffer = nullptr;
