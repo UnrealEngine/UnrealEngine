@@ -134,6 +134,7 @@ void FLoadingProfilerManager::BindCommands()
 	ActionManager.Map_TogglePackageDetailsTreeViewVisibility();
 	ActionManager.Map_ToggleExportDetailsTreeViewVisibility();
 	ActionManager.Map_ToggleRequestsTreeViewVisibility();
+	ActionManager.Map_ToggleUserAnnotationsViewVisibility();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -381,6 +382,19 @@ void FLoadingProfilerManager::ShowHideRequestsTreeView(const bool bIsVisible)
 	if (Wnd)
 	{
 		Wnd->ShowHideTab(FLoadingProfilerTabs::RequestsTreeViewID, bIsVisible);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FLoadingProfilerManager::ShowHideUserAnnotationsView(const bool bIsVisible)
+{
+	bIsUserAnnotationsViewVisible = bIsVisible;
+
+	TSharedPtr<SLoadingProfilerWindow> Wnd = GetProfilerWindow();
+	if (Wnd)
+	{
+		Wnd->ShowHideTab(FLoadingProfilerTabs::UserAnnotationsID, bIsVisible);
 	}
 }
 

@@ -69,6 +69,12 @@ void FLoadingProfilerCommands::RegisterCommands()
 		"Toggles the visibility of the Requests table/tree view.",
 		EUserInterfaceActionType::ToggleButton,
 		FInputChord());
+
+	UI_COMMAND(ToggleUserAnnotationsViewVisibility,
+		"Annotations",
+		"Toggles the visibility of the Annotations panel.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
 }
 UE_ENABLE_OPTIMIZATION_SHIP
 
@@ -82,6 +88,7 @@ INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FLoadingProfilerActionManager, This, ToggleObj
 INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FLoadingProfilerActionManager, This, TogglePackageDetailsTreeViewVisibility, IsPackageDetailsTreeViewVisible, ShowHidePackageDetailsTreeView)
 INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FLoadingProfilerActionManager, This, ToggleExportDetailsTreeViewVisibility, IsExportDetailsTreeViewVisible, ShowHideExportDetailsTreeView)
 INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FLoadingProfilerActionManager, This, ToggleRequestsTreeViewVisibility, IsRequestsTreeViewVisible, ShowHideRequestsTreeView)
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FLoadingProfilerActionManager, This, ToggleUserAnnotationsViewVisibility, IsUserAnnotationsViewVisible, ShowHideUserAnnotationsView)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

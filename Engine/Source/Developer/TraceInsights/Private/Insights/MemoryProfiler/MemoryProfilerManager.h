@@ -107,6 +107,10 @@ public:
 	void SetModulesViewVisible(const bool bIsVisible) { bIsModulesViewVisible = bIsVisible; }
 	void ShowHideModulesView(const bool bIsVisible);
 
+	const bool IsUserAnnotationsViewVisible() const { return bIsUserAnnotationsViewVisible; }
+	void SetUserAnnotationsViewVisible(const bool bIsVisible) { bIsUserAnnotationsViewVisible = bIsVisible; }
+	void ShowHideUserAnnotationsView(const bool bIsVisible);
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	void OnSessionChanged();
@@ -171,6 +175,9 @@ private:
 
 	/** If the Modules view is visible or hidden. */
 	bool bIsModulesViewVisible = false;
+
+	/** If the Annotations panel is visible or hidden. */
+	bool bIsUserAnnotationsViewVisible = false;
 
 	/** The id of the Memory Insights major tab. */
 	FName MajorTabId;

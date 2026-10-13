@@ -46,6 +46,9 @@ public:
 
 	/** Toggles visibility for the Requests tree view. */
 	TSharedPtr<FUICommandInfo> ToggleRequestsTreeViewVisibility;
+
+	/** Toggles visibility for the Annotations panel. */
+	TSharedPtr<FUICommandInfo> ToggleUserAnnotationsViewVisibility;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -72,6 +75,7 @@ private:
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(TogglePackageDetailsTreeViewVisibility)
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleExportDetailsTreeViewVisibility)
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleRequestsTreeViewVisibility)
+	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleUserAnnotationsViewVisibility)
 
 	//////////////////////////////////////////////////
 

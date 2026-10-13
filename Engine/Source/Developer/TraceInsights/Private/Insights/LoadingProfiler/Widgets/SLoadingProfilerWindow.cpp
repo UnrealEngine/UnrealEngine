@@ -479,6 +479,8 @@ void SLoadingProfilerWindow::OnRequestsTreeViewTabClosed(TSharedRef<SDockTab> Ta
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<SDockTab> SLoadingProfilerWindow::SpawnTab_UserAnnotations(const FSpawnTabArgs& Args)
 {
+	FLoadingProfilerManager::Get()->SetUserAnnotationsViewVisible(true);
+
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.ShouldAutosize(false)
 		.TabRole(ETabRole::PanelTab)
@@ -498,6 +500,7 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 void SLoadingProfilerWindow::OnUserAnnotationsTabClosed(TSharedRef<SDockTab> TabBeingClosed)
 {
+	FLoadingProfilerManager::Get()->SetUserAnnotationsViewVisible(false);
 	UserAnnotationsPanel = nullptr;
 
 	RemoveOpenTab(TabBeingClosed);

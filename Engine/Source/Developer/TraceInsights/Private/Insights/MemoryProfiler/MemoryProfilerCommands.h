@@ -36,6 +36,9 @@ public:
 
 	/** Toggles visibility for the Modules view. */
 	TSharedPtr<FUICommandInfo> ToggleModulesViewVisibility;
+
+	/** Toggles visibility for the Annotations panel. */
+	TSharedPtr<FUICommandInfo> ToggleUserAnnotationsViewVisibility;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -60,6 +63,7 @@ private:
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleMemInvestigationViewVisibility)
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleMemTagTreeViewVisibility)
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleModulesViewVisibility)
+	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleUserAnnotationsViewVisibility)
 
 	//////////////////////////////////////////////////
 

@@ -65,6 +65,12 @@ void FMemoryProfilerCommands::RegisterCommands()
 		"Toggles the visibility of the Modules view.",
 		EUserInterfaceActionType::ToggleButton,
 		FInputChord());
+
+	UI_COMMAND(ToggleUserAnnotationsViewVisibility,
+		"Annotations",
+		"Toggles the visibility of the Annotations panel.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
 }
 UE_ENABLE_OPTIMIZATION_SHIP
 
@@ -76,6 +82,7 @@ INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FMemoryProfilerActionManager, This, ToggleTimi
 INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FMemoryProfilerActionManager, This, ToggleMemInvestigationViewVisibility, IsMemInvestigationViewVisible, ShowHideMemInvestigationView)
 INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FMemoryProfilerActionManager, This, ToggleMemTagTreeViewVisibility, IsMemTagTreeViewVisible, ShowHideMemTagTreeView)
 INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FMemoryProfilerActionManager, This, ToggleModulesViewVisibility, IsModulesViewVisible, ShowHideModulesView)
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FMemoryProfilerActionManager, This, ToggleUserAnnotationsViewVisibility, IsUserAnnotationsViewVisible, ShowHideUserAnnotationsView)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

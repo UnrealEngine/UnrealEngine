@@ -117,6 +117,11 @@ public:
 	void SetRequestsTreeViewVisible(const bool bIsVisible) { bIsRequestsTreeViewVisible = bIsVisible; }
 	void ShowHideRequestsTreeView(const bool bIsVisible);
 
+	/** @return true, if the Annotations panel is visible */
+	const bool IsUserAnnotationsViewVisible() const { return bIsUserAnnotationsViewVisible; }
+	void SetUserAnnotationsViewVisible(const bool bIsVisible) { bIsUserAnnotationsViewVisible = bIsVisible; }
+	void ShowHideUserAnnotationsView(const bool bIsVisible);
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	void OnSessionChanged();
@@ -187,6 +192,9 @@ private:
 
 	/** If the Requests tree view is visible or hidden. */
 	bool bIsRequestsTreeViewVisible = false;
+
+	/** If the Annotations panel is visible or hidden. */
+	bool bIsUserAnnotationsViewVisible = false;
 
 	/** The id of the Asset Loading Insights major tab. */
 	FName MajorTabId;

@@ -147,6 +147,7 @@ void FMemoryProfilerManager::BindCommands()
 	ActionManager.Map_ToggleMemInvestigationViewVisibility();
 	ActionManager.Map_ToggleMemTagTreeViewVisibility();
 	ActionManager.Map_ToggleModulesViewVisibility();
+	ActionManager.Map_ToggleUserAnnotationsViewVisibility();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -421,6 +422,19 @@ void FMemoryProfilerManager::ShowHideModulesView(const bool bIsVisible)
 	if (Wnd)
 	{
 		Wnd->ShowHideTab(FMemoryProfilerTabs::ModulesViewID, bIsVisible);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FMemoryProfilerManager::ShowHideUserAnnotationsView(const bool bIsVisible)
+{
+	bIsUserAnnotationsViewVisible = bIsVisible;
+
+	TSharedPtr<SMemoryProfilerWindow> Wnd = GetProfilerWindow();
+	if (Wnd)
+	{
+		Wnd->ShowHideTab(FMemoryProfilerTabs::UserAnnotationsID, bIsVisible);
 	}
 }
 

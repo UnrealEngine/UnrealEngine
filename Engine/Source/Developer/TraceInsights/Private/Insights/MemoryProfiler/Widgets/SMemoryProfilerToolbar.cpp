@@ -65,6 +65,12 @@ void SMemoryProfilerToolbar::Construct(const FArguments& InArgs, const FInsights
 						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
 						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ModulesView.ToolBar"));
 				}
+				if (Config.ShouldRegisterMinorTab(FMemoryProfilerTabs::UserAnnotationsID))
+				{
+					ToolbarBuilder.AddToolBarButton(FMemoryProfilerCommands::Get().ToggleUserAnnotationsViewVisibility,
+						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
+						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Annotation.ToolBar"));
+				}
 			}
 			ToolbarBuilder.EndSection();
 

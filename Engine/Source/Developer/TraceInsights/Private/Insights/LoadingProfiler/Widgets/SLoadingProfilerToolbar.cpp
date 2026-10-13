@@ -73,6 +73,12 @@ void SLoadingProfilerToolbar::Construct(const FArguments& InArgs, const FInsight
 						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
 						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TableTreeView.ToolBar"));
 				}
+				if (Config.ShouldRegisterMinorTab(FLoadingProfilerTabs::UserAnnotationsID))
+				{
+					ToolbarBuilder.AddToolBarButton(FLoadingProfilerCommands::Get().ToggleUserAnnotationsViewVisibility,
+						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
+						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Annotation.ToolBar"));
+				}
 			}
 			ToolbarBuilder.EndSection();
 

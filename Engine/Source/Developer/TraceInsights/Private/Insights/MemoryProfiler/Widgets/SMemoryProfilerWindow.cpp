@@ -419,6 +419,8 @@ void SMemoryProfilerWindow::OnModulesViewClosed(TSharedRef<SDockTab> TabBeingClo
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<SDockTab> SMemoryProfilerWindow::SpawnTab_UserAnnotations(const FSpawnTabArgs& Args)
 {
+	FMemoryProfilerManager::Get()->SetUserAnnotationsViewVisible(true);
+
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.ShouldAutosize(false)
 		.TabRole(ETabRole::PanelTab)
@@ -438,6 +440,7 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 void SMemoryProfilerWindow::OnUserAnnotationsTabClosed(TSharedRef<SDockTab> TabBeingClosed)
 {
+	FMemoryProfilerManager::Get()->SetUserAnnotationsViewVisible(false);
 	UserAnnotationsPanel = nullptr;
 
 	RemoveOpenTab(TabBeingClosed);
