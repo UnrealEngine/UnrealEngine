@@ -185,6 +185,11 @@ extern "C"
 		FHttpModule::Get().GetHttpManager().Shutdown();
 	}
 
+	UBA_EXPORT void UbaSetCoordinatorDemandWeights(uba::Coordinator* coordinator, float readyWeight, float remainingWeight, float queueThreshold, uba::u32 maxCoreCount)
+	{
+		((CoordinatorHorde*)coordinator)->m_manager.SetDemandWeights(readyWeight, remainingWeight, queueThreshold, maxCoreCount);
+	}
+
 	UBA_EXPORT bool UbaGetCoordinatorStatusLink(uba::Coordinator*, uba::tchar* outLink, uba::u32 outLinkCapacity)
 	{
 		FString Link = FUbaHordeConfig::Get().HordeServer;

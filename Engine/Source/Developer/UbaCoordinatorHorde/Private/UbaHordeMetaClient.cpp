@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaHordeMetaClient.h"
+#include "UbaHordeDemandUtils.h"
 #include "UbaHordeConfig.h"
 #include "Horde.h"
 #include "Serialization/JsonReader.h"
@@ -24,6 +25,7 @@ void FUbaHordeMetaClient::CancelRequests()
 		FScopeLock Lock(&RequestState->Lock);
 		RequestState->bStopping = true;
 		Requests = MoveTemp(RequestState->Requests);
+		Requests.Append(MoveTemp(RequestState->DemandRequests));
 	}
 	// Cancellation can execute a completion delegate. Do not hold the registry lock.
 	for (const FHttpRequestRef& Request : Requests)
@@ -32,10 +34,47 @@ void FUbaHordeMetaClient::CancelRequests()
 	}
 }
 
+void FUbaHordeMetaClient::CancelAllocationRequests()
+{
+	TArray<FHttpRequestRef> Requests;
+	{
+		FScopeLock Lock(&RequestState->Lock);
+		RequestState->bStoppingAllocation = true;
+		Requests = MoveTemp(RequestState->Requests);
+	}
+	// Cancellation can execute a completion delegate. Do not hold the registry lock.
+	for (const FHttpRequestRef& Request : Requests)
+	{
+		Request->CancelRequest();
+	}
+}
+
+FHttpRequestPtr FUbaHordeMetaClient::CreateRequestWithoutLogin(const TCHAR* Verb, const TCHAR* Path)
+{
+	// Never refreshes, which may log in for long: callers hold locks that shutdown waits on. HttpClientLock itself is only held briefly.
+	FScopeLock Lock(&HttpClientLock);
+	if (RequestState->bStopping || RequestState->bClientNeedsRefresh || !HttpClient)
+	{
+		return nullptr;
+	}
+	return HttpClient->CreateRequest(Verb, Path);
+}
+
 FHttpRequestPtr FUbaHordeMetaClient::CreateRequest(const TCHAR* Verb, const TCHAR* Path, FString* OutServerUrl)
 {
+	if (RequestState->bStopping || RequestState->bStoppingAllocation)
+	{
+		return nullptr;
+	}
+	{
+		FScopeLock RefreshScopeLock(&RefreshLock);
+		if (RequestState->bClientNeedsRefresh && !RefreshHttpClientLocked())
+		{
+			return nullptr;
+		}
+	}
 	FScopeLock Lock(&HttpClientLock);
-	if (RequestState->bStopping || (RequestState->bClientNeedsRefresh && !RefreshHttpClient()))
+	if (!HttpClient)
 	{
 		return nullptr;
 	}
@@ -46,19 +85,20 @@ FHttpRequestPtr FUbaHordeMetaClient::CreateRequest(const TCHAR* Verb, const TCHA
 	return HttpClient->CreateRequest(Verb, Path);
 }
 
-bool FUbaHordeMetaClient::ProcessRequest(const FHttpRequestRef& Request)
+bool FUbaHordeMetaClient::ProcessRequest(const FHttpRequestRef& Request, bool bIsDemand)
 {
 	// ProcessRequest resets the HTTP cancellation flag, so starting and registering
 	// a request must be serialized with cancellation.
 	FScopeLock Lock(&RequestState->Lock);
-	if (RequestState->bStopping)
+	if (RequestState->bStopping || (!bIsDemand && RequestState->bStoppingAllocation))
 	{
 		return false;
 	}
-	RequestState->Requests.Add(Request);
+	TArray<FHttpRequestRef>& Requests = bIsDemand ? RequestState->DemandRequests : RequestState->Requests;
+	Requests.Add(Request);
 	if (!Request->ProcessRequest())
 	{
-		RequestState->Requests.Remove(Request);
+		Requests.Remove(Request);
 		return false;
 	}
 	return true;
@@ -66,15 +106,32 @@ bool FUbaHordeMetaClient::ProcessRequest(const FHttpRequestRef& Request)
 
 bool FUbaHordeMetaClient::RefreshHttpClient()
 {
-	FScopeLock Lock(&HttpClientLock);
-	if (RequestState->bStopping)
+	FScopeLock RefreshScopeLock(&RefreshLock);
+	return RefreshHttpClientLocked();
+}
+
+bool FUbaHordeMetaClient::RefreshExpiredHttpClient()
+{
+	if (!IsLoginExpired())
 	{
 		return false;
 	}
-	FString ServerUrlConfigSource;
-	if (FHorde::GetServerUrl(ServerUrl, &ServerUrlConfigSource))
+	FScopeLock RefreshScopeLock(&RefreshLock);
+	return IsLoginExpired() && RefreshHttpClientLocked();
+}
+
+bool FUbaHordeMetaClient::RefreshHttpClientLocked()
+{
+	// Once allocation stops, nothing that logs in is sent, so a caller queued on RefreshLock must not start a login that shutdown would wait on
+	if (RequestState->bStopping || RequestState->bStoppingAllocation)
 	{
-		UE_LOGF(LogUbaHorde, Display, "Getting Horde server URL succeeded [URL: %ls, Source: %ls]", *ServerUrl, *ServerUrlConfigSource);
+		return false;
+	}
+	FString NewServerUrl;
+	FString ServerUrlConfigSource;
+	if (FHorde::GetServerUrl(NewServerUrl, &ServerUrlConfigSource))
+	{
+		UE_LOGF(LogUbaHorde, Display, "Getting Horde server URL succeeded [URL: %ls, Source: %ls]", *NewServerUrl, *ServerUrlConfigSource);
 	}
 	else
 	{
@@ -82,21 +139,27 @@ bool FUbaHordeMetaClient::RefreshHttpClient()
 		return false;
 	}
 
-	// Try to connect to Horde with HTTP and v2 API
-	HttpClient = MakeUnique<FHordeHttpClient>(ServerUrl);
+	// Try to connect to Horde with HTTP and v2 API. Logs in without HttpClientLock, so requests are not held up meanwhile.
+	TUniquePtr<FHordeHttpClient> NewHttpClient = MakeUnique<FHordeHttpClient>(NewServerUrl);
 
-	if (!HttpClient->Login(FApp::IsUnattended()))
+	if (!NewHttpClient->Login(FApp::IsUnattended()))
 	{
-		UE_LOGF(LogUbaHorde, Warning, "Login to Horde server [URL: %ls, Source: %ls] failed", *ServerUrl, *ServerUrlConfigSource);
+		UE_LOGF(LogUbaHorde, Warning, "Login to Horde server [URL: %ls, Source: %ls] failed", *NewServerUrl, *ServerUrlConfigSource);
 		return false;
 	}
 
+	{
+		FScopeLock Lock(&HttpClientLock);
+		ServerUrl = MoveTemp(NewServerUrl);
+		HttpClient = MoveTemp(NewHttpClient);
+	}
+	bHasLoggedIn = true;
 	RequestState->bClientNeedsRefresh.store(false);
 
 	return true;
 }
 
-FString FUbaHordeMetaClient::BuildHordeRequestJsonBody(const FString& PoolId, EUbaHordeConnectionMode ConnectionMode, EUbaHordeEncryption Encryption, const TCHAR* ConditionSuffix, bool bExclusiveAccess, bool bAllowWine)
+FString FUbaHordeMetaClient::BuildHordeRequestJsonBody(const FString& PoolId, EUbaHordeConnectionMode ConnectionMode, EUbaHordeEncryption Encryption, const TCHAR* ConditionSuffix, bool bExclusiveAccess, bool bAllowWine, const TCHAR* RequestId)
 {
 	// Construct JSON body for Horde request, e.g. '{ "connection": { "modePreference": "relay", "encryption": "aes" } }'
 	const TSharedPtr<FJsonObject> RequestJNode = MakeShared<FJsonObject>();
@@ -145,6 +208,12 @@ FString FUbaHordeMetaClient::BuildHordeRequestJsonBody(const FString& PoolId, EU
 			ConnectionJNode->SetObjectField(TEXT("ports"), PortsJNode);
 		}
 		RequestJNode->SetObjectField(TEXT("connection"), ConnectionJNode);
+
+		// Lets Horde tell retries of one request apart from new requests when it tracks unserved demand
+		if (RequestId && *RequestId)
+		{
+			RequestJNode->SetStringField(TEXT("requestId"), RequestId);
+		}
 	}
 
 	FString JsonContent;
@@ -172,6 +241,7 @@ TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> FUbaHo
 		[State = RequestState, Promise](FHttpRequestPtr CompletedRequest, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
 		{
 			FHordeClusterInfo Info;
+			Info.ClusterId.Reset(); // Empty unless Horde resolved one, so callers can tell a failed lookup from the default cluster
 
 			ON_SCOPE_EXIT
 			{
@@ -191,13 +261,6 @@ TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> FUbaHo
 			const EHttpServerResponseCodes ResponseCode = (EHttpServerResponseCodes)HttpResponse->GetResponseCode();
 			const FString ResponseStr = HttpResponse->GetContentAsString();
 
-			if (ResponseCode == EHttpServerResponseCodes::ServiceUnavail ||
-				ResponseCode == EHttpServerResponseCodes::TooManyRequests)
-			{
-				UE_LOGF(LogUbaHorde, Verbose, "Horde agent request returned with HTTP/%d: %ls", (int32)ResponseCode, *ResponseStr);
-				return;
-			}
-
 			if (ResponseCode == EHttpServerResponseCodes::Denied)
 			{
 				UE_LOGF(LogUbaHorde, Display, "Token expired, refreshing");
@@ -205,26 +268,16 @@ TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> FUbaHo
 				return;
 			}
 
-			TSharedPtr<FJsonValue> OutJson;
-			TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ResponseStr);
-
-			if (!FJsonSerializer::Deserialize(Reader, OutJson, FJsonSerializer::EFlags::None))
+			Info.ClusterId = UbaHordeDemand::ParseClusterId((int32)ResponseCode, ResponseStr);
+			if (Info.ClusterId.IsEmpty() && (ResponseCode == EHttpServerResponseCodes::ServiceUnavail || ResponseCode == EHttpServerResponseCodes::TooManyRequests))
 			{
-				// Report invalid response body with Display verbosity only, since this should not fail a CIS job
-				UE_LOGF(LogUbaHorde, Display, "Invalid response body for cluster Id resolution (HTTP/%d): %ls", (int32)ResponseCode, *ResponseStr);
-				return;
+				UE_LOGF(LogUbaHorde, Verbose, "Horde agent request returned with HTTP/%d: %ls", (int32)ResponseCode, *ResponseStr);
 			}
-
-			TSharedPtr<FJsonValue> ClusterIdValue = OutJson->AsObject()->TryGetField(TEXT("clusterId"));
-			if (!ClusterIdValue.Get())
+			else if (Info.ClusterId.IsEmpty())
 			{
-				// Report invalid response body with Display verbosity only, since this should not fail a CIS job
-				UE_LOGF(LogUbaHorde, Display, "Missing \"clusterId\" entry in response body (HTTP/%d): %ls", (int32)ResponseCode, *ResponseStr);
-				return;
+				// Display verbosity only, since this should not fail a CIS job
+				UE_LOGF(LogUbaHorde, Display, "Horde did not resolve a cluster ID (HTTP/%d): %ls", (int32)ResponseCode, *ResponseStr);
 			}
-
-			// Successfully return resolved cluster ID
-			Info.ClusterId = ClusterIdValue->AsString();
 		});
 
 	if (!ProcessRequest(Request.ToSharedRef()))
@@ -530,6 +583,70 @@ TSharedPtr<FUbaHordeMetaClient::HordeCacheServerPromise, ESPMode::ThreadSafe> FU
 	if (!ProcessRequest(Request.ToSharedRef()))
 	{
 		return nullptr;
+	}
+
+	return Promise;
+}
+
+TSharedPtr<FUbaHordeMetaClient::HordeResourceNeedsPromise, ESPMode::ThreadSafe> FUbaHordeMetaClient::DeclareResourceNeeds(const TCHAR* ClusterId, const FString& JsonBody, FHttpRequestPtr* OutRequest)
+{
+	TSharedPtr<HordeResourceNeedsPromise> Promise = MakeShared<HordeResourceNeedsPromise, ESPMode::ThreadSafe>();
+
+	// Not sent until allocation has logged in: a report never logs in itself
+	FHttpRequestPtr Request = CreateRequestWithoutLogin(TEXT("POST"), *FString::Printf(TEXT("api/v2/compute/%s/resource-needs"), ClusterId));
+	if (!Request)
+	{
+		return nullptr;
+	}
+
+	Request->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
+	Request->SetContentAsString(JsonBody);
+	Request->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+
+	Request->OnProcessRequestComplete().BindLambda(
+		[State = RequestState, Promise](FHttpRequestPtr CompletedRequest, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
+		{
+			bool bAccepted = false;
+
+			ON_SCOPE_EXIT
+			{
+				{
+					FScopeLock Lock(&State->Lock);
+					State->DemandRequests.Remove(CompletedRequest.ToSharedRef());
+				}
+				Promise->SetValue(bAccepted);
+			};
+
+			if (!bConnectedSuccessfully || !HttpResponse.IsValid())
+			{
+				UE_LOGF(LogUbaHorde, Verbose, "No response from Horde for resource needs");
+				return;
+			}
+
+			const int32 ResponseCode = HttpResponse->GetResponseCode();
+			if (ResponseCode == (int32)EHttpServerResponseCodes::Denied)
+			{
+				State->bClientNeedsRefresh.store(true);
+			}
+			else if (ResponseCode == (int32)EHttpServerResponseCodes::NotFound)
+			{
+				State->bResourceNeedsUnsupported.store(true);
+			}
+			bAccepted = ResponseCode >= 200 && ResponseCode < 300;
+			UE_CLOGF(!bAccepted, LogUbaHorde, Verbose, "Horde resource needs request returned with HTTP/%d: %ls", ResponseCode, *HttpResponse->GetContentAsString());
+			if (UbaHordeDemand::ResourceNeedsResponseIsSequenced(ResponseCode, HttpResponse->GetContentAsString()))
+			{
+				State->bResourceNeedsSequenced.store(true);
+			}
+		});
+
+	if (!ProcessRequest(Request.ToSharedRef(), true))
+	{
+		return nullptr;
+	}
+	if (OutRequest)
+	{
+		*OutRequest = Request; // So the caller can cancel it; only once started, so it always matches a report in flight
 	}
 
 	return Promise;

@@ -55,6 +55,7 @@ namespace uba
 			if (!m_destroyCoordinator)
 				return logger.Error(TC("Failed to find UbaDestroyCoordinator function inside %s (%s)"), coordinatorBin.data, LastErrorToText().data);
 			auto getCoordinatorStatusLink = (UbaGetCoordinatorStatusLinkFunc*)(void*)GetProcAddress(coordinatorModule, "UbaGetCoordinatorStatusLink");
+			m_setDemandWeights = (UbaSetCoordinatorDemandWeightsFunc*)(void*)GetProcAddress(coordinatorModule, "UbaSetCoordinatorDemandWeights");
 
 			m_coordinator = createCoordinator(info);
 			if (!m_coordinator)
@@ -130,6 +131,16 @@ namespace uba
 				if (m_scheduler)
 					coreCount = Min(m_scheduler->GetProcessCountThatCanRunRemotelyNow(), maxCoreCount);
 
+				if (m_scheduler && m_setDemandWeights)
+				{
+					// Horde helpers run the host's own platform and architecture, so the totals are what they can pick up.
+					// ready is waiting work only: work already running on helpers is not in it, so the demand math does not count those cores twice.
+					float ready, remaining, crossArchitecture, crossPlatform, crossArchAndPlatform;
+					m_scheduler->GetProcessWeightThatCanRunRemotelyNow(ready, crossArchitecture, crossPlatform, crossArchAndPlatform);
+					m_scheduler->GetProcessWeightRemainingRemotely(remaining, crossArchitecture, crossPlatform, crossArchAndPlatform);
+					m_setDemandWeights(m_coordinator, ready, remaining, m_scheduler->IsForceRemote() ? 0.0f : 5.0f, maxCoreCount); // UnrealBuildTool's threshold
+				}
+
 				m_coordinator->SetTargetCoreCount(coreCount); // Need to be called all the time to request more helpers
 			}
 			while (!m_loopCoordinator.IsSet(2000));
@@ -158,6 +169,7 @@ namespace uba
 		Trace* m_trace;
 		Scheduler* m_scheduler = nullptr;
 		UbaDestroyCoordinatorFunc* m_destroyCoordinator = nullptr;
+		UbaSetCoordinatorDemandWeightsFunc* m_setDemandWeights = nullptr;
 		Event m_loopCoordinator;
 		Thread m_coordinatorThread;
 		u32 m_traceRow = 0;

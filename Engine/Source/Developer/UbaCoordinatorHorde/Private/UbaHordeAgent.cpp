@@ -5,6 +5,7 @@
 
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformTime.h"
 #include "Compute/AgentMessage.h"
 #include "Compute/ComputeSocket.h"
 #include "Compute/ComputeTransport.h"
@@ -279,17 +280,20 @@ void FUbaHordeAgent::Poll(bool LogReports, FString* OutResponseText)
 {
 	EAgentMessageType Type = EAgentMessageType::None;
 	constexpr int32 ReadresponseTimeoutMS = 100;
+	constexpr double OutputReturnSeconds = 0.1;
+	const double StartSeconds = FPlatformTime::Seconds();
 	while ((Type = ChildChannel->ReadResponse(ReadresponseTimeoutMS)) != EAgentMessageType::None)
 	{
 		switch (Type)
 		{
 		case EAgentMessageType::ExecuteOutput:
 		{
-			if (LogReports && ChildChannel->GetResponseSize() > 0)
+			const int32 ResponseSize = (int32)ChildChannel->GetResponseSize();
+			const ANSICHAR* ResponseDataRaw = reinterpret_cast<const ANSICHAR*>(ChildChannel->GetResponseData());
+			if (LogReports && ResponseSize > 0)
 			{
 				// Convert raw buffer to dynamic array for modification
-				const ANSICHAR* ResponseDataRaw = reinterpret_cast<const ANSICHAR*>(ChildChannel->GetResponseData());
-				TArray<ANSICHAR> ResponseData(ResponseDataRaw, ChildChannel->GetResponseSize());
+				TArray<ANSICHAR> ResponseData(ResponseDataRaw, ResponseSize);
 
 				// Remove trailing newline characters and add NUL-terminator
 				while (ResponseData.Num() > 0 && (ResponseData.Last() == '\n' || ResponseData.Last() == '\r'))
@@ -304,10 +308,16 @@ void FUbaHordeAgent::Poll(bool LogReports, FString* OutResponseText)
 				{
 					UE_LOGF(LogUbaHordeAgent, Log, "Response [ExecuteOutput]: %ls", ResponseString.Get());
 				}
+			}
 
-				if (OutResponseText)
+			if (OutResponseText && ResponseSize > 0)
+			{
+				// Unchanged, newlines included: output arrives in chunks that need not end on a line, so the caller reassembles lines
+				OutResponseText->Append(FString::ConstructFromPtrSize(ResponseDataRaw, ResponseSize));
+
+				// Hand output back promptly: never keep the caller much longer than this on a busy agent
+				if (FPlatformTime::Seconds() - StartSeconds >= OutputReturnSeconds)
 				{
-					*OutResponseText = MoveTemp(ResponseString);
 					return;
 				}
 			}
