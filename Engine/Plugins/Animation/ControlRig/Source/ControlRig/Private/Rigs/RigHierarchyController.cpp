@@ -351,8 +351,9 @@ bool URigHierarchyController::SetHierarchySelection(const TArray<FRigHierarchyKe
 #if WITH_EDITOR
 	if (bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
 			const int32 NumElements = Algo::CountIf(InKeys, [](const FRigHierarchyKey& Key) { return Key.IsElement(); });
 			const int32 NumComponents = Algo::CountIf(InKeys, [](const FRigHierarchyKey& Key) { return Key.IsComponent(); });
@@ -363,7 +364,7 @@ bool URigHierarchyController::SetHierarchySelection(const TArray<FRigHierarchyKe
 					return Key.GetElement().ToPythonString();
 				});
 				
-				RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+				RigVMPythonUtils::Print(PageTitle,
 					FString::Printf(TEXT("hierarchy_controller.set_selection([%s])"),
 					*Selection ) );
 			}
@@ -374,7 +375,7 @@ bool URigHierarchyController::SetHierarchySelection(const TArray<FRigHierarchyKe
 					return Key.GetComponent().ToPythonString();
 				});
 				
-				RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+				RigVMPythonUtils::Print(PageTitle,
 					FString::Printf(TEXT("hierarchy_controller.set_component_selection([%s])"),
 					*Selection ) );
 			}
@@ -427,13 +428,14 @@ FRigElementKey URigHierarchyController::AddBone(FName InName, FRigElementKey InP
 
 	if (bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
 			TArray<FString> Commands = GetAddBonePythonCommands(NewElement);
 			for (const FString& Command : Commands)
 			{			
-				RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+				RigVMPythonUtils::Print(PageTitle,
 					FString::Printf(TEXT("%s"), *Command));
 			}
 		}
@@ -486,13 +488,14 @@ FRigElementKey URigHierarchyController::AddNull(FName InName, FRigElementKey InP
 
 	if (bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
 			TArray<FString> Commands = GetAddNullPythonCommands(NewElement);
 			for (const FString& Command : Commands)
 			{
-				RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+				RigVMPythonUtils::Print(PageTitle,
 					FString::Printf(TEXT("%s"), *Command));
 			}
 		}
@@ -614,13 +617,14 @@ FRigElementKey URigHierarchyController::AddControl(
 
 	if (bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
 			TArray<FString> Commands = GetAddControlPythonCommands(NewElement);
 			for (const FString& Command : Commands)
 			{
-				RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+				RigVMPythonUtils::Print(PageTitle,
 					FString::Printf(TEXT("%s"), *Command));
 			}
 		}
@@ -695,13 +699,14 @@ FRigElementKey URigHierarchyController::AddCurve(FName InName, float InValue, bo
 
 	if (bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
 			TArray<FString> Commands = GetAddCurvePythonCommands(NewElement);
 			for (const FString& Command : Commands)
 			{
-				RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+				RigVMPythonUtils::Print(PageTitle,
 					FString::Printf(TEXT("%s"), *Command));
 			}
 		}
@@ -835,13 +840,14 @@ FRigElementKey URigHierarchyController::AddConnector(FName InName, FRigConnector
 
 	if (bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
 			TArray<FString> Commands = GetAddConnectorPythonCommands(NewElement);
 			for (const FString& Command : Commands)
 			{			
-				RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+				RigVMPythonUtils::Print(PageTitle,
 					FString::Printf(TEXT("%s"), *Command));
 			}
 		}
@@ -898,13 +904,14 @@ FRigElementKey URigHierarchyController::AddSocket(FName InName, FRigElementKey I
 
 	if (bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
 			TArray<FString> Commands = GetAddSocketPythonCommands(NewElement);
 			for (const FString& Command : Commands)
 			{			
-				RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+				RigVMPythonUtils::Print(PageTitle,
 					FString::Printf(TEXT("%s"), *Command));
 			}
 		}
@@ -1144,12 +1151,14 @@ FRigComponentKey URigHierarchyController::AddComponent(UScriptStruct* InComponen
 
 	if (bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		if (const UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
 			TArray<FString> Commands = GetAddComponentPythonCommands(NewComponent);
 			for (const FString& Command : Commands)
 			{			
-				RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+				RigVMPythonUtils::Print(PageTitle,
 					FString::Printf(TEXT("%s"), *Command));
 			}
 		}
@@ -1204,10 +1213,12 @@ bool URigHierarchyController::RemoveComponent(FRigComponentKey InComponent, bool
 
 	if (bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		if (const UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
-				FString::Printf(TEXT("hierarchy_controller.remove_component(%s"), *InComponent.ToPythonString()));
+			RigVMPythonUtils::Print(PageTitle,
+				FString::Printf(TEXT("hierarchy_controller.remove_component(%s)"), *InComponent.ToPythonString()));
 		}
 	}
 #endif
@@ -1275,13 +1286,14 @@ FRigComponentKey URigHierarchyController::RenameComponent(FRigComponentKey InCom
 
 	if (bRenamed && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(), 
-				FString::Printf(TEXT("hierarchy_controller.rename_component(%s, '%s')"),
+			RigVMPythonUtils::Print(PageTitle, 
+				FString::Printf(TEXT("hierarchy_controller.rename_component(%s, %s)"),
 				*InComponent.ToPythonString(),
-				*InName.ToString()));
+				*RigVMPythonUtils::StringToPythonString(InName.ToString())));
 		}
 	}
 #endif
@@ -1350,10 +1362,11 @@ FRigComponentKey URigHierarchyController::ReparentComponent(FRigComponentKey InC
 
 	if (bReparented && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(), 
+			RigVMPythonUtils::Print(PageTitle, 
 				FString::Printf(TEXT("hierarchy_controller.reparent_component(%s, '%s')"),
 				*InComponentKey.ToPythonString(),
 				*InParentElementKey.ToPythonString()));
@@ -1422,10 +1435,12 @@ bool URigHierarchyController::SetComponentContent(FRigComponentKey InComponent, 
 
 	if (bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		if (const UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
-				FString::Printf(TEXT("hierarchy_controller.set_component_content( %s, '%s'"), *InComponent.ToPythonString(), *InContent));
+			RigVMPythonUtils::Print(PageTitle,
+				FString::Printf(TEXT("hierarchy_controller.set_component_content( %s, %s)"), *InComponent.ToPythonString(), *RigVMPythonUtils::StringToPythonString(InContent)));
 		}
 	}
 #endif
@@ -1799,12 +1814,14 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(USkeleton* InSkeleto
 #if WITH_EDITOR
 	if (!BoneKeys.IsEmpty() && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		if (UObject* Asset = GetHierarchy()->GetOuter())
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Asset->GetFName().ToString(),
-				FString::Printf(TEXT("hierarchy_controller.import_bones_from_asset('%s', '%s', %s, %s, %s)"),
+			RigVMPythonUtils::Print(PageTitle,
+				FString::Printf(TEXT("hierarchy_controller.import_bones_from_asset('%s', %s, %s, %s, %s)"),
 				(InSkeleton != nullptr) ? *InSkeleton->GetPathName() : TEXT(""),
-				*InNameSpace.ToString(),
+				*RigVMPythonUtils::StringToPythonString(InNameSpace.ToString()),
 				(bReplaceExistingBones) ? TEXT("True") : TEXT("False"),
 				(bRemoveObsoleteBones) ? TEXT("True") : TEXT("False"),
 				(bSelectBones) ? TEXT("True") : TEXT("False")));
@@ -1828,13 +1845,14 @@ TArray<FRigElementKey> URigHierarchyController::ImportBonesFromSkeletalMesh(
 #if WITH_EDITOR
 	if (!BoneKeys.IsEmpty() && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
-				FString::Printf(TEXT("hierarchy_controller.import_bones_from_asset('%s', '%s', %s, %s, %s)"),
+			RigVMPythonUtils::Print(PageTitle,
+				FString::Printf(TEXT("hierarchy_controller.import_bones_from_asset('%s', %s, %s, %s, %s)"),
 					(InSkeletalMesh != nullptr) ? *InSkeletalMesh->GetPathName() : TEXT(""),
-					*InNameSpace.ToString(),
+					*RigVMPythonUtils::StringToPythonString(InNameSpace.ToString()),
 					(bReplaceExistingBones) ? TEXT("True") : TEXT("False"),
 					(bRemoveObsoleteBones) ? TEXT("True") : TEXT("False"),
 					(bSelectBones) ? TEXT("True") : TEXT("False")));
@@ -2117,13 +2135,14 @@ TArray<FRigElementKey> URigHierarchyController::ImportCurves(USkeleton* InSkelet
 #if WITH_EDITOR
 	if (!Keys.IsEmpty() && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
-				FString::Printf(TEXT("hierarchy_controller.import_curves_from_asset('%s', '%s', %s)"),
+			RigVMPythonUtils::Print(PageTitle,
+				FString::Printf(TEXT("hierarchy_controller.import_curves_from_asset('%s', %s, %s)"),
 				*InSkeleton->GetPathName(),
-				*InNameSpace.ToString(),
+				*RigVMPythonUtils::StringToPythonString(InNameSpace.ToString()),
 				(bSelectCurves) ? TEXT("True") : TEXT("False")));
 		}
 	}
@@ -2171,13 +2190,14 @@ TArray<FRigElementKey> URigHierarchyController::ImportCurvesFromSkeletalMesh(USk
 #if WITH_EDITOR
 	if (!Keys.IsEmpty() && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
-				FString::Printf(TEXT("hierarchy_controller.import_curves_from_asset('%s', '%s', %s)"),
+			RigVMPythonUtils::Print(PageTitle,
+				FString::Printf(TEXT("hierarchy_controller.import_curves_from_asset('%s', %s, %s)"),
 				*InSkeletalMesh->GetPathName(),
-				*InNameSpace.ToString(),
+				*RigVMPythonUtils::StringToPythonString(InNameSpace.ToString()),
 				(bSelectCurves) ? TEXT("True") : TEXT("False")));
 		}
 	}
@@ -2637,14 +2657,13 @@ TArray<FRigElementKey> URigHierarchyController::ImportFromText(FString InContent
 #if WITH_EDITOR
 	if (bPrintPythonCommands && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			FString PythonContent = InContent.Replace(TEXT("\\\""), TEXT("\\\\\""));
-		
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
-				FString::Printf(TEXT("hierarchy_controller.import_from_text('%s', %s, %s)"),
-				*PythonContent,
+			RigVMPythonUtils::Print(PageTitle,
+				FString::Printf(TEXT("hierarchy_controller.import_from_text(%s, %s, %s)"),
+				*RigVMPythonUtils::StringToPythonString(InContent),
 				(bReplaceExistingElements) ? TEXT("True") : TEXT("False"),
 				(bSelectNewElements) ? TEXT("True") : TEXT("False")));
 		}
@@ -2972,10 +2991,10 @@ TArray<FString> URigHierarchyController::GetAddAvailableSpacesPythonCommands(con
 	TArray<FString> Commands;
 	for(const FRigElementKeyWithLabel& AvailableSpace : Hierarchy->GetControlAvailableSpaces(Control))
 	{
-		Commands.Add(FString::Printf(TEXT("hierarchy_controller.add_available_space(%s, %s, '%s')"),
+		Commands.Add(FString::Printf(TEXT("hierarchy_controller.add_available_space(%s, %s, %s)"),
 			*Control->GetKey().ToPythonString(),
 			*AvailableSpace.Key.ToPythonString(),
-			*AvailableSpace.Label.ToString()));
+			*RigVMPythonUtils::StringToPythonString(AvailableSpace.Label.ToString())));
 	}
 
 	return Commands;
@@ -3029,12 +3048,12 @@ TArray<FString> URigHierarchyController::GetAddSocketPythonCommands(FRigSocketEl
 	}
 
 	// AddSocket(FName InName, FRigElementKey InParent, FTransform InTransform, bool bTransformInGlobal = true, FLinearColor Color, FString Description, bool bSetupUndo = false);
-	Commands.Add(FString::Printf(TEXT("hierarchy_controller.add_socket('%s', %s, %s, False, %s, '%s')"),
+	Commands.Add(FString::Printf(TEXT("hierarchy_controller.add_socket('%s', %s, %s, False, %s, %s)"),
 		*Socket->GetName(),
 		*ParentKeyStr,
 		*TransformStr,
 		*RigVMPythonUtils::LinearColorToPythonString(Socket->GetColor(Hierarchy)),
-		*Socket->GetDescription(Hierarchy)
+		*RigVMPythonUtils::StringToPythonString(Socket->GetDescription(Hierarchy))
 	));
 
 	return Commands;
@@ -3080,11 +3099,11 @@ TArray<FString> URigHierarchyController::GetAddComponentPythonCommands(const FRi
 	Component->GetScriptStruct()->ExportText(ContentStr, Component, Component, nullptr, PPF_None, nullptr);
 	
 	// AddComponent(UScriptStruct* InComponentStruct, FName InName, FRigElementKey InElement, FString InContent);
-	Commands.Add(FString::Printf(TEXT("hierarchy_controller.add_component(unreal.%s, '%s', %s, '%s')"),
+	Commands.Add(FString::Printf(TEXT("hierarchy_controller.add_component(unreal.%s, '%s', %s, %s)"),
 		*Component->GetScriptStruct()->GetName(),
 		*Component->GetName(),
 		*ElementKeyStr,
-		*ContentStr
+		*RigVMPythonUtils::StringToPythonString(ContentStr)
 	));
 
 	return Commands;
@@ -3190,10 +3209,11 @@ bool URigHierarchyController::RemoveElement(FRigElementKey InElement, bool bSetu
 
 	if (bRemoved && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy_controller.remove_element(%s)"),
 				*InElement.ToPythonString()));
 		}
@@ -3301,13 +3321,14 @@ FRigElementKey URigHierarchyController::RenameElement(FRigElementKey InElement, 
 
 	if (bRenamed && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(), 
-				FString::Printf(TEXT("hierarchy_controller.rename_element(%s, '%s')"),
+			RigVMPythonUtils::Print(PageTitle, 
+				FString::Printf(TEXT("hierarchy_controller.rename_element(%s, %s)"),
 				*InElement.ToPythonString(),
-				*InName.ToString()));
+				*RigVMPythonUtils::StringToPythonString(InName.ToString())));
 		}
 	}
 
@@ -3362,10 +3383,11 @@ bool URigHierarchyController::ReorderElement(FRigElementKey InElement, int32 InI
 
 	if (bReordered && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(), 
+			RigVMPythonUtils::Print(PageTitle, 
 				FString::Printf(TEXT("hierarchy_controller.reorder_element(%s, %d)"),
 				*InElement.ToPythonString(),
 				InIndex));
@@ -3419,13 +3441,14 @@ FName URigHierarchyController::SetDisplayName(FRigElementKey InControl, FName In
 
 	if (bDisplayNameChanged && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(), 
-				FString::Printf(TEXT("hierarchy_controller.set_display_name(%s, '%s', %s)"),
+			RigVMPythonUtils::Print(PageTitle, 
+				FString::Printf(TEXT("hierarchy_controller.set_display_name(%s, %s, %s)"),
 				*InControl.ToPythonString(),
-				*InDisplayName.ToString(),
+				*RigVMPythonUtils::StringToPythonString(InDisplayName.ToString()),
 				(bRenameElement) ? TEXT("True") : TEXT("False")));
 		}
 	}
@@ -3572,10 +3595,11 @@ bool URigHierarchyController::RemoveParent(FRigElementKey InChild, FRigElementKe
 
 	if (bRemoved && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy_controller.remove_parent(%s, %s, %s)"),
 				*InChild.ToPythonString(),
 				*InParent.ToPythonString(),
@@ -3628,10 +3652,11 @@ bool URigHierarchyController::RemoveAllParents(FRigElementKey InChild, bool bMai
 	
 	if (bRemoved && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy_controller.remove_all_parents(%s, %s)"),
 				*InChild.ToPythonString(),
 				(bMaintainGlobalTransform) ? TEXT("True") : TEXT("False")));
@@ -3696,10 +3721,11 @@ bool URigHierarchyController::SetParent(FRigElementKey InChild, FRigElementKey I
 
 	if (bParentSet && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy_controller.set_parent(%s, %s, %s)"),
 				*InChild.ToPythonString(),
 				*InParent.ToPythonString(),
@@ -3774,13 +3800,15 @@ bool URigHierarchyController::AddAvailableSpace(FRigElementKey InControl, FRigEl
 
 	if (bSuccess && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		if (const UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
-				FString::Printf(TEXT("hierarchy_controller.add_available_space(%s, %s, '%s')"),
+			RigVMPythonUtils::Print(PageTitle,
+				FString::Printf(TEXT("hierarchy_controller.add_available_space(%s, %s, %s)"),
 				*InControl.ToPythonString(),
 				*InSpace.ToPythonString(),
-				*InDisplayLabel.ToString()));
+				*RigVMPythonUtils::StringToPythonString(InDisplayLabel.ToString())));
 		}
 	}
 #endif
@@ -3850,9 +3878,11 @@ bool URigHierarchyController::RemoveAvailableSpace(FRigElementKey InControl, FRi
 
 	if (bSuccess && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		if (const UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy_controller.remove_available_space(%s, %s)"),
 				*InControl.ToPythonString(),
 				*InSpace.ToPythonString()));
@@ -3925,9 +3955,11 @@ bool URigHierarchyController::SetAvailableSpaceIndex(FRigElementKey InControl, F
 
 	if (bSuccess && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		if (const UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy_controller.set_available_space_index(%s, %s)"),
 				*InControl.ToPythonString(),
 				*InSpace.ToPythonString()));
@@ -4000,13 +4032,15 @@ bool URigHierarchyController::SetAvailableSpaceLabel(FRigElementKey InControl, F
 
 	if (bSuccess && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		if (const UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
-				FString::Printf(TEXT("hierarchy_controller.set_available_space_label(%s, %s, '%s')"),
+			RigVMPythonUtils::Print(PageTitle,
+				FString::Printf(TEXT("hierarchy_controller.set_available_space_label(%s, %s, %s)"),
 				*InControl.ToPythonString(),
 				*InSpace.ToPythonString(),
-				*InDisplayLabel.ToString()));
+				*RigVMPythonUtils::StringToPythonString(InDisplayLabel.ToString())));
 		}
 	}
 #endif
@@ -4101,9 +4135,11 @@ bool URigHierarchyController::AddChannelHost(FRigElementKey InChannel, FRigEleme
 
 	if (bSuccess && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		if (const UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy_controller.add_channel_host(%s, %s)"),
 				*InChannel.ToPythonString(),
 				*InHost.ToPythonString()));
@@ -4195,9 +4231,11 @@ bool URigHierarchyController::RemoveChannelHost(FRigElementKey InChannel, FRigEl
 
 	if (bSuccess && bPrintPythonCommand && !bSuspendPythonPrinting)
 	{
-		if (const UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy_controller.remove_channel_host(%s, %s)"),
 				*InChannel.ToPythonString(),
 				*InHost.ToPythonString()));
@@ -4216,8 +4254,9 @@ TArray<FRigElementKey> URigHierarchyController::DuplicateElements(TArray<FRigEle
 #if WITH_EDITOR
 	if (!Result.IsEmpty() && bPrintPythonCommands && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
 			FString ArrayStr = TEXT("[");
 			for (auto It = InKeys.CreateConstIterator(); It; ++It)
@@ -4230,7 +4269,7 @@ TArray<FRigElementKey> URigHierarchyController::DuplicateElements(TArray<FRigEle
 			}
 			ArrayStr += TEXT("]");		
 		
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy_controller.duplicate_elements(%s, %s)"),
 				*ArrayStr,
 				(bSelectNewElements) ? TEXT("True") : TEXT("False")));
@@ -4347,8 +4386,9 @@ TArray<FRigElementKey> URigHierarchyController::MirrorElements(TArray<FRigElemen
 #if WITH_EDITOR
 	if (!DuplicatedKeys.IsEmpty() && bPrintPythonCommands && !bSuspendPythonPrinting)
 	{
-		UBlueprint* Blueprint = GetTypedOuter<UBlueprint>();
-		if (Blueprint)
+		const FString PageTitle = GetHierarchy()->GetAssetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
 			FString ArrayStr = TEXT("[");
 			for (auto It = InKeys.CreateConstIterator(); It; ++It)
@@ -4361,13 +4401,13 @@ TArray<FRigElementKey> URigHierarchyController::MirrorElements(TArray<FRigElemen
 			}
 			ArrayStr += TEXT("]");
 
-			RigVMPythonUtils::Print(Blueprint->GetFName().ToString(),
-				FString::Printf(TEXT("hierarchy_controller.mirror_elements(%s, unreal.RigMirrorSettings(%s, %s, '%s', '%s'), %s)"),
+			RigVMPythonUtils::Print(PageTitle,
+				FString::Printf(TEXT("hierarchy_controller.mirror_elements(%s, unreal.RigMirrorSettings(%s, %s, %s, %s), %s)"),
 				*ArrayStr,
 				*RigVMPythonUtils::EnumValueToPythonString<EAxis::Type>((int64)InSettings.MirrorAxis.GetValue()),
 				*RigVMPythonUtils::EnumValueToPythonString<EAxis::Type>((int64)InSettings.AxisToFlip.GetValue()),
-				*InSettings.SearchString,
-				*InSettings.ReplaceString,
+				*RigVMPythonUtils::StringToPythonString(InSettings.SearchString),
+				*RigVMPythonUtils::StringToPythonString(InSettings.ReplaceString),
 				(bSelectNewElements) ? TEXT("True") : TEXT("False")));
 		}
 	}

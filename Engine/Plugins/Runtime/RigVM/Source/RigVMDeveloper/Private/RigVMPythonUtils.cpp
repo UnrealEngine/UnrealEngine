@@ -141,6 +141,11 @@ FString RigVMPythonUtils::LinearColorToPythonString(const FLinearColor& Color)
 	                       Color.R, Color.G, Color.B, Color.A);
 }
 
+FString RigVMPythonUtils::StringToPythonString(const FString& InString)
+{
+	return TEXT("\"") + InString.ReplaceCharWithEscapedChar() + TEXT("\"");
+}
+
 FString RigVMPythonUtils::EnumValueToPythonString(UEnum* Enum, int64 Value)
 {
 	static constexpr TCHAR EnumPrefix[] = TEXT("E");

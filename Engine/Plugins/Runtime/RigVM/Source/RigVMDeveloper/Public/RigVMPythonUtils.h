@@ -33,6 +33,9 @@ namespace RigVMPythonUtils
 
 	RIGVMDEVELOPER_API FString LinearColorToPythonString(const FLinearColor& Color);
 
+	/** Returns InString as a double-quoted Python string literal, with backslash, newline, carriage return, tab and both quotes escaped. */
+	RIGVMDEVELOPER_API FString StringToPythonString(const FString& InString);
+
 	RIGVMDEVELOPER_API FString EnumValueToPythonString(UEnum* Enum, int64 Value);
 	
 	template<typename T>

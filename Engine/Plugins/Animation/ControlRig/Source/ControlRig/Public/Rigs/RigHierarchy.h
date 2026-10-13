@@ -6047,6 +6047,12 @@ private:
 	static UE_API TArray<FString> ControlSettingsToPythonCommands(const FRigControlSettings& Settings, const FString& NameSettings);
 	static UE_API TArray<FString> ConnectorSettingsToPythonCommands(const FRigConnectorSettings& Settings, const FString& NameSettings);
 	static UE_API TArray<FString> ControlDataToPythonCommands(const FControlSettingsData& InData, const FString& InNameData);
+
+	/** Returns the Control Rig Python Log page title of the asset that owns this hierarchy, or an empty string when no asset owns it. */
+	FString GetAssetPythonLogPageTitle() const;
+
+	/** Returns the Control Rig Python Log page title of the asset that owns this hierarchy, or of the asset its running rig was created from when no asset owns it, or an empty string. */
+	FString GetPythonLogPageTitle() const;
 #endif
 
 	template<typename T>

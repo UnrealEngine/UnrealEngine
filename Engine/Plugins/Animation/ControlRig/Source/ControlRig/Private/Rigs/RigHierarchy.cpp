@@ -43,6 +43,9 @@ TAutoConsoleVariable<int32> CVarControlRigHierarchyCOWTrace(TEXT("ControlRig.Hie
 
 #if WITH_EDITOR
 #include "RigVMPythonUtils.h"
+#include "RigVMRuntimeAsset.h"
+#include "RigVMStringUtils.h"
+#include "RigVMModel/RigVMSchema.h"
 #include "ScopedTransaction.h"
 #include "HAL/PlatformStackWalk.h"
 #include "HAL/PlatformFileManager.h"
@@ -5937,19 +5940,9 @@ void URigHierarchy::SetTransform(FRigTransformElement* InTransformElement, const
 
 	if (bPrintPythonCommands)
 	{
-		FString BlueprintName;
-		if (UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
-		{
-			BlueprintName = Blueprint->GetFName().ToString();
-		}
-		else if (UControlRig* Rig = Cast<UControlRig>(GetOuter()))
-		{
-			if (UBlueprint* BlueprintCR = Cast<UBlueprint>(Rig->GetClass()->ClassGeneratedBy))
-			{
-				BlueprintName = BlueprintCR->GetFName().ToString();
-			}
-		}
-		if (!BlueprintName.IsEmpty())
+		const FString PageTitle = GetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
 			FString MethodName;
 			switch (InTransformType)
@@ -5968,7 +5961,7 @@ void URigHierarchy::SetTransform(FRigTransformElement* InTransformElement, const
 				}
 			}
 
-			RigVMPythonUtils::Print(BlueprintName,
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy.%s(%s, %s, %s, %s)"),
 				*MethodName,
 				*InTransformElement->GetKey().ToPythonString(),
@@ -6174,21 +6167,11 @@ void URigHierarchy::SetControlOffsetTransform(FRigControlElement* InControlEleme
 
 	if (bPrintPythonCommands)
 	{
-		FString BlueprintName;
-		if (UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		const FString PageTitle = GetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			BlueprintName = Blueprint->GetFName().ToString();
-		}
-		else if (UControlRig* Rig = Cast<UControlRig>(GetOuter()))
-		{
-			if (UBlueprint* BlueprintCR = Cast<UBlueprint>(Rig->GetClass()->ClassGeneratedBy))
-			{
-				BlueprintName = BlueprintCR->GetFName().ToString();
-			}
-		}
-		if (!BlueprintName.IsEmpty())
-		{
-			RigVMPythonUtils::Print(BlueprintName,
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy.set_control_offset_transform(%s, %s, %s, %s)"),
 				*InControlElement->GetKey().ToPythonString(),
 				*RigVMPythonUtils::TransformToPythonString(InTransform),
@@ -6305,21 +6288,11 @@ void URigHierarchy::SetControlShapeTransform(FRigControlElement* InControlElemen
 
 	if (bPrintPythonCommands)
 	{
-		FString BlueprintName;
-		if (UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		const FString PageTitle = GetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			BlueprintName = Blueprint->GetFName().ToString();
-		}
-		else if (UControlRig* Rig = Cast<UControlRig>(GetOuter()))
-		{
-			if (UBlueprint* BlueprintCR = Cast<UBlueprint>(Rig->GetClass()->ClassGeneratedBy))
-			{
-				BlueprintName = BlueprintCR->GetFName().ToString();
-			}
-		}
-		if (!BlueprintName.IsEmpty())
-		{
-			RigVMPythonUtils::Print(BlueprintName,
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy.set_control_shape_transform(%s, %s, %s)"),
 				*InControlElement->GetKey().ToPythonString(),
 				*RigVMPythonUtils::TransformToPythonString(InTransform),
@@ -6390,19 +6363,9 @@ void URigHierarchy::SetElementControlSettings(FRigControlElement* InControlEleme
 
 	if (bPrintPythonCommands)
 	{
-		FString BlueprintName;
-		if (UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
-		{
-			BlueprintName = Blueprint->GetFName().ToString();
-		}
-		else if (UControlRig* Rig = Cast<UControlRig>(GetOuter()))
-		{
-			if (UBlueprint* BlueprintCR = Cast<UBlueprint>(Rig->GetClass()->ClassGeneratedBy))
-			{
-				BlueprintName = BlueprintCR->GetFName().ToString();
-			}
-		}
-		if (!BlueprintName.IsEmpty())
+		const FString PageTitle = GetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
 			FString ControlNamePythonized = RigVMPythonUtils::PythonizeName(InControlElement->GetName());
 			FString SettingsName = FString::Printf(TEXT("control_settings_%s"),
@@ -6411,10 +6374,10 @@ void URigHierarchy::SetElementControlSettings(FRigControlElement* InControlEleme
 
 			for (const FString& Command : Commands)
 			{
-				RigVMPythonUtils::Print(BlueprintName, Command);
+				RigVMPythonUtils::Print(PageTitle, Command);
 			}
 			
-			RigVMPythonUtils::Print(BlueprintName,
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy.set_control_settings(%s, %s)"),
 				*InControlElement->GetKey().ToPythonString(),
 				*SettingsName));
@@ -6474,19 +6437,9 @@ void URigHierarchy::SetControlData(FRigControlElement* InControlElement, const F
 
 	if (bPrintPythonCommands)
 	{
-		FString BlueprintName;
-		if (UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
-		{
-			BlueprintName = Blueprint->GetFName().ToString();
-		}
-		else if (UControlRig* Rig = Cast<UControlRig>(GetOuter()))
-		{
-			if (UBlueprint* BlueprintCR = Cast<UBlueprint>(Rig->GetClass()->ClassGeneratedBy))
-			{
-				BlueprintName = BlueprintCR->GetFName().ToString();
-			}
-		}
-		if (!BlueprintName.IsEmpty())
+		const FString PageTitle = GetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
 			const FString ControlNamePythonized = RigVMPythonUtils::PythonizeName(InControlElement->GetName());
 			const FString DataName = FString::Printf(TEXT("control_data_%s"), *ControlNamePythonized);
@@ -6494,9 +6447,9 @@ void URigHierarchy::SetControlData(FRigControlElement* InControlElement, const F
 
 			for (const FString& Command : Commands)
 			{
-				RigVMPythonUtils::Print(BlueprintName, Command);
+				RigVMPythonUtils::Print(PageTitle, Command);
 			}
-			RigVMPythonUtils::Print(BlueprintName,
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy.set_control_data(%s, %s)"),
 				*InControlElement->GetKey().ToPythonString(),
 				*DataName));
@@ -6830,21 +6783,11 @@ void URigHierarchy::SetControlValue(FRigControlElement* InControlElement, const 
 
 				if (bPrintPythonCommands)
 				{
-					FString BlueprintName;
-					if (UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+					const FString PageTitle = GetPythonLogPageTitle();
+
+					if (!PageTitle.IsEmpty())
 					{
-						BlueprintName = Blueprint->GetFName().ToString();
-					}
-					else if (UControlRig* Rig = Cast<UControlRig>(GetOuter()))
-					{
-						if (UBlueprint* BlueprintCR = Cast<UBlueprint>(Rig->GetClass()->ClassGeneratedBy))
-						{
-							BlueprintName = BlueprintCR->GetFName().ToString();
-						}
-					}
-					if (!BlueprintName.IsEmpty())
-					{
-						RigVMPythonUtils::Print(BlueprintName,
+						RigVMPythonUtils::Print(PageTitle,
 							FString::Printf(TEXT("hierarchy.set_control_value(%s, %s, %s)"),
 							*InControlElement->GetKey().ToPythonString(),
 							*InValue.ToPythonString(GetControlType(InControlElement)),
@@ -6955,19 +6898,9 @@ void URigHierarchy::SetElementConnectorSettings(FRigConnectorElement* InConnecto
 
 	if (bPrintPythonCommands)
 	{
-		FString BlueprintName;
-		if (UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
-		{
-			BlueprintName = Blueprint->GetFName().ToString();
-		}
-		else if (UControlRig* Rig = Cast<UControlRig>(GetOuter()))
-		{
-			if (UBlueprint* BlueprintCR = Cast<UBlueprint>(Rig->GetClass()->ClassGeneratedBy))
-			{
-				BlueprintName = BlueprintCR->GetFName().ToString();
-			}
-		}
-		if (!BlueprintName.IsEmpty())
+		const FString PageTitle = GetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
 			FString ControlNamePythonized = RigVMPythonUtils::PythonizeName(InConnectorElement->GetName());
 			FString SettingsName = FString::Printf(TEXT("connector_settings_%s"),
@@ -6976,10 +6909,10 @@ void URigHierarchy::SetElementConnectorSettings(FRigConnectorElement* InConnecto
 
 			for (const FString& Command : Commands)
 			{
-				RigVMPythonUtils::Print(BlueprintName, Command);
+				RigVMPythonUtils::Print(PageTitle, Command);
 			}
 			
-			RigVMPythonUtils::Print(BlueprintName,
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy.set_connector_settings(%s, %s)"),
 				*InConnectorElement->GetKey().ToPythonString(),
 				*SettingsName));
@@ -11979,9 +11912,9 @@ TArray<FString> URigHierarchy::ControlSettingsToPythonCommands(const FRigControl
 	Commands.Add(FString::Printf(TEXT("%s.shape_color = %s"),
 		*NameSettings,
 		*RigVMPythonUtils::LinearColorToPythonString(Settings.ShapeColor)));
-	Commands.Add(FString::Printf(TEXT("%s.shape_name = '%s'"),
+	Commands.Add(FString::Printf(TEXT("%s.shape_name = %s"),
 		*NameSettings,
-		*Settings.ShapeName.ToString()));
+		*RigVMPythonUtils::StringToPythonString(Settings.ShapeName.ToString())));
 	Commands.Add(FString::Printf(TEXT("%s.shape_visible = %s"),
 		*NameSettings,
 		Settings.bShapeVisible ? TrueText : FalseText));
@@ -12012,8 +11945,8 @@ TArray<FString> URigHierarchy::ControlDataToPythonCommands(const FControlSetting
 	TArray<FString> Commands;
 	Commands.Add(FString::Printf(TEXT("%s = unreal.RigHierarchyControlSettingsData()"), *InNameData));
 
-	Commands.Add(FString::Printf(TEXT("%s.shape_settings.shape_name = '%s'"),
-		*InNameData, *InData.ShapeSettings.ShapeName.ToString()));
+	Commands.Add(FString::Printf(TEXT("%s.shape_settings.shape_name = %s"),
+		*InNameData, *RigVMPythonUtils::StringToPythonString(InData.ShapeSettings.ShapeName.ToString())));
 	Commands.Add(FString::Printf(TEXT("%s.shape_settings.shape_color = %s"),
 		*InNameData, *RigVMPythonUtils::LinearColorToPythonString(InData.ShapeSettings.ShapeColor)));
 	Commands.Add(FString::Printf(TEXT("%s.shape_settings.shape_visible = %s"),
@@ -12044,6 +11977,48 @@ TArray<FString> URigHierarchy::ConnectorSettingsToPythonCommands(const FRigConne
 	// we don't assume it is going to be resolved initially.
 
 	return Commands;
+}
+
+namespace UE::ControlRig::Private
+{
+	/** Returns the FName of InEditorAsset sanitized as a RigVM name, or an empty string for a null asset. */
+	static FString MakePythonLogPageTitle(const UObject* InEditorAsset)
+	{
+		if (!InEditorAsset)
+		{
+			return FString();
+		}
+
+		FString PageTitle = InEditorAsset->GetFName().ToString();
+		RigVMStringUtils::SanitizeName(PageTitle, true, false, URigVMSchema::GetMaxNameLength());
+		return PageTitle;
+	}
+}
+
+FString URigHierarchy::GetAssetPythonLogPageTitle() const
+{
+	const UObject* EditorAsset = GetTypedOuter<UBlueprint>();
+	if (!EditorAsset)
+	{
+		if (URigVMRuntimeAsset* RuntimeAsset = GetTypedOuter<URigVMRuntimeAsset>())
+		{
+			EditorAsset = RuntimeAsset->GetEditorAsset();
+		}
+	}
+
+	return UE::ControlRig::Private::MakePythonLogPageTitle(EditorAsset);
+}
+
+FString URigHierarchy::GetPythonLogPageTitle() const
+{
+	const FString AssetPageTitle = GetAssetPythonLogPageTitle();
+	if (!AssetPageTitle.IsEmpty())
+	{
+		return AssetPageTitle;
+	}
+
+	const UControlRig* Rig = Cast<UControlRig>(GetOuter());
+	return Rig ? UE::ControlRig::Private::MakePythonLogPageTitle(Rig->GetAssetReference().GetEditorAsset()) : FString();
 }
 
 #endif

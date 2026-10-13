@@ -2570,17 +2570,17 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 
 					URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter());
 
-					InternalCommands.Add(FString::Printf(TEXT("library_controller.set_node_category_by_name('%s', '%s')"),
+					InternalCommands.Add(FString::Printf(TEXT("library_controller.set_node_category_by_name('%s', %s)"),
 						*Graph->GetGraphName(),
-						*LibraryNode->GetNodeCategory()));
+						*RigVMPythonUtils::StringToPythonString(LibraryNode->GetNodeCategory())));
 
-					InternalCommands.Add(FString::Printf(TEXT("library_controller.set_node_keywords_by_name('%s', '%s')"),
+					InternalCommands.Add(FString::Printf(TEXT("library_controller.set_node_keywords_by_name('%s', %s)"),
 						*Graph->GetGraphName(),
-						*LibraryNode->GetNodeKeywords() ));
+						*RigVMPythonUtils::StringToPythonString(LibraryNode->GetNodeKeywords())));
 
-					InternalCommands.Add(FString::Printf(TEXT("library_controller.set_node_description_by_name('%s', '%s')"),
+					InternalCommands.Add(FString::Printf(TEXT("library_controller.set_node_description_by_name('%s', %s)"),
 						*Graph->GetGraphName(),
-						*LibraryNode->GetNodeDescription()));
+						*RigVMPythonUtils::StringToPythonString(LibraryNode->GetNodeDescription())));
 
 					InternalCommands.Add(FString::Printf(TEXT("library_controller.set_node_color_by_name('%s', %s)"),
 						*Graph->GetGraphName(),
@@ -2633,13 +2633,13 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 							}
 
 							// FName AddExposedPin(const FName& InPinName, ERigVMPinDirection InDirection, const FString& InCPPType, const FName& InCPPTypeObjectPath, const FString& InDefaultValue, bool bSetupUndoRedo = true);
-							InternalCommands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_exposed_pin('%s', %s, '%s', '%s', '%s')"),
+							InternalCommands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_exposed_pin('%s', %s, '%s', '%s', %s)"),
 									*Graph->GetGraphName(),
 									*Pin->GetName(),
 									*RigVMPythonUtils::EnumValueToPythonString<ERigVMPinDirection>((int64)ERigVMPinDirection::Input),
 									*Pin->GetCPPType(),
 									Pin->GetCPPTypeObject() ? *Pin->GetCPPTypeObject()->GetPathName() : TEXT(""),
-									*Pin->GetDefaultValue()));
+									*RigVMPythonUtils::StringToPythonString(Pin->GetDefaultValue())));
 						}
 
 						bHitFirstExecute = false;
@@ -2668,13 +2668,13 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 							}
 
 							// FName AddExposedPin(const FName& InPinName, ERigVMPinDirection InDirection, const FString& InCPPType, const FName& InCPPTypeObjectPath, const FString& InDefaultValue, bool bSetupUndoRedo = true);
-							InternalCommands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_exposed_pin('%s', %s, '%s', '%s', '%s')"),
+							InternalCommands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_exposed_pin('%s', %s, '%s', '%s', %s)"),
 									*Graph->GetGraphName(),
 									*Pin->GetName(),
 									*RigVMPythonUtils::EnumValueToPythonString<ERigVMPinDirection>((int64)ERigVMPinDirection::Output),
 									*Pin->GetCPPType(),
 									Pin->GetCPPTypeObject() ? *Pin->GetCPPTypeObject()->GetPathName() : TEXT(""),
-									*Pin->GetDefaultValue()));
+									*RigVMPythonUtils::StringToPythonString(Pin->GetDefaultValue())));
 						}
 					}
 				}
@@ -4297,12 +4297,12 @@ void IRigVMEditorAssetInterface::OnVariableAdded(const FName& InVarName)
 	FRigVMRegistry::Get().FindOrAddType(FRigVMTemplateArgumentType(*CPPType, CPPTypeObject));
 	
     RigVMPythonUtils::Print(GetObject()->GetFName().ToString(),
-		FString::Printf(TEXT("asset.add_member_variable('%s', '%s', %s, %s, '%s')"),
+		FString::Printf(TEXT("asset.add_member_variable('%s', '%s', %s, %s, %s)"),
 			*InVarName.ToString(),
 			*CPPType,
 			(ExternalVariable.IsPublic()) ? TEXT("False") : TEXT("True"), 
 			(ExternalVariable.IsReadOnly()) ? TEXT("True") : TEXT("False"), 
-			*Variable.DefaultValue)); 
+			*RigVMPythonUtils::StringToPythonString(Variable.DefaultValue))); 
 	
 	BroadcastExternalVariablesChangedEvent();
 }
