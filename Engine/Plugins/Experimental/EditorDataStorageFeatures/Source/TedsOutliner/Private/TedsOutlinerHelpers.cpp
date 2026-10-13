@@ -184,6 +184,10 @@ namespace UE::Editor::Outliner::Helpers
 						}
 					}
 				}
+				else if (Storage.IsDerivedFromTable(Row, ActorCompatibility::ActorComponentTableName))
+				{
+					// No-op for legacy copy-paste checks
+				}
 				else if (const Compatibility::FTypedElementColumn* ElementColumn = Storage.GetColumn<Compatibility::FTypedElementColumn>(Row))
 				{
 					if (ElementColumn->Handle)
