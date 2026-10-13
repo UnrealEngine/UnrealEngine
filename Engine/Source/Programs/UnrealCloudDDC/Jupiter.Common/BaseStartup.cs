@@ -318,10 +318,10 @@ namespace Jupiter
 							activity.AddTag("service.name", otelServiceName + "-http-client");
 							activity.AddTag("operation.name", "http-request");
 
-							string url = $"{message.Method} {message.Headers.Host}{message.RequestUri?.LocalPath}";
-							activity.DisplayName = url;
+							string resourceName = $"{message.Method} {message.RequestUri?.Host ?? message.Headers.Host}";
+							activity.DisplayName = resourceName;
 
-							activity.AddTag("resource.name", url);
+							activity.AddTag("resource.name", resourceName);
 						};
 					});
 					builder.AddAspNetCoreInstrumentation(options =>
