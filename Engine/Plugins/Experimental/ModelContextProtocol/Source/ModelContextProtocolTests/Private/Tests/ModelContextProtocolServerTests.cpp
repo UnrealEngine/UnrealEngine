@@ -1749,7 +1749,7 @@ void FModelContextProtocolServerModalLoopTests::Define()
 
 			FServerAccessor::AddInitializedSessionWithTool(*Server, TEXT("modal-stop-active"), Tool, FHttpResultCallback(), FHttpResultCallback(), nullptr);
 			TArray<FString> CancelledSessionIds;
-			Tool->CancelFunction = [this, &CancelledSessionIds](const FModelContextProtocolToolRequestId& RequestId)
+			Tool->CancelFunction = [this, &CancelledSessionIds](const FModelContextProtocolToolRequestId& RequestId) //-V1047
 			{
 				CancelledSessionIds.Add(RequestId.SessionId);
 				if (Server)
@@ -1854,7 +1854,7 @@ void FModelContextProtocolServerModalLoopTests::Define()
 		// Stands in for a tool that opens a modal dialog: Slate would broadcast the modal-loop tick from inside this route handler, and automation cancels a real modal.
 		FLoopbackHttpClient PingClient;
 		bool bPingAnsweredInsideModal = false;
-		Tool->RunFunction = [this, &PingClient, &bPingAnsweredInsideModal](const TSharedPtr<FJsonObject>&)
+		Tool->RunFunction = [this, &PingClient, &bPingAnsweredInsideModal](const TSharedPtr<FJsonObject>&) //-V1047
 		{
 			bPingAnsweredInsideModal = PingClient.Connect(*SocketSubsystem, TestPort)
 				&& PingClient.Send(TEXT("POST"), TestUrlPath, FString(), TEXT("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}"))
@@ -1868,6 +1868,7 @@ void FModelContextProtocolServerModalLoopTests::Define()
 				});
 			return MakeTextResult(TEXT("the modal closed"));
 		};
+		ON_SCOPE_EXIT { Tool->RunFunction = nullptr; };
 
 		FLoopbackHttpClient ToolCallClient;
 		if (!TestTrue("The tool-call client connected", ToolCallClient.Connect(*SocketSubsystem, TestPort))
@@ -1911,7 +1912,7 @@ void FModelContextProtocolServerModalLoopTests::Define()
 
 		// Each heartbeat writes to this tool call's connection while its handler is still on the stack.
 		bool bHeartbeatsStreamedInsideModal = false;
-		Tool->RunFunction = [this, &ToolCallClient, &CountHeartbeats, &bHeartbeatsStreamedInsideModal](const TSharedPtr<FJsonObject>&)
+		Tool->RunFunction = [this, &ToolCallClient, &CountHeartbeats, &bHeartbeatsStreamedInsideModal](const TSharedPtr<FJsonObject>&) //-V1047
 		{
 			bHeartbeatsStreamedInsideModal = PumpUntil([this]()
 			{
@@ -1923,6 +1924,7 @@ void FModelContextProtocolServerModalLoopTests::Define()
 			});
 			return MakeTextResult(TEXT("the modal closed"));
 		};
+		ON_SCOPE_EXIT { Tool->RunFunction = nullptr; };
 
 		const FString Body = FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"%s\",\"arguments\":{},\"_meta\":{\"progressToken\":\"modal-progress\"}}}"), *Tool->Name);
 		if (!TestTrue("The tool-call client connected", ToolCallClient.Connect(*SocketSubsystem, TestPort))
