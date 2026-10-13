@@ -42,6 +42,12 @@ namespace UE::ModelContextProtocol::ClientConfiguration
 	MODELCONTEXTPROTOCOLENGINE_API FString GetFilePath(EModelContextProtocolClient Client, const FString& BaseDirectory = FString());
 
 	/**
+	 * Returns the absolute path of the UnrealInsightsMCP trace analyzer in the engine binaries directory, falling back to the NotForLicensees engine binaries directory, or an empty string if it is not present.
+	 * TODO: This is for shipping 43.00. Clean this up quickly with a generic solution. DO NOT copy this pattern!
+	 */
+	MODELCONTEXTPROTOCOLENGINE_API FString GetTraceAnalyzerExePath();
+
+	/**
 	 * Generates an MCP client configuration file.
 	 *
 	 * JSON formats (ClaudeCode, Cursor, VSCode, Gemini) are created or updated, preserving existing entries.
@@ -51,10 +57,11 @@ namespace UE::ModelContextProtocol::ClientConfiguration
 	 * @param Port The MCP server port number.
 	 * @param UrlPath The MCP server URL path (e.g., "/mcp").
 	 * @param BaseDirectory The root directory for config files. Defaults to FPaths::RootDir() in source builds or FPaths::ProjectDir() in installed builds if empty.
+	 * @param TraceAnalyzerExePath The executable registered as the unreal-insights stdio server. Not registered if empty.
 	 * @return true if the file was written successfully.
 	 * @see EModelContextProtocolClient
 	 */
-	MODELCONTEXTPROTOCOLENGINE_API bool Write(EModelContextProtocolClient Client, uint32 Port, const FString& UrlPath, const FString& BaseDirectory = FString());
+	MODELCONTEXTPROTOCOLENGINE_API bool Write(EModelContextProtocolClient Client, uint32 Port, const FString& UrlPath, const FString& BaseDirectory = FString(), const FString& TraceAnalyzerExePath = GetTraceAnalyzerExePath());
 
 	/**
 	 * Generates MCP client configuration files for all supported clients.
@@ -62,7 +69,8 @@ namespace UE::ModelContextProtocol::ClientConfiguration
 	 * @param Port The MCP server port number.
 	 * @param UrlPath The MCP server URL path (e.g., "/mcp").
 	 * @param BaseDirectory The root directory for config files. Defaults to FPaths::RootDir() in source builds or FPaths::ProjectDir() in installed builds if empty.
+	 * @param TraceAnalyzerExePath The executable registered as the unreal-insights stdio server. Not registered if empty.
 	 * @return Number of files successfully written.
 	 */
-	MODELCONTEXTPROTOCOLENGINE_API int32 WriteAll(uint32 Port, const FString& UrlPath, const FString& BaseDirectory = FString());
+	MODELCONTEXTPROTOCOLENGINE_API int32 WriteAll(uint32 Port, const FString& UrlPath, const FString& BaseDirectory = FString(), const FString& TraceAnalyzerExePath = GetTraceAnalyzerExePath());
 }

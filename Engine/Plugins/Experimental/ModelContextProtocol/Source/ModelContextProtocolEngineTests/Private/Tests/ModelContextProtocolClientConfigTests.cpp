@@ -189,6 +189,78 @@ void FModelContextProtocolClientConfigTests::Define()
 			TestTrue("Should also have unreal-mcp", (*UpdatedServers)->HasField(UE::ModelContextProtocol::DefaultServerName));
 		});
 	});
+
+	Describe("Trace analyzer", [this]()
+	{
+		It("should write a ClaudeCode stdio entry for the trace analyzer", [this]()
+		{
+			const FString ExePath = TEXT("C:/Engine/Binaries/Win64/UnrealInsightsMCP.exe");
+			TestTrue("Should write successfully", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory, ExePath));
+
+			TSharedPtr<FJsonObject> Root = ReadJsonFile(FPaths::Combine(TestDirectory, TEXT(".mcp.json")));
+			if (!TestTrue("Should parse JSON", Root.IsValid())) { return; }
+
+			const TSharedPtr<FJsonObject>* Servers = nullptr;
+			if (!TestTrue("Should have mcpServers", Root->TryGetObjectField(TEXT("mcpServers"), Servers))) { return; }
+
+			TestTrue("Should still have unreal-mcp entry", (*Servers)->HasField(UE::ModelContextProtocol::DefaultServerName));
+
+			const TSharedPtr<FJsonObject>* Entry = nullptr;
+			if (!TestTrue("Should have unreal-insights entry", (*Servers)->TryGetObjectField(TEXT("unreal-insights"), Entry))) { return; }
+
+			FString Type, Command;
+			TestTrue("Should have type field", (*Entry)->TryGetStringField(TEXT("type"), Type));
+			TestEqual("Type should be stdio", Type, TEXT("stdio"));
+			TestTrue("Should have command field", (*Entry)->TryGetStringField(TEXT("command"), Command));
+			TestEqual("Command should match", Command, ExePath);
+		});
+
+		It("should write a Cursor stdio entry without a type field", [this]()
+		{
+			const FString ExePath = TEXT("C:/Engine/Binaries/Win64/UnrealInsightsMCP.exe");
+			TestTrue("Should write successfully", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::Cursor, 8000, TEXT("/mcp"), TestDirectory, ExePath));
+
+			TSharedPtr<FJsonObject> Root = ReadJsonFile(FPaths::Combine(TestDirectory, TEXT(".cursor/mcp.json")));
+			if (!TestTrue("Should parse JSON", Root.IsValid())) { return; }
+
+			const TSharedPtr<FJsonObject>* Servers = nullptr;
+			if (!TestTrue("Should have mcpServers", Root->TryGetObjectField(TEXT("mcpServers"), Servers))) { return; }
+
+			const TSharedPtr<FJsonObject>* Entry = nullptr;
+			if (!TestTrue("Should have unreal-insights entry", (*Servers)->TryGetObjectField(TEXT("unreal-insights"), Entry))) { return; }
+
+			FString Command;
+			TestTrue("Should have command field", (*Entry)->TryGetStringField(TEXT("command"), Command));
+			TestEqual("Command should match", Command, ExePath);
+			TestFalse("Should NOT have type field", (*Entry)->HasField(TEXT("type")));
+		});
+
+		It("should write a Codex section for the trace analyzer", [this]()
+		{
+			TestTrue("Should write successfully", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::Codex, 8000, TEXT("/mcp"), TestDirectory, TEXT("C:/Engine/Binaries/Win64/UnrealInsightsMCP.exe")));
+
+			FString Content;
+			if (!TestTrue("Should read file", FFileHelper::LoadFileToString(Content, *FPaths::Combine(TestDirectory, TEXT(".codex/config.toml"))))) { return; }
+
+			TestTrue("Should contain unreal-mcp section", Content.Contains(TEXT("[mcp_servers.unreal-mcp]")));
+			TestTrue("Should contain unreal-insights section", Content.Contains(TEXT("[mcp_servers.unreal-insights]")));
+			TestTrue("Should contain command", Content.Contains(TEXT("command = \"C:/Engine/Binaries/Win64/UnrealInsightsMCP.exe\"")));
+		});
+
+		It("should omit the trace analyzer when its path is empty", [this]()
+		{
+			TestTrue("Should write successfully", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory, FString()));
+
+			TSharedPtr<FJsonObject> Root = ReadJsonFile(FPaths::Combine(TestDirectory, TEXT(".mcp.json")));
+			if (!TestTrue("Should parse JSON", Root.IsValid())) { return; }
+
+			const TSharedPtr<FJsonObject>* Servers = nullptr;
+			if (!TestTrue("Should have mcpServers", Root->TryGetObjectField(TEXT("mcpServers"), Servers))) { return; }
+
+			TestTrue("Should have unreal-mcp entry", (*Servers)->HasField(UE::ModelContextProtocol::DefaultServerName));
+			TestFalse("Should NOT have unreal-insights entry", (*Servers)->HasField(TEXT("unreal-insights")));
+		});
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

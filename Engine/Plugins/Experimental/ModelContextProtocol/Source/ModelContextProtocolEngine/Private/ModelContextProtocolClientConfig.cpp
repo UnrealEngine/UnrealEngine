@@ -5,6 +5,7 @@
 
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -43,8 +44,9 @@ namespace UE::ModelContextProtocol::Private
 	}
 
 	static constexpr const TCHAR* ServerEntryName = UE::ModelContextProtocol::DefaultServerName;
+	static constexpr const TCHAR* TraceAnalyzerEntryName = TEXT("unreal-insights");
 
-	bool WriteJsonClientConfiguration(const FString& FilePath, const FClientConfigDescriptor& Descriptor, const FString& ServerUrl)
+	bool WriteJsonClientConfiguration(const FString& FilePath, const FClientConfigDescriptor& Descriptor, const FString& ServerUrl, const FString& TraceAnalyzerExePath)
 	{
 		// Read existing file if present
 		TSharedPtr<FJsonObject> RootObject;
@@ -85,6 +87,23 @@ namespace UE::ModelContextProtocol::Private
 		ServerEntry->SetStringField(Descriptor.UrlFieldName, ServerUrl);
 
 		ServersObject->SetObjectField(ServerEntryName, ServerEntry);
+
+		/** TODO: This is for shipping 43.00. Clean this up quickly with a generic solution. DO NOT copy this pattern! */
+		if (!TraceAnalyzerExePath.IsEmpty())
+		{
+			TSharedPtr<FJsonObject> TraceAnalyzerEntry = MakeShared<FJsonObject>();
+			if (Descriptor.bIncludeTypeField)
+			{
+				TraceAnalyzerEntry->SetStringField(TEXT("type"), TEXT("stdio"));
+			}
+			TraceAnalyzerEntry->SetStringField(TEXT("command"), TraceAnalyzerExePath);
+			ServersObject->SetObjectField(TraceAnalyzerEntryName, TraceAnalyzerEntry);
+		}
+		else
+		{
+			ServersObject->RemoveField(TraceAnalyzerEntryName);
+		}
+
 		RootObject->SetObjectField(Descriptor.ServersRootKey, ServersObject);
 
 		// Write with pretty printing
@@ -115,7 +134,7 @@ namespace UE::ModelContextProtocol::Private
 		return false;
 	}
 
-	bool WriteTomlClientConfiguration(const FString& FilePath, const FString& ServerUrl)
+	bool WriteTomlClientConfiguration(const FString& FilePath, const FString& ServerUrl, const FString& TraceAnalyzerExePath)
 	{
 		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*FilePath))
 		{
@@ -134,6 +153,11 @@ namespace UE::ModelContextProtocol::Private
 		FString TomlContent;
 		TomlContent += FString::Printf(TEXT("[mcp_servers.%s]\n"), ServerEntryName);
 		TomlContent += FString::Printf(TEXT("url = \"%s\"\n"), *ServerUrl);
+		if (!TraceAnalyzerExePath.IsEmpty())
+		{
+			TomlContent += FString::Printf(TEXT("\n[mcp_servers.%s]\n"), TraceAnalyzerEntryName);
+			TomlContent += FString::Printf(TEXT("command = \"%s\"\n"), *TraceAnalyzerExePath);
+		}
 
 		if (FFileHelper::SaveStringToFile(TomlContent, *FilePath))
 		{
@@ -166,7 +190,20 @@ namespace UE::ModelContextProtocol::ClientConfiguration
 		return RelativePath.IsEmpty() ? FString() : FPaths::Combine(GetRootDirectory(BaseDirectory), RelativePath);
 	}
 
-	bool Write(EModelContextProtocolClient Client, uint32 Port, const FString& UrlPath, const FString& BaseDirectory)
+	/** TODO: This is for shipping 43.00. Clean this up quickly with a generic solution. DO NOT copy this pattern! */
+	FString GetTraceAnalyzerExePath()
+	{
+		const FString PublicExePath = FPaths::EngineDir() / TEXT("Binaries") / FPlatformProcess::GetBinariesSubdirectory() / TEXT("UnrealInsightsMCP") + FPaths::GetExtension(FPlatformProcess::ExecutablePath(), true);
+		if (FPaths::FileExists(PublicExePath))
+		{
+			return FPaths::ConvertRelativePathToFull(PublicExePath);
+		}
+
+		const FString InternalExePath = FPaths::ConvertPath(PublicExePath, FPaths::EPathConversion::Engine_NotForLicensees);
+		return FPaths::FileExists(InternalExePath) ? FPaths::ConvertRelativePathToFull(InternalExePath) : FString();
+	}
+
+	bool Write(EModelContextProtocolClient Client, uint32 Port, const FString& UrlPath, const FString& BaseDirectory, const FString& TraceAnalyzerExePath)
 	{
 		const Private::FClientConfigDescriptor Descriptor = Private::GetClientConfigDescriptor(Client);
 		if (Descriptor.RelativeFilePath.IsEmpty())
@@ -180,21 +217,21 @@ namespace UE::ModelContextProtocol::ClientConfiguration
 
 		if (Descriptor.bIsToml)
 		{
-			return Private::WriteTomlClientConfiguration(FilePath, ServerUrl);
+			return Private::WriteTomlClientConfiguration(FilePath, ServerUrl, TraceAnalyzerExePath);
 		}
 		else
 		{
-			return Private::WriteJsonClientConfiguration(FilePath, Descriptor, ServerUrl);
+			return Private::WriteJsonClientConfiguration(FilePath, Descriptor, ServerUrl, TraceAnalyzerExePath);
 		}
 	}
 
-	int32 WriteAll(uint32 Port, const FString& UrlPath, const FString& BaseDirectory)
+	int32 WriteAll(uint32 Port, const FString& UrlPath, const FString& BaseDirectory, const FString& TraceAnalyzerExePath)
 	{
 		int32 SuccessCount = 0;
 
 		for (uint8 Index = 0; Index < static_cast<uint8>(EModelContextProtocolClient::Count); ++Index)
 		{
-			if (Write(static_cast<EModelContextProtocolClient>(Index), Port, UrlPath, BaseDirectory))
+			if (Write(static_cast<EModelContextProtocolClient>(Index), Port, UrlPath, BaseDirectory, TraceAnalyzerExePath))
 			{
 				++SuccessCount;
 			}
