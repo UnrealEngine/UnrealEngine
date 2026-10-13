@@ -3,6 +3,7 @@
 #include "GeometryCacheCodecBase.h"
 #include "GeometryCacheMeshData.h"
 #include "RingBuffer.h"
+#include "Serialization/BufferReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "GeometryCacheModule.h"
 #include "Async/ParallelFor.h"
