@@ -10,6 +10,9 @@
 #include "Layers/UAFBaseLayer.h"
 #include "Layers/UAFLayerDefaultBlendProvider.h"
 #include "Layers/UAFLayerAssetProvider.h"
+#include "Layers/LayeringEditorUtils.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UObject/UObjectIterator.h"
 #include "Widgets/SLayer.h"
 #include "Widgets/Views/STableRow.h"
 
@@ -379,5 +382,60 @@ bool UUAFLayer::RequiresAdditiveCachedPoseModifier() const
 	return (AdditiveLayerCachedPoseName.HasBinding() || !AdditiveLayerCachedPoseName.GetConstantValue().IsNone())
 			&& (AdditiveCounterCachedPoseName.HasBinding() || !AdditiveCounterCachedPoseName.GetConstantValue().IsNone());
 }
+
+#if WITH_EDITOR
+TArray<TSoftObjectPtr<UScriptStruct>> UUAFLayer::GetUnsupportedProviderTypes(const UScriptStruct* ProviderBaseStruct) const
+{
+	const bool bIsBaseLayer = IsA<UUAFBaseLayer>();
+	// The base layer has no blend provider
+	const bool bAllUnsupported = bIsBaseLayer && ProviderBaseStruct->IsChildOf(FUAFLayerBlendProviderBase::StaticStruct());
+
+	TArray<TSoftObjectPtr<UScriptStruct>> UnsupportedTypes;
+	for (TObjectIterator<UScriptStruct> It; It; ++It)
+	{
+		UScriptStruct* ProviderType = *It;
+		if (ProviderType == ProviderBaseStruct || !ProviderType->IsChildOf(ProviderBaseStruct))
+		{
+			continue;
+		}
+
+		if (bAllUnsupported)
+		{
+			UnsupportedTypes.Add(ProviderType);
+			continue;
+		}
+
+		FInstancedStruct Provider;
+		Provider.InitializeAs(ProviderType);
+
+		UE::UAF::Layering::ESupportedLayers SupportedLayers = UE::UAF::Layering::ESupportedLayers::AllLayers;
+		if (const FUAFLayerContentProviderBase* ContentProvider = Provider.GetPtr<FUAFLayerContentProviderBase>())
+		{
+			SupportedLayers = ContentProvider->GetSupportedLayers();
+		}
+		else if (const FUAFLayerBlendProviderBase* BlendProvider = Provider.GetPtr<FUAFLayerBlendProviderBase>())
+		{
+			SupportedLayers = BlendProvider->GetSupportedLayers();
+		}
+
+		if (!UE::UAF::LayeringEditor::FUAFLayeringEditorUtils::IsProviderSupportedOnLayer(SupportedLayers, bIsBaseLayer))
+		{
+			UnsupportedTypes.Add(ProviderType);
+		}
+	}
+
+	return UnsupportedTypes;
+}
+
+TArray<TSoftObjectPtr<UScriptStruct>> UUAFLayer::GetDisallowedContentProviderTypes() const
+{
+	return GetUnsupportedProviderTypes(FUAFLayerContentProviderBase::StaticStruct());
+}
+
+TArray<TSoftObjectPtr<UScriptStruct>> UUAFLayer::GetDisallowedBlendProviderTypes() const
+{
+	return GetUnsupportedProviderTypes(FUAFLayerBlendProviderBase::StaticStruct());
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE
