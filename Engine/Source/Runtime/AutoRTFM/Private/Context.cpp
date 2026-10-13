@@ -430,7 +430,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 		Stack = GetThreadStackRange();
 	}
 
-	char TransactStackStart;
+	char TransactStackStart = 0;
 	AUTORTFM_ASSERT(Stack.Contains(&TransactStackStart));
 	FStackRange const StackRange{Stack.Low, &TransactStackStart};
 
