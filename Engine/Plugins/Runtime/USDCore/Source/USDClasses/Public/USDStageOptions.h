@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Misc/SecureHash.h"
+
 #include "USDStageOptions.generated.h"
 
 struct FAnalyticsEventAttribute;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MQTTShared.h"
+#include "Misc/SecureHash.h"
 
 #include "SocketSubsystem.h"
 

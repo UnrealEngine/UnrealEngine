@@ -4,6 +4,7 @@
 
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/SecureHash.h"
 
 #define LOCTEXT_NAMESPACE "LiveLinkFaceFootageIngest"
 

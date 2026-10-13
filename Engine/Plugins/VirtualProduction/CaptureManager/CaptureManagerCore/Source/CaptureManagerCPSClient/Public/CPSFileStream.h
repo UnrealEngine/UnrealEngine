@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ExportClient/ExportClient.h"
+#include "Misc/SecureHash.h"
 
 #define UE_API CAPTUREMANAGERCPSCLIENT_API
 

@@ -8,6 +8,7 @@
 #include "Modules/ModuleManager.h"
 #include "Async/ParallelFor.h"
 #include "Misc/ScopedSlowTask.h"
+#include "Misc/SecureHash.h"
 #include "TextureBuildUtilities.h"
 #include "TextureDerivedDataTask.h"
 #include "ImageCoreUtils.h"

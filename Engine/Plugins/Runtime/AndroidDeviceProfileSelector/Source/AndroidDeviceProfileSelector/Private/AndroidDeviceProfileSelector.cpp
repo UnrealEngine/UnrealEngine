@@ -5,6 +5,7 @@
 #include "AndroidJavaSurfaceViewDevices.h"
 #include "Internationalization/Regex.h"
 #include "Misc/CommandLine.h"
+#include "Misc/SecureHash.h"
 
 #if PLATFORM_ANDROID
 #include "Android/AndroidPlatformMisc.h"

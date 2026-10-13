@@ -9,6 +9,7 @@
 #include "Compression/CompressedBuffer.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "Serialization/BufferArchive.h"
+#include "Serialization/BufferReader.h"
 #include "Serialization/CustomVersion.h"
 
 namespace UE::LevelSnapshots

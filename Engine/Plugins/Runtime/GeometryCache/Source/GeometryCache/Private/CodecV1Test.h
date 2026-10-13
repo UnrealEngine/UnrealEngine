@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CodecV1.h"
+#include "Serialization/BufferReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "GeometryCacheCodecBase.h"
 #include "Misc/FileHelper.h"

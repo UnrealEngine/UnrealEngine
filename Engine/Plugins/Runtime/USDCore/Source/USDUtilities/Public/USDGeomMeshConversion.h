@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 
+#include "Misc/SecureHash.h"
 #include "UnrealUSDWrapper.h"
 #include "USDClassesModule.h"	 // Include this for now so that we can redirect FDisplayColorMaterial to the USDClasses definition
 #include "UsdWrappers/ForwardDeclarations.h"

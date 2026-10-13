@@ -8,6 +8,7 @@
 #include "HAL/Platform.h"
 #include "HAL/PlatformMemory.h"
 #include "MeshUtilitiesCommon.h" // For ELightmapUVVersion
+#include "Misc/SecureHash.h"
 
 struct FMD5Hash;
 struct FRect;

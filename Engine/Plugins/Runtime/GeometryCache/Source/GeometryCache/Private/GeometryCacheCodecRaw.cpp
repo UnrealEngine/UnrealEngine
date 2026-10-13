@@ -2,6 +2,7 @@
 
 #include "GeometryCacheCodecRaw.h"
 #include "GeometryCacheMeshData.h"
+#include "Serialization/BufferReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "GeometryCacheStreamingManager.h"
 #include "GeometryCacheTrackStreamable.h"

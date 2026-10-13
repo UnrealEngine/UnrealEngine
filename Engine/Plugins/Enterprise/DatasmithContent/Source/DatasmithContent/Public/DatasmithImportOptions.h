@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/SecureHash.h"
 #include "UObject/ObjectMacros.h"
 #include "Engine/EngineTypes.h"
 

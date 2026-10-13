@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GeometryCacheCodecV1.h"
+#include "Serialization/BufferReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "GeometryCacheStreamingManager.h"
 #include "GeometryCacheTrackStreamable.h"

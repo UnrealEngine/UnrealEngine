@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InterchangeTextureNode.h"
+#include "Misc/SecureHash.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Misc/Paths.h"
 

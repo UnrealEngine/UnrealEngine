@@ -9,6 +9,7 @@
 #include "GeometryCacheTrackUSD.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/SecureHash.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 

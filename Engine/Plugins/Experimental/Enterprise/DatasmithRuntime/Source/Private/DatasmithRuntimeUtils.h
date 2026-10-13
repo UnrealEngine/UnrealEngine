@@ -10,6 +10,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSourceData.h"
 #include "Engine/World.h"
+#include "Misc/SecureHash.h"
 
 #include "UObject/StrongObjectPtr.h"
 #include "DatasmithRuntimeUtils.generated.h"

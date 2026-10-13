@@ -9,6 +9,7 @@
 #include "DirectLinkLog.h"
 
 #include "Misc/ScopeRWLock.h"
+#include "Misc/SecureHash.h"
 #include "Serialization/MemoryWriter.h"
 #include "Tickable.h"
 #include "UObject/StrongObjectPtr.h"

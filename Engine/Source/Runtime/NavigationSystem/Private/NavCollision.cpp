@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NavCollision.h"
+#include "Serialization/BufferReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "NavigationSystem.h"
 #include "Interfaces/Interface_CollisionDataProvider.h"

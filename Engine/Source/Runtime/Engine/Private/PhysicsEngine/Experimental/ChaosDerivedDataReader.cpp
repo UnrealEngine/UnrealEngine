@@ -5,6 +5,7 @@
 #include "Chaos/CollisionConvexMesh.h"
 #include "Chaos/TriangleMeshImplicitObject.h"
 #include "Chaos/Convex.h"
+#include "Serialization/BufferReader.h"
 
 template<typename T, int d>
 FChaosDerivedDataReader<T, d>::FChaosDerivedDataReader(FBulkData* InBulkData)

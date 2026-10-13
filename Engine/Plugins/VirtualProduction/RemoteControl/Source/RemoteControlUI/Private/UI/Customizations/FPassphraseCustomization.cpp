@@ -3,6 +3,7 @@
 #include "FPassphraseCustomization.h"
 
 #include "DetailWidgetRow.h"
+#include "Misc/SecureHash.h"
 #include "RemoteControlSettings.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"

@@ -4,6 +4,7 @@
 #include "Interfaces/IHttpRequest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/SecureHash.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "ILocalizationServiceModule.h"

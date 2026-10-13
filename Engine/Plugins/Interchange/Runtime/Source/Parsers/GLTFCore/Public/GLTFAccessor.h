@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components.h" //For MAX_STATIC_TEXCOORDS check.
+#include "Misc/SecureHash.h"
 
 #define UE_API GLTFCORE_API
 

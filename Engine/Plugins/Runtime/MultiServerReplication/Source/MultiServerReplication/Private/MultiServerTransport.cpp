@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MultiServerTransport.h"
+#include "Misc/SecureHash.h"
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
 #include "UObject/RemoteObjectTransfer.h"

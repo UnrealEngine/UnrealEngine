@@ -5,6 +5,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MonitoredProcess.h"
 #include "HAL/FileManager.h"
+#include "Misc/SecureHash.h"
 #include "OnlineSubsystemNull.h"
 
 

@@ -4,6 +4,7 @@
 
 #include "GeometryCacheExporterUSDOptions.h"
 #include "MaterialExporterUSD.h"
+#include "Misc/SecureHash.h"
 #include "UnrealUSDWrapper.h"
 #include "USDConversionUtils.h"
 #include "USDErrorUtils.h"

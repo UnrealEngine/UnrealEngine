@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "LMCore.h"
 #include "LightmassSwarm.h"
+#include "Misc/SecureHash.h"
 
 
 namespace Lightmass

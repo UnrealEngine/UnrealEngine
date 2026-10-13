@@ -4,6 +4,7 @@
 
 #include "MeshSimplifyElements.h"
 
+#include "Containers/HashTable.h"
 #include "MeshUVChannelInfo.h"
 #include "SkeletalSimplifierVertex.h"
 

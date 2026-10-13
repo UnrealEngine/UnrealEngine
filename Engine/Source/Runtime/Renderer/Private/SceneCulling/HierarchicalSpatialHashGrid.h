@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/HashTable.h"
 #include "EngineDefines.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
 #include "SceneCullingDefinitions.h"

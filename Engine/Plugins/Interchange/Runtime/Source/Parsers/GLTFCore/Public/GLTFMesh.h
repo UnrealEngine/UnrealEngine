@@ -4,6 +4,7 @@
 
 #include "GLTFAccessor.h"
 #include "CoreMinimal.h"
+#include "Misc/SecureHash.h"
 
 class FMD5;
 struct FMD5Hash;

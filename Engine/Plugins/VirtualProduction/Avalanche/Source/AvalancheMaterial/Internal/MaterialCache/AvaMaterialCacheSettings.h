@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Engine/DeveloperSettings.h"
+#include "Serialization/MemoryImage.h"
 #include "AvaMaterialCacheSettings.generated.h"
 
 #define UE_API AVALANCHEMATERIAL_API

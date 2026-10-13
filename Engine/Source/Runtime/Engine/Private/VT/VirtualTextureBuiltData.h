@@ -2,6 +2,7 @@
 
 #pragma once
 #include "CoreMinimal.h"
+#include "Misc/SecureHash.h"
 #include "PixelFormat.h"
 #include "Serialization/BulkData.h"
 #include "Serialization/DerivedData.h"

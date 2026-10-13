@@ -7,6 +7,7 @@
 #include "Engine/Texture.h"
 #include "EngineLogs.h"
 #include "Misc/Compression.h"
+#include "Misc/SecureHash.h"
 
 #if WITH_EDITOR
 

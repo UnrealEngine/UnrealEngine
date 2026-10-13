@@ -11,6 +11,7 @@
 #include "Misc/FileHelper.h"
 #include "ImageUtils.h"
 #include "Misc/Paths.h"
+#include "Misc/SecureHash.h"
 #include "Modules/ModuleManager.h"
 #include "Async/ParallelFor.h"
 

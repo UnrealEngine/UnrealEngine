@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SkeletalSimplifierMeshManager.h"
+#include "Containers/HashTable.h"
 
 
 

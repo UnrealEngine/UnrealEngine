@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VirtualTextureChunkDDCCache.h"
+#include "Misc/SecureHash.h"
 
 #if WITH_EDITOR
 

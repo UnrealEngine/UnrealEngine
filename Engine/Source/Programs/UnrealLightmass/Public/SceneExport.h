@@ -14,6 +14,7 @@
 #include "Math/SHMath.h"
 #include "Misc/Guid.h"
 #include "MeshExport.h"
+#include "Misc/SecureHash.h"
 #ifdef UE_LIGHTMASS
 #include "Misc/LMHelpers.h"
 #endif
