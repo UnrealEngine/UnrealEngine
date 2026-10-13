@@ -833,8 +833,26 @@ IMediaSamples::EFetchBestSampleResult FImgMediaPlayer::FetchBestVideoSampleForTi
 
 	if (Loader.IsValid() && IsInitialized())
 	{
+		// Paused, the frame at the position, which is where the range starts. The facade widens a paused fetch
+		// to a whole display frame, and a display frame longer than a video frame would pick a later one.
+		// Blocking playback asks for exactly the range it wants shown, so it keeps it.
+
+		TRange<FMediaTimeStamp> FetchRange = TimeRange;
+
+		if ((CurrentRate == 0.0f) && !PlaybackIsBlocking && FetchRange.HasLowerBound() && FetchRange.HasUpperBound())
+		{
+			// Look one tick in: most frame starts are not whole ticks (1/30 s is 333333.3), so a position
+			// computed with rounding can sit one tick before the frame it means.
+			const FMediaTimeStamp Start = FetchRange.GetLowerBoundValue() + FTimespan(1);
+			if ((Start < FetchRange.GetUpperBoundValue()) && (Start.Time < CurrentDuration))
+			{
+				FetchRange.SetLowerBoundValue(Start);
+			}
+			FetchRange.SetUpperBoundValue(FMath::Min(FetchRange.GetUpperBoundValue(), FetchRange.GetLowerBoundValue() + FTimespan(1)));
+		}
+
 		// See if we have any samples in the specified time range.
-		SampleResult = Loader->FetchBestVideoSampleForTimeRange(TimeRange, OutSample, ShouldLoop, LastNonZeroRate);
+		SampleResult = Loader->FetchBestVideoSampleForTimeRange(FetchRange, OutSample, ShouldLoop, LastNonZeroRate);
 		Scheduler->TickInput(FTimespan::Zero(), FTimespan::MinValue());
 		if (SampleResult == IMediaSamples::EFetchBestSampleResult::Ok)
 		{
