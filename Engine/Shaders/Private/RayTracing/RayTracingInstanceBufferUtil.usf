@@ -154,17 +154,6 @@ void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 	}
 #endif // GPU_CULLING
 
-	if ((InputDesc.SceneInstanceIndexAndApplyLocalBoundsTransform & 0x80000000) != 0)
-	{
-		float4x4 ProcT;
-		ProcT[0] = float4(InstanceSceneData.LocalBoundsExtent.x * 2, 0, 0, 0);
-		ProcT[1] = float4(0, InstanceSceneData.LocalBoundsExtent.y * 2, 0, 0);
-		ProcT[2] = float4(0, 0, InstanceSceneData.LocalBoundsExtent.z * 2, 0);
-		ProcT[3] = float4(InstanceSceneData.LocalBoundsCenter, 1);
-
-		LocalToTranslatedWorld4x4 = mul(ProcT, LocalToTranslatedWorld4x4);
-	}
-
 	LocalToTranslatedWorld4x4 = transpose(LocalToTranslatedWorld4x4);
 
 	float3x4 LocalToTranslatedWorld;
@@ -236,7 +225,7 @@ void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
     if (!bCulled)
 	{
 		FRayTracingInstanceExtraData ExtraData;
-		ExtraData.SceneInstanceIndex = InputDesc.SceneInstanceIndexAndApplyLocalBoundsTransform & 0x7fffffff;
+		ExtraData.SceneInstanceIndex = InputDesc.SceneInstanceIndex;
 #if USE_GPUSCENE
 		ExtraData.GPUSceneInstanceId = InputDesc.GPUSceneInstanceOrTransformIndex;
 #else
