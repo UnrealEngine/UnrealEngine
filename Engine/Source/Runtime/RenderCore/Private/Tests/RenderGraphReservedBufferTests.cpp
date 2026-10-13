@@ -36,7 +36,7 @@ namespace
 		constexpr uint32 BufferSize = 64 * 1024;
 		const uint32 CommitSize = TestCase.bQueueNewerCommit ? 2 * BufferSize : BufferSize;
 		FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(CommitSize);
-		Desc.Usage |= EBufferUsageFlags::ReservedResource;
+		Desc.Usage |= EBufferUsageFlags::ReservedResource | EBufferUsageFlags::SourceCopy;
 		// Pool reuse can retain committed pages and hide a missing commit, including on test reruns.
 		const FRHIBufferCreateDesc CreateDesc = FRHIBufferCreateDesc::Create(TEXT("ReservedBufferCommitTest"), Desc.GetSize(), Desc.BytesPerElement, Desc.Usage)
 			.SetInitialState(RHIGetDefaultResourceState(Desc.Usage, false));
