@@ -320,8 +320,6 @@ void WriteFField(const FField* Field, FJsonUETypeWriter& Writer)
 				Writer.WriteObjectEnd();				
 			}
 
-			Writer.WriteValue(TEXT("MapFlags"), FindUsedBits(MapProperty->MapFlags));
-
 			Writer.WriteObjectStart(TEXT("MapLayout"));
 			WriteFScriptMapLayout(MapProperty->MapLayout, Writer);
 			Writer.WriteObjectEnd();
@@ -348,7 +346,6 @@ void WriteFField(const FField* Field, FJsonUETypeWriter& Writer)
 		}
 		else if (const FArrayProperty* ArrayProperty = CastField<const FArrayProperty>(Property))
 		{
-			Writer.WriteValue(TEXT("ArrayFlags"), FindUsedBits(ArrayProperty->ArrayFlags));
 			if (ArrayProperty->Inner)
 			{
 				Writer.WriteObjectStart(TEXT("Inner"));

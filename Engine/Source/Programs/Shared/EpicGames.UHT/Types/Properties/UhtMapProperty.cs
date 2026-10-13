@@ -182,19 +182,10 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
-		// The EMapPropertyFlags argument is always None, and is only emitted until the parameter is removed from CoreUObject
-
-		/// <inheritdoc/>
-		protected override StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
-		{
-			return builder.Append("EMapPropertyFlags::None, ");
-		}
-
 		/// <inheritdoc/>
 		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
 			base.AppendConstInitDefExtra(builder, context, identifier);
-			builder.Append("EMapPropertyFlags::None, ");
 			builder.Append("(int32)sizeof(").AppendPropertyText(KeyProperty, UhtPropertyTextType.Generic).Append("), ");
 			builder.Append("(int16)alignof(").AppendPropertyText(KeyProperty, UhtPropertyTextType.Generic).Append("), ");
 			builder.Append("(int32)sizeof(").AppendPropertyText(ValueProperty, UhtPropertyTextType.Generic).Append("), ");

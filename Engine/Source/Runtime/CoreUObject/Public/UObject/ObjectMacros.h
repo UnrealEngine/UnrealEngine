@@ -529,36 +529,6 @@ enum EPropertyFlags : uint64
 
 ENUM_CLASS_FLAGS(EPropertyFlags)
 
-/**
- * Extra flags for array properties.
- */
-enum class EArrayPropertyFlags : uint8
-{
-	None,
-	UsesMemoryImageAllocator
-
-	// !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-	// DO NOT ADD composite flags to EArrayPropertyFlags. Debugger visualizations have trouble displaying composite flag values as text.
-	// !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-};
-
-ENUM_CLASS_FLAGS(EArrayPropertyFlags)
-
-/**
- * Extra flags for map properties.
- */
-enum class EMapPropertyFlags : uint8
-{
-	None,
-	UsesMemoryImageAllocator
-
-	// !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-	// DO NOT ADD composite flags to EMapPropertyFlags. Debugger visualizations have trouble displaying composite flag values as text.
-	// !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-};
-
-ENUM_CLASS_FLAGS(EMapPropertyFlags)
-
 enum class EPropertyObjectReferenceType : uint32
 {
 	None = 0,

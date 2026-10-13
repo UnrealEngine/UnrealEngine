@@ -151,14 +151,12 @@ namespace UEMapProperty_Private
 
 IMPLEMENT_FIELD(FMapProperty)
 
-FMapProperty::FMapProperty(FFieldVariant InOwner, const FName& InName, EMapPropertyFlags InMapFlags)
+FMapProperty::FMapProperty(FFieldVariant InOwner, const FName& InName)
 	: Super(InOwner, InName)
 {
 	// These are expected to be set post-construction by AddCppProperty
 	KeyProp = nullptr;
 	ValueProp = nullptr;
-
-	MapFlags = InMapFlags;
 }
 
 FMapProperty::FMapProperty(FFieldVariant InOwner, const UECodeGen_Private::FMapPropertyParams& Prop)
@@ -167,14 +165,11 @@ FMapProperty::FMapProperty(FFieldVariant InOwner, const UECodeGen_Private::FMapP
 	// These are expected to be set post-construction by AddCppProperty
 	KeyProp = nullptr;
 	ValueProp = nullptr;
-
-	MapFlags = Prop.MapFlags;
 }
 
 #if WITH_EDITORONLY_DATA
 FMapProperty::FMapProperty(UField* InField)
 	: Super(InField)
-	, MapFlags(EMapPropertyFlags::None)
 {
 	UMapProperty* SourceProperty = CastChecked<UMapProperty>(InField);
 	MapLayout = SourceProperty->MapLayout;
@@ -209,7 +204,6 @@ void FMapProperty::PostDuplicate(const FField& InField)
 	KeyProp = CastFieldChecked<FProperty>(FField::Duplicate(Source.KeyProp, this));
 	ValueProp = CastFieldChecked<FProperty>(FField::Duplicate(Source.ValueProp, this));
 	MapLayout = Source.MapLayout;
-	MapFlags = Source.MapFlags;
 	Super::PostDuplicate(InField);
 }
 
@@ -1783,12 +1777,9 @@ void FMapProperty::AppendSchemaHash(FBlake3& Builder, bool bSkipEditorOnly) cons
 
 void FScriptMapHelper::Rehash()
 {
-	WithScriptMap([this](auto* Map)
-	{
-		// Moved out-of-line to maybe fix a weird link error
-		Map->Rehash(MapLayout, [this](const void* Src) {
-			return KeyProp->GetValueTypeHash(Src);
-		});
+	// Moved out-of-line to maybe fix a weird link error
+	Map->Rehash(MapLayout, [this](const void* Src) {
+		return KeyProp->GetValueTypeHash(Src);
 	});
 }
 

@@ -42,11 +42,10 @@ namespace PropertyArray_Private
 -----------------------------------------------------------------------------*/
 IMPLEMENT_FIELD(FArrayProperty)
 
-FArrayProperty::FArrayProperty(FFieldVariant InOwner, const FName& InName, EArrayPropertyFlags InArrayPropertyFlags)
+FArrayProperty::FArrayProperty(FFieldVariant InOwner, const FName& InName)
 	: Super(InOwner, InName)
 	, Inner(nullptr)
 {
-	ArrayFlags = InArrayPropertyFlags;
 	SetElementSize(TTypeFundamentals::CPPSize);
 }
 
@@ -54,14 +53,12 @@ FArrayProperty::FArrayProperty(FFieldVariant InOwner, const UECodeGen_Private::F
 	: Super(InOwner, (const UECodeGen_Private::FPropertyParamsBaseWithOffset&)Prop)
 	, Inner(nullptr)
 {
-	ArrayFlags = Prop.ArrayFlags;
 	SetElementSize(TTypeFundamentals::CPPSize);
 }
 
 #if WITH_EDITORONLY_DATA
 FArrayProperty::FArrayProperty(UField* InField)
 	: Super(InField)
-	, ArrayFlags(EArrayPropertyFlags::None)
 {
 	UArrayProperty* SourceProperty = CastChecked<UArrayProperty>(InField);
 	Inner = CastField<FProperty>(SourceProperty->Inner->GetAssociatedFField());
@@ -92,7 +89,6 @@ void FArrayProperty::PostDuplicate(const FField& InField)
 {
 	const FArrayProperty& Source = static_cast<const FArrayProperty&>(InField);
 	Inner = CastFieldChecked<FProperty>(FField::Duplicate(Source.Inner, this));
-	ArrayFlags = Source.ArrayFlags;
 	Super::PostDuplicate(InField);
 }
 

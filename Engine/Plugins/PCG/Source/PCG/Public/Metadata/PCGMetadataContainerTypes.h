@@ -382,10 +382,10 @@ public:
 	static inline FBoolProperty Dummy{nullptr, NAME_None};
 	
 	TScriptMapWrapper()
-		: Helper(&Dummy, &Dummy, nullptr, FScriptMap::GetScriptLayout(0, 1, 0, 1), EMapPropertyFlags::None)
+		: Helper(&Dummy, &Dummy, nullptr, FScriptMap::GetScriptLayout(0, 1, 0, 1))
 	{}
 	
-	bool IsValid() const { return Helper.HeapMap != nullptr; }
+	bool IsValid() const { return Helper.Map != nullptr; }
 	
 	const FScriptSetHelper* GetHelper() const { return IsValid() ? &Helper : nullptr; }
 	

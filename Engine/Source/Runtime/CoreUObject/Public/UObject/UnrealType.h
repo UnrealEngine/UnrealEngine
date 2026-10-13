@@ -29,7 +29,6 @@
 #include "Misc/NotNull.h"
 #include "Misc/Optional.h"
 #include "Serialization/Archive.h"
-#include "Serialization/MemoryImage.h"
 #include "Serialization/SerializedPropertyScope.h"
 #include "Serialization/StructuredArchive.h"
 #include "Templates/Casts.h"
@@ -3730,10 +3729,6 @@ public:
 // Describes a dynamic array.
 //
 
-using FFreezableScriptArray = TScriptArray<TMemoryImageAllocator<DEFAULT_ALIGNMENT>>;
-
-static_assert(sizeof(FScriptArray) == sizeof(FFreezableScriptArray) && alignof(FScriptArray) == alignof(FFreezableScriptArray), "FScriptArray and FFreezableScriptArray are expected to be layout-compatible");
-
 class FScriptArrayHelper;
 
 class FArrayProperty : public TProperty<FScriptArray, FProperty>
@@ -3741,14 +3736,12 @@ class FArrayProperty : public TProperty<FScriptArray, FProperty>
 	DECLARE_FIELD_API(FArrayProperty, (TProperty<FScriptArray, FProperty>), CASTCLASS_FArrayProperty, UE_API)
 
 	// Variables.
-	EArrayPropertyFlags ArrayFlags;
 	FProperty* Inner;
 
 public:
 	/** Type of the CPP property **/
 	enum
 	{
-		// These need to be the same as FFreezableScriptArray
 		CPPSize = sizeof(FScriptArray),
 		CPPAlignment = alignof(FScriptArray)
 	};
@@ -3756,7 +3749,7 @@ public:
 	using TTypeFundamentals = Super::TTypeFundamentals;
 	using TCppType = TTypeFundamentals::TCppType;
 
-	UE_API FArrayProperty(FFieldVariant InOwner, const FName& InName, EArrayPropertyFlags InArrayPropertyFlags=EArrayPropertyFlags::None);
+	UE_API FArrayProperty(FFieldVariant InOwner, const FName& InName);
 
 	/** 
 	 * Constructor used for constructing compiled in properties
@@ -3766,11 +3759,8 @@ public:
 	UE_API FArrayProperty(FFieldVariant InOwner, const UECodeGen_Private::FArrayPropertyParams& Prop);
 
 #if UE_WITH_CONSTINIT_UOBJECT
-	explicit consteval FArrayProperty(
-		UE::CodeGen::ConstInit::FPropertyParams InBaseParams, EArrayPropertyFlags InArrayFlags, FProperty* InInnerProperty
-	)
+	explicit consteval FArrayProperty(UE::CodeGen::ConstInit::FPropertyParams InBaseParams, FProperty* InInnerProperty)
 		: Super(InBaseParams)
-		, ArrayFlags(InArrayFlags)
 		, Inner(InInnerProperty)
 	{
 	}
@@ -3816,19 +3806,9 @@ protected:
 public:
 	virtual void InitializeValueInternal(void* Dest) const override
 	{
-		if (EnumHasAnyFlags(ArrayFlags, EArrayPropertyFlags::UsesMemoryImageAllocator))
+		for (int32 i = 0; i < this->ArrayDim; ++i)
 		{
-			for (int32 i = 0; i < this->ArrayDim; ++i)
-			{
-				new ((uint8*)Dest + i * static_cast<size_t>(this->GetElementSize())) FFreezableScriptArray;
-			}
-		}
-		else
-		{
-			for (int32 i = 0; i < this->ArrayDim; ++i)
-			{
-				new ((uint8*)Dest + i * static_cast<size_t>(this->GetElementSize())) FScriptArray;
-			}
+			new ((uint8*)Dest + i * static_cast<size_t>(this->GetElementSize())) FScriptArray;
 		}
 	}
 	UE_API virtual void CopyValuesInternal( void* Dest, void const* Src, int32 Count  ) const override;
@@ -3842,7 +3822,6 @@ public:
 
 	virtual int32 GetMinAlignment() const override
 	{
-		// This is the same as alignof(FFreezableScriptArray)
 		return alignof(FScriptArray);
 	}
 
@@ -3873,11 +3852,6 @@ public:
 	UE_API virtual void EmitIntrusiveOptionalReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseOffset, TArray<const FStructProperty*>& EncounteredStructProps, UE::GC::FPropertyStack& DebugPath) override;
 };
 
-using FFreezableScriptMap = TScriptMap<FMemoryImageSetAllocator>;
-
-//@todo stever sizeof(FScriptMap) is 80 bytes, while sizeof(FFreezableScriptMap) is 56 bytes atm
-//static_assert(sizeof(FScriptMap) == sizeof(FFreezableScriptMap) && alignof(FScriptMap) == alignof(FFreezableScriptMap), "FScriptMap and FFreezableScriptMap are expected to be layout-compatible");
-
 class FMapProperty : public TProperty<FScriptMap, FProperty>
 {
 	DECLARE_FIELD_API(FMapProperty, (TProperty<FScriptMap, FProperty>), CASTCLASS_FMapProperty, UE_API)
@@ -3886,26 +3860,12 @@ class FMapProperty : public TProperty<FScriptMap, FProperty>
 	FProperty*       KeyProp;
 	FProperty*       ValueProp;
 	FScriptMapLayout MapLayout;
-	EMapPropertyFlags MapFlags;
-
-	template <typename CallableType>
-	auto WithScriptMap(void* InMap, CallableType&& Callable) const
-	{
-		if (!!(MapFlags & EMapPropertyFlags::UsesMemoryImageAllocator))
-		{
-			return Callable((FFreezableScriptMap*)InMap);
-		}
-		else
-		{
-			return Callable((FScriptMap*)InMap);
-		}
-	}
 
 public:
 	using TTypeFundamentals = Super::TTypeFundamentals;
 	using TCppType = TTypeFundamentals::TCppType;
 
-	UE_API FMapProperty(FFieldVariant InOwner, const FName& InName, EMapPropertyFlags InMapFlags=EMapPropertyFlags::None);
+	UE_API FMapProperty(FFieldVariant InOwner, const FName& InName);
 
 	/**
 	 * Constructor used for constructing compiled in properties
@@ -3919,7 +3879,6 @@ public:
 		UE::CodeGen::ConstInit::FPropertyParams InBaseParams,
 		FProperty* InKeyProperty,
 		FProperty* InValueProperty,
-		EMapPropertyFlags InMapFlags,
 		int32 InKeySize,
 		int16 InKeyAlignment,
 		int32 InValueSize,
@@ -3929,7 +3888,6 @@ public:
 		, KeyProp(InKeyProperty)
 		, ValueProp(InValueProperty)
 		, MapLayout()
-		, MapFlags(InMapFlags)
 	{
 		MapLayout = FScriptMap::GetScriptLayout(InKeySize, InKeyAlignment, InValueSize, InValueAlignment);
 	}
@@ -3974,21 +3932,9 @@ protected:
 public:
 	virtual void InitializeValueInternal(void* Dest) const override
 	{
-		if (EnumHasAnyFlags(MapFlags, EMapPropertyFlags::UsesMemoryImageAllocator))
+		for (int32 i = 0; i < this->ArrayDim; ++i)
 		{
-			checkf(false, TEXT("FFreezableScriptMap is not supported at the moment"));
-
-			for (int32 i = 0; i < this->ArrayDim; ++i)
-			{
-				new ((uint8*)Dest + i * static_cast<size_t>(this->GetElementSize())) FFreezableScriptMap;
-			}
-		}
-		else
-		{
-			for (int32 i = 0; i < this->ArrayDim; ++i)
-			{
-				new ((uint8*)Dest + i * static_cast<size_t>(this->GetElementSize())) FScriptMap;
-			}
+			new ((uint8*)Dest + i * static_cast<size_t>(this->GetElementSize())) FScriptMap;
 		}
 	}
 	UE_API virtual void CopyValuesInternal(void* Dest, void const* Src, int32 Count) const override;
@@ -4016,7 +3962,7 @@ public:
 	 */
 	int32 GetNum(void* InMap) const
 	{
-		return WithScriptMap(InMap, [](auto* Map) { return Map->Num(); });
+		return static_cast<FScriptMap*>(InMap)->Num();
 	}
 
 	/*
@@ -4034,7 +3980,7 @@ public:
 	 */
 	bool IsValidIndex(void* InMap, int32 InternalIndex) const
 	{
-		return WithScriptMap(InMap, [InternalIndex](auto* Map) { return Map->IsValidIndex(InternalIndex); });
+		return static_cast<FScriptMap*>(InMap)->IsValidIndex(InternalIndex);
 	}
 
 	/*
@@ -4043,7 +3989,7 @@ public:
 	 */
 	uint8* GetPairPtr(void* InMap, int32 InternalIndex) const
 	{
-		return WithScriptMap(InMap, [this, InternalIndex](auto* Map) { return (uint8*)Map->GetData(InternalIndex, MapLayout); });
+		return (uint8*)static_cast<FScriptMap*>(InMap)->GetData(InternalIndex, MapLayout);
 	}
 
 	const FProperty* GetKeyProperty() const
@@ -4220,19 +4166,6 @@ class FScriptArrayHelper
 {
 	enum EInternal { Internal };
 
-	template <typename CallableType>
-	auto WithScriptArray(CallableType&& Callable) const
-	{
-		if (!!(ArrayFlags & EArrayPropertyFlags::UsesMemoryImageAllocator))
-		{
-			return Callable(FreezableArray);
-		}
-		else
-		{
-			return Callable(HeapArray);
-		}
-	}
-
 public:
 	/**
 	 *	Constructor, brings together a property and an instance of the property located in memory
@@ -4240,7 +4173,7 @@ public:
 	 *	@param	InArray: pointer to raw memory that corresponds to this array. This can be NULL, and sometimes is, but in that case almost all operations will crash.
 	**/
 	UE_FORCEINLINE_HINT FScriptArrayHelper(const FArrayProperty* InProperty, const void* InArray)
-		: FScriptArrayHelper(Internal, InProperty->Inner, InArray, InProperty->Inner->GetElementSize(), InProperty->Inner->GetMinAlignment(), InProperty->ArrayFlags)
+		: FScriptArrayHelper(Internal, InProperty->Inner, InArray, InProperty->Inner->GetElementSize(), InProperty->Inner->GetMinAlignment())
 	{
 	}
 
@@ -4259,7 +4192,7 @@ public:
 	**/
 	inline int32 Num() const
 	{
-		int32 Result = WithScriptArray([](auto* Array) { return Array->Num(); });
+		int32 Result = Array->Num();
 		checkSlow(Result >= 0);
 		return Result;
 	}
@@ -4270,7 +4203,7 @@ public:
 	**/
 	inline int32 NumUnchecked() const
 	{
-		int32 Result = WithScriptArray([](auto* Array) { return Array->NumUnchecked(); });
+		int32 Result = Array->NumUnchecked();
 		return Result;
 	}
 	/**
@@ -4286,7 +4219,7 @@ public:
 			return NULL;
 		}
 		checkSlow(IsValidIndex(Index)); 
-		return (uint8*)WithScriptArray([](auto* Array) { return Array->GetData(); }) + Index * static_cast<size_t>(ElementSize);
+		return (uint8*)Array->GetData() + Index * static_cast<size_t>(ElementSize);
 	}
 	/**
 	 *	Returns a uint8 pointer to an element in the array. This call is identical to GetRawPtr and is
@@ -4386,7 +4319,7 @@ public:
 	{
 		check(Count>=0);
 		checkSlow(Num() >= 0);
-		const int32 OldNum = WithScriptArray([this, Count](auto* Array) { return Array->Add(Count, ElementSize, ElementAlignment); });
+		const int32 OldNum = Array->Add(Count, ElementSize, ElementAlignment);
 		return OldNum;
 	}
 	/**
@@ -4406,7 +4339,7 @@ public:
 	{
 		check(Count>=0);
 		check(Index>=0 && Index <= Num());
-		WithScriptArray([this, Index, Count](auto* Array) { Array->Insert(Index, Count, ElementSize, ElementAlignment); });
+		Array->Insert(Index, Count, ElementSize, ElementAlignment);
 		ConstructItems(Index, Count);
 	}
 	/**
@@ -4423,7 +4356,7 @@ public:
 		}
 		if (OldNum || Slack)
 		{
-			WithScriptArray([this, Slack](auto* Array) { Array->Empty(Slack, ElementSize, ElementAlignment); });
+			Array->Empty(Slack, ElementSize, ElementAlignment);
 		}
 	}
 	/**
@@ -4436,7 +4369,7 @@ public:
 		check(Count>=0);
 		check(Index>=0 && Index + Count <= Num());
 		DestructItems(Index, Count);
-		WithScriptArray([this, Index, Count](auto* Array) { Array->Remove(Index, Count, ElementSize, ElementAlignment); });
+		Array->Remove(Index, Count, ElementSize, ElementAlignment);
 	}
 
 	/**
@@ -4458,7 +4391,7 @@ public:
 	**/
 	void SwapValues(int32 A, int32 B)
 	{
-		WithScriptArray([this, A, B](auto* Array) { Array->SwapMemory(A, B, ElementSize); });
+		Array->SwapMemory(A, B, ElementSize);
 	}
 
 	/**
@@ -4471,7 +4404,7 @@ public:
 		checkSlow(InOtherArray);
 		// FScriptArray::MoveAssign does not call destructors for our elements, so do that before calling it.
 		DestructItems(0, Num());
-		WithScriptArray([this, InOtherArray](auto* Array) { Array->MoveAssign(*static_cast<decltype(Array)>(InOtherArray), ElementSize, ElementAlignment); });
+		Array->MoveAssign(*static_cast<FScriptArray*>(InOtherArray), ElementSize, ElementAlignment);
 	}
 
 	/**
@@ -4480,7 +4413,7 @@ public:
 	**/
 	void CountBytes( FArchive& Ar  ) const
 	{
-		WithScriptArray([this, &Ar](auto* Array) { Array->CountBytes(Ar, ElementSize); });
+		Array->CountBytes(Ar, ElementSize);
 	}
 
 	/**
@@ -4488,31 +4421,21 @@ public:
 	 */
 	void DestroyContainer_Unsafe()
 	{
-		WithScriptArray([](auto* Array) { DestructItem(Array); });
+		DestructItem(Array);
 	}
 
-	static FScriptArrayHelper CreateHelperFormInnerProperty(const FProperty* InInnerProperty, const void *InArray, EArrayPropertyFlags InArrayFlags = EArrayPropertyFlags::None)
+	static FScriptArrayHelper CreateHelperFormInnerProperty(const FProperty* InInnerProperty, const void *InArray)
 	{
-		return FScriptArrayHelper(Internal, InInnerProperty, InArray, InInnerProperty->GetElementSize(), InInnerProperty->GetMinAlignment(), InArrayFlags);
+		return FScriptArrayHelper(Internal, InInnerProperty, InArray, InInnerProperty->GetElementSize(), InInnerProperty->GetMinAlignment());
 	}
 
 private:
-	FScriptArrayHelper(EInternal, const FProperty* InInnerProperty, const void* InArray, int32 InElementSize, uint32 InElementAlignment, EArrayPropertyFlags InArrayFlags)
+	FScriptArrayHelper(EInternal, const FProperty* InInnerProperty, const void* InArray, int32 InElementSize, uint32 InElementAlignment)
 		: InnerProperty(InInnerProperty)
+		, Array(static_cast<FScriptArray*>(const_cast<void*>(InArray))) //@todo, we are casting away the const here
 		, ElementSize(InElementSize)
 		, ElementAlignment(InElementAlignment)
-		, ArrayFlags(InArrayFlags)
 	{
-		//@todo, we are casting away the const here
-		if (!!(InArrayFlags & EArrayPropertyFlags::UsesMemoryImageAllocator))
-		{
-			FreezableArray = (FFreezableScriptArray*)InArray;
-		}
-		else
-		{
-			HeapArray = (FScriptArray*)InArray;
-		}
-
 		check(ElementSize > 0);
 		check(InnerProperty);
 	}
@@ -4595,14 +4518,9 @@ private:
 	}
 
 	const FProperty* InnerProperty;
-	union
-	{
-		FScriptArray* HeapArray;
-		FFreezableScriptArray* FreezableArray;
-	};
+	FScriptArray* Array;
 	int32 ElementSize;
 	uint32 ElementAlignment;
-	EArrayPropertyFlags ArrayFlags;
 };
 
 class FScriptArrayHelper_InContainer : public FScriptArrayHelper
@@ -4719,19 +4637,6 @@ class FScriptMapHelper
 
 	friend class FMapProperty;
 
-	template <typename CallableType>
-	auto WithScriptMap(CallableType&& Callable) const
-	{
-		if (!!(MapFlags & EMapPropertyFlags::UsesMemoryImageAllocator))
-		{
-			return Callable(FreezableMap);
-		}
-		else
-		{
-			return Callable(HeapMap);
-		}
-	}
-
 public:
 	/**
 	 * Constructor, brings together a property and an instance of the property located in memory
@@ -4740,12 +4645,12 @@ public:
 	 * @param  InMap       Pointer to raw memory that corresponds to this map. This can be NULL, and sometimes is, but in that case almost all operations will crash.
 	 */
 	FScriptMapHelper(const FMapProperty* InProperty, const void* InMap)
-	: FScriptMapHelper(Internal, InProperty->KeyProp, InProperty->ValueProp, InMap, InProperty->MapLayout, InProperty->MapFlags)
+	: FScriptMapHelper(Internal, InProperty->KeyProp, InProperty->ValueProp, InMap, InProperty->MapLayout)
 	{
 	}
 
-	FScriptMapHelper(FProperty* InKeyProp, FProperty* InValueProp, const void* InMap, const FScriptMapLayout& InMapLayout, EMapPropertyFlags InMapFlags)
-	: FScriptMapHelper(Internal, InKeyProp, InValueProp, InMap, InMapLayout, InMapFlags)
+	FScriptMapHelper(FProperty* InKeyProp, FProperty* InValueProp, const void* InMap, const FScriptMapLayout& InMapLayout)
+	: FScriptMapHelper(Internal, InKeyProp, InValueProp, InMap, InMapLayout)
 	{
 	}
 
@@ -4770,7 +4675,7 @@ public:
 	 */
 	UE_FORCEINLINE_HINT bool IsValidIndex(int32 InternalIndex) const
 	{
-		return WithScriptMap([InternalIndex](auto* Map) { return Map->IsValidIndex(InternalIndex); });
+		return Map->IsValidIndex(InternalIndex);
 	}
 
 	/**
@@ -4780,7 +4685,7 @@ public:
 	 */
 	inline int32 Num() const
 	{
-		int32 Result = WithScriptMap([](auto* Map) { return Map->Num(); });
+		int32 Result = Map->Num();
 		checkSlow(Result >= 0); 
 		return Result;
 	}
@@ -4792,7 +4697,7 @@ public:
 	*/
 	inline int32 NumUnchecked() const
 	{
-		int32 Result = WithScriptMap([](auto* Map) { return Map->NumUnchecked(); });
+		int32 Result = Map->NumUnchecked();
 		checkSlow(Result >= 0); 
 		return Result;
 	}
@@ -4804,12 +4709,9 @@ public:
 	 */
 	inline int32 GetMaxIndex() const
 	{
-		return WithScriptMap([](auto* Map)
-		{
-			int32 Result = Map->GetMaxIndex();
-			checkSlow(Result >= Map->Num());
-			return Result;
-		});
+		int32 Result = Map->GetMaxIndex();
+		checkSlow(Result >= Map->Num());
+		return Result;
 	}
 
 	/**
@@ -4821,17 +4723,14 @@ public:
 	 */
 	inline uint8* GetPairPtr(int32 InternalIndex)
 	{
-		return WithScriptMap([this, InternalIndex](auto* Map) -> uint8*
+		if (Map->Num() == 0)
 		{
-			if (Map->Num() == 0)
-			{
-				checkf(InternalIndex == 0, TEXT("Legacy implementation was only allowing requesting InternalIndex 0 on an empty container."));
-				return nullptr;
-			}
+			checkf(InternalIndex == 0, TEXT("Legacy implementation was only allowing requesting InternalIndex 0 on an empty container."));
+			return nullptr;
+		}
 
-			checkf(IsValidIndex(InternalIndex), TEXT("Invalid internal index. Use IsValidIndex before calling this method."));
-			return (uint8*)Map->GetData(InternalIndex, MapLayout);
-		});
+		checkf(IsValidIndex(InternalIndex), TEXT("Invalid internal index. Use IsValidIndex before calling this method."));
+		return (uint8*)Map->GetData(InternalIndex, MapLayout);
 	}
 
 	/**
@@ -4857,17 +4756,14 @@ public:
 	 */
 	inline uint8* GetKeyPtr(int32 InternalIndex)
 	{
-		return WithScriptMap([this, InternalIndex](auto* Map) -> uint8*
+		if (Map->Num() == 0)
 		{
-			if (Map->Num() == 0)
-			{
-				checkf(InternalIndex == 0, TEXT("Legacy implementation was only allowing requesting InternalIndex 0 on an empty container."));
-				return nullptr;
-			}
+			checkf(InternalIndex == 0, TEXT("Legacy implementation was only allowing requesting InternalIndex 0 on an empty container."));
+			return nullptr;
+		}
 
-			checkf(IsValidIndex(InternalIndex), TEXT("Invalid internal index. Use IsValidIndex before calling this method."));
-			return (uint8*)Map->GetData(InternalIndex, MapLayout);
-		});
+		checkf(IsValidIndex(InternalIndex), TEXT("Invalid internal index. Use IsValidIndex before calling this method."));
+		return (uint8*)Map->GetData(InternalIndex, MapLayout);
 	}
 
 	/**
@@ -4879,17 +4775,14 @@ public:
 	 */
 	inline uint8* GetValuePtr(int32 InternalIndex)
 	{
-		return WithScriptMap([this, InternalIndex](auto* Map) -> uint8*
+		if (Map->Num() == 0)
 		{
-			if (Map->Num() == 0)
-			{
-				checkf(InternalIndex == 0, TEXT("Legacy implementation was only allowing requesting InternalIndex 0 on an empty container."));
-				return nullptr;
-			}
+			checkf(InternalIndex == 0, TEXT("Legacy implementation was only allowing requesting InternalIndex 0 on an empty container."));
+			return nullptr;
+		}
 
-			checkf(IsValidIndex(InternalIndex), TEXT("Invalid internal index. Use IsValidIndex before calling this method."));
-			return (uint8*)Map->GetData(InternalIndex, MapLayout) + MapLayout.ValueOffset;
-		});
+		checkf(IsValidIndex(InternalIndex), TEXT("Invalid internal index. Use IsValidIndex before calling this method."));
+		return (uint8*)Map->GetData(InternalIndex, MapLayout) + MapLayout.ValueOffset;
 	}
 
 	/**
@@ -4901,11 +4794,8 @@ public:
 	 */
 	inline uint8* GetPairPtr(const FIterator Iterator)
 	{
-		return WithScriptMap([this, Iterator](auto* Map) -> uint8*
-		{
-			checkf(Iterator, TEXT("Invalid Iterator. Test Iterator before calling this method."));
-			return (uint8*)Map->GetData(Iterator.GetInternalIndex(), MapLayout);
-		});
+		checkf(Iterator, TEXT("Invalid Iterator. Test Iterator before calling this method."));
+		return (uint8*)Map->GetData(Iterator.GetInternalIndex(), MapLayout);
 	}
 
 	/**
@@ -4931,11 +4821,8 @@ public:
 	 */
 	inline uint8* GetKeyPtr(const FIterator Iterator)
 	{
-		return WithScriptMap([this, Iterator](auto* Map) -> uint8*
-		{
-			checkf(Iterator, TEXT("Invalid Iterator. Test Iterator before calling this method."));
-			return (uint8*)Map->GetData(Iterator.GetInternalIndex(), MapLayout);
-		});
+		checkf(Iterator, TEXT("Invalid Iterator. Test Iterator before calling this method."));
+		return (uint8*)Map->GetData(Iterator.GetInternalIndex(), MapLayout);
 	}
 
 	/**
@@ -4961,11 +4848,8 @@ public:
 	 */
 	inline uint8* GetValuePtr(const FIterator Iterator)
 	{
-		return WithScriptMap([this, Iterator](auto* Map) -> uint8*
-		{
-			checkf(Iterator, TEXT("Invalid Iterator. Test Iterator before calling this method."));
-			return (uint8*)Map->GetData(Iterator.GetInternalIndex(), MapLayout) + MapLayout.ValueOffset;
-		});
+		checkf(Iterator, TEXT("Invalid Iterator. Test Iterator before calling this method."));
+		return (uint8*)Map->GetData(Iterator.GetInternalIndex(), MapLayout) + MapLayout.ValueOffset;
 	}
 
 	/**
@@ -5039,10 +4923,7 @@ public:
 		checkSlow(InOtherMap);
 		// FScriptArray::MoveAssign does not call destructors for our elements, so do that before calling it.
 		DestructItems(0, Num());
-		return WithScriptMap([this, InOtherMap](auto* Map)
-		{
-			Map->MoveAssign(*(decltype(Map))InOtherMap, MapLayout);
-		});
+		Map->MoveAssign(*static_cast<FScriptMap*>(InOtherMap), MapLayout);
 	}
 
 	/**
@@ -5052,12 +4933,9 @@ public:
 	 */
 	inline int32 AddUninitializedValue()
 	{
-		return WithScriptMap([this](auto* Map)
-		{
-			checkSlow(Map->Num() >= 0);
+		checkSlow(Map->Num() >= 0);
 
-			return Map->AddUninitialized(MapLayout);
-		});
+		return Map->AddUninitialized(MapLayout);
 	}
 
 	/**
@@ -5075,10 +4953,7 @@ public:
 		}
 		if (OldNum || Slack)
 		{
-			return WithScriptMap([this, Slack](auto* Map)
-			{
-				Map->Empty(Slack, MapLayout);
-			});
+			Map->Empty(Slack, MapLayout);
 		}
 	}
 
@@ -5090,15 +4965,12 @@ public:
 	 **/
 	int32 AddDefaultValue_Invalid_NeedsRehash()
 	{
-		return WithScriptMap([this](auto* Map)
-		{
-			checkSlow(Map->Num() >= 0);
+		checkSlow(Map->Num() >= 0);
 
-			int32 Result = Map->AddUninitialized(MapLayout);
-			ConstructItem(Result);
+		int32 Result = Map->AddUninitialized(MapLayout);
+		ConstructItem(Result);
 
-			return Result;
-		});
+		return Result;
 	}
 
 	/**
@@ -5128,49 +5000,46 @@ public:
 	 */
 	void RemoveAt(int32 InternalIndex, int32 Count = 1)
 	{
-		return WithScriptMap([this, InternalIndex, Count](auto* Map)
-		{
-			check(Map->IsValidIndex(InternalIndex));
+		check(Map->IsValidIndex(InternalIndex));
 
-			// Checking against max as sparse sets may want to remove a range including invalid items, so num is not a correct validation here
-			check(InternalIndex + Count <= Map->Max());
+		// Checking against max as sparse sets may want to remove a range including invalid items, so num is not a correct validation here
+		check(InternalIndex + Count <= Map->Max());
 
 #if UE_USE_COMPACT_SET_AS_DEFAULT
-			auto GetHashKey = [this](const void* ElementKey)
-			{
-				return KeyProp->GetValueTypeHash(ElementKey);
-			};
+		auto GetHashKey = [this](const void* ElementKey)
+		{
+			return KeyProp->GetValueTypeHash(ElementKey);
+		};
 
-			auto DestroyElement = [this](void* Element)
+		auto DestroyElement = [this](void* Element)
+		{
+			if (!(KeyProp->PropertyFlags & (CPF_IsPlainOldData | CPF_NoDestructor)))
 			{
-				if (!(KeyProp->PropertyFlags & (CPF_IsPlainOldData | CPF_NoDestructor)))
-				{
-					KeyProp->DestroyValue(Element);
-				}
-				void* ValuePtr = (uint8*)Element + MapLayout.ValueOffset;
-				if (!(ValueProp->PropertyFlags & (CPF_IsPlainOldData | CPF_NoDestructor)))
-				{
-					ValueProp->DestroyValue(ValuePtr);
-				}
-			};
-
-			// Last element will get swapped into current spot, so go in reverse so everything moves safely
-			for (int32 Index = InternalIndex + Count - 1; Index >= InternalIndex; --Index)
-			{
-				Map->RemoveAt(Index, MapLayout, GetHashKey, DestroyElement);
+				KeyProp->DestroyValue(Element);
 			}
+			void* ValuePtr = (uint8*)Element + MapLayout.ValueOffset;
+			if (!(ValueProp->PropertyFlags & (CPF_IsPlainOldData | CPF_NoDestructor)))
+			{
+				ValueProp->DestroyValue(ValuePtr);
+			}
+		};
+
+		// Last element will get swapped into current spot, so go in reverse so everything moves safely
+		for (int32 Index = InternalIndex + Count - 1; Index >= InternalIndex; --Index)
+		{
+			Map->RemoveAt(Index, MapLayout, GetHashKey, DestroyElement);
+		}
 #else
-			DestructItems(InternalIndex, Count);
-			for (int32 LocalCount = Count, LocalIndex = InternalIndex; LocalCount; ++LocalIndex)
+		DestructItems(InternalIndex, Count);
+		for (int32 LocalCount = Count, LocalIndex = InternalIndex; LocalCount; ++LocalIndex)
+		{
+			if (Map->IsValidIndex(LocalIndex))
 			{
-				if (Map->IsValidIndex(LocalIndex))
-				{
-					Map->RemoveAt(LocalIndex, MapLayout);
-					--LocalCount;
-				}
+				Map->RemoveAt(LocalIndex, MapLayout);
+				--LocalCount;
 			}
+		}
 #endif
-		});
 	}
 
 	/**
@@ -5186,34 +5055,31 @@ public:
 	 */
 	int32 FindInternalIndex(int32 LogicalIdx) const
 	{
-		return WithScriptMap([this, LogicalIdx](auto* Map) -> int32
+		int32 LocalLogicalIdx = LogicalIdx;
+		if (LocalLogicalIdx < 0 || LocalLogicalIdx >= Map->Num())
 		{
-			int32 LocalLogicalIdx = LogicalIdx;
-			if (LocalLogicalIdx < 0 || LocalLogicalIdx >= Map->Num())
-			{
-				return INDEX_NONE;
-			}
-
-			// if map is compact, use random access
-			if (Num() == GetMaxIndex())
-			{
-				return IsValidIndex(LogicalIdx) ? LogicalIdx : INDEX_NONE;
-			}
-
-			int32 MaxIndex = Map->GetMaxIndex();
-			for (int32 Actual = 0; Actual < MaxIndex; ++Actual)
-			{
-				if (Map->IsValidIndex(Actual))
-				{
-					if (LocalLogicalIdx == 0)
-					{
-						return Actual;
-					}
-					--LocalLogicalIdx;
-				}
-			}
 			return INDEX_NONE;
-		});
+		}
+
+		// if map is compact, use random access
+		if (Num() == GetMaxIndex())
+		{
+			return IsValidIndex(LogicalIdx) ? LogicalIdx : INDEX_NONE;
+		}
+
+		int32 MaxIndex = Map->GetMaxIndex();
+		for (int32 Actual = 0; Actual < MaxIndex; ++Actual)
+		{
+			if (Map->IsValidIndex(Actual))
+			{
+				if (LocalLogicalIdx == 0)
+				{
+					return Actual;
+				}
+				--LocalLogicalIdx;
+			}
+		}
+		return INDEX_NONE;
 	}
 
 	/** 
@@ -5223,30 +5089,27 @@ public:
 	 */
 	int32 FindLogicalIndex(int32 InternalIdx) const
 	{
-		return WithScriptMap([this, InternalIdx](auto* Map) -> int32
+		if( !IsValidIndex(InternalIdx) )
 		{
-			if( !IsValidIndex(InternalIdx) )
-			{
-				return INDEX_NONE;
-			}
+			return INDEX_NONE;
+		}
 
-			// if map is compact, use random access
-			if (GetMaxIndex() == Num())
-			{
-				return  InternalIdx;
-			}
+		// if map is compact, use random access
+		if (GetMaxIndex() == Num())
+		{
+			return  InternalIdx;
+		}
 
-			int32 LogicalIndex = InternalIdx;
-			for (int i = 0; i < InternalIdx; ++i)
+		int32 LogicalIndex = InternalIdx;
+		for (int i = 0; i < InternalIdx; ++i)
+		{
+			if (!IsValidIndex(i))
 			{
-				if (!IsValidIndex(i))
-				{
-					LogicalIndex--;
-				}
+				LogicalIndex--;
 			}
+		}
 
-			return LogicalIndex;
-		});
+		return LogicalIndex;
 	}
 
 
@@ -5260,47 +5123,44 @@ public:
 	 */
 	int32 FindMapIndexWithKey(const void* PairWithKeyToFind, int32 IndexHint = 0) const
 	{
-		return WithScriptMap([this, PairWithKeyToFind, &IndexHint](auto* Map) -> int32
+		int32 MapMax = Map->GetMaxIndex();
+		if (MapMax == 0)
 		{
-			int32 MapMax = Map->GetMaxIndex();
-			if (MapMax == 0)
+			return INDEX_NONE;
+		}
+
+		if (IndexHint >= MapMax)
+		{
+			IndexHint = 0;
+		}
+
+		check(IndexHint >= 0);
+
+		FProperty* LocalKeyProp = this->KeyProp; // prevent aliasing in loop below
+
+		int32 InternalIndex = IndexHint;
+		for (;;)
+		{
+			if (Map->IsValidIndex(InternalIndex))
+			{
+				const void* PairToSearch = Map->GetData(InternalIndex, MapLayout);
+				if (LocalKeyProp->Identical(PairWithKeyToFind, PairToSearch))
+				{
+					return InternalIndex;
+				}
+			}
+
+			++InternalIndex;
+			if (InternalIndex == MapMax)
+			{
+				InternalIndex = 0;
+			}
+
+			if (InternalIndex == IndexHint)
 			{
 				return INDEX_NONE;
 			}
-
-			if (IndexHint >= MapMax)
-			{
-				IndexHint = 0;
-			}
-
-			check(IndexHint >= 0);
-
-			FProperty* LocalKeyProp = this->KeyProp; // prevent aliasing in loop below
-
-			int32 InternalIndex = IndexHint;
-			for (;;)
-			{
-				if (Map->IsValidIndex(InternalIndex))
-				{
-					const void* PairToSearch = Map->GetData(InternalIndex, MapLayout);
-					if (LocalKeyProp->Identical(PairWithKeyToFind, PairToSearch))
-					{
-						return InternalIndex;
-					}
-				}
-
-				++InternalIndex;
-				if (InternalIndex == MapMax)
-				{
-					InternalIndex = 0;
-				}
-
-				if (InternalIndex == IndexHint)
-				{
-					return INDEX_NONE;
-				}
-			}
-		});
+		}
 	}
 
 	/**
@@ -5321,15 +5181,13 @@ public:
 	/** Finds the associated pair from hash, rather than linearly searching */
 	int32 FindMapPairIndexFromHash(const void* KeyPtr)
 	{
-		const int32 InternalIndex = WithScriptMap([this, KeyPtr, LocalKeyPropForCapture = this->KeyProp](auto* Map)
-		{
-			return Map->FindPairIndex(
-				KeyPtr,
-				MapLayout,
-				[LocalKeyPropForCapture](const void* ElementKey) { return LocalKeyPropForCapture->GetValueTypeHash(ElementKey); },
-				[LocalKeyPropForCapture](const void* A, const void* B) { return LocalKeyPropForCapture->Identical(A, B); }
-			);
-		});
+		FProperty* LocalKeyPropForCapture = KeyProp;
+		const int32 InternalIndex = Map->FindPairIndex(
+			KeyPtr,
+			MapLayout,
+			[LocalKeyPropForCapture](const void* ElementKey) { return LocalKeyPropForCapture->GetValueTypeHash(ElementKey); },
+			[LocalKeyPropForCapture](const void* A, const void* B) { return LocalKeyPropForCapture->Identical(A, B); }
+		);
 		return InternalIndex;
 	}
 
@@ -5344,74 +5202,71 @@ public:
 	/** Finds the associated value from hash, rather than linearly searching */
 	uint8* FindValueFromHash(const void* KeyPtr)
 	{
-		return WithScriptMap([this, KeyPtr, LocalKeyPropForCapture = this->KeyProp](auto* Map)
-		{
-			return Map->FindValue(
-				KeyPtr,
-				MapLayout,
-				[LocalKeyPropForCapture](const void* ElementKey) { return LocalKeyPropForCapture->GetValueTypeHash(ElementKey); },
-				[LocalKeyPropForCapture](const void* A, const void* B) { return LocalKeyPropForCapture->Identical(A, B); }
-			);
-		});
+		FProperty* LocalKeyPropForCapture = KeyProp;
+		return Map->FindValue(
+			KeyPtr,
+			MapLayout,
+			[LocalKeyPropForCapture](const void* ElementKey) { return LocalKeyPropForCapture->GetValueTypeHash(ElementKey); },
+			[LocalKeyPropForCapture](const void* A, const void* B) { return LocalKeyPropForCapture->Identical(A, B); }
+		);
 	}
 
 	/** Adds the (key, value) pair to the map, returning true if the element was added, or false if the element was already present and has been overwritten */
 	void AddPair(const void* KeyPtr, const void* ValuePtr)
 	{
-		return WithScriptMap([this, KeyPtr, ValuePtr, LocalKeyPropForCapture = this->KeyProp, LocalValuePropForCapture = this->ValueProp](auto* Map)
-		{
-			Map->Add(
-				KeyPtr,
-				ValuePtr,
-				MapLayout,
-				[LocalKeyPropForCapture](const void* ElementKey) { return LocalKeyPropForCapture->GetValueTypeHash(ElementKey); },
-				[LocalKeyPropForCapture](const void* A, const void* B) { return LocalKeyPropForCapture->Identical(A, B); },
-				[LocalKeyPropForCapture, KeyPtr](void* NewElementKey)
+		FProperty* LocalKeyPropForCapture = KeyProp;
+		FProperty* LocalValuePropForCapture = ValueProp;
+		Map->Add(
+			KeyPtr,
+			ValuePtr,
+			MapLayout,
+			[LocalKeyPropForCapture](const void* ElementKey) { return LocalKeyPropForCapture->GetValueTypeHash(ElementKey); },
+			[LocalKeyPropForCapture](const void* A, const void* B) { return LocalKeyPropForCapture->Identical(A, B); },
+			[LocalKeyPropForCapture, KeyPtr](void* NewElementKey)
+			{
+				if (LocalKeyPropForCapture->PropertyFlags & CPF_ZeroConstructor)
 				{
-					if (LocalKeyPropForCapture->PropertyFlags & CPF_ZeroConstructor)
-					{
-						FMemory::Memzero(NewElementKey, LocalKeyPropForCapture->GetSize());
-					}
-					else
-					{
-						LocalKeyPropForCapture->InitializeValue(NewElementKey);
-					}
-
-					LocalKeyPropForCapture->CopySingleValueToScriptVM(NewElementKey, KeyPtr);
-				},
-				[LocalValuePropForCapture, ValuePtr](void* NewElementValue)
-				{
-					if (LocalValuePropForCapture->PropertyFlags & CPF_ZeroConstructor)
-					{
-						FMemory::Memzero(NewElementValue, LocalValuePropForCapture->GetSize());
-					}
-					else
-					{
-						LocalValuePropForCapture->InitializeValue(NewElementValue);
-					}
-
-					LocalValuePropForCapture->CopySingleValueToScriptVM(NewElementValue, ValuePtr);
-				},
-				[LocalValuePropForCapture, ValuePtr](void* ExistingElementValue)
-				{
-					LocalValuePropForCapture->CopySingleValueToScriptVM(ExistingElementValue, ValuePtr);
-				},
-				[LocalKeyPropForCapture](void* ElementKey)
-				{
-					if (!(LocalKeyPropForCapture->PropertyFlags & (CPF_IsPlainOldData | CPF_NoDestructor)))
-					{
-						LocalKeyPropForCapture->DestroyValue(ElementKey);
-					}
-				},
-				[LocalValuePropForCapture](void* ElementValue)
-				{
-					if (!(LocalValuePropForCapture->PropertyFlags & (CPF_IsPlainOldData | CPF_NoDestructor)))
-					{
-						LocalValuePropForCapture->DestroyValue(ElementValue);
-					}
+					FMemory::Memzero(NewElementKey, LocalKeyPropForCapture->GetSize());
 				}
-			);
-		});
+				else
+				{
+					LocalKeyPropForCapture->InitializeValue(NewElementKey);
+				}
+
+				LocalKeyPropForCapture->CopySingleValueToScriptVM(NewElementKey, KeyPtr);
+			},
+			[LocalValuePropForCapture, ValuePtr](void* NewElementValue)
+			{
+				if (LocalValuePropForCapture->PropertyFlags & CPF_ZeroConstructor)
+				{
+					FMemory::Memzero(NewElementValue, LocalValuePropForCapture->GetSize());
+				}
+				else
+				{
+					LocalValuePropForCapture->InitializeValue(NewElementValue);
+				}
+
+				LocalValuePropForCapture->CopySingleValueToScriptVM(NewElementValue, ValuePtr);
+			},
+			[LocalValuePropForCapture, ValuePtr](void* ExistingElementValue)
+			{
+				LocalValuePropForCapture->CopySingleValueToScriptVM(ExistingElementValue, ValuePtr);
+			},
+			[LocalKeyPropForCapture](void* ElementKey)
+			{
+				if (!(LocalKeyPropForCapture->PropertyFlags & (CPF_IsPlainOldData | CPF_NoDestructor)))
+				{
+					LocalKeyPropForCapture->DestroyValue(ElementKey);
+				}
+			},
+			[LocalValuePropForCapture](void* ElementValue)
+			{
+				if (!(LocalValuePropForCapture->PropertyFlags & (CPF_IsPlainOldData | CPF_NoDestructor)))
+				{
+					LocalValuePropForCapture->DestroyValue(ElementValue);
+				}
+			}
+		);
 	}
 
 
@@ -5424,97 +5279,81 @@ public:
 	 **/
 	void* FindOrAdd(const void* KeyPtr)
 	{
-		return WithScriptMap([this, KeyPtr, LocalKeyPropForCapture = this->KeyProp, LocalValuePropForCapture = this->ValueProp](auto* Map)
-		{
-			return Map->FindOrAdd(
-				KeyPtr,
-				MapLayout,
-				[LocalKeyPropForCapture](const void* ElementKey) { return LocalKeyPropForCapture->GetValueTypeHash(ElementKey); },
-				[LocalKeyPropForCapture](const void* A, const void* B) { return LocalKeyPropForCapture->Identical(A, B); },
-				[LocalKeyPropForCapture, LocalValuePropForCapture, KeyPtr, LocalValueOffsetForCapture = MapLayout.ValueOffset](void* NewPair)
+		FProperty* LocalKeyPropForCapture = KeyProp;
+		FProperty* LocalValuePropForCapture = ValueProp;
+		return Map->FindOrAdd(
+			KeyPtr,
+			MapLayout,
+			[LocalKeyPropForCapture](const void* ElementKey) { return LocalKeyPropForCapture->GetValueTypeHash(ElementKey); },
+			[LocalKeyPropForCapture](const void* A, const void* B) { return LocalKeyPropForCapture->Identical(A, B); },
+			[LocalKeyPropForCapture, LocalValuePropForCapture, KeyPtr, LocalValueOffsetForCapture = MapLayout.ValueOffset](void* NewPair)
+			{
+				void* NewElementKey = NewPair;
+				void* NewElementValue = (uint8*)NewPair + LocalValueOffsetForCapture;
+
+				if (LocalKeyPropForCapture->PropertyFlags & CPF_ZeroConstructor)
 				{
-					void* NewElementKey = NewPair;
-					void* NewElementValue = (uint8*)NewPair + LocalValueOffsetForCapture;
-
-					if (LocalKeyPropForCapture->PropertyFlags & CPF_ZeroConstructor)
-					{
-						FMemory::Memzero(NewElementKey, LocalKeyPropForCapture->GetSize());
-					}
-					else
-					{
-						LocalKeyPropForCapture->InitializeValue(NewElementKey);
-					}
-
-					LocalKeyPropForCapture->CopySingleValue(NewElementKey, KeyPtr);
-
-					if (LocalValuePropForCapture->PropertyFlags & CPF_ZeroConstructor)
-					{
-						FMemory::Memzero(NewElementValue, LocalValuePropForCapture->GetSize());
-					}
-					else
-					{
-						LocalValuePropForCapture->InitializeValue(NewElementValue);
-					}
+					FMemory::Memzero(NewElementKey, LocalKeyPropForCapture->GetSize());
 				}
-			);
-		});
+				else
+				{
+					LocalKeyPropForCapture->InitializeValue(NewElementKey);
+				}
+
+				LocalKeyPropForCapture->CopySingleValue(NewElementKey, KeyPtr);
+
+				if (LocalValuePropForCapture->PropertyFlags & CPF_ZeroConstructor)
+				{
+					FMemory::Memzero(NewElementValue, LocalValuePropForCapture->GetSize());
+				}
+				else
+				{
+					LocalValuePropForCapture->InitializeValue(NewElementValue);
+				}
+			}
+		);
 	}
 
 
 	/** Removes the key and its associated value from the map */
 	bool RemovePair(const void* KeyPtr)
 	{
-		return WithScriptMap([this, KeyPtr, LocalKeyPropForCapture = this->KeyProp](auto* Map)
+		FProperty* LocalKeyPropForCapture = KeyProp;
+		if (uint8* Entry = Map->FindValue(
+			KeyPtr,
+			MapLayout,
+			[LocalKeyPropForCapture](const void* ElementKey) { return LocalKeyPropForCapture->GetValueTypeHash(ElementKey); },
+			[LocalKeyPropForCapture](const void* A, const void* B) { return LocalKeyPropForCapture->Identical(A, B); }
+		))
 		{
-			if (uint8* Entry = Map->FindValue(
-				KeyPtr,
-				MapLayout,
-				[LocalKeyPropForCapture](const void* ElementKey) { return LocalKeyPropForCapture->GetValueTypeHash(ElementKey); },
-				[LocalKeyPropForCapture](const void* A, const void* B) { return LocalKeyPropForCapture->Identical(A, B); }
-			))
-			{
-				int32 Idx = (int32)((Entry - (uint8*)Map->GetData(0, MapLayout)) / MapLayout.SetLayout.Size);
-				RemoveAt(Idx);
-				return true;
-			}
-			else
-			{
-				return false;
-			}
-		});
+			int32 Idx = (int32)((Entry - (uint8*)Map->GetData(0, MapLayout)) / MapLayout.SetLayout.Size);
+			RemoveAt(Idx);
+			return true;
+		}
+		else
+		{
+			return false;
+		}
 	}
 
-	static FScriptMapHelper CreateHelperFormInnerProperties(FProperty* InKeyProperty, FProperty* InValProperty, const void *InMap, EMapPropertyFlags InMapFlags = EMapPropertyFlags::None)
+	static FScriptMapHelper CreateHelperFormInnerProperties(FProperty* InKeyProperty, FProperty* InValProperty, const void *InMap)
 	{
 		return FScriptMapHelper(
 			Internal,
 			InKeyProperty,
 			InValProperty,
 			InMap,
-			FScriptMap::GetScriptLayout(InKeyProperty->GetSize(), InKeyProperty->GetMinAlignment(), InValProperty->GetSize(), InValProperty->GetMinAlignment()),
-			InMapFlags
+			FScriptMap::GetScriptLayout(InKeyProperty->GetSize(), InKeyProperty->GetMinAlignment(), InValProperty->GetSize(), InValProperty->GetMinAlignment())
 		);
 	}
 
 private:
-	inline FScriptMapHelper(EInternal, FProperty* InKeyProp, FProperty* InValueProp, const void* InMap, const FScriptMapLayout& InMapLayout, EMapPropertyFlags InMapFlags)
+	inline FScriptMapHelper(EInternal, FProperty* InKeyProp, FProperty* InValueProp, const void* InMap, const FScriptMapLayout& InMapLayout)
 		: KeyProp  (InKeyProp)
 		, ValueProp(InValueProp)
+		, Map      (static_cast<FScriptMap*>(const_cast<void*>(InMap))) //@todo, we are casting away the const here
 		, MapLayout(InMapLayout)
-		, MapFlags (InMapFlags)
 	{
-		check(InKeyProp && InValueProp);
-
-		//@todo, we are casting away the const here
-		if (!!(InMapFlags & EMapPropertyFlags::UsesMemoryImageAllocator))
-		{
-			FreezableMap = (FFreezableScriptMap*)InMap;
-		}
-		else
-		{
-			HeapMap = (FScriptMap*)InMap;
-		}
-
 		check(KeyProp && ValueProp);
 	}
 
@@ -5531,7 +5370,7 @@ private:
 		bool bZeroKey   = !!(KeyProp  ->PropertyFlags & CPF_ZeroConstructor);
 		bool bZeroValue = !!(ValueProp->PropertyFlags & CPF_ZeroConstructor);
 
-		void* Dest = WithScriptMap([this, InternalIndex](auto* Map) { return Map->GetData(InternalIndex, MapLayout); });
+		void* Dest = Map->GetData(InternalIndex, MapLayout);
 
 		if (bZeroKey || bZeroValue)
 		{
@@ -5569,7 +5408,7 @@ private:
 		if (bDestroyKeys || bDestroyValues)
 		{
 			uint32 Stride  = MapLayout.SetLayout.Size;
-			uint8* PairPtr = WithScriptMap([this, InternalIndex](auto* Map) { return (uint8*)Map->GetData(InternalIndex, MapLayout); });
+			uint8* PairPtr = (uint8*)Map->GetData(InternalIndex, MapLayout);
 			if (bDestroyKeys)
 			{
 				if (bDestroyValues)
@@ -5622,7 +5461,7 @@ private:
 	 */
 	UE_FORCEINLINE_HINT uint8* GetPairPtrWithoutCheck(int32 InternalIndex)
 	{
-		return WithScriptMap([this, InternalIndex](auto* Map) { return (uint8*)Map->GetData(InternalIndex, MapLayout); });
+		return (uint8*)Map->GetData(InternalIndex, MapLayout);
 	}
 
 	/**
@@ -5646,7 +5485,7 @@ private:
 	 */
 	UE_FORCEINLINE_HINT uint8* GetKeyPtrWithoutCheck(int32 InternalIndex)
 	{
-		return WithScriptMap([this, InternalIndex](auto* Map) { return (uint8*)Map->GetData(InternalIndex, MapLayout); });
+		return (uint8*)Map->GetData(InternalIndex, MapLayout);
 	}
 
 	/**
@@ -5670,7 +5509,7 @@ private:
 	 */
 	UE_FORCEINLINE_HINT uint8* GetValuePtrWithoutCheck(int32 InternalIndex)
 	{
-		return WithScriptMap([this, InternalIndex](auto* Map) { return (uint8*)Map->GetData(InternalIndex, MapLayout) + MapLayout.ValueOffset; });
+		return (uint8*)Map->GetData(InternalIndex, MapLayout) + MapLayout.ValueOffset;
 	}
 
 	/**
@@ -5688,13 +5527,8 @@ private:
 public:
 	FProperty*        KeyProp;
 	FProperty*        ValueProp;
-	union
-	{
-		FScriptMap*          HeapMap;
-		FFreezableScriptMap* FreezableMap;
-	};
+	FScriptMap*       Map;
 	FScriptMapLayout  MapLayout;
-	EMapPropertyFlags MapFlags;
 };
 
 class FScriptMapHelper_InContainer : public FScriptMapHelper
@@ -7782,3 +7616,7 @@ static_assert(sizeof(bool) == sizeof(uint8), "Bool is not one byte.");
 
 // Types extracted from UnrealType.h that need to be in their own header because of the rule that .generated.h must be the last included file 
 #include "PropertyWrapper.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Serialization/MemoryImage.h"
+#endif

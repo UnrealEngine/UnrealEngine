@@ -3974,20 +3974,6 @@ namespace UECodeGen_Private
 		UE_PROPERTY_PARAMS_METADATA_FIELDS;
 	};
 
-	struct FArrayPropertyParams // : FPropertyParamsBaseWithOffset
-	{
-		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
-		EArrayPropertyFlags		ArrayFlags;
-		UE_PROPERTY_PARAMS_METADATA_FIELDS;
-	};
-
-	struct FMapPropertyParams // : FPropertyParamsBaseWithOffset
-	{
-		UE_PROPERTY_PARAMS_BASE_WITH_OFFSET_FIELDS;
-		EMapPropertyFlags		MapFlags;
-		UE_PROPERTY_PARAMS_METADATA_FIELDS;
-	};
-
 	// These property types don't add new any construction parameters to their base property
 	typedef FGenericPropertyParams FInt8PropertyParams;
 	typedef FGenericPropertyParams FInt16PropertyParams;
@@ -4002,6 +3988,8 @@ namespace UECodeGen_Private
 	typedef FGenericPropertyParams FNamePropertyParams;
 	typedef FGenericPropertyParams FStrPropertyParams;
 	typedef FGenericPropertyParams FSetPropertyParams;
+	typedef FGenericPropertyParams FArrayPropertyParams;
+	typedef FGenericPropertyParams FMapPropertyParams;
 	typedef FGenericPropertyParams FTextPropertyParams;
 	typedef FGenericPropertyParams FObjectPropertyParamsWithoutClass;
 	typedef FObjectPropertyParams  FWeakObjectPropertyParams;
