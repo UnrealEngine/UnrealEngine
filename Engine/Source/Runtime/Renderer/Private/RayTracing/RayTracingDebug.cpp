@@ -202,7 +202,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingDebugParameters, )
 	SHADER_PARAMETER(float, TriangleHitCountMaxThreshold)
 	SHADER_PARAMETER(float, TriangleHitCountPerInstanceMaxThreshold)
 	SHADER_PARAMETER(uint32, TopKMostHitInstances)
-	SHADER_PARAMETER(uint32, NumTotalInstances)
+	SHADER_PARAMETER(uint32, NumTLASInstances)
 	SHADER_PARAMETER(uint32, SubstrateDebugDataSizeInUints)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
 	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, Output)
@@ -1306,10 +1306,9 @@ static FRDGBufferRef RayTracingPerformHitStatsPerPrimitive(
 
 	FShaderBindingTableRHIRef HitStatsSBT = Scene.RayTracingSBT.AllocateTransientRHI(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, Initializer.GetMaxLocalBindingDataSize());
 
-	// TODO: Should check RayTracingScene for actual number of instances instead of max number in FRHIRayTracingScene initializer
-	const uint32 NumInstancesInTLAS = FMath::Max(RayTracingScene.GetRHIRayTracingSceneChecked(LayerToTrace, View.GetRayTracingSceneViewHandle())->GetInitializer().MaxNumInstances, (uint32)CVarRayTracingVisualizeHitCountTopKHits.GetValueOnRenderThread());
-	FRDGBufferDesc HitStatsPerPrimitiveBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FRayTracingHitStatsEntry), NumInstancesInTLAS);
-	HitStatsPerPrimitiveBufferDesc.Usage = EBufferUsageFlags(HitStatsPerPrimitiveBufferDesc.Usage | BUF_SourceCopy);
+	const uint32 NumTLASInstances = FMath::Max(RayTracingScene.GetNumTLASInstances(LayerToTrace, View.GetRayTracingSceneViewHandle()), (uint32)CVarRayTracingVisualizeHitCountTopKHits.GetValueOnRenderThread());
+	FRDGBufferDesc HitStatsPerPrimitiveBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FRayTracingHitStatsEntry), FMath::Max(NumTLASInstances, 1u));
+	HitStatsPerPrimitiveBufferDesc.Usage |= EBufferUsageFlags::SourceCopy;
 	FRDGBufferRef HitStatsBuffer = GraphBuilder.CreateBuffer(HitStatsPerPrimitiveBufferDesc, TEXT("RayTracingDebug.HitStatsBuffer"));
 	
 	FRayTracingDebugHitStatsUniformBufferParameters* DebugHitStatsUniformBufferParameters = GraphBuilder.AllocParameters<FRayTracingDebugHitStatsUniformBufferParameters>();
@@ -1418,7 +1417,7 @@ static FRDGBufferRef RayTracingPerformHitStatsPerPrimitive(
 }
 
 
-static void RayTracingDrawInstances(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef OutputTexture, FRDGTextureRef SceneDepthTexture, FRDGBufferRef InstanceExtraDataBuffer, uint32 NumInstances, bool bWireframe)
+static void RayTracingDrawInstances(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef OutputTexture, FRDGTextureRef SceneDepthTexture, FRDGBufferRef InstanceExtraDataBuffer, uint32 NumTLASInstances, bool bWireframe)
 {
 	TShaderMapRef<FRayTracingDebugInstanceOverlapVS> VertexShader(View.ShaderMap);
 	TShaderMapRef<FRayTracingDebugInstanceOverlapPS> PixelShader(View.ShaderMap);
@@ -1443,7 +1442,7 @@ static void RayTracingDrawInstances(FRDGBuilder& GraphBuilder, const FViewInfo& 
 		RDG_EVENT_NAME("RayTracingDebug::DrawInstances"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[&View, VertexShader, PixelShader, PassParameters, NumInstances, bWireframe](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[&View, VertexShader, PixelShader, PassParameters, NumTLASInstances, bWireframe](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			FGraphicsPipelineStateInitializer GraphicsPSOInit;
 			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
@@ -1465,7 +1464,7 @@ static void RayTracingDrawInstances(FRDGBuilder& GraphBuilder, const FViewInfo& 
 			RHICmdList.SetStreamSource(0, GetUnitCubeVertexBuffer(), 0);
 
 			const FBufferRHIRef IndexBufferRHI = bWireframe ? GRayTracingInstanceLineAABBIndexBuffer.IndexBufferRHI  : GetUnitCubeIndexBuffer();
-			RHICmdList.DrawIndexedPrimitive(IndexBufferRHI, 0, 0, 8, 0, 12, NumInstances);
+			RHICmdList.DrawIndexedPrimitive(IndexBufferRHI, 0, 0, 8, 0, 12, NumTLASInstances);
 		});
 }
 
@@ -1510,7 +1509,7 @@ static void DrawInstanceOverlap(FRDGBuilder& GraphBuilder, const FScene& Scene, 
 		InstanceOverlapTexture,
 		SceneDepthTexture,
 		Scene.RayTracingScene.GetInstanceExtraDataBuffer(LayerToTrace, View.GetRayTracingSceneViewHandle()),
-		Scene.RayTracingScene.GetNumNativeInstances(LayerToTrace, View.GetRayTracingSceneViewHandle()),
+		Scene.RayTracingScene.GetNumTLASInstances(LayerToTrace, View.GetRayTracingSceneViewHandle()),
 		false);
 
 	// Calculate heatmap of instance overlap and blend it on top of ray tracing debug output
@@ -1545,7 +1544,7 @@ static void DrawInstanceOverlap(FRDGBuilder& GraphBuilder, const FScene& Scene, 
 			SceneColorTexture,
 			SceneDepthTexture,
 			Scene.RayTracingScene.GetInstanceExtraDataBuffer(LayerToTrace, View.GetRayTracingSceneViewHandle()),
-			Scene.RayTracingScene.GetNumNativeInstances(LayerToTrace, View.GetRayTracingSceneViewHandle()),
+			Scene.RayTracingScene.GetNumTLASInstances(LayerToTrace, View.GetRayTracingSceneViewHandle()),
 			true);
 	}
 }
@@ -1756,7 +1755,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 
 	const bool bRequiresDebugCHS = RequiresRayTracingDebugCHS(DebugVisualizationMode);
 
-	const uint32 NumInstances = RayTracingScene.GetNumNativeInstances(LayerToTrace, View.GetRayTracingSceneViewHandle());
+	const uint32 NumTLASInstances = RayTracingScene.GetNumTLASInstances(LayerToTrace, View.GetRayTracingSceneViewHandle());
 
 	FRayTracingDebugParameters SharedParameters;
 	SharedParameters.VisualizationMode = DebugVisualizationMode;
@@ -1768,7 +1767,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	SharedParameters.RayTracingDebugHitStatsUniformBuffer = DebugHitStatsUniformBuffer;
 	SharedParameters.LightGridPacked = View.RayTracingLightGridUniformBuffer;
 	SharedParameters.TopKMostHitInstances = CVarRayTracingVisualizeHitCountTopKHits.GetValueOnRenderThread();
-	SharedParameters.NumTotalInstances = NumInstances;
+	SharedParameters.NumTLASInstances = NumTLASInstances;
 	ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, SharedParameters.ShaderPrintUniformBuffer);
 
 	SharedParameters.RayTracingSceneMetadata = View.InlineRayTracingBindingDataBuffer ? GraphBuilder.CreateSRV(View.InlineRayTracingBindingDataBuffer) : nullptr;

@@ -88,7 +88,7 @@ public:
 		uint32 OutputStatsOffset,
 		FRHIUnorderedAccessView* InstanceExtraDataUAV);
 
-	uint32 GetMaxNumInstances() const { return Data.NumNativeGPUSceneInstances + Data.NumNativeCPUInstances; }
+	uint32 GetMaxNumInstances() const { return Data.NumTLASInstances; }
 
 	TConstArrayView<FRHIRayTracingGeometry*> GetReferencedGeometries() const { return Data.ReferencedGeometries; }
 	TConstArrayView<uint32> GetInstanceGeometryIndices() const { return Data.InstanceGeometryIndices; }
@@ -108,8 +108,9 @@ private:
 		uint32 NumCPUInstanceGroups;
 		uint32 NumGPUInstanceDescriptors;
 		uint32 NumCPUInstanceDescriptors;
-		uint32 NumNativeGPUSceneInstances;
-		uint32 NumNativeCPUInstances;
+
+		uint32 NumTLASInstances;
+		uint32 NumTransformsToUpload;
 
 		// index of each instance geometry in ReferencedGeometries
 		TArray<uint32> InstanceGeometryIndices;

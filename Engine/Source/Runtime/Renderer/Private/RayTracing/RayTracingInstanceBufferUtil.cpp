@@ -29,13 +29,13 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 /*
 *
-* Each FRayTracingGeometryInstance can translate to multiple native TLAS instances (see FRayTracingGeometryInstance::NumTransforms).
+* Each FRayTracingGeometryInstance can translate to multiple TLAS instances (see FRayTracingGeometryInstance::NumTransforms).
 *
 * The FRayTracingGeometryInstance array (ie: FRayTracingScene::Instances) used to create FRayTracingSceneRHI
 * can have mix of instances using GPUScene or CPU transforms.
-* In order to reduce the number of dispatches to build the native RayTracing Instance Buffer,
+* In order to reduce the number of dispatches to build the TLAS Instance Buffer,
 * the upload buffer containing FRayTracingInstanceDescriptor is split in 2 sections, [GPUSceneInstances] [CPUInstances].
-* This way native GPUScene and CPU instance descriptors can be built in a single dispatch per type.
+* This way GPUScene and CPU instance descriptors can be built in a single dispatch per type.
 *
 * If the ray tracing scene contains multiple layers, the instance buffer is divided into multiple subranges as expected by the RHI.
 *
@@ -134,8 +134,8 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingSceneInitializationData()
 
 	const uint32 NumSceneInstances = Instances.Num();
 	
-	Data.NumNativeGPUSceneInstances = 0;
-	Data.NumNativeCPUInstances = 0;
+	Data.NumTLASInstances = 0;
+	Data.NumTransformsToUpload = 0;
 	Data.InstanceGeometryIndices.SetNumUninitialized(NumSceneInstances);
 	Data.BaseUploadBufferOffsets.SetNumUninitialized(NumSceneInstances);
 	Data.BaseInstancePrefixSum.SetNumUninitialized(NumSceneInstances);
@@ -144,8 +144,6 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingSceneInitializationData()
 	TArray<uint32> InstanceGroups;
 
 	Experimental::TSherwoodMap<FRHIRayTracingGeometry*, uint32> UniqueGeometries;
-
-	uint32 NumNativeInstances = 0;
 
 	FGroupHelper GPUGroupHelper;
 	FGroupHelper CPUGroupHelper;
@@ -183,21 +181,20 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingSceneInitializationData()
 		{
 			check(InstanceDesc.Transforms.IsEmpty());
 			Data.BaseUploadBufferOffsets[InstanceIndex] = GPUGroupHelper.NumInstanceDescriptors;
-			Data.NumNativeGPUSceneInstances += InstanceDesc.NumTransforms;
 		}
 		else if (bCpuInstance)
 		{
 			Data.BaseUploadBufferOffsets[InstanceIndex] = CPUGroupHelper.NumInstanceDescriptors;
-			Data.NumNativeCPUInstances += InstanceDesc.NumTransforms;
+			Data.NumTransformsToUpload += InstanceDesc.NumTransforms;
 		}
 		else
 		{
 			checkNoEntry();
 		}
 		
-		Data.BaseInstancePrefixSum[InstanceIndex] = NumNativeInstances;
+		Data.BaseInstancePrefixSum[InstanceIndex] = Data.NumTLASInstances;
 
-		NumNativeInstances += InstanceDesc.NumTransforms;
+		Data.NumTLASInstances += InstanceDesc.NumTransforms;
 
 		const bool bUseUniqueUserData = InstanceDesc.UserData.Num() != 0;
 
@@ -841,7 +838,7 @@ void FRayTracingInstanceBufferBuilder::FillRayTracingInstanceUploadBuffer(FRHICo
 	const uint32 NumInstanceDescriptors = Data.NumGPUInstanceDescriptors + Data.NumCPUInstanceDescriptors;
 	const uint32 NumInstanceDescriptorsAligned = FMath::DivideAndRoundUp(FMath::Max(NumInstanceDescriptors, 1U), AllocationGranularity) * AllocationGranularity;
 
-	const uint32 NumTransformsAligned = FMath::DivideAndRoundUp(FMath::Max(Data.NumNativeCPUInstances, 1U), AllocationGranularity) * AllocationGranularity;
+	const uint32 NumTransformsAligned = FMath::DivideAndRoundUp(FMath::Max(Data.NumTransformsToUpload, 1U), AllocationGranularity) * AllocationGranularity;
 
 	{
 		// Create/resize instance group upload buffer (if necessary)
@@ -899,11 +896,11 @@ void FRayTracingInstanceBufferBuilder::FillRayTracingInstanceUploadBuffer(FRHICo
 
 	const uint32 InstanceGroupUploadBytes = NumInstanceGroups * sizeof(FRayTracingInstanceGroup);
 	const uint32 InstanceUploadBytes = NumInstanceDescriptors * sizeof(FRayTracingInstanceDescriptor);
-	const uint32 TransformUploadBytes = Data.NumNativeCPUInstances * 3 * sizeof(FVector4f);
+	const uint32 TransformUploadBytes = Data.NumTransformsToUpload * 3 * sizeof(FVector4f);
 
 	FRayTracingInstanceGroup* InstanceGroupUploadData = (FRayTracingInstanceGroup*)RHICmdList.LockBuffer(InstanceGroupUploadBuffer, 0, InstanceGroupUploadBytes, RLM_WriteOnly);
 	FRayTracingInstanceDescriptor* InstanceUploadData = (FRayTracingInstanceDescriptor*)RHICmdList.LockBuffer(InstanceUploadBuffer, 0, InstanceUploadBytes, RLM_WriteOnly);
-	FVector4f* TransformUploadData = (Data.NumNativeCPUInstances > 0) ? (FVector4f*)RHICmdList.LockBuffer(TransformUploadBuffer, 0, TransformUploadBytes, RLM_WriteOnly) : nullptr;
+	FVector4f* TransformUploadData = (Data.NumTransformsToUpload > 0) ? (FVector4f*)RHICmdList.LockBuffer(TransformUploadBuffer, 0, TransformUploadBytes, RLM_WriteOnly) : nullptr;
 
 	FillRayTracingInstanceUploadBuffer(
 		PreViewTranslation,
@@ -922,12 +919,12 @@ void FRayTracingInstanceBufferBuilder::FillRayTracingInstanceUploadBuffer(FRHICo
 		Data.NumCPUInstanceDescriptors,
 		MakeArrayView(InstanceGroupUploadData, NumInstanceGroups),
 		MakeArrayView(InstanceUploadData, NumInstanceDescriptors),
-		MakeArrayView(TransformUploadData, Data.NumNativeCPUInstances * 3));
+		MakeArrayView(TransformUploadData, Data.NumTransformsToUpload * 3));
 
 	RHICmdList.UnlockBuffer(InstanceGroupUploadBuffer);
 	RHICmdList.UnlockBuffer(InstanceUploadBuffer);
 
-	if (Data.NumNativeCPUInstances > 0)
+	if (Data.NumTransformsToUpload > 0)
 	{
 		RHICmdList.UnlockBuffer(TransformUploadBuffer);
 	}

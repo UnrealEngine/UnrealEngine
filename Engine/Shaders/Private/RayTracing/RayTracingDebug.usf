@@ -44,7 +44,7 @@ float TimingScale;
 float TriangleHitCountMaxThreshold;
 float TriangleHitCountPerInstanceMaxThreshold;
 uint TopKMostHitInstances;
-uint NumTotalInstances;
+uint NumTLASInstances;
 
 StructuredBuffer<FRayTracingInstanceExtraData> InstancesExtraData;
 StructuredBuffer<FRayTracingInstanceDebugData> InstancesDebugData;
