@@ -23,9 +23,9 @@ and the on-disk data layout are treated as freely breakable. The plugin carries 
 [Development conventions](#development-conventions).
 
 Automated coverage is thin: CQTest classes over the collection model, asset tags, GeneratorSource
-action validation, and the editor's event view registry (see [Testing](#testing)). The
-generator-source playback path and the rest of the editor have no automated coverage, so changes
-there are validated by hand.
+action validation, and the editor's event view registry and card models (see [Testing](#testing)).
+The generator-source playback path and the rest of the editor have no automated coverage, so
+changes there are validated by hand.
 
 ## Concepts
 
@@ -273,7 +273,7 @@ live in `SubsonicEditor` under `Private/Tests`, next to the private types they c
 | `Audio.Subsonic.Engine` | `SubsonicEngineTest` | Collection creation and executor dispatch |
 | `Audio.Subsonic.Engine.CollectionAssetTags` | `SubsonicEngineTest` | Event duplication semantics, asset-registry tag round-trip |
 | `Audio.Subsonic.Engine.GeneratorSourceActions` | `SubsonicEngineTest` | The Play Source base parameters' built-in store; the Sound classes Play Source warns on, and its base parameters showing only for a plain wave |
-| `Audio.Subsonic.Editor` | `SubsonicEditor` | Waveform lane peak binning, envelope gain, envelope outline and its gain-to-height mapping, which lane handle a press takes (bars, ramps, level) and how far a drag moves it, and clip rule; event view registry lookup and scoped action edit transactions |
+| `Audio.Subsonic.Editor` | `SubsonicEditor` | Waveform lane peak binning, envelope gain, envelope outline and its gain-to-height mapping, which lane handle a press takes (bars, ramps, level) and how far a drag moves it, and clip rule; event view registry lookup and scoped action edit transactions; Play Source card sound resolution, when the card shows, wave acceptance, and the Set Sound transaction; knob arc mapping (pitch among them), bypass ends, readouts, edited state, time limits, bindings, the lane envelope and window, and the knob edit transaction |
 
 No test needs an audio device, world, or rendering context, so they run in any editor target that
 enables the plugin. Filter on `Audio.Subsonic` to run everything.
@@ -342,4 +342,5 @@ Detail lives in the header that owns the feature. Paths relative to `Source/`.
 | The audition preview world and its dedicated audio device | `SubsonicEditor/Private/SubsonicPreviewScene.h` |
 | The editor collection registry, action-type scan, and per-user event favorites | `SubsonicEditor/Private/SubsonicEditorSubsystem.h` |
 | Blueprint K2 nodes: layouts, pin lifecycle, expansion | `SubsonicEditor/Private/K2Node_SubsonicParameterNodeBase.h` |
+| The Play Source card: exact-wave resolution, when the card shows, drop and pick rules, the Sound picker, the base-parameter knobs and their limits | `SubsonicEditor/Private/SubsonicPlayActionEventViewCustomization.h`, `SSubsonicPlayActionCard.h`, `SSubsonicParameterKnob.h` |
 | The waveform lane widget, envelope outline, its handle drags (window bars, fade ramps, level), peak binning, and reimport-aware cache | `SubsonicEditor/Private/SWaveformLane.h`, `WaveformLaneData.h`, `SoundWaveLaneDataCache.h` |

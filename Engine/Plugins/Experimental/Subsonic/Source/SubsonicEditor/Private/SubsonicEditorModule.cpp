@@ -8,6 +8,8 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SoundWaveLaneDataCache.h"
+#include "StandardActions/SubsonicAction_GeneratorSource.h"
+#include "SubsonicActionEventViewCustomization.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionViews.h"
 #include "SubsonicGeneratorSourceContextCustomization.h"
@@ -17,6 +19,7 @@
 #include "SubsonicModifierActionCustomization.h"
 #include "SubsonicParameterStore.h"
 #include "SubsonicParameterStoreCustomization.h"
+#include "SubsonicPlayActionEventViewCustomization.h"
 #include "SubsonicSlateStyle.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
@@ -103,6 +106,10 @@ namespace UE::Subsonic::Editor
 
 			StyleSet = MakeShared<FSlateStyle>();
 			WaveformLaneDataCache = MakeUnique<FSoundWaveLaneDataCache>();
+
+			FSubsonicActionEventViewRegistry::Get().Register(
+				*FSubsonicEventAction_GeneratorSourcePlay::StaticStruct(),
+				FOnMakeActionEventViewCustomization::CreateStatic(&FPlayActionEventViewCustomization::MakeInstance));
 		}
 
 		virtual void ShutdownModule() override
@@ -125,6 +132,8 @@ namespace UE::Subsonic::Editor
 					UK2Node_ExecuteSubsonicEvent::StaticClass()->GetFName());
 				PropertyModule.UnregisterCustomClassLayout(
 					UK2Node_SetSubsonicExecutorParameters::StaticClass()->GetFName());
+
+				FSubsonicActionEventViewRegistry::Get().Unregister(*FSubsonicEventAction_GeneratorSourcePlay::StaticStruct());
 			}
 
 			if (PinFactory.IsValid())

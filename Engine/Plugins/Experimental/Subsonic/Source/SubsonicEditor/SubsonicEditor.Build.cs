@@ -39,6 +39,7 @@ public class SubsonicEditor : ModuleRules
 				"GraphEditor",
 				"InputCore",
 				"MetasoundEditor",
+				"MetasoundEngine",
 				"MetasoundFrontend",
 				"MetasoundGraphCore",
 				"Projects",

@@ -69,6 +69,12 @@ namespace UE::Subsonic::Editor
 
 				Set("SubsonicEditor.Color.Audition", FColor(0x4F, 0xC3, 0xF7));
 				Set("SubsonicEditor.Color.Warning", FColor(0xFF, 0xB8, 0x00));
+
+				// Play action inline card accents (mockup v1.9): a control's default colour, and the one it
+				// takes once its value differs from the default. The waveform lane's colours live in
+				// FWaveformLaneStyle.
+				Set("SubsonicEditor.Color.Accent", FColor(0x4A, 0x90, 0xD9));
+				Set("SubsonicEditor.Color.Edited", FColor(0xFF, 0xB8, 0x00));
 			}
 
 			// Card brushes, accent colors, and the shared event/parameter row style.
@@ -96,10 +102,16 @@ namespace UE::Subsonic::Editor
 				Set("SubsonicEventCollection.DataRow", DataRowStyle);
 			}
 
-			// Inline action card body: it sits directly under an action row's header, so its top corners stay
-			// square where the two meet.
+			// Play action inline card (mockup v1.9): the card body sits directly under an action
+			// row's header, so its top corners stay square where the two meet. FSlateRoundedBoxBrush
+			// strokes its outline uniformly; there is no per-edge width, so the mock's top-only
+			// divider approximates to all four edges.
 			{
 				Set("SubsonicEventCollection.Card.Body", new FSlateRoundedBoxBrush(FLinearColor(FColor(0x15, 0x15, 0x15)), FVector4(0.0f, 0.0f, 6.0f, 6.0f), FLinearColor(FColor(0x33, 0x33, 0x33)), 1.0f));
+				Set("SubsonicEventCollection.SlotCard", new FSlateRoundedBoxBrush(FLinearColor(FColor(0x1C, 0x1C, 0x1C)), 5.0f, FLinearColor(FColor(0x33, 0x33, 0x33)), 1.0f));
+				Set("SubsonicEventCollection.SlotCard.DragOver", new FSlateRoundedBoxBrush(FLinearColor(FColor(0x1C, 0x1C, 0x1C)), 5.0f, FStyleColors::Primary, 2.0f));
+				Set("SubsonicEventCollection.DropZone.DropTarget", new FSlateRoundedBoxBrush(FLinearColor(FColor(0x4A, 0x90, 0xD9, 0x1A)), 5.0f));
+				Set("SubsonicEventCollection.DropZone.Outline", FColor(0x3A, 0x3A, 0x3A));
 
 				Set("SubsonicEditor.WaveformLane", FWaveformLaneStyle());
 			}
