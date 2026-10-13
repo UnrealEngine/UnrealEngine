@@ -20,7 +20,7 @@ extern bool CompileVectorVMShader(
 	FShaderCompilerOutput& Output);
 
 static FName NAME_VVM_1_0(TEXT("VVM_1_0"));
-static const FGuid UE_SHADER_VECTORVM_VER = FGuid("51C3EC95-421E-43B1-8AA9-61B6D4EDC1BF");
+static const FGuid UE_SHADER_VECTORVM_VER = FGuid("1CE37345-2E28-45F3-A6F1-801CD19D9139");
 
 class FShaderFormatVectorVM : public UE::ShaderCompilerCommon::FBaseShaderFormat
 {

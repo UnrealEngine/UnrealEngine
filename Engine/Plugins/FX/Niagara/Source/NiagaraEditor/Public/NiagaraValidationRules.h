@@ -648,3 +648,16 @@ private:
 	void AddRemoveCollisionFix(FNiagaraValidationResult& InOutResult, TNotNull<UStaticMesh*> InMesh) const;
 	void AddDisableShadowsFix(FNiagaraValidationResult& InOutResult, TNotNull<UStaticMesh*> InMesh) const;
 };
+
+/** Surfaces constant table entries that folded to NaN or Inf, which the compiler otherwise only reports as flat text in the Niagara log. */
+UCLASS(Category = "Validation", DisplayName = "No Non-Finite Constants")
+class UNiagaraValidationRule_NoNonFiniteConstants : public UNiagaraValidationRule
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = Validation)
+	ENiagaraValidationSeverity Severity = ENiagaraValidationSeverity::Error;
+
+	virtual void CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const override;
+};

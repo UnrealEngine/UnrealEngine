@@ -52,6 +52,9 @@ public:
 	NIAGARAEDITOR_API virtual void Error(FText ErrorText) override;
 	NIAGARAEDITOR_API virtual void Warning(FText WarningText) override;
 
+	/** Tags the warning with a well known short description so validation rules can find it without matching message text. */
+	NIAGARAEDITOR_API void Warning(FText WarningText, FStringView ShortDescription);
+
 private:
 	TUniquePtr<FNiagaraCompilerJob> CompilationJob;
 

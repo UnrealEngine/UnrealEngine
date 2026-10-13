@@ -2194,4 +2194,76 @@ void UNiagaraValidationRule_FXMeshProperties::CheckValidity(const FNiagaraValida
 	}
 }
 
+void UNiagaraValidationRule_NoNonFiniteConstants::CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const
+{
+	const auto ReportNonFiniteConstants = [&](TConstArrayView<UNiagaraScript*> Scripts, UNiagaraStackEntry* SourceEntry, const FText& OwnerName)
+	{
+		for (const UNiagaraScript* Script : Scripts)
+		{
+			if (Script == nullptr)
+			{
+				continue;
+			}
+
+			// The compile plumbing records each warning into LastCompileEvents and again via CompileEvents, so identical messages arrive more than once.
+			TSet<FString> ReportedMessages;
+			for (const FNiagaraCompileEvent& CompileEvent : Script->GetVMExecutableData().LastCompileEvents)
+			{
+				const bool bIsTagged = CompileEvent.ShortDescription == NiagaraCompileEventDescriptions::NonFiniteConstant;
+				const bool bIsLegacy = CompileEvent.ShortDescription.IsEmpty() && CompileEvent.Message.Contains(NiagaraCompileEventDescriptions::LegacyNonFiniteConstantMessage);
+				if (bIsTagged == false && bIsLegacy == false)
+				{
+					continue;
+				}
+
+				bool bAlreadyReported = false;
+				ReportedMessages.Add(CompileEvent.Message, &bAlreadyReported);
+				if (bAlreadyReported)
+				{
+					continue;
+				}
+
+				FNiagaraValidationResult& Result = OutResults.AddDefaulted_GetRef();
+				// Legacy events predate the filter dropping unread constants, so one may describe a harmless value; never block submission on that.
+				Result.Severity = bIsLegacy ? ENiagaraValidationSeverity::Warning : Severity;
+				Result.SummaryText = FText::Format(LOCTEXT("NonFiniteConstantSummary", "{0} folds a constant to NaN or Inf"), OwnerName);
+				Result.Description = bIsLegacy
+					? FText::Format(LOCTEXT("NonFiniteConstantLegacyDesc", "{0}\nThis came from a cached compile predating per-constant reporting, so it cannot say which constant or module is responsible. Force a recompile of the script to get that detail."), FText::FromString(CompileEvent.Message))
+					: FText::FromString(CompileEvent.Message);
+				Result.SourceObject = SourceEntry;
+			}
+		}
+	};
+
+	UNiagaraSystem& NiagaraSystem = Context.ViewModel->GetSystem();
+	UNiagaraStackEntry* SystemProperties = NiagaraValidation::GetStackEntry<UNiagaraStackSystemPropertiesItem>(Context.ViewModel->GetSystemStackViewModel());
+	TArray<UNiagaraScript*, TInlineAllocator<2>> SystemScripts = { NiagaraSystem.GetSystemSpawnScript(), NiagaraSystem.GetSystemUpdateScript() };
+	ReportNonFiniteConstants(SystemScripts, SystemProperties, FText::FromString(NiagaraSystem.GetName()));
+
+	// Disabled emitters are left out of system compilation, so their LastCompileEvents are stale and must not be reported.
+	for (TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleModel : Context.ViewModel->GetEmitterHandleViewModels())
+	{
+		if (EmitterHandleModel->GetIsEnabled() == false)
+		{
+			continue;
+		}
+
+		// Must go through the handle, not its instance: only the handle nulls out non Standard modes, hiding what a Lightweight emitter retained.
+		const FNiagaraEmitterHandle* EmitterHandle = EmitterHandleModel->GetEmitterHandle();
+		const FVersionedNiagaraEmitterData* EmitterData = EmitterHandle ? EmitterHandle->GetEmitterData() : nullptr;
+		if (EmitterData == nullptr)
+		{
+			continue;
+		}
+
+		// bCompilableOnly stays false to cover enabled simulation stages; the emitter spawn/update scripts it also pulls in are inlined
+		// into the system scripts above and so carry no events of their own.
+		TArray<UNiagaraScript*> EmitterScripts;
+		EmitterData->GetScripts(EmitterScripts, false, true);
+
+		UNiagaraStackEmitterPropertiesItem* EmitterProperties = NiagaraValidation::GetStackEntry<UNiagaraStackEmitterPropertiesItem>(EmitterHandleModel->GetEmitterStackViewModel());
+		ReportNonFiniteConstants(EmitterScripts, EmitterProperties, FText::FromString(EmitterHandle->GetUniqueInstanceName()));
+	}
+}
+
 #undef LOCTEXT_NAMESPACE

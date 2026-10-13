@@ -2360,6 +2360,94 @@ class ir_gen_vvm_visitor : public ir_hierarchical_visitor
 		ordered_ops = stripped_ops;
 	}
 
+	/** Resolves each non-finite constant to its first reading op and enclosing stat scope, numbered to match the DumpOps assembly dump. */
+	void ResolveNonFiniteConstantSources()
+	{
+		auto ReadInternalInt = [&](const variable_info_node* Node) -> int32
+		{
+			if (Node == nullptr || Node->owner->location != EVectorVMOperandLocation::Constant)
+			{
+				return INDEX_NONE;
+			}
+			//Params occupy the table below constant_table_size_bytes, so a param operand lands outside the internal constant data.
+			const int64 InternalOffset = (int64)Node->offset - (int64)constant_table_size_bytes;
+			if (InternalOffset < 0 || InternalOffset + (int64)sizeof(int32) > (int64)CompilationOutput.InternalConstantData.Num())
+			{
+				return INDEX_NONE;
+			}
+			return *(const int32*)(CompilationOutput.InternalConstantData.GetData() + InternalOffset);
+		};
+
+		TArray<int32> StatScopeStack;
+		TArray<variable_info_node*, TInlineAllocator<8>> Sources;
+		int32 NumUnresolved = CompilationOutput.NonFiniteConstants.Num();
+
+		for (int32 OpIdx = 0; OpIdx < ordered_ops.Num() && NumUnresolved > 0; ++OpIdx)
+		{
+			op_base* Op = ordered_ops[OpIdx];
+			if (Op->op_code == EVectorVMOp::enter_stat_scope)
+			{
+				op_hook* Hook = Op->as_hook();
+				StatScopeStack.Push(Hook ? ReadInternalInt(Hook->source_component) : INDEX_NONE);
+				continue;
+			}
+			if (Op->op_code == EVectorVMOp::exit_stat_scope)
+			{
+				if (!StatScopeStack.IsEmpty())
+				{
+					StatScopeStack.Pop();
+				}
+				continue;
+			}
+
+			Sources.Reset();
+			if (op_standard* Standard = Op->as_standard())
+			{
+				for (unsigned OperandIdx = 0; OperandIdx < Standard->num_operands; ++OperandIdx)
+				{
+					Sources.Add(Standard->source_components[OperandIdx]);
+				}
+			}
+			else if (op_external_func* ExternalFunc = Op->as_external_func())
+			{
+				Sources.Append(ExternalFunc->inputs);
+			}
+			else if (op_output* Output = Op->as_output())
+			{
+				Sources.Add(Output->value_component);
+			}
+
+			for (FVectorVMNonFiniteConstant& Constant : CompilationOutput.NonFiniteConstants)
+			{
+				if (Constant.FirstReadOpIndex != INDEX_NONE)
+				{
+					continue;
+				}
+
+				for (const variable_info_node* Source : Sources)
+				{
+					if (Source == nullptr || Source->owner->location != EVectorVMOperandLocation::Constant || (int32)Source->offset != Constant.ConstantTableOffset)
+					{
+						continue;
+					}
+
+					Constant.FirstReadOpIndex = OpIdx;
+					Constant.StatScopeIndex = StatScopeStack.IsEmpty() ? INDEX_NONE : StatScopeStack.Top();
+					Constant.FirstReadOpCode = (uint8)Op->op_code;
+					--NumUnresolved;
+					break;
+				}
+			}
+		}
+
+		// Finalize strips ops after their constants were recorded, and a constant no surviving op reads cannot reach the simulation.
+		CompilationOutput.NonFiniteConstants.RemoveAll(
+			[](const FVectorVMNonFiniteConstant& Constant)
+			{
+				return Constant.FirstReadOpIndex == INDEX_NONE;
+			});
+	}
+
 	FString DumpOps(uint32& OutNumOps)
 	{
 		FString OpStr;
@@ -2404,6 +2492,13 @@ class ir_gen_vvm_visitor : public ir_hierarchical_visitor
 				float Val = *(float*)(CompilationOutput.InternalConstantData.GetData() + Offset);
 				OpsConstantTable += FString::Printf(TEXT("%d | %.9g\n"), TableOffset, Val);
 				NumConstants++;
+
+				if (!FMath::IsFinite(Val))
+				{
+					FVectorVMNonFiniteConstant& NonFiniteConstant = CompilationOutput.NonFiniteConstants.AddDefaulted_GetRef();
+					NonFiniteConstant.ConstantTableOffset = TableOffset;
+					NonFiniteConstant.Value = Val;
+				}
 			}
 			break;
 			case EVectorVMBaseTypes::Int:
@@ -2424,6 +2519,8 @@ class ir_gen_vvm_visitor : public ir_hierarchical_visitor
 		}
 		
 		
+		ResolveNonFiniteConstantSources();
+
 		OpStr += TEXT("\n-------------------------------\n");
 		OpStr += TEXT("Summary\n");
 		OpStr += TEXT("-------------------------------\n");

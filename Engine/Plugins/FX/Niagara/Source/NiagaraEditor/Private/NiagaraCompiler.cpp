@@ -2281,7 +2281,6 @@ TOptional<FNiagaraCompileResults> FHlslNiagaraCompiler::GetCompileResult(int32 J
 		}
 
 		Results.Data->InternalParameters.Empty();
-		bool bAllFloatsFinite = true;
 		for (int32 i = 0; i < CompilationOutput.InternalConstantOffsets.Num(); ++i)
 		{
 			const FName ConstantName(TEXT("InternalConstant"), i);
@@ -2293,7 +2292,6 @@ TOptional<FNiagaraCompileResults> FHlslNiagaraCompiler::GetCompileResult(int32 J
 			{
 				float Val = *(float*)(CompilationOutput.InternalConstantData.GetData() + Offset);
 				Results.Data->InternalParameters.SetOrAdd(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), ConstantName))->SetValue(Val);
-				bAllFloatsFinite &= FMath::IsFinite(Val);
 			}
 			break;
 			case EVectorVMBaseTypes::Int:
@@ -2311,9 +2309,41 @@ TOptional<FNiagaraCompileResults> FHlslNiagaraCompiler::GetCompileResult(int32 J
 			}
 		}
 
-		if (!bAllFloatsFinite)
+		for (const FVectorVMNonFiniteConstant& NonFiniteConstant : CompilationOutput.NonFiniteConstants)
 		{
-			Warning(LOCTEXT("FloatConstantsNanOrInf", "Float constant table contains NaN or Inf, this may result in invalid simulation results."));
+			// The backend already drops these; guard anyway so a backend change cannot produce a message with no source.
+			if (NonFiniteConstant.FirstReadOpIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const FNumberFormattingOptions& NoGrouping = FNumberFormattingOptions::DefaultNoGrouping();
+			const FText ValueText = FMath::IsNaN(NonFiniteConstant.Value) ? LOCTEXT("NonFiniteNaN", "NaN") : LOCTEXT("NonFiniteInf", "Inf");
+
+			FText SourceText;
+			if (Results.Data->StatScopes.IsValidIndex(NonFiniteConstant.StatScopeIndex))
+			{
+				SourceText = FText::Format(
+					LOCTEXT("NonFiniteConstantSourceScoped", "First read by op {0} ({1}) in '{2}'."),
+					FText::AsNumber(NonFiniteConstant.FirstReadOpIndex, &NoGrouping),
+					FText::FromString(VectorVM::GetOpName((EVectorVMOp)NonFiniteConstant.FirstReadOpCode)),
+					FText::FromName(Results.Data->StatScopes[NonFiniteConstant.StatScopeIndex].FullName));
+			}
+			else
+			{
+				SourceText = FText::Format(
+					LOCTEXT("NonFiniteConstantSource", "First read by op {0} ({1})."),
+					FText::AsNumber(NonFiniteConstant.FirstReadOpIndex, &NoGrouping),
+					FText::FromString(VectorVM::GetOpName((EVectorVMOp)NonFiniteConstant.FirstReadOpCode)));
+			}
+
+			Warning(
+				FText::Format(
+					LOCTEXT("NonFiniteFloatConstant", "Float constant C[{0}] folded to {1}, which will propagate through the simulation. {2} Constant folding produces a non-finite literal when it evaluates something like normalize() or a divide on an input it proved to be zero - check that module for an unguarded operation on a value that is constant at this stage."),
+					FText::AsNumber(NonFiniteConstant.ConstantTableOffset, &NoGrouping),
+					ValueText,
+					SourceText),
+				NiagaraCompileEventDescriptions::NonFiniteConstant);
 		}
 
 		Results.CompilerWallTime = (float)(FPlatformTime::Seconds() - CompilationJob->StartTime);
@@ -2417,9 +2447,14 @@ void FHlslNiagaraCompiler::Error(FText ErrorText)
 
 void FHlslNiagaraCompiler::Warning(FText WarningText)
 {
+	Warning(WarningText, FStringView());
+}
+
+void FHlslNiagaraCompiler::Warning(FText WarningText, FStringView ShortDescription)
+{
 	FString WarnString = FString::Printf(TEXT("%s"), *WarningText.ToString());
-	CompileResults.Data->LastCompileEvents.Add(FNiagaraCompileEvent(FNiagaraCompileEventSeverity::Warning, WarnString));
-	CompileResults.CompileEvents.Add(FNiagaraCompileEvent(FNiagaraCompileEventSeverity::Warning, WarnString));
+	CompileResults.Data->LastCompileEvents.Add(FNiagaraCompileEvent(FNiagaraCompileEventSeverity::Warning, WarnString, FString(ShortDescription)));
+	CompileResults.CompileEvents.Add(FNiagaraCompileEvent(FNiagaraCompileEventSeverity::Warning, WarnString, FString(ShortDescription)));
 	CompileResults.NumWarnings++;
 }
 

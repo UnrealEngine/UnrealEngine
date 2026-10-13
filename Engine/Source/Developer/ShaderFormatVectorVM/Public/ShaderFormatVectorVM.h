@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
+#include "Misc/CoreMiscDefines.h"
 #include "Serialization/Archive.h"
 #include "VectorVM.h"
 
@@ -20,6 +21,22 @@ struct FCalledVMFunction
 	FCalledVMFunction() :NumOutputs(0) {}
 };
 
+/** A float literal that constant folding turned into NaN or Inf, with the context needed to attribute it back to a module. */
+struct FVectorVMNonFiniteConstant
+{
+	/** Offsets and op indices match the C[N] operands and op numbering printed in the assembly dump. */
+	int32 ConstantTableOffset = INDEX_NONE;
+	int32 FirstReadOpIndex = INDEX_NONE;
+
+	/** Stat scope enclosing the first read, indexing the script's StatScopes. INDEX_NONE outside any scope. */
+	int32 StatScopeIndex = INDEX_NONE;
+
+	float Value = 0.0f;
+
+	/** Raw EVectorVMOp rather than a name because VectorVM::GetOpName is editor only and this is generated in ShaderCompileWorker. */
+	uint8 FirstReadOpCode = 0;
+};
+
 /** Data which is generated from the hlsl by the VectorVMBackend and fed back into the */
 struct FVectorVMCompilationOutput
 {
@@ -32,8 +49,10 @@ struct FVectorVMCompilationOutput
 	TArray<int32> InternalConstantOffsets;
 	TArray<uint8> InternalConstantData;
 	TArray<EVectorVMBaseTypes> InternalConstantTypes;
-	
+
 	TArray<FCalledVMFunction> CalledVMFunctionTable;
+
+	TArray<FVectorVMNonFiniteConstant> NonFiniteConstants;
 
 	FString AssemblyAsString;
 	uint32 NumOps;
@@ -49,6 +68,16 @@ inline FArchive& operator<<(FArchive& Ar, FCalledVMFunction& Function)
 	return Ar;
 }
 
+inline FArchive& operator<<(FArchive& Ar, FVectorVMNonFiniteConstant& Constant)
+{
+	Ar << Constant.ConstantTableOffset;
+	Ar << Constant.FirstReadOpIndex;
+	Ar << Constant.StatScopeIndex;
+	Ar << Constant.Value;
+	Ar << Constant.FirstReadOpCode;
+	return Ar;
+}
+
 inline FArchive& operator<<(FArchive& Ar, FVectorVMCompilationOutput& Output)
 {
 	Ar << Output.ByteCode;
@@ -57,6 +86,7 @@ inline FArchive& operator<<(FArchive& Ar, FVectorVMCompilationOutput& Output)
 	Ar << Output.InternalConstantData;
 	Ar << Output.InternalConstantTypes;
 	Ar << Output.CalledVMFunctionTable;
+	Ar << Output.NonFiniteConstants;
 	Ar << Output.AssemblyAsString;
 	Ar << Output.NumOps;
 	Ar << Output.Errors;

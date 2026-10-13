@@ -54,6 +54,16 @@ enum class FNiagaraCompileEventSource : uint8
 	ScriptDependency = 1 // Compile event is from a dependency to other scripts.
 };
 
+/** Well known FNiagaraCompileEvent::ShortDescription values, letting validation identify events without matching their message text. */
+namespace NiagaraCompileEventDescriptions
+{
+	inline constexpr const TCHAR* NonFiniteConstant = TEXT("Non-Finite Constant");
+
+	/** Untagged predecessor of NonFiniteConstant. The Niagara script DDC key ignores the VectorVM format version, so scripts compiled
+		before the tag existed keep this cached message until something else forces a recompile. */
+	inline constexpr const TCHAR* LegacyNonFiniteConstantMessage = TEXT("Float constant table contains NaN or Inf");
+}
+
 /** Records necessary information to give UI cues for errors/logs/warnings during compile.*/
 USTRUCT()
 struct FNiagaraCompileEvent
