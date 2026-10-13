@@ -131,9 +131,10 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 	// Action-relative binding path (see BindingUtils::MakePathName) of the Sound.
 	FName GetSoundPropertyPath();
 
-	// Whether the card shows for Sound: while there is none, so a wave can be picked or dropped, and for a plain
-	// wave. Any other Sound plays without one, its parameters set in the Inspector.
-	bool HasCard(const USoundWave* Sound);
+	// Whether the card shows for Action: in Sound mode while there is no Sound, so a wave can be picked or dropped, and
+	// for a plain wave. Any other Sound plays without one, its parameters set in the Inspector, and a selector's waves
+	// are edited there too.
+	bool HasCard(const FSubsonicEventAction_GeneratorSourcePlay& Action);
 
 	// Cheap enough to evaluate per frame.
 	bool IsKnobBound(const FSubsonicEventAction_GeneratorSourcePlay& Action, EKnob Knob);
@@ -143,6 +144,10 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 
 	// Whether the knob's field differs from the struct default.
 	bool IsKnobEdited(const FGeneratorSourceBaseParameters& Parameters, EKnob Knob);
+
+	// Whether Asset is a sound that Sound mode plays: an exact USoundWave or a MetaSound. Reads only the class, so
+	// nothing loads.
+	bool IsPlayableSoundAsset(const FAssetData& Asset);
 
 	// Whether Asset is an exact USoundWave. Reads only the class path, so nothing loads.
 	bool IsWaveAsset(const FAssetData& Asset);
@@ -178,8 +183,8 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 
 namespace UE::Subsonic::Editor
 {
-	// Event view for Play Source while its Sound is a plain wave or unset (see PlayActionCardModel::HasCard): a wave
-	// picker in the row, the wave's lane and a knob per base parameter in the body, and a wave drop on either
+	// Event view for Play Source in Sound mode while its Sound is a plain wave or unset (see PlayActionCardModel::HasCard):
+	// a wave picker in the row, the wave's lane and a knob per base parameter in the body, and a wave drop on either
 	// replacing the Sound.
 	class FPlayActionEventViewCustomization : public ISubsonicActionEventViewCustomization
 	{

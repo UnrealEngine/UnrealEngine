@@ -2,14 +2,27 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "IPropertyTypeCustomization.h"
 #include "Templates/SharedPointer.h"
 
 class IPropertyUtilities;
 class SWidget;
+class USoundWave;
+struct FAssetData;
+
+namespace UE::Subsonic
+{
+	struct FGeneratorSourceParameterStore;
+	struct FGeneratorSourcePlayContext;
+}
 
 namespace UE::Subsonic::Editor
 {
+	// Customizes both the sound and parameter-store pairings: FGeneratorSourceContext, a Sound and its store, and Play
+	// Source's FGeneratorSourcePlayContext, whose Sound mode plays the first entry of its Sounds array. For the latter it
+	// shows the mode with its own settings, a single Sound picker in Sound mode and the Waves array in Selector mode; with
+	// actions in both kinds of mode selected, the mode alone.
 	class FGeneratorSourceContextCustomization : public IPropertyTypeCustomization
 	{
 	public:
@@ -28,6 +41,18 @@ namespace UE::Subsonic::Editor
 		void OnResetToDefault(FName SanitizedBagName);
 
 	private:
+		// One customized instance: its store and the Sound the store's parameters resolve against.
+		struct FContextView
+		{
+			FGeneratorSourceParameterStore* Store = nullptr;
+			USoundWave* Sound = nullptr;
+
+			// Set for Play Source's context only.
+			FGeneratorSourcePlayContext* PlayContext = nullptr;
+		};
+
+		void AddPlayContextRows(IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& Utils);
+
 		// False when the owning property's SourceParametersSoundClass metadata names a class the Sound is not
 		// of. Read when the rows are built; OnSoundChanged rebuilds them.
 		bool AreSourceParametersShown() const;
@@ -39,6 +64,9 @@ namespace UE::Subsonic::Editor
 		// is always present, so this is false only when every available parameter has been added.
 		bool CanSetParameter();
 
+		// Empty when the handle no longer resolves (see HasValidContextHandle).
+		TArray<FContextView> GetContextViews() const;
+
 		// True when the cached context handle still resolves to a live property node. A cached handle can
 		// outlive its node when the referenced Sound recompiles and the enclosing instanced-struct rebuilds
 		// its rows, and IsValid() reports only the shared pointer. AccessRawData passes the pinned node
@@ -46,16 +74,26 @@ namespace UE::Subsonic::Editor
 		// AccessRawData and NotifyPreChange call on the handle.
 		bool HasValidContextHandle() const;
 
-		// Invokes FGeneratorSourceContext::Rebuild on every struct instance the
-		// customization is editing, refreshing the sibling SourceParameters store.
+		// Initializes each instance's Sound and drops the parameters it no longer offers, then rebuilds the rows.
 		void OnSoundChanged();
+
+		// Conforms each Play Source context's Sounds to its new mode, then refreshes as a Sound change does.
+		void OnSoundModeChanged();
+
+		// Sound mode's picker, which also takes a first entry into an empty Sounds array. Its Clear empties that entry
+		// and keeps it.
+		void OnSoundPicked(const FAssetData& Asset);
 
 		// Opts into a new parameter, snapshotting its current default value.
 		void OnSetParameter(FName ParamName);
 
 		TSharedPtr<IPropertyHandle> StructPropertyHandle;
 		TSharedPtr<IPropertyHandle> SoundHandle;
+		TSharedPtr<IPropertyHandle> SoundModeHandle;
 		TSharedPtr<IPropertyHandle> SourceParametersHandle;
 		TWeakPtr<IPropertyUtilities> PropertyUtilitiesWeak;
+
+		// Whether the property holds Play Source's FGeneratorSourcePlayContext, whose SoundHandle is the Sounds array.
+		bool bIsPlayContext = false;
 	};
 } // namespace UE::Subsonic::Editor

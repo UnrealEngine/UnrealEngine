@@ -10,6 +10,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
 #include "Math/UnrealMathUtility.h"
+#include "MetasoundSource.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Sound/SoundWave.h"
 #include "SSubsonicPlayActionCard.h"
@@ -18,6 +19,7 @@
 #include "Styling/SlateColor.h"
 #include "SubsonicBindingUtils.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
+#include "UObject/UObjectGlobals.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -87,11 +89,10 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 			return Range > 20.0f ? 1 : 2;
 		}
 
-		// Reads a number written in the current culture's decimal format, as FormatKnobValue writes it. Grouping is off
-		// because a knob never shows it, and it would turn a point into a thousands separator in some cultures.
-		bool TryParseCultureNumber(const FString& Input, float& OutValue)
+		// Reads Input as one number written with Rules, refusing any text after it. Grouping is off because a knob never
+		// shows it, and it would turn a point into a thousands separator in some cultures.
+		bool TryParseWholeNumber(const FString& Input, const FDecimalNumberFormattingRules& Rules, float& OutValue)
 		{
-			const FDecimalNumberFormattingRules& Rules = FInternationalization::Get().GetCurrentCulture()->GetDecimalNumberFormattingRules();
 			int32 ParsedLength = 0;
 			return FastDecimalFormat::StringToNumber(*Input, Input.Len(), Rules, FNumberParsingOptions().SetUseGrouping(false), OutValue, &ParsedLength)
 				&& ParsedLength == Input.Len();
@@ -275,19 +276,18 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 
 	float GetKnobTimeLimit(const USoundWave* Sound)
 	{
-		return ResolveSoundKind(Sound) == ESoundKind::Wave && Sound->Duration > 0.0f ? Sound->Duration : PlayActionCardModelPrivate::DefaultTimeLimitSeconds;
+		return Sound && ResolveSoundKind(Sound) == ESoundKind::Wave && Sound->Duration > 0.0f ? Sound->Duration : PlayActionCardModelPrivate::DefaultTimeLimitSeconds;
 	}
 
 	FName GetSoundPropertyPath()
 	{
-		static const FName Segments[] = { GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Context), GET_MEMBER_NAME_CHECKED(FGeneratorSourceContext, Sound) };
-		static const FName Path = Core::BindingUtils::MakePathName(Segments);
+		static const FName Path = FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(0);
 		return Path;
 	}
 
-	bool HasCard(const USoundWave* Sound)
+	bool HasCard(const FSubsonicEventAction_GeneratorSourcePlay& Action)
 	{
-		return ResolveSoundKind(Sound) != ESoundKind::Other;
+		return !Action.Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>() && ResolveSoundKind(Action.Context.GetSound()) != ESoundKind::Other;
 	}
 
 	bool IsKnobBound(const FSubsonicEventAction_GeneratorSourcePlay& Action, EKnob Knob)
@@ -303,6 +303,18 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 	bool IsKnobEdited(const FGeneratorSourceBaseParameters& Parameters, EKnob Knob)
 	{
 		return !FMath::IsNearlyEqual(ReadKnobValue(Parameters, Knob), GetKnobDefaultValue(Knob));
+	}
+
+	bool IsPlayableSoundAsset(const FAssetData& Asset)
+	{
+		if (IsWaveAsset(Asset))
+		{
+			return true;
+		}
+
+		// From the class path alone, as IsWaveAsset reads it: FAssetData::IsInstanceOf also needs the asset's path.
+		const UClass* AssetClass = Asset.AssetClassPath.IsValid() ? FindObject<UClass>(Asset.AssetClassPath) : nullptr;
+		return AssetClass && AssetClass->IsChildOf<UMetaSoundSource>();
 	}
 
 	bool IsWaveAsset(const FAssetData& Asset)
@@ -377,9 +389,13 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 			Input.TrimEndInline();
 		}
 
-		// The invariant form stays accepted, so a point typed in a comma culture still reads as a decimal point.
+		// The current culture's format, as FormatKnobValue writes it, then the invariant one, so a point typed in a comma
+		// culture still reads as a decimal point.
+		const FDecimalNumberFormattingRules& CultureRules = FInternationalization::Get().GetCurrentCulture()->GetDecimalNumberFormattingRules();
 		float Value = 0.0f;
-		if (Input.IsEmpty() || !(PlayActionCardModelPrivate::TryParseCultureNumber(Input, Value) || LexTryParseString(Value, *Input)))
+		if (Input.IsEmpty()
+			|| !(PlayActionCardModelPrivate::TryParseWholeNumber(Input, CultureRules, Value)
+				|| PlayActionCardModelPrivate::TryParseWholeNumber(Input, FastDecimalFormat::GetCultureAgnosticFormattingRules(), Value)))
 		{
 			return { };
 		}
@@ -420,7 +436,15 @@ namespace UE::Subsonic::Editor
 
 		void SetSoundFromPicker(const FAssetData& AssetData, FActionEventViewContext Context)
 		{
-			SSubsonicPlayActionCard::SetSound(Context, Cast<USoundWave>(AssetData.GetAsset()));
+			// An empty asset is the picker's clear. A picked wave that fails to load is refused, as a drop is,
+			// rather than clearing the Sound.
+			USoundWave* Sound = Cast<USoundWave>(AssetData.GetAsset());
+			if (AssetData.IsValid() && !Sound)
+			{
+				return;
+			}
+
+			SSubsonicPlayActionCard::SetSound(Context, Sound);
 		}
 	} // namespace PlayActionEventViewCustomizationPrivate
 
@@ -484,7 +508,7 @@ namespace UE::Subsonic::Editor
 					.ObjectPath_Lambda([Context]()
 					{
 						const FSubsonicEventAction_GeneratorSourcePlay* Action = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
-						return Action && Action->Context.Sound ? Action->Context.Sound->GetPathName() : FString();
+						return Action && Action->Context.GetSound() ? Action->Context.GetSound()->GetPathName() : FString();
 					})
 					// AllowedClass admits every subclass, and the card shows none of them.
 					.OnShouldFilterAsset_Lambda([](const FAssetData& AssetData)
@@ -526,7 +550,7 @@ namespace UE::Subsonic::Editor
 	bool FPlayActionEventViewCustomization::IsAvailable(const FActionEventViewContext& Context) const
 	{
 		const FSubsonicEventAction_GeneratorSourcePlay* Action = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
-		return Action && PlayActionCardModel::HasCard(Action->Context.Sound);
+		return Action && PlayActionCardModel::HasCard(*Action);
 	}
 } // namespace UE::Subsonic::Editor
 

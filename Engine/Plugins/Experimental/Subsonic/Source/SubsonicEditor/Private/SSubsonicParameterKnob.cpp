@@ -65,7 +65,11 @@ namespace UE::Subsonic::Editor
 		TArray<FVector2f> MakeArcPoints(const FVector2f& Center, float Radius, float StartDegrees, float EndDegrees)
 		{
 			constexpr float DegreesPerSegment = 6.0f;
-			const int32 NumSegments = FMath::Max(1, FMath::CeilToInt32(FMath::Abs(EndDegrees - StartDegrees) / DegreesPerSegment));
+			const int32 NumSegments = FMath::CeilToInt32(FMath::Abs(EndDegrees - StartDegrees) / DegreesPerSegment);
+			if (NumSegments < 1)
+			{
+				return { MakeArcPoint(Center, Radius, StartDegrees), MakeArcPoint(Center, Radius, EndDegrees) };
+			}
 
 			TArray<FVector2f> Points;
 			Points.Reserve(NumSegments + 1);

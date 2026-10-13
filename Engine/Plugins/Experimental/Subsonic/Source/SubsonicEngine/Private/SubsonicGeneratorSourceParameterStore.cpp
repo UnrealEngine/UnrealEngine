@@ -593,14 +593,14 @@ namespace UE::Subsonic
 	}
 
 #if WITH_EDITOR
-	TMap<FName, TArray<FAvailableSourceParameter>> FGeneratorSourceContext::GetAvailableParameters() const
+	TMap<FName, TArray<FAvailableSourceParameter>> FGeneratorSourceParameterStore::GetAvailableParameters(const USoundBase* Sound) const
 	{
 		using namespace GeneratorSourceParameterStorePrivate;
 
 		TMap<FName, TArray<FAvailableSourceParameter>> Result;
 
 		const TMap<FName, FAvailableSourceParameter> Available = CollectAvailableParameters(Sound);
-		const TMap<FName, FSourceParameterInfo>& AlreadyAdded = SourceParameters.GetParameterInfo();
+		const TMap<FName, FSourceParameterInfo>& AlreadyAdded = GetParameterInfo();
 
 		for (const TPair<FName, FAvailableSourceParameter>& Pair : Available)
 		{
@@ -620,15 +620,14 @@ namespace UE::Subsonic
 		return Result;
 	}
 
-	bool FGeneratorSourceContext::RemoveStaleParameters()
+	bool FGeneratorSourceParameterStore::RemoveStaleParameters(const USoundBase* Sound)
 	{
 		using namespace GeneratorSourceParameterStorePrivate;
 
-		const TMap<FName, FAvailableSourceParameter> Available = CollectAvailableParameters(Sound);
-		return SourceParameters.RemoveStaleParameters(Available);
+		return RemoveStaleParameters(CollectAvailableParameters(Sound));
 	}
 
-	void FGeneratorSourceContext::RepopulateInterfaceParameterMetadata()
+	void FGeneratorSourceParameterStore::RepopulateInterfaceParameterMetadata(const USoundBase* Sound)
 	{
 		using namespace GeneratorSourceParameterStorePrivate;
 
@@ -637,7 +636,7 @@ namespace UE::Subsonic
 		// re-resolves ObjectDataType against the Sound's current interface surface.
 		const TMap<FName, FAvailableSourceParameter> Available = CollectAvailableParameters(Sound);
 
-		TMap<FName, FSourceParameterInfo> Refreshed = SourceParameters.GetParameterInfo();
+		TMap<FName, FSourceParameterInfo> Refreshed = GetParameterInfo();
 		for (TPair<FName, FSourceParameterInfo>& Pair : Refreshed)
 		{
 			if (const FAvailableSourceParameter* Match = Available.Find(Pair.Key))
@@ -650,10 +649,10 @@ namespace UE::Subsonic
 			}
 		}
 
-		SourceParameters.SetParameterInfo(MoveTemp(Refreshed));
+		SetParameterInfo(MoveTemp(Refreshed));
 	}
 
-	bool FGeneratorSourceContext::ResolveDefaultValue(FName ParamName, FAudioParameter& OutValue) const
+	bool FGeneratorSourceParameterStore::ResolveDefaultValue(const USoundBase* Sound, FName ParamName, FAudioParameter& OutValue)
 	{
 		using namespace GeneratorSourceParameterStorePrivate;
 
@@ -663,7 +662,7 @@ namespace UE::Subsonic
 		}
 
 		// 1. Sound asset's live defaults. For MetaSounds, GetAllDefaultParameters returns the
-		// graph-input default literals - this lets a sibling MetaSound override the built-in
+		// graph-input default literals - this lets the MetaSound override the built-in
 		// Default-group values (e.g. a "Volume" graph input set to -3 dB wins over the
 		// signature's 0 dB).
 		if (Sound)
@@ -714,6 +713,26 @@ namespace UE::Subsonic
 
 		const TArray<FAudioParameter>& DefaultSignature = GetDefaultGeneratorSourceSignature();
 		return DefaultSignature.ContainsByPredicate(ParamMatchesName);
+	}
+
+	TMap<FName, TArray<FAvailableSourceParameter>> FGeneratorSourceContext::GetAvailableParameters() const
+	{
+		return SourceParameters.GetAvailableParameters(Sound);
+	}
+
+	bool FGeneratorSourceContext::RemoveStaleParameters()
+	{
+		return SourceParameters.RemoveStaleParameters(Sound);
+	}
+
+	void FGeneratorSourceContext::RepopulateInterfaceParameterMetadata()
+	{
+		SourceParameters.RepopulateInterfaceParameterMetadata(Sound);
+	}
+
+	bool FGeneratorSourceContext::ResolveDefaultValue(FName ParamName, FAudioParameter& OutValue) const
+	{
+		return FGeneratorSourceParameterStore::ResolveDefaultValue(Sound, ParamName, OutValue);
 	}
 
 	const FSourceParameterInfo* FGeneratorSourceParameterStore::FindParameterInfo(FName SanitizedBagName) const

@@ -91,15 +91,27 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(ResolveSoundKind(NewObject<UMetaSoundSource>(GetTransientPackage())) == ESoundKind::Other));
 		}
 
-		TEST_METHOD(CardShowsOnlyWithoutASoundOrForAPlainWave)
+		TEST_METHOD(CardShowsInSoundModeWithoutASoundOrForAPlainWave)
 		{
 			using namespace PlayActionCardModel;
 			using namespace PlayActionCardModelTestPrivate;
 
-			ASSERT_THAT(IsTrue(HasCard(nullptr)));
-			ASSERT_THAT(IsTrue(HasCard(MakeWave())));
-			ASSERT_THAT(IsFalse(HasCard(NewObject<UMetaSoundSource>(GetTransientPackage()))));
-			ASSERT_THAT(IsFalse(HasCard(NewObject<USoundWaveProcedural>(GetTransientPackage()))));
+			TInstancedStruct<Core::FSubsonicEventActionBase> PlayAction = MakePlayAction();
+			FSubsonicEventAction_GeneratorSourcePlay* Play = PlayAction.GetMutablePtr<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+
+			ASSERT_THAT(IsTrue(HasCard(*Play)));
+			Play->Context.Sounds = { MakeWave() };
+			ASSERT_THAT(IsTrue(HasCard(*Play)));
+			Play->Context.Sounds = { NewObject<UMetaSoundSource>(GetTransientPackage()) };
+			ASSERT_THAT(IsFalse(HasCard(*Play)));
+			Play->Context.Sounds = { NewObject<USoundWaveProcedural>(GetTransientPackage()) };
+			ASSERT_THAT(IsFalse(HasCard(*Play)));
+
+			// A selector shows no Sound, so a card would offer to set one and replace its waves.
+			Play->Context.Sounds = { MakeWave() };
+			Play->Context.SetSoundMode(TInstancedStruct<FGeneratorSourceSoundMode>::Make<FGeneratorSourceSoundMode_Random>());
+			ASSERT_THAT(IsFalse(HasCard(*Play)));
 		}
 
 		TEST_METHOD(IsWaveAssetMatchesOnlyExactSoundWave)
@@ -126,7 +138,7 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsFalse(CanAcceptWave(*Play, true)));
 
 			// The path the Details binding extension writes for the Sound inside Context.
-			ASSERT_THAT(IsTrue(GetSoundPropertyPath() == FName("Context.Sound")));
+			ASSERT_THAT(IsTrue(GetSoundPropertyPath() == FName("Context.Sounds[0]")));
 
 			Play->AddPropertyBinding(BoundParameterName, GetSoundPropertyPath());
 			ASSERT_THAT(IsTrue(IsSoundBound(*Play)));
@@ -166,12 +178,12 @@ namespace UE::Subsonic::Editor::Test
 
 			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
 			ASSERT_THAT(IsNotNull(Play));
-			ASSERT_THAT(IsTrue(Play->Context.Sound == Wave));
+			ASSERT_THAT(IsTrue(Play->Context.GetSound() == Wave));
 
 			ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
 			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
 			ASSERT_THAT(IsNotNull(Play));
-			ASSERT_THAT(IsNull(Play->Context.Sound.Get()));
+			ASSERT_THAT(IsNull(Play->Context.GetSound()));
 		}
 
 		TEST_METHOD(FilterKnobsStoreZeroAtTheirBypassEnd)
@@ -371,6 +383,10 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(ParseKnobValue(Release, FText::FromString(TEXT("1,5 s"))).Get(-1.0f) == 1.5f));
 			ASSERT_THAT(IsTrue(ParseKnobValue(Release, FText::FromString(TEXT("1.5 s"))).Get(-1.0f) == 1.5f));
 			ASSERT_THAT(IsFalse(ParseKnobValue(Release, FText::FromString(TEXT("1,5x"))).IsSet()));
+
+			// Where a comma is not the decimal separator, a number that stops at one is refused, not read up to it.
+			ASSERT_THAT(IsTrue(Internationalization.SetCurrentCulture(TEXT("en"))));
+			ASSERT_THAT(IsFalse(ParseKnobValue(Release, FText::FromString(TEXT("1,5 s"))).IsSet()));
 		}
 
 		TEST_METHOD(KnobBindingFollowsItsField)

@@ -3189,9 +3189,11 @@ namespace UE::Subsonic::Editor
 			SourceName = PlayAction->Name;
 			Scope = PlayAction->Scope;
 
-			// The set the action plays its Sound with: the base parameters for a plain wave, the store otherwise.
-			const USoundWave* Sound = PlayAction->Context.Sound;
-			SourceParameters = Sound && Sound->GetClass() == USoundWave::StaticClass() ? PlayAction->Parameters.MakeParameterStore() : PlayAction->Context.SourceParameters;
+			// The set the action plays its sound with: the base parameters for a selector's waves or a plain wave,
+			// the store otherwise.
+			const USoundWave* Sound = PlayAction->Context.GetSound();
+			const bool bPlaysBaseParameters = PlayAction->Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>() || (Sound && Sound->GetClass() == USoundWave::StaticClass());
+			SourceParameters = bPlaysBaseParameters ? PlayAction->Parameters.MakeParameterStore() : PlayAction->Context.SourceParameters;
 		}
 		else
 		{

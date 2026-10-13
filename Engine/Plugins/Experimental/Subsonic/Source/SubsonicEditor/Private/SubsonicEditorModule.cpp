@@ -85,6 +85,10 @@ namespace UE::Subsonic::Editor
 				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FGeneratorSourceContextCustomization::MakeInstance));
 
 			PropertyModule.RegisterCustomPropertyTypeLayout(
+				FGeneratorSourcePlayContext::StaticStruct()->GetFName(),
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FGeneratorSourceContextCustomization::MakeInstance));
+
+			PropertyModule.RegisterCustomPropertyTypeLayout(
 				FGeneratorSourceParameterStore::StaticStruct()->GetFName(),
 				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSubsonicGeneratorSourceParameterStoreCustomization::MakeInstance));
 
@@ -121,6 +125,8 @@ namespace UE::Subsonic::Editor
 					FSubsonicParameterStore::StaticStruct()->GetFName());
 				PropertyModule.UnregisterCustomPropertyTypeLayout(
 					FGeneratorSourceContext::StaticStruct()->GetFName());
+				PropertyModule.UnregisterCustomPropertyTypeLayout(
+					FGeneratorSourcePlayContext::StaticStruct()->GetFName());
 				PropertyModule.UnregisterCustomPropertyTypeLayout(
 					FGeneratorSourceParameterStore::StaticStruct()->GetFName());
 				for (const FName& ModifierActionType : ModifierActionCustomizationTypes)

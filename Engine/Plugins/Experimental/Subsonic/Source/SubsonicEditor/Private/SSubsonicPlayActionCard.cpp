@@ -428,11 +428,11 @@ namespace UE::Subsonic::Editor
 		Context = InArgs._Context;
 
 		const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
-		const USoundWave* Sound = Action ? Action->Context.Sound.Get() : nullptr;
+		const USoundWave* Sound = Action ? Action->Context.GetSound() : nullptr;
 		KnobTimeLimitSeconds = GetKnobTimeLimit(Sound);
 
-		// The view is unavailable for any other Sound, so the card would never show.
-		if (!HasCard(Sound))
+		// The view is unavailable for any other Sound and for a selector, so the card would never show.
+		if (!Action || !HasCard(*Action))
 		{
 			return;
 		}
@@ -538,7 +538,8 @@ namespace UE::Subsonic::Editor
 	void SSubsonicPlayActionCard::SetSound(const FActionEventViewContext& Context, USoundWave* Sound)
 	{
 		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionCardPrivate::FindPlayAction(Context);
-		if (!Action || Action->Context.Sound == Sound || PlayActionCardModel::ResolveSoundKind(Sound) == PlayActionCardModel::ESoundKind::Other)
+		const bool bIsHeld = Action && Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Sound>() && Action->Context.GetSound() == Sound;
+		if (!Action || bIsHeld || PlayActionCardModel::ResolveSoundKind(Sound) == PlayActionCardModel::ESoundKind::Other)
 		{
 			return;
 		}
@@ -546,7 +547,9 @@ namespace UE::Subsonic::Editor
 		FScopedActionEdit Edit(Context, LOCTEXT("SetSoundTransaction", "Set Sound"), EActionEventViewMutation::Structural);
 		if (FSubsonicEventAction_GeneratorSourcePlay* MutableAction = Edit.GetMutableAction<FSubsonicEventAction_GeneratorSourcePlay>())
 		{
-			MutableAction->Context.Sound = Sound;
+			// A clear empties the one entry rather than removing it, so a binding on it keeps an entry to drive.
+			MutableAction->Context.SetSoundMode(TInstancedStruct<FGeneratorSourceSoundMode>::Make<FGeneratorSourceSoundMode_Sound>());
+			MutableAction->Context.Sounds = { Sound };
 		}
 	}
 
@@ -800,7 +803,7 @@ namespace UE::Subsonic::Editor
 	void SSubsonicPlayActionCard::OnLaneDataInvalidated(const USoundWave& Wave)
 	{
 		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionCardPrivate::FindPlayAction(Context);
-		if (Action && Action->Context.Sound == &Wave)
+		if (Action && Action->Context.GetSound() == &Wave)
 		{
 			Context.OnRequestRefresh.ExecuteIfBound();
 		}
@@ -833,7 +836,7 @@ namespace UE::Subsonic::Editor
 		using namespace PlayActionCardPrivate;
 
 		const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(InArgs._Context);
-		const USoundWave* Sound = Action ? Action->Context.Sound.Get() : nullptr;
+		const USoundWave* Sound = Action ? Action->Context.GetSound() : nullptr;
 
 		if (!Sound)
 		{

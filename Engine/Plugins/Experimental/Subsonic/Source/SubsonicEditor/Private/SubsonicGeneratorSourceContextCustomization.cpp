@@ -2,20 +2,28 @@
 
 #include "SubsonicGeneratorSourceContextCustomization.h"
 
+#include "Algo/AnyOf.h"
+#include "AssetRegistry/AssetData.h"
 #include "AudioParameter.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
+#include "IDetailPropertyRow.h"
 #include "IPropertyUtilities.h"
 #include "Misc/Attribute.h"
+#include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "SGeneratorSourceParameterMenu.h"
+#include "Sound/SoundWave.h"
+#include "StandardActions/SubsonicAction_GeneratorSource.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
+#include "SubsonicPlayActionEventViewCustomization.h"
 #include "SubsonicSourceParameterRows.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "Widgets/SNullWidget.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "GeneratorSourceContextCustomization"
 
@@ -27,6 +35,12 @@ namespace UE::Subsonic::Editor
 		// Metadata on the owning property naming the one Sound class (a path) the store applies to, for an owner
 		// that plays any other Sound with parameters of its own. The store shows only while the Sound is of it.
 		const FName SourceParametersSoundClassName = "SourceParametersSoundClass";
+
+		// Sound mode plays an exact SoundWave or a MetaSound, and the picker lists USoundWave and every subclass.
+		bool ShouldFilterSoundAsset(const FAssetData& Asset)
+		{
+			return !PlayActionCardModel::IsPlayableSoundAsset(Asset);
+		}
 	} // namespace GeneratorSourceContextCustomizationPrivate
 
 	TSharedRef<IPropertyTypeCustomization> FGeneratorSourceContextCustomization::MakeInstance()
@@ -39,12 +53,31 @@ namespace UE::Subsonic::Editor
 		StructPropertyHandle = PropertyHandle;
 		PropertyUtilitiesWeak = Utils.GetPropertyUtilities();
 
-		SoundHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGeneratorSourceContext, Sound));
-		SourceParametersHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGeneratorSourceContext, SourceParameters));
+		const FStructProperty* StructProperty = CastField<FStructProperty>(PropertyHandle->GetProperty());
+		bIsPlayContext = StructProperty && StructProperty->Struct == FGeneratorSourcePlayContext::StaticStruct();
+
+		if (bIsPlayContext)
+		{
+			SoundHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGeneratorSourcePlayContext, Sounds));
+			SoundModeHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGeneratorSourcePlayContext, SoundMode));
+			SourceParametersHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGeneratorSourcePlayContext, SourceParameters));
+		}
+		else
+		{
+			SoundHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGeneratorSourceContext, Sound));
+			SourceParametersHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGeneratorSourceContext, SourceParameters));
+		}
 
 		if (SoundHandle.IsValid())
 		{
-			SoundHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FGeneratorSourceContextCustomization::OnSoundChanged));
+			const FSimpleDelegate OnSoundChangedDelegate = FSimpleDelegate::CreateSP(this, &FGeneratorSourceContextCustomization::OnSoundChanged);
+			SoundHandle->SetOnPropertyValueChanged(OnSoundChangedDelegate);
+			SoundHandle->SetOnChildPropertyValueChanged(OnSoundChangedDelegate);
+		}
+
+		if (SoundModeHandle.IsValid())
+		{
+			SoundModeHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FGeneratorSourceContextCustomization::OnSoundModeChanged));
 		}
 
 		HeaderRow.NameContent()
@@ -57,9 +90,13 @@ namespace UE::Subsonic::Editor
 	{
 		using namespace SourceParameterRows;
 
-		// Sound picker: use the default property row for USoundWave asset selection.
-		if (SoundHandle.IsValid())
+		if (bIsPlayContext)
 		{
+			AddPlayContextRows(ChildBuilder, Utils);
+		}
+		else if (SoundHandle.IsValid())
+		{
+			// Sound picker: use the default property row for USoundWave asset selection.
 			ChildBuilder.AddProperty(SoundHandle.ToSharedRef());
 		}
 
@@ -93,23 +130,91 @@ namespace UE::Subsonic::Editor
 		}
 	}
 
+	void FGeneratorSourceContextCustomization::AddPlayContextRows(IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& Utils)
+	{
+		using namespace GeneratorSourceContextCustomizationPrivate;
+
+		// The mode's own settings, such as a selector's rule, show under it.
+		if (SoundModeHandle.IsValid())
+		{
+			ChildBuilder.AddProperty(SoundModeHandle.ToSharedRef());
+		}
+
+		if (!SoundHandle.IsValid())
+		{
+			return;
+		}
+
+		// The rows follow the mode as it stood when they were built; OnSoundModeChanged rebuilds them.
+		const TArray<FContextView> ContextViews = GetContextViews();
+		const bool bIsSelector = !ContextViews.IsEmpty() && ContextViews[0].PlayContext && ContextViews[0].PlayContext->IsSoundMode<FGeneratorSourceSoundMode_Selector>();
+
+		// The picker and the Waves array each fit one kind of mode, and either writes to every selected action, so with
+		// Sound mode and a selector both selected only the mode row shows.
+		const bool bModesDiffer = Algo::AnyOf(ContextViews, [bIsSelector](const FContextView& View)
+		{
+			return !View.PlayContext || View.PlayContext->IsSoundMode<FGeneratorSourceSoundMode_Selector>() != bIsSelector;
+		});
+		if (bModesDiffer)
+		{
+			return;
+		}
+
+		if (bIsSelector)
+		{
+			ChildBuilder.AddProperty(SoundHandle.ToSharedRef())
+				.DisplayName(LOCTEXT("WavesRowName", "Waves"));
+			return;
+		}
+
+		// One picker in place of the array, so Sound mode never holds a second entry. While the first entry exists it
+		// is the row's property, which keeps the binding extension that lets a parameter drive the Sound.
+		const TSharedPtr<IPropertyHandleArray> SoundsArray = SoundHandle->AsArray();
+		uint32 NumSounds = 0;
+		const TSharedPtr<IPropertyHandle> FirstSound = SoundsArray.IsValid() && SoundsArray->GetNumElements(NumSounds) == FPropertyAccess::Success && NumSounds > 0
+			? SoundsArray->GetElement(0)
+			: TSharedPtr<IPropertyHandle>();
+
+		const FText SoundRowName = LOCTEXT("SoundRowName", "Sound");
+		TSharedRef<SWidget> Picker = SNew(SObjectPropertyEntryBox)
+			.AllowedClass(USoundWave::StaticClass())
+			.AllowClear(true)
+			.DisplayThumbnail(false)
+			.ObjectPath_Lambda([this]()
+			{
+				const TArray<FContextView> Views = GetContextViews();
+				return !Views.IsEmpty() && Views[0].Sound ? Views[0].Sound->GetPathName() : FString();
+			})
+			.OnObjectChanged(this, &FGeneratorSourceContextCustomization::OnSoundPicked)
+			.OnShouldFilterAsset_Static(&ShouldFilterSoundAsset)
+			.ThumbnailPool(Utils.GetThumbnailPool());
+
+		FDetailWidgetRow& Row = FirstSound.IsValid()
+			? ChildBuilder.AddProperty(FirstSound.ToSharedRef()).CustomWidget()
+			: ChildBuilder.AddCustomRow(SoundRowName);
+		Row.NameContent()
+		[
+			SNew(STextBlock)
+			.Font(Utils.GetRegularFont())
+			.Text(SoundRowName)
+		]
+		.ValueContent()
+		.MinDesiredWidth(250.0f)
+		[
+			Picker
+		];
+	}
+
 	TSharedRef<SWidget> FGeneratorSourceContextCustomization::BuildSetParameterMenu()
 	{
-		if (!HasValidContextHandle())
+		const TArray<FContextView> Views = GetContextViews();
+		if (Views.IsEmpty())
 		{
 			return SNullWidget::NullWidget;
 		}
-
-		void* RawPtr = nullptr;
-		if (StructPropertyHandle->GetValueData(RawPtr) != FPropertyAccess::Success || !RawPtr)
-		{
-			return SNullWidget::NullWidget;
-		}
-
-		const FGeneratorSourceContext* Context = static_cast<const FGeneratorSourceContext*>(RawPtr);
 
 		return SNew(SGeneratorSourceParameterMenu)
-			.GroupedCandidates(SourceParameterRows::FilterHiddenParameters(StructPropertyHandle, Context->GetAvailableParameters()))
+			.GroupedCandidates(SourceParameterRows::FilterHiddenParameters(StructPropertyHandle, Views[0].Store->GetAvailableParameters(Views[0].Sound)))
 			.OnParameterSelected(SGeneratorSourceParameterMenu::FOnParameterSelected::CreateSP(
 				this, &FGeneratorSourceContextCustomization::OnSetParameter));
 	}
@@ -117,19 +222,8 @@ namespace UE::Subsonic::Editor
 	bool FGeneratorSourceContextCustomization::CanSetParameter()
 	{
 		// This runs every frame as the combo button's enabled attribute.
-		if (!HasValidContextHandle())
-		{
-			return false;
-		}
-
-		void* RawPtr = nullptr;
-		if (StructPropertyHandle->GetValueData(RawPtr) != FPropertyAccess::Success || !RawPtr)
-		{
-			return false;
-		}
-
-		const FGeneratorSourceContext* Context = static_cast<const FGeneratorSourceContext*>(RawPtr);
-		return !SourceParameterRows::FilterHiddenParameters(StructPropertyHandle, Context->GetAvailableParameters()).IsEmpty();
+		const TArray<FContextView> Views = GetContextViews();
+		return !Views.IsEmpty() && !SourceParameterRows::FilterHiddenParameters(StructPropertyHandle, Views[0].Store->GetAvailableParameters(Views[0].Sound)).IsEmpty();
 	}
 
 	bool FGeneratorSourceContextCustomization::AreSourceParametersShown() const
@@ -141,8 +235,40 @@ namespace UE::Subsonic::Editor
 		}
 
 		const UClass* SoundClass = UClass::TryFindTypeSlow<UClass>(SoundClassPath);
-		UObject* Sound = nullptr;
-		return SoundClass && SoundHandle.IsValid() && SoundHandle->GetValue(Sound) == FPropertyAccess::Success && Sound && Sound->IsA(SoundClass);
+		const TArray<FContextView> Views = GetContextViews();
+		return SoundClass && !Views.IsEmpty() && Views[0].Sound && Views[0].Sound->IsA(SoundClass);
+	}
+
+	TArray<FGeneratorSourceContextCustomization::FContextView> FGeneratorSourceContextCustomization::GetContextViews() const
+	{
+		TArray<FContextView> Views;
+		if (!HasValidContextHandle())
+		{
+			return Views;
+		}
+
+		TArray<void*> RawData;
+		StructPropertyHandle->AccessRawData(RawData);
+		for (void* RawPtr : RawData)
+		{
+			if (!RawPtr)
+			{
+				continue;
+			}
+
+			if (bIsPlayContext)
+			{
+				FGeneratorSourcePlayContext* PlayContext = static_cast<FGeneratorSourcePlayContext*>(RawPtr);
+				Views.Add({ .Store = &PlayContext->SourceParameters, .Sound = PlayContext->GetSound(), .PlayContext = PlayContext });
+			}
+			else
+			{
+				FGeneratorSourceContext* Context = static_cast<FGeneratorSourceContext*>(RawPtr);
+				Views.Add({ .Store = &Context->SourceParameters, .Sound = Context->Sound });
+			}
+		}
+
+		return Views;
 	}
 
 	bool FGeneratorSourceContextCustomization::HasValidContextHandle() const
@@ -159,24 +285,75 @@ namespace UE::Subsonic::Editor
 
 		StructPropertyHandle->NotifyPreChange();
 
-		TArray<void*> RawData;
-		StructPropertyHandle->AccessRawData(RawData);
 		bool bRebuilt = false;
-		for (void* RawPtr : RawData)
+		for (const FContextView& View : GetContextViews())
 		{
-			if (FGeneratorSourceContext* Context = static_cast<FGeneratorSourceContext*>(RawPtr))
+			// As the owning action's OnPostLoad does: a MetaSound reports its graph's inputs only once initialized, and
+			// pruning against a partial set would drop entries it still exposes.
+			if (View.Sound)
 			{
-				bRebuilt |= Context->RemoveStaleParameters();
+				View.Sound->InitResources();
 			}
+			bRebuilt |= View.Store->RemoveStaleParameters(View.Sound);
 		}
 
 		StructPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 
-		// With SourceParametersSoundClass, the new Sound may also show or hide the store.
-		const bool bMayToggleStore = !StructPropertyHandle->GetMetaData(GeneratorSourceContextCustomizationPrivate::SourceParametersSoundClassName).IsEmpty();
-		if ((bRebuilt || bMayToggleStore) && PropertyUtilitiesWeak.IsValid())
+		// With SourceParametersSoundClass, the new Sound may also show or hide the store, and Play Source's Sound picker
+		// gains or loses the entry it edits.
+		const bool bMayChangeRows = bIsPlayContext || !StructPropertyHandle->GetMetaData(GeneratorSourceContextCustomizationPrivate::SourceParametersSoundClassName).IsEmpty();
+		if ((bRebuilt || bMayChangeRows) && PropertyUtilitiesWeak.IsValid())
 		{
 			PropertyUtilitiesWeak.Pin()->RequestForceRefresh();
+		}
+	}
+
+	void FGeneratorSourceContextCustomization::OnSoundModeChanged()
+	{
+		if (!HasValidContextHandle())
+		{
+			return;
+		}
+
+		StructPropertyHandle->NotifyPreChange();
+		for (const FContextView& View : GetContextViews())
+		{
+			if (View.PlayContext)
+			{
+				View.PlayContext->ConformSoundsToMode();
+			}
+		}
+		StructPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+
+		OnSoundChanged();
+	}
+
+	void FGeneratorSourceContextCustomization::OnSoundPicked(const FAssetData& Asset)
+	{
+		const TSharedPtr<IPropertyHandleArray> SoundsArray = SoundHandle.IsValid() ? SoundHandle->AsArray() : nullptr;
+		if (!SoundsArray.IsValid())
+		{
+			return;
+		}
+
+		FScopedTransaction Transaction(LOCTEXT("SetSoundTransaction", "Set Sound"));
+
+		// A pick adds the entry while there is none. The picker's Clear empties the entry rather than removing it, so a
+		// binding on it keeps an entry to drive.
+		uint32 NumSounds = 0;
+		if (SoundsArray->GetNumElements(NumSounds) == FPropertyAccess::Success && NumSounds == 0)
+		{
+			if (!Asset.IsValid())
+			{
+				return;
+			}
+
+			SoundsArray->AddItem();
+		}
+
+		if (const TSharedPtr<IPropertyHandle> FirstSound = SoundsArray->GetElement(0))
+		{
+			FirstSound->SetValue(Asset);
 		}
 	}
 
@@ -190,21 +367,11 @@ namespace UE::Subsonic::Editor
 		FScopedTransaction Transaction(LOCTEXT("SetParameterTransaction", "Set Parameter"));
 		StructPropertyHandle->NotifyPreChange();
 
-		TArray<void*> RawData;
-		StructPropertyHandle->AccessRawData(RawData);
 		bool bAdded = false;
-		for (void* RawPtr : RawData)
+		for (const FContextView& View : GetContextViews())
 		{
-			FGeneratorSourceContext* Context = static_cast<FGeneratorSourceContext*>(RawPtr);
-			if (!Context)
-			{
-				continue;
-			}
-
-			FGeneratorSourceParameterStore& Store = Context->SourceParameters;
-
 			// Locate the candidate within this instance's available set (metadata + descriptor).
-			const TMap<FName, TArray<FAvailableSourceParameter>> Available = Context->GetAvailableParameters();
+			const TMap<FName, TArray<FAvailableSourceParameter>> Available = View.Store->GetAvailableParameters(View.Sound);
 			const FAvailableSourceParameter* Found = nullptr;
 			for (const TPair<FName, TArray<FAvailableSourceParameter>>& Pair : Available)
 			{
@@ -228,12 +395,12 @@ namespace UE::Subsonic::Editor
 
 			// Snapshot the default: prefer the resolved live default, fall back to the candidate's InitValue.
 			FAudioParameter DefaultValue;
-			if (!Context->ResolveDefaultValue(ParamName, DefaultValue))
+			if (!FGeneratorSourceParameterStore::ResolveDefaultValue(View.Sound, ParamName, DefaultValue))
 			{
 				DefaultValue = Found->InitValue;
 			}
 
-			bAdded |= Store.AddParameter(ParamName, Found->Info, Found->BagDesc, DefaultValue);
+			bAdded |= View.Store->AddParameter(ParamName, Found->Info, Found->BagDesc, DefaultValue);
 		}
 
 		StructPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
@@ -253,18 +420,10 @@ namespace UE::Subsonic::Editor
 		FScopedTransaction Transaction(LOCTEXT("RemoveParameterTransaction", "Remove Parameter"));
 		StructPropertyHandle->NotifyPreChange();
 
-		TArray<void*> RawData;
-		StructPropertyHandle->AccessRawData(RawData);
 		bool bRemoved = false;
-		for (void* RawPtr : RawData)
+		for (const FContextView& View : GetContextViews())
 		{
-			FGeneratorSourceContext* Context = static_cast<FGeneratorSourceContext*>(RawPtr);
-			if (!Context)
-			{
-				continue;
-			}
-
-			bRemoved |= Context->SourceParameters.RemoveParameter(SanitizedBagName);
+			bRemoved |= View.Store->RemoveParameter(SanitizedBagName);
 		}
 
 		StructPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
@@ -278,36 +437,28 @@ namespace UE::Subsonic::Editor
 	{
 		using namespace SourceParameterRows;
 
-		if (!HasValidContextHandle() || SanitizedBagName.IsNone())
+		if (SanitizedBagName.IsNone())
 		{
 			return false;
 		}
 
-		TArray<void*> RawData;
-		StructPropertyHandle->AccessRawData(RawData);
-		for (void* RawPtr : RawData)
+		for (const FContextView& View : GetContextViews())
 		{
-			const FGeneratorSourceContext* Context = static_cast<const FGeneratorSourceContext*>(RawPtr);
-			if (!Context)
-			{
-				continue;
-			}
-
 			// ResolveDefaultValue queries the Sound asset by its unsanitized parameter name;
 			// look it up via the persisted entry instead of round-tripping the sanitized form.
-			const FSourceParameterInfo* Info = Context->SourceParameters.FindParameterInfo(SanitizedBagName);
+			const FSourceParameterInfo* Info = View.Store->FindParameterInfo(SanitizedBagName);
 			if (!Info)
 			{
 				continue;
 			}
 
 			FAudioParameter DefaultValue;
-			if (!Context->ResolveDefaultValue(Info->ParameterName, DefaultValue))
+			if (!FGeneratorSourceParameterStore::ResolveDefaultValue(View.Sound, Info->ParameterName, DefaultValue))
 			{
 				continue;
 			}
 
-			if (IsBagValueDifferentFromDefault(Context->SourceParameters.GetConstParameters(), SanitizedBagName, DefaultValue))
+			if (IsBagValueDifferentFromDefault(View.Store->GetConstParameters(), SanitizedBagName, DefaultValue))
 			{
 				return true;
 			}
@@ -327,29 +478,21 @@ namespace UE::Subsonic::Editor
 		FScopedTransaction Transaction(LOCTEXT("ResetParameterTransaction", "Reset Parameter to Default"));
 		StructPropertyHandle->NotifyPreChange();
 
-		TArray<void*> RawData;
-		StructPropertyHandle->AccessRawData(RawData);
-		for (void* RawPtr : RawData)
+		for (const FContextView& View : GetContextViews())
 		{
-			FGeneratorSourceContext* Context = static_cast<FGeneratorSourceContext*>(RawPtr);
-			if (!Context)
-			{
-				continue;
-			}
-
-			const FSourceParameterInfo* Info = Context->SourceParameters.FindParameterInfo(SanitizedBagName);
+			const FSourceParameterInfo* Info = View.Store->FindParameterInfo(SanitizedBagName);
 			if (!Info)
 			{
 				continue;
 			}
 
 			FAudioParameter DefaultValue;
-			if (!Context->ResolveDefaultValue(Info->ParameterName, DefaultValue))
+			if (!FGeneratorSourceParameterStore::ResolveDefaultValue(View.Sound, Info->ParameterName, DefaultValue))
 			{
 				continue;
 			}
 
-			ApplyDefaultToBag(Context->SourceParameters.GetParameters(), SanitizedBagName, DefaultValue);
+			ApplyDefaultToBag(View.Store->GetParameters(), SanitizedBagName, DefaultValue);
 		}
 
 		StructPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);

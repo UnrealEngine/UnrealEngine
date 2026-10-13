@@ -3,11 +3,14 @@
 
 #include "IAudioMixerGeneratorSource.h"
 #include "IAudioParameterTransmitter.h"
+#include "Containers/Map.h"
 #include "Misc/Optional.h"
+#include "StandardActions/SubsonicAction_GeneratorSource.h"
 #include "StandardEventSubscribers/SubsonicEventSubscriberBase.h"
 #include "StandardEventSubscribers/SubsonicRelay.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
+#include "SubsonicHandles.h"
 #include "SubsonicSubscriberDataStore.h"
 #include "Tickable.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -109,6 +112,10 @@ namespace UE::Subsonic
 		void StopSound(FName Name, TOptional<float> ReleaseTime = { });
 		void StopSound(const FExecutorScopeKey& InKey, FName Name, TOptional<float> ReleaseTime = { });
 
+		// Where Action's Shuffle stands within the executor scope InKey; a default-constructed key is the global
+		// scope. Dropped when that executor or the action's collection unregisters.
+		FGeneratorSourceWaveShuffle& FindOrAddWaveShuffle(const FExecutorScopeKey& InKey, const Core::FActionHandle& Action);
+
 		// FTickableGameObject interface
 		virtual void Tick(float DeltaTime) override;
 		virtual bool IsTickableInEditor() const override { return true; }
@@ -118,6 +125,24 @@ namespace UE::Subsonic
 		TSharedRef<FSubsonicRelay> Relay;
 
 		Core::TSubscriberDataStore<FInstanceSources> SourcesDataStore;
+
+		struct FWaveShuffleKey
+		{
+			FExecutorScopeKey Scope;
+			Core::FActionHandle Action;
+
+			friend uint32 GetTypeHash(const FWaveShuffleKey& Key)
+			{
+				return HashCombineFast(GetTypeHash(Key.Scope), GetTypeHash(Key.Action));
+			}
+
+			friend bool operator==(const FWaveShuffleKey& A, const FWaveShuffleKey& B)
+			{
+				return A.Scope == B.Scope && A.Action == B.Action;
+			}
+		};
+
+		TMap<FWaveShuffleKey, FGeneratorSourceWaveShuffle> WaveShuffles;
 	};
 } // namespace UE::Subsonic
 #undef UE_API

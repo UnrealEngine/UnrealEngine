@@ -355,6 +355,7 @@ namespace UE::Subsonic
 		SetTickableTickType(ETickableTickType::Never);
 
 		StopAllSounds();
+		WaveShuffles.Empty();
 
 		Super::Deinitialize();
 	}
@@ -374,6 +375,13 @@ namespace UE::Subsonic
 
 	void USubsonicGeneratorSourceSubscriber::OnCollectionUnregistered(const FCollectionHandle& InHandle)
 	{
+		for (TMap<FWaveShuffleKey, FGeneratorSourceWaveShuffle>::TIterator It = WaveShuffles.CreateIterator(); It; ++It)
+		{
+			if (It.Key().Action.Event.Collection == InHandle)
+			{
+				It.RemoveCurrent();
+			}
+		}
 	}
 
 	void USubsonicGeneratorSourceSubscriber::OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
@@ -388,6 +396,19 @@ namespace UE::Subsonic
 			SubscriberPrivate::StopAllOnInstance(Instances, *Relay);
 		});
 		SourcesDataStore.Remove(Key);
+
+		for (TMap<FWaveShuffleKey, FGeneratorSourceWaveShuffle>::TIterator It = WaveShuffles.CreateIterator(); It; ++It)
+		{
+			if (It.Key().Scope == Key)
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+	FGeneratorSourceWaveShuffle& USubsonicGeneratorSourceSubscriber::FindOrAddWaveShuffle(const FExecutorScopeKey& InKey, const Core::FActionHandle& Action)
+	{
+		return WaveShuffles.FindOrAdd(FWaveShuffleKey{ .Scope = InKey, .Action = Action });
 	}
 
 	void USubsonicGeneratorSourceSubscriber::PlaySound(FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, bool bReleaseExisting)

@@ -2,10 +2,12 @@
 
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
 
+#include "Containers/ContainerAllocationPolicies.h"
 #include "IAudioMixerGeneratorSource.h"
 #include "Math/UnrealMathUtility.h"
 #include "MetasoundSource.h"
 #include "Misc/Optional.h"
+#include "Misc/StringBuilder.h"
 #include "StandardEventSubscribers/SubsonicGeneratorSourceSubscriber.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicBuiltInParameters.h"
@@ -19,6 +21,16 @@
 
 namespace UE::Subsonic
 {
+	namespace GeneratorSourceActionPrivate
+	{
+		// The class Play Source shapes with its base parameters. A subclass is a MetaSound, which plays with its own
+		// parameters, or a class a wave player cannot decode.
+		bool IsPlainWave(const USoundWave* Sound)
+		{
+			return Sound && Sound->GetClass() == USoundWave::StaticClass();
+		}
+	} // namespace GeneratorSourceActionPrivate
+
 	FGeneratorSourceParameterStore FGeneratorSourceBaseParameters::MakeParameterStore() const
 	{
 		const TPair<FName, float> Values[] =
@@ -51,83 +63,110 @@ namespace UE::Subsonic
 		return Store;
 	}
 
-	void FSubsonicEventAction_GeneratorSourcePlay::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
+	int32 FGeneratorSourceWaveShuffle::Next(int32 NumWaves)
 	{
-		using namespace UE::Subsonic::Core;
-
-		static const FName SoundPropName = BindingUtils::MakePathName(
+		if (NumWaves <= 0)
 		{
-			GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Context),
-			GET_MEMBER_NAME_CHECKED(FGeneratorSourceContext, Sound)
-		});
-
-		const TObjectPtr<USoundWave>* Sound = GetParameter<TObjectPtr<USoundWave>>(InContext, SoundPropName);
-		if (!Sound || !*Sound)
-		{
-			return;
+			return INDEX_NONE;
 		}
 
-		// ResolveParameter (vs GetParameter) overlays any bindings inside either parameter set with their
-		// values, so individually-bound parameters reach PlaySound, and converts a double-typed bound value
-		// where a direct float read would drop it.
-		FGeneratorSourceParameterStore SourceParameters;
-		if ((*Sound)->GetClass() == USoundWave::StaticClass())
+		if (Order.Num() != NumWaves || NextPosition >= Order.Num())
 		{
-			static const FName ParametersName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Parameters);
-			SourceParameters = ResolveParameter<FGeneratorSourceBaseParameters>(InContext, ParametersName).MakeParameterStore();
-		}
-		else if (Cast<UMetaSoundSource>(*Sound))
-		{
-			static const FName SourceParamsName = BindingUtils::MakePathName(
+			Order.SetNumUninitialized(NumWaves);
+			for (int32 Index = 0; Index < NumWaves; ++Index)
 			{
-				GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Context),
-				GET_MEMBER_NAME_CHECKED(FGeneratorSourceContext, SourceParameters)
-			});
-			SourceParameters = ResolveParameter<FGeneratorSourceParameterStore>(InContext, SourceParamsName);
-		}
-		else
-		{
-			// Any other subclass would reach a wave player that cannot decode it.
-			return;
-		}
+				Order[Index] = Index;
+			}
 
-		const FExecutorScopeKey ScopeKey(InExecutor);
-		if (USubsonicGeneratorSourceSubscriber* GeneratorSourceSubscriber = FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>(ScopeKey))
-		{
-			switch (Scope)
+			for (int32 Index = NumWaves - 1; Index > 0; --Index)
 			{
-			case ESubsonicExecutionScope::Global:
-				GeneratorSourceSubscriber->PlaySound(Name, **Sound, SourceParameters);
-				break;
+				Order.Swap(Index, FMath::RandRange(0, Index));
+			}
 
-			case ESubsonicExecutionScope::Executor:
-				GeneratorSourceSubscriber->PlaySound(ScopeKey, Name, **Sound, SourceParameters);
-				break;
+			// Any later index swapped to the front keeps the pass a permutation and moves the repeat out of first place.
+			if (NumWaves > 1 && Order[0] == LastIndex)
+			{
+				Order.Swap(0, FMath::RandRange(1, NumWaves - 1));
+			}
 
-			default:
-				checkNoEntry();
+			NextPosition = 0;
+		}
+
+		LastIndex = Order[NextPosition++];
+		return LastIndex;
+	}
+
+	void FGeneratorSourceSoundMode::ConformSounds(TArray<TObjectPtr<USoundWave>>& Sounds) const
+	{
+	}
+
+	int32 FGeneratorSourceSoundMode::PickSoundIndex(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TFunctionRef<FGeneratorSourceWaveShuffle&()> GetShuffleState) const
+	{
+		return INDEX_NONE;
+	}
+
+	void FGeneratorSourceSoundMode_Sound::ConformSounds(TArray<TObjectPtr<USoundWave>>& Sounds) const
+	{
+		if (Sounds.Num() > 1)
+		{
+			Sounds.SetNum(1);
+		}
+	}
+
+	int32 FGeneratorSourceSoundMode_Sound::PickSoundIndex(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TFunctionRef<FGeneratorSourceWaveShuffle&()> GetShuffleState) const
+	{
+		return Sounds.IsEmpty() ? INDEX_NONE : 0;
+	}
+
+	void FGeneratorSourceSoundMode_Selector::ConformSounds(TArray<TObjectPtr<USoundWave>>& Sounds) const
+	{
+		for (TObjectPtr<USoundWave>& Sound : Sounds)
+		{
+			if (Sound && !GeneratorSourceActionPrivate::IsPlainWave(Sound))
+			{
+				Sound = nullptr;
 			}
 		}
 	}
 
-#if WITH_EDITOR
-	FText FSubsonicEventAction_GeneratorSourcePlay::GetDisplayInfo() const
+	TArray<int32, TInlineAllocator<16>> FGeneratorSourceSoundMode_Selector::GetPlainWaveIndices(TConstArrayView<TObjectPtr<USoundWave>> Sounds)
 	{
-		if (!Name.IsNone())
+		TArray<int32, TInlineAllocator<16>> Indices;
+		for (int32 Index = 0; Index < Sounds.Num(); ++Index)
 		{
-			return FText::FromName(Name);
+			if (GeneratorSourceActionPrivate::IsPlainWave(Sounds[Index]))
+			{
+				Indices.Add(Index);
+			}
 		}
-
-		return Super::GetDisplayInfo();
+		return Indices;
 	}
 
-	void FSubsonicEventAction_GeneratorSourcePlay::IsDataValid(const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
+	int32 FGeneratorSourceSoundMode_Random::PickSoundIndex(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TFunctionRef<FGeneratorSourceWaveShuffle&()> GetShuffleState) const
+	{
+		const TArray<int32, TInlineAllocator<16>> Candidates = GetPlainWaveIndices(Sounds);
+		return Candidates.IsEmpty() ? INDEX_NONE : Candidates[FMath::RandRange(0, Candidates.Num() - 1)];
+	}
+
+	int32 FGeneratorSourceSoundMode_Shuffle::PickSoundIndex(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TFunctionRef<FGeneratorSourceWaveShuffle&()> GetShuffleState) const
+	{
+		const TArray<int32, TInlineAllocator<16>> Candidates = GetPlainWaveIndices(Sounds);
+		return Candidates.IsEmpty() ? INDEX_NONE : Candidates[GetShuffleState().Next(Candidates.Num())];
+	}
+
+#if WITH_EDITOR
+	void FGeneratorSourceSoundMode::IsDataValid(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
+	{
+	}
+
+	void FGeneratorSourceSoundMode_Sound::IsDataValid(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
 	{
 		using namespace Subsonic::Core::Validation;
+		using namespace GeneratorSourceActionPrivate;
 
-		if (const USoundWave* Sound = Context.Sound)
+		if (const USoundWave* Sound = Sounds.IsEmpty() ? nullptr : Sounds[0].Get())
 		{
-			if (Sound->GetClass() != USoundWave::StaticClass() && !Sound->IsA<UMetaSoundSource>())
+			if (!IsPlainWave(Sound) && !Sound->IsA<UMetaSoundSource>())
 			{
 				OutValidationContext.Add(FSubsonicDataValidationContext
 				{
@@ -148,13 +187,196 @@ namespace UE::Subsonic
 				.ProducerId = "ActionConfig"
 			});
 		}
+
+		if (Sounds.Num() > 1)
+		{
+			OutValidationContext.Add(FSubsonicDataValidationContext
+			{
+				.Severity = ESeverity::Warning,
+				.Message = NSLOCTEXT("SubsonicEngine", "GeneratorSourcePlay_ExtraSounds",
+					"Play Source in Sound mode plays only its first sound; switch it to Selector to pick among several."),
+				.ProducerId = "ActionConfig"
+			});
+		}
+	}
+
+	void FGeneratorSourceSoundMode_Selector::IsDataValid(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
+	{
+		using namespace Subsonic::Core::Validation;
+
+		const int32 NumPlainWaves = GetPlainWaveIndices(Sounds).Num();
+		if (NumPlainWaves == 0)
+		{
+			OutValidationContext.Add(FSubsonicDataValidationContext
+			{
+				.Severity = ESeverity::Warning,
+				.Message = NSLOCTEXT("SubsonicEngine", "GeneratorSourcePlay_NoWaves",
+					"Play Source's Selector has no 'SoundWave' to pick; it will not produce audio."),
+				.ProducerId = "ActionConfig"
+			});
+		}
+		else if (NumPlainWaves < Sounds.Num())
+		{
+			OutValidationContext.Add(FSubsonicDataValidationContext
+			{
+				.Severity = ESeverity::Warning,
+				.Message = NSLOCTEXT("SubsonicEngine", "GeneratorSourcePlay_SkippedWaves",
+					"Play Source's Selector has entries that are empty or not of type 'SoundWave'; no play picks them."),
+				.ProducerId = "ActionConfig"
+			});
+		}
+	}
+#endif // WITH_EDITOR
+
+	void FGeneratorSourcePlayContext::ConformSoundsToMode()
+	{
+		if (const FGeneratorSourceSoundMode* Mode = SoundMode.GetPtr())
+		{
+			Mode->ConformSounds(Sounds);
+		}
+	}
+
+	USoundWave* FGeneratorSourcePlayContext::GetSound() const
+	{
+		return IsSoundMode<FGeneratorSourceSoundMode_Sound>() && !Sounds.IsEmpty() ? Sounds[0].Get() : nullptr;
+	}
+
+	int32 FGeneratorSourcePlayContext::PickSoundIndex(TFunctionRef<FGeneratorSourceWaveShuffle&()> GetShuffleState) const
+	{
+		const FGeneratorSourceSoundMode* Mode = SoundMode.GetPtr();
+		return Mode ? Mode->PickSoundIndex(Sounds, GetShuffleState) : INDEX_NONE;
+	}
+
+	void FGeneratorSourcePlayContext::SetSoundMode(TInstancedStruct<FGeneratorSourceSoundMode> NewMode)
+	{
+		SoundMode = MoveTemp(NewMode);
+		ConformSoundsToMode();
+	}
+
+#if WITH_EDITOR
+	TMap<FName, TArray<FAvailableSourceParameter>> FGeneratorSourcePlayContext::GetAvailableParameters() const
+	{
+		return SourceParameters.GetAvailableParameters(GetSound());
+	}
+
+	bool FGeneratorSourcePlayContext::RemoveStaleParameters()
+	{
+		return SourceParameters.RemoveStaleParameters(GetSound());
+	}
+
+	void FGeneratorSourcePlayContext::RepopulateInterfaceParameterMetadata()
+	{
+		SourceParameters.RepopulateInterfaceParameterMetadata(GetSound());
+	}
+
+	bool FGeneratorSourcePlayContext::ResolveDefaultValue(FName ParamName, FAudioParameter& OutValue) const
+	{
+		return FGeneratorSourceParameterStore::ResolveDefaultValue(GetSound(), ParamName, OutValue);
+	}
+#endif // WITH_EDITOR
+
+	void FSubsonicEventAction_GeneratorSourcePlay::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
+	{
+		using namespace UE::Subsonic::Core;
+		using namespace GeneratorSourceActionPrivate;
+
+		const FExecutorScopeKey ScopeKey(InExecutor);
+		USubsonicGeneratorSourceSubscriber* GeneratorSourceSubscriber = FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>(ScopeKey);
+		if (!GeneratorSourceSubscriber)
+		{
+			return;
+		}
+
+		// A globally scoped source is shared by every executor, and so is its shuffle.
+		const FExecutorScopeKey ShuffleScopeKey = Scope == ESubsonicExecutionScope::Executor ? ScopeKey : FExecutorScopeKey();
+		const int32 SoundIndex = Context.PickSoundIndex([GeneratorSourceSubscriber, &ShuffleScopeKey, &InHandle]() -> FGeneratorSourceWaveShuffle&
+		{
+			return GeneratorSourceSubscriber->FindOrAddWaveShuffle(ShuffleScopeKey, InHandle);
+		});
+		if (SoundIndex == INDEX_NONE)
+		{
+			return;
+		}
+
+		const TObjectPtr<USoundWave>* ResolvedSound = GetParameter<TObjectPtr<USoundWave>>(InContext, MakeSoundPropertyPath(SoundIndex));
+		USoundWave* Sound = ResolvedSound ? ResolvedSound->Get() : nullptr;
+		if (!Sound)
+		{
+			return;
+		}
+
+		// ResolveParameter (vs GetParameter) overlays any bindings inside either parameter set with their
+		// values, so individually-bound parameters reach PlaySound, and converts a double-typed bound value
+		// where a direct float read would drop it.
+		FGeneratorSourceParameterStore SourceParameters;
+		if (IsPlainWave(Sound))
+		{
+			static const FName ParametersName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Parameters);
+			SourceParameters = ResolveParameter<FGeneratorSourceBaseParameters>(InContext, ParametersName).MakeParameterStore();
+		}
+		else if (Context.IsSoundMode<FGeneratorSourceSoundMode_Sound>() && Cast<UMetaSoundSource>(Sound))
+		{
+			static const FName SourceParamsName = BindingUtils::MakePathName(
+			{
+				GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Context),
+				GET_MEMBER_NAME_CHECKED(FGeneratorSourcePlayContext, SourceParameters)
+			});
+			SourceParameters = ResolveParameter<FGeneratorSourceParameterStore>(InContext, SourceParamsName);
+		}
+		else
+		{
+			// Only Sound mode plays a MetaSound, and any other subclass would reach a wave player that cannot decode it.
+			return;
+		}
+
+		switch (Scope)
+		{
+		case ESubsonicExecutionScope::Global:
+			GeneratorSourceSubscriber->PlaySound(Name, *Sound, SourceParameters);
+			break;
+
+		case ESubsonicExecutionScope::Executor:
+			GeneratorSourceSubscriber->PlaySound(ScopeKey, Name, *Sound, SourceParameters);
+			break;
+
+		default:
+			checkNoEntry();
+		}
+	}
+
+	FName FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(int32 Index)
+	{
+		TStringBuilder<64> Path;
+		Path << GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Context) << TEXT('.')
+			<< GET_MEMBER_NAME_CHECKED(FGeneratorSourcePlayContext, Sounds) << TEXT('[') << Index << TEXT(']');
+		return FName(Path);
+	}
+
+#if WITH_EDITOR
+	FText FSubsonicEventAction_GeneratorSourcePlay::GetDisplayInfo() const
+	{
+		if (!Name.IsNone())
+		{
+			return FText::FromName(Name);
+		}
+
+		return Super::GetDisplayInfo();
+	}
+
+	void FSubsonicEventAction_GeneratorSourcePlay::IsDataValid(const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
+	{
+		if (const FGeneratorSourceSoundMode* Mode = Context.SoundMode.GetPtr())
+		{
+			Mode->IsDataValid(Context.Sounds, OutValidationContext);
+		}
 	}
 
 	bool FSubsonicEventAction_GeneratorSourcePlay::IsPropertyVisible(FName PropertyName) const
 	{
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Parameters))
 		{
-			return !Context.Sound || Context.Sound->GetClass() == USoundWave::StaticClass();
+			const USoundWave* Sound = Context.GetSound();
+			return !Sound || GeneratorSourceActionPrivate::IsPlainWave(Sound);
 		}
 
 		return Super::IsPropertyVisible(PropertyName);
@@ -163,9 +385,9 @@ namespace UE::Subsonic
 	void FSubsonicEventAction_GeneratorSourcePlay::OnPostLoad()
 	{
 		// Have to initialize parameters to ensure subsequent call to rebuild is acting with up-to-date sound instance.
-		if (Context.Sound)
+		if (USoundWave* Sound = Context.GetSound())
 		{
-			Context.Sound->InitResources();
+			Sound->InitResources();
 		}
 
 		Context.RepopulateInterfaceParameterMetadata();

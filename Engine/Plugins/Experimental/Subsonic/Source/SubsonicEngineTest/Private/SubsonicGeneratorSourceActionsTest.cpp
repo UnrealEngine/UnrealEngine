@@ -2,6 +2,7 @@
 
 #include "CQTest.h"
 #include "Containers/Array.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Internationalization/Text.h"
 #include "MetasoundSource.h"
@@ -44,8 +45,22 @@ namespace UE::Subsonic::Test
 		FActionStruct MakePlayAction(USoundWave* Sound)
 		{
 			FActionStruct Action = FActionStruct::Make<FSubsonicEventAction_GeneratorSourcePlay>();
-			Action.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context.Sound = Sound;
+			if (Sound)
+			{
+				Action.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context.Sounds = { Sound };
+			}
 			return Action;
+		}
+
+		USoundWave* MakeWave()
+		{
+			return NewObject<USoundWave>(GetTransientPackage());
+		}
+
+		template <typename ModeType>
+		TInstancedStruct<FGeneratorSourceSoundMode> MakeMode()
+		{
+			return TInstancedStruct<FGeneratorSourceSoundMode>::Make<ModeType>();
 		}
 	} // namespace GeneratorSourceActionsTestPrivate
 
@@ -94,32 +109,196 @@ namespace UE::Subsonic::Test
 			}
 		}
 
-		// Validation and Inspector visibility are editor-only hooks.
+		TEST_METHOD(SoundModePicksItsOneEntry)
+		{
+			// A new context is in Sound mode, which plays its entry whatever its class and asks for no shuffle.
+			FGeneratorSourcePlayContext Context;
+			ASSERT_THAT(IsTrue(Context.IsSoundMode<FGeneratorSourceSoundMode_Sound>()));
+
+			FGeneratorSourceWaveShuffle ShuffleState;
+			bool bAskedForShuffle = false;
+			const auto GetShuffleState = [&ShuffleState, &bAskedForShuffle]() -> FGeneratorSourceWaveShuffle&
+			{
+				bAskedForShuffle = true;
+				return ShuffleState;
+			};
+
+			ASSERT_THAT(AreEqual(INDEX_NONE, Context.PickSoundIndex(GetShuffleState)));
+			Context.Sounds = { NewObject<UMetaSoundSource>(GetTransientPackage()) };
+			ASSERT_THAT(AreEqual(0, Context.PickSoundIndex(GetShuffleState)));
+			ASSERT_THAT(IsFalse(bAskedForShuffle));
+
+			// Without a mode nothing plays.
+			Context.SoundMode.Reset();
+			ASSERT_THAT(AreEqual(INDEX_NONE, Context.PickSoundIndex(GetShuffleState)));
+		}
+
+		TEST_METHOD(SelectorPicksOnlyPlainWaves)
+		{
+			using namespace GeneratorSourceActionsTestPrivate;
+
+			FGeneratorSourcePlayContext Context;
+			Context.SoundMode = MakeMode<FGeneratorSourceSoundMode_Random>();
+			FGeneratorSourceWaveShuffle ShuffleState;
+			bool bAskedForShuffle = false;
+			const auto GetShuffleState = [&ShuffleState, &bAskedForShuffle]() -> FGeneratorSourceWaveShuffle&
+			{
+				bAskedForShuffle = true;
+				return ShuffleState;
+			};
+			ASSERT_THAT(AreEqual(INDEX_NONE, Context.PickSoundIndex(GetShuffleState)));
+
+			// An empty entry and a subclass are never picked, so the one plain wave always is, under either rule.
+			Context.Sounds = { nullptr, NewObject<USoundWaveProcedural>(GetTransientPackage()), MakeWave() };
+			for (const TInstancedStruct<FGeneratorSourceSoundMode>& Rule : { MakeMode<FGeneratorSourceSoundMode_Random>(), MakeMode<FGeneratorSourceSoundMode_Shuffle>() })
+			{
+				Context.SoundMode = Rule;
+				for (int32 Pick = 0; Pick < 16; ++Pick)
+				{
+					ASSERT_THAT(AreEqual(2, Context.PickSoundIndex(GetShuffleState)));
+				}
+			}
+
+			// The selector base has no rule of its own, so it picks nothing.
+			Context.SoundMode = MakeMode<FGeneratorSourceSoundMode_Selector>();
+			ASSERT_THAT(AreEqual(INDEX_NONE, Context.PickSoundIndex(GetShuffleState)));
+
+			// Random reaches every wave: 300 picks miss one of three with odds of about 1 in 10^52. It never asks for the
+			// shuffle, so the subscriber keeps none for it.
+			Context.SoundMode = MakeMode<FGeneratorSourceSoundMode_Random>();
+			Context.Sounds = { MakeWave(), MakeWave(), MakeWave() };
+			bAskedForShuffle = false;
+			TSet<int32> Picked;
+			for (int32 Pick = 0; Pick < 300; ++Pick)
+			{
+				const int32 Index = Context.PickSoundIndex(GetShuffleState);
+				ASSERT_THAT(IsTrue(Context.Sounds.IsValidIndex(Index)));
+				Picked.Add(Index);
+			}
+			ASSERT_THAT(AreEqual(3, Picked.Num()));
+			ASSERT_THAT(IsFalse(bAskedForShuffle));
+		}
+
+		TEST_METHOD(ShufflePlaysEveryWaveOncePerPassAndNeverTwiceInARow)
+		{
+			constexpr int32 NumWaves = 5;
+			constexpr int32 NumPasses = 50;
+
+			FGeneratorSourceWaveShuffle Shuffle;
+			int32 PreviousIndex = INDEX_NONE;
+			TSet<FString> PassOrders;
+			for (int32 Pass = 0; Pass < NumPasses; ++Pass)
+			{
+				TSet<int32> Played;
+				FString PassOrder;
+				for (int32 Play = 0; Play < NumWaves; ++Play)
+				{
+					const int32 Index = Shuffle.Next(NumWaves);
+					ASSERT_THAT(IsTrue(Index >= 0 && Index < NumWaves));
+					ASSERT_THAT(IsTrue(Index != PreviousIndex));
+					Played.Add(Index);
+					PassOrder.AppendInt(Index);
+					PreviousIndex = Index;
+				}
+
+				ASSERT_THAT(AreEqual(NumWaves, Played.Num()));
+				PassOrders.Add(PassOrder);
+			}
+
+			// Each pass is shuffled again: 50 passes of five waves all in one order is out of reach.
+			ASSERT_THAT(IsTrue(PassOrders.Num() > 1));
+
+			// One wave has nothing to alternate with, none gives nothing, and a new count starts a pass within it.
+			FGeneratorSourceWaveShuffle OneWave;
+			ASSERT_THAT(AreEqual(0, OneWave.Next(1)));
+			ASSERT_THAT(AreEqual(0, OneWave.Next(1)));
+			ASSERT_THAT(AreEqual(INDEX_NONE, OneWave.Next(0)));
+			const int32 Index = Shuffle.Next(2);
+			ASSERT_THAT(IsTrue(Index == 0 || Index == 1));
+		}
+
+		TEST_METHOD(ModeChangeKeepsOnlyWhatTheModePlays)
+		{
+			using namespace GeneratorSourceActionsTestPrivate;
+
+			USoundWave* Wave = MakeWave();
+			USoundWave* OtherWave = MakeWave();
+
+			// Sound mode's wave becomes the selector's first, and only the first comes back.
+			FGeneratorSourcePlayContext Context;
+			Context.Sounds = { Wave };
+			Context.SetSoundMode(MakeMode<FGeneratorSourceSoundMode_Random>());
+			ASSERT_THAT(AreEqual(1, Context.Sounds.Num()));
+			ASSERT_THAT(IsNull(Context.GetSound()));
+			Context.Sounds.Add(OtherWave);
+			Context.SetSoundMode(TInstancedStruct<FGeneratorSourceSoundMode>::Make<FGeneratorSourceSoundMode_Sound>());
+			ASSERT_THAT(AreEqual(1, Context.Sounds.Num()));
+			ASSERT_THAT(IsTrue(Context.GetSound() == Wave));
+
+			// A MetaSound does not carry into Selector mode. Its entry is emptied in place, so the waves after it keep the
+			// indices their bindings name.
+			Context.SetSoundMode(TInstancedStruct<FGeneratorSourceSoundMode>::Make<FGeneratorSourceSoundMode_Sound>());
+			Context.Sounds = { Wave, NewObject<UMetaSoundSource>(GetTransientPackage()), OtherWave };
+			Context.SetSoundMode(MakeMode<FGeneratorSourceSoundMode_Random>());
+			ASSERT_THAT(AreEqual(3, Context.Sounds.Num()));
+			ASSERT_THAT(IsTrue(Context.Sounds[0] == Wave));
+			ASSERT_THAT(IsNull(Context.Sounds[1].Get()));
+			ASSERT_THAT(IsTrue(Context.Sounds[2] == OtherWave));
+		}
+
 #if WITH_EDITOR
 		TEST_METHOD(PlaySourceWarnsUnlessItsSoundIsAWaveOrAMetaSound)
 		{
 			using namespace GeneratorSourceActionsTestPrivate;
 
 			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("GeneratorSourcePlay_NoSound") }, ValidateAction(MakePlayAction(nullptr))));
-			ASSERT_THAT(AreEqual(0, ValidateAction(MakePlayAction(NewObject<USoundWave>(GetTransientPackage()))).Num()));
+			ASSERT_THAT(AreEqual(0, ValidateAction(MakePlayAction(MakeWave())).Num()));
 			ASSERT_THAT(AreEqual(0, ValidateAction(MakePlayAction(NewObject<UMetaSoundSource>(GetTransientPackage()))).Num()));
 
 			USoundWaveProcedural* ProceduralWave = NewObject<USoundWaveProcedural>(GetTransientPackage());
 			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("GeneratorSourcePlay_InvalidClass") }, ValidateAction(MakePlayAction(ProceduralWave))));
+
+			// Sound mode plays only the first of several.
+			FActionStruct Action = MakePlayAction(MakeWave());
+			Action.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context.Sounds.Add(MakeWave());
+			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("GeneratorSourcePlay_ExtraSounds") }, ValidateAction(Action)));
 		}
 
-		TEST_METHOD(PlaySourceShowsTheBaseParametersOnlyForAPlainWave)
+		TEST_METHOD(PlaySourceShowsTheBaseParametersUnlessItsSoundIsAMetaSound)
 		{
 			using namespace GeneratorSourceActionsTestPrivate;
 
 			const FName ParametersName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Parameters);
 			ASSERT_THAT(IsTrue(MakePlayAction(nullptr).Get().IsPropertyVisible(ParametersName)));
-			ASSERT_THAT(IsTrue(MakePlayAction(NewObject<USoundWave>(GetTransientPackage())).Get().IsPropertyVisible(ParametersName)));
+			ASSERT_THAT(IsTrue(MakePlayAction(MakeWave()).Get().IsPropertyVisible(ParametersName)));
 
-			// A MetaSound plays with Context's store instead, and the Sound itself stays in view.
-			const FActionStruct PlayMetaSound = MakePlayAction(NewObject<UMetaSoundSource>(GetTransientPackage()));
+			// A MetaSound plays with Context's store instead, and Context stays in view.
+			FActionStruct PlayMetaSound = MakePlayAction(NewObject<UMetaSoundSource>(GetTransientPackage()));
 			ASSERT_THAT(IsFalse(PlayMetaSound.Get().IsPropertyVisible(ParametersName)));
 			ASSERT_THAT(IsTrue(PlayMetaSound.Get().IsPropertyVisible(GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Context))));
+
+			// Every selector wave plays with the base parameters.
+			PlayMetaSound.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context.SoundMode = MakeMode<FGeneratorSourceSoundMode_Random>();
+			ASSERT_THAT(IsTrue(PlayMetaSound.Get().IsPropertyVisible(ParametersName)));
+		}
+
+		TEST_METHOD(PlaySourceSelectorWarnsWithoutAPlainWave)
+		{
+			using namespace GeneratorSourceActionsTestPrivate;
+
+			FActionStruct Action = MakePlayAction(nullptr);
+			FGeneratorSourcePlayContext& Context = Action.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context;
+			Context.SoundMode = MakeMode<FGeneratorSourceSoundMode_Random>();
+			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("GeneratorSourcePlay_NoWaves") }, ValidateAction(Action)));
+
+			Context.Sounds = { nullptr, NewObject<UMetaSoundSource>(GetTransientPackage()) };
+			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("GeneratorSourcePlay_NoWaves") }, ValidateAction(Action)));
+
+			Context.Sounds.Add(MakeWave());
+			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("GeneratorSourcePlay_SkippedWaves") }, ValidateAction(Action)));
+
+			Context.Sounds = { MakeWave(), MakeWave() };
+			ASSERT_THAT(AreEqual(0, ValidateAction(Action).Num()));
 		}
 #endif // WITH_EDITOR
 	};

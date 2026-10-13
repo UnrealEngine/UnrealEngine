@@ -176,10 +176,30 @@ namespace UE::Subsonic
 		// descriptor fully applies. Returns false if the descriptor is invalid or ParamName is None.
 		UE_INTERNAL UE_API bool AddParameter(FName ParamName, const FSourceParameterInfo& Info, const FPropertyBagPropertyDesc& Desc, const FAudioParameter& DefaultValue);
 
+		// Returns the candidate parameters not yet added, grouped by group name: the built-in "Default"
+		// candidates regardless of Sound, and the audio parameters Sound exposes, if any. Each inner
+		// array is sorted by SortOrderIndex.
+		UE_API TMap<FName, TArray<FAvailableSourceParameter>> GetAvailableParameters(const USoundBase* Sound) const;
+
 		// Returns the always-on built-in "Default" candidates not yet added to this store, grouped
 		// by group name and sorted by SortOrderIndex. Independent of any Sound; used to author
 		// parameters when no Sound is available to enumerate against.
 		UE_API TMap<FName, TArray<FAvailableSourceParameter>> GetBuiltInAvailableParameters() const;
+
+		// Removes the parameters Sound no longer offers. A MetaSound offers its graph inputs only once
+		// its resources are initialized.
+		UE_INTERNAL UE_API bool RemoveStaleParameters(const USoundBase* Sound);
+
+		// Refreshes the editor-only metadata fields on each ParameterInfo entry against the metadata
+		// exposed by Sound's implemented interfaces and the Default group. Leaves ParameterName
+		// untouched (that field is serialized).
+		UE_INTERNAL UE_API void RepopulateInterfaceParameterMetadata(const USoundBase* Sound);
+
+		// Resolves the current default value for ParamName. For interface params, prefers
+		// Sound->GetAllDefaultParameters and falls back to the registry's FInput::InitValue. For
+		// Default-group params, returns the corresponding entry from the built-in signature. Returns
+		// false if no source supplies a value.
+		UE_INTERNAL UE_API static bool ResolveDefaultValue(const USoundBase* Sound, FName ParamName, FAudioParameter& OutValue);
 
 		// Returns the MetaSound-registry object data types (ex. WaveAsset, AudioBus) a free-form Object
 		// parameter can adopt, each with its proxy class. Sorted by data type name.
