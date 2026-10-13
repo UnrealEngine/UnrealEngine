@@ -22,6 +22,7 @@ struct FComponentNetworkAccess;
 struct FOverriddenPropertySet;
 
 class ALevelEntity;
+class FPackageStructuredMetadataContext;
 class ASimulationEntity;
 class UNetComponentFactory;
 
@@ -236,6 +237,18 @@ public:
 	ENTITY_API virtual TSharedPtr<ITransactionObjectAnnotation> FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const override;
 	ENTITY_API virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
 #endif // WITH_EDITOR
+
+#if WITH_EDITORONLY_DATA
+public:
+	/**
+	 * Called from the owning entity's GetPackageStructuredMetadata while the package is saved in the editor. Add plain structs that
+	 * describe this component to the entity's package structured metadata, so the entity can be represented (for example rendered)
+	 * without loading the package. Entries are keyed by the entity, not by the component, and the entity may add each struct type
+	 * once: components must not add the same struct type (one component per final_super type keeps them apart). The default adds nothing.
+	 * @see UObject::GetPackageStructuredMetadata
+	 */
+	ENTITY_API virtual void GetEntityPackageStructuredMetadata(FPackageStructuredMetadataContext& Context) const;
+#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 public:

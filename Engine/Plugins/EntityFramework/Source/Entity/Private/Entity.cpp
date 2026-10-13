@@ -36,6 +36,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/OverrideEventHelper.h"
+#include "UObject/PackageStructuredMetadata.h"
 #include "UObject/PropertyVisitor.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectGlobals.h"
@@ -133,6 +134,17 @@ namespace UE::EntityConfig
 			"passing down change type information that would have prevented it."));
 };
 #endif
+
+#if WITH_EDITORONLY_DATA
+namespace UE::EntityConfig
+{
+	// Off until the metadata layout settles: saved packages carry no entity metadata unless this is enabled
+	static bool bPackageStructuredMetadataEnabled = false;
+	static FAutoConsoleVariableRef CVarPackageStructuredMetadataEnabled(
+		TEXT("Entity.PackageStructuredMetadataEnabled"), bPackageStructuredMetadataEnabled,
+		TEXT("Whether saving an entity stores what its components contribute (for now the local transform) in the package structured metadata."));
+}
+#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 namespace UE::Entity::TEDS::Private
@@ -3924,6 +3936,48 @@ void entity::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
+void entity::GetPackageStructuredMetadata(FPackageStructuredMetadataContext& Context)
+{
+	Super::GetPackageStructuredMetadata(Context);
+
+	if (!::UE::EntityConfig::bPackageStructuredMetadataEnabled)
+	{
+		return;
+	}
+
+	const entity* Entity = CastChecked<entity>(Context.GetObject());
+
+	// A saved entity is not necessarily initialized (prefab CDOs, archetypes), so its serialized list can still hold what
+	// entity::Initialize removes: invalid entries, reinstanced classes, repeats and several components of one key type, of which
+	// Initialize keeps the last. Filter the same way, so each component the loaded entity keeps contributes once. Transient components
+	// (e.g. an injected replication_component) are not saved, so the loaded entity does not have them either.
+	TArray<const component*, TInlineAllocator<16>> Contributors;
+	TMap<const UClass*, int32, TInlineSetAllocator<16>> ContributorIndexByKeyType;
+	FEntitySerializedDataAccess::ForEachComponent(Entity, [&Contributors, &ContributorIndexByKeyType](component* Component)
+	{
+		if (IsValid(Component) && Component->IsA<component>() && !Component->HasAnyFlags(RF_Transient)
+			&& !Component->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists))
+		{
+			const UClass* KeyType = Component->GetComponentKeyType();
+			if (const int32* Index = ContributorIndexByKeyType.Find(KeyType))
+			{
+				Contributors[*Index] = Component;
+			}
+			else
+			{
+				ContributorIndexByKeyType.Add(KeyType, Contributors.Add(Component));
+			}
+		}
+		return EIteration::Continue;
+	}, /*bSkipValidCheck*/ true);
+
+	// Each component adds what it needs to be represented without loading the package
+	for (const component* Component : Contributors)
+	{
+		Component->GetEntityPackageStructuredMetadata(Context);
+	}
+}
+
 /**
  * Entities store a reflected parent reference ("RestoreParent") that is used for
  * 1. Restoring its parent after the Pre/PostEditChange de-initialization scope.

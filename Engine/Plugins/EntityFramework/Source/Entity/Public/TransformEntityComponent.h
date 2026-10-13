@@ -126,6 +126,15 @@ public:
 	ENTITY_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Adds the entity's LOCAL transform as an FEntityTransformMetadata, with the origin entity it is relative to when it has one. Local, unlike
+	 * the world-space fragment staged on the Mass entity, so the entry stays valid when a parent or origin entity is moved and resaved in another
+	 * package: readers recompose the world transform from the entity it is relative to. Origins that are not entities are baked (see the struct).
+	 */
+	ENTITY_API virtual void GetEntityPackageStructuredMetadata(FPackageStructuredMetadataContext& Context) const override;
+#endif // WITH_EDITORONLY_DATA
+
 	FTransform GetDependentTransform() const;
 
 	/** 

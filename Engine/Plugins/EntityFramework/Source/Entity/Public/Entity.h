@@ -179,6 +179,7 @@ enum class EEntityIterationFlags : uint8
 
 ENUM_CLASS_FLAGS(EEntityIterationFlags);
 
+class FPackageStructuredMetadataContext;
 class UVerseAssetPtr;
 
 namespace verse {
@@ -624,6 +625,15 @@ public:
 
 #endif // WITH_EDITOR
 #if WITH_EDITORONLY_DATA
+public:
+	/**
+	 * Stores what is needed to represent this entity without loading its package: whatever each component contributes through
+	 * component::GetEntityPackageStructuredMetadata, for example the FEntityTransformMetadata of the transform component.
+	 * Writes nothing unless Entity.PackageStructuredMetadataEnabled is set. Static hook dispatched through
+	 * UClass::CallGetPackageStructuredMetadata; the entity is Context.GetObject().
+	 */
+	ENTITY_API static void GetPackageStructuredMetadata(FPackageStructuredMetadataContext& Context);
+
 protected:
 	ENTITY_API entity* GetRestoreParent() const;
 	ENTITY_API void SetRestoreParent(entity* InRestoreParent);

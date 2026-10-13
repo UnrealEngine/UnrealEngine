@@ -1136,6 +1136,12 @@ void component::OnNetDetach()
 	bIsNetRelevant = false;
 }
 
+#if WITH_EDITORONLY_DATA
+void component::GetEntityPackageStructuredMetadata(FPackageStructuredMetadataContext& Context) const
+{
+}
+#endif // WITH_EDITORONLY_DATA
+
 namespace SceneGraph
 {
 	TNonNullPtr<entity> GetSelfEntityForComponentInitialization()

@@ -3,6 +3,7 @@
 #include "TransformEntityComponent.h"
 #include "Entity.h"
 #include "EntityReplicationUtil.h"
+#include "EntityTransformMetadata.h"
 #include "EntityVerseEngineSubsystem.h"
 #include "ExecutionEngine.h"
 #include "ExecutionManager.h"
@@ -14,6 +15,7 @@
 #include "ReplicationEntityComponent.h"
 #include "SceneGraphNetAPI.h"
 #include "SimulationEntity.h"
+#include "UObject/PackageStructuredMetadata.h"
 #include "Utils/ContentScopeRepository.h"
 #include "VerseVM/VVMNames.h"
 
@@ -106,6 +108,68 @@ void transform_component::OnInitializedInternal()
 	UE::SceneGraphAPI::Mass::AddInitializationFragment(GetEntityChecked(), FConstStructView::Make(TransformFragment));
 	UE::SceneGraphAPI::Mass::AddInitializationSignal(GetEntityChecked(), UE::Mass::Signals::TransformChanged);
 }
+
+#if WITH_EDITORONLY_DATA
+/** Whether saving SavedPackage keeps Object, as an export or an import: SavePackage drops an object with a transient outer chain. */
+static bool WillTransformOriginBeSaved(const UObject* Object, const UPackage* SavedPackage)
+{
+	for (const UObject* Outer = Object; Outer; Outer = Outer->GetOuter())
+	{
+		// The package being saved is saved whatever its flags
+		if (Outer != SavedPackage && Outer->HasAnyFlags(RF_Transient))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void transform_component::GetEntityPackageStructuredMetadata(FPackageStructuredMetadataContext& Context) const
+{
+	Super::GetEntityPackageStructuredMetadata(Context);
+
+	// Local space, so a parent or origin entity moved and resaved in another package does not stale this entry: readers recompose
+	// the world transform from the entity it is relative to (see FEntityTransformMetadata). Only the Direct getters: the entry mirrors
+	// the stored values the export saves, and the others would reevaluate the transform, writing it and signaling, in the middle of a save.
+	FEntityTransformMetadata Metadata;
+	Metadata.LocalTransform = GetLocalFTransformDirect();
+
+	// An origin the save drops is not saved: the loaded entity has no origin, and its local transform applies to the parent
+	const TOptional<TInterfaceInstance<origin>>& CurrentOrigin = OriginInternal.Get();
+	if (CurrentOrigin.IsSet() && WillTransformOriginBeSaved(CurrentOrigin.GetValue().GetObject().Get(), Context.GetPackage()))
+	{
+		// entity_origin does not override GetDependentTransform: the local transform is relative to the entity's world transform as is.
+		// Exact class only, as a subclass could override it. An entity the save drops is not saved either: the loaded entity_origin has no
+		// entity, so it is baked like one, and Origin only ever references what the saved entity_origin references.
+		const entity_origin* EntityOrigin = ExactCast<entity_origin>(CurrentOrigin.GetValue().GetObject().Get());
+		entity* OriginEntity = EntityOrigin ? EntityOrigin->GetEntityNative() : nullptr;
+		if (OriginEntity && WillTransformOriginBeSaved(OriginEntity, Context.GetPackage()))
+		{
+			Metadata.Origin = OriginEntity;
+		}
+		else if (IsInitialized())
+		{
+			// Actor, socket and registered origins cannot be resolved from metadata, and an entity_origin without an entity is relative
+			// to the identity: store the world transform as of this save relative to the parent, which readers apply like any other.
+			const entity* Owner = CastChecked<entity>(Context.GetObject());
+			const entity* Parent = Owner->GetParentNative();
+			const transform_component* ParentTransform = Parent ? UE::SceneGraphAPI::GetRelevantTransformComponent(Parent) : nullptr;
+			const FTransform ParentGlobalTransform = ParentTransform ? ParentTransform->GetGlobalFTransformDirect() : FTransform::Identity;
+			// The loaded world transform: an entity_origin without a saved entity resolves to the identity, so it is the local transform
+			const FTransform LoadedGlobalTransform = EntityOrigin ? GetLocalFTransformDirect() : GetGlobalFTransformDirect();
+			Metadata.LocalTransform = LoadedGlobalTransform.GetRelativeTransform(ParentGlobalTransform);
+		}
+		else
+		{
+			// Not initialized (prefab CDOs, archetypes): the global transform was never composed with the origin, so where the entity
+			// sits is unknown without loading it. No entry rather than a wrong one.
+			return;
+		}
+	}
+
+	Context.Add(Metadata);
+}
+#endif // WITH_EDITORONLY_DATA
 
 void transform_component::OnUninitializingInternal()
 {

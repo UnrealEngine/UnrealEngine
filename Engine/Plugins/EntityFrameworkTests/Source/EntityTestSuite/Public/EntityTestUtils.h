@@ -85,6 +85,18 @@ struct FEntityAutomationAccess
 		return Entity->Components.Num();
 	}
 
+	/** Appends to the serialized component list as loading does, without the checks of the component API (null and repeats allowed). */
+	static void AddSerializedComponentUnchecked(TNotNull<verse::entity*> Entity, UObject* Component)
+	{
+		Entity->Components.Add(Component);
+	}
+
+	/** Empties the serialized component list, e.g. to clean up after AddSerializedComponentUnchecked. */
+	static void ResetSerializedComponentsUnchecked(TNotNull<verse::entity*> Entity)
+	{
+		Entity->Components.Reset();
+	}
+
 	static void NotifyInitialize(TNotNull<verse::entity*> Entity, TNotNull<UWorld*> World)
 	{
 		TNotNull<verse::simulation_entity*> SimulationEntity = ASimulationEntity::GetRootSimulationEntity(World);
