@@ -189,10 +189,41 @@ static int32 ApplyAnimationBatchData(
 	return TrackId;
 }
 
+/** Queues the entity's track for deallocation. The resolved anim state is dropped once no mesh holds a track for the entity. */
+static void ReleaseAnimationTrack(
+	FMassInstancedSkinnedMeshComponentSharedData::FEntityToTrackIdMap& TrackMap,
+	const FMassEntityHandle EntityHandle,
+	TArray<int32>& OutTracksToRelease,
+	const FMassInstancedSkinnedMeshComponentSharedDataMap& AllSharedData,
+	Experimental::TRobinHoodHashMap<FMassEntityHandle, FMassSkinnedMeshResolvedAnimState>& ResolvedAnimStates)
+{
+	const Experimental::FHashElementId TrackElementId = TrackMap.FindId(EntityHandle);
+	if (TrackElementId.IsValid())
+	{
+		OutTracksToRelease.Add(TrackMap.GetByElementId(TrackElementId).Value);
+		TrackMap.RemoveByElementId(TrackElementId);
+
+		const Experimental::FHashElementId AnimStateElementId = ResolvedAnimStates.FindId(EntityHandle);
+		if (AnimStateElementId.IsValid() && !AllSharedData.HasAnimationTrackForEntity(EntityHandle))
+		{
+			ResolvedAnimStates.RemoveByElementId(AnimStateElementId);
+		}
+	}
+}
+
 namespace UE::Mass::Representation
 {
 	int32 GCallUpdateInstances = 1;
 	FAutoConsoleVariableRef  CVarCallUpdateInstances(TEXT("Mass.CallUpdateInstances"), GCallUpdateInstances, TEXT("Toggle between UpdateInstances and BatchUpdateTransform."));
+
+	static float GISKMTrackReleaseDelaySeconds = 0.5f;
+	static FAutoConsoleVariableRef CVarISKMTrackReleaseDelaySeconds(
+		TEXT("mass.representation.ISKM.TrackReleaseDelaySeconds"),
+		GISKMTrackReleaseDelaySeconds,
+		TEXT("Seconds an instanced skinned mesh keeps the animation track of an entity that stopped being batched into it. ")
+		TEXT("An entity that returns within this time keeps its animation phase. The time is world time, so it stops while paused and scales with dilation. ")
+		TEXT("A kept track still references its last sequence, so call UMassVisualizationComponent::ReleaseKeptTracksOnSequence before releasing a runtime sequence. ")
+		TEXT("0 releases the track immediately."));
 
 #if !UE_BUILD_SHIPPING
 	static int32 GISKMForceMinimumAllowedLOD = INDEX_NONE;
@@ -956,6 +987,9 @@ void UMassVisualizationComponent::EndVisualChanges()
 
 	// Batch update gathered instance transforms
 	int32 PendingAttachmentCount = 0;
+	const UWorld* World = GetWorld();
+	const double CurrentWorldTime = World ? World->GetTimeSeconds() : 0.0;
+	const double TrackReleaseDelaySeconds = FMath::Max(0.0f, UE::Mass::Representation::GISKMTrackReleaseDelaySeconds);
 	for (FMassInstancedSkinnedMeshComponentSharedDataMap::FDirtyIterator It(InstancedSkinnedMeshComponentSharedData); It; ++It)
 	{
 		FMassInstancedSkinnedMeshComponentSharedData& SharedData = *It;
@@ -996,6 +1030,14 @@ void UMassVisualizationComponent::EndVisualChanges()
 					TConstArrayView<FAnimSequenceTrackAutoPlayData> InstanceAutoplayData = SharedData.GetMeshInstanceAutoPlayData();
 					TConstArrayView<TArray<FMassBlendSpaceLayerData, TInlineAllocator<1>>> InstanceBlendSpaceLayers = SharedData.GetMeshInstanceBlendSpaceLayers();
 					TConstArrayView<TArray<FMassManualLayerData, TInlineAllocator<1>>> InstanceManualLayers = SharedData.GetMeshInstanceManualLayers();
+
+					// Empty animation data is valid for transform-only meshes.
+					const bool bAnimationDataMatchesTransforms = InstanceAutoplayData.IsEmpty()
+						|| InstanceAutoplayData.Num() == EntityHandlesWithPendingUpdates.Num();
+					ensureMsgf(bAnimationDataMatchesTransforms,
+						TEXT("Animation data count (%d) does not match batched transform count (%d). ")
+						TEXT("Call AddBatchedAnimationData for every entity passed to AddBatchedTransform."),
+						InstanceAutoplayData.Num(), EntityHandlesWithPendingUpdates.Num());
 
 					TConstArrayView<float> CustomDataFloats = SharedData.GetMeshInstanceCustomFloats();
 
@@ -1075,12 +1117,23 @@ void UMassVisualizationComponent::EndVisualChanges()
 							Experimental::FHashElementId ElementId(BitIt.GetIndex());
 							if (SharedIdMap.ContainsElementId(ElementId))
 							{
-								FPrimitiveInstanceId InstanceId = SharedIdMap.GetByElementId(ElementId).Value;
+								const TPair<const FMassEntityHandle, FPrimitiveInstanceId>& Entry = SharedIdMap.GetByElementId(ElementId);
+								const FMassEntityHandle EntityHandle = Entry.Key;
+								const FPrimitiveInstanceId InstanceId = Entry.Value;
 								check(InstanceId.IsValid());
+								if (TrackReleaseDelaySeconds > 0.0 && TrackMap.FindId(EntityHandle).IsValid())
+								{
+									SharedData.TrackReleaseTimes.Add(EntityHandle, CurrentWorldTime + TrackReleaseDelaySeconds);
+								}
+								else
+								{
+									ReleaseAnimationTrack(TrackMap, EntityHandle, SharedData.TracksToRelease, InstancedSkinnedMeshComponentSharedData, ResolvedAnimStates);
+								}
 								SharedIdMap.RemoveByElementId(ElementId);
 								RemovedInstancedSkinnedMeshInstanceIds.Add(InstanceId);
 							}
 						}
+						INC_DWORD_STAT_BY(STAT_Mass_VisualizationComponent_InstancesRemovedNum, RemovedInstancedSkinnedMeshInstanceIds.Num());
 						InstancedSkinnedMeshComponent->RemoveInstances(RemovedInstancedSkinnedMeshInstanceIds);
 					}
 					// Process deferred adds.
@@ -1089,6 +1142,12 @@ void UMassVisualizationComponent::EndVisualChanges()
 						FPrimitiveInstanceId Id = InstancedSkinnedMeshComponent->AddInstance(InstanceTransforms[AddItem.IDIndex], 0);
 						check(!SharedIdMap.GetByElementId(AddItem.ElementId).Value.IsValid());
 						SharedIdMap.GetByElementId(AddItem.ElementId).Value = Id;
+
+						// A returning entity reclaims the track it kept through its release delay.
+						if (!SharedData.TrackReleaseTimes.IsEmpty())
+						{
+							SharedData.TrackReleaseTimes.Remove(SharedIdMap.GetByElementId(AddItem.ElementId).Key);
+						}
 
 						if (SharedData.bIsAttachmentChild)
 						{
@@ -1130,8 +1189,26 @@ void UMassVisualizationComponent::EndVisualChanges()
 							}
 						}
 					}
+
+					for (TMap<FMassEntityHandle, double>::TIterator ReleaseIt = SharedData.TrackReleaseTimes.CreateIterator(); ReleaseIt; ++ReleaseIt)
+					{
+						if (CurrentWorldTime >= ReleaseIt.Value())
+						{
+							ReleaseAnimationTrack(TrackMap, ReleaseIt.Key(), SharedData.TracksToRelease, InstancedSkinnedMeshComponentSharedData, ResolvedAnimStates);
+							ReleaseIt.RemoveCurrent();
+						}
+					}
 					// note that we're not clearing the dirty flag on purpose - these components require constant updates
 				}
+
+				if (ASTPDI)
+				{
+					for (const int32 TrackId : SharedData.TracksToRelease)
+					{
+						ASTPDI->DeallocateTrack(TrackId);
+					}
+				}
+				SharedData.TracksToRelease.Reset();
 			}
 
 			// bump the touch counter so that anyone caching data based on contents of this SharedData can detect the change
@@ -1327,6 +1404,64 @@ const FMassInstancedSkinnedMeshComponentSharedData* UMassVisualizationComponent:
 	return InstancedSkinnedMeshComponentSharedData.GetDataForKey(InstancedSkinnedMeshComponent);
 }
 
+void UMassVisualizationComponent::ReleaseKeptTracksOnSequence(const UAnimSequenceTransformProviderDataInstance* TransformProvider, const int32 SequenceIndex)
+{
+	if (TransformProvider == nullptr || SequenceIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	for (int32 DataIndex = 0; DataIndex < InstancedSkinnedMeshComponentSharedData.Num(); ++DataIndex)
+	{
+		FMassInstancedSkinnedMeshComponentSharedData& SharedData = InstancedSkinnedMeshComponentSharedData.GetAtIndex(DataIndex);
+		const UInstancedSkinnedMeshComponent* InstancedSkinnedMeshComponent = SharedData.GetMutableInstancedSkinnedMeshComponent();
+		UAnimSequenceTransformProviderDataInstance* ASTPDI = InstancedSkinnedMeshComponent ? Cast<UAnimSequenceTransformProviderDataInstance>(InstancedSkinnedMeshComponent->GetTransformProvider()) : nullptr;
+		if (ASTPDI != TransformProvider)
+		{
+			continue;
+		}
+
+		if (SharedData.TrackReleaseTimes.IsEmpty())
+		{
+			break;
+		}
+
+		FMassInstancedSkinnedMeshComponentSharedData::FEntityToTrackIdMap& TrackMap = SharedData.GetMutableEntityToTrackMap();
+		const int32 NumLayers = ASTPDI->GetNumLayers();
+		const int32 FirstReleasedTrack = SharedData.TracksToRelease.Num();
+		for (TMap<FMassEntityHandle, double>::TIterator ReleaseIt = SharedData.TrackReleaseTimes.CreateIterator(); ReleaseIt; ++ReleaseIt)
+		{
+			const Experimental::FHashElementId TrackElementId = TrackMap.FindId(ReleaseIt.Key());
+			if (!TrackElementId.IsValid())
+			{
+				continue;
+			}
+
+			const int32 TrackId = TrackMap.GetByElementId(TrackElementId).Value;
+			bool bUsesSequence = false;
+			for (int32 LayerIndex = 0; LayerIndex < NumLayers && !bUsesSequence; ++LayerIndex)
+			{
+				const EAnimSequenceTrackMode TrackMode = ASTPDI->GetTrackMode(TrackId, LayerIndex);
+				bUsesSequence = (TrackMode == EAnimSequenceTrackMode::AutoPlay || TrackMode == EAnimSequenceTrackMode::Manual)
+					&& ASTPDI->GetSequenceIndex(TrackId, LayerIndex) == SequenceIndex;
+			}
+
+			if (bUsesSequence)
+			{
+				ReleaseAnimationTrack(TrackMap, ReleaseIt.Key(), SharedData.TracksToRelease, InstancedSkinnedMeshComponentSharedData, ResolvedAnimStates);
+				ReleaseIt.RemoveCurrent();
+			}
+		}
+
+		for (int32 ReleasedIndex = FirstReleasedTrack; ReleasedIndex < SharedData.TracksToRelease.Num(); ++ReleasedIndex)
+		{
+			ASTPDI->DeallocateTrack(SharedData.TracksToRelease[ReleasedIndex]);
+		}
+		SharedData.TracksToRelease.SetNum(FirstReleasedTrack);
+		break;
+	}
+}
+
 void UMassVisualizationComponent::RemoveSkinnedMeshInstanceVisualDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle)
 {
 	UE_MT_SCOPED_WRITE_ACCESS(InstancedSkinnedMeshInfosDetector);
@@ -1354,6 +1489,29 @@ void UMassVisualizationComponent::RemoveSkinnedMeshInstanceVisualDesc(const FSki
 			{
 				const FSkinnedMeshInstanceVisualizationDescHandle StoredVisualizationDescHandle = InstancedSkinnedMeshComponentMap.FindAndRemoveChecked(InstancedSkinnedMeshComponent.Get());
 				ensure(StoredVisualizationDescHandle == VisualizationHandle);
+			}
+
+			if (FMassInstancedSkinnedMeshComponentSharedData* SharedData = InstancedSkinnedMeshComponentSharedData.Find(InstancedSkinnedMeshComponent.Get()))
+			{
+				FMassInstancedSkinnedMeshComponentSharedData::FEntityToTrackIdMap& TrackMap = SharedData->GetMutableEntityToTrackMap();
+				TArray<FMassEntityHandle> TrackedEntities;
+				TrackedEntities.Reserve(TrackMap.Num());
+				for (const TPair<const FMassEntityHandle, int32>& TrackEntry : TrackMap)
+				{
+					TrackedEntities.Add(TrackEntry.Key);
+				}
+				for (const FMassEntityHandle TrackedEntity : TrackedEntities)
+				{
+					ReleaseAnimationTrack(TrackMap, TrackedEntity, SharedData->TracksToRelease, InstancedSkinnedMeshComponentSharedData, ResolvedAnimStates);
+				}
+
+				if (UAnimSequenceTransformProviderDataInstance* ASTPDI = Cast<UAnimSequenceTransformProviderDataInstance>(InstancedSkinnedMeshComponent->GetTransformProvider()))
+				{
+					for (const int32 TrackId : SharedData->TracksToRelease)
+					{
+						ASTPDI->DeallocateTrack(TrackId);
+					}
+				}
 			}
 
 			InstancedSkinnedMeshComponentSharedData.Remove(InstancedSkinnedMeshComponent.Get());
@@ -1532,8 +1690,6 @@ void UMassVisualizationComponent::ProcessRemovesForComponent(UInstancedSkinnedMe
 		FMassInstancedSkinnedMeshComponentSharedData::FEntityToPrimitiveIdMap& SharedIdMap = SharedData.GetMutableEntityToPrimitiveIdMap();
 		FMassInstancedSkinnedMeshComponentSharedData::FEntityToTrackIdMap& SharedTrackMap = SharedData.GetMutableEntityToTrackMap();
 
-		UAnimSequenceTransformProviderDataInstance* ASTPDI = Cast<UAnimSequenceTransformProviderDataInstance>(InstancedSkinnedMeshComponent.GetTransformProvider());
-
 		INC_DWORD_STAT_BY(STAT_Mass_VisualizationComponent_InstancesRemovedNum, SharedData.GetEntitiesRequiringRemoval().Num());
 
 		TConstArrayView<FMassEntityHandle> EntityHandles = SharedData.GetEntitiesRequiringRemoval();
@@ -1552,22 +1708,8 @@ void UMassVisualizationComponent::ProcessRemovesForComponent(UInstancedSkinnedMe
 				SharedIdMap.RemoveByElementId(ElementId);
 				InstancedSkinnedMeshInstanceIds.Add(InstanceId);
 			}
-			Experimental::FHashElementId TrackElementId = SharedTrackMap.FindId(MassInstanceId);
-			if (TrackElementId.IsValid())
-			{
-				if (ASTPDI)
-				{
-					ASTPDI->DeallocateTrack(SharedTrackMap.GetByElementId(TrackElementId).Value);
-				}
-				SharedTrackMap.RemoveByElementId(TrackElementId);
-
-				// Clean up resolved anim state
-				Experimental::FHashElementId AnimStateId = ResolvedAnimStates.FindId(MassInstanceId);
-				if (AnimStateId.IsValid())
-				{
-					ResolvedAnimStates.RemoveByElementId(AnimStateId);
-				}
-			}
+			ReleaseAnimationTrack(SharedTrackMap, MassInstanceId, SharedData.TracksToRelease, InstancedSkinnedMeshComponentSharedData, ResolvedAnimStates);
+			SharedData.TrackReleaseTimes.Remove(MassInstanceId);
 		}
 
 		InstancedSkinnedMeshComponent.RemoveInstances(InstancedSkinnedMeshInstanceIds);

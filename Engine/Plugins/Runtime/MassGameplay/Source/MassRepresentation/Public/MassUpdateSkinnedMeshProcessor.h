@@ -21,6 +21,9 @@ public:
 
 	static UE_API void UpdateMeshTransform(FMassEntityHandle EntityHandle, FMassInstancedSkinnedMeshInfo& MeshInfo, const FTransform& Transform, const FTransform& PrevTransform, const float LODSignificance, const float PrevLODSignificance = -1.0f);
 
+	/** Adds the requirements that decide which entities the instanced skinned mesh processors visit. */
+	static UE_API void AddEntitySelectionRequirements(FMassEntityQuery& Query, EMassFragmentAccess TransformAccess, EMassFragmentAccess VisualizationChunkAccess);
+
 protected:
 
 	/** Configure the owned FMassEntityQuery instances to express processor's requirements */

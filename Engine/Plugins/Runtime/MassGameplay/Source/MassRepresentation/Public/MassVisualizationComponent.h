@@ -8,6 +8,7 @@
 #include "Misc/MTAccessDetector.h"
 #include "MassVisualizationComponent.generated.h"
 
+class UAnimSequenceTransformProviderDataInstance;
 class UInstancedStaticMeshComponent;
 
 /** 
@@ -156,6 +157,12 @@ public:
 	 * entities relying on this index. No entity data patching will take place.
 	 */
 	MASSREPRESENTATION_API void RemoveSkinnedMeshInstanceVisualDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle);
+
+	/**
+	 * Releases the tracks kept through the release delay that use SequenceIndex on TransformProvider.
+	 * Call before TransformProvider releases that sequence.
+	 */
+	MASSREPRESENTATION_API void ReleaseKeptTracksOnSequence(const UAnimSequenceTransformProviderDataInstance* TransformProvider, int32 SequenceIndex);
 
 	/** Get the array of all visual instance informations */
 	FMassInstancedSkinnedMeshInfoArrayView GetMutableInstanceVisualInfos()

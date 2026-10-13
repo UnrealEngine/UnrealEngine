@@ -9,6 +9,7 @@
 #include "MassLODFragments.h"
 #include "MassRepresentationFragments.h"
 #include "MassRepresentationSubsystem.h"
+#include "MassUpdateSkinnedMeshProcessor.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSequenceTransformProviderData.h"
 
@@ -21,6 +22,8 @@ UMassConsumeInstancedSkinnedMeshAnimationProcessor::UMassConsumeInstancedSkinned
 
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::Representation;
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::VisualizationProcessing);
+	// UMassUpdateInstancedSkinnedMeshProcessor overwrites PrevLODSignificance, which this processor reads.
+	ExecutionOrder.ExecuteBefore.Add(UMassUpdateInstancedSkinnedMeshProcessor::StaticClass()->GetFName());
 	bRequiresGameThreadExecution = true;
 }
 
@@ -31,6 +34,8 @@ void UMassConsumeInstancedSkinnedMeshAnimationProcessor::ConfigureQueries(const 
 	EntityQuery.AddRequirement<FMassRepresentationAnimationBlendSpaceLayersFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FMassRepresentationAnimationManualLayersFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FMassRepresentationLODFragment>(EMassFragmentAccess::ReadOnly);
+
+	UMassUpdateInstancedSkinnedMeshProcessor::AddEntitySelectionRequirements(EntityQuery, EMassFragmentAccess::None, EMassFragmentAccess::ReadOnly);
 
 	EntityQuery.AddSharedRequirement<FMassRepresentationSubsystemSharedFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddSubsystemRequirement<UMassRepresentationSubsystem>(EMassFragmentAccess::ReadWrite);

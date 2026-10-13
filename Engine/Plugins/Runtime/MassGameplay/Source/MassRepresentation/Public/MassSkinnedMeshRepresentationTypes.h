@@ -551,6 +551,12 @@ private:
 protected:
 	FEntityToPrimitiveIdMap EntityHandleToPrimitiveIdMap;
 	FEntityToTrackIdMap EntityHandleToTrackIdMap;
+
+	/** World time at which each entity that stopped being batched gives up its track. Returning before then keeps the track. */
+	TMap<FMassEntityHandle, double> TrackReleaseTimes;
+
+	/** Tracks freed inside EndVisualChanges. They are deallocated after its instance adds, so each freed track stays out of the pool until the next frame. */
+	TArray<int32> TracksToRelease;
 };
 
 
@@ -725,6 +731,19 @@ struct FMassInstancedSkinnedMeshComponentSharedDataMap
 		return (Index && Data.IsValidIndex(*Index))
 			? &Data[*Index]
 			: nullptr;
+	}
+
+	/** @return true if any entry holds an animation track for the given entity. */
+	bool HasAnimationTrackForEntity(const FMassEntityHandle EntityHandle) const
+	{
+		for (const FMassInstancedSkinnedMeshComponentSharedData& SharedData : Data)
+		{
+			if (SharedData.GetEntityToTrackMap().FindId(EntityHandle).IsValid())
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 protected:

@@ -39,18 +39,23 @@ void UMassUpdateInstancedSkinnedMeshProcessor::UpdateMeshTransform(FMassEntityHa
 	}
 }
 
-void UMassUpdateInstancedSkinnedMeshProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+void UMassUpdateInstancedSkinnedMeshProcessor::AddEntitySelectionRequirements(FMassEntityQuery& Query, const EMassFragmentAccess TransformAccess, const EMassFragmentAccess VisualizationChunkAccess)
 {
-	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddRequirement<FMassRepresentationFragment>(EMassFragmentAccess::ReadWrite);
-	EntityQuery.AddRequirement<FMassRepresentationLODFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddChunkRequirement<FMassVisualizationChunkFragment>(EMassFragmentAccess::ReadWrite);
-	EntityQuery.SetChunkFilter(&FMassVisualizationChunkFragment::AreAnyEntitiesVisibleInChunk);
-	EntityQuery.AddSharedRequirement<FMassRepresentationSubsystemSharedFragment>(EMassFragmentAccess::ReadWrite);
-	EntityQuery.AddSubsystemRequirement<UMassRepresentationSubsystem>(EMassFragmentAccess::ReadWrite);
+	Query.AddRequirement<FTransformFragment>(TransformAccess);
+	Query.AddChunkRequirement<FMassVisualizationChunkFragment>(VisualizationChunkAccess);
+	Query.SetChunkFilter(&FMassVisualizationChunkFragment::AreAnyEntitiesVisibleInChunk);
 
 	// ignore entities configured to have their representation static (@todo maybe just check if there's not movement fragment?)
-	EntityQuery.AddTagRequirement<FMassStaticRepresentationTag>(EMassFragmentPresence::None);
+	Query.AddTagRequirement<FMassStaticRepresentationTag>(EMassFragmentPresence::None);
+}
+
+void UMassUpdateInstancedSkinnedMeshProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	AddEntitySelectionRequirements(EntityQuery, EMassFragmentAccess::ReadOnly, EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FMassRepresentationFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FMassRepresentationLODFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddSharedRequirement<FMassRepresentationSubsystemSharedFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddSubsystemRequirement<UMassRepresentationSubsystem>(EMassFragmentAccess::ReadWrite);
 }
 
 void UMassUpdateInstancedSkinnedMeshProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
