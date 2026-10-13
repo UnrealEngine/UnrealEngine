@@ -7,6 +7,7 @@
   </Configurations>
   <Folder Name="/Shared/">
     <File Path="../Shared/.editorconfig" />
+    <File Path="../Shared/Shared.globalconfig" />
     <File Path="../Shared/Directory.Build.props" />
     <File Path="../Shared/UnrealEngine.CSharp.targets" />
     <File Path="../Shared/UnrealEngine.csproj.props" />

@@ -10,6 +10,7 @@
   </Configurations>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />
+    <File Path="Shared.globalconfig" />
     <File Path="Directory.Build.props" />
     <File Path="MetaData.cs" />
     <File Path="UnrealEngine.CSharp.targets" />

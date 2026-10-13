@@ -42,6 +42,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Shared", "Shared", "{02EA681E-C7D8-13C7-8484-4AC65E1B71E8}"
 	ProjectSection(SolutionItems) = preProject
 		..\Shared\.editorconfig = ..\Shared\.editorconfig
+		..\Shared\Shared.globalconfig = ..\Shared\Shared.globalconfig
 		..\Shared\Directory.Build.props = ..\Shared\Directory.Build.props
 		..\Shared\UnrealEngine.CSharp.targets = ..\Shared\UnrealEngine.CSharp.targets
 		..\Shared\UnrealEngine.csproj.props = ..\Shared\UnrealEngine.csproj.props
