@@ -427,7 +427,14 @@ void FBoolProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*
 	uint8* ByteValue = (uint8*)NotNullGet(Value) + ByteOffset;
 	uint8 B = (*ByteValue & FieldMask) ? 1 : 0;
 	Slot << B;
-	*ByteValue = ((*ByteValue) & ~FieldMask) | (B ? ByteMask : 0);
+
+	const uint8 NewByteValue = ((*ByteValue) & ~FieldMask) | (B ? ByteMask : 0);
+	// When saving, skip the store if the value is unchanged: writing to the object would race with other threads reading it
+	// (with multithreaded save, the game thread reads properties of objects that are being saved on worker threads).
+	if (!Slot.GetUnderlyingArchive().IsSaving() || NewByteValue != *ByteValue)
+	{
+		*ByteValue = NewByteValue;
+	}
 }
 
 bool FBoolProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData) const
