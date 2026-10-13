@@ -4,6 +4,9 @@
 
 #include "IO/IoDispatcherDebugInfo.h"
 #include "Modules/ModuleInterface.h"
+
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+
 #include "Templates/UniquePtr.h"
 
 class FMountInspectorModel;
@@ -18,7 +21,6 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
-#if UE_WITH_IODISPATCHER_DEBUG_INFO
 	FMountInspectorModel& GetModel() const
 	{
 		return *Model;
@@ -26,5 +28,13 @@ public:
 
 private:
 	TUniquePtr<FMountInspectorModel> Model;
-#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
 };
+
+#else
+
+/** The debug info is compiled out, so there is nothing to inspect. */
+class FMountInspectorModule final : public IModuleInterface
+{
+};
+
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO

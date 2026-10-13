@@ -12,13 +12,15 @@
 #include "Templates/Tuple.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API MOUNTINSPECTOR_API
+
 enum class EMountInspectorEntryState : uint8
 {
 	/** Reported by a provider but not found on disk. */
 	Missing = 0,
 	/** Exists on disk and is not mounted. */
-	OnDisk,
-	/** Exists on disk and is  mounted. */
+	Unmounted,
+	/** Mounted, according to a provider. This does not imply bOnDisk, because the disk scan skips some files such as .uondemandtoc. */
 	Mounted,
 	/** Mount is requested but is waiting for a valid encryption key to mount. */
 	PendingEncryptionKey,
@@ -27,7 +29,7 @@ enum class EMountInspectorEntryState : uint8
 	MountFailed,
 };
 
-const TCHAR* LexToString(EMountInspectorEntryState State);
+UE_API const TCHAR* LexToString(EMountInspectorEntryState State);
 
 enum class EMountInspectorFileType : uint8
 {
@@ -39,7 +41,7 @@ enum class EMountInspectorFileType : uint8
 	Num,
 };
 
-const TCHAR* LexToString(EMountInspectorFileType FileType);
+UE_API const TCHAR* LexToString(EMountInspectorFileType FileType);
 
 struct FMountInspectorFileEntry
 {
@@ -70,9 +72,9 @@ struct FMountInspectorContainer
 	}
 
 	/** The pak order if there is a pak, otherwise the order of the first file that has one. INDEX_NONE if none do. */
-	int32 GetOrder() const;
+	UE_API int32 GetOrder() const;
 
-	bool IsAnyFileMounted() const;
+	UE_API bool IsAnyFileMounted() const;
 };
 
 /** Provider-level information kept for display and for MountInspector.Dump. */
@@ -93,5 +95,7 @@ struct FMountInspectorSnapshot
 	/** FPlatformTime::Seconds() when the snapshot was built. */
 	double TimeStamp = 0.0;
 };
+
+#undef UE_API
 
 #endif // UE_WITH_IODISPATCHER_DEBUG_INFO

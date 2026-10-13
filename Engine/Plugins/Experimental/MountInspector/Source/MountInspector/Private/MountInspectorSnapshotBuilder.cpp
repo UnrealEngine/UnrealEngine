@@ -58,7 +58,7 @@ EMountInspectorEntryState GetEntryState(const UE::IoDispatcherDebug::FMountFileR
 	case EMountState::Unmounted:
 	case EMountState::Excluded:
 	default:
-		return bOnDisk ? EMountInspectorEntryState::OnDisk : EMountInspectorEntryState::Missing;
+		return bOnDisk ? EMountInspectorEntryState::Unmounted : EMountInspectorEntryState::Missing;
 	}
 }
 
@@ -77,7 +77,7 @@ int32 GetStatePrecedence(EMountInspectorEntryState State)
 	case EMountInspectorEntryState::PendingHostGroup:
 		return 1;
 
-	case EMountInspectorEntryState::OnDisk:
+	case EMountInspectorEntryState::Unmounted:
 	case EMountInspectorEntryState::Missing:
 	default:
 		return 0;
@@ -145,7 +145,7 @@ void FMountInspectorSnapshotBuilder::Build(
 		{
 			FMountInspectorFileEntry& File = ContainerMap.FindOrAddFile(DiskFile, *FileType);
 			File.bOnDisk = true;
-			File.State = EMountInspectorEntryState::OnDisk;
+			File.State = EMountInspectorEntryState::Unmounted;
 		}
 	}
 

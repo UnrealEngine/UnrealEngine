@@ -10,8 +10,8 @@ const TCHAR* LexToString(EMountInspectorEntryState State)
 	{
 	case EMountInspectorEntryState::Missing:
 		return TEXT("Missing");
-	case EMountInspectorEntryState::OnDisk:
-		return TEXT("OnDisk");
+	case EMountInspectorEntryState::Unmounted:
+		return TEXT("Unmounted");
 	case EMountInspectorEntryState::Mounted:
 		return TEXT("Mounted");
 	case EMountInspectorEntryState::PendingEncryptionKey:

@@ -21,6 +21,19 @@
 			"Type": "Runtime",
 			"LoadingPhase": "PostConfigInit",
 			"TargetConfigurationDenyList": [ "Shipping" ]
+		},
+		{
+			"Name": "MountInspectorUI",
+			"Type": "ClientOnly",
+			"LoadingPhase": "Default",
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "SlateIM",
+			"Enabled": true,
+			"TargetConfigurationDenyList": [ "Shipping" ]
 		}
 	]
 }

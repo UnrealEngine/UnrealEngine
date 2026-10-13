@@ -31,7 +31,7 @@ void FMountInspectorDiskScan::Scan(TConstArrayView<FString> Folders, TArray<FStr
 
 				/**
 				 * .uondemandtoc files are deliberately not listed. Nothing reports their mount state until IoStoreOnDemand
-				 * implements IIoDispatcherDebugInfoProvider, so every TOC on disk would show as OnDisk, mounted or not.
+				 * implements IIoDispatcherDebugInfoProvider, so every TOC on disk would show as Unmounted, mounted or not.
 				 * Add the extension here when that provider exists.
 				 */
 				const FStringView Extension = FPathViews::GetExtension(FilenameOrDirectory);
