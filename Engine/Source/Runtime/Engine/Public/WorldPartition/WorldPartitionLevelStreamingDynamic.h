@@ -68,10 +68,35 @@ class UWorldPartitionLevelStreamingDynamic : public ULevelStreamingDynamic
 
 	const TArray<FWorldPartitionRuntimeCellObjectMapping>& GetChildPackages() const { return ChildPackages; };
 
+	/**
+	 * Broadcast once the actors of a cell's runtime level have been loaded, before the runtime level is finalized (PIE fixup, cell
+	 * transformers, SetLoadedLevel). Listeners can inspect the runtime level's actors and call AddFinalizeBlocker() to hold the finalization.
+	 * Only broadcast for levels loaded through this class' runtime level emulation (editor builds: PIE, or -game on uncooked data).
+	 */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPreFinalizeRuntimeLevel, UWorldPartitionLevelStreamingDynamic& /*LevelStreaming*/, ULevel& /*RuntimeLevel*/);
+	static ENGINE_API FOnPreFinalizeRuntimeLevel OnPreFinalizeRuntimeLevel;
+
+	/**
+	 * Holds the runtime level back from being finalized until the matching RemoveFinalizeBlocker(), so systems can finish work on its
+	 * content first. While held, the level streaming stays in the Loading state.
+	 * Blocking flushes (e.g. FlushLevelStreaming) don't (yet) wait for blockers.
+	 * @return true if the blocker was added, false if the blocker failed to be added (e.g. it is already finalized).
+	 */
+	ENGINE_API bool AddFinalizeBlocker();
+
+	/** Releases a blocker added by AddFinalizeBlocker(). Finalizes the runtime level right away once the last blocker is released. */
+	ENGINE_API void RemoveFinalizeBlocker();
+
+	/** @return true while the loaded runtime level is waiting on finalize blockers. */
+	bool IsFinalizeBlocked() const { return bFinalizeRuntimeLevelPending; }
+
 private:
 	ENGINE_API void CreateRuntimeLevel();
 	ENGINE_API bool IssueLoadRequests();
 	ENGINE_API void FinalizeRuntimeLevel();
+	/** Finalizes the runtime level if its actors are loaded and no finalize blocker is outstanding. */
+	void TryFinalizeRuntimeLevel();
+	void OnWorldCleanup(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources);
 	ENGINE_API void OnCleanupLevel();
 	virtual void OnCurrentStateChanged(ELevelStreamingState InPrevState, ELevelStreamingState InNewState) override;
 
@@ -89,6 +114,12 @@ private:
 	FDelegateHandle OnCleanupLevelDelegateHandle;
 	bool bLoadRequestInProgress;
 	bool bLoadSucceeded;
+	/** Actors of the runtime level are loaded but FinalizeRuntimeLevel() is held by finalize blockers. */
+	bool bFinalizeRuntimeLevelPending = false;
+	/** Finalize blockers were dropped at world cleanup: ignore their owners' RemoveFinalizeBlocker() calls, and refuse new blockers. */
+	bool bFinalizeBlockersDropped = false;
+	int32 FinalizeBlockerCount = 0;
+	FDelegateHandle OnWorldCleanupDelegateHandle;
 	FWorldPartitionLevelHelper::FPackageReferencer PackageReferencer;
 #endif
 

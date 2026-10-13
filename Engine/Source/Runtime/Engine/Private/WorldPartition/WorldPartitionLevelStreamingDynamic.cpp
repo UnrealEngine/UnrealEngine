@@ -4,6 +4,7 @@
 #include "WorldPartition/WorldPartitionRuntimeLevelStreamingCell.h"
 
 #include "Engine/LevelStreaming.h"
+#include "Engine/World.h"
 #include "WorldPartition/WorldPartition.h"
 #include "UObject/PropertyPortFlags.h"
 #include "WorldPartition/HLOD/HLODRuntimeSubsystem.h"
@@ -86,6 +87,8 @@ void UWorldPartitionLevelStreamingDynamic::SetLevelTransform(const FTransform& I
 
 #if WITH_EDITOR
 
+UWorldPartitionLevelStreamingDynamic::FOnPreFinalizeRuntimeLevel UWorldPartitionLevelStreamingDynamic::OnPreFinalizeRuntimeLevel;
+
 UWorldPartitionLevelStreamingDynamic* UWorldPartitionLevelStreamingDynamic::LoadInEditor(UWorld* World, FName LevelStreamingName, const TArray<FWorldPartitionRuntimeCellObjectMapping>& InPackages)
 {
 	check(World->WorldType == EWorldType::Editor);
@@ -158,6 +161,12 @@ void UWorldPartitionLevelStreamingDynamic::BeginDestroy()
 		RuntimeLevel->OnCleanupLevel.Remove(OnCleanupLevelDelegateHandle);
 		OnCleanupLevelDelegateHandle.Reset();
 	}
+	if (OnWorldCleanupDelegateHandle.IsValid())
+	{
+		FWorldDelegates::OnWorldCleanup.Remove(OnWorldCleanupDelegateHandle);
+		OnWorldCleanupDelegateHandle.Reset();
+	}
+	ensureMsgf(FinalizeBlockerCount == 0, TEXT("%s destroyed with %d outstanding finalize blockers: its runtime level was neither finalized nor cleaned up"), *GetWorldAssetPackageName(), FinalizeBlockerCount);
 	PackageReferencer.RemoveReferences();
 	Super::BeginDestroy();
 }
@@ -349,6 +358,13 @@ bool UWorldPartitionLevelStreamingDynamic::RequestLevel(UWorld* InPersistentWorl
 							PrevRequestIDs = MoveTemp(CurrRequestIDs);
 						}
 					} while (DiffRequestIDs.Num() > 0);
+
+					// Finalization held by blockers: wait for them in the Loading state
+					// #todo: blocking loads don't yet wait for blockers.
+					if (bFinalizeRuntimeLevelPending)
+					{
+						SetCurrentState(ELevelStreamingState::Loading);
+					}
 				}
 				else
 				{
@@ -370,6 +386,8 @@ bool UWorldPartitionLevelStreamingDynamic::IssueLoadRequests()
 	check(!HasLoadedLevel());
 	check(RuntimeLevel);
 	check(!bLoadRequestInProgress);
+	check(!bFinalizeRuntimeLevelPending);
+	check(FinalizeBlockerCount == 0);
 	bLoadSucceeded = false;
 	bLoadRequestInProgress = true;
 
@@ -476,7 +494,12 @@ bool UWorldPartitionLevelStreamingDynamic::IssueLoadRequests()
 			UE_LOGF(LogLevelStreaming, Warning, "UWorldPartitionLevelStreamingDynamic::IssueLoadRequests failed %ls", *GetWorldAssetPackageName());
 		}
 
-		FinalizeRuntimeLevel();
+		bFinalizeRuntimeLevelPending = true;
+
+		// Notify other systems that the actors are now loaded, and allowing them to register blockers before we attempt to finalize the level
+		OnPreFinalizeRuntimeLevel.Broadcast(*this, *RuntimeLevel);
+
+		TryFinalizeRuntimeLevel();
 	};
 
 	// Load saved actors
@@ -498,7 +521,87 @@ bool UWorldPartitionLevelStreamingDynamic::IssueLoadRequests()
 		FinalizeLoading(true);
 	}
 
-	return bLoadRequestInProgress;
+	// Still loading, or loaded, but still waiting on finalize blockers
+	return bLoadRequestInProgress || bFinalizeRuntimeLevelPending;
+}
+
+bool UWorldPartitionLevelStreamingDynamic::AddFinalizeBlocker()
+{
+	check(IsInGameThread());
+
+	// if we neither of these are set, the load request is not in progress and adding a blocker would do nothing.
+	if (!(bLoadRequestInProgress || bFinalizeRuntimeLevelPending))
+	{
+		return false;
+	}
+
+	// Once the world's cleanup has started, OnWorldCleanup won't be called again to drop a new blocker, so just avoid adding it completely in these cases.
+	const UWorld* World = GetWorld();
+	if (!World->IsInitialized() || World->IsBeingCleanedUp())
+	{
+		return false;
+	}
+
+	// Make sure outstanding blockers can't keep the runtime level from being finalized, and thus cleaned up, past the world's lifetime.
+	if (!OnWorldCleanupDelegateHandle.IsValid())
+	{
+		OnWorldCleanupDelegateHandle = FWorldDelegates::OnWorldCleanup.AddUObject(this, &UWorldPartitionLevelStreamingDynamic::OnWorldCleanup);
+	}
+
+	++FinalizeBlockerCount;
+	return true;
+}
+
+void UWorldPartitionLevelStreamingDynamic::RemoveFinalizeBlocker()
+{
+	check(IsInGameThread());
+
+	// OnWorldCleanup dropped the outstanding blockers without their owners knowing: their later releases are expected
+	if (bFinalizeBlockersDropped)
+	{
+		return;
+	}
+
+	if (ensureMsgf(FinalizeBlockerCount > 0, TEXT("Unbalanced RemoveFinalizeBlocker on %s"), *GetWorldAssetPackageName()))
+	{
+		--FinalizeBlockerCount;
+		TryFinalizeRuntimeLevel();
+	}
+}
+
+void UWorldPartitionLevelStreamingDynamic::TryFinalizeRuntimeLevel()
+{
+	if (!bFinalizeRuntimeLevelPending)
+	{
+		return;
+	}
+
+	if (FinalizeBlockerCount > 0)
+	{
+		return;
+	}
+
+	if (OnWorldCleanupDelegateHandle.IsValid())
+	{
+		FWorldDelegates::OnWorldCleanup.Remove(OnWorldCleanupDelegateHandle);
+		OnWorldCleanupDelegateHandle.Reset();
+	}
+
+	bFinalizeRuntimeLevelPending = false;
+	FinalizeRuntimeLevel();
+}
+
+void UWorldPartitionLevelStreamingDynamic::OnWorldCleanup(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources)
+{
+	// Broadcast before UWorld::CleanupWorldInternal cleans up the streaming levels' loaded levels: finalizing here makes the runtime
+	// level the loaded level in time to be cleaned up with the world. If the actors are still loading, the load completion finalizes it.
+	if ((InWorld == GetWorld()) && (FinalizeBlockerCount > 0))
+	{
+		UE_LOGF(LogLevelStreaming, Warning, "UWorldPartitionLevelStreamingDynamic: dropping %d outstanding finalize blockers of %ls at world cleanup", FinalizeBlockerCount, *GetWorldAssetPackageName());
+		FinalizeBlockerCount = 0;
+		bFinalizeBlockersDropped = true;
+		TryFinalizeRuntimeLevel();
+	}
 }
 
 void UWorldPartitionLevelStreamingDynamic::OnCurrentStateChanged(ELevelStreamingState InPrevState, ELevelStreamingState InNewState)
