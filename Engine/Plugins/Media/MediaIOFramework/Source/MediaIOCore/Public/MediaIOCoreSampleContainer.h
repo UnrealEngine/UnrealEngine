@@ -153,6 +153,11 @@ public:
 		}
 	}
 
+	bool IsChannelEnabled() const
+	{
+		return bIsChannelEnabled;
+	}
+
 public:
 
 	/**

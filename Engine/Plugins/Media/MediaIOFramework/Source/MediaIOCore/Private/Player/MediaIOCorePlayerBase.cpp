@@ -52,6 +52,25 @@ namespace MediaIOCorePlayerDetail
 	}
 
 	static const double HighPerformanceClockDelta = ComputeTimeCodeOffset();
+
+	/** The sample type of a track that can be turned off, or None for audio and video, which are always on. */
+	static EMediaIOSampleType GetOptionalTrackSampleType(EMediaTrackType TrackType)
+	{
+		switch (TrackType)
+		{
+		case EMediaTrackType::Caption:
+			return EMediaIOSampleType::Caption;
+
+		case EMediaTrackType::Metadata:
+			return EMediaIOSampleType::Metadata;
+
+		case EMediaTrackType::Subtitle:
+			return EMediaIOSampleType::Subtitles;
+
+		default:
+			return EMediaIOSampleType::None;
+		}
+	}
 	static bool bLogTimecode = false;
 
 	TAutoConsoleVariable<int32> CVarMediaIOMaxBufferSize(
@@ -117,6 +136,15 @@ FMediaIOCorePlayerBase::~FMediaIOCorePlayerBase()
 
 void FMediaIOCorePlayerBase::Close()
 {
+	// Before TracksChanged below, which lets the facade select tracks again. The just-in-time rendering samples'
+	// FlushSamples keeps caption, metadata and subtitle samples, so those are dropped here.
+	{
+		FScopeLock Lock(&SelectedSampleTypesCriticalSection);
+		SelectedSampleTypes = EMediaIOSampleType::None;
+		Samples->FlushSampleTypes(EMediaIOSampleType::Caption | EMediaIOSampleType::Metadata | EMediaIOSampleType::Subtitles);
+		JITRSamples->FlushSampleTypes(EMediaIOSampleType::Caption | EMediaIOSampleType::Metadata | EMediaIOSampleType::Subtitles);
+	}
+
 	if (CurrentState != EMediaState::Closed)
 	{
 		Deinterlacer.Reset();
@@ -198,6 +226,17 @@ const FMediaIOCoreSamples& FMediaIOCorePlayerBase::GetSamples() const
 FString FMediaIOCorePlayerBase::GetStats() const
 {
 	return FString();
+}
+
+bool FMediaIOCorePlayerBase::GetPlayerFeatureFlag(EFeatureFlag Flag) const
+{
+	// PlayerSelectsDefaultTracks lets the facade start from GetSelectedTrack, which selects every track the player
+	// captures. Track switches are seamless because they do not change the live timeline: audio and video are always
+	// captured, and SelectTrack drops the samples of an optional track it turns off. So the facade does not flush every
+	// sample when it selects a track, including audio or video once their sinks are attached.
+	return (Flag == EFeatureFlag::PlayerSelectsDefaultTracks)
+		|| (Flag == EFeatureFlag::IsTrackSwitchSeamless)
+		|| IMediaPlayer::GetPlayerFeatureFlag(Flag);
 }
 
 IMediaTracks& FMediaIOCorePlayerBase::GetTracks()
@@ -450,32 +489,34 @@ bool FMediaIOCorePlayerBase::GetAudioTrackFormat(int32 TrackIndex, int32 FormatI
 
 int32 FMediaIOCorePlayerBase::GetNumTracks(EMediaTrackType TrackType) const
 {
-	return 1;
+	if (TrackType == EMediaTrackType::Audio || TrackType == EMediaTrackType::Video)
+	{
+		return 1;
+	}
+
+	// Players enable these channels only for the sample types they are set up to capture.
+	const EMediaIOSampleType SampleType = MediaIOCorePlayerDetail::GetOptionalTrackSampleType(TrackType);
+	return (SampleType != EMediaIOSampleType::None && Samples->IsTimedDataChannelEnabled(SampleType)) ? 1 : 0;
 }
 
 int32 FMediaIOCorePlayerBase::GetNumTrackFormats(EMediaTrackType TrackType, int32 TrackIndex) const
 {
-	return 1;
+	return (GetNumTracks(TrackType) > 0) ? 1 : 0;
 }
 
 
 int32 FMediaIOCorePlayerBase::GetSelectedTrack(EMediaTrackType TrackType) const
 {
-	switch (TrackType)
-	{
-	case EMediaTrackType::Audio:
-	case EMediaTrackType::Video:
-		return 0;
-
-	default:
-		return INDEX_NONE;
-	}
+	// The default track, also after SelectTrack(..., INDEX_NONE): the facade adopts it as its selection on every
+	// TracksChanged, so a track turned off is selected again then. Reporting no track instead could keep a track off
+	// after it was turned back on while no sink was attached.
+	return (GetNumTracks(TrackType) > 0) ? 0 : INDEX_NONE;
 }
 
 
 FText FMediaIOCorePlayerBase::GetTrackDisplayName(EMediaTrackType TrackType, int32 TrackIndex) const
 {
-	if (!IsHardwareReady() || TrackIndex != 0)
+	if (!IsHardwareReady() || TrackIndex != 0 || GetNumTracks(TrackType) == 0)
 	{
 		return FText::GetEmpty();
 	}
@@ -487,6 +528,15 @@ FText FMediaIOCorePlayerBase::GetTrackDisplayName(EMediaTrackType TrackType, int
 
 	case EMediaTrackType::Video:
 		return LOCTEXT("DefaultVideoTrackName", "Video Track");
+
+	case EMediaTrackType::Caption:
+		return LOCTEXT("DefaultCaptionTrackName", "Caption Track");
+
+	case EMediaTrackType::Metadata:
+		return LOCTEXT("DefaultMetadataTrackName", "Metadata Track");
+
+	case EMediaTrackType::Subtitle:
+		return LOCTEXT("DefaultSubtitleTrackName", "Subtitle Track");
 
 	default:
 		break;
@@ -531,13 +581,36 @@ bool FMediaIOCorePlayerBase::GetVideoTrackFormat(int32 TrackIndex, int32 FormatI
 
 bool FMediaIOCorePlayerBase::SelectTrack(EMediaTrackType TrackType, int32 TrackIndex)
 {
-	if (!IsHardwareReady() || TrackIndex < INDEX_NONE || TrackIndex != 0)
+	// One track of each type. INDEX_NONE turns a caption, metadata or subtitle track off.
+	if (GetNumTracks(TrackType) == 0 || (TrackIndex != 0 && TrackIndex != INDEX_NONE))
 	{
 		return false;
 	}
 
-	// Only 1 track supported
-	return (TrackType == EMediaTrackType::Audio || TrackType == EMediaTrackType::Video);
+	const EMediaIOSampleType SampleType = MediaIOCorePlayerDetail::GetOptionalTrackSampleType(TrackType);
+	if (SampleType == EMediaIOSampleType::None)
+	{
+		return IsHardwareReady() && TrackIndex == 0;
+	}
+
+	// Selecting a caption, metadata or subtitle track only changes which samples this player keeps, so it does not
+	// wait for the hardware. The facade does not retry a selection that fails.
+
+	FScopeLock Lock(&SelectedSampleTypesCriticalSection);
+	if (TrackIndex == INDEX_NONE)
+	{
+		EnumRemoveFlags(SelectedSampleTypes, SampleType);
+
+		// Samples already queued for the track would still be fetched.
+		Samples->FlushSampleTypes(SampleType);
+		JITRSamples->FlushSampleTypes(SampleType);
+	}
+	else
+	{
+		EnumAddFlags(SelectedSampleTypes, SampleType);
+	}
+
+	return true;
 }
 
 bool FMediaIOCorePlayerBase::SetTrackFormat(EMediaTrackType TrackType, int32 TrackIndex, int32 FormatIndex)
@@ -1154,17 +1227,29 @@ void FMediaIOCorePlayerBase::AddAudioSample(const TSharedRef<FMediaIOCoreAudioSa
 
 void FMediaIOCorePlayerBase::AddCaptionSample(const TSharedRef<FMediaIOCoreCaptionSampleBase>& Sample)
 {
-	GetSamples_Internal().AddCaption(Sample);
+	FScopeLock Lock(&SelectedSampleTypesCriticalSection);
+	if (EnumHasAnyFlags(SelectedSampleTypes, EMediaIOSampleType::Caption))
+	{
+		GetSamples_Internal().AddCaption(Sample);
+	}
 }
 
 void FMediaIOCorePlayerBase::AddMetadataSample(const TSharedRef<FMediaIOCoreBinarySampleBase>& Sample)
 {
-	GetSamples_Internal().AddMetadata(Sample);
+	FScopeLock Lock(&SelectedSampleTypesCriticalSection);
+	if (EnumHasAnyFlags(SelectedSampleTypes, EMediaIOSampleType::Metadata))
+	{
+		GetSamples_Internal().AddMetadata(Sample);
+	}
 }
 
 void FMediaIOCorePlayerBase::AddSubtitleSample(const TSharedRef<FMediaIOCoreSubtitleSampleBase>& Sample)
 {
-	GetSamples_Internal().AddSubtitle(Sample);
+	FScopeLock Lock(&SelectedSampleTypesCriticalSection);
+	if (EnumHasAnyFlags(SelectedSampleTypes, EMediaIOSampleType::Subtitles))
+	{
+		GetSamples_Internal().AddSubtitle(Sample);
+	}
 }
 
 void FMediaIOCorePlayerBase::AddVideoSample(const TSharedRef<FMediaIOCoreTextureSampleBase>& Sample)
