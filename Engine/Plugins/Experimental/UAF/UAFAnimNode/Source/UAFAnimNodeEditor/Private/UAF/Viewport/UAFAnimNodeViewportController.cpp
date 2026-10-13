@@ -24,7 +24,11 @@ bool FUAFAnimNodeViewportController::ApplyAsset(UUAFComponent* InComponent, UObj
 		return Editor::FUAFViewportControllerBase::ApplyAsset(InComponent, InAsset);
 	}
 
-	const FUAFAnimNodeDescEx AnimNode = FUAFAnimNodeDescEx::Make(FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObject(InAsset), {});
+	// The asset becomes the base of the preview node, which gives it no input pose, so a modifier cannot run there
+	FUAFAnimNodeDataFactory::FAssetFilterContext BaseSlot;
+	BaseSlot.bAllowModifiers = false;
+
+	const FUAFAnimNodeDescEx AnimNode = FUAFAnimNodeDescEx::Make(FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObjectForSlot(InAsset, BaseSlot), {});
 	if (!AnimNode.IsValid())
 	{
 		UE_LOGF(LogAnimation, Warning, "Workspace Preview: Failed to build an anim node to run %ls", *GetNameSafe(InAsset));
