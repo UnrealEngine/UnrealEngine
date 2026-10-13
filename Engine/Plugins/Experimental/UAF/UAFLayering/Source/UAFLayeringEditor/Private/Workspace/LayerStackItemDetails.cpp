@@ -67,6 +67,17 @@ namespace UE::UAF::LayeringEditor
 	{
 		return FUAFLayeringStyle::Get().GetBrush(TEXT("ClassIcon.UAFLayer"));
 	}
+
+	int32 ULayerStackLayerItemDetails::GetSortPriority(const FWorkspaceOutlinerItemExport& Export) const
+	{
+		const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = Export.GetData();
+		if (Data.IsValid() && Data.GetScriptStruct() == FUAFLayerStackLayerOutlinerData::StaticStruct())
+		{
+			return Data.Get<FUAFLayerStackLayerOutlinerData>().LayerIndex;
+		}
+
+		return IWorkspaceOutlinerItemDetails::GetSortPriority(Export);
+	}
 	
 	bool ULayerStackLayerItemDetails::HandleSelected(const FToolMenuContext& ToolMenuContext) const
 	{

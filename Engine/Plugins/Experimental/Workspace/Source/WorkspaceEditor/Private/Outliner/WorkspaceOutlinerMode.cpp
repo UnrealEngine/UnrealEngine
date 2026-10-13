@@ -367,6 +367,18 @@ bool FWorkspaceOutlinerMode::CanRenameItem(const ISceneOutlinerTreeItem& Item) c
 	return false;
 }
 
+int32 FWorkspaceOutlinerMode::GetTypeSortPriority(const ISceneOutlinerTreeItem& Item) const
+{
+	if (const FWorkspaceOutlinerTreeItem* TreeItem = Item.CastTo<FWorkspaceOutlinerTreeItem>())
+	{
+		if (TreeItem->ItemDetails.IsValid())
+		{
+			return TreeItem->ItemDetails->GetSortPriority(TreeItem->Export);
+		}
+	}
+	return ISceneOutlinerMode::GetTypeSortPriority(Item);
+}
+
 void FWorkspaceOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutCommandList)
 {
 	CommandList->MapAction( 

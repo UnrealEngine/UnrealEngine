@@ -23,4 +23,8 @@ struct FUAFLayerStackLayerOutlinerData : public FWorkspaceOutlinerItemData
 
 	UPROPERTY()
 	FName LayerName = NAME_None;
+
+	// Position of the layer in the layer stack, so the outliner can list layers in stack order instead of alphabetically
+	UPROPERTY()
+	int32 LayerIndex = 0;
 };
