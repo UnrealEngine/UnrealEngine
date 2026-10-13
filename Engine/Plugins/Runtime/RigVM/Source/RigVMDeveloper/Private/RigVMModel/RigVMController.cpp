@@ -7079,6 +7079,34 @@ URigVMCollapseNode* URigVMController::PromoteFunctionReferenceNodeToCollapseNode
 				}
 			}
 
+			const auto IsLinkedOnlyTo = [](const URigVMPin* InPin, const URigVMPin* InOtherPin)
+			{
+				for (const URigVMLink* Link : InPin->GetLinks())
+				{
+					if (Link->GetOppositePin(InPin) != InOtherPin)
+					{
+						return false;
+					}
+				}
+				return true;
+			};
+
+			URigVMFunctionEntryNode* const EntryNode = CollapseNode->GetContainedGraph()->GetEntryNode();
+			URigVMFunctionReturnNode* const ReturnNode = CollapseNode->GetContainedGraph()->GetReturnNode();
+			URigVMPin* const EntryExecutePin = EntryNode ? EntryNode->FindExecutePin() : nullptr;
+			URigVMPin* const ReturnExecutePin = ReturnNode ? ReturnNode->FindExecutePin() : nullptr;
+			const bool bHasUnusedSequencingPins = !CollapseNode->IsMutable() && EntryExecutePin && ReturnExecutePin &&
+				IsLinkedOnlyTo(EntryExecutePin, ReturnExecutePin) && IsLinkedOnlyTo(ReturnExecutePin, EntryExecutePin);
+
+			// When the interface has no execute pin, the execute pins on Entry and Return only sequence the function's
+			// own nodes. When they link only to each other, remove them, so the collapse node matches one made by CollapseNodes.
+			if (bHasUnusedSequencingPins)
+			{
+				CollapseController->BreakLink(EntryExecutePin, ReturnExecutePin, false);
+				CollapseController->RefreshFunctionPins(EntryNode);
+				CollapseController->RefreshFunctionPins(ReturnNode);
+			}
+
 			CollapseNode->GetContainedGraph()->LocalVariables.Empty();
 		}		
 				
