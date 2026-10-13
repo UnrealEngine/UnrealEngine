@@ -76,7 +76,7 @@ static void ReportMetalCommandBufferFailure(NS::Error* Error, TCHAR const* Error
 		{
 			UE_LOGF(LogMetal, Error, "");
 			UE_LOGF(LogMetal, Error, "=== Metal Command Trace for Failed Command Buffer ===");
-			UE_LOGF(LogMetal, Error, "Command Trace (%d entries):", Trace.Num());
+			UE_LOGF(LogMetal, Error, "%ls (%d entries):", *CommandBuffer->GetTraceIdentity(), Trace.Num());
 			UE_LOGF(LogMetal, Error, "--------------------------------------------------------------------------------");
 
 			// Batch entries together based on character limit to avoid UE_LOGF truncation while maintaining readability

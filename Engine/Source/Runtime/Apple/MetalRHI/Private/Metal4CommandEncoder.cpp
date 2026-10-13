@@ -181,6 +181,9 @@ void FMetal4CommandEncoder::EndCommandBuffer(IRHICommandContext* Context)
 
 	RingBuffer.Commit(CommandBuffer);
 
+	// Ends and parks the allocator for this thread's next command buffer.
+	CommandBuffer->EndMetal4CommandBuffer();
+
 	CommandBuffer = nullptr;
 	Metal4CommandBuffer = nullptr;
 }

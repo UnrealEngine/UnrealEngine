@@ -600,7 +600,9 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	bool bSupportsParallel = CVarMetalParallel.GetValueOnAnyThread() || FParse::Param(FCommandLine::Get(),TEXT("rhiparallel"));
 
 	GRHISupportsParallelRHIExecute = bSupportsParallel;
-	GRHIGlobals.ParallelRenderPasses.Supported = bSupportsParallel;
+
+	// Metal 4 devices have parallel render passes disabled due to command allocator issues
+	GRHIGlobals.ParallelRenderPasses.Supported = bSupportsParallel && !Device->IsMetal4Device();
 	GRHIGlobals.ParallelRenderPasses.ParentWaitForChildTranslate = true;
 	GRHIGlobals.ParallelRenderPasses.ChildWaitForParentBegin = true;
 	GRHIGlobals.ParallelRenderPasses.UsesCustomContexts = true;
@@ -1276,6 +1278,25 @@ void FMetalDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 	Device->IncrementFrameRHIThread();
     Device->GarbageCollect();
 
+#if STATS
+	// Sampled before the frame advance below, which drains every thread's parked allocator back to
+	// the pool - reading after that would show an idle pool every frame by construction.
+	{
+		FMetalCommandAllocatorStats AllocatorStats;
+		ForEachQueue([&AllocatorStats](FMetalCommandQueueBase& Queue)
+		{
+			Queue.AccumulateAllocatorStats(AllocatorStats);
+		});
+		MetalUpdateCommandAllocatorStats(AllocatorStats);
+	}
+#endif
+
+	const uint64 ClosingFrameSignal = uint64(Args.FrameNumber) + 1;
+	ForEachQueue([ClosingFrameSignal](FMetalCommandQueueBase& Queue)
+	{
+		Queue.AdvanceAllocatorFrameSignal(ClosingFrameSignal + 1);
+	});
+
 	// Ages out unused heaps and submits the rhitransientmemory stats. Each RHI ticks its own cache
 	// (D3D12 does it in FD3D12Adapter::EndFrame).
 	{
@@ -1294,15 +1315,21 @@ void FMetalDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 #endif
 
 	// Close the previous frame's timing and start a new one
-	auto Lambda = [this, OldTiming = MoveTemp(CurrentTimingPerQueue)]()
+	auto Lambda = [this, OldTiming = MoveTemp(CurrentTimingPerQueue), ClosingFrameSignal]()
 	{
 		TArray<UE::RHI::GPUProfiler::FEventStream, TInlineAllocator<GMetalMaxNumQueues>> Streams;
 		for (auto const& Timing : OldTiming)
 		{
 			Streams.Add(MoveTemp(Timing->EventStream));
 		}
-		
+
 		UE::RHI::GPUProfiler::ProcessEvents(Streams);
+
+		// GPU work for this frame is confirmed complete, so its allocators can now be reset().
+		ForEachQueue([ClosingFrameSignal](FMetalCommandQueueBase& Queue)
+		{
+			Queue.MarkAllocatorFrameSignalRetired(ClosingFrameSignal);
+		});
 	};
 	
 	EnqueueEndOfPipeTask(MoveTemp(Lambda), [&](FMetalPayload& Payload)

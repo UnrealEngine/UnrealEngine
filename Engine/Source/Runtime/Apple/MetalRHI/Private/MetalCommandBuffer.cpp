@@ -5,7 +5,6 @@
 =============================================================================*/
 
 #include "MetalCommandBuffer.h"
-#include "MetalDynamicRHI.h"
 
 #if METAL_DEBUG_OPTIONS
 /**
@@ -29,16 +28,21 @@ static FAutoConsoleVariableRef CVarMetalCommandTracing(
 
 FMetalCommandBuffer::~FMetalCommandBuffer()
 {
-	if (bIsMetal4)
-	{
-		if (CommandAllocator)
-		{
-			FMetal4CommandQueue* Metal4Queue = static_cast<FMetal4CommandQueue*>(&Queue);
-			Metal4Queue->ReleaseAllocator(CommandAllocator);
-		}
-	}
-	
+	// Drop the command buffer before its allocator goes back to the pool, so a never-ended buffer is
+	// gone before another thread can acquire and reset the allocator it was attached to.
 	CommandBuffer->release();
+
+	if (bIsMetal4 && CommandAllocator)
+	{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+		checkf(false,
+			TEXT("MTL4 command buffer %p destroyed without endCommandBuffer(); allocator %p (frame %llu) "
+			     "would be recycled while still in use"),
+			this, CommandAllocator, AllocatorFrameSignal);
+#endif
+
+		static_cast<FMetal4CommandQueue*>(&Queue)->ReleaseAllocator(CommandAllocator, AllocatorFrameSignal);
+	}
 }
 
 #if METAL_DEBUG_OPTIONS
@@ -102,12 +106,20 @@ void FMetalCommandBuffer::TraceEndEncoder()
 	TraceEncoderType = EMetalTraceEncoderType::None;
 }
 
+FString FMetalCommandBuffer::GetTraceIdentity() const
+{
+	// A fault dump naming only the command buffer can't be lined up against the allocator that was
+	// recycled under it.
+	return FString::Printf(TEXT("Command Trace cb=%p mtl=%p alloc=%p frame=%llu"),
+		this, CommandBuffer, TraceAllocator, AllocatorFrameSignal);
+}
+
 FString FMetalCommandBuffer::GetTraceLog() const
 {
 	FString Result;
 	Result.Reserve(CommandTrace.Num() * 80); // Pre-allocate approximate size
 
-	Result += FString::Printf(TEXT("Command Trace (%d entries):\n"), CommandTrace.Num());
+	Result += FString::Printf(TEXT("%s (%d entries):\n"), *GetTraceIdentity(), CommandTrace.Num());
 	Result += TEXT("--------------------------------------------------------------------------------\n");
 
 	for (const FMetalTraceEntry& Entry : CommandTrace)

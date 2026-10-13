@@ -12,10 +12,29 @@
 #include "MetalRHIPrivate.h"
 #include "Misc/ConfigCacheIni.h"
 #include "MetalDynamicRHI.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTLS.h"
+#include "HAL/ThreadManager.h"
 
 #if !UE_BUILD_SHIPPING
 #import "MetalThirdParty.h"
 #endif
+
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("CmdAllocator Live"), STAT_MetalCommandAllocatorLive, STATGROUP_MetalRHI);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("CmdAllocator Free"), STAT_MetalCommandAllocatorFree, STATGROUP_MetalRHI);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("CmdAllocator Same Frame"), STAT_MetalCommandAllocatorSameFrame, STATGROUP_MetalRHI);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("CmdAllocator In Flight"), STAT_MetalCommandAllocatorInFlight, STATGROUP_MetalRHI);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("CmdAllocator Peak In Use"), STAT_MetalCommandAllocatorPeakInUse, STATGROUP_MetalRHI);
+DECLARE_MEMORY_STAT(TEXT("CmdAllocator Free Memory"), STAT_MetalCommandAllocatorFreeMemory, STATGROUP_MetalRHI);
+DECLARE_MEMORY_STAT(TEXT("CmdAllocator Largest Free"), STAT_MetalCommandAllocatorLargestFree, STATGROUP_MetalRHI);
+
+static TAutoConsoleVariable<int32> CVarMetalCommandAllocatorTrace(
+	TEXT("r.Metal.CommandAllocatorPool.Trace"),
+	0,
+	TEXT("Log every MTL4CommandAllocator acquire and thread-local reuse, with the calling thread id\n")
+	TEXT("and name and the frame signal. One line per command buffer created. Use to see exactly which\n")
+	TEXT("threads are recording and how many allocators each takes per frame."),
+	ECVF_RenderThreadSafe);
 
 FMetalCommandAllocatorPool::FMetalCommandAllocatorPool(FMetalDevice& InDevice)
 	: Device(InDevice)
@@ -26,27 +45,81 @@ FMetalCommandAllocatorPool::~FMetalCommandAllocatorPool()
 {
 	FScopeLock Lock(&PoolLock);
 
-	for (MTL4::CommandAllocator* Allocator : FreeAllocators)
+	for (const FFreeAllocatorEntry& Entry : FreeAllocators)
+	{
+		if (Entry.Allocator)
+		{
+			Entry.Allocator->release();
+		}
+	}
+	FreeAllocators.Empty();
+
+	for (MTL4::CommandAllocator* Allocator : SameFrameReuse)
 	{
 		if (Allocator)
 		{
 			Allocator->release();
 		}
 	}
-	FreeAllocators.Empty();
+	SameFrameReuse.Empty();
 }
 
-MTL4::CommandAllocator* FMetalCommandAllocatorPool::AcquireAllocator()
+MTL4::CommandAllocator* FMetalCommandAllocatorPool::AcquireAllocator(uint64 LastRetiredFrameSignal)
 {
 	FScopeLock Lock(&PoolLock);
 
-	if (FreeAllocators.Num() > 0)
+	MTL4::CommandAllocator* Result = nullptr;
+
+	// Ended this frame: reusable straight away, and deliberately NOT reset - reset is what needs
+	// GPU completion, plain reuse does not.
+	if (SameFrameReuse.Num() > 0)
 	{
-		MTL4::CommandAllocator* Allocator = FreeAllocators.Pop();
-		Allocator->reset();
-		return Allocator;
+		Result = SameFrameReuse.Pop(EAllowShrinking::No);
 	}
 
+	// Otherwise only a GPU-retired allocator will do, since this path does reset().
+	for (int32 Index = 0; !Result && Index < FreeAllocators.Num(); ++Index)
+	{
+		if (FreeAllocators[Index].FrameSignal <= LastRetiredFrameSignal)
+		{
+			Result = FreeAllocators[Index].Allocator;
+			FreeAllocators.RemoveAt(Index);
+			Result->reset();
+			break;
+		}
+	}
+
+	if (!Result)
+	{
+		Result = MintAllocator();
+		if (!Result)
+		{
+			return nullptr;
+		}
+	}
+
+	PeakCheckedOut = FMath::Max(PeakCheckedOut, ++CheckedOutCount);
+	return Result;
+}
+
+int32 FMetalCommandAllocatorPool::GetCheckedOutCount() const
+{
+	FScopeLock Lock(&PoolLock);
+	return CheckedOutCount;
+}
+
+uint32 FMetalCommandAllocatorPool::ConsumePeakInUse()
+{
+	FScopeLock Lock(&PoolLock);
+
+	// Seed the new window at the current level, not 0 - allocators already out stay out.
+	const int32 Peak = PeakCheckedOut;
+	PeakCheckedOut = CheckedOutCount;
+	return uint32(FMath::Max(0, Peak));
+}
+
+MTL4::CommandAllocator* FMetalCommandAllocatorPool::MintAllocator()
+{
 	MTL4::CommandAllocatorDescriptor* Descriptor = MTL4::CommandAllocatorDescriptor::alloc()->init();
 	check(Descriptor);
 
@@ -62,10 +135,47 @@ MTL4::CommandAllocator* FMetalCommandAllocatorPool::AcquireAllocator()
 		return nullptr;
 	}
 
+	++NumMinted;
 	return NewAllocator;
 }
 
-void FMetalCommandAllocatorPool::ReleaseAllocator(MTL4::CommandAllocator* Allocator)
+void FMetalCommandAllocatorPool::DestroyAllocator(MTL4::CommandAllocator* Allocator)
+{
+	// Do NOT reset() before release() - that trips -[IOGPUMetalDeviceShmemPool dealloc]'s
+	// _allocatedSize == 0 assert.
+	FMetalDynamicRHI::Get().DeferredDelete([Allocator]()
+	{
+		Allocator->release();
+	});
+
+	++NumDestroyed;
+}
+
+void FMetalCommandAllocatorPool::AccumulateStats(FMetalCommandAllocatorStats& IOStats) const
+{
+	FScopeLock Lock(&PoolLock);
+
+	IOStats.LiveCount += uint32(NumMinted - NumDestroyed);
+	IOStats.FreeCount += uint32(FreeAllocators.Num());
+	IOStats.SameFrameCount += uint32(SameFrameReuse.Num());
+	IOStats.PeakInUse += uint32(FMath::Max(0, PeakCheckedOut));
+
+	for (const FFreeAllocatorEntry& Entry : FreeAllocators)
+	{
+		const uint64 Size = Entry.Allocator->allocatedSize();
+		IOStats.FreeBytes += Size;
+		IOStats.LargestFreeBytes = FMath::Max(IOStats.LargestFreeBytes, Size);
+	}
+
+	for (MTL4::CommandAllocator* Allocator : SameFrameReuse)
+	{
+		const uint64 Size = Allocator->allocatedSize();
+		IOStats.FreeBytes += Size;
+		IOStats.LargestFreeBytes = FMath::Max(IOStats.LargestFreeBytes, Size);
+	}
+}
+
+void FMetalCommandAllocatorPool::ReleaseAllocator(MTL4::CommandAllocator* Allocator, uint64 FrameSignal)
 {
 	if (!Allocator)
 	{
@@ -73,7 +183,33 @@ void FMetalCommandAllocatorPool::ReleaseAllocator(MTL4::CommandAllocator* Alloca
 	}
 
 	FScopeLock Lock(&PoolLock);
-	FreeAllocators.Add(Allocator);
+	FreeAllocators.Add({ Allocator, FrameSignal });
+	--CheckedOutCount;
+}
+
+void FMetalCommandAllocatorPool::ReleaseForSameFrameReuse(MTL4::CommandAllocator* Allocator)
+{
+	if (!Allocator)
+	{
+		return;
+	}
+
+	FScopeLock Lock(&PoolLock);
+	SameFrameReuse.Add(Allocator);
+	--CheckedOutCount;
+}
+
+void FMetalCommandAllocatorPool::DrainSameFrameReuse(uint64 FrameSignal)
+{
+	FScopeLock Lock(&PoolLock);
+
+	FreeAllocators.Reserve(FreeAllocators.Num() + SameFrameReuse.Num());
+	for (MTL4::CommandAllocator* Allocator : SameFrameReuse)
+	{
+		FreeAllocators.Add({ Allocator, FrameSignal });
+	}
+
+	SameFrameReuse.Reset();
 }
 
 FMetalTiming::FMetalTiming(FMetalCommandQueueBase& InQueue)
@@ -318,6 +454,34 @@ FMetal4CommandQueue::~FMetal4CommandQueue()
 	}
 }
 
+namespace
+{
+	// One line per allocator handed to a command buffer. Gated by r.Metal.CommandAllocatorPool.Trace.
+	void TraceAcquire(const TCHAR* Event, const void* Allocator, uint64 FrameSignal, int32 CheckedOut)
+	{
+		if (CVarMetalCommandAllocatorTrace.GetValueOnAnyThread() == 0)
+		{
+			return;
+		}
+
+		const uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
+
+		UE_LOGF(LogMetal, Display, "MTL4Alloc %-7ls T=%-6u %-28ls frame=%llu alloc=%p out=%d",
+			Event, ThreadId, *FThreadManager::GetThreadName(ThreadId), FrameSignal, Allocator,
+			CheckedOut);
+	}
+}
+
+void FMetal4CommandQueue::ReleaseForSameFrameReuse(MTL4::CommandAllocator* Allocator)
+{
+	AllocatorPool.ReleaseForSameFrameReuse(Allocator);
+}
+
+void FMetal4CommandQueue::AccumulateAllocatorStatsImpl(FMetalCommandAllocatorStats& IOStats)
+{
+	AllocatorPool.AccumulateStats(IOStats);
+}
+
 void FMetal4CommandQueue::AccumulateFeedbackGPUTime(uint64 CommitSeq, double GPUStartTimeSeconds, double GPUEndTimeSeconds)
 {
 	// Either endpoint can be 0 for an untimed commit.
@@ -466,22 +630,28 @@ TOptional<uint64> FMetal4CommandQueue::CalculateFrameGPUBusyTime(uint32 CurrentF
 
 FMetalCommandBuffer* FMetal4CommandQueue::CreateCommandBuffer()
 {
-	MTL4::CommandAllocator* Allocator = AllocatorPool.AcquireAllocator();
+	const uint64 FrameSignal = CurrentAllocatorFrameSignal.load(std::memory_order_relaxed);
+	const uint64 LastRetired = LastRetiredAllocatorFrameSignal.load(std::memory_order_relaxed);
+
+	MTL4::CommandAllocator* Allocator = AllocatorPool.AcquireAllocator(LastRetired);
 	if (!Allocator)
 	{
 		return nullptr;
 	}
 
+	TraceAcquire(TEXT("Acquire"), Allocator, FrameSignal, AllocatorPool.GetCheckedOutCount());
+
 	MTL4::CommandBuffer* Metal4CmdBuffer = Device.GetDevice()->newCommandBuffer();
 	if (!Metal4CmdBuffer)
 	{
-		AllocatorPool.ReleaseAllocator(Allocator);
+		ReleaseAllocator(Allocator, FrameSignal);
 		return nullptr;
 	}
 
 	Metal4CmdBuffer->beginCommandBuffer(Allocator);
-	
-	FMetalCommandBuffer* CommandBuffer = new FMetalCommandBuffer(Metal4CmdBuffer, Allocator, *this);
+
+	FMetalCommandBuffer* CommandBuffer = new FMetalCommandBuffer(Metal4CmdBuffer, *this, Allocator,
+		FrameSignal);
 
 	METAL_TRACE_CMD_SIMPLE(CommandBuffer, CommandBufferCreate);
 
@@ -540,7 +710,8 @@ void FMetal4CommandQueue::CommitCommandBuffer(FMetalCommandBuffer* CommandBuffer
 	NS::SharedPtr<MTL4::CommitOptions> CommitOptions = NS::TransferPtr(MTL4::CommitOptions::alloc()->init());
 	CommitOptions->addFeedbackHandler(FeedbackHandler);
 
-	MTLCmdBuffer->endCommandBuffer();
+	// No-op for encoder-owned CBs; covers the closer, the upload path and the submission thread's.
+	CommandBuffer->EndMetal4CommandBuffer();
 
 	FlushResidencyChanges();
 
@@ -600,7 +771,7 @@ void FMetal4CommandQueue::CommitCommandBufferBatch(TConstArrayView<FMetalCommand
 	RawCBs.Reserve(CommandBuffers.Num());
 	for (FMetalCommandBuffer* CB : CommandBuffers)
 	{
-		CB->GetMTL4CmdBuffer()->endCommandBuffer();
+		CB->EndMetal4CommandBuffer();
 		RawCBs.Add(CB->GetMTL4CmdBuffer());
 	}
 
@@ -677,12 +848,32 @@ void FMetal4CommandQueue::InsertDebugCaptureBoundary()
 	// The capture is managed at the device level
 }
 
-void FMetal4CommandQueue::ReleaseAllocator(MTL4::CommandAllocator* Allocator)
+void FMetal4CommandQueue::ReleaseAllocator(MTL4::CommandAllocator* Allocator, uint64 FrameSignal)
 {
-	if (Allocator)
-	{
-		AllocatorPool.ReleaseAllocator(Allocator);
-	}
+	AllocatorPool.ReleaseAllocator(Allocator, FrameSignal);
+}
+
+void FMetal4CommandQueue::AdvanceAllocatorFrameSignalImpl(uint64 NewFrameSignal)
+{
+	const uint64 ClosingSignal = CurrentAllocatorFrameSignal.exchange(NewFrameSignal, std::memory_order_relaxed);
+
+	// Stamping parked allocators with the closing frame is only sound if every command buffer that
+	// parked one has already been committed ahead of this frame's end-of-pipe payload. RHI core
+	// guarantees that by holding new translates behind the previous submission's close; a concurrent
+	// translate could park an allocator here and commit it after the frame it gets stamped with.
+	checkf(!GRHIGlobals.SupportsConcurrentTranslateAndSubmit,
+		TEXT("Same-frame command allocator reuse requires translates to be serialised behind submission."));
+
+	// Same-frame reuse ends with the frame: stamp everything with the frame it encoded so reset()
+	// goes back to being gated on GPU retirement.
+	AllocatorPool.DrainSameFrameReuse(ClosingSignal);
+
+	PeakInUseLastFrame = AllocatorPool.ConsumePeakInUse();
+}
+
+void FMetal4CommandQueue::MarkAllocatorFrameSignalRetiredImpl(uint64 FrameSignal)
+{
+	LastRetiredAllocatorFrameSignal.store(FrameSignal, std::memory_order_relaxed);
 }
 
 void FMetal4CommandQueue::AddResidencyDeferredImpl(MTL::Allocation* Resource)
@@ -739,3 +930,45 @@ void FMetalCommandQueueBase::RemoveResidencyDeferred(MTL::Allocation* Resource)
 		static_cast<FMetal4CommandQueue*>(this)->RemoveResidencyDeferredImpl(Resource);
 	}
 }
+
+void FMetalCommandQueueBase::AdvanceAllocatorFrameSignal(uint64 NewFrameSignal)
+{
+	if (bIsMetal4)
+	{
+		static_cast<FMetal4CommandQueue*>(this)->AdvanceAllocatorFrameSignalImpl(NewFrameSignal);
+	}
+}
+
+void FMetalCommandQueueBase::MarkAllocatorFrameSignalRetired(uint64 FrameSignal)
+{
+	if (bIsMetal4)
+	{
+		static_cast<FMetal4CommandQueue*>(this)->MarkAllocatorFrameSignalRetiredImpl(FrameSignal);
+	}
+}
+
+void FMetalCommandQueueBase::AccumulateAllocatorStats(FMetalCommandAllocatorStats& IOStats)
+{
+	if (bIsMetal4)
+	{
+		static_cast<FMetal4CommandQueue*>(this)->AccumulateAllocatorStatsImpl(IOStats);
+	}
+}
+
+#if STATS
+void MetalUpdateCommandAllocatorStats(const FMetalCommandAllocatorStats& Stats)
+{
+	SET_DWORD_STAT(STAT_MetalCommandAllocatorLive, Stats.LiveCount);
+	SET_DWORD_STAT(STAT_MetalCommandAllocatorFree, Stats.FreeCount);
+	SET_DWORD_STAT(STAT_MetalCommandAllocatorSameFrame, Stats.SameFrameCount);
+	SET_DWORD_STAT(STAT_MetalCommandAllocatorPeakInUse, Stats.PeakInUse);
+	SET_MEMORY_STAT(STAT_MetalCommandAllocatorFreeMemory, Stats.FreeBytes);
+	SET_MEMORY_STAT(STAT_MetalCommandAllocatorLargestFree, Stats.LargestFreeBytes);
+
+	// Neither idle nor parked means attached to a command buffer that has not ended. Sampled
+	// without a global lock, so the buckets can disagree by an allocator or two mid-frame.
+	const uint32 Accounted = Stats.FreeCount + Stats.SameFrameCount;
+	SET_DWORD_STAT(STAT_MetalCommandAllocatorInFlight,
+		Stats.LiveCount > Accounted ? Stats.LiveCount - Accounted : 0);
+}
+#endif // STATS

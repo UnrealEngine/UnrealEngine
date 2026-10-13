@@ -29,11 +29,16 @@ public:
 		CommandBuffer->retain();
 	}
 
-	/** Metal 4 constructor */
-	FMetalCommandBuffer(MTL4::CommandBuffer* InMetal4CommandBuffer, MTL4::CommandAllocator* InAllocator, FMetalCommandQueueBase& InQueue)
+	/** Metal 4 constructor. Takes ownership of InAllocator until it is taken back. */
+	FMetalCommandBuffer(MTL4::CommandBuffer* InMetal4CommandBuffer, FMetalCommandQueueBase& InQueue,
+		MTL4::CommandAllocator* InAllocator, uint64 InAllocatorFrameSignal)
 		: Queue(InQueue)
 		, CommandBuffer(reinterpret_cast<MTL::CommandBuffer*>(InMetal4CommandBuffer))
 		, CommandAllocator(InAllocator)
+		, AllocatorFrameSignal(InAllocatorFrameSignal)
+#if METAL_DEBUG_OPTIONS
+		, TraceAllocator(InAllocator)
+#endif
 		, bIsMetal4(true)
 		, EventStream(InQueue.GetProfilerQueue())
 	{
@@ -52,7 +57,27 @@ public:
 
 	/** Check if this is a Metal 4 command buffer */
 	FORCEINLINE bool IsMetal4() const { return bIsMetal4; }
-	
+
+	/**
+	 * End the command buffer and hand its allocator back. Idempotent: encoder-owned buffers end at
+	 * record time, the rest at commit, and ending twice would touch an allocator already reissued.
+	 */
+	FORCEINLINE void EndMetal4CommandBuffer()
+	{
+		check(bIsMetal4);
+
+		if (bCommandBufferEnded)
+		{
+			return;
+		}
+
+		GetMTL4CmdBuffer()->endCommandBuffer();
+		bCommandBufferEnded = true;
+
+		// Ended, so any thread can record with it again this frame.
+		static_cast<FMetal4CommandQueue&>(Queue).ReleaseForSameFrameReuse(TakeAllocator());
+	}
+
 #if WITH_RHI_BREADCRUMBS
 	void BeginBreadcrumb(FMetalBreadcrumbInstance* Instance)
 	{
@@ -271,6 +296,9 @@ public:
 	 */
 	FString GetTraceLog() const;
 
+	/** cb/allocator/frame identity line, prefixed to a dumped trace. */
+	FString GetTraceIdentity() const;
+
 	/**
 	 * Get read-only access to the command trace entries.
 	 * @return Array of trace entries
@@ -285,12 +313,30 @@ public:
 #endif // METAL_DEBUG_OPTIONS
 
 private:
+	/** Relinquish the Metal 4 allocator, or nullptr if it has already been handed back. */
+	FORCEINLINE MTL4::CommandAllocator* TakeAllocator()
+	{
+		MTL4::CommandAllocator* Result = CommandAllocator;
+		CommandAllocator = nullptr;
+		return Result;
+	}
+
 	FMetalCommandQueueBase& Queue;
 	MTL::CommandBuffer* CommandBuffer;
+
+	// Metal 4 only. An allocator services one command buffer at a time, so this is never shared
+	// with another that is still open.
 	MTL4::CommandAllocator* CommandAllocator;
-	
+	uint64 AllocatorFrameSignal = 0;
+
+#if METAL_DEBUG_OPTIONS
+	// CommandAllocator is nulled once handed back, so keep a copy for the fault dump.
+	const void* TraceAllocator = nullptr;
+#endif
+	bool bCommandBufferEnded = false;
+
 	std::atomic<bool> bFeedbackFinished = false;
-	
+
 	bool bIsMetal4;
 
 	/** Callbacks to invoke when this command buffer completes */

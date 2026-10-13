@@ -17,10 +17,34 @@ class FMetalCommandBuffer;
 class FMetalDevice;
 class FMetalCommandQueueBase;
 
+/** MTL4CommandAllocator occupancy, summed across queues once per frame for STATGROUP_MetalRHI. */
+struct FMetalCommandAllocatorStats
+{
+	uint32 LiveCount = 0;
+	uint32 FreeCount = 0;
+
+	// Ended this frame and reusable now, without waiting for the GPU.
+	uint32 SameFrameCount = 0;
+
+	// Most allocators simultaneously out of the pool last frame. This, not the end-of-frame
+	// occupancy above, is what actually sizes it.
+	uint32 PeakInUse = 0;
+
+	uint64 FreeBytes = 0;
+
+	// Climbing while LiveCount is flat means growth inside existing allocators: reset() never shrinks.
+	uint64 LargestFreeBytes = 0;
+};
+
+#if STATS
+void MetalUpdateCommandAllocatorStats(const FMetalCommandAllocatorStats& Stats);
+#endif
+
 /**
- * FMetalCommandAllocatorPool:
- *	Manages a pool of MTL4CommandAllocators for efficient reuse.
- *	Allocators can only be reused after the GPU has completed their commands.
+ * Pool of MTL4CommandAllocators. An allocator cannot back a new command buffer while the commands
+ * it already encoded are in flight, so each freed allocator is stamped with the frame signal it was
+ * used in and only handed out once that frame is confirmed complete on the GPU (see
+ * FMetalDynamicRHI::RHIEndFrame).
  */
 class FMetalCommandAllocatorPool
 {
@@ -28,24 +52,59 @@ public:
 	FMetalCommandAllocatorPool(FMetalDevice& InDevice);
 	~FMetalCommandAllocatorPool();
 
-	/**
-	 * Acquire an allocator for recording commands.
-	 * May create a new allocator if none are available.
-	 */
-	MTL4::CommandAllocator* AcquireAllocator();
+	/** Mints a new allocator if nothing free has retired yet. */
+	MTL4::CommandAllocator* AcquireAllocator(uint64 LastRetiredFrameSignal);
+
+	/** @param FrameSignal frame the allocator was used in; 0 means never used, so reusable now. */
+	void ReleaseAllocator(MTL4::CommandAllocator* Allocator, uint64 FrameSignal = 0);
 
 	/**
-	 * Release an allocator back to the pool after GPU completion.
-	 * @param Allocator The allocator to release
+	 * Return an ended allocator for immediate reuse by any thread within this frame. Legal without
+	 * reset once endCommandBuffer() has been called, so unlike ReleaseAllocator this needs no GPU
+	 * wait.
 	 */
-	void ReleaseAllocator(MTL4::CommandAllocator* Allocator);
+	void ReleaseForSameFrameReuse(MTL4::CommandAllocator* Allocator);
+
+	/** Hand this frame's reusable allocators to the GPU-gated free list, stamped with FrameSignal. */
+	void DrainSameFrameReuse(uint64 FrameSignal);
+
+	/** Peak simultaneous checkouts since the last call, and resets the tracker. */
+	uint32 ConsumePeakInUse();
+
+	/** Allocators currently handed out and not yet returned. */
+	int32 GetCheckedOutCount() const;
+
+	void AccumulateStats(FMetalCommandAllocatorStats& IOStats) const;
 
 private:
+	MTL4::CommandAllocator* MintAllocator();
+	void DestroyAllocator(MTL4::CommandAllocator* Allocator);
+
+	struct FFreeAllocatorEntry
+	{
+		MTL4::CommandAllocator* Allocator;
+		uint64 FrameSignal;
+	};
+
 	FMetalDevice& Device;
 
-	FCriticalSection PoolLock;
+	mutable FCriticalSection PoolLock;
 
-	TArray<MTL4::CommandAllocator*> FreeAllocators;
+	TArray<FFreeAllocatorEntry> FreeAllocators;
+
+	// Ended this frame and immediately reusable by any thread, no reset and no GPU wait. Drained
+	// into FreeAllocators at the frame boundary so reset() stays gated and capacity growth stays
+	// bounded to one frame's commands.
+	TArray<MTL4::CommandAllocator*> SameFrameReuse;
+
+	// Lifetime totals, not current occupancy.
+	uint64 NumMinted = 0;
+	uint64 NumDestroyed = 0;
+
+	// Allocators handed out and not yet returned - Acquire is the only way out of the free list and
+	// Release the only way back, so this is exactly (live - free), and its peak sizes the pool.
+	int32 CheckedOutCount = 0;
+	int32 PeakCheckedOut = 0;
 };
 
 class FMetalTiming
@@ -85,10 +144,7 @@ public:
 
 #pragma mark - Public Command Buffer Mutators -
 
-	/**
-	 * Create a new command buffer.
-	 * @return The new command buffer
-	 */
+	/** Create a new command buffer. */
 	virtual FMetalCommandBuffer* CreateCommandBuffer() = 0;
 
 	/**
@@ -115,6 +171,15 @@ public:
 	 */
 	void AddResidencyDeferred(MTL::Allocation* Resource);
 	void RemoveResidencyDeferred(MTL::Allocation* Resource);
+
+	/*
+	 * Allocator-pool frame-signal bookkeeping and stats (no-op on Metal 3). Non-virtual: branch on
+	 * bIsMetal4, same pattern as AddResidencyDeferred. Retire must only be called once that frame's
+	 * GPU work is known done - see FMetalDynamicRHI::RHIEndFrame.
+	 */
+	void AdvanceAllocatorFrameSignal(uint64 NewFrameSignal);
+	void MarkAllocatorFrameSignalRetired(uint64 FrameSignal);
+	void AccumulateAllocatorStats(FMetalCommandAllocatorStats& IOStats);
 
 	virtual void WaitForDrawable(CA::MetalDrawable* Drawable) {};
 
@@ -258,13 +323,20 @@ public:
 	virtual void CommitCommandBufferBatch(TConstArrayView<FMetalCommandBuffer*> CommandBuffers) override;
 	virtual void InsertDebugCaptureBoundary() override;
 
+	/** Gated on GPU retirement. For chain links, and for allocators that were never ended. */
+	void ReleaseAllocator(MTL4::CommandAllocator* Allocator, uint64 FrameSignal = 0);
+
 	/**
-	 * Release a Metal 4 command allocator back to the pool.
-	 * Should be called after GPU completion (typically via DeferredDelete).
-	 * @param Allocator The allocator to release
+	 * Return an ended allocator for immediate reuse by any thread this frame.
+	 *
+	 * Every allocator comes here, chain links included. That is only safe while Metal 4 parallel
+	 * render passes stay disabled (GRHIGlobals.ParallelRenderPasses.Supported, see MetalRHI.cpp):
+	 * a resuming-side link's allocator corrupts the pass if it begins any new command buffer before
+	 * the chain completes on the GPU (Apple driver bug, seen as MTL4CommandQueueErrorTimeout).
+	 * Re-enabling them means restoring the GPU-signal gate for links.
 	 */
-	void ReleaseAllocator(MTL4::CommandAllocator* Allocator);
-	
+	void ReleaseForSameFrameReuse(MTL4::CommandAllocator* Allocator);
+
 	/*
 	 * Metal-4 residency-set update. Reached via FMetalCommandQueueBase's non-virtual forwarder.
 	 */
@@ -287,6 +359,13 @@ public:
 	void CloseFrameWindow(uint32 FrameNumber);
 
 	/*
+	 * Reached via FMetalCommandQueueBase's non-virtual forwarders.
+	 */
+	void AdvanceAllocatorFrameSignalImpl(uint64 NewFrameSignal);
+	void MarkAllocatorFrameSignalRetiredImpl(uint64 FrameSignal);
+	void AccumulateAllocatorStatsImpl(FMetalCommandAllocatorStats& IOStats);
+
+	/*
 	 * Applies every queued change in order and issues one commit.
 	 */
 	void FlushResidencyChanges();
@@ -307,6 +386,12 @@ private:
 
 	FMetalCommandAllocatorPool AllocatorPool;
 	MTL4::CommandQueue* CommandQueue;
+
+	std::atomic<uint64> CurrentAllocatorFrameSignal { 1 };
+	std::atomic<uint64> LastRetiredAllocatorFrameSignal { 0 };
+
+	// Peak simultaneous checkouts last frame.
+	uint32 PeakInUseLastFrame = 0;
 
 	// A frame's busy time is the union of all intervals overlapping its wall-clock window, including
 	// earlier frames' work running into it, so feedback needs no frame identity.
