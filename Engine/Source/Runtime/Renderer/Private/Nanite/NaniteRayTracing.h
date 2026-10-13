@@ -155,6 +155,9 @@ namespace Nanite
 			FRDGBufferRef ResourceAddressesBuffer,
 			FRDGBufferRef SegmentMappingBuffer);
 
+		// Resizes ReferenceErrorsBuffer to cover every root page and resets all entries to the clear value.
+		FRDGBufferRef ResetReferenceErrors(FRDGBuilder& GraphBuilder);
+
 		void CalculateReferenceErrors(
 			FRDGBuilder& GraphBuilder,
 			FSceneUniformBuffer& SceneUniformBuffer,
