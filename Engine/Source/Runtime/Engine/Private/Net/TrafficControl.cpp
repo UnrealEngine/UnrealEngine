@@ -20,6 +20,10 @@
 DEFINE_LOG_CATEGORY_STATIC(LogNetCongestionControl, Log, LOG_NET_CONGESTION_CONTROL_MAX_LOG_LEVEL);
 #undef LOG_NET_CONGESTION_CONTROL_MAX_LOG_LEVEL
 
+#if defined(PVS_STUDIO)
+// False positive, as for UE_LOGF in PvsStudioCodeAnalysis.h: V510 misses that FNameBuilder's operator* yields a TCHAR pointer.
+//-V:LOG_CONGESTION_CONTROL(:510
+#endif
 #define LOG_CONGESTION_CONTROL(Level, Message, ...) \
 	UE_LOGF( \
 		LogNetCongestionControl, \
