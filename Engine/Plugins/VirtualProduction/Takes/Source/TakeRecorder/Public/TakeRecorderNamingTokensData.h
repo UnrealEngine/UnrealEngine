@@ -63,4 +63,7 @@ public:
 
 	/** Checks if a token key is in our undefined list. */
 	TAKERECORDER_API bool IsTokenKeyUndefined(const FString& InTokenKey) const;
+
+	/** Whether a token key may be given a user-defined value; the built-in slate and take tokens may not. */
+	static TAKERECORDER_API bool CanTokenBeUserDefined(const FString& InTokenKey);
 };

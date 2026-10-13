@@ -77,7 +77,13 @@ public:
 		 * Delegate to retrieve the actor of a source.
 		 */
 		DECLARE_DELEGATE_RetVal_OneParam(AActor*, FGetSourceActor, UTakeRecorderSource* Source);
-		
+
+		/**
+		 * Delegate to retrieve the source recording an actor. Matches by actor pointer, resolving PIE/editor
+		 * counterparts; distinct from UTakeRecorderSource::IsActorSourceForActor, which matches by label.
+		 */
+		DECLARE_DELEGATE_RetVal_TwoParams(UTakeRecorderSource*, FFindSourceForActor, const UTakeRecorderSources* TakeRecorderSources, AActor* Actor);
+
 		/** An actor is being added as a source. */
 		FAddActorSource OnAddActorSource;
 
@@ -86,6 +92,9 @@ public:
 
 		/** The actor belonging to a source should be retrieved. */
 		FGetSourceActor OnGetSourceActor;
+
+		/** The source recording an actor should be retrieved. */
+		FFindSourceForActor OnFindSourceForActor;
 	};
 	
 	/** The name under which the take recorder tab is registered and invoked */

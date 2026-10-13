@@ -156,12 +156,6 @@ namespace UE::TakeRecorder::Private
 	/** Property name of the RootTakeSaveDir. */
 	const FName RootTakeSaveDirPropertyName(GET_MEMBER_NAME_CHECKED(FTakeRecorderProjectParameters, RootTakeSaveDir));
 
-	/** Verify the token key is allowed to be user defined. */
-	bool CanTokenBeUserDefined(const FString& InTokenKey)
-	{
-		return !InTokenKey.Equals(TokenKeySlate, ESearchCase::IgnoreCase) && !InTokenKey.Equals(TokenKeyTake, ESearchCase::IgnoreCase);
-	}
-	
 	/** The token provided matches our own tokens exactly. */
 	bool IsExplicitlyOurToken(const FString& InTokenKey)
 	{
@@ -1239,7 +1233,7 @@ void STakeRecorderCockpit::SetCustomTokenTextValue(const FText& InNewText, EText
 		FScopedTransaction Transaction(LOCTEXT("SetCustomTokenTextValue_Transaction", "Set Custom Token Text"));
 		const FNamingTokenData CustomToken(InTokenKey);
 		GetNamingTokensData()->Modify();
-		if (UE::TakeRecorder::Private::CanTokenBeUserDefined(InTokenKey))
+		if (UTakeRecorderNamingTokensData::CanTokenBeUserDefined(InTokenKey))
 		{
 			GetNamingTokensData()->UserDefinedTokens.FindOrAdd(CustomToken) = InNewText;
 		}
@@ -1525,7 +1519,7 @@ void STakeRecorderCockpit::CreateUserTokensUI()
 				bool bUserTokenAdded = false;
 				FNamingTokenData UndefinedToken(UndefinedTokenStr);
 				if (!ActiveUserTokens.Contains(UndefinedToken)
-					&& UE::TakeRecorder::Private::CanTokenBeUserDefined(UndefinedTokenStr))
+					&& UTakeRecorderNamingTokensData::CanTokenBeUserDefined(UndefinedTokenStr))
 				{
 					// Check for existence so we don't overwrite the user defined value.
 					ActiveUserTokens.Add(UndefinedToken);

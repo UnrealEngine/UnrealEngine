@@ -76,14 +76,14 @@ public:
 
 
 	/**
-	 * Stop recording if there is a recorder currently active
+	 * Stop recording if there is a recorder currently active; otherwise raises a script error.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Take Recorder")
 	static UE_API void StopRecording();
 
 
 	/**
-	 * Cancel recording if there is a recorder currently active
+	 * Cancel recording immediately (no confirmation) if there is a recorder currently active; otherwise raises a script error.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Take Recorder")
 	static UE_API void CancelRecording();
@@ -101,6 +101,18 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Take Recorder")
 	static UE_API UTakeRecorderPanel* OpenTakeRecorderPanel();
+
+	/**
+	 * Check whether a take recorder panel is currently open
+	 */
+	UFUNCTION(BlueprintPure, Category="Take Recorder")
+	static UE_API bool IsTakeRecorderPanelOpen();
+
+	/**
+	 * Close the take recorder panel if one is open. The pending take is owned by the Take Recorder subsystem and is preserved.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Take Recorder")
+	static UE_API void CloseTakeRecorderPanel();
 
 
 	/** Called when a Take Panel is constructed or destroyed. */

@@ -7,6 +7,7 @@
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "Engine/TimecodeProvider.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "LevelSequence.h"
 #include "MetaData/MovieSceneShotMetaData.h"
 #include "Misc/App.h"
@@ -82,10 +83,28 @@ UTakeRecorderSource* UTakeRecorderSources::AddSource(TSubclassOf<UTakeRecorderSo
 
 void UTakeRecorderSources::RemoveSource(UTakeRecorderSource* InSource)
 {
-	if (InSource != nullptr)
+	// A source only in PreRecordedSources has had PreRecording called, so it still goes through PreRemove below.
+	const bool bIsKnownSource = InSource && (Sources.Contains(InSource) || PreRecordedSources.Contains(InSource));
+	if (!bIsKnownSource)
 	{
-		InSource->PreRemove();
+		if (!InSource)
+		{
+			// Keep dropping null slots (transacted sources that failed to resolve, see PostEditChangeProperty) as before,
+			// so callers that remove until the list is empty still terminate.
+			if (Sources.Remove(nullptr) + PreRecordedSources.Remove(nullptr) > 0)
+			{
+				++SourcesSerialNumber;
+			}
+		}
+
+		// Previously this still ran PreRemove on the foreign source and broadcast OnSourceRemoved to this list's listeners.
+		UKismetSystemLibrary::RaiseScriptError(InSource
+			? FString::Printf(TEXT("RemoveSource: '%s' is not a source in this list."), *InSource->GetName())
+			: FString(TEXT("RemoveSource: the source is null.")));
+		return;
 	}
+
+	InSource->PreRemove();
 
 	Sources.Remove(InSource);
 	PreRecordedSources.Remove(InSource);
@@ -110,7 +129,15 @@ void UTakeRecorderSources::ClearSources()
 	// Instead of simply clearing the array, loop over a copy and call remove to ensure all correct cleanup occurs.
 	for (UTakeRecorderSource* SourceToRemove : GetSourcesCopy())
 	{
-		RemoveSource(SourceToRemove);
+		// Null slots (unresolved transacted sources) have nothing to clean up and are not an error here; drop them below.
+		if (SourceToRemove)
+		{
+			RemoveSource(SourceToRemove);
+		}
+	}
+	if (Sources.Remove(nullptr) + PreRecordedSources.Remove(nullptr) > 0)
+	{
+		++SourcesSerialNumber;
 	}
 	OnPostClearSources().Broadcast(this);
 }

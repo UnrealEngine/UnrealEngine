@@ -51,6 +51,7 @@ public:
 	virtual void AddSourceForActor(AActor* InActor, bool bReduceKeys = true, bool bShowProgress = true) = 0;
 	virtual void RemoveActorFromSources(AActor* InActor) = 0;
 	virtual AActor* GetSourceActor(UTakeRecorderSource* InSource) const = 0;
+	virtual UTakeRecorderSource* FindSourceForActor(AActor* InActor) const = 0;
 	// ~End Sources
 	
 	virtual ETakeRecorderState GetState() const = 0;
@@ -65,6 +66,8 @@ public:
 	virtual void SetFrameRate(FFrameRate InFrameRate) = 0;
 	virtual void SetFrameRateFromTimecode() = 0;
 	virtual void ImportPreset(const FAssetData& InPreset) = 0;
+	virtual bool ImportPreset(UTakePreset* InPreset) = 0;
+	virtual UTakePreset* CreatePreset(const FString& InPackagePath) = 0;
 	virtual bool IsReviewing() const = 0;
 	virtual bool IsRecording() const = 0;
 	virtual bool TryGetSequenceCountdown(float& OutValue) const = 0;
@@ -86,6 +89,9 @@ public:
 	virtual UTakePreset* GetTransientPreset() const = 0;
 	virtual ETakeRecorderMode GetTakeRecorderMode() const = 0;
 	virtual UTakeRecorderNamingTokensData* GetNamingTokensData() const = 0;
+	virtual FString GetResolvedTakeAssetPath() const = 0;
+	virtual void SetUserDefinedNamingToken(const FString& InTokenKey, const FText& InValue) = 0;
+	virtual TMap<FString, FText> GetUserDefinedNamingTokens() const = 0;
 	virtual bool HasPendingChanges() const = 0;
 	virtual UClass* GetPresetTargetRecordClass() const = 0;
 	virtual void SetPresetTargetRecordClass(const TSubclassOf<ULevelSequence> InClass) = 0;

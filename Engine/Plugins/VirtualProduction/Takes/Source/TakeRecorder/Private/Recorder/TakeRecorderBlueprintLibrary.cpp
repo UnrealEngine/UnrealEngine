@@ -5,12 +5,14 @@
 #include "Recorder/TakeRecorderPanel.h"
 #include "ITakeRecorderModule.h"
 #include "TakeRecorderSettings.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "UObject/Package.h"
 
 #include "Modules/ModuleManager.h"
 
 #if WITH_EDITOR
 #include "LevelEditor.h"
+#include "Widgets/Docking/SDockTab.h"
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderBlueprintLibrary)
@@ -111,6 +113,10 @@ void UTakeRecorderBlueprintLibrary::StopRecording()
 	{
 		Existing->Stop();
 	}
+	else
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("StopRecording: no recording is in progress."));
+	}
 }
 
 void UTakeRecorderBlueprintLibrary::CancelRecording()
@@ -119,6 +125,10 @@ void UTakeRecorderBlueprintLibrary::CancelRecording()
 	if (Existing)
 	{
 		Existing->Cancel();
+	}
+	else
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("CancelRecording: no recording is in progress."));
 	}
 }
 
@@ -143,6 +153,28 @@ UTakeRecorderPanel* UTakeRecorderBlueprintLibrary::OpenTakeRecorderPanel()
 	}
 
 	return GetTakeRecorderPanel();
+}
+
+bool UTakeRecorderBlueprintLibrary::IsTakeRecorderPanelOpen()
+{
+	return GetTakeRecorderPanel() != nullptr;
+}
+
+void UTakeRecorderBlueprintLibrary::CloseTakeRecorderPanel()
+{
+#if WITH_EDITOR
+	// A live panel implies the level editor and its tab manager exist.
+	if (!GetTakeRecorderPanel())
+	{
+		return;
+	}
+
+	const TSharedPtr<FTabManager> TabManager = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTabManager();
+	if (const TSharedPtr<SDockTab> Tab = TabManager->FindExistingLiveTab(ITakeRecorderModule::TakeRecorderTabName))
+	{
+		Tab->RequestCloseTab();
+	}
+#endif // WITH_EDITOR
 }
 
 UTakeRecorderPanel* UTakeRecorderBlueprintLibrary::GetTakeRecorderPanel()

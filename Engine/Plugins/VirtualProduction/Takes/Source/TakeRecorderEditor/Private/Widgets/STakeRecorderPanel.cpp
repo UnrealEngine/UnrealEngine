@@ -751,32 +751,10 @@ void STakeRecorderPanel::OnSaveAsPreset()
 		return;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("SaveAsPreset", "Save As Preset"));
-
-	// Saving into a new package
-	const FString NewAssetName = FPackageName::GetLongPackageAssetName(PackageName);
-	UPackage*     NewPackage   = CreatePackage(*PackageName);
-	UTakePreset*  NewPreset    = NewObject<UTakePreset>(NewPackage, *NewAssetName, RF_Public | RF_Standalone | RF_Transactional);
-
-	if (NewPreset)
+	// Asset creation lives on the subsystem so scripts can do it too; the panel only adds the save-to-disk prompt.
+	if (UTakePreset* NewPreset = TakeRecorderSubsystem->CreatePreset(PackageName))
 	{
-		UTakePreset* TransientPreset = TakeRecorderSubsystem->GetTransientPreset();
-		
-		NewPreset->CopyFrom(TransientPreset);
-		if (ULevelSequence* LevelSequence = NewPreset->GetLevelSequence())
-		{
-			// Ensure no take meta data is saved with this preset
-			LevelSequence->RemoveMetaData<UTakeMetaData>();
-		}
-
-		NewPreset->MarkPackageDirty();
-		// Clear the package dirty flag on the transient preset since it was saved.
-		TransientPreset->GetOutermost()->SetDirtyFlag(false);
-		FAssetRegistryModule::AssetCreated(NewPreset);
-
-		FEditorFileUtils::PromptForCheckoutAndSave({ NewPackage }, false, false);
-
-		TakeRecorderSubsystem->GetTakeMetaData()->SetPresetOrigin(NewPreset);
+		FEditorFileUtils::PromptForCheckoutAndSave({ NewPreset->GetOutermost() }, false, false);
 	}
 }
 
@@ -1021,8 +999,8 @@ void STakeRecorderPanel::ToggleTakeBrowserCheckState(ECheckBoxState CheckState)
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName);
 		IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
 
-		FString TakesPath;
-		if (GetTakeMetaData()->TryGenerateRootAssetPath(GetDefault<UTakeRecorderProjectSettings>()->Settings.GetTakeAssetPath(), TakesPath))
+		FString TakesPath = TakeRecorderSubsystem->GetResolvedTakeAssetPath();
+		if (!TakesPath.IsEmpty())
 		{
 			TakesPath = FPaths::GetPath(*TakesPath);
 

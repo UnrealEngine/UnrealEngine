@@ -41,8 +41,14 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTakeRecorderSourceModifiedDynamic
 
 /**
 * UTakeRecorderSubsystem Subsystem for Take Recorder.
-* SetTargetSequence() needs to be called at least once prior to use. This will perform additional initialization
-* and register the subsystem as tickable currently required to cache level metadata.
+* SetTargetSequence() configures the pending take and registers the subsystem as tickable (currently required to
+* cache level metadata). Call it first to record from a preset or into an existing sequence. If it has not been
+* called, the first call that builds up the pending take (adding a source, setting the slate, take number or frame
+* rate, importing or creating a preset, starting a recording) performs it with default parameters. Until then the getters
+* return null or empty values, and calls that only act on an existing pending take (clearing or reverting it) do nothing.
+* An explicit SetTargetSequence() with a base preset or sequence replaces the pending take, so a slate or sources set
+* before it are discarded; with default parameters it reuses the existing pending take and only recomputes the take
+* number. User-defined naming tokens belong to the subsystem, not the pending take, and survive either way.
 */
 UCLASS(MinimalAPI)
 class UTakeRecorderSubsystem final : public UEngineSubsystem, public ITakeRecorderSubsystemInterface
@@ -58,9 +64,13 @@ public:
 	
 	/**
 	 * Provide sequence data for this take recorder. This will also perform initialization of the subsystem.
-	 * This must be called prior to any usage.
+	 * Call it before building up the pending take. With a base preset or sequence it replaces the pending take, so a
+	 * slate or sources set earlier are discarded; with default parameters the existing pending take is kept and only
+	 * the take number is recomputed. User-defined naming tokens are kept either way. If it is never called, the first
+	 * mutating call performs it with defaults.
 	 *
-	 * @param InData The sequence parameters, which are mutually exclusive. They can all be null.
+	 * @param InData The sequence parameters, which are mutually exclusive (the first set one wins and the rest raise a
+	 *        script error). They can all be null.
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder, meta=(AutoCreateRefTerm="InData"))
 	UE_API virtual void SetTargetSequence(const FTakeRecorderSequenceParameters& InData = FTakeRecorderSequenceParameters()) override;
@@ -89,13 +99,15 @@ public:
 	UE_API virtual bool StartRecording(bool bOpenSequencer = true, bool bShowErrorMessage = true) override;
 
 	/**
-	 * Stop an existing recording.
+	 * Stop an existing recording. Raises a script error if no recording is in progress.
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
 	UE_API virtual void StopRecording() override;
 
 	/**
-	 * Cancel an in-progress recording.
+	 * Cancel an in-progress recording. Raises a script error if no recording is in progress.
+	 * @param bShowConfirmMessage If true, only opens a non-modal confirmation dialog and returns; the recording continues
+	 *        until the user confirms. Script callers should pass false to cancel immediately (true also raises a script error).
 	 */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
 	UE_API virtual void CancelRecording(bool bShowConfirmMessage = true) override;
@@ -175,8 +187,12 @@ public:
 	/** Retrieve the actor from a source, if applicable. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
 	UE_API virtual AActor* GetSourceActor(UTakeRecorderSource* InSource) const override;
+
+	/** Retrieve the source that records the given actor, if one exists. The inverse of GetSourceActor. */
+	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
+	UE_API virtual UTakeRecorderSource* FindSourceForActor(AActor* InActor) const override;
 	// ~End Sources
-	
+
 	/** Retrieve the current take recorder state. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
 	UE_API virtual ETakeRecorderState GetState() const override;
@@ -240,6 +256,26 @@ public:
 
 	/** Import a preset to the transient preset. */
 	UE_API virtual void ImportPreset(const FAssetData& InPreset) override;
+
+	/**
+	 * Import a preset asset into the pending take, replacing its sources and settings.
+	 * This replaces the pending take's level sequence, so source objects obtained before the import are no longer
+	 * part of the pending take; re-query them with FindSourceForActor or GetAllSourcesCopy.
+	 * @return false if the preset is null or has no level sequence. Failures also raise a script error, which only script callers observe.
+	 */
+	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
+	UE_API virtual bool ImportPreset(UTakePreset* InPreset) override;
+
+	/**
+	 * Create a Take Preset asset from the pending take's sources and settings.
+	 * The asset is created (or replaced) in memory and marked dirty; it is not written to disk. Save it with the
+	 * editor asset tools if required. The pending take's preset origin is updated to the new preset.
+	 *
+	 * @param InPackagePath Long package name for the preset, e.g. /Game/Cinematics/Presets/MocapStage
+	 * @return The new preset, or null if the package path is invalid. Failures also raise a script error, which only script callers observe.
+	 */
+	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
+	UE_API virtual UTakePreset* CreatePreset(const FString& InPackagePath) override;
 
 	/** If Take Recorder is currently reviewing. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
@@ -306,6 +342,22 @@ public:
 
 	/** Retrieve relevant Naming Tokens data for Take Recorder. */
 	UE_API virtual UTakeRecorderNamingTokensData* GetNamingTokensData() const override;
+
+	/**
+	 * Resolve the long package name the next recording will be saved to, using the project take save directory,
+	 * the pending take's slate and take number, and all naming tokens (including user-defined ones).
+	 * @return The resolved package name, or an empty string if it cannot be resolved.
+	 */
+	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
+	UE_API virtual FString GetResolvedTakeAssetPath() const override;
+
+	/** Set the value of a user-defined naming token used in take and asset paths, as typed in the Take Recorder panel. */
+	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
+	UE_API virtual void SetUserDefinedNamingToken(const FString& InTokenKey, const FText& InValue) override;
+
+	/** Retrieve all user-defined naming token values, keyed by token key. */
+	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
+	UE_API virtual TMap<FString, FText> GetUserDefinedNamingTokens() const override;
 
 	/** @return Whether there are any pending changes, which ClearPendingTake would discard. */
 	UE_API virtual bool HasPendingChanges() const override;

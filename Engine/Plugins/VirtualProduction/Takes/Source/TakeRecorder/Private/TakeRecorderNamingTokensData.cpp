@@ -18,6 +18,11 @@ TArray<FString>& UTakeRecorderNamingTokensData::FindOrAddTokenKeysForField(const
 	return FieldToUndefinedKeys.Add_GetRef(Data).UndefinedKeys;
 }
 
+bool UTakeRecorderNamingTokensData::CanTokenBeUserDefined(const FString& InTokenKey)
+{
+	return !InTokenKey.Equals(TEXT("slate"), ESearchCase::IgnoreCase) && !InTokenKey.Equals(TEXT("take"), ESearchCase::IgnoreCase);
+}
+
 bool UTakeRecorderNamingTokensData::IsTokenKeyUndefined(const FString& InTokenKey) const
 {
 	for (const FTakeRecorderNamingTokensFieldMapping& TokenFieldMapping : FieldToUndefinedKeys)
