@@ -158,14 +158,9 @@ namespace uba
 		CacheClient& GetCacheClient(u32 index) { return *m_cacheClients[index]; }
 		
 		u32 GetProcessCountThatCanRunRemotelyNow();
-		bool IsForceRemote() const { return m_forceRemote; }
 		void GetProcessWeightThatCanRunRemotelyNow(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform);
 		// outCrossArchAndPlatform is the subset that can do both at once, and each of the three figures above includes it.
 		void GetProcessWeightThatCanRunRemotelyNow(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform);
-		// Weight of all remote-capable work not finished yet: ready, pending (blocked on dependencies or in the cache pipeline) and running on helpers.
-		// Ready and pending work is split by what it can run on, as in GetProcessWeightThatCanRunRemotelyNow. Running work counts under the kind of helper
-		// it runs on, so cross-capable work running on a helper of the host's kind is in outTotal alone. Lets coordinators tell Horde how much work is still coming.
-		void GetProcessWeightRemainingRemotely(float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform);
 
 	private:
 		struct CacheFetchInfo;

@@ -194,7 +194,6 @@ extern "C"
 	// outCrossArchAndPlatform is already counted in outCrossArchitecture, outCrossPlatform and outTotal, so summing
 	// the buckets over-counts it.
 	UBA_API void Scheduler_GetProcessWeightThatCanRunRemotelyNow3(uba::Scheduler* scheduler, float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform);
-	UBA_API void Scheduler_GetProcessWeightRemainingRemotely(uba::Scheduler* scheduler, float& outTotal, float& outCrossArchitecture, float& outCrossPlatform, float& outCrossArchAndPlatform);
 	UBA_API void Scheduler_SetAllowDisableRemoteExecution(uba::Scheduler* scheduler, bool allow);
 
 	// Cache
