@@ -119,15 +119,34 @@ namespace Metasound
 			SetGenerator(MoveTemp(ExistingGenerator));
 		}
 
+		// Marshal to the game thread before pinning.
+		// AddSP pins this handle on the broadcasting thread; TrackGenerator/ForgetGenerator broadcast from the audio render thread.
+
 		// Listen for the source creating a new generator
-		GeneratorCreatedDelegateHandle = Source->OnGeneratorInstanceInfoCreated.AddSP(
-			AsShared(),
-			&FMetasoundGeneratorHandle::HandleGeneratorCreated);
+		GeneratorCreatedDelegateHandle = Source->OnGeneratorInstanceInfoCreated.AddLambda(
+			[WeakThis = AsWeak()](const FGeneratorInstanceInfo& GeneratorInfo)
+			{
+				ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis, Info = GeneratorInfo]()
+				{
+					if (const TSharedPtr<FMetasoundGeneratorHandle> PinnedThis = WeakThis.Pin())
+					{
+						PinnedThis->HandleGeneratorCreated(Info);
+					}
+				});
+			});
 
 		// Listen for the generator being destroyed
-		GeneratorDestroyedDelegateHandle = Source->OnGeneratorInstanceInfoDestroyed.AddSP(
-			AsShared(),
-			&FMetasoundGeneratorHandle::HandleGeneratorDestroyed);
+		GeneratorDestroyedDelegateHandle = Source->OnGeneratorInstanceInfoDestroyed.AddLambda(
+			[WeakThis = AsWeak()](const FGeneratorInstanceInfo& GeneratorInfo)
+			{
+				ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis, Info = GeneratorInfo]()
+				{
+					if (const TSharedPtr<FMetasoundGeneratorHandle> PinnedThis = WeakThis.Pin())
+					{
+						PinnedThis->HandleGeneratorDestroyed(Info);
+					}
+				});
+			});
 
 		return true;
 	}
@@ -673,19 +692,14 @@ namespace Metasound
 		METASOUND_LLM_SCOPE;
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetasoundGeneratorHandle::HandleGeneratorCreated);
 
+		// Already on the game thread: Initialize marshals the subscription.
+		check(IsInGameThread());
+
 		const uint64 GeneratorKey = bIsInstanceKeyed ? GeneratorInfo.InstanceID : GeneratorInfo.AudioComponentID;
 		if (GeneratorKey == GetInstanceKey())
 		{
 			CurrentGeneratorInstanceID = GeneratorInfo.InstanceID;
-
-			// Set the generator on the game thread. We grab a weak pointer in case this gets destroyed while we wait.
-			ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = AsWeak(), WeakGenerator = GeneratorInfo.Generator]()
-			{
-				if (const TSharedPtr<FMetasoundGeneratorHandle> PinnedThis = WeakThis.Pin())
-				{
-					PinnedThis->SetGenerator(TWeakPtr<FMetasoundGenerator>(WeakGenerator));
-				}
-			});
+			SetGenerator(TWeakPtr<FMetasoundGenerator>(GeneratorInfo.Generator));
 		}
 	}
 
@@ -693,6 +707,9 @@ namespace Metasound
 	{
 		METASOUND_LLM_SCOPE;
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetasoundGeneratorHandle::HandleGeneratorDestroyed);
+
+		// Already on the game thread: Initialize marshals the subscription.
+		check(IsInGameThread());
 
 		const uint64 GeneratorKey = bIsInstanceKeyed ? GeneratorInfo.InstanceID : GeneratorInfo.AudioComponentID;
 
@@ -702,14 +719,7 @@ namespace Metasound
 
 		if (GeneratorKey == GetInstanceKey() && bInstanceMatches)
 		{
-			// Unset the generator on the game thread. We grab a weak pointer in case this gets destroyed while we wait.
-			ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakThis = AsWeak()]()
-			{
-				if (const TSharedPtr<FMetasoundGeneratorHandle> PinnedThis = WeakThis.Pin())
-				{
-					PinnedThis->SetGenerator(nullptr);
-				}
-			});
+			SetGenerator(nullptr);
 		}
 	}
 
