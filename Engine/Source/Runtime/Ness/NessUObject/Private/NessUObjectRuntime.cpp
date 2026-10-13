@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessUObjectRuntime.h"
+#include "NessPropertyBindingFactories.h"
 #include "NessUObjectBindingsInternal.h"
 #include "Logging/StructuredLog.h"
 #include "StructUtils/UserDefinedStruct.h"
@@ -170,6 +171,27 @@ const void* FDefaultStructs::Find(FBindId Id)
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
+
+FGlobals::FGlobals()
+: Scopes(Names)
+, EnumIds(Scopes, Names)
+, Structs(Scopes, Names)
+, Properties(Scopes, Names)
+, Templates(Names)
+, Ranges(Names)
+, Members(Names)
+, VersePrimitiveIds(Scopes, Names)
+, Debug(Names)
+, Enums(FDebugIds(Names))
+, Schemas(FDebugIds(Names))
+, Metadatas(FDebugIds(Names))
+, Customs(FDebugIds(Names))
+, Factories(MakeUnique<FPropertyBindingFactories>())
+{}
+
+FGlobals::~FGlobals() = default;
+
+FGlobals GUE;
 
 FCommonScopeIds::FCommonScopeIds(TIdIndexer<FSensitiveName>& Names)
 : CoreUObject(				Names.MakeScope("/Script/CoreUObject"))

@@ -18,27 +18,6 @@ namespace UE::Ness
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-FGlobals::FGlobals()
-: Scopes(Names)
-, EnumIds(Scopes, Names)
-, Structs(Scopes, Names)
-, Properties(Scopes, Names)
-, Templates(Names)
-, Ranges(Names)
-, Members(Names)
-, VersePrimitiveIds(Scopes, Names)
-, Debug(Names)
-, Enums(FDebugIds(Names))
-, Schemas(FDebugIds(Names))
-, Metadatas(FDebugIds(Names))
-, Customs(FDebugIds(Names))
-, Factories(MakeUnique<FPropertyBindingFactories>())
-{}
-
-FGlobals::~FGlobals() = default;
-
-FGlobals GUE;
-
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 static FScopeId IndexScope(const UObject* Object)
