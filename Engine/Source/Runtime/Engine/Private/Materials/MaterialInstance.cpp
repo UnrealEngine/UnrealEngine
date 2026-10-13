@@ -86,6 +86,7 @@
 #include "Cooker/CookEvents.h"
 #include "Editor/IEditorEngineProvider.h"
 #include "Materials/MaterialEditorBridge.h"
+#include "MaterialTranslator.h"
 #include "String/ParseTokens.h"
 #include "UObject/ObjectKey.h"
 #include <atomic>
@@ -3724,6 +3725,12 @@ FMaterialResource* UMaterialInstance::AllocatePermutationResource()
 
 void UMaterialInstance::CacheResourceShadersForRendering(EMaterialShaderPrecompileMode PrecompileMode, FMaterialResourceDeferredDeletionArray& OutResourcesToFree)
 {
+	BeginCacheResourceShadersForRendering(PrecompileMode, OutResourcesToFree);
+	FinishCacheResourceShadersForRendering();
+}
+
+void UMaterialInstance::BeginCacheResourceShadersForRendering(EMaterialShaderPrecompileMode PrecompileMode, FMaterialResourceDeferredDeletionArray& OutResourcesToFree)
+{
 	check(IsInGameThread() || IsAsyncLoading());
 
 	UpdateOverridableBaseProperties();
@@ -3773,9 +3780,23 @@ void UMaterialInstance::CacheResourceShadersForRendering(EMaterialShaderPrecompi
 
 			ResourcesToCache.Reset();
 			ResourcesToCache.Add(CurrentResource);
+#if WITH_EDITOR
+			BeginCacheShadersForResources(ShaderPlatform, ResourcesToCache, PrecompileMode);
+#else
 			CacheShadersForResources(ShaderPlatform, ResourcesToCache, PrecompileMode);
+#endif
 		}
 	}
+}
+
+void UMaterialInstance::FinishCacheResourceShadersForRendering()
+{
+#if WITH_EDITOR
+	for (FMaterialResource* MaterialResource : StaticPermutationMaterialResources)
+	{
+		MaterialResource->FinishCacheShaders();
+	}
+#endif
 
 	RecacheUniformExpressions(true);
 	InitResources();
@@ -6426,19 +6447,35 @@ void UMaterialInstance::AllMaterialsCacheResourceShadersForRendering(bool bUpdat
 	GetObjectsOfClass(UMaterialInstance::StaticClass(), MaterialInstanceArray, true, RF_ClassDefaultObject, EInternalObjectFlags::None);
 	float TaskIncrement = (float)100.0f / MaterialInstanceArray.Num();
 
+#if WITH_EDITOR
+	// Begin every instance first so their translation DDC lookups overlap, then finish them as the lookups complete.
+	const EMaterialShaderPrecompileMode PrecompileMode = bCacheAllRemainingShaders ? EMaterialShaderPrecompileMode::Default : EMaterialShaderPrecompileMode::None;
+	TArray<FMaterialResourceDeferredDeletionArray> ResourcesToFree;
+	ResourcesToFree.SetNum(MaterialInstanceArray.Num());
+
+	CacheMaterialsForBulkRecompile(MaterialInstanceArray.Num(), 0,
+		[&MaterialInstanceArray, &ResourcesToFree, PrecompileMode](int32 InstanceIndex)
+		{
+			((UMaterialInstance*)MaterialInstanceArray[InstanceIndex])->BeginCacheResourceShadersForRendering(PrecompileMode, ResourcesToFree[InstanceIndex]);
+		},
+		[&MaterialInstanceArray, &ResourcesToFree, &SlowTask, bUpdateProgressDialog, TaskIncrement](int32 InstanceIndex)
+		{
+			((UMaterialInstance*)MaterialInstanceArray[InstanceIndex])->FinishCacheResourceShadersForRendering();
+			FMaterial::DeferredDeleteArray(ResourcesToFree[InstanceIndex]);
+
+			if (bUpdateProgressDialog)
+			{
+				SlowTask.EnterProgressFrame(TaskIncrement);
+			}
+		});
+#else
 	for (UObject* MaterialInstanceObj : MaterialInstanceArray)
 	{
 		UMaterialInstance* MaterialInstance = (UMaterialInstance*)MaterialInstanceObj;
 
 		MaterialInstance->CacheResourceShadersForRendering(bCacheAllRemainingShaders ? EMaterialShaderPrecompileMode::Default : EMaterialShaderPrecompileMode::None);
-
-#if WITH_EDITOR
-		if (bUpdateProgressDialog)
-		{
-			SlowTask.EnterProgressFrame(TaskIncrement);
-		}
-#endif // WITH_EDITOR
 	}
+#endif // WITH_EDITOR
 }
 
 

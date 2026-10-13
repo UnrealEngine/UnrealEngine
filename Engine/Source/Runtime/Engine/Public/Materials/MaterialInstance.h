@@ -1483,6 +1483,15 @@ protected:
 	void CacheResourceShadersForRendering(EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Default);
 	void CacheResourceShadersForRendering(EMaterialShaderPrecompileMode PrecompileMode, FMaterialResourceDeferredDeletionArray& OutResourcesToFree);
 
+private:
+	/** First half of CacheResourceShadersForRendering, begins caching the static permutation resources of the active feature levels. */
+	void BeginCacheResourceShadersForRendering(EMaterialShaderPrecompileMode PrecompileMode, FMaterialResourceDeferredDeletionArray& OutResourcesToFree);
+
+	/** Second half of CacheResourceShadersForRendering, finishes caching whichever current static permutation resources were begun, recaches uniform expressions and initializes resources. */
+	void FinishCacheResourceShadersForRendering();
+
+protected:
+
 	/** Caches shader maps for an array of material resources. */
 	void CacheShadersForResources(EShaderPlatform ShaderPlatform, const TArray<FMaterialResource*>& ResourcesToCache, EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Default, const ITargetPlatform* TargetPlatform = nullptr);
 

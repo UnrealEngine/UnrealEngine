@@ -7,6 +7,7 @@
 #include "MaterialQualityLevel.h"
 #include "RHIFeatureLevel.h"           // ERHIFeatureLevel
 #include "SceneTypes.h"                // EMaterialQualityLevel, TRefCountPtr
+#include "Templates/FunctionFwd.h"     // TFunctionRef
 #include "UObject/ObjectPtr.h"         // TObjectPtr
 
 class FMaterial;
@@ -71,5 +72,14 @@ bool TranslateMaterialToHLSL(const FTranslateMaterialParams& Params, FMaterialCo
 // Appends the material IR translation version to the shader key generation so that changing the MIR version triggerrs
 // shader recompilation.
 void AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen);
+
+// Caches every owner of an editor bulk recompile (preview platform switch, quality change), typically one UMaterial
+// or UMaterialInstance each, with their translation DDC lookups batched.
+// The first NumLeadingOwners (default materials) are cached completely before the rest begin.
+void CacheMaterialsForBulkRecompile(int32 NumOwners, int32 NumLeadingOwners, TFunctionRef<void(int32 OwnerIndex)> BeginOwner, TFunctionRef<void(int32 OwnerIndex)> FinishOwner);
+
+// Recaches every material after a translator setting change.
+// Unlike other bulk recompiles, legacy compatibility validation still runs if enabled.
+void RecacheAllMaterialsForTranslatorChange();
 
 #endif // WITH_EDITOR

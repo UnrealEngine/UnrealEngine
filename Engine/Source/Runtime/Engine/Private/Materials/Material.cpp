@@ -101,6 +101,7 @@
 #endif
 
 #if WITH_EDITOR
+#include "Algo/Count.h"
 #include "Algo/Sort.h"
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookEvents.h"
@@ -122,6 +123,7 @@
 #include "Misc/MapErrors.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 #include "Materials/MaterialEditorBridge.h"
+#include "MaterialTranslator.h"
 #endif
 #include "ShaderCodeLibrary.h"
 #include "String/ParseTokens.h"
@@ -2701,6 +2703,12 @@ void UMaterial::CacheResourceShadersForRendering(bool bRegenerateId, EMaterialSh
 		<< CacheResourceShadersForRendering.MaterialName(*TraceMaterialName);
 #endif
 
+	BeginCacheResourceShadersForRendering(bRegenerateId, PrecompileMode);
+	FinishCacheResourceShadersForRendering();
+}
+
+void UMaterial::BeginCacheResourceShadersForRendering(bool bRegenerateId, EMaterialShaderPrecompileMode PrecompileMode)
+{
 #if WITH_EDITOR
 	// Always rebuild the shading model field on recompile
 	RebuildShadingModelField();
@@ -2738,10 +2746,25 @@ void UMaterial::CacheResourceShadersForRendering(bool bRegenerateId, EMaterialSh
 
 			ResourcesToCache.Reset();
 			ResourcesToCache.Add(CurrentResource);
+#if WITH_EDITOR
+			BeginCacheShadersForResources(ShaderPlatform, ResourcesToCache, PrecompileMode);
+#else
 			CacheShadersForResources(ShaderPlatform, ResourcesToCache, PrecompileMode);
+#endif
+		}
+	}
+}
+
+void UMaterial::FinishCacheResourceShadersForRendering()
+{
+	if (FApp::CanEverRender())
+	{
+#if WITH_EDITOR
+		for (FMaterialResource* MaterialResource : MaterialResources)
+		{
+			MaterialResource->FinishCacheShaders();
 		}
 
-#if WITH_EDITOR
 		FString AdditionalFormatToCache = GCompileMaterialsForShaderFormatCVar->GetString();
 		if (!AdditionalFormatToCache.IsEmpty())
 		{
@@ -7535,19 +7558,34 @@ void UMaterial::AllMaterialsCacheResourceShadersForRendering(bool bUpdateProgres
  		return ((const UMaterial&)L).IsDefaultMaterial() > ((const UMaterial&)R).IsDefaultMaterial();
 	});
 
+#if WITH_EDITOR
+	// Default materials are cached completely first, then every other material begins so their translation DDC lookups overlap, and finishes as they complete.
+	const EMaterialShaderPrecompileMode PrecompileMode = bCacheAllRemainingShaders ? EMaterialShaderPrecompileMode::Default : EMaterialShaderPrecompileMode::None;
+
+	const int32 NumDefaultMaterials = (int32)Algo::CountIf(MaterialArray, [](const UObject* MaterialObj) { return ((const UMaterial*)MaterialObj)->IsDefaultMaterial(); });
+
+	CacheMaterialsForBulkRecompile(MaterialArray.Num(), NumDefaultMaterials,
+		[&MaterialArray, PrecompileMode](int32 MaterialIndex)
+		{
+			((UMaterial*)MaterialArray[MaterialIndex])->BeginCacheResourceShadersForRendering(false, PrecompileMode);
+		},
+		[&MaterialArray, &SlowTask, bUpdateProgressDialog, TaskIncrement](int32 MaterialIndex)
+		{
+			((UMaterial*)MaterialArray[MaterialIndex])->FinishCacheResourceShadersForRendering();
+
+			if (bUpdateProgressDialog)
+			{
+				SlowTask.EnterProgressFrame(TaskIncrement);
+			}
+		});
+#else
 	for (UObject* MaterialObj : MaterialArray)
 	{
 		UMaterial* Material = (UMaterial*)MaterialObj;
 
 		Material->CacheResourceShadersForRendering(false, bCacheAllRemainingShaders ? EMaterialShaderPrecompileMode::Default : EMaterialShaderPrecompileMode::None);
-
-#if WITH_EDITOR
-		if (bUpdateProgressDialog)
-		{
-			SlowTask.EnterProgressFrame(TaskIncrement);
-		}
-#endif // WITH_EDITOR
 	}
+#endif // WITH_EDITOR
 }
 
 /**

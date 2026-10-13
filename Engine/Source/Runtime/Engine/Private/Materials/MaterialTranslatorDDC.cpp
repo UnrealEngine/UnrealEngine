@@ -3,18 +3,24 @@
 
 #if WITH_EDITOR
 
+#include "Async/ManualResetEvent.h"
+#include "Containers/BitArray.h"
+#include "Containers/Queue.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheRecord.h"
 #include "DerivedDataRequestOwner.h"
+#include "HAL/CriticalSection.h"
 #include "MaterialShader.h"
 #include "MaterialShaderType.h"
 #include "MaterialSharedPrivate.h"
 #include "MaterialTranslator.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/Optional.h"
+#include "Misc/ScopeLock.h"
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/ShaderKeyGenerator.h"
+#include "Templates/Function.h"
 
 // MIR translator DDC versioning.
 //
@@ -27,12 +33,19 @@
 // Bump this GUID when changing anything that affects what we serialize into MIR DDC entries
 //
 // When MIR is no longer experimental, promote this to FDevSystemGuids::MaterialIRTranslationDDCVersion for branch-overridable versioning.
-static FGuid const GMaterialIRTranslationDDCVersion(0x9FE05EC6, 0x1A334C1E, 0x9C8AAB26, 0xFEC5EFC2);
+static FGuid const GMaterialIRTranslationDDCVersion(0xFE83EE8C, 0x2DC5482B, 0x84E41FDB, 0xD09C4FAB);
 
 static UE::DerivedData::FCacheBucket const GMaterialIRTranslationDDCBucket = UE::DerivedData::FCacheBucket(TEXT("MaterialIRTranslation"));
 static UE::DerivedData::FValueId const GMaterialIRCompilationOutputId      = UE::DerivedData::FValueId::FromName("FMaterialIR_CompilationOutput");
 static UE::DerivedData::FValueId const GMaterialIRShaderParamsId           = UE::DerivedData::FValueId::FromName("FMaterialIR_ShaderParams");
 static UE::DerivedData::FValueId const GMaterialIREnvironmentId            = UE::DerivedData::FValueId::FromName("FMaterialIR_Environment");
+
+static TAutoConsoleVariable<bool> CVarPrefetchTranslationDDC(
+	TEXT("r.Material.Translator.PrefetchTranslationDDC"),
+	true,
+	TEXT("When enabled, bulk recompiles (preview platform switch, quality change) issue every MIR translation DDC lookup up front\n")
+	TEXT("as one batched request, instead of blocking on one round trip per material."),
+	ECVF_Default);
 
 void AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen)
 {
@@ -56,13 +69,20 @@ static FString GetMIRTranslationRequestName(const FMaterial& Material)
 
 // The shader map key string plus a MIR-specific suffix. Bumping the local GMaterialIRTranslationDDCVersion invalidates only
 // MIR entries, bumping the legacy MaterialTranslationDDCVersion invalidates both.
-FIoHash ComputeMIRTranslationDDCKeyHash(const FMaterial& Material, const FMaterialShaderMapId& ShaderMapId)
+static FIoHash ComputeMIRTranslationDDCKeyHash(const FMaterialShaderMapId& ShaderMapId, const FConservativeShaderParameters& ShaderParameters, EShaderPlatform ShaderPlatform)
 {
 	TUtf8StringBuilder<2048> MirKeyBuilder;
-	MirKeyBuilder << GetMaterialShaderMapKeyString(ShaderMapId, FConservativeShaderParameters(&Material), Material.GetShaderPlatform(), false);
+	MirKeyBuilder << GetMaterialShaderMapKeyString(ShaderMapId, ShaderParameters, ShaderPlatform, false);
 	MirKeyBuilder << UTF8TEXTVIEW("_MIR_");
 	GMaterialIRTranslationDDCVersion.AppendString(MirKeyBuilder, EGuidFormats::Digits);
 	return FIoHash::HashBuffer(MakeMemoryView(MirKeyBuilder));
+}
+
+static bool AreShaderParametersIdentical(const FMaterialShaderParameters& A, const FMaterialShaderParameters& B)
+{
+	// The base is zero-filled and hashed as raw bytes by the layout cache, so a byte compare matches its notion of identity.
+	return FMemory::Memcmp(static_cast<const FMaterialShaderParametersBase*>(&A), static_cast<const FMaterialShaderParametersBase*>(&B), sizeof(FMaterialShaderParametersBase)) == 0
+		&& A.MaterialShaderTags == B.MaterialShaderTags;
 }
 
 // Returns false when the record is missing any of the values BuildMIRTranslationRecord writes.
@@ -139,6 +159,280 @@ static UE::DerivedData::FCacheRecord BuildMIRTranslationRecord(
 	return RecordBuilder.Build();
 }
 
+namespace
+{
+	// Overlaps the MIR translation DDC lookups of a bulk recompile instead of blocking on one round trip per material.
+	// Alive on the game thread for the duration of CacheWithMaterialTranslationPrefetch.
+	struct FMaterialTranslationPrefetchBatch
+	{
+		struct FLookup
+		{
+			UE::DerivedData::FCacheGetRequest Request;
+			TArray<int32, TInlineAllocator<1>> Owners;
+			UE::FManualResetEvent Completed;
+
+			// Guarded by Lock. Record is only set by a hit.
+			TOptional<UE::DerivedData::FCacheRecord> Record;
+			bool bTaken = false;
+		};
+
+		// The key a prefetched resource was looked up with, reused by translation when its id and parameters are unchanged.
+		struct FPrefetchedKey
+		{
+			FMaterialShaderMapId ShaderMapId;
+			FConservativeShaderParameters ShaderParameters;
+			FIoHash KeyHash;
+		};
+
+		explicit FMaterialTranslationPrefetchBatch(int32 NumOwners);
+		~FMaterialTranslationPrefetchBatch();
+
+		void OnLookupComplete(UE::DerivedData::FCacheGetResponse&& Response);
+		void Dispatch();
+		void ForEachOwner(TFunctionRef<void(int32 OwnerIndex)> Visitor);
+
+		// Lookups, LookupIndexByKey and the owner count are fixed once dispatched, so DDC callbacks read them without the lock.
+		TArray<TUniquePtr<FLookup>> Lookups;
+		TMap<FIoHash, int32> LookupIndexByKey;
+		TMap<const FMaterial*, FPrefetchedKey> KeyByMaterial;
+		TArray<int32> PendingLookupsPerOwner;
+		TQueue<int32, EQueueMode::Mpsc> ReadyOwners;
+		FCriticalSection Lock;
+		UE::DerivedData::FRequestOwner RequestOwner{ UE::DerivedData::EPriority::Highest };
+		FMaterialTranslationPrefetchBatch* PreviousActive = nullptr;
+		int32 CurrentOwner = INDEX_NONE;
+		bool bDispatched = false;
+	};
+}
+
+// Set on the game thread for the lifetime of a FMaterialTranslationPrefetchBatch.
+static FMaterialTranslationPrefetchBatch* GActiveTranslationPrefetch = nullptr;
+
+FMaterialTranslationPrefetchBatch::FMaterialTranslationPrefetchBatch(int32 NumOwners)
+{
+	PendingLookupsPerOwner.SetNumZeroed(NumOwners);
+	PreviousActive = GActiveTranslationPrefetch;
+	GActiveTranslationPrefetch = this;
+}
+
+FMaterialTranslationPrefetchBatch::~FMaterialTranslationPrefetchBatch()
+{
+	GActiveTranslationPrefetch = PreviousActive;
+
+	// Waits for in-flight callbacks, which reference this batch.
+	RequestOwner.Cancel();
+}
+
+void FMaterialTranslationPrefetchBatch::OnLookupComplete(UE::DerivedData::FCacheGetResponse&& Response)
+{
+	FLookup& Lookup = *Lookups[(int32)Response.UserData];
+	{
+		FScopeLock ScopeLock(&Lock);
+		if (Response.Status == UE::DerivedData::EStatus::Ok)
+		{
+			Lookup.Record.Emplace(MoveTemp(Response.Record));
+		}
+
+		for (const int32 OwnerIndex : Lookup.Owners)
+		{
+			if (--PendingLookupsPerOwner[OwnerIndex] == 0)
+			{
+				ReadyOwners.Enqueue(OwnerIndex);
+			}
+		}
+	}
+	Lookup.Completed.Notify();
+}
+
+void FMaterialTranslationPrefetchBatch::Dispatch()
+{
+	bDispatched = true;
+	CurrentOwner = INDEX_NONE;
+
+	for (int32 OwnerIndex = 0; OwnerIndex < PendingLookupsPerOwner.Num(); ++OwnerIndex)
+	{
+		if (PendingLookupsPerOwner[OwnerIndex] == 0)
+		{
+			ReadyOwners.Enqueue(OwnerIndex);
+		}
+	}
+
+	if (Lookups.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<UE::DerivedData::FCacheGetRequest> Requests;
+	Requests.Reserve(Lookups.Num());
+	for (const TUniquePtr<FLookup>& Lookup : Lookups)
+	{
+		Requests.Add(Lookup->Request);
+	}
+
+	UE::DerivedData::GetCache().Get(Requests, RequestOwner, [this](UE::DerivedData::FCacheGetResponse&& Response)
+	{
+		OnLookupComplete(MoveTemp(Response));
+	});
+}
+
+void FMaterialTranslationPrefetchBatch::ForEachOwner(TFunctionRef<void(int32 OwnerIndex)> Visitor)
+{
+	const int32 NumOwners = PendingLookupsPerOwner.Num();
+	TBitArray<> Visited(false, NumOwners);
+	auto VisitOnce = [&Visited, &Visitor](int32 OwnerIndex)
+	{
+		if (!Visited[OwnerIndex])
+		{
+			Visited[OwnerIndex] = true;
+			Visitor(OwnerIndex);
+		}
+	};
+
+	int32 NextInOrder = 0;
+
+	// When nothing has completed, progress in index order rather than idling, the visited owner then blocks on its own lookups.
+	for (;;)
+	{
+		int32 ReadyOwner = INDEX_NONE;
+		if (ReadyOwners.Dequeue(ReadyOwner))
+		{
+			VisitOnce(ReadyOwner);
+			continue;
+		}
+
+		while (NextInOrder < NumOwners && Visited[NextInOrder])
+		{
+			++NextInOrder;
+		}
+
+		if (NextInOrder == NumOwners)
+		{
+			break;
+		}
+		VisitOnce(NextInOrder);
+	}
+}
+
+static bool IsMaterialTranslationPrefetchEnabled()
+{
+	// Prefetched lookups are waited on with an event, which cannot run the DDC work inline the way FRequestOwner::Wait can.
+	return IsInGameThread() && FPlatformProcess::SupportsMultithreading() && CVarPrefetchTranslationDDC.GetValueOnGameThread();
+}
+
+void CacheWithMaterialTranslationPrefetch(int32 NumOwners, int32 NumLeadingOwners, TFunctionRef<void(int32 OwnerIndex)> BeginOwner, TFunctionRef<void(int32 OwnerIndex)> FinishOwner)
+{
+	// Leading owners, or every owner when the prefetch is off, are cached completely one at a time before the rest begin.
+	const int32 NumSerialOwners = IsMaterialTranslationPrefetchEnabled() ? FMath::Clamp(NumLeadingOwners, 0, NumOwners) : NumOwners;
+	for (int32 OwnerIndex = 0; OwnerIndex < NumSerialOwners; ++OwnerIndex)
+	{
+		BeginOwner(OwnerIndex);
+		FinishOwner(OwnerIndex);
+	}
+
+	if (NumSerialOwners == NumOwners)
+	{
+		return;
+	}
+
+	FMaterialTranslationPrefetchBatch Batch(NumOwners - NumSerialOwners);
+	for (int32 BatchIndex = 0; BatchIndex < NumOwners - NumSerialOwners; ++BatchIndex)
+	{
+		Batch.CurrentOwner = BatchIndex;
+		BeginOwner(NumSerialOwners + BatchIndex);
+	}
+
+	Batch.Dispatch();
+	Batch.ForEachOwner([NumSerialOwners, &FinishOwner](int32 BatchIndex)
+	{
+		FinishOwner(NumSerialOwners + BatchIndex);
+	});
+}
+
+void QueueMaterialTranslationPrefetch(const FMaterial& Material, const FMaterialShaderMapId& ShaderMapId)
+{
+	FMaterialTranslationPrefetchBatch* const Batch = IsInGameThread() ? GActiveTranslationPrefetch : nullptr;
+	if (!Batch || Batch->bDispatched || Batch->CurrentOwner == INDEX_NONE || !ShaderMapId.bUsingNewHLSLGenerator || !IsMIRTranslationDDCAllowed(Material))
+	{
+		return;
+	}
+
+	FConservativeShaderParameters ShaderParameters(&Material);
+	const FIoHash KeyHash = ComputeMIRTranslationDDCKeyHash(ShaderMapId, ShaderParameters, Material.GetShaderPlatform());
+	Batch->KeyByMaterial.Add(&Material, FMaterialTranslationPrefetchBatch::FPrefetchedKey{ ShaderMapId, MoveTemp(ShaderParameters), KeyHash });
+
+	int32& LookupIndex = Batch->LookupIndexByKey.FindOrAdd(KeyHash, INDEX_NONE);
+	if (LookupIndex == INDEX_NONE)
+	{
+		LookupIndex = Batch->Lookups.Num();
+		FMaterialTranslationPrefetchBatch::FLookup& NewLookup = *Batch->Lookups.Add_GetRef(MakeUnique<FMaterialTranslationPrefetchBatch::FLookup>());
+
+		NewLookup.Request.Name = GetMIRTranslationRequestName(Material);
+		NewLookup.Request.Key = { GMaterialIRTranslationDDCBucket, KeyHash };
+		NewLookup.Request.Policy = UE::DerivedData::ECachePolicy::Default;
+		NewLookup.Request.UserData = (uint64)LookupIndex;
+	}
+
+	FMaterialTranslationPrefetchBatch::FLookup& Lookup = *Batch->Lookups[LookupIndex];
+	if (!Lookup.Owners.Contains(Batch->CurrentOwner))
+	{
+		Lookup.Owners.Add(Batch->CurrentOwner);
+		++Batch->PendingLookupsPerOwner[Batch->CurrentOwner];
+	}
+}
+
+enum class EPrefetchedTranslationLookup : uint8
+{
+	NotPrefetched,
+	Hit,
+	Miss,
+};
+
+// Takes the active batch's lookup for KeyHash, waiting for it to complete.
+static EPrefetchedTranslationLookup TakePrefetchedTranslationLookup(const FIoHash& KeyHash, TOptional<UE::DerivedData::FCacheRecord>& OutRecord)
+{
+	FMaterialTranslationPrefetchBatch* const Batch = IsInGameThread() ? GActiveTranslationPrefetch : nullptr;
+	const int32* LookupIndex = (Batch && Batch->bDispatched) ? Batch->LookupIndexByKey.Find(KeyHash) : nullptr;
+	if (!LookupIndex)
+	{
+		return EPrefetchedTranslationLookup::NotPrefetched;
+	}
+
+	FMaterialTranslationPrefetchBatch::FLookup& Lookup = *Batch->Lookups[*LookupIndex];
+	Lookup.Completed.Wait();
+
+	FScopeLock ScopeLock(&Batch->Lock);
+
+	// Shader maps are registered by id, so a second resource with the same key is normally served by FindId before translating.
+	if (Lookup.bTaken)
+	{
+		return EPrefetchedTranslationLookup::NotPrefetched;
+	}
+	Lookup.bTaken = true;
+
+	if (!Lookup.Record.IsSet())
+	{
+		return EPrefetchedTranslationLookup::Miss;
+	}
+
+	OutRecord = MoveTemp(Lookup.Record);
+	Lookup.Record.Reset();
+	return EPrefetchedTranslationLookup::Hit;
+}
+
+FIoHash FindOrComputeMIRTranslationDDCKeyHash(const FMaterial& Material, const FMaterialShaderMapId& ShaderMapId)
+{
+	FConservativeShaderParameters ShaderParameters(&Material);
+
+	const FMaterialTranslationPrefetchBatch* const Batch = IsInGameThread() ? GActiveTranslationPrefetch : nullptr;
+	const FMaterialTranslationPrefetchBatch::FPrefetchedKey* Prefetched = Batch ? Batch->KeyByMaterial.Find(&Material) : nullptr;
+	if (Prefetched && Prefetched->ShaderMapId == ShaderMapId && AreShaderParametersIdentical(Prefetched->ShaderParameters, ShaderParameters))
+	{
+		return Prefetched->KeyHash;
+	}
+
+	return ComputeMIRTranslationDDCKeyHash(ShaderMapId, ShaderParameters, Material.GetShaderPlatform());
+}
+
 bool GetMIRTranslationFromDDC(
 	const FIoHash& KeyHash,
 	const FMaterial& Material,
@@ -146,6 +440,7 @@ bool GetMIRTranslationFromDDC(
 	FMaterialCompilationOutput& OutCompilationOutput,
 	TMap<FString, FString>& OutShaderStringParameters,
 	FShaderCompilerEnvironment& OutEnvironment,
+	bool& bOutPrefetched,
 	double& OutDeserializeSeconds)
 {
 	using namespace UE::DerivedData;
@@ -153,24 +448,28 @@ bool GetMIRTranslationFromDDC(
 	OutDeserializeSeconds = 0.0;
 
 	TOptional<FCacheRecord> Record;
-	FRequestOwner RequestOwner{ EPriority::Highest };
-	FCacheGetRequest Request;
-	Request.Name = GetMIRTranslationRequestName(Material);
-	Request.Key = { GMaterialIRTranslationDDCBucket, KeyHash };
-	Request.Policy = ECachePolicy::Default;
+	bOutPrefetched = TakePrefetchedTranslationLookup(KeyHash, Record) != EPrefetchedTranslationLookup::NotPrefetched;
+	if (!bOutPrefetched)
+	{
+		FRequestOwner RequestOwner{ EPriority::Highest };
+		FCacheGetRequest Request;
+		Request.Name = GetMIRTranslationRequestName(Material);
+		Request.Key = { GMaterialIRTranslationDDCBucket, KeyHash };
+		Request.Policy = ECachePolicy::Default;
 
-	GetCache().Get(
-		{ Request },
-		RequestOwner,
-		[&Record](FCacheGetResponse&& Response)
-		{
-			if (Response.Status == EStatus::Ok)
+		GetCache().Get(
+			{ Request },
+			RequestOwner,
+			[&Record](FCacheGetResponse&& Response)
 			{
-				Record.Emplace(MoveTemp(Response.Record));
-			}
-		});
+				if (Response.Status == EStatus::Ok)
+				{
+					Record.Emplace(MoveTemp(Response.Record));
+				}
+			});
 
-	RequestOwner.Wait();
+		RequestOwner.Wait();
+	}
 
 	if (!Record.IsSet())
 	{

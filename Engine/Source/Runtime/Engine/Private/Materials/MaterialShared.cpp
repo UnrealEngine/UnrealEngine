@@ -75,6 +75,7 @@
 #include "Engine/NeuralProfile.h"
 
 #include "MaterialTranslator.h"
+#include "MaterialTranslatorDDC.h"
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MaterialInsights.h"
 #include "Materials/MaterialExpressionCustom.h"
@@ -155,9 +156,9 @@ static TAutoConsoleVariable<int32> CVarMaterialTranslatorDefaultProfile(
 	TEXT(" 1: Strict - deviates from the legacy translator for stricter, more correct semantics"),
 	FConsoleVariableDelegate::CreateStatic([](IConsoleVariable*)
 	{
-		FGlobalComponentRecreateRenderStateContext Recreate;
-		UMaterial::AllMaterialsCacheResourceShadersForRendering();
-		UMaterialInstance::AllMaterialsCacheResourceShadersForRendering();
+#if WITH_EDITOR
+		RecacheAllMaterialsForTranslatorChange();
+#endif
 	}),
 	ECVF_RenderThreadSafe);
 
@@ -3266,6 +3267,12 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 					TRefCountPtr<FMaterialShaderMap> LoadedShaderMap;
 					CacheShadersPending = FMaterialShaderMap::BeginLoadFromDerivedDataCache(this, ShaderMapId, GetShaderPlatform(), TargetPlatform, LoadedShaderMap, DDCKeyHash);
 				}
+			}
+
+			// Nothing in memory and no full shader map load, so FinishCacheShaders will translate. Lets a bulk recompile overlap the lookup.
+			if (!ShaderMap && !CacheShadersPending.IsValid() && !FPlatformProperties::RequiresCookedData() && !IsUsedForMaterialStats())
+			{
+				QueueMaterialTranslationPrefetch(*this, ShaderMapId);
 			}
 
 			if (IsUsedForMaterialStats())

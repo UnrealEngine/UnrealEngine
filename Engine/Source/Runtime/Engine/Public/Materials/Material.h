@@ -1788,6 +1788,12 @@ private:
 	 */
 	void CacheResourceShadersForRendering(bool bRegenerateId, EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Default);
 
+	/** First half of CacheResourceShadersForRendering, begins caching the resources of the active feature levels. */
+	void BeginCacheResourceShadersForRendering(bool bRegenerateId, EMaterialShaderPrecompileMode PrecompileMode);
+
+	/** Second half of CacheResourceShadersForRendering, finishes caching whichever current resources were begun and recaches uniform expressions. */
+	void FinishCacheResourceShadersForRendering();
+
 #if WITH_EDITOR
 	/**
 	 * Cache resource shaders for cooking on the given shader platform.

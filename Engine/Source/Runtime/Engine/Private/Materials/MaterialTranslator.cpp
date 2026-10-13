@@ -67,21 +67,6 @@ bool UE::MaterialInterface::Private::ShouldUseNewTranslator(bool bOverridden, bo
 	return bOverridden ? bIsEnabled : (Mode == 2);
 }
 
-static void OnNewMaterialTranslatorCVarChanged()
-{
-	static TOptional<int32> PreviousMode;
-	const int32 CurrentMode = CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnGameThread();
-	if (PreviousMode.Get(CurrentMode) != CurrentMode)
-	{
-		FGlobalComponentRecreateRenderStateContext Recreate;
-		UMaterial::AllMaterialsCacheResourceShadersForRendering();
-		UMaterialInstance::AllMaterialsCacheResourceShadersForRendering();
-	}
-	PreviousMode = CurrentMode;
-}
-
-static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelegate::CreateStatic(&OnNewMaterialTranslatorCVarChanged));
-
 #if WITH_EDITOR
 
 static TAutoConsoleVariable<bool> CVarMaterialIREnableDumpIRGraph(
@@ -256,6 +241,36 @@ static TAutoConsoleVariable<float> CVarMaterialTranslationTimeDisplayThreshold(
 	1.0f,
 	TEXT("Time in seconds at or above which a material translation is logged at Display verbosity. Faster translations are logged at Verbose verbosity instead. Translations that failed or were served from the DDC are not logged."));
 
+// Non-zero while RecacheAllMaterialsForTranslatorChange runs.
+static int32 GTranslatorChangeRecompileDepth = 0;
+// Non-zero while CacheMaterialsForBulkRecompile runs.
+static int32 GBulkMaterialRecompileDepth = 0;
+
+void RecacheAllMaterialsForTranslatorChange()
+{
+	check(IsInGameThread());
+	++GTranslatorChangeRecompileDepth;
+	{
+		FGlobalComponentRecreateRenderStateContext Recreate;
+		UMaterial::AllMaterialsCacheResourceShadersForRendering();
+		UMaterialInstance::AllMaterialsCacheResourceShadersForRendering();
+	}
+	--GTranslatorChangeRecompileDepth;
+}
+
+static void OnNewMaterialTranslatorCVarChanged()
+{
+	static TOptional<int32> PreviousMode;
+	const int32 CurrentMode = CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnGameThread();
+	if (PreviousMode.Get(CurrentMode) != CurrentMode)
+	{
+		RecacheAllMaterialsForTranslatorChange();
+	}
+	PreviousMode = CurrentMode;
+}
+
+static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelegate::CreateStatic(&OnNewMaterialTranslatorCVarChanged));
+
 // Whether translation should be preceded by a legacy compatibility pass. 
 static bool ShouldRunLegacyCompatibilityValidation(FTranslateMaterialParams const& Params)
 {
@@ -278,6 +293,12 @@ static bool ShouldRunLegacyCompatibilityValidation(FTranslateMaterialParams cons
 
 	// The stats panel retranslates a graph the editing resource already validated.
 	if (Params.Material->IsUsedForMaterialStats())
+	{
+		return false;
+	}
+
+	// No need to validate during a bulk recompile of unchanged material assets, translator changes still validate.
+	if (GBulkMaterialRecompileDepth > 0 && GTranslatorChangeRecompileDepth == 0 && IsInGameThread())
 	{
 		return false;
 	}
@@ -323,6 +344,14 @@ static bool RunLegacyCompatibilityValidation(FTranslateMaterialParams const& Par
 	}
 
 	return bLegacyAccepted;
+}
+
+void CacheMaterialsForBulkRecompile(int32 NumOwners, int32 NumLeadingOwners, TFunctionRef<void(int32 OwnerIndex)> BeginOwner, TFunctionRef<void(int32 OwnerIndex)> FinishOwner)
+{
+	check(IsInGameThread());
+	++GBulkMaterialRecompileDepth;
+	CacheWithMaterialTranslationPrefetch(NumOwners, NumLeadingOwners, BeginOwner, FinishOwner);
+	--GBulkMaterialRecompileDepth;
 }
 
 bool TranslateMaterialToHLSL(const FTranslateMaterialParams& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
@@ -449,7 +478,7 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 	// Diagnostic translation logging, gated by the same flag as the legacy translator (HLSLMaterialTranslator.cpp:1188).
 	static bool const bVerbose = FParse::Param(FCommandLine::Get(), TEXT("verbosematerialtranslation"));
 
-	FIoHash const DDCKeyHash = ComputeMIRTranslationDDCKeyHash(*Material, *Params.ShaderMapId);
+	FIoHash const DDCKeyHash = FindOrComputeMIRTranslationDDCKeyHash(*Material, *Params.ShaderMapId);
 
 	if (bVerbose)
 	{
@@ -482,14 +511,15 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 		FMaterialCompilationOutput DDCCompilationOutput;
 		TMap<FString, FString> DDCShaderStringParameters;
 		FShaderCompilerEnvironment DDCEnvironment;
+		bool bPrefetched = false;
 		double DeserializeSeconds = 0.0;
 
-		const bool bDDCHit = GetMIRTranslationFromDDC(DDCKeyHash, *Material, Params.TargetPlatform, DDCCompilationOutput, DDCShaderStringParameters, DDCEnvironment, DeserializeSeconds);
+		const bool bDDCHit = GetMIRTranslationFromDDC(DDCKeyHash, *Material, Params.TargetPlatform, DDCCompilationOutput, DDCShaderStringParameters, DDCEnvironment, bPrefetched, DeserializeSeconds);
 		STAT(DDCRequestSerializeTime = DeserializeSeconds);
 
 		if (bVerbose)
 		{
-			UE_LOGF(LogMaterial, Display, "[MIR-DDC] MIR DDC %s for %ls", bDDCHit ? "HIT" : "MISS", *MaterialInterface->GetName());
+			UE_LOGF(LogMaterial, Display, "[MIR-DDC] MIR DDC %s%s for %ls", bDDCHit ? "HIT" : "MISS", bPrefetched ? " (prefetched)" : "", *MaterialInterface->GetName());
 		}
 
 		if (bDDCHit)
