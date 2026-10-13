@@ -39,6 +39,10 @@
 #include "GraphEditorSettings.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Materials/MaterialExpressionComment.h"
+#include "AssetToolsModule.h"
+#include "IAssetTools.h"
+#include "Misc/FeedbackContext.h"
+#include "RenderUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialEditingLibrary)
 
@@ -539,6 +543,24 @@ namespace MaterialEditingLibraryImpl
 			return nullptr;
 		}
 		return Collection;
+	}
+
+	// Raises and returns false if the function is null or is an instance whose parent chain does not reach a
+	// MaterialFunction, since then it has no input or output nodes to read pins from.
+	bool RequireFunctionWithPins(const UMaterialFunctionInterface* Function)
+	{
+		if (!Function)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("Function must not be null."));
+			return false;
+		}
+
+		if (!Function->GetBaseFunction())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("MaterialFunctionInstance '%s' has no parent function, so it has no pins."), *Function->GetPathName()));
+			return false;
+		}
+		return true;
 	}
 }
 
@@ -2621,4 +2643,171 @@ TArray<UMaterialExpression*> UMaterialEditingLibrary::GetNodesInComment(UMateria
 		}
 	}
 	return NodesInComment;
+}
+
+TArray<FMaterialFunctionLibraryEntry> UMaterialEditingLibrary::GetMaterialFunctionLibrary()
+{
+	TArray<FMaterialFunctionLibraryEntry> Library;
+
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
+
+	TArray<FAssetData> AssetDataList;
+	AssetRegistry.GetAssetsByClass(UMaterialFunction::StaticClass()->GetClassPathName(), AssetDataList);
+
+	for (const FAssetData& AssetData : AssetDataList)
+	{
+		if (!AssetData.GetTagValueRef<bool>("bExposeToLibrary"))
+		{
+			continue;
+		}
+
+		if (AssetData.IsAssetLoaded() && AssetData.GetAsset()->GetOutermost() == GetTransientPackage())
+		{
+			continue;
+		}
+
+		if (!AssetTools.IsAssetVisible(AssetData))
+		{
+			continue;
+		}
+
+		TArray<FString> LibraryCategories;
+		{
+			const FString LibraryCategoriesString = AssetData.GetTagValueRef<FString>("LibraryCategories");
+			if (!LibraryCategoriesString.IsEmpty())
+			{
+				if (FArrayProperty* LibraryCategoriesProperty = FindFieldChecked<FArrayProperty>(UMaterialFunction::StaticClass(), TEXT("LibraryCategories")))
+				{
+					uint8* DestAddr = (uint8*)(&LibraryCategories);
+					LibraryCategoriesProperty->ImportText_Direct(*LibraryCategoriesString, DestAddr, nullptr, PPF_None, GWarn);
+				}
+			}
+		}
+
+		FMaterialFunctionLibraryEntry Entry;
+		{
+			const FString LibraryCategoriesString = AssetData.GetTagValueRef<FString>("LibraryCategoriesText");
+			if (!LibraryCategoriesString.IsEmpty())
+			{
+				FArrayProperty* LibraryCategoriesProperty = FindFieldChecked<FArrayProperty>(UMaterialFunction::StaticClass(), GET_MEMBER_NAME_CHECKED(UMaterialFunction, LibraryCategoriesText));
+				uint8* DestAddr = (uint8*)(&Entry.Categories);
+				LibraryCategoriesProperty->ImportText_Direct(*LibraryCategoriesString, DestAddr, nullptr, PPF_None, GWarn);
+			}
+
+			for (const FString& Category : LibraryCategories)
+			{
+				if (!Entry.Categories.ContainsByPredicate([&Category](const FText& Text) { return Text.ToString() == Category; }))
+				{
+					Entry.Categories.Add(FText::FromString(Category));
+				}
+			}
+
+			if (Entry.Categories.IsEmpty())
+			{
+				Entry.Categories.Add(NSLOCTEXT("MaterialGraphSchema", "UncategorizedMaterialFunction", "Uncategorized"));
+			}
+		}
+
+		// SUBSTRATE_TODO: remove this when Substrate becomes the only shading path
+		const bool bIsSubstrateFunction = Entry.Categories.ContainsByPredicate([](const FText& Category) { return Category.ToString().Contains(TEXT("Substrate")); });
+		if (bIsSubstrateFunction && !Substrate::IsSubstrateEnabled())
+		{
+			continue;
+		}
+
+		const FString UserExposedCaption = AssetData.GetTagValueRef<FString>("UserExposedCaption");
+		Entry.Caption = UserExposedCaption.IsEmpty() ? AssetData.AssetName.ToString() : UserExposedCaption;
+		Entry.Description = AssetData.GetTagValueRef<FText>("Description");
+		Entry.Asset = AssetData;
+		Library.Add(MoveTemp(Entry));
+	}
+
+	return Library;
+}
+
+UMaterialExpressionMaterialFunctionCall* UMaterialEditingLibrary::CreateMaterialFunctionCall(UObject* MaterialOrFunction, UMaterialFunctionInterface* Function, int32 NodePosX, int32 NodePosY)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	if (!RequireExpressionCollection(MaterialOrFunction))
+	{
+		return nullptr;
+	}
+
+	if (!RequireFunctionWithPins(Function))
+	{
+		return nullptr;
+	}
+
+	// Checked here because SetMaterialFunction reports a circular call with a modal dialog and leaves the node empty.
+	UMaterialFunction* CallingFunction = Cast<UMaterialFunction>(MaterialOrFunction);
+	if (CallingFunction && Function->IsDependent(CallingFunction))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("MaterialFunction '%s' cannot call '%s': '%s' is that function, an instance of it, or already calls it, so the call would be circular."), *CallingFunction->GetPathName(), *Function->GetPathName(), *Function->GetPathName()));
+		return nullptr;
+	}
+
+	MaterialOrFunction->Modify();
+
+	// The function is set afterwards, as the editor does for an asset dropped on the graph, because CreateMaterialExpressionEx
+	// only applies a selected UMaterialFunction and would leave a call to a MaterialFunctionInstance empty.
+	UMaterial* Material = Cast<UMaterial>(MaterialOrFunction);
+	UMaterialExpressionMaterialFunctionCall* FunctionCall = CastChecked<UMaterialExpressionMaterialFunctionCall>(
+		CreateMaterialExpressionEx(Material, CallingFunction, UMaterialExpressionMaterialFunctionCall::StaticClass(), nullptr, NodePosX, NodePosY));
+	FunctionCall->SetMaterialFunction(Function);
+	NotifyMaterialEditorOfChange(Material);
+	return FunctionCall;
+}
+
+TArray<FMaterialFunctionInputInfo> UMaterialEditingLibrary::GetMaterialFunctionInputs(UMaterialFunctionInterface* Function)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	TArray<FMaterialFunctionInputInfo> InputInfos;
+	if (!RequireFunctionWithPins(Function))
+	{
+		return InputInfos;
+	}
+
+	TArray<FFunctionExpressionInput> FunctionInputs;
+	TArray<FFunctionExpressionOutput> FunctionOutputs;
+	Function->GetInputsAndOutputs(FunctionInputs, FunctionOutputs);
+
+	for (const FFunctionExpressionInput& FunctionInput : FunctionInputs)
+	{
+		const UMaterialExpressionFunctionInput* InputExpression = FunctionInput.ExpressionInput;
+
+		FMaterialFunctionInputInfo& InputInfo = InputInfos.AddDefaulted_GetRef();
+		InputInfo.Name = InputExpression->InputName;
+		InputInfo.Description = InputExpression->Description;
+		InputInfo.InputType = InputExpression->InputType;
+		InputInfo.bOptional = InputExpression->bUsePreviewValueAsDefault;
+		InputInfo.DefaultValue = FVector4(InputExpression->PreviewValue);
+		InputInfo.bDefaultIsExpression = InputInfo.bOptional && InputExpression->Preview.IsConnected();
+	}
+	return InputInfos;
+}
+
+TArray<FMaterialFunctionOutputInfo> UMaterialEditingLibrary::GetMaterialFunctionOutputs(UMaterialFunctionInterface* Function)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	TArray<FMaterialFunctionOutputInfo> OutputInfos;
+	if (!RequireFunctionWithPins(Function))
+	{
+		return OutputInfos;
+	}
+
+	TArray<FFunctionExpressionInput> FunctionInputs;
+	TArray<FFunctionExpressionOutput> FunctionOutputs;
+	Function->GetInputsAndOutputs(FunctionInputs, FunctionOutputs);
+
+	for (const FFunctionExpressionOutput& FunctionOutput : FunctionOutputs)
+	{
+		FMaterialFunctionOutputInfo& OutputInfo = OutputInfos.AddDefaulted_GetRef();
+		OutputInfo.Name = FunctionOutput.ExpressionOutput->OutputName;
+		OutputInfo.Description = FunctionOutput.ExpressionOutput->Description;
+	}
+	return OutputInfos;
 }

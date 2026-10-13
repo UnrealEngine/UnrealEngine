@@ -42,6 +42,7 @@
 
 #include "ScopedTransaction.h"
 #include "MaterialEditorUtilities.h"
+#include "MaterialEditingLibrary.h"
 #include "GraphEditorActions.h"
 #include "GraphEditorSettings.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -1012,128 +1013,26 @@ void UMaterialGraphSchema::GetMaterialFunctionActions(FGraphActionMenuBuilder& A
 		FromPinType = GetMaterialIOValueType(ActionMenuBuilder.FromPin);
 	}
 
-	// Load the asset registry module
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-	IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
-
-	// Collect a full list of assets with the specified class
-	TArray<FAssetData> AssetDataList;
-	AssetRegistryModule.Get().GetAssetsByClass(UMaterialFunction::StaticClass()->GetClassPathName(), AssetDataList);
-
-	for (const FAssetData& AssetData : AssetDataList)
+	for (const FMaterialFunctionLibraryEntry& Entry : UMaterialEditingLibrary::GetMaterialFunctionLibrary())
 	{
-		const bool bExposeToLibrary = AssetData.GetTagValueRef<bool>("bExposeToLibrary");
-
-		// If this was a function that was selected to be exposed to the library
-		if ( bExposeToLibrary )
+		if (ActionMenuBuilder.FromPin && !HasCompatibleConnection(Entry.Asset, FromPinType, ActionMenuBuilder.FromPin->Direction))
 		{
-			if(AssetData.IsAssetLoaded())
-			{
-				if(AssetData.GetAsset()->GetOutermost() == GetTransientPackage())
-				{
-					continue;
-				}
-			}
+			continue;
+		}
 
-			if (!AssetTools.IsAssetVisible(AssetData))
-			{
-				continue;
-			}
-
-			if (!ActionMenuBuilder.FromPin || HasCompatibleConnection(AssetData, FromPinType, ActionMenuBuilder.FromPin->Direction))
-			{
-				// Gather the relevant information from the asset data
-				const FString FunctionPathName = AssetData.GetObjectPathString();
-				TArray<FString> LibraryCategories;
-				{
-					const FString LibraryCategoriesString = AssetData.GetTagValueRef<FString>("LibraryCategories");
-					if ( !LibraryCategoriesString.IsEmpty() )
-					{
-						if (FArrayProperty* LibraryCategoriesProperty = FindFieldChecked<FArrayProperty>(UMaterialFunction::StaticClass(), TEXT("LibraryCategories")))
-						{
-							uint8* DestAddr = (uint8*)(&LibraryCategories);
-							LibraryCategoriesProperty->ImportText_Direct(*LibraryCategoriesString, DestAddr, NULL, PPF_None, GWarn);
-						}
-					}
-				}
-				TArray<FText> LibraryCategoriesText;
-				{
-					const FString LibraryCategoriesString = AssetData.GetTagValueRef<FString>("LibraryCategoriesText");
-					if ( !LibraryCategoriesString.IsEmpty() )
-					{
-						FArrayProperty* LibraryCategoriesProperty = FindFieldChecked<FArrayProperty>(UMaterialFunction::StaticClass(), GET_MEMBER_NAME_CHECKED(UMaterialFunction, LibraryCategoriesText));
-						uint8* DestAddr = (uint8*)(&LibraryCategoriesText);
-						LibraryCategoriesProperty->ImportText_Direct(*LibraryCategoriesString, DestAddr, NULL, PPF_None, GWarn);
-					}
-
-					for (const FString& Category : LibraryCategories)
-					{
-						if (!LibraryCategoriesText.ContainsByPredicate(
-							[&Category](const FText& Text)
-							{
-								return Text.ToString() == Category;
-							}
-							))
-						{
-							LibraryCategoriesText.Add(FText::FromString(Category));
-						}
-					}
-
-					if ( LibraryCategoriesText.Num() == 0 )
-					{
-						LibraryCategoriesText.Add( LOCTEXT("UncategorizedMaterialFunction", "Uncategorized") );
-					}
-
-					// When Substrate is disabled, skip all material function related to Substrate
-					// SUBSTRATE_TODO: remove this when Substrate becomes the only shading path
-					bool bSkipMaterialFunction = false;
-					for (const FText& Category : LibraryCategoriesText)
-					{
-						if (Category.ToString().Contains("Substrate"))
-						{
-							bSkipMaterialFunction = !Substrate::IsSubstrateEnabled();
-							break;
-						}
-					}
-					if (bSkipMaterialFunction)
-					{
-						continue;
-					}
-				}
-
-				FString FunctionName = FunctionPathName;
-
-				const FString UserExposedCaption = AssetData.GetTagValueRef<FString>("UserExposedCaption");
-				if (!UserExposedCaption.IsEmpty())
-				{
-					// If the UI user exposed name name is not empty, use it directly
-					FunctionName = UserExposedCaption;
-				}
-				else
-				{
-					// Extract the object name from the path
-					int32 PeriodIndex = FunctionPathName.Find(TEXT("."), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
-
-					if (PeriodIndex != INDEX_NONE)
-					{
-						FunctionName = FunctionPathName.Right(FunctionPathName.Len() - PeriodIndex - 1);
-					}
-				}
-				// Remove leading slash
-				const FText AssetPath = FText::FromString(AssetData.PackagePath.ToString().RightChop(1));
-				const FText Description = AssetData.GetTagValueRef<FText>("Description");
-				const FText Tooltip = FText::Format(LOCTEXT("MaterialFunctionActionTooltip", "Location: {0}\n{1}"), AssetPath, Description);
-				// For each category the function should belong to...
-				for (const FText& CategoryName : LibraryCategoriesText)
-				{
-					TSharedPtr<FMaterialGraphSchemaAction_NewFunctionCall> NewFunctionAction(new FMaterialGraphSchemaAction_NewFunctionCall(
-						CategoryName,
-						FText::FromString(FunctionName),
-						Tooltip, 0));
-					ActionMenuBuilder.AddAction(NewFunctionAction);
-					NewFunctionAction->FunctionPath = FunctionPathName;
-				}
-			}
+		const FString FunctionPathName = Entry.Asset.GetObjectPathString();
+		// Remove leading slash
+		const FText AssetPath = FText::FromString(Entry.Asset.PackagePath.ToString().RightChop(1));
+		const FText Tooltip = FText::Format(LOCTEXT("MaterialFunctionActionTooltip", "Location: {0}\n{1}"), AssetPath, Entry.Description);
+		// For each category the function should belong to...
+		for (const FText& CategoryName : Entry.Categories)
+		{
+			TSharedPtr<FMaterialGraphSchemaAction_NewFunctionCall> NewFunctionAction(new FMaterialGraphSchemaAction_NewFunctionCall(
+				CategoryName,
+				FText::FromString(Entry.Caption),
+				Tooltip, 0));
+			ActionMenuBuilder.AddAction(NewFunctionAction);
+			NewFunctionAction->FunctionPath = FunctionPathName;
 		}
 	}
 }

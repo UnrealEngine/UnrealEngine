@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "AssetRegistry/AssetData.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionFunctionInput.h"
 #include "SceneTypes.h"
 
 #include "MaterialEditingLibrary.generated.h"
@@ -12,6 +14,7 @@
 #define UE_API MATERIALEDITOR_API
 
 class UMaterialExpressionComment;
+class UMaterialExpressionMaterialFunctionCall;
 class UMaterialFunction;
 class UMaterialInstance;
 class FMaterialUpdateContext;
@@ -69,6 +72,74 @@ struct FDebugShaderInfo
 	/** Name of the shader type for this shader */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Statistics)
 	FName ShaderTypeName;
+};
+
+/** A material function listed in the Material Editor's function palette. Python reads the fields with get_editor_property, e.g. entry.get_editor_property("caption"). */
+USTRUCT()
+struct FMaterialFunctionLibraryEntry
+{
+	GENERATED_BODY()
+
+	/** The function asset. Listing does not load it; call get_asset() to load it before passing it to CreateMaterialFunctionCall. */
+	UPROPERTY(EditAnywhere, Category=MaterialFunction)
+	FAssetData Asset;
+
+	/** Title shown on the node: the function's UserExposedCaption, or its asset name when that is empty. */
+	UPROPERTY(EditAnywhere, Category=MaterialFunction)
+	FString Caption;
+
+	/** Palette categories the function is listed under. "Uncategorized" when the function sets none. */
+	UPROPERTY(EditAnywhere, Category=MaterialFunction)
+	TArray<FText> Categories;
+
+	UPROPERTY(EditAnywhere, Category=MaterialFunction)
+	FText Description;
+};
+
+/** One input pin of a material function, as it appears on a MaterialFunctionCall node. Python reads the fields with get_editor_property, e.g. pin.get_editor_property("name"). */
+USTRUCT()
+struct FMaterialFunctionInputInfo
+{
+	GENERATED_BODY()
+
+	/** Pin name, as accepted by ConnectMaterialExpressions and returned by GetMaterialExpressionInputNames. */
+	UPROPERTY(EditAnywhere, Category=MaterialFunction)
+	FName Name;
+
+	UPROPERTY(EditAnywhere, Category=MaterialFunction)
+	FString Description;
+
+	UPROPERTY(EditAnywhere, Category=MaterialFunction)
+	TEnumAsByte<EFunctionInputType> InputType = FunctionInput_Scalar;
+
+	/** Whether the pin may be left unconnected. A required pin left unconnected fails the material's compile. */
+	UPROPERTY(EditAnywhere, Category=MaterialFunction)
+	bool bOptional = false;
+
+	/**
+	 * Value an optional pin takes when left unconnected. Ignored when bDefaultIsExpression is true, and for texture,
+	 * bool and attribute inputs, whose default comes from the expression wired into the function's input node.
+	 */
+	UPROPERTY(EditAnywhere, Category=MaterialFunction)
+	FVector4 DefaultValue = FVector4(0.0, 0.0, 0.0, 0.0);
+
+	/** Whether an optional pin left unconnected takes its value from an expression inside the function instead of DefaultValue. */
+	UPROPERTY(EditAnywhere, Category=MaterialFunction)
+	bool bDefaultIsExpression = false;
+};
+
+/** One output pin of a material function, as it appears on a MaterialFunctionCall node. Python reads the fields with get_editor_property, e.g. pin.get_editor_property("name"). */
+USTRUCT()
+struct FMaterialFunctionOutputInfo
+{
+	GENERATED_BODY()
+
+	/** Pin name, as accepted by ConnectMaterialExpressions and returned by GetMaterialExpressionOutputNames. */
+	UPROPERTY(EditAnywhere, Category=MaterialFunction)
+	FName Name;
+
+	UPROPERTY(EditAnywhere, Category=MaterialFunction)
+	FString Description;
 };
 
 /** Blueprint library for creating/editing Materials */
@@ -160,6 +231,7 @@ public:
 
 	/** 
 	 *	Create a new material expression node within the supplied material 
+	 *	To call a material function, use CreateMaterialFunctionCall, which also creates the node's pins.
 	 *	@param	Material			Material asset to add an expression to
 	 *	@param	ExpressionClass		Class of expression to add
 	 *	@param	NodePosX			X position of new expression node
@@ -331,7 +403,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API FString GetMaterialPropertyInputNodeOutputName(UMaterial* Material, EMaterialProperty Property);
 
-	/** Get the array of input pin names for a material expression */
+	/** Get the array of input pin names for a material expression. For a MaterialFunctionCall, GetMaterialFunctionInputs also gives each pin's type and whether it is optional. */
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API TArray<FString> GetMaterialExpressionInputNames(UMaterialExpression* MaterialExpression);
 
@@ -339,7 +411,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API TArray<int32> GetMaterialExpressionInputTypes(UMaterialExpression* MaterialExpression);
 
-	/** Get the array of output pin names for a material expression */
+	/** Get the array of output pin names for a material expression. For a MaterialFunctionCall, GetMaterialFunctionOutputs also gives each pin's description. */
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API TArray<FString> GetMaterialExpressionOutputNames(UMaterialExpression* MaterialExpression);
 
@@ -706,6 +778,47 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable))
 	static UE_API TArray<UMaterialExpression*> GetNodesInComment(UMaterialExpressionComment* CommentBox);
+
+	/**
+	 * Returns the material functions the Material Editor's palette lists: every visible MaterialFunction asset with
+	 * Expose To Library set, engine and project alike. Narrow it with each entry's Asset.package_path or Categories.
+	 * No asset is loaded.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API TArray<FMaterialFunctionLibraryEntry> GetMaterialFunctionLibrary();
+
+	/**
+	 * Adds a MaterialFunctionCall node that calls Function to a Material or MaterialFunction, with its pins already
+	 * created. Function can be a MaterialFunction or a MaterialFunctionInstance. Wire the node with
+	 * ConnectMaterialExpressions using the names from GetMaterialFunctionInputs and GetMaterialFunctionOutputs.
+	 * Raises if the asset is neither a Material nor a MaterialFunction, if Function is null or is a
+	 * MaterialFunctionInstance with no parent function, or if MaterialOrFunction is a function that Function is, is an
+	 * instance of, or already calls, which would make the call circular.
+	 *
+	 * Like AddCommentBox, this edits the asset itself, not the copy an open Material Editor works on.
+	 *
+	 * @param	MaterialOrFunction	Material or MaterialFunction asset to add the node to
+	 * @param	Function			Material function or material function instance to call
+	 * @param	NodePosX			Graph-space X of the new node
+	 * @param	NodePosY			Graph-space Y of the new node
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API UMaterialExpressionMaterialFunctionCall* CreateMaterialFunctionCall(UObject* MaterialOrFunction, UMaterialFunctionInterface* Function, int32 NodePosX = 0, int32 NodePosY = 0);
+
+	/**
+	 * Returns the input pins a MaterialFunctionCall node gets when it calls Function, in pin order. The function does
+	 * not need to be placed in a graph first.
+	 * Raises if Function is null, or is a MaterialFunctionInstance with no parent function.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API TArray<FMaterialFunctionInputInfo> GetMaterialFunctionInputs(UMaterialFunctionInterface* Function);
+
+	/**
+	 * Returns the output pins a MaterialFunctionCall node gets when it calls Function, in pin order.
+	 * Raises if Function is null, or is a MaterialFunctionInstance with no parent function.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API TArray<FMaterialFunctionOutputInfo> GetMaterialFunctionOutputs(UMaterialFunctionInterface* Function);
 
 private:
 	static void RecompileMaterialInternal(const TArray<UMaterial*>& Material, const FOnItemComplete* OnItemComplete);
