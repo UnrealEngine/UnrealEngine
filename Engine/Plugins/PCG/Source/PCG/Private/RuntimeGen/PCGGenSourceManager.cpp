@@ -65,17 +65,24 @@ TSet<IPCGGenSourceBase*> FPCGGenSourceManager::GetAllGenSources(const APCGWorldA
 	TSet<IPCGGenSourceBase*> AllGenSources;
 	AllGenSources.Reserve(RegisteredGenSources.Num() + RegisteredNamedGenSources.Num());
 
-	for (TScriptInterface<IPCGGenSourceBase> GenSource : RegisteredGenSources)
+	for (TSet<TScriptInterface<IPCGGenSourceBase>>::TIterator It = RegisteredGenSources.CreateIterator(); It; ++It)
 	{
-		if (GenSource)
-		{
-			if (bDirty)
-			{
-				GenSource->Tick(Context);
-			}
+		const TScriptInterface<IPCGGenSourceBase>& GenSource = *It;
 
-			AllGenSources.Add(GenSource.GetInterface());
+		// Sources can be marked as garbage without OnUnregister or OnComponentDestroyed (e.g. during Blueprint reconstruction).
+		// Drop them now rather than waiting for their BeginDestroy, as GC nulls the object pointer and the entry no longer matches on unregister.
+		if (!IsValid(GenSource.GetObject()))
+		{
+			It.RemoveCurrent();
+			continue;
 		}
+
+		if (bDirty)
+		{
+			GenSource->Tick(Context);
+		}
+
+		AllGenSources.Add(GenSource.GetInterface());
 	}
 
 	for (const TPair<FName, TScriptInterface<IPCGGenSourceBase>>& NamedGenSource : RegisteredNamedGenSources)

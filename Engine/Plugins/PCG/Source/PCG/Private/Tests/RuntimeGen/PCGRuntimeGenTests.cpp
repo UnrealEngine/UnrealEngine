@@ -173,8 +173,10 @@ bool FPCGRuntimeGenSourceDestructionTest::RunTest(const FString&)
 			}
 
 			TestTrue("Source is tracked in its own world", Manager->RegisterGenSource(Source));
-			Source->ConditionalBeginDestroy();
-			TestFalse("BeginDestroy removes the source before purge", Manager->GetAllGenSources(Subsystem->GetPCGWorldActor()).Contains(Source));
+			// Mirror UActorComponent::BeginDestroy so the owner does not keep a garbage component until the purge.
+			Source->GetOwner()->RemoveOwnedComponent(Source);
+			Source->MarkAsGarbage();
+			TestFalse("Garbage source is removed before purge", Manager->GetAllGenSources(Subsystem->GetPCGWorldActor()).Contains(Source));
 		}
 
 		// Purge the previous world's objects while the editor's current world still exists.
