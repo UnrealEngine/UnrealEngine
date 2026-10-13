@@ -8,6 +8,7 @@
 #include "Animation/NamedValueArray.h"
 #include "Rigs/RigHierarchyDefines.h"
 #include "RigVMCore/RigVMExternalVariable.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #define UE_API CONTROLRIG_API
 
@@ -151,6 +152,10 @@ private:
 	UE_API void AddCustomUpdateFunction(CustomPropertyUpdateFunction&& InFunction);
 	UE_API void AddVariableFunction(const FRigVMExternalVariable& InVariable, FProperty* InSourceProperty);
 
+	// Builds the cached functions for SourceProperties. PropagateInputProperties also calls it, when the
+	// variable storage of the rig changed since the last build.
+	void BuildUpdateFunctions(UControlRig* TargetControlRig, const TArray<FName>& InDestPropertyNames);
+
 	/**
 	 * Cached functions for non property based source data
 	 */
@@ -171,6 +176,32 @@ private:
 
 	TArray<const uint8*> SourcePropertiesMemory;
 	TArray<FName> DestPropertyNames;
+
+#if WITH_EDITOR
+	/**
+	 * The variable storage of a rig when a set of cached functions was built.
+	 *
+	 * A compile of a Control Rig runtime asset replaces that storage in place and frees the old storage,
+	 * without reinstancing the rig. The cached functions point into the storage, so they must be rebuilt
+	 * when it changes. The struct is weak as a defense: a struct freed by GC reads as a change, even when a
+	 * new struct reuses its address. With the same live struct, a block at the same address has the same
+	 * layout, so the functions still fit it.
+	 */
+	struct FVariableStorageRecord
+	{
+		void Record(UControlRig& ControlRig);
+		bool Matches(UControlRig& ControlRig) const;
+
+		TWeakObjectPtr<const UStruct> Struct;
+		const uint8* Memory = nullptr;
+	};
+
+	FVariableStorageRecord UpdateFunctionsStorage;
+	FVariableStorageRecord CustomUpdateFunctionsStorage;
+
+	// The mappings that the custom functions were built from, kept to rebuild them
+	FCustomPropertyMappings CustomPropertyMappings;
+#endif
 
 	// Bulk curves for I/O
 	FCurveMappings InputCurveMappings;

@@ -35,6 +35,7 @@ namespace UE::UAF::AnimNode::Tests::ControlRigNode
 		const FName TintName(TEXT("Tint"));
 		const FName TargetName(TEXT("Target"));
 		const FName HiddenName(TEXT("Hidden"));
+		const FName AddedName(TEXT("Added"));
 
 		// Returns a reflected member that C++ access rules hide from this test
 		template<typename TValue>
@@ -305,6 +306,248 @@ namespace UE::UAF::AnimNode::Tests::ControlRigNode
 				if (TestTrue(TEXT("The rig instance has the variable"), SpeedVariable.IsValid() && SpeedVariable.GetMemory() != nullptr))
 				{
 					TestEqual(TEXT("The update writes the bound constant into the rig"), *reinterpret_cast<const float*>(SpeedVariable.GetMemory()), BoundSpeed);
+				}
+			}
+		}
+
+		// A node must be destroyed inside a live update context
+		{
+			FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
+			Node = nullptr;
+		}
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_UpdateFollowsARigCompile, "Animation.UAF.AnimNode.ControlRig.Update.FollowsARigCompile", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// A compile that adds a variable to a rig asset replaces the variable storage of every rig instance in
+	// place, without reinstancing, and frees the old storage. The next update must write the bound values
+	// into the new storage. It wrote through pointers into the freed storage instead, which crashed the
+	// editor when a rig was compiled during PIE (UE-400792).
+	bool FControlRigNode_UpdateFollowsARigCompile::RunTest(const FString& InParameters)
+	{
+		const TStrongObjectPtr<UControlRigRuntimeAsset> Asset = MakeRigAsset(
+		{
+			MakeVariable(SpeedName, RigVMTypeUtils::FloatType),
+			MakeVariable(OffsetName, RigVMTypeUtils::GetUniqueStructTypeName(TBaseStructure<FVector>::Get()), TBaseStructure<FVector>::Get()),
+			MakeVariable(ModeName, RigVMTypeUtils::CPPTypeFromEnum(StaticEnum<ERigControlType>()), StaticEnum<ERigControlType>()),
+		});
+
+		FUAFControlRigDesc Desc;
+		Desc.SetControlRigReference(MakeReference(Asset));
+
+		FBindableFloat* SpeedBinding = FindBinding<FBindableFloat>(GetInputBindings(Desc), SpeedName);
+		FBindableVector* OffsetBinding = FindBinding<FBindableVector>(GetInputBindings(Desc), OffsetName);
+		FBindableEnum* ModeBinding = FindBinding<FBindableEnum>(GetInputBindings(Desc), ModeName);
+		if (!TestNotNull(TEXT("The float variable has a binding"), SpeedBinding)
+			|| !TestNotNull(TEXT("The vector variable has a binding"), OffsetBinding)
+			|| !TestNotNull(TEXT("The enum variable has a binding"), ModeBinding))
+		{
+			return false;
+		}
+
+		// The vector takes the struct path, which is where the crash happened. The enum checks that the
+		// node's cached property counts as the same type as the rig variable, which the node requires
+		constexpr float BoundSpeed = 5.0f;
+		const FVector BoundOffset(1.0, 2.0, 3.0);
+		constexpr ERigControlType BoundMode = ERigControlType::Transform;
+		SpeedBinding->SetConstantValue(BoundSpeed);
+		OffsetBinding->SetConstantValue(BoundOffset);
+		ModeBinding->SetConstantValue(BoundMode);
+		Desc.Refresh();
+
+		const TArray<FName>& ExposedNames = GetExposedVariableNames(Desc);
+		if (!TestTrue(TEXT("The changed constants expose every variable"), ExposedNames.Contains(SpeedName) && ExposedNames.Contains(OffsetName) && ExposedNames.Contains(ModeName)))
+		{
+			return false;
+		}
+
+		const FName HostPackageName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/UAFControlRigNodeTest_FollowsARigCompile"));
+		TStrongObjectPtr<UPackage> HostObject(CreatePackage(*HostPackageName.ToString()));
+		FUAFAssetInstance AssetInstance;
+		FUAFAnimNodeReferenceCollector GCReferences;
+		FUAFAnimNodePtr Node;
+
+		{
+			FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
+
+			Node = Desc.CreateInstance(Context);
+
+			const TStrongObjectPtr<UControlRig> ControlRig(FindControlRigOuteredTo(HostObject.Get()));
+			if (TestTrue(TEXT("The node creates a rig instance"), ControlRig.IsValid()))
+			{
+				FUAFControlRig* ControlRigNode = static_cast<FUAFControlRig*>(Node.GetReference());
+				ControlRigNode->PreUpdate(Context);
+
+				// Do what a compile through the rig editor does to the asset and to its instances. The instance
+				// frees its old storage when it takes the new one
+				GetReflectedMember<FRigVMPropertyBag>(*URigVMRuntimeAsset::StaticClass(), Asset.Get(), TEXT("Variables")).AddProperties({ MakeVariable(AddedName, RigVMTypeUtils::FloatType) });
+				ControlRig->CopyExternalVariableDefaultValuesFromCDO();
+
+				ControlRigNode->PreUpdate(Context);
+
+				const FRigVMExternalVariable SpeedVariable = ControlRig->GetPublicVariableByName(SpeedName);
+				if (TestTrue(TEXT("The compiled rig still has the float variable"), SpeedVariable.IsValid() && SpeedVariable.GetMemory() != nullptr))
+				{
+					TestEqual(TEXT("The update writes the bound float into the new storage"), *reinterpret_cast<const float*>(SpeedVariable.GetMemory()), BoundSpeed);
+				}
+
+				const FRigVMExternalVariable OffsetVariable = ControlRig->GetPublicVariableByName(OffsetName);
+				if (TestTrue(TEXT("The compiled rig still has the vector variable"), OffsetVariable.IsValid() && OffsetVariable.GetMemory() != nullptr))
+				{
+					TestEqual(TEXT("The update writes the bound vector into the new storage"), *reinterpret_cast<const FVector*>(OffsetVariable.GetMemory()), BoundOffset);
+				}
+
+				const FRigVMExternalVariable ModeVariable = ControlRig->GetPublicVariableByName(ModeName);
+				if (TestTrue(TEXT("The compiled rig still has the enum variable"), ModeVariable.IsValid() && ModeVariable.GetMemory() != nullptr))
+				{
+					TestTrue(TEXT("The update writes the bound enum into the new storage"), *reinterpret_cast<const ERigControlType*>(ModeVariable.GetMemory()) == BoundMode);
+				}
+			}
+		}
+
+		// A node must be destroyed inside a live update context
+		{
+			FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
+			Node = nullptr;
+		}
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_UpdateSkipsAVariableWhoseTypeChanged, "Animation.UAF.AnimNode.ControlRig.Update.SkipsAVariableWhoseTypeChanged", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// A compile can change the type of an exposed variable before the descriptor refreshes. The node's
+	// cached value then has the old type, and copying it into the new, smaller variable writes past the
+	// variable. The update must leave that variable alone until the descriptor catches up.
+	bool FControlRigNode_UpdateSkipsAVariableWhoseTypeChanged::RunTest(const FString& InParameters)
+	{
+		const TStrongObjectPtr<UControlRigRuntimeAsset> Asset = MakeRigAsset(
+		{
+			MakeVariable(OffsetName, RigVMTypeUtils::GetUniqueStructTypeName(TBaseStructure<FVector>::Get()), TBaseStructure<FVector>::Get()),
+		});
+
+		FUAFControlRigDesc Desc;
+		Desc.SetControlRigReference(MakeReference(Asset));
+
+		FBindableVector* OffsetBinding = FindBinding<FBindableVector>(GetInputBindings(Desc), OffsetName);
+		if (!TestNotNull(TEXT("The vector variable has a binding"), OffsetBinding))
+		{
+			return false;
+		}
+
+		OffsetBinding->SetConstantValue(FVector(1.0, 2.0, 3.0));
+		Desc.Refresh();
+
+		if (!TestTrue(TEXT("The changed constant exposes the variable"), GetExposedVariableNames(Desc).Contains(OffsetName)))
+		{
+			return false;
+		}
+
+		const FName HostPackageName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/UAFControlRigNodeTest_SkipsAVariableWhoseTypeChanged"));
+		TStrongObjectPtr<UPackage> HostObject(CreatePackage(*HostPackageName.ToString()));
+		FUAFAssetInstance AssetInstance;
+		FUAFAnimNodeReferenceCollector GCReferences;
+		FUAFAnimNodePtr Node;
+
+		{
+			FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
+
+			Node = Desc.CreateInstance(Context);
+
+			const TStrongObjectPtr<UControlRig> ControlRig(FindControlRigOuteredTo(HostObject.Get()));
+			if (TestTrue(TEXT("The node creates a rig instance"), ControlRig.IsValid()))
+			{
+				FUAFControlRig* ControlRigNode = static_cast<FUAFControlRig*>(Node.GetReference());
+				ControlRigNode->PreUpdate(Context);
+
+				// Compile the asset with the variable changed to a smaller struct. The descriptor is not refreshed
+				FRigVMPropertyBag& AssetVariables = GetReflectedMember<FRigVMPropertyBag>(*URigVMRuntimeAsset::StaticClass(), Asset.Get(), TEXT("Variables"));
+				AssetVariables.RemovePropertyByName(OffsetName);
+				AssetVariables.AddProperties({ MakeVariable(OffsetName, RigVMTypeUtils::GetUniqueStructTypeName(TBaseStructure<FVector2D>::Get()), TBaseStructure<FVector2D>::Get()) });
+				ControlRig->CopyExternalVariableDefaultValuesFromCDO();
+
+				ControlRigNode->PreUpdate(Context);
+
+				const FRigVMExternalVariable OffsetVariable = ControlRig->GetPublicVariableByName(OffsetName);
+				if (TestTrue(TEXT("The compiled rig has the retyped variable"), OffsetVariable.IsValid() && OffsetVariable.GetMemory() != nullptr && OffsetVariable.GetCPPTypeObject() == TBaseStructure<FVector2D>::Get()))
+				{
+					TestEqual(TEXT("The update does not copy the old type into the retyped variable"), *reinterpret_cast<const FVector2D*>(OffsetVariable.GetMemory()), FVector2D::ZeroVector);
+				}
+			}
+		}
+
+		// A node must be destroyed inside a live update context
+		{
+			FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
+			Node = nullptr;
+		}
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_UpdateSkipsAVariableTheRigRemoved, "Animation.UAF.AnimNode.ControlRig.Update.SkipsAVariableTheRigRemoved", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// A compile can remove an exposed variable before the descriptor refreshes. The update must skip that
+	// variable and still write the others into the new storage.
+	bool FControlRigNode_UpdateSkipsAVariableTheRigRemoved::RunTest(const FString& InParameters)
+	{
+		const TStrongObjectPtr<UControlRigRuntimeAsset> Asset = MakeRigAsset(
+		{
+			MakeVariable(SpeedName, RigVMTypeUtils::FloatType),
+			MakeVariable(OffsetName, RigVMTypeUtils::GetUniqueStructTypeName(TBaseStructure<FVector>::Get()), TBaseStructure<FVector>::Get()),
+		});
+
+		FUAFControlRigDesc Desc;
+		Desc.SetControlRigReference(MakeReference(Asset));
+
+		FBindableFloat* SpeedBinding = FindBinding<FBindableFloat>(GetInputBindings(Desc), SpeedName);
+		FBindableVector* OffsetBinding = FindBinding<FBindableVector>(GetInputBindings(Desc), OffsetName);
+		if (!TestNotNull(TEXT("The float variable has a binding"), SpeedBinding) || !TestNotNull(TEXT("The vector variable has a binding"), OffsetBinding))
+		{
+			return false;
+		}
+
+		constexpr float BoundSpeed = 5.0f;
+		SpeedBinding->SetConstantValue(BoundSpeed);
+		OffsetBinding->SetConstantValue(FVector(1.0, 2.0, 3.0));
+		Desc.Refresh();
+
+		if (!TestTrue(TEXT("The changed constants expose both variables"), GetExposedVariableNames(Desc).Contains(SpeedName) && GetExposedVariableNames(Desc).Contains(OffsetName)))
+		{
+			return false;
+		}
+
+		const FName HostPackageName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/UAFControlRigNodeTest_SkipsAVariableTheRigRemoved"));
+		TStrongObjectPtr<UPackage> HostObject(CreatePackage(*HostPackageName.ToString()));
+		FUAFAssetInstance AssetInstance;
+		FUAFAnimNodeReferenceCollector GCReferences;
+		FUAFAnimNodePtr Node;
+
+		{
+			FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
+
+			Node = Desc.CreateInstance(Context);
+
+			const TStrongObjectPtr<UControlRig> ControlRig(FindControlRigOuteredTo(HostObject.Get()));
+			if (TestTrue(TEXT("The node creates a rig instance"), ControlRig.IsValid()))
+			{
+				FUAFControlRig* ControlRigNode = static_cast<FUAFControlRig*>(Node.GetReference());
+				ControlRigNode->PreUpdate(Context);
+
+				// Compile the asset without the vector variable. The descriptor is not refreshed
+				GetReflectedMember<FRigVMPropertyBag>(*URigVMRuntimeAsset::StaticClass(), Asset.Get(), TEXT("Variables")).RemovePropertyByName(OffsetName);
+				ControlRig->CopyExternalVariableDefaultValuesFromCDO();
+
+				ControlRigNode->PreUpdate(Context);
+
+				TestFalse(TEXT("The compiled rig no longer has the vector variable"), ControlRig->GetPublicVariableByName(OffsetName).IsValid());
+
+				const FRigVMExternalVariable SpeedVariable = ControlRig->GetPublicVariableByName(SpeedName);
+				if (TestTrue(TEXT("The compiled rig still has the float variable"), SpeedVariable.IsValid() && SpeedVariable.GetMemory() != nullptr))
+				{
+					TestEqual(TEXT("The update still writes the remaining bound float"), *reinterpret_cast<const float*>(SpeedVariable.GetMemory()), BoundSpeed);
 				}
 			}
 		}
