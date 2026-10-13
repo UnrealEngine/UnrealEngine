@@ -9594,9 +9594,10 @@ void FAssetRegistryImpl::ScanModifiedAssetFiles(FInterfaceWriteScopeLock& ScopeL
 		}
 
 		// Remove any assets that are no longer present in the package
+		TSet<FSoftObjectPath> FoundAssetsSet(FoundAssets);
 		for (FSoftObjectPath& OldAssetPath : ExistingAssetDatas)
 		{
-			if (!FoundAssets.Contains(OldAssetPath))
+			if (!FoundAssetsSet.Contains(OldAssetPath))
 			{
 				FAssetData* OldAssetData = State.GetMutableAssetByObjectPath(OldAssetPath);
 				if (OldAssetData)
