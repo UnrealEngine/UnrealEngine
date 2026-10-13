@@ -638,11 +638,13 @@ namespace UE::Editor::DataStorage
 			void RemoveRow(RowHandle Row)
 			{
 				this->Context.Defer().DestroyEntity(FMassEntityHandle::FromNumber(Row));
+				Environment.GetMappingTable().MarkDirty();
 			}
 
 			void RemoveRows(TConstArrayView<RowHandle> Rows)
 			{
 				this->Context.Defer().DestroyEntities(RowsToMassEntitiesConversion(Rows));
+				Environment.GetMappingTable().MarkDirty();
 			}
 
 			template<typename ContextType>

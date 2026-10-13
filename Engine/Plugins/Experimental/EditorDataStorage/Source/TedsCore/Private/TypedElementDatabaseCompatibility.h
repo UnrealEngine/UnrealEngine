@@ -13,6 +13,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Engine/World.h"
 #include "Misc/Change.h"
+#include "Misc/EnumClassFlags.h"
 #include "Misc/Optional.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/WeakObjectPtr.h"
@@ -211,23 +212,23 @@ private:
 	UE::Editor::DataStorage::TableHandle StandardExternalObjectTable{ UE::Editor::DataStorage::InvalidTableHandle };
 	UE::Editor::DataStorage::ICoreProvider* Storage{ nullptr };
 
+	/** Sync tag changes requested for an object. Each combination of flags doubles as an index, so keep the set small. */
+	enum class ESyncTagRequest : uint8
+	{
+		None = 0,
+		AddSync = 1 << 0,
+		AddInteractive = 1 << 1,
+		RemoveInteractive = 1 << 2,
+		All = AddSync | AddInteractive | RemoveInteractive
+	};
+	FRIEND_ENUM_CLASS_FLAGS(ESyncTagRequest);
+
 	/**
 	 * Reference of objects (UObject and AActor) that need to be fully synced from the world to the database.
 	 * Caution: Could point to objects that have been GC-ed
 	 */
-	struct FSyncTagInfo
-	{
-		TWeakObjectPtr<const UScriptStruct> ColumnType;
-		bool bAddColumn;
-
-		bool operator==(const FSyncTagInfo& Rhs) const = default;
-		bool operator!=(const FSyncTagInfo& Rhs) const = default;
-	};
-	friend SIZE_T GetTypeHash(const FSyncTagInfo& Column);
-	static constexpr uint32 MaxExpectedTagsForObjectSync = 2;
 	using ObjectsNeedingSyncTagsMapKey = TObjectKey<const UObject>;
-	using ObjectsNeedingSyncTagsMapValue = TArray<FSyncTagInfo, TInlineAllocator<MaxExpectedTagsForObjectSync>>;
-	using ObjectsNeedingSyncTagsMap = TMap<ObjectsNeedingSyncTagsMapKey, ObjectsNeedingSyncTagsMapValue>;
+	using ObjectsNeedingSyncTagsMap = TMap<ObjectsNeedingSyncTagsMapKey, ESyncTagRequest>;
 	ObjectsNeedingSyncTagsMap ObjectsNeedingSyncTags;
 
 	FDelegateHandle PreEditChangePropertyDelegateHandle;
@@ -242,6 +243,6 @@ private:
 	UE::Editor::DataStorage::QueryHandle UObjectQuery;
 };
 
-SIZE_T GetTypeHash(const UEditorDataStorageCompatibility::FSyncTagInfo& Column);
+ENUM_CLASS_FLAGS(UEditorDataStorageCompatibility::ESyncTagRequest);
 
 #undef UE_API

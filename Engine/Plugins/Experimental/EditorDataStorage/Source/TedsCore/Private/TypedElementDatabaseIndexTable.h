@@ -11,7 +11,9 @@
 #include "DataStorage/MapKey.h"
 #include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h"
 #include "GlobalLock.h"
+#include "Misc/Optional.h"
 #include "Misc/Timespan.h"
+#include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 
 class UEditorDataStorage;
@@ -30,6 +32,13 @@ namespace UE::Editor::DataStorage
 		~FMappingTable();
 
 		RowHandle Lookup(EGlobalLockScope LockScope, const FName& Domain, const FMapKeyView& Key) const;
+		/**
+		 * Looks up keys under a single lock until NextKey returns an unset value. OnResult is called once per key, in order, with
+		 * InvalidRowHandle for keys that have no row. Both callbacks run under the lock and must not modify the mapping table.
+		 * Returns false without calling either callback if the domain doesn't exist.
+		 */
+		bool BatchLookup(EGlobalLockScope LockScope, const FName& Domain,
+			TFunctionRef<TOptional<FMapKeyView>()> NextKey, TFunctionRef<void(RowHandle Row)> OnResult) const;
 		void Map(EGlobalLockScope LockScope, const FName& Domain, FMapKey Key, RowHandle Row);
 		void BatchMap(EGlobalLockScope LockScope, const FName& Domain, TArrayView<TPair<FMapKey, RowHandle>> MapRowPairs);
 		void Remap(EGlobalLockScope LockScope, const FName& Domain, const FMapKeyView& OriginalKey, FMapKey NewKey);

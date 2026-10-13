@@ -1127,6 +1127,8 @@ void UEditorDataStorageCompatibility::TickPendingUObjectRegistration()
 {
 	using namespace UE::Editor::DataStorage;
 
+	TEDS_EVENT_SCOPE(TEXT("Compatibility Tick - Pending UObject Registration"))
+
 	// Thread safe because it's only called from functions that already lock.
 	
 	if (Storage && !UObjectsPendingRegistration.IsEmpty())
@@ -1167,37 +1169,102 @@ void UEditorDataStorageCompatibility::TickObjectSync()
 	{
 		TEDS_EVENT_SCOPE(TEXT("Process ObjectsNeedingSyncTags"));
 		
-		using ColumnArray = TArray<const UScriptStruct*, TInlineAllocator<MaxExpectedTagsForObjectSync>>;
-		ColumnArray ColumnsToAdd;
-		ColumnArray ColumnsToRemove;
-		ColumnArray* ColumnsToAddPtr = &ColumnsToAdd;
-		ColumnArray* ColumnsToRemovePtr = &ColumnsToRemove;
-		bool bHasUpdates = false;
-		for (TPair<ObjectsNeedingSyncTagsMapKey, ObjectsNeedingSyncTagsMapValue>& ObjectToSync : ObjectsNeedingSyncTags)
-		{
-			const RowHandle Row = FindRowWithCompatibleObject(ObjectToSync.Key);
-			if (Storage->IsRowAvailable(Row))
+		// Rows are grouped by their requests so each combination is one composition change in Mass rather than one per row.
+		constexpr int32 RequestCombinationCount = static_cast<int32>(ESyncTagRequest::All) + 1;
+		FRowHandleArray RowsPerRequest[RequestCombinationCount];
+
+		ObjectsNeedingSyncTagsMap::TConstIterator ObjectIterator = ObjectsNeedingSyncTags.CreateConstIterator();
+		const UObject* CurrentObject = nullptr;
+		ESyncTagRequest CurrentRequest = ESyncTagRequest::None;
+		const bool bFoundDomain = Environment->GetMappingTable().BatchLookup(EGlobalLockScope::Public,
+			ICompatibilityProvider::ObjectMappingDomain,
+			[&ObjectIterator, &CurrentObject, &CurrentRequest]()
 			{
-				for (FSyncTagInfo& Column : ObjectToSync.Value)
+				// Objects destroyed since they were queued resolve to null and are skipped.
+				TOptional<FMapKeyView> Key;
+				while (ObjectIterator && !Key.IsSet())
 				{
-					if (Column.ColumnType.IsValid())
+					CurrentObject = ObjectIterator.Key().ResolveObjectPtr();
+					CurrentRequest = ObjectIterator.Value();
+					++ObjectIterator;
+					if (CurrentObject)
 					{
-						ColumnArray* TargetColumn = Column.bAddColumn ? ColumnsToAddPtr : ColumnsToRemovePtr;
-						TargetColumn->Add(Column.ColumnType.Get());
-						bHasUpdates = true;
+						Key.Emplace(CurrentObject);
 					}
 				}
-				if (bHasUpdates)
+				return Key;
+			},
+			[this, &RowsPerRequest, &CurrentObject, &CurrentRequest](RowHandle Row)
+			{
+				if (Row == InvalidRowHandle)
 				{
-					Storage->AddRemoveColumns(Row, ColumnsToAdd, ColumnsToRemove);
+					Row = DealiasObject(CurrentObject);
+				}
+				if (Row != InvalidRowHandle)
+				{
+					// Two objects can resolve to the same row, so no uniqueness is claimed.
+					const int32 RequestIndex = static_cast<int32>(CurrentRequest);
+					checkf(RequestIndex < RequestCombinationCount,
+						TEXT("Sync tag request %d has flags outside ESyncTagRequest::All."), RequestIndex);
+					RowsPerRequest[RequestIndex].Add(Row);
+				}
+			});
+		if (!bFoundDomain)
+		{
+			// Without the domain no object has a mapped row, but a dealiaser may still resolve one.
+			for (const TPair<ObjectsNeedingSyncTagsMapKey, ESyncTagRequest>& ObjectToSync : ObjectsNeedingSyncTags)
+			{
+				if (const UObject* Object = ObjectToSync.Key.ResolveObjectPtr())
+				{
+					if (const RowHandle Row = DealiasObject(Object); Row != InvalidRowHandle)
+					{
+						const int32 RequestIndex = static_cast<int32>(ObjectToSync.Value);
+						checkf(RequestIndex < RequestCombinationCount,
+							TEXT("Sync tag request %d has flags outside ESyncTagRequest::All."), RequestIndex);
+						RowsPerRequest[RequestIndex].Add(Row);
+					}
 				}
 			}
-			bHasUpdates = false;
-			ColumnsToAdd.Reset();
-			ColumnsToRemove.Reset();
 		}
 
+		// Cleared before applying so requests raised by observers during the composition changes carry over to the next tick.
 		ObjectsNeedingSyncTags.Reset();
+
+		for (int32 Index = 1; Index < RequestCombinationCount; ++Index)
+		{
+			const FRowHandleArrayView Rows = RowsPerRequest[Index].GetRows();
+			if (!Rows.IsEmpty())
+			{
+				switch (static_cast<ESyncTagRequest>(Index))
+				{
+				case ESyncTagRequest::AddSync:
+					Storage->ChangeColumns(Rows).AddZeroed<FTypedElementSyncFromWorldTag>().Commit();
+					break;
+				case ESyncTagRequest::AddInteractive:
+					Storage->ChangeColumns(Rows).AddZeroed<FTypedElementSyncFromWorldInteractiveTag>().Commit();
+					break;
+				case ESyncTagRequest::AddSync | ESyncTagRequest::AddInteractive:
+					Storage->ChangeColumns(Rows).AddZeroed<FTypedElementSyncFromWorldTag, FTypedElementSyncFromWorldInteractiveTag>().Commit();
+					break;
+				case ESyncTagRequest::RemoveInteractive:
+					// Fall through: Flags don't keep request order, so the removal wins over the add as it did before.
+				case ESyncTagRequest::AddInteractive | ESyncTagRequest::RemoveInteractive:
+					Storage->ChangeColumns(Rows).Remove<FTypedElementSyncFromWorldInteractiveTag>().Commit();
+					break;
+				case ESyncTagRequest::AddSync | ESyncTagRequest::RemoveInteractive:
+					// Fall through
+				case ESyncTagRequest::All:
+					Storage->ChangeColumns(Rows)
+						.AddZeroed<FTypedElementSyncFromWorldTag>()
+						.Remove<FTypedElementSyncFromWorldInteractiveTag>()
+						.Commit();
+					break;
+				default:
+					checkNoEntry();
+					break;
+				}
+			}
+		}
 	}
 }
 
@@ -1212,8 +1279,7 @@ void UEditorDataStorageCompatibility::OnPrePropertyChanged(UObject* Object, cons
 	else
 	{
 		FScopedExclusiveLock Lock(EGlobalLockScope::Public);
-		ObjectsNeedingSyncTags.FindOrAdd(Object).AddUnique(
-			FSyncTagInfo{ .ColumnType = FTypedElementSyncFromWorldInteractiveTag::StaticStruct(), .bAddColumn = true });
+		ObjectsNeedingSyncTags.FindOrAdd(Object, ESyncTagRequest::None) |= ESyncTagRequest::AddInteractive;
 	}
 }
 
@@ -1239,9 +1305,7 @@ void UEditorDataStorageCompatibility::OnPostEditChangeProperty(
 		// batch operation during the tick step.
 		if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
 		{
-			ObjectsNeedingSyncTagsMapValue& SyncValue = ObjectsNeedingSyncTags.FindOrAdd(Object);
-			SyncValue.AddUnique(FSyncTagInfo{ .ColumnType = FTypedElementSyncFromWorldTag::StaticStruct(), .bAddColumn = true });
-			SyncValue.AddUnique(FSyncTagInfo{ .ColumnType = FTypedElementSyncFromWorldInteractiveTag::StaticStruct(), .bAddColumn = false });
+			ObjectsNeedingSyncTags.FindOrAdd(Object, ESyncTagRequest::None) |= ESyncTagRequest::AddSync | ESyncTagRequest::RemoveInteractive;
 		}
 	}
 }
@@ -1261,8 +1325,7 @@ void UEditorDataStorageCompatibility::OnObjectModified(UObject* Object)
 		// Determining the object is being tracked in the database can't be done safely as it may be queued for addition.
 		// It would also add a small bit of performance overhead as access the lookup table can be done faster as a
 		// batch operation during the tick step.
-		ObjectsNeedingSyncTags.FindOrAdd(Object).AddUnique(
-			FSyncTagInfo{ .ColumnType = FTypedElementSyncFromWorldTag::StaticStruct(), .bAddColumn = true });
+		ObjectsNeedingSyncTags.FindOrAdd(Object, ESyncTagRequest::None) |= ESyncTagRequest::AddSync;
 	}
 }
 
@@ -1391,12 +1454,6 @@ void UEditorDataStorageCompatibility::OnPostGcUnreachableAnalysis()
 			Storage->BatchRemoveRows(Rows.GetRows());
 		}
 	}
-}
-
-SIZE_T GetTypeHash(const UEditorDataStorageCompatibility::FSyncTagInfo& Column)
-{
-	// Thread safe as it only uses local data.
-	return HashCombine(Column.ColumnType.GetWeakPtrTypeHash(), Column.bAddColumn);
 }
 
 //

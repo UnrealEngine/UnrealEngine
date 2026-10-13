@@ -51,6 +51,33 @@ namespace UE::Editor::DataStorage
 		return InvalidRowHandle;
 	}
 
+	bool FMappingTable::BatchLookup(EGlobalLockScope LockScope, const FName& Domain,
+		TFunctionRef<TOptional<FMapKeyView>()> NextKey, TFunctionRef<void(RowHandle Row)> OnResult) const
+	{
+		FScopedSharedLock Lock(LockScope);
+
+		const FDomain* DomainInfo = Domains.Find(Domain);
+		if (DomainInfo)
+		{
+			const bool bIsDirty = IsDirty();
+			for (TOptional<FMapKeyView> Key = NextKey(); Key.IsSet(); Key = NextKey())
+			{
+				RowHandle Result = InvalidRowHandle;
+				if (int32 Index = DomainInfo->FindIndexUnguarded(*Key); Index >= 0)
+				{
+					Result = DomainInfo->Rows[Index];
+					if (bIsDirty && !DataStorage.IsRowAvailableUnsafe(Result))
+					{
+						Result = InvalidRowHandle;
+					}
+				}
+				OnResult(Result);
+			}
+			return true;
+		}
+		return false;
+	}
+
 	void FMappingTable::Map(EGlobalLockScope LockScope, const FName& Domain, FMapKey Key, RowHandle Row)
 	{
 		FScopedExclusiveLock Lock(LockScope);

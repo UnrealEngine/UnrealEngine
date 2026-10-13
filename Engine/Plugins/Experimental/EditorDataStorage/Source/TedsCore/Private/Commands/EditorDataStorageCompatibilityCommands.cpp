@@ -496,29 +496,35 @@ namespace UE::Editor::DataStorage
 	void FCommandProcessor::SetupRow(ICoreProvider& Storage, UEditorDataStorageCompatibility& StorageCompatibility, 
 		RowHandle Row, UObject* Object)
 	{
-		Storage.AddColumn(Row, FTypedElementUObjectColumn{ .Object = Object });
-		Storage.AddColumn(Row, FTypedElementUObjectIdColumn
-			{
-				.Id = Object->GetUniqueID(),
-				.SerialNumber = GUObjectArray.GetSerialNumber(Object->GetUniqueID())
-			});
-		Storage.AddColumn(Row, FTypedElementClassTypeInfoColumn{ .TypeInfo = Object->GetClass() });
+		// The sync tag makes sure the new row is tagged for update.
+		Storage.ChangeColumns(Row)
+			.AddData(
+				FTypedElementUObjectColumn{ .Object = Object },
+				FTypedElementUObjectIdColumn
+				{
+					.Id = Object->GetUniqueID(),
+					.SerialNumber = GUObjectArray.AllocateSerialNumber(Object->GetUniqueID())
+				},
+				FTypedElementClassTypeInfoColumn{ .TypeInfo = Object->GetClass() })
+			.AddZeroed<FTypedElementSyncFromWorldTag>()
+			.Commit();
 		if (Object->HasAnyFlags(RF_ClassDefaultObject))
 		{
-			Storage.AddColumn<FTypedElementClassDefaultObjectTag>(Row);
+			Storage.ChangeColumns(Row).AddZeroed<FTypedElementClassDefaultObjectTag>().Commit();
 		}
-		// Make sure the new row is tagged for update.
-		Storage.AddColumn<FTypedElementSyncFromWorldTag>(Row);
 		StorageCompatibility.TriggerOnObjectAdded(Object, Object->GetClass(), Row);
 	}
 
 	void FCommandProcessor::SetupRow(ICoreProvider& Storage, UEditorDataStorageCompatibility& StorageCompatibility, 
 		RowHandle Row, void* Object, TWeakObjectPtr<const UScriptStruct> TypeInfo)
 	{
-		Storage.AddColumn(Row, FTypedElementExternalObjectColumn{ .Object = Object });
-		Storage.AddColumn(Row, FTypedElementScriptStructTypeInfoColumn{ .TypeInfo = TypeInfo });
-		// Make sure the new row is tagged for update.
-		Storage.AddColumn<FTypedElementSyncFromWorldTag>(Row);
+		// The sync tag makes sure the new row is tagged for update.
+		Storage.ChangeColumns(Row)
+			.AddData(
+				FTypedElementExternalObjectColumn{ .Object = Object },
+				FTypedElementScriptStructTypeInfoColumn{ .TypeInfo = TypeInfo })
+			.AddZeroed<FTypedElementSyncFromWorldTag>()
+			.Commit();
 		StorageCompatibility.TriggerOnObjectAdded(Object, TypeInfo.Get(), Row);
 	}
 

@@ -5,6 +5,7 @@
 #include "DataStorage/Handles.h"
 #include "DataStorage/CommonTypes.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/Object.h"
 
 #include "TypedElementTestColumns.generated.h"
 
@@ -169,4 +170,15 @@ USTRUCT(meta = (DisplayName = "TEDSProcessorTests_Linked"))
 struct FTEDSProcessorTests_Linked final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
+};
+
+/** A UObject for testing TEDS. No editor system reacts to it. */
+UCLASS(MinimalAPI, Transient)
+class UTedsTestObject final : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	int32 TestInt = 0;
 };
