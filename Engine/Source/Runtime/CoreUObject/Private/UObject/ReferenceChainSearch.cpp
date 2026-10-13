@@ -890,20 +890,15 @@ namespace UE::ReferenceChainSearch
 	void RemoveChainsWithDuplicatedRoots(TArray<FGraphPath>& InOutPaths, FVertex GCObjectReferencerVertex)
 	{
 		const auto Predicate = [GCObjectReferencerVertex](const FVertex& V) { return V != GCObjectReferencerVertex; };
-		// This is going to be rather slow but it depends on the number of chains which shouldn't be too bad (usually)
-		for (int32 FirstChainIndex = 0; FirstChainIndex < InOutPaths.Num(); ++FirstChainIndex)
+		// The caller's sort decides which chain per root survives, so keep RemoveAll here (RemoveAllSwap visits out of order)
+		TSet<FVertex> SeenRoots;
+		SeenRoots.Reserve(InOutPaths.Num());
+		InOutPaths.RemoveAll([&SeenRoots, Predicate](const FGraphPath& Path)
 		{
-			const FGraphPath& FirstPath = InOutPaths[FirstChainIndex];
-			const FVertex RootNode = FirstPath.Vertices[FirstPath.Vertices.FindLastByPredicate(Predicate)];
-			for (int32 SecondChainIndex = InOutPaths.Num() - 1; SecondChainIndex > FirstChainIndex; --SecondChainIndex)
-			{
-				const FGraphPath& SecondPath = InOutPaths[SecondChainIndex];
-				if (SecondPath.Vertices[SecondPath.Vertices.FindLastByPredicate(Predicate)] == RootNode)
-				{
-					InOutPaths.RemoveAt(SecondChainIndex);
-				}
-			}
-		}
+			bool bAlreadySeen = false;
+			SeenRoots.Add(Path.Vertices[Path.Vertices.FindLastByPredicate(Predicate)], &bAlreadySeen);
+			return bAlreadySeen;
+		});
 	}
 
 	void RemoveDuplicatedChains(TArray<FGraphPath>& InOutPaths, FVertex GCObjectReferencerVertex)
