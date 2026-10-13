@@ -28,11 +28,33 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CastObject::GetArgument
 
 bool FRigVMDispatch_CastObject::GetPermutationsFromArgumentType(const FName& InArgumentName, const TRigVMTypeIndex& InTypeIndex, TArray<FRigVMTemplateTypeMap, TInlineAllocator<1>>& OutPermutations, FRigVMRegistryHandle& InRegistry) const
 {
+	// Execute casts both registers to FObjectPropertyBase and reads them as UObject**. A single object or TSubclassOf
+	// register is an FObjectPropertyBase; a TScriptInterface register is an FInterfaceProperty (not an FObjectPropertyBase)
+	// holding an FScriptInterface, so CastFieldChecked there asserts, and in Shipping the field is reinterpreted. All
+	// three carry a UClass type object and none is an array, so a usable type must be a UClass-backed, non-array,
+	// non-interface type. This must hold for BOTH sides of every permutation, not just the seed: the registers are
+	// typed by whichever side the validator seeds, so an unfiltered partner type would re-admit an interface register.
+	// The CPPType name is the identity; compare it case-sensitively.
+	auto IsPlainObjectType = [&InRegistry](const TRigVMTypeIndex& InType) -> bool
+	{
+		const FRigVMTemplateArgumentType& Type = InRegistry->GetType_NoLock(InType);
+		return Cast<UClass>(Type.CPPTypeObject) != nullptr && !InRegistry->IsArrayType_NoLock(InType) &&
+			!Type.CPPType.ToString().StartsWith(TEXT("TScriptInterface<"), ESearchCase::CaseSensitive);
+	};
+
+	if (!IsPlainObjectType(InTypeIndex))
+	{
+		return false;
+	}
+	const TArray<TRigVMTypeIndex>& ObjectTypes = InRegistry->GetTypesForCategory_NoLock(FRigVMTemplateArgument::ETypeCategory_SingleObjectValue);
 	if (InArgumentName == ValueName)
 	{
-		const TArray<TRigVMTypeIndex>& ObjectTypes = InRegistry->GetTypesForCategory_NoLock(FRigVMTemplateArgument::ETypeCategory_SingleObjectValue);
 		for (const TRigVMTypeIndex& Type : ObjectTypes)
 		{
+			if (!IsPlainObjectType(Type))
+			{
+				continue;
+			}
 			OutPermutations.Add(
 	{
 				{ ValueName, InTypeIndex },
@@ -42,9 +64,12 @@ bool FRigVMDispatch_CastObject::GetPermutationsFromArgumentType(const FName& InA
 	}
 	else if (InArgumentName == ResultName)
 	{
-		const TArray<TRigVMTypeIndex>& ObjectTypes = InRegistry->GetTypesForCategory_NoLock(FRigVMTemplateArgument::ETypeCategory_SingleObjectValue);
 		for (const TRigVMTypeIndex& Type : ObjectTypes)
 		{
+			if (!IsPlainObjectType(Type))
+			{
+				continue;
+			}
 			OutPermutations.Add(
 	{
 				{ ValueName, Type },
@@ -125,14 +150,18 @@ void FRigVMDispatch_CastObject::Execute(FRigVMExtendedExecuteContext& InContext,
 	const FObjectPropertyBase* ResultObjectProperty = CastFieldChecked<FObjectPropertyBase>(Handles[1].GetProperty());
 	if(ValueObjectPtr && ResultObjectPtr && ValueObjectProperty && ResultObjectProperty)
 	{
-		if(*ValueObjectPtr && (*ValueObjectPtr)->GetClass()->IsChildOf(ResultObjectProperty->PropertyClass))
+		bool bAccepts = *ValueObjectPtr && (*ValueObjectPtr)->GetClass()->IsChildOf(ResultObjectProperty->PropertyClass);
+		// For a TSubclassOf result the register holds a UClass and the real constraint is the FClassProperty's MetaClass,
+		// not PropertyClass (which is always UClass). Enforce it so a class outside MetaClass cannot be stored there.
+		if(bAccepts)
 		{
-			*ResultObjectPtr = *ValueObjectPtr;
+			if(const FClassProperty* ResultClassProperty = CastField<FClassProperty>(ResultObjectProperty))
+			{
+				const UClass* ValueAsClass = Cast<UClass>(*ValueObjectPtr);
+				bAccepts = ValueAsClass != nullptr && ValueAsClass->IsChildOf(ResultClassProperty->MetaClass);
+			}
 		}
-		else
-		{
-			*ResultObjectPtr = nullptr;
-		}
+		*ResultObjectPtr = bAccepts ? *ValueObjectPtr : nullptr;
 	}
 }
 

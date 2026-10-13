@@ -204,7 +204,14 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_ArrayMake::GetArgumentI
 
 FRigVMTemplateTypeMap FRigVMDispatch_ArrayMake::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
-	check(InArgumentName == ValuesName || InArgumentName == ArrayName);
+	if(!(InArgumentName == ValuesName || InArgumentName == ArrayName))
+	{
+		return FRigVMTemplateTypeMap();
+	}
+	if(InArgumentName != ElementName && !InRegistry->IsArrayType_NoLock(InTypeIndex))
+	{
+		return FRigVMTemplateTypeMap();
+	}
 	return {
 		{ValuesName, InTypeIndex},
 		{ArrayName, InTypeIndex}
@@ -263,11 +270,18 @@ FString FRigVMDispatch_ArrayMake::GetArgumentDefaultValue_NoLock(const FName& In
 
 FName FRigVMDispatch_ArrayMake::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
 {
+	if(InOperandIndex < 0)
+	{
+		return NAME_None;
+	}
 	if(InOperandIndex < InTotalOperands - 1)
 	{
 		return FRigVMBranchInfo::GetFixedArrayLabel(ValuesName, *FString::FromInt(InOperandIndex - 1));
 	}
-	check(InOperandIndex == (InTotalOperands - 1));
+	if(InOperandIndex != InTotalOperands - 1)
+	{
+		return NAME_None;
+	}
 	return ArrayName;
 }
 
@@ -298,7 +312,10 @@ void FRigVMDispatch_ArrayMake::Execute(FRigVMExtendedExecuteContext& InContext, 
 
 FName FRigVMDispatch_ArrayReset::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
 {
-	check(InTotalOperands == 1);
+	if(InTotalOperands != 1 || InOperandIndex != 0)
+	{
+		return NAME_None;
+	}
 	return ArrayName;
 }
 
@@ -313,7 +330,14 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_ArrayReset::GetArgument
 
 FRigVMTemplateTypeMap FRigVMDispatch_ArrayReset::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
-	check(InArgumentName == ArrayName);
+	if(!(InArgumentName == ArrayName))
+	{
+		return FRigVMTemplateTypeMap();
+	}
+	if(InArgumentName != ElementName && !InRegistry->IsArrayType_NoLock(InTypeIndex))
+	{
+		return FRigVMTemplateTypeMap();
+	}
 	return {
 		{ArrayName, InTypeIndex}
 	};
@@ -352,7 +376,10 @@ FName FRigVMDispatch_ArrayGetNum::GetArgumentNameForOperandIndex(int32 InOperand
 		ArrayName,
 		NumName
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
@@ -368,7 +395,14 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_ArrayGetNum::GetArgumen
 
 FRigVMTemplateTypeMap FRigVMDispatch_ArrayGetNum::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
-	check(InArgumentName == ArrayName);
+	if(!(InArgumentName == ArrayName))
+	{
+		return FRigVMTemplateTypeMap();
+	}
+	if(InArgumentName != ElementName && !InRegistry->IsArrayType_NoLock(InTypeIndex))
+	{
+		return FRigVMTemplateTypeMap();
+	}
 	return {
 		{ArrayName, InTypeIndex},
 		{NumName, RigVMTypeUtils::TypeIndex::Int32}
@@ -413,7 +447,10 @@ FName FRigVMDispatch_ArraySetNum::GetArgumentNameForOperandIndex(int32 InOperand
 		ArrayName,
 		NumName
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
@@ -429,7 +466,14 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_ArraySetNum::GetArgumen
 
 FRigVMTemplateTypeMap FRigVMDispatch_ArraySetNum::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
-	check(InArgumentName == ArrayName);
+	if(!(InArgumentName == ArrayName))
+	{
+		return FRigVMTemplateTypeMap();
+	}
+	if(InArgumentName != ElementName && !InRegistry->IsArrayType_NoLock(InTypeIndex))
+	{
+		return FRigVMTemplateTypeMap();
+	}
 	return {
 		{ArrayName, InTypeIndex},
 		{NumName, RigVMTypeUtils::TypeIndex::Int32}
@@ -477,7 +521,10 @@ FName FRigVMDispatch_ArrayIsEmpty::GetArgumentNameForOperandIndex(int32 InOperan
 		ArrayName,
 		IsEmptyName
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
@@ -493,7 +540,14 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_ArrayIsEmpty::GetArgume
 
 FRigVMTemplateTypeMap FRigVMDispatch_ArrayIsEmpty::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
-	check(InArgumentName == ArrayName);
+	if(!(InArgumentName == ArrayName))
+	{
+		return FRigVMTemplateTypeMap();
+	}
+	if(InArgumentName != ElementName && !InRegistry->IsArrayType_NoLock(InTypeIndex))
+	{
+		return FRigVMTemplateTypeMap();
+	}
 	return {
 		{ArrayName, InTypeIndex},
 		{IsEmptyName, RigVMTypeUtils::TypeIndex::Bool}
@@ -539,7 +593,10 @@ FName FRigVMDispatch_ArrayInit::GetArgumentNameForOperandIndex(int32 InOperandIn
 		NumName,
 		ElementName
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
@@ -556,7 +613,14 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_ArrayInit::GetArgumentI
 
 FRigVMTemplateTypeMap FRigVMDispatch_ArrayInit::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
-	check(InArgumentName == ArrayName);
+	if(!(InArgumentName == ArrayName))
+	{
+		return FRigVMTemplateTypeMap();
+	}
+	if(InArgumentName != ElementName && !InRegistry->IsArrayType_NoLock(InTypeIndex))
+	{
+		return FRigVMTemplateTypeMap();
+	}
 	return {
 		{ArrayName, InTypeIndex},
 		{NumName, RigVMTypeUtils::TypeIndex::Int32},
@@ -617,7 +681,10 @@ FName FRigVMDispatch_ArrayGetAtIndex::GetArgumentNameForOperandIndex(int32 InOpe
 		IndexName,
 		ElementName
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
@@ -634,7 +701,14 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_ArrayGetAtIndex::GetArg
 
 FRigVMTemplateTypeMap FRigVMDispatch_ArrayGetAtIndex::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
-	check(InArgumentName == ArrayName || InArgumentName == ElementName);
+	if(!(InArgumentName == ArrayName || InArgumentName == ElementName))
+	{
+		return FRigVMTemplateTypeMap();
+	}
+	if(InArgumentName != ElementName && !InRegistry->IsArrayType_NoLock(InTypeIndex))
+	{
+		return FRigVMTemplateTypeMap();
+	}
 
 	if(InArgumentName == ArrayName)
 	{
@@ -702,7 +776,10 @@ FName FRigVMDispatch_ArraySetAtIndex::GetArgumentNameForOperandIndex(int32 InOpe
 		IndexName,
 		ElementName
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
@@ -719,7 +796,14 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_ArraySetAtIndex::GetArg
 
 FRigVMTemplateTypeMap FRigVMDispatch_ArraySetAtIndex::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
-	check(InArgumentName == ArrayName || InArgumentName == ElementName);
+	if(!(InArgumentName == ArrayName || InArgumentName == ElementName))
+	{
+		return FRigVMTemplateTypeMap();
+	}
+	if(InArgumentName != ElementName && !InRegistry->IsArrayType_NoLock(InTypeIndex))
+	{
+		return FRigVMTemplateTypeMap();
+	}
 
 	if(InArgumentName == ArrayName)
 	{
@@ -787,7 +871,10 @@ FName FRigVMDispatch_ArrayAdd::GetArgumentNameForOperandIndex(int32 InOperandInd
 		ElementName,
 		IndexName
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
@@ -906,7 +993,10 @@ FName FRigVMDispatch_ArrayRemove::GetArgumentNameForOperandIndex(int32 InOperand
 		ArrayName,
 		IndexName
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
@@ -922,7 +1012,14 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_ArrayRemove::GetArgumen
 
 FRigVMTemplateTypeMap FRigVMDispatch_ArrayRemove::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
-	check(InArgumentName == ArrayName);
+	if(!(InArgumentName == ArrayName))
+	{
+		return FRigVMTemplateTypeMap();
+	}
+	if(InArgumentName != ElementName && !InRegistry->IsArrayType_NoLock(InTypeIndex))
+	{
+		return FRigVMTemplateTypeMap();
+	}
 
 	return {
 		{ArrayName, InTypeIndex},
@@ -1005,7 +1102,10 @@ FName FRigVMDispatch_ArrayFind::GetArgumentNameForOperandIndex(int32 InOperandIn
 		IndexName,
 		SuccessName
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
@@ -1023,7 +1123,14 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_ArrayFind::GetArgumentI
 
 FRigVMTemplateTypeMap FRigVMDispatch_ArrayFind::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
-	check(InArgumentName == ArrayName || InArgumentName == ElementName);
+	if(!(InArgumentName == ArrayName || InArgumentName == ElementName))
+	{
+		return FRigVMTemplateTypeMap();
+	}
+	if(InArgumentName != ElementName && !InRegistry->IsArrayType_NoLock(InTypeIndex))
+	{
+		return FRigVMTemplateTypeMap();
+	}
 
 	if(InArgumentName == ArrayName)
 	{
@@ -1116,7 +1223,10 @@ FName FRigVMDispatch_ArrayAppend::GetArgumentNameForOperandIndex(int32 InOperand
 		ArrayName,
 		OtherName
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
@@ -1133,7 +1243,14 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_ArrayAppend::GetArgumen
 
 FRigVMTemplateTypeMap FRigVMDispatch_ArrayAppend::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
-	check(InArgumentName == ArrayName || InArgumentName == OtherName);
+	if(!(InArgumentName == ArrayName || InArgumentName == OtherName))
+	{
+		return FRigVMTemplateTypeMap();
+	}
+	if(InArgumentName != ElementName && !InRegistry->IsArrayType_NoLock(InTypeIndex))
+	{
+		return FRigVMTemplateTypeMap();
+	}
 
 	return {
 		{ArrayName, InTypeIndex},
@@ -1198,7 +1315,10 @@ FName FRigVMDispatch_ArrayClone::GetArgumentNameForOperandIndex(int32 InOperandI
 		ArrayName,
 		CloneName
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
@@ -1214,7 +1334,14 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_ArrayClone::GetArgument
 
 FRigVMTemplateTypeMap FRigVMDispatch_ArrayClone::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
-	check(InArgumentName == ArrayName || InArgumentName == CloneName);
+	if(!(InArgumentName == ArrayName || InArgumentName == CloneName))
+	{
+		return FRigVMTemplateTypeMap();
+	}
+	if(InArgumentName != ElementName && !InRegistry->IsArrayType_NoLock(InTypeIndex))
+	{
+		return FRigVMTemplateTypeMap();
+	}
 
 	return {
 		{ArrayName, InTypeIndex},
@@ -1383,7 +1510,10 @@ FName FRigVMDispatch_ArrayDifference::GetArgumentNameForOperandIndex(int32 InOpe
 		OtherName,
 		ResultName
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
@@ -1400,7 +1530,14 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_ArrayDifference::GetArg
 
 FRigVMTemplateTypeMap FRigVMDispatch_ArrayDifference::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
-	check(InArgumentName == ArrayName || InArgumentName == OtherName || InArgumentName == ResultName);
+	if(!(InArgumentName == ArrayName || InArgumentName == OtherName || InArgumentName == ResultName))
+	{
+		return FRigVMTemplateTypeMap();
+	}
+	if(InArgumentName != ElementName && !InRegistry->IsArrayType_NoLock(InTypeIndex))
+	{
+		return FRigVMTemplateTypeMap();
+	}
 
 	return {
 		{ArrayName, InTypeIndex},
@@ -1553,7 +1690,10 @@ FName FRigVMDispatch_ArrayIterator::GetArgumentNameForOperandIndex(int32 InOpera
 		RatioName,
 		FRigVMStruct::ControlFlowBlockToRunName
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
@@ -1601,7 +1741,14 @@ const bool FRigVMDispatch_ArrayIterator::IsControlFlowBlockSliced(const FName& I
 FRigVMTemplateTypeMap FRigVMDispatch_ArrayIterator::OnNewArgumentType(const FName& InArgumentName,
 	TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
 {
-	check(InArgumentName == ArrayName || InArgumentName == ElementName);
+	if(!(InArgumentName == ArrayName || InArgumentName == ElementName))
+	{
+		return FRigVMTemplateTypeMap();
+	}
+	if(InArgumentName != ElementName && !InRegistry->IsArrayType_NoLock(InTypeIndex))
+	{
+		return FRigVMTemplateTypeMap();
+	}
 
 	if(InArgumentName == ArrayName)
 	{

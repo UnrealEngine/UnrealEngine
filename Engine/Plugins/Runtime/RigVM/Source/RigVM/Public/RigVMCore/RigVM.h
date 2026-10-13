@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/BitArray.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
@@ -958,6 +959,11 @@ private:
 
 	TArray<FRigVMMemoryHandle> PreCachedMemoryHandles;
 	TArray<ERigVMMemoryType> PreCachedMemoryHandlesMemoryType;
+	// Which functions had a wrapper when this VM was last fully initialized. Initialize fills it and PrepareMemoryForExecution's
+	// binder reads it; the registry can change between the two under a plugin reload, so the decision is frozen here.
+	// Initialize fills it and Reset_Internal clears it; after a reset the binder treats every Execute as unresolved until
+	// the next Initialize. ValidateBytecode validates against a local copy so it never disturbs a bound VM's flags.
+	TBitArray<> ResolvedFunctionFlags;
 
 	TArray<FRigVMExternalVariableDef> ExternalVariables;
 	TArray<FRigVMLazyBranch> LazyBranches;
@@ -981,6 +987,18 @@ private:
 	RIGVM_API void ClearDebugMemory(FRigVMExtendedExecuteContext& Context);
 
 	RIGVM_API void PreCacheSingleMemoryHandle(const FRigVMRegistryHandle& InRegistry, int32 InInstructionIndex, int32 InHandleIndex, const FRigVMBranchInfoKey& InBranchInfoKey, const FRigVMOperand& InArg, bool bForExecute = false);
+
+	// Checks that every operand is bound to a register of the layout its instruction reads: an exact type match,
+	// except three tolerances - float against double on Copy targets (the copy converts), float against double on a
+	// singleton dispatch's array Execute operand (CopyProperty converts element by element), and execute contexts on
+	// Execute operands (the wrapper never reads that register). Execute ops whose function did not resolve are skipped, as they are at
+	// execution. With bExternalVariablesBound false, instructions are checked with external operands skipped; with
+	// it true, only instructions that touch an external variable are checked, with every operand resolved. Runs under
+	// the registry read lock; the per-operand argument-name lookups can lazily populate the dispatch factory's own
+	// argument-name cache under the factory mutex (FRigVMFunction::GetArgumentNameForOperandIndex), so this is not a
+	// pure read of shared state - the factory mutex, not the registry lock, guards that cache.
+	RIGVM_API bool ValidateOperandTypes_NoLock(FRigVMRegistryHandle& InRegistry, bool bExternalVariablesBound, const TBitArray<>& InResolvedFunctionFlags);
+	RIGVM_API void RefreshResolvedFunctionFlags(TBitArray<>& OutResolvedFunctionFlags) const;
 
 	RIGVM_API static void GeneratePatchedHandles(
 		const TArrayView<FRigVMMemoryHandle>& OutHandles,

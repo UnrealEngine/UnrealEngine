@@ -66,7 +66,12 @@ FName FRigVMDispatch_EvaluateChooser::GetArgumentNameForOperandIndex(int32 InOpe
 		ContextObjectName,
 		ResultName,
 	};
-	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	// NAME_None, not an assert or an unchecked index: InTotalOperands is asset data and reaches this mapping through
+	// the name cache that URigVM::RefreshArgumentNameCaches warms before ValidateOperandTypes_NoLock refuses the VM.
+	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= (int32)UE_ARRAY_COUNT(ArgumentNames))
+	{
+		return NAME_None;
+	}
 	return ArgumentNames[InOperandIndex];
 }
 
