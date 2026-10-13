@@ -66,12 +66,14 @@ namespace PyWrapperElementEditorUtil
 		return true;
 	}
 
-	/** Parse the optional 'notify' argument (will set an error state on failure) */
-	inline bool ParseNotify(PyObject* InContainer, PyObject* InPyNotifyObj, bool& bOutNotify)
+	/** Parse the optional 'notify_mode' argument, as set_editor_property does (will set an error state on failure) */
+	inline bool ParseNotifyMode(PyObject* InContainer, PyObject* InPyNotifyModeObj, EPropertyAccessChangeNotifyMode& OutNotifyMode)
 	{
-		if (InPyNotifyObj && !PyConversion::Nativize(InPyNotifyObj, bOutNotify))
+		static const UEnum* PropertyAccessChangeNotifyModeEnum = FindObjectChecked<UEnum>(nullptr, TEXT("/Script/CoreUObject.EPropertyAccessChangeNotifyMode"));
+
+		if (InPyNotifyModeObj && !PyConversion::NativizeEnumEntry(InPyNotifyModeObj, PropertyAccessChangeNotifyModeEnum, OutNotifyMode))
 		{
-			PyUtil::SetPythonError(PyExc_TypeError, InContainer, *FString::Printf(TEXT("Failed to convert 'notify' (%s) to 'bool'"), *PyUtil::GetFriendlyTypename(InPyNotifyObj)));
+			PyUtil::SetPythonError(PyExc_TypeError, InContainer, *FString::Printf(TEXT("Failed to convert 'notify_mode' (%s) to 'PropertyAccessChangeNotifyMode'"), *PyUtil::GetFriendlyTypename(InPyNotifyModeObj)));
 			return false;
 		}
 
@@ -285,8 +287,8 @@ struct TPyWrapperElementEditor
 	/** Value to write back on exit, which is EditCopy unless the 'value' attribute is assigned (only set between enter and exit) */
 	PyObject* EditValue;
 
-	/** Whether writing back the element should emit change notifications for the owner of the container */
-	bool bNotify;
+	/** How writing back the element emits change notifications for the owner of the container */
+	EPropertyAccessChangeNotifyMode NotifyMode;
 
 	/** Whether the edited copy is being written back, during which the editor must not be entered again as that would change the key being written back */
 	bool bIsWritingBack;
@@ -304,7 +306,7 @@ struct TPyWrapperElementEditor
 			new(&Self->EditKey) typename FTraits::FElementKey();
 			Self->EditCopy = nullptr;
 			Self->EditValue = nullptr;
-			Self->bNotify = true;
+			Self->NotifyMode = EPropertyAccessChangeNotifyMode::Default;
 			Self->bIsWritingBack = false;
 			Self->bIsFinished = false;
 		}
@@ -341,7 +343,7 @@ struct TPyWrapperElementEditor
 	}
 
 	/** Initialize this editor instance (called directly in C++, the key must have already been made via FTraits::ParseElementKey or FTraits::MakeElementKey) */
-	static int Init(TPyWrapperElementEditor* InSelf, ContainerType* InInstance, typename FTraits::FElementKey&& InKey, const bool bInNotify)
+	static int Init(TPyWrapperElementEditor* InSelf, ContainerType* InInstance, typename FTraits::FElementKey&& InKey, const EPropertyAccessChangeNotifyMode InNotifyMode)
 	{
 		Deinit(InSelf);
 
@@ -349,7 +351,7 @@ struct TPyWrapperElementEditor
 		InSelf->EditInstance = InInstance;
 		++InSelf->EditInstance->ElementEditorCount;
 		InSelf->EditKey = MoveTemp(InKey);
-		InSelf->bNotify = bInNotify;
+		InSelf->NotifyMode = InNotifyMode;
 
 		return 0;
 	}
@@ -367,7 +369,7 @@ struct TPyWrapperElementEditor
 		Py_XDECREF(InSelf->EditValue);
 		InSelf->EditValue = nullptr;
 		ReleaseInstance(InSelf);
-		InSelf->bNotify = true;
+		InSelf->NotifyMode = EPropertyAccessChangeNotifyMode::Default;
 		InSelf->bIsWritingBack = false;
 		InSelf->bIsFinished = false;
 	}
@@ -487,22 +489,22 @@ struct TPyWrapperElementEditor
 			InSelf->bIsWritingBack = false;
 		};
 
-		return WriteBackElement(InSelf->EditInstance, InSelf->EditKey, Value, InSelf->bNotify);
+		return WriteBackElement(InSelf->EditInstance, InSelf->EditKey, Value, InSelf->NotifyMode);
 	}
 
 	/** Implementation of 'edit' for the container (returns new reference) */
 	static PyObject* Edit(ContainerType* InSelf, PyObject* InArgs, PyObject* InKwds)
 	{
 		PyObject* PyKeyObj = nullptr;
-		PyObject* PyNotifyObj = nullptr;
+		PyObject* PyNotifyModeObj = nullptr;
 
-		static const char *ArgsKwdList[] = { FTraits::KeyArgName, "notify", nullptr };
-		if (!PyArg_ParseTupleAndKeywords(InArgs, InKwds, "O|O:edit", (char**)ArgsKwdList, &PyKeyObj, &PyNotifyObj))
+		static const char *ArgsKwdList[] = { FTraits::KeyArgName, "notify_mode", nullptr };
+		if (!PyArg_ParseTupleAndKeywords(InArgs, InKwds, "O|O:edit", (char**)ArgsKwdList, &PyKeyObj, &PyNotifyModeObj))
 		{
 			return nullptr;
 		}
 
-		return (PyObject*)CreateEditor(InSelf, PyKeyObj, PyNotifyObj);
+		return (PyObject*)CreateEditor(InSelf, PyKeyObj, PyNotifyModeObj);
 	}
 
 	/** Implementation of 'modify' for the container (returns new reference) */
@@ -510,10 +512,10 @@ struct TPyWrapperElementEditor
 	{
 		PyObject* PyKeyObj = nullptr;
 		PyObject* PyFuncObj = nullptr;
-		PyObject* PyNotifyObj = nullptr;
+		PyObject* PyNotifyModeObj = nullptr;
 
-		static const char *ArgsKwdList[] = { FTraits::KeyArgName, "func", "notify", nullptr };
-		if (!PyArg_ParseTupleAndKeywords(InArgs, InKwds, "OO|O:modify", (char**)ArgsKwdList, &PyKeyObj, &PyFuncObj, &PyNotifyObj))
+		static const char *ArgsKwdList[] = { FTraits::KeyArgName, "func", "notify_mode", nullptr };
+		if (!PyArg_ParseTupleAndKeywords(InArgs, InKwds, "OO|O:modify", (char**)ArgsKwdList, &PyKeyObj, &PyFuncObj, &PyNotifyModeObj))
 		{
 			return nullptr;
 		}
@@ -525,7 +527,7 @@ struct TPyWrapperElementEditor
 		}
 
 		typedef TPyPtr<TPyWrapperElementEditor> FEditorPtr;
-		FEditorPtr Editor = FEditorPtr::StealReference(CreateEditor(InSelf, PyKeyObj, PyNotifyObj));
+		FEditorPtr Editor = FEditorPtr::StealReference(CreateEditor(InSelf, PyKeyObj, PyNotifyModeObj));
 		if (!Editor)
 		{
 			return nullptr;
@@ -555,11 +557,11 @@ struct TPyWrapperElementEditor
 	}
 
 	/** Create an editor for the element with the given key, which must have already been made via FTraits::ParseElementKey or FTraits::MakeElementKey (returns new reference) */
-	static TPyWrapperElementEditor* CreateEditor(ContainerType* InInstance, typename FTraits::FElementKey&& InKey, const bool bInNotify)
+	static TPyWrapperElementEditor* CreateEditor(ContainerType* InInstance, typename FTraits::FElementKey&& InKey, const EPropertyAccessChangeNotifyMode InNotifyMode)
 	{
 		typedef TPyPtr<TPyWrapperElementEditor> FEditorPtr;
 		FEditorPtr NewEditor = FEditorPtr::StealReference(New(FTraits::GetEditorType()));
-		if (!NewEditor || Init(NewEditor, InInstance, MoveTemp(InKey), bInNotify) != 0)
+		if (!NewEditor || Init(NewEditor, InInstance, MoveTemp(InKey), InNotifyMode) != 0)
 		{
 			return nullptr;
 		}
@@ -601,23 +603,23 @@ private:
 	}
 
 	/** Create an editor for the element with the given key, from the arguments to 'edit' or 'modify' (returns new reference) */
-	static TPyWrapperElementEditor* CreateEditor(ContainerType* InInstance, PyObject* InPyKeyObj, PyObject* InPyNotifyObj)
+	static TPyWrapperElementEditor* CreateEditor(ContainerType* InInstance, PyObject* InPyKeyObj, PyObject* InPyNotifyModeObj)
 	{
 		typename FTraits::FElementKey EditKey;
-		bool bEditNotify = true;
-		if (!PyWrapperElementEditorUtil::ParseNotify((PyObject*)InInstance, InPyNotifyObj, bEditNotify) || !FTraits::ParseElementKey(InInstance, InPyKeyObj, EditKey))
+		EPropertyAccessChangeNotifyMode EditNotifyMode = EPropertyAccessChangeNotifyMode::Default;
+		if (!PyWrapperElementEditorUtil::ParseNotifyMode((PyObject*)InInstance, InPyNotifyModeObj, EditNotifyMode) || !FTraits::ParseElementKey(InInstance, InPyKeyObj, EditKey))
 		{
 			return nullptr;
 		}
 
-		return CreateEditor(InInstance, MoveTemp(EditKey), bEditNotify);
+		return CreateEditor(InInstance, MoveTemp(EditKey), EditNotifyMode);
 	}
 
 	/**
 	 * Write the given value back to the element that was copied (optionally emitting change notifications for the owner of the container), provided the container hasn't changed such that the key no longer refers to it.
 	 * If the owner is a template, the change is also propagated to archetype instances whose container is identical to this container (as for set_editor_property).
 	 */
-	static int WriteBackElement(ContainerType* InInstance, const typename FTraits::FElementKey& InKey, PyObject* InValue, const bool bInNotify)
+	static int WriteBackElement(ContainerType* InInstance, const typename FTraits::FElementKey& InKey, PyObject* InValue, const EPropertyAccessChangeNotifyMode InNotifyMode)
 	{
 		// Convert into a temporary rather than directly into the element, as the change notifications may run code that modifies the container
 		typename FTraits::FElementOnScope NewElementValue(FTraits::GetContainerProp(InInstance));
@@ -646,7 +648,7 @@ private:
 			return -1;
 		}
 
-		TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify = InInstance->OwnerContext.BuildChangeNotify(bInNotify ? EPropertyAccessChangeNotifyMode::Default : EPropertyAccessChangeNotifyMode::Never);
+		TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify = InInstance->OwnerContext.BuildChangeNotify(InNotifyMode);
 		if (ChangeNotify)
 		{
 			ChangeNotify->ChangeType = EPropertyChangeType::ValueSet;
@@ -764,8 +766,8 @@ struct TPyWrapperElementEditIterator
 	/** Internal index to search for the next element from */
 	int32 IterIndex;
 
-	/** Whether the yielded editors should emit change notifications for the owner of the container */
-	bool bNotify;
+	/** How the yielded editors emit change notifications for the owner of the container */
+	EPropertyAccessChangeNotifyMode NotifyMode;
 
 	/** New this iterator instance (called directly in C++) */
 	static TPyWrapperElementEditIterator* New(PyTypeObject* InType)
@@ -775,7 +777,7 @@ struct TPyWrapperElementEditIterator
 		{
 			Self->IterInstance = nullptr;
 			Self->IterIndex = 0;
-			Self->bNotify = true;
+			Self->NotifyMode = EPropertyAccessChangeNotifyMode::Default;
 		}
 		return Self;
 	}
@@ -788,14 +790,14 @@ struct TPyWrapperElementEditIterator
 	}
 
 	/** Initialize this iterator instance (called directly in C++) */
-	static int Init(TPyWrapperElementEditIterator* InSelf, ContainerType* InInstance, const bool bInNotify)
+	static int Init(TPyWrapperElementEditIterator* InSelf, ContainerType* InInstance, const EPropertyAccessChangeNotifyMode InNotifyMode)
 	{
 		Deinit(InSelf);
 
 		Py_INCREF(InInstance);
 		InSelf->IterInstance = InInstance;
 		InSelf->IterIndex = 0;
-		InSelf->bNotify = bInNotify;
+		InSelf->NotifyMode = InNotifyMode;
 
 		return 0;
 	}
@@ -806,7 +808,7 @@ struct TPyWrapperElementEditIterator
 		Py_XDECREF(InSelf->IterInstance);
 		InSelf->IterInstance = nullptr;
 		InSelf->IterIndex = 0;
-		InSelf->bNotify = true;
+		InSelf->NotifyMode = EPropertyAccessChangeNotifyMode::Default;
 	}
 
 	/** Called to validate the internal state of this iterator instance prior to operating on it (should be called by all functions that expect to operate on an initialized type; will set an error state on failure) */
@@ -867,7 +869,7 @@ struct TPyWrapperElementEditIterator
 		}
 
 		typedef TPyPtr<FEditorType> FEditorPtr;
-		FEditorPtr NewEditor = FEditorPtr::StealReference(FEditorType::CreateEditor(InSelf->IterInstance, MoveTemp(ElementKey), InSelf->bNotify));
+		FEditorPtr NewEditor = FEditorPtr::StealReference(FEditorType::CreateEditor(InSelf->IterInstance, MoveTemp(ElementKey), InSelf->NotifyMode));
 		if (!NewEditor)
 		{
 			return nullptr;
@@ -886,23 +888,23 @@ struct TPyWrapperElementEditIterator
 	/** Implementation of 'edit_each' for the container (returns new reference) */
 	static PyObject* EditEach(ContainerType* InSelf, PyObject* InArgs, PyObject* InKwds)
 	{
-		PyObject* PyNotifyObj = nullptr;
+		PyObject* PyNotifyModeObj = nullptr;
 
-		static const char *ArgsKwdList[] = { "notify", nullptr };
-		if (!PyArg_ParseTupleAndKeywords(InArgs, InKwds, "|O:edit_each", (char**)ArgsKwdList, &PyNotifyObj))
+		static const char *ArgsKwdList[] = { "notify_mode", nullptr };
+		if (!PyArg_ParseTupleAndKeywords(InArgs, InKwds, "|O:edit_each", (char**)ArgsKwdList, &PyNotifyModeObj))
 		{
 			return nullptr;
 		}
 
-		bool bEditNotify = true;
-		if (!PyWrapperElementEditorUtil::ParseNotify((PyObject*)InSelf, PyNotifyObj, bEditNotify) || !ContainerType::ValidateInternalState(InSelf))
+		EPropertyAccessChangeNotifyMode EditNotifyMode = EPropertyAccessChangeNotifyMode::Default;
+		if (!PyWrapperElementEditorUtil::ParseNotifyMode((PyObject*)InSelf, PyNotifyModeObj, EditNotifyMode) || !ContainerType::ValidateInternalState(InSelf))
 		{
 			return nullptr;
 		}
 
 		typedef TPyPtr<TPyWrapperElementEditIterator> FIteratorPtr;
 		FIteratorPtr NewIterator = FIteratorPtr::StealReference(New(FTraits::GetEditIteratorType()));
-		if (!NewIterator || Init(NewIterator, InSelf, bEditNotify) != 0)
+		if (!NewIterator || Init(NewIterator, InSelf, EditNotifyMode) != 0)
 		{
 			return nullptr;
 		}
