@@ -1498,6 +1498,15 @@ namespace FEntityTest
 						TEST_PHYS_TASK(Task, 3.0f);
 					});
 
+				// Longer budget than the static sweep cases: two cubes have to fall and settle first.
+				It("FindSweepHits_DynamicMeshParts", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->Test_FindSweepHits_DynamicMeshParts(verse::FExecutionContext::GetActiveContext());
+						TEST_PHYS_TASK(Task, 30.0f);
+					});
+
 				It("SourceMeshPart_UnsetForComponentQuery", [this]()
 					{
 						SERVER_SCOPE();

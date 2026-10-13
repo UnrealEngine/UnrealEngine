@@ -84,6 +84,7 @@ TestPhysicsHook<epic_internal> := module:
         Test_FindOverlapHits_DynamicMeshParts_Multiple
         Test_FindOverlapHits_DynamicMeshPart_AfterRemoval
         Test_CollisionEventsStopAfterRemoveFromParent
+        Test_FindSweepHits_DynamicMeshParts
 
     # These names key the CVD recording, so they have to stay stable and match the spelling the automation spec uses.
     @available{MinUploadedAtFNVersion := 4100}
@@ -128,6 +129,7 @@ TestPhysicsHook<epic_internal> := module:
             physics_test.Test_StationaryListenerSeesPlacedMoverExit => "Test_StationaryListenerSeesPlacedMoverExit"
             physics_test.Test_LateListenerSeesPlacedMoverExit => "Test_LateListenerSeesPlacedMoverExit"
             physics_test.Test_CollisionEventsStopAfterRemoveFromParent => "Test_CollisionEventsStopAfterRemoveFromParent"
+            physics_test.Test_FindSweepHits_DynamicMeshParts => "Test_FindSweepHits_DynamicMeshParts"
         if:
             String := Mapping[In]
         then:
@@ -184,6 +186,21 @@ TestPhysicsHook<epic_internal> := module:
         @experimental
         Body<native><epic_internal>:test_physics_cube_part = test_physics_cube_part{}
  
+    # UE-386237: a cube whose mesh_part carries has_dynamics. test_physics_cube_part is collision-only and
+    # test_physics_sphere_part rolls once it lands, so neither can hold a fixed spot on the sweep line.
+    @hide_in_editor
+    @experimental
+    @available{MinUploadedAtFNVersion := 4300}
+    test_physics_dynamic_cube_part<epic_internal> := class<epic_internal>(mesh_part, has_dynamics, has_collision):
+
+    @hide_in_editor
+    @experimental
+    @available{MinUploadedAtFNVersion := 4300}
+    test_physics_dynamic_cube_mesh_component<epic_internal> := class<final_super><epic_internal>(mesh_component):
+        Mesh<override>:mesh = MakeAsset(mesh, "/VerseEngineAssets/Cube.Cube")
+        @experimental
+        Body<epic_internal>:test_physics_dynamic_cube_part = test_physics_dynamic_cube_part{}
+
     @hide_in_editor
     @experimental
     @available{MinUploadedAtFNVersion := 4100}
@@ -410,6 +427,20 @@ TestPhysicsHook<epic_internal> := module:
             A:ab_type = GetA(Data)
             if(ABComparison[A, B]) then return true else false
 
+    # Waits until a sweep from Sweeper no longer reports Target, e.g. once Target's entity has been removed.
+    @experimental
+    @available{MinUploadedAtFNVersion := 4300}
+    cond_sweep_misses_timeout<internal> := class<internal>(cond_timeout):
+        Sweeper<internal>:entity
+        Displacement<internal>:vector3
+        Target<internal>:mesh_component
+        Condition<override>():logic =
+            var TargetHits:int = 0
+            for (Hit : Sweeper.FindSweepHits(Displacement)):
+                if (TargetComponent := Hit.TargetMeshPart.GetComponent[], TargetComponent = Target):
+                    set TargetHits += 1
+            if (TargetHits = 0) then return true else false
+
     ABComparisonGtFloat(A:float, B:float)<decides><transacts>:void = A > B
     ABComparisonLtFloat(A:float, B:float)<decides><transacts>:void = A < B
 
@@ -547,6 +578,8 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_FindOverlapHits_DynamicMeshPart_AfterRemoval()
                 physics_test.Test_CollisionEventsStopAfterRemoveFromParent =>
                     set Result = Test_CollisionEventsStopAfterRemoveFromParent()
+                physics_test.Test_FindSweepHits_DynamicMeshParts =>
+                    set Result = Test_FindSweepHits_DynamicMeshParts()
                 _ =>
                     Print("physics_test wasn't added to RunTest. Cannot be tested in real time.")
 
@@ -608,6 +641,65 @@ TestPhysicsHook<epic_internal> := module:
             Sim.AddEntities(array{GroundEntity})
             set TestEntities += array{GroundEntity}
             return CubeMesh
+
+        # Cube.Cube is 100 units across, so scale 1 is a 100-unit cube.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        Init_DynamicCube<epic_internal>(Sim:entity, Translation:vector3, ?Scale:vector3 = vector3{Left:=1.0,Up:=1.0,Forward:=1.0}):test_physics_dynamic_cube_mesh_component =
+            CubeEntity:entity = entity{}
+            Transform:transform = transform:
+                Translation := Translation
+                Scale := Scale
+            CubeEntity.SetLocalTransform(Transform)
+
+            CubeMesh:test_physics_dynamic_cube_mesh_component = test_physics_dynamic_cube_mesh_component{Entity := CubeEntity}
+            CubeEntity.AddComponents(array{CubeMesh})
+
+            Sim.AddEntities(array{CubeEntity})
+            set TestEntities += array{CubeEntity}
+            return CubeMesh
+
+        # A sweep must hit Expected and resolve its mesh_part, and must not reach Unexpected beyond it.
+        # On success What carries the hit count on Expected.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        CheckSweep<epic_internal>(Sweeper:entity, Displacement:vector3, Expected:mesh_component, Unexpected:mesh_component, Context:string):test_physics_result =
+            var ExpectedHits:int = 0
+            var UnexpectedHits:int = 0
+            var PartResolved:logic = false
+
+            for (Hit : Sweeper.FindSweepHits(Displacement)):
+                if:
+                    TargetComponent := Hit.TargetMeshPart.GetComponent[]
+                then:
+                    if (TargetComponent = Expected):
+                        set ExpectedHits += 1
+                        if:
+                            TargetPart := Hit.TargetMeshPart.GetMeshPart[]
+                            DynamicPart := test_physics_dynamic_cube_part[TargetPart]
+                        then:
+                            set PartResolved = true
+
+                    if (TargetComponent = Unexpected):
+                        set UnexpectedHits += 1
+
+            if (ExpectedHits = 0) then return Fail("{Context}: no sweep hit on the expected dynamic cube")
+            if (not PartResolved?) then return Fail("{Context}: the sweep hit named no mesh_part")
+            if (UnexpectedHits > 0) then return Fail("{Context}: blocking should stop the sweep, got {ExpectedHits} expected and {UnexpectedHits} beyond it")
+
+            return Succeed(?AdditionalInfo := "{ExpectedHits}")
+
+        # Epsilon is loosened from 0.01 because a box at rest on a slab still jitters above it.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        AwaitDynamicRest<epic_internal>(Part:mesh_part, TimeoutSeconds:float)<suspends>:logic =
+            if(PartDyn := has_dynamics[Part]):
+                Cond := cond_rest_timeout:
+                    Dyn := PartDyn
+                    Timeout := TimeoutSeconds
+                    Epsilon := 1.0
+                return Cond.Await()
+            return false
 
         # ----------------------------------------------------------------------
         # Tests
@@ -1956,6 +2048,79 @@ TestPhysicsHook<epic_internal> := module:
                 else:
                     return Fail("Hits[0] was unexpectedly empty")
                 return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # UE-386237: two cubes set dynamic via a mesh_part's has_dynamics fall into a row on the sweep
+        # line. Their shapes block, so a sweep crossing both reports only the nearer one, then the far
+        # one once removed.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_FindSweepHits_DynamicMeshParts<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # The sweep runs along -Left, so NearCube is crossed first.
+                DropHeight:float = 200.0
+
+                GroundMesh := Init_Ground(Sim, ?Translation:=LocationOffset)
+                GroundMesh.Body.SetCollidable(true)
+
+                NearCube := Init_DynamicCube(Sim, vector3{Left:=150.0, Up:=DropHeight, Forward:=0.0} + LocationOffset)
+                FarCube := Init_DynamicCube(Sim, vector3{Left:=-150.0, Up:=DropHeight, Forward:=0.0} + LocationOffset)
+
+                # Hand both mesh_parts to physics through has_dynamics
+                NearCube.Body.SetCollidable(true)
+                FarCube.Body.SetCollidable(true)
+                NearCube.Body.SetDynamic(true)
+                FarCube.Body.SetDynamic(true)
+
+                if (NearCube.Body.GetDynamic() = false) then return Fail("SetDynamic(true) on the near mesh_part did not take")
+                if (FarCube.Body.GetDynamic() = false) then return Fail("SetDynamic(true) on the far mesh_part did not take")
+
+                # Both must settle before the sweep, or the hit set depends on when it happens to run
+                NearAtRest:logic = AwaitDynamicRest(NearCube.Body, 15.0)
+                if (not NearAtRest?) then return Fail("The near dynamic cube never came to rest, it is at {NearCube.Entity.GetLocalTransform().Translation}")
+
+                FarAtRest:logic = AwaitDynamicRest(FarCube.Body, 15.0)
+                if (not FarAtRest?) then return Fail("The far dynamic cube never came to rest, it is at {FarCube.Entity.GetLocalTransform().Translation}")
+
+                # Having fallen is what proves SetDynamic reached the body rather than just setting a flag
+                NearSettled:vector3 = NearCube.Entity.GetLocalTransform().Translation
+                FarSettled:vector3 = FarCube.Entity.GetLocalTransform().Translation
+
+                if (NearSettled.Up >= DropHeight + LocationOffset.Up) then return Fail("The near cube never fell; SetDynamic did not hand its mesh_part to physics")
+                if (FarSettled.Up >= DropHeight + LocationOffset.Up) then return Fail("The far cube never fell; SetDynamic did not hand its mesh_part to physics")
+
+                # Kept small so it clears the ground and cannot block on that instead of a target.
+                SweeperScale:vector3 = vector3{Left:=0.2, Up:=0.2, Forward:=0.2}
+                SweeperStart:vector3 = vector3{Left:=NearSettled.Left + 300.0, Up:=NearSettled.Up, Forward:=LocationOffset.Forward}
+
+                Sweeper := Init_Ground(Sim, ?Translation:=SweeperStart, ?Scale:=SweeperScale)
+                Sweeper.Body.SetCollidable(true)
+                Sleep(0.1)
+
+                # The near cube blocks, so the far one must not be reported behind it
+                Displacement:vector3 = vector3{Left:=-800.0, Up:=0.0, Forward:=0.0}
+
+                Blocked := CheckSweep(Sweeper.Entity, Displacement, NearCube, FarCube, "Sweeping across both cubes")
+                if (not Blocked.Success?) then return Blocked
+
+                # With the blocker gone the same sweep must now reach the far cube
+                NearCube.Entity.RemoveFromParent()
+
+                RemovalCond := cond_sweep_misses_timeout:
+                    Sweeper := Sweeper.Entity
+                    Displacement := Displacement
+                    Target := NearCube
+                    Timeout := 2.0
+                    Timestep := 0.1
+                RemovalReached:logic = RemovalCond.Await()
+                if (not RemovalReached?) then return Fail("The sweep still reports the near cube 2 seconds after it was removed")
+
+                Remaining := CheckSweep(Sweeper.Entity, Displacement, FarCube, NearCube, "After removing the near cube")
+                if (not Remaining.Success?) then return Remaining
+
+                return Succeed(?AdditionalInfo := "Blocked on the near cube ({Blocked.What} hit(s)), then hit the far cube once removed ({Remaining.What} hit(s))")
             return Fail("Failed to find simulation entity")
 
         # ----------------------------------------------------------------------
