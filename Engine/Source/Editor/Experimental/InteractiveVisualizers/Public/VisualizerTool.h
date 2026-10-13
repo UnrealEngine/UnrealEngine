@@ -12,6 +12,7 @@
 #include "FrameTypes.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "VisualizerInterfaces.h"
 #include "VisualizerPivotModes.h"
 #include "InteractiveToolQueryInterfaces.h"
@@ -25,6 +26,7 @@ class UTransformGizmo;
 class UTransformProxy;
 class UVisualizerToolGizmoSource;
 class UVisualizerViewportOverlayContext;
+class UWorld;
 class SWidget;
 
 /**
@@ -195,8 +197,8 @@ private:
 
 	bool bGizmoBuilderRegistered = false;
 
-	UPROPERTY(Transient, DuplicateTransient)
-	TObjectPtr<UWorld> ToolWorld = nullptr;
+	/** Weak: this always-on tool must not keep a dying PIE or preview world alive. */
+	TWeakObjectPtr<UWorld> ToolWorld;
 
 	/** TEDS-related State: */
 
@@ -221,10 +223,10 @@ private:
 
 public:
 
-	void SetToolWorld(TObjectPtr<UWorld> InWorld)
-	{
-		ToolWorld = InWorld;
-	}
+	void SetToolWorld(UWorld* InWorld);
+
+	/** Null once the world the tool was built against has gone. */
+	INTERACTIVEVISUALIZERS_API UWorld* GetToolWorld() const;
 
 	/** True if any current selector wants marquee-select previews (see ISelector::WantsFrustumSelectionPreview). */
 	INTERACTIVEVISUALIZERS_API bool WantsFrustumSelectPreview() const;

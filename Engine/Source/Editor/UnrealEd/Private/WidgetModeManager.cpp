@@ -15,6 +15,7 @@ FWidgetModeManager::FWidgetModeManager()
 	// Since we can't call virtuals in constructor, need free and re-create InteractiveToolsContext resource
 	if (UObjectInitialized())
 	{
+		DeinitializeChildToolsContexts();
 		UE::EditorTransformGizmoUtil::UnregisterTransformGizmoContextObject(this);
 		UE::Editor::Gizmos::DeregisterSceneSnappingManager(InteractiveToolsContext);
 		InteractiveToolsContext->ShutdownContext();
@@ -26,6 +27,9 @@ FWidgetModeManager::FWidgetModeManager()
 	InteractiveToolsContext->InitializeContextWithEditorModeManager(this);
 	UE::EditorTransformGizmoUtil::RegisterTransformGizmoContextObject(this);
 	UE::Editor::Gizmos::RegisterSceneSnappingManager(InteractiveToolsContext);
+
+	// Child stores resolve the gizmo context object through this parent's store.
+	InitializeChildToolsContexts();
 }
 
 bool FWidgetModeManager::OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent)

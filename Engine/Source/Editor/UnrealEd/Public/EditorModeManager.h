@@ -607,6 +607,10 @@ protected:
 	UNREALED_API void OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources);
 	
 	void Shutdown();
+
+	/** Child tools contexts are bound to InteractiveToolsContext; rebuild them whenever it is replaced. */
+	void InitializeChildToolsContexts();
+	void DeinitializeChildToolsContexts();
 	
 	UNREALED_API void OnViewportListChanged();
 
@@ -724,6 +728,7 @@ private:
 	TSharedPtr<SWidget> ModelessToolPalette = nullptr;
 	TSharedPtr<SWidget> ModelessQuickSettings = nullptr;
 	TSharedPtr<SWidget> ModelessPropertiesPanel = nullptr;
+	FDelegateHandle QuickSettingsListChangedHandle;
 
 	void InitializeVisualizer();
 	void DeinitializeVisualizer();

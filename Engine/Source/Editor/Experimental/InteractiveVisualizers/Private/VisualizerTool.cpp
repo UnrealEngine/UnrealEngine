@@ -17,6 +17,7 @@
 #include "EditorInteractiveGizmoManager.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Application/MenuStack.h"
@@ -158,6 +159,16 @@ UE::InteractiveVisualizers::EPivotOrientationMode UVisualizerTool::GetPivotOrien
 UE::InteractiveVisualizers::EPivotOriginMode UVisualizerTool::GetPivotOriginMode() const
 {
 	return UE::InteractiveVisualizers::GetPivotOriginMode();
+}
+
+void UVisualizerTool::SetToolWorld(UWorld* InWorld)
+{
+	ToolWorld = InWorld;
+}
+
+UWorld* UVisualizerTool::GetToolWorld() const
+{
+	return ToolWorld.Get();
 }
 
 void UVisualizerTool::Setup()
@@ -1494,12 +1505,12 @@ void UVisualizerTool::ForEachVisualizer(TFunction<void(const IVisualizer* Visual
 	using namespace UE::InteractiveVisualizers::VisualizerToolLocals;
 
 	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	if (!DataStorage || !Callback)
+	const UWorld* World = ToolWorld.Get();
+	if (!DataStorage || !Callback || !World)
 	{
 		return;
 	}
 
-	const UWorld* World = ToolWorld.Get();
 	ForEachVisualizerInColumn<FITFPersistentVisualizerColumn>(*DataStorage, ROPersistentVisualizerQuery, World, Callback);
 	ForEachVisualizerInColumn<FITFVisualizerColumn>(*DataStorage, ROVisualizerQuery, World, Callback);
 }
@@ -1510,12 +1521,13 @@ void UVisualizerTool::ForEachSelector(TFunction<void(ISelector* Selector)> Callb
 	using namespace UE::Editor::DataStorage::Queries;
 
 	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	if (!DataStorage || !Callback)
+	const UWorld* World = ToolWorld.Get();
+	if (!DataStorage || !Callback || !World)
 	{
 		return;
 	}
 
-	DataStorage->RunQuery(RWVisualizerQuery, CreateDirectQueryCallbackBinding([&Callback, World = ToolWorld.Get()](
+	DataStorage->RunQuery(RWVisualizerQuery, CreateDirectQueryCallbackBinding([&Callback, World](
 		const IDirectQueryContext& QueryContext,
 		const FITFVisualizerColumn* VisualizerColumns,
 		const FTypedElementWorldColumn* WorldColumns
@@ -1541,12 +1553,13 @@ void UVisualizerTool::ForEachPersistentSelector(TFunction<void(ISelector* Select
 	using namespace UE::Editor::DataStorage::Queries;
 
 	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	if (!DataStorage || !Callback)
+	const UWorld* World = ToolWorld.Get();
+	if (!DataStorage || !Callback || !World)
 	{
 		return;
 	}
 
-	DataStorage->RunQuery(ROPersistentVisualizerQuery, CreateDirectQueryCallbackBinding([&Callback, World = ToolWorld.Get()](
+	DataStorage->RunQuery(ROPersistentVisualizerQuery, CreateDirectQueryCallbackBinding([&Callback, World](
 		const IDirectQueryContext& QueryContext,
 		const FITFPersistentVisualizerColumn* VisualizerColumns,
 		const FTypedElementWorldColumn* WorldColumns
@@ -1572,12 +1585,13 @@ void UVisualizerTool::ForEachSelectorWithVisualizer(TFunction<void(ISelector* Se
 	using namespace UE::Editor::DataStorage::Queries;
 
 	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	if (!DataStorage || !Callback)
+	const UWorld* World = ToolWorld.Get();
+	if (!DataStorage || !Callback || !World)
 	{
 		return;
 	}
 
-	DataStorage->RunQuery(RWVisualizerQuery, CreateDirectQueryCallbackBinding([&Callback, World = ToolWorld.Get()](
+	DataStorage->RunQuery(RWVisualizerQuery, CreateDirectQueryCallbackBinding([&Callback, World](
 		const IDirectQueryContext& QueryContext,
 		const FITFVisualizerColumn* VisualizerColumns,
 		const FTypedElementWorldColumn* WorldColumns

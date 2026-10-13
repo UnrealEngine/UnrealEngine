@@ -151,15 +151,7 @@ FEditorModeTools::FEditorModeTools()
 	InteractiveToolsContext->InitializeContextWithEditorModeManager(this);
 	InteractiveToolsContext->Activate();
 
-	if (CVarEnableModelessTools.GetValueOnAnyThread())
-	{
-		InitializeModelessToolsContext();
-	}
-
-	if (CVarEnableITFVisualizer.GetValueOnAnyThread())
-	{
-		InitializeVisualizer();
-	}
+	InitializeChildToolsContexts();
 
 	// Load the last used settings
 	LoadConfig();
@@ -212,8 +204,7 @@ void FEditorModeTools::Shutdown()
 		 * particular) holding a still-IsValid UObject whose internals reference
 		 * freed memory, crashing later consumers on virtual dispatch.
 		 */
-		DeinitializeModelessToolsContext();
-		DeinitializeVisualizer();
+		DeinitializeChildToolsContexts();
 
 		UE::EditorTransformGizmoUtil::UnregisterTransformGizmoContextObject(this);
 		InteractiveToolsContext->Deactivate();
@@ -1575,10 +1566,21 @@ void FEditorModeTools::Tick( FEditorViewportClient* ViewportClient, float DeltaT
 	// expected in these scenarios. It is better to do this than to try to prevent these automatic shutdowns.
 	if (VisualizerToolsContext)
 	{
-		if (!VisualizerToolsContext->ToolManager->HasActiveTool(EToolSide::Mouse))
+		UInteractiveToolManager* VisualizerToolManager = VisualizerToolsContext->ToolManager;
+
+		// PIE end, Eject/Possess and preview-scene swaps change GetWorld() without ending the tool.
+		if (UVisualizerTool* ActiveVisualizerTool = Cast<UVisualizerTool>(VisualizerToolManager->GetActiveTool(EToolSide::Mouse)))
 		{
-			VisualizerToolsContext->ToolManager->SelectActiveToolType(EToolSide::Mouse, UVisualizerToolBuilder::ToolName);
-			VisualizerToolsContext->ToolManager->ActivateTool(EToolSide::Mouse);
+			if (ActiveVisualizerTool->GetToolWorld() != GetWorld())
+			{
+				VisualizerToolManager->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Cancel);
+			}
+		}
+
+		if (!VisualizerToolManager->HasActiveTool(EToolSide::Mouse))
+		{
+			VisualizerToolManager->SelectActiveToolType(EToolSide::Mouse, UVisualizerToolBuilder::ToolName);
+			VisualizerToolManager->ActivateTool(EToolSide::Mouse);
 		}
 
 		// Mouse enter and leave may desynchronize, viewport teardown fires neither.
@@ -2522,6 +2524,25 @@ void FEditorModeTools::OnActiveViewportChanged(TSharedPtr<IAssetViewport> OldVie
 	}
 }
 
+void FEditorModeTools::InitializeChildToolsContexts()
+{
+	if (CVarEnableModelessTools.GetValueOnAnyThread())
+	{
+		InitializeModelessToolsContext();
+	}
+
+	if (CVarEnableITFVisualizer.GetValueOnAnyThread())
+	{
+		InitializeVisualizer();
+	}
+}
+
+void FEditorModeTools::DeinitializeChildToolsContexts()
+{
+	DeinitializeModelessToolsContext();
+	DeinitializeVisualizer();
+}
+
 void FEditorModeTools::InitializeModelessToolsContext()
 {
 	ModelessToolsContext = InteractiveToolsContext->CreateNewChildEdModeToolsContext();
@@ -2906,7 +2927,7 @@ void FEditorModeTools::InitializeModelessToolsContext()
 		 * of FQuickSettingsPropertyListColumn must broadcast through the same
 		 * accessor.
 		 */
-		UE::ModelessTools::OnQuickSettingsListChanged().AddLambda(
+		QuickSettingsListChangedHandle = UE::ModelessTools::OnQuickSettingsListChanged().AddLambda(
 			[WeakQuickSettings, ModelessCtxWeak = TWeakObjectPtr<UInteractiveToolsContext>(ModelessToolsContext.Get())]()
 			{
 				const TSharedPtr<SModelessToolQuickSettings> QS = WeakQuickSettings.Pin();
@@ -2932,6 +2953,9 @@ void FEditorModeTools::DeinitializeModelessToolsContext()
 	{
 		return;
 	}
+
+	UE::ModelessTools::OnQuickSettingsListChanged().Remove(QuickSettingsListChangedHandle);
+	QuickSettingsListChangedHandle.Reset();
 
 	// Widgets hold weak refs back to ModelessToolsContext; drop them first.
 	ModelessQuickSettings.Reset();
