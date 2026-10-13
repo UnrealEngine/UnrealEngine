@@ -45,17 +45,36 @@ public sealed class AwsCloudWatchMetricExporter : IHostedService, IAsyncDisposab
 		_asyncTaskQueue.Enqueue(cancellationToken => OnResourceNeedsUpdatedAsync(clusterId, poolId, resourceName, totalValue, cancellationToken));
 	}
 
+	/// <summary>
+	/// Creates the CloudWatch dimensions for a resource need. CloudWatch rejects dimensions with an empty value, so returns null if any would be empty.
+	/// </summary>
+	internal static List<Dimension>? TryCreateDimensions(string clusterId, string poolId, string resourceName)
+	{
+		if (String.IsNullOrWhiteSpace(clusterId) || String.IsNullOrWhiteSpace(poolId) || String.IsNullOrWhiteSpace(resourceName))
+		{
+			return null;
+		}
+
+		return new()
+		{
+			new() { Name = "ComputeCluster", Value = clusterId },
+			new() { Name = "Pool", Value = poolId },
+			new() { Name = "Resource", Value = resourceName }
+		};
+	}
+
 	private async Task OnResourceNeedsUpdatedAsync(string clusterId, string poolId, string resourceName, int totalValue, CancellationToken cancellationToken)
 	{
 		try
 		{
-			DateTime utcNow = DateTime.UtcNow;
-			List<Dimension> dimensions = new()
+			List<Dimension>? dimensions = TryCreateDimensions(clusterId, poolId, resourceName);
+			if (dimensions == null)
 			{
-				new() { Name = "ComputeCluster", Value = clusterId },
-				new() { Name = "Pool", Value = poolId },
-				new() { Name = "Resource", Value = resourceName }
-			};
+				_logger.LogDebug("Skipping CloudWatch resource need metric with empty dimension (cluster: {ClusterId}, pool: {PoolId}, resource: {ResourceName})", clusterId, poolId, resourceName);
+				return;
+			}
+
+			DateTime utcNow = DateTime.UtcNow;
 			List<MetricDatum> metricDatums = new()
 			{
 				new ()
