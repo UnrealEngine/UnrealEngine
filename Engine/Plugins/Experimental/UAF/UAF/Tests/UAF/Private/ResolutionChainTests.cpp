@@ -186,6 +186,57 @@ TEST_CASE("ResolutionChain::ModuleRegistryResolvesUnreferencedSources", "[UAF][u
 	CHECK(GetFloatVar(*SiblingB, LocalRef, Value) == EPropertyBagResult::PropertyNotFound);
 }
 
+// Mirrors two Anim Tree / State Tree nodes instancing the same asset: variables declared on
+// the asset itself are per instance, and each instance's subtree resolves its own copy
+TEST_CASE("ResolutionChain::AssetInstanceOwnVariablesArePerInstance", "[UAF][unit][MustPass]")
+{
+	UUAFSystem* SystemAsset = NewObject<UUAFSystem>(GetTransientPackage());
+	UUAFSharedVariables* TreeAsset = FInternalVariableRegistryTestFixture::CreateAssetWithScopedVariables();
+	UUAFSharedVariables* ChildAsset = FInternalVariableRegistryTestFixture::CreateEmptyAsset();
+	UUAFSharedVariables* OtherAsset = FInternalVariableRegistryTestFixture::CreateEmptyAsset();
+
+	TSharedPtr<FAnimNextModuleInstance> Module = MakeShared<FAnimNextModuleInstance>(SystemAsset, nullptr, EAnimNextModuleInitMethod::None);
+
+	TSharedPtr<FUAFAssetInstance> InstanceA = MakeShared<FUAFAssetInstance>(TreeAsset, Module.Get());
+	TSharedPtr<FUAFAssetInstance> InstanceB = MakeShared<FUAFAssetInstance>(TreeAsset, Module.Get());
+
+	const FAnimNextVariableReference InternalRef = FAnimNextVariableReference::FromName(TEXT("InternalVar"), TreeAsset);
+	const FAnimNextVariableReference LocalRef = FAnimNextVariableReference::FromName(TEXT("LocalVar"), TreeAsset);
+
+	// Writes to one instance do not affect the other
+	CHECK(InstanceA->SetVariable(InternalRef, 5.0f) == EPropertyBagResult::Success);
+	CHECK(InstanceA->SetVariable(LocalRef, 6.0f) == EPropertyBagResult::Success);
+
+	float Value = 0.0f;
+	CHECK(GetFloatVar(*InstanceA, InternalRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 5.0f);
+	CHECK(GetFloatVar(*InstanceA, LocalRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 6.0f);
+	CHECK(GetFloatVar(*InstanceB, InternalRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 1.0f);
+	CHECK(GetFloatVar(*InstanceB, LocalRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 2.0f);
+
+	// A child referencing the tree's asset shares its nearest instance's container
+	TSharedPtr<FUAFAssetInstance> ChildOfA = MakeShared<FUAFAssetInstance>();
+	FUAFBindingTestFixture::InitInstance(*ChildOfA, ChildAsset, InstanceA.Get());
+	FUAFBindingTestFixture::AddReferencedSource(*ChildOfA, TreeAsset);
+
+	CHECK(GetFloatVar(*ChildOfA, InternalRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 5.0f);
+	CHECK(ChildOfA->SetVariable(InternalRef, 8.0f) == EPropertyBagResult::Success);
+	CHECK(GetFloatVar(*InstanceA, InternalRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 8.0f);
+	CHECK(GetFloatVar(*InstanceB, InternalRef, Value) == EPropertyBagResult::Success);
+	CHECK(Value == 1.0f);
+
+	// The instances' copies are not published to the module registry, so instances outside
+	// their subtrees cannot reach them
+	TSharedPtr<FUAFAssetInstance> Unrelated = MakeShared<FUAFAssetInstance>();
+	FUAFBindingTestFixture::InitInstance(*Unrelated, OtherAsset, Module.Get());
+	CHECK(GetFloatVar(*Unrelated, InternalRef, Value) == EPropertyBagResult::PropertyNotFound);
+}
+
 // Mirrors RunGraph: the node allocates a host instance with Override Variables, then the
 // injected graph is allocated as a child with no overrides and must read the override storage
 TEST_CASE("ResolutionChain::ChildSharesHostOverrideContainer", "[UAF][unit][MustPass]")

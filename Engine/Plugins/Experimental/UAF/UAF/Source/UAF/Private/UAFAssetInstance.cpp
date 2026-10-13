@@ -13,9 +13,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFAssetInstance)
 
-void FUAFAssetInstance::InitializeVariables(const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides)
+void FUAFAssetInstance::InitializeVariables(const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, bool bInstanceLocalOwnVariables)
 {
-	Variables.Initialize(*this, InOverrides);
+	Variables.Initialize(*this, InOverrides, bInstanceLocalOwnVariables);
 }
 
 void FUAFAssetInstance::InitializeFromStruct(const UScriptStruct* InStruct)
@@ -88,7 +88,9 @@ void FUAFAssetInstance::InitializeFromAsset(const UUAFSharedVariables* InAsset, 
 	}
 
 	CopyDefaultComponents();
-	InitializeVariables();
+
+	// Variables declared on the asset itself are per instance, so each instance of the asset holds its own copy
+	InitializeVariables(nullptr, /*bInstanceLocalOwnVariables*/ true);
 
 	// Components bind only once the variables they read are in place
 	BindDefaultComponents();

@@ -45,12 +45,15 @@ struct FUAFAssetInstance
 
 	UE_API explicit FUAFAssetInstance(UScriptStruct* InScriptStruct);
 
-	// Creates an instance holding the variables declared by InAsset
+	// Creates an instance holding the variables declared by InAsset. Those variables are allocated per instance, so
+	// multiple instances of the same asset each hold their own copy. Variables of referenced shared variable sources
+	// are shared with the host chain / module as usual.
 	// @param	InAsset				The asset whose variables this instance holds. May be null, in which case the instance holds no variables.
 	// @param	InHost				The instance that Internal-scope lookups continue up into. null for a root. Must outlive this instance.
 	UE_API FUAFAssetInstance(const UUAFSharedVariables* InAsset, FUAFAssetInstance* InHost);
 
 	// (Re)initializes an existing UAFAssetInstance from a Shared Variables asset (used on Recompile etc)
+	// InAsset's own variables are allocated per instance, as for the constructor above.
 	// @param	InAsset				The asset whose variables this instance holds. May be null, in which case the instance holds no variables.
 	// @param	InHost				The instance that Internal-scope lookups continue up into. null for a root. Must outlive this instance.
 	UE_API void InitializeFromAsset(const UUAFSharedVariables* InAsset, FUAFAssetInstance* InHost);
@@ -348,7 +351,8 @@ struct FUAFAssetInstance
 
 protected:
 	// Used during initialization. Creates variables or references those of the outer host and applies any overrides
-	UE_API void InitializeVariables(const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr);
+	// @param	bInstanceLocalOwnVariables	If true, the asset's own variables are allocated in this instance rather than shared
+	UE_API void InitializeVariables(const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr, bool bInstanceLocalOwnVariables = false);
 
 #if WITH_EDITOR
 	// Used during compilation, migrate all variables to new bags according to new defaults. Reapplies any cached overrides.
