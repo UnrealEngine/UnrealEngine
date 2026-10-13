@@ -8,6 +8,7 @@
 #include "GameDelegates.h"
 #include "Async/Async.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/DateTime.h"
 #include "Misc/App.h"
 #include "HAL/IConsoleManager.h"
@@ -76,11 +77,14 @@ FGDKSaveGameSystem::FGDKSaveGameSystem()
 	};
 	XUserRegisterForChangeEvent(FGDKAsyncTaskQueue::GetGenericQueue(), this, UserChangeFn, &UserChangeCallbackToken);
 
+	ResumeHandle = FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddRaw(this, &FGDKSaveGameSystem::OnApplicationResumed);
 }
 
 FGDKSaveGameSystem::~FGDKSaveGameSystem()
 {
 	GDK_SCOPE_NOT_TIME_SENSITIVE(); // (shutdown only) XUserUnregisterForChangeEvent & XGameSaveCloseProvider are not safe to call on a time-sensitive thread
+
+	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(ResumeHandle);
 
 	XUserUnregisterForChangeEvent(UserChangeCallbackToken, true);
 
@@ -106,6 +110,28 @@ void FGDKSaveGameSystem::OnUserChange(XUserLocalId UserLocalId, XUserChangeEvent
 		{
 			XGameSaveCloseProvider(Provider);
 		}
+	}
+}
+
+void FGDKSaveGameSystem::OnApplicationResumed()
+{
+	// save providers expire when the game is suspended - close & reinitialize them
+	AsyncTaskPipe.Launch(UE_SOURCE_LOCATION,
+		[this]
+		{
+			for (auto Itr : PerUserSaveProviders)
+			{
+				XGameSaveCloseProvider(Itr.Value);
+			}
+			PerUserSaveProviders.Reset();
+		},
+		UE::Tasks::ETaskPriority::High
+	);
+
+	// recreate the providers now (queued behind the reset) rather than lazily, so any cloud sync UI does not land on the next save
+	for (const FGDKUserHandle& User : IGDKRuntimeModule::Get().GetAllUserHandles())
+	{
+		InitAsync(false /*bAttemptToUseUI*/, IGDKRuntimeModule::Get().GetPlatformIdByUserHandle(User), nullptr /*Callback*/);
 	}
 }
 
