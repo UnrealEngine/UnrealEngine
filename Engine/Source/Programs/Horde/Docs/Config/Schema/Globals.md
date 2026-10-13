@@ -353,6 +353,7 @@ Name | Description
 `shutdownIfDisabledGracePeriod` | `string`<br>Time to wait before shutting down an agent that has been disabled
 `sizeStrategy` | [PoolSizeStrategy](#poolsizestrategy-enum)<br>
 `sizeStrategies` | [PoolSizeStrategyInfo](#poolsizestrategyinfo)`[]`<br>List of pool sizing strategies for this pool. The first strategy with a matching condition will be picked.
+`shadowSizeStrategies` | [PoolSizeStrategyInfo](#poolsizestrategyinfo)`[]`<br>Pool sizing strategies that run every fleet tick alongside the pool's strategy without affecting its size, to compare how they would have sized the pool. Their desired agent counts are reported as metrics.
 `fleetManagers` | [FleetManagerInfo](#fleetmanagerinfo)`[]`<br>List of fleet managers for this pool. The first strategy with a matching condition will be picked. If empty or no conditions match, a default fleet manager will be used.
 `leaseUtilizationSettings` | [LeaseUtilizationSettings](#leaseutilizationsettings)<br>Settings for lease utilization pool sizing strategy (if used)
 `jobQueueSettings` | [JobQueueSettings](#jobqueuesettings)<br>Settings for job queue pool sizing strategy (if used)

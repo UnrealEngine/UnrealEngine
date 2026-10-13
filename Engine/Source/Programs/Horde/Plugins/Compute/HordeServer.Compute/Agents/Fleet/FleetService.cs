@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using EpicGames.Core;
 using EpicGames.Horde.Agents;
@@ -65,6 +66,7 @@ namespace HordeServer.Agents.Fleet
 		private readonly TimeSpan _defaultScaleInCooldown;
 		private readonly IOptions<ComputeServerConfig> _staticComputeConfig;
 		private readonly Tracer _tracer;
+		private readonly IEnumerable<IPoolSizeObserver> _poolSizeObservers;
 		private readonly ILogger<FleetService> _logger;
 
 		/// <summary>
@@ -79,6 +81,7 @@ namespace HordeServer.Agents.Fleet
 			IEnumerable<IPoolSizeStrategyFactory> poolSizeStrategyFactories,
 			IOptions<ComputeServerConfig> staticComputeConfig,
 			Tracer tracer,
+			IEnumerable<IPoolSizeObserver> poolSizeObservers,
 			ILogger<FleetService> logger)
 		{
 			_agentService = agentService;
@@ -87,6 +90,7 @@ namespace HordeServer.Agents.Fleet
 			_fleetManagerFactory = fleetManagerFactory;
 			_clock = clock;
 			_tracer = tracer;
+			_poolSizeObservers = poolSizeObservers;
 			_logger = logger;
 			_poolSizeStrategyFactories = poolSizeStrategyFactories;
 			_staticComputeConfig = staticComputeConfig;
@@ -128,12 +132,13 @@ namespace HordeServer.Agents.Fleet
 			{
 				List<PoolWithAgents> poolsWithAgents = await GetPoolsWithAgentsAsync(cancellationToken);
 
+				ConcurrentBag<ScaledPool> scaledPools = new();
 				ParallelOptions options = new() { MaxDegreeOfParallelism = MaxParallelTasks, CancellationToken = cancellationToken };
 				await Parallel.ForEachAsync(poolsWithAgents, options, async (input, innerCt) =>
 				{
 					try
 					{
-						await CalculateSizeAndScaleAsync(input.Pool, input.Agents, innerCt);
+						scaledPools.Add(await CalculateSizeAndScaleAsync(input.Pool, input.Agents, innerCt));
 					}
 					catch (OperationCanceledException) when (innerCt.IsCancellationRequested)
 					{
@@ -141,9 +146,14 @@ namespace HordeServer.Agents.Fleet
 					}
 					catch (Exception e)
 					{
-						_logger.LogError(e, "Failed to scale pool {PoolId}", input.Pool.Id);
+						_logger.LogError(e, "Failed to size pool {PoolId}", input.Pool.Id);
 					}
 				});
+
+				foreach (IPoolSizeObserver observer in _poolSizeObservers)
+				{
+					await observer.OnPoolsScaledAsync(scaledPools.ToList(), cancellationToken);
+				}
 			}
 			finally
 			{
@@ -165,11 +175,24 @@ namespace HordeServer.Agents.Fleet
 			}
 		}
 
-		internal async Task CalculateSizeAndScaleAsync(IPoolConfig pool, List<IAgent> agents, CancellationToken cancellationToken)
+		internal async Task<ScaledPool> CalculateSizeAndScaleAsync(IPoolConfig pool, List<IAgent> agents, CancellationToken cancellationToken)
 		{
 			IPoolSizeStrategy sizeStrategy = CreatePoolSizeStrategy(pool);
 			PoolSizeResult result = await sizeStrategy.CalculatePoolSizeAsync(pool, agents, cancellationToken);
-			await ScalePoolAsync(pool, agents, result, cancellationToken);
+			try
+			{
+				await ScalePoolAsync(pool, agents, result, cancellationToken);
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				throw;
+			}
+			catch (Exception e)
+			{
+				// Observers still get the pool once sized, whatever the outcome of scaling it
+				_logger.LogError(e, "Failed to scale pool {PoolId}", pool.Id);
+			}
+			return new ScaledPool(pool, agents, sizeStrategy.Name, result);
 		}
 
 		internal async Task<List<PoolWithAgents>> GetPoolsWithAgentsAsync(CancellationToken cancellationToken = default)
@@ -310,9 +333,10 @@ namespace HordeServer.Agents.Fleet
 			return result;
 		}
 
-		internal IEnumerable<string> GetPropValues(string name)
+		internal IEnumerable<string> GetPropValues(string name) => GetPropValuesAt(_clock.UtcNow, name);
+
+		internal static IEnumerable<string> GetPropValuesAt(DateTime now, string name)
 		{
-			DateTime now = _clock.UtcNow;
 			return name switch
 			{
 				"timeUtcYear" => new List<string> { now.Year.ToString() }, // as 1 to 9999
@@ -350,6 +374,23 @@ namespace HordeServer.Agents.Fleet
 			return _fleetManagerFactory.CreateFleetManager(FleetManagerType.Default, new JsonObject());
 		}
 
+		// Creates the strategy one size strategy entry describes
+		internal static IPoolSizeStrategy CreatePoolSizeStrategy(IEnumerable<IPoolSizeStrategyFactory> factories, PoolSizeStrategyInfo info, JsonObject? config = null)
+		{
+			IPoolSizeStrategyFactory? factory = factories.FirstOrDefault(x => x.Type == info.Type);
+			if (factory == null)
+			{
+				throw new ArgumentException("Invalid pool size strategy type " + info.Type);
+			}
+
+			IPoolSizeStrategy strategy = factory.Create(config ?? info.Config);
+			if (info.ExtraAgentCount != 0)
+			{
+				strategy = new ExtraAgentCountStrategy(strategy, info.ExtraAgentCount);
+			}
+			return strategy;
+		}
+
 		/// <summary>
 		/// Instantiate a sizing strategy for the given pool
 		/// Can resolve either from the list of strategies or the old legacy way
@@ -365,19 +406,7 @@ namespace HordeServer.Agents.Fleet
 				{
 					if (info.Condition == null || info.Condition.Evaluate(GetPropValues))
 					{
-						IPoolSizeStrategyFactory? factory = _poolSizeStrategyFactories.FirstOrDefault(x => x.Type == info.Type);
-						if (factory == null)
-						{
-							throw new ArgumentException("Invalid pool size strategy type " + info.Type);
-						}
-
-						IPoolSizeStrategy strategy = factory.Create(info.Config);
-						if (info.ExtraAgentCount != 0)
-						{
-							strategy = new ExtraAgentCountStrategy(strategy, info.ExtraAgentCount);
-						}
-
-						return strategy;
+						return CreatePoolSizeStrategy(_poolSizeStrategyFactories, info);
 					}
 				}
 			}

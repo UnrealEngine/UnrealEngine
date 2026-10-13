@@ -200,6 +200,7 @@ namespace HordeServer.Agents.Pools
 			public PoolSizeStrategy? SizeStrategy => _config.SizeStrategy;
 
 			public IReadOnlyList<PoolSizeStrategyInfo>? SizeStrategies => _config.SizeStrategies;
+			public IReadOnlyList<PoolSizeStrategyInfo>? ShadowSizeStrategies => _config.ShadowSizeStrategies;
 			public IReadOnlyList<FleetManagerInfo>? FleetManagers => _config.FleetManagers;
 			public LeaseUtilizationSettings? LeaseUtilizationSettings => _config.LeaseUtilizationSettings;
 			public JobQueueSettings? JobQueueSettings => _config.JobQueueSettings;

@@ -88,6 +88,8 @@ namespace HordeServer
 
 			services.AddSingleton<AwsAutoScalingLifecycleService>();
 			services.AddSingleton<FleetService>();
+			services.AddSingleton<ShadowPoolSizeService>();
+			services.AddSingleton<IPoolSizeObserver>(sp => sp.GetRequiredService<ShadowPoolSizeService>());
 			services.AddSingleton<IFleetManagerFactory, FleetManagerFactory>();
 			services.AddSingleton<IPoolSizeStrategyFactory, NoOpPoolSizeStrategyFactory>();
 			services.AddSingleton<IPoolSizeStrategyFactory, LeaseUtilizationStrategyFactory>();

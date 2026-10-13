@@ -113,6 +113,12 @@ namespace HordeServer.Agents.Pools
 		IReadOnlyList<PoolSizeStrategyInfo>? SizeStrategies { get; }
 
 		/// <summary>
+		/// Pool sizing strategies that run every fleet tick alongside the pool's strategy without affecting its size,
+		/// to compare how they would have sized the pool. Their desired agent counts are reported as metrics.
+		/// </summary>
+		IReadOnlyList<PoolSizeStrategyInfo>? ShadowSizeStrategies => null;
+
+		/// <summary>
 		/// List of fleet managers for this pool. The first strategy with a matching condition will be picked.
 		/// If empty or no conditions match, a default fleet manager will be used.
 		/// </summary>
@@ -209,6 +215,12 @@ namespace HordeServer.Agents.Pools
 
 		/// <inheritdoc cref="IPoolConfig.SizeStrategies"/>
 		IReadOnlyList<PoolSizeStrategyInfo>? IPoolConfig.SizeStrategies => SizeStrategies;
+
+		/// <inheritdoc cref="IPoolConfig.ShadowSizeStrategies"/>
+		public List<PoolSizeStrategyInfo>? ShadowSizeStrategies { get; set; }
+
+		/// <inheritdoc cref="IPoolConfig.ShadowSizeStrategies"/>
+		IReadOnlyList<PoolSizeStrategyInfo>? IPoolConfig.ShadowSizeStrategies => ShadowSizeStrategies;
 
 		/// <inheritdoc/>
 		public List<FleetManagerInfo>? FleetManagers { get; set; }
