@@ -3410,16 +3410,16 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	FRDGBufferRef LeafPathBufferRDG = nullptr;
 	FlushPendingUploads(GraphBuilder, BoneDataBufferRDG, DirectionalBoneDataBufferRDG, LeafPathBufferRDG);
 
-	FRDGBufferRef AssetInfosRDG = nullptr;
+	// HighWater walks every index below GetMaxIndex(), including sparse-array holes that were never uploaded
+	// (an asset registered and unregistered between two frames). Zero-fill on growth so those read as empty
+	// assets (NumCommittedSlots = 0) instead of pooled garbage that drives an unbounded per-thread loop.
+	const int32 NumAssetInfos = FMath::Max(1, State.AssetStateEntries.GetMaxIndex());
+	FRDGBufferRef AssetInfosRDG = State.AssetInfosBuffer.ResizeAndClearBufferIfNeeded(GraphBuilder, NumAssetInfos);
 
 	if (State.AssetInfoUploader.IsValid())
 	{
-		AssetInfosRDG = State.AssetInfoUploader->ResizeAndUploadTo(GraphBuilder, State.AssetInfosBuffer, FMath::Max(1, State.AssetStateEntries.GetMaxIndex()));
+		AssetInfosRDG = State.AssetInfoUploader->ResizeAndUploadTo(GraphBuilder, State.AssetInfosBuffer, NumAssetInfos);
 		State.AssetInfoUploader = nullptr;
-	}
-	else
-	{
-		AssetInfosRDG = State.AssetInfosBuffer.ResizeBufferIfNeeded(GraphBuilder, FMath::Max(1, State.AssetStateEntries.GetMaxIndex()));
 	}
 
 	FRDGBufferRef BoneBlockMapRDG = nullptr;
