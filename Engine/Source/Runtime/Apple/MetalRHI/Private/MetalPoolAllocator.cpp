@@ -59,6 +59,12 @@ static FAutoConsoleVariableRef CVarMetalPoolDefragMaxCopySizePerFrame(
 	GMetalPoolDefragMaxCopySizePerFrame,
 	TEXT("Byte budget for defrag copies per frame (default: 32MB), matching D3D12's."));
 
+static int32 GMetalPoolTrimEmptyPoolFrames = 20;
+static FAutoConsoleVariableRef CVarMetalPoolTrimEmptyPoolFrames(
+	TEXT("rhi.Metal.PoolAllocator.TrimEmptyPoolFrames"),
+	GMetalPoolTrimEmptyPoolFrames,
+	TEXT("Release a pool once it has been empty for this many frames (default: 20), matching D3D12's. 0 keeps empty pools until shutdown."));
+
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 static int32 GMetalPoolTestPoolSizeKB = 0;
@@ -721,7 +727,7 @@ bool FMetalPoolAllocator::Free(const void* InKey)
 
 		FRHIPoolAllocationData ReleasedData;
 		ReleasedData.MoveFrom(*AllocationData, true /*InLocked*/);
-		DeallocateInternal(ReleasedData);
+		DeallocateAndResetEmptyTicks(ReleasedData);
 	}
 
 	delete AllocationData;
@@ -775,7 +781,7 @@ bool FMetalPoolAllocator::HandleDefragRequest(FRHIContextArray const& Contexts, 
 		FRHIPoolAllocationData TargetToRelease;
 		TargetToRelease.Reset();
 		TargetToRelease.MoveFrom(InTmpTargetBlock, true /*InLocked*/);
-		DeallocateInternal(TargetToRelease);
+		DeallocateAndResetEmptyTicks(TargetToRelease);
 		return false;
 	};
 
@@ -842,7 +848,7 @@ bool FMetalPoolAllocator::HandleDefragRequest(FRHIContextArray const& Contexts, 
 			FRHIPoolAllocationData TargetToRelease;
 			TargetToRelease.Reset();
 			TargetToRelease.MoveFrom(*InSourceBlock, true /*InLocked*/);
-			DeallocateInternal(TargetToRelease);
+			DeallocateAndResetEmptyTicks(TargetToRelease);
 		}
 
 		// TryClear only ever offers unlocked blocks, so restore it unlocked.
@@ -1085,7 +1091,7 @@ void FMetalPoolAllocator::ProcessFrameFencedOperations()
 					Operation.AllocationData->GetOffset(), Operation.AllocationData->GetSize(),
 					Operation.AllocationData->IsAllocated() ? TEXT("allocated") : TEXT("NOT allocated"));
 
-				DeallocateInternal(*Operation.AllocationData);
+				DeallocateAndResetEmptyTicks(*Operation.AllocationData);
 				break;
 
 			case FFrameFencedOperation::EOperation::Unlock:
@@ -1128,28 +1134,70 @@ void FMetalPoolAllocator::AccumulateMemoryStats(FMetalPoolMemoryStats& IOStats)
 	}
 }
 
+void FMetalPoolAllocator::DeallocateAndResetEmptyTicks(FRHIPoolAllocationData& InAllocationData)
+{
+	FScopeLock Lock(&CS);
+	GetPool(InAllocationData).EmptyTickCount = 0;
+	DeallocateInternal(InAllocationData);
+}
+
+void FMetalPoolAllocator::TrimEmptyPools(uint32 InFrameLag)
+{
+	FScopeLock Lock(&CS);
+
+	for (int32 PoolIndex = 0; PoolIndex < Pools.Num(); ++PoolIndex)
+	{
+		FMetalMemoryPool* Pool = static_cast<FMetalMemoryPool*>(Pools[PoolIndex]);
+		if (Pool == nullptr)
+		{
+			continue;
+		}
+
+		if (!Pool->IsEmpty())
+		{
+			Pool->EmptyTickCount = 0;
+		}
+		else if (++Pool->EmptyTickCount >= InFrameLag)
+		{
+			// Destroy defers residency removal and the native release onto the deferred-delete timeline.
+			Pool->Destroy();
+			delete Pool;
+			Pools[PoolIndex] = nullptr;
+		}
+	}
+
+	// Fill the fullest pools first so emptied pools stay empty long enough to be trimmed.
+	SortPools();
+}
+
 
 void MetalTickPoolAllocatorDefrag(const TArray<TUniquePtr<FMetalPoolAllocator>>& InAllocators, FRHIContextArray const& Contexts)
 {
-	if (GMetalPoolDefrag == 0)
-	{
-		return;
-	}
-
 	TRACE_CPUPROFILER_EVENT_SCOPE(MetalTickPoolAllocatorDefrag);
 
-	const uint32 MaxCopySize = (uint32)FMath::Max(0, GMetalPoolDefragMaxCopySizePerFrame);
-	uint32 CopySize = 0;
-
-	for (const TUniquePtr<FMetalPoolAllocator>& Allocator : InAllocators)
+	if (GMetalPoolDefrag != 0)
 	{
-		Allocator->Defrag(Contexts, MaxCopySize, CopySize);
+		const uint32 MaxCopySize = (uint32)FMath::Max(0, GMetalPoolDefragMaxCopySizePerFrame);
+		uint32 CopySize = 0;
+
+		for (const TUniquePtr<FMetalPoolAllocator>& Allocator : InAllocators)
+		{
+			Allocator->Defrag(Contexts, MaxCopySize, CopySize);
+		}
+
+		for (const TUniquePtr<FMetalPoolAllocator>& Allocator : InAllocators)
+		{
+			Allocator->FlushDefragCopies(Contexts);
+			Allocator->ProcessFrameFencedOperations();
+		}
 	}
 
-	for (const TUniquePtr<FMetalPoolAllocator>& Allocator : InAllocators)
+	if (GMetalPoolTrimEmptyPoolFrames > 0)
 	{
-		Allocator->FlushDefragCopies(Contexts);
-		Allocator->ProcessFrameFencedOperations();
+		for (const TUniquePtr<FMetalPoolAllocator>& Allocator : InAllocators)
+		{
+			Allocator->TrimEmptyPools((uint32)GMetalPoolTrimEmptyPoolFrames);
+		}
 	}
 }
 

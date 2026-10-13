@@ -51,6 +51,10 @@ public:
 	ERHIResourceAllocationStrategy GetStrategy() const { return Strategy; }
 	EMetalMemoryClass GetMemoryClass() const { return MemoryClass; }
 
+	// Consecutive ticks this pool has been empty. Reset by any deallocation into the pool so a pool
+	// that is allocated from and freed between two ticks still counts as in use. Guarded by CS.
+	uint32 EmptyTickCount = 0;
+
 private:
 	FMetalDevice& Device;
 	const ERHIResourceAllocationStrategy Strategy;
@@ -128,6 +132,12 @@ public:
 
 	// Retires deferred defrag bookkeeping whose frame has passed.
 	void ProcessFrameFencedOperations();
+
+	// Destroys pools that have been empty for InFrameLag consecutive ticks.
+	void TrimEmptyPools(uint32 InFrameLag);
+
+	// Every release of a pool range goes through here so the pool's empty-tick count restarts.
+	void DeallocateAndResetEmptyTicks(FRHIPoolAllocationData& InAllocationData);
 
 	virtual void ReleaseBuffer(FMetalBuffer* Buffer) override;
 	virtual FMetalPoolAllocator* AsPoolAllocator() override { return this; }
@@ -223,7 +233,7 @@ bool MetalPoolDefragEnabled();
 // True when this memory config may relocate its allocations
 bool MetalPoolDefragEnabledForConfig(FMetalDevice& InDevice, const FMetalPoolConfig& InConfig);
 
-// Runs one frame's defrag pass and encodes the resulting copies.
+// Runs one frame's defrag pass, encodes the resulting copies, and trims long-empty pools.
 void MetalTickPoolAllocatorDefrag(const TArray<TUniquePtr<FMetalPoolAllocator>>& InAllocators, FRHIContextArray const& Contexts);
 
 ERHIResourceAllocationStrategy MetalBackingStrategyForBuffer(EBufferUsageFlags InUsage, uint32 InAlignment);
