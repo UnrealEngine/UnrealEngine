@@ -4,7 +4,7 @@
 
 #include "CoreTypes.h"
 #include "GenericPlatform/GenericPlatformMemory.h"
-#include "Windows/WindowsSystemIncludes.h"
+#include "Windows/MinimalWindowsApi.h"
 
 #include <malloc.h>
 

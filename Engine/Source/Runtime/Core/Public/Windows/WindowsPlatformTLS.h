@@ -4,7 +4,7 @@
 
 #include "CoreTypes.h"
 #include "GenericPlatform/GenericPlatformTLS.h"
-#include "Windows/WindowsSystemIncludes.h"
+#include "Windows/MinimalWindowsApi.h"
 
 #include "Misc/AssertionMacros.h"
 

@@ -9,6 +9,7 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Stats/Stats.h"
 #include "Tasks/Task.h"
+#include "Windows/WindowsSystemIncludes.h"
 
 #include <atomic>
 

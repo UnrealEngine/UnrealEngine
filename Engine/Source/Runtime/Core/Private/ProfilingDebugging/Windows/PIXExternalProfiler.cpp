@@ -7,7 +7,6 @@
 #include "Math/Color.h"
 #include "Misc/Paths.h"
 
-
 #if !defined(WITH_PIX_EVENT_RUNTIME)
 	#define WITH_PIX_EVENT_RUNTIME 0
 #endif
@@ -18,6 +17,7 @@
 // Required if we don't want the pix headers to auto detect
 #define USE_PIX 1
 
+#include "Windows/WindowsSystemIncludes.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
 #include "pix3.h"

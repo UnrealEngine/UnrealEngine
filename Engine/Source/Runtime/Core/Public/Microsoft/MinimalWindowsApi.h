@@ -57,6 +57,9 @@ union _LARGE_INTEGER;
 // Standard calling convention for Win32 functions
 #define WINAPI __stdcall
 
+// Macro for releasing COM objects
+#define SAFE_RELEASE(p) { if(p) { (p)->Release(); (p)=NULL; } }
+
 // Minimal subset of the Windows API required for interfaces and inline functions
 namespace Windows
 {
@@ -95,7 +98,6 @@ namespace Windows
 	typedef RTL_SRWLOCK *PSRWLOCK;
 
 	typedef void (*PFLS_CALLBACK_FUNCTION) (void* lpFlsData);
-
 
 	// Opaque SRWLOCK structure
 	struct SRWLOCK
@@ -272,3 +274,6 @@ namespace Windows
 
 // Restore the packing setting
 PRAGMA_POP_PLATFORM_DEFAULT_PACKING
+
+// Current instance
+extern "C" CORE_API Windows::HINSTANCE hInstance;

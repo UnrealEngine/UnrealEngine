@@ -6,7 +6,7 @@
 #include "Delegates/Delegate.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "Windows/WindowsDllAllocatorHook.h"
-#include "Windows/WindowsSystemIncludes.h"
+#include "Windows/MinimalWindowsApi.h"
 
 class FEvent;
 class FRunnableThread;

@@ -5,7 +5,6 @@
 #include "CoreTypes.h"
 #include "AutoRTFM/ReportHazard.h"
 #include "GenericPlatform/GenericPlatformAtomics.h"
-#include "Windows/WindowsSystemIncludes.h"
 #include <intrin.h>
 
 #include <atomic>
@@ -390,10 +389,7 @@ struct FWindowsPlatformAtomics
 	* @return true, if the processor we are running on can execute compare and exchange 128-bit operation.
 	* @see cmpxchg16b, early AMD64 processors don't support this operation.
 	*/
-	static FORCEINLINE bool CanUseCompareExchange128()
-	{
-		return !!Windows::IsProcessorFeaturePresent( WINDOWS_PF_COMPARE_EXCHANGE128 );
-	}
+	static CORE_API bool CanUseCompareExchange128();
 
 protected:
 	/**

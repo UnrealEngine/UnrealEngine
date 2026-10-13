@@ -4,7 +4,7 @@
 
 #include "CoreTypes.h"
 #include "GenericPlatform/GenericPlatformTime.h"
-#include "Windows/WindowsSystemIncludes.h"
+#include "Windows/MinimalWindowsApi.h"
 
 
 /**

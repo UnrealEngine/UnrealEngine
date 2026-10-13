@@ -22,6 +22,8 @@
 #include "Misc/EngineVersion.h"
 #include "Misc/ScopeExit.h"
 #include "Windows/WindowsApplication.h"
+#include "Windows/WindowsSystemIncludes.h"
+
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include "Misc/EngineBuildSettings.h"
 

@@ -6,12 +6,6 @@
 #include "Windows/WindowsPlatformCompilerSetup.h"
 #include "Windows/MinimalWindowsApi.h"
 
-// Macro for releasing COM objects
-#define SAFE_RELEASE(p) { if(p) { (p)->Release(); (p)=NULL; } }
-
-// Current instance
-extern "C" CORE_API Windows::HINSTANCE hInstance;
-
 // SIMD intrinsics
 THIRD_PARTY_INCLUDES_START
 #include <intrin.h>

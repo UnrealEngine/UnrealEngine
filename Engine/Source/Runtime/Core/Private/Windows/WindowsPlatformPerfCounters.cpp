@@ -10,6 +10,7 @@
 #include "HAL/RunnableThread.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Windows/WindowsSystemIncludes.h"
 
 #if COUNTERSTRACE_ENABLED
 

@@ -5,7 +5,7 @@
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "ProfilingDebugging/MemoryTrace.h"
-#include "Windows/WindowsSystemIncludes.h"
+#include "Windows/MinimalWindowsApi.h"
 
 /**
  * Windows implementation — extends FGenericMemoryHooks with the MSVC CRT

@@ -6,7 +6,7 @@
 	#include "Microsoft/AllowMicrosoftPlatformTypes.h"
 #else
 
-
+#include "Windows/WindowsSystemIncludes.h"
 #include "Windows/WindowsHWrapper.h"
 
 #ifndef WINDOWS_PLATFORM_TYPES_GUARD
