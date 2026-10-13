@@ -1091,6 +1091,7 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 {
 	LLM_SCOPE_BYTAG(NetDriver);
 
+	const double PreviousTickDispatchRealtime = LastTickDispatchRealtime;
 	Super::TickDispatch( DeltaTime );
 
 	const bool bUsingReceiveThread = SocketReceiveThreadRunnable.IsValid();
@@ -1150,6 +1151,31 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 	}
 	uint32 PacketsDroppedDueToDeadline = 0;
 	uint32 PacketsConsideredForDeadline = 0;
+
+	{
+		// Wall time since the last dispatch, not DeltaTime, which carries time dilation and the fixed-timestep clamp. An overrun exceeds both the
+		// hitch threshold and twice this process's typical frame, so a host that simply runs slowly does not report every frame; what the frame
+		// exceeded the typical one by is the delay the hitch added.
+		extern ENGINE_API float GAverageMS;
+		const double TypicalFrameSeconds = GAverageMS / 1000.0;
+		const double DispatchGapSeconds = LastTickDispatchRealtime - PreviousTickDispatchRealtime;
+		const bool bPrecedingFrameOverran = PreviousTickDispatchRealtime > 0.0
+			&& DispatchGapSeconds > FMath::Max(FEnginePerformanceTargets::GetHitchFrameTimeThresholdMS() / 1000.0, 2.0 * TypicalFrameSeconds);
+		const double OverrunExcessSeconds = FMath::Max(0.0, DispatchGapSeconds - TypicalFrameSeconds);
+
+		if (UNetConnection* const MyServerConnection = GetServerConnection())
+		{
+			MyServerConnection->SetPrecedingFrameOverran(bPrecedingFrameOverran, OverrunExcessSeconds);
+		}
+
+		for (UNetConnection* ClientConnection : ClientConnections)
+		{
+			if (ClientConnection)
+			{
+				ClientConnection->SetPrecedingFrameOverran(bPrecedingFrameOverran, OverrunExcessSeconds);
+			}
+		}
+	}
 
 	// Process all incoming packets
 	for (FPacketIterator It(this); It; ++It)
@@ -1420,8 +1446,7 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 		TotalPacketsDroppedDueToDeadline += PacketsDroppedDueToDeadline;
 		TotalPacketsConsideredForDeadline += PacketsConsideredForDeadline;
 
-		// Rate-limited, default-verbosity summary so deadline drops are visible on dedicated servers relying on this as a
-		// DoS mitigation, without raising log verbosity. Detailed per-packet drops remain at VeryVerbose in the loop above.
+		// Rate-limited so the drops are visible at default verbosity; per-packet detail stays VeryVerbose above.
 		constexpr double DeadlineDropLogIntervalSeconds = 10.0;
 		PacketsDroppedDueToDeadlineSinceLastLog += PacketsDroppedDueToDeadline;
 		const double NowSeconds = FPlatformTime::Seconds();
@@ -1432,17 +1457,8 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 		}
 		else if (PacketsDroppedDueToDeadlineSinceLastLog > 0 && (NowSeconds - LastDeadlineDropLogTimeSeconds) >= DeadlineDropLogIntervalSeconds)
 		{
-			// Default-visible on the server for DoS/anticheat/perf visibility; kept at Verbose on clients, where deadline drops are more likely.
-			if (IsServer())
-			{
-				UE_LOGF(LogNet, Log, "Dropped %" PRIu64 " inbound packet(s) exceeding the per-peer processing deadline in the last %.1f s.",
-					PacketsDroppedDueToDeadlineSinceLastLog, NowSeconds - LastDeadlineDropLogTimeSeconds);
-			}
-			else
-			{
-				UE_LOGF(LogNet, Verbose, "Dropped %" PRIu64 " inbound packet(s) exceeding the per-peer processing deadline in the last %.1f s.",
-					PacketsDroppedDueToDeadlineSinceLastLog, NowSeconds - LastDeadlineDropLogTimeSeconds);
-			}
+			UE_LOGF(LogNet, Log, "Dropped %" PRIu64 " inbound packet(s) exceeding the per-peer processing deadline in the last %.1f s.",
+				PacketsDroppedDueToDeadlineSinceLastLog, NowSeconds - LastDeadlineDropLogTimeSeconds);
 			LastDeadlineDropLogTimeSeconds = NowSeconds;
 			PacketsDroppedDueToDeadlineSinceLastLog = 0;
 		}

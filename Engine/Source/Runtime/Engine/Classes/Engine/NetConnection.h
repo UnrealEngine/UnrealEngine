@@ -650,12 +650,14 @@ public:
 private:
 	int32			OutFirstAckPacketId = -1;		// The id of the first ACK included in the current packet
 
+	/** Inbound loss attributed to this receiver, pending the next outgoing packet header. */
+	bool			bCongestionExperiencedPending = false;
+
+	bool			bPrecedingFrameOverran = false;
+
 public:
 
 	bool			bLastHasServerFrameTime;
-
-	/** Set on receive when this connection drops an inbound packet due to the local per-tick processing deadline. Signalled to the peer as a congestion-experienced bit in the next outgoing packet header, then cleared. */
-	bool			bCongestionExperiencedPending = false;
 
 	// Channel table.
 
@@ -1373,9 +1375,12 @@ public:
 
 	/**
 	 * Called when an inbound packet on this connection is dropped due to the local per-tick packet-processing deadline.
-	 * Latches a congestion-experienced flag that is signalled to the peer in the next outgoing packet header.
+	 * May be reported to the peer as receiver congestion in the next outgoing packet header.
 	 */
 	ENGINE_API void OnInboundPacketDroppedDueToCongestion();
+
+	/** Set by the net driver each tick: whether the previous frame overran, and by how much it exceeded this process's typical frame. */
+	ENGINE_API void SetPrecedingFrameOverran(bool bOverran, double OverrunExcessSeconds);
 
 	/** Send a raw bunch */
 	ENGINE_API int32 SendRawBunch(FOutBunch& Bunch, bool InAllowMerge, const FNetTraceCollector* BunchCollector);
@@ -1407,9 +1412,6 @@ public:
 	* bOutSkipAck Flag that marks packet as dropped
 	*/
 	ENGINE_API virtual void DispatchPacket( FBitReader& Reader, int32 PacketId, bool& bOutSkipAck, bool& bOutHasBunchErrors );
-
-	/** Packet was negatively acknowledged. */
-	void ReceivedNak( int32 NakPacketId );
 
 	/** Clear all Game specific state. Called during seamless travel */
 	void ResetGameWorldState();
@@ -1797,11 +1799,19 @@ private:
 	/** Overwrite the dummy packet info values with real values before sending */
 	void WriteFinalPacketInfo(FBitWriter& Writer, double PacketSentTimeInS);
 	
-	/** Read extended packet header information (ServerFrameTime) */
-	bool ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPayload, FEngineNetworkCustomVersion::Type EngineNetVer, bool& bOutCongestionExperienced);
+	/** Read extended packet header information */
+	bool ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPayload, FEngineNetworkCustomVersion::Type EngineNetVer, bool& bOutCongestionExperienced, double& OutServerFrameTime);
+
+	/** Updates ping from this packet's acks, once they are dispatched. */
+	void UpdatePingFromAcks(double ServerFrameTime);
 
 	/** Packet was acknowledged as delivered */
-	void ReceivedAck(int32 AckPacketId, FChannelsToClose& OutChannelsToClose);
+	void ReceivedAck(int32 AckPacketId, FChannelsToClose& OutChannelsToClose, double ReceiveTimeInS);
+
+	/** Packet was negatively acknowledged. */
+	void ReceivedNak(int32 NakPacketId, double ReceiveTimeInS);
+
+	void OnInboundPacketLossDetected(int32 MissingPacketCount);
 
 	/** Calculate the average jitter while adding the new packet's jitter value */
 	void ProcessJitter(uint32 PacketJitterClockTimeMS);

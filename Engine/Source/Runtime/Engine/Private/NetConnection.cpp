@@ -106,7 +106,7 @@ static TAutoConsoleVariable<int32> CVarDisableBandwithThrottling(TEXT("net.Disab
 TAutoConsoleVariable<int32> CVarNetEnableCongestionControl(TEXT("net.EnableCongestionControl"), 0,
 	TEXT("Enables original congestion control module. net.CongestionControl is recommended instead."));
 
-TAutoConsoleVariable<bool> CVarCongestionControl(
+static TAutoConsoleVariable<bool> CVarCongestionControl(
 	TEXT("net.CongestionControl"),
 	false,
 	TEXT("Egress congestion control that responds to available bandwidth."));
@@ -430,11 +430,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 ,	bFlushingPacketOrderCache(false)
 {
 	NetworkCustomVersions = FNetworkVersion::GetNetworkCustomVersions();
-
-	if (CVarCongestionControl.GetValueOnAnyThread())
-	{
-		CongestionController = MakeUnique<UE::Net::FCongestionController>();
-	}
 }
 
 UNetConnection::UNetConnection(FVTableHelper& Helper)
@@ -514,6 +509,20 @@ void UNetConnection::InitBase(UNetDriver* InDriver,class FSocket* InSocket, cons
 #endif
 
 	SetConnectionHandle(UE::Net::FConnectionHandle(InDriver->AllocateConnectionId()));
+
+	if (CVarCongestionControl.GetValueOnAnyThread())
+	{
+		static bool bWarnedAboutBothControllers = false;
+		if (!bWarnedAboutBothControllers && CVarNetEnableCongestionControl.GetValueOnAnyThread() > 0)
+		{
+			bWarnedAboutBothControllers = true;
+			UE_LOGF(LogNet, Warning, "net.CongestionControl and net.EnableCongestionControl are both enabled; both will limit sending.");
+		}
+
+		const FName DriverName = InDriver->NetDriverName;
+		const FName ConnectionName = GetFName();
+		CongestionController = MakeUnique<UE::Net::FCongestionController>(DriverName, ConnectionName, GetConnectionHandle(), InDriver->GetNetTraceId(), FPlatformTime::Seconds());
+	}
 
 	const double DriverElapsedTime = Driver->GetElapsedTime();
 
@@ -2151,9 +2160,49 @@ void UNetConnection::DropRawPacket(TArrayView<uint8> PacketData)
 	HandleRawPacket(PacketData, bDeliver);
 }
 
+static TAutoConsoleVariable<bool> CVarReportReceiverCongestion(
+	TEXT("net.CongestionControl.ReportReceiverCongestion"),
+	true,
+	TEXT("Whether inbound packet loss attributable to this receiver, rather than to the path, is reported to the peer "
+		 "so that it reduces its send window less."));
+
+void UNetConnection::SetPrecedingFrameOverran(bool bOverran, double OverrunExcessSeconds)
+{
+	bPrecedingFrameOverran = bOverran;
+	if (bOverran && CongestionController)
+	{
+		CongestionController->OnLocalFrameOverran(FPlatformTime::Seconds(), OverrunExcessSeconds);
+	}
+}
+
 void UNetConnection::OnInboundPacketDroppedDueToCongestion()
 {
-	// Sticky latch, cleared once written into an outgoing packet header (see WriteFinalPacketInfo).
+	if (!CVarReportReceiverCongestion.GetValueOnAnyThread())
+	{
+		return;
+	}
+
+	bCongestionExperiencedPending = true;
+}
+
+void UNetConnection::OnInboundPacketLossDetected(int32 MissingPacketCount)
+{
+	if (MissingPacketCount <= 0 || !bPrecedingFrameOverran)
+	{
+		return;
+	}
+
+	if (!CVarReportReceiverCongestion.GetValueOnAnyThread())
+	{
+		return;
+	}
+
+	UE_LOGF(
+		LogNetTraffic,
+		Verbose,
+		"Reporting %i lost inbound packets as receiver congestion; the preceding frame overran its budget",
+		MissingPacketCount);
+
 	bCongestionExperiencedPending = true;
 }
 
@@ -2452,7 +2501,9 @@ void UNetConnection::FlushNet(bool bIgnoreSimulation)
 	TimeSensitive = 0;
 
 	// If there is any pending data to send, send it.
-	if (SendBuffer.GetNumBits() || HasDirtyAcks || bCongestionExperiencedPending || ( Driver->GetElapsedTime() - LastSendTime > Driver->KeepAliveTime && !IsInternalAck() && GetConnectionState() != USOCK_Closed))
+	const bool bShouldFlushForCongestionSignal = bCongestionExperiencedPending && !bFlushedNetThisFrame;
+
+	if (SendBuffer.GetNumBits() || HasDirtyAcks || bShouldFlushForCongestionSignal || ( Driver->GetElapsedTime() - LastSendTime > Driver->KeepAliveTime && !IsInternalAck() && GetConnectionState() != USOCK_Closed))
 	{
 		// Due to the PacketHandler handshake code, servers must never send the client data,
 		// before first receiving a client control packet (which is taken as an indication of a complete handshake).
@@ -2520,6 +2571,12 @@ void UNetConnection::FlushNet(bool bIgnoreSimulation)
 			UE_NET_TRACE_DESTROY_COLLECTOR(OutTraceCollector);
 			OutTraceCollector = nullptr;
 		}
+		// Before the packet event, which is what the pending counters attach to.
+		if (CongestionController)
+		{
+			CongestionController->TraceState(FPlatformTime::Seconds());
+		}
+
 		// Report end of packet
 		UE_NET_TRACE_PACKET_SEND(NetTraceId, GetConnectionHandle().GetParentConnectionId(), OutPacketId, SendBuffer.GetNumBits());
 #endif
@@ -2592,9 +2649,9 @@ void UNetConnection::FlushNet(bool bIgnoreSimulation)
 
 		const int32 PacketBytes = SendBuffer.GetNumBytes() + PacketOverhead;
 
-		if (CongestionController)
+		if (CongestionController && !IsInternalAck())
 		{
-			CongestionController->OnSend(UE::Net::FPacketId(OutPacketId), uint32(PacketBytes));
+			CongestionController->OnSend(UE::Net::FPacketId(OutPacketId), uint32(PacketBytes), Traits.NumBunchBits > 0, PacketSentTimeInS);
 		}
 
 		if (NetworkCongestionControl)
@@ -2794,7 +2851,7 @@ uint32 UNetConnection::GetBytesAvailable() const
 
 	if (CongestionController)
 	{
-		const uint32 CongestionControllerBytesAvailable = CongestionController->BytesAvailable();
+		const uint32 CongestionControllerBytesAvailable = CongestionController->BytesAvailable(FPlatformTime::Seconds());
 		if (CongestionControllerBytesAvailable == 0)
 		{
 			UE_LOGF(LogNetTraffic, Verbose, "Congestion controller blocking output to %ls: send window is full", *RemoteAddressToString());
@@ -2820,7 +2877,7 @@ bool UNetConnection::IsPacketSequenceWindowFull(uint32 SafetyMargin)
 void UNetConnection::ReadInput( float DeltaSeconds )
 {}
 
-void UNetConnection::ReceivedAck(int32 AckPacketId, FChannelsToClose& OutChannelsToClose)
+void UNetConnection::ReceivedAck(int32 AckPacketId, FChannelsToClose& OutChannelsToClose, double ReceiveTimeInS)
 {
 	UE_LOGF(LogNetTraffic, Verbose, "   Received ack %i", AckPacketId);
 
@@ -2848,7 +2905,7 @@ void UNetConnection::ReceivedAck(int32 AckPacketId, FChannelsToClose& OutChannel
 
 	if (CongestionController)
 	{
-		CongestionController->OnAck(UE::Net::FPacketId(AckPacketId));
+		CongestionController->OnAck(UE::Net::FPacketId(AckPacketId), ReceiveTimeInS);
 	}
 
 	if (PackageMap)
@@ -2895,7 +2952,7 @@ void UNetConnection::ReceivedAck(int32 AckPacketId, FChannelsToClose& OutChannel
 	FChannelRecordImpl::ConsumeChannelRecordsForPacket(ChannelRecord, AckPacketId, AckChannelFunc);
 }
 
-void UNetConnection::ReceivedNak( int32 NakPacketId )
+void UNetConnection::ReceivedNak( int32 NakPacketId, double ReceiveTimeInS )
 {
 	UE_LOGF(LogNetTraffic, Verbose, "   Received nak %i", NakPacketId);
 
@@ -2907,7 +2964,7 @@ void UNetConnection::ReceivedNak( int32 NakPacketId )
 
 	if (CongestionController)
 	{
-		CongestionController->OnNak(UE::Net::FPacketId(NakPacketId));
+		CongestionController->OnNak(UE::Net::FPacketId(NakPacketId), ReceiveTimeInS);
 	}
 
 	// Update pending NetGUIDs
@@ -3092,11 +3149,12 @@ void UNetConnection::WriteFinalPacketInfo(FBitWriter& Writer, const double Packe
 	CurrentMark.PopWithoutClear(Writer);
 }
 
-bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPayload, FEngineNetworkCustomVersion::Type EngineNetVer, bool& bOutCongestionExperienced)
+bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPayload, FEngineNetworkCustomVersion::Type EngineNetVer, bool& bOutCongestionExperienced, double& OutServerFrameTime)
 {
 	using namespace UE::Net;
 
 	bOutCongestionExperienced = false;
+	OutServerFrameTime = 0.0;
 
 	// If this packet did not contain any packet info, nothing else to read
 	if (!bHasPacketInfoPayload)
@@ -3141,11 +3199,19 @@ bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPaylo
 		return false;
 	}
 
+	OutServerFrameTime = ServerFrameTime;
+
+	return true;
+}
+
+void UNetConnection::UpdatePingFromAcks(const double ServerFrameTime)
+{
+	using namespace UE::Net;
+
 	if (OutFirstAckPacketId == -1)
 	{
 		// This means we received a packet without new ACKs in it.
-		// Continue reading it but we don't need to update the Ping.
-		return true;
+		return;
 	}
 
 	// Find the received time of the packet
@@ -3181,7 +3247,7 @@ bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPaylo
 		if (OutLagPacketId[AckIndex] != AckId)
 		{
 			// The Ids were already processed, nothing more to do here
-			return true;
+			return;
 		}
 
 		// Clear the id to tell it was processed.
@@ -3245,8 +3311,6 @@ bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPaylo
 	}
 
 	OutFirstAckPacketId = -1;
-
-	return true;
 }
 
 FNetworkGUID UNetConnection::GetActorGUIDFromOpenBunch(FInBunch& Bunch)
@@ -3500,9 +3564,31 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 				return;
 			}
 
+			bool bCongestionExperienced = false;
+			double ServerFrameTime = 0.0;
+			if (!ReadPacketInfo(Reader, bHasPacketInfoPayload, PacketEngineNetVer, bCongestionExperienced, ServerFrameTime))
+			{
+				UE_LOGF(LogNet, Warning, "Failed to read extra PacketHeader information");
+
+				HandleNetResultOrClose(ENetCloseResult::ReadHeaderExtraFail);
+
+				return;
+			}
+
+			if (bCongestionExperienced)
+			{
+				if (CongestionController)
+				{
+					CongestionController->OnCongestionNotification(CurrentReceiveTimeInS);
+				}
+
+				PacketAnalytics.TrackCongestionExperienced();
+				++Driver->TotalCongestionExperiencedEvents;
+			}
+
 			// Process acks
-			// Lambda to dispatch delivery notifications, 
-			auto HandlePacketNotification = [&Header, &ChannelsToClose, this](FNetPacketNotify::SequenceNumberT AckedSequence, bool bDelivered)
+			// Lambda to dispatch delivery notifications,
+			auto HandlePacketNotification = [&Header, &ChannelsToClose, CurrentReceiveTimeInS, this](FNetPacketNotify::SequenceNumberT AckedSequence, bool bDelivered)
 			{
 				// Increase LastNotifiedPacketId, this is a full packet Id
 				++LastNotifiedPacketId;
@@ -3530,11 +3616,11 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 
 				if (bDelivered)
 				{
-					ReceivedAck(LastNotifiedPacketId, ChannelsToClose);
+					ReceivedAck(LastNotifiedPacketId, ChannelsToClose, CurrentReceiveTimeInS);
 				}
 				else
 				{
-					ReceivedNak(LastNotifiedPacketId);
+					ReceivedNak(LastNotifiedPacketId, CurrentReceiveTimeInS);
 				};
 			};
 
@@ -3551,6 +3637,14 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 
 				return;
 			}
+
+			if (bHasPacketInfoPayload)
+			{
+				UpdatePingFromAcks(ServerFrameTime);
+			}
+
+			// Alongside the engine's own loss accounting, so a gap the packet-order cache recovers is not reported as congestion.
+			OnInboundPacketLossDetected(MissingPacketCount);
 
 			InPacketsLost += MissingPacketCount;
 			InTotalPacketsLost += MissingPacketCount;
@@ -3591,30 +3685,6 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 			return;
 		}
 
-		// Extra information associated with the header (read only after acks have been processed)
-		bool bCongestionExperienced = false;
-		if (PacketSequenceDelta > 0 && !ReadPacketInfo(Reader, bHasPacketInfoPayload, PacketEngineNetVer, bCongestionExperienced))
-		{
-			UE_LOGF(LogNet, Warning, "Failed to read extra PacketHeader information");
-
-			HandleNetResultOrClose(ENetCloseResult::ReadHeaderExtraFail);
-
-			return;
-		}
-
-		// The peer signalled that it is dropping our packets due to local processing congestion (not network loss).
-		// Drive congestion backoff and record it distinctly from ordinary NAK-based loss. OnCongestionNotification is
-		// a no-op while already in a recovery period, so it does not compound with the NAK path for the same drops.
-		if (bCongestionExperienced)
-		{
-			if (CongestionController)
-			{
-				CongestionController->OnCongestionNotification();
-			}
-
-			PacketAnalytics.TrackCongestionExperienced();
-			++Driver->TotalCongestionExperiencedEvents;
-		}
 	}
 
 	// Setup InTraceCollector of net tracing is enabled
@@ -5259,6 +5329,11 @@ void UNetConnection::Tick(float DeltaSeconds)
 	}
 
 	bFlushedNetThisFrame = false;
+
+	if (CongestionController)
+	{
+		CongestionController->OnFlushEnd(FPlatformTime::Seconds()); // After this tick's sends, which postdate CurrentRealtimeSeconds.
+	}
 
 	if (NetPing.IsValid())
 	{
