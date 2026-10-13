@@ -351,6 +351,10 @@ FArchive& operator<<(FArchive& Ar, FPropertyTypeName& TypeName)
 	if (Ar.IsLoading())
 	{
 		TArray<FPropertyTypeNameNode, TInlineAllocator<16>> Nodes;
+		// The error flag is sticky, so a recoverable error set before this read is left to the caller;
+		// only a critical error or one raised while reading this type name discards it.
+		const bool bHadError = Ar.IsError();
+		bool bReadFailed = false;
 		// 64-bit so that garbage InnerCount values cannot wrap the count and
 		// terminate the loop with fewer nodes than the InnerCounts claim.
 		int64 Remaining = 1;
@@ -358,26 +362,26 @@ FArchive& operator<<(FArchive& Ar, FPropertyTypeName& TypeName)
 		{
 			FPropertyTypeNameNode& Node = Nodes.AddDefaulted_GetRef();
 			Ar << Node;
-#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
-			// Speculative probes of binary payloads (see FStructProperty::LoadTypeName)
-			// can feed garbage through this path. A node claiming a negative parameter
-			// count is impossible in well-formed data and would end this loop before
-			// its siblings' nodes were read, interning an inconsistent tree that walks
-			// out of bounds when its parameters are visited.
+			// A corrupt archive, or a speculative probe of a binary payload (see
+			// FStructProperty::LoadTypeName), can feed garbage through this path. A node
+			// claiming a negative parameter count is impossible in well-formed data and
+			// would end this loop before its siblings' nodes were read, interning an
+			// inconsistent tree that walks out of bounds when its parameters are visited.
 			if (Node.InnerCount < 0)
 			{
 				Ar.SetCriticalError();
 			}
-			if (Ar.IsCriticalError())
+			// After an error the archive can keep returning misaligned data, so the
+			// counts read from here on are meaningless.
+			bReadFailed = Ar.IsCriticalError() || (Ar.IsError() && !bHadError);
+			if (bReadFailed)
 			{
 				break;
 			}
-#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 			Remaining += Node.InnerCount - 1;
 		}
 		while (Remaining > 0);
-#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
-		if (Ar.IsCriticalError())
+		if (bReadFailed)
 		{
 			// Don't intern a partially read node list: its InnerCounts promise more
 			// nodes than were read, and FindOrAddByName walks the array by those
@@ -385,7 +389,6 @@ FArchive& operator<<(FArchive& Ar, FPropertyTypeName& TypeName)
 			TypeName.Reset();
 		}
 		else
-#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		{
 			TypeName.Index = GPropertyTypeNameTable.FindOrAddByName(Nodes.GetData());
 		}
@@ -427,6 +430,10 @@ void operator<<(FStructuredArchiveSlot Slot, FPropertyTypeName& TypeName)
 		{
 			FStructuredArchiveStream Stream = Slot.EnterStream();
 			TArray<FPropertyTypeNameNode, TInlineAllocator<16>> Nodes;
+			// The error flag is sticky, so a recoverable error set before this read is left to the caller;
+			// only a critical error or one raised while reading this type name discards it.
+			const bool bHadError = State.IsError();
+			bool bReadFailed = false;
 			// 64-bit so that garbage InnerCount values cannot wrap the count and
 			// terminate the loop with fewer nodes than the InnerCounts claim.
 			int64 Remaining = 1;
@@ -434,27 +441,26 @@ void operator<<(FStructuredArchiveSlot Slot, FPropertyTypeName& TypeName)
 			{
 				FPropertyTypeNameNode& Node = Nodes.AddDefaulted_GetRef();
 				Stream.EnterElement() << Node;
-#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
-				// Speculative probes of binary payloads (see FStructProperty::LoadTypeName)
-				// can feed garbage through this path. A node claiming a negative parameter
-				// count is impossible in well-formed data and would end this loop before
-				// its siblings' nodes were read, interning an inconsistent tree that walks
-				// out of bounds when its parameters are visited.
+				// A corrupt archive, or a speculative probe of a binary payload (see
+				// FStructProperty::LoadTypeName), can feed garbage through this path. A node
+				// claiming a negative parameter count is impossible in well-formed data and
+				// would end this loop before its siblings' nodes were read, interning an
+				// inconsistent tree that walks out of bounds when its parameters are visited.
 				if (Node.InnerCount < 0)
 				{
 					Slot.GetUnderlyingArchive().SetCriticalError();
 				}
-#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
-				Remaining += Node.InnerCount - 1;
-
-				if (State.IsCriticalError())
+				// After an error the archive can keep returning misaligned data, so the
+				// counts read from here on are meaningless.
+				bReadFailed = State.IsCriticalError() || (State.IsError() && !bHadError);
+				if (bReadFailed)
 				{
 					break;
 				}
+				Remaining += Node.InnerCount - 1;
 			}
 			while (Remaining > 0);
-#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
-			if (State.IsCriticalError())
+			if (bReadFailed)
 			{
 				// Don't intern a partially read node list: its InnerCounts promise more
 				// nodes than were read, and FindOrAddByName walks the array by those
@@ -462,7 +468,6 @@ void operator<<(FStructuredArchiveSlot Slot, FPropertyTypeName& TypeName)
 				TypeName.Reset();
 			}
 			else
-#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 			{
 				TypeName.Index = GPropertyTypeNameTable.FindOrAddByName(Nodes.GetData());
 			}
