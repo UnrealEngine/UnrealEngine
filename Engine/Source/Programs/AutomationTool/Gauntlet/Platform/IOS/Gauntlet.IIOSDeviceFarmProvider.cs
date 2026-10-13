@@ -12,6 +12,9 @@ namespace Gauntlet
 	/// </summary>
 	public interface IIOSDeviceFarmProvider
 	{
+		/// <summary>Called once at process start, before any device is touched. Clean up stale pairing state left by prior processes.</summary>
+		void CleanupHostPairingBacklog() { }
+
 		/// <summary>Called during device construction. Return the device's IP if known, null otherwise.</summary>
 		string QueryIPAddress(string UUID);
 

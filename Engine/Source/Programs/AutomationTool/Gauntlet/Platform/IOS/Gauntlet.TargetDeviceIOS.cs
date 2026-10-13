@@ -168,10 +168,12 @@ namespace Gauntlet
 				throw new AutomationException("Creation of an iOS target device is only supported on Mac at this time.");
 			}
 
-			InitializeDevices();
-
 			IsDefaultDevice = string.IsNullOrEmpty(InName) || InName.Equals("default", StringComparison.OrdinalIgnoreCase);
 			Name = IsDefaultDevice ? "default" : InName;
+
+			// Pass the target UUID so setup can pair it before the first devicectl scan - otherwise that
+			// scan is guaranteed to find nothing on a freshly-cleaned host.
+			InitializeDevices(IsDefaultDevice ? null : Name);
 
 			if (IsDefaultDevice)
 			{
@@ -206,6 +208,10 @@ namespace Gauntlet
 				UUID = Name;
 				if (!ConnectedDevices.ContainsKey(Name))
 				{
+					// A device never paired on this host won't show up in the one-time snapshot no matter
+					// how long we wait - generate its pairing files and re-enumerate before giving up.
+					TryMakeDeviceDiscoverable(Name);
+
 					if (!ConnectedDevices.ContainsKey(Name))
 					{
 						throw new DeviceException("Device with UUID {0} not found in device list", UUID);
@@ -1290,17 +1296,13 @@ namespace Gauntlet
 			return Result;
 		}
 
-		private static void InitializeDevices()
+		/// <summary>One-time per-process setup. Pairs RequestedUUID (if any) before the first devicectl scan. Doesn't throw on no devices found - the caller's per-device check handles that.</summary>
+		private static void InitializeDevices(string RequestedUUID)
 		{
 			lock (Mutex)
 			{
 				if (bStaticInitialized)
 				{
-					if (!ConnectedDevices.Any())
-					{
-						throw new AutomationException("No iOS device connections were detected! Verify the host's setup.");
-					}
-
 					return;
 				}
 
@@ -1332,12 +1334,78 @@ namespace Gauntlet
 				//AppleBuild.ExecuteCommand("killall", "usbmuxd").WaitForExit();
 				//AppleBuild.ExecuteCommand("launchctl", "kickstart -k system/com.apple.usbmuxd").WaitForExit();
 
-				// Gather the iOS devices are connected to this UAT host
-				ConnectedDevices = GetConnectedDevices();
+				// Clear stale pairing backlog before this process (or the scan below) touches a device.
+				DeviceFarmProvider?.CleanupHostPairingBacklog();
+
+				if (!string.IsNullOrEmpty(RequestedUUID))
+				{
+					DeviceFarmProvider?.SetUpHostPairing(RequestedUUID);
+				}
+
+				// GetConnectedDevices() can return null; normalize so this is never a crash on null.
+				ConnectedDevices = GetConnectedDevices() ?? new Dictionary<string, ConnectedDevice>();
 
 				if (!ConnectedDevices.Any())
 				{
-					throw new AutomationException("No iOS device connections were detected! Verify the host's setup.");
+					Log.Warning("No iOS device connections detected on this host yet. Devices will be paired on demand as they're requested.");
+				}
+			}
+		}
+
+		// GetConnectedDevicesInternal's retry only fires when the WHOLE list is empty, so a scan can look
+		// "successful" while still missing the device we just paired. Retry against this specific UUID instead.
+		private const int DeviceDiscoveryRetries = 3;
+		private const int DeviceDiscoveryRetryDelaySeconds = 5;
+
+		/// <summary>Pairs UUID via the farm provider, then re-enumerates, retrying until UUID shows up (not just until the list is non-empty).</summary>
+		private static void TryMakeDeviceDiscoverable(string UUID)
+		{
+			Log.Info("Device {0} not found in the current device list, generating pairing files before re-checking...", UUID);
+			DeviceFarmProvider?.SetUpHostPairing(UUID);
+
+			for (int Attempt = 1; Attempt <= DeviceDiscoveryRetries; Attempt++)
+			{
+				RefreshConnectedDevices();
+				if (ConnectedDevices.ContainsKey(UUID))
+				{
+					return;
+				}
+
+				if (Attempt < DeviceDiscoveryRetries)
+				{
+					Log.Verbose("Device {0} still not in the device list after refresh (attempt {1}/{2}), waiting {3}s before retrying...",
+						UUID, Attempt, DeviceDiscoveryRetries, DeviceDiscoveryRetryDelaySeconds);
+					Thread.Sleep(TimeSpan.FromSeconds(DeviceDiscoveryRetryDelaySeconds));
+				}
+			}
+		}
+
+		/// <summary>Re-runs devicectl discovery and merges newly-found devices into ConnectedDevices, preserving existing AssignedDevice/bConnected state.</summary>
+		private static void RefreshConnectedDevices()
+		{
+			lock (Mutex)
+			{
+				Dictionary<string, ConnectedDevice> FreshDevices = GetConnectedDevices();
+				if (FreshDevices == null)
+				{
+					return;
+				}
+
+				foreach (KeyValuePair<string, ConnectedDevice> Pair in FreshDevices)
+				{
+					if (ConnectedDevices.TryGetValue(Pair.Key, out ConnectedDevice Existing))
+					{
+						Existing.bConnected = Pair.Value.bConnected;
+						Existing.IOSMajorVersion = Pair.Value.IOSMajorVersion;
+						if (!string.IsNullOrEmpty(Pair.Value.IPAddress))
+						{
+							Existing.IPAddress = Pair.Value.IPAddress;
+						}
+					}
+					else
+					{
+						ConnectedDevices.Add(Pair.Key, Pair.Value);
+					}
 				}
 			}
 		}
