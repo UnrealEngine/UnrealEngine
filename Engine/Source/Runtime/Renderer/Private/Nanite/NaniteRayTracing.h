@@ -43,12 +43,13 @@ namespace Nanite
 
 		void Add(FPrimitiveSceneInfo* SceneInfo);
 		void Remove(FPrimitiveSceneInfo* SceneInfo);
-		void AddVisiblePrimitive(const FPrimitiveSceneInfo* SceneInfo);
+		
+		void AddVisiblePrimitives(const FViewInfo& View, TConstArrayView<const FPrimitiveSceneInfo*> SceneInfos);
 
 		void PostSceneUpdate(FRDGBuilder& GraphBuilder);
 		void PostStreamingUpdate(FRDGBuilder& GraphBuilder);
 
-		void PreRender(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, TConstArrayView<FViewInfo> Views, FIntPoint RasterTextureSize);
+		void PreRender(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize);
 		void PostRender(FRDGBuilder& GraphBuilder);
 
 		void RenderDebugInfo(FRDGBuilder& GraphBuilder);
@@ -135,12 +136,12 @@ namespace Nanite
 		};
 
 		void RequestUpdates(const TMap<uint32, uint32>& InUpdateRequests, const TSet<FPageInfo>& InInstalledPages, const TSet<FPageInfo>& InUninstalledPages);
-		FRDGBufferRef PreparePackedNaniteViewsBuffer(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, FIntPoint RasterTextureSize);
+		FRDGBufferRef PreparePackedNaniteViewsBuffer(FRDGBuilder& GraphBuilder, FIntPoint RasterTextureSize);
 
 		void ProcessPendingSegmentMappingUploads(FRDGBuilder& GraphBuilder);
 		void ProcessUpdateRequestsModeStreamOut(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer);
 		void ProcessUpdateRequestsModeCLAS(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer);
-		void UpdateStreaming(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize);
+		void UpdateStreaming(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize);
 
 		void ResizeCLASBufferIfNeeded(FRDGBuilder& GraphBuilder);
 		void ResizeBLASCacheIfNeeded(FRDGBuilder& GraphBuilder);
@@ -254,8 +255,19 @@ namespace Nanite
 		TMap<uint32, uint32> ResourceToRayTracingIdMap;
 		TSparseArray<FInternalData*> Geometries;
 
+		struct FVisiblePrimitive
+		{
+			const FPrimitiveSceneInfo* SceneInfo;
+			uint32 ViewIndex;
+		};
+
 		TSet<uint32> VisibleGeometries;
-		TSet<const FPrimitiveSceneInfo*> VisiblePrimitives;
+
+		// Views with at least one visible primitive this frame, indexed by FVisiblePrimitive::ViewIndex.
+		TArray<const FViewInfo*> VisibleViews;
+
+		// One entry per (view, primitive) pair since each view's TLAS only contains its own instances.
+		TArray<FVisiblePrimitive> VisiblePrimitives;
 
 		TSet<uint32> GeometriesPendingUpdate;
 		TSet<uint32> GeometriesPendingRemove;

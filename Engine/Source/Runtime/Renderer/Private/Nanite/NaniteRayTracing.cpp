@@ -1550,21 +1550,36 @@ namespace Nanite
 		}
 	}
 
-	void FRayTracingManager::AddVisiblePrimitive(const FPrimitiveSceneInfo* SceneInfo)
+	void FRayTracingManager::AddVisiblePrimitives(const FViewInfo& View, TConstArrayView<const FPrimitiveSceneInfo*> SceneInfos)
 	{
+		if (SceneInfos.IsEmpty())
+		{
+			return;
+		}
+
 		check(GetRayTracingMode() != ERayTracingMode::Fallback);
+		checkf(!VisibleViews.Contains(&View), TEXT("Visible primitives must be added once per view."));
+		// The streaming traversal packs the view index into its candidate nodes.
+		checkf(VisibleViews.Num() < NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS, TEXT("Too many ray tracing views (%d)"), VisibleViews.Num() + 1);
 
-		auto NaniteProxy = static_cast<Nanite::FSceneProxyBase*>(SceneInfo->Proxy);
+		const uint32 ViewIndex = VisibleViews.Add(&View);
 
-		const uint32 Id = NaniteProxy->GetRayTracingId();
-		check(Id != INDEX_NONE);
+		VisiblePrimitives.Reserve(VisiblePrimitives.Num() + SceneInfos.Num());
 
-		FInternalData* Data = Geometries[Id];
-		Data->PrimitiveId = SceneInfo->GetSceneDataId().Index;
+		for (const FPrimitiveSceneInfo* SceneInfo : SceneInfos)
+		{
+			auto NaniteProxy = static_cast<Nanite::FSceneProxyBase*>(SceneInfo->Proxy);
 
-		VisibleGeometries.Add(Id);
+			const uint32 Id = NaniteProxy->GetRayTracingId();
+			check(Id != INDEX_NONE);
 
-		VisiblePrimitives.Add(SceneInfo);
+			FInternalData* Data = Geometries[Id];
+			Data->PrimitiveId = SceneInfo->GetSceneDataId().Index;
+
+			VisibleGeometries.Add(Id);
+
+			VisiblePrimitives.Add({ SceneInfo, ViewIndex });
+		}
 	}
 
 	void AddPass_InitNodeCullArgs(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGEventName&& PassName, FRDGBufferUAVRef QueueState, FRDGBufferRef NodeCullArgs0, FRDGBufferRef NodeCullArgs1, uint32 NodeCullAdaptiveFanoutGroupBudget);
@@ -1743,7 +1758,7 @@ namespace Nanite
 		}
 	}
 
-	FRDGBufferRef FRayTracingManager::PreparePackedNaniteViewsBuffer(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, FIntPoint RasterTextureSize)
+	FRDGBufferRef FRayTracingManager::PreparePackedNaniteViewsBuffer(FRDGBuilder& GraphBuilder, FIntPoint RasterTextureSize)
 	{
 		// TODO: MaxPixelsPerEdgeMultipler should match rasterization + LOD bias (ie: FDeferredShadingSceneRenderer::RenderNanite(...))
 
@@ -1756,12 +1771,12 @@ namespace Nanite
 		float MaxPixelsPerEdgeMultipler = 1.0f / LODScaleFactor;
 		float MaxPixelsPerEdgeMultiplerOffscreen = 1.0f / LODScaleFactorOffscreen;
 
-		FRDGUploadData<Nanite::FPackedView> PackedViews(GraphBuilder, Views.Num() * 2);
+		FRDGUploadData<Nanite::FPackedView> PackedViews(GraphBuilder, VisibleViews.Num() * 2);
 
-		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+		for (int32 ViewIndex = 0; ViewIndex < VisibleViews.Num(); ++ViewIndex)
 		{
 			PackedViews[ViewIndex * 2 + 0] = Nanite::CreatePackedViewFromViewInfo(
-				Views[ViewIndex],
+				*VisibleViews[ViewIndex],
 				RasterTextureSize,
 				NANITE_VIEW_FLAG_NEAR_CLIP, // TODO: HZB test
 				/* StreamingPriorityCategory = */ 2,
@@ -1771,7 +1786,7 @@ namespace Nanite
 			);
 
 			PackedViews[ViewIndex * 2 + 1] = Nanite::CreatePackedViewFromViewInfo(
-				Views[ViewIndex],
+				*VisibleViews[ViewIndex],
 				RasterTextureSize,
 				NANITE_VIEW_FLAG_NEAR_CLIP,
 				/* StreamingPriorityCategory = */ 0,
@@ -1784,7 +1799,7 @@ namespace Nanite
 		return CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.Views"), PackedViews);
 	}
 	
-	void FRayTracingManager::UpdateStreaming(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize)
+	void FRayTracingManager::UpdateStreaming(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize)
 	{
 		// Demand-driven CLAS force enables DriveStreaming since the signal "this page is referenced by ray tracing" is produced from the ray tracing streaming traversal.
 		const bool bRunStreamingTraversal = GNaniteRayTracingDriveStreaming || Nanite::GStreamingManager.IsRayTracingClasDemandDriven();
@@ -1796,7 +1811,7 @@ namespace Nanite
 			ReferenceErrorsBuffer = nullptr;
 		}
 
-		if ((!bRunStreamingTraversal && !bUseReferenceErrors) || Views.IsEmpty() || VisiblePrimitives.IsEmpty())
+		if ((!bRunStreamingTraversal && !bUseReferenceErrors) || VisiblePrimitives.IsEmpty())
 		{
 			if (bUseReferenceErrors)
 			{
@@ -1810,20 +1825,20 @@ namespace Nanite
 
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
-		FRDGBufferRef PackedNaniteViewsBuffer = PreparePackedNaniteViewsBuffer(GraphBuilder, Views, RasterTextureSize);
+		FRDGBufferRef PackedNaniteViewsBuffer = PreparePackedNaniteViewsBuffer(GraphBuilder, RasterTextureSize);
 		FRDGBufferSRVRef PackedNaniteViewsSRV = GraphBuilder.CreateSRV(PackedNaniteViewsBuffer);
 
+		// One work item per (view, instance) with the view index as payload, since each view's TLAS only contains its own instances.
 		FRayTracingLoadBalancer LoadBalancer;
 
 		// TODO: move this to tasks
-		for (const FPrimitiveSceneInfo* SceneInfo : VisiblePrimitives)
+		for (const FVisiblePrimitive& VisiblePrimitive : VisiblePrimitives)
 		{
-			const int32 InstanceSceneDataOffset = SceneInfo->GetInstanceSceneDataOffset();
-			const int32 NumInstanceSceneDataEntries = SceneInfo->GetNumInstanceSceneDataEntries();
+			const int32 NumInstanceSceneDataEntries = VisiblePrimitive.SceneInfo->GetNumInstanceSceneDataEntries();
 
-			if (NumInstanceSceneDataEntries > 0u)
+			if (NumInstanceSceneDataEntries > 0)
 			{
-				LoadBalancer.Add(InstanceSceneDataOffset, NumInstanceSceneDataEntries, SceneInfo->GetSceneDataId().Index);
+				LoadBalancer.Add(VisiblePrimitive.SceneInfo->GetInstanceSceneDataOffset(), NumInstanceSceneDataEntries, VisiblePrimitive.ViewIndex);
 			}
 		}
 
@@ -1861,6 +1876,10 @@ namespace Nanite
 				RequestBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.StreamingTraversalRequestBuffer"), UploadData);
 			}
 
+			// Without reference errors, every (view, instance) work item seeds its own traversal and the view index is carried in the candidate nodes.
+			// Instances in several views are therefore traversed (and request their pages) once per view, repeating the shared nodes.
+			// Views overlap heavily since ray tracing culling is mostly distance based, so if this gets expensive, traverse once per instance instead
+			// and carry the set of views containing it in the candidate nodes, evaluating only those.
 			AddPass_StreamingTraversal(
 				GraphBuilder,
 				ShaderMap,
@@ -2521,7 +2540,7 @@ namespace Nanite
 		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASRequiredSize, (uint64(CLASNumRequiredBlocks) + GetEstimatedNumBlocksForClusters(CLASNumDeferredClusters)) * CLASPoolBlockSize);
 	}
 
-	void FRayTracingManager::PreRender(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, TConstArrayView<FViewInfo> Views, FIntPoint RasterTextureSize)
+	void FRayTracingManager::PreRender(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteRayTracing, "NaniteRayTracing::PreRender");
 
@@ -2530,7 +2549,7 @@ namespace Nanite
 			return;
 		}
 
-		UpdateStreaming(GraphBuilder, Views, SceneUniformBuffer, RasterTextureSize);
+		UpdateStreaming(GraphBuilder, SceneUniformBuffer, RasterTextureSize);
 
 		ProcessUpdateRequestsModeStreamOut(GraphBuilder, SceneUniformBuffer);
 		
@@ -2540,7 +2559,8 @@ namespace Nanite
 	void FRayTracingManager::PostRender(FRDGBuilder& GraphBuilder)
 	{
 		VisibleGeometries.Empty();
-		VisiblePrimitives.Empty();
+		VisibleViews.Reset();
+		VisiblePrimitives.Reset();
 
 		// clear RDG resources since they can't be reused over multiple frames
 

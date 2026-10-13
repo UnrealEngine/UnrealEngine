@@ -38,6 +38,7 @@ StructuredBuffer<FStreamingTraversalRequest> StreamingTraversalRequests;
 uint NumStreamingTraversalRequests;
 #endif
 
+// Two entries per view: [ViewIndex * 2 + 0] onscreen, [ViewIndex * 2 + 1] offscreen.
 StructuredBuffer<FPackedNaniteView> PackedNaniteViews;
 
 struct FCandidateNodeRT
@@ -47,6 +48,7 @@ struct FCandidateNodeRT
 	uint RequestIndex;
 #else
 	uint InstanceId;
+	uint ViewId;
 #endif
 	uint HierarchyAssemblyTransformIndex;
 };
@@ -62,6 +64,9 @@ uint4 PackCandidateNodeRT(FCandidateNodeRT Node)
 	RawData.y = Node.InstanceId;
 #endif
 	RawData.z = Node.HierarchyAssemblyTransformIndex;
+#if !USE_REFERENCE_INSTANCES
+	RawData.z |= Node.ViewId << NANITE_HIERARCHY_ASSEMBLY_TRANSFORM_INDEX_BITS;
+#endif
 	RawData.w = 0;
 
 	checkSlow(RawData.x != 0xFFFFFFFFu && RawData.y != 0xFFFFFFFFu && RawData.z != 0xFFFFFFFFu);
@@ -77,8 +82,9 @@ FCandidateNodeRT UnpackCandidateNodeRT(uint4 RawData)
 	Node.RequestIndex = RawData.y;
 #else
 	Node.InstanceId = RawData.y;
+	Node.ViewId = BitFieldExtractU32(RawData.z, NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS_BITS, NANITE_HIERARCHY_ASSEMBLY_TRANSFORM_INDEX_BITS);
 #endif
-	Node.HierarchyAssemblyTransformIndex = RawData.z;
+	Node.HierarchyAssemblyTransformIndex = BitFieldExtractU32(RawData.z, NANITE_HIERARCHY_ASSEMBLY_TRANSFORM_INDEX_BITS, 0);
 	return Node;
 }
 
@@ -149,12 +155,12 @@ struct FNaniteTraversalRayTracingStreamingCallback
 {
 	FCandidateNodeRT CandidateNode;
 
-	FNaniteView NaniteView;
-	FNaniteView OffscreenNaniteView;
-
 #if USE_REFERENCE_INSTANCES
 	FStreamingTraversalRequest RequestData;
 #else
+	FNaniteView NaniteView;
+	FNaniteView OffscreenNaniteView;
+
 	FInstanceSceneData InstanceData;
 #endif
 
@@ -170,12 +176,12 @@ struct FNaniteTraversalRayTracingStreamingCallback
 		const uint4 NodeData = LoadCandidateNodeDataRT(Nodes, NodeIndex);
 		CandidateNode = UnpackCandidateNodeRT(NodeData);
 
-		NaniteView = UnpackNaniteView(PackedNaniteViews[0]);
-		OffscreenNaniteView = UnpackNaniteView(PackedNaniteViews[1]);
-
 #if USE_REFERENCE_INSTANCES
 		RequestData = StreamingTraversalRequests[CandidateNode.RequestIndex];
 #else
+		NaniteView = UnpackNaniteView(PackedNaniteViews[CandidateNode.ViewId * 2 + 0]);
+		OffscreenNaniteView = UnpackNaniteView(PackedNaniteViews[CandidateNode.ViewId * 2 + 1]);
+
 		InstanceData = GetInstanceSceneDataUnchecked(CandidateNode.InstanceId);
 #endif
 
@@ -286,6 +292,7 @@ struct FNaniteTraversalRayTracingStreamingCallback
 		Node.RequestIndex = CandidateNode.RequestIndex;
 #else
 		Node.InstanceId = CandidateNode.InstanceId;
+		Node.ViewId = CandidateNode.ViewId;
 #endif
 		Node.HierarchyAssemblyTransformIndex = HierarchyAssemblyTransformIndex;
 
@@ -356,6 +363,7 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 		FCandidateNodeRT Node;
 		Node.NodeIndex = 0;
 		Node.InstanceId = InstanceId;
+		Node.ViewId = WorkSetup.Item.Payload;
 		Node.HierarchyAssemblyTransformIndex = NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS;
 		StoreCandidateNodeRT(Nodes, NodeOffset, Node);
 	}
@@ -401,10 +409,11 @@ void CalculateReferenceErrorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : 
 		return;
 	}
 
-	FNaniteView NaniteView = UnpackNaniteView(PackedNaniteViews[0]);
-	FNaniteView OffscreenNaniteView = UnpackNaniteView(PackedNaniteViews[1]);
-
 	const uint InstanceId = WorkSetup.Item.InstanceDataOffset + uint(WorkSetup.LocalItemIndex);
+	const uint ViewIndex = WorkSetup.Item.Payload;
+
+	const FNaniteView NaniteView = UnpackNaniteView(PackedNaniteViews[ViewIndex * 2 + 0]);
+	const FNaniteView OffscreenNaniteView = UnpackNaniteView(PackedNaniteViews[ViewIndex * 2 + 1]);
 
 	FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(InstanceId);
 	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
@@ -441,6 +450,7 @@ void CalculateReferenceErrorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : 
 	if (ErrorUint < Current)
 	{
 		// TODO: Reduce using wave ops first when all threads are processing the same primitive
+		// Also merges views: one thread runs per (view, instance) and all views share the BLAS.
 		InterlockedMin(RWReferenceErrors[RootPageIndex], ErrorUint);
 	}
 }
