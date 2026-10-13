@@ -19,6 +19,8 @@ enum class EKeywordKind : uint8
 	Logical,
 	/** Macros that take a block (if, for, loop, ...) and so must not be styled as definitions. */
 	BlockMacro,
+	/** Types (int, float, class, etc) */
+	Type,
 };
 
 /** True for symbolic operators such as '+', '->', '<=' (styled as operators). */

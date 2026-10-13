@@ -64,6 +64,35 @@ const TCHAR* VerseBlockMacros[] =
 	TEXT("sync"),
 };
 
+const TCHAR* VerseTypes[] =
+{
+	TEXT("any"),
+	TEXT("castable_concrete_subtype"),
+	TEXT("castable_subtype"),
+	TEXT("castable_type"),
+	TEXT("char"),
+	TEXT("char32"),
+	TEXT("class"),
+	TEXT("comparable"),
+	TEXT("concrete_subtype"),
+	TEXT("concrete_type"),
+	TEXT("enum"),
+	TEXT("false"),
+	TEXT("float"),
+	TEXT("generator"),
+	TEXT("int"),
+	TEXT("logic"),
+	TEXT("module"),
+	TEXT("path"),
+	TEXT("persistable"),
+	TEXT("rational"),
+	TEXT("true"),
+	TEXT("tuple"),
+	TEXT("type"),
+	TEXT("void"),
+	TEXT("weak_map"),
+};
+	
 const TCHAR* VerseOperators[] =
 {
 	TEXT("!"),
@@ -153,6 +182,11 @@ UE::VerseSyntaxHighlighter::Private::EKeywordKind UE::VerseSyntaxHighlighter::Pr
 	{
 		return EKeywordKind::BlockMacro;
 	}
+	if (ContainsWord(VerseTypes, Identifier))
+	{
+		return EKeywordKind::Type;
+	}
+	
 	return EKeywordKind::None;
 }
 
@@ -434,8 +468,11 @@ void FVerseSyntaxTokenizer::TokenizeLineRanges(const FString& Input, const TArra
 					TokenType = ETokenType::Literal;
 					TokenEnd = ScanWhitespace(TokenString) + CurrentOffset;
 				}
-				// NOTE: The highlighter does not currently handle indented comments. Neither does the VSCode highlighter,
-				// so we'll keep that limitation for now.
+				// '<#>' opens an indented comment. Keep it a single token so it is never mistaken for a block comment opener.
+				else if (CurrentChar == TEXT('<') && NextChar == TEXT('#') && CurrentOffset + 2 < LineEnd && Input[CurrentOffset + 2] == TEXT('>'))
+				{
+					TokenEnd = CurrentOffset + 3;
+				}
 				else if ((CurrentChar == TEXT('<') && NextChar == TEXT('#')) || (CurrentChar == TEXT('#') && NextChar == TEXT('>')))
 				{
 					TokenEnd = CurrentOffset + 2;

@@ -9,8 +9,8 @@
  * Syntax highlighting for Verse text.
  *
  * Token classification follows roughly the Verse Monarch grammar used by VS Code. Unlike the HLSL
- * highlighter, parse state (strings, string interpolation, nested block comments) carries across
- * lines, matching the grammar's behavior for unterminated constructs.
+ * highlighter, parse state (strings, string interpolation, nested block comments, indented comments)
+ * carries across lines, matching the grammar's behavior for unterminated constructs.
  */
 class FVerseSyntaxHighlighterMarshaller : public FSyntaxHighlighterTextLayoutMarshaller
 {
@@ -22,7 +22,7 @@ public:
 		FTextBlockStyle NormalTextStyle;
 		/** comment.line: '# ...' to end of line. */
 		FTextBlockStyle LineCommentTextStyle;
-		/** comment.block: '<# ... #>', nestable. */
+		/** comment.block: '<# ... #>', nestable, and indented comments: '<#>' to end of line plus any following lines indented deeper. */
 		FTextBlockStyle BlockCommentTextStyle;
 		/** constant.language.path: '/Verse.org/Native', '/localhost/project'. */
 		FTextBlockStyle PathTextStyle;
@@ -32,6 +32,8 @@ public:
 		FTextBlockStyle ControlKeywordTextStyle;
 		/** keyword.operator.logical: and, or, not. */
 		FTextBlockStyle LogicalOperatorTextStyle;
+		/** type keywords: int, class, rational, ... */
+		FTextBlockStyle TypeKeywordTextStyle;
 		/** entity.name.function: an identifier being defined ('Name :=', 'Name:type', 'Name(...)<spec>:'). */
 		FTextBlockStyle DefinitionTextStyle;
 		/** variable: any other identifier, including block macros such as 'if' and 'class'. */
@@ -85,6 +87,9 @@ protected:
 	{
 		/** Empty stack means EParseContext::Code. */
 		TArray<EParseContext> ContextStack;
+
+		/** Indentation of the line that opened the current indented comment ('<#>'), or INDEX_NONE when not in one. */
+		int32 IndentedCommentIndent = INDEX_NONE;
 
 		EParseContext GetContext() const
 		{

@@ -101,7 +101,19 @@ namespace
 		}
 
 		SkipWhitespace();
-		return Pos < LineEnd && Source[Pos] != TEXT('#');
+		const bool bIsIndentedCommentOpener = Pos + 2 < LineEnd && Source[Pos] == TEXT('<') && Source[Pos + 1] == TEXT('#') && Source[Pos + 2] == TEXT('>');
+		return Pos < LineEnd && Source[Pos] != TEXT('#') && !bIsIndentedCommentOpener;
+	}
+
+	/** Number of leading whitespace characters on the line. Equals the line length for a blank line. */
+	int32 GetLineIndent(const FString& Source, const FTextRange& LineRange)
+	{
+		int32 Pos = LineRange.BeginIndex;
+		while (Pos < LineRange.EndIndex && TChar<TCHAR>::IsWhitespace(Source[Pos]))
+		{
+			Pos++;
+		}
+		return Pos - LineRange.BeginIndex;
 	}
 
 	bool IsValidCharLiteral(FStringView Text)
@@ -140,6 +152,7 @@ FVerseSyntaxHighlighterMarshaller::FSyntaxTextStyle FVerseSyntaxHighlighterMarsh
 	SyntaxStyle.DeclarationKeywordTextStyle = Style.GetWidgetStyle<FTextBlockStyle>("SyntaxHighlight.Verse.DeclarationKeyword");
 	SyntaxStyle.ControlKeywordTextStyle = Style.GetWidgetStyle<FTextBlockStyle>("SyntaxHighlight.Verse.ControlKeyword");
 	SyntaxStyle.LogicalOperatorTextStyle = Style.GetWidgetStyle<FTextBlockStyle>("SyntaxHighlight.Verse.LogicalOperator");
+	SyntaxStyle.TypeKeywordTextStyle = Style.GetWidgetStyle<FTextBlockStyle>("SyntaxHighlight.Verse.Type");
 	SyntaxStyle.DefinitionTextStyle = Style.GetWidgetStyle<FTextBlockStyle>("SyntaxHighlight.Verse.Definition");
 	SyntaxStyle.VariableTextStyle = Style.GetWidgetStyle<FTextBlockStyle>("SyntaxHighlight.Verse.Variable");
 	SyntaxStyle.PunctuationTextStyle = Style.GetWidgetStyle<FTextBlockStyle>("SyntaxHighlight.Verse.Punctuation");
@@ -188,6 +201,23 @@ FTextLayout::FNewLineData FVerseSyntaxHighlighterMarshaller::ProcessTokenizedLin
 	// A '#' comment runs to the end of the line, so unlike the other contexts it is not part of the carried state.
 	bool bInLineComment = false;
 
+	// An indented comment swallows blank lines and every line indented deeper than the line holding its '<#>'.
+	// The first line that is not ends it. Anything nested inside, including another '<#>', is just comment text.
+	bool bInIndentedComment = false;
+	if (ParseState.IndentedCommentIndent != INDEX_NONE)
+	{
+		const int32 LineIndent = GetLineIndent(SourceString, TokenizedLine.Range);
+		const bool bIsBlankLine = LineIndent == TokenizedLine.Range.Len();
+		if (bIsBlankLine || LineIndent > ParseState.IndentedCommentIndent)
+		{
+			bInIndentedComment = true;
+		}
+		else
+		{
+			ParseState.IndentedCommentIndent = INDEX_NONE;
+		}
+	}
+
 	// End offset of the decimal number just seen; an identifier or '%' starting exactly there is its unit.
 	int32 UnitAnchorEnd = INDEX_NONE;
 
@@ -209,7 +239,12 @@ FTextLayout::FNewLineData FVerseSyntaxHighlighterMarshaller::ProcessTokenizedLin
 
 			const EParseContext Context = ParseState.GetContext();
 
-			if (bInLineComment)
+			if (bInIndentedComment)
+			{
+				RunInfo.Name = TEXT("SyntaxHighlight.Verse.BlockComment");
+				TextBlockStyle = SyntaxTextStyle.BlockCommentTextStyle;
+			}
+			else if (bInLineComment)
 			{
 				RunInfo.Name = TEXT("SyntaxHighlight.Verse.LineComment");
 				TextBlockStyle = SyntaxTextStyle.LineCommentTextStyle;
@@ -273,6 +308,13 @@ FTextLayout::FNewLineData FVerseSyntaxHighlighterMarshaller::ProcessTokenizedLin
 				TextBlockStyle = SyntaxTextStyle.StringTextStyle;
 				ParseState.ContextStack.Push(EParseContext::String);
 			}
+			else if (TokenText == TEXT("<#>"))
+			{
+				RunInfo.Name = TEXT("SyntaxHighlight.Verse.BlockComment");
+				TextBlockStyle = SyntaxTextStyle.BlockCommentTextStyle;
+				bInIndentedComment = true;
+				ParseState.IndentedCommentIndent = GetLineIndent(SourceString, TokenizedLine.Range);
+			}
 			else if (Context == EParseContext::Interpolation && (TokenText == TEXT("{") || TokenText == TEXT("}")))
 			{
 				RunInfo.Name = TEXT("SyntaxHighlight.Verse.Escape");
@@ -319,6 +361,11 @@ FTextLayout::FNewLineData FVerseSyntaxHighlighterMarshaller::ProcessTokenizedLin
 					{
 						RunInfo.Name = TEXT("SyntaxHighlight.Verse.LogicalOperator");
 						TextBlockStyle = SyntaxTextStyle.LogicalOperatorTextStyle;
+					}
+					else if (!bIsDefinition && KeywordKind == EKeywordKind::Type)
+					{
+						RunInfo.Name = TEXT("SyntaxHighlight.Verse.Type");
+						TextBlockStyle = SyntaxTextStyle.TypeKeywordTextStyle;
 					}
 					else
 					{

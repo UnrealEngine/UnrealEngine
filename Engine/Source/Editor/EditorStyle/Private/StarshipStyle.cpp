@@ -8914,9 +8914,10 @@ void FStarshipEditorStyle::FStyle::SetupSourceCodeStyles()
 	Set("SyntaxHighlight.Verse.LineComment", SourceCodeCommentText);
 	Set("SyntaxHighlight.Verse.BlockComment", SourceCodeCommentText);
 	
-	Set("SyntaxHighlight.Verse.Path", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(86, 156, 214))));
+	Set("SyntaxHighlight.Verse.Path", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(104, 151, 187))));
 	Set("SyntaxHighlight.Verse.DeclarationKeyword", SourceCodeKeywordText);
 	Set("SyntaxHighlight.Verse.ControlKeyword", SourceCodeKeywordText);
+	Set("SyntaxHighlight.Verse.Type", SourceCodeKeywordText);
 	Set("SyntaxHighlight.Verse.Definition", SourceCodeNormalText);
 	Set("SyntaxHighlight.Verse.Variable", SourceCodeNormalText);
 	Set("SyntaxHighlight.Verse.Punctuation", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(132, 153, 183))));
@@ -8926,9 +8927,9 @@ void FStarshipEditorStyle::FStyle::SetupSourceCodeStyles()
 	Set("SyntaxHighlight.Verse.String", SourceCodeStringText);
 	Set("SyntaxHighlight.Verse.Escape", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor(FColor(184, 144, 71))));
 	Set("SyntaxHighlight.Verse.Invalid", FTextBlockStyle(NormalSourceCodeText).SetColorAndOpacity(FLinearColor::Red));
-	Set("SyntaxHighlight.Verse.Brace", SourceCodeNormalText);
-	Set("SyntaxHighlight.Verse.Bracket", SourceCodeNormalText);
-	Set("SyntaxHighlight.Verse.Parenthesis", SourceCodeNormalText);
+	Set("SyntaxHighlight.Verse.Brace", SourceCodeOperatorText);
+	Set("SyntaxHighlight.Verse.Bracket", SourceCodeOperatorText);
+	Set("SyntaxHighlight.Verse.Parenthesis", SourceCodeOperatorText);
 }
 
 #undef LOCTEXT_NAMESPACE
