@@ -396,7 +396,7 @@ namespace HordeServer.Agents.Fleet
 		}
 
 		// Creates the strategy one size strategy entry describes
-		internal static IPoolSizeStrategy CreatePoolSizeStrategy(IEnumerable<IPoolSizeStrategyFactory> factories, PoolSizeStrategyInfo info, JsonObject? config = null)
+		internal static IPoolSizeStrategy CreatePoolSizeStrategy(IEnumerable<IPoolSizeStrategyFactory> factories, PoolSizeStrategyInfo info)
 		{
 			IPoolSizeStrategyFactory? factory = factories.FirstOrDefault(x => x.Type == info.Type);
 			if (factory == null)
@@ -404,7 +404,7 @@ namespace HordeServer.Agents.Fleet
 				throw new ArgumentException("Invalid pool size strategy type " + info.Type);
 			}
 
-			IPoolSizeStrategy strategy = factory.Create(config ?? info.Config);
+			IPoolSizeStrategy strategy = factory.Create(info.Config);
 			if (info.ExtraAgentCount != 0)
 			{
 				strategy = new ExtraAgentCountStrategy(strategy, info.ExtraAgentCount);

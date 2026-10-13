@@ -25,7 +25,7 @@ public class ComputeDemandAwsMetricSettings
 	public string ComputeClusterId { get; set; } = "default";
 
 	/// <summary>
-	/// Whether to send the metrics to CloudWatch. Off for a shadow strategy, since AWS scaling policies may act on them.
+	/// Whether to send the metrics to CloudWatch, also as a shadow strategy. AWS scaling policies may act on them.
 	/// </summary>
 	public bool PublishMetrics { get; set; } = true;
 

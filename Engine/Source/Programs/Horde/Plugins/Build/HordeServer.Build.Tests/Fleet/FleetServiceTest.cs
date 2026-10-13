@@ -305,6 +305,7 @@ namespace HordeServer.Tests.Fleet
 				new PoolSizeStrategyInfo(PoolSizeStrategy.ComputeQueueAwsMetric, null, "{}"), // Publishes for AWS policies with no switch to stop it, so refused
 				new PoolSizeStrategyInfo(PoolSizeStrategy.JobQueue, Condition.Parse("timeUtcHour ~= '('"), "{}"), // Parses, but throws when evaluated
 				new PoolSizeStrategyInfo(PoolSizeStrategy.ComputeDemandAwsMetric, null, "{}"),
+				new PoolSizeStrategyInfo(PoolSizeStrategy.ComputeDemandAwsMetric, null, "{\"publishMetrics\": false}"),
 			]));
 			await CreateAgentAsync(pool);
 			await CreateAgentAsync(pool);
@@ -314,9 +315,9 @@ namespace HordeServer.Tests.Fleet
 
 			ShadowPoolSizeService.PoolSizeSnapshot snapshot = _shadows.PoolSizes[pool.Id];
 			Assert.AreEqual(2, snapshot.CurrentAgents);
-			CollectionAssert.AreEqual(new[] { new ShadowPoolSizeService.StrategySize("NoOp", false, 2), new ShadowPoolSizeService.StrategySize("ComputeDemandAwsMetric[2]", true, 8) }, snapshot.Strategies.ToArray(),
+			CollectionAssert.AreEqual(new[] { new ShadowPoolSizeService.StrategySize("NoOp", false, 2), new ShadowPoolSizeService.StrategySize("ComputeDemandAwsMetric[2]", true, 8), new ShadowPoolSizeService.StrategySize("ComputeDemandAwsMetric[3]", true, 8) }, snapshot.Strategies.ToArray(),
 				"Broken shadows are skipped; demand proposes 8 agents (100 cores at 85% and 16 cores per agent)");
-			Assert.AreEqual(0, PublishedCount(cloudWatch), "A shadow sends nothing that an AWS scaling policy could act on");
+			Assert.AreEqual(8, PublishedCount(cloudWatch), "Only the demand shadow without publishMetrics false sends its 8 series");
 			Assert.AreEqual(0, _fleetManagerSpy.ExpandPoolAsyncCallCount, "Only the pool's own strategy sizes the pool");
 			Assert.AreEqual(0, _fleetManagerSpy.ShrinkPoolAsyncCallCount);
 		}

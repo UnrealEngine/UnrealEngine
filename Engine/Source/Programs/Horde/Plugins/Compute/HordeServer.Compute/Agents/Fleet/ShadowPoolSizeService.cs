@@ -9,8 +9,6 @@ using Microsoft.Extensions.Logging;
 
 namespace HordeServer.Agents.Fleet
 {
-	using JsonObject = System.Text.Json.Nodes.JsonObject;
-
 	/// <summary>
 	/// Runs each pool's shadow size strategies after the fleet service has scaled it, and exports how the pool's own strategy and its shadows
 	/// would size it. Shadow results are never applied.
@@ -223,14 +221,8 @@ namespace HordeServer.Agents.Fleet
 						continue;
 					}
 
-					// A shadow must not act: strategies that publish metrics for AWS scaling policies would scale the fleet, or contend with the pool's own datapoints
-					JsonObject? config = info.Config;
-					if (info.Type == PoolSizeStrategy.ComputeDemandAwsMetric)
-					{
-						config = (JsonObject?)info.Config?.DeepClone() ?? new JsonObject();
-						config["publishMetrics"] = false;
-					}
-					else if (info.Type is PoolSizeStrategy.ComputeQueueAwsMetric or PoolSizeStrategy.LeaseUtilizationAwsMetric)
+					// A ComputeDemandAwsMetric shadow publishes its own series (publishMetrics false opts out); these would contend with the pool's own datapoints
+					if (info.Type is PoolSizeStrategy.ComputeQueueAwsMetric or PoolSizeStrategy.LeaseUtilizationAwsMetric)
 					{
 						if (_refusedShadows.TryAdd((pool.Id, index), 0))
 						{
@@ -239,7 +231,7 @@ namespace HordeServer.Agents.Fleet
 						continue;
 					}
 
-					strategy = FleetService.CreatePoolSizeStrategy(_poolSizeStrategyFactories, info, config);
+					strategy = FleetService.CreatePoolSizeStrategy(_poolSizeStrategyFactories, info);
 					PoolSizeResult result = await strategy.CalculatePoolSizeAsync(pool, agents, cancellationToken);
 					int desired = result.ProposedAgentCount ?? result.DesiredAgentCount;
 					// Named by position too, so two shadows of one type with different settings report apart
