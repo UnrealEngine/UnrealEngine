@@ -960,15 +960,6 @@ namespace UnrealBuildTool
 				}
 			}
 
-			public bool TryGetProcessWeightRemainingRemotely(out double totalWeight, out double crossArchitecture, out double crossPlatform, out double crossArchAndPlatform)
-			{
-				totalWeight = crossArchitecture = crossPlatform = crossArchAndPlatform = 0;
-				lock (_lockObject)
-				{
-					return _scheduler != null && _scheduler.TryGetProcessWeightRemainingRemotely(out totalWeight, out crossArchitecture, out crossPlatform, out crossArchAndPlatform);
-				}
-			}
-
 			public bool AddClient(string ip, int port, string crypto = "")
 			{
 				lock (_lockObject)

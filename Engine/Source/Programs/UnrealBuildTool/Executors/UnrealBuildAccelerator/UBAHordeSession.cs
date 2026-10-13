@@ -7,7 +7,6 @@ using EpicGames.Horde;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Common;
 using EpicGames.Horde.Compute;
-using EpicGames.Horde.Compute.Clients;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Bundles;
 using EpicGames.Horde.Storage.Nodes;
@@ -29,15 +28,7 @@ namespace UnrealBuildTool
 		readonly Guid _id = Guid.NewGuid();
 		readonly IComputeClient _client;
 
-		// Horde keys demand by session id, so each session reports through a client of its own rather than the process-wide one
-		readonly IComputeClient _demandClient;
-
-		// Demand contract shared with UbaCoordinatorHorde: cores needed now, held by connected helpers, leased but not yet connected, and all remote-capable work left
-		internal const string ResourceLogicalCores = "LogicalCores";
-		internal const string ResourceLogicalCoresActive = "LogicalCoresActive";
-		internal const string ResourceLogicalCoresQueued = "LogicalCoresQueued";
-		internal const string ResourceLogicalCoresRemaining = "LogicalCoresRemaining";
-		static readonly TimeSpan s_demandHeartbeat = TimeSpan.FromSeconds(30);
+		const string ResourceLogicalCores = "LogicalCores";
 		ClusterId? _clusterId;
 
 		readonly bool _strict;
@@ -74,12 +65,11 @@ namespace UnrealBuildTool
 
 		readonly List<Worker> _workers = new();
 
-		public UBAHordeSession(UnrealBuildAcceleratorConfig config, UnrealBuildAcceleratorHordeConfig hordeConfig, IComputeClient client, string crypto, bool strict, ConnectionMode? connectionMode, Encryption? encryption, ILogger logger, Func<string, IComputeClient>? createDemandClient = null)
+		public UBAHordeSession(UnrealBuildAcceleratorConfig config, UnrealBuildAcceleratorHordeConfig hordeConfig, IComputeClient client, string crypto, bool strict, ConnectionMode? connectionMode, Encryption? encryption, ILogger logger)
 		{
 			_config = config;
 			_hordeConfig = hordeConfig;
 			_client = client;
-			_demandClient = createDemandClient?.Invoke(_id.ToString()) ?? client;
 			_strict = strict;
 			_connectionMode = connectionMode;
 			_encryption = encryption;
@@ -113,17 +103,8 @@ namespace UnrealBuildTool
 				}
 			}
 
-			// Set demand to zero (will also expire on the server if not updated)
-			await UpdateDemandAsync(0, 0, 0, 0, final: true);
-			if (!ReferenceEquals(_demandClient, _client))
-			{
-				(_demandClient as IDisposable)?.Dispose();
-			}
-			// A report still running past the final zero releases the lock itself later, so it is disposed only when free
-			if (_demandLock.Wait(0))
-			{
-				_demandLock.Dispose();
-			}
+			// Set CPU resource need to zero (will also expire on the server if not updated)
+			await UpdateCpuCoreNeedAsync(0);
 
 			_cancellationTokenSource.Dispose();
 		}
@@ -452,7 +433,7 @@ namespace UnrealBuildTool
 			return requirements;
 		}
 
-		public async Task<bool> AddWorkerAsync(CancellationToken cancellationToken)
+		public async Task<bool> AddWorkerAsync(int activeCores, CancellationToken cancellationToken)
 		{
 			if (_client == null)
 			{
@@ -491,6 +472,9 @@ namespace UnrealBuildTool
 				if (lease == null)
 				{
 					_logger.LogDebug("Unable to assign a remote worker");
+
+					int missingNumCores = Math.Max(0, _hordeConfig.HordeMaxCores - activeCores);
+					await UpdateCpuCoreNeedAsync(missingNumCores, cancellationToken);
 					return false;
 				}
 
@@ -581,193 +565,25 @@ namespace UnrealBuildTool
 			}
 		}
 
-		// One report at a time, so the final zero can wait out a report still in flight instead of being overtaken by it
-		readonly SemaphoreSlim _demandLock = new(1, 1);
-		internal TimeSpan FinalDemandWait { get; set; } = TimeSpan.FromSeconds(10);
-		internal TimeSpan FinalDemandCancelWait { get; set; } = TimeSpan.FromSeconds(5); // For a cancelled report to unwind
-		internal TimeSpan FinalDemandSendTimeout { get; set; } = TimeSpan.FromSeconds(5); // Horde expires a zero that never lands, so closing need not wait longer
-		CancellationTokenSource? _demandInFlight; // Cancels a stalled report so the final zero need not wait it out
-		bool _demandClosed;
-		bool _demandFailing;
-		int _sentCoresNeeded;
-		bool _sentAnyDemand;
-		bool _sentDemandIsZero;
-		// Whether Horde may hold non-zero demand for this session: set when a non-zero report is attempted, since a failed one may still have
-		// landed, and cleared only when an all-zero report is accepted. The final zero is sent whenever it is set.
-		bool _demandMayBeHeld;
-		// The last report failed or was cancelled, so whether Horde stored it is unknown; cleared when one is accepted
-		bool _lastDemandUncertain;
-		// A non-zero report was given up on since the last accepted zero, so a server that does not order reports may still write it
-		bool _lateDemandWritePossible;
-		long _demandSentTimestamp;
-		internal TimeProvider Time { get; set; } = TimeProvider.System;
+		int _targetCoreCount;
 
-		/// <summary>
-		/// Cores this session needs: held plus leased helpers, plus ready remote work that is past the request threshold, capped at MaxCores.
-		/// At the worker limit no more helpers are leased, so ready work beyond what is held is not demand.
-		/// </summary>
-		internal static int GetCoresNeeded(int activeCores, int queuedCores, double unservedWeight, double queueThreshold, int maxCores, bool atWorkerLimit = false)
+		async Task UpdateCpuCoreNeedAsync(int targetCoreCount, CancellationToken cancellationToken = default)
 		{
-			int extra = !atWorkerLimit && unservedWeight > queueThreshold ? (int)Math.Ceiling(unservedWeight) : 0;
-			return Math.Clamp(activeCores + queuedCores + extra, 0, Math.Max(0, maxCores));
-		}
+			string? pool = _hordeConfig.HordePool;
+			if (_client != null && pool != null && _clusterId != null && targetCoreCount != _targetCoreCount)
+			{
+				_targetCoreCount = targetCoreCount;
 
-		/// <summary>
-		/// A zero report goes whenever Horde may hold non-zero demand for the session, including after a report whose outcome is unknown; once one
-		/// was accepted, only again on the heartbeat. A non-zero one goes when nothing non-zero was accepted since the last accepted zero, after any report whose outcome is unknown
-		/// (Horde may hold that one instead of the last accepted), on a 10% change in cores needed, or on a heartbeat.
-		/// </summary>
-		internal static bool ShouldSendDemand(int coresNeeded, int sentCoresNeeded, bool sentAnyDemand, bool sentDemandIsZero, bool demandMayBeHeld, bool lastDemandUncertain, TimeSpan sinceSent, bool demandIsZero)
-		{
-			if (demandIsZero)
-			{
-				return demandMayBeHeld && (!sentDemandIsZero || lastDemandUncertain || sinceSent >= s_demandHeartbeat);
-			}
-			if (!sentAnyDemand || sentDemandIsZero || lastDemandUncertain)
-			{
-				return true;
-			}
-			if (coresNeeded != sentCoresNeeded && (coresNeeded == 0 || sentCoresNeeded == 0 || Math.Abs(coresNeeded - sentCoresNeeded) * 10 >= sentCoresNeeded))
-			{
-				return true;
-			}
-			return sinceSent >= s_demandHeartbeat;
-		}
-
-		/// <summary>
-		/// Reports this session's demand to Horde. Called every coordinator tick; only sends when <see cref="ShouldSendDemand"/> says so
-		/// </summary>
-		/// <param name="coresNeeded">Cores needed now</param>
-		/// <param name="activeCores">Cores on connected helpers</param>
-		/// <param name="queuedCores">Cores on leased helpers that have not connected yet</param>
-		/// <param name="remainingCores">All remote-capable work left, including work blocked on dependencies, or null if unknown</param>
-		/// <param name="final">Whether the session is ending</param>
-		/// <param name="cancellationToken">Cancellation token</param>
-		internal async Task UpdateDemandAsync(int coresNeeded, int activeCores, int queuedCores, int? remainingCores, bool final = false, CancellationToken cancellationToken = default)
-		{
-			if (_clusterId == null)
-			{
-				return;
-			}
-
-			bool ownsLock = true;
-			if (final)
-			{
-				if (_demandClosed)
-				{
-					return; // Already sent, or given up on; the lock may be disposed
-				}
-				_demandClosed = true;
-				if (!await _demandLock.WaitAsync(FinalDemandWait, CancellationToken.None))
-				{
-					// Against a server without sequence numbers the zero is never sent alongside another report, since that server keeps whichever lands last
-					try
-					{
-						await (Volatile.Read(ref _demandInFlight)?.CancelAsync() ?? Task.CompletedTask);
-					}
-					catch (ObjectDisposedException)
-					{
-					}
-					if (!await _demandLock.WaitAsync(FinalDemandCancelWait, CancellationToken.None))
-					{
-						if (_demandClient is not IResourceNeedsOrdering { ServerOrdersResourceNeeds: true })
-						{
-							_logger.LogDebug("Demand report still running {Wait} after cancelling it; not sending the final zero, which Horde expires", FinalDemandCancelWait);
-							return;
-						}
-						// This server ignores the stalled report if it lands later, since the zero is numbered after it. The stalled report still holds the lock.
-						ownsLock = false;
-					}
-				}
-			}
-			else if (_demandClosed || !await _demandLock.WaitAsync(0, cancellationToken))
-			{
-				return; // A report is in flight; the next tick reports again
-			}
-
-			try
-			{
-				bool demandIsZero = coresNeeded == 0 && activeCores == 0 && queuedCores == 0 && (remainingCores ?? 0) == 0;
-				// Checked under the lock: a report that started before the session closed must not land after the final zero
-				if (final ? !_demandMayBeHeld : (_demandClosed || !ShouldSendDemand(coresNeeded, _sentCoresNeeded, _sentAnyDemand, _sentDemandIsZero, _demandMayBeHeld, _lastDemandUncertain, Time.GetElapsedTime(_demandSentTimestamp), demandIsZero)))
-				{
-					return;
-				}
-
-				using CancellationTokenSource inFlight = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-				Volatile.Write(ref _demandInFlight, inFlight);
+				_logger.LogDebug("Setting CPU core need to {TargetCoreCount}", targetCoreCount);
+				Dictionary<string, int> resourceNeeds = new() { { ResourceLogicalCores, targetCoreCount } };
 				try
 				{
-					using CancellationTokenSource? finalTimeout = final ? new CancellationTokenSource(FinalDemandSendTimeout, Time) : null;
-					await SendDemandAsync(coresNeeded, activeCores, queuedCores, remainingCores, demandIsZero, finalTimeout?.Token ?? inFlight.Token);
+					await _client.DeclareResourceNeedsAsync(_clusterId.Value, pool, resourceNeeds, cancellationToken);
 				}
-				finally
+				catch (Exception e)
 				{
-					Volatile.Write(ref _demandInFlight, null);
+					_logger.Log(_strict ? LogLevel.Error : LogLevel.Debug, KnownLogEvents.Systemic_Horde_Compute, e, "Failed updating resource need to {TargetCoreCount} cores", targetCoreCount);
 				}
-			}
-			finally
-			{
-				if (ownsLock)
-				{
-					_demandLock.Release();
-				}
-			}
-		}
-
-		async Task SendDemandAsync(int coresNeeded, int activeCores, int queuedCores, int? remainingCores, bool demandIsZero, CancellationToken cancellationToken)
-		{
-			_logger.LogDebug("Reporting demand: {CoresNeeded} cores needed, {ActiveCores} active, {QueuedCores} queued, {RemainingCores} remaining", coresNeeded, activeCores, queuedCores, remainingCores?.ToString() ?? "unknown");
-			Dictionary<string, int> resourceNeeds = new()
-			{
-				{ ResourceLogicalCores, coresNeeded },
-				{ ResourceLogicalCoresActive, activeCores },
-				{ ResourceLogicalCoresQueued, queuedCores },
-			};
-			if (remainingCores != null)
-			{
-				resourceNeeds[ResourceLogicalCoresRemaining] = remainingCores.Value;
-			}
-			if (!demandIsZero)
-			{
-				_demandMayBeHeld = true; // Even if this call fails: the server may have stored it before the response was lost
-			}
-			// A server that does not order reports may still write an earlier non-zero report this client gave up on, after this zero
-			bool mayBeOvertaken = demandIsZero && _lateDemandWritePossible && !(_demandClient is IResourceNeedsOrdering { ServerOrdersResourceNeeds: true });
-			bool closedAtStart = _demandClosed;
-			try
-			{
-				await _demandClient.DeclareResourceNeedsAsync(_clusterId!.Value, _hordeConfig.HordePool ?? "", resourceNeeds, cancellationToken);
-				_sentCoresNeeded = coresNeeded;
-				_sentAnyDemand = true;
-				_sentDemandIsZero = demandIsZero;
-				_demandSentTimestamp = Time.GetTimestamp();
-				_demandFailing = false;
-				_lastDemandUncertain = false;
-				if (demandIsZero)
-				{
-					if (!mayBeOvertaken)
-					{
-						_demandMayBeHeld = false; // Otherwise the zero goes again on the heartbeat, after any late write of the earlier report
-					}
-					_lateDemandWritePossible = false;
-				}
-			}
-			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-			{
-				_lastDemandUncertain = true;
-				_lateDemandWritePossible |= !demandIsZero;
-				_logger.LogDebug("Demand report of {CoresNeeded} cores cancelled", coresNeeded); // The build finished, or the final zero replaced it
-			}
-			catch (Exception e)
-			{
-				_lastDemandUncertain = true;
-				_lateDemandWritePossible |= !demandIsZero;
-				// Every later report retries; only the first failure of a run is an error, so a server that keeps failing logs it once
-				// A report the session closed under may fail on its disposed client; that is part of closing, not a failure
-				bool closedSince = _demandClosed && !closedAtStart;
-				_logger.Log(_strict && !_demandFailing && !closedSince ? LogLevel.Error : LogLevel.Debug, KnownLogEvents.Systemic_Horde_Compute, e, "Failed reporting demand of {CoresNeeded} cores", coresNeeded);
-				_demandFailing = true;
 			}
 		}
 
@@ -796,7 +612,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public static async Task<(UBAHordeSession?, string)> TryCreateHordeSessionAsync(UnrealBuildAcceleratorConfig ubaConfig, UnrealBuildAcceleratorHordeConfig hordeConfig, IComputeClient client, string crypto, bool bStrictErrors, ILogger logger, Func<string, IComputeClient>? createDemandClient = null, CancellationToken cancellationToken = default)
+		public static async Task<(UBAHordeSession?, string)> TryCreateHordeSessionAsync(UnrealBuildAcceleratorConfig ubaConfig, UnrealBuildAcceleratorHordeConfig hordeConfig, IComputeClient client, string crypto, bool bStrictErrors, ILogger logger, CancellationToken cancellationToken = default)
 		{
 			using TelemetrySpan hordeCreateTimlineEvent = UbtTracer.StartActiveSpan("HordeCreate");
 
@@ -827,14 +643,11 @@ namespace UnrealBuildTool
 			logger.LogInformation("Horde URL: {Server}, Pool: {Pool}, Cluster: {Cluster}, Condition: {Condition}, Connection: {Connection}, Encryption: {Encryption}, MaxCores: {MaxCores}, MaxWorkers: {MaxWorkers}, MaxIdle: {MaxIdle}s",
 				server, hordeConfig.HordePool ?? "(none)", hordeConfig.HordeCluster ?? "(none)", hordeConfig.HordeCondition ?? "(none)", connectionMode?.ToString() ?? "(none)", encryption?.ToString() ?? "(none)",
 				hordeConfig.HordeMaxCores, hordeConfig.HordeMaxWorkers, hordeConfig.HordeMaxIdle);
-			UBAHordeSession? failed = null;
 			try
 			{
-				UBAHordeSession session = new(ubaConfig, hordeConfig, client, crypto, bStrictErrors, connectionMode, encryption, logger, createDemandClient);
-				failed = session;
+				UBAHordeSession session = new(ubaConfig, hordeConfig, client, crypto, bStrictErrors, connectionMode, encryption, logger);
 				hordeCreateTimlineEvent.Dispose();
 				await session.InitAsync(useSentry: !String.IsNullOrEmpty(hordeConfig.UBASentryUrl), cancellationToken);
-				failed = null;
 				return (session, "Ready");
 			}
 			catch (TaskCanceledException)
@@ -850,13 +663,6 @@ namespace UnrealBuildTool
 			{
 				logger.Log(bStrictErrors ? LogLevel.Error : LogLevel.Information, ex, "Unable to create Horde session: {Message}", ex.Message);
 				return (null, ex.Message);
-			}
-			finally
-			{
-				if (failed != null)
-				{
-					await failed.DisposeAsync(); // Its demand client came from the factory, and nothing else disposes it
-				}
 			}
 		}
 
@@ -969,6 +775,7 @@ namespace UnrealBuildTool
 						ExecuteProcessFlags execFlags = allowWine ? ExecuteProcessFlags.UseWine : ExecuteProcessFlags.None;
 						await using AgentManagedProcess process = await channel.ExecuteAsync(executable, arguments, null, null, execFlags, cancellationToken);
 						bool shouldConnect = !useListen;
+						bool isFirstRead = true;
 						string? line;
 
 						while ((line = await process.ReadLineAsync(cancellationToken)) != null)
@@ -988,9 +795,9 @@ namespace UnrealBuildTool
 								shouldConnect = false;
 							}
 
-							// Active only once the agent's session with this host is up; until then its cores are still queued
-							if (!self.Active && IsAgentSessionStartedLine(line))
+							if (isFirstRead)
 							{
+								isFirstRead = false;
 								self.Active = true;
 								UpdateHordeStatus(null);
 							}
@@ -1042,13 +849,6 @@ namespace UnrealBuildTool
 
 		string _additionalStatus = "";
 		string _lastStatus = "";
-
-		/// <summary>
-		/// Whether a line of UbaAgent output is the one it logs once connected to the host and its session has started, in either connection direction
-		/// </summary>
-		internal static bool IsAgentSessionStartedLine(string line)
-			=> line.Contains("ession ", StringComparison.Ordinal) && line.Contains(" started", StringComparison.Ordinal)
-				&& (line.Contains("Client session ", StringComparison.Ordinal) || line.Contains("- Session ", StringComparison.Ordinal));
 
 		internal bool DisableRemoteExecutionOnAgent()
 		{

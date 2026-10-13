@@ -12,7 +12,6 @@ namespace UnrealBuildTool
 	{
 		bool IsEmpty { get; }
 		void GetProcessWeightThatCanRunRemotelyNow(out double totalWeight, out double crossArchitecture, out double crossPlatform, out double crossArchAndPlatform);
-		bool TryGetProcessWeightRemainingRemotely(out double totalWeight, out double crossArchitecture, out double crossPlatform, out double crossArchAndPlatform);
 		bool AddClient(string ip, int port, string crypto = "");
 		bool DisableRemoteExecutionOnAgent(string agentName);
 	}

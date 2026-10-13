@@ -104,7 +104,6 @@ namespace UnrealBuildTool
 			_ubaConfig = ubaConfig;
 			_hordeConfigs = hordeConfigs.ToArray();
 			_timers = new Timer?[_hordeConfigs.Length];
-			_demandTimers = new Timer?[_hordeConfigs.Length];
 		}
 
 		public DirectoryReference? GetUBARootDir()
@@ -166,9 +165,6 @@ namespace UnrealBuildTool
 				}
 
 				List<Task<(UBAHordeSession?, string)>> sessionTasks = [];
-				// One client for every session's demand reports, disposed once the sessions are
-				_demandHttpClient = hordeClient.CreateHttpClient();
-				HttpClient demandHttpClient = _demandHttpClient.HttpClient;
 
 				for (uint i = 0; i != _hordeConfigs.Length; ++i)
 				{
@@ -185,8 +181,7 @@ namespace UnrealBuildTool
 					_updateStatus(i, 1, _title, EpicGames.UBA.LogEntryType.Info, link);
 					_updateStatus!(i, 6, "Connecting", EpicGames.UBA.LogEntryType.Info, null);
 
-					sessionTasks.Add(UBAHordeSession.TryCreateHordeSessionAsync(_ubaConfig, hordeConfig, computeClient, executor.Crypto, _ubaConfig.bStrict, _logger,
-						sessionId => new ServerComputeClient(demandHttpClient, sessionId, _logger), cancellationToken));
+					sessionTasks.Add(UBAHordeSession.TryCreateHordeSessionAsync(_ubaConfig, hordeConfig, computeClient, executor.Crypto, _ubaConfig.bStrict, _logger, cancellationToken));
 				}
 				_hordeSessionTasks = sessionTasks.ToArray();
 
@@ -304,14 +299,14 @@ namespace UnrealBuildTool
 						return;
 					}
 
-					// We are assuming all active logical cores are already being used.. so queueWeight is essentially work that could be executed but can't because of bandwidth
-					double queueThreshold = _ubaConfig.bForceBuildAllRemote ? 0 : 5;
-
 					if (_scheduler!.IsEmpty || _cancellationToken.IsCancellationRequested)
 					{
 						hordeSession.UpdateHordeStatus(" - Requests stopped");
 						return;
 					}
+
+					// We are assuming all active logical cores are already being used.. so queueWeight is essentially work that could be executed but can't because of bandwidth
+					double queueThreshold = _ubaConfig.bForceBuildAllRemote ? 0 : 5;
 					LogLevel logLevel = _ubaConfig.bStrict ? LogLevel.Warning : LogLevel.Information;
 
 					try
@@ -326,7 +321,38 @@ namespace UnrealBuildTool
 
 							hordeSession.RemoveCompleteWorkersAsync();
 
-							double queueWeight = GetUnservedWeight(hordeSession, out int activeCores, out int queuedCores, out int activeAgents, out int queuedAgents);
+							double totalWeight;
+							double crossArchitecture;
+							double crossPlatform;
+							double crossArchAndPlatform;
+							_scheduler.GetProcessWeightThatCanRunRemotelyNow(out totalWeight, out crossArchitecture, out crossPlatform, out crossArchAndPlatform);
+
+							// Demand is the work this session's own kind of helper could pick up, not the whole backlog
+							bool isCrossPlatform = hordeSession.WorkerPlatform != UBAExecutor.GetHostPlatform();
+							// Mac helpers of either architecture run the host's universal binaries
+							bool isCrossArchitecture = hordeSession.WorkerArchitecture != RuntimeInformation.ProcessArchitecture && !(hordeSession.WorkerPlatform == OSPlatform.OSX && !isCrossPlatform);
+
+							double queueWeight = totalWeight;
+							if (isCrossPlatform && isCrossArchitecture)
+							{
+								queueWeight = crossArchAndPlatform;
+							}
+							else if (isCrossPlatform)
+							{
+								queueWeight = crossPlatform;
+							}
+							else if (isCrossArchitecture)
+							{
+								queueWeight = crossArchitecture;
+							}
+
+							int activeCores;
+							int queuedCores;
+							int activeAgents;
+							int queuedAgents;
+							hordeSession.GetCoreCount(out activeCores, out queuedCores, out activeAgents, out queuedAgents);
+
+							queueWeight -= queuedCores;
 
 							bool isSatisfied = queueWeight <= queueThreshold
 								|| (activeCores + queuedCores) >= hordeConfig.HordeMaxCores
@@ -340,7 +366,7 @@ namespace UnrealBuildTool
 								break;
 							}
 
-							if (!await hordeSession.AddWorkerAsync(_cancellationToken))
+							if (!await hordeSession.AddWorkerAsync(activeCores, _cancellationToken))
 							{
 								await Task.Delay(500); // Sleep a little bit to make sure previous horde status is visible
 								string status = (queuedAgents + activeAgents) == 0 ? " - No agents available" : " - No additional agents available";
@@ -376,75 +402,7 @@ namespace UnrealBuildTool
 
 				_timers[i] = timer;
 				timer.Change(hordeConfig.HordeDelay * 1000, timerPeriod);
-
-				// Demand reports on its own tick, so a slow lease never delays a jump in demand or a heartbeat. Overlapping ticks are skipped by the session.
-				_demandTimers[i] = new Timer(async (_) =>
-				{
-					try
-					{
-						await ReportDemandAsync(hordeSession, hordeConfig, _ubaConfig.bForceBuildAllRemote ? 0 : 5);
-					}
-					catch (Exception ex)
-					{
-						_logger.LogDebug(ex, "Failed to report demand: {Message}", ex.Message);
-					}
-				}, null, hordeConfig.HordeDelay * 1000, DemandPeriodMs);
 			}
-		}
-
-		// Demand is the work this session's own kind of helper could pick up, not the whole backlog
-		static double SelectWeightForSession(UBAHordeSession hordeSession, double totalWeight, double crossArchitecture, double crossPlatform, double crossArchAndPlatform)
-		{
-			bool isCrossPlatform = hordeSession.WorkerPlatform != UBAExecutor.GetHostPlatform();
-			// Mac helpers of either architecture run the host's universal binaries
-			bool isCrossArchitecture = hordeSession.WorkerArchitecture != RuntimeInformation.ProcessArchitecture && !(hordeSession.WorkerPlatform == OSPlatform.OSX && !isCrossPlatform);
-
-			if (isCrossPlatform && isCrossArchitecture)
-			{
-				return crossArchAndPlatform;
-			}
-			else if (isCrossPlatform)
-			{
-				return crossPlatform;
-			}
-			else if (isCrossArchitecture)
-			{
-				return crossArchitecture;
-			}
-			return totalWeight;
-		}
-
-		// Remote-runnable work this session's kind of helper could pick up that its leased-but-unconnected helpers won't absorb
-		double GetUnservedWeight(UBAHordeSession hordeSession, out int activeCores, out int queuedCores, out int activeAgents, out int queuedAgents)
-		{
-			_scheduler!.GetProcessWeightThatCanRunRemotelyNow(out double totalWeight, out double crossArchitecture, out double crossPlatform, out double crossArchAndPlatform);
-			double queueWeight = SelectWeightForSession(hordeSession, totalWeight, crossArchitecture, crossPlatform, crossArchAndPlatform);
-
-			hordeSession.GetCoreCount(out activeCores, out queuedCores, out activeAgents, out queuedAgents);
-			return queueWeight - queuedCores;
-		}
-
-		// All remote-capable work this session's kind of helper could still pick up, including work blocked on dependencies. Null if UBA cannot report it.
-		int? GetRemainingCores(UBAHordeSession hordeSession, UnrealBuildAcceleratorHordeConfig hordeConfig)
-		{
-			if (!_scheduler!.TryGetProcessWeightRemainingRemotely(out double totalWeight, out double crossArchitecture, out double crossPlatform, out double crossArchAndPlatform))
-			{
-				return null;
-			}
-			double remaining = SelectWeightForSession(hordeSession, totalWeight, crossArchitecture, crossPlatform, crossArchAndPlatform);
-			return Math.Clamp((int)Math.Ceiling(remaining), 0, Math.Max(0, hordeConfig.HordeMaxCores));
-		}
-
-		internal async Task ReportDemandAsync(UBAHordeSession hordeSession, UnrealBuildAcceleratorHordeConfig hordeConfig, double queueThreshold)
-		{
-			if (_cancellationToken.IsCancellationRequested)
-			{
-				return; // The session sends zero demand when it is disposed
-			}
-			double unservedWeight = GetUnservedWeight(hordeSession, out int activeCores, out int queuedCores, out int activeAgents, out int queuedAgents);
-			bool atWorkerLimit = (activeAgents + queuedAgents) >= hordeConfig.HordeMaxWorkers; // The lease loop stops here too
-			int coresNeeded = UBAHordeSession.GetCoresNeeded(activeCores, queuedCores, unservedWeight, queueThreshold, hordeConfig.HordeMaxCores, atWorkerLimit);
-			await hordeSession.UpdateDemandAsync(coresNeeded, activeCores, queuedCores, GetRemainingCores(hordeSession, hordeConfig), cancellationToken: _cancellationToken);
 		}
 
 		public void Stop()
@@ -456,31 +414,14 @@ namespace UnrealBuildTool
 			}
 		}
 
-		// The abort path waits on a first call for a short while, then makes another: both wait on the one close, so neither disposes what the other still uses
-		public Task CloseAsync()
+		public async Task CloseAsync()
 		{
-			lock (_closeLock)
-			{
-				return _closeTask ??= CloseOnceAsync();
-			}
-		}
-
-		async Task CloseOnceAsync()
-		{
-			// No more reports once the sessions start sending their final ones
-			for (uint i = 0; i != _demandTimers.Length; ++i)
-			{
-				await (_demandTimers[i]?.DisposeAsync() ?? ValueTask.CompletedTask);
-				_demandTimers[i] = null;
-			}
-
 			// Check for whether we can be cancelled, as if remote execution is disabled, then we'll have a default CancellationToken.
 			if (!_cancellationToken.IsCancellationRequested && _cancellationToken.CanBeCanceled)
 			{
 				_logger.LogWarning("Cancellation should have been set");
 			}
 
-			List<Task> closing = [];
 			for (uint i = 0; i != _hordeSessionTasks.Length; ++i)
 			{
 				if (_hordeSessionTasks[i] == null)
@@ -488,15 +429,13 @@ namespace UnrealBuildTool
 					return;
 				}
 
-				Task<(UBAHordeSession?, string)> sessionTask = _hordeSessionTasks[i];
+				(UBAHordeSession? hordeSession, _) = await _hordeSessionTasks[i];
 				_hordeSessionTasks[i] = Task.FromResult(((UBAHordeSession?)null, ""));
-				closing.Add(DisposeSessionAsync(sessionTask));
+				if (hordeSession != null)
+				{
+					await hordeSession.DisposeAsync();
+				}
 			}
-			// Together, so each session's final demand report does not wait on the others'
-			await Task.WhenAll(closing);
-
-			_demandHttpClient?.Dispose();
-			_demandHttpClient = null;
 
 			if (_serviceProvider != null)
 			{
@@ -523,15 +462,6 @@ namespace UnrealBuildTool
 			GC.SuppressFinalize(this);
 		}
 
-		static async Task DisposeSessionAsync(Task<(UBAHordeSession?, string)> sessionTask)
-		{
-			(UBAHordeSession? hordeSession, _) = await sessionTask;
-			if (hordeSession != null)
-			{
-				await hordeSession.DisposeAsync();
-			}
-		}
-
 		protected virtual void Dispose(bool disposing)
 		{
 			if (disposing)
@@ -542,8 +472,6 @@ namespace UnrealBuildTool
 				{
 					_timers[i]?.Dispose();
 					_timers[i] = null;
-					_demandTimers[i]?.Dispose();
-					_demandTimers[i] = null;
 				}
 			}
 		}
@@ -552,21 +480,16 @@ namespace UnrealBuildTool
 		readonly string _title;
 		readonly UnrealBuildAcceleratorConfig _ubaConfig;
 		readonly UnrealBuildAcceleratorHordeConfig[] _hordeConfigs;
-		internal Task<(UBAHordeSession?, string)>[] _hordeSessionTasks = [];
-		readonly Lock _closeLock = new();
-		Task? _closeTask;
+		Task<(UBAHordeSession?, string)>[] _hordeSessionTasks = [];
 		readonly Timer?[] _timers = [];
-		readonly Timer?[] _demandTimers = [];
-		HordeHttpClient? _demandHttpClient;
-		const int DemandPeriodMs = 1000;
 		readonly ManualResetEventSlim _initDoneEvent = new();
 
 		bool _initDone;
 		readonly Lock _startLock = new();
-		internal IUbaAgentCoordinatorScheduler? _scheduler;
+		IUbaAgentCoordinatorScheduler? _scheduler;
 
 		ServiceProvider? _serviceProvider;
-		internal CancellationToken _cancellationToken;
+		CancellationToken _cancellationToken;
 		StatusUpdateAction? _updateStatus;
 	}
 }
