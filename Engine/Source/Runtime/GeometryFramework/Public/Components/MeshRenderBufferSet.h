@@ -229,6 +229,7 @@ protected:
 
 			FRayTracingGeometryInitializer Initializer;
 			Initializer.IndexBuffer = UseIndexBuffer.IndexBufferRHI;
+			Initializer.IndexBufferStride = sizeof(uint32); // FDynamicMeshIndexBuffer32
 			Initializer.TotalPrimitiveCount = UseIndexBuffer.Indices.Num() / 3;
 			Initializer.GeometryType = RTGT_Triangles;
 			Initializer.bFastBuild = true;
