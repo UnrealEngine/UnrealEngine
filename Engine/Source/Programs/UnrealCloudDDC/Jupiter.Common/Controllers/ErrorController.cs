@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Net;
+using Jupiter.Common;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using OpenTelemetry.Trace;
@@ -34,6 +36,17 @@ namespace Jupiter.Controllers
 			// add the error to our trace
 			Tracer.CurrentSpan.SetStatus(Status.Error);
 			Tracer.CurrentSpan.RecordException(context.Error);
+
+			Exception exception = context.Error;
+			// Task.Result wraps failures; only unwrap aggregates containing a single failure.
+			while (exception is AggregateException { InnerExceptions.Count: 1 } aggregate)
+			{
+				exception = aggregate.InnerExceptions[0];
+			}
+			if (exception is RemoteServiceException)
+			{
+				return Problem(exception.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 
 			return Problem(
 				detail: context.Error.StackTrace,

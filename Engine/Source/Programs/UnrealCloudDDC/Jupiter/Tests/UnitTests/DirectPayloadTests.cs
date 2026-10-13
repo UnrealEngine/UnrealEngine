@@ -6,12 +6,13 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.DataStore;
 using Jupiter.Implementation;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -82,9 +83,9 @@ public class DirectPayloadTests
 
 	[TestMethod]
 	[DataRow(false, -1)]
-	[DataRow(false, Int32.MaxValue)]
+	[DataRow(false, int.MaxValue)]
 	[DataRow(true, -1)]
-	[DataRow(true, Int32.MaxValue)]
+	[DataRow(true, int.MaxValue)]
 	public async Task MalformedLengthPreservesDeliveredPrefixAsync(bool streaming, int length)
 	{
 		List<(DataStorePartitionKey Key, byte[] Payload)> entries = Entries(streaming ? 40 : 2);
@@ -293,12 +294,18 @@ public class DirectPayloadTests
 	}
 
 	[TestMethod]
-	[DataRow(false, false)]
-	[DataRow(true, false)]
-	[DataRow(true, true)]
-	public async Task PartitionSelectsBorrowedReplayOnlyForFullCompactLoadsAsync(bool compact, bool diskRebuild)
+	[DataRow(false, false, false)]
+	[DataRow(false, false, true)]
+	[DataRow(true, false, false)]
+	[DataRow(true, false, true)]
+	[DataRow(true, true, false)]
+	[DataRow(true, true, true)]
+	public async Task PartitionSelectsBorrowedReplayForFullPackedLoadsAsync(bool compact, bool diskRebuild, bool block)
 	{
-		await using PartitionFixture fixture = new PartitionFixture(compact, diskRebuild);
+		await using PartitionFixture fixture = new PartitionFixture(compact, diskRebuild, block);
+		Type expected = !compact ? typeof(DictionaryRecordStore) : block ? typeof(BlockPartitionStore) : typeof(CompactPartitionStore);
+		void AssertEngine() => Assert.AreEqual(expected, fixture.Partition.GetType().GetField("_store", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Partition)!.GetType());
+		AssertEngine();
 		await fixture.Partition.EnsureHydrationAsync(default);
 		Assert.AreEqual(compact ? 1 : 0, fixture.Log.DirectReplays);
 		Assert.AreEqual(compact ? 0 : 1, fixture.Log.OwnedReplays);
@@ -314,6 +321,7 @@ public class DirectPayloadTests
 		Assert.IsTrue(await fixture.Partition.RebuildIfPendingAsync(default));
 		Assert.AreEqual(owned + 2, fixture.Log.OwnedReplays);
 		Assert.AreEqual(compact ? 2 : 0, fixture.Log.DirectReplays);
+		AssertEngine();
 	}
 
 	[TestMethod]
@@ -344,10 +352,11 @@ public class DirectPayloadTests
 		private readonly string _directory = Directory.CreateTempSubdirectory("jupiter-direct-partition-").FullName;
 		public ReplayLog Log { get; } = new ReplayLog();
 		public DataStoreTablePartition<Jupiter.Implementation.Blob.DataStoreBlobRecord> Partition { get; }
-		public PartitionFixture(bool compact, bool disk)
+		public PartitionFixture(bool compact, bool disk, bool block = false)
 		{
 			DataStoreSettings settings = new DataStoreSettings { BackgroundReadRefreshEnabled = false };
 			settings.DiskBackedRebuild.Enabled = disk;
+			settings.BlockPartitions.Enabled = block;
 			Microsoft.Extensions.DependencyInjection.ServiceCollection services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
 			services.AddLogging();
 			services.AddSingleton(Mock.Of<IOptionsMonitor<DataStoreSettings>>(monitor => monitor.CurrentValue == settings));
@@ -589,7 +598,7 @@ public class DirectPayloadTests
 	{
 		private int _reads;
 		public int ReadsInFlight { get; private set; }
-		public int MaxReadSize { get; init; } = Int32.MaxValue;
+		public int MaxReadSize { get; init; } = int.MaxValue;
 		public int DelayReadNumber { get; init; }
 		public bool SynchronousReads { get; init; }
 		public Action<FileStream>? BeforeFirstRead { get; set; }
@@ -629,7 +638,7 @@ public class DirectPayloadTests
 	{
 		public int OutstandingBytes { get; private set; }
 		public int PeakBytes { get; private set; }
-		public override int MaxBufferSize => Int32.MaxValue;
+		public override int MaxBufferSize => int.MaxValue;
 		public override IMemoryOwner<byte> Rent(int minBufferSize = -1)
 		{
 			OutstandingBytes += minBufferSize;

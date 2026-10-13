@@ -112,8 +112,25 @@ public class DiskBackedRebuildSettings
 	public bool HasValidLimits() => MaxSpoolBytes > 0 && MaxConcurrentSpoolBytes >= MaxSpoolBytes;
 }
 
+/// <summary>Restart-selected replacement for Compact partitions.</summary>
+public class BlockPartitionSettings
+{
+	public bool Enabled { get; set; }
+	/// <summary>Shared maintenance scratch and reader-retained allowance; not a process memory cap.</summary>
+	public long MaintenanceBytes { get; set; } = 256L * 1024 * 1024;
+	public int MaintenanceConcurrency { get; set; } = 1;
+	/// <summary>Per-partition pending payload allowance, including admitted but unpublished writes.</summary>
+	public long PendingBytes { get; set; } = 64L * 1024 * 1024;
+	public int PendingEntries { get; set; } = 65536;
+	public bool HasValidLimits() => MaintenanceBytes >= 16L * 1024 * 1024 && MaintenanceConcurrency > 0
+		&& PendingBytes > 0 && PendingBytes < long.MaxValue && PendingEntries > 0;
+}
+
 public class DataStoreSettings
 {
+	/// <summary>Disabled by default; table selection is captured at construction and requires restart.</summary>
+	public BlockPartitionSettings BlockPartitions { get; set; } = new();
+
 	public DiskBackedRebuildSettings DiskBackedRebuild { get; set; } = new();
 
 	public string RootDir { get; set; } = "";
@@ -208,7 +225,7 @@ public class DataStoreSettings
 	public bool DeferRebuildToSchedule { get; set; } = true;
 
 	/// <summary>
-	/// When the deferred rebuild pass runs, as a standard five field cron expression, read in the zone named by
+	/// When deferred retention rebuilds and resident Block reclamation run, as a standard five field cron expression in the zone named by
 	/// <see cref="JupiterSettings.ScheduleTimeZone"/>. So the same expression means the same hour of the working day in
 	/// every region and normally does not need overriding per deployment. 
 	/// </summary>

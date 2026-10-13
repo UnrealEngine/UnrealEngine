@@ -5,12 +5,15 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Jupiter.Common.Implementation;
 using Jupiter.DataStore;
 using Jupiter.Implementation;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using OpenTelemetry.Trace;
 
 namespace Jupiter.Tests.Unit
 {
@@ -650,6 +653,57 @@ namespace Jupiter.Tests.Unit
 			CollectionAssert.AreEqual(firstPayload, entries[0].Payload);
 			Assert.AreEqual(good, entries[1].Segment);
 			Assert.AreEqual(MakeKey(2), entries[1].Key);
+		}
+
+		[TestMethod]
+		[DataRow(false, false)]
+		[DataRow(false, true)]
+		[DataRow(true, false)]
+		[DataRow(true, true)]
+		public async Task PartitionRebuildExpiresCollectedSegmentsAndHandlesCorruptionAsync(bool block, bool disk)
+		{
+			using FilesystemDataStoreTableLog log = CreateLog(lastAccessCutoff: TimeSpan.FromDays(1));
+			byte[] Payload(byte value) => DataStoreRefRecord.Serialize(new DataStoreRefRecord(new BlobId(new byte[20]), new byte[] { value }));
+			DataStoreSegmentId expired = await WriteSegmentAsync(log, (MakeKey(0), Payload(1)));
+			DataStoreSegmentId corrupt = await WriteSegmentAsync(log, (MakeKey(1), Payload(1)));
+			await WriteSegmentAsync(log, (MakeKey(2), Payload(1)), (MakeKey(3), Payload(1)));
+			DataStoreSettings settings = new() { BackgroundReadRefreshEnabled = false, CompactPartitionsEnabled = true };
+			settings.BlockPartitions.Enabled = block;
+			settings.DiskBackedRebuild.Enabled = disk;
+			BlockMaintenanceBudget budget = new();
+			ServiceCollection services = new();
+			services.AddLogging();
+			services.AddSingleton(budget);
+			services.AddSingleton(Mock.Of<IOptionsMonitor<DataStoreSettings>>(m => m.CurrentValue == settings));
+			services.AddSingleton(Mock.Of<IDataStoreTableLogService>(m => m.GetLogFor(It.IsAny<KeyspaceId>(), It.IsAny<TableType>(), It.IsAny<string>()) == log));
+			services.AddSingleton(TracerProvider.Default.GetTracer("filesystem-rebuild-tests"));
+			services.Configure<BufferedPayloadOptions>(o => o.FilesystemTempPayloadRoot = _rootDir);
+			await using ServiceProvider provider = services.BuildServiceProvider();
+			using DataStoreTablePartition<DataStoreRefRecord> partition = new(provider, new KeyspaceId("test"), TableType.Ref, "testprefix", compactPartitions: true);
+			await partition.EnsureHydrationAsync(default);
+			File.SetLastWriteTimeUtc(SegmentPath(log, expired), DateTime.UtcNow.AddDays(-2));
+			CorruptSegmentHeader(log, corrupt);
+			await WriteSegmentAsync(log, (MakeKey(2), Array.Empty<byte>()), (MakeKey(3), Array.Empty<byte>()));
+			// Keep a local write in the open log: rebuild must flush it before enumerating surviving segments.
+			await partition.InsertAsync(MakeKey(3), new DataStoreRefRecord(new BlobId(new byte[20]), new byte[] { 7 }), true, default);
+			await partition.RunGarbageCollectionAsync(default);
+			Assert.IsFalse(File.Exists(Path.Combine(log.GetStateDirectory().FullName, expired + ".bulk")));
+			Assert.IsTrue(await partition.RebuildIfPendingAsync(default));
+			Assert.IsTrue(partition.IsDegraded);
+			Assert.IsNull(await partition.FindAsync(MakeKey(0), false, false, default));
+			Assert.IsNull(await partition.FindAsync(MakeKey(1), false, false, default));
+			Assert.IsNull(await partition.FindAsync(MakeKey(2), false, false, default));
+			CollectionAssert.AreEqual(Payload(7), (await partition.FindAsync(MakeKey(3), false, false, default))!.Value.GetFirstRow());
+			// Once the damaged segment also expires, a retry clears degradation without changing survivors.
+			File.SetLastWriteTimeUtc(SegmentPath(log, corrupt), DateTime.UtcNow.AddDays(-2));
+			await partition.RunGarbageCollectionAsync(default);
+			Assert.IsTrue(await partition.RebuildIfPendingAsync(default));
+			Assert.IsFalse(partition.IsDegraded);
+			Assert.AreEqual((0L, 0L, 0), budget.Usage);
+			if (disk)
+			{
+				Assert.AreEqual(0, Directory.GetFiles(PartitionReplaySpool.GetDirectory(_rootDir)).Length);
+			}
 		}
 
 		private FilesystemDataStoreTableLog CreateLog(bool segmentReadAhead = true, TimeSpan? lastAccessCutoff = null)

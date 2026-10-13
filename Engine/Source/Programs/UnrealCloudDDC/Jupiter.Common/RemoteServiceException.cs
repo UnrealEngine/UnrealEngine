@@ -6,7 +6,7 @@ namespace Jupiter.Common
 {
 	public class RemoteServiceException : Exception
 	{
-		public RemoteServiceException(string message, Exception cause) : base(message, cause)
+		public RemoteServiceException(string message, Exception? cause = null) : base(message, cause)
 		{
 		}
 	}

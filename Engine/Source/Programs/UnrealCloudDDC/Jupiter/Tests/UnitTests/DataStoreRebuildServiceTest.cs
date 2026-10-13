@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.DataStore;
@@ -32,9 +33,9 @@ namespace Jupiter.Tests.Unit
 			public TimeSpan ExposedJitterWindow => JitterWindow;
 		}
 
-		private static PendingRebuild Pending(string prefix, int segments = 1, TableType type = TableType.Blob)
+		private static PendingPartitionMaintenance Pending(string prefix, PartitionMaintenanceReason reasons = PartitionMaintenanceReason.Retention, TableType type = TableType.Blob)
 		{
-			return new PendingRebuild(type, new KeyspaceId("test"), prefix, segments, DateTime.UtcNow.AddHours(-2));
+			return new PendingPartitionMaintenance(type, new KeyspaceId("test"), prefix, reasons);
 		}
 
 		private static TestableRebuildService CreateService(Mock<IDataStoreTableService> tableService, DataStoreSettings? settings = null)
@@ -46,14 +47,14 @@ namespace Jupiter.Tests.Unit
 			return new TestableRebuildService(provider, settingsMonitor);
 		}
 
-		private static Mock<IDataStoreTableService> CreateTableService(params PendingRebuild[] pending)
+		private static Mock<IDataStoreTableService> CreateTableService(params PendingPartitionMaintenance[] pending)
 		{
 			Mock<IDataStoreTableService> tableService = new Mock<IDataStoreTableService>();
-			tableService.Setup(s => s.GetPendingRebuilds()).Returns(pending);
+			tableService.Setup(s => s.GetPendingMaintenance()).Returns(pending);
 			tableService.Setup(s => s.GetTableTypes()).Returns(new[] { TableType.Blob, TableType.Cid, TableType.Ref });
 			tableService
-				.Setup(s => s.RebuildPrefixIfPendingAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-				.ReturnsAsync(true);
+				.Setup(s => s.MaintainPrefixAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+				.ReturnsAsync(PartitionMaintenanceOutcome.Rebuilt);
 			return tableService;
 		}
 
@@ -65,7 +66,7 @@ namespace Jupiter.Tests.Unit
 
 			await service.OnRunAsync(CancellationToken.None);
 
-			tableService.Verify(s => s.RebuildPrefixIfPendingAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
+			tableService.Verify(s => s.MaintainPrefixAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
 		}
 
 		/// <summary>
@@ -81,7 +82,7 @@ namespace Jupiter.Tests.Unit
 
 			await service.OnRunAsync(CancellationToken.None);
 
-			tableService.Verify(s => s.RebuildPrefixIfPendingAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+			tableService.Verify(s => s.MaintainPrefixAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 		}
 
 		/// <summary>
@@ -93,14 +94,14 @@ namespace Jupiter.Tests.Unit
 		{
 			Mock<IDataStoreTableService> tableService = CreateTableService(Pending("00"), Pending("01"), Pending("02"));
 			tableService
-				.Setup(s => s.RebuildPrefixIfPendingAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), "01", It.IsAny<CancellationToken>()))
+				.Setup(s => s.MaintainPrefixAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), "01", It.IsAny<CancellationToken>()))
 				.ThrowsAsync(new InvalidOperationException("this partition cannot be rebuilt"));
 
 			await using TestableRebuildService service = CreateService(tableService);
 
 			await service.OnRunAsync(CancellationToken.None);
 
-			tableService.Verify(s => s.RebuildPrefixIfPendingAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), "02", It.IsAny<CancellationToken>()), Times.Once);
+			tableService.Verify(s => s.MaintainPrefixAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), "02", It.IsAny<CancellationToken>()), Times.Once);
 		}
 
 		/// <summary>
@@ -116,12 +117,12 @@ namespace Jupiter.Tests.Unit
 
 			int rebuilt = 0;
 			tableService
-				.Setup(s => s.RebuildPrefixIfPendingAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+				.Setup(s => s.MaintainPrefixAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
 				.ReturnsAsync(() =>
 				{
 					rebuilt++;
 					cancellation.Cancel();
-					return true;
+					return PartitionMaintenanceOutcome.Rebuilt;
 				});
 
 			await using TestableRebuildService service = CreateService(tableService);
@@ -139,7 +140,50 @@ namespace Jupiter.Tests.Unit
 
 			await service.OnRunAsync(CancellationToken.None);
 
-			tableService.Verify(s => s.GetPendingRebuilds(), Times.Never);
+			tableService.Verify(s => s.GetPendingMaintenance(), Times.Never);
+		}
+
+		[TestMethod]
+		public async Task ReclamationOnlyCandidatesAreScheduledAsync()
+		{
+			Mock<IDataStoreTableService> tables = CreateTableService(Pending("00", PartitionMaintenanceReason.BlockReclamation));
+			await using TestableRebuildService service = CreateService(tables);
+			await service.OnRunAsync(default);
+			tables.Verify(t => t.MaintainPrefixAsync(TableType.Blob, new KeyspaceId("test"), "00", It.IsAny<CancellationToken>()), Times.Once);
+			tables.Verify(t => t.RebuildPrefixIfPendingAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+		}
+
+		[TestMethod]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task DeferredOrUnexpectedlyCanceledPartitionDoesNotAbandonLaterCandidatesAsync(bool throwCancellation)
+		{
+			Mock<IDataStoreTableService> tables = CreateTableService(Pending("00"), Pending("01"));
+			tables.Setup(t => t.MaintainPrefixAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), "00", It.IsAny<CancellationToken>()))
+				.Returns(() => throwCancellation ? Task.FromException<PartitionMaintenanceOutcome>(new OperationCanceledException("local cancellation")) : Task.FromResult(PartitionMaintenanceOutcome.Deferred));
+			await using TestableRebuildService service = CreateService(tables);
+			await service.OnRunAsync(default);
+			tables.Verify(t => t.MaintainPrefixAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), "01", It.IsAny<CancellationToken>()), Times.Once);
+		}
+
+		[TestMethod]
+		public async Task CandidateSnapshotLeavesNewPartitionsForTheNextPassAsync()
+		{
+			List<PendingPartitionMaintenance> pending = new() { Pending("00") };
+			Mock<IDataStoreTableService> tables = CreateTableService();
+			tables.Setup(t => t.GetPendingMaintenance()).Returns(pending);
+			tables.Setup(t => t.MaintainPrefixAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), "00", It.IsAny<CancellationToken>()))
+				.ReturnsAsync(() =>
+				{
+					pending.Clear();
+					pending.Add(Pending("01"));
+					return PartitionMaintenanceOutcome.Rebuilt;
+				});
+			await using TestableRebuildService service = CreateService(tables);
+			await service.OnRunAsync(default);
+			tables.Verify(t => t.MaintainPrefixAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), "01", It.IsAny<CancellationToken>()), Times.Never);
+			await service.OnRunAsync(default);
+			tables.Verify(t => t.MaintainPrefixAsync(It.IsAny<TableType>(), It.IsAny<KeyspaceId>(), "01", It.IsAny<CancellationToken>()), Times.Once);
 		}
 
 		/// <summary>

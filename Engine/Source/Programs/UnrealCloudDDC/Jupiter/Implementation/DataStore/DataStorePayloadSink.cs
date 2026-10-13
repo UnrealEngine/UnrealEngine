@@ -12,6 +12,12 @@ internal delegate void DataStorePayloadConsumer(DataStoreSegmentId segment, Data
 /// <summary>Appends borrowed bytes and metadata to an exclusively owned bulk-load builder.</summary>
 internal delegate void PartitionPayloadConsumer(DataStorePartitionKey key, ReadOnlySpan<byte> payload, long ticks, bool finalized);
 
+/// <summary>Optional direct cold-load path; publishes only after successful replay and construction.</summary>
+internal interface IPartitionPayloadStore
+{
+	Task<long> BulkLoadPayloadsAsync(Func<PartitionPayloadConsumer, Task> replay, CancellationToken token);
+}
+
 /// <summary>Optional full-hydration capability. Other consumers retain the owned-payload table-log API.</summary>
 internal interface IDataStoreHydrationSource
 {

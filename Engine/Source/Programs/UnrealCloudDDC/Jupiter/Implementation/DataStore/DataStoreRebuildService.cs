@@ -14,7 +14,8 @@ namespace Jupiter.DataStore;
 
 /// <summary>
 /// Runs the rebuild that garbage collection used to trigger, once a day in the regional traffic trough instead of on
-/// every five minute poll that happened to retire a segment.
+/// every five minute poll that happened to retire a segment. The same schedule packs pending Block values and
+/// reclaims partially obsolete blocks, including partitions without collected segments.
 ///
 /// The trigger it replaces is binary: one expired segment out of ~3,000 costs the same full log replay a thousand
 /// would, and nearly half of all collection passes retire a single file. That put every partition through a complete
@@ -30,6 +31,7 @@ public class DataStoreRebuildService : CronService
 	private readonly IServiceProvider _provider;
 	private readonly IOptionsMonitor<DataStoreSettings> _settings;
 	private readonly ILogger<DataStoreRebuildService> _logger;
+	private static readonly Counter<long> s_outcomes = DataStoreTelemetry.Meter.CreateCounter<long>("datastore.maintenance.outcome");
 
 	// Observable callbacks capture this service, so their meter must not outlive it.
 	private readonly Meter _meter = new Meter(DataStoreTelemetry.Name);
@@ -80,21 +82,22 @@ public class DataStoreRebuildService : CronService
 
 		// Snapshotted, because rebuilding clears the very counters this enumerates. Also bounds the pass to the work
 		// that existed when it started, so a collection landing mid-pass waits for tomorrow rather than extending it.
-		List<PendingRebuild> pending = new List<PendingRebuild>(tableService.GetPendingRebuilds());
+		List<PendingPartitionMaintenance> pending = new List<PendingPartitionMaintenance>(tableService.GetPendingMaintenance());
 		if (pending.Count == 0)
 		{
-			_logger.LogInformation("Scheduled DataStore rebuild pass found nothing pending");
+			_logger.LogInformation("Scheduled DataStore maintenance pass found nothing pending");
 			return;
 		}
 
 		long startTimestamp = Stopwatch.GetTimestamp();
 		int rebuilt = 0;
+		int reclaimed = 0;
+		int deferred = 0;
 		int skipped = 0;
 		int failed = 0;
-		long segmentsRetired = 0;
 		bool cancelled = false;
 
-		foreach (PendingRebuild work in pending)
+		foreach (PendingPartitionMaintenance work in pending)
 		{
 			// Checked per partition rather than per pass. The whole pass is expected to exceed the pod drain budget, so
 			// this is what makes a drain cost the partition in flight instead of the rest of the fleet's worth of work -
@@ -107,39 +110,49 @@ public class DataStoreRebuildService : CronService
 
 			try
 			{
-				if (await tableService.RebuildPrefixIfPendingAsync(work.Type, work.Keyspace, work.Prefix, cancellationToken))
+				PartitionMaintenanceOutcome outcome = await tableService.MaintainPrefixAsync(work.Type, work.Keyspace, work.Prefix, cancellationToken);
+				s_outcomes.Add(1, new TagList { { "datastore.table_type", work.Type.ToString() }, { "reason", work.Reasons.ToString() }, { "outcome", outcome.ToString() } });
+				switch (outcome)
 				{
-					rebuilt++;
-					segmentsRetired += work.Segments;
+					case PartitionMaintenanceOutcome.Rebuilt:
+						rebuilt++;
+						break;
+					case PartitionMaintenanceOutcome.Reclaimed:
+						reclaimed++;
+						break;
+					case PartitionMaintenanceOutcome.Deferred:
+						deferred++;
+						break;
+					default:
+						skipped++;
+						break;
 				}
-				else
-				{
-					// dehydrated, dropped, or still hydrating - it either no longer owes a rebuild or will be retried
-					skipped++;
-				}
+				_logger.LogDebug("Scheduled DataStore maintenance for {Type} {Keyspace} {Prefix} with {Reasons} finished as {Outcome}",
+					work.Type, work.Keyspace, work.Prefix, work.Reasons, outcome);
 			}
-			catch (OperationCanceledException)
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
 				cancelled = true;
 				break;
 			}
 			catch (Exception e)
 			{
-				// One unreadable partition must not abandon every partition after it in the pass. Its count stays
-				// pending, so it is retried tomorrow and shows up on the pending gauges until it succeeds.
+				// A failed partition must not abandon later candidates. Unfinished work remains discoverable
+				// for the next pass; resident compaction cannot discharge collected-segment debt.
 				failed++;
-				_logger.LogError(e, "Scheduled DataStore rebuild failed for {Type} {Keyspace} {Prefix}, its {PendingSegments} collected segments stay pending", work.Type, work.Keyspace, work.Prefix, work.Segments);
+				s_outcomes.Add(1, new TagList { { "datastore.table_type", work.Type.ToString() }, { "reason", work.Reasons.ToString() }, { "outcome", "failed" } });
+				_logger.LogError(e, "Scheduled DataStore maintenance failed for {Type} {Keyspace} {Prefix} with {Reasons}; unfinished work stays pending", work.Type, work.Keyspace, work.Prefix, work.Reasons);
 			}
 		}
 
 		double elapsedMs = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
 		if (cancelled)
 		{
-			_logger.LogWarning("Scheduled DataStore rebuild pass was cancelled after rebuilding {RebuiltPartitions} of {PendingPartitions} partitions in {ElapsedMs} ms, the rest stay pending for the next pass", rebuilt, pending.Count, elapsedMs);
+			_logger.LogWarning("Scheduled DataStore maintenance pass was cancelled after rebuilding {RebuiltPartitions} and reclaiming {ReclaimedPartitions} of {PendingPartitions} partitions in {ElapsedMs} ms; unfinished work stays pending", rebuilt, reclaimed, pending.Count, elapsedMs);
 			return;
 		}
 
-		_logger.LogInformation("Scheduled DataStore rebuild pass rebuilt {RebuiltPartitions} of {PendingPartitions} partitions ({SkippedPartitions} skipped, {FailedPartitions} failed), retiring {SegmentsRetired} collected segments, in {ElapsedMs} ms", rebuilt, pending.Count, skipped, failed, segmentsRetired, elapsedMs);
+		_logger.LogInformation("Scheduled DataStore maintenance pass rebuilt {RebuiltPartitions} and reclaimed {ReclaimedPartitions} of {PendingPartitions} partitions ({SkippedPartitions} skipped, {DeferredPartitions} deferred, {FailedPartitions} failed) in {ElapsedMs} ms", rebuilt, reclaimed, pending.Count, skipped, deferred, failed, elapsedMs);
 	}
 
 	private IEnumerable<Measurement<long>> ObservePendingSegments()

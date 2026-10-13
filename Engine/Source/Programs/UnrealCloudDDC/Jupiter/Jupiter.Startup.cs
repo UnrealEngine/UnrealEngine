@@ -128,6 +128,7 @@ namespace Jupiter
 				.ValidateDataAnnotations()
 				.Validate(o => !o.DiskBackedRebuild.Enabled || o.DiskBackedRebuild.HasValidLimits(),
 					"Disk-backed rebuilds require positive spool limits with MaxConcurrentSpoolBytes at least MaxSpoolBytes.")
+				.Validate(o => !o.BlockPartitions.Enabled || o.BlockPartitions.HasValidLimits(), "Block partitions require finite positive pending limits, maintenance concurrency, and at least 16 MiB maintenance headroom.")
 				.Validate(o => o.SpeculativeHydration.IsValid(), "DataStore speculative hydration requires valid modes, positive concurrency, non-empty selectors, and no duplicate selectors.");
 			services.AddSingleton(typeof(CompressedBufferUtils), CreateCompressedBufferUtils);
 
@@ -140,6 +141,8 @@ namespace Jupiter
 			services.AddSingleton<BufferedPayloadFactory>();
 			services.AddSingleton<ReplicationLogFactory>();
 
+			services.AddSingleton<BlockMaintenanceService>();
+
 			services.AddSingleton<DataStoreRefreshService>();
 			services.AddHostedService<DataStoreRefreshService>(p => p.GetRequiredService<DataStoreRefreshService>());
 
@@ -148,6 +151,7 @@ namespace Jupiter
 			services.AddSingleton<IDataStoreTableLogService, DataStoreTableLogService>();
 			services.AddHostedService<DataStoreTableLogService>(p => (p.GetRequiredService<IDataStoreTableLogService>() as DataStoreTableLogService)!);
 			// Registered after the table log so it starts after reconciliation and stops before final log flushing.
+			services.AddHostedService<BlockMaintenanceService>(p => p.GetRequiredService<BlockMaintenanceService>());
 			services.AddHostedService<DataStoreSpeculativeHydrationService>(p => p.GetRequiredService<DataStoreSpeculativeHydrationService>());
 
 			services.AddSingleton<BlobCleanupService>();

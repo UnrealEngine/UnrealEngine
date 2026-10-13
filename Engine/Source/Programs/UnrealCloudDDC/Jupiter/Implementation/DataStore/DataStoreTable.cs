@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Jupiter.DataStore;
@@ -16,7 +17,7 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 	private readonly IServiceProvider _provider;
 	private readonly TableType _typeName;
 	private readonly Func<KeyspaceId, string, TObjectType, Task>? _onObjectWritten;
-	private readonly bool _compactPartitions;
+	private readonly PartitionStoreSelection _storeSelection;
 
 	private readonly ConcurrentDictionary<KeyspaceId, ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>>> _partitions = new ConcurrentDictionary<KeyspaceId, ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>>>();
 	private readonly IDataStoreTableLogService _tableLogService;
@@ -28,15 +29,18 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 		_onObjectWritten = onObjectWritten;
 
 		_tableLogService = _provider.GetRequiredService<IDataStoreTableLogService>();
-		// Resolved once at construction: the compact-store choice is fixed for the table's lifetime, so the flag
-		// is reversible by config + restart (matching how the partition store is selected per record type).
-		_compactPartitions = _provider.GetRequiredService<IOptionsMonitor<DataStoreSettings>>().CurrentValue.CompactPartitionsEnabled;
+		DataStoreSettings settings = _provider.GetRequiredService<IOptionsMonitor<DataStoreSettings>>().CurrentValue;
+		_storeSelection = PartitionStoreSelection.Resolve(settings, TObjectType.HasSortKey());
+		_provider.GetService<BlockMaintenanceService>()?.RecordEngine(typeName.ToString(), _storeSelection.Engine.ToString());
+		_provider.GetService<ILogger<DataStoreTable<TObjectType>>>()?.LogInformation(
+			"DataStore {Table} selected {Engine}; Compact enabled {CompactEnabled}, Block enabled {BlockEnabled}, sort key {HasSortKey}. Engine and layout require restart to change.",
+			typeName, _storeSelection.Engine, settings.CompactPartitionsEnabled, settings.BlockPartitions.Enabled, TObjectType.HasSortKey());
 	}
 
 	public async Task InsertAsync(KeyspaceId keyspace, string prefix, DataStorePartitionKey key, TObjectType record, bool isFinalized, CancellationToken cancellationToken)
 	{
 		ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>> partitions = GetPartitionsForKeyspace(keyspace);
-		DataStoreTablePartition<TObjectType> partition = partitions.GetOrAdd(prefix, _ => new DataStoreTablePartition<TObjectType>(_provider, keyspace, _typeName, prefix, _compactPartitions, _onObjectWritten));
+		DataStoreTablePartition<TObjectType> partition = partitions.GetOrAdd(prefix, _ => new DataStoreTablePartition<TObjectType>(_provider, keyspace, _typeName, prefix, _storeSelection, _onObjectWritten));
 
 		await partition.InsertAsync(key, record, isFinalized, cancellationToken);
 	}
@@ -73,7 +77,7 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 			throw new TaskCanceledException();
 		}
 
-		DataStoreTablePartition<TObjectType> partition = partitions.GetOrAdd(prefix, _ => new DataStoreTablePartition<TObjectType>(_provider, keyspace, _typeName, prefix, _compactPartitions, _onObjectWritten));
+		DataStoreTablePartition<TObjectType> partition = partitions.GetOrAdd(prefix, _ => new DataStoreTablePartition<TObjectType>(_provider, keyspace, _typeName, prefix, _storeSelection, _onObjectWritten));
 		return Task.FromResult(partition);
 	}
 
@@ -224,6 +228,33 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 		}
 	}
 
+	/// <summary>Discover scheduled work without creating or hydrating any partition.</summary>
+	public IEnumerable<PendingPartitionMaintenance> GetPendingMaintenance()
+	{
+		foreach (ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>> keyspace in _partitions.Values)
+		{
+			foreach (DataStoreTablePartition<TObjectType> partition in keyspace.Values)
+			{
+				PendingPartitionMaintenance? pending = partition.GetPendingMaintenance();
+				if (pending.HasValue)
+				{
+					yield return pending.Value;
+				}
+			}
+		}
+	}
+
+	/// <summary>Run the current work for an existing partition; stale candidates never create a partition.</summary>
+	public Task<PartitionMaintenanceOutcome> MaintainPrefixAsync(KeyspaceId keyspace, string prefix, CancellationToken cancellationToken)
+	{
+		if (!_partitions.TryGetValue(keyspace, out ConcurrentDictionary<string, DataStoreTablePartition<TObjectType>>? partitions)
+			|| !partitions.TryGetValue(prefix, out DataStoreTablePartition<TObjectType>? partition))
+		{
+			return Task.FromResult(PartitionMaintenanceOutcome.Skipped);
+		}
+		return partition.MaintainAsync(cancellationToken);
+	}
+
 	public async Task<bool> DehydratePrefixIfIdleAsync(KeyspaceId keyspace, string prefix, TimeSpan idleThreshold, CancellationToken cancellationToken)
 	{
 		// Only act on partitions that already exist - we must never materialize (and thus hydrate) a partition just to check it.
@@ -247,4 +278,3 @@ public class DataStoreTable<TObjectType> where TObjectType : struct, IDataStoreT
 		return partition.IsHydrated;
 	}
 }
-

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
 using System.Buffers.Binary;
@@ -20,8 +20,8 @@ public class FlatReplayTests
 	[TestMethod]
 	[DataRow(0u, false)]
 	[DataRow(0u, true)]
-	[DataRow(UInt32.MaxValue, false)]
-	[DataRow(UInt32.MaxValue, true)]
+	[DataRow(uint.MaxValue, false)]
+	[DataRow(uint.MaxValue, true)]
 	[DataRow(0x80000000u, false)]
 	[DataRow(0x80000000u, true)]
 	public async Task IdenticalHashesWrapGrowAndFindPastTombstonesAsync(uint hash, bool direct)
@@ -165,7 +165,7 @@ public class FlatReplayTests
 	[TestMethod]
 	public void CapacityOverflowIsCheckedWithoutAllocating()
 	{
-		Type table = typeof(CompactPartitionStore).GetNestedType("FlatReplayTable", BindingFlags.NonPublic)!;
+		Type table = typeof(PartitionReplayBuffer).GetNestedType("FlatReplayTable", BindingFlags.NonPublic)!;
 		MethodInfo next = table.GetMethod("NextCapacity", BindingFlags.Static | BindingFlags.NonPublic)!;
 		Assert.AreEqual(16, next.Invoke(null, new object[] { 0 }));
 		Assert.AreEqual(1 << 30, next.Invoke(null, new object[] { 1 << 29 }));
@@ -177,7 +177,7 @@ public class FlatReplayTests
 	private sealed class ReplayProbe : IDisposable
 	{
 		private readonly IDisposable _builder = (IDisposable)Activator.CreateInstance(
-			typeof(CompactPartitionStore).GetNestedType("PackedBuilder", BindingFlags.NonPublic)!, new object[] { 4 })!;
+			typeof(PartitionReplayBuffer), new object[] { 4 })!;
 		private object Table => _builder.GetType().GetField("_resolved", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_builder)!;
 		public int Capacity => (int)Table.GetType().GetProperty("Capacity")!.GetValue(Table)!;
 		public int Occupied => (int)Table.GetType().GetField("_used", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Table)!;

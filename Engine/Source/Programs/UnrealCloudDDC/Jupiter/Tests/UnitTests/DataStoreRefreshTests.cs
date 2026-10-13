@@ -2,16 +2,16 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Diagnostics.Metrics;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
-using Jupiter.DataStore;
 using Jupiter.Common.Implementation;
+using Jupiter.DataStore;
 using Jupiter.Implementation.Blob;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -300,7 +300,7 @@ namespace Jupiter.Tests.Unit
 			using DataStoreMutationLock mutations = new();
 			IDisposable first = await mutations.AcquireAsync(Key(), default);
 			using CancellationTokenSource cancellation = new();
-			Task<IDisposable> waiting = mutations.AcquireAsync(Key(), cancellation.Token);
+			Task<IDisposable> waiting = mutations.AcquireAsync(Key(), cancellation.Token).AsTask();
 			await cancellation.CancelAsync();
 			await Assert.ThrowsAsync<OperationCanceledException>(async () => await waiting);
 			Task<IDisposable> exclusive = mutations.AcquireExclusiveAsync(default);
@@ -309,7 +309,7 @@ namespace Jupiter.Tests.Unit
 			using (await exclusive.WaitAsync(Timeout))
 			{
 			}
-			using (await mutations.AcquireAsync(Key(), default).WaitAsync(Timeout))
+			using (await mutations.AcquireAsync(Key(), default).AsTask().WaitAsync(Timeout))
 			{
 			}
 		}
@@ -324,7 +324,7 @@ namespace Jupiter.Tests.Unit
 			}
 			Task<IDisposable> exclusive = mutations.AcquireExclusiveAsync(default);
 			Assert.IsFalse(exclusive.IsCompleted);
-			using (await mutations.AcquireAsync(Key(2), default).WaitAsync(Timeout))
+			using (await mutations.AcquireAsync(Key(2), default).AsTask().WaitAsync(Timeout))
 			{
 			}
 			Assert.IsFalse(exclusive.IsCompleted);

@@ -1469,6 +1469,16 @@ namespace Jupiter.Controllers
 		private static (CbObject, HttpStatusCode) ToErrorResult(Exception exception, HttpStatusCode statusCode = HttpStatusCode.InternalServerError, bool includeStacktrace = true)
 		{
 			Exception e = exception;
+			while (e is AggregateException { InnerExceptions.Count: 1 } aggregate)
+			{
+				e = aggregate.InnerExceptions[0];
+			}
+			if (e is RemoteServiceException)
+			{
+				return ToErrorResult(e.Message, HttpStatusCode.ServiceUnavailable);
+			}
+
+			e = exception;
 			CbWriter writer = new CbWriter();
 			writer.BeginObject();
 			writer.WriteString("title", e.Message);

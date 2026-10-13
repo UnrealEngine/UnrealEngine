@@ -28,6 +28,26 @@ public enum TableType
 /// </summary>
 public readonly record struct PendingRebuild(TableType Type, KeyspaceId Keyspace, string Prefix, int Segments, DateTime OldestUtc);
 
+/// <summary>Independent reasons a resident partition needs scheduled work.</summary>
+[Flags]
+public enum PartitionMaintenanceReason
+{
+	None = 0,
+	Retention = 1,
+	BlockReclamation = 2,
+}
+
+/// <summary>A candidate snapshot; the partition rechecks its work before starting.</summary>
+public readonly record struct PendingPartitionMaintenance(TableType Type, KeyspaceId Keyspace, string Prefix, PartitionMaintenanceReason Reasons);
+
+public enum PartitionMaintenanceOutcome
+{
+	Skipped,
+	Rebuilt,
+	Reclaimed,
+	Deferred,
+}
+
 public interface IDataStoreTableService
 {
 	/// <summary>
@@ -57,6 +77,12 @@ public interface IDataStoreTableService
 	/// Every partition across every table that currently owes a rebuild.
 	/// </summary>
 	IEnumerable<PendingRebuild> GetPendingRebuilds();
+
+	/// <summary>Resident reclamation and pending retention work, without hydrating or creating partitions.</summary>
+	IEnumerable<PendingPartitionMaintenance> GetPendingMaintenance();
+
+	/// <summary>Runs retention replay or resident reclamation, serialized with other partition maintenance.</summary>
+	Task<PartitionMaintenanceOutcome> MaintainPrefixAsync(TableType type, KeyspaceId keyspace, string prefix, CancellationToken cancellationToken);
 
 	/// <summary>
 	/// Completely hydrate a prefix reading all log entries again
@@ -318,6 +344,37 @@ public class DataStoreTableService : IDataStoreTableService
 		foreach (PendingRebuild pending in GetTableByType<DataStoreCidRecord>().GetPendingRebuilds())
 		{
 			yield return pending;
+		}
+	}
+
+	public IEnumerable<PendingPartitionMaintenance> GetPendingMaintenance()
+	{
+		foreach (PendingPartitionMaintenance pending in GetTableByType<DataStoreRefRecord>().GetPendingMaintenance())
+		{
+			yield return pending;
+		}
+		foreach (PendingPartitionMaintenance pending in GetTableByType<DataStoreBlobRecord>().GetPendingMaintenance())
+		{
+			yield return pending;
+		}
+		foreach (PendingPartitionMaintenance pending in GetTableByType<DataStoreCidRecord>().GetPendingMaintenance())
+		{
+			yield return pending;
+		}
+	}
+
+	public Task<PartitionMaintenanceOutcome> MaintainPrefixAsync(TableType type, KeyspaceId keyspace, string prefix, CancellationToken cancellationToken)
+	{
+		switch (type)
+		{
+			case TableType.Ref:
+				return GetTableByType<DataStoreRefRecord>().MaintainPrefixAsync(keyspace, prefix, cancellationToken);
+			case TableType.Blob:
+				return GetTableByType<DataStoreBlobRecord>().MaintainPrefixAsync(keyspace, prefix, cancellationToken);
+			case TableType.Cid:
+				return GetTableByType<DataStoreCidRecord>().MaintainPrefixAsync(keyspace, prefix, cancellationToken);
+			default:
+				throw new NotImplementedException($"Unknown table type {type}");
 		}
 	}
 

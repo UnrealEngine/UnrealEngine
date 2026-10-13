@@ -6,6 +6,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -184,7 +185,7 @@ public readonly struct DataStorePartitionValue : IEquatable<DataStorePartitionVa
 
 	/// <summary>
 	/// Returns a new immutable value holding this value's rows with <paramref name="sortKey"/> set
-	/// (or overwritten) to <paramref name="value"/>. 
+	/// (or overwritten) to <paramref name="value"/>.
 	/// </summary>
 	public DataStorePartitionValue WithRow(byte[] sortKey, byte[] value, bool isFinalized)
 	{
@@ -311,7 +312,7 @@ public interface IDataStoreTableObject<TObjectType>
 /// </summary>
 public class PartitionStateIncompleteException : Exception
 {
-	public PartitionStateIncompleteException(TableType tableType, KeyspaceId keyspace, string prefix) : base($"Partition {prefix} in keyspace {keyspace} of type {tableType} is missing state from at least one unreadable log segment, so it can not answer whether a record exists")
+	public PartitionStateIncompleteException(TableType tableType, KeyspaceId keyspace, string prefix) : base($"Partition {prefix} in keyspace {keyspace} of type {tableType} has incomplete log replay state, so it can not answer whether a record exists")
 	{
 		TableType = tableType;
 		Keyspace = keyspace;
@@ -350,7 +351,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private readonly TableType _type;
 	private readonly string _prefix;
 	private readonly Func<KeyspaceId, string, TObjectType, Task>? _onObjectWritten;
-	private readonly bool _compactPartitions;
+	private readonly PartitionStoreSelection _storeSelection;
 	private volatile IPartitionRecordStore _store;
 	private readonly IDataStoreTableLog _tableLog;
 	private DataStoreSegmentId? _lastHydratedSegment;
@@ -361,6 +362,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	/// afford a false "does not exist" can ask to be told, see <see cref="PartitionStateIncompleteException"/>.
 	/// </summary>
 	private volatile bool _isDegraded;
+	// Admission retries can establish completeness without rereading previously unreadable segments.
+	private volatile bool _isAdmissionIncomplete;
 	private volatile Lazy<Task> _hydration = null!;
 	private DateTime _lastOperationTimeUtc = DateTime.UtcNow;
 	private int _inFlightOperations;
@@ -383,6 +386,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private int _rebuildGeneration;
 	private readonly IServiceProvider _provider;
 	private readonly IOptionsMonitor<DataStoreSettings> _settings;
+	private readonly bool _serializeMutations;
+	private readonly BlockMaintenanceService? _blockMaintenance;
 	/// <summary>
 	/// Guards the two pending rebuild fields together. Kept off <see cref="_swapLock"/>, which live writes contend on.
 	/// </summary>
@@ -393,7 +398,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	/// </summary>
 	private int _pendingRebuildSegments;
 	/// <summary>
-	/// Set while a rebuild is running, so only one runs per partition. Separate from <see cref="_pendingRebuildLock"/>
+	/// Shared exclusion for retention rebuilds and scheduled resident reclamation. Separate from <see cref="_pendingRebuildLock"/>
 	/// because it is held across the whole rebuild, which awaits.
 	/// </summary>
 	private int _rebuildInFlight;
@@ -408,6 +413,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	/// it once it has published. Holding the OLDEST means the replay covers every announcement that was deferred.
 	/// </summary>
 	private DataStoreSegmentId? _deferredSegment;
+	private DataStoreSegmentId? _admissionRetrySegment;
+	private long _admissionRetryVersion;
 #pragma warning disable CA1000 // static field is okay here, its usage does not matter on the generic type
 	private static UpDownCounter<long>? s_partitionSizeCounter;
 	private static Histogram<double>? s_partitionLoadDuration;
@@ -421,6 +428,11 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private long _trackedBytes;
 
 	public DataStoreTablePartition(IServiceProvider provider, KeyspaceId keyspaceId, TableType type, string prefix, bool compactPartitions, Func<KeyspaceId, string, TObjectType, Task>? onObjectWritten = null)
+		: this(provider, keyspaceId, type, prefix, PartitionStoreSelection.Resolve(provider.GetRequiredService<IOptionsMonitor<DataStoreSettings>>().CurrentValue, TObjectType.HasSortKey(), compactPartitions), onObjectWritten)
+	{
+	}
+
+	internal DataStoreTablePartition(IServiceProvider provider, KeyspaceId keyspaceId, TableType type, string prefix, PartitionStoreSelection selection, Func<KeyspaceId, string, TObjectType, Task>? onObjectWritten = null)
 	{
 		_logger = provider.GetRequiredService<ILogger<DataStoreTablePartition<TObjectType>>>();
 		_tracer = provider.GetRequiredService<Tracer>();
@@ -430,10 +442,12 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		_onObjectWritten = onObjectWritten;
 		_tableLog = provider.GetRequiredService<IDataStoreTableLogService>().GetLogFor(keyspaceId, type, prefix);
 
-		_compactPartitions = compactPartitions;
+		_storeSelection = selection;
+		_blockMaintenance = selection.Engine == PartitionStoreEngine.Block ? provider.GetService<BlockMaintenanceService>() : null;
 		_provider = provider;
 		_settings = provider.GetRequiredService<IOptionsMonitor<DataStoreSettings>>();
 		_backgroundRefreshEnabled = _settings.CurrentValue.BackgroundReadRefreshEnabled;
+		_serializeMutations = _backgroundRefreshEnabled || selection.Engine == PartitionStoreEngine.Block;
 		_refreshService = _backgroundRefreshEnabled ? provider.GetRequiredService<DataStoreRefreshService>() : null;
 		_store = CreateRecordStore();
 
@@ -486,17 +500,16 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	}
 
 	/// <summary>
-	/// Builds a record store for this partition. Any single-value (no sort key) table can use the compact
-	/// pointer-free store when enabled.
+	/// Builds a record store using the engine and layout captured when the table was constructed.
 	/// </summary>
 	private IPartitionRecordStore CreateRecordStore()
 	{
-		if (_compactPartitions && !TObjectType.HasSortKey())
+		return _storeSelection.Engine switch
 		{
-			return ActivatorUtilities.CreateInstance<CompactPartitionStore>(_provider);
-		}
-
-		return new DictionaryRecordStore();
+			PartitionStoreEngine.Block => ActivatorUtilities.CreateInstance<BlockPartitionStore>(_provider, _storeSelection.BlockOptions with { Table = _type.ToString(), Keyspace = _keyspaceId.ToString(), Prefix = _prefix }),
+			PartitionStoreEngine.Compact => ActivatorUtilities.CreateInstance<CompactPartitionStore>(_provider),
+			_ => new DictionaryRecordStore(),
+		};
 	}
 
 	/// <summary>
@@ -531,8 +544,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	public bool IsHydrated => _isHydrated;
 
-	/// <summary>True when the load that produced the resident state could not read every segment of the log.</summary>
-	public bool IsDegraded => _isDegraded;
+	/// <summary>True when log replay skipped unreadable data or still owes an admission retry.</summary>
+	public bool IsDegraded => _isDegraded || _isAdmissionIncomplete;
 
 	/// <summary>
 	/// Reports what it cost to read this partition's log into memory. <paramref name="entriesRead"/> against
@@ -580,9 +593,9 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	/// Applies an upsert to the resident store, recording the key while a background rebuild is running so the
 	/// rebuild copies this (newer) live value into its shadow store before publishing.
 	/// </summary>
-	private void UpsertRecord(DataStorePartitionKey key, DataStorePartitionValue value, bool deferMerge = false)
+	private void UpsertRecord(DataStorePartitionKey key, DataStorePartitionValue value, bool deferMerge = false, BlockPartitionStore.WriteReservation? admission = null)
 	{
-		if (_dirtyKeys == null)
+		if (_storeSelection.Engine != PartitionStoreEngine.Block && _dirtyKeys == null)
 		{
 			ApplyTrackedBytesDelta(_store.Upsert(key, value, deferMerge));
 			_dirtyKeys?.TryAdd(key, true);
@@ -595,7 +608,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			// Re-read both fields: if the swap happened while we waited, this lands in the freshly published store
 			// and no longer needs to be tracked.
 			store = _store;
-			ApplyTrackedBytesDelta(store.Upsert(key, value, deferMerge: true));
+			ApplyTrackedBytesDelta(admission != null ? admission.Value.Publish(value) : store.Upsert(key, value, deferMerge: true));
 			_dirtyKeys?.TryAdd(key, true);
 		}
 
@@ -606,12 +619,12 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	}
 
 	/// <summary>Removal counterpart to <see cref="UpsertRecord"/>.</summary>
-	private void RemoveRecord(DataStorePartitionKey key, bool deferMerge = false)
+	private void RemoveRecord(DataStorePartitionKey key, bool deferMerge = false, BlockPartitionStore.WriteReservation? admission = null)
 	{
-		if (_dirtyKeys == null)
+		if (_storeSelection.Engine != PartitionStoreEngine.Block && _dirtyKeys == null)
 		{
 			ApplyTrackedBytesDelta(_store.Remove(key, deferMerge));
-			// see UpsertRecord: closes the window where a rebuild publishes between the check and the write
+			// Track writes that overlap the beginning of replay.
 			_dirtyKeys?.TryAdd(key, true);
 			return;
 		}
@@ -620,7 +633,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		lock (_swapLock)
 		{
 			store = _store;
-			ApplyTrackedBytesDelta(store.Remove(key, deferMerge: true));
+			ApplyTrackedBytesDelta(admission != null ? admission.Value.Publish(null) : store.Remove(key, deferMerge: true));
 			_dirtyKeys?.TryAdd(key, true);
 		}
 
@@ -701,10 +714,26 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	private bool NeedsReadRefresh(DataStorePartitionKey key, DataStorePartitionValue value) =>
 		value.IsFinalized && !value.IsDeleted() && (ShouldRefresh(value.LastLogWriteTimeUtc) || HasFailedRefresh(key));
 
+	private bool TryReadRecord(DataStorePartitionKey key, out DataStorePartitionValue value) => TryReadRecord(key, out value, out _);
+
+	private bool TryReadRecord(DataStorePartitionKey key, out DataStorePartitionValue value, out IPartitionRecordStore store)
+	{
+		do
+		{
+			store = _store;
+			if (store.TryGetValue(key, out value))
+			{
+				return true;
+			}
+			// A detached Block store can be cleared before this reader captures a block. Retry that miss
+			// against the replacement; successfully captured values already own their payload lifetime.
+		} while (!ReferenceEquals(store, _store));
+		return false;
+	}
+
 	private bool TryFindAndQueueRefresh(DataStorePartitionKey key, Task<byte[]?>? recentValueTask, out DataStorePartitionValue value)
 	{
-		IPartitionRecordStore store = _store;
-		if (!store.TryGetValue(key, out value))
+		if (!TryReadRecord(key, out value, out IPartitionRecordStore store))
 		{
 			return false;
 		}
@@ -724,7 +753,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		{
 			// The first lookup was only a probe. Select the response value and reserve its refresh together:
 			// a rebuild must see the reservation before it can remove a record whose segment was collected.
-			found = _store.TryGetValue(key, out value);
+			found = TryReadRecord(key, out value);
 			if (found && NeedsReadRefresh(key, value) &&
 				(!_pendingRefreshes.TryGetValue(key, out existing) || existing.Generation != _refreshGeneration))
 			{
@@ -896,6 +925,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		int generation = Volatile.Read(ref _rebuildGeneration);
 
 		IPartitionRecordStore shadow = CreateRecordStore();
+		IPartitionRecordStore? detached = null;
 		// The bulk load reports the total it wrote and each later reconciliation returns its own delta, so we never have
 		// to enumerate the finished shadow to size it - that would materialize every value in the partition.
 		long shadowBytes = 0;
@@ -903,9 +933,13 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 		HashSet<DataStorePartitionKey> replayedDeletes = new();
 		bool storeWasUpdated = false;
+		ConcurrentDictionary<DataStorePartitionKey, bool> dirtyKeys = new();
 		// Publish the tracking set BEFORE flushing, so a write cannot land in the gap between the two: anything from
 		// here on is recorded, and anything earlier is closed into a segment by the flush below.
-		_dirtyKeys = new ConcurrentDictionary<DataStorePartitionKey, bool>();
+		lock (_swapLock)
+		{
+			_dirtyKeys = dirtyKeys;
+		}
 		try
 		{
 			// Close the open segment so its entries are persisted and visible to the enumeration below, which
@@ -920,10 +954,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			{
 				await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] b) in _tableLog.GetEntriesAsync(startSegment: null, onSegmentSkipped: (_, _) => segmentsSkipped++, cancellationToken: token))
 				{
-					if (token.IsCancellationRequested)
-					{
-						yield break;
-					}
+					token.ThrowIfCancellationRequested();
 
 					entriesRead++;
 					payloadBytes += b.Length;
@@ -950,14 +981,26 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			}
 
 			DiskBackedRebuildSettings staging = _settings.CurrentValue.DiskBackedRebuild;
-			if (shadow is CompactPartitionStore compact && staging.Enabled)
+			if (shadow is IPartitionDiskBuildStore disk && staging.Enabled)
 			{
 				using IDisposable? stagingScope = _logger.BeginScope(new Dictionary<string, object>
 				{
-					["Type"] = _type, ["Keyspace"] = _keyspaceId, ["Prefix"] = _prefix,
+					["Type"] = _type,
+					["Keyspace"] = _keyspaceId,
+					["Prefix"] = _prefix,
 				});
-				shadowBytes = await compact.BulkLoadFromDiskAsync(ReadLogAsync(), staging,
+				shadowBytes = await disk.BulkLoadFromDiskAsync(ReadLogAsync(), staging,
 					_provider.GetRequiredService<IOptionsMonitor<BufferedPayloadOptions>>().CurrentValue.FilesystemTempPayloadRoot, _logger, token);
+			}
+			else if (shadow is IPartitionPayloadStore payloadStore)
+			{
+				shadowBytes = await payloadStore.BulkLoadPayloadsAsync(async append =>
+				{
+					await foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in ReadLogAsync())
+					{
+						append(key, value.IsDeleted() ? ReadOnlySpan<byte>.Empty : value.GetFirstRow(), value.LastLogWriteTimeUtc.Ticks, value.IsFinalized);
+					}
+				}, token);
 			}
 			else
 			{
@@ -976,52 +1019,132 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				await beforeSwap();
 			}
 
-			lock (_swapLock)
+			if (token.IsCancellationRequested || Volatile.Read(ref _rebuildGeneration) != generation)
+			{
+				return false;
+			}
+			async Task ReconcileBlockMutationAsync(DataStorePartitionKey key, DataStorePartitionValue? value)
+			{
+				while (true)
+				{
+					token.ThrowIfCancellationRequested();
+					try
+					{
+						shadowBytes += value.HasValue ? shadow.Upsert(key, value.Value, deferMerge: true) : shadow.Remove(key, deferMerge: true);
+						return;
+					}
+					catch (PartitionAdmissionException)
+					{
+						// This private replacement has no foreground reservations. Pack bounded work and
+						// retry this mutation, waiting cooperatively if other stores own the shared budget.
+						if (!((BlockPartitionStore)shadow).TryPackPending(token))
+						{
+							await Task.Delay(10, token);
+						}
+					}
+				}
+			}
+
+			bool TryReadPending(DataStorePartitionKey key, out DataStorePartitionValue live)
+			{
+				live = default;
+				return !dirtyKeys.ContainsKey(key) && !replayedDeletes.Contains(key) && !shadow.TryGetValue(key, out _) && TryReadRecord(key, out live);
+			}
+			HashSet<DataStorePartitionKey> reconciledReads = new();
+
+			using (IDisposable? publication = _storeSelection.Engine == PartitionStoreEngine.Block ? await _mutations.AcquireExclusiveAsync(token) : null)
 			{
 				if (token.IsCancellationRequested || Volatile.Read(ref _rebuildGeneration) != generation)
 				{
-					// the partition was dropped or dehydrated under us - publishing now would resurrect stale state
 					return false;
 				}
-
-				// Local writes win over replay. Defer their folds until after publication, outside the lock.
-				foreach (DataStorePartitionKey dirtyKey in _dirtyKeys.Keys)
+				bool block = shadow is BlockPartitionStore;
+				if (block)
 				{
-					if (_store.TryGetValue(dirtyKey, out DataStorePartitionValue live))
+					// Exclusive mutation admission freezes live writes while reads continue. Packing and
+					// budget waits must stay outside the publication monitor used by read reservations.
+					foreach (DataStorePartitionKey key in dirtyKeys.Keys)
 					{
-						shadowBytes += shadow.Upsert(dirtyKey, live, deferMerge: true);
-					}
-					else
-					{
-						shadowBytes += shadow.Remove(dirtyKey, deferMerge: true);
-					}
-				}
-				// A pending read is not a write. Preserve only records missing because their segments have
-				// gone, never overwrite a replayed update or resurrect a replayed/local deletion.
-				foreach (DataStorePartitionKey key in _pendingRefreshes.Keys)
-				{
-					if (!_dirtyKeys.ContainsKey(key) && !replayedDeletes.Contains(key) && !shadow.TryGetValue(key, out _) && _store.TryGetValue(key, out DataStorePartitionValue live))
-					{
-						shadowBytes += shadow.Upsert(key, live, deferMerge: true);
+						await ReconcileBlockMutationAsync(key, TryReadRecord(key, out DataStorePartitionValue live) ? live : null);
 					}
 				}
 
-				token.ThrowIfCancellationRequested();
+				while (true)
+				{
+					if (block)
+					{
+						foreach (DataStorePartitionKey key in _pendingRefreshes.Keys)
+						{
+							if (reconciledReads.Add(key) && TryReadPending(key, out DataStorePartitionValue live))
+							{
+								await ReconcileBlockMutationAsync(key, live);
+							}
+						}
+					}
+					lock (_swapLock)
+					{
+						if (token.IsCancellationRequested || Volatile.Read(ref _rebuildGeneration) != generation)
+						{
+							return false;
+						}
+						if (block && _pendingRefreshes.Keys.Any(key => !reconciledReads.Contains(key)))
+						{
+							// A read reserved another expired record while we packed. Include it before
+							// publishing; the final check is atomic with read reservation admission.
+							continue;
+						}
+						if (!block)
+						{
+							// Local writes win over replay. Defer their folds until after publication, outside the lock.
+							foreach (DataStorePartitionKey dirtyKey in dirtyKeys.Keys)
+							{
+								if (TryReadRecord(dirtyKey, out DataStorePartitionValue live))
+								{
+									shadowBytes += shadow.Upsert(dirtyKey, live, deferMerge: true);
+								}
+								else
+								{
+									shadowBytes += shadow.Remove(dirtyKey, deferMerge: true);
+								}
+							}
+							// A pending read is not a write. Preserve only records missing because their segments have
+							// gone, never overwrite a replayed update or resurrect a replayed/local deletion.
+							foreach (DataStorePartitionKey key in _pendingRefreshes.Keys)
+							{
+								if (!dirtyKeys.ContainsKey(key) && !replayedDeletes.Contains(key) && !shadow.TryGetValue(key, out _) && TryReadRecord(key, out DataStorePartitionValue live))
+								{
+									shadowBytes += shadow.Upsert(key, live, deferMerge: true);
+								}
+							}
+						}
 
-				// Re-point the size counter at the rebuilt total in one step so it cannot drift across the swap.
-				long previousTrackedBytes = Interlocked.Exchange(ref _trackedBytes, shadowBytes);
-				s_partitionSizeCounter!.Add(shadowBytes - previousTrackedBytes, _metricTags);
+						token.ThrowIfCancellationRequested();
 
-				_store = shadow;
-				// Only a published shadow discharges the pending rebuild.
-				storeWasUpdated = true;
-				// A rebuild reads the whole log, so it also decides completeness - this is what clears the flag once an
-				// unreadable segment has been re-downloaded or aged out.
-				_isDegraded = segmentsSkipped != 0;
-				// The full enumeration is authoritative for where an incremental hydration should resume. If one ran
-				// concurrently and got further, this walks it back and the next incremental re-reads a segment or two,
-				// which is harmless because applying an entry twice is idempotent.
-				_lastHydratedSegment = lastSegment;
+						// Re-point the size counter at the rebuilt total in one step so it cannot drift across the swap.
+						long previousTrackedBytes = Interlocked.Exchange(ref _trackedBytes, shadowBytes);
+						s_partitionSizeCounter!.Add(shadowBytes - previousTrackedBytes, _metricTags);
+
+						detached = _store;
+						_store = shadow;
+						// Only a published shadow discharges the pending rebuild.
+						storeWasUpdated = true;
+						// A rebuild reads the whole log, so it also decides completeness - this is what clears the flag once an
+						// unreadable segment has been re-downloaded or aged out.
+						_isDegraded = segmentsSkipped != 0;
+						_isAdmissionIncomplete = _admissionRetrySegment != null;
+						// The full enumeration is authoritative for where an incremental hydration should resume. If one ran
+						// concurrently and got further, this walks it back and the next incremental re-reads a segment or two,
+						// which is harmless because applying an entry twice is idempotent.
+						_lastHydratedSegment = lastSegment;
+						break;
+					}
+				}
+			}
+
+			if (detached is BlockPartitionStore)
+			{
+				detached.Clear();
+				detached = null;
 			}
 
 			// The swap has published the shadow, so this folds the now live store with nothing held. The writes above
@@ -1029,6 +1152,10 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			FoldOutsideSwapLock(shadow, deferMerge: false);
 
 			return true;
+		}
+		catch (ObjectDisposedException) when (Volatile.Read(ref _rebuildGeneration) != generation)
+		{
+			return storeWasUpdated;
 		}
 		catch (InvalidStreamException e)
 		{
@@ -1043,6 +1170,14 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		}
 		finally
 		{
+			if (!storeWasUpdated)
+			{
+				shadow.Clear();
+			}
+			if (detached is BlockPartitionStore)
+			{
+				detached.Clear();
+			}
 			// Clearing the flag under the lock is what makes the handover in TryDeferDuringRebuild atomic: an
 			// announcement either gets in before this and is drained by ReplayDeferredSegmentAsync, or sees no
 			// rebuild in flight and replays for itself. Without the lock an announcement could land in the gap
@@ -1124,6 +1259,10 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				previousTrackedBytes = Interlocked.Exchange(ref _trackedBytes, 0);
 				_lastHydratedSegment = null;
 				_isDegraded = false;
+				_isAdmissionIncomplete = false;
+				_admissionRetrySegment = null;
+				_admissionRetryVersion++;
+				_blockMaintenance?.Forget(this);
 				ClearPendingRebuild();
 				_hydration = CreateHydrationLazy();
 				_isHydrated = false;
@@ -1148,8 +1287,9 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	/// it can only pull the start point back - an announced segment newer than where we last read changes nothing,
 	/// because that replay already reaches it.
 	/// </param>
+	/// <param name="packOnAdmission">Allow background retries to pack pending work before retrying the same entry.</param>
 	/// <param name="cancellationToken"></param>
-	private async Task HydratePartitionAsync(bool incremental = false, DataStoreSegmentId? announcedSegment = null, CancellationToken cancellationToken = default(CancellationToken))
+	private async Task HydratePartitionAsync(bool incremental = false, DataStoreSegmentId? announcedSegment = null, bool packOnAdmission = false, CancellationToken cancellationToken = default(CancellationToken))
 	{
 		long startTimestamp = Stopwatch.GetTimestamp();
 		long mergesBefore = _store.MergeCount;
@@ -1159,6 +1299,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		int segmentsSkipped = 0;
 		DataStoreSegmentId? countedSegment = null;
 		DataStorePayloadSink? payloadSink = null;
+		DataStoreSegmentId? lastSegmentRead = null;
 
 		try
 		{
@@ -1175,15 +1316,11 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				startSegment = announcedSegment;
 			}
 
-			DataStoreSegmentId? lastSegmentRead = null;
 			async IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> ReadLogAsync()
 			{
 				await foreach ((DataStoreSegmentId segmentId, DataStorePartitionKey key, byte[] b) in _tableLog.GetEntriesAsync(startSegment: startSegment, onSegmentSkipped: (_, _) => segmentsSkipped++, cancellationToken: cancellationToken))
 				{
-					if (cancellationToken.IsCancellationRequested)
-					{
-						yield break;
-					}
+					cancellationToken.ThrowIfCancellationRequested();
 
 					entriesRead++;
 					payloadBytes += b.Length;
@@ -1211,17 +1348,27 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				// once or twice on the way through - which was essentially the whole cost of an incremental hydration
 				// on a large partition, dwarfing the log read it is named after.
 				// Keep deletion out between entries; the keyed leases alone deliberately end after every mutation.
-				using IDisposable? replayFence = _backgroundRefreshEnabled ? await _mutations.AcquireFenceAsync(cancellationToken) : null;
+				using IDisposable? replayFence = _serializeMutations ? await _mutations.AcquireFenceAsync(cancellationToken) : null;
 				await foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in ReadLogAsync())
 				{
-					using IDisposable? mutation = _backgroundRefreshEnabled ? await _mutations.AcquireAsync(key, cancellationToken) : null;
-					if (value.IsDeleted())
+					while (true)
 					{
-						RemoveRecord(key, deferMerge: true);
-					}
-					else
-					{
-						UpsertRecord(key, value, deferMerge: true);
+						try
+						{
+							await ApplyReplayMutationAsync(key, value, cancellationToken);
+							break;
+						}
+						catch (PartitionAdmissionException) when (packOnAdmission && _store is BlockPartitionStore blockStore)
+						{
+							// Keep this entry and enumeration position while making room. Restarting the segment
+							// can repeatedly consume the allowance on older versions of these same keys.
+							using CancellationTokenSource packing = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+							packing.CancelAfter(_blockMaintenance?.TurnDuration ?? TimeSpan.FromMilliseconds(100));
+							if (!blockStore.TryPackPending(packing.Token))
+							{
+								throw;
+							}
+						}
 					}
 
 					_lastHydratedSegment = lastSegmentRead;
@@ -1244,9 +1391,9 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				// a partition that can then never hydrate again.
 				_store.Clear();
 				long residentBytes;
-				if (_store is CompactPartitionStore compact && _tableLog is IDataStoreHydrationSource source)
+				if (_store is IPartitionPayloadStore payloadStore && _tableLog is IDataStoreHydrationSource source)
 				{
-					residentBytes = await compact.BulkLoadPayloadsAsync(async append =>
+					residentBytes = await payloadStore.BulkLoadPayloadsAsync(async append =>
 					{
 						payloadSink = new DataStorePayloadSink((DataStoreSegmentId segmentId, DataStorePartitionKey key, ReadOnlySpan<byte> payload) =>
 						{
@@ -1262,7 +1409,17 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 							append(key, payload, segmentId.AsTimeOffset().DateTime.Ticks, true);
 						});
 						await source.ReplayPayloadsAsync(payloadSink, startSegment, (_, _) => segmentsSkipped++, cancellationToken);
-					});
+					}, cancellationToken);
+				}
+				else if (_store is IPartitionPayloadStore ownedPayloadStore)
+				{
+					residentBytes = await ownedPayloadStore.BulkLoadPayloadsAsync(async append =>
+					{
+						await foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in ReadLogAsync())
+						{
+							append(key, value.IsDeleted() ? ReadOnlySpan<byte>.Empty : value.GetFirstRow(), value.LastLogWriteTimeUtc.Ticks, value.IsFinalized);
+						}
+					}, cancellationToken);
 				}
 				else
 				{
@@ -1282,6 +1439,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			if (!incremental)
 			{
 				_isDegraded = segmentsSkipped != 0;
+				_isAdmissionIncomplete = false;
 			}
 			else if (segmentsSkipped != 0)
 			{
@@ -1289,6 +1447,24 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			}
 
 			_isHydrated = true;
+		}
+		catch (Exception exception) when (exception is PartitionCapacityException or PartitionAdmissionException)
+		{
+			if (incremental)
+			{
+				// Resume inclusively at the failed entry's segment, including an older announcement.
+				// Accepted earlier entries stay resident; never report this as a corrupt segment to skip.
+				_lastHydratedSegment = lastSegmentRead;
+				if (exception is PartitionAdmissionException)
+				{
+					_isAdmissionIncomplete = true;
+				}
+				else
+				{
+					_isDegraded = true;
+				}
+			}
+			throw;
 		}
 		catch (InvalidStreamException e) when (!ReferenceEquals(e, payloadSink?.Failure))
 		{
@@ -1301,6 +1477,11 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		{
 			if (incremental)
 			{
+				// Preserve unreadable-segment evidence even when admission interrupted this enumeration.
+				if (segmentsSkipped != 0)
+				{
+					_isDegraded = true;
+				}
 				// Pay the one fold the deferred replay owes, before reporting, so the load line still attributes the
 				// snapshot rebuild to the replay that caused it. Doing it here also covers a replay that faulted part
 				// way through, whose writes are already resident and would otherwise sit unfolded until some
@@ -1312,6 +1493,20 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		}
 	}
 
+	private async Task ApplyReplayMutationAsync(DataStorePartitionKey key, DataStorePartitionValue value, CancellationToken token)
+	{
+		using IDisposable? mutation = _serializeMutations ? await _mutations.AcquireAsync(key, token) : null;
+		using BlockPartitionStore.WriteReservation? admission = (_store as BlockPartitionStore)?.ReserveWrite(key, value.IsDeleted() ? null : value.GetFirstRow());
+		if (value.IsDeleted())
+		{
+			RemoveRecord(key, deferMerge: true, admission: admission);
+		}
+		else
+		{
+			UpsertRecord(key, value, deferMerge: true, admission: admission);
+		}
+	}
+
 	public async Task InsertAsync(DataStorePartitionKey key, TObjectType record, bool isFinalized, CancellationToken cancellationToken)
 	{
 		using OperationScope op = BeginOperation();
@@ -1320,11 +1515,12 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 		cancellationToken.ThrowIfCancellationRequested();
 
-		using IDisposable? mutation = _backgroundRefreshEnabled ? await _mutations.AcquireAsync(key, cancellationToken) : null;
+		using IDisposable? mutation = _serializeMutations ? await _mutations.AcquireAsync(key, cancellationToken) : null;
 
 		bool hasSortKey = TObjectType.HasSortKey();
 		byte[] payload = TObjectType.Serialize(record);
-		
+		using BlockPartitionStore.WriteReservation? admission = (_store as BlockPartitionStore)?.ReserveWrite(key, payload);
+
 		// only commit to the log if this record is finalized
 		// we have to always commit values to the log even if they are not finalized as they are needed in redis to be able to finalize a put from a separate pod
 		// TODO: Could we insert it only into the value cache of redis while avoiding commiting it to log? That way its automatically only short lived
@@ -1332,7 +1528,18 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		{
 			bool writeToLog = true;
 			bool forceWriteToLog = false;
-			if (_store.TryGetValue(key, out DataStorePartitionValue value))
+			DateTime lastLogWriteTimeUtc = default;
+			if (admission != null)
+			{
+				// Admission already compared the payload under the Block gate. The mutation lease keeps that
+				// result valid until publication, including across asynchronous appends and store replacement.
+				if (admission.Value.MatchingPayloadWriteTimeUtc is DateTime written && !HasFailedRefresh(key) && !ShouldRefresh(written))
+				{
+					writeToLog = false;
+					lastLogWriteTimeUtc = written;
+				}
+			}
+			else if (TryReadRecord(key, out DataStorePartitionValue value))
 			{
 				byte[] oldPayload;
 				if (hasSortKey)
@@ -1361,6 +1568,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 				if (!forceWriteToLog && !ShouldRefresh(value.LastLogWriteTimeUtc) && ByteArrayComparer.Default.Equals(payload, oldPayload))
 				{
 					writeToLog = false;
+					lastLogWriteTimeUtc = value.LastLogWriteTimeUtc;
 				}
 			}
 
@@ -1370,7 +1578,29 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 				if (_onObjectWritten != null)
 				{
-					await _onObjectWritten.Invoke(_keyspaceId, _prefix, record);
+					try
+					{
+						await _onObjectWritten.Invoke(_keyspaceId, _prefix, record);
+						if (admission != null)
+						{
+							_refreshFailures.TryRemove(new KeyValuePair<DataStorePartitionKey, int>(key, Volatile.Read(ref _refreshGeneration)));
+						}
+					}
+					catch when (admission != null)
+					{
+						// The append is already durable. Keep its admitted slot, but leave the value due for
+						// refresh so a retry cannot suppress the unfinished object-written callback.
+						try
+						{
+							_refreshFailures[key] = Volatile.Read(ref _refreshGeneration);
+							UpsertRecord(key, new DataStorePartitionValue(payload, isFinalized, DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc)), admission: admission);
+						}
+						catch (Exception publicationError)
+						{
+							_logger.LogError(publicationError, "Failed to publish the durable record after an object-written callback failed for {Type} {Keyspace} {Prefix}", _type, _keyspaceId, _prefix);
+						}
+						throw;
+					}
 				}
 			}
 
@@ -1379,8 +1609,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			// time - restamping it would stop the keep-alive from ever firing.
 			DataStorePartitionValue newValue = writeToLog
 				? new DataStorePartitionValue(payload, isFinalized)
-				: new DataStorePartitionValue(payload, isFinalized, value.LastLogWriteTimeUtc);
-			UpsertRecord(key, newValue);
+				: new DataStorePartitionValue(payload, isFinalized, lastLogWriteTimeUtc);
+			UpsertRecord(key, newValue, admission: admission);
 		}
 	}
 
@@ -1389,13 +1619,13 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		// A queued refresh holds an operation reservation; explicit callers hold their own. Resolve the value
 		// only after taking the mutation gate, never republish the payload captured by the original read.
 		await EnsureHydrationAsync(cancellationToken, onRequestPath: pending == null && onRequestPath);
-		using IDisposable? mutation = _backgroundRefreshEnabled ? await _mutations.AcquireAsync(key, cancellationToken) : null;
+		using IDisposable? mutation = _serializeMutations ? await _mutations.AcquireAsync(key, cancellationToken) : null;
 		cancellationToken.ThrowIfCancellationRequested();
 		if (pending != null && pending.Generation != Volatile.Read(ref _refreshGeneration))
 		{
 			return;
 		}
-		if (!_store.TryGetValue(key, out DataStorePartitionValue value) || value.IsDeleted() || !value.IsFinalized)
+		if (!TryReadRecord(key, out DataStorePartitionValue value) || value.IsDeleted() || !value.IsFinalized)
 		{
 			return;
 		}
@@ -1428,6 +1658,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		{
 			pending.AttemptedPayload = payload;
 		}
+		using BlockPartitionStore.WriteReservation? admission = (_store as BlockPartitionStore)?.ReserveWrite(key, payload);
 		async Task AppendAsync() => await InsertIntoLogAsync(key, payload, cancellationToken);
 		async Task NotifyAsync()
 		{
@@ -1440,7 +1671,11 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		// Observe BOTH branches even if one throws synchronously or faults before the other completes.
 		await Task.WhenAll(NotifyAsync(), AppendAsync());
 		// Failed/partial attempts must remain due, otherwise the retry could skip unfinished blob refreshes.
-		UpsertRecord(key, new DataStorePartitionValue(payload, value.IsFinalized));
+		UpsertRecord(key, new DataStorePartitionValue(payload, value.IsFinalized), admission: admission);
+		if (admission != null)
+		{
+			_refreshFailures.TryRemove(new KeyValuePair<DataStorePartitionKey, int>(key, Volatile.Read(ref _refreshGeneration)));
+		}
 	}
 
 	/// <summary>Times the log append independently of the required object-written callback.</summary>
@@ -1520,7 +1755,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 		bool found = _backgroundRefreshEnabled
 			? TryFindAndQueueRefresh(key, shouldAttemptConsistentRead ? readTask : null, out DataStorePartitionValue value)
-			: _store.TryGetValue(key, out value);
+			: TryReadRecord(key, out value);
 		if (found)
 		{
 			try
@@ -1531,7 +1766,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 					await RefreshAsync(key, cancellationToken);
 				}
 			}
-			catch (Exception)
+			catch (Exception exception) when (exception is not (PartitionCapacityException or PartitionAdmissionException))
 			{
 				// invalid object, ignore it
 				return null;
@@ -1581,7 +1816,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	/// </summary>
 	private void ThrowIfStateIncomplete(bool throwOnIncompleteState)
 	{
-		if (throwOnIncompleteState && _isDegraded)
+		if (throwOnIncompleteState && IsDegraded)
 		{
 			throw new PartitionStateIncompleteException(_type, _keyspaceId, _prefix);
 		}
@@ -1593,12 +1828,14 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.delete_record");
 		await EnsureHydrationAsync(cancellationToken);
 
-		using IDisposable? mutation = _backgroundRefreshEnabled ? await _mutations.AcquireAsync(key, cancellationToken) : null;
+		using IDisposable? mutation = _serializeMutations ? await _mutations.AcquireAsync(key, cancellationToken) : null;
+
+		using BlockPartitionStore.WriteReservation? admission = (_store as BlockPartitionStore)?.ReserveWrite(key, null);
 
 		// insert the delete record into the log
 		await _tableLog.InsertAsync(key, Array.Empty<byte>(), cancellationToken: cancellationToken);
 
-		RemoveRecord(key);
+		RemoveRecord(key, admission: admission);
 	}
 
 	public async IAsyncEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> EnumerateRecordsAsync([EnumeratorCancellation] CancellationToken cancellationToken)
@@ -1608,9 +1845,24 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		// cold partition - counting it would drown out the signal the wait counter exists for
 		await EnsureHydrationAsync(cancellationToken, onRequestPath: false);
 
-		foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in _store.Enumerate())
+		if (_store is BlockPartitionStore block)
 		{
-			yield return (key, value);
+			foreach (DataStorePartitionKey key in block.EnumerateKeys(() => (BlockPartitionStore)_store))
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				if (TryReadRecord(key, out DataStorePartitionValue value))
+				{
+					yield return (key, value);
+				}
+			}
+		}
+		else
+		{
+			foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in _store.Enumerate())
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				yield return (key, value);
+			}
 		}
 	}
 
@@ -1620,7 +1872,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		using OperationScope op = BeginOperation();
 		await EnsureHydrationAsync(cancellationToken, onRequestPath: false);
 
-		foreach (DataStorePartitionKey key in _store.EnumerateKeys())
+		foreach (DataStorePartitionKey key in _store is BlockPartitionStore block
+			? block.EnumerateKeys(() => (BlockPartitionStore)_store) : _store.EnumerateKeys())
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			yield return key;
@@ -1629,13 +1882,22 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	public async Task<long> DropPartitionAsync(CancellationToken cancellationToken)
 	{
-		using IDisposable? mutation = _backgroundRefreshEnabled ? await _mutations.AcquireExclusiveAsync(cancellationToken) : null;
+		using IDisposable? mutation = _serializeMutations ? await _mutations.AcquireExclusiveAsync(cancellationToken) : null;
 		// Old queued jobs cannot touch a recreated partition; active appends have finished before deletion.
 		Interlocked.Increment(ref _refreshGeneration);
 		_refreshFailures.Clear();
-		// tell any in-flight rebuild not to publish over the dropped state
-		Interlocked.Increment(ref _rebuildGeneration);
+		// Serialize generation invalidation with rebuild publication.
+		lock (_swapLock)
+		{
+			Interlocked.Increment(ref _rebuildGeneration);
+		}
 		ClearPendingRebuild();
+		lock (_swapLock)
+		{
+			_admissionRetrySegment = null;
+			_isAdmissionIncomplete = false;
+		}
+		_blockMaintenance?.Forget(this);
 		await _tableLog.DropPartitionAsync(cancellationToken);
 		long countOfEntries = _store.Count;
 		_store.Clear();
@@ -1719,6 +1981,60 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		try
 		{
 			return await RebuildIfPendingInternalAsync(cancellationToken);
+		}
+		finally
+		{
+			Interlocked.Exchange(ref _rebuildInFlight, 0);
+		}
+	}
+
+	/// <summary>Retention debt and resident-only work remain independent; observing either never hydrates.</summary>
+	public PendingPartitionMaintenance? GetPendingMaintenance()
+	{
+		PartitionMaintenanceReason reasons = GetPendingRebuild().HasValue ? PartitionMaintenanceReason.Retention : PartitionMaintenanceReason.None;
+		if (_isHydrated && _store is BlockPartitionStore block && block.HasReclamationWork)
+		{
+			reasons |= PartitionMaintenanceReason.BlockReclamation;
+		}
+		return reasons == PartitionMaintenanceReason.None ? null : new(_type, _keyspaceId, _prefix, reasons);
+	}
+
+	/// <summary>Retention wins over resident reclamation; neither path extends the pass to new retention debt.</summary>
+	public async Task<PartitionMaintenanceOutcome> MaintainAsync(CancellationToken cancellationToken)
+	{
+		if (Interlocked.CompareExchange(ref _rebuildInFlight, 1, 0) != 0)
+		{
+			return PartitionMaintenanceOutcome.Deferred;
+		}
+		try
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			// Prevent dehydration while doing resident maintenance without making this background work an idle touch.
+			using OperationScope operation = BeginOperation(touchIdle: false);
+			if (GetPendingRebuild().HasValue)
+			{
+				// A replacement already packs survivors. Never compact its detached predecessor as a second action.
+				if (await RebuildIfPendingInternalAsync(cancellationToken))
+				{
+					return PartitionMaintenanceOutcome.Rebuilt;
+				}
+				return GetPendingRebuild().HasValue ? PartitionMaintenanceOutcome.Deferred : PartitionMaintenanceOutcome.Skipped;
+			}
+			int generation = Volatile.Read(ref _rebuildGeneration);
+			if (!_isHydrated || _store is not BlockPartitionStore block || !block.HasReclamationWork)
+			{
+				return PartitionMaintenanceOutcome.Skipped;
+			}
+			// Packing, cohort waits and reservations run without the partition publication lock.
+			bool completed = block.Reclaim(cancellationToken);
+			lock (_swapLock)
+			{
+				if (generation != _rebuildGeneration || !ReferenceEquals(block, _store))
+				{
+					return PartitionMaintenanceOutcome.Skipped;
+				}
+			}
+			return completed ? PartitionMaintenanceOutcome.Reclaimed : PartitionMaintenanceOutcome.Deferred;
 		}
 		finally
 		{
@@ -1899,8 +2215,20 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	public void Dispose()
 	{
+		_blockMaintenance?.Forget(this);
+		IPartitionRecordStore previous;
+		long previousTrackedBytes;
+		lock (_swapLock)
+		{
+			Interlocked.Increment(ref _rebuildGeneration);
+			previous = _store;
+			previousTrackedBytes = Interlocked.Exchange(ref _trackedBytes, 0);
+		}
 		_mutations.Dispose();
-		long previousTrackedBytes = Interlocked.Exchange(ref _trackedBytes, 0);
+		if (previous is BlockPartitionStore)
+		{
+			previous.Clear();
+		}
 		if (previousTrackedBytes != 0)
 		{
 			s_partitionSizeCounter!.Add(-previousTrackedBytes, _metricTags);
@@ -1908,6 +2236,9 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	}
 
 	public async Task IncrementallyHydrateAsync(DataStoreSegmentId newSegment, CancellationToken cancellationToken)
+		=> await IncrementallyHydrateInternalAsync(newSegment, packOnAdmission: false, cancellationToken);
+
+	private async Task<bool> IncrementallyHydrateInternalAsync(DataStoreSegmentId newSegment, bool packOnAdmission, CancellationToken cancellationToken)
 	{
 		using OperationScope op = BeginOperation(touchIdle: false);
 		// driven by a cloud event announcing a new segment, so this is a background hydration and not a request stalling on one
@@ -1915,7 +2246,17 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		if (hydrationHappened)
 		{
 			// we were not hydrated at all so this hydration will have included the latest segment
-			return;
+			return true;
+		}
+
+		long retryVersion;
+		lock (_swapLock)
+		{
+			retryVersion = _admissionRetryVersion;
+			if (_admissionRetrySegment != null && _admissionRetrySegment.Value.CompareTo(newSegment) < 0)
+			{
+				newSegment = _admissionRetrySegment.Value;
+			}
 		}
 
 		// Checked only once the partition is known to be hydrated. Deferring on a COLD partition would be a different
@@ -1924,12 +2265,62 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		// that can let blob GC delete live blobs.
 		if (TryDeferDuringRebuild(newSegment))
 		{
-			return;
+			return false;
 		}
 
 		// Hydrate everything from where we last read onwards, which normally already covers the announced segment. It is
 		// passed in only to pull that starting point back if it turns out to be older, never to narrow the replay down
 		// to itself - any other segment written since we last hydrated has to come along too.
-		await HydratePartitionAsync(incremental: true, announcedSegment: newSegment, cancellationToken: cancellationToken);
+		try
+		{
+			await HydratePartitionAsync(incremental: true, announcedSegment: newSegment, cancellationToken: cancellationToken, packOnAdmission: packOnAdmission);
+			lock (_swapLock)
+			{
+				// Ordinary announcements can complete recovery too. A newer failure must survive this replay.
+				if (_admissionRetryVersion == retryVersion)
+				{
+					_admissionRetrySegment = null;
+					_isAdmissionIncomplete = false;
+				}
+			}
+			return true;
+		}
+		catch (PartitionAdmissionException)
+		{
+			lock (_swapLock)
+			{
+				_isAdmissionIncomplete = true;
+				_admissionRetryVersion++;
+				if (_admissionRetrySegment == null || newSegment.CompareTo(_admissionRetrySegment.Value) < 0)
+				{
+					_admissionRetrySegment = newSegment;
+				}
+			}
+			_blockMaintenance?.Schedule(this, RetryAdmissionReplayAsync, _type.ToString(), "replay", _keyspaceId.ToString(), _prefix);
+			throw;
+		}
+	}
+
+	private async Task<BlockRetryOutcome> RetryAdmissionReplayAsync(CancellationToken token)
+	{
+		// Pin resident state before inspecting the retry cursor so dehydration cannot race this attempt.
+		using OperationScope operation = BeginOperation(touchIdle: false);
+		DataStoreSegmentId? segment;
+		lock (_swapLock)
+		{
+			segment = _admissionRetrySegment;
+		}
+		if (segment == null)
+		{
+			return BlockRetryOutcome.Complete;
+		}
+		if (!await IncrementallyHydrateInternalAsync(segment.Value, packOnAdmission: true, token))
+		{
+			return BlockRetryOutcome.Deferred;
+		}
+		lock (_swapLock)
+		{
+			return _admissionRetrySegment == null ? BlockRetryOutcome.Complete : BlockRetryOutcome.More;
+		}
 	}
 }

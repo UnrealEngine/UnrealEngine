@@ -14,8 +14,8 @@ using System.Threading.Tasks;
 using EpicGames.Serialization;
 using Jupiter.Common;
 using Jupiter.DataStore;
-using Jupiter.Implementation;
 using Jupiter.FunctionalTests.Replication;
+using Jupiter.Implementation;
 using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -43,6 +43,7 @@ namespace Jupiter.FunctionalTests.References
 	[DoNotParallelize]
 	public class DataStoreRebuildTests : FunctionalTestBase
 	{
+		protected virtual bool BlockEnabled => false;
 		private const string TestNamespaceName = "test-namespace-datastore-rebuild";
 		private const string TestBucket = "bucket";
 		private static readonly NamespaceId s_testNamespace = new NamespaceId(TestNamespaceName);
@@ -161,10 +162,9 @@ namespace Jupiter.FunctionalTests.References
 				// collection and rebuild explicitly.
 				new KeyValuePair<string, string?>("DataStore:RebuildCron", "0 0 30 2 *"),
 				new KeyValuePair<string, string?>("DataStore:DehydrationEnabled", bool.TrueString),
-				// The compact store is what prod eu-central-1 runs, and it is the only one with a snapshot to fold - so
-				// without this the rebuild/swap tests exercise DictionaryRecordStore, where the deferred fold, MergeIfDue
-				// and the byte budget are all no-ops and none of the write-during-rebuild accounting is reached.
+				// Exercise both packed engines through their production settings and factory.
 				new KeyValuePair<string, string?>("DataStore:CompactPartitionsEnabled", bool.TrueString),
+				new KeyValuePair<string, string?>("DataStore:BlockPartitions:Enabled", BlockEnabled.ToString()),
 				new KeyValuePair<string, string?>("PayloadBuffering:FilesystemTempPayloadRoot", Path.Combine(_rootDir, "temp-payloads")),
 				new KeyValuePair<string, string?>("DataStore:DiskBackedRebuild:MaxSpoolBytes", "67108864"),
 				new KeyValuePair<string, string?>("DataStore:DiskBackedRebuild:MaxConcurrentSpoolBytes", "134217728"),

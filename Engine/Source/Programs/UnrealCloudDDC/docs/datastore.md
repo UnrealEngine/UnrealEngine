@@ -171,10 +171,13 @@ startupProbe:
 
 worker:
   enabled: true
+  startupProbe:
+    enabled: true
+    periodSeconds: 10
+    failureThreshold: 60
   livenessProbe:
     enabled: true
     path: health/live
-    initialDelaySeconds: 600
   readinessProbe:
     enabled: true
     path: health/ready
@@ -203,9 +206,9 @@ helm template unreal-cloud-ddc ./Helm/UnrealCloudDDC \
   > rendered.yaml
 ```
 
-Check the emitted `UnrealCloudDDC`, `DataStore`, `Redis`, `Galileo`, and `S3` sections for both roles. The API example allows ten minutes for startup; replace that budget with measured cold-start time. The current worker template does not emit `worker.startupProbe`, so the overlay sets its liveness initial delay instead. Readiness may fail during startup without restarting the worker. Set any Nginx sidecar probe budget separately.
+Check the emitted `UnrealCloudDDC`, `DataStore`, `Redis`, `Galileo`, and `S3` sections for both roles. The API and worker examples allow approximately ten minutes for startup; replace those budgets with measured cold-start time. The worker startup probe is optional and defaults to disabled. Set any Nginx sidecar probe budget separately.
 
-The current API and worker templates do not emit a configurable `terminationGracePeriodSeconds`. Kubernetes therefore uses its default unless you patch the pod specs through your manifest/post-rendering workflow. Set an explicit measured grace period in both rendered pod specs when refresh draining and final flushing need more time. A value added to Helm values alone is insufficient.
+Configure `terminationGracePeriodSeconds` for the API and `worker.terminationGracePeriodSeconds` for the worker when refresh draining and final flushing need more time. Omitted values retain the Kubernetes default. Size each role from measured shutdown and upload times, then verify both rendered pod specs; the worker does not inherit the API grace period.
 
 ## Startup, Hydration, and Memory
 
@@ -254,11 +257,15 @@ Reads can refresh finalized records whose last log write is more than seven days
 
 Collection removes expired segments from local and remote storage. Rebuilding removes records that remain in memory after their segments were collected. With `DeferRebuildToSchedule: true`, the default, that replay waits for `RebuildCron`, default `0 1 * * *`, with up to 900 seconds of per-pod jitter. `Jupiter.ScheduleTimeZone` selects the IANA time zone; empty means UTC. Each pod rebuilds its own state. Setting `DeferRebuildToSchedule: false` returns rebuilds to collection passes and can put expensive replays back into normal serving hours.
 
-Compact partition rebuilds stage replay payloads in temporary files by default to reduce managed memory use while keeping the existing partition available for reads. Files use the `partition-rebuilds` subdirectory of `PayloadBuffering.FilesystemTempPayloadRoot`. `DataStore.DiskBackedRebuild.Enabled: false` returns subsequent rebuilds to in-memory replay. Cold hydration and incremental merges are unaffected.
+The same schedule packs pending Block values and selectively reclaims partially obsolete blocks, including resident partitions with no collected segments. Fully dead blocks retire promptly; ordinary daytime packing does not compact partially live blocks. A retention rebuild takes precedence when both reasons are pending. Collections and writes that remain unfinished are kept for a later pass, and reclamation never hydrates a cold partition. `DeferRebuildToSchedule: false` changes the timing of retention replay only; resident Block reclamation still uses the schedule.
+
+Compact and Block partition rebuilds stage replay payloads in temporary files by default to reduce managed memory use while keeping the existing partition available for reads. Files use the `partition-rebuilds` subdirectory of `PayloadBuffering.FilesystemTempPayloadRoot`. `DataStore.DiskBackedRebuild.Enabled: false` returns subsequent rebuilds to in-memory replay. Cold hydration and incremental merges are unaffected.
+
+Disk-backed rebuilds resolve keys and spool offsets in small metadata pages, avoiding whole-entry-array copies as the replay index grows. Survivor metadata and spool read order also use pages, and Block builds its final directory leaves directly. Replay metadata follows the peak live key count, and packing metadata follows the survivor count; page-reference arrays and Compact's final snapshot columns can still be large, and disk staging does not impose a total-memory bound.
 
 Size `DiskBackedRebuild.MaxSpoolBytes` and `MaxConcurrentSpoolBytes` for available disk headroom alongside other temporary payloads. The limits count all replayed payload bytes, including overwritten and deleted records. Exhausting a limit or encountering a disk error leaves the serving partition and pending rebuild intact for a retry. Temporary files are removed after each attempt; normal temp cleanup protects active spools and removes abandoned ones. A memory-backed temp directory still consumes container memory.
 
-Track both `datastore.rebuild.pending_segments` and `datastore.rebuild.pending_age`. Pending age continuing beyond the scheduled interval plus jitter and expected run duration indicates unfinished work. Inspect failed/skipped partitions and memory or storage errors. A healthy process or a `nothing pending` log line alone is not a recovery check for missing data.
+Track both `datastore.rebuild.pending_segments` and `datastore.rebuild.pending_age` for retention debt. These gauges exclude resident Block reclamation; scheduled maintenance logs report its reason and outcome separately. Pending age continuing beyond the scheduled interval plus jitter and expected run duration indicates unfinished work. Inspect failed/skipped partitions and memory or storage errors. A healthy process or a `nothing pending` log line alone is not a recovery check for missing data.
 
 ## Background Read Refresh
 
@@ -274,13 +281,11 @@ Workers resolve current state under local mutation coordination. A stale read re
 
 Redis refreshes skip a known newer recent value, including a tombstone. This is not a distributed compare-and-swap: the existing cross-pod ordering limitations still apply to a write that races the check. No new log format or distributed versioning is introduced.
 
-### Refresh Monitoring and Rollout
+### Refresh Monitoring
 
 The queue has no capacity limit. Monitor `datastore.refresh.pending`, `datastore.refresh.oldest_age` (seconds), process memory and `datastore.partition.size`. `datastore.refresh.attempt_duration` measures each attempt in milliseconds with `outcome=success|failure|cancelled`; `datastore.refresh.completion_latency` measures admission through successful completion, including queueing and retry backoff. Other instruments are `datastore.refresh.active`, `datastore.refresh.failures`, `datastore.refresh.retries`, `datastore.refresh.rejected`, and `datastore.refresh.abandoned`. Rejected and abandoned are cumulative UpDownCounters; warnings/errors also identify the affected table, keyspace, prefix and key. Shutdown drain expiry is reported by an error log, not a one-shot counter that can disappear at process exit.
 
-Before enabling a deployment, configure monitoring for increasing abandoned work, sustained failures or oldest pending age, and drain-expiry/final-flush errors. An initial backlog warning threshold is oldest age above five minutes for ten minutes; tighten it against the actual retention margin and measured steady-state traffic. Alert on abandoned work even when pending count returns to zero. Rejections are expected during shutdown; alert when sustained outside deployments. These are rollout requirements and guidance, not provisioned production monitors.
-
-Roll out to a small deployment first. Compare request tail latency, refresh metrics and memory, and verify normal deployments complete their final flush within platform termination grace. Disable the flag and restart to return read refreshes to the request path.
+Disable `DataStore.BackgroundReadRefreshEnabled` and restart to return read refreshes to the request path.
 
 ### Refresh Shutdown and Retention
 
@@ -422,7 +427,7 @@ Useful log events include segment flush/upload failures, the Redis flush-lock ex
 
 For shutdown, drain incoming traffic and allow refresh work and final segment flushing to finish before platform termination. Graceful shutdown attempts to flush every known log after refresh draining. A forced kill can prevent completion. Size pod grace periods using measured worst-case drain and flush times, and verify the worker's rendered pod spec rather than relying on the API's value.
 
-Treat implementation selectors, log/event implementations, enabled services, and in-memory representation changes as restart-required. `CompactPartitionsEnabled` is captured for a table's lifetime; background refresh admission/worker settings also require a restart. Some settings use live options, but that does not make changing the storage topology of a running process supported.
+Treat implementation selectors, log/event implementations, enabled services, and in-memory representation changes as restart-required. `CompactPartitionsEnabled` and `BlockPartitions` selection are captured for a table's lifetime; background refresh admission/worker settings also require a restart. Some settings use live options, but that does not make changing the storage topology of a running process supported.
 
 ## DataStore Settings
 
@@ -430,23 +435,28 @@ These are the current compiled defaults. Apply deployment-specific values in the
 
 | Key | Default | Effect |
 |---|---|---|
-| `Enabled` | `false` | Starts DataStore maintenance services; does not change metadata selectors by itself. |
+| `Enabled` | `false` | Starts general DataStore maintenance services; Block maintenance follows `BlockPartitions.Enabled`. Does not change metadata selectors by itself. |
 | `RootDir` | empty | Writable local directory for segment state and staging, including Redis mode. |
 | `PendingValueTTLSeconds` | `3600` | Redis recent-value lifetime; separate from pending segment expiry. |
 | `MaxParallelReconcileTasks` | CPU count | Startup prefix reconciliation concurrency; `-1` allows unlimited parallelism. |
 | `MaxParallelHydrationTasks` | CPU count | Startup hydration concurrency; zero or less removes this limit. |
 | `SpeculativeHydrationEnabled` | `true` | Global gate for namespace-opted-in Ref startup hydration. |
 | `DehydrationEnabled` | `false` | Enables idle Ref partition eviction using namespace policies. |
-| `CompactPartitionsEnabled` | `true` | Compact in-memory representation for compatible tables; restart required. |
+| `CompactPartitionsEnabled` | `true` | Compact or opted-in Block representation for compatible tables; restart required. |
+| `BlockPartitions.Enabled` | `false` | Experimental Block representation for all compatible tables when CompactPartitionsEnabled is true; restart required. |
+| `BlockPartitions.MaintenanceBytes` | `268435456` (256 MiB) | Shared scratch and reader-retained allowance; minimum 16 MiB, restart required. |
+| `BlockPartitions.MaintenanceConcurrency` | `1` | Maximum admitted maintenance operations sharing that allowance; restart required. |
+| `BlockPartitions.PendingBytes` | `67108864` (64 MiB) | Finite positive per-partition pending payload limit, including reserved foreground writes; restart required. |
+| `BlockPartitions.PendingEntries` | `65536` | Per-partition pending entry limit, including reserved foreground writes; restart required. |
 | `PartitionMergeDeltaBytesBudget` | `536870912` | Pending-write byte budget before folding a compact partition; zero or less disables this byte bound. |
 | `PartitionMergeMaxEntries` | `131072` | Pending-entry ceiling before a compact partition fold. |
 | `PartitionMergeMinEntries` | `4096` | Minimum pending-entry threshold for the fold cadence. |
 | `SegmentReadEntryBatchSize` | `64` | Entry batching during replay; bounded by the reader. |
 | `SegmentReadAheadEnabled` | `true` | Prefetches the next segment during ordered replay. |
 | `DeferRebuildToSchedule` | `true` | Defers the in-memory rebuild after segment collection to the cron pass. |
-| `RebuildCron` | `0 1 * * *` | Rebuild schedule in `Jupiter.ScheduleTimeZone`. |
+| `RebuildCron` | `0 1 * * *` | Retention rebuild and Block reclamation schedule in `Jupiter.ScheduleTimeZone`. |
 | `RebuildJitterSeconds` | `900` | Per-pod scheduling jitter window. |
-| `DiskBackedRebuild.Enabled` | `true` | Stages replay payloads on disk for all compact partition rebuilds; applies to subsequent rebuilds. |
+| `DiskBackedRebuild.Enabled` | `true` | Stages replay payloads on disk for Compact and Block partition rebuilds; applies to subsequent rebuilds. |
 | `DiskBackedRebuild.MaxSpoolBytes` | `68719476736` (64 GiB) | Maximum appended payload bytes per rebuild, including superseded data; must be positive. |
 | `DiskBackedRebuild.MaxConcurrentSpoolBytes` | `137438953472` (128 GiB) | Process-wide allowance for active spools; must be at least `MaxSpoolBytes`. |
 | `BackgroundReadRefreshEnabled` | `false` | Runs read-triggered keep-alive refreshes through hosted workers; restart required. See [background read refresh](#background-read-refresh). |
@@ -454,3 +464,25 @@ These are the current compiled defaults. Apply deployment-specific values in the
 | `BackgroundRefreshMaxAttempts` | `8` | Attempts per admitted refresh; minimum one, read at startup. |
 
 Tune from measurements. Lower startup hydration concurrency when transient memory is the limiting factor; enable Ref dehydration only when the cost of subsequent cold reads is acceptable. Increasing merge budgets reduces the frequency of whole-partition folds at the cost of more pending state. Higher concurrency does not remove the need for memory and disk headroom.
+
+### Experimental block partitions
+
+`DataStore.BlockPartitions.Enabled` defaults to `false`. With `CompactPartitionsEnabled: true`, enabling it selects Block for all single-value tables (Ref, Blob and Cid). Disabling Compact selects Dictionary, and sort-key tables always use Dictionary. Engine and layout are fixed for the lifetime of a table, including newly created partitions and replacement stores after configuration reload; changes require a restart. Startup logs report both requested settings and the selected engine.
+
+Block uses 4 MiB target payload blocks, at most 16,384 records per block and 256-record publication batches with reader handoff. Existing partition merge settings control pending packing; payload mutations and deletions advance Block's cadence, while timestamp/finalization-only updates do not.
+
+Block reserves record slots and pending capacity before foreground log appends. Temporary pending pressure raises `PartitionAdmissionException` before the append; callers can retry after packing progresses. The native record ceiling raises `PartitionCapacityException`. Incremental replay preserves its inclusive segment cursor on pressure and retries automatically. A store replacement waits for admitted writes before publishing. If an object-written callback fails after a successful append, the durable value retains its record slot and the callback remains due for retry even after replay.
+
+HTTP requests that fail because of temporary Block admission pressure return **503 Service Unavailable**. Retry with exponential backoff and jitter; the server does not provide a `Retry-After` estimate. Reference batches keep their HTTP 200 envelope and report 503 on each rejected operation, so inspect each result and retry the failed operations. Admission rejects the affected partition write before its log append; a request spanning multiple stores or operations can already have completed other writes. Galileo continues to report success when Scylla accepts a write even if its secondary DataStore write is rejected.
+
+Packing is queued when the merge cadence is reached or pending storage reaches half its limit. One service-owned packing loop visits each queued partition in turn, packs a bounded block, and continues successful work immediately. Denied work backs off for one second; a 100 ms cancellation interval bounds cooperative packing/reclamation turns and interrupts stalled reader handoffs. A separate single replay loop can finish segments larger than that time slice while packing continues; replay still honors shutdown cancellation and admission pressure. Reclamation deferred from a scheduled attempt is also retried. New partially obsolete blocks still wait for scheduled maintenance. Shutdown cancels and joins both loops before final log flushing, even if joining an executing replay exceeds the host deadline; accepted writes remain recoverable from the same durable logs. Cold hydration and disk rebuild packing wait asynchronously for shared scratch capacity, preserving their private replay state; cancellation releases waiting work. `datastore.block.construction.waiting` reports builders waiting for scratch or reader-retained storage to be released.
+
+Ordinary packing retains the empty pending dictionary's capacity to reduce allocations during later write bursts. Scheduled reclamation releases that capacity even when no payload reclamation remains, and partition clearing releases it as well. Retained slots hold no payloads and are included in `datastore.block.metadata.estimated_bytes`. A delayed schedule can therefore retain metadata capacity after pending payload bytes return to zero.
+
+A payload larger than the packing target or pending-byte allowance uses a dedicated block without an extra payload copy. Admission allows one such oversized write at a time per partition alongside ordinary pending work, and accounts its full reserved bytes; this one-record progress allowance can exceed `PendingBytes`. Ordinary writes retain their separate pending allowance, while additional oversized writes receive a retryable admission rejection until the active oversized reservation or shared retired-reader pressure clears. Cold hydration and disk rebuilds can also exceed `MaintenanceBytes` to load one indivisible record, after all other shared maintenance reservations and retired-reader charges have drained; the full allocation is included in scratch accounting. The limits bound pending work and maintenance overhead, not total datastore or process memory. Size these allowances alongside the resident datastore, concurrent requests and replacement stores.
+
+`datastore.partition.engine` reports the selected engine by table. `datastore.block.*` metrics expose pending and reserved bytes/entries, oldest pending age, retry backlog/outcomes, live/packed/obsolete payloads, estimated metadata, maintenance denials, handoff readers/waits, scratch usage and retired storage. The shared retired total is published once. `jupiter.datastore.block.copied_bytes` and `.duration` report copying and operation duration by table, trigger and outcome; `datastore.maintenance.outcome` reports scheduled results. Metrics use bounded engine/table/reason/outcome dimensions, while retry logs carry keyspace and prefix identifiers. Logical `datastore.partition.size` keeps its existing meaning.
+
+The durable log format and retention rules are unchanged. The current native cold-replay limit is 939,524,096 simultaneous live keys; allocation and available memory can constrain loads sooner. Intermediate replay occupancy can exceed the final survivor count.
+
+To switch back to Compact, drain incoming traffic and shut down normally, allowing refresh draining, Block worker shutdown and final log flushing/upload to complete. Restart with `DataStore.BlockPartitions.Enabled: false` and `DataStore.CompactPartitionsEnabled: true`, using the same durable log storage. Confirm the selected engine in startup logs. The switch changes the in-memory representation and requires no durable-log conversion; the target host still needs enough memory to hydrate the dataset.

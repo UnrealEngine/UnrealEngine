@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -16,8 +17,11 @@ internal sealed class DataStoreMutationLock : IDisposable
 	private readonly Lock _sync = new();
 	private readonly SemaphoreSlim _admission = new(1, 1);
 	private readonly Dictionary<DataStorePartitionKey, Entry> _keys = new();
-	private TaskCompletionSource _idle = CompletedSource();
-	private TaskCompletionSource _fencesIdle = CompletedSource();
+	private TaskCompletionSource? _idle;
+	private TaskCompletionSource? _fencesIdle;
+	// Retain at most one unkeyed entry after a mutation. Live entries still belong to exactly one key.
+	private Entry? _spareEntry;
+	private bool _disposed;
 	private int _active;
 	private int _fences;
 
@@ -28,14 +32,7 @@ internal sealed class DataStoreMutationLock : IDisposable
 		public void Dispose() => Semaphore.Dispose();
 	}
 
-	private static TaskCompletionSource CompletedSource()
-	{
-		TaskCompletionSource source = new(TaskCreationOptions.RunContinuationsAsynchronously);
-		source.SetResult();
-		return source;
-	}
-
-	public async Task<IDisposable> AcquireAsync(DataStorePartitionKey key, CancellationToken token)
+	public async ValueTask<IDisposable> AcquireAsync(DataStorePartitionKey key, CancellationToken token)
 	{
 		await _admission.WaitAsync(token);
 		Entry entry;
@@ -43,13 +40,12 @@ internal sealed class DataStoreMutationLock : IDisposable
 		{
 			lock (_sync)
 			{
-				if (_active++ == 0)
-				{
-					_idle = new(TaskCreationOptions.RunContinuationsAsynchronously);
-				}
+				_active++;
 				if (!_keys.TryGetValue(key, out entry!))
 				{
-					_keys.Add(key, entry = new Entry());
+					entry = _spareEntry ?? new Entry();
+					_spareEntry = null;
+					_keys.Add(key, entry);
 				}
 				entry.Users++;
 			}
@@ -68,7 +64,7 @@ internal sealed class DataStoreMutationLock : IDisposable
 			Release(key, entry, acquired: false);
 			throw;
 		}
-		return new Lease(() => Release(key, entry, acquired: true));
+		return new KeyLease(this, key, entry);
 	}
 
 	public async Task<IDisposable> AcquireExclusiveAsync(CancellationToken token)
@@ -82,7 +78,7 @@ internal sealed class DataStoreMutationLock : IDisposable
 				Task fencesIdle;
 				lock (_sync)
 				{
-					fencesIdle = _fencesIdle.Task;
+					fencesIdle = _fences == 0 ? Task.CompletedTask : (_fencesIdle ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
 				}
 				if (!fencesIdle.IsCompleted)
 				{
@@ -97,7 +93,7 @@ internal sealed class DataStoreMutationLock : IDisposable
 				Task idle;
 				lock (_sync)
 				{
-					idle = _idle.Task;
+					idle = _active == 0 ? Task.CompletedTask : (_idle ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
 				}
 				await idle.WaitAsync(token);
 				return new Lease(() => _admission.Release());
@@ -121,10 +117,7 @@ internal sealed class DataStoreMutationLock : IDisposable
 		{
 			lock (_sync)
 			{
-				if (_fences++ == 0)
-				{
-					_fencesIdle = new(TaskCreationOptions.RunContinuationsAsynchronously);
-				}
+				_fences++;
 			}
 		}
 		finally
@@ -140,7 +133,8 @@ internal sealed class DataStoreMutationLock : IDisposable
 		{
 			if (--_fences == 0)
 			{
-				_fencesIdle.TrySetResult();
+				_fencesIdle?.TrySetResult();
+				_fencesIdle = null;
 			}
 		}
 	}
@@ -156,16 +150,41 @@ internal sealed class DataStoreMutationLock : IDisposable
 			if (--entry.Users == 0)
 			{
 				_keys.Remove(key);
-				entry.Dispose();
+				// All holders and waiters have left; the semaphore is available before it can change keys.
+				if (!_disposed && _spareEntry == null)
+				{
+					_spareEntry = entry;
+				}
+				else
+				{
+					entry.Dispose();
+				}
 			}
 			if (--_active == 0)
 			{
-				_idle.TrySetResult();
+				_idle?.TrySetResult();
+				_idle = null;
 			}
 		}
 	}
 
-	public void Dispose() => _admission.Dispose();
+	public void Dispose()
+	{
+		lock (_sync)
+		{
+			_disposed = true;
+			_spareEntry?.Dispose();
+			_spareEntry = null;
+		}
+		_admission.Dispose();
+	}
+
+	private sealed class KeyLease(DataStoreMutationLock owner, DataStorePartitionKey key, Entry entry) : IDisposable
+	{
+		[SuppressMessage("Usage", "CA2213", Justification = "The lease borrows its owner; disposing it releases one mutation, not the shared lock.")]
+		private DataStoreMutationLock? _owner = owner;
+		public void Dispose() => Interlocked.Exchange(ref _owner, null)?.Release(key, entry, acquired: true);
+	}
 
 	private sealed class Lease(Action release) : IDisposable
 	{

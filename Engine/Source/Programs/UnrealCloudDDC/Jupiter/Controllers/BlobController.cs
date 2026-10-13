@@ -350,6 +350,12 @@ namespace Jupiter.Controllers
 		[HttpPost("")]
 		public async Task<IActionResult> PostAsync([FromBody] BatchCall batch)
 		{
+			async Task<object?> DeleteBatchOpAsync(NamespaceId ns, BlobId id)
+			{
+				await DeleteImplAsync(ns, id);
+				return null;
+			}
+
 			JupiterAclAction MapToAclAction(BatchOp.Operation op)
 			{
 				switch (op)
@@ -440,7 +446,7 @@ namespace Jupiter.Controllers
 							return BadRequest();
 						}
 
-						tasks[index] = DeleteImplAsync(op.Namespace.Value, op.Id).ContinueWith((t, _) => (object?)null, null, TaskScheduler.Current);
+						tasks[index] = DeleteBatchOpAsync(op.Namespace.Value, op.Id);
 						break;
 					default:
 						throw new NotImplementedException($"{op.Op} is not a support op type");
