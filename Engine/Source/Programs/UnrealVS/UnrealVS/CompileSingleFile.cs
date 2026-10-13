@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EnvDTE;
+using EnvDTE80;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
 using System;
@@ -60,10 +61,20 @@ namespace UnrealVS
 				MenuCommand.Enabled =
 					DTE?.ActiveDocument != null
 					// Check if compile score is required and installed
-					&& (MenuCommand.CommandID.ID != CompileAndProfileSingleFileButtonID || CompileScoreHelper.IsInstalled())
+					&& (MenuCommand.CommandID.ID != CompileAndProfileSingleFileButtonID || (CompileScoreHelper.IsInstalled() && IsActivePlatformWindows()))
 					// Check if the requested file is valid
 					&& ValidExtensions.Contains(Path.GetExtension(DTE.ActiveDocument.FullName));
 			}
+		}
+
+		// CompileScore consumes MSVC /d1reportTime output, which other platform toolchains do not produce
+		private static bool IsActivePlatformWindows()
+		{
+			ThreadHelper.ThrowIfNotOnUIThread();
+
+			SolutionConfiguration2 ActiveConfiguration = UnrealVSPackage.Instance.DTE.Solution.SolutionBuild.ActiveConfiguration as SolutionConfiguration2;
+			// UBT appends the architecture to the platform name, e.g. Win64-arm64
+			return ActiveConfiguration != null && (ActiveConfiguration.PlatformName == "Win64" || ActiveConfiguration.PlatformName.StartsWith("Win64-", StringComparison.Ordinal));
 		}
 
 		void CompileSingleFileButtonHandler(object Sender, EventArgs Args)

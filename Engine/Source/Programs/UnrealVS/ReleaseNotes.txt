@@ -1,3 +1,6 @@
+1.92.0.2
+* Disable Compile and Profile Single File when the active platform is not Win64, since CompileScore needs MSVC timing output.
+
 1.92.0.1
 * Show UnrealVS settings natively in Visual Studio's modern Settings UI.
 * Preserve legacy option storage, defaults, automation and Apply/Cancel behavior on older VS.
