@@ -20,7 +20,7 @@
 // so nothing goes red and the whole Python suite just stops appearing.
 BEGIN_DEFINE_SPEC(
 	FPythonTestRunnerIntegrationTest,
-	"AIAssistant.PythonScriptPlugin.PythonTestRunnerIntegrationTest",
+	"System.Plugins.PythonScriptPlugin.PythonTestRunnerIntegrationTest",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 private:
 	// The bridge Python registered. Null means Python is absent, or its bridge failed to

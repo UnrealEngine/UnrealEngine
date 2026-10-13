@@ -4649,7 +4649,7 @@ bool FPythonContentModuleLifecycleTestBase::RunContentModuleNaming(
 	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonPluginUnmountTest, FPythonContentModuleLifecycleTestBase, "Python.ContentModuleLifecycle.PluginUnmount", PythonContentModuleLifecycleTests::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonPluginUnmountTest, FPythonContentModuleLifecycleTestBase, "System.Plugins.PythonScriptPlugin.ContentModuleLifecycle.PluginUnmount", PythonContentModuleLifecycleTests::TestFlags)
 bool FPythonPluginUnmountTest::RunTest(const FString& Parameters)
 {
 	PluginCleanupRoots.Reset();
@@ -4676,7 +4676,7 @@ bool FPythonPluginUnmountTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonCallbackOwnershipTest, FPythonContentModuleLifecycleTestBase, "Python.ContentModuleLifecycle.CallbackOwnership", PythonContentModuleLifecycleTests::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonCallbackOwnershipTest, FPythonContentModuleLifecycleTestBase, "System.Plugins.PythonScriptPlugin.ContentModuleLifecycle.CallbackOwnership", PythonContentModuleLifecycleTests::TestFlags)
 bool FPythonCallbackOwnershipTest::RunTest(const FString& Parameters)
 {
 	RunPhase(TEXT("CallbackAttributionAndExplicitOwnership"), &FPythonCallbackOwnershipTest::RunContentModuleCallbackOwnership);
@@ -4689,7 +4689,7 @@ bool FPythonCallbackOwnershipTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonTeardownCallbackLifetimeTest, FPythonContentModuleLifecycleTestBase, "Python.ContentModuleLifecycle.TeardownCallbackLifetime", PythonContentModuleLifecycleTests::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonTeardownCallbackLifetimeTest, FPythonContentModuleLifecycleTestBase, "System.Plugins.PythonScriptPlugin.ContentModuleLifecycle.TeardownCallbackLifetime", PythonContentModuleLifecycleTests::TestFlags)
 bool FPythonTeardownCallbackLifetimeTest::RunTest(const FString& Parameters)
 {
 	using namespace PythonContentModuleLifecycleTests;
@@ -4766,7 +4766,7 @@ bool FPythonTeardownCallbackLifetimeTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonTickerCallableLifetimeTest, FPythonContentModuleLifecycleTestBase, "Python.ContentModuleLifecycle.TickerCallableLifetime", PythonContentModuleLifecycleTests::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonTickerCallableLifetimeTest, FPythonContentModuleLifecycleTestBase, "System.Plugins.PythonScriptPlugin.ContentModuleLifecycle.TickerCallableLifetime", PythonContentModuleLifecycleTests::TestFlags)
 bool FPythonTickerCallableLifetimeTest::RunTest(const FString& Parameters)
 {
 	using namespace PythonContentModuleLifecycleTests;
@@ -4836,7 +4836,7 @@ bool FPythonTickerCallableLifetimeTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonStartupWorkerOwnershipTest, FPythonContentModuleLifecycleTestBase, "Python.ContentModuleLifecycle.StartupWorkerOwnership", PythonContentModuleLifecycleTests::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonStartupWorkerOwnershipTest, FPythonContentModuleLifecycleTestBase, "System.Plugins.PythonScriptPlugin.ContentModuleLifecycle.StartupWorkerOwnership", PythonContentModuleLifecycleTests::TestFlags)
 bool FPythonStartupWorkerOwnershipTest::RunTest(const FString& Parameters)
 {
 	using namespace PythonContentModuleLifecycleTests;
@@ -4888,7 +4888,7 @@ bool FPythonStartupWorkerOwnershipTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonWorkerCallbackRegistrationTest, FPythonContentModuleLifecycleTestBase, "Python.ContentModuleLifecycle.WorkerCallbackRegistration", PythonContentModuleLifecycleTests::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonWorkerCallbackRegistrationTest, FPythonContentModuleLifecycleTestBase, "System.Plugins.PythonScriptPlugin.ContentModuleLifecycle.WorkerCallbackRegistration", PythonContentModuleLifecycleTests::TestFlags)
 bool FPythonWorkerCallbackRegistrationTest::RunTest(const FString& Parameters)
 {
 	using namespace PythonContentModuleLifecycleTests;
@@ -4972,21 +4972,21 @@ bool FPythonWorkerCallbackRegistrationTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonResourceLifecycleTest, FPythonContentModuleLifecycleTestBase, "Python.ContentModuleLifecycle.ResourceLifecycle", PythonContentModuleLifecycleTests::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonResourceLifecycleTest, FPythonContentModuleLifecycleTestBase, "System.Plugins.PythonScriptPlugin.ContentModuleLifecycle.ResourceLifecycle", PythonContentModuleLifecycleTests::TestFlags)
 bool FPythonResourceLifecycleTest::RunTest(const FString& Parameters)
 {
 	RunPhase(TEXT("ResourcesAndLeaks"), &FPythonResourceLifecycleTest::RunContentModuleResources);
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonBatchAndDependencyUnloadTest, FPythonContentModuleLifecycleTestBase, "Python.ContentModuleLifecycle.BatchAndDependencyUnload", PythonContentModuleLifecycleTests::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonBatchAndDependencyUnloadTest, FPythonContentModuleLifecycleTestBase, "System.Plugins.PythonScriptPlugin.ContentModuleLifecycle.BatchAndDependencyUnload", PythonContentModuleLifecycleTests::TestFlags)
 bool FPythonBatchAndDependencyUnloadTest::RunTest(const FString& Parameters)
 {
 	RunPhase(TEXT("Unload.SharedExplicitAndImplicitDependencyBatches"), &FPythonBatchAndDependencyUnloadTest::RunContentModuleBatchUnload);
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonPermissionsTest, FPythonContentModuleLifecycleTestBase, "Python.ContentModuleLifecycle.Permissions", PythonContentModuleLifecycleTests::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonPermissionsTest, FPythonContentModuleLifecycleTestBase, "System.Plugins.PythonScriptPlugin.ContentModuleLifecycle.Permissions", PythonContentModuleLifecycleTests::TestFlags)
 bool FPythonPermissionsTest::RunTest(const FString& Parameters)
 {
 	RunPhase(TEXT("RestrictiveMode.SharedModesAndSitePackagePermissions"), &FPythonPermissionsTest::RunContentModulePermissionModes);
@@ -5005,7 +5005,7 @@ bool FPythonPermissionsTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonNamingAndPathsTest, FPythonContentModuleLifecycleTestBase, "Python.ContentModuleLifecycle.NamingAndPaths", PythonContentModuleLifecycleTests::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonNamingAndPathsTest, FPythonContentModuleLifecycleTestBase, "System.Plugins.PythonScriptPlugin.ContentModuleLifecycle.NamingAndPaths", PythonContentModuleLifecycleTests::TestFlags)
 bool FPythonNamingAndPathsTest::RunTest(const FString& Parameters)
 {
 	using namespace PythonContentModuleLifecycleTests;
@@ -5040,14 +5040,14 @@ bool FPythonNamingAndPathsTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonStartupNamespaceTest, FPythonContentModuleLifecycleTestBase, "Python.ContentModuleLifecycle.StartupNamespace", PythonContentModuleLifecycleTests::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonStartupNamespaceTest, FPythonContentModuleLifecycleTestBase, "System.Plugins.PythonScriptPlugin.ContentModuleLifecycle.StartupNamespace", PythonContentModuleLifecycleTests::TestFlags)
 bool FPythonStartupNamespaceTest::RunTest(const FString& Parameters)
 {
 	RunPhase(TEXT("StartupNamespace/SharedErrorsReloadAndExportOrder"), &FPythonStartupNamespaceTest::RunContentModuleStartupNamespace);
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonImportAndGlobalCleanupTest, FPythonContentModuleLifecycleTestBase, "Python.ContentModuleLifecycle.ImportAndGlobalCleanup", PythonContentModuleLifecycleTests::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonImportAndGlobalCleanupTest, FPythonContentModuleLifecycleTestBase, "System.Plugins.PythonScriptPlugin.ContentModuleLifecycle.ImportAndGlobalCleanup", PythonContentModuleLifecycleTests::TestFlags)
 bool FPythonImportAndGlobalCleanupTest::RunTest(const FString& Parameters)
 {
 	RunPhase(TEXT("SharedImportAndGlobalCleanup"), &FPythonImportAndGlobalCleanupTest::RunContentModuleImportAndGlobalCleanup);
@@ -5055,7 +5055,7 @@ bool FPythonImportAndGlobalCleanupTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonDeferredLifecycleTest, FPythonContentModuleLifecycleTestBase, "Python.ContentModuleLifecycle.DeferredLifecycle", PythonContentModuleLifecycleTests::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonDeferredLifecycleTest, FPythonContentModuleLifecycleTestBase, "System.Plugins.PythonScriptPlugin.ContentModuleLifecycle.DeferredLifecycle", PythonContentModuleLifecycleTests::TestFlags)
 bool FPythonDeferredLifecycleTest::RunTest(const FString& Parameters)
 {
 	RunPhase(TEXT("Unload.RestorePendingContentModulesRequiresOriginalProducer"), &FPythonDeferredLifecycleTest::RunContentModuleRemovedProducerRestore);
@@ -5067,14 +5067,14 @@ bool FPythonDeferredLifecycleTest::RunTest(const FString& Parameters)
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonLoadedNotificationsTest, FPythonContentModuleLifecycleTestBase, "Python.ContentModuleLifecycle.LoadedNotifications", PythonContentModuleLifecycleTests::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonLoadedNotificationsTest, FPythonContentModuleLifecycleTestBase, "System.Plugins.PythonScriptPlugin.ContentModuleLifecycle.LoadedNotifications", PythonContentModuleLifecycleTests::TestFlags)
 bool FPythonLoadedNotificationsTest::RunTest(const FString& Parameters)
 {
 	RunPhase(TEXT("ReplayReentrantAndSubsequentLoads"), &FPythonLoadedNotificationsTest::RunContentModuleLoadedNotifications);
 	return !HasAnyErrors();
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonUnloadedNotificationsTest, FPythonContentModuleLifecycleTestBase, "Python.ContentModuleLifecycle.UnloadedNotifications", PythonContentModuleLifecycleTests::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonUnloadedNotificationsTest, FPythonContentModuleLifecycleTestBase, "System.Plugins.PythonScriptPlugin.ContentModuleLifecycle.UnloadedNotifications", PythonContentModuleLifecycleTests::TestFlags)
 bool FPythonUnloadedNotificationsTest::RunTest(const FString& Parameters)
 {
 	RunPhase(TEXT("BatchReloadPendingAndDeferredCompletion"), &FPythonUnloadedNotificationsTest::RunContentModuleUnloadedNotifications);

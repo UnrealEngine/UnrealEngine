@@ -113,7 +113,7 @@ public:
 
 BEGIN_DEFINE_SPEC(
 	FPythonTestRunnerTest,
-	"AIAssistant.PythonScriptPlugin.PythonTestRunnerTest",
+	"System.Plugins.PythonScriptPlugin.PythonTestRunnerTest",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 private:
 	static FPythonTestRunnerSearchOptions GetSearchOptions(const FString& TestNameGlob)
