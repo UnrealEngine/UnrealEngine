@@ -7,6 +7,7 @@
 #include "IAnimationEditor.h"
 #include "IAnimationEditorModule.h"
 #include "RigDependencyGraph/RigDependencyGraphPanelNodeFactory.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 
 class UControlRigRuntimeAsset;
 class IControlRigBaseEditor;
@@ -94,5 +95,8 @@ private:
 	/** Guids for registered functions for creating custom UObjects for space and constraint channels for scripting*/
 	FGuid SpaceCustomChannelGuid;
 	FGuid ConstraintCustomChannelGuid;
+
+	/** Registers UControlRigSequencerEditorLibrary as an AI toolset */
+	TOptional<UE::Toolset::FToolsetRegistration> SequencerEditorLibraryToolsetRegistration;
 
 };

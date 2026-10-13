@@ -13,6 +13,7 @@
 #include "ISequencerModule.h"
 #include "IAssetTools.h"
 #include "ControlRigEditorStyle.h"
+#include "ControlRigSequencerEditorLibrary.h"
 #include "Editor/RigVMEditorStyle.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "Framework/Application/SlateApplication.h"
@@ -373,7 +374,9 @@ void FControlRigEditorModule::StartupModule()
 
 	SpaceCustomChannelGuid = UMovieSceneSectionExtensions::SetGetCustomChannelsFunction(RegisterSpaceChannel);
 	ConstraintCustomChannelGuid = UMovieSceneSectionExtensions::SetGetCustomChannelsFunction(RegisterConstraintChannel);
-	
+
+	SequencerEditorLibraryToolsetRegistration.Emplace(UControlRigSequencerEditorLibrary::StaticClass());
+
 	if (UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu"))
 	{
 		if (FToolMenuSection* Section = Menu->FindSection("CommonAssetActions"))
@@ -503,6 +506,7 @@ void FControlRigEditorModule::ShutdownModule()
 	}
 	UMovieSceneSectionExtensions::RemoveGetCustomChannelsFunction(SpaceCustomChannelGuid);
 	UMovieSceneSectionExtensions::RemoveGetCustomChannelsFunction(ConstraintCustomChannelGuid);
+	SequencerEditorLibraryToolsetRegistration.Reset();
 }
 
 void FControlRigEditorModule::UpgradeAssetToStorePromises(IControlRigEditorAssetInterface& InAsset)

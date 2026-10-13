@@ -13,8 +13,9 @@ namespace UnrealBuildTool.Rules
 					"AppFramework",
                     "RigVMEditor",
 					"CurveEditor",
-                    "InteractiveToolsFramework", 
-                    "TweeningUtilsEditor"
+                    "InteractiveToolsFramework",
+                    "TweeningUtilsEditor",
+					"ToolsetCore"
 				}
 			);
 

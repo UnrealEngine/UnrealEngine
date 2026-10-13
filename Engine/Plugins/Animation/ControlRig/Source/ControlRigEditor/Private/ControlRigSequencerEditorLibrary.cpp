@@ -69,6 +69,19 @@
 
 #define LOCTEXT_NAMESPACE "ControlrigSequencerEditorLibrary"
 
+TArray<FName> UControlRigSequencerEditorLibrary::GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+{
+	if (Provider.GetInterface() && Provider->IsRestricted())
+	{
+		// Hide FBX file import and export from restricted hosts.
+		return {
+			GET_FUNCTION_NAME_CHECKED(UControlRigSequencerEditorLibrary, ImportFBXToControlRigTrack),
+			GET_FUNCTION_NAME_CHECKED(UControlRigSequencerEditorLibrary, ExportFBXFromControlRigSection)
+		};
+	}
+	return {};
+}
+
 TArray<UControlRig*> UControlRigSequencerEditorLibrary::GetVisibleControlRigs()
 {
 	TArray<UControlRig*> ControlRigs;
@@ -1010,7 +1023,7 @@ TArray<FTransform> UControlRigSequencerEditorLibrary::GetActorWorldTransforms(UL
 {
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
 	TArray<FTransform> OutWorldTransforms;
-	if (WeakSequencer.IsValid() && Actor)
+	if (WeakSequencer.IsValid() && Actor && LevelSequence && LevelSequence->GetMovieScene())
 	{
 		FActorForWorldTransforms Actors;
 		Actors.Actor = Actor;
@@ -1040,7 +1053,7 @@ TArray<FTransform> UControlRigSequencerEditorLibrary::GetSkeletalMeshComponentWo
 {
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
 	TArray<FTransform> OutWorldTransforms;
-	if (WeakSequencer.IsValid() && SkeletalMeshComponent)
+	if (WeakSequencer.IsValid() && SkeletalMeshComponent && LevelSequence && LevelSequence->GetMovieScene())
 	{
 		FActorForWorldTransforms Actors;
 		AActor* Actor = SkeletalMeshComponent->GetTypedOuter<AActor>();
@@ -1127,7 +1140,7 @@ static void LocalSetControlRigWorldTransforms(ULevelSequence* LevelSequence,UCon
 	const TArray<FTransform>& WorldTransforms, EMovieSceneTimeUnit TimeUnit)
 {
 	TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset();
-	if (SequencerPtr && ControlRig)
+	if (SequencerPtr && ControlRig && LevelSequence && LevelSequence->GetMovieScene() && InFrames.Num() == WorldTransforms.Num())
 	{
 		if (TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding())
 		{
@@ -1142,7 +1155,12 @@ static void LocalSetControlRigWorldTransforms(ULevelSequence* LevelSequence,UCon
 						TArray<FFrameNumber> Frames;
 						ConvertFramesToTickResolution(LevelSequence->GetMovieScene(), InFrames, TimeUnit, Frames);
 
-						UMovieScene* MovieScene = SequencerPtr->GetFocusedMovieSceneSequence()->GetMovieScene();
+						UMovieSceneSequence* FocusedSequence = SequencerPtr->GetFocusedMovieSceneSequence();
+						UMovieScene* MovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+						if (MovieScene == nullptr)
+						{
+							return;
+						}
 						FFrameRate TickResolution = MovieScene->GetTickResolution();
 						FRigControlModifiedContext Context;
 						Context.SetKey = SetKey;
@@ -2291,6 +2309,7 @@ static bool GetControlRigValue(ISequencer* Sequencer, UControlRig* ControlRig, c
 		FMovieSceneSequenceTransform RootToLocalTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped();
 		bool bVal = LocalGetControlRigControlValues(Sequencer, Sequencer->GetFocusedMovieSceneSequence(), Template, RootToLocalTransform,
 			ControlRig, ControlName,TimeUnit, Frames, OutValues);
+		Sequencer->RequestEvaluate();
 		if (bVal)
 		{
 			OutValue = OutValues[0];
@@ -3616,17 +3635,13 @@ bool UControlRigSequencerEditorLibrary::ImportFBXToControlRigTrack(UWorld* World
 	const FString& ImportFilename)
 {
 
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
+	UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
 	if (!MovieScene || MovieScene->IsReadOnly() || !InTrack)
 	{
 		return false;
 	}
 
 	bool bValid = false;
-	ALevelSequenceActor* OutActor;
-	FMovieSceneSequencePlaybackSettings Settings;
-	ULevelSequencePlayer* Player = ULevelSequencePlayer::CreateLevelSequencePlayer(World, Sequence, Settings, OutActor);
-
 	INodeAndChannelMappings* ChannelMapping = Cast<INodeAndChannelMappings>(InTrack);
 	if (ChannelMapping)
 	{
@@ -3844,7 +3859,7 @@ bool UControlRigSequencerEditorLibrary::SetControlRigSpace(ULevelSequence* Level
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
 	bool bValid = false;
 
-	if (WeakSequencer.IsValid() && ControlRig && ControlName != NAME_None)
+	if (WeakSequencer.IsValid() && ControlRig && ControlName != NAME_None && LevelSequence && LevelSequence->GetMovieScene())
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
@@ -3982,7 +3997,7 @@ bool UControlRigSequencerEditorLibrary::DeleteControlRigSpace(ULevelSequence* Le
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
 	bool bValid = false;
 
-	if (WeakSequencer.IsValid() && ControlRig && ControlName != NAME_None)
+	if (WeakSequencer.IsValid() && ControlRig && ControlName != NAME_None && LevelSequence && LevelSequence->GetMovieScene())
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
@@ -4039,7 +4054,7 @@ bool UControlRigSequencerEditorLibrary::MoveControlRigSpace(ULevelSequence* Leve
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
 	bool bValid = false;
 
-	if (WeakSequencer.IsValid() && ControlRig && ControlName != NAME_None)
+	if (WeakSequencer.IsValid() && ControlRig && ControlName != NAME_None && LevelSequence && LevelSequence->GetMovieScene())
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{

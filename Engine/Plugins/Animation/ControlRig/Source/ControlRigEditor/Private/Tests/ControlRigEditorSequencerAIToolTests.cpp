@@ -1,0 +1,126 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ControlRigSequencerEditorLibrary.h"
+#include "Tests/ControlRigEditorSequencerTestPermissionProvider.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Containers/Set.h"
+#include "Misc/AutomationTest.h"
+#include "ToolsetCore/ToolsetProvider.h"
+#include "UObject/Class.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UnrealType.h"
+
+namespace UE::ControlRigEditor::Tests
+{
+	// Functions exposed to MCP as read-only tools.
+	static const TSet<FName>& GetSequencerEditorLibraryReadTools()
+	{
+		static const TSet<FName> ReadNames = {
+			"GetVisibleControlRigs", "GetControlRigs", "GetLinkedAnimTrack", "GetConstraintKeys", "GetConstraintsForHandle",
+			"GetActorWorldTransform", "GetActorWorldTransforms", "GetSkeletalMeshComponentWorldTransform", "GetSkeletalMeshComponentWorldTransforms",
+			"GetControlValues", "BatchGetControlTransforms", "GetControlRigWorldTransform", "GetControlRigWorldTransforms",
+			"GetLocalControlRigFloat", "GetLocalControlRigFloats", "GetLocalControlRigBool", "GetLocalControlRigBools",
+			"GetLocalControlRigInt", "GetLocalControlRigInts", "GetLocalControlRigVector2D", "GetLocalControlRigVector2Ds",
+			"GetLocalControlRigPosition", "GetLocalControlRigPositions", "GetLocalControlRigRotator", "GetLocalControlRigRotators",
+			"GetLocalControlRigScale", "GetLocalControlRigScales", "GetLocalControlRigEulerTransform", "GetLocalControlRigEulerTransforms",
+			"GetLocalControlRigTransformNoScale", "GetLocalControlRigTransformNoScales", "GetLocalControlRigTransform", "GetLocalControlRigTransforms",
+			"GetDefaultParentKey", "GetWorldSpaceReferenceKey", "GetControlsMask", "GetControlRigPriorityOrder",
+			"IsFKControlRig", "IsLayeredControlRig", "GetFKControlRigApplyMode", "GetAnimLayerIndex"
+		};
+		return ReadNames;
+	}
+
+	// Script functions intentionally not exposed to MCP: deprecated, interactive state, or output-only reference parameters.
+	static const TSet<FName>& GetSequencerEditorLibraryUnexposedFunctions()
+	{
+		static const TSet<FName> Names = {
+			"FindOrCreateControlRigTrack", "LoadAnimSequenceIntoControlRigSection", "BakeToControlRig", "MergeAnimLayers",
+			"SetInteraction", "SmartReduce", "BakeConstraints"
+		};
+		return Names;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerAIToolsSurfaceTest,
+	"AI.ControlRigEditorSequencer.AITools.Surface",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerAIToolsSurfaceTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+
+	const UClass* LibraryClass = UControlRigSequencerEditorLibrary::StaticClass();
+	TestTrue(TEXT("Library is a toolset provider"), LibraryClass->ImplementsInterface(UToolsetProvider::StaticClass()));
+
+	const TSet<FName>& ReadNames = GetSequencerEditorLibraryReadTools();
+	const TSet<FName>& UnexposedNames = GetSequencerEditorLibraryUnexposedFunctions();
+
+	int32 ToolCount = 0;
+	int32 ReadCount = 0;
+	for (TFieldIterator<UFunction> Function(LibraryClass, EFieldIteratorFlags::ExcludeSuper); Function; ++Function)
+	{
+		const FName Name = Function->GetFName();
+		const bool bScriptExposed = Function->HasAnyFunctionFlags(FUNC_BlueprintCallable) || Function->HasMetaData(TEXT("PythonCallable"));
+		if (!bScriptExposed)
+		{
+			continue;
+		}
+
+		const bool bAICallable = Function->HasMetaData(TEXT("AICallable"));
+		if (UnexposedNames.Contains(Name))
+		{
+			TestFalse(FString::Printf(TEXT("%s is not an AI tool"), *Name.ToString()), bAICallable);
+			continue;
+		}
+
+		if (!TestTrue(FString::Printf(TEXT("%s is an AI tool"), *Name.ToString()), bAICallable))
+		{
+			continue;
+		}
+
+		++ToolCount;
+		TestTrue(FString::Printf(TEXT("%s uses static dispatch"), *Name.ToString()), Function->HasAnyFunctionFlags(FUNC_Static));
+		TestTrue(FString::Printf(TEXT("%s keeps its Blueprint signature"), *Name.ToString()), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
+
+		const bool bRead = ReadNames.Contains(Name);
+		ReadCount += bRead ? 1 : 0;
+		TestEqual(FString::Printf(TEXT("%s access mode"), *Name.ToString()), Function->GetMetaData(TEXT("AIAccessMode")),
+			bRead ? FString(TEXT("Read")) : FString(TEXT("Write")));
+	}
+
+	TestEqual(TEXT("Every read tool exists"), ReadCount, ReadNames.Num());
+	TestEqual(TEXT("AI tool count"), ToolCount, 129);
+
+	for (const FName& Name : UnexposedNames)
+	{
+		TestNotNull(FString::Printf(TEXT("%s exists"), *Name.ToString()), LibraryClass->FindFunctionByName(Name));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerAIToolsToHideTest,
+	"AI.ControlRigEditorSequencer.AITools.ToolsToHide",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerAIToolsToHideTest::RunTest(const FString& Parameters)
+{
+	UControlRigSequencerEditorLibrary* Library = GetMutableDefault<UControlRigSequencerEditorLibrary>();
+
+	TStrongObjectPtr<UControlRigEditorSequencerTestPermissionProvider> Provider(NewObject<UControlRigEditorSequencerTestPermissionProvider>());
+	const TScriptInterface<IToolsetPermissionProvider> ProviderInterface(Provider.Get());
+	TestTrue(TEXT("An unrestricted host sees every tool"), IToolsetProvider::Execute_GetToolsToHide(Library, ProviderInterface).IsEmpty());
+
+	Provider->bRestricted = true;
+	const TArray<FName> Hidden = IToolsetProvider::Execute_GetToolsToHide(Library, ProviderInterface);
+	TestEqual(TEXT("A restricted host hides the FBX tools"), Hidden.Num(), 2);
+	for (const FName Name : { FName(TEXT("ImportFBXToControlRigTrack")), FName(TEXT("ExportFBXFromControlRigSection")) })
+	{
+		TestTrue(FString::Printf(TEXT("A restricted host hides %s"), *Name.ToString()), Hidden.Contains(Name));
+		TestNotNull(FString::Printf(TEXT("%s names a library function"), *Name.ToString()), Library->FindFunction(Name));
+	}
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
