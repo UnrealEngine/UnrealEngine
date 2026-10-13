@@ -21,6 +21,7 @@ namespace UE::UAF::LayeringEditor
 		virtual const FSlateBrush* GetItemIcon(const FWorkspaceOutlinerItemExport& Export) const override;
 		virtual bool HandleSelected(const FToolMenuContext& ToolMenuContext) const override;
 		virtual bool HandleDoubleClick(const FToolMenuContext& ToolMenuContext) const override;
+		virtual int32 GetSortPriority(const FWorkspaceOutlinerItemExport& Export) const override;
 	};
 }
 

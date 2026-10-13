@@ -55,6 +55,8 @@ public:
 	}
 	virtual bool HandleSelected(const FToolMenuContext& ToolMenuContext) const { return false; }
 	virtual bool IsExpandedByDefault() const { return true; }
+	// Siblings are sorted by ascending priority first and by display string second, so items that share a priority stay alphabetical
+	virtual int32 GetSortPriority(const FWorkspaceOutlinerItemExport& Export) const { return 0; }
 };
 
 }

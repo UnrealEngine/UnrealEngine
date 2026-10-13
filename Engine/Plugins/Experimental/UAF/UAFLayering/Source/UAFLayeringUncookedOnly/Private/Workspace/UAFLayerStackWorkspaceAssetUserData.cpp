@@ -47,6 +47,7 @@ void UUAFLayerStackWorkspaceAssetUserData::GetWorkspaceAssetExports(FAssetRegist
 				
 				FUAFLayerStackLayerOutlinerData& AssetData = LayerExport.GetData().GetMutable<FUAFLayerStackLayerOutlinerData>();
 				AssetData.LayerName = Layer->GetLayerName();
+				AssetData.LayerIndex = EditorData->GetIndexForLayer(Layer.Get());
 				
 				// Add UObjects referenced by layers to the export 
 				TArray<const UObject*> ReferencedObjects;
