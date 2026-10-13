@@ -311,7 +311,7 @@ private:
 		if (IsReserved())
 		{
 			// Byte address buffers need sizes in multiples of 16 bytes.
-			const int64 ValueAlignment = FMath::LeastCommonMultiplier(16, int32(sizeof(ValueType))) / int64(sizeof(ValueType));
+			const int64 ValueAlignment = 16 / FMath::GreatestCommonDivisor(16, int32(sizeof(ValueType)));
 			const int64 ReservedNumValues = AlignDown(int64(ReservedBytes / sizeof(ValueType)), ValueAlignment);
 			const int64 RequestedNumValues = Align(int64(InNumValues), ValueAlignment);
 			NumValues = int32(FMath::Max<int64>(RequestedNumValues, FMath::Min<int64>(NumValues, ReservedNumValues)));
