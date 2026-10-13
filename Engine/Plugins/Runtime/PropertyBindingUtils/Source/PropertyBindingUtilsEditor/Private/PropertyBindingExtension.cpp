@@ -439,19 +439,48 @@ void FCachedBindingData::AddBinding(TConstArrayView<FBindingChainElement> InBind
 	FPropertyBindingPath SourcePath;
 	MakeStructPropertyPathFromBindingChain(StructID, SourceBindingChain, DataView, SourcePath);
 
-	UObject* BindingOwnerObject = WeakBindingsOwner.GetObject();
-	BindingOwnerObject->Modify();
+	[[maybe_unused]] const bool bBindingSet = SetBinding(BindableStruct, SourcePath, TargetPath);
+}
 
-	// Allow derived classes to handle the bindings
-	const bool bBindingHandled = AddBindingInternal(BindableStruct, SourcePath, TargetPath);
-	if (bBindingHandled == false)
+bool FCachedBindingData::SetBinding(TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor, FPropertyBindingPath& InOutSourcePath, const FPropertyBindingPath& InTargetPath)
+{
+	IPropertyBindingBindingCollectionOwner* BindingOwner = WeakBindingsOwner.Get();
+	FPropertyBindingBindingCollection* Bindings = BindingOwner != nullptr ? BindingOwner->GetEditorPropertyBindings() : nullptr;
+	if (Bindings == nullptr)
 	{
-		BindingsCollection->AddBinding(SourcePath, TargetPath);
+		return false;
+	}
+
+	if (!ValidateBinding(InDescriptor, InOutSourcePath, InTargetPath, nullptr))
+	{
+		return false;
+	}
+
+	SetBindingInternal(InDescriptor, InOutSourcePath, InTargetPath);
+	return true;
+}
+
+bool FCachedBindingData::ValidateBinding(TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor,
+	const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath, const FPropertyCreationDescriptor* InNewParameter) const
+{
+	return true;
+}
+
+void FCachedBindingData::SetBindingInternal(TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor, FPropertyBindingPath& InOutSourcePath, const FPropertyBindingPath& InTargetPath)
+{
+	IPropertyBindingBindingCollectionOwner* BindingOwner = WeakBindingsOwner.Get();
+	FPropertyBindingBindingCollection* Bindings = BindingOwner->GetEditorPropertyBindings();
+	WeakBindingsOwner.GetObject()->Modify();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const bool bHandled = AddBindingInternal(InDescriptor, InOutSourcePath, InTargetPath);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (!bHandled)
+	{
+		Bindings->AddBinding(InOutSourcePath, InTargetPath);
 	}
 
 	UpdateData();
-
-	BindingOwner->OnPropertyBindingChanged(SourcePath, TargetPath);
+	BindingOwner->OnPropertyBindingChanged(InOutSourcePath, InTargetPath);
 }
 
 bool FCachedBindingData::HasBinding(const FPropertyBindingBindingCollection::ESearchMode SearchMode) const
@@ -903,8 +932,6 @@ void FCachedBindingData::PromoteToParameter(const FName InPropertyName, TConstSt
 
 	const FGuid StructID = InStructDesc.Get().ID;
 
-	const FScopedTransaction Transaction(LOCTEXT("PromoteToParameter", "Promote to Parameter"));
-
 	TArray<FPropertyCreationDescriptor, TFixedAllocator<1>> PropertyCreationDescs;
 	{
 		FPropertyCreationDescriptor& PropertyCreationDesc = PropertyCreationDescs.AddDefaulted_GetRef();
@@ -929,17 +956,20 @@ void FCachedBindingData::PromoteToParameter(const FName InPropertyName, TConstSt
 		}
 	}
 
+	const FPropertyBindingPath ProposedSourcePath(StructID, PropertyCreationDescs[0].PropertyDesc.Name);
+	if (!ValidateBinding(InStructDesc, ProposedSourcePath, TargetPath, &PropertyCreationDescs[0]))
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("PromoteToParameter", "Promote to Parameter"));
 	Cast<UObject>(BindingsOwner)->Modify();
 
 	BindingsOwner->CreateParametersForStruct(StructID, /*InOut*/PropertyCreationDescs);
 
 	// Use the name in PropertyDescs, as it might contain a different name than the desired InPropertyName (for uniqueness)
-	const FPropertyBindingPath SourcePath(StructID, PropertyCreationDescs[0].PropertyDesc.Name);
-	EditorBindings->AddBinding(SourcePath, TargetPath);
-
-	UpdateData();
-
-	BindingsOwner->OnPropertyBindingChanged(SourcePath, TargetPath);
+	FPropertyBindingPath SourcePath(StructID, PropertyCreationDescs[0].PropertyDesc.Name);
+	SetBindingInternal(InStructDesc, SourcePath, TargetPath);
 }
 
 void FCachedBindingData::AddPropertyInfoOverride(const FProperty& InProperty, TArray<TSharedPtr<const UE::PropertyBinding::FPropertyInfoOverride>>& OutPropertyInfoOverrides) const

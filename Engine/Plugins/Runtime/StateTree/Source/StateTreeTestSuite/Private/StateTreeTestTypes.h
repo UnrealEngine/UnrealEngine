@@ -12,6 +12,8 @@
 #include "StateTreePropertyFunctionBase.h"
 #include "StateTreeDelegate.h"
 #include "StateTreeAnyEnum.h"
+#include "StateTreeEditorData.h"
+#include "Containers/Map.h"
 #include "AutoRTFM.h"
 #include <atomic>
 
@@ -1183,6 +1185,68 @@ struct FTestPropertyFunction : public FStateTreePropertyFunctionBase
 	{
 		FTestPropertyFunction_InstanceData& InstanceData = Context.GetInstanceData<FTestPropertyFunction_InstanceData>(*this);
 		InstanceData.Result = InstanceData.Input + 1;
+	}
+};
+
+USTRUCT()
+struct FStateTreeTest_MultipleOutputFunctionInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	int32 Input = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Output")
+	int32 Result = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Output")
+	FStateTreeTest_PropertyStruct Nested;
+};
+
+USTRUCT(meta = (Hidden))
+struct FStateTreeTest_MultipleOutputFunction : public FStateTreePropertyFunctionBase
+{
+	GENERATED_BODY()
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FStateTreeTest_MultipleOutputFunctionInstanceData::StaticStruct();
+	}
+};
+
+UCLASS(HideDropdown, Transient)
+class UStateTreeTest_BindingEditorData : public UStateTreeEditorData
+{
+	GENERATED_BODY()
+
+public:
+	int32 BindingChangeCount = 0;
+	mutable TMap<FGuid, int32> DataViewLookups;
+	mutable int32 FunctionEnumerations = 0;
+
+	virtual bool GetBindingDataViewByID(const FGuid StructID, FPropertyBindingDataView& OutDataView) const override
+	{
+		++DataViewLookups.FindOrAdd(StructID);
+		return Super::GetBindingDataViewByID(StructID, OutDataView);
+	}
+
+	virtual void OnPropertyBindingChanged(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override
+	{
+		++BindingChangeCount;
+		Super::OnPropertyBindingChanged(InSourcePath, InTargetPath);
+	}
+
+	virtual EStateTreeVisitor EnumerateBindablePropertyFunctionNodes(TFunctionRef<EStateTreeVisitor(
+		const UScriptStruct*, const FStateTreeBindableStructDesc&, const FStateTreeDataView)> InFunc) const override
+	{
+		const UScriptStruct* Node = FStateTreeTest_MultipleOutputFunction::StaticStruct();
+		++FunctionEnumerations;
+		FStateTreeBindableStructDesc Desc;
+		Desc.ID = FGuid::NewDeterministicGuid(Node->GetName());
+		Desc.Struct = FStateTreeTest_MultipleOutputFunctionInstanceData::StaticStruct();
+		Desc.DataSource = EStateTreeBindableStructSource::PropertyFunction;
+		Desc.Name = FName("MultipleOutputFunction");
+		return InFunc(Node, Desc, FStateTreeDataView(Desc.Struct, nullptr));
 	}
 };
 

@@ -84,6 +84,9 @@ PROPERTYBINDINGUTILSEDITOR_API extern TSharedPtr<const IPropertyHandle> MakeStru
  */
 PROPERTYBINDINGUTILSEDITOR_API bool IsPropertyBindable(const FProperty& Property);
 
+/** Converts a property-picker selection to an address, retaining array indices and instance types. */
+PROPERTYBINDINGUTILSEDITOR_API void MakeStructPropertyPathFromBindingChain(FGuid StructID, TConstArrayView<FBindingChainElement> InBindingChain, FPropertyBindingDataView DataView, FPropertyBindingPath& OutPath);
+
 struct FCachedBindingData
 {
 	PROPERTYBINDINGUTILSEDITOR_API FCachedBindingData(IPropertyBindingBindingCollectionOwner* InPropertyBindingsOwner
@@ -97,13 +100,16 @@ struct FCachedBindingData
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API bool HasBinding(FPropertyBindingBindingCollection::ESearchMode SearchMode) const;
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API const FPropertyBindingBinding* FindBinding(FPropertyBindingBindingCollection::ESearchMode SearchMode) const;
 	PROPERTYBINDINGUTILSEDITOR_API void AddBinding(TConstArrayView<FBindingChainElement> InBindingChain);
-	PROPERTYBINDINGUTILSEDITOR_API void RemoveBinding(FPropertyBindingBindingCollection::ESearchMode RemoveMode);
+	PROPERTYBINDINGUTILSEDITOR_API virtual void RemoveBinding(FPropertyBindingBindingCollection::ESearchMode RemoveMode);
+
+	/** Validates before writing. Caller owns the transaction; refusal leaves the owner unchanged. */
+	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API bool SetBinding(TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor, FPropertyBindingPath& InOutSourcePath, const FPropertyBindingPath& InTargetPath);
 
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API UStruct* ResolveIndirection(TConstArrayView<FBindingChainElement> InBindingChain);
 
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API bool CanAcceptPropertyOrChildren(const FProperty* SourceProperty, TConstArrayView<FBindingChainElement> InBindingChain);
 
-	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API bool CanBindToProperty(const FProperty* SourceProperty, TConstArrayView<FBindingChainElement> InBindingChain);
+	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool CanBindToProperty(const FProperty* SourceProperty, TConstArrayView<FBindingChainElement> InBindingChain);
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API bool CanBindToContextStruct(const UStruct* InStruct, int32 InStructIndex);
 
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API bool CanCreateParameter(const FPropertyBindingBindableStructDescriptor& InStructDesc, TArray<TSharedPtr<const UE::PropertyBinding::FPropertyInfoOverride>>& OutPropertyInfoOverrides) const;
@@ -132,6 +138,7 @@ struct FCachedBindingData
 	PROPERTYBINDINGUTILSEDITOR_API virtual void UpdatePropertyReferenceTooltip(const FProperty& InProperty, FTextBuilder& InOutTextBuilder) const;
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool CanBindToContextStructInternal(const UStruct* InStruct, int32 InStructIndex);
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool CanAcceptPropertyOrChildrenInternal(const FProperty& InProperty, TConstArrayView<FBindingChainElement> InBindingChain);
+	UE_DEPRECATED(5.9, "Override ValidateBinding to refuse a write and SetBindingInternal to commit it.")
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool AddBindingInternal(TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor, FPropertyBindingPath& InOutSourcePath, const FPropertyBindingPath& InTargetPath);
 	
 	PROPERTYBINDINGUTILSEDITOR_API virtual void AddPropertyInfoOverride(const FProperty& InProperty, TArray<TSharedPtr<const UE::PropertyBinding::FPropertyInfoOverride>>& OutPropertyInfoOverrides) const;
@@ -171,6 +178,19 @@ struct FCachedBindingData
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool DeterminePropertyAndContextStructCompatibleInternal(const UStruct* SourceStruct, const FProperty* TargetProperty) const;
 
 	PROPERTYBINDINGUTILSEDITOR_API void UpdateData();
+
+protected:
+	/** Must not mutate the owner. InNewParameter describes a prospective source that promotion has not created yet. */
+	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual bool ValidateBinding(
+		TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor,
+		const FPropertyBindingPath& InSourcePath,
+		const FPropertyBindingPath& InTargetPath,
+		const FPropertyCreationDescriptor* InNewParameter) const;
+	/**
+	 * Commits a validated write without refusal, then refreshes and notifies. Used by both binding and promotion.
+	 * Requires a live owner, an available binding collection, and successful ValidateBinding for this write.
+	 */
+	PROPERTYBINDINGUTILSEDITOR_API virtual void SetBindingInternal(TConstStructView<FPropertyBindingBindableStructDescriptor> InDescriptor, FPropertyBindingPath& InOutSourcePath, const FPropertyBindingPath& InTargetPath);
 
 private:
 	PROPERTYBINDINGUTILSEDITOR_API void ConditionallyUpdateData();

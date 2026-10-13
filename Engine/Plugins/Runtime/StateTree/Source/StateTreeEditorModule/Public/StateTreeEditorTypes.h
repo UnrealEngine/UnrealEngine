@@ -6,9 +6,61 @@
 #include "Math/Color.h"
 #include "Misc/Guid.h"
 #include "PropertyBindingPath.h"
+#include "PropertyBindingTypes.h"
 #include "StateTreeDelegate.h"
+#include "StateTreePropertyBindings.h"
 #include "UObject/Class.h"
 #include "StateTreeEditorTypes.generated.h"
+
+/** A binding address and its owner. Plain identity fields expose the path's editor-only identity to script. */
+USTRUCT(BlueprintType)
+struct FStateTreeBindingEndpoint
+{
+	GENERATED_BODY()
+
+	FStateTreeBindingEndpoint() = default;
+	FStateTreeBindingEndpoint(const FGuid InOwnerID, const FString& InPath, const FStateTreeBindableStructDesc& InOwner)
+		: OwnerID(InOwnerID), Path(InPath), Owner(InOwner)
+	{
+	}
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
+	FGuid OwnerID;
+
+	/** Internal property names, with an empty path addressing the whole owner. */
+	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
+	FString Path;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
+	FStateTreeBindableStructDesc Owner;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
+	EStateTreePropertyUsage Usage = EStateTreePropertyUsage::Invalid;
+
+	/** Evaluated only for an option or stored pairing; a standalone endpoint has no compatible pairing. */
+	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
+	EPropertyCompatibility Compatibility = EPropertyCompatibility::Incompatible;
+};
+
+/** A stored binding with addresses that Blueprint and Python can read. */
+USTRUCT(BlueprintType)
+struct FStateTreeBindingInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
+	FStateTreePropertyPathBinding Binding;
+
+	/** For output bindings, the source address is the destination of the copy. */
+	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
+	FStateTreeBindingEndpoint Source;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
+	FStateTreeBindingEndpoint Target;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Bindings")
+	FString Description;
+};
 
 /**
  * Id Struct to uniquely identify an FStateTreeEditorColor instance.

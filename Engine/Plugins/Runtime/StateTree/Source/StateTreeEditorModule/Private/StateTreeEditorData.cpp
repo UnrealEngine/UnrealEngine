@@ -791,6 +791,7 @@ void UStateTreeEditorData::CreateParametersForStruct(const FGuid StructID, TArra
 	{
 		if (State.Parameters.ID == StructID)
 		{
+			State.Modify();
 			UE::PropertyBinding::CreateUniquelyNamedPropertiesInPropertyBag(InOutCreationDescs,State.Parameters.Parameters);
 			UE::StateTree::Delegates::OnStateParametersChanged.Broadcast(*StateTree, State.ID);
 			UStateTreeEditingSubsystem::MarkAsModified(StateTree);
