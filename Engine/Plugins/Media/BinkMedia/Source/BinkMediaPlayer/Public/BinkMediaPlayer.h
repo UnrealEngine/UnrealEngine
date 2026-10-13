@@ -180,7 +180,7 @@ public:
 	 * @see SetLooping
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool IsLooping() const;
+	BINKMEDIAPLAYER_API bool IsLooping() const;
 
 	/**
 	 * Checks whether playback is currently paused.
@@ -198,7 +198,7 @@ public:
 	 * @see CanPlay, IsPaused, IsStopped, Play
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|BinkMediaPlayer")
-	bool IsPlaying() const;
+	BINKMEDIAPLAYER_API bool IsPlaying() const;
 
 	/**
 	 * Checks whether playback has stopped.
