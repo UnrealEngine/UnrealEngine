@@ -567,18 +567,30 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private async Task WriteActionOutputFileAsync(IEnumerable<LinkedAction> inputActions, ILogger logger)
+		private Task WriteActionOutputFileAsync(IEnumerable<LinkedAction> inputActions, ILogger logger)
 		{
 			if (String.IsNullOrEmpty(UBAConfig.ActionsOutputFile))
 			{
-				return;
+				return Task.CompletedTask;
 			}
+			return WriteActionsYamlAsync(UBAConfig.ActionsOutputFile, inputActions, action => GetCacheBucket(logger, action), logger);
+		}
 
-			if (!UBAConfig.ActionsOutputFile.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase))
+		/// <summary>
+		/// Writes actions to a yaml file UbaCli can execute, without executing them
+		/// </summary>
+		internal static Task WriteActionsYamlAsync(string outputFile, IEnumerable<LinkedAction> inputActions, UnrealBuildAcceleratorConfig config, ILogger logger)
+		{
+			return WriteActionsYamlAsync(outputFile, inputActions, action => GetCacheBucket(config, action, out _), logger);
+		}
+
+		private static async Task WriteActionsYamlAsync(string outputFile, IEnumerable<LinkedAction> inputActions, Func<LinkedAction, uint> getCacheBucket, ILogger logger)
+		{
+			if (!outputFile.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase))
 			{
 				logger.LogError("UBA actions output file needs to have extension .yaml for UbaCli to understand it");
 			}
-			using System.IO.StreamWriter streamWriter = new(UBAConfig.ActionsOutputFile);
+			using System.IO.StreamWriter streamWriter = new(outputFile);
 			using System.CodeDom.Compiler.IndentedTextWriter writer = new(streamWriter, "  ");
 			await writer.WriteAsync("environment: ");
 			await writer.WriteLineAsync(Environment.GetEnvironmentVariable("PATH"));
@@ -607,7 +619,7 @@ namespace UnrealBuildTool
 				{
 					await writer.WriteLineAsync("remote: false");
 				}
-				uint bucket = GetCacheBucket(logger, action);
+				uint bucket = getCacheBucket(action);
 				if (bucket != 0)
 				{
 					await writer.WriteLineAsync($"cache: {bucket}");
@@ -1478,18 +1490,54 @@ namespace UnrealBuildTool
 
 		uint GetCacheBucket(ILogger logger, LinkedAction action)
 		{
-			if (!action.ArtifactMode.HasFlag(ArtifactMode.Enabled))
+			if (!IsCacheable(UBAConfig, action))
 			{
 				return 0;
 			}
 
-			if (!UBAConfig.bCacheLinkActions && action.ActionType == ActionType.Link)
+			uint bucket = GetCacheBucket(UBAConfig, action, out string? cacheString);
+
+			lock (_usedBuckets)
 			{
+				if (_usedBuckets.Add(bucket))
+				{
+					logger.LogDebug(
+						"Cache bucket {CacheBucket} used. Action: {CommandDescription} {StatusDescription} ({GroupNames})",
+						bucket,
+						action.CommandDescription,
+						action.StatusDescription,
+						String.Join(" + ", action.GroupNames));
+
+					if (cacheString != null)
+					{
+						foreach (KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient> pair in _cacheClients.Where(x => x.Key.CanWrite))
+						{
+							_usedBucketsSendMetadataTasks.Add(Task.Run(() =>
+							{
+								pair.Value.AddBucketMetadata(bucket, cacheString);
+							}));
+						}
+					}
+				}
+			}
+
+			return bucket;
+		}
+
+		static bool IsCacheable(UnrealBuildAcceleratorConfig config, LinkedAction action)
+		{
+			return action.ArtifactMode.HasFlag(ArtifactMode.Enabled) && (config.bCacheLinkActions || action.ActionType != ActionType.Link);
+		}
+
+		static uint GetCacheBucket(UnrealBuildAcceleratorConfig config, LinkedAction action, out string? cacheString)
+		{
+			if (!IsCacheable(config, action))
+			{
+				cacheString = null;
 				return 0;
 			}
 
 			uint bucket;
-			string? cacheString;
 			if (action.CacheBucket.Id != 0)
 			{
 				bucket = action.CacheBucket.Id;
@@ -1516,30 +1564,6 @@ namespace UnrealBuildTool
 				cacheString = cacheStringBuilder.ToString();
 				// Use platform and config to choose the bucket since there will never be any cache hits between platforms or configs
 				bucket = (uint)IoHash.Compute(cacheString).GetHashCode();
-			}
-
-			lock (_usedBuckets)
-			{
-				if (_usedBuckets.Add(bucket))
-				{
-					logger.LogDebug(
-						"Cache bucket {CacheBucket} used. Action: {CommandDescription} {StatusDescription} ({GroupNames})",
-						bucket,
-						action.CommandDescription,
-						action.StatusDescription,
-						String.Join(" + ", action.GroupNames));
-
-					if (cacheString != null)
-					{
-						foreach (KeyValuePair<UnrealBuildAcceleratorCacheConfig, ICacheClient> pair in _cacheClients.Where(x => x.Key.CanWrite))
-						{
-							_usedBucketsSendMetadataTasks.Add(Task.Run(() =>
-							{
-								pair.Value.AddBucketMetadata(bucket, cacheString);
-							}));
-						}
-					}
-				}
 			}
 
 			return bucket;

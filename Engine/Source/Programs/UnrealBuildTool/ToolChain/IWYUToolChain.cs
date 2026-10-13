@@ -15,6 +15,12 @@ namespace UnrealBuildTool
 		private static readonly DirectoryReference IWYUDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "ThirdParty", "IWYU");
 		private readonly ISPCToolChain InnerToolChain;
 
+		// WhyInclude runs in place of include-what-you-use and writes the .iwyu IWYUMode reads (and the .d). It lives in Engine/Binaries/<HostPlatform>/WhyInclude
+		// and is used by default on hosts that have it. Set UE_IWYU_USE_INCLUDE_WHAT_YOU_USE=1 to use include-what-you-use instead.
+		internal const string UseIncludeWhatYouUseEnvVar = "UE_IWYU_USE_INCLUDE_WHAT_YOU_USE";
+		private static readonly FileReference WhyIncludePath = FileReference.Combine(Unreal.EngineDirectory, "Binaries", BuildHostPlatform.Current.Platform.ToString(), "WhyInclude", $"WhyInclude{BuildHostPlatform.Current.BinarySuffix}");
+		internal static readonly bool bUseWhyInclude = Environment.GetEnvironmentVariable(UseIncludeWhatYouUseEnvVar) != "1" && FileReference.Exists(WhyIncludePath);
+
 		public static void ValidateTarget(TargetRules Target)
 		{
 			Target.DebugInfo = DebugInfoMode.None;
@@ -44,7 +50,7 @@ namespace UnrealBuildTool
 			InnerToolChain = internalToolChain;
 
 			// set up the path to our toolchains
-			FileReference IWYUMappingFileLocation = FileReference.Combine(IWYUDirectory, "ue_mapping.imp");
+			FileReference IWYUMappingFileLocation = FileReference.Combine(bUseWhyInclude ? WhyIncludePath.Directory : IWYUDirectory, "ue_mapping.imp");
 			IWYUMappingFileItem = FileItem.GetItemByFileReference(IWYUMappingFileLocation);
 			IWYUMappingFile = IWYUMappingFileLocation.ToNormalizedPath();
 			if (IWYUMappingFile == null)
@@ -77,6 +83,11 @@ namespace UnrealBuildTool
 
 				DirectoryReference SystemPath = DirectoryReference.Combine(BaseLinuxPath, "lib", "clang", CompilerToolChainInfo.ClangVersion.Major.ToString(), "include");
 				CrossCompilingArguments.Add(GetSystemIncludePathArgument(SystemPath, CrossCompileEnvironment));
+			}
+
+			if (bUseWhyInclude)
+			{
+				return new ClangToolChainInfo(WhyIncludePath.Directory, WhyIncludePath, WhyIncludePath, Logger);
 			}
 
 			FileReference IWYUPath = GetIWYUPath();
@@ -161,7 +172,15 @@ namespace UnrealBuildTool
 			// Arguments.Add("-Xiwyu --transitive_includes_only");  // Since we are building headers separately (not together with their cpp) we don't need this
 			// Arguments.Add("-Xiwyu --no_check_matching_header");
 			Arguments.Add("-Xiwyu --cxx17ns");
-			Arguments.Add("-Xiwyu --expand_reasons");
+			if (bUseWhyInclude)
+			{
+				// Only the selected set, in just the fields IWYUMode reads (no Reasons); no .wio next to it
+				Arguments.Add("-Xiwyu --iwyu_output_only");
+			}
+			else
+			{
+				Arguments.Add("-Xiwyu --expand_reasons");
+			}
 
 			CompileEnvironment.CppCompileWarnings.UnusedWarningLevel = WarningLevel.Off;
 
@@ -337,6 +356,10 @@ namespace UnrealBuildTool
 				// We want to build header files (and .h.cpp wrappers) first
 				CompileAction.bIsHighPriority = true;
 				Arguments.Add($"-Xiwyu --check_also=*/{SourceFile.Location.GetFileNameWithoutAnyExtensions()}.generated.h");
+				if (CompileEnvironment.HeaderCppGeneratedCppMap != null && CompileEnvironment.HeaderCppGeneratedCppMap.TryGetValue(SourceFile, out FileItem? GeneratedCppFile))
+				{
+					Arguments.Add($"-Xiwyu --include_for=\"{GeneratedCppFile.FullName.Replace('\\', '/')}\"");
+				}
 			}
 			return fileItem;
 		}

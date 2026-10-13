@@ -1070,15 +1070,16 @@ namespace UnrealBuildTool
 		/// <param name="TargetDescriptor">Target being built</param>
 		/// <param name="WorkingSet">Set of source files which are part of the working set</param>
 		/// <param name="Logger">Logger for output</param>
+		/// <param name="CppDependencyCache">If specified, mounted with the target's own intermediate folder (eg. targets with a unique build environment)</param>
 		/// <returns>Makefile for the given target</returns>
-		internal static async Task<TargetMakefile> CreateMakefileAsync(BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, ISourceFileWorkingSet WorkingSet, ILogger Logger)
+		internal static async Task<TargetMakefile> CreateMakefileAsync(BuildConfiguration BuildConfiguration, TargetDescriptor TargetDescriptor, ISourceFileWorkingSet WorkingSet, ILogger Logger, CppDependencyCache? CppDependencyCache = null)
 		{
 			await Task.CompletedTask;
 
 			List<Task> tasks = [];
 			try
 			{
-				List<List<(TargetDescriptor, TargetMakefile Makefile)>> targetsPasses = CreateMakefiles(BuildConfiguration, [TargetDescriptor], WorkingSet, Logger, false, false, tasks, null, new(false, true));
+				List<List<(TargetDescriptor, TargetMakefile Makefile)>> targetsPasses = CreateMakefiles(BuildConfiguration, [TargetDescriptor], WorkingSet, Logger, false, false, tasks, CppDependencyCache, new(false, true));
 				return targetsPasses[0][0].Makefile;
 			}
 			finally

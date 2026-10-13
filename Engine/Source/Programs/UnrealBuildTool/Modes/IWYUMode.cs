@@ -34,6 +34,16 @@ using UnrealBuildBase;
 //  4. Update Niagara plugins private code (not public api) with preview
 // 
 //   .build target UnrealEditor win64 development -- -Mode=IWYU -PathToUpdate=Engine/Plugins/FX/Niagara -UpdateOnlyPrivate
+//
+//  5. Same as 1 but analyzing with include-what-you-use.exe instead of the default Engine/Binaries/<HostPlatform>/WhyInclude/WhyInclude
+//
+//   set UE_IWYU_USE_INCLUDE_WHAT_YOU_USE=1
+//   .build target LyraEditor win64 development -- -Mode=IWYU -ModuleToUpdate=LyraGame -UpdateDependents
+//
+//  6. Only generates the ISPC headers and writes all the other actions of the target to a yaml file (outdated or not) for UbaCli to run.
+//     -ModuleToUpdate/-PathToUpdate are not needed here. Afterwards, run 1 again with -NoCompile to update the files.
+//
+//   .build target LyraEditor win64 development -- -Mode=IWYU -WriteActionsYaml=d:/LyraEditor.yaml
 
 namespace UnrealBuildTool
 {
@@ -320,6 +330,41 @@ namespace UnrealBuildTool
 		public bool bNoCompile = false;
 
 		/// <summary>
+		/// Builds only the header generating actions (ISPC) and writes every other action to this UbaCli yaml file, outdated or not, then exits.
+		/// Run the yaml with UbaCli and then run this mode again with -NoCompile.
+		/// </summary>
+		[CommandLine("-WriteActionsYaml=")]
+		public FileReference? WriteActionsYaml = null;
+
+		/// <summary>
+		/// Cuts the makefile down to the actions generating headers (eg. ISPC) and the actions they depend on, so building it only produces the headers.
+		/// </summary>
+		/// <returns>All the other actions of the target, whether outdated or not</returns>
+		static List<LinkedAction> SplitOutHeaderGeneratingActions(TargetDescriptor Descriptor, TargetMakefile Makefile, ILogger Logger)
+		{
+			List<LinkedAction> Actions = Makefile.Actions.ConvertAll(x => new LinkedAction(x, Descriptor));
+			ActionGraph.Link(Actions, Logger, Sort: false);
+			List<LinkedAction> PrerequisiteActions = ActionGraph.GatherPrerequisiteActions(Actions, new HashSet<FileItem>(Makefile.OutputItems));
+
+			HashSet<LinkedAction> HeaderActions = new HashSet<LinkedAction>();
+			Stack<LinkedAction> Pending = new Stack<LinkedAction>(PrerequisiteActions.Where(x => x.ProducedItems.Any(y => y.HasExtension(".h"))));
+			while (Pending.TryPop(out LinkedAction? Action))
+			{
+				if (HeaderActions.Add(Action))
+				{
+					foreach (LinkedAction PrerequisiteAction in Action.PrerequisiteActions)
+					{
+						Pending.Push(PrerequisiteAction);
+					}
+				}
+			}
+
+			Makefile.Actions = HeaderActions.Select(x => x.Inner).ToList();
+			Makefile.OutputItems = HeaderActions.SelectMany(x => x.ProducedItems).Where(x => x.HasExtension(".h")).ToList();
+			return PrerequisiteActions.Where(x => !HeaderActions.Contains(x)).ToList();
+		}
+
+		/// <summary>
 		/// Will ignore update check that .iwyu is newer than source files.
 		/// </summary>
 		[CommandLine("-IgnoreUpToDateCheck")]
@@ -480,6 +525,7 @@ namespace UnrealBuildTool
 				// Create target to be able to traverse all existing modules
 				Logger.LogInformation("Creating BuildTarget for {Target}...", TargetName);
 				UEBuildTarget Target = UEBuildTarget.Create(TargetDescriptors[0], BuildConfiguration, Logger);
+				Logger.LogInformation("Analyzing with {Tool}", IWYUToolChain.bUseWhyInclude ? "WhyInclude" : "include-what-you-use");
 
 				if (TargetDescriptors[0].Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
 				{
@@ -523,14 +569,21 @@ namespace UnrealBuildTool
 
 				if (PathToUpdateList.Length == 0 && UEModuleToUpdate == null)
 				{
-					if (String.IsNullOrEmpty(ExportMetadataPath))
+					if (WriteActionsYaml != null)
+					{
+						// The yaml holds every action of the target whatever the filter, it only matters for the -NoCompile run
+						Logger.LogInformation("No -ModuleToUpdate or -PathToUpdate specified. Will only write the actions yaml.");
+					}
+					else if (String.IsNullOrEmpty(ExportMetadataPath))
 					{
 						Logger.LogError($"Need to provide -ModuleToUpdate=<modulename> or -PathToUpdate=<partofpath> to run IWYU.");
 						return -1;
 					}
-
-					// When exporting metadata without a module/path filter, include all modules
-					Logger.LogInformation("No -ModuleToUpdate or -PathToUpdate specified. Will analyze all modules for metadata export.");
+					else
+					{
+						// When exporting metadata without a module/path filter, include all modules
+						Logger.LogInformation("No -ModuleToUpdate or -PathToUpdate specified. Will analyze all modules for metadata export.");
+					}
 				}
 
 				int ModulesToUpdateCount = 0;
@@ -690,20 +743,25 @@ namespace UnrealBuildTool
 
 					// Create the make file that contains all the actions we will use to find .iwyu files.
 					Logger.LogInformation($"Creating MakeFile for target...");
+					// Use the make file to build unless -NoCompile is set. -WriteActionsYaml builds only the generated headers and writes the rest to the yaml.
+					// The dependency cache is mounted while creating the makefile, which knows the target's own intermediate folder (eg. FortniteClientIWYU
+					// rather than UnrealClientIWYU for targets with a unique build environment).
+					CppDependencyCache? dependencyCache = (!bNoCompile || WriteActionsYaml != null) ? new() : null;
+
 					TargetMakefile Makefile;
 					try
 					{
-						Makefile = await BuildMode.CreateMakefileAsync(BuildConfiguration, Descriptor, WorkingSet, Logger);
+						Makefile = await BuildMode.CreateMakefileAsync(BuildConfiguration, Descriptor, WorkingSet, Logger, dependencyCache);
 					}
 					finally
 					{
 						SourceFileMetadataCache.SaveAll();
 					}
 
-					// Use the make file to build unless -NoCompile is set.
-					if (!bNoCompile)
+					if (dependencyCache != null)
 					{
-						CppDependencyCache dependencyCache = new();
+						// With -WriteActionsYaml the makefile is cut down to the header generating actions, which are the only ones built here
+						List<LinkedAction>? actionsForYaml = WriteActionsYaml != null ? SplitOutHeaderGeneratingActions(Descriptor, Makefile, Logger) : null;
 						try
 						{
 							await BuildMode.BuildAsync([(Descriptor, Makefile)], BuildConfiguration, BuildOptions.None, null, dependencyCache, Logger);
@@ -711,6 +769,17 @@ namespace UnrealBuildTool
 						finally
 						{
 							dependencyCache.SaveAll();
+						}
+
+						if (WriteActionsYaml != null && actionsForYaml != null)
+						{
+							// Linking the remaining actions on their own drops the dependencies on the headers that were just generated
+							ActionGraph.Link(actionsForYaml, Logger);
+							ActionGraph.CreateDirectoriesForProducedItems(actionsForYaml);
+							await UBAExecutor.WriteActionsYamlAsync(WriteActionsYaml.FullName, actionsForYaml, UBAExecutor.GetAppliedConfig([Descriptor]), Logger);
+							Logger.LogInformation("Wrote {ActionCount} action(s) to {WriteActionsYaml}", actionsForYaml.Count, WriteActionsYaml);
+							Logger.LogInformation("Run {WriteActionsYaml} with UbaCli, then run IWYU mode again with -NoCompile", WriteActionsYaml);
+							return 0;
 						}
 					}
 
@@ -1853,6 +1922,14 @@ namespace UnrealBuildTool
 			HashSet<IWYUFile> SkippedFiles = new();
 			int OutOfDateCount = 0;
 
+			// Totals over the updated files, logged as a summary after the parse.
+			int StatHeadersUpdated = 0;
+			int StatCppsUpdated = 0;
+			int StatIncludesAdded = 0;
+			int StatIncludesRemoved = 0;
+			int StatIncludesRemovedTransitive = 0;
+			int StatForwardDeclarationsAdded = 0;
+
 			Logger.LogInformation($"Updating code files (in memory)...");
 
 			uint FilesParseCount = 0;
@@ -2197,6 +2274,12 @@ namespace UnrealBuildTool
 					LinesToAdd.Add("#include " + IncludeToAdd);
 				}
 
+				Interlocked.Increment(ref IsCpp ? ref StatCppsUpdated : ref StatHeadersUpdated);
+				Interlocked.Add(ref StatIncludesAdded, LinesToAdd.Count);
+				Interlocked.Add(ref StatIncludesRemoved, LinesToRemove.Count);
+				Interlocked.Add(ref StatIncludesRemovedTransitive, LinesToRemove.Count(Pair => TransitivelyIncluded.ContainsKey(Pair.Value)));
+				Interlocked.Add(ref StatForwardDeclarationsAdded, ForwardDeclarationsToAdd.Count);
+
 				if (sortedLog != null)
 				{
 					List<string> LogLines = new();
@@ -2492,6 +2575,17 @@ namespace UnrealBuildTool
 				FilesParseCount,
 				UpdatedFiles.Count,
 				OutOfDateCount);
+
+			Logger.LogInformation(
+				"IWYU stats: {UpdatedFilesCount} files to update ({HeadersUpdated} headers, {CppsUpdated} cpps), {IncludesRemoved} includes to remove ({IncludesRemovedTransitive} transitively included), {IncludesAdded} includes to add, {ForwardDeclarationsAdded} forward declarations to add, net {NetIncludes} includes",
+				StatHeadersUpdated + StatCppsUpdated,
+				StatHeadersUpdated,
+				StatCppsUpdated,
+				StatIncludesRemoved,
+				StatIncludesRemovedTransitive,
+				StatIncludesAdded,
+				StatForwardDeclarationsAdded,
+				StatIncludesAdded - StatIncludesRemoved);
 
 			// Wooohoo, all files are up-to-date
 			if (UpdatedFiles.Count == 0)
