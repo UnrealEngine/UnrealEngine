@@ -62,6 +62,7 @@ namespace HordeServer.Agents.Fleet
 			return strategy switch
 			{
 				PoolSizeStrategy.ComputeQueueAwsMetric => true,
+				PoolSizeStrategy.ComputeDemandAwsMetric => true,
 				_ => false
 			};
 		}

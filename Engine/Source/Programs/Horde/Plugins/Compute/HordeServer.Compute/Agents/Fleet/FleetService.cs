@@ -102,7 +102,7 @@ namespace HordeServer.Agents.Fleet
 			Func<CancellationToken, ValueTask> ticker = enableAutoScaling ? TickLeaderAsync : _ => ValueTask.CompletedTask;
 			Func<CancellationToken, ValueTask> tickerHighFreq = enableAutoScaling ? TickHighFrequencyAsync : _ => ValueTask.CompletedTask;
 			_ticker = clock.AddSharedTicker<FleetService>(TimeSpan.FromSeconds(30), ticker, _logger);
-			_tickerHighFrequency = clock.AddSharedTicker("FleetService.TickHighFrequency", TimeSpan.FromSeconds(30), tickerHighFreq, _logger);
+			_tickerHighFrequency = clock.AddSharedTicker("FleetService.TickHighFrequency", TimeSpan.FromSeconds(10), tickerHighFreq, _logger);
 		}
 
 		/// <inheritdoc/>
@@ -161,13 +161,34 @@ namespace HordeServer.Agents.Fleet
 			}
 		}
 
+		// Sizes pools whose strategy only publishes metrics for AWS to scale on, so AWS sees changes sooner than the 30 s tick.
+		// Never scales the pool or notifies observers; the 30 s tick still does both.
 		internal async ValueTask TickHighFrequencyAsync(CancellationToken stoppingToken)
 		{
 			TelemetrySpan span = _tracer.StartSpan($"{nameof(FleetService)}.{nameof(TickHighFrequencyAsync)}");
 			try
 			{
-				// TODO: Re-enable high frequency scaling (only used for experimental scaling of remote execution agents at the moment)
-				await Task.Delay(0, stoppingToken);
+				List<PoolWithAgents> poolsWithAgents = await GetPoolsWithAgentsAsync(stoppingToken);
+
+				ParallelOptions options = new() { MaxDegreeOfParallelism = MaxParallelTasks, CancellationToken = stoppingToken };
+				await Parallel.ForEachAsync(poolsWithAgents, options, async (input, innerCt) =>
+				{
+					try
+					{
+						if (GetActiveSizeStrategy(input.Pool)?.Type.SupportsHighFrequency() ?? false)
+						{
+							await CreatePoolSizeStrategy(input.Pool).CalculatePoolSizeAsync(input.Pool, input.Agents, innerCt);
+						}
+					}
+					catch (OperationCanceledException) when (innerCt.IsCancellationRequested)
+					{
+						throw;
+					}
+					catch (Exception e)
+					{
+						_logger.LogError(e, "Failed to size pool {PoolId} on the high-frequency tick", input.Pool.Id);
+					}
+				});
 			}
 			finally
 			{
@@ -391,6 +412,10 @@ namespace HordeServer.Agents.Fleet
 			return strategy;
 		}
 
+		// The first size strategy entry whose condition holds, or null when the pool uses the legacy settings
+		PoolSizeStrategyInfo? GetActiveSizeStrategy(IPoolConfig pool)
+			=> pool.SizeStrategies?.FirstOrDefault(x => x.Condition == null || x.Condition.Evaluate(GetPropValues));
+
 		/// <summary>
 		/// Instantiate a sizing strategy for the given pool
 		/// Can resolve either from the list of strategies or the old legacy way
@@ -400,15 +425,10 @@ namespace HordeServer.Agents.Fleet
 		/// <exception cref="ArgumentException"></exception>
 		public IPoolSizeStrategy CreatePoolSizeStrategy(IPoolConfig pool)
 		{
-			if (pool.SizeStrategies != null && pool.SizeStrategies.Count > 0)
+			PoolSizeStrategyInfo? active = GetActiveSizeStrategy(pool);
+			if (active != null)
 			{
-				foreach (PoolSizeStrategyInfo info in pool.SizeStrategies)
-				{
-					if (info.Condition == null || info.Condition.Evaluate(GetPropValues))
-					{
-						return CreatePoolSizeStrategy(_poolSizeStrategyFactories, info);
-					}
-				}
+				return CreatePoolSizeStrategy(_poolSizeStrategyFactories, active);
 			}
 
 			// These is the legacy way of creating and configuring strategies (list-based approach above is preferred)

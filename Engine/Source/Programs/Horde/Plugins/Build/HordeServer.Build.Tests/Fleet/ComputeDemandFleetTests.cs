@@ -33,9 +33,9 @@ namespace HordeServer.Tests.Fleet
 			await service.CalculateSizeAndScaleAsync(poolWithAgents.Pool, poolWithAgents.Agents, CancellationToken.None);
 		}
 
-		static PoolConfig Pool(PoolSizeStrategy strategy, int extraAgentCount) => new()
+		static PoolConfig Pool(PoolSizeStrategy strategy, int extraAgentCount, string name = "uba-pool") => new()
 		{
-			Name = "uba-pool",
+			Name = name,
 			EnableAutoscaling = true,
 			MinAgents = 0,
 			NumReserveAgents = 0,
@@ -58,6 +58,23 @@ namespace HordeServer.Tests.Fleet
 
 			Assert.AreEqual(8, _cloudWatch.GetMetricData("Horde").Last(x => x.MetricName == "ComputeDesiredAgents").Value, "Published: 100 cores at 85% and 16 per agent");
 			Assert.AreEqual(0, _fleetManagerSpy.ExpandPoolAsyncCallCount, "Metrics only, whatever the offset");
+			Assert.AreEqual(0, _fleetManagerSpy.ShrinkPoolAsyncCallCount);
+		}
+
+		[TestMethod]
+		public async Task HighFrequencyTickPublishesOnlyDemandPoolsAsync()
+		{
+			await using FleetService service = CreateFleetService();
+			await CreatePoolAsync(Pool(PoolSizeStrategy.ComputeDemandAwsMetric, 3));
+			await CreatePoolAsync(Pool(PoolSizeStrategy.NoOp, 3, "other-pool"));
+			await ComputeService.SetResourceNeedsAsync(new ClusterId("default"), "session1", "uba-pool", new() { ["LogicalCores"] = 100 });
+
+			await service.TickHighFrequencyAsync(CancellationToken.None);
+
+			List<string> pools = _cloudWatch.GetMetricData("Horde").Select(x => x.Dimensions.Single(d => d.Name == "Pool").Value).Distinct().ToList();
+			CollectionAssert.AreEqual(new[] { "uba-pool" }, pools, "Only the demand pool publishes between 30 s ticks");
+			Assert.AreEqual(100, _cloudWatch.GetMetricData("Horde").Last(x => x.MetricName == "ComputeDemandCores").Value);
+			Assert.AreEqual(0, _fleetManagerSpy.ExpandPoolAsyncCallCount, "Neither pool is scaled, though the NoOp one would expand on the 30 s tick");
 			Assert.AreEqual(0, _fleetManagerSpy.ShrinkPoolAsyncCallCount);
 		}
 
