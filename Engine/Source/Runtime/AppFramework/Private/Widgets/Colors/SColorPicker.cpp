@@ -1114,8 +1114,8 @@ void SColorPicker::HandleEyeDropperButtonBegin()
 	{
 		ColorWheel->ShowSelector(false);
 	}
-	
-	HandleInteractiveChangeBegin();
+
+	BeginInteractiveChange();
 }
 
 void SColorPicker::HandleEyeDropperButtonComplete(bool bCancelled)
@@ -1242,6 +1242,17 @@ void SColorPicker::HandleHSVColorChanged( FLinearColor NewValue )
 
 
 void SColorPicker::HandleInteractiveChangeBegin()
+{
+	if (HasFocusedDescendants())
+	{
+		FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::Cleared);
+	}
+
+	BeginInteractiveChange();
+}
+
+
+void SColorPicker::BeginInteractiveChange()
 {
 	if( bIsInteractive && OnInteractivePickEnd.IsBound() )
 	{

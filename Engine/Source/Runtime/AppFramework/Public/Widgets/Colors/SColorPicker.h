@@ -301,6 +301,9 @@ private:
 	/** Clears the one-shot focus target after the picker window first activates. */
 	void HandleInitialFocusWindowActivated();
 
+	/** Starts an interactive change without altering keyboard focus. */
+	void BeginInteractiveChange();
+
 	// Callback for getting the end color of a color spin box gradient.
 	APPFRAMEWORK_API FLinearColor GetGradientEndColor(EColorPickerChannels Channel) const;
 
