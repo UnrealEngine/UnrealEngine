@@ -578,7 +578,10 @@
 // StructuredBuffer rather than Buffer, so uniform loads can use scalar/constant paths instead of typed (texture) loads.
 // GLSL backends patch uniform blocks by text search, so the cbuffer name must differ from its member name
 // and must not start with the parent uniform buffer name. The UBO_ prefix must match UE::ShaderParameters::UniformBlockCBufferPrefix.
-#if PLATFORM_SUPPORTS_UNIFORM_BUFFER_OBJECTS
+// Ray tracing stages always take the member form: their uniform buffers are bound through bindless shader record / push constant
+// indices (SPIRV compilers rewrite every cbuffer that way), with no UBO binding that could take an offset, so a
+// standalone cbuffer there would be a uniform buffer parameter nothing binds.
+#if PLATFORM_SUPPORTS_UNIFORM_BUFFER_OBJECTS && !(RAYCALLABLESHADER || RAYHITGROUPSHADER || RAYGENSHADER || RAYMISSSHADER)
 	#define UB_UNIFORM_BLOCK_DECL(UBName, Name, ElementType, NumElements) \
 		cbuffer UBO_##UBName##_##Name { ElementType UBName##_##Name[NumElements]; }
 	#define UB_UNIFORM_BLOCK_MEMBER(UBName, Name, ElementType, NumElements)

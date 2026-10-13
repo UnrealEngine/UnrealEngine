@@ -2136,7 +2136,8 @@ static void SetSystemParametersUB(FVulkanHitGroupSystemParameters& OutSystemPara
 			UniformBuffer = GetDummyUB(ShaderTable->GetDevice(), UniformBufferInfo.LayoutHash);
 		}
 
-		check(UniformBuffer);
+		checkf(UniformBuffer, TEXT("Ray tracing shader '%s' has no uniform buffer bound in slot %d (bindless CB index %d, %u slots provided) and layout hash 0x%08X is not a registered uniform buffer struct, so no dummy could substitute for it."),
+			InShader->GetShaderName(), UBIndex, (int32)UniformBufferInfo.BindlessCBIndex, InNumUniformBuffers, UniformBufferInfo.LayoutHash);
 		check((UniformBufferInfo.LayoutHash == 0) || (UniformBufferInfo.LayoutHash == UniformBuffer->GetLayout().GetHash()));
 
 		const FRHIDescriptorHandle BindlessHandle = UniformBuffer->GetBindlessHandle();
