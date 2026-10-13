@@ -13,6 +13,7 @@
   </ItemGroup>
   
   <ItemGroup>
+    <EditorConfigFiles Include="..\Shared\Shared.globalconfig" />
     <EditorConfigFiles Include="..\UnrealBuildTool\.globalconfig" Link=".globalconfig" />
   </ItemGroup>
 </Project>

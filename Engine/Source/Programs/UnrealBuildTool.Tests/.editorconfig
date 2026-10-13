@@ -1,5 +1,6 @@
-# The analyzer settings come from UnrealBuildTool/.globalconfig, which UnrealBuildTool.Tests.csproj includes. This file only relaxes
-# rules for test files. A global config cannot do that, because the sections of a global config only match exact file paths.
+# The analyzer settings come from Shared/Shared.globalconfig and UnrealBuildTool/.globalconfig, which UnrealBuildTool.Tests.csproj
+# includes. This file only relaxes rules for test files. A global config cannot do that, because the sections of a global config
+# only match exact file paths.
 [*Tests.cs]
 
 # CA1707: Identifiers should not contain underscores

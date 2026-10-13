@@ -16,6 +16,11 @@
     <Compile Include="..\Shared\MetaData.cs" Link="Properties\MetaData.cs" />
   </ItemGroup>
 
+  <!-- The base analyzer settings. The SDK adds .globalconfig from this directory, which holds the differences from them. -->
+  <ItemGroup>
+    <EditorConfigFiles Include="..\Shared\Shared.globalconfig" />
+  </ItemGroup>
+
   <!-- For regular builds, include only the source files without Link attribute. -->
   <ItemGroup Condition="'$(DesignTimeBuild)' != 'true'">
     <Compile Include="../../../Platforms/*/Source/Programs/UnrealBuildTool/**/*.cs" />
