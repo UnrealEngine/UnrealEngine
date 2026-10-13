@@ -633,7 +633,7 @@ private:
  *	Emitter assets cannot be spawned or used in a level directly, but need to be placed in a Niagara system. Emitters support inheritance, so that
  *	changes to the base asset are automatically picked up by child emitter assets and emitters in system assets.
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, NeedsCookRequiresInstanceData)
 class UNiagaraEmitter : public UNiagaraEmitterBase, public INiagaraParameterDefinitionsSubscriber, public FNiagaraVersionedObject
 {
 	GENERATED_UCLASS_BODY()
