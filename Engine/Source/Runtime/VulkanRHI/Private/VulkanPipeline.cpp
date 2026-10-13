@@ -1232,7 +1232,6 @@ FArchive& operator << (FArchive& Ar, FGfxPipelineDesc::FRenderTargets& RTs)
 FArchive& operator << (FArchive& Ar, FGfxPipelineDesc& Entry)
 {
 	// Modify VERSION if serialization changes
-	Ar << Entry.VertexInputKey;
 	Ar << Entry.RasterizationSamples;
 	Ar << Entry.Topology;
 

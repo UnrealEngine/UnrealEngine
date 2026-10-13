@@ -109,7 +109,6 @@ struct FGfxPipelineDesc
 {
 	FVulkanPSOKey CreateKey2() const;
 
-	uint32 VertexInputKey;
 	uint16 RasterizationSamples;
 	uint32 Topology;
 	struct FBlendAttachment
@@ -384,11 +383,6 @@ struct FGfxPipelineDesc
 
 	bool operator==(const FGfxPipelineDesc& In) const
 	{
-		if (VertexInputKey != In.VertexInputKey)
-		{
-			return false;
-		}
-
 		if (RasterizationSamples != In.RasterizationSamples)
 		{
 			return false;
