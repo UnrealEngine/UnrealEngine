@@ -40,7 +40,6 @@ struct FInstancedSkinnedMeshSceneProxyDesc : public FSkinnedMeshSceneProxyDesc
 	TBitArray<> SelectedInstances;
 #endif
 
-	ESkinCacheUsage InstancedSkinCacheUsage = ESkinCacheUsage::Auto;
 	bool bUseGpuLodSelection = true;
 	bool bForceAnimateSockets = false;
 

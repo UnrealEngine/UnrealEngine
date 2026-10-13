@@ -211,8 +211,6 @@ protected:
 	uint8 bCanHighlightSelectedSections : 1;
 	uint8 bRenderStatic:1;
 	uint8 bRenderShadowStatic : 1;
-	/** Dynamic draws cover every LOD instead of the mesh object's (instances select their own LOD). */
-	uint8 bDrawsAllDynamicLODs : 1 = false;
 #if RHI_RAYTRACING
 	uint8 bHasRayTracingRepresentation : 1;
 	uint8 bRayTraceStatic : 1;

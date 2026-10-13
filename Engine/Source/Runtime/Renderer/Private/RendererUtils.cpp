@@ -282,20 +282,12 @@ void FBufferScatterUploader::UploadTo(FRDGBuilder& GraphBuilder, FRDGBuffer* Des
 	ScatterCopyResource(GraphBuilder, DestBuffer, GraphBuilder.CreateSRV(ScatterOffsets), GraphBuilder.CreateSRV(Values), ScatterCopyParams);
 }
 
-static int32 GPersistentBufferReservedResources = 1;
-static FAutoConsoleVariableRef CVarPersistentBufferReservedResources(
-	TEXT("r.PersistentBuffer.ReservedResources"),
-	GPersistentBufferReservedResources,
-	TEXT("Persistent renderer buffers with a reserved size reserve address space and commit memory as they grow (where reserved resources are supported), so growing never copies or moves them."),
-	ECVF_ReadOnly
-);
-
 namespace UE::RendererPrivateUtils::Implementation
 {
 
 FPersistentBuffer::FPersistentBuffer(int32 InMinimumNumElementsReserved, const TCHAR *InName, bool bInRoundUpToPOT)
-	: Name(InName)
-	, MinimumNumElementsReserved(InMinimumNumElementsReserved)
+	: MinimumNumElementsReserved(InMinimumNumElementsReserved)
+	, Name(InName)
 	, bRoundUpToPOT(bInRoundUpToPOT)
 {
 }
@@ -308,61 +300,21 @@ FRDGBuffer* FPersistentBuffer::Register(FRDGBuilder& GraphBuilder) const
 void FPersistentBuffer::Empty()
 {
 	PooledBuffer.SafeRelease();
-	NumRequestedElements = 0;
-}
-
-void FPersistentBuffer::SetReservedSize(uint64 InReservedBytes)
-{
-	// Whole 64 KB pages below 4 GB: page alignment of the reservation cannot overflow its 32-bit size, and every size is a multiple of 16 bytes.
-	constexpr uint64 PageBytes = 64 * 1024;
-	const bool bIsSupported = GRHIGlobals.ReservedResources.Supported && GPersistentBufferReservedResources != 0;
-	ReservedBytes = bIsSupported ? AlignDown(FMath::Min(InReservedBytes, uint64(MAX_uint32)), PageBytes) : 0;
-}
-
-bool FPersistentBuffer::IsReserved() const
-{
-	if (PooledBuffer)
-	{
-		return EnumHasAnyFlags(PooledBuffer->Desc.Usage, EBufferUsageFlags::ReservedResource);
-	}
-	return ReservedBytes != 0;
-}
-
-void FPersistentBuffer::AllocateReservedBuffer(const FRDGBufferDesc& BufferDesc)
-{
-	if (PooledBuffer || ReservedBytes == 0)
-	{
-		return;
-	}
-
-	// ResizeBufferIfNeeded commits within the reservation; its sizes are uint32.
-	FRDGBufferDesc ReservedDesc = BufferDesc;
-	ReservedDesc.NumElements = uint32(ReservedBytes / BufferDesc.BytesPerElement);
-	ReservedDesc.Usage |= EBufferUsageFlags::ReservedResource;
-	// IsReserved() promised a reserved buffer: a reservation smaller than the first request is a caller error.
-	if (ensureMsgf(ReservedDesc.NumElements >= BufferDesc.NumElements, TEXT("%s: the reservation (%u elements) cannot hold the first request (%u elements)."), Name, ReservedDesc.NumElements, BufferDesc.NumElements))
-	{
-		PooledBuffer = AllocatePooledBuffer(ReservedDesc, Name);
-	}
 }
 
 FRDGBuffer* FPersistentBuffer::ResizeBufferIfNeeded(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& BufferDesc)
 {
-	AllocateReservedBuffer(BufferDesc);
-	NumRequestedElements = BufferDesc.NumElements;
 	return ::ResizeBufferIfNeeded(GraphBuilder, PooledBuffer, BufferDesc, Name);
 }
 
 FRDGBuffer* FPersistentBuffer::ResizeAndClearBufferIfNeeded(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& BufferDesc)
 {
-	const uint32 PrevNumElements = PooledBuffer ? NumRequestedElements : 0u;
-	AllocateReservedBuffer(BufferDesc);
+	uint32 PrevNumElements = PooledBuffer ? PooledBuffer->Desc.NumElements : 0u;
 	FRDGBuffer* NewBuffer = ::ResizeBufferIfNeeded(GraphBuilder, PooledBuffer, BufferDesc, Name);
-	if (BufferDesc.NumElements > PrevNumElements)
+	if (NewBuffer->Desc.NumElements > PrevNumElements)
 	{
-		::MemsetResource(GraphBuilder, NewBuffer, FMemsetResourceParams { 0u, BufferDesc.NumElements - PrevNumElements,  PrevNumElements });
+		::MemsetResource(GraphBuilder, NewBuffer, FMemsetResourceParams { 0u, NewBuffer->Desc.NumElements - PrevNumElements,  PrevNumElements });
 	}
-	NumRequestedElements = BufferDesc.NumElements;
 	return NewBuffer;
 }
 

@@ -31,9 +31,6 @@
 #include "VirtualShadowMapPageCacheCommon.ush"
 
 #include "../ShaderPrint.ush"
-#include "../InstanceCulling/InstanceLODOverride.ush"
-
-RWStructuredBuffer<uint> InstancesInView;
 
 RWStructuredBuffer<FVSMVisibleInstanceCmd> VisibleInstancesOut;
 RWStructuredBuffer<uint> VisibleInstanceCountBufferOut;
@@ -213,15 +210,6 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 		float3 LocalBoundsExtent = InstanceData.LocalBoundsExtent;
 		const bool bHasDynamicMeshBounds = LoadDynamicMeshBounds(DrawCommandDesc.DynamicMeshBoundsIndex, LocalBoundsCenter, LocalBoundsExtent);
 
-		// Instances with an LOD override draw only at that LOD, without the screen size bands.
-		const FInstanceLODOverride LODOverride = GetInstanceLODOverride(InstanceData.PrimitiveId, InstanceId - uint(PrimitiveData.InstanceSceneDataOffset));
-		bool bDrawsAtThisLOD = true;
-		if (LODOverride.bOverridden)
-		{
-			bDrawsAtThisLOD = GetInstanceLODOverrideLOD(LoadInstanceLODOverrideState(LODOverride.StateIndex)) == DrawCommandDesc.MeshLODIndex;
-		}
-		const bool bUseScreenSizeBands = !LODOverride.bOverridden;
-
 #if WITH_SHADERPRINT
 		float4 BoundsColor = all(LocalBoundsCenter == InstanceData.LocalBoundsCenter) ? ColorRed : ColorGreen;
 		AddOBBWS(LocalBoundsCenter - LocalBoundsExtent, LocalBoundsCenter + LocalBoundsExtent, BoundsColor, DFHackToFloat(InstanceData.LocalToWorld));
@@ -236,8 +224,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 		bool bVisibleInstancesOverflow = false;
 
 		// Loop over views and output visible instance (i.e., those that overlap a valid page)
-		const uint NumCulledViews = bDrawsAtThisLOD ? VSMCullingBatchInfo.NumPrimaryViews : 0u;
-		for (uint PrimaryViewId = VSMCullingBatchInfo.FirstPrimaryView; PrimaryViewId < VSMCullingBatchInfo.FirstPrimaryView + NumCulledViews; ++PrimaryViewId)
+		for (uint PrimaryViewId = VSMCullingBatchInfo.FirstPrimaryView; PrimaryViewId < VSMCullingBatchInfo.FirstPrimaryView + VSMCullingBatchInfo.NumPrimaryViews; ++PrimaryViewId)
 		{
 			FNaniteView NaniteView = GetNaniteView(PrimaryViewId);
 
@@ -285,7 +272,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 				CullingFlags &= ~INSTANCE_CULLING_FLAG_EVALUATE_WPO;
 			}
 
-			Cull.ScreenSize(bUseScreenSizeBands ? DrawCommandDesc.MinScreenSize : 0.0f, bUseScreenSizeBands ? DrawCommandDesc.MaxScreenSize : 0.0f);
+			Cull.ScreenSize(DrawCommandDesc.MinScreenSize, DrawCommandDesc.MaxScreenSize);
 
 			Cull.GlobalClipPlane();
 
@@ -413,12 +400,6 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 			}
 		}
 		
-		// Only instances drawn into the shadow map keep their skinned vertices up to date.
-		if (LODOverride.bOverridden && ThreadTotalForAllViews != 0)
-		{
-			InstanceLODOverrideMarkInAnyView(InstancesInView, LODOverride.StateIndex);
-		}
-
 		StatsBufferInterlockedAdd(VSM_STAT_NON_NANITE_INSTANCES_DRAWN, ThreadTotalForAllViews);
 		StatsBufferInterlockedEnableFlags(VSM_STAT_OVERFLOW_FLAGS, VSM_STAT_OVERFLOW_FLAG_MARKING_JOB_QUEUE, bMarkingJobQueueOverflow, true);
 		StatsBufferInterlockedEnableFlags(VSM_STAT_OVERFLOW_FLAGS, VSM_STAT_OVERFLOW_FLAG_VISIBLE_INSTANCES, bVisibleInstancesOverflow, true);

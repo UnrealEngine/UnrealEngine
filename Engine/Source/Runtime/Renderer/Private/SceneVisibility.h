@@ -98,6 +98,4 @@ inline bool IsScreenSizeCulled(const FSceneView& View, const FBoxSphereBounds& B
 
 
 /** Compute the static mesh LODs for a primitive. Defined in SceneVisibility.cpp. */
-namespace UE::InstanceLODOverrides { struct FOverrides; }
-
-FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, SceneData::FPrimitiveId ScenePrimitiveId, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery, const UE::InstanceLODOverrides::FOverrides& InstanceLODOverrides);
+FLODMask ComputePrimitiveMeshLODs(const FViewInfo& View, int32 ViewForcedLODLevel, float ViewLODScale, const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry, const FPrimitiveSceneProxy* PrimitiveSceneProxy, const FPrimitiveSceneInfo* PrimitiveSceneInfo, SceneData::FPrimitiveId ScenePrimitiveId, const FBoxSphereBounds& Bounds, FSceneCullingRendererHierarchicalCullingQuery* SceneCullingQuery);

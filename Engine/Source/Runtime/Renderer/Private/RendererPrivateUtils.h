@@ -122,9 +122,6 @@ namespace UE::RendererPrivateUtils::Implementation
 
 /** 
  * Helper class to manage a persistent buffer.
- * With a reserved size (SetReservedSize) on platforms supporting reserved resources, the buffer reserves that much address space up front
- * and commits memory as it grows: growing never copies it, and its RHI buffer and offsets stay valid. It must not grow beyond the
- * reserved size.
  */
 class FPersistentBuffer
 {
@@ -135,29 +132,16 @@ public:
 
 	RENDERER_API void Empty();
 
-	/** Reserves this much address space (below 4 GB) when the buffer is allocated, where reserved resources are supported (decided here, once). */
-	RENDERER_API void SetReservedSize(uint64 InReservedBytes);
-
-	/** Whether the buffer is (or, before its first resize, will be) a reserved resource that never moves. */
-	RENDERER_API bool IsReserved() const;
-
 protected:
 
 	RENDERER_API FRDGBuffer* ResizeBufferIfNeeded(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& BufferDesc);
 
 	RENDERER_API FRDGBuffer* ResizeAndClearBufferIfNeeded(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& BufferDesc);
 
-	TRefCountPtr<FRDGPooledBuffer> PooledBuffer;
-	const TCHAR *Name = nullptr;
-	uint64 ReservedBytes = 0;
 	int32 MinimumNumElementsReserved = 0;
-	/** Elements the last resize asked for: their content is valid (a reserved buffer commits whole pages, so its committed size can be larger). */
-	uint32 NumRequestedElements = 0;
+	const TCHAR *Name = nullptr;
 	bool bRoundUpToPOT = true;
-
-private:
-	/** Allocates the reserved buffer the first resize then commits memory in. */
-	void AllocateReservedBuffer(const FRDGBufferDesc& BufferDesc);
+	TRefCountPtr<FRDGPooledBuffer> PooledBuffer;
 };
 
 struct FFloat4BufferTraits
@@ -264,19 +248,21 @@ public:
 
 	FRDGBuffer* ResizeBufferIfNeeded(FRDGBuilder& GraphBuilder, int32 InNewMinNumElements)
 	{
-		return FPersistentBuffer::ResizeBufferIfNeeded(GraphBuilder, BufferTraits::CreateDesc(BytesPerElement, GetNumElements(GetNumValuesToAllocate(InNewMinNumElements))));
+		int32 NewMinNumElements = GetNumElements(FMath::Max(MinimumNumElementsReserved, bRoundUpToPOT ? int32(FMath::RoundUpToPowerOfTwo(InNewMinNumElements)) : InNewMinNumElements));
+		return FPersistentBuffer::ResizeBufferIfNeeded(GraphBuilder, BufferTraits::CreateDesc(BytesPerElement, NewMinNumElements));
 	}
 
 	FRDGBuffer* ResizeAndClearBufferIfNeeded(FRDGBuilder& GraphBuilder, int32 InNewMinNumElements)
 	{
-		return FPersistentBuffer::ResizeAndClearBufferIfNeeded(GraphBuilder, BufferTraits::CreateDesc(BytesPerElement, GetNumElements(GetNumValuesToAllocate(InNewMinNumElements))));
+		int32 NewMinNumElements = GetNumElements(FMath::Max(MinimumNumElementsReserved, bRoundUpToPOT ? int32(FMath::RoundUpToPowerOfTwo(InNewMinNumElements)) : InNewMinNumElements));
+		return FPersistentBuffer::ResizeAndClearBufferIfNeeded(GraphBuilder, BufferTraits::CreateDesc(BytesPerElement, NewMinNumElements));
 	}
 
 	template <typename ValueCheckFuncType>
 	void ValidateGPUData(FRDGBuilder& GraphBuilder, TConstArrayView<ValueType> HostValues, ValueCheckFuncType &&ValueCheckFunc)
 	{
 #if DO_CHECK
-		const int64 NumValues = (int64(NumRequestedElements) * BytesPerElement) / int64(sizeof(ValueType));
+		const int32 NumValues = (PooledBuffer->Desc.NumElements * BytesPerElement) / sizeof(ValueType);
 
 		check(HostValues.Num() == 0 || PooledBuffer.IsValid() && HostValues.Num() <= NumValues);
 
@@ -302,21 +288,6 @@ private:
 	int32 GetNumElements(int32 InNumValues) const
 	{
 		return (InNumValues * sizeof(ValueType)) / BytesPerElement;
-	}
-
-	/** A reserved buffer cannot grow past its reservation: rounding up and the minimum stop there (the request itself must fit). */
-	int32 GetNumValuesToAllocate(int32 InNumValues) const
-	{
-		int32 NumValues = FMath::Max(MinimumNumElementsReserved, bRoundUpToPOT ? int32(FMath::RoundUpToPowerOfTwo(InNumValues)) : InNumValues);
-		if (IsReserved())
-		{
-			// Byte address buffers need sizes in multiples of 16 bytes.
-			const int64 ValueAlignment = 16 / FMath::GreatestCommonDivisor(16, int32(sizeof(ValueType)));
-			const int64 ReservedNumValues = AlignDown(int64(ReservedBytes / sizeof(ValueType)), ValueAlignment);
-			const int64 RequestedNumValues = Align(int64(InNumValues), ValueAlignment);
-			NumValues = int32(FMath::Max<int64>(RequestedNumValues, FMath::Min<int64>(NumValues, ReservedNumValues)));
-		}
-		return NumValues;
 	}
 };
 

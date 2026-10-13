@@ -10,7 +10,6 @@
 #include "SceneExtensions.h"
 #include "Skinning/SkinningTransformProvider.h"
 #include "Skinning/SkinningCache.h"
-#include "Skinning/SkinningCacheScheduler.h"
 #include "SkinningDefinitions.h"
 #include "RendererPrivateUtils.h"
 #include "InstanceCulling/InstanceCullingManager.h"
@@ -96,7 +95,10 @@ public:
 		{}
 
 		virtual void UpdateViewData(FRDGBuilder& GraphBuilder, const FRendererViewDataManager& ViewDataManager) override;
-		virtual void PostRender(FRDGBuilder& GraphBuilder) override;
+
+#if RHI_RAYTRACING
+		virtual void PreRender(FRDGBuilder& GraphBuilder) override;
+#endif
 
 		virtual void UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Buffer) override;
 
@@ -130,11 +132,6 @@ public:
 	virtual FSkinningRayTracingView GetRayTracingView(const FSkeletalMeshObject* MeshObject) const override;
 	//~ End ISkinningSceneExtension Interface
 
-	const FSkinningCacheScheduler* GetSkinningCacheScheduler() const
-	{
-		return SkinningCacheScheduler.Get();
-	}
-
 private:
 	enum ETask : uint32
 	{
@@ -145,6 +142,7 @@ private:
 		UploadHeaderDataTask,
 		UploadHierarchyDataTask,
 		UploadTransformDataTask,
+		SelectRayTracingLODsTask,
 
 		NumTasks
 	};
@@ -174,6 +172,7 @@ private:
 		uint16 MaxObjectSpaceCount               = 0;
 		EDirtyBoneTransforms DirtyBoneTransforms = EDirtyBoneTransforms::All;
 		uint8  MaxInfluenceCount                 = 0;
+		uint8  LODIndex                          = 0;
 		uint8  bVertexFactoryDirty               = false; // Separate byte due to write by task
 		uint8  bHasScale : 1                     = false;
 		uint8  bIsBatched : 1                    = false;
@@ -257,6 +256,9 @@ private:
 	};
 	
 	bool IsEnabled() const { return Buffers.IsValid(); }
+#if RHI_RAYTRACING
+	void InitSkinningCache();
+#endif
 
 	void FinishSkinningBufferUpload(
 		FRDGBuilder& GraphBuilder,
@@ -291,8 +293,6 @@ private:
 private:
 	bool GetHeaderFromMeshObject(const FSkeletalMeshObject* MeshObject, FHeaderData*& OutHeaderData, int32& OutPrimitiveIndex);
 
-	void ApplyVertexFactoryChanges();
-
 	FSkinningSpanAllocator BoneMapAllocator;
 	FSkinningSpanAllocator BoneHierarchyAllocator;
 	FSkinningSpanAllocator ObjectSpaceAllocator;
@@ -312,16 +312,15 @@ private:
 
 	void ResizeBatchAnimationCount(FBatchHeaderEntry& Entry, uint32 NewCount);
 
-	/** Validation: draws reading the cache have this frame's entries (r.Skinning.InstanceLOD.Validate). */
-	void ValidateDrawsFromCache() const;
-
 	TUniquePtr<FBuffers> Buffers;
 	TUniquePtr<FUploader> Uploader;
-	TUniquePtr<FSkinningCacheScheduler> SkinningCacheScheduler;
+#if RHI_RAYTRACING
+	// Shared so the dynamic geometry manager can hold a weak reference.
+	TSharedPtr<FSkinningCache> SkinningCache;
 
-	/** How the skinning cache serves the primitive: eligibility from its header, proxy settings and transform provider. */
-	UE::SkinningCache::FPrimitiveDesc MakePrimitiveDesc(const FHeaderData& Data) const;
-
+	// Provider registration serial the cache's primitives were last evaluated against.
+	uint32 SkinningCacheProviderSerial = 0;
+#endif
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
 	uint32 UpdateCounter = 0;
 	uint32 LastUpdateFrameNumber = 0;
@@ -361,25 +360,19 @@ public:
 	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
 	virtual void PostGPUSceneUpdate(FRDGBuilder& GraphBuilder) override;
 
-	void PostMeshUpdate(
-		FRDGBuilder& GraphBuilder,
-		const TConstArrayView<FPrimitiveSceneInfo*>& SceneInfosWithStaticDrawListUpdate,
-		const FSkeletalMeshUpdater::FSubmitData* SkeletalMeshSubmitData);
+	void PostMeshUpdate(FRDGBuilder& GraphBuilder, const TConstArrayView<FPrimitiveSceneInfo*>& SceneInfosWithStaticDrawListUpdate, const FSkeletalMeshUpdater::FSubmitData* SkeletalMeshSubmitData);
 
 	void PerformSkinningSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime);
 
 private:
 	void AddHeaderUpdate(FHeaderData& HeaderData, int32 PrimitiveIndex);
 
-	bool HasRenderViews() const
-	{
-		return RenderViews.IsSet();
-	}
-
 	FSkinningSceneExtension* SceneData = nullptr;
-	TOptional<FSkinningCacheScheduler::FViewSnapshots> RenderViews;
 	TArray<int32, FSceneRenderingArrayAllocator> AllocationUpdateList;
 	TArray<int32, FSceneRenderingArrayAllocator> HeaderDataUpdateList;
+#if RHI_RAYTRACING
+	TArray<int32, FSceneRenderingArrayAllocator> ResizedBatchPrimitiveList;
+#endif
 	const bool bEnableAsync = true;
 	bool bForceFullUpload = false;
 	bool bDefragging = false;

@@ -27,7 +27,6 @@
 #include "ViewData.h"
 #include "GPUSkinCache.h"
 #include "SceneCulling/SceneCullingRenderer.h"
-#include "InstanceCulling/InstanceLODOverrides.h"
 
 static TAutoConsoleVariable<int32> CVarCullInstances(
 	TEXT("r.CullInstances"),
@@ -622,7 +621,6 @@ public:
 		OutEnvironment.CompilerFlags.Add(CFLAG_PrecompileWithDXC);
 
 		OutEnvironment.SetDefine(TEXT("INDIRECT_ARGS_NUM_WORDS"), FInstanceCullingContext::IndirectArgsNumWords);
-		UE::InstanceLODOverrides::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
 		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_LIGHTMAP_DATA"), 1);
 		OutEnvironment.SetDefine(TEXT("NANITE_MULTI_VIEW"), 1);
@@ -663,8 +661,6 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FInstanceCullingContext::FCompactionData>, DrawCommandCompactionData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, CompactInstanceIdsBufferOut)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, CompactionBlockCounts)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, InstancesInView)
-		SHADER_PARAMETER_STRUCT(FInstanceLODOverrideParameters, InstanceLODOverrides)
 
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HZBTexture)
@@ -924,9 +920,6 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 	// NOTE: because it is possible to not have access to the SceneUB (for convoluted reasons), we bind the scene data directly, 
 	// but to get access to the other facilities when available, we also bind the scene UB). This works because culling is disabled when InstanceCullingManager is not available. 
 	PassParametersTmp.Scene = InstanceCullingManager ? InstanceCullingManager->SceneUniforms.GetBuffer(GraphBuilder) : nullptr;
-	const FScene* Scene = InstanceCullingManager ? &InstanceCullingManager->Scene : nullptr;
-	PassParametersTmp.InstancesInView = UE::InstanceLODOverrides::GetInstancesInViewUAV(GraphBuilder, Scene);
-	PassParametersTmp.InstanceLODOverrides = UE::InstanceLODOverrides::GetParameters(GraphBuilder, Scene);
 	PassParametersTmp.GPUSceneParameters = GPUScene.GetShaderParameters(GraphBuilder);
 	PassParametersTmp.DynamicInstanceIdOffset = DynamicInstanceIdOffset;
 	PassParametersTmp.DynamicInstanceIdMax = DynamicInstanceIdOffset + DynamicInstanceIdNum;
@@ -1323,8 +1316,6 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	// NOTE: because it is possible in the non-deferred path to not have access to the SceneUB (for convoluted reasons), we bind the scene data directly, 
 	// but to get access to the other facilities when available, we also bind the scene UB). This works because culling is disabled when InstanceCullingManager is not available. 
 	PassParametersTmp.Scene = InstanceCullingManager.SceneUniforms.GetBuffer(GraphBuilder);
-	PassParametersTmp.InstancesInView = UE::InstanceLODOverrides::GetInstancesInViewUAV(GraphBuilder, &InstanceCullingManager.Scene);
-	PassParametersTmp.InstanceLODOverrides = UE::InstanceLODOverrides::GetParameters(GraphBuilder, &InstanceCullingManager.Scene);
 	PassParametersTmp.GPUSceneParameters = GPUScene.GetShaderParameters(GraphBuilder);
 
 	FRDGBufferSRVRef DrawCommandDescsSRV = GraphBuilder.CreateSRV(DrawCommandDescsRDG);

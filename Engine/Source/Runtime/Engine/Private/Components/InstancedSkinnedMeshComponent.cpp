@@ -1,9 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/InstancedSkinnedMeshComponent.h"
-#include "LocalVertexFactory.h"
-#include "PSOPrecache.h"
-#include "InstancedSkeletalMeshObject.h"
 #include "Hash/CityHash.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
@@ -288,36 +285,6 @@ void UInstancedSkinnedMeshComponent::PostLoad()
 		SetSkinnedAssetCallback();
 	}
 #endif
-}
-
-void UInstancedSkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
-{
-	Super::CollectPSOPrecacheData(BasePrecachePSOParams, OutParams);
-
-	const ERHIFeatureLevel::Type FeatureLevel = GetWorld() ? GetWorld()->GetFeatureLevel() : GMaxRHIFeatureLevel;
-	const FSkeletalMeshRenderData* RenderData = GetSkinnedAsset() ? GetSkinnedAsset()->GetResourceForRendering() : nullptr;
-	const int32 FirstLODIndex = (RenderData && RenderData->IsLODDataReady()) ? RenderData->GetFirstValidLODIdx(RenderData->CurrentFirstLODIdx) : INDEX_NONE;
-	if (FirstLODIndex == INDEX_NONE || !FInstancedSkeletalMeshObject::MayDrawFromSkinningCache(InstancedSkinCacheUsage, GetFeatureLevelShaderPlatform(FeatureLevel)))
-	{
-		return;
-	}
-
-	// Instances drawing from the skinning cache use the local vertex factory type (its shaders are shared with static meshes).
-	const FVertexFactoryType* VertexFactoryType = &FLocalVertexFactory::StaticType;
-	FPSOPrecacheVertexFactoryData VertexFactoryData(VertexFactoryType);
-	if (!VertexFactoryType->SupportsManualVertexFetch(FeatureLevel))
-	{
-		FLocalVertexFactory::FDataType Data;
-		RenderData->LODRenderData[FirstLODIndex].StaticVertexBuffers.InitComponentVF(nullptr, 0, false, Data);
-		FVertexDeclarationElementList VertexElements;
-		FLocalVertexFactory::GetVertexElements(FeatureLevel, EVertexInputStreamType::Default, false, Data, VertexElements);
-		VertexFactoryData = FPSOPrecacheVertexFactoryData(VertexFactoryType, VertexElements);
-	}
-
-	for (FMaterialInterfacePSOPrecacheParams& Params : OutParams)
-	{
-		Params.VertexFactoryDataList.AddUnique(VertexFactoryData);
-	}
 }
 
 void UInstancedSkinnedMeshComponent::BeginDestroy()
@@ -1448,16 +1415,6 @@ void UInstancedSkinnedMeshComponent::SetCullDistances(int32 StartCullDistance, i
 		{
 			GetScene()->UpdateInstanceCullDistance(this, StartCullDistance, EndCullDistance);
 		}
-	}
-}
-
-void UInstancedSkinnedMeshComponent::SetInstancedSkinCacheUsage(ESkinCacheUsage InSkinCacheUsage)
-{
-	if (InstancedSkinCacheUsage != InSkinCacheUsage)
-	{
-		InstancedSkinCacheUsage = InSkinCacheUsage;
-
-		MarkRenderStateDirty();
 	}
 }
 

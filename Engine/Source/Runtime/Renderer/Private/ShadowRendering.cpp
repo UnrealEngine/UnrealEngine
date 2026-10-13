@@ -213,7 +213,6 @@ DECLARE_GPU_DRAWCALL_STAT_NAMED(DistanceFieldShadows, TEXT("DistanceField Shadow
 
 FShadowRenderingStaticMeshContext::FShadowRenderingStaticMeshContext(const FScene& Scene)
 	: CacheData(Scene.GetExtension<FStaticMeshSceneExtension>().GetReadContext())
-	, InstanceLODOverrides(UE::InstanceLODOverrides::Get(Scene))
 	, bUseCachedMeshDrawCommands(UseCachedMeshDrawCommands_AnyThread())
 	, ShadingPath(GetFeatureLevelShadingPath(Scene.GetFeatureLevel()))
 {

@@ -724,64 +724,61 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 	}
 	else
 	{
-		// Instances that select their own LOD draw in every LOD; instance culling keeps each instance in its LOD's draws.
-		const int32 MinDrawnLOD = bDrawsAllDynamicLODs ? FMath::Max(FirstLODIdx, MinLODLevel) : MeshObject->GetLOD();
-		const int32 MaxDrawnLOD = bDrawsAllDynamicLODs ? RenderData->LODRenderData.Num() - 1 : MinDrawnLOD;
-		for (int32 LODIndex = MinDrawnLOD; LODIndex <= MaxDrawnLOD; ++LODIndex)
+		const int32 LODIndex = MeshObject->GetLOD();
+		check(LODIndex < RenderData->LODRenderData.Num());
+		const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
+
+		// Suppress the mesh draw under collision view modes - physics bodies are drawn below.
+		if (LODSections.Num() > 0 && LODIndex >= FirstLODIdx && !bInCollisionView)
 		{
-			check(LODIndex < RenderData->LODRenderData.Num());
-			const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
+			check(RenderData->LODRenderData[LODIndex].GetNumVertices() > 0);
 
-			// Suppress the mesh draw under collision view modes - physics bodies are drawn below.
-			if (LODSections.Num() > 0 && LODIndex >= FirstLODIdx && !bInCollisionView && LODData.GetNumVertices() > 0)
+			const FLODSectionElements& LODSection = LODSections[LODIndex];
+
+			check(LODSection.SectionElements.Num() == LODData.RenderSections.Num());
+
+			for (FSkeletalMeshSectionIter Iter(LODIndex, *MeshObject, LODData, LODSection); Iter; ++Iter)
 			{
-				const FLODSectionElements& LODSection = LODSections[LODIndex];
+				const FSkelMeshRenderSection& Section = Iter.GetSection();
+				const int32 SectionIndex = Iter.GetSectionElementIndex();
+				const FSectionElementInfo& SectionElementInfo = Iter.GetSectionElementInfo();
 
-				check(LODSection.SectionElements.Num() == LODData.RenderSections.Num());
-
-				for (FSkeletalMeshSectionIter Iter(LODIndex, *MeshObject, LODData, LODSection); Iter; ++Iter)
-				{
-					const FSkelMeshRenderSection& Section = Iter.GetSection();
-					const int32 SectionIndex = Iter.GetSectionElementIndex();
-					const FSectionElementInfo& SectionElementInfo = Iter.GetSectionElementInfo();
-
-					bool bSectionSelected = false;
+				bool bSectionSelected = false;
 
 #if WITH_EDITORONLY_DATA
-					// TODO: This is not threadsafe! A render command should be used to propagate SelectedEditorSection to the scene proxy.
-					if (MeshObject->SelectedEditorMaterial != INDEX_NONE)
-					{
-						bSectionSelected = (MeshObject->SelectedEditorMaterial == SectionElementInfo.UseMaterialIndex);
-					}
-					else
-					{
-						bSectionSelected = (MeshObject->SelectedEditorSection == SectionIndex);
-					}
+				// TODO: This is not threadsafe! A render command should be used to propagate SelectedEditorSection to the scene proxy.
+				if (MeshObject->SelectedEditorMaterial != INDEX_NONE)
+				{
+					bSectionSelected = (MeshObject->SelectedEditorMaterial == SectionElementInfo.UseMaterialIndex);
+				}
+				else
+				{
+					bSectionSelected = (MeshObject->SelectedEditorSection == SectionIndex);
+				}
 			
 #endif
-					// If hidden skip the draw
-					if (MeshObject->IsMaterialHidden(LODIndex, SectionElementInfo.UseMaterialIndex) || Section.bDisabled || Section.NumTriangles == 0)
-					{
-						continue;
-					}
+				// If hidden skip the draw
+				if (MeshObject->IsMaterialHidden(LODIndex, SectionElementInfo.UseMaterialIndex) || Section.bDisabled || Section.NumTriangles == 0)
+				{
+					continue;
+				}
 
-					GetDynamicElementsSection(Views, ViewFamily, VisibilityMap, LODData, LODIndex, SectionIndex, bSectionSelected, SectionElementInfo, bInSelectable, Collector);
+				GetDynamicElementsSection(Views, ViewFamily, VisibilityMap, LODData, LODIndex, SectionIndex, bSectionSelected, SectionElementInfo, bInSelectable, Collector);
 
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
-					if (bRenderShadowStatic && !bAnySectionCastStaticShadow)
-					{
-						FMeshBatch MeshBatch;
-						MeshBatch.CastShadow = SectionElementInfo.bEnableShadowCasting;
-						MeshBatch.MaterialRenderProxy = SectionElementInfo.Material->GetRenderProxy();
+				if (bRenderShadowStatic && !bAnySectionCastStaticShadow)
+				{
+					FMeshBatch MeshBatch;
+					MeshBatch.CastShadow = SectionElementInfo.bEnableShadowCasting;
+					MeshBatch.MaterialRenderProxy = SectionElementInfo.Material->GetRenderProxy();
 					
-						FMeshBatch ShadowMeshBatch;
-						if (GetStaticShadowMeshBatch(LODIndex, MeshBatch, ShadowMeshBatch))
-						{
-							bAnySectionCastStaticShadow = true;
-						}
+					FMeshBatch ShadowMeshBatch;
+					if (GetStaticShadowMeshBatch(LODIndex, MeshBatch, ShadowMeshBatch))
+					{
+						bAnySectionCastStaticShadow = true;
 					}
-#endif
 				}
+#endif
 			}
 		}
 	}
@@ -928,8 +925,7 @@ void FSkeletalMeshSceneProxy::GetStaticMeshBatch(
 	BatchElement.NumInstances = GetInstanceDataHeader().NumInstances;
 	
 
-	// Instances with their own LODs are drawn at that LOD only: screen size bands would drop them from it.
-	if (bUseGpuLodSelection && !bDrawsAllDynamicLODs)
+	if (bUseGpuLodSelection)
 	{
 		BatchElement.MaxScreenSize = (LODIndex > 0)                    ? MeshObject->GetScreenSize(LODIndex)     : 0.0f;
 		BatchElement.MinScreenSize = (LODIndex + 1 < (int32)NumLODs)   ? MeshObject->GetScreenSize(LODIndex + 1) : 0.0f;
@@ -1018,7 +1014,6 @@ void FSkeletalMeshSceneProxy::CreateBaseMeshBatch(
 	else
 	{
 		Mesh.VertexFactory = MeshObject->GetSkinVertexFactory(View, LODIndex, SectionIndex, VFMode);
-		Mesh.LODIndex = int8(LODIndex);
 	}
 	Mesh.MaterialRenderProxy = SectionElementInfo.Material->GetRenderProxy();
 #if RHI_RAYTRACING

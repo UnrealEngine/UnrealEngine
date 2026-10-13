@@ -5,7 +5,6 @@
 =============================================================================*/
 
 #include "LocalVertexFactory.h"
-#include "SkinningCacheDefinitions.h"
 #include "MeshBatch.h"
 #include "MeshDrawShaderBindings.h"
 #include "SkeletalRenderPublic.h"
@@ -131,10 +130,7 @@ void GetLocalVFUniformShaderParameters(
 
 	UniformParameters.VertexFetch_Parameters = {ColorIndexMask, NumTexCoords, LightMapCoordinateIndex, EffectiveBaseVertexIndex};
 	UniformParameters.PreSkinBaseVertexIndex = EffectivePreSkinBaseVertexIndex;
-	static_assert(SKINNING_CACHE_VF_FLAG == uint32(ELocalVertexFactoryFlags::SkinningCache), "SkinningCacheDefinitions.h and ELocalVertexFactoryFlags disagree.");
-	static_assert(uint32(ELocalVertexFactoryFlags::GPUSkinPassThrough | ELocalVertexFactoryFlags::TangentsInHitGroupVertexBuffer | ELocalVertexFactoryFlags::SkinningCache) < (1u << SKINNING_CACHE_VF_OFFSET_SHIFT),
-		"Flags above SKINNING_CACHE_VF_OFFSET_SHIFT collide with the skinning cache payload.");
-	UniformParameters.Flags = LocalVertexFactory->GetUniformFlags();
+	UniformParameters.Flags = static_cast<uint32>(LocalVertexFactory->IsGPUSkinPassThrough() ? ELocalVertexFactoryFlags::GPUSkinPassThrough : ELocalVertexFactoryFlags::None);
 	UniformParameters.InstanceDitherParameters = MakeNullLocalVertexFactoryInstanceDitherParameters();
 }
 
@@ -226,7 +222,7 @@ void FLocalVertexFactoryShaderParameters::GetElementShaderBindings(
 ) const
 {
 	FLocalVertexFactory const* LocalVertexFactory = static_cast<FLocalVertexFactory const*>(VertexFactory);
-	if (LocalVertexFactory->IsGPUSkinPassThrough())
+	if (LocalVertexFactory->bGPUSkinPassThrough)
 	{
 		const FGPUSkinPassthroughVertexFactory* GPUSkinPassthroughVF = static_cast<const FGPUSkinPassthroughVertexFactory*>(LocalVertexFactory);
 		// Bind vertex streams.
@@ -317,10 +313,8 @@ bool FLocalVertexFactory::ShouldCompilePermutation(const FVertexFactoryShaderPer
 		return true;
 	}
 
-	// We use the local vertex factory in passthrough mode when using MeshDeformers or when using SkeletalMesh through the SkinCache,
-	// and for instanced skinned meshes drawing from the skinning cache.
+	// We use the local vertex factory in passthrough mode when using MeshDeformers or when using SkeletalMesh through the SkinCache.
 	if ((Parameters.MaterialParameters.bIsUsedWithSkeletalMesh && IsGPUSkinCacheAvailable(Parameters.Platform)) ||
-		(Parameters.MaterialParameters.bIsUsedWithInstancedSkinnedMesh && IsInstancedSkinningCacheSupported(Parameters.Platform)) ||
 		(Parameters.MaterialParameters.bIsUsedWithMeshDeformer && AreMeshDeformersAvailable(Parameters.Platform)))
 	{
 		return true;
@@ -365,9 +359,6 @@ void FLocalVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShade
 	if (Parameters.VertexFactoryType->SupportsGPUSkinPassThrough())
 	{
 		OutEnvironment.SetDefine(TEXT("SUPPORT_GPUSKIN_PASSTHROUGH"), IsGPUSkinPassThroughSupported(Parameters.Platform));
-		// Depth, shadow and hit proxy passes draw with the default material, which has no instanced skinned mesh usage.
-		const bool bDrawsInstancedSkinnedMeshes = Parameters.MaterialParameters.bIsUsedWithInstancedSkinnedMesh || Parameters.MaterialParameters.bIsSpecialEngineMaterial;
-		OutEnvironment.SetDefine(TEXT("LOCAL_VF_SKINNING_CACHE_MATERIAL"), bDrawsInstancedSkinnedMeshes && IsInstancedSkinningCacheSupported(Parameters.Platform));
 	}
 
 	OutEnvironment.SetDefine(TEXT("ALWAYS_EVALUATE_WORLD_POSITION_OFFSET"),

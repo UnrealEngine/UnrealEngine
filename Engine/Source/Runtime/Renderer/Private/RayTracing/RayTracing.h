@@ -59,9 +59,6 @@ namespace RayTracing
 	
 	void BeginGatherInstances(FGatherInstancesTaskData& TaskData, UE::Tasks::FTask FrustumCullTask);
 
-	/** Adds a task the dynamic instance gather of this render waits for; call it before the gather begins. */
-	void AddGatherDynamicInstancesPrerequisite(FGatherInstancesTaskData& TaskData, const UE::Tasks::FTask& Prerequisite);
-
 	void BeginGatherDynamicRayTracingInstances(FGatherInstancesTaskData& TaskData);
 
 	// Fills RayTracingScene instance list for the given View and adds relevant ray tracing data to the view. Does not reset previous scene contents.

@@ -285,22 +285,6 @@ struct FBoneAttachmentSocket
 	FVector3f Translation = FVector3f::ZeroVector;
 };
 
-enum class ESkinningCacheMode : uint8
-{
-	Disabled,
-	Allowed,
-	Required,
-};
-
-struct FInstancedSkinningCacheState
-{
-	/** Identity only: the object may be destroyed and is never dereferenced. */
-	const FSkeletalMeshObject* PreviousMeshObject = nullptr;
-	ESkinningCacheMode Mode = ESkinningCacheMode::Disabled;
-	/** Each instance draws at its own LOD (r.Skinning.InstanceLOD). */
-	bool bUsesInstanceLODs = false;
-};
-
 class FInstancedSkinningSceneExtensionProxy : public FSkinningSceneExtensionProxy
 {
 public:
@@ -309,13 +293,7 @@ public:
 		const FSkeletalMeshObject* InMeshObject,
 		const USkinnedAsset* InSkinnedAsset,
 		bool bAllowScaling,
-		bool bIncludeSocketsInBoneMap,
-		const FInstancedSkinningCacheState& InSkinningCacheState = {});
-
-	const FInstancedSkinningCacheState& GetSkinningCacheState() const
-	{
-		return SkinningCacheState;
-	}
+		bool bIncludeSocketsInBoneMap);
 
 	ENGINE_API void CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList);
 	ENGINE_API void DestroyRenderThreadResources();
@@ -403,5 +381,4 @@ protected:
 	FSkinningAssetBatchKey BatchKey;
 	TArray<FBoneAttachmentSocket> BoneAttachmentSockets;
 	TArray<FBoneAttachmentBinding> BoneAttachmentBindings;
-	FInstancedSkinningCacheState SkinningCacheState;
 };

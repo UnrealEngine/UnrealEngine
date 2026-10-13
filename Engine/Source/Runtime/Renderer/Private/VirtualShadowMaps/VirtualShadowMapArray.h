@@ -318,11 +318,6 @@ public:
 		return bEnabled;
 	}
 
-	const FScene& GetScene() const
-	{
-		return Scene;
-	}
-
 	// NOTE: All directional lights must be allocated before all local lights
 	// due to receiver mask allocation logic. Unreferenced lights must be allocated last.
 	int32 AllocateDirectional(int32 Count);

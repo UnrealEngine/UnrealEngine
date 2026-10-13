@@ -36,17 +36,6 @@
 #include "../WaveOpUtil.ush"
 #include "../ComputeShaderUtils.ush"
 
-// Per-instance LODs are pass parameters: some passes (e.g. Lumen card capture) have no scene uniform buffer.
-ByteAddressBuffer InstanceLODOverrides_StateData;
-uint InstanceLODOverrides_NumStateRanges;
-uint InstanceLODOverrides_FirstStateWord;
-#define InstanceLODOverrideStateData InstanceLODOverrides_StateData
-#define InstanceLODOverrideNumStateRanges InstanceLODOverrides_NumStateRanges
-#define InstanceLODOverrideFirstStateWord InstanceLODOverrides_FirstStateWord
-#include "InstanceLODOverride.ush"
-
-RWStructuredBuffer<uint> InstancesInView;
-
 #if SINGLE_INSTANCE_MODE
 	// Enable a load balancer optimization where all items are expected to have a single instance
 	#define LOAD_BALANCER_SINGLE_INSTANCE_MODE 1
@@ -128,7 +117,7 @@ float RoundUpF16(float DeviceZ)
 	return f16tof32(f32tof16(DeviceZ) + 1);
 }
 
-bool IsInstanceVisible(FPrimitiveSceneData PrimitiveData, FInstanceSceneData InstanceData, uint InstanceId, uint ViewIdIndex, bool bAllowOcclusionCulling, bool bDrawOnlySelected, FDrawCommandDesc DrawCommandDesc, bool bUseScreenSizeBands, inout uint CullingFlags)
+bool IsInstanceVisible(FPrimitiveSceneData PrimitiveData, FInstanceSceneData InstanceData, uint InstanceId, uint ViewIdIndex, bool bAllowOcclusionCulling, bool bDrawOnlySelected, FDrawCommandDesc DrawCommandDesc, inout uint CullingFlags)
 {
 	CullingFlags = INSTANCE_CULLING_FLAGS_DEFAULT;
 
@@ -226,7 +215,7 @@ bool IsInstanceVisible(FPrimitiveSceneData PrimitiveData, FInstanceSceneData Ins
 		// via PerInstanceParams.y. If not kept: hard-cull (this LOD isn't in the instance's pair) rather
 		// than falling through to the un-jittered screen-size cull.
 		BRANCH
-		if (bUseScreenSizeBands && DrawCommandDesc.bMaterialUsesDitheredLODTransition && ViewTemporalLODData[ViewDataIndex].bTemporalLODValid != 0.0f)
+		if (DrawCommandDesc.bMaterialUsesDitheredLODTransition && ViewTemporalLODData[ViewDataIndex].bTemporalLODValid != 0.0f)
 		{
 			const FViewTemporalLODData TemporalLOD = ViewTemporalLODData[ViewDataIndex];
 			const float SphereRadius = length(LocalBoundsExtent * InstanceData.NonUniformScale.xyz);
@@ -262,9 +251,7 @@ bool IsInstanceVisible(FPrimitiveSceneData PrimitiveData, FInstanceSceneData Ins
 
 		if (bScreenCull)
 		{
-			// Instances with an LOD override pass equal bounds (0, 0): the band test is skipped, and the minimum screen radius cull uses the
-			// view's radius, not these arguments.
-			Cull.ScreenSize(bUseScreenSizeBands ? MinSS : 0.0f, bUseScreenSizeBands ? MaxSS : 0.0f);
+			Cull.ScreenSize(MinSS, MaxSS);
 		}
 
 		Cull.GlobalClipPlane();
@@ -384,29 +371,12 @@ void InstanceCullBuildInstanceIdBufferCS(uint3 GroupId : SV_GroupID, int GroupTh
 	InstanceData.PrimitiveFlags = PrimitiveData.Flags;
 #endif
 
-	// Instances with an LOD override draw only at that LOD, without the screen size bands.
-	const FInstanceLODOverride LODOverride = GetInstanceLODOverride(InstanceData.PrimitiveId, InstanceId - uint(PrimitiveData.InstanceSceneDataOffset));
-	bool bDrawsAtThisLOD = true;
-	if (LODOverride.bOverridden)
-	{
-		bDrawsAtThisLOD = GetInstanceLODOverrideLOD(LoadInstanceLODOverrideState(LODOverride.StateIndex)) == DrawCommandDesc.MeshLODIndex;
-	}
-	const bool bUseScreenSizeBands = !LODOverride.bOverridden;
-
 	uint NumVisibleInstances = 0;
 #if STEREO_CULLING_MODE
 	uint CullingFlags0 = 0;
 	uint CullingFlags1 = 0;
-	// The second eye is culled only when the first misses.
-	bool bVisible = false;
-	if (bDrawsAtThisLOD)
-	{
-		bVisible = IsInstanceVisible(PrimitiveData, InstanceData, InstanceId, BatchInfo.ViewIdsOffset + 0U, BatchInfo.bAllowOcclusionCulling, BatchInfo.bDrawOnlySelected, DrawCommandDesc, bUseScreenSizeBands, CullingFlags0);
-		if (!bVisible)
-		{
-			bVisible = IsInstanceVisible(PrimitiveData, InstanceData, InstanceId, BatchInfo.ViewIdsOffset + 1U, BatchInfo.bAllowOcclusionCulling, BatchInfo.bDrawOnlySelected, DrawCommandDesc, bUseScreenSizeBands, CullingFlags1);
-		}
-	}
+	const bool bVisible = IsInstanceVisible(PrimitiveData, InstanceData, InstanceId, BatchInfo.ViewIdsOffset + 0U, BatchInfo.bAllowOcclusionCulling, BatchInfo.bDrawOnlySelected, DrawCommandDesc, CullingFlags0) ||
+					      IsInstanceVisible(PrimitiveData, InstanceData, InstanceId, BatchInfo.ViewIdsOffset + 1U, BatchInfo.bAllowOcclusionCulling, BatchInfo.bDrawOnlySelected, DrawCommandDesc, CullingFlags1);
 	const uint CullingFlags = CullingFlags0 | CullingFlags1;
 	NumVisibleInstances += bVisible ? 2 : 0;
 	
@@ -432,11 +402,7 @@ void InstanceCullBuildInstanceIdBufferCS(uint3 GroupId : SV_GroupID, int GroupTh
 	{
 		// Culling is disabled for multi-view
 		uint CullingFlags = 0;
-		bool bVisible = false;
-		if (bDrawsAtThisLOD)
-		{
-			bVisible = IsInstanceVisible(PrimitiveData, InstanceData, InstanceId, BatchInfo.ViewIdsOffset + ViewIdIndex, BatchInfo.bAllowOcclusionCulling, BatchInfo.bDrawOnlySelected, DrawCommandDesc, bUseScreenSizeBands, CullingFlags);
-		}
+		bool bVisible = IsInstanceVisible(PrimitiveData, InstanceData, InstanceId, BatchInfo.ViewIdsOffset + ViewIdIndex, BatchInfo.bAllowOcclusionCulling, BatchInfo.bDrawOnlySelected, DrawCommandDesc, CullingFlags);
 
 		NumVisibleInstances += bVisible ? 1 : 0;
 		
@@ -458,12 +424,6 @@ void InstanceCullBuildInstanceIdBufferCS(uint3 GroupId : SV_GroupID, int GroupTh
 		}
 	}
 #endif // STEREO_CULLING_MODE
-
-	// Instances drawn in any view keep their skinned vertices up to date.
-	if (LODOverride.bOverridden && NumVisibleInstances > 0)
-	{
-		InstanceLODOverrideMarkInAnyView(InstancesInView, LODOverride.StateIndex);
-	}
 
 	BRANCH
 	if (bCompactInstances && NumVisibleInstances > 0)
