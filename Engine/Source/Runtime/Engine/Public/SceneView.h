@@ -19,6 +19,7 @@
 #include "ShowFlags.h"
 #include "StereoRendering.h"
 #include "StereoRenderUtils.h"
+#include "ViewDefinitions.h"
 #include "ShaderParameterMacros.h"
 
 #include <type_traits>
@@ -878,8 +879,6 @@ enum ETranslucencyVolumeCascade
 	TVC_MAX,
 };
 
-#define SKY_IRRADIANCE_ENVIRONMENT_MAP_VEC4_COUNT 8
-
 //VIEW_UNIFORM_BUFFER_MEMBER(FMatrix44f, PrevProjection)
 //VIEW_UNIFORM_BUFFER_MEMBER(FMatrix44f, PrevViewProj)
 //VIEW_UNIFORM_BUFFER_MEMBER(FMatrix44f, PrevViewRotationProj)
@@ -1048,7 +1047,6 @@ enum ETranslucencyVolumeCascade
 	VIEW_UNIFORM_BUFFER_MEMBER(float, SkyLightAffectGlobalIlluminationFlag) \
 	VIEW_UNIFORM_BUFFER_MEMBER(FLinearColor, SkyLightColor) \
 	VIEW_UNIFORM_BUFFER_MEMBER(float, SkyLightVolumetricScatteringIntensity) \
-	VIEW_UNIFORM_BUFFER_MEMBER_ARRAY(FVector4f, MobileSkyIrradianceEnvironmentMap, SKY_IRRADIANCE_ENVIRONMENT_MAP_VEC4_COUNT) \
 	VIEW_UNIFORM_BUFFER_MEMBER(float, MobilePreviewMode) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(float, HMDEyePaddingOffset) \
 	VIEW_UNIFORM_BUFFER_MEMBER_EX(float, ReflectionCubemapMaxMip, EShaderPrecisionModifier::Half) \
@@ -1221,7 +1219,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FViewUniformShaderParamete
 	SHADER_PARAMETER_SAMPLER(SamplerState, SharedTrilinearClampedSampler)
 	SHADER_PARAMETER_TEXTURE(Texture2D, PreIntegratedBRDF)
 	SHADER_PARAMETER_SAMPLER(SamplerState, PreIntegratedBRDFSampler)
-	SHADER_PARAMETER_SRV(StructuredBuffer<float4>, SkyIrradianceEnvironmentMap)
+	SHADER_PARAMETER_UNIFORM_BLOCK(float4, SkyIrradianceEnvironmentMap, SKY_IRRADIANCE_ENVIRONMENT_MAP_VEC4_COUNT)
 	// Atmosphere
 	SHADER_PARAMETER_TEXTURE(Texture2D, TransmittanceLutTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, TransmittanceLutTextureSampler)

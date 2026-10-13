@@ -872,7 +872,7 @@ void DiffuseIrradianceReferenceCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 #include "SHCommon.ush"
 #include "MonteCarlo.ush"
 
-RWStructuredBuffer<float4> OutIrradianceEnvMapSH;
+RWBuffer<float4> OutIrradianceEnvMapSH;
 float UniformSampleSolidAngle;
 
 #define THREADGROUP_SIZE (THREADGROUP_SIZE_X * THREADGROUP_SIZE_Y)
@@ -975,40 +975,48 @@ void ComputeSkyEnvMapDiffuseIrradianceCS(uint3 ThreadId : SV_DispatchThreadID)
 		const float Coefficient3 = sqrt(5.0f) / (16.0f * SqrtPI);
 		const float Coefficient4 = 0.5f * Coefficient2;
 
-		OutIrradianceEnvMapSH[0].x = -Coefficient1 * SkyIrradiance.R.V0[3];
-		OutIrradianceEnvMapSH[0].y = -Coefficient1 * SkyIrradiance.R.V0[1];
-		OutIrradianceEnvMapSH[0].z =  Coefficient1 * SkyIrradiance.R.V0[2];
-		OutIrradianceEnvMapSH[0].w =  Coefficient0 * SkyIrradiance.R.V0[0] - Coefficient3 * SkyIrradiance.R.V1[2];//[6];
+		// Typed UAV: write whole float4 elements, partial writes would need typed UAV loads.
+		OutIrradianceEnvMapSH[0] = float4(
+			-Coefficient1 * SkyIrradiance.R.V0[3],
+			-Coefficient1 * SkyIrradiance.R.V0[1],
+			 Coefficient1 * SkyIrradiance.R.V0[2],
+			 Coefficient0 * SkyIrradiance.R.V0[0] - Coefficient3 * SkyIrradiance.R.V1[2]);//[6]
 
-		OutIrradianceEnvMapSH[1].x = -Coefficient1 * SkyIrradiance.G.V0[3];
-		OutIrradianceEnvMapSH[1].y = -Coefficient1 * SkyIrradiance.G.V0[1];
-		OutIrradianceEnvMapSH[1].z =  Coefficient1 * SkyIrradiance.G.V0[2];
-		OutIrradianceEnvMapSH[1].w =  Coefficient0 * SkyIrradiance.G.V0[0] - Coefficient3 * SkyIrradiance.G.V1[2];//[6];
+		OutIrradianceEnvMapSH[1] = float4(
+			-Coefficient1 * SkyIrradiance.G.V0[3],
+			-Coefficient1 * SkyIrradiance.G.V0[1],
+			 Coefficient1 * SkyIrradiance.G.V0[2],
+			 Coefficient0 * SkyIrradiance.G.V0[0] - Coefficient3 * SkyIrradiance.G.V1[2]);//[6]
 
-		OutIrradianceEnvMapSH[2].x = -Coefficient1 * SkyIrradiance.B.V0[3];
-		OutIrradianceEnvMapSH[2].y = -Coefficient1 * SkyIrradiance.B.V0[1];
-		OutIrradianceEnvMapSH[2].z =  Coefficient1 * SkyIrradiance.B.V0[2];
-		OutIrradianceEnvMapSH[2].w =  Coefficient0 * SkyIrradiance.B.V0[0] - Coefficient3 * SkyIrradiance.B.V1[2];//[6];
+		OutIrradianceEnvMapSH[2] = float4(
+			-Coefficient1 * SkyIrradiance.B.V0[3],
+			-Coefficient1 * SkyIrradiance.B.V0[1],
+			 Coefficient1 * SkyIrradiance.B.V0[2],
+			 Coefficient0 * SkyIrradiance.B.V0[0] - Coefficient3 * SkyIrradiance.B.V1[2]);//[6]
 
-		OutIrradianceEnvMapSH[3].x =  Coefficient2 * SkyIrradiance.R.V1[0];//[4];
-		OutIrradianceEnvMapSH[3].y = -Coefficient2 * SkyIrradiance.R.V1[1];//V[5];
-		OutIrradianceEnvMapSH[3].z = 3.0f * Coefficient3 * SkyIrradiance.R.V1[2];//[6];
-		OutIrradianceEnvMapSH[3].w = -Coefficient2 * SkyIrradiance.R.V1[3];//[7];
+		OutIrradianceEnvMapSH[3] = float4(
+			 Coefficient2 * SkyIrradiance.R.V1[0],//[4]
+			-Coefficient2 * SkyIrradiance.R.V1[1],//[5]
+			 3.0f * Coefficient3 * SkyIrradiance.R.V1[2],//[6]
+			-Coefficient2 * SkyIrradiance.R.V1[3]);//[7]
 
-		OutIrradianceEnvMapSH[4].x =  Coefficient2 * SkyIrradiance.G.V1[0];//[4];
-		OutIrradianceEnvMapSH[4].y = -Coefficient2 * SkyIrradiance.G.V1[1];//[5];
-		OutIrradianceEnvMapSH[4].z = 3.0f * Coefficient3 * SkyIrradiance.G.V1[2];//[6];
-		OutIrradianceEnvMapSH[4].w = -Coefficient2 * SkyIrradiance.G.V1[3];//[7];
+		OutIrradianceEnvMapSH[4] = float4(
+			 Coefficient2 * SkyIrradiance.G.V1[0],//[4]
+			-Coefficient2 * SkyIrradiance.G.V1[1],//[5]
+			 3.0f * Coefficient3 * SkyIrradiance.G.V1[2],//[6]
+			-Coefficient2 * SkyIrradiance.G.V1[3]);//[7]
 
-		OutIrradianceEnvMapSH[5].x =  Coefficient2 * SkyIrradiance.B.V1[0];//[4];
-		OutIrradianceEnvMapSH[5].y = -Coefficient2 * SkyIrradiance.B.V1[1];//[5];
-		OutIrradianceEnvMapSH[5].z = 3.0f * Coefficient3 * SkyIrradiance.B.V1[2];//[6];
-		OutIrradianceEnvMapSH[5].w = -Coefficient2 * SkyIrradiance.B.V1[3];//[7];
+		OutIrradianceEnvMapSH[5] = float4(
+			 Coefficient2 * SkyIrradiance.B.V1[0],//[4]
+			-Coefficient2 * SkyIrradiance.B.V1[1],//[5]
+			 3.0f * Coefficient3 * SkyIrradiance.B.V1[2],//[6]
+			-Coefficient2 * SkyIrradiance.B.V1[3]);//[7]
 
-		OutIrradianceEnvMapSH[6].x = Coefficient4 * SkyIrradiance.R.V2;//[8];
-		OutIrradianceEnvMapSH[6].y = Coefficient4 * SkyIrradiance.G.V2;//[8];
-		OutIrradianceEnvMapSH[6].z = Coefficient4 * SkyIrradiance.B.V2;//[8];
-		OutIrradianceEnvMapSH[6].w = 1.0f;
+		OutIrradianceEnvMapSH[6] = float4(
+			Coefficient4 * SkyIrradiance.R.V2,//[8]
+			Coefficient4 * SkyIrradiance.G.V2,//[8]
+			Coefficient4 * SkyIrradiance.B.V2,//[8]
+			1.0f);
 
 		// We inverse the weights applied onto the non directional SH component to recover the average sky irradiance.
 		const float3 DummyVector = float3(0.0, 0.0, 1.0);
@@ -1018,10 +1026,7 @@ void ComputeSkyEnvMapDiffuseIrradianceCS(uint3 ThreadId : SV_DispatchThreadID)
 		const float SkyAverageIrradianceG = SkyIrradiance.G.V0.x * InvSHBand0Weights;
 		const float SkyAverageIrradianceB = SkyIrradiance.B.V0.x * InvSHBand0Weights;
 		const float SkyAverageIrradiance  = dot(float3(SkyAverageIrradianceR, SkyAverageIrradianceG, SkyAverageIrradianceB), .3333f);
-		OutIrradianceEnvMapSH[7].x = SkyAverageIrradiance;
-		OutIrradianceEnvMapSH[7].y = SkyAverageIrradiance;
-		OutIrradianceEnvMapSH[7].z = SkyAverageIrradiance;
-		OutIrradianceEnvMapSH[7].w = SkyAverageIrradiance;
+		OutIrradianceEnvMapSH[7] = SkyAverageIrradiance.xxxx;
 	}
 }
 #endif

@@ -844,7 +844,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 
 	FMemory::Memzero(MobileDirectionalLights);
 	FMemory::Memzero(AtmosphereLights);
-	FMemory::Memzero(MobileSkyLightRealTimeCaptureIrradianceEnvironmentMap);
 
 	FullWorldName = World->GetFullName();
 
@@ -944,12 +943,6 @@ FScene::~FScene()
 	ComputeSystemInterface::DestroyWorkers(this, ComputeTaskWorkers);
 
 	delete SceneLightInfoUpdates;
-
-	TSharedPtr<FRHIGPUBufferReadback> It;
-	while (MobileSkyLightRealTimeCaptureIrradianceReadBackQueries.Dequeue(It))
-	{
-		It.Reset();
-	}
 }
 
 // Helpers for internal templates

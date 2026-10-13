@@ -565,6 +565,9 @@ public:
 	/** Contains the sky env map irradiance as spherical harmonics. */
 	TRefCountPtr<FRDGPooledBuffer> SkyIrradianceEnvironmentMap;
 
+	/** Typed view of SkyIrradianceEnvironmentMap for View.SkyIrradianceEnvironmentMap. */
+	TRefCountPtr<FRHIShaderResourceView> SkyIrradianceEnvironmentMapSRV;
+
 	/** The SkyView LUT used when rendering sky material sampling this lut into the realtime capture sky env map. It must be generated at the skylight position*/
 	TRefCountPtr<IPooledRenderTarget> RealTimeReflectionCaptureSkyAtmosphereViewLutTexture;
 
@@ -624,11 +627,6 @@ public:
 
 	/** Used to track the order that skylights were enabled in. */
 	TArray<FSkyLightSceneProxy*> SkyLightStack;
-
-	/** Mobile renderer: used to readback the sky irradiance in order to set it onto the view constant UB */
-	TQueue<TSharedPtr<FRHIGPUBufferReadback>> MobileSkyLightRealTimeCaptureIrradianceReadBackQueries;
-	/** Mobile renderer: store a ready-to-copy to view UB sky irradiance environment map */
-	FVector4f MobileSkyLightRealTimeCaptureIrradianceEnvironmentMap[SKY_IRRADIANCE_ENVIRONMENT_MAP_VEC4_COUNT];
 
 	/** The directional light to use for simple dynamic lighting, if any. */
 	FLightSceneInfo* SimpleDirectionalLight;

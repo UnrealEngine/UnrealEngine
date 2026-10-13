@@ -166,7 +166,7 @@ class FComputeSkyEnvMapDiffuseIrradianceCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(TextureCube, SourceCubemapTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SourceCubemapSampler)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, OutIrradianceEnvMapSH)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float4>, OutIrradianceEnvMapSH)
 		SHADER_PARAMETER(float, UniformSampleSolidAngle)
 		SHADER_PARAMETER(uint32, MipIndex)
 	END_SHADER_PARAMETER_STRUCT()
@@ -1180,7 +1180,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 		FComputeSkyEnvMapDiffuseIrradianceCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FComputeSkyEnvMapDiffuseIrradianceCS::FParameters>();
 		PassParameters->SourceCubemapSampler = TStaticSamplerState<SF_Point>::GetRHI();
 		PassParameters->SourceCubemapTexture = SourceCubemapTextureSRV;
-		PassParameters->OutIrradianceEnvMapSH = GraphBuilder.CreateUAV(SkyIrradianceEnvironmentMapRDG);
+		PassParameters->OutIrradianceEnvMapSH = GraphBuilder.CreateUAV(SkyIrradianceEnvironmentMapRDG, PF_A32B32G32R32F);
 		PassParameters->UniformSampleSolidAngle = UniformSampleSolidAngle;
 
 		// For 64 uniform samples on the unit sphere, we roughly have 10 samples per face.
@@ -1192,56 +1192,7 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 		const FIntVector NumGroups = FIntVector(1, 1, 1);
 		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("ComputeSkyEnvMapDiffuseIrradianceCS"), ComputeShader, PassParameters, NumGroups);
 
-		const bool bIsMobilePlatform = IsMobilePlatform(MainView.GetShaderPlatform());
-		if (bIsMobilePlatform)
-		{
-			TSharedPtr<FRHIGPUBufferReadback> NewReadBack = MakeShared<FRHIGPUBufferReadback>(TEXT("MobileSkyLightRealTimeCaptureIrradianceReadBack"));
-			AddEnqueueCopyPass(GraphBuilder, NewReadBack.Get(), SkyIrradianceEnvironmentMapRDG, SkyIrradianceEnvironmentMapRDG->GetSize());
-
-			FScene* Scene = MainView.Family->Scene->GetRenderScene();
-			Scene->MobileSkyLightRealTimeCaptureIrradianceReadBackQueries.Enqueue(NewReadBack);
-		}
-
 		ExternalAccessQueue.Add(SkyIrradianceEnvironmentMapRDG, ERHIAccess::SRVMask, ERHIPipeline::All);
-	};
-
-
-	auto Mobile_ReadBackSkyIrradianceEnvironmentMap = [&]()
-	{
-		const bool bIsMobilePlatform = IsMobilePlatform(MainView.GetShaderPlatform());
-		if (bIsMobilePlatform)
-		{
-			FScene* Scene = MainView.Family->Scene->GetRenderScene();
-
-			// Add a readback real time capture irradiance buffer
-
-			TSharedPtr<FRHIGPUBufferReadback> AvailableReadback;
-			Scene->MobileSkyLightRealTimeCaptureIrradianceReadBackQueries.Peek(AvailableReadback);
-			if (AvailableReadback.IsValid() && AvailableReadback->IsReady())
-			{
-				// Update the irradiance as soon as possible
-				Scene->MobileSkyLightRealTimeCaptureIrradianceReadBackQueries.Dequeue(AvailableReadback);
-
-				// Access the data and copy to a frame transient buffer for rendering pass.
-				uint64 SizeBytes = AvailableReadback->GetGPUSizeBytes();
-				void* SrcSkyIrradianceEnvironmentMap = AvailableReadback->Lock(SizeBytes);
-				if (SrcSkyIrradianceEnvironmentMap == nullptr)
-				{
-					// Reset to 0 in case this happens...
-					//SkyLight->IrradianceEnvironmentMap.R = TSHVector<3>();
-					//SkyLight->IrradianceEnvironmentMap.G = TSHVector<3>();
-					//SkyLight->IrradianceEnvironmentMap.B = TSHVector<3>();
-					// Keep the last value
-				}
-				else
-				{
-					check(sizeof(Scene->MobileSkyLightRealTimeCaptureIrradianceEnvironmentMap) <= SizeBytes);
-					memcpy(Scene->MobileSkyLightRealTimeCaptureIrradianceEnvironmentMap, SrcSkyIrradianceEnvironmentMap, sizeof(Scene->MobileSkyLightRealTimeCaptureIrradianceEnvironmentMap));
-					AvailableReadback->Unlock();
-				}
-			}
-			// else, we keep the last value
-		}
 	};
 
 	const uint32 LastMipLevel = CubeMipCount - 1;
@@ -1302,8 +1253,6 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 
 		// 0.015ms
 		RenderCubeFaces_DiffuseIrradiance(ConvolvedSkyRenderTarget[ConvolvedSkyRenderTargetReadyIndex]);
-
-		Mobile_ReadBackSkyIrradianceEnvironmentMap();
 
 		// Reset Scene time slicing state so that it starts from the beginning if/when we get out of non-time-sliced.
 		Capture.State = -1; // Value of -1 indicates this is the first time-sliced iteration.
@@ -1456,8 +1405,6 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 			// Update the sky irradiance SH buffer.
 			RenderCubeFaces_DiffuseIrradiance(ConvolvedSkyRenderTarget[ConvolvedSkyRenderTargetWorkIndex]);
 		}
-
-		Mobile_ReadBackSkyIrradianceEnvironmentMap();
 
 #if DEBUG_TIME_SLICE
 		}

@@ -53,8 +53,6 @@ public:
 
 	virtual void ReleaseRHI() override
 	{
-		SkyIrradianceEnvironmentMapRHI.SafeRelease();
-		SkyIrradianceEnvironmentMapSRV.SafeRelease();
 		PrimitiveSceneDataTextureRHI.SafeRelease();
 		PrimitiveSceneDataTextureSRV.SafeRelease();
 	}
@@ -62,9 +60,6 @@ public:
 	ENGINE_API void UploadToGPU(FRHICommandListBase& RHICmdList);
 
 	EShaderPlatform ShaderPlatform=SP_NumPlatforms;
-
-	FBufferRHIRef SkyIrradianceEnvironmentMapRHI;
-	FShaderResourceViewRHIRef SkyIrradianceEnvironmentMapSRV;
 
 	FTextureRHIRef PrimitiveSceneDataTextureRHI;
 	FShaderResourceViewRHIRef PrimitiveSceneDataTextureSRV;

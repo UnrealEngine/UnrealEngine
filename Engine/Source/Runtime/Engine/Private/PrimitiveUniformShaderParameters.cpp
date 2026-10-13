@@ -59,15 +59,6 @@ void FSinglePrimitiveStructured::InitRHI(FRHICommandListBase& RHICmdList)
 		PrimitiveSceneDataTextureSRV = RHICmdList.CreateShaderResourceView(PrimitiveSceneDataTextureRHI, FRHIViewDesc::CreateTextureSRV().SetDimensionFromTexture(PrimitiveSceneDataTextureRHI));
 	}
 
-	{
-		const FRHIBufferCreateDesc Desc =
-			FRHIBufferCreateDesc::CreateStructured<FVector4f>(TEXT("SkyIrradianceEnvironmentMap"), 8)
-			.AddUsage(BUF_Static | BUF_ShaderResource)
-			.DetermineInitialState();
-		SkyIrradianceEnvironmentMapRHI = RHICmdList.CreateBuffer(Desc);
-		SkyIrradianceEnvironmentMapSRV = RHICmdList.CreateShaderResourceView(SkyIrradianceEnvironmentMapRHI, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(SkyIrradianceEnvironmentMapRHI));
-	}
-
 	UploadToGPU(RHICmdList);
 }
 

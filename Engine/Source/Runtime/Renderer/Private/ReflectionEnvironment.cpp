@@ -862,24 +862,34 @@ void SetupSkyIrradianceEnvironmentMapConstantsFromSkyIrradiance(FVector4f* OutSk
 	OutSkyIrradianceEnvironmentMap[6].W = 1;
 }
 
-void UpdateSkyIrradianceGpuBuffer(FRDGBuilder& GraphBuilder, const FEngineShowFlags& EngineShowFlags, const FSkyLightSceneProxy* SkyLight, TRefCountPtr<FRDGPooledBuffer>& Buffer)
+void UpdateSkyIrradianceGpuBuffer(FRDGBuilder& GraphBuilder, const FEngineShowFlags& EngineShowFlags, FScene* Scene)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateSkyIrradianceGpuBuffer);
 
-	const bool bUploadIrradiance =
-		SkyLight
-		// Skylights with static lighting already had their diffuse contribution baked into lightmaps
-		&& !SkyLight->bHasStaticLighting
-		&& EngineShowFlags.SkyLighting
-		&& !SkyLight->bRealTimeCaptureEnabled; // When bRealTimeCaptureEnabled is true, the buffer will be setup on GPU directly in this case
+	const FSkyLightSceneProxy* SkyLight = Scene->SkyLight;
+	TRefCountPtr<FRDGPooledBuffer>& Buffer = Scene->SkyIrradianceEnvironmentMap;
 
-	FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), SKY_IRRADIANCE_ENVIRONMENT_MAP_VEC4_COUNT);
-	BufferDesc.Usage |= EBufferUsageFlags::SourceCopy;
+	// Once real-time capture data is ready, the capture writes the buffer on GPU. Otherwise the buffer is rewritten every frame,
+	// so it never keeps values from a removed or disabled skylight. The buffer is shared by all view families of the scene
+	// (possibly within one graph), so the upload depends only on scene state, and families with SkyLighting off skip it
+	// (their views zero View.SkyLightColor instead).
+	const bool bRealTimeCapture = Scene->CanSampleSkyLightRealTimeCaptureData();
+	const bool bUploadIrradiance = !bRealTimeCapture && EngineShowFlags.SkyLighting;
+
+	// Skylights with static lighting already had their diffuse contribution baked into lightmaps, but still provide
+	// their brightness for reflection normalization (GetSkyLightCubemapBrightness).
+	const bool bUploadDiffuseSH = SkyLight && (!SkyLight->bHasStaticLighting || !IsStaticLightingAllowed());
+
+	// Typed and usable as a uniform buffer, since it is read through the View.SkyIrradianceEnvironmentMap uniform block.
+	FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(FVector4f), SKY_IRRADIANCE_ENVIRONMENT_MAP_VEC4_COUNT);
+	BufferDesc.Usage |= EBufferUsageFlags::UniformBuffer;
 	const bool bNewAlloc = AllocatePooledBuffer(
 		BufferDesc,
 		Buffer,
 		TEXT("SkyIrradianceEnvironmentMap"),
 		ERDGPooledBufferAlignment::None);
+
+	Scene->SkyIrradianceEnvironmentMapSRV = Buffer->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo(PF_A32B32G32R32F));
 
 	FRDGBufferRef BufferRDG = GraphBuilder.RegisterExternalBuffer(Buffer, TEXT("SkyIrradianceEnvironmentMap"));
 	const uint32 BufferSizeInBytes = BufferRDG->GetSize();
@@ -897,10 +907,18 @@ void UpdateSkyIrradianceGpuBuffer(FRDGBuilder& GraphBuilder, const FEngineShowFl
 	if (bUploadIrradiance)
 	{
 		FVector4f* UploadData = (FVector4f*)GraphBuilder.Alloc(BufferSizeInBytes);
-		SetupSkyIrradianceEnvironmentMapConstantsFromSkyIrradiance(UploadData, SkyLight->IrradianceEnvironmentMap);
+		FMemory::Memzero(UploadData, BufferSizeInBytes);
 
-		const float SkyLightAverageBrightness = SkyLight->AverageBrightness;
-		UploadData[7] = FVector4f(SkyLightAverageBrightness, SkyLightAverageBrightness, SkyLightAverageBrightness, SkyLightAverageBrightness);
+		if (bUploadDiffuseSH)
+		{
+			SetupSkyIrradianceEnvironmentMapConstantsFromSkyIrradiance(UploadData, SkyLight->IrradianceEnvironmentMap);
+		}
+
+		if (SkyLight)
+		{
+			const float SkyLightAverageBrightness = SkyLight->AverageBrightness;
+			UploadData[7] = FVector4f(SkyLightAverageBrightness, SkyLightAverageBrightness, SkyLightAverageBrightness, SkyLightAverageBrightness);
+		}
 
 		GraphBuilder.QueueBufferUpload(BufferRDG, UploadData, BufferSizeInBytes, ERDGInitialDataFlags::NoCopy);
 	}

@@ -12,6 +12,7 @@
 #include "RHIFwd.h"
 #include "ShaderParameterMacros.h"
 
+class FScene;
 class FSkyLightSceneProxy;
 class FViewInfo;
 struct FEngineShowFlags;
@@ -39,4 +40,4 @@ TRDGUniformBufferRef<FReflectionUniformParameters> CreateReflectionUniformBuffer
 
 RENDERER_API void SetupSkyIrradianceEnvironmentMapConstantsFromSkyIrradiance(FVector4f* OutSkyIrradianceEnvironmentMap, const FSHVectorRGB3 SkyIrradiance);
 
-extern void UpdateSkyIrradianceGpuBuffer(FRDGBuilder& GraphBuilder, const FEngineShowFlags& EngineShowFlags, const FSkyLightSceneProxy* SkyLight, TRefCountPtr<FRDGPooledBuffer>& Buffer);
+extern void UpdateSkyIrradianceGpuBuffer(FRDGBuilder& GraphBuilder, const FEngineShowFlags& EngineShowFlags, FScene* Scene);

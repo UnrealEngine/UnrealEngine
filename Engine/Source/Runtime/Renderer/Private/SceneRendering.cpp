@@ -2030,50 +2030,13 @@ void FViewInfo::SetupUniformBufferParameters(
 		ViewUniformShaderParameters.SkyLightVolumetricScatteringIntensity = 0.0f;
 	}
 
-	if (RHIFeatureLevel == ERHIFeatureLevel::ES3_1)
+	if (Scene && Scene->SkyIrradianceEnvironmentMapSRV)
 	{
-		// Make sure there's no padding since we're going to cast to FVector4f*
-		static_assert(sizeof(ViewUniformShaderParameters.MobileSkyIrradianceEnvironmentMap) == sizeof(FVector4f) * SKY_IRRADIANCE_ENVIRONMENT_MAP_VEC4_COUNT, "unexpected sizeof ViewUniformShaderParameters.MobileSkyIrradianceEnvironmentMap");
-
-		const bool bSetupSkyIrradiance = Scene
-			&& Scene->SkyLight
-			// Skylights with static lighting already had their diffuse contribution baked into lightmaps
-			&& (!Scene->SkyLight->bHasStaticLighting || !IsStaticLightingAllowed())
-			&& Family->EngineShowFlags.SkyLighting;
-
-		const bool bMobileRealTimeSkyLightCapture = Scene && Scene->CanSampleSkyLightRealTimeCaptureData() && Family->EngineShowFlags.SkyLighting;
-
-		if (bMobileRealTimeSkyLightCapture)
-		{
-			FMemory::Memcpy((void*)&ViewUniformShaderParameters.MobileSkyIrradianceEnvironmentMap, (void*)&Scene->MobileSkyLightRealTimeCaptureIrradianceEnvironmentMap, sizeof(Scene->MobileSkyLightRealTimeCaptureIrradianceEnvironmentMap));
-		}
-		else
-		{
-			FMemory::Memzero((FVector4f*)&ViewUniformShaderParameters.MobileSkyIrradianceEnvironmentMap, sizeof(FVector4f) * SKY_IRRADIANCE_ENVIRONMENT_MAP_VEC4_COUNT);
-
-			if (bSetupSkyIrradiance)
-			{
-				const FSHVectorRGB3& SkyIrradiance = Scene->SkyLight->IrradianceEnvironmentMap;
-				SetupSkyIrradianceEnvironmentMapConstantsFromSkyIrradiance((FVector4f*)&ViewUniformShaderParameters.MobileSkyIrradianceEnvironmentMap, SkyIrradiance);
-			}
-
-			// Only the diffuse SH above must stay zeroed for a static skylight
-			if (Scene && Scene->SkyLight && Family->EngineShowFlags.SkyLighting)
-			{
-				ViewUniformShaderParameters.MobileSkyIrradianceEnvironmentMap[7].X = Scene->SkyLight->AverageBrightness;
-			}
-		}
+		ViewUniformShaderParameters.SkyIrradianceEnvironmentMap = Scene->SkyIrradianceEnvironmentMapSRV;
 	}
 	else
 	{
-		if (Scene && Scene->SkyIrradianceEnvironmentMap)
-		{
-			ViewUniformShaderParameters.SkyIrradianceEnvironmentMap = Scene->SkyIrradianceEnvironmentMap->GetSRV();
-		}
-		else
-		{
-			ViewUniformShaderParameters.SkyIrradianceEnvironmentMap = GIdentityPrimitiveBuffer.SkyIrradianceEnvironmentMapSRV;
-		}
+		ViewUniformShaderParameters.SkyIrradianceEnvironmentMap = GUniformBlockDummyBuffer->GetSRV(PF_A32B32G32R32F);
 	}
 	ViewUniformShaderParameters.MobilePreviewMode =
 		(GIsEditor &&

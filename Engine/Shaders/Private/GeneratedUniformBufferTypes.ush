@@ -16,3 +16,4 @@
 #include "/Engine/Shared/LightViewData.h"
 #include "/Engine/Shared/RayTracingTypes.h"
 #include "/Engine/Shared/NaniteDefinitions.h"
+#include "/Engine/Shared/ViewDefinitions.h"

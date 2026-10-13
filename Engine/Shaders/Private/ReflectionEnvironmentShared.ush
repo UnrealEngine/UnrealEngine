@@ -2,11 +2,7 @@
 
 #pragma once
 
-#if (FEATURE_LEVEL <= FEATURE_LEVEL_ES3_1)
-#define SkyIrradianceEnvironmentMap		View.MobileSkyIrradianceEnvironmentMap
-#else
 #define SkyIrradianceEnvironmentMap		View.SkyIrradianceEnvironmentMap
-#endif
 
 float GetSkyLightCubemapBrightness()
 {

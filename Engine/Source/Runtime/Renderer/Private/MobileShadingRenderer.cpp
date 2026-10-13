@@ -793,7 +793,7 @@ void FMobileSceneRenderer::InitViews(
 	if (bRendererOutputFinalSceneColor)
 	{
 		// This must happen before we start initialising and using views (allocating Scene->SkyIrradianceEnvironmentMap).
-		UpdateSkyIrradianceGpuBuffer(GraphBuilder, ViewFamily.EngineShowFlags, Scene->SkyLight, Scene->SkyIrradianceEnvironmentMap);
+		UpdateSkyIrradianceGpuBuffer(GraphBuilder, ViewFamily.EngineShowFlags, Scene);
 
 		// Initialise Sky/View resources before the view global uniform buffer is built.
 		bShouldRenderSkyAtmosphere = ShouldRenderSkyAtmosphere(Scene, ViewFamily.EngineShowFlags);

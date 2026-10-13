@@ -314,7 +314,7 @@ struct FSkyLightRenderState
 	FSamplerStateRHIRef ProcessedTextureSampler;
 	FIntPoint TextureDimensions;
 	FSHVectorRGB3 IrradianceEnvironmentMap;
-	FRWBufferStructured SkyIrradianceEnvironmentMap;
+	FRWBuffer SkyIrradianceEnvironmentMap;
 
 	// New sky dome
 	void PrepareSkyTexture(FRHICommandListImmediate& RHICmdList, EShaderPlatform ShaderPlatform);
