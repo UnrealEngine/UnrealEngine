@@ -228,7 +228,9 @@ FAvaRundownEditor::~FAvaRundownEditor()
 		FSlateApplication::Get().UnregisterInputPreProcessor(InputProcessor);
 	}
 
-	if (IAvaMediaModule::IsModuleLoaded())
+	// The managed instance cache is released when the media module stops its services (editor shutdown),
+	// which can happen before the rundown editor windows are destroyed.
+	if (IAvaMediaModule::IsModuleLoaded() && IAvaMediaModule::Get().IsManagedInstanceCacheAvailable())
 	{
 		// This is a safety flush to provide the possibility to reset all loaded assets.
 		// This is to force a reload of the assets if they are modified in another editor.
