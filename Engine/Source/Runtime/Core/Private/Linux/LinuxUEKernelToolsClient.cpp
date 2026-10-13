@@ -9,6 +9,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogLinuxUEKernelTools, Log, Log);
 
 #include "LinuxUEKernelToolsShared.h"
 
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
