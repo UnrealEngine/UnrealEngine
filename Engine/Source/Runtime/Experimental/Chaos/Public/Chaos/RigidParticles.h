@@ -425,7 +425,7 @@ private:
 	TArrayCollectionArray<T> MaxAngularSpeedsSq;
 	TArrayCollectionArray<FRealSingle> MInitialOverlapDepenetrationVelocity;
 	TArrayCollectionArray<FRealSingle> MSleepThresholdMultiplier;
-	TArrayCollectionArray<TUniquePtr<TBVHParticles<T, d>>> MCollisionParticles;
+	TArrayCollectionArray<TUniquePtr<FBVHParticles>> MCollisionParticles;
 	TArrayCollectionArray<ESleepType> MSleepType;
 	TArrayCollectionArray<int8> MSleepCounter;
 	TArrayCollectionArray<int8> MDisableCounter;
