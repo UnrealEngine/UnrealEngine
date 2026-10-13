@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "BindableValue/UAFBindableTypes.h"
+#include "Templates/NonNullPointer.h"
 #include "UAF/AnimNodes/UAFBlendStackNode.h"
 
 #include "UAFBlendByBoolNode.generated.h"
@@ -49,9 +50,16 @@ namespace UE::UAF
 	// BlendByBool Instance
 	struct FUAFBlendByBoolNode : public FUAFBlendStackNode
 	{
+		// Its own id, or it would inherit FUAFBlendStackNode's and a snapshot could not tell the two apart
+		UAF_DECLARE_ANIMNODE(FUAFBlendByBoolNode)
+
+		explicit FUAFBlendByBoolNode(EForceInit) : FUAFBlendStackNode(ForceInit) {}
 		UE_API explicit FUAFBlendByBoolNode(FUAFAnimGraphUpdateContext& Context, const FUAFBlendByBoolNodeDesc& InDesc);
 
 		// FUAFAnimNode impl
+		UE_API virtual void NetSerialize(FUAFNetArchive& NetAr) override;
+		UE_API virtual void NetCollectDescriptors(FUAFNetArchive& NetAr) const override;
+		UE_API virtual void PostNetSerialize(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		
 	#if UAF_TRACE_ENABLED
@@ -60,7 +68,9 @@ namespace UE::UAF
     #endif
 
 	private:
-		const FUAFBlendByBoolNodeDesc& Desc;
+		// A pointer rather than a reference so the EForceInit constructor can leave it uninitialized; a snapshot
+		// restores it through the desc table (FUAFNetArchive::SerializeDescriptor)
+		TNonNullPtr<const FUAFBlendByBoolNodeDesc> Desc { EDefaultConstructNonNullPtr::UnsafeDoNotUse };
 		bool bCurrentValue = false;
 	};
 }
