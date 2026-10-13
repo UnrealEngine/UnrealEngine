@@ -177,8 +177,13 @@ void UAIPerceptionStimuliSourceComponent::PostEditChangeProperty(FPropertyChange
 					RegisterAsSourceForSenses[ChangeAtIndex] = nullptr;
 				}
 			}
-			else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
+			// toolset writes into the array notify one ArrayAdd per element rather than a ValueSet
+			else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet
+				|| PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)
 			{
+				// the details panel's add button inserts empty entries for the user to fill, so an ArrayAdd keeps every empty entry
+				const bool bKeepEmptyEntries = PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd;
+
 				TArray<TSubclassOf<UAISense>> TmpCopy = RegisterAsSourceForSenses;
 				RegisterAsSourceForSenses.Empty(RegisterAsSourceForSenses.Num());
 				for (TSubclassOf<UAISense> Sense : TmpCopy)
@@ -186,6 +191,10 @@ void UAIPerceptionStimuliSourceComponent::PostEditChangeProperty(FPropertyChange
 					if (Sense)
 					{
 						RegisterAsSourceForSenses.AddUnique(Sense);
+					}
+					else if (bKeepEmptyEntries)
+					{
+						RegisterAsSourceForSenses.Add(nullptr);
 					}
 				}
 			}

@@ -17,6 +17,16 @@ class UAISenseEvent : public UObject
 public:
 	virtual FAISenseID GetSenseID() const PURE_VIRTUAL(UAISenseEvent::GetSenseID, return FAISenseID::InvalidID(););
 
+	/**
+	 * Checked by UAIPerceptionSystem::ReportEvent before the event's sense is looked up, so the result doesn't depend on any listener existing.
+	 * @param OutError	Why the event can't be reported, set when returning false.
+	 * @return Whether the event is complete enough to be reported.
+	 */
+	virtual bool CanBeReported(FString& OutError) const
+	{
+		return true;
+	}
+
 #if ENABLE_VISUAL_LOG
 	virtual void DrawToVLog(UObject& LogOwner) const {}
 #else

@@ -55,7 +55,10 @@ class UAISense_Team : public UAISense
 	TArray<FAITeamStimulusEvent> RegisteredEvents;
 
 public:		
-	AIMODULE_API void RegisterEvent(const FAITeamStimulusEvent& Event);	
+	AIMODULE_API void RegisterEvent(const FAITeamStimulusEvent& Event);
+
+	/** Registers a UAISenseEvent_Team, or drops it with a warning when UAISenseEvent_Team::CanBeReported fails. */
+	AIMODULE_API virtual void RegisterWrappedEvent(UAISenseEvent& PerceptionEvent) override;
 
 protected:
 	AIMODULE_API virtual float Update() override;

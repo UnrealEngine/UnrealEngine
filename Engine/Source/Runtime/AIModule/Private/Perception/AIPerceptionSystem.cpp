@@ -7,6 +7,7 @@
 #include "EngineGlobals.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Perception/AIPerceivableInterface.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AIPerceptionObserverInterface.h"
@@ -933,6 +934,14 @@ void UAIPerceptionSystem::ReportEvent(UAISenseEvent* PerceptionEvent)
 {
 	if (PerceptionEvent)
 	{
+		FString ReportError;
+		if (!PerceptionEvent->CanBeReported(ReportError))
+		{
+			UE_VLOG_UELOGF(this, LogAIPerception, Warning, "%hs: dropping %ls: %ls", __FUNCTION__, *PerceptionEvent->GetName(), *ReportError);
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("ReportEvent: %s"), *ReportError));
+			return;
+		}
+
 		const FAISenseID SenseID = PerceptionEvent->GetSenseID();
 		if (SenseID.IsValid() && Senses.IsValidIndex(SenseID) && Senses[SenseID] != nullptr)
 		{

@@ -6,6 +6,8 @@
 #include "Perception/AISenseEvent_Hearing.h"
 #include "Perception/AISense_Damage.h"
 #include "Perception/AISenseEvent_Damage.h"
+#include "Perception/AISense_Team.h"
+#include "Perception/AISenseEvent_Team.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AISenseEvent)
 
@@ -29,5 +31,28 @@ FAISenseID UAISenseEvent_Hearing::GetSenseID() const
 FAISenseID UAISenseEvent_Damage::GetSenseID() const
 {
 	return UAISense::GetSenseID<UAISense_Damage>();
+}
+
+//----------------------------------------------------------------------//
+// UAISenseEvent_Team
+//----------------------------------------------------------------------//
+FAISenseID UAISenseEvent_Team::GetSenseID() const
+{
+	return UAISense::GetSenseID<UAISense_Team>();
+}
+
+bool UAISenseEvent_Team::CanBeReported(FString& OutError) const
+{
+	if (Broadcaster == nullptr || Enemy == nullptr)
+	{
+		OutError = FString::Printf(TEXT("team event '%s' has no %s."), *GetName(), Broadcaster == nullptr ? TEXT("Broadcaster") : TEXT("Enemy"));
+		return false;
+	}
+	return true;
+}
+
+FAITeamStimulusEvent UAISenseEvent_Team::GetTeamEvent() const
+{
+	return FAITeamStimulusEvent(Broadcaster, Enemy, LastKnownLocation, Range, InformationAge, Strength);
 }
 
