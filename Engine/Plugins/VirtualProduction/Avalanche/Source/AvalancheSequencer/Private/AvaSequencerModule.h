@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Concepts/StaticClassProvider.h"
+#include "Concepts/StaticStructProvider.h"
 #include "Containers/Array.h"
 #include "Delegates/IDelegateInstance.h"
 #include "ISequencerModule.h"

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Concepts/BaseStructureProvider.h"
+#include "Concepts/StaticStructProvider.h"
 #include "Items/OperatorStackEditorItemType.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTypeTraits.h"

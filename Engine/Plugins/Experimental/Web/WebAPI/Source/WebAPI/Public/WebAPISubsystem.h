@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Async/Future.h"
+#include "Concepts/StaticClassProvider.h"
 #include "CoreMinimal.h"
 #include "Tickable.h"
 #include "WebAPIHttpMessageHandlers.h"

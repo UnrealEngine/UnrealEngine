@@ -4,6 +4,7 @@
 
 #include "Kismet/BlueprintFunctionLibrary.h"
 
+#include "Concepts/StaticClassProvider.h"
 #include "Containers/StringFwd.h"
 #include "MediaStreamSource.h"
 #include "UObject/ObjectPtr.h"

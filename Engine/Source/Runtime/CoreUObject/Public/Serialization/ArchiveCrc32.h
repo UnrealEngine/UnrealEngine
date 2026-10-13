@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/StaticStructProvider.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "HAL/Platform.h"
@@ -12,7 +13,6 @@
 
 class FArchive;
 class UObject;
-struct CStaticStructProvider;
 
 /**
 * Calculates a checksum from the input provided to the archive.

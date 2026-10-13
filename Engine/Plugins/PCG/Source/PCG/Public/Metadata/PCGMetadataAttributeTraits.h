@@ -5,6 +5,7 @@
 #include "Helpers/PCGConcepts.h"
 #include "Metadata/PCGMetadataCommon.h"
 
+#include "Concepts/StaticStructProvider.h"
 #include "Concepts/TSoftClassPtr.h"
 #include "Concepts/TSoftObjectPtr.h"
 #include "Math/Transform.h"

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/StaticStructProvider.h"
 #include "Converters/PropertyAnimatorCoreConverterTraits.h"
 #include "PropertyAnimatorCoreData.h"
 #include "Presets/PropertyAnimatorCorePresetable.h"

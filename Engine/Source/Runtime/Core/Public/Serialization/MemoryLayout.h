@@ -16,12 +16,13 @@
 	} \
 	UE_REMOVE_OPTIONAL_PARENS(TemplatePrefix) FTypeLayoutDesc& UE_REMOVE_OPTIONAL_PARENS(T)::StaticGetTypeLayout() { \
 		static_assert(TValidateInterfaceHelper<UE_REMOVE_OPTIONAL_PARENS(T), InterfaceType>::Value, "Invalid interface for " #T); \
+		static_assert(!UE::CUObject<UE_REMOVE_OPTIONAL_PARENS(T)> && !UE::CUScriptStruct<UE_REMOVE_OPTIONAL_PARENS(T)>, "Reflected type " #T " cannot have a type layout: freezing reflected types is not supported"); \
 		static FTypeLayoutDesc& StaticTypeDesc = []() -> FTypeLayoutDesc& \
 		{ \
 			alignas(FTypeLayoutDesc) static uint8 TypeBuffer[sizeof(FTypeLayoutDesc)] = { 0 }; \
 			FTypeLayoutDesc& TypeDesc = *(FTypeLayoutDesc*)TypeBuffer; \
 			TypeDesc.Name = TEXT(#T); \
-			TypeDesc.WriteFrozenMemoryImageFunc = TGetFreezeImageHelper<UE_REMOVE_OPTIONAL_PARENS(T)>::Do(); \
+			TypeDesc.WriteFrozenMemoryImageFunc = &Freeze::DefaultWriteMemoryImage; \
 			TypeDesc.UnfrozenCopyFunc = &Freeze::DefaultUnfrozenCopy; \
 			TypeDesc.AppendHashFunc = &Freeze::DefaultAppendHash; \
 			TypeDesc.GetTargetAlignmentFunc = &Freeze::DefaultGetTargetAlignment; \

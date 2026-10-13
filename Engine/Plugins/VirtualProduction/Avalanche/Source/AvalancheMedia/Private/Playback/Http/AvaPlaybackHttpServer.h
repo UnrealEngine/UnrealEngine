@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Backends/JsonStructDeserializerBackend.h"
+#include "Concepts/StaticStructProvider.h"
 #include "HttpResultCallback.h"
 #include "HttpRouteHandle.h"
 #include "HttpServerRequest.h"

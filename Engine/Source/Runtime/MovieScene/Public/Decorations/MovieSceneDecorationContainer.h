@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/StaticClassProvider.h"
+#include "Concepts/StaticStructProvider.h"
 #include "UObject/Interface.h"
 #include "MovieSceneSignedObject.h"
 #include "Serialization/StructuredArchive.h"

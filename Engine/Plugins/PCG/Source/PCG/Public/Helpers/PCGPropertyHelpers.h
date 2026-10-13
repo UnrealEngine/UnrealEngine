@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/StaticStructProvider.h"
 #include "PCGParamData.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"

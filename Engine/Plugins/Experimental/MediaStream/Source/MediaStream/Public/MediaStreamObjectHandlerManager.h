@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Concepts/DerivedFrom.h"
+#include "Concepts/StaticClassProvider.h"
 #include "Containers/Map.h"
 #include "HAL/Platform.h"
 #include "Templates/SharedPointer.h"

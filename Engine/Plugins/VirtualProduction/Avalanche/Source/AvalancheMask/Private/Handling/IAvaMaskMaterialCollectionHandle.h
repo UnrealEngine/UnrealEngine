@@ -4,6 +4,7 @@
 
 #include "AvaHandleUtilities.h"
 #include "AvaObjectHandleSubsystem.h"
+#include "Concepts/StaticStructProvider.h"
 #include "Containers/Array.h"
 #include "Engine/EngineTypes.h"
 #include "IAvaMaskMaterialHandle.h"

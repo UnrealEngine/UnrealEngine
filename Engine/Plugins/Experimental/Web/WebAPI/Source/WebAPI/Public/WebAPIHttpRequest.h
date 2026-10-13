@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Concepts/StaticStructProvider.h"
 #include "HttpModule.h"
 #include "JsonObjectConverter.h"
 #include "Async/Async.h"

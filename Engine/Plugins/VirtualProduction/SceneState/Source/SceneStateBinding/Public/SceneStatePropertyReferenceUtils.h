@@ -4,6 +4,7 @@
 
 #include "Concepts/BaseStructureProvider.h"
 #include "Concepts/Enum.h"
+#include "Concepts/StaticClassProvider.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/StrProperty.h"
 #include "UObject/TextProperty.h"

@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Concepts/StaticClassProvider.h"
+#include "Concepts/StaticStructProvider.h"
 #include "StructUtils/PropertyBag.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/ObjectPtr.h"

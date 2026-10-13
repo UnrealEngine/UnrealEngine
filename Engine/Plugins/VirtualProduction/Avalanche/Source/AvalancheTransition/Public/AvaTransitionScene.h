@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AvaTransitionEnums.h"
+#include "Concepts/StaticStructProvider.h"
 #include "IAvaTransitionExtension.h"
 #include "Misc/TVariant.h"
 #include "StateTreeTypes.h"

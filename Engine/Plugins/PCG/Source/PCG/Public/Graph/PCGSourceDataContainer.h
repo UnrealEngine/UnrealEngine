@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/StaticStructProvider.h"
 #include "PCGModule.h"
 #include "Concepts/InstancedStruct.h"
 #include "StructUtils/SharedStruct.h"

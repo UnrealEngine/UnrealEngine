@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Concepts/StaticClassProvider.h"
+#include "Concepts/StaticStructProvider.h"
 #include "Metadata/PCGMetadataCommon.h"
 #include "Templates/IsTObjectPtr.h"
 

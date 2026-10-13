@@ -4,6 +4,7 @@
 
 #include "AvaMaskLog.h"
 #include "AvaMaskMaterialReference.h"
+#include "Concepts/StaticClassProvider.h"
 #include "IAvaObjectHandle.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "UObject/SoftObjectPtr.h"

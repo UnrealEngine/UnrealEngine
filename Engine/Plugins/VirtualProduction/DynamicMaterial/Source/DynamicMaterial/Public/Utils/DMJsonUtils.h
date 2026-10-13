@@ -5,6 +5,7 @@
 #include "Concepts/Arithmetic.h"
 #include "Concepts/BaseStructureProvider.h"
 #include "Concepts/Enum.h"
+#include "Concepts/StaticClassProvider.h"
 #include "Containers/StringFwd.h"
 #include "Math/MathFwd.h"
 #include "Templates/SharedPointerFwd.h"

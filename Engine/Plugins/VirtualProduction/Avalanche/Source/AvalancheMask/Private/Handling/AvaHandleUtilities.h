@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Components/PrimitiveComponent.h"
+#include "Concepts/StaticStructProvider.h"
 #include "IAvaMaskMaterialHandle.h"
 #include "IAvaObjectHandle.h"
 #include "StructUtils/StructView.h"

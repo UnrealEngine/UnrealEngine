@@ -10,8 +10,8 @@
 // primary, so the explicit specialization has to be visible first ([temp.expl.spec]).
 // Container gateways include THIS; MemoryLayout.h adds only the freeze IMPLEMENTATION
 // surface (IMPLEMENT_*/REGISTER_* macros + FPlatformTypeLayoutParameters).
-#include "Concepts/StaticClassProvider.h"
-#include "Concepts/StaticStructProvider.h"
+#include "Concepts/UObject.h"
+#include "Concepts/UScriptStruct.h"
 #include "Containers/EnumAsByte.h"
 #include "Containers/StringFwd.h"
 #include "HAL/UnrealMemory.h"
@@ -331,24 +331,6 @@ namespace Freeze
 	CORE_API FSHAHash HashLayout(const FTypeLayoutDesc& TypeDesc, const FPlatformTypeLayoutParameters& LayoutParams);
 }
 
-template<typename T>
-struct TUsePropertyFreezing
-{
-	static constexpr bool Value = (TModels_V<CStaticClassProvider, T> || TModels_V<CStaticStructProvider, T>);
-};
-
-template <typename T, bool bUsePropertyFreezing=TUsePropertyFreezing<T>::Value>
-struct TGetFreezeImageHelper
-{
-	static UE_FORCEINLINE_HINT FTypeLayoutDesc::FWriteFrozenMemoryImageFunc* Do() { return &Freeze::DefaultWriteMemoryImage; }
-};
-
-template <typename T, bool bProvidesStaticStruct=TModels_V<CStaticStructProvider, T>>
-struct TGetFreezeImageFieldHelper
-{
-	static UE_FORCEINLINE_HINT FFieldLayoutDesc::FWriteFrozenMemoryImageFunc* Do() { return &Freeze::DefaultWriteMemoryImageField; }
-};
-
 template<typename T, typename BaseType>
 static void InternalInitializeBaseHelper(FTypeLayoutDesc& TypeDesc)
 {
@@ -357,7 +339,7 @@ static void InternalInitializeBaseHelper(FTypeLayoutDesc& TypeDesc)
 	FieldDesc.Name = TEXT("BASE");
 	FieldDesc.UFieldNameLength = 4;
 	FieldDesc.Type = &StaticGetTypeLayoutDesc<BaseType>();
-	FieldDesc.WriteFrozenMemoryImageFunc = TGetFreezeImageFieldHelper<UE_REMOVE_OPTIONAL_PARENS(T)>::Do();
+	FieldDesc.WriteFrozenMemoryImageFunc = &Freeze::DefaultWriteMemoryImageField;
 	FieldDesc.Offset = GetBaseOffset<T, BaseType>();
 	FieldDesc.NumArray = 1u;
 	FieldDesc.Next = TypeDesc.Fields;
@@ -417,7 +399,7 @@ namespace Freeze
 			FieldDesc.Name = TEXT(#InName); \
 			FieldDesc.UFieldNameLength = Freeze::FindFieldNameLength(FieldDesc.Name); \
 			FieldDesc.Type = &StaticGetTypeLayoutDesc<UE_REMOVE_OPTIONAL_PARENS(T)>(); \
-			FieldDesc.WriteFrozenMemoryImageFunc = TGetFreezeImageFieldHelper<UE_REMOVE_OPTIONAL_PARENS(T)>::Do(); \
+			FieldDesc.WriteFrozenMemoryImageFunc = &Freeze::DefaultWriteMemoryImageField; \
 			FieldDesc.Offset = InOffset; \
 			FieldDesc.NumArray = InNumArray; \
 			FieldDesc.Flags = InFlags; \
@@ -525,12 +507,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	} \
 	public: static FTypeLayoutDesc& StaticGetTypeLayout() { \
 		static_assert(TValidateInterfaceHelper<UE_REMOVE_OPTIONAL_PARENS(T), ETypeLayoutInterface::InInterface>::Value, #InInterface " is invalid interface for " #T); \
+		static_assert(!UE::CUObject<UE_REMOVE_OPTIONAL_PARENS(T)> && !UE::CUScriptStruct<UE_REMOVE_OPTIONAL_PARENS(T)>, "Reflected type " #T " cannot have a type layout: freezing reflected types is not supported"); \
 		static FTypeLayoutDesc& StaticTypeDesc = []() -> FTypeLayoutDesc& \
 		{ \
 			alignas(FTypeLayoutDesc) static uint8 TypeBuffer[sizeof(FTypeLayoutDesc)] = { 0 }; \
 			FTypeLayoutDesc& TypeDesc = *(FTypeLayoutDesc*)TypeBuffer; \
 			TypeDesc.Name = TEXT(#T); \
-			TypeDesc.WriteFrozenMemoryImageFunc = TGetFreezeImageHelper<UE_REMOVE_OPTIONAL_PARENS(T)>::Do(); \
+			TypeDesc.WriteFrozenMemoryImageFunc = &Freeze::DefaultWriteMemoryImage; \
 			TypeDesc.UnfrozenCopyFunc = &Freeze::DefaultUnfrozenCopy; \
 			TypeDesc.AppendHashFunc = &Freeze::DefaultAppendHash; \
 			TypeDesc.GetTargetAlignmentFunc = &Freeze::DefaultGetTargetAlignment; \
@@ -714,6 +697,8 @@ ALIAS_TEMPLATE_TYPE_LAYOUT(template<typename T>, const T, T);
 ALIAS_TEMPLATE_TYPE_LAYOUT(template<typename T>, T*, void*);
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Concepts/StaticClassProvider.h"
+#include "Concepts/StaticStructProvider.h"
 #include "Templates/IsAbstract_DeprecatedIncludeOrder.h"
 #include "Templates/IsPolymorphic_DeprecatedIncludeOrder.h"
 #endif

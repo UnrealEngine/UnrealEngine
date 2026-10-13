@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/StaticStructProvider.h"
 #include "Containers/Array.h"
 #include "DataLinkPin.h"
 

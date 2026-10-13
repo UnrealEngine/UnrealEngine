@@ -5,6 +5,7 @@
 #include "AvaMaskLog.h"
 #include "AvaMaskTypes.h"
 #include "AvaMaskUtilities.h"
+#include "Concepts/StaticStructProvider.h"
 #include "Engine/Texture.h"
 #include "IAvaMaterialHandle.h"
 #include "StructUtils/InstancedStruct.h"

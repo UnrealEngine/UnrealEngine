@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Concepts/StaticClassProvider.h"
 #include "Dom/JsonObject.h"
 #include "Internationalization/Text.h"
 #include "UObject/Class.h"
