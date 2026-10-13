@@ -10,6 +10,7 @@
 
 class FGPUScene;
 class FGPUSceneResourceParametersRHI;
+class FRDGBuilder;
 struct FRayTracingCullingParameters;
 struct FDFVector3;
 
@@ -27,6 +28,21 @@ struct FRayTracingInstanceBufferBuilderInitializer
 	bool bDisableTriangleCull = false;
 };
 
+struct FRayTracingInstanceBufferBuildParams
+{
+	FRDGBufferUAVRef InstancesUAV = nullptr;
+	uint32 MaxNumInstances = 0;
+	const FGPUScene* GPUScene = nullptr;
+	const FRayTracingCullingParameters* CullingParameters = nullptr;
+	FRDGBufferUAVRef HitGroupContributionsUAV = nullptr;
+	FRDGBufferSRVRef NaniteBLASDataSRV = nullptr;
+	bool bCompactOutput = false;
+	FRDGBufferUAVRef OutputStatsUAV = nullptr;
+	uint32 OutputStatsOffset = 0;
+	FRDGBufferUAVRef InstanceExtraDataUAV = nullptr;
+	ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute;
+};
+
 class FRayTracingInstanceBufferBuilder
 {
 public:
@@ -34,7 +50,14 @@ public:
 	RENDERER_API void Init(TConstArrayView<FRayTracingGeometryInstance> InInstances, FVector InPreViewTranslation);
 	RENDERER_API void Init(FRayTracingInstanceBufferBuilderInitializer Initializer);
 
+	RENDERER_API void FillRayTracingInstanceUploadBuffer(FRDGBuilder& GraphBuilder);
+	RENDERER_API void FillAccelerationStructureAddressesBuffer(FRDGBuilder& GraphBuilder);
+
+	RENDERER_API void BuildRayTracingInstanceBuffer(FRDGBuilder& GraphBuilder, const FRayTracingInstanceBufferBuildParams& Params);
+
+	UE_DEPRECATED(5.9, "Use the FRDGBuilder overload instead.")
 	RENDERER_API void FillRayTracingInstanceUploadBuffer(FRHICommandList& RHICmdList);
+	UE_DEPRECATED(5.9, "Use the FRDGBuilder overload instead.")
 	RENDERER_API void FillAccelerationStructureAddressesBuffer(FRHICommandList& RHICmdList);
 
 	UE_DEPRECATED(5.8, "Use the version that takes FGPUSceneResourceParametersRHI* and (optionally) provides NaniteBLASDataSRV instead.")
@@ -50,6 +73,7 @@ public:
 		uint32 OutputStatsOffset,
 		FRHIUnorderedAccessView* InstanceExtraDataUAV);
 
+	UE_DEPRECATED(5.9, "Use the FRDGBuilder overload instead.")
 	RENDERER_API void BuildRayTracingInstanceBuffer(
 		FRHICommandList& RHICmdList,
 		const FGPUScene* GPUScene,

@@ -612,8 +612,9 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 			return false;
 		}
 
-		// TODO: Once we update FRayTracingInstanceBufferBuilder to use FRDGBuilder
-		// we could replace this permutation with a dynamic branch and simply bind a dummy buffer when none is provided
+		// TODO: The build pass is now schedulable through FRDGBuilder, but this shader is still dispatched with raw
+		// RHI parameters (see ::BuildRayTracingInstanceBuffer). Once the parameter struct is fully RDG-based we could
+		// replace this permutation with a dynamic branch and simply bind a dummy RDG buffer when none is provided.
 		if (PermutationVector.Get<FUseSeparateHitContributionBuffer>() != IsMetalPlatform(Parameters.Platform))
 		{
 			return false;
@@ -1043,6 +1044,95 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(
 		OutputStatsUAV,
 		OutputStatsOffset,
 		InstanceExtraDataUAV);
+}
+
+BEGIN_SHADER_PARAMETER_STRUCT(FBuildRayTracingInstanceBufferPassParams, )
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, InstanceBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, HitGroupContributionsBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, InstanceExtraDataBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, OutputStats)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, NaniteBLASData)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUSceneParameters)
+END_SHADER_PARAMETER_STRUCT()
+
+void FRayTracingInstanceBufferBuilder::FillRayTracingInstanceUploadBuffer(FRDGBuilder& GraphBuilder)
+{
+	// Fill the upload buffers on a separate thread since results are only needed on the RHI thread.
+	// This uses the same zero-copy LockBuffer/ParallelFill path as the deprecated RHI entrypoint.
+	GraphBuilder.AddCommandListSetupTask([this](FRHICommandList& RHICmdList)
+		{
+			FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
+
+			FillRayTracingInstanceUploadBuffer(RHICmdList);
+		});
+}
+
+void FRayTracingInstanceBufferBuilder::FillAccelerationStructureAddressesBuffer(FRDGBuilder& GraphBuilder)
+{
+	GraphBuilder.AddCommandListSetupTask([this](FRHICommandList& RHICmdList)
+		{
+			FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
+
+			FillAccelerationStructureAddressesBuffer(RHICmdList);
+		});
+}
+
+void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(FRDGBuilder& GraphBuilder, const FRayTracingInstanceBufferBuildParams& Params)
+{
+	const bool bUseGPUScene = Params.GPUScene != nullptr;
+
+	FBuildRayTracingInstanceBufferPassParams* PassParams = GraphBuilder.AllocParameters<FBuildRayTracingInstanceBufferPassParams>();
+	PassParams->InstanceBuffer = Params.InstancesUAV;
+	PassParams->HitGroupContributionsBuffer = Params.HitGroupContributionsUAV;
+	PassParams->InstanceExtraDataBuffer = Params.InstanceExtraDataUAV;
+	PassParams->OutputStats = Params.OutputStatsUAV;
+	PassParams->NaniteBLASData = Params.NaniteBLASDataSRV;
+
+	if (bUseGPUScene)
+	{
+		PassParams->GPUSceneParameters = Params.GPUScene->GetShaderParameters(GraphBuilder);
+	}
+
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("RayTracingBuildInstanceBuffer"),
+		PassParams,
+		Params.ComputePassFlags,
+		[this, PassParams, bUseGPUScene, MaxNumInstances = Params.MaxNumInstances, CullingParameters = Params.CullingParameters,
+		bCompactOutput = Params.bCompactOutput, OutputStatsOffset = Params.OutputStatsOffset](FRHICommandList& RHICmdList)
+		{
+			FGPUSceneResourceParametersRHI GPUSceneParametersRHI;
+			if (bUseGPUScene)
+			{
+				GPUSceneParametersRHI.CommonParameters = PassParams->GPUSceneParameters.CommonParameters;
+				GPUSceneParametersRHI.GPUSceneInstanceSceneData = PassParams->GPUSceneParameters.GPUSceneInstanceSceneData->GetRHI();
+				GPUSceneParametersRHI.GPUSceneInstancePayloadData = PassParams->GPUSceneParameters.GPUSceneInstancePayloadData->GetRHI();
+				GPUSceneParametersRHI.GPUScenePrimitiveSceneData = PassParams->GPUSceneParameters.GPUScenePrimitiveSceneData->GetRHI();
+				GPUSceneParametersRHI.GPUSceneLightmapData = PassParams->GPUSceneParameters.GPUSceneLightmapData->GetRHI();
+				GPUSceneParametersRHI.GPUSceneLightData = PassParams->GPUSceneParameters.GPUSceneLightData->GetRHI();
+			}
+
+			::BuildRayTracingInstanceBuffer(
+				RHICmdList,
+				bUseGPUScene ? &GPUSceneParametersRHI : nullptr,
+				FDFVector3(PreViewTranslation),
+				PassParams->InstanceBuffer->GetRHI(),
+				PassParams->HitGroupContributionsBuffer ? PassParams->HitGroupContributionsBuffer->GetRHI() : nullptr,
+				InstanceGroupUploadSRV,
+				InstanceUploadSRV,
+				AccelerationStructureAddressesBuffer.SRV,
+				TransformUploadSRV,
+				MaxNumInstances,
+				Data.NumGPUInstanceGroups,
+				Data.NumCPUInstanceGroups,
+				Data.NumGPUInstanceDescriptors,
+				Data.NumCPUInstanceDescriptors,
+				CullingParameters,
+				PassParams->NaniteBLASData ? PassParams->NaniteBLASData->GetRHI() : nullptr,
+				bCompactOutput,
+				PassParams->OutputStats ? PassParams->OutputStats->GetRHI() : nullptr,
+				OutputStatsOffset,
+				PassParams->InstanceExtraDataBuffer ? PassParams->InstanceExtraDataBuffer->GetRHI() : nullptr);
+		});
 }
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

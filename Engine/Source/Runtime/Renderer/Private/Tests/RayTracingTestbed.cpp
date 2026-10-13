@@ -45,11 +45,18 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FRayTracingTestbed, FRayTracingTestbedBa
 #include "RayTracing/RayTracingBasicShaders.h"
 #include "RayTracingInstanceBufferUtil.h"
 #include "RayTracingDefinitions.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
 #include "RayTracingPayloadType.h"
 #include "GlobalShader.h"
 #include "Containers/DynamicRHIResourceArray.h"
 #include "RenderUtils.h"
 #include "RHIUtilities.h"
+
+BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingTestbedBuildTLASPassParams, )
+	RDG_BUFFER_ACCESS(InstanceBuffer, ERHIAccess::SRVCompute)
+	RDG_BUFFER_ACCESS(HitGroupContributionsBuffer, ERHIAccess::SRVCompute)
+END_SHADER_PARAMETER_STRUCT()
 
 // HINT: Execute this test via console command in editor: Automation RunTest System.Renderer.RayTracing.BasicRayTracing
 bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
@@ -166,7 +173,13 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 	Segment.MaxVertices = 3;
 	GeometryInitializer.Segments.Add(Segment);
 	GeometryInitializer.TotalPrimitiveCount = Segment.NumPrimitives;
+	
 	FRayTracingGeometryRHIRef Geometry = RHICmdList.CreateRayTracingGeometry(GeometryInitializer);
+
+	RHICmdList.BuildAccelerationStructure(Geometry);
+
+	// #yuriy_todo: explicit transitions and state validation for BLAS
+	// RHICmdList.Transition(FRHITransitionInfo(Geometry.GetReference(), ERHIAccess::BVHWrite, ERHIAccess::BVHRead));
 
 	static constexpr uint32 NumTransforms = 1;
 	static constexpr uint32 NumInstances = 1;
@@ -204,59 +217,67 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 		.SetInitialState(ERHIAccess::UAVCompute);
 	FBufferRHIRef ScratchBuffer = RHICmdList.CreateBuffer(ScratchBufferCreateDesc);
 
-	FRWBufferStructured InstanceBuffer;
-	InstanceBuffer.Initialize(RHICmdList, TEXT("RayTracingTestBedInstanceBuffer"), GRHIRayTracingInstanceDescriptorSize, SceneInitializer.MaxNumInstances);
-	
-	FRWBufferStructured HitGroupContributionsBuffer;
-	
-	if(GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
 	{
-		HitGroupContributionsBuffer.Initialize(RHICmdList, TEXT("RayTracingTestBedInstanceBuffer"), 4, SceneInitializer.MaxNumInstances);
+		FRDGBuilder GraphBuilder(RHICmdList);
+
+		FRDGBufferRef InstanceBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(GRHIGlobals.RayTracing.InstanceDescriptorSize, SceneInitializer.MaxNumInstances), TEXT("RayTracingTestBedInstanceBuffer"));
+
+		FRDGBufferRef HitGroupContributionsBuffer = nullptr;
+
+		if (GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
+		{
+			HitGroupContributionsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(4, SceneInitializer.MaxNumInstances), TEXT("RayTracingTestBedHitGroupBuffer"));
+		}
+
+		RayTracingInstanceBufferBuilder.FillRayTracingInstanceUploadBuffer(GraphBuilder);
+		RayTracingInstanceBufferBuilder.FillAccelerationStructureAddressesBuffer(GraphBuilder);
+
+		FRayTracingInstanceBufferBuildParams InstanceBufferBuildParams;
+		InstanceBufferBuildParams.InstancesUAV = GraphBuilder.CreateUAV(InstanceBuffer);
+		InstanceBufferBuildParams.HitGroupContributionsUAV = HitGroupContributionsBuffer ? GraphBuilder.CreateUAV(HitGroupContributionsBuffer) : nullptr;
+		InstanceBufferBuildParams.MaxNumInstances = SceneInitializer.MaxNumInstances;
+
+		RayTracingInstanceBufferBuilder.BuildRayTracingInstanceBuffer(GraphBuilder, InstanceBufferBuildParams);
+
+		FRayTracingTestbedBuildTLASPassParams* BuildTLASPassParams = GraphBuilder.AllocParameters<FRayTracingTestbedBuildTLASPassParams>();
+		BuildTLASPassParams->InstanceBuffer = InstanceBuffer;
+		BuildTLASPassParams->HitGroupContributionsBuffer = HitGroupContributionsBuffer;
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("RayTracingTestbed::BuildScene"),
+			BuildTLASPassParams,
+			ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
+			[
+				RayTracingSceneRHI,
+				SceneBuffer,
+				ScratchBuffer,
+				InstanceBuffer,
+				HitGroupContributionsBuffer,
+				bRequiresSeparateHitGroupContributionsBuffer = GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer,
+				&RayTracingInstanceBufferBuilder](FRHICommandList& RHICmdList)
+			{
+				FRayTracingSceneBuildParams BuildParams;
+				BuildParams.Scene = RayTracingSceneRHI;
+				BuildParams.ScratchBuffer = ScratchBuffer;
+				BuildParams.ScratchBufferOffset = 0;
+				BuildParams.InstanceBuffer = InstanceBuffer->GetRHI();
+				BuildParams.InstanceBufferOffset = 0;
+
+				if (bRequiresSeparateHitGroupContributionsBuffer)
+				{
+					BuildParams.HitGroupContributionsBuffer = HitGroupContributionsBuffer->GetRHI();
+					BuildParams.HitGroupContributionsBufferOffset = 0;
+				}
+
+				BuildParams.ReferencedGeometries = RayTracingInstanceBufferBuilder.GetReferencedGeometries();
+				BuildParams.NumInstances = RayTracingInstanceBufferBuilder.GetMaxNumInstances();
+
+				RHICmdList.BindAccelerationStructureMemory(RayTracingSceneRHI, SceneBuffer, 0);
+				RHICmdList.BuildAccelerationStructure(BuildParams);
+			});
+
+		GraphBuilder.Execute();
 	}
-
-	RayTracingInstanceBufferBuilder.FillRayTracingInstanceUploadBuffer(RHICmdList);
-	RayTracingInstanceBufferBuilder.FillAccelerationStructureAddressesBuffer(RHICmdList);
-
-	RayTracingInstanceBufferBuilder.BuildRayTracingInstanceBuffer(
-		RHICmdList,
-		nullptr,
-		nullptr,
-		nullptr,
-		InstanceBuffer.UAV,
-		GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer ? HitGroupContributionsBuffer.UAV : nullptr,
-		SceneInitializer.MaxNumInstances,
-		nullptr,
-		/*bCompactOutput*/ false,
-		nullptr,
-		0,
-		nullptr);
-
-	RHICmdList.BindAccelerationStructureMemory(RayTracingSceneRHI, SceneBuffer, 0);
-
-	RHICmdList.BuildAccelerationStructure(Geometry);
-
-	// #yuriy_todo: explicit transitions and state validation for BLAS
-	// RHICmdList.Transition(FRHITransitionInfo(Geometry.GetReference(), ERHIAccess::BVHWrite, ERHIAccess::BVHRead));
-
-	FRayTracingSceneBuildParams BuildParams;
-	BuildParams.Scene = RayTracingSceneRHI;
-	BuildParams.ScratchBuffer = ScratchBuffer;
-	BuildParams.ScratchBufferOffset = 0;
-	BuildParams.InstanceBuffer = InstanceBuffer.Buffer;
-	BuildParams.InstanceBufferOffset = 0;
-	
-	if(GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
-	{
-		BuildParams.HitGroupContributionsBuffer = HitGroupContributionsBuffer.Buffer;
-		BuildParams.HitGroupContributionsBufferOffset = 0;
-	}
-	
-	BuildParams.ReferencedGeometries = RayTracingInstanceBufferBuilder.GetReferencedGeometries();
-	BuildParams.NumInstances = RayTracingInstanceBufferBuilder.GetMaxNumInstances();
-
-	RHICmdList.Transition(FRHITransitionInfo(InstanceBuffer.Buffer, ERHIAccess::UAVMask, ERHIAccess::SRVCompute));
-
-	RHICmdList.BuildAccelerationStructure(BuildParams);
 
 	RHICmdList.Transition(FRHITransitionInfo(RayTracingSceneRHI.GetReference(), ERHIAccess::BVHWrite, ERHIAccess::BVHRead));
 

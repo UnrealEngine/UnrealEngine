@@ -87,16 +87,6 @@ bool IsRayTracingSceneCompactInstancesEnabled()
 	return CVarRayTracingSceneCompactInstances.GetValueOnRenderThread();
 }
 
-BEGIN_SHADER_PARAMETER_STRUCT(FBuildInstanceBufferPassParams, )
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, InstanceBuffer)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, HitGroupContributionsBuffer)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, OutputStats)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, InstanceExtraDataBuffer)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, NaniteBLASData)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUSceneParameters)
-END_SHADER_PARAMETER_STRUCT()
-
 const FRayTracingScene::FInstanceHandle FRayTracingScene::INVALID_INSTANCE_HANDLE = FInstanceHandle();
 const FRayTracingScene::FViewHandle FRayTracingScene::INVALID_VIEW_HANDLE = FViewHandle();
 
@@ -383,80 +373,31 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 
 			if (NumNativeInstances > 0)
 			{
-				// Fill instance upload buffer on separate thread since results are only needed in RHI thread
-				GraphBuilder.AddCommandListSetupTask([&InstanceBufferBuilder = LayerView.InstanceBufferBuilder](FRHICommandList& RHICmdList)
-					{
-						FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
-
-						InstanceBufferBuilder.FillRayTracingInstanceUploadBuffer(RHICmdList);
-					});
-
-				GraphBuilder.AddCommandListSetupTask([&InstanceBufferBuilder = LayerView.InstanceBufferBuilder](FRHICommandList& RHICmdList)
-					{
-						FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
-
-						InstanceBufferBuilder.FillAccelerationStructureAddressesBuffer(RHICmdList);
-					});
-
 	#if STATS
 				const bool bStatsEnabled = true;
 	#else
 				const bool bStatsEnabled = false;
 	#endif
 
-				{
-					FBuildInstanceBufferPassParams* PassParams = GraphBuilder.AllocParameters<FBuildInstanceBufferPassParams>();
-					PassParams->InstanceBuffer = GraphBuilder.CreateUAV(LayerView.InstanceBuffer);
-					
-					if(GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
-					{
-						PassParams->HitGroupContributionsBuffer = GraphBuilder.CreateUAV(LayerView.HitGroupContributionsBuffer);
-					}
-					
-					PassParams->InstanceExtraDataBuffer = InstanceExtraDataBufferUAV;
-					PassParams->Scene = SceneUniformBuffer.GetBuffer(GraphBuilder);
-					PassParams->GPUSceneParameters = GPUScene->GetShaderParameters(GraphBuilder);
-					PassParams->OutputStats = bCompactInstanceBuffer || bStatsEnabled ? InstanceStatsBufferUAV : nullptr;
-					PassParams->NaniteBLASData = Nanite::GRayTracingManager.GetBLASDataSRV(GraphBuilder);
+				const uint32 OutputStatsOffset = LayerIndex * MaxNumViews + ViewIndex;
 
-					const uint32 OutputStatsOffset = LayerIndex * MaxNumViews + ViewIndex;
+				LayerView.InstanceBufferBuilder.FillRayTracingInstanceUploadBuffer(GraphBuilder);
+				LayerView.InstanceBufferBuilder.FillAccelerationStructureAddressesBuffer(GraphBuilder);
 
-					GraphBuilder.AddPass(
-						RDG_EVENT_NAME("RayTracingBuildInstanceBuffer"),
-						PassParams,
-						ComputePassFlags,
-						[PassParams,
-						&InstanceBufferBuilder = LayerView.InstanceBufferBuilder,
-						OutputStatsOffset,
-						GPUScene,
-						CullingParameters = ViewParameters[ViewIndex].CullingParameters,
-						NumNativeInstances,
-						bCompactInstanceBuffer
-						](FRHICommandList& RHICmdList)
-						{
-							FGPUSceneResourceParametersRHI GPUSceneParameters;
-							GPUSceneParameters.CommonParameters = PassParams->GPUSceneParameters.CommonParameters;
-							GPUSceneParameters.GPUSceneInstanceSceneData = PassParams->GPUSceneParameters.GPUSceneInstanceSceneData->GetRHI();
-							GPUSceneParameters.GPUSceneInstancePayloadData = PassParams->GPUSceneParameters.GPUSceneInstancePayloadData->GetRHI();
-							GPUSceneParameters.GPUScenePrimitiveSceneData = PassParams->GPUSceneParameters.GPUScenePrimitiveSceneData->GetRHI();
-							GPUSceneParameters.GPUSceneLightmapData = PassParams->GPUSceneParameters.GPUSceneLightmapData->GetRHI();
-							GPUSceneParameters.GPUSceneLightData = PassParams->GPUSceneParameters.GPUSceneLightData->GetRHI();
+				FRayTracingInstanceBufferBuildParams BuildParams;
+				BuildParams.GPUScene = GPUScene;
+				BuildParams.CullingParameters = ViewParameters[ViewIndex].CullingParameters;
+				BuildParams.InstancesUAV = GraphBuilder.CreateUAV(LayerView.InstanceBuffer);
+				BuildParams.HitGroupContributionsUAV = GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer ? GraphBuilder.CreateUAV(LayerView.HitGroupContributionsBuffer) : nullptr;
+				BuildParams.MaxNumInstances = NumNativeInstances;
+				BuildParams.NaniteBLASDataSRV = Nanite::GRayTracingManager.GetBLASDataSRV(GraphBuilder);
+				BuildParams.bCompactOutput = bCompactInstanceBuffer;
+				BuildParams.OutputStatsUAV = (bCompactInstanceBuffer || bStatsEnabled) ? InstanceStatsBufferUAV : nullptr;
+				BuildParams.OutputStatsOffset = OutputStatsOffset;
+				BuildParams.InstanceExtraDataUAV = InstanceExtraDataBufferUAV;
+				BuildParams.ComputePassFlags = ComputePassFlags;
 
-							InstanceBufferBuilder.BuildRayTracingInstanceBuffer(
-								RHICmdList,
-								GPUScene,
-								&GPUSceneParameters,
-								CullingParameters,
-								PassParams->InstanceBuffer->GetRHI(),
-								GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer ? PassParams->HitGroupContributionsBuffer->GetRHI() : nullptr,
-								NumNativeInstances,
-								PassParams->NaniteBLASData ? PassParams->NaniteBLASData->GetRHI() : nullptr,
-								bCompactInstanceBuffer,
-								PassParams->OutputStats ? PassParams->OutputStats->GetRHI() : nullptr,
-								OutputStatsOffset,
-								PassParams->InstanceExtraDataBuffer ? PassParams->InstanceExtraDataBuffer->GetRHI() : nullptr);
-						});
-				}
+				LayerView.InstanceBufferBuilder.BuildRayTracingInstanceBuffer(GraphBuilder, BuildParams);
 			}
 			else
 			{

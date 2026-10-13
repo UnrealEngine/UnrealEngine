@@ -859,9 +859,14 @@ FCachedRayTracingSceneData::~FCachedRayTracingSceneData()
 	FRHICommandListImmediate::Get().EnqueueLambda([OwnedRayTracingInstanceTransforms = MoveTemp(OwnedRayTracingInstanceTransforms)](FRHICommandList&){});
 }
 
-BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingSceneBuildPassParams, )
+BEGIN_SHADER_PARAMETER_STRUCT(FSetRayTracingBindingsPassParams, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+END_SHADER_PARAMETER_STRUCT()
+
+BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingSceneBuildPassParams, )
+	RDG_BUFFER_ACCESS(InstanceBuffer, ERHIAccess::SRVCompute)
+	RDG_BUFFER_ACCESS(HitGroupContributionsBuffer, ERHIAccess::SRVCompute)
 END_SHADER_PARAMETER_STRUCT()
 
 bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms, int32 LODIndex)
@@ -987,10 +992,6 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracingScene);
-
-		FRayTracingSceneBuildPassParams* PassParameters = GraphBuilder.AllocParameters<FRayTracingSceneBuildPassParams>();
-		PassParameters->View = ReferenceView->ViewUniformBuffer;
-		PassParameters->Scene = SceneUniforms.GetBuffer(GraphBuilder);
 
 		SCOPED_DRAW_EVENTF(GraphBuilder.RHICmdList, GPULightmassUpdateRayTracingScene, TEXT("GPULightmass UpdateRayTracingScene %d Instances"), StaticMeshInstanceRenderStates.Elements.Num());
 
@@ -1178,9 +1179,14 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 
 		if (IsRayTracingEnabled())
 		{
+			// SCOPED_GPU_MASK covers the immediate-mode RHI (scene/scratch buffer + SBT) creation in this scope.
+			// RDG_GPU_MASK_SCOPE covers the RDG fill/build/TLAS passes.
 			SCOPED_GPU_MASK(GraphBuilder.RHICmdList, FRHIGPUMask::All());
+			RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 
-			FRayTracingInstanceBufferBuilder RayTracingInstanceBufferBuilder;
+			// Allocate FRayTracingInstanceBufferBuilder using the GraphBuilder since it is captured by reference into the TLAS build pass
+			// and by the RDG fill/build passes it schedules, so it must outlive graph execution.
+			FRayTracingInstanceBufferBuilder& RayTracingInstanceBufferBuilder = *GraphBuilder.AllocObject<FRayTracingInstanceBufferBuilder>();
 			RayTracingInstanceBufferBuilder.Init(RayTracingGeometryInstances, View.ViewMatrices.GetPreViewTranslation());
 
 			{
@@ -1208,60 +1214,53 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 				.SetInitialState(ERHIAccess::UAVCompute);
 
 			FBufferRHIRef ScratchBuffer = GraphBuilder.RHICmdList.CreateBuffer(ScratchCreateDesc);
+			
+			FRDGBufferRef InstanceBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(GRHIRayTracingInstanceDescriptorSize, SceneInitializer.MaxNumInstances), TEXT("LightmassRayTracingInstanceBuffer"));
 
-			FRWBufferStructured InstanceBuffer;
-			InstanceBuffer.Initialize(GraphBuilder.RHICmdList, TEXT("LightmassRayTracingInstanceBuffer"), GRHIRayTracingInstanceDescriptorSize, SceneInitializer.MaxNumInstances);
-			
-			FRWBufferStructured HitGroupContributionsBuffer;
-			
-			if(GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
+			FRDGBufferRef HitGroupContributionsBuffer = nullptr;
+
+			if (GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer)
 			{
-				HitGroupContributionsBuffer.Initialize(GraphBuilder.RHICmdList, TEXT("LightmassRayTracingHitGroupBuffer"), 4, SceneInitializer.MaxNumInstances);
+				HitGroupContributionsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(4, SceneInitializer.MaxNumInstances), TEXT("LightmassRayTracingHitGroupBuffer"));
 			}
+
+			RayTracingInstanceBufferBuilder.FillRayTracingInstanceUploadBuffer(GraphBuilder);
+			RayTracingInstanceBufferBuilder.FillAccelerationStructureAddressesBuffer(GraphBuilder);
+
+			FRayTracingInstanceBufferBuildParams InstanceBufferBuildParams;
+			InstanceBufferBuildParams.InstancesUAV = GraphBuilder.CreateUAV(InstanceBuffer);
+			InstanceBufferBuildParams.HitGroupContributionsUAV = HitGroupContributionsBuffer ? GraphBuilder.CreateUAV(HitGroupContributionsBuffer) : nullptr;
+			InstanceBufferBuildParams.MaxNumInstances = SceneInitializer.MaxNumInstances;
+
+			RayTracingInstanceBufferBuilder.BuildRayTracingInstanceBuffer(GraphBuilder, InstanceBufferBuildParams);
+
+			FRayTracingSceneBuildPassParams* BuildTLASPassParams = GraphBuilder.AllocParameters<FRayTracingSceneBuildPassParams>();
+			BuildTLASPassParams->InstanceBuffer = InstanceBuffer;
+			BuildTLASPassParams->HitGroupContributionsBuffer = HitGroupContributionsBuffer;
 
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("GPULM::RayTracingBuildScene"),
-				PassParameters,
-				ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
+				BuildTLASPassParams,
+				ERDGPassFlags::Compute | ERDGPassFlags::NeverCull, // NeverCull is required since this pass has no RDG-tracked outputs
 				[
 					RayTracingScene = RayTracingScene,
 					RayTracingSceneBuffer = RayTracingSceneBuffer,
 					ScratchBuffer = ScratchBuffer,
-					MaxNumInstances = SceneInitializer.MaxNumInstances,
-					InstanceBufferUAV = InstanceBuffer.UAV,
-					InstanceBufferRHI = InstanceBuffer.Buffer,
+					InstanceBuffer,
+					HitGroupContributionsBuffer,
 					bRequiresSeparateHitGroupContributionsBuffer = GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer,
-					HitGroupContributionsBufferUAV = HitGroupContributionsBuffer.UAV,
-					HitGroupContributionsBufferRHI = HitGroupContributionsBuffer.Buffer,
-					RayTracingInstanceBufferBuilder = MoveTemp(RayTracingInstanceBufferBuilder)](FRHICommandListImmediate& RHICmdList) mutable
+					&RayTracingInstanceBufferBuilder](FRHICommandListImmediate& RHICmdList)
 				{
-					RayTracingInstanceBufferBuilder.FillRayTracingInstanceUploadBuffer(RHICmdList);
-					RayTracingInstanceBufferBuilder.FillAccelerationStructureAddressesBuffer(RHICmdList);
-
-					RayTracingInstanceBufferBuilder.BuildRayTracingInstanceBuffer(
-						RHICmdList,
-						nullptr,
-						nullptr,
-						nullptr,
-						InstanceBufferUAV,
-						bRequiresSeparateHitGroupContributionsBuffer ? HitGroupContributionsBufferUAV : nullptr,
-						MaxNumInstances,
-						nullptr,
-						false,
-						nullptr,
-						0,
-						nullptr);
-
 					FRayTracingSceneBuildParams BuildParams;
 					BuildParams.Scene = RayTracingScene;
 					BuildParams.ScratchBuffer = ScratchBuffer;
 					BuildParams.ScratchBufferOffset = 0;
-					BuildParams.InstanceBuffer = InstanceBufferRHI;
+					BuildParams.InstanceBuffer = InstanceBuffer->GetRHI();
 					BuildParams.InstanceBufferOffset = 0;
 
 					if (bRequiresSeparateHitGroupContributionsBuffer)
 					{
-						BuildParams.HitGroupContributionsBuffer = HitGroupContributionsBufferRHI;
+						BuildParams.HitGroupContributionsBuffer = HitGroupContributionsBuffer->GetRHI();
 						BuildParams.HitGroupContributionsBufferOffset = 0;
 					}
 
@@ -1398,6 +1397,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						MaterialShaderIndex,
 						ERayTracingLocalShaderBindingType::Transient);
 				}
+
+				FSetRayTracingBindingsPassParams* PassParameters = GraphBuilder.AllocParameters<FSetRayTracingBindingsPassParams>();
+				PassParameters->View = ReferenceView->ViewUniformBuffer;
+				PassParameters->Scene = SceneUniforms.GetBuffer(GraphBuilder);
 
 				GraphBuilder.AddPass(
 					RDG_EVENT_NAME("GPULM::SetRayTracingBindings"),
