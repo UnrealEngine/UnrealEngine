@@ -13,18 +13,14 @@ namespace HarmonixMetasound::Analysis
 	struct FBufferPosition
 	{
 		int32 Index{ -1 };
-		int32 Serial{ -1 };
+		uint32 Serial{ 0 };
 
 		bool IsValid() const { return Index >= 0; }
-		void Invalidate() { Index = -1; Serial = -1; }
-
-		// True once a read has established which serial to expect at this slot.
-		bool HasSerial() const { return Serial != -1; }
 
 		// True when the slot holds a different serial than this position expects, meaning the writer has lapped it.
-		bool IsDiscontinuity(int32 FoundSerial) const
+		bool IsDiscontinuity(uint32 FoundSerial) const
 		{
-			return HasSerial() && FoundSerial != Serial;
+			return FoundSerial != Serial;
 		}
 	};
 
@@ -34,7 +30,7 @@ namespace HarmonixMetasound::Analysis
 	private:
 		struct FEntry
 		{
-			int32 SerialNumber{ -1 };
+			uint32 SerialNumber{ 0 };
 			mutable std::atomic_flag Locked = ATOMIC_FLAG_INIT;
 			T Item;
 		};
@@ -58,7 +54,10 @@ namespace HarmonixMetasound::Analysis
 			FReadCursor(FSpmcAnalysisResultQueue& InQueue)
 				: Queue(&InQueue)
 			{
-				NextRead.Index = InQueue.GetNextWriteIndex();
+				// The writer advances the serial before the index, so a cursor built mid write can
+				// start one serial off.
+				NextRead.Serial = InQueue.NextItemSerialNumber.load(std::memory_order_relaxed);
+				NextRead.Index = InQueue.NextWritePos.load(std::memory_order_relaxed);
 			}
 
 			// The slot NumberAhead past the next read. Serials are handed out in strictly
@@ -67,10 +66,7 @@ namespace HarmonixMetasound::Analysis
 			{
 				FBufferPosition Position = NextRead;
 				Queue->IncrementIndex(Position.Index, NumberAhead);
-				if (Position.HasSerial())
-				{
-					Position.Serial += NumberAhead;
-				}
+				Position.Serial += static_cast<uint32>(NumberAhead);
 				return Position;
 			}
 
@@ -83,43 +79,29 @@ namespace HarmonixMetasound::Analysis
 				return {};
 			}
 
-			FScopedItemPeekRef PeekNext()
+			FScopedItemPeekRef PeekNext() const
 			{
 				const FEntry* TheEntry = nullptr;
 				if (DataAvailable())
 				{
 					TheEntry = Queue->GetEntry(NextRead.Index);
 				}
-				return FScopedItemPeekRef(TheEntry, NextRead);
+				return FScopedItemPeekRef(TheEntry);
 			}
 
-			FScopedItemPeekRef PeekAhead(int32 NumberAhead)
+			FScopedItemPeekRef PeekAhead(int32 NumberAhead) const
 			{
 				const FEntry* TheEntry = nullptr;
-				FBufferPosition Position;
 				if (NumDataAvailable() >= (1 + NumberAhead))
 				{
-					Position = PositionAhead(NumberAhead);
-					TheEntry = Queue->GetEntry(Position.Index);
+					TheEntry = Queue->GetEntry(PositionAhead(NumberAhead).Index);
 				}
-				return FScopedItemPeekRef(TheEntry, Position);
-			}
-
-			void PeekAhead(int32 NumberAhead, FScopedItemPeekRef& Target)
-			{
-				Target.Release();
-				if (NumDataAvailable() < (1 + NumberAhead))
-				{
-					return;
-				}
-
-				const FBufferPosition Position = PositionAhead(NumberAhead);
-				Target.ConnectTo(Queue->GetEntry(Position.Index), Position);
+				return FScopedItemPeekRef(TheEntry);
 			}
 
 			bool DataAvailable() const 
 			{
-				return Queue && NextRead.Index != Queue->NextWritePos;
+				return Queue && NextRead.Index != Queue->NextWritePos.load(std::memory_order_relaxed);
 			}
 
 			int32 NumDataAvailable() const
@@ -129,7 +111,7 @@ namespace HarmonixMetasound::Analysis
 					return 0;
 				}
 
-				const int32 WritePos = Queue->NextWritePos;
+				const int32 WritePos = Queue->NextWritePos.load(std::memory_order_relaxed);
 				if (NextRead.Index == WritePos)
 				{
 					return 0;
@@ -168,21 +150,13 @@ namespace HarmonixMetasound::Analysis
 				while (Entry->Locked.test_and_set())
 				{}
 
-				DiscontinuityDetectedInLastRead = InReadCursor->NextRead.IsDiscontinuity(Entry->SerialNumber);
-
-				// The < 0 guards counter overflow, not the sentinel: a wrapped serial goes negative.
 				InReadCursor->NextRead.Serial = Entry->SerialNumber + 1;
-				if (InReadCursor->NextRead.Serial < 0)
-				{
-					InReadCursor->NextRead.Serial = 0;
-				}
 				InReadCursor->Queue->IncrementIndex(InReadCursor->NextRead.Index);
 			}
 
 			FScopedItemConsumeRef(const FScopedItemConsumeRef& Other) = delete;
 			FScopedItemConsumeRef(FScopedItemConsumeRef&& Other)
-				: DiscontinuityDetectedInLastRead(Other.DiscontinuityDetectedInLastRead)
-				, Entry(Other.Entry)
+				: Entry(Other.Entry)
 				, ReadCursor(Other.ReadCursor)
 			{
 				Other.Entry = nullptr;
@@ -214,7 +188,6 @@ namespace HarmonixMetasound::Analysis
 				return Entry != nullptr;
 			}
 
-			bool DiscontinuityDetectedInLastRead{ false };
 			const FEntry* Entry;
 			FReadCursor* ReadCursor;
 		};
@@ -226,7 +199,7 @@ namespace HarmonixMetasound::Analysis
 				: Entry(nullptr)
 			{
 			}
-			FScopedItemPeekRef(const FEntry* InEntry, FBufferPosition Expected)
+			explicit FScopedItemPeekRef(const FEntry* InEntry)
 				: Entry(InEntry)
 			{
 				if (!Entry)
@@ -237,17 +210,26 @@ namespace HarmonixMetasound::Analysis
 				while (Entry->Locked.test_and_set())
 				{
 				}
-
-				DiscontinuityDetectedInLastRead = Expected.IsDiscontinuity(Entry->SerialNumber);
 			}
 			FScopedItemPeekRef(const FScopedItemPeekRef& Other) = delete;
 			FScopedItemPeekRef(FScopedItemPeekRef&& Other)
-				: DiscontinuityDetectedInLastRead(Other.DiscontinuityDetectedInLastRead)
-				, Entry(Other.Entry)
+				: Entry(Other.Entry)
 			{
 				Other.Entry = nullptr;
 			}
 			FScopedItemPeekRef& operator=(const FScopedItemPeekRef& Other) = delete;
+			// The right hand ref locks its slot before this releases ours, so never reassign to
+			// the slot already held.
+			FScopedItemPeekRef& operator=(FScopedItemPeekRef&& Other)
+			{
+				if (this != &Other)
+				{
+					Release();
+					Entry = Other.Entry;
+					Other.Entry = nullptr;
+				}
+				return *this;
+			}
 
 			void Release()
 			{
@@ -258,19 +240,6 @@ namespace HarmonixMetasound::Analysis
 				check(Entry->Locked.test_and_set());
 				Entry->Locked.clear();
 				Entry = nullptr;
-				DiscontinuityDetectedInLastRead = false;
-			}
-
-			void ConnectTo(const FEntry* InEntry, FBufferPosition Expected)
-			{
-				Release();
-				Entry = InEntry;
-
-				while (Entry->Locked.test_and_set())
-				{
-				}
-
-				DiscontinuityDetectedInLastRead = Expected.IsDiscontinuity(Entry->SerialNumber);
 			}
 
 			~FScopedItemPeekRef()
@@ -308,7 +277,6 @@ namespace HarmonixMetasound::Analysis
 				return &Other != Entry;
 			}
 
-			bool DiscontinuityDetectedInLastRead{ false };
 			const FEntry* Entry;
 		};
 
@@ -327,8 +295,10 @@ namespace HarmonixMetasound::Analysis
 			~FScopedItemWriteRef()
 			{
 				check(Entry.Locked.test_and_set());
-				Entry.SerialNumber = Queue.NextItemSerialNumber++;
-				Queue.IncrementIndex(Queue.NextWritePos);
+				Entry.SerialNumber = Queue.NextItemSerialNumber.fetch_add(1, std::memory_order_relaxed);
+				int32 NewWritePos = Queue.NextWritePos.load(std::memory_order_relaxed);
+				Queue.IncrementIndex(NewWritePos);
+				Queue.NextWritePos.store(NewWritePos, std::memory_order_relaxed);
 				Entry.Locked.clear();
 			}
 
@@ -347,23 +317,21 @@ namespace HarmonixMetasound::Analysis
 			FSpmcAnalysisResultQueue& Queue;
 		};
 
-		FSpmcAnalysisResultQueue()
-		{}
+		// An unsized ring has no valid slot index, so a capacity is required.
+		FSpmcAnalysisResultQueue() = delete;
+
+		// One slot more than the capacity, so a full ring stays distinguishable from an empty one.
 		FSpmcAnalysisResultQueue(int32 InitialItemCount)
 		{
+			check(InitialItemCount >= 0);
 			Items.SetNum(InitialItemCount + 1);
 		}
-			
-		void SetNumItems(int32 NumItems)
-		{
-			Items.SetNum(NumItems + 1);
-		}
+
 		int32 NumItems() const { return Items.Num() - 1; }
 
-		int32 GetNextWriteIndex() const { return NextWritePos; }
 		int32 GetLastWriteIndex() const
 		{
-			int32 LastWritePos = NextWritePos - 1;
+			int32 LastWritePos = NextWritePos.load(std::memory_order_relaxed) - 1;
 			if (LastWritePos < 0)
 			{
 				LastWritePos = Items.Num() - 1;
@@ -376,9 +344,7 @@ namespace HarmonixMetasound::Analysis
 		// the index anyway.
 		FScopedItemPeekRef PeekLastWritten() const
 		{
-			FBufferPosition Position;
-			Position.Index = GetLastWriteIndex();
-			return PeekAt(Position);
+			return FScopedItemPeekRef(GetEntry(GetLastWriteIndex()));
 		}
 
 		SIZE_T GetAllocatedSize() const 
@@ -388,7 +354,7 @@ namespace HarmonixMetasound::Analysis
 		
 		FScopedItemWriteRef GetNextAtomicWriteSlot()
 		{
-			return FScopedItemWriteRef(Items[NextWritePos], *this);
+			return FScopedItemWriteRef(Items[NextWritePos.load(std::memory_order_relaxed)], *this);
 		}
 
 		void IncrementIndex(int32& Index, int32 NumberAhead = 1) const
@@ -399,8 +365,6 @@ namespace HarmonixMetasound::Analysis
 				NewIndex -= Items.Num();
 			}
 
-			// Single store: NextWritePos is read unlocked by consumers, so it must never be
-			// observable above the last valid index.
 			Index = NewIndex;
 		}
 
@@ -414,17 +378,6 @@ namespace HarmonixMetasound::Analysis
 		}
 
 	private:
-		// Locks the slot at Position and reports a discontinuity when it no longer holds the
-		// serial Position was captured with.
-		FScopedItemPeekRef PeekAt(FBufferPosition Position) const
-		{
-			if (!Position.IsValid())
-			{
-				return {};
-			}
-			return FScopedItemPeekRef(GetEntry(Position.Index), Position);
-		}
-
 		// Unlocked. Callers must hold the slot lock, which is why this is not public.
 		const FEntry* GetEntry(int32 Index) const
 		{
@@ -432,8 +385,12 @@ namespace HarmonixMetasound::Analysis
 			return &Items[Index];
 		}
 
-		int32 NextItemSerialNumber{ 0 };
-		int32 NextWritePos{ 0 };
+		// Stamped onto each entry by the producer, read unlocked by a new cursor seeding its
+		// expectation. Relaxed for the same reason as NextWritePos.
+		std::atomic<uint32> NextItemSerialNumber{ 0 };
+		// Written by the producer, read unlocked by consumers. Relaxed is enough: the entry
+		// lock still provides the data visibility edge, so this only has to be a real load, once.
+		std::atomic<int32> NextWritePos{ 0 };
 		TArray<FEntry> Items;
 	};
 }

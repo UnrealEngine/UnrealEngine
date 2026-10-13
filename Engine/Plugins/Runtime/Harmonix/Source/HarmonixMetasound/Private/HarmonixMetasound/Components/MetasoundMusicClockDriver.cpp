@@ -790,8 +790,8 @@ FMetasoundMusicClockDriver::EHistoryFailureType FMetasoundMusicClockDriver::Calc
 	FMidiClockSongPositionHistory::FScopedItemPeekRef PeekOneAheadRef(ReadCursor.PeekAhead(1));
 	while (PeekOneAheadRef && PeekOneAheadRef->SampleCount <= LookingForSampleFrame)
 	{
-		ReadCursor.PeekAhead(2, PeekOneAheadRef);
-		ReadCursor.PeekAhead(1, PeekNextRef);
+		PeekOneAheadRef = ReadCursor.PeekAhead(2);
+		PeekNextRef = ReadCursor.PeekAhead(1);
 		ReadCursor.ConsumeNext();
 	}
 

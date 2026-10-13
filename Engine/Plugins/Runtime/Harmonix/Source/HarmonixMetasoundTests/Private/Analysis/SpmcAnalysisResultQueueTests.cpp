@@ -9,6 +9,7 @@
 namespace HarmonixMetasoundTests::SpmcAnalysisResultQueue
 {
 	using FQueue = HarmonixMetasound::Analysis::FSpmcAnalysisResultQueue<int32>;
+	using FBufferPosition = HarmonixMetasound::Analysis::FBufferPosition;
 
 	// Small enough that six writes wrap past a cursor sitting one slot in.
 	constexpr int32 LapTestNumItems = 4;
@@ -19,8 +20,7 @@ namespace HarmonixMetasoundTests::SpmcAnalysisResultQueue
 		*WriteRef = Value;
 	}
 
-	// Returns a cursor over four written entries with the first consumed, so the cursor has an
-	// established serial to compare against.
+	// Returns a cursor over four written entries with the first already consumed.
 	FQueue::FReadCursor MakeStartedCursor(FQueue& Queue)
 	{
 		FQueue::FReadCursor Cursor(Queue);
@@ -51,10 +51,10 @@ namespace HarmonixMetasoundTests::SpmcAnalysisResultQueue
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FSpmcQueueConsumeIsContinuousTest,
-		"Harmonix.Metasound.Analysis.SpmcAnalysisResultQueue.ConsumeIsContinuous",
+		FSpmcQueueConsumeReturnsEntriesInOrderTest,
+		"Harmonix.Metasound.Analysis.SpmcAnalysisResultQueue.ConsumeReturnsEntriesInOrder",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FSpmcQueueConsumeIsContinuousTest::RunTest(const FString&)
+	bool FSpmcQueueConsumeReturnsEntriesInOrderTest::RunTest(const FString&)
 	{
 		FQueue Queue(8);
 		FQueue::FReadCursor Cursor(Queue);
@@ -63,28 +63,30 @@ namespace HarmonixMetasoundTests::SpmcAnalysisResultQueue
 		Write(Queue, 20);
 		UTEST_EQUAL("Two entries available", Cursor.NumDataAvailable(), 2);
 
-		// The first read has no previous serial to compare against.
 		{
+			// ConsumeNext advances the expectation, so capture it first.
+			const FBufferPosition Expected = Cursor.NextRead;
 			FQueue::FScopedItemConsumeRef ConsumeRef = Cursor.ConsumeNext();
 			UTEST_TRUE("First consume has an entry", static_cast<bool>(ConsumeRef));
 			UTEST_EQUAL("First consume value", *ConsumeRef, 10);
-			UTEST_FALSE("First consume is continuous", ConsumeRef.DiscontinuityDetectedInLastRead);
+			UTEST_FALSE("First consume is continuous", Expected.IsDiscontinuity(ConsumeRef.Entry->SerialNumber));
 		}
 		{
+			const FBufferPosition Expected = Cursor.NextRead;
 			FQueue::FScopedItemConsumeRef ConsumeRef = Cursor.ConsumeNext();
 			UTEST_TRUE("Second consume has an entry", static_cast<bool>(ConsumeRef));
 			UTEST_EQUAL("Second consume value", *ConsumeRef, 20);
-			UTEST_FALSE("Second consume is continuous", ConsumeRef.DiscontinuityDetectedInLastRead);
+			UTEST_FALSE("Second consume is continuous", Expected.IsDiscontinuity(ConsumeRef.Entry->SerialNumber));
 		}
 
 		return true;
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FSpmcQueuePeekNextIsContinuousTest,
-		"Harmonix.Metasound.Analysis.SpmcAnalysisResultQueue.PeekNextIsContinuous",
+		FSpmcQueuePeekNextReturnsNextEntryTest,
+		"Harmonix.Metasound.Analysis.SpmcAnalysisResultQueue.PeekNextReturnsNextEntry",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FSpmcQueuePeekNextIsContinuousTest::RunTest(const FString&)
+	bool FSpmcQueuePeekNextReturnsNextEntryTest::RunTest(const FString&)
 	{
 		FQueue Queue(8);
 		FQueue::FReadCursor Cursor = MakeStartedCursor(Queue);
@@ -92,18 +94,17 @@ namespace HarmonixMetasoundTests::SpmcAnalysisResultQueue
 		FQueue::FScopedItemPeekRef PeekRef = Cursor.PeekNext();
 		UTEST_TRUE("PeekNext has an entry", static_cast<bool>(PeekRef));
 		UTEST_EQUAL("PeekNext value", *PeekRef, 20);
-		UTEST_FALSE("PeekNext is continuous", PeekRef.DiscontinuityDetectedInLastRead);
+		UTEST_FALSE("Slot holds the serial the cursor expects", Cursor.NextRead.IsDiscontinuity(PeekRef.Entry->SerialNumber));
 
 		return true;
 	}
 
-	// PeekAhead(N) must compare against the serial expected N slots ahead, not the one expected at
-	// the cursor.
+	// PeekAhead(N) must land N slots past the next read, not at the cursor.
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FSpmcQueuePeekAheadIsContinuousTest,
-		"Harmonix.Metasound.Analysis.SpmcAnalysisResultQueue.PeekAheadIsContinuous",
+		FSpmcQueuePeekAheadReturnsOffsetEntryTest,
+		"Harmonix.Metasound.Analysis.SpmcAnalysisResultQueue.PeekAheadReturnsOffsetEntry",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FSpmcQueuePeekAheadIsContinuousTest::RunTest(const FString&)
+	bool FSpmcQueuePeekAheadReturnsOffsetEntryTest::RunTest(const FString&)
 	{
 		FQueue Queue(8);
 		FQueue::FReadCursor Cursor = MakeStartedCursor(Queue);
@@ -112,94 +113,117 @@ namespace HarmonixMetasoundTests::SpmcAnalysisResultQueue
 			FQueue::FScopedItemPeekRef PeekRef = Cursor.PeekAhead(1);
 			UTEST_TRUE("PeekAhead(1) has an entry", static_cast<bool>(PeekRef));
 			UTEST_EQUAL("PeekAhead(1) value", *PeekRef, 30);
-			UTEST_FALSE("PeekAhead(1) is continuous", PeekRef.DiscontinuityDetectedInLastRead);
+			UTEST_FALSE("PeekAhead(1) is continuous", Cursor.PositionAhead(1).IsDiscontinuity(PeekRef.Entry->SerialNumber));
 		}
 		{
 			FQueue::FScopedItemPeekRef PeekRef = Cursor.PeekAhead(2);
 			UTEST_TRUE("PeekAhead(2) has an entry", static_cast<bool>(PeekRef));
 			UTEST_EQUAL("PeekAhead(2) value", *PeekRef, 40);
-			UTEST_FALSE("PeekAhead(2) is continuous", PeekRef.DiscontinuityDetectedInLastRead);
+			UTEST_FALSE("PeekAhead(2) is continuous", Cursor.PositionAhead(2).IsDiscontinuity(PeekRef.Entry->SerialNumber));
 		}
 
 		return true;
 	}
 
-	// The same requirement on the reconnect path through ConnectTo.
+	// Reassigning a held ref must release the old slot and take the new one.
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FSpmcQueuePeekAheadIntoTargetIsContinuousTest,
-		"Harmonix.Metasound.Analysis.SpmcAnalysisResultQueue.PeekAheadIntoTargetIsContinuous",
+		FSpmcQueueReassignedPeekTakesNewSlotTest,
+		"Harmonix.Metasound.Analysis.SpmcAnalysisResultQueue.ReassignedPeekTakesNewSlot",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FSpmcQueuePeekAheadIntoTargetIsContinuousTest::RunTest(const FString&)
+	bool FSpmcQueueReassignedPeekTakesNewSlotTest::RunTest(const FString&)
 	{
 		FQueue Queue(8);
 		FQueue::FReadCursor Cursor = MakeStartedCursor(Queue);
 
-		FQueue::FScopedItemPeekRef Target;
-		Cursor.PeekAhead(2, Target);
-		UTEST_TRUE("PeekAhead(2, Target) has an entry", static_cast<bool>(Target));
-		UTEST_EQUAL("PeekAhead(2, Target) value", *Target, 40);
-		UTEST_FALSE("PeekAhead(2, Target) is continuous", Target.DiscontinuityDetectedInLastRead);
+		FQueue::FScopedItemPeekRef Target = Cursor.PeekAhead(1);
+		UTEST_TRUE("PeekAhead(1) has an entry", static_cast<bool>(Target));
+		UTEST_EQUAL("PeekAhead(1) value", *Target, 30);
+
+		const auto* FirstSlot = Target.Entry;
+		UTEST_TRUE("Held slot is locked", FirstSlot->Locked.test());
+
+		Target = Cursor.PeekAhead(2);
+		UTEST_TRUE("Reassigned peek has an entry", static_cast<bool>(Target));
+		UTEST_EQUAL("Reassigned peek value", *Target, 40);
+		UTEST_FALSE("Reassigned peek is continuous", Cursor.PositionAhead(2).IsDiscontinuity(Target.Entry->SerialNumber));
+		UTEST_FALSE("Reassignment released the old slot", FirstSlot->Locked.test());
 
 		return true;
 	}
 
-	// The control: a reader the writer has lapped must be told.
+	// A lapped reader is detected by comparing the serial the cursor expects against the one the
+	// slot actually holds. No flag is published; this is the whole mechanism.
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FSpmcQueueDetectsLappedReaderTest,
-		"Harmonix.Metasound.Analysis.SpmcAnalysisResultQueue.DetectsLappedReader",
+		FSpmcQueueDetectsLappedPeekTest,
+		"Harmonix.Metasound.Analysis.SpmcAnalysisResultQueue.DetectsLappedPeek",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FSpmcQueueDetectsLappedReaderTest::RunTest(const FString&)
-	{
-		FQueue Queue(LapTestNumItems);
-		FQueue::FReadCursor Cursor = MakeLappedCursor(Queue);
-
-		FQueue::FScopedItemConsumeRef ConsumeRef = Cursor.ConsumeNext();
-		UTEST_TRUE("ConsumeNext has an entry", static_cast<bool>(ConsumeRef));
-		UTEST_TRUE("Lapped reader reports a discontinuity", ConsumeRef.DiscontinuityDetectedInLastRead);
-
-		return true;
-	}
-
-	// Release() must not leave the previous result behind.
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FSpmcQueueReleaseClearsDiscontinuityTest,
-		"Harmonix.Metasound.Analysis.SpmcAnalysisResultQueue.ReleaseClearsDiscontinuity",
-		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FSpmcQueueReleaseClearsDiscontinuityTest::RunTest(const FString&)
+	bool FSpmcQueueDetectsLappedPeekTest::RunTest(const FString&)
 	{
 		FQueue Queue(LapTestNumItems);
 		FQueue::FReadCursor Cursor = MakeLappedCursor(Queue);
 
 		FQueue::FScopedItemPeekRef PeekRef = Cursor.PeekNext();
 		UTEST_TRUE("PeekNext has an entry", static_cast<bool>(PeekRef));
-		UTEST_TRUE("Lapped peek reports a discontinuity", PeekRef.DiscontinuityDetectedInLastRead);
-
-		PeekRef.Release();
-		UTEST_FALSE("Released peek has no entry", static_cast<bool>(PeekRef));
-		UTEST_FALSE("Released peek reports no discontinuity", PeekRef.DiscontinuityDetectedInLastRead);
+		UTEST_TRUE("Lapped slot holds a different serial", Cursor.NextRead.IsDiscontinuity(PeekRef.Entry->SerialNumber));
 
 		return true;
 	}
 
-	// A peek that finds too little data releases the target, which must clear the flag too.
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FSpmcQueueFailedPeekClearsDiscontinuityTest,
-		"Harmonix.Metasound.Analysis.SpmcAnalysisResultQueue.FailedPeekClearsDiscontinuity",
+		FSpmcQueueDetectsLappedConsumeTest,
+		"Harmonix.Metasound.Analysis.SpmcAnalysisResultQueue.DetectsLappedConsume",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-	bool FSpmcQueueFailedPeekClearsDiscontinuityTest::RunTest(const FString&)
+	bool FSpmcQueueDetectsLappedConsumeTest::RunTest(const FString&)
 	{
 		FQueue Queue(LapTestNumItems);
 		FQueue::FReadCursor Cursor = MakeLappedCursor(Queue);
 
-		FQueue::FScopedItemPeekRef Target;
-		Cursor.PeekAhead(0, Target);
-		UTEST_TRUE("Lapped peek has an entry", static_cast<bool>(Target));
-		UTEST_TRUE("Lapped peek reports a discontinuity", Target.DiscontinuityDetectedInLastRead);
+		const FBufferPosition Expected = Cursor.NextRead;
+		FQueue::FScopedItemConsumeRef ConsumeRef = Cursor.ConsumeNext();
+		UTEST_TRUE("ConsumeNext has an entry", static_cast<bool>(ConsumeRef));
+		UTEST_TRUE("Lapped slot holds a different serial", Expected.IsDiscontinuity(ConsumeRef.Entry->SerialNumber));
 
-		// Far beyond what is available, so the target is released and nothing reconnected.
-		Cursor.PeekAhead(64, Target);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FSpmcQueueReleaseClearsEntryTest,
+		"Harmonix.Metasound.Analysis.SpmcAnalysisResultQueue.ReleaseClearsEntry",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FSpmcQueueReleaseClearsEntryTest::RunTest(const FString&)
+	{
+		FQueue Queue(8);
+		FQueue::FReadCursor Cursor = MakeStartedCursor(Queue);
+
+		FQueue::FScopedItemPeekRef PeekRef = Cursor.PeekNext();
+		UTEST_TRUE("PeekNext has an entry", static_cast<bool>(PeekRef));
+
+		PeekRef.Release();
+		UTEST_FALSE("Released peek has no entry", static_cast<bool>(PeekRef));
+
+		return true;
+	}
+
+	// Assigning a failed peek over a held ref must release it.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FSpmcQueueFailedPeekReleasesTargetTest,
+		"Harmonix.Metasound.Analysis.SpmcAnalysisResultQueue.FailedPeekReleasesTarget",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FSpmcQueueFailedPeekReleasesTargetTest::RunTest(const FString&)
+	{
+		FQueue Queue(8);
+		FQueue::FReadCursor Cursor = MakeStartedCursor(Queue);
+
+		FQueue::FScopedItemPeekRef Target = Cursor.PeekNext();
+		UTEST_TRUE("Peek has an entry", static_cast<bool>(Target));
+
+		const auto* HeldSlot = Target.Entry;
+		UTEST_TRUE("Held slot is locked", HeldSlot->Locked.test());
+
+		// Far beyond what is available, so the peek fails and the old slot is released.
+		Target = Cursor.PeekAhead(64);
 		UTEST_FALSE("Failed peek has no entry", static_cast<bool>(Target));
-		UTEST_FALSE("Failed peek reports no discontinuity", Target.DiscontinuityDetectedInLastRead);
+		UTEST_FALSE("Failed peek released the old slot", HeldSlot->Locked.test());
 
 		return true;
 	}

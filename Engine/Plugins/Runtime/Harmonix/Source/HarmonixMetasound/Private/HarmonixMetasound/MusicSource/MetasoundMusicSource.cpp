@@ -303,7 +303,7 @@ void UMetasoundMusicSource::RefreshFromHistory()
 
 		if (FMath::Abs(ErrorTracker.Min()) > MaxErrorSecondsBeforeJump)
 		{
-			UE_LOGF(LogMetasoundMusicSource, Verbose, "======== MASSIVE ERROR (%f) - SEEKING ===========", static_cast<float>(Error));
+			UE_LOGF(LogMetasoundMusicSource, Verbose, "======== MASSIVE ERROR (%f) - SEEKING ===========", Error);
 			RenderStartSampleCount = LastRenderPosSampleCount;
 			RenderStartWallClockTimeSeconds = CurrentWallClockSeconds - static_cast<double>(RenderStartSampleCount) / static_cast<double>(ClockHistory->SampleRate);
 			ExpectedRenderedSeconds = RenderedSeconds;
@@ -398,11 +398,11 @@ FMidiSongPos UMetasoundMusicSource::CalculateSongPosForLoopingOrMonotonic(
 	if (CurrentMapChain->LoopLengthTicks > 0)
 	{
 		float DrivingTick = CurrentMapChain->SongMaps->MsToTick(AbsoluteMs);
-		float TickPastLoop = static_cast<float>(CurrentMapChain->FirstTickInLoop + CurrentMapChain->LoopLengthTicks);
+		float TickPastLoop = CurrentMapChain->FirstTickInLoop + CurrentMapChain->LoopLengthTicks;
 		if (DrivingTick >= TickPastLoop)
 		{
 			float WrappedTick = FMath::Fmod(DrivingTick - CurrentMapChain->FirstTickInLoop, static_cast<float>(CurrentMapChain->LoopLengthTicks));
-			OutLoopDetected = (InOutPositionTick - WrappedTick) > static_cast<float>(CurrentMapChain->LoopLengthTicks - 240);
+			OutLoopDetected = (InOutPositionTick - WrappedTick) > (CurrentMapChain->LoopLengthTicks - 240);
 
 			OutSongPos.SetByTick(WrappedTick, *CurrentMapChain->SongMaps);
 			OutSongPos.Tempo = CurrentMapChain->SongMaps->GetTempoAtTick(FMath::FloorToInt32(DrivingTick));
@@ -451,7 +451,7 @@ bool UMetasoundMusicSource::CheckForSeek(float FirstTick, float NextTick, float 
 {
 	float QuartersPerSecond = CurrentTempo / 60.f;
 	float ExpectedDeltaQuarters = QuartersPerSecond * static_cast<float>(DeltaSecondsBetweenRefreshes);
-	float ExpectedDeltaTicks = ExpectedDeltaQuarters * static_cast<float>(TicksPerQuarter);
+	float ExpectedDeltaTicks = ExpectedDeltaQuarters * TicksPerQuarter;
 	return FMath::Abs(ExpectedDeltaTicks - (NextTick - FirstTick)) > (ExpectedDeltaTicks * 2.f);
 }
 
@@ -487,8 +487,8 @@ UMetasoundMusicSource::EHistoryFailureType UMetasoundMusicSource::CalculateSmoot
 
 	if (NumHistoryAvailable == 1 || PeekNextRef->SampleCount > LookingForSampleFrame)
 	{
-		SmoothedLocalTick = static_cast<float>(PeekNextRef->UpToTick);
-		SmoothedTempoMapTick = static_cast<float>(PeekNextRef->TempoMapTick);
+		SmoothedLocalTick = PeekNextRef->UpToTick;
+		SmoothedTempoMapTick = PeekNextRef->TempoMapTick;
 		CurrentSpeed = PeekNextRef->CurrentSpeed;
 		return EHistoryFailureType::None;
 	}
@@ -496,8 +496,8 @@ UMetasoundMusicSource::EHistoryFailureType UMetasoundMusicSource::CalculateSmoot
 	FMidiClockSongPositionHistory::FScopedItemPeekRef PeekOneAheadRef(ReadCursor.PeekAhead(1));
 	while (PeekOneAheadRef && PeekOneAheadRef->SampleCount <= LookingForSampleFrame)
 	{
-		ReadCursor.PeekAhead(2, PeekOneAheadRef);
-		ReadCursor.PeekAhead(1, PeekNextRef);
+		PeekOneAheadRef = ReadCursor.PeekAhead(2);
+		PeekNextRef = ReadCursor.PeekAhead(1);
 		ReadCursor.ConsumeNext();
 	}
 
@@ -508,9 +508,9 @@ UMetasoundMusicSource::EHistoryFailureType UMetasoundMusicSource::CalculateSmoot
 
 	check(LookingForSampleFrame >= PeekNextRef->SampleCount && LookingForSampleFrame < PeekOneAheadRef->SampleCount);
 
-	float LerpAlpha = static_cast<float>(LookingForSampleFrame - PeekNextRef->SampleCount) / static_cast<float>(PeekOneAheadRef->SampleCount - PeekNextRef->SampleCount);
-	SmoothedLocalTick = FMath::Lerp<float>(static_cast<float>(PeekNextRef->UpToTick), static_cast<float>(PeekOneAheadRef->UpToTick), LerpAlpha);
-	SmoothedTempoMapTick = FMath::Lerp<float>(static_cast<float>(PeekNextRef->TempoMapTick), static_cast<float>(PeekOneAheadRef->TempoMapTick), LerpAlpha);
+	float LerpAlpha = static_cast<float>(LookingForSampleFrame - PeekNextRef->SampleCount) / (PeekOneAheadRef->SampleCount - PeekNextRef->SampleCount);
+	SmoothedLocalTick = FMath::Lerp<float>(PeekNextRef->UpToTick, PeekOneAheadRef->UpToTick, LerpAlpha);
+	SmoothedTempoMapTick = FMath::Lerp<float>(PeekNextRef->TempoMapTick, PeekOneAheadRef->TempoMapTick, LerpAlpha);
 	CurrentSpeed = PeekNextRef->CurrentSpeed;
 
 	return EHistoryFailureType::None;
