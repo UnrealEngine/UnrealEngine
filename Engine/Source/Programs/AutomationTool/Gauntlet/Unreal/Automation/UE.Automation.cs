@@ -262,6 +262,7 @@ namespace UE
 			else
 			{
 				// If the test isnt using the editor for both roles then pass the IP of the editor (us) to the client
+				// Only the TCP bridge. A second bridge makes the route to the other role a race between transports.
 				string HostIP = UnrealHelpers.GetHostIpAddress();
 
 				if (ConfigRole.RoleType.IsClient())
@@ -275,11 +276,11 @@ namespace UE
 						ClientAutomationTestArgument += "EnableStereoTests;";
 					}
 
-					AppConfig.CommandLine += string.Format(" -sessionid={0} -messaging -TcpMessagingConnect={1}:6666 -ExecCmds=\"Automation {2}\"", SessionID, HostIP, ClientAutomationTestArgument);
+					AppConfig.CommandLine += string.Format(" -sessionid={0} -messaging -TcpMessagingConnect={1}:6666 -UDPMESSAGING_TRANSPORT_ENABLE=0 -ExecCmds=\"Automation {2}\"", SessionID, HostIP, ClientAutomationTestArgument);
 				}
 				else if (ConfigRole.RoleType.IsEditor())
 				{
-					AppConfig.CommandLine += string.Format(" -ExecCmds=\"Automation StartRemoteSession {0}; {1}\" -TcpMessagingListen={2}:6666 -multihome={3}", SessionID, AutomationTestArgument, HostIP, HostIP);
+					AppConfig.CommandLine += string.Format(" -ExecCmds=\"Automation StartRemoteSession {0}; {1}\" -TcpMessagingListen={2}:6666 -multihome={3} -UDPMESSAGING_TRANSPORT_ENABLE=0", SessionID, AutomationTestArgument, HostIP, HostIP);
 				}
 
 				// Roles only find each other if they agree on this, and they are not always rebuilt together on a retry

@@ -335,7 +335,7 @@ void FAutomationWorkerModule::SendMessage(FAutomationWorkerMessageBase* Message,
 	MessageEndpoint->Send(
 		Message,
 		TypeInfo,
-		EMessageFlags::None,
+		EMessageFlags::Reliable, // Enables UdpMessaging acknowledges and retransmits; TcpMessaging ignores the flag.
 		nullptr,
 		TArrayBuilder<FMessageAddress>().Add(ControllerAddress),
 		FTimespan::Zero(),
