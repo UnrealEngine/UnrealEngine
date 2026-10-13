@@ -222,7 +222,7 @@ namespace AutomationTool.Tasks
 			}
 
 			FileReference? projectPath = _parameters.Project != null ? _parameters.Project : defaultProjectFile;
-			string? project = projectPath != null ? projectPath.GetFileNameWithoutExtension() : null;
+			string? project = projectPath?.GetFileNameWithoutExtension();
 			if (projectPath == null || !File.Exists(projectPath.FullName))
 			{
 				// if the project is not an uproject that exists we can not scan for inis

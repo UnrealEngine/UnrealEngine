@@ -105,10 +105,7 @@ public sealed class ImagePipelineBuilder : IDisposable
 	/// <returns>A reference to <see cref="ImagePipelineBuilder"/></returns>
 	public ImagePipelineBuilder CompressionLevel(uint quality)
 	{
-		if (_image is not null)
-		{
-			_image.Quality = quality;
-		}
+		_image?.Quality = quality;
 
 		return this;
 	}

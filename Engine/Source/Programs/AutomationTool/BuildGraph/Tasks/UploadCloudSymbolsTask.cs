@@ -310,10 +310,7 @@ namespace AutomationTool.Tasks
 
 			public void Dispose()
 			{
-				if (Contents is not null)
-				{
-					Contents.Dispose();
-				}
+				Contents?.Dispose();
 			}
 		}
 
