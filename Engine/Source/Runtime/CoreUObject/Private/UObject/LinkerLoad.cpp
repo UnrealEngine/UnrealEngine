@@ -7330,9 +7330,12 @@ void FLinkerLoad::MarkScriptSerializationStart( const UObject* Obj )
 			const int64 RelativeSerialOffset = Tell() - Export.SerialOffset;
 			if (!UseUnversionedPropertySerialization() && UEVer() >= EUnrealEngineObjectUE5Version::SCRIPT_SERIALIZATION_OFFSET)
 			{
-				checkf(Export.ScriptSerializationStartOffset == RelativeSerialOffset,
-					TEXT("Serialized script property start offset %" INT64_FMT " does not match offset during deserialization %" INT64_FMT " for object %s in %s."),
-					Export.ScriptSerializationStartOffset, RelativeSerialOffset, *Export.ObjectName.ToString(), *LinkerRoot->GetName());
+				if (Export.ScriptSerializationStartOffset != RelativeSerialOffset)
+				{
+					UE_ASSET_LOG(LogLinker, Error, PackagePath,
+						TEXT("Serialization error - serialized script property start offset %" INT64_FMT " does not match offset during deserialization %" INT64_FMT " for object %s."),
+						Export.ScriptSerializationStartOffset, RelativeSerialOffset, *Export.ObjectName.ToString());
+				}
 			}
 			else
 			{
@@ -7359,9 +7362,12 @@ void FLinkerLoad::MarkScriptSerializationEnd( const UObject* Obj )
 			const int64 RelativeSerialOffset = Tell() - Export.SerialOffset;
 			if (!UseUnversionedPropertySerialization() && UEVer() >= EUnrealEngineObjectUE5Version::SCRIPT_SERIALIZATION_OFFSET)
 			{
-				checkf(Export.ScriptSerializationEndOffset == RelativeSerialOffset,
-					TEXT("Serialized script property end offset %" INT64_FMT " does not match offset during deserialization %" INT64_FMT " for object %s in %s."),
-					Export.ScriptSerializationEndOffset, RelativeSerialOffset, *Export.ObjectName.ToString(), *LinkerRoot->GetName());
+				if (Export.ScriptSerializationEndOffset != RelativeSerialOffset)
+				{
+					UE_ASSET_LOG(LogLinker, Error, PackagePath,
+						TEXT("Serialization error - serialized script property end offset %" INT64_FMT " does not match offset during deserialization %" INT64_FMT " for object %s."),
+						Export.ScriptSerializationEndOffset, RelativeSerialOffset, *Export.ObjectName.ToString());
+				}
 			}
 			else
 			{
