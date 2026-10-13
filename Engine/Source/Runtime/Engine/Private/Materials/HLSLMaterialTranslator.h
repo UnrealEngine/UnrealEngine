@@ -1232,6 +1232,8 @@ protected:
 	virtual int32 GetCloudSampleAltitudeInLayer() override;
 	virtual int32 GetCloudSampleNormAltitudeInLayer() override;
 	virtual int32 GetCloudSampleShadowSampleDistance() override;
+	virtual int32 GetCloudEmptySpaceSkippingSphereCenterWorldPosition() override;
+	virtual int32 GetCloudEmptySpaceSkippingSphereRadius() override;
 
 	virtual int32 CustomPrimitiveData(int32 OutputIndex, EMaterialValueType Type) override;
 

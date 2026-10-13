@@ -111,20 +111,29 @@ public:
 	//~ End UMaterialExpressionCustomOutput Interface
 };
 
-// Removed in UE 6.0
-UCLASS(Experimental, Hidden, Deprecated, meta = (DeprecationMessage = "VolumetricCloudEmptySpaceSkippingOutput has been removed"))
-class UDEPRECATED_MaterialExpressionVolumetricCloudEmptySpaceSkippingOutput : public UMaterialExpressionCustomOutput
+/** USed to help the cloud system to fast skip empty space areas when ray marching. */
+UCLASS(Experimental, MinimalAPI, collapsecategories, hidecategories = Object)
+class UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput : public UMaterialExpressionCustomOutput
 {
 	GENERATED_UCLASS_BODY()
 
+	/** ContainsMatter must be 1 when the volume is occupied by any matter. This is for the tracing to later not miss it. Otherwise it can be 0 to accelerate the tracing by skipping that area. */
+	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Specify 0 if no matter (cloud or participating media) can be found within the area, otherwise should be set > 0."))
+	FExpressionInput ContainsMatter;
+
 public:
-
-	virtual int32 GetNumOutputs() const override { return 0; }
-
 #if WITH_EDITOR
-	virtual void Build(MIR::FEmitter& Emitter) override {}
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override { return INDEX_NONE; }
+	//~ Begin UMaterialExpression Interface
+	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	virtual void Build(MIR::FEmitter& Em) override;
+	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
+	//~ End UMaterialExpression Interface
 #endif
 
+	//~ Begin UMaterialExpressionCustomOutput Interface
+	virtual int32 GetNumOutputs() const override;
 	virtual FString GetFunctionName() const override;
+	virtual FString GetDisplayName() const override;
+	//~ End UMaterialExpressionCustomOutput Interface
 };

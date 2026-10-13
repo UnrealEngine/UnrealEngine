@@ -532,6 +532,7 @@ private:
 		SetVirtualTexturePrimitives(false);
 		SetVisualizeInstanceOcclusionQueries(false);
 		SetVisualizeVolumetricCloudConservativeDensity(false);
+		SetVisualizeVolumetricCloudEmptySpaceSkipping(false);
 		SetDebugDrawDistantVirtualSMLights(false);
 		SetSceneCaptureCopySceneDepth(true);
 

@@ -277,7 +277,7 @@ namespace
 		return Count;
 	}();
 
-	static_assert(BuiltInVisualizationFlagCount == 32,
+	static_assert(BuiltInVisualizationFlagCount == 33,
 		"SFG_Visualize changed: review SceneCaptureToolset flag support, exclusions and availability gates.");
 
 	// Shared by Capture, ListModes and DescribeMode.

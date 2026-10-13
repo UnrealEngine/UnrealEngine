@@ -19,18 +19,18 @@ class UMaterialExpressionVolumetricAdvancedMaterialInput : public UMaterialExpre
 	//~ End UMaterialExpression Interface
 };
 
-// Removed in UE 6.0
-UCLASS(Experimental, Hidden, Deprecated, meta = (DeprecationMessage = "VolumetricCloudEmptySpaceSkippingInput has been removed"))
-class UDEPRECATED_MaterialExpressionVolumetricCloudEmptySpaceSkippingInput : public UMaterialExpressionExternalCodeBase
+UCLASS(Experimental)
+class UMaterialExpressionVolumetricCloudEmptySpaceSkippingInput : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_UCLASS_BODY()
 
-public:
-
+	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
-	virtual void Build(MIR::FEmitter& Emitter) override { }
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override { return INDEX_NONE; }
+	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	virtual void GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip) override;
+	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 #endif
+	//~ End UMaterialExpression Interface
 };
 
 
