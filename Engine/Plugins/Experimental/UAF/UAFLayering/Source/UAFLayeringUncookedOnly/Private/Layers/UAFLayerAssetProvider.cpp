@@ -6,7 +6,6 @@
 #include "AnimNextAnimGraphSettings.h"
 #include "AnimNextController.h"
 #include "AnimNextRigVMAssetEditorData.h"
-#include "AssetThumbnail.h"
 #include "PropertyCustomizationHelpers.h"
 #include "ScopedTransaction.h"
 #include "UAFAnimNodeDescFactory.h"
@@ -29,6 +28,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "UObject/SoftObjectPath.h"
 #include "UAFLayerStack.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
 
 #define LOCTEXT_NAMESPACE "UAFLayerAssetContentProvider"
 
@@ -160,7 +160,7 @@ TSharedRef<SWidget> FUAFLayerAssetProvider::CreateLayerContentWidget(UUAFLayer* 
 						return FString();
 					})
 				.OnObjectChanged_Raw(this, &FUAFLayerAssetProvider::OnLayerAssetSelectionChanged)
-				.ThumbnailPool(MakeShared<FAssetThumbnailPool>(1))
+				.ThumbnailPool(UThumbnailManager::Get().GetSharedThumbnailPool())
 		];
 }
 
