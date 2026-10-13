@@ -31,8 +31,8 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="sdk">SDK object</param>
 		/// <param name="platformName">Platform name for this SDK</param>
-		/// <param name="bIsSdkAllowedOnHost"></param>
-		public static void RegisterSDKForPlatform(UEBuildPlatformSDK sdk, string platformName, bool bIsSdkAllowedOnHost)
+		/// <param name="isSdkAllowedOnHost"></param>
+		public static void RegisterSDKForPlatform(UEBuildPlatformSDK sdk, string platformName, bool isSdkAllowedOnHost)
 		{
 			// verify that neither platform or sdk were added before
 			if (s_sdkRegistry.Any(x => x.Key == platformName || x.Value == sdk))
@@ -42,16 +42,16 @@ namespace EpicGames.Core
 
 			s_sdkRegistry.Add(platformName, sdk);
 
-			sdk.Init(platformName, bIsSdkAllowedOnHost);
+			sdk.Init(platformName, isSdkAllowedOnHost);
 		}
 
 		private void Init(string inPlatformName, bool inIsSdkAllowedOnHost)
 		{
 			PlatformName = inPlatformName;
-			bIsSdkAllowedOnHost = inIsSdkAllowedOnHost;
+			IsSdkAllowedOnHost = inIsSdkAllowedOnHost;
 
 			// load the SDK config file
-			if (bIsSdkAllowedOnHost)
+			if (IsSdkAllowedOnHost)
 			{
 				LoadJsonFile(PlatformName);
 			}
@@ -127,7 +127,7 @@ namespace EpicGames.Core
 					sdk = (UEBuildPlatformSDK)Activator.CreateInstance(typeof(T), parameter)!;
 					// by setting this to false, we don't require any of the RequiredVersions to exist, but if they do, they will be read
 					// this is useful on other platforms that 
-					sdk.bIsSdkAllowedOnHost = false;
+					sdk.IsSdkAllowedOnHost = false;
 					sdk.LoadJsonFile(platformName);
 					s_tempSDKRegistry.Add(platformName, sdk);
 				}
@@ -141,10 +141,10 @@ namespace EpicGames.Core
 		public static UEBuildPlatformSDK[] AllPlatformSDKObjects => [.. s_sdkRegistry.Values];
 
 		// True if at least one platform has had its version changed from the standard SDK version, which means it may not be compatible with other projects
-		public static bool bHasAnySDKOverride { get; private set; }
+		public static bool HasAnySDKOverride { get; private set; }
 
 		// True if this SDK has had its version changed from the standard SDK version, which means it may not be compatible with other projects
-		public bool bHasSDKOverride { get; private set; }
+		public bool HasSDKOverride { get; private set; }
 
 		// Contains a list of projects that had per-project SDK overrides, used for validating conflicting SDKs
 		public List<FileReference> ProjectsThatOverrodeSDK { get; } = [];
@@ -153,7 +153,7 @@ namespace EpicGames.Core
 		public string? PlatformName { get; private set; }
 
 		// True if this Sdk is allowed to be used by this host - if not, we can skip a lot
-		public bool bIsSdkAllowedOnHost { get; private set; }
+		public bool IsSdkAllowedOnHost { get; private set; }
 
 		// External dependencies for this Sdk (config files)
 		public IEnumerable<FileItem> ExternalDependencies => LoadedConfigFiles.Select(FileItem.GetItemByFileReference);
@@ -162,7 +162,7 @@ namespace EpicGames.Core
 		{
 			SDKCollection allSdks = new(this);
 
-			if (bIsSdkAllowedOnHost)
+			if (IsSdkAllowedOnHost)
 			{
 				// walk over each one version the platform supports, and get it's current installed info
 				foreach (SDKDescriptor desc in GetValidVersions().Sdks)
@@ -178,7 +178,7 @@ namespace EpicGames.Core
 				// verify some assumptions
 				if (currentAutoSDKVersion != null && isAutoSDK == false)
 				{
-					throw new Exception($"AutoSDK was indicated to be setup ({currentAutoSDKVersion}), but GetInstalledSDKVersion returned false for bIsAutoSDK");
+					throw new Exception($"AutoSDK was indicated to be setup ({currentAutoSDKVersion}), but GetInstalledSDKVersion returned false for isAutoSDK");
 				}
 				if (currentAutoSDKVersion != null && currentAutoSDKVersion != GetMainVersion())
 				{
@@ -232,9 +232,9 @@ namespace EpicGames.Core
 		//	SDKCollection AllSoftwares =
 		//}
 
-		public string? GetInstalledVersion(out bool bIsAutoSDK)
+		public string? GetInstalledVersion(out bool isAutoSDK)
 		{
-			bIsAutoSDK = HasSetupAutoSDK();
+			isAutoSDK = HasSetupAutoSDK();
 			return GetInstalledSDKVersion();
 		}
 
@@ -354,7 +354,7 @@ namespace EpicGames.Core
 
 		protected virtual SDKCollection GetInstalledSDKVersions()
 		{
-			if (bIsSdkAllowedOnHost)
+			if (IsSdkAllowedOnHost)
 			{
 				// if the platform doesn't override this, then it only has one sdk, so put it into the collection as the single sdk (this is very much the standard behavior)
 				string? version = GetInstalledSDKVersion();
@@ -445,9 +445,9 @@ namespace EpicGames.Core
 		/// Switch to another version of the SDK than what GetInstalledSDKVersion() returns. This will be one of the versions returned from GetAllInstalledSDKVersions()
 		/// </summary>
 		/// <param name="version">String name of the version to switch to</param>
-		/// <param name="bSwitchForThisProcessOnly">If true, only switch for this process (usually via process environment variable). If false, switch permanently (usually via system-wide environment variable)</param>
+		/// <param name="switchForThisProcessOnly">If true, only switch for this process (usually via process environment variable). If false, switch permanently (usually via system-wide environment variable)</param>
 		/// <returns>True if successful</returns>
-		public virtual bool SwitchToAlternateSDK(string version, bool bSwitchForThisProcessOnly)
+		public virtual bool SwitchToAlternateSDK(string version, bool switchForThisProcessOnly)
 		{
 			return false;
 		}
@@ -665,10 +665,10 @@ namespace EpicGames.Core
 		#region Print SDK Info
 		private static bool s_hasShownTurnkey = false;
 		private SDKStatus? _sdkInfoValidity = null;
-		public static bool bSuppressSDKWarnings { get; set; }
+		public static bool SuppressSDKWarnings { get; set; }
 
 		public virtual SDKStatus PrintSDKInfoAndReturnValidity(LogEventType verbosity = LogEventType.Console, LogFormatOptions options = LogFormatOptions.None,
-			LogEventType errorVerbosity = LogEventType.Error, LogFormatOptions errorOptions = LogFormatOptions.None, bool bBriefInvalidSDKWarnings = false)
+			LogEventType errorVerbosity = LogEventType.Error, LogFormatOptions errorOptions = LogFormatOptions.None, bool briefInvalidSDKWarnings = false)
 		{
 			if (_sdkInfoValidity != null)
 			{
@@ -718,7 +718,7 @@ namespace EpicGames.Core
 						}
 					}
 
-					if (!bBriefInvalidSDKWarnings && !s_hasShownTurnkey)
+					if (!briefInvalidSDKWarnings && !s_hasShownTurnkey)
 					{
 						msg.AppendLine("  If your Studio has it set up, you can run this command to find the SDK to install:");
 						msg.AppendLine("    RunUAT Turnkey -command=InstallSdk -platform={0} -BestAvailable", PlatformName!);
@@ -730,7 +730,7 @@ namespace EpicGames.Core
 					}
 
 					// Reducing warnings to log to help prevent warnings locally or in Horde about SDKs we might not currently be concerned about
-					if (bSuppressSDKWarnings)
+					if (SuppressSDKWarnings)
 					{
 						errorVerbosity = LogEventType.Log;
 					}
@@ -809,7 +809,7 @@ namespace EpicGames.Core
 			}
 
 			// if the SDK isn't allowed on the host, then allow it to not exist
-			FileReference engineSDKConfigFile = MakeConfigFilename(Unreal.EngineDirectory, bIsSdkAllowedOnHost)!;
+			FileReference engineSDKConfigFile = MakeConfigFilename(Unreal.EngineDirectory, IsSdkAllowedOnHost)!;
 
 			// load the file, along with any chained group file
 			ProcessJsonFile(engineSDKConfigFile, _configSDKVersions, _configSDKVersionArrays);
@@ -851,8 +851,8 @@ namespace EpicGames.Core
 							Logger.LogWarning("Project {Project} is overriding {Platform} SDK to {OverrideMainVersion}", projectFile.GetFileNameWithoutAnyExtensions(), platform, overrideMainVersion);
 
 							_configSDKVersions[MainVersionKey] = overrideMainVersion;
-							bHasAnySDKOverride = true;
-							bHasSDKOverride = true;
+							HasAnySDKOverride = true;
+							HasSDKOverride = true;
 							ProjectsThatOverrodeSDK.Add(projectFile);
 						}
 					}
@@ -914,11 +914,11 @@ namespace EpicGames.Core
 		}
 		public string GetRequiredVersionFromConfig(string versionName)
 		{
-			// when bIsRequired is true, then we know it will return non-null
-			return GetVersionFromConfig(versionName, bIsRequired: true)!;
+			// when isRequired is true, then we know it will return non-null
+			return GetVersionFromConfig(versionName, isRequired: true)!;
 		}
 
-		public string? GetVersionFromConfig(string versionName, bool bIsRequired = false)
+		public string? GetVersionFromConfig(string versionName, bool isRequired = false)
 		{
 			// look up both Version_Host and Version (Host specific version wins)
 			string? version;
@@ -927,7 +927,7 @@ namespace EpicGames.Core
 				return version;
 			}
 
-			if (bIsRequired)
+			if (isRequired)
 			{
 				throw new Exception($"Unable to find required SDK version '{versionName}' for platform {PlatformName}. Check your SDK.json files");
 			}
@@ -940,9 +940,9 @@ namespace EpicGames.Core
 			return GetVersionNumberFromConfig(versionName, true)!;
 		}
 
-		public VersionNumber? GetVersionNumberFromConfig(string versionName, bool bIsRequired = false)
+		public VersionNumber? GetVersionNumberFromConfig(string versionName, bool isRequired = false)
 		{
-			string? versionString = GetVersionFromConfig(versionName, bIsRequired);
+			string? versionString = GetVersionFromConfig(versionName, isRequired);
 
 			if (versionString == null)
 			{
@@ -963,12 +963,12 @@ namespace EpicGames.Core
 			return VersionNumberRange.Parse(versions[0], versions[1]);
 		}
 
-		public VersionNumberRange? GetVersionNumberRangeFromConfig(string versionName, bool bIsRequired = false)
+		public VersionNumberRange? GetVersionNumberRangeFromConfig(string versionName, bool isRequired = false)
 		{
 			string? versionRange;
 			if (!_configSDKVersions!.TryGetValue(GetHostSpecificVersionName(versionName), out versionRange) && !_configSDKVersions.TryGetValue(versionName, out versionRange))
 			{
-				if (bIsRequired)
+				if (isRequired)
 				{
 					throw new Exception($"Unable to find required SDK version range '{versionName}' for platform {PlatformName}. Check your SDK.json files");
 				}
@@ -976,7 +976,7 @@ namespace EpicGames.Core
 			}
 
 			VersionNumberRange? range = ParseVersionNumberRange(versionRange);
-			if (range == null && bIsRequired)
+			if (range == null && isRequired)
 			{
 				throw new Exception($"Unable to parse the version number range for required version '{versionName}' for platform {PlatformName}. Check your SDK.json files");
 			}
@@ -1505,9 +1505,9 @@ namespace EpicGames.Core
 		/// <param name="sdkVersionString">version string to run for (can be empty!)</param>
 		/// <param name="autoSDKLevel"></param>
 		/// <param name="hook">which one of hooks to run</param>
-		/// <param name="bHookCanBeNonExistent">whether a non-existing hook means failure</param>
+		/// <param name="hookCanBeNonExistent">whether a non-existing hook means failure</param>
 		/// <returns>true if succeeded</returns>
-		protected virtual bool RunAutoSDKHooks(string platformSDKRoot, string sdkVersionString, string autoSDKLevel, SDKHookType hook, bool bHookCanBeNonExistent = true)
+		protected virtual bool RunAutoSDKHooks(string platformSDKRoot, string sdkVersionString, string autoSDKLevel, SDKHookType hook, bool hookCanBeNonExistent = true)
 		{
 			if (!IsAutoSDKSafe())
 			{
@@ -1584,7 +1584,7 @@ namespace EpicGames.Core
 				Logger.LogDebug("Version string is blank for {SdkRoot}. Can't determine {Hook} hook.", platformSDKRoot, hook.ToString());
 			}
 
-			return bHookCanBeNonExistent;
+			return hookCanBeNonExistent;
 		}
 
 		/// <summary>
@@ -1967,7 +1967,7 @@ namespace EpicGames.Core
 		};
 
 		/* Whether or not we should try to automatically switch SDKs when asked to validate the platform's SDK state. */
-		public static bool bAllowAutoSDKSwitching { get; set; } = true;
+		public static bool AllowAutoSDKSwitching { get; set; } = true;
 
 		public SDKStatus SetupEnvironmentFromAutoSDK()
 		{
@@ -2006,7 +2006,7 @@ namespace EpicGames.Core
 		{
 			// do not modify installed manifests if parent process has already set everything up.
 			// this avoids problems with determining IsAutoSDKSafe and doing an incorrect invalidate.
-			if (bAllowAutoSDKSwitching && !HasParentProcessSetupAutoSDK(out _))
+			if (AllowAutoSDKSwitching && !HasParentProcessSetupAutoSDK(out _))
 			{
 				bool setSomeSDK = false;
 				bool hasRequiredManualSDK = HasRequiredManualSDK() == SDKStatus.Valid;
@@ -2030,7 +2030,7 @@ namespace EpicGames.Core
 			}
 
 			// print all SDKs to log file (errors will print out later for builds and generateprojectfiles)
-			PrintSDKInfoAndReturnValidity(LogEventType.Log, LogFormatOptions.NoConsoleOutput, LogEventType.Log, LogFormatOptions.NoConsoleOutput, bBriefInvalidSDKWarnings: true);
+			PrintSDKInfoAndReturnValidity(LogEventType.Log, LogFormatOptions.NoConsoleOutput, LogEventType.Log, LogFormatOptions.NoConsoleOutput, briefInvalidSDKWarnings: true);
 		}
 		#endregion
 

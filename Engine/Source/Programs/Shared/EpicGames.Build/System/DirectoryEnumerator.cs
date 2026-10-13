@@ -295,6 +295,7 @@ namespace UnrealBuildBase
 		}
 
 		[StructLayout(LayoutKind.Sequential)]
+		[SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "Field names match the Win32 definition")]
 		private struct FILETIME
 		{
 			public uint dwLowDateTime;
@@ -302,6 +303,7 @@ namespace UnrealBuildBase
 		}
 
 		[StructLayout(LayoutKind.Sequential)]
+		[SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "Field names match the Win32 definition")]
 		private struct WIN32_FILE_ATTRIBUTE_DATA
 		{
 			public uint dwFileAttributes;

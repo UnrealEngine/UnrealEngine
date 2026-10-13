@@ -152,7 +152,7 @@ namespace UnrealBuildTool
 			foreach (string PlatformName in UnrealTargetPlatform.GetValidPlatformNames())
 			{
 				UEBuildPlatformSDK? SDK = UEBuildPlatformSDK.GetSDKForPlatform(PlatformName);
-				if (SDK != null && SDK.bIsSdkAllowedOnHost)
+				if (SDK != null && SDK.IsSdkAllowedOnHost)
 				{
 					// print out the info to the log, and if it's invalid, remember it
 					SDKStatus Validity = SDK.PrintSDKInfoAndReturnValidity(LogEventType.Verbose, LogFormatOptions.NoConsoleOutput, LogEventType.Warning, LogFormatOptions.NoConsoleOutput);

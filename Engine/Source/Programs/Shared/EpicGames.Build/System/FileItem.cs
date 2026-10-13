@@ -78,9 +78,9 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Determines if the file has the given extension
 		/// </summary>
-		/// <param name="Extension">The extension to check for</param>
+		/// <param name="extension">The extension to check for</param>
 		/// <returns>True if the file has the given extension, false otherwise</returns>
-		public bool HasExtension(string Extension) => Location.HasExtension(Extension);
+		public bool HasExtension(string extension) => Location.HasExtension(extension);
 
 		/// <summary>
 		/// Gets the directory containing this file
@@ -91,13 +91,13 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Updates the cached directory for this file. Used by DirectoryItem when enumerating files, to avoid having to look this up later.
 		/// </summary>
-		/// <param name="Directory">The directory that this file is in</param>
-		public void UpdateCachedDirectory(DirectoryItem Directory)
+		/// <param name="directory">The directory that this file is in</param>
+		public void UpdateCachedDirectory(DirectoryItem directory)
 		{
-			Debug.Assert(Directory.Location == Location.Directory);
+			Debug.Assert(directory.Location == Location.Directory);
 			if (!_cachedDirectory.IsValueCreated)
 			{
-				_cachedDirectory = new(Directory);
+				_cachedDirectory = new(directory);
 			}
 		}
 
@@ -109,29 +109,29 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Gets a FileItem corresponding to the given path
 		/// </summary>
-		/// <param name="FilePath">Path for the FileItem</param>
+		/// <param name="filePath">Path for the FileItem</param>
 		/// <returns>The FileItem that represents the given file path.</returns>
-		public static FileItem GetItemByPath(string FilePath) => GetItemByFileReference(new(FilePath));
+		public static FileItem GetItemByPath(string filePath) => GetItemByFileReference(new(filePath));
 
 		/// <summary>
 		/// Gets a FileItem for a given path
 		/// </summary>
-		/// <param name="Info">Information about the file</param>
+		/// <param name="info">Information about the file</param>
 		/// <returns>The FileItem that represents the given a full file path.</returns>
-		public static FileItem GetItemByFileInfo(FileInfo Info) => GetItemByFileReference(new(Info));
+		public static FileItem GetItemByFileInfo(FileInfo info) => GetItemByFileReference(new(info));
 
 		/// <summary>
 		/// Gets a FileItem for a given path
 		/// </summary>
-		/// <param name="Location">Location of the file</param>
+		/// <param name="location">Location of the file</param>
 		/// <returns>The FileItem that represents the given a full file path.</returns>
-		public static FileItem GetItemByFileReference(FileReference Location)
-			=> UniqueSourceFileMap.GetOrAdd(Location, static loc => new FileItem(loc, loc.GetFileName(), null, null));
+		public static FileItem GetItemByFileReference(FileReference location)
+			=> UniqueSourceFileMap.GetOrAdd(location, static loc => new FileItem(loc, loc.GetFileName(), null, null));
 
 		/// <summary>
 		/// Deletes the file.
 		/// </summary>
-		public void Delete(ILogger Logger)
+		public void Delete(ILogger logger)
 		{
 			Debug.Assert(Exists);
 
@@ -160,15 +160,15 @@ namespace UnrealBuildBase
 				}
 				catch (Exception ex)
 				{
-					Logger.LogInformation(ex, "Failed to delete file '{Location}'", Location);
-					Logger.LogInformation("    Exception: {Message}", ex.Message);
+					logger.LogInformation(ex, "Failed to delete file '{Location}'", Location);
+					logger.LogInformation("    Exception: {Message}", ex.Message);
 					if (deleteTryCount < maxRetryCount)
 					{
-						Logger.LogInformation("Attempting to retry...");
+						logger.LogInformation("Attempting to retry...");
 					}
 					else
 					{
-						Logger.LogError("ERROR: Exhausted all retries!");
+						logger.LogError("ERROR: Exhausted all retries!");
 					}
 				}
 			}
@@ -186,9 +186,9 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Resets the cached info, if the FileInfo is not found don't create a new entry
 		/// </summary>
-		public static void ResetCachedInfo(string Path)
+		public static void ResetCachedInfo(string path)
 		{
-			if (UniqueSourceFileMap.TryGetValue(new(Path), out FileItem? result))
+			if (UniqueSourceFileMap.TryGetValue(new(path), out FileItem? result))
 			{
 				result.ResetCachedInfo();
 			}
@@ -312,21 +312,21 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Read a file item from a binary archive
 		/// </summary>
-		/// <param name="Reader">Reader to serialize data from</param>
+		/// <param name="reader">Reader to serialize data from</param>
 		/// <returns>Instance of the serialized file item</returns>
-		public static FileItem? ReadFileItem(this BinaryArchiveReader Reader)
+		public static FileItem? ReadFileItem(this BinaryArchiveReader reader)
 		{
-			return Reader.ReadObjectReference(reader => FileItem.GetItemByFileReference(reader.ReadFileReference()));
+			return reader.ReadObjectReference(reader => FileItem.GetItemByFileReference(reader.ReadFileReference()));
 		}
 
 		/// <summary>
 		/// Write a file item to a binary archive
 		/// </summary>
-		/// <param name="Writer">Writer to serialize data to</param>
-		/// <param name="FileItem">File item to write</param>
-		public static void WriteFileItem(this BinaryArchiveWriter Writer, FileItem? FileItem)
+		/// <param name="writer">Writer to serialize data to</param>
+		/// <param name="fileItem">File item to write</param>
+		public static void WriteFileItem(this BinaryArchiveWriter writer, FileItem? fileItem)
 		{
-			Writer.WriteObjectReference(FileItem!, () => Writer.WriteFileReference(FileItem!.Location));
+			writer.WriteObjectReference(fileItem!, () => writer.WriteFileReference(fileItem!.Location));
 		}
 
 		/// <summary>
@@ -349,24 +349,24 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Read a file item in a format which de-duplicates directory names.
 		/// </summary>
-		/// <param name="Reader">Reader to serialize data from</param>
+		/// <param name="reader">Reader to serialize data from</param>
 		/// <returns>Instance of the serialized file item</returns>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static FileItem ReadCompactFileItem(this BinaryArchiveReader Reader)
+		public static FileItem ReadCompactFileItem(this BinaryArchiveReader reader)
 		{
 			// Use lambda that doesn't require anything to be captured thus eliminating an allocation.
-			return Reader.ReadObjectReference(ReadCompactFileItemData)!;
+			return reader.ReadObjectReference(ReadCompactFileItemData)!;
 		}
 
 		/// <summary>
 		/// Writes a file item in a format which de-duplicates directory names.
 		/// </summary>
-		/// <param name="Writer">Writer to serialize data to</param>
-		/// <param name="FileItem">File item to write</param>
-		public static void WriteCompactFileItem(this BinaryArchiveWriter Writer, FileItem FileItem)
+		/// <param name="writer">Writer to serialize data to</param>
+		/// <param name="fileItem">File item to write</param>
+		public static void WriteCompactFileItem(this BinaryArchiveWriter writer, FileItem fileItem)
 		{
 			// Use lambda that doesn't require anything to be captured thus eliminating an allocation.
-			Writer.WriteObjectReference<FileItem>(FileItem, (writer, fileItem) =>
+			writer.WriteObjectReference<FileItem>(fileItem, (writer, fileItem) =>
 			{
 				writer.WriteDirectoryItem(fileItem.GetDirectoryItem());
 				writer.WriteString(fileItem.Name);

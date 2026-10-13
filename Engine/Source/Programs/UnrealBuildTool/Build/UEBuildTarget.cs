@@ -1927,7 +1927,7 @@ namespace UnrealBuildTool
 		/// <returns></returns>
 		public static bool BuiltWithOverriddenSDKs()
 		{
-			return UEBuildPlatformSDK.bHasAnySDKOverride;
+			return UEBuildPlatformSDK.HasAnySDKOverride;
 		}
 
 		/// <summary>
@@ -6232,12 +6232,12 @@ namespace UnrealBuildTool
 
 			// if this module cares about any SDK overrides, and at least one was overridden, then treat the module as a project module
 			bool bHasImportantSDKOverride = false;
-			if (UEBuildPlatformSDK.bHasAnySDKOverride)
+			if (UEBuildPlatformSDK.HasAnySDKOverride)
 			{
 				foreach (UnrealTargetPlatform Platform in ModuleRules.SDKVersionRelevantPlatforms)
 				{
 					UEBuildPlatformSDK? SDK = UEBuildPlatformSDK.GetSDKForPlatform(Platform.ToString());
-					if (SDK != null && SDK.bHasSDKOverride)
+					if (SDK != null && SDK.HasSDKOverride)
 					{
 						bHasImportantSDKOverride = true;
 					}

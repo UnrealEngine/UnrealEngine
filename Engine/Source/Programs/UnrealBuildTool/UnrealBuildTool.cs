@@ -279,7 +279,7 @@ namespace UnrealBuildTool
 				// Reducing SDK warning events in the log to LogEventType.Log
 				if (Options.ShouldSuppressSDKWarnings)
 				{
-					UEBuildPlatformSDK.bSuppressSDKWarnings = true;
+					UEBuildPlatformSDK.SuppressSDKWarnings = true;
 				}
 
 				// Always start capturing logs as early as possible to later copy to a log file if the ToolMode desires it (we have to start capturing before we get the ToolModeOptions below)

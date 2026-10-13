@@ -431,7 +431,7 @@ namespace UnrealBuildTool
 		public SDKStatus HasRequiredSDKsInstalled()
 		{
 			UEBuildPlatformSDK? SDK = UEBuildPlatform.GetSDK(Platform);
-			if (SDK == null || !SDK.bIsSdkAllowedOnHost)
+			if (SDK == null || !SDK.IsSdkAllowedOnHost)
 			{
 				return SDKStatus.Invalid;
 			}

@@ -9,9 +9,9 @@ namespace UnrealBuildBase
 	/// <summary>
 	/// Command to execute info.
 	/// </summary>
-	public class CommandInfo(string CommandNameIn)
+	public class CommandInfo(string commandNameIn)
 	{
-		public string CommandName { get; } = CommandNameIn;
+		public string CommandName { get; } = commandNameIn;
 
 		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Turnkey's ExecuteBuild command replaces the whole list")]
 		public List<string> Arguments { get; set; } = [];
@@ -33,7 +33,7 @@ namespace UnrealBuildBase
 		}
 	}
 
-	public partial class ParsedCommandLine(Dictionary<string, string> GlobalParameters, HashSet<string> IgnoredGlobalParameters)
+	public partial class ParsedCommandLine(Dictionary<string, string> globalParameters, HashSet<string> ignoredGlobalParameters)
 	{
 		/// <summary>
 		/// Argument name and description for known arguments
@@ -42,81 +42,81 @@ namespace UnrealBuildBase
 		{
 			get;
 			private set;
-		} = new Dictionary<string, string>(GlobalParameters, StringComparer.InvariantCultureIgnoreCase);
+		} = new Dictionary<string, string>(globalParameters, StringComparer.InvariantCultureIgnoreCase);
 
 		public HashSet<string> IgnoredGlobalParameters
 		{
 			get;
 			private set;
-		} = new HashSet<string>(IgnoredGlobalParameters, StringComparer.InvariantCultureIgnoreCase);
+		} = new HashSet<string>(ignoredGlobalParameters, StringComparer.InvariantCultureIgnoreCase);
 
 		readonly HashSet<string> _globalParameterValues = new(StringComparer.InvariantCultureIgnoreCase);
 
-		public void SetGlobal(string Parameter)
+		public void SetGlobal(string parameter)
 		{
-			if (IgnoredGlobalParameters.Contains(Parameter))
+			if (IgnoredGlobalParameters.Contains(parameter))
 			{
-				throw new Exception($"cannot set ignored global parameter {Parameter}");
+				throw new Exception($"cannot set ignored global parameter {parameter}");
 			}
 
-			if (!GlobalParameters.ContainsKey(Parameter))
+			if (!GlobalParameters.ContainsKey(parameter))
 			{
-				throw new Exception($"unknown global parameter {Parameter}");
+				throw new Exception($"unknown global parameter {parameter}");
 			}
 
-			_globalParameterValues.Add(Parameter);
+			_globalParameterValues.Add(parameter);
 		}
 
-		public bool TrySetGlobal(string Parameter)
+		public bool TrySetGlobal(string parameter)
 		{
-			if (IgnoredGlobalParameters.Contains(Parameter))
+			if (IgnoredGlobalParameters.Contains(parameter))
 			{
 				return false;
 			}
 
-			if (!GlobalParameters.ContainsKey(Parameter))
+			if (!GlobalParameters.ContainsKey(parameter))
 			{
 				return false;
 			}
 
-			_globalParameterValues.Add(Parameter);
+			_globalParameterValues.Add(parameter);
 			return true;
 		}
 
-		public bool IsSetGlobal(string Parameter)
+		public bool IsSetGlobal(string parameter)
 		{
-			if (IgnoredGlobalParameters.Contains(Parameter))
+			if (IgnoredGlobalParameters.Contains(parameter))
 			{
-				throw new Exception($"cannot check if ignored global parameter {Parameter} is set");
+				throw new Exception($"cannot check if ignored global parameter {parameter} is set");
 			}
 
-			if (!GlobalParameters.ContainsKey(Parameter))
+			if (!GlobalParameters.ContainsKey(parameter))
 			{
-				throw new Exception($"unknown global parameter {Parameter}");
+				throw new Exception($"unknown global parameter {parameter}");
 			}
 
-			return _globalParameterValues.Contains(Parameter);
+			return _globalParameterValues.Contains(parameter);
 		}
 
 		readonly Dictionary<string, object?> _uncheckedParameters = new(StringComparer.InvariantCultureIgnoreCase);
-		public void SetUnchecked(string Name, object? Value = null)
+		public void SetUnchecked(string name, object? value = null)
 		{
-			_uncheckedParameters[Name] = Value;
+			_uncheckedParameters[name] = value;
 		}
 
-		public bool IsSetUnchecked(string Name)
+		public bool IsSetUnchecked(string name)
 		{
-			return _uncheckedParameters.ContainsKey(Name);
+			return _uncheckedParameters.ContainsKey(name);
 		}
 
-		public object? GetValueUnchecked(string Name)
+		public object? GetValueUnchecked(string name)
 		{
-			return _uncheckedParameters.TryGetValue(Name, out object? value) ? value : null;
+			return _uncheckedParameters.TryGetValue(name, out object? value) ? value : null;
 		}
 
-		public bool IsParameterIgnored(string Parameter)
+		public bool IsParameterIgnored(string parameter)
 		{
-			return IgnoredGlobalParameters.Contains(Parameter);
+			return IgnoredGlobalParameters.Contains(parameter);
 		}
 
 		public List<CommandInfo> CommandsToExecute { get; } = [];

@@ -139,53 +139,53 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Return the target paths from the collection of build records
 		/// </summary>
-		/// <param name="BuildRecords">Input build records</param>
+		/// <param name="buildRecords">Input build records</param>
 		/// <returns>Set of target files</returns>
-		public static HashSet<FileReference> GetTargetPaths(IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> BuildRecords)
+		public static HashSet<FileReference> GetTargetPaths(IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> buildRecords)
 		{
-			return [.. BuildRecords.Select(GetTargetPath)];
+			return [.. buildRecords.Select(GetTargetPath)];
 		}
 
 		/// <summary>
 		/// Return the target path for the given build record
 		/// </summary>
-		/// <param name="BuildRecord">Build record</param>
+		/// <param name="buildRecord">Build record</param>
 		/// <returns>File reference for the target</returns>
-		public static FileReference GetTargetPath(KeyValuePair<FileReference, CsProjBuildRecordEntry> BuildRecord)
+		public static FileReference GetTargetPath(KeyValuePair<FileReference, CsProjBuildRecordEntry> buildRecord)
 		{
-			return FileReference.Combine(BuildRecord.Key.Directory, BuildRecord.Value.BuildRecord.TargetPath!);
+			return FileReference.Combine(buildRecord.Key.Directory, buildRecord.Value.BuildRecord.TargetPath!);
 		}
 
 		/// <summary>
 		/// Locates script modules, builds them if necessary, returns set of .dll files
 		/// </summary>
-		/// <param name="RulesFileType"></param>
-		/// <param name="ScriptsForProjectFileName"></param>
-		/// <param name="AdditionalScriptsFolders"></param>
-		/// <param name="AutomationProjectIncludeFilter"></param>
-		/// <param name="bForceCompile"></param>
-		/// <param name="bNoCompile"></param>
-		/// <param name="bUseBuildRecords"></param>
-		/// <param name="bBuildSuccess"></param>
-		/// <param name="Logger"></param>
+		/// <param name="rulesFileType"></param>
+		/// <param name="scriptsForProjectFileName"></param>
+		/// <param name="additionalScriptsFolders"></param>
+		/// <param name="automationProjectIncludeFilter"></param>
+		/// <param name="forceCompile"></param>
+		/// <param name="noCompile"></param>
+		/// <param name="useBuildRecords"></param>
+		/// <param name="buildSuccess"></param>
+		/// <param name="logger"></param>
 		/// <returns>Collection of all the projects.  They will have been compiled.</returns>
-		public static HashSet<FileReference> InitializeScriptModules(Rules.RulesFileType RulesFileType,
-			string? ScriptsForProjectFileName, List<string>? AdditionalScriptsFolders, List<string>? AutomationProjectIncludeFilter, bool bForceCompile, bool bNoCompile, bool bUseBuildRecords,
-			out bool bBuildSuccess, ILogger Logger)
+		public static HashSet<FileReference> InitializeScriptModules(Rules.RulesFileType rulesFileType,
+			string? scriptsForProjectFileName, List<string>? additionalScriptsFolders, List<string>? automationProjectIncludeFilter, bool forceCompile, bool noCompile, bool useBuildRecords,
+			out bool buildSuccess, ILogger logger)
 		{
-			HashSet<FileReference> foundProjects = FindScriptModuleProjects(RulesFileType, ScriptsForProjectFileName, AdditionalScriptsFolders, AutomationProjectIncludeFilter,
-				out List<DirectoryReference> baseDirectories, Logger);
+			HashSet<FileReference> foundProjects = FindScriptModuleProjects(rulesFileType, scriptsForProjectFileName, additionalScriptsFolders, automationProjectIncludeFilter,
+				out List<DirectoryReference> baseDirectories, logger);
 
 			BuildFlags buildFlags = BuildFlags.None;
-			if (bForceCompile)
+			if (forceCompile)
 			{
 				buildFlags |= BuildFlags.ForceCompile;
 			}
-			if (bNoCompile)
+			if (noCompile)
 			{
 				buildFlags |= BuildFlags.NoCompile;
 			}
-			if (bUseBuildRecords)
+			if (useBuildRecords)
 			{
 				buildFlags |= BuildFlags.UseBuildRecords;
 			}
@@ -196,23 +196,23 @@ namespace UnrealBuildBase
 				// Warn if not using build records or force compiling
 				if (buildFlags.HasFlag(BuildFlags.ForceCompile))
 				{
-					Logger.LogWarning("ForceCompile not supported if Unreal.IsEngineInstalled() == true");
+					logger.LogWarning("ForceCompile not supported if Unreal.IsEngineInstalled() == true");
 				}
 				if (!buildFlags.HasFlag(BuildFlags.UseBuildRecords))
 				{
-					Logger.LogWarning("Disabling UseBuildRecords not supported if Unreal.IsEngineInstalled() == true");
+					logger.LogWarning("Disabling UseBuildRecords not supported if Unreal.IsEngineInstalled() == true");
 				}
 				BuildFlags engineBuildFlags = buildFlags | BuildFlags.UseBuildRecords | BuildFlags.NoCompile | BuildFlags.ErrorOnMissingTarget;
 
 				bool engineBuildSuccess = false;
 				Dictionary<FileReference, CsProjBuildRecordEntry> engineBuildResults = Build(
-					RulesFileType,
+					rulesFileType,
 					[.. foundProjects.Where(x => x.IsUnderDirectory(Unreal.EngineDirectory))],
 					[.. baseDirectories.Where(x => x.IsUnderDirectory(Unreal.EngineDirectory))],
 					null,
 					engineBuildFlags,
 					out engineBuildSuccess,
-					Logger);
+					logger);
 
 				bool projectBuildSuccess = false;
 				BuildFlags projectBuildFlags = buildFlags | BuildFlags.UseBuildRecords;
@@ -222,15 +222,15 @@ namespace UnrealBuildBase
 					projectBuildFlags &= ~BuildFlags.ForceCompile;
 				}
 				Dictionary<FileReference, CsProjBuildRecordEntry> projectBuildResults = Build(
-					RulesFileType,
+					rulesFileType,
 					[.. foundProjects.Where(x => !x.IsUnderDirectory(Unreal.EngineDirectory))],
 					baseDirectories,
 					null,
 					projectBuildFlags,
 					out projectBuildSuccess,
-					Logger);
+					logger);
 
-				bBuildSuccess = engineBuildSuccess && projectBuildSuccess;
+				buildSuccess = engineBuildSuccess && projectBuildSuccess;
 				buildResults = new(engineBuildResults);
 				foreach (KeyValuePair<FileReference, CsProjBuildRecordEntry> item in projectBuildResults)
 				{
@@ -242,7 +242,7 @@ namespace UnrealBuildBase
 			}
 			else
 			{
-				buildResults = Build(RulesFileType, foundProjects, baseDirectories, null, buildFlags, out bBuildSuccess, Logger);
+				buildResults = Build(rulesFileType, foundProjects, baseDirectories, null, buildFlags, out buildSuccess, logger);
 			}
 
 			return GetTargetPaths(buildResults);
@@ -252,39 +252,39 @@ namespace UnrealBuildBase
 		/// Deletes the build output and intermediate files of the script modules that <see cref="InitializeScriptModules"/>
 		/// would build, and of every project they reference.
 		/// </summary>
-		/// <param name="RulesFileType">Type of script modules to clean</param>
-		/// <param name="ScriptsForProjectFileName"></param>
-		/// <param name="AdditionalScriptsFolders"></param>
-		/// <param name="AutomationProjectIncludeFilter"></param>
-		/// <param name="ProtectedDirectories">Directories that cannot be deleted (including their ancestors)</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="rulesFileType">Type of script modules to clean</param>
+		/// <param name="scriptsForProjectFileName"></param>
+		/// <param name="additionalScriptsFolders"></param>
+		/// <param name="automationProjectIncludeFilter"></param>
+		/// <param name="protectedDirectories">Directories that cannot be deleted (including their ancestors)</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True if every project was evaluated and everything to be deleted was actually deleted</returns>
 		public static bool CleanScriptModules(
-			Rules.RulesFileType RulesFileType,
-			string? ScriptsForProjectFileName,
-			List<string>? AdditionalScriptsFolders,
-			List<string>? AutomationProjectIncludeFilter,
-			IEnumerable<DirectoryReference> ProtectedDirectories,
-			ILogger Logger)
+			Rules.RulesFileType rulesFileType,
+			string? scriptsForProjectFileName,
+			List<string>? additionalScriptsFolders,
+			List<string>? automationProjectIncludeFilter,
+			IEnumerable<DirectoryReference> protectedDirectories,
+			ILogger logger)
 		{
 			if (Unreal.IsEngineInstalled())
 			{
-				Logger.LogError("Script modules cannot be cleaned in an installed engine, whose own script modules are precompiled and cannot be rebuilt");
+				logger.LogError("Script modules cannot be cleaned in an installed engine, whose own script modules are precompiled and cannot be rebuilt");
 				return false;
 			}
 
 			HashSet<FileReference> foundProjects = FindScriptModuleProjects(
-				RulesFileType,
-				ScriptsForProjectFileName,
-				AdditionalScriptsFolders,
-				AutomationProjectIncludeFilter,
+				rulesFileType,
+				scriptsForProjectFileName,
+				additionalScriptsFolders,
+				automationProjectIncludeFilter,
 				out _,
-				Logger);
+				logger);
 
 			// A build record left behind is harmless, since a record whose target has been deleted is invalid, and
 			// the next build deletes it.
-			Logger.LogInformation("Cleaning {Count} script modules and the projects they reference...", foundProjects.Count);
-			return Clean(foundProjects, new Hook(Logger, RulesFileType), ProtectedDirectories, Logger);
+			logger.LogInformation("Cleaning {Count} script modules and the projects they reference...", foundProjects.Count);
+			return Clean(foundProjects, new Hook(logger, rulesFileType), protectedDirectories, logger);
 		}
 
 		/// <summary>
@@ -313,8 +313,8 @@ namespace UnrealBuildBase
 			HashSet<FileReference> foundProjects =
 				[.. Rules.FindAllRulesSourceFiles(rulesFileType,
 				// Project scripts require source engine builds
-				GameFolders: Unreal.IsEngineInstalled() ? gameDirectories : [],
-				ForeignPlugins: null, AdditionalSearchPaths: [.. additionalDirectories, .. gameBuildDirectories])];
+				gameFolders: Unreal.IsEngineInstalled() ? gameDirectories : [],
+				foreignPlugins: null, additionalSearchPaths: [.. additionalDirectories, .. gameBuildDirectories])];
 			if (automationProjectIncludeFilter != null && automationProjectIncludeFilter.Count > 0)
 			{
 				foundProjects = [.. foundProjects.Where(x => (automationProjectIncludeFilter.Contains(x.GetFileNameWithoutAnyExtensions(), StringComparer.OrdinalIgnoreCase)))];
@@ -326,56 +326,56 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Test to see if all the given projects are up-to-date
 		/// </summary>
-		/// <param name="RulesFileType">Type of script modules being tested</param>
-		/// <param name="FoundProjects">Collection of projects to test</param>
-		/// <param name="BaseDirectories">Base directories of the projects</param>
-		/// <param name="Logger">Logger for output</param>
+		/// <param name="rulesFileType">Type of script modules being tested</param>
+		/// <param name="foundProjects">Collection of projects to test</param>
+		/// <param name="baseDirectories">Base directories of the projects</param>
+		/// <param name="logger">Logger for output</param>
 		/// <returns>True if all of the projects are up to date</returns>
-		public static bool AreScriptModulesUpToDate(Rules.RulesFileType RulesFileType, HashSet<FileReference> FoundProjects, List<DirectoryReference> BaseDirectories, ILogger Logger)
+		public static bool AreScriptModulesUpToDate(Rules.RulesFileType rulesFileType, HashSet<FileReference> foundProjects, List<DirectoryReference> baseDirectories, ILogger logger)
 		{
-			CsProjBuildHook hook = new Hook(Logger, RulesFileType);
+			CsProjBuildHook hook = new Hook(logger, rulesFileType);
 
 			// Load existing build records, validating them only if (re)compiling script projects is an option
-			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords = LoadExistingBuildRecords(hook, BaseDirectories, Logger);
-			foreach (FileReference project in FoundProjects)
+			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords = LoadExistingBuildRecords(hook, baseDirectories, logger);
+			foreach (FileReference project in foundProjects)
 			{
-				ValidateBuildRecordRecursively(buildRecords, project, hook, Logger);
+				ValidateBuildRecordRecursively(buildRecords, project, hook, logger);
 			}
 
 			// If all found records are valid, we can return their targets directly
 			Dictionary<FileReference, CsProjBuildRecordEntry> validBuildRecords = new(buildRecords.Where(x => x.Value.Status == CsProjBuildRecordStatus.Valid));
-			return FoundProjects.All(x => validBuildRecords.ContainsKey(x));
+			return foundProjects.All(x => validBuildRecords.ContainsKey(x));
 		}
 
 		/// <summary>
 		/// Locates script modules, builds them if necessary, returns set of .dll files
 		/// </summary>
-		/// <param name="RulesFileType"></param>
-		/// <param name="FoundProjects">Projects to be compiled</param>
-		/// <param name="BaseDirectories">Base directories for all the projects</param>
-		/// <param name="CustomGlobalProperties">Additional MSBuild global properties to set while building projects</param>
-		/// <param name="BuildFlags">Collection of flags to customize compilation</param>
-		/// <param name="bBuildSuccess"></param>
-		/// <param name="Logger"></param>
+		/// <param name="rulesFileType"></param>
+		/// <param name="foundProjects">Projects to be compiled</param>
+		/// <param name="baseDirectories">Base directories for all the projects</param>
+		/// <param name="customGlobalProperties">Additional MSBuild global properties to set while building projects</param>
+		/// <param name="buildFlags">Collection of flags to customize compilation</param>
+		/// <param name="buildSuccess"></param>
+		/// <param name="logger"></param>
 		/// <returns>Collection of all the projects.  They will have been compiled.</returns>
-		public static Dictionary<FileReference, CsProjBuildRecordEntry> Build(Rules.RulesFileType RulesFileType,
-			HashSet<FileReference> FoundProjects, IEnumerable<DirectoryReference> BaseDirectories, IReadOnlyDictionary<string, IEnumerable<string>>? CustomGlobalProperties,
-			BuildFlags BuildFlags, out bool bBuildSuccess, ILogger Logger)
+		public static Dictionary<FileReference, CsProjBuildRecordEntry> Build(Rules.RulesFileType rulesFileType,
+			HashSet<FileReference> foundProjects, IEnumerable<DirectoryReference> baseDirectories, IReadOnlyDictionary<string, IEnumerable<string>>? customGlobalProperties,
+			BuildFlags buildFlags, out bool buildSuccess, ILogger logger)
 		{
-			CsProjBuildHook hook = new Hook(Logger, RulesFileType);
+			CsProjBuildHook hook = new Hook(logger, rulesFileType);
 
 			// Load existing build records, validating them only if (re)compiling script projects is an option
-			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords = LoadExistingBuildRecords(hook, BaseDirectories, Logger);
+			Dictionary<FileReference, CsProjBuildRecordEntry> buildRecords = LoadExistingBuildRecords(hook, baseDirectories, logger);
 
 			// Only validate the build records if requested
-			if (BuildFlags.HasFlag(BuildFlags.UseBuildRecords))
+			if (buildFlags.HasFlag(BuildFlags.UseBuildRecords))
 			{
 				if (Unreal.IsEngineInstalled())
 				{
 					// Validate build records only for projects to be compiled
-					foreach (FileReference project in FoundProjects)
+					foreach (FileReference project in foundProjects)
 					{
-						ValidateBuildRecordRecursively(buildRecords, project, hook, Logger);
+						ValidateBuildRecordRecursively(buildRecords, project, hook, logger);
 					}
 				}
 				else
@@ -383,7 +383,7 @@ namespace UnrealBuildBase
 					// Validate build records for all existing records
 					foreach (FileReference project in buildRecords.Keys)
 					{
-						ValidateBuildRecordRecursively(buildRecords, project, hook, Logger);
+						ValidateBuildRecordRecursively(buildRecords, project, hook, logger);
 					}
 				}
 			}
@@ -395,14 +395,14 @@ namespace UnrealBuildBase
 					record.Status = CsProjBuildRecordStatus.Invalid;
 					record.InvalidReason = "build record usage is disabled";
 				}
-				BuildFlags |= BuildFlags.ForceCompile;
+				buildFlags |= BuildFlags.ForceCompile;
 			}
 
 			// If we are not compiling, then test to see if the targets exist
-			if (BuildFlags.HasFlag(BuildFlags.NoCompile))
+			if (buildFlags.HasFlag(BuildFlags.NoCompile))
 			{
 				string filterExtension = String.Empty;
-				switch (RulesFileType)
+				switch (rulesFileType)
 				{
 					case Rules.RulesFileType.AutomationModule:
 						filterExtension = ".Automation.json";
@@ -424,10 +424,10 @@ namespace UnrealBuildBase
 					}
 					else
 					{
-						if (!BuildFlags.HasFlag(BuildFlags.ErrorOnMissingTarget))
+						if (!buildFlags.HasFlag(BuildFlags.ErrorOnMissingTarget))
 						{
 							// when -NoCompile is on the command line, try to run with whatever is available
-							Logger.LogWarning("Script module \"{TargetPath}\" not found for record \"{BuildRecordPath}\"", targetPath, record.Value.BuildRecordFile);
+							logger.LogWarning("Script module \"{TargetPath}\" not found for record \"{BuildRecordPath}\"", targetPath, record.Value.BuildRecordFile);
 						}
 						else
 						{
@@ -436,7 +436,7 @@ namespace UnrealBuildBase
 						}
 					}
 				}
-				bBuildSuccess = true;
+				buildSuccess = true;
 				return outRecords;
 			}
 			else
@@ -447,26 +447,26 @@ namespace UnrealBuildBase
 				{
 					if (entry.BuildRecordFile != null)
 					{
-						Logger.LogDebug("Deleting invalid build record \"{BuildRecordPath}\": {Reason}", entry.BuildRecordFile, entry.InvalidReason ?? "unknown reason");
+						logger.LogDebug("Deleting invalid build record \"{BuildRecordPath}\": {Reason}", entry.BuildRecordFile, entry.InvalidReason ?? "unknown reason");
 						FileReference.Delete(entry.BuildRecordFile);
 					}
 				}
 			}
 
-			if (!BuildFlags.HasFlag(BuildFlags.ForceCompile))
+			if (!buildFlags.HasFlag(BuildFlags.ForceCompile))
 			{
 				// If all found records are valid, we can return their targets directly
 				Dictionary<FileReference, CsProjBuildRecordEntry> validBuildRecords = new(buildRecords.Where(x => x.Value.Status == CsProjBuildRecordStatus.Valid));
-				if (FoundProjects.All(x => validBuildRecords.ContainsKey(x)))
+				if (foundProjects.All(x => validBuildRecords.ContainsKey(x)))
 				{
-					bBuildSuccess = true;
-					return new(validBuildRecords.Where(x => FoundProjects.Contains(x.Key)));
+					buildSuccess = true;
+					return new(validBuildRecords.Where(x => foundProjects.Contains(x.Key)));
 				}
 				hook.SetValidBuildRecords(buildRecords);
 			}
 
 			// Fall back to the slower approach: use msbuild to load csproj files & build as necessary
-			return Build(FoundProjects, BuildFlags.HasFlag(BuildFlags.ForceCompile), out bBuildSuccess, hook, BaseDirectories, CustomGlobalProperties, Logger);
+			return Build(foundProjects, buildFlags.HasFlag(BuildFlags.ForceCompile), out buildSuccess, hook, baseDirectories, customGlobalProperties, logger);
 		}
 
 		/// <summary>

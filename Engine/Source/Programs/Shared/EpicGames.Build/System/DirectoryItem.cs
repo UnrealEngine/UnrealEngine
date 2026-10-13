@@ -68,33 +68,33 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Gets a new directory item by combining the existing directory item with the given path fragments
 		/// </summary>
-		/// <param name="BaseDirectory">Base directory to append path fragments to</param>
-		/// <param name="Fragments">The path fragments to append</param>
+		/// <param name="baseDirectory">Base directory to append path fragments to</param>
+		/// <param name="fragments">The path fragments to append</param>
 		/// <returns>Directory item corresponding to the combined path</returns>
-		public static DirectoryItem Combine(DirectoryItem BaseDirectory, params string[] Fragments)
-			=> GetItemByDirectoryReference(DirectoryReference.Combine(BaseDirectory.Location, Fragments));
+		public static DirectoryItem Combine(DirectoryItem baseDirectory, params string[] fragments)
+			=> GetItemByDirectoryReference(DirectoryReference.Combine(baseDirectory.Location, fragments));
 
 		/// <summary>
 		/// Finds or creates a directory item from its location
 		/// </summary>
-		/// <param name="Location">Path to the directory</param>
+		/// <param name="location">Path to the directory</param>
 		/// <returns>The directory item for this location</returns>
-		public static DirectoryItem GetItemByPath(string Location) => GetItemByDirectoryReference(new(Location));
+		public static DirectoryItem GetItemByPath(string location) => GetItemByDirectoryReference(new(location));
 
 		/// <summary>
 		/// Finds or creates a directory item from its location
 		/// </summary>
-		/// <param name="Location">Path to the directory</param>
+		/// <param name="location">Path to the directory</param>
 		/// <returns>The directory item for this location</returns>
-		public static DirectoryItem GetItemByDirectoryReference(DirectoryReference Location)
-			=> s_locationToItem.GetOrAdd(Location, static loc => new DirectoryItem(loc, loc.GetDirectoryName(), null));
+		public static DirectoryItem GetItemByDirectoryReference(DirectoryReference location)
+			=> s_locationToItem.GetOrAdd(location, static loc => new DirectoryItem(loc, loc.GetDirectoryName(), null));
 
 		/// <summary>
 		/// Finds or creates a directory item from a DirectoryInfo object
 		/// </summary>
-		/// <param name="Info">Path to the directory</param>
+		/// <param name="info">Path to the directory</param>
 		/// <returns>The directory item for this location</returns>
-		public static DirectoryItem GetItemByDirectoryInfo(DirectoryInfo Info) => GetItemByDirectoryReference(new(Info));
+		public static DirectoryItem GetItemByDirectoryInfo(DirectoryInfo info) => GetItemByDirectoryReference(new(info));
 
 		/// <summary>
 		/// Reset the contents of the directory and allow them to be fetched again
@@ -162,9 +162,9 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Resets the cached info, if the DirectoryInfo is not found don't create a new entry
 		/// </summary>
-		public static void ResetCachedInfo(string Path)
+		public static void ResetCachedInfo(string path)
 		{
-			if (s_locationToItem.TryGetValue(new DirectoryReference(Path), out DirectoryItem? result))
+			if (s_locationToItem.TryGetValue(new DirectoryReference(path), out DirectoryItem? result))
 			{
 				result.ResetCachedInfo();
 			}
@@ -208,27 +208,27 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Attempts to get a sub-directory by name
 		/// </summary>
-		/// <param name="Name">Name of the directory</param>
-		/// <param name="OutDirectory">If successful receives the matching directory item with this name</param>
+		/// <param name="name">Name of the directory</param>
+		/// <param name="outDirectory">If successful receives the matching directory item with this name</param>
 		/// <returns>True if the file exists, false otherwise</returns>
-		public bool TryGetDirectory(string Name, [NotNullWhen(true)] out DirectoryItem? OutDirectory)
+		public bool TryGetDirectory(string name, [NotNullWhen(true)] out DirectoryItem? outDirectory)
 		{
-			if (Name.Length > 0 && Name[0] == '.')
+			if (name.Length > 0 && name[0] == '.')
 			{
-				if (Name.Length == 1)
+				if (name.Length == 1)
 				{
-					OutDirectory = this;
+					outDirectory = this;
 					return true;
 				}
-				else if (Name.Length == 2 && Name[1] == '.')
+				else if (name.Length == 2 && name[1] == '.')
 				{
-					OutDirectory = GetParentDirectoryItem();
-					return OutDirectory != null;
+					outDirectory = GetParentDirectoryItem();
+					return outDirectory != null;
 				}
 			}
 
 			CacheDirectories();
-			return Directories.TryGetValue(Name, out OutDirectory);
+			return Directories.TryGetValue(name, out outDirectory);
 		}
 
 		[SetsRequiredMembers]
@@ -372,13 +372,13 @@ namespace UnrealBuildBase
 		/// Attempts to get a file from this directory by name. Unlike creating a file item and checking whether it exists, this will
 		/// not create a permanent FileItem object if it does not exist.
 		/// </summary>
-		/// <param name="Name">Name of the file</param>
-		/// <param name="OutFile">If successful receives the matching file item with this name</param>
+		/// <param name="name">Name of the file</param>
+		/// <param name="outFile">If successful receives the matching file item with this name</param>
 		/// <returns>True if the file exists, false otherwise</returns>
-		public bool TryGetFile(string Name, [NotNullWhen(true)] out FileItem? OutFile)
+		public bool TryGetFile(string name, [NotNullWhen(true)] out FileItem? outFile)
 		{
 			CacheFiles();
-			return Files.TryGetValue(Name, out OutFile);
+			return Files.TryGetValue(name, out outFile);
 		}
 
 		/// <summary>
@@ -395,7 +395,7 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Writes out all the enumerated files full names sorted to OutFile
 		/// </summary>
-		public static void WriteDebugFileWithAllEnumeratedFiles(string OutFile)
+		public static void WriteDebugFileWithAllEnumeratedFiles(string outFile)
 		{
 			SortedSet<string> allFiles = [];
 			foreach (DirectoryItem item in s_locationToItem.Values)
@@ -408,7 +408,7 @@ namespace UnrealBuildBase
 					}
 				}
 			}
-			File.WriteAllLines(OutFile, allFiles);
+			File.WriteAllLines(outFile, allFiles);
 		}
 
 		class Info
@@ -451,44 +451,44 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Read a directory item from a binary archive
 		/// </summary>
-		/// <param name="Reader">Reader to serialize data from</param>
+		/// <param name="reader">Reader to serialize data from</param>
 		/// <returns>Instance of the serialized directory item</returns>
-		public static DirectoryItem? ReadDirectoryItem(this BinaryArchiveReader Reader)
+		public static DirectoryItem? ReadDirectoryItem(this BinaryArchiveReader reader)
 		{
 			// Use lambda that doesn't require anything to be captured thus eliminating an allocation.
-			return Reader.ReadObjectReference(reader => DirectoryItem.GetItemByDirectoryReference(reader.ReadDirectoryReferenceNotNull()));
+			return reader.ReadObjectReference(reader => DirectoryItem.GetItemByDirectoryReference(reader.ReadDirectoryReferenceNotNull()));
 		}
 
 		/// <summary>
 		/// Write a directory item to a binary archive
 		/// </summary>
-		/// <param name="Writer">Writer to serialize data to</param>
-		/// <param name="DirectoryItem">Directory item to write</param>
-		public static void WriteDirectoryItem(this BinaryArchiveWriter Writer, DirectoryItem DirectoryItem)
+		/// <param name="writer">Writer to serialize data to</param>
+		/// <param name="directoryItem">Directory item to write</param>
+		public static void WriteDirectoryItem(this BinaryArchiveWriter writer, DirectoryItem directoryItem)
 		{
 			// Use lambda that doesn't require anything to be captured thus eliminating an allocation.
-			Writer.WriteObjectReference(DirectoryItem, (writer, directoryItem) => writer.WriteDirectoryReference(directoryItem.Location));
+			writer.WriteObjectReference(directoryItem, (writer, directoryItem) => writer.WriteDirectoryReference(directoryItem.Location));
 		}
 
 		/// <summary>
 		/// Writes a directory reference  to a binary archive
 		/// </summary>
-		/// <param name="Writer">The writer to output data to</param>
-		/// <param name="Directory">The item to write</param>
-		public static void WriteCompactDirectoryReference(this BinaryArchiveWriter Writer, DirectoryReference Directory)
+		/// <param name="writer">The writer to output data to</param>
+		/// <param name="directory">The item to write</param>
+		public static void WriteCompactDirectoryReference(this BinaryArchiveWriter writer, DirectoryReference directory)
 		{
-			DirectoryItem item = DirectoryItem.GetItemByDirectoryReference(Directory);
-			Writer.WriteDirectoryItem(item);
+			DirectoryItem item = DirectoryItem.GetItemByDirectoryReference(directory);
+			writer.WriteDirectoryItem(item);
 		}
 
 		/// <summary>
 		/// Reads a directory reference from a binary archive
 		/// </summary>
-		/// <param name="Reader">Reader to serialize data from</param>
+		/// <param name="reader">Reader to serialize data from</param>
 		/// <returns>New directory reference instance</returns>
-		public static DirectoryReference ReadCompactDirectoryReference(this BinaryArchiveReader Reader)
+		public static DirectoryReference ReadCompactDirectoryReference(this BinaryArchiveReader reader)
 		{
-			return Reader.ReadDirectoryItem()!.Location;
+			return reader.ReadDirectoryItem()!.Location;
 		}
 	}
 }

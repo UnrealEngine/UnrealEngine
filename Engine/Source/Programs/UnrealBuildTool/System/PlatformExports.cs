@@ -128,7 +128,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static void PreventAutoSDKSwitching()
 		{
-			UEBuildPlatformSDK.bAllowAutoSDKSwitching = false;
+			UEBuildPlatformSDK.AllowAutoSDKSwitching = false;
 		}
 
 		/// <summary>

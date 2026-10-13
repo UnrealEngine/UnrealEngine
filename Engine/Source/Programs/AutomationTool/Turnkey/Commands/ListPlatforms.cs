@@ -21,7 +21,7 @@ namespace Turnkey.Commands
 			{
 				Platform Platform = Platform.Platforms[new TargetPlatformDescriptor(TargetPlatform)];
 				UEBuildPlatformSDK SDK = UEBuildPlatformSDK.GetSDKForPlatform(TargetPlatform.ToString());
-				if (SDK == null || !SDK.bIsSdkAllowedOnHost)
+				if (SDK == null || !SDK.IsSdkAllowedOnHost)
 				{
 					continue;
 				}

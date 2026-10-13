@@ -3413,7 +3413,7 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			if (UEBuildPlatformSDK.bHasAnySDKOverride)
+			if (UEBuildPlatformSDK.HasAnySDKOverride)
 			{
 				// check if any platform needs a unique environment for the sdk check
 				foreach (UnrealTargetPlatform platform in UnrealTargetPlatform.GetValidPlatforms())
@@ -3421,7 +3421,7 @@ namespace UnrealBuildTool
 					if (IsSDKVersionRelevant(platform))
 					{
 						UEBuildPlatformSDK? sdk = UEBuildPlatformSDK.GetSDKForPlatform(platform.ToString());
-						if (sdk != null && sdk.bHasSDKOverride)
+						if (sdk != null && sdk.HasSDKOverride)
 						{
 							logger.LogInformation("Setting {Target}'s BuildEnvironment to Unique, because a project overrode the {Platform} sdk version", Name, platform);
 							BuildEnvironment = TargetBuildEnvironment.Unique;

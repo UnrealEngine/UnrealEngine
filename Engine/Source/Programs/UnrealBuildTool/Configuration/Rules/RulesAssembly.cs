@@ -905,7 +905,7 @@ namespace UnrealBuildTool
 					continue;
 				}
 
-				if (SDK.bHasSDKOverride)
+				if (SDK.HasSDKOverride)
 				{
 					// if the target doesn't allow for an override at all, error
 					if (!Rules.AllowsPerProjectSDKVersion())

@@ -43,7 +43,7 @@ namespace UnrealBuildBase
 		/// Saves cached digests to disk.
 		/// </summary>
 		/// <param name="location">The location to save the digest data (json)</param>
-		public async Task Save(FileReference location)
+		public async Task SaveAsync(FileReference location)
 		{
 			using FileStream stream = FileReference.Open(location, FileMode.Create);
 			await JsonSerializer.SerializeAsync(stream, new SortedDictionary<string, CachedDigest>(_cachedDigests));
@@ -54,7 +54,7 @@ namespace UnrealBuildBase
 		/// Loads cached digests from disk, replacing existing cache.
 		/// </summary>
 		/// <param name="location">The location to load the digest data from (json)</param>
-		public async Task Load(FileReference location)
+		public async Task LoadAsync(FileReference location)
 		{
 			if (!FileReference.Exists(location))
 			{

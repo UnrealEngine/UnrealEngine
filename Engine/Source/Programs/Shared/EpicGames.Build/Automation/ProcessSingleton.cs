@@ -21,14 +21,14 @@ namespace UnrealBuildBase
 		/// Runs the specified delegate checking if this is the only instance of the application.
 		/// </summary>
 		/// <param name="main"></param>
-		/// <param name="bWaitForUATMutex"></param>
+		/// <param name="waitForUATMutex"></param>
 		/// <param name="logger"></param>
-		public static async Task<ExitCode> RunSingleInstanceAsync(Func<Task<ExitCode>> main, bool bWaitForUATMutex, ILogger logger)
+		public static async Task<ExitCode> RunSingleInstanceAsync(Func<Task<ExitCode>> main, bool waitForUATMutex, ILogger logger)
 		{
 			// Need to execute this logic on a background thread, since mutex ownership on Linux has thread affinity (ie. mutexes be released on the
 			// same thread that acquires it, which is not guaranteed through an async continuation)
 			TaskCompletionSource<ExitCode> result = new();
-			Thread thread = new(() => RunSingleInstanceThread(main, result, bWaitForUATMutex, logger));
+			Thread thread = new(() => RunSingleInstanceThread(main, result, waitForUATMutex, logger));
 			thread.Start();
 			return await result.Task;
 		}

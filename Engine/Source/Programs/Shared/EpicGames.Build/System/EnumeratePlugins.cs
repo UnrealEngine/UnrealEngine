@@ -40,15 +40,15 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Enumerates all the plugin files available to the given project
 		/// </summary>
-		/// <param name="ProjectFile">Path to the project file</param>
+		/// <param name="projectFile">Path to the project file</param>
 		/// <returns>List of project files</returns>
-		public static List<FileReference> EnumeratePlugins(FileReference? ProjectFile)
+		public static List<FileReference> EnumeratePlugins(FileReference? projectFile)
 		{
 			List<DirectoryReference> baseDirs = [.. Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Plugins")];
-			if (ProjectFile != null)
+			if (projectFile != null)
 			{
-				baseDirs.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Plugins"));
-				baseDirs.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Mods"));
+				baseDirs.AddRange(Unreal.GetExtensionDirs(projectFile.Directory, "Plugins"));
+				baseDirs.AddRange(Unreal.GetExtensionDirs(projectFile.Directory, "Mods"));
 			}
 			return [.. baseDirs.SelectMany(x => EnumeratePlugins(x))];
 		}
@@ -56,14 +56,14 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Find paths to all the plugins under a given parent directory (recursively)
 		/// </summary>
-		/// <param name="ParentDirectory">Parent directory to look in. Plugins will be found in any *subfolders* of this directory.</param>
-		public static List<FileReference> EnumeratePlugins(DirectoryReference ParentDirectory)
+		/// <param name="parentDirectory">Parent directory to look in. Plugins will be found in any *subfolders* of this directory.</param>
+		public static List<FileReference> EnumeratePlugins(DirectoryReference parentDirectory)
 		{
-			return s_pluginFileCache.GetOrAdd(ParentDirectory, new Lazy<List<FileReference>>(() =>
+			return s_pluginFileCache.GetOrAdd(parentDirectory, new Lazy<List<FileReference>>(() =>
 			{
 				List<FileReference> fileNames = [];
 
-				DirectoryItem parentDirectoryItem = DirectoryItem.GetItemByDirectoryReference(ParentDirectory);
+				DirectoryItem parentDirectoryItem = DirectoryItem.GetItemByDirectoryReference(parentDirectory);
 				if (parentDirectoryItem.Exists)
 				{
 					ParallelQueue queue = new();
@@ -114,9 +114,9 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Enumerates all the UBT plugin files available to the given project
 		/// </summary>
-		/// <param name="ProjectFile">Path to the project file</param>
+		/// <param name="projectFile">Path to the project file</param>
 		/// <returns>The collection of UBT project files</returns>
-		public static List<FileReference> EnumerateUbtPlugins(FileReference? ProjectFile)
+		public static List<FileReference> EnumerateUbtPlugins(FileReference? projectFile)
 		{
 			List<DirectoryReference> pluginDirectories =
 			[
@@ -124,12 +124,12 @@ namespace UnrealBuildBase
 				.. Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Source"),
 				.. Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Plugins"),
 			];
-			if (ProjectFile != null)
+			if (projectFile != null)
 			{
-				pluginDirectories.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Build"));
-				pluginDirectories.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Source"));
-				pluginDirectories.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Plugins"));
-				pluginDirectories.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Mods"));
+				pluginDirectories.AddRange(Unreal.GetExtensionDirs(projectFile.Directory, "Build"));
+				pluginDirectories.AddRange(Unreal.GetExtensionDirs(projectFile.Directory, "Source"));
+				pluginDirectories.AddRange(Unreal.GetExtensionDirs(projectFile.Directory, "Plugins"));
+				pluginDirectories.AddRange(Unreal.GetExtensionDirs(projectFile.Directory, "Mods"));
 			}
 			Rules.Populate(pluginDirectories);
 			List<FileReference> plugins = Rules.Get(pluginDirectories, Rules.RulesFileType.UbtPlugin);
@@ -139,43 +139,43 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Build the given collection of plugins
 		/// </summary>
-		/// <param name="ProjectFile">Path to the project file</param>
-		/// <param name="FoundPlugins">Collection of plugins to build</param>
-		/// <param name="CustomGlobalProperties">Additional MSBuild global properties to set while building the plugins</param>
-		/// <param name="Logger">Logger for output</param>
-		/// <param name="Plugins">Collection of built plugins</param>
+		/// <param name="projectFile">Path to the project file</param>
+		/// <param name="foundPlugins">Collection of plugins to build</param>
+		/// <param name="customGlobalProperties">Additional MSBuild global properties to set while building the plugins</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="plugins">Collection of built plugins</param>
 		/// <returns>True if the plugins compiled</returns>
-		public static bool BuildUbtPlugins(FileReference? ProjectFile, IEnumerable<FileReference> FoundPlugins,
-			IReadOnlyDictionary<string, IEnumerable<string>>? CustomGlobalProperties, ILogger Logger, out (FileReference ProjectFile, FileReference TargetAssembly)[]? Plugins)
+		public static bool BuildUbtPlugins(FileReference? projectFile, IEnumerable<FileReference> foundPlugins,
+			IReadOnlyDictionary<string, IEnumerable<string>>? customGlobalProperties, ILogger logger, out (FileReference ProjectFile, FileReference TargetAssembly)[]? plugins)
 		{
 			lock (s_ubtPluginFileCache)
 			{
 
 				bool buildSuccess = true;
-				Plugins = null;
+				plugins = null;
 
 				// Collect the list of plugins already build
-				List<FileReference> built = [.. FoundPlugins.Where(p => s_ubtPluginFileCache.ContainsKey(p))];
+				List<FileReference> built = [.. foundPlugins.Where(p => s_ubtPluginFileCache.ContainsKey(p))];
 
 				// Collect the list of plugins not build
-				List<FileReference> notBuilt = [.. FoundPlugins.Where(p => !s_ubtPluginFileCache.ContainsKey(p))];
+				List<FileReference> notBuilt = [.. foundPlugins.Where(p => !s_ubtPluginFileCache.ContainsKey(p))];
 
 				// If we have anything left to build, then build it
 				if (notBuilt.Count > 0)
 				{
 					if (Unreal.IsEngineInstalled())
 					{
-						buildSuccess = BuildUbtPluginsInternal(PluginSet.EngineOnly, ProjectFile, built, notBuilt, CustomGlobalProperties, Logger);
-						buildSuccess |= BuildUbtPluginsInternal(PluginSet.ProjectOnly, ProjectFile, built, notBuilt, CustomGlobalProperties, Logger);
+						buildSuccess = BuildUbtPluginsInternal(PluginSet.EngineOnly, projectFile, built, notBuilt, customGlobalProperties, logger);
+						buildSuccess |= BuildUbtPluginsInternal(PluginSet.ProjectOnly, projectFile, built, notBuilt, customGlobalProperties, logger);
 					}
 					else
 					{
 						buildSuccess =
-							BuildUbtPluginsInternal(PluginSet.Both, ProjectFile, built, notBuilt, CustomGlobalProperties, Logger);
+							BuildUbtPluginsInternal(PluginSet.Both, projectFile, built, notBuilt, customGlobalProperties, logger);
 					}
 				}
 
-				Plugins = [.. built.Where(p => s_ubtPluginFileCache.ContainsKey(p)).Select(p => (p, s_ubtPluginFileCache[p])).OrderBy(x => x.p.FullName)];
+				plugins = [.. built.Where(p => s_ubtPluginFileCache.ContainsKey(p)).Select(p => (p, s_ubtPluginFileCache[p])).OrderBy(x => x.p.FullName)];
 				return buildSuccess;
 			}
 		}

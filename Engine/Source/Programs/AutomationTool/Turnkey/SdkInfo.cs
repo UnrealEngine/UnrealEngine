@@ -56,7 +56,7 @@ namespace Turnkey
 				return Result;
 			}
 
-			if (!SDK.bIsSdkAllowedOnHost)
+			if (!SDK.IsSdkAllowedOnHost)
 			{
 				return LocalAvailability.Host_Unsupported;
 			}

@@ -9,35 +9,35 @@ namespace UnrealBuildBase
 {
 	public static class DirectoryLookupCache
 	{
-		public static bool FileExists(FileReference File)
+		public static bool FileExists(FileReference file)
 		{
-			return FileItem.GetItemByFileReference(File).Exists;
+			return FileItem.GetItemByFileReference(file).Exists;
 		}
 
-		public static bool DirectoryExists(DirectoryReference Directory)
+		public static bool DirectoryExists(DirectoryReference directory)
 		{
-			return DirectoryItem.GetItemByDirectoryReference(Directory).Exists;
+			return DirectoryItem.GetItemByDirectoryReference(directory).Exists;
 		}
 
-		public static bool DirectoryExistsAndContainsFiles(DirectoryReference Directory, SearchOption searchOption = SearchOption.TopDirectoryOnly)
+		public static bool DirectoryExistsAndContainsFiles(DirectoryReference directory, SearchOption searchOption = SearchOption.TopDirectoryOnly)
 		{
-			DirectoryItem item = DirectoryItem.GetItemByDirectoryReference(Directory);
+			DirectoryItem item = DirectoryItem.GetItemByDirectoryReference(directory);
 			return item.Exists && item.ContainsFiles(searchOption);
 		}
 
-		public static IEnumerable<FileReference> EnumerateFiles(DirectoryReference Directory)
+		public static IEnumerable<FileReference> EnumerateFiles(DirectoryReference directory)
 		{
-			return DirectoryItem.GetItemByDirectoryReference(Directory).EnumerateFiles().Select(x => x.Location);
+			return DirectoryItem.GetItemByDirectoryReference(directory).EnumerateFiles().Select(x => x.Location);
 		}
 
-		public static IEnumerable<DirectoryReference> EnumerateDirectories(DirectoryReference Directory)
+		public static IEnumerable<DirectoryReference> EnumerateDirectories(DirectoryReference directory)
 		{
-			return DirectoryItem.GetItemByDirectoryReference(Directory).EnumerateDirectories().Select(x => x.Location);
+			return DirectoryItem.GetItemByDirectoryReference(directory).EnumerateDirectories().Select(x => x.Location);
 		}
 
-		public static void InvalidateCachedDirectory(DirectoryReference Directory)
+		public static void InvalidateCachedDirectory(DirectoryReference directory)
 		{
-			DirectoryItem.GetItemByDirectoryReference(Directory).ResetCachedInfo();
+			DirectoryItem.GetItemByDirectoryReference(directory).ResetCachedInfo();
 		}
 	}
 }

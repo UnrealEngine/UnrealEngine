@@ -363,7 +363,7 @@ namespace UnrealBuildBase
 		{
 			HashSet<string> set = new(StringComparer.OrdinalIgnoreCase);
 			// find all platform directories (skipping NFL/NoRedist)
-			foreach (DirectoryReference engineConfigDir in GetExtensionDirs(EngineDirectory, "Config", bIncludeRestrictedDirectories: false))
+			foreach (DirectoryReference engineConfigDir in GetExtensionDirs(EngineDirectory, "Config", includeRestrictedDirectories: false))
 			{
 				// look through all config dirs looking for the data driven ini file
 				foreach (string filePath in Directory.EnumerateFiles(engineConfigDir.FullName, "DataDrivenPlatformInfo.ini", SearchOption.AllDirectories))
@@ -401,11 +401,11 @@ namespace UnrealBuildBase
 		/// Finds all the extension directories for the given base directory. This includes platform extensions and restricted folders.
 		/// </summary>
 		/// <param name="baseDir">Location of the base directory</param>
-		/// <param name="bIncludePlatformDirectories">If true, platform subdirectories are included (will return platform directories under Restricted dirs, even if bIncludeRestrictedDirectories is false)</param>
-		/// <param name="bIncludeRestrictedDirectories">If true, restricted (NotForLicensees, NoRedist) subdirectories are included</param>
-		/// <param name="bIncludeBaseDirectory">If true, BaseDir is included</param>
+		/// <param name="includePlatformDirectories">If true, platform subdirectories are included (will return platform directories under Restricted dirs, even if includeRestrictedDirectories is false)</param>
+		/// <param name="includeRestrictedDirectories">If true, restricted (NotForLicensees, NoRedist) subdirectories are included</param>
+		/// <param name="includeBaseDirectory">If true, BaseDir is included</param>
 		/// <returns>List of extension directories, including the given base directory</returns>
-		public static List<DirectoryReference> GetExtensionDirs(DirectoryReference baseDir, bool bIncludePlatformDirectories = true, bool bIncludeRestrictedDirectories = true, bool bIncludeBaseDirectory = true)
+		public static List<DirectoryReference> GetExtensionDirs(DirectoryReference baseDir, bool includePlatformDirectories = true, bool includeRestrictedDirectories = true, bool includeBaseDirectory = true)
 		{
 			(List<DirectoryReference>, List<DirectoryReference>) cachedDirs = s_cachedExtensionDirectories.GetOrAdd(baseDir, new Lazy<(List<DirectoryReference>, List<DirectoryReference>)>(() =>
 			{
@@ -443,15 +443,15 @@ namespace UnrealBuildBase
 
 			// now return what the caller wanted (always include BaseDir)
 			List<DirectoryReference> extensionDirs = [];
-			if (bIncludeBaseDirectory)
+			if (includeBaseDirectory)
 			{
 				extensionDirs.Add(baseDir);
 			}
-			if (bIncludePlatformDirectories)
+			if (includePlatformDirectories)
 			{
 				extensionDirs.AddRange(cachedDirs.Item1);
 			}
-			if (bIncludeRestrictedDirectories)
+			if (includeRestrictedDirectories)
 			{
 				extensionDirs.AddRange(cachedDirs.Item2);
 			}
@@ -463,13 +463,13 @@ namespace UnrealBuildBase
 		/// </summary>
 		/// <param name="baseDir">Location of the base directory</param>
 		/// <param name="subDir">The subdirectory to find</param>
-		/// <param name="bIncludePlatformDirectories">If true, platform subdirectories are included (will return platform directories under Restricted dirs, even if bIncludeRestrictedDirectories is false)</param>
-		/// <param name="bIncludeRestrictedDirectories">If true, restricted (NotForLicensees, NoRedist) subdirectories are included</param>
-		/// <param name="bIncludeBaseDirectory">If true, baseDir is included</param>
+		/// <param name="includePlatformDirectories">If true, platform subdirectories are included (will return platform directories under Restricted dirs, even if includeRestrictedDirectories is false)</param>
+		/// <param name="includeRestrictedDirectories">If true, restricted (NotForLicensees, NoRedist) subdirectories are included</param>
+		/// <param name="includeBaseDirectory">If true, baseDir is included</param>
 		/// <returns>List of extension directories, including the given base directory</returns>
-		public static List<DirectoryReference> GetExtensionDirs(DirectoryReference baseDir, string subDir, bool bIncludePlatformDirectories = true, bool bIncludeRestrictedDirectories = true, bool bIncludeBaseDirectory = true)
+		public static List<DirectoryReference> GetExtensionDirs(DirectoryReference baseDir, string subDir, bool includePlatformDirectories = true, bool includeRestrictedDirectories = true, bool includeBaseDirectory = true)
 		{
-			return [.. GetExtensionDirs(baseDir, bIncludePlatformDirectories, bIncludeRestrictedDirectories, bIncludeBaseDirectory)
+			return [.. GetExtensionDirs(baseDir, includePlatformDirectories, includeRestrictedDirectories, includeBaseDirectory)
 				.Select(x => DirectoryReference.Combine(x, subDir))
 				.Where(DirectoryReference.Exists)];
 		}

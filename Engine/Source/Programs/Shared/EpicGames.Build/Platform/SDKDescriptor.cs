@@ -73,13 +73,13 @@ namespace EpicGames.Core
 			Validity = (Current != null && collection.IsValid(Current, this)) ? SDKStatus.Valid : SDKStatus.Invalid;
 		}
 
-		public string ToString(bool bIncludeCurrent = true)
+		public string ToString(bool includeCurrent = true)
 		{
-			return $"MinVersion={Min ?? ""}, MaxVersion={Max ?? ""}" + (bIncludeCurrent ? $", Current={Current ?? ""}" : "");
+			return $"MinVersion={Min ?? ""}, MaxVersion={Max ?? ""}" + (includeCurrent ? $", Current={Current ?? ""}" : "");
 		}
-		public string ToString(string descriptor, string? currentDescriptor, bool bIncludeName)
+		public string ToString(string descriptor, string? currentDescriptor, bool includeName)
 		{
-			string displayName = bIncludeName ? "_" + Name : "";
+			string displayName = includeName ? "_" + Name : "";
 
 			// if they are different, print something like:
 			//   MinAllowed_Toolchain=1.0, MaxAllowed_Toolchain=2.0

@@ -21,97 +21,97 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Result">The resulting exit code</param>
-		public CompilationResultException(CompilationResult Result)
-			: base(LogEvent.Create(LogLevel.Error, "{CompilationResult}", Result))
+		/// <param name="result">The resulting exit code</param>
+		public CompilationResultException(CompilationResult result)
+			: base(LogEvent.Create(LogLevel.Error, "{CompilationResult}", result))
 		{
 			_hasMessage = false;
-			this.Result = Result;
+			Result = result;
 		}
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Result">The resulting exit code</param>
-		/// <param name="Event">Event to construct from</param>
-		public CompilationResultException(CompilationResult Result, LogEvent Event)
-			: base(Event)
+		/// <param name="result">The resulting exit code</param>
+		/// <param name="logEvent">Event to construct from</param>
+		public CompilationResultException(CompilationResult result, LogEvent logEvent)
+			: base(logEvent)
 		{
-			this.Result = Result;
+			Result = result;
 		}
 
 		/// <summary>
 		/// Constructor which wraps another exception
 		/// </summary>
-		/// <param name="Result">The resulting exit code</param>
-		/// <param name="InnerException">The inner exception</param>
-		/// <param name="Event">Event to construct from</param>
-		public CompilationResultException(CompilationResult Result, Exception? InnerException, LogEvent Event)
-			: base(InnerException, Event)
+		/// <param name="result">The resulting exit code</param>
+		/// <param name="innerException">The inner exception</param>
+		/// <param name="logEvent">Event to construct from</param>
+		public CompilationResultException(CompilationResult result, Exception? innerException, LogEvent logEvent)
+			: base(innerException, logEvent)
 		{
-			this.Result = Result;
+			Result = result;
 		}
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Result">The resulting exit code</param>
-		/// <param name="EventId">Event id for the error</param>
-		/// <param name="Format">Formatting string for the error message</param>
-		/// <param name="Arguments">Arguments for the formatting string</param>
-		public CompilationResultException(CompilationResult Result, EventId EventId, string Format, params object[] Arguments)
-			: base(LogEvent.Create(LogLevel.Error, EventId, Format, Arguments))
+		/// <param name="result">The resulting exit code</param>
+		/// <param name="eventId">Event id for the error</param>
+		/// <param name="format">Formatting string for the error message</param>
+		/// <param name="arguments">Arguments for the formatting string</param>
+		public CompilationResultException(CompilationResult result, EventId eventId, string format, params object[] arguments)
+			: base(LogEvent.Create(LogLevel.Error, eventId, format, arguments))
 		{
-			this.Result = Result;
+			Result = result;
 		}
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Result">The resulting exit code</param>
-		/// <param name="Format">Formatting string for the error message</param>
-		/// <param name="Arguments">Arguments for the formatting string</param>
-		public CompilationResultException(CompilationResult Result, string Format, params object[] Arguments)
-			: base(LogEvent.Create(LogLevel.Error, Format, Arguments))
+		/// <param name="result">The resulting exit code</param>
+		/// <param name="format">Formatting string for the error message</param>
+		/// <param name="arguments">Arguments for the formatting string</param>
+		public CompilationResultException(CompilationResult result, string format, params object[] arguments)
+			: base(LogEvent.Create(LogLevel.Error, format, arguments))
 		{
-			this.Result = Result;
+			Result = result;
 		}
 
 		/// <summary>
 		/// Constructor which wraps another exception
 		/// </summary>
-		/// <param name="Result">The resulting exit code</param>
-		/// <param name="InnerException">The inner exception being wrapped</param>
-		/// <param name="Format">Format for the message string</param>
-		/// <param name="Arguments">Format arguments</param>
-		public CompilationResultException(CompilationResult Result, Exception? InnerException, string Format, params object[] Arguments)
-			: base(InnerException, LogEvent.Create(LogLevel.Error, default, InnerException, Format, Arguments))
+		/// <param name="result">The resulting exit code</param>
+		/// <param name="innerException">The inner exception being wrapped</param>
+		/// <param name="format">Format for the message string</param>
+		/// <param name="arguments">Format arguments</param>
+		public CompilationResultException(CompilationResult result, Exception? innerException, string format, params object[] arguments)
+			: base(innerException, LogEvent.Create(LogLevel.Error, default, innerException, format, arguments))
 		{
-			this.Result = Result;
+			Result = result;
 		}
 
 		/// <summary>
 		/// Constructor which wraps another exception
 		/// </summary>
-		/// <param name="Result">The resulting exit code</param>
-		/// <param name="EventId">Event id for the error</param>
-		/// <param name="InnerException">Inner exception to wrap</param>
-		/// <param name="Format">Structured logging format string</param>
-		/// <param name="Arguments">Argument objects</param>
-		public CompilationResultException(CompilationResult Result, Exception? InnerException, EventId EventId, string Format, params object[] Arguments)
-			: base(InnerException, LogEvent.Create(LogLevel.Error, EventId, InnerException, Format, Arguments))
+		/// <param name="result">The resulting exit code</param>
+		/// <param name="eventId">Event id for the error</param>
+		/// <param name="innerException">Inner exception to wrap</param>
+		/// <param name="format">Structured logging format string</param>
+		/// <param name="arguments">Argument objects</param>
+		public CompilationResultException(CompilationResult result, Exception? innerException, EventId eventId, string format, params object[] arguments)
+			: base(innerException, LogEvent.Create(LogLevel.Error, eventId, innerException, format, arguments))
 		{
-			this.Result = Result;
+			Result = result;
 		}
 
 		/// <inheritdoc/>
-		public override void LogException(ILogger Logger)
+		public override void LogException(ILogger logger)
 		{
 			if (_hasMessage)
 			{
-				Logger.Log(Event.Level, Event.Id, Event, this, (s, e) => s.ToString());
+				logger.Log(Event.Level, Event.Id, Event, this, (s, e) => s.ToString());
 			}
-			Logger.LogDebug(Event.Id, this, "{Ex}", ExceptionUtils.FormatExceptionDetails(this));
+			logger.LogDebug(Event.Id, this, "{Ex}", ExceptionUtils.FormatExceptionDetails(this));
 		}
 	}
 }

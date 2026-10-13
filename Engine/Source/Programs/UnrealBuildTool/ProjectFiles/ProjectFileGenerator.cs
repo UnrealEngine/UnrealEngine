@@ -592,7 +592,7 @@ namespace UnrealBuildTool
 			DirectoryReference SamplesDirectory = DirectoryReference.Combine(Unreal.RootDirectory, "Samples");
 
 			// Find all the modules .csproj files to add
-			List<FileReference> ModuleFiles = Rules.FindAllRulesSourceFiles(RulesFileType, GameFolders, ForeignPlugins: null, AdditionalSearchPaths: BuildFolders);
+			List<FileReference> ModuleFiles = Rules.FindAllRulesSourceFiles(RulesFileType, GameFolders, foreignPlugins: null, additionalSearchPaths: BuildFolders);
 
 			Dictionary<FileReference, VCSharpProjectFile> projectFiles = [];
 			Parallel.ForEach(ModuleFiles, (ProjectFile) =>
@@ -2074,7 +2074,7 @@ namespace UnrealBuildTool
 				// @todo projectfiles: We have engine localization files, but should we also add GAME localization files?
 
 				// Game restricted source files, since they won't be added via a module FileReference
-				foreach (DirectoryReference GameRestrictedSourceDirectory in Unreal.GetExtensionDirs(GameProjectDirectory, "Source", bIncludePlatformDirectories: false, bIncludeBaseDirectory: false))
+				foreach (DirectoryReference GameRestrictedSourceDirectory in Unreal.GetExtensionDirs(GameProjectDirectory, "Source", includePlatformDirectories: false, includeBaseDirectory: false))
 				{
 					GameProject.AddFilesToProject(SourceFileSearch.FindFiles(GameRestrictedSourceDirectory), GameRestrictedSourceDirectory);
 				}
@@ -2193,7 +2193,7 @@ namespace UnrealBuildTool
 		protected static List<FileReference> DiscoverModules(List<FileReference> AllGameProjects, List<DirectoryReference>? AdditionalSearchPaths)
 		{
 			// Locate all modules (*.Build.cs files)
-			return Rules.FindAllRulesSourceFiles(Rules.RulesFileType.Module, GameFolders: AllGameProjects.Select(x => x.Directory).ToList(), ForeignPlugins: null, AdditionalSearchPaths: AdditionalSearchPaths);
+			return Rules.FindAllRulesSourceFiles(Rules.RulesFileType.Module, gameFolders: AllGameProjects.Select(x => x.Directory).ToList(), foreignPlugins: null, additionalSearchPaths: AdditionalSearchPaths);
 		}
 
 		/// <summary>
@@ -2209,7 +2209,7 @@ namespace UnrealBuildTool
 			List<string> UnsupportedPlatformNameStrings = Utils.MakeListOfUnsupportedPlatforms(SupportedPlatforms, bIncludeUnbuildablePlatforms: true, Logger);
 
 			// Locate all targets (*.Target.cs files)
-			List<FileReference> FoundTargetFiles = Rules.FindAllRulesSourceFiles(Rules.RulesFileType.Target, AllGameProjects.Select(x => x.Directory).ToList(), ForeignPlugins: null, AdditionalSearchPaths: null, bIncludeEngine: bIncludeEngineSource, bIncludeTempTargets: bIncludeTempTargets);
+			List<FileReference> FoundTargetFiles = Rules.FindAllRulesSourceFiles(Rules.RulesFileType.Target, AllGameProjects.Select(x => x.Directory).ToList(), foreignPlugins: null, additionalSearchPaths: null, includeEngine: bIncludeEngineSource, includeTempTargets: bIncludeTempTargets);
 			foreach (FileReference CurTargetFile in FoundTargetFiles)
 			{
 				string CleanTargetFileName = Utils.CleanDirectorySeparators(CurTargetFile.FullName);

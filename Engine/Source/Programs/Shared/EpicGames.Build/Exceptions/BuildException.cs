@@ -18,51 +18,51 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Message">The error message to display.</param>
-		public BuildException(string Message)
-			: base(Message)
+		/// <param name="message">The error message to display.</param>
+		public BuildException(string message)
+			: base(message)
 		{
 		}
 
 		/// <summary>
 		/// Constructor which wraps another exception
 		/// </summary>
-		/// <param name="InnerException">An inner exception to wrap</param>
-		/// <param name="Message">The error message to display.</param>
-		public BuildException(Exception? InnerException, string Message)
-			: base(Message, InnerException)
+		/// <param name="innerException">An inner exception to wrap</param>
+		/// <param name="message">The error message to display.</param>
+		public BuildException(Exception? innerException, string message)
+			: base(message, innerException)
 		{
 		}
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="Format">Formatting string for the error message</param>
-		/// <param name="Arguments">Arguments for the formatting string</param>
-		public BuildException(string Format, params object?[] Arguments)
-			: base(String.Format(Format, Arguments))
+		/// <param name="format">Formatting string for the error message</param>
+		/// <param name="arguments">Arguments for the formatting string</param>
+		public BuildException(string format, params object?[] arguments)
+			: base(String.Format(format, arguments))
 		{
 		}
 
 		/// <summary>
 		/// Constructor which wraps another exception
 		/// </summary>
-		/// <param name="InnerException">The inner exception being wrapped</param>
-		/// <param name="Format">Format for the message string</param>
-		/// <param name="Arguments">Format arguments</param>
-		public BuildException(Exception InnerException, string Format, params object?[] Arguments)
-			: base(String.Format(Format, Arguments), InnerException)
+		/// <param name="innerException">The inner exception being wrapped</param>
+		/// <param name="format">Format for the message string</param>
+		/// <param name="arguments">Format arguments</param>
+		public BuildException(Exception innerException, string format, params object?[] arguments)
+			: base(String.Format(format, arguments), innerException)
 		{
 		}
 
 		/// <summary>
 		/// Log BuildException with a provided ILogger
 		/// </summary>
-		/// <param name="Logger">The ILogger to use to log this exception</param>
-		public virtual void LogException(ILogger Logger)
+		/// <param name="logger">The ILogger to use to log this exception</param>
+		public virtual void LogException(ILogger logger)
 		{
-			Logger.LogError(this, "{Ex}", ExceptionUtils.FormatException(this));
-			Logger.LogDebug(this, "{Ex}", ExceptionUtils.FormatExceptionDetails(this));
+			logger.LogError(this, "{Ex}", ExceptionUtils.FormatException(this));
+			logger.LogDebug(this, "{Ex}", ExceptionUtils.FormatExceptionDetails(this));
 		}
 
 		/// <summary>

@@ -43,7 +43,7 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Retrieve the list of base directories for native projects
 		/// </summary>
-		public static IEnumerable<DirectoryReference> EnumerateBaseDirectories(ILogger Logger)
+		public static IEnumerable<DirectoryReference> EnumerateBaseDirectories(ILogger logger)
 		{
 			if (s_cachedBaseDirectories == null)
 			{
@@ -70,7 +70,7 @@ namespace UnrealBuildBase
 										}
 										else
 										{
-											Logger.LogWarning("Project search path '{SearchPath}' referenced by '{ProjectDirFile}' is not under '{RootDir}', ignoring.", trimLine, rootFile, Unreal.RootDirectory);
+											logger.LogWarning("Project search path '{SearchPath}' referenced by '{ProjectDirFile}' is not under '{RootDir}', ignoring.", trimLine, rootFile, Unreal.RootDirectory);
 										}
 									}
 								}
@@ -87,7 +87,7 @@ namespace UnrealBuildBase
 		/// Returns a list of all the projects
 		/// </summary>
 		/// <returns>List of projects</returns>
-		public static IEnumerable<FileReference> EnumerateProjectFiles(ILogger Logger)
+		public static IEnumerable<FileReference> EnumerateProjectFiles(ILogger logger)
 		{
 			if (s_cachedProjectFiles == null)
 			{
@@ -98,7 +98,7 @@ namespace UnrealBuildBase
 #pragma warning restore CA1508
 					{
 						HashSet<FileReference> projectFiles = [];
-						foreach (DirectoryReference baseDirectory in EnumerateBaseDirectories(Logger))
+						foreach (DirectoryReference baseDirectory in EnumerateBaseDirectories(logger))
 						{
 							if (DirectoryLookupCache.DirectoryExists(baseDirectory))
 							{
@@ -131,67 +131,67 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Searches base directories for an existing relative pathed file
 		/// </summary>
-		/// <param name="File">File to search for</param>
-		/// <param name="Logger"></param>
+		/// <param name="file">File to search for</param>
+		/// <param name="logger"></param>
 		/// <returns>A FileReference for the existing file, otherwise null</returns>
-		public static FileReference? FindRelativeFileReference(string File, ILogger Logger)
+		public static FileReference? FindRelativeFileReference(string file, ILogger logger)
 		{
-			return EnumerateBaseDirectories(Logger)
-					.Select(x => FileReference.Combine(x, File))
+			return EnumerateBaseDirectories(logger)
+					.Select(x => FileReference.Combine(x, file))
 					.FirstOrDefault(x => FileReference.Exists(x));
 		}
 
 		/// <summary>
 		/// Searches base directories for an existing relative pathed directory
 		/// </summary>
-		/// <param name="Directory">Directory to search for</param>
-		/// <param name="Logger"></param>
+		/// <param name="directory">Directory to search for</param>
+		/// <param name="logger"></param>
 		/// <returns>A DirectoryReference for the existing directory, otherwise null</returns>
-		public static DirectoryReference? FindRelativeDirectoryReference(string Directory, ILogger Logger)
+		public static DirectoryReference? FindRelativeDirectoryReference(string directory, ILogger logger)
 		{
-			return EnumerateBaseDirectories(Logger)
-					.Select(x => DirectoryReference.Combine(x, Directory))
+			return EnumerateBaseDirectories(logger)
+					.Select(x => DirectoryReference.Combine(x, directory))
 					.FirstOrDefault(x => DirectoryReference.Exists(x));
 		}
 
 		/// <summary>
 		/// Takes a project name (e.g "ShooterGame") or path and attempt to find the existing uproject file in the base directories
 		/// </summary>
-		/// <param name="Project">Project to search, either a name or a .uproject path</param>
-		/// <param name="Logger"></param>
+		/// <param name="project">Project to search, either a name or a .uproject path</param>
+		/// <param name="logger"></param>
 		/// <returns>A FileReference to an existing .uproject file, otherwise null</returns>
-		public static FileReference? FindProjectFile(string Project, ILogger Logger)
+		public static FileReference? FindProjectFile(string project, ILogger logger)
 		{
 			// Handle absolute paths, or relative paths from the current working directory
-			if (File.Exists(Project))
+			if (File.Exists(project))
 			{
-				return new FileReference(Project);
+				return new FileReference(project);
 			}
 
-			if (Path.IsPathFullyQualified(Project))
+			if (Path.IsPathFullyQualified(project))
 			{
 				// Absolute path not found, return null instead of searching
 				return null;
 			}
 
-			string projectName = Path.GetFileNameWithoutExtension(Project);
+			string projectName = Path.GetFileNameWithoutExtension(project);
 
 			// Search known .uprojects by name, then as relative path, then relative path for Project/Project.uproject
-			return EnumerateProjectFiles(Logger).FirstOrDefault(x => String.Equals(x.GetFileNameWithoutExtension(), projectName, StringComparison.OrdinalIgnoreCase)) ??
-				FindRelativeFileReference(Project, Logger) ??
-				FindRelativeFileReference(Path.Combine(projectName, $"{projectName}.uproject"), Logger);
+			return EnumerateProjectFiles(logger).FirstOrDefault(x => String.Equals(x.GetFileNameWithoutExtension(), projectName, StringComparison.OrdinalIgnoreCase)) ??
+				FindRelativeFileReference(project, logger) ??
+				FindRelativeFileReference(Path.Combine(projectName, $"{projectName}.uproject"), logger);
 		}
 
 		/// <summary>
 		/// Checks if a given project is a native project
 		/// </summary>
-		/// <param name="ProjectFile">The project file to check</param>
-		/// <param name="Logger"></param>
+		/// <param name="projectFile">The project file to check</param>
+		/// <param name="logger"></param>
 		/// <returns>True if the given project is a native project</returns>
-		public static bool IsNativeProject(FileReference ProjectFile, ILogger Logger)
+		public static bool IsNativeProject(FileReference projectFile, ILogger logger)
 		{
-			EnumerateProjectFiles(Logger);
-			return s_cachedProjectFiles!.Contains(ProjectFile);
+			EnumerateProjectFiles(logger);
+			return s_cachedProjectFiles!.Contains(projectFile);
 		}
 	}
 }
