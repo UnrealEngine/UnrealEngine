@@ -24,9 +24,10 @@ namespace UE::UAF
 	 *
 	 * The descriptor state that a Control Rig anim node reads.
 	 *
-	 * A second Control Rig descriptor cannot inherit this state from FUAFControlRigDesc: the two would
-	 * derive from different anim node bases, and a USTRUCT has one base. Each declares the properties
-	 * itself and hands them over through this view, so the node logic that reads them exists once.
+	 * FUAFControlRigDesc and FUAFControlRigModifierDesc both carry this state, and neither can inherit
+	 * it from the other: they derive from different anim node bases, and a USTRUCT has one base. Each
+	 * declares the properties itself and hands them over through this view, so the node logic that reads
+	 * them exists once.
 	 *
 	 * A view points into the descriptor that made it. The descriptor outlives every node built from it,
 	 * but a refresh of the descriptor reallocates the arrays that the view points into. So make a new view
@@ -47,10 +48,11 @@ namespace UE::UAF
 	 * FUAFControlRigNodeCore
 	 *
 	 * The UControlRig instance that a Control Rig anim node runs, and the state that keeps it in step
-	 * with its descriptor. Every Control Rig anim node holds one.
+	 * with its descriptor. FUAFControlRig and FUAFControlRigModifier each hold one.
 	 *
 	 * Create and Update mirror the node's own construction and PreUpdate. Create returns the AnimOp to
-	 * post, which lets a node install it however it needs to.
+	 * post, which the two nodes install differently: the modifier hands it to the overlay, which may
+	 * wrap it in a pose blend.
 	 */
 	class FUAFControlRigNodeCore
 	{

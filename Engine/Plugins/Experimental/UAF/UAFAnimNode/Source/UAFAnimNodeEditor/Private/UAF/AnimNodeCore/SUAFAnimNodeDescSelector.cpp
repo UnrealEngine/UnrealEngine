@@ -211,12 +211,20 @@ namespace UE::UAF::AnimNodeEditor
 			return BestClass;
 		}
 
-		// Shared condition for all asset assigmnent (Picker, Drag/Drop, Paste)
-		// Check if the asset has a registered factory, and is assignable according to the reference filter (block referring to assets from unrelated plugins)
-		static bool CanAssignAsset(const TSharedPtr<IAssetReferenceFilter>& ReferenceFilter, const FAssetData& AssetData, FText* OutFailureReason = nullptr)
+		// The slot that the selector fills, as the descriptor factory needs it to filter assets
+		static FUAFAnimNodeDataFactory::FAssetFilterContext MakeFilterContext(bool bAllowModifiers)
 		{
-			const UClass* AssetClass = AssetData.GetClass();
-			if (AssetClass == nullptr || !FUAFAnimNodeDataFactory::IsAssetRegistered(AssetClass))
+			FUAFAnimNodeDataFactory::FAssetFilterContext FilterContext;
+			FilterContext.bAllowModifiers = bAllowModifiers;
+			return FilterContext;
+		}
+
+		// Shared condition for all asset assigmnent (Picker, Drag/Drop, Paste)
+		// Check if the factory allows the asset in this slot, and if it is assignable according to the reference filter
+		// (block referring to assets from unrelated plugins)
+		static bool CanAssignAsset(const TSharedPtr<IAssetReferenceFilter>& ReferenceFilter, const FUAFAnimNodeDataFactory::FAssetFilterContext& FilterContext, const FAssetData& AssetData, FText* OutFailureReason = nullptr)
+		{
+			if (!FUAFAnimNodeDataFactory::IsAssetAllowed(AssetData, FilterContext))
 			{
 				return false;
 			}
@@ -224,8 +232,8 @@ namespace UE::UAF::AnimNodeEditor
 			return !ReferenceFilter.IsValid() || ReferenceFilter->PassesFilter(AssetData, OutFailureReason);
 		}
 
-		// Resolves an asset from clipboard text if it is valid (has a node desc factory and passes the ReferenceFilter)
-		static UObject* ResolveRegisteredAssetFromClipboard(const TSharedPtr<IAssetReferenceFilter>& ReferenceFilter)
+		// Resolves an asset from clipboard text if it is valid (the factory allows it in this slot and it passes the ReferenceFilter)
+		static UObject* ResolveRegisteredAssetFromClipboard(const TSharedPtr<IAssetReferenceFilter>& ReferenceFilter, const FUAFAnimNodeDataFactory::FAssetFilterContext& FilterContext)
 		{
 			FString ClipboardText;
 			FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
@@ -245,7 +253,7 @@ namespace UE::UAF::AnimNodeEditor
 			}
 
 			UObject* Asset = SoftObjectPath.TryLoad();
-			if (Asset == nullptr || !CanAssignAsset(ReferenceFilter, FAssetData(Asset)))
+			if (Asset == nullptr || !CanAssignAsset(ReferenceFilter, FilterContext, FAssetData(Asset)))
 			{
 				return nullptr;
 			}
@@ -268,6 +276,7 @@ namespace UE::UAF::AnimNodeEditor
 		ThumbnailSize = InArgs._ThumbnailSize;
 		MenuWidth = InArgs._MenuWidth;
 		bShowOtherNodesMenu = InArgs._ShowOtherNodesMenu;
+		bAllowModifiers = InArgs._AllowModifiers;
 
 		FSlateFontInfo Font = InArgs._Font;
 		if (!Font.HasValidFont())
@@ -441,6 +450,11 @@ namespace UE::UAF::AnimNodeEditor
 		return OnGetSelectionDelegate.IsBound() ? OnGetSelectionDelegate.Execute() : FUAFAnimNodeDescSelection();
 	}
 
+	bool SUAFAnimNodeDescSelector::CanAssignAsset(const FAssetData& AssetData) const
+	{
+		return Private::CanAssignAsset(AssetReferenceFilter, Private::MakeFilterContext(bAllowModifiers), AssetData);
+	}
+
 	bool SUAFAnimNodeDescSelector::OnAllowAssetDrop(TSharedPtr<FDragDropOperation> DragDropOperation) const
 	{
 		if (DragDropOperation.IsValid())
@@ -450,7 +464,7 @@ namespace UE::UAF::AnimNodeEditor
 				const TSharedPtr<FAssetDragDropOp> AssetOp = StaticCastSharedPtr<FAssetDragDropOp>(DragDropOperation);
 				if (AssetOp->GetAssets().Num() == 1)
 				{
-					return Private::CanAssignAsset(AssetReferenceFilter, AssetOp->GetAssets()[0]);
+					return CanAssignAsset(AssetOp->GetAssets()[0]);
 				}
 			}
 		}
@@ -554,7 +568,7 @@ namespace UE::UAF::AnimNodeEditor
 
 		for (const FAssetData& AssetData : SelectedAssets)
 		{
-			if (Private::CanAssignAsset(AssetReferenceFilter, AssetData))
+			if (CanAssignAsset(AssetData))
 			{
 				// Setting the asset can rebuild the widget that owns this one, so nothing may touch members afterwards.
 				OnSetAssetDelegate.ExecuteIfBound(AssetData.GetAsset());
@@ -679,14 +693,14 @@ namespace UE::UAF::AnimNodeEditor
 
 	bool SUAFAnimNodeDescSelector::CanPasteAsset() const
 	{
-		return Private::ResolveRegisteredAssetFromClipboard(AssetReferenceFilter) != nullptr;
+		return Private::ResolveRegisteredAssetFromClipboard(AssetReferenceFilter, Private::MakeFilterContext(bAllowModifiers)) != nullptr;
 	}
 
 	void SUAFAnimNodeDescSelector::OnPasteAsset()
 	{
 		// Pasting an asset behaves the same as dropping one: build the node from the asset's factory, retaining
 		// existing settings when the type is unchanged.
-		if (UObject* Asset = Private::ResolveRegisteredAssetFromClipboard(AssetReferenceFilter))
+		if (UObject* Asset = Private::ResolveRegisteredAssetFromClipboard(AssetReferenceFilter, Private::MakeFilterContext(bAllowModifiers)))
 		{
 			OnSetAssetDelegate.ExecuteIfBound(Asset);
 		}
@@ -831,9 +845,11 @@ namespace UE::UAF::AnimNodeEditor
 		{
 			AssetPickerConfig.Filter.ClassPaths.Add(DefaultFilterClass->GetClassPathName());
 		}
-		AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([LocalReferenceFilter](const FAssetData& AssetData)
+		// The slot does not change while the dropdown is open, so it is read once here
+		const FUAFAnimNodeDataFactory::FAssetFilterContext FilterContext = Private::MakeFilterContext(bAllowModifiers);
+		AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([LocalReferenceFilter, FilterContext](const FAssetData& AssetData)
 			{
-				return !Private::CanAssignAsset(LocalReferenceFilter, AssetData);
+				return !Private::CanAssignAsset(LocalReferenceFilter, FilterContext, AssetData);
 			});
 		AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateSP(this, &SUAFAnimNodeDescSelector::OnAssetPicked);
 		AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateSP(this, &SUAFAnimNodeDescSelector::OnAssetEnterPressed);

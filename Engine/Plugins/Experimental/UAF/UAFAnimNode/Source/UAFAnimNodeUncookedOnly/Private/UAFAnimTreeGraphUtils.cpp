@@ -377,10 +377,11 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 
 	FUAFAnimNodeDescFactoryBridge::FIsAssetSupported FUAFAnimNodeDescFactoryBridge::IsAssetSupported;
 	FUAFAnimNodeDescFactoryBridge::FMakeDescFromAsset FUAFAnimNodeDescFactoryBridge::MakeDescFromAsset;
+	FUAFAnimNodeDescFactoryBridge::FSpawnAssetRefusedNotification FUAFAnimNodeDescFactoryBridge::SpawnAssetRefusedNotification;
 
 	bool FUAFAnimNodeDescFactoryBridge::CanMakeNodeFromAsset(const UObject* Asset)
 	{
-		return Asset != nullptr && IsAssetSupported.IsBound() && IsAssetSupported.Execute(Asset->GetClass());
+		return Asset != nullptr && IsAssetSupported.IsBound() && IsAssetSupported.Execute(Asset);
 	}
 
 	TInstancedStruct<FUAFAnimNodeDesc> FUAFAnimNodeDescFactoryBridge::MakeDesc(UObject* Asset, const TInstancedStruct<FUAFAnimNodeDesc>& CurrentDesc)
@@ -414,7 +415,11 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph
 
 	UUAFAnimTreeEdGraphNode* CreateNodeForAsset(UUAFAnimTreeEdGraph& Graph, UObject* Asset, const FVector2f& Location)
 	{
-		const TInstancedStruct<FUAFAnimNodeDesc> Desc = FUAFAnimNodeDescFactoryBridge::MakeDesc(Asset, TInstancedStruct<FUAFAnimNodeDesc>());
+		return CreateNodeForDesc(Graph, FUAFAnimNodeDescFactoryBridge::MakeDesc(Asset, TInstancedStruct<FUAFAnimNodeDesc>()), Location);
+	}
+
+	UUAFAnimTreeEdGraphNode* CreateNodeForDesc(UUAFAnimTreeEdGraph& Graph, const TInstancedStruct<FUAFAnimNodeDesc>& Desc, const FVector2f& Location)
+	{
 		if (!Desc.IsValid())
 		{
 			return nullptr;

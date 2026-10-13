@@ -17,8 +17,9 @@
 #include "Editor/EditorEngine.h"
 #include "K2Node.h"
 #include "UAFAnimNodeDescFactory.h"
-#include "UAFAnimNodeDescFactory.h"
 #include "Animation/Skeleton.h"
+#include "UAFControlRigKind.h"
+#include "UAF/AnimNodes/UAFControlRigModifierNode.h"
 #include "UAF/AnimNodes/UAFControlRigNode.h"
 #include "EdGraph/RigVMEdGraphPanelPinFactory.h"
 #include "EdGraph/RigVMEdGraphSchema.h"
@@ -36,6 +37,71 @@ struct FUAFLabelBindingPinType
 	UScriptStruct* BindingStruct;
 	const UScriptStruct* AttributeStruct;
 };
+
+namespace Private
+{
+	/**
+	 * The descriptor that Reference belongs in, filled in from the rig, or an invalid struct when the rig does
+	 * not suit the slot.
+	 *
+	 * The kind of the rig picks the descriptor type, so an author who drops a rig onto a node gets the
+	 * node that can actually run it. A rig that is not loaded yet reports Generator, and the descriptor's
+	 * own deferred refresh corrects the settings once the load finishes. The kind cannot be revised the
+	 * same way, because a descriptor cannot change its own type, so the compile-time check is what
+	 * catches that case.
+	 *
+	 * The pickers filter on asset registry tags, which a rig writes only when it is saved. So the loaded rig
+	 * decides here again, and a rig whose tags are out of date cannot put a modifier in a slot that allows none.
+	 *
+	 * A refusal shows nothing here, because a compile also runs this. The caller that acts for the author
+	 * tells them.
+	 */
+	static TInstancedStruct<FUAFAnimNodeDesc> MakeControlRigDesc(const FControlRigAssetStrongReference& Reference, UObject* SourceSkeleton, const FUAFAnimNodeDataFactory::FAssetFilterContext& Context)
+	{
+		USkeleton* Skeleton = Cast<USkeleton>(SourceSkeleton);
+
+		// A rig module runs only inside a modular rig
+		if (Reference.IsRigModule())
+		{
+			return TInstancedStruct<FUAFAnimNodeDesc>();
+		}
+
+		const UE::UAF::ControlRig::EUAFControlRigKind Kind = UE::UAF::ControlRig::GetControlRigKind(Reference);
+		if (!UE::UAF::ControlRig::CanPlaceRig(Kind, Context.bAllowModifiers))
+		{
+			return TInstancedStruct<FUAFAnimNodeDesc>();
+		}
+
+		// A slot that allows no modifier refuses a modifier rig above, unless the kind is not enforced. Then the rig
+		// runs in a Control Rig node there, over a null pose
+		if (Kind == UE::UAF::ControlRig::EUAFControlRigKind::Modifier && Context.bAllowModifiers)
+		{
+			FUAFControlRigModifierDesc Desc;
+			Desc.SetControlRigReference(Reference);
+			if (Skeleton != nullptr)
+			{
+				Desc.SetSkeleton(Skeleton);
+			}
+			return TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFControlRigModifierDesc>(Desc);
+		}
+
+		FUAFControlRigDesc Desc;
+		Desc.SetControlRigReference(Reference);
+		if (Skeleton != nullptr)
+		{
+			Desc.SetSkeleton(Skeleton);
+		}
+		return TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFControlRigDesc>(Desc);
+	}
+
+	// Leaves out rig modules, and keeps a modifier rig out of a slot that allows no modifier. Anywhere else the rig
+	// picks its node
+	static bool IsRigAllowedInSlot(const FAssetData& AssetData, const FUAFAnimNodeDataFactory::FAssetFilterContext& Context)
+	{
+		return !UE::UAF::ControlRig::IsRigModule(AssetData)
+			&& UE::UAF::ControlRig::CanPlaceRig(UE::UAF::ControlRig::GetControlRigKind(AssetData), Context.bAllowModifiers);
+	}
+}
 
 static TConstArrayView<FUAFLabelBindingPinType> GetUAFLabelBindingPinTypes()
 {
@@ -82,6 +148,9 @@ void FAnimNextControlRigEditorModule::StartupModule()
 	PropertyModule.RegisterCustomPropertyTypeLayout(
 		"UAFControlRigDesc",
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<UE::UAF::Editor::FControlRigDescCustomization>(); }));
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"UAFControlRigModifierDesc",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<UE::UAF::Editor::FControlRigDescCustomization>(); }));
 
 	UE::UAF::Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<UE::UAF::Editor::IAnimNextEditorModule>("UAFEditor");
 
@@ -122,29 +191,28 @@ void FAnimNextControlRigEditorModule::StartupModule()
 			}
 		}));
 	
-	ControlRigBPClassPath = FUAFAnimNodeDataFactory::RegisterAsset<FUAFControlRigDesc, UControlRigBlueprint>(
-		[](UControlRigBlueprint* ControlRig)
+	// A rig that modifies the pose reaching it belongs in the modifier node, and one that produces a full
+	// pose belongs in the plain node. Both asset classes therefore pick the descriptor per asset, which is
+	// why they declare FUAFAnimNodeDesc: it is the only base the two descriptors share
+	ControlRigBPClassPath = FUAFAnimNodeDataFactory::RegisterAssetWithChosenDesc(
+		FUAFAnimNodeDesc::StaticStruct(),
+		UControlRigBlueprint::StaticClass(),
+		[](UObject* Object, const FUAFAnimNodeDataFactory::FAssetFilterContext& Context)
 			{
-				FUAFControlRigDesc ControlRigDesc;
-				ControlRigDesc.SetControlRigReference(ControlRig->GetControlRigAssetReference());
-				if (UObject* Skeleton = ControlRig->GetSourceHierarchyImport().Get())
-				{
-					ControlRigDesc.SetSkeleton(Cast<USkeleton>(Skeleton));
-				}
-				return ControlRigDesc;
-			});
-	
-	ControlRigAssetClassPath = FUAFAnimNodeDataFactory::RegisterAsset<FUAFControlRigDesc, UControlRigRuntimeAsset>(
-	[](UControlRigRuntimeAsset* ControlRig)
-		{
-			FUAFControlRigDesc ControlRigDesc;
-			ControlRigDesc.SetControlRigReference(ControlRig->GetControlRigAssetReference());
-			if (UObject* Skeleton = ControlRig->GetSourceHierarchyImport().Get())
+				UControlRigBlueprint* ControlRig = CastChecked<UControlRigBlueprint>(Object);
+				return Private::MakeControlRigDesc(ControlRig->GetControlRigAssetReference(), ControlRig->GetSourceHierarchyImport().Get(), Context);
+			},
+		&Private::IsRigAllowedInSlot);
+
+	ControlRigAssetClassPath = FUAFAnimNodeDataFactory::RegisterAssetWithChosenDesc(
+		FUAFAnimNodeDesc::StaticStruct(),
+		UControlRigRuntimeAsset::StaticClass(),
+		[](UObject* Object, const FUAFAnimNodeDataFactory::FAssetFilterContext& Context)
 			{
-				ControlRigDesc.SetSkeleton(Cast<USkeleton>(Skeleton));
-			}
-			return ControlRigDesc;
-		});
+				UControlRigRuntimeAsset* ControlRig = CastChecked<UControlRigRuntimeAsset>(Object);
+				return Private::MakeControlRigDesc(ControlRig->GetControlRigAssetReference(), ControlRig->GetSourceHierarchyImport().Get(), Context);
+			},
+		&Private::IsRigAllowedInSlot);
 
 	for (const FUAFLabelBindingPinType& PinType : GetUAFLabelBindingPinTypes())
 	{

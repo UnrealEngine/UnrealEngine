@@ -107,11 +107,16 @@ bool FUAFLayerAssetProvider::CreateLayerContentAnimNodeDesc(const UE::UAF::Layer
 	{
 		if (UE::UAF::FUAFAnimNodeDataFactory::IsAssetRegistered(LayerAsset->GetClass()))
 		{
-			LayerAssetAnimNodeDesc.SetBase(UE::UAF::FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObject(LayerAsset));
+			// The layer content is the base of a node list, which gets no input pose, so the factory refuses an
+			// asset that would make a modifier there
+			UE::UAF::FUAFAnimNodeDataFactory::FAssetFilterContext LayerBaseSlot;
+			LayerBaseSlot.bAllowModifiers = false;
+
+			LayerAssetAnimNodeDesc.SetBase(UE::UAF::FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObjectForSlot(LayerAsset, LayerBaseSlot));
 			if (!LayerAssetAnimNodeDesc.IsValid())
 			{
 				LayerCreationContext.CompileSettings.ReportError(FString::Printf(
-					TEXT("Could not create anim node data from asset %s on layer %s."),
+					TEXT("Could not create anim node data from asset %s on layer %s. The asset may not suit a layer. For example, a layer gives its content no input pose, so it refuses an asset that makes a modifier node, such as a Control Rig with a Backwards Solve event."),
 					*GetNameSafe(LayerAsset), OuterLayer.IsValid() ? *OuterLayer->GetLayerName().ToString() : TEXT("[INVALID]")));
 			}
 		}
@@ -145,9 +150,8 @@ TSharedRef<SWidget> FUAFLayerAssetProvider::CreateLayerContentWidget(UUAFLayer* 
 						bool bIsOwningAsset = IsObjectOwningLayerStack(InAssetData.GetSoftObjectPath());
 						
 						// Filter out classes we know we cannot create data for
-						const TArray<UClass*> AllowedAnimNodeClasses = UE::UAF::FUAFAnimNodeDataFactory::GetRegisteredObjectClasses();
-						const TArray<UClass*> AllowedTraitClasses = UE::UAF::FAssetDataFactory::GetRegisteredObjectClasses();
-						const bool bIsAllowedClass = AllowedAnimNodeClasses.Contains(InAssetData.GetClass()) || AllowedTraitClasses.Contains(InAssetData.GetClass());
+						const UUAFLayerStack_EditorData* EditorData = OuterLayer.IsValid() ? OuterLayer->GetTypedOuter<UUAFLayerStack_EditorData>() : nullptr;
+						const bool bIsAllowedClass = CanUseAsLayerAsset(InAssetData, EditorData);
 						
 						return (!bIsAllowedClass || bIsOwningAsset);
 					})
@@ -222,13 +226,53 @@ void FUAFLayerAssetProvider::SetOwningLayer(UUAFLayer* InOwningLayer)
 	OuterLayer = InOwningLayer;
 }
 
-void FUAFLayerAssetProvider::SetLayerAsset(UObject* InNewAsset)
+bool FUAFLayerAssetProvider::CanUseAsLayerAsset(const FAssetData& InAssetData, const UUAFLayerStack_EditorData* EditorData)
+{
+	// The layer content is the base of a node list, which gets no input pose, so an asset that makes a modifier is not
+	// anim node data
+	UE::UAF::FUAFAnimNodeDataFactory::FAssetFilterContext LayerBaseSlot;
+	LayerBaseSlot.bAllowModifiers = false;
+	if (UE::UAF::FUAFAnimNodeDataFactory::IsAssetAllowed(InAssetData, LayerBaseSlot))
+	{
+		return true;
+	}
+
+	// Where the stack creates anim node data for a class that the anim node factory knows, that factory decides, as it
+	// does in SetLayerAsset. Elsewhere the trait data factory may take the asset
+	const UClass* AssetClass = InAssetData.GetClass();
+	const bool bAnimNodeFactoryDecides = EditorData != nullptr && EditorData->ShouldCreateAnimNodeData()
+		&& AssetClass != nullptr && UE::UAF::FUAFAnimNodeDataFactory::IsAssetRegistered(AssetClass);
+
+	return !bAnimNodeFactoryDecides && UE::UAF::FAssetDataFactory::GetRegisteredObjectClasses().Contains(AssetClass);
+}
+
+bool FUAFLayerAssetProvider::SetLayerAsset(UObject* InNewAsset)
 {
 	if (!OuterLayer.IsValid())
 	{
-		return;
+		return false;
 	}
 	
+	const UUAFLayerStack_EditorData* EditorData = OuterLayer->GetTypedOuter<UUAFLayerStack_EditorData>();
+	const bool bCreateAnimNodeData = InNewAsset != nullptr && EditorData != nullptr && EditorData->ShouldCreateAnimNodeData()
+		&& UE::UAF::FUAFAnimNodeDataFactory::IsAssetRegistered(InNewAsset->GetClass());
+
+	// The same base slot rule as CreateLayerContentAnimNodeDesc. Made before the transaction, so a refused asset
+	// leaves the layer as it was
+	TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> NewAnimNodeDesc;
+	if (bCreateAnimNodeData)
+	{
+		UE::UAF::FUAFAnimNodeDataFactory::FAssetFilterContext LayerBaseSlot;
+		LayerBaseSlot.bAllowModifiers = false;
+
+		NewAnimNodeDesc = UE::UAF::FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObjectForSlot(InNewAsset, LayerBaseSlot);
+		if (!NewAnimNodeDesc.IsValid())
+		{
+			UE::UAF::FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(InNewAsset);
+			return false;
+		}
+	}
+
 	const FScopedTransaction Transaction(LOCTEXT("OnLayerAssetSelectionChangedAction", "Set Layer Asset"));
 	
 	OuterLayer->Modify();
@@ -238,14 +282,13 @@ void FUAFLayerAssetProvider::SetLayerAsset(UObject* InNewAsset)
 	LayerAssetAnimNodeDesc.ResetBase();
 	LayerAsset = InNewAsset;
 	
-	const UUAFLayerStack_EditorData* EditorData = OuterLayer->GetTypedOuter<UUAFLayerStack_EditorData>();
 	if (LayerAsset && EditorData)
 	{
 		if (EditorData->ShouldCreateAnimNodeData())
 		{
-			if (UE::UAF::FUAFAnimNodeDataFactory::IsAssetRegistered(LayerAsset->GetClass()))
+			if (bCreateAnimNodeData)
 			{
-				LayerAssetAnimNodeDesc.SetBase(UE::UAF::FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObject(LayerAsset));
+				LayerAssetAnimNodeDesc.SetBase(NewAnimNodeDesc);
 			}
 			else
 			{
@@ -260,6 +303,7 @@ void FUAFLayerAssetProvider::SetLayerAsset(UObject* InNewAsset)
 	}
 	
 	OuterLayer->BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged);
+	return true;
 }
 
 void FUAFLayerAssetProvider::OnLayerAssetSelectionChanged(const FAssetData& InAssetData)

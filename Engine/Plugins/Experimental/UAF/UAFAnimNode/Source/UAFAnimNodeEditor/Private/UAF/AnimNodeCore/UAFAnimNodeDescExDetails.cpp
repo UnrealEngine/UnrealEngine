@@ -186,6 +186,8 @@ namespace UE::UAF::AnimNodeEditor
 					.OnSetStruct(this, &FUAFAnimNodeDescExDetails::OnBaseNodeTypePicked)
 					.OnGetNodeTypes_Static(&GetBaseNodeSelectableStructs)
 					.OnClear(this, &FUAFAnimNodeDescExDetails::OnClearBaseNode)
+					// The base gets no input pose, so a modifier there would wrap nothing. Modifiers go in the list instead
+					.AllowModifiers(false)
 					.AssetReferenceFilter(AssetReferenceFilter)
 					.ThumbnailPool(StructCustomizationUtils.GetThumbnailPool())
 					.PropertyHandle(DataListHandle)
@@ -286,13 +288,43 @@ namespace UE::UAF::AnimNodeEditor
 
 		if (Asset && FUAFAnimNodeDataFactory::IsAssetRegistered(Asset->GetClass()))
 		{
+			// The base gets no input pose, so the factory refuses an asset that would make a modifier there. A
+			// refused asset leaves the base as it was. Each base is made separately, because it keeps the settings of
+			// the base it replaces. The bases are made before the transaction, so an asset that every descriptor
+			// refuses changes nothing and dirties nothing
+			TArray<TInstancedStruct<FUAFAnimNodeDesc>> NewBases;
+			bool bAnyRefused = false;
+			DataListHandle->EnumerateConstRawData([Asset, &NewBases, &bAnyRefused](const void* RawData, const int32 DataIndex, const int32 NumDatas)
+				{
+					TInstancedStruct<FUAFAnimNodeDesc>& NewBase = NewBases.AddDefaulted_GetRef();
+					if (RawData != nullptr)
+					{
+						const FUAFAnimNodeDescEx* DataList = static_cast<const FUAFAnimNodeDescEx*>(RawData);
+						NewBase = FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectForSlot(Asset, DataList->GetBase(), /*bAllowModifiers*/ false);
+						bAnyRefused |= !NewBase.IsValid();
+					}
+					return true;
+				});
+
+			if (bAnyRefused)
+			{
+				FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification(Asset);
+			}
+
+			if (!NewBases.ContainsByPredicate([](const TInstancedStruct<FUAFAnimNodeDesc>& NewBase) { return NewBase.IsValid(); }))
+			{
+				return;
+			}
+
 			FScopedTransaction ScopedTransaction(LOCTEXT("UAFSetBaseNodeFromAsset", "Set Base Node From Asset"));
 			DataListHandle->NotifyPreChange();
 
-			DataListHandle->EnumerateRawData([Asset](void* RawData, const int32 DataIndex, const int32 NumDatas)
+			DataListHandle->EnumerateRawData([&NewBases](void* RawData, const int32 DataIndex, const int32 NumDatas)
 				{
-					FUAFAnimNodeDescEx* DataList = static_cast<FUAFAnimNodeDescEx*>(RawData);
-					DataList->SetBase(FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectWithSettings(Asset, DataList->GetBase()));
+					if (RawData != nullptr && NewBases.IsValidIndex(DataIndex) && NewBases[DataIndex].IsValid())
+					{
+						static_cast<FUAFAnimNodeDescEx*>(RawData)->SetBase(NewBases[DataIndex]);
+					}
 					return true;
 				});
 

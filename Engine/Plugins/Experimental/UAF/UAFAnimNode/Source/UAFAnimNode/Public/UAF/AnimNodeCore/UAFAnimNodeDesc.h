@@ -89,8 +89,9 @@ namespace UE::UAF
 		 * Can be called more than once for the same saved descriptor. A FUAFAnimNodeDescEx saves its baked node
 		 * as well as its authored halves, each copy converts itself when it loads, and only the result from the
 		 * authored halves is kept. So return the same result each time, and have no side effects such as a log
-		 * line or an ensure. A replacement is not asked again, so an implementation cannot rely on a chain of
-		 * upgrades.
+		 * line or an ensure. The one exception is state that the replacement owns and releases when it is
+		 * destroyed, such as a pending deferred refresh that a descriptor carries over to its replacement. A
+		 * replacement is not asked again, so an implementation cannot rely on a chain of upgrades.
 		 * Return an invalid struct when this descriptor holds nothing to convert, so that a resaved asset loads
 		 * without a change.
 		 *
@@ -114,6 +115,18 @@ namespace UE::UAF
 		 * load anything on its behalf.
 		 */
 		virtual void Validate(IUAFAnimNodeDescValidationSink& Sink) const
+		{
+		}
+
+		/**
+		 * Called after an editor action gave this descriptor a new asset and kept its other settings.
+		 *
+		 * The editor factory builds this descriptor as a copy of the one it replaces, and takes from the new asset
+		 * only the values that differ from their defaults. So a value that the previous asset derived can survive
+		 * where the new asset derives the default, for example an empty list. Override this to rebuild the data
+		 * that this descriptor derives from its asset.
+		 */
+		virtual void PostAssetReplaced()
 		{
 		}
 #endif

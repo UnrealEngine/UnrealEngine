@@ -28,7 +28,10 @@ namespace UE::UAF
 	/**
 	 * FUAFControlRigDesc
 	 *
-	 * Anim node to apply and run a Control Rig asset.
+	 * Anim node to run a Control Rig asset that produces a full pose.
+	 *
+	 * This node has no input pin. A rig that modifies an incoming pose belongs in
+	 * FUAFControlRigModifierDesc instead, and UE::UAF::ControlRig::GetControlRigKind tells the two apart.
 	 *
 	 * CRITICAL NOTE: To handle a ControlRig asset that isn't yet loaded in the editor, we defer the refresh (see below).
 	 *                It means that while this type can be safely copied and moved, it cannot be trivially relocated via
@@ -43,11 +46,21 @@ namespace UE::UAF
 	{
 		GENERATED_BODY()
 
-		// Optional input
-		UPROPERTY(EditAnywhere, Category = Properties)
-		FUAFAnimNodeDescEx Input;
-
 	private:
+#if WITH_EDITORONLY_DATA
+		/**
+		 * The input pose this node used to wrap, kept only so old content can be converted.
+		 *
+		 * A stored tree keeps its children on the descriptor, so this is where the old subtree lands when
+		 * such a tree loads. An authored graph node keeps its children as pin links instead, so this stays
+		 * empty there and Upgrade reads the link. Deprecated, so the child entry scan does not give it a pin.
+		 *
+		 * Delete this and Upgrade together once every asset has been resaved.
+		 */
+		UPROPERTY()
+		FUAFAnimNodeDescEx Input_DEPRECATED;
+#endif
+
 		UPROPERTY(EditAnywhere, Category = Properties, DisplayName = "Control Rig", meta = (DisallowCreateNew))
 		FControlRigAssetStrongReference ControlRigReference;
 
@@ -76,11 +89,11 @@ namespace UE::UAF
 		USkeleton* GetSkeleton() const;
 
 		// Sets the skeleton used to source Rig Controls
-		void SetSkeleton(USkeleton* Skeleton);
+		void SetSkeleton(USkeleton* InSkeleton);
 #endif
 
-#if WITH_EDITOR
-		// Returns the preview skeleton
+#if WITH_EDITORONLY_DATA
+		// Returns the preview skeleton. Without the editor, only an explicit Skeleton can provide one
 		UE_API USkeleton* GetPreviewSkeleton() const;
 #endif
 
@@ -93,6 +106,15 @@ namespace UE::UAF
 		UE_API virtual FName GetAssetPropertyName() const override;
 
 #if WITH_EDITORONLY_DATA
+		// FUAFAnimNodeDesc impl
+		UE_API virtual TInstancedStruct<FUAFAnimNodeDesc> Upgrade(TConstArrayView<FName> ConnectedInputNames) const override;
+		UE_API virtual void Validate(IUAFAnimNodeDescValidationSink& Sink) const override;
+		UE_API virtual void PostAssetReplaced() override;
+
+		// The pin this node declared before it lost its input, which an authored graph node still holds a
+		// link on. Upgrade reads it by name, because the pin outlives the entry that created it
+		static UE_API const FName OldInputPinName;
+
 		// Rebuilds our cached data if an earlier refresh had to be deferred because the ControlRig asset
 		// wasn't loaded yet. Game thread only, and safe to call when nothing is pending.
 		UE_API void ConditionalRefresh();
@@ -148,7 +170,8 @@ namespace UE::UAF
 		friend Editor::FControlRigDescCustomization;
 	};
 
-	// Runs a Control Rig on the pose of its Input child, as a post AnimOp. A null pose stands in when Input is unset
+	// Runs a Control Rig that produces a full pose. It has no input pin, but it is not a leaf: its AnimOp consumes one
+	// pose, so it keeps a null pose child to put one on the evaluation stack
 	class FUAFControlRig : public FUAFAnimNode
 	{
 	public:
@@ -181,7 +204,7 @@ namespace UE::UAF
 	{
 		ControlRigReference = Reference;
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 		Refresh();
 #endif
 	}

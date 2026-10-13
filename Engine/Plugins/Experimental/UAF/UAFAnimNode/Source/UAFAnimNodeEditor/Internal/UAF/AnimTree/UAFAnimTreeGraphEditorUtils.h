@@ -23,7 +23,8 @@ namespace UE::UAF::AnimNodeEditor::AnimTreeGraph
 
 	/**
 	 * Assign an Asset to a Node, keeping whatever settings survive the change of descriptor type.
-	 * Returns false and leaves the node unchanged when the asset has no registered factory.
+	 * Returns false and leaves the node unchanged when the asset has no registered factory, or when the factory refuses
+	 * it. An asset of a registered class that the factory refuses also shows a notification.
 	 */
 	UE_API bool SetNodeAsset(UUAFAnimTreeEdGraphNode& Node, UObject* Asset);
 

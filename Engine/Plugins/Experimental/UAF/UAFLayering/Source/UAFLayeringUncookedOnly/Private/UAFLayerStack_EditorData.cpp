@@ -512,8 +512,7 @@ void UUAFLayerStack_EditorData::MoveLayerToIndex(const TNonNullPtr<UUAFLayer> La
 
 TObjectPtr<UUAFLayer> UUAFLayerStack_EditorData::AddDefaultAssetBasedLayer(const FAssetData& InAsset)
 {
-	const FScopedTransaction Transaction(LOCTEXT("AddLayerAction", "Add Layer"));
-	Modify();
+	FScopedTransaction Transaction(LOCTEXT("AddLayerAction", "Add Layer"));
 
 	UUAFLayer* NewLayer = NewObject<UUAFLayer>(this, NAME_None, RF_Transactional);
 	if (!NewLayer)
@@ -522,15 +521,22 @@ TObjectPtr<UUAFLayer> UUAFLayerStack_EditorData::AddDefaultAssetBasedLayer(const
 		return nullptr;
 	}
 
+	// Before the layer joins the stack: the drop target filters on asset registry data, which can be out of date, and
+	// SetLayerAsset checks the loaded asset again. A refused asset adds no empty layer and leaves no undo entry
+	FUAFLayerAssetProvider NewContentProvider;
+	NewContentProvider.SetOwningLayer(NewLayer);
+	if (!NewContentProvider.SetLayerAsset(InAsset.GetAsset()))
+	{
+		Transaction.Cancel();
+		return nullptr;
+	}
+
+	Modify();
 	if (Layers.Add(NewLayer) == INDEX_NONE)
 	{
 		UE_LOGF(LogAnimation, Error, "UUAFLayerStack_EditorData::AddDefaultAssetBasedLayer: Failed to add new layer to layer array!");
 		return nullptr;
 	}
-	
-	FUAFLayerAssetProvider NewContentProvider;
-	NewContentProvider.SetOwningLayer(NewLayer);
-	NewContentProvider.SetLayerAsset(InAsset.GetAsset());
 
 	NewLayer->SetLayerContentProvider(TInstancedStruct<FUAFLayerAssetProvider>::Make(NewContentProvider));
 	NewLayer->SetLayerBlendProvider(TInstancedStruct<FUAFDefaultBlendProvider>::Make());

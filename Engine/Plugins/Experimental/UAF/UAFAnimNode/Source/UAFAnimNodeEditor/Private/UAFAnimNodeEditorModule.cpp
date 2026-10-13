@@ -89,6 +89,12 @@ namespace Private
 		}
 	}
 
+	/** Whether the factory makes a graph node for Asset. A graph takes modifiers, so only an asset refused everywhere fails. */
+	static bool CanMakeGraphNodeFromAsset(const UObject* Asset)
+	{
+		return FUAFAnimNodeDataFactory::IsAssetAllowed(Asset, FUAFAnimNodeDataFactory::FAssetFilterContext());
+	}
+
 }
 
 void FModule::StartupModule()
@@ -238,8 +244,9 @@ void FModule::RegisterAnimTreeGraphEditor()
 	// The graph and its asset drop handling live in UAFAnimNodeUncookedOnly so hand it the two calls it needs.
 	//  todo: the Anim Node Data factory will be moved into the runtime soon for unrelated reasons.  At that point, we can remove this bridge
 	using FFactoryBridge = UncookedOnly::AnimTreeGraph::FUAFAnimNodeDescFactoryBridge;
-	FFactoryBridge::IsAssetSupported.BindStatic(&FUAFAnimNodeDataFactory::IsAssetRegistered);
+	FFactoryBridge::IsAssetSupported.BindStatic(&Private::CanMakeGraphNodeFromAsset);
 	FFactoryBridge::MakeDescFromAsset.BindStatic(&FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectWithSettings);
+	FFactoryBridge::SpawnAssetRefusedNotification.BindStatic(&FUAFAnimNodeDataFactory::SpawnAssetRefusedNotification);
 
 	// The compile also lives in uncooked only, and calls this callback to update node widgets
 	using FEditorHooks = UncookedOnly::AnimTreeGraph::FUAFAnimTreeGraphEditorHooks;
@@ -532,6 +539,7 @@ void FModule::UnregisterAnimTreeGraphEditor()
 	using FFactoryBridge = UncookedOnly::AnimTreeGraph::FUAFAnimNodeDescFactoryBridge;
 	FFactoryBridge::IsAssetSupported.Unbind();
 	FFactoryBridge::MakeDescFromAsset.Unbind();
+	FFactoryBridge::SpawnAssetRefusedNotification.Unbind();
 
 	using FEditorHooks = UncookedOnly::AnimTreeGraph::FUAFAnimTreeGraphEditorHooks;
 	FEditorHooks::OnCompilerMessagesChanged.Unbind();
