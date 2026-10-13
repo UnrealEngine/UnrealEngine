@@ -1690,7 +1690,11 @@ void FViewInfo::SetupUniformBufferParameters(
 	// This should probably be in SetupCommonViewUniformBufferParameters, but drags in too many dependencies
 	UpdateNoiseTextureParameters(ViewUniformShaderParameters);
 
-	SetupDefaultGlobalDistanceFieldUniformBufferParameters(ViewUniformShaderParameters);
+	// Initialize global distance field members to defaults, because View.GlobalDistanceFieldInfo is not valid yet
+	if (!GlobalDistanceFieldInfo.bInitialized)
+	{
+		SetupDefaultGlobalDistanceFieldUniformBufferParameters(ViewUniformShaderParameters);
+	}
 
 	int32 VolumetricFogViewGridPixelSize;
 	int32 VolumetricFogResourceGridPixelSize;

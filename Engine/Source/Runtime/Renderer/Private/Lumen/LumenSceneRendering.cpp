@@ -2881,6 +2881,9 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 				SharedView->CachedViewUniformShaderParameters = MakeUnique<FViewUniformShaderParameters>();
 				ViewParametersUtils::CopyViewParametersOnly(*SharedView->CachedViewUniformShaderParameters, *Views[0].CachedViewUniformShaderParameters);
 
+				// Main view global distance field is setup for a different camera location, so disable it for materials during card capture
+				FViewInfo::SetupDefaultGlobalDistanceFieldUniformBufferParameters(*SharedView->CachedViewUniformShaderParameters);
+
 				// Resources needed by Substrate
 				SharedView->CachedViewUniformShaderParameters->ShadingEnergyDiffuseTexture		= Views[0].CachedViewUniformShaderParameters->ShadingEnergyDiffuseTexture;
 				SharedView->CachedViewUniformShaderParameters->ShadingEnergyClothSpecTexture	= Views[0].CachedViewUniformShaderParameters->ShadingEnergyClothSpecTexture;
