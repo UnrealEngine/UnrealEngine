@@ -312,6 +312,14 @@ namespace RigVMTypeUtils
 
 	RIGVM_API bool AreCompatible(const FProperty* InSourceProperty, const FProperty* InTargetProperty);
 
+	// True if importing a value of this type from text could resolve or name a reference. Denies object, soft
+	// object, interface, field path, delegate and text (string table) properties at any depth, class and function
+	// types, and every struct with a native ImportTextItem (whose parsing reflection cannot see) other than a
+	// short list of importers read and known to be inert, such as FGuid and FGameplayTag.
+	RIGVM_API bool CanTextImportResolveReference(const FProperty* InProperty);
+	RIGVM_API bool CanTextImportResolveReference(const UStruct* InStruct);
+	RIGVM_API bool CanTextImportResolveReference(const FRigVMTemplateArgumentType& InType);
+
 	RIGVM_API FString GetPluginName(const UObject* InObject);
 	RIGVM_API TArray<FString> GetPluginModulePrefixes(const IPlugin& InPlugin);
 

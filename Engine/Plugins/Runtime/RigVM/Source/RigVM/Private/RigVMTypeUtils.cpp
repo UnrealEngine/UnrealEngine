@@ -10,8 +10,10 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/UserDefinedEnum.h"
 #include "RigVMCore/RigVMExternalVariable.h"
+#include "RigVMCore/RigVMTemplate.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/LinkerLoad.h"
+#include "UObject/PropertyOptional.h"
 #include "Interfaces/IPluginManager.h"
 
 
@@ -639,6 +641,163 @@ bool RigVMTypeUtils::AreCompatible(const FProperty* InSourceProperty, const FPro
 		}
 	}
 	return bCompatible;
+}
+
+namespace
+{
+	using FVisitedStructs = TSet<const UStruct*, DefaultKeyFuncs<const UStruct*>, TInlineSetAllocator<8>>;
+
+	bool CanTextImportResolveReferenceRecursive(const FProperty* InProperty, FVisitedStructs& InOutVisited);
+
+	// Native importers whose code was read and parses text into the struct's own data with no object lookup:
+	// FGuid, FDateTime, FTimespan (Guid.cpp, DateTime.cpp, Timespan.cpp), FKey (InputCoreTypes.cpp), FGameplayTag
+	// and FGameplayTagContainer (GameplayTagContainer.cpp, a tag table lookup). Add to this list only after reading
+	// the importer; everything not listed is refused.
+	bool IsInertNativeTextImporter(const UScriptStruct* InStruct)
+	{
+		struct FInertImporter
+		{
+			FName PackageName;
+			FName StructName;
+		};
+		static const FInertImporter InertImporters[] = {
+			{ FName("/Script/CoreUObject"), FName("Guid") },
+			{ FName("/Script/CoreUObject"), FName("DateTime") },
+			{ FName("/Script/CoreUObject"), FName("Timespan") },
+			{ FName("/Script/InputCore"), FName("Key") },
+			{ FName("/Script/GameplayTags"), FName("GameplayTag") },
+			{ FName("/Script/GameplayTags"), FName("GameplayTagContainer") },
+		};
+
+		const FName PackageName = InStruct->GetOutermost()->GetFName();
+		const FName StructName = InStruct->GetFName();
+		for(const FInertImporter& InertImporter : InertImporters)
+		{
+			if(InertImporter.PackageName == PackageName && InertImporter.StructName == StructName)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool CanTextImportResolveReferenceRecursive(const UStruct* InStruct, FVisitedStructs& InOutVisited)
+	{
+		if(InStruct == nullptr)
+		{
+			return false;
+		}
+		if(InStruct->IsA<UClass>() || InStruct->IsA<UFunction>())
+		{
+			return true;
+		}
+
+		// UHT rejects array recursion today; the visited set keeps the walk correct if that or user-defined structs ever allow it.
+		bool bAlreadyVisited = false;
+		InOutVisited.Add(InStruct, &bAlreadyVisited);
+		if(bAlreadyVisited)
+		{
+			return false;
+		}
+
+		// Text import takes one of two paths. Without a native ImportTextItem it imports member by member, and
+		// every member is a property class this walk classifies. With one, C++ parses the text and reflection
+		// says nothing about what it finds or loads (FSoftObjectPath, FInstancedStruct, FPrimaryAssetId), so
+		// such a struct is refused unless its importer is on the inert list above.
+		if(const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InStruct))
+		{
+			if(const UScriptStruct::ICppStructOps* CppStructOps = ScriptStruct->GetCppStructOps())
+			{
+				if(CppStructOps->HasImportTextItem())
+				{
+					return !IsInertNativeTextImporter(ScriptStruct);
+				}
+			}
+		}
+		for(TFieldIterator<FProperty> It(InStruct); It; ++It)
+		{
+			if(CanTextImportResolveReferenceRecursive(*It, InOutVisited))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool CanTextImportResolveReferenceRecursive(const FProperty* InProperty, FVisitedStructs& InOutVisited)
+	{
+		if(InProperty == nullptr)
+		{
+			return false;
+		}
+		// Value classes whose import parses the text itself. Everything else is refused: objects, soft and weak
+		// references, interfaces, field paths, delegates, FText (LOCTABLE("Table", "Key") finds or loads a string
+		// table asset by path) and any property class added later.
+		if(InProperty->IsA<FBoolProperty>() ||
+			InProperty->IsA<FNumericProperty>() ||
+			InProperty->IsA<FEnumProperty>() ||
+			InProperty->IsA<FStrProperty>() ||
+			InProperty->IsA<FNameProperty>())
+		{
+			return false;
+		}
+		if(const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
+		{
+			return CanTextImportResolveReferenceRecursive(StructProperty->Struct, InOutVisited);
+		}
+		if(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InProperty))
+		{
+			return CanTextImportResolveReferenceRecursive(ArrayProperty->Inner, InOutVisited);
+		}
+		if(const FSetProperty* SetProperty = CastField<FSetProperty>(InProperty))
+		{
+			return CanTextImportResolveReferenceRecursive(SetProperty->ElementProp, InOutVisited);
+		}
+		if(const FMapProperty* MapProperty = CastField<FMapProperty>(InProperty))
+		{
+			return CanTextImportResolveReferenceRecursive(MapProperty->KeyProp, InOutVisited) ||
+				CanTextImportResolveReferenceRecursive(MapProperty->ValueProp, InOutVisited);
+		}
+		if(const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(InProperty))
+		{
+			return CanTextImportResolveReferenceRecursive(OptionalProperty->GetValueProperty(), InOutVisited);
+		}
+		return true;
+	}
+}
+
+bool RigVMTypeUtils::CanTextImportResolveReference(const FProperty* InProperty)
+{
+	FVisitedStructs Visited;
+	return CanTextImportResolveReferenceRecursive(InProperty, Visited);
+}
+
+bool RigVMTypeUtils::CanTextImportResolveReference(const UStruct* InStruct)
+{
+	FVisitedStructs Visited;
+	return CanTextImportResolveReferenceRecursive(InStruct, Visited);
+}
+
+bool RigVMTypeUtils::CanTextImportResolveReference(const FRigVMTemplateArgumentType& InType)
+{
+	if(InType.CPPTypeObject)
+	{
+		// A UEnum is not a UStruct and casts to null, which classifies as safe: enum import is a name lookup
+		// inside the enum and touches no object.
+		return CanTextImportResolveReference(Cast<UStruct>(InType.CPPTypeObject.Get()));
+	}
+
+	FString BaseCPPType = InType.CPPType.ToString();
+	while(IsArrayType(BaseCPPType))
+	{
+		BaseCPPType = BaseTypeFromArrayType(BaseCPPType);
+	}
+
+	// FText import accepts LOCTABLE("Table", "Key"), which finds or loads the string table asset by path
+	// (FTextHistory_StringTableEntry::ReadFromBuffer). The registry already refuses a bare FText pin (no type
+	// object), so this mostly matters for text members, classified by the property walk; the name check and the
+	// denial of any type that should carry a type object but lost it keep the function total.
+	return BaseCPPType == FTextType || RequiresCPPTypeObject(BaseCPPType);
 }
 
 FString RigVMTypeUtils::GetPluginName(const UObject* InObject)

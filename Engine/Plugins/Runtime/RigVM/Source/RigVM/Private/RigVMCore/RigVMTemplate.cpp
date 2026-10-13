@@ -2406,6 +2406,15 @@ bool FRigVMTemplate::UpdateArgumentTypes_Impl(
 	TArray<FRigVMTemplateTypeMap, TInlineAllocator<1>>& InOutTypesArray)
 {
 	InOutTypesArray.Reset();
+
+	// A type registered after the template was built still has to pass the primary argument's filter; its
+	// category views apply the filter on every query, so a permutation added here would be one the argument
+	// never reports. Other category arguments are not checked here; no template filters more than one.
+	if(InPrimaryArgument.FilterType && !InPrimaryArgument.FilterType(InPrimaryTypeIndex, InRegistry))
+	{
+		return true;
+	}
+
 	if(InFactory)
 	{
 		InFactory->GetPermutationsFromArgumentType(InPrimaryArgument.Name, InPrimaryTypeIndex, InOutTypesArray, InRegistry);
