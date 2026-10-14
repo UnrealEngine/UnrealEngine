@@ -138,8 +138,9 @@ float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex, uint Clu
 	{
 		const uint AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
 
-		const uint PageIndex = ClusterID & NANITE_MAX_GPU_PAGES_MASK;
-		const uint ClusterIndex = (ClusterID >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+		uint PageIndex;
+		uint ClusterIndex;
+		UnpackRayTracingClusterID(ClusterID, PageIndex, ClusterIndex);
 
 		GetNaniteTriangleEdges(
 			PageIndex,

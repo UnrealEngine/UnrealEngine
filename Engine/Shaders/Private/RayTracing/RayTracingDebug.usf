@@ -323,8 +323,9 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 		const float3 TriangleColor = IntToColor(MurmurAdd(Payload.GPUSceneInstanceId, Payload.TriangleIndex));
 
 #if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
-		const uint PageIndex = Payload.ClusterId & NANITE_MAX_GPU_PAGES_MASK;
-		const uint ClusterIndex = (Payload.ClusterId >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+		uint PageIndex;
+		uint ClusterIndex;
+		UnpackRayTracingClusterID(Payload.ClusterId, PageIndex, ClusterIndex);
 		const float3 ClusterColor = IntToColor(MurmurAdd(PageIndex, ClusterIndex)); // match NaniteVisualize.usf
 #endif
 

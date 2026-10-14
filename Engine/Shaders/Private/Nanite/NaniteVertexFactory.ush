@@ -1328,8 +1328,7 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 		// This also applies to the base instance of the assembly not just part instances, because we can't tell which is which here either.
 		bUseTLASPartTransform = PrimitiveData.NaniteAssemblyTransformCount > 0;
 
-		PageIndex = HitClusterID & NANITE_MAX_GPU_PAGES_MASK;
-		ClusterIndex = (HitClusterID >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+		UnpackRayTracingClusterID(HitClusterID, PageIndex, ClusterIndex);
 		TriIndex = HitPrimitiveIndex;
 	}
 	else
