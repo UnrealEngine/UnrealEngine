@@ -64,7 +64,8 @@ namespace UE::Subsonic::Editor::Test
 		{
 			using namespace SelectActionMenuTestPrivate;
 
-			USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr;
+			ASSERT_THAT(IsNotNull(GEditor));
+			USubsonicEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>();
 			ASSERT_THAT(IsNotNull(EditorSubsystem));
 
 			int32 NumListed = 0;
