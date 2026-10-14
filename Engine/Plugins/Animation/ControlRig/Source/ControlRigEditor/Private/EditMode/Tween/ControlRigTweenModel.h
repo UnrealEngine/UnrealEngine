@@ -228,11 +228,12 @@ bool TControlRigTweenModel<BlendFunction>::DoBlend(float InNormalizedValue)
 		return false;
 	}
 
-	const float ScaledBlendValue = ScaleBlendValue(InNormalizedValue); 
+	const float ScaledBlendValue = ScaleBlendValue(InNormalizedValue);
+	bool bBlended = false;
 	if (!KeySelection.KeyMap.IsEmpty())
 	{
 		using namespace UE::TweeningUtilsEditor;
-		BlendCurves_BySingleKey(*CurveEditor, KeySelection,
+		bBlended = BlendCurves_BySingleKey(*CurveEditor, KeySelection,
 			[this, ScaledBlendValue](
 				const FCurveModelID&,
 				const FContiguousKeyMapping::FContiguousKeysArray& AllBlendedKeys, const FContiguousKeys& CurrentBlendRange,
@@ -245,7 +246,7 @@ bool TControlRigTweenModel<BlendFunction>::DoBlend(float InNormalizedValue)
 
 	if (!ObjectSelection.ChannelsArray.IsEmpty())
 	{
-		BlendObjectSelection(SequencerPin, ScaledBlendValue);
+		bBlended |= BlendObjectSelection(SequencerPin, ScaledBlendValue);
 	}
 
 	// Extrapolation path: only runs when the active blend function opts in (e.g. BlendToTrajectory). For those, scrubbing
@@ -254,11 +255,11 @@ bool TControlRigTweenModel<BlendFunction>::DoBlend(float InNormalizedValue)
 	{
 		if (!ObjectSelection.ExtrapolationChannelsArray.IsEmpty())
 		{
-			BlendObjectSelectionExtrapolation(SequencerPin, ScaledBlendValue);
+			bBlended |= BlendObjectSelectionExtrapolation(SequencerPin, ScaledBlendValue);
 		}
 	}
 
-	return false;
+	return bBlended;
 }
 
 template <TweeningUtilsEditor::EBlendFunction BlendFunction>

@@ -32,6 +32,13 @@ namespace UE::ControlRigEditor::Tests
 		return ReadNames;
 	}
 
+	// Python-only functions exposed to MCP; they add no Blueprint surface.
+	static const TSet<FName>& GetSequencerEditorLibraryPythonOnlyTools()
+	{
+		static const TSet<FName> Names = { "SmartReduceSection", "BakeConstraintsWithSettings" };
+		return Names;
+	}
+
 	// Script functions intentionally not exposed to MCP: deprecated, interactive state, or output-only reference parameters.
 	static const TSet<FName>& GetSequencerEditorLibraryUnexposedFunctions()
 	{
@@ -82,7 +89,15 @@ bool FControlRigEditorSequencerAIToolsSurfaceTest::RunTest(const FString& Parame
 
 		++ToolCount;
 		TestTrue(FString::Printf(TEXT("%s uses static dispatch"), *Name.ToString()), Function->HasAnyFunctionFlags(FUNC_Static));
-		TestTrue(FString::Printf(TEXT("%s keeps its Blueprint signature"), *Name.ToString()), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
+		if (GetSequencerEditorLibraryPythonOnlyTools().Contains(Name))
+		{
+			TestTrue(FString::Printf(TEXT("%s is Python callable"), *Name.ToString()), Function->HasMetaData(TEXT("PythonCallable")));
+			TestFalse(FString::Printf(TEXT("%s adds no Blueprint surface"), *Name.ToString()), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
+		}
+		else
+		{
+			TestTrue(FString::Printf(TEXT("%s keeps its Blueprint signature"), *Name.ToString()), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
+		}
 
 		const bool bRead = ReadNames.Contains(Name);
 		ReadCount += bRead ? 1 : 0;
@@ -91,7 +106,7 @@ bool FControlRigEditorSequencerAIToolsSurfaceTest::RunTest(const FString& Parame
 	}
 
 	TestEqual(TEXT("Every read tool exists"), ReadCount, ReadNames.Num());
-	TestEqual(TEXT("AI tool count"), ToolCount, 129);
+	TestEqual(TEXT("AI tool count"), ToolCount, 131);
 
 	for (const FName& Name : UnexposedNames)
 	{

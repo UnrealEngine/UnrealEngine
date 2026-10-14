@@ -64,10 +64,121 @@
 #include "ExtensionLibraries/MovieSceneSectionExtensions.h"
 #include "TrackEditors/CommonAnimationTrackEditor.h"
 #include "IMovieSceneLinkedAnimTrackProvider.h"
+#include "Sequencer/Scripting/ControlRigScriptingAccess.h"
+#include "Misc/ScopeExit.h"
+#include "HAL/FileManager.h"
+#include "UObject/Stack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigSequencerEditorLibrary)
 
 #define LOCTEXT_NAMESPACE "ControlrigSequencerEditorLibrary"
+
+static TSharedPtr<ISequencer> GetSequencerFromAsset()
+{
+	//if getting sequencer from level sequence need to use the current(leader), not the focused
+	ULevelSequence* LevelSequence = ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence();
+	if (!LevelSequence)
+	{
+		return nullptr;
+	}
+	IAssetEditorInstance* AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(LevelSequence, false);
+	ILevelSequenceEditorToolkit* LevelSequenceEditor = static_cast<ILevelSequenceEditorToolkit*>(AssetEditor);
+	TSharedPtr<ISequencer> Sequencer = LevelSequenceEditor ? LevelSequenceEditor->GetSequencer() : nullptr;
+	if (Sequencer.IsValid() == false)
+	{
+		UE_LOGF(LogControlRig, Error, "Can not open Sequencer for the LevelSequence %ls", *(LevelSequence->GetPathName()));
+	}
+	return Sequencer;
+}
+
+namespace UE::ControlRigEditor::SequencerLibraryScripting
+{
+	using namespace UE::ControlRigEditor::Scripting;
+
+	/** Returns the open Sequencer, or raises and returns null when no level sequence is open. */
+	static TSharedPtr<ISequencer> RequireSequencer(const TCHAR* FunctionName)
+	{
+		TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence() ? GetSequencerFromAsset() : nullptr;
+		if (!Sequencer.IsValid())
+		{
+			RaiseError(FString::Printf(TEXT("%s: No level sequence is open in Sequencer"), FunctionName));
+		}
+		return Sequencer;
+	}
+
+	/** Returns the open Sequencer when LevelSequence is valid and is its focused sequence; raises and returns null otherwise. */
+	static TSharedPtr<ISequencer> RequireFocusedSequencer(const ULevelSequence* LevelSequence, const TCHAR* FunctionName)
+	{
+		if (!CheckMovieScene(LevelSequence, false, FunctionName))
+		{
+			return nullptr;
+		}
+		TSharedPtr<ISequencer> Sequencer = RequireSequencer(FunctionName);
+		if (Sequencer.IsValid() && Sequencer->GetFocusedMovieSceneSequence() != LevelSequence)
+		{
+			RaiseError(FString::Printf(TEXT("%s: Level sequence '%s' is not the sequence focused in Sequencer"), FunctionName, *LevelSequence->GetName()));
+			return nullptr;
+		}
+		return Sequencer;
+	}
+
+	/** Returns the active Control Rig Animation Mode, or raises and returns null when it is not active. */
+	static FControlRigEditMode* RequireAnimationMode(const TCHAR* FunctionName)
+	{
+		FControlRigEditMode* ControlRigEditMode = IsRunningCommandlet() ? nullptr
+			: static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+		if (!ControlRigEditMode)
+		{
+			RaiseError(FString::Printf(TEXT("%s: Animation Mode is not active"), FunctionName));
+		}
+		return ControlRigEditMode;
+	}
+
+	/** Returns the named control, or raises and returns null when the rig is null or has no such control. */
+	static FRigControlElement* RequireControl(UControlRig* ControlRig, FName ControlName, const TCHAR* FunctionName)
+	{
+		if (!CheckNotNull(ControlRig, FunctionName, TEXT("The Control Rig is null")))
+		{
+			return nullptr;
+		}
+		FRigControlElement* ControlElement = ControlRig->FindControl(ControlName);
+		if (!ControlElement)
+		{
+			RaiseError(FString::Printf(TEXT("%s: Control '%s' does not exist on Control Rig '%s'"), FunctionName, *ControlName.ToString(), *ControlRig->GetName()));
+		}
+		return ControlElement;
+	}
+
+	/** Returns the section as a Control Rig section, or raises and returns null when it is null, not a Control Rig section, or inaccessible. */
+	static UMovieSceneControlRigParameterSection* RequireControlRigSection(UMovieSceneSection* Section, bool bRequireWritable, const TCHAR* FunctionName)
+	{
+		if (!CheckAccess(Section, bRequireWritable, FunctionName, TEXT("The section is null")))
+		{
+			return nullptr;
+		}
+		UMovieSceneControlRigParameterSection* ControlRigSection = Cast<UMovieSceneControlRigParameterSection>(Section);
+		if (!ControlRigSection)
+		{
+			RaiseError(FString::Printf(TEXT("%s: Section '%s' is not a Control Rig section"), FunctionName, *Section->GetName()));
+		}
+		return ControlRigSection;
+	}
+
+	/** Returns the track as a Control Rig track, or raises and returns null when it is null, not a Control Rig track, or inaccessible. */
+	static UMovieSceneControlRigParameterTrack* RequireControlRigTrack(UMovieSceneTrack* Track, bool bRequireWritable, const TCHAR* FunctionName)
+	{
+		if (!CheckAccess(Track, bRequireWritable, FunctionName, TEXT("The track is null")))
+		{
+			return nullptr;
+		}
+		UMovieSceneControlRigParameterTrack* ControlRigTrack = Cast<UMovieSceneControlRigParameterTrack>(Track);
+		if (!ControlRigTrack)
+		{
+			RaiseError(FString::Printf(TEXT("%s: Track '%s' is not a Control Rig track"), FunctionName, *Track->GetName()));
+		}
+		return ControlRigTrack;
+	}
+}
 
 TArray<FName> UControlRigSequencerEditorLibrary::GetToolsToHide_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
 {
@@ -85,8 +196,7 @@ TArray<FName> UControlRigSequencerEditorLibrary::GetToolsToHide_Implementation(c
 TArray<UControlRig*> UControlRigSequencerEditorLibrary::GetVisibleControlRigs()
 {
 	TArray<UControlRig*> ControlRigs;
-	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
-	if (ControlRigEditMode)
+	if (FControlRigEditMode* ControlRigEditMode = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationMode(TEXT("GetVisibleControlRigs")))
 	{
 		ControlRigs = ControlRigEditMode->GetControlRigsArray(true /*bIsVisible*/);
 	}
@@ -96,7 +206,11 @@ TArray<UControlRig*> UControlRigSequencerEditorLibrary::GetVisibleControlRigs()
 TArray<FControlRigSequencerBindingProxy> UControlRigSequencerEditorLibrary::GetControlRigs(ULevelSequence* LevelSequence)
 {
 	TArray<FControlRigSequencerBindingProxy> ControlRigBindingProxies;
-	if (LevelSequence)
+	// Asset permission checks apply to script callers only; editor callers keep a plain null check.
+	const bool bIsScriptCall = FFrame::GetThreadLocalTopStackFrame() != nullptr;
+	const bool bValidSequence = bIsScriptCall ? UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, false, TEXT("GetControlRigs")) != nullptr
+		: (LevelSequence && LevelSequence->GetMovieScene());
+	if (bValidSequence)
 	{
 		const UMovieScene* MovieScene = LevelSequence->GetMovieScene();
 		if (MovieScene)
@@ -131,6 +245,10 @@ static TArray<UObject*> GetBoundObjects(UWorld* World, ULevelSequence* LevelSequ
 
 	ULevelSequencePlayer* Player = ULevelSequencePlayer::CreateLevelSequencePlayer(World, LevelSequence, Settings, *OutActor);
 	*OutPlayer = Player;
+	if (!Player || !Player->GetEvaluationState())
+	{
+		return {};
+	}
 
 	// Evaluation needs to occur in order to obtain spawnables
 	Player->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(LevelSequence->GetMovieScene()->GetPlaybackRange().GetLowerBoundValue().Value, EUpdatePositionMethod::Play));
@@ -213,27 +331,6 @@ static void AcquireSkeletonAndSkelMeshCompFromObject(UObject* BoundObject, USkel
 	}
 }
 
-static TSharedPtr<ISequencer> GetSequencerFromAsset()
-{
-	//if getting sequencer from level sequence need to use the current(leader), not the focused
-	ULevelSequence* LevelSequence = ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence();
-	if (!LevelSequence)
-	{
-		// No level sequence open at all. Reachable from script callers (see
-		// AddControlRigToBinding), so report it rather than dereferencing null
-		// in the error path below.
-		UE_LOGF(LogControlRig, Error, "Can not open Sequencer: no current LevelSequence.");
-		return nullptr;
-	}
-	IAssetEditorInstance* AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(LevelSequence, false);
-	ILevelSequenceEditorToolkit* LevelSequenceEditor = static_cast<ILevelSequenceEditorToolkit*>(AssetEditor);
-	TSharedPtr<ISequencer> Sequencer = LevelSequenceEditor ? LevelSequenceEditor->GetSequencer() : nullptr;
-	if (Sequencer.IsValid() == false)
-	{
-		UE_LOGF(LogControlRig, Error, "Can not open Sequencer for the LevelSequence %ls", *(LevelSequence->GetPathName()));
-	}
-	return Sequencer;
-}
 
 UMovieSceneControlRigParameterTrack* UControlRigSequencerEditorLibrary::AddControlRigToBinding(ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef, FGuid ObjectBinding, UControlRig* InExistingControlRig, bool bIsAdditiveControlRig, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback)
 {
@@ -291,6 +388,15 @@ UMovieSceneControlRigParameterTrack* UControlRigSequencerEditorLibrary::AddContr
 		{
 			ControlRig = InRef.CreateInstance(Track, FName(*ObjectName), RF_Transactional);
 			bSequencerOwnsControlRig = true;
+		}
+		if (ControlRig == nullptr)
+		{
+			UE_LOGF(LogControlRigEditor, Error, "Failed to create a Control Rig instance for %ls.", *ObjectName);
+			if (!InTrackCreationCallback)
+			{
+				OwnerMovieScene->RemoveTrack(*Track);
+			}
+			return nullptr;
 		}
 
 		ControlRig->Modify();
@@ -383,53 +489,81 @@ UMovieSceneTrack* UControlRigSequencerEditorLibrary::FindOrCreateControlRigTrack
 
 UMovieSceneTrack* UControlRigSequencerEditorLibrary::FindOrCreateControlRigTrackFromReference(UWorld* World, ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef, const FMovieSceneBindingProxy& InBinding, bool bIsLayeredControlRig)
 {
-	if (!InRef.IsValid())
+	using namespace UE::ControlRigEditor::Scripting;
+	static const TCHAR* FunctionName = TEXT("FindOrCreateControlRigTrackFromReference");
+
+	if (!InRef.IsValid() || !InRef.GetRigClass() || !InRef.GetRigClass()->IsChildOf(UControlRig::StaticClass()))
+	{
+		RaiseError(FString::Printf(TEXT("%s: The Control Rig reference is not a valid Control Rig class or asset"), FunctionName));
+		return nullptr;
+	}
+	UMovieScene* MovieScene = CheckMovieScene(LevelSequence, true, FunctionName);
+	if (!MovieScene)
 	{
 		return nullptr;
 	}
-
-	UMovieScene* MovieScene = InBinding.Sequence ? InBinding.Sequence->GetMovieScene() : nullptr;
-	UMovieSceneTrack* BaseTrack = nullptr;
-	if (LevelSequence && MovieScene && InBinding.BindingID.IsValid())
+	if (InBinding.Sequence != LevelSequence)
 	{
-		if (const FMovieSceneBinding* Binding = MovieScene->FindBinding(InBinding.BindingID))
+		RaiseError(FString::Printf(TEXT("%s: The binding does not belong to level sequence '%s'"), FunctionName, *LevelSequence->GetName()));
+		return nullptr;
+	}
+	const FMovieSceneBinding* Binding = InBinding.BindingID.IsValid() ? MovieScene->FindBinding(InBinding.BindingID) : nullptr;
+	if (!Binding)
+	{
+		RaiseError(FString::Printf(TEXT("%s: The binding does not exist in level sequence '%s'"), FunctionName, *LevelSequence->GetName()));
+		return nullptr;
+	}
+
+	TArray<UMovieSceneTrack*> Tracks = MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), Binding->GetObjectGuid(), NAME_None);
+	for (UMovieSceneTrack* AnyOleTrack : Tracks)
+	{
+		UMovieSceneControlRigParameterTrack* Track = Cast<UMovieSceneControlRigParameterTrack>(AnyOleTrack);
+		if (Track && Track->GetControlRig() && InRef.IsSourceOf(Track->GetControlRig()))
 		{
-			TArray<UMovieSceneTrack*> Tracks = MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), Binding->GetObjectGuid(), NAME_None);
-			for (UMovieSceneTrack* AnyOleTrack : Tracks)
-			{
-				UMovieSceneControlRigParameterTrack* Track = Cast<UMovieSceneControlRigParameterTrack>(AnyOleTrack);
-				if (Track && Track->GetControlRig() && InRef.IsSourceOf(Track->GetControlRig()))
-				{
-					return Track;
-				}
-			}
-
-			UMovieSceneControlRigParameterTrack* Track = UControlRigSequencerEditorLibrary::AddControlRigToBinding(LevelSequence, InRef, InBinding.BindingID, nullptr, bIsLayeredControlRig, nullptr);
-
-			if (Track)
-			{
-				BaseTrack = Track;
-			}
+			return Track;
 		}
 	}
-	return BaseTrack;
+
+	if (bIsLayeredControlRig && InRef.GetBlueprintClass() != UFKControlRig::StaticClass() && !InRef.GetSupportedEvents().Contains(FRigUnit_InverseExecution::EventName))
+	{
+		RaiseError(FString::Printf(TEXT("%s: A layered Control Rig requires a backwards solve event, which '%s' does not have"), FunctionName, *InRef.GetName()));
+		return nullptr;
+	}
+
+	UMovieSceneControlRigParameterTrack* NewTrack = UControlRigSequencerEditorLibrary::AddControlRigToBinding(LevelSequence, InRef, InBinding.BindingID, nullptr, bIsLayeredControlRig, nullptr);
+	if (!NewTrack)
+	{
+		RaiseError(FString::Printf(TEXT("%s: Failed to create a Control Rig track for '%s'"), FunctionName, *InRef.GetName()));
+	}
+	return NewTrack;
 }
 
 
 TArray<UMovieSceneTrack*> UControlRigSequencerEditorLibrary::FindOrCreateControlRigComponentTrack(UWorld* World, ULevelSequence* LevelSequence, const FMovieSceneBindingProxy& InBinding)
 {
+	using namespace UE::ControlRigEditor::Scripting;
+	static const TCHAR* FunctionName = TEXT("FindOrCreateControlRigComponentTrack");
+
 	TArray< UMovieSceneTrack*> Tracks;
 	TArray<UObject*, TInlineAllocator<1>> Result;
-	if (LevelSequence == nullptr || LevelSequence->GetMovieScene() == nullptr)
+	UMovieScene* MovieScene = CheckMovieScene(LevelSequence, true, FunctionName);
+	if (!MovieScene || !CheckNotNull(World, FunctionName, TEXT("The world is null")))
 	{
 		return Tracks;
 	}
-	UMovieScene* MovieScene = LevelSequence->GetMovieScene();
-	UObject* Context = nullptr;
+	if (InBinding.Sequence != LevelSequence || !MovieScene->FindBinding(InBinding.BindingID))
+	{
+		RaiseError(FString::Printf(TEXT("%s: The binding does not exist in level sequence '%s'"), FunctionName, *LevelSequence->GetName()));
+		return Tracks;
+	}
 	ALevelSequenceActor* OutActor = nullptr;
 	ULevelSequencePlayer* OutPlayer = nullptr;
 	Result = GetBoundObjects(World, LevelSequence, InBinding, &OutPlayer, &OutActor);
-	if (Result.Num() > 0 && Result[0])
+	if (Result.Num() == 0 || !Result[0])
+	{
+		RaiseError(FString::Printf(TEXT("%s: The binding has no bound object"), FunctionName));
+	}
+	else
 	{
 		UObject* BoundObject = Result[0];
 		if (AActor* BoundActor = Cast<AActor>(BoundObject))
@@ -484,10 +618,11 @@ bool UControlRigSequencerEditorLibrary::TweenControlRig(ULevelSequence* LevelSeq
 {
 	using namespace UE::TweeningUtilsEditor;
 	using namespace UE::ControlRigEditor;
-	
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	if (WeakSequencer.IsValid() && WeakSequencer.Pin()->GetFocusedMovieSceneSequence() == LevelSequence
-		&& ControlRig && LevelSequence->GetMovieScene())
+	static const TCHAR* FunctionName = TEXT("TweenControlRig");
+
+	TWeakPtr<ISequencer> WeakSequencer = SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, FunctionName);
+	if (WeakSequencer.IsValid() && Scripting::CheckAccess(ControlRig, true, FunctionName, TEXT("The Control Rig is null"))
+		&& Scripting::CheckMovieScene(LevelSequence, true, FunctionName))
 	{
 		LevelSequence->GetMovieScene()->Modify();
 		
@@ -534,64 +669,66 @@ bool UControlRigSequencerEditorLibrary::BlendValuesOnSelected(ULevelSequence* Le
 {
 	using namespace UE::TweeningUtilsEditor;
 	using namespace UE::ControlRigEditor;
-	
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	if (WeakSequencer.IsValid() && WeakSequencer.Pin()->GetFocusedMovieSceneSequence() == LevelSequence
-		&& LevelSequence->GetMovieScene())
+	static const TCHAR* FunctionName = TEXT("BlendValuesOnSelected");
+
+	TWeakPtr<ISequencer> WeakSequencer = SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, FunctionName);
+	if (!WeakSequencer.IsValid() || !Scripting::CheckMovieScene(LevelSequence, true, FunctionName))
 	{
-		if (FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName)))
-		{
-			TWeakPtr<FControlRigEditMode> WeakMode = StaticCastSharedRef<FControlRigEditMode, FEdMode>(EditMode->AsShared()).ToWeakPtr();
-			LevelSequence->GetMovieScene()->Modify();
-			
-			return SequencerLibraryDetail::BlendSingle(WeakSequencer, WeakMode, BlendOperation, BlendValue);
-		}
+		return false;
 	}
-	return false;
+	FControlRigEditMode* EditMode = SequencerLibraryScripting::RequireAnimationMode(FunctionName);
+	if (!EditMode)
+	{
+		return false;
+	}
+	TWeakPtr<FControlRigEditMode> WeakMode = StaticCastSharedRef<FControlRigEditMode, FEdMode>(EditMode->AsShared()).ToWeakPtr();
+	LevelSequence->GetMovieScene()->Modify();
+	if (!SequencerLibraryDetail::BlendSingle(WeakSequencer, WeakMode, BlendOperation, BlendValue))
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Nothing was blended; select Control Rig controls or keys first"), FunctionName));
+		return false;
+	}
+	return true;
 }
 
 UTickableConstraint* UControlRigSequencerEditorLibrary::AddConstraint(UWorld* World, ETransformConstraintType InType, UTransformableHandle* InChildHandle, UTransformableHandle* InParentHandle, const bool bMaintainOffset)
 {
 	if (!World)
 	{
-		UE_LOGF(LogControlRig, Error, "AddConstraint: Need Valid World");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("AddConstraint: The world is null"));
 		return nullptr;
 	}
 
 	if (!InChildHandle || !InChildHandle->IsValid())
     {
-    	UE_LOGF(LogControlRig, Error, "AddConstraint: Need Valid Child Handle");
+    	UE::ControlRigEditor::Scripting::RaiseError(TEXT("AddConstraint: The child handle is null or invalid"));
     	return nullptr;
     }
 
 	if (!InParentHandle || !InParentHandle->IsValid())
 	{
-		UE_LOGF(LogControlRig, Error, "AddConstraint: Need Valid Parent Handle");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("AddConstraint: The parent handle is null or invalid"));
 		return nullptr;
 	}
 
 	UTickableTransformConstraint* Constraint = UE::TransformConstraintUtil::CreateFromType(World, InType);
 	if (!Constraint)
 	{
-		UE_LOGF(LogControlRig, Error, "AddConstraint: Can not create constraint from type");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("AddConstraint: Could not create a constraint of that type"));
 		return nullptr;
 	}
 
 	if(UE::TransformConstraintUtil::AddConstraint(World, InParentHandle, InChildHandle, Constraint, bMaintainOffset) == false)
 	{
-		UE_LOGF(LogControlRig, Error, "AddConstraint: Constraint not added");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("AddConstraint: The constraint could not be added; the child may already be constrained to that parent or the result would create a cycle"));
 		Constraint->MarkAsGarbage();
 		return nullptr;
 	}
 
-	if (ULevelSequence* LevelSequence = ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence())
+	const TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence() ? GetSequencerFromAsset() : nullptr;
+	if (Sequencer.IsValid())
 	{
-		//add key
-		const TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-		if (WeakSequencer.IsValid())
-		{
-			FMovieSceneConstraintChannelHelper::SmartConstraintKey(WeakSequencer.Pin(), Constraint, TOptional<bool>(), TOptional<FFrameNumber>());
-		}
+		FMovieSceneConstraintChannelHelper::SmartConstraintKey(Sequencer, Constraint, TOptional<bool>(), TOptional<FFrameNumber>());
 	}
 	else
 	{
@@ -604,6 +741,11 @@ UTickableConstraint* UControlRigSequencerEditorLibrary::AddConstraint(UWorld* Wo
 TArray <UTickableConstraint*> UControlRigSequencerEditorLibrary::GetConstraintsForHandle(UWorld* InWorld, const UTransformableHandle* InChild)
 {
 	TArray <UTickableConstraint*> Constraints;
+	if (!UE::ControlRigEditor::Scripting::CheckNotNull(InWorld, TEXT("GetConstraintsForHandle"), TEXT("The world is null"))
+		|| !UE::ControlRigEditor::Scripting::CheckNotNull(InChild, TEXT("GetConstraintsForHandle"), TEXT("The child handle is null")))
+	{
+		return Constraints;
+	}
 	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(InWorld);
 	const TArray<TWeakObjectPtr<UTickableConstraint>>& AllConstraints = Controller.GetAllConstraints(false);
 	for (const TWeakObjectPtr<UTickableConstraint>& TickConstraint : AllConstraints)
@@ -624,7 +766,7 @@ bool UControlRigSequencerEditorLibrary::Compensate(UTickableConstraint* InConstr
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
 	if (WeakSequencer.IsValid() == false)
 	{
-		UE_LOGF(LogControlRig, Error, "Compensate: Need open Sequencer");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("Compensate: No level sequence is open in Sequencer"));
 		return false;
 	}
 	if (UTickableTransformConstraint* Constraint = Cast<UTickableTransformConstraint>(InConstraint))
@@ -642,7 +784,7 @@ bool UControlRigSequencerEditorLibrary::Compensate(UTickableConstraint* InConstr
 	}
 	else
 	{
-		UE_LOGF(LogControlRig, Error, "Compensate: Not Transform Constraint");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("Compensate: The constraint is null or not a transform constraint"));
 	}
 	return false;
 }
@@ -652,7 +794,7 @@ bool UControlRigSequencerEditorLibrary::CompensateAll(UTickableConstraint* InCon
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
 	if (WeakSequencer.IsValid() == false)
 	{
-		UE_LOGF(LogControlRig, Error, "CompensateAll: Need open Sequencer");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("CompensateAll: No level sequence is open in Sequencer"));
 		return false;
 	}
 	if (UTickableTransformConstraint* Constraint = Cast<UTickableTransformConstraint>(InConstraint))
@@ -662,7 +804,7 @@ bool UControlRigSequencerEditorLibrary::CompensateAll(UTickableConstraint* InCon
 	}
 	else
 	{
-		UE_LOGF(LogControlRig, Error, "CompensateAll: Not Transform Constraint");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("CompensateAll: The constraint is null or not a transform constraint"));
 	}
 	return false;
 }
@@ -672,7 +814,7 @@ bool UControlRigSequencerEditorLibrary::SetConstraintActiveKey(UTickableConstrai
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
 	if (WeakSequencer.IsValid() == false)
 	{
-		UE_LOGF(LogControlRig, Error, "SetConstraintActiveKey: Need open Sequencer");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("SetConstraintActiveKey: No level sequence is open in Sequencer"));
 		return false;
 	}
 
@@ -690,7 +832,7 @@ bool UControlRigSequencerEditorLibrary::SetConstraintActiveKey(UTickableConstrai
 	}
 	else
 	{
-		UE_LOGF(LogControlRig, Error, "SetConstraintActiveKey: Not Transform Constraint");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("SetConstraintActiveKey: The constraint is null or not a transform constraint"));
 	}
 	return false;
 }
@@ -699,26 +841,26 @@ bool UControlRigSequencerEditorLibrary::GetConstraintKeys(UTickableConstraint* I
 {
 	if (InConstraint == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "GetConstraintKeys: Constraint not valid");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("GetConstraintKeys: The constraint is null"));
 		return false;
 	}
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
 	if (WeakSequencer.IsValid() == false)
 	{
-		UE_LOGF(LogControlRig, Error, "GetConstraintKeys: Need open Sequencer");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("GetConstraintKeys: No level sequence is open in Sequencer"));
 		return false;
 	}
 
 	IMovieSceneConstrainedSection* ConstrainedSection = Cast<IMovieSceneConstrainedSection>(ConstraintSection);
 	if (ConstrainedSection == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "GetConstraintKeys: Section doesn't support constraints");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("GetConstraintKeys: The section is null or does not support constraints"));
 		return false;
 	}
 	FConstraintAndActiveChannel* ConstraintAndChannel = ConstrainedSection->GetConstraintChannel(InConstraint->ConstraintID);
 	if (ConstraintAndChannel == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "GetConstraintKeys: Constraint not found in section");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("GetConstraintKeys: The constraint has no channel in the section"));
 		return false;
 	}
 
@@ -762,7 +904,7 @@ bool UControlRigSequencerEditorLibrary::GetConstraintKeys(UTickableConstraint* I
 	}
 	else
 	{
-		UE_LOGF(LogControlRig, Error, "GetConstraintKeys: Not Transform Constraint");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("GetConstraintKeys: The constraint is null or not a transform constraint"));
 		return false;
 	}
 	return true;
@@ -774,24 +916,24 @@ bool UControlRigSequencerEditorLibrary::MoveConstraintKey(UTickableConstraint* C
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
 	if (WeakSequencer.IsValid() == false)
 	{
-		UE_LOGF(LogControlRig, Error, "MoveConstraintKey: Need open Sequencer");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("MoveConstraintKey: No level sequence is open in Sequencer"));
 		return false;
 	}
 	IMovieSceneConstrainedSection* ConstrainedSection = Cast<IMovieSceneConstrainedSection>(ConstraintSection);
 	if (ConstrainedSection == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "MoveConstraintKey: Section doesn't support constraints");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("MoveConstraintKey: The section is null or does not support constraints"));
 		return false;
 	}
 	if (Constraint == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "MoveConstraintKey: Constraint not valid");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("MoveConstraintKey: The constraint is null"));
 		return false;
 	}
 	FConstraintAndActiveChannel* ConstraintAndChannel = ConstrainedSection->GetConstraintChannel(Constraint->ConstraintID);
 	if (ConstraintAndChannel == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "MoveConstraintKey: Constraint not found in section");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("MoveConstraintKey: The constraint has no channel in the section"));
 		return false;
 	}
 	TSharedPtr<ISequencer>  Sequencer = WeakSequencer.Pin();
@@ -821,7 +963,7 @@ bool UControlRigSequencerEditorLibrary::MoveConstraintKey(UTickableConstraint* C
 	}
 	else
 	{
-		UE_LOGF(LogControlRig, Error, "MoveConstraintKey: No Key To Move At that Time");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("MoveConstraintKey: No constraint key exists at that time"));
 		return false;
 	}
 	return true;
@@ -832,24 +974,24 @@ bool UControlRigSequencerEditorLibrary::DeleteConstraintKey(UTickableConstraint*
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
 	if (WeakSequencer.IsValid() == false)
 	{
-		UE_LOGF(LogControlRig, Error, "DeleteConstraintKey: Need open Sequencer");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("DeleteConstraintKey: No level sequence is open in Sequencer"));
 		return false;
 	}
 	IMovieSceneConstrainedSection* ConstrainedSection = Cast<IMovieSceneConstrainedSection>(ConstraintSection);
 	if (ConstrainedSection == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "DeleteConstraintKey: Section doesn't support constraints");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("DeleteConstraintKey: The section is null or does not support constraints"));
 		return false;
 	}
 	if (Constraint == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "DeleteConstraintKey: Constraint not valid");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("DeleteConstraintKey: The constraint is null"));
 		return false;
 	}
 	FConstraintAndActiveChannel* ConstraintAndChannel = ConstrainedSection->GetConstraintChannel(Constraint->ConstraintID);
 	if (ConstraintAndChannel == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "DeleteConstraintKey: Constraint not found in section");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("DeleteConstraintKey: The constraint has no channel in the section"));
 		return false;
 	}
 	TSharedPtr<ISequencer>  Sequencer = WeakSequencer.Pin();
@@ -876,7 +1018,7 @@ bool UControlRigSequencerEditorLibrary::DeleteConstraintKey(UTickableConstraint*
 	}
 	else
 	{
-		UE_LOGF(LogControlRig, Error, "DeleteConstraintKey: No Key To Delete At that Time");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("DeleteConstraintKey: No constraint key exists at that time"));
 		return false;
 	}
 	return true;
@@ -886,7 +1028,7 @@ bool UControlRigSequencerEditorLibrary::BakeConstraint(UWorld* World, UTickableC
 {
 	if (!World)
 	{
-		UE_LOGF(LogControlRig, Error, "BakeConstraint: Need Valid World");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("BakeConstraint: The world is null"));
 		return false;
 	}
 	TOptional< FBakingAnimationKeySettings> Settings;
@@ -896,13 +1038,13 @@ bool UControlRigSequencerEditorLibrary::BakeConstraint(UWorld* World, UTickableC
 		TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
 		if (!Sequencer || !Sequencer->GetFocusedMovieSceneSequence())
 		{
-			UE_LOGF(LogControlRig, Error, "BakeConstraint: Need loaded level Sequence");
+			UE::ControlRigEditor::Scripting::RaiseError(TEXT("BakeConstraint: No level sequence is open in Sequencer"));
 			return false;
 		}
 		const UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
 		if (!MovieScene)
 		{
-			UE_LOGF(LogControlRig, Error, "BakeConstraint: Need valid Movie Scene");
+			UE::ControlRigEditor::Scripting::RaiseError(TEXT("BakeConstraint: The focused sequence has no movie scene"));
 			return false;
 		}
 		
@@ -927,30 +1069,30 @@ bool UControlRigSequencerEditorLibrary::BakeConstraint(UWorld* World, UTickableC
 	}
 	else
 	{
-		UE_LOGF(LogControlRig, Error, "BakeConstraint: Need Valid Constraint");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("BakeConstraint: The constraint is not a valid transform constraint"));
 		return false;
 	}
 	return true;
 }
 
-bool UControlRigSequencerEditorLibrary::BakeConstraints(UWorld* World, TArray<UTickableConstraint*>& InConstraints, const FBakingAnimationKeySettings& InSettings)
+static bool LocalBakeConstraints(UWorld* World, const TArray<UTickableConstraint*>& InConstraints, const FBakingAnimationKeySettings& InSettings, const TCHAR* FunctionName)
 {
 	if (!World)
 	{
-		UE_LOGF(LogControlRig, Error, "BakeConstraint: Need Valid World");
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("%s: The world is null"), FunctionName));
 		return false;
 	}
 
 	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
 	if (!Sequencer || !Sequencer->GetFocusedMovieSceneSequence())
 	{
-		UE_LOGF(LogControlRig, Error, "BakeConstraint: Need loaded level Sequence");
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("%s: No level sequence is open in Sequencer"), FunctionName));
 		return false;
 	}
 	const UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
 	if (!MovieScene)
 	{
-		UE_LOGF(LogControlRig, Error, "BakeConstraint: Need valid Movie Scene");
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("%s: The focused sequence has no movie scene"), FunctionName));
 		return false;
 	}
 	TArray<UTickableTransformConstraint*> TransformConstraints;
@@ -962,24 +1104,38 @@ bool UControlRigSequencerEditorLibrary::BakeConstraints(UWorld* World, TArray<UT
 		}
 		else
 		{
-			UE_LOGF(LogControlRig, Error, "BakeConstraint: Need Valid Constraint");
+			UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("%s: Every constraint must be a valid transform constraint"), FunctionName));
 			return false;
 		}
 	}
 
 	if(FConstraintBaker::BakeMultiple(World, TransformConstraints, Sequencer, InSettings) == false)
 	{
-		UE_LOGF(LogControlRig, Error, "BakeMultiple: Failed");
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("%s: Baking the constraints failed"), FunctionName));
 		return false;
 	}
 	return true;
+}
+
+bool UControlRigSequencerEditorLibrary::BakeConstraints(UWorld* World, TArray<UTickableConstraint*>& InConstraints, const FBakingAnimationKeySettings& InSettings)
+{
+	return LocalBakeConstraints(World, InConstraints, InSettings, TEXT("BakeConstraints"));
+}
+
+bool UControlRigSequencerEditorLibrary::BakeConstraintsWithSettings(UWorld* World, const TArray<UTickableConstraint*>& Constraints, const FBakingAnimationKeySettings& Settings)
+{
+	return LocalBakeConstraints(World, Constraints, Settings, TEXT("BakeConstraintsWithSettings"));
 }
 
 
 bool UControlRigSequencerEditorLibrary::SnapControlRig(ULevelSequence* LevelSequence, FFrameNumber StartFrame, FFrameNumber EndFrame, const FControlRigSnapperSelection& ChildrenToSnap,
 	const FControlRigSnapperSelection& ParentToSnap, const UControlRigSnapSettings* SnapSettings, EMovieSceneTimeUnit TimeUnit)
 {
-	if (LevelSequence == nullptr || LevelSequence->GetMovieScene() == nullptr)
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("SnapControlRig");
+	if (!Scripting::CheckMovieScene(LevelSequence, true, FunctionName)
+		|| !SequencerLibraryScripting::RequireSequencer(FunctionName).IsValid()
+		|| !Scripting::CheckNotNull(SnapSettings, FunctionName, TEXT("The snap settings are null")))
 	{
 		return false;
 	}
@@ -990,7 +1146,17 @@ bool UControlRigSequencerEditorLibrary::SnapControlRig(ULevelSequence* LevelSequ
 		EndFrame = FFrameRate::TransformTime(FFrameTime(EndFrame, 0), LevelSequence->GetMovieScene()->GetDisplayRate(), LevelSequence->GetMovieScene()->GetTickResolution()).RoundToFrame();
 
 	}
-	return Snapper.SnapIt(StartFrame, EndFrame, ChildrenToSnap, ParentToSnap,SnapSettings);
+	if (EndFrame < StartFrame)
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: EndFrame must not be before StartFrame"), FunctionName));
+		return false;
+	}
+	if (!Snapper.SnapIt(StartFrame, EndFrame, ChildrenToSnap, ParentToSnap, SnapSettings))
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Snapping failed; check that the children and parent are valid and bound in the open sequence"), FunctionName));
+		return false;
+	}
+	return true;
 }
 
 FTransform UControlRigSequencerEditorLibrary::GetActorWorldTransform(ULevelSequence* LevelSequence, AActor* Actor, FFrameNumber Frame, EMovieSceneTimeUnit TimeUnit)
@@ -1021,9 +1187,15 @@ static void ConvertFramesToTickResolution(UMovieScene* MovieScene, const TArray<
 
 TArray<FTransform> UControlRigSequencerEditorLibrary::GetActorWorldTransforms(ULevelSequence* LevelSequence,AActor* Actor, const TArray<FFrameNumber>& InFrames, EMovieSceneTimeUnit TimeUnit)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("GetActorWorldTransforms");
 	TArray<FTransform> OutWorldTransforms;
-	if (WeakSequencer.IsValid() && Actor && LevelSequence && LevelSequence->GetMovieScene())
+	if (!Scripting::CheckMovieScene(LevelSequence, false, FunctionName) || !Scripting::CheckNotNull(Actor, FunctionName, TEXT("The actor is null")))
+	{
+		return OutWorldTransforms;
+	}
+	TWeakPtr<ISequencer> WeakSequencer = SequencerLibraryScripting::RequireSequencer(FunctionName);
+	if (WeakSequencer.IsValid())
 	{
 		FActorForWorldTransforms Actors;
 		Actors.Actor = Actor;
@@ -1051,13 +1223,24 @@ FTransform UControlRigSequencerEditorLibrary::GetSkeletalMeshComponentWorldTrans
 TArray<FTransform> UControlRigSequencerEditorLibrary::GetSkeletalMeshComponentWorldTransforms(ULevelSequence* LevelSequence,USkeletalMeshComponent* SkeletalMeshComponent, const TArray<FFrameNumber>& InFrames,
 	EMovieSceneTimeUnit TimeUnit, FName SocketName)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("GetSkeletalMeshComponentWorldTransforms");
 	TArray<FTransform> OutWorldTransforms;
-	if (WeakSequencer.IsValid() && SkeletalMeshComponent && LevelSequence && LevelSequence->GetMovieScene())
+	if (!Scripting::CheckMovieScene(LevelSequence, false, FunctionName)
+		|| !Scripting::CheckNotNull(SkeletalMeshComponent, FunctionName, TEXT("The skeletal mesh component is null")))
+	{
+		return OutWorldTransforms;
+	}
+	TWeakPtr<ISequencer> WeakSequencer = SequencerLibraryScripting::RequireSequencer(FunctionName);
+	if (WeakSequencer.IsValid())
 	{
 		FActorForWorldTransforms Actors;
 		AActor* Actor = SkeletalMeshComponent->GetTypedOuter<AActor>();
-		if (Actor)
+		if (!Actor)
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: The skeletal mesh component is not owned by an actor"), FunctionName));
+		}
+		else
 		{
 			Actors.Actor = Actor;
 			Actors.Component = SkeletalMeshComponent;
@@ -1094,12 +1277,16 @@ TArray<FTransform> UControlRigSequencerEditorLibrary::GetControlRigWorldTransfor
 	const TArray<FFrameNumber>& InFrames,
 	EMovieSceneTimeUnit TimeUnit)
 {
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("GetControlRigWorldTransforms");
 	TArray<FTransform> OutWorldTransforms;
 
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	TSharedPtr<ISequencer> Sequencer = WeakSequencer.IsValid() ? WeakSequencer.Pin() : nullptr;
-	const bool bCanCompute = Sequencer && ControlRig && LevelSequence && LevelSequence->GetMovieScene();
-	if (!bCanCompute)
+	if (!Scripting::CheckMovieScene(LevelSequence, false, FunctionName) || !SequencerLibraryScripting::RequireControl(ControlRig, ControlName, FunctionName))
+	{
+		return OutWorldTransforms;
+	}
+	TSharedPtr<ISequencer> Sequencer = SequencerLibraryScripting::RequireSequencer(FunctionName);
+	if (!Sequencer.IsValid())
 	{
 		return OutWorldTransforms;
 	}
@@ -1109,6 +1296,7 @@ TArray<FTransform> UControlRigSequencerEditorLibrary::GetControlRigWorldTransfor
 	AActor* Actor = Component ? Component->GetTypedOuter< AActor >() : nullptr;
 	if (!Actor)
 	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' is not bound to a scene component in an actor"), FunctionName, *ControlRig->GetName()));
 		return OutWorldTransforms;
 	}
 
@@ -1136,69 +1324,74 @@ TArray<FTransform> UControlRigSequencerEditorLibrary::GetControlRigWorldTransfor
 }
 
 
-static void LocalSetControlRigWorldTransforms(ULevelSequence* LevelSequence,UControlRig* ControlRig, FName ControlName, EControlRigSetKey SetKey, const TArray<FFrameNumber>& InFrames, 
-	const TArray<FTransform>& WorldTransforms, EMovieSceneTimeUnit TimeUnit)
+static void LocalSetControlRigWorldTransforms(ULevelSequence* LevelSequence,UControlRig* ControlRig, FName ControlName, EControlRigSetKey SetKey, const TArray<FFrameNumber>& InFrames,
+	const TArray<FTransform>& WorldTransforms, EMovieSceneTimeUnit TimeUnit, const TCHAR* FunctionName)
 {
-	TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset();
-	if (SequencerPtr && ControlRig && LevelSequence && LevelSequence->GetMovieScene() && InFrames.Num() == WorldTransforms.Num())
+	using namespace UE::ControlRigEditor;
+	if (!Scripting::CheckMovieScene(LevelSequence, true, FunctionName) || !SequencerLibraryScripting::RequireControl(ControlRig, ControlName, FunctionName))
 	{
-		if (TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding())
+		return;
+	}
+	if (InFrames.Num() != WorldTransforms.Num())
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: %d frames and %d world transforms were given; the counts must match"), FunctionName, InFrames.Num(), WorldTransforms.Num()));
+		return;
+	}
+	TSharedPtr<ISequencer> SequencerPtr = SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, FunctionName);
+	if (SequencerPtr)
+	{
+		const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding();
+		USceneComponent* Component = ObjectBinding ? Cast<USceneComponent>(ObjectBinding->GetBoundObject()) : nullptr;
+		AActor* Actor = Component ? Component->GetTypedOuter<AActor>() : nullptr;
+		if (!Actor)
 		{
-			USceneComponent* Component = Cast<USceneComponent>(ObjectBinding->GetBoundObject());
-			if (Component)
-			{
-				AActor* Actor = Component->GetTypedOuter< AActor >();
-				if (Actor)
-				{
-					if (FRigControlElement* ControlElement = ControlRig->GetHierarchy()->Find<FRigControlElement>((FRigElementKey(ControlName, ERigElementType::Control))))
-					{
-						TArray<FFrameNumber> Frames;
-						ConvertFramesToTickResolution(LevelSequence->GetMovieScene(), InFrames, TimeUnit, Frames);
+			Scripting::RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' is not bound to a scene component in an actor"), FunctionName, *ControlRig->GetName()));
+			return;
+		}
+		FRigControlElement* ControlElement = ControlRig->GetHierarchy()->Find<FRigControlElement>((FRigElementKey(ControlName, ERigElementType::Control)));
+		UMovieSceneSequence* FocusedSequence = SequencerPtr->GetFocusedMovieSceneSequence();
+		UMovieScene* MovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+		if (!ControlElement || !MovieScene)
+		{
+			return;
+		}
+		TArray<FFrameNumber> Frames;
+		ConvertFramesToTickResolution(LevelSequence->GetMovieScene(), InFrames, TimeUnit, Frames);
 
-						UMovieSceneSequence* FocusedSequence = SequencerPtr->GetFocusedMovieSceneSequence();
-						UMovieScene* MovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
-						if (MovieScene == nullptr)
-						{
-							return;
-						}
-						FFrameRate TickResolution = MovieScene->GetTickResolution();
-						FRigControlModifiedContext Context;
-						Context.SetKey = SetKey;
+		FFrameRate TickResolution = MovieScene->GetTickResolution();
+		FRigControlModifiedContext Context;
+		Context.SetKey = SetKey;
 
-						ControlRig->Modify();
-						TArray<FTransform> ControlRigParentWorldTransforms;
-						FActorForWorldTransforms ControlRigActorSelection;
-						ControlRigActorSelection.Actor = Actor;
-						MovieSceneToolHelpers::GetActorWorldTransforms(SequencerPtr.Get(), ControlRigActorSelection, Frames, ControlRigParentWorldTransforms);
-						FControlRigSnapper Snapper;
+		ControlRig->Modify();
+		TArray<FTransform> ControlRigParentWorldTransforms;
+		FActorForWorldTransforms ControlRigActorSelection;
+		ControlRigActorSelection.Actor = Actor;
+		MovieSceneToolHelpers::GetActorWorldTransforms(SequencerPtr.Get(), ControlRigActorSelection, Frames, ControlRigParentWorldTransforms);
+		FControlRigSnapper Snapper;
 
-						TArray<FFrameNumber> OneFrame;
-						OneFrame.SetNum(1);
-						TArray<FTransform> CurrentControlRigTransform, CurrentParentWorldTransform;
-						CurrentControlRigTransform.SetNum(1);
-						CurrentParentWorldTransform.SetNum(1);
+		TArray<FFrameNumber> OneFrame;
+		OneFrame.SetNum(1);
+		TArray<FTransform> CurrentControlRigTransform, CurrentParentWorldTransform;
+		CurrentControlRigTransform.SetNum(1);
+		CurrentParentWorldTransform.SetNum(1);
 
-						for (int32 Index = 0; Index < WorldTransforms.Num(); ++Index)
-						{
-							OneFrame[0] = Frames[Index];
-							CurrentParentWorldTransform[0] = ControlRigParentWorldTransforms[Index];
-							//this will evaluate at the current frame which we want
-							Snapper.GetControlRigControlTransforms(SequencerPtr.Get(), ControlRig, ControlName, OneFrame, CurrentParentWorldTransform, CurrentControlRigTransform);
+		for (int32 Index = 0; Index < WorldTransforms.Num(); ++Index)
+		{
+			OneFrame[0] = Frames[Index];
+			CurrentParentWorldTransform[0] = ControlRigParentWorldTransforms[Index];
+			//this will evaluate at the current frame which we want
+			Snapper.GetControlRigControlTransforms(SequencerPtr.Get(), ControlRig, ControlName, OneFrame, CurrentParentWorldTransform, CurrentControlRigTransform);
 
-							const FFrameNumber& FrameNumber = Frames[Index];
-							Context.LocalTime = TickResolution.AsSeconds(FFrameTime(FrameNumber));
-							FTransform GlobalTransform = WorldTransforms[Index].GetRelativeTransform(ControlRigParentWorldTransforms[Index]);
+			const FFrameNumber& FrameNumber = Frames[Index];
+			Context.LocalTime = TickResolution.AsSeconds(FFrameTime(FrameNumber));
+			FTransform GlobalTransform = WorldTransforms[Index].GetRelativeTransform(ControlRigParentWorldTransforms[Index]);
 
-							constexpr ERigTransformType::Type TransformType = ERigTransformType::CurrentGlobal;
-							FRigControlValue Value = ControlRig->GetControlValueFromGlobalTransform(ControlName, GlobalTransform, TransformType);
-							const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
-							GlobalTransform = Value.GetAsTransform(ControlElementSettings.ControlType, ControlElementSettings.PrimaryAxis);
-							FEulerTransform EulerTransform(GlobalTransform);
-							UE::AIE::FSetTransformHelpers::SetControlTransform(EulerTransform, ControlRig, ControlElement, Context);
-						}
-					}
-				}
-			}
+			constexpr ERigTransformType::Type TransformType = ERigTransformType::CurrentGlobal;
+			FRigControlValue Value = ControlRig->GetControlValueFromGlobalTransform(ControlName, GlobalTransform, TransformType);
+			const FControlSettingsTopology& ControlElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(ControlElement);
+			GlobalTransform = Value.GetAsTransform(ControlElementSettings.ControlType, ControlElementSettings.PrimaryAxis);
+			FEulerTransform EulerTransform(GlobalTransform);
+			UE::AIE::FSetTransformHelpers::SetControlTransform(EulerTransform, ControlRig, ControlElement, Context);
 		}
 	}
 }
@@ -1212,52 +1405,65 @@ void UControlRigSequencerEditorLibrary::SetControlRigWorldTransform(ULevelSequen
 	TArray<FTransform> WorldTransforms;
 	WorldTransforms.Add(WorldTransform);
 
-	LocalSetControlRigWorldTransforms(LevelSequence, ControlRig, ControlName, SetKey, Frames, WorldTransforms, TimeUnit);
+	LocalSetControlRigWorldTransforms(LevelSequence, ControlRig, ControlName, SetKey, Frames, WorldTransforms, TimeUnit, TEXT("SetControlRigWorldTransform"));
 
 }
 
 void UControlRigSequencerEditorLibrary::SetControlRigWorldTransforms(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames, const TArray<FTransform>& WorldTransforms,
 	EMovieSceneTimeUnit TimeUnit)
 {
-	LocalSetControlRigWorldTransforms(LevelSequence, ControlRig, ControlName, EControlRigSetKey::Always, Frames, WorldTransforms,TimeUnit);
+	LocalSetControlRigWorldTransforms(LevelSequence, ControlRig, ControlName, EControlRigSetKey::Always, Frames, WorldTransforms, TimeUnit, TEXT("SetControlRigWorldTransforms"));
+}
+
+static bool LocalSmartReduce(FSmartReduceParams& ReduceParams, UMovieSceneSection* MovieSceneSection, const TCHAR* FunctionName)
+{
+	using namespace UE::ControlRigEditor;
+	TSharedPtr<ISequencer> Sequencer = SequencerLibraryScripting::RequireSequencer(FunctionName);
+	if (!Sequencer.IsValid())
+	{
+		return false;
+	}
+	UMovieSceneControlRigParameterSection* Section = SequencerLibraryScripting::RequireControlRigSection(MovieSceneSection, true, FunctionName);
+	if (!Section)
+	{
+		return false;
+	}
+	FControlRigParameterTrackEditor::SmartReduce(Sequencer, ReduceParams, Section);
+	return true;
 }
 
 bool UControlRigSequencerEditorLibrary::SmartReduce(FSmartReduceParams& ReduceParams, UMovieSceneSection* MovieSceneSection)
 {
-	//get level sequence if one exists...
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	if (WeakSequencer.IsValid() == false)
-	{
-		UE_LOGF(LogControlRig, Error, "Smart Reduce: No open level sequence");
-		return false;
-	}
-	if (UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(MovieSceneSection))
-	{
-		TSharedPtr<ISequencer>  SequencerPtr = WeakSequencer.Pin();
-		FControlRigParameterTrackEditor::SmartReduce(SequencerPtr, ReduceParams, Section);
-		return true;
-	}
-	UE_LOGF(LogControlRig, Error, "Smart Reduce: Section is not Control Rig Section");
-	return false;
+	return LocalSmartReduce(ReduceParams, MovieSceneSection, TEXT("SmartReduce"));
+}
+
+bool UControlRigSequencerEditorLibrary::SmartReduceSection(UMovieSceneSection* MovieSceneSection, const FSmartReduceParams& ReduceParams)
+{
+	FSmartReduceParams Params = ReduceParams;
+	return LocalSmartReduce(Params, MovieSceneSection, TEXT("SmartReduceSection"));
 }
 
 bool UControlRigSequencerEditorLibrary::BakeKeys(FFrameNumber BakeInterval, UMovieSceneSection* MovieSceneSection)
 {
-	//get level sequence if one exists...
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	if (WeakSequencer.IsValid() == false)
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("BakeKeys");
+	TSharedPtr<ISequencer> Sequencer = SequencerLibraryScripting::RequireSequencer(FunctionName);
+	if (!Sequencer.IsValid())
 	{
-		UE_LOGF(LogControlRig, Error, "Bake Keys: No open level sequence");
 		return false;
 	}
-	if (UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(MovieSceneSection))
+	UMovieSceneControlRigParameterSection* Section = SequencerLibraryScripting::RequireControlRigSection(MovieSceneSection, true, FunctionName);
+	if (!Section)
 	{
-		TSharedPtr<ISequencer>  SequencerPtr = WeakSequencer.Pin();
-		FControlRigParameterTrackEditor::BakeKeys(SequencerPtr, BakeInterval, Section);
-		return true;
+		return false;
 	}
-	UE_LOGF(LogControlRig, Error, "Bake Keys: Section is not Control Rig Section");
-	return false;
+	if (BakeInterval.Value <= 0)
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: BakeInterval must be at least one frame"), FunctionName));
+		return false;
+	}
+	FControlRigParameterTrackEditor::BakeKeys(Sequencer, BakeInterval, Section);
+	return true;
 }
 
 bool UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding, bool bCreateLink)
@@ -1266,7 +1472,7 @@ bool UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(UAnimSeq
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
 	if (WeakSequencer.IsValid() == false)
 	{
-		UE_LOGF(LogControlRig, Error, "UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer: No open level sequence");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("ExportAnimSequenceFromSequencer: No level sequence is open in Sequencer"));
 		return false;
 	}
 	const TSharedPtr<ISequencer> ParentSequencer = WeakSequencer.Pin();
@@ -1274,17 +1480,21 @@ bool UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(UAnimSeq
 	UMovieSceneSequence* MovieSceneSequence = ParentSequencer->GetFocusedMovieSceneSequence();
 	if (MovieSceneSequence == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer: No valid UMovieSceneSequence");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("ExportAnimSequenceFromSequencer: Sequencer has no focused sequence"));
 		return false;
 	}
 	ULevelSequence* Sequence = Cast<ULevelSequence>(MovieSceneSequence);
 	if (Sequence == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer: No valid ULevelSequence");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("ExportAnimSequenceFromSequencer: The focused sequence is not a level sequence"));
 		return false;
 	}
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
-	if (Binding.Sequence != Sequence || !AnimSequence)
+	if (Binding.Sequence != Sequence)
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("ExportAnimSequenceFromSequencer: The binding does not belong to the sequence focused in Sequencer"));
+		return false;
+	}
+	if (!UE::ControlRigEditor::Scripting::CheckAccess(AnimSequence, true, TEXT("ExportAnimSequenceFromSequencer"), TEXT("The animation sequence is null")))
 	{
 		return false;
 	}
@@ -1315,15 +1525,19 @@ bool UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(UAnimSeq
 			AESQ.RootMovieSceneSequence = RootMovieSceneSequence;
 			AESQ.bForceUseOfMovieScenePlaybackRange = ParentSequencer.Get()->GetSequencerSettings()->ShouldEvaluateSubSequencesInIsolation();
 			bResult = MovieSceneToolHelpers::ExportToAnimSequence(AnimSequence, ExportOptions, AESQ, SkeletalMeshComp);
+			if (!bResult)
+			{
+				UE::ControlRigEditor::Scripting::RaiseError(TEXT("ExportAnimSequenceFromSequencer: Exporting to the animation sequence failed"));
+			}
 		}
 		else
 		{
-			UE_LOGF(LogTemp, Warning, "UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer: No skeletal mesh on skel mesh found in Sequencer");
+			UE::ControlRigEditor::Scripting::RaiseError(TEXT("ExportAnimSequenceFromSequencer: The bound skeletal mesh component has no skeletal mesh or skeleton"));
 		}
 	}
 	else
 	{
-		UE_LOGF(LogTemp, Warning, "UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer: No skel mesh found in Sequencer");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("ExportAnimSequenceFromSequencer: The binding has no bound object in Sequencer"));
 	}
 
 	//the recording will have sequencer evaluating the last frame, force an evaluation so it re-evaluates at the current frame.
@@ -1332,7 +1546,11 @@ bool UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(UAnimSeq
 	//create the link to the anim sequence
 	if (bResult && bCreateLink)
 	{
-		return USequencerToolsFunctionLibrary::LinkAnimSequence(Sequence, AnimSequence, ExportOptions, Binding);
+		if (!USequencerToolsFunctionLibrary::LinkAnimSequence(Sequence, AnimSequence, ExportOptions, Binding))
+		{
+			UE::ControlRigEditor::Scripting::RaiseError(TEXT("ExportAnimSequenceFromSequencer: The animation was exported but linking it to the level sequence failed"));
+			return false;
+		}
 	}
 	return bResult;
 }
@@ -1340,7 +1558,7 @@ bool UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(UAnimSeq
 bool UControlRigSequencerEditorLibrary::DeleteLinkedAnimSequence(const FMovieSceneBindingProxy& Binding)
 {
 	ULevelSequence* LevelSequence = Cast<ULevelSequence>(Binding.Sequence);
-	if (!LevelSequence)
+	if (!UE::ControlRigEditor::Scripting::CheckAccess(LevelSequence, true, TEXT("DeleteLinkedAnimSequence"), TEXT("The binding has no level sequence")))
 	{
 		return false;
 	}
@@ -1362,23 +1580,28 @@ bool UControlRigSequencerEditorLibrary::DeleteLinkedAnimSequence(const FMovieSce
 			}
 		}
 	}
+	UE::ControlRigEditor::Scripting::RaiseError(TEXT("DeleteLinkedAnimSequence: The binding has no linked animation sequence"));
 	return false;
 }
 
 bool UControlRigSequencerEditorLibrary::DeleteLinkedAnimTrack(const FMovieSceneBindingProxy& Binding)
 {
-	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
+	TSharedPtr<ISequencer> Sequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireSequencer(TEXT("DeleteLinkedAnimTrack"));
 	if (!Sequencer.IsValid())
 	{
 		return false;
 	}
-	return UE::Sequencer::FCommonAnimationTrackEditor::DeleteLinkedAnimTrackForBinding(
-		Sequencer, Binding.BindingID, /*bOnlyAutoBaked=*/false);
+	if (!UE::Sequencer::FCommonAnimationTrackEditor::DeleteLinkedAnimTrackForBinding(Sequencer, Binding.BindingID, /*bOnlyAutoBaked=*/false))
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("DeleteLinkedAnimTrack: The binding has no linked animation track"));
+		return false;
+	}
+	return true;
 }
 
 UMovieSceneTrack* UControlRigSequencerEditorLibrary::GetLinkedAnimTrack(const FMovieSceneBindingProxy& InBinding)
 {
-	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
+	TSharedPtr<ISequencer> Sequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireSequencer(TEXT("GetLinkedAnimTrack"));
 	if (!Sequencer.IsValid())
 	{
 		return nullptr;
@@ -1393,17 +1616,22 @@ UMovieSceneTrack* UControlRigSequencerEditorLibrary::GetLinkedAnimTrack(const FM
 
 UMovieSceneTrack* UControlRigSequencerEditorLibrary::GetOrCreateLinkedAnimTrack(const FMovieSceneBindingProxy& InBinding)
 {
-	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
+	TSharedPtr<ISequencer> Sequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireSequencer(TEXT("GetOrCreateLinkedAnimTrack"));
 	if (!Sequencer.IsValid())
 	{
 		return nullptr;
 	}
-	return UE::Sequencer::FCommonAnimationTrackEditor::GetOrCreateLinkedAnimTrack(Sequencer, InBinding.BindingID);
+	UMovieSceneTrack* Track = UE::Sequencer::FCommonAnimationTrackEditor::GetOrCreateLinkedAnimTrack(Sequencer, InBinding.BindingID);
+	if (!Track)
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("GetOrCreateLinkedAnimTrack: Failed to find or create a linked animation track for the binding"));
+	}
+	return Track;
 }
 
 void UControlRigSequencerEditorLibrary::AddAutoBake(const TArray<FMovieSceneBindingProxy>& InBindings)
 {
-	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
+	TSharedPtr<ISequencer> Sequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireSequencer(TEXT("AddAutoBake"));
 	if (!Sequencer.IsValid())
 	{
 		return;
@@ -1419,7 +1647,7 @@ void UControlRigSequencerEditorLibrary::AddAutoBake(const TArray<FMovieSceneBind
 
 bool UControlRigSequencerEditorLibrary::IsolateLinkedAnimTrack(const FMovieSceneBindingProxy& InBinding, bool bIsolate)
 {
-	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
+	TSharedPtr<ISequencer> Sequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireSequencer(TEXT("IsolateLinkedAnimTrack"));
 	if (!Sequencer.IsValid())
 	{
 		return false;
@@ -1429,7 +1657,7 @@ bool UControlRigSequencerEditorLibrary::IsolateLinkedAnimTrack(const FMovieScene
 
 bool UControlRigSequencerEditorLibrary::IsolateLinkedAnimTracksForAllBindings(bool bIsolate)
 {
-	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
+	TSharedPtr<ISequencer> Sequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireSequencer(TEXT("IsolateLinkedAnimTracksForAllBindings"));
 	if (!Sequencer.IsValid())
 	{
 		return false;
@@ -1459,7 +1687,7 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRig(UWorld* World, ULevelSe
 {
 	if (!InClass)
 	{
-		UE_LOGF(LogControlRig, Error, "BakeToControlRig: Need valid ControlRigClass");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("BakeToControlRig: The Control Rig class is null"));
 		return false;
 	}
 	return BakeToControlRigFromReference(World, LevelSequence, FControlRigAssetStrongReference(InClass), ExportOptions, bReduceKeys, Tolerance, Binding, bResetControls);
@@ -1468,15 +1696,26 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRig(UWorld* World, ULevelSe
 bool UControlRigSequencerEditorLibrary::BakeToControlRigFromReference(UWorld* World, ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef, UAnimSeqExportOption* ExportOptions, bool bReduceKeys, float Tolerance,
 	const FMovieSceneBindingProxy& Binding, bool bResetControls)
 {
-	if (World == nullptr || LevelSequence == nullptr || !InRef.IsValid() || ExportOptions == nullptr || LevelSequence->GetMovieScene() == nullptr)
+	using namespace UE::ControlRigEditor::Scripting;
+	static const TCHAR* FunctionName = TEXT("BakeToControlRigFromReference");
+	if (!CheckNotNull(World, FunctionName, TEXT("The world is null"))
+		|| !CheckNotNull(ExportOptions, FunctionName, TEXT("The export options are null")))
 	{
-		UE_LOGF(LogControlRig, Error, "BakeToControlRig: Need valid parameters");
 		return false;
 	}
-	UMovieScene* MovieScene = LevelSequence->GetMovieScene();
+	if (!InRef.IsValid())
+	{
+		RaiseError(FString::Printf(TEXT("%s: The Control Rig reference is not a valid Control Rig class or asset"), FunctionName));
+		return false;
+	}
+	UMovieScene* MovieScene = CheckMovieScene(LevelSequence, true, FunctionName);
+	if (!MovieScene)
+	{
+		return false;
+	}
 	if (Binding.Sequence != LevelSequence)
 	{
-		UE_LOGF(LogControlRig, Error, "BakeToControlRig: Binding.Sequence different");
+		RaiseError(FString::Printf(TEXT("%s: The binding does not belong to level sequence '%s'"), FunctionName, *LevelSequence->GetName()));
 		return false;
 	}
 	//get level sequence if one exists...
@@ -1502,13 +1741,29 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRigFromReference(UWorld* Wo
 		Player = LevelPlayer = ULevelSequencePlayer::CreateLevelSequencePlayer(World, LevelSequence, Settings, OutActor);
 		MovieSceneForSpawnableRestore = MovieScene;
 	}
+	// Destroys the player actor after the transaction closes
+	ON_SCOPE_EXIT
+	{
+		if (OutActor)
+		{
+			World->DestroyActor(OutActor);
+		}
+	};
 	if (Player == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "Baking: Problem Setting up Player");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("BakeToControlRigFromReference: Failed to set up a player to evaluate the sequence"));
 		return false;
 	}
 	bool bResult = false;
 	const FScopedTransaction Transaction(LOCTEXT("BakeToControlRig_Transaction", "Bake To Control Rig"));
+	// Stops the player before the transaction closes
+	ON_SCOPE_EXIT
+	{
+		if (LevelPlayer)
+		{
+			LevelPlayer->Stop();
+		}
+	};
 	{
 		FAllSpawnableRestoreState SpawnableRestoreState(Player->GetSharedPlaybackState().ToSharedPtr(), MovieSceneForSpawnableRestore);
 
@@ -1540,20 +1795,14 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRigFromReference(UWorld* Wo
 				if (bResult == false)
 				{
 					TempAnimSequence->MarkAsGarbage();
-					if (OutActor)
-					{
-						World->DestroyActor(OutActor);
-					}
+					RaiseError(FString::Printf(TEXT("%s: Exporting the bound skeletal mesh animation failed"), FunctionName));
 					return false;
 				}
 
 				MovieScene->Modify();
 
-				TArray<UMovieSceneTrack*> ExistingTracks = MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), Binding.BindingID, NAME_None);
-				for (UMovieSceneTrack* Existing : ExistingTracks)
-				{
-					MovieScene->RemoveTrack(*Existing);
-				}
+				// Existing tracks are removed only once the new rig is known to be usable.
+				const TArray<UMovieSceneTrack*> ExistingTracks = MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), Binding.BindingID, NAME_None);
 
 				UMovieSceneControlRigParameterTrack* Track = Cast<UMovieSceneControlRigParameterTrack>(MovieScene->AddTrack(UMovieSceneControlRigParameterTrack::StaticClass(), Binding.BindingID));
 				if (Track)
@@ -1562,17 +1811,25 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRigFromReference(UWorld* Wo
 					FString ObjectName = InRef.GetName();
 					ObjectName.RemoveFromEnd(TEXT("_C"));
 					UControlRig* ControlRig = InRef.CreateInstance(Track, FName(*ObjectName), RF_Transactional);
+					if (!ControlRig)
+					{
+						TempAnimSequence->MarkAsGarbage();
+						MovieScene->RemoveTrack(*Track);
+						RaiseError(FString::Printf(TEXT("%s: Failed to create a Control Rig instance for '%s'"), FunctionName, *ObjectName));
+						return false;
+					}
 					FName OldEventString = FName(FString(TEXT("Inverse")));
 
 					if (InRef.GetBlueprintClass() != UFKControlRig::StaticClass() && !(ControlRig->SupportsEvent(FRigUnit_InverseExecution::EventName) || ControlRig->SupportsEvent(OldEventString)))
 					{
 						TempAnimSequence->MarkAsGarbage();
 						MovieScene->RemoveTrack(*Track);
-						if (OutActor)
-						{
-							World->DestroyActor(OutActor);
-						}
+						RaiseError(FString::Printf(TEXT("%s: Baking requires a backwards solve event, which '%s' does not have"), FunctionName, *ObjectName));
 						return false;
+					}
+					for (UMovieSceneTrack* Existing : ExistingTracks)
+					{
+						MovieScene->RemoveTrack(*Existing);
 					}
 					FControlRigEditMode* ControlRigEditMode = nullptr;
 					if (WeakSequencer.IsValid())
@@ -1657,17 +1914,20 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRigFromReference(UWorld* Wo
 					}
 					bResult = true;
 				}
+				else
+				{
+					RaiseError(FString::Printf(TEXT("%s: Failed to add a Control Rig track to the binding"), FunctionName));
+				}
+			}
+			else
+			{
+				RaiseError(FString::Printf(TEXT("%s: The bound object has no skeletal mesh component with a skeleton"), FunctionName));
 			}
 		}
-	}
-
-	if (LevelPlayer)
-	{
-		LevelPlayer->Stop();
-	}
-	if (OutActor)
-	{
-		World->DestroyActor(OutActor);
+		else
+		{
+			RaiseError(FString::Printf(TEXT("%s: The binding has no bound object"), FunctionName));
+		}
 	}
 	return bResult;
 }
@@ -1685,16 +1945,26 @@ bool UControlRigSequencerEditorLibrary::LoadAnimSequenceIntoControlRigSectionWit
 	FFrameNumber InStartFrame, bool bUseCustomAnimRange, FFrameNumber AnimStartRange, FFrameNumber AnimEndRange,
 	EMovieSceneTimeUnit TimeUnit,bool bKeyReduce, float Tolerance, EMovieSceneKeyInterpolation Interpolation, bool bResetControls, bool bOntoSelectedControls)
 {
-	if (MovieSceneSection == nullptr || AnimSequence == nullptr || SkelMeshComp == nullptr)
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("LoadAnimSequenceIntoControlRigSectionWithRange");
+	UMovieSceneControlRigParameterSection* Section = SequencerLibraryScripting::RequireControlRigSection(MovieSceneSection, true, FunctionName);
+	if (!Section
+		|| !Scripting::CheckAccess(AnimSequence, false, FunctionName, TEXT("The animation sequence is null"))
+		|| !Scripting::CheckNotNull(SkelMeshComp, FunctionName, TEXT("The skeletal mesh component is null")))
 	{
 		return false;
 	}
 	UMovieScene* MovieScene = MovieSceneSection->GetTypedOuter<UMovieScene>();
 	if (MovieScene == nullptr)
 	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The section is not in a movie scene"), FunctionName));
 		return false;
 	}
-	if (UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(MovieSceneSection))
+	if (bUseCustomAnimRange && AnimEndRange < AnimStartRange)
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: AnimEndRange must not be before AnimStartRange"), FunctionName));
+		return false;
+	}
 	{
 		if (TimeUnit == EMovieSceneTimeUnit::DisplayRate)
 		{
@@ -1714,9 +1984,64 @@ bool UControlRigSequencerEditorLibrary::LoadAnimSequenceIntoControlRigSectionWit
 			Range.SetUpperBoundValue(AnimEndRange);
 			Data.AnimFrameRange = Range;
 		}
-		return FControlRigParameterTrackEditor::LoadAnimSequenceIntoSection(Section, AnimSequence, StartFrame, MovieScene, SkelMeshComp, Data, Interpolation);
+		if (!FControlRigParameterTrackEditor::LoadAnimSequenceIntoSection(Section, AnimSequence, StartFrame, MovieScene, SkelMeshComp, Data, Interpolation))
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: Loading the animation sequence into the section failed"), FunctionName));
+			return false;
+		}
+		return true;
 	}
-	return false;
+}
+
+/** Resolves the sequence for the batch control functions; raises and returns false when the inputs cannot be evaluated. */
+static bool ResolveBatchControlInputs(ULevelSequence*& InOutLevelSequence, TSharedPtr<ISequencer>& InOutSequencer, UControlRig* ControlRig,
+	const TArray<FName>& ControlNames, int32 NumFrames, const TCHAR* FunctionName)
+{
+	using namespace UE::ControlRigEditor::Scripting;
+	if (!InOutLevelSequence)
+	{
+		if (InOutSequencer.IsValid())
+		{
+			InOutLevelSequence = Cast<ULevelSequence>(InOutSequencer->GetFocusedMovieSceneSequence());
+		}
+		if (!InOutLevelSequence)
+		{
+			RaiseError(FString::Printf(TEXT("%s: No level sequence was given and none is open in Sequencer"), FunctionName));
+			return false;
+		}
+	}
+	else if (InOutSequencer.IsValid() && InOutLevelSequence != InOutSequencer->GetFocusedMovieSceneSequence())
+	{
+		InOutSequencer.Reset();
+	}
+	if (!CheckMovieScene(InOutLevelSequence, false, FunctionName) || !CheckNotNull(ControlRig, FunctionName, TEXT("The Control Rig is null")))
+	{
+		return false;
+	}
+	if (!ControlRig->GetWorld() || !ControlRig->GetHierarchy())
+	{
+		RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' is not bound to a world"), FunctionName, *ControlRig->GetName()));
+		return false;
+	}
+	if (NumFrames <= 0)
+	{
+		RaiseError(FString::Printf(TEXT("%s: Frames is empty"), FunctionName));
+		return false;
+	}
+	TArray<FString> MissingNames;
+	for (const FName& ControlName : ControlNames)
+	{
+		if (!ControlRig->FindControl(ControlName))
+		{
+			MissingNames.Add(ControlName.ToString());
+		}
+	}
+	if (MissingNames.Num() > 0)
+	{
+		RaiseError(FString::Printf(TEXT("%s: Controls do not exist on Control Rig '%s': %s"), FunctionName, *ControlRig->GetName(), *FString::Join(MissingNames, TEXT(", "))));
+		return false;
+	}
+	return true;
 }
 
 static bool SetUpArrayOfControlRigValues(UControlRig* ControlRig, const TArray<FName>& ControlNames, int32 NumFrames, TArray<FArrayOfRigControlValues>& OutValues)
@@ -1795,26 +2120,9 @@ TArray<FArrayOfRigControlValues> UControlRigSequencerEditorLibrary::GetControlVa
 {
 	TArray<FArrayOfRigControlValues> ControlValues;
 
-	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
-	//if no level sequence get from sequencer, if there is a level sequence and it's not the same as the sequencer one, then make sequencer invalid
-	if (!LevelSequence)
+	TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence() ? GetSequencerFromAsset() : nullptr;
+	if (!ResolveBatchControlInputs(LevelSequence, Sequencer, ControlRig, ControlNames, Frames.Num(), TEXT("GetControlValues")))
 	{
-		if (Sequencer.IsValid())
-		{
-			LevelSequence = Cast<ULevelSequence>(Sequencer->GetFocusedMovieSceneSequence());
-		}
-	}
-	else if (Sequencer.IsValid())
-	{
-		if (LevelSequence != Sequencer->GetFocusedMovieSceneSequence())
-		{
-			Sequencer.Reset();
-		}
-	}
-
-	if (!LevelSequence || !LevelSequence->GetMovieScene() || !ControlRig || !ControlRig->GetWorld())
-	{
-		UE_LOGF(LogControlRig, Error, "Missing level sequence or control rig");
 		return ControlValues;
 	}
 
@@ -1845,7 +2153,7 @@ TArray<FArrayOfRigControlValues> UControlRigSequencerEditorLibrary::GetControlVa
 	}
 	if (Player == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "GetControlValues: Problem Setting up Player");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("GetControlValues: Failed to set up a player to evaluate the sequence"));
 		return ControlValues;
 	}
 
@@ -1995,26 +2303,9 @@ TArray<FArrayOfRigControlTransforms> UControlRigSequencerEditorLibrary::BatchGet
 {
 	TArray<FArrayOfRigControlTransforms> ControlValues;
 
-	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
-	//if no level sequence get from sequencer, if there is a level sequence and it's not the same as the sequencer one, then make sequencer invalid
-	if (!LevelSequence)
+	TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence() ? GetSequencerFromAsset() : nullptr;
+	if (!ResolveBatchControlInputs(LevelSequence, Sequencer, ControlRig, ControlNames, Frames.Num(), TEXT("BatchGetControlTransforms")))
 	{
-		if (Sequencer.IsValid())
-		{
-			LevelSequence = Cast<ULevelSequence>(Sequencer->GetFocusedMovieSceneSequence());
-		}
-	}
-	else if (Sequencer.IsValid())
-	{
-		if (LevelSequence != Sequencer->GetFocusedMovieSceneSequence())
-		{
-			Sequencer.Reset();
-		}
-	}
-
-	if (!LevelSequence || !LevelSequence->GetMovieScene() || !ControlRig || !ControlRig->GetWorld())
-	{
-		UE_LOGF(LogControlRig, Error, "Missing level sequence or control rig");
 		return ControlValues;
 	}
 
@@ -2045,7 +2336,7 @@ TArray<FArrayOfRigControlTransforms> UControlRigSequencerEditorLibrary::BatchGet
 	}
 	if (Player == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "BatchGetControlTransforms: Problem Setting up Player");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("BatchGetControlTransforms: Failed to set up a player to evaluate the sequence"));
 		return ControlValues;
 	}
 
@@ -2097,26 +2388,31 @@ TArray<FArrayOfRigControlTransforms> UControlRigSequencerEditorLibrary::BatchGet
 bool UControlRigSequencerEditorLibrary::BatchSetControlTransforms(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FArrayOfRigControlTransforms>& InControls, const TArray<FFrameNumber>& Frames,
 	EControlRigTransformSpace Space, UMovieSceneControlRigParameterSection* OptionalSectionToSet, EMovieSceneTimeUnit TimeUnit)
 {
-	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
-	//if no level sequence get from sequencer, if there is a level sequence and it's not the same as the sequencer one, then make sequencer invalid
-	if (!LevelSequence)
+	using namespace UE::ControlRigEditor::Scripting;
+	static const TCHAR* FunctionName = TEXT("BatchSetControlTransforms");
+	TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence() ? GetSequencerFromAsset() : nullptr;
+	TArray<FName> ControlNames;
+	for (const FArrayOfRigControlTransforms& ArrayOfCRTransforms : InControls)
 	{
-		if (Sequencer.IsValid())
+		if (ArrayOfCRTransforms.Transforms.Num() != Frames.Num())
 		{
-			LevelSequence = Cast<ULevelSequence>(Sequencer->GetFocusedMovieSceneSequence());
+			RaiseError(FString::Printf(TEXT("%s: Control '%s' has %d transforms but %d frames were given"), FunctionName,
+				*ArrayOfCRTransforms.ControlName.ToString(), ArrayOfCRTransforms.Transforms.Num(), Frames.Num()));
+			return false;
 		}
+		ControlNames.Add(ArrayOfCRTransforms.ControlName);
 	}
-	else if (Sequencer.IsValid())
+	if (!ResolveBatchControlInputs(LevelSequence, Sequencer, ControlRig, ControlNames, Frames.Num(), FunctionName))
 	{
-		if (LevelSequence != Sequencer->GetFocusedMovieSceneSequence())
-		{
-			Sequencer.Reset();
-		}
+		return false;
 	}
-
-	if (!LevelSequence || !LevelSequence->GetMovieScene() || !ControlRig || !ControlRig->GetWorld() || !ControlRig->GetHierarchy())
+	if (!Sequencer.IsValid())
 	{
-		UE_LOGF(LogControlRig, Error, "Missing level sequence or control rig");
+		RaiseError(FString::Printf(TEXT("%s: Keying requires level sequence '%s' to be open and focused in Sequencer"), FunctionName, *LevelSequence->GetName()));
+		return false;
+	}
+	if (!CheckMovieScene(LevelSequence, true, FunctionName))
+	{
 		return false;
 	}
 
@@ -2145,7 +2441,7 @@ bool UControlRigSequencerEditorLibrary::BatchSetControlTransforms(ULevelSequence
 	}
 	if (Player == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "BatchSetControlTransforms: Problem Setting up Player");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("BatchSetControlTransforms: Failed to set up a player to evaluate the sequence"));
 		return false;
 	}
 
@@ -2255,7 +2551,7 @@ static bool LocalGetControlRigControlValues(IMovieScenePlayer* Player, UMovieSce
 	}
 	if (ControlRig->FindControl(ControlName) == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "Can not find Control %ls", *(ControlName.ToString()));
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("LocalGetControlRigControlValues: Can not find Control %s"), *(ControlName.ToString())));
 		return false;
 	}
 	if (UMovieScene* MovieScene = MovieSceneSequence->GetMovieScene())
@@ -2339,16 +2635,16 @@ static bool GetControlRigValues(UWorld* World, ULevelSequence* LevelSequence, UC
 float UControlRigSequencerEditorLibrary::GetLocalControlRigFloat(ULevelSequence* LevelSequence,UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, EMovieSceneTimeUnit TimeUnit)
 {
 	float Value = 0.0f;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigFloat"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigFloat")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::Float && ElementSettings.ControlType != ERigControlType::ScaleFloat)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigFloat: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Value;
 			}
 		}
@@ -2364,16 +2660,16 @@ float UControlRigSequencerEditorLibrary::GetLocalControlRigFloat(ULevelSequence*
 TArray<float> UControlRigSequencerEditorLibrary::GetLocalControlRigFloats(ULevelSequence* LevelSequence,UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames, EMovieSceneTimeUnit TimeUnit)
 {
 	TArray<float> Values;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigFloats"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigFloats")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::Float && ElementSettings.ControlType != ERigControlType::ScaleFloat)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigFloats: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Values;
 			}
 		}
@@ -2412,30 +2708,24 @@ namespace UE::Private
 	struct FRigSetterContext
 	{
 	public:
-		FRigSetterContext(UControlRig* InControlRig, const FName InControlName)
+		FRigSetterContext(UControlRig* InControlRig, const FName InControlName, const TCHAR* InFunctionName)
 			: ControlRig(InControlRig)
 			, ControlName(InControlName)
+			, FunctionName(InFunctionName)
 		{}
 
 		FRigControlElement* GetControl(const TFunctionRef<bool(const ERigControlType ControlType)>& InTypeFilter) const
 		{
-			if (!ControlRig)
-			{
-				UE_LOGF(LogControlRig, Error, "ControlRig is null.");
-				return nullptr;
-			}
-			
-			FRigControlElement* Control = ControlRig->FindControl(ControlName);
+			FRigControlElement* Control = UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, FunctionName);
 			if (!Control)
 			{
-				UE_LOGF(LogControlRig, Error, "Control '%ls' not found.", *ControlName.ToString());
 				return nullptr;
 			}
 
 			const FControlSettingsTopology& ControlSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Control);
 			if (!InTypeFilter(ControlSettings.ControlType))
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("%s: Control '%s' has the wrong type for this function"), FunctionName, *ControlName.ToString()));
 				return nullptr;
 			}
 
@@ -2453,6 +2743,7 @@ namespace UE::Private
 	private:
 		UControlRig* ControlRig = nullptr;
 		FName ControlName = NAME_None;
+		const TCHAR* FunctionName = nullptr;
 	};
 
 	static bool bIsInteracting = false;
@@ -2466,13 +2757,13 @@ void UControlRigSequencerEditorLibrary::SetInteraction(bool bIsInteracting)
 void UControlRigSequencerEditorLibrary::SetLocalControlRigFloat(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName,
 	FFrameNumber Frame, float Value, EMovieSceneTimeUnit TimeUnit, bool bSetKey)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (MovieScene == nullptr || ControlRig == nullptr)
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigFloat"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigFloat"), TEXT("The Control Rig is null")) || !(!bSetKey || UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigFloat")).IsValid()))
 	{
 		return;
 	}
 
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigFloat"));
 	const FRigControlElement* Control = Setter.GetControl([](const ERigControlType ControlType)
 	{
 		return ControlType == ERigControlType::Float || ControlType == ERigControlType::ScaleFloat;
@@ -2499,13 +2790,18 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigFloat(ULevelSequence* 
 void UControlRigSequencerEditorLibrary::SetLocalControlRigFloats(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames, const TArray<float> Values,
 	EMovieSceneTimeUnit TimeUnit)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (MovieScene == nullptr || ControlRig == nullptr || (Frames.Num() != Values.Num()))
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigFloats"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigFloats"), TEXT("The Control Rig is null")) || !UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigFloats")).IsValid())
 	{
 		return;
 	}
+	if (Frames.Num() != Values.Num())
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetLocalControlRigFloats: %d frames and %d values were given; the counts must match"), Frames.Num(), Values.Num()));
+		return;
+	}
 
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigFloats"));
 	const FRigControlElement* Control = Setter.GetControl([](const ERigControlType ControlType)
 	{
 		return ControlType == ERigControlType::Float || ControlType == ERigControlType::ScaleFloat;
@@ -2538,17 +2834,17 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigFloats(ULevelSequence*
 
 bool UControlRigSequencerEditorLibrary::GetLocalControlRigBool(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, EMovieSceneTimeUnit TimeUnit)
 {
-	bool Value = true;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	bool Value = false;
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigBool"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigBool")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::Bool)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigBool: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Value;
 			}
 		}
@@ -2564,16 +2860,16 @@ bool UControlRigSequencerEditorLibrary::GetLocalControlRigBool(ULevelSequence* L
 TArray<bool> UControlRigSequencerEditorLibrary::GetLocalControlRigBools(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames, EMovieSceneTimeUnit TimeUnit)
 {
 	TArray<bool> Values;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigBools"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigBools")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::Bool)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigBools: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Values;
 			}
 		}
@@ -2594,13 +2890,13 @@ TArray<bool> UControlRigSequencerEditorLibrary::GetLocalControlRigBools(ULevelSe
 void UControlRigSequencerEditorLibrary::SetLocalControlRigBool(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName,
 	FFrameNumber Frame, bool Value, EMovieSceneTimeUnit TimeUnit, bool bSetKey)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (!MovieScene || !ControlRig)
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigBool"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigBool"), TEXT("The Control Rig is null")) || !(!bSetKey || UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigBool")).IsValid()))
 	{
 		return;
 	}
 
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigBool"));
 	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Bool);
 	if (!Control)
 	{
@@ -2624,13 +2920,18 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigBool(ULevelSequence* L
 void UControlRigSequencerEditorLibrary::SetLocalControlRigBools(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames,
 	const TArray<bool> Values, EMovieSceneTimeUnit TimeUnit)
 {	
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (MovieScene == nullptr || ControlRig == nullptr || (Frames.Num() != Values.Num()))
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigBools"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigBools"), TEXT("The Control Rig is null")) || !UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigBools")).IsValid())
 	{
 		return;
 	}
+	if (Frames.Num() != Values.Num())
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetLocalControlRigBools: %d frames and %d values were given; the counts must match"), Frames.Num(), Values.Num()));
+		return;
+	}
 
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigBools"));
 	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Bool);
 	if (!Control)
 	{
@@ -2660,16 +2961,16 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigBools(ULevelSequence* 
 int32 UControlRigSequencerEditorLibrary::GetLocalControlRigInt(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, EMovieSceneTimeUnit TimeUnit)
 {
 	int32 Value = 0;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigInt"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigInt")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::Integer)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigInt: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Value;
 			}
 		}
@@ -2685,16 +2986,16 @@ int32 UControlRigSequencerEditorLibrary::GetLocalControlRigInt(ULevelSequence* L
 TArray<int32> UControlRigSequencerEditorLibrary::GetLocalControlRigInts(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames, EMovieSceneTimeUnit TimeUnit)
 {
 	TArray<int32> Values;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigInts"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigInts")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::Integer)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigInts: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Values;
 			}
 		}
@@ -2715,13 +3016,13 @@ TArray<int32> UControlRigSequencerEditorLibrary::GetLocalControlRigInts(ULevelSe
 void UControlRigSequencerEditorLibrary::SetLocalControlRigInt(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName,
 	FFrameNumber Frame, int32 Value, EMovieSceneTimeUnit TimeUnit,bool bSetKey)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (!MovieScene || !ControlRig)
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigInt"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigInt"), TEXT("The Control Rig is null")) || !(!bSetKey || UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigInt")).IsValid()))
 	{
 		return;
 	}
 
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigInt"));
 	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Integer);
 	if (!Control)
 	{
@@ -2745,13 +3046,18 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigInt(ULevelSequence* Le
 void UControlRigSequencerEditorLibrary::SetLocalControlRigInts(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames,
 	const TArray<int32> Values , EMovieSceneTimeUnit TimeUnit)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (MovieScene == nullptr || ControlRig == nullptr || (Frames.Num() != Values.Num()))
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigInts"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigInts"), TEXT("The Control Rig is null")) || !UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigInts")).IsValid())
 	{
 		return;
 	}
+	if (Frames.Num() != Values.Num())
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetLocalControlRigInts: %d frames and %d values were given; the counts must match"), Frames.Num(), Values.Num()));
+		return;
+	}
 	
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigInts"));
 	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Integer);
 	if (!Control)
 	{
@@ -2781,16 +3087,16 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigInts(ULevelSequence* L
 FVector2D UControlRigSequencerEditorLibrary::GetLocalControlRigVector2D(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, EMovieSceneTimeUnit TimeUnit)
 {
 	FVector2D Value = FVector2D::ZeroVector;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigVector2D"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigVector2D")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::Vector2D)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigVector2D: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Value;
 			}
 		}
@@ -2807,16 +3113,16 @@ FVector2D UControlRigSequencerEditorLibrary::GetLocalControlRigVector2D(ULevelSe
 TArray<FVector2D> UControlRigSequencerEditorLibrary::GetLocalControlRigVector2Ds(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames, EMovieSceneTimeUnit TimeUnit)
 {
 	TArray<FVector2D> Values;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigVector2Ds"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigVector2Ds")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::Vector2D)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigVector2Ds: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Values;
 			}
 		}
@@ -2838,13 +3144,13 @@ TArray<FVector2D> UControlRigSequencerEditorLibrary::GetLocalControlRigVector2Ds
 void UControlRigSequencerEditorLibrary::SetLocalControlRigVector2D(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName,
 	FFrameNumber Frame, FVector2D Value, EMovieSceneTimeUnit TimeUnit,bool bSetKey)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (MovieScene == nullptr || ControlRig == nullptr)
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigVector2D"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigVector2D"), TEXT("The Control Rig is null")) || !(!bSetKey || UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigVector2D")).IsValid()))
 	{
 		return;
 	}
 
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigVector2D"));
 	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Vector2D);
 	if (!Control)
 	{
@@ -2867,13 +3173,18 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigVector2D(ULevelSequenc
 void UControlRigSequencerEditorLibrary::SetLocalControlRigVector2Ds(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames, 
 	const TArray<FVector2D> Values, EMovieSceneTimeUnit TimeUnit)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (MovieScene == nullptr || ControlRig == nullptr || (Frames.Num() != Values.Num()))
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigVector2Ds"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigVector2Ds"), TEXT("The Control Rig is null")) || !UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigVector2Ds")).IsValid())
 	{
 		return;
 	}
+	if (Frames.Num() != Values.Num())
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetLocalControlRigVector2Ds: %d frames and %d values were given; the counts must match"), Frames.Num(), Values.Num()));
+		return;
+	}
 
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigVector2Ds"));
 	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Vector2D);
 	if (!Control)
 	{
@@ -2902,16 +3213,16 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigVector2Ds(ULevelSequen
 FVector UControlRigSequencerEditorLibrary::GetLocalControlRigPosition(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, EMovieSceneTimeUnit TimeUnit)
 {
 	FVector Value = FVector::ZeroVector;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigPosition"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigPosition")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::Position)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigPosition: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Value;
 			}
 		}
@@ -2927,16 +3238,16 @@ FVector UControlRigSequencerEditorLibrary::GetLocalControlRigPosition(ULevelSequ
 TArray<FVector> UControlRigSequencerEditorLibrary::GetLocalControlRigPositions(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames, EMovieSceneTimeUnit TimeUnit)
 {
 	TArray<FVector> Values;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigPositions"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigPositions")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::Position)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigPositions: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Values;
 			}
 		}
@@ -2957,13 +3268,13 @@ TArray<FVector> UControlRigSequencerEditorLibrary::GetLocalControlRigPositions(U
 void UControlRigSequencerEditorLibrary::SetLocalControlRigPosition(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName,
 	FFrameNumber Frame, FVector Value, EMovieSceneTimeUnit TimeUnit,bool bSetKey)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (MovieScene == nullptr || ControlRig == nullptr)
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigPosition"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigPosition"), TEXT("The Control Rig is null")) || !(!bSetKey || UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigPosition")).IsValid()))
 	{
 		return;
 	}
 
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigPosition"));
 	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Position);
 	if (!Control)
 	{
@@ -2987,13 +3298,18 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigPosition(ULevelSequenc
 void UControlRigSequencerEditorLibrary::SetLocalControlRigPositions(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames, 
 	const TArray<FVector> Values, EMovieSceneTimeUnit TimeUnit)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (MovieScene == nullptr || ControlRig == nullptr || (Frames.Num() != Values.Num()))
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigPositions"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigPositions"), TEXT("The Control Rig is null")) || !UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigPositions")).IsValid())
 	{
 		return;
 	}
+	if (Frames.Num() != Values.Num())
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetLocalControlRigPositions: %d frames and %d values were given; the counts must match"), Frames.Num(), Values.Num()));
+		return;
+	}
 	
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigPositions"));
 	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Position);
 	if (!Control)
 	{
@@ -3022,16 +3338,16 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigPositions(ULevelSequen
 FRotator UControlRigSequencerEditorLibrary::GetLocalControlRigRotator(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, EMovieSceneTimeUnit TimeUnit)
 {
 	FRotator Value = FRotator::ZeroRotator;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigRotator"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigRotator")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::Rotator)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigRotator: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Value;
 			}
 		}
@@ -3047,16 +3363,16 @@ FRotator UControlRigSequencerEditorLibrary::GetLocalControlRigRotator(ULevelSequ
 TArray<FRotator> UControlRigSequencerEditorLibrary::GetLocalControlRigRotators(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames, EMovieSceneTimeUnit TimeUnit)
 {
 	TArray<FRotator> Values;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigRotators"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigRotators")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::Rotator)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigRotators: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Values;
 			}
 		}
@@ -3077,13 +3393,13 @@ TArray<FRotator> UControlRigSequencerEditorLibrary::GetLocalControlRigRotators(U
 void UControlRigSequencerEditorLibrary::SetLocalControlRigRotator(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName,
 	FFrameNumber Frame, FRotator Value, EMovieSceneTimeUnit TimeUnit, bool bSetKey)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (MovieScene == nullptr || ControlRig == nullptr)
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigRotator"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigRotator"), TEXT("The Control Rig is null")) || !(!bSetKey || UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigRotator")).IsValid()))
 	{
 		return;
 	}
 
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigRotator"));
 	FRigControlElement* Control = Setter.GetControl(ERigControlType::Rotator);
 	if (!Control)
 	{
@@ -3110,13 +3426,18 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigRotator(ULevelSequence
 void UControlRigSequencerEditorLibrary::SetLocalControlRigRotators(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames,
 	const TArray<FRotator> Values, EMovieSceneTimeUnit TimeUnit)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (MovieScene == nullptr || ControlRig == nullptr || (Frames.Num() != Values.Num()))
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigRotators"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigRotators"), TEXT("The Control Rig is null")) || !UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigRotators")).IsValid())
 	{
 		return;
 	}
+	if (Frames.Num() != Values.Num())
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetLocalControlRigRotators: %d frames and %d values were given; the counts must match"), Frames.Num(), Values.Num()));
+		return;
+	}
 
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigRotators"));
 	FRigControlElement* Control = Setter.GetControl(ERigControlType::Rotator);
 	if (!Control)
 	{
@@ -3148,16 +3469,16 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigRotators(ULevelSequenc
 FVector UControlRigSequencerEditorLibrary::GetLocalControlRigScale(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame,  EMovieSceneTimeUnit TimeUnit)
 {
 	FVector Value = FVector::ZeroVector;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigScale"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigScale")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::Scale)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigScale: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Value;
 			}
 		}
@@ -3173,16 +3494,16 @@ FVector UControlRigSequencerEditorLibrary::GetLocalControlRigScale(ULevelSequenc
 TArray<FVector>UControlRigSequencerEditorLibrary::GetLocalControlRigScales(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames, EMovieSceneTimeUnit TimeUnit)
 {
 	TArray<FVector> Values;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigScales"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigScales")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::Scale)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigScales: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Values;
 			}
 		}
@@ -3203,13 +3524,13 @@ TArray<FVector>UControlRigSequencerEditorLibrary::GetLocalControlRigScales(ULeve
 void UControlRigSequencerEditorLibrary::SetLocalControlRigScale(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName,
 	FFrameNumber Frame, FVector Value, EMovieSceneTimeUnit TimeUnit, bool bSetKey)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (MovieScene == nullptr || ControlRig == nullptr)
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigScale"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigScale"), TEXT("The Control Rig is null")) || !(!bSetKey || UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigScale")).IsValid()))
 	{
 		return;
 	}
 
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigScale"));
 	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Scale);
 	if (!Control)
 	{
@@ -3233,13 +3554,18 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigScale(ULevelSequence* 
 void UControlRigSequencerEditorLibrary::SetLocalControlRigScales(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames, 
 	const TArray<FVector> Values, EMovieSceneTimeUnit TimeUnit)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (MovieScene == nullptr || ControlRig == nullptr || (Frames.Num() != Values.Num()))
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigScales"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigScales"), TEXT("The Control Rig is null")) || !UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigScales")).IsValid())
 	{
 		return;
 	}
+	if (Frames.Num() != Values.Num())
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetLocalControlRigScales: %d frames and %d values were given; the counts must match"), Frames.Num(), Values.Num()));
+		return;
+	}
 	
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigScales"));
 	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Scale);
 	if (!Control)
 	{
@@ -3268,16 +3594,16 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigScales(ULevelSequence*
 FEulerTransform UControlRigSequencerEditorLibrary::GetLocalControlRigEulerTransform(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, EMovieSceneTimeUnit TimeUnit)
 {
 	FEulerTransform Value = FEulerTransform::Identity;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigEulerTransform"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigEulerTransform")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::EulerTransform)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigEulerTransform: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Value;
 			}
 		}
@@ -3293,16 +3619,16 @@ FEulerTransform UControlRigSequencerEditorLibrary::GetLocalControlRigEulerTransf
 TArray<FEulerTransform> UControlRigSequencerEditorLibrary::GetLocalControlRigEulerTransforms(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames, EMovieSceneTimeUnit TimeUnit)
 {
 	TArray<FEulerTransform> Values;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigEulerTransforms"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigEulerTransforms")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::EulerTransform)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigEulerTransforms: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Values;
 			}
 		}
@@ -3323,13 +3649,13 @@ TArray<FEulerTransform> UControlRigSequencerEditorLibrary::GetLocalControlRigEul
 void UControlRigSequencerEditorLibrary::SetLocalControlRigEulerTransform(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, FEulerTransform Value,
 	EMovieSceneTimeUnit TimeUnit, bool bSetKey)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (MovieScene == nullptr || ControlRig == nullptr)
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigEulerTransform"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigEulerTransform"), TEXT("The Control Rig is null")) || !(!bSetKey || UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigEulerTransform")).IsValid()))
 	{
 		return;
 	}
 	
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigEulerTransform"));
 	FRigControlElement* Control = Setter.GetControl(ERigControlType::EulerTransform);
 	if (!Control)
 	{
@@ -3355,13 +3681,18 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigEulerTransform(ULevelS
 void UControlRigSequencerEditorLibrary::SetLocalControlRigEulerTransforms(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames,
 	const TArray<FEulerTransform> Values, EMovieSceneTimeUnit TimeUnit)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (MovieScene == nullptr || ControlRig == nullptr || (Frames.Num() != Values.Num()))
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigEulerTransforms"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigEulerTransforms"), TEXT("The Control Rig is null")) || !UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigEulerTransforms")).IsValid())
 	{
 		return;
 	}
+	if (Frames.Num() != Values.Num())
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetLocalControlRigEulerTransforms: %d frames and %d values were given; the counts must match"), Frames.Num(), Values.Num()));
+		return;
+	}
 
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigEulerTransforms"));
 	FRigControlElement* Control = Setter.GetControl(ERigControlType::EulerTransform);
 	if (!Control)
 	{
@@ -3394,16 +3725,16 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigEulerTransforms(ULevel
 FTransformNoScale UControlRigSequencerEditorLibrary::GetLocalControlRigTransformNoScale(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, EMovieSceneTimeUnit TimeUnit)
 {
 	FTransformNoScale Value = FTransformNoScale::Identity;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigTransformNoScale"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigTransformNoScale")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::TransformNoScale)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigTransformNoScale: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Value;
 			}
 		}
@@ -3419,16 +3750,16 @@ FTransformNoScale UControlRigSequencerEditorLibrary::GetLocalControlRigTransform
 TArray<FTransformNoScale> UControlRigSequencerEditorLibrary::GetLocalControlRigTransformNoScales(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames, EMovieSceneTimeUnit TimeUnit)
 {
 	TArray<FTransformNoScale> Values;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigTransformNoScales"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigTransformNoScales")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::TransformNoScale)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigTransformNoScales: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Values;
 			}
 		}
@@ -3449,13 +3780,13 @@ TArray<FTransformNoScale> UControlRigSequencerEditorLibrary::GetLocalControlRigT
 void UControlRigSequencerEditorLibrary::SetLocalControlRigTransformNoScale(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName,
 	FFrameNumber Frame, FTransformNoScale Value, EMovieSceneTimeUnit TimeUnit,bool bSetKey)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (MovieScene == nullptr || ControlRig == nullptr)
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigTransformNoScale"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigTransformNoScale"), TEXT("The Control Rig is null")) || !(!bSetKey || UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigTransformNoScale")).IsValid()))
 	{
 		return;
 	}
 	
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigTransformNoScale"));
 	const FRigControlElement* Control = Setter.GetControl(ERigControlType::TransformNoScale);
 	if (!Control)
 	{
@@ -3478,13 +3809,18 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigTransformNoScale(ULeve
 void UControlRigSequencerEditorLibrary::SetLocalControlRigTransformNoScales(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames, 
 	const TArray<FTransformNoScale> Values, EMovieSceneTimeUnit TimeUnit)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (MovieScene == nullptr || ControlRig == nullptr || (Frames.Num() != Values.Num()))
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigTransformNoScales"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigTransformNoScales"), TEXT("The Control Rig is null")) || !UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigTransformNoScales")).IsValid())
 	{
 		return;
 	}
+	if (Frames.Num() != Values.Num())
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetLocalControlRigTransformNoScales: %d frames and %d values were given; the counts must match"), Frames.Num(), Values.Num()));
+		return;
+	}
 
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigTransformNoScales"));
 	const FRigControlElement* Control = Setter.GetControl(ERigControlType::TransformNoScale);
 	if (!Control)
 	{
@@ -3513,15 +3849,15 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigTransformNoScales(ULev
 FTransform UControlRigSequencerEditorLibrary::GetLocalControlRigTransform(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber Frame, EMovieSceneTimeUnit TimeUnit)
 {
 	FTransform Value = FTransform::Identity;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	if (WeakSequencer.IsValid() && ControlRig)
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigTransform"));
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigTransform")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::Transform)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigTransform: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Value;
 			}
 		}
@@ -3538,16 +3874,16 @@ FTransform UControlRigSequencerEditorLibrary::GetLocalControlRigTransform(ULevel
 TArray<FTransform> UControlRigSequencerEditorLibrary::GetLocalControlRigTransforms(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames, EMovieSceneTimeUnit TimeUnit)
 {
 	TArray<FTransform> Values;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("GetLocalControlRigTransforms"));
 
-	if (WeakSequencer.IsValid() && ControlRig)
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("GetLocalControlRigTransforms")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
 			const FControlSettingsTopology& ElementSettings = ControlRig->GetHierarchy()->GetControlSettingsTopology(Element);
 			if (ElementSettings.ControlType != ERigControlType::Transform)
 			{
-				UE_LOGF(LogControlRig, Error, "Control Rig Wrong Type");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetLocalControlRigTransforms: Control '%s' has the wrong type for this function"), *ControlName.ToString()));
 				return Values;
 			}
 		}
@@ -3568,14 +3904,14 @@ TArray<FTransform> UControlRigSequencerEditorLibrary::GetLocalControlRigTransfor
 void UControlRigSequencerEditorLibrary::SetLocalControlRigTransform(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName,
 	FFrameNumber Frame, FTransform Value, EMovieSceneTimeUnit TimeUnit, bool bSetKey)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (MovieScene == nullptr || ControlRig == nullptr)
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigTransform"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigTransform"), TEXT("The Control Rig is null")) || !(!bSetKey || UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigTransform")).IsValid()))
 	{
 		return;
 	}
 
 
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigTransform"));
 	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Transform);
 	if (!Control)
 	{
@@ -3598,13 +3934,18 @@ void UControlRigSequencerEditorLibrary::SetLocalControlRigTransform(ULevelSequen
 void UControlRigSequencerEditorLibrary::SetLocalControlRigTransforms(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const TArray<FFrameNumber>& Frames, 
 	const TArray<FTransform> Values, EMovieSceneTimeUnit TimeUnit)
 {
-	const UMovieScene* MovieScene = LevelSequence ? LevelSequence->GetMovieScene() : nullptr;
-	if (MovieScene == nullptr || ControlRig == nullptr || (Frames.Num() != Values.Num()))
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetLocalControlRigTransforms"));
+	if (MovieScene == nullptr || !UE::ControlRigEditor::Scripting::CheckNotNull(ControlRig, TEXT("SetLocalControlRigTransforms"), TEXT("The Control Rig is null")) || !UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetLocalControlRigTransforms")).IsValid())
 	{
 		return;
 	}
+	if (Frames.Num() != Values.Num())
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetLocalControlRigTransforms: %d frames and %d values were given; the counts must match"), Frames.Num(), Values.Num()));
+		return;
+	}
 	
-	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName);
+	const UE::Private::FRigSetterContext Setter(ControlRig, ControlName, TEXT("SetLocalControlRigTransforms"));
 	const FRigControlElement* Control = Setter.GetControl(ERigControlType::Transform);
 	if (!Control)
 	{
@@ -3634,10 +3975,23 @@ bool UControlRigSequencerEditorLibrary::ImportFBXToControlRigTrack(UWorld* World
 	UMovieSceneUserImportFBXControlRigSettings* ImportFBXControlRigSettings,
 	const FString& ImportFilename)
 {
-
-	UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
-	if (!MovieScene || MovieScene->IsReadOnly() || !InTrack)
+	using namespace UE::ControlRigEditor::Scripting;
+	static const TCHAR* FunctionName = TEXT("ImportFBXToControlRigTrack");
+	UMovieScene* MovieScene = CheckMovieScene(Sequence, true, FunctionName);
+	if (!MovieScene
+		|| !CheckAccess(InTrack, true, FunctionName, TEXT("The track is null"))
+		|| !CheckNotNull(ImportFBXControlRigSettings, FunctionName, TEXT("The import settings are null")))
 	{
+		return false;
+	}
+	if (InTrack->GetTypedOuter<UMovieScene>() != MovieScene || (InSection && InSection->GetTypedOuter<UMovieSceneControlRigParameterTrack>() != InTrack))
+	{
+		RaiseError(FString::Printf(TEXT("%s: The track and section must belong to level sequence '%s'"), FunctionName, *Sequence->GetName()));
+		return false;
+	}
+	if (!IFileManager::Get().FileExists(*ImportFilename))
+	{
+		RaiseError(FString::Printf(TEXT("%s: The file '%s' does not exist"), FunctionName, *ImportFilename));
 		return false;
 	}
 
@@ -3660,6 +4014,10 @@ bool UControlRigSequencerEditorLibrary::ImportFBXToControlRigTrack(UWorld* World
 			delete NodeAndChannels;
 		}
 	}
+	if (!bValid)
+	{
+		RaiseError(FString::Printf(TEXT("%s: Importing '%s' failed; check that the file is a valid FBX with nodes matching the Control Rig's controls"), FunctionName, *ImportFilename));
+	}
 	return bValid;
 }
 
@@ -3668,7 +4026,7 @@ bool UControlRigSequencerEditorLibrary::ControlRigCopyVectorParameterCurvesToTra
 {
 	if (InTrack == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "UControlRigSequencerEditorLibrary::ControlRigCopyVectorParameterCurvesToTransform:  Track is null");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("ControlRigCopyVectorParameterCurvesToTransform: The track is null"));
 		return false;
 	}
 	bool bPassed = false;
@@ -3688,17 +4046,24 @@ bool UControlRigSequencerEditorLibrary::ControlRigCopyVectorParameterCurvesToTra
 	}
 	if (bPassed == false)
 	{
-		UE_LOGF(LogControlRig, Error, "UControlRigSequencerEditorLibrary::ControlRigCopyVectorParameterCurvesToTransform:  No Sections Converted");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("ControlRigCopyVectorParameterCurvesToTransform: No section had vector parameter curves to convert for that control"));
 	}
 	return bPassed;
 }
 
 bool UControlRigSequencerEditorLibrary::ExportFBXFromControlRigSection(ULevelSequence* Sequence, const UMovieSceneControlRigParameterSection* Section, const UMovieSceneUserExportFBXControlRigSettings* ExportFBXControlRigSettings)
 {
-	if (!Sequence || !ExportFBXControlRigSettings ||
-		!Section || !Section->GetControlRig() ||
-		!Sequence->GetMovieScene() || Sequence->GetMovieScene()->IsReadOnly())
+	using namespace UE::ControlRigEditor::Scripting;
+	static const TCHAR* FunctionName = TEXT("ExportFBXFromControlRigSection");
+	if (!CheckMovieScene(Sequence, false, FunctionName)
+		|| !CheckAccess(Section, false, FunctionName, TEXT("The section is null"))
+		|| !CheckNotNull(ExportFBXControlRigSettings, FunctionName, TEXT("The export settings are null")))
 	{
+		return false;
+	}
+	if (!Section->GetControlRig())
+	{
+		RaiseError(FString::Printf(TEXT("%s: The section has no Control Rig"), FunctionName));
 		return false;
 	}
 
@@ -3720,81 +4085,109 @@ bool UControlRigSequencerEditorLibrary::ExportFBXFromControlRigSection(ULevelSeq
 		}
 	}
 	
-	return  MovieSceneToolHelpers::ExportFBXFromControlRigChannels(Section, ExportFBXControlRigSettings, SelectedControls, RootToLocalTransform);
+	if (!MovieSceneToolHelpers::ExportFBXFromControlRigChannels(Section, ExportFBXControlRigSettings, SelectedControls, RootToLocalTransform))
+	{
+		RaiseError(FString::Printf(TEXT("%s: Exporting the section to FBX failed; check the export file name in the settings"), FunctionName));
+		return false;
+	}
+	return true;
+}
+
+static bool LocalCollapseControlRigAnimLayers(UMovieSceneControlRigParameterTrack* InTrack, const FBakingAnimationKeySettings* InSettings, bool bKeyReduce, float Tolerance, const TCHAR* FunctionName)
+{
+	using namespace UE::ControlRigEditor;
+	TSharedPtr<ISequencer> SequencerPtr = SequencerLibraryScripting::RequireSequencer(FunctionName);
+	if (!SequencerPtr.IsValid() || !SequencerLibraryScripting::RequireControlRigTrack(InTrack, true, FunctionName))
+	{
+		return false;
+	}
+	FBakingAnimationKeySettings CollapseControlsSettings;
+	if (InSettings)
+	{
+		CollapseControlsSettings = *InSettings;
+	}
+	else
+	{
+		UMovieSceneSequence* FocusedSequence = SequencerPtr->GetFocusedMovieSceneSequence();
+		UMovieScene* FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+		if (!FocusedMovieScene)
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: Sequencer has no focused sequence"), FunctionName));
+			return false;
+		}
+		const TRange<FFrameNumber> Range = FocusedMovieScene->GetPlaybackRange();
+		CollapseControlsSettings.StartFrame = Range.GetLowerBoundValue();
+		CollapseControlsSettings.EndFrame = Range.GetUpperBoundValue();
+		CollapseControlsSettings.bReduceKeys = bKeyReduce;
+		CollapseControlsSettings.Tolerance = Tolerance;
+	}
+	if (!FControlRigParameterTrackEditor::CollapseAllLayers(SequencerPtr, InTrack, CollapseControlsSettings))
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Collapsing the track's sections failed"), FunctionName));
+		return false;
+	}
+	return true;
 }
 
 bool UControlRigSequencerEditorLibrary::CollapseControlRigAnimLayersWithSettings(ULevelSequence* InSequence, UMovieSceneControlRigParameterTrack* InTrack, const FBakingAnimationKeySettings& InSettings)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	bool bValid = false;
-	if (WeakSequencer.IsValid() && InTrack)
-	{
-		TSharedPtr<ISequencer>  SequencerPtr = WeakSequencer.Pin();
-		bValid = FControlRigParameterTrackEditor::CollapseAllLayers(SequencerPtr, InTrack, InSettings);
-		
-	}
-	return bValid;
+	return LocalCollapseControlRigAnimLayers(InTrack, &InSettings, false, 0.0f, TEXT("CollapseControlRigAnimLayersWithSettings"));
 }
 
 bool UControlRigSequencerEditorLibrary::CollapseControlRigAnimLayers(ULevelSequence* LevelSequence, UMovieSceneControlRigParameterTrack* InTrack, bool bKeyReduce, float Tolerance)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	bool bValid = false;
-
-	if (WeakSequencer.IsValid() && InTrack)
-	{
-		TSharedPtr<ISequencer>  SequencerPtr = WeakSequencer.Pin();
-		FBakingAnimationKeySettings CollapseControlsSettings;
-		const FFrameRate TickResolution = SequencerPtr->GetFocusedTickResolution();
-		const FFrameTime FrameTime = SequencerPtr->GetLocalTime().ConvertTo(TickResolution);
-		FFrameNumber CurrentTime = FrameTime.GetFrame();
-
-		TRange<FFrameNumber> Range = SequencerPtr->GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange();
-
-		CollapseControlsSettings.StartFrame = Range.GetLowerBoundValue();
-		CollapseControlsSettings.EndFrame = Range.GetUpperBoundValue();
-		bValid = FControlRigParameterTrackEditor::CollapseAllLayers(SequencerPtr,InTrack, CollapseControlsSettings);	
-	}
-	return bValid;
+	return LocalCollapseControlRigAnimLayers(InTrack, nullptr, bKeyReduce, Tolerance, TEXT("CollapseControlRigAnimLayers"));
 }
 
 bool UControlRigSequencerEditorLibrary::DeleteTimeWarp(UMovieSceneControlRigParameterSection* InSection)
 {
-	if (InSection)
+	using namespace UE::ControlRigEditor::Scripting;
+	if (!CheckAccess(InSection, true, TEXT("DeleteTimeWarp"), TEXT("The section is null")))
 	{
-		FScopedTransaction Transaction(LOCTEXT("DeleteTimeWarp", "Delete Time Warp"));
-		InSection->DeleteTimeWarp();
-		return true;
-		
+		return false;
 	}
-	return false;
+	if (!InSection->HasTimeWarp())
+	{
+		RaiseError(TEXT("DeleteTimeWarp: The section has no time warp"));
+		return false;
+	}
+	FScopedTransaction Transaction(LOCTEXT("DeleteTimeWarp", "Delete Time Warp"));
+	InSection->DeleteTimeWarp();
+	return true;
 }
 
 bool UControlRigSequencerEditorLibrary::BakeTimeWarp(UMovieSceneControlRigParameterSection* InSection)
 {
-	if(TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("BakeTimeWarp");
+	TSharedPtr<ISequencer> SequencerPtr = SequencerLibraryScripting::RequireSequencer(FunctionName);
+	if (!SequencerPtr.IsValid() || !Scripting::CheckAccess(InSection, true, FunctionName, TEXT("The section is null")))
 	{
-		if (InSection)
-		{
-			FScopedTransaction Transaction(LOCTEXT("BakeTimeWarp", "Bake Time Warp"));
-			return FControlRigParameterTrackEditor::BakeTimeWarp(SequencerPtr, InSection);
-		}
+		return false;
 	}
-	return false;
+	if (!InSection->HasTimeWarp())
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: The section has no time warp"), FunctionName));
+		return false;
+	}
+	FScopedTransaction Transaction(LOCTEXT("BakeTimeWarp", "Bake Time Warp"));
+	if (!FControlRigParameterTrackEditor::BakeTimeWarp(SequencerPtr, InSection))
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Baking the time warp failed"), FunctionName));
+		return false;
+	}
+	return true;
 }
 
 UMovieSceneScriptingChannel* UControlRigSequencerEditorLibrary::GetSpaceChannel(UMovieSceneSequence* InSequence, UControlRig* ControlRig, FName ControlName, bool bCreateIfNeeded)
 {
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("GetSpaceChannel");
 	UMovieSceneScriptingChannel* ScriptingChannel = nullptr;
-	if (InSequence == nullptr ||  ControlRig == nullptr)
+	UMovieScene* MovieScene = Scripting::CheckMovieScene(InSequence, bCreateIfNeeded, FunctionName);
+	if (!MovieScene || !SequencerLibraryScripting::RequireControl(ControlRig, ControlName, FunctionName))
 	{
 		return ScriptingChannel;
-	}
-	UMovieScene* MovieScene = InSequence->GetMovieScene();
-	if (!MovieScene)
-	{
-		return ScriptingChannel;
-
 	}
 
 	bool bFoundTrack = false;
@@ -3810,6 +4203,7 @@ UMovieSceneScriptingChannel* UControlRigSequencerEditorLibrary::GetSpaceChannel(
 			UMovieSceneControlRigParameterTrack* ControlRigParameterTrack = Cast<UMovieSceneControlRigParameterTrack>(Track);
 			if (ControlRigParameterTrack && ControlRigParameterTrack->GetControlRig() == ControlRig)
 			{
+				bFoundTrack = true;
 				TArray<UMovieSceneSection*> AllSections = ControlRigParameterTrack->GetAllSections();
 				if (UMovieSceneControlRigParameterSection* ActiveSection = Cast<UMovieSceneControlRigParameterSection>(AllSections.Num() > 0 ? AllSections[0] : nullptr))
 				{
@@ -3851,15 +4245,19 @@ UMovieSceneScriptingChannel* UControlRigSequencerEditorLibrary::GetSpaceChannel(
 			}
 		}
 	}
+	if (!bFoundTrack)
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' has no track in sequence '%s'"), FunctionName, *ControlRig->GetName(), *InSequence->GetName()));
+	}
 	return ScriptingChannel;
 }
 
 bool UControlRigSequencerEditorLibrary::SetControlRigSpace(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const FRigElementKey& InSpaceKey, FFrameNumber InTime, EMovieSceneTimeUnit TimeUnit)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("SetControlRigSpace"));
 	bool bValid = false;
 
-	if (WeakSequencer.IsValid() && ControlRig && ControlName != NAME_None && LevelSequence && LevelSequence->GetMovieScene())
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("SetControlRigSpace")) && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("SetControlRigSpace")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
@@ -3887,16 +4285,21 @@ bool UControlRigSequencerEditorLibrary::SetControlRigSpace(ULevelSequence* Level
 				}
 				FKeyHandle Handle = FControlRigSpaceChannelHelpers::SequencerKeyControlRigSpaceChannel(ControlRig, Sequencer.Get(), SpaceChannelAndSection.SpaceChannel, SpaceChannelAndSection.SectionToKey, InTime, ControlRig->GetHierarchy(), Element->GetKey(), InSpaceKey);
 				bValid = Handle != FKeyHandle::Invalid();
+				if (!bValid)
+				{
+					UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetControlRigSpace: Keying space '%s' on control '%s' failed; the space must be a valid parent that does not create a cycle"),
+						*InSpaceKey.ToString(), *ControlName.ToString()));
+				}
 			}
 			else
 			{
-				UE_LOGF(LogControlRig, Error, "Can not find Space Channel");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetControlRigSpace: Failed to create a space channel for control '%s'"), *ControlName.ToString()));
 				return false;
 			}
 		}
 		else
 		{
-			UE_LOGF(LogControlRig, Error, "Can not find Control with that Name");
+			UE::ControlRigEditor::Scripting::RaiseError(TEXT("SetControlRigSpace: Can not find Control with that Name"));
 			return false;
 		}
 	}
@@ -3906,9 +4309,15 @@ bool UControlRigSequencerEditorLibrary::SetControlRigSpace(ULevelSequence* Level
 
 bool UControlRigSequencerEditorLibrary::SpaceCompensate(UControlRig* InControlRig, FFrameNumber InTime, EMovieSceneTimeUnit TimeUnit)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	if (WeakSequencer.IsValid() && InControlRig)
+	using namespace UE::ControlRigEditor;
+	TWeakPtr<ISequencer> WeakSequencer = SequencerLibraryScripting::RequireSequencer(TEXT("SpaceCompensate"));
+	if (WeakSequencer.IsValid() && Scripting::CheckAccess(InControlRig, true, TEXT("SpaceCompensate"), TEXT("The Control Rig is null")))
 	{
+		if (!FControlRigSpaceChannelHelpers::GetControlRigSection(WeakSequencer.Pin().Get(), InControlRig))
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("SpaceCompensate: Control Rig '%s' has no section in the open sequence"), *InControlRig->GetName()));
+			return false;
+		}
 		TSharedPtr<ISequencer>  Sequencer = WeakSequencer.Pin();
 		TOptional<FFrameNumber> OptionalTime;
 		if (TimeUnit == EMovieSceneTimeUnit::DisplayRate)
@@ -3937,10 +4346,10 @@ bool UControlRigSequencerEditorLibrary::SpaceCompensate(UControlRig* InControlRi
 
 bool UControlRigSequencerEditorLibrary::SpaceCompensateAll(UControlRig* InControlRig)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	bool bValid = false;
+	using namespace UE::ControlRigEditor;
+	TWeakPtr<ISequencer> WeakSequencer = SequencerLibraryScripting::RequireSequencer(TEXT("SpaceCompensateAll"));
 	TSharedPtr<ISequencer>  Sequencer = WeakSequencer.Pin();
-	if (WeakSequencer.IsValid() && InControlRig)
+	if (WeakSequencer.IsValid() && Scripting::CheckAccess(InControlRig, true, TEXT("SpaceCompensateAll"), TEXT("The Control Rig is null")))
 	{
 		TOptional<FFrameNumber> OptionalTime;
 		FScopedTransaction Transaction(LOCTEXT("SpacecCompensateAll", "Space Compensate All"));
@@ -3959,10 +4368,44 @@ bool UControlRigSequencerEditorLibrary::SpaceCompensateAll(UControlRig* InContro
 
 bool UControlRigSequencerEditorLibrary::BakeControlRigSpace(ULevelSequence* InSequence, UControlRig* InControlRig, const TArray<FName>& InControlNames, FRigSpacePickerBakeSettings InSettings, EMovieSceneTimeUnit TimeUnit)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	using namespace UE::ControlRigEditor;
+	static const TCHAR* FunctionName = TEXT("BakeControlRigSpace");
+	TWeakPtr<ISequencer> WeakSequencer = SequencerLibraryScripting::RequireSequencer(FunctionName);
 	bool bValid = false;
-
-	if (WeakSequencer.IsValid() && InControlRig && InControlNames.Num() > 0)
+	if (!WeakSequencer.IsValid() || !Scripting::CheckAccess(InControlRig, true, FunctionName, TEXT("The Control Rig is null")))
+	{
+		return false;
+	}
+	if (InControlNames.Num() == 0)
+	{
+		Scripting::RaiseError(FString::Printf(TEXT("%s: InControlNames is empty"), FunctionName));
+		return false;
+	}
+	{
+		TArray<FString> MissingControls;
+		TArray<FString> ControlsWithoutSpaceChannel;
+		for (const FName& ControlName : InControlNames)
+		{
+			if (!InControlRig->FindControl(ControlName))
+			{
+				MissingControls.Add(ControlName.ToString());
+			}
+			else if (!FControlRigSpaceChannelHelpers::FindSpaceChannelAndSectionForControl(InControlRig, ControlName, WeakSequencer.Pin().Get(), false /*bCreateIfNeeded*/).SpaceChannel)
+			{
+				ControlsWithoutSpaceChannel.Add(ControlName.ToString());
+			}
+		}
+		if (MissingControls.Num() > 0)
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: Controls do not exist on Control Rig '%s': %s"), FunctionName, *InControlRig->GetName(), *FString::Join(MissingControls, TEXT(", "))));
+			return false;
+		}
+		if (ControlsWithoutSpaceChannel.Num() > 0)
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: Controls have no space channel; key a space with SetControlRigSpace first: %s"), FunctionName, *FString::Join(ControlsWithoutSpaceChannel, TEXT(", "))));
+			return false;
+		}
+	}
 	{
 		TSharedPtr<ISequencer>  Sequencer = WeakSequencer.Pin();
 		const FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
@@ -3994,10 +4437,10 @@ bool UControlRigSequencerEditorLibrary::BakeControlRigSpace(ULevelSequence* InSe
 
 bool UControlRigSequencerEditorLibrary::DeleteControlRigSpace(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber InTime, EMovieSceneTimeUnit TimeUnit)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("DeleteControlRigSpace"));
 	bool bValid = false;
 
-	if (WeakSequencer.IsValid() && ControlRig && ControlName != NAME_None && LevelSequence && LevelSequence->GetMovieScene())
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("DeleteControlRigSpace")) && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("DeleteControlRigSpace")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
@@ -4030,19 +4473,19 @@ bool UControlRigSequencerEditorLibrary::DeleteControlRigSpace(ULevelSequence* Le
 				}
 				else
 				{
-					UE_LOGF(LogControlRig, Error, "No Keys To Delete At that Time");
+					UE::ControlRigEditor::Scripting::RaiseError(TEXT("DeleteControlRigSpace: No space key exists at that time"));
 					return false;
 				}
 			}
 			else
 			{
-				UE_LOGF(LogControlRig, Error, "Can not find Space Channel");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("DeleteControlRigSpace: Control '%s' has no space channel; key a space with SetControlRigSpace first"), *ControlName.ToString()));
 				return false;
 			}
 		}
 		else
 		{
-			UE_LOGF(LogControlRig, Error, "Can not find Control with that Name");
+			UE::ControlRigEditor::Scripting::RaiseError(TEXT("DeleteControlRigSpace: Can not find Control with that Name"));
 			return false;
 		}
 	}
@@ -4051,10 +4494,10 @@ bool UControlRigSequencerEditorLibrary::DeleteControlRigSpace(ULevelSequence* Le
 
 bool UControlRigSequencerEditorLibrary::MoveControlRigSpace(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, FFrameNumber InTime, FFrameNumber InNewTime, EMovieSceneTimeUnit TimeUnit)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	TWeakPtr<ISequencer> WeakSequencer = UE::ControlRigEditor::SequencerLibraryScripting::RequireFocusedSequencer(LevelSequence, TEXT("MoveControlRigSpace"));
 	bool bValid = false;
 
-	if (WeakSequencer.IsValid() && ControlRig && ControlName != NAME_None && LevelSequence && LevelSequence->GetMovieScene())
+	if (WeakSequencer.IsValid() && UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("MoveControlRigSpace")) && UE::ControlRigEditor::SequencerLibraryScripting::RequireControl(ControlRig, ControlName, TEXT("MoveControlRigSpace")))
 	{
 		if (FRigControlElement* Element = ControlRig->FindControl(ControlName))
 		{
@@ -4089,19 +4532,19 @@ bool UControlRigSequencerEditorLibrary::MoveControlRigSpace(ULevelSequence* Leve
 				}
 				else
 				{
-					UE_LOGF(LogControlRig, Error, "No Key To Move At that Time");
+					UE::ControlRigEditor::Scripting::RaiseError(TEXT("MoveControlRigSpace: No space key exists at that time"));
 					return false;
 				}
 			}
 			else
 			{
-				UE_LOGF(LogControlRig, Error, "Can not find Space Channel");
+				UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("MoveControlRigSpace: Control '%s' has no space channel; key a space with SetControlRigSpace first"), *ControlName.ToString()));
 				return false;
 			}
 		}
 		else
 		{
-			UE_LOGF(LogControlRig, Error, "Can not find Control with that Name");
+			UE::ControlRigEditor::Scripting::RaiseError(TEXT("MoveControlRigSpace: Can not find Control with that Name"));
 			return false;
 		}
 	}
@@ -4111,7 +4554,7 @@ bool UControlRigSequencerEditorLibrary::ReplaceControlRig(UMovieSceneTrack* InTr
 {
 	if (InControlRig == nullptr || InTrack == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "ControlRig and Control Rig Track must be valid");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("ReplaceControlRig: The Control Rig and the track must not be null"));
 		return false;
 	}
 	if (UMovieSceneControlRigParameterTrack* CRTrack = Cast<UMovieSceneControlRigParameterTrack>(InTrack))
@@ -4123,13 +4566,13 @@ bool UControlRigSequencerEditorLibrary::ReplaceControlRig(UMovieSceneTrack* InTr
 		}
 		else
 		{
-			UE_LOGF(LogControlRig, Error, "Control Rig already exists on the track");
+			UE::ControlRigEditor::Scripting::RaiseError(TEXT("ReplaceControlRig: That Control Rig is already on the track"));
 			return false;
 		}
 	}
 	else
 	{
-		UE_LOGF(LogControlRig, Error, "Track must be a Control Rig Track");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("ReplaceControlRig: The track is not a Control Rig track"));
 		return false;
 	}
 	return true;
@@ -4139,12 +4582,12 @@ bool UControlRigSequencerEditorLibrary::RenameControlRigControlChannels(ULevelSe
 {
 	if (LevelSequence == nullptr || ControlRig == nullptr)
 	{
-		UE_LOGF(LogControlRig, Error, "LevelSequence and Control Rig must be valid");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("RenameControlRigControlChannels: The level sequence and Control Rig must not be null"));
 		return false;
 	}
 	if (InOldControlNames.Num() != InNewControlNames.Num() || InOldControlNames.Num() < 1)
 	{
-		UE_LOGF(LogControlRig, Error, "Old and New Control Name arrays don't match in length");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("RenameControlRigControlChannels: InOldControlNames and InNewControlNames must be non-empty and the same length"));
 		return false;
 	}
 	for (const FName& NewName : InNewControlNames)
@@ -4152,14 +4595,13 @@ bool UControlRigSequencerEditorLibrary::RenameControlRigControlChannels(ULevelSe
 		if (ControlRig->FindControl(NewName) == nullptr)
 		{
 			const FString StringName = NewName.ToString();
-			UE_LOGF(LogControlRig, Error, "Missing Control Name %ls", *(StringName));
+			UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("RenameControlRigControlChannels: New control name '%s' does not exist on the Control Rig"), *(StringName)));
 			return false;
 		}
 	}
 	bool bValid = false;
 
-
-	const UMovieScene* MovieScene = LevelSequence->GetMovieScene();
+	const UMovieScene* MovieScene = UE::ControlRigEditor::Scripting::CheckMovieScene(LevelSequence, true, TEXT("RenameControlRigControlChannels"));
 	if (MovieScene)
 	{
 		const TArray<FMovieSceneBinding>& Bindings = MovieScene->GetBindings();
@@ -4180,8 +4622,11 @@ bool UControlRigSequencerEditorLibrary::RenameControlRigControlChannels(ULevelSe
 				}
 			}
 		}
+		if (!bValid)
+		{
+			UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("RenameControlRigControlChannels: Control Rig '%s' has no track in level sequence '%s'"), *ControlRig->GetName(), *LevelSequence->GetName()));
+		}
 	}
-	
 	return bValid;
 }
 
@@ -4197,10 +4642,9 @@ FRigElementKey UControlRigSequencerEditorLibrary::GetWorldSpaceReferenceKey()
 
 void UControlRigSequencerEditorLibrary::SetControlRigPriorityOrder(UMovieSceneTrack* InTrack, int32 PriorityOrder)
 {
-	UMovieSceneControlRigParameterTrack* ParameterTrack = Cast<UMovieSceneControlRigParameterTrack>(InTrack);
+	UMovieSceneControlRigParameterTrack* ParameterTrack = UE::ControlRigEditor::SequencerLibraryScripting::RequireControlRigTrack(InTrack, true, TEXT("SetControlRigPriorityOrder"));
 	if (!ParameterTrack)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetControlRigPriorityOrder without a UMovieSceneControlRigParameterTrack"), ELogVerbosity::Error);
 		return;
 	}
 
@@ -4209,10 +4653,9 @@ void UControlRigSequencerEditorLibrary::SetControlRigPriorityOrder(UMovieSceneTr
 
 int32 UControlRigSequencerEditorLibrary::GetControlRigPriorityOrder(UMovieSceneTrack* InTrack)
 {
-	UMovieSceneControlRigParameterTrack* ParameterTrack = Cast<UMovieSceneControlRigParameterTrack>(InTrack);
+	UMovieSceneControlRigParameterTrack* ParameterTrack = UE::ControlRigEditor::SequencerLibraryScripting::RequireControlRigTrack(InTrack, false, TEXT("GetControlRigPriorityOrder"));
 	if (!ParameterTrack)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetControlRigPriorityOrder without a UMovieSceneControlRigParameterTrack"), ELogVerbosity::Error);
 		return INDEX_NONE;
 	}
 	return 	ParameterTrack->GetPriorityOrder();
@@ -4221,17 +4664,16 @@ int32 UControlRigSequencerEditorLibrary::GetControlRigPriorityOrder(UMovieSceneT
 
 bool UControlRigSequencerEditorLibrary::GetControlsMask(UMovieSceneSection* InSection, FName ControlName)
 {
-	UMovieSceneControlRigParameterSection* ParameterSection = Cast<UMovieSceneControlRigParameterSection>(InSection);
+	UMovieSceneControlRigParameterSection* ParameterSection = UE::ControlRigEditor::SequencerLibraryScripting::RequireControlRigSection(InSection, false, TEXT("GetControlsMask"));
 	if (!ParameterSection)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetControlsMask without a UMovieSceneControlRigParameterSection"), ELogVerbosity::Error);
 		return false;
 	}
 	
 	UControlRig* ControlRig = Cast<UControlRig>(ParameterSection->GetControlRig());
 	if (!ControlRig)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Section does not have a control rig"), ELogVerbosity::Error);
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("GetControlsMask: The section has no Control Rig"));
 		return false;
 	}
 	return ParameterSection->GetControlNameMask(ControlName);
@@ -4239,17 +4681,16 @@ bool UControlRigSequencerEditorLibrary::GetControlsMask(UMovieSceneSection* InSe
 
 void UControlRigSequencerEditorLibrary::SetControlsMask(UMovieSceneSection* InSection, const TArray<FName>& ControlNames, bool bVisible)
 {
-	UMovieSceneControlRigParameterSection* ParameterSection = Cast<UMovieSceneControlRigParameterSection>(InSection);
+	UMovieSceneControlRigParameterSection* ParameterSection = UE::ControlRigEditor::SequencerLibraryScripting::RequireControlRigSection(InSection, true, TEXT("SetControlsMask"));
 	if (!ParameterSection)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetControlsMask without a UMovieSceneControlRigParameterSection"), ELogVerbosity::Error);
 		return;
 	}
 
 	UControlRig* ControlRig = Cast<UControlRig>(ParameterSection->GetControlRig());
 	if (!ControlRig)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Section does not have a control rig"), ELogVerbosity::Error);
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("SetControlsMask: The section has no Control Rig"));
 		return;
 	}
 
@@ -4266,7 +4707,7 @@ void UControlRigSequencerEditorLibrary::SetControlsMask(UMovieSceneSection* InSe
 
 void UControlRigSequencerEditorLibrary::ClearSelection()
 {
-	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	FControlRigEditMode* ControlRigEditMode = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationMode(TEXT("ClearSelection"));
 	if (ControlRigEditMode)
 	{
 		ControlRigEditMode->ClearSelection();
@@ -4275,7 +4716,7 @@ void UControlRigSequencerEditorLibrary::ClearSelection()
 
 void UControlRigSequencerEditorLibrary::FrameSelection()
 {
-	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	FControlRigEditMode* ControlRigEditMode = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationMode(TEXT("FrameSelection"));
 	if (ControlRigEditMode)
 	{
 		ControlRigEditMode->FrameSelection();
@@ -4284,7 +4725,7 @@ void UControlRigSequencerEditorLibrary::FrameSelection()
 
 void UControlRigSequencerEditorLibrary::SelectMirroredControls()
 {
-	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	FControlRigEditMode* ControlRigEditMode = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationMode(TEXT("SelectMirroredControls"));
 	if (ControlRigEditMode)
 	{
 		ControlRigEditMode->SelectMirroredControls();
@@ -4293,7 +4734,7 @@ void UControlRigSequencerEditorLibrary::SelectMirroredControls()
 
 void UControlRigSequencerEditorLibrary::AddMirroredControlsToSelection()
 {
-	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	FControlRigEditMode* ControlRigEditMode = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationMode(TEXT("AddMirroredControlsToSelection"));
 	if (ControlRigEditMode)
 	{
 		ControlRigEditMode->AddMirroredControlsToSelection();
@@ -4302,7 +4743,7 @@ void UControlRigSequencerEditorLibrary::AddMirroredControlsToSelection()
 
 void UControlRigSequencerEditorLibrary::MirrorSelectedControls()
 {
-	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	FControlRigEditMode* ControlRigEditMode = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationMode(TEXT("MirrorSelectedControls"));
 	if (ControlRigEditMode)
 	{
 		ControlRigEditMode->MirrorSelectedControls();
@@ -4311,7 +4752,7 @@ void UControlRigSequencerEditorLibrary::MirrorSelectedControls()
 
 void UControlRigSequencerEditorLibrary::ZeroTransforms(bool bSelectionOnly, bool bIncludeChannels)
 {
-	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	FControlRigEditMode* ControlRigEditMode = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationMode(TEXT("ZeroTransforms"));
 	if (ControlRigEditMode)
 	{
 		ControlRigEditMode->ZeroTransforms(bSelectionOnly, bIncludeChannels);
@@ -4320,7 +4761,7 @@ void UControlRigSequencerEditorLibrary::ZeroTransforms(bool bSelectionOnly, bool
 
 void UControlRigSequencerEditorLibrary::InvertInputPose(bool bSelectionOnly, bool bIncludeChannels)
 {
-	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	FControlRigEditMode* ControlRigEditMode = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationMode(TEXT("InvertInputPose"));
 	if (ControlRigEditMode)
 	{
 		ControlRigEditMode->InvertInputPose(bSelectionOnly, bIncludeChannels);
@@ -4329,7 +4770,7 @@ void UControlRigSequencerEditorLibrary::InvertInputPose(bool bSelectionOnly, boo
 
 void UControlRigSequencerEditorLibrary::MirrorUnselectedControls()
 {
-	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	FControlRigEditMode* ControlRigEditMode = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationMode(TEXT("MirrorUnselectedControls"));
 	if (ControlRigEditMode)
 	{
 		ControlRigEditMode->MirrorUnselectedControls();
@@ -4338,7 +4779,7 @@ void UControlRigSequencerEditorLibrary::MirrorUnselectedControls()
 
 void UControlRigSequencerEditorLibrary::OpenPoseLibraryTab()
 {
-	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	FControlRigEditMode* ControlRigEditMode = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationMode(TEXT("OpenPoseLibraryTab"));
 	if (ControlRigEditMode)
 	{
 		ControlRigEditMode->OpenPoseLibraryTab();
@@ -4347,7 +4788,7 @@ void UControlRigSequencerEditorLibrary::OpenPoseLibraryTab()
 
 void UControlRigSequencerEditorLibrary::ClosePoseLibraryTab()
 {
-	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	FControlRigEditMode* ControlRigEditMode = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationMode(TEXT("ClosePoseLibraryTab"));
 	if (ControlRigEditMode)
 	{
 		ControlRigEditMode->ClosePoseLibraryTab();
@@ -4359,7 +4800,7 @@ void UControlRigSequencerEditorLibrary::KeyControls(UMovieSceneSection* InSectio
 	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
 	if (Sequencer.IsValid() == false)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Need open and valid Sequencer"), ELogVerbosity::Error);
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("KeyControls: No level sequence is open in Sequencer"));
 		return;
 	}
 	FFrameNumber FrameNumber = Sequencer->GetLocalTime().Time.GetFrame();
@@ -4377,22 +4818,46 @@ void UControlRigSequencerEditorLibrary::KeyControlsAtFrames(UMovieSceneSection* 
 	UMovieSceneControlRigParameterSection* ParameterSection = Cast<UMovieSceneControlRigParameterSection>(InSection);
 	if (!ParameterSection)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call KeyControls without a UMovieSceneControlRigParameterSection"), ELogVerbosity::Error);
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("KeyControlsAtFrames: The section is not a Control Rig section"));
 		return;
 	}
 
 	UControlRig* ControlRig = Cast<UControlRig>(ParameterSection->GetControlRig());
 	if (!ControlRig)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Section does not have a control rig"), ELogVerbosity::Error);
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("KeyControlsAtFrames: The section has no Control Rig"));
 		return;
 	}
 
-	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
+	TSharedPtr<ISequencer> Sequencer = ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence() ? GetSequencerFromAsset() : nullptr;
 	if (Sequencer.IsValid() == false)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Need open and valid Sequencer"), ELogVerbosity::Error);
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("KeyControlsAtFrames: No level sequence is open in Sequencer"));
 		return;
+	}
+	if (!UE::ControlRigEditor::Scripting::CheckAccess(ParameterSection, true, TEXT("KeyControlsAtFrames"), TEXT("The section is null")))
+	{
+		return;
+	}
+	if (InTimes.Num() == 0)
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("KeyControlsAtFrames: AtTimes is empty"));
+		return;
+	}
+	{
+		TArray<FString> MissingControls;
+		for (const FName& ControlName : ControlNames)
+		{
+			if (!ControlRig->FindControl(ControlName))
+			{
+				MissingControls.Add(ControlName.ToString());
+			}
+		}
+		if (MissingControls.Num() > 0)
+		{
+			UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("KeyControlsAtFrames: Controls do not exist on Control Rig '%s': %s"), *ControlRig->GetName(), *FString::Join(MissingControls, TEXT(", "))));
+			return;
+		}
 	}
 	const FScopedTransaction Transaction(LOCTEXT("KeyControlFrames_Transaction", "Key Controls"));
 
@@ -4483,7 +4948,7 @@ void UControlRigSequencerEditorLibrary::ShowAllControls(UMovieSceneSection* InSe
 	UMovieSceneControlRigParameterSection* ParameterSection = Cast<UMovieSceneControlRigParameterSection>(InSection);
 	if (!ParameterSection)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call ShowAllControls without a UMovieSceneControlRigParameterSection"), ELogVerbosity::Error);
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("ShowAllControls: The section is not a Control Rig section"));
 		return;
 	}
 
@@ -4496,7 +4961,7 @@ void UControlRigSequencerEditorLibrary::HideAllControls(UMovieSceneSection* InSe
 	UMovieSceneControlRigParameterSection* ParameterSection = Cast<UMovieSceneControlRigParameterSection>(InSection);
 	if (!ParameterSection)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call HideAllControls without a UMovieSceneControlRigParameterSection"), ELogVerbosity::Error);
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("HideAllControls: The section is not a Control Rig section"));
 		return;
 	}
 
@@ -4506,12 +4971,12 @@ void UControlRigSequencerEditorLibrary::HideAllControls(UMovieSceneSection* InSe
 
 bool UControlRigSequencerEditorLibrary::IsFKControlRig(UControlRig* InControlRig)
 {
-	return (InControlRig && InControlRig->IsA<UFKControlRig>());
+	return UE::ControlRigEditor::Scripting::CheckNotNull(InControlRig, TEXT("IsFKControlRig"), TEXT("The Control Rig is null")) && InControlRig->IsA<UFKControlRig>();
 }
 
 bool UControlRigSequencerEditorLibrary::IsLayeredControlRig(UControlRig* InControlRig)
 {
-	return (InControlRig && InControlRig->IsAdditive());
+	return UE::ControlRigEditor::Scripting::CheckNotNull(InControlRig, TEXT("IsLayeredControlRig"), TEXT("The Control Rig is null")) && InControlRig->IsAdditive();
 }
 
 bool UControlRigSequencerEditorLibrary::MarkLayeredModeOnTrackDisplay(UMovieSceneControlRigParameterTrack* InTrack)
@@ -4545,14 +5010,14 @@ bool UControlRigSequencerEditorLibrary::SetControlRigLayeredMode(UMovieSceneCont
 {
 	if (!InTrack)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Invalid track"), ELogVerbosity::Error);
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("SetControlRigLayeredMode: The track is null"));
 		return false;
 	}
 
 	UControlRig* ControlRig = InTrack->GetControlRig();
 	if (!ControlRig)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Track does not have a control rig"), ELogVerbosity::Error);
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("SetControlRigLayeredMode: The track has no Control Rig"));
 		return false;
 	}
 
@@ -4560,12 +5025,17 @@ bool UControlRigSequencerEditorLibrary::SetControlRigLayeredMode(UMovieSceneCont
 	{
 		if(bSetIsLayered)
 		{
-			FFrame::KismetExecutionMessage(TEXT("Control rig is already in layered mode"), ELogVerbosity::Error);
+			UE::ControlRigEditor::Scripting::RaiseError(TEXT("SetControlRigLayeredMode: The Control Rig is already in layered mode"));
 		}
 		else
 		{
-			FFrame::KismetExecutionMessage(TEXT("Control rig is already in absolute mode"), ELogVerbosity::Error);
+			UE::ControlRigEditor::Scripting::RaiseError(TEXT("SetControlRigLayeredMode: The Control Rig is already in absolute mode"));
 		}
+		return false;
+	}
+	if (bSetIsLayered && !ControlRig->IsA<UFKControlRig>() && !ControlRig->SupportsBackwardsSolve())
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetControlRigLayeredMode: A layered Control Rig requires a backwards solve event, which '%s' does not have"), *ControlRig->GetName()));
 		return false;
 	}
 
@@ -4592,7 +5062,7 @@ bool UControlRigSequencerEditorLibrary::SetControlRigLayeredMode(UMovieSceneCont
 	
 	MarkLayeredModeOnTrackDisplay(InTrack);
 
-	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	FControlRigEditMode* ControlRigEditMode = IsRunningCommandlet() ? nullptr : static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
 	if (ControlRigEditMode)
 	{
 		ControlRigEditMode->ZeroTransforms(false, true, ControlRig);
@@ -4624,144 +5094,185 @@ bool UControlRigSequencerEditorLibrary::SetControlRigLayeredMode(UMovieSceneCont
 EControlRigFKRigExecuteMode UControlRigSequencerEditorLibrary::GetFKControlRigApplyMode(UControlRig* InControlRig)
 {
 	EControlRigFKRigExecuteMode ApplyMode = EControlRigFKRigExecuteMode::Direct;
-	if (UFKControlRig* FKRig = Cast<UFKControlRig>(Cast<UControlRig>(InControlRig)))
+	if (!UE::ControlRigEditor::Scripting::CheckNotNull(InControlRig, TEXT("GetFKControlRigApplyMode"), TEXT("The Control Rig is null")))
+	{
+		return ApplyMode;
+	}
+	if (UFKControlRig* FKRig = Cast<UFKControlRig>(InControlRig))
 	{
 		ApplyMode = FKRig->GetApplyMode();
+	}
+	else
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("GetFKControlRigApplyMode: Control Rig '%s' is not an FK Control Rig"), *InControlRig->GetName()));
 	}
 	return ApplyMode;
 }
 
 bool UControlRigSequencerEditorLibrary::SetControlRigApplyMode(UControlRig* InControlRig, EControlRigFKRigExecuteMode InApplyMode)
 {
-	if (UFKControlRig* FKRig = Cast<UFKControlRig>(Cast<UControlRig>(InControlRig)))
+	if (!UE::ControlRigEditor::Scripting::CheckAccess(InControlRig, true, TEXT("SetControlRigApplyMode"), TEXT("The Control Rig is null")))
+	{
+		return false;
+	}
+	if (UFKControlRig* FKRig = Cast<UFKControlRig>(InControlRig))
 	{
 		FKRig->SetApplyMode(InApplyMode);
 		return true;
 	}
+	UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetControlRigApplyMode: Control Rig '%s' is not an FK Control Rig"), *InControlRig->GetName()));
 	return false;
+}
+
+namespace UE::ControlRigEditor::SequencerLibraryScripting
+{
+	/** Returns the open Sequencer's anim layers; raises and returns null when there is no Sequencer or no layers (and none could be added). */
+	static UAnimLayers* RequireAnimLayers(TSharedPtr<ISequencer>& OutSequencer, bool bAddIfDoesNotExist, const TCHAR* FunctionName)
+	{
+		OutSequencer = RequireSequencer(FunctionName);
+		if (!OutSequencer.IsValid())
+		{
+			return nullptr;
+		}
+		UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(OutSequencer.Get(), bAddIfDoesNotExist);
+		if (!AnimLayers)
+		{
+			RaiseError(FString::Printf(TEXT("%s: The level sequence has no anim layers"), FunctionName));
+		}
+		return AnimLayers;
+	}
+
+	/** Raises and returns false when Index is not a valid anim layer index. */
+	static bool CheckAnimLayerIndex(const UAnimLayers* AnimLayers, int32 Index, const TCHAR* FunctionName)
+	{
+		if (!AnimLayers->AnimLayers.IsValidIndex(Index))
+		{
+			RaiseError(FString::Printf(TEXT("%s: Anim layer index %d is out of range; the sequence has %d layers"), FunctionName, Index, AnimLayers->AnimLayers.Num()));
+			return false;
+		}
+		return true;
+	}
 }
 
 bool UControlRigSequencerEditorLibrary::DeleteAnimLayer(int32 Index)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	if (WeakSequencer.IsValid() == false)
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("DeleteAnimLayer");
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAnimLayers* AnimLayers = RequireAnimLayers(SequencerPtr, false, FunctionName);
+	if (!AnimLayers || !CheckAnimLayerIndex(AnimLayers, Index, FunctionName))
 	{
-		UE_LOGF(LogControlRig, Error, "DeleteAnimLayer: Need open Sequencer");
 		return false;
 	}
-	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
-	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+	if (Index == 0)
 	{
-		if (Index != INDEX_NONE)
-		{
-			return AnimLayers->DeleteAnimLayer(SequencerPtr.Get(), Index);
-		}
+		RaiseError(FString::Printf(TEXT("%s: The Base layer cannot be deleted"), FunctionName));
+		return false;
 	}
-	else
+	if (!AnimLayers->DeleteAnimLayer(SequencerPtr.Get(), Index))
 	{
-		UE_LOGF(LogControlRig, Error, "DeleteAnimLayer: No Anim Layers on Level Sequence");
+		RaiseError(FString::Printf(TEXT("%s: Deleting anim layer %d failed"), FunctionName, Index));
+		return false;
 	}
-	return false;
+	return true;
 }
 
 int32 UControlRigSequencerEditorLibrary::DuplicateAnimLayer(int32 Index)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	if (WeakSequencer.IsValid() == false)
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("DuplicateAnimLayer");
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAnimLayers* AnimLayers = RequireAnimLayers(SequencerPtr, false, FunctionName);
+	if (!AnimLayers || !CheckAnimLayerIndex(AnimLayers, Index, FunctionName))
 	{
-		UE_LOGF(LogControlRig, Error, "DuplicateAnimLayer: Need open Sequencer");
 		return INDEX_NONE;
 	}
-	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
-	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+	const int32 NewIndex = AnimLayers->DuplicateAnimLayer(SequencerPtr.Get(), Index);
+	if (NewIndex == INDEX_NONE)
 	{
-		if (Index != INDEX_NONE)
-		{
-			return AnimLayers->DuplicateAnimLayer(SequencerPtr.Get(), Index);
-		}
+		RaiseError(FString::Printf(TEXT("%s: Duplicating anim layer %d failed"), FunctionName, Index));
 	}
-	else
-	{
-		UE_LOGF(LogControlRig, Error, "DuplicateAnimLayer: No Anim Layers on Level Sequence");
-	}
-	return INDEX_NONE;
+	return NewIndex;
 }
 
 int32 UControlRigSequencerEditorLibrary::ExtractAnimLayer(int32 Index)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	if (WeakSequencer.IsValid() == false)
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("ExtractAnimLayer");
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAnimLayers* AnimLayers = RequireAnimLayers(SequencerPtr, false, FunctionName);
+	if (!AnimLayers || !CheckAnimLayerIndex(AnimLayers, Index, FunctionName))
 	{
-		UE_LOGF(LogControlRig, Error, "ExtractAnimLayer: Need open Sequencer");
 		return INDEX_NONE;
 	}
-	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
-	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+	const int32 NewIndex = AnimLayers->ExtractSelectedObjects(SequencerPtr.Get(), Index);
+	if (NewIndex == INDEX_NONE)
 	{
-		if (Index != INDEX_NONE)
-		{
-			return AnimLayers->ExtractSelectedObjects(SequencerPtr.Get(), Index);
-		}
+		RaiseError(FString::Printf(TEXT("%s: Extracting from anim layer %d failed; select objects in that layer first"), FunctionName, Index));
 	}
-	else
-	{
-		UE_LOGF(LogControlRig, Error, "ExtractAnimLayer: No Anim Layers on Level Sequence");
-	}
-	return INDEX_NONE;
+	return NewIndex;
 }
 
 int32 UControlRigSequencerEditorLibrary::AddAnimLayerFromSelection()
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	if (WeakSequencer.IsValid() == false)
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("AddAnimLayerFromSelection");
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAnimLayers* AnimLayers = RequireAnimLayers(SequencerPtr, true, FunctionName);
+	if (!AnimLayers)
 	{
-		UE_LOGF(LogControlRig, Error, "AddAnimLayerFromSelection: Need open Sequencer");
 		return INDEX_NONE;
 	}
-	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
-	constexpr bool bAddIfDoesNotExist = true;
-	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get(), bAddIfDoesNotExist))
+	const int32 NewIndex = AnimLayers->AddAnimLayerFromSelection(SequencerPtr.Get());
+	if (NewIndex == INDEX_NONE)
 	{
-		return AnimLayers->AddAnimLayerFromSelection(SequencerPtr.Get());
+		RaiseError(FString::Printf(TEXT("%s: Adding an anim layer failed; select controls or objects first"), FunctionName));
 	}
-	else
-	{
-		UE_LOGF(LogControlRig, Error, "AddAnimLayerFromSelection: No Anim Layers on Level Sequence");
-	}
-	return INDEX_NONE;
-
+	return NewIndex;
 }
 
 bool UControlRigSequencerEditorLibrary::CreateAnimLayersFromSelectedTracks(bool bAddToExistingLayers)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	if (WeakSequencer.IsValid() == false)
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("CreateAnimLayersFromSelectedTracks");
+	TSharedPtr<ISequencer> SequencerPtr = RequireSequencer(FunctionName);
+	if (!SequencerPtr.IsValid())
 	{
-		UE_LOGF(LogControlRig, Error, "CreateAnimLayersFromSelectedTracks: Need open Sequencer");
 		return false;
 	}
-	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
-	return UAnimLayers::CreateAnimLayersFromSelectedTracks(SequencerPtr.Get(), bAddToExistingLayers);
+	if (!UAnimLayers::CreateAnimLayersFromSelectedTracks(SequencerPtr.Get(), bAddToExistingLayers))
+	{
+		RaiseError(FString::Printf(TEXT("%s: No anim layers were created; select tracks with sections first"), FunctionName));
+		return false;
+	}
+	return true;
 }
 
 bool UControlRigSequencerEditorLibrary::ReorderAnimLayers(int32 OldIndex, int32 NewIndex)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	if (WeakSequencer.IsValid() == false)
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("ReorderAnimLayers");
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAnimLayers* AnimLayers = RequireAnimLayers(SequencerPtr, false, FunctionName);
+	if (!AnimLayers || !CheckAnimLayerIndex(AnimLayers, OldIndex, FunctionName) || !CheckAnimLayerIndex(AnimLayers, NewIndex, FunctionName))
 	{
-		UE_LOGF(LogControlRig, Error, "ReorderAnimLayers: Need open Sequencer");
 		return false;
 	}
-	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
-	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+	if (OldIndex == NewIndex)
 	{
-		return AnimLayers->ReorderAnimLayers(SequencerPtr.Get(), OldIndex, NewIndex);
+		return true;
 	}
-	else
+	if (OldIndex == 0 || NewIndex == 0)
 	{
-		UE_LOGF(LogControlRig, Error, "ReorderAnimLayers: No Anim Layers on Level Sequence");
+		RaiseError(FString::Printf(TEXT("%s: The Base layer (index 0) cannot be moved, and no layer can move to index 0"), FunctionName));
+		return false;
 	}
-	return false;
+	if (!AnimLayers->ReorderAnimLayers(SequencerPtr.Get(), OldIndex, NewIndex))
+	{
+		RaiseError(FString::Printf(TEXT("%s: Moving anim layer %d to %d failed"), FunctionName, OldIndex, NewIndex));
+		return false;
+	}
+	return true;
 }
 
 //remove after 5.7
@@ -4770,7 +5281,7 @@ bool UControlRigSequencerEditorLibrary::MergeAnimLayers(const TArray<int32>& Ind
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
 	if (WeakSequencer.IsValid() == false)
 	{
-		UE_LOGF(LogControlRig, Error, "MergeAnimLayers: Need open Sequencer");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("MergeAnimLayers: No level sequence is open in Sequencer"));
 		return false;
 	}
 	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
@@ -4780,104 +5291,117 @@ bool UControlRigSequencerEditorLibrary::MergeAnimLayers(const TArray<int32>& Ind
 	}
 	else
 	{
-		UE_LOGF(LogControlRig, Error, "MergeAnimLayers: No Anim Layers on Level Sequence");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("MergeAnimLayers: No Anim Layers on Level Sequence"));
 	}
 	return false;
 }
 
 bool UControlRigSequencerEditorLibrary::MergeAnimLayersWithSettings(const TArray<int32>& Indices, const FMergeAnimLayerSettings& MergeAnimLayerSettings)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	if (WeakSequencer.IsValid() == false)
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("MergeAnimLayersWithSettings");
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAnimLayers* AnimLayers = RequireAnimLayers(SequencerPtr, false, FunctionName);
+	if (!AnimLayers)
 	{
-		UE_LOGF(LogControlRig, Error, "MergeAnimLayers: Need open Sequencer");
 		return false;
 	}
-	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
-	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+	if (Indices.Num() == 0)
 	{
-		return AnimLayers->MergeAnimLayers(SequencerPtr, Indices, &MergeAnimLayerSettings);
+		RaiseError(FString::Printf(TEXT("%s: Indices is empty"), FunctionName));
+		return false;
 	}
-	else
+	for (const int32 Index : Indices)
 	{
-		UE_LOGF(LogControlRig, Error, "MergeAnimLayers: No Anim Layers on Level Sequence");
+		if (!CheckAnimLayerIndex(AnimLayers, Index, FunctionName))
+		{
+			return false;
+		}
 	}
-	return false;
+	if (!AnimLayers->MergeAnimLayers(SequencerPtr, Indices, &MergeAnimLayerSettings))
+	{
+		RaiseError(FString::Printf(TEXT("%s: Merging the anim layers failed"), FunctionName));
+		return false;
+	}
+	return true;
 }
 
 TArray<UAnimLayer*> UControlRigSequencerEditorLibrary::GetAnimLayers(bool bAddIfDoesNotExist)
 {
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
 	TArray<UAnimLayer*> AnimLayersArray;
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	if (WeakSequencer.IsValid() == false)
+	TSharedPtr<ISequencer> SequencerPtr = RequireSequencer(TEXT("GetAnimLayers"));
+	if (!SequencerPtr.IsValid())
 	{
-		UE_LOGF(LogControlRig, Error, "GetAnimLayers: Need open Sequencer");
 		return AnimLayersArray;
 	}
-	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
 	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get(), bAddIfDoesNotExist))
 	{
 		return AnimLayers->AnimLayers;
 	}
-	else
+	if (bAddIfDoesNotExist)
 	{
-		UE_LOGF(LogControlRig, Error, "GetAnimLayers: No Anim Layers on Level Sequence");
+		RaiseError(TEXT("GetAnimLayers: Adding anim layers to the level sequence failed"));
 	}
 	return AnimLayersArray;
 }
 
 int32 UControlRigSequencerEditorLibrary::GetAnimLayerIndex(UAnimLayer* AnimLayer)
 {
-	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
-	if (WeakSequencer.IsValid() == false)
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("GetAnimLayerIndex");
+	if (!CheckNotNull(AnimLayer, FunctionName, TEXT("The anim layer is null")))
 	{
-		UE_LOGF(LogControlRig, Error, "GetAnimLayerIndex: Need open Sequencer");
 		return INDEX_NONE;
 	}
-	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
-	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+	TSharedPtr<ISequencer> SequencerPtr;
+	UAnimLayers* AnimLayers = RequireAnimLayers(SequencerPtr, false, FunctionName);
+	if (!AnimLayers)
 	{
-		return AnimLayers->GetAnimLayerIndex(AnimLayer);
+		return INDEX_NONE;
 	}
-	else
+	const int32 Index = AnimLayers->GetAnimLayerIndex(AnimLayer);
+	if (Index == INDEX_NONE)
 	{
-		UE_LOGF(LogControlRig, Error, "GetAnimLayerIndex: No Anim Layers on Level Sequence");
+		RaiseError(FString::Printf(TEXT("%s: The anim layer does not belong to the level sequence open in Sequencer"), FunctionName));
 	}
-	return INDEX_NONE;
+	return Index;
 }
 
 
 UAIESelectionSets* UControlRigSequencerEditorLibrary::GetSelectionSets(bool bAddIfDoesNotExist)
 {
-	if (TSharedPtr<ISequencer> SequencerPtr = UAIESelectionSets::GetSequencerFromAsset())
+	TSharedPtr<ISequencer> SequencerPtr = UE::ControlRigEditor::SequencerLibraryScripting::RequireSequencer(TEXT("GetSelectionSets"));
+	if (!SequencerPtr.IsValid())
 	{
-		if (UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(SequencerPtr, bAddIfDoesNotExist))
-		{
-			return SelectionSets;
-		}
+		return nullptr;
 	}
-	return nullptr;
+	UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(SequencerPtr, bAddIfDoesNotExist);
+	if (!SelectionSets && bAddIfDoesNotExist)
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("GetSelectionSets: Adding selection sets to the level sequence failed"));
+	}
+	return SelectionSets;
 }
 
 bool UControlRigSequencerEditorLibrary::RecreateControlRigWithNewSettings(UMovieSceneControlRigParameterTrack* InTrack, const TMap<FName, FString>& InSettingsToOverride)
 {
-	if (!InTrack)
+	if (!UE::ControlRigEditor::SequencerLibraryScripting::RequireControlRigTrack(InTrack, true, TEXT("RecreateControlRigWithNewSettings")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Invalid track"), ELogVerbosity::Error);
 		return false;
 	}
 
 	UControlRig* ControlRig = InTrack->GetControlRig();
 	if (!ControlRig)
 	{
-		FFrame::KismetExecutionMessage(TEXT("Track does not have a control rig"), ELogVerbosity::Error);
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("RecreateControlRigWithNewSettings: The track has no Control Rig"));
 		return false;
 	}
 
 	FInstancedPropertyBag NewSettings = InTrack->BuildNewRigSettings(InSettingsToOverride);
 	if (!NewSettings.IsValid())
 	{
-		FFrame::KismetExecutionMessage(TEXT("Invalid Settings"), ELogVerbosity::Error);
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("RecreateControlRigWithNewSettings: The settings overrides did not produce valid rig settings"));
 		return false;
 	}
 	

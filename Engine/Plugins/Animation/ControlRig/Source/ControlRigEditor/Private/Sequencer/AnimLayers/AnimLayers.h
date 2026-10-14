@@ -244,46 +244,116 @@ public:
 	/** Whether any of this layer's items reference the given section */
 	bool HasSection(const UMovieSceneSection& InSection) const;
 
+	/**
+	 * Whether this layer's sections are the sections new keys go to.
+	 * @return Checked if every item keys into this layer, Unchecked if none do, Undetermined if mixed. An empty Base layer is Checked.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "State")
 	ECheckBoxState GetKeyed() const;
+
+	/** Make this layer's sections the sections that new keys go to, for every control and object in the layer. */
 	UFUNCTION(BlueprintCallable, Category = "State")
 	void SetKeyed();
 
+	/**
+	 * Whether this layer's controls and objects are selected in the editor.
+	 * @return Checked if all are selected, Unchecked if none are, Undetermined if some are.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "State")
 	ECheckBoxState GetSelected() const;
+
+	/**
+	 * Select or deselect this layer's controls and objects in the editor.
+	 * Raises a script error if the layer has no controls or objects.
+	 * @param bInSelected Whether to select or deselect them
+	 * @param bClearSelection Whether to clear the current actor, component, and control selection first
+	 */
 	UFUNCTION(BlueprintCallable, Category = "State")
 	void SetSelected(bool bInSelected, bool bClearSelection);
 
+	/**
+	 * Whether this layer is evaluated (not muted).
+	 * Also re-syncs the layer's track rows to a single active state if they differ.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "State")
 	bool GetActive() const;
+
+	/** Mute or unmute this layer by enabling or disabling evaluation of its track rows. */
 	UFUNCTION(BlueprintCallable, Category = "State")
 	void SetActive(bool bInActive);
 
+	/**
+	 * Whether this layer's sections are locked.
+	 * Also re-syncs the layer's sections to a single lock state if they differ.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "State")
 	bool GetLock() const;
+
+	/** Lock or unlock all of this layer's sections. */
 	UFUNCTION(BlueprintCallable, Category = "State")
 	void SetLock(bool bInLock);
 
+	/** Display name of the layer, also used as its track row names. */
 	UFUNCTION(BlueprintCallable, Category = "State", meta = (ScriptName = "get_display_name"))
 	FText GetName() const;
+
+	/**
+	 * Rename the layer and its track rows.
+	 * Raises a script error if the name is empty.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "State", meta = (ScriptName = "set_display_name"))
 	void SetName(const FText& InName);
 
+	/**
+	 * Weight of the layer at the current Sequencer time. Returns the last cached weight when no Sequencer is open.
+	 * @return Weight, where 1.0 is full contribution
+	 */
 	UFUNCTION(BlueprintCallable, Category = "State")
 	double GetWeight() const;
+
+	/**
+	 * Set the layer's weight at the current Sequencer time, keying the weight channel if it already has keys or auto-set track defaults is off.
+	 * Raises a script error if no level sequence is open in Sequencer.
+	 * @param InWeight Weight, where 1.0 is full contribution
+	 */
 	UFUNCTION(BlueprintCallable, Category = "State")
 	void SetWeight(double InWeight);
 
+	/**
+	 * Blend type of the layer: Base for the first layer, Additive or Override for the others.
+	 * Also re-syncs the layer's sections to a single blend type if they differ.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "State")
 	EAnimLayerType GetType() const;
+
+	/**
+	 * Set the layer's blend type.
+	 * Raises a script error for an invalid type, for any type other than Base on the Base layer, or for Base on any other layer.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "State")
 	void SetType(EAnimLayerType LayerType);
 
+	/**
+	 * Add the controls and objects selected in Sequencer to this layer.
+	 * Raises a script error if no level sequence is open in Sequencer or nothing is selected.
+	 * @return True if anything was added, false if everything selected was already in the layer
+	 */
 	UFUNCTION(BlueprintCallable, Category = "State")
 	bool AddSelectedInSequencer();
+
+	/**
+	 * Remove the controls and objects selected in Sequencer from this layer. The layer is deleted if it becomes empty.
+	 * Raises a script error if no level sequence is open in Sequencer, if this is the Base layer, or if nothing is selected.
+	 * @return True if anything was removed, false if nothing selected was in the layer
+	 */
 	UFUNCTION(BlueprintCallable, Category = "State")
 	bool RemoveSelectedInSequencer();
 
+	/**
+	 * Select the weight channels of this layer's sections in Sequencer.
+	 * Raises a script error if no level sequence is open in Sequencer.
+	 * @param bClearSelection Whether to clear the Sequencer selection first
+	 */
 	UFUNCTION(BlueprintCallable, Category = "State")
 	void SelectWeightChannel(bool bClearSelection);
 
@@ -323,16 +393,23 @@ private:
 
 	void SetSectionToKey() const;
 
+	/** Sets the weight without validation or a transaction; used by the weight proxy during interactive edits and undo. */
+	void SetWeightInternal(double InWeight);
+
+	/** Sets the blend type without the Base layer rules that SetType enforces. */
+	void SetTypeInternal(EAnimLayerType LayerType);
+
 	//static helper functions
 	static bool IsAccepableNonControlRigObject(UObject* InObject);
 
 	bool bIsSelectedInList = false;
 
 	friend class UAnimLayers;
+	friend class UAnimLayerWeightProxy;
 	friend struct FAnimLayerSourceUIEntry;
 };
 
-/** Link To Set of Anim Sequences that we may belinked to.*/
+/** Ordered list of the anim layers on a level sequence, stored as asset user data. Index 0 is the Base layer. */
 UCLASS(BlueprintType, MinimalAPI)
 class UAnimLayers : public UAssetUserData
 {

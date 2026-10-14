@@ -16,6 +16,7 @@
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Sequencer/SaveScopedControlRigSelection.h"
+#include "Sequencer/Scripting/ControlRigScriptingAccess.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 #include "Tracks/MovieScenePropertyTrack.h"
 #include "ILevelSequenceEditorToolkit.h"
@@ -618,6 +619,7 @@ bool UAnimLayer::AddSelectedInSequencer()
 	TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset();
 	if (SequencerPtr.IsValid() == false)
 	{
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("AddSelectedInSequencer: No level sequence is open in Sequencer"));
 		return false;
 	}
 	TArray<FControlRigAndControlsAndTrack> SelectedCRs;
@@ -625,6 +627,7 @@ bool UAnimLayer::AddSelectedInSequencer()
 	FSequencerSelected::GetSelectedControlRigsAndBoundObjects(SequencerPtr.Get(), SelectedCRs, SelectedBoundObjects);
 	if (SelectedCRs.Num() <= 0 && SelectedBoundObjects.Num() <= 0)
 	{
+		UE::ControlRigEditor::Scripting::RaiseErrorIfScripted(TEXT("AddSelectedInSequencer: Nothing is selected in Sequencer"));
 		return false;
 	}
 	bool bAddedSomething = false;
@@ -646,12 +649,12 @@ bool UAnimLayer::AddSelectedInSequencer()
 							Channels.Name = ControlName;
 							Channels.Channels = (uint32)EControlRigContextChannelToKey::AllTransform;
 							SectionItem.AnimLayerSet.Names.Add(ControlName, Channels);
+							bAddedSomething = true;
 						}
 					}
 					TArray<FName> AllControls;
 					SectionItem.AnimLayerSet.Names.GenerateKeyArray(AllControls);
 					UAnimLayers::SetUpControlRigSection(CRSection, AllControls);
-					bAddedSomething = true;
 				}
 			}
 		}
@@ -728,7 +731,7 @@ bool UAnimLayer::AddSelectedInSequencer()
 		SetKeyed();
 	}
 	SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
-	return true;
+	return bAddedSomething;
 }
 
 void UAnimLayer::GetSections(TArray<UMovieSceneSection*>& OutSections) const
@@ -939,13 +942,15 @@ bool UAnimLayer::RemoveSelectedInSequencer()
 	TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset();
 	if (SequencerPtr.IsValid() == false)
 	{
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("RemoveSelectedInSequencer: No level sequence is open in Sequencer"));
 		return false;
 	}
 
 	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
 	{
-		if (AnimLayers->AnimLayers[0] == this)
+		if (AnimLayers->AnimLayers.Num() > 0 && AnimLayers->AnimLayers[0] == this)
 		{
+			UE::ControlRigEditor::Scripting::RaiseErrorIfScripted(TEXT("RemoveSelectedInSequencer: Items cannot be removed from the Base layer"));
 			return false;
 		}
 	}
@@ -953,8 +958,9 @@ bool UAnimLayer::RemoveSelectedInSequencer()
 	TArray<FControlRigAndControlsAndTrack> SelectedCRs;
 	TArray<FObjectAndTrack> SelectedBoundObjects;
 	FSequencerSelected::GetSelectedControlRigsAndBoundObjects(SequencerPtr.Get(), SelectedCRs, SelectedBoundObjects);
-	if (SelectedCRs.Num() <= 0 && SelectedBoundObjects.Num() < 0)
+	if (SelectedCRs.Num() <= 0 && SelectedBoundObjects.Num() <= 0)
 	{
+		UE::ControlRigEditor::Scripting::RaiseErrorIfScripted(TEXT("RemoveSelectedInSequencer: Nothing is selected in Sequencer"));
 		return false;
 	}
 	bool bRemovedSomething = false;
@@ -976,11 +982,11 @@ bool UAnimLayer::RemoveSelectedInSequencer()
 							if (SectionItem.AnimLayerSet.Names.Contains(ControlName) == true)
 							{
 								SectionItem.AnimLayerSet.Names.Remove(ControlName);
+								bRemovedSomething = true;
 							}
 							TArray<FName> ControlNames;
 							SectionItem.AnimLayerSet.Names.GetKeys(ControlNames);
 							UAnimLayers::SetUpControlRigSection(CRSection, ControlNames);
-							bRemovedSomething = true;
 						}
 					}
 					if (SectionItem.AnimLayerSet.Names.Num() == 0)
@@ -1022,7 +1028,7 @@ bool UAnimLayer::RemoveSelectedInSequencer()
 	}
 	
 	SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemRemoved);
-	return true;
+	return bRemovedSomething;
 
 }
 
@@ -1031,6 +1037,7 @@ void UAnimLayer::SelectWeightChannel(bool bClearSelection)
 	TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset();
 	if (!SequencerPtr)
 	{
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("SelectWeightChannel: No level sequence is open in Sequencer"));
 		return;
 	}
 	if (bClearSelection)
@@ -1248,6 +1255,7 @@ void UAnimLayer::SetSelected(bool bInSelected, bool bClearSelection)
 	GetAnimLayerObjects(LayerObjects);
 	if (LayerObjects.ControlRigObjects.Num() <= 0 && LayerObjects.SceneObjects.Num() <= 0)
 	{
+		UE::ControlRigEditor::Scripting::RaiseErrorIfScripted(TEXT("SetSelected: The anim layer has no controls or objects"));
 		return;
 	}
 	const FScopedTransaction Transaction(LOCTEXT("SetSelected_Transaction", "Set Selection"), !GIsTransacting);
@@ -1361,6 +1369,11 @@ FText UAnimLayer::GetName() const
 
 void UAnimLayer::SetName(const FText& InName)
 {
+	if (InName.IsEmptyOrWhitespace())
+	{
+		UE::ControlRigEditor::Scripting::RaiseErrorIfScripted(TEXT("SetName: The anim layer name cannot be empty"));
+		return;
+	}
 	const FScopedTransaction Transaction(LOCTEXT("SetName_Transaction", "Set Name"), !GIsTransacting);
 	Modify();
 	State.Name = InName;
@@ -1497,6 +1510,18 @@ static void SetFloatWeightValue(float InValue, ISequencer * Sequencer, UMovieSce
 
 void UAnimLayer::SetWeight(double InWeight)
 {
+	if (!UAnimLayers::GetSequencerFromAsset())
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("SetWeight: No level sequence is open in Sequencer"));
+		return;
+	}
+	const FScopedTransaction Transaction(LOCTEXT("SetWeight_Transaction", "Set Weight"), !GIsTransacting);
+	Modify();
+	SetWeightInternal(InWeight);
+}
+
+void UAnimLayer::SetWeightInternal(double InWeight)
+{
 	State.Weight = InWeight;
 	TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset();
 	if (SequencerPtr)
@@ -1553,7 +1578,7 @@ void UAnimLayerWeightProxy::PostEditChangeChainProperty(struct FPropertyChangedC
 				(MemberProperty && MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimLayerWeightProxy, Weight)))
 			{
 				Modify();
-				AnimLayer->SetWeight(Weight);
+				AnimLayer->SetWeightInternal(Weight);
 			}
 		}
 	}
@@ -1565,7 +1590,7 @@ void UAnimLayerWeightProxy::PostEditUndo()
 {
 	if (UAnimLayer* AnimLayer = GetTypedOuter<UAnimLayer>())
 	{
-		AnimLayer->SetWeight(Weight);
+		AnimLayer->SetWeightInternal(Weight);
 	}
 }
 #endif
@@ -1671,6 +1696,28 @@ static void SetDefaultsForOverride(UMovieSceneSection* InSection)
 }
 
 void UAnimLayer::SetType(EAnimLayerType LayerType)
+{
+	if (LayerType != EAnimLayerType::Base && LayerType != EAnimLayerType::Additive && LayerType != EAnimLayerType::Override)
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetType: %d is not a valid anim layer type"), (int32)LayerType));
+		return;
+	}
+	const UAnimLayers* OwningLayers = GetTypedOuter<UAnimLayers>();
+	const bool bIsBaseLayer = OwningLayers && OwningLayers->AnimLayers.Num() > 0 && OwningLayers->AnimLayers[0] == this;
+	if (bIsBaseLayer && LayerType != EAnimLayerType::Base)
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("SetType: The Base layer's type cannot be changed"));
+		return;
+	}
+	if (!bIsBaseLayer && LayerType == EAnimLayerType::Base)
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("SetType: Only the Base layer can have the Base type; use Additive or Override"));
+		return;
+	}
+	SetTypeInternal(LayerType);
+}
+
+void UAnimLayer::SetTypeInternal(EAnimLayerType LayerType)
 {
 	const FScopedTransaction Transaction(LOCTEXT("SetType_Transaction", "Set Type"), !GIsTransacting);
 	Modify();
@@ -2686,7 +2733,7 @@ int32 UAnimLayers::DuplicateAnimLayer(ISequencer* SequencerPtr, int32 Index)
 			const FScopedTransaction Transaction(LOCTEXT("DuplicateAnimLayer_Transaction", "Duplicate Anim Layer"), !GIsTransacting);
 			Modify();
 			UAnimLayer* NewAnimLayer = NewObject<UAnimLayer>(this, NAME_None, RF_Transactional);
-			NewAnimLayer->SetType(ExistingAnimLayer->GetType());
+			NewAnimLayer->SetTypeInternal(ExistingAnimLayer->GetType());
 			bool bItemAdded = false;
 			for (const TPair<TWeakObjectPtr<UObject>,FAnimLayerItem>& Pair : ExistingAnimLayer->AnimLayerItems)
 			{
@@ -2852,7 +2899,7 @@ int32 UAnimLayers::ExtractSelectedObjects(ISequencer* SequencerPtr, int32 Index)
 
 	const EAnimLayerType NewLayerType = bFromBase ? EAnimLayerType::Override : ExistingAnimLayer->GetType();
 	UAnimLayer* NewAnimLayer = NewObject<UAnimLayer>(this, NAME_None, RF_Transactional);
-	NewAnimLayer->SetType(NewLayerType);
+	NewAnimLayer->SetTypeInternal(NewLayerType);
 	bool bItemAdded = false;
 
 	//---- Control Rigs ----
@@ -3561,7 +3608,7 @@ bool UAnimLayers::MergeAnimLayers(TSharedPtr<ISequencer>& InSequencerPtr, const 
 		if (AnimLayer->GetType() == EAnimLayerType::Override &&
 			(BaseLayer->GetType() == EAnimLayerType::Additive))
 		{
-			BaseLayer->SetType(EAnimLayerType::Override);
+			BaseLayer->SetTypeInternal(EAnimLayerType::Override);
 		}
 		int32 LayerIndex = GetAnimLayerIndex(AnimLayer);
 		if (LayerIndex != INDEX_NONE)

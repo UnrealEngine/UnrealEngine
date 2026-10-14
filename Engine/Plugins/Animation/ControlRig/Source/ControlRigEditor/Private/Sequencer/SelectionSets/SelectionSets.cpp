@@ -49,8 +49,63 @@
 
 #include "Animation/AnimationSettings.h"
 #include "Animation/MirrorDataTable.h"
+#include "HAL/FileManager.h"
+#include "Sequencer/Scripting/ControlRigScriptingAccess.h"
 
 #define LOCTEXT_NAMESPACE "SelectionSets"
+
+namespace UE::ControlRigEditor::SelectionSetsScripting
+{
+	/** Returns the open Sequencer; raises and returns null if none is open or Sets are not the focused sequence's selection sets. */
+	static TSharedPtr<ISequencer> GetSequencerForSets(const UAIESelectionSets* Sets, const TCHAR* FunctionName)
+	{
+		TSharedPtr<ISequencer> SequencerPtr = UAIESelectionSets::GetSequencerFromAsset();
+		if (!SequencerPtr.IsValid())
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: No level sequence is open in Sequencer"), FunctionName));
+			return nullptr;
+		}
+		if (UAIESelectionSets::GetSelectionSets(SequencerPtr, false) != Sets)
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: These selection sets do not belong to the level sequence focused in Sequencer"), FunctionName));
+			return nullptr;
+		}
+		return SequencerPtr;
+	}
+
+	/** Raises and returns false if Sets has no selection set with Guid. */
+	static bool CheckSetItem(const UAIESelectionSets* Sets, const FGuid& Guid, const TCHAR* FunctionName)
+	{
+		if (!Sets->SelectionSets.Contains(Guid))
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: No selection set has the id %s"), FunctionName, *Guid.ToString()));
+			return false;
+		}
+		return true;
+	}
+
+	/** Raises and returns false if Animation Mode is not active in the level editor. */
+	static bool CheckAnimationMode(const TCHAR* FunctionName)
+	{
+		if (!GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName))
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: Animation Mode is not active"), FunctionName));
+			return false;
+		}
+		return true;
+	}
+
+	/** Raises and returns false if FilePath is empty. */
+	static bool CheckFilePath(const FFilePath& FilePath, const TCHAR* FunctionName)
+	{
+		if (FilePath.FilePath.IsEmpty())
+		{
+			Scripting::RaiseError(FString::Printf(TEXT("%s: The file path is empty"), FunctionName));
+			return false;
+		}
+		return true;
+	}
+}
 
 
 ///////////////////////////////////////////////////////////
@@ -654,15 +709,18 @@ TArray<FGuid> UAIESelectionSets::SortSelectionSetsByRow(TArray<FGuid>& InSelecti
 
 FGuid UAIESelectionSets::CreateSetItemFromSelection()
 {
-	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	using namespace UE::ControlRigEditor::SelectionSetsScripting;
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencerForSets(this, TEXT("CreateSetItemFromSelection"));
+	if (!SequencerPtr)
 	{
-		return CreateSetItemFromSelection(SequencerPtr);
+		return FGuid();
 	}
-	else
+	const FGuid NewGuid = CreateSetItemFromSelection(SequencerPtr);
+	if (!NewGuid.IsValid())
 	{
-		UE_LOGF(LogControlRig, Error, "Selection Sets: Need open Sequencer");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("CreateSetItemFromSelection: Nothing is selected in Sequencer"));
 	}
-	return FGuid();
+	return NewGuid;
 }
 
 FGuid UAIESelectionSets::CreateSetItemFromSelection(TSharedPtr<ISequencer>& InSequencer)
@@ -670,6 +728,11 @@ FGuid UAIESelectionSets::CreateSetItemFromSelection(TSharedPtr<ISequencer>& InSe
 	using namespace UE::AIE;
 	TArray<FControlRigAndControlsAndTrack> SelectedCRs;
 	TArray<FObjectAndTrack> SelectedBoundObjects;
+	FSequencerSelected::GetSelectedControlRigsAndBoundObjects(InSequencer.Get(), SelectedCRs, SelectedBoundObjects);
+	if (SelectedCRs.Num() <= 0 && SelectedBoundObjects.Num() <= 0)
+	{
+		return FGuid();
+	}
 	{
 		const FScopedTransaction Transaction(LOCTEXT("AddSelctionSet_Transcation", "Add Selection Set"), !GIsTransacting);
 		Modify();
@@ -679,12 +742,6 @@ FGuid UAIESelectionSets::CreateSetItemFromSelection(TSharedPtr<ISequencer>& InSe
 		FAIESelectionSetItem Item;
 		Item.Guid = FGuid::NewGuid();
 		Item.ViewData.Color = GetNextSelectionSetColor();
-		FSequencerSelected::GetSelectedControlRigsAndBoundObjects(InSequencer.Get(), SelectedCRs, SelectedBoundObjects);
-
-		if (SelectedCRs.Num() <= 0 && SelectedBoundObjects.Num() <= 0)
-		{
-			return FGuid();
-		}
 
 		FString Name = FString::Printf(TEXT("Set_%d"), SelectionSets.Num());
 		FText Text;
@@ -783,15 +840,13 @@ FGuid UAIESelectionSets::CreateSetItemFromSelection(TSharedPtr<ISequencer>& InSe
 
 FGuid UAIESelectionSets::CreateMirror(const FGuid& InGuid)
 {
-	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	using namespace UE::ControlRigEditor::SelectionSetsScripting;
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencerForSets(this, TEXT("CreateMirror"));
+	if (!SequencerPtr || !CheckSetItem(this, InGuid, TEXT("CreateMirror")))
 	{
-		return CreateMirror(SequencerPtr, InGuid);
+		return FGuid();
 	}
-	else
-	{
-		UE_LOGF(LogControlRig, Error, "Selection Sets: Need open Sequencer");
-	}
-	return FGuid();
+	return CreateMirror(SequencerPtr, InGuid);
 }
 
 FGuid UAIESelectionSets::CreateMirror(TSharedPtr<ISequencer>& InSequencer, const FGuid& InGuid)
@@ -851,12 +906,6 @@ FGuid UAIESelectionSets::CreateMirror(TSharedPtr<ISequencer>& InSequencer, const
 	return NewGuid;
 }
 
-bool SetActorAsActive(AActor* InActor, bool bSetActive);
-
-/* Get the actors which are selectable*/
-UFUNCTION(BlueprintCallable, Category = "Actor")
-TArray<AActor> GetActiveActors(AActor* InActore);
-
 void UAIESelectionSets::SequencerBindingsAdded(TSharedPtr<ISequencer>& InSequencer)
 {
 	TSet<TWeakObjectPtr<UObject>> NoObjectsAdded;
@@ -867,15 +916,18 @@ void UAIESelectionSets::SequencerBindingsAdded(TSharedPtr<ISequencer>& InSequenc
 
 bool UAIESelectionSets::AddSelectionToSetItem(const FGuid& InGuid)
 {
-	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	using namespace UE::ControlRigEditor::SelectionSetsScripting;
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencerForSets(this, TEXT("AddSelectionToSetItem"));
+	if (!SequencerPtr || !CheckSetItem(this, InGuid, TEXT("AddSelectionToSetItem")))
 	{
-		return AddSelectionToSetItem(InGuid,SequencerPtr);
+		return false;
 	}
-	else
+	if (!AddSelectionToSetItem(InGuid, SequencerPtr))
 	{
-		UE_LOGF(LogControlRig, Error, "Selection Sets: Need open Sequencer");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("AddSelectionToSetItem: Nothing is selected in Sequencer"));
+		return false;
 	}
-	return false;
+	return true;
 }
 
 bool UAIESelectionSets::AddSelectionToSetItem(const FGuid& InGuid, TSharedPtr<ISequencer>& InSequencer)
@@ -947,15 +999,18 @@ bool UAIESelectionSets::AddSelectionToSetItem(const FGuid& InGuid, TSharedPtr<IS
 
 bool UAIESelectionSets::RemoveSelectionFromSetItem(const FGuid& InGuid)
 {
-	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	using namespace UE::ControlRigEditor::SelectionSetsScripting;
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencerForSets(this, TEXT("RemoveSelectionFromSetItem"));
+	if (!SequencerPtr || !CheckSetItem(this, InGuid, TEXT("RemoveSelectionFromSetItem")))
 	{
-		return RemoveSelectionFromSetItem(InGuid, SequencerPtr);
+		return false;
 	}
-	else
+	if (!RemoveSelectionFromSetItem(InGuid, SequencerPtr))
 	{
-		UE_LOGF(LogControlRig, Error, "Selection Sets: Need open Sequencer");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("RemoveSelectionFromSetItem: Nothing is selected in Sequencer"));
+		return false;
 	}
-	return false;
+	return true;
 }
 
 bool UAIESelectionSets::RemoveSelectionFromSetItem(const FGuid& InGuid, TSharedPtr<ISequencer>& InSequencer)
@@ -1025,6 +1080,7 @@ bool UAIESelectionSets::IsMultiAsset(const FGuid& InGuid) const
 	{
 		return SetItem->IsMultiAsset();
 	}
+	UE::ControlRigEditor::SelectionSetsScripting::CheckSetItem(this, InGuid, TEXT("IsMultiAsset"));
 	return false;
 }
 
@@ -1035,11 +1091,22 @@ bool UAIESelectionSets::GetItemName(const FGuid& InGuid, FText& OutName) const
 		OutName = SetItem->ItemName;
 		return true;
 	}
+	UE::ControlRigEditor::SelectionSetsScripting::CheckSetItem(this, InGuid, TEXT("GetItemName"));
 	return false;
 }
 
 bool UAIESelectionSets::RenameSetItem(const FGuid& InGuid, const  FText& NewName)
 {
+	using namespace UE::ControlRigEditor::SelectionSetsScripting;
+	if (!CheckSetItem(this, InGuid, TEXT("RenameSetItem")))
+	{
+		return false;
+	}
+	if (NewName.IsEmptyOrWhitespace())
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("RenameSetItem: The selection set name cannot be empty"));
+		return false;
+	}
 	FScopedTransaction Transaction(LOCTEXT("RenameSetItem_transaction", "Rename Selection Set"), !GIsTransacting);
 	if (FAIESelectionSetItem* SetItem = SelectionSets.Find(InGuid))
 	{
@@ -1053,17 +1120,15 @@ bool UAIESelectionSets::RenameSetItem(const FGuid& InGuid, const  FText& NewName
 	return false;
 }
 
-bool UAIESelectionSets::DeleteSetItem(const FGuid& InGuid) 
+bool UAIESelectionSets::DeleteSetItem(const FGuid& InGuid)
 {
-	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	using namespace UE::ControlRigEditor::SelectionSetsScripting;
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencerForSets(this, TEXT("DeleteSetItem"));
+	if (!SequencerPtr || !CheckSetItem(this, InGuid, TEXT("DeleteSetItem")))
 	{
-		return DeleteSetItem(InGuid, SequencerPtr);
+		return false;
 	}
-	else
-	{
-		UE_LOGF(LogControlRig, Error, "Selection Sets: Need open Sequencer");
-	}
-	return false;
+	return DeleteSetItem(InGuid, SequencerPtr);
 }
 
 void UAIESelectionSets::UpdateRowValues(int32 StartRow, int32 EndRow, bool bIncrease)
@@ -1096,7 +1161,7 @@ bool UAIESelectionSets::DeleteSetItem(const FGuid& InGuid, TSharedPtr<ISequencer
 	if (const FAIESelectionSetItem* SetItem = SelectionSets.Find(InGuid))
 	{
 		Modify();
-		ShowOrHideControls(InGuid, true, false);
+		ShowOrHideControlsInternal(InGuid, true, false);
 		int32 Row = SetItem->ViewData.Row;
 		SelectionSets.Remove(InGuid);
 		constexpr bool bIncrease = false;
@@ -1115,11 +1180,12 @@ bool UAIESelectionSets::DeleteSetItem(const FGuid& InGuid, TSharedPtr<ISequencer
 
 bool UAIESelectionSets::DeleteAllSetItems()
 {
-	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	TSharedPtr<ISequencer> SequencerPtr = UE::ControlRigEditor::SelectionSetsScripting::GetSequencerForSets(this, TEXT("DeleteAllSetItems"));
+	if (!SequencerPtr)
 	{
-		return DeleteAllSetItems(SequencerPtr);
+		return false;
 	}
-	return false;
+	return DeleteAllSetItems(SequencerPtr);
 }
 
 bool UAIESelectionSets::DeleteAllSetItems(TSharedPtr<ISequencer>& InSequencer)
@@ -1132,7 +1198,7 @@ bool UAIESelectionSets::DeleteAllSetItems(TSharedPtr<ISequencer>& InSequencer)
 	Modify();
 	for (const TPair<FGuid, FAIESelectionSetItem>& SetItem : SelectionSets)
 	{
-		ShowOrHideControls(SetItem.Key, true, false);
+		ShowOrHideControlsInternal(SetItem.Key, true, false);
 	}
 	SelectionSets.Empty();
 	TSet<TWeakObjectPtr<UObject>> NoObjectsAdded;
@@ -1144,6 +1210,10 @@ bool UAIESelectionSets::DeleteAllSetItems(TSharedPtr<ISequencer>& InSequencer)
 
 bool UAIESelectionSets::SetActorAsActive(AActor* InActor, bool bSetActive)
 {
+	if (!UE::ControlRigEditor::Scripting::CheckNotNull(InActor, TEXT("SetActorAsActive"), TEXT("The actor is null")))
+	{
+		return false;
+	}
 	if (FActorWithSelectionSet* ActorWithSeletionSet = ActorsWithSelectionSets.ActorsWithSet.Find(InActor))
 	{
 		ActorWithSeletionSet->SetSelected(bSetActive);
@@ -1186,11 +1256,16 @@ bool UAIESelectionSets::GetItemColor(const FGuid& InGuid, FLinearColor& OutColor
 		OutColor = SetItem->ViewData.Color;
 		return true;
 	}
+	UE::ControlRigEditor::SelectionSetsScripting::CheckSetItem(this, InGuid, TEXT("GetItemColor"));
 	return false;
 }
 
 bool UAIESelectionSets::SetItemColor(const FGuid& InGuid, const FLinearColor& InColor)
 {
+	if (!UE::ControlRigEditor::SelectionSetsScripting::CheckSetItem(this, InGuid, TEXT("SetItemColor")))
+	{
+		return false;
+	}
 	FScopedTransaction Transaction(LOCTEXT("ColorSetItem_transaction", "Color Selection Set"), !GIsTransacting);
 	if (FAIESelectionSetItem* SetItem = SelectionSets.Find(InGuid))
 	{
@@ -1210,11 +1285,21 @@ bool UAIESelectionSets::GetItemRow(const FGuid& InGuid, int32& OutRow) const
 		OutRow = SetItem->ViewData.Row;
 		return true;
 	}
+	UE::ControlRigEditor::SelectionSetsScripting::CheckSetItem(this, InGuid, TEXT("GetItemRow"));
 	return false;
 }
 
 bool UAIESelectionSets::SetItemRow(const FGuid& InGuid, int32 InRow)
 {
+	if (!UE::ControlRigEditor::SelectionSetsScripting::CheckSetItem(this, InGuid, TEXT("SetItemRow")))
+	{
+		return false;
+	}
+	if (InRow < 0)
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("SetItemRow: Row %d is negative"), InRow));
+		return false;
+	}
 	FScopedTransaction Transaction(LOCTEXT("SetItemRow_transaction", "Set Item Row"), !GIsTransacting);
 	if (FAIESelectionSetItem* SetItem = SelectionSets.Find(InGuid))
 	{
@@ -1268,8 +1353,8 @@ bool UAIESelectionSets::SelectItem(const FGuid& InGuid, bool bDoMirror, bool bAd
 {
 	using namespace UE::Sequencer;
 
-	TSharedPtr<ISequencer> Sequencer = UAIESelectionSets::GetSequencerFromAsset();
-	if (Sequencer.IsValid() == false)
+	TSharedPtr<ISequencer> Sequencer = UE::ControlRigEditor::SelectionSetsScripting::GetSequencerForSets(this, TEXT("SelectItem"));
+	if (Sequencer.IsValid() == false || !UE::ControlRigEditor::SelectionSetsScripting::CheckSetItem(this, InGuid, TEXT("SelectItem")))
 	{
 		return false;
 	}
@@ -1454,11 +1539,21 @@ bool UAIESelectionSets::SelectItem(const FGuid& InGuid, bool bDoMirror, bool bAd
 
 bool UAIESelectionSets::ShowOrHideControls(const FGuid& InGuid, bool bShow, bool bDoMirror) const
 {
+	using namespace UE::ControlRigEditor::SelectionSetsScripting;
+	if (!CheckAnimationMode(TEXT("ShowOrHideControls")) || !CheckSetItem(this, InGuid, TEXT("ShowOrHideControls")))
+	{
+		return false;
+	}
+	return ShowOrHideControlsInternal(InGuid, bShow, bDoMirror);
+}
+
+bool UAIESelectionSets::ShowOrHideControlsInternal(const FGuid& InGuid, bool bShow, bool bDoMirror) const
+{
 	FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
 	if (EditMode)
 	{
 		//fscopedtransaction here
-		if (bShow == false)//deselect before hidding
+		if (bShow == false && UAIESelectionSets::GetSequencerFromAsset())//deselect before hidding
 		{
 			constexpr bool bDoAdd = false;
 			constexpr bool bDoToggle = false;
@@ -1518,6 +1613,11 @@ bool UAIESelectionSets::ShowOrHideControls(const FGuid& InGuid, bool bShow, bool
 
 bool UAIESelectionSets::IsolateControls(const FGuid& InGuid) const
 {
+	using namespace UE::ControlRigEditor::SelectionSetsScripting;
+	if (!CheckAnimationMode(TEXT("IsolateControls")) || !CheckSetItem(this, InGuid, TEXT("IsolateControls")))
+	{
+		return false;
+	}
 	FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
 	if (EditMode)
 	{
@@ -1595,6 +1695,11 @@ bool UAIESelectionSets::IsolateControls(const FGuid& InGuid) const
 
 bool UAIESelectionSets::ShowAllControls(const FGuid& InGuid) const
 {
+	using namespace UE::ControlRigEditor::SelectionSetsScripting;
+	if (!CheckAnimationMode(TEXT("ShowAllControls")) || !CheckSetItem(this, InGuid, TEXT("ShowAllControls")))
+	{
+		return false;
+	}
 	FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
 	if (EditMode)
 	{
@@ -1702,15 +1807,13 @@ void UAIESelectionSets::SetShowAndSetSelectedOnly(bool bInShowSelectedOnly)
 
 bool UAIESelectionSets::KeyAll(const FGuid& InGuid) const
 {
-	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	using namespace UE::ControlRigEditor::SelectionSetsScripting;
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencerForSets(this, TEXT("KeyAll"));
+	if (!SequencerPtr || !CheckSetItem(this, InGuid, TEXT("KeyAll")) || !CheckAnimationMode(TEXT("KeyAll")))
 	{
-		return KeyAll(SequencerPtr,InGuid);
+		return false;
 	}
-	else
-	{
-		UE_LOGF(LogControlRig, Error, "Selection Sets: Need open Sequencer");
-	}
-	return false;
+	return KeyAll(SequencerPtr, InGuid);
 }
 
 bool UAIESelectionSets::KeyAll(TSharedPtr<ISequencer>& InSequencer, const FGuid& InGuid) const
@@ -1879,15 +1982,23 @@ FLinearColor UAIESelectionSets::GetNextActorColor()
 
 bool UAIESelectionSets::LoadFromJsonFile(const FFilePath& JsonFilePath)
 {
-	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	using namespace UE::ControlRigEditor::SelectionSetsScripting;
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencerForSets(this, TEXT("LoadFromJsonFile"));
+	if (!SequencerPtr || !CheckFilePath(JsonFilePath, TEXT("LoadFromJsonFile")))
 	{
-		return LoadFromJsonFile(SequencerPtr, JsonFilePath);
+		return false;
 	}
-	else
+	if (!IFileManager::Get().FileExists(*JsonFilePath.FilePath))
 	{
-		UE_LOGF(LogControlRig, Error, "Selection Sets: Need open Sequencer");
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("LoadFromJsonFile: The file '%s' does not exist"), *JsonFilePath.FilePath));
+		return false;
 	}
-	return false;
+	if (!LoadFromJsonFile(SequencerPtr, JsonFilePath))
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("LoadFromJsonFile: The file '%s' is not valid selection sets JSON; the log names the missing field"), *JsonFilePath.FilePath));
+		return false;
+	}
+	return true;
 }
 
 bool UAIESelectionSets::LoadFromJsonFile(TSharedPtr<ISequencer>& InSequencer, const FFilePath& JsonFilePath)
@@ -1905,26 +2016,33 @@ bool UAIESelectionSets::LoadFromJsonFile(TSharedPtr<ISequencer>& InSequencer, co
 
 bool UAIESelectionSets::ExportAsJsonFile(const FFilePath& JsonFilePath) const
 {
-	FString JsonString;
-
-	if (ExportAsJsonString(JsonString))
+	if (!UE::ControlRigEditor::SelectionSetsScripting::CheckFilePath(JsonFilePath, TEXT("ExportAsJsonFile")))
 	{
-		return FFileHelper::SaveStringToFile(JsonString, *JsonFilePath.FilePath);
+		return false;
 	}
-	return false;
+	FString JsonString;
+	ExportAsJsonString(JsonString);
+	if (!FFileHelper::SaveStringToFile(JsonString, *JsonFilePath.FilePath))
+	{
+		UE::ControlRigEditor::Scripting::RaiseError(FString::Printf(TEXT("ExportAsJsonFile: Could not write the file '%s'"), *JsonFilePath.FilePath));
+		return false;
+	}
+	return true;
 }
 
 bool UAIESelectionSets::LoadFromJsonString(const FString& JsonString)
 {
-	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	TSharedPtr<ISequencer> SequencerPtr = UE::ControlRigEditor::SelectionSetsScripting::GetSequencerForSets(this, TEXT("LoadFromJsonString"));
+	if (!SequencerPtr)
 	{
-		return LoadFromJsonString(SequencerPtr, JsonString);
+		return false;
 	}
-	else
+	if (!LoadFromJsonString(SequencerPtr, JsonString))
 	{
-		UE_LOGF(LogControlRig, Error, "Selection Sets: Need open Sequencer");
+		UE::ControlRigEditor::Scripting::RaiseError(TEXT("LoadFromJsonString: The string is not valid selection sets JSON; the log names the missing field"));
+		return false;
 	}
-	return false;
+	return true;
 }
 
 bool UAIESelectionSets::LoadFromJsonString(TSharedPtr<ISequencer>& InSequencer, const FString& JsonString)
@@ -1932,7 +2050,7 @@ bool UAIESelectionSets::LoadFromJsonString(TSharedPtr<ISequencer>& InSequencer, 
 	TSharedPtr<FJsonObject> JsonObject = MakeShareable(new FJsonObject());
 	const TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(JsonString);
 
-	if (!FJsonSerializer::Deserialize(JsonReader, JsonObject) && JsonObject.IsValid() == false)
+	if (!FJsonSerializer::Deserialize(JsonReader, JsonObject) || JsonObject.IsValid() == false)
 	{
 		UE_LOGF(LogControlRig, Warning, "Could not deserialize json data for selection sets")
 		return false;

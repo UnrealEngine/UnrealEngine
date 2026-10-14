@@ -182,6 +182,14 @@ public:
 	//UOBJECT
 	UE_API virtual void PostLoad() override;
 
+	/**
+	* Replaces the stored pose with the current values of the Control Rig's animatable controls, stored in each control's default parent space.
+	* @param InControlRig Control Rig to read from
+	* @param bUseAll True to store every animatable control, false to store only the currently selected controls
+	* @param bSaveValues True to store control values and transforms; false stores only control names and types
+	* Raises a script error if InControlRig is null. From script, bUseAll false with no controls selected raises and leaves the pose unchanged;
+	* native callers get an empty pose instead.
+	*/
 	UFUNCTION(BlueprintCallable, Category = "Pose")
 	UE_API void SavePose(UControlRig* InControlRig, bool bUseAll, bool bSaveValues = true);
 
@@ -192,28 +200,57 @@ public:
 	*/
 	UE_API void PastePose(UControlRig* InControlRig, bool bDoKey, bool bDoMirror, bool bDoAdditive, const TSet<FName>* InSelectedControls);
 
+	/**
+	* Applies the stored pose to the Control Rig's currently selected controls only; unselected controls are left untouched.
+	* When not additive, controls constrained or switched to another space are compensated so they reach the stored pose.
+	* @param InControlRig Control Rig to paste onto
+	* @param bDoKey True to key the pasted controls at the current Sequencer time; keys are only created when a Sequencer is listening to the rig
+	* @param bDoMirror True to paste each control's mirrored counterpart from the pose (matched left/right pair or mirrored across the mirror axis)
+	* @param bDoAdditive True to add the pose on top of the current values instead of replacing them
+	* Raises a script error if InControlRig is null or no controls are selected.
+	*/
 	UFUNCTION(BlueprintCallable, Category = "Pose")
 	UE_API void PastePose(UControlRig* InControlRig, bool bDoKey = false, bool bDoMirror = false, bool bDoAdditive = false);
-	
+
+	/**
+	* Selects the Control Rig controls stored in the pose.
+	* @param InControlRig Control Rig whose controls are selected
+	* @param bDoMirror True to select each stored control's mirrored counterpart instead (animation channels are skipped)
+	* @param bClearSelection True to clear the current selection first
+	* Raises a script error if InControlRig is null or none of the pose's controls exist on it.
+	*/
 	UFUNCTION(BlueprintCallable, Category = "Pose")
 	UE_API void SelectControls(UControlRig* InControlRig, bool bDoMirror = false, bool bClearSelection = true);
 
 	UE_API TArray<FRigControlCopy> GetCurrentPose(UControlRig* InControlRig);
 
+	/**
+	* Captures every animatable control of the Control Rig into OutPose without changing the stored pose.
+	* Raises a script error if InControlRig is null.
+	*/
 	UFUNCTION(BlueprintCallable, Category = "Pose")
 	UE_API void GetCurrentPose(UControlRig* InControlRig, FControlRigControlPose& OutPose);
 
+	/** Returns the names of the controls stored in the pose. */
 	UFUNCTION(BlueprintPure, Category = "Pose")
 	UE_API TArray<FName> GetControlNames() const;
 
+	/**
+	* Renames a control stored in the pose, for example to paste onto a rig with different control names.
+	* Raises a script error if CurrentName is not in the pose, NewName is empty, or NewName is already in the pose.
+	*/
 	UFUNCTION(BlueprintCallable, Category = "Pose")
 	UE_API void ReplaceControlName(const FName& CurrentName, const FName& NewName);
 
+	/** No longer has any effect; the mirror match table is built on demand. */
 	UE_DEPRECATED(5.7, "Function is no longer needed.")
 	UFUNCTION(BlueprintCallable, Category = "Pose")
 	void SetUpMirrorMatchTable(UControlRig* InControlRig){};
 
-
+	/**
+	* Returns whether ControlName has a matched left/right counterpart on the Control Rig, using the pose mirror settings.
+	* Raises a script error and returns false if ControlRig is null.
+	*/
 	UFUNCTION(BlueprintPure, Category = "Pose")
 	UE_API bool DoesMirrorMatch(UControlRig* ControlRig, const FName& ControlName);
 
