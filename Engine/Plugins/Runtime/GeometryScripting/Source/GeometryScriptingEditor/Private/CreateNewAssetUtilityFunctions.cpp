@@ -17,6 +17,8 @@
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
 #include "RenderingThread.h"
+#include "Engine/Texture2D.h"
+#include "UObject/Package.h"
 
 #include "Engine/BlockingVolume.h"
 #include "Components/BrushComponent.h"
@@ -593,6 +595,20 @@ UTexture2D* UGeometryScriptLibrary_CreateNewAssetFunctions::CreateNewTexture2DAs
 	if (FromTexture == nullptr)
 	{
 		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("CreateNewTexture2DAsset_InvalidInput1", "CreateNewTexture2DAsset: FromTexture is Null"));
+		return nullptr;
+	}
+	if (FromTexture->GetOuter() != GetTransientPackage())
+	{
+		const FText Error = FText::Format(LOCTEXT("CreateNewTexture2DAsset_NotTransient", "CreateNewTexture2DAsset: FromTexture '{0}' is already an Asset. To copy an Asset, use DuplicateAsset."),
+			FText::FromString(FromTexture->GetPathName()));
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, Error);
+		return nullptr;
+	}
+	if (!FromTexture->Source.IsValid())
+	{
+		const FText Error = FText::Format(LOCTEXT("CreateNewTexture2DAsset_NoSourceData", "CreateNewTexture2DAsset: FromTexture '{0}' has no editor source data. To import an image file as an Asset, use AssetImportTask."),
+			FText::FromString(FromTexture->GetPathName()));
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, Error);
 		return nullptr;
 	}
 	AssetPathAndName = UPackageTools::SanitizePackageName(AssetPathAndName);
