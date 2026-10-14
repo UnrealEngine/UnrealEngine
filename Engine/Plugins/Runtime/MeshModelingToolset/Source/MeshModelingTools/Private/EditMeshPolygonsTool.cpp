@@ -174,12 +174,14 @@ namespace EditMeshPolygonsToolLocals
 	 *  arrays needs reversing, since the boundary orientation will orient the sequences in opposite
 	 *  directions. bShouldReverseAForIteration says that this array should be GroupEdgesAOut rather
 	 *  than GroupEdgesBOut based on the selection order of the longer sequence.
+	 * @param bAllowTouchingEdgePair If false, two edges that touch at a vertex are rejected instead
+	 *  of being treated as a pair. Separate edges are paired either way.
 	 * @return true if the edges were able to be partitioned either into one boundary loop, 
 	 *  or two separate boundaries.
 	 */
 	bool LinkBoundaryGroupEdges(const FGroupTopology* Topology, const FDynamicMesh3* Mesh,
 		const TArray<int32>& GroupEdgesIn, TArray<int32>& GroupEdgesAOut, TArray<int32>& GroupEdgesBOut, 
-		bool& bShouldReverseAForIteration)
+		bool& bShouldReverseAForIteration, bool bAllowTouchingEdgePair)
 	{
 		if (GroupEdgesIn.IsEmpty() || !Topology || !Mesh)
 		{
@@ -201,7 +203,9 @@ namespace EditMeshPolygonsToolLocals
 			}
 		}
 
-		if (GroupEdgesIn.Num() == 2)
+		// Exactly two edges are returned as one sequence each when the caller allows pairs that touch at a
+		// vertex. Otherwise, they go through the general partition below, which rejects an open two-edge chain.
+		if (GroupEdgesIn.Num() == 2 && bAllowTouchingEdgePair)
 		{
 			GroupEdgesAOut.Add(GroupEdgesIn[0]);
 			GroupEdgesBOut.Add(GroupEdgesIn[1]);
@@ -2388,7 +2392,8 @@ void UEditMeshPolygonsTool::ApplyWeldEdges(double InterpolationT)
 	TArray<int32> GroupEdgesA;
 	TArray<int32> GroupEdgesB;
 	bool bShouldReverseA = false;
-	if (!LinkBoundaryGroupEdges(Topology.Get(), Mesh, GroupEdges.Array(), GroupEdgesA, GroupEdgesB, bShouldReverseA)
+	if (!LinkBoundaryGroupEdges(Topology.Get(), Mesh, GroupEdges.Array(), GroupEdgesA, GroupEdgesB, bShouldReverseA,
+	                            /*bAllowTouchingEdgePair*/ true)
 		// We don't allow a single loop
 		|| GroupEdgesB.IsEmpty())
 	{
@@ -2919,7 +2924,8 @@ void UEditMeshPolygonsTool::ApplyBridgeEdges()
 	TArray<int32> GroupEdgesA;
 	TArray<int32> GroupEdgesB;
 	bool bShouldReverseA = false;
-	if (!LinkBoundaryGroupEdges(Topology.Get(), Mesh, GroupEdges.Array(), GroupEdgesA, GroupEdgesB, bShouldReverseA))
+	if (!LinkBoundaryGroupEdges(Topology.Get(), Mesh, GroupEdges.Array(), GroupEdgesA, GroupEdgesB, bShouldReverseA,
+	                            /*bAllowTouchingEdgePair*/ false))
 	{
 		GetToolManager()->DisplayMessage(LOCTEXT("OnEdgeBridgeFailedInvalidSelection", 
 			"Cannot bridge current selection, selection could not be partitioned into a single hole or two "
@@ -3076,6 +3082,13 @@ void UEditMeshPolygonsTool::ApplyBridgeEdges()
 				BridgeEdges(LoopVertices);
 			}
 		}//end if have unmatched edges
+	}
+
+	if (TrianglesToSelect.IsEmpty())
+	{
+		// Nothing was bridged: Keep the current selection so the user can correct it, and record no transaction for a no-op.
+		ChangeTracker.EndChange();
+		return;
 	}
 
 	FText TransactionName = LOCTEXT("PolyMeshBridgeEdgeChange", "Bridge Edge");
