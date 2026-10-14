@@ -567,8 +567,31 @@ int32 UChaosMoverBackend::GetCurrentSimFrame()
 
 FMoverTickFunctionRef UChaosMoverBackend::FindTickFunction(EMoverTickPhase MoverTickPhase)
 {
-	// TODO: Implement this when we are able to associate movement phases with Chaos simulation advancement
-	return FMoverTickFunctionRef();
+	// ProduceInput and ApplyState are game-thread ticks owned by the world's UChaosMoverSubsystem: ProduceInput marks the
+	// point right after this frame's inputs were produced and handed to the solver, ApplyState is where outputs are
+	// consumed and finalized. SimulateMovement runs inside the physics step on the worker thread and has no tick
+	// function in async mode.
+	FMoverTickFunctionRef FoundRef;
+	UWorld* World = GetWorld();
+	UChaosMoverSubsystem* Subsystem = World ? World->GetSubsystem<UChaosMoverSubsystem>() : nullptr;
+	if (!Subsystem)
+	{
+		return FoundRef;
+	}
+
+	switch (MoverTickPhase)
+	{
+		case EMoverTickPhase::ProduceInput:
+			FoundRef.TickFunction = Subsystem->GetProduceInputTickFunction();
+			break;
+		case EMoverTickPhase::ApplyState:
+			FoundRef.TickFunction = Subsystem->GetFinalizeTickFunction();
+			break;
+		default:
+			break;
+	}
+	FoundRef.Owner = FoundRef.TickFunction ? Subsystem : nullptr;
+	return FoundRef;
 }
 
 float UChaosMoverBackend::GetEventSchedulingMinDelaySeconds() const

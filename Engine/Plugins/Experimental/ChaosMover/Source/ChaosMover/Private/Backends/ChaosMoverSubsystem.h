@@ -4,6 +4,7 @@
 
 #include "Chaos/Declares.h"
 #include "ChaosMover/ChaosMoverSimulationBehavior.h"
+#include "Engine/EngineBaseTypes.h"
 #include "Subsystems/WorldSubsystem.h"
 
 #include "ChaosMoverSubsystem.generated.h"
@@ -16,7 +17,53 @@ namespace UE::ChaosMover
 
 class FChaosScene;
 class UChaosMoverBackend;
+class UChaosMoverSubsystem;
 struct FMoverTimeStep;
+
+// This tick runs right after StartPhysics and marks the point where this frame's inputs have been produced and handed
+// to the solver: a tick ordered After it sees the frame's inputs as final.
+USTRUCT()
+struct FChaosMoverProduceInputTickFunction : public FTickFunction
+{
+	GENERATED_BODY()
+
+	UChaosMoverSubsystem* Target = nullptr;
+
+	virtual void ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
+	virtual FString DiagnosticMessage() override { return TEXT("UChaosMoverSubsystem::ProduceInputTick"); }
+	virtual FName DiagnosticContext(bool bDetailed) override { return FName(TEXT("ChaosMoverProduceInput")); }
+};
+
+template<>
+struct TStructOpsTypeTraits<FChaosMoverProduceInputTickFunction> : public TStructOpsTypeTraitsBase2<FChaosMoverProduceInputTickFunction>
+{
+	enum
+	{
+		WithCopy = false
+	};
+};
+
+// Consumes the physics outputs that are ready and finalizes every registered backend.
+USTRUCT()
+struct FChaosMoverFinalizeTickFunction : public FTickFunction
+{
+	GENERATED_BODY()
+
+	UChaosMoverSubsystem* Target = nullptr;
+
+	virtual void ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
+	virtual FString DiagnosticMessage() override { return TEXT("UChaosMoverSubsystem::FinalizeTick"); }
+	virtual FName DiagnosticContext(bool bDetailed) override { return FName(TEXT("ChaosMoverFinalize")); }
+};
+
+template<>
+struct TStructOpsTypeTraits<FChaosMoverFinalizeTickFunction> : public TStructOpsTypeTraitsBase2<FChaosMoverFinalizeTickFunction>
+{
+	enum
+	{
+		WithCopy = false
+	};
+};
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosMoverOnPopulateBehaviors, UChaosMoverSubsystem&);
 
@@ -34,6 +81,13 @@ public:
 
 	FMoverTimeStep GetMoverTimeStep() const;
 	int32 GetNetworkPhysicsTickOffset() const;
+
+	// Game-thread phases exposed as tick functions; see the tick function types above for what each one marks.
+	FTickFunction* GetProduceInputTickFunction() { return &ProduceInputTickFunction; }
+	FTickFunction* GetFinalizeTickFunction() { return &FinalizeTickFunction; }
+
+	// Body of the Finalize tick.
+	void TickFinalize();
 
 	// ---------------------------------------------------------------------------
 	// Simulation behavior registry
@@ -83,12 +137,11 @@ protected:
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	virtual void Deinitialize() override;
 
-	void OnPostPhysicsTick(FChaosScene* Scene);
-
 	TArray<TWeakObjectPtr<UChaosMoverBackend>> Backends;
 	TArray<FChaosMoverBehaviorEntry>                    Behaviors;
 
-	FDelegateHandle InjectInputsExternalCallbackHandle;
-	FDelegateHandle PhysScenePostTickCallbackHandle;
+	FChaosMoverProduceInputTickFunction ProduceInputTickFunction;
+	FChaosMoverFinalizeTickFunction FinalizeTickFunction;
+
 	class UE::ChaosMover::FAsyncCallback* AsyncCallback = nullptr;
 };

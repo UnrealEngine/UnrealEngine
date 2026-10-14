@@ -75,27 +75,42 @@ void UChaosMoverSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 	if (FPhysScene* PhysScene = InWorld.GetPhysicsScene())
 	{
-		PhysScenePostTickCallbackHandle = PhysScene->OnPhysScenePostTick.AddUObject(this, &UChaosMoverSubsystem::OnPostPhysicsTick);
-
 		if (Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver())
 		{
 			AsyncCallback = Solver->CreateAndRegisterSimCallbackObject_External<UE::ChaosMover::FAsyncCallback>();
 			AsyncCallback->SetSubsystem(this);
 		}
 	}
+
+	// Anchor right after the world's StartPhysics tick, which is where the solver pulls this frame's inputs.
+	ProduceInputTickFunction.Target = this;
+	ProduceInputTickFunction.TickGroup = TG_StartPhysics;
+	ProduceInputTickFunction.bHighPriority = true;
+	ProduceInputTickFunction.bCanEverTick = true;
+	ProduceInputTickFunction.bStartWithTickEnabled = true;
+	ProduceInputTickFunction.RegisterTickFunction(InWorld.PersistentLevel);
+	ProduceInputTickFunction.AddPrerequisite(&InWorld, InWorld.StartPhysicsTickFunction);
+
+	// Outputs are only available once the physics scene has finished its frame. High priority so that, like the
+	// OnPhysScenePostTick delegate this replaces, finalize runs before ordinary PostPhysics ticks that read Mover state.
+	FinalizeTickFunction.Target = this;
+	FinalizeTickFunction.TickGroup = TG_PostPhysics;
+	FinalizeTickFunction.bHighPriority = true;
+	FinalizeTickFunction.bCanEverTick = true;
+	FinalizeTickFunction.bStartWithTickEnabled = true;
+	FinalizeTickFunction.RegisterTickFunction(InWorld.PersistentLevel);
+	FinalizeTickFunction.AddPrerequisite(&InWorld, InWorld.EndPhysicsTickFunction);
 }
 
 void UChaosMoverSubsystem::Deinitialize()
 {
+	ProduceInputTickFunction.UnRegisterTickFunction();
+	FinalizeTickFunction.UnRegisterTickFunction();
+
 	if (UWorld* World = GetWorld())
 	{
 		if (FPhysScene* PhysScene = World->GetPhysicsScene())
 		{
-			if (PhysScenePostTickCallbackHandle.IsValid())
-			{
-				PhysScene->OnPhysScenePostTick.Remove(PhysScenePostTickCallbackHandle);
-			}
-
 			if (Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver())
 			{
 				if (AsyncCallback)
@@ -163,14 +178,30 @@ TArray<TWeakObjectPtr<UChaosMoverBackend>>& UChaosMoverSubsystem::ValidateAndGet
 	return Backends;
 }
 
-void UChaosMoverSubsystem::OnPostPhysicsTick(FChaosScene* Scene)
+void FChaosMoverProduceInputTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+{
+	// Ordering anchor only; production ran inside the StartPhysics tick this depends on.
+}
+
+void FChaosMoverFinalizeTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+{
+	if (Target)
+	{
+		Target->TickFinalize();
+	}
+}
+
+void UChaosMoverSubsystem::TickFinalize()
 {
 	if (!AsyncCallback)
 	{
 		return;
 	}
 
-	QUICK_SCOPE_CYCLE_COUNTER(ChaosMover_OnPostPhysicsTick);
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosMover_TickFinalize);
+
+	UWorld* World = GetWorld();
+	FChaosScene* Scene = World ? World->GetPhysicsScene() : nullptr;
 
 	const bool ForceSingleThread = UE::ChaosMover::CVars::bForceSingleThreadedGT;
 
