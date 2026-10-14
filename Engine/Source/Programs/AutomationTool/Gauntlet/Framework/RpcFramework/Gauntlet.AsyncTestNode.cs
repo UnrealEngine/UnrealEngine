@@ -102,9 +102,17 @@ namespace Gauntlet
 			});
 		}
 
+		private bool bCleanedUp = false;
+
 		/// <inheritdoc/>
 		public override void CleanupTest()
 		{
+			if (bCleanedUp)
+			{
+				return;
+			}
+			bCleanedUp = true;
+
 			SessionCancelTokenSource.Cancel();
 
 			TargetRegistry.Dispose();
