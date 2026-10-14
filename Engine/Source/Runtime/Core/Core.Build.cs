@@ -237,7 +237,7 @@ public class Core : ModuleRules
 			}
 		}
 
-		if (Target.IsInPlatformGroup(UnrealPlatformGroup.IOS) || Target.IsInPlatformGroup(UnrealPlatformGroup.Android) || Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.IOS) || Target.IsInPlatformGroup(UnrealPlatformGroup.Android) || Target.IsInPlatformGroup(UnrealPlatformGroup.Desktop))
 		{
 			// For MB3 we can reduce memory retained in the allocator by limiting the size of allocations coming from bins
 			// In this case if an allocation is above 14KB - it might be cached by MB3's large allocations cache, if it is enabled
