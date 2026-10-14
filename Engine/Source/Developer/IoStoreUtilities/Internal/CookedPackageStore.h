@@ -19,6 +19,7 @@
 #include "UObject/NameTypes.h"
 
 namespace UE { class FZenStoreHttpClient; }
+namespace UE::IoStore::Private { struct FCookedPackage; }
 
 class FCookedPackageStore
 {
@@ -45,7 +46,7 @@ public:
 	IOSTOREUTILITIES_API FName GetPackageNameFromChunkId(const FIoChunkId& ChunkId) const;
 	IOSTOREUTILITIES_API FName GetPackageNameFromFileName(const FString& Filename) const;
 	IOSTOREUTILITIES_API const FPackageStoreEntryResource* GetPackageStoreEntry(FPackageId PackageId) const;
-	IOSTOREUTILITIES_API void TrimReferencesOfUncooked();
+	IOSTOREUTILITIES_API void TrimReferencesOfUncooked(const TArray<UE::IoStore::Private::FCookedPackage*>& Packages) const;
 
 	IOSTOREUTILITIES_API bool HasZenStoreClient() const;
 	IOSTOREUTILITIES_API UE::FZenStoreHttpClient* GetZenStoreClient();

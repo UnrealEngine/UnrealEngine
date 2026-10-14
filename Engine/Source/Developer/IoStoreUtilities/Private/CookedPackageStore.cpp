@@ -7,6 +7,7 @@
 #include "HAL/FileManager.h"
 #include "IO/IoHash.h"
 #include "IO/IoStore.h"
+#include "IoStoreUtilitiesCore.h"
 #include "Logging/StructuredLog.h"
 #include "Memory/MemoryView.h"
 #include "Misc/FileHelper.h"
@@ -362,19 +363,25 @@ const FPackageStoreEntryResource* FCookedPackageStore::GetPackageStoreEntry(FPac
 	return PackageIdToEntry.Find(PackageId);
 }
 
-void FCookedPackageStore::TrimReferencesOfUncooked()
+void FCookedPackageStore::TrimReferencesOfUncooked(const TArray<UE::IoStore::Private::FCookedPackage*>& Packages) const
 {
+	using namespace UE::IoStore::Private;
+
 	COOKEDPACKAGESTORE_CPU_SCOPE(TrimReferencesOfUncooked);
 	int32 RemovedCount = 0;
-	for (const TPair<FPackageId, TSet<FPackageId>>& Kv : ReferencesOfUncooked)
+	for (FCookedPackage* Package : Packages)
 	{
-		if (FPackageStoreEntryResource* Entry = PackageIdToEntry.Find(Kv.Key))
+		const TSet<FPackageId>* UncookedPackageIds = ReferencesOfUncooked.Find(Package->GlobalPackageId);
+		if (!UncookedPackageIds)
 		{
-			RemovedCount += Entry->SoftPackageReferences.RemoveAll([&Kv](const FPackageId& PackageId)
-			{
-				return Kv.Value.Contains(PackageId);
-			});
+			continue;
 		}
+
+		RemovedCount += Package->PackageStoreEntry.SoftPackageReferences.RemoveAll(
+			[UncookedPackageIds](const FPackageId& SoftPackageId)
+			{
+				return UncookedPackageIds->Contains(SoftPackageId);
+			});
 	}
 
 	UE_LOGF(LogIoStore, Display, "Trimmed %d soft package reference(s) to uncooked packages", RemovedCount);

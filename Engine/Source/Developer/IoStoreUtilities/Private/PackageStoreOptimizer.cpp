@@ -1463,7 +1463,8 @@ FPackageStoreEntryResource FPackageStoreOptimizer::CreatePackageStoreEntry(const
 
 		if (!FPackageName::IsScriptPackage(SoftRef))
 		{
-			if (!FPackageName::IsValidLongPackageName(SoftRef))
+			// Text only check because the legacy stage runs without the cooked plugin mount points registered.
+			if (!FPackageName::IsValidTextForLongPackageName(SoftRef))
 			{
 				UE_LOGF(LogPackageStoreOptimizer, Display, "Skipping invalid soft package reference name '%ls'", *SoftRefName.ToString());
 				continue;

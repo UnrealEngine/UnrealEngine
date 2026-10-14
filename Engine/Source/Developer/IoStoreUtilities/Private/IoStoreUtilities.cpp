@@ -5751,6 +5751,11 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 		}
 	}
 
+	if (!FParse::Param(FCommandLine::Get(), TEXT("SkipTrimReferencesOfUncooked")))
+	{
+		Arguments.PackageStore->TrimReferencesOfUncooked(Packages);
+	}
+
 	UE_LOGF(LogIoStore, Display, "Processing shader libraries, compressing with Oodle %ls, level %d (%ls)", FOodleDataCompression::ECompressorToString(Arguments.ShaderOodleCompressor), (int32)Arguments.ShaderOodleLevel, FOodleDataCompression::ECompressionLevelToString(Arguments.ShaderOodleLevel));
 	FIoStoreShaderLibraryProcessor ShaderLibraryProcessor;
 	FIoStoreShaderLibraryOutput ShaderLibraryOutput;
@@ -10780,12 +10785,6 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 			UE_LOGF(LogIoStore, Error, "Expected -PackageStoreManifest=<path to package store manifest> or -ProjectStore=<path to project store marker>");
 			return -1;
 		}
-	}
-
-	const bool bTrimReferencesOfUncooked = !FParse::Param(FCommandLine::Get(), TEXT("SkipTrimReferencesOfUncooked"));
-	if (Arguments.PackageStore.IsValid() && bTrimReferencesOfUncooked)
-	{
-		Arguments.PackageStore->TrimReferencesOfUncooked();
 	}
 
 	// Fold the ChunkAssignment loaded as part of the cooked-package-store oplog parse into
