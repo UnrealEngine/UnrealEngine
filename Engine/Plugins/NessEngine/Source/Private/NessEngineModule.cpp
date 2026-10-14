@@ -3,13 +3,14 @@
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "NessRoundtripTest.h"
+#include "NessUObjectBindingsInternal.h"
 #include "UObject/UObjectGlobals.h"
 
 namespace UE::Ness
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-NESSUOBJECT_API EBindMode	GetBindModeFromCommandLine();
+NESSUOBJECT_API EBindMode		GetBindModeFromCommandLine();
 void							PreCustomBindEngineTypes();
 void							PreCustomBindNiagaraTypes();
 void							CustomBindEngineTypes(EBindMode);
@@ -21,13 +22,14 @@ void							CustomBindRigVMTypes(EBindMode Mode);
 void							CustomBindTestTypes(EBindMode);
 
 ////////////////////////////////////////////////////////////////////////////////
+
 static void PreBindAllEngineTypes()
 {
+	BindUObjectModuleOnce();
 	PreCustomBindEngineTypes();
 	PreCustomBindNiagaraTypes();
 }
 
-////////////////////////////////////////////////////////////////////////////////
 static void BindAllEngineTypes()
 {
 	EBindMode Mode = GetBindModeFromCommandLine();
@@ -45,51 +47,32 @@ static void BindAllEngineTypes()
 	CustomBindTestTypes(Mode);
 }
 
-} // namespace UE::Ness
-
-
-
-////////////////////////////////////////////////////////////////////////////////
-class FNessEngineModule final
-	: public IModuleInterface
+static FDelegateHandle GBindEngineHandle;
+static void BindEngine(FName Name, ECompiledInUObjectsRegisteredStatus Status)
 {
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
-};
-
-IMPLEMENT_MODULE(FNessEngineModule, NessEngine);
-
-////////////////////////////////////////////////////////////////////////////////
-void FNessEngineModule::StartupModule()
-{
-	FModuleManager::Get().LoadModuleChecked<IModuleInterface>(TEXT("NessUObject"));
-	
-	using namespace UE::Ness;
-
-	static FDelegateHandle BindAllDelegate;
-	auto BindAllThunk = [] (FName Name, ECompiledInUObjectsRegisteredStatus Status)
+	if (Status == ECompiledInUObjectsRegisteredStatus::PreCDO)
 	{
-		if (static bool bOnce = false; !bOnce && Status == ECompiledInUObjectsRegisteredStatus::PreCDO)
-		{
-			PreBindAllEngineTypes();
-			bOnce = true;
-			return;
-		}
-
-		if (Status != ECompiledInUObjectsRegisteredStatus::PostCDO)
-		{
-			return;
-		}
-
+		UE_CALL_ONCE(PreBindAllEngineTypes);
+	}
+	else if (Status == ECompiledInUObjectsRegisteredStatus::PostCDO)
+	{
 		BindAllEngineTypes();
 
-		FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Remove(BindAllDelegate);
-		BindAllDelegate.Reset();
-	};
-	BindAllDelegate = FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddLambda(BindAllThunk);
+		FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Remove(GBindEngineHandle);
+		GBindEngineHandle.Reset();
+	}
 }
 
+} // namespace UE::Ness
+
 ////////////////////////////////////////////////////////////////////////////////
-void FNessEngineModule::ShutdownModule()
+
+class FNessEngineModule final : public IModuleInterface
 {
-}
+	virtual void StartupModule() override
+	{
+		FModuleManager::Get().LoadModuleChecked<IModuleInterface>(TEXT("NessUObject"));
+		UE::Ness::GBindEngineHandle = FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddStatic(UE::Ness::BindEngine);
+	}
+};
+IMPLEMENT_MODULE(FNessEngineModule, NessEngine);

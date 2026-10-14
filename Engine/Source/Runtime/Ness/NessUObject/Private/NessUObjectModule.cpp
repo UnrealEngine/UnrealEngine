@@ -553,21 +553,33 @@ void NotifyTypeUnregistered(const UField* Field)
 	}
 }
 
-} // namespace UE::Ness
-
-class FNessUObjectModule final
-	: public IModuleInterface
+void BindUObjectModuleOnceImpl()
 {
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
-};
+	UE_CALL_ONCE([](){ BindingScopePtr = MakeUnique<FNessBindingScope>(); });
+}
 
-IMPLEMENT_MODULE(FNessUObjectModule, NessUObject);
-
-void FNessUObjectModule::StartupModule()
+void BindUObjectModuleOnce()
 {
-	using namespace UE::Ness;
+	// Might be better to pre-condition this function on Ness being enabled
+	if (GetBindModeFromCommandLine() != EBindMode::None)
+	{
+		BindUObjectModuleOnceImpl();
+	}
+}
 
+static FDelegateHandle GBindUObjectHandle;
+static void BindUObject(FName Name, ECompiledInUObjectsRegisteredStatus Status)
+{
+	if (Status == ECompiledInUObjectsRegisteredStatus::PreCDO)
+	{
+		BindUObjectModuleOnceImpl();
+		FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Remove(GBindUObjectHandle);
+		GBindUObjectHandle.Reset();
+	}
+}
+
+static void StartupUObject()
+{
 	EBindMode BindMode = GetBindModeFromCommandLine();
 	EBatchType BatchType = GetBatchTypeFromCommandLine();
 
@@ -580,12 +592,11 @@ void FNessUObjectModule::StartupModule()
 	UE_LOGFMT(LogNessUObject, Display,
 		"Ness is enabled with automatic binding registration on module loads (BindMode={BindMode}, BatchType={BatchType}).",
 		uint8(BindMode), uint8(BatchType));
+	
 	DebugIdScopePtr = MakeUnique<DbgVis::FIdScope>(GUEIds.Indexer, "SensName");
-	BindingScopePtr = MakeUnique<FNessBindingScope>();
-
+	GBindUObjectHandle = FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.AddStatic(BindUObject);
 	InitBatchedProperties();
 	SetPropertyBindMode(BindMode);
-
 	PatchUeLoadSaveSettings();
 
 #if UE_WITH_NESS
@@ -593,10 +604,17 @@ void FNessUObjectModule::StartupModule()
 #endif
 }
 
-void FNessUObjectModule::ShutdownModule()
+void ShutdownUObject()
 {
-	using namespace UE::Ness;
-
 	BindingScopePtr.Reset();
 	DebugIdScopePtr.Reset();
 }
+
+} // namespace UE::Ness
+
+class FNessUObjectModule final : public IModuleInterface
+{
+	virtual void StartupModule() override { UE::Ness::StartupUObject(); }
+	virtual void ShutdownModule() override { UE::Ness::ShutdownUObject(); }
+};
+IMPLEMENT_MODULE(FNessUObjectModule, NessUObject);

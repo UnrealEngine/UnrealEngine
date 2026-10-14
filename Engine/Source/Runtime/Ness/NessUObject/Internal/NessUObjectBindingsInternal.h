@@ -89,6 +89,7 @@ void			BindMembers(FBindId Id, EMemberPresence Occupancy, FOptionalDeclId SuperI
 void			UnbindMembers(const FSchemaBinding& Schema, const FStructDeclaration& Decl, const UStruct* Struct);
 
 UE_INTERNAL UE_API const ILeafRangeBinding& GetVerseStringLeafBinding();
+UE_INTERNAL UE_API void BindUObjectModuleOnce();
 
 } // namespace UE::Ness
 
