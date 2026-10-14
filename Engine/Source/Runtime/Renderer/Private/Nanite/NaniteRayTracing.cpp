@@ -691,11 +691,9 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<GPU_VIRTUAL_ADDRESS>, ResourceAddressesBuffer)
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheEntry>, BLASCacheAllocationTable)
-			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheMetadata>, BLASCacheMetadata)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BLASRebuildFlags)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASData)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ReferenceErrors)
-			SHADER_PARAMETER(uint32, BLASCacheEnabled)
-			SHADER_PARAMETER(float, CacheRelativeErrorTolerance)
 
 			SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrint)
 
@@ -716,6 +714,37 @@ namespace Nanite
 		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FRayTracingGeometryClusterCutInitQueueCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "InitQueueCS", SF_Compute);
+
+	class FNaniteRayTracingMarkBLASCacheMissesCS : public FNaniteRayTracingCLASGlobalShader
+	{
+		DECLARE_GLOBAL_SHADER(FNaniteRayTracingMarkBLASCacheMissesCS);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingMarkBLASCacheMissesCS, FNaniteRayTracingCLASGlobalShader);
+
+		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGeometryClusterCutRequest>, CutRequests)
+			SHADER_PARAMETER(uint32, NumCutRequests)
+
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheEntry>, BLASCacheAllocationTable)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheMetadata>, BLASCacheMetadata)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ReferenceErrors)
+			SHADER_PARAMETER(uint32, BLASCacheEnabled)
+			SHADER_PARAMETER(float, CacheRelativeErrorTolerance)
+
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASRebuildFlags)
+		END_SHADER_PARAMETER_STRUCT()
+
+		using FPermutationDomain = TShaderPermutationDomain<>;
+
+		static const uint32 ThreadGroupSize = 64;
+
+		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+		{
+			FNaniteRayTracingCLASGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		}
+	};
+	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingMarkBLASCacheMissesCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "MarkBLASCacheMissesCS", SF_Compute);
 
 	struct FNaniteRayTracingGeometryClusterCutTraversalCS : public FNaniteRayTracingCLASGlobalShader
 	{
@@ -3886,6 +3915,10 @@ namespace Nanite
 		FRDGBufferRef ResourceDataRDG = ResizeByteAddressBufferIfNeeded(GraphBuilder, ResourceDataBuffer, sizeof(FNaniteRayTracingResourceData) * (MaxRootPageIndex + 1), TEXT("NaniteRayTracing.ResourceDataBuffer"), /*bCopy*/ false, EAllowShrinking::No);
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ResourceDataRDG), 0);
 
+		const uint32 NumBLASRebuildFlags = FMath::Max((uint32)BLASDataAllocator.GetMaxSize(), 1u);
+		FRDGBufferRef BLASRebuildFlagsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(sizeof(uint32) * NumBLASRebuildFlags), TEXT("NaniteRayTracing.BLAS.RebuildFlags"));
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(BLASRebuildFlagsRDG), 0);
+
 		// Cache buffer setup with dummies for when the cache is disabled
 		const bool bCacheEnabled = BLASCache != nullptr;
 		FRDGBufferRef BLASCacheRequestBuffer;
@@ -3962,6 +3995,26 @@ namespace Nanite
 				});
 		}
 
+		// Vote each BLAS slot's cache state into its geometry's rebuild flag.
+		{
+			FNaniteRayTracingMarkBLASCacheMissesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingMarkBLASCacheMissesCS::FParameters>();
+
+			PassParameters->CutRequests = GraphBuilder.CreateSRV(RequestBuffer);
+			PassParameters->NumCutRequests = NumRequests;
+
+			PassParameters->BLASCacheAllocationTable = BLASCacheAllocationTableSRV;
+			PassParameters->BLASCacheMetadata = GraphBuilder.CreateSRV(BLASCacheMetadataBufferRDG);
+			PassParameters->ReferenceErrors = GraphBuilder.CreateSRV(ReferenceErrorsBufferRDG);
+			PassParameters->BLASCacheEnabled = bCacheEnabled ? 1 : 0;
+			PassParameters->CacheRelativeErrorTolerance = GNaniteRayTracingBLASCacheRelativeErrorTolerance;
+
+			PassParameters->RWBLASRebuildFlags = GraphBuilder.CreateUAV(BLASRebuildFlagsRDG);
+
+			auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingMarkBLASCacheMissesCS>();
+
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::MarkBLASCacheMisses"), ComputeShader, PassParameters, FComputeShaderUtils::GetGroupCountWrapped(NumRequests, FNaniteRayTracingMarkBLASCacheMissesCS::ThreadGroupSize));
+		}
+
 		FRayTracingQueueParameters QueueParameters;
 		GetQueueParams(GraphBuilder, ShaderMap, /*bStreamingRequestsOnly*/ false, QueueParameters);
 
@@ -3979,12 +4032,11 @@ namespace Nanite
 			PassParameters->ResourceAddressesBuffer = GraphBuilder.CreateSRV(ResourceAddressesBufferRDG);
 
 			PassParameters->BLASCacheAllocationTable = BLASCacheAllocationTableSRV;
-			PassParameters->BLASCacheMetadata = GraphBuilder.CreateSRV(BLASCacheMetadataBufferRDG);
 			PassParameters->RWBLASData = GraphBuilder.CreateUAV(BLASDataBufferRDG);
 
+			PassParameters->BLASRebuildFlags = GraphBuilder.CreateSRV(BLASRebuildFlagsRDG);
+
 			PassParameters->ReferenceErrors = GraphBuilder.CreateSRV(ReferenceErrorsBufferRDG);
-			PassParameters->BLASCacheEnabled = bCacheEnabled ? 1 : 0;
-			PassParameters->CacheRelativeErrorTolerance = GNaniteRayTracingBLASCacheRelativeErrorTolerance;
 
 			ShaderPrint::SetParameters(GraphBuilder, PassParameters->ShaderPrint);
 
