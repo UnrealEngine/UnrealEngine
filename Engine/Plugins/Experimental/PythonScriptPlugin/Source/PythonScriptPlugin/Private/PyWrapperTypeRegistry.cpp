@@ -4142,7 +4142,7 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedType(PyTypeObject* PyType
 
 	auto ExportGeneratedGetSet = [PythonizeMethodParamFlags, PythonizeMethodReturnTypeFlags, &ExportGetSet](const PyGenUtil::FGeneratedWrappedGetSet& InGetSet)
 	{
-		const bool bIsReadOnly = InGetSet.Prop.Prop->HasAnyPropertyFlags(PropertyAccessUtil::RuntimeReadOnlyFlags);
+		const bool bIsReadOnly = PyGenUtil::IsPythonReadOnlyProperty(InGetSet.Prop.Prop, PropertyAccessUtil::RuntimeReadOnlyFlags);
 		const FString SetterParamDecl = PyGenUtil::PythonizeMethodParam(TEXT("value"), InGetSet.Prop.Prop, PythonizeMethodParamFlags);
 		if (PyGenUtil::IsTypeHintingEnabled())
 		{

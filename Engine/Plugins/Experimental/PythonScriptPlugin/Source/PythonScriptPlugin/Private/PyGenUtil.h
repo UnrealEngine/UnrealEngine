@@ -1188,7 +1188,7 @@ namespace PyGenUtil
 	/** Should the given property be exported to Python? */
 	bool ShouldExportProperty(const FProperty* InProp);
 
-	/** Is the given property tagged with PythonReadOnly or PythonReadWrite meta-data (the Python equivalent of VisibleAnywhere/EditAnywhere), regardless of whether the tags are valid? */
+	/** Is the given property tagged with PythonReadOnly or PythonReadWrite meta-data (the Python equivalent of BlueprintReadOnly/BlueprintReadWrite), regardless of whether the tags are valid? */
 	bool HasPythonPropertyMetaData(const FProperty* InProp);
 
 	/**
@@ -1200,7 +1200,7 @@ namespace PyGenUtil
 
 	/**
 	 * Is the given property exposed to Python only by valid PythonReadOnly/PythonReadWrite meta-data, so that the flag-based property access checks (which require the editor/Blueprint flags) don't apply to it?
-	 * This matches the conditions of ShouldExportEditorOnlyProperty (so it is always false outside the editor), so that it never grants access to a property that isn't exported.
+	 * Such a property is exported as a script property, like one with CPF_BlueprintVisible, so this never grants access to a property that isn't exported.
 	 * Invalid meta-data (see ValidatePythonPropertyMetaData) is ignored.
 	 */
 	bool IsPythonMetaDataOnlyProperty(const FProperty* InProp);

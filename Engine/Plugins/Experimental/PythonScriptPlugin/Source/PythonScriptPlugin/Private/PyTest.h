@@ -198,6 +198,19 @@ public:
 };
 
 /**
+ * Struct to allow testing that a property with PythonReadOnly/PythonReadWrite exports its struct, as BlueprintReadWrite would (without PythonType or BlueprintType).
+ */
+USTRUCT()
+struct FPyTestPythonMetaDataOnlyStruct
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(meta=(PythonReadWrite))
+	int32 Value = 0;
+};
+
+/**
  * Struct to allow testing that objects referenced from structs held by Python are kept alive.
  */
 USTRUCT(BlueprintType)
@@ -301,6 +314,12 @@ class UPyTestObject : public UObject, public IPyTestChildInterface, public IPyTe
 
 public:
 	UPyTestObject();
+
+	UPROPERTY(meta=(PythonReadWrite))
+	int32 PythonReadWriteInt = 0;
+
+	UPROPERTY(meta=(PythonReadOnly))
+	int32 PythonReadOnlyInt = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	bool Bool;

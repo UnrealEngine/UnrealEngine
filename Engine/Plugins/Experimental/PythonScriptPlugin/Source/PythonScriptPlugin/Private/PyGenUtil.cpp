@@ -1881,8 +1881,8 @@ bool IsScriptExposedEnumEntry(const UEnum* InEnum, int32 InEnumEntryIndex)
 
 bool IsScriptExposedProperty(const FProperty* InProp)
 {
-	return !InProp->HasMetaData(ScriptNoExportMetaDataKey) 
-		&& InProp->HasAnyPropertyFlags(CPF_BlueprintVisible | CPF_BlueprintAssignable);
+	return !InProp->HasMetaData(ScriptNoExportMetaDataKey)
+		&& (InProp->HasAnyPropertyFlags(CPF_BlueprintVisible | CPF_BlueprintAssignable) || IsPythonMetaDataOnlyProperty(InProp));
 }
 
 bool HasPythonPropertyMetaData(const FProperty* InProp)
@@ -1928,9 +1928,8 @@ bool ValidatePythonPropertyMetaData(const FProperty* InProp, FString* OutError)
 bool IsPythonMetaDataOnlyProperty(const FProperty* InProp)
 {
 	// Test the flags first as they're cheaper than the meta-data lookups, and most exposed properties have them
-	// An invalid property is treated as untagged, and the editor condition matches ShouldExportEditorOnlyProperty, so that this can't grant access to a property that isn't exported
-	return GIsEditor
-		&& !InProp->HasAnyPropertyFlags(CPF_Edit | CPF_BlueprintVisible | CPF_BlueprintAssignable)
+	// An invalid property is treated as untagged
+	return !InProp->HasAnyPropertyFlags(CPF_Edit | CPF_BlueprintVisible | CPF_BlueprintAssignable)
 		&& HasPythonPropertyMetaData(InProp)
 		&& ValidateTaggedPythonPropertyMetaData(InProp, nullptr);
 }
@@ -2213,8 +2212,7 @@ bool ShouldExportProperty(const FProperty* InProp)
 bool ShouldExportEditorOnlyProperty(const FProperty* InProp)
 {
 	const bool bCanScriptExport = !InProp->HasMetaData(ScriptNoExportMetaDataKey);
-	const bool bIsPythonExposed = InProp->HasAnyPropertyFlags(CPF_Edit) || IsPythonMetaDataOnlyProperty(InProp);
-	return bCanScriptExport && GIsEditor && (bIsPythonExposed || IsDeprecatedProperty(InProp));
+	return bCanScriptExport && GIsEditor && (InProp->HasAnyPropertyFlags(CPF_Edit) || IsDeprecatedProperty(InProp));
 }
 
 bool ShouldExportFunction(const UFunction* InFunc)

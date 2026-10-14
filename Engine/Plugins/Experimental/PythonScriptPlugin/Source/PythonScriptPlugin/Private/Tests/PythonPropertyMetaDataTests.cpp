@@ -110,12 +110,12 @@ void FPythonPropertyMetaDataSpec::Define()
 			ExpectInvalid(*this, CPF_BlueprintAssignable, { PyGenUtil::PythonReadOnlyMetaDataKey });
 		});
 
-		It(TEXT("Rejects PythonReadOnly with PyGenUtil::ScriptNoExportMetaDataKey"), [this]()
+		It(TEXT("Rejects PythonReadOnly with ScriptNoExport"), [this]()
 		{
 			ExpectInvalid(*this, CPF_None, { PyGenUtil::PythonReadOnlyMetaDataKey, PyGenUtil::ScriptNoExportMetaDataKey });
 		});
 
-		It(TEXT("Rejects PythonReadWrite with PyGenUtil::ScriptNoExportMetaDataKey"), [this]()
+		It(TEXT("Rejects PythonReadWrite with ScriptNoExport"), [this]()
 		{
 			ExpectInvalid(*this, CPF_None, { PyGenUtil::PythonReadWriteMetaDataKey, PyGenUtil::ScriptNoExportMetaDataKey });
 		});
@@ -155,24 +155,52 @@ void FPythonPropertyMetaDataSpec::Define()
 				TestFalse(TEXT("CPF_Edit"), PyGenUtil::IsPythonMetaDataOnlyProperty(MakeProperty(CPF_Edit, { PyGenUtil::PythonReadWriteMetaDataKey }).Get()));
 			});
 
-			It(TEXT("Ignores a tag with PyGenUtil::ScriptNoExportMetaDataKey"), [this]()
+			It(TEXT("Ignores a tag with ScriptNoExport"), [this]()
 			{
-				TestFalse(TEXT("PyGenUtil::ScriptNoExportMetaDataKey"), PyGenUtil::IsPythonMetaDataOnlyProperty(MakeProperty(CPF_None, { PyGenUtil::PythonReadWriteMetaDataKey, PyGenUtil::ScriptNoExportMetaDataKey }).Get()));
+				TestFalse(TEXT("ScriptNoExport"), PyGenUtil::IsPythonMetaDataOnlyProperty(MakeProperty(CPF_None, { PyGenUtil::PythonReadWriteMetaDataKey, PyGenUtil::ScriptNoExportMetaDataKey }).Get()));
+			});
+		});
+
+		Describe(TEXT("ShouldExportProperty"), [this]()
+		{
+			It(TEXT("Exports PythonReadOnly, like CPF_BlueprintVisible"), [this]()
+			{
+				TestTrue(TEXT("PythonReadOnly"), PyGenUtil::ShouldExportProperty(MakeProperty(CPF_None, { PyGenUtil::PythonReadOnlyMetaDataKey }).Get()));
+			});
+
+			It(TEXT("Exports PythonReadWrite, like CPF_BlueprintVisible"), [this]()
+			{
+				TestTrue(TEXT("PythonReadWrite"), PyGenUtil::ShouldExportProperty(MakeProperty(CPF_None, { PyGenUtil::PythonReadWriteMetaDataKey }).Get()));
+			});
+
+			It(TEXT("Exports CPF_BlueprintVisible"), [this]()
+			{
+				TestTrue(TEXT("CPF_BlueprintVisible"), PyGenUtil::ShouldExportProperty(MakeProperty(CPF_BlueprintVisible, {}).Get()));
+			});
+
+			It(TEXT("Doesn't export a property without the meta-data"), [this]()
+			{
+				TestFalse(TEXT("Untagged"), PyGenUtil::ShouldExportProperty(MakeProperty(CPF_None, {}).Get()));
+			});
+
+			It(TEXT("Doesn't export both tags together"), [this]()
+			{
+				TestFalse(TEXT("Both tags"), PyGenUtil::ShouldExportProperty(MakeProperty(CPF_None, { PyGenUtil::PythonReadOnlyMetaDataKey, PyGenUtil::PythonReadWriteMetaDataKey }).Get()));
+			});
+
+			It(TEXT("Doesn't export a tag with ScriptNoExport"), [this]()
+			{
+				TestFalse(TEXT("ScriptNoExport"), PyGenUtil::ShouldExportProperty(MakeProperty(CPF_None, { PyGenUtil::PythonReadWriteMetaDataKey, PyGenUtil::ScriptNoExportMetaDataKey }).Get()));
+			});
+
+			It(TEXT("Doesn't export a tag with CPF_Edit"), [this]()
+			{
+				TestFalse(TEXT("CPF_Edit"), PyGenUtil::ShouldExportProperty(MakeProperty(CPF_Edit, { PyGenUtil::PythonReadWriteMetaDataKey }).Get()));
 			});
 		});
 
 		Describe(TEXT("ShouldExportEditorOnlyProperty"), [this]()
 		{
-			It(TEXT("Exports PythonReadOnly, like CPF_Edit"), [this]()
-			{
-				TestTrue(TEXT("PythonReadOnly"), PyGenUtil::ShouldExportEditorOnlyProperty(MakeProperty(CPF_None, { PyGenUtil::PythonReadOnlyMetaDataKey }).Get()));
-			});
-
-			It(TEXT("Exports PythonReadWrite, like CPF_Edit"), [this]()
-			{
-				TestTrue(TEXT("PythonReadWrite"), PyGenUtil::ShouldExportEditorOnlyProperty(MakeProperty(CPF_None, { PyGenUtil::PythonReadWriteMetaDataKey }).Get()));
-			});
-
 			It(TEXT("Exports CPF_Edit"), [this]()
 			{
 				TestTrue(TEXT("CPF_Edit"), PyGenUtil::ShouldExportEditorOnlyProperty(MakeProperty(CPF_Edit, {}).Get()));
@@ -183,14 +211,14 @@ void FPythonPropertyMetaDataSpec::Define()
 				TestFalse(TEXT("Untagged"), PyGenUtil::ShouldExportEditorOnlyProperty(MakeProperty(CPF_None, {}).Get()));
 			});
 
-			It(TEXT("Doesn't export both tags together"), [this]()
+			It(TEXT("Doesn't export PythonReadOnly, as it is a script property instead"), [this]()
 			{
-				TestFalse(TEXT("Both tags"), PyGenUtil::ShouldExportEditorOnlyProperty(MakeProperty(CPF_None, { PyGenUtil::PythonReadOnlyMetaDataKey, PyGenUtil::PythonReadWriteMetaDataKey }).Get()));
+				TestFalse(TEXT("PythonReadOnly"), PyGenUtil::ShouldExportEditorOnlyProperty(MakeProperty(CPF_None, { PyGenUtil::PythonReadOnlyMetaDataKey }).Get()));
 			});
 
-			It(TEXT("Doesn't export a tag with PyGenUtil::ScriptNoExportMetaDataKey"), [this]()
+			It(TEXT("Doesn't export PythonReadWrite, as it is a script property instead"), [this]()
 			{
-				TestFalse(TEXT("PyGenUtil::ScriptNoExportMetaDataKey"), PyGenUtil::ShouldExportEditorOnlyProperty(MakeProperty(CPF_None, { PyGenUtil::PythonReadWriteMetaDataKey, PyGenUtil::ScriptNoExportMetaDataKey }).Get()));
+				TestFalse(TEXT("PythonReadWrite"), PyGenUtil::ShouldExportEditorOnlyProperty(MakeProperty(CPF_None, { PyGenUtil::PythonReadWriteMetaDataKey }).Get()));
 			});
 		});
 
