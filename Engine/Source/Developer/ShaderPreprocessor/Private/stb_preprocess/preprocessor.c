@@ -1555,6 +1555,7 @@ static int copy_to_action_point(parse_state* cs)
 			{
 				// if there's not a newline, just treat backslash as normal character and continue
 				state = PP_STATE_ready;
+				arrsetlen(out, q - out);  // the top of the loop resets q from arrlen(out)
 			}
 			else
 			{
@@ -1662,6 +1663,12 @@ static int copy_to_action_point_macro_expansion(parse_state* cs)
 			{
 				break;
 			}
+		}
+		else if (state == PP_STATE_saw_backslash)
+		{
+			// line splices were already removed from definitions and arguments, so a backslash
+			// here is a stray character; copy it through like copy_to_action_point does
+			state = PP_STATE_ready;
 		}
 		else
 		{
@@ -2907,12 +2914,22 @@ static const char* copy_argument(const char* text, int* line_number, char** p_ou
 
 		switch (*p)
 		{
+			case '\\':
+				if (char_is_newline(p[1]))
+				{
+					// line splice: drop both the '\' and the newline
+					p += 1 + newline_char_count(p[1], p[2]);
+					++*line_number;
+				}
+				else
+				{
+					arrput(out, *p);
+					++p;
+				}
+				break;
 			case '\n':
 			case '\r':
-				if (p[-1] == '\\')
-					arrsetlen(out, arrlen(out) - 1);  // undo output of '\'
-				else
-					arrput(out, '\n');
+				arrput(out, '\n');
 				p += newline_char_count(p[0], p[1]);
 				++*line_number;
 				break;
@@ -3645,12 +3662,15 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 
 				arrput(copy, 0);
 				p = copy;
-				e = copy + arrlen(copy);
+				e = copy + arrlen(copy) - 1;  // get address of null terminator
 
 				// strip trailing whitespace
 				while (e > copy && char_is_whitespace(e[-1]))
 					--e;
 				*e = 0;
+				// exclude the null terminator from the length, as for the named arguments above
+				ptrdiff_t va_len = e - copy;
+				arrsetlen(copy, va_len);
 
 #if SSE_READ_PADDING
 				// Need to ensure padding for safe SSE reads without special cases -- normally this comes from a stack allocated buffer with
@@ -3751,14 +3771,51 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 				{
 					arrput(tmp, ' ');
 					arrput(tmp, '"');
-					// @TODO: stringify needs to insert backslashes before \ and "
-					off = arraddnindex(tmp, argument_length);
-					memcpy(tmp + off, arguments[an], argument_length);
-					if (c->wrote_noexpand_sentinel)
+					// escaping can double the length; the arrsetlen below trims what isn't used
+					off = arraddnindex(tmp, 2 * argument_length);
+
+					// C17 6.10.3.2p2: each run of white space between the argument's tokens becomes a single
+					// space and white space at either end is deleted, but literals keep their spelling, except
+					// that a '\' is inserted before each '"' and '\' in them, including a string's delimiters
+					const char* from = arguments[an];
+					const char* from_end = from + argument_length;
+					char* to = tmp + off;
+					char quote = 0;
+					int gap = 0;
+					for (; from < from_end; ++from)
 					{
-						size_t stringified_length = off + strip_noexpand_sentinels(tmp + off, (size_t)argument_length);
-						arrsetlen(tmp, stringified_length);
+						if (!quote && char_is_whitespace(*from))
+						{
+							gap = (to != tmp + off);
+							continue;
+						}
+						if (gap)
+							*to++ = ' ';
+						gap = 0;
+						int in_literal = (quote != 0);	// includes the closing delimiter
+						if (quote && *from == '\\' && from + 1 < from_end)
+						{
+							// copy the escaped character too, so an escaped quote doesn't end the literal
+							*to++ = '\\';
+							*to++ = *from++;
+						}
+						else if (quote && *from == quote)
+							quote = 0;
+						else if (!quote && (*from == '"' || *from == '\''))
+						{
+							quote = *from;
+							in_literal = 1;
+						}
+						if (in_literal && (*from == '"' || *from == '\\'))
+							*to++ = '\\';
+						*to++ = *from;
 					}
+					size_t collapsed_length = (size_t)(to - (tmp + off));
+
+					if (c->wrote_noexpand_sentinel)
+						collapsed_length = strip_noexpand_sentinels(tmp + off, collapsed_length);
+					size_t stringified_length = off + collapsed_length;
+					arrsetlen(tmp, stringified_length);
 					arrput(tmp, '"');
 				}
 				else
@@ -5263,6 +5320,295 @@ struct macro_definition* pp_define_custom_macro(struct stb_arena* a, const char*
 	md->preprocess_args_first = preprocess_args_first;
 
 	return md;
+}
+
+#define USE_SWAR_OPTIMIZATION 1
+
+#if USE_SWAR_OPTIMIZATION
+// SWAR: SIMD Within A Register - use ordinary instruction to test for multiple bytes at once
+
+typedef uint64 swar_t; // TODO: check __uint128_t perf on compilers that have it
+
+#define swar_LSB                      (~((swar_t)0) / 255u)        // 0x010101...
+#define swar_MSB                      (swar_LSB * ((swar_t) 128))  // 0x808080...
+#define swar_MASK(ch)                 (swar_LSB * ((swar_t) ch))   // 0xchchch...
+#define has_char_in_block(block, ch)  (((swar_t) (block ^ swar_MASK(ch)) - swar_LSB) & ~(block ^ swar_MASK(ch)) & swar_MSB)   // != 0 if block has any bytes == ch
+
+static FORCE_INLINE swar_t read_block(const char* data)
+{
+	swar_t block;
+	memcpy(&block, data, sizeof(block));
+	return block;
+}
+
+static FORCE_INLINE void write_block(char* output, swar_t block)
+{
+	memcpy(output, &block, sizeof(block));
+}
+
+#endif
+
+// Translate Windows (\r\n) or legacy mac (\r) newlines into \n to simplify later stages
+static size_t normalize_newlines(char* data, size_t len)
+{
+    size_t read_pos = 0, write_pos = 0;
+
+#define PROCESS_BYTE                                            \
+	if (data[read_pos] == '\r')                                 \
+	{                                                           \
+		data[write_pos++] = '\n';                               \
+		if (read_pos + 1 < len && data[read_pos + 1] == '\n')   \
+		{                                                       \
+			++read_pos;                                         \
+		}                                                       \
+	}                                                           \
+	else                                                        \
+	{                                                           \
+		data[write_pos++] = data[read_pos];                     \
+	}                                                           \
+	++read_pos;
+
+
+#if USE_SWAR_OPTIMIZATION
+    // Process bulk chunks
+    while (read_pos + sizeof(swar_t) <= len)
+	{
+		swar_t block = read_block(data + read_pos);
+        if (has_char_in_block(block, '\r') == 0)
+		{
+            // this chunk doesn't have any '\r' - copy verbatim
+			write_block(data + write_pos, block);
+            read_pos  += sizeof(swar_t);
+            write_pos += sizeof(swar_t);
+        }
+		else
+		{
+            // A '\r' exists in this chunk. Fall back to byte-by-byte for this segment.
+			size_t block_end = read_pos + sizeof(swar_t);
+			while (read_pos < block_end)
+			{
+				PROCESS_BYTE
+			}
+        }
+    }
+#endif
+
+    // handle left-over tail
+    while (read_pos < len)
+	{
+		PROCESS_BYTE
+    }
+#undef PROCESS_BYTE
+	STB_COMMON_ASSERT(write_pos <= len);
+    return write_pos; // new length
+}
+
+// C preprocessor describes line continuations as a distinct phase of compilation (phase 2). Line continuations can happen inside
+// identifiers which would be complicated to handle robustly in a single pass parser. Instead, delete all line continuations
+// that occur in the source, taking care to add empty lines to maintain the overall line count.
+// The preprocessor still tries its best to be robust to common uses of line continuations, so this routine is mainly to improve
+// conformance of tricky cases such as line continuations that appear in the middle of tokens
+static size_t process_line_continuations(char* data, size_t len)
+{
+    size_t read_pos = 0, write_pos = 0;
+    int line_continuations = 0;
+
+#define PROCESS_BYTE                                            	\
+        if (data[read_pos] == '\\')                                 \
+		{                                                           \
+            if (read_pos + 1 < len && data[read_pos + 1] == '\n')   \
+			{                                                       \
+                read_pos += 2;                              		\
+                line_continuations++;                               \
+				continue;                                           \
+            }                                                       \
+        }                                                           \
+        data[write_pos++] = data[read_pos];                         \
+        if (data[read_pos] == '\n')                                 \
+		{                                                           \
+            for (int n = line_continuations; n--; write_pos++)      \
+                data[write_pos] = '\n';                             \
+            line_continuations = 0;                                 \
+        }                                                           \
+        read_pos++;
+
+#if USE_SWAR_OPTIMIZATION
+	// block processing
+    while (read_pos + sizeof(swar_t) <= len)
+	{
+		swar_t block = read_block(data + read_pos);
+		if (has_char_in_block(block, '\\') || (line_continuations > 0 && has_char_in_block(block, '\n')))
+		{
+			// block has either a back-slash (which may be a line continuation )
+			// or we have some left-over newlines to add and this block contains the end of a line
+			size_t block_end = read_pos + sizeof(swar_t);
+			while (read_pos < block_end)
+			{
+				PROCESS_BYTE
+			}
+		}
+		else
+		{
+			// regular block, copy all at once
+			write_block(data + write_pos, block);
+			read_pos  += sizeof(swar_t);
+			write_pos += sizeof(swar_t);
+		}
+    }
+#endif
+	// tail processing
+    while (read_pos < len)
+	{
+		PROCESS_BYTE
+	}
+#undef PROCESS_BYTE
+	STB_COMMON_ASSERT(write_pos <= len);	
+	return write_pos; // new length
+}
+
+// Processing of comments is covered by phase 3 in the C standard. Each comment should be replaced by a single whitespace character.
+// This processing excludes string and character litterals. This step removes both C++ style line comments '// ...' and C style
+// block comments '/* ... */', replacing the later with enough newlines after the next newline to keep line numbers in sync.
+// Note that this covers uncommon, but nonetheless valid uses cases such as:
+// #define FOO /* this is a multiline
+//                comment */ 42
+// int f = FOO;
+// Which should should preprocess to 'int f = 42;'
+static size_t strip_comments(char* data, size_t len)
+{
+	size_t read_pos = 0, write_pos = 0;
+	int newlines = 0;
+
+#define PROCESS_BYTE                                                            \
+		const char c0 = data[read_pos];                                         \
+		if (c0 == '\'' || c0 == '\"')	                                        \
+		{                                                                       \
+			/* start of either a single quote or double-quote string litteral,  \
+			 * must ignore comments inside these */                             \
+			data[write_pos++] = data[read_pos++];                               \
+			while (read_pos < len)                                              \
+			{                                                                   \
+				const char c = data[read_pos];                                  \
+				if (c == '\\' && read_pos + 1 < len) /* escaped character?*/    \
+				{                                                               \
+					data[write_pos + 0] = data[read_pos + 0];                   \
+					data[write_pos + 1] = data[read_pos + 1];                   \
+					write_pos += 2;                                             \
+					read_pos += 2;                                              \
+				}                                                               \
+				else                                                            \
+				{                                                               \
+					data[write_pos++] = c;                                      \
+					read_pos++;                                                 \
+					if (c == c0 || c == '\n')                                   \
+						break;                                                  \
+				}                                                               \
+			}                                                                   \
+			continue;                                                           \
+		}                                                                       \
+		else if (c0 == '/')                                                     \
+		{                                                                       \
+			/* start of a comment? */                                           \
+			if (read_pos + 1 < len && data[read_pos + 1] == '/')                \
+			{                                                                   \
+				/* C++ style line comment, scan until we get to the end of the line */  \
+				for (int i = newlines + 1; i--; write_pos++)                    \
+					data[write_pos] = '\n'; /* sync newlines back up with main */       \
+				newlines = 0;                                                   \
+				read_pos += 2;                                                  \
+				while (read_pos < len && data[read_pos] != '\n')                \
+					read_pos++;                                                 \
+				read_pos++; /* skip '\n' */                                     \
+				continue;                                                       \
+			}                                                                   \
+			if (read_pos + 1 < len && data[read_pos + 1] == '*')                \
+			{                                                                   \
+				/* C style block comment, turn into a single space and new lines we will need to add later */   \
+			    size_t base = read_pos; /* remember where comment starts */     \
+			    read_pos += 2;                                                  \
+				while (read_pos < len)                                          \
+				{                                                               \
+				 	if (data[read_pos] == '*' && read_pos + 1 < len && data[read_pos + 1] == '/')               \
+					{                                                           \
+						base = len;                                             \
+						break;                                                  \
+					}                                                           \
+					if (data[read_pos] == '\n')                                 \
+						newlines++;                                             \
+					read_pos++;                                                 \
+				}                                                               \
+				if (base == len)                                                \
+				{ /* comment was closed properly, replace with a single space */\
+					read_pos += 2;                                              \
+					data[write_pos++] = ' ';                                    \
+				}                                                               \
+				else                                                            \
+				{ /* comment was not closed, copy block start so it can produce an error */ \
+					data[write_pos++] = '/';                                    \
+					data[write_pos++] = '*';                                    \
+					read_pos = len;                                             \
+				}                                                               \
+				continue;                                                       \
+			}                                                                   \
+			/* not a comment, fall through to output the '/' */                 \
+		}                                                                       \
+		else if (c0 == '\n')                                                    \
+		{                                                                       \
+			for (int i = newlines; i--; write_pos++)                            \
+				data[write_pos] = '\n'; /* sync newlines back up with main */   \
+			newlines = 0;                                                       \
+			/* fall through and output the '\n' */                              \
+		}                                                                       \
+		data[write_pos++] = data[read_pos++]; /* copy character to output */
+
+#if USE_SWAR_OPTIMIZATION
+	// block loop
+	while (read_pos + sizeof(swar_t) <= len)
+	{
+		swar_t block = read_block(data + read_pos);
+		if (has_char_in_block(block, '\"') ||
+			has_char_in_block(block, '\'') ||
+			has_char_in_block(block, '/') ||
+			(newlines > 0 && has_char_in_block(block, '\n')))
+		{
+			// start of a string, char litteral, comment or newline (if we have outstanding newlines to add back)
+			size_t block_end = read_pos + sizeof(swar_t);
+			while (read_pos < block_end)
+			{
+				PROCESS_BYTE
+			}
+		}
+		else
+		{
+			// ordinary block of chars, just copy verbatim
+			write_block(data + write_pos, block);
+			read_pos += sizeof(swar_t);
+			write_pos += sizeof(swar_t);
+		}
+	}
+#endif
+	// tail loop
+	while (read_pos < len)
+	{
+		PROCESS_BYTE
+	}
+#undef PROCESS_BYTE
+	STB_COMMON_ASSERT(write_pos <= len);
+	return write_pos;
+}
+
+size_t preprocess_file_prepare(char* text, size_t length)
+{
+	size_t newlen = 0;
+	if (text)
+	{
+		newlen = normalize_newlines(text, length);
+		newlen = process_line_continuations(text, newlen);
+		newlen = strip_comments(text, newlen);
+		// write 0's over the old bytes so out of bounds reads don't see any stale characters
+		memset(text + newlen, 0, length - newlen);
+	}
+	return newlen;
 }
 
 char* preprocess_file(const char* filename,

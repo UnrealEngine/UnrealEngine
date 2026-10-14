@@ -101,6 +101,15 @@ STB_PP_DEF void init_preprocessor(
 	custommacro_begin_callback_func custommacro_begin_callback,
 	custommacro_end_callback_func custommacro_end_callback);
 
+// Prepare some text to be preprocessed. Using this function is optional, but can improve standards conformance by implementing
+// the line continuation and comment removal prior to the preprocessing as dicatated by the standard phases of compilation.
+// To maintain as much continuity as possible with line numbers, this function will insert newlines to maintain the overall
+// count, though lines specifically abusing line continuations or block comments can lead to different outcomes. If this
+// function is invoked more than once on the same text, it is a no-op.
+// The function returns the new length of the text, which will always be less than or equal to the original length.
+// This function does not depend on any context and is therefore safe to apply immediately after loading a file.
+STB_PP_DEF size_t preprocess_file_prepare(char* text, size_t length);
+
 // main preprocessing execution function; returns the preprocessed string and sets any diagnostic messages
 // in the pd array (setting num_pd to the diagnostic count). preprocessor_file_free should be called for 
 // each invocation to free any allocated memory.

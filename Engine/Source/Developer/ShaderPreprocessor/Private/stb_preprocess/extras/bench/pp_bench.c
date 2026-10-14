@@ -89,57 +89,6 @@ typedef struct
 	int unresolved_includes;  // includes not found anywhere, e.g. <stdio.h>
 } bench_context;
 
-// TODO: add a better version of this to the library itself (and handle line continuations)
-static size_t strip_comments(char* text, size_t length)
-{
-	char* end = text + length;
-	char* s = text;
-	char* d = text;
-
-	while (s < end)
-	{
-		if (s[0] == '/' && s + 1 < end && s[1] == '/')
-		{
-			while (s < end && *s != '\n')
-				++s;
-		}
-		else if (s[0] == '/' && s + 1 < end && s[1] == '*')
-		{
-			s += 2;
-			while (s < end && !(s[0] == '*' && s + 1 < end && s[1] == '/'))
-			{
-				if (*s == '\n')
-					*d++ = '\n';
-				++s;
-			}
-			s = s + 2 < end ? s + 2 : end;
-			*d++ = ' ';	 // a comment separates tokens
-		}
-		else if (*s == '"' || *s == '\'')
-		{
-			// copy string and character literals whole, so comment markers inside them are left alone
-			char quote = *s;
-			*d++ = *s++;
-			while (s < end && *s != quote && *s != '\n')
-			{
-				if (*s == '\\' && s + 1 < end)
-					*d++ = *s++;
-				*d++ = *s++;
-			}
-			if (s < end && *s == quote)
-				*d++ = *s++;
-		}
-		else
-		{
-			*d++ = *s++;
-		}
-	}
-
-	// keep the zero padding behind the shortened text
-	memset(d, 0, (size_t)(end - d));
-	return (size_t)(d - text);
-}
-
 // Looks 'path' up in the cache, loading it from disk the first time it is seen. Returns the cached name to hand to
 // the preprocessor, or NULL if there is no such file. Failed lookups are cached too, so after the warm-up nothing
 // here touches the disk.
@@ -180,7 +129,13 @@ static const char* find_file(bench_context* ctx, const char* path)
 		return NULL;
 	}
 	fclose(f);
-	file.length = ctx->strip ? strip_comments(file.text, (size_t)size) : (size_t)size;
+
+	if (ctx->strip)
+	{
+	    size = preprocess_file_prepare(file.text, size);
+	}
+
+	file.length = (size_t) size;
 	ctx->total_length += file.length;
 
 	arrput(ctx->files, file);

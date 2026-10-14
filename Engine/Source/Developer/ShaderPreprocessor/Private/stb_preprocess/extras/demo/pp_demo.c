@@ -73,6 +73,7 @@ static const char* load_file(const char* filename, void* custom_context, size_t*
 	}
 
 	fclose(f);
+	size = preprocess_file_prepare(data, size);
 	*out_length = (size_t)size;
 	return data;
 }

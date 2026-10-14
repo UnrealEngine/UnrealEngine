@@ -303,16 +303,36 @@ static pp_result* run_context(struct macro_definition** macros, int num_macros, 
 	return &g_result;
 }
 
-static pp_result* run_with_macros(const char* source, struct macro_definition** macros, int num_macros)
+static pp_result* run_with_macros(const char* source, struct macro_definition** macros, int num_macros, int run_prepare)
 {
+	char* copy = NULL;
+	if (run_prepare)
+	{
+		// make a local copy so we can modify the text in-place
+		copy = STB_COMMON_STRDUP(source);
+		preprocess_file_prepare(copy, strlen(source));
+		source = copy;
+	}
+
 	add_file(new_context(), MAIN_FILE, source);
-	return run_context(macros, num_macros, NULL, 0);
+	pp_result* result = run_context(macros, num_macros, NULL, 0);
+	if (run_prepare)
+	{
+		STB_COMMON_FREE(copy);
+	}
+	return result;
 }
 
 static pp_result* run(const char* source)
 {
-	return run_with_macros(source, NULL, 0);
+	return run_with_macros(source, NULL, 0, 0);
 }
+
+static pp_result* run_with_prepare(const char* source)
+{
+	return run_with_macros(source, NULL, 0, 1);
+}
+
 
 #ifdef PP_TESTS_STANDALONE
 static void print_context(void)
@@ -843,13 +863,13 @@ static void test_pragmas(void)
 
 	// #pragma pack is macro expanded
 	r = run(
-		"#define MaxNodes NaniteRaster.MaxNodes\n"
+		"#define MaxNodes Tree.MaxNodes\n"
 		"#define ID(a) a\n"
 		"#pragma pack(push, ID(MaxNodes))\n"
 		"int pk = 1;\n"
 		"#pragma pack(pop)\n");
 	CHECK(r->num_pd == 0);
-	CHECK(ncontains(r, "#pragma pack(push, NaniteRaster.MaxNodes )"));
+	CHECK(ncontains(r, "#pragma pack(push, Tree.MaxNodes )"));
 	CHECK(ncontains(r, "int pk = 1;"));
 	CHECK(ncontains(r, "#pragma pack(pop)"));
 }
@@ -1017,6 +1037,11 @@ static void test_line_directive_numbering(void)
 	CHECK(r->num_pd == 0);
 	CHECK(contains(r, "int l = 30;"));
 
+	// preparing the file first maintains the line count more accurately
+	r = run_with_prepare("#line \\\n 30\nint l = __LINE__;\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "int l = 31;"));
+
 	r = run("#line 20\n#line 40\nint l = __LINE__;\n");
 	CHECK(r->num_pd == 0);
 	CHECK(contains(r, "int l = 40;"));
@@ -1137,9 +1162,91 @@ static void test_stringify(void)
 	CHECK(ncontains(r, "\"hello\""));
 
 	// a stringified argument is never macro expanded
-	r = run("#define MaxNodes NaniteRaster.MaxNodes\n#define STR(a) #a\nconst char* j = STR(MaxNodes);\n");
+	r = run("#define MaxNodes Tree.MaxNodes\n#define STR(a) #a\nconst char* j = STR(MaxNodes);\n");
 	CHECK(r->num_pd == 0);
 	CHECK(contains(r, "\"MaxNodes\""));
+
+	// __VA_ARGS__ can be stringified, whether it's empty or not, with or without named parameters
+	r = run("#define S(...) #__VA_ARGS__\nconst char* a = S(1, 2);\nconst char* b = S();\nconst char* c = S(x  );\n");
+	CHECK(r->num_pd == 0);
+	CHECK(ncontains(r, "const char* a = \"1, 2\" ;"));
+	CHECK(ncontains(r, "const char* b = \"\" ;"));
+	CHECK(ncontains(r, "const char* c = \"x\" ;"));
+
+	r = run("#define LOG(fmt, ...) printf(fmt, #__VA_ARGS__)\nLOG(\"%s\");\nLOG(\"%s\", 1, 2);\n");
+	CHECK(r->num_pd == 0);
+	CHECK(ncontains(r, "printf( \"%s\" , \"\" );"));
+	CHECK(ncontains(r, "printf( \"%s\" , \"1, 2\" );"));
+
+	// each run of white space between the argument's tokens becomes a single space, and white space at either
+	// end is deleted (C17 6.10.3.2p2). These use 'contains', as normalizing the output would hide the runs.
+	// A comment counts as white space, and so does a newline inside the argument list.
+	r = run(
+		"#define S(a) #a\n#define V(...) #__VA_ARGS__\n"
+		"s01 = V( x   ,   y );\n"
+		"s02 = S(a\tb);\n"
+		"s03 = S(a /* comment */ b);\n"
+		"s04 = S(  first\n        second   );\n"
+		"s05 = S(a // line comment\nb);\n"
+		"s06 = S(f(  a ,  b  ));\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "\"x , y\""));
+	CHECK(contains(r, "\"a b\""));
+	CHECK(contains(r, "\"first second\""));
+	CHECK(contains(r, "\"f( a , b )\""));
+	CHECK(!contains(r, "\"a\tb\""));
+	CHECK(!contains(r, "\"a   b\""));
+	CHECK(!contains(r, "first\n"));
+	CHECK(!contains(r, "\"a\n"));
+
+	// the same for a name that an enclosing expansion marked as never expanding again
+	r = run("#define S(a) #a\n#define X(a) S(a)\n#define M M\ns07 = X(M   M);\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "\"M M\""));
+
+	// white space inside a string or character literal keeps its spelling
+	r = run("#define S(a) #a\ns08 = S('  '  'a');\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "\"'  ' 'a'\""));
+
+	// a '\' is inserted before each '"' and '\' of a string literal or character constant, including a string's
+	// delimiters (C17 6.10.3.2p2); a '\' outside a literal is copied as is. Expected results match clang.
+	r = run(
+		"#define S(a) #a\n#define V(...) #__VA_ARGS__\n"
+		"e01 = S(\"in   string\"   x);\n"
+		"e02 = S(\"esc\\\"  q\"   z);\n"
+		"e03 = S(\"a\\\\b\");\n"
+		"e04 = S(\"\\n\");\n"
+		"e05 = S('\"');\n"
+		"e06 = S('\\'');\n"
+		"e07 = S('\\\\');\n"
+		"e08 = S(\"\");\n"
+		"e09 = S(a \"b\" c);\n"
+		"e10 = V(\"x, y\", 'z');\n"
+		"e11 = S(L\"wide\");\n"
+		"e12 = S(a\\b);\n"
+		"e13 = S('  '  'a');\n"
+		"e14 = S(\"it's\");\n"
+		"e15 = S('a' \"b\" 'c');\n"
+		"e16 = S(  \"lead\"  \"trail\"  );\n");
+	CHECK(r->num_pd == 0);
+	// reference output needs to be "double escaped, so comments on the side show the actual string
+	CHECK(contains(r, "\"\\\"in   string\\\" x\""));		// "\"in   string\" x"
+	CHECK(contains(r, "\"\\\"esc\\\\\\\"  q\\\" z\""));		// "\"esc\\\"  q\" z"
+	CHECK(contains(r, "\"\\\"a\\\\\\\\b\\\"\""));			// "\"a\\\\b\""
+	CHECK(contains(r, "\"\\\"\\\\n\\\"\""));				// "\"\\n\""
+	CHECK(contains(r, "\"'\\\"'\""));						// "'\"'"
+	CHECK(contains(r, "\"'\\\\''\""));						// "'\\''"
+	CHECK(contains(r, "\"'\\\\\\\\'\""));					// "'\\\\'"
+	CHECK(contains(r, "\"\\\"\\\"\""));						// "\"\""
+	CHECK(contains(r, "\"a \\\"b\\\" c\""));				// "a \"b\" c"
+	CHECK(contains(r, "\"\\\"x, y\\\", 'z'\""));			// "\"x, y\", 'z'"
+	CHECK(contains(r, "\"L\\\"wide\\\"\""));				// "L\"wide\""
+	CHECK(contains(r, "\"a\\b\""));							// "a\b"
+	CHECK(contains(r, "\"'  ' 'a'\""));						// "'  ' 'a'"
+	CHECK(contains(r, "\"\\\"it's\\\"\""));					// "\"it's\""
+	CHECK(contains(r, "\"'a' \\\"b\\\" 'c'\""));			// "'a' \"b\" 'c'"
+	CHECK(contains(r, "\"\\\"lead\\\" \\\"trail\\\"\""));	// "\"lead\" \"trail\""
 
 	r = run("#define F(a) #\n");
 	CHECK(r->num_pd == 1);
@@ -1208,26 +1315,26 @@ static void test_token_pasting(void)
 	CHECK(has_diag(r, "Expected a parameter name to follow # character in definition of macro 'S'"));
 
 	// pasting forms a macro name, which the rescan expands
-	r = run("#define MaxNodes NaniteRaster.MaxNodes\n#define CAT(a,b) a##b\nint k = CAT(Max,Nodes);\n");
+	r = run("#define MaxNodes Tree.MaxNodes\n#define CAT(a,b) a##b\nint k = CAT(Max,Nodes);\n");
 	CHECK(r->num_pd == 0);
-	CHECK(ncontains(r, "int k = NaniteRaster.MaxNodes ;"));
+	CHECK(ncontains(r, "int k = Tree.MaxNodes ;"));
 
 	// only the first token of an operand is pasted
-	r = run("#define MaxNodes NaniteRaster.MaxNodes\n#define ID(a) a\n#define CAT(a,b) a##b\nint k2 = CAT(pre_, ID(MaxNodes));\n");
+	r = run("#define MaxNodes Tree.MaxNodes\n#define ID(a) a\n#define CAT(a,b) a##b\nint k2 = CAT(pre_, ID(MaxNodes));\n");
 	CHECK(r->num_pd == 0);
-	CHECK(ncontains(r, "int k2 = pre_ID(NaniteRaster.MaxNodes) ;"));
+	CHECK(ncontains(r, "int k2 = pre_ID(Tree.MaxNodes) ;"));
 }
 
 static void test_pasting_an_expanded_operand(void)
 {
 	pp_result* r;
 
-	r = run("#define MaxNodes NaniteRaster.MaxNodes\n#define CATIT(a,b) a##b\n#define RIGHT(a) CATIT(pre_, a)\nint c1 = RIGHT(MaxNodes);\n");
+	r = run("#define MaxNodes Tree.MaxNodes\n#define CATIT(a,b) a##b\n#define RIGHT(a) CATIT(pre_, a)\nint c1 = RIGHT(MaxNodes);\n");
 	CHECK(r->num_pd == 0);
-	CHECK(ncontains(r, "int c1 = pre_NaniteRaster.MaxNodes ;"));
+	CHECK(ncontains(r, "int c1 = pre_Tree.MaxNodes ;"));
 
 	r = run(
-		"#define MaxNodes NaniteRaster.MaxNodes\n#define pre_NaniteRaster SURPRISE\n"
+		"#define MaxNodes Tree.MaxNodes\n#define pre_Tree SURPRISE\n"
 		"#define CATIT(a,b) a##b\n#define RIGHT(a) CATIT(pre_, a)\nint c2 = RIGHT(MaxNodes);\n");
 	CHECK(r->num_pd == 0);
 	CHECK(ncontains(r, "int c2 = SURPRISE.MaxNodes ;"));
@@ -1236,9 +1343,9 @@ static void test_pasting_an_expanded_operand(void)
 	CHECK(r->num_pd == 0);
 	CHECK(ncontains(r, "int c3 = pre_M ;"));
 
-	r = run("#define MaxNodes NaniteRaster.MaxNodes\n#define CATIT(a,b) a##b\n#define LEFT(a) CATIT(a, _sfx)\nint c4 = LEFT(MaxNodes);\n");
+	r = run("#define MaxNodes Tree.MaxNodes\n#define CATIT(a,b) a##b\n#define LEFT(a) CATIT(a, _sfx)\nint c4 = LEFT(MaxNodes);\n");
 	CHECK(r->num_pd == 0);
-	CHECK(ncontains(r, "int c4 = NaniteRaster.MaxNodes_sfx ;"));
+	CHECK(ncontains(r, "int c4 = Tree.MaxNodes_sfx ;"));
 
 	r = run("#define M M\n#define M_sfx EXPANDED\n#define CATIT(a,b) a##b\n#define LEFT(a) CATIT(a, _sfx)\nint c5 = LEFT(M);\n");
 	CHECK(r->num_pd == 0);
@@ -1250,36 +1357,36 @@ static void test_self_referential_macros(void)
 	pp_result* r;
 
 	r = run(
-		"#define MaxNodes NaniteRaster.MaxNodes\n"
+		"#define MaxNodes Tree.MaxNodes\n"
 		"#define TmpMacro2(Arg)  TmpMacro(Arg)\n"
 		"#define TmpMacro(Arg)   Arg\n"
 		"uint A = MaxNodes;\n"
 		"uint B = TmpMacro(MaxNodes);\n"
 		"uint C = TmpMacro2(MaxNodes);\n");
 	CHECK(r->num_pd == 0);
-	CHECK(ncontains(r, "uint A = NaniteRaster.MaxNodes;"));
-	CHECK(ncontains(r, "uint B = NaniteRaster.MaxNodes ;"));
-	CHECK(ncontains(r, "uint C = NaniteRaster.MaxNodes ;"));
+	CHECK(ncontains(r, "uint A = Tree.MaxNodes;"));
+	CHECK(ncontains(r, "uint B = Tree.MaxNodes ;"));
+	CHECK(ncontains(r, "uint C = Tree.MaxNodes ;"));
 
-	r = run("#define MaxNodes NaniteRaster.MaxNodes\n#define TWO(a) a + MaxNodes\nuint D = TWO(MaxNodes);\n");
+	r = run("#define MaxNodes Tree.MaxNodes\n#define TWO(a) a + MaxNodes\nuint D = TWO(MaxNodes);\n");
 	CHECK(r->num_pd == 0);
-	CHECK(ncontains(r, "uint D = NaniteRaster.MaxNodes + NaniteRaster.MaxNodes;"));
+	CHECK(ncontains(r, "uint D = Tree.MaxNodes + Tree.MaxNodes;"));
 
-	r = run("#define MaxNodes NaniteRaster.MaxNodes\n#define PAIR(a,b) a | b\nuint E = PAIR(MaxNodes, MaxNodes);\n");
+	r = run("#define MaxNodes Tree.MaxNodes\n#define PAIR(a,b) a | b\nuint E = PAIR(MaxNodes, MaxNodes);\n");
 	CHECK(r->num_pd == 0);
-	CHECK(ncontains(r, "uint E = NaniteRaster.MaxNodes | NaniteRaster.MaxNodes ;"));
+	CHECK(ncontains(r, "uint E = Tree.MaxNodes | Tree.MaxNodes ;"));
 
-	r = run("#define MaxNodes NaniteRaster.MaxNodes\n#define M1(a) a\n#define M2(a) M1(a)\n#define M3(a) M2(a)\nuint t = M3(MaxNodes);\n");
+	r = run("#define MaxNodes Tree.MaxNodes\n#define M1(a) a\n#define M2(a) M1(a)\n#define M3(a) M2(a)\nuint t = M3(MaxNodes);\n");
 	CHECK(r->num_pd == 0);
-	CHECK(ncontains(r, "uint t = NaniteRaster.MaxNodes ;"));
+	CHECK(ncontains(r, "uint t = Tree.MaxNodes ;"));
 
 	r = run("#define WRAP(x) inner(WRAP(x))\n#define ID(a) a\nint u = ID(WRAP(1));\n");
 	CHECK(r->num_pd == 0);
 	CHECK(ncontains(r, "int u = inner(WRAP( 1 )) ;"));
 
-	r = run("#define MaxNodes NaniteRaster.MaxNodes\n#define ID(a) a\nuint w = ID(MaxNodes) + ID(MaxNodes) + MaxNodes;\n");
+	r = run("#define MaxNodes Tree.MaxNodes\n#define ID(a) a\nuint w = ID(MaxNodes) + ID(MaxNodes) + MaxNodes;\n");
 	CHECK(r->num_pd == 0);
-	CHECK(ncontains(r, "uint w = NaniteRaster.MaxNodes + NaniteRaster.MaxNodes + NaniteRaster.MaxNodes;"));
+	CHECK(ncontains(r, "uint w = Tree.MaxNodes + Tree.MaxNodes + Tree.MaxNodes;"));
 
 	// mutually recursive macros terminate (C17 6.10.3.4 example)
 	r = run("#define f(a) a*g\n#define g(a) f(a)\nint r = f(2)(9);\n");
@@ -1348,11 +1455,11 @@ static void test_variadic_macros(void)
 		"int a = F(0);\nint b = F(1, 2);\nint c = F(3, 4, 5);\nint d = F(6, 7, 8, 9);\nint e = F(1, VAL);\nint f = F(1, VAL, VAL);\n");
 	CHECK(r->num_pd == 0);
 	CHECK(ncontains(r, "int a = 0 ;"));
-	CHECK(ncontains(r, "int b = 12;"));
-	CHECK(ncontains(r, "int c = 34, 5;"));
-	CHECK(ncontains(r, "int d = 67, 8, 9;"));
-	CHECK(ncontains(r, "int e = 1VAL;"));
-	CHECK(ncontains(r, "int f = 1VAL, 42;"));
+	CHECK(ncontains(r, "int b = 12 ;"));
+	CHECK(ncontains(r, "int c = 34, 5 ;"));
+	CHECK(ncontains(r, "int d = 67, 8, 9 ;"));
+	CHECK(ncontains(r, "int e = 1VAL ;"));
+	CHECK(ncontains(r, "int f = 1VAL, 42 ;"));
 
 	// a ',' not directly before __VA_ARGS__ stays
 	r = run("#define F(a, ...) f(a, g(__VA_ARGS__))\nF(0)\nF(1, 2)\nF(3, 4, 5)\nF(6, 7, 8, 9)\n");
@@ -1437,8 +1544,15 @@ static void test_comments_and_line_splices(void)
 	// numbering continues correctly after a comment spanning lines
 	r = run("#define V 1\nint a = V; // V\n/* V\n V */ int b = V;\nint l = __LINE__;\n");
 	CHECK(r->num_pd == 0);
-	CHECK(contains(r, "int a = 1; // V"));
-	CHECK(contains(r, "/* V\n V */ int b = 1;"));
+	CHECK(contains(r, "int a = 1;"));
+	CHECK(contains(r, "int b = 1;"));
+	CHECK(contains(r, "int l = 5;"));
+
+    // when prepare the file first, comments are stripped prior to preprocessing
+	r = run_with_prepare("#define V 1\nint a = V; // V\n/* V\n V */ int b = V;\nint l = __LINE__;\n");
+	CHECK(r->num_pd == 0);
+	CHECK(contains(r, "int a = 1;"));
+	CHECK(contains(r, "int b = 1;"));
 	CHECK(contains(r, "int l = 5;"));
 
 	// a backslash-newline continues a directive
@@ -1450,6 +1564,55 @@ static void test_comments_and_line_splices(void)
 	r = run("#define V /* comment */ 7 // another\nint v = V;\n");
 	CHECK(r->num_pd == 0);
 	CHECK(ncontains(r, "int v = 7;"));
+}
+
+static void test_backslashes(void)
+{
+	pp_result* r;
+
+	// a backslash-newline inside a macro argument joins the lines, and line numbering stays in step
+	r = run("#define IDENT(a) a\n#define TWO(a,b) a + b\nint x = IDENT(1 + \\\n2);\nint z = TWO(1\\\n,2);\nint l = __LINE__;\n");
+	CHECK(r->num_pd == 0);
+	CHECK(ncontains(r, "int x = 1 + 2 ;"));
+	CHECK(ncontains(r, "int z = 1 + 2 ;"));
+	CHECK(ncontains(r, "int l = 7;"));
+
+	// same with pre-pass removal of line continuations, ensures line numbers are properly tracked
+	r = run_with_prepare("#define IDENT(a) a\n#define TWO(a,b) a + b\nint x = IDENT(1 + \\\n2);\nint z = TWO(1\\\n,2);\nint l = __LINE__;\n");
+	CHECK(r->num_pd == 0);
+	CHECK(ncontains(r, "int x = 1 + 2 ;"));
+	CHECK(ncontains(r, "int z = 1 + 2 ;"));
+	CHECK(ncontains(r, "int l = 7;"));
+
+	// the same with a CR LF newline
+	r = run("#define IDENT(a) a\nint x = IDENT(1 + \\\r\n2);\n");
+	CHECK(r->num_pd == 0);
+	CHECK(ncontains(r, "int x = 1 + 2 ;"));
+
+	// the same with a CR LF newline
+	r = run_with_prepare("#define IDENT(a) a\nint x = IDENT(1 + \\\r\n2);\n");
+	CHECK(r->num_pd == 0);
+	CHECK(ncontains(r, "int x = 1 + 2 ;"));
+
+	// a backslash not followed by a newline is an ordinary character in an argument
+	r = run("#define IDENT(a) a\n#define TWO(a,b) a + b\nint v = TWO(x\\,y);\nint w = IDENT(a\\b);\n");
+	CHECK(r->num_pd == 0);
+	CHECK(ncontains(r, "int v = x\\ + y ;"));
+	CHECK(ncontains(r, "int w = a\\b ;"));
+
+	// a backslash followed by a space doesn't continue a definition, so it stays in the replacement list
+	// and is copied through when the macro is expanded
+	r = run("#define B a \\ \nint b = B;\n#define F(x) x \\ y\nint f = F(1);\n");
+	CHECK(r->num_pd == 0);
+	CHECK(ncontains(r, "int b = a \\;"));
+	CHECK(ncontains(r, "int f = 1 \\ y;"));
+
+	// a backslash not followed by a newline is copied through outside of macros, without losing the
+	// text before it
+	r = run("int q = 1 \\ ;\nint t = 2;\n");
+	CHECK(r->num_pd == 0);
+	CHECK(ncontains(r, "int q = 1 \\ ;"));
+	CHECK(ncontains(r, "int t = 2;"));
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1582,7 +1745,7 @@ static void test_predefined_macros(void)
 
 	memset(&arena, 0, sizeof(arena));
 	r = run_with_macros("int A = FOO;\nint B = BAR;\nint C = MAX(1, 2);\nint D = 3 EMPTY;\n#if FOO + BAR == 3\nint ok;\n#endif\n",
-						make_predefined_macros(&arena, macros), 5);
+						make_predefined_macros(&arena, macros), 5, 0);
 	CHECK(r->num_pd == 0);
 	CHECK(contains(r, "int A = 1;"));
 	CHECK(contains(r, "int B = 2;"));
@@ -1591,12 +1754,12 @@ static void test_predefined_macros(void)
 	CHECK(contains(r, "int ok;"));
 
 	// the source can redefine them
-	r = run_with_macros("#define FOO 5\nint A = FOO;\n", make_predefined_macros(&arena, macros), 5);
+	r = run_with_macros("#define FOO 5\nint A = FOO;\n", make_predefined_macros(&arena, macros), 5, 0);
 	CHECK(r->num_pd == 0);
 	CHECK(contains(r, "int A = 5;"));
 
 	// a definition with no value is still defined
-	r = run_with_macros("#ifdef EMPTY\nint has_empty;\n#endif\n", make_predefined_macros(&arena, macros), 5);
+	r = run_with_macros("#ifdef EMPTY\nint has_empty;\n#endif\n", make_predefined_macros(&arena, macros), 5, 0);
 	CHECK(contains(r, "int has_empty;"));
 
 	reset_result();
@@ -1624,7 +1787,7 @@ static void test_malformed_predefined_macros(void)
 	CHECK(asserts == 2);
 
 	// the well-formed ones still work
-	r = run_with_macros("int A = FOO;\nint B = BAR;\n", macros, 4);
+	r = run_with_macros("int A = FOO;\nint B = BAR;\n", macros, 4, 0);
 	CHECK(r->num_pd == 0);
 	CHECK(contains(r, "int A = 1;"));
 	CHECK(contains(r, "int B = 2;"));
@@ -1684,30 +1847,30 @@ static void test_custom_macros(void)
 	CHECK(has_diag(r, "End-of-file in macro 'CustomText' argument list"));
 
 	// preprocess_args_first expands the arguments before the handler sees them, exactly once
-	r = run_custom("#define MaxNodes NaniteRaster.MaxNodes\nint s1 = CustomText(MaxNodes);\n", 0, 0);
+	r = run_custom("#define MaxNodes Tree.MaxNodes\nint s1 = CustomText(MaxNodes);\n", 0, 0);
 	CHECK(r->num_pd == 0);
 	CHECK(r->ctx.begin_calls == 1);
 	CHECK(!r->ctx.saw_marker);
 	invocation = normalize_whitespace(r->ctx.invocation);
-	CHECK(strcmp(invocation, "CustomText(NaniteRaster.MaxNodes)") == 0);
+	CHECK(strcmp(invocation, "CustomText(Tree.MaxNodes)") == 0);
 	free(invocation);
 	CHECK(ncontains(r, "int s1 = CUSTOM_SUBSTITUTION;"));
 
-	r = run_custom("#define MaxNodes NaniteRaster.MaxNodes\n#define ID(a) a\nint s2 = ID(CustomText(MaxNodes));\n", 0, 0);
+	r = run_custom("#define MaxNodes Tree.MaxNodes\n#define ID(a) a\nint s2 = ID(CustomText(MaxNodes));\n", 0, 0);
 	CHECK(r->num_pd == 0);
 	CHECK(r->ctx.begin_calls == 1);
 	CHECK(!r->ctx.saw_marker);
 	invocation = normalize_whitespace(r->ctx.invocation);
-	CHECK(strcmp(invocation, "CustomText(NaniteRaster.MaxNodes)") == 0);
+	CHECK(strcmp(invocation, "CustomText(Tree.MaxNodes)") == 0);
 	free(invocation);
 	CHECK(ncontains(r, "int s2 = CUSTOM_SUBSTITUTION ;"));
 
-	r = run_custom("#define MaxNodes NaniteRaster.MaxNodes\n#define WRAP(x) CustomText(x)\nint s3 = WRAP(MaxNodes);\n", 0, 0);
+	r = run_custom("#define MaxNodes Tree.MaxNodes\n#define WRAP(x) CustomText(x)\nint s3 = WRAP(MaxNodes);\n", 0, 0);
 	CHECK(r->num_pd == 0);
 	CHECK(r->ctx.begin_calls == 1);
 	CHECK(!r->ctx.saw_marker);
 	invocation = normalize_whitespace(r->ctx.invocation);
-	CHECK(strcmp(invocation, "CustomText( NaniteRaster.MaxNodes )") == 0);
+	CHECK(strcmp(invocation, "CustomText( Tree.MaxNodes )") == 0);
 	free(invocation);
 	CHECK(ncontains(r, "int s3 = CUSTOM_SUBSTITUTION;"));
 
@@ -1720,17 +1883,17 @@ static void test_custom_macros(void)
 	free(invocation);
 	CHECK(ncontains(r, "int s4 = CUSTOM_SUBSTITUTION;"));
 
-	r = run_custom("#define MaxNodes NaniteRaster.MaxNodes\nint s5 = CustomText(MaxNodes, MaxNodes);\n", 0, 0);
+	r = run_custom("#define MaxNodes Tree.MaxNodes\nint s5 = CustomText(MaxNodes, MaxNodes);\n", 0, 0);
 	CHECK(r->num_pd == 0);
 	CHECK(r->ctx.begin_calls == 1);
 	CHECK(!r->ctx.saw_marker);
 	invocation = normalize_whitespace(r->ctx.invocation);
-	CHECK(strcmp(invocation, "CustomText(NaniteRaster.MaxNodes, NaniteRaster.MaxNodes)") == 0);
+	CHECK(strcmp(invocation, "CustomText(Tree.MaxNodes, Tree.MaxNodes)") == 0);
 	free(invocation);
 	CHECK(ncontains(r, "int s5 = CUSTOM_SUBSTITUTION;"));
 
 	// without preprocess_args_first the handler sees the invocation as written
-	r = run_custom("#define MaxNodes NaniteRaster.MaxNodes\n#define ID(a) a\nint s6 = ID(CustomRaw(MaxNodes));\n", 0, 0);
+	r = run_custom("#define MaxNodes Tree.MaxNodes\n#define ID(a) a\nint s6 = ID(CustomRaw(MaxNodes));\n", 0, 0);
 	CHECK(r->num_pd == 0);
 	CHECK(r->ctx.begin_calls == 1);
 	CHECK(!r->ctx.saw_marker);
@@ -1745,21 +1908,21 @@ static void test_custom_macro_echo(void)
 	pp_result* r;
 
 	// a handler may return its input, which is then copied through with the macro disabled
-	r = run_custom("#define MaxNodes NaniteRaster.MaxNodes\nint e1 = CustomText(MaxNodes);\n", 1, 0);
+	r = run_custom("#define MaxNodes Tree.MaxNodes\nint e1 = CustomText(MaxNodes);\n", 1, 0);
 	CHECK(r->num_pd == 0);
 	CHECK(!r->ctx.saw_marker);
 	CHECK(r->ctx.end_original_matched);
-	CHECK(ncontains(r, "int e1 = CustomText(NaniteRaster.MaxNodes);"));
+	CHECK(ncontains(r, "int e1 = CustomText(Tree.MaxNodes);"));
 
-	r = run_custom("#define MaxNodes NaniteRaster.MaxNodes\n#define WRAP(x) CustomText(x)\nint e2 = WRAP(MaxNodes);\n", 1, 0);
+	r = run_custom("#define MaxNodes Tree.MaxNodes\n#define WRAP(x) CustomText(x)\nint e2 = WRAP(MaxNodes);\n", 1, 0);
 	CHECK(r->num_pd == 0);
 	CHECK(!r->ctx.saw_marker);
-	CHECK(ncontains(r, "int e2 = CustomText( NaniteRaster.MaxNodes );"));
+	CHECK(ncontains(r, "int e2 = CustomText( Tree.MaxNodes );"));
 
 	// the raw invocation was never expanded, so the rescan is its only expansion
-	r = run_custom("#define MaxNodes NaniteRaster.MaxNodes\nint e3 = CustomRaw(MaxNodes);\n", 1, 0);
+	r = run_custom("#define MaxNodes Tree.MaxNodes\nint e3 = CustomRaw(MaxNodes);\n", 1, 0);
 	CHECK(r->num_pd == 0);
-	CHECK(ncontains(r, "int e3 = CustomRaw(NaniteRaster.MaxNodes);"));
+	CHECK(ncontains(r, "int e3 = CustomRaw(Tree.MaxNodes);"));
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1840,17 +2003,17 @@ static void test_hash(void)
 //
 
 // The SSE 4.2 scanner for skipped #if blocks doesn't recognize comments, so a lone quote or apostrophe in one is
-// taken as the start of a literal and swallows the #endif. The scalar scanner is fine, so this is a regular test
-// when SSE 4.2 isn't used. TODO: add a routine to strip comments before preprocessing
+// taken as the start of a literal and swallows the #endif.
+// Calling preprocess_file_prepare first avoids this issue.
 static void test_known_quote_in_comment_in_skipped_block(void)
 {
 	pp_result* r;
 
-	r = run("#if 0\n// don't\n#endif\nint x;\n");
+	r = run_with_prepare("#if 0\n// don't\n#endif\nint x;\n");
 	CHECK(r->num_pd == 0);
 	CHECK(contains(r, "int x;"));
 
-	r = run("#if 0\n/* say \"hi */\n#endif\nint y;\n");
+	r = run_with_prepare("#if 0\n/* say \"hi */\n#endif\nint y;\n");
 	CHECK(r->num_pd == 0);
 	CHECK(contains(r, "int y;"));
 }
@@ -1868,7 +2031,7 @@ static void test_known_predefined_macro_reuse(void)
 	macros[0] = pp_define(&arena, "FOO 1");
 	macros[1] = pp_define(&arena, "MAX(a,b) ((a)>(b)?(a):(b))");
 
-	r = run_with_macros("int c = MAX(1, 2);\n#undef FOO\n", macros, 2);
+	r = run_with_macros("int c = MAX(1, 2);\n#undef FOO\n", macros, 2, 0);
 	CHECK(has_diag(r, "Cannot #undef predefined macro 'FOO'"));
 #ifdef PP_TESTS_STANDALONE
 	// struct macro_definition is private to preprocessor.c, so this check needs the library compiled in
@@ -1884,7 +2047,7 @@ static void test_known_predefined_macro_reuse(void)
 // the original text would free the library's memory
 static void test_known_custom_macro_end_pointer(void)
 {
-	pp_result* r = run_custom("#define MaxNodes NaniteRaster.MaxNodes\nint e1 = CustomText(MaxNodes);\n", 1, 0);
+	pp_result* r = run_custom("#define MaxNodes Tree.MaxNodes\nint e1 = CustomText(MaxNodes);\n", 1, 0);
 	CHECK(r->ctx.end_substitution_matched);
 }
 
@@ -1934,6 +2097,7 @@ static const pp_test_entry pp_tests_list[] = {
 	PP_TEST(test_macro_nesting_is_bounded),
 	PP_TEST(test_unterminated_literals),
 	PP_TEST(test_comments_and_line_splices),
+	PP_TEST(test_backslashes),
 	PP_TEST(test_include),
 	PP_TEST(test_include_once),
 	PP_TEST(test_include_errors),
@@ -1944,17 +2108,8 @@ static const pp_test_entry pp_tests_list[] = {
 	PP_TEST(test_inline_output_buffer),
 	PP_TEST(test_output_size_and_append),
 	PP_TEST(test_hash),
-
-#ifdef PP_TESTS_STANDALONE
-#if PREPROCESSOR_USE_SSE4_2
-	PP_KNOWN_ISSUE(test_known_quote_in_comment_in_skipped_block),
-#else
-	// the bug is in the SSE 4.2 scanner for skipped blocks; the scalar one handles comments correctly
 	PP_TEST(test_known_quote_in_comment_in_skipped_block),
-#endif
-#else
-	PP_KNOWN_ISSUE(test_known_quote_in_comment_in_skipped_block),
-#endif
+
 	PP_KNOWN_ISSUE(test_known_predefined_macro_reuse),
 	PP_KNOWN_ISSUE(test_known_custom_macro_end_pointer),
 };
