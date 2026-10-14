@@ -473,6 +473,11 @@ FFrameTime UFrameBasedMusicMap::RemapFrameTime(FFrameTime SourceFrameTime, const
 
 FMusicalTime UFrameBasedMusicMap::BarsToMusicalTime(double BarsFromStart) const
 {
+	if (IsEmpty())
+	{
+		return FMusicalTime();
+	}
+
 	FMusicalTime Result;
 	Result.Bar = FMath::FloorToInt32(BarsFromStart);
 	double FractionalBar = BarsFromStart - static_cast<double>(Result.Bar);
@@ -489,6 +494,10 @@ FMusicalTime UFrameBasedMusicMap::Quantize(const FMusicalTime& MusicalTime, int3
 	int32 QuantizedTick = QuantizeToTick(MusicalTime, QuantizationInterval, Direction);
 
 	const FFrameBasedTimeSignaturePoint* TimeSignaturePoint = GetTimeSignaturePointForTick(QuantizedTick);
+	if (!TimeSignaturePoint)
+	{
+		return MusicalTime;
+	}
 
 	return TimeSignaturePoint->TickToMusicalTime(QuantizedTick);
 }
@@ -507,6 +516,10 @@ int32 UFrameBasedMusicMap::QuantizeToTick(const FMusicalTime& MusicalTime, int32
 	}
 
 	const FFrameBasedTimeSignaturePoint* TimeSignaturePoint = GetTimeSignaturePointForBar(MusicalTime.Bar);
+	if (!TimeSignaturePoint)
+	{
+		return 0;
+	}
 
 	int32 TotalTicks = TimeSignaturePoint->MusicalTimeToTick(MusicalTime);
 
@@ -536,6 +549,11 @@ int32 UFrameBasedMusicMap::QuantizeToTick(const FMusicalTime& MusicalTime, int32
 
 FMusicalTime UFrameBasedMusicMap::Add(const FMusicalTime& MusicalTime, int32 QuantizationInterval) const
 {
+	if (IsEmpty())
+	{
+		return MusicalTime;
+	}
+
 	const FFrameBasedTimeSignaturePoint* OriginalTimeSignature = GetTimeSignaturePointForBar(MusicalTime.Bar);
 	int32 AbsoluteTick = OriginalTimeSignature->MusicalTimeToTick(MusicalTime);
 	if (FMath::Abs(QuantizationInterval) == FrameBasedMusicMap::EWholeQuantizationTicks::Bar)
@@ -845,6 +863,11 @@ bool UFrameBasedMusicMap::HasTempoChange(FMusicalTime AtMusicalTime)
 
 void UFrameBasedMusicMap::GatherSubdivisonsForTimespan(int32 StartTick, int32 EndTick, int32 QuantizationInterval, TArray<FGridInterval>& OutSubdivisions ) const
 {
+	if (IsEmpty())
+	{
+		return;
+	}
+
 	FMusicalTime StartMusicalTime = Quantize(GetMusicalTime(StartTick), QuantizationInterval, EQuantizeDirection::Ceiling);
 	FMusicalTime EndMusicalTime = Quantize(GetMusicalTime(EndTick), QuantizationInterval, EQuantizeDirection::Floor);
 
@@ -869,7 +892,7 @@ void UFrameBasedMusicMap::GatherSubdivisonsForTimespan(int32 StartTick, int32 En
 
 void UFrameBasedMusicMap::GatherBarsForTimespan(int32 StartBar, int32 EndBar, int32 NumBarsInterval, TArray<FGridInterval>& OutSubdivisions) const
 {
-	if (StartBar >= EndBar)
+	if (IsEmpty() || StartBar >= EndBar)
 	{
 		return;
 	}
@@ -1104,6 +1127,12 @@ void UFrameBasedMusicMap::GetGridMetricsMusic(float InViewStartSeconds, float In
 
 void UFrameBasedMusicMap::ComputeGridSpacingAtTick(int32 TickToCompute, float DesiredMajorTickSeconds, int32& OutMajorIntervalTicks) const
 {
+	if (IsEmpty())
+	{
+		OutMajorIntervalTicks = FrameBasedMusicMap::EWholeQuantizationTicks::ThirtysecondNote;
+		return;
+	}
+
 	const FFrameBasedTempoPoint* TempoPoint = GetTempoPointForTick(TickToCompute);
 	float TimeToComputeSeconds = TempoPoint->TickToSeconds(TickToCompute);
 
