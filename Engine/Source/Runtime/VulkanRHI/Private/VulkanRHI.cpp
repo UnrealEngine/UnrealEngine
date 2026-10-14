@@ -84,6 +84,15 @@ static FAutoConsoleVariableRef GCVarInputAttachmentShaderRead(
 	ECVF_ReadOnly
 );
 
+bool GVulkanTexelBufferDrawWaitSupported = false;
+bool GVulkanTexelBufferDrawWait = false;
+static FAutoConsoleVariableRef GCVarTexelBufferDrawWait(
+	TEXT("r.Vulkan.TexelBufferDrawWait"),
+	GVulkanTexelBufferDrawWait,
+	TEXT("1: write a timestamp before draws whose layout has uniform texel buffers, waiting for prior draws (GPU hang workaround). Needs host query reset and queue timestamps."),
+	ECVF_ReadOnly
+);
+
 int32 GVulkanEnableTransientResourceAllocator = 1;
 static FAutoConsoleVariableRef GCVarEnableTransientResourceAllocator(
 	TEXT("r.Vulkan.EnableTransientResourceAllocator"),
@@ -904,6 +913,9 @@ void FVulkanDynamicRHI::InitInstance()
 		GRHISupportsAsyncTextureCreation = false;
 
 		Device->InitGPU();
+		// VK_EXT_host_query_reset keeps timestamp pool resets out of render passes. timestampValidBits is the queue's timestamp support.
+		GVulkanTexelBufferDrawWaitSupported = Device->GetOptionalExtensions().HasEXTHostQueryReset && Device->GetQueueFamilyProps()[Device->GetGraphicsQueue()->GetFamilyIndex()].timestampValidBits > 0;
+		UE_CLOGF(GVulkanTexelBufferDrawWait, LogVulkanRHI, Log, "r.Vulkan.TexelBufferDrawWait active = %d", GVulkanTexelBufferDrawWaitSupported ? 1 : 0);
 
 #if VULKAN_HAS_DEBUGGING_ENABLED
 		if (GRenderDocFound)

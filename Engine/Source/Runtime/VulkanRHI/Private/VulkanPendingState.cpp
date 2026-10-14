@@ -391,6 +391,16 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 
 	check(Context.GetCommandBuffer().bHasPipeline);
 
+	// GPU hang workaround: an all-commands timestamp waits for prior draws. Result is discarded.
+	// GRHIGlobals.SupportsTimestampRenderQueries (r.Android.SupportsTimestampQueries) is deliberately ignored: it prevents
+	// profiling timestamps, and this GPU hang fix takes precedence.
+	if (GVulkanTexelBufferDrawWait && GVulkanTexelBufferDrawWaitSupported &&
+		CurrentPipeline->GetLayout().GetDescriptorSetsLayout().GetTypesUsed(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER) > 0)
+	{
+		FVulkanQueryPool* Pool = Context.GetCurrentTimestampQueryPool();
+		VulkanRHI::vkCmdWriteTimestamp(Context.GetCommandBuffer().GetHandle(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, Pool->GetHandle(), Pool->ReserveQuery((uint64*)nullptr));
+	}
+
 	const uint8 UniformBlockConsumer = (uint8)FVulkanCommandListContext::EUniformBlockConsumer::Draw;
 	if (Context.bUniformBlockOffsetsDirty[UniformBlockConsumer])
 	{

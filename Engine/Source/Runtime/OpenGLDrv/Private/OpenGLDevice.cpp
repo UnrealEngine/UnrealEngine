@@ -55,6 +55,13 @@ static FOpenGLDynamicRHI* PrivateOpenGLDevicePtr = NULL;
 /** true if we're not using UBOs. */
 bool GUseEmulatedUniformBuffers;
 
+bool GOpenGLTexelBufferDrawWait = false;
+static FAutoConsoleVariableRef CVarTexelBufferDrawWait(
+	TEXT("r.OpenGL.TexelBufferDrawWait"),
+	GOpenGLTexelBufferDrawWait,
+	TEXT("1: write a timestamp before draws sampling texture buffers, waiting for prior draws (possible GPU hang workaround). Android, needs GL_EXT_disjoint_timer_query."),
+	ECVF_ReadOnly);
+
 static TAutoConsoleVariable<int32> CVarAllowRGLHIThread(
 	TEXT("r.OpenGL.AllowRHIThread"),
 	1,
@@ -970,6 +977,9 @@ static void InitRHICapabilitiesForGL()
 	GMaxShadowDepthBufferSizeY = FMath::Min<int32>(Value_GL_MAX_RENDERBUFFER_SIZE, 4096);
 	GHardwareHiddenSurfaceRemoval = FOpenGL::HasHardwareHiddenSurfaceRemoval();
 	GSupportsTimestampRenderQueries = FOpenGL::SupportsTimestampQueries();
+#if PLATFORM_ANDROID
+	UE_CLOGF(GOpenGLTexelBufferDrawWait, LogRHI, Log, "r.OpenGL.TexelBufferDrawWait active = %d", FOpenGLES::SupportsTimestampQueries());
+#endif
 
 	GRHIMaxDispatchThreadGroupsPerDimension.X = MAX_uint16;
 	GRHIMaxDispatchThreadGroupsPerDimension.Y = MAX_uint16;

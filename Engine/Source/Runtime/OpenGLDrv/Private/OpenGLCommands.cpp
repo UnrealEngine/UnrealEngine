@@ -2489,6 +2489,34 @@ void FOpenGLDynamicRHI::SetupDraw(FOpenGLBuffer* IndexBuffer, uint32 BaseVertexI
 		DETAILED_QUICK_SCOPE_CYCLE_COUNTER(STAT_SetupVertexArrays);
 		SetupVertexArrays(BaseVertexIndex, PendingState.Streams, NUM_OPENGL_VERTEX_STREAMS, MaxVertices);
 	}
+
+#if PLATFORM_ANDROID
+	// Possible GPU hang workaround: a timestamp waits for prior draws. Result is never read.
+	// Android disables timestamp queries for profiling (to save queries for occlusion), deliberately bypassed: this GPU hang
+	// fix takes precedence, so check the extension directly.
+	if (GOpenGLTexelBufferDrawWait && FOpenGLES::SupportsTimestampQueries())
+	{
+		int32 MaxProgramTexture = 0;
+		const TBitArray<>& NeededBits = PendingState.BoundShaderState->GetTextureNeeds(MaxProgramTexture);
+		for (int32 TextureStageIndex = 0; TextureStageIndex <= MaxProgramTexture; ++TextureStageIndex)
+		{
+			if (NeededBits[TextureStageIndex] && PendingState.Textures[TextureStageIndex].Target == GL_TEXTURE_BUFFER)
+			{
+				// Queries are per context: (re)created on the rendering context. Never deleted, the context frees it.
+				static GLuint Query = 0;
+				static EGLContext QueryContext = EGL_NO_CONTEXT;
+				const EGLContext RenderingContext = AndroidEGL::GetInstance()->GetRenderingContext()->eglContext;
+				if (QueryContext != RenderingContext)
+				{
+					FOpenGL::GenQueries(1, &Query);
+					QueryContext = RenderingContext;
+				}
+				FOpenGL::QueryTimestampCounter(Query);
+				break;
+			}
+		}
+	}
+#endif
 }
 
 // Raster operations.

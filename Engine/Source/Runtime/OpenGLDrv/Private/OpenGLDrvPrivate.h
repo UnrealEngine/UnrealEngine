@@ -378,3 +378,4 @@ inline uint32 CalcDynamicBufferSize(uint32 Size)
 void InitDefaultGLContextState(void);
 
 extern bool GUseEmulatedUniformBuffers;
+extern bool GOpenGLTexelBufferDrawWait;

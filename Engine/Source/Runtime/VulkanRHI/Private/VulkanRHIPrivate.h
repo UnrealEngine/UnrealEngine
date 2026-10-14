@@ -673,6 +673,8 @@ inline bool ValidateShadingRateDataType()
 }
 
 extern int32 GWaitForIdleOnSubmit;
+extern bool GVulkanTexelBufferDrawWait;
+extern bool GVulkanTexelBufferDrawWaitSupported;
 
 #if VULKAN_HAS_DEBUGGING_ENABLED
 extern bool GRenderDocFound;
