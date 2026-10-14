@@ -77,6 +77,24 @@ enum class EApvMediaBand : uint8
 };
 
 /**
+ * How much the encoder compresses.
+ */
+UENUM(meta = (PythonType))
+enum class EApvMediaQuality : uint8
+{
+	/** Fills the maximum coded data rate of the selected band. Near-lossless, largest files. */
+	Maximum,
+	/** Looks identical to the source, even zoomed in. */
+	High,
+	/** Hard to tell from the source at normal viewing. */
+	Standard,
+	/** Smaller files; blocks show when zoomed in. */
+	Compact,
+	/** Uses the given quantization parameter. */
+	Custom,
+};
+
+/**
  * Color transfer functions defined in OpenApv.
  * Reference: Rec H.273 https://www.itu.int/rec/T-REC-H.273
  */

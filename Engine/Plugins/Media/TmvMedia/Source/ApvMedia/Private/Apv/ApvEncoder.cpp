@@ -118,8 +118,18 @@ namespace UE::ApvMedia
 
 		// Rate control - Average bitrate vs constant qp.
 		// Average bitrate: uses the frame rate to determine a target bit rate, see oapve_family_bitrate.
-		PrimaryFrameParams.rc_type = OAPV_RC_ABR;	// rate control type - average bit rate
-		// If target bitrate is not specified, the max coding rate of the specified band (and level) is used.
+		const TOptional<int32> ConstantQP = InOptions.GetConstantQP();
+		if (ConstantQP.IsSet())
+		{
+			const int32 MaxQP = 63 + (InOptions.GetBitDepth() - 10) * 6;
+			PrimaryFrameParams.rc_type = OAPV_RC_CQP;
+			PrimaryFrameParams.qp = static_cast<unsigned char>(FMath::Clamp(ConstantQP.GetValue(), 0, MaxQP));
+		}
+		else
+		{
+			PrimaryFrameParams.rc_type = OAPV_RC_ABR;	// rate control type - average bit rate
+			// If target bitrate is not specified, the max coding rate of the specified band (and level) is used.
+		}
 
 		if (InMipInfo.ColorInfo.Encoding != UE::Color::EEncoding::None 
 			|| InMipInfo.ColorInfo.ColorSpace != UE::Color::EColorSpace::None
