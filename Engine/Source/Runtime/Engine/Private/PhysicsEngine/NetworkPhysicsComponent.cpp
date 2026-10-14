@@ -1114,6 +1114,14 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 	const bool bIsServer = HasServerWorld();
 	if (!bIsServer && !IsNetworkPhysicsTickOffsetAssigned())
 	{
+		// Pawns this client doesn't control never get a tick offset, so recycle their outputs instead of letting them pile up
+		if (!IsLocallyControlled())
+		{
+			while (NetworkPhysicsComponent_Internal->PopFutureOutputData_External())
+			{
+			}
+		}
+
 		// Don't replicate data to the server until networked physics is setup with a synchronized physics tick offset
 		return;
 	}
@@ -3576,7 +3584,10 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 		const bool bHasInputOrState = (InputHistory != nullptr) || (StateHistory != nullptr);
 		const bool bHasActions = ConfirmedActions.IsInitialized() || PendingProposedActions.IsInitialized();
 
-		if (bHasInputOrState || bHasActions)
+		// Sim proxies have no network data to send, so producing outputs for them is wasted work
+		const bool bCanSendNetworkData = IsServer() || IsLocallyControlled();
+
+		if (bCanSendNetworkData && (bHasInputOrState || bHasActions))
 		{
 			FAsyncNetworkPhysicsComponentOutput& AsyncOutput = GetAsyncOutput_Internal();
 
@@ -3711,7 +3722,10 @@ void FAsyncNetworkPhysicsComponent::OnPostSolve_Internal()
 		const bool bHasInputOrState = (InputHistory != nullptr) || (StateHistory != nullptr);
 		const bool bHasActions = ConfirmedActions.IsInitialized() || PendingProposedActions.IsInitialized();
 
-		if (bHasInputOrState || bHasActions)
+		// Sim proxies have no network data to send, so producing outputs for them is wasted work
+		const bool bCanSendNetworkData = IsServer() || IsLocallyControlled();
+
+		if (bCanSendNetworkData && (bHasInputOrState || bHasActions))
 		{
 			FAsyncNetworkPhysicsComponentOutput& AsyncOutput = GetAsyncOutput_Internal();
 
