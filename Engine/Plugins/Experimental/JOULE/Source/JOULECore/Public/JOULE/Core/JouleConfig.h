@@ -628,6 +628,7 @@ struct FJOULEConfig
 		Config.Lattice.MaxDepth = 5;
 		Config.Lattice.FieldSamplesTotal = 2048;
 		Config.Round.MaxRounds = 2;
+		Config.Blend.KStart = 0.5;
 		Config.Blend.LateSpringRounds = 1;
 		Config.AirMesh.MaxPts = 100;
 		Config.Field.bDilate = false;
