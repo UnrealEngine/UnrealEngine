@@ -291,7 +291,10 @@ bool UDataLayerInstance::IsLocked(FText* OutReason) const
 		return true;
 	}
 
-	if (IsRuntime() && !GetOuterWorldDataLayers()->GetAllowRuntimeDataLayerEditing())
+	// A data layer instance whose world has no WorldDataLayers can't be edited either
+	const UWorld* OuterWorld = GetOuterWorld();
+	const AWorldDataLayers* OuterWorldDataLayers = OuterWorld ? OuterWorld->GetWorldDataLayers() : nullptr;
+	if (IsRuntime() && (!OuterWorldDataLayers || !OuterWorldDataLayers->GetAllowRuntimeDataLayerEditing()))
 	{
 		if (OutReason)
 		{
@@ -301,6 +304,36 @@ bool UDataLayerInstance::IsLocked(FText* OutReason) const
 	}
 
 	return false;
+}
+
+void UDataLayerInstance::K2_IsReadOnly(bool& bOutIsReadOnly, FText& OutReason) const
+{
+	bOutIsReadOnly = IsReadOnly(&OutReason);
+}
+
+void UDataLayerInstance::K2_CanBeChildOf(const UDataLayerInstance* InParent, bool& bOutCanBeChildOf, FText& OutReason) const
+{
+	bOutCanBeChildOf = CanBeChildOf(InParent, &OutReason);
+}
+
+void UDataLayerInstance::K2_CanUserAddActors(bool& bOutCanUserAddActors, FText& OutReason) const
+{
+	bOutCanUserAddActors = CanUserAddActors(&OutReason);
+}
+
+void UDataLayerInstance::K2_CanUserRemoveActors(bool& bOutCanUserRemoveActors, FText& OutReason) const
+{
+	bOutCanUserRemoveActors = CanUserRemoveActors(&OutReason);
+}
+
+void UDataLayerInstance::K2_CanAddActor(AActor* Actor, bool& bOutCanAddActor, FText& OutReason) const
+{
+	bOutCanAddActor = CanAddActor(Actor, &OutReason);
+}
+
+void UDataLayerInstance::K2_CanRemoveActor(AActor* Actor, bool& bOutCanRemoveActor, FText& OutReason) const
+{
+	bOutCanRemoveActor = CanRemoveActor(Actor, &OutReason);
 }
 
 bool UDataLayerInstance::IsReadOnly(FText* OutReason) const
@@ -397,6 +430,11 @@ bool UDataLayerInstance::CanRemoveActor(AActor* InActor, FText* OutReason) const
 		{
 			*OutReason = LOCTEXT("CantRemoveActorInvalidActor", "Invalid actor.");
 		}
+		return false;
+	}
+
+	if (IsReadOnly(OutReason))
+	{
 		return false;
 	}
 
