@@ -100,6 +100,13 @@ bool FLandscapeTextureMipEdgeOverrideProvider::PollMips(const FTextureUpdateSync
 	// ensure no one modifies neighbor mapping or snapshots while we are reading them
 	FReadScopeLock ScopeReadLock(EdgeFixup->ActiveGroup->RWLock);
 
+	if (!EdgeFixup->IsReadyToPatchEdges())
+	{
+		PROVIDER_DEBUG_LOG_DETAIL("---- PollMips Coord Mips (%d ... %d) -- NOT READY (edge snapshot)", PendingFirstLODIdx, CurrentFirstLODIdx - 1);
+		AdvanceTo(ETickState::Done, ETickThread::None);
+		return bSuccess;
+	}
+
 	// Grab neighbor snapshots (null if they don't exist) -- IN A THREAD SAFE MANNER
 	FNeighborSnapshots NeighborSnapshots;
 	EdgeFixup->GetNeighborSnapshots(NeighborSnapshots);
@@ -914,7 +921,7 @@ bool FLandscapeTextureStorageMipProvider::PollMips(const FTextureUpdateSyncOptio
 			if ((EdgeFixup != nullptr) && EdgeFixup->IsActive())
 			{
 				int32 PatchedEdges = 0;
-			
+
 				// ensure no one modifies neighbor mapping or snapshots while we are reading them
 				FReadScopeLock ScopeReadLock(EdgeFixup->ActiveGroup->RWLock);
 
@@ -922,8 +929,8 @@ bool FLandscapeTextureStorageMipProvider::PollMips(const FTextureUpdateSyncOptio
 				FNeighborSnapshots NeighborSnapshots;
 				EdgeFixup->GetNeighborSnapshots(NeighborSnapshots);
 
-				// patch edges for ALL mips that are requested
-				if (NeighborSnapshots.ExistingNeighbors != ENeighborFlags::None)
+				// patch edges for ALL mips that are requested, if the edge snapshot is ready
+				if (EdgeFixup->IsReadyToPatchEdges() && (NeighborSnapshots.ExistingNeighbors != ENeighborFlags::None))
 				{
 					PatchedEdges += EdgeFixup->PatchTextureEdgesForStreamingMips(PendingFirstLODIdx, CurrentFirstLODIdx, DestMipInfos, NeighborSnapshots);
 				}
