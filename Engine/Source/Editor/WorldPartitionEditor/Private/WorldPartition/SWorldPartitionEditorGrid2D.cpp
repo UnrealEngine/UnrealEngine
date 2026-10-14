@@ -34,7 +34,6 @@
 #include "WorldBrowserModule.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #include "WorldPartition/HLOD/HLODCreationFilter.h"
-#include "WorldPartition/LoaderAdapter/LoaderAdapterShape.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionLog.h"
 #include "WorldPartition/WorldPartitionActorDesc.h"
@@ -778,9 +777,7 @@ void SWorldPartitionEditorGrid2D::UpdateWorldMiniMapDetails()
 void SWorldPartitionEditorGrid2D::CreateRegionFromSelection()
 {
 	const FBox RegionBox(FVector(SelectBoxGridSnapped.Min.X, SelectBoxGridSnapped.Min.Y, -HALF_WORLD_MAX), FVector(SelectBoxGridSnapped.Max.X, SelectBoxGridSnapped.Max.Y, HALF_WORLD_MAX));
-	UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = GetWorldPartition()->CreateEditorLoaderAdapter<FLoaderAdapterShape>(GetWorld(), RegionBox, TEXT("Loaded Region"));
-	EditorLoaderAdapter->GetLoaderAdapter()->SetUserCreated(true);
-	EditorLoaderAdapter->GetLoaderAdapter()->Load();
+	UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = GetWorldPartition()->CreateLoadedEditorRegion(RegionBox, /*bInUserCreated=*/true);
 	
 	ClearSelection();
 	SelectedLoaderInterfaces.Add(EditorLoaderAdapter);
@@ -966,9 +963,7 @@ void SWorldPartitionEditorGrid2D::LoadFromHere()
 	}
 
 	// Load box
-	UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = GetWorldPartition()->CreateEditorLoaderAdapter<FLoaderAdapterShape>(GetWorld(), LoadCellsBox, TEXT("Loaded Region"));
-	EditorLoaderAdapter->GetLoaderAdapter()->SetUserCreated(true);
-	EditorLoaderAdapter->GetLoaderAdapter()->Load();
+	GetWorldPartition()->CreateLoadedEditorRegion(LoadCellsBox, /*bInUserCreated=*/true);
 }
 
 void SWorldPartitionEditorGrid2D::BugItHere()

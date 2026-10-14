@@ -88,7 +88,6 @@
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionEditorPerProjectUserSettings.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
-#include "WorldPartition/LoaderAdapter/LoaderAdapterShape.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "PackageSourceControlHelper.h"
 #include "InterchangeManager.h"
@@ -1277,9 +1276,7 @@ static bool SaveWorld(UWorld* World,
 				{
 					if (const FBox WorldBounds = RenamedWorldPartition->GetRuntimeWorldBounds(); WorldBounds.IsValid)
 					{
-						UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = RenamedWorldPartition->CreateEditorLoaderAdapter<FLoaderAdapterShape>(World, WorldBounds, TEXT("Loaded Region"));
-						EditorLoaderAdapter->GetLoaderAdapter()->SetUserCreated(true);
-						EditorLoaderAdapter->GetLoaderAdapter()->Load();
+						RenamedWorldPartition->CreateLoadedEditorRegion(WorldBounds, /*bInUserCreated=*/true);
 					}
 				}
 			}

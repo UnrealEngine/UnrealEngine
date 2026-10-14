@@ -1111,8 +1111,7 @@ void UWorldPartition::OnPostBugItGoCalled(const FVector& Loc, const FRotator& Ro
 
 		if (IWorldPartitionEditorModule::Get().GetEnableLoadingInEditor())
 		{
-			UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = CreateEditorLoaderAdapter<FLoaderAdapterShape>(World, LoadCellsBox, TEXT("BugItGo"));
-			EditorLoaderAdapter->GetLoaderAdapter()->Load();
+			CreateLoadedEditorRegion(LoadCellsBox, /*bInUserCreated=*/false, TEXT("BugItGo"));
 		}
 
 		if (WorldPartitionEditor)
@@ -2514,13 +2513,19 @@ void UWorldPartition::LoadLastLoadedRegions(const TArray<FBox>& EditorLastLoaded
 	{
 		if (EditorLastLoadedRegion.IsValid)
 		{
-			UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = CreateEditorLoaderAdapter<FLoaderAdapterShape>(World, EditorLastLoadedRegion, TEXT("Last Loaded Region"));
-			IWorldPartitionActorLoaderInterface::ILoaderAdapter* LoaderAdapter = EditorLoaderAdapter->GetLoaderAdapter();
-			check(LoaderAdapter);
-			LoaderAdapter->SetUserCreated(true);
-			LoaderAdapter->Load();
+			CreateLoadedEditorRegion(EditorLastLoadedRegion, /*bInUserCreated=*/true, TEXT("Last Loaded Region"));
 		}
 	}
+}
+
+UWorldPartitionEditorLoaderAdapter* UWorldPartition::CreateLoadedEditorRegion(const FBox& InBox, bool bInUserCreated, const FString& InLabel)
+{
+	UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = CreateEditorLoaderAdapter<FLoaderAdapterShape>(World, InBox, InLabel);
+	IWorldPartitionActorLoaderInterface::ILoaderAdapter* LoaderAdapter = EditorLoaderAdapter->GetLoaderAdapter();
+	check(LoaderAdapter);
+	LoaderAdapter->SetUserCreated(bInUserCreated);
+	LoaderAdapter->Load();
+	return EditorLoaderAdapter;
 }
 
 void UWorldPartition::LoadLastLoadedRegions()

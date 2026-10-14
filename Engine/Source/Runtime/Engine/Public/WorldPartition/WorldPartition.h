@@ -169,6 +169,12 @@ public:
 #if WITH_EDITOR
 	ENGINE_API TArray<FBox> GetUserLoadedEditorRegions() const;
 
+	/**
+	 * Creates a loading region over a box and loads it. Release it with ReleaseEditorLoaderAdapter.
+	 * @param bInUserCreated	Whether the user created the region, like the regions of the World Partition editor: those are listed by GetUserLoadedEditorRegions and saved with the last loaded regions.
+	 */
+	ENGINE_API UWorldPartitionEditorLoaderAdapter* CreateLoadedEditorRegion(const FBox& InBox, bool bInUserCreated, const FString& InLabel = TEXT("Loaded Region"));
+
 public:
 	ENGINE_API void SetEnableStreaming(bool bInEnableStreaming);
 

@@ -6,7 +6,6 @@
 #include "WorldPartition/WorldPartitionMiniMapBuilder.h"
 #include "WorldPartition/WorldPartitionLandscapeSplineMeshesBuilder.h"
 #include "WorldPartition/WorldPartitionActorLoaderInterface.h"
-#include "WorldPartition/LoaderAdapter/LoaderAdapterShape.h"
 #include "WorldPartition/SWorldPartitionEditor.h"
 #include "WorldPartition/SWorldPartitionEditorGridSpatialHash.h"
 #include "WorldPartition/Customizations/ExternalDataLayerUIDStructCustomization.h"
@@ -177,9 +176,7 @@ static void CreateLevelViewportContextMenuEntries(FMenuBuilder& MenuBuilder, TAr
 			{
 				if (World.IsValid() && WorldPartition.IsValid())
 				{
-					UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = WorldPartition.Get()->CreateEditorLoaderAdapter<FLoaderAdapterShape>(World.Get(), SelectionBox, TEXT("Loaded Region"));
-					EditorLoaderAdapter->GetLoaderAdapter()->SetUserCreated(true);
-					EditorLoaderAdapter->GetLoaderAdapter()->Load();
+					WorldPartition.Get()->CreateLoadedEditorRegion(SelectionBox, /*bInUserCreated=*/true);
 				}
 			}),
 			FCanExecuteAction::CreateLambda([World, WorldPartition]()
