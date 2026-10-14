@@ -214,14 +214,22 @@ struct FTraversalCallback
 				HierarchyAssemblyTransformIndex = HierarchyNodeSlice.AssemblyTransformIndex;
 			}
 
+			float ErrorScale = 1.0f;
+			BRANCH
+			if (IsValidHierarchyAssemblyTransformIndex(HierarchyAssemblyTransformIndex))
+			{
+				// MaxParentLODError is stored in the part's local space. Lift it into primitive space so it is comparable to the primitive-space error.
+				ErrorScale = GetAssemblyLODErrorScale(RequestData.AssemblyTransformOffset, HierarchyAssemblyTransformIndex);
+			}
+
 			if (UseReferenceErrors)
 			{
 				const float ReferenceError = asfloat(ReferenceErrors[RequestData.RuntimeResourceID & NANITE_MAX_GPU_PAGES_MASK]);
-				bShouldVisitChild = ReferenceError < HierarchyNodeSlice.MaxParentLODError;
+				bShouldVisitChild = ReferenceError < HierarchyNodeSlice.MaxParentLODError * ErrorScale;
 			}
 			else
 			{
-				bShouldVisitChild = MinCutError < HierarchyNodeSlice.MaxParentLODError;
+				bShouldVisitChild = MinCutError < HierarchyNodeSlice.MaxParentLODError * ErrorScale;
 			}
 		}
 
@@ -262,15 +270,23 @@ struct FTraversalCallback
 		const FCluster Cluster = GetCluster(CandidateCluster.PageIndex, CandidateCluster.ClusterIndex);
 		const FGeometryClusterCutRequest RequestData = CutRequests[CandidateCluster.RequestIndex];
 
+		float ErrorScale = 1.0f;
+		BRANCH
+		if (IsAssemblyPartCluster(CandidateCluster))
+		{
+			// Cluster.LODError is stored in the part's local space. Lift it into primitive space so it is comparable to the primitive-space error.
+			ErrorScale = GetAssemblyLODErrorScale(RequestData.AssemblyTransformOffset, CandidateCluster.HierarchyAssemblyTransformIndex);
+		}
+
 		bool bSmallEnoughToDraw;
 		if (UseReferenceErrors)
 		{
 			const float ReferenceError = asfloat(ReferenceErrors[RequestData.RuntimeResourceID & NANITE_MAX_GPU_PAGES_MASK]);
-			bSmallEnoughToDraw = ReferenceError > Cluster.LODError;
+			bSmallEnoughToDraw = ReferenceError > Cluster.LODError * ErrorScale;
 		}
 		else
 		{
-			bSmallEnoughToDraw = MinCutError > Cluster.LODError;
+			bSmallEnoughToDraw = MinCutError > Cluster.LODError * ErrorScale;
 		}
 
 		bool bVisible = bSmallEnoughToDraw || (Cluster.Flags & NANITE_CLUSTER_FLAG_RAYTRACING_LEAF);

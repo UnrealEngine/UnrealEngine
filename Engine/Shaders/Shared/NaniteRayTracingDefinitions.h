@@ -167,6 +167,7 @@ struct FGeometryClusterCutRequest
 	UINT32_TYPE RuntimeResourceID;
 	UINT32_TYPE MaxClusters;
 	UINT32_TYPE NumBLAS;
+	UINT32_TYPE AssemblyTransformOffset;
 };
 
 struct FAllocateClustersRequest
