@@ -56,6 +56,9 @@ public:
 	/** Reset the pong timer (usually due to incoming traffic) */
 	void ResetPongTimer();
 
+	/** @return true from the app returning to foreground until the ping sent for it, once the network is ready, is answered or times out */
+	bool IsVerifyingConnectionAfterAppResume() const;
+
 protected:
 	/** Process parsing a ping we have received and queue it to be replied to */
 	bool HandlePingStanza(const FStropheStanza& PingStanza);
@@ -69,8 +72,14 @@ protected:
 	/** Check the current status of our Xmpp ping responses; may lead to disconnection requests */
 	void CheckXmppPongTimeout(float DeltaTime);
 
+	/** After the app returned to foreground, send the ping once the network is ready, or log out if it takes too long */
+	void TickAppResumeNetworkWait(float DeltaTime);
+
 	/** Remove pending messages and engine KeepAwake calls */
 	void CleanupMessages();
+
+	/** Request a ping, the connection may have died while the app was suspended. Can be called from any thread. */
+	void HandleApplicationHasEnteredForeground();
 
 private:
 	/** Connection manager controls sending data to XMPP thread */
@@ -93,6 +102,21 @@ private:
 
 	/** Number of missed pongs */
 	int32 MissedPongs;
+
+	/** Set when the app returned to foreground, the ping is sent on the next tick */
+	FThreadSafeBool bAppResumePingRequested;
+
+	/** After the app returned to foreground, the ping is held until the platform network is ready */
+	bool bWaitingForNetworkAfterAppResume;
+
+	/** Time spent in bWaitingForNetworkAfterAppResume */
+	float SecondsWaitingForNetwork;
+
+	/** Is the pong we are waiting for the answer to the ping sent after the app returned to foreground? */
+	bool bWaitingForAppResumePong;
+
+	/** Handle to our FCoreDelegates::ApplicationHasEnteredForegroundDelegate binding */
+	FDelegateHandle ApplicationHasEnteredForegroundHandle;
 };
 
 #endif

@@ -47,6 +47,7 @@ public:
 	virtual void Logout() override;
 
 	virtual EXmppLoginStatus::Type GetLoginStatus() const override;
+	virtual bool IsVerifyingConnection() const override;
 
 	virtual const FXmppUserJid& GetUserJid() const override;
 

@@ -11,6 +11,7 @@
 #include "XmppTests.h"
 #include "XmppNull.h"
 #if WITH_XMPP_STROPHE
+#include "XmppNetworkConnectivity.h"
 #include "XmppStrophe/XmppStrophe.h"
 #include "WebSocketsModule.h"
 #endif
@@ -34,6 +35,7 @@ void FXmppModule::StartupModule()
 	{
 #if WITH_XMPP_STROPHE
 		FXmppStrophe::Init();
+		UE::Xmpp::Private::FXmppNetworkConnectivity::Init();
 		FModuleManager::LoadModuleChecked<FWebSocketsModule>("WebSockets");
 #endif
 	}
@@ -49,6 +51,7 @@ void FXmppModule::ShutdownModule()
 	if (bEnabled)
 	{
 #if WITH_XMPP_STROPHE
+		UE::Xmpp::Private::FXmppNetworkConnectivity::Shutdown();
 		FXmppStrophe::Cleanup();
 #endif
 	}

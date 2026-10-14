@@ -16,9 +16,17 @@ public class XMPP : ModuleRules
 
 	protected virtual bool bRequireOpenSSL { get { return false; } }
 
+	/** Default of Xmpp.PingOnAppResume, for platforms where suspended connections can be left dead without reporting an error */
+	protected virtual bool bPingOnAppResumeByDefault { get { return false; } }
+
+	/** Does the platform implement FXmppNetworkConnectivity? Otherwise the network is considered always ready. */
+	protected virtual bool bPlatformProvidesNetworkConnectivity { get { return false; } }
+
 	public XMPP(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PublicDefinitions.Add("XMPP_PACKAGE=1");
+		PrivateDefinitions.Add("XMPP_PING_ON_APP_RESUME_BY_DEFAULT=" + (bPingOnAppResumeByDefault ? "1" : "0"));
+		PrivateDefinitions.Add("XMPP_WITH_PLATFORM_NETWORK_CONNECTIVITY=" + (bPlatformProvidesNetworkConnectivity ? "1" : "0"));
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] 

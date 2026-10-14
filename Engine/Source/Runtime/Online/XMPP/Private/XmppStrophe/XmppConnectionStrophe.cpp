@@ -160,6 +160,11 @@ EXmppLoginStatus::Type FXmppConnectionStrophe::GetLoginStatus() const
 	}
 }
 
+bool FXmppConnectionStrophe::IsVerifyingConnection() const
+{
+	return LoginStatus == EXmppLoginStatus::LoggedIn && PingStrophe.IsValid() && PingStrophe->IsVerifyingConnectionAfterAppResume();
+}
+
 const FXmppUserJid& FXmppConnectionStrophe::GetUserJid() const
 {
 	return UserJid;

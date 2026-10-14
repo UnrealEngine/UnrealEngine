@@ -260,6 +260,17 @@ public:
 	virtual EXmppLoginStatus::Type GetLoginStatus() const = 0;
 
 	/**
+	 * Is a logged in connection being checked, e.g. after the app returned to foreground? Until the check completes the
+	 * connection may turn out to be dead, and the server may already consider the user offline.
+	 *
+	 * @return true while the check is in progress
+	 */
+	virtual bool IsVerifyingConnection() const
+	{
+		return false;
+	}
+
+	/**
 	 * Get the jid of the last user login attempt
 	 * Note that they may be logged out
 	 *
