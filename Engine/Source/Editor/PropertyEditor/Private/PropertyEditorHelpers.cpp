@@ -41,7 +41,7 @@
 
 namespace UE::Editor::PropertyEditor
 {
-	bool bPropertyEditorTedsUiOverride = true;
+	bool bPropertyEditorTedsUiOverride = false;
 	
 	// Cvar to allow the TEDS UI to override property editor value widgets
 	static FAutoConsoleVariableRef CvarPropertyEditorTedsUiOverride(
