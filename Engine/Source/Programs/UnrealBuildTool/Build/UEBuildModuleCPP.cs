@@ -1292,19 +1292,10 @@ namespace UnrealBuildTool
 
 			HashSet<FileItem> CollidingFiles = new();
 
-			// Find all the platform folders to exclude from the list of valid modules
-			IReadOnlySet<string> ExcludeFolders = UEBuildPlatform.GetBuildPlatform(Rules.Target.Platform).GetExcludedFolderNames();
-
-			// Collect the headers that should be built
+			// Collect the headers that should be built. Headers in excluded platform folders were already skipped by FindInputFiles.
 			List<FileItem> HeaderFileItems = new();
 			foreach (FileItem HeaderFileItem in InputFiles.HeaderFiles)
 			{
-				// Skip headers for excluded platforms
-				if (HeaderFileItem.Location.ContainsAnyNames(ExcludeFolders, Unreal.EngineDirectory))
-				{
-					continue;
-				}
-
 				// We don't want to build pch files in iwyu, skip those.
 				if (HeaderFileItem == PrivatePchFileItem || HeaderFileItem == SharedPchFileItem)
 				{
