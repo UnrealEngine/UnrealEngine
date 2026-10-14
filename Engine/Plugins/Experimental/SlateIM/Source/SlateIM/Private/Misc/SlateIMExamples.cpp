@@ -781,13 +781,73 @@ void FSlateIMTestWidget::DrawTables()
 			SlateIM::CheckBox(bShouldAddCanada, {.Label = TEXT("Show Canada?")});
 
 			SCOPED_NAMED_EVENT_TEXT("Tree Example", FColorList::Goldenrod);
+
+			// A link clicked last frame is applied this frame, so it reaches rows drawn above the link as well as below it
+			const ETreeExampleCity LinkTarget = TreeExamplePendingLink;
+			TreeExamplePendingLink = ETreeExampleCity::None;
+
+			const FSlateColor StateColor = FStyleColors::AccentGreen;
+			const FSlateColor CityColor = FStyleColors::AccentBlue;
+
+			auto ExpandForLink = [LinkTarget](ETreeExampleCity City)
+			{
+				return LinkTarget != ETreeExampleCity::None && (City == ETreeExampleCity::None || City == LinkTarget) ? TOptional<bool>(true) : TOptional<bool>();
+			};
+
+			auto DrawCapitalRow = [this](const TCHAR* Name, ETreeExampleCity City)
+			{
+				if (SlateIM::NextTableCell())
+				{
+					SlateIM::VAlign(VAlign_Center);
+					SlateIM::HAlign(HAlign_Left);
+					if (SlateIM::Hyperlink(Name))
+					{
+						TreeExampleSelectedCity = City;
+						TreeExamplePendingLink = City;
+					}
+				}
+				if (SlateIM::NextTableCell())
+				{
+					SlateIM::VAlign(VAlign_Center);
+					SlateIM::Text(TEXT("Capital"));
+				}
+			};
+
+			auto DrawLinkedCityRow = [this, LinkTarget, CityColor](const TCHAR* Name, ETreeExampleCity City)
+			{
+				bool bIsSelected = TreeExampleSelectedCity == City;
+				if (SlateIM::NextTableCell(&bIsSelected))
+				{
+					SlateIM::VAlign(VAlign_Center);
+					SlateIM::Text(Name, {.Color = CityColor});
+				}
+				// Outside the cell block: NextTableCell returns false for rows far from the viewport, which are the ones that need scrolling to
+				if (bIsSelected && LinkTarget == City)
+				{
+					SlateIM::ScrollTableRowIntoView();
+				}
+				if (bIsSelected)
+				{
+					TreeExampleSelectedCity = City;
+				}
+				else if (TreeExampleSelectedCity == City)
+				{
+					TreeExampleSelectedCity = ETreeExampleCity::None;
+				}
+				if (SlateIM::NextTableCell())
+				{
+					SlateIM::VAlign(VAlign_Center);
+					SlateIM::Text(TEXT("City"), {.Color = CityColor});
+				}
+			};
+
 			const FTableRowStyle* TableRowStyle = &FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow");
 			SlateIM::MinWidth(500.f);
 			SlateIM::MinHeight(200.f);
 			SlateIM::MaxHeight(200.f);
 			SlateIM::HAlign(HAlign_Fill);
 			SlateIM::VAlign(VAlign_Fill);
-			SlateIM::BeginTable({.RowStyle = TableRowStyle});
+			SlateIM::BeginTable({.RowStyle = TableRowStyle, .SelectionMode = ESelectionMode::Single});
 			SlateIM::AddTableColumn(TEXT("Name"), {.Label = TEXT("Name")});
 			SlateIM::AddTableColumn(TEXT("Type"), {.Label = TEXT("Type")});
 			{
@@ -812,7 +872,8 @@ void FSlateIMTestWidget::DrawTables()
 					SlateIM::VAlign(VAlign_Center);
 					SlateIM::Text(TEXT("Continent"));
 				}
-				if (SlateIM::BeginTableRowChildren())
+				static constexpr FLazyName NorthAmericaChildren = TEXT("NorthAmericaChildren");
+				if (SlateIM::BeginTableRowChildren({.ParentRowId = GetTypeHash(NorthAmericaChildren), .ExpansionOverride = ExpandForLink(ETreeExampleCity::None)}))
 				{
 					if (bShouldAddCanada)
 					{
@@ -829,29 +890,31 @@ void FSlateIMTestWidget::DrawTables()
 							SlateIM::Text(TEXT("Country"));
 						}
 						static constexpr FLazyName CanadaChildren = TEXT("CanadaChildren");
-						if (SlateIM::BeginTableRowChildren({.ParentRowId = GetTypeHash(CanadaChildren)}))
+						if (SlateIM::BeginTableRowChildren({.ParentRowId = GetTypeHash(CanadaChildren), .ExpansionOverride = ExpandForLink(ETreeExampleCity::Ottawa)}))
 						{
+							DrawCapitalRow(TEXT("Ottawa"), ETreeExampleCity::Ottawa);
+
 							if (SlateIM::NextTableCell())
 							{
 								SlateIM::VAlign(VAlign_Center);
-								SlateIM::Text(TEXT("British Columbia"));
+								SlateIM::Text(TEXT("British Columbia"), {.Color = StateColor});
 							}
 							if (SlateIM::NextTableCell())
 							{
 								SlateIM::VAlign(VAlign_Center);
-								SlateIM::Text(TEXT("Province"));
+								SlateIM::Text(TEXT("Province"), {.Color = StateColor});
 							}
 							if (SlateIM::BeginTableRowChildren({.ParentRowId = static_cast<uint32>(ChildRowId++)}))
 							{
 								if (SlateIM::NextTableCell())
 								{
 									SlateIM::VAlign(VAlign_Center);
-									SlateIM::Text(TEXT("Vancouver"));
+									SlateIM::Text(TEXT("Vancouver"), {.Color = CityColor});
 								}
 								if (SlateIM::NextTableCell())
 								{
 									SlateIM::VAlign(VAlign_Center);
-									SlateIM::Text(TEXT("City"));
+									SlateIM::Text(TEXT("City"), {.Color = CityColor});
 								}
 							}
 							SlateIM::EndTableRowChildren();
@@ -859,24 +922,51 @@ void FSlateIMTestWidget::DrawTables()
 							if (SlateIM::NextTableCell())
 							{
 								SlateIM::VAlign(VAlign_Center);
-								SlateIM::Text(TEXT("Quebec"));
+								SlateIM::Text(TEXT("Ontario"), {.Color = StateColor});
 							}
 							if (SlateIM::NextTableCell())
 							{
 								SlateIM::VAlign(VAlign_Center);
-								SlateIM::Text(TEXT("Province"));
+								SlateIM::Text(TEXT("Province"), {.Color = StateColor});
+							}
+							if (SlateIM::BeginTableRowChildren({.ParentRowId = static_cast<uint32>(ChildRowId++), .ExpansionOverride = ExpandForLink(ETreeExampleCity::Ottawa)}))
+							{
+								if (SlateIM::NextTableCell())
+								{
+									SlateIM::VAlign(VAlign_Center);
+									SlateIM::Text(TEXT("Toronto"), {.Color = CityColor});
+								}
+								if (SlateIM::NextTableCell())
+								{
+									SlateIM::VAlign(VAlign_Center);
+									SlateIM::Text(TEXT("City"), {.Color = CityColor});
+								}
+
+								DrawLinkedCityRow(TEXT("Ottawa"), ETreeExampleCity::Ottawa);
+							}
+							SlateIM::EndTableRowChildren();
+
+							if (SlateIM::NextTableCell())
+							{
+								SlateIM::VAlign(VAlign_Center);
+								SlateIM::Text(TEXT("Quebec"), {.Color = StateColor});
+							}
+							if (SlateIM::NextTableCell())
+							{
+								SlateIM::VAlign(VAlign_Center);
+								SlateIM::Text(TEXT("Province"), {.Color = StateColor});
 							}
 							if (SlateIM::BeginTableRowChildren({.ParentRowId = static_cast<uint32>(ChildRowId++)}))
 							{
 								if (SlateIM::NextTableCell())
 								{
 									SlateIM::VAlign(VAlign_Center);
-									SlateIM::Text(TEXT("Montreal"));
+									SlateIM::Text(TEXT("Montreal"), {.Color = CityColor});
 								}
 								if (SlateIM::NextTableCell())
 								{
 									SlateIM::VAlign(VAlign_Center);
-									SlateIM::Text(TEXT("City"));
+									SlateIM::Text(TEXT("City"), {.Color = CityColor});
 								}
 							}
 							SlateIM::EndTableRowChildren();
@@ -900,29 +990,48 @@ void FSlateIMTestWidget::DrawTables()
 					constexpr uint32 RowID = 0;
 #endif
 
-					if (SlateIM::BeginTableRowChildren({.ParentRowId = RowID}))
+					if (SlateIM::BeginTableRowChildren({.ParentRowId = RowID, .ExpansionOverride = ExpandForLink(ETreeExampleCity::Washington)}))
 					{
+						DrawCapitalRow(TEXT("Washington"), ETreeExampleCity::Washington);
+
 						if (SlateIM::NextTableCell())
 						{
 							SlateIM::VAlign(VAlign_Center);
-							SlateIM::Text(TEXT("North Carolina"));
+							SlateIM::Text(TEXT("District of Columbia"), {.Color = StateColor});
 						}
 						if (SlateIM::NextTableCell())
 						{
 							SlateIM::VAlign(VAlign_Center);
-							SlateIM::Text(TEXT("State"));
+							SlateIM::Text(TEXT("Federal District"), {.Color = StateColor});
+						}
+						static constexpr FLazyName DistrictOfColumbiaChildren = TEXT("DistrictOfColumbiaChildren");
+						if (SlateIM::BeginTableRowChildren({.ParentRowId = GetTypeHash(DistrictOfColumbiaChildren), .ExpansionOverride = ExpandForLink(ETreeExampleCity::Washington)}))
+						{
+							DrawLinkedCityRow(TEXT("Washington"), ETreeExampleCity::Washington);
+						}
+						SlateIM::EndTableRowChildren();
+
+						if (SlateIM::NextTableCell())
+						{
+							SlateIM::VAlign(VAlign_Center);
+							SlateIM::Text(TEXT("North Carolina"), {.Color = StateColor});
+						}
+						if (SlateIM::NextTableCell())
+						{
+							SlateIM::VAlign(VAlign_Center);
+							SlateIM::Text(TEXT("State"), {.Color = StateColor});
 						}
 						if (SlateIM::BeginTableRowChildren())
 						{
 							if (SlateIM::NextTableCell())
 							{
 								SlateIM::VAlign(VAlign_Center);
-								SlateIM::Text(TEXT("Cary"));
+								SlateIM::Text(TEXT("Cary"), {.Color = CityColor});
 							}
 							if (SlateIM::NextTableCell())
 							{
 								SlateIM::VAlign(VAlign_Center);
-								SlateIM::Text(TEXT("City"));
+								SlateIM::Text(TEXT("City"), {.Color = CityColor});
 							}
 						}
 						SlateIM::EndTableRowChildren();
@@ -930,24 +1039,24 @@ void FSlateIMTestWidget::DrawTables()
 						if (SlateIM::NextTableCell())
 						{
 							SlateIM::VAlign(VAlign_Center);
-							SlateIM::Text(TEXT("Washington"));
+							SlateIM::Text(TEXT("Washington"), {.Color = StateColor});
 						}
 						if (SlateIM::NextTableCell())
 						{
 							SlateIM::VAlign(VAlign_Center);
-							SlateIM::Text(TEXT("State"));
+							SlateIM::Text(TEXT("State"), {.Color = StateColor});
 						}
 						if (SlateIM::BeginTableRowChildren())
 						{
 							if (SlateIM::NextTableCell())
 							{
 								SlateIM::VAlign(VAlign_Center);
-								SlateIM::Text(TEXT("Bellevue"));
+								SlateIM::Text(TEXT("Bellevue"), {.Color = CityColor});
 							}
 							if (SlateIM::NextTableCell())
 							{
 								SlateIM::VAlign(VAlign_Center);
-								SlateIM::Text(TEXT("City"));
+								SlateIM::Text(TEXT("City"), {.Color = CityColor});
 							}
 						}
 						SlateIM::EndTableRowChildren();

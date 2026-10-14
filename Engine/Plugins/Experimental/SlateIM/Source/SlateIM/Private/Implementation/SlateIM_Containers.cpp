@@ -898,4 +898,133 @@ namespace SlateIM
 		}
 		EndTableRow();
 	}
+
+	namespace SetRowExpandedInternal
+	{
+		// Walks out from the innermost container, so a call from cell content (a cell stack box, or a border inside it) still finds the table.
+		// The first table-related container wins, so a call inside a table nested in another table's cell resolves to the inner table.
+		static TSharedPtr<SImTableView> GetActiveTable()
+		{
+			const TArray<FContainerNode>& ContainerStack = FSlateIMManager::Get().GetCurrentRoot().CurrentContainerStack;
+			for (int32 ContainerIndex = ContainerStack.Num() - 1; ContainerIndex >= 0; --ContainerIndex)
+			{
+				const TSharedPtr<ISlateIMContainer>& Container = ContainerStack[ContainerIndex].Widget;
+				if (!Container)
+				{
+					continue;
+				}
+				if (Container->IsA<SImTableView>())
+				{
+					return StaticCastSharedPtr<SImTableView>(Container);
+				}
+				if (Container->IsA<FSlateIMTableBody>())
+				{
+					return StaticCastSharedPtr<FSlateIMTableBody>(Container)->GetOwningTable();
+				}
+				if (Container->IsA<FSlateIMTableRow>())
+				{
+					return StaticCastSharedPtr<FSlateIMTableRow>(Container)->GetOwningTable();
+				}
+			}
+			return nullptr;
+		}
+
+		// Stops after the second match: two are enough to know the id is ambiguous
+		static void FindRowsRecursive(const TSharedRef<FSlateIMTableRow>& Row, uint32 RowId, TArray<TSharedRef<FSlateIMTableRow>, TInlineAllocator<2>>& OutMatches)
+		{
+			if (Row->GetRowId() == RowId)
+			{
+				OutMatches.Add(Row);
+			}
+			TArray<TSharedRef<FSlateIMTableRow>> ChildRows;
+			Row->GetChildRows(ChildRows);
+			for (const TSharedRef<FSlateIMTableRow>& Child : ChildRows)
+			{
+				if (OutMatches.Num() >= 2)
+				{
+					return;
+				}
+				FindRowsRecursive(Child, RowId, OutMatches);
+			}
+		}
+
+		// Row ids only have to be unique among siblings, so an id that names rows in two branches cannot tell which one the caller means and is refused
+		static TSharedPtr<FSlateIMTableRow> FindRowInTable(const TSharedPtr<SImTableView>& Table, uint32 RowId)
+		{
+			if (!Table)
+			{
+				return nullptr;
+			}
+			TSharedPtr<FSlateIMTableBody> Body = Table->GetBody();
+			if (!Body)
+			{
+				return nullptr;
+			}
+
+			TArray<TSharedRef<FSlateIMTableRow>, TInlineAllocator<2>> Matches;
+			for (const TSharedRef<FSlateIMTableRow>& TopRow : Body->GetTableRows())
+			{
+				if (Matches.Num() >= 2)
+				{
+					break;
+				}
+				FindRowsRecursive(TopRow, RowId, Matches);
+			}
+
+			if (Matches.Num() > 1)
+			{
+				UE_LOGF(LogSlateIM, Warning, "Row id %u is used by more than one row of the table; ids must be unique in the whole table to expand or scroll to a row", RowId);
+				return nullptr;
+			}
+			return Matches.IsEmpty() ? nullptr : TSharedPtr<FSlateIMTableRow>(Matches[0]);
+		}
+	}
+
+	bool SetRowExpanded(uint32 RowId, bool bExpanded)
+	{
+		if (RowId == 0)
+		{
+			return false;
+		}
+
+		TSharedPtr<FSlateIMTableRow> Row = SetRowExpandedInternal::FindRowInTable(SetRowExpandedInternal::GetActiveTable(), RowId);
+		if (!Row.IsValid())
+		{
+			return false;
+		}
+
+		if (TSharedPtr<ISlateIMContainer> Parent = Row->GetParent())
+		{
+			if (Parent->IsA<FSlateIMTableBody>())
+			{
+				StaticCastSharedPtr<FSlateIMTableBody>(Parent)->SetSavedExpansionState(RowId, bExpanded);
+			}
+			else if (Parent->IsA<FSlateIMTableRow>())
+			{
+				StaticCastSharedPtr<FSlateIMTableRow>(Parent)->SetSavedExpansionState(RowId, bExpanded);
+			}
+		}
+		if (TSharedPtr<SImTableView> OwningTable = Row->GetOwningTable())
+		{
+			OwningTable->SetItemExpansion(Row.ToSharedRef(), bExpanded);
+		}
+		return true;
+	}
+
+	bool RequestScrollRowIntoView(uint32 RowId)
+	{
+		if (RowId == 0)
+		{
+			return false;
+		}
+
+		TSharedPtr<SImTableView> Table = SetRowExpandedInternal::GetActiveTable();
+		TSharedPtr<FSlateIMTableRow> Row = SetRowExpandedInternal::FindRowInTable(Table, RowId);
+		if (!Row.IsValid() || !Table.IsValid())
+		{
+			return false;
+		}
+		Table->RequestScrollIntoView(Row.ToSharedRef());
+		return true;
+	}
 }

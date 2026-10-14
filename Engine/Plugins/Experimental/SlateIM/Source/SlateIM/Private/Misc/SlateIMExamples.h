@@ -52,6 +52,15 @@ private:
 	int32 TableExampleSelectedItem = INDEX_NONE;
 	TArray<int32> TableExampleSelectedItems;
 	bool bShouldAddCanada = true;
+	enum class ETreeExampleCity : uint8
+	{
+		None,
+		Ottawa,
+		Washington
+	};
+	ETreeExampleCity TreeExampleSelectedCity = ETreeExampleCity::None;
+	/** City a capital hyperlink asked for; on the next frame its parent rows are expanded and its row is scrolled into view */
+	ETreeExampleCity TreeExamplePendingLink = ETreeExampleCity::None;
 	bool bShouldAddChildRow = false;
 	int32 DrivenTreeLeadingRows = 0;
 	TSet<int32> DrivenTreeExpandedGroups;

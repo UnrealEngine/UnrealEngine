@@ -128,6 +128,12 @@ namespace SlateIM
 
 		TSharedPtr<WidgetType> GetWidget() { return Widget; }
 
+		/** Slot settings the widget is placed with this frame */
+		const FSlateIMSlotData& GetAlignmentData() const
+		{
+			return AlignmentData;
+		}
+
 		void UpdateWidget(TSharedPtr<WidgetType> NewWidget)
 		{
 			Widget = NewWidget;

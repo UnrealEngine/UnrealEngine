@@ -113,6 +113,17 @@ namespace SlateIM
 		const FButtonStyle* Style = nullptr;
 	};
 
+	// Sync with FSlateIMHyperlinkParams
+	struct FHyperlinkParams
+	{
+		/** Indicate if the hyperlink is enabled or not (grayed). */
+		bool bEnabled = true;
+
+		/** A Hyperlink Style to override the default style. Changes to the style after the first invocation
+		 * are not reflected; provide a new style object to update the visuals at runtime. */
+		const FHyperlinkStyle* Style = nullptr;
+	};
+
 	// Sync with FSlateIMCheckBoxParams
 	struct FCheckBoxParams
 	{
@@ -475,9 +486,27 @@ struct FSlateIMButtonParams
 
 	operator SlateIM::FButtonParams() const
 	{
-		return { 
+		return {
 			bEnabled,
-			nullptr 
+			nullptr
+		};
+	}
+};
+
+USTRUCT(BlueprintType)
+struct FSlateIMHyperlinkParams
+{
+	GENERATED_BODY()
+
+	/** Indicate if the hyperlink is enabled or not (grayed) */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "SlateIM")
+	bool bEnabled = true;
+
+	operator SlateIM::FHyperlinkParams() const
+	{
+		return {
+			bEnabled,
+			nullptr
 		};
 	}
 };

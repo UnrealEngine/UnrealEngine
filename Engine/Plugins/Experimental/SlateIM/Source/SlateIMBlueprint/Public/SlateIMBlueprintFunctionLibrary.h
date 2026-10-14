@@ -637,6 +637,20 @@ public:
 	}
 
 	/**
+	 * Display a hyperlink: underlined text that reads as a link rather than a button
+	 *
+	 * @param InText The text of the hyperlink
+	 * @param Params Additional parameters to construct this hyperlink
+	 *
+	 * @return Whether the user clicked the hyperlink this frame
+	 */
+	UFUNCTION(BlueprintCallable, Category = "SlateIM|Controls")
+	static bool Hyperlink(const FString& InText, const FSlateIMHyperlinkParams& Params)
+	{
+		return SlateIM::Hyperlink(InText, Params);
+	}
+
+	/**
 	 * Display a two-state checkbox
 	 *
 	 * @param InOutCurrentState The current state of the checkbox. Can provide a default value.

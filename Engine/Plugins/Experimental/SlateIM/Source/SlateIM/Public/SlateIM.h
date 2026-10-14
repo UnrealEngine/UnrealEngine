@@ -378,6 +378,28 @@ namespace SlateIM
 	SLATEIM_API void EndTableRowChildren();
 
 	/**
+	 * Programmatically set the expansion state of a row identified by its row id, overriding the user's
+	 * saved expansion state. Must be called between BeginTable() and EndTable(). Has no effect if the row
+	 * has not yet been instantiated this frame (in which case the call should be retried on a later frame,
+	 * once the surrounding rows have been drawn).
+	 *
+	 * @param RowId The id passed as ParentRowId to BeginTableRowChildren when the row was created. Unlike state saving, which only needs ids to be
+	 *              unique among siblings, this lookup needs the id to be unique in the whole table; an id used by more than one row is refused.
+	 * @param bExpanded True to expand, false to collapse.
+	 * @return True if exactly one matching row was found and its state updated.
+	 */
+	SLATEIM_API bool SetRowExpanded(uint32 RowId, bool bExpanded);
+
+	/**
+	 * Request that a row identified by its row id be scrolled into view on the next layout pass.
+	 * Must be called between BeginTable() and EndTable(). Has no effect if the row has not yet been
+	 * instantiated (in which case retry on a later frame). Like SetRowExpanded, the id must be unique in the whole table.
+	 *
+	 * @return True if exactly one matching row was found and the scroll request was issued.
+	 */
+	SLATEIM_API bool RequestScrollRowIntoView(uint32 RowId);
+
+	/**
 	 * Begin a container with a background image.
 	 *
 	 * Please use the method below with the struct-parameter.
@@ -793,6 +815,14 @@ namespace SlateIM
 	 * @return Whether the user clicked the button this frame
 	 */
 	SLATEIM_API bool Button(const FStringView& InText, const FButtonParams& Params = FButtonParams());
+
+	/**
+	 * Create a hyperlink that invokes its OnNavigate when clicked. Visually distinct from a button
+	 * (rendered as underlined inline text using FHyperlinkStyle).
+	 *
+	 * @return True the frame the hyperlink was clicked.
+	 */
+	SLATEIM_API bool Hyperlink(const FStringView& InText, const FHyperlinkParams& Params = FHyperlinkParams());
 
 	/**
 	 * Display a two-state checkbox

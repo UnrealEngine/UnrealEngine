@@ -18,6 +18,7 @@
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SImButton.h"
 #include "Widgets/SImCheckBox.h"
+#include "Widgets/SImHyperlink.h"
 #include "Widgets/Text/STextBlock.h"
 
 #if WITH_ENGINE
@@ -356,6 +357,53 @@ namespace SlateIM
 				{
 					ButtonWidget->SetButtonStyle(Params.Style);
 				}
+			}
+		}
+
+		if (!Params.bEnabled)
+		{
+			EndDisabledState();
+		}
+
+		return bWasClicked;
+	}
+
+	bool Hyperlink(const FStringView& InText, const FHyperlinkParams& Params)
+	{
+		if (!Params.bEnabled)
+		{
+			BeginDisabledState();
+		}
+
+		FWidgetScope<SImHyperlink> Scope;
+		TSharedPtr<SImHyperlink> Widget = Scope.GetWidget();
+
+		Scope.HashStringView(InText);
+		Scope.HashData(Params.Style);
+
+		bool bWasClicked = false;
+		if (!Widget)
+		{
+			Widget =
+				SNew(SImHyperlink)
+				.OnNavigate_Lambda([ActivationData = Scope.GetOrCreateActivationMetadata().ToWeakPtr()]()
+				{
+					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
+				});
+
+			Widget->SetText(InText);
+			Widget->SetHyperlinkStyle(Params.Style);
+
+			Scope.UpdateWidget(Widget);
+		}
+		else
+		{
+			bWasClicked = Scope.IsActivatedThisFrame();
+
+			if (Scope.IsDataHashDirty())
+			{
+				Widget->SetText(InText);
+				Widget->SetHyperlinkStyle(Params.Style);
 			}
 		}
 
