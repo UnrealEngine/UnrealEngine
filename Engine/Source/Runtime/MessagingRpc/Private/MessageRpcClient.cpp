@@ -4,13 +4,16 @@
 
 #include "Containers/ArrayBuilder.h"
 #include "Containers/Ticker.h"
+#include "IMessageRpcClient.h"
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
+#include "Misc/ScopeLock.h"
 
 #include "IMessageRpcCall.h"
 #include "MessageRpcDefines.h"
 #include "MessageRpcMessages.h"
 #include "RpcMessage.h"
+#include "Templates/SharedPointer.h"
 
 
 /* FMessageRpcClient structors
@@ -37,7 +40,22 @@ FMessageRpcClient::FMessageRpcClient(FMessageEndpointBuilder&& InEndpointBuilder
 
 FMessageRpcClient::~FMessageRpcClient()
 {
+	// The ticker and the message handlers may be running on another thread: both of these wait for them to return,
+	// and neither runs again afterwards. Nothing sends from here on: new calls are refused, and calls can no longer
+	// reach CancelCall.
 	FTSTicker::RemoveTicker(TickerHandle);
+	FMessageEndpoint::SafeRelease(MessageEndpoint);
+
+	// Refuse new calls first: failing the calls in flight runs
+	// their continuations, which may make another call.
+	{
+		FScopeLock Lock(&CallsLock);
+		bDestroying = true;
+	}
+
+	// Fail the calls still in flight: an unfulfilled promise
+	// asserts when it is destroyed.
+	Disconnect();
 }
 
 
@@ -46,25 +64,19 @@ FMessageRpcClient::~FMessageRpcClient()
 
 void FMessageRpcClient::Connect(const FMessageAddress& InServerAddress)
 {
-	Disconnect();
-	ServerAddress = InServerAddress;
+	SetServerAddress(InServerAddress);
 }
 
 
 void FMessageRpcClient::Disconnect()
 {
-	for (TMap<FGuid, TSharedPtr<IMessageRpcCall>>::TIterator It(Calls); It; ++It)
-	{
-		It.Value()->TimeOut();
-	}
-
-	Calls.Empty();
-	ServerAddress.Invalidate();
+	SetServerAddress(FMessageAddress());
 }
 
 
 bool FMessageRpcClient::IsConnected() const
 {
+	FScopeLock Lock(&CallsLock);
 	return ServerAddress.IsValid();
 }
 
@@ -72,23 +84,55 @@ bool FMessageRpcClient::IsConnected() const
 /* FMessageRpcClient implementation
  *****************************************************************************/
 
+void FMessageRpcClient::SetServerAddress(const FMessageAddress& InServerAddress)
+{
+	TMap<FGuid, TSharedPtr<IMessageRpcCall>> DroppedCalls;
+	{
+		FScopeLock Lock(&CallsLock);
+		DroppedCalls = MoveTemp(Calls);
+		Calls.Reset();
+		ServerAddress = InServerAddress;
+	}
+
+	// Last, since a continuation may release the last reference to the client.
+	for (TPair<FGuid, TSharedPtr<IMessageRpcCall>>& Pair : DroppedCalls)
+	{
+		Pair.Value->TimeOut();
+	}
+}
+
+
 TSharedPtr<IMessageRpcCall> FMessageRpcClient::FindCall(const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
 	auto Request = static_cast<const FRpcMessage*>(Context->GetMessage());
+
+	FScopeLock Lock(&CallsLock);
 	return Calls.FindRef(Request->CallId);
 }
 
 
 void FMessageRpcClient::SendCall(const TSharedPtr<IMessageRpcCall>& Call)
 {
-	if (ServerAddress.IsValid())
+	FMessageAddress Address;
+	{
+		FScopeLock Lock(&CallsLock);
+		Address = ServerAddress;
+	}
+
+	SendCall(Call, Address);
+}
+
+
+void FMessageRpcClient::SendCall(const TSharedPtr<IMessageRpcCall>& Call, const FMessageAddress& InServerAddress)
+{
+	if (InServerAddress.IsValid())
 	{
 		MessageEndpoint->Send(
 			Call->ConstructMessage(),
 			Call->GetMessageType(),
 			EMessageFlags::None,
 			nullptr,
-			TArrayBuilder<FMessageAddress>().Add(ServerAddress),
+			TArrayBuilder<FMessageAddress>().Add(InServerAddress),
 			FTimespan::Zero(),
 			FDateTime::MaxValue()
 		);
@@ -101,19 +145,48 @@ void FMessageRpcClient::SendCall(const TSharedPtr<IMessageRpcCall>& Call)
 
 void FMessageRpcClient::AddCall(const TSharedRef<IMessageRpcCall>& Call)
 {
-	Calls.Add(Call->GetId(), Call);
-	SendCall(Call);
+	// Registered before it is sent, so a reply arriving on the recipient thread always finds it.
+	FMessageAddress Address;
+	bool bRefused = false;
+	{
+		FScopeLock Lock(&CallsLock);
+		bRefused = bDestroying;
+		if (!bRefused)
+		{
+			Calls.Add(Call->GetId(), Call);
+			Address = ServerAddress;
+		}
+	}
+
+	if (bRefused)
+	{
+		// Made from a continuation while the client is being destroyed: fail it now, since nothing would complete it.
+		Call->TimeOut();
+		return;
+	}
+
+	SendCall(Call, Address);
 }
 
 
 void FMessageRpcClient::CancelCall(const FGuid& CallId)
 {
 	TSharedPtr<IMessageRpcCall> Call;
-	
-	if (Calls.RemoveAndCopyValue(CallId, Call))
+	FMessageAddress Address;
 	{
-		MessageEndpoint->Send(FMessageEndpoint::MakeMessage<FMessageRpcCancel>(CallId), ServerAddress);
+		FScopeLock Lock(&CallsLock);
+		if (!Calls.RemoveAndCopyValue(CallId, Call))
+		{
+			return;
+		}
+		Address = ServerAddress;
 	}
+
+	MessageEndpoint->Send(FMessageEndpoint::MakeMessage<FMessageRpcCancel>(CallId), Address);
+
+	// Removing the call made this the only path that completes it; leaving its promise unfulfilled would assert
+	// when the caller drops the result. It resolves to the default result.
+	Call->TimeOut();
 }
 
 
@@ -122,7 +195,11 @@ void FMessageRpcClient::CancelCall(const FGuid& CallId)
 
 void FMessageRpcClient::HandleProgressMessage(const FMessageRpcProgress& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	TSharedPtr<IMessageRpcCall> Call = Calls.FindRef(Message.CallId);
+	TSharedPtr<IMessageRpcCall> Call;
+	{
+		FScopeLock Lock(&CallsLock);
+		Call = Calls.FindRef(Message.CallId);
+	}
 
 	if (Call.IsValid())
 	{
@@ -144,8 +221,13 @@ void FMessageRpcClient::HandleRpcMessages(const TSharedRef<IMessageContext, ESPM
 	{
 		auto Request = static_cast<const FRpcMessage*>(Context->GetMessage());
 		TSharedPtr<IMessageRpcCall> Call;
+		bool bFound = false;
+		{
+			FScopeLock Lock(&CallsLock);
+			bFound = Calls.RemoveAndCopyValue(Request->CallId, Call);
+		}
 
-		if (Calls.RemoveAndCopyValue(Request->CallId, Call))
+		if (bFound)
 		{
 			Call->Complete(Context);
 		}
@@ -159,19 +241,39 @@ bool FMessageRpcClient::HandleTicker(float DeltaTime)
 
 	const FDateTime UtcNow = FDateTime::UtcNow();
 
-	for (TMap<FGuid, TSharedPtr<IMessageRpcCall>>::TIterator It(Calls); It; ++It)
+	TArray<TSharedPtr<IMessageRpcCall>> TimedOutCalls;
+	TArray<TSharedPtr<IMessageRpcCall>> RetriedCalls;
+	FMessageAddress Address;
 	{
-		auto Call = It.Value();
-		
-		if ((UtcNow - Call->GetTimeCreated()) > FTimespan::FromSeconds(MESSAGE_RPC_RETRY_TIMEOUT))
+		FScopeLock Lock(&CallsLock);
+		Address = ServerAddress;
+
+		for (TMap<FGuid, TSharedPtr<IMessageRpcCall>>::TIterator It(Calls); It; ++It)
 		{
-			It.RemoveCurrent();
-			Call->TimeOut();
+			const TSharedPtr<IMessageRpcCall>& Call = It.Value();
+
+			if ((UtcNow - Call->GetTimeCreated()) > FTimespan::FromSeconds(MESSAGE_RPC_RETRY_TIMEOUT))
+			{
+				TimedOutCalls.Add(Call);
+				It.RemoveCurrent();
+			}
+			else if ((UtcNow - Call->GetLastUpdated()) > FTimespan::FromSeconds(MESSAGE_RPC_RETRY_INTERVAL))
+			{
+				RetriedCalls.Add(Call);
+			}
 		}
-		else if ((UtcNow - Call->GetLastUpdated()) > FTimespan::FromSeconds(MESSAGE_RPC_RETRY_INTERVAL))
-		{
-			SendCall(Call);
-		}
+	}
+
+	for (const TSharedPtr<IMessageRpcCall>& Call : RetriedCalls)
+	{
+		SendCall(Call, Address);
+	}
+
+	// Send timeout calls last. In case this drops the last client
+	// reference running destructor is safe from here on.
+	for (const TSharedPtr<IMessageRpcCall>& Call : TimedOutCalls)
+	{
+		Call->TimeOut();
 	}
 
 	return true;

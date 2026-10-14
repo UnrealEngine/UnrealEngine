@@ -5,12 +5,15 @@
 #include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "HAL/CriticalSection.h"
 #include "IMessageContext.h"
 #include "IMessageRpcServer.h"
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/TopLevelAssetPath.h"
+
+#include <atomic>
 
 class FMessageEndpoint;
 class FMessagingRpcModule;
@@ -25,6 +28,16 @@ struct FMessageRpcCancel;
 
 /**
  * Implements an RPC server.
+ *
+ * Threading: AddHandler/RegisterHandler, SetSendProgressUpdate and Ping may be called from any thread. Requests and
+ * cancels are handled on the endpoint's recipient thread (the thread that created the server); replies and progress
+ * are sent from the core ticker. The call table and handler map are guarded by CallsLock, which is never held while a
+ * handler, delegate or send runs.
+ * OnNoHandler/OnNoHandlerWithPathName return unguarded delegates that run on the recipient thread: bind them before
+ * the server receives requests, or on that thread.
+ *
+ * The last reference may also be released on any thread, but the destructor then blocks until all messages has been
+ * processed (HandleRequest or OnNoHandler). Do not release it while holding a lock that a call's continuation can take.
  */
 class FMessageRpcServer
 	: public IMessageRpcServer
@@ -90,6 +103,9 @@ private:
 
 private:
 
+	/** Guards Handlers and Returns. */
+	mutable FCriticalSection CallsLock;
+
 	/** Registered request message handlers. */
 	TMap<FTopLevelAssetPath, TSharedPtr<IMessageRpcHandler>> Handlers;
 
@@ -108,5 +124,5 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FTSTicker::FDelegateHandle TickerHandle;
 
 	/** If the server sends progress updates. */
-	bool bSendProgress = true;
+	std::atomic<bool> bSendProgress = true;
 };

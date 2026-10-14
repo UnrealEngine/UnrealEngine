@@ -11,11 +11,23 @@
 #include "Async/IAsyncTask.h"
 #include "Async/Future.h"
 #include "Async/AsyncResult.h"
+#include "HAL/CriticalSection.h"
+#include "Misc/ScopeLock.h"
+#include "Templates/SharedPointer.h"
+
+#include <atomic>
 
 /**
  * Interface for RPC clients.
+ *
+ * Clients must be owned by a shared pointer (IMessagingRpcModule::CreateRpcClient returns one): a call refers back to
+ * its client weakly, so that cancelling it after the client is gone does nothing.
+ *
+ * Calls may be made from any thread, but a call's OnProgressChanged delegate is unguarded and runs on the client's
+ * recipient thread (the thread that created it): bind it on that thread.
  */
 class IMessageRpcClient
+	: public TSharedFromThis<IMessageRpcClient>
 {
 	/** Abstract base class for RPC calls. */
 	class FCall
@@ -25,9 +37,11 @@ class IMessageRpcClient
 	{
 	public:
 
+		// LastUpdated starts at creation, so the client's first resend comes a full retry interval after the call.
 		FCall()
-			: State(EAsyncTaskState::Running)
-			, TimeCreated(FDateTime::UtcNow())
+			: LastUpdated(FDateTime::UtcNow())
+			, State(EAsyncTaskState::Running)
+			, TimeCreated(LastUpdated)
 		{ }
 
 	public:
@@ -41,11 +55,13 @@ class IMessageRpcClient
 
 		virtual TOptional<float> GetCompletion() override
 		{
+			FScopeLock Lock(&ProgressLock);
 			return Completion;
 		}
 
 		virtual FText GetStatusText() override
 		{
+			FScopeLock Lock(&ProgressLock);
 			return StatusText;
 		}
 
@@ -58,7 +74,15 @@ class IMessageRpcClient
 
 		virtual void Cancel() override
 		{
-			State = EAsyncTaskState::Cancelled;
+			// A finished call has nothing left to cancel, and must not reach a client that has failed it on the way out.
+			// Otherwise it is marked cancelled before the delegate runs: the delegate completes the call (see
+			// FMessageRpcClient::CancelCall), and anything that sees the future become ready must already see the call
+			// as cancelled. TimeOut leaves this state alone.
+			EAsyncTaskState Expected = EAsyncTaskState::Running;
+			if (!State.compare_exchange_strong(Expected, EAsyncTaskState::Cancelled))
+			{
+				return;
+			}
 			CanceledDelegate.ExecuteIfBound();
 		}
 
@@ -71,6 +95,7 @@ class IMessageRpcClient
 
 		virtual FDateTime GetLastUpdated() const override
 		{
+			FScopeLock Lock(&ProgressLock);
 			return LastUpdated;
 		}
 
@@ -81,18 +106,29 @@ class IMessageRpcClient
 
 		virtual void UpdateProgress(float InCompletion, const FText& InStatusText) override
 		{
-			Completion = InCompletion;
-			StatusText = InStatusText;
-			LastUpdated = FDateTime::UtcNow();
+			{
+				FScopeLock Lock(&ProgressLock);
+				Completion = InCompletion;
+				StatusText = InStatusText;
+				LastUpdated = FDateTime::UtcNow();
+			}
 
+			// Outside the lock: the delegate may read the progress back, or call into the client.
 			ProgressChangedDelegate.ExecuteIfBound();
 		}
 
 	protected:
 
+		/**
+		 * Guards Completion, StatusText and LastUpdated: the client updates them on its recipient thread, while the
+		 * caller may read them on any thread. Nothing is called while it is held.
+		 */
+		mutable FCriticalSection ProgressLock;
+
 		float Completion;
 		FDateTime LastUpdated;
-		EAsyncTaskState State;
+		/** Atomic because the caller may cancel while the client completes or times out the call on another thread. */
+		std::atomic<EAsyncTaskState> State;
 		FText StatusText;
 		FDateTime TimeCreated;
 
@@ -123,14 +159,18 @@ class IMessageRpcClient
 
 		virtual void Complete(const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& ResponseContext) override
 		{
-			if (ResponseContext->GetMessageTypeInfo() == RpcType::FResponse::StaticStruct())
+			const bool bSucceeded = ResponseContext->GetMessageTypeInfo() == RpcType::FResponse::StaticStruct();
+
+			// Cancel may have won the race with this reply after the reply took the call out of the client's table,
+			// leaving CancelCall nothing to complete. The call then stays cancelled and resolves to the default result,
+			// as CancelCall would have done.
+			EAsyncTaskState Expected = EAsyncTaskState::Running;
+			if (State.compare_exchange_strong(Expected, bSucceeded ? EAsyncTaskState::Completed : EAsyncTaskState::Failed) && bSucceeded)
 			{
-				State = EAsyncTaskState::Completed;
 				Promise.SetValue(static_cast<const typename RpcType::FResponse*>(ResponseContext->GetMessage())->Result);
 			}
 			else
 			{
-				State = EAsyncTaskState::Failed;
 				Promise.SetValue(typename RpcType::FResult());
 			}
 		}
@@ -162,7 +202,9 @@ class IMessageRpcClient
 
 		virtual void TimeOut() override
 		{
-			State = EAsyncTaskState::Failed;
+			// A cancelled call is completed through here too (FMessageRpcClient::CancelCall); keep it reported as cancelled.
+			EAsyncTaskState Expected = EAsyncTaskState::Running;
+			State.compare_exchange_strong(Expected, EAsyncTaskState::Failed);
 			Promise.SetValue(typename RpcType::FResult());
 		}
 
@@ -215,9 +257,20 @@ public:
 		{
 			AddCall(Call);
 
-			Call->OnCancelled().BindLambda([this, CallId]() {
-				CancelCall(CallId);
-			});	
+			// A client being destroyed has no shared instance left. For reentrant calls
+			// (a call that adds another call in it's continuation) this could crash when 
+			// asking for a weak pointer. In that case there is nothing to cancel.
+			if (DoesSharedInstanceExist())
+			{
+				Call->OnCancelled().BindLambda([WeakClient = AsWeak(), CallId]()
+				{
+					// Make sure the client still exist
+					if (TSharedPtr<IMessageRpcClient> Client = WeakClient.Pin())
+					{
+						Client->CancelCall(CallId);
+					}
+				});
+			}
 		}
 
 		return TAsyncResult<typename RpcType::FResult>(Call->GetFuture(), Call, Call);

@@ -8,6 +8,7 @@
 #include "IMessageRpcHandler.h"
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
+#include "Misc/ScopeLock.h"
 
 #include "RpcMessage.h"
 #include "MessageRpcDefines.h"
@@ -35,7 +36,11 @@ FMessageRpcServer::FMessageRpcServer(FMessageEndpointBuilder&& InEndpointBuilder
 
 FMessageRpcServer::~FMessageRpcServer()
 {
+	// The ticker and the message handler may be running on another thread: both of these wait for them to return,
+	// and neither runs again afterwards. Otherwise the endpoint, which GetEndpoint may share, keeps calling into the
+	// server after its lock and tables are gone.
 	FTSTicker::RemoveTicker(TickerHandle);
+	FMessageEndpoint::SafeRelease(MessageEndpoint);
 }
 
 
@@ -49,6 +54,7 @@ TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> FMessageRpcServer::GetEndpoint
 
 void FMessageRpcServer::AddHandler(const FTopLevelAssetPath& RequestMessageType, const TSharedRef<IMessageRpcHandler>& Handler)
 {
+	FScopeLock Lock(&CallsLock);
 	Handlers.Add(RequestMessageType, Handler);
 }
 
@@ -73,7 +79,7 @@ FOnMessagePathNameRpcNoHandler& FMessageRpcServer::OnNoHandlerWithPathName()
 
 void FMessageRpcServer::SetSendProgressUpdate(bool InSendProgress)
 {
-	bSendProgress = InSendProgress;
+	bSendProgress.store(InSendProgress);
 }
 
 void FMessageRpcServer::Ping(const FMessageAddress& Recipient)
@@ -90,8 +96,13 @@ void FMessageRpcServer::Ping(const FMessageAddress& Recipient)
 void FMessageRpcServer::ProcessCancelation(const FMessageRpcCancel& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
 	FReturnInfo ReturnInfo;
+	bool bFound = false;
+	{
+		FScopeLock Lock(&CallsLock);
+		bFound = Returns.RemoveAndCopyValue(Message.CallId, ReturnInfo);
+	}
 
-	if (Returns.RemoveAndCopyValue(Message.CallId, ReturnInfo))
+	if (bFound)
 	{
 		ReturnInfo.Return->Cancel();
 	}
@@ -103,10 +114,16 @@ void FMessageRpcServer::ProcessRequest(const TSharedRef<IMessageContext, ESPMode
 	auto Message = (FRpcMessage*)Context->GetMessage();
 	const FTopLevelAssetPath MessageType = Context->GetMessageTypePathName();
 
-	if (!Handlers.Contains(MessageType))
+	bool bHasHandler = false;
+	{
+		FScopeLock Lock(&CallsLock);
+		bHasHandler = Handlers.Contains(MessageType);
+	}
+
+	if (!bHasHandler)
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		// Keeping checking and executing NoHandlerDelegate for backwards compatibility 
+		// Keeping checking and executing NoHandlerDelegate for backwards compatibility
 		if (!NoHandlerDelegateWithPathName.IsBound() && !NoHandlerDelegate.IsBound())
 		{
 			return;
@@ -117,7 +134,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	auto Handler = Handlers.FindRef(MessageType);
+	// Looked up again: the no-handler delegates may have registered one.
+	TSharedPtr<IMessageRpcHandler> Handler;
+	{
+		FScopeLock Lock(&CallsLock);
+		Handler = Handlers.FindRef(MessageType);
+	}
 
 	if (Handler.IsValid())
 	{
@@ -128,6 +150,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			ReturnInfo.Return = Handler->HandleRequest(Context);
 		}
 
+		FScopeLock Lock(&CallsLock);
 		Returns.Add(Message->CallId, ReturnInfo);
 	}
 	else
@@ -199,22 +222,40 @@ bool FMessageRpcServer::HandleTicker(float DeltaTime)
     QUICK_SCOPE_CYCLE_COUNTER(STAT_FMessageRpcServer_HandleTicker);
 
 	const FDateTime UtcNow = FDateTime::UtcNow();
+	const bool bProgress = bSendProgress.load();
 
-	for (TMap<FGuid, FReturnInfo>::TIterator It(Returns); It; ++It)
+	// Collected under the lock and sent after it is released.
+	TArray<TPair<FGuid, FReturnInfo>> Results;
+	TArray<TPair<FGuid, FReturnInfo>> Progresses;
 	{
-		FReturnInfo& ReturnInfo = It.Value();
+		FScopeLock Lock(&CallsLock);
 
-		if (ReturnInfo.Return->IsReady())
+		for (TMap<FGuid, FReturnInfo>::TIterator It(Returns); It; ++It)
 		{
-			SendResult(It.Key(), ReturnInfo);
-			It.RemoveCurrent();
+			FReturnInfo& ReturnInfo = It.Value();
+
+			if (ReturnInfo.Return->IsReady())
+			{
+				Results.Emplace(It.Key(), MoveTemp(ReturnInfo));
+				It.RemoveCurrent();
+			}
+			else if (bProgress &&
+				(UtcNow - ReturnInfo.LastProgressSent > FTimespan::FromSeconds(MESSAGE_RPC_PROGRESS_INTERVAL)))
+			{
+				Progresses.Emplace(It.Key(), ReturnInfo);
+				ReturnInfo.LastProgressSent = UtcNow;
+			}
 		}
-		else if (bSendProgress &&
-			(UtcNow - ReturnInfo.LastProgressSent > FTimespan::FromSeconds(MESSAGE_RPC_PROGRESS_INTERVAL)))
-		{
-			SendProgress(It.Key(), ReturnInfo);
-			ReturnInfo.LastProgressSent = UtcNow;
-		}
+	}
+
+	for (const TPair<FGuid, FReturnInfo>& Result : Results)
+	{
+		SendResult(Result.Key, Result.Value);
+	}
+
+	for (const TPair<FGuid, FReturnInfo>& Progress : Progresses)
+	{
+		SendProgress(Progress.Key, Progress.Value);
 	}
 
 	return true;
