@@ -211,6 +211,99 @@ bool FMovieSceneCustomSchedulerTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneSchedulerForcePrePostTaskTest,
+		"System.Engine.Sequencer.EntitySystem.SchedulerForcePrePostTask",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMovieSceneSchedulerForcePrePostTaskTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MovieScene;
+
+	FComponentRegistry ComponentRegistry;
+	FEntityManager EntityManager;
+	FEntitySystemScheduler Scheduler(&EntityManager);
+
+	EntityManager.SetComponentRegistry(&ComponentRegistry);
+
+	TComponentTypeID<int> IntComponent = ComponentRegistry.NewComponentType<int>(TEXT("Integer"));
+	TComponentTypeID<float> FloatComponent = ComponentRegistry.NewComponentType<float>(TEXT("Float"));
+	TComponentTypeID<double> DoubleComponent = ComponentRegistry.NewComponentType<double>(TEXT("Double"));
+
+	// No entity has FloatComponent, so every task below that reads it has no allocations to iterate
+	for (int32 Index = 0; Index < 16; ++Index)
+	{
+		FEntityBuilder()
+		.Add(IntComponent, Index)
+		.CreateEntity(&EntityManager);
+	}
+
+	struct FCountPrePostTask
+	{
+		int32* PreTaskCount;
+		int32* PostTaskCount;
+
+		void ForEachEntity(int InInt, float InFloat) const
+		{
+		}
+		void PreTask()
+		{
+			++(*PreTaskCount);
+		}
+		void PostTask()
+		{
+			++(*PostTaskCount);
+		}
+	};
+
+	int32 PreTaskCount = 0, PostTaskCount = 0;
+	int32 FilteredPreTaskCount = 0, FilteredPostTaskCount = 0;
+	int32 UnforcedPreTaskCount = 0, UnforcedPostTaskCount = 0;
+
+	Scheduler.BeginConstruction();
+
+	Scheduler.BeginSystem(0);
+	{
+		FEntityTaskBuilder()
+		.Read(IntComponent)
+		.Read(FloatComponent)
+		.SetParams(FTaskParams(TEXT("Forced Pre/Post")).ForcePrePostTask())
+		.Schedule_PerEntity<FCountPrePostTask>(&EntityManager, &Scheduler, &PreTaskCount, &PostTaskCount);
+	}
+	Scheduler.EndSystem(0);
+
+	Scheduler.BeginSystem(1);
+	{
+		FEntityTaskBuilder()
+		.Read(IntComponent)
+		.Read(FloatComponent)
+		.FilterNone({ DoubleComponent })
+		.SetParams(FTaskParams(TEXT("Filtered Forced Pre/Post")).ForcePrePostTask())
+		.Schedule_PerEntity<FCountPrePostTask>(&EntityManager, &Scheduler, &FilteredPreTaskCount, &FilteredPostTaskCount);
+	}
+	Scheduler.EndSystem(1);
+
+	Scheduler.BeginSystem(2);
+	{
+		FEntityTaskBuilder()
+		.Read(IntComponent)
+		.Read(FloatComponent)
+		.Schedule_PerEntity<FCountPrePostTask>(&EntityManager, &Scheduler, &UnforcedPreTaskCount, &UnforcedPostTaskCount);
+	}
+	Scheduler.EndSystem(2);
+
+	Scheduler.EndConstruction();
+
+	Scheduler.ExecuteTasks();
+
+	TestEqual(TEXT("TEntityTaskComponents PreTask runs with ForcePrePostTask and no matching entities"), PreTaskCount, 1);
+	TestEqual(TEXT("TEntityTaskComponents PostTask runs with ForcePrePostTask and no matching entities"), PostTaskCount, 1);
+	TestEqual(TEXT("TFilteredEntityTask PreTask runs with ForcePrePostTask and no matching entities"), FilteredPreTaskCount, 1);
+	TestEqual(TEXT("TFilteredEntityTask PostTask runs with ForcePrePostTask and no matching entities"), FilteredPostTaskCount, 1);
+	TestEqual(TEXT("PreTask does not run without ForcePrePostTask when there are no matching entities"), UnforcedPreTaskCount, 0);
+	TestEqual(TEXT("PostTask does not run without ForcePrePostTask when there are no matching entities"), UnforcedPostTaskCount, 0);
+
+	return true;
+}
+
 #undef LOCTEXT_NAMESPACE
 
 #endif // WITH_DEV_AUTOMATION_TESTS
