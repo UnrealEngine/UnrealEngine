@@ -55,6 +55,9 @@ namespace MetasoundParameterPackPrivate
 	template <typename T, int32 MaxNumItems = 0>
 	struct FMetasoundParameterPackItem : public FMetasoundParameterPackItemBase
 	{
+		// The generator reads the payload back as the registered type, which for enums is the TEnum wrapper.
+		static_assert(!std::is_enum_v<T>, "Wrap enums in their Metasound::TEnum type, e.g. FEnumMyEnum(Value).");
+
 		using ThisType = FMetasoundParameterPackItem<T,MaxNumItems>;
 		FMetasoundParameterPackItem(const FName& InName, const FName& InTypeName, const T& InValue)
 			: FMetasoundParameterPackItemBase(InName, InTypeName, SizeOfParam(InValue), offsetof(FMetasoundParameterPackItem<ThisType>, Value))
