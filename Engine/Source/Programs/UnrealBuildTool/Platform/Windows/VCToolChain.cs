@@ -2422,32 +2422,7 @@ namespace UnrealBuildTool
 					CompileAction.Arguments.Add(CompileEnvironment.AdditionalArguments);
 				}
 
-				if (Target.WindowsPlatform.Compiler.IsClang())
-				{
-					// If we are using the AutoRTFM compiler, we make the compile action depend on the version of the compiler itself.
-					// This lets us update the compiler (which might not cause a version update of the compiler, which instead tracks
-					// the LLVM versioning scheme that Clang uses), but ensure that we rebuild the source if the compiler has changed.
-					// AutoRTFM also depends on external mapping files, which requires a full rebuild when changed.
-					if (CompileEnvironment.bUseAutoRTFMCompiler)
-					{
-						FileReference? CompilerPath = GetCppCompilerPath();
-						if (null != CompilerPath)
-						{
-							CompileAction.AdditionalPrerequisiteItems.Add(FileItem.GetItemByFileReference(CompilerPath));
-							foreach (FileItem File in CompileEnvironment.AutoRTFMExternalMappingFiles)
-							{
-								CompileAction.AdditionalPrerequisiteItems.Add(File);
-								CompileAction.Arguments.Add($"-Xclang -autortfm-mappings -Xclang \"{NormalizeCommandLinePath(File.Location, CompileEnvironment.RootPaths)}\"");
-							}
-
-							if (CompileEnvironment.AutoRTFMModuleDefaultsFile != null)
-							{
-								CompileAction.AdditionalPrerequisiteItems.Add(CompileEnvironment.AutoRTFMModuleDefaultsFile);
-								CompileAction.Arguments.Add($"-Xclang -autortfm-module-defaults -Xclang \"{NormalizeCommandLinePath(CompileEnvironment.AutoRTFMModuleDefaultsFile.Location, CompileEnvironment.RootPaths)}\"");
-							}
-						}
-					}
-				}
+				AddAutoRTFMArguments(CompileEnvironment, CompileAction);
 
 				if (CompileEnvironment.FileInlineSourceMap.TryGetValue(SourceFile, out HashSet<FileItem>? InlinedFiles))
 				{
@@ -2559,6 +2534,41 @@ namespace UnrealBuildTool
 			Result.CompiledModuleInterfaces.AddRange(Actions.Where(x => x.CompiledModuleInterfaceFile != null).Select(x => x.CompiledModuleInterfaceFile!));
 			Result.PrecompiledHeaderFile = Actions.Select(x => x.CreatePchFile).Where(x => x != null).FirstOrDefault();
 			return Result;
+		}
+
+		/// <summary>
+		/// Adds the AutoRTFM compiler arguments and prerequisites to a compile action. Every compile action that can run
+		/// with the AutoRTFM compiler needs these, because without the module defaults file every unannotated declaration
+		/// takes the overall default mode, and without the external mapping files mapped functions appear to have no
+		/// closed variant.
+		/// </summary>
+		private void AddAutoRTFMArguments(CppCompileEnvironment CompileEnvironment, VCCompileAction CompileAction)
+		{
+			if (!Target.WindowsPlatform.Compiler.IsClang() || !CompileEnvironment.bUseAutoRTFMCompiler)
+			{
+				return;
+			}
+
+			// If we are using the AutoRTFM compiler, we make the compile action depend on the version of the compiler itself.
+			// This lets us update the compiler (which might not cause a version update of the compiler, which instead tracks
+			// the LLVM versioning scheme that Clang uses), but ensure that we rebuild the source if the compiler has changed.
+			// AutoRTFM also depends on external mapping files, which requires a full rebuild when changed.
+			FileReference? CompilerPath = GetCppCompilerPath();
+			if (null != CompilerPath)
+			{
+				CompileAction.AdditionalPrerequisiteItems.Add(FileItem.GetItemByFileReference(CompilerPath));
+				foreach (FileItem File in CompileEnvironment.AutoRTFMExternalMappingFiles)
+				{
+					CompileAction.AdditionalPrerequisiteItems.Add(File);
+					CompileAction.Arguments.Add($"-Xclang -autortfm-mappings -Xclang \"{NormalizeCommandLinePath(File.Location, CompileEnvironment.RootPaths)}\"");
+				}
+
+				if (CompileEnvironment.AutoRTFMModuleDefaultsFile != null)
+				{
+					CompileAction.AdditionalPrerequisiteItems.Add(CompileEnvironment.AutoRTFMModuleDefaultsFile);
+					CompileAction.Arguments.Add($"-Xclang -autortfm-module-defaults -Xclang \"{NormalizeCommandLinePath(CompileEnvironment.AutoRTFMModuleDefaultsFile.Location, CompileEnvironment.RootPaths)}\"");
+				}
+			}
 		}
 
 		protected virtual void ModifyFinalCompileAction(VCCompileAction CompileAction, CppCompileEnvironment CompileEnvironment, FileItem SourceFile, DirectoryReference OutputDir, string ModuleName)
@@ -3215,6 +3225,7 @@ namespace UnrealBuildTool
 
 			VCCompileAction BaseCompileAction = CreateBaseCompileAction(CompileEnvironment);
 			AppendCLArguments_CPP(CompileEnvironment, BaseCompileAction.Arguments);
+			AddAutoRTFMArguments(CompileEnvironment, BaseCompileAction);
 			BaseCompileAction.AdditionalPrerequisiteItems.AddRange(CompileEnvironment.AdditionalPrerequisites); // Primarily for ispc.generated.h files
 			Graph.AddAction(new VcSpecificFileAction(SourceDir, OutputDir, BaseCompileAction, CompileEnvironment));
 		}
