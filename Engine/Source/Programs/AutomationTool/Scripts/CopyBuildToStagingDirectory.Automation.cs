@@ -1041,6 +1041,29 @@ namespace AutomationScripts
 			return false;
 		}
 
+		// Bounded waits and retries for a ZenServer that may be tearing down or relaunching under LimitProcessLifetime.
+		private const int ZenStageLaunchMaxAttempts = 3;
+		private static readonly TimeSpan ZenStageReadyTimeout = TimeSpan.FromSeconds(25);
+		private static readonly TimeSpan ZenStageReadyPollInterval = TimeSpan.FromSeconds(1);
+
+		/// <summary>
+		/// Makes sure ZenServer is ready for SC's project store before staging sends it oplog requests.
+		/// </summary>
+		private static void EnsureZenServerReadyForStage(ProjectParams Params, DeploymentContext SC, string PackageStoreFileArgName,
+			string PackageStoreFileArgValue)
+		{
+			GetZenHostNameAndPort(SC, out string SocketHostNameAndPort, out _);
+
+			if (!WaitForZenServerRunning(SocketHostNameAndPort, ZenStageReadyTimeout, ZenStageReadyPollInterval)
+				&& !EnsureZenServerForStage(Params, SocketHostNameAndPort, PackageStoreFileArgName, PackageStoreFileArgValue,
+					ZenStageLaunchMaxAttempts, ZenStageReadyTimeout, ZenStageReadyPollInterval))
+			{
+				throw new AutomationException(string.Format(
+					"Failed sending oplog request to Zen at {0}: ZenServer is not running (or is not responding), even after attempting to AutoLaunch ({1} attempts).",
+					SocketHostNameAndPort, ZenStageLaunchMaxAttempts));
+			}
+		}
+
 		private static List<ZenCookedFile> ReadZenCookedFilesFromZenServer(ProjectParams Params, DeploymentContext SC,
 			bool bAutoLaunch, string PackageStoreFileArgName, string PackageStoreFileArgValue)
 		{
@@ -1054,29 +1077,19 @@ namespace AutomationScripts
 			// instance can be tearing down (its owner/sponsor processes have exited) exactly as staging tries to use
 			// it. The readiness probe and the StartZenServerForStage launch are therefore polled/retried with a bounded
 			// wait rather than checked a single time, so a transiently-not-ready or relaunching ZenServer does not
-			// cause an intermittent stage failure. See WaitForZenServerRunning / EnsureZenServerForStage below.
-			const int LaunchMaxAttempts = 3;
+			// cause an intermittent stage failure. See EnsureZenServerReadyForStage / EnsureZenServerForStage above.
 			const int ReadMaxAttempts = 3;
-			TimeSpan ReadyTimeout = TimeSpan.FromSeconds(25);
-			TimeSpan ReadyPollInterval = TimeSpan.FromSeconds(1);
 
-			if (!WaitForZenServerRunning(SocketHostNameAndPort, ReadyTimeout, ReadyPollInterval))
+			if (bAutoLaunch)
 			{
-				if (!bAutoLaunch)
-				{
-					string ExceptionMessage = string.Format(
-						"Failed sending oplog request to Zen at {0}: ZenServer is not running (or is not responding), and bAutoLaunch == false.",
-						SocketHostNameAndPort);
-					throw new AutomationException(ExceptionMessage);
-				}
-
-				if (!EnsureZenServerForStage(Params, SocketHostNameAndPort, PackageStoreFileArgName, PackageStoreFileArgValue, LaunchMaxAttempts, ReadyTimeout, ReadyPollInterval))
-				{
-					string ExceptionMessage = string.Format(
-						"Failed sending oplog request to Zen at {0}: ZenServer is not running (or is not responding), even after attempting to AutoLaunch ({1} attempts).",
-						SocketHostNameAndPort, LaunchMaxAttempts);
-					throw new AutomationException(ExceptionMessage);
-				}
+				EnsureZenServerReadyForStage(Params, SC, PackageStoreFileArgName, PackageStoreFileArgValue);
+			}
+			else if (!WaitForZenServerRunning(SocketHostNameAndPort, ZenStageReadyTimeout, ZenStageReadyPollInterval))
+			{
+				string ExceptionMessage = string.Format(
+					"Failed sending oplog request to Zen at {0}: ZenServer is not running (or is not responding), and bAutoLaunch == false.",
+					SocketHostNameAndPort);
+				throw new AutomationException(ExceptionMessage);
 			}
 
 			ConfigHierarchy gameIni = ConfigCache.ReadHierarchy(
@@ -1105,9 +1118,10 @@ namespace AutomationScripts
 						SocketHostNameAndPort, ReadAttempt, ReadMaxAttempts, Ex.Message);
 
 					// ZenServer may have torn down mid-read; ensure a healthy instance is back before the next attempt.
-					if (!WaitForZenServerRunning(SocketHostNameAndPort, ReadyTimeout, ReadyPollInterval) && bAutoLaunch)
+					if (!WaitForZenServerRunning(SocketHostNameAndPort, ZenStageReadyTimeout, ZenStageReadyPollInterval) && bAutoLaunch)
 					{
-						EnsureZenServerForStage(Params, SocketHostNameAndPort, PackageStoreFileArgName, PackageStoreFileArgValue, LaunchMaxAttempts, ReadyTimeout, ReadyPollInterval);
+						EnsureZenServerForStage(Params, SocketHostNameAndPort, PackageStoreFileArgName, PackageStoreFileArgValue,
+							ZenStageLaunchMaxAttempts, ZenStageReadyTimeout, ZenStageReadyPollInterval);
 					}
 				}
 			}
@@ -7340,6 +7354,9 @@ namespace AutomationScripts
 						FileReference.Delete(VersePathsBin);
 					}
 
+					// The chunk assigner reads the oplog straight from ZenServer, and this runs before anything else in
+					// staging launches it. Under LimitProcessLifetime it exits once the cook's processes are gone.
+					EnsureZenServerReadyForStage(Params, DeployContext, "ProjectStore", DeployContext.PackageStoreData.MarkerFullPath);
 					OplogChunkAssigner.RunFromStagingContext(Params, DeployContext);
 
 					// Stage it explicitly as UFS rather than relying on the cook dir scan to pick it up.
