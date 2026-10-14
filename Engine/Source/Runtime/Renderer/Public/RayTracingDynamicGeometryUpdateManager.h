@@ -52,20 +52,6 @@ public:
 		ERHIPipeline ResourceAccessPipelines,
 		FRDGBufferRef& OutDynamicGeometryScratchBuffer);
 
-	UE_DEPRECATED(5.8, "Use the version that doesn't take bUseTracingFeedback parameter and manually call ScheduleUpdates() instead.")
-	void AddDynamicGeometryUpdatePass(
-		FRDGBuilder& GraphBuilder,
-		ERDGPassFlags ComputePassFlags,
-		const TRDGUniformBufferRef<FSceneUniformParameters>& SceneUB,
-		bool bUseTracingFeedback,
-		ERHIPipeline ResourceAccessPipelines,
-		FRDGBufferRef& OutDynamicGeometryScratchBuffer)
-	{
-		ScheduleUpdates(GraphBuilder, bUseTracingFeedback);
-
-		AddDynamicGeometryUpdatePass(GraphBuilder, ComputePassFlags, SceneUB, ResourceAccessPipelines, OutDynamicGeometryScratchBuffer);
-	}
-
 	/** Clears the working arrays to not hold any references. */
 	RENDERER_API void Clear();
 

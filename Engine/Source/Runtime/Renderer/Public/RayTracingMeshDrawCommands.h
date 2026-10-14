@@ -184,17 +184,6 @@ public:
 	{
 	}
 
-	UE_DEPRECATED(5.8, "Please provide bInDynamicRayTracingGeometry.")
-	FRayTracingShaderBindingData(
-		const FRayTracingMeshCommand* InRayTracingMeshCommand,
-		const FRHIRayTracingGeometry* InRayTracingGeometry,
-		uint32 InSBTRecordIndex,
-		ERayTracingLocalShaderBindingType InBindingType,
-		bool bInHidden)
-		: FRayTracingShaderBindingData(InRayTracingMeshCommand, InRayTracingGeometry, InRayTracingGeometry->GetInitializer().bAllowUpdate, InSBTRecordIndex, InBindingType, bInHidden)
-	{
-	}
-
 	FRayTracingShaderBindingData(
 		uint32 InRayTracingMeshCommandIndex,
 		const FRHIRayTracingGeometry* InRayTracingGeometry,
@@ -209,17 +198,6 @@ public:
 		, BindingType(InBindingType)
 		, bHidden(bInHidden)
 		, bDynamicRayTracingGeometry(bInDynamicRayTracingGeometry)
-	{
-	}
-
-	UE_DEPRECATED(5.8, "Please provide bInDynamicRayTracingGeometry.")
-	FRayTracingShaderBindingData(
-		uint32 InRayTracingMeshCommandIndex, 
-		const FRHIRayTracingGeometry* InRayTracingGeometry, 
-		uint32 InSBTRecordIndex, 
-		ERayTracingLocalShaderBindingType InBindingType, 
-		bool bInHidden)
-		: FRayTracingShaderBindingData(InRayTracingMeshCommandIndex, InRayTracingGeometry, InRayTracingGeometry->GetInitializer().bAllowUpdate, InSBTRecordIndex, InBindingType, bInHidden)
 	{
 	}
 
@@ -309,18 +287,6 @@ public:
 		, bDynamicRayTracingGeometry(bInDynamicRayTracingGeometry)
 		, SBTAllocation(InSBTAllocation)
 	{}
-
-	UE_DEPRECATED(5.8, "Please provide bInDynamicRayTracingGeometry.")
-	FDynamicRayTracingMeshCommandContext
-	(
-		FDynamicRayTracingMeshCommandStorage & InDynamicCommandStorage,
-		FRayTracingShaderBindingDataOneFrameArray & InShaderBindings,
-		const FRHIRayTracingGeometry * InRayTracingGeometry,
-		uint32 InGeometrySegmentIndex,
-		FRayTracingSBTAllocation * InSBTAllocation
-	) : FDynamicRayTracingMeshCommandContext(InDynamicCommandStorage, InShaderBindings, InRayTracingGeometry, InGeometrySegmentIndex, InRayTracingGeometry->GetInitializer().bAllowUpdate, InSBTAllocation)
-	{
-	}
 
 	virtual FRayTracingMeshCommand& AddCommand(const FRayTracingMeshCommand& Initializer) override final
 	{

@@ -16,9 +16,6 @@ class IRayTracingGeometryManager
 {
 public:
 
-	using FBuildRequestIndex UE_DEPRECATED(5.8, "Use RayTracing::FBuildRequestHandle instead.") = RayTracing::FBuildRequestHandle;
-	using FGeometryHandle  UE_DEPRECATED(5.8, "Use RayTracing::FGeometryHandle instead.") = RayTracing::FGeometryHandle;
-
 	virtual ~IRayTracingGeometryManager() = default;
 
 	virtual RayTracing::FBuildRequestHandle RequestBuildAccelerationStructure(FRayTracingGeometry* InGeometry, ERTAccelerationStructureBuildPriority InPriority, EAccelerationStructureBuildMode InBuildMode) = 0;

@@ -955,47 +955,6 @@ void FRayTracingInstanceBufferBuilder::FillAccelerationStructureAddressesBuffer(
 void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(
 	FRHICommandList& RHICmdList,
 	const FGPUScene* GPUScene,
-	const FRayTracingCullingParameters* CullingParameters,
-	FRHIUnorderedAccessView* InstancesUAV,
-	FRHIUnorderedAccessView* HitGroupContributionsUAV,
-	uint32 MaxNumInstances,
-	bool bCompactOutput,
-	FRHIUnorderedAccessView* OutputStatsUAV,
-	uint32 OutputStatsOffset,
-	FRHIUnorderedAccessView* InstanceExtraDataUAV)
-{
-	FGPUSceneResourceParametersRHI GPUSceneParameters;
-	if (GPUScene)
-	{
-		GPUSceneParameters = GPUScene->GetShaderParametersRHI();
-	}
-
-	::BuildRayTracingInstanceBuffer(
-		RHICmdList,
-		GPUScene ? &GPUSceneParameters : nullptr,
-		FDFVector3(PreViewTranslation),
-		InstancesUAV,
-		HitGroupContributionsUAV,
-		InstanceGroupUploadSRV,
-		InstanceUploadSRV,
-		AccelerationStructureAddressesBuffer.SRV,
-		TransformUploadSRV,
-		MaxNumInstances,
-		Data.NumGPUInstanceGroups,
-		Data.NumCPUInstanceGroups,
-		Data.NumGPUInstanceDescriptors,
-		Data.NumCPUInstanceDescriptors,
-		CullingParameters,
-		nullptr,
-		bCompactOutput,
-		OutputStatsUAV,
-		OutputStatsOffset,
-		InstanceExtraDataUAV);
-}
-
-void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(
-	FRHICommandList& RHICmdList,
-	const FGPUScene* GPUScene,
 	const FGPUSceneResourceParametersRHI* GPUSceneParameters,
 	const FRayTracingCullingParameters* CullingParameters,
 	FRHIUnorderedAccessView* InstancesUAV,
