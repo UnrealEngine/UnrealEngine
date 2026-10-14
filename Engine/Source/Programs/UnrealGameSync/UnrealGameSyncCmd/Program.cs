@@ -22,6 +22,7 @@ using Serilog;
 using UnrealGameSync;
 using UnrealGameSyncCmd.Commands;
 using UnrealGameSyncCmd.Utils;
+using CommandExitException = UnrealGameSyncCmd.Exceptions.CommandExitException;
 using UserErrorException = UnrealGameSyncCmd.Exceptions.UserErrorException;
 
 namespace UnrealGameSyncCmd
@@ -63,9 +64,15 @@ namespace UnrealGameSyncCmd
 				logName = "UnrealGameSyncCmd-.log";
 			}
 
+			// Some commands write something for a script to read on stdout: -Json writes one JSON document, and
+			// "badges -Latest" writes a bare changelist number for CL=$(ugs badges -Latest). In those modes everything
+			// that would normally be printed - progress, warnings, the message from a UserErrorException - moves to
+			// stderr. Decided here from the raw arguments because the logger has to exist before the command is parsed.
+			bool machineOutput = rawArgs.Any(x => x.Equals("-json", StringComparison.OrdinalIgnoreCase) || x.Equals("-latest", StringComparison.OrdinalIgnoreCase));
+
 			Serilog.ILogger serilogLogger = new LoggerConfiguration()
 				.Enrich.FromLogContext()
-				.WriteTo.Console(Serilog.Events.LogEventLevel.Information, outputTemplate: "{Message:lj}{NewLine}")
+				.WriteTo.Console(Serilog.Events.LogEventLevel.Information, outputTemplate: "{Message:lj}{NewLine}", standardErrorFromLevel: machineOutput ? Serilog.Events.LogEventLevel.Verbose : null)
 				.WriteTo.File(FileReference.Combine(logFolder, logName).FullName, Serilog.Events.LogEventLevel.Debug, rollingInterval: RollingInterval.Hour, rollOnFileSizeLimit: true, fileSizeLimitBytes: 20 * 1024 * 1024, retainedFileCountLimit: 100)
 				.CreateLogger();
 
@@ -80,7 +87,12 @@ namespace UnrealGameSyncCmd
 
 				if (launcherSettings.HordeServer != null)
 				{
-					services.AddHorde(options => options.ServerUrl = new Uri(launcherSettings.HordeServer));
+					services.AddHorde(options =>
+					{
+						options.ServerUrl = new Uri(launcherSettings.HordeServer);
+						// A script reading stdout can't complete a browser login; let the request fail instead.
+						options.AllowAuthPrompt = !machineOutput;
+					});
 				}
 
 				services.AddCloudStorage();
@@ -228,6 +240,11 @@ namespace UnrealGameSyncCmd
 				// UnrealGameSyncShared declares its own UserErrorException, which the alias above hides. Without this
 				// it falls through to the generic handler below and prints a stack trace instead of the message.
 				logger.LogError("{Message}", ex.Message);
+				return ex.Code;
+			}
+			catch (CommandExitException ex)
+			{
+				// The command has already written anything it wants the user to see; it just wants this exit code.
 				return ex.Code;
 			}
 			catch (PerforceException ex)

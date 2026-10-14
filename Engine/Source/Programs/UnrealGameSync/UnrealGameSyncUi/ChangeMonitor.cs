@@ -5,16 +5,16 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Net.Http;
-using System.Net.Http.Json;
 using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using EpicGames.Horde.Ugs;
 using EpicGames.Perforce;
 using Microsoft.Extensions.Logging;
 using UnrealGameSync;
+using UnrealGameSync.Metadata;
 
 namespace UnrealGameSyncUi
 {
@@ -67,11 +67,11 @@ namespace UnrealGameSyncUi
 		/// </summary>
 		static readonly TimeSpan s_retryInterval = TimeSpan.FromSeconds(20.0);
 
-		static readonly JsonSerializerOptions s_jsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-
 		readonly UserWorkspaceSettings _settings;
 		readonly ILogger _logger;
 		readonly HttpClient _httpClient;
+		// Null when the deployment has no Horde server, in which case there are no badges to fetch.
+		readonly UgsMetadataClient? _metadataClient;
 
 		readonly AsyncEvent _refreshEvent = new AsyncEvent();
 		readonly CancellationTokenSource _cancellationSource = new CancellationTokenSource();
@@ -125,6 +125,12 @@ namespace UnrealGameSyncUi
 			_settings = settings;
 			_httpClient = httpClient;
 			_logger = logger;
+
+			string? hordeUrl = DeploymentSettings.Instance.HordeUrl;
+			if (!String.IsNullOrEmpty(hordeUrl))
+			{
+				_metadataClient = new UgsMetadataClient($"{hordeUrl.TrimEnd('/')}/ugs", httpClient, ownsHttpClient: false);
+			}
 		}
 
 		/// <summary>
@@ -498,8 +504,7 @@ namespace UnrealGameSyncUi
 		/// </summary>
 		async Task UpdateMetadataAsync(string? stream, CancellationToken cancellationToken)
 		{
-			string? hordeUrl = DeploymentSettings.Instance.HordeUrl;
-			if (String.IsNullOrEmpty(hordeUrl) || String.IsNullOrEmpty(stream))
+			if (_metadataClient == null || String.IsNullOrEmpty(stream))
 			{
 				return;
 			}
@@ -518,32 +523,20 @@ namespace UnrealGameSyncUi
 			}
 
 			string? projectName = GetMetadataProject(_settings);
-			string requestUrl = $"{hordeUrl.TrimEnd('/')}/ugs/api/metadata?stream={Uri.EscapeDataString(stream)}&minchange={minChange}&maxchange={maxChange}";
-			if (projectName != null)
-			{
-				requestUrl += $"&project={Uri.EscapeDataString(projectName)}";
-			}
 
-			MetadataListResponse? response;
+			GetUgsMetadataListResponse response;
 			try
 			{
-				using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-				timeout.CancelAfter(TimeSpan.FromSeconds(20.0));
-				response = await _httpClient.GetFromJsonAsync<MetadataListResponse>(requestUrl, s_jsonOptions, timeout.Token);
+				response = await _metadataClient.GetMetadataAsync(stream, projectName, minChange, maxChange, cancellationToken);
 			}
 			catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
 			{
 				// Badges are supplementary; the change list is still useful without them.
-				_logger.LogWarning(ex, "Unable to query Horde metadata at {Url}", requestUrl);
+				_logger.LogWarning(ex, "Unable to query Horde metadata at {Url}", _metadataClient.ApiUrl);
 				lock (_lockObject)
 				{
 					_metadataError = $"CIS badges unavailable; retrying. {ex.Message}";
 				}
-				return;
-			}
-
-			if (response?.Items == null)
-			{
 				return;
 			}
 
@@ -775,21 +768,24 @@ namespace UnrealGameSyncUi
 			/// </summary>
 			public string Signature { get; private set; } = String.Empty;
 
-			public static ChangeMetadata FromItems(IEnumerable<MetadataItem> items, string? currentUser)
+			// The fetch comes from the shared UgsMetadataClient, but the merge below and the verdict in FromItem are
+			// still this UI's own. UgsMetadataUtils.MergeByChange and GetVerdict are the shared equivalents; moving
+			// this (and the WinForms EventMonitor) onto them is a follow-up so the front ends stop drifting.
+			public static ChangeMetadata FromItems(IEnumerable<GetUgsMetadataResponse> items, string? currentUser)
 			{
-				Dictionary<string, MetadataBadge> badges = new Dictionary<string, MetadataBadge>(StringComparer.OrdinalIgnoreCase);
-				Dictionary<string, MetadataUser> users = new Dictionary<string, MetadataUser>(StringComparer.OrdinalIgnoreCase);
-				foreach (MetadataItem item in items.OrderBy(x => String.IsNullOrEmpty(x.Project) ? 0 : 1))
+				Dictionary<string, GetUgsBadgeResponse> badges = new Dictionary<string, GetUgsBadgeResponse>(StringComparer.OrdinalIgnoreCase);
+				Dictionary<string, GetUgsUserResponse> users = new Dictionary<string, GetUgsUserResponse>(StringComparer.OrdinalIgnoreCase);
+				foreach (GetUgsMetadataResponse item in items.OrderBy(x => String.IsNullOrEmpty(x.Project) ? 0 : 1))
 				{
-					foreach (MetadataBadge badge in item.Badges ?? Enumerable.Empty<MetadataBadge>())
+					foreach (GetUgsBadgeResponse badge in item.Badges ?? Enumerable.Empty<GetUgsBadgeResponse>())
 					{
 						badges[badge.Name] = badge;
 					}
-					foreach (MetadataUser user in item.Users ?? Enumerable.Empty<MetadataUser>())
+					foreach (GetUgsUserResponse user in item.Users ?? Enumerable.Empty<GetUgsUserResponse>())
 					{
 						if (String.IsNullOrEmpty(user.User)) { continue; }
-						users.TryGetValue(user.User, out MetadataUser? previous);
-						users[user.User] = new MetadataUser
+						users.TryGetValue(user.User, out GetUgsUserResponse? previous);
+						users[user.User] = new GetUgsUserResponse
 						{
 							User = user.User,
 							SyncTime = user.SyncTime ?? previous?.SyncTime,
@@ -799,28 +795,29 @@ namespace UnrealGameSyncUi
 						};
 					}
 				}
-				return FromItem(new MetadataItem
+				return FromItem(new GetUgsMetadataResponse
 				{
 					Badges = badges.Values.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList(),
 					Users = users.Values.OrderBy(x => x.User, StringComparer.OrdinalIgnoreCase).ToList()
 				}, currentUser);
 			}
 
-			public static ChangeMetadata FromItem(MetadataItem item, string? currentUser)
+			public static ChangeMetadata FromItem(GetUgsMetadataResponse item, string? currentUser)
 			{
 				ChangeMetadata metadata = new ChangeMetadata();
 				if (item.Badges != null)
 				{
-					foreach (MetadataBadge badge in item.Badges)
+					foreach (GetUgsBadgeResponse badge in item.Badges)
 					{
-						metadata.Badges.Add(new BadgeRow(badge.Name, badge.State, badge.Url));
+						// The page lower-cases the state for its CSS classes, so the enum's name is what it drew before.
+						metadata.Badges.Add(new BadgeRow(badge.Name, badge.State.ToString(), badge.Url?.ToString()));
 					}
 				}
 				if (item.Users != null)
 				{
 					int good = 0;
 					int bad = 0;
-					foreach (MetadataUser user in item.Users)
+					foreach (GetUgsUserResponse user in item.Users)
 					{
 						if (!String.IsNullOrEmpty(user.User))
 						{
@@ -844,14 +841,14 @@ namespace UnrealGameSyncUi
 							metadata.Starred = true;
 						}
 						// Votes mirror EventType.Good/Bad and the compile votes used by GetVerdict.
-						switch ((user.Vote ?? String.Empty).ToLowerInvariant())
+						switch (user.Vote)
 						{
-							case "good":
-							case "compilesuccess":
+							case UgsUserVote.Good:
+							case UgsUserVote.CompileSuccess:
 								good++;
 								break;
-							case "bad":
-							case "compilefailure":
+							case UgsUserVote.Bad:
+							case UgsUserVote.CompileFailure:
 								bad++;
 								break;
 						}
@@ -931,35 +928,5 @@ namespace UnrealGameSyncUi
 			string? Status,
 			string? Error,
 			string? MetadataError);
-
-		internal sealed class MetadataListResponse
-		{
-			public long SequenceNumber { get; set; }
-			public List<MetadataItem>? Items { get; set; }
-		}
-
-		internal sealed class MetadataItem
-		{
-			public int Change { get; set; }
-			public string? Project { get; set; }
-			public List<MetadataBadge>? Badges { get; set; }
-			public List<MetadataUser>? Users { get; set; }
-		}
-
-		internal sealed class MetadataBadge
-		{
-			public string Name { get; set; } = String.Empty;
-			public string State { get; set; } = String.Empty;
-			public string? Url { get; set; }
-		}
-
-		internal sealed class MetadataUser
-		{
-			public string? User { get; set; }
-			public long? SyncTime { get; set; }
-			public string? Vote { get; set; }
-			public bool? Investigating { get; set; }
-			public bool? Starred { get; set; }
-		}
 	}
 }

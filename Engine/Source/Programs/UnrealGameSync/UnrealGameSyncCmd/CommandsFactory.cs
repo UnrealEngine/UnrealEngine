@@ -42,6 +42,10 @@ namespace UnrealGameSyncCmd
 				"ugs changes",
 				"List recently submitted changes to the current branch."
 			),
+				new CommandInfo("badges", typeof(BadgesCommand), typeof(BadgesCommandOptions),
+				"ugs badges [change]",
+				"Shows CI badge status for recent changes, one change, or (with -Latest) the newest change whose badges pass. States come from the UGS metadata service; -Verify re-reads each badge from the Horde job it links to."
+			),
 				new CommandInfo("config", typeof(ConfigCommand), typeof(ConfigCommandOptions),
 				"ugs config",
 				"Updates the configuration for the current workspace."
