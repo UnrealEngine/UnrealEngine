@@ -28,6 +28,13 @@ public:
 
 	virtual void SetPosition( const int32 X, const int32 Y ) override;
 
+	/**
+	 * Records the screen position carried by a mouse message. ::GetCursorPos is refused while the input desktop is
+	 * not this process's (locked workstation / secure desktop); GetPosition() then reports this position instead of
+	 * (0,0), so mouse messages posted to the application in that state are handled where they say they are.
+	 */
+	void SetPositionFromMessage(const FVector2D& InPosition) { LastKnownPosition = InPosition; }
+
 	virtual void SetType( const EMouseCursor::Type InNewCursor ) override;
 
 	virtual EMouseCursor::Type GetType() const override
@@ -47,6 +54,9 @@ public:
 private:
 
 	EMouseCursor::Type CurrentType;
+
+	/** Last position a mouse message reported or SetPosition asked for; GetPosition() falls back to it when ::GetCursorPos fails. */
+	FVector2D LastKnownPosition = FVector2D::ZeroVector;
 
 	/** Cursors */
 	HCURSOR CursorHandles[ EMouseCursor::TotalCursorCount ];

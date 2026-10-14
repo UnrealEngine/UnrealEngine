@@ -235,13 +235,16 @@ void* FWindowsCursor::CreateCursorFromRGBABuffer(const FColor* Pixels, int32 Wid
 
 FVector2D FWindowsCursor::GetPosition() const
 {
+	// ::GetCursorPos is refused while the input desktop is not this process's (locked workstation / secure desktop).
+	// The last position a mouse message reported, or SetPosition asked for, is the right answer in that state.
 	POINT CursorPos;
-	return ::GetCursorPos(&CursorPos) ? FVector2D(CursorPos.x, CursorPos.y) : FVector2D::ZeroVector;
+	return ::GetCursorPos(&CursorPos) ? FVector2D(CursorPos.x, CursorPos.y) : LastKnownPosition;
 }
 
 void FWindowsCursor::SetPosition(const int32 X, const int32 Y)
 {
 	::SetCursorPos(X, Y);
+	LastKnownPosition = FVector2D(X, Y);
 }
 
 void FWindowsCursor::SetType( const EMouseCursor::Type InNewCursor )

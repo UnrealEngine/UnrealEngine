@@ -11,6 +11,7 @@
 #include "HAL/RunnableThread.h"
 #include "Containers/Queue.h"
 #include "Windows/WindowsWindow.h"
+#include "Windows/WindowsCursor.h"
 
 #include <atomic>
 
@@ -542,9 +543,21 @@ bool FWindowsMessageInputDevice::ProcessMessage(HWND hwnd, uint32 msg, WPARAM wP
 
 	case WM_NCMOUSEMOVE:
 	case WM_MOUSEMOVE:
-		if (MessageHandler->ShouldProcessUserInputMessages(Window) && !WindowsApplication.IsUsingHighPrecisionMouseMode())
+		if (MessageHandler->ShouldProcessUserInputMessages(Window))
 		{
-			ProcessMouseMove();
+			FVector2D PreviousPosition;
+			const bool bOSCursorUnavailable = TrackMessagePosition(hwnd, msg, lParam, PreviousPosition);
+			if (!WindowsApplication.IsUsingHighPrecisionMouseMode())
+			{
+				ProcessMouseMove();
+			}
+			else if (bOSCursorUnavailable)
+			{
+				// Hardware movement reaches high-precision mode as raw input. A move message that arrives while the OS
+				// cursor is unavailable has no raw-input counterpart (nothing can move the OS cursor there), so it is
+				// forwarded as the delta Slate expects.
+				ProcessMouseMoveAsRawDelta(PreviousPosition);
+			}
 		}
 		return true;
 
@@ -769,6 +782,7 @@ void FWindowsMessageInputDevice::ProcessMouseButtonMessage(uint32 msg, HWND hwnd
 	ClientToScreen(hwnd, &CursorPoint);
 
 	const FVector2D CursorPos(CursorPoint.x, CursorPoint.y);
+	static_cast<FWindowsCursor&>(*WindowsApplication.Cursor).SetPositionFromMessage(CursorPos);
 
 	EMouseButtons::Type MouseButton = EMouseButtons::Invalid;
 	bool bDoubleClick = false;
@@ -848,6 +862,37 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	MessageHandler->OnMouseMove();
 }
 
+bool FWindowsMessageInputDevice::TrackMessagePosition(HWND hwnd, uint32 msg, LPARAM lParam, FVector2D& OutPreviousPosition)
+{
+	POINT Point;
+	Point.x = GET_X_LPARAM(lParam);
+	Point.y = GET_Y_LPARAM(lParam);
+	if (msg != WM_NCMOUSEMOVE)
+	{
+		// Client coordinates; WM_NCMOUSEMOVE already reports screen coordinates.
+		::ClientToScreen(hwnd, &Point);
+	}
+
+	FWindowsCursor& Cursor = static_cast<FWindowsCursor&>(*WindowsApplication.Cursor);
+	POINT OSPoint;
+	const bool bOSCursorUnavailable = !::GetCursorPos(&OSPoint);
+	OutPreviousPosition = bOSCursorUnavailable ? Cursor.GetPosition() : FVector2D(OSPoint.x, OSPoint.y);
+	Cursor.SetPositionFromMessage(FVector2D(Point.x, Point.y));
+	return bOSCursorUnavailable;
+}
+
+void FWindowsMessageInputDevice::ProcessMouseMoveAsRawDelta(const FVector2D& PreviousPosition)
+{
+	const FVector2D Delta = WindowsApplication.Cursor->GetPosition() - PreviousPosition;
+	if (!Delta.IsNearlyZero())
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		MessageHandler->OnRawMouseMove(FMath::RoundToInt32(Delta.X), FMath::RoundToInt32(Delta.Y));
+	}
+}
+
 void FWindowsMessageInputDevice::ProcessMouseWheel(WPARAM wParam, LPARAM lParam)
 {
 	const float SpinFactor = 1 / 120.0f;
@@ -858,6 +903,7 @@ void FWindowsMessageInputDevice::ProcessMouseWheel(WPARAM wParam, LPARAM lParam)
 	CursorPoint.y = GET_Y_LPARAM(lParam);
 
 	const FVector2D CursorPos(CursorPoint.x, CursorPoint.y);
+	static_cast<FWindowsCursor&>(*WindowsApplication.Cursor).SetPositionFromMessage(CursorPos);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FInputDeviceScope InputScope(nullptr, WindowsMessageInputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), KBMInputHardwareName);

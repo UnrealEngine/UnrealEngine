@@ -93,6 +93,14 @@ private:
 	void ProcessKeyUp(WPARAM wParam, LPARAM lParam);
 	void ProcessMouseButtonMessage(uint32 msg, HWND hwnd, WPARAM wParam, LPARAM lParam, const TSharedPtr<FWindowsWindow>& Window);
 	void ProcessMouseMove();
+	/**
+	 * Records the screen position a mouse message carries in FWindowsCursor (see FWindowsCursor::SetPositionFromMessage).
+	 * Returns true when the OS cursor is unavailable to this process (locked workstation / secure desktop), i.e. when
+	 * the message position is the only position there is; OutPreviousPosition is then the position known before it.
+	 */
+	bool TrackMessagePosition(HWND hwnd, uint32 msg, LPARAM lParam, FVector2D& OutPreviousPosition);
+	/** High-precision mode while the OS cursor is unavailable: forwards a mouse move message as the raw delta Slate expects. */
+	void ProcessMouseMoveAsRawDelta(const FVector2D& PreviousPosition);
 	void ProcessMouseWheel(WPARAM wParam, LPARAM lParam);
 	void ProcessTouch(HWND hwnd, WPARAM wParam, LPARAM lParam, const TSharedPtr<FWindowsWindow>& Window);
 	/** Returns true if the pointer message was consumed (touch/pen); false to let DefWindowProc translate it. */
