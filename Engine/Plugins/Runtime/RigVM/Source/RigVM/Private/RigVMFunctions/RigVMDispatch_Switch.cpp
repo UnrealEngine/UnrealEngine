@@ -15,10 +15,8 @@ FName FRigVMDispatch_SwitchBase::GetArgumentNameForOperandIndex(int32 InOperandI
 		IndexName,
 		FRigVMStruct::ControlFlowBlockToRunName
 	};
-	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
-	{
-		return NAME_None;
-	}
+	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	check(InOperandIndex < InTotalOperands);
 	return ArgumentNames[InOperandIndex];
 }
 

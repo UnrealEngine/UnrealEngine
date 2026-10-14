@@ -15,10 +15,7 @@ FName FRigVMDispatch_If::GetArgumentNameForOperandIndex(int32 InOperandIndex, in
 		FalseName,
 		ResultName
 	};
-	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
-	{
-		return NAME_None;
-	}
+	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
 	return ArgumentNames[InOperandIndex];
 }
 

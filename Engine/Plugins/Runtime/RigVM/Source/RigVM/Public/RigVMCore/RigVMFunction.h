@@ -65,9 +65,6 @@ struct FRigVMCompiledInFunctionArgument
 	const TCHAR* Name = nullptr;
 	const TCHAR* Type = nullptr;
 	ERigVMFunctionArgumentDirection Direction = ERigVMFunctionArgumentDirection::Input;
-	// Hidden state that is not a singleton. The generated wrapper reads it per slice, so its register is an array
-	// of Type. Emitted by UHT; property metadata is not available to decide this at runtime.
-	bool bIsSliced = false;
 };
 
 struct FRigVMCompiledInFunction

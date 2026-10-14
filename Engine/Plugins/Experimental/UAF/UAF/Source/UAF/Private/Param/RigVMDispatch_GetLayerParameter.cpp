@@ -24,13 +24,11 @@ FName FRigVMDispatch_GetLayerParameter::GetArgumentNameForOperandIndex(int32 InO
 		ParameterIdName,
 		TypeHandleName
 	};
-	if(InTotalOperands != UE_ARRAY_COUNT(ArgumentNames) || InOperandIndex < 0 || InOperandIndex >= InTotalOperands)
-	{
-		return NAME_None;
-	}
+	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
 	return ArgumentNames[InOperandIndex];
 }
 
+#if WITH_EDITOR
 FString FRigVMDispatch_GetLayerParameter::GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const
 {
 	if ((InArgumentName == TypeHandleName || InArgumentName == ParameterIdName) &&
@@ -45,6 +43,7 @@ FString FRigVMDispatch_GetLayerParameter::GetArgumentMetaData(const FName& InArg
 
 	return Super::GetArgumentMetaData(InArgumentName, InMetaDataKey);
 }
+#endif
 
 const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_GetLayerParameter::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
 {
