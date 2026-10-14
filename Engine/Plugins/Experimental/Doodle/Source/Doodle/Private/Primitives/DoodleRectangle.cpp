@@ -93,6 +93,16 @@ void FDoodleRectangles::Remove(TConstArrayView<int32> InIndices)
 	ShrinkSceneTransforms();
 }
 
+SIZE_T FDoodleRectangles::GetAllocatedSize() const
+{
+	return Points.GetAllocatedSize()
+		+ Sizes.GetAllocatedSize()
+		+ FillOpacities.GetAllocatedSize()
+		+ GetStylesAllocatedSize()
+		+ GetDescsAllocatedSize()
+		+ GetSceneTransformsAllocatedSize();
+}
+
 bool FDoodleRectangles::EnsureValidNum() const
 {
 	return ensureMsgf(Points.Num() == Sizes.Num()

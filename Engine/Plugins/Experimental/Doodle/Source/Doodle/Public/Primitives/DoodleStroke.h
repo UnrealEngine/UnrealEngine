@@ -83,6 +83,9 @@ private:
 	/** Empties the arrays in this structure */
 	UE_API void EmptyStrokes();
 
+	/** Returns the number of bytes allocated by the arrays in this structure */
+	UE_API SIZE_T GetStrokesAllocatedSize() const;
+
 	/** Replaces every stroke with ones along the given points */
 	UE_API void ResetStrokes(TArray<int32>&& InPointRanges, TArray<FVector2f>&& InPoints);
 
@@ -219,6 +222,11 @@ protected:
 	void EmptyStrokes()
 	{
 		GetStrokesMutable().EmptyStrokes();
+	}
+
+	SIZE_T GetStrokesAllocatedSize() const
+	{
+		return GetStrokes().GetStrokesAllocatedSize();
 	}
 
 	void ResetStrokes(TArray<int32>&& InPointRanges, TArray<FVector2f>&& InPoints)

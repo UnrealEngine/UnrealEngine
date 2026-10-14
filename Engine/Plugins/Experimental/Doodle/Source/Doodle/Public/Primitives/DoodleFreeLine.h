@@ -67,6 +67,9 @@ struct FDoodleFreeLines
 	UE_API void Append(FDoodleFreeLines&& InOther);
 	UE_API void Remove(TConstArrayView<int32> InIndices);
 
+	/** Returns the number of bytes allocated by the arrays of the free lines */
+	UE_API SIZE_T GetAllocatedSize() const;
+
 	UE_API void PostSerialize(const FArchive& Ar);
 
 protected:

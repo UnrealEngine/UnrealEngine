@@ -47,4 +47,10 @@ void FDoodlePrimitiveDescs::EmptyDescs()
 	DrawOrders.Empty();
 }
 
+SIZE_T FDoodlePrimitiveDescs::GetDescsAllocatedSize() const
+{
+	return PrimitiveIds.GetAllocatedSize()
+		+ DrawOrders.GetAllocatedSize();
+}
+
 } // UE::Doodle

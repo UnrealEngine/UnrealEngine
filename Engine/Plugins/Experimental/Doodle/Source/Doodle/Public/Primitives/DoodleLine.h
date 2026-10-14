@@ -54,10 +54,15 @@ struct FDoodleLines
 
 	/** Adds a line with the given parameters. Returns the index to the added primitive */
 	UE_API int32 AddLine(FLine InLine);
+
 	/** Adds lines with the given parameters. Returns the index to the first added primitive, or INDEX_NONE if called with an empty array. */
 	UE_API int32 AddLines(TConstArrayView<FLine> InLines);
+
 	UE_API void Append(FDoodleLines&& InOther);
 	UE_API void Remove(TConstArrayView<int32> InIndices);
+
+	/** Returns the number of bytes allocated by the arrays of the lines */
+	UE_API SIZE_T GetAllocatedSize() const;
 
 	/** Rebuilds 'Points' from the separate start and end arrays it replaced, for lines saved before the two were merged */
 	UE_API void PostSerialize(const FArchive& Ar);

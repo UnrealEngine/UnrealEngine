@@ -53,10 +53,15 @@ struct FDoodleRectangles
 
 	/** Adds a rectangle with the given parameters. Returns the index to the added primitive */
 	UE_API int32 AddRectangle(FRectangle InRectangle);
+
 	/** Adds rectangles with the given parameters. Returns the index to the first added primitive, or INDEX_NONE if called with an empty array. */
 	UE_API int32 AddRectangles(TConstArrayView<FRectangle> InRectangles);
+
 	UE_API void Append(FDoodleRectangles&& InOther);
 	UE_API void Remove(TConstArrayView<int32> InIndices);
+
+	/** Returns the number of bytes allocated by the arrays of the rectangles */
+	UE_API SIZE_T GetAllocatedSize() const;
 
 	int32 Num() const
 	{

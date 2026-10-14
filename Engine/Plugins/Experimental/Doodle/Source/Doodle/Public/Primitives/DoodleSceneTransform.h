@@ -70,6 +70,9 @@ private:
 	/** Empties the arrays in scene transforms */
 	UE_API void EmptySceneTransforms();
 
+	/** Returns the number of bytes allocated by the arrays in scene transforms */
+	UE_API SIZE_T GetSceneTransformsAllocatedSize() const;
+
 	/** Describes the offsets of the primitives in view box space */
 	UPROPERTY()
 	TArray<FVector2f> Offsets;
@@ -139,6 +142,11 @@ protected:
 	void EmptySceneTransforms()
 	{
 		GetSceneTransformsMutable().EmptySceneTransforms();
+	}
+
+	SIZE_T GetSceneTransformsAllocatedSize() const
+	{
+		return GetSceneTransforms().GetSceneTransformsAllocatedSize();
 	}
 };
 

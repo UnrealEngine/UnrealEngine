@@ -107,6 +107,15 @@ void FDoodleLassos::Remove(TConstArrayView<int32> InIndices)
 	ShrinkSceneTransforms();
 }
 
+SIZE_T FDoodleLassos::GetAllocatedSize() const
+{
+	return GetStrokesAllocatedSize()
+		+ FillOpacities.GetAllocatedSize()
+		+ GetStylesAllocatedSize()
+		+ GetDescsAllocatedSize()
+		+ GetSceneTransformsAllocatedSize();
+}
+
 void FDoodleLassos::PostSerialize(const FArchive& Ar)
 {
 	if (!Ar.IsLoading())

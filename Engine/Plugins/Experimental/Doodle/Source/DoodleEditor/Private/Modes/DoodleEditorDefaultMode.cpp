@@ -12,12 +12,14 @@
 #include "DoodleEditorToolboxCategories.h"
 #include "DoodleEditorToolboxNames.h"
 #include "DoodleScene.h"
+#include "DoodleSceneChange.h"
 #include "DoodleSceneFunctions.h"
 #include "DoodleSceneProvider.h"
 #include "DoodleSceneProviderRegistry.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/Commands/UICommandInfo.h"
 #include "Framework/Commands/UICommandList.h"
+#include "Misc/ITransaction.h"
 #include "Modes/DoodleEditorContext.h"
 #include "ScopedTransaction.h"
 #include "ToolMenus.h"
@@ -122,7 +124,16 @@ void FDefaultMode::ModifyScenes(TConstArrayView<FSceneEntry> InEntries, FText In
 {
 	FScopedTransaction Transaction(InDesc, bInTransact);
 
-	bool bModified = false;
+	// Store one scene change per transaction
+	if (GUndo)
+	{
+		const FGuid TransactionId = GUndo->GetContext().TransactionId;
+		if (TransactionId != UndoTransactionId)
+		{
+			UndoTransactionId = TransactionId;
+			UndoStoredSceneObjects.Reset();
+		}
+	}
 
 	for (const FSceneEntry& SceneEntry : InEntries)
 	{
@@ -132,13 +143,24 @@ void FDefaultMode::ModifyScenes(TConstArrayView<FSceneEntry> InEntries, FText In
 			continue;
 		}
 
-		SceneObject->Modify();
-		bModified |= InModify(SceneObject->GetSceneMutable());
-	}
+		TOptional<FDoodleScene> UndoScene;
+		if (GUndo && SceneObject->HasAnyFlags(RF_Transactional) && !UndoStoredSceneObjects.Contains(FObjectKey(SceneObject)))
+		{
+			UndoScene.Emplace(SceneObject->GetScene());
+		}
 
-	if (!bModified)
-	{
-		Transaction.Cancel();
+		if (!InModify(SceneObject->GetSceneMutable()))
+		{
+			continue;
+		}
+
+		if (UndoScene.IsSet())
+		{
+			GUndo->StoreUndo(SceneObject, MakeUnique<FSceneChange>(MoveTemp(*UndoScene)));
+			UndoStoredSceneObjects.Add(FObjectKey(SceneObject));
+		}
+
+		SceneObject->Modify();
 	}
 }
 

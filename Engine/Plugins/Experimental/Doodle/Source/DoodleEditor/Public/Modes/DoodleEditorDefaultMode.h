@@ -3,8 +3,10 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
+#include "Containers/Set.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Internationalization/Text.h"
+#include "Misc/Guid.h"
 #include "Misc/Optional.h"
 #include "Modes/DoodleEditorMode.h"
 #include "SDoodleSlateCanvas.h"
@@ -12,6 +14,7 @@
 #include "Tools/DoodleSlateToolSettings.h"
 #include "Types/SlateEnums.h"
 #include "UObject/GCObject.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakInterfacePtr.h"
 
@@ -166,6 +169,12 @@ private:
 
 	/** Transaction when moving selection */
 	TSharedPtr<FScopedTransaction> MoveSelectionTransaction;
+
+	/** Transaction that the scene objects below last stored their undo in */
+	FGuid UndoTransactionId;
+
+	/** Scene objects whose undo is stored in the transaction above, holding their scene from before it */
+	TSet<FObjectKey> UndoStoredSceneObjects;
 
 	/** Canvas widget showing every doodle in scope */
 	TSharedPtr<SSlateCanvas> DrawCanvas;

@@ -12,6 +12,17 @@ void FDoodleScene::MarkDirty()
 	ChangeId = FGuid::NewGuid();
 }
 
+SIZE_T FDoodleScene::GetAllocatedSize() const
+{
+	return Lines.GetAllocatedSize()
+		+ FreeLines.GetAllocatedSize()
+		+ Lassos.GetAllocatedSize()
+		+ Ellipses.GetAllocatedSize()
+		+ Rectangles.GetAllocatedSize()
+		+ Triangles.GetAllocatedSize()
+		+ Arrows.GetAllocatedSize();
+}
+
 const FDoodleScene& UDoodleSceneObject::GetScene() const
 {
 	return Scene;

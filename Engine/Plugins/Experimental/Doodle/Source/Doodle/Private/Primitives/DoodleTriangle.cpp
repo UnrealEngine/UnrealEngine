@@ -112,6 +112,15 @@ void FDoodleTriangles::Remove(TConstArrayView<int32> InIndices)
 	ShrinkSceneTransforms();
 }
 
+SIZE_T FDoodleTriangles::GetAllocatedSize() const
+{
+	return Points.GetAllocatedSize()
+		+ FillOpacities.GetAllocatedSize()
+		+ GetStylesAllocatedSize()
+		+ GetDescsAllocatedSize()
+		+ GetSceneTransformsAllocatedSize();
+}
+
 bool FDoodleTriangles::EnsureValidNum() const
 {
 	return ensureMsgf(Points.Num() == Descs.Num() * 3

@@ -32,6 +32,9 @@ struct FDoodleScene
 	}
 	UE_API void MarkDirty();
 
+	/** Returns the number of bytes allocated by the arrays of all the primitives */
+	UE_API SIZE_T GetAllocatedSize() const;
+
 	UPROPERTY()
 	FDoodleLines Lines;
 
@@ -81,7 +84,8 @@ public:
 	static UE_API FName GetGlobalOpacityPropertyName();
 
 private:
-	UPROPERTY()
+	/** Not transacted with the object. Transacted via UE::Doodle::FSceneChange instead. */
+	UPROPERTY(NonTransactional)
 	FDoodleScene Scene;
 
 	UPROPERTY(EditAnywhere, Interp, Transient, Category="Doodle", meta=(ClampMin = "0", ClampMax = "1"))

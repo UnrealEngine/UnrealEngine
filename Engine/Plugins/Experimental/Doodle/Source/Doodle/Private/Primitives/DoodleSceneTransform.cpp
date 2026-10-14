@@ -58,4 +58,9 @@ void FDoodleSceneTransforms::EmptySceneTransforms()
 	Offsets.Empty();
 }
 
+SIZE_T FDoodleSceneTransforms::GetSceneTransformsAllocatedSize() const
+{
+	return Offsets.GetAllocatedSize();
+}
+
 } // UE::Doodle

@@ -93,6 +93,16 @@ void FDoodleEllipses::Remove(TConstArrayView<int32> InIndices)
 	ShrinkSceneTransforms();
 }
 
+SIZE_T FDoodleEllipses::GetAllocatedSize() const
+{
+	return Centers.GetAllocatedSize()
+		+ Radii.GetAllocatedSize()
+		+ FillOpacities.GetAllocatedSize()
+		+ GetStylesAllocatedSize()
+		+ GetDescsAllocatedSize()
+		+ GetSceneTransformsAllocatedSize();
+}
+
 bool FDoodleEllipses::EnsureValidNum() const
 {
 	return ensureMsgf(Centers.Num() == Radii.Num()

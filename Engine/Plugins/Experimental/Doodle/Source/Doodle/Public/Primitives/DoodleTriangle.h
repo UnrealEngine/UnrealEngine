@@ -51,10 +51,15 @@ struct FDoodleTriangles
 
 	/** Adds a triangle with the given parameters. Returns the index to the added primitive */
 	UE_API int32 AddTriangle(FTriangle InTriangle);
+
 	/** Adds triangles with the given parameters. Returns the index to the first added primitive, or INDEX_NONE if called with an empty array. */
 	UE_API int32 AddTriangles(TConstArrayView<FTriangle> InTriangles);
+
 	UE_API void Append(FDoodleTriangles&& InOther);
 	UE_API void Remove(TConstArrayView<int32> InIndices);
+
+	/** Returns the number of bytes allocated by the arrays of the triangles */
+	UE_API SIZE_T GetAllocatedSize() const;
 
 	int32 Num() const
 	{

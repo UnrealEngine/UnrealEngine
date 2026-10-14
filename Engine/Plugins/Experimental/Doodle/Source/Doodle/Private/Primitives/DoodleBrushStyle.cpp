@@ -47,4 +47,9 @@ void FDoodleBrushStyles::EmptyStyles()
 	BrushColors.Empty();
 }
 
+SIZE_T FDoodleBrushStyles::GetStylesAllocatedSize() const
+{
+	return BrushSizes.GetAllocatedSize() + BrushColors.GetAllocatedSize();
+}
+
 } // UE::Doodle

@@ -72,6 +72,9 @@ private:
 	/** Empties the arrays in styles */
 	UE_API void EmptyStyles();
 
+	/** Returns the number of bytes allocated by the arrays in styles */
+	UE_API SIZE_T GetStylesAllocatedSize() const;
+
 	/** Describes the brush sizes in view box space */
 	UPROPERTY()
 	TArray<float> BrushSizes;
@@ -149,6 +152,11 @@ protected:
 	void EmptyStyles()
 	{
 		GetBrushStylesMutable().EmptyStyles();
+	}
+
+	SIZE_T GetStylesAllocatedSize() const
+	{
+		return GetBrushStyles().GetStylesAllocatedSize();
 	}
 };
 

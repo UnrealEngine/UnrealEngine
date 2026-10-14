@@ -53,10 +53,15 @@ struct FDoodleEllipses
 
 	/** Adds an ellipse with the given parameters. Returns the index to the added primitive */
 	UE_API int32 AddEllipse(FEllipse InEllipse);
+
 	/** Adds ellipses with the given parameters. Returns the index to the first added primitive, or INDEX_NONE if called with an empty array. */
 	UE_API int32 AddEllipses(TConstArrayView<FEllipse> InEllipses);
+
 	UE_API void Append(FDoodleEllipses&& InOther);
 	UE_API void Remove(TConstArrayView<int32> InIndices);
+
+	/** Returns the number of bytes allocated by the arrays of the ellipses */
+	UE_API SIZE_T GetAllocatedSize() const;
 
 	int32 Num() const
 	{

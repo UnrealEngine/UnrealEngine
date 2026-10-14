@@ -153,6 +153,14 @@ void FDoodleStrokes::EmptyStrokes()
 	StrokeScales.Empty();
 }
 
+SIZE_T FDoodleStrokes::GetStrokesAllocatedSize() const
+{
+	return PointRanges.GetAllocatedSize()
+		+ Points.GetAllocatedSize()
+		+ StrokeRanges.GetAllocatedSize()
+		+ StrokeScales.GetAllocatedSize();
+}
+
 void FDoodleStrokes::ResetStrokes(TArray<int32>&& InPointRanges, TArray<FVector2f>&& InPoints)
 {
 	PointRanges = MoveTemp(InPointRanges);

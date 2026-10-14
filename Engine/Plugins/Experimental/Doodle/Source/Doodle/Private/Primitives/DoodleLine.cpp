@@ -107,6 +107,14 @@ void FDoodleLines::Remove(TConstArrayView<int32> InIndices)
 	ShrinkSceneTransforms();
 }
 
+SIZE_T FDoodleLines::GetAllocatedSize() const
+{
+	return Points.GetAllocatedSize()
+		+ GetStylesAllocatedSize()
+		+ GetDescsAllocatedSize()
+		+ GetSceneTransformsAllocatedSize();
+}
+
 void FDoodleLines::PostSerialize(const FArchive& Ar)
 {
 	if (!Ar.IsLoading())

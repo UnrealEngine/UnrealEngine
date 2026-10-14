@@ -67,6 +67,9 @@ private:
 	/** Empties the arrays in this struct */
 	UE_API void EmptyDescs();
 
+	/** Returns the number of bytes allocated by the arrays in this struct */
+	UE_API SIZE_T GetDescsAllocatedSize() const;
+
 	/** Unique identifiers for the primitives */
 	UPROPERTY()
 	TArray<FGuid> PrimitiveIds;
@@ -144,6 +147,11 @@ protected:
 	void EmptyDescs()
 	{
 		GetDescsMutable().EmptyDescs();
+	}
+
+	SIZE_T GetDescsAllocatedSize() const
+	{
+		return GetDescs().GetDescsAllocatedSize();
 	}
 };
 
