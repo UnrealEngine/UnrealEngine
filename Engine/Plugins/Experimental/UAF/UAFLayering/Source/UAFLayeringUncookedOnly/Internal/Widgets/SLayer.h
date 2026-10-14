@@ -8,7 +8,6 @@
 #include "Widgets/SCompoundWidget.h"
 
 class UUAFLayer;
-class SInlineEditableTextBlock;
 class IPropertyRowGenerator;
 
 namespace UE::UAF::Layering
@@ -33,18 +32,12 @@ private:
 	const FSlateBrush* GetBackgroundOverlayBrush() const;
 	
 	FLayerIndicatorConfig GetIndicatorConfig() const;
-	FText GetLayerName() const;
-	bool IsSelected() const;
-	bool VerifyLayerName(const FText& Text, FText& OutErrorMessage) const;
-	void OnLayerNameCommitted(const FText& NewText, ETextCommit::Type CommitInfo) const;
-	void EnterLayerNameEditMode() const;
 	void ToggleAdvancedSettingExpansion();
 
 private:
 	bool bAdvancedSettingsExpanded = false;
 	TWeakObjectPtr<UUAFLayer> Layer = nullptr;
 	TWeakPtr<const SLayerStack> WeakOwnerLayerStackWidget = nullptr;
-	TSharedPtr<SInlineEditableTextBlock> LayerNameWidget = nullptr;
 	TSharedPtr<IPropertyRowGenerator> LayerRowGenerator = nullptr;
 };
 	

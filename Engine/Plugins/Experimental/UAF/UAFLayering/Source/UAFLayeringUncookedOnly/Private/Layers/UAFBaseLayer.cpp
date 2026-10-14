@@ -7,6 +7,7 @@
 #include "Components/HorizontalBox.h"
 #include "Layers/UAFLayerAssetProvider.h"
 #include "Widgets/SLayerMemberView.h"
+#include "Widgets/SLayerName.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -45,11 +46,9 @@ TSharedRef<SWidget> UUAFBaseLayer::CreateLayerWidget(TWeakPtr<const UE::UAF::Lay
 								.AutoHeight()
 								.Padding(10.0f, 0.0f)
 								[
-									SNew(STextBlock)
-									.Text_Lambda([this]() -> FText
-									{
-										return FText::FromName(LayerName);
-									})
+									SNew(UE::UAF::Layering::SLayerName)
+									.Layer(this)
+									.WeakLayerStackWidget(WeakLayerStackWidget)
 								]
 								+ SVerticalBox::Slot()
 								.AutoHeight()
