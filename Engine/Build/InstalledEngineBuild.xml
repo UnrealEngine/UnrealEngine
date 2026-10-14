@@ -41,6 +41,7 @@
 	<Option Name="ExtraDDCArgs" DefaultValue="" Description="Extra arguments to pass to DDC Generation"/>
 
 	<Option Name="PublishCloudArtifacts" DefaultValue="false" Restrict="true|false" Description="Enable to publish cloud artifacts" />
+	<Option Name="PublishToHorde" DefaultValue="false" Restrict="true|false" Description="Enable to publish artifacts to Horde" />
 	<Option Name="PublishToNetworkOutputDirectory" DefaultValue="$(IsBuildMachine)" Restrict="true|false" Description="Enable to publish artifacts to network output directory" />
 
 	<Option Name="CloudPublishBaseline" DefaultValue="" Description="The baseline branch (your mainline) if incorrectly set your data will not de-dup across branches. Only applies if `PublishCloudArtifacts` is set." />
@@ -1488,9 +1489,9 @@
 	<Aggregate Name="HostPlatforms_Linux" Label="Builds/Linux" Requires="Make Installed Build Linux"/>
 
 	<Property Name="InstalledEngineBuildTargets"/>
-	<Property Name="InstalledEngineBuildTargets" Value="$(InstalledEngineBuildTargets)Upload to Horde Win64;" If="'$(WithInstalledWin64)' == true"/>
-	<Property Name="InstalledEngineBuildTargets" Value="$(InstalledEngineBuildTargets)Upload to Horde Mac;" If="'$(WithInstalledMac)' == true"/>
-	<Property Name="InstalledEngineBuildTargets" Value="$(InstalledEngineBuildTargets)Upload to Horde Linux;" If="'$(WithInstalledLinux)' == true"/>
+	<Property Name="InstalledEngineBuildTargets" Value="$(InstalledEngineBuildTargets)Upload to Horde Win64;" If="'$(WithInstalledWin64)' == true And $(PublishToHorde)"/>
+	<Property Name="InstalledEngineBuildTargets" Value="$(InstalledEngineBuildTargets)Upload to Horde Mac;" If="'$(WithInstalledMac)' == true And $(PublishToHorde)"/>
+	<Property Name="InstalledEngineBuildTargets" Value="$(InstalledEngineBuildTargets)Upload to Horde Linux;" If="'$(WithInstalledLinux)' == true And $(PublishToHorde)"/>
 
 	<Property Name="InstalledEngineBuildTargets" Value="$(InstalledEngineBuildTargets)Upload to Cloud Win64;" If="'$(WithInstalledWin64)' == true and $(PublishCloudArtifacts)"/>
 	<Property Name="InstalledEngineBuildTargets" Value="$(InstalledEngineBuildTargets)Upload to Cloud Mac;" If="'$(WithInstalledMac)' == true and $(PublishCloudArtifacts)"/>
