@@ -8,6 +8,8 @@
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverConsoleVariables.h"
 #include "MoveLibrary/BasedMovementUtils.h"
+#include "MoveLibrary/MoverBlackboard.h"
+#include "MoverSimulationTypes.h"
 #include "Serialization/ArchiveCrc32.h"
 #include "Physics/NetworkPhysicsComponent.h"
 
@@ -35,6 +37,7 @@ namespace UE::ChaosMover
 		if (Chaos::FPhysicsObjectHandle PhysicsObject = InFloorResult.HitResult.PhysicsObject)
 		{
 			GroundProxyHandle.Set(Chaos::FPhysicsObjectInterface::GetProxy({ PhysicsObject }));
+			GroundPhysicsObject = PhysicsObject;
 			Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
 			if (const Chaos::FPBDRigidParticleHandle* ParticleHandle = Interface.GetRigidParticle(PhysicsObject))
 			{
@@ -50,6 +53,12 @@ namespace UE::ChaosMover
 				bIsGravityEnabled = ParticleHandle->GravityEnabled();
 			}
 		}
+	}
+
+	void SetLastFloorResult(UMoverBlackboard& SimBlackboard, const FFloorCheckResult& FloorResult)
+	{
+		SimBlackboard.Set(CommonBlackboard::LastFloorResult, FloorResult);
+		SimBlackboard.Set(Blackboard::GroundDynamicsInfo, FGroundDynamicsInfo(FloorResult));
 	}
 }
 

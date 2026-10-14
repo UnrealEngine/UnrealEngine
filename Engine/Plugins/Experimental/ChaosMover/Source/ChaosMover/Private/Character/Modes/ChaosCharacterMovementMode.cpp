@@ -168,14 +168,7 @@ void UChaosCharacterMovementMode::ModifyContacts(const FMoverTimeStep& TimeStep,
 
 	check(Simulation);
 
-	Chaos::FGeometryParticleHandle* UpdatedParticle = nullptr;
-	const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
-	if (SimInputs)
-	{
-		Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-		UpdatedParticle = ReadInterface.GetParticle(SimInputs->PhysicsObject);
-	}
-
+	Chaos::FGeometryParticleHandle* UpdatedParticle = Simulation->GetControlledParticle();
 	if (!UpdatedParticle)
 	{
 		return;

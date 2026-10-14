@@ -98,12 +98,13 @@ void UChaosCharacterJumpCheck::Trigger_Implementation(const FSimulationTickParam
 		Simulation->AddEvent(MakeShared<FJumpedEventData>(Params.TimeStep, StartingHeight));
 
 		// Apply an equal and opposite impulse to the ground
-		if (FractionalGroundReactionImpulse > 0.0f)
+		const Chaos::FPBDRigidParticleHandle* CharacterParticle = Simulation->GetControlledParticle();
+		if (FractionalGroundReactionImpulse > 0.0f && CharacterParticle)
 		{
-			if (Chaos::FPhysicsObjectHandle GroundObject = FloorResult.HitResult.PhysicsObject)
+			if (Chaos::FPhysicsObjectHandle GroundObject = GroundDynamicsInfo.GetGroundPhysicsObject(FloorResult))
 			{
 				Chaos::FWritePhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
-				const float CharacterMass = Interface.GetMass({ SimInputs->PhysicsObject });
+				const float CharacterMass = static_cast<float>(CharacterParticle->M());
 				FVector ImpulseToApply = -FractionalGroundReactionImpulse * CharacterMass * JumpVelocity;
 				if (Chaos::FPBDRigidParticleHandle* GroundParticle = Interface.GetRigidParticle(GroundObject))
 				{

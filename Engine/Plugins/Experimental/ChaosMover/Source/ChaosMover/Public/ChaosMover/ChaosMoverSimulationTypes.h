@@ -81,7 +81,25 @@ namespace UE::ChaosMover
 		uint32 bIsGravityEnabled : 1;
 		// Weak handle to the ground proxy, captured at floor query time for deferred validity checks.
 		Chaos::FPhysicsProxyHandle GroundProxyHandle;
+
+		// FloorResult's physics object if this info was built from that floor result and the object's proxy still exists,
+		// null otherwise. Use this rather than reading the floor result's physics object directly: the floor query can be
+		// from an earlier frame and the object deleted since. Only compares FloorResult's pointer, never dereferences it.
+		Chaos::FPhysicsObjectHandle GetGroundPhysicsObject(const FFloorCheckResult& FloorResult) const
+		{
+			return (GroundPhysicsObject && FloorResult.HitResult.PhysicsObject == GroundPhysicsObject && GroundProxyHandle.IsValid())
+				? GroundPhysicsObject
+				: nullptr;
+		}
+
+	private:
+		Chaos::FPhysicsObjectHandle GroundPhysicsObject = nullptr;
 	};
+
+	// Writes FloorResult to CommonBlackboard::LastFloorResult and the FGroundDynamicsInfo built from it to
+	// Blackboard::GroundDynamicsInfo. Readers pair the two entries to find the ground body, so a mode that updates the
+	// floor result should go through this rather than setting LastFloorResult alone. Simulation thread only.
+	CHAOSMOVER_API void SetLastFloorResult(UMoverBlackboard& SimBlackboard, const FFloorCheckResult& FloorResult);
 
 } // namespace UE::ChaosMover
 

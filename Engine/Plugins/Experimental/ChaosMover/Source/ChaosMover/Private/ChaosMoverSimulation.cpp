@@ -584,18 +584,9 @@ void UChaosMoverSimulation::ModifyContacts(const FMoverTimeStep& TimeStep, const
 			// Disable collisions for actors and components on the ignore list in the query params
 			if (ChaosMode->IgnoredCollisionMode == EChaosMoverIgnoredCollisionMode::DisableCollisionsWithIgnored)
 			{
-				Chaos::FGeometryParticleHandle* UpdatedParticle = nullptr;
 				const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>();
-				if (SimInputs)
-				{
-					Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-					if (ReadInterface.AreAllValid({ &SimInputs->PhysicsObject, 1 }))
-					{
-						UpdatedParticle = ReadInterface.GetParticle(SimInputs->PhysicsObject);
-					}
-				}
-
-				if (!UpdatedParticle)
+				Chaos::FGeometryParticleHandle* UpdatedParticle = GetControlledParticle();
+				if (!SimInputs || !UpdatedParticle)
 				{
 					return;
 				}
@@ -1111,7 +1102,7 @@ void UChaosMoverSimulation::TraceMoverData(const FMoverTimeStep& TimeStep, const
 			});
 
 		Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-		const Chaos::FGeometryParticleHandle* ParticleHandle = PhysicsObject? Interface.GetParticle(PhysicsObject) : nullptr;
+		const Chaos::FGeometryParticleHandle* ParticleHandle = Interface.AreAllValid({ &PhysicsObject, 1 }) ? Interface.GetParticle(PhysicsObject) : nullptr;
 		int32 ParticleID = ParticleHandle ? ParticleHandle->UniqueIdx().Idx : INDEX_NONE;
 
 		int32 SolverID = CVD_TRACE_GET_SOLVER_ID_FROM_WORLD(World);
@@ -1223,9 +1214,9 @@ void UChaosMoverSimulation::OnMovementModeChanged(const FMovementModeChangedEven
 
 Chaos::FPBDRigidParticleHandle* UChaosMoverSimulation::GetControlledParticle() const
 {
-	if (PhysicsObject)
+	Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+	if (Interface.AreAllValid({ &PhysicsObject, 1 }))
 	{
-		Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
 		return Interface.GetRigidParticle(PhysicsObject);
 	}
 	return nullptr;

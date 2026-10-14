@@ -62,8 +62,7 @@ void UE::ChaosMover::UpdateCurrentFloor(FChaosMoverPreSimContext& Context, IChao
 	if (const FChaosMoverSimulationDefaultInputs* SimInputs =
 			ChaosMoverSim->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
 	{
-		Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-		if (const Chaos::FPBDRigidParticleHandle* UpdatedParticle = ReadInterface.GetRigidParticle(SimInputs->PhysicsObject))
+		if (const Chaos::FPBDRigidParticleHandle* UpdatedParticle = ChaosMoverSim->GetControlledParticle())
 		{
 			FFloorCheckResult FloorResult;
 			FWaterCheckResult WaterResult;
@@ -304,28 +303,24 @@ void UE::ChaosMover::ConfigureCharacterGroundConstraint(
 		Chaos::FGeometryParticleHandle* GroundParticle = nullptr;
 
 		// Since the query for the floor might have happened at a different frame, it's possible the ground particle
-		// no longer exists, making access to it crash. For that reason, we have stored a proxy handle for the ground
-		// in the ground dynamics info corresponding to that hit result. Proxy handles have a safer mechanism for checking
-		// whether the underlying particle has been deleted, so we first check that. If the crash we are thus chasing is fixed
-		// we will want to move that proxy handle directly into FFloorCheckResult
+		// no longer exists, making access to it crash. The ground dynamics info only hands out the ground physics object
+		// when it was built from this floor result and the proxy handle it stored for the ground is still valid.
+		// TODO: move that proxy handle directly into FFloorCheckResult
 		UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo;
 		Blackboard->TryGet(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo);
-		if (GroundDynamicsInfo.GroundProxyHandle.IsValid())
+		if (TStrongObjectPtr<UObject> PinnedOwner = FloorResult.HitResult.PhysicsObjectOwner.Pin())
 		{
-			if (TStrongObjectPtr<UObject> PinnedOwner = FloorResult.HitResult.PhysicsObjectOwner.Pin())
+			if (Chaos::FPhysicsObjectHandle GroundPhysicsObject = GroundDynamicsInfo.GetGroundPhysicsObject(FloorResult))
 			{
-				if (Chaos::FPhysicsObjectHandle GroundPhysicsObject = FloorResult.HitResult.PhysicsObject)
+				Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+				if (!ReadInterface.AreAllDisabled({ GroundPhysicsObject }))
 				{
-					Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-					if (!ReadInterface.AreAllDisabled({ GroundPhysicsObject }))
+					GroundParticle = ReadInterface.GetParticle(GroundPhysicsObject);
+					if (GroundParticle && ReadInterface.AreAllSleeping({ GroundPhysicsObject }))
 					{
-						GroundParticle = ReadInterface.GetParticle(GroundPhysicsObject);
-						if (GroundParticle && ReadInterface.AreAllSleeping({ GroundPhysicsObject }))
-						{
-							Chaos::FWritePhysicsObjectInterface_Internal WriteInterface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
-							WriteInterface.WakeUp({ GroundPhysicsObject });
-						}
-					}	
+						Chaos::FWritePhysicsObjectInterface_Internal WriteInterface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
+						WriteInterface.WakeUp({ GroundPhysicsObject });
+					}
 				}
 			}
 		}

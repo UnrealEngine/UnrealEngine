@@ -124,13 +124,14 @@ void UChaosCharacterLandingCheck::Trigger_Implementation(const FSimulationTickPa
 			// Apply a landing impulse to the surface proportional to the character's impact velocity.
 			if (FractionalLandingImpulse > 0.0f && SimInputs && StartingSyncState)
 			{
-				if (Chaos::FPhysicsObjectHandle GroundObject = FloorResult.HitResult.PhysicsObject)
+				UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo;
+				Blackboard->TryGet(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo);
+				const Chaos::FPhysicsObjectHandle GroundObject = GroundDynamicsInfo.GetGroundPhysicsObject(FloorResult);
+				const Chaos::FPBDRigidParticleHandle* CharacterParticle = Simulation->GetControlledParticle();
+				if (GroundObject && CharacterParticle)
 				{
 					Chaos::FWritePhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
-					const float CharacterMass = Interface.GetMass({ SimInputs->PhysicsObject });
-
-					UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo;
-					Blackboard->TryGet(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo);
+					const float CharacterMass = static_cast<float>(CharacterParticle->M());
 
 					const FVector CharacterVelocity = StartingSyncState->GetVelocity_WorldSpace();
 					const float RelativeVelocityAlongNormal = FloorResult.HitResult.ImpactNormal.Dot(CharacterVelocity - GroundDynamicsInfo.LinearVelocity);

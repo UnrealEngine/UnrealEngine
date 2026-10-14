@@ -43,8 +43,8 @@ bool FChaosCharacterApplyVelocityEffect::ApplyMovementEffect_Async(FApplyMovemen
 	{
 	case EChaosMoverVelocityEffectMode::Impulse:
 		{
-			Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-			float Mass = ReadInterface.GetMass({ SimInputs->PhysicsObject });
+			const Chaos::FPBDRigidParticleHandle* Particle = Simulation->GetControlledParticle();
+			const float Mass = Particle ? static_cast<float>(Particle->M()) : 0.0f;
 			if (Mass > UE_SMALL_NUMBER)
 			{
 				Velocity += (1.0f / Mass) * VelocityOrImpulseToApply;

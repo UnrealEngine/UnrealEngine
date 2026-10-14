@@ -49,15 +49,9 @@ void UChaosWalkingMode::ModifyContacts(const FMoverTimeStep& TimeStep, const UE:
 	check(Simulation);
 
 	// Get the updated (character) particle
-	Chaos::FGeometryParticleHandle* UpdatedParticle = nullptr;
 	const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
-	if (SimInputs)
-	{
-		Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-		UpdatedParticle = ReadInterface.GetParticle(SimInputs->PhysicsObject);
-	}
-
-	if (!UpdatedParticle)
+	Chaos::FGeometryParticleHandle* UpdatedParticle = Simulation->GetControlledParticle();
+	if (!SimInputs || !UpdatedParticle)
 	{
 		return;
 	}
@@ -78,8 +72,10 @@ void UChaosWalkingMode::ModifyContacts(const FMoverTimeStep& TimeStep, const UE:
 	if (const UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard())
 	{
 		SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult);
+		UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo;
+		SimBlackboard->TryGet(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo);
 		Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-		GroundParticle = Interface.GetParticle(FloorResult.HitResult.PhysicsObject);
+		GroundParticle = Interface.GetParticle(GroundDynamicsInfo.GetGroundPhysicsObject(FloorResult));
 	}
 
 	const float CharacterHeight = UpdatedParticle->GetX().Dot(SimInputs->UpDir);

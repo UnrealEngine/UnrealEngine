@@ -120,8 +120,7 @@ void FChaosStanceModifier::UpdateStance(const FMovementModifierParams_Async& Asy
 		}
 	}
 
-	Chaos::FWritePhysicsObjectInterface_Internal WriteInterface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
-	Chaos::FPBDRigidParticleHandle* ParticleHandle = WriteInterface.GetRigidParticle(SimInputs->PhysicsObject);
+	Chaos::FPBDRigidParticleHandle* ParticleHandle = Simulation->GetControlledParticle();
 	if (!ParticleHandle)
 	{
 		return;
