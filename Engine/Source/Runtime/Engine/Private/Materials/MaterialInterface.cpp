@@ -3087,6 +3087,9 @@ bool UMaterialInterface::NeedsSetMaterialUsage_Concurrent(bool& bOutHasUsage, EM
 	const EMaterialDomain MaterialDomain = BaseMaterial->MaterialDomain;
 	if (MaterialDomain != MD_Surface && MaterialDomain != MD_DeferredDecal && MaterialDomain != MD_Volume && MaterialDomain != MD_UI)
 	{
+		// Usage flags are never set automatically for other domains, but they can still be applied onto meshes (eg Light Function
+		// and Post Process materials in the material editor preview and thumbnails), so report the flags the material already has.
+		bOutHasUsage = GetUsageByFlag(Usage);
 		return false;
 	}
 
