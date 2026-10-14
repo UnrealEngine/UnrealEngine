@@ -85,7 +85,7 @@ void SInputReplayTab::Construct(const FArguments& InArgs)
 				.Image(FAppStyle::GetBrush("Icons.Info"))
 				.ToolTipText(LOCTEXT("UnavailableInfoTooltip",
 					"The connected instance is not exposing an input-replay endpoint, so record/playback is disabled. Common causes and fixes:\n\n"
-					"- UDP messaging not running on the instance: enable it at runtime from the instance's console with 'UDPMESSAGING RESTART' (check with 'UDPMESSAGING STATUS'). Note: on cooked Fortnite clients the command-line allow list can strip '-Messaging', so the console command is the reliable path; the persistent option is EnabledByDefault=True under [/Script/UdpMessaging.UdpMessagingSettings] in DefaultEngine.ini.\n"
+					"- UDP messaging not running on the instance: launch it with -PlayerInputDebugger (or -Messaging), or start it at runtime from the instance's console with 'PlayerInputDebugger.StartMessaging', or 'UDPMESSAGING RESTART' on builds without that command (check with 'UDPMESSAGING STATUS'). The persistent option is EnabledByDefault=True under [/Script/UdpMessaging.UdpMessagingSettings] in DefaultEngine.ini.\n"
 					"- Older build: the instance predates the PlayerInputDebuggerReplay module - rebuild and redeploy it from current source.\n"
 					"- Shipping / headless / dedicated-server process: input replay is not available there by design."))
 			]
