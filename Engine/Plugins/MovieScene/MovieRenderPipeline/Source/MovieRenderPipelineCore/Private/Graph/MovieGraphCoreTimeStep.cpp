@@ -156,6 +156,8 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 
 		if (CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining == 0 && !CurrentCameraCut->ShotInfo.bEmulateFirstFrameMotionBlur)
 		{
+			UE_LOGF(LogMovieRenderPipeline, Verbose, "MovieGraph Initialization set state to Rendering due to no warm up frames and no MotionBlur pre-frames.");
+
 			// If there's no warm-up frames and they don't want to emulate motion blur, skip to rendering state next frame.
 			CurrentCameraCut->ShotInfo.State = EMovieRenderShotState::Rendering;
 			
@@ -173,6 +175,9 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 
 			if(bHasWarmUpFrames)
 			{
+				UE_LOGF(LogMovieRenderPipeline, Log, "MovieGraph Initialization set state to WarmingUp due to having %d warm up frames (emulate first frame motion blur: %ls).",
+					CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining, bEmulateMotionBlur ? TEXT("true") : TEXT("false"));
+
 				CurrentCameraCut->ShotInfo.State = EMovieRenderShotState::WarmingUp;
 
 				// If they have warm up frames and are not emulating motion blur, we need to actually move their start range back in the sequence.
@@ -201,6 +206,8 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 			}
 			else
 			{
+				UE_LOGF(LogMovieRenderPipeline, Log, "MovieGraph Initialization set state to MotionBlur due to having no warm up frames.");
+
 				// If there are no warm up frames, then they're already in the motion blur state.
 				CurrentCameraCut->ShotInfo.State = EMovieRenderShotState::MotionBlur;
 
@@ -307,6 +314,14 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 			{
 				GetOwningGraph()->GetDataSourceInstance()->PlayDataSource();
 				CurrentCameraCut->ShotInfo.State = CurrentCameraCut->ShotInfo.bEmulateFirstFrameMotionBlur ? EMovieRenderShotState::MotionBlur : EMovieRenderShotState::Rendering;
+
+				UE_LOGF(LogMovieRenderPipeline, Verbose, "MovieGraph Shot WarmUp finished. Setting state to %ls.",
+					CurrentCameraCut->ShotInfo.bEmulateFirstFrameMotionBlur ? TEXT("MotionBlur") : TEXT("Rendering"));
+			}
+			else
+			{
+				UE_LOGF(LogMovieRenderPipeline, Verbose, "MovieGraph Evaluating WarmUp frame %d. Remaining: %d",
+					CurrentCameraCut->ShotInfo.WorkMetrics.EngineWarmUpFrameIndex + 1, CurrentCameraCut->ShotInfo.NumEngineWarmUpFramesRemaining - 1);
 			}
 
 			// We decrement at the end of this as we check before to see if we should move to the next state, but want to ensure we do at least one warm up frame.

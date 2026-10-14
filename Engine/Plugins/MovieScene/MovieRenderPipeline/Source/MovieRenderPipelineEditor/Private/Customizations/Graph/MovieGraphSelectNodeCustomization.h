@@ -38,20 +38,8 @@ protected:
 
 	bool IsTypeAllowed(const FEdGraphPinType& PinType) const
 	{
-		const FName PinCategory = PinType.PinCategory;
-		
 		// Only a subset of reliably-compared types are available to be chosen
-		return
-			(PinCategory == UMovieGraphSchema::PC_Boolean) ||
-			(PinCategory == UMovieGraphSchema::PC_Byte) ||
-			(PinCategory == UMovieGraphSchema::PC_Integer) ||
-			(PinCategory == UMovieGraphSchema::PC_Int64) ||
-			(PinCategory == UMovieGraphSchema::PC_Name) ||
-			(PinCategory == UMovieGraphSchema::PC_String) ||
-			(PinCategory == UMovieGraphSchema::PC_Text) ||
-			(PinCategory == UMovieGraphSchema::PC_Enum) ||
-			(PinCategory == UMovieGraphSchema::PC_Class) ||
-			(PinCategory == UMovieGraphSchema::PC_SoftClass);
+		return UMovieGraphSelectNode::IsDataTypeSupported(UMoviePipelineEdGraphNodeBase::GetValueTypeFromPinType(PinType));
 	}
 	
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override

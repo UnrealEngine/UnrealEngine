@@ -56,12 +56,12 @@ bool UMoviePipelineEditorBlueprintLibrary::ExportConfigToAsset(const UMoviePipel
 
 	UPackage* NewPackage = CreatePackage(*NewPackageName);
 	NewPackage->MarkAsFullyLoaded();
-	NewPackage->AddToRoot();
-	
-	// Duplicate the provided config into this package.
-	UMoviePipelinePrimaryConfig* NewConfig = Cast<UMoviePipelinePrimaryConfig>(StaticDuplicateObject(InConfig, NewPackage, FName(*InFileName), RF_NoFlags));
+
+	// Duplicate the provided config into this package. The asset is named after the package so the sanitized name is used for both.
+	UMoviePipelinePrimaryConfig* NewConfig = Cast<UMoviePipelinePrimaryConfig>(StaticDuplicateObject(InConfig, NewPackage, FName(*FixedAssetName), RF_NoFlags));
 	NewConfig->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
 	NewConfig->MarkPackageDirty();
+	OutAsset = NewConfig;
 
 	// Mark it so it shows up in the Content Browser immediately
 	FAssetRegistryModule::AssetCreated(NewConfig);

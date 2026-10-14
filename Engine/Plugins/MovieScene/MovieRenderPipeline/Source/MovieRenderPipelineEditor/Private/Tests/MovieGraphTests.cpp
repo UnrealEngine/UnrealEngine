@@ -14,12 +14,19 @@
 #include "Graph/Nodes/MovieGraphInputNode.h"
 #include "Graph/Nodes/MovieGraphModifierNode.h"
 #include "Graph/Nodes/MovieGraphOutputNode.h"
+#include "Graph/Nodes/MovieGraphSelectNode.h"
 #include "Graph/Nodes/MovieGraphSetCVarValueNode.h"
 #include "Graph/Nodes/MovieGraphSubgraphNode.h"
 #include "Graph/Nodes/MovieGraphVariableNode.h"
 
+#include "Algo/AllOf.h"
 #include "Algo/RemoveIf.h"
+#include "Editor.h"
 #include "Misc/AutomationTest.h"
+#include "ScopedTransaction.h"
+#include "UObject/Class.h"
+#include "UObject/NameTypes.h"
+#include "UObject/Package.h"
 
 namespace UE::MovieGraph::Private::Tests
 {
@@ -1245,6 +1252,550 @@ namespace UE::MovieGraph::Private::Tests
 		TestFalse(TEXT("Rejection comes with a reason"), CannotCopyReason.IsEmpty());
 		TestFalse(TEXT("Subgraph node cannot be copied into the graph it references"), SubgraphNode->CanBeCopiedToGraph(OtherGraphConfig, GraphConfig, CannotCopyReason));
 		TestTrue(TEXT("Subgraph node can be copied within its graph"), SubgraphNode->CanBeCopiedToGraph(OtherGraphConfig, OtherGraphConfig, CannotCopyReason));
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FConditionGroupDuplicateQueryObjectTest, "VirtualProduction.MovieGraph.ConditionGroupDuplicateQueryObjectTest", (EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter));
+	bool FConditionGroupDuplicateQueryObjectTest::RunTest(const FString& Parameters)
+	{
+		SetupTest(this);
+
+		UMovieGraphConfig* GraphConfig = CreateNewMovieGraphConfig("ConditionGroupDuplicateQueryObjectTest");
+		UMovieGraphCollectionNode* CollectionNode = GraphConfig ? GraphConfig->ConstructRuntimeNode<UMovieGraphCollectionNode>() : nullptr;
+		if (!CollectionNode)
+		{
+			AddError(TEXT("Unable to create the graph config or collection node."));
+			return false;
+		}
+
+		UMovieGraphConditionGroup* ConditionGroup = CollectionNode->Collection->AddConditionGroup();
+		UMovieGraphConditionGroup* OtherConditionGroup = CollectionNode->Collection->AddConditionGroup();
+		UMovieGraphConditionGroupQuery_ActorName* SourceQuery = Cast<UMovieGraphConditionGroupQuery_ActorName>(
+			ConditionGroup->AddQuery(UMovieGraphConditionGroupQuery_ActorName::StaticClass()));
+		UMovieGraphConditionGroupQueryBase* OtherGroupQuery = OtherConditionGroup->AddQuery(UMovieGraphConditionGroupQuery_ActorName::StaticClass());
+		if (!SourceQuery || !OtherGroupQuery)
+		{
+			AddError(TEXT("Unable to create the queries."));
+			return false;
+		}
+
+		SourceQuery->WildcardSearch = TEXT("Foo*");
+		SourceQuery->SetEnabled(false);
+
+		UMovieGraphConditionGroupQuery_ActorName* Duplicate = Cast<UMovieGraphConditionGroupQuery_ActorName>(ConditionGroup->DuplicateQueryObject(SourceQuery));
+		TestTrue(TEXT("Duplicate is a new query of the same class"), Duplicate && Duplicate != SourceQuery);
+		if (!Duplicate)
+		{
+			return false;
+		}
+
+		TestTrue(TEXT("Duplicate is added to the end of the query list"),
+			ConditionGroup->GetQueries() == TArray<UMovieGraphConditionGroupQueryBase*>{ SourceQuery, Duplicate });
+		TestTrue(TEXT("Duplicate is owned by the condition group"), Duplicate->GetOuter() == ConditionGroup);
+		TestEqual(TEXT("Duplicate keeps the source's properties"), Duplicate->WildcardSearch, FString(TEXT("Foo*")));
+		TestFalse(TEXT("Duplicate keeps the source's enabled state"), Duplicate->IsEnabled());
+
+		Duplicate->WildcardSearch = TEXT("Bar*");
+		TestEqual(TEXT("Editing the duplicate leaves the source alone"), SourceQuery->WildcardSearch, FString(TEXT("Foo*")));
+
+		// The index version shares the same implementation
+		UMovieGraphConditionGroupQueryBase* IndexDuplicate = ConditionGroup->DuplicateQuery(0);
+		TestTrue(TEXT("DuplicateQuery(index) adds a duplicate to the end"), IndexDuplicate && ConditionGroup->GetQueries().Last() == IndexDuplicate);
+
+		// Invalid input changes nothing. Outside of a script call RaiseScriptError is a no-op, so only the outcome is checked here.
+		const int32 NumQueries = ConditionGroup->GetQueries().Num();
+		TestNull(TEXT("Null query is not duplicated"), ConditionGroup->DuplicateQueryObject(nullptr));
+		TestNull(TEXT("Query from another condition group is not duplicated"), ConditionGroup->DuplicateQueryObject(OtherGroupQuery));
+		TestEqual(TEXT("Invalid input adds no queries"), ConditionGroup->GetQueries().Num(), NumQueries);
+		TestEqual(TEXT("Invalid input leaves the other condition group alone"), OtherConditionGroup->GetQueries().Num(), 1);
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSetCollectionNameTest, "VirtualProduction.MovieGraph.SetCollectionNameTest", (EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter));
+	bool FSetCollectionNameTest::RunTest(const FString& Parameters)
+	{
+		SetupTest(this);
+
+		UMovieGraphConfig* GraphConfig = CreateNewMovieGraphConfig("SetCollectionNameTest");
+		UMovieGraphCollectionNode* CollectionNode = GraphConfig ? GraphConfig->ConstructRuntimeNode<UMovieGraphCollectionNode>() : nullptr;
+		if (!CollectionNode)
+		{
+			AddError(TEXT("Unable to create the graph config or collection node."));
+			return false;
+		}
+
+		int32 NumNameChangedBroadcasts = 0;
+		int32 NumNodeChangedBroadcasts = 0;
+		const FDelegateHandle NameChangedHandle = CollectionNode->Collection->OnCollectionNameChangedDelegate.AddLambda(
+			[&NumNameChangedBroadcasts](UMovieGraphCollection*) { ++NumNameChangedBroadcasts; });
+		const FDelegateHandle NodeChangedHandle = CollectionNode->OnNodeChangedDelegate.AddLambda(
+			[&NumNodeChangedBroadcasts](const UMovieGraphNode*) { ++NumNodeChangedBroadcasts; });
+
+		CollectionNode->Collection->SetCollectionName(TEXT("Renamed"));
+
+		CollectionNode->Collection->OnCollectionNameChangedDelegate.Remove(NameChangedHandle);
+		CollectionNode->OnNodeChangedDelegate.Remove(NodeChangedHandle);
+
+		TestEqual(TEXT("Collection is renamed"), CollectionNode->Collection->GetCollectionName(), FString(TEXT("Renamed")));
+		TestEqual(TEXT("SetCollectionName broadcasts the name changed delegate"), NumNameChangedBroadcasts, 1);
+		TestTrue(TEXT("Collection node reports the change, so an open graph editor refreshes its title"), NumNodeChangedBroadcasts > 0);
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSelectNodeDataTypeTest, "VirtualProduction.MovieGraph.SelectNodeDataTypeTest", (EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter));
+	bool FSelectNodeDataTypeTest::RunTest(const FString& Parameters)
+	{
+		SetupTest(this);
+
+		UMovieGraphConfig* GraphConfig = CreateNewMovieGraphConfig("SelectNodeDataTypeTest");
+		UMovieGraphSelectNode* SelectNode = GraphConfig ? GraphConfig->ConstructRuntimeNode<UMovieGraphSelectNode>() : nullptr;
+		if (!SelectNode)
+		{
+			AddError(TEXT("Unable to create the graph config or select node."));
+			return false;
+		}
+
+		static const FName SelectedOptionPinName("Selected Option");
+		UEnum* ValueTypeEnum = StaticEnum<EMovieGraphValueType>();
+
+		SelectNode->SetDataType(EMovieGraphValueType::Enum, ValueTypeEnum);
+		TestEqual(TEXT("Data type is set"), SelectNode->GetValueType(), EMovieGraphValueType::Enum);
+		TestTrue(TEXT("Value type object is set"), SelectNode->GetValueTypeObject() == ValueTypeEnum);
+
+		const UMovieGraphPin* SelectedOptionPin = SelectNode->GetInputPin(SelectedOptionPinName);
+		TestTrue(TEXT("Selected Option pin is updated to the new type"),
+			SelectedOptionPin && SelectedOptionPin->Properties.Type == EMovieGraphValueType::Enum && SelectedOptionPin->Properties.TypeObject == ValueTypeEnum);
+
+		SelectNode->SetDataType(EMovieGraphValueType::Int32);
+		TestEqual(TEXT("Data type is changed"), SelectNode->GetValueType(), EMovieGraphValueType::Int32);
+		TestNull(TEXT("Value type object is cleared"), SelectNode->GetValueTypeObject());
+
+		// Types without pin generation/evaluation support, and mismatched value type objects, change nothing. Outside of a script call
+		// RaiseScriptError is a no-op, so only the outcome is checked here.
+		const TArray<TPair<EMovieGraphValueType, UObject*>> InvalidDataTypes = {
+			{ EMovieGraphValueType::Float, nullptr },
+			{ EMovieGraphValueType::Double, nullptr },
+			{ EMovieGraphValueType::Struct, TBaseStructure<FVector>::Get() },
+			{ EMovieGraphValueType::Object, UObject::StaticClass() },
+			{ EMovieGraphValueType::Class, UObject::StaticClass() },
+			{ EMovieGraphValueType::SoftClass, UObject::StaticClass() },
+			{ EMovieGraphValueType::Enum, nullptr },
+			{ EMovieGraphValueType::Int32, ValueTypeEnum }
+		};
+		for (const TPair<EMovieGraphValueType, UObject*>& InvalidDataType : InvalidDataTypes)
+		{
+			SelectNode->SetDataType(InvalidDataType.Key, InvalidDataType.Value);
+			TestTrue(FString::Printf(TEXT("Invalid data type %s (value type object %s) changes nothing"),
+					*ValueTypeEnum->GetNameStringByValue(static_cast<int64>(InvalidDataType.Key)), *GetNameSafe(InvalidDataType.Value)),
+				SelectNode->GetValueType() == EMovieGraphValueType::Int32 && !SelectNode->GetValueTypeObject());
+		}
+		TestFalse(TEXT("Unsupported types are reported as unsupported"), UMovieGraphSelectNode::IsDataTypeSupported(EMovieGraphValueType::Float));
+		TestTrue(TEXT("Supported types are reported as supported"), UMovieGraphSelectNode::IsDataTypeSupported(EMovieGraphValueType::Enum));
+
+		// SetOptions() creates one branch pin per option without any other refresh
+		auto HasOptionPins = [SelectNode](const TArray<FName>& InPinNames)
+		{
+			return Algo::AllOf(InPinNames, [SelectNode](const FName PinName) { return SelectNode->GetInputPin(PinName) != nullptr; });
+		};
+
+		using FOptions = TArray<FString>;
+
+		SelectNode->SetOptions({ TEXT("1"), TEXT("-2"), TEXT("007") });
+		TestTrue(TEXT("Int32 options create branch pins"), HasOptionPins({ FName("1"), FName("-2"), FName("7") }));
+		TestTrue(TEXT("GetOptions returns the options in SetOptions format"), SelectNode->GetOptions() == FOptions{ TEXT("1"), TEXT("-2"), TEXT("7") });
+
+		SelectNode->SetSelectedOption(TEXT("-2"));
+		TestEqual(TEXT("SetSelectedOption sets the selected option"), SelectNode->GetSelectedOption(), FString(TEXT("-2")));
+		SelectNode->SetSelectedOption(TEXT("abc"));
+		TestEqual(TEXT("Invalid selected option changes nothing"), SelectNode->GetSelectedOption(), FString(TEXT("-2")));
+		SelectNode->SetSelectedOption(TEXT("12"));
+		TestEqual(TEXT("Selected option doesn't need to match an option (the Default branch is followed)"), SelectNode->GetSelectedOption(), FString(TEXT("12")));
+
+		// Invalid options change nothing. Outside of a script call RaiseScriptError is a no-op, so only the outcome is checked here.
+		for (const FString& InvalidOption : { FString(TEXT("abc")), FString(TEXT("1.5")), FString(TEXT("")), FString(TEXT("2147483648")), FString(TEXT("99999999999999999999")) })
+		{
+			SelectNode->SetOptions({ TEXT("4"), InvalidOption });
+			TestTrue(FString::Printf(TEXT("Invalid Int32 option '%s' changes nothing"), *InvalidOption),
+				HasOptionPins({ FName("1"), FName("-2"), FName("7") }) && !SelectNode->GetInputPin(FName("4")));
+		}
+
+		SelectNode->SetDataType(EMovieGraphValueType::Byte);
+		SelectNode->SetOptions({ TEXT("256") });
+		TestNull(TEXT("Byte options must be 0-255"), SelectNode->GetInputPin(FName("256")));
+
+		SelectNode->SetDataType(EMovieGraphValueType::Enum, ValueTypeEnum);
+		SelectNode->SetOptions({ TEXT("Int32"), TEXT("EMovieGraphValueType::Bool") });
+		TestTrue(TEXT("Enum options accept enumerator names"),
+			HasOptionPins({ FName(ValueTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(EMovieGraphValueType::Int32)).ToString()),
+				FName(ValueTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(EMovieGraphValueType::Bool)).ToString()) }));
+		SelectNode->SetOptions({ TEXT("NotAnEnumerator") });
+		TestNull(TEXT("Invalid enum option changes nothing"), SelectNode->GetInputPin(FName("NotAnEnumerator")));
+		TestTrue(TEXT("GetOptions returns enumerator names"), SelectNode->GetOptions() == FOptions{ TEXT("Int32"), TEXT("Bool") });
+		SelectNode->SetSelectedOption(TEXT("EMovieGraphValueType::Int32"));
+		TestEqual(TEXT("Enum selected option accepts and returns enumerator names"), SelectNode->GetSelectedOption(), FString(TEXT("Int32")));
+
+		SelectNode->SetDataType(EMovieGraphValueType::Bool);
+		SelectNode->SetOptions({ TEXT("TRUE"), TEXT("false") });
+		SelectNode->SetSelectedOption(TEXT("True"));
+		TestTrue(TEXT("Bool options and selected option are normalized"),
+			SelectNode->GetOptions() == FOptions{ TEXT("true"), TEXT("false") } && SelectNode->GetSelectedOption() == TEXT("true"));
+
+		SelectNode->SetDataType(EMovieGraphValueType::String);
+		SelectNode->SetOptions({ TEXT("Beauty"), TEXT("Clay, matte") });
+		TestTrue(TEXT("String options are used as-is"), HasOptionPins({ FName("Beauty"), FName("Clay, matte") }));
+		TestTrue(TEXT("GetOptions returns string options as-is"), SelectNode->GetOptions() == FOptions{ TEXT("Beauty"), TEXT("Clay, matte") });
+
+		// Undo restores the options and the pins together. Uses a transactional graph, since the test graph above is transient.
+		UMovieGraphConfig* UndoGraphConfig = NewObject<UMovieGraphConfig>(GetTransientPackage(), NAME_None, RF_Transactional);
+		UMovieGraphSelectNode* UndoSelectNode = UndoGraphConfig->ConstructRuntimeNode<UMovieGraphSelectNode>();
+		UndoSelectNode->SetOptions({ TEXT("A"), TEXT("B") });
+		{
+			const FScopedTransaction Transaction(FText::FromString(TEXT("SelectNodeDataTypeTest")));
+			UndoSelectNode->SetDataType(EMovieGraphValueType::Int32);
+			UndoSelectNode->SetOptions({ TEXT("1") });
+		}
+		GEditor->UndoTransaction();
+
+		TestTrue(TEXT("Undo restores the data type"), UndoSelectNode->GetValueType() == EMovieGraphValueType::String);
+		TestTrue(TEXT("Undo restores the option pins"), UndoSelectNode->GetInputPin(FName("A")) && UndoSelectNode->GetInputPin(FName("B")) && !UndoSelectNode->GetInputPin(FName("1")));
+		TestTrue(TEXT("Undo restores the option values"), UndoSelectNode->GetOptions() == FOptions{ TEXT("A"), TEXT("B") });
+
+		// These are exposed to Python, and FMovieGraphPropertyInfo::ValueTypeObject is needed to promote enum/struct/object properties
+		for (const FName FunctionName : { FName("SetDataType"), FName("GetValueType"), FName("GetValueTypeObject"), FName("IsDataTypeSupported"),
+			FName("SetOptions"), FName("GetOptions"), FName("SetSelectedOption"), FName("GetSelectedOption") })
+		{
+			TestNotNull(FString::Printf(TEXT("%s is a UFUNCTION"), *FunctionName.ToString()), UMovieGraphSelectNode::StaticClass()->FindFunctionByName(FunctionName));
+		}
+
+		const FProperty* ValueTypeObjectProperty = FMovieGraphPropertyInfo::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMovieGraphPropertyInfo, ValueTypeObject));
+		TestTrue(TEXT("FMovieGraphPropertyInfo::ValueTypeObject is readable from scripts"),
+			ValueTypeObjectProperty && ValueTypeObjectProperty->HasAllPropertyFlags(CPF_BlueprintVisible | CPF_BlueprintReadOnly));
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSelectNodeIntegerParsingTest, "VirtualProduction.MovieGraph.SelectNodeIntegerParsingTest", (EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter));
+	bool FSelectNodeIntegerParsingTest::RunTest(const FString& Parameters)
+	{
+		UMovieGraphConfig* GraphConfig = CreateNewMovieGraphConfig("SelectNodeIntegerParsingTest");
+		UMovieGraphSelectNode* SelectNode = GraphConfig->ConstructRuntimeNode<UMovieGraphSelectNode>();
+		if (!TestNotNull(TEXT("Select node is created"), SelectNode))
+		{
+			return false;
+		}
+
+		struct FIntegerTypeCase
+		{
+			EMovieGraphValueType ValueType;
+			FString Minimum;
+			FString Maximum;
+			FString Underflow;
+			FString Overflow;
+		};
+		const FIntegerTypeCase TypeCases[] = {
+			{ EMovieGraphValueType::Byte, TEXT("0"), TEXT("255"), TEXT("-1"), TEXT("256") },
+			{ EMovieGraphValueType::Int32, TEXT("-2147483648"), TEXT("2147483647"), TEXT("-2147483649"), TEXT("2147483648") },
+			{ EMovieGraphValueType::Int64, TEXT("-9223372036854775808"), TEXT("9223372036854775807"), TEXT("-9223372036854775809"), TEXT("9223372036854775808") }
+		};
+		FString EmbeddedNull(TEXT("12X3"));
+		EmbeddedNull[2] = TEXT('\0');
+
+		for (const FIntegerTypeCase& TypeCase : TypeCases)
+		{
+			SelectNode->SetDataType(TypeCase.ValueType);
+			TArray<TPair<FString, FString>> ValidValues = {
+				{ TypeCase.Minimum, TypeCase.Minimum },
+				{ TypeCase.Maximum, TypeCase.Maximum },
+				{ TEXT("0007"), TEXT("7") },
+				{ TEXT("-0"), TEXT("0") },
+				{ FString::ChrN(128, TEXT('0')) + TEXT("7"), TEXT("7") }
+			};
+			if (TypeCase.ValueType != EMovieGraphValueType::Byte)
+			{
+				ValidValues.Emplace(TEXT("-0007"), TEXT("-7"));
+			}
+			for (const TPair<FString, FString>& Value : ValidValues)
+			{
+				SelectNode->SetOptions({ Value.Key });
+				SelectNode->SetSelectedOption(Value.Key);
+				TestTrue(TEXT("Valid integer options are normalized"), SelectNode->GetOptions() == TArray<FString>{ Value.Value });
+				TestEqual(TEXT("Valid integer selections are normalized"), SelectNode->GetSelectedOption(), Value.Value);
+			}
+
+			SelectNode->SetOptions({ TEXT("2") });
+			SelectNode->SetSelectedOption(TEXT("2"));
+			const TArray<UMovieGraphPin*> OriginalPins = SelectNode->GetInputPins();
+			const TArray<FString> InvalidValues = {
+				TEXT(""), TEXT("-"), TEXT("+1"), TEXT(" 1"), TEXT("\t1"), TEXT("1 "), TEXT("1.0"), TEXT("1e2"),
+				TEXT("0x10"), TEXT("12abc"), TEXT("--1"), TEXT("-+1"), TEXT("- 1"), EmbeddedNull, TypeCase.Underflow, TypeCase.Overflow,
+				TEXT("18446744073709551615"), TEXT("18446744073709551616"), TEXT("-18446744073709551615"), TEXT("-18446744073709551616"),
+				TEXT("9999999999999999999999999999999999999999"), TEXT("-9999999999999999999999999999999999999999")
+			};
+			for (const FString& InvalidValue : InvalidValues)
+			{
+				SelectNode->SetOptions({ TEXT("3"), InvalidValue });
+				SelectNode->SetSelectedOption(InvalidValue);
+				TestTrue(TEXT("Invalid integers leave options unchanged"), SelectNode->GetOptions() == TArray<FString>{ TEXT("2") });
+				TestTrue(TEXT("Invalid integers leave pins unchanged"), SelectNode->GetInputPins() == OriginalPins);
+				TestEqual(TEXT("Invalid integers leave the selection unchanged"), SelectNode->GetSelectedOption(), FString(TEXT("2")));
+			}
+			SelectNode->SetSelectedOption(TEXT("7"));
+			TestEqual(TEXT("A valid selection succeeds after an overflow"), SelectNode->GetSelectedOption(), FString(TEXT("7")));
+		}
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGraphNodeNativeConnectionErrorTest, "VirtualProduction.MovieGraph.GraphNodeNativeConnectionErrorTest", (EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter));
+	bool FGraphNodeNativeConnectionErrorTest::RunTest(const FString& Parameters)
+	{
+		UMovieGraphConfig* GraphConfig = CreateNewMovieGraphConfig("GraphNodeNativeConnectionErrorTest");
+		UMovieGraphSetCVarValueNode* GlobalsNode = GraphConfig->ConstructRuntimeNode<UMovieGraphSetCVarValueNode>();
+		UDEPRECATED_DummyRenderLayerOnlyNode* RenderLayerNode = GraphConfig->ConstructRuntimeNode<UDEPRECATED_DummyRenderLayerOnlyNode>();
+		if (!GlobalsNode || !RenderLayerNode)
+		{
+			AddError(TEXT("Unable to create nodes for the native connection error test."));
+			return false;
+		}
+
+		UMovieGraphPin* OutputPin = GlobalsNode->GetOutputPin(NAME_None);
+		UMovieGraphPin* InputPin = RenderLayerNode->GetInputPin(NAME_None);
+		if (!OutputPin || !InputPin)
+		{
+			AddError(TEXT("Unable to find pins for the native connection error test."));
+			return false;
+		}
+
+		AddExpectedError(TEXT("cannot be connected to ToNode"), EAutomationExpectedErrorFlags::Contains, 1);
+		// Native errors can also emit a separate empty script stack, depending on the build settings.
+		AddExpectedErrorPlain(TEXT("[Empty] (FFrame::GetScriptCallstack() called from native code)"), EAutomationExpectedErrorFlags::Contains, -1);
+		GraphConfig->AddLabeledEdge(GlobalsNode, NAME_None, RenderLayerNode, NAME_None);
+		TestFalse(TEXT("A disallowed native connection leaves the output unconnected"), OutputPin->IsConnected());
+		TestFalse(TEXT("A disallowed native connection leaves the input unconnected"), InputPin->IsConnected());
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSelectNodeSelectedNameValidationTest, "VirtualProduction.MovieGraph.SelectNodeSelectedNameValidationTest", (EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter));
+	bool FSelectNodeSelectedNameValidationTest::RunTest(const FString& Parameters)
+	{
+		UMovieGraphConfig* GraphConfig = CreateNewMovieGraphConfig("SelectNodeSelectedNameValidationTest");
+		UMovieGraphSelectNode* SelectNode = GraphConfig->ConstructRuntimeNode<UMovieGraphSelectNode>();
+		if (!TestNotNull(TEXT("Select node is created"), SelectNode))
+		{
+			return false;
+		}
+
+		const FString LongestName = FString::ChrN(NAME_SIZE - 1, TEXT('X'));
+		SelectNode->SetDataType(EMovieGraphValueType::Name);
+		SelectNode->SetOptions({ LongestName });
+		SelectNode->SetSelectedOption(LongestName);
+		TestEqual(TEXT("The longest supported Name can be selected"), SelectNode->GetSelectedOption(), LongestName);
+		const TArray<UMovieGraphPin*> OriginalPins = SelectNode->GetInputPins();
+
+		const int32 InvalidLengths[] = { NAME_SIZE, NAME_SIZE + 1, NAME_SIZE * 2 };
+		for (const int32 InvalidLength : InvalidLengths)
+		{
+			SelectNode->SetSelectedOption(FString::ChrN(InvalidLength, TEXT('Y')));
+			TestEqual(TEXT("An overlong Name leaves the selection unchanged"), SelectNode->GetSelectedOption(), LongestName);
+			TestTrue(TEXT("An overlong Name leaves options unchanged"), SelectNode->GetOptions() == TArray<FString>{ LongestName });
+			TestTrue(TEXT("An overlong Name leaves pins unchanged"), SelectNode->GetInputPins() == OriginalPins);
+		}
+
+		const FString LongText = FString::ChrN(NAME_SIZE, TEXT('Z'));
+		for (const EMovieGraphValueType ValueType : { EMovieGraphValueType::String, EMovieGraphValueType::Text })
+		{
+			SelectNode->SetDataType(ValueType);
+			SelectNode->SetSelectedOption(LongText);
+			TestEqual(TEXT("String and Text selections are not limited by FName length"), SelectNode->GetSelectedOption(), LongText);
+		}
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSelectNodeOptionValidationTest, "VirtualProduction.MovieGraph.SelectNodeOptionValidationTest", (EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter));
+	bool FSelectNodeOptionValidationTest::RunTest(const FString& Parameters)
+	{
+		UMovieGraphConfig* GraphConfig = CreateNewMovieGraphConfig("SelectNodeOptionValidationTest");
+		UMovieGraphSelectNode* SelectNode = GraphConfig->ConstructRuntimeNode<UMovieGraphSelectNode>();
+		if (!TestNotNull(TEXT("Select node is created"), SelectNode))
+		{
+			return false;
+		}
+
+		using FOptions = TArray<FString>;
+		const FOptions OriginalOptions = { TEXT("Beauty"), TEXT("Clay") };
+		const TArray<FOptions> InvalidOptions = {
+			{ TEXT("New"), TEXT("Default") },
+			{ TEXT("New"), TEXT("dEfAuLt") },
+			{ TEXT("New"), TEXT("Selected Option") },
+			{ TEXT("New"), TEXT("sElEcTeD oPtIoN") },
+			{ TEXT("New"), TEXT("new") },
+			{ TEXT("New"), FString::ChrN(NAME_SIZE, TEXT('X')) }
+		};
+
+		for (const EMovieGraphValueType ValueType : { EMovieGraphValueType::String, EMovieGraphValueType::Name, EMovieGraphValueType::Text })
+		{
+			SelectNode->SetDataType(ValueType);
+			SelectNode->SetOptions(OriginalOptions);
+			SelectNode->SetSelectedOption(TEXT("Unmatched"));
+			const TArray<UMovieGraphPin*> OriginalPins = SelectNode->GetInputPins();
+			UMovieGraphPin* DefaultPin = SelectNode->GetInputPin("Default", EMovieGraphPinQueryRequirement::BuiltIn);
+
+			for (const FOptions& Options : InvalidOptions)
+			{
+				SelectNode->SetOptions(Options);
+				TestTrue(TEXT("Invalid option names leave all values unchanged"), SelectNode->GetOptions() == OriginalOptions);
+				TestTrue(TEXT("Invalid option names leave all pins unchanged"), SelectNode->GetInputPins() == OriginalPins);
+				TestEqual(TEXT("Invalid option names leave the selection unchanged"), SelectNode->GetSelectedOption(), FString(TEXT("Unmatched")));
+				TestTrue(TEXT("The selection input remains a built-in value pin"),
+					SelectNode->GetInputPin("Selected Option", EMovieGraphPinQueryRequirement::BuiltIn) != nullptr);
+
+				FMovieGraphEvaluationContext EvaluationContext;
+				TestTrue(TEXT("An unmatched selection still follows the valid default pin"),
+					DefaultPin && SelectNode->EvaluatePinsToFollow(EvaluationContext) == TArray<UMovieGraphPin*>{ DefaultPin });
+			}
+		}
+
+		SelectNode->SetDataType(EMovieGraphValueType::Int32);
+		SelectNode->SetOptions({ TEXT("2") });
+		SelectNode->SetOptions({ TEXT("1"), TEXT("01") });
+		TestTrue(TEXT("Option names are checked for duplicates after numeric normalization"), SelectNode->GetOptions() == FOptions{ TEXT("2") });
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSelectNodeOptionReorderTest, "VirtualProduction.MovieGraph.SelectNodeOptionReorderTest", (EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter));
+	bool FSelectNodeOptionReorderTest::RunTest(const FString& Parameters)
+	{
+		UMovieGraphConfig* GraphConfig = NewObject<UMovieGraphConfig>(GetTransientPackage(), NAME_None, RF_Transactional);
+		UMovieGraphSelectNode* SelectNode = GraphConfig->ConstructRuntimeNode<UMovieGraphSelectNode>();
+		UMovieGraphCollectionNode* BranchA = GraphConfig->ConstructRuntimeNode<UMovieGraphCollectionNode>();
+		UMovieGraphCollectionNode* BranchB = GraphConfig->ConstructRuntimeNode<UMovieGraphCollectionNode>();
+		if (!SelectNode || !BranchA || !BranchB)
+		{
+			AddError(TEXT("Unable to create nodes for the connected Select test."));
+			return false;
+		}
+
+		using FOptions = TArray<FString>;
+		SelectNode->SetOptions({ TEXT("A"), TEXT("B") });
+		SelectNode->SetSelectedOption(TEXT("A"));
+		GraphConfig->AddLabeledEdge(BranchA, NAME_None, SelectNode, "A");
+		GraphConfig->AddLabeledEdge(BranchB, NAME_None, SelectNode, "B");
+		UMovieGraphPin* PinA = SelectNode->GetInputPin("A");
+		UMovieGraphPin* PinB = SelectNode->GetInputPin("B");
+		UMovieGraphPin* OutputPinA = BranchA->GetOutputPin(NAME_None);
+		UMovieGraphPin* OutputPinB = BranchB->GetOutputPin(NAME_None);
+		if (!PinA || !PinB || !OutputPinA || !OutputPinB)
+		{
+			AddError(TEXT("Unable to find pins for the connected Select test."));
+			return false;
+		}
+
+		auto CheckConnectionsAndSelection = [this, SelectNode, PinA, PinB, OutputPinA, OutputPinB]()
+		{
+			TestTrue(TEXT("Option A keeps its pin and connection"), SelectNode->GetInputPin("A") == PinA && PinA->GetFirstConnectedPin() == OutputPinA);
+			TestTrue(TEXT("Option B keeps its pin and connection"), SelectNode->GetInputPin("B") == PinB && PinB->GetFirstConnectedPin() == OutputPinB);
+			FMovieGraphEvaluationContext EvaluationContext;
+			TestTrue(TEXT("Selecting A follows branch A regardless of option order"),
+				SelectNode->EvaluatePinsToFollow(EvaluationContext) == TArray<UMovieGraphPin*>{ PinA });
+		};
+		CheckConnectionsAndSelection();
+
+		int32 NumNodeChangedBroadcasts = 0;
+		const FDelegateHandle NodeChangedHandle = SelectNode->OnNodeChangedDelegate.AddLambda(
+			[&NumNodeChangedBroadcasts](const UMovieGraphNode*)
+			{
+				++NumNodeChangedBroadcasts;
+			});
+		{
+			const FScopedTransaction Transaction(FText::FromString(TEXT("Reorder Select options")));
+			SelectNode->SetOptions({ TEXT("B"), TEXT("A") });
+		}
+		SelectNode->OnNodeChangedDelegate.Remove(NodeChangedHandle);
+		TestTrue(TEXT("Reordering refreshes an open graph editor"), NumNodeChangedBroadcasts > 0);
+		TestTrue(TEXT("Reordered option pins follow the values' order"), SelectNode->GetInputPins()[0] == PinB && SelectNode->GetInputPins()[1] == PinA);
+		CheckConnectionsAndSelection();
+
+		GEditor->UndoTransaction();
+		TestTrue(TEXT("Undo restores the options' original order"), SelectNode->GetOptions() == FOptions{ TEXT("A"), TEXT("B") });
+		TestTrue(TEXT("Undo restores the pins' original order"), SelectNode->GetInputPins()[0] == PinA && SelectNode->GetInputPins()[1] == PinB);
+		CheckConnectionsAndSelection();
+
+		GEditor->RedoTransaction();
+		TestTrue(TEXT("Redo restores the new option order"), SelectNode->GetOptions() == FOptions{ TEXT("B"), TEXT("A") });
+		CheckConnectionsAndSelection();
+
+		SelectNode->SetOptions({ TEXT("A"), TEXT("C"), TEXT("B") });
+		TestTrue(TEXT("Adding an option while reordering keeps pins aligned"),
+			SelectNode->GetInputPins()[0] == PinA && SelectNode->GetInputPins()[2] == PinB);
+		CheckConnectionsAndSelection();
+		SelectNode->SetOptions({ TEXT("B"), TEXT("A") });
+		TestNull(TEXT("Removed options lose their pins"), SelectNode->GetInputPin("C"));
+		CheckConnectionsAndSelection();
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSelectNodeEnumValueValidationTest, "VirtualProduction.MovieGraph.SelectNodeEnumValueValidationTest", (EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter));
+	bool FSelectNodeEnumValueValidationTest::RunTest(const FString& Parameters)
+	{
+		UMovieGraphConfig* GraphConfig = CreateNewMovieGraphConfig("SelectNodeEnumValueValidationTest");
+		UMovieGraphSelectNode* SelectNode = GraphConfig->ConstructRuntimeNode<UMovieGraphSelectNode>();
+		if (!TestNotNull(TEXT("Select node is created"), SelectNode))
+		{
+			return false;
+		}
+
+		UEnum* ValueTypeEnum = NewObject<UEnum>();
+		const FString EnumPrefix = ValueTypeEnum->GetName() + TEXT("::");
+		TArray<TPair<FName, int64>> EnumValues = {
+			{ FName(EnumPrefix + TEXT("NegativeTwo")), -2 },
+			{ FName(EnumPrefix + TEXT("NegativeOne")), -1 },
+			{ FName(EnumPrefix + TEXT("Zero")), 0 },
+			{ FName(EnumPrefix + TEXT("MaximumByte")), 255 },
+			{ FName(EnumPrefix + TEXT("Overflow")), 256 },
+			{ FName(EnumPrefix + TEXT("LargerOverflow")), 512 },
+			{ FName(EnumPrefix + TEXT("ReservedDefault")), 1 },
+			{ FName(EnumPrefix + TEXT("ReservedSelection")), 2 }
+		};
+		if (!TestTrue(TEXT("Test enum is initialized"), ValueTypeEnum->SetEnums(
+			EnumValues, UEnum::ECppForm::EnumClass, UEnum::EUnderlyingType::int16, EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::No)))
+		{
+			return false;
+		}
+		ValueTypeEnum->SetMetaData(TEXT("DisplayName"), TEXT("Above byte range"), ValueTypeEnum->GetIndexByNameString(TEXT("Overflow")));
+		ValueTypeEnum->SetMetaData(TEXT("DisplayName"), TEXT("dEfAuLt"), ValueTypeEnum->GetIndexByNameString(TEXT("ReservedDefault")));
+		ValueTypeEnum->SetMetaData(TEXT("DisplayName"), TEXT("Selected Option"), ValueTypeEnum->GetIndexByNameString(TEXT("ReservedSelection")));
+
+		using FOptions = TArray<FString>;
+		const FOptions OriginalOptions = { TEXT("Zero"), TEXT("MaximumByte") };
+		SelectNode->SetDataType(EMovieGraphValueType::Enum, ValueTypeEnum);
+		SelectNode->SetOptions(OriginalOptions);
+		TestTrue(TEXT("Enum options accept both byte-range endpoints"), SelectNode->GetOptions() == OriginalOptions);
+		SelectNode->SetSelectedOption(TEXT("Zero"));
+		TestEqual(TEXT("Zero can be selected"), SelectNode->GetSelectedOption(), FString(TEXT("Zero")));
+		SelectNode->SetSelectedOption(TEXT("MaximumByte"));
+		TestEqual(TEXT("255 can be selected"), SelectNode->GetSelectedOption(), FString(TEXT("MaximumByte")));
+		const TArray<UMovieGraphPin*> OriginalPins = SelectNode->GetInputPins();
+
+		for (const FString& InvalidValue : { FString(TEXT("NegativeTwo")), FString(TEXT("NegativeOne")), FString(TEXT("Overflow")),
+			FString(TEXT("LargerOverflow")), FString(TEXT("Above byte range")), EnumPrefix + TEXT("Overflow") })
+		{
+			SelectNode->SetOptions({ TEXT("Zero"), InvalidValue });
+			TestTrue(TEXT("Out-of-range enum options leave all values unchanged"), SelectNode->GetOptions() == OriginalOptions);
+			TestTrue(TEXT("Out-of-range enum options leave all pins unchanged"), SelectNode->GetInputPins() == OriginalPins);
+			SelectNode->SetSelectedOption(InvalidValue);
+			TestEqual(TEXT("Out-of-range enum selections leave the selected value unchanged"), SelectNode->GetSelectedOption(), FString(TEXT("MaximumByte")));
+		}
+
+		for (const FString& ReservedValue : { FString(TEXT("ReservedDefault")), FString(TEXT("ReservedSelection")) })
+		{
+			SelectNode->SetOptions({ TEXT("Zero"), ReservedValue });
+			TestTrue(TEXT("Reserved enum display names leave all values unchanged"), SelectNode->GetOptions() == OriginalOptions);
+			TestTrue(TEXT("Reserved enum display names leave all pins unchanged"), SelectNode->GetInputPins() == OriginalPins);
+		}
 
 		return true;
 	}

@@ -139,11 +139,20 @@ class FMovieRenderPipelineRenderer : public IMovieRendererInterface
 			}
 		}
 
+		// Creating the job (if needed) and updating its shots is a single undoable action
+		FScopedTransaction Transaction(ActiveJob
+			? LOCTEXT("ModifyJob_Transaction", "Modifying shots in existing job")
+			: FText::Format(LOCTEXT("CreateJob_Transaction", "Add {0}|plural(one=Job, other=Jobs)"), 1));
+
 		if (!ActiveJob)
 		{
-			GEditor->BeginTransaction(FText::Format(LOCTEXT("CreateJob_Transaction", "Add {0}|plural(one=Job, other=Jobs)"), 1));
-				
 			ActiveJob = UMoviePipelineEditorBlueprintLibrary::CreateJobFromSequence(ActiveQueue, Cast<ULevelSequence>(InSequence));
+			if (!ActiveJob)
+			{
+				Transaction.Cancel();
+				return;
+			}
+
 			UMoviePipelineEditorBlueprintLibrary::ApplyDefaultConfigurationTypeToJob(ActiveJob);
 		}
 
@@ -154,11 +163,6 @@ class FMovieRenderPipelineRenderer : public IMovieRendererInterface
 			{
 				SequenceNames.Add(ShotSection->GetSequence()->GetName());
 			}
-		}
-
-		if (!GEditor->IsTransactionActive())
-		{
-			GEditor->BeginTransaction(LOCTEXT("ModifyJob_Transaction", "Modifying shots in existing job"));
 		}
 
 		ActiveJob->Modify();
@@ -185,11 +189,6 @@ class FMovieRenderPipelineRenderer : public IMovieRendererInterface
 					}
 				}
 			}
-		}
-
-		if (GEditor->IsTransactionActive())
-		{
-			GEditor->EndTransaction();
 		}
 
 		FGlobalTabmanager::Get()->TryInvokeTab(IMovieRenderPipelineEditorModule::MoviePipelineQueueTabName);

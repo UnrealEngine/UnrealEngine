@@ -64,7 +64,7 @@ struct FMovieGraphPropertyInfo
 	EMovieGraphValueType ValueType = EMovieGraphValueType::None;
 
 	/** The associated value type object if the ValueType is an enum, struct, class, or object. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Movie Graph")
 	TObjectPtr<const UObject> ValueTypeObject;
 
 	/**

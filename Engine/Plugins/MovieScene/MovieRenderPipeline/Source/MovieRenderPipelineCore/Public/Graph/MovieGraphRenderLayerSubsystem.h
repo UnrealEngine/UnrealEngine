@@ -853,10 +853,18 @@ public:
 	 * query on success, else nullptr.
 	 *
 	 * QueryIndex is an index into GetQueries(). Unlike RemoveQuery() and MoveQueryToIndex(), this takes an index rather than the query
-	 * itself; in Python, use group.duplicate_query(list(group.get_queries()).index(query)) to duplicate a query object.
+	 * itself; use DuplicateQueryObject() to duplicate a query object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
 	MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQueryBase* DuplicateQuery(const int32 QueryIndex);
+
+	/**
+	 * Duplicates the given condition group query. The duplicate is placed at the end of the query list, and is returned.
+	 *
+	 * Raises a script error, and returns nullptr, if the query is null, is not in this condition group, or could not be duplicated.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Settings")
+	MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQueryBase* DuplicateQueryObject(const UMovieGraphConditionGroupQueryBase* InQuery);
 
 	/** Determines if this is the first condition group under the parent collection. */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
@@ -871,6 +879,10 @@ public:
 
 	/** Gets a persistent unique identifier for this condition group. */
 	MOVIERENDERPIPELINECORE_API const FGuid& GetId() const;
+
+private:
+	/** Duplicates InSourceQuery into this condition group and adds it to the end of the query list. Returns nullptr if duplication failed. */
+	UMovieGraphConditionGroupQueryBase* DuplicateQuery_Internal(const UMovieGraphConditionGroupQueryBase* InSourceQuery);
 
 private:
 	/** A unique identifier for this condition group. Needed in some cases because condition groups do not have names. */

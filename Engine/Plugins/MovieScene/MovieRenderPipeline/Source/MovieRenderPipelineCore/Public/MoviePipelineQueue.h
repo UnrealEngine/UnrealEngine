@@ -886,9 +886,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Queue")
 	UE_API UMoviePipelineQueue* CopyFrom(UMoviePipelineQueue* InQueue);
 	
-	/* Set the index of the given job */
+	/**
+	 * Moves the given job so that it is placed before the job currently at Index. Index is an index into GetJobs() from before the move, so
+	 * passing GetJobs().Num() moves the job to the end of the queue.
+	 *
+	 * Raises a script error, and changes nothing, if the job is null or not in this queue, or Index is outside 0 to GetJobs().Num().
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline|Queue")
 	UE_API void SetJobIndex(UMoviePipelineExecutorJob* InJob, int32 Index);
+
+	/**
+	 * Gets the index of the given job in GetJobs().
+	 *
+	 * Raises a script error, and returns INDEX_NONE (-1), if the job is null or not in this queue.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Render Pipeline|Queue")
+	UE_API int32 GetJobIndex(const UMoviePipelineExecutorJob* InJob) const;
 
 #if WITH_EDITOR
 	/**

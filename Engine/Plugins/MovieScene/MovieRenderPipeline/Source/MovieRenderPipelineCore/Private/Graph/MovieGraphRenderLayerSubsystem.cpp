@@ -15,6 +15,7 @@
 #include "Engine/SpotLight.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Materials/MaterialInterface.h"
 #include "Modules/ModuleManager.h"
 #include "MovieRenderPipelineCoreModule.h"
@@ -3832,20 +3833,49 @@ UMovieGraphConditionGroupQueryBase* UMovieGraphConditionGroup::DuplicateQuery(co
 		UE_LOGF(LogMovieRenderPipeline, Warning, "Invalid query index provided to DuplicateQuery().");
 		return nullptr;
 	}
-	
-	const UMovieGraphConditionGroupQueryBase* SourceQuery = Queries[QueryIndex];
 
-	FObjectDuplicationParameters DuplicationParameters = InitStaticDuplicateObjectParams(SourceQuery, this);
+	UMovieGraphConditionGroupQueryBase* DuplicateQuery = DuplicateQuery_Internal(Queries[QueryIndex]);
+	if (!DuplicateQuery)
+	{
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to duplicate condition group query.");
+	}
+
+	return DuplicateQuery;
+}
+
+UMovieGraphConditionGroupQueryBase* UMovieGraphConditionGroup::DuplicateQueryObject(const UMovieGraphConditionGroupQueryBase* InQuery)
+{
+	if (!InQuery)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%hs: The query is null."), __FUNCTION__));
+		return nullptr;
+	}
+
+	if (!Queries.Contains(InQuery))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%hs: Query '%s' is not in condition group '%s'."), __FUNCTION__, *InQuery->GetName(), *GetName()));
+		return nullptr;
+	}
+
+	UMovieGraphConditionGroupQueryBase* DuplicateQuery = DuplicateQuery_Internal(InQuery);
+	if (!DuplicateQuery)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%hs: Failed to duplicate query '%s'."), __FUNCTION__, *InQuery->GetName()));
+	}
+
+	return DuplicateQuery;
+}
+
+UMovieGraphConditionGroupQueryBase* UMovieGraphConditionGroup::DuplicateQuery_Internal(const UMovieGraphConditionGroupQueryBase* InSourceQuery)
+{
+	FObjectDuplicationParameters DuplicationParameters = InitStaticDuplicateObjectParams(InSourceQuery, this);
 	UMovieGraphConditionGroupQueryBase* DuplicateQuery = Cast<UMovieGraphConditionGroupQueryBase>(StaticDuplicateObjectEx(DuplicationParameters));
 
 	if (DuplicateQuery)
 	{
 		Modify();
 		Queries.Add(DuplicateQuery);
-	}
-	else
-	{
-		UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to duplicate condition group query.");
 	}
 
 	return DuplicateQuery;
@@ -4025,7 +4055,7 @@ void UMovieGraphCollection::PostEditChangeProperty(FPropertyChangedEvent& Proper
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	// Name change delegate is broadcast here so it catches both SetCollectionName() and a direct change of the property via the details panel
+	// Name change delegate is broadcast here to catch a direct change of the property via the details panel (SetCollectionName() broadcasts it too)
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMovieGraphCollection, CollectionName))
 	{
 		OnCollectionNameChangedDelegate.Broadcast(this);
@@ -4035,7 +4065,15 @@ void UMovieGraphCollection::PostEditChangeProperty(FPropertyChangedEvent& Proper
 
 void UMovieGraphCollection::SetCollectionName(const FString& InName)
 {
+#if WITH_EDITOR
+	Modify();
+#endif
+
 	CollectionName = InName;
+
+#if WITH_EDITOR
+	OnCollectionNameChangedDelegate.Broadcast(this);
+#endif
 }
 
 const FString& UMovieGraphCollection::GetCollectionName() const

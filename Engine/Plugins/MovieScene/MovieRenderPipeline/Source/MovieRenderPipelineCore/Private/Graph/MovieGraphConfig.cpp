@@ -4,6 +4,7 @@
 
 #include "Algo/Transform.h"
 #include "CineCameraComponent.h"
+#include "EdGraph/EdGraphSchema.h"
 #include "Graph/IMovieGraphEditorBridge.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphEdge.h"
@@ -25,6 +26,7 @@
 #include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "UObject/Package.h"
+#include "UObject/Stack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphConfig)
 
@@ -32,6 +34,19 @@
 
 namespace
 {
+	void ReportGraphError(const FString& ErrorMessage)
+	{
+#if WITH_EDITOR
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
+			return;
+		}
+#endif
+		// RaiseScriptError cannot report native failures or non-editor Test/Shipping errors.
+		FFrame::KismetExecutionMessage(*ErrorMessage, ELogVerbosity::Error);
+	}
+
 	void RecurseUpGlobalsBranchToFindOutputDirectory_Internal(const UMovieGraphConfig* InGraph, const UMovieGraphNode* InNode, FString& OutOutputDirectory, TArray<const UMovieGraphConfig*>& VisitedGraphStack, TSet<const UMovieGraphNode*>& VisitedNodes)
 	{
 		// If there's no Node, or we've already visited this node, there is no way to continue so we early out.
@@ -747,12 +762,12 @@ bool UMovieGraphConfig::AddLabeledEdge(UMovieGraphNode* FromNode, const FName& F
 		return false;
 	}
 
-	if (!FromPin->CanCreateConnection(ToPin))
+	const FPinConnectionResponse ConnectionResponse = FromPin->CanCreateConnection_PinConnectionResponse(ToPin);
+	if (ConnectionResponse.Response == CONNECT_RESPONSE_DISALLOW)
 	{
-		FFrame::KismetExecutionMessage(
-			*FString::Printf(
-				TEXT("%hs: FromNode %s's pin %s cannot be connected to ToNode %s's pin %s "), __FUNCTION__, *FromNode->GetName(), *FromPinLabel.ToString(), *ToNode->GetName(), *ToPinLabel.ToString()),
-				ELogVerbosity::Error);
+		ReportGraphError(FString::Printf(
+			TEXT("%hs: FromNode %s's pin %s cannot be connected to ToNode %s's pin %s: %s"), __FUNCTION__,
+			*FromNode->GetName(), *FromPinLabel.ToString(), *ToNode->GetName(), *ToPinLabel.ToString(), *ConnectionResponse.Message.ToString()));
 		return false;
 	}
 
@@ -2695,8 +2710,8 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 						const bool bTraversalSuccessful = CreateFlattenedGraph_Recursive(NewContext, /*InOut*/ BranchConfig, GlobalStackContext, OtherPin);
 						if (!bTraversalSuccessful)
 						{
-							UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *StackContext.TraversalError.ToString());
-							OutError = StackContext.TraversalError.ToString();
+							UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *GlobalStackContext.TraversalError.ToString());
+							OutError = GlobalStackContext.TraversalError.ToString();
                             return nullptr;
 						}
 					}
