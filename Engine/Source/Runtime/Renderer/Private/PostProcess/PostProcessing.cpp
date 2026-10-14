@@ -148,8 +148,6 @@
 #include "VT/VirtualTextureVisualizationData.h"
 #include "SceneViewState.h"
 
-bool IsMobileEyeAdaptationEnabled(const FViewInfo& View);
-
 bool IsValidBloomSetupVariation(bool bUseBloom, bool bUseSun, bool bUseDof, bool bUseEyeAdaptation);
 
 extern FScreenPassTexture AddVisualizeLightGridPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture SceneColor, FScreenPassTexture SceneDepthTexture, FScreenPassRenderTarget OverrideOutput);
@@ -2969,7 +2967,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	FScreenPassTexture PostProcessSunShaftAndDof;
 	
 	const EAutoExposureMethod AutoExposureMethod = GetAutoExposureMethod(View);
-	const bool bUseEyeAdaptation = IsMobileEyeAdaptationEnabled(View);
+	const bool bUseEyeAdaptationPass = IsMobileEyeAdaptationPassEnabled(View);
 	const bool bIsPostProcessingEnabled = IsPostProcessingEnabled(View);
 	
 	//The input scene color has been encoded to non-linear space and needs to decode somewhere if MSAA enabled on Metal platform
@@ -3112,10 +3110,8 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			
 		bool bUseBloom = View.FinalPostProcessSettings.BloomIntensity > 0.0f;
 
-		bool bUseBasicEyeAdaptation = bUseEyeAdaptation && (AutoExposureMethod == EAutoExposureMethod::AEM_Basic);
-		bool bUseHistogramEyeAdaptation = bUseEyeAdaptation && (AutoExposureMethod == EAutoExposureMethod::AEM_Histogram) &&
-			// Skip if we don't have any exposure range to generate (eye adaptation will clamp).
-			View.FinalPostProcessSettings.AutoExposureMinBrightness < View.FinalPostProcessSettings.AutoExposureMaxBrightness;
+		bool bUseBasicEyeAdaptation = bUseEyeAdaptationPass && (AutoExposureMethod == EAutoExposureMethod::AEM_Basic);
+		bool bUseHistogramEyeAdaptation = bUseEyeAdaptationPass && (AutoExposureMethod == EAutoExposureMethod::AEM_Histogram);
 
 		bool bUseTAA = View.AntiAliasingMethod == AAM_TemporalAA;
 		ensure(View.AntiAliasingMethod != AAM_TSR);

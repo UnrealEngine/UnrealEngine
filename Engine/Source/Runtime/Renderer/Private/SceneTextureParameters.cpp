@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneTextureParameters.h"
+#include "PostProcess/PostProcessEyeAdaptation.h"
+#include "RenderResource.h"
+#include "RHIResourceUtils.h"
 #include "SceneRendering.h"
 #include "SceneTextures.h"
 #include "SystemTextures.h"
@@ -74,14 +77,42 @@ FSceneLightingChannelParameters GetSceneLightingChannelParameters(FRDGBuilder& G
 	return Parameters;
 }
 
+// Fallback for views without eye adaptation state, sized and flagged for the eye adaptation uniform blocks.
+class FDefaultEyeAdaptationBuffer : public FBufferWithRDG
+{
+public:
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
+	{
+		const TCHAR* Name = TEXT("DefaultEyeAdaptationBuffer");
+		const FVector4f Data[] = { FVector4f::One(), FVector4f::One() };
+
+		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), UE_ARRAY_COUNT(Data));
+		Desc.Usage = BUF_Static | BUF_StructuredBuffer | BUF_ShaderResource | BUF_UniformBuffer;
+
+		const FRHIBufferCreateDesc CreateDesc =
+			FRHIBufferCreateDesc::Create(Name, Desc.GetSize(), Desc.BytesPerElement, Desc.Usage)
+			.SetInitialState(ERHIAccess::SRVMask);
+
+		Buffer = new FRDGPooledBuffer(RHICmdList, UE::RHIResourceUtils::CreateBufferWithArray(RHICmdList, CreateDesc, Data), Desc, Desc.NumElements, Name);
+	}
+};
+
+static TGlobalResource<FDefaultEyeAdaptationBuffer> GDefaultEyeAdaptationBuffer;
+
 FRDGBufferRef GetEyeAdaptationBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 {
+	// Mobile only updates the buffer in some exposure modes, otherwise it is missing or stale, so match the tonemapper's fixed exposure.
+	if (IsMobilePlatform(View.GetShaderPlatform()) && !IsMobileEyeAdaptationPassEnabled(View))
+	{
+		return CreateFixedEyeAdaptationBuffer(GraphBuilder, View);
+	}
+
 	if (View.HasValidEyeAdaptationBuffer())
 	{
 		return GraphBuilder.RegisterExternalBuffer(View.GetEyeAdaptationBuffer(), ERDGBufferFlags::MultiFrame);
 	}
 	else
 	{
-		return GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f), FVector4f::One());
+		return GraphBuilder.RegisterExternalBuffer(GDefaultEyeAdaptationBuffer.Buffer, ERDGBufferFlags::SkipTracking);
 	}
 }

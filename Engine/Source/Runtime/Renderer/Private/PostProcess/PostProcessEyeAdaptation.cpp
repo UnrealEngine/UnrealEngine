@@ -444,6 +444,20 @@ EAutoExposureMethod GetAutoExposureMethod(const FViewInfo& View)
 	return AutoExposureMethod;
 }
 
+bool IsMobileEyeAdaptationPassEnabled(const FViewInfo& View)
+{
+	if (!IsMobileEyeAdaptationEnabled(View) || !IsPostProcessingEnabled(View))
+	{
+		return false;
+	}
+
+	const EAutoExposureMethod AutoExposureMethod = GetAutoExposureMethod(View);
+
+	// Histogram is skipped without an exposure range to generate (eye adaptation will clamp).
+	return AutoExposureMethod == EAutoExposureMethod::AEM_Basic
+		|| (AutoExposureMethod == EAutoExposureMethod::AEM_Histogram && View.FinalPostProcessSettings.AutoExposureMinBrightness < View.FinalPostProcessSettings.AutoExposureMaxBrightness);
+}
+
 float GetAutoExposureCompensationFromSettings(const FViewInfo& View)
 {
 	const FPostProcessSettings& Settings = View.FinalPostProcessSettings;
@@ -739,6 +753,15 @@ FEyeAdaptationScalarParameters GetEyeAdaptationScalarParameters(const FViewInfo&
 	return Parameters;
 }
 
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FEyeAdaptationUniformParameters, "EyeAdaptationUniforms");
+
+TRDGUniformBufferRef<FEyeAdaptationUniformParameters> CreateEyeAdaptationUniformBuffer(FRDGBuilder& GraphBuilder, FRDGBufferRef EyeAdaptationBuffer)
+{
+	FEyeAdaptationUniformParameters* Parameters = GraphBuilder.AllocParameters<FEyeAdaptationUniformParameters>();
+	Parameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(EyeAdaptationBuffer);
+	return GraphBuilder.CreateUniformBuffer(Parameters);
+}
+
 FEyeAdaptationParameters GetEyeAdaptationParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 {
 	FEyeAdaptationScalarParameters ScalarParameters = GetEyeAdaptationScalarParameters(View);
@@ -786,6 +809,18 @@ float GetEyeAdaptationFixedExposure(const FViewInfo& View)
 
 	// We're ignoring any curve influence
 	return ExposureScale * Parameters.ExposureCompensationSettings;
+}
+
+FRDGBufferRef CreateFixedEyeAdaptationBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View)
+{
+	const float FixedExposure = GetEyeAdaptationFixedExposure(View);
+	const FVector4f Data[] = { FVector4f(FixedExposure, 0, 0, FixedExposure), FVector4f(1, 0, 0, 0) };
+
+	FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), UE_ARRAY_COUNT(Data));
+	Desc.Usage |= EBufferUsageFlags::UniformBuffer;
+	FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(Desc, TEXT("FixedEyeAdaptationBuffer"));
+	GraphBuilder.QueueBufferUpload(Buffer, Data, sizeof(Data));
+	return Buffer;
 }
 
 // Bumped on the game thread when any exposure compensation curve is edited, so an edit resamples every view state.
@@ -1397,8 +1432,11 @@ const TRefCountPtr<FRDGPooledBuffer>& FSceneViewState::FEyeAdaptationManager::Ge
 	// Create buffer if needed.
 	if (!ExposureBufferData[BufferIndex].IsValid())
 	{
+		static_assert(EXPOSURE_BUFFER_SIZE_IN_VECTOR4 == 2, "Must match the eye adaptation uniform block size.");
+
 		FRDGBufferDesc RDGBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FVector4f), EXPOSURE_BUFFER_SIZE_IN_VECTOR4);
-		RDGBufferDesc.Usage |= BUF_SourceCopy;
+		// Also read through eye adaptation uniform blocks.
+		RDGBufferDesc.Usage |= BUF_SourceCopy | EBufferUsageFlags::UniformBuffer;
 		FRDGBufferRef RDGBuffer = GraphBuilder.CreateBuffer(RDGBufferDesc, TEXT("EyeAdaptationBuffer"), ERDGBufferFlags::MultiFrame);
 
 		ExposureBufferData[BufferIndex] = GraphBuilder.ConvertToExternalBuffer(RDGBuffer);

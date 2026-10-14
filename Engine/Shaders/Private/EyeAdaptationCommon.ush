@@ -31,16 +31,7 @@ float EyeAdaptationLookup()
 #if EYE_ADAPTATION_DISABLED
 	return 0.0f;
 #elif defined (EyeAdaptationStruct)
-	#if SHADING_PATH_DEFERRED
-		return EyeAdaptationLookupBuffer(EyeAdaptationStruct.EyeAdaptationBuffer).x;
-	#elif SHADING_PATH_MOBILE
-		// Unfortunately on older MALI GL drivers (r9p0), passing this buffer into 'log' or other functions, fails with this error: Function call discards 'readonly' access qualifier
-		// So we have to use last frame eye adaptation value as a workaround on mobile
-		// return EyeAdaptationLookupBuffer(EyeAdaptationBuffer).x;
-		return ResolvedView.PreExposure;
-	#else
-		#error Unknown shading path.
-	#endif
+	return EyeAdaptationStruct.EyeAdaptationBuffer[0].x;
 #elif EYE_ADAPTATION_LOOSE_PARAMETERS
 	return EyeAdaptationLookupBuffer(EyeAdaptationBuffer).x;
 #elif EYE_ADAPTATION_PREV_FRAME_EXPOSURE

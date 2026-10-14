@@ -276,10 +276,8 @@ void MainVS(
 	DrawRectangle(InPosition, InTexCoord, OutPosition, OutTexCoord_BilateralGridUV.xy);
 	TonemapCommonVS(OutTexCoord_BilateralGridUV.xy, OutVignette_MiddleGreyLum.xy, OutGrainUV, OutScreenPos);
 	OutTexCoord_BilateralGridUV.zw = InTexCoord * LocalExposure_BilateralGridUVScale;
-#if FEATURE_LEVEL >= FEATURE_LEVEL_SM5
 	// Middle grey lum value adjusted by exposure compensation
-	OutVignette_MiddleGreyLum.z = log2(0.18 * EyeAdaptationBuffer[0].w * LocalExposure_MiddleGreyExposureCompensation);
-#endif
+	OutVignette_MiddleGreyLum.z = log2(0.18 * EyeAdaptationUniforms.EyeAdaptationBuffer[0].w * LocalExposure_MiddleGreyExposureCompensation);
 }
 
 float max4(float4 x)
@@ -315,7 +313,7 @@ float4 TonemapCommonPS(
 	)
 {
 	const float OneOverPreExposure = View.OneOverPreExposure;
-	const float2 EyeAdaptationData = EyeAdaptationBuffer[0].xw;
+	const float2 EyeAdaptationData = EyeAdaptationUniforms.EyeAdaptationBuffer[0].xw;
 	const float GlobalExposure = EyeAdaptationData.x;
 
 	float2 SceneUV = UV.xy;
@@ -635,9 +633,6 @@ void MainPS(
 	float Luminance;
 	float3 UVI = float3(UV_BilateralGridUV.xy, GetEyeIndex(StereoInput));
 	float MiddleGreyLumValue = InVignette_MiddleGreyLum.z;
-#if FEATURE_LEVEL < FEATURE_LEVEL_SM5
-	MiddleGreyLumValue = log2(0.18 * EyeAdaptationBuffer[0].w * LocalExposure_MiddleGreyExposureCompensation);
-#endif
 	OutColor = TonemapCommonPS(UVI, UV_BilateralGridUV.zw, MiddleGreyLumValue, InVignette_MiddleGreyLum.xy, GrainUV, ScreenPos, SvPosition, Luminance);
 #if OUTPUT_LUMINANCE
 	OutLuminance = Luminance;
@@ -665,7 +660,7 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 	TonemapCommonVS(UV, Vignette, GrainUV, ScreenPos);
 
 	float2 BilateralGridUV = (DispatchThreadId + 0.5) * Output_ViewportSizeInverse * LocalExposure_BilateralGridUVScale;
-	float MiddleGreyLumValue = log2(0.18 * EyeAdaptationBuffer[0].w * LocalExposure_MiddleGreyExposureCompensation);
+	float MiddleGreyLumValue = log2(0.18 * EyeAdaptationUniforms.EyeAdaptationBuffer[0].w * LocalExposure_MiddleGreyExposureCompensation);
 
 	float Luminance;
 	float4 OutColor = TonemapCommonPS(float3(UV.xy,0), BilateralGridUV, MiddleGreyLumValue, Vignette, GrainUV, ScreenPos, SvPosition, Luminance);

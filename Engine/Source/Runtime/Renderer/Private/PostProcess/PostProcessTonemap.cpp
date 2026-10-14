@@ -346,7 +346,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTonemapParameters, )
 	SHADER_PARAMETER(float, FilmBlackClip)
 	SHADER_PARAMETER(float, FilmWhiteClip)
 
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FEyeAdaptationUniformParameters, EyeAdaptationUniforms)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture3D, ColorGradingLUT)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BloomDirtMaskTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, ColorSampler)
@@ -634,9 +634,7 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 
 	if (!bEyeAdaptation)
 	{
-		const float DefaultEyeAdaptation = GetEyeAdaptationFixedExposure(View);
-		const FVector4f DefaultEyeAdaptationData(DefaultEyeAdaptation, 0, 0, DefaultEyeAdaptation);
-		EyeAdaptationBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("DefaultEyeAdaptationBuffer"), sizeof(DefaultEyeAdaptationData), 1, &DefaultEyeAdaptationData, sizeof(DefaultEyeAdaptationData), ERDGInitialDataFlags::None);
+		EyeAdaptationBuffer = CreateFixedEyeAdaptationBuffer(GraphBuilder, View);
 	}
 
 	const FScreenPassTextureViewport SceneColorViewport(Inputs.SceneColor);
@@ -883,7 +881,7 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 		CommonParameters.ExposureFusionTexture = Inputs.ExposureFusion.TextureSRV;
 		CommonParameters.ExposureFusionSampler = BilinearClampSampler;
 	}
-	CommonParameters.EyeAdaptationBuffer = GraphBuilder.CreateSRV(EyeAdaptationBuffer);
+	CommonParameters.EyeAdaptationUniforms = CreateEyeAdaptationUniformBuffer(GraphBuilder, EyeAdaptationBuffer);
 	CommonParameters.EyeAdaptation = *Inputs.EyeAdaptationParameters;
 	CommonParameters.ColorGradingLUT = Inputs.ColorGradingTexture;
 	CommonParameters.ColorSampler = OutputViewport == SceneColorViewport && bLocalExposureEnabled ? PointClampSampler : BilinearClampSampler;

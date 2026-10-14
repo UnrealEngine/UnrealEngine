@@ -65,6 +65,9 @@ int32 GetAutoExposureIlluminanceDownscaleFactor();
 // Returns the auto exposure method enabled by the view (including CVar override).
 EAutoExposureMethod GetAutoExposureMethod(const FViewInfo& View);
 
+// Whether the mobile post processing updates the eye adaptation buffer this frame.
+bool IsMobileEyeAdaptationPassEnabled(const FViewInfo& View);
+
 BEGIN_SHADER_PARAMETER_STRUCT(FEyeAdaptationScalarParameters, )
 	SHADER_PARAMETER(float, ExposureLowPercent)
 	SHADER_PARAMETER(float, ExposureHighPercent)
@@ -103,11 +106,21 @@ BEGIN_SHADER_PARAMETER_STRUCT(FEyeAdaptationParameters, )
 	SHADER_PARAMETER_SAMPLER(SamplerState, MeterMaskSampler)
 END_SHADER_PARAMETER_STRUCT()
 
+// For passes without another uniform buffer to hold the eye adaptation uniform block.
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FEyeAdaptationUniformParameters, )
+	SHADER_PARAMETER_RDG_UNIFORM_BLOCK(float4, EyeAdaptationBuffer, 2)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+TRDGUniformBufferRef<FEyeAdaptationUniformParameters> CreateEyeAdaptationUniformBuffer(FRDGBuilder& GraphBuilder, FRDGBufferRef EyeAdaptationBuffer);
+
 FEyeAdaptationScalarParameters GetEyeAdaptationScalarParameters(const FViewInfo& ViewInfo);
 FEyeAdaptationParameters GetEyeAdaptationParameters(FRDGBuilder& GraphBuilder, const FViewInfo& ViewInfo);
 
 // Computes the a fixed exposure to be used to replace the dynamic exposure when it's not supported (< SM5).
 float GetEyeAdaptationFixedExposure(const FViewInfo& View);
+
+// Creates an eye adaptation buffer holding GetEyeAdaptationFixedExposure, for when the eye adaptation pass does not run.
+FRDGBufferRef CreateFixedEyeAdaptationBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View);
 
 FRDGTextureRef AddSetupExposureIlluminancePass(
 	FRDGBuilder& GraphBuilder,
