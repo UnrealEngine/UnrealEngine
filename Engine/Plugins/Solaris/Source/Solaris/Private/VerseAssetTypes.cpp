@@ -68,6 +68,12 @@ void Verse::AssetReflection::FModule::AddAsset(TArray<FString>& PathParts, FModu
 	FRootModule* RootModule = static_cast<FRootModule*>(this);
 	ensure(RootModule);
 
+	// The module tree omits the mount point, so assets under another mount point would collide with same-named paths here
+	if (!ensureMsgf(!PathParts.IsEmpty() && PathParts[0] == RootModule->MountPoint, TEXT("Asset `%s` is not under the root module's mount point `%s`; it will not be reflected."), *ObjectPath, *RootModule->MountPoint))
+	{
+		return;
+	}
+
 	FString AssetName = Asset.Asset.GetAssetName();
 
 	FModule* Module = RootModule;
@@ -308,21 +314,30 @@ const uLang::CUTF8String Verse::AssetReflection::FRootModule::FindVerseAssetDecl
 		TArray<FString> ReferencingParts;
 		ReferencingFolderPath.ParseIntoArray(ReferencingParts, TEXT("/"));
 
-		const FModule* ReferencingModule = this;
-		ReferencingChain.Add(ReferencingModule);
-		for (int32 Index = 1; Index < ReferencingParts.Num(); ++Index)
+		if (!ReferencingParts.IsEmpty() && ReferencingParts[0] == MountPoint)
 		{
-			ReferencingModule = ReferencingModule->Submodules.Find(ReferencingParts[Index]);
-			if (!ReferencingModule)
-			{
-				break;
-			}
+			const FModule* ReferencingModule = this;
 			ReferencingChain.Add(ReferencingModule);
+			for (int32 Index = 1; Index < ReferencingParts.Num(); ++Index)
+			{
+				ReferencingModule = ReferencingModule->Submodules.Find(ReferencingParts[Index]);
+				if (!ReferencingModule)
+				{
+					break;
+				}
+				ReferencingChain.Add(ReferencingModule);
+			}
 		}
 	}
 
 	TArray<FString> PathParts;
 	FolderPath.ParseIntoArray(PathParts, TEXT("/"));
+
+	// The module walk below skips the mount point, so check it here.  Cross-package inheritance isn't supported for asset reflection.
+	if (PathParts.IsEmpty() || PathParts[0] != MountPoint)
+	{
+		return Decl;
+	}
 
 	//First ensure that the object path maps to a valid module path
 	const FModule* CurrentModule = this;
@@ -776,7 +791,8 @@ struct FPerAssetDDCPayload
 namespace
 {
 	constexpr uint32 DDCPayloadMagic = 0x56414D43u; // "VAMC"
-	constexpr uint32 DDCPayloadVersion = 1u;
+	// 2: FindVerseAssetDecl() no longer resolves paths under another package's mount point
+	constexpr uint32 DDCPayloadVersion = 2u;
 
 	void SerializeDDCPayload(const FPerAssetDDCPayload& Payload, TArray<uint8>& OutBytes)
 	{
@@ -1736,7 +1752,8 @@ FRootModule FKnownAssetTypesImpl::SplitAssetsIntoModules(
 		Ctx.ReservedWords,
 		Ctx.UsingPaths,
 		Ctx.OutDependencyPackages,
-		Ctx.VerseUploadedAtFNVersion);
+		Ctx.VerseUploadedAtFNVersion,
+		Verse::FPackageName::GetMountPointName(*FULangConversionUtils::ULangStrToFString(Ctx.PackageName)));
 
 	TArray<FString> PathParts; // Sadly, we need the FStrings to perform searches
 	for (const FAssetData& AssetData : BinaryAssets)

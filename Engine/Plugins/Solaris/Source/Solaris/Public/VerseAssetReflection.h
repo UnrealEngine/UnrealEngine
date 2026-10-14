@@ -493,13 +493,15 @@ struct FRootModule : public FModule
 		const uLang::TSet<uLang::CUTF8String>& InReservedWords,
 		TSet<uLang::CUTF8String>& OutUsingPaths,
 		TSet<uLang::CUTF8String>& OutDependencyPackages,
-		const uint32 InVerseUploadedAtFNVersion
+		const uint32 InVerseUploadedAtFNVersion,
+		const FString& InMountPoint
 	) : FModule(this),
 		PackageVersePath(InPackageVersePath),
 		ReservedWords(InReservedWords),
 		UsingPaths(OutUsingPaths),
 		DependencyPackages(OutDependencyPackages),
-		VerseUploadedAtFNVersion(InVerseUploadedAtFNVersion)
+		VerseUploadedAtFNVersion(InVerseUploadedAtFNVersion),
+		MountPoint(InMountPoint)
 	{}
 
 	/**
@@ -539,6 +541,10 @@ struct FRootModule : public FModule
 
 	// Fortnite version the project was uploaded at, used to gate asset reflection behavior changes
 	const uint32 VerseUploadedAtFNVersion;
+
+	// Mount point (the first path segment, e.g. "MyPlugin") shared by every asset in this root module.  The module tree
+	// omits the mount point, and a path under any other mount point must not be resolved against this module's tree.
+	const FString MountPoint;
 };
 
 } // namespace Verse::AssetReflection
