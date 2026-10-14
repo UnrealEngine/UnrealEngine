@@ -971,8 +971,19 @@ namespace UnrealGameSync
 						// Create a filter for all the files we don't want
 						FileFilter filter = CreateTransferFilter(userFilter, Context.Options);
 
+						// Decide now whether Fast Sync will actually be used, since the sync tree needs to know before any records arrive. A ranged
+						// preview only lists changed files, so the tree must not track excluded files (it would allow directory wildcards that pull in
+						// filtered files). A full preview lists everything, so the tree should track them; otherwise every file becomes its own sync
+						// command. Deciding from the setting alone gave the slow form to every full sync of a Fast Sync user (first sync, stream switch,
+						// syncing backwards, a long jump).
+						const int maxChangelistDistance = 500_000;
+						bool fastSyncRequested = Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) && Context.Options.HasFlag(WorkspaceUpdateOptions.FastSync);
+						bool changelistDistanceInRange = Math.Abs(Context.ChangeNumber - state.CurrentChangeNumber) < maxChangelistDistance;
+						bool targetChangelistBiggerThanCurrent = (Context.ChangeNumber >= state.CurrentChangeNumber);
+						bool useFastSync = fastSyncRequested && state.CurrentChangeNumber > 0 && changelistDistanceInRange && targetChangelistBiggerThanCurrent;
+
 						// Create a tree to store the sync path
-						bool canContainExcludedFiles = !Context.Options.HasFlag(WorkspaceUpdateOptions.FastSync);
+						bool canContainExcludedFiles = !useFastSync;
 						SyncTree syncTree = new SyncTree(false, canContainExcludedFiles);
 						if (!Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange))
 						{
@@ -1039,13 +1050,9 @@ namespace UnrealGameSync
 
 								string syncFilter = Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) ? $"{Context.ChangeNumber}" : $"={Context.ChangeNumber}";
 
-								if (Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) && Context.Options.HasFlag(WorkspaceUpdateOptions.FastSync))
+								if (fastSyncRequested)
 								{
-									int maxChangelistDistance = 500_000;
-									bool changelistDistanceInRange = Math.Abs(Context.ChangeNumber - state.CurrentChangeNumber) < maxChangelistDistance;
-									bool targetChangelistBiggerThanCurrent = (Context.ChangeNumber >= state.CurrentChangeNumber);
-
-									if (state.CurrentChangeNumber > 0 && changelistDistanceInRange && targetChangelistBiggerThanCurrent)
+									if (useFastSync)
 									{
 										syncFilter = $"{state.CurrentChangeNumber},{Context.ChangeNumber}";
 										logger.LogInformation("Using Fast Sync between current changelist {CurrentChangelist} and target changelist {TargetChangelist}", state.CurrentChangeNumber, Context.ChangeNumber);
@@ -1076,14 +1083,15 @@ namespace UnrealGameSync
 										{
 											if (!response.Succeeded)
 											{
-												// if there is a failure retry without fast sync
-												if (firstTry 
-												&& Context.Options.HasFlag(WorkspaceUpdateOptions.Sync)
-												&& Context.Options.HasFlag(WorkspaceUpdateOptions.FastSync))
+												// if a ranged (Fast Sync) preview fails, retry without fast sync
+												if (firstTry && useFastSync)
 												{
 													// change sync filter
 													syncFilter = Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) ? $"{Context.ChangeNumber}" : $"={Context.ChangeNumber}";
 													Context.Options &= ~WorkspaceUpdateOptions.FastSync;
+													useFastSync = false;
+													// Deliberately still not tracking excluded files: paths already previewed by range have recorded none, so allowing
+													// directory wildcards now could sync files the filters exclude. Per-file commands are slower but correct.
 													syncTree.CanContainExcludedFiles = false;
 													logger.LogWarning("Couldn't enumerate changes matching with fast sync enabled: {SyncPath}. Disabling fast sync and retrying.", syncPath);
 
