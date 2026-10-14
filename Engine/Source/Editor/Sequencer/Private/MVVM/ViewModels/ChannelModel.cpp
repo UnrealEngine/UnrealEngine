@@ -254,12 +254,12 @@ FMovieSceneChannel* FChannelModel::GetChannel() const
 
 UMovieSceneSection* FChannelModel::GetSection() const
 {
-	return KeyArea->GetOwningSection();
+	return KeyArea ? KeyArea->GetOwningSection() : nullptr;
 }
 
 UObject* FChannelModel::GetOwningObject() const
 {
-	return KeyArea->GetOwningObject();
+	return KeyArea ? KeyArea->GetOwningObject() : nullptr;
 }
 
 FOutlinerSizing FChannelModel::GetDesiredSizing() const
