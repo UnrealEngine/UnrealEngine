@@ -14,6 +14,7 @@
 #define UE_API MEDIACOMPOSITING_API
 
 class IMovieScenePlayer;
+class UAsyncFunctionResultFloat;
 class UMediaPlayer;
 class UMediaSoundComponent;
 class UMediaSource;
@@ -134,7 +135,9 @@ public:
 
 	/**
 	 * Get this section's video source proxy.
+	 * An invalid binding means the section plays its MediaSource.
 	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Media")
 	const FMovieSceneObjectBindingID& GetMediaSourceProxy() const
 	{
 		return MediaSourceProxyBindingID;
@@ -143,14 +146,28 @@ public:
 	/**
 	 * Set this section's video source proxy.
 	 *
-	 * @param InObjectBinding		The object this binds to should implement IMediaPlayerProxyInterface.
+	 * @param InObjectBinding		The object this binds to should implement IMediaPlayerProxyInterface. An invalid binding clears the proxy.
 	 * @param InIndex				Index to pass to IMediaPlayerProxyInterface.
 	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Media")
 	void SetMediaSourceProxy(const FMovieSceneObjectBindingID& InObjectBinding, int32 InIndex)
 	{
+		Modify();
 		MediaSourceProxyBindingID = InObjectBinding;
 		MediaSourceProxyIndex = InIndex;
 	}
+
+#if WITH_EDITOR
+	/**
+	 * Set this section's end frame so that it lasts as long as its MediaSource, keeping its start frame.
+	 * The media is opened in a separate player, so the duration is known one or more ticks later.
+	 * For a section that plays from a proxy, set MediaSource to the same media first.
+	 *
+	 * @return Completes with the media duration in seconds once the section's end frame is set. Null when a script error is raised.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Media")
+	UE_API UAsyncFunctionResultFloat* SizeToMediaDuration();
+#endif // WITH_EDITOR
 
 	/**
 	 * If there is a proxy, get the media source from it.

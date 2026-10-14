@@ -2,10 +2,13 @@
 
 #include "MovieSceneMediaSection.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultFloat.h"
 #include "Components/ActorComponent.h"
 #include "GameFramework/Actor.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "MediaPlayerProxyInterface.h"
 #include "MovieScene.h"
+#include "MovieSceneMediaTrack.h"
 #include "Misc/FrameRate.h"
 #include "EntitySystem/MovieSceneSharedPlaybackState.h"
 
@@ -134,6 +137,46 @@ UMediaSource* UMovieSceneMediaSection::GetMediaSource() const
 {
 	return MediaSource.Get();
 }
+
+#if WITH_EDITOR
+UAsyncFunctionResultFloat* UMovieSceneMediaSection::SizeToMediaDuration()
+{
+	UMediaSource* MediaSourceToMeasure = MediaSource.Get();
+	if (MediaSourceToMeasure == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The section has no media source to measure."));
+		return nullptr;
+	}
+
+	UMovieSceneMediaTrack* MediaTrack = GetTypedOuter<UMovieSceneMediaTrack>();
+	if (MediaTrack == nullptr || !MediaTrack->IsSectionInMovieScene(*this))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The section is not on a media track in a movie scene."));
+		return nullptr;
+	}
+
+	if (!HasStartFrame())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The section has no start frame."));
+		return nullptr;
+	}
+
+	if (IsReadOnly())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("The section is locked or read-only."));
+		return nullptr;
+	}
+
+	UAsyncFunctionResultFloat* Result = NewObject<UAsyncFunctionResultFloat>();
+	if (!MediaTrack->StartGetDuration(MediaSourceToMeasure, this, Result))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("The media source %s could not be opened (URL '%s')."),
+			*MediaSourceToMeasure->GetPathName(), *MediaSourceToMeasure->GetUrl()));
+		return nullptr;
+	}
+	return Result;
+}
+#endif // WITH_EDITOR
 
 UMediaSource* UMovieSceneMediaSection::GetMediaSourceOrProxy(IMovieScenePlayer& Player, FMovieSceneSequenceID SequenceID) const
 {

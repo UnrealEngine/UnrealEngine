@@ -28,7 +28,7 @@ class FMediaPlateModule : public IModuleInterface
 {
 public:
 	/**
-	 * Call this to get the media player from a media plate object.
+	 * Call this to get the media player from a media plate actor or component.
 	 */
 	UE_API UMediaPlayer* GetMediaPlayer(UObject* Object, UObject*& PlayerProxy);
 

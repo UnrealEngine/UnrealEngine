@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/UnrealString.h"
 #include "Misc/Guid.h"
 #include "MovieSceneNameableTrack.h"
 #include "UObject/ObjectMacros.h"
@@ -13,6 +14,7 @@
 #define UE_API MEDIACOMPOSITING_API
 
 class FMovieSceneMediaTrackClockSink;
+class UAsyncFunctionResultFloat;
 class UMediaPlayer;
 class UMediaSource;
 class UMovieSceneMediaSection;
@@ -58,6 +60,24 @@ public:
 	 */
 	UE_API void TickOutput();
 
+#if WITH_EDITOR
+	/**
+	 * Starts the process to get the duration of the media.
+	 * It might take a frame or more.
+	 *
+	 * @param MediaSource		Media to inspect.
+	 * @param Section			Will set this sequencer section to the length of the media. Must be on this track, in a movie scene. Supersedes an earlier request for the same section.
+	 * @param Result			If set, completes with the duration in seconds, or with an error if no duration could be set.
+	 * @return False if the section is not on this track in a movie scene or the media could not be opened; Result is then left untouched.
+	 */
+	UE_API bool StartGetDuration(UMediaSource* MediaSource, UMovieSceneSection* Section, UAsyncFunctionResultFloat* Result = nullptr);
+
+	/** Whether the section is on this track and this track is in its movie scene. */
+	UE_API bool IsSectionInMovieScene(const UMovieSceneSection& Section) const;
+#else  // WITH_EDITOR
+	bool StartGetDuration(UMediaSource* MediaSource, UMovieSceneSection* Section, UAsyncFunctionResultFloat* Result = nullptr) { return false; }
+#endif // WITH_EDITOR
+
 public:
 
 	//~ UMovieSceneTrack interface
@@ -99,12 +119,24 @@ private:
 
 #if WITH_EDITORONLY_DATA
 
-	/** List of players that are we are trying to get durations from for the corresponding sections. */
-	TArray<TPair<TStrongObjectPtr<UMediaPlayer>, TWeakObjectPtr<UMovieSceneSection>>> NewSections;
+	/** A player we are trying to get the duration from, for the corresponding section. */
+	struct FPendingDuration
+	{
+		TStrongObjectPtr<UMediaPlayer> MediaPlayer;
+		TWeakObjectPtr<UMovieSceneSection> Section;
+		TStrongObjectPtr<UAsyncFunctionResultFloat> Result;
+		/** When the duration was first checked, or negative before that. */
+		double FirstCheckTimeSeconds = -1.0;
+		bool bHasPlayerOpened = false;
+		/** Set once done: the duration, or why none was set. */
+		double DurationSeconds = 0.0;
+		FString Error;
+	};
+
+	/** Players we are trying to get durations from, for the corresponding sections. */
+	TArray<FPendingDuration> NewSections;
 	/** Our media clock sink. */
 	TSharedPtr<FMovieSceneMediaTrackClockSink, ESPMode::ThreadSafe> ClockSink;
-	/** If true then don't check for the duration this frame. */
-	bool bGetDurationDelay;
 
 #endif // WITH_EDITORONLY_DATA
 
@@ -116,25 +148,12 @@ private:
 
 #if WITH_EDITOR
 	/**
-	 * Starts the process to get the duration of the media.
-	 * It might take a frame or more.
-	 *
-	 * @param MediaSource		Media to inspect.
-	 * @param Section			Will set this sequencer section to the length of the media.
-	*/
-	UE_API void StartGetDuration(UMediaSource* MediaSource, UMovieSceneSection* Section);
-
-	/**
 	 * Call this after StartGetDuration to try and get the duration of the media.
 	 *
-	 * @param MediaPlayer		Player that is opening the media.
-	 * @param NewSection		Movie section will be set to the media duration.
-	 * @return True if it is done and the player can be removed.
+	 * @param Pending			Player that is opening the media, and the section to set to the media duration.
+	 * @return True if it is done and the player can be removed, with Pending's duration or error set.
 	 */
-	UE_API bool GetDuration(const TStrongObjectPtr<UMediaPlayer>& MediaPlayer,
-		TWeakObjectPtr<UMovieSceneSection>& NewSection);
-#else  // WITH_EDITOR
-	void StartGetDuration(UMediaSource* MediaSource, UMovieSceneSection* Section) {}
+	UE_API bool GetDuration(FPendingDuration& Pending);
 #endif // WITH_EDITOR
 
 };
