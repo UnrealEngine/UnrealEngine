@@ -3966,6 +3966,12 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 
 	KeySuffix.AppendChar(Mesh->bSupportUniformlyDistributedSampling ? TEXT('1') : TEXT('0'));
 
+	// Only affects the key of fast build meshes to avoid invalidating the regular static mesh DDC.
+	if (Mesh->bDoFastBuild)
+	{
+		KeySuffix += TEXT("_FB");
+	}
+
 	// Value of this CVar affects index buffer <-> painted vertex color correspondence (see UE-51421).
 	static const TConsoleVariableData<int32>* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.TriangleOrderOptimization"));
 
@@ -4408,6 +4414,9 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 						UE_LOGF(LogStaticMesh, Error, "Bad MeshDescription at lod index %d on %ls", LodIndex, *GetPathNameSafe(Owner));
 					}
 				}
+
+				// Safe to call since checked above, init bounds
+				Bounds = Owner->GetMeshDescription(0)->GetBounds();
 
 #if RHI_RAYTRACING
 				if (Owner->bSupportRayTracing && UStaticMesh::DoesTargetPlatformUseRayTracing(TargetPlatform))
