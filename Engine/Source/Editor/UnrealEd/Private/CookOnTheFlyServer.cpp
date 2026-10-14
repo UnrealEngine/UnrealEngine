@@ -124,25 +124,20 @@
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/App.h"
-#include "Misc/Char.h"
-#include "Misc/CString.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigUtilities.h"
 #include "Misc/CoreDelegates.h"
-#include "Misc/CoreMisc.h"
 #include "Misc/DataValidation.h"
 #include "Misc/FileHelper.h"
 #include "Misc/LocalTimestampDirectoryVisitor.h"
 #include "Misc/NetworkVersion.h"
 #include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/PackageName.h"
-#include "Misc/Parse.h"
 #include "Misc/PathViews.h"
 #include "Misc/RedirectCollector.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
-#include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
 #include "PackageHelperFunctions.h"
@@ -6584,9 +6579,9 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 	bool bShowRemaining = !!(GCookProgressDisplay & (int32)ECookProgressDisplayMode::RemainingPackages);
 	bool bShowPackageNames = !!(GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames);
 	bool bShowInstigators = !!(GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators);
-	ParseBoolParamOrValue(CommandLine, TEXT("cookshowremaining"), bShowRemaining);
-	ParseBoolParamOrValue(CommandLine, TEXT("cookshowpackagenames"), bShowPackageNames);
-	ParseBoolParamOrValue(CommandLine, TEXT("cookshowinstigators"), bShowInstigators);
+	UE::Cook::ParseBoolParamOrValue(CommandLine, TEXT("cookshowremaining"), bShowRemaining);
+	UE::Cook::ParseBoolParamOrValue(CommandLine, TEXT("cookshowpackagenames"), bShowPackageNames);
+	UE::Cook::ParseBoolParamOrValue(CommandLine, TEXT("cookshowinstigators"), bShowInstigators);
 	GCookProgressDisplay = 0;
 	GCookProgressDisplay |= bShowRemaining ? (int32)ECookProgressDisplayMode::RemainingPackages : 0;
 	GCookProgressDisplay |= bShowPackageNames ? (int32)ECookProgressDisplayMode::PackageNames : 0;
@@ -11828,77 +11823,6 @@ namespace UE::Cook::Private
 {
 
 /**
- * Sets the -Match switch (e.g. Match "TargetPlatform=") on the process command line to NewValue: removes every copy of the
- * switch, as readers take the first match and would pick up a stale copy, then appends the switch with NewValue. An empty
- * NewValue only removes the switch.
- */
-static bool TrySetCommandLineValue(const TCHAR* Match, FStringView NewValue)
-{
-	const TCHAR* CommandLine = FCommandLine::Get();
-	const FString Switch = FString(TEXT("-")) + Match;
-
-	TStringBuilder<4096> NewCommandLine;
-	bool bFoundSwitch = false;
-	const TCHAR* CopyStart = CommandLine;
-	const TCHAR* Search = FCString::Strifind(CommandLine, *Switch, true);
-	while (Search)
-	{
-		// Only accept a match at the start of a switch, so e.g. "OutputDir=" does not hit -ShaderOutputDir=.
-		if (Search != CommandLine && !FChar::IsWhitespace(Search[-1]))
-		{
-			Search = FCString::Strifind(Search + Switch.Len(), *Switch, true);
-			continue;
-		}
-
-		// Parsed by hand rather than with FParse::Value, which skips whitespace after the '=' and would treat the
-		// next switch as the value of an empty one.
-		const TCHAR* ValueEnd = Search + Switch.Len();
-		if (*ValueEnd == TEXT('"'))
-		{
-			const TCHAR* ClosingQuote = FCString::Strchr(ValueEnd + 1, TEXT('"'));
-			ValueEnd = ClosingQuote ? ClosingQuote + 1 : ValueEnd + FCString::Strlen(ValueEnd);
-		}
-		else
-		{
-			ValueEnd += FCString::Strcspn(ValueEnd, TEXT(" \t\r\n"));
-		}
-
-		NewCommandLine << FStringView(CopyStart, UE_PTRDIFF_TO_INT32(Search - CopyStart));
-		CopyStart = ValueEnd + FCString::Strspn(ValueEnd, TEXT(" \t"));
-		bFoundSwitch = true;
-		Search = FCString::Strifind(ValueEnd, *Switch, true);
-	}
-
-	if (bFoundSwitch)
-	{
-		NewCommandLine << CopyStart;
-		if (!FCommandLine::Set(*NewCommandLine))
-		{
-			UE_LOGF(LogCook, Error, "Failed to update -%ls%.*ls on the command line.", Match, NewValue.Len(), NewValue.GetData());
-			return false;
-		}
-	}
-
-	if (!NewValue.IsEmpty())
-	{
-		TStringBuilder<256> NewSwitch;
-		NewSwitch << TEXT(' ') << Switch;
-		int32 SpaceIndex;
-		if (NewValue.FindChar(TEXT(' '), SpaceIndex))
-		{
-			NewSwitch << TEXT('"') << NewValue << TEXT('"');
-		}
-		else
-		{
-			NewSwitch << NewValue;
-		}
-		FCommandLine::Append(*NewSwitch);
-	}
-
-	return true;
-}
-
-/**
  * Resolves the target platform names from the cook command file and makes them the process-wide active target
  * platforms. Fails if any name is unknown or unavailable (e.g. its SDK failed validation).
  *
@@ -12146,7 +12070,7 @@ const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::Bl
 						// engine's command line would otherwise win over the ticket's.
 						FString NewGameFeaturesetName(Token.RightChop(TEXTVIEW("-GameFeaturesetName=").Len()));
 						NewGameFeaturesetName.TrimQuotesInline();
-						if (UE::Cook::Private::TrySetCommandLineValue(TEXT("GameFeaturesetName="), NewGameFeaturesetName))
+						if (UE::Cook::TrySetCommandLineValue(TEXT("GameFeaturesetName="), NewGameFeaturesetName))
 						{
 							UE_LOGF(LogCook, Display, "Received GameFeaturesetName token in cook command file, using game feature set '%ls'.",
 								*NewGameFeaturesetName);
@@ -12193,7 +12117,7 @@ const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::Bl
 							&& (NewOutputDirectory.Len() < 2 || !NewOutputDirectory.EndsWith(TEXT("\"")));
 						NewOutputDirectory.TrimQuotesInline();
 						if (!bIsTruncatedQuotedPath && !NewOutputDirectory.IsEmpty()
-							&& UE::Cook::Private::TrySetCommandLineValue(TEXT("OutputDir="), NewOutputDirectory))
+							&& UE::Cook::TrySetCommandLineValue(TEXT("OutputDir="), NewOutputDirectory))
 						{
 							OutputDirectoryOverride = MoveTemp(NewOutputDirectory);
 							UE_LOGF(LogCook, Display, "Received OutputDir token in cook command file, cooking to '%ls'.", *OutputDirectoryOverride);
@@ -12209,8 +12133,9 @@ const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::Bl
 						// An empty value removes the startup engine's -CacheShaderFormat, so all of the target's formats are cached.
 						// GetCmdLineFilterShaderFormats caches the switch on first use, but it is only called from
 						// BeginCacheForCookedPlatformData, which does not run before this gate.
-						const FStringView NewShaderFormat = Token.RightChop(TEXTVIEW("-CacheShaderFormat=").Len());
-						if (UE::Cook::Private::TrySetCommandLineValue(TEXT("CacheShaderFormat="), NewShaderFormat))
+						FString NewShaderFormat(Token.RightChop(TEXTVIEW("-CacheShaderFormat=").Len()));
+						NewShaderFormat.TrimQuotesInline();
+						if (UE::Cook::TrySetCommandLineValue(TEXT("CacheShaderFormat="), NewShaderFormat))
 						{
 							if (NewShaderFormat.IsEmpty())
 							{
@@ -12218,8 +12143,8 @@ const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::Bl
 							}
 							else
 							{
-								UE_LOGF(LogCook, Display, "Received CacheShaderFormat token in cook command file, caching shader format '%.*ls'.",
-									NewShaderFormat.Len(), NewShaderFormat.GetData());
+								UE_LOGF(LogCook, Display, "Received CacheShaderFormat token in cook command file, caching shader format '%ls'.",
+									*NewShaderFormat);
 							}
 						}
 						else

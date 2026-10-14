@@ -23,6 +23,7 @@
 #include "Misc/ReverseIterate.h"
 #include "Misc/StringBuilder.h"
 #include "Serialization/PackageWriterToSharedBuffer.h"
+#include "String/Find.h"
 
 LLM_DEFINE_TAG(Cooker_CachedPlatformData);
 DEFINE_LOG_CATEGORY(LogCookGenerationHelper);
@@ -807,6 +808,114 @@ FString InstigatorChainToString(TConstArrayView<FInstigator> Chain, FStringView 
 	return ChainText.ToString();
 }
 
+void ParseBoolParamOrValue(const TCHAR* CommandLine, const TCHAR* ParamNameNoDashOrEquals, bool& bInOutValue,
+	bool* bOutExists)
+{
+	FString ParamText;
+	TStringBuilder<256> ParamStr(InPlace, TEXT("-"), ParamNameNoDashOrEquals, TEXT("="));
+	if (FParse::Value(CommandLine, *ParamStr, ParamText))
+	{
+		LexFromString(bInOutValue, *ParamText);
+		if (bOutExists)
+		{
+			*bOutExists = true;
+		}
+		return;
+	}
+	bool bParamWithNoValuePresent = FParse::Param(CommandLine, ParamNameNoDashOrEquals);
+	if (bParamWithNoValuePresent)
+	{
+		bInOutValue = true;
+		if (bOutExists)
+		{
+			*bOutExists = true;
+		}
+		return;
+	}
+	if (bOutExists)
+	{
+		*bOutExists = false;
+	}
+}
+
+bool TrySetCommandLineValue(const TCHAR* Match, FStringView NewValue)
+{
+	const TCHAR* CommandLine = FCommandLine::Get();
+	const FString Switch = FString(TEXT("-")) + Match;
+
+	TStringBuilder<4096> NewCommandLine;
+	bool bFoundSwitch = false;
+	const TCHAR* CopyStart = CommandLine;
+	const TCHAR* Search = FCString::Strifind(CommandLine, *Switch, true);
+	while (Search)
+	{
+		// Only accept a match at the start of a switch, so e.g. "OutputDir=" does not hit -ShaderOutputDir=.
+		if (Search != CommandLine && !FChar::IsWhitespace(Search[-1]))
+		{
+			Search = FCString::Strifind(Search + Switch.Len(), *Switch, true);
+			continue;
+		}
+
+		// Parsed by hand rather than with FParse::Value, which skips whitespace after the '=' and would treat the
+		// next switch as the value of an empty one.
+		const TCHAR* ValueEnd = Search + Switch.Len();
+		if (*ValueEnd == TEXT('"'))
+		{
+			const TCHAR* ClosingQuote = FCString::Strchr(ValueEnd + 1, TEXT('"'));
+			ValueEnd = ClosingQuote ? ClosingQuote + 1 : ValueEnd + FCString::Strlen(ValueEnd);
+		}
+		else
+		{
+			ValueEnd += FCString::Strcspn(ValueEnd, TEXT(" \t\r\n"));
+		}
+
+		NewCommandLine << FStringView(CopyStart, UE_PTRDIFF_TO_INT32(Search - CopyStart));
+		CopyStart = ValueEnd + FCString::Strspn(ValueEnd, TEXT(" \t"));
+		bFoundSwitch = true;
+		Search = FCString::Strifind(ValueEnd, *Switch, true);
+	}
+
+	if (!bFoundSwitch && NewValue.IsEmpty())
+	{
+		return true;
+	}
+
+	NewCommandLine << CopyStart;
+	if (!NewValue.IsEmpty())
+	{
+		NewCommandLine << TEXT(' ') << Switch;
+		// Quote any value FParse::Value would cut short: unquoted values end at ',', ')' or whitespace. A value that is
+		// already quoted is appended as is, since a second pair of quotes would make FParse::Value read it as empty.
+		static constexpr TCHAR ValueTerminators[] = { TEXT(','), TEXT(')'), TEXT(' '), TEXT('\t'), TEXT('\r'), TEXT('\n') };
+		if (!NewValue.StartsWith(TEXT('"')) && UE::String::FindFirstOfAnyChar(NewValue, ValueTerminators) != INDEX_NONE)
+		{
+			NewCommandLine << TEXT('"') << NewValue << TEXT('"');
+		}
+		else
+		{
+			NewCommandLine << NewValue;
+		}
+	}
+
+	// Checked here rather than relying on FCommandLine::Set, which truncates the command line before reporting the
+	// error and is fatal in unattended runs. FCommandLine::Append is not used because it truncates silently.
+	if (NewCommandLine.Len() >= static_cast<int32>(FCommandLine::MaxCommandLineSize))
+	{
+		UE_LOGF(LogCook, Error, "Failed to update -%ls%.*ls on the command line: the new command line is %d characters, the limit is %d.",
+			Match, NewValue.Len(), NewValue.GetData(), NewCommandLine.Len(), static_cast<int32>(FCommandLine::MaxCommandLineSize) - 1);
+		return false;
+	}
+
+	// Set the removal and the new switch in a single call, so on failure the switch is not left removed. Unlike
+	// FCommandLine::Append, FCommandLine::Set also updates the command line used for logging.
+	if (!FCommandLine::Set(*NewCommandLine))
+	{
+		UE_LOGF(LogCook, Error, "Failed to update -%ls%.*ls on the command line.", Match, NewValue.Len(), NewValue.GetData());
+		return false;
+	}
+
+	return true;
+}
 }
 
 FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FInitializeConfigSettings& Value)
@@ -1266,35 +1375,5 @@ const TCHAR* LexToString(UE::Cook::ECookResult CookResult)
 		[[fallthrough]];
 	default:
 		return TEXT("Invalid");
-	}
-}
-
-void ParseBoolParamOrValue(const TCHAR* CommandLine, const TCHAR* ParamNameNoDashOrEquals, bool& bInOutValue,
-	bool* bOutExists)
-{
-	FString ParamText;
-	TStringBuilder<256> ParamStr(InPlace, TEXT("-"), ParamNameNoDashOrEquals, TEXT("="));
-	if (FParse::Value(CommandLine, *ParamStr, ParamText))
-	{
-		LexFromString(bInOutValue, *ParamText);
-		if (bOutExists)
-		{
-			*bOutExists = true;
-		}
-		return;
-	}
-	bool bParamWithNoValuePresent = FParse::Param(CommandLine, ParamNameNoDashOrEquals);
-	if (bParamWithNoValuePresent)
-	{
-		bInOutValue = true;
-		if (bOutExists)
-		{
-			*bOutExists = true;
-		}
-		return;
-	}
-	if (bOutExists)
-	{
-		*bOutExists = false;
 	}
 }

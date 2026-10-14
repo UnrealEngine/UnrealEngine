@@ -80,20 +80,16 @@ FAutoConsoleVariableRef AllowContentValidationCVar(
 	TEXT("True to allow content validation to run during cook (if requested), or false to disable it."));
 
 #if ENABLE_COOK_STATS
-/**
- * Must be called after StartCookByTheBook to refresh target platforms, because the cook command
- * file read by UCookOnTheFlyServer::BlockOnPrebootCookGate can replace the platforms passed on the command line.
- */
+
 static void RecordCookStatsTargetPlatforms(const UCookOnTheFlyServer& CookOnTheFlyServer)
 {
-	// GetSessionPlatforms asserts if the cook was aborted before selecting session platforms; 
-	// keep the command line platforms in that case.
+	// If we aborted before selecting session platforms we record empty TargetPlatforms.
+	DetailedCookStats::TargetPlatforms.Reset();
 	if (!CookOnTheFlyServer.IsInSession())
 	{
 		return;
 	}
 
-	DetailedCookStats::TargetPlatforms.Reset();
 	for (const ITargetPlatform* TargetPlatform : CookOnTheFlyServer.GetSessionPlatforms())
 	{
 		if (!DetailedCookStats::TargetPlatforms.IsEmpty())
@@ -568,18 +564,6 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 	StartupOptions.bErrorOnEngineContentUse = bErrorOnEngineContentUse;
 	StartupOptions.bGenerateDependenciesForMaps = Switches.Contains(TEXT("GenerateDependenciesForMaps"));
 	StartupOptions.bGenerateStreamingInstallManifests = bGenerateStreamingInstallManifests;
-
-	COOK_STAT(
-		{
-			for (const auto& Platform : Platforms)
-			{
-				DetailedCookStats::TargetPlatforms += Platform->PlatformName() + TEXT("+");
-			}
-			if (!DetailedCookStats::TargetPlatforms.IsEmpty())
-			{
-				DetailedCookStats::TargetPlatforms.RemoveFromEnd(TEXT("+"));
-			}
-		});
 
 	// Cast to void as a workaround to support inability to foward-declare inner classes.
 	// TODO: Change FCookByTheBookStartupOptions to a global class.

@@ -512,6 +512,28 @@ namespace UE::Cook
 	extern FGuid ProjectCookIncrementalVersion;
 
 	constexpr FStringView MPCookTransferRootRelPath(TEXTVIEW("MPCookTransfer"));
+	
+	/**
+		* Parses commandline for -Param or -Param=<1|0|true|false|on|off>.
+		* If -Param=<CoercableToBoolValue> is found, bInOutValue is set to the value.
+		* Else If -Param is found, bInOutValue is set to true.
+		* If multiple occurrences of -Param= are found, the first value is used.
+		* If neither -Param nor -Param= is found, bInOutValue is unchanged.
+		* OutExists if provided is set to true if either form is present, set to false otherwise.
+		*/
+	void ParseBoolParamOrValue(const TCHAR* CommandLine, const TCHAR* ParamNameNoDashOrEquals, bool& bInOutValue,
+		bool* bOutExists = nullptr);
+	
+	/**
+	 * Sets the -Match switch (e.g. Match "TargetPlatform=") on the process command line to NewValue: removes every copy of the
+	 * switch, as readers take the first match and would pick up a stale copy, then appends the switch with NewValue. An empty
+	 * NewValue only removes the switch.
+	 *
+	 * @return false if the new command line would not fit in FCommandLine::MaxCommandLineSize, in which case the command line
+	 *         is left unchanged, or if FCommandLine::Set fails.
+	 */
+	bool TrySetCommandLineValue(const TCHAR* Match, FStringView NewValue);
+	
 } // namespace UE::Cook
 
 bool LexTryParseString(FPlatformMemoryStats::EMemoryPressureStatus& OutValue, FStringView Text);
@@ -853,14 +875,3 @@ const TCHAR* LexToString(UE::Cook::ECookResult CookResult);
  * @param Severity of the message
  */
 void LogCookerMessage(const FString& MessageText, EMessageSeverity::Type Severity);
-
-/**
- * Parses commandline for -Param or -Param=<1|0|true|false|on|off>.
- * If -Param=<CoercableToBoolValue> is found, bInOutValue is set to the value.
- * Else If -Param is found, bInOutValue is set to true.
- * If multiple occurrences of -Param= are found, the first value is used.
- * If neither -Param nor -Param= is found, bInOutValue is unchanged.
- * OutExists if provided is set to true if either form is present, set to false otherwise.
- */
-void ParseBoolParamOrValue(const TCHAR* CommandLine, const TCHAR* ParamNameNoDashOrEquals, bool& bInOutValue,
-	bool* bOutExists = nullptr);
