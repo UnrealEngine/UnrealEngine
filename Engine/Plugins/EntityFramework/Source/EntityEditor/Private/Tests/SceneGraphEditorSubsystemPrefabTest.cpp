@@ -200,8 +200,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			TestEqual(TEXT("Name is the asset's name"), Info.Name, Info.Prefab->GetName());
 			TestNotNull(TEXT("Instances can be placed from the generated class"), Info.GeneratedClass.Get());
 			TestNotNull(TEXT("The prefab's contents are reachable as an entity"), Info.RootEntity.Get());
-			// Deriving from the plain entity base carries no information, so it is reported as unset.
-			TestNull(TEXT("ParentClass is unset for a base-derived prefab"), Info.ParentClass.Get());
+			TestSamePtr(TEXT("ParentClass is the entity base"), Info.ParentClass.Get(), verse::entity::StaticClass());
 		});
 
 		It(TEXT("Creates a prefab deriving from another entity class, and reports the parent"), [this]()
@@ -452,6 +451,89 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 		});
 	});
 
+	Describe(TEXT("ListPrefabs"), [this]()
+	{
+		It(TEXT("Lists an unsaved prefab by a case-insensitive substring of its name, with its registry row"), [this]()
+		{
+			const FPrefabInfo Created = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Created.Prefab); };
+			ExpectNoException();
+			if (!Created.Prefab)
+			{
+				return;
+			}
+
+			FSceneGraphPrefabList List;
+			RaisedErrors->CaptureErrorsIn([this, &List, &Created]() { List = Subsystem->ListPrefabs(Created.Name.ToLower()); });
+			ExpectNoException();
+			TestNotEqual(TEXT("Coverage is available"), List.Coverage.Status, ESceneGraphCoverageStatus::Unavailable);
+			TestEqual(TEXT("One prefab matches"), List.NumMatchingPrefabs, 1);
+			if (!TestEqual(TEXT("One row is returned"), List.Prefabs.Num(), 1))
+			{
+				return;
+			}
+			const FSceneGraphPrefabSummary& Row = List.Prefabs[0];
+			TestEqual(TEXT("PrefabPath is the asset"), Row.PrefabPath.ToString(), Created.Prefab->GetPathName());
+			TestEqual(TEXT("Name is the asset name"), Row.Name, Created.Name);
+			TestEqual(TEXT("PackageName is the asset's package"), Row.PackageName, Created.Prefab->GetPackage()->GetName());
+			TestEqual(TEXT("ParentClassPath is the entity base"), Row.ParentClassPath.ToString(), Created.Prefab->ParentClass->GetPathName());
+			TestFalse(TEXT("A prefab on a native base does not derive from a prefab"), Row.bDerivesFromPrefab);
+		});
+
+		It(TEXT("Marks a prefab deriving from another prefab, naming the base prefab's class"), [this]()
+		{
+			const FPrefabInfo Base = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Base.Prefab); };
+			ExpectNoException();
+			if (!Base.Prefab || !Base.GeneratedClass)
+			{
+				return;
+			}
+
+			FPrefabInfo Derived;
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Derived.Prefab); };
+			const FString AssetName = UniqueAssetName();
+			RaisedErrors->CaptureErrorsIn([this, &Derived, &AssetName, &Base]()
+			{
+				Derived = Subsystem->CreatePrefab(PrefabScratchFolder, AssetName, Base.GeneratedClass);
+			});
+			ExpectNoException();
+			if (!Derived.Prefab)
+			{
+				return;
+			}
+
+			FSceneGraphPrefabList List;
+			RaisedErrors->CaptureErrorsIn([this, &List, &AssetName]() { List = Subsystem->ListPrefabs(AssetName); });
+			ExpectNoException();
+			if (!TestEqual(TEXT("One row is returned"), List.Prefabs.Num(), 1))
+			{
+				return;
+			}
+			TestTrue(TEXT("Derives from a prefab"), List.Prefabs[0].bDerivesFromPrefab);
+			TestEqual(TEXT("ParentClassPath is the base prefab's class"), List.Prefabs[0].ParentClassPath.ToString(), Base.GeneratedClass->GetPathName());
+		});
+
+		It(TEXT("Counts matches past MaxResults and reports the cap as partial coverage"), [this]()
+		{
+			const FPrefabInfo Created = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Created.Prefab); };
+			ExpectNoException();
+			if (!Created.Prefab)
+			{
+				return;
+			}
+
+			FSceneGraphPrefabList List;
+			RaisedErrors->CaptureErrorsIn([this, &List, &Created]() { List = Subsystem->ListPrefabs(Created.Name, /*MaxResults=*/ 0); });
+			ExpectNoException();
+			TestTrue(TEXT("No rows are returned"), List.Prefabs.IsEmpty());
+			TestEqual(TEXT("The match is still counted"), List.NumMatchingPrefabs, 1);
+			TestEqual(TEXT("Coverage is partial"), List.Coverage.Status, ESceneGraphCoverageStatus::Partial);
+			TestTrue(TEXT("MaxResults is the reason"), List.Coverage.Reasons.Contains(TEXT("MaxResults")));
+		});
+	});
+
 	Describe(TEXT("GetPrefab"), [this]()
 	{
 		It(TEXT("Reads a prefab's handles back"), [this]()
@@ -515,6 +597,60 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 		{
 			RaisedErrors->CaptureErrorsIn([this]() { Subsystem->GetPrefabForEntity(nullptr); });
 			ExpectExceptionContains(TEXT("No entity was provided"));
+		});
+	});
+
+	Describe(TEXT("GetPrefabParentChain"), [this]()
+	{
+		It(TEXT("Walks from a derived prefab to its base prefab and ends at the native entity class"), [this]()
+		{
+			const FPrefabInfo Base = CreateScratchPrefab();
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Base.Prefab); };
+			ExpectNoException();
+			if (!Base.Prefab || !Base.GeneratedClass)
+			{
+				return;
+			}
+
+			FPrefabInfo Derived;
+			ON_SCOPE_EXIT { DeleteScratchPrefab(Derived.Prefab); };
+			const FString AssetName = UniqueAssetName();
+			RaisedErrors->CaptureErrorsIn([this, &Derived, &AssetName, &Base]()
+			{
+				Derived = Subsystem->CreatePrefab(PrefabScratchFolder, AssetName, Base.GeneratedClass);
+			});
+			ExpectNoException();
+			if (!Derived.Prefab)
+			{
+				return;
+			}
+
+			FSceneGraphPrefabParentChain Chain;
+			RaisedErrors->CaptureErrorsIn([this, &Chain, &Derived]() { Chain = Subsystem->GetPrefabParentChain(Derived.Prefab); });
+			ExpectNoException();
+			TestSamePtr(TEXT("The chain ends at the entity class"), Chain.NativeBaseClass.Get(), verse::entity::StaticClass());
+			if (!TestEqual(TEXT("One base prefab is listed"), Chain.ParentChain.Num(), 1))
+			{
+				return;
+			}
+			const FSceneGraphPrefabChainLink& Link = Chain.ParentChain[0];
+			TestSamePtr(TEXT("The link is the base prefab"), Link.Prefab.Prefab.Get(), Base.Prefab.Get());
+			TestSamePtr(TEXT("The link carries the base prefab's class"), Link.Prefab.GeneratedClass.Get(), Base.GeneratedClass.Get());
+			TestEqual(TEXT("The link names the base prefab's package"), Link.PackageName, Base.Prefab->GetPackage()->GetName());
+
+			// The base itself derives from the native class directly, so its chain is empty without being an error
+			RaisedErrors->CaptureErrorsIn([this, &Chain, &Base]() { Chain = Subsystem->GetPrefabParentChain(Base.Prefab); });
+			ExpectNoException();
+			TestTrue(TEXT("No base prefab is listed"), Chain.ParentChain.IsEmpty());
+			TestSamePtr(TEXT("The empty chain still ends at the entity class"), Chain.NativeBaseClass.Get(), verse::entity::StaticClass());
+		});
+
+		It(TEXT("Raises on a null prefab"), [this]()
+		{
+			FSceneGraphPrefabParentChain Chain;
+			RaisedErrors->CaptureErrorsIn([this, &Chain]() { Chain = Subsystem->GetPrefabParentChain(nullptr); });
+			ExpectExceptionContains(TEXT("No prefab was provided"));
+			TestNull(TEXT("No native base is reported"), Chain.NativeBaseClass.Get());
 		});
 	});
 

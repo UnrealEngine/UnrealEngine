@@ -206,9 +206,12 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 	{
 		It(TEXT("Lists concrete component classes, including the built-in transform component"), [this]()
 		{
-			TArray<FEntityClassInfo> Classes;
-			RaisedErrors->CaptureErrorsIn([this, &Classes]() { Classes = Subsystem->ListComponentClasses(); });
+			FSceneGraphClassList List;
+			RaisedErrors->CaptureErrorsIn([this, &List]() { List = Subsystem->ListComponentClasses(); });
 			ExpectNoException();
+			// Partial only while the registry scans, which an editor mid-startup can still be
+			TestNotEqual(TEXT("Coverage is available"), List.Coverage.Status, ESceneGraphCoverageStatus::Unavailable);
+			const TArray<FEntityClassInfo>& Classes = List.Classes;
 			TestFalse(TEXT("Some component classes are listed"), Classes.IsEmpty());
 			TestTrue(TEXT("The transform component class is listed"),
 				Classes.ContainsByPredicate([](const FEntityClassInfo& ClassInfo) { return ClassInfo.ClassPath.ToString().Contains(TEXT("transform")); }));
@@ -224,7 +227,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			// Excluded because it is `class<abstract>` in Verse, unlike the concrete verse::entity base.
 			const FString BasePath = verse::component::StaticClass()->GetPathName();
 			TArray<FEntityClassInfo> Classes;
-			RaisedErrors->CaptureErrorsIn([this, &Classes]() { Classes = Subsystem->ListComponentClasses(); });
+			RaisedErrors->CaptureErrorsIn([this, &Classes]() { Classes = Subsystem->ListComponentClasses().Classes; });
 			ExpectNoException();
 			TestFalse(TEXT("Base class is not listed"),
 				Classes.ContainsByPredicate([&BasePath](const FEntityClassInfo& ClassInfo) { return ClassInfo.ClassPath.ToString() == BasePath; }));
@@ -235,7 +238,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			// tag_component is @hide_in_editor; AddComponent refuses it, so the list must not offer it either.
 			const FString HiddenPath = verse::tag_component::StaticClass()->GetPathName();
 			TArray<FEntityClassInfo> Classes;
-			RaisedErrors->CaptureErrorsIn([this, &Classes]() { Classes = Subsystem->ListComponentClasses(); });
+			RaisedErrors->CaptureErrorsIn([this, &Classes]() { Classes = Subsystem->ListComponentClasses().Classes; });
 			ExpectNoException();
 			TestFalse(TEXT("Some component classes are listed"), Classes.IsEmpty());
 			TestFalse(TEXT("tag_component is not listed"),
@@ -245,7 +248,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 		It(TEXT("Returns empty for a name filter that matches nothing"), [this]()
 		{
 			TArray<FEntityClassInfo> Classes;
-			RaisedErrors->CaptureErrorsIn([this, &Classes]() { Classes = Subsystem->ListComponentClasses(TEXT("NoSuchClass_ZZZ")); });
+			RaisedErrors->CaptureErrorsIn([this, &Classes]() { Classes = Subsystem->ListComponentClasses(TEXT("NoSuchClass_ZZZ")).Classes; });
 			ExpectNoException();
 			TestTrue(TEXT("No matches yields empty"), Classes.IsEmpty());
 		});
@@ -253,7 +256,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 		It(TEXT("Narrows results by name filter"), [this]()
 		{
 			TArray<FEntityClassInfo> Filtered;
-			RaisedErrors->CaptureErrorsIn([this, &Filtered]() { Filtered = Subsystem->ListComponentClasses(TEXT("transform")); });
+			RaisedErrors->CaptureErrorsIn([this, &Filtered]() { Filtered = Subsystem->ListComponentClasses(TEXT("transform")).Classes; });
 			ExpectNoException();
 			TestFalse(TEXT("Transform filter still finds the transform component"), Filtered.IsEmpty());
 			for (const FEntityClassInfo& ClassInfo : Filtered)
@@ -269,10 +272,11 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 		{
 			// A bare editor may have few concrete entity subclasses loaded, so non-empty is not asserted;
 			// what's pinned is that it doesn't error and every entry is well-formed.
-			TArray<FEntityClassInfo> Classes;
-			RaisedErrors->CaptureErrorsIn([this, &Classes]() { Classes = Subsystem->ListEntityClasses(); });
+			FSceneGraphClassList List;
+			RaisedErrors->CaptureErrorsIn([this, &List]() { List = Subsystem->ListEntityClasses(); });
 			ExpectNoException();
-			for (const FEntityClassInfo& ClassInfo : Classes)
+			TestNotEqual(TEXT("Coverage is available"), List.Coverage.Status, ESceneGraphCoverageStatus::Unavailable);
+			for (const FEntityClassInfo& ClassInfo : List.Classes)
 			{
 				TestTrue(TEXT("ClassPath is set"), ClassInfo.ClassPath.IsValid());
 				TestFalse(TEXT("ClassName is set"), ClassInfo.ClassName.IsEmpty());
@@ -284,7 +288,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			// Unlike a bare component, a bare entity is a usable container, so it is offered.
 			const FString BasePath = verse::entity::StaticClass()->GetPathName();
 			TArray<FEntityClassInfo> Classes;
-			RaisedErrors->CaptureErrorsIn([this, &Classes]() { Classes = Subsystem->ListEntityClasses(); });
+			RaisedErrors->CaptureErrorsIn([this, &Classes]() { Classes = Subsystem->ListEntityClasses().Classes; });
 			ExpectNoException();
 			TestTrue(TEXT("Base class is listed"),
 				Classes.ContainsByPredicate([&BasePath](const FEntityClassInfo& ClassInfo) { return ClassInfo.ClassPath.ToString() == BasePath; }));
@@ -295,7 +299,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			// level_entity is @hide_in_editor; CreateEntity refuses it, so the list must not offer it either.
 			const FString RootPath = verse::level_entity::StaticClass()->GetPathName();
 			TArray<FEntityClassInfo> Classes;
-			RaisedErrors->CaptureErrorsIn([this, &Classes]() { Classes = Subsystem->ListEntityClasses(); });
+			RaisedErrors->CaptureErrorsIn([this, &Classes]() { Classes = Subsystem->ListEntityClasses().Classes; });
 			ExpectNoException();
 			TestFalse(TEXT("Some entity classes are listed"), Classes.IsEmpty());
 			TestFalse(TEXT("level_entity is not listed"),

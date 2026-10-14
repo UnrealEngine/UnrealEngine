@@ -17,6 +17,8 @@ class UEntityPrefab;
 /**
  * Editor subsystem that inspects and edits the Verse Scene Graph, both placed in the editor world and inside prefab assets.
  *
+ * A result carries Coverage only when it can be partial; one without it is complete whenever the call did not raise.
+ *
  * Given entities from a prefab asset's contents, the entity tools edit the prefab rather than a placed hierarchy.
  * Those edits reach placed instances only once ApplyPrefabEdits recompiles the prefab.
  *
@@ -77,7 +79,7 @@ public:
 	 * @return One entry per matching class.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
-	TArray<FEntityClassInfo> ListEntityClasses(const FString& NameFilter = TEXT("")) const;
+	FSceneGraphClassList ListEntityClasses(const FString& NameFilter = TEXT("")) const;
 
 	/**
 	 * List the concrete Verse component classes that can be attached (verse::component subclasses),
@@ -89,7 +91,7 @@ public:
 	 * @return One entry per matching class.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
-	TArray<FEntityClassInfo> ListComponentClasses(const FString& NameFilter = TEXT("")) const;
+	FSceneGraphClassList ListComponentClasses(const FString& NameFilter = TEXT("")) const;
 
 	/**
 	 * Create a Verse entity in the current editor scene.
@@ -215,6 +217,15 @@ public:
 		const FString& AssetName);
 
 	/**
+	 * Lists entity prefab assets known to the asset registry, without loading them.
+	 * @param NameFilter Case-insensitive substring of the asset name. Empty matches every prefab.
+	 * @param MaxResults Cap on the number returned. Negative is unlimited; zero returns nothing.
+	 * @return Matching prefabs and pre-limit count, with registry readiness and cap coverage.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	FSceneGraphPrefabList ListPrefabs(const FString& NameFilter = TEXT(""), int32 MaxResults = 200) const;
+
+	/**
 	 * Read a prefab asset's handles, to edit its contents or place an instance of it.
 	 *
 	 * @param Prefab The target prefab asset.
@@ -231,6 +242,15 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
 	FPrefabInfo GetPrefabForEntity(UBaseEntity* Entity) const;
+
+	/**
+	 * Walks the prefabs a prefab derives from, nearest first, down to the native entity class.
+	 * @param Prefab The prefab asset to start from.
+	 * @return Base prefabs and the native base class. The chain is empty when the prefab derives from a native class directly.
+	 *         Raises on a null or invalid prefab and on one with no generated class, so an empty chain is never one of those.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
+	FSceneGraphPrefabParentChain GetPrefabParentChain(UEntityPrefab* Prefab) const;
 
 	/**
 	 * Recompile a prefab so that edits to its contents reach its already-placed instances.

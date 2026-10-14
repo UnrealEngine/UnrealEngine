@@ -19,8 +19,9 @@ class UEntityPrefab;
  * registry and is an error when it is ambiguous. Trees are returned flat (see FSceneGraphEntityNode) and bounded by
  * MaxDepth and MaxNodes, so start with the defaults and widen only where the summary counts say there is more.
  *
- * Typical flow: ListPrefabs to find the asset, GetPrefabParentChain to see what it derives from, then DescribePrefab
- * for the tree and its overrides. Every result includes Coverage; only Complete establishes absence in the requested scope.
+ * Typical flow: ListPrefabs and GetPrefabParentChain on SceneGraphEditorSubsystem to find the asset and what it derives
+ * from, then DescribePrefab for the tree and its overrides. Every result includes Coverage; only Complete establishes
+ * absence in the requested scope.
  */
 UCLASS(BlueprintType, MinimalAPI)
 class USceneGraphToolset : public UToolsetDefinition
@@ -28,23 +29,6 @@ class USceneGraphToolset : public UToolsetDefinition
 	GENERATED_BODY()
 
 public:
-	/**
-	 * Lists entity prefab assets known to the asset registry, without loading them.
-	 * @param NameFilter Case-insensitive substring of the asset name. Empty matches every prefab.
-	 * @param MaxResults Cap on the number returned. Negative is unlimited; zero returns nothing.
-	 * @return Matching prefabs and pre-limit count, with registry readiness and cap coverage.
-	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SceneGraphToolset")
-	static FSceneGraphPrefabList ListPrefabs(const FString& NameFilter, int32 MaxResults = 200);
-
-	/**
-	 * Walks the prefabs a prefab derives from, nearest first, down to the native entity class.
-	 * @param PrefabNameOrPath Full object path, or bare asset name if it is unique.
-	 * @return Base prefabs and native base class. Coverage distinguishes a complete empty chain from failure.
-	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SceneGraphToolset")
-	static FSceneGraphPrefabParentChain GetPrefabParentChain(const FString& PrefabNameOrPath);
-
 	/**
 	 * Describes a prefab asset: its inheritance chain, its entity tree with each entity's origin (authored here,
 	 * inherited from a base prefab, or part of a nested prefab instance), the components on each entity, and the

@@ -2,6 +2,7 @@
 
 #include "SceneGraph/SceneGraphEditorSubsystem.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
@@ -37,7 +38,6 @@
 #include "UObject/TopLevelAssetPath.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
-#include "VerseVM/VVMNames.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SceneGraphEditorSubsystem)
 
@@ -187,19 +187,10 @@ namespace UE::SceneGraphEditorSubsystem::Private
 		return Entity;
 	}
 
+	using UE::SceneGraphInspection::IsPrefabGeneratedClassPath;
+	using UE::SceneGraphInspection::MakeComponentInfo;
 	using UE::SceneGraphInspection::MakeEntityInfo;
-
-	// The info structs' handles are typed as the UBaseEntity / UBaseComponent bases (verse:: types
-	// are not UHT-reflectable); a concrete verse:: pointer up-casts into them, and the class fields
-	// take the object's UClass as-is.
-	static FEntityComponentInfo MakeComponentInfo(verse::component* Component)
-	{
-		FEntityComponentInfo Info;
-		Info.Component = Component;
-		Info.ComponentName = ::Verse::Names::UEPropToVerseName(Component->GetFName());
-		Info.ComponentClass = Component->GetClass();
-		return Info;
-	}
+	using UE::SceneGraphInspection::MakePrefabInfo;
 
 	// The one definition of "a class the editor offers", mirroring the picker's own filter in
 	// VerseClassTypeRegistry. @hide_in_editor sets CLASS_Hidden / CLASS_HideDropDown; neither is in
@@ -303,12 +294,18 @@ namespace UE::SceneGraphEditorSubsystem::Private
 	// not loaded; either source alone under-reports. Every emitted class is a concrete subclass of
 	// BaseClass, so it feeds the create/attach tools directly as the FSoftClassPath the caller passes back.
 	// BaseClass is emitted when it survives the filter: verse::entity is concrete, verse::component abstract.
-	static TArray<FEntityClassInfo> ListSceneGraphClasses(UClass* BaseClass, const FString& NameFilter)
+	static FSceneGraphClassList ListSceneGraphClasses(UClass* BaseClass, const FString& NameFilter)
 	{
-		TArray<FEntityClassInfo> Out;
+		using namespace UE::SceneGraphInspection;
 
-		// Builds an entry from a class path (loaded or not): the friendly name is the path's object
-		// tail with a prefab `_C` suffix stripped; filtered by NameFilter against that name.
+		FSceneGraphClassList Out;
+		BeginCoverage(Out.Coverage, FString::Printf(TEXT("%s classes the editor offers; name filter: %s"), *BaseClass->GetName(), *NameFilter), { TEXT("Classes") });
+		IAssetRegistry& Registry = IAssetRegistry::GetChecked();
+		if (Registry.IsLoadingAssets())
+		{
+			MarkIncomplete(Out.Coverage, TEXT("RegistryLoading"));
+		}
+
 		auto Emit = [&Out, &NameFilter](const FString& ClassPath)
 		{
 			if (ClassPath.IsEmpty())
@@ -321,7 +318,7 @@ namespace UE::SceneGraphEditorSubsystem::Private
 			{
 				ObjectName = ClassPath.RightChop(DotIndex + 1);
 			}
-			const bool bIsPrefab = ObjectName.EndsWith(TEXT("_C"));
+			const bool bIsPrefab = IsPrefabGeneratedClassPath(ClassPath);
 			FString ClassName = ObjectName;
 			ClassName.RemoveFromEnd(TEXT("_C"));
 			if (!NameFilter.IsEmpty() && !ClassName.Contains(NameFilter))  // default IgnoreCase
@@ -332,7 +329,7 @@ namespace UE::SceneGraphEditorSubsystem::Private
 			Info.ClassPath = FSoftClassPath(ClassPath);
 			Info.ClassName = MoveTemp(ClassName);
 			Info.bIsPrefab = bIsPrefab;
-			Out.Add(MoveTemp(Info));
+			Out.Classes.Add(MoveTemp(Info));
 		};
 
 		// Loaded classes; IsChildOf is self-inclusive, so BaseClass is a candidate too.
@@ -357,7 +354,7 @@ namespace UE::SceneGraphEditorSubsystem::Private
 		// On-disk / unloaded subclasses, unfiltered: an unloaded entry has no class flags and no class for the host's filter.
 		// ResolveClass refuses a stray one at create time.
 		TSet<FTopLevelAssetPath> DerivedClassNames;
-		IAssetRegistry::GetChecked().GetDerivedClassNames({ BaseClass->GetClassPathName() }, {}, DerivedClassNames);
+		Registry.GetDerivedClassNames({ BaseClass->GetClassPathName() }, {}, DerivedClassNames);
 		for (const FTopLevelAssetPath& DerivedClassName : DerivedClassNames)
 		{
 			// A skeleton class is a Blueprint's transient stand-in for its compiled class.
@@ -457,23 +454,6 @@ namespace UE::SceneGraphEditorSubsystem::Private
 			return nullptr;
 		}
 		return Entity;
-	}
-
-	static FPrefabInfo MakePrefabInfo(UEntityPrefab* Prefab)
-	{
-		FPrefabInfo Out;
-		Out.Prefab = Prefab;
-		Out.Name = Prefab->GetName();
-		Out.GeneratedClass = Prefab->GeneratedClass;
-		Out.RootEntity = Cast<UBaseEntity>(Prefab->GeneratedClass->GetDefaultObject());
-		// A prefab derived from the plain entity base carries no information in ParentClass, and
-		// reporting the base would read as "derives from something", so it is left unset.
-		UClass* const ParentClass = Prefab->ParentClass;
-		if (ParentClass && ParentClass != verse::entity::StaticClass())
-		{
-			Out.ParentClass = ParentClass;
-		}
-		return Out;
 	}
 
 	// Returns the class a new prefab derives from, or null (raised). An omitted class means the plain entity base.
@@ -714,12 +694,12 @@ TArray<FEntityComponentInfo> USceneGraphEditorSubsystem::GetComponents(UBaseEnti
 	return Out;
 }
 
-TArray<FEntityClassInfo> USceneGraphEditorSubsystem::ListEntityClasses(const FString& NameFilter) const
+FSceneGraphClassList USceneGraphEditorSubsystem::ListEntityClasses(const FString& NameFilter) const
 {
 	return UE::SceneGraphEditorSubsystem::Private::ListSceneGraphClasses(verse::entity::StaticClass(), NameFilter);
 }
 
-TArray<FEntityClassInfo> USceneGraphEditorSubsystem::ListComponentClasses(const FString& NameFilter) const
+FSceneGraphClassList USceneGraphEditorSubsystem::ListComponentClasses(const FString& NameFilter) const
 {
 	return UE::SceneGraphEditorSubsystem::Private::ListSceneGraphClasses(verse::component::StaticClass(), NameFilter);
 }
@@ -1318,6 +1298,52 @@ FPrefabInfo USceneGraphEditorSubsystem::CreatePrefabFromEntities(
 	return MakePrefabInfo(Prefab);
 }
 
+FSceneGraphPrefabList USceneGraphEditorSubsystem::ListPrefabs(const FString& NameFilter, int32 MaxResults) const
+{
+	using namespace UE::SceneGraphInspection;
+
+	FSceneGraphPrefabList Result;
+	BeginCoverage(Result.Coverage, TEXT("Prefab registry; name filter: ") + NameFilter, { TEXT("PrefabMetadata") });
+	if (!RequireGameThread(Result.Coverage, TEXT("ListPrefabs")))
+	{
+		return Result;
+	}
+	IAssetRegistry& Registry = IAssetRegistry::GetChecked();
+	if (Registry.IsLoadingAssets())
+	{
+		MarkIncomplete(Result.Coverage, TEXT("RegistryLoading"));
+	}
+	TArray<FAssetData> Assets;
+	Registry.GetAssets(MakePrefabFilter(), Assets);
+	Assets.Sort([](const FAssetData& A, const FAssetData& B) { return A.GetObjectPathString() < B.GetObjectPathString(); });
+	for (const FAssetData& Asset : Assets)
+	{
+		const FString AssetName = Asset.AssetName.ToString();
+		if (!NameFilter.IsEmpty() && !AssetName.Contains(NameFilter, ESearchCase::IgnoreCase))
+		{
+			continue;
+		}
+		++Result.NumMatchingPrefabs;
+		if (MaxResults >= 0 && Result.Prefabs.Num() >= MaxResults)
+		{
+			MarkIncomplete(Result.Coverage, TEXT("MaxResults"));
+			continue;
+		}
+		FSceneGraphPrefabSummary& Summary = Result.Prefabs.AddDefaulted_GetRef();
+		Summary.PrefabPath = Asset.GetSoftObjectPath();
+		Summary.Name = AssetName;
+		Summary.PackageName = Asset.PackageName.ToString();
+		FString ParentClassPath;
+		ReadParentClassTag(Asset, ParentClassPath, Summary.bDerivesFromPrefab);
+		if (ParentClassPath.IsEmpty())
+		{
+			MarkIncomplete(Result.Coverage, TEXT("MissingParentMetadata"));
+		}
+		Summary.ParentClassPath = FSoftClassPath(ParentClassPath);
+	}
+	return Result;
+}
+
 FPrefabInfo USceneGraphEditorSubsystem::GetPrefab(UEntityPrefab* Prefab) const
 {
 	using namespace UE::SceneGraphEditorSubsystem::Private;
@@ -1350,6 +1376,22 @@ FPrefabInfo USceneGraphEditorSubsystem::GetPrefabForEntity(UBaseEntity* Entity) 
 	}
 	UEntityPrefab* Resolved = ResolvePrefab(Prefab);
 	return Resolved ? MakePrefabInfo(Resolved) : Out;
+}
+
+FSceneGraphPrefabParentChain USceneGraphEditorSubsystem::GetPrefabParentChain(UEntityPrefab* Prefab) const
+{
+	using namespace UE::SceneGraphEditorSubsystem::Private;
+	using namespace UE::SceneGraphInspection;
+
+	FSceneGraphPrefabParentChain Result;
+	const UEntityPrefab* Resolved = ResolvePrefab(Prefab);
+	if (!Resolved)
+	{
+		return Result;
+	}
+	TSet<const UEntityPrefab*> ChainSet;
+	BuildParentChain(Resolved, Result.ParentChain, ChainSet, Result.NativeBaseClass);
+	return Result;
 }
 
 void USceneGraphEditorSubsystem::ApplyPrefabEdits(UEntityPrefab* Prefab)

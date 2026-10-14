@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AssetRegistry/ARFilter.h"
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
@@ -9,12 +10,15 @@
 #include "SceneGraph/SceneGraphEditorTypes.h"
 #include "Templates/Function.h"
 
+struct FAssetData;
 class UEntityPrefab;
 class ULevel;
+class UObject;
 class UWorld;
 
 namespace verse
 {
+	class component;
 	class entity;
 }
 
@@ -32,6 +36,12 @@ namespace UE::SceneGraphInspection
 
 	/** The entity as the reflectable handle struct every tool hands back, with its friendly Verse name and class. */
 	ENTITYEDITOR_API FEntityInfo MakeEntityInfo(verse::entity* Entity);
+
+	/** The component as the reflectable handle struct every tool hands back, with its friendly Verse name and class. */
+	ENTITYEDITOR_API FEntityComponentInfo MakeComponentInfo(verse::component* Component);
+
+	/** The prefab as the reflectable handle struct every tool hands back, with its classes and contents root. Needs a generated class. */
+	ENTITYEDITOR_API FPrefabInfo MakePrefabInfo(UEntityPrefab* Prefab);
 
 	/**
 	 * True on the game thread. Otherwise marks Coverage unavailable, raises an error and returns false, since every tool
@@ -61,4 +71,26 @@ namespace UE::SceneGraphInspection
 	/** Counts entities, components and prefab instance roots under InRoot. A selected world prefab root counts, an asset CDO does not. */
 	ENTITYEDITOR_API void CountSubtree(verse::entity* InRoot, int32& OutEntities, int32& OutComponents, int32& OutInstanceRoots,
 		TSet<const UEntityPrefab*>* OutDistinctPrefabs, FSceneGraphCoverage& Coverage);
+
+	/** Asset registry filter for every entity prefab asset, unsaved in-memory ones included. */
+	ENTITYEDITOR_API FARFilter MakePrefabFilter();
+
+	/** True for a prefab's generated class path, "<Package>.<Prefab>_C", never for a native class path. Needs no load. */
+	ENTITYEDITOR_API bool IsPrefabGeneratedClassPath(const FString& ClassPath);
+
+	/**
+	 * Reads the parent class off the asset registry tag UBlueprint writes, so nothing has to load. The path is empty
+	 * when the tag is missing, and bOutDerivesFromPrefab tells a prefab's generated class from a native class.
+	 */
+	ENTITYEDITOR_API void ReadParentClassTag(const FAssetData& InAssetData, FString& OutParentClassPath, bool& bOutDerivesFromPrefab);
+
+	/** The access specifier of the object's package as text: Public, EpicInternal or Private. Empty for a null object. */
+	ENTITYEDITOR_API FString GetAccessSpecifierString(const UObject* Object);
+
+	/** The Verse path the prefab's class is reachable at, read from the asset registry. Empty without a registry entry. */
+	ENTITYEDITOR_API FString GetVersePathString(const UEntityPrefab* InPrefab);
+
+	/** Base prefabs of InPrefab, nearest first, stopping at the first native class. */
+	ENTITYEDITOR_API void BuildParentChain(const UEntityPrefab* InPrefab, TArray<FSceneGraphPrefabChainLink>& OutChain,
+		TSet<const UEntityPrefab*>& OutChainSet, TSubclassOf<UBaseEntity>& OutNativeBaseClass);
 }

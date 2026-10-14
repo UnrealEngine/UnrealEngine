@@ -13,14 +13,14 @@ This file covers `USceneGraphEditorSubsystem` (`Public/SceneGraph/`). The rest o
 
 - The subsystem is one toolset for the AI toolset registry and one Python API. Every tool is a `UFUNCTION` with `meta = (AICallable, PythonCallable, AIAccessMode = "Read"|"Write")`. Registration goes through `UE::Toolset::FToolsetRegistration` in `EntityEditorModule.cpp` and is gated by the CVar `SceneGraphEditorSubsystem.EnableToolset`; when it is off, Python can still call the functions.
 - Tools are reached by instance dispatch (`UsesInstanceDispatch` is true, `ResolveToolDispatchTarget` returns the live editor subsystem). Every tool is an instance method, `const` when it only reads.
-- Entity and prefab arguments are typed handles, `UBaseEntity*` and `UEntityPrefab*`, because `verse::entity` is not yet usable in reflection. Given entities from a prefab asset's contents, the edit tools edit the prefab rather than a placed hierarchy; those edits reach placed instances only once `ApplyPrefabEdits` recompiles the prefab.
+- Entity and prefab arguments are typed handles, `UBaseEntity*` and `UEntityPrefab*`, because `verse::entity` is not yet usable in reflection. Over the toolset registry a handle may also be given as the object's path, which the registry loads on the way in; Python callers load the object themselves. Given entities from a prefab asset's contents, the edit tools edit the prefab rather than a placed hierarchy; those edits reach placed instances only once `ApplyPrefabEdits` recompiles the prefab.
 - Failures raise through `UKismetSystemLibrary::RaiseScriptError` and return an empty result. The registry surfaces the raise as a tool exception. `RaiseScriptError` is silent without a script frame, so direct C++ and test callers see nothing unless they open one; the inspection helpers' `RaiseError` also logs for that reason.
 - Writes transact so they participate in undo. Prefab creation and `ApplyPrefabEdits` compile a Blueprint and are deliberately not transacted: an undone compile leaves the class invalid.
-- Inspection results carry an `FSceneGraphCoverage` (`Public/SceneGraph/SceneGraphEditorTypes.h`). `Status=Complete` means the inspection covered its `Scope` and the categories in `IncludedData`; `Partial` means useful data with `Reasons` naming what was omitted; `Unavailable` means the source could not be inspected, so an empty collection is not evidence of absence. Treat an unfamiliar reason code as incomplete coverage.
+- A result carries an `FSceneGraphCoverage` (`Public/SceneGraph/SceneGraphEditorTypes.h`) only when it can be partial: a row or depth cap, a traversal that can stop early, or a dependency on the asset registry still scanning. A result without one is complete whenever the call did not raise, so an empty collection there does mean none. With one, `Status=Complete` means the inspection covered its `Scope` and the categories in `IncludedData`; `Partial` means useful data with `Reasons` naming what was omitted; `Unavailable` means the source could not be inspected, so an empty collection is not evidence of absence. Treat an unfamiliar reason code as incomplete coverage.
 
 ## Tools
 
-Every entity or prefab argument is a handle; `FindEntities`, `ListWorldRoots` and the prefab getters are how a caller obtains one.
+Every entity or prefab argument is a handle; `FindEntities`, `ListWorldRoots`, `ListPrefabs` and the prefab getters are how a caller obtains one.
 
 ### Read
 
@@ -29,11 +29,13 @@ Every entity or prefab argument is a handle; `FindEntities`, `ListWorldRoots` an
 | `ListWorldRoots` | `Coverage`, `Levels`: loaded editor level roots and expanded entity/component/placement counts. Each level's `Root` is an `FEntityInfo` to hand to `FindEntities`. |
 | `FindEntities` | `FEntityInfo` per entity under a root entity, or under every loaded level root when none is given, whole subtree or direct children, filtered by a case-insensitive substring of the friendly name. A prefab's contents are reached by passing its root entity. Empty on a level with no Scene Graph, not an error. |
 | `GetComponents` | `FEntityComponentInfo` per component attached to the entity. |
-| `ListEntityClasses` | `FEntityClassInfo` per concrete `verse::entity` subclass the editor offers, loaded classes and unloaded prefab classes together, filtered by friendly name. `bIsPrefab` marks generated prefab classes. |
+| `ListEntityClasses` | `Coverage`, `Classes`: an `FEntityClassInfo` per concrete `verse::entity` subclass the editor offers, loaded classes and unloaded prefab classes together, filtered by friendly name. `bIsPrefab` marks generated prefab classes. Partial with `RegistryLoading` while the asset registry scans. |
 | `ListComponentClasses` | Same for `verse::component` subclasses. A mesh asset's component is the class Verse generates for that asset, found by the asset's name. |
 | `GetEntityTransform` | The entity's world transform, or its transform relative to the prefab root inside a prefab. An entity without a transform component reports its parent's. |
+| `ListPrefabs` | `Coverage`, `Prefabs`, `NumMatchingPrefabs`: entity prefab assets in the asset registry, unsaved ones included, matched by a case-insensitive substring of the asset name, without loading them. Each row carries the asset path, package, parent class path and whether that parent is another prefab. Count is before the row cap. Unlike `ListEntityClasses`, this lists assets rather than placeable classes. |
 | `GetPrefab` | `FPrefabInfo` for a prefab asset: its root entity (the contents), generated class and parent class. |
 | `GetPrefabForEntity` | `FPrefabInfo` of the prefab an entity comes from, whether a placed instance, an inherited member or part of a prefab's own contents. Nested prefabs resolve to the innermost. Raises when it comes from none. |
+| `GetPrefabParentChain` | `ParentChain`, `NativeBaseClass`: the base prefabs a prefab derives from, nearest first, each as an `FPrefabInfo` with package, access specifier and Verse path, stopping at the native class. An empty chain means the prefab derives from a native class directly. |
 | `GetPrefabOverrides` | `FPrefabOverride` per local change on a placed prefab instance: object, display property name, Modified/Replaced/Added/Removed, sub-object. Changes recorded on an outer prefab are not reported. Empty when the instance matches its prefab. |
 
 ### Write

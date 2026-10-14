@@ -2,17 +2,15 @@
 name: SceneGraphToolset
 purpose: 'Editor-only, read-only inspection of Scene Graph assets, loaded entities, components, overrides and archetype relationships.'
 status: experimental
-status_remark: 'Enabled per project; all ten tools declare AIAccessMode=Read.'
+status_remark: 'Enabled per project; all eight tools declare AIAccessMode=Read.'
 ---
 
 ## Tools and return shapes
 
-`USceneGraphToolset` registers ten AI-callable functions through `ToolsetRegistry`. Prefab inputs accept an exact asset object path or a unique bare name. Bare-name resolution fails on ambiguity or while the registry is still scanning; use an exact path in that case.
+`USceneGraphToolset` registers eight AI-callable functions through `ToolsetRegistry`. Prefab inputs accept an exact asset object path or a unique bare name. Bare-name resolution fails on ambiguity or while the registry is still scanning; use an exact path in that case. `USceneGraphEditorSubsystem::ListPrefabs` (EntityEditor) lists the assets and their paths without loading them, and its `GetPrefabParentChain` walks a prefab's base prefabs.
 
 | Tool | Result and scope |
 | --- | --- |
-| `ListPrefabs` | `Coverage`, `Prefabs`, `NumMatchingPrefabs`: matching registry assets, including unsaved assets, without loading them. Count is before the row cap. |
-| `GetPrefabParentChain` | `Coverage`, `ParentChain`, `NativeBaseClassName`: base prefabs nearest first, stopping at the native class. May load the requested prefab. |
 | `DescribePrefab` | Prefab CDO tree, inheritance/origins, components, local transforms, overrides, optional properties/subobjects, saved Verse metadata and access lint. May load the requested prefab. |
 | `GetWorldEntityTree` | Loaded editor entity trees, components, origins, local transforms, global positions, overrides and object counts. |
 | `ListPrefabInstances` | `Coverage`, `Instances`: loaded placements of the exact prefab class, including nested placements, with identity, root/component override counts and position. |
@@ -22,7 +20,7 @@ status_remark: 'Enabled per project; all ten tools declare AIAccessMode=Read.'
 | `GetPrefabArchetypeGraph` | The same graph for a prefab CDO tree; may load the requested prefab. |
 | `GetPrefabPackingContext` | Registry inheritance/dependencies, package metadata and loaded placements of the candidate or derived classes. |
 
-**Schema change:** the four list/chain APIs above return named result structures instead of bare arrays. Consumers must read `Prefabs`, `ParentChain`, `Levels` or `Instances` and check `Coverage`. MCP JSON uses lower-camel-case field names (for example `returnValue.coverage.status`, `returnValue.nodes`), while reflected boolean names retain their `b` prefix.
+**Schema change:** `ListPrefabInstances` returns a named result structure instead of a bare array. Consumers must read `Instances` and check `Coverage`. MCP JSON uses lower-camel-case field names (for example `returnValue.coverage.status`, `returnValue.nodes`), while reflected boolean names retain their `b` prefix.
 
 ## Coverage contract
 
@@ -38,7 +36,7 @@ Reason codes include `MaxNodes`, `MaxDepth`, `NestedInstancesExcluded`, `MaxResu
 
 A positive existence answer needs an inspected matching row. A negative answer needs complete population coverage, the required category in `IncludedData`, and available predicate values on every relevant row. Per-value guards still apply on complete reports: untracked override state, absent transform components and missing package sizes remain explicit unknown/not-applicable values. `Complete` does not claim all live state was exported.
 
-Optional properties, override lists and subobject rows are deliberately omitted when disabled. Depth and nested-instance exclusions always make tree coverage partial, even when explicitly requested. Summary-only `MaxNodes=0` similarly means the entity rows were not inspected. `ListPrefabs.NumMatchingPrefabs` counts the current registry snapshot before limiting rows; it is not a project-wide total while discovery is incomplete.
+Optional properties, override lists and subobject rows are deliberately omitted when disabled. Depth and nested-instance exclusions always make tree coverage partial, even when explicitly requested. Summary-only `MaxNodes=0` similarly means the entity rows were not inspected.
 
 ## Identity and tree structure
 

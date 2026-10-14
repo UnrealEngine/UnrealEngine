@@ -87,7 +87,7 @@ struct FPrefabInfo
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	TSubclassOf<UBaseEntity> GeneratedClass;
 
-	/** The entity class the prefab derives from; unset when it derives from the plain entity base. */
+	/** The entity class the prefab derives from: another prefab's generated class, or a native class such as the entity base. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	TSubclassOf<UBaseEntity> ParentClass;
 
@@ -200,4 +200,100 @@ struct FSceneGraphWorldRoots
 
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	TArray<FSceneGraphWorldLevelInfo> Levels;
+};
+
+/** The classes the editor offers under a Scene Graph base class, with registry readiness coverage. */
+USTRUCT(BlueprintType)
+struct FSceneGraphClassList
+{
+	GENERATED_BODY()
+
+	/** Partial with RegistryLoading while the asset registry scans, as unloaded prefab classes come from it. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FSceneGraphCoverage Coverage;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TArray<FEntityClassInfo> Classes;
+};
+
+/** A prefab asset as the asset registry knows it, without loading it. */
+USTRUCT(BlueprintType)
+struct FSceneGraphPrefabSummary
+{
+	GENERATED_BODY()
+
+	/** The asset's object path. Accepted wherever a prefab handle is, loading the asset then. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FSoftObjectPath PrefabPath;
+
+	/** The asset name, which the name filter matches. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FString Name;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FString PackageName;
+
+	/**
+	 * Class path of the prefab's parent class from the asset registry, e.g. ".../PE_Example.PE_Example_C".
+	 * A native class for a prefab with no base prefab. Null when the registry has no parent tag for the asset.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FSoftClassPath ParentClassPath;
+
+	/** True when ParentClassPath is another prefab's generated class. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	bool bDerivesFromPrefab = false;
+};
+
+/** Registry discovery with explicit readiness and result-limit coverage. */
+USTRUCT(BlueprintType)
+struct FSceneGraphPrefabList
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FSceneGraphCoverage Coverage;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TArray<FSceneGraphPrefabSummary> Prefabs;
+
+	/** Matches in the current registry snapshot, before MaxResults. Check Coverage for registry readiness. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	int32 NumMatchingPrefabs = 0;
+};
+
+/** One prefab in an inheritance chain. */
+USTRUCT(BlueprintType)
+struct FSceneGraphPrefabChainLink
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FPrefabInfo Prefab;
+
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FString PackageName;
+
+	/** Public, EpicInternal or Private */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FString AccessSpecifier;
+
+	/** The Verse path the prefab's class is reachable at, e.g. "/Project/Assets/Prefabs/PE_Example" */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	FString VersePath;
+};
+
+/** The base prefabs a prefab derives from, nearest first, and the native class the chain ends at. */
+USTRUCT(BlueprintType)
+struct FSceneGraphPrefabParentChain
+{
+	GENERATED_BODY()
+
+	/** Empty when the prefab derives from a native class directly. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TArray<FSceneGraphPrefabChainLink> ParentChain;
+
+	/** The first class up the chain that no prefab generated. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	TSubclassOf<UBaseEntity> NativeBaseClass;
 };
