@@ -60,7 +60,7 @@ Every write transacts and participates in undo, except `CreatePrefab`, `CreatePr
 ## Testing
 
 - Specs live in `Private/Tests/`, registered as `SceneGraph.Entity.EditorSubsystem` and `SceneGraph.Prefabs.EditorSubsystem` (EditorContext, `WITH_DEV_AUTOMATION_TESTS`). The `SceneGraph.` root is what the Fortnite Scene Graph presubmit runs (`FortniteGame/Build/SceneGraphBuild.xml`, substring filter). They run against the live editor subsystem and the open editor world, and create their scratch entities and prefabs through the tools themselves.
-- `Tests/SceneGraphEditorSubsystemTestUtils.h` provides `FRaisedErrors`, which opens a script frame on the subsystem around a call so `RaiseScriptError` reports, and collects the raised descriptions. Assert tool failures through it; a direct call with no frame raises nothing and looks like success.
+- `Tests/SceneGraphEditorSubsystemTestUtils.h` provides `FRaisedErrors`, which opens a script frame on the subsystem around a call so `RaiseScriptError` reports, and collects the raised descriptions. Assert tool failures through it; a direct call with no frame raises nothing and looks like success. Each spec wraps a call that must refuse in `ExpectRaise`, which registers the LogScript warning `ThrowScriptException` logs for every raise as an expected message before the call. Without that, each refusal leaves the spec "passed with warnings" on a project that does not set `bSuppressLogWarnings`, as the Verse presubmit's VersePrototypes project does not.
 
 ## Dependencies
 

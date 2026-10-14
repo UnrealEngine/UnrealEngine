@@ -12,6 +12,7 @@
 #include "Misc/ScopeExit.h"
 #include "SceneGraph/SceneGraphEditorSubsystem.h"
 #include "SimulationEntity.h" // verse::simulation_entity: hidden, yet an offered prefab base
+#include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "Tests/SceneGraphEditorSubsystemTestUtils.h"
 #include "UObject/Package.h"
@@ -41,12 +42,15 @@ BEGIN_DEFINE_SPEC(
 		RaisedErrors = MakeUnique<UE::SceneGraphEditorSubsystem::Tests::FRaisedErrors>();
 	}
 
-	void ExpectExceptionContains(const FString& ErrorMessage)
+	FString ExpectRaise(const FString& ErrorMessage, TFunctionRef<void()> Call)
 	{
 		check(RaisedErrors.IsValid());
-		TestTrue(*FString::Printf(TEXT("Error contains '%s'"), *ErrorMessage),
-			RaisedErrors->GetErrors().Contains(ErrorMessage));
+		AddExpectedMessagePlain(ErrorMessage, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		RaisedErrors->CaptureErrorsIn(Call);
+		const FString Raised = RaisedErrors->GetErrors();
+		TestTrue(*FString::Printf(TEXT("Error contains '%s'"), *ErrorMessage), Raised.Contains(ErrorMessage));
 		RaisedErrors = MakeUnique<UE::SceneGraphEditorSubsystem::Tests::FRaisedErrors>();
+		return Raised;
 	}
 
 	// A name no asset can already be using, so the collision pre-check never fires by accident.
@@ -251,21 +255,19 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			// A prefab class does not inherit its base's hidden flags, so deriving from one would produce
 			// a placeable stand-in for a class the editor does not offer.
 			const FString AssetName = UniqueAssetName();
-			RaisedErrors->CaptureErrorsIn([this, &AssetName]()
+			ExpectRaise(TEXT("engine-internal entity class"), [this, &AssetName]()
 			{
 				Subsystem->CreatePrefab(PrefabScratchFolder, AssetName,
 					verse::level_entity::StaticClass());
 			});
-			ExpectExceptionContains(TEXT("engine-internal entity class"));
 		});
 
 		It(TEXT("Raises when no asset name is given"), [this]()
 		{
-			RaisedErrors->CaptureErrorsIn([this]()
+			ExpectRaise(TEXT("No asset name was provided"), [this]()
 			{
 				Subsystem->CreatePrefab(PrefabScratchFolder, TEXT(""));
 			});
-			ExpectExceptionContains(TEXT("No asset name was provided"));
 		});
 
 		It(TEXT("Raises on an asset name that is not a legal object name"), [this]()
@@ -273,23 +275,21 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			// A separator in the name would otherwise pass as extra folder nesting: the path stays legal,
 			// so the collision check looks for the wrong object and the asset is created with a name no
 			// object can carry.
-			RaisedErrors->CaptureErrorsIn([this]()
+			ExpectRaise(TEXT("is not a valid asset name"), [this]()
 			{
 				Subsystem->CreatePrefab(PrefabScratchFolder, TEXT("Nested/Name"));
 			});
-			ExpectExceptionContains(TEXT("is not a valid asset name"));
 		});
 
 		It(TEXT("Raises on a folder that is not a mounted content path"), [this]()
 		{
 			const FString AssetName = UniqueAssetName();
-			RaisedErrors->CaptureErrorsIn([this, &AssetName]()
+			const FString Raised = ExpectRaise(TEXT("is not a valid asset path"), [this, &AssetName]()
 			{
 				Subsystem->CreatePrefab(TEXT("/NoSuchMountRoot_ZZZ/Prefabs"), AssetName);
 			});
 			// The engine's own reason lists every mounted root, which runs past 100K characters in a large project.
-			TestFalse(TEXT("The error does not list every mounted root"), RaisedErrors->GetErrors().Contains(TEXT("/Engine/")));
-			ExpectExceptionContains(TEXT("is not a valid asset path"));
+			TestFalse(TEXT("The error does not list every mounted root"), Raised.Contains(TEXT("/Engine/")));
 		});
 
 		It(TEXT("Raises on a folder the host does not allow writing to"), [this]()
@@ -305,22 +305,20 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			};
 
 			const FString AssetName = UniqueAssetName();
-			RaisedErrors->CaptureErrorsIn([this, &LockedFolder, &AssetName]()
+			ExpectRaise(TEXT("is not writable in this project"), [this, &LockedFolder, &AssetName]()
 			{
 				Subsystem->CreatePrefab(LockedFolder, AssetName);
 			});
-			ExpectExceptionContains(TEXT("is not writable in this project"));
 		});
 
 		It(TEXT("Raises on a folder under a read-only content root"), [this]()
 		{
 			// An asset there could never be saved, so it is refused rather than half-created.
 			const FString AssetName = UniqueAssetName();
-			RaisedErrors->CaptureErrorsIn([this, &AssetName]()
+			ExpectRaise(TEXT("is not a valid asset path"), [this, &AssetName]()
 			{
 				Subsystem->CreatePrefab(TEXT("/Temp/SceneGraphEditorSubsystemSpec"), AssetName);
 			});
-			ExpectExceptionContains(TEXT("is not a valid asset path"));
 		});
 
 		It(TEXT("Raises rather than overwriting an asset that already exists"), [this]()
@@ -334,11 +332,10 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			}
 
 			// This is the guard that keeps CreateBlueprint's check() on a duplicate name unreachable.
-			RaisedErrors->CaptureErrorsIn([this, &Info]()
+			ExpectRaise(TEXT("An asset already exists at"), [this, &Info]()
 			{
 				Subsystem->CreatePrefab(PrefabScratchFolder, Info.Name);
 			});
-			ExpectExceptionContains(TEXT("An asset already exists at"));
 		});
 	});
 
@@ -388,21 +385,19 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 		It(TEXT("Raises when no entities are given"), [this]()
 		{
 			const FString AssetName = UniqueAssetName();
-			RaisedErrors->CaptureErrorsIn([this, &AssetName]()
+			ExpectRaise(TEXT("No entities were provided"), [this, &AssetName]()
 			{
 				Subsystem->CreatePrefabFromEntities({}, PrefabScratchFolder, AssetName);
 			});
-			ExpectExceptionContains(TEXT("No entities were provided"));
 		});
 
 		It(TEXT("Raises on a null entity"), [this]()
 		{
 			const FString AssetName = UniqueAssetName();
-			RaisedErrors->CaptureErrorsIn([this, &AssetName]()
+			ExpectRaise(TEXT("No entity was provided"), [this, &AssetName]()
 			{
 				Subsystem->CreatePrefabFromEntities({nullptr}, PrefabScratchFolder, AssetName);
 			});
-			ExpectExceptionContains(TEXT("No entity was provided"));
 		});
 
 		It(TEXT("Raises on entities that are not siblings of one another"), [this]()
@@ -426,11 +421,10 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			}
 
 			const FString AssetName = UniqueAssetName();
-			RaisedErrors->CaptureErrorsIn([this, FirstChild, SecondChild, &AssetName]()
+			ExpectRaise(TEXT("can't be created from these entities"), [this, FirstChild, SecondChild, &AssetName]()
 			{
 				Subsystem->CreatePrefabFromEntities({FirstChild, SecondChild}, PrefabScratchFolder, AssetName);
 			});
-			ExpectExceptionContains(TEXT("can't be created from these entities"));
 		});
 
 		It(TEXT("Raises on an entity that is not placed in a scene"), [this]()
@@ -443,11 +437,10 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 				return;
 			}
 			const FString AssetName = UniqueAssetName();
-			RaisedErrors->CaptureErrorsIn([this, DefaultEntity, &AssetName]()
+			ExpectRaise(TEXT("can't be created from these entities"), [this, DefaultEntity, &AssetName]()
 			{
 				Subsystem->CreatePrefabFromEntities({DefaultEntity}, PrefabScratchFolder, AssetName);
 			});
-			ExpectExceptionContains(TEXT("can't be created from these entities"));
 		});
 	});
 
@@ -556,8 +549,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 
 		It(TEXT("Raises on a null prefab"), [this]()
 		{
-			RaisedErrors->CaptureErrorsIn([this]() { Subsystem->GetPrefab(nullptr); });
-			ExpectExceptionContains(TEXT("No prefab was provided"));
+			ExpectRaise(TEXT("No prefab was provided"), [this]() { Subsystem->GetPrefab(nullptr); });
 		});
 	});
 
@@ -589,14 +581,12 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			{
 				return;
 			}
-			RaisedErrors->CaptureErrorsIn([this, DefaultEntity]() { Subsystem->GetPrefabForEntity(DefaultEntity); });
-			ExpectExceptionContains(TEXT("does not come from a prefab"));
+			ExpectRaise(TEXT("does not come from a prefab"), [this, DefaultEntity]() { Subsystem->GetPrefabForEntity(DefaultEntity); });
 		});
 
 		It(TEXT("Raises on a null entity"), [this]()
 		{
-			RaisedErrors->CaptureErrorsIn([this]() { Subsystem->GetPrefabForEntity(nullptr); });
-			ExpectExceptionContains(TEXT("No entity was provided"));
+			ExpectRaise(TEXT("No entity was provided"), [this]() { Subsystem->GetPrefabForEntity(nullptr); });
 		});
 	});
 
@@ -648,8 +638,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 		It(TEXT("Raises on a null prefab"), [this]()
 		{
 			FSceneGraphPrefabParentChain Chain;
-			RaisedErrors->CaptureErrorsIn([this, &Chain]() { Chain = Subsystem->GetPrefabParentChain(nullptr); });
-			ExpectExceptionContains(TEXT("No prefab was provided"));
+			ExpectRaise(TEXT("No prefab was provided"), [this, &Chain]() { Chain = Subsystem->GetPrefabParentChain(nullptr); });
 			TestNull(TEXT("No native base is reported"), Chain.NativeBaseClass.Get());
 		});
 	});
@@ -680,8 +669,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 
 		It(TEXT("Raises on a null prefab"), [this]()
 		{
-			RaisedErrors->CaptureErrorsIn([this]() { Subsystem->ApplyPrefabEdits(nullptr); });
-			ExpectExceptionContains(TEXT("No prefab was provided"));
+			ExpectRaise(TEXT("No prefab was provided"), [this]() { Subsystem->ApplyPrefabEdits(nullptr); });
 		});
 	});
 
@@ -712,8 +700,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 
 		It(TEXT("Raises on a null entity"), [this]()
 		{
-			RaisedErrors->CaptureErrorsIn([this]() { Subsystem->ResetPrefabInstance(nullptr); });
-			ExpectExceptionContains(TEXT("No entity was provided"));
+			ExpectRaise(TEXT("No entity was provided"), [this]() { Subsystem->ResetPrefabInstance(nullptr); });
 		});
 
 		It(TEXT("Raises on a prefab's own contents rather than a placed instance"), [this]()
@@ -741,11 +728,10 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 				return;
 			}
 
-			RaisedErrors->CaptureErrorsIn([this, &Derived]()
+			ExpectRaise(TEXT("is not placed in a level"), [this, &Derived]()
 			{
 				Subsystem->ResetPrefabInstance(Derived.RootEntity);
 			});
-			ExpectExceptionContains(TEXT("is not placed in a level"));
 		});
 
 		It(TEXT("Raises on a placed entity that is not a prefab instance"), [this]()
@@ -758,8 +744,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 				return;
 			}
 
-			RaisedErrors->CaptureErrorsIn([this, Entity]() { Subsystem->ResetPrefabInstance(Entity); });
-			ExpectExceptionContains(TEXT("is not the root entity of a prefab instance"));
+			ExpectRaise(TEXT("is not the root entity of a prefab instance"), [this, Entity]() { Subsystem->ResetPrefabInstance(Entity); });
 		});
 	});
 
@@ -800,14 +785,12 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 				Broken.EntityClass.Get(), verse::entity::StaticClass());
 
 			// The detached entity no longer derives from the prefab, which is what the break is for.
-			RaisedErrors->CaptureErrorsIn([this, &Broken]() { Subsystem->GetPrefabForEntity(Broken.Entity); });
-			ExpectExceptionContains(TEXT("does not come from a prefab"));
+			ExpectRaise(TEXT("does not come from a prefab"), [this, &Broken]() { Subsystem->GetPrefabForEntity(Broken.Entity); });
 		});
 
 		It(TEXT("Raises on a null entity"), [this]()
 		{
-			RaisedErrors->CaptureErrorsIn([this]() { Subsystem->BreakPrefabInstance(nullptr); });
-			ExpectExceptionContains(TEXT("No entity was provided"));
+			ExpectRaise(TEXT("No entity was provided"), [this]() { Subsystem->BreakPrefabInstance(nullptr); });
 		});
 
 		It(TEXT("Raises on a prefab's own contents rather than a placed instance"), [this]()
@@ -834,11 +817,10 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 				return;
 			}
 
-			RaisedErrors->CaptureErrorsIn([this, &Derived]()
+			ExpectRaise(TEXT("is not placed in a level"), [this, &Derived]()
 			{
 				Subsystem->BreakPrefabInstance(Derived.RootEntity);
 			});
-			ExpectExceptionContains(TEXT("is not placed in a level"));
 		});
 
 		It(TEXT("Raises on a placed entity that is not a prefab instance"), [this]()
@@ -851,8 +833,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 				return;
 			}
 
-			RaisedErrors->CaptureErrorsIn([this, Entity]() { Subsystem->BreakPrefabInstance(Entity); });
-			ExpectExceptionContains(TEXT("is not the root entity of a prefab instance"));
+			ExpectRaise(TEXT("is not the root entity of a prefab instance"), [this, Entity]() { Subsystem->BreakPrefabInstance(Entity); });
 		});
 	});
 
@@ -892,8 +873,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 
 		It(TEXT("Raises on a null entity"), [this]()
 		{
-			RaisedErrors->CaptureErrorsIn([this]() { Subsystem->GetPrefabOverrides(nullptr); });
-			ExpectExceptionContains(TEXT("No entity was provided"));
+			ExpectRaise(TEXT("No entity was provided"), [this]() { Subsystem->GetPrefabOverrides(nullptr); });
 		});
 
 		It(TEXT("Raises on a prefab's own contents rather than a placed instance"), [this]()
@@ -906,11 +886,10 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 				return;
 			}
 
-			RaisedErrors->CaptureErrorsIn([this, &Created]()
+			ExpectRaise(TEXT("is not placed in a level"), [this, &Created]()
 			{
 				Subsystem->GetPrefabOverrides(Created.RootEntity);
 			});
-			ExpectExceptionContains(TEXT("is not placed in a level"));
 		});
 
 		It(TEXT("Raises on a placed entity that is not a prefab instance"), [this]()
@@ -923,8 +902,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 				return;
 			}
 
-			RaisedErrors->CaptureErrorsIn([this, Entity]() { Subsystem->GetPrefabOverrides(Entity); });
-			ExpectExceptionContains(TEXT("is not the root entity of a prefab instance"));
+			ExpectRaise(TEXT("is not the root entity of a prefab instance"), [this, Entity]() { Subsystem->GetPrefabOverrides(Entity); });
 		});
 	});
 }

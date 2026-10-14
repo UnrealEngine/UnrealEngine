@@ -17,6 +17,7 @@
 #include "SceneGraphUtil.h"  // a nested root for the root specs; CreateEmptyPrefab for the template fixture
 #include "SimulationEntity.h"  // verse::simulation_entity: the nested-root fixture
 #include "TagComponent.h"  // verse::tag_component: an @hide_in_editor component AddComponent must refuse
+#include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "Tests/SceneGraphEditorSubsystemTestUtils.h"
 #include "UObject/Package.h"
@@ -36,12 +37,15 @@ BEGIN_DEFINE_SPEC(
 		RaisedErrors = MakeUnique<UE::SceneGraphEditorSubsystem::Tests::FRaisedErrors>();
 	}
 
-	void ExpectExceptionContains(const FString& ErrorMessage)
+	FString ExpectRaise(const FString& ErrorMessage, TFunctionRef<void()> Call)
 	{
 		check(RaisedErrors.IsValid());
-		TestTrue(*FString::Printf(TEXT("Error contains '%s'"), *ErrorMessage),
-			RaisedErrors->GetErrors().Contains(ErrorMessage));
+		AddExpectedMessagePlain(ErrorMessage, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		RaisedErrors->CaptureErrorsIn(Call);
+		const FString Raised = RaisedErrors->GetErrors();
+		TestTrue(*FString::Printf(TEXT("Error contains '%s'"), *ErrorMessage), Raised.Contains(ErrorMessage));
 		RaisedErrors = MakeUnique<UE::SceneGraphEditorSubsystem::Tests::FRaisedErrors>();
+		return Raised;
 	}
 
 	// Creates a scratch entity (a transform component is auto-added) and returns it, null on failure.
@@ -197,8 +201,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 	{
 		It(TEXT("Raises on a null entity"), [this]()
 		{
-			RaisedErrors->CaptureErrorsIn([this]() { Subsystem->GetComponents(nullptr); });
-			ExpectExceptionContains(TEXT("No entity was provided"));
+			ExpectRaise(TEXT("No entity was provided"), [this]() { Subsystem->GetComponents(nullptr); });
 		});
 	});
 
@@ -315,21 +318,19 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 	{
 		It(TEXT("Raises on a null entity class"), [this]()
 		{
-			RaisedErrors->CaptureErrorsIn([this]()
+			ExpectRaise(TEXT("No entity class was provided"), [this]()
 			{
 				Subsystem->CreateEntity(nullptr, FTransform::Identity, FString());
 			});
-			ExpectExceptionContains(TEXT("No entity class was provided"));
 		});
 
 		It(TEXT("Raises on an engine-internal entity class"), [this]()
 		{
-			RaisedErrors->CaptureErrorsIn([this]()
+			ExpectRaise(TEXT("engine-internal entity class"), [this]()
 			{
 				Subsystem->CreateEntity(
 					verse::level_entity::StaticClass(), FTransform::Identity, FString());
 			});
-			ExpectExceptionContains(TEXT("engine-internal entity class"));
 		});
 
 		It(TEXT("Places an entity created under a parent at the given world transform"), [this]()
@@ -371,11 +372,10 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 	{
 		It(TEXT("Raises on a null entity"), [this]()
 		{
-			RaisedErrors->CaptureErrorsIn([this]()
+			ExpectRaise(TEXT("No entity was provided"), [this]()
 			{
 				Subsystem->AddComponent(nullptr, verse::component::StaticClass());
 			});
-			ExpectExceptionContains(TEXT("No entity was provided"));
 		});
 
 		It(TEXT("Raises on a null component class"), [this]()
@@ -387,8 +387,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				return;
 			}
 
-			RaisedErrors->CaptureErrorsIn([this, Entity]() { Subsystem->AddComponent(Entity, nullptr); });
-			ExpectExceptionContains(TEXT("No component class was provided"));
+			ExpectRaise(TEXT("No component class was provided"), [this, Entity]() { Subsystem->AddComponent(Entity, nullptr); });
 
 			DeleteScratchEntity(Entity);
 			ExpectNoException();
@@ -404,11 +403,10 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			}
 
 			// tag_component is @hide_in_editor, so ListComponentClasses omits it and AddComponent must refuse it.
-			RaisedErrors->CaptureErrorsIn([this, Entity]()
+			ExpectRaise(TEXT("engine-internal component class"), [this, Entity]()
 			{
 				Subsystem->AddComponent(Entity, verse::tag_component::StaticClass());
 			});
-			ExpectExceptionContains(TEXT("engine-internal component class"));
 
 			DeleteScratchEntity(Entity);
 			ExpectNoException();
@@ -437,8 +435,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				AutoAddedClass->ClassFlags |= CLASS_NewerVersionExists | CLASS_Hidden;
 				ON_SCOPE_EXIT { AutoAddedClass->ClassFlags = SavedFlags; };
 
-				RaisedErrors->CaptureErrorsIn([this, Entity, AutoAddedClass]() { Subsystem->AddComponent(Entity, AutoAddedClass); });
-				ExpectExceptionContains(TEXT("superseded by a newer compiled version"));
+				ExpectRaise(TEXT("superseded by a newer compiled version"), [this, Entity, AutoAddedClass]() { Subsystem->AddComponent(Entity, AutoAddedClass); });
 			}
 
 			DeleteScratchEntity(Entity);
@@ -478,8 +475,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 					}
 				};
 
-				RaisedErrors->CaptureErrorsIn([this, Entity, AutoAddedClass]() { Subsystem->AddComponent(Entity, AutoAddedClass); });
-				ExpectExceptionContains(TEXT("is a Blueprint skeleton"));
+				ExpectRaise(TEXT("is a Blueprint skeleton"), [this, Entity, AutoAddedClass]() { Subsystem->AddComponent(Entity, AutoAddedClass); });
 			}
 
 			DeleteScratchEntity(Entity);
@@ -501,8 +497,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			ExpectNoException();
 			if (!Components.IsEmpty() && Components[0].ComponentClass)
 			{
-				RaisedErrors->CaptureErrorsIn([this, Entity, &Components]() { Subsystem->AddComponent(Entity, Components[0].ComponentClass); });
-				ExpectExceptionContains(TEXT("already exists"));
+				ExpectRaise(TEXT("already exists"), [this, Entity, &Components]() { Subsystem->AddComponent(Entity, Components[0].ComponentClass); });
 			}
 
 			DeleteScratchEntity(Entity);
@@ -514,8 +509,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 	{
 		It(TEXT("Raises on a null entity"), [this]()
 		{
-			RaisedErrors->CaptureErrorsIn([this]() { Subsystem->DeleteEntity(nullptr); });
-			ExpectExceptionContains(TEXT("No entity was provided"));
+			ExpectRaise(TEXT("No entity was provided"), [this]() { Subsystem->DeleteEntity(nullptr); });
 		});
 
 		It(TEXT("Raises on the level's own root entity"), [this]()
@@ -534,11 +528,10 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			{
 				// Safe despite targeting the live editor world's root: the handle comes from GetLevelEntity(),
 				// exactly the identity the guard's first clause tests, so the refusal cannot depend on world state.
-				RaisedErrors->CaptureErrorsIn([this, LevelEntityActor]()
+				ExpectRaise(TEXT("the engine created and owns"), [this, LevelEntityActor]()
 				{
 					Subsystem->DeleteEntity(LevelEntityActor->GetLevelEntity());
 				});
-				ExpectExceptionContains(TEXT("the engine created and owns"));
 			}
 
 			DeleteScratchEntity(Scratch);
@@ -565,8 +558,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 					.SetParentEntity(LevelEntityActor->GetLevelEntity())
 					.SetEntityName(FName("ToolsetNestedLevelEntityTest")));
 
-			RaisedErrors->CaptureErrorsIn([this, Nested]() { Subsystem->DeleteEntity(Nested); });
-			ExpectExceptionContains(TEXT("the engine created and owns"));
+			ExpectRaise(TEXT("the engine created and owns"), [this, Nested]() { Subsystem->DeleteEntity(Nested); });
 
 			// Refused by design, so the subsystem cannot clean this up; go through the engine.
 			if (IsValid(Nested))
@@ -637,11 +629,10 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 	{
 		It(TEXT("Raises on a null entity"), [this]()
 		{
-			RaisedErrors->CaptureErrorsIn([this]()
+			ExpectRaise(TEXT("No entity was provided"), [this]()
 			{
 				Subsystem->RemoveComponent(nullptr, verse::component::StaticClass());
 			});
-			ExpectExceptionContains(TEXT("No entity was provided"));
 		});
 	});
 
@@ -693,8 +684,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 	{
 		It(TEXT("GetEntityTransform raises on a null entity"), [this]()
 		{
-			RaisedErrors->CaptureErrorsIn([this]() { Subsystem->GetEntityTransform(nullptr); });
-			ExpectExceptionContains(TEXT("No entity was provided"));
+			ExpectRaise(TEXT("No entity was provided"), [this]() { Subsystem->GetEntityTransform(nullptr); });
 		});
 
 		It(TEXT("Round-trips an entity's world transform through set then get"), [this]()
@@ -726,8 +716,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 	{
 		It(TEXT("Raises on a null entity"), [this]()
 		{
-			RaisedErrors->CaptureErrorsIn([this]() { Subsystem->ReparentEntity(nullptr); });
-			ExpectExceptionContains(TEXT("No entity was provided"));
+			ExpectRaise(TEXT("No entity was provided"), [this]() { Subsystem->ReparentEntity(nullptr); });
 		});
 
 		It(TEXT("Moves an entity under a new parent, then back out to the root"), [this]()
@@ -826,8 +815,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			RaisedErrors->CaptureErrorsIn([this, Moved, NewParent]() { Subsystem->ReparentEntity(Moved, NewParent); });
 			ExpectNoException();
 
-			RaisedErrors->CaptureErrorsIn([this, Moved, NewParent]() { Subsystem->ReparentEntity(Moved, NewParent); });
-			ExpectExceptionContains(TEXT("is already a child of"));
+			ExpectRaise(TEXT("is already a child of"), [this, Moved, NewParent]() { Subsystem->ReparentEntity(Moved, NewParent); });
 
 			RaisedErrors->CaptureErrorsIn([this, Moved]() { Subsystem->ReparentEntity(Moved); });
 			ExpectNoException();
@@ -844,8 +832,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			}
 
 			// Under itself, and under its own descendant: both refused by the engine's parenting check.
-			RaisedErrors->CaptureErrorsIn([this, Parent]() { Subsystem->ReparentEntity(Parent, Parent); });
-			ExpectExceptionContains(TEXT("Cannot move"));
+			ExpectRaise(TEXT("Cannot move"), [this, Parent]() { Subsystem->ReparentEntity(Parent, Parent); });
 
 			FEntityInfo Child;
 			RaisedErrors->CaptureErrorsIn([this, &Child, Parent]()
@@ -859,8 +846,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				return;
 			}
 
-			RaisedErrors->CaptureErrorsIn([this, Parent, &Child]() { Subsystem->ReparentEntity(Parent, Child.Entity); });
-			ExpectExceptionContains(TEXT("Cannot move"));
+			ExpectRaise(TEXT("Cannot move"), [this, Parent, &Child]() { Subsystem->ReparentEntity(Parent, Child.Entity); });
 		});
 
 		It(TEXT("Raises on the level's own root entity"), [this]()
@@ -882,11 +868,10 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			}
 
 			// Safe on the live editor world's root: the refusal is decided before anything is mutated.
-			RaisedErrors->CaptureErrorsIn([this, LevelEntityActor, Scratch]()
+			ExpectRaise(TEXT("the engine created and owns"), [this, LevelEntityActor, Scratch]()
 			{
 				Subsystem->ReparentEntity(LevelEntityActor->GetLevelEntity(), Scratch);
 			});
-			ExpectExceptionContains(TEXT("the engine created and owns"));
 		});
 	});
 
@@ -894,8 +879,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 	{
 		It(TEXT("Raises on a null entity"), [this]()
 		{
-			RaisedErrors->CaptureErrorsIn([this]() { Subsystem->RenameEntity(nullptr, TEXT("Name")); });
-			ExpectExceptionContains(TEXT("No entity was provided"));
+			ExpectRaise(TEXT("No entity was provided"), [this]() { Subsystem->RenameEntity(nullptr, TEXT("Name")); });
 		});
 
 		It(TEXT("Raises on an empty name"), [this]()
@@ -908,8 +892,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				return;
 			}
 
-			RaisedErrors->CaptureErrorsIn([this, Entity]() { Subsystem->RenameEntity(Entity, TEXT("")); });
-			ExpectExceptionContains(TEXT("A new name is required"));
+			ExpectRaise(TEXT("A new name is required"), [this, Entity]() { Subsystem->RenameEntity(Entity, TEXT("")); });
 		});
 
 		It(TEXT("Raises on a name an object name cannot hold"), [this]()
@@ -922,8 +905,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				return;
 			}
 
-			RaisedErrors->CaptureErrorsIn([this, Entity]() { Subsystem->RenameEntity(Entity, TEXT("Bad/Name")); });
-			ExpectExceptionContains(TEXT("is not a valid entity name"));
+			ExpectRaise(TEXT("is not a valid entity name"), [this, Entity]() { Subsystem->RenameEntity(Entity, TEXT("Bad/Name")); });
 		});
 
 		It(TEXT("Renames an entity to a name containing a space"), [this]()
@@ -1023,8 +1005,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				return;
 			}
 
-			RaisedErrors->CaptureErrorsIn([this, Entity]() { Subsystem->RenameEntity(Entity, TEXT("none")); });
-			ExpectExceptionContains(TEXT("reserved name"));
+			ExpectRaise(TEXT("reserved name"), [this, Entity]() { Subsystem->RenameEntity(Entity, TEXT("none")); });
 		});
 
 		It(TEXT("Raises on a name too long for an object name"), [this]()
@@ -1039,11 +1020,10 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 
 			// Refused before the engine sees it: storing an over-long name asserts, and the engine
 			// rename's dry run does not catch it.
-			RaisedErrors->CaptureErrorsIn([this, Entity]()
+			ExpectRaise(TEXT("must be shorter than"), [this, Entity]()
 			{
 				Subsystem->RenameEntity(Entity, FString::ChrN(NAME_SIZE, TEXT('A')));
 			});
-			ExpectExceptionContains(TEXT("must be shorter than"));
 		});
 
 		It(TEXT("Raises on the level's own root entity"), [this]()
@@ -1063,11 +1043,10 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				return;
 			}
 
-			RaisedErrors->CaptureErrorsIn([this, LevelEntityActor]()
+			ExpectRaise(TEXT("the engine created and owns"), [this, LevelEntityActor]()
 			{
 				Subsystem->RenameEntity(LevelEntityActor->GetLevelEntity(), TEXT("NotTheRoot"));
 			});
-			ExpectExceptionContains(TEXT("the engine created and owns"));
 		});
 	});
 
@@ -1138,8 +1117,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				return;
 			}
 
-			RaisedErrors->CaptureErrorsIn([this, Root]() { Subsystem->DeleteEntity(Root); });
-			ExpectExceptionContains(TEXT("prefab's root entity"));
+			ExpectRaise(TEXT("prefab's root entity"), [this, Root]() { Subsystem->DeleteEntity(Root); });
 		});
 
 		It(TEXT("Refuses to move or rename a prefab's root entity"), [this]()
@@ -1165,11 +1143,8 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				return;
 			}
 
-			RaisedErrors->CaptureErrorsIn([this, Root, &Child]() { Subsystem->ReparentEntity(Root, Child.Entity); });
-			ExpectExceptionContains(TEXT("prefab's root entity"));
-
-			RaisedErrors->CaptureErrorsIn([this, Root]() { Subsystem->RenameEntity(Root, TEXT("NotTheRoot")); });
-			ExpectExceptionContains(TEXT("prefab's root entity"));
+			ExpectRaise(TEXT("prefab's root entity"), [this, Root, &Child]() { Subsystem->ReparentEntity(Root, Child.Entity); });
+			ExpectRaise(TEXT("prefab's root entity"), [this, Root]() { Subsystem->RenameEntity(Root, TEXT("NotTheRoot")); });
 		});
 
 		It(TEXT("Moves an entity between parents inside a prefab template"), [this]()
@@ -1268,12 +1243,11 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			{
 				return;
 			}
-			RaisedErrors->CaptureErrorsIn([this, DefaultEntity]()
+			ExpectRaise(TEXT("class-default"), [this, DefaultEntity]()
 			{
 				Subsystem->CreateEntity(
 					verse::entity::StaticClass(), FTransform::Identity, TEXT("Rejected"), DefaultEntity);
 			});
-			ExpectExceptionContains(TEXT("class-default"));
 		});
 	});
 }
