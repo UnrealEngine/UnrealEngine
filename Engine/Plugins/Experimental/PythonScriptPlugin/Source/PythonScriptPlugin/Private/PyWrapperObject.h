@@ -24,6 +24,9 @@ struct FPyWrapperObject : public FPyWrapperBase
 	/** Wrapped object instance */
 	TObjectPtr<UObject> ObjectInstance;
 
+	/** Number of property editors that currently exist for this instance, which prevent it being re-initialized as they rely on its current instance */
+	int32 ElementEditorCount;
+
 	/** New this wrapper instance (called via tp_new for Python, or directly in C++) */
 	static FPyWrapperObject* New(PyTypeObject* InType);
 

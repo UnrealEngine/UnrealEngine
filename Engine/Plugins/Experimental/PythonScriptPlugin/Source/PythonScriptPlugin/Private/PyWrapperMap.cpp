@@ -418,7 +418,7 @@ extern PyTypeObject PyWrapperMapElementEditorType;
 extern PyTypeObject PyWrapperMapElementEditIteratorType;
 
 template <>
-struct TPyWrapperElementEditorTraits<FPyWrapperMap>
+struct TPyWrapperElementEditorTraits<FPyWrapperMap> : public TPyWrapperContainerElementEditorTraits<FPyWrapperMap, TPyWrapperElementEditorTraits<FPyWrapperMap>>
 {
 	typedef PyUtil::FMapValueOnScope FElementOnScope;
 

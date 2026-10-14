@@ -1447,7 +1447,16 @@ FPyConversionResult PythonizeProperty_Direct(const FProperty* Prop, const void* 
 	{
 		if (CastProp->IsSet(ValueAddr))
 		{
-			PYCONVERSION_PROPERTY_RETURN(PythonizeProperty_Direct(CastProp->GetValueProperty(), CastProp->GetValuePointerForRead(ValueAddr), OutPyObj, ConversionMethod, OwnerPyObj, SetErrorState));
+			// The value is always copied, as a reference to it would be left dangling if the optional was reset
+			const FPyConversionResult Result = PythonizeProperty_Direct(CastProp->GetValueProperty(), CastProp->GetValuePointerForRead(ValueAddr), OutPyObj, EPyConversionMethod::Copy, nullptr, SetErrorState);
+
+			// A copy that was requested with an owner (eg, by an element editor) is owned via the optional property (rather than its value property, which isn't a member of the owner)
+			if (Result && OutPyObj && OwnerPyObj && ConversionMethod == EPyConversionMethod::Copy)
+			{
+				PyUtil::SetCopyOwner(OutPyObj, FPyWrapperOwnerContext(OwnerPyObj, CastProp));
+			}
+
+			PYCONVERSION_PROPERTY_RETURN(Result);
 		}
 		else
 		{

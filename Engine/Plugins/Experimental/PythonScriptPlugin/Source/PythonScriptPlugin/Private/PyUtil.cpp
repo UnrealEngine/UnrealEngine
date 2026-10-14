@@ -1318,52 +1318,81 @@ UObject* GetOwnerObject(PyObject* InPyObj)
 	return nullptr;
 }
 
-void ResetCopyOwner(PyObject* InPyObj)
+/** Get the owner context of the given wrapped value (a struct, container or delegate), or null if it isn't one, along with whether it's a copy (it owns its memory) */
+static FPyWrapperOwnerContext* GetWrappedValueOwnerContext(PyObject* InPyObj, bool& bOutIsCopy)
 {
-	auto ResetOwnerIfCopy = [](FPyWrapperOwnerContext& InOutOwnerContext, const bool bIsCopy)
-	{
-		if (bIsCopy)
-		{
-			InOutOwnerContext.Reset();
-		}
-	};
-
 	if (PyObject_TypeCheck(InPyObj, &PyWrapperStructType))
 	{
 		FPyWrapperStruct* PyStruct = (FPyWrapperStruct*)InPyObj;
-		ResetOwnerIfCopy(PyStruct->OwnerContext, PyStruct->bOwnsStructInstance);
+		bOutIsCopy = PyStruct->bOwnsStructInstance;
+		return &PyStruct->OwnerContext;
 	}
-	else if (PyObject_TypeCheck(InPyObj, &PyWrapperArrayType))
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperArrayType))
 	{
 		FPyWrapperArray* PyArray = (FPyWrapperArray*)InPyObj;
-		ResetOwnerIfCopy(PyArray->OwnerContext, PyArray->bOwnsArrayInstance);
+		bOutIsCopy = PyArray->bOwnsArrayInstance;
+		return &PyArray->OwnerContext;
 	}
-	else if (PyObject_TypeCheck(InPyObj, &PyWrapperFixedArrayType))
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperFixedArrayType))
 	{
 		FPyWrapperFixedArray* PyFixedArray = (FPyWrapperFixedArray*)InPyObj;
-		ResetOwnerIfCopy(PyFixedArray->OwnerContext, PyFixedArray->bOwnsArrayInstance);
+		bOutIsCopy = PyFixedArray->bOwnsArrayInstance;
+		return &PyFixedArray->OwnerContext;
 	}
-	else if (PyObject_TypeCheck(InPyObj, &PyWrapperSetType))
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperSetType))
 	{
 		FPyWrapperSet* PySet = (FPyWrapperSet*)InPyObj;
-		ResetOwnerIfCopy(PySet->OwnerContext, PySet->bOwnsSetInstance);
+		bOutIsCopy = PySet->bOwnsSetInstance;
+		return &PySet->OwnerContext;
 	}
-	else if (PyObject_TypeCheck(InPyObj, &PyWrapperMapType))
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperMapType))
 	{
 		FPyWrapperMap* PyMap = (FPyWrapperMap*)InPyObj;
-		ResetOwnerIfCopy(PyMap->OwnerContext, PyMap->bOwnsMapInstance);
+		bOutIsCopy = PyMap->bOwnsMapInstance;
+		return &PyMap->OwnerContext;
 	}
-	else if (PyObject_TypeCheck(InPyObj, &PyWrapperDelegateType))
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperDelegateType))
 	{
 		// Delegate copies are held in the internal instance
 		FPyWrapperDelegate* PyDelegate = (FPyWrapperDelegate*)InPyObj;
-		ResetOwnerIfCopy(PyDelegate->OwnerContext, PyDelegate->DelegateInstance == &PyDelegate->InternalDelegateInstance);
+		bOutIsCopy = PyDelegate->DelegateInstance == &PyDelegate->InternalDelegateInstance;
+		return &PyDelegate->OwnerContext;
 	}
-	else if (PyObject_TypeCheck(InPyObj, &PyWrapperMulticastDelegateType))
+	if (PyObject_TypeCheck(InPyObj, &PyWrapperMulticastDelegateType))
 	{
 		FPyWrapperMulticastDelegate* PyDelegate = (FPyWrapperMulticastDelegate*)InPyObj;
-		ResetOwnerIfCopy(PyDelegate->OwnerContext, PyDelegate->DelegateInstance == &PyDelegate->InternalDelegateInstance);
+		bOutIsCopy = PyDelegate->DelegateInstance == &PyDelegate->InternalDelegateInstance;
+		return &PyDelegate->OwnerContext;
 	}
+
+	bOutIsCopy = false;
+	return nullptr;
+}
+
+void ResetCopyOwner(PyObject* InPyObj)
+{
+	bool bIsCopy = false;
+	FPyWrapperOwnerContext* OwnerContext = GetWrappedValueOwnerContext(InPyObj, bIsCopy);
+	if (OwnerContext && bIsCopy)
+	{
+		OwnerContext->Reset();
+	}
+}
+
+void SetCopyOwner(PyObject* InPyObj, const FPyWrapperOwnerContext& InOwnerContext)
+{
+	bool bIsCopy = false;
+	FPyWrapperOwnerContext* OwnerContext = GetWrappedValueOwnerContext(InPyObj, bIsCopy);
+	if (OwnerContext && bIsCopy)
+	{
+		*OwnerContext = InOwnerContext;
+	}
+}
+
+bool IsWrappedCopy(PyObject* InPyObj)
+{
+	bool bIsCopy = false;
+	return GetWrappedValueOwnerContext(InPyObj, bIsCopy) && bIsCopy;
 }
 
 namespace
@@ -1377,51 +1406,61 @@ void SetPropertyAccessError(const UStruct* InStruct, const FProperty* InProp, co
 
 } // namespace
 
+bool ValidateCanGetPropertyValue(const UStruct* InStruct, const FProperty* InProp, const char* InAttributeName, const TCHAR* InErrorCtxt)
+{
+	// Signal failure with a reason from SetPropertyAccessError.
+	auto Fail = [InProp, InAttributeName, InStruct, InErrorCtxt](const TCHAR* Reason) -> bool
+	{
+		SetPropertyAccessError(InStruct, InProp, InAttributeName, InErrorCtxt, Reason);
+		return false;
+	};
+
+	// The property flags would reject a property exposed only by Python meta-data as protected
+	const bool bPythonMetaDataOnly = PyGenUtil::IsPythonMetaDataOnlyProperty(InProp);
+
+#if WITH_EDITOR
+	if (UE::PropertyEditor::ShouldEnforceEditorPropertyAccess())
+	{
+		const UE::PropertyEditor::FPropertyAccessResult AccessCheck =
+			UE::PropertyEditor::CheckCanGetProperty(InStruct, InProp, bPythonMetaDataOnly);
+		if (!AccessCheck.IsAllowed())
+		{
+			using UE::PropertyEditor::EPropertyAccessDenial;
+			switch (AccessCheck.Denial)
+			{
+			case EPropertyAccessDenial::AccessProtected:
+				return Fail(TEXT("is protected and cannot be read"));
+			case EPropertyAccessDenial::PermissionListFiltered:
+				return Fail(TEXT("is not permitted by the active property allow-list"));
+			default:
+				return Fail(TEXT("cannot be read"));
+			}
+		}
+	}
+	else
+#endif // WITH_EDITOR
+	{
+		const EPropertyAccessResultFlags AccessResult = bPythonMetaDataOnly ? EPropertyAccessResultFlags::Success : PropertyAccessUtil::CanGetPropertyValue(InProp);
+		if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
+		{
+			if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::AccessProtected))
+			{
+				return Fail(TEXT("is protected and cannot be read"));
+			}
+			return Fail(TEXT("cannot be read"));
+		}
+	}
+
+	return true;
+}
+
 PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, const FProperty* InProp, const char *InAttributeName, PyObject* InOwnerPyObject, const TCHAR* InErrorCtxt)
 {
 	if (InStruct && InProp && ensureAlways(InStructData))
 	{
-		// Signal failure with a reason from SetPropertyAccessError.
-		auto Fail = [InProp, InAttributeName, InStruct, InErrorCtxt](const TCHAR* Reason) -> PyObject*
+		if (!ValidateCanGetPropertyValue(InStruct, InProp, InAttributeName, InErrorCtxt))
 		{
-			SetPropertyAccessError(InStruct, InProp, InAttributeName, InErrorCtxt, Reason);
 			return nullptr;
-		};
-
-		// The property flags would reject a property exposed only by Python meta-data as protected
-		const bool bPythonMetaDataOnly = PyGenUtil::IsPythonMetaDataOnlyProperty(InProp);
-
-#if WITH_EDITOR
-		if (UE::PropertyEditor::ShouldEnforceEditorPropertyAccess())
-		{
-			const UE::PropertyEditor::FPropertyAccessResult AccessCheck =
-				UE::PropertyEditor::CheckCanGetProperty(InStruct, InProp, bPythonMetaDataOnly);
-			if (!AccessCheck.IsAllowed())
-			{
-				using UE::PropertyEditor::EPropertyAccessDenial;
-				switch (AccessCheck.Denial)
-				{
-				case EPropertyAccessDenial::AccessProtected:
-					return Fail(TEXT("is protected and cannot be read"));
-				case EPropertyAccessDenial::PermissionListFiltered:
-					return Fail(TEXT("is not permitted by the active property allow-list"));
-				default:
-					return Fail(TEXT("cannot be read"));
-				}
-			}
-		}
-		else
-#endif // WITH_EDITOR
-		{
-			const EPropertyAccessResultFlags AccessResult = bPythonMetaDataOnly ? EPropertyAccessResultFlags::Success : PropertyAccessUtil::CanGetPropertyValue(InProp);
-			if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
-			{
-				if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::AccessProtected))
-				{
-					return Fail(TEXT("is protected and cannot be read"));
-				}
-				return Fail(TEXT("cannot be read"));
-			}
 		}
 
 		PyObject* PyPropObj = nullptr;
@@ -1493,58 +1532,81 @@ bool ValidateCanSetPropertyValue(const UStruct* InStruct, void* InStructData, co
 	return true;
 }
 
-bool ValidateCanEditOwnerProperty(const FPyWrapperOwnerContext& InOwnerContext, const TCHAR* InErrorCtxt)
+const UStruct* GetObjectPropertyOwnerStruct(const UObject* InObject, const FProperty* InProp)
 {
+	// If the owner class isn't set then this property is from the sparse class data
+	UClass* Class = InObject->GetClass();
+	return InProp->GetOwnerClass() ? (const UStruct*)Class : Class->GetSparseClassDataStruct();
+}
+
+void* GetObjectPropertyContainer(UObject* InObject, const FProperty* InProp, const bool bInCreate)
+{
+	// If the owner class isn't set then this property is from the sparse class data
+	if (InProp->GetOwnerClass())
+	{
+		return InObject;
+	}
+
+	UClass* Class = InObject->GetClass();
+	return bInCreate ? Class->GetOrCreateSparseClassData() : const_cast<void*>(Class->GetSparseClassData(EGetSparseClassDataMethod::ReturnIfNull));
+}
+
+bool ResolveOwnerPropertyContainer(const FPyWrapperOwnerContext& InOwnerContext, const UStruct*& OutOwnerStruct, void*& OutOwnerData)
+{
+	OutOwnerStruct = nullptr;
+	OutOwnerData = nullptr;
+
 	PyObject* OwnerPyObj = InOwnerContext.GetOwnerObject();
 	const FProperty* OwnerProp = InOwnerContext.GetOwnerProperty();
 	if (!OwnerPyObj || !OwnerProp)
 	{
-		return true;
+		return false;
 	}
-
-	const FString OwnerPropPythonName = PyGenUtil::GetPropertyPythonName(OwnerProp);
 
 	if (PyObject_TypeCheck(OwnerPyObj, &PyWrapperObjectType))
 	{
 		UObject* OwnerObjectInstance = ((FPyWrapperObject*)OwnerPyObj)->ObjectInstance;
 		if (!OwnerObjectInstance)
 		{
-			return true;
+			return false;
 		}
 
-		// If the owner class isn't set then this property is from the sparse class data
-		UClass* OwnerClass = OwnerObjectInstance->GetClass();
-		const UStruct* OwnerStruct = OwnerClass;
-		void* OwnerStructData = OwnerObjectInstance;
-		if (!OwnerProp->GetOwnerClass())
-		{
-			// The sparse class data isn't created if it doesn't exist, as this is only a check (and a property within it can't be being edited if it doesn't exist)
-			OwnerStruct = OwnerClass->GetSparseClassDataStruct();
-			OwnerStructData = const_cast<void*>(OwnerClass->GetSparseClassData(EGetSparseClassDataMethod::ReturnIfNull));
-			if (!OwnerStruct || !OwnerStructData)
-			{
-				return true;
-			}
-		}
-
-		return ValidateCanSetPropertyValue(OwnerStruct, OwnerStructData, OwnerProp, TCHAR_TO_UTF8(*OwnerPropPythonName), PropertyAccessUtil::EditorReadOnlyFlags, PropertyAccessUtil::IsObjectTemplate(OwnerObjectInstance), InErrorCtxt, OwnerObjectInstance);
+		// The sparse class data isn't created if it doesn't exist, as a property within it can't be being edited if it doesn't exist (it is created when read)
+		OutOwnerStruct = GetObjectPropertyOwnerStruct(OwnerObjectInstance, OwnerProp);
+		OutOwnerData = GetObjectPropertyContainer(OwnerObjectInstance, OwnerProp, /*bInCreate*/false);
 	}
-
-	if (PyObject_TypeCheck(OwnerPyObj, &PyWrapperStructType))
+	else if (PyObject_TypeCheck(OwnerPyObj, &PyWrapperStructType))
 	{
 		FPyWrapperStruct* OwnerStruct = (FPyWrapperStruct*)OwnerPyObj;
-		if (!OwnerStruct->ScriptStruct || !OwnerStruct->StructInstance)
-		{
-			return true;
-		}
-
-		// Matches FPyWrapperStruct::SetPropertyValue, which resolves the template state from the object that owns the struct (if any)
-		const UObject* OwnerObject = GetOwnerObject(OwnerPyObj);
-		const bool bOwnerIsTemplate = OwnerObject && PropertyAccessUtil::IsObjectTemplate(OwnerObject);
-		return ValidateCanSetPropertyValue(OwnerStruct->ScriptStruct, OwnerStruct->StructInstance, OwnerProp, TCHAR_TO_UTF8(*OwnerPropPythonName), PropertyAccessUtil::EditorReadOnlyFlags, bOwnerIsTemplate, InErrorCtxt, OwnerObject);
+		OutOwnerStruct = OwnerStruct->ScriptStruct;
+		OutOwnerData = OwnerStruct->StructInstance;
 	}
 
+	if (!OutOwnerStruct || !OutOwnerData)
+	{
+		OutOwnerStruct = nullptr;
+		OutOwnerData = nullptr;
+		return false;
+	}
 	return true;
+}
+
+bool ValidateCanEditOwnerProperty(const FPyWrapperOwnerContext& InOwnerContext, const TCHAR* InErrorCtxt)
+{
+	const UStruct* OwnerStruct = nullptr;
+	void* OwnerStructData = nullptr;
+	if (!ResolveOwnerPropertyContainer(InOwnerContext, OwnerStruct, OwnerStructData))
+	{
+		return true;
+	}
+
+	// The template state is resolved from the object that owns the property, which for a struct is the object that owns the struct (if any), matching FPyWrapperStruct::SetPropertyValue
+	const UObject* OwnerObject = GetOwnerObject(InOwnerContext.GetOwnerObject());
+	const bool bOwnerIsTemplate = OwnerObject && PropertyAccessUtil::IsObjectTemplate(OwnerObject);
+
+	const FProperty* OwnerProp = InOwnerContext.GetOwnerProperty();
+	const FString OwnerPropPythonName = PyGenUtil::GetPropertyPythonName(OwnerProp);
+	return ValidateCanSetPropertyValue(OwnerStruct, OwnerStructData, OwnerProp, TCHAR_TO_UTF8(*OwnerPropPythonName), PropertyAccessUtil::EditorReadOnlyFlags, bOwnerIsTemplate, InErrorCtxt, OwnerObject);
 }
 
 void GetArchetypeInstancesInheritingOwnerPropertyValue(const FPyWrapperOwnerContext& InOwnerContext, const void* InOwnerValue, TArray<void*>& OutArchetypeInstValues)
@@ -1565,12 +1627,7 @@ void GetArchetypeInstancesInheritingOwnerPropertyValue(const FPyWrapperOwnerCont
 		return;
 	}
 
-	// If the owner class isn't set then this property is from the sparse class data
-	const void* OwnerContainerData = OwnerObjectInstance;
-	if (!OwnerProp->GetOwnerClass())
-	{
-		OwnerContainerData = OwnerObjectInstance->GetClass()->GetSparseClassData(EGetSparseClassDataMethod::ReturnIfNull);
-	}
+	const void* OwnerContainerData = GetObjectPropertyContainer(OwnerObjectInstance, OwnerProp, /*bInCreate*/false);
 
 	// A value that doesn't belong to the owner (eg, sparse class data read from the archetype as the class doesn't have its own yet) must not be propagated from
 	if (!OwnerContainerData || OwnerProp->ContainerPtrToValuePtr<void>(OwnerContainerData) != InOwnerValue)

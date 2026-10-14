@@ -1125,6 +1125,9 @@ namespace PyGenUtil
 	/** Invoke a Python callable from an Unreal function thunk (ie, DEFINE_FUNCTION), ensuring that the calling convention is correct for both native and script function callers */
 	bool InvokePythonCallableFromUnrealFunctionThunk(FPyObjectPtr InSelf, PyObject* InCallable, const UFunction* InFunc, UObject* Context, FFrame& Stack, RESULT_DECL);
 
+	/** Validate that the given property can be accessed if it has been deprecated (emitting the deprecation warning, which may be raised as an exception; will set an error state on failure) */
+	bool ValidatePropertyDeprecation(const UStruct* InStruct, const FGeneratedWrappedProperty& InPropDef, const char *InAttributeName, const TCHAR* InErrorCtxt);
+
 	/** Get the current value of the given property from the given struct */
 	PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, const FGeneratedWrappedProperty& InPropDef, const char *InAttributeName, PyObject* InOwnerPyObject, const TCHAR* InErrorCtxt);
 

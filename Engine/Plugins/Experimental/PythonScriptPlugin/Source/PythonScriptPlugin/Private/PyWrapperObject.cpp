@@ -2,6 +2,7 @@
 
 #include "PyWrapperObject.h"
 #include "PyWrapperOwnerContext.h"
+#include "PyWrapperElementEditor.h"
 #include "PyWrapperTypeRegistry.h"
 #include "PyGIL.h"
 #include "PyCore.h"
@@ -25,6 +26,8 @@
 
 #if WITH_PYTHON
 
+extern PyTypeObject PyWrapperObjectPropertyEditorType;
+
 namespace UE::Python::Private
 {
 	// Keeps a destroyed Python class's properties and functions alive for references Python may still hold to them
@@ -40,6 +43,8 @@ void InitializePyWrapperObject(PyGenUtil::FNativePythonModule& ModuleInfo)
 		FPyWrapperObjectMetaData::SetMetaData(&PyWrapperObjectType, &MetaData);
 		ModuleInfo.AddType(&PyWrapperObjectType);
 	}
+
+	PyType_Ready(&PyWrapperObjectPropertyEditorType);
 }
 
 FPyWrapperObject* FPyWrapperObject::New(PyTypeObject* InType)
@@ -48,6 +53,7 @@ FPyWrapperObject* FPyWrapperObject::New(PyTypeObject* InType)
 	if (Self)
 	{
 		Self->ObjectInstance = nullptr;
+		Self->ElementEditorCount = 0;
 	}
 	return Self;
 }
@@ -61,6 +67,11 @@ void FPyWrapperObject::Free(FPyWrapperObject* InSelf)
 
 int FPyWrapperObject::Init(FPyWrapperObject* InSelf, UObject* InValue)
 {
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount))
+	{
+		return -1;
+	}
+
 	Deinit(InSelf);
 
 	const int BaseInit = FPyWrapperBase::Init(InSelf);
@@ -504,6 +515,87 @@ int FPyWrapperObject::Setter_Impl(FPyWrapperObject* InSelf, PyObject* InValue, v
 		: SetPropertyValue(InSelf, InValue, Closure->Prop, Closure->GetSetName.GetData());
 }
 
+static PyGenUtil::FGeneratedWrappedProperty FindEditorPropertyImpl(FPyWrapperObject* InSelf, const FName InPythonPropName)
+{
+	PyGenUtil::FGeneratedWrappedProperty WrappedPropDef;
+
+	const UClass* Class = InSelf->ObjectInstance->GetClass();
+	const FName ResolvedName = FPyWrapperObjectMetaData::ResolvePropertyName(InSelf, InPythonPropName);
+
+	const FProperty* ResolvedProp = Class->FindPropertyByName(ResolvedName);
+	if (InSelf->ObjectInstance->HasAnyFlags(RF_ClassDefaultObject) && (!ResolvedProp || ResolvedProp->HasAnyPropertyFlags(CPF_Deprecated)))
+	{
+		// Look for a sparse member of the same name - the sparse data is treated as an extension of the class default object by the details panel
+		if (const UStruct* SparseDataStruct = Class->GetSparseClassDataStruct())
+		{
+			if (const FProperty* SparseProp = SparseDataStruct->FindPropertyByName(ResolvedName))
+			{
+				ResolvedProp = SparseProp;
+			}
+		}
+	}
+
+	if (!ResolvedProp)
+	{
+		PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Failed to find property '%s' for attribute '%s' on '%s'"), *ResolvedName.ToString(), *InPythonPropName.ToString(), *Class->GetName()));
+		return WrappedPropDef;
+	}
+
+	// If the owner class is set then this property is from 'self', otherwise it's from the sparse class data
+	const bool bPropertyIsOwnedBySelf = ResolvedProp->GetOwnerClass() != nullptr;
+
+	TOptional<FString> PropDeprecationMessage;
+	if (bPropertyIsOwnedBySelf)
+	{
+		FString PropDeprecationMessageStr;
+		if (FPyWrapperObjectMetaData::IsPropertyDeprecated(InSelf, InPythonPropName, &PropDeprecationMessageStr))
+		{
+			PropDeprecationMessage = MoveTemp(PropDeprecationMessageStr);
+		}
+	}
+	
+	if (PropDeprecationMessage.IsSet())
+	{
+		WrappedPropDef.SetProperty(ResolvedProp, PyGenUtil::FGeneratedWrappedProperty::SPF_None);
+		WrappedPropDef.DeprecationMessage = MoveTemp(PropDeprecationMessage);
+	}
+	else
+	{
+		WrappedPropDef.SetProperty(ResolvedProp);
+	}
+
+	return WrappedPropDef;
+}
+
+/** Traits for editing the properties of a wrapped object via 'edit_property' and 'modify_property' */
+struct FPyWrapperObjectPropertyEditorTraits : public TPyWrapperPropertyEditorTraits<FPyWrapperObject, FPyWrapperObjectPropertyEditorTraits>
+{
+	static PyTypeObject* GetEditorType()
+	{
+		return &PyWrapperObjectPropertyEditorType;
+	}
+
+	static PyGenUtil::FGeneratedWrappedProperty FindProperty(FPyWrapperObject* InInstance, const FName InName)
+	{
+		return FindEditorPropertyImpl(InInstance, InName);
+	}
+
+	static const UStruct* GetPropertyOwnerStruct(FPyWrapperObject* InInstance, const FProperty* InProp)
+	{
+		return InInstance->ObjectInstance ? PyUtil::GetObjectPropertyOwnerStruct(InInstance->ObjectInstance, InProp) : nullptr;
+	}
+
+	static void* GetPropertyContainerPtr(FPyWrapperObject* InInstance, const FProperty* InProp, const bool bInCreate)
+	{
+		return InInstance->ObjectInstance ? PyUtil::GetObjectPropertyContainer(InInstance->ObjectInstance, InProp, bInCreate) : nullptr;
+	}
+};
+
+/** Context manager used to edit a property of a wrapped object */
+typedef TPyWrapperElementEditor<FPyWrapperObject, FPyWrapperObjectPropertyEditorTraits> FPyWrapperObjectPropertyEditor;
+
+PyTypeObject PyWrapperObjectPropertyEditorType = InitializePyWrapperElementEditorType<FPyWrapperObject, FPyWrapperObjectPropertyEditorTraits>("ObjectPropertyEditor", "Type for all Unreal exposed object property editors");
+
 PyTypeObject InitializePyWrapperObjectType()
 {
 	struct FFuncs
@@ -520,6 +612,12 @@ PyTypeObject InitializePyWrapperObjectType()
 
 		static int Init(FPyWrapperObject* InSelf, PyObject* InArgs, PyObject* InKwds)
 		{
+			// Checked before creating the new object (as well as by FPyWrapperObject::Init), as it would otherwise be created and then discarded
+			if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount))
+			{
+				return -1;
+			}
+
 			UObject* InitValue = nullptr;
 
 			UObject* ObjectOuter = GetTransientPackage();
@@ -812,58 +910,6 @@ PyTypeObject InitializePyWrapperObjectType()
 			return PyConversion::Pythonize(bResult);
 		}
 
-		static PyGenUtil::FGeneratedWrappedProperty FindEditorPropertyImpl(FPyWrapperObject* InSelf, const FName InPythonPropName)
-		{
-			PyGenUtil::FGeneratedWrappedProperty WrappedPropDef;
-
-			const UClass* Class = InSelf->ObjectInstance->GetClass();
-			const FName ResolvedName = FPyWrapperObjectMetaData::ResolvePropertyName(InSelf, InPythonPropName);
-
-			const FProperty* ResolvedProp = Class->FindPropertyByName(ResolvedName);
-			if (InSelf->ObjectInstance->HasAnyFlags(RF_ClassDefaultObject) && (!ResolvedProp || ResolvedProp->HasAnyPropertyFlags(CPF_Deprecated)))
-			{
-				// Look for a sparse member of the same name - the sparse data is treated as an extension of the class default object by the details panel
-				if (const UStruct* SparseDataStruct = Class->GetSparseClassDataStruct())
-				{
-					if (const FProperty* SparseProp = SparseDataStruct->FindPropertyByName(ResolvedName))
-					{
-						ResolvedProp = SparseProp;
-					}
-				}
-			}
-
-			if (!ResolvedProp)
-			{
-				PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Failed to find property '%s' for attribute '%s' on '%s'"), *ResolvedName.ToString(), *InPythonPropName.ToString(), *Class->GetName()));
-				return WrappedPropDef;
-			}
-
-			// If the owner class is set then this property is from 'self', otherwise it's from the sparse class data
-			const bool bPropertyIsOwnedBySelf = ResolvedProp->GetOwnerClass() != nullptr;
-
-			TOptional<FString> PropDeprecationMessage;
-			if (bPropertyIsOwnedBySelf)
-			{
-				FString PropDeprecationMessageStr;
-				if (FPyWrapperObjectMetaData::IsPropertyDeprecated(InSelf, InPythonPropName, &PropDeprecationMessageStr))
-				{
-					PropDeprecationMessage = MoveTemp(PropDeprecationMessageStr);
-				}
-			}
-			
-			if (PropDeprecationMessage.IsSet())
-			{
-				WrappedPropDef.SetProperty(ResolvedProp, PyGenUtil::FGeneratedWrappedProperty::SPF_None);
-				WrappedPropDef.DeprecationMessage = MoveTemp(PropDeprecationMessage);
-			}
-			else
-			{
-				WrappedPropDef.SetProperty(ResolvedProp);
-			}
-
-			return WrappedPropDef;
-		}
-
 		static PyObject* GetEditorProperty(FPyWrapperObject* InSelf, PyObject* InArgs, PyObject* InKwds)
 		{
 			if (!FPyWrapperObject::ValidateInternalState(InSelf))
@@ -892,27 +938,16 @@ PyTypeObject InitializePyWrapperObjectType()
 				return nullptr;
 			}
 
-			// If the owner class is set then this property is from 'self', otherwise it's from the sparse class data
-			const bool bPropertyIsOwnedBySelf = WrappedPropDef.Prop->GetOwnerClass() != nullptr;
-			UClass* Class = InSelf->ObjectInstance->GetClass();
-			if (bPropertyIsOwnedBySelf)
+			// The property is from 'self' or from the sparse class data, which is created if needed (rather than read from the archetype), as the value may be a reference that is modified in-place
+			const UStruct* OwnerStruct = PyUtil::GetObjectPropertyOwnerStruct(InSelf->ObjectInstance, WrappedPropDef.Prop);
+			const void* OwnerData = PyUtil::GetObjectPropertyContainer(InSelf->ObjectInstance, WrappedPropDef.Prop, /*bInCreate*/true);
+			if (!OwnerStruct || !OwnerData)
 			{
-				return PyGenUtil::GetPropertyValue(Class, InSelf->ObjectInstance, WrappedPropDef, TCHAR_TO_UTF8(*Name.ToString()), (PyObject*)InSelf, *PyUtil::GetErrorContext(InSelf));
+				PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Failed to get sparse data for '%s'"), *InSelf->ObjectInstance->GetClass()->GetName()));
+				return nullptr;
 			}
-			else
-			{
-				const UScriptStruct* SparseDataStruct = Class->GetSparseClassDataStruct();
-				const void* SparseData = Class->GetSparseClassData(EGetSparseClassDataMethod::ArchetypeIfNull);
-				if (SparseDataStruct && SparseData)
-				{
-					return PyGenUtil::GetPropertyValue(SparseDataStruct, SparseData, WrappedPropDef, TCHAR_TO_UTF8(*Name.ToString()), (PyObject*)InSelf, *PyUtil::GetErrorContext(InSelf));
-				}
-				else
-				{
-					PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Failed to get sparse data for '%s'"), *Class->GetName()));
-					return nullptr;
-				}
-			}
+
+			return PyGenUtil::GetPropertyValue(OwnerStruct, OwnerData, WrappedPropDef, TCHAR_TO_UTF8(*Name.ToString()), (PyObject*)InSelf, *PyUtil::GetErrorContext(InSelf));
 		}
 
 		static PyObject* SetEditorProperty(FPyWrapperObject* InSelf, PyObject* InArgs, PyObject* InKwds)
@@ -963,37 +998,21 @@ PyTypeObject InitializePyWrapperObjectType()
 				PropertyAccessUtil::GetArchetypeInstancesInheritingPropertyValue_AsContainerData(WrappedPropDef.Prop, InSelf->ObjectInstance, ArchetypeInsts);
 			}
 
-			// If the owner class is set then this property is from 'self', otherwise it's from the sparse class data
-			const bool bPropertyIsOwnedBySelf = WrappedPropDef.Prop->GetOwnerClass() != nullptr;
-			UClass* Class = InSelf->ObjectInstance->GetClass();
-			if (bPropertyIsOwnedBySelf)
+			// The property is from 'self' or from the sparse class data, which is created if needed
+			const UStruct* OwnerStruct = PyUtil::GetObjectPropertyOwnerStruct(InSelf->ObjectInstance, WrappedPropDef.Prop);
+			void* OwnerData = PyUtil::GetObjectPropertyContainer(InSelf->ObjectInstance, WrappedPropDef.Prop, /*bInCreate*/true);
+			if (!OwnerStruct || !OwnerData)
 			{
-				const TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify = FPyWrapperOwnerContext((PyObject*)InSelf, WrappedPropDef.Prop).BuildChangeNotify(NotifyMode);
-				const int Result = PyGenUtil::SetPropertyValue(Class, InSelf->ObjectInstance, PyValueObj, WrappedPropDef, TCHAR_TO_UTF8(*Name.ToString()), ChangeNotify.Get(), PropertyAccessUtil::EditorReadOnlyFlags, bIsObjectTemplate, *PyUtil::GetErrorContext(InSelf), ArchetypeInsts, InSelf->ObjectInstance);
-				if (Result != 0)
-				{
-					return nullptr;
-				}
+				PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Failed to get sparse data for '%s'"), *InSelf->ObjectInstance->GetClass()->GetName()));
+				return nullptr;
 			}
-			else
+
+			// Sparse class data is an extension of the CDO, so the same object gates it.
+			const TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify = FPyWrapperOwnerContext((PyObject*)InSelf, WrappedPropDef.Prop).BuildChangeNotify(NotifyMode);
+			const int Result = PyGenUtil::SetPropertyValue(OwnerStruct, OwnerData, PyValueObj, WrappedPropDef, TCHAR_TO_UTF8(*Name.ToString()), ChangeNotify.Get(), PropertyAccessUtil::EditorReadOnlyFlags, bIsObjectTemplate, *PyUtil::GetErrorContext(InSelf), ArchetypeInsts, InSelf->ObjectInstance);
+			if (Result != 0)
 			{
-				const UScriptStruct* SparseDataStruct = Class->GetSparseClassDataStruct();
-				void* SparseData = Class->GetOrCreateSparseClassData();
-				if (SparseDataStruct && SparseData)
-				{
-					const TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify = FPyWrapperOwnerContext((PyObject*)InSelf, WrappedPropDef.Prop).BuildChangeNotify(NotifyMode);
-					// Sparse class data is an extension of the CDO, so the same object gates it.
-					const int Result = PyGenUtil::SetPropertyValue(SparseDataStruct, SparseData, PyValueObj, WrappedPropDef, TCHAR_TO_UTF8(*Name.ToString()), ChangeNotify.Get(), PropertyAccessUtil::EditorReadOnlyFlags, bIsObjectTemplate, *PyUtil::GetErrorContext(InSelf), ArchetypeInsts, InSelf->ObjectInstance);
-					if (Result != 0)
-					{
-						return nullptr;
-					}
-				}
-				else
-				{
-					PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Failed to get sparse data for '%s'"), *Class->GetName()));
-					return nullptr;
-				}
+				return nullptr;
 			}
 
 			Py_RETURN_NONE;
@@ -1082,34 +1101,20 @@ PyTypeObject InitializePyWrapperObjectType()
 					PropertyAccessUtil::GetArchetypeInstancesInheritingPropertyValue_AsContainerData(WrappedPropDef.Prop, InSelf->ObjectInstance, ArchetypeInsts);
 				}
 
-				// If the owner class is set then this property is from 'self', otherwise it's from the sparse class data
-				const bool bPropertyIsOwnedBySelf = WrappedPropDef.Prop->GetOwnerClass() != nullptr;
-				if (bPropertyIsOwnedBySelf)
+				// The property is from 'self' or from the sparse class data, which is created if needed
+				const UStruct* OwnerStruct = PyUtil::GetObjectPropertyOwnerStruct(InSelf->ObjectInstance, WrappedPropDef.Prop);
+				void* OwnerData = PyUtil::GetObjectPropertyContainer(InSelf->ObjectInstance, WrappedPropDef.Prop, /*bInCreate*/true);
+				if (!OwnerStruct || !OwnerData)
 				{
-					const int Result = PyGenUtil::SetPropertyValue(Class, InSelf->ObjectInstance, PyValueObj, WrappedPropDef, TCHAR_TO_UTF8(*Name.ToString()), nullptr, PropertyAccessUtil::EditorReadOnlyFlags, bIsObjectTemplate, *PyUtil::GetErrorContext(InSelf), ArchetypeInsts, InSelf->ObjectInstance);
-					if (Result != 0)
-					{
-						return nullptr;
-					}
+					PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Failed to get sparse data for '%s'"), *Class->GetName()));
+					return nullptr;
 				}
-				else
+
+				// Sparse class data is an extension of the CDO, so the same object gates it.
+				const int Result = PyGenUtil::SetPropertyValue(OwnerStruct, OwnerData, PyValueObj, WrappedPropDef, TCHAR_TO_UTF8(*Name.ToString()), nullptr, PropertyAccessUtil::EditorReadOnlyFlags, bIsObjectTemplate, *PyUtil::GetErrorContext(InSelf), ArchetypeInsts, InSelf->ObjectInstance);
+				if (Result != 0)
 				{
-					const UScriptStruct* SparseDataStruct = Class->GetSparseClassDataStruct();
-					void* SparseData = Class->GetOrCreateSparseClassData();
-					if (SparseDataStruct && SparseData)
-					{
-						// Sparse class data is an extension of the CDO, so the same object gates it.
-						const int Result = PyGenUtil::SetPropertyValue(SparseDataStruct, SparseData, PyValueObj, WrappedPropDef, TCHAR_TO_UTF8(*Name.ToString()), nullptr, PropertyAccessUtil::EditorReadOnlyFlags, bIsObjectTemplate, *PyUtil::GetErrorContext(InSelf), ArchetypeInsts, InSelf->ObjectInstance);
-						if (Result != 0)
-						{
-							return nullptr;
-						}
-					}
-					else
-					{
-						PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Failed to get sparse data for '%s'"), *Class->GetName()));
-						return nullptr;
-					}
+					return nullptr;
 				}
 			}
 
@@ -1200,6 +1205,8 @@ PyTypeObject InitializePyWrapperObjectType()
 		{ "get_editor_property", PyCFunctionCast(&FMethods::GetEditorProperty), METH_VARARGS | METH_KEYWORDS, "get_editor_property(self, name: str) -> object -- get the value of any property visible to the editor" },
 		{ "set_editor_property", PyCFunctionCast(&FMethods::SetEditorProperty), METH_VARARGS | METH_KEYWORDS, "set_editor_property(self, name: str, value: object, notify_mode: PropertyAccessChangeNotifyMode=PropertyAccessChangeNotifyMode.DEFAULT) -> None -- set the value of any property visible to the editor, ensuring that the pre/post change notifications are called" },
 		{ "set_editor_properties", PyCFunctionCast(&FMethods::SetEditorProperties), METH_VARARGS, "set_editor_properties(self, properties: Mapping[str, object]) -> None -- set the value of any properties visible to the editor (from a name->value dict), ensuring that the pre/post change notifications are called" },
+		{ "edit_property", PyCFunctionCast(&FPyWrapperObjectPropertyEditor::Edit), METH_VARARGS | METH_KEYWORDS, "edit_property(self, name: Union[Name, str], notify_mode: PropertyAccessChangeNotifyMode = PropertyAccessChangeNotifyMode.DEFAULT) -> ContextManager[Any] -- get a context manager that binds an editor for the given property of this Unreal object (as for get_editor_property), whose 'value' attribute is a copy that's written back when the 'with' block exits without raising (as for set_editor_property, with edits made to the copy validated against this Unreal object), emitting change notifications according to notify_mode (by default, only if the value changed) (raises RuntimeError and discards the edit if the property was changed since the editor was created)" },
+		{ "modify_property", PyCFunctionCast(&FPyWrapperObjectPropertyEditor::Modify), METH_VARARGS | METH_KEYWORDS, "modify_property(self, name: Union[Name, str], func: Callable[[Any], None], notify_mode: PropertyAccessChangeNotifyMode = PropertyAccessChangeNotifyMode.DEFAULT) -> None -- call func with an editor whose 'value' attribute is a copy of the given property of this Unreal object (as for get_editor_property), and write it back if func doesn't raise (as for set_editor_property, with edits made to the copy validated against this Unreal object), emitting change notifications according to notify_mode (by default, only if the value changed) (raises RuntimeError and discards the edit if the property was changed since the editor was created)" },
 		{ "call_method", PyCFunctionCast(&FMethods::CallMethod), METH_VARARGS | METH_KEYWORDS, "call_method(self, name: str, *args: Tuple[object, ...], **kwargs: Mapping[str, object]) -> Any -- call a method on this object via Unreal reflection using the given ordered (a tuple passed as args) or named (a dict passed as kwargs) argument data - allows calling methods that don't have Python glue" },
 		{ nullptr, nullptr, 0, nullptr }
 	};

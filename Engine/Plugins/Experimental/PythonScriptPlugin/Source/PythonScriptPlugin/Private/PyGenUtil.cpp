@@ -1663,7 +1663,7 @@ bool InvokePythonCallableFromUnrealFunctionThunk(FPyObjectPtr InSelf, PyObject* 
 	return true;
 }
 
-PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, const FGeneratedWrappedProperty& InPropDef, const char *InAttributeName, PyObject* InOwnerPyObject, const TCHAR* InErrorCtxt)
+bool ValidatePropertyDeprecation(const UStruct* InStruct, const FGeneratedWrappedProperty& InPropDef, const char *InAttributeName, const TCHAR* InErrorCtxt)
 {
 	// Has this property been deprecated?
 	if (InStruct && InPropDef.Prop && InPropDef.DeprecationMessage.IsSet())
@@ -1673,16 +1673,26 @@ PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, co
 		if (InPropDef.Prop->HasAnyPropertyFlags(CPF_Deprecated))
 		{
 			PyUtil::SetPythonError(PyExc_DeprecationWarning, InErrorCtxt, *FormattedDeprecationMessage);
-			return nullptr;
+			return false;
 		}
 		else
 		{
 			if (PyUtil::SetPythonWarning(PyExc_DeprecationWarning, InErrorCtxt, *FormattedDeprecationMessage) == -1)
 			{
 				// -1 from SetPythonWarning means the warning should be an exception
-				return nullptr;
+				return false;
 			}
 		}
+	}
+
+	return true;
+}
+
+PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, const FGeneratedWrappedProperty& InPropDef, const char *InAttributeName, PyObject* InOwnerPyObject, const TCHAR* InErrorCtxt)
+{
+	if (!ValidatePropertyDeprecation(InStruct, InPropDef, InAttributeName, InErrorCtxt))
+	{
+		return nullptr;
 	}
 
 	return PyUtil::GetPropertyValue(InStruct, InStructData, InPropDef.Prop, InAttributeName, InOwnerPyObject, InErrorCtxt);
@@ -1690,24 +1700,9 @@ PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, co
 
 int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InValue, const FGeneratedWrappedProperty& InPropDef, const char *InAttributeName, const FPropertyAccessChangeNotify* InChangeNotify, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const TConstArrayView<void*>& InArchetypeInstContainers, const UObject* InOwnerObject)
 {
-	// Has this property been deprecated?
-	if (InStruct && InPropDef.Prop && InPropDef.DeprecationMessage.IsSet())
+	if (!ValidatePropertyDeprecation(InStruct, InPropDef, InAttributeName, InErrorCtxt))
 	{
-		// If the property is fully deprecated (rather than just renamed) it can no longer be accessed and cause an error rather than a warning
-		const FString FormattedDeprecationMessage = FString::Printf(TEXT("Property '%s' on '%s' is deprecated: %s"), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName(), *InPropDef.DeprecationMessage.GetValue());
-		if (InPropDef.Prop->HasAnyPropertyFlags(CPF_Deprecated))
-		{
-			PyUtil::SetPythonError(PyExc_DeprecationWarning, InErrorCtxt, *FormattedDeprecationMessage);
-			return -1;
-		}
-		else
-		{
-			if (PyUtil::SetPythonWarning(PyExc_DeprecationWarning, InErrorCtxt, *FormattedDeprecationMessage) == -1)
-			{
-				// -1 from SetPythonWarning means the warning should be an exception
-				return -1;
-			}
-		}
+		return -1;
 	}
 
 	return PyUtil::SetPropertyValue(InStruct, InStructData, InValue, InPropDef.Prop, InAttributeName, InChangeNotify, InReadOnlyFlags, InOwnerIsTemplate, InErrorCtxt, InArchetypeInstContainers, InOwnerObject);

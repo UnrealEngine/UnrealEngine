@@ -140,7 +140,7 @@ extern PyTypeObject PyWrapperSetElementEditorType;
 extern PyTypeObject PyWrapperSetElementEditIteratorType;
 
 template <>
-struct TPyWrapperElementEditorTraits<FPyWrapperSet>
+struct TPyWrapperElementEditorTraits<FPyWrapperSet> : public TPyWrapperContainerElementEditorTraits<FPyWrapperSet, TPyWrapperElementEditorTraits<FPyWrapperSet>>
 {
 	typedef PyUtil::FSetElementOnScope FElementOnScope;
 

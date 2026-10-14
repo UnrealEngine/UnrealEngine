@@ -6,41 +6,49 @@
 #include "PyPtr.h"
 #include "PyUtil.h"
 #include "PyConversion.h"
+#include "PyGenUtil.h"
 #include "PyWrapperOwnerContext.h"
 #include "PyWriteScope.h"
 #include "Misc/ScopeExit.h"
 #include "Templates/MemoryOps.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "UObject/UnrealType.h"
 
 #if WITH_PYTHON
 
 /**
- * Traits describing how to edit the elements of a wrapped container, which must be specialized for each container type that supports element editing.
- * The container type itself must provide an OwnerContext, an ElementEditorCount (which its Init must check via PyWrapperElementEditorUtil::ValidateNoElementEditors), and a static ValidateInternalState(InSelf) function.
+ * Traits describing how to edit the elements of a wrapped value (eg, the elements of a container, or the properties of an object), which must be specialized for each kind of element editing.
+ * The wrapped type (ContainerType) itself must provide an ElementEditorCount (which its Init must check via PyWrapperElementEditorUtil::ValidateNoElementEditors), and a static ValidateInternalState(InSelf) function.
+ * A wrapped type may support more than one kind of element editing (eg, a struct can edit its properties, and an instanced struct can also edit the struct it holds), each with its own traits.
  *
  * Specializations must provide:
  *	typedef FElementKey - how an element is identified, eg, an index or a key (must be default constructible and movable).
  *		Must have a Snapshot member (TPyWrapperElementSnapshot<FElementOnScope>) holding the value of the element when the key was made, which is used to detect the element being changed.
- *	typedef FElementOnScope - the PyUtil helper used to hold the value of a single element of the container (constructed from GetContainerProp).
+ *	typedef FElementOnScope - the PyUtil helper used to hold the value of a single element.
  *	static constexpr bool bElementIsKey - whether the element is also its key (eg, a set), so the write back must not duplicate another element and must rehash the container.
- *	static PyTypeObject* GetEditorType() - the Python type of the element editor for the container.
- *	static const FProperty* GetContainerProp(ContainerType* InInstance) - the property describing the container (may return a derived property type).
- *	static void* GetContainerPtr(ContainerType* InInstance) - the memory of the container (the value described by the property of its OwnerContext, when it's a reference).
- *	static PyObject* CopyElement(ContainerType* InInstance, const FElementKey& InKey) - copy the element (which has been validated against the Snapshot of the key) with the container as its owner (returns new reference, will set an error state on failure).
+ *	static constexpr const char* EditArgsFormat and ModifyArgsFormat - the PyArg_ParseTupleAndKeywords formats (including the function name) for 'edit' and 'modify'.
+ *	static PyTypeObject* GetEditorType() - the Python type of the element editor.
+ *	static PyObject* CopyElement(ContainerType* InInstance, const FElementKey& InKey) - copy the element (which has been validated against the Snapshot of the key) with an owner that validates edits to the copy (returns new reference, will set an error state on failure).
  *	static void* LocateElementPtr(ContainerType* InInstance, const FElementKey& InKey) - locate the element the key refers to, or null if there isn't one (eg, its index is out-of-bounds or its key was removed); the element is validated against the Snapshot of the key separately.
- *	static int32 GetElementNotifyIndex(ContainerType* InInstance, const FElementKey& InKey) - the index of the element to use in change notifications.
+ *	static TUniquePtr<FElementOnScope> MakeElementValue(ContainerType* InInstance, const FElementKey& InKey) - make an empty value of the same type as the element, to hold the value to write back.
+ *	static FPyWrapperOwnerContext GetWriteOwnerContext(ContainerType* InInstance, const FElementKey& InKey) - the owner and property that writing back the element edits, used to validate the edit, emit change notifications, and propagate the edit to archetype instances.
+ *	static void* GetOwnerValuePtr(ContainerType* InInstance, const FElementKey& InKey) - the value of the property described by GetWriteOwnerContext (eg, the container), which is what's propagated to archetype instances.
+ *	static void AddElementNotifyInfo(ContainerType* InInstance, const FElementKey& InKey, FPropertyAccessChangeNotify& InOutChangeNotify) - add any information about the element to the change notification (eg, its index).
  *	static void SetElementInvalidatedError(ContainerType* InInstance, const FElementKey& InKey) - set the error state for the element having been changed or removed.
  *	static int TraverseElementKey(const FElementKey& InKey, visitproc InVisit, void* InArg) - visit the Python objects referenced by the key, including its Snapshot (for tp_traverse).
+ *
+ * TPyWrapperContainerElementEditorTraits implements the formats, MakeElementValue, GetWriteOwnerContext, GetOwnerValuePtr and AddElementNotifyInfo for containers.
  *
  * Specializations where bElementIsKey is true must also provide:
  *	static bool IsDuplicateElement(ContainerType* InInstance, const FElementKey& InKey, const void* InNewElement) - whether writing the given value would duplicate another element.
  *	static void RehashElements(ContainerType* InInstance, const FElementKey& InOldKey, const void* InNewElement) - rehash the container (if needed) after the given value has been written to the element.
  *
  * Specializations that expose 'edit' and 'modify' must also provide:
- *	static constexpr const char* KeyArgName - the name of the argument used to identify an element.
- *	static bool ParseElementKey(ContainerType* InInstance, PyObject* InPyKeyObj, FElementKey& OutKey) - parse and validate the given element key (will set an error state on failure).
+ *	static constexpr bool bHasKeyArg - whether 'edit' and 'modify' take an argument used to identify the element (eg, false when there is only one element to edit).
+ *	static constexpr const char* KeyArgName - the name of the argument used to identify an element (when bHasKeyArg is true).
+ *	static bool ParseElementKey(ContainerType* InInstance, PyObject* InPyKeyObj, FElementKey& OutKey) - parse and validate the given element key, which is null when bHasKeyArg is false (will set an error state on failure).
  *
  * Specializations that expose 'edit_each' must also provide:
  *	static constexpr bool bEditEachYieldsKey - whether 'edit_each' yields a (key, editor) tuple, rather than just the editor.
@@ -105,6 +113,25 @@ namespace PyWrapperElementEditorUtil
 		OutIndex = (int32)ResolvedIndex;
 		return true;
 	}
+
+	/** Whether the complete values of the given property are identical (including every element of a fixed-size array property) */
+	inline bool IsCompleteValueIdentical(const FProperty* InProp, const void* InValueA, const void* InValueB)
+	{
+		return PropertyAccessUtil::IsCompletePropertyIdentical(InProp, InValueA, InProp, InValueB);
+	}
+
+	/** Export the complete value of the given property as text (including every element of a fixed-size array property) */
+	inline FString ExportCompleteValueText(const FProperty* InProp, const void* InValue)
+	{
+		FString ValueText;
+		for (int32 ArrayIndex = 0; ArrayIndex < InProp->ArrayDim; ++ArrayIndex)
+		{
+			const void* ElementValue = static_cast<const uint8*>(InValue) + (InProp->GetElementSize() * ArrayIndex);
+			InProp->ExportText_Direct(ValueText, ElementValue, ElementValue, nullptr, PPF_IncludeTransient);
+			ValueText += TEXT('\n');
+		}
+		return ValueText;
+	}
 }
 
 /**
@@ -124,8 +151,14 @@ struct TPyWrapperElementSnapshot
 	template <typename ContainerPropType>
 	bool Init(PyObject* InContainer, const ContainerPropType* InContainerProp, const void* InElement)
 	{
-		TUniquePtr<ElementOnScopeType> NewValue = MakeUnique<ElementOnScopeType>(InContainerProp);
-		if (!NewValue->IsValid())
+		return Init(InContainer, MakeUnique<ElementOnScopeType>(InContainerProp), InElement);
+	}
+
+	/** Initialize this snapshot from the given element, copied into the given empty value of the same type (will set an error state on failure) */
+	bool Init(PyObject* InContainer, TUniquePtr<ElementOnScopeType>&& InNewValue, const void* InElement)
+	{
+		TUniquePtr<ElementOnScopeType> NewValue = MoveTemp(InNewValue);
+		if (!NewValue || !NewValue->IsValid())
 		{
 			PyUtil::SetPythonError(PyExc_Exception, InContainer, TEXT("Internal Error - Failed to allocate the element snapshot!"));
 			return false;
@@ -164,24 +197,62 @@ struct TPyWrapperElementSnapshot
 		}
 
 		const FProperty* ValueProp = Value->GetProp();
-		if (ValueProp->Identical(InElement, Value->GetValue(), PPF_None))
+		if (PyWrapperElementEditorUtil::IsCompleteValueIdentical(ValueProp, InElement, Value->GetValue()))
 		{
 			return true;
 		}
 
 		// A value that isn't identical to itself (eg, a NaN, including within a struct) can never match via Identical, so compare the exported text of the values instead
-		if (!ValueProp->Identical(Value->GetValue(), Value->GetValue(), PPF_None))
+		if (!PyWrapperElementEditorUtil::IsCompleteValueIdentical(ValueProp, Value->GetValue(), Value->GetValue()))
 		{
-			FString ElementText;
-			ValueProp->ExportText_Direct(ElementText, InElement, InElement, nullptr, PPF_IncludeTransient);
-
-			FString ValueText;
-			ValueProp->ExportText_Direct(ValueText, Value->GetValue(), Value->GetValue(), nullptr, PPF_IncludeTransient);
-
+			const FString ElementText = PyWrapperElementEditorUtil::ExportCompleteValueText(ValueProp, InElement);
+			const FString ValueText = PyWrapperElementEditorUtil::ExportCompleteValueText(ValueProp, Value->GetValue());
 			return ElementText.Equals(ValueText, ESearchCase::CaseSensitive);
 		}
 
 		return false;
+	}
+};
+
+/**
+ * Base for the traits of containers, which implements the parts of the contract that are the same for every container.
+ * The container type must provide an OwnerContext (the property on its owner that writing back an element edits), and the derived traits (DerivedTraitsType) must provide:
+ *	static const FProperty* GetContainerProp(ContainerType* InInstance) - the property describing the container (may return a derived property type), which FElementOnScope is constructed from.
+ *	static void* GetContainerPtr(ContainerType* InInstance) - the memory of the container (the value described by the property of its OwnerContext, when it's a reference).
+ *	static int32 GetElementNotifyIndex(ContainerType* InInstance, const FElementKey& InKey) - the index of the element to use in change notifications.
+ */
+template <typename ContainerType, typename DerivedTraitsType>
+struct TPyWrapperContainerElementEditorTraits
+{
+	static constexpr bool bHasKeyArg = true;
+
+	static constexpr const char* EditArgsFormat = "O|O:edit";
+
+	static constexpr const char* ModifyArgsFormat = "OO|O:modify";
+
+	// The key type is deduced, as the derived traits (which define it) are incomplete when this base is instantiated
+	template <typename ElementKeyType>
+	static auto MakeElementValue(ContainerType* InInstance, const ElementKeyType& InKey)
+	{
+		return MakeUnique<typename DerivedTraitsType::FElementOnScope>(DerivedTraitsType::GetContainerProp(InInstance));
+	}
+
+	template <typename ElementKeyType>
+	static FPyWrapperOwnerContext GetWriteOwnerContext(ContainerType* InInstance, const ElementKeyType& InKey)
+	{
+		return InInstance->OwnerContext;
+	}
+
+	template <typename ElementKeyType>
+	static void* GetOwnerValuePtr(ContainerType* InInstance, const ElementKeyType& InKey)
+	{
+		return DerivedTraitsType::GetContainerPtr(InInstance);
+	}
+
+	template <typename ElementKeyType>
+	static void AddElementNotifyInfo(ContainerType* InInstance, const ElementKeyType& InKey, FPropertyAccessChangeNotify& InOutChangeNotify)
+	{
+		InOutChangeNotify.ElementIndicesMap.Add(DerivedTraitsType::GetContainerProp(InInstance)->GetName(), DerivedTraitsType::GetElementNotifyIndex(InInstance, InKey));
 	}
 };
 
@@ -194,7 +265,7 @@ struct TPyWrapperElementSnapshot
  *	static void* GetElementPtr(ContainerType* InInstance, const int32 InIndex) - the element at the given index, or null if the index is out-of-bounds.
  */
 template <typename ContainerType, typename ElementOnScopeType, typename DerivedTraitsType>
-struct TPyWrapperIndexedElementEditorTraits
+struct TPyWrapperIndexedElementEditorTraits : public TPyWrapperContainerElementEditorTraits<ContainerType, DerivedTraitsType>
 {
 	typedef ElementOnScopeType FElementOnScope;
 
@@ -263,15 +334,176 @@ struct TPyWrapperIndexedElementEditorTraits
 };
 
 /**
- * Context manager used to edit a container element.
- * The element is copied on enter and written back on exit, as holding a reference into the container storage would be invalidated by the container being resized.
- * Entering returns the editor itself, whose 'value' attribute holds the copy; assigning to 'value' replaces what's written back, which allows editing elements whose Python value is immutable.
- * An editor can only be used once, and releases the container on exit so that it doesn't prevent the container being re-initialized.
+ * Base for the traits of editing the properties of a wrapped object or struct (via 'edit_property' and 'modify_property'), which implements everything other than the following.
+ * The derived traits (DerivedTraitsType) must provide:
+ *	static PyTypeObject* GetEditorType() - the Python type of the property editor.
+ *	static PyGenUtil::FGeneratedWrappedProperty FindProperty(ContainerType* InInstance, const FName InName) - find the property with the given name, as get_editor_property does (will set an error state on failure).
+ *	static const UStruct* GetPropertyOwnerStruct(ContainerType* InInstance, const FProperty* InProp) - the struct that owns the property (eg, the class of the object, or its sparse class data struct).
+ *	static void* GetPropertyContainerPtr(ContainerType* InInstance, const FProperty* InProp, const bool bInCreate) - the memory that holds the property (eg, the object, or its sparse class data), creating it if needed when bInCreate is true, or null if there isn't any.
  */
-template <typename ContainerType>
+template <typename ContainerType, typename DerivedTraitsType>
+struct TPyWrapperPropertyEditorTraits
+{
+	typedef PyUtil::FPropValueOnScope FElementOnScope;
+
+	/**
+	 * The property being edited, along with a snapshot of its value, as the property may be changed while it's being edited.
+	 * The property may be freed while its owner struct remains (eg, when a Blueprint is compiled), so it must only be used while its path isn't stale.
+	 * The value of the snapshot owns a duplicate of the property, so that it can always be destroyed.
+	 * The struct that owns the property is kept alive (and declared before the snapshot, so it outlives it), as the types the property references are kept alive by it.
+	 */
+	struct FElementKey
+	{
+		const FProperty* Prop = nullptr;
+		TFieldPath<FProperty> PropPath;
+		TStrongObjectPtr<UStruct> PropOwnerStruct;
+		TPyWrapperElementSnapshot<FElementOnScope> Snapshot;
+	};
+
+	static constexpr bool bElementIsKey = false;
+
+	static constexpr bool bHasKeyArg = true;
+
+	static constexpr const char* KeyArgName = "name";
+
+	static constexpr const char* EditArgsFormat = "O|O:edit_property";
+
+	static constexpr const char* ModifyArgsFormat = "OO|O:modify_property";
+
+	static bool ParseElementKey(ContainerType* InInstance, PyObject* InPyKeyObj, FElementKey& OutKey)
+	{
+		if (!ContainerType::ValidateInternalState(InInstance))
+		{
+			return false;
+		}
+
+		FName Name;
+		if (!PyConversion::Nativize(InPyKeyObj, Name))
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, InInstance, *FString::Printf(TEXT("Failed to convert 'name' (%s) to 'Name'"), *PyUtil::GetFriendlyTypename(InPyKeyObj)));
+			return false;
+		}
+
+		const PyGenUtil::FGeneratedWrappedProperty WrappedPropDef = DerivedTraitsType::FindProperty(InInstance, Name);
+		if (!WrappedPropDef.Prop)
+		{
+			return false;
+		}
+
+		// The property is found on the class or struct of the instance, so always has an owner struct (which its path requires)
+		if (!WrappedPropDef.Prop->GetOwnerStruct())
+		{
+			PyUtil::SetPythonError(PyExc_Exception, InInstance, *FString::Printf(TEXT("Internal Error - Property '%s' has no owner struct!"), *WrappedPropDef.Prop->GetName()));
+			return false;
+		}
+
+		OutKey.Prop = WrappedPropDef.Prop;
+		OutKey.PropPath = TFieldPath<FProperty>(const_cast<FProperty*>(WrappedPropDef.Prop));
+		OutKey.PropOwnerStruct.Reset(WrappedPropDef.Prop->GetOwnerStruct());
+
+		// The value is handed to Python as a copy, so it must be readable (as for get_editor_property)
+		const FTCHARToUTF8 NameUtf8(*Name.ToString());
+		const UStruct* OwnerStruct = DerivedTraitsType::GetPropertyOwnerStruct(InInstance, WrappedPropDef.Prop);
+		if (!PyGenUtil::ValidatePropertyDeprecation(OwnerStruct, WrappedPropDef, (const char*)NameUtf8.Get(), *PyUtil::GetErrorContext(InInstance))
+			|| !PyUtil::ValidateCanGetPropertyValue(OwnerStruct, WrappedPropDef.Prop, (const char*)NameUtf8.Get(), *PyUtil::GetErrorContext(InInstance)))
+		{
+			return false;
+		}
+
+		// The deprecation warning may run Python code (eg, a warning filter) that changes the instance or rebuilds its type, so the property is validated against the instance again
+		if (!ContainerType::ValidateInternalState(InInstance))
+		{
+			return false;
+		}
+		OwnerStruct = OutKey.PropPath.IsStale() ? nullptr : DerivedTraitsType::GetPropertyOwnerStruct(InInstance, OutKey.Prop);
+		if (!OwnerStruct || !OwnerStruct->IsChildOf(OutKey.PropOwnerStruct.Get()))
+		{
+			PyUtil::SetPythonError(PyExc_RuntimeError, InInstance, *FString::Printf(TEXT("Property '%s' was changed (or its type was rebuilt) while its editor was being created"), *Name.ToString()));
+			return false;
+		}
+
+		// Created if needed, as the value will be written back to it (as for set_editor_property)
+		void* ContainerPtr = DerivedTraitsType::GetPropertyContainerPtr(InInstance, OutKey.Prop, /*bInCreate*/true);
+		if (!ContainerPtr)
+		{
+			PyUtil::SetPythonError(PyExc_Exception, InInstance, *FString::Printf(TEXT("Failed to get the data that holds property '%s' on '%s'"), *OutKey.Prop->GetName(), *OwnerStruct->GetName()));
+			return false;
+		}
+
+		FProperty* SnapshotProp = CastFieldChecked<FProperty>(FField::Duplicate(OutKey.Prop, FFieldVariant(), OutKey.Prop->GetFName()));
+		return OutKey.Snapshot.Init((PyObject*)InInstance, MakeUnique<FElementOnScope>(PyUtil::FConstPropOnScope::OwnedReference(SnapshotProp)), OutKey.Prop->template ContainerPtrToValuePtr<void>(ContainerPtr));
+	}
+
+	static PyObject* CopyElement(ContainerType* InInstance, const FElementKey& InKey)
+	{
+		PyObject* PyValueObj = nullptr;
+		if (!PyConversion::PythonizeProperty(InKey.Prop, LocateElementPtr(InInstance, InKey), PyValueObj, EPyConversionMethod::Copy, (PyObject*)InInstance))
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, InInstance, *FString::Printf(TEXT("Failed to convert property '%s' (%s)"), *InKey.Prop->GetName(), *InKey.Prop->GetClass()->GetName()));
+			return nullptr;
+		}
+		return PyValueObj;
+	}
+
+	static void* LocateElementPtr(ContainerType* InInstance, const FElementKey& InKey)
+	{
+		// A property that was freed (eg, as its type was rebuilt in-place) can't be used, and a property whose type was rebuilt no longer belongs to the type of the instance
+		if (InKey.PropPath.IsStale())
+		{
+			return nullptr;
+		}
+		const UStruct* OwnerStruct = DerivedTraitsType::GetPropertyOwnerStruct(InInstance, InKey.Prop);
+		if (!OwnerStruct || !OwnerStruct->IsChildOf(InKey.PropOwnerStruct.Get()))
+		{
+			return nullptr;
+		}
+
+		void* ContainerPtr = DerivedTraitsType::GetPropertyContainerPtr(InInstance, InKey.Prop, /*bInCreate*/false);
+		return ContainerPtr ? InKey.Prop->template ContainerPtrToValuePtr<void>(ContainerPtr) : nullptr;
+	}
+
+	static TUniquePtr<FElementOnScope> MakeElementValue(ContainerType* InInstance, const FElementKey& InKey)
+	{
+		// Uses the duplicate property owned by the snapshot, which remains valid even if the property was freed
+		return MakeUnique<FElementOnScope>(PyUtil::FConstPropOnScope::ExternalReference(InKey.Snapshot.Value->GetProp()));
+	}
+
+	static FPyWrapperOwnerContext GetWriteOwnerContext(ContainerType* InInstance, const FElementKey& InKey)
+	{
+		// A property that was freed has no owner context to check the write against, and the write will fail as its element can't be located
+		return InKey.PropPath.IsStale() ? FPyWrapperOwnerContext() : FPyWrapperOwnerContext((PyObject*)InInstance, InKey.Prop);
+	}
+
+	static void* GetOwnerValuePtr(ContainerType* InInstance, const FElementKey& InKey)
+	{
+		return LocateElementPtr(InInstance, InKey);
+	}
+
+	static void AddElementNotifyInfo(ContainerType* InInstance, const FElementKey& InKey, FPropertyAccessChangeNotify& InOutChangeNotify)
+	{
+	}
+
+	static void SetElementInvalidatedError(ContainerType* InInstance, const FElementKey& InKey)
+	{
+		PyUtil::SetPythonError(PyExc_RuntimeError, InInstance, *FString::Printf(TEXT("Property '%s' was changed (or its type was rebuilt) since its editor was created; the edit was discarded"), *InKey.Snapshot.Value->GetProp()->GetName()));
+	}
+
+	static int TraverseElementKey(const FElementKey& InKey, visitproc InVisit, void* InArg)
+	{
+		return InKey.Snapshot.Traverse(InVisit, InArg);
+	}
+};
+
+/**
+ * Context manager used to edit an element of a wrapped value (eg, a container element, or an object property).
+ * The element is copied on enter and written back on exit, as holding a reference into the storage could be invalidated (eg, by a container being resized).
+ * Entering returns the editor itself, whose 'value' attribute holds the copy; assigning to 'value' replaces what's written back, which allows editing elements whose Python value is immutable.
+ * An editor can only be used once, and releases the wrapped value on exit so that it doesn't prevent it being re-initialized.
+ */
+template <typename ContainerType, typename TraitsType = TPyWrapperElementEditorTraits<ContainerType>>
 struct TPyWrapperElementEditor
 {
-	typedef TPyWrapperElementEditorTraits<ContainerType> FTraits;
+	typedef TraitsType FTraits;
 
 	/** Common Python Object */
 	PyObject_HEAD
@@ -288,7 +520,7 @@ struct TPyWrapperElementEditor
 	/** Value to write back on exit, which is EditCopy unless the 'value' attribute is assigned (only set between enter and exit) */
 	PyObject* EditValue;
 
-	/** How writing back the element emits change notifications for the owner of the container */
+	/** How writing back the element emits change notifications for the owner */
 	EPropertyAccessChangeNotifyMode NotifyMode;
 
 	/** Whether the edited copy is being written back, during which the editor must not be entered again as that would change the key being written back */
@@ -499,10 +731,21 @@ struct TPyWrapperElementEditor
 		PyObject* PyKeyObj = nullptr;
 		PyObject* PyNotifyModeObj = nullptr;
 
-		static const char *ArgsKwdList[] = { FTraits::KeyArgName, "notify_mode", nullptr };
-		if (!PyArg_ParseTupleAndKeywords(InArgs, InKwds, "O|O:edit", (char**)ArgsKwdList, &PyKeyObj, &PyNotifyModeObj))
+		if constexpr (FTraits::bHasKeyArg)
 		{
-			return nullptr;
+			static const char *ArgsKwdList[] = { FTraits::KeyArgName, "notify_mode", nullptr };
+			if (!PyArg_ParseTupleAndKeywords(InArgs, InKwds, FTraits::EditArgsFormat, (char**)ArgsKwdList, &PyKeyObj, &PyNotifyModeObj))
+			{
+				return nullptr;
+			}
+		}
+		else
+		{
+			static const char *ArgsKwdList[] = { "notify_mode", nullptr };
+			if (!PyArg_ParseTupleAndKeywords(InArgs, InKwds, FTraits::EditArgsFormat, (char**)ArgsKwdList, &PyNotifyModeObj))
+			{
+				return nullptr;
+			}
 		}
 
 		return (PyObject*)CreateEditor(InSelf, PyKeyObj, PyNotifyModeObj);
@@ -515,10 +758,21 @@ struct TPyWrapperElementEditor
 		PyObject* PyFuncObj = nullptr;
 		PyObject* PyNotifyModeObj = nullptr;
 
-		static const char *ArgsKwdList[] = { FTraits::KeyArgName, "func", "notify_mode", nullptr };
-		if (!PyArg_ParseTupleAndKeywords(InArgs, InKwds, "OO|O:modify", (char**)ArgsKwdList, &PyKeyObj, &PyFuncObj, &PyNotifyModeObj))
+		if constexpr (FTraits::bHasKeyArg)
 		{
-			return nullptr;
+			static const char *ArgsKwdList[] = { FTraits::KeyArgName, "func", "notify_mode", nullptr };
+			if (!PyArg_ParseTupleAndKeywords(InArgs, InKwds, FTraits::ModifyArgsFormat, (char**)ArgsKwdList, &PyKeyObj, &PyFuncObj, &PyNotifyModeObj))
+			{
+				return nullptr;
+			}
+		}
+		else
+		{
+			static const char *ArgsKwdList[] = { "func", "notify_mode", nullptr };
+			if (!PyArg_ParseTupleAndKeywords(InArgs, InKwds, FTraits::ModifyArgsFormat, (char**)ArgsKwdList, &PyFuncObj, &PyNotifyModeObj))
+			{
+				return nullptr;
+			}
 		}
 
 		if (!PyCallable_Check(PyFuncObj))
@@ -582,7 +836,9 @@ private:
 	static void ReleaseInstance(TPyWrapperElementEditor* InSelf)
 	{
 		// The key must be released before the container, as it may borrow the properties of a container that this editor holds the last reference to
-		InSelf->EditKey = typename FTraits::FElementKey();
+		// It's destroyed (rather than assigned) so that its members are released in reverse order, as later members may rely on earlier ones
+		DestructItem(&InSelf->EditKey);
+		new(&InSelf->EditKey) typename FTraits::FElementKey();
 		if (InSelf->EditInstance)
 		{
 			--InSelf->EditInstance->ElementEditorCount;
@@ -617,17 +873,24 @@ private:
 	}
 
 	/**
-	 * Write the given value back to the element that was copied (optionally emitting change notifications for the owner of the container), provided the container hasn't changed such that the key no longer refers to it.
-	 * If the owner is a template, the change is also propagated to archetype instances whose container is identical to this container (as for set_editor_property).
+	 * Write the given value back to the element that was copied (optionally emitting change notifications for the owner), provided the wrapped value hasn't changed such that the key no longer refers to it.
+	 * If the owner is a template, the change is also propagated to archetype instances whose value is identical to its value (as for set_editor_property).
 	 */
 	static int WriteBackElement(ContainerType* InInstance, const typename FTraits::FElementKey& InKey, PyObject* InValue, const EPropertyAccessChangeNotifyMode InNotifyMode)
 	{
-		// Convert into a temporary rather than directly into the element, as the change notifications may run code that modifies the container
-		typename FTraits::FElementOnScope NewElementValue(FTraits::GetContainerProp(InInstance));
+		// Convert into a temporary rather than directly into the element, as the change notifications may run code that modifies the wrapped value
+		TUniquePtr<typename FTraits::FElementOnScope> NewElementValuePtr = FTraits::MakeElementValue(InInstance, InKey);
+		if (!NewElementValuePtr || !NewElementValuePtr->IsValid())
 		{
-			// Checks the references the value stores as for any other write to the container (the property itself is validated below)
+			PyUtil::SetPythonError(PyExc_Exception, InInstance, TEXT("Internal Error - Failed to allocate the value to write back!"));
+			return -1;
+		}
+		typename FTraits::FElementOnScope& NewElementValue = *NewElementValuePtr;
+		const FPyWrapperOwnerContext WriteOwnerContext = FTraits::GetWriteOwnerContext(InInstance, InKey);
+		{
+			// Checks the references the value stores as for any other write to the property being written (the property itself is validated below)
 			// Only open for the conversion, as the change notifications later on must not be checked against this write
-			PyUtil::FWriteScope WriteScope(InInstance->OwnerContext, PyUtil::FWriteScope::EContainerWrite::Store);
+			PyUtil::FWriteScope WriteScope(WriteOwnerContext, PyUtil::FWriteScope::EContainerWrite::Store);
 			if (!NewElementValue.SetValue(InValue, *PyUtil::GetErrorContext(InInstance)))
 			{
 				WriteScope.RaiseIfDenied(InInstance);
@@ -649,22 +912,24 @@ private:
 			return -1;
 		}
 
-		// Writing back the element edits the container property on its owner, so must be permitted in the same way as set_editor_property
-		if (!PyUtil::ValidateCanEditOwnerProperty(InInstance->OwnerContext, *PyUtil::GetErrorContext(InInstance)))
+		// Writing back the element edits the property described by the write owner context, so must be permitted in the same way as set_editor_property
+		if (!PyUtil::ValidateCanEditOwnerProperty(WriteOwnerContext, *PyUtil::GetErrorContext(InInstance)))
 		{
 			return -1;
 		}
 
-		TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify = InInstance->OwnerContext.BuildChangeNotify(InNotifyMode);
+		// Writing back to a copy (eg, the value of another editor) must not notify the owner of the copy; that happens when the copy itself is written back
+		const EPropertyAccessChangeNotifyMode WriteNotifyMode = PyUtil::IsWrappedCopy((PyObject*)InInstance) ? EPropertyAccessChangeNotifyMode::Never : InNotifyMode;
+		TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify = WriteOwnerContext.BuildChangeNotify(WriteNotifyMode);
 		if (ChangeNotify)
 		{
 			ChangeNotify->ChangeType = EPropertyChangeType::ValueSet;
-			ChangeNotify->ElementIndicesMap.Add(FTraits::GetContainerProp(InInstance)->GetName(), FTraits::GetElementNotifyIndex(InInstance, InKey));
+			FTraits::AddElementNotifyInfo(InInstance, InKey, *ChangeNotify);
 		}
 
 		// Not recomputed after the pre-change notification, as the post-change notification must match it (as for EmitPropertyChangeNotifications)
 		// A notification handler that changes the element is still detected, as FindElementPtr validates the element against the snapshot of the key before it's written
-		const bool bIdenticalValue = ElementProp->Identical(ElementPtr, NewElementValue.GetValue(), PPF_None);
+		const bool bIdenticalValue = PyWrapperElementEditorUtil::IsCompleteValueIdentical(ElementProp, ElementPtr, NewElementValue.GetValue());
 
 		enum class EWriteResult : uint8
 		{
@@ -694,9 +959,10 @@ private:
 			}
 			else
 			{
-				// Gathered after the pre-change notification, as inheriting the value is decided by comparing against the container before it's written
-				TArray<void*> ArchetypeInstContainerPtrs;
-				PyUtil::GetArchetypeInstancesInheritingOwnerPropertyValue(InInstance->OwnerContext, FTraits::GetContainerPtr(InInstance), ArchetypeInstContainerPtrs);
+				// Gathered after the pre-change notification, as inheriting the value is decided by comparing against the value before it's written
+				void* OwnerValuePtr = FTraits::GetOwnerValuePtr(InInstance, InKey);
+				TArray<void*> ArchetypeInstValuePtrs;
+				PyUtil::GetArchetypeInstancesInheritingOwnerPropertyValue(WriteOwnerContext, OwnerValuePtr, ArchetypeInstValuePtrs);
 
 				ElementProp->CopyCompleteValue(ElementPtrToWrite, NewElementValue.GetValue());
 				WriteResult = EWriteResult::Written;
@@ -705,11 +971,11 @@ private:
 					FTraits::RehashElements(InInstance, InKey, NewElementValue.GetValue());
 				}
 
-				// Each inheriting container was identical to this container before the write, so copying the whole container is equivalent to writing the element
-				// It avoids locating the element in each container, as sets and maps are identical regardless of their order, so the element may have a different index
-				for (void* ArchetypeInstContainerPtr : ArchetypeInstContainerPtrs)
+				// Each inheriting value was identical to this value before the write, so copying the whole value is equivalent to writing the element
+				// It avoids locating the element in each value, as sets and maps are identical regardless of their order, so the element may have a different index
+				for (void* ArchetypeInstValuePtr : ArchetypeInstValuePtrs)
 				{
-					InInstance->OwnerContext.GetOwnerProperty()->CopyCompleteValue(ArchetypeInstContainerPtr, FTraits::GetContainerPtr(InInstance));
+					WriteOwnerContext.GetOwnerProperty()->CopyCompleteValue(ArchetypeInstValuePtr, OwnerValuePtr);
 				}
 			}
 		}
@@ -920,11 +1186,11 @@ struct TPyWrapperElementEditIterator
 	}
 };
 
-/** Initialize the Python type for the element editor of the given container type */
-template <typename ContainerType>
+/** Initialize the Python type for the element editor of the given wrapped type (and traits) */
+template <typename ContainerType, typename TraitsType = TPyWrapperElementEditorTraits<ContainerType>>
 PyTypeObject InitializePyWrapperElementEditorType(const char* InTypeName, const char* InTypeDoc)
 {
-	typedef TPyWrapperElementEditor<ContainerType> FEditorType;
+	typedef TPyWrapperElementEditor<ContainerType, TraitsType> FEditorType;
 
 	struct FFuncs
 	{
@@ -986,12 +1252,12 @@ PyTypeObject InitializePyWrapperElementEditorType(const char* InTypeName, const 
 
 	static PyMethodDef PyMethods[] = {
 		{ "__enter__", PyCFunctionCast(&FMethods::Enter), METH_NOARGS, "__enter__(self) -> Any -- copy the value being edited, returning this editor" },
-		{ "__exit__", PyCFunctionCast(&FMethods::Exit), METH_VARARGS, "__exit__(self, exc_type, exc_value, traceback) -> bool -- write the value back to the Unreal container, unless an exception was raised" },
+		{ "__exit__", PyCFunctionCast(&FMethods::Exit), METH_VARARGS, "__exit__(self, exc_type, exc_value, traceback) -> bool -- write the value back, unless an exception was raised" },
 		{ nullptr, nullptr, 0, nullptr }
 	};
 
 	static PyGetSetDef PyGetSets[] = {
-		{ PyCStrCast("value"), (getter)&FGetSets::GetValue, (setter)&FGetSets::SetValue, PyCStrCast("the value being edited (a copy of the element), which is written back to the Unreal container on exit; edit it in place, or assign a new value (eg, for immutable types)"), nullptr },
+		{ PyCStrCast("value"), (getter)&FGetSets::GetValue, (setter)&FGetSets::SetValue, PyCStrCast("the value being edited (a copy), which is written back on exit; edit it in place, or assign a new value (eg, for immutable types)"), nullptr },
 		{ nullptr, nullptr, nullptr, nullptr, nullptr }
 	};
 

@@ -160,26 +160,17 @@ FWriteScope::FWriteScope(const FPyWrapperOwnerContext& InContainerOwner, const E
 		return;
 	}
 
-	// The property is held by an object or a struct; a container nested in another container has neither, and
-	// gets the property-only check.
-	const void* OwnerData = nullptr;
-	if (PyObject_IsInstance(OwnerPyObject, (PyObject*)&PyWrapperObjectType) == 1)
+	if (PyObject_TypeCheck(OwnerPyObject, &PyWrapperObjectType) && !((FPyWrapperObject*)OwnerPyObject)->ObjectInstance)
 	{
-		const UObject* OwnerInstance = ((FPyWrapperObject*)OwnerPyObject)->ObjectInstance;
-		if (!OwnerInstance)
-		{
-			return;
-		}
-		OwnerStruct = OwnerInstance->GetClass();
-		OwnerData = OwnerInstance;
+		return;
 	}
-	else if (PyObject_IsInstance(OwnerPyObject, (PyObject*)&PyWrapperStructType) == 1)
-	{
-		const FPyWrapperStruct* OwnerStructWrapper = (FPyWrapperStruct*)OwnerPyObject;
-		OwnerStruct = OwnerStructWrapper->ScriptStruct;
-		OwnerData = OwnerStructWrapper->StructInstance;
-	}
-	OwnerObject = InContainerOwner.FindChangeNotifyObject();
+
+	// The property is held by an object (or the sparse class data of its class) or a struct, resolved as ValidateCanEditOwnerProperty does;
+	// a container nested in another container has neither, and gets the property-only check.
+	void* OwnerData = nullptr;
+	ResolveOwnerPropertyContainer(InContainerOwner, OwnerStruct, OwnerData);
+	// The object is found through any copies (eg, the value of an element editor), as that is what the copy is written back to (as for ValidateCanEditOwnerProperty)
+	OwnerObject = GetOwnerObject(OwnerPyObject);
 
 	// As for a write to the property itself, which has no flags to make it read-only or protected if it is exposed only by Python meta-data
 	const bool bPythonMetaDataOnly = PyGenUtil::IsPythonMetaDataOnlyProperty(Property);

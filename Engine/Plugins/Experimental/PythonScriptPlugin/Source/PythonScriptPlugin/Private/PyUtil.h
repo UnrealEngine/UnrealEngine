@@ -510,6 +510,17 @@ namespace PyUtil
 	 */
 	void ResetCopyOwner(PyObject* InPyObj);
 
+	/** Given a Python object, set its owner if it's a wrapped copy (eg, so that edits to the copy are validated against the owner of the value it was copied from) */
+	void SetCopyOwner(PyObject* InPyObj, const FPyWrapperOwnerContext& InOwnerContext);
+
+	/** Whether the given Python object is a wrapped copy (a struct, container or delegate that owns its memory, rather than referencing memory belonging to its owner) */
+	bool IsWrappedCopy(PyObject* InPyObj);
+
+	/**
+	 * Validate that the given property can be read from the given struct, using the same gate as GetPropertyValue but without getting the value (will set an error state on failure).
+	 */
+	bool ValidateCanGetPropertyValue(const UStruct* InStruct, const FProperty* InProp, const char* InAttributeName, const TCHAR* InErrorCtxt);
+
 	/** Get the current value of the given property from the given struct */
 	PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, const FProperty* InProp, const char *InAttributeName, PyObject* InOwnerPyObject, const TCHAR* InErrorCtxt);
 
@@ -536,6 +547,26 @@ namespace PyUtil
 	 * Parameters are as for SetPropertyValue.
 	 */
 	bool ValidateCanSetPropertyValue(const UStruct* InStruct, void* InStructData, const FProperty* InProp, const char *InAttributeName, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const UObject* InOwnerObject, const EPropertyWriteKind InWriteKind = EPropertyWriteKind::Edit);
+
+	/**
+	 * Get the struct that holds the given property of the given object.
+	 * This is the class of the object, or the sparse class data struct of its class if the property is from the sparse class data.
+	 */
+	const UStruct* GetObjectPropertyOwnerStruct(const UObject* InObject, const FProperty* InProp);
+
+	/**
+	 * Get the memory that holds the given property of the given object.
+	 * This is the object, or the sparse class data of its class if the property is from the sparse class data (which is only created if bInCreate is true).
+	 * @return null if the property is from the sparse class data and it doesn't exist (and wasn't created).
+	 */
+	void* GetObjectPropertyContainer(UObject* InObject, const FProperty* InProp, const bool bInCreate);
+
+	/**
+	 * Resolve the struct and memory that hold the property described by the given owner context, when its owner is a wrapped object or struct.
+	 * For an object, a property from the sparse class data of its class is held by the sparse class data (which is never created by this).
+	 * @return false if the owner isn't a wrapped object or struct, or the memory that would hold the property doesn't exist.
+	 */
+	bool ResolveOwnerPropertyContainer(const FPyWrapperOwnerContext& InOwnerContext, const UStruct*& OutOwnerStruct, void*& OutOwnerData);
 
 	/**
 	 * Validate that the property described by the given owner context can be edited on its owner, as if it were being set via set_editor_property (will set an error state on failure).

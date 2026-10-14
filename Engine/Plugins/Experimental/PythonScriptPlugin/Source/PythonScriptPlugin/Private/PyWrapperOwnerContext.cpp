@@ -99,6 +99,12 @@ TUniquePtr<FPropertyAccessChangeNotify> FPyWrapperOwnerContext::BuildChangeNotif
 
 			if (PyObject_TypeCheck(PyObj, &PyWrapperStructType))
 			{
+				// A struct that owns its memory is a copy (eg, made by an element editor), and edits to a copy must not notify its owner; that happens when the copy is written back
+				if (((FPyWrapperStruct*)PyObj)->bOwnsStructInstance)
+				{
+					break;
+				}
+
 				// Found a struct, recurse up the chain
 				OwnerContext = ((FPyWrapperStruct*)PyObj)->OwnerContext;
 				continue;
@@ -135,6 +141,12 @@ UObject* FPyWrapperOwnerContext::FindChangeNotifyObject() const
 
 		if (PyObject_TypeCheck(PyObj, &PyWrapperStructType))
 		{
+			// A struct that owns its memory is a copy, and edits to a copy must not notify its owner (as for BuildChangeNotify)
+			if (((FPyWrapperStruct*)PyObj)->bOwnsStructInstance)
+			{
+				break;
+			}
+
 			// Found a struct, recurse up the chain
 			OwnerContext = ((FPyWrapperStruct*)PyObj)->OwnerContext;
 			continue;

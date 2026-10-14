@@ -2,6 +2,7 @@
 
 #include "PyWrapperStruct.h"
 #include "PyWrapperInstancedStruct.h"
+#include "PyWrapperElementEditor.h"
 #include "PyWrapperTypeRegistry.h"
 #include "PyGIL.h"
 #include "PyCore.h"
@@ -19,6 +20,8 @@
 
 #if WITH_PYTHON
 
+extern PyTypeObject PyWrapperStructPropertyEditorType;
+
 void InitializePyWrapperStruct(PyGenUtil::FNativePythonModule& ModuleInfo)
 {
 	if (PyType_Ready(&PyWrapperStructType) == 0)
@@ -27,6 +30,8 @@ void InitializePyWrapperStruct(PyGenUtil::FNativePythonModule& ModuleInfo)
 		FPyWrapperStructMetaData::SetMetaData(&PyWrapperStructType, &MetaData);
 		ModuleInfo.AddType(&PyWrapperStructType);
 	}
+
+	PyType_Ready(&PyWrapperStructPropertyEditorType);
 }
 
 const IPyWrapperStructAllocationPolicy* GetPyWrapperStructAllocationPolicy(UScriptStruct* InStruct)
@@ -62,6 +67,7 @@ FPyWrapperStruct* FPyWrapperStruct::New(PyTypeObject* InType)
 		Self->ScriptStruct = nullptr;
 		Self->StructInstance = nullptr;
 		Self->bOwnsStructInstance = false;
+		Self->ElementEditorCount = 0;
 	}
 	return Self;
 }
@@ -76,6 +82,11 @@ void FPyWrapperStruct::Free(FPyWrapperStruct* InSelf)
 
 int FPyWrapperStruct::Init(FPyWrapperStruct* InSelf)
 {
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount))
+	{
+		return -1;
+	}
+
 	Deinit(InSelf);
 
 	const int BaseInit = FPyWrapperBase::Init(InSelf);
@@ -124,6 +135,11 @@ int FPyWrapperStruct::Init(FPyWrapperStruct* InSelf)
 int FPyWrapperStruct::Init(FPyWrapperStruct* InSelf, const FPyWrapperOwnerContext& InOwnerContext, UScriptStruct* InStruct, void* InValue, const EPyConversionMethod InConversionMethod)
 {
 	InOwnerContext.AssertValidConversionMethod(InConversionMethod);
+
+	if (!PyWrapperElementEditorUtil::ValidateNoElementEditors((PyObject*)InSelf, InSelf->ElementEditorCount))
+	{
+		return -1;
+	}
 
 	Deinit(InSelf);
 
@@ -823,6 +839,73 @@ int FPyWrapperStruct::Setter_Impl(FPyWrapperStruct* InSelf, PyObject* InValue, v
 	return SetPropertyValue(InSelf, InValue, Closure->Prop, Closure->GetSetName.GetData());
 }
 
+static PyGenUtil::FGeneratedWrappedProperty FindEditorPropertyImpl(FPyWrapperStruct* InSelf, const FName InPythonPropName)
+{
+	PyGenUtil::FGeneratedWrappedProperty WrappedPropDef;
+
+	const FName ResolvedName = FPyWrapperStructMetaData::ResolvePropertyName(InSelf, InPythonPropName);
+	const FProperty* ResolvedProp = InSelf->ScriptStruct->FindPropertyByName(ResolvedName);
+	if (!ResolvedProp)
+	{
+		ResolvedProp = InSelf->ScriptStruct->CustomFindProperty(ResolvedName);
+	}
+	if (!ResolvedProp)
+	{
+		PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Failed to find property '%s' for attribute '%s' on '%s'"), *ResolvedName.ToString(), *InPythonPropName.ToString(), *InSelf->ScriptStruct->GetName()));
+		return WrappedPropDef;
+	}
+
+	TOptional<FString> PropDeprecationMessage;
+	{
+		FString PropDeprecationMessageStr;
+		if (FPyWrapperStructMetaData::IsPropertyDeprecated(InSelf, InPythonPropName, &PropDeprecationMessageStr))
+		{
+			PropDeprecationMessage = MoveTemp(PropDeprecationMessageStr);
+		}
+	}
+
+	if (PropDeprecationMessage.IsSet())
+	{
+		WrappedPropDef.SetProperty(ResolvedProp, PyGenUtil::FGeneratedWrappedProperty::SPF_None);
+		WrappedPropDef.DeprecationMessage = MoveTemp(PropDeprecationMessage);
+	}
+	else
+	{
+		WrappedPropDef.SetProperty(ResolvedProp);
+	}
+
+	return WrappedPropDef;
+}
+
+/** Traits for editing the properties of a wrapped struct via 'edit_property' and 'modify_property' */
+struct FPyWrapperStructPropertyEditorTraits : public TPyWrapperPropertyEditorTraits<FPyWrapperStruct, FPyWrapperStructPropertyEditorTraits>
+{
+	static PyTypeObject* GetEditorType()
+	{
+		return &PyWrapperStructPropertyEditorType;
+	}
+
+	static PyGenUtil::FGeneratedWrappedProperty FindProperty(FPyWrapperStruct* InInstance, const FName InName)
+	{
+		return FindEditorPropertyImpl(InInstance, InName);
+	}
+
+	static const UStruct* GetPropertyOwnerStruct(FPyWrapperStruct* InInstance, const FProperty* InProp)
+	{
+		return InInstance->ScriptStruct;
+	}
+
+	static void* GetPropertyContainerPtr(FPyWrapperStruct* InInstance, const FProperty* InProp, const bool bInCreate)
+	{
+		return InInstance->StructInstance;
+	}
+};
+
+/** Context manager used to edit a property of a wrapped struct */
+typedef TPyWrapperElementEditor<FPyWrapperStruct, FPyWrapperStructPropertyEditorTraits> FPyWrapperStructPropertyEditor;
+
+PyTypeObject PyWrapperStructPropertyEditorType = InitializePyWrapperElementEditorType<FPyWrapperStruct, FPyWrapperStructPropertyEditorTraits>("StructPropertyEditor", "Type for all Unreal exposed struct property editors");
+
 PyTypeObject InitializePyWrapperStructType()
 {
 	struct FFuncs
@@ -1077,44 +1160,6 @@ PyTypeObject InitializePyWrapperStructType()
 			return FPyWrapperStruct::BreakStruct(InSelf);
 		}
 
-		static PyGenUtil::FGeneratedWrappedProperty FindEditorPropertyImpl(FPyWrapperStruct* InSelf, const FName InPythonPropName)
-		{
-			PyGenUtil::FGeneratedWrappedProperty WrappedPropDef;
-
-			const FName ResolvedName = FPyWrapperStructMetaData::ResolvePropertyName(InSelf, InPythonPropName);
-			const FProperty* ResolvedProp = InSelf->ScriptStruct->FindPropertyByName(ResolvedName);
-			if (!ResolvedProp)
-			{
-				ResolvedProp = InSelf->ScriptStruct->CustomFindProperty(ResolvedName);
-			}
-			if (!ResolvedProp)
-			{
-				PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Failed to find property '%s' for attribute '%s' on '%s'"), *ResolvedName.ToString(), *InPythonPropName.ToString(), *InSelf->ScriptStruct->GetName()));
-				return WrappedPropDef;
-			}
-
-			TOptional<FString> PropDeprecationMessage;
-			{
-				FString PropDeprecationMessageStr;
-				if (FPyWrapperStructMetaData::IsPropertyDeprecated(InSelf, InPythonPropName, &PropDeprecationMessageStr))
-				{
-					PropDeprecationMessage = MoveTemp(PropDeprecationMessageStr);
-				}
-			}
-
-			if (PropDeprecationMessage.IsSet())
-			{
-				WrappedPropDef.SetProperty(ResolvedProp, PyGenUtil::FGeneratedWrappedProperty::SPF_None);
-				WrappedPropDef.DeprecationMessage = MoveTemp(PropDeprecationMessage);
-			}
-			else
-			{
-				WrappedPropDef.SetProperty(ResolvedProp);
-			}
-
-			return WrappedPropDef;
-		}
-
 		static PyObject* GetEditorProperty(FPyWrapperStruct* InSelf, PyObject* InArgs, PyObject* InKwds)
 		{
 			if (!FPyWrapperStruct::ValidateInternalState(InSelf))
@@ -1253,7 +1298,8 @@ PyTypeObject InitializePyWrapperStructType()
 
 			// At this point we know that every property we were asked to set was found, but not that the values are going to be compatible
 			// Checking value coercion is tricky without actually doing the conversion, so we'll assume that this point that we need to do the change notifies
-			UObject* OwnerObjectInstance = InSelf->OwnerContext.FindChangeNotifyObject();
+			// Edits to a copy (eg, made by an element editor) must not notify its owner; that happens when the copy is written back
+			UObject* OwnerObjectInstance = InSelf->bOwnsStructInstance ? nullptr : InSelf->OwnerContext.FindChangeNotifyObject();
 			if (OwnerObjectInstance)
 			{
 				OwnerObjectInstance->PreEditChange(nullptr);
@@ -1364,6 +1410,8 @@ PyTypeObject InitializePyWrapperStructType()
 		{ "get_editor_property", PyCFunctionCast(&FMethods::GetEditorProperty), METH_VARARGS | METH_KEYWORDS, "get_editor_property(self, name: Union[Name, str]) -> object -- get the value of any property visible to the editor" },
 		{ "set_editor_property", PyCFunctionCast(&FMethods::SetEditorProperty), METH_VARARGS | METH_KEYWORDS, "set_editor_property(self, name: Union[Name, str], value: object, notify_mode: PropertyAccessChangeNotifyMode=PropertyAccessChangeNotifyMode.DEFAULT) -> None -- set the value of any property visible to the editor, ensuring that the pre/post change notifications are called" },
 		{ "set_editor_properties", PyCFunctionCast(&FMethods::SetEditorProperties), METH_VARARGS, "set_editor_properties(self, properties: Mapping[str, object]) -> None -- set the value of any properties visible to the editor (from a name->value dict), ensuring that the pre/post change notifications are called" },
+		{ "edit_property", PyCFunctionCast(&FPyWrapperStructPropertyEditor::Edit), METH_VARARGS | METH_KEYWORDS, "edit_property(self, name: Union[Name, str], notify_mode: PropertyAccessChangeNotifyMode = PropertyAccessChangeNotifyMode.DEFAULT) -> ContextManager[Any] -- get a context manager that binds an editor for the given property of this Unreal struct (as for get_editor_property), whose 'value' attribute is a copy that's written back when the 'with' block exits without raising (as for set_editor_property, with edits made to the copy validated against this Unreal struct), emitting change notifications according to notify_mode (by default, only if the value changed) (raises RuntimeError and discards the edit if the property was changed since the editor was created)" },
+		{ "modify_property", PyCFunctionCast(&FPyWrapperStructPropertyEditor::Modify), METH_VARARGS | METH_KEYWORDS, "modify_property(self, name: Union[Name, str], func: Callable[[Any], None], notify_mode: PropertyAccessChangeNotifyMode = PropertyAccessChangeNotifyMode.DEFAULT) -> None -- call func with an editor whose 'value' attribute is a copy of the given property of this Unreal struct (as for get_editor_property), and write it back if func doesn't raise (as for set_editor_property, with edits made to the copy validated against this Unreal struct), emitting change notifications according to notify_mode (by default, only if the value changed) (raises RuntimeError and discards the edit if the property was changed since the editor was created)" },
 		{ "export_text", PyCFunctionCast(&FMethods::ExportToText), METH_NOARGS, "export_text(self) -> str -- exports the content of the Unreal struct of this type" },
 		{ "import_text", PyCFunctionCast(&FMethods::ImportFromText), METH_VARARGS | METH_KEYWORDS, "import_text(self, content: str) -> bool -- imports the provided string into the Unreal struct" },
 		{ nullptr, nullptr, 0, nullptr }

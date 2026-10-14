@@ -102,6 +102,17 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	TOptional<FString> OptionalString;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	bool bEditConditionEnabled = false;
+
+	/** Only editable when bEditConditionEnabled is true, to test that the element editors use the same editor property-access gate as set_editor_property */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal", meta = (EditCondition = "bEditConditionEnabled"))
+	int32 EditConditionInt = 0;
+
+	/** Only editable on instances, to test that writes to a container within a copy are gated against the object the copy is written back to */
+	UPROPERTY(EditInstanceOnly, Category = "Python|Internal")
+	TArray<int32> IntArrayInstanceOnly;
 };
 
 /**
@@ -302,6 +313,13 @@ struct FPyTestClassSparseData
 public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Python|Internal")
 	int32 IntFromSparseData = 0;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Python|Internal")
+	bool bSparseEditConditionEnabled = false;
+
+	/** Only editable when bSparseEditConditionEnabled is true, to test that writes to sparse class data are gated against the sparse class data */
+	UPROPERTY(EditDefaultsOnly, Category = "Python|Internal", meta = (EditCondition = "bSparseEditConditionEnabled"))
+	TArray<int32> SparseEditConditionArray;
 };
 
 /**
@@ -427,6 +445,16 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	TOptional<FString> OptionalString;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	bool bEditConditionEnabled = false;
+
+	/** Only editable when bEditConditionEnabled is true, to test that the element editors use the same editor property-access gate as set_editor_property */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal", meta = (EditCondition = "bEditConditionEnabled"))
+	int32 EditConditionInt = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	TOptional<FPyTestStruct> OptionalStruct;
 
 	/** Number of change notifications received (only updated in editor builds) */
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
