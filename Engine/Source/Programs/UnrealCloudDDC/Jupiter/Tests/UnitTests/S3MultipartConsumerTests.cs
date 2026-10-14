@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -10,7 +9,6 @@ using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
 using Jupiter.Common;
-using Jupiter.Common.Implementation;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
 using Microsoft.AspNetCore.Builder;
@@ -119,7 +117,11 @@ public class S3MultipartConsumerTests
 				app.Use((context, next) =>
 				{
 					// Register before cleanup so this runs after it, in reverse registration order.
-					context.Response.OnCompleted(() => { completed.SetResult(); return Task.CompletedTask; });
+					context.Response.OnCompleted(() =>
+					{
+						completed.SetResult();
+						return Task.CompletedTask;
+					});
 					return next(context);
 				});
 				app.UseMiddleware<RequestDisposalMiddleware>();
@@ -183,7 +185,11 @@ public class S3MultipartConsumerTests
 				app.Use((context, next) =>
 				{
 					TaskCompletionSource requestCompleted = completed;
-					context.Response.OnCompleted(() => { requestCompleted.SetResult(); return Task.CompletedTask; });
+					context.Response.OnCompleted(() =>
+					{
+						requestCompleted.SetResult();
+						return Task.CompletedTask;
+					});
 					IHttpResponseFeature response = context.Features.Get<IHttpResponseFeature>()!;
 					context.Features.Set<IHttpResponseFeature>(new CountingResponseFeature(response));
 					return next(context);

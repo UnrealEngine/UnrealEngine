@@ -40,12 +40,22 @@ namespace Jupiter.Tests.Unit
 					.Returns(async () =>
 					{
 						int count = Interlocked.Increment(ref uploads);
-						if (expireDuringFlush && count == 1) { await deadline.CancelAsync(); }
-						if (failFirstFlush && count == 1) { throw new IOException("failed upload"); }
+						if (expireDuringFlush && count == 1)
+						{
+							await deadline.CancelAsync();
+						}
+						if (failFirstFlush && count == 1)
+						{
+							throw new IOException("failed upload");
+						}
 					});
 				ServiceCollection services = new();
 				services.AddLogging();
-				services.Configure<DataStoreSettings>(settings => { settings.Enabled = true; settings.RootDir = root; });
+				services.Configure<DataStoreSettings>(settings =>
+				{
+					settings.Enabled = true;
+					settings.RootDir = root;
+				});
 				services.Configure<UnrealCloudDDCSettings>(settings => settings.DataStoreImplementation = UnrealCloudDDCSettings.DataStoreImplementations.Filesystem);
 				services.Configure<GCSettings>(_ => { });
 				services.AddSingleton(store.Object);
@@ -72,37 +82,76 @@ namespace Jupiter.Tests.Unit
 					// case, cover both existing open segments and a callback that creates logs after cancellation.
 					using TestWork work = new(async token =>
 					{
-						if (expireDuringDrain && !finishAfterDeadline) { await AppendAsync(token); }
+						if (expireDuringDrain && !finishAfterDeadline)
+						{
+							await AppendAsync(token);
+						}
 						entered.SetResult();
-						if (finishAfterDeadline) { await release.Task; }
-						else { await release.Task.WaitAsync(token); }
-						if (!expireDuringDrain || finishAfterDeadline) { await AppendAsync(CancellationToken.None); }
+						if (finishAfterDeadline)
+						{
+							await release.Task;
+						}
+						else
+						{
+							await release.Task.WaitAsync(token);
+						}
+						if (!expireDuringDrain || finishAfterDeadline)
+						{
+							await AppendAsync(CancellationToken.None);
+						}
 					});
 					Assert.IsTrue(refreshes.TryEnqueue(work));
 					await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 					// With an expired token and no logs yet, an unjoined drain would complete the hook
 					// synchronously. It must instead wait for this callback's late appends before flushing.
-					if (finishAfterDeadline) { await deadline.CancelAsync(); }
+					if (finishAfterDeadline)
+					{
+						await deadline.CancelAsync();
+					}
 					Task stop = logs.StopAsync(deadline.Token);
 					try
 					{
 						Assert.IsFalse(stop.IsCompleted);
 						Assert.AreEqual(0, uploads);
-						if (expireDuringDrain) { await deadline.CancelAsync(); }
+						if (expireDuringDrain)
+						{
+							await deadline.CancelAsync();
+						}
 					}
-					finally { if (!expireDuringDrain || finishAfterDeadline) { release.TrySetResult(); } }
-					if (failFirstFlush) { await Assert.ThrowsAsync<AggregateException>(() => stop.WaitAsync(TimeSpan.FromSeconds(10))); }
-					else { await stop.WaitAsync(TimeSpan.FromSeconds(10)); }
+					finally
+					{
+						if (!expireDuringDrain || finishAfterDeadline)
+						{
+							release.TrySetResult();
+					}
+					}
+					if (failFirstFlush)
+					{
+						await Assert.ThrowsAsync<AggregateException>(() => stop.WaitAsync(TimeSpan.FromSeconds(10)));
+					}
+					else
+					{
+						await stop.WaitAsync(TimeSpan.FromSeconds(10));
+					}
 					Assert.AreEqual(expectedUploads, uploads);
 					await refreshes.IdleTask.WaitAsync(TimeSpan.FromSeconds(10));
 					Assert.AreEqual(0, refreshes.PendingCount);
-					if (failFirstFlush) { await Assert.ThrowsAsync<AggregateException>(() => logs.StopAsync(default)); }
-					else { await logs.StopAsync(default); }
+					if (failFirstFlush)
+					{
+						await Assert.ThrowsAsync<AggregateException>(() => logs.StopAsync(default));
+					}
+					else
+					{
+						await logs.StopAsync(default);
+					}
 					Assert.AreEqual(expectedUploads, uploads, "repeated stop must not flush again");
 				}
 				finally
 				{
-					foreach (IDataStoreTableLog log in logs.GetAllLogs()) { ((IDisposable)log).Dispose(); }
+					foreach (IDataStoreTableLog log in logs.GetAllLogs())
+					{
+						((IDisposable)log).Dispose();
+					}
 				}
 			}
 			finally
@@ -118,7 +167,11 @@ namespace Jupiter.Tests.Unit
 			options.SetupGet(x => x.CurrentValue).Returns(new DataStoreSettings());
 			await using DataStoreRefreshService refreshes = new(options.Object, NullLogger<DataStoreRefreshService>.Instance);
 			TaskCompletionSource entered = Signal();
-			using TestWork work = new(async token => { entered.SetResult(); await Task.Delay(Timeout.InfiniteTimeSpan, token); });
+			using TestWork work = new(async token =>
+			{
+				entered.SetResult();
+				await Task.Delay(Timeout.InfiniteTimeSpan, token);
+			});
 			Assert.IsTrue(refreshes.TryEnqueue(work));
 			await refreshes.StartAsync(default);
 			await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -138,9 +191,17 @@ namespace Jupiter.Tests.Unit
 			options.SetupGet(x => x.CurrentValue).Returns(new DataStoreSettings { BackgroundRefreshConcurrency = 1 });
 			await using DataStoreRefreshService refreshes = new(options.Object, NullLogger<DataStoreRefreshService>.Instance);
 			TaskCompletionSource entered = Signal(), release = Signal();
-			using TestWork executing = new(async _ => { entered.SetResult(); await release.Task; });
+			using TestWork executing = new(async _ =>
+			{
+				entered.SetResult();
+				await release.Task;
+			});
 			bool queuedExecuted = false;
-			using TestWork queued = new(_ => { queuedExecuted = true; return Task.CompletedTask; });
+			using TestWork queued = new(_ =>
+			{
+				queuedExecuted = true;
+				return Task.CompletedTask;
+			});
 			Assert.IsTrue(refreshes.TryEnqueue(executing));
 			await refreshes.StartAsync(default);
 			await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -153,7 +214,10 @@ namespace Jupiter.Tests.Unit
 				Assert.IsFalse(drain.IsCompleted, "cancellation must not detach the executing callback");
 				Assert.IsFalse(executing.Disposed);
 			}
-			finally { release.TrySetResult(); }
+			finally
+			{
+				release.TrySetResult();
+			}
 			await Assert.ThrowsAsync<OperationCanceledException>(() => drain.WaitAsync(TimeSpan.FromSeconds(10)));
 			Assert.IsTrue(executing.Disposed);
 			Assert.IsTrue(queued.Disposed);
@@ -168,7 +232,11 @@ namespace Jupiter.Tests.Unit
 			options.SetupGet(x => x.CurrentValue).Returns(new DataStoreSettings());
 			await using DataStoreRefreshService refreshes = new(options.Object, NullLogger<DataStoreRefreshService>.Instance);
 			bool executed = false;
-			using TestWork work = new(_ => { executed = true; return Task.CompletedTask; });
+			using TestWork work = new(_ =>
+			{
+				executed = true;
+				return Task.CompletedTask;
+			});
 			Assert.IsTrue(refreshes.TryEnqueue(work));
 
 			await refreshes.DrainAsync(default).WaitAsync(TimeSpan.FromSeconds(10));
@@ -239,10 +307,16 @@ namespace Jupiter.Tests.Unit
 			public override async Task<bool> OnPollAsync(object state, CancellationToken cancellationToken)
 			{
 				Entered.SetResult();
-				try { await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken); }
+				try
+				{
+					await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+				}
 				finally
 				{
-					if (HoldAfterCancellation) { await Release.Task; }
+					if (HoldAfterCancellation)
+					{
+						await Release.Task;
+					}
 					_exited = true;
 				}
 				return true;
@@ -251,7 +325,10 @@ namespace Jupiter.Tests.Unit
 			{
 				Hooks++;
 				JoinedBeforeHook = _exited;
-				if (CancelHook) { throw new OperationCanceledException(cancellationToken); }
+				if (CancelHook)
+				{
+					throw new OperationCanceledException(cancellationToken);
+				}
 				return Task.CompletedTask;
 			}
 		}

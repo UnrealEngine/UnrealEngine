@@ -623,5 +623,4 @@ namespace Jupiter.FunctionalTests.Builds
 
 		protected override int MemoryBufferThreshold => int.MaxValue;
 	}
-
 }

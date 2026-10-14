@@ -45,17 +45,6 @@ namespace Jupiter
 		/// </summary>
 		private static readonly ConcurrentDictionary<string, CronService> s_running = new ConcurrentDictionary<string, CronService>(StringComparer.Ordinal);
 
-		/// <summary>
-		/// How long ago each cron service last completed a pass. This is the signal that a scheduled job has silently
-		/// stopped firing, which is otherwise invisible - there is no request to fail and no error to log.
-		/// </summary>
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1823:Avoid unused private fields", Justification = "Creating the observable gauge is the point; it is driven by its callback, never read")]
-		private static readonly ObservableGauge<double> s_secondsSinceLastSuccess = s_meter.CreateObservableGauge(
-			"cron.seconds_since_last_success",
-			ObserveSecondsSinceLastSuccess,
-			unit: "s",
-			description: "Seconds since a cron service last completed a pass, counted from process start until the first one. Climbing past the interval of the schedule means the service has stopped firing.");
-
 		private readonly string _serviceName;
 		private readonly IOptionsMonitor<JupiterSettings> _jupiterSettings;
 		private readonly ILogger _logger;
@@ -90,6 +79,16 @@ namespace Jupiter
 		private Task? _loop;
 		private int _stopped;
 		private bool _disposed;
+
+		static CronService()
+		{
+			// The meter retains the observable gauge and invokes its callback.
+			s_meter.CreateObservableGauge(
+				"cron.seconds_since_last_success",
+				ObserveSecondsSinceLastSuccess,
+				unit: "s",
+				description: "Seconds since a cron service last completed a pass, counted from process start until the first one. Climbing past the interval of the schedule means the service has stopped firing.");
+		}
 
 		protected CronService(string serviceName, IOptionsMonitor<JupiterSettings> jupiterSettings, ILogger logger)
 		{

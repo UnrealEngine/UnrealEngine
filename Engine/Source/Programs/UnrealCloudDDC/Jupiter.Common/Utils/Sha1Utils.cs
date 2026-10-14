@@ -68,7 +68,7 @@ namespace Jupiter
 		/// 20-byte key cost twenty dependent operations to hash - paid on every dictionary probe, of which a single
 		/// large partition hydration performs about fifteen million.
 		///
-		/// Deliberately length generic rather than assuming the 20 bytes a content hash holds: <see cref="ContentHash"/>
+		/// Deliberately length generic rather than assuming the 20 bytes a content hash holds: <see cref="Jupiter.Implementation.ContentHash"/>
 		/// does not enforce its length, and callers do hash short arrays, so reading fixed-size words without checking
 		/// what is left would read out of bounds.
 		/// </summary>

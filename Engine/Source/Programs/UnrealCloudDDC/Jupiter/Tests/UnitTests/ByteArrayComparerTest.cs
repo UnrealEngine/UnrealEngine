@@ -58,7 +58,7 @@ namespace Jupiter.Tests.Unit
 		/// <summary>
 		/// The hash consumes whole words where it can, so every length either side of a word boundary has to be exercised
 		/// - a version that read fixed-size words without checking what was left would read out of bounds here.
-		/// <see cref="ContentHash"/> does not enforce its 20-byte length, so short arrays genuinely do reach this.
+		/// <see cref="Jupiter.Implementation.ContentHash"/> does not enforce its 20-byte length, so short arrays genuinely do reach this.
 		/// </summary>
 		[TestMethod]
 		public void HashHandlesEveryLengthAroundAWordBoundary()

@@ -81,7 +81,11 @@ namespace Jupiter.Tests.Unit
 			using Fixture fixture = new();
 			fixture.Log.Append = _ => Task.FromException(new InvalidOperationException("append failed"));
 			bool callbackRan = false;
-			using DataStoreTablePartition<DataStoreBlobRecord> partition = fixture.CreatePartition((_, _, _) => { callbackRan = true; return Task.CompletedTask; });
+			using DataStoreTablePartition<DataStoreBlobRecord> partition = fixture.CreatePartition((_, _, _) =>
+			{
+				callbackRan = true;
+				return Task.CompletedTask;
+			});
 			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => partition.InsertAsync(new DataStorePartitionKey(new byte[20]), new DataStoreBlobRecord(new ContentId(new byte[20]), 1, 1), true, default));
 			Assert.IsFalse(callbackRan);
 			Assert.AreEqual(1, probe.Operations("datastore.update_log").Length);
@@ -241,12 +245,18 @@ namespace Jupiter.Tests.Unit
 			{
 				_listener.InstrumentPublished = (instrument, listener) =>
 				{
-					if (instrument.Meter.Name == DataStoreTelemetry.Name) { listener.EnableMeasurementEvents(instrument); }
+					if (instrument.Meter.Name == DataStoreTelemetry.Name)
+					{
+						listener.EnableMeasurementEvents(instrument);
+					}
 				};
 				_listener.SetMeasurementEventCallback<double>((instrument, value, tags, _) => _measurements.Enqueue(new(instrument.Name, value, tags.ToArray().ToDictionary(t => t.Key, t => t.Value))));
 				_listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
 				{
-					if (instrument.Name == "datastore.partition.hydration.waits") { Interlocked.Add(ref _coldEncounters, value); }
+					if (instrument.Name == "datastore.partition.hydration.waits")
+					{
+						Interlocked.Add(ref _coldEncounters, value);
+					}
 					if (instrument.Name == "datastore.partition.hydration.slow_waits")
 					{
 						_measurements.Enqueue(new(instrument.Name, value, tags.ToArray().ToDictionary(t => t.Key, t => t.Value)));
@@ -258,7 +268,11 @@ namespace Jupiter.Tests.Unit
 				_activities.ActivityStopped = Activities.Enqueue;
 				ActivitySource.AddActivityListener(_activities);
 			}
-			public void Dispose() { _listener.Dispose(); _activities.Dispose(); }
+			public void Dispose()
+			{
+				_listener.Dispose();
+				_activities.Dispose();
+			}
 		}
 
 		private sealed class Fixture : IDisposable

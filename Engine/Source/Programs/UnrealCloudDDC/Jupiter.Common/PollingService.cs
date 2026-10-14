@@ -183,7 +183,10 @@ namespace Jupiter
 				{
 					// OnPollAsync runs synchronously inside the timer callback. Join all writes regardless
 					// of the caller deadline, then always give the final durability hook a chance to run.
-					if (timer != null) { await timer.DisposeAsync(); }
+					if (timer != null)
+					{
+						await timer.DisposeAsync();
+					}
 				}
 				finally
 				{
