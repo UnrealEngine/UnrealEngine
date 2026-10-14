@@ -1126,6 +1126,7 @@ namespace UnrealBuildTool
 			return ProcessPluginNode(Architecture, NodeName, Input, ref XMLDummy);
 		}
 
+		[SuppressMessage("Maintainability", "CA1505:Avoid unmaintainable code", Justification = "@TODO Refactor into smaller methods")]
 		public string ProcessPluginNode(string Architecture, string NodeName, string Input, ref XDocument XMLWork)
 		{
 			// add all instructions to execution list

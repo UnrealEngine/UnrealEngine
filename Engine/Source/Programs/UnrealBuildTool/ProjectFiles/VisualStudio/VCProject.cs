@@ -932,6 +932,7 @@ namespace UnrealBuildTool
 		}
 
 		/// Implements Project interface
+		[SuppressMessage("Maintainability", "CA1505:Avoid unmaintainable code", Justification = "@TODO Refactor into smaller methods")]
 		public override bool WriteProjectFile(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations, PlatformProjectGeneratorCollection PlatformProjectGenerators, ILogger Logger)
 		{
 			string ProjectName = ProjectFilePath.GetFileNameWithoutExtension();

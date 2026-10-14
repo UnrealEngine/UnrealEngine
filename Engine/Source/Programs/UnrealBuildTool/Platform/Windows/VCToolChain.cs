@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.Versioning;
 using System.Text;
 using System.Xml.Linq;
@@ -433,6 +434,7 @@ namespace UnrealBuildTool
 			Arguments.Add($"-resource-dir=\"{NormalizeCommandLinePath(EnvVars.ClangResourceDir, CompileEnvironment.RootPaths)}\"");
 		}
 
+		[SuppressMessage("Maintainability", "CA1505:Avoid unmaintainable code", Justification = "@TODO Refactor into smaller methods")]
 		protected virtual void AppendCLArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
 			// Prevents the compiler from searching for include files in directories specified in the PATH and INCLUDE environment variables

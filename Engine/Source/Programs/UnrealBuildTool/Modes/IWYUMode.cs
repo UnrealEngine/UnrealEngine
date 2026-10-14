@@ -2,6 +2,7 @@
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 using EpicGames.Core;
@@ -451,6 +452,7 @@ namespace UnrealBuildTool
 		/// <param name="Arguments">Command line arguments</param>
 		/// <returns>Exit code</returns>
 		/// <param name="Logger"></param>
+		[SuppressMessage("Maintainability", "CA1505:Avoid unmaintainable code", Justification = "@TODO Refactor into smaller methods")]
 		public async Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
@@ -1907,6 +1909,7 @@ namespace UnrealBuildTool
 			return false;
 		}
 
+		[SuppressMessage("Maintainability", "CA1505:Avoid unmaintainable code", Justification = "@TODO Refactor into smaller methods")]
 		int UpdateFiles(Dictionary<string, IWYUInfo> Infos, HashSet<string> ValidPaths, string PlatformHeaderName, ILogger Logger)
 		{
 			SortedDictionary<string, List<string>>? sortedLog = null;
