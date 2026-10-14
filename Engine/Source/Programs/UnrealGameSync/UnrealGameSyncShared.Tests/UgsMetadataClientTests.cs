@@ -37,7 +37,7 @@ namespace UnrealGameSync.Tests
   ""sequenceNumber"": 639265025957475200,
   ""items"": [
     { ""change"": 58816202, ""project"": """",
-      ""badges"": [ { ""name"": ""EdTest"", ""url"": ""https://horde.devtools.epicgames.com/job/6abf0b7c3d0e231674bdbcee?label=17"", ""state"": ""Starting"" },
+      ""badges"": [ { ""name"": ""EdTest"", ""url"": ""https://horde.example.com/job/6abf0b7c3d0e231674bdbcee?label=17"", ""state"": ""Starting"" },
                     { ""name"": ""CanEcoCoronado"", ""state"": ""Success"" } ],
       ""users"": [ { ""user"": ""some.user"", ""syncTime"": 639264783692713500 }, { ""user"": ""other.user"", ""vote"": ""Good"", ""starred"": true } ] },
     { ""change"": 58816060, ""project"": """", ""badges"": [ { ""name"": ""Merge"", ""state"": ""Warning"" } ] }
@@ -80,7 +80,7 @@ namespace UnrealGameSync.Tests
 			Assert.Equal("", first.Project);
 			Assert.NotNull(first.Badges);
 			Assert.Equal(UgsBadgeState.Starting, first.Badges![0].State);
-			Assert.Equal("https://horde.devtools.epicgames.com/job/6abf0b7c3d0e231674bdbcee?label=17", first.Badges[0].Url!.ToString());
+			Assert.Equal("https://horde.example.com/job/6abf0b7c3d0e231674bdbcee?label=17", first.Badges[0].Url!.ToString());
 			Assert.Null(first.Badges[1].Url);
 			Assert.NotNull(first.Users);
 			Assert.Null(first.Users![0].Vote);
