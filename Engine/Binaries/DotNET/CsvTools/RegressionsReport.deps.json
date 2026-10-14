@@ -9,17 +9,17 @@
       "RegressionsReport/1.0.0": {
         "dependencies": {
           "CsvStats": "1.0.0",
-          "System.Drawing.Common": "10.0.10"
+          "System.Drawing.Common": "10.0.12"
         },
         "runtime": {
           "RegressionsReport.dll": {}
         }
       },
-      "Microsoft.Win32.SystemEvents/10.0.10": {
+      "Microsoft.Win32.SystemEvents/10.0.12": {
         "runtime": {
           "lib/net10.0/Microsoft.Win32.SystemEvents.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.1026.32716"
+            "fileVersion": "10.0.1226.42308"
           }
         },
         "runtimeTargets": {
@@ -27,26 +27,26 @@
             "rid": "win",
             "assetType": "runtime",
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.1026.32716"
+            "fileVersion": "10.0.1226.42308"
           }
         }
       },
-      "System.Drawing.Common/10.0.10": {
+      "System.Drawing.Common/10.0.12": {
         "dependencies": {
-          "Microsoft.Win32.SystemEvents": "10.0.10"
+          "Microsoft.Win32.SystemEvents": "10.0.12"
         },
         "runtime": {
           "lib/net10.0/System.Drawing.Common.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.1026.32716"
+            "fileVersion": "10.0.1226.42308"
           },
           "lib/net10.0/System.Private.Windows.Core.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.1026.32716"
+            "fileVersion": "10.0.1226.42308"
           },
           "lib/net10.0/System.Private.Windows.GdiPlus.dll": {
             "assemblyVersion": "10.0.0.0",
-            "fileVersion": "10.0.1026.32716"
+            "fileVersion": "10.0.1226.42308"
           }
         }
       },
@@ -66,19 +66,19 @@
       "serviceable": false,
       "sha512": ""
     },
-    "Microsoft.Win32.SystemEvents/10.0.10": {
+    "Microsoft.Win32.SystemEvents/10.0.12": {
       "type": "package",
       "serviceable": true,
-      "sha512": "sha512-IY0lTfC2uVwTizjtGgQ03ViwyXGQ9lMDblzB889/HyguAZJ2J8pRrjPown8h2eJe8WFc8nh+BUEsEPkshzizYQ==",
-      "path": "microsoft.win32.systemevents/10.0.10",
-      "hashPath": "microsoft.win32.systemevents.10.0.10.nupkg.sha512"
+      "sha512": "sha512-kdj5cqOwgZCMltEhQ4+WVUoFkMHG08EJfy1MDyS9H+FBg66vTTFyX8YcNl8IQh5wRQv79P+iduQgDGY8ucBR+w==",
+      "path": "microsoft.win32.systemevents/10.0.12",
+      "hashPath": "microsoft.win32.systemevents.10.0.12.nupkg.sha512"
     },
-    "System.Drawing.Common/10.0.10": {
+    "System.Drawing.Common/10.0.12": {
       "type": "package",
       "serviceable": true,
-      "sha512": "sha512-R9q9TI//kGavXWTxvaSS9ERj79s+Vm7V7769zEmRbzdrIOJzAnGw+wWSo/JkaVdQfAAefV2V1bWYKCHF7Zs5oQ==",
-      "path": "system.drawing.common/10.0.10",
-      "hashPath": "system.drawing.common.10.0.10.nupkg.sha512"
+      "sha512": "sha512-FBUxiucg2gsnyItbpGgyXI5u8FYLcqdLKS1XJkHHTj3RK1c6kpsJr/Y9i4edUNF7LqCYFrHqpHEvpt8/lNBe9w==",
+      "path": "system.drawing.common/10.0.12",
+      "hashPath": "system.drawing.common.10.0.12.nupkg.sha512"
     },
     "CsvStats/1.0.0": {
       "type": "project",

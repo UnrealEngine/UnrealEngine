@@ -2394,9 +2394,16 @@ namespace CSVStats
 					{
 						throw new InvalidCsvException("CSV metadata expects a header row at the end, but the file has no other rows");
 					}
+					// The profiler always writes EVENTS first, so anything else means the header lost its start
+					// and its headings would be misaligned with the data.
+					string endHeader = lines[lines.Count - 2];
+					if (!string.Equals(endHeader.Split(',', 2)[0].Trim(), "EVENTS", StringComparison.OrdinalIgnoreCase))
+					{
+						throw new InvalidCsvException("CSV end-of-file header row does not start with EVENTS. The CSV is likely corrupt");
+					}
 					// Swap the header row for the one at the end of the file,
 					// then remove the end one.
-					lines[0] = lines[lines.Count - 2];
+					lines[0] = endHeader;
 					lines.RemoveAt(lines.Count - 2);
 				}
 			}

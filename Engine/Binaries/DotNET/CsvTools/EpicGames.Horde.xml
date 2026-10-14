@@ -5692,6 +5692,16 @@
             <param name="cancellationToken">Cancellation token for the operation</param>
             <returns>Async task</returns>
         </member>
+        <member name="M:EpicGames.Horde.Storage.IObjectStore.DeleteManyAsync(System.Collections.Generic.IReadOnlyList{EpicGames.Horde.Storage.ObjectKey},System.Threading.CancellationToken)">
+            <summary>
+            Deletes a set of files. Failures to delete individual keys are reported through the return value rather than thrown.
+            The default implementation deletes each key with <see cref="M:EpicGames.Horde.Storage.IObjectStore.DeleteAsync(EpicGames.Horde.Storage.ObjectKey,System.Threading.CancellationToken)"/>; wrappers must forward this call so that
+            a batch implementation in the store they wrap is used.
+            </summary>
+            <param name="keys">Relative paths within the bucket</param>
+            <param name="cancellationToken">Cancellation token for the operation</param>
+            <returns>Keys that could not be deleted</returns>
+        </member>
         <member name="M:EpicGames.Horde.Storage.IObjectStore.TryGetReadRedirectAsync(EpicGames.Horde.Storage.ObjectKey,System.Threading.CancellationToken)">
             <summary>
             Gets a HTTP redirect for a read request
@@ -8609,6 +8619,9 @@
         <member name="M:EpicGames.Horde.Storage.ObjectStores.PrefixedObjectStore.DeleteAsync(EpicGames.Horde.Storage.ObjectKey,System.Threading.CancellationToken)">
             <inheritdoc/>
         </member>
+        <member name="M:EpicGames.Horde.Storage.ObjectStores.PrefixedObjectStore.DeleteManyAsync(System.Collections.Generic.IReadOnlyList{EpicGames.Horde.Storage.ObjectKey},System.Threading.CancellationToken)">
+            <inheritdoc/>
+        </member>
         <member name="M:EpicGames.Horde.Storage.ObjectStores.PrefixedObjectStore.ExistsAsync(EpicGames.Horde.Storage.ObjectKey,System.Threading.CancellationToken)">
             <inheritdoc/>
         </member>
@@ -11207,6 +11220,17 @@
         <member name="M:EpicGames.Horde.Compute.Clients.ServerComputeClientException.#ctor(System.String,System.Exception)">
             <inheritdoc/>
         </member>
+        <member name="T:EpicGames.Horde.Compute.Clients.IResourceNeedsOrdering">
+            <summary>
+            A compute client that knows whether its server orders a session's resource needs reports
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Compute.Clients.IResourceNeedsOrdering.ServerOrdersResourceNeeds">
+            <summary>
+            True once the server has said it ignores a report older than one it holds. Until then a report that may still be in flight
+            can land after a later one, so a client should not rely on its last report being the one the server keeps.
+            </summary>
+        </member>
         <member name="T:EpicGames.Horde.Compute.Clients.ServerComputeClient">
             <summary>
             Helper class to enlist remote resources to perform compute-intensive tasks.
@@ -11223,6 +11247,9 @@
         <member name="M:EpicGames.Horde.Compute.Clients.ServerComputeClient.LeaseImpl.CloseAsync(System.Threading.CancellationToken)">
             <inheritdoc/>
         </member>
+        <member name="P:EpicGames.Horde.Compute.Clients.ServerComputeClient.ServerOrdersResourceNeeds">
+            <inheritdoc/>
+        </member>
         <member name="M:EpicGames.Horde.Compute.Clients.ServerComputeClient.#ctor(System.Net.Http.HttpClient,Microsoft.Extensions.Logging.ILogger)">
             <summary>
             Constructor
@@ -11236,6 +11263,16 @@
             </summary>
             <param name="httpClient">Factory for constructing http client instances</param>
             <param name="sessionId">Arbitrary ID used for identifying this compute client. If not provided, a random one will be generated</param>
+            <param name="logger">Logger for diagnostic messages</param>
+        </member>
+        <member name="M:EpicGames.Horde.Compute.Clients.ServerComputeClient.#ctor(System.Net.Http.HttpClient,System.String,System.Boolean,Microsoft.Extensions.Logging.ILogger)">
+            <summary>
+            Constructor
+            </summary>
+            <param name="httpClient">Factory for constructing http client instances</param>
+            <param name="sessionId">Arbitrary ID used for identifying this compute client. If not provided, a random one will be generated</param>
+            <param name="sessionIdReused">True if other clients may use the same session ID, such as one per job step. Their resource needs reports are
+            not numbered, since the server could not tell which client's report is the latest, so the server keeps whichever arrives last.</param>
             <param name="logger">Logger for diagnostic messages</param>
         </member>
         <member name="M:EpicGames.Horde.Compute.Clients.ServerComputeClient.Dispose">
@@ -12037,6 +12074,11 @@
             Resource needs declaration request
             </summary>
         </member>
+        <member name="F:EpicGames.Horde.Compute.ResourceNeedsMessage.SequencedHeader">
+            <summary>
+            Response header a server sets to "true" when it ignores a numbered report older than the one it holds from the same writer
+            </summary>
+        </member>
         <member name="P:EpicGames.Horde.Compute.ResourceNeedsMessage.SessionId">
             <summary>
             Unique session ID performing compute resource requests
@@ -12050,6 +12092,16 @@
         <member name="P:EpicGames.Horde.Compute.ResourceNeedsMessage.ResourceNeeds">
             <summary>
             Key/value of resources needed by session (such as CPU or memory, see KnownPropertyNames in Horde.Server)
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Compute.ResourceNeedsMessage.Sequence">
+            <summary>
+            Increases with each report of a session, so the server can ignore a report that arrives after a newer one. Requires WriterId. Null from older clients.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Compute.ResourceNeedsMessage.WriterId">
+            <summary>
+            The client instance that numbers Sequence, unique per client instance; required when Sequence is set, and numbers are compared only within one writer. Clients number reports only for a session id no other client uses.
             </summary>
         </member>
         <member name="T:EpicGames.Horde.Compute.GetResourceNeedsResponse">
@@ -21187,12 +21239,12 @@
             Stack item for traversing the tree
             </summary>
         </member>
-        <member name="F:EpicGames.Horde.Logs.NgramSet.StackItem._index">
+        <member name="F:EpicGames.Horde.Logs.NgramSet.StackItem.Index">
             <summary>
             The current node index
             </summary>
         </member>
-        <member name="F:EpicGames.Horde.Logs.NgramSet.StackItem._value">
+        <member name="F:EpicGames.Horde.Logs.NgramSet.StackItem.Value">
             <summary>
             Value in the current node (0-15)
             </summary>
