@@ -2037,6 +2037,7 @@ bool FDeviceProfilePreviewDynamicConfigRefreshTest::RunTest(const FString& Param
 			FConfigCacheIni::RemoveTagFromAllBranches(PreviewTestGFPTag, ChangeTracker);
 			IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(PreviewTestGFPTag);
 		});
+		UDeviceProfileManager::ReconcilePendingDynamicConfigChangesForTesting();
 		DPManager.RestorePreviewDeviceProfile(PreviewTestModeTag);
 	};
 
@@ -2048,6 +2049,8 @@ bool FDeviceProfilePreviewDynamicConfigRefreshTest::RunTest(const FString& Param
 	{
 		EngineBranch->AddDynamicLayerStringToHierarchy(PreviewTestGFPLayer, TEXT("[PluginCVars_HighPriority]\nr.DPTest.PreviewGFP=42\n"), PreviewTestGFPTag, DynamicLayerPriority::GameFeature, ChangeTracker);
 	});
+	TestEqual(TEXT("preview refresh deferred to the next tick after activation"), CVar->GetInt(), -1);
+	UDeviceProfileManager::ReconcilePendingDynamicConfigChangesForTesting();
 	TestEqual(TEXT("preview picked up the GFP value after activation"), CVar->GetInt(), 42);
 	TestEqual(TEXT("GFP value applied at preview priority"), (uint32)(CVar->GetFlags() & ECVF_SetByMask), (uint32)ECVF_SetByPreview);
 
@@ -2057,6 +2060,7 @@ bool FDeviceProfilePreviewDynamicConfigRefreshTest::RunTest(const FString& Param
 		FConfigCacheIni::RemoveTagFromAllBranches(PreviewTestGFPTag, ChangeTracker);
 		IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(PreviewTestGFPTag);
 	});
+	UDeviceProfileManager::ReconcilePendingDynamicConfigChangesForTesting();
 	TestEqual(TEXT("preview dropped the GFP value after deactivation"), CVar->GetInt(), -1);
 
 	return true;

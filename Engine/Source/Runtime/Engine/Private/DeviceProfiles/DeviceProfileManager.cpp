@@ -110,6 +110,10 @@ namespace UE::CVarApplyMode
 	static bool bProcessingDynamicConfig = false;
 	static FTSTicker::FDelegateHandle DynamicConfigTicker;
 	static FDelegateHandle DynamicConfigNotificationHandle;
+	// True when a dynamic config change left the editor preview stale. Re-applying the whole preview device profile is
+	// expensive and config changes come in bursts (e.g. every game feature plugin loaded or unloaded when PIE starts or
+	// stops), so the core ticker re-applies it once for the whole burst.
+	static bool bPreviewRefreshPending = false;
 	// The dp.Override value of the last accepted request, restored to the cvar when a request is rejected.
 	static FString AcceptedOverrideValue;
 	// The cvars each entry of the active chain set in the last tagged-mode apply, parallel to the active chain, so a
@@ -607,7 +611,31 @@ void UDeviceProfileManager::ApplyDynamicConfigChange(const TMap<FName, TSet<FStr
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
 	// Config changed, so cached platform values and any active preview are stale
-	Get().RefreshPreviewAfterDynamicConfig();
+	if (GIsEditor && !IsRunningCommandlet())
+	{
+		// clearing the cached other-platform values is cheap, so they follow the config right away
+		IConsoleManager::Get().ClearAllPlatformCVars();
+		// re-applying the preview is not, so the core ticker does it once for the whole burst of changes
+		UE::CVarApplyMode::bPreviewRefreshPending = true;
+	}
+#endif
+}
+
+void UDeviceProfileManager::TickDynamicConfigChanges()
+{
+	ReconcilePendingDynamicConfigChanges();
+
+#if ALLOW_OTHER_PLATFORM_CONFIG
+	// after the reconciliation, so the preview follows the config it leaves; not at engine exit, as changing the preview
+	// cvars calls their change callbacks into systems that may already be shut down
+	if (UE::CVarApplyMode::bPreviewRefreshPending && !IsEngineExitRequested() && DeviceProfileManagerSingleton != nullptr)
+	{
+		UE::CVarApplyMode::bPreviewRefreshPending = false;
+		// part of processing the dynamic config changes, so it runs no reconcile pass of its own when it finishes; changes
+		// notified during the refresh wait for the next tick
+		TGuardValue<bool> ProcessingGuard(UE::CVarApplyMode::bProcessingDynamicConfig, true);
+		DeviceProfileManagerSingleton->RefreshPreviewAfterDynamicConfig();
+	}
 #endif
 }
 
@@ -683,10 +711,11 @@ UDeviceProfileManager& UDeviceProfileManager::Get(bool bFromPostCDOContruct)
 
 		// changes notified while an operation ran are reconciled when it finishes, or here, one pass per tick, so a
 		// change notified by a pass waits for the next tick; processes without an engine tick (commandlets) reconcile
-		// them at the next operation or notification
+		// them at the next operation or notification. The editor preview made stale by dynamic config changes is
+		// also re-applied here, once per tick.
 		UE::CVarApplyMode::DynamicConfigTicker = FTSTicker::GetCoreTicker().AddTicker(TEXT("DeviceProfileDynamicConfig"), 0.0f, [](float)
 		{
-			ReconcilePendingDynamicConfigChanges();
+			TickDynamicConfigChanges();
 			return true;
 		});
 	}
@@ -810,7 +839,7 @@ void UDeviceProfileManager::UpdateCVarsAfterDynamicConfig(const FConfigModificat
 #if WITH_DEV_AUTOMATION_TESTS
 void UDeviceProfileManager::ReconcilePendingDynamicConfigChangesForTesting()
 {
-	ReconcilePendingDynamicConfigChanges();
+	TickDynamicConfigChanges();
 }
 #endif
 
@@ -823,6 +852,7 @@ void UDeviceProfileManager::BeginDestroy()
 		UE::DynamicConfig::UpdateCVarsAndDeviceProfiles.Remove(UE::CVarApplyMode::DynamicConfigNotificationHandle);
 		UE::CVarApplyMode::bDynamicConfigPending = false;
 		UE::CVarApplyMode::PendingModifiedSections.Reset();
+		UE::CVarApplyMode::bPreviewRefreshPending = false;
 	}
 	Super::BeginDestroy();
 }

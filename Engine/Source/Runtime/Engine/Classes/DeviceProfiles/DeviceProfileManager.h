@@ -172,7 +172,8 @@ public:
 
 	/**
 	* Drops every cached other-platform cvar value and, if a preview device profile is active, unsets and re-applies it.
-	* Called after dynamic config changes (GameFeaturePlugin activation/deactivation, hotfixes) so the preview follows them.
+	* Called after dynamic config changes (GameFeaturePlugin activation/deactivation, hotfixes) so the preview follows them,
+	* once per tick for the whole burst of changes notified since the previous tick.
 	*/
 	ENGINE_API void RefreshPreviewAfterDynamicConfig();
 
@@ -381,7 +382,10 @@ public:
 	 */
 	static ENGINE_API void SetCVarApplyModeForTesting(TOptional<int32> Mode);
 
-	/** Test-only: runs the pass the core ticker runs each tick over dynamic config changes deferred by an operation. */
+	/**
+	 * Test-only: runs the pass the core ticker runs each tick over dynamic config changes deferred by an operation,
+	 * including the deferred refresh of the editor preview.
+	 */
 	static ENGINE_API void ReconcilePendingDynamicConfigChangesForTesting();
 #endif
 
@@ -510,6 +514,9 @@ private:
 	static void ApplyDynamicConfigChange(const TMap<FName, TSet<FString>>& ModifiedSectionsPerBranch);
 	// Applies the dynamic config changes deferred while an operation ran, one pass per call.
 	static void ReconcilePendingDynamicConfigChanges();
+	// The core ticker's pass: reconciles the deferred dynamic config changes, then refreshes the editor preview once if
+	// they left it stale.
+	static void TickDynamicConfigChanges();
 	static void RefreshDeviceProfileScalabilityCVars();
 
 	// Stores any scalability group settings set by the preview device profile.
