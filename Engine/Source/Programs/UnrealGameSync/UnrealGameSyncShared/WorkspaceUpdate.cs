@@ -497,24 +497,34 @@ namespace UnrealGameSync
 			}
 		}
 
-		class SyncBatchBuilder
+		internal class SyncBatchBuilder
 		{
 			public int MaxCommandsPerList { get; }
 			public long MaxSizePerList { get; }
+			public bool KeepDirectoriesTogether { get; }
 			public Queue<List<string>> Batches { get; }
 
 			List<string>? _commands;
 			List<string>? _deleteCommands;
 			long _size;
+			string? _directory;
+			readonly Dictionary<List<string>, long> _batchSizes = new Dictionary<List<string>, long>(ReferenceEqualityComparer.Instance);
 
-			public SyncBatchBuilder(int? maxCommandsPerList, long? maxSizePerList)
+			/// <param name="maxCommandsPerList">Maximum number of commands per batch</param>
+			/// <param name="maxSizePerList">Maximum total file size per batch</param>
+			/// <param name="keepDirectoriesTogether">Never split one directory's files across batches, even if that exceeds the limits above. See ShouldKeepDirectoriesTogether.</param>
+			public SyncBatchBuilder(int? maxCommandsPerList, long? maxSizePerList, bool keepDirectoriesTogether = false)
 			{
 				MaxCommandsPerList = maxCommandsPerList ?? PerforceSyncOptions.DefaultMaxCommandsPerBatch;
 				MaxSizePerList = maxSizePerList ?? PerforceSyncOptions.DefaultMaxSizePerBatch;
+				KeepDirectoriesTogether = keepDirectoriesTogether;
 				Batches = new Queue<List<string>>();
 			}
 
-			public void Add(string newCommand, long newSize)
+			/// <param name="newCommand">The sync command</param>
+			/// <param name="newSize">Size of the file(s) the command writes; zero for deletes and files that are only opened</param>
+			/// <param name="directory">Local directory the command writes into. Callers must add each directory's commands consecutively.</param>
+			public void Add(string newCommand, long newSize, string directory)
 			{
 				if (newSize == 0)
 				{
@@ -528,20 +538,49 @@ namespace UnrealGameSync
 				}
 				else
 				{
-					if (_commands == null || _commands.Count >= MaxCommandsPerList || _size + newSize >= MaxSizePerList)
+					bool full = _commands == null || _commands.Count >= MaxCommandsPerList || _size + newSize >= MaxSizePerList;
+					if (full && (_commands == null || !KeepDirectoriesTogether || !String.Equals(directory, _directory, StringComparison.Ordinal)))
 					{
 						_commands = new List<string>();
 						Batches.Enqueue(_commands);
 						_size = 0;
 					}
 
-					_commands.Add(newCommand);
+					_commands!.Add(newCommand);
 					_size += newSize;
+					_batchSizes[_commands] = _size;
+					_directory = directory;
+				}
+			}
+
+			/// <summary>
+			/// Reorders the batches so deletes run first, followed by the largest batches. With KeepDirectoriesTogether a directory
+			/// full of large files becomes a single batch that only one worker can sync, so starting it early keeps it from being the tail of the sync.
+			/// </summary>
+			public void OrderLargestFirst()
+			{
+				List<List<string>> batches = Batches.OrderByDescending(x => !_batchSizes.ContainsKey(x)).ThenByDescending(x => _batchSizes.GetValueOrDefault(x)).ToList();
+				Batches.Clear();
+				foreach (List<string> batch in batches)
+				{
+					Batches.Enqueue(batch);
 				}
 			}
 		}
 
-		class SyncTree
+		/// <summary>
+		/// The native client runs every sync worker as a thread in this process. On Linux the Perforce API writes each file to
+		/// tmp.{pid}.{n} in the target directory before chmod and rename, this can trigger an issue where two workers writing into the 
+		/// same directory can collide on temp file names.
+		/// Keeping each directory in a single batch means only one worker ever writes into it.
+		/// This behaviour is scoped to just the NativePerforceConnection and only for Linux.
+		/// </summary>
+		internal static bool ShouldKeepDirectoriesTogether(IPerforceConnection perforce, int numThreads)
+		{
+			return numThreads > 1 && perforce is NativePerforceConnection && OperatingSystem.IsLinux();
+		}
+
+		internal class SyncTree
 		{
 			public bool CanUseWildcard;
 			public bool CanContainExcludedFiles { get; set; } = false;
@@ -623,13 +662,13 @@ namespace UnrealGameSync
 				 && TotalExcludedFiles == 0
 				 && TotalSize < builder.MaxSizePerList)
 				{
-					builder.Add($"{prefix}/...@{changeNumber}", TotalSize);
+					builder.Add($"{prefix}/...@{changeNumber}", TotalSize, $"{prefix}/...");
 				}
 				else
 				{
 					foreach (KeyValuePair<string, long> file in IncludedFiles)
 					{
-						builder.Add($"{prefix}/{file.Key}@{changeNumber}", file.Value);
+						builder.Add($"{prefix}/{file.Key}@{changeNumber}", file.Value, prefix);
 					}
 					foreach (KeyValuePair<string, SyncTree> pair in NameToSubTree)
 					{
@@ -642,7 +681,7 @@ namespace UnrealGameSync
 			{
 				foreach (KeyValuePair<string, long> file in IncludedFiles)
 				{
-					builder.Add($"{prefix}/{file.Key}@{changeNumber}", file.Value);
+					builder.Add($"{prefix}/{file.Key}@{changeNumber}", file.Value, prefix);
 				}
 				foreach (KeyValuePair<string, SyncTree> pair in NameToSubTree)
 				{
@@ -1037,7 +1076,8 @@ namespace UnrealGameSync
 						}
 
 						// Find all the server changes, and anything that's opened for edit locally. We need to sync files we have open to schedule a resolve.
-						SyncBatchBuilder batchBuilder = new SyncBatchBuilder(Context.PerforceSyncOptions?.MaxCommandsPerBatch, Context.PerforceSyncOptions?.MaxSizePerBatch);
+						bool keepDirectoriesTogether = ShouldKeepDirectoriesTogether(perforce, Context.PerforceSyncOptions?.NumThreads ?? PerforceSyncOptions.DefaultNumThreads);
+						SyncBatchBuilder batchBuilder = new SyncBatchBuilder(Context.PerforceSyncOptions?.MaxCommandsPerBatch, Context.PerforceSyncOptions?.MaxSizePerBatch, keepDirectoriesTogether);
 						List<string> syncDepotPaths = new List<string>();
 						using (RecordCounter counter = new RecordCounter(Progress, "Filtering files..."))
 						{
@@ -1325,6 +1365,11 @@ namespace UnrealGameSync
 						}
 
 						syncTree.GetOptimizedSyncCommands(project.ClientRootPath, Context.ChangeNumber, batchBuilder);
+						if (keepDirectoriesTogether)
+						{
+							batchBuilder.OrderLargestFirst();
+							logger.LogInformation("Keeping each directory's files in a single sync batch ({NumBatches} batches).", batchBuilder.Batches.Count);
+						}
 
 						// Clear the current sync changelist, in case we cancel
 						if (!Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange))
