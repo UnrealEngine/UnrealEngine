@@ -24,10 +24,18 @@
 #include "Animation/AnimationSettings.h"
 #include "Logging/StructuredLog.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/AssetRegistryTagsContext.h"
+#if WITH_EDITOR
+#include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
+#include "Misc/DataValidation.h"
+#endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimMontage)
 
 DEFINE_LOG_CATEGORY(LogAnimMontage);
+
+const FName UAnimMontage::DeferredSlotTracksTagName(TEXT("HasDeferredSlotTracks"));
 
 DECLARE_CYCLE_STAT(TEXT("AnimMontageInstance_Advance"), STAT_AnimMontageInstance_Advance, STATGROUP_Anim);
 DECLARE_CYCLE_STAT(TEXT("AnimMontageInstance_TickBranchPoints"), STAT_AnimMontageInstance_TickBranchPoints, STATGROUP_Anim);
@@ -68,7 +76,7 @@ namespace MontageCVars
 		TEXT("a.Montage.SnapPositionToBranchingPointMarkerInAdvance"),
 		bSnapPositionToBranchingPointMarkerInAdvance,
 		TEXT(" When true, a montage position will be snapped to Branching Point Marker trigger time when advancing during substep."));
-	
+
 } // end namespace MontageCVars
 
 ///////////////////////////////////////////////////////////////////////////
@@ -134,6 +142,203 @@ UAnimSequenceBase* UAnimMontage::GetFirstAnimReference() const
 	return nullptr;
 }
 
+bool UAnimMontage::IsSlotTrackResolved(FName SlotName) const
+{
+	for (const FSlotAnimationTrack& SlotAnimTrack : SlotAnimTracks)
+	{
+		// NAME_None means every slot track
+		if (SlotName != NAME_None && SlotAnimTrack.SlotName != SlotName)
+		{
+			continue;
+		}
+
+		// Loading an animation is not enough, since only resolving it into the segment makes the montage play it and keeps it loaded
+		if (SlotAnimTrack.AnimTrack.HasUnresolvedSegments())
+		{
+			return false;
+		}
+	}
+
+	// A montage without the slot track has nothing to resolve for it, so nothing can be missing
+	return true;
+}
+
+void UAnimMontage::GetDeferredSlotTrackAssets(FName SlotName, TArray<FSoftObjectPath>& OutAssetPaths) const
+{
+	for (const FSlotAnimationTrack& SlotAnimTrack : SlotAnimTracks)
+	{
+		// NAME_None means every slot track
+		if (SlotName != NAME_None && SlotAnimTrack.SlotName != SlotName)
+		{
+			continue;
+		}
+
+		for (const FAnimSegment& AnimSegment : SlotAnimTrack.AnimTrack.AnimSegments)
+		{
+			if (AnimSegment.IsDeferred())
+			{
+				OutAssetPaths.AddUnique(AnimSegment.GetDeferredAnimReference());
+			}
+		}
+	}
+}
+
+bool UAnimMontage::ResolveSlotTrack(FName SlotName)
+{
+	// Publishing a resolved animation into a reference that evaluation reads is only safe from the game thread
+	check(IsInGameThread());
+
+	const bool bRootMotionEnabled = bEnableRootMotionTranslation || bEnableRootMotionRotation;
+
+	bool bAllSegmentsResolved = true;
+	for (FSlotAnimationTrack& SlotAnimTrack : SlotAnimTracks)
+	{
+		// NAME_None means every slot track
+		if (SlotName != NAME_None && SlotAnimTrack.SlotName != SlotName)
+		{
+			continue;
+		}
+
+		if (SlotAnimTrack.AnimTrack.ResolveDeferredSegments() && bRootMotionEnabled)
+		{
+			SlotAnimTrack.AnimTrack.EnableRootMotionSettingFromMontage(true, RootMotionRootLock);
+		}
+
+		bAllSegmentsResolved &= !SlotAnimTrack.AnimTrack.HasUnresolvedSegments();
+	}
+
+	return bAllSegmentsResolved;
+}
+
+void UAnimMontage::ResolveDeferredSlotTracks()
+{
+	ResolveSlotTrack(NAME_None);
+}
+
+void UAnimMontage::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+{
+	Super::GetAssetRegistryTags(Context);
+
+	// Only added when set, since the asset registry strips tags with empty values
+	if (SlotAnimTracks.ContainsByPredicate([](const FSlotAnimationTrack& SlotAnimTrack) { return SlotAnimTrack.bDeferLoading; }))
+	{
+		Context.AddTag(FAssetRegistryTag(DeferredSlotTracksTagName, TEXT("True"), FAssetRegistryTag::TT_Alphabetical));
+	}
+}
+
+#if WITH_EDITOR
+EDataValidationResult UAnimMontage::IsDataValid(FDataValidationContext& Context) const
+{
+	const EDataValidationResult Result = Super::IsDataValid(Context);
+
+	if (!SlotAnimTracks.IsEmpty() && SlotAnimTracks[0].bDeferLoading)
+	{
+		Context.AddWarning(NSLOCTEXT("AnimMontage", "DeferredFirstSlotTrack",
+			"The first slot track defers loading, so root motion extraction, including on dedicated servers, gets nothing until it is loaded."));
+	}
+
+	return Result;
+}
+
+void UAnimMontage::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& Context)
+{
+	Super::OnCookEvent(CookEvent, Context);
+
+	if (CookEvent != UE::Cook::ECookEvent::PlatformCookDependencies)
+	{
+		return;
+	}
+
+	// Cooking copies each deferred animation's RateScale and additive type into its segment, so a change to one of those has to recook
+	// this montage. Deferring drops the hard reference that used to force that, leaving a soft reference the cooker does not rebuild for.
+	for (const FSlotAnimationTrack& SlotAnimTrack : SlotAnimTracks)
+	{
+		if (!SlotAnimTrack.bDeferLoading)
+		{
+			continue;
+		}
+
+		for (const FAnimSegment& AnimSegment : SlotAnimTrack.AnimTrack.AnimSegments)
+		{
+			if (const UAnimSequenceBase* const AnimReference = AnimSegment.GetAnimReference())
+			{
+				const FName PackageName = AnimReference->GetPackage()->GetFName();
+				Context.AddLoadBuildDependency(UE::Cook::FCookDependency::Package(PackageName));
+			}
+		}
+	}
+}
+#endif // WITH_EDITOR
+
+#if WITH_EDITOR
+void UAnimMontage::DeferSlotTracksForCook(TArray<TObjectPtr<UAnimSequenceBase>>& OutSavedReferences)
+{
+	for (FSlotAnimationTrack& SlotAnimTrack : SlotAnimTracks)
+	{
+		if (SlotAnimTrack.bDeferLoading)
+		{
+			SlotAnimTrack.AnimTrack.DeferSegmentsForCook(OutSavedReferences);
+		}
+	}
+
+	// Linked elements hold a hard pointer to the animation of the segment they are linked to. Resolving a slot track does not put that
+	// pointer back, so an element on a deferred slot track keeps a null LinkedSequence for the montage's lifetime even once its segment
+	// resolves. Nothing on the evaluation or notify-firing path reads it (those go through the segment's AnimReference), so the effect is
+	// confined to GetLinkedSequence() readers such as the animation trace. Elements only ever link to slot 0, so this is reachable only by
+	// a montage that defers its first slot track.
+	auto DeferLinkedSequence = [this, &OutSavedReferences](FAnimLinkableElement& LinkableElement)
+	{
+		OutSavedReferences.Add(LinkableElement.LinkedSequence);
+		if (SlotAnimTracks.IsValidIndex(LinkableElement.SlotIndex) && SlotAnimTracks[LinkableElement.SlotIndex].bDeferLoading)
+		{
+			LinkableElement.LinkedSequence = nullptr;
+		}
+	};
+
+	for (FAnimNotifyEvent& Notify : Notifies)
+	{
+		DeferLinkedSequence(Notify);
+		DeferLinkedSequence(Notify.EndLink);
+	}
+
+	for (FCompositeSection& CompositeSection : CompositeSections)
+	{
+		DeferLinkedSequence(CompositeSection);
+	}
+}
+
+void UAnimMontage::RestoreSlotTracksAfterCook(const TArray<TObjectPtr<UAnimSequenceBase>>& InSavedReferences)
+{
+	int32 ReferenceIndex = 0;
+	for (FSlotAnimationTrack& SlotAnimTrack : SlotAnimTracks)
+	{
+		if (SlotAnimTrack.bDeferLoading)
+		{
+			SlotAnimTrack.AnimTrack.RestoreSegmentsAfterCook(InSavedReferences, ReferenceIndex);
+		}
+	}
+
+	auto RestoreLinkedSequence = [&InSavedReferences, &ReferenceIndex](FAnimLinkableElement& LinkableElement)
+	{
+		checkf(InSavedReferences.IsValidIndex(ReferenceIndex), TEXT("This montage gained linked elements between the cooked save being set up and serializing"));
+		LinkableElement.LinkedSequence = InSavedReferences[ReferenceIndex++];
+	};
+
+	for (FAnimNotifyEvent& Notify : Notifies)
+	{
+		RestoreLinkedSequence(Notify);
+		RestoreLinkedSequence(Notify.EndLink);
+	}
+
+	for (FCompositeSection& CompositeSection : CompositeSections)
+	{
+		RestoreLinkedSequence(CompositeSection);
+	}
+
+	check(ReferenceIndex == InSavedReferences.Num());
+}
+#endif // WITH_EDITOR
+
 #if WITH_EDITORONLY_DATA
 void UAnimMontage::Serialize(FArchive& Ar)
 {
@@ -149,8 +354,27 @@ void UAnimMontage::Serialize(FArchive& Ar)
 			BlendOut.SetBlendOption(EAlphaBlendOption::Linear);
 		}
 	}
-	
+
+#if WITH_EDITOR
+	// The swap happens around every cooked serialization of this montage, both when the cooker harvests imports and when it writes
+	// exports, so the cooked package has no import for slot track animations while the editor object is left untouched.
+	const bool bDeferSlotTracks = Ar.IsSaving() && Ar.IsCooking()
+		&& SlotAnimTracks.ContainsByPredicate([](const FSlotAnimationTrack& SlotAnimTrack) { return SlotAnimTrack.bDeferLoading; });
+	TArray<TObjectPtr<UAnimSequenceBase>> SavedReferences;
+	if (bDeferSlotTracks)
+	{
+		DeferSlotTracksForCook(SavedReferences);
+	}
+#endif // WITH_EDITOR
+
 	Super::Serialize(Ar);
+
+#if WITH_EDITOR
+	if (bDeferSlotTracks)
+	{
+		RestoreSlotTracksAfterCook(SavedReferences);
+	}
+#endif // WITH_EDITOR
 }
 #endif // WITH_EDITORONLY_DATA
 
@@ -460,6 +684,13 @@ void UAnimMontage::PostLoad()
 	}
 	
 	Super::PostLoad();
+
+	// Whatever loaded the deferred animations before this montage can hand them over now. Only on the game thread, and only for
+	// animations that have finished loading; anything else stays unresolved until the caller resolves it.
+	if (IsInGameThread())
+	{
+		ResolveDeferredSlotTracks();
+	}
 
 	// copy deprecated variable to new one, temporary code to keep data copied. Am deleting it right after this
 	for ( auto SlotIter = SlotAnimTracks.CreateIterator() ; SlotIter ; ++SlotIter)
@@ -1347,6 +1578,14 @@ void UAnimMontage::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotify
 
 void UAnimMontage::CollectMarkers()
 {
+	// Keep the markers collected when the montage was cooked, since the sync slot track's animations are not available to collect from.
+	// The unique names are not serialized alongside them, so they still have to be derived or marker syncing has nothing to match on.
+	if (SlotAnimTracks.IsValidIndex(SyncSlotIndex) && SlotAnimTracks[SyncSlotIndex].AnimTrack.HasUnresolvedSegments())
+	{
+		MarkerData.CollectUniqueNames();
+		return;
+	}
+
 	MarkerData.AuthoredSyncMarkers.Reset();
 
 	// We want to make sure anim reference actually contains markers

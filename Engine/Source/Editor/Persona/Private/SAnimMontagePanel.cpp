@@ -564,6 +564,25 @@ void SAnimMontagePanel::DuplicateMontageSlot(int32 AnimSlotIndex)
 	}
 }
 
+void SAnimMontagePanel::ToggleSlotDeferLoading(int32 AnimSlotIndex)
+{
+	if (Montage != nullptr && Montage->SlotAnimTracks.IsValidIndex(AnimSlotIndex))
+	{
+		const FScopedTransaction Transaction(LOCTEXT("ToggleSlotDeferLoading", "Toggle Slot Defer Loading"));
+		Montage->Modify();
+
+		bool& bDeferLoading = Montage->SlotAnimTracks[AnimSlotIndex].bDeferLoading;
+		bDeferLoading = !bDeferLoading;
+
+		OnMontageModified();
+	}
+}
+
+bool SAnimMontagePanel::IsSlotDeferLoading(int32 AnimSlotIndex) const
+{
+	return Montage != nullptr && Montage->SlotAnimTracks.IsValidIndex(AnimSlotIndex) && Montage->SlotAnimTracks[AnimSlotIndex].bDeferLoading;
+}
+
 void SAnimMontagePanel::RestartPreview()
 {
 	if (UDebugSkelMeshComponent* MeshComponent = WeakModel.Pin()->GetPreviewScene()->GetPreviewMeshComponent())

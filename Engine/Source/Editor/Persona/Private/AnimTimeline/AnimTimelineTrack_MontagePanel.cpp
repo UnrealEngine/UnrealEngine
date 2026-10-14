@@ -178,6 +178,19 @@ TSharedRef<SWidget> FAnimTimelineTrack_MontagePanel::BuildMontageSlotSubMenu(int
 					FSlateIcon(), 
 					FUIAction(FExecuteAction::CreateSP(AnimMontagePanel.Get(), &SAnimMontagePanel::DuplicateMontageSlot, InSlotIndex))
 				);
+
+				MenuBuilder.AddMenuEntry(
+					LOCTEXT("DeferSlotLoading", "Defer Loading"),
+					LOCTEXT("DeferSlotLoadingToolTip", "Leave this slot's animations out of the cooked montage's hard references, so they are not loaded with it. Game code must load and resolve them before the montage plays, otherwise the slot outputs the reference pose, or the additive identity if its animation is additive. Has no effect in the editor or in uncooked builds."),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateSP(AnimMontagePanel.Get(), &SAnimMontagePanel::ToggleSlotDeferLoading, InSlotIndex),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateSP(AnimMontagePanel.Get(), &SAnimMontagePanel::IsSlotDeferLoading, InSlotIndex)
+					),
+					NAME_None,
+					EUserInterfaceActionType::ToggleButton
+				);
 			}
 		}
 		MenuBuilder.EndSection();

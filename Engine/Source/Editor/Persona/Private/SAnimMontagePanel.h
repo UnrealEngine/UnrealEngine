@@ -196,6 +196,8 @@ public:
 	void					RemoveMontageSlot(int32 AnimSlotIndex);
 	bool					CanRemoveMontageSlot(int32 AnimSlotIndex);
 	void					DuplicateMontageSlot(int32 AnimSlotIndex);
+	void					ToggleSlotDeferLoading(int32 AnimSlotIndex);
+	bool					IsSlotDeferLoading(int32 AnimSlotIndex) const;
 
 	void					MakeDefaultSequentialSections();
 	void					ClearSquenceOrdering();

@@ -40,6 +40,9 @@ struct FAnimLinkableElement
 {
 	GENERATED_USTRUCT_BODY()
 
+	/** Writes LinkedSequence directly while cooking a montage with deferred slot tracks, which must not disturb the rest of the link */
+	friend class UAnimMontage;
+
 	FAnimLinkableElement()
 	: LinkedMontage(nullptr)
 	, SlotIndex(0)
@@ -121,7 +124,6 @@ struct FAnimLinkableElement
 	ENGINE_API void RefreshSegmentOnLoad();
 
 protected:
-
 	/** Gets the segment in the current montage in the current slot that is at the time of this element */
 	FAnimSegment* GetSegmentAtCurrentTime();
 

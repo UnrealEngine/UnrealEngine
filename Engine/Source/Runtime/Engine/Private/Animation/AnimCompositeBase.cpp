@@ -341,8 +341,7 @@ bool FAnimTrack::IsAdditive() const
 	if (AnimSegments.Num() > 0)
 	{
 		const FAnimSegment& AnimSegment = AnimSegments[0];
-		const UAnimSequenceBase* AnimReference = AnimSegment.GetAnimReference();
-		return (AnimReference && AnimSegment.bValid && AnimReference->IsValidAdditive() );
+		return AnimSegment.bValid && AnimSegment.IsValidAdditive();
 	}
 
 	return false;
@@ -359,10 +358,9 @@ bool FAnimTrack::IsRotationOffsetAdditive() const
 	if (AnimSegments.Num() > 0)
 	{
 		const FAnimSegment& AnimSegment = AnimSegments[0];
-		const UAnimSequenceBase* AnimReference = AnimSegment.GetAnimReference();
-		if (AnimReference && AnimReference->IsValidAdditive())
+		if (AnimSegment.IsValidAdditive())
 		{
-			return (AnimReference->GetAdditiveAnimType() == AAT_RotationOffsetMeshSpace);
+			return AnimSegment.GetAdditiveAnimType() == AAT_RotationOffsetMeshSpace;
 		}
 	}
 
@@ -380,9 +378,9 @@ int32 FAnimTrack::GetTrackAdditiveType() const
 	if( AnimSegments.Num() > 0 )
 	{
 		const FAnimSegment& AnimSegment = AnimSegments[0];
-		if (const UAnimSequenceBase* AnimReference = AnimSegment.GetAnimReference())
+		if (AnimSegment.GetAnimReference() != nullptr || AnimSegment.IsDeferred())
 		{
-			return AnimReference->GetAdditiveAnimType();
+			return AnimSegment.GetAdditiveAnimType();
 		}
 	}
 	return -1;
@@ -537,7 +535,8 @@ void FAnimTrack::GetAnimationPose(FAnimationPoseData& OutAnimationPoseData, cons
 	bool bExtractedPose = false;
 	const float ClampedTime = FMath::Clamp(ExtractionContext.CurrentTime, 0.f, GetLength());
 
-	if (const FAnimSegment* const AnimSegment = GetSegmentAtTime(ClampedTime))
+	const FAnimSegment* const AnimSegment = GetSegmentAtTime(ClampedTime);
+	if (AnimSegment != nullptr)
 	{
 		if (AnimSegment->bValid)
 		{
@@ -559,7 +558,25 @@ void FAnimTrack::GetAnimationPose(FAnimationPoseData& OutAnimationPoseData, cons
 
 	if (!bExtractedPose)
 	{
-		OutAnimationPoseData.GetPose().ResetToRefPose();
+#if !WITH_EDITOR
+		// Reaching a deferred segment means something evaluated this slot track without loading it first, which no caller intends.
+		// Editor builds are excluded because cooking from a live editor nulls these references on the montage being saved, which can overlap
+		// an in-flight evaluation of it and report an unresolved segment that is only transiently so. An editor build that loads cooked
+		// content, such as a cooked editor, therefore loses this check for genuinely unresolved segments.
+		ensureMsgf(AnimSegment == nullptr || !AnimSegment->IsDeferred() || AnimSegment->GetAnimReference() != nullptr,
+			TEXT("Evaluated a montage slot track whose deferred animation '%s' is not loaded, it will output a neutral pose."),
+			AnimSegment ? *AnimSegment->GetDeferredAnimReference().ToString() : TEXT(""));
+#endif // !WITH_EDITOR
+
+		// An unloaded additive animation contributes the identity rather than the reference pose, which would be applied on top of the base pose
+		if (AnimSegment != nullptr && AnimSegment->IsDeferred() && AnimSegment->IsValidAdditive())
+		{
+			OutAnimationPoseData.GetPose().ResetToAdditiveIdentity();
+		}
+		else
+		{
+			OutAnimationPoseData.GetPose().ResetToRefPose();
+		}
 	}
 }
 
@@ -580,6 +597,12 @@ void FAnimTrack::InvalidateRecursiveAsset(class UAnimCompositeBase* CheckAsset)
 {
 	for (FAnimSegment& AnimSegment : AnimSegments)
 	{
+		// An animation that is not loaded cannot be checked, and was validated when the segment was authored
+		if (AnimSegment.IsDeferred() && AnimSegment.GetAnimReference() == nullptr)
+		{
+			continue;
+		}
+
 		UAnimSequenceBase* SequenceBase = AnimSegment.GetAnimReference();
 		UAnimCompositeBase* CompositeBase = Cast<UAnimCompositeBase>(SequenceBase);
 		if (CompositeBase)
@@ -651,6 +674,68 @@ int32 FAnimTrack::GetTotalBytesUsed() const
 {
 	return AnimSegments.GetAllocatedSize();
 }
+
+bool FAnimTrack::HasUnresolvedSegments() const
+{
+	return AnimSegments.ContainsByPredicate([](const FAnimSegment& AnimSegment) { return AnimSegment.IsDeferred() && AnimSegment.AnimReference == nullptr; });
+}
+
+bool FAnimTrack::ResolveDeferredSegments()
+{
+	bool bResolvedAnySegment = false;
+	for (FAnimSegment& AnimSegment : AnimSegments)
+	{
+		if (AnimSegment.IsDeferred() && AnimSegment.AnimReference == nullptr)
+		{
+			UAnimSequenceBase* ResolvedAnimation = Cast<UAnimSequenceBase>(AnimSegment.DeferredAnimReference.ResolveObject());
+
+			// An animation that exists but has not finished loading reads as empty, which would permanently clamp this segment's times
+			if (ResolvedAnimation != nullptr && ResolvedAnimation->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects))
+			{
+				continue;
+			}
+
+			// Validation was skipped while the animation was missing, so it happens here rather than never. A rejected animation is left
+			// unresolved so that the caller is told the slot track is not ready, rather than it silently playing a neutral pose.
+			if (ResolvedAnimation != nullptr && !IsValidToAdd(ResolvedAnimation))
+			{
+				continue;
+			}
+
+			AnimSegment.AnimReference = ResolvedAnimation;
+			bResolvedAnySegment |= ResolvedAnimation != nullptr;
+		}
+	}
+
+	return bResolvedAnySegment;
+}
+
+#if WITH_EDITOR
+void FAnimTrack::DeferSegmentsForCook(TArray<TObjectPtr<UAnimSequenceBase>>& OutSavedReferences)
+{
+	for (FAnimSegment& AnimSegment : AnimSegments)
+	{
+		OutSavedReferences.Add(AnimSegment.AnimReference);
+		AnimSegment.DeferredAnimReference = FSoftObjectPath(AnimSegment.AnimReference.Get());
+		AnimSegment.DeferredRateScale = AnimSegment.AnimReference ? AnimSegment.AnimReference->RateScale : 1.f;
+		AnimSegment.DeferredAdditiveAnimType = AnimSegment.AnimReference ? AnimSegment.AnimReference->GetAdditiveAnimType() : AAT_None;
+		AnimSegment.AnimReference = nullptr;
+	}
+}
+
+void FAnimTrack::RestoreSegmentsAfterCook(const TArray<TObjectPtr<UAnimSequenceBase>>& InSavedReferences, int32& InOutReferenceIndex)
+{
+	checkf(InOutReferenceIndex + AnimSegments.Num() <= InSavedReferences.Num(), TEXT("This track gained segments between the cooked save being set up and serializing"));
+
+	for (FAnimSegment& AnimSegment : AnimSegments)
+	{
+		AnimSegment.AnimReference = InSavedReferences[InOutReferenceIndex++];
+		AnimSegment.DeferredAnimReference.Reset();
+		AnimSegment.DeferredRateScale = 1.f;
+		AnimSegment.DeferredAdditiveAnimType = AAT_None;
+	}
+}
+#endif // WITH_EDITOR
 
 bool FAnimTrack::IsValidToAdd(const UAnimSequenceBase* SequenceBase, FText* OutReason /*= nullptr*/) const
 {

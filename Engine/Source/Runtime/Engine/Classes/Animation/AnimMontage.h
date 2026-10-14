@@ -90,6 +90,17 @@ struct FSlotAnimationTrack
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category=Slot)
 	FAnimTrack AnimTrack;
 
+	/**
+	 * If true, cooking leaves this slot track's animations out of the montage's hard references, so they are not loaded with it.
+	 * Whoever plays the montage must load them and call UAnimMontage::ResolveSlotTrack before it plays (see UAnimMontage::GetDeferredSlotTrackAssets),
+	 * after which the montage keeps them loaded. Evaluating a slot track that is not resolved is a caller error: it outputs the reference pose,
+	 * or the additive identity for an additive animation. A slot track nothing evaluates is supported, though montage-wide queries still see it
+	 * unresolved: notably HasRootMotion() reports false for root motion that only an unresolved slot track carries.
+	 * Has no effect in the editor or in uncooked builds.
+	 */
+	UPROPERTY(EditAnywhere, Category=Slot)
+	bool bDeferLoading = false;
+
 	ENGINE_API FSlotAnimationTrack();
 };
 
@@ -700,6 +711,9 @@ class UAnimMontage : public UAnimCompositeBase
 	UPROPERTY(BlueprintReadOnly, Category = "Montage")
 	TArray<struct FSlotAnimationTrack> SlotAnimTracks;
 
+	/** Asset registry tag set to "True" on montages with at least one slot track that defers loading */
+	ENGINE_API static const FName DeferredSlotTracksTagName;
+
 #if WITH_EDITORONLY_DATA
 	// Remove this when VER_UE4_MONTAGE_BRANCHING_POINT_REMOVAL is removed.
 	UPROPERTY()
@@ -749,6 +763,26 @@ class UAnimMontage : public UAnimCompositeBase
 	UFUNCTION(BlueprintPure, Category = "Montage")
 	ENGINE_API UAnimSequenceBase* GetFirstAnimReference() const;
 
+	/**
+	 * Returns true if the named slot track is ready to play, or every slot track if SlotName is NAME_None, meaning every deferred segment
+	 * holds a resolved animation rather than merely a loaded one. Trivially true for a slot track cooked without bDeferLoading and for a
+	 * slot track this montage does not have.
+	 */
+	ENGINE_API bool IsSlotTrackResolved(FName SlotName) const;
+
+	/** Appends the paths of the deferred animations in the named slot track, or in every slot track if SlotName is NAME_None */
+	ENGINE_API void GetDeferredSlotTrackAssets(FName SlotName, TArray<FSoftObjectPath>& OutAssetPaths) const;
+
+	/**
+	 * Points the named slot track's deferred segments at the animations the caller has loaded, or every slot track's if SlotName is NAME_None,
+	 * after which this montage keeps them loaded. Returns whether every deferred segment in the slot track holds an animation, which is
+	 * trivially true for a slot track with no deferred segments and for a slot track this montage does not have.
+	 * Must be called on the game thread, and while no instance of this montage is playing anywhere: the montage is one asset shared by every
+	 * mesh that plays it, so resolving races the worker threads evaluating any of them, and an animation appearing partway through a play pops
+	 * the pose, starts root motion mid-stride, and misses the notifies already passed. Resolve while loading, before the montage can be played.
+	 */
+	ENGINE_API bool ResolveSlotTrack(FName SlotName);
+
 public:
 	//~ Begin UObject Interface
 #if WITH_EDITORONLY_DATA
@@ -756,6 +790,11 @@ public:
 #endif // WITH_EDITORONLY_DATA
 	virtual void PostLoad() override;
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& Context) override;
+#endif // WITH_EDITOR
 
 	virtual FFrameRate GetSamplingFrameRate() const override;
 
@@ -997,6 +1036,17 @@ public:
 	FName TimeStretchCurveName;
 
 private:
+	/** Points deferred segments at their animations if something has already loaded them, without the caller having asked for a particular slot track */
+	void ResolveDeferredSlotTracks();
+
+#if WITH_EDITOR
+	/** Strips hard references to slot track animations for a cooked save, appending every reference it visited in a stable order */
+	void DeferSlotTracksForCook(TArray<TObjectPtr<UAnimSequenceBase>>& OutSavedReferences);
+
+	/** Reverts DeferSlotTracksForCook once the cooked save has serialized this montage */
+	void RestoreSlotTracksAfterCook(const TArray<TObjectPtr<UAnimSequenceBase>>& InSavedReferences);
+#endif // WITH_EDITOR
+
 #if WITH_EDITOR
 	void BakeTimeStretchCurve();
 	//~End Time Stretch Curve

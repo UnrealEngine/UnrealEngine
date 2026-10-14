@@ -11,6 +11,7 @@
 #include "UObject/ObjectMacros.h"
 #include "Animation/AnimSequenceBase.h"
 #include "HAL/IConsoleManager.h"
+#include "UObject/SoftObjectPtr.h"
 #include "AnimCompositeBase.generated.h"
 
 class UAnimCompositeBase;
@@ -88,12 +89,53 @@ protected:
 	/** Anim Reference to play - only allow AnimSequence or AnimComposite **/
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category=AnimSegment, meta=(DisplayName = "Animation Reference"))
 	TObjectPtr<UAnimSequenceBase> AnimReference;
+
+	/**
+	 * Only written when cooking a montage slot track with bDeferLoading, in which case AnimReference is cooked as null
+	 * until the montage resolves it from this once the animation has been loaded.
+	 */
+	UPROPERTY()
+	FSoftObjectPath DeferredAnimReference;
+
+	/** RateScale of the deferred animation at cook time, so that segment timing does not depend on whether the animation is loaded */
+	UPROPERTY()
+	float DeferredRateScale = 1.f;
+
+	/** Additive type of the deferred animation at cook time, so that a slot track's additive state does not depend on whether the animation is loaded */
+	UPROPERTY()
+	TEnumAsByte<enum EAdditiveAnimationType> DeferredAdditiveAnimType = AAT_None;
 public:
 
 	ENGINE_API void SetAnimReference(UAnimSequenceBase* InAnimReference, bool bInitialize = false);
 	const TObjectPtr<UAnimSequenceBase>& GetAnimReference() const 
 	{
 		return AnimReference;
+	}
+
+	/** Returns true if this segment's animation was left out of its montage's hard references at cook time */
+	bool IsDeferred() const
+	{
+		return !DeferredAnimReference.IsNull();
+	}
+
+	const FSoftObjectPath& GetDeferredAnimReference() const
+	{
+		return DeferredAnimReference;
+	}
+
+	/** Additive type of this segment's animation, which a deferred segment answers from cooked data while its animation is not loaded */
+	EAdditiveAnimationType GetAdditiveAnimType() const
+	{
+		return AnimReference ? AnimReference->GetAdditiveAnimType() : DeferredAdditiveAnimType.GetValue();
+	}
+
+	/**
+	 * Whether this segment's animation is usable as an additive. A deferred segment answers from its cooked additive type while
+	 * its animation is not loaded, which does not cover the reference pose settings that UAnimSequence also validates.
+	 */
+	bool IsValidAdditive() const
+	{
+		return AnimReference ? AnimReference->IsValidAdditive() : DeferredAdditiveAnimType != AAT_None;
 	}
 
 #if WITH_EDITOR
@@ -133,7 +175,7 @@ public:
 	/** Ensures PlayRate is non Zero */
 	float GetValidPlayRate() const
 	{
-		float SeqPlayRate = AnimReference ? AnimReference->RateScale : 1.0f;
+		float SeqPlayRate = AnimReference ? AnimReference->RateScale : DeferredRateScale;
 		float FinalPlayRate = SeqPlayRate * AnimPlayRate;
 		return (FMath::IsNearlyZero(FinalPlayRate) ? 1.f : FinalPlayRate);
 	}
@@ -306,6 +348,24 @@ struct FAnimTrack
 	bool IsNotifyAvailable() const;
 
 	ENGINE_API int32 GetTotalBytesUsed() const;
+
+	/** Returns true if any segment's animation was deferred at cook time and has not been resolved since */
+	bool HasUnresolvedSegments() const;
+
+	/**
+	 * Points deferred segments at their animations if those are loaded, after which this track keeps them loaded. Returns true if any segment was resolved.
+	 * Must only run while no instance of the owning asset is playing: the asset is shared, so resolving races the worker threads evaluating any
+	 * of them, and an animation appearing partway through a play pops the pose, starts root motion mid-stride, and misses the notifies already passed.
+	 */
+	bool ResolveDeferredSegments();
+
+#if WITH_EDITOR
+	/** Moves every segment's animation into its deferred reference so that a cooked save does not hard reference it, appending what it replaced */
+	void DeferSegmentsForCook(TArray<TObjectPtr<UAnimSequenceBase>>& OutSavedReferences);
+
+	/** Reverts DeferSegmentsForCook, consuming references from InSavedReferences starting at InOutReferenceIndex */
+	void RestoreSegmentsAfterCook(const TArray<TObjectPtr<UAnimSequenceBase>>& InSavedReferences, int32& InOutReferenceIndex);
+#endif // WITH_EDITOR
 };
 
 UCLASS(abstract, MinimalAPI)
