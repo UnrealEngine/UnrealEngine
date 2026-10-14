@@ -863,7 +863,7 @@ int32 FClothingSimulationSolver::AddCollisionParticles(int32 NumCollisionParticl
 			CollisionRangeId = Evolution->AddCollisionParticleRange(GroupId, NumCollisionParticles, bActivateFalse);
 
 			// Add an empty ComplexColliders
-			ComplexColliders.Emplace(CollisionRangeId, MakeUnique<FClothComplexColliders>(Evolution.Get(), CollisionRangeId));
+			ComplexColliders.Emplace(CollisionRangeId, MakeUnique<FClothComplexColliders>(CollisionRangeId));
 		}
 	}
 	else

@@ -5,6 +5,7 @@
 #include "Chaos/ArrayCollection.h"
 #include "Chaos/ArrayCollectionArray.h"
 #include "Chaos/ImplicitFwd.h"
+#include "Chaos/ImplicitObject.h"
 #include "Chaos/PBDSoftsEvolutionFwd.h"
 #include "Containers/IndirectArray.h"
 
@@ -19,18 +20,21 @@ namespace Chaos
 	class FClothComplexColliders final
 	{
 	public:
-		FClothComplexColliders(
-			Softs::FEvolution* InEvolution,
-			int32 InCollisionRangeId);
+		CHAOSCLOTH_API explicit FClothComplexColliders(int32 InCollisionRangeId);
+
+		UE_DEPRECATED(6.0, "The evolution isn't used, use the constructor that only takes the collision range id instead.")
+		FClothComplexColliders(Softs::FEvolution* /*InEvolution*/, int32 InCollisionRangeId)
+			: FClothComplexColliders(InCollisionRangeId)
+		{}
 
 		~FClothComplexColliders() = default;
 
 		int32 GetCollisionRangeId() const { return CollisionRangeId; }
 
 		// --- Solver interface ----
-		void SwapBuffersForFrameFlip();
-		void KinematicUpdate(const Softs::FSolverCollisionParticlesRange& Particles, const Softs::FSolverReal Dt, const Softs::FSolverReal Alpha);
-		void ApplyPreSimulationTransforms(const Softs::FSolverRigidTransform3& PreSimulationTransform, const Softs::FSolverVec3& DeltaLocalSpaceLocation,
+		CHAOSCLOTH_API void SwapBuffersForFrameFlip();
+		CHAOSCLOTH_API void KinematicUpdate(const Softs::FSolverCollisionParticlesRange& Particles, const Softs::FSolverReal Dt, const Softs::FSolverReal Alpha);
+		CHAOSCLOTH_API void ApplyPreSimulationTransforms(const Softs::FSolverRigidTransform3& PreSimulationTransform, const Softs::FSolverVec3& DeltaLocalSpaceLocation,
 			const TConstArrayView<Softs::FSolverRigidTransform3>& OldParticleTransforms, const TConstArrayView<Softs::FSolverRigidTransform3>& ParticleTransforms, const Softs::FSolverReal Dt);
 		void SetSkipSkinnedTriangleMeshKinematicUpdate(bool bSkip)
 		{
@@ -46,8 +50,8 @@ namespace Chaos
 		void AddSkinnedLevelSet(int32 Index, const TArray<int32>& MappedSubBones, const FImplicitObjectPtr& SkinnedLevelSet);
 		void AddMLLevelSet(int32 Index, const TArray<int32>& MappedSubBones, const FImplicitObjectPtr& MLLevelSet);
 		void AddSkinnedTriangleMesh(int32 Index, const TArray<int32>& MappedSubBones, const FImplicitObjectPtr& SkinnedTriangleMesh);
-		void Update(const Softs::FSolverTransform3& ComponentToLocalSpace, const TArray<FTransform>& BoneTransforms, const TConstArrayView<Softs::FSolverRigidTransform3>& CollisionRangeTransforms);
-		void ResetStartPose();
+		CHAOSCLOTH_API void Update(const Softs::FSolverTransform3& ComponentToLocalSpace, const TArray<FTransform>& BoneTransforms, const TConstArrayView<Softs::FSolverRigidTransform3>& CollisionRangeTransforms);
+		CHAOSCLOTH_API void ResetStartPose();
 
 		void SetMinLODSize(const Softs::FSolverReal InMinLODSize)
 		{
@@ -76,7 +80,6 @@ namespace Chaos
 		// -- End of Constraints interface ----
 	private:
 
-		Softs::FEvolution* Evolution;
 		int32 CollisionRangeId;
 
 		struct FCollisionSubBones : public TArrayCollection

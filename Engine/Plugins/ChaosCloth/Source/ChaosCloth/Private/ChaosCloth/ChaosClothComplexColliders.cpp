@@ -10,11 +10,8 @@
 
 namespace Chaos {
 
-	FClothComplexColliders::FClothComplexColliders(
-		Softs::FEvolution* InEvolution,
-		int32 InCollisionRangeId)
-	: Evolution(InEvolution)
-	, CollisionRangeId(InCollisionRangeId)
+	FClothComplexColliders::FClothComplexColliders(int32 InCollisionRangeId)
+	: CollisionRangeId(InCollisionRangeId)
 	{
 	}
 
