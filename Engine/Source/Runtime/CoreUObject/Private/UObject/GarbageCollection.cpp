@@ -53,6 +53,7 @@
 #include "UObject/ReachabilityAnalysisState.h"
 #include "UObject/ReachabilityAnalysis.h"
 #include "UObject/RemoteObjectPrivate.h"
+#include "UObject/UObjectCleanup.h"
 
 #include <atomic>
 
@@ -5027,11 +5028,11 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 						Object->HasAnyFlags( RF_FinishDestroyed ) ? ", RF_FinishDestroyed is already set" : "");
 
 					// Only proceed with destroying the object if the asynchronous cleanup started by BeginDestroy has finished.
-					if(Object->IsReadyForFinishDestroy())
+					if(UE::GC::Private::FUObjectCleanup::IsReadyForFinishDestroy(Object))
 					{
 						UE::GC::GDetailedStats.IncPurgeCount(Object);
 						// Send FinishDestroy message.
-						Object->ConditionalFinishDestroy();
+						UE::GC::Private::FUObjectCleanup::ConditionalFinishDestroy(Object);
 					}
 					else
 					{
@@ -5107,11 +5108,11 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 						Object->HasAnyFlags( RF_FinishDestroyed ) ? ", RF_FinishDestroyed is already set" : "");
 
 					// Only proceed with destroying the object if the asynchronous cleanup started by BeginDestroy has finished.
-					if( Object->IsReadyForFinishDestroy() )
+					if( UE::GC::Private::FUObjectCleanup::IsReadyForFinishDestroy(Object) )
 					{
 						UE::GC::GDetailedStats.IncPurgeCount(Object);
 						// Send FinishDestroy message.
-						Object->ConditionalFinishDestroy();
+						UE::GC::Private::FUObjectCleanup::ConditionalFinishDestroy(Object);
 
 						// Remove the object index from our list quickly (by swapping with the last object index).
 						// NOTE: This is much faster than calling TArray.RemoveSwap and avoids shrinking allocations
@@ -5176,7 +5177,7 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 								for (int32 ObjectIndex = 0; ObjectIndex < GGCObjectsPendingDestructionCount; ++ObjectIndex)
 								{
 									UObject* Obj = GGCObjectsPendingDestruction[ObjectIndex];
-									bool bReady = Obj->IsReadyForFinishDestroy();
+									bool bReady = UE::GC::Private::FUObjectCleanup::IsReadyForFinishDestroy(Obj);
 									if (!bReady)
 									{
 										if (NonReadyObjectIndex == GMaxFinishDestroyTimeoutObjectsToLog)
@@ -6389,7 +6390,7 @@ bool UnhashUnreachableObjects(bool bUseTimeLimit, double TimeLimit)
 				UObject* Object = static_cast<UObject*>(ObjectItem->GetObject());
 				FScopedCBDProfile Profile(Object);
 				// Begin the object's asynchronous destruction.
-				Object->ConditionalBeginDestroy();
+				UE::GC::Private::FUObjectCleanup::ConditionalBeginDestroy(Object);
 			}
 
 			const bool bPollTimeLimit = ((TimePollCounter++) % TimeLimitEnforcementGranularityForBeginDestroy == 0);

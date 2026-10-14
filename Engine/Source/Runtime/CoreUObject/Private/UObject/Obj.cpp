@@ -1174,11 +1174,11 @@ void UObject::BeginDestroy()
 	}
 #endif
 
-	// Sanity assertion to ensure ConditionalBeginDestroy is the only code calling us.
+	// Sanity assertion to ensure the garbage collector is the only code calling us.
 	if( !HasAnyFlags(RF_BeginDestroyed) )
 	{
 		UE_LOGF(LogObj, Fatal,
-			"Trying to call UObject::BeginDestroy from outside of UObject::ConditionalBeginDestroy on object %ls. Please fix up the calling code.",
+			"Trying to call UObject::BeginDestroy from outside of the garbage collector on object %ls. Please fix up the calling code.",
 			*GetName()
 			);
 	}
@@ -1206,7 +1206,7 @@ void UObject::FinishDestroy()
 	if( !HasAnyFlags(RF_FinishDestroyed) )
 	{
 		UE_LOGF(LogObj, Fatal,
-			"Trying to call UObject::FinishDestroy from outside of UObject::ConditionalFinishDestroy on object %ls. Please fix up the calling code.",
+			"Trying to call UObject::FinishDestroy from outside of the garbage collector on object %ls. Please fix up the calling code.",
 			*GetName()
 			);
 	}

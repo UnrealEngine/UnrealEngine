@@ -38,6 +38,11 @@ namespace UE::CoreUObject::Private
 	class FCompiledInObjectLinker;
 }
 
+namespace UE::GC::Private
+{
+	class FUObjectCleanup;
+}
+
 namespace UE::RemoteObject::Private
 {
 	// The sole authorized setter and getter of a UObject's residence. 
@@ -80,6 +85,7 @@ class UObjectBase
 	friend class FUObjectAllocator; // for access to destructor without revealing it to anyone else
 	friend struct FInternalUObjectBaseUtilityIsValidFlagsChecker; // for access to InternalIndex
 	friend struct UE::CoreUObject::Private::FObjectHandleUtils; // for access to OuterPrivate
+	friend class UE::GC::Private::FUObjectCleanup; // for access to BeginDestroy, IsReadyForFinishDestroy and FinishDestroy
 	friend void UE::RemoteObject::Private::SetResidenceInternal(UObjectBase* Object, EResidence Residence); // for access to ResidencePrivate
 	friend EResidence UE::RemoteObject::Private::GetResidenceInternal(const UObjectBase* Object); // for access to ResidencePrivate
 	friend COREUOBJECT_API void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease);
@@ -163,18 +169,29 @@ public:
 	 **/
 	COREUOBJECT_API virtual ~UObjectBase();
 
-	/** GC lifecycle for objects registered before their UObject constructor has run. */
+protected:
+	/**
+	 * GC lifecycle for objects registered before their UObject constructor has run.
+	 * Never call these directly: only the garbage collector and StaticAllocateObject (when constructing an object on top of an existing one)
+	 * may destroy an object. To get rid of an object, call MarkAsGarbage() and let the garbage collector destroy it.
+	 */
 	COREUOBJECT_API virtual void BeginDestroy();
 	virtual bool IsReadyForFinishDestroy() { return true; }
 	COREUOBJECT_API virtual void FinishDestroy();
 
+public:
 	/**
-	 * Called before destroying the object, to allow asynchronous cleanup to begin.
-	 * Dispatches to the virtual BeginDestroy implementation once.
+	 * Deprecated: only the garbage collector and StaticAllocateObject (when constructing an object on top of an existing one)
+	 * may begin destroying an object. To get rid of an object, call MarkAsGarbage() and let the garbage collector destroy it.
 	 */
+	UE_DEPRECATED(6.0, "ConditionalBeginDestroy is no longer a public API and can only be called by the garbage collector or when constructing an object on top of an existing one. Call MarkAsGarbage() and let the garbage collector destroy the object instead.")
 	COREUOBJECT_API bool ConditionalBeginDestroy();
 
-	/** Called when an object is actually destroyed; memory should never be accessed again. */
+	/**
+	 * Deprecated: only the garbage collector and StaticAllocateObject (when constructing an object on top of an existing one)
+	 * may finish destroying an object. To get rid of an object, call MarkAsGarbage() and let the garbage collector destroy it.
+	 */
+	UE_DEPRECATED(6.0, "ConditionalFinishDestroy is no longer a public API and can only be called by the garbage collector or when constructing an object on top of an existing one. Call MarkAsGarbage() and let the garbage collector destroy the object instead.")
 	COREUOBJECT_API bool ConditionalFinishDestroy();
 
 #if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT

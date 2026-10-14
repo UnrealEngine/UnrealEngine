@@ -359,19 +359,6 @@ public:
 	 *								subobjects and components for a subobject root.
 	 */
 	COREUOBJECT_API virtual void PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph);
-	
-	/**
-	 * Called before destroying the object.  This is called immediately upon deciding to destroy the object, to allow the object to begin an
-	 * asynchronous cleanup process.
-	 */
-	COREUOBJECT_API virtual void BeginDestroy() override;
-
-	/**
-	 * Called to check if the object is ready for FinishDestroy.  This is called after BeginDestroy to check the completion of the
-	 * potentially asynchronous object cleanup.
-	 * @return True if the object's asynchronous cleanup has completed and it is ready for FinishDestroy to be called.
-	 */
-	virtual bool IsReadyForFinishDestroy() override { return true; }
 
 #if WITH_EDITOR
 	/**
@@ -380,12 +367,33 @@ public:
 	virtual void PostLinkerChange() {}
 #endif
 
+protected:
+	/**
+	 * Called before destroying the object.  This is called immediately upon deciding to destroy the object, to allow the object to begin an
+	 * asynchronous cleanup process.
+	 * Do not call this directly to destroy an object; call MarkAsGarbage() and let the garbage collector destroy it instead. 
+	 * Overrides must call Super::BeginDestroy() before returning.
+	 */
+	COREUOBJECT_API virtual void BeginDestroy() override;
+
+	/**
+	 * Called to check if the object is ready for FinishDestroy.  This is called after BeginDestroy to check the completion of the
+	 * potentially asynchronous object cleanup.
+	 * Do not call this directly to query another object. Overrides must call Super::IsReadyForFinishDestroy() and include its result in the returned readiness state.
+	 * @return True if the object's asynchronous cleanup has completed and it is ready for FinishDestroy to be called.
+	 */
+	virtual bool IsReadyForFinishDestroy() override { return true; }
+
 	/**
 	 * Called to finish destroying the object.  After UObject::FinishDestroy is called, the object's memory should no longer be accessed.
+	 * Do not call this directly to destroy an object; call MarkAsGarbage() and let the garbage collector destroy it instead. 
+	 * Overrides must call Super::FinishDestroy() before returning.
 	 *
 	 * @warning Because properties are destroyed here, Super::FinishDestroy() should always be called at the end of your child class's FinishDestroy() method, rather than at the beginning.
 	 */
 	COREUOBJECT_API virtual void FinishDestroy() override;
+
+public:
 
 	/** 
 	 * Handles reading, writing, and reference collecting using FArchive.

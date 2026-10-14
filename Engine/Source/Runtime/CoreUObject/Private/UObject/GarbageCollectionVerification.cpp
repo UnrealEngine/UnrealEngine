@@ -397,8 +397,9 @@ AUTORTFM_DISABLE void VerifyObjectFlags()
 	int32 NumThreads = FMath::Max(1, FTaskGraphInterface::Get().GetNumWorkerThreads());
 	int32 NumberOfObjectsPerThread = (MaxNumberOfObjects / NumThreads) + 1;
 	std::atomic<uint32> NumErrors(0);
+	std::atomic<uint32> NumWarnings(0);
 
-	ParallelFor( TEXT("GC.VerifyObjectFlags"),NumThreads,1, [&NumErrors, NumberOfObjectsPerThread, NumThreads, MaxNumberOfObjects](int32 ThreadIndex)
+	ParallelFor( TEXT("GC.VerifyObjectFlags"),NumThreads,1, [&NumErrors, &NumWarnings, NumberOfObjectsPerThread, NumThreads, MaxNumberOfObjects](int32 ThreadIndex)
 	{
 		int32 FirstObjectIndex = ThreadIndex * NumberOfObjectsPerThread;
 		int32 NumObjects = (ThreadIndex < (NumThreads - 1)) ? NumberOfObjectsPerThread : (MaxNumberOfObjects - (NumThreads - 1) * NumberOfObjectsPerThread);
@@ -439,11 +440,23 @@ AUTORTFM_DISABLE void VerifyObjectFlags()
 
 					++NumErrors;
 				}
+
+				if (Object->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+				{
+					UE_LOGF(LogGarbage, Warning, "Object %ls%ls is marked as RF_BeginDestroyed or RF_FinishDestroyed at the beginning of GC. "
+						"This is most likely caused by calling the deprecated UObjectBase::ConditionalBeginDestroy or ConditionalFinishDestroy outside of the garbage collector. "
+						"Use MarkAsGarbage() and let the garbage collector destroy the object instead.",
+						*FReferenceChainSearch::GetObjectFlags(FGCObjectInfo(Object)),
+						*Object->GetFullName());
+
+					++NumWarnings;
+				}
 			}
 		}
 	});
 
 	UE_CLOGF(NumErrors > 0, LogGarbage, Fatal, "Encountered %d object(s) breaking Object and Internal flag assumptions. Please check log for details.", (uint32)NumErrors);
+	UE_CLOGF(NumWarnings > 0, LogGarbage, Warning, "Encountered %d object(s) that were destroyed outside of the garbage collector. Please check log for details.", (uint32)NumWarnings);
 }
 
 /**

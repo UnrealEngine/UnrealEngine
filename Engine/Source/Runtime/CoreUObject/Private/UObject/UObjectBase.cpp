@@ -28,6 +28,7 @@
 #include "UObject/UObjectPrivate.h"
 #include "UObject/Package.h"
 #include "UObject/ReferenceChainSearch.h"
+#include "UObject/UObjectCleanup.h"
 #include "Templates/Casts.h"
 #include "UObject/GCObject.h"
 #include "UObject/LinkerLoad.h"
@@ -261,27 +262,27 @@ UObjectBase::~UObjectBase()
 
 
 
-bool UObjectBase::ConditionalBeginDestroy()
+bool UE::GC::Private::FUObjectCleanup::ConditionalBeginDestroy(UObjectBase* Obj)
 {
-	check(IsValidLowLevel());
-	if (GetFlags() & RF_BeginDestroyed)
+	check(Obj->IsValidLowLevel());
+	if (Obj->GetFlags() & RF_BeginDestroyed)
 	{
 		return false;
 	}
 
-	AtomicallySetFlags(RF_BeginDestroyed);
+	Obj->AtomicallySetFlags(RF_BeginDestroyed);
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	checkSlow(!DebugBeginDestroyed.Contains(this));
-	DebugBeginDestroyed.Add(this);
+	checkSlow(!DebugBeginDestroyed.Contains(Obj));
+	DebugBeginDestroyed.Add(Obj);
 #endif
 
 #if PROFILE_ConditionalBeginDestroy
 	const double StartTime = FPlatformTime::Seconds();
 #endif
-	BeginDestroy();
+	Obj->BeginDestroy();
 #if PROFILE_ConditionalBeginDestroy
 	const float ThisTime = float(FPlatformTime::Seconds() - StartTime);
-	FTimeCnt& TimeCnt = MyProfile.FindOrAdd(GetClass()->GetFName());
+	FTimeCnt& TimeCnt = MyProfile.FindOrAdd(Obj->GetClass()->GetFName());
 	TimeCnt.Count++;
 	TimeCnt.TotalTime += ThisTime;
 
@@ -305,9 +306,47 @@ bool UObjectBase::ConditionalBeginDestroy()
 #endif
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	if (DebugBeginDestroyed.Contains(this))
+	if (DebugBeginDestroyed.Contains(Obj))
 	{
-		UE_LOGF(LogObj, Fatal, "%ls failed to route BeginDestroy", *GetDestroyDiagnosticName(this));
+		UE_LOGF(LogObj, Fatal, "%ls failed to route BeginDestroy", *GetDestroyDiagnosticName(Obj));
+	}
+#endif
+	return true;
+}
+
+bool UObjectBase::ConditionalBeginDestroy()
+{
+	return UE::GC::Private::FUObjectCleanup::ConditionalBeginDestroy(this);
+}
+
+bool UE::GC::Private::FUObjectCleanup::IsReadyForFinishDestroy(UObjectBase* Obj)
+{
+	return Obj->IsReadyForFinishDestroy();
+}
+
+bool UE::GC::Private::FUObjectCleanup::ConditionalFinishDestroy(UObjectBase* Obj)
+{
+	check(Obj->IsValidLowLevel());
+	if (Obj->GetFlags() & RF_FinishDestroyed)
+	{
+		return false;
+	}
+
+	Obj->AtomicallySetFlags(RF_FinishDestroyed);
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	checkSlow(!DebugFinishDestroyed.Contains(Obj));
+	DebugFinishDestroyed.Add(Obj);
+#endif
+	Obj->FinishDestroy();
+
+	// Weak pointers and delete listeners must no longer see the destroyed object.
+	GUObjectArray.ResetSerialNumber(Obj);
+	GUObjectArray.RemoveObjectFromDeleteListeners(Obj);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	if (DebugFinishDestroyed.Contains(Obj))
+	{
+		UE_LOGF(LogObj, Fatal, "%ls failed to route FinishDestroy", *GetDestroyDiagnosticName(Obj));
 	}
 #endif
 	return true;
@@ -315,30 +354,7 @@ bool UObjectBase::ConditionalBeginDestroy()
 
 bool UObjectBase::ConditionalFinishDestroy()
 {
-	check(IsValidLowLevel());
-	if (GetFlags() & RF_FinishDestroyed)
-	{
-		return false;
-	}
-
-	AtomicallySetFlags(RF_FinishDestroyed);
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	checkSlow(!DebugFinishDestroyed.Contains(this));
-	DebugFinishDestroyed.Add(this);
-#endif
-	FinishDestroy();
-
-	// Weak pointers and delete listeners must no longer see the destroyed object.
-	GUObjectArray.ResetSerialNumber(this);
-	GUObjectArray.RemoveObjectFromDeleteListeners(this);
-
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	if (DebugFinishDestroyed.Contains(this))
-	{
-		UE_LOGF(LogObj, Fatal, "%ls failed to route FinishDestroy", *GetDestroyDiagnosticName(this));
-	}
-#endif
-	return true;
+	return UE::GC::Private::FUObjectCleanup::ConditionalFinishDestroy(this);
 }
 
 void UObjectBase::BeginDestroy()

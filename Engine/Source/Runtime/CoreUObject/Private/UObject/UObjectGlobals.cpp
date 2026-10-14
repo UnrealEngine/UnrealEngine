@@ -41,6 +41,7 @@
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectGlobalsInternal.h"
+#include "UObject/UObjectCleanup.h"
 #include "UObject/Package.h"
 #include "Templates/Casts.h"
 #include "UObject/PropertyPortFlags.h"
@@ -3743,12 +3744,12 @@ UObject* StaticAllocateObject
 				FString OldName = Obj->GetFullName();
 
 				// Begin the asynchronous object cleanup.
-				Obj->ConditionalBeginDestroy();
+				UE::GC::Private::FUObjectCleanup::ConditionalBeginDestroy(Obj);
 
 				bool bPrinted = false;
 				double StallStart = 0.0;
 				// Wait for the object's asynchronous cleanup to finish.
-				while (!Obj->IsReadyForFinishDestroy()) 
+				while (!UE::GC::Private::FUObjectCleanup::IsReadyForFinishDestroy(Obj))
 				{
 					// If we're not in the editor, and aren't doing something specifically destructive like reconstructing blueprints, this is fatal
 					if (!bPrinted && !GIsEditor && FApp::IsGame() && !GIsReconstructingBlueprintInstances)
@@ -3764,7 +3765,7 @@ UObject* StaticAllocateObject
 					UE_LOGF(LogUObjectGlobals, Warning, "Gamethread hitch waiting for resource cleanup on a UObject (%ls) overwrite took %6.2fms. Fix the higher level code so that this does not happen.", *OldName, ThisTime * 1000.0);
 				}
 				// Finish destroying the object.
-				Obj->ConditionalFinishDestroy();
+				UE::GC::Private::FUObjectCleanup::ConditionalFinishDestroy(Obj);
 			}
 			TGuardValue<bool> _(GUObjectArray.bShouldRecycleObjectIndices, false);
 			GUObjectArray.LockInternalArray();
