@@ -118,6 +118,6 @@ void UChaosCharacterJumpCheck::Trigger_Implementation(const FSimulationTickParam
 	}
 	else
 	{
-		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterJumpCheck requires FChaosMoverSimulationDefaultInputs");
+		CHAOSMOVER_STEP_LOGF(Warning, Simulation, Params.TimeStep, "UChaosCharacterJumpCheck requires FChaosMoverSimulationDefaultInputs");
 	}
 }

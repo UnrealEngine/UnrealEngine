@@ -70,7 +70,7 @@ void UChaosCharacterSwimmingSource::GenerateMove_Async(
 	}
 
 	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
-	if (!ensureMsgf(DefaultSimInputs, TEXT("UChaosCharacterSwimmingSource requires FChaosMoverSimulationDefaultInputs")))
+	if (!ensureMsgf(DefaultSimInputs, TEXT("UChaosCharacterSwimmingSource requires FChaosMoverSimulationDefaultInputs %s"), *Simulation->DescribeNetContext(TimeStep)))
 	{
 		return;
 	}

@@ -76,7 +76,10 @@ void UChaosCharacterWalkingExecutor::ExecuteMove_Async(const FSimulationTickPara
 	const FCharacterDefaultInputs* CharacterInputs = Params.StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 	if (!DefaultSimInputs || !CharacterInputs)
 	{
-		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterWalkingExecutor (%ls): Requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs.", *GetName());
+		CHAOSMOVER_STEP_LOGF(Warning, Simulation, Params.TimeStep, "UChaosCharacterWalkingExecutor (%ls): Requires FChaosMoverSimulationDefaultInputs (%ls) and FCharacterDefaultInputs (%ls).",
+			*GetName(),
+			DefaultSimInputs ? TEXT("present") : TEXT("missing"),
+			CharacterInputs ? TEXT("present") : TEXT("missing"));
 		return;
 	}
 

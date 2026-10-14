@@ -68,7 +68,9 @@ void UChaosCharacterWalkingSource::GenerateMove_Async(
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 	if (!DefaultSimInputs || !CharacterInputs)
 	{
-		UE_LOGF(LogChaosMover, Warning, "ChaosCharacterWalkingSource requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs");
+		CHAOSMOVER_STEP_LOGF(Warning, Simulation, TimeStep, "ChaosCharacterWalkingSource requires FChaosMoverSimulationDefaultInputs (%ls) and FCharacterDefaultInputs (%ls)",
+			DefaultSimInputs ? TEXT("present") : TEXT("missing"),
+			CharacterInputs ? TEXT("present") : TEXT("missing"));
 		return;
 	}
 

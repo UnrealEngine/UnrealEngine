@@ -66,7 +66,7 @@ void UChaosCharacterAirSource::GenerateMove_Async(
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 	if (!DefaultSimInputs)
 	{
-		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterAirSource requires FChaosMoverSimulationDefaultInputs.");
+		CHAOSMOVER_STEP_LOGF(Warning, Simulation, TimeStep, "UChaosCharacterAirSource requires FChaosMoverSimulationDefaultInputs.");
 		return;
 	}
 

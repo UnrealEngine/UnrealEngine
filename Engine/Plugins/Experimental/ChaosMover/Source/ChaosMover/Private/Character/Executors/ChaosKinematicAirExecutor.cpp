@@ -63,7 +63,7 @@ void UChaosKinematicAirExecutor::ExecuteMove_Async(const FSimulationTickParams& 
 	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	if (!DefaultSimInputs)
 	{
-		UE_LOGF(LogChaosMover, Warning, "UChaosKinematicAirExecutor (%ls): Requires FChaosMoverSimulationDefaultInputs.", *GetName());
+		CHAOSMOVER_STEP_LOGF(Warning, Simulation, Params.TimeStep, "UChaosKinematicAirExecutor (%ls): Requires FChaosMoverSimulationDefaultInputs.", *GetName());
 		return;
 	}
 

@@ -29,7 +29,9 @@ void UChaosSimpleWalkingMode::GenerateMove_Implementation(const FMoverSimContext
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 	if (!DefaultSimInputs || !CharacterInputs)
 	{
-		UE_LOGF(LogChaosMover, Warning, "ChaosSimpleWalkingMode requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs");
+		CHAOSMOVER_STEP_LOGF(Warning, Simulation, TimeStep, "ChaosSimpleWalkingMode requires FChaosMoverSimulationDefaultInputs (%ls) and FCharacterDefaultInputs (%ls)",
+			DefaultSimInputs ? TEXT("present") : TEXT("missing"),
+			CharacterInputs ? TEXT("present") : TEXT("missing"));
 		return;
 	}
 

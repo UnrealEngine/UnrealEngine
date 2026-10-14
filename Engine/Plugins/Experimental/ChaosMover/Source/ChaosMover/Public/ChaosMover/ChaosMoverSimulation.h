@@ -110,6 +110,13 @@ public:
 
 	// Updates the owner's local role after Init, for owners whose role changes at runtime (possession). Game thread.
 	CHAOSMOVER_API void SetOwnerLocalRole(ENetRole InRole);
+
+	// Who this simulation is, for log messages: owner name, server/client/standalone and the owner's role (AP, SP,
+	// remotely or locally controlled on the server). The step form adds the server frame and whether the step is a
+	// resimulation. Behind CHAOSMOVER_STEP_LOGF and CHAOSMOVER_OWNER_LOGF (ChaosMoverLog.h), which append it to a message.
+	CHAOSMOVER_API FString DescribeNetContext() const;
+	CHAOSMOVER_API FString DescribeNetContext(const FMoverTimeStep& TimeStep) const;
+
 	bool IsUsingAsyncPhysics() const { return bIsUsingAsyncPhysics; }
 
 	CHAOSMOVER_API bool ShouldResim() const;
@@ -291,6 +298,7 @@ private:
 	// outlives all simulations in the world. nullptr if no subsystem is available.
 	const TArray<FChaosMoverBehaviorEntry>* CachedBehaviors = nullptr;
 	ENetRole OwnerLocalRole = ENetRole::ROLE_None;
+	FString OwnerActorName;
 
 	// Keeps track of the replication mode prior to our movement simulation becoming inactive, so it can be restored
 	EPhysicsReplicationMode LastPhysicsRepModeToRestore = EPhysicsReplicationMode::Default;

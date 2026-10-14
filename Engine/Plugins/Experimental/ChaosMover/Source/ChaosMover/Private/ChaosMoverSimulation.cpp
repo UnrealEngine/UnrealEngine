@@ -144,6 +144,7 @@ void UChaosMoverSimulation::Init(const FInitParams& InitParams)
 	CurrentSyncState = InitParams.InitialSyncState;
 
 	OwnerLocalRole = InitParams.OwnerLocalRole;
+	OwnerActorName = InitParams.OwnerActorName;
 	StateMachine.SetOwnerActorName(InitParams.OwnerActorName);
 	StateMachine.SetOwnerActorLocalNetRole(OwnerLocalRole);
 	LastPhysicsRepModeToRestore = InitParams.InitialPhysicsRepMode;
@@ -200,6 +201,60 @@ void UChaosMoverSimulation::SetOwnerLocalRole(ENetRole InRole)
 {
 	OwnerLocalRole = InRole;
 	StateMachine.SetOwnerActorLocalNetRole(InRole);
+}
+
+FString UChaosMoverSimulation::DescribeNetContext(const FMoverTimeStep& TimeStep) const
+{
+	FString Context = DescribeNetContext();
+	Context.RemoveFromEnd(TEXT("]"));
+	return FString::Printf(TEXT("%s Frame=%d%s%s]"),
+		*Context,
+		TimeStep.ServerFrame,
+		TimeStep.bIsResimulating ? TEXT(" Resim") : TEXT(""),
+		TimeStep.bIsFirstResimFrame ? TEXT("(First)") : TEXT(""));
+}
+
+FString UChaosMoverSimulation::DescribeNetContext() const
+{
+	const TCHAR* Side = TEXT("NoWorld");
+	if (World)
+	{
+		switch (World->GetNetMode())
+		{
+		case NM_DedicatedServer:
+		case NM_ListenServer:
+			Side = TEXT("Server");
+			break;
+		case NM_Client:
+			Side = TEXT("Client");
+			break;
+		default:
+			Side = TEXT("Standalone");
+			break;
+		}
+	}
+
+	const TCHAR* Role = TEXT("NoRole");
+	switch (OwnerLocalRole)
+	{
+	case ROLE_Authority:
+		{
+			// On the server the role alone does not say whose pawn this is; the local sim input does, when present
+			const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>();
+			Role = !SimInputs ? TEXT("Authority") : SimInputs->bIsRemotelyControlled ? TEXT("Authority(RemoteControlled)") : TEXT("Authority(LocalControlled)");
+		}
+		break;
+	case ROLE_AutonomousProxy:
+		Role = TEXT("AP");
+		break;
+	case ROLE_SimulatedProxy:
+		Role = TEXT("SP");
+		break;
+	default:
+		break;
+	}
+
+	return FString::Printf(TEXT("[%s %s %s]"), *OwnerActorName, Side, Role);
 }
 
 void UChaosMoverSimulation::Deinit()

@@ -27,7 +27,7 @@ bool FChaosCharacterApplyVelocityEffect::ApplyMovementEffect_Async(FApplyMovemen
 	const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	if (!SimInputs)
 	{
-		UE_LOGF(LogChaosMover, Warning, "ChaosCharacterApplyVelocityEffect requires FChaosMoverSimulationDefaultInputs");
+		CHAOSMOVER_STEP_LOGF(Warning, Simulation, ApplyEffectParams.TimeStep ? *ApplyEffectParams.TimeStep : FMoverTimeStep(), "ChaosCharacterApplyVelocityEffect requires FChaosMoverSimulationDefaultInputs");
 		return false;
 	}
 
