@@ -36,13 +36,6 @@ public:
 	/** Request a refresh of the list view */
 	void RequestRefresh();
 
-	/** Bumped by RequestRefresh. Cells that build one widget per line watch this to know when to rebuild,
-	 *  since SListView reuses row widgets and will not call GenerateWidgetForColumn again. */
-	uint32 GetContentRevision() const
-	{
-		return ContentRevision;
-	}
-
 	void AddMessage(const FString& Message, const bool bIsError);
 	void ClearMessages();
 
@@ -67,19 +60,6 @@ private:
 	TSharedRef<SWidget> GetSettingsButtonContent();
 
 	void CreateShowProjectOnlyMenu(class FMenuBuilder& Builder);
-	void CreateShowAllShaderStatisticsMenu(class FMenuBuilder& Builder);
-
-	/** Permutation picker menu. Built on demand, since the set grows as compiles land. */
-	TSharedRef<SWidget> GetPermutationPickerContent();
-
-	/** Label for the picker button: the permutation currently being reported. */
-	FText GetSelectedPermutationText() const;
-
-	/** Shown while a landscape permutation is selected: these numbers describe a different material from
-	 *  the one that draws. */
-	EVisibility GetGeneratedInstanceDisclaimerVisibility() const;
-
-private:
 	void CreatePlatformMenus(class FMenuBuilder& Builder, EPlatformCategoryType Category);
 	void CreatePlatformCategoryMenus(class FMenuBuilder& Builder);
 
@@ -101,12 +81,6 @@ protected:
 	static const float ColumnSizeLarge;
 	static const float ColumnSizeExtraLarge;
 
-	/** Widths the user has dragged. Without recording them, the getter ManualWidth binds to overwrites the
-	 *  drag on the next paint. */
-	TMap<FName, float> UserColumnWidths;
-
-	void OnColumnWidthChanged(const float NewWidth, const FName ColumnName);
-
 	static const FName RegularFontStyle;
 	static const FName BoldFontStyle;
 
@@ -117,9 +91,6 @@ protected:
 	bool bAllowIgnoringCompilationErrors;
 
 	TSharedPtr<SListView<TSharedPtr<int32>>> MaterialInfoList;
-
-	/** See GetContentRevision. */
-	uint32 ContentRevision = 0;
 
 	TSharedPtr<SHeaderRow> PlatformColumnHeader;
 

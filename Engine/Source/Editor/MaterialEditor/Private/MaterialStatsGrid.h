@@ -54,20 +54,6 @@ public:
 	{
 		return EIcon::None;
 	}
-
-	/** Whether this cell is a list of hoverable lines rather than one value. A property of the cell, not of
-	 *  what it holds: the row builds its widget from this once, before any statistics exist. */
-	virtual bool RendersAsStatLines() const
-	{
-		return false;
-	}
-
-	/** The content as hoverable lines, or null when there are none. One widget per line is what lets each
-	 *  statistic carry its own tooltip and colour. */
-	virtual const TArray<FShaderStatLine>* GetCellStatLines()
-	{
-		return nullptr;
-	}
 };
 
 /** this time of cell with just return an empty string and its mainly used to separate rows */
@@ -95,6 +81,7 @@ public:
 enum class EShaderInfoType
 {
 	Name,
+	InstructionsCount,
 	SamplersCount,
 	InterpolatorsCount,
 	TextureSampleCount,
@@ -114,7 +101,7 @@ private:
 	TWeakPtr<class FMaterialStats> MaterialStatsWPtr;
 
 	EShaderInfoType InfoType;
-	EShaderFrequency Frequency;
+	ERepresentativeShader ShaderType;
 	EMaterialQualityLevel::Type QualityLevel;
 	EShaderPlatform PlatformType;
 	int32 InstanceIndex;
@@ -122,14 +109,12 @@ private:
 	FString InternalGetContent(bool bLongContent);
 
 public:
-	FGridCell_ShaderValue(const TWeakPtr<FMaterialStats>& _MaterialStatsWPtr, const EShaderInfoType _InfoType, const EShaderFrequency _Frequency,
+	FGridCell_ShaderValue(const TWeakPtr<FMaterialStats>& _MaterialStatsWPtr, const EShaderInfoType _InfoType, const ERepresentativeShader _ShaderType,
 		const EMaterialQualityLevel::Type _QualityLevel, const EShaderPlatform _PlatformType, const int32 _InstanceIndex);
 
 	FString GetCellContent() override;
 	FString GetCellContentLong() override;
 	EIcon GetIcon() const override;
-	bool RendersAsStatLines() const override;
-	const TArray<FShaderStatLine>* GetCellStatLines() override;
 };
 
 /** virtual class to model grid row generation */
@@ -192,15 +177,30 @@ public:
 	void AddPlatform(TSharedPtr<FMaterialStats> StatsManager, const TSharedPtr<FShaderPlatformSettings> Platform, const EMaterialQualityLevel::Type QualityLevel, const int32 InstanceIndex) override;
 };
 
-/** row that reports one frequency's statistics for the selected permutation */
+/** row that will extract and the number of instructions for each used shader */
 class FStatsGridRow_Shaders : public FStatsGridRow
 {
+public:
+	enum class EShaderClass
+	{
+		VertexShader,
+		FragmentShader,
+		ComputeShader
+	};
+
 private:
-	/** Which frequency of the selected permutation this row reports. */
-	EShaderFrequency Frequency = SF_Pixel;
+	// if this is true it will add a text in the 'description' column with 'fragment/vertex shader' text
+	bool bIsHeaderRow = false;
+
+	bool bInstructionRow = true;
+
+	//EShaderType ShaderType;
+	ERepresentativeShader ShaderType;
+private:
+	EShaderClass GetShaderClass(const ERepresentativeShader Shader);
 
 public:
-	FStatsGridRow_Shaders(EShaderFrequency InFrequency);
+	FStatsGridRow_Shaders(ERepresentativeShader RepresentativeShader, bool bHeader, bool bInstructionRow);
 
 	void CreateRow(TSharedPtr<FMaterialStats> StatsManager) override;
 
@@ -320,8 +320,6 @@ class FMaterialStatsGrid
 
 		VertexShader,
 		FragmentShader,
-		ComputeShader,
-		MeshShader,
 	};
 
 	/** collection of row object that will not change as shader platforms are added or removed */
@@ -329,9 +327,6 @@ class FMaterialStatsGrid
 	/** array of shader columns that vary with the number of shaders present in each analyzed material */
 	TArray<TSharedPtr<FStatsGridRow>> VertexShaderRows;
 	TArray<TSharedPtr<FStatsGridRow>> FragmentShaderRows;
-	/** The Nanite base pass is a compute shader, so a permutation may report here and nowhere else. */
-	TArray<TSharedPtr<FStatsGridRow>> ComputeShaderRows;
-	TArray<TSharedPtr<FStatsGridRow>> MeshShaderRows;
 
 	/** this structure will held additional informations about the columns of this grid, needed at display time */
 	struct FColumnInfo
@@ -353,11 +348,8 @@ class FMaterialStatsGrid
 	/** pointer to stats manager who will actually create an instance of this class */
 	TWeakPtr<class FMaterialStats> StatsManagerWPtr;
 
-	/** A frequency that resolved on no platform gets no rows, rather than rows that all read n/a. */
-	bool bUsedPixelShader = false;
-	bool bUsedVertexShader = false;
-	bool bUsedComputeShader = false;
-	bool bUsedMeshShader = false;
+	/** helper array that mark the presence or absence of each type of shader (ERepresentativeShader) in the analyzed material */
+	TStaticArray<bool, (int32)ERepresentativeShader::Num> UsedShaders;
 
 	/** variable used to indicate the presence of errors in any of the analyzed shader platforms */
 	/** this will be updated every time a shader is compiled */
@@ -365,6 +357,7 @@ class FMaterialStatsGrid
 
 public:
 	const static FName DescriptorColumnName;
+	const static FName ShaderColumnName;
 	const static FName ShaderStatisticColumnName;
 
 private:

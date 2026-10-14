@@ -76,6 +76,7 @@ void FStatsGridRow_Empty::CreateRow(TSharedPtr<FMaterialStats> StatsManager)
 {
 	// just an array of empty cells
 	AddCell(FMaterialStatsGrid::DescriptorColumnName, MakeShareable(new FGridCell_Empty()));
+	AddCell(FMaterialStatsGrid::ShaderColumnName, MakeShareable(new FGridCell_Empty()));
 	AddCell(FMaterialStatsGrid::ShaderStatisticColumnName, MakeShareable(new FGridCell_Empty()));
 
 	FillPlatformCellsHelper(StatsManager);
@@ -99,6 +100,7 @@ void FStatsGridRow_Name::CreateRow(TSharedPtr<FMaterialStats> StatsManager)
 {
 	// we don't use a descriptor for this row
 	AddCell(FMaterialStatsGrid::DescriptorColumnName, MakeShareable(new FGridCell_Empty()));
+	AddCell(FMaterialStatsGrid::ShaderColumnName, MakeShareable(new FGridCell_Empty()));
 	AddCell(FMaterialStatsGrid::ShaderStatisticColumnName, MakeShareable(new FGridCell_Empty()));
 
 	FillPlatformCellsHelper(StatsManager);
@@ -107,7 +109,7 @@ void FStatsGridRow_Name::CreateRow(TSharedPtr<FMaterialStats> StatsManager)
 void FStatsGridRow_Name::AddPlatform(TSharedPtr<FMaterialStats> StatsManager, const TSharedPtr<FShaderPlatformSettings> Platform, const EMaterialQualityLevel::Type QualityLevel, const int32 InstanceIndex)
 {
 	// add a cell that will query any available errors for this platform
-	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::Name, SF_NumFrequencies, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
+	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::Name, ERepresentativeShader::Num, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
 	Cell->SetHorizontalAlignment(HAlign_Fill);
 
 	const FName ColumnName = FMaterialStatsGrid::MakePlatformColumnName(Platform, QualityLevel, InstanceIndex);
@@ -124,6 +126,7 @@ void FStatsGridRow_Quality::CreateRow(TSharedPtr<FMaterialStats> StatsManager)
 {
 	// we don't use a descriptor for this row
 	AddCell(FMaterialStatsGrid::DescriptorColumnName, MakeShareable(new FGridCell_Empty()));
+	AddCell(FMaterialStatsGrid::ShaderColumnName, MakeShareable(new FGridCell_Empty()));
 	AddCell(FMaterialStatsGrid::ShaderStatisticColumnName, MakeShareable(new FGridCell_Empty()));
 
 	FillPlatformCellsHelper(StatsManager);
@@ -149,26 +152,82 @@ void FStatsGridRow_Quality::AddPlatform(TSharedPtr<FMaterialStats> StatsManager,
 /*==============================================================================================================*/
 /* FStatsGridRow_Shaders functions*/
 
-FStatsGridRow_Shaders::FStatsGridRow_Shaders(EShaderFrequency InFrequency)
-	: Frequency(InFrequency)
+FStatsGridRow_Shaders::FStatsGridRow_Shaders(ERepresentativeShader RepresentativeShader, bool bHeader, bool bInstructionRow)
+	: bIsHeaderRow(bHeader)
+	, bInstructionRow(bInstructionRow)
+	, ShaderType(RepresentativeShader)
 {
+}
+
+FStatsGridRow_Shaders::EShaderClass FStatsGridRow_Shaders::GetShaderClass(const ERepresentativeShader Shader)
+{
+	switch (Shader)
+	{
+		case ERepresentativeShader::StationarySurface:
+		case ERepresentativeShader::StationarySurfaceCSM:
+		case ERepresentativeShader::StationarySurfaceNPointLights:
+		case ERepresentativeShader::DynamicallyLitObject:
+		case ERepresentativeShader::UIDefaultFragmentShader:
+		case ERepresentativeShader::RuntimeVirtualTextureOutput:
+			return EShaderClass::FragmentShader;
+
+		case ERepresentativeShader::StaticMesh:
+		case ERepresentativeShader::SkeletalMesh:
+		case ERepresentativeShader::UIDefaultVertexShader:
+		case ERepresentativeShader::UIInstancedVertexShader:
+			return EShaderClass::VertexShader;
+
+		case ERepresentativeShader::NaniteMesh:
+			return EShaderClass::ComputeShader;
+	}
+
+	return EShaderClass::VertexShader;
 }
 
 void FStatsGridRow_Shaders::CreateRow(TSharedPtr<FMaterialStats> StatsManager)
 {
-	// One row per frequency, so it always carries the "Vertex/Pixel/Compute Shader" label.
-	const FString HeaderContent = Frequency == SF_Vertex ? TEXT("Vertex Shader")
-		: Frequency == SF_Compute ? TEXT("Compute Shader")
-		: Frequency == SF_Mesh ? TEXT("Mesh Shader") : TEXT("Pixel Shader");
+	TSharedPtr<FGridCell> HeaderCell;
 
-	TSharedPtr<FGridCell> HeaderCell = MakeShareable(new FGridCell_StaticString(HeaderContent, HeaderContent));
-	HeaderCell->SetContentBold(true);
-	HeaderCell->SetColor(FStyleColors::Foreground);
+	// in the first row of this type add a "Vertex/Fragment Shader" static text
+	if (bIsHeaderRow)
+	{
+		EShaderClass ShaderClass = GetShaderClass(ShaderType);
+
+		FString HeaderContent;
+		if (ShaderClass == EShaderClass::VertexShader)
+		{
+			HeaderContent = TEXT("Vertex Shader");
+		}
+		else if (ShaderClass == EShaderClass::FragmentShader)
+		{
+			HeaderContent = TEXT("Pixel Shader");
+		}
+		else if (ShaderClass == EShaderClass::ComputeShader)
+		{
+			HeaderContent = TEXT("Compute Shader");
+		}
+		
+		HeaderCell = MakeShareable(new FGridCell_StaticString(HeaderContent, HeaderContent));
+		HeaderCell->SetContentBold(true);
+		HeaderCell->SetColor(FStyleColors::Foreground);
+	}
+	else
+	{
+		HeaderCell = MakeShareable(new FGridCell_Empty());
+	}
 
 	AddCell(FMaterialStatsGrid::DescriptorColumnName, HeaderCell);
 
+	// now add a cell that can display the name of this shader's class
+	FString ShaderColumnContent = FMaterialStatsUtils::RepresentativeShaderTypeToString(ShaderType);
+	TSharedPtr<FGridCell> ShaderNameCell = MakeShareable(new FGridCell_StaticString(ShaderColumnContent, ShaderColumnContent));
+	ShaderNameCell->SetHorizontalAlignment(HAlign_Fill);
+	ShaderNameCell->SetContentBold(true);
+	ShaderNameCell->SetColor(FStyleColors::Foreground);
+	AddCell(FMaterialStatsGrid::ShaderColumnName, ShaderNameCell);
+
 	// now add a cell that can display the what statistic we are describing.
-	const FString ColumnContent = TEXT("Platform Statistics");
+	FString ColumnContent = bInstructionRow ? TEXT("Instruction Count") : TEXT("Platform Statistics");
 	AddCell(FMaterialStatsGrid::ShaderStatisticColumnName, MakeShareable(new FGridCell_StaticString(ColumnContent, ColumnContent)));
 
 	FillPlatformCellsHelper(StatsManager);
@@ -176,8 +235,9 @@ void FStatsGridRow_Shaders::CreateRow(TSharedPtr<FMaterialStats> StatsManager)
 
 void FStatsGridRow_Shaders::AddPlatform(TSharedPtr<FMaterialStats> StatsManager, const TSharedPtr<FShaderPlatformSettings> Platform, const EMaterialQualityLevel::Type QualityLevel, const int32 InstanceIndex)
 {
-	// add a cell that displays this frequency's statistics for this platform
-	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::GenericShaderStatistics, Frequency, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
+	// add a cell that display the instruction count for this platform
+	const FString CellContent = FMaterialStatsUtils::MaterialQualityToShortString(QualityLevel);
+	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, bInstructionRow ? EShaderInfoType::InstructionsCount : EShaderInfoType::GenericShaderStatistics, ShaderType, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
 
 	const FName ColumnName = FMaterialStatsGrid::MakePlatformColumnName(Platform, QualityLevel, InstanceIndex);
 	AddCell(ColumnName, Cell);
@@ -197,6 +257,7 @@ void FStatsGridRow_Samplers::CreateRow(TSharedPtr<FMaterialStats> StatsManager)
 	HeaderCell->SetContentBold(true);
 	AddCell(FMaterialStatsGrid::DescriptorColumnName, HeaderCell);
 
+	AddCell(FMaterialStatsGrid::ShaderColumnName, MakeShareable(new FGridCell_Empty()));
 	AddCell(FMaterialStatsGrid::ShaderStatisticColumnName, MakeShareable(new FGridCell_Empty()));
 
 	FillPlatformCellsHelper(StatsManager);
@@ -206,7 +267,7 @@ void FStatsGridRow_Samplers::AddPlatform(TSharedPtr<FMaterialStats> StatsManager
 {
 	// cell that will enumerate the total number of samplers in this material
 	const FString CellContent = FMaterialStatsUtils::MaterialQualityToShortString(QualityLevel);
-	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::SamplersCount, SF_NumFrequencies, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
+	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::SamplersCount, ERepresentativeShader::Num, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
 
 	const FName ColumnName = FMaterialStatsGrid::MakePlatformColumnName(Platform, QualityLevel, InstanceIndex);
 	AddCell(ColumnName, Cell);
@@ -226,6 +287,7 @@ void FStatsGridRow_Interpolators::CreateRow(TSharedPtr<FMaterialStats> StatsMana
 	HeaderCell->SetContentBold(true);
 	AddCell(FMaterialStatsGrid::DescriptorColumnName, HeaderCell);
 
+	AddCell(FMaterialStatsGrid::ShaderColumnName, MakeShareable(new FGridCell_Empty()));
 	AddCell(FMaterialStatsGrid::ShaderStatisticColumnName, MakeShareable(new FGridCell_Empty()));
 
 	FillPlatformCellsHelper(StatsManager);
@@ -235,7 +297,7 @@ void FStatsGridRow_Interpolators::AddPlatform(TSharedPtr<FMaterialStats> StatsMa
 {
 	// cell that will enumerate the total number of interpolators in this material
 	const FString CellContent = FMaterialStatsUtils::MaterialQualityToShortString(QualityLevel);
-	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::InterpolatorsCount, SF_NumFrequencies, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
+	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::InterpolatorsCount, ERepresentativeShader::Num, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
 
 	const FName ColumnName = FMaterialStatsGrid::MakePlatformColumnName(Platform, QualityLevel, InstanceIndex);
 	AddCell(ColumnName, Cell);
@@ -255,6 +317,7 @@ void FStatsGridRow_NumTextureSamples::CreateRow(TSharedPtr<FMaterialStats> Stats
 	HeaderCell->SetContentBold(true);
 	AddCell(FMaterialStatsGrid::DescriptorColumnName, HeaderCell);
 
+	AddCell(FMaterialStatsGrid::ShaderColumnName, MakeShareable(new FGridCell_Empty()));
 	AddCell(FMaterialStatsGrid::ShaderStatisticColumnName, MakeShareable(new FGridCell_Empty()));
 
 	FillPlatformCellsHelper(StatsManager);
@@ -264,7 +327,7 @@ void FStatsGridRow_NumTextureSamples::AddPlatform(TSharedPtr<FMaterialStats> Sta
 {
 	// cell that will enumerate the total number of texture samples in this material
 	const FString CellContent = FMaterialStatsUtils::MaterialQualityToShortString(QualityLevel);
-	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::TextureSampleCount, SF_NumFrequencies, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
+	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::TextureSampleCount, ERepresentativeShader::Num, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
 
 	const FName ColumnName = FMaterialStatsGrid::MakePlatformColumnName(Platform, QualityLevel, InstanceIndex);
 	AddCell(ColumnName, Cell);
@@ -284,6 +347,7 @@ void FStatsGridRow_NumVirtualTextureLookups::CreateRow(TSharedPtr<FMaterialStats
 	HeaderCell->SetContentBold(true);
 	AddCell(FMaterialStatsGrid::DescriptorColumnName, HeaderCell);
 
+	AddCell(FMaterialStatsGrid::ShaderColumnName, MakeShareable(new FGridCell_Empty()));
 	AddCell(FMaterialStatsGrid::ShaderStatisticColumnName, MakeShareable(new FGridCell_Empty()));
 
 	FillPlatformCellsHelper(StatsManager);
@@ -293,7 +357,7 @@ void FStatsGridRow_NumVirtualTextureLookups::AddPlatform(TSharedPtr<FMaterialSta
 {
 	// cell that will enumerate the total number of texture samples in this material
 	const FString CellContent = FMaterialStatsUtils::MaterialQualityToShortString(QualityLevel);
-	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::VirtualTextureLookupCount, SF_NumFrequencies, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
+	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::VirtualTextureLookupCount, ERepresentativeShader::Num, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
 
 	const FName ColumnName = FMaterialStatsGrid::MakePlatformColumnName(Platform, QualityLevel, InstanceIndex);
 	AddCell(ColumnName, Cell);
@@ -313,6 +377,7 @@ void FStatsGridRow_NumVirtualTextureStacks::CreateRow(TSharedPtr<FMaterialStats>
 	HeaderCell->SetContentBold(true);
 	AddCell(FMaterialStatsGrid::DescriptorColumnName, HeaderCell);
 
+	AddCell(FMaterialStatsGrid::ShaderColumnName, MakeShareable(new FGridCell_Empty()));
 	AddCell(FMaterialStatsGrid::ShaderStatisticColumnName, MakeShareable(new FGridCell_Empty()));
 
 	FillPlatformCellsHelper(StatsManager);
@@ -322,7 +387,7 @@ void FStatsGridRow_NumVirtualTextureStacks::AddPlatform(TSharedPtr<FMaterialStat
 {
 	// cell that will enumerate the total number of texture samples in this material
 	const FString CellContent = FMaterialStatsUtils::MaterialQualityToShortString(QualityLevel);
-	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::VirtualTextureStackCount, SF_NumFrequencies, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
+	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::VirtualTextureStackCount, ERepresentativeShader::Num, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
 
 	const FName ColumnName = FMaterialStatsGrid::MakePlatformColumnName(Platform, QualityLevel, InstanceIndex);
 	AddCell(ColumnName, Cell);
@@ -343,6 +408,7 @@ void FStatsGridRow_NumShaders::CreateRow(TSharedPtr<FMaterialStats> StatsManager
 	HeaderCell->SetContentBold(true);
 	AddCell(FMaterialStatsGrid::DescriptorColumnName, HeaderCell);
 
+	AddCell(FMaterialStatsGrid::ShaderColumnName, MakeShareable(new FGridCell_Empty()));
 	AddCell(FMaterialStatsGrid::ShaderStatisticColumnName, MakeShareable(new FGridCell_Empty()));
 
 	FillPlatformCellsHelper(StatsManager);
@@ -352,7 +418,7 @@ void FStatsGridRow_NumShaders::AddPlatform(TSharedPtr<FMaterialStats> StatsManag
 {
 	// cell that will enumerate the number of shaders
 	const FString CellContent = FMaterialStatsUtils::MaterialQualityToShortString(QualityLevel);
-	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::ShaderCount, SF_NumFrequencies, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
+	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::ShaderCount, ERepresentativeShader::Num, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
 
 	const FName ColumnName = FMaterialStatsGrid::MakePlatformColumnName(Platform, QualityLevel, InstanceIndex);
 	AddCell(ColumnName, Cell);
@@ -372,6 +438,7 @@ void FStatsGridRow_NumPreshaders::CreateRow(TSharedPtr<FMaterialStats> StatsMana
 	HeaderCell->SetContentBold(true);
 	AddCell(FMaterialStatsGrid::DescriptorColumnName, HeaderCell);
 
+	AddCell(FMaterialStatsGrid::ShaderColumnName, MakeShareable(new FGridCell_Empty()));
 	AddCell(FMaterialStatsGrid::ShaderStatisticColumnName, MakeShareable(new FGridCell_Empty()));
 
 	FillPlatformCellsHelper(StatsManager);
@@ -381,7 +448,7 @@ void FStatsGridRow_NumPreshaders::AddPlatform(TSharedPtr<FMaterialStats> StatsMa
 {
 	// cell that will enumerate the number of pre shaders
 	const FString CellContent = FMaterialStatsUtils::MaterialQualityToShortString(QualityLevel);
-	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::PreShaderCount, SF_NumFrequencies, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
+	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::PreShaderCount, ERepresentativeShader::Num, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
 
 	const FName ColumnName = FMaterialStatsGrid::MakePlatformColumnName(Platform, QualityLevel, InstanceIndex);
 	AddCell(ColumnName, Cell);
@@ -401,6 +468,7 @@ void FStatsGridRow_LWCUsage::CreateRow(TSharedPtr<FMaterialStats> StatsManager)
 	HeaderCell->SetContentBold(true);
 	AddCell(FMaterialStatsGrid::DescriptorColumnName, HeaderCell);
 
+	AddCell(FMaterialStatsGrid::ShaderColumnName, MakeShareable(new FGridCell_Empty()));
 	AddCell(FMaterialStatsGrid::ShaderStatisticColumnName, MakeShareable(new FGridCell_Empty()));
 
 	FillPlatformCellsHelper(StatsManager);
@@ -410,7 +478,7 @@ void FStatsGridRow_LWCUsage::AddPlatform(TSharedPtr<FMaterialStats> StatsManager
 {
 	// cell that will enumerate the number of pre shaders
 	const FString CellContent = FMaterialStatsUtils::MaterialQualityToShortString(QualityLevel);
-	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::LWCUsage, SF_NumFrequencies, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
+	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::LWCUsage, ERepresentativeShader::Num, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
 
 	const FName ColumnName = FMaterialStatsGrid::MakePlatformColumnName(Platform, QualityLevel, InstanceIndex);
 	AddCell(ColumnName, Cell);
@@ -431,6 +499,7 @@ void FStatsGridRow_HalfPrecisionUsage::CreateRow(TSharedPtr<FMaterialStats> Stat
 	HeaderCell->SetContentBold(true);
 	AddCell(FMaterialStatsGrid::DescriptorColumnName, HeaderCell);
 
+	AddCell(FMaterialStatsGrid::ShaderColumnName, MakeShareable(new FGridCell_Empty()));
 	AddCell(FMaterialStatsGrid::ShaderStatisticColumnName, MakeShareable(new FGridCell_Empty()));
 
 	FillPlatformCellsHelper(StatsManager);
@@ -438,7 +507,7 @@ void FStatsGridRow_HalfPrecisionUsage::CreateRow(TSharedPtr<FMaterialStats> Stat
 
 void FStatsGridRow_HalfPrecisionUsage::AddPlatform(TSharedPtr<FMaterialStats> StatsManager, const TSharedPtr<FShaderPlatformSettings> Platform, const EMaterialQualityLevel::Type QualityLevel, const int32 InstanceIndex)
 {
-	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::HalfPrecisionUsage, SF_NumFrequencies, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
+	TSharedPtr<FGridCell_ShaderValue> Cell = MakeShareable(new FGridCell_ShaderValue(StatsManager, EShaderInfoType::HalfPrecisionUsage, ERepresentativeShader::Num, QualityLevel, Platform->GetPlatformShaderType(), InstanceIndex));
 
 	const FName ColumnName = FMaterialStatsGrid::MakePlatformColumnName(Platform, QualityLevel, InstanceIndex);
 	AddCell(ColumnName, Cell);
@@ -451,6 +520,7 @@ void FStatsGridRow_HalfPrecisionUsage::AddPlatform(TSharedPtr<FMaterialStats> St
 /*FShaderStatsGrid functions*/
 
 const FName FMaterialStatsGrid::DescriptorColumnName = TEXT("Descriptor");
+const FName FMaterialStatsGrid::ShaderColumnName = TEXT("ShaderList");
 const FName FMaterialStatsGrid::ShaderStatisticColumnName = TEXT("ShaderStatistics");
 
 FMaterialStatsGrid::FMaterialStatsGrid(TWeakPtr<FMaterialStats> _StatsManager)
@@ -463,8 +533,6 @@ FMaterialStatsGrid::~FMaterialStatsGrid()
 	StaticRows.Empty();
 	VertexShaderRows.Empty();
 	FragmentShaderRows.Empty();
-	ComputeShaderRows.Empty();
-	MeshShaderRows.Empty();
 	GridColumnContent.Empty();
 }
 
@@ -483,14 +551,6 @@ TSharedPtr<FGridCell> FMaterialStatsGrid::GetCell(int32 RowID, FName ColumnName)
 	{
 		return VertexShaderRows[Index]->GetCell(ColumnName);
 	}
-	else if (RowType == ERowType::ComputeShader && Index >= 0 && Index < ComputeShaderRows.Num())
-	{
-		return ComputeShaderRows[Index]->GetCell(ColumnName);
-	}
-	else if (RowType == ERowType::MeshShader && Index >= 0 && Index < MeshShaderRows.Num())
-	{
-		return MeshShaderRows[Index]->GetCell(ColumnName);
-	}
 	else
 	{
 		auto* RowPtr = StaticRows.Find(RowType);
@@ -507,13 +567,10 @@ void FMaterialStatsGrid::CollectShaderInfo(const TSharedPtr<FShaderPlatformSetti
 {
 	const FShaderPlatformSettings::FPlatformData& PlatformData = PlatformPtr->GetPlatformData(QualityLevel);
 
-	const FShaderStatsInfo& Info = PlatformData.Instances[InstanceIndex].ShaderStatsInfo;
-	// ResolvedFrequencies, not GenericShaderStatistics: the latter always holds every frequency, reading n/a
-	// when unresolved, which would give an unresolved frequency a header and a row of n/a in every column.
-	bUsedPixelShader |= Info.ResolvedFrequencies.Contains(SF_Pixel);
-	bUsedVertexShader |= Info.ResolvedFrequencies.Contains(SF_Vertex);
-	bUsedComputeShader |= Info.ResolvedFrequencies.Contains(SF_Compute);
-	bUsedMeshShader |= Info.ResolvedFrequencies.Contains(SF_Mesh);
+	for (int32 i = 0; i < (int32)ERepresentativeShader::Num; ++i)
+	{
+		UsedShaders[i] |= PlatformData.Instances[InstanceIndex].ShaderStatsInfo.ShaderInstructionCount.Contains((ERepresentativeShader)i);
+	}
 }
 
 void FMaterialStatsGrid::CollectShaderInfo()
@@ -524,10 +581,10 @@ void FMaterialStatsGrid::CollectShaderInfo()
 		return;
 	}
 
-	bUsedPixelShader = false;
-	bUsedVertexShader = false;
-	bUsedComputeShader = false;
-	bUsedMeshShader = false;
+	for (int32 i = 0; i < UsedShaders.Num(); ++i)
+	{
+		UsedShaders[i] = false;
+	}
 
 	auto& PlatformDB = StatsManager->GetPlatformsDB();
 	for (auto Pair : PlatformDB)
@@ -649,26 +706,6 @@ void FMaterialStatsGrid::BuildRowIds()
 			BuildKeyAndInsert(ERowType::Empty);
 		}
 
-		for (int32 i = 0; i < ComputeShaderRows.Num(); ++i)
-		{
-			BuildKeyAndInsert(ERowType::ComputeShader, (int16)i);
-		}
-
-		if (ComputeShaderRows.Num())
-		{
-			BuildKeyAndInsert(ERowType::Empty);
-		}
-
-		for (int32 i = 0; i < MeshShaderRows.Num(); ++i)
-		{
-			BuildKeyAndInsert(ERowType::MeshShader, (int16)i);
-		}
-
-		if (MeshShaderRows.Num())
-		{
-			BuildKeyAndInsert(ERowType::Empty);
-		}
-
 		BuildKeyAndInsert(ERowType::Samplers);
 		BuildKeyAndInsert(ERowType::TextureSamples);
 		BuildKeyAndInsert(ERowType::VirtualTextureLookups);
@@ -780,34 +817,43 @@ void FMaterialStatsGrid::BuildShaderRows()
 
 	VertexShaderRows.Empty();
 	FragmentShaderRows.Empty();
-	ComputeShaderRows.Empty();
-	MeshShaderRows.Empty();
 
-	// One row per frequency for the selected permutation. Instruction Count used to have a row of its own,
-	// which meant it could show neither its authored description nor its grading; it now arrives among the
-	// statistics instead.
-	auto BuildRows = [&StatsManager](EShaderFrequency Frequency, TArray<TSharedPtr<FStatsGridRow>>& OutRows)
+	// fragment shaders
+	for (auto i = (int32)ERepresentativeShader::FirstFragmentShader; i <= (int32)ERepresentativeShader::LastFragmentShader; ++i)
 	{
-		TSharedPtr<FStatsGridRow> Row = MakeShareable(new FStatsGridRow_Shaders(Frequency));
-		Row->CreateRow(StatsManager);
-		OutRows.Add(Row);
-	};
+		if (UsedShaders[i])
+		{
+			bool bFirstShader = !FragmentShaderRows.Num();
 
-	if (bUsedPixelShader)
-	{
-		BuildRows(SF_Pixel, FragmentShaderRows);
+			TSharedPtr<FStatsGridRow> FragShaderRow = MakeShareable(new FStatsGridRow_Shaders((ERepresentativeShader)i, bFirstShader, true));
+			FragShaderRow->CreateRow(StatsManager);
+
+			FragmentShaderRows.Add(FragShaderRow);
+
+			TSharedPtr<FStatsGridRow> FragShaderRow2 = MakeShareable(new FStatsGridRow_Shaders((ERepresentativeShader)i, false, false));
+			FragShaderRow2->CreateRow(StatsManager);
+
+			FragmentShaderRows.Add(FragShaderRow2);
+		}
 	}
-	if (bUsedVertexShader)
+
+	// vertex shaders
+	for (auto i = (int32)ERepresentativeShader::FirstVertexShader; i <= (int32)ERepresentativeShader::LastVertexShader; ++i)
 	{
-		BuildRows(SF_Vertex, VertexShaderRows);
-	}
-	if (bUsedComputeShader)
-	{
-		BuildRows(SF_Compute, ComputeShaderRows);
-	}
-	if (bUsedMeshShader)
-	{
-		BuildRows(SF_Mesh, MeshShaderRows);
+		if (UsedShaders[i])
+		{
+			bool bFirstShader = !VertexShaderRows.Num();
+
+			TSharedPtr<FStatsGridRow> VertShaderRow = MakeShareable(new FStatsGridRow_Shaders((ERepresentativeShader)i, bFirstShader, true));
+			VertShaderRow->CreateRow(StatsManager);
+
+			VertexShaderRows.Add(VertShaderRow);
+
+			TSharedPtr<FStatsGridRow> VertShaderRow2 = MakeShareable(new FStatsGridRow_Shaders((ERepresentativeShader)i, false, false));
+			VertShaderRow2->CreateRow(StatsManager);
+
+			VertexShaderRows.Add(VertShaderRow2);			
+		}
 	}
 }
 
@@ -815,6 +861,7 @@ void FMaterialStatsGrid::BuildColumnInfo()
 {
 	GridColumnContent.Empty();
 	GridColumnContent.Add(DescriptorColumnName, FColumnInfo());
+	GridColumnContent.Add(ShaderColumnName, FColumnInfo());
 	GridColumnContent.Add(ShaderStatisticColumnName, FColumnInfo());
 
 	TSharedPtr<FMaterialStats> StatsManager = StatsManagerWPtr.Pin();
@@ -842,7 +889,7 @@ void FMaterialStatsGrid::BuildColumnInfo()
 
 			const int32 NumInstances = PlatformPair.Value->GetPlatformData(QualityLevel).Instances.Num();
 			// skip all derived MI's if not asked to show stats as errors are shown separately
-			const int32 IterateForNum = StatsManager->GetMaterialStatsDerivedMIOption() == EMaterialStatsDerivedMIOption::ShowStats ? NumInstances : FMath::Min(1, NumInstances);
+			const int32 IterateForNum = StatsManager->GetMaterialStatsDerivedMIOption() == EMaterialStatsDerivedMIOption::ShowStats ? NumInstances : FMath::Min(1, NumInstances);  
 
 			for (int32 InstanceIndex = 0; InstanceIndex < IterateForNum; ++InstanceIndex)
 			{
@@ -933,30 +980,6 @@ void FMaterialStatsGrid::AddOrRemovePlatform(TSharedPtr<FShaderPlatformSettings>
 		else
 		{
 			FragmentShaderRows[i]->RemovePlatform(StatsManager, PlatformPtr, QualityLevel, InstanceIndex);
-		}
-	}
-
-	for (int32 i = 0; i < ComputeShaderRows.Num(); ++i)
-	{
-		if (bAdd)
-		{
-			ComputeShaderRows[i]->AddPlatform(StatsManager, PlatformPtr, QualityLevel, InstanceIndex);
-		}
-		else
-		{
-			ComputeShaderRows[i]->RemovePlatform(StatsManager, PlatformPtr, QualityLevel, InstanceIndex);
-		}
-	}
-
-	for (int32 i = 0; i < MeshShaderRows.Num(); ++i)
-	{
-		if (bAdd)
-		{
-			MeshShaderRows[i]->AddPlatform(StatsManager, PlatformPtr, QualityLevel, InstanceIndex);
-		}
-		else
-		{
-			MeshShaderRows[i]->RemovePlatform(StatsManager, PlatformPtr, QualityLevel, InstanceIndex);
 		}
 	}
 }
@@ -1058,13 +1081,13 @@ FString FGridCell_StaticString::GetCellContentLong()
 	return ContentLong;
 }
 
-FGridCell_ShaderValue::FGridCell_ShaderValue(const TWeakPtr<FMaterialStats>& _MaterialStatsWPtr, const EShaderInfoType _InfoType, const EShaderFrequency _Frequency,
+FGridCell_ShaderValue::FGridCell_ShaderValue(const TWeakPtr<FMaterialStats>& _MaterialStatsWPtr, const EShaderInfoType _InfoType, const ERepresentativeShader _ShaderType,
 	const EMaterialQualityLevel::Type _QualityLevel, const EShaderPlatform _PlatformType, const int32 _InstanceIndex)
 {
 	MaterialStatsWPtr = _MaterialStatsWPtr;
 
 	InfoType = _InfoType;
-	Frequency = _Frequency;
+	ShaderType = _ShaderType;
 	QualityLevel = _QualityLevel;
 	PlatformType = _PlatformType;
 	InstanceIndex = _InstanceIndex;
@@ -1091,9 +1114,19 @@ FString FGridCell_ShaderValue::InternalGetContent(bool bLongContent)
 		case EShaderInfoType::Name:
 			return MaterialStats->GetMaterialName(InstanceIndex);
 
+		case EShaderInfoType::InstructionsCount:
+		{
+			auto* Count = InstanceData.ShaderStatsInfo.ShaderInstructionCount.Find(ShaderType);
+			if (Count)
+			{
+				return bLongContent ? Count->StrDescriptionLong : Count->StrDescription;
+			}
+		}
+		break;
+
 		case EShaderInfoType::GenericShaderStatistics:
 		{
-			auto* Count = InstanceData.ShaderStatsInfo.GenericShaderStatistics.Find(Frequency);
+			auto* Count = InstanceData.ShaderStatsInfo.GenericShaderStatistics.Find(ShaderType);
 			if (Count)
 			{
 				return bLongContent ? Count->StrDescriptionLong : Count->StrDescription;
@@ -1161,38 +1194,7 @@ FGridCell::EIcon FGridCell_ShaderValue::GetIcon() const
 	{
 		case EShaderInfoType::Name:
 			return InstanceData.MaterialResourcesStats->GetCompileErrors().Num() > 0 ? EIcon::Error : EIcon::None;
-		// No cell-level icon for statistics; a multi-line block colours the offending line instead.
 		default:
 			return EIcon::None;
 	}
-}
-
-bool FGridCell_ShaderValue::RendersAsStatLines() const
-{
-	return InfoType == EShaderInfoType::GenericShaderStatistics;
-}
-
-const TArray<FShaderStatLine>* FGridCell_ShaderValue::GetCellStatLines()
-{
-	if (!RendersAsStatLines())
-	{
-		return nullptr;
-	}
-
-	TSharedPtr<FMaterialStats> MaterialStats = MaterialStatsWPtr.Pin();
-	if (!MaterialStats.IsValid())
-	{
-		return nullptr;
-	}
-
-	TSharedPtr<FShaderPlatformSettings> Platform = MaterialStats->GetPlatformSettings(PlatformType);
-	if (!Platform.IsValid() || Platform->GetPlatformData(QualityLevel).Instances.Num() <= InstanceIndex)
-	{
-		return nullptr;
-	}
-
-	const FShaderStatsInfo::FContent* Statistics = Platform->GetInstanceData(QualityLevel, InstanceIndex).ShaderStatsInfo.GenericShaderStatistics.Find(Frequency);
-
-	// Null rather than an empty array, so the cell falls back to the plain single-value "n/a" rendering.
-	return (Statistics && Statistics->StatLines.Num() > 0) ? &Statistics->StatLines : nullptr;
 }

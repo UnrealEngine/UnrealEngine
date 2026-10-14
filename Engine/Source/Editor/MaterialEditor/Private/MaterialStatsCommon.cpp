@@ -11,42 +11,11 @@
 #include "MaterialEditorSettings.h"
 #include "RHIShaderFormatDefinitions.inl"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "ShaderStatDefinitions.h"
 #include "ShaderCompilerCore.h"
-#include "BasePassShaderTypes.h"
 #include "Styling/StyleColors.h"
 
 /***********************************************************************************************************************/
 /*begin FMaterialResourceStats functions*/
-
-/** Matches the name the RHI seeds its fallback definition under, and the one platforms declare. */
-static const FName InstructionCountStatName(TEXT("Instruction Count"));
-
-static TAutoConsoleVariable<bool> CVarIncludeLandscapePermutations(
-	TEXT("r.MaterialEditor.IncludeLandscapePermutations"),
-	false,
-	TEXT("Force the landscape vertex factory to compile for every material the stats resource measures, rather than only for materials whose own resource reports landscape use. An escape hatch for when a landscape material is not detected; it also pulls in the grass-weight and physical-material shaders for every material opened."),
-	ECVF_Default);
-
-bool FMaterialResourceStats::IsUsedWithLandscape() const
-{
-	if (CVarIncludeLandscapePermutations.GetValueOnAnyThread())
-	{
-		return true;
-	}
-
-	// The material exposes no landscape flag; only FLandscapeMaterialResource answers this, so the
-	// renderer's resource is asked. Host platform, since landscape use is platform independent.
-	if (const UMaterialInterface* Interface = GetMaterialInterface())
-	{
-		if (const FMaterialResource* RendererResource = Interface->GetMaterialResource(GMaxRHIShaderPlatform, GetQualityLevel()))
-		{
-			return RendererResource->IsUsedWithLandscape();
-		}
-	}
-
-	return false;
-}
 
 void FMaterialResourceStats::SetupExtraCompilationSettings(FExtraShaderCompilerSettings& Settings) const
 {
@@ -215,6 +184,54 @@ bool FMaterialStatsUtils::IsPlatformOfflineCompilerAvailable(const EShaderPlatfo
 bool FMaterialStatsUtils::PlatformNeedsOfflineCompiler(const EShaderPlatform ShaderPlatform)
 {
 	return FDataDrivenShaderPlatformInfo::GetNeedsOfflineCompiler(ShaderPlatform);
+}
+
+FString FMaterialStatsUtils::RepresentativeShaderTypeToString(const ERepresentativeShader ShaderType)
+{
+	switch (ShaderType)
+	{
+		case ERepresentativeShader::StationarySurface:
+			return TEXT("Stationary surface");
+
+		case ERepresentativeShader::StationarySurfaceCSM:
+			return TEXT("Stationary surface + CSM");
+
+		case ERepresentativeShader::StationarySurfaceNPointLights:
+			return TEXT("Stationary surface + Point Lights");
+
+		case ERepresentativeShader::DynamicallyLitObject:
+			return TEXT("Dynamically lit object");
+
+		case ERepresentativeShader::StaticMesh:
+			return TEXT("Static Mesh");
+
+		case ERepresentativeShader::SkeletalMesh:
+			return TEXT("Skeletal Mesh");
+
+		case ERepresentativeShader::SkinnedCloth:
+			return TEXT("Skinned Cloth");
+
+		case ERepresentativeShader::NaniteMesh:
+			return TEXT("Nanite Mesh");
+
+		case ERepresentativeShader::UIDefaultFragmentShader:
+			return TEXT("UI Pixel Shader");
+
+		case ERepresentativeShader::UIDynamicFragmentShader:
+			return TEXT("UI Pixel Shader (Dynamic)");
+
+		case ERepresentativeShader::UIDefaultVertexShader:
+			return TEXT("UI Vertex Shader");
+
+		case ERepresentativeShader::UIInstancedVertexShader:
+			return TEXT("UI Instanced Vertex Shader");
+
+		case ERepresentativeShader::RuntimeVirtualTextureOutput:
+			return TEXT("Runtime Virtual Texture Output");
+
+		default:
+			return TEXT("Unknown shader name");
+	}
 }
 
 FSlateColor FMaterialStatsUtils::PlatformTypeColor(EPlatformCategoryType PlatformType)
@@ -421,127 +438,27 @@ void FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions(TMap<FName
 }
 
 #if WITH_EDITORONLY_DATA
-/** Pulls the numeric value out of a stat's variant, or returns false for the bool/FString cases (analysis
- *  dumps and the like, which have no position on a good-to-bad range). */
-static bool TryGetNumericShaderStat(const FShaderStatVariant& Value, float& OutValue)
+// Returns the specified array of shader statistics as string, with entries separated by '\n' (not led by one).
+static FString GenericShaderStatsToString(const TArray<FGenericShaderStat>& Statistics)
 {
-	if (const float* AsFloat = Value.TryGet<float>())
+	TStringBuilder<2048> StatisticsStrBuilder;
+	bool bFirstStat = true;
+	for (const FGenericShaderStat& Stat : Statistics)
 	{
-		OutValue = *AsFloat;
-		return true;
-	}
-	if (const int32* AsInt32 = Value.TryGet<int32>())
-	{
-		OutValue = (float)*AsInt32;
-		return true;
-	}
-	if (const uint32* AsUInt32 = Value.TryGet<uint32>())
-	{
-		OutValue = (float)*AsUInt32;
-		return true;
-	}
-	return false;
-}
-
-// One "Name: Value" line per statistic, in declaration order; undeclared ones need bShowAllStatistics.
-static void BuildGenericShaderStatsStrings(EShaderPlatform ShaderPlatform, const TArray<FGenericShaderStat>& Statistics, const bool bShowAllStatistics, FShaderStatsInfo::FContent& OutContent)
-{
-	TArray<FShaderStatLine>& StatLines = OutContent.StatLines;
-
-	auto AppendStat = [&StatLines](const FGenericShaderStat& Stat, const UE::ShaderStatDefinitions::FGenericShaderStatDefinition* Definition, const UE::ShaderStatDefinitions::EShaderStatConcern Concern)
-	{
-		TStringBuilder<128> Entry;
-		// The definition's DisplayName where there is one. StatName is the identifier the shader format
-		// reports, so it cannot be localised; DisplayName is what the platform wrote for a reader.
-		if (Definition)
+		if (!bFirstStat)
 		{
-			Entry << Definition->DisplayName.ToString();
+			StatisticsStrBuilder << "\n";
 		}
-		else
-		{
-			Entry << Stat.StatName;
-		}
-		Entry << ": ";
-		Visit([&Entry](auto& StoredValue)
-		{
-			// SanitizeFloat, not the default "%f" formatting, so the value isn't padded to six decimals.
-			using ValueType = std::decay_t<decltype(StoredValue)>;
-			if constexpr (std::is_same_v<ValueType, float>)
-			{
-				Entry << FString::SanitizeFloat(StoredValue);
-			}
-			else
-			{
-				Entry << StoredValue;
-			}
+		bFirstStat = false;
+
+		StatisticsStrBuilder << Stat.StatName << ": ";
+		Visit([&StatisticsStrBuilder](auto& StoredValue)
+ 		{
+			StatisticsStrBuilder << StoredValue;
 		}, Stat.Value);
-
-		FShaderStatLine& Line = StatLines.AddDefaulted_GetRef();
-		Line.Entry = Entry.ToString();
-		Line.Concern = Concern;
-
-		if (Definition)
-		{
-			Line.Description = Definition->Description;
-		}
-	};
-
-	// A platform that has authored nothing has expressed no opinion about which stats matter, so filtering
-	// against the seeded ones would leave the column blank.
-	const UE::ShaderStatDefinitions::FDefinitions Definitions = UE::ShaderStatDefinitions::Get(ShaderPlatform);
-	const bool bShowEverything = bShowAllStatistics || !Definitions.HasAuthored();
-
-	TSet<FName> Emitted;
-	for (const UE::ShaderStatDefinitions::FGenericShaderStatDefinition& Definition : Definitions)
-	{
-		const FGenericShaderStat* Stat = Statistics.FindByPredicate([&Definition](const FGenericShaderStat& Candidate)
-		{
-			return Candidate.StatName == Definition.StatName;
-		});
-
-		if (!Stat)
-		{
-			// Declared but not reported for this shader.
-			continue;
-		}
-
-		// Claimed before the numeric test, so a declared stat holding text keeps its authored description
-		// instead of being re-emitted bare by the loop below.
-		Emitted.Add(Definition.StatName);
-
-		// Only a value with a position on a range can be flagged.
-		float NumericValue = 0.f;
-		const UE::ShaderStatDefinitions::EShaderStatConcern Concern = TryGetNumericShaderStat(Stat->Value, NumericValue)
-			? UE::ShaderStatDefinitions::GetConcern(Definition, NumericValue)
-			: UE::ShaderStatDefinitions::EShaderStatConcern::None;
-
-		AppendStat(*Stat, &Definition, Concern);
 	}
 
-	// Everything else, only on request, in emission order; none of it has a definition to flag or explain.
-	if (bShowEverything)
-	{
-		for (const FGenericShaderStat& Stat : Statistics)
-		{
-			if (!Emitted.Contains(Stat.StatName))
-			{
-				AppendStat(Stat, nullptr, UE::ShaderStatDefinitions::EShaderStatConcern::None);
-			}
-		}
-	}
-
-	TStringBuilder<2048> JoinedBuilder;
-	for (const FShaderStatLine& Line : StatLines)
-	{
-		if (JoinedBuilder.Len() > 0)
-		{
-			JoinedBuilder << "\n";
-		}
-		JoinedBuilder << Line.Entry;
-	}
-
-	OutContent.StrDescription = JoinedBuilder.ToString();
-	OutContent.StrDescriptionLong = OutContent.StrDescription;
+	return StatisticsStrBuilder.ToString();
 }
 #endif // WITH_EDITORONLY_DATA
 
@@ -581,6 +498,11 @@ void FMaterialStatsUtils::GetRepresentativeInstructionCounts(TArray<FShaderInstr
 						Info.ShaderType = ShaderInfo.ShaderType;
 						Info.ShaderDescription = ShaderInfo.ShaderDescription;
 						Info.InstructionCount = NumInstructions;
+						Info.ShaderStatisticsString = GenericShaderStatsToString(MaterialShaderMap->GetShaderStatistics(ShaderType));
+						if (Info.ShaderStatisticsString.Len() == 0)
+						{
+							Info.ShaderStatisticsString = TEXT("n/a");
+						}
 
 						Results.Push(Info);
 
@@ -618,6 +540,14 @@ void FMaterialStatsUtils::GetRepresentativeInstructionCounts(TArray<FShaderInstr
 									Info.ShaderType = ShaderInfo.ShaderType;
 									Info.ShaderDescription = ShaderInfo.ShaderDescription;
 									Info.InstructionCount = NumInstructions;
+#if WITH_EDITORONLY_DATA
+									Info.ShaderStatisticsString = GenericShaderStatsToString(MeshShaderMap->GetShaderStatistics(*MaterialShaderMap, ShaderType));
+#endif // WITH_EDITORONLY_DATA
+									if (Info.ShaderStatisticsString.Len() == 0)
+									{
+										Info.ShaderStatisticsString = TEXT("n/a");
+									}
+
 									Results.Push(Info);
 
 									bShaderTypeAdded[(int32)ShaderInfo.ShaderType] = true;
@@ -657,7 +587,7 @@ bool FMaterialStatsUtils::IsAuthoredUsedWithStaticMesh(const FMaterialResource* 
 	return BaseMaterial->UMaterial::GetUsageByFlag(MATUSAGE_StaticMesh);
 }
 
-void FMaterialStatsUtils::ExtractMatertialStatsInfo(EShaderPlatform ShaderPlatform, FShaderStatsInfo& OutInfo, const FMaterialResource* MaterialResource, const bool bShowAllStatistics, const FMaterialStatsPermutation& Permutation)
+void FMaterialStatsUtils::ExtractMatertialStatsInfo(EShaderPlatform ShaderPlatform, FShaderStatsInfo& OutInfo, const FMaterialResource* MaterialResource)
 {
 	// extract potential errors
 	const ERHIFeatureLevel::Type MaterialFeatureLevel = MaterialResource->GetFeatureLevel();
@@ -679,108 +609,32 @@ void FMaterialStatsUtils::ExtractMatertialStatsInfo(EShaderPlatform ShaderPlatfo
 		return;
 	}
 
-	// A mesh permutation resolves its (vertex factory, policy) pair to this platform's shader type; a
-	// non-mesh one names its shader type outright and reads it off the material shader map, which is where
-	// shaders belonging to no vertex factory live. Null-checked either way: GetMeshShaderMap dereferences
-	// its argument, and this material may never have compiled what another column named.
-	FVertexFactoryType* VertexFactoryType = Permutation.IsNonMesh() ? nullptr : FindVertexFactoryType(Permutation.VertexFactoryTypeName);
-	const FMeshMaterialShaderMap* MeshShaderMap = VertexFactoryType ? MaterialShaderMap->GetMeshShaderMap(VertexFactoryType) : nullptr;
-	FShaderType* NonMeshShaderType = Permutation.IsNonMesh() ? FindShaderTypeByName(Permutation.NonMeshShaderTypeName) : nullptr;
+	// extract instructions info
+	TArray<FMaterialStatsUtils::FShaderInstructionsInfo> ShaderInstructionInfo;
+	GetRepresentativeInstructionCounts(ShaderInstructionInfo, MaterialResource);
 
-	auto ExtractFrequency = [&OutInfo, ShaderPlatform, MeshShaderMap, NonMeshShaderType, MaterialShaderMap, &Permutation, bShowAllStatistics](EShaderFrequency Frequency)
+	for (int32 InstructionIndex = 0; InstructionIndex < ShaderInstructionInfo.Num(); InstructionIndex++)
 	{
+		FShaderStatsInfo::FContent Content;
+
+		const bool bHasInstructionCount = ShaderInstructionInfo[InstructionIndex].InstructionCount > 0;
+
+		Content.StrDescription = bHasInstructionCount ? FString::Printf(TEXT("%u"), ShaderInstructionInfo[InstructionIndex].InstructionCount) : TEXT("n/a");
+
+		// A shader format may report no instruction count even for a fully successful compile; the platform
+		// statistics live in their own row (GenericShaderStatistics below), so this failure is not one either.
+		Content.StrDescriptionLong = bHasInstructionCount ?
+			FString::Printf(TEXT("%u instructions"), ShaderInstructionInfo[InstructionIndex].InstructionCount) :
+			FString(TEXT("instruction count unavailable (not reported by this shader format, or the offline shader compiler is missing)"));
+
+		OutInfo.ShaderInstructionCount.Add(ShaderInstructionInfo[InstructionIndex].ShaderType, Content);
+
+		FString Description = ShaderInstructionInfo[InstructionIndex].ShaderStatisticsString;
 		FShaderStatsInfo::FContent GenericContent;
-		/** Why there is nothing to show, when there is nothing to show. */
-		FString NoDataReason;
-
-		// GetMaxNumInstructionsForShader and the FShaderType* overload of GetShaderStatistics both always
-		// read permutation 0, regardless of what is asked. GetShader(ShaderType, PermutationId) plus the
-		// FShader& overloads are used instead so the number actually belongs to this permutation.
-		FShader* Shader = nullptr;
-		if (NonMeshShaderType)
-		{
-			// One shader type carries one frequency, so the other rows have nothing to report for it.
-			if (NonMeshShaderType->GetFrequency() == Frequency)
-			{
-				Shader = MaterialShaderMap->GetShader(NonMeshShaderType, Permutation.PermutationId).GetShader();
-			}
-		}
-		else if (MeshShaderMap)
-		{
-			// More than one name on mobile, where the colour-transmittance variant is a separate shader type
-			// and only the one the material needs was compiled.
-			TArray<FName> ShaderTypeNames;
-			GetBasePassShaderTypeNamesForPolicy(ShaderPlatform, Permutation.LightMapPolicyName, Permutation.MobileLocalLightSetting, Frequency, ShaderTypeNames, Permutation.GBufferLayout);
-			for (FName ShaderTypeName : ShaderTypeNames)
-			{
-				if (FShaderType* ShaderType = FindShaderTypeByName(ShaderTypeName))
-				{
-					Shader = MeshShaderMap->GetShader(ShaderType, Permutation.PermutationId);
-					if (Shader)
-					{
-						break;
-					}
-				}
-			}
-		}
-
-		if (Shader)
-		{
-#if WITH_EDITORONLY_DATA
-			// Instruction Count arrives as a dedicated field rather than through AddStatistic. It is put back
-			// among the statistics here, because that was the only thing setting it apart: as one of them it
-			// picks up its definition's display name, description and grading, where a row of its own could
-			// show none of the three.
-			TArray<FGenericShaderStat> Statistics = MaterialShaderMap->GetShaderStatistics(*Shader);
-
-			const uint32 NumInstructions = Shader->GetNumInstructions();
-			if (NumInstructions > 0)
-			{
-				FGenericShaderStat InstructionCount;
-				InstructionCount.StatName = InstructionCountStatName;
-				InstructionCount.Value.Emplace<uint32>(NumInstructions);
-				Statistics.Insert(MoveTemp(InstructionCount), 0);
-			}
-
-			BuildGenericShaderStatsStrings(ShaderPlatform, Statistics, bShowAllStatistics, GenericContent);
-#endif // WITH_EDITORONLY_DATA
-
-			// A shader format may report neither an instruction count nor any statistics even for a compile
-			// that succeeded.
-			NoDataReason = TEXT("this shader format reports no statistics (the offline shader compiler may be missing)");
-		}
-		else
-		{
-			// No shader for this permutation; report n/a rather than substituting another shader's numbers.
-			const TCHAR* FrequencyName = Frequency == SF_Pixel ? TEXT("pixel")
-				: Frequency == SF_Vertex ? TEXT("vertex")
-				: Frequency == SF_Mesh ? TEXT("mesh") : TEXT("compute");
-			NoDataReason = Permutation.IsNonMesh()
-				? FString::Printf(TEXT("'%s' is not a %s shader."), *Permutation.NonMeshShaderTypeName.ToString(), FrequencyName)
-				: FString::Printf(TEXT("This platform has no '%s' shader for vertex factory '%s'."),
-					FrequencyName, *Permutation.VertexFactoryTypeName.ToString());
-		}
-
-		if (GenericContent.StrDescription.IsEmpty())
-		{
-			GenericContent.StrDescription = TEXT("n/a");
-			GenericContent.StrDescriptionLong = NoDataReason;
-		}
-
-		// Recorded only when found, so the grid can drop a frequency entirely when no platform resolved one.
-		if (Shader)
-		{
-			OutInfo.ResolvedFrequencies.Add(Frequency);
-		}
-
-		OutInfo.GenericShaderStatistics.Add(Frequency, GenericContent);
-	};
-
-	ExtractFrequency(SF_Pixel);
-	ExtractFrequency(SF_Vertex);
-	// The Nanite base pass is a compute shader, so a vertex factory may report here instead.
-	ExtractFrequency(SF_Compute);
-	ExtractFrequency(SF_Mesh);
+		GenericContent.StrDescription = Description;
+		GenericContent.StrDescriptionLong = Description;
+		OutInfo.GenericShaderStatistics.Add(ShaderInstructionInfo[InstructionIndex].ShaderType, GenericContent);
+	}
 
 	// extract samplers info
 	const int32 SamplersUsed = FMath::Max(MaterialResource->GetSamplerUsage(), 0);

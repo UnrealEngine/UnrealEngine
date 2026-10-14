@@ -50,10 +50,6 @@ RHI_API FName ShaderPlatformToPlatformName(EShaderPlatform Platform);
 /** Stringifies EShaderPlatform */
 RHI_API FString LexToString(EShaderPlatform Platform, bool bError = true);
 
-/** Parses EShaderPlatform, case-insensitively; SP_NumPlatforms if unknown. Accepts the names LexToString
- *  produces: bare for hardcoded platforms, SP_-prefixed for platform extensions. */
-RHI_API EShaderPlatform ParseShaderPlatform(const TCHAR* String);
-
 /** Stringifies ERHIDescriptorHeapType */
 RHI_API const TCHAR* LexToString(ERHIDescriptorHeapType InHeapType);
 

@@ -40,7 +40,4 @@ class UMaterialStatsOptions : public UObject
 
 	UPROPERTY(EditAnywhere, config, Category=Options)
 	bool bShowProjectOnly;
-
-	UPROPERTY(EditAnywhere, config, Category=Options)
-	bool bShowAllShaderStatistics;
 };

@@ -41,7 +41,6 @@ public class MaterialEditor : ModuleRules
                 "EditorStyle",
 				"RenderCore",
 				"RHI",
-				"Renderer",
                 "MaterialUtilities",
                 "PropertyEditor",
 				"EditorFramework",

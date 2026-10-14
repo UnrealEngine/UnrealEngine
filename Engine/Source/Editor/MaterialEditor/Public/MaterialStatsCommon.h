@@ -2,7 +2,6 @@
 #pragma once
 
 #include "SceneTypes.h"
-#include "GBufferInfo.h"
 #include "RHIDefinitions.h"
 #include "MaterialShared.h"
 #include "Styling/SlateColor.h"
@@ -40,10 +39,6 @@ public:
 	 * source from, which is a real material resource, not one of these.
 	 */
 	virtual bool ShouldWriteMaterialInsights() const override { return false; }
-
-	/** True only for materials actually used with landscape, so nothing else pays for the landscape vertex
-	 *  factory. r.MaterialEditor.IncludeLandscapePermutations forces it on for everything. */
-	UE_API virtual bool IsUsedWithLandscape() const override;
 
 	/** this will enable shader source extraction and pass paths to (eventual) offline shader compilers */
 	UE_API virtual void SetupExtraCompilationSettings(FExtraShaderCompilerSettings& Settings) const override;
@@ -86,65 +81,6 @@ enum class ERepresentativeShader
 	Num
 };
 
-/**
- * Which shader the stats report, as an identity that means the same thing on every platform. Not an
- * FShaderId, which pins the shader type and platform, so a row keyed by one would hold data in a single
- * column.
- *
- * Two kinds, distinguished by whether VertexFactoryTypeName is set:
- *
- *   mesh      a vertex factory plus a light map policy, which each column resolves to its own shader
- *             type via GetBasePassShaderTypeNameForPolicy.
- *   non-mesh  NonMeshShaderTypeName names the shader directly. Material shaders that belong to no
- *             vertex factory (Slate/UI, runtime virtual texture output) live on the material shader
- *             map itself, so there is nothing to resolve and the name is the same everywhere.
- */
-struct FMaterialStatsPermutation
-{
-	/** FVertexFactoryType::GetFName of the factory to measure. None for a non-mesh permutation. */
-	FName VertexFactoryTypeName;
-
-	/** FShaderType::GetFName, set only when VertexFactoryTypeName is None. The two are alternatives. */
-	FName NonMeshShaderTypeName;
-
-	/** The light map policy, named as the base pass shader type macros spell it, for instance
-	 *  FNoLightMapPolicy. Means the same thing on every platform, unlike the shader type it resolves to. */
-	FName LightMapPolicyName;
-
-	/** EMobileLocalLightSetting as an int, INDEX_NONE where the dimension does not exist. Part of the
-	 *  registered mobile pixel shader type name, so it is part of the identity. */
-	int32 MobileLocalLightSetting = INDEX_NONE;
-
-	/** Which deferred pixel shader this is. A material can have both layouts compiled, so unlike the
-	 *  mobile transmittance variants these cannot be told apart by probing the shader map. */
-	EGBufferLayout GBufferLayout = GBL_Default;
-
-	/** FVisualizeDim and friends. Left at 0; nothing distinguishes these yet. */
-	int32 PermutationId = 0;
-
-	bool IsNonMesh() const { return VertexFactoryTypeName.IsNone() && !NonMeshShaderTypeName.IsNone(); }
-
-	bool operator==(const FMaterialStatsPermutation& Other) const
-	{
-		return VertexFactoryTypeName == Other.VertexFactoryTypeName
-			&& NonMeshShaderTypeName == Other.NonMeshShaderTypeName
-			&& LightMapPolicyName == Other.LightMapPolicyName
-			&& MobileLocalLightSetting == Other.MobileLocalLightSetting
-			&& GBufferLayout == Other.GBufferLayout
-			&& PermutationId == Other.PermutationId;
-	}
-
-	friend uint32 GetTypeHash(const FMaterialStatsPermutation& Key)
-	{
-		return HashCombineFast(
-			HashCombineFast(GetTypeHash(Key.VertexFactoryTypeName), GetTypeHash(Key.NonMeshShaderTypeName)),
-			HashCombineFast(
-				HashCombineFast(GetTypeHash(Key.LightMapPolicyName),
-					HashCombineFast((uint32)Key.MobileLocalLightSetting, (uint32)Key.GBufferLayout)),
-				(uint32)Key.PermutationId));
-	}
-};
-
 /** class used for various stats utilities */
 class FMaterialStatsUtils
 {
@@ -153,6 +89,7 @@ public:
 	{
 		ERepresentativeShader ShaderType;
 		FString ShaderDescription;
+		FString ShaderStatisticsString;
 		int32 InstructionCount;
 	};
 
@@ -186,10 +123,12 @@ public:
 	MATERIALEDITOR_API static void GetRepresentativeInstructionCounts(TArray<FShaderInstructionsInfo>& Results, const class FMaterialResource* Target);
 
 	MATERIALEDITOR_API static void GetRepresentativeShaderTypesAndDescriptions(TMap<FName, TArray<FRepresentativeShaderInfo>>& OutShaderTypeNameAndDescriptions, const class FMaterial* TargetMaterial);
-	MATERIALEDITOR_API static void ExtractMatertialStatsInfo(EShaderPlatform ShaderPlatform, struct FShaderStatsInfo& OutInfo, const FMaterialResource* Target, const bool bShowAllStatistics, const FMaterialStatsPermutation& Permutation);
+	MATERIALEDITOR_API static void ExtractMatertialStatsInfo(EShaderPlatform ShaderPlatform, struct FShaderStatsInfo& OutInfo, const FMaterialResource* Target);
 
 	/** Static mesh usage as authored on the asset, ignoring the material editor preview override. */
 	static bool IsAuthoredUsedWithStaticMesh(const FMaterialResource* MaterialResource);
+
+	static FString RepresentativeShaderTypeToString(const ERepresentativeShader ShaderType);
 
 	static FSlateColor QualitySettingColor(const EMaterialQualityLevel::Type QualityType);
 	static FSlateColor PlatformTypeColor(EPlatformCategoryType PlatformType);
