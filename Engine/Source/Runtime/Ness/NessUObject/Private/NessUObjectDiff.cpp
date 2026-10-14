@@ -45,6 +45,8 @@ static bool HasAnyCastClassFlags(uint64 Flags)
 	return (Mask & Flags) != 0;
 }
 
+static constexpr int32 AlwaysSanitizeNumber = 0xFFFFFFFF;
+
 // Inspired by UObjectBaseUtility::GetPathName,
 // Generate the object path name while purging NessRoundtrip and BP TRASH_ numbering schemes
 static void GetSanitizedPathName(const UObject* Object, FStringBuilderBase& Out, int32 InstanceNumber, const UObject* StopOuter = nullptr)
@@ -68,13 +70,11 @@ static void GetSanitizedPathName(const UObject* Object, FStringBuilderBase& Out,
 	TStringBuilder<128> PlainName;
 	ObjectName.GetDisplayNameEntry()->AppendNameToString(PlainName);
 	const int32 Number = NAME_INTERNAL_TO_EXTERNAL(ObjectName.GetNumber());
-	const bool bUsePlainName =
-		Number == InstanceNumber ||
-		PlainName.ToView().StartsWith(TEXTVIEW("TRASH_"), ESearchCase::CaseSensitive);
+	const bool bUsePlainName = InstanceNumber == AlwaysSanitizeNumber || InstanceNumber == Number;
 
 	if (bUsePlainName)
 	{
-		Out << PlainName;
+		ObjectName.GetDisplayNameEntry()->AppendNameToString(Out);
 	}
 	else
 	{
@@ -235,10 +235,13 @@ bool DiffObjectReferences(const UObject* A, const UObject* B, FDiffObjectContext
 		}
 	}
 
+	const UPackage* TransientPackage = GetTransientPackage();
+	const bool bBothTransient = A->GetPackage() == TransientPackage && B->GetPackage() == TransientPackage;
+
 	TStringBuilder<256> PathA;
 	TStringBuilder<256> PathB;
-	GetSanitizedPathName(A, PathA, Ctx.InstanceNumberA);
-	GetSanitizedPathName(B, PathB, Ctx.InstanceNumberB);
+	GetSanitizedPathName(A, PathA, bBothTransient ? AlwaysSanitizeNumber : Ctx.InstanceNumberA, nullptr);
+	GetSanitizedPathName(B, PathB, bBothTransient ? AlwaysSanitizeNumber : Ctx.InstanceNumberB, nullptr);
 	bool bDiff = FStringView(PathA) != FStringView(PathB);
 	if (bDiff)
 	{
