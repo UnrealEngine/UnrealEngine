@@ -5,6 +5,7 @@
 #include "PyWrapperTypeRegistry.h"
 #include "PyConversion.h"
 #include "PyReferenceCollector.h"
+#include "PyWriteScope.h"
 #include "UObject/UnrealType.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyPortFlags.h"
@@ -501,6 +502,8 @@ int FPyWrapperArray::SetItem(FPyWrapperArray* InSelf, Py_ssize_t InIndex, PyObje
 		return -1;
 	}
 
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, (InValue ? PyUtil::FWriteScope::EContainerWrite::Store : PyUtil::FWriteScope::EContainerWrite::Modify), -1)
+
 	if (InValue == nullptr)
 	{
 		return RemoveAt(InSelf, InIndex);
@@ -519,6 +522,7 @@ int FPyWrapperArray::SetItem(FPyWrapperArray* InSelf, Py_ssize_t InIndex, PyObje
 	if (!PyConversion::NativizeProperty(InValue, InSelf->ArrayProp->Inner, SelfScriptArrayHelper.GetRawPtr(ResolvedIndex)))
 	{
 		PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert element property '%s' (%s) at index %zd"), *InSelf->ArrayProp->Inner->GetName(), *InSelf->ArrayProp->Inner->GetClass()->GetName(), ResolvedIndex));
+		WriteScope.RaiseIfDenied(InSelf);
 		return -1;
 	}
 
@@ -531,6 +535,8 @@ int FPyWrapperArray::RemoveAt(FPyWrapperArray* InSelf, Py_ssize_t InIndex)
 	{
 		return -1;
 	}
+
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, -1)
 
 	FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
 	const int32 ElementCount = SelfScriptArrayHelper.Num();
@@ -602,11 +608,21 @@ int FPyWrapperArray::ConcatInplace(FPyWrapperArray* InSelf, PyObject* InOther)
 		return -1;
 	}
 
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Store, -1)
+
 	const PyUtil::FPropertyDef SelfElementDef = InSelf->ArrayProp->Inner;
 	FPyWrapperArrayPtr Other = FPyWrapperArrayPtr::StealReference(FPyWrapperArray::CastPyObject(InOther, &PyWrapperArrayType, SelfElementDef));
 	if (!Other)
 	{
 		PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Cannot concatenate types '%s' and '%s' together"), *PyUtil::GetFriendlyTypename(InSelf), *PyUtil::GetFriendlyTypename(InOther)));
+		WriteScope.RaiseIfDenied(InSelf);
+		return -1;
+	}
+
+	// The elements are copied from the other array as they are, rather than converted
+	if (!PyUtil::FWriteScope::PassesValueChecks(Other->ArrayProp, Other->ArrayInstance))
+	{
+		WriteScope.RaiseIfDenied(InSelf);
 		return -1;
 	}
 
@@ -648,6 +664,8 @@ int FPyWrapperArray::RepeatInplace(FPyWrapperArray* InSelf, Py_ssize_t InMultipl
 		return -1;
 	}
 
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, -1)
+
 	InMultiplier = FMath::Max(InMultiplier, (Py_ssize_t)0);
 
 	FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
@@ -681,6 +699,8 @@ int FPyWrapperArray::Append(FPyWrapperArray* InSelf, PyObject* InValue)
 		return -1;
 	}
 
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Store, -1)
+
 	FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
 	const int32 NewValueIndex = SelfScriptArrayHelper.AddValue();
 
@@ -688,6 +708,7 @@ int FPyWrapperArray::Append(FPyWrapperArray* InSelf, PyObject* InValue)
 	{
 		SelfScriptArrayHelper.RemoveValues(NewValueIndex);
 		PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert '%s' to an element of '%s' for insertion"), *PyUtil::GetFriendlyTypename(InValue), *PyUtil::GetFriendlyTypename(InSelf)));
+		WriteScope.RaiseIfDenied(InSelf);
 		return -1;
 	}
 
@@ -779,6 +800,8 @@ int FPyWrapperArray::Insert(FPyWrapperArray* InSelf, Py_ssize_t InIndex, PyObjec
 		return -1;
 	}
 
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Store, -1)
+
 	FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
 	const int32 ElementCount = SelfScriptArrayHelper.Num();
 	const Py_ssize_t ResolvedIndex = PyUtil::ResolveContainerIndexParam(InIndex, ElementCount);
@@ -791,6 +814,7 @@ int FPyWrapperArray::Insert(FPyWrapperArray* InSelf, Py_ssize_t InIndex, PyObjec
 	{
 		SelfScriptArrayHelper.RemoveValues(InsertIndex);
 		PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert '%s' to an element of '%s' for insertion"), *PyUtil::GetFriendlyTypename(InValue), *PyUtil::GetFriendlyTypename(InSelf)));
+		WriteScope.RaiseIfDenied(InSelf);
 		return -1;
 	}
 
@@ -803,6 +827,8 @@ PyObject* FPyWrapperArray::Pop(FPyWrapperArray* InSelf, Py_ssize_t InIndex)
 	{
 		return nullptr;
 	}
+
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, nullptr)
 
 	FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
 	const int32 ElementCount = SelfScriptArrayHelper.Num();
@@ -827,6 +853,13 @@ PyObject* FPyWrapperArray::Pop(FPyWrapperArray* InSelf, Py_ssize_t InIndex)
 
 int FPyWrapperArray::Remove(FPyWrapperArray* InSelf, PyObject* InValue)
 {
+	if (!ValidateInternalState(InSelf))
+	{
+		return -1;
+	}
+
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, -1)
+
 	const int32 ValueIndex = Index(InSelf, InValue);
 	if (ValueIndex == INDEX_NONE)
 	{
@@ -846,6 +879,8 @@ int FPyWrapperArray::Clear(FPyWrapperArray* InSelf)
 		return -1;
 	}
 
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, -1)
+
 	FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
 	SelfScriptArrayHelper.EmptyValues();
 
@@ -858,6 +893,8 @@ int FPyWrapperArray::Reverse(FPyWrapperArray* InSelf)
 	{
 		return -1;
 	}
+
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, -1)
 
 	FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
 	const int32 ElementCount = SelfScriptArrayHelper.Num();
@@ -877,6 +914,8 @@ int FPyWrapperArray::Sort(FPyWrapperArray* InSelf, PyObject* InKey, bool InRever
 	{
 		return -1;
 	}
+
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, -1)
 
 	FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
 	const int32 ElementCount = SelfScriptArrayHelper.Num();
@@ -928,6 +967,8 @@ int FPyWrapperArray::Resize(FPyWrapperArray* InSelf, Py_ssize_t InLen)
 	{
 		return -1;
 	}
+
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, -1)
 
 	FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
 	SelfScriptArrayHelper.Resize(FMath::Max(0, (int32)InLen));
@@ -1148,6 +1189,9 @@ PyTypeObject InitializePyWrapperArrayType()
 				return -1;
 			}
 
+			// A null value is a slice delete, which stores nothing
+			PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, (InValue ? PyUtil::FWriteScope::EContainerWrite::Store : PyUtil::FWriteScope::EContainerWrite::Modify), -1)
+
 			FScriptArrayHelper SelfScriptArrayHelper(InSelf->ArrayProp, InSelf->ArrayInstance);
 			const int32 SelfElementCount = SelfScriptArrayHelper.Num();
 			const Py_ssize_t ResolvedSliceStart = PyUtil::ResolveContainerIndexParam(InSliceStart, SelfElementCount);
@@ -1164,6 +1208,14 @@ PyTypeObject InitializePyWrapperArrayType()
 				if (!Value)
 				{
 					PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Cannot assign type '%s' to type '%s' during a slice"), *PyUtil::GetFriendlyTypename(InSelf), *PyUtil::GetFriendlyTypename(InValue)));
+					WriteScope.RaiseIfDenied(InSelf);
+					return -1;
+				}
+
+				// The elements are copied from the other array as they are, rather than converted
+				if (!PyUtil::FWriteScope::PassesValueChecks(Value->ArrayProp, Value->ArrayInstance))
+				{
+					WriteScope.RaiseIfDenied(InSelf);
 					return -1;
 				}
 			}

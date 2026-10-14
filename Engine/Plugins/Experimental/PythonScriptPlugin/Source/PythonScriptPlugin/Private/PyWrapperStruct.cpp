@@ -6,6 +6,7 @@
 #include "PyGIL.h"
 #include "PyCore.h"
 #include "PyReferenceCollector.h"
+#include "PyWriteScope.h"
 #include "UObject/Package.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectRedirector.h"
@@ -1025,15 +1026,26 @@ PyTypeObject InitializePyWrapperStructType()
 			}
 			check(PyObj);
 
+			// Assigning overwrites the struct on its owner, if it has one, so is a write to the property that holds it
+			PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Store, nullptr)
+
 			FPyWrapperStructPtr PyStruct = FPyWrapperStructPtr::StealReference(FPyWrapperStruct::CastPyObject(PyObj, Py_TYPE(InSelf)));
 			if (!PyStruct)
 			{
 				PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Cannot cast type '%s' to '%s'"), *PyUtil::GetFriendlyTypename(PyObj), *PyUtil::GetFriendlyTypename(InSelf)));
+				WriteScope.RaiseIfDenied(InSelf);
 				return nullptr;
 			}
 
 			if (PyStruct && ensureAlways(PyStruct->ScriptStruct->IsChildOf(InSelf->ScriptStruct)))
 			{
+				// The struct is copied as a whole, rather than converted one reference at a time
+				if (!PyUtil::FWriteScope::PassesStructChecks(InSelf->ScriptStruct, PyStruct->StructInstance))
+				{
+					WriteScope.RaiseIfDenied(InSelf);
+					return nullptr;
+				}
+
 				InSelf->ScriptStruct->CopyScriptStruct(InSelf->StructInstance, PyStruct->StructInstance);
 			}
 

@@ -7,6 +7,7 @@
 #include "PyPtr.h"
 #include "PyUtil.h"
 #include "PyWrapperTypeRegistry.h"
+#include "PyWriteScope.h"
 #include "StructUtils/InstancedStruct.h"
 
 #if WITH_PYTHON
@@ -16,7 +17,10 @@ namespace UE::Python::InstancedStruct
 
 namespace Private
 {
-	/** Sets Target from a Python value (a wrapped struct or None). @return false and sets a Python error on failure */
+	/**
+	 * Sets Target from a Python value (a wrapped struct or None).
+	 * @return false on failure, which sets a Python error unless the write scope that is open (if any) refused the value, which is for the caller to raise
+	 */
 	bool SetValue(FInstancedStruct& Target, PyObject* InPyValue, PyObject* InErrorContext)
 	{
 		if (InPyValue == Py_None)
@@ -29,6 +33,12 @@ namespace Private
 		{
 			FPyWrapperStruct* PyStruct = (FPyWrapperStruct*)InPyValue;
 			if (!FPyWrapperStruct::ValidateInternalState(PyStruct))
+			{
+				return false;
+			}
+
+			// The struct is copied as a whole, rather than converted one reference at a time
+			if (!PyUtil::FWriteScope::PassesStructChecks(PyStruct->ScriptStruct, PyStruct->StructInstance))
 			{
 				return false;
 			}
@@ -90,8 +100,12 @@ namespace Private
 				return nullptr;
 			}
 
+			// Setting the value overwrites the struct on its owner, if it has one, so is a write to the property that holds it
+			PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Store, nullptr)
+
 			if (!Private::SetValue(*Instanced, PyValue, (PyObject*)InSelf))
 			{
+				WriteScope.RaiseIfDenied(InSelf);
 				return nullptr;
 			}
 			Py_RETURN_NONE;
@@ -144,6 +158,9 @@ namespace Private
 					return nullptr;
 				}
 			}
+
+			// Resetting overwrites the struct on its owner, if it has one, so is a write to the property that holds it, though it stores nothing from script
+			PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, nullptr)
 
 			Instanced->InitializeAs(NewStructType);
 			Py_RETURN_NONE;

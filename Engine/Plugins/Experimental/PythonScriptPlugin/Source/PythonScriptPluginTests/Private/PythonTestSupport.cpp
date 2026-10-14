@@ -97,7 +97,10 @@ void UPythonTestSupport::RejectClass(UClass* InClass)
 	ClassViewerModule.RegisterGlobalClassViewerFilter(MakeShared<FRejectClassFilter>(InClass));
 }
 
-void UPythonTestSupport::RejectAsset(UObject* InAsset)
+namespace
+{
+
+void InstallAssetFilter(const FSoftObjectPath& RejectedAsset)
 {
 	if (!GEditor)
 	{
@@ -111,11 +114,22 @@ void UPythonTestSupport::RejectAsset(UObject* InAsset)
 	}
 
 	// The filter is made afresh for each reference that is checked
-	const FSoftObjectPath RejectedAsset(InAsset);
 	GEditor->OnMakeAssetReferenceFilter().BindLambda([RejectedAsset](const FAssetReferenceFilterContext&) -> TSharedPtr<IAssetReferenceFilter>
 	{
 		return MakeShared<FRejectAssetReferenceFilter>(RejectedAsset);
 	});
+}
+
+}
+
+void UPythonTestSupport::RejectAsset(UObject* InAsset)
+{
+	InstallAssetFilter(FSoftObjectPath(InAsset));
+}
+
+void UPythonTestSupport::RejectAssetPath(const FString& InAssetPath)
+{
+	InstallAssetFilter(FSoftObjectPath(InAssetPath));
 }
 
 void UPythonTestSupport::RestoreFilters()

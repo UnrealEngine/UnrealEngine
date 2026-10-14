@@ -25,8 +25,6 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "UnrealClient.h"
 
-#include "ClassViewerFilter.h"
-#include "ClassViewerModule.h"
 #include "Modules/ModuleManager.h"
 
 #include "Editor.h"
@@ -207,27 +205,7 @@ namespace
 
 bool UToolsetLibrary::IsClassAllowed(const UClass* Class)
 {
-	if (!IsValid(Class))
-	{
-		return false;
-	}
-
-	FClassViewerModule* ClassViewerModule = FModuleManager::GetModulePtr<FClassViewerModule>("ClassViewer");
-	if (!ClassViewerModule)
-	{
-		return true;
-	}
-
-	// The global filter is registered by hosts that restrict which classes are available. When
-	// nothing is registered (a normal editor) there is no filtering and every class is allowed.
-	const TSharedPtr<IClassViewerFilter>& GlobalFilter = ClassViewerModule->GetGlobalClassViewerFilter();
-	if (!GlobalFilter.IsValid())
-	{
-		return true;
-	}
-
-	return GlobalFilter->IsClassAllowed(
-		FClassViewerInitializationOptions(), Class, ClassViewerModule->CreateFilterFuncs());
+	return UE::PropertyEditor::IsClassAllowed(Class);
 }
 
 FString UToolsetLibrary::ListStructProperties(

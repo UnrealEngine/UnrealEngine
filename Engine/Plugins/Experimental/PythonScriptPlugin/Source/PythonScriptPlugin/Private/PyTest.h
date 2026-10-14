@@ -6,7 +6,11 @@
 #include "PyTestInterface.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Templates/SubclassOf.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/ScriptInterface.h"
+#include "UObject/SoftObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "PyTest.generated.h"
 
 /**
@@ -515,6 +519,115 @@ UCLASS(Blueprintable)
 class UPyTestChildObject : public UPyTestObject
 {
 	GENERATED_BODY()
+};
+
+/**
+ * Struct holding an optional reference, to allow testing of the checks applied when Python writes a reference held by a struct that is copied in as a whole.
+ */
+USTRUCT(BlueprintType)
+struct FPyTestOptionalObjectRefStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	TOptional<TObjectPtr<UObject>> Object;
+};
+
+/**
+ * Struct holding a soft reference, to allow testing of the checks applied when Python writes a soft reference held by a struct that is copied in as a whole.
+ */
+USTRUCT(BlueprintType)
+struct FPyTestSoftObjectRefStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TSoftObjectPtr<UObject> Object;
+};
+
+/**
+ * Object holding every kind of reference property, and containers of references, to allow testing of the checks applied when Python writes a reference.
+ */
+UCLASS()
+class UPyTestReferenceObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TObjectPtr<UObject> ObjectProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TSubclassOf<UObject> ClassProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TSoftObjectPtr<UObject> SoftObjectProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TSoftClassPtr<UObject> SoftClassProp;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	TWeakObjectPtr<UObject> WeakObjectProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TScriptInterface<IPyTestInterface> InterfaceProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	FPyTestObjectRefStruct StructProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TArray<TObjectPtr<UObject>> ObjectArray;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TArray<FPyTestObjectRefStruct> StructArray;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TSet<TObjectPtr<UObject>> ObjectSet;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TMap<FString, TObjectPtr<UObject>> ObjectMap;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	TObjectPtr<UObject> FixedObjectArray[2];
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	TOptional<TObjectPtr<UObject>> OptionalObjectProp;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	FPyTestOptionalObjectRefStruct OptionalStructProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	FInstancedStruct InstancedStructProp;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	FInstancedStruct ReadOnlyInstancedStructProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TArray<FInstancedStruct> InstancedStructArray;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	TArray<TObjectPtr<UObject>> ReadOnlyObjectArray;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	TSet<TObjectPtr<UObject>> ReadOnlyObjectSet;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	TMap<FString, TObjectPtr<UObject>> ReadOnlyObjectMap;
+
+	UPROPERTY(VisibleAnywhere, Category = "Python|Internal")
+	TObjectPtr<UObject> ReadOnlyFixedObjectArray[2];
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	FSoftObjectPath SoftObjectPathProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	FSoftClassPath SoftClassPathProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	TArray<FSoftObjectPath> SoftObjectPathArray;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	FPyTestSoftObjectRefStruct SoftStructProp;
 };
 
 /**

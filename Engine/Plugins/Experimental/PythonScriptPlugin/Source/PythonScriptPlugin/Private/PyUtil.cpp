@@ -9,6 +9,7 @@
 #include "PythonAdditionalPaths.h"
 #include "PythonScriptPlugin.h"
 #include "PythonScriptTypes.h"
+#include "PyWriteScope.h"
 
 #include "PyWrapperObject.h"
 #include "PyWrapperStruct.h"
@@ -1365,14 +1366,25 @@ void ResetCopyOwner(PyObject* InPyObj)
 	}
 }
 
+namespace
+{
+
+// Raise "Property 'X' for attribute 'Y' on 'Z' <Reason>".
+void SetPropertyAccessError(const UStruct* InStruct, const FProperty* InProp, const char* InAttributeName, const TCHAR* InErrorCtxt, const TCHAR* InReason)
+{
+	SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' %s"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName(), InReason));
+}
+
+} // namespace
+
 PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, const FProperty* InProp, const char *InAttributeName, PyObject* InOwnerPyObject, const TCHAR* InErrorCtxt)
 {
 	if (InStruct && InProp && ensureAlways(InStructData))
 	{
-		// Raise "Property 'X' for attribute 'Y' on 'Z' <Reason>" and signal failure.
+		// Signal failure with a reason from SetPropertyAccessError.
 		auto Fail = [InProp, InAttributeName, InStruct, InErrorCtxt](const TCHAR* Reason) -> PyObject*
 		{
-			SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' %s"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName(), Reason));
+			SetPropertyAccessError(InStruct, InProp, InAttributeName, InErrorCtxt, Reason);
 			return nullptr;
 		};
 
@@ -1434,14 +1446,29 @@ int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InVa
 
 	if (InStruct && InProp && ensureAlways(InStructData))
 	{
-		if (!ValidateCanSetPropertyValue(InStruct, InStructData, InProp, InAttributeName, InReadOnlyFlags, InOwnerIsTemplate, InErrorCtxt, InOwnerObject, InWriteKind))
+		// Signal failure with a reason from SetPropertyAccessError.
+		auto Fail = [InProp, InAttributeName, InStruct, InErrorCtxt](const TCHAR* Reason) -> int
 		{
+			SetPropertyAccessError(InStruct, InProp, InAttributeName, InErrorCtxt, Reason);
 			return -1;
+		};
+
+		// Decides whether the write is allowed, and checks the references the conversion below stores.
+		FWriteScope WriteScope(InStruct, InStructData, InProp, InOwnerObject, InReadOnlyFlags, InOwnerIsTemplate, InWriteKind);
+		if (WriteScope.IsDenied())
+		{
+			return Fail(*WriteScope.GetDenial());
 		}
 
 		const FPyConversionResult ConversionResult = PyConversion::NativizeProperty_InContainer(InValue, InProp, InStructData, 0, InArchetypeInstStructData, InChangeNotify);
 		if (!ConversionResult)
 		{
+			// A denied reference write is the cause of the failure, so report that rather than a type error
+			if (WriteScope.IsDenied())
+			{
+				return Fail(*WriteScope.GetDenial());
+			}
+
 			// An out-of-range value has already raised OverflowError
 			if (!ConversionResult.IsOutOfRange())
 			{
@@ -1456,85 +1483,11 @@ int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InVa
 
 bool ValidateCanSetPropertyValue(const UStruct* InStruct, void* InStructData, const FProperty* InProp, const char *InAttributeName, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const UObject* InOwnerObject, const EPropertyWriteKind InWriteKind)
 {
-	// Raise "Property 'X' for attribute 'Y' on 'Z' <Reason>" and signal failure.
-	auto Fail = [InProp, InAttributeName, InStruct, InErrorCtxt](const TCHAR* Reason) -> bool
+	const FWriteScope WriteScope(InStruct, InStructData, InProp, InOwnerObject, InReadOnlyFlags, InOwnerIsTemplate, InWriteKind);
+	if (WriteScope.IsDenied())
 	{
-		SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' %s"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName(), Reason));
+		SetPropertyAccessError(InStruct, InProp, InAttributeName, InErrorCtxt, *WriteScope.GetDenial());
 		return false;
-	};
-
-	// Shared reason suffixes for the property-flags denials (both build configs).
-	auto FlagsReason = [](EPropertyAccessResultFlags Access) -> const TCHAR*
-	{
-		if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::ReadOnly))
-		{
-			return TEXT("is read-only and cannot be set");
-		}
-		if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::CannotEditTemplate))
-		{
-			return TEXT("cannot be edited on templates");
-		}
-		if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::CannotEditInstance))
-		{
-			return TEXT("cannot be edited on instances");
-		}
-		if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::AccessProtected))
-		{
-			return TEXT("is protected and cannot be set");
-		}
-		return TEXT("cannot be set");
-	};
-
-	// The property flags would reject a property exposed only by Python meta-data as protected
-	const bool bPythonMetaDataOnly = PyGenUtil::IsPythonMetaDataOnlyProperty(InProp);
-
-	// Such a property has no flags to make it read-only, so PythonReadOnly is enforced here (as the caller's read-only flags would enforce CPF_EditConst)
-	if (bPythonMetaDataOnly && PyGenUtil::IsPythonMetaDataReadOnlyProperty(InProp, InReadOnlyFlags))
-	{
-		return Fail(TEXT("is read-only and cannot be set"));
-	}
-
-#if WITH_EDITOR
-	// A value under construction has no editable identity yet: its EditConditions read from
-	// default-constructed sibling fields, so gating it would reject ordinary conversions such as a
-	// dict into a struct whose members are all guarded by bOverride_ flags.
-	if (InWriteKind == EPropertyWriteKind::Edit && UE::PropertyEditor::ShouldEnforceEditorPropertyAccess())
-	{
-		UE::PropertyEditor::FCanSetPropertyContext AccessContext;
-		AccessContext.Property = InProp;
-		AccessContext.OwnerStruct = InStruct;
-		AccessContext.ContainerMemory = InStructData;
-		AccessContext.OwnerObject = InOwnerObject;
-		AccessContext.ReadOnlyFlags = InReadOnlyFlags;
-		AccessContext.OwnerIsTemplateOverride = InOwnerIsTemplate;
-		AccessContext.bIgnorePropertyFlags = bPythonMetaDataOnly;
-		const UE::PropertyEditor::FPropertyAccessResult AccessCheck =
-			UE::PropertyEditor::CheckCanSetProperty(AccessContext);
-		if (!AccessCheck.IsAllowed())
-		{
-			using UE::PropertyEditor::EPropertyAccessDenial;
-			switch (AccessCheck.Denial)
-			{
-			case EPropertyAccessDenial::CannotEditChange:
-				return Fail(TEXT("is not currently editable (CanEditChange)"));
-			case EPropertyAccessDenial::DisabledByEditCondition:
-				return Fail(*FString::Printf(TEXT("is disabled by its EditCondition (%s)"), *AccessCheck.Detail));
-			case EPropertyAccessDenial::PermissionListFiltered:
-				return Fail(TEXT("is not permitted by the active property allow-list"));
-			default:
-				// Everything else came from the property-flags gate, which shares one message shape.
-				return Fail(FlagsReason(AccessCheck.AccessFlags));
-			}
-		}
-	}
-	else
-#endif // WITH_EDITOR
-	{
-		const EPropertyAccessResultFlags AccessResult = bPythonMetaDataOnly ? EPropertyAccessResultFlags::Success : PropertyAccessUtil::CanSetPropertyValue(InProp, InReadOnlyFlags, InOwnerIsTemplate);
-		if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
-		{
-			return Fail(FlagsReason(AccessResult));
-		}
 	}
 
 	return true;

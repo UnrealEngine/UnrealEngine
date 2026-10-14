@@ -26,6 +26,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PythonTestSupport")
 	static void RejectAsset(UObject* InAsset);
 
+		/** As RejectAsset, for an asset given by object path, which need not be loaded. */
+		UFUNCTION(BlueprintCallable, Category = "PythonTestSupport")
+		static void RejectAssetPath(const FString& InAssetPath);
+
 	/** Removes the filters installed by this library, restoring whatever was installed before. Does nothing if none were. */
 	UFUNCTION(BlueprintCallable, Category = "PythonTestSupport")
 	static void RestoreFilters();

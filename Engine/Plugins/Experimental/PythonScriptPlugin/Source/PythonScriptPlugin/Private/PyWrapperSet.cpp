@@ -5,6 +5,7 @@
 #include "PyWrapperTypeRegistry.h"
 #include "PyConversion.h"
 #include "PyReferenceCollector.h"
+#include "PyWriteScope.h"
 #include "UObject/UnrealType.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyPortFlags.h"
@@ -631,6 +632,8 @@ int FPyWrapperSet::Add(FPyWrapperSet* InSelf, PyObject* InValue)
 		return -1;
 	}
 
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Store, -1)
+
 	PyUtil::FSetElementOnScope ContainerEntryValue(InSelf->SetProp);
 	if (!ContainerEntryValue.IsValid())
 	{
@@ -639,6 +642,7 @@ int FPyWrapperSet::Add(FPyWrapperSet* InSelf, PyObject* InValue)
 
 	if (!ContainerEntryValue.SetValue(InValue, *PyUtil::GetErrorContext(InSelf)))
 	{
+		WriteScope.RaiseIfDenied(InSelf);
 		return -1;
 	}
 
@@ -654,6 +658,8 @@ int FPyWrapperSet::Discard(FPyWrapperSet* InSelf, PyObject* InValue)
 	{
 		return -1;
 	}
+
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, -1)
 
 	PyUtil::FSetElementOnScope ContainerEntryValue(InSelf->SetProp);
 	if (!ContainerEntryValue.IsValid())
@@ -696,6 +702,8 @@ PyObject* FPyWrapperSet::Pop(FPyWrapperSet* InSelf)
 		return nullptr;
 	}
 
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, nullptr)
+
 	FScriptSetHelper SelfScriptSetHelper(InSelf->SetProp, InSelf->SetInstance);
 	const FScriptSetHelper::FIterator It(SelfScriptSetHelper);
 	if (It)
@@ -722,6 +730,8 @@ int FPyWrapperSet::Clear(FPyWrapperSet* InSelf)
 	{
 		return -1;
 	}
+
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, -1)
 
 	FScriptSetHelper SelfScriptSetHelper(InSelf->SetProp, InSelf->SetInstance);
 	SelfScriptSetHelper.EmptyElements();
@@ -751,6 +761,8 @@ int FPyWrapperSet::DifferenceUpdate(FPyWrapperSet* InSelf, PyObject* InOthers)
 	{
 		return -1;
 	}
+
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, -1)
 
 	const PyUtil::FPropertyDef SelfElementDef = InSelf->SetProp->ElementProp;
 	FScriptSetHelper SelfScriptSetHelper(InSelf->SetProp, InSelf->SetInstance);
@@ -821,6 +833,8 @@ int FPyWrapperSet::IntersectionUpdate(FPyWrapperSet* InSelf, PyObject* InOthers)
 	{
 		return -1;
 	}
+
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, -1)
 
 	const PyUtil::FPropertyDef SelfElementDef = InSelf->SetProp->ElementProp;
 	FScriptSetHelper SelfScriptSetHelper(InSelf->SetProp, InSelf->SetInstance);
@@ -906,6 +920,8 @@ int FPyWrapperSet::SymmetricDifferenceUpdate(FPyWrapperSet* InSelf, PyObject* In
 		return -1;
 	}
 
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Store, -1)
+
 	const PyUtil::FPropertyDef SelfElementDef = InSelf->SetProp->ElementProp;
 	FScriptSetHelper SelfScriptSetHelper(InSelf->SetProp, InSelf->SetInstance);
 
@@ -913,6 +929,14 @@ int FPyWrapperSet::SymmetricDifferenceUpdate(FPyWrapperSet* InSelf, PyObject* In
 	if (!Other)
 	{
 		PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Cannot convert argument (%s) to '%s'"), *PyUtil::GetFriendlyTypename(InOther), *PyUtil::GetFriendlyTypename(InSelf)));
+		WriteScope.RaiseIfDenied(InSelf);
+		return -1;
+	}
+
+	// The elements are copied from the other set as they are, rather than converted
+	if (!PyUtil::FWriteScope::PassesValueChecks(Other->SetProp, Other->SetInstance))
+	{
+		WriteScope.RaiseIfDenied(InSelf);
 		return -1;
 	}
 
@@ -958,15 +982,25 @@ int FPyWrapperSet::Update(FPyWrapperSet* InSelf, PyObject* InOthers)
 		return -1;
 	}
 
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Store, -1)
+
 	const PyUtil::FPropertyDef SelfElementDef = InSelf->SetProp->ElementProp;
 	FScriptSetHelper SelfScriptSetHelper(InSelf->SetProp, InSelf->SetInstance);
 
-	auto ProcessOtherObject = [&InSelf, &SelfScriptSetHelper, &SelfElementDef](PyObject* InOtherObj, const int32 InObjIndex)
+	auto ProcessOtherObject = [&InSelf, &SelfScriptSetHelper, &SelfElementDef, &WriteScope](PyObject* InOtherObj, const int32 InObjIndex)
 	{
 		FPyWrapperSetPtr Other = FPyWrapperSetPtr::StealReference(FPyWrapperSet::CastPyObject(InOtherObj, &PyWrapperSetType, SelfElementDef));
 		if (!Other)
 		{
 			PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Cannot convert argument %d (%s) to '%s'"), InObjIndex, *PyUtil::GetFriendlyTypename(InOtherObj), *PyUtil::GetFriendlyTypename(InSelf)));
+			WriteScope.RaiseIfDenied(InSelf);
+			return false;
+		}
+
+		// The elements are copied from the other set as they are, rather than converted
+		if (!PyUtil::FWriteScope::PassesValueChecks(Other->SetProp, Other->SetInstance))
+		{
+			WriteScope.RaiseIfDenied(InSelf);
 			return false;
 		}
 

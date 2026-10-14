@@ -8,6 +8,8 @@
 #include "UObject/PropertyAccessUtil.h"
 
 class FProperty;
+struct FSoftObjectPath;
+class UClass;
 class UObject;
 class UStruct;
 
@@ -85,6 +87,20 @@ namespace UE::PropertyEditor
 
 	/** Convenience overload for a live object, which supplies its class as the owning struct. */
 	PROPERTYEDITOR_API FPropertyAccessResult CheckCanGetProperty(const UObject* OwnerObject, const FProperty* Property);
+
+	/**
+	 * Whether Class passes the global Class Viewer filter, the same one the editor's class pickers consult.
+	 * Permissive when no filter is registered; an invalid Class is never allowed. Like the CheckCan*Property
+	 * functions this never consults the CVar below; callers do.
+	 */
+	PROPERTYEDITOR_API bool IsClassAllowed(const UClass* Class);
+
+	/**
+	 * Whether the project's asset reference policy lets Referencer reference Target, which need not be loaded.
+	 * Permissive when there is no policy, or nothing is known about Referencer or Target. Like the
+	 * CheckCan*Property functions this never consults the CVar below; callers do.
+	 */
+	PROPERTYEDITOR_API bool CanReferenceAsset(const UObject* Referencer, const FSoftObjectPath& Target);
 
 	/**
 	 * Whether editor-scripting entry points should enforce the property editor's edit gates on top of the

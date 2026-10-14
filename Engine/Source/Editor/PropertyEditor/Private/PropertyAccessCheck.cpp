@@ -8,7 +8,15 @@
 #include "UObject/UnrealType.h"
 
 #if WITH_EDITOR
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "ClassViewerFilter.h"
+#include "ClassViewerModule.h"
+#include "Editor/IEditorAssetProvider.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/PackageName.h"
+#include "Modules/ModuleManager.h"
+#include "UObject/SoftObjectPath.h"
 
 // Compatibility switch, not a security boundary - script can set it. Registered here so every
 // editor-scripting entry point can share one opt-in; the gate functions below never read it.
@@ -152,6 +160,89 @@ namespace UE::PropertyEditor
 	FPropertyAccessResult CheckCanGetProperty(const UObject* OwnerObject, const FProperty* Property)
 	{
 		return CheckCanGetProperty(OwnerObject ? OwnerObject->GetClass() : nullptr, Property);
+	}
+
+	bool IsClassAllowed(const UClass* Class)
+	{
+		if (!IsValid(Class))
+		{
+			return false;
+		}
+
+#if WITH_EDITOR
+		FClassViewerModule* ClassViewerModule = FModuleManager::GetModulePtr<FClassViewerModule>("ClassViewer");
+		if (!ClassViewerModule)
+		{
+			return true;
+		}
+
+		// The global filter is registered by hosts that restrict which classes are available. When
+		// nothing is registered (a normal editor) there is no filtering and every class is allowed.
+		const TSharedPtr<IClassViewerFilter>& GlobalFilter = ClassViewerModule->GetGlobalClassViewerFilter();
+		if (!GlobalFilter.IsValid())
+		{
+			return true;
+		}
+
+		return GlobalFilter->IsClassAllowed(
+			FClassViewerInitializationOptions(), Class, ClassViewerModule->CreateFilterFuncs());
+#else
+		return true;
+#endif
+	}
+
+#if WITH_EDITOR
+	namespace
+	{
+		// Finds the asset data for a reference by path, without loading it: the object if it is already in memory,
+		// otherwise the asset registry's entry, otherwise the registry's only asset in the package.
+		bool FindReferencedAssetData(const FSoftObjectPath& Path, FAssetData& OutAssetData)
+		{
+			if (const UObject* Resolved = Path.ResolveObject())
+			{
+				OutAssetData = FAssetData(Resolved);
+				return OutAssetData.IsValid();
+			}
+
+			IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+			OutAssetData = AssetRegistry.GetAssetByObjectPath(Path);
+			if (!OutAssetData.IsValid())
+			{
+				// Package-name fallback, trusted only when unambiguous (exactly one candidate) -
+				// GetAssetsByPackageName's order isn't guaranteed otherwise.
+				TArray<FAssetData> Candidates;
+				AssetRegistry.GetAssetsByPackageName(FName(*FPackageName::ObjectPathToPackageName(Path.ToString())), Candidates);
+				if (Candidates.Num() == 1)
+				{
+					OutAssetData = Candidates[0];
+				}
+			}
+			return OutAssetData.IsValid();
+		}
+
+		// Whether the project's asset reference policy lets Referencer's asset reference Target. Permissive when
+		// there is no referencer, no policy, or Target is not valid, as there is then nothing to ask.
+		bool PassesAssetReferencePolicy(const UObject* Referencer, const FAssetData& Target)
+		{
+			if (!Referencer || !Target.IsValid())
+			{
+				return true;
+			}
+
+			const IEditorAssetProvider* AssetProvider = GetEditorAssetProvider();
+			return !AssetProvider || AssetProvider->PassesAssetReferenceFilter(FAssetData(Referencer), Target, nullptr);
+		}
+	}
+#endif // WITH_EDITOR
+
+	bool CanReferenceAsset(const UObject* Referencer, const FSoftObjectPath& Target)
+	{
+#if WITH_EDITOR
+		FAssetData TargetAssetData;
+		return Target.IsNull() || !FindReferencedAssetData(Target, TargetAssetData) || PassesAssetReferencePolicy(Referencer, TargetAssetData);
+#else
+		return true;
+#endif
 	}
 
 	bool ShouldEnforceEditorPropertyAccess()

@@ -5,6 +5,7 @@
 #include "PyWrapperTypeRegistry.h"
 #include "PyConversion.h"
 #include "PyReferenceCollector.h"
+#include "PyWriteScope.h"
 #include "UObject/UnrealType.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyPortFlags.h"
@@ -1076,6 +1077,8 @@ int FPyWrapperMap::SetItem(FPyWrapperMap* InSelf, PyObject* InKey, PyObject* InV
 		return -1;
 	}
 
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, (InValue ? PyUtil::FWriteScope::EContainerWrite::Store : PyUtil::FWriteScope::EContainerWrite::Modify), -1)
+
 	PyUtil::FMapKeyOnScope MapKey(InSelf->MapProp);
 	if (!MapKey.IsValid())
 	{
@@ -1084,6 +1087,7 @@ int FPyWrapperMap::SetItem(FPyWrapperMap* InSelf, PyObject* InKey, PyObject* InV
 
 	if (!MapKey.SetValue(InKey, *PyUtil::GetErrorContext(InSelf)))
 	{
+		WriteScope.RaiseIfDenied(InSelf);
 		return -1;
 	}
 
@@ -1098,6 +1102,7 @@ int FPyWrapperMap::SetItem(FPyWrapperMap* InSelf, PyObject* InKey, PyObject* InV
 
 		if (!MapValue.SetValue(InValue, *PyUtil::GetErrorContext(InSelf)))
 		{
+			WriteScope.RaiseIfDenied(InSelf);
 			return -1;
 		}
 
@@ -1118,6 +1123,8 @@ PyObject* FPyWrapperMap::SetDefault(FPyWrapperMap* InSelf, PyObject* InKey, PyOb
 		return nullptr;
 	}
 
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Store, nullptr)
+
 	PyUtil::FMapKeyOnScope MapKey(InSelf->MapProp);
 	if (!MapKey.IsValid())
 	{
@@ -1126,6 +1133,7 @@ PyObject* FPyWrapperMap::SetDefault(FPyWrapperMap* InSelf, PyObject* InKey, PyOb
 
 	if (!MapKey.SetValue(InKey, *PyUtil::GetErrorContext(InSelf)))
 	{
+		WriteScope.RaiseIfDenied(InSelf);
 		return nullptr;
 	}
 
@@ -1142,6 +1150,7 @@ PyObject* FPyWrapperMap::SetDefault(FPyWrapperMap* InSelf, PyObject* InKey, PyOb
 
 		if (InValue && !MapValue.SetValue(InValue, *PyUtil::GetErrorContext(InSelf)))
 		{
+			WriteScope.RaiseIfDenied(InSelf);
 			return nullptr;
 		}
 
@@ -1189,6 +1198,8 @@ int FPyWrapperMap::Clear(FPyWrapperMap* InSelf)
 		return -1;
 	}
 
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, -1)
+
 	FScriptMapHelper SelfScriptMapHelper(InSelf->MapProp, InSelf->MapInstance);
 	SelfScriptMapHelper.EmptyValues();
 	
@@ -1201,6 +1212,8 @@ PyObject* FPyWrapperMap::Pop(FPyWrapperMap* InSelf, PyObject* InKey, PyObject* I
 	{
 		return nullptr;
 	}
+
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, nullptr)
 
 	PyUtil::FMapKeyOnScope MapKey(InSelf->MapProp);
 	if (!MapKey.IsValid())
@@ -1247,6 +1260,8 @@ PyObject* FPyWrapperMap::PopItem(FPyWrapperMap* InSelf)
 		return nullptr;
 	}
 
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Modify, nullptr)
+
 	FScriptMapHelper SelfScriptMapHelper(InSelf->MapProp, InSelf->MapInstance);
 	const FScriptMapHelper::FIterator It(SelfScriptMapHelper);
 	if (It)
@@ -1281,12 +1296,22 @@ int FPyWrapperMap::Update(FPyWrapperMap* InSelf, PyObject* InOther)
 		return -1;
 	}
 
+	PYUTIL_BEGIN_CONTAINER_WRITE(WriteScope, InSelf, PyUtil::FWriteScope::EContainerWrite::Store, -1)
+
 	const PyUtil::FPropertyDef SelfKeyDef = InSelf->MapProp->KeyProp;
 	const PyUtil::FPropertyDef SelfValueDef = InSelf->MapProp->ValueProp;
 	FPyWrapperMapPtr Other = FPyWrapperMapPtr::StealReference(FPyWrapperMap::CastPyObject(InOther, &PyWrapperMapType, SelfKeyDef, SelfValueDef));
 	if (!Other)
 	{
 		PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Cannot convert argument (%s) to '%s'"), *PyUtil::GetFriendlyTypename(InOther), *PyUtil::GetFriendlyTypename(InSelf)));
+		WriteScope.RaiseIfDenied(InSelf);
+		return -1;
+	}
+
+	// The pairs are copied from the other map as they are, rather than converted
+	if (!PyUtil::FWriteScope::PassesValueChecks(Other->MapProp, Other->MapInstance))
+	{
+		WriteScope.RaiseIfDenied(InSelf);
 		return -1;
 	}
 

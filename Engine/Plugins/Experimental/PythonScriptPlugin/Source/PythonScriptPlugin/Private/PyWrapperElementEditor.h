@@ -7,6 +7,7 @@
 #include "PyUtil.h"
 #include "PyConversion.h"
 #include "PyWrapperOwnerContext.h"
+#include "PyWriteScope.h"
 #include "Misc/ScopeExit.h"
 #include "Templates/MemoryOps.h"
 #include "Templates/UniquePtr.h"
@@ -623,9 +624,15 @@ private:
 	{
 		// Convert into a temporary rather than directly into the element, as the change notifications may run code that modifies the container
 		typename FTraits::FElementOnScope NewElementValue(FTraits::GetContainerProp(InInstance));
-		if (!NewElementValue.SetValue(InValue, *PyUtil::GetErrorContext(InInstance)))
 		{
-			return -1;
+			// Checks the references the value stores as for any other write to the container (the property itself is validated below)
+			// Only open for the conversion, as the change notifications later on must not be checked against this write
+			PyUtil::FWriteScope WriteScope(InInstance->OwnerContext, PyUtil::FWriteScope::EContainerWrite::Store);
+			if (!NewElementValue.SetValue(InValue, *PyUtil::GetErrorContext(InInstance)))
+			{
+				WriteScope.RaiseIfDenied(InInstance);
+				return -1;
+			}
 		}
 		const FProperty* ElementProp = NewElementValue.GetProp();
 

@@ -17,6 +17,7 @@
 #include "PyWrapperMap.h"
 #include "PyWrapperFieldPath.h"
 #include "PyWrapperTypeRegistry.h"
+#include "PyWriteScope.h"
 
 #include "Templates/Casts.h"
 #include "UObject/UnrealType.h"
@@ -856,9 +857,17 @@ FPyConversionResult NativizeProperty(PyObject* PyObj, const FProperty* Prop, voi
 		FPyWrapperFixedArrayPtr PyFixedArray = FPyWrapperFixedArrayPtr::StealReference(FPyWrapperFixedArray::CastPyObject(PyObj, &PyWrapperFixedArrayType, Prop));
 		if (PyFixedArray)
 		{
+			const int32 ArrSize = FMath::Min(Prop->ArrayDim, PyFixedArray->ArrayProp->ArrayDim);
+			for (int32 ArrIndex = 0; ArrIndex < ArrSize; ++ArrIndex)
+			{
+				if (!PyUtil::FWriteScope::PassesValueChecks(Prop, FPyWrapperFixedArray::GetItemPtr(PyFixedArray, ArrIndex)))
+				{
+					return FPyConversionResult::Failure();
+				}
+			}
+
 			EmitPropertyChangeNotifications(InChangeNotify, /*bIdenticalValue*/false, [&]()
 			{
-				const int32 ArrSize = FMath::Min(Prop->ArrayDim, PyFixedArray->ArrayProp->ArrayDim);
 				for (int32 ArrIndex = 0; ArrIndex < ArrSize; ++ArrIndex)
 				{
 					for (void* ArchInstValueAddr : InArchetypeInstValueAddrs)
@@ -1032,6 +1041,10 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 		const FPyConversionResult Result = NativizeClass(PyObj, NewValue, CastProp->MetaClass, SetErrorState);
 		if (Result)
 		{
+			if (!PyUtil::FWriteScope::PassesChecks(NewValue))
+			{
+				return FPyConversionResult::Failure();
+			}
 			UObject* OldValue = CastProp->GetObjectPropertyValue(ValueAddr);
 			EmitPropertyChangeNotifications(InChangeNotify, OldValue == NewValue, [&]()
 			{
@@ -1051,6 +1064,10 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 		const FPyConversionResult Result = NativizeClass(PyObj, NewValue, CastProp->MetaClass, SetErrorState);
 		if (Result)
 		{
+			if (!PyUtil::FWriteScope::PassesChecks(NewValue))
+			{
+				return FPyConversionResult::Failure();
+			}
 			UObject* OldValue = CastProp->GetObjectPropertyValue(ValueAddr);
 			EmitPropertyChangeNotifications(InChangeNotify, OldValue == NewValue, [&]()
 			{
@@ -1070,6 +1087,10 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 		const FPyConversionResult Result = NativizeObject(PyObj, NewValue, CastProp->PropertyClass, SetErrorState);
 		if (Result)
 		{
+			if (!PyUtil::FWriteScope::PassesChecks(NewValue))
+			{
+				return FPyConversionResult::Failure();
+			}
 			UObject* OldValue = CastProp->GetObjectPropertyValue(ValueAddr);
 			EmitPropertyChangeNotifications(InChangeNotify, OldValue == NewValue, [&]()
 			{
@@ -1089,6 +1110,10 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 		const FPyConversionResult Result = NativizeObject(PyObj, NewValue, CastProp->InterfaceClass, SetErrorState);
 		if (Result)
 		{
+			if (!PyUtil::FWriteScope::PassesChecks(NewValue))
+			{
+				return FPyConversionResult::Failure();
+			}
 			UObject* OldValue = CastProp->GetPropertyValue(ValueAddr).GetObject();
 			EmitPropertyChangeNotifications(InChangeNotify, OldValue == NewValue, [&]()
 			{
@@ -1110,6 +1135,11 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 		FPyWrapperStructPtr PyStruct = FPyWrapperStructPtr::StealReference(Internal::CastPyObjectToStruct(PyObj, CastProp->Struct, PyStructType, Result));
 		if (PyStruct && ensureAlways(PyStruct->ScriptStruct->IsChildOf(CastProp->Struct)))
 		{
+			// The struct is copied as a whole, rather than converted one reference at a time
+			if (!PyUtil::FWriteScope::PassesStructChecks(CastProp->Struct, PyStruct->StructInstance))
+			{
+				return FPyConversionResult::Failure();
+			}
 			EmitPropertyChangeNotifications(InChangeNotify, CastProp->Identical(ValueAddr, PyStruct->StructInstance, PPF_None), [&]()
 			{
 				for (void* ArchInstValueAddr : InArchetypeInstValueAddrs)
@@ -1174,6 +1204,10 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 		FPyWrapperArrayPtr PyArray = FPyWrapperArrayPtr::StealReference(FPyWrapperArray::CastPyObject(PyObj, &PyWrapperArrayType, CastProp->Inner, &Result));
 		if (PyArray)
 		{
+			if (!PyUtil::FWriteScope::PassesValueChecks(CastProp, PyArray->ArrayInstance))
+			{
+				return FPyConversionResult::Failure();
+			}
 			EmitPropertyChangeNotifications(InChangeNotify, CastProp->Identical(ValueAddr, PyArray->ArrayInstance, PPF_None), [&]()
 			{
 				for (void* ArchInstValueAddr : InArchetypeInstValueAddrs)
@@ -1192,6 +1226,10 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 		FPyWrapperSetPtr PySet = FPyWrapperSetPtr::StealReference(FPyWrapperSet::CastPyObject(PyObj, &PyWrapperSetType, CastProp->ElementProp, &Result));
 		if (PySet)
 		{
+			if (!PyUtil::FWriteScope::PassesValueChecks(CastProp, PySet->SetInstance))
+			{
+				return FPyConversionResult::Failure();
+			}
 			EmitPropertyChangeNotifications(InChangeNotify, CastProp->Identical(ValueAddr, PySet->SetInstance, PPF_None), [&]()
 			{
 				for (void* ArchInstValueAddr : InArchetypeInstValueAddrs)
@@ -1210,6 +1248,10 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 		FPyWrapperMapPtr PyMap = FPyWrapperMapPtr::StealReference(FPyWrapperMap::CastPyObject(PyObj, &PyWrapperMapType, CastProp->KeyProp, CastProp->ValueProp, &Result));
 		if (PyMap)
 		{
+			if (!PyUtil::FWriteScope::PassesValueChecks(CastProp, PyMap->MapInstance))
+			{
+				return FPyConversionResult::Failure();
+			}
 			EmitPropertyChangeNotifications(InChangeNotify, CastProp->Identical(ValueAddr, PyMap->MapInstance, PPF_None), [&]()
 			{
 				for (void* ArchInstValueAddr : InArchetypeInstValueAddrs)
