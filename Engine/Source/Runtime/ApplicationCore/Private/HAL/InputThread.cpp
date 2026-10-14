@@ -18,6 +18,10 @@
 #include "Misc/Parse.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
+
 #include <atomic>
 
 DEFINE_LOG_CATEGORY(LogInputThread);
@@ -36,13 +40,168 @@ static TAutoConsoleVariable<int32> CVarUseInputThread(
 	TEXT("Override at startup with -InputThread / -NoInputThread on the command line"),
 	ECVF_Default);
 
+static TAutoConsoleVariable<bool>
+CVarInputThreadPreciseTickPacing(
+	TEXT("input.Thread.PreciseTickPacing"),
+	true,
+	TEXT("true (default): schedule each input thread poll against an absolute deadline, sleep on a high resolution timer and spin the last ")
+	TEXT("input.Thread.SpinWindowMs, so polls land evenly at input.Thread.Hz.\n")
+	TEXT("false: the previous pacing, which waits whole milliseconds measured from the end of the last poll. Kept as a rollback; its polls are unevenly spaced."),
+	ECVF_Default);
+
+// Desktop spends a little CPU on every tick to land polls on time. 
+static TAutoConsoleVariable<float> CVarInputThreadSpinWindowMs(
+	TEXT("input.Thread.SpinWindowMs"),
+	PLATFORM_DESKTOP ? 1.0f : 0.0f,
+	TEXT("Milliseconds before each input thread tick at which the thread stops sleeping and spins until the tick.\n")
+	TEXT("A sleep can wake late, so this window must cover that lateness for polls to land on time. Larger costs more CPU on every tick. Capped at half a tick of the input.Thread.Hz update rate.\n")
+	TEXT("0: sleep straight to the tick, so each poll lands as late as the sleep wakes."),
+	ECVF_Default);
+
 namespace UE::InputThread::Private
 {
+	/**
+	 * Sleeps the input thread until each tick's deadline, then spins the rest of the way.
+	 *
+	 * On Windows, Sleep() and event waits wake only on the system timer tick: 1ms at best with timeBeginPeriod(1), and about
+	 * 15.6ms when Windows 11 stops honoring timeBeginPeriod for a minimized or occluded window. A high resolution waitable
+	 * timer wakes close to its due time either way. Other platforms already sleep in microseconds through SleepNoStats.
+	 */
+	class FInputThreadSleeper
+	{
+	public:
+		FInputThreadSleeper();
+		~FInputThreadSleeper();
+
+		FInputThreadSleeper(const FInputThreadSleeper&) = delete;
+		FInputThreadSleeper& operator=(const FInputThreadSleeper&) = delete;
+
+		/**
+		 * Sleeps until SpinWindowSeconds before DeadlineSeconds (on the FPlatformTime::Seconds clock), then spins until the
+		 * deadline. Returns early once bStopRequested is set.
+		 */
+		void WaitUntil(double DeadlineSeconds, double SpinWindowSeconds, const std::atomic<bool>& bStopRequested);
+
+		/** Cuts a sleep in progress short, so stopping the thread does not wait out the rest of the tick. */
+		void Wake();
+
+	private:
+#if PLATFORM_WINDOWS
+		HANDLE Timer = nullptr;
+		HANDLE WakeEvent = nullptr;
+#else
+		FEventRef WakeEvent;
+#endif
+	};
+
+#if PLATFORM_WINDOWS
+	FInputThreadSleeper::FInputThreadSleeper()
+	{
+		// Manual reset, because SetWaitableTimer is documented to reset a manual-reset timer, so a signal left over from
+		// a sleep that Wake() ended cannot end the next one.
+		Timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_MANUAL_RESET | CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+		if (!Timer)
+		{
+			// Windows before 10 version 1803 rejects the high resolution flag.
+			UE_LOGF(LogInputThread, Warning, "High resolution waitable timers are not available (error %u). Input thread sleeps will wake on the system timer tick.", uint32(GetLastError()));
+			Timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_MANUAL_RESET, TIMER_ALL_ACCESS);
+		}
+		checkf(Timer, TEXT("Could not create the input thread's waitable timer (%u)"), GetLastError());
+
+		WakeEvent = CreateEventW(nullptr, false, false, nullptr);
+		checkf(WakeEvent, TEXT("Could not create the input thread's wake event (%u)"), GetLastError());
+	}
+
+	FInputThreadSleeper::~FInputThreadSleeper()
+	{
+		if (Timer)
+		{
+			CloseHandle(Timer);
+		}
+		if (WakeEvent)
+		{
+			CloseHandle(WakeEvent);
+		}
+	}
+
+	void FInputThreadSleeper::Wake()
+	{
+		SetEvent(WakeEvent);
+	}
+#else
+	FInputThreadSleeper::FInputThreadSleeper()
+		: WakeEvent(EEventMode::AutoReset)
+	{
+	}
+
+	FInputThreadSleeper::~FInputThreadSleeper() = default;
+
+	void FInputThreadSleeper::Wake()
+	{
+		WakeEvent->Trigger();
+	}
+#endif
+
+	void FInputThreadSleeper::WaitUntil(double DeadlineSeconds, double SpinWindowSeconds, const std::atomic<bool>& bStopRequested)
+	{
+		const double SleepSeconds = DeadlineSeconds - SpinWindowSeconds - FPlatformTime::Seconds();
+		if (SleepSeconds > 0.0)
+		{
+#if PLATFORM_WINDOWS
+			// A negative due time is relative to now, in 100ns units.
+			LARGE_INTEGER DueTime;
+			DueTime.QuadPart = -FMath::Max<int64>(1, int64(SleepSeconds * 10'000'000.0));
+			DWORD Result = WAIT_FAILED;
+			if (SetWaitableTimer(Timer, &DueTime, 0, nullptr, nullptr, false))
+			{
+				const HANDLE Handles[] = { WakeEvent, Timer };
+				Result = WaitForMultipleObjects(UE_ARRAY_COUNT(Handles), Handles, false, INFINITE);
+			}
+
+			if (Result == WAIT_OBJECT_0)
+			{
+				return;
+			}
+			if (Result != WAIT_OBJECT_0 + 1)
+			{
+				// The timer could not be used. A millisecond wait on the wake event is less precise, but Wake() still
+				// ends it and it does not spin.
+				ensureMsgf(false, TEXT("Input thread waitable timer failed (%u, error %u)"), Result, GetLastError());
+				if (WaitForSingleObject(WakeEvent, DWORD(SleepSeconds * 1000.0)) == WAIT_OBJECT_0)
+				{
+					return;
+				}
+			}
+#else
+			// Wait the whole milliseconds on the event so Wake() ends the sleep at once. Rounding down keeps the wait from
+			// overshooting; the sub-millisecond rest goes to SleepNoStats, which most of these platforms resolve in microseconds.
+			const uint32 WaitMs = uint32(SleepSeconds * 1000.0);
+			if (WaitMs > 0 && WakeEvent->Wait(WaitMs))
+			{
+				return;
+			}
+			const double RemainingSeconds = DeadlineSeconds - SpinWindowSeconds - FPlatformTime::Seconds();
+			if (RemainingSeconds > 0.0)
+			{
+				FPlatformProcess::SleepNoStats(float(RemainingSeconds));
+			}
+#endif
+		}
+
+		// The sleep can wake late, or slightly early on a different clock, so spin to the deadline on this clock. The
+		// pause eases the spin on the core's hyperthread sibling. No YieldThread: SwitchToThread gives the core to any
+		// ready thread for up to a scheduling quantum, so with every core busy it made polls land milliseconds late.
+		while (FPlatformTime::Seconds() < DeadlineSeconds && !bStopRequested.load(std::memory_order_relaxed))
+		{
+			FPlatformProcess::Yield();
+		}
+	}
+
 	class FInputThreadRunnable final : public FRunnable
 	{
 	public:
 		FInputThreadRunnable()
-			: WakeEvent(EEventMode::AutoReset)
+			: LegacyWakeEvent(EEventMode::AutoReset)
 		{
 			check(IsInGameThread());
 
@@ -62,7 +221,7 @@ namespace UE::InputThread::Private
 			check(IsInGameThread());
 
 			bStopRequested.store(true, std::memory_order_release);
-			WakeEvent->Trigger();
+			TriggerWake();
 
 			if (Thread)
 			{
@@ -75,7 +234,8 @@ namespace UE::InputThread::Private
 		// FRunnable
 		virtual bool Init() override
 		{
-			LastTickSeconds = FPlatformTime::Seconds();
+			NextTickSeconds = FPlatformTime::Seconds();
+			LegacyLastTickSeconds = NextTickSeconds;
 			return true;
 		}
 
@@ -83,6 +243,7 @@ namespace UE::InputThread::Private
 		{
 			while (!bStopRequested.load(std::memory_order_acquire))
 			{
+				const double PollStartSeconds = FPlatformTime::Seconds();
 				{
 					// Scope the poll only (not the wait below) so the InputThread track in Unreal
 					// Insights reflects actual work per tick rather than idle time between ticks.
@@ -92,18 +253,37 @@ namespace UE::InputThread::Private
 					FGenericPlatformInputPump::Get().PollAllDevices();
 				}
 
-				// Wait for the required amount of time to hit our target Hz of the input thread
-				const double Now      = FPlatformTime::Seconds();
-				const double TargetHz = FMath::Max(1.0, double(CVarInputThreadHz.GetValueOnAnyThread()));
-				const double TargetDt = 1.0 / TargetHz;
-				const double ActualDt = Now - LastTickSeconds;
-				LastTickSeconds       = Now;
+				const double TickSeconds = 1.0 / FMath::Max(1.0, double(CVarInputThreadHz.GetValueOnAnyThread()));
+				const double NowSeconds  = FPlatformTime::Seconds();
 
-				if (ActualDt < TargetDt)
+				// Tracked on every tick so a runtime switch to the rollback pacing starts from a current timestamp.
+				const double ActualDt = NowSeconds - LegacyLastTickSeconds;
+				LegacyLastTickSeconds = NowSeconds;
+
+				if (!CVarInputThreadPreciseTickPacing.GetValueOnAnyThread())
 				{
-					const uint32 WaitMs = uint32(FMath::CeilToInt32((TargetDt - ActualDt) * 1000.0));
-					WakeEvent->Wait(WaitMs);
+					// Rollback: the previous pacing, unchanged.
+					if (ActualDt < TickSeconds)
+					{
+						const uint32 WaitMs = uint32(FMath::CeilToInt32((TickSeconds - ActualDt) * 1000.0));
+						LegacyWakeEvent->Wait(WaitMs);
+					}
+					continue;
 				}
+
+				// Advance an absolute deadline, so a late wake shortens the next wait instead of pushing every later
+				// tick back. When this poll started more than half a tick late, restart the schedule from the poll's
+				// start instead of polling back to back to catch up. Measuring from the start keeps the poll's own
+				// duration from counting as lateness, and also resyncs the schedule after a switch from the rollback pacing.
+				NextTickSeconds += TickSeconds;
+				if (NextTickSeconds < PollStartSeconds + TickSeconds * 0.5)
+				{
+					NextTickSeconds = PollStartSeconds + TickSeconds;
+				}
+
+				// Capped at half a tick so a high input.Thread.Hz or a large window cannot turn the wait into a constant spin.
+				const double SpinWindowSeconds = FMath::Clamp(double(CVarInputThreadSpinWindowMs.GetValueOnAnyThread()) * 0.001, 0.0, TickSeconds * 0.5);
+				Sleeper.WaitUntil(NextTickSeconds, SpinWindowSeconds, bStopRequested);
 			}
 
 			return 0;
@@ -122,14 +302,19 @@ namespace UE::InputThread::Private
 
 		void TriggerWake()
 		{
-			WakeEvent->Trigger();
+			Sleeper.Wake();
+			LegacyWakeEvent->Trigger();
 		}
 
 	private:
-		FRunnableThread*  Thread = nullptr;
-		FEventRef         WakeEvent;
-		std::atomic<bool> bStopRequested { false };
-		double            LastTickSeconds = 0.0;
+		FRunnableThread*    Thread = nullptr;
+		FInputThreadSleeper Sleeper;
+		std::atomic<bool>   bStopRequested { false };
+		double              NextTickSeconds = 0.0;
+
+		// Only used by the rollback pacing (input.Thread.PreciseTickPacing 0).
+		FEventRef           LegacyWakeEvent;
+		double              LegacyLastTickSeconds = 0.0;
 	};
 
 	static TUniquePtr<FInputThreadRunnable> GInputThread;
