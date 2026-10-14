@@ -462,12 +462,18 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 				{
 					const EShaderPlatform LocalParentShaderPlatform = ParseShaderPlatform(*ParentShaderPlatformName);
 					
-					if (IsValid(LocalParentShaderPlatform))
+					if (LocalParentShaderPlatform < SP_NumPlatforms && IsValid(LocalParentShaderPlatform))
 					{
 						const FGenericDataDrivenShaderPlatformInfo& ParentInfo = Infos[LocalParentShaderPlatform];
 						Info = ParentInfo;
 						ParentShaderPlatform = LocalParentShaderPlatform;
 					}
+				}
+
+				// Standalone previews use the config platform that defines them.
+				if (Info.PlatformName.IsNone())
+				{
+					Info.PlatformName = FName(*PlatformName);
 				}
 
 				Info.Name = *SectionName.Mid(22);

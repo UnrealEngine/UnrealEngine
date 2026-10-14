@@ -248,6 +248,12 @@ FName ShaderPlatformToPlatformName(EShaderPlatform Platform)
 		}
 		else
 		{
+#if WITH_EDITOR
+			if (Platform < SP_NumPlatforms && FDataDrivenShaderPlatformInfo::IsValid(Platform) && FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(Platform))
+			{
+				return FDataDrivenShaderPlatformInfo::GetPlatformName(Platform);
+			}
+#endif
 			return NAME_None;
 		}
 	}
