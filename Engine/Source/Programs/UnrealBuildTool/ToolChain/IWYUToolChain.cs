@@ -383,5 +383,6 @@ namespace UnrealBuildTool
 		public override string? GetISPCCpuTarget(UnrealTargetPlatform Platform) => InnerToolChain.GetISPCCpuTarget(Platform);
 		public override string GetISPCObjectFileFormat(UnrealTargetPlatform Platform) => InnerToolChain.GetISPCObjectFileFormat(Platform);
 		public override string GetISPCObjectFileSuffix(UnrealTargetPlatform Platform) => InnerToolChain.GetISPCObjectFileSuffix(Platform);
+		public override string GetExtraLinkFileExtension() => InnerToolChain.GetExtraLinkFileExtension();
 	}
 }
