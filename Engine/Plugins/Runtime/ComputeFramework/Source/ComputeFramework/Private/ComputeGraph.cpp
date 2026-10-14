@@ -28,6 +28,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectBaseUtility.h"
+#include "UObject/UObjectGlobals.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Cooker/CookDependencyContext.h"
@@ -138,7 +139,7 @@ void UComputeGraph::PostLoad()
 /** Shader dependency serialization code used for incremental cooking. */
 namespace ComputeFramework::Private
 { 
-	constexpr int32 HashDependenciesForCookArgsVersion = 1;
+	constexpr int32 HashDependenciesForCookArgsVersion = 2;
 	
 	void HashDependenciesForCook(FCbFieldViewIterator Args, UE::Cook::FCookDependencyContext& Context)
 	{
@@ -159,6 +160,11 @@ namespace ComputeFramework::Private
 		{
 			bValid = LoadFromCompactBinary(ArgField++, ShaderVirtualPaths);
 		}
+		TArray<FString> DataInterfaceClassPaths;
+		if (bValid)
+		{
+			bValid = LoadFromCompactBinary(ArgField++, DataInterfaceClassPaths);
+		}
 
 		if (!bValid)
 		{
@@ -175,6 +181,28 @@ namespace ComputeFramework::Private
 				const FShaderHash Hash = GetShaderFileHash(*ShaderVirtualPath, ShaderPlatform);
 				Context.Update(&Hash.Hash, sizeof(Hash.Hash));
 			}
+		}
+
+		// The kernel hash key saved in the package is built from the platform invariant file hashes, whose include
+		// closure follows every platform branch, and from whatever each data interface appends in GetShaderHash; a
+		// change to a file only one of those reaches changes the key, so both are hashed the way the key hashes them.
+		for (FString const& ShaderVirtualPath : ShaderVirtualPaths)
+		{
+			const FShaderHash Hash = GetShaderFileHashPlatformInvariant(*ShaderVirtualPath);
+			Context.Update(&Hash.Hash, sizeof(Hash.Hash));
+		}
+		for (FString const& DataInterfaceClassPath : DataInterfaceClassPaths)
+		{
+			const UClass* DataInterfaceClass = FindObject<UClass>(nullptr, *DataInterfaceClassPath);
+			const UComputeDataInterface* DataInterfaceDefault = DataInterfaceClass ? Cast<UComputeDataInterface>(DataInterfaceClass->GetDefaultObject()) : nullptr;
+			if (DataInterfaceDefault == nullptr)
+			{
+				Context.LogInvalidated(FString::Printf(TEXT("Data interface class %s is not available."), *DataInterfaceClassPath));
+				return;
+			}
+			FString DataInterfaceHashKey;
+			DataInterfaceDefault->GetShaderHash(DataInterfaceHashKey);
+			Context.Update(*DataInterfaceHashKey, DataInterfaceHashKey.Len() * sizeof(TCHAR));
 		}
 	}
 }
@@ -202,7 +230,9 @@ void UComputeGraph::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookE
 		// Add dependency on compute graph entry shader file (and its includes).
 		ShaderVirtualPaths.Add(TEXT("/Plugin/ComputeFramework/Private/ComputeKernel.usf"));
 		
-		// Add dependency on data interface shader template files (and their includes).
+		// Add dependency on data interface shader template files (and their includes), and on the data interface classes
+		// whose GetShaderHash contributions the kernel hash keys include.
+		TArray<FString> DataInterfaceClassPaths;
 		for (UComputeDataInterface const* DataInterface : DataInterfaces)
 		{
 			if (DataInterface != nullptr)
@@ -211,13 +241,17 @@ void UComputeGraph::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookE
 				{
 					ShaderVirtualPaths.Add(ShaderVirtualPath);
 				}
+				DataInterfaceClassPaths.AddUnique(DataInterface->GetClass()->GetPathName());
 			}
 		}
+
+		DataInterfaceClassPaths.Sort();
 
 		FCbWriter Writer;
 		Writer << ComputeFramework::Private::HashDependenciesForCookArgsVersion;
 		Writer << ShaderFormats;
 		Writer << ShaderVirtualPaths;
+		Writer << DataInterfaceClassPaths;
 
 		CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Function(UE_COOK_DEPENDENCY_FUNCTION_CALL(HashComputeGraphDependenciesForCook), Writer.Save()));
 	}

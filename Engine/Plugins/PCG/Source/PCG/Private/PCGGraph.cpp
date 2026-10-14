@@ -19,6 +19,7 @@
 #include "Elements/PCGUserParameterGet.h"
 #include "Elements/ControlFlow/PCGQualityBranch.h"
 #include "Elements/ControlFlow/PCGQualitySelect.h"
+#include "Compute/PCGComputeGraph.h"
 #include "Graph/PCGGraphCompilationData.h"
 #include "Graph/PCGGraphCompiler.h"
 #include "Graph/PCGGraphExecutor.h"
@@ -1111,6 +1112,27 @@ void UPCGGraph::PreSave(FObjectPreSaveContext ObjectSaveContext)
 			for (TPair<uint32, TArray<TObjectPtr<UPCGComputeGraph>>>& Pair : *CompiledComputeGraphs)
 			{
 				CookedCompilationData->ComputeGraphs.Emplace(Pair.Key, FPCGComputeGraphs(std::move(Pair.Value)));
+			}
+		}
+	}
+}
+
+void UPCGGraph::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	Super::OnCookEvent(CookEvent, CookContext);
+
+	// The compute graphs are created by PreSave, after the save gathered the objects it routes this event to, so they
+	// would never declare the shader files their kernel hash keys depend on; the graph forwards the event to them.
+	if (CookedCompilationData)
+	{
+		for (TPair<uint32, FPCGComputeGraphs>& Pair : CookedCompilationData->ComputeGraphs)
+		{
+			for (TObjectPtr<UPCGComputeGraph>& ComputeGraph : Pair.Value.ComputeGraphs)
+			{
+				if (ComputeGraph)
+				{
+					ComputeGraph->DeclarePlatformCookDependencies(CookEvent, CookContext);
+				}
 			}
 		}
 	}

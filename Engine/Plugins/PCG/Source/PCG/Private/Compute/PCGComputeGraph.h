@@ -29,6 +29,15 @@ public:
 	void OnKernelCompilationComplete(int32 InKernelIndex, FComputeKernelCompileResults const& InCompileResults) override;
 	//~End UComputeGraph interface
 
+#if WITH_EDITOR
+	/**
+	 * Declares the cook dependencies of this compute graph (the shader files its kernel hash keys read). The PCG graph
+	 * creates its cooked compute graphs in PreSave, after the save gathered the objects it routes the cook event to,
+	 * so it routes the event here itself.
+	 */
+	void DeclarePlatformCookDependencies(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) { OnCookEvent(CookEvent, CookContext); }
+#endif
+
 	/** Get the attribute table collated statically during compilation. */
 	const FPCGKernelAttributeTable& GetStaticAttributeTable() const { return StaticAttributeTable; }
 
