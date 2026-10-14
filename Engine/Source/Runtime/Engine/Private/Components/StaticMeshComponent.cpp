@@ -391,6 +391,13 @@ void UStaticMeshComponent::Serialize(FArchive& Ar)
 		{
 			if (LODData[LODIndex].LegacyMapBuildData)
 			{
+				// The id the LOD received while loading is a fresh FGuid, so a cook of a component with inline lightmap
+				// data would save a different id each time; the cook derives it from the component instead, before the
+				// data is registered under it.
+				if (IsRunningCookCommandlet())
+				{
+					LODData[LODIndex].OriginalMapBuildDataId = FGuid::NewDeterministicGuid(GetPathName(), LODIndex);
+				}
 				LODData[LODIndex].LegacyMapBuildData->IrrelevantLights = IrrelevantLights_DEPRECATED;
 				LegacyComponentData.Data.Emplace(LODData[LODIndex].OriginalMapBuildDataId, LODData[LODIndex].LegacyMapBuildData);
 				LODData[LODIndex].LegacyMapBuildData = nullptr;
