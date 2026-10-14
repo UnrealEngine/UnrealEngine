@@ -59,11 +59,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void Dispose()
 		{
-			if (Status != null)
-			{
-				Status.Dispose();
-				Status = null;
-			}
+			Status?.Dispose();
+			Status = null;
 		}
 
 		/// <summary>

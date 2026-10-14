@@ -1195,10 +1195,7 @@ namespace UnrealBuildTool
 					buildTargets[index] = buildTarget;
 
 					// Queue up cppdependencies loading
-					if (cppDependencyCache != null)
-					{
-						cppDependencyCache.MountAsync(descriptor, buildTarget.AppName, buildTarget.IntermediateEnvironment, logger);
-					}
+					cppDependencyCache?.MountAsync(descriptor, buildTarget.AppName, buildTarget.IntermediateEnvironment, logger);
 
 					fileHashCache.Mount(descriptor, buildTarget.AppName, buildTarget.IntermediateEnvironment, logger);
 

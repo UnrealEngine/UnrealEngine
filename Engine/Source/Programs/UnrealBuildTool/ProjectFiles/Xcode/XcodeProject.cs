@@ -2077,7 +2077,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				return TargetEntitlements;
 			}
 
-			return EntitlementsMetadata == null ? null : EntitlementsMetadata.XcodeProjectRelative;
+			return EntitlementsMetadata?.XcodeProjectRelative;
 		}
 
 		public override void WriteXcconfigFile(ILogger Logger)

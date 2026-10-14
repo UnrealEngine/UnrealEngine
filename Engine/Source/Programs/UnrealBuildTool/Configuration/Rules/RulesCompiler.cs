@@ -151,7 +151,7 @@ namespace UnrealBuildTool
 			{
 				using (UbtTracer.StartActiveSpan("Finding engine modules"))
 				{
-					void AddEngineModuleRulesWithContext(DirectoryReference BaseDirectory, string SubDirectoryName, ModuleRulesContext BaseModuleContext, UHTModuleType? DefaultUHTModuleType, Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext)
+					static void AddEngineModuleRulesWithContext(DirectoryReference BaseDirectory, string SubDirectoryName, ModuleRulesContext BaseModuleContext, UHTModuleType? DefaultUHTModuleType, Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext)
 					{
 						DirectoryReference Directory = DirectoryReference.Combine(BaseDirectory, SubDirectoryName);
 						if (DirectoryLookupCache.DirectoryExists(Directory))

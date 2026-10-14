@@ -94,7 +94,7 @@ namespace UnrealBuildTool
 		[CommandLine("-UBANoRetry", Value = "false")]
 		public bool bAllowRetry
 		{
-			get => bForcedRetry ? true : _allowRetry;
+			get => bForcedRetry || _allowRetry;
 			set => _allowRetry = value;
 		}
 

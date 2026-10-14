@@ -639,7 +639,7 @@ namespace UnrealBuildTool
 			InnerToolChain.GetVersionInfo(Lines);
 
 			ReadOnlyPVSTargetSettings settings = Target.WindowsPlatform.PVS;
-			Lines.Add($"Using PVS-Studio {AnalyzerVersion} at {AnalyzerFile} with analysis mode {(uint)settings.ModeFlags} ({settings.ModeFlags.ToString()})");
+			Lines.Add($"Using PVS-Studio {AnalyzerVersion} at {AnalyzerFile} with analysis mode {(uint)settings.ModeFlags} ({settings.ModeFlags})");
 		}
 
 		public override void GetExternalDependencies(HashSet<FileItem> ExternalDependencies)

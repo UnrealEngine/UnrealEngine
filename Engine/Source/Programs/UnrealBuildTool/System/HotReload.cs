@@ -474,7 +474,7 @@ namespace UnrealBuildTool
 						{
 							int PID;
 							BuildHostPlatform.ProcessInfo? Proc = null;
-							if (!Int32.TryParse(File.Name, out PID) || (Proc = Processes.FirstOrDefault(P => P.PID == PID)) == default(BuildHostPlatform.ProcessInfo))
+							if (!Int32.TryParse(File.Name, out PID) || (Proc = Processes.FirstOrDefault(P => P.PID == PID)) == default)
 							{
 								// Delete stale files (it may happen if editor crashes).
 								File.Delete();

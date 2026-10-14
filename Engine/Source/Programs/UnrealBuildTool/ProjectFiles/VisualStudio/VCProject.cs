@@ -1943,10 +1943,7 @@ namespace UnrealBuildTool
 					foreach (XElement CurrentElement in ElementsToPreserveValuesFrom)
 					{
 						XElement? NewElement = NewPropertyGroup.Element(CurrentElement.Name);
-						if (NewElement != null)
-						{
-							NewElement.Value = CurrentElement.Value;
-						}
+						NewElement?.Value = CurrentElement.Value;
 					}
 
 					XElement[] CurrentPropertyGroupElementsForPatch = CurrentPropertyGroup

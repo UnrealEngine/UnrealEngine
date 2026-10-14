@@ -58,7 +58,7 @@ namespace UnrealBuildTool
 				try
 				{
 					object? result = _method?.Invoke(null, [context]);
-					canApply = result != null ? (bool)result : false;
+					canApply = result != null && (bool)result;
 				}
 				catch (Exception e)
 				{

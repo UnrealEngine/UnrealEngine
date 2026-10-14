@@ -1367,10 +1367,7 @@ namespace UnrealBuildTool
 				}
 				foreach (IWYUIncludeEntry Recommended in Info.Includes)
 				{
-					if (Recommended.Resolved != null)
-					{
-						Recommended.Resolved.bNeedsSeenClosure = true;
-					}
+					Recommended.Resolved?.bNeedsSeenClosure = true;
 				}
 			});
 
@@ -2179,7 +2176,7 @@ namespace UnrealBuildTool
 						{
 							int Open = IncludeSpan.IndexOf('(') + 1;
 							int Close = IncludeSpan.IndexOf(')');
-							string ActualInclude = $"\"{IncludeSpan.Slice(Open, Close - Open).ToString()}.gen.cpp\"";
+							string ActualInclude = $"\"{IncludeSpan.Slice(Open, Close - Open)}.gen.cpp\"";
 							IncludesToAdd.Remove(ActualInclude);
 						}
 						else if (IncludeSpan.IndexOf("COMPILED_PLATFORM_HEADER") != -1)

@@ -3037,10 +3037,7 @@ namespace UnrealBuildTool
 
 					if (!rerunCodeGen)
 					{
-						if (lastRunUObjectModules == null)
-						{
-							lastRunUObjectModules = lastRunContext.Makefile.UObjectModules.ToDictionary(k => k.ModuleName, k => k);
-						}
+						lastRunUObjectModules ??= lastRunContext.Makefile.UObjectModules.ToDictionary(k => k.ModuleName, k => k);
 
 						foreach (UHTModuleInfo module in makefile.UObjectModules)
 						{

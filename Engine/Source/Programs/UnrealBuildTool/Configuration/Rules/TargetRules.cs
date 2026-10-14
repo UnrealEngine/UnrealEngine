@@ -1006,7 +1006,7 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		public bool bUseAutoRTFMCompiler
 		{
-			get => bForceNoAutoRTFMCompiler ? false : _bUseAutoRTFMCompilerPrivate;
+			get => !bForceNoAutoRTFMCompiler && _bUseAutoRTFMCompilerPrivate;
 			set => _bUseAutoRTFMCompilerPrivate = value;
 		}
 		private bool _bUseAutoRTFMCompilerPrivate = false;

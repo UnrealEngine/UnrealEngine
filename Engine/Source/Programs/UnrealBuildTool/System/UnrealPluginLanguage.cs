@@ -928,7 +928,7 @@ namespace UnrealBuildTool
 			return Result;
 		}
 
-		[return: NotNullIfNotNull("Fallback")]
+		[return: NotNullIfNotNull(nameof(Fallback))]
 		private string? GetAttribute(UPLContext Context, XElement Node, string AttributeName, bool bExpand = true, bool bRequired = true, string? Fallback = null)
 		{
 			XAttribute? Attribute = Node.Attribute(AttributeName);
@@ -944,7 +944,7 @@ namespace UnrealBuildTool
 			return bExpand ? ExpandVariables(Context, Result) : Result;
 		}
 
-		[return: NotNullIfNotNull("Fallback")]
+		[return: NotNullIfNotNull(nameof(Fallback))]
 		private string? GetAttributeWithNamespace(UPLContext Context, XElement Node, XNamespace Namespace, string AttributeName, bool bExpand = true, bool bRequired = true, string? Fallback = null)
 		{
 			XAttribute? Attribute = Node.Attribute(Namespace + AttributeName);

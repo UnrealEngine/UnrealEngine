@@ -2469,11 +2469,7 @@ namespace UnrealBuildTool
 									FileReference? HeaderFile;
 									if (NameToHeaderFile.TryGetValue(ExpectedName, out HeaderFile))
 									{
-										if (list == null)
-										{
-											list = new();
-										}
-
+										list ??= new();
 										list.Add(new InvalidIncludeDirective(CppFile.Location, HeaderFile));
 									}
 								}

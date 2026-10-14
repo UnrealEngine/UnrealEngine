@@ -45,11 +45,7 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				if (s_filterRegistry == null)
-				{
-					s_filterRegistry = new ApplyWarningsFilterRegistry();
-				}
-
+				s_filterRegistry ??= new ApplyWarningsFilterRegistry();
 				return s_filterRegistry._filterNameToBehaviour;
 			}
 		}

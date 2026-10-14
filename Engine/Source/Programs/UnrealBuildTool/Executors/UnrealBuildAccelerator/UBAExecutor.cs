@@ -953,10 +953,7 @@ namespace UnrealBuildTool
 				crossArchAndPlatform = 0;
 				lock (_lockObject)
 				{
-					if (_scheduler != null)
-					{
-						_scheduler.GetProcessWeightThatCanRunRemotelyNow(out totalWeight, out crossArchitecture, out crossPlatform, out crossArchAndPlatform);
-					}
+					_scheduler?.GetProcessWeightThatCanRunRemotelyNow(out totalWeight, out crossArchitecture, out crossPlatform, out crossArchAndPlatform);
 				}
 			}
 

@@ -249,7 +249,7 @@ namespace UnrealBuildTool
 		{
 			if (!typeof(UEToolChain).IsAssignableFrom(toolChainType))
 			{
-				throw new ArgumentException($"Invalid type provided for toolchain: {toolChainType.ToString()}");
+				throw new ArgumentException($"Invalid type provided for toolchain: {toolChainType}");
 			}
 
 			_toolChainType = toolChainType;

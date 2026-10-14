@@ -163,10 +163,7 @@ namespace UnrealBuildTool
 
 			// Get the project config file path
 			DirectoryReference? EngineIniPath = ProjectFile?.Directory;
-			if (RemoteIniPath == null)
-			{
-				RemoteIniPath = UnrealBuildTool.GetRemoteIniPath();
-			}
+			RemoteIniPath ??= UnrealBuildTool.GetRemoteIniPath();
 			if (EngineIniPath == null && RemoteIniPath != null)
 			{
 				EngineIniPath = new DirectoryReference(RemoteIniPath!);

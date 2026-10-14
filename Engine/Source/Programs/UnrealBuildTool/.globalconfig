@@ -21,30 +21,6 @@ dotnet_diagnostic.IDE1006.severity = silent
 # IDE0028: Use collection initializers
 dotnet_diagnostic.IDE0028.severity = default
 
-# IDE0031: Use null propagation
-dotnet_diagnostic.IDE0031.severity = default
-
-# IDE0034: Simplify 'default' expression
-dotnet_diagnostic.IDE0034.severity = default
-
-# IDE0054: Use compound assignment
-dotnet_diagnostic.IDE0054.severity = default
-
-# IDE0062: Make local function static
-dotnet_diagnostic.IDE0062.severity = default
-
-# IDE0071: Simplify interpolation
-dotnet_diagnostic.IDE0071.severity = default
-
-# IDE0074: Use compound assignment
-dotnet_diagnostic.IDE0074.severity = default
-
-# IDE0075: Simplify conditional expression
-dotnet_diagnostic.IDE0075.severity = default
-
-# IDE0280: Use 'nameof'
-dotnet_diagnostic.IDE0280.severity = default
-
 # IDE0300: Use collection expression for array
 dotnet_diagnostic.IDE0300.severity = default
 
@@ -60,10 +36,6 @@ dotnet_diagnostic.CA1014.severity = warning
 # CA1051: Do not declare visible instance fields
 #@TODO Fix and remove to use the warning from Shared.globalconfig
 dotnet_diagnostic.CA1051.severity = none
-
-# CA1063: Implement IDisposable Correctly
-#@TODO Fix and remove to use the warning from Shared.globalconfig
-dotnet_diagnostic.CA1063.severity = none
 
 # CA1311: Specify a culture or use an invariant version
 dotnet_diagnostic.CA1311.severity = warning

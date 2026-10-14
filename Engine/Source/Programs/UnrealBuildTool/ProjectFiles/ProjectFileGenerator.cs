@@ -2719,10 +2719,7 @@ namespace UnrealBuildTool
 								{
 									if (ModuleToEditorProjectFileMap.TryGetValue(Module.RulesFile, out ProjectFile? ProjectFileForIDE) && ProjectFileForIDE == TargetProjectFile)
 									{
-										if (BinaryCompileEnvironment == null)
-										{
-											BinaryCompileEnvironment = Binary.CreateBinaryCompileEnvironment(GlobalCompileEnvironment);
-										}
+										BinaryCompileEnvironment ??= Binary.CreateBinaryCompileEnvironment(GlobalCompileEnvironment);
 										CppCompileEnvironment ModuleCompileEnvironment = Module.CreateCompileEnvironmentForIntellisense(Target.Rules, BinaryCompileEnvironment, Logger, builder);
 
 										ConcurrentBag<(UEBuildModuleCPP, CppCompileEnvironment)> list = toAdd.GetOrAdd(ProjectFileForIDE, _ => new());
@@ -2998,11 +2995,8 @@ namespace UnrealBuildTool
 						Debug.Assert(bAllowMultiModuleReference, "ProjectFileGenerator assert", $"Unexpected multi projects for module {CurModuleFile.GetFileName()}");
 						// e.g. QAGame module would be add to both QAGame.xcodeproj and QAGameEditor.xcodeproj, use the game project for module map, this way IOS workspace can have indexing
 						ProjectFile? EditorProjectFile = ProjectFiles.FirstOrDefault(x => x.ProjectTargets.Any(x => x.TargetRules!.Type == TargetType.Game));
-						if (EditorProjectFile == null)
-						{
-							// if no game, then try client
-							EditorProjectFile = ProjectFiles.FirstOrDefault(x => x.ProjectTargets.Any(x => x.TargetRules!.Type == TargetType.Client));
-						}
+						// if no game, then try client
+						EditorProjectFile ??= ProjectFiles.FirstOrDefault(x => x.ProjectTargets.Any(x => x.TargetRules!.Type == TargetType.Client));
 						if (EditorProjectFile != null)
 						{
 							lock (ModuleToEditorProjectFileMap)

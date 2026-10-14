@@ -170,7 +170,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Reads an integer from the cached ini files
 		/// </summary>
-		[return: NotNullIfNotNull("DefaultValue")]
+		[return: NotNullIfNotNull(nameof(DefaultValue))]
 		protected string? ReadIniString(string? Key, string Section, string? DefaultValue = null)
 		{
 			if (Key == null)
@@ -195,7 +195,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Reads a string from the cached ini files
 		/// </summary>
-		[return: NotNullIfNotNull("DefaultValue")]
+		[return: NotNullIfNotNull(nameof(DefaultValue))]
 		protected string? GetConfigString(string PlatformKey, string? GenericKey, string? DefaultValue = null)
 		{
 			string? GeneralPlatformValue = (IniSection_GeneralPlatformSettings != null) ? ReadIniString(PlatformKey, IniSection_GeneralPlatformSettings) : null;

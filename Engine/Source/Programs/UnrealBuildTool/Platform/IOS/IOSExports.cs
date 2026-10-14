@@ -408,10 +408,7 @@ namespace UnrealBuildTool
 					try
 					{
 						XDoc = XDocument.Parse(OldPListData);
-						if (XDoc.DocumentType != null)
-						{
-							XDoc.DocumentType.InternalSubset = null;
-						}
+						XDoc.DocumentType?.InternalSubset = null;
 
 						XElement? dictElement = XDoc.Root?.Element("dict");
 						if (dictElement != null)
