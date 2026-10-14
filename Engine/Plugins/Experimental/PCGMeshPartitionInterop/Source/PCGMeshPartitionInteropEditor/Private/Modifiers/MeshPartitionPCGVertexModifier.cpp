@@ -182,7 +182,7 @@ namespace MegaMeshPCGVertexModifierLocals
 				FTimespan Timeout = FTimespan::FromSeconds(TimeoutSeconds);
 				if (!CompletedEvent.Wait(Timeout))
 				{
-					UE_LOGF(LogMegaMeshEditor, Error, "MegaMeshPCGVertexModifier had a PCG graph that timed out in execution (set by MegaMesh.PCGVertexModifier.TimeoutSeconds).");
+					UE_LOGF(LogMegaMeshEditor, Log, "MegaMeshPCGVertexModifier had a PCG graph that timed out in execution (set by MegaMesh.PCGVertexModifier.TimeoutSeconds).");
 				}
 			}
 			else
@@ -209,14 +209,14 @@ namespace MegaMeshPCGVertexModifierLocals
 				}
 				if (!*GameThreadProgressed)
 				{
-					UE_LOGF(LogMegaMeshEditor, Error, "MegaMeshPCGVertexModifier detected that game thread did not "
+					UE_LOGF(LogMegaMeshEditor, Log, "MegaMeshPCGVertexModifier detected that game thread did not "
 						"progress in time increment (set by MegaMesh.PCGVertexModifier.GameThreadProgressionIncrementSeconds), "
 						"which would prevent modifier progress.");
 					break;
 				}
 				if (TimeoutSeconds >= 0 && (FDateTime::UtcNow() - StartTime).GetTotalSeconds() >= TimeoutSeconds)
 				{
-					UE_LOGF(LogMegaMeshEditor, Error, "MegaMeshPCGVertexModifier had a PCG graph that timed out in execution "
+					UE_LOGF(LogMegaMeshEditor, Log, "MegaMeshPCGVertexModifier had a PCG graph that timed out in execution "
 						"(set by MegaMesh.PCGVertexModifier.TimeoutSeconds).");
 					break;
 				}
@@ -632,8 +632,10 @@ void MegaMeshPCGVertexModifierLocals::FBackgroundOp::ApplyModifications(MeshPart
 	const bool bSuccessful = ScheduleGraphAndWait(ExecutionSource, Seed, InputData, OutputData);
 	if (!bSuccessful)
 	{
-		UE_LOGF(LogMegaMeshEditor, Warning, "MegaMeshPCGVertexModifier had a PCG graph that could not be executed. "
+		// This happens on timeout or cancellation (e.g. the graph being aborted), which is not considered an error.
+		UE_LOGF(LogMegaMeshEditor, Log, "MegaMeshPCGVertexModifier had a PCG graph that could not be executed (timed out or cancelled). "
 			"(Package: %ls, Actor: %ls)", *PackageName, *ActorName);
+		return;
 	}
 
 	// Early out if we failed to get ouptut out, or it failed to match what we expected
