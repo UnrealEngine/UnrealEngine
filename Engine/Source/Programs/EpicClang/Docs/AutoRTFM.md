@@ -740,8 +740,13 @@ cache-hit path using must-tail calls, where
 `__RTFM.$lookup_and_call_slow.<name>` performs the
 `autortfm_lookup_function` call, stores the result and tail-calls it. Variadic
 callees cannot forward their arguments through a must-tail call, so they get
-the simpler pointer-returning `__RTFM.$lookup.<name>` wrapper instead. The
-global cache is initialized with a weak reference to the closed variant, or on
+the simpler pointer-returning `__RTFM.$lookup.<name>` wrapper instead. These
+wrappers and their `__RTFM.$cached_var.<name>` caches have hidden visibility
+and are DSO-local. Their ODR linkage and COMDAT groups coalesce copies within a
+static link, but they are not dynamically exported or interposed across linked
+images. Each executable or shared library owns its own cache for a named callee.
+Hiding a cache does not change the visibility of its referenced closed function.
+The global cache is initialized with a weak reference to the closed variant, or on
 Windows with an `/alternatename` fallback. Function pointers and virtual calls
 call `autortfm_lookup_function` inline. Under
 `-autortfm-closed-static-linkage` every known named callee has a closed variant

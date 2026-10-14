@@ -2001,8 +2001,11 @@ struct AutoRTFMInstrumentationPassImpl final
             nullptr,
             AutoRTFMPrefix + std::string("$cached_var.") + OpenFunction->getName());
 
+        // Lookup helpers and caches are internal to each linked image. ODR
+        // linkage coalesces static-link copies without exporting them dynamically.
         GV->setInitializer(ClosedFunction);
-        GV->setDSOLocal(false);
+        GV->setVisibility(GlobalValue::HiddenVisibility);
+        GV->setDSOLocal(true);
         MakeComdat(GV);
 
         return GV;
@@ -2066,7 +2069,8 @@ struct AutoRTFMInstrumentationPassImpl final
             MakeComdat(NewF);
             NewF->setUnnamedAddr(GlobalValue::UnnamedAddr::Global);
             NewF->setCallingConv(CalledF->getCallingConv());
-            NewF->setDSOLocal(false);
+            NewF->setVisibility(GlobalValue::HiddenVisibility);
+            NewF->setDSOLocal(true);
 
 #if LLVM_VERSION_MAJOR >= 19
             NewF->setIsNewDbgInfoFormat(M.IsNewDbgInfoFormat);
@@ -2187,7 +2191,8 @@ struct AutoRTFMInstrumentationPassImpl final
             MakeComdat(SlowF);
             SlowF->setUnnamedAddr(GlobalValue::UnnamedAddr::Global);
             SlowF->setCallingConv(NewF->getCallingConv());
-            SlowF->setDSOLocal(false);
+            SlowF->setVisibility(GlobalValue::HiddenVisibility);
+            SlowF->setDSOLocal(true);
 
 #if LLVM_VERSION_MAJOR >= 19
             SlowF->setIsNewDbgInfoFormat(M.IsNewDbgInfoFormat);
@@ -2250,7 +2255,8 @@ struct AutoRTFMInstrumentationPassImpl final
             MakeComdat(NewF);
             NewF->setUnnamedAddr(GlobalValue::UnnamedAddr::Global);
             NewF->setCallingConv(AccessCC);
-            NewF->setDSOLocal(false);
+            NewF->setVisibility(GlobalValue::HiddenVisibility);
+            NewF->setDSOLocal(true);
 
 #if LLVM_VERSION_MAJOR >= 19
             NewF->setIsNewDbgInfoFormat(M.IsNewDbgInfoFormat);

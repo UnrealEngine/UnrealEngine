@@ -2,13 +2,12 @@
 
 ; RUN: opt -autortfm-verify -passes=autortfm-instrumentation -S -o - %s | FileCheck %s %filecheck_options
 
-; A closed definition retains inherited minsize alongside optsize, while its
-; original definition keeps only its inherited attributes.
+; Both definitions retain inherited minsize and noinline without redundant
+; optsize. Their identical attributes share one attribute group.
 
-; CHECK-DAG: define void @Tiny() #[[OPEN:[0-9]+]]
-; CHECK-DAG: define void @__RTFM.Tiny() #[[CLOSED:[0-9]+]]
-; CHECK-DAG: attributes #[[OPEN]] = { minsize noinline }
-; CHECK-DAG: attributes #[[CLOSED]] = { minsize noinline optsize }
+; CHECK-DAG: define void @Tiny() #[[ATTRS:[0-9]+]]
+; CHECK-DAG: define void @__RTFM.Tiny() #[[ATTRS]]
+; CHECK: attributes #[[ATTRS]] = { minsize noinline }
 
 define void @Tiny() minsize noinline {
   ret void
