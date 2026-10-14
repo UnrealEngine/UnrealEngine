@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraWorldManager.h"
+#include "CoreGlobals.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "GameFramework/Pawn.h"
@@ -1383,9 +1384,18 @@ void FNiagaraWorldManager::DestroyAllSystemSimulations(class UNiagaraSystem* Sys
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FNiagaraWorldManager::DestroyAllSystemSimulations);
 
+	// The exit purge destroys all UObjects without reachability analysis, so the component pools and simulations held by the world managers may already have been freed.
+	if (GExitPurge)
+	{
+		return;
+	}
+
 	for (TPair<UWorld*, FNiagaraWorldManager*>& Pair : WorldManagers)
 	{
-		Pair.Value->DestroySystemSimulation(System);
+		if (Pair.Value)
+		{
+			Pair.Value->DestroySystemSimulation(System);
+		}
 	}
 }
 
