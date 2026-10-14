@@ -926,7 +926,9 @@ namespace HordeServer.Notifications.Sinks
 					userIds.UnionWith(details.Suspects.Select(x => x.AuthorId));
 				}
 			}
-			if (notifyOwner && issue.OwnerId.HasValue)
+			// A workflow thread normally replaces the owner's message, but its mentions can be turned off. Somebody who was
+			// nominated by another user still needs to hear about it, so they get a direct message regardless.
+			if ((notifyOwner || IsNominatedByOtherUser(issue)) && issue.OwnerId.HasValue)
 			{
 				userIds.Add(issue.OwnerId.Value);
 			}
@@ -1084,6 +1086,18 @@ namespace HordeServer.Notifications.Sinks
 		}
 
 		static string GetTriageThreadEventId(int issueId) => $"issue_triage_{issueId}";
+
+		/// <summary>
+		/// Whether somebody other than the owner nominated them, which is a deliberate assignment. Horde's own assignments
+		/// leave the nominator unset, so they are not covered and still follow the workflow's mention setting.
+		/// </summary>
+		internal static bool IsNominatedByOtherUser(IIssue issue) => issue.OwnerId != null && issue.NominatedById != null && issue.NominatedById != issue.OwnerId;
+
+		/// <summary>
+		/// Gets the event id of the triage thread message announcing a nomination. Each nomination gets its own id, so
+		/// reassigning an issue, including back to a previous owner, posts a new message.
+		/// </summary>
+		internal static string GetNominatedEventId(IIssue issue) => $"issue_{issue.Id}_nominated_{issue.OwnerId}_{issue.NominatedAt?.Ticks ?? 0}";
 
 		[Flags]
 		enum ReactionFlags
@@ -1499,8 +1513,9 @@ namespace HordeServer.Notifications.Sinks
 				// Assignment notifications
 				if (issue.OwnerId != null && issue.NominatedById != null && issue.NominatedById != issue.OwnerId)
 				{
-					string assignmentEventId = $"issue_{issue.Id}_nominated";
-					string assignmentMessage = $"{await FormatMentionAsync(issue.OwnerId.Value, workflow.AllowMentions, cancellationToken)} was nominated to fix by {await FormatNameAsync(issue.NominatedById.Value, cancellationToken)}.";
+					// A person chose this owner, so mention them even when the workflow does not mention people on its own
+					string assignmentEventId = GetNominatedEventId(issue);
+					string assignmentMessage = $"{await FormatMentionAsync(issue.OwnerId.Value, true, cancellationToken)} was nominated to fix by {await FormatNameAsync(issue.NominatedById.Value, cancellationToken)}.";
 					await PostSingleMessageToThreadAsync(triageChannel, assignmentEventId, threadId, assignmentMessage, cancellationToken);
 
 					// Invite the nominated user to the channel so they receive the notification
