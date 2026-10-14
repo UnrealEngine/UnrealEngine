@@ -133,7 +133,17 @@ void UMoverComponent::InitializeComponent()
 				UActorComponent* NewLiaisonComp = Cast<UActorComponent>(GetOwner()->FindComponentByInterface<IMoverBackendLiaisonInterface>());
 				if (!NewLiaisonComp)
 				{
-					NewLiaisonComp = NewObject<UActorComponent>(GetOwner(), BackendClass, TEXT("BackendLiaisonComponent"), RF_Transient);
+					const FName LiaisonName(TEXT("BackendLiaisonComponent"));
+
+					// A liaison destroyed along with a previous MoverComponent (e.g. when construction scripts rerun) keeps its name
+					// until GC. NewObject would reconstruct it in place underneath anything still referencing it, so move it aside.
+					if (UObject* StaleLiaison = StaticFindObjectFast(nullptr, GetOwner(), LiaisonName))
+					{
+						const FName TrashName = MakeUniqueObjectName(GetOwner(), StaleLiaison->GetClass(), *FString::Printf(TEXT("TRASH_%s"), *LiaisonName.ToString()));
+						StaleLiaison->Rename(*TrashName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+					}
+
+					NewLiaisonComp = NewObject<UActorComponent>(GetOwner(), BackendClass, LiaisonName, RF_Transient);
 
 					NewLiaisonComp->SetNetAddressable();
 					NewLiaisonComp->SetIsReplicated(true);
@@ -149,6 +159,12 @@ void UMoverComponent::InitializeComponent()
 				if (BackendLiaisonComp.GetInterface() == nullptr)
 				{
 					UE_LOGF(LogMover, Error, "No backend class set on %ls as BackendClass %ls does not implement the correct interface.", *GetNameSafe(GetOwner()), *BackendClass->GetName());
+				}
+				else if (!Simulation && NewLiaisonComp->HasBeenInitialized())
+				{
+					// The liaison only provides a simulation when it initializes. One that initialized before this component
+					// existed (e.g. it outlived a previous MoverComponent) must be asked to set one up for us.
+					BackendLiaisonComp->ResetSimulation();
 				}
 			}
 			else
@@ -329,7 +345,6 @@ void UMoverComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
 	SaveRegisteredMovesForNextSimulation();
 	Simulation = nullptr;
-	BackendLiaisonComp = nullptr;
 	SimBlackboard = nullptr;
 
 	Super::EndPlay(Reason);
