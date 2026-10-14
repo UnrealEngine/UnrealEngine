@@ -36,15 +36,6 @@
 
 void UE::ChaosMover::UpdateCurrentFloor(FChaosMoverPreSimContext& Context, IChaosCharacterFloorInterface& FloorInterface)
 {
-	// bEnablePreSimGroundCheck OFF allows saving performance by reusing last frame's
-	// result, but the blackboard is invalidated on rollback so the first resim frame
-	// must always refresh.
-	if (!UE::ChaosMover::CVars::bEnablePreSimGroundCheck &&
-		!(Context.TimeStep.bIsResimulating && Context.TimeStep.bIsFirstResimFrame))
-	{
-		return;
-	}
-
 	UChaosMoverSimulation* ChaosMoverSim = Cast<UChaosMoverSimulation>(Context.Simulation);
 	if (!ChaosMoverSim)
 	{
@@ -55,6 +46,18 @@ void UE::ChaosMover::UpdateCurrentFloor(FChaosMoverPreSimContext& Context, IChao
 	if (!SimBlackboard)
 	{
 		return;
+	}
+
+	// bEnablePreSimGroundCheck OFF allows saving performance by reusing last frame's
+	// result, but the blackboard is invalidated on rollback or when the NetSyncState 
+	// overwrites the local sim state, invalidating the ground.
+	if (!UE::ChaosMover::CVars::bEnablePreSimGroundCheck)
+	{
+		FFloorCheckResult FloorResult;
+		if (SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult))
+		{
+			return;
+		}
 	}
 
 	bool bFloorCheckSucceeded = false;
