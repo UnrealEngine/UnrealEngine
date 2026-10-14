@@ -518,33 +518,21 @@ struct FEntryPointCodeGen
 	// Lowers each instruction in the block to HLSL, declaring a local for each result that needs one.
 	// If DirectAssignmentInstruction is set, its result is assigned to the existing local TargetLocal
 	// (e.g. a branch arm writing straight into the branch's phi local) instead of declaring a new one.
-	ENoOp LowerBlock(const MIR::FBlock& Block, const MIR::FInstruction* DirectAssignmentInstruction = nullptr, int32 TargetLocal = INDEX_NONE)
+	// If bScoped is false, the block is emitted into the enclosing HLSL scope and its locals stay declared after it.
+	ENoOp LowerBlock(const MIR::FBlock& Block, const MIR::FInstruction* DirectAssignmentInstruction = nullptr, int32 TargetLocal = INDEX_NONE, bool bScoped = true)
 	{
 		int32 OldNumLocals = NumLocals;
 		ON_SCOPE_EXIT
 		{
-			NumLocals = OldNumLocals;
+			if (bScoped)
+			{
+				NumLocals = OldNumLocals;
+			}
 		};
 
 		for (MIR::FInstruction* Instr = Block.Instructions; Instr; Instr = Instr->GetNext(CurrentEntryPointIndex))
 		{
-			// When generating an inline getter subgraph, skip any instruction not in the reachable set.
-			if (ReachableFilter && !ReachableFilter->Contains(Instr))
-			{
-				continue;
-			}
-
-			// @massimo.tristano This works but it isn't ideal. We should instead omit linking instruction
-			// in the Step_LinkInstructions (skip them) that do not satisfy this condition. Only instructions that truly need
-			// evaluation in the various stages should be linked so that here we never skip any.
-
-			// Preshader values are evaluated on the CPU-side preshader, so they aren't lowered to HLSL here: interior
-			// preshaders are consumed only by other preshaders (nothing GPU-side references them), and PreshaderOut
-			// values are read from a uniform buffer slot at their reference site. TrivialTailSwizzle is the exception:
-			// the value is used from HLSL but is cobbled together via swizzles from an underlying PreshaderOut source,
-			// so we still want to emit the GPU-side expansion. Note that PreshaderOut implies Preshader, so a single
-			// Preshader check covers both.
-			if (Instr->HasFlags(MIR::EValueFlags::Preshader) && !Instr->HasFlags(MIR::EValueFlags::TrivialTailSwizzle))
+			if (InstructionShouldBeSkipped(Instr))
 			{
 				continue;
 			}
@@ -1507,6 +1495,12 @@ struct FEntryPointCodeGen
 			return;
 		}
 
+		if (Operator->Op == MIR::TO_Select)
+		{
+			LowerSelect(Operator->Type, Operator->AArg, Operator->BArg, Operator->CArg);
+			return;
+		}
+
 		// Whether any of this operator's arguments has double type which requires special handling in the shader.
 		bool bIsDouble = Operator->AArg->Type.IsDouble() || (Operator->BArg && Operator->BArg->Type.IsDouble()) || (Operator->CArg && Operator->CArg->Type.IsDouble());
 
@@ -1627,7 +1621,6 @@ struct FEntryPointCodeGen
 
 					case MIR::TO_Clamp: OpString = TEXTVIEW("WSClamp"); break;
 					case MIR::TO_Lerp: OpString = TEXTVIEW("WSLerp"); break;						// Third input must be float (not LWC)!
-					case MIR::TO_Select: OpString = TEXTVIEW("WSSelect"); break;
 					case MIR::TO_Smoothstep: OpString = TEXTVIEW("WSSmoothStepDemote"); break;		// Demotes LWC
 
 					default: UE_MIR_UNREACHABLE();
@@ -1693,45 +1686,82 @@ struct FEntryPointCodeGen
 
 					case MIR::TO_Clamp: OpString = TEXTVIEW("clamp"); break;
 					case MIR::TO_Lerp: OpString = TEXTVIEW("lerp"); break;
-					case MIR::TO_Select: OpString = TEXTVIEW("select"); break;
 					case MIR::TO_Smoothstep: OpString = TEXTVIEW("smoothstep"); break;
 			
 					default: UE_MIR_UNREACHABLE();
 				}
 			}
 
-			// Cast integer select operands to the result type. Otherwise bare literals are ambiguous 
+			// Unary
+			Printer << OpString << TEXTVIEW("(") << LowerValue(Operator->AArg);
+
+			// Binary
+			if (Operator->BArg)
+			{
+				check(MIR::IsBinaryOperator(Operator->Op) || MIR::IsTernaryOperator(Operator->Op));
+				Printer << TEXTVIEW(", ") << LowerValue(Operator->BArg);
+			}
+
+			// Ternary
+			if (Operator->CArg)
+			{
+				check(MIR::IsTernaryOperator(Operator->Op));
+				Printer << TEXTVIEW(", ") << LowerValue(Operator->CArg);
+			}
+
+			Printer << TEXTVIEW(")");
+		}
+	}
+
+	// Lowers a per-component selection through select(), since HLSL 2021 ternaries require a scalar condition and
+	// short-circuit. select() takes both operands as call arguments, so both are evaluated before selecting.
+	void LowerSelect(const MIR::FType& Type, const MIR::FValue* Condition, const MIR::FValue* TrueValue, const MIR::FValue* FalseValue)
+	{
+		if (Type.IsDouble())
+		{
+			AddLWCFuncUsage(ELWCFunctionKind::Other);
+
+			// WSSelect takes a condition with one component per value component.
+			Printer << TEXTVIEW("WSSelect(");
+			const int32 NumComponents = Type.GetPrimitive().NumComponents();
+			if (NumComponents > 1 && Condition->Type.IsScalar())
+			{
+				Printer << TEXTVIEW("(") << MIR::FType::MakeVector(MIR::EScalarKind::Boolean, NumComponents) << TEXTVIEW(")");
+			}
+			Printer << LowerValue(Condition) << TEXTVIEW(", ") << LowerValue(TrueValue) << TEXTVIEW(", ") << LowerValue(FalseValue) << TEXTVIEW(")");
+		}
+		else if (Type.IsInteger())
+		{
+			// Cast integer select operands to the result type. Otherwise bare literals are ambiguous
 			// between the int and uint select_internal() overloads on shader platforms where both exist.
-			if (Operator->Op == MIR::TO_Select && Operator->Type.IsInteger())
+			Printer << TEXTVIEW("select(") << LowerValue(Condition) << TEXTVIEW(", ");
+			EmitTypeAtPrecision(Type, /* bIsHalf */ false);
+			Printer << TEXTVIEW("(") << LowerValue(TrueValue) << TEXTVIEW("), ");
+			EmitTypeAtPrecision(Type, /* bIsHalf */ false);
+			Printer << TEXTVIEW("(") << LowerValue(FalseValue) << TEXTVIEW("))");
+		}
+		else
+		{
+			// select_internal() overloads are ambiguous for mixed half and float operands. Half scopes already narrow full
+			// operands in LowerValue, so only half operands of a full selection need widening.
+			auto LowerSelectOperand = [this](const MIR::FValue* Value)
 			{
-				check(Operator->BArg && Operator->CArg);
-				Printer << OpString << TEXTVIEW("(") << LowerValue(Operator->AArg) << TEXTVIEW(", ");
-				EmitTypeAtPrecision(Operator->Type, /* bIsHalf */ false);
-				Printer << TEXTVIEW("(") << LowerValue(Operator->BArg) << TEXTVIEW("), ");
-				EmitTypeAtPrecision(Operator->Type, /* bIsHalf */ false);
-				Printer << TEXTVIEW("(") << LowerValue(Operator->CArg) << TEXTVIEW("))");
-			}
-			else
-			{
-				// Unary
-				Printer << OpString << TEXTVIEW("(") << LowerValue(Operator->AArg);
-
-				// Binary
-				if (Operator->BArg)
+				if (!bCurrentConsumerHalf && Value->Type.IsPrimitive() && Value->HasFlags(MIR::EValueFlags::Analysis_Half))
 				{
-					check(MIR::IsBinaryOperator(Operator->Op) || MIR::IsTernaryOperator(Operator->Op));
-					Printer << TEXTVIEW(", ") << LowerValue(Operator->BArg);
+					EmitTypeAtPrecision(Value->Type, /* bIsHalf */ false);
+					Printer << TEXTVIEW("(") << LowerValue(Value) << TEXTVIEW(")");
 				}
-
-				// Ternary
-				if (Operator->CArg)
+				else
 				{
-					check(MIR::IsTernaryOperator(Operator->Op));
-					Printer << TEXTVIEW(", ") << LowerValue(Operator->CArg);
+					Printer << LowerValue(Value);
 				}
+			};
 
-				Printer << TEXTVIEW(")");
-			}
+			Printer << TEXTVIEW("select(") << LowerValue(Condition) << TEXTVIEW(", ");
+			LowerSelectOperand(TrueValue);
+			Printer << TEXTVIEW(", ");
+			LowerSelectOperand(FalseValue);
+			Printer << TEXTVIEW(")");
 		}
 	}
 
@@ -1771,6 +1801,19 @@ struct FEntryPointCodeGen
 				}
 			}
 		};
+
+		// Arms that only route existing values are cheaper as a select, which also avoids data-dependent control flow that
+		// some drivers fail to compile (e.g. Adreno 6xx GLES when branching on SSBO-loaded values).
+		if (CanLowerBranchAsSelect(Branch))
+		{
+			// Without an "if" scope, locals declared by either arm must remain valid for the select.
+			Printer << LowerBlock(Branch->TrueBlock[CurrentEntryPointIndex], nullptr, INDEX_NONE, false);
+			Printer << LowerBlock(Branch->FalseBlock[CurrentEntryPointIndex], nullptr, INDEX_NONE, false);
+
+			Printer << TEXTVIEW("_") << Local << TEXTVIEW(" = ");
+			LowerSelect(Branch->Type, Branch->ConditionArg, Branch->TrueArg, Branch->FalseArg);
+			return;
+		}
 
 		Printer << TEXTVIEW("if (") << LowerValue(Branch->ConditionArg) << TEXTVIEW(")") << OpenBlock;
 		LowerBranchArm(Branch->TrueBlock[CurrentEntryPointIndex], Branch->TrueArg);
@@ -2650,6 +2693,85 @@ struct FEntryPointCodeGen
 			|| Instr->Kind == MIR::VK_Scalar
 			|| Instr->Kind == MIR::VK_StageSwitch
 			|| Instr->Kind == MIR::VK_SideEffect;
+	}
+
+	// Returns whether the instruction is linked into a block but not lowered into the HLSL being generated.
+	bool InstructionShouldBeSkipped(const MIR::FInstruction* Instr) const
+	{
+		// When generating an inline getter subgraph, skip any instruction not in the reachable set.
+		if (ReachableFilter && !ReachableFilter->Contains(Instr))
+		{
+			return true;
+		}
+
+		// @massimo.tristano This works but it isn't ideal. We should instead omit linking instruction
+		// in the Step_LinkInstructions (skip them) that do not satisfy this condition. Only instructions that truly need
+		// evaluation in the various stages should be linked so that here we never skip any.
+
+		// Preshader values are evaluated on the CPU-side preshader, so they aren't lowered to HLSL here: interior
+		// preshaders are consumed only by other preshaders (nothing GPU-side references them), and PreshaderOut
+		// values are read from a uniform buffer slot at their reference site. TrivialTailSwizzle is the exception:
+		// the value is used from HLSL but is cobbled together via swizzles from an underlying PreshaderOut source,
+		// so we still want to emit the GPU-side expansion. Note that PreshaderOut implies Preshader, so a single
+		// Preshader check covers both.
+		return Instr->HasFlags(MIR::EValueFlags::Preshader) && !Instr->HasFlags(MIR::EValueFlags::TrivialTailSwizzle);
+	}
+
+	// Returns whether the branch can be lowered as a select of its arm values. Its arms must only route existing values,
+	// possibly through nested branches that are selects themselves, so evaluating both costs at most a few selects.
+	bool CanLowerBranchAsSelect(const MIR::FBranch* Branch, int32 Depth = 0) const
+	{
+		// Bounds the selects evaluated unconditionally by chains of nested branches.
+		constexpr int32 MaxDepth = 4;
+
+		// select() and WSSelect() have no matrix overloads.
+		return Depth < MaxDepth
+			&& Branch->Type.IsPrimitive()
+			&& !Branch->Type.IsMatrix()
+			&& IsBlockFreeToEvaluateUnconditionally(Branch->TrueBlock[CurrentEntryPointIndex], Depth)
+			&& IsBlockFreeToEvaluateUnconditionally(Branch->FalseBlock[CurrentEntryPointIndex], Depth);
+	}
+
+	// Returns whether every instruction this block would emit only routes existing values (swizzles, casts, vector
+	// construction) or is a nested branch lowered as a select, so evaluating it outside of a branch arm is cheap.
+	bool IsBlockFreeToEvaluateUnconditionally(const MIR::FBlock& Block, int32 Depth) const
+	{
+		for (MIR::FInstruction* Instr = Block.Instructions; Instr; Instr = Instr->GetNext(CurrentEntryPointIndex))
+		{
+			// Primitive constants are inlined as literals.
+			if (InstructionShouldBeSkipped(Instr) || (Instr->Type.IsPrimitive() && Instr->IsConstant()))
+			{
+				continue;
+			}
+
+			switch (Instr->Kind)
+			{
+				case MIR::VK_Nop:
+				case MIR::VK_Subscript:
+				case MIR::VK_Scalar:
+				case MIR::VK_PrecisionCast:
+				case MIR::VK_StageSwitch:
+					break;
+
+				case MIR::VK_Composite:
+					if (!Instr->Type.IsPrimitive())
+					{
+						return false;
+					}
+					break;
+
+				case MIR::VK_Branch:
+					if (!CanLowerBranchAsSelect(static_cast<const MIR::FBranch*>(Instr), Depth + 1))
+					{
+						return false;
+					}
+					break;
+
+				default:
+					return false;
+			}
+		}
+		return true;
 	}
 
 	static bool InstructionNeedsLocal(const MIR::FInstruction* Instr)

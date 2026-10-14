@@ -4301,86 +4301,6 @@ static FValueRef TryCollapseAggregateBranchComponents(FEmitter& Em, FValueRef Co
 	return EmitPrototype(Em, *Result);
 }
 
-// Collects the values the condition depends on, which are evaluated before the branch regardless of its outcome.
-// The walk is bounded and does not descend into values whose uses are only partially evaluated: branch arms,
-// per-stage arguments of stage switches, analysis-only nop arguments, and unread components of aggregates.
-static void GatherBranchConditionDependencies(const FValue* Condition, TArray<const FValue*, TInlineAllocator<32>>& OutDependencies)
-{
-	constexpr int32 MaxDependencies = 32;
-	OutDependencies.Add(Condition);
-	for (int32 Index = 0; Index < OutDependencies.Num() && OutDependencies.Num() < MaxDependencies; ++Index)
-	{
-		const FValue* Dependency = OutDependencies[Index];
-		if (Dependency->IsA(VK_Branch) || Dependency->IsA(VK_StageSwitch) || Dependency->IsA(VK_Nop))
-		{
-			continue;
-		}
-		if (const FSubscript* Subscript = As<FSubscript>(Dependency))
-		{
-			const FComposite* Aggregate = As<FComposite>(Subscript->Arg);
-			if (Aggregate && Aggregate->HasPerComponentUses())
-			{
-				if (const FValue* Attribute = Aggregate->GetComponents()[Subscript->Index])
-				{
-					OutDependencies.AddUnique(Attribute);
-				}
-				continue;
-			}
-		}
-		for (const FValue* Use : Dependency->GetUses())
-		{
-			if (Use && OutDependencies.Num() < MaxDependencies)
-			{
-				OutDependencies.AddUnique(Use);
-			}
-		}
-	}
-}
-
-// Returns whether the value only reads constants, uniforms or values already evaluated for the condition, combined
-// through swizzles, scalar casts and vector construction, so evaluating it outside of a branch arm costs nothing.
-static bool IsFreeToEvaluateUnconditionally(const FValue* Value, TConstArrayView<const FValue*> ConditionDependencies, int32 Depth = 0)
-{
-	constexpr int32 MaxDepth = 8;
-	if (!Value || Depth > MaxDepth)
-	{
-		return false;
-	}
-	if (Value->Kind < VK_InstructionBegin || Value->IsA(VK_PreshaderParameter) || ConditionDependencies.Contains(Value))
-	{
-		return true;
-	}
-	if (const FSubscript* Subscript = As<FSubscript>(Value))
-	{
-		const FComposite* Aggregate = As<FComposite>(Subscript->Arg);
-		if (Aggregate && Aggregate->HasPerComponentUses())
-		{
-			return IsFreeToEvaluateUnconditionally(Aggregate->GetComponents()[Subscript->Index], ConditionDependencies, Depth + 1);
-		}
-		return IsFreeToEvaluateUnconditionally(Subscript->Arg, ConditionDependencies, Depth + 1);
-	}
-	if (const FPrecisionCast* PrecisionCast = As<FPrecisionCast>(Value))
-	{
-		return IsFreeToEvaluateUnconditionally(PrecisionCast->Arg, ConditionDependencies, Depth + 1);
-	}
-	if (const FScalar* Scalar = As<FScalar>(Value))
-	{
-		return IsFreeToEvaluateUnconditionally(Scalar->Arg, ConditionDependencies, Depth + 1);
-	}
-	if (const FComposite* Composite = As<FComposite>(Value))
-	{
-		for (const FValue* Component : Composite->GetComponents())
-		{
-			if (!IsFreeToEvaluateUnconditionally(Component, ConditionDependencies, Depth + 1))
-			{
-				return false;
-			}
-		}
-		return true;
-	}
-	return false;
-}
-
 // Try to fold or rewrite a branch into something cheaper. Returns an invalid FValueRef if no
 // transformation applied, in which case the caller should emit the branch as-is.
 static FValueRef TryTransformBranch(FEmitter& Em, FValueRef Condition, FValueRef True, FValueRef False)
@@ -4395,20 +4315,6 @@ static FValueRef TryTransformBranch(FEmitter& Em, FValueRef Condition, FValueRef
 	if (True->Type.IsPrimitive() && True->IsConstant() && False->IsConstant())
 	{
 		return Em.Select(Condition, True, False);
-	}
-
-	// Same for arms that are free to evaluate unconditionally.
-	// Besides being cheaper, this avoids data-dependent control flow that some drivers fail to compile.
-	if (True->Type.IsPrimitive() && !True->Type.IsMatrix())
-	{
-		TArray<const FValue*, TInlineAllocator<32>> ConditionDependencies;
-		GatherBranchConditionDependencies(Condition, ConditionDependencies);
-		
-		if (IsFreeToEvaluateUnconditionally(True, ConditionDependencies) && 
-			IsFreeToEvaluateUnconditionally(False, ConditionDependencies))
-		{
-			return Em.Select(Condition, True, False);
-		}
 	}
 
 	// Push a StageSwitch up through the branch so each stage only pulls in its relevant arg
