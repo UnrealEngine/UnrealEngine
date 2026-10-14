@@ -2,6 +2,8 @@
 
 #include "MuR/CodeRunnerBegin.h"
 
+#include "PhysicsEngine/PhysicsAsset.h" // Needed to resolve the typed passthrough object futures.
+
 #include "CodeRunner.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/Model.h"
@@ -22,7 +24,7 @@ namespace UE::Mutable::Private
 		LodMask(InLodMask),
 		Executed(InLiveInstance->Model->GetProgram().NumOps),
 		ProgramCache(InLiveInstance->Cache),
-		PassthroughObjectLoader(InLiveInstance->PassthroughObjectLoader)
+		ExternalResourceProvider(InLiveInstance->ExternalResourceProvider.ToSharedRef())
 	{
 	}
 
@@ -188,8 +190,19 @@ namespace UE::Mutable::Private
 
 		return Stack.Pop().Get<bool>();
 	}
-	
-	
+
+
+	void CodeRunnerBegin::PrefetchPassthroughObject(PASSTHROUGH_ID Id)
+	{
+		if (Id == PASSTHROUGH_ID_INVALID)
+		{
+			return;
+		}
+
+		ExternalResourceProvider->LoadSoftObject(ExternalResourceProvider->GetSoftObject(Id));
+	}
+
+
 	void CodeRunnerBegin::RunCode(const FScheduledOpInline& Root)
 		{
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunnerBegin::RunCode);
@@ -386,7 +399,7 @@ namespace UE::Mutable::Private
 					check(!Item.bEvaluate);
 
 					FOperation::FSoftObjectConstantArgs Args = Program.GetOpArgs<FOperation::FSoftObjectConstantArgs>(Item.At);
-					PassthroughObjectLoader->Add<UObject>(Args.ObjectID);
+					PrefetchPassthroughObject(Args.ObjectID);
 
 					StoreNone(Item);
 					break;
@@ -462,7 +475,7 @@ namespace UE::Mutable::Private
 					check(!Item.bEvaluate);
 
 					FOperation::FAnimClassConstantArgs Args = Program.GetOpArgs<FOperation::FAnimClassConstantArgs>(Item.At);
-					PassthroughObjectLoader->Add<UClass>(Args.AnimClassId);
+					PrefetchPassthroughObject(Args.AnimClassId);
 
 					StoreNone(Item);
 					break;
@@ -1136,10 +1149,10 @@ namespace UE::Mutable::Private
 					PushOp(FScheduledOpInline(Args.SkeletalMesh, Item));
 					PushOp(FScheduledOpInline(Args.PostProcessAnimClass, Item));
 
-					PassthroughObjectLoader->Add<UPhysicsAsset>(Args.PhysicsAssetId);
-					PassthroughObjectLoader->Add<UPhysicsAsset>(Args.ShadowPhysicsAssetId);
-					PassthroughObjectLoader->Add<USkeletalMeshLODSettings>(Args.LODSettingsId);
-					PassthroughObjectLoader->Add<USkeleton>(Args.SkeletonId);
+					PrefetchPassthroughObject(Args.PhysicsAssetId);
+					PrefetchPassthroughObject(Args.ShadowPhysicsAssetId);
+					PrefetchPassthroughObject(Args.LODSettingsId);
+					PrefetchPassthroughObject(Args.SkeletonId);
 
 					StoreNone(Item);
 					break;
@@ -1540,7 +1553,7 @@ namespace UE::Mutable::Private
 					check(Item.bEvaluate);
 
 					FOperation::ExternalDataConstantArgs Args = Program.GetOpArgs<FOperation::ExternalDataConstantArgs>(Item.At);
-					PassthroughObjectLoader->Add<UObject>(Args.ExternalObjectId);
+					PrefetchPassthroughObject(Args.ExternalObjectId);
 
 					break;
 				}
@@ -1643,7 +1656,7 @@ namespace UE::Mutable::Private
 					check(!Item.bEvaluate);
 
 					FOperation::MeshConstantArgs Args = Program.GetOpArgs<FOperation::MeshConstantArgs>(Item.At);
-					PassthroughObjectLoader->Add<UMaterialInterface>(Args.ClothID);
+					PrefetchPassthroughObject(Args.ClothID);
 					
 					StoreNone(Item);
 					break;
@@ -1956,16 +1969,10 @@ namespace UE::Mutable::Private
 					const FOperation::MeshAddMetadataArgs OpArgs = Program.GetOpArgs<FOperation::MeshAddMetadataArgs>(Item.At);
 					PushOp(FScheduledOpInline(OpArgs.Source, Item));
 
-					if (OpArgs.SkeletonId != PASSTHROUGH_ID_INVALID)
-					{
-						PassthroughObjectLoader->Add<USkeleton>(OpArgs.SkeletonId);
-					}
-					using OpEnumFlags = FOperation::MeshAddMetadataArgs::EnumFlags;
+					PrefetchPassthroughObject(OpArgs.SkeletonId);
+					PrefetchPassthroughObject(OpArgs.PhysicsAssetId);
 
-					if (OpArgs.PhysicsAssetId != PASSTHROUGH_ID_INVALID)
-					{
-						PassthroughObjectLoader->Add<UPhysicsAsset>(OpArgs.PhysicsAssetId);
-					}
+					using OpEnumFlags = FOperation::MeshAddMetadataArgs::EnumFlags;
 
 					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsAssetUserDataList))
 					{
@@ -1973,12 +1980,12 @@ namespace UE::Mutable::Private
 						
 						for (uint32 PassthroughId : ConstantPassthroughIdList)
 						{
-							PassthroughObjectLoader->Add<UAssetUserData>(PassthroughId);
+							PrefetchPassthroughObject(PassthroughId);
 						}
 					}
 					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAssetUserData))
 					{
-						PassthroughObjectLoader->Add<UAssetUserData>(OpArgs.AssetUserDataIds.PassthroughId);
+						PrefetchPassthroughObject(OpArgs.AssetUserDataIds.PassthroughId);
 					}
 
 					StoreNone(Item);
@@ -2053,7 +2060,7 @@ namespace UE::Mutable::Private
 
 					if (!Args.ForceLoad) // Not a passthrough. Only happens with None optimization.
 					{
-						PassthroughObjectLoader->Add<UTexture>(Args.ID);
+						PrefetchPassthroughObject(Args.ID);
 					}
 
 					StoreNone(Item);
@@ -2535,7 +2542,7 @@ namespace UE::Mutable::Private
 					check(!Item.bEvaluate);
 					
 					FOperation::MaterialConstantArgs Args = Program.GetOpArgs<FOperation::MaterialConstantArgs>(Item.At);
-					PassthroughObjectLoader->Add<UMaterialInterface>(Args.ID);
+					PrefetchPassthroughObject(Args.ID);
 
 					StoreNone(Item);
 					break;

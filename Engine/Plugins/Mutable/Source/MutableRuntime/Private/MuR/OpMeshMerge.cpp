@@ -979,9 +979,15 @@ namespace OpMeshMergeClothInternal
 		//---------------------------
 
 		// Add SkeletonObjects
+		Result->SkeletonIds = pFirst->SkeletonIds;
 		Result->SkeletonObjects = pFirst->SkeletonObjects;
 
-		for (const TPassthroughObjectPtr<USkeleton>& SkeletonObject : pSecond->SkeletonObjects)
+		for (PASSTHROUGH_ID SkeletonId : pSecond->SkeletonIds)
+		{
+			Result->SkeletonIds.AddUnique(SkeletonId);
+		}
+
+		for (const UE::Tasks::TTask<TStrongObjectPtr<USkeleton>>& SkeletonObject : pSecond->SkeletonObjects)
 		{
 			Result->SkeletonObjects.AddUnique(SkeletonObject);
 		}
@@ -1225,9 +1231,15 @@ namespace OpMeshMergeClothInternal
 			MUTABLE_CPUPROFILER_SCOPE(PhysicsBodies);
 			
 			// Append PhysicsAssets
+			Result->PhysicsAssetIds = pFirst->PhysicsAssetIds;
 			Result->PhysicsAssets = pFirst->PhysicsAssets;
 
-			for (const TPassthroughObjectPtr<UPhysicsAsset>& PhysicsAsset : pSecond->PhysicsAssets)
+			for (PASSTHROUGH_ID PhysicsAssetId : pSecond->PhysicsAssetIds)
+			{
+				Result->PhysicsAssetIds.AddUnique(PhysicsAssetId);
+			}
+
+			for (const UE::Tasks::TTask<TStrongObjectPtr<UPhysicsAsset>>& PhysicsAsset : pSecond->PhysicsAssets)
 			{
 				Result->PhysicsAssets.AddUnique(PhysicsAsset);
 			}
@@ -1695,7 +1707,13 @@ namespace OpMeshMergeClothInternal
 		SkeletalMeshConversionUtils::MeshMergeSkinWeightProfiles(*Result, { pFirst, pSecond });
 
 		// Streamed Resources
+		Result->AssetUserDataIds = pFirst->AssetUserDataIds;
 		Result->AssetUserData = pFirst->AssetUserData;
+
+		for (PASSTHROUGH_ID AssetUserDataId : pSecond->AssetUserDataIds)
+		{
+			Result->AssetUserDataIds.AddUnique(AssetUserDataId);
+		}
 
 		const int32 NumAsserUserData = pSecond->AssetUserData.Num();
 		for (int32 Index = 0; Index < NumAsserUserData; ++Index)

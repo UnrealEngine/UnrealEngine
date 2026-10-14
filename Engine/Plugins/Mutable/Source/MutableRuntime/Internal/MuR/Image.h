@@ -48,7 +48,7 @@ namespace UE::Mutable::Private
 		UE_API FImage(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType InitType);
 
 		/** Create a new empty image that repreents an external resource image. */
-		static UE_API TManagedRef<FImage> CreateAsReference(const TPassthroughObjectPtr<UTexture>& ExternalObject, const FImageDesc& Desc, bool bForceLoad);
+		static UE_API TManagedRef<FImage> CreateAsReference(PASSTHROUGH_ID PassthroughId, const UE::Tasks::TTask<TStrongObjectPtr<UTexture>>& PassthroughObject, const FImageDesc& Desc, bool bForceLoad);
 
 		//! Serialisation
 		static UE_API void Serialise( const FImage*, FOutputArchive& );
@@ -125,8 +125,11 @@ namespace UE::Mutable::Private
 		uint16 RelevancyMinY = 0;
 		uint16 RelevancyMaxY = 0;
 
-		/** Passthrough Id or TStrongObjectPtr. */
-    	TPassthroughObjectPtr<UTexture> PassthroughObject;
+		/** Id of the passthrough texture. This is the identity of the texture at compile time. */
+    	PASSTHROUGH_ID PassthroughId = PASSTHROUGH_ID_INVALID;
+
+		/** Future to the passthrough texture, only requested at run-time. */
+    	UE::Tasks::TTask<TStrongObjectPtr<UTexture>> PassthroughObject;
 
     	
 		/** Pixel data for all lods. */
@@ -147,6 +150,7 @@ namespace UE::Mutable::Private
 			Result->RelevancyMinY = RelevancyMinY;
 			Result->RelevancyMaxY = RelevancyMaxY;
 			Result->DataStorage = DataStorage;
+			Result->PassthroughId = PassthroughId;
 			Result->PassthroughObject = PassthroughObject;
 
 			return Result;
@@ -167,6 +171,7 @@ namespace UE::Mutable::Private
 			RelevancyMinY = Other->RelevancyMinY;
 			RelevancyMaxY = Other->RelevancyMaxY;
 			DataStorage = Other->DataStorage;
+			PassthroughId = Other->PassthroughId;
 			PassthroughObject = Other->PassthroughObject;
 		}
 
@@ -183,6 +188,7 @@ namespace UE::Mutable::Private
 			Flags = Other->Flags;
 			RelevancyMinY = Other->RelevancyMinY;
 			RelevancyMaxY = Other->RelevancyMaxY;
+			PassthroughId = Other->PassthroughId;
 			PassthroughObject = Other->PassthroughObject;
 
 			DataStorage = MoveTemp(Other->DataStorage);
@@ -200,7 +206,7 @@ namespace UE::Mutable::Private
 		{
 			return 
 				DataStorage == Other.DataStorage &&
-				PassthroughObject == Other.PassthroughObject;
+				PassthroughId == Other.PassthroughId;
 		}
 
 		//-----------------------------------------------------------------------------------------

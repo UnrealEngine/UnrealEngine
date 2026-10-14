@@ -43,11 +43,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	TManagedRef<FImage> FImage::CreateAsReference(const TPassthroughObjectPtr<UTexture>& ExternalObject, const FImageDesc& Desc, bool bForceLoad)
+	TManagedRef<FImage> FImage::CreateAsReference(PASSTHROUGH_ID PassthroughId, const UE::Tasks::TTask<TStrongObjectPtr<UTexture>>& PassthroughObject, const FImageDesc& Desc, bool bForceLoad)
 	{
 		TManagedRef<FImage> Result = MakeManaged<FImage>();
-		Result->PassthroughObject = ExternalObject;
-	
+		Result->PassthroughId = PassthroughId;
+		Result->PassthroughObject = PassthroughObject;
+
 		Result->DataStorage.InitVoid(Desc);
 
 		if (bForceLoad)
@@ -213,7 +214,7 @@ namespace UE::Mutable::Private
 
 	bool FImage::IsReference() const
 	{
-		return PassthroughObject.IsValid();
+		return PassthroughId != PASSTHROUGH_ID_INVALID || PassthroughObject.IsValid();
 	}
 
 	bool FImage::IsForceLoad() const

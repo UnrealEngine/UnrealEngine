@@ -4,11 +4,17 @@
 
 namespace UE::Mutable::Private
 {
-	bool DeduplicateFMaterial(TMap<TPassthroughObjectPtr<UMaterialInterface>, Ptr<ASTOpConstantResource>>& Ops, const Ptr<ASTOpConstantResource>& OpResource)
+	bool DeduplicateFMaterial(TMap<PASSTHROUGH_ID, Ptr<ASTOpConstantResource>>& Ops, const Ptr<ASTOpConstantResource>& OpResource)
 	{
 		TManagedPtr<const FMaterial> CurrentValue = StaticCastManagedPtr<const FMaterial>(OpResource->GetValue());
-		
-		if (Ptr<ASTOpConstantResource>* CachedOpResource = Ops.Find(CurrentValue->PassthroughObject))
+
+		// Materials without a passthrough id are unrelated to each other; merging them would mix their parameters.
+		if (CurrentValue->PassthroughId == PASSTHROUGH_ID_INVALID)
+		{
+			return false;
+		}
+
+		if (Ptr<ASTOpConstantResource>* CachedOpResource = Ops.Find(CurrentValue->PassthroughId))
 		{
 			TManagedPtr<const FMaterial> CachedOpResourceValue = StaticCastManagedPtr<const FMaterial>(CachedOpResource->get()->GetValue());
 			TManagedPtr<FMaterial> ClonedCachedOpResourceValue = CachedOpResourceValue->Clone();
@@ -32,7 +38,7 @@ namespace UE::Mutable::Private
 		}
 		else
 		{
-			Ops.Add(CurrentValue->PassthroughObject, OpResource);
+			Ops.Add(CurrentValue->PassthroughId, OpResource);
 			return false;
 		}
 	}	

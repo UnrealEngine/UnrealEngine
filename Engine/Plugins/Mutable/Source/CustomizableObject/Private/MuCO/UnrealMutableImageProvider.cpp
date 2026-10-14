@@ -527,6 +527,46 @@ UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::Load
 		return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>();
 	}
 
+	if (UE::Tasks::TTask<TWeakObjectPtr<UObject>>* Load = LoadedObjects.Find(SoftObject))
+	{
+		if (!Load->IsCompleted())
+		{
+			// Still loading, share the load. The object is pinned once it is available.
+			return UE::Tasks::Launch(UE_SOURCE_LOCATION,
+				[WeakLoad = *Load]() mutable -> TStrongObjectPtr<UObject> { return WeakLoad.GetResult().Pin(); },
+				UE::Tasks::Prerequisites(*Load),
+				UE::Tasks::ETaskPriority::Inherit,
+				UE::Tasks::EExtendedTaskPriority::Inline);
+		}
+
+		// Don't block if the GC is passing. In that case, go ahead and load the object again.
+		bool bPinValid = false;
+		TStrongObjectPtr<UObject> PinnedObject = Load->GetResult().TryPin(bPinValid);
+		if (PinnedObject.IsValid())
+		{
+			return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>(PinnedObject);
+		}
+
+		if (bPinValid)
+		{
+			// The object has been garbage collected or the load failed, request it again.
+			LoadedObjects.Remove(SoftObject);
+		}
+	}
+
+	// The cache only keeps weak references so it does not extend the lifetime of the objects. Consumers get the
+	// strong reference through the returned task.
+	auto RegisterLoad = [this, &SoftObject](const UE::Tasks::TTask<TStrongObjectPtr<UObject>>& Load)
+	{
+		LoadedObjects.Add(SoftObject, UE::Tasks::Launch(UE_SOURCE_LOCATION,
+			[Load = Load]() mutable -> TWeakObjectPtr<UObject> { return TWeakObjectPtr<UObject>(Load.GetResult().Get()); },
+			UE::Tasks::Prerequisites(Load),
+			UE::Tasks::ETaskPriority::Inherit,
+			UE::Tasks::EExtendedTaskPriority::Inline));
+
+		return Load;
+	};
+
 	// Check if the Object is already loaded.
 	TStrongObjectPtr<UObject> StrongObject;
 	{
@@ -575,14 +615,14 @@ UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::Load
 				SkeletalMeshCompilationFinishedEvent.Trigger();
 			});
 
-			return UE::Tasks::Launch(UE_SOURCE_LOCATION,
+			return RegisterLoad(UE::Tasks::Launch(UE_SOURCE_LOCATION,
 				[StrongObject]() -> TStrongObjectPtr<UObject> { return StrongObject; },
 				UE::Tasks::Prerequisites(SkeletalMeshCompilationFinishedEvent),
 				UE::Tasks::ETaskPriority::Inherit,
-				UE::Tasks::EExtendedTaskPriority::Inline);
+				UE::Tasks::EExtendedTaskPriority::Inline));
 		}
 #endif
-		return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>(StrongObject);
+		return RegisterLoad(UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>(StrongObject));
 	}
 
 	TSharedRef<TStrongObjectPtr<UObject>> Result = MakeShared<TStrongObjectPtr<UObject>>();
@@ -658,12 +698,11 @@ UE::Tasks::TTask<TStrongObjectPtr<UObject>> FUnrealMutableResourceProvider::Load
 		{LoadCompletedEvent});
 #endif
 
-	return UE::Tasks::Launch(UE_SOURCE_LOCATION,
+	return RegisterLoad(UE::Tasks::Launch(UE_SOURCE_LOCATION,
 		[Result]() -> TStrongObjectPtr<UObject> { return *Result; },
 		UE::Tasks::Prerequisites(ReadyMeshEvent),
 		UE::Tasks::ETaskPriority::Inherit,
-		UE::Tasks::EExtendedTaskPriority::Inline);
-
+		UE::Tasks::EExtendedTaskPriority::Inline));
 }
 
 #if WITH_EDITOR

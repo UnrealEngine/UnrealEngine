@@ -1197,11 +1197,11 @@ UPhysicsAsset* GetOrBuildMainPhysicsAsset(
 	TArray<TObjectPtr<UPhysicsAsset>> ValidAssets;
 	ValidAssets.Reserve(InitialGenerationData.PhysicsAssets.Num());
 
-	for (const UE::Mutable::Private::TPassthroughObjectPtr<UPhysicsAsset>& PassthroughPhysicsAsset : InitialGenerationData.PhysicsAssets)
+	for (const UE::Tasks::TTask<TStrongObjectPtr<UPhysicsAsset>>& PassthroughPhysicsAsset : InitialGenerationData.PhysicsAssets)
 	{
-		if (UPhysicsAsset* PhysicsAsset = PassthroughPhysicsAsset.Get())
+		if (const TStrongObjectPtr<UPhysicsAsset> PhysicsAsset = UE::Mutable::Private::GetPassthroughObject(PassthroughPhysicsAsset); PhysicsAsset.IsValid())
 		{
-			ValidAssets.AddUnique(PhysicsAsset);
+			ValidAssets.AddUnique(PhysicsAsset.Get());
 		}
 	}
 
@@ -1527,12 +1527,12 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			SkeletalMeshes.Add(ComponentName, Component->SkeletalMeshObjectReuse.Get());
 			continue;
 		}
-		
-		if (Component->SkeletalMesh->PassthroughObject)
+
+		if (Component->SkeletalMesh->PassthroughObject.IsValid())
 		{
-			if (USkeletalMesh* SkeletalMesh = Component->SkeletalMesh->PassthroughObject.Get())
+			if (const TStrongObjectPtr<USkeletalMesh> SkeletalMesh = UE::Mutable::Private::GetPassthroughObject(Component->SkeletalMesh->PassthroughObject); SkeletalMesh.IsValid())
 			{
-				SkeletalMeshes.Add(ComponentName, SkeletalMesh);
+				SkeletalMeshes.Add(ComponentName, SkeletalMesh.Get());
 			}
 			
 			continue;
@@ -1610,7 +1610,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		{
 			constexpr bool bDisallowCollisionBetweenAssets = true;
 			UPhysicsAsset* PhysicsAssetResult = GetOrBuildMainPhysicsAsset(
-				MutableSkeletalMesh.PhysicsAsset.Get(), MutableSkeletalMesh, bDisallowCollisionBetweenAssets);
+				UE::Mutable::Private::GetPassthroughObject(MutableSkeletalMesh.PhysicsAsset).Get(), MutableSkeletalMesh, bDisallowCollisionBetweenAssets);
 
 			SkeletalMesh->SetPhysicsAsset(PhysicsAssetResult);
 
@@ -2649,11 +2649,11 @@ void InitSkeletalMeshData(USkeletalMesh& SkeletalMesh, const UE::Mutable::Privat
 
 	// Post Process Anim Blueprint, set by the Post Process Anim Blueprint pin of the Skeletal Mesh Object Make node.
 	UClass* PostProcessAnimBP = MutableSkeletalMesh.PostProcessAnimClass ?
-		MutableSkeletalMesh.PostProcessAnimClass->PassthroughObject.Get() :
+		UE::Mutable::Private::GetPassthroughObject(MutableSkeletalMesh.PostProcessAnimClass->PassthroughObject).Get() :
 		nullptr;
 	SkeletalMesh.SetPostProcessAnimBlueprint(PostProcessAnimBP);
-	
-	SkeletalMesh.SetShadowPhysicsAsset(MutableSkeletalMesh.ShadowPhysicsAsset.Get());
+
+	SkeletalMesh.SetShadowPhysicsAsset(UE::Mutable::Private::GetPassthroughObject(MutableSkeletalMesh.ShadowPhysicsAsset).Get());
 
 	const bool bEnableRayTracingFix = EnableRayTracingFix == 2 || (EnableRayTracingFix == 1 && !SkeletalMesh.NeverStream);
 	if (bEnableRayTracingFix)
@@ -2664,16 +2664,16 @@ void InitSkeletalMeshData(USkeletalMesh& SkeletalMesh, const UE::Mutable::Privat
 	SkeletalMesh.SetHasVertexColors(false);
 
 	// Set the default Physics Assets
-	SkeletalMesh.SetPhysicsAsset(MutableSkeletalMesh.PhysicsAsset.Get());
+	SkeletalMesh.SetPhysicsAsset(UE::Mutable::Private::GetPassthroughObject(MutableSkeletalMesh.PhysicsAsset).Get());
 	SkeletalMesh.SetEnablePerPolyCollision(MutableSkeletalMesh.bEnablePerPolyCollision);
 	
 	// Asset User Data
 	{
 		TMap<const UClass*, TArray<UAssetUserData*>> AssetUserDataByType;
 
-		for (const UE::Mutable::Private::TPassthroughObjectPtr<UAssetUserData>& PassthroughAssetUserData : MutableSkeletalMesh.InitialGenerationData.AssetUserData)
+		for (const UE::Tasks::TTask<TStrongObjectPtr<UAssetUserData>>& PassthroughAssetUserData : MutableSkeletalMesh.InitialGenerationData.AssetUserData)
 		{
-			if (UAssetUserData* AssetUserData = PassthroughAssetUserData.Get())
+			if (UAssetUserData* AssetUserData = UE::Mutable::Private::GetPassthroughObject(PassthroughAssetUserData).Get())
 			{
 				TArray<UAssetUserData*>& Result = AssetUserDataByType.FindOrAdd(AssetUserData->GetClass(), {});
 				Result.AddUnique(AssetUserData);
@@ -2811,9 +2811,9 @@ void InitSkeletalMeshData(USkeletalMesh& SkeletalMesh, const UE::Mutable::Privat
 		}
 	}
 
-	if (USkeletalMeshLODSettings* LODSettings = MutableSkeletalMesh.LODSettings.Get())
+	if (const TStrongObjectPtr<USkeletalMeshLODSettings> LODSettings = UE::Mutable::Private::GetPassthroughObject(MutableSkeletalMesh.LODSettings); LODSettings.IsValid())
 	{
-		SkeletalMesh.SetLODSettings(LODSettings);
+		SkeletalMesh.SetLODSettings(LODSettings.Get());
 
 #if !WITH_EDITORONLY_DATA
 		// This is the part from the above SkeletalMesh.SetLODSettings that's available in-game
@@ -2847,16 +2847,16 @@ bool BuildSkeletonData(UCustomizableObject& CustomizableObject, USkeletalMesh& S
 	SkeletonsToMerge.Reserve(InitialGenerationData.SkeletonObjects.Num());
 
 	// Base skeleton, set by the Skeleton property of the Skeletal Mesh Object Make node. Optional.
-	if (USkeleton* BaseSkeleton = MutableSkeletalMesh.Skeleton.Get())
+	if (const TStrongObjectPtr<USkeleton> BaseSkeleton = UE::Mutable::Private::GetPassthroughObject(MutableSkeletalMesh.Skeleton); BaseSkeleton.IsValid())
 	{
-		SkeletonsToMerge.Add(BaseSkeleton);
+		SkeletonsToMerge.Add(BaseSkeleton.Get());
 	}
 
-	for (const UE::Mutable::Private::TPassthroughObjectPtr<USkeleton>& SkeletonObject : InitialGenerationData.SkeletonObjects)
+	for (const UE::Tasks::TTask<TStrongObjectPtr<USkeleton>>& SkeletonObject : InitialGenerationData.SkeletonObjects)
 	{
-		if (ensure(SkeletonObject.IsResolved()))
+		if (ensure(SkeletonObject.IsCompleted()))
 		{
-			SkeletonsToMerge.AddUnique(SkeletonObject.Get());
+			SkeletonsToMerge.AddUnique(UE::Mutable::Private::GetPassthroughObject(SkeletonObject).Get());
 		}
 	}
 
@@ -3205,8 +3205,8 @@ void BuildOrCopyClothingData(USkeletalMesh& SkeletalMesh, const UE::Mutable::Pri
 			
 			FSkelMeshRenderSection& RenderSection = RenderLOD.RenderSections[SectionIndex];
 			
-			UClothingAssetBase* Asset = Cloth.ClothingAsset.Get();
-			RenderSection.CorrespondClothAssetIndex = ClothingAssets.AddUnique(Asset);
+			const TStrongObjectPtr<UClothingAssetBase> Asset = UE::Mutable::Private::GetPassthroughObject(Cloth.ClothingAsset);
+			RenderSection.CorrespondClothAssetIndex = ClothingAssets.AddUnique(Asset.Get());
 			
 			FClothingSectionData& ClothingData = RenderSection.ClothingData;
 			ClothingData.AssetGuid = Asset->GetAssetGuid();
@@ -3482,18 +3482,14 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 
 	check(Instance);
 	check(CustomizableObject);
-	
-	UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
-	const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
 
 	TArray<FSoftObjectPath> AssetsToStream;
 
-	Context->PassthroughObjectLoader->Load(ModelResources.PassthroughObjects, AssetsToStream);
 	CustomizableObjectInstanceInternal::CollectExternalTypeParameterAssets(Context->GetCapturedDescriptor(), Context->ExternalAssetsToLoad);
 
 	AssetsToStream.Append(Context->ExternalAssetsToLoad);
 
-	TArray<UE::Tasks::FTask, TInlineAllocator<2>> Prerequisites;
+	TArray<UE::Tasks::FTask, TInlineAllocator<1>> Prerequisites;
 	
 	if (AssetsToStream.Num() > 0)
 	{
@@ -3571,10 +3567,6 @@ void AdditionalAssetsAsyncLoaded(const TSharedRef<FUpdateContextPrivate> Context
 		Context->bIsUpdateAborted = true;
 		return;
 	}
-
-	UModelResources& ModelResources = *CustomizableObject->GetPrivate()->GetModelResources();
-
-	Context->PassthroughObjectLoader->Resolve(ModelResources.PassthroughObjects);
 
 	for (const FSoftObjectPath& AssetPath : Context->ExternalAssetsToLoad)
 	{
@@ -3700,9 +3692,9 @@ FBuildTextureOut BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, 
 		return Out;
 	}
 	
-	if (Image->Image && Image->Image->PassthroughObject)
+	if (Image->Image && Image->Image->PassthroughObject.IsValid())
 	{
-		Out.Texture = Image->Image->PassthroughObject.Get(); // TODO GMT Why not also cache Passthrough?
+		Out.Texture = UE::Mutable::Private::GetPassthroughObject(Image->Image->PassthroughObject).Get(); // TODO GMT Why not also cache Passthrough?
 
 		return Out;
 	}
@@ -3909,7 +3901,7 @@ FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context
 
 	if (!Material->MaterialId)
 	{
-		Out.Material = Material->Material->PassthroughObject.Get();
+		Out.Material = UE::Mutable::Private::GetPassthroughObject(Material->Material->PassthroughObject).Get();
 		return Out;
 	}
 
@@ -3934,17 +3926,16 @@ FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context
 		}
 	}
 	
-	if (!Material->Material->PassthroughObject.Get())
+	const TStrongObjectPtr<UMaterialInterface> MaterialTemplate = UE::Mutable::Private::GetPassthroughObject(Material->Material->PassthroughObject);
+	if (!MaterialTemplate.IsValid())
 	{
 		return Out;
 	}
 
-	UMaterialInterface* MaterialTemplate = Material->Material->PassthroughObject.Get();
-
 	TMap<FMaterialReuseCacheKey, TStrongObjectPtr<UMaterialInterface>>& LastMaterialReuseCache = Context->Instance->GetPrivate()->LastMaterialsReuseCache; 
 	TMap<FMaterialReuseCacheKey, TStrongObjectPtr<UMaterialInterface>>& CurrentMaterialReuseCache = Context->Instance->GetPrivate()->CurrentMaterialsReuseCache;
 	
-	const FMaterialReuseCacheKey MaterialReuseCacheKey(TStrongObjectPtr(MaterialTemplate), Material->MaterialId.GetKey()->Address);
+	const FMaterialReuseCacheKey MaterialReuseCacheKey(MaterialTemplate, Material->MaterialId.GetKey()->Address);
 
 	UMaterialInterface* MaterialInterface = nullptr;
 	
@@ -3982,12 +3973,12 @@ FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context
 			Name = MakeUniqueObjectName(GetTransientPackage(), UMaterialInstanceDynamic::StaticClass(), *BakeName);
 		}
 
-		MaterialInterface = UMaterialInstanceDynamic::Create(MaterialTemplate, GetTransientPackage(), Name);
+		MaterialInterface = UMaterialInstanceDynamic::Create(MaterialTemplate.Get(), GetTransientPackage(), Name);
 	}
 	
 	if (!MaterialInterface)
 	{
-		MaterialInterface = MaterialTemplate;
+		MaterialInterface = MaterialTemplate.Get();
 	}
 	
 	if (bHasParameters)

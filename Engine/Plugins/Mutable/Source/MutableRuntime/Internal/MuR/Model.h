@@ -718,7 +718,8 @@ namespace UE::Mutable::Private
         void GetConstant(
 				uint32 MeshConstantIndex, 
 				int32 SkeletonConstantIndex,
-				const TPassthroughObjectPtr<UClothingAssetBase>& ClothAsset,
+				PASSTHROUGH_ID ClothAssetId,
+				const UE::Tasks::TTask<TStrongObjectPtr<UClothingAssetBase>>& ClothAsset,
 				TManagedPtr<const FMesh>& OutMesh, 
 				EMeshContentFlags FilterContentFlags, 
 				const TFunction<TManagedPtr<const FMesh>(int32)>&& RomsStreamed,
@@ -915,7 +916,8 @@ namespace UE::Mutable::Private
 
 			if (Result->ClothSections.Num())
 			{
-				Result->ClothSections[0].ClothingAsset = ClothAsset;	
+				Result->ClothSections[0].ClothingAssetId = ClothAssetId;
+				Result->ClothSections[0].ClothingAsset = ClothAsset;
 			}
 			
 			OutMesh = Result;

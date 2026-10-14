@@ -5,6 +5,7 @@
 #include "MuR/Image.h"
 #include "MuR/System.h"
 #include "Tasks/Task.h"
+#include "UObject/WeakObjectPtr.h"
 
 class UModelResources;
 class UTexture;
@@ -43,6 +44,9 @@ public:
 private:
 	static inline const UE::Mutable::Private::FImageDesc DUMMY_IMAGE_DESC = 
 			UE::Mutable::Private::FImageDesc {UE::Mutable::Private::FImageSize(32, 32), UE::Mutable::Private::EImageFormat::RGBA_UByte, UE::Mutable::Private::EImageFormat::RGBA_UByte, 1};
+
+	/** Weak so the cache does not extend the lifetime of the loaded objects. The futures returned by LoadSoftObject hold them. */
+	TMap<TSoftObjectPtr<UObject>, UE::Tasks::TTask<TWeakObjectPtr<UObject>>> LoadedObjects;
 
 	/** This will be called if an image Id has been requested by Mutable core but it has not been provided by any provider. */
 	static UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> CreateDummy();

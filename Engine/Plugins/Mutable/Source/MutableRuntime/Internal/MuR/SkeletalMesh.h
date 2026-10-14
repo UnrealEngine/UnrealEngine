@@ -62,19 +62,19 @@ namespace UE::Mutable::Private
 		TArray<uint16> BoneMaps;
 
 		/** Skeletons used by the meshes of the available LODs. To be merged into the final skeleton. */
-		TArray<TPassthroughObjectPtr<USkeleton>> SkeletonObjects;
+		TArray<UE::Tasks::TTask<TStrongObjectPtr<USkeleton>>> SkeletonObjects;
 
 		/** Sockets of the meshes of the available LODs. Unique by name. */
 		TArray<FMeshSocket> Sockets;
 
 		/** Physics assets used by the meshes of the available LODs. */
-		TArray<TPassthroughObjectPtr<UPhysicsAsset>> PhysicsAssets;
+		TArray<UE::Tasks::TTask<TStrongObjectPtr<UPhysicsAsset>>> PhysicsAssets;
 
 		/** Physics bodies of the meshes of the available LODs, merged into a single body. */
 		TManagedPtr<const FPhysicsBody> PhysicsBody;
 
 		/** Asset user data of the meshes of the available LODs. */
-		TArray<TPassthroughObjectPtr<UAssetUserData>> AssetUserData;
+		TArray<UE::Tasks::TTask<TStrongObjectPtr<UAssetUserData>>> AssetUserData;
 	};
 
 	class FSkeletalMesh : public FResource
@@ -128,16 +128,16 @@ namespace UE::Mutable::Private
 		}
 
 		TManagedPtr<const FAnimClass> PostProcessAnimClass;
-		
-    	TPassthroughObjectPtr<USkeletalMesh> PassthroughObject;
-		
-		TPassthroughObjectPtr<UPhysicsAsset> PhysicsAsset;
 
-		TPassthroughObjectPtr<UPhysicsAsset> ShadowPhysicsAsset;
+    	UE::Tasks::TTask<TStrongObjectPtr<USkeletalMesh>> PassthroughObject;
 
-		TPassthroughObjectPtr<USkeletalMeshLODSettings> LODSettings;
-		
-		TPassthroughObjectPtr<USkeleton> Skeleton;
+		UE::Tasks::TTask<TStrongObjectPtr<UPhysicsAsset>> PhysicsAsset;
+
+		UE::Tasks::TTask<TStrongObjectPtr<UPhysicsAsset>> ShadowPhysicsAsset;
+
+		UE::Tasks::TTask<TStrongObjectPtr<USkeletalMeshLODSettings>> LODSettings;
+
+		UE::Tasks::TTask<TStrongObjectPtr<USkeleton>> Skeleton;
 		
 		TVariant<FCacheAddress, TManagedPtr<const FMaterial>> OverlayMaterial;
 		float OverlayMaterialMaxDrawDistance = 0.0f;

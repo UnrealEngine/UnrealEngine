@@ -1739,7 +1739,7 @@ namespace ProgramCacheInternals
 		GetInternals()->StrongObjectCache.Clear(ClearFlags);
 		GetInternals()->SoftObjectCache.Clear(ClearFlags);
 
-		EClearFlags FullClearFlags = 
+		EClearFlags FullClearFlags =
 				EClearFlags::Locked | EClearFlags::Unlocked | (ClearFlags & EClearFlags::FreeMemory);
 
 		if (EnumHasAnyFlags(ClearFlags, EClearFlags::ImageDesc))
@@ -1937,6 +1937,19 @@ namespace ProgramCacheInternals
 	void FProgramCache::TriggerWaitEvents()
 	{
 		GetInternals()->WaitEvents.TriggerEvents();
+	}
+
+	void FProgramCache::AddPendingLoad(const UE::Tasks::FTask& Load)
+	{
+		FScopeLock Lock(&PendingLoadsLock);
+		PendingLoads.Add(Load);
+	}
+
+	TArray<UE::Tasks::FTask> FProgramCache::GetPendingLoads()
+	{
+		FScopeLock Lock(&PendingLoadsLock);
+		PendingLoads.RemoveAllSwap([](const UE::Tasks::FTask& Task) { return Task.IsCompleted(); });
+		return PendingLoads;
 	}
 }
 

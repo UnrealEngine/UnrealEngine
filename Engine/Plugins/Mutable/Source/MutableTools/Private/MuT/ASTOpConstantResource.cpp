@@ -140,7 +140,8 @@ namespace UE::Mutable::Private
 				
 				if (MeshGeometryData->ClothSections.Num())
 				{
-					MeshGeometryData->ClothSections[0].ClothingAsset.Reset();
+					MeshGeometryData->ClothSections[0].ClothingAssetId = PASSTHROUGH_ID_INVALID;
+					MeshGeometryData->ClothSections[0].ClothingAsset = {};
 				}
 				
 				AddMeshToProgram(MeshGeometryData);	
@@ -472,10 +473,10 @@ namespace UE::Mutable::Private
 					//MeshValue->Skeleton = nullptr;
 				}
 
-				check(!MeshValue->PassthroughObject);
+				check(!MeshValue->IsReference());
 				
 				Args.Value = AddConstantMesh(Program, MeshValue, *Options);
-				Args.ClothID = MeshValue->ClothSections.Num() ? MeshValue->ClothSections[0].ClothingAsset.GetId() : PASSTHROUGH_ID_INVALID;
+				Args.ClothID = MeshValue->ClothSections.Num() ? MeshValue->ClothSections[0].ClothingAssetId : PASSTHROUGH_ID_INVALID;
 
 				int32 DataDescIndex = Options->AdditionalData.SourceMeshPerConstant.Add(SourceDataDescriptor);
 				check(DataDescIndex == Args.Value);
@@ -506,7 +507,7 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					check(!pTyped->PassthroughObject);
+					check(!pTyped->IsReference());
 
 					Args.value = AddConstantImage(Program, pTyped, SourceDataDescriptor, *Options);
 					
@@ -564,7 +565,10 @@ namespace UE::Mutable::Private
 					MaterialValue->ImageParameters.Add(ImageOperation.Key, ImageParameterData);
 				}
 
-				Args.ID = MaterialValue->PassthroughObject.Reset(); // Not serialized but compared. Set to invalid to avoid duplicating it.
+				// Not serialized but compared. Set to invalid to avoid duplicating it.
+				Args.ID = MaterialValue->PassthroughId;
+				MaterialValue->PassthroughId = PASSTHROUGH_ID_INVALID;
+				MaterialValue->PassthroughObject = {};
 				Args.Value = Program.AddConstant(MaterialValue);
 				
 				++Program.NumOps;

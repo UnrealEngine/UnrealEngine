@@ -489,9 +489,10 @@ TSharedRef<SWidget> SMutableMaterialViewer::GeneratePassthroughMaterialWidget()
 	if (HostedMaterial)
 	{
 		// Try to get the actual object and if null then display the ID as fallback
-		if (HostedMaterial->PassthroughObject.IsResolved())
+		// The load task is only requested at run-time, so constants in the compiled model usually have none.
+		if (HostedMaterial->PassthroughObject.IsValid() && HostedMaterial->PassthroughObject.IsCompleted())
 		{
-			if (const UMaterialInterface* Material = HostedMaterial->PassthroughObject.Get())
+			if (const TStrongObjectPtr<UMaterialInterface> Material = UE::Mutable::Private::GetPassthroughObject(HostedMaterial->PassthroughObject); Material.IsValid())
 			{
 				return SNew(SHyperlink)
 					.Style(FAppStyle::Get(), TEXT("NavigationHyperlink"))
@@ -499,22 +500,20 @@ TSharedRef<SWidget> SMutableMaterialViewer::GeneratePassthroughMaterialWidget()
 					.OnNavigate(this, &SMutableMaterialViewer::OnMaterialNavigation);
 			}
 		}
+
+		FText MaterialIDText;
+
+		UE::Mutable::Private::PASSTHROUGH_ID PassthroughMaterialID = HostedMaterial->PassthroughId;
+		if (PassthroughMaterialID != UE::Mutable::Private::PASSTHROUGH_ID_INVALID)
+		{
+			MaterialIDText = FText::AsNumber(PassthroughMaterialID);
+		}
 		else
 		{
-			FText MaterialIDText;
-				
-			UE::Mutable::Private::PASSTHROUGH_ID PassthroughMaterialID = HostedMaterial->PassthroughObject.GetId();
-			if (PassthroughMaterialID != UE::Mutable::Private::PASSTHROUGH_ID_INVALID)
-			{
-				MaterialIDText = FText::AsNumber(PassthroughMaterialID);
-			}
-			else
-			{
-				MaterialIDText = FText::FromString(TEXT("INVALID_ID"));
-			}
-				
-			return SNew(STextBlock).Text(MaterialIDText);
+			MaterialIDText = FText::FromString(TEXT("INVALID_ID"));
 		}
+
+		return SNew(STextBlock).Text(MaterialIDText);
 	}
 
 	return SNew(STextBlock).Text(FText::FromString("No FMaterial has been provided!"));
@@ -523,13 +522,11 @@ TSharedRef<SWidget> SMutableMaterialViewer::GeneratePassthroughMaterialWidget()
 
 void SMutableMaterialViewer::OnMaterialNavigation() const
 {
-	if (HostedMaterial)
+	if (HostedMaterial && HostedMaterial->PassthroughObject.IsCompleted())
 	{
-		if (HostedMaterial && HostedMaterial->PassthroughObject.IsResolved())
+		if (const TStrongObjectPtr<UMaterialInterface> Material = UE::Mutable::Private::GetPassthroughObject(HostedMaterial->PassthroughObject); Material.IsValid())
 		{
-			const UMaterialInterface* Material = HostedMaterial->PassthroughObject.Get();
-			check(Material);
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Material);
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Material.Get());
 		}
 	}
 }

@@ -8,7 +8,7 @@ namespace UE::Mutable::Private
 	bool FCloth::operator==(const FCloth& Other) const
 	{
 		return 
-			ClothingAsset == Other.ClothingAsset &&
+			ClothingAssetId == Other.ClothingAssetId &&
 			Data == Other.Data && 
 			AssetLODIndex == Other.AssetLODIndex;
 	}
@@ -24,7 +24,7 @@ namespace UE::Mutable::Private
 	{
 		Ar << AssetLODIndex;
 		Ar << Data;
-		// Ar << PassthroughObject; // Serialized in the OP Args.
+		// Ar << ClothingAssetId; // Serialized in the OP Args.
 	}
 
 
@@ -37,7 +37,7 @@ namespace UE::Mutable::Private
 
 	bool FCloth::IsValid() const
 	{
-		return ClothingAsset.IsValid() && AssetLODIndex >= 0;
+		return (ClothingAssetId != PASSTHROUGH_ID_INVALID || ClothingAsset.IsValid()) && AssetLODIndex >= 0;
 	}
 }
 

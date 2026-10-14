@@ -296,9 +296,21 @@ public:
 	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
 
 	TSharedPtr<FMutableUpdateImageContext> UpdateImageContext;
-	
-	/** Manage loading Passthrough Objects discovered on the StartUpdate. */
-	TSharedPtr<UE::Mutable::Private::FPassthroughObjectLoader> PassthroughObjectLoader;
+
+	/** Passthrough object loads returned by the FSystem Get results. They are the prerequisites of Task_Game_ConvertResources. */
+	TArray<UE::Tasks::FTask> PassthroughLoadEvents;
+
+	/** The Get result tasks can complete concurrently. */
+	FCriticalSection PassthroughLoadEventsLock;
+
+	void AddPassthroughLoadEvents(TArray<UE::Tasks::FTask>&& EndEvents)
+	{
+		if (!EndEvents.IsEmpty())
+		{
+			FScopeLock ScopeLock(&PassthroughLoadEventsLock);
+			PassthroughLoadEvents.Append(MoveTemp(EndEvents));
+		}
+	}
 
 	TArray<FSoftObjectPath> ExternalAssetsToLoad;
 

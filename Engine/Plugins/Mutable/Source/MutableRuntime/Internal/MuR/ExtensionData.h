@@ -20,7 +20,7 @@ namespace UE::Mutable::Private
 	class FExtensionData
 	{
 	public:
-		TPassthroughObjectPtr<UObject> PassthroughObject;
+		UE::Tasks::TTask<TStrongObjectPtr<UObject>> PassthroughObject;
 	};
 }
 

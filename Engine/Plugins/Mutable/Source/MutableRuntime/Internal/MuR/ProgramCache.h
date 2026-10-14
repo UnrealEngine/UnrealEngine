@@ -5,6 +5,8 @@
 #include "MuR/SystemTypes.h"
 #include "MuR/ManagedPointer.h"
 #include "MuR/Parameters.h"
+#include "HAL/CriticalSection.h"
+#include "Tasks/Task.h"
 #include "UObject/SoftObjectPtr.h"
 
 #define UE_API MUTABLERUNTIME_API
@@ -44,6 +46,11 @@ namespace UE::Mutable::Private
 		} InternalsStorage;
 
 		ProgramCacheInternals::FProgramCacheInternals* GetInternals() const;
+
+		/** Passthrough object loads requested by any run using this cache. Cached results hold the futures of those
+		 * loads, so they must be tracked here and not per run. Guarded by PendingLoadsLock. */
+		TArray<UE::Tasks::FTask> PendingLoads;
+		FCriticalSection PendingLoadsLock;
 
 	public:
 
@@ -185,6 +192,16 @@ namespace UE::Mutable::Private
 		 * Trigger registered WaitEvents.
 		 */
 		void TriggerWaitEvents();
+
+		/**
+		 * Record a passthrough object load so that consumers of cached results can wait for it. Thread safe.
+		 */
+		UE_API void AddPendingLoad(const UE::Tasks::FTask& Load);
+
+		/**
+		 * Return the recorded passthrough object loads that are not completed yet. Thread safe.
+		 */
+		[[nodiscard]] UE_API TArray<UE::Tasks::FTask> GetPendingLoads();
 
 	};
 	

@@ -67,8 +67,11 @@ namespace UE::Mutable::Private
 		UE_API void Serialise(FOutputArchive&) const;
 		UE_API void Unserialise(FInputArchive&);
 
-		/** Passthrough Id or TStrongObjectPtr. */
-		TPassthroughObjectPtr<UMaterialInterface> PassthroughObject;
+		/** Id of the passthrough material. This is the identity of the material at compile time. */
+		PASSTHROUGH_ID PassthroughId = PASSTHROUGH_ID_INVALID;
+
+		/** Future to the passthrough material, only requested at run-time. */
+		UE::Tasks::TTask<TStrongObjectPtr<UMaterialInterface>> PassthroughObject;
 
 		struct FImageParameterData 
 		{

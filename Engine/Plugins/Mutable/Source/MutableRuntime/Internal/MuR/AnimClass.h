@@ -18,7 +18,7 @@ namespace UE::Mutable::Private
 
 		TManagedPtr<FAnimClass> Clone() const;
 
-		TPassthroughObjectPtr<UClass> PassthroughObject;
+		UE::Tasks::TTask<TStrongObjectPtr<UClass>> PassthroughObject;
 		
 		TMap<FName, TManagedPtr<const FAnimClass>> LinkedAnimClass;
 	};

@@ -120,11 +120,43 @@ namespace UE::Mutable::Private
 		virtual TSoftObjectPtr<UObject> GetSoftObject(uint32 Id) = 0;
 
     	// TODO GMT This should not be part of the FExternalResourceProvider. Move it to somewhere else once the MutableTaskGraph is in core.
+		/** Start loading the object, or return the load already requested for it. Loads are deduplicated by soft
+		* pointer, so several operations referencing the same object share a single load. The returned futures
+		* keep the loaded objects alive for as long as they are referenced.
+		*/
 		virtual UE::Tasks::TTask<TStrongObjectPtr<UObject>> LoadSoftObject(const TSoftObjectPtr<UObject>& SoftObject) = 0;
     };
 
 	
-		// Call the tick of the LLM system (we do this to simulate a frame since the LLM system is not entirelly designed to run over a program)
+	/** Adapt a type erased load to the type expected by the caller. */
+	template<typename T>
+	UE::Tasks::TTask<TStrongObjectPtr<T>> CastCheckedLoadTask(UE::Tasks::TTask<TStrongObjectPtr<UObject>> Load)
+	{
+		if constexpr (std::is_same_v<T, UObject>)
+		{
+			return Load;
+		}
+		else
+		{
+			if (!Load.IsValid())
+			{
+				return {};
+			}
+
+			return UE::Tasks::Launch(UE_SOURCE_LOCATION,
+				[Load]() mutable -> TStrongObjectPtr<T>
+				{
+					UObject* Object = Load.GetResult().Get();
+					return Object ? TStrongObjectPtr<T>(CastChecked<T>(Object)) : TStrongObjectPtr<T>();
+				},
+				UE::Tasks::Prerequisites(Load),
+				UE::Tasks::ETaskPriority::Inherit,
+				UE::Tasks::EExtendedTaskPriority::Inline);
+		}
+	}
+	
+	
+	// Call the tick of the LLM system (we do this to simulate a frame since the LLM system is not entirelly designed to run over a program)
 	inline void UpdateLLMStats()
 	{
 		// This code will only be compiled (and ran) if the global definition to enable LLM tracking is set to 1 for the host program
@@ -206,7 +238,6 @@ namespace UE::Mutable::Private
 		TSharedPtr<FAnimClassIdRegistry> AnimClassIdRegistry;
 		
 		TSharedPtr<FExternalResourceProvider> ExternalResourceProvider;
-		TSharedPtr<FPassthroughObjectLoader> PassthroughObjectLoader;
 		
 		TSharedPtr<FLiveInstanceLogger> UpdateLogger;
 		
@@ -286,22 +317,39 @@ namespace UE::Mutable::Private
 	struct FGetImageResult
 	{
 		TManagedPtr<const FImage> MutableImage;
-		
+
 		bool bWasOperationSuccessful = true;
+
+		/** Passthrough object loads of the instance still pending when the result was produced. The result is not fully usable until they are completed. */
+		TArray<UE::Tasks::FTask> EndEvents;
 	};
-	
+
+	struct FGetImageDescResult
+	{
+		FExtendedImageDesc ImageDesc;
+
+		/** Passthrough object loads of the instance still pending when the result was produced. The result is not fully usable until they are completed. */
+		TArray<UE::Tasks::FTask> EndEvents;
+	};
+
 	struct FGetMaterialResult
 	{
 		TManagedPtr<const FMaterial> MutableMaterial;
-		
+
 		bool bWasOperationSuccessful = true;
+
+		/** Passthrough object loads of the instance still pending when the result was produced. The result is not fully usable until they are completed. */
+		TArray<UE::Tasks::FTask> EndEvents;
 	};
-	
+
 	struct FGetSkeletalMeshResult
 	{
 		TManagedPtr<const FSkeletalMesh> MutableSkeletalMesh;
 
 		bool bWasOperationSuccessful = true;
+
+		/** Passthrough object loads of the instance still pending when the result was produced. The result is not fully usable until they are completed. */
+		TArray<UE::Tasks::FTask> EndEvents;
 	};
 
 
@@ -310,6 +358,9 @@ namespace UE::Mutable::Private
 		TManagedPtr<const FAnimClass> MutableAnimClass;
 
 		bool bWasOperationSuccessful = true;
+
+		/** Passthrough object loads of the instance still pending when the result was produced. The result is not fully usable until they are completed. */
+		TArray<UE::Tasks::FTask> EndEvents;
 	};
 		
 	
@@ -351,7 +402,6 @@ namespace UE::Mutable::Private
 			const TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
 			const TSharedPtr<UE::Mutable::Private::FSkeletalMeshGeometryIdRegistry>& InSkeletalMeshGeometryIdRegistry,
         	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
-        	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader,
         	const FImageOperator::FImagePixelFormatFunc& PixelFormatOverride,
 			const TSharedPtr<FLiveInstanceLogger>& LiveInstanceLogger);
 
@@ -385,7 +435,7 @@ namespace UE::Mutable::Private
 		
 		//! Only valid between BeginUpdate and EndUpdate
 		//! Calculate the description of an image, without generating it.
-		UE_API UE::Tasks::TTask<FExtendedImageDesc> GetImageDesc(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId);
+		UE_API UE::Tasks::TTask<FGetImageDescResult> GetImageDesc(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId);
 
 		//! Only valid between BeginUpdate and EndUpdate
 		//! \param MipsToSkip Number of mips to skip compared from the full image.

@@ -2063,7 +2063,7 @@ namespace UE::Mutable::Private
 				{
 					FMesh* OriginalMesh = static_cast<const NodeMeshConstant*>(OriginalMeshNode)->Value.Get();
 					check(OriginalMesh->IsReference());
-					PASSTHROUGH_ID OriginalMeshID = OriginalMesh->PassthroughObject.GetId();
+					PASSTHROUGH_ID OriginalMeshID = OriginalMesh->PassthroughId;
 
 					bool bRunImmediatlyIfPossible = IsInGameThread();
 					TargetMeshTask = CompilerOptions->OptimisationOptions.ReferencedMeshResourceProvider(
@@ -2227,7 +2227,7 @@ namespace UE::Mutable::Private
 				{
 					FMesh* OriginalMesh = static_cast<const NodeMeshConstant*>(OriginalMeshNode)->Value.Get();
 					check(OriginalMesh->IsReference());
-					PASSTHROUGH_ID OriginalMeshID = OriginalMesh->PassthroughObject.GetId();
+					PASSTHROUGH_ID OriginalMeshID = OriginalMesh->PassthroughId;
 
 					bool bRunImmediatlyIfPossible = IsInGameThread();
 					FString NoMorph;

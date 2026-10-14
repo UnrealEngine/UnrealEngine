@@ -128,7 +128,10 @@ namespace UE::Mutable::Private
 		int32 LoadInt(const FCacheAddressInline& To);
 		float LoadFloat(const FCacheAddressInline& To);
 		bool LoadBool(const FCacheAddressInline& To);
-		
+
+		/** Start loading a passthrough object so it is ready when the main run requests it. Ignores PASSTHROUGH_ID_INVALID. */
+		void PrefetchPassthroughObject(PASSTHROUGH_ID Id);
+
 		TSharedPtr<const FModel> Model;
 		TSharedPtr<const FParameters> Params;
 
@@ -154,6 +157,7 @@ namespace UE::Mutable::Private
 
 		TSharedPtr<FProgramCache> ProgramCache;
 
-		TSharedPtr<FPassthroughObjectLoader> PassthroughObjectLoader;
+		/** Used to resolve passthrough object ids and to start loading them. */
+		TSharedRef<FExternalResourceProvider> ExternalResourceProvider;
 	};
 }

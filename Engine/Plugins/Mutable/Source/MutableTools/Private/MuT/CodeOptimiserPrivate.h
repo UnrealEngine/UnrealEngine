@@ -49,5 +49,5 @@ namespace UE::Mutable::Private
 	}
 	
 	
-	bool DeduplicateFMaterial(TMap<TPassthroughObjectPtr<UMaterialInterface>, Ptr<ASTOpConstantResource>>& Ops, const Ptr<ASTOpConstantResource>& OpResource);
+	bool DeduplicateFMaterial(TMap<PASSTHROUGH_ID, Ptr<ASTOpConstantResource>>& Ops, const Ptr<ASTOpConstantResource>& OpResource);
 }

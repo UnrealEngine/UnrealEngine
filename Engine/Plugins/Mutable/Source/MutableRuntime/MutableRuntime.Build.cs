@@ -23,6 +23,7 @@ namespace UnrealBuildTool.Rules
 				"Engine",
 				"ImageCore",
 				"ClothingSystemRuntimeCommon",
+				"ClothingSystemRuntimeInterface",
 				}
 			);
 

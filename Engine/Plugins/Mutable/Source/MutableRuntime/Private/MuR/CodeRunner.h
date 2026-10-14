@@ -628,19 +628,27 @@ namespace  UE::Mutable::Private
 			return Result;
 		}
 
+    	/** Return the future to a passthrough object, starting its load if it was not requested before. The
+		* future is recorded in the program cache so that whoever consumes the cached results can wait for it.
+		* At compile time there is no loader, so the returned future is invalid and only the PASSTHROUGH_ID
+		* is meaningful. */
     	template<typename T>
-		TPassthroughObjectPtr<T> FindPassthrough(PASSTHROUGH_ID Id)
+		UE::Tasks::TTask<TStrongObjectPtr<T>> GetLoadedObjectAsync(PASSTHROUGH_ID Id)
 		{
-			if (LiveInstance->PassthroughObjectLoader)
+			if (!ExternalResourceProvider || Id == PASSTHROUGH_ID_INVALID)
 			{
-				return LiveInstance->PassthroughObjectLoader->FindChecked<T>(Id);
+				return {};
 			}
-			else
+
+			UE::Tasks::TTask<TStrongObjectPtr<T>> Task = CastCheckedLoadTask<T>(ExternalResourceProvider->LoadSoftObject(GetSoftObject(Id)));
+			if (Task.IsValid())
 			{
-				return TPassthroughObjectPtr<T>(Id);
+				GetMemory().AddPendingLoad(Task);
 			}
+
+			return Task;
 		}
-    	
+
 		/** This flag is turned on when a streaming error or similar happens. Results are not usable.
 		* This should only happen in-editor.
 		*/

@@ -124,7 +124,7 @@ namespace UE::Mutable::Private
 	{
 		// Constant Material Resource
 		TManagedPtr<FMaterial> MaterialResource = MakeManaged<FMaterial>();
-		MaterialResource->PassthroughObject = TPassthroughObjectPtr<UMaterialInterface>(Node->MaterialId);
+		MaterialResource->PassthroughId = Node->MaterialId;
 		MaterialResource->ColorParameters = Node->ColorValues;
 		MaterialResource->ScalarParameters = Node->ScalarValues;
 
@@ -318,7 +318,7 @@ namespace UE::Mutable::Private
 					// TODO(Max): UE-314401
 					// Constant Material Resource
 					TManagedPtr<FMaterial> MaterialResource = MakeManaged<FMaterial>();
-					MaterialResource->PassthroughObject = TPassthroughObjectPtr<UMaterialInterface>(MaterialId);
+					MaterialResource->PassthroughId = MaterialId;
 
 					// Constant Material Operation
 					Ptr<ASTOpConstantResource> ConstantMaterial = new ASTOpConstantResource();
@@ -482,7 +482,6 @@ namespace UE::Mutable::Private
 		ConstantMaterial->Type = EOpType::MI_CONSTANT;
 
 		TManagedPtr<FMaterial> GenerateMaterial = MakeManaged<FMaterial>();
-		GenerateMaterial->PassthroughObject = {};
 
 		// Store the constant material
 		ConstantMaterial->SetValue(GenerateMaterial);

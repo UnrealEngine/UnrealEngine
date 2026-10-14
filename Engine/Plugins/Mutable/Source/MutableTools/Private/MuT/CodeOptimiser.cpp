@@ -41,7 +41,7 @@ namespace UE::Mutable::Private
 		TMap<FResourceEntry<FMesh>, Ptr<ASTOpConstantResource>> MeshOps;
 		TMap<FResourceEntry<FImage>, Ptr<ASTOpConstantResource>> ImageOps;
 		TMap<FResourceEntry<FLayout>, Ptr<ASTOpConstantResource>> LayoutOps;
-		TMap<TPassthroughObjectPtr<UMaterialInterface>, Ptr<ASTOpConstantResource>> MaterialOps;
+		TMap<PASSTHROUGH_ID, Ptr<ASTOpConstantResource>> MaterialOps;
 
 		ASTOp::Traverse_TopRandom_Unique_NonReentrant(Roots, [&](Ptr<ASTOp> Op)
 		{
@@ -547,7 +547,7 @@ namespace UE::Mutable::Private
 							bIsReference = Value->IsReference();
 							if (bIsReference)
 							{
-								ImageID = Value->PassthroughObject.GetId();
+								ImageID = Value->PassthroughId;
 							}
 						}
 
@@ -596,7 +596,7 @@ namespace UE::Mutable::Private
 						bIsReference = Value->IsReference();
 						if (bIsReference)
 						{
-							MeshID = Value->PassthroughObject.GetId();
+							MeshID = Value->PassthroughId;
 							MeshMorph = Value->GetReferencedMorph();
 						}
 

@@ -149,7 +149,6 @@ namespace UE::Mutable::Private
 		const TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
 		const TSharedPtr<UE::Mutable::Private::FSkeletalMeshGeometryIdRegistry>& InSkeletalMeshGeometryIdRegistry,
     	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
-    	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader,
     	const FImageOperator::FImagePixelFormatFunc& PixelFormatOverride,
 		const TSharedPtr<FLiveInstanceLogger>& LiveInstanceLogger)
     {
@@ -162,7 +161,6 @@ namespace UE::Mutable::Private
 		InstanceData->Model = InModel;
 		InstanceData->State = -1;
     	InstanceData->ExternalResourceProvider = ExternalResourceProvider;
-    	InstanceData->PassthroughObjectLoader = PassthroughObjectLoader;
     	InstanceData->ImageIdRegistry = InImageIdRegistry;
     	InstanceData->MaterialIdRegistry = InMaterialIdRegistry;
     	InstanceData->SkeletalMeshIdRegistry = InSkeletalMeshIdRegistry;
@@ -205,7 +203,6 @@ namespace UE::Mutable::Private
     	InstanceData->Model = InModel;
     	InstanceData->State = -1;
     	InstanceData->ExternalResourceProvider = ExternalResourceProvider;
-    	InstanceData->PassthroughObjectLoader = nullptr;
     	InstanceData->ImageIdRegistry = MakeShared<FImageIdRegistry>();
     	InstanceData->MaterialIdRegistry = MakeShared<FMaterialIdRegistry>();
     	InstanceData->SkeletalMeshIdRegistry = MakeShared<FSkeletalMeshIdRegistry>();
@@ -413,6 +410,7 @@ namespace UE::Mutable::Private
 			FGetImageResult Output;
 			Output.MutableImage = Result;
 			Output.bWasOperationSuccessful = !Context->Runner->bUnrecoverableError && !bAborted;
+			Output.EndEvents = LiveInstance->Cache->GetPendingLoads();
 				
 			return Output;
 		},
@@ -466,7 +464,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	UE::Tasks::TTask<FExtendedImageDesc> FSystem::GetImageDesc(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId)
+	UE::Tasks::TTask<FGetImageDescResult> FSystem::GetImageDesc(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImageDesc);
@@ -476,7 +474,7 @@ namespace UE::Mutable::Private
 			return UE::Tasks::Launch(TEXT("FSystem::GetImageDescInvalid"),
 			[]()
 			{
-				return FExtendedImageDesc();
+				return FGetImageDescResult();
 			},
 			UE::Tasks::Prerequisites(Prerequisite),
 			UE::Tasks::ETaskPriority::Inherit,
@@ -491,7 +489,7 @@ namespace UE::Mutable::Private
 			return UE::Tasks::Launch(TEXT("FSystem::GetImageDescInvalid"),
 			[]()
 			{
-				return FExtendedImageDesc();
+				return FGetImageDescResult();
 			},
 			UE::Tasks::Prerequisites(Prerequisite),
 			UE::Tasks::ETaskPriority::Inherit,
@@ -525,12 +523,14 @@ namespace UE::Mutable::Private
 		UE::Tasks::ETaskPriority::Inherit);
 		
 		return UE::Tasks::Launch(TEXT("FSystem::GetImageDescResultTask"),
-		[Context, System = this, RootAddress, LiveInstance, ExecutionOptions]() -> FExtendedImageDesc
+		[Context, System = this, RootAddress, LiveInstance, ExecutionOptions]() -> FGetImageDescResult
 		{
-			FExtendedImageDesc Result = Context->Runner->LoadImageDesc(FCacheAddress(RootAddress, 0, ExecutionOptions, FScheduledOp::EType::ImageDesc));
+			FGetImageDescResult Result;
+			Result.ImageDesc = Context->Runner->LoadImageDesc(FCacheAddress(RootAddress, 0, ExecutionOptions, FScheduledOp::EType::ImageDesc));
+			Result.EndEvents = LiveInstance->Cache->GetPendingLoads();
 
 			LiveInstance->Cache->Clear(FProgramCache::EClearFlags::ImageDesc);
-				
+
 			return Result;
 		},
 		UE::Tasks::Prerequisites(RunnerTask),
@@ -607,6 +607,7 @@ namespace UE::Mutable::Private
 			FGetSkeletalMeshResult Output;
 			Output.MutableSkeletalMesh = Result;
 			Output.bWasOperationSuccessful = !Context->Runner->bUnrecoverableError && !bAborted;
+			Output.EndEvents = LiveInstance->Cache->GetPendingLoads();
 				
 			return Output;
 		},
@@ -726,6 +727,7 @@ namespace UE::Mutable::Private
 			FGetAnimClassResult Output;
 			Output.MutableAnimClass = Result;
 			Output.bWasOperationSuccessful = !Context->Runner->bUnrecoverableError && !bAborted;
+			Output.EndEvents = LiveInstance->Cache->GetPendingLoads();
 
 			return Output;
 		},
@@ -818,6 +820,7 @@ namespace UE::Mutable::Private
 			FGetMaterialResult Output;
 			Output.MutableMaterial = Result;
 			Output.bWasOperationSuccessful = !Context->Runner->bUnrecoverableError && !bAborted;
+			Output.EndEvents = LiveInstance->Cache->GetPendingLoads();
 						
 			return Output;
 		},

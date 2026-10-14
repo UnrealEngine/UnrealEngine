@@ -959,13 +959,13 @@ static void LinkAnimClassSubGraphs(UAnimInstance& AnimInstance, const UE::Mutabl
 			continue;
 		}
 
-		UClass* Class = LinkedAnimClass->PassthroughObject.Get();
-		if (!Class)
+		const TStrongObjectPtr<UClass> Class = UE::Mutable::Private::GetPassthroughObject(LinkedAnimClass->PassthroughObject);
+		if (!Class.IsValid())
 		{
 			continue;
 		}
 		
-		const IAnimClassInterface* SlottedClassInterface = IAnimClassInterface::GetFromClass(Class);
+		const IAnimClassInterface* SlottedClassInterface = IAnimClassInterface::GetFromClass(Class.Get());
 		USkeleton* SlottedSkeleton = SlottedClassInterface ? SlottedClassInterface->GetTargetSkeleton() : nullptr;
 
 		if (BaseSkeleton && SlottedSkeleton && SlottedSkeleton != BaseSkeleton)
@@ -973,7 +973,7 @@ static void LinkAnimClassSubGraphs(UAnimInstance& AnimInstance, const UE::Mutabl
 			SlottedSkeleton->AddCompatibleSkeleton(BaseSkeleton);
 		}
 
-		AnimInstance.LinkAnimGraphByTag(Pair.Key, Class);
+		AnimInstance.LinkAnimGraphByTag(Pair.Key, Class.Get());
 
 		if (UAnimInstance* LinkedAnimInstance = AnimInstance.GetLinkedAnimGraphInstanceByTag(Pair.Key))
 		{
@@ -1051,9 +1051,9 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 		{
 			if (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass>& AnimClass = ComponentData->AnimClass)
 			{
-				UClass* AnimInstanceClass = AnimClass->PassthroughObject.Get();
+				const TStrongObjectPtr<UClass> AnimInstanceClass = UE::Mutable::Private::GetPassthroughObject(AnimClass->PassthroughObject);
 
-				const IAnimClassInterface* AnimInstanceClassInterface = IAnimClassInterface::GetFromClass(AnimInstanceClass);
+				const IAnimClassInterface* AnimInstanceClassInterface = IAnimClassInterface::GetFromClass(AnimInstanceClass.Get());
 				USkeleton* TargetSkeleton = AnimInstanceClassInterface ? AnimInstanceClassInterface->GetTargetSkeleton() : nullptr;
 
 				USkeleton* CurrentSkeleton = SkeletalMesh ? SkeletalMesh->GetSkeleton() : nullptr;
@@ -1065,9 +1065,9 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 				UAnimInstance* ParentAnimInstance = Parent->GetAnimInstance();
 				UClass* ParentAnimClass = ParentAnimInstance ? ParentAnimInstance->GetClass() : nullptr;
 
-				if (AnimInstanceClass != ParentAnimClass)
+				if (AnimInstanceClass.Get() != ParentAnimClass)
 				{
-					Parent->SetAnimInstanceClass(AnimInstanceClass);
+					Parent->SetAnimInstanceClass(AnimInstanceClass.Get());
 				}
 
 				if (UAnimInstance* AnimInstance = Parent->GetAnimInstance())
@@ -1937,8 +1937,10 @@ namespace impl
 
 			LastTask = UE::Tasks::Launch(TEXT("GetMaterialResult"), [Context, ModelResources, Material, GetMaterialTask]() mutable
 			{
-				const UE::Mutable::Private::FGetMaterialResult Result = GetMaterialTask.GetResult();
+				UE::Mutable::Private::FGetMaterialResult& Result = GetMaterialTask.GetResult();
 				check(Result.MutableMaterial);
+
+				Context->AddPassthroughLoadEvents(MoveTemp(Result.EndEvents));
 					
 				// The material could not be found so just skip the processing of it
 				if (!Result.bWasOperationSuccessful)
@@ -2030,9 +2032,10 @@ namespace impl
 
 				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetAnimClassResult"), [=]() mutable
 				{
-					const UE::Mutable::Private::FGetAnimClassResult Result = GetAnimClassTask.GetResult();
+					UE::Mutable::Private::FGetAnimClassResult& Result = GetAnimClassTask.GetResult();
 					check(Result.MutableAnimClass);
 					Component->AnimClass = Result.MutableAnimClass;
+					OperationData->AddPassthroughLoadEvents(MoveTemp(Result.EndEvents));
 				},
 				GetAnimClassTask,
 				LowLevelTasks::ETaskPriority::Inherit));
@@ -2125,9 +2128,10 @@ namespace impl
 			
 			UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetSkeletalMeshResult"), [=]() mutable
 			{
-				const UE::Mutable::Private::FGetSkeletalMeshResult Result = GetSkeletalMeshTask.GetResult();
+				UE::Mutable::Private::FGetSkeletalMeshResult& Result = GetSkeletalMeshTask.GetResult();
 				check(Result.MutableSkeletalMesh);
 				Component->SkeletalMesh = Result.MutableSkeletalMesh;
+				OperationData->AddPassthroughLoadEvents(MoveTemp(Result.EndEvents));
 			},
 			GetSkeletalMeshTask,
 			LowLevelTasks::ETaskPriority::Inherit));
@@ -2226,13 +2230,16 @@ namespace impl
 				continue;
 			}
 
-			UE::Tasks::TTask<UE::Mutable::Private::FExtendedImageDesc> GetImageDescTask = OperationData->MutableSystem->GetImageDesc(LastTask, OperationData->LiveInstance.ToSharedRef(), Image->ImageID);
+			UE::Tasks::TTask<UE::Mutable::Private::FGetImageDescResult> GetImageDescTask = OperationData->MutableSystem->GetImageDesc(LastTask, OperationData->LiveInstance.ToSharedRef(), Image->ImageID);
 			UE::Tasks::AddNested(GetImageDescTask);
 			LastTask = GetImageDescTask;
-			
-			UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetImageDescResult"), [GetImageDescTask, Image]() mutable
+
+			UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetImageDescResult"), [OperationData, GetImageDescTask, Image]() mutable
 			{
-				UE::Mutable::Private::FExtendedImageDesc& ImageDesc = GetImageDescTask.GetResult();
+				UE::Mutable::Private::FGetImageDescResult& Result = GetImageDescTask.GetResult();
+				OperationData->AddPassthroughLoadEvents(MoveTemp(Result.EndEvents));
+
+				UE::Mutable::Private::FExtendedImageDesc& ImageDesc = Result.ImageDesc;
 
 				Image->Format = ImageDesc.m_format;
 				Image->ConstantImagesNeededToGenerate = MoveTemp(ImageDesc.ConstantImagesNeededToGenerate);
@@ -2295,11 +2302,12 @@ namespace impl
 				UE::Tasks::AddNested(GetImageTask);
 				LastTask = GetImageTask;
 					
-				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetImageResult"), [Image, GetImageTask]() mutable
+				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetImageResult"), [OperationData, Image, GetImageTask]() mutable
 				{
-					const UE::Mutable::Private::FGetImageResult Result = GetImageTask.GetResult();
+					UE::Mutable::Private::FGetImageResult& Result = GetImageTask.GetResult();
 					check(Result.MutableImage);
 					Image->Image = Result.MutableImage;
+					OperationData->AddPassthroughLoadEvents(MoveTemp(Result.EndEvents));
 					check(Image->Image->IsReference());
 				},
 				GetImageTask,
@@ -2348,11 +2356,12 @@ namespace impl
 				UE::Tasks::AddNested(GetImageTask);
 				LastTask = GetImageTask;
 
-				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetImageResult"), [Image, GetImageTask, MipSizeX, MipSizeY, FullLODCount, MipsToSkip]() mutable
+				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetImageResult"), [OperationData, Image, GetImageTask, MipSizeX, MipSizeY, FullLODCount, MipsToSkip]() mutable
 				{
-					const UE::Mutable::Private::FGetImageResult Result = GetImageTask.GetResult();
+					UE::Mutable::Private::FGetImageResult& Result = GetImageTask.GetResult();
 					Image->Image = Result.MutableImage;
 					check(Image->Image);
+					OperationData->AddPassthroughLoadEvents(MoveTemp(Result.EndEvents));
 
 					// We should have generated exactly this size.
 					if (const bool bSizeMissmatch = Image->Image->GetSizeX() != MipSizeX || Image->Image->GetSizeY() != MipSizeY)
@@ -2555,9 +2564,9 @@ namespace impl
 			InstancePrivate->ExtensionData.Empty(OperationData->ExtensionData.Num());
 			for (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FExtensionData>& Data : OperationData->ExtensionData)
 			{
-				if (UObject* PassthroughObject = Data->PassthroughObject.Get())
+				if (const TStrongObjectPtr<UObject> PassthroughObject = UE::Mutable::Private::GetPassthroughObject(Data->PassthroughObject); PassthroughObject.IsValid())
 				{
-					InstancePrivate->ExtensionData.Add(PassthroughObject);
+					InstancePrivate->ExtensionData.Add(PassthroughObject.Get());
 				}
 			}
 		}
@@ -2789,7 +2798,6 @@ namespace impl
 			const TSharedPtr<UE::Mutable::Private::FSystem> MutableSystem = SystemPrivate->MutableSystem;
 			
 			Operation->ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>(&ModelResources.PassthroughObjects);
-			Operation->PassthroughObjectLoader = MakeShared<UE::Mutable::Private::FPassthroughObjectLoader>();
 
 			Operation->bLiveUpdateMode = SystemPrivate->EnableMutableLiveUpdate && (StateData ? StateData->bLiveUpdateMode : false);
 		
@@ -2811,7 +2819,6 @@ namespace impl
 				ObjectPrivate->SkeletalMeshIdRegistry,
 				ObjectPrivate->SkeletalMeshGeometryIdRegistry,
 				Operation->ExternalResourceProvider,
-				Operation->PassthroughObjectLoader,
 				Operation->PixelFormatOverride,
 				UpdateInstanceLogger);
 
@@ -2909,6 +2916,21 @@ namespace impl
 		},
 		{Mutable_GetImagesTask});
 
+		// Passthrough object loads are only known once the Get results are consumed, after Task_Game_ConvertResources
+		// has been created. Gather them in an event that is triggered when no more Mutable Thread tasks can add loads.
+		UE::Tasks::FTaskEvent PassthroughLoadsEvent(TEXT("Mutable_PassthroughLoads"));
+
+		UE::Tasks::Launch(TEXT("Mutable_GatherPassthroughLoads"),
+		[Operation, PassthroughLoadsEvent]() mutable
+		{
+			// All writers are nested in the Mutable Thread tasks, which are completed by now.
+			PassthroughLoadsEvent.AddPrerequisites(Operation->PassthroughLoadEvents);
+			PassthroughLoadsEvent.Trigger();
+		},
+		UE::Tasks::Prerequisites(Mutable_PrepareTextures),
+		UE::Tasks::ETaskPriority::Inherit,
+		UE::Tasks::EExtendedTaskPriority::Inline);
+
 		// Next Task: Load Unreal Assets
 		//-------------------------------------------------------------
 		UE::Tasks::FTask Game_LoadUnrealAssets = LoadAdditionalAssetsAndData(Operation);
@@ -2921,7 +2943,7 @@ namespace impl
 		{
 			Task_Game_ConvertResources(Operation);
 		},
-		{Game_LoadUnrealAssets, Mutable_PrepareTextures});
+		{Game_LoadUnrealAssets, Mutable_PrepareTextures, PassthroughLoadsEvent});
 	}
 } // namespace impl
 

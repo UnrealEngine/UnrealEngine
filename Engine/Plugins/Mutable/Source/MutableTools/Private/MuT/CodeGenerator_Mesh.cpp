@@ -1076,7 +1076,7 @@ namespace UE::Mutable::Private
 		// Compile-time reference? Add task to resolve as requisite.
 		if (Mesh->IsReference())
 		{
-			PASSTHROUGH_ID MeshID = Mesh->PassthroughObject.GetId();
+			PASSTHROUGH_ID MeshID = Mesh->PassthroughId;
 
 			bool bRunImmediatlyIfPossible = IsInGameThread();
 			FString Morph = Mesh->GetReferencedMorph();
@@ -1115,32 +1115,35 @@ namespace UE::Mutable::Private
 				PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;
 
 				const bool bMeshHasMetadata =
-					Mesh->SkeletonObjects.Num() > 0 ||
-					Mesh->AssetUserData.Num() ||
+					Mesh->SkeletonIds.Num() > 0 ||
+					Mesh->AssetUserDataIds.Num() ||
 					BonePosePriority != 0 ||
 					Mesh->Sockets.Num() != 0 ||
 					(Mesh->Sockets.Num() && SocketPriority != 0) ||
-					Mesh->PhysicsAssets.Num();
+					Mesh->PhysicsAssetIds.Num();
 
 				if (bMeshHasMetadata)
 				{
-					for (const TPassthroughObjectPtr<UAssetUserData>& AssetUserData : Mesh->AssetUserData)
+					for (PASSTHROUGH_ID AssetUserDataId : Mesh->AssetUserDataIds)
 					{
-						AssetUserDataIds.AddUnique(AssetUserData.GetId());
+						AssetUserDataIds.AddUnique(AssetUserDataId);
 					}
 
-					SkeletonID = Mesh->SkeletonObjects.IsEmpty() ? PASSTHROUGH_ID_INVALID : Mesh->SkeletonObjects[0].GetId();
+					SkeletonID = Mesh->SkeletonIds.IsEmpty() ? PASSTHROUGH_ID_INVALID : Mesh->SkeletonIds[0];
 
-					if (Mesh->PhysicsAssets.Num())
+					if (Mesh->PhysicsAssetIds.Num())
 					{
-						check(Mesh->PhysicsAssets.Num() == 1);
-						PhysicsAssetId =  Mesh->PhysicsAssets[0].GetId();
+						check(Mesh->PhysicsAssetIds.Num() == 1);
+						PhysicsAssetId = Mesh->PhysicsAssetIds[0];
 					}
 
 					TManagedPtr<FMesh> MetadatalessMesh = CloneOrTakeOver(MoveTemp(Mesh));
 
+					MetadatalessMesh->AssetUserDataIds.SetNum(0, EAllowShrinking::No);
 					MetadatalessMesh->AssetUserData.SetNum(0, EAllowShrinking::No);
+					MetadatalessMesh->SkeletonIds.SetNum(0, EAllowShrinking::No);
 					MetadatalessMesh->SkeletonObjects.SetNum(0, EAllowShrinking::No);
+					MetadatalessMesh->PhysicsAssetIds.SetNum(0, EAllowShrinking::No);
 					MetadatalessMesh->PhysicsAssets.SetNum(0, EAllowShrinking::No);
 
 					Exchange(Sockets, MetadatalessMesh->Sockets);
@@ -1908,7 +1911,7 @@ namespace UE::Mutable::Private
 		{
 			if (Mesh->IsReference())
 			{
-				PASSTHROUGH_ID MeshID = Mesh->PassthroughObject.GetId();
+				PASSTHROUGH_ID MeshID = Mesh->PassthroughId;
 
 				bool bRunImmediatlyIfPossible = IsInGameThread();
 				FString Morph = Mesh->GetReferencedMorph();
@@ -1937,7 +1940,7 @@ namespace UE::Mutable::Private
 		MeshIdKey.Add(Mesh ? uint64(1) : uint64(0));
 		if (Mesh)
 		{
-			MeshIdKey.Add(Mesh->PassthroughObject.GetId());
+			MeshIdKey.Add(Mesh->PassthroughId);
 			MeshIdKey.Add(Mesh->GetReferencedMorph());
 		}
 		AddSkeletalMeshObjectToKey(MeshIdKey, Node->SkeletalMeshObject.get());

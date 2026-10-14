@@ -352,42 +352,7 @@ bool FMutableDeterminismCacheTest::RunTest(const FString& Parameters)
 	}
 	return true;
 }
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMutableDeterminismPassthroughKeyTest,
-	"System.Plugins.Mutable.Determinism.PassthroughKeyHashMatchesEquality", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FMutableDeterminismPassthroughKeyTest::RunTest(const FString& Parameters)
-{
-	// Separately constructed pointers to the same id are equal, so they must hash equally, or a map finds an equal key only
-	// when both allocations happen to land in the same bucket. The optimiser merges material constants through such a map.
-	constexpr int32 NumIds = 64;
-	TMap<TPassthroughObjectPtr<UObject>, int32> Map;
-	for (int32 Id = 0; Id < NumIds; ++Id)
-	{
-		Map.Add(TPassthroughObjectPtr<UObject>(static_cast<PASSTHROUGH_ID>(Id)), Id);
-	}
-
-	int32 NumFound = 0;
-	for (int32 Id = 0; Id < NumIds; ++Id)
-	{
-		const TPassthroughObjectPtr<UObject> Other(static_cast<PASSTHROUGH_ID>(Id));
-		const TPassthroughObjectPtr<UObject> Same(static_cast<PASSTHROUGH_ID>(Id));
-		TestTrue(TEXT("Pointers to the same id are equal and hash equally"), Other == Same && GetTypeHash(Other) == GetTypeHash(Same));
-
-		const int32* Found = Map.Find(Other);
-		NumFound += (Found && *Found == Id) ? 1 : 0;
-
-		Map.Add(Same, Id);
-	}
-
-	TestEqual(TEXT("Every id is found through a separately constructed pointer"), NumFound, NumIds);
-	TestEqual(TEXT("Adding equal pointers again does not add keys"), Map.Num(), NumIds);
-
-	const TPassthroughObjectPtr<UObject> InvalidA;
-	const TPassthroughObjectPtr<UObject> InvalidB;
-	TestTrue(TEXT("Invalid pointers are equal and hash equally"), InvalidA == InvalidB && GetTypeHash(InvalidA) == GetTypeHash(InvalidB));
-	return true;
-}
+	
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMutableDeterminismLinkedArgsPaddingTest,
 	"System.Plugins.Mutable.Determinism.LinkedArgsIgnorePadding", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

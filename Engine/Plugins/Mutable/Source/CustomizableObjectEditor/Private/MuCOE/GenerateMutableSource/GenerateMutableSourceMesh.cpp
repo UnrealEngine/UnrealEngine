@@ -902,7 +902,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		{
 			if (AssetUserData)
 			{
-				MutableMesh->AssetUserData.AddUnique(Context.PassthroughObjectFactory.Add(*AssetUserData, true));
+				MutableMesh->AssetUserDataIds.AddUnique(Context.PassthroughObjectFactory.Add(*AssetUserData, true));
 			}
 		}
 	}
@@ -921,7 +921,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 			return UE::Tasks::MakeCompletedTask<void>();
 		}
 
-		MutableMesh->SkeletonObjects.AddUnique(Context.PassthroughObjectFactory.Add(*const_cast<USkeleton*>(Skeleton), false));
+		MutableMesh->SkeletonIds.AddUnique(Context.PassthroughObjectFactory.Add(*const_cast<USkeleton*>(Skeleton), false));
 		
 		// RefSkeleton check
 		{
@@ -1240,7 +1240,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		if (PhysicsBody)
 		{
 			MutableMesh->SetPhysicsBody(PhysicsBody);
-			MutableMesh->PhysicsAssets.Emplace(Context.PassthroughObjectFactory.Add(PhysicsAsset, false));
+			MutableMesh->PhysicsAssetIds.Emplace(Context.PassthroughObjectFactory.Add(PhysicsAsset, false));
 
 			// Set Physics usage flag
 			const int32 NumBodySetups = PhysicsBody->GetBodyCount();
@@ -1279,7 +1279,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		UClothingAssetBase* ClothingAsset = SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid);
 		if (bHasClothData && ClothingAsset)
 		{
-			MutableMesh->ClothSections[0].ClothingAsset = Context.PassthroughObjectFactory.Add(*ClothingAsset, true);
+			MutableMesh->ClothSections[0].ClothingAssetId = Context.PassthroughObjectFactory.Add(*ClothingAsset, true);
 			MutableMesh->ClothSections[0].AssetLODIndex = Section.ClothingData.AssetLodIndex;
 
 			if (MeshSection.ClothMappingDataLODs.Num() > 1)

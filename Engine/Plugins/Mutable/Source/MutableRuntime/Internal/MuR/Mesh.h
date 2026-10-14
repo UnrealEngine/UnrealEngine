@@ -343,7 +343,7 @@ namespace UE::Mutable::Private
         //-----------------------------------------------------------------------------------------
 				
 		/** Create a new empty mesh that repreents an external resource mesh. */
-		static UE_API TManagedRef<FMesh> CreateAsReference(const TPassthroughObjectPtr<USkeletalMesh>& PasstroughObjectPtr);
+		static UE_API TManagedRef<FMesh> CreateAsReference(PASSTHROUGH_ID PassthroughId, const UE::Tasks::TTask<TStrongObjectPtr<USkeletalMesh>>& PassthroughObject = {});
 
         /** Deep clone this mesh. */
         UE_API TManagedPtr<FMesh> Clone() const;
@@ -502,8 +502,11 @@ namespace UE::Mutable::Private
 		 */
 		mutable EMeshFlags Flags = EMeshFlags::None;
 
-		/** Passthrough Id or TStrongObjectPtr. */
-		TPassthroughObjectPtr<USkeletalMesh> PassthroughObject; // TODO GMT It should not be a TPassthroughObject but instead directly UObject.
+		/** Id of the referenced skeletal mesh. This is the identity of the mesh at compile time. */
+		PASSTHROUGH_ID PassthroughId = PASSTHROUGH_ID_INVALID;
+
+		/** Future to the referenced skeletal mesh, only requested at run-time. */
+		UE::Tasks::TTask<TStrongObjectPtr<USkeletalMesh>> PassthroughObject;
 
 		/** If the mesh is a reference the referenced morph name is stored here. Otherwise it is an empty string. */
 		FString ReferencedMorph;
@@ -533,8 +536,11 @@ namespace UE::Mutable::Private
 		/** SkinWeight Profiles */
 		TArray<FSkinWeightProfile> SkinWeightProfiles;
 
-		/** Externally provided skeletons required by this mesh. */
-		TArray<TPassthroughObjectPtr<USkeleton>> SkeletonObjects;
+		/** Ids of the externally provided skeletons required by this mesh. Used at compile time. */
+		TArray<PASSTHROUGH_ID> SkeletonIds;
+
+		/** Futures to the externally provided skeletons required by this mesh. Only requested at run-time. */
+		TArray<UE::Tasks::TTask<TStrongObjectPtr<USkeleton>>> SkeletonObjects;
 
 		/** 
 		 * This skeleton and physicsbody are not owned and may be used by other meshes, so it cannot be modified
@@ -543,8 +549,11 @@ namespace UE::Mutable::Private
 		TManagedPtr<const FSkeleton> Skeleton;
 		TManagedPtr<const FPhysicsBody> PhysicsBody;
 
-		/** Physics assets referenced by the mesh to be merged. */
-		TArray<TPassthroughObjectPtr<UPhysicsAsset>> PhysicsAssets;
+		/** Ids of the physics assets referenced by the mesh to be merged. Used at compile time. */
+		TArray<PASSTHROUGH_ID> PhysicsAssetIds;
+
+		/** Futures to the physics assets referenced by the mesh to be merged. Only requested at run-time. */
+		TArray<UE::Tasks::TTask<TStrongObjectPtr<UPhysicsAsset>>> PhysicsAssets;
 
 		/**
 		 * Texture Layout blocks attached to this mesh. They are const because they could be shared with
@@ -552,7 +561,11 @@ namespace UE::Mutable::Private
 		 */
 		TArray<TManagedPtr<const FLayout>> Layouts;
 
-		TArray<TPassthroughObjectPtr<UAssetUserData>> AssetUserData;
+		/** Ids of the asset user data attached to the mesh. Used at compile time. */
+		TArray<PASSTHROUGH_ID> AssetUserDataIds;
+
+		/** Futures to the asset user data attached to the mesh. Only requested at run-time. */
+		TArray<UE::Tasks::TTask<TStrongObjectPtr<UAssetUserData>>> AssetUserData;
 
 		struct FBonePose
 		{
@@ -599,7 +612,7 @@ namespace UE::Mutable::Private
 		{
 			bool bEqual = true;
 
-			if (bEqual) bEqual = (PassthroughObject == Other.PassthroughObject);
+			if (bEqual) bEqual = (PassthroughId == Other.PassthroughId);
 			if (bEqual) bEqual = (MeshIDPrefix == Other.MeshIDPrefix);
 			if (bEqual) bEqual = (IndexBuffers == Other.IndexBuffers);
 			if (bEqual) bEqual = (VertexBuffers == Other.VertexBuffers);

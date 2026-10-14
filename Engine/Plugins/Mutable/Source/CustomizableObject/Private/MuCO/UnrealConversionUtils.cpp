@@ -512,7 +512,7 @@ namespace UnrealConversionUtils
 				return;
 			}
 
-			OutResult->SkeletonObjects.Add(TPassthroughObjectPtr(Skeleton));
+			OutResult->SkeletonObjects.Add(UE::Tasks::MakeCompletedTask<TStrongObjectPtr<USkeleton>>(TStrongObjectPtr<USkeleton>(Skeleton)));
 
 			// Create the skeleton, poses, and BoneMap for this mesh
 			TManagedPtr<FSkeleton> MutableSkeleton = 
@@ -632,7 +632,7 @@ namespace UnrealConversionUtils
 			if (PhysicsBody)
 			{
 				OutResult->SetPhysicsBody(PhysicsBody);
-				OutResult->PhysicsAssets.Emplace(TPassthroughObjectPtr(PhysicsAsset.Get()));
+				OutResult->PhysicsAssets.Emplace(UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UPhysicsAsset>>(TStrongObjectPtr<UPhysicsAsset>(PhysicsAsset.Get())));
 
 				// Set Physics usage flag
 				const int32 NumBodySetups = PhysicsBody->GetBodyCount();
@@ -964,7 +964,7 @@ namespace UnrealConversionUtils
 				UClothingAssetBase* ClothingAsset = SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid);
 				if (bHasClothData && ClothingAsset)
 				{
-					OutResult->ClothSections[0].ClothingAsset = TPassthroughObjectPtr(ClothingAsset);
+					OutResult->ClothSections[0].ClothingAsset = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UClothingAssetBase>>(TStrongObjectPtr<UClothingAssetBase>(ClothingAsset));
 					OutResult->ClothSections[0].AssetLODIndex = Section.ClothingData.AssetLodIndex;
 
 					const FClothBufferIndexMapping& SectionClothIndexMapping = ClothVertexBuffer.GetClothIndexMapping()[SectionIndex];
@@ -1004,7 +1004,7 @@ namespace UnrealConversionUtils
 		// Asset User Data
 		for (UAssetUserData* AssetUserData : *SkeletalMesh->GetAssetUserDataArray())
 		{
-			OutResult->AssetUserData.Add(AssetUserData);
+			OutResult->AssetUserData.Add(UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UAssetUserData>>(TStrongObjectPtr<UAssetUserData>(AssetUserData)));
 		}
 	}
 
@@ -1246,7 +1246,7 @@ namespace UnrealConversionUtils
 		]()
 		{
 			TManagedPtr<UE::Mutable::Private::FMaterial> PassthroughOverlayMaterial = MakeManaged<UE::Mutable::Private::FMaterial>(); 
-			PassthroughOverlayMaterial->PassthroughObject = TPassthroughObjectPtr<UMaterialInterface>(SkeletalMesh->GetOverlayMaterial());
+			PassthroughOverlayMaterial->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UMaterialInterface>>(TStrongObjectPtr<UMaterialInterface>(SkeletalMesh->GetOverlayMaterial()));
 			
 			Result->OverlayMaterial.Set<TManagedPtr<const UE::Mutable::Private::FMaterial>>(PassthroughOverlayMaterial);
 			Result->OverlayMaterialMaxDrawDistance = SkeletalMesh->GetOverlayMaterialMaxDrawDistance();
@@ -1345,7 +1345,7 @@ namespace UnrealConversionUtils
 			const FSkeletalMaterial& Material = Materials[MaterialIndex];
 
 			TManagedPtr<UE::Mutable::Private::FMaterial> PassthroughMaterial = MakeManaged<UE::Mutable::Private::FMaterial>(); 
-			PassthroughMaterial->PassthroughObject = TPassthroughObjectPtr<UMaterialInterface>(Material.MaterialInterface);
+			PassthroughMaterial->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UMaterialInterface>>(TStrongObjectPtr<UMaterialInterface>(Material.MaterialInterface));
 
 			Result->MaterialSlotMaterials.Emplace(TInPlaceType<TManagedPtr<const UE::Mutable::Private::FMaterial>>{}, PassthroughMaterial);
 			Result->MaterialSlotNames.Add(Material.MaterialSlotName);

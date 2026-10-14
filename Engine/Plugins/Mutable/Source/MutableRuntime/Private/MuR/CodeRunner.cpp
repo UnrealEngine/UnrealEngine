@@ -2,6 +2,10 @@
 
 #include "MuR/CodeRunner.h"
 
+#include "PhysicsEngine/PhysicsAsset.h" // Needed to resolve the typed passthrough object futures.
+#include "Engine/SkeletalMeshLODSettings.h" // Needed to resolve the typed passthrough object futures.
+#include "Animation/Skeleton.h" // Needed to resolve the typed passthrough object futures.
+
 #include "GenericPlatform/GenericPlatformMath.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
@@ -314,10 +318,12 @@ namespace UE::Mutable::Private
 		return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 	}
 
+	
 	UE::Tasks::TTask<TStrongObjectPtr<UObject>> CodeRunner::LoadObjectAsync(const TSoftObjectPtr<UObject>& SoftObject)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(LoadObjectAsync);
 
+		// The load may have been requested already during the begin pass, in which case it is reused.
 		if (ExternalResourceProvider)
 		{
 			return ExternalResourceProvider->LoadSoftObject(SoftObject);
@@ -326,7 +332,7 @@ namespace UE::Mutable::Private
 		return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>();
 	}
 
-
+	
 	TSoftObjectPtr<UObject> CodeRunner::GetSoftObject(uint32 Id)
 	{
 		if (ExternalResourceProvider)
@@ -938,7 +944,7 @@ namespace UE::Mutable::Private
 
 			// Assume the ROM has been loaded previously
 			TManagedPtr<UE::Mutable::Private::FExtensionData> ExtensionData = MakeManaged<UE::Mutable::Private::FExtensionData>();
-			ExtensionData->PassthroughObject = FindPassthrough<UObject>(Args.ExternalObjectId);
+			ExtensionData->PassthroughObject = GetLoadedObjectAsync<UObject>(Args.ExternalObjectId);
 
             StoreExtensionData(Item, ExtensionData);
             break;
@@ -954,7 +960,8 @@ namespace UE::Mutable::Private
        		check(SourceConst);
         		
 			TManagedPtr<FMaterial> Source = UE::Mutable::Private::CloneOrTakeOver<FMaterial>(MoveTemp(SourceConst));
-        	Source->PassthroughObject = FindPassthrough<UMaterialInterface>(Args.ID);
+        	Source->PassthroughId = Args.ID;
+        	Source->PassthroughObject = GetLoadedObjectAsync<UMaterialInterface>(Args.ID);
         		
 			StoreMaterial(Item, Source);
 			break;
@@ -967,7 +974,7 @@ namespace UE::Mutable::Private
 			FOperation::FAnimClassConstantArgs Args = Program.GetOpArgs<FOperation::FAnimClassConstantArgs>(Item.At);
 
 			TManagedPtr<FAnimClass> Result = MakeManaged<FAnimClass>();
-			Result->PassthroughObject = FindPassthrough<UClass>(Args.AnimClassId);
+			Result->PassthroughObject = GetLoadedObjectAsync<UClass>(Args.AnimClassId);
 
 			StoreAnimClass(Item, Result);
 			break;
@@ -2588,7 +2595,8 @@ namespace UE::Mutable::Private
 
 					if (OpArgs.SkeletonId != PASSTHROUGH_ID_INVALID)
 					{
-						Result->SkeletonObjects.Add(FindPassthrough<USkeleton>(OpArgs.SkeletonId));
+						Result->SkeletonIds.Add(OpArgs.SkeletonId);
+						Result->SkeletonObjects.Add(GetLoadedObjectAsync<USkeleton>(OpArgs.SkeletonId));
 					}
 
 					using OpEnumFlags = FOperation::MeshAddMetadataArgs::EnumFlags;
@@ -2599,13 +2607,15 @@ namespace UE::Mutable::Private
 						for (uint32 PassthroughId : Program.ConstantUInt32Lists[OpArgs.AssetUserDataIds.ListAddress])
 						{
 							check(PassthroughId != PASSTHROUGH_ID_INVALID);
-							Result->AssetUserData.Emplace(FindPassthrough<UAssetUserData>(PassthroughId));
+							Result->AssetUserDataIds.Emplace(PassthroughId);
+							Result->AssetUserData.Emplace(GetLoadedObjectAsync<UAssetUserData>(PassthroughId));
 						}
 					}
 					else if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasAssetUserData))
 					{
 						check(OpArgs.AssetUserDataIds.PassthroughId != PASSTHROUGH_ID_INVALID);
-						Result->AssetUserData.Add(FindPassthrough<UAssetUserData>(OpArgs.AssetUserDataIds.PassthroughId));
+						Result->AssetUserDataIds.Add(OpArgs.AssetUserDataIds.PassthroughId);
+						Result->AssetUserData.Add(GetLoadedObjectAsync<UAssetUserData>(OpArgs.AssetUserDataIds.PassthroughId));
 					}
 
 					// Pose Priority
@@ -2644,7 +2654,8 @@ namespace UE::Mutable::Private
 
 					if (OpArgs.PhysicsAssetId != PASSTHROUGH_ID_INVALID)
 					{
-						Result->PhysicsAssets.Emplace(FindPassthrough<UPhysicsAsset>(OpArgs.PhysicsAssetId));
+						Result->PhysicsAssetIds.Emplace(OpArgs.PhysicsAssetId);
+						Result->PhysicsAssets.Emplace(GetLoadedObjectAsync<UPhysicsAsset>(OpArgs.PhysicsAssetId));
 					}
 
 					check(Result->Morph.Names.Num() == Result->Morph.UsageFlagsPerMorph.Num());
@@ -4633,8 +4644,7 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					TPassthroughObjectPtr<UTexture> ExternalObject = FindPassthrough<UTexture>(Args.ID);
-					Result = FImage::CreateAsReference(ExternalObject, Args.ImageDesc, false);
+					Result = FImage::CreateAsReference(Args.ID, GetLoadedObjectAsync<UTexture>(Args.ID), Args.ImageDesc, false);
 				}
 				StoreImage(Item, Result);
 				break;
@@ -4648,7 +4658,7 @@ namespace UE::Mutable::Private
 		}
 
 		case EOpType::IM_PARAMETER_FROM_MATERIAL:
-		{
+        {
 			FOperation::MaterialBreakImageParameterArgs Args = Program.GetOpArgs<FOperation::MaterialBreakImageParameterArgs>(Item.At);
 			switch (Item.Stage)
 			{
@@ -4665,7 +4675,7 @@ namespace UE::Mutable::Private
 			default:
 				check(false);
 			}
-
+        		
 			break;
 		}
 
@@ -5507,7 +5517,7 @@ namespace UE::Mutable::Private
 						StoreImage(Item, ImageParameter.Get<TManagedPtr<const FImage>>());
 					}
 				}
-				else if (const UMaterialInterface* MaterialInterface = Material->PassthroughObject.Get())
+				else if (const TStrongObjectPtr<UMaterialInterface> MaterialInterface = GetPassthroughObjectIfCompleted(Material->PassthroughObject); MaterialInterface.IsValid())
 				{
 					UTexture* ParameterValue = nullptr;
 					FHashedMaterialParameterInfo ParameterInfo;
@@ -5520,8 +5530,7 @@ namespace UE::Mutable::Private
 
 					if (bParameterFound)
 					{
-						TPassthroughObjectPtr<UTexture> ExternalObject(ParameterValue);
-						TManagedPtr<FImage> Result = FImage::CreateAsReference(ExternalObject, FImageDesc(), false);
+						TManagedPtr<FImage> Result = FImage::CreateAsReference(PASSTHROUGH_ID_INVALID, UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UTexture>>(TStrongObjectPtr<UTexture>(ParameterValue)), FImageDesc(), false);
 
 						StoreImage(Item, Result);
 					}
@@ -5568,8 +5577,9 @@ namespace UE::Mutable::Private
 
         		TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.Object, Item));
 
-        		TPassthroughObjectPtr<UTexture> ExternalObject(Cast<UTexture>(Object.Get()));
-        		StoreImage(Item, FImage::CreateAsReference(ExternalObject, FImageDesc(), false));
+        		
+        		UE::Tasks::TTask<TStrongObjectPtr<UTexture>> ExternalObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UTexture>>(TStrongObjectPtr<UTexture>(Cast<UTexture>(Object.Get())));
+        		StoreImage(Item, FImage::CreateAsReference(PASSTHROUGH_ID_INVALID, ExternalObject, FImageDesc(), false));
         		break;
         	}
 
@@ -5863,7 +5873,7 @@ namespace UE::Mutable::Private
         					TManagedPtr<const FImage> ParameterImage = LoadImage(FCacheAddress(Args.Parameter,Item));
         					check(ParameterImage.IsValid());
 									
-        					bIsNull = !ParameterImage->PassthroughObject.Get();
+        					bIsNull = !ParameterImage->PassthroughObject.IsValid() || !GetPassthroughObject(ParameterImage->PassthroughObject).IsValid();
         					break;
         				}
         			default: 
@@ -6067,7 +6077,7 @@ namespace UE::Mutable::Private
 
 					StoreScalar(Item, *Value);
 				}
-				else if (const UMaterialInterface* MaterialInterface = Material->PassthroughObject.Get())
+				else if (const TStrongObjectPtr<UMaterialInterface> MaterialInterface = GetPassthroughObjectIfCompleted(Material->PassthroughObject); MaterialInterface.IsValid())
 				{
 					float ParameterValue = 0.0f;
 
@@ -6405,7 +6415,7 @@ namespace UE::Mutable::Private
 
 					StoreColor(Item, *Value);
 				}
-				else if (const UMaterialInterface* MaterialInterface = Material->PassthroughObject.Get())
+				else if (const TStrongObjectPtr<UMaterialInterface> MaterialInterface = GetPassthroughObjectIfCompleted(Material->PassthroughObject); MaterialInterface.IsValid())
 				{
 					FLinearColor ParameterValue;
 
@@ -6538,7 +6548,7 @@ namespace UE::Mutable::Private
 
 				TManagedPtr<FMaterial> Material = MakeManaged<FMaterial>();
 
-				Material->PassthroughObject = TPassthroughObjectPtr(MaterialInterface);
+				Material->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UMaterialInterface>>(TStrongObjectPtr<UMaterialInterface>(MaterialInterface));
 
 				if (MaterialInterface)
 				{
@@ -6788,13 +6798,13 @@ namespace UE::Mutable::Private
 			case 1:
 				{
 					TStrongObjectPtr<UObject> LoadedObject = LoadStrongObject(FCacheAddress(Args.SkeletalMeshObject, Item));
-
+					
 					USkeletalMesh* EngineSkeletalMesh = Cast<USkeletalMesh>(LoadedObject.Get());
 					if (!EngineSkeletalMesh)
 					{
 						UE_LOGF(LogMutableCore, Error, "Found invalid SkeletalMesh in operation Material SkeletalMeshObjectBreak. Material not set.");
 					}
-
+					
 					TObjectPtr<UMaterialInterface> FoundMaterialInterface = nullptr;
 					if (EngineSkeletalMesh)
 					{
@@ -6813,7 +6823,7 @@ namespace UE::Mutable::Private
 					}
 
 					TManagedPtr<FMaterial> MutableMaterial = MakeManaged<FMaterial>();
-					MutableMaterial->PassthroughObject = TPassthroughObjectPtr(FoundMaterialInterface.Get());
+					MutableMaterial->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UMaterialInterface>>(TStrongObjectPtr<UMaterialInterface>(FoundMaterialInterface.Get()));
 
 					StoreMaterial(Item, MutableMaterial);
 
@@ -7418,15 +7428,15 @@ namespace UE::Mutable::Private
 					break;
 
 				case 1:
-					{
-						TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.Object, Item));
+				{
+					TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.Object, Item));
 
-						TManagedPtr<FAnimClass> Result = MakeManaged<FAnimClass>();
-						Result->PassthroughObject = TPassthroughObjectPtr<UClass>(Cast<UClass>(Object.Get()));
+					TManagedPtr<FAnimClass> Result = MakeManaged<FAnimClass>();
+					Result->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UClass>>(TStrongObjectPtr<UClass>(Cast<UClass>(Object.Get())));
 
-						StoreAnimClass(Item, Result);
-						break;
-					}
+					StoreAnimClass(Item, Result);
+					break;
+				}
 
 				default:
 					unimplemented();
@@ -7845,10 +7855,10 @@ namespace UE::Mutable::Private
 								NewSkeletalMesh->bSupportUniformlyDistributedSampling = Program.ConstantBoolLists[Args.bSupportUniformlyDistributedSampling];
 								NewSkeletalMesh->Name = Program.ConstantNames[Args.Name];
 								NewSkeletalMesh->PostProcessAnimClass = LoadAnimClass(FCacheAddress(Args.PostProcessAnimClass, Item));
-								NewSkeletalMesh->PhysicsAsset = FindPassthrough<UPhysicsAsset>(Args.PhysicsAssetId);
-								NewSkeletalMesh->ShadowPhysicsAsset = FindPassthrough<UPhysicsAsset>(Args.ShadowPhysicsAssetId);
-								NewSkeletalMesh->LODSettings = FindPassthrough<USkeletalMeshLODSettings>(Args.LODSettingsId);
-								NewSkeletalMesh->Skeleton = FindPassthrough<USkeleton>(Args.SkeletonId);
+								NewSkeletalMesh->PhysicsAsset = GetLoadedObjectAsync<UPhysicsAsset>(Args.PhysicsAssetId);
+								NewSkeletalMesh->ShadowPhysicsAsset = GetLoadedObjectAsync<UPhysicsAsset>(Args.ShadowPhysicsAssetId);
+								NewSkeletalMesh->LODSettings = GetLoadedObjectAsync<USkeletalMeshLODSettings>(Args.LODSettingsId);
+								NewSkeletalMesh->Skeleton = GetLoadedObjectAsync<USkeleton>(Args.SkeletonId);
 								NewSkeletalMesh->bEnablePerPolyCollision = Args.bEnablePerPolyCollision;
 
 								// Temp: Required for LOD stream in requests
@@ -7911,21 +7921,20 @@ namespace UE::Mutable::Private
 				// which is the expected type. PassthroughObject should have type Object and could move through the system 
 				// untyped
 				//
-				// NOTE: Having the load dependency for a TPassthroughObjectPtr is not needed because TPassthroughObjectPtr 
-				// can mutate externally from ID to Object when the load is complete and is only used at the end of the 
-				// update. Here we keep the dependency, e.i., this step will only run when the load is completed. This is 
-				// done for simplicity and can be revisited once the bAsPassthrough hack is removed. In general waiting for 
-				// the load task should not be a big issue as any passthrough expression won't have expensive work.  
+				// NOTE: Having the load dependency for the passthrough object future is not strictly needed, because the
+				// future is only read at the end of the update. Here we keep the dependency, e.i., this step will only run
+				// when the load is completed. This is done for simplicity and can be revisited once the bAsPassthrough hack
+				// is removed. In general waiting for the load task should not be a big issue as any passthrough expression
+				// won't have expensive work.
 				if (Args.bAsPassthrough)
 				{
 					TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.SkeletalMeshObject, Item));
 
 					TManagedPtr<FSkeletalMesh> PassthroughMesh = MakeManaged<FSkeletalMesh>();
-					PassthroughMesh->PassthroughObject = nullptr;
 
 					if (Object)
 					{
-						PassthroughMesh->PassthroughObject = TPassthroughObjectPtr<USkeletalMesh>(CastChecked<USkeletalMesh>(Object.Get()));
+						PassthroughMesh->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<USkeletalMesh>>(TStrongObjectPtr<USkeletalMesh>(CastChecked<USkeletalMesh>(Object.Get())));
 					}
 
 					StoreSkeletalMesh(Item, PassthroughMesh);
@@ -9024,7 +9033,7 @@ namespace UE::Mutable::Private
 				// The descriptor comes from the resolved engine texture, so the object has to be fully loaded.
 				FScheduledOp FullObjectOp(Args.Object, Item);
 				FullObjectOp.Type = static_cast<uint16>(FScheduledOp::EType::Full);
-
+					
 				AddOp(FScheduledOp(Item.At, Item, 1), FullObjectOp);
 				break;
 			}
@@ -10130,7 +10139,7 @@ namespace UE::Mutable::Private
 						StoreImageDesc(Item, FExtendedImageDesc{});
 					}
 				}
-				else if (const UMaterialInterface* MaterialInterface = Material->PassthroughObject.Get())
+				else if (const TStrongObjectPtr<UMaterialInterface> MaterialInterface = GetPassthroughObjectIfCompleted(Material->PassthroughObject); MaterialInterface.IsValid())
 				{
 					UTexture* ParameterValue = nullptr;
 					FHashedMaterialParameterInfo ParameterInfo;

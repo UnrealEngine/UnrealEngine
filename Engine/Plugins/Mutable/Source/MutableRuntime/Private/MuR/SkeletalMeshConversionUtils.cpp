@@ -2310,7 +2310,7 @@ namespace SkeletalMeshConversionUtils
 				}
 
 				// Add the skeletons to be merged into the final skeleton
-				for (const TPassthroughObjectPtr<USkeleton>& SkeletonObject : Mesh->SkeletonObjects)
+				for (const UE::Tasks::TTask<TStrongObjectPtr<USkeleton>>& SkeletonObject : Mesh->SkeletonObjects)
 				{
 					InitialGenerationData.SkeletonObjects.AddUnique(SkeletonObject);
 				}
@@ -2332,12 +2332,12 @@ namespace SkeletalMeshConversionUtils
 				}
 
 				// Add physics assets and asset user data
-				for (const TPassthroughObjectPtr<UPhysicsAsset>& PhysicsAsset : Mesh->PhysicsAssets)
+				for (const UE::Tasks::TTask<TStrongObjectPtr<UPhysicsAsset>>& PhysicsAsset : Mesh->PhysicsAssets)
 				{
 					InitialGenerationData.PhysicsAssets.AddUnique(PhysicsAsset);
 				}
 
-				for (const TPassthroughObjectPtr<UAssetUserData>& AssetUserData : Mesh->AssetUserData)
+				for (const UE::Tasks::TTask<TStrongObjectPtr<UAssetUserData>>& AssetUserData : Mesh->AssetUserData)
 				{
 					InitialGenerationData.AssetUserData.AddUnique(AssetUserData);
 				}
