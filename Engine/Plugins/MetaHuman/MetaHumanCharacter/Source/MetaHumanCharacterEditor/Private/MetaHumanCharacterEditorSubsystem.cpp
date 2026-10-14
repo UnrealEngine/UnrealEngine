@@ -553,12 +553,19 @@ void UMetaHumanCharacterEditorSubsystem::Initialize(FSubsystemCollectionBase& Co
 		for (const TTuple<TObjectKey<UMetaHumanCharacter>, TSharedRef<FMetaHumanCharacterEditorData>>& CharacterData: CharacterDataMap)
 		{
 			const TSharedRef<FMetaHumanCharacterEditorData>& CharacterEditorData = CharacterData.Value;
-			ForEachCharacterActor(CharacterEditorData, [CharacterEditorData](const TScriptInterface<IMetaHumanCharacterEditorActorInterface>& CharacterActor)
+
+			USkeletalMeshComponent* DrivingSkelMeshComponent = nullptr;
+			if (IsValid(CharacterEditorData->InvisibleDrivingActor))
 			{
-				USkeletalMeshComponent* SkelMeshComponent = CharacterEditorData->InvisibleDrivingActor->GetSkeletalMeshComponent();
-				if (ensureMsgf(IsValid(SkelMeshComponent), TEXT("Cannot set driving skeletal mesh. Skeletal mesh component is invalid.")))
+				DrivingSkelMeshComponent = CharacterEditorData->InvisibleDrivingActor->GetSkeletalMeshComponent();
+				ensureMsgf(IsValid(DrivingSkelMeshComponent), TEXT("Cannot set driving skeletal mesh. Skeletal mesh component is invalid."));
+			}
+
+			ForEachCharacterActor(CharacterEditorData, [DrivingSkelMeshComponent](const TScriptInterface<IMetaHumanCharacterEditorActorInterface>& CharacterActor)
+			{
+				if (IsValid(DrivingSkelMeshComponent))
 				{
-					CharacterActor->SetDrivingSkeletalMesh(SkelMeshComponent);
+					CharacterActor->SetDrivingSkeletalMesh(DrivingSkelMeshComponent);
 				}
 				CharacterActor->ReinitAnimation();
 			});
