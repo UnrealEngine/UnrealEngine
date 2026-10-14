@@ -154,9 +154,6 @@ public:
 
 	UE_API UWorld* GetWorld() const;
 
-	UE_EXPERIMENTAL(5.8, "This function exists as a fallback while new gizmos are rolled out, and will be removed when they are no longer able to be toggled")
-	bool AreNewGizmosEnabled() const;
-	
 	/**
 	 * Runs Action for the TEDS UI widget row of every viewport pane of this editor. The viewport widget in the prefab editor
 	 * is interacted with through capability columns on the widget row.

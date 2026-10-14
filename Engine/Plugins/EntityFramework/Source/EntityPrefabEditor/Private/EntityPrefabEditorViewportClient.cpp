@@ -109,18 +109,6 @@ namespace EntityPrefabEditorViewportClientLocals
 		}
 	};
 
-	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-	bool AreNewGizmosEnabled(TWeakPtr<FEntityPrefabToolkit> EditorToolkit)
-	{
-		if (const TSharedPtr<const FEntityPrefabToolkit> PinnedToolkit = EditorToolkit.Pin())
-		{
-			return PinnedToolkit->AreNewGizmosEnabled();
-		}
-
-		return false;
-	}
-	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-
 	// Gives options to use for GetNormalizedSelection when moving selection
 	FTypedElementSelectionNormalizationOptions MakeNormalizationOptionsForTransform(TWeakPtr<FEntityPrefabToolkit> EditorToolkit)
 	{
@@ -243,7 +231,7 @@ void FEntityPrefabEditorViewportClient::SetWidgetMode(UE::Widget::EWidgetMode Ne
 void FEntityPrefabEditorViewportClient::ProcessClick(FSceneView& View, HHitProxy* HitProxy, FKey Key, EInputEvent Event, uint32 HitX, uint32 HitY)
 {
 	LastClickInfo.Reset();
-	if (EntityPrefabEditorViewportClientLocals::AreNewGizmosEnabled(AssetEditorToolkit))
+	if (ModeTools->UsesViewportITF())
 	{
 		if (HitProxy == nullptr)
 		{
@@ -424,7 +412,7 @@ void FEntityPrefabEditorViewportClient::TrackingStarted(const struct FInputEvent
 			GetWidgetMode());
 	};
 
-	if (EntityPrefabEditorViewportClientLocals::AreNewGizmosEnabled(AssetEditorToolkit))
+	if (ModeTools->UsesViewportITF())
 	{
 		BeginGizmoManipulation();
 	}
@@ -469,7 +457,7 @@ void FEntityPrefabEditorViewportClient::TrackingStopped()
 			bDidMove ? ETypedElementViewportInteractionGizmoManipulationType::Drag : ETypedElementViewportInteractionGizmoManipulationType::Click);
 	};
 
-	if (EntityPrefabEditorViewportClientLocals::AreNewGizmosEnabled(AssetEditorToolkit))
+	if (ModeTools->UsesViewportITF())
 	{
 		EndGizmoManipulation();
 	}
@@ -566,7 +554,7 @@ bool FEntityPrefabEditorViewportClient::BeginTransform(const FGizmoState& InStat
 		return false;
 	}
 
-	if (ensure(EntityPrefabEditorViewportClientLocals::AreNewGizmosEnabled(AssetEditorToolkit)))
+	if (ensure(ModeTools->UsesViewportITF()))
 	{
 		TrackingStarted(FInputEventState(Viewport, FKey(), EInputEvent::IE_MAX), false, false);
 		return true;
@@ -582,7 +570,7 @@ bool FEntityPrefabEditorViewportClient::EndTransform(const FGizmoState& InState)
 		return false;
 	}
 
-	if (ensure(EntityPrefabEditorViewportClientLocals::AreNewGizmosEnabled(AssetEditorToolkit)))
+	if (ensure(ModeTools->UsesViewportITF()))
 	{
 		TrackingStopped();
 		return true;

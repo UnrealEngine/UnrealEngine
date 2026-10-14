@@ -152,11 +152,6 @@ namespace EntityPrefabToolkitLocals
 		false,
 		TEXT("Use unified favorites in the Prefab Editor Outliner"));
 
-	TAutoConsoleVariable<bool> CVarUseITFViewportInteractions(
-		TEXT("EntityEditor.UseITFViewportInteractions"),
-		true,
-		TEXT("If true, enables ITF based drag interactions, camera controls, and gizmos in the prefab editor."));
-
 	bool PersistTedsUIRowsInPrefabEditor()
 	{
 		return CVarPersistTedsUIRowsInPrefabEditor->GetBool();
@@ -591,9 +586,6 @@ FEntityPrefabToolkit::~FEntityPrefabToolkit()
 	ClearSelection(); // Make sure we deselect all entities belonging to us in TEDS
 	EditorModeManager->GetEditorSelectionSet()->OnChanged().RemoveAll(this);
 	EditorModeManager->GetEditorSelectionSet()->OnPreChange().RemoveAll(this);
-
-	// Remove our gizmo toggle handles
-	EntityPrefabToolkitLocals::CVarUseITFViewportInteractions->OnChangedDelegate().RemoveAll(this);
 
 	ShutdownQueries();
 
@@ -2344,27 +2336,12 @@ void FEntityPrefabToolkit::CreateEditorModeManager()
 	// Set our advanced preview scene in the EditorModeManager
 	StaticCastSharedPtr<FAssetEditorModeManager>(EditorModeManager)->SetPreviewScene(AdvancedPreviewScene.Get());
 
-	// Hook up the new ITF gizmos and all toggling
-	auto ApplyITFViewportInteractionsSetting = [](FEditorModeTools& ModeTools)
-		{
-			const bool bEnabled = EntityPrefabToolkitLocals::CVarUseITFViewportInteractions->GetBool();
-			ModeTools.SetSupportsViewportITF(bEnabled);
-			if (UModeManagerInteractiveToolsContext* ToolsContext = ModeTools.GetInteractiveToolsContext())
-			{
-				ToolsContext->SetViewportInteractionsEnabled(bEnabled);
-			}
-		};
-
-	EntityPrefabToolkitLocals::CVarUseITFViewportInteractions->OnChangedDelegate().AddSPLambda(this,
-		[ApplyITFViewportInteractionsSetting, ModeTools = TWeakPtr<FEditorModeTools>(EditorModeManager)](IConsoleVariable*)
-		{
-			if (TSharedPtr<FEditorModeTools> ModeToolsPin = ModeTools.Pin())
-			{
-				ApplyITFViewportInteractionsSetting(*ModeToolsPin);
-			}
-		});
-
-	ApplyITFViewportInteractionsSetting(*EditorModeManager);
+	// Hook up the ITF gizmos and viewport interactions
+	EditorModeManager->SetSupportsViewportITF(true);
+	if (UModeManagerInteractiveToolsContext* ToolsContext = EditorModeManager->GetInteractiveToolsContext())
+	{
+		ToolsContext->SetViewportInteractionsEnabled(true);
+	}
 }
 
 void FEntityPrefabToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
@@ -3635,11 +3612,6 @@ UClass* FEntityPrefabToolkit::GetPrefabGeneratedClass() const
 UWorld* FEntityPrefabToolkit::GetWorld() const
 {
 	return AdvancedPreviewScene.IsValid() ? AdvancedPreviewScene->GetWorld() : nullptr;
-}
-
-bool FEntityPrefabToolkit::AreNewGizmosEnabled() const
-{
-	return EntityPrefabToolkitLocals::CVarUseITFViewportInteractions->GetBool() && EditorModeManager->UsesViewportITF();
 }
 
 void FEntityPrefabToolkit::SetupQueries()
