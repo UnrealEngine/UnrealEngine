@@ -15,6 +15,8 @@ class IBuildFunctionFactory : public IModularFeature
 public:
 	static inline const FLazyName FeatureName{"BuildFunctionFactory"};
 
+	virtual ~IBuildFunctionFactory() = default;
+
 	/** Returns the build function associated with this factory. */
 	virtual const IBuildFunction& GetFunction() const = 0;
 };
@@ -32,8 +34,6 @@ public:
 template <typename FunctionType>
 class TBuildFunctionFactory final : public IBuildFunctionFactory
 {
-	static_assert(sizeof(FunctionType) == sizeof(IBuildFunction), "Derivations of IBuildFunction must be pure and maintain no state.");
-
 public:
 	template <typename... ArgTypes>
 	explicit TBuildFunctionFactory(ArgTypes&&... Args)

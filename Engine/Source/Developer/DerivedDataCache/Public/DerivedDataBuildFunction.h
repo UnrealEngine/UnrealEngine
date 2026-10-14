@@ -25,8 +25,9 @@ namespace UE::DerivedData
 /**
  * A build function is referenced by a build definition as the way to build its inputs.
  *
- * Functions are expected to be pure and maintain no state. Inputs are provided through the build
- * context, and outputs are saved through the build context.
+ * Functions are expected to be pure and maintain no mutable state, because builds may call them
+ * concurrently. Inputs are provided through the build context, and outputs are saved through the
+ * build context.
  *
  * Functions have a version which is used as a proxy for their code. Any code changes that affect
  * the behavior of a function must have a corresponding change in the function version.
