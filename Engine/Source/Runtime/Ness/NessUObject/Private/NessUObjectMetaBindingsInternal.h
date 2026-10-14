@@ -592,8 +592,8 @@ template<> struct TCustomBind<FPropertyBagContainerTypes> { using Type = FProper
 
 // traits for aux bindings
 template<> struct TOccupancyOf<FImplementedInterface> : FRequireAll {};
-inline FScopeId GetUEModule(TTypename<FImplementedInterface>) { return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FImplementedInterface>) { return GUEIds.Scopes.CoreUObject; }
 template<> struct TTypename<FStructChildProperty> { inline static constexpr std::string_view DeclName = "StructChildProperty"; };
 template<> struct TOccupancyOf<FStructChildProperty> : FRequireAll {};
-inline FScopeId GetUEModule(TTypename<FStructChildProperty>) { return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FStructChildProperty>) { return GUEIds.Scopes.CoreUObject; }
 }

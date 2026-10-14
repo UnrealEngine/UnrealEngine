@@ -26,14 +26,14 @@ static FScopeId IndexScope(const UObject* Object)
 	TArray<FFlatScopeId, TInlineAllocator<64>> ReversedOuters;
 	for (const UObject* Outer = Object; Outer; Outer = Outer->GetOuter())
 	{
-		ReversedOuters.Add(GUE.Names.NameScope(Outer->GetFName()));
+		ReversedOuters.Add(GUEIds.Indexer.NameScope(Outer->GetFName()));
 	}
-	return GUE.Names.NestReversedScopes(ReversedOuters);
+	return GUEIds.Indexer.NestReversedScopes(ReversedOuters);
 }
 
 FType IndexType(const UField* Field)
 {
-	return { IndexScope(Field->GetOuter()), GUE.Names.MakeTypename(Field->GetFName()) };
+	return { IndexScope(Field->GetOuter()), GUEIds.Indexer.MakeTypename(Field->GetFName()) };
 }
 
 static EMemberPresence GetOccupancy(const UStruct* Struct)
@@ -54,9 +54,9 @@ bool IsTypeNative(FType Type)
 	{
 		while (!Scope.IsFlat())
 		{
-			Scope = GUE.Names.Resolve(Scope.AsNested()).Outer;
+			Scope = GUEIds.Indexer.Resolve(Scope.AsNested()).Outer;
 		}
-		FSensitiveName Name = GUE.Names.ResolveName(Scope.AsFlat().Name);
+		FSensitiveName Name = GUEIds.Indexer.ResolveName(Scope.AsFlat().Name);
 		if (!Name.ToName().GetPlainNameString().StartsWith("/Script"))
 		{
 			return false;
@@ -64,7 +64,7 @@ bool IsTypeNative(FType Type)
 	}
 	if (Type.Name.IsParametric())
 	{
-		FParametricTypeView View = GUE.Names.Resolve(Type.Name.AsParametric());
+		FParametricTypeView View = GUEIds.Indexer.Resolve(Type.Name.AsParametric());
 		for (FType ParamType : View.GetParameters())
 		{
 			if (!IsTypeNative(ParamType))
@@ -80,8 +80,8 @@ bool IsStaticArrayType(FType Type)
 {
 	if (Type.Name.IsParametric())
 	{
-		FParametricTypeView View = GUE.Names.Resolve(Type.Name.AsParametric());
-		return View.Name && View.Name.Get() == GUE.Ranges.StaticArray;
+		FParametricTypeView View = GUEIds.Indexer.Resolve(Type.Name.AsParametric());
+		return View.Name && View.Name.Get() == GUEIds.Ranges.StaticArray;
 	}
 	return false;
 }
@@ -142,7 +142,7 @@ static bool ShouldBindAsSelf(const UStruct* Struct)
 
 	// Todo: Optimize this and replace with a UHT-generated CLASS_HasSerializer (similar to STRUCT_SerializeNative)
 	// or with some ness specific mechanism. Needs to catch classes where the custom binding may not exist yet.
-	return GUE.Customs.FindStruct(GUE.Names.IndexBindId(IndexType(Struct))) != nullptr;
+	return GUE.Customs.FindStruct(GUEIds.Indexer.IndexBindId(IndexType(Struct))) != nullptr;
 }
 
 static const UStruct* FindNearestStructToBind(const UStruct* Struct)
@@ -290,7 +290,7 @@ bool BindStructSchema(FBindId Id, const UStruct* Struct)
 		}
 		else
 		{
-			SuperId = GUE.Names.IndexDeclId(IndexType(Super));
+			SuperId = GUEIds.Indexer.IndexDeclId(IndexType(Super));
 		}
 	}
 	StructsToWalk.Add(Struct);
@@ -312,7 +312,7 @@ void BindNewStructs(TConstArrayView<const UStruct*> NewStructs, TArray<const USt
 	for (const UStruct* Struct : NewStructs)
 	{
 		FType Type = IndexType(Struct);
-		FBindId BindId = GUE.Names.IndexBindId(Type);
+		FBindId BindId = GUEIds.Indexer.IndexBindId(Type);
 
 		// Blueprint compilation can cause non native type to get re-linked.
 		// todo: The native condition could be replaced with a check but the current OnNewCompiledInTypes implementation implies the same package can be processed more than once)
@@ -357,13 +357,13 @@ void DropStruct(FBindId Id, const UStruct* Struct)
 		FBindId DynamicId = OpId.Get();
 		if (DynamicId != Id)
 		{
-			UE_LOGFMT(LogNessUObject, Warning, " Dynamic class {BindId} was originally bound as {DynamicId}", GUE.Debug.Print(Id), GUE.Debug.Print(DynamicId));
+			UE_LOGFMT(LogNessUObject, Warning, " Dynamic class {BindId} was originally bound as {DynamicId}", GUEIds.Debug.Print(Id), GUEIds.Debug.Print(DynamicId));
 		}
 		// Todo: unbind DynamicId instead of id;
 	}
 	if (const FSchemaBinding* Schema = GUE.Schemas.FindStruct(Id))
 	{
-		UE_LOGFMT(LogNessUObject, Verbose, " Dropping loaded dynamic class {BindId}", GUE.Debug.Print(Id));
+		UE_LOGFMT(LogNessUObject, Verbose, " Dropping loaded dynamic class {BindId}", GUEIds.Debug.Print(Id));
 		UnbindMembers(*Schema, GUE.Schemas.GetDeclaration(Id), Struct);
 
 		GUE.Schemas.DropStruct(Id);

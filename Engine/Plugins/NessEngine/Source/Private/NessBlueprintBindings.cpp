@@ -37,7 +37,7 @@ ENGINE_API void ResolveReferencesToPin(UEdGraphPin* Pin);
 namespace UE::Ness
 {
 
-static FScopeId GetBlueprintScope() { return GUE.Scopes.Engine; }
+static FScopeId GetBlueprintScope() { return GUEIds.Scopes.Engine; }
 
 template<> struct TTypename<EEdGraphPinDirection>	{ inline static constexpr std::string_view DeclName = "EEdGraphPinDirection"; };
 template<> struct TTypename<FEdGraphPinType>		{ inline static constexpr std::string_view DeclName = "EdGraphPinType"; };

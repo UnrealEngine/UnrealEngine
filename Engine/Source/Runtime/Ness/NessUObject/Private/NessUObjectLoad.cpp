@@ -105,7 +105,7 @@ FUObjectBatch::FUObjectBatch(const FUObjectPacket& Packet, TPair<FSensitiveName,
 
 	// Validate, translate and mount the saved schemas
 	const FSchemaBatch* SavedSchemas = ValidateSchemas(Packet.GetSchemas());
-	FIdTranslator RuntimeIds(GUE.Names, MakeConstArrayView(Names), *SavedSchemas);
+	FIdTranslator RuntimeIds(GUEIds.Indexer, MakeConstArrayView(Names), *SavedSchemas);
 	TranslatedSchemas = CreateTranslatedSchemas(*SavedSchemas, RuntimeIds.Translation);
 	MountedBatch = MountReadSchemas(TranslatedSchemas);
 	LoadStructIds = RuntimeIds.Translation.GetStructIds(NumStructSchemas(MountedBatch));
@@ -150,19 +150,19 @@ TArray<FSensitiveName> ReadStableNames(FByteReader& It)
 bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FStructId> LoadStructIds, const FCustomBindings& Customs)
 {
 	// Index the translated types to runtime ids so custom types (e.g. SoftObjectPtr) resolve.
-	TArray<FInnerId> RuntimeIds = IndexAllRuntimeIds(TranslatedSchemas, GUE.Names);
-	Upgrade::FBatchUpgrader Upgrader(TranslatedSchemas, RuntimeIds, GUE.Names);
+	TArray<FInnerId> RuntimeIds = IndexAllRuntimeIds(TranslatedSchemas, GUEIds.Indexer);
+	Upgrade::FBatchUpgrader Upgrader(TranslatedSchemas, RuntimeIds, GUEIds.Indexer);
 	FBindDeclarations Declarations(GUE.Enums, Customs, GUE.Schemas);
 
 	const uint32 NumStructs = static_cast<uint32>(LoadStructIds.Num());
 	const uint32 NumSchemas = static_cast<uint32>(RuntimeIds.Num());
 	TBitArray<> ExclusionFilter(false, NumSchemas);
 
-	const FStructId LoweredBases[] = { GUE.Structs.ScriptInterface, GUE.Structs.MulticastDelegate };
+	const FStructId LoweredBases[] = { GUEIds.Structs.ScriptInterface, GUEIds.Structs.MulticastDelegate };
 
 	for (uint32 Idx = 0; Idx < NumStructs; ++Idx)
 	{
-		const FType Type = GUE.Names.Resolve(LoadStructIds[Idx]);
+		const FType Type = GUEIds.Indexer.Resolve(LoadStructIds[Idx]);
 
 		// Exclude asset-defined types rooted in a content mount (e.g. /Game, /Engine content, plugin mounts)
 		// rather than a C++ module (/Script/...). Those types are bound lazily when their defining asset loads,
@@ -207,7 +207,7 @@ bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FS
 	// Enum schemas, follow the struct schemas.
 	for (uint32 Idx = NumStructs; Idx < NumSchemas; ++Idx)
 	{
-		const FType Type = GUE.Names.Resolve(RuntimeIds[Idx].AsEnum());
+		const FType Type = GUEIds.Indexer.Resolve(RuntimeIds[Idx].AsEnum());
 
 		// Data defined enums (e.g. UserDefinedEnum) may have no runtime declaration at match time.
 		if (!IsTypeNative(Type))
@@ -307,7 +307,7 @@ static void LogMetaTypes(FAnsiStringView Category, TConstArrayView<FStructSchema
 			continue;
 		}
 
-		Out << (Out.Len() ? TEXT(", ") : TEXT("")) << GUE.Debug.Print(LoadStructIds[SchemaId.Idx]);
+		Out << (Out.Len() ? TEXT(", ") : TEXT("")) << GUEIds.Debug.Print(LoadStructIds[SchemaId.Idx]);
 		if (!Objects.IsEmpty())
 		{
 			Out << TEXT(':') << Num;
@@ -332,15 +332,15 @@ void FBatchLoader::IdentifyMetaTypes(FMetaSchemasArray& OutEnumSchemas, FMetaSch
 	{
 		const FStructSchemaId SchemaId{ static_cast<uint32>(Idx) };
 		const FStructSchemaHandle Schema{ SchemaId, Batch.MountedBatch };
-		if (IsChildOf(GUE.Structs.Enum, Schema, Batch.LoadStructIds, IsEnum))
+		if (IsChildOf(GUEIds.Structs.Enum, Schema, Batch.LoadStructIds, IsEnum))
 		{
 			OutEnumSchemas.Add(SchemaId);
 		}
-		else if (IsChildOf(GUE.Structs.Struct, Schema, Batch.LoadStructIds, IsStruct))
+		else if (IsChildOf(GUEIds.Structs.Struct, Schema, Batch.LoadStructIds, IsStruct))
 		{
 			OutStructSchemas.Add(SchemaId);
 		}
-		else if (IsChildOf(GUE.Properties.Property, Schema, Batch.LoadStructIds, IsProperty))
+		else if (IsChildOf(GUEIds.Properties.Property, Schema, Batch.LoadStructIds, IsProperty))
 		{
 			OutPropertySchemas.Add(SchemaId);
 		}
@@ -360,7 +360,7 @@ void FBatchLoader::CacheParametricPropertySchemas(TConstArrayView<FStructSchemaI
 	for (FStructSchemaId SchemaId : PropertySchemas)
 	{
 		const FStructId Id = Batch.LoadStructIds[SchemaId.Idx];
-		if (GUE.Names.Resolve(Id).Name.IsParametric() && !GUE.Customs.FindStruct(FBindId(Id)))
+		if (GUEIds.Indexer.Resolve(Id).Name.IsParametric() && !GUE.Customs.FindStruct(FBindId(Id)))
 		{
 			GUE.Factories->Fields.BindFromSchema(FDualStructId(Id));
 			++NumMetaBound;
@@ -376,7 +376,7 @@ void FBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 	{
 		FByteReader PropertyBagIt(It.GrabSlice(NumBytes));
 		const FStructSchemaId Id = { PropertyBagIt.Grab<uint32>() };
-		check(FBindId(Batch.LoadStructIds[Id.Idx]) == GUE.Structs.PropertyBagMeta);
+		check(FBindId(Batch.LoadStructIds[Id.Idx]) == GUEIds.Structs.PropertyBagMeta);
 
 		FPropertyBagMeta Meta;
 		LoadStruct(&Meta, PropertyBagIt, Id, *Plans);
@@ -385,7 +385,7 @@ void FBatchLoader::LoadAndBindPropertyBags(FByteReader& It)
 		const UPropertyBag* PropertyBag = UPropertyBag::GetOrCreateFromDescs(Meta.Descs);
 		LoadedPropertyBags.AddUnique(PropertyBag);
 
-		const FBindId BindId = GUE.Names.IndexBindId(IndexType(PropertyBag));
+		const FBindId BindId = GUEIds.Indexer.IndexBindId(IndexType(PropertyBag));
 		if (!GUE.Schemas.FindStruct(BindId))
 		{
 			BindStruct(BindId, PropertyBag);

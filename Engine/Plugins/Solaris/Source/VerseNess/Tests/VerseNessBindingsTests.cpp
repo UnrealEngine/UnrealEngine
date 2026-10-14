@@ -29,7 +29,7 @@ struct FObjectHandleBinding final : ICustomBinding
 		static_assert(sizeof(FObjectHandle) == sizeof(uint64));
 		uint64 Bits;
 		FMemory::Memcpy(&Bits, Src, sizeof(Bits));
-		Dst.Add(GUE.Members.Id, Bits);
+		Dst.Add(GUEIds.Members.Id, Bits);
 	}
 	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod) const override
 	{
@@ -52,13 +52,13 @@ struct FObjectPtrBindings
 {
 	FObjectPtrBindings(const FCustomBindings& Underlay) : Overlay(Underlay)
 	{
-		Bind(GUE.Structs.ClassPtr);
-		Bind(GUE.Structs.ObjectPtr);
+		Bind(GUEIds.Structs.ClassPtr);
+		Bind(GUEIds.Structs.ObjectPtr);
 	}
 
 	void Bind(FDualStructId Id)
 	{
-		FSoleMemberSpec Spec{ Id, GUE.Members.Id, Specify<uint64>() };
+		FSoleMemberSpec Spec{ Id, GUEIds.Members.Id, Specify<uint64>() };
 		Overlay.BindStruct(Id, ObjectPtr, Declare(Spec), {});
 	}
 
@@ -156,19 +156,19 @@ static bool RoundtripDynValue(const FDynamicallyTypedValue& Src)
 	FObjectPtrBindings PtrBindings(GUE.Customs);
 	FCustomBindings& Customs = PtrBindings.Overlay;
 
-	FDualStructId Id = GUE.VersePrimitiveIds.Dynamic;
+	FDualStructId Id = GUEIds.VersePrimitiveIds.Dynamic;
 	FScratchAllocator Scratch;
 
 	FBuiltStruct* Built = SaveStruct(&Src, Id, {{GUE.Schemas, Customs}, Scratch});
 
 	FBindDeclarations Decls(GUE.Enums, Customs, GUE.Schemas);
-	FSchemasBuilder SchemaBuilders(GUE.Names, Decls, Scratch, ESchemaFormat::InMemoryNames);
+	FSchemasBuilder SchemaBuilders(GUEIds.Indexer, Decls, Scratch, ESchemaFormat::InMemoryNames);
 	SchemaBuilders.NoteStructAndMembers(Id, *Built);
 	FBuiltSchemas BuiltSchemas = SchemaBuilders.Build();
 	TArray<FStructId> RuntimeIds = ExtractRuntimeIds(BuiltSchemas);
 
 	// Write schema and member bytes to separate buffers.
-	FWriter Writer(GUE.Names, Decls, BuiltSchemas, ESchemaFormat::InMemoryNames);
+	FWriter Writer(GUEIds.Indexer, Decls, BuiltSchemas, ESchemaFormat::InMemoryNames);
 	TArray64<uint8> SchemaBytes;
 	Writer.WriteSchemas(SchemaBytes);
 	TArray64<uint8> MemberBytes;

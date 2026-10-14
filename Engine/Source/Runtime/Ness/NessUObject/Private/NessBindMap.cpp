@@ -88,41 +88,41 @@ FBindId BindMapCustom(TMap<FBindId, FRefCountedMapBinding>& Cache, FMapProperty*
 {
 	// MakeMapBinding picks the binding type and whether defaults are bound from the property flag
 	check(bOverridable == Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic));
-	const FConcreteTypenameId MapTypename = bOverridable ? GUE.Templates.OverridableMap : GUE.Templates.Map;
+	const FConcreteTypenameId MapTypename = bOverridable ? GUEIds.Templates.OverridableMap : GUEIds.Templates.Map;
 
 	// Index custom delta binding struct name
 	FSplitStructId BothMap;
 	TArray<FInnerStruct, TInlineAllocator<4>> Inners;
 	if (Members.Key.RangeBindings.Num() + Members.Value.RangeBindings.Num() > 0)
 	{
-		FSplitType BothKey = Members.Key.IndexParameterName(GUE.Names);
-		FSplitType BothValue = Members.Value.IndexParameterName(GUE.Names);
+		FSplitType BothKey = Members.Key.IndexParameterName(GUEIds.Indexer);
+		FSplitType BothValue = Members.Value.IndexParameterName(GUEIds.Indexer);
 		checkf(BothKey.IsLowered() || BothValue.IsLowered(), TEXT("Key or Value is range-bound and should be type-erased / lowered"));
 		FType BindParams[2] = {BothKey.BindType, BothValue.BindType};
 		FType DeclParams[2] = {BothKey.DeclType, BothValue.DeclType};
 
-		BothMap = IndexSplitParametricUEStruct(GUE.Scopes.CoreUObject, MapTypename, BindParams, DeclParams);
+		BothMap = IndexSplitParametricUEStruct(GUEIds.Scopes.CoreUObject, MapTypename, BindParams, DeclParams);
 
-		Inners.Emplace(GUE.Members.Assign, PairId);
+		Inners.Emplace(GUEIds.Members.Assign, PairId);
 		if (BothKey.IsLowered())
 		{
-			Inners.Emplace(GUE.Members.Remove, GUE.Names.IndexBindId(BothKey.BindType));
+			Inners.Emplace(GUEIds.Members.Remove, GUEIds.Indexer.IndexBindId(BothKey.BindType));
 		}
-		Inners.Emplace(GUE.Members.Insert, PairId);
+		Inners.Emplace(GUEIds.Members.Insert, PairId);
 		if (bOverridable)
 		{
-			Inners.Emplace(GUE.Members.Modify, PairId);
+			Inners.Emplace(GUEIds.Members.Modify, PairId);
 		}
 	}
 	else
 	{
-		checkf(!Members.Key.IndexParameterName(GUE.Names).IsLowered(), TEXT("Only range-bound keys or values should be type-erased / lowered"));
-		checkf(!Members.Value.IndexParameterName(GUE.Names).IsLowered(), TEXT("Only range-bound keys or values should be type-erased / lowered"));
+		checkf(!Members.Key.IndexParameterName(GUEIds.Indexer).IsLowered(), TEXT("Only range-bound keys or values should be type-erased / lowered"));
+		checkf(!Members.Value.IndexParameterName(GUEIds.Indexer).IsLowered(), TEXT("Only range-bound keys or values should be type-erased / lowered"));
 
-		FParametricTypeId PairTypename = GUE.Names.Resolve(Members.Pair.InnermostId.Get().AsStruct()).Name.AsParametric();
-		TConstArrayView<FType> PairParams = GUE.Names.Resolve(PairTypename).GetParameters();
+		FParametricTypeId PairTypename = GUEIds.Indexer.Resolve(Members.Pair.InnermostId.Get().AsStruct()).Name.AsParametric();
+		TConstArrayView<FType> PairParams = GUEIds.Indexer.Resolve(PairTypename).GetParameters();
 		FType MapParams[2] = { PairParams[0], PairParams[1] }; // Local copy to avoid use-after-free
-		BothMap = FDualStructId(IndexParametricUEStruct(GUE.Scopes.CoreUObject, MapTypename, MapParams));
+		BothMap = FDualStructId(IndexParametricUEStruct(GUEIds.Scopes.CoreUObject, MapTypename, MapParams));
 	}
 
 	if (FRefCountedMapBinding* Cached = Cache.Find(BothMap.BindId))
@@ -154,9 +154,9 @@ FBindId FPairBindings::BindImpl(FMemberBinding Key, FMemberBinding Value)
 
 	// Index names, can be optimized by checking if KeyParam / BindParam IsLowered()
 	// or better checking if either one of them is a range
-	FSplitType KeyParam = Key.IndexParameterName(GUE.Names);
-	FSplitType ValueParam = Value.IndexParameterName(GUE.Names);
-	FBindId BindId(IndexParametricUEStruct(GUE.Scopes.CoreUObject, GUE.Templates.Pair, { KeyParam.BindType, ValueParam.BindType }));
+	FSplitType KeyParam = Key.IndexParameterName(GUEIds.Indexer);
+	FSplitType ValueParam = Value.IndexParameterName(GUEIds.Indexer);
+	FBindId BindId(IndexParametricUEStruct(GUEIds.Scopes.CoreUObject, GUEIds.Templates.Pair, { KeyParam.BindType, ValueParam.BindType }));
 
 	if (FRefCountedPair* Cached = Bindings.Find(BindId))
 	{
@@ -164,10 +164,10 @@ FBindId FPairBindings::BindImpl(FMemberBinding Key, FMemberBinding Value)
 		return BindId;
 	}
 
-	FDeclId DeclId(IndexParametricUEStruct(GUE.Scopes.CoreUObject, GUE.Templates.Pair, { KeyParam.DeclType, ValueParam.DeclType }));
+	FDeclId DeclId(IndexParametricUEStruct(GUEIds.Scopes.CoreUObject, GUEIds.Templates.Pair, { KeyParam.DeclType, ValueParam.DeclType }));
 
 	FMemberBinding KV[2] = { Key, Value };
-	FMemberId Members[2] = { GUE.Members.Key, GUE.Members.Value };
+	FMemberId Members[2] = { GUEIds.Members.Key, GUEIds.Members.Value };
 	FMemberSpec Specs[2] = { ToSpec(Key), ToSpec(Value) };
 
 	GUE.Schemas.BindStruct(BindId, KV, {DeclId, NoId, 0, EMemberPresence::RequireAll, Members, {Specs}});

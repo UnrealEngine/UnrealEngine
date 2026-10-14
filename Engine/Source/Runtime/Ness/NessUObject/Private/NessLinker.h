@@ -82,12 +82,12 @@ struct TCustomPropertyBindings
 	, WeakObjectPtr(Batch)
 	, LazyObjectPtr(Batch)
 	{
-		Bind(GUE.Structs.Name, Name);
-		Bind(GUE.Structs.ClassPtr, ObjectPtr); // TSubclassOf<> is essentially a TObjectPtr
-		Bind(GUE.Structs.ObjectPtr, ObjectPtr);
-		Bind(GUE.Structs.SoftObjectPtr, SoftObjectPtr);
-		Bind(GUE.Structs.WeakObjectPtr, WeakObjectPtr);
-		Bind(GUE.Structs.LazyObjectPtr, LazyObjectPtr);
+		Bind(GUEIds.Structs.Name, Name);
+		Bind(GUEIds.Structs.ClassPtr, ObjectPtr); // TSubclassOf<> is essentially a TObjectPtr
+		Bind(GUEIds.Structs.ObjectPtr, ObjectPtr);
+		Bind(GUEIds.Structs.SoftObjectPtr, SoftObjectPtr);
+		Bind(GUEIds.Structs.WeakObjectPtr, WeakObjectPtr);
+		Bind(GUEIds.Structs.LazyObjectPtr, LazyObjectPtr);
 	}
 
 	template<class Type>
@@ -150,7 +150,7 @@ struct FLinkerPropertyBindings
 	: TCustomPropertyBindings<FLinkerPropertyBatch>(Batch, Underlay)
 	, SoftObjectPath(Batch)
 	{
-		Bind(GUE.Structs.SoftObjectPath, SoftObjectPath);
+		Bind(GUEIds.Structs.SoftObjectPath, SoftObjectPath);
 	}
 	
 	TCustomPropertyBinding<FSoftObjectPath, FLinkerPropertyBatch> SoftObjectPath;

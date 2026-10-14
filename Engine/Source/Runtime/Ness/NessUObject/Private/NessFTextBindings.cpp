@@ -18,7 +18,7 @@ class FTextKindIds
 	static FStructId IndexUObjectStruct(FAnsiStringView Name)
 	{
 		FTypenameId Typename(FUEIds::IndexTypename(Name));
-		return FUEIds::IndexStruct({GUE.Scopes.CoreUObject, Typename});
+		return FUEIds::IndexStruct({GUEIds.Scopes.CoreUObject, Typename});
 	}
 
 	FTextKindIds()

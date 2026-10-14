@@ -25,16 +25,16 @@ static FBindId FlagsToCommonBindId(uint64 MaskedCastFlags)
 {
 	switch (MaskedCastFlags)
 	{
-		case CASTCLASS_FNameProperty:								return GUE.Structs.Name;
-		case CASTCLASS_FClassProperty | CASTCLASS_FObjectProperty:	return GUE.Structs.ClassPtr;
-		case CASTCLASS_FObjectProperty:								return GUE.Structs.ObjectPtr;
-		case CASTCLASS_FWeakObjectProperty:							return GUE.Structs.WeakObjectPtr;
-		case CASTCLASS_FSoftObjectProperty:							return GUE.Structs.SoftObjectPtr;
-		case CASTCLASS_FLazyObjectProperty:							return GUE.Structs.LazyObjectPtr;
-		case CASTCLASS_FDelegateProperty:							return GUE.Structs.Delegate;
-		case CASTCLASS_FMulticastInlineDelegateProperty:			return GUE.Structs.MulticastInlineDelegate;
-		case CASTCLASS_FTextProperty:								return GUE.Structs.Text;
-		case CASTCLASS_FFieldPathProperty:							return GUE.Structs.FieldPath;
+		case CASTCLASS_FNameProperty:								return GUEIds.Structs.Name;
+		case CASTCLASS_FClassProperty | CASTCLASS_FObjectProperty:	return GUEIds.Structs.ClassPtr;
+		case CASTCLASS_FObjectProperty:								return GUEIds.Structs.ObjectPtr;
+		case CASTCLASS_FWeakObjectProperty:							return GUEIds.Structs.WeakObjectPtr;
+		case CASTCLASS_FSoftObjectProperty:							return GUEIds.Structs.SoftObjectPtr;
+		case CASTCLASS_FLazyObjectProperty:							return GUEIds.Structs.LazyObjectPtr;
+		case CASTCLASS_FDelegateProperty:							return GUEIds.Structs.Delegate;
+		case CASTCLASS_FMulticastInlineDelegateProperty:			return GUEIds.Structs.MulticastInlineDelegate;
+		case CASTCLASS_FTextProperty:								return GUEIds.Structs.Text;
+		case CASTCLASS_FFieldPathProperty:							return GUEIds.Structs.FieldPath;
 		default:													break; // error
 	}
 
@@ -90,8 +90,8 @@ private:
 	{
 		if (!OwnerScope)
 		{
-			FType OwnerType = GUE.Names.Resolve(Owner);
-			OwnerScope = GUE.Names.NestFlatScope(OwnerType.Scope, {OwnerType.Name.AsConcrete().Id});
+			FType OwnerType = GUEIds.Indexer.Resolve(Owner);
+			OwnerScope = GUEIds.Indexer.NestFlatScope(OwnerType.Scope, {OwnerType.Name.AsConcrete().Id});
 		}
 
 		return OwnerScope.GetValue();
@@ -103,7 +103,7 @@ private:
 		{
 			UE_LOGFMT(LogNessUObject, Warning,
 				"Property '{Property}' in '{Owner}' is a '{Container}' of bitfield bools, which make no sense. Binding as range of bools.",
-				Property->GetFName(), *Property->GetOwnerStruct()->GetPathName(), GUE.Debug.Print(RangeBinding.GetBindName()));
+				Property->GetFName(), *Property->GetOwnerStruct()->GetPathName(), GUEIds.Debug.Print(RangeBinding.GetBindName()));
 			Inner.InnermostType = FMemberBindType(ReflectArithmetic<bool>);
 		}
 
@@ -125,7 +125,7 @@ private:
 	inline FMemberBinding BindAsStruct(FProperty* Property, UScriptStruct* Struct)
 	{
 		const FType Type = IndexType(GetEffectiveStruct(Struct));
-		const FBindId BindId = GUE.Names.IndexBindId(Type);
+		const FBindId BindId = GUEIds.Indexer.IndexBindId(Type);
 		return BindAsStruct(Property, BindId);
 	}
 
@@ -148,7 +148,7 @@ private:
 	inline FMemberBinding BindEnum(FEnumProperty* Property)
 	{
 		FMemberBinding Out(Property->GetOffset_ForInternal());
-		FEnumId Id = GUE.Names.IndexEnum(IndexType(Property->GetEnum()));
+		FEnumId Id = GUEIds.Indexer.IndexEnum(IndexType(Property->GetEnum()));
 		Out.InnermostId = FInnerId(Id);
 		FUnpackedLeafType Leaf = {ELeafType::Enum, WidthOfEnum(Property->GetEnum())};
 		Out.InnermostType = FMemberBindType(Leaf);
@@ -159,7 +159,7 @@ private:
 	{
 		if (const UEnum* Enum = Property->GetIntPropertyEnum())
 		{
-			OutEnumId = FInnerId(GUE.Names.IndexEnum(IndexType(Enum)));
+			OutEnumId = FInnerId(GUEIds.Indexer.IndexEnum(IndexType(Enum)));
 			return FLeafBindType(ELeafBindType::Enum, ELeafWidth::B8);
 		}
 		return FLeafBindType(ELeafBindType::IntU, ELeafWidth::B8);
@@ -289,15 +289,15 @@ private:
 		{
 			if (PropertyTypename == VerseFunctionProperty) // FVerseFunctionProperty
 			{
-				return BindAsStruct(Property, GUE.VersePrimitiveIds.Function);
+				return BindAsStruct(Property, GUEIds.VersePrimitiveIds.Function);
 			}
 			else if (PropertyTypename == VerseDynamicProperty) // FVerseDynamicProperty
 			{
-				return BindAsStruct(Property, GUE.VersePrimitiveIds.Dynamic);
+				return BindAsStruct(Property, GUEIds.VersePrimitiveIds.Dynamic);
 			}
 			else if (PropertyTypename == ReferenceProperty) // FReferenceProperty
 			{
-				return BindAsStruct(Property, GUE.VersePrimitiveIds.ReferencePropertyValue);
+				return BindAsStruct(Property, GUEIds.VersePrimitiveIds.ReferencePropertyValue);
 			}
 		}
 #endif
@@ -348,7 +348,7 @@ void FPropertyBinder::BindMember(FProperty* Property)
 {
 	Members.Emplace(BindProperty(Property));
 	Specs.Emplace(ToSpec(Members.Last()));
-	Names.Emplace(GUE.Names.NameMember(Property->GetFName()));
+	Names.Emplace(GUEIds.Indexer.NameMember(Property->GetFName()));
 	MemberFlags.Emplace(Property->PropertyFlags);
 }
 
@@ -482,7 +482,7 @@ void UnbindMember(FStructMemberBinding MemberStruct, FProperty* Prop)
 		return;
 	}
 
-	FType PropType = GUE.Names.Resolve(MemberStruct.Id);
+	FType PropType = GUEIds.Indexer.Resolve(MemberStruct.Id);
 	if (IsStaticArrayType(PropType))
 	{
 		UnbindStaticArray(MemberStruct.Id, Prop);
@@ -573,13 +573,13 @@ void UnbindMember(FMemberVisitor& It, FMemberId Name, const UStruct* Struct)
 		case EMemberKind::Range:
 		{
 			FRangeMemberBinding Range = It.GrabRange();
-			UnbindMember(Range, Struct->FindPropertyByName(GUE.Names.ResolveName(Name.Id).ToName()));
+			UnbindMember(Range, Struct->FindPropertyByName(GUEIds.Indexer.ResolveName(Name.Id).ToName()));
 			break;
 		}
 		case EMemberKind::Struct:
 		{
 			FStructMemberBinding Member = It.GrabStruct();
-			UnbindMember(Member, Struct->FindPropertyByName(GUE.Names.ResolveName(Name.Id).ToName()));
+			UnbindMember(Member, Struct->FindPropertyByName(GUEIds.Indexer.ResolveName(Name.Id).ToName()));
 			break;
 		}
 	}

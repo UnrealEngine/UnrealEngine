@@ -85,8 +85,8 @@ static FDualStructId GetPrimitivePropertyBindId(const FField* Property)
 	const uint32 Index = static_cast<uint32>(FMath::CountTrailingZeros64(Property->GetClass()->GetId()));
 	checkf(FPlatformMath::CountBits64(Property->GetClass()->GetId()) == 1, TEXT("'%s' (Id=%llx) is invalid"),
 		*Property->GetFullName(), Property->GetClass()->GetId());
-	checkf(GUE.Properties.PrimitiveIds[Index], TEXT("'%s' (Index=%u) is unbound"), *Property->GetFullName(), Index);
-	return FDualStructId(GUE.Properties.PrimitiveIds[Index].Get());
+	checkf(GUEIds.Properties.PrimitiveIds[Index], TEXT("'%s' (Index=%u) is unbound"), *Property->GetFullName(), Index);
+	return FDualStructId(GUEIds.Properties.PrimitiveIds[Index].Get());
 }
 
 static FInnerPropertyId MakeInnerProperty(const FField* Property)
@@ -101,35 +101,35 @@ static FInnerPropertyId MakeInnerProperty(const FField* Property, FDualStructId 
 
 static FDualStructId MakeParametricId(FDualStructId Id, TConstArrayView<FInnerPropertyId> Inners)
 {
-	FType Type = GUE.Names.Resolve(Id);
+	FType Type = GUEIds.Indexer.Resolve(Id);
 	TArray<FType, TInlineAllocator<2>> Params;
 	for (const FInnerPropertyId& Inner : Inners)
 	{
-		Params.Add(GUE.Names.Resolve(Inner.Id));
+		Params.Add(GUEIds.Indexer.Resolve(Inner.Id));
 	}
-	return FDualStructId(GUE.Names.IndexStruct(GUE.Names.MakeParametricType(Type, Params)));
+	return FDualStructId(GUEIds.Indexer.IndexStruct(GUEIds.Indexer.MakeParametricType(Type, Params)));
 }
 
 static FInnerPropertyId MakeInnerProperty(FType InnerType)
 {
 	const FConcreteTypenameId ConcreteName = InnerType.Name.IsParametric()
-		? GUE.Names.Resolve(InnerType.Name.AsParametric()).Name.Get()
+		? GUEIds.Indexer.Resolve(InnerType.Name.AsParametric()).Name.Get()
 		: InnerType.Name.AsConcrete();
 
-	return { GUE.Names.ResolveName(ConcreteName.Id).ToName(), FDualStructId(GUE.Names.IndexStruct(InnerType)) };
+	return { GUEIds.Indexer.ResolveName(ConcreteName.Id).ToName(), FDualStructId(GUEIds.Indexer.IndexStruct(InnerType)) };
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FPropertyBinding::FPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 	: PropertyFlagsId(GetEnumId<Ids, EPropertyFlags>())
-	, LifetimeConditionId(Ids::IndexEnum(GUE.Scopes.CoreUObject, "ELifetimeCondition")) // too early for GUE.DynamicIds.GetEnum
+	, LifetimeConditionId(Ids::IndexEnum(GUEIds.Scopes.CoreUObject, "ELifetimeCondition")) // too early for GUE.DynamicIds.GetEnum
 #if WITH_METADATA
 	, MetaDataMapSerializer(Spec, MakeArrayView(&MemberIds[M::MetaDataMap], 1))
 #endif
 {
 	// All FFields are FProperties so we can fold all FField members here for simplicity and efficiency
-	Spec.Members[M::NamePrivate] = GUE.Structs.Name;
+	Spec.Members[M::NamePrivate] = GUEIds.Structs.Name;
 	Spec.Members[M::ArrayDim] = Specify<int32>();
 	Spec.Members[M::ElementSize] = Specify<int32>();
 	Spec.Members[M::PropertyFlags] = Specify<EPropertyFlags>(PropertyFlagsId);
@@ -144,7 +144,7 @@ FPropertyBinding::FPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 void FPropertyBinding::Save(FMemberBuilder& Dst, const FProperty& Src, const FProperty*, const FSaveContext& Ctx) const
 {
 	using namespace FProperty_Private;
-	Dst.AddStruct(MemberIds[M::NamePrivate], GUE.Structs.Name, SaveStruct(&Src.NamePrivate, GUE.Structs.Name, Ctx));
+	Dst.AddStruct(MemberIds[M::NamePrivate], GUEIds.Structs.Name, SaveStruct(&Src.NamePrivate, GUEIds.Structs.Name, Ctx));
 	// Todo: Implement member-wise delta-serialization, depends on new SaveMemberDelta api
 	Dst.Add(MemberIds[M::ArrayDim], Src.ArrayDim);
 	Dst.Add(MemberIds[M::ElementSize], Src.*_ElementSize);
@@ -191,7 +191,7 @@ void FPropertyBinding::Load(FProperty& Dst, FStructLoadView Src, ECustomLoadMeth
 
 FBoolPropertyBinding::FBoolPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
-	Spec.Super = GUE.Properties.Property;
+	Spec.Super = GUEIds.Properties.Property;
 	Spec.Members[M::FieldSize] = Specify<uint8>();
 	Spec.Members[M::ByteOffset] = Specify<uint8>();
 	Spec.Members[M::ByteMask] = Specify<uint8>();
@@ -201,7 +201,7 @@ FBoolPropertyBinding::FBoolPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 void FBoolPropertyBinding::Save(FMemberBuilder& Dst, const FBoolProperty& Src, const FBoolProperty* Default, const FSaveContext& Ctx) const
 {
 	using namespace FBoolProperty_Private;
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Properties.Property, Ctx);
+	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUEIds.Properties.Property, Ctx);
 	Dst.Add(MemberIds[M::FieldSize], Src.*_FieldSize);
 	Dst.Add(MemberIds[M::ByteOffset], Src.*_ByteOffset);
 	Dst.Add(MemberIds[M::ByteMask], Src.*_ByteMask);
@@ -222,14 +222,14 @@ void FBoolPropertyBinding::Load(FBoolProperty& Dst, FStructLoadView Src, ECustom
 
 FStructPropertyBinding::FStructPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
-	Spec.Super = GUE.Properties.Property;
-	Spec.Members[M::Struct] = GUE.Structs.ObjectPtr;
+	Spec.Super = GUEIds.Properties.Property;
+	Spec.Members[M::Struct] = GUEIds.Structs.ObjectPtr;
 }
 
 void FStructPropertyBinding::Save(FMemberBuilder& Dst, const FStructProperty& Src, const FStructProperty* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Properties.Property, Ctx);
-	Dst.AddStruct(MemberIds[M::Struct], GUE.Structs.ObjectPtr, SaveStruct(&Src.Struct, GUE.Structs.ObjectPtr, Ctx));
+	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUEIds.Properties.Property, Ctx);
+	Dst.AddStruct(MemberIds[M::Struct], GUEIds.Structs.ObjectPtr, SaveStruct(&Src.Struct, GUEIds.Structs.ObjectPtr, Ctx));
 }
 
 void FStructPropertyBinding::Load(FStructProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
@@ -242,14 +242,14 @@ void FStructPropertyBinding::Load(FStructProperty& Dst, FStructLoadView Src, ECu
 
 FClassPropertyBinding::FClassPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
-	Spec.Super = GUE.Properties.ObjectPropertyBase;
-	Spec.Members[M::MetaClass] = GUE.Structs.ObjectPtr;
+	Spec.Super = GUEIds.Properties.ObjectPropertyBase;
+	Spec.Members[M::MetaClass] = GUEIds.Structs.ObjectPtr;
 }
 
 void FClassPropertyBinding::Save(FMemberBuilder& Dst, const FClassProperty& Src, const FClassProperty* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Properties.ObjectPropertyBase, Ctx);
-	Dst.AddStruct(MemberIds[M::MetaClass], GUE.Structs.ObjectPtr, SaveStruct(&Src.MetaClass, GUE.Structs.ObjectPtr, Ctx));
+	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUEIds.Properties.ObjectPropertyBase, Ctx);
+	Dst.AddStruct(MemberIds[M::MetaClass], GUEIds.Structs.ObjectPtr, SaveStruct(&Src.MetaClass, GUEIds.Structs.ObjectPtr, Ctx));
 }
 
 void FClassPropertyBinding::Load(FClassProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
@@ -269,14 +269,14 @@ void FClassPropertyBinding::Load(FClassProperty& Dst, FStructLoadView Src, ECust
 
 FInterfacePropertyBinding::FInterfacePropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
-	Spec.Super = GUE.Properties.Property;
-	Spec.Members[M::InterfaceClass] = GUE.Structs.ObjectPtr;
+	Spec.Super = GUEIds.Properties.Property;
+	Spec.Members[M::InterfaceClass] = GUEIds.Structs.ObjectPtr;
 }
 
 void FInterfacePropertyBinding::Save(FMemberBuilder& Dst, const FInterfaceProperty& Src, const FInterfaceProperty* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Properties.Property, Ctx);
-	Dst.AddStruct(MemberIds[M::InterfaceClass], GUE.Structs.ObjectPtr, SaveStruct(&Src.InterfaceClass, GUE.Structs.ObjectPtr, Ctx));
+	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUEIds.Properties.Property, Ctx);
+	Dst.AddStruct(MemberIds[M::InterfaceClass], GUEIds.Structs.ObjectPtr, SaveStruct(&Src.InterfaceClass, GUEIds.Structs.ObjectPtr, Ctx));
 }
 
 void FInterfacePropertyBinding::Load(FInterfaceProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
@@ -289,14 +289,14 @@ void FInterfacePropertyBinding::Load(FInterfaceProperty& Dst, FStructLoadView Sr
 
 FObjectPropertyBaseBinding::FObjectPropertyBaseBinding(TPropertySpecifier<NumMembers>& Spec)
 {
-	Spec.Super = GUE.Properties.Property;
-	Spec.Members[M::PropertyClass] = GUE.Structs.ObjectPtr;
+	Spec.Super = GUEIds.Properties.Property;
+	Spec.Members[M::PropertyClass] = GUEIds.Structs.ObjectPtr;
 }
 
 void FObjectPropertyBaseBinding::Save(FMemberBuilder& Dst, const FObjectPropertyBase& Src, const FObjectPropertyBase* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Properties.Property, Ctx);
-	Dst.AddStruct(MemberIds[M::PropertyClass], GUE.Structs.ObjectPtr, SaveStruct(&Src.PropertyClass, GUE.Structs.ObjectPtr, Ctx));
+	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUEIds.Properties.Property, Ctx);
+	Dst.AddStruct(MemberIds[M::PropertyClass], GUEIds.Structs.ObjectPtr, SaveStruct(&Src.PropertyClass, GUEIds.Structs.ObjectPtr, Ctx));
 }
 
 void FObjectPropertyBaseBinding::Load(FObjectPropertyBase& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
@@ -309,14 +309,14 @@ void FObjectPropertyBaseBinding::Load(FObjectPropertyBase& Dst, FStructLoadView 
 
 FSoftClassPropertyBinding::FSoftClassPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
-	Spec.Super = GUE.Properties.SoftObjectProperty;
-	Spec.Members[M::MetaClass] = GUE.Structs.ObjectPtr;
+	Spec.Super = GUEIds.Properties.SoftObjectProperty;
+	Spec.Members[M::MetaClass] = GUEIds.Structs.ObjectPtr;
 }
 
 void FSoftClassPropertyBinding::Save(FMemberBuilder& Dst, const FSoftClassProperty& Src, const FSoftClassProperty* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Properties.SoftObjectProperty, Ctx);
-	Dst.AddStruct(MemberIds[M::MetaClass], GUE.Structs.ObjectPtr, SaveStruct(&Src.MetaClass, GUE.Structs.ObjectPtr, Ctx));
+	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUEIds.Properties.SoftObjectProperty, Ctx);
+	Dst.AddStruct(MemberIds[M::MetaClass], GUEIds.Structs.ObjectPtr, SaveStruct(&Src.MetaClass, GUEIds.Structs.ObjectPtr, Ctx));
 }
 
 void FSoftClassPropertyBinding::Load(FSoftClassProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
@@ -329,15 +329,15 @@ void FSoftClassPropertyBinding::Load(FSoftClassProperty& Dst, FStructLoadView Sr
 
 FFieldPathPropertyBinding::FFieldPathPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
-	Spec.Super = GUE.Properties.Property;
-	Spec.Members[M::PropertyClass] = GUE.Structs.Name;
+	Spec.Super = GUEIds.Properties.Property;
+	Spec.Members[M::PropertyClass] = GUEIds.Structs.Name;
 }
 
 void FFieldPathPropertyBinding::Save(FMemberBuilder& Dst, const FFieldPathProperty& Src, const FFieldPathProperty*, const FSaveContext& Ctx) const
 {
-	SaveSuper(Dst, &Src, GUE.Properties.Property, Ctx);
+	SaveSuper(Dst, &Src, GUEIds.Properties.Property, Ctx);
 	FName ClassName = Src.PropertyClass ? Src.PropertyClass->GetFName() : FName();
-	Dst.AddStruct(MemberIds[M::PropertyClass], GUE.Structs.Name, SaveStruct(&ClassName, GUE.Structs.Name, Ctx));
+	Dst.AddStruct(MemberIds[M::PropertyClass], GUEIds.Structs.Name, SaveStruct(&ClassName, GUEIds.Structs.Name, Ctx));
 }
 
 void FFieldPathPropertyBinding::Load(FFieldPathProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
@@ -352,14 +352,14 @@ void FFieldPathPropertyBinding::Load(FFieldPathProperty& Dst, FStructLoadView Sr
 
 FDelegatePropertyBinding::FDelegatePropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
-	Spec.Super = GUE.Properties.Property;
-	Spec.Members[M::SignatureFunction] = GUE.Structs.ObjectPtr;
+	Spec.Super = GUEIds.Properties.Property;
+	Spec.Members[M::SignatureFunction] = GUEIds.Structs.ObjectPtr;
 }
 
 void FDelegatePropertyBinding::Save(FMemberBuilder& Dst, const FDelegateProperty& Src, const FDelegateProperty*, const FSaveContext& Ctx) const
 {
-	SaveSuper(Dst, &Src, GUE.Properties.Property, Ctx);
-	Dst.AddStruct(MemberIds[M::SignatureFunction], GUE.Structs.ObjectPtr, SaveStruct(&Src.SignatureFunction, GUE.Structs.ObjectPtr, Ctx));
+	SaveSuper(Dst, &Src, GUEIds.Properties.Property, Ctx);
+	Dst.AddStruct(MemberIds[M::SignatureFunction], GUEIds.Structs.ObjectPtr, SaveStruct(&Src.SignatureFunction, GUEIds.Structs.ObjectPtr, Ctx));
 }
 
 void FDelegatePropertyBinding::Load(FDelegateProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
@@ -372,14 +372,14 @@ void FDelegatePropertyBinding::Load(FDelegateProperty& Dst, FStructLoadView Src,
 
 FMulticastDelegatePropertyBinding::FMulticastDelegatePropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
-	Spec.Super = GUE.Properties.Property;
-	Spec.Members[M::SignatureFunction] = GUE.Structs.ObjectPtr;
+	Spec.Super = GUEIds.Properties.Property;
+	Spec.Members[M::SignatureFunction] = GUEIds.Structs.ObjectPtr;
 }
 
 void FMulticastDelegatePropertyBinding::Save(FMemberBuilder& Dst, const FMulticastDelegateProperty& Src, const FMulticastDelegateProperty*, const FSaveContext& Ctx) const
 {
-	SaveSuper(Dst, &Src, GUE.Properties.Property, Ctx);
-	Dst.AddStruct(MemberIds[M::SignatureFunction], GUE.Structs.ObjectPtr, SaveStruct(&Src.SignatureFunction, GUE.Structs.ObjectPtr, Ctx));
+	SaveSuper(Dst, &Src, GUEIds.Properties.Property, Ctx);
+	Dst.AddStruct(MemberIds[M::SignatureFunction], GUEIds.Structs.ObjectPtr, SaveStruct(&Src.SignatureFunction, GUEIds.Structs.ObjectPtr, Ctx));
 }
 
 void FMulticastDelegatePropertyBinding::Load(FMulticastDelegateProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
@@ -392,16 +392,16 @@ void FMulticastDelegatePropertyBinding::Load(FMulticastDelegateProperty& Dst, FS
 
 FVerseStringPropertyBinding::FVerseStringPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
-	Spec.Super = GUE.Properties.Property;
-	Spec.Members[M::InnerClass] = GUE.Structs.Name;
+	Spec.Super = GUEIds.Properties.Property;
+	Spec.Members[M::InnerClass] = GUEIds.Structs.Name;
 	Spec.Members[M::Inner] = SpecDynamicStruct; // Todo: Make FVerseStringPropertyBinding parametric too?
 }
 
 void FVerseStringPropertyBinding::Save(FMemberBuilder& Dst, const FVerseStringProperty& Src, const FVerseStringProperty* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Properties.Property, Ctx);
+	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUEIds.Properties.Property, Ctx);
 	const FName InnerClass = Src.Inner->GetClass()->GetFName();
-	Dst.AddStruct(MemberIds[M::InnerClass], GUE.Structs.Name, SaveStruct(&InnerClass, GUE.Structs.Name, Ctx));
+	Dst.AddStruct(MemberIds[M::InnerClass], GUEIds.Structs.Name, SaveStruct(&InnerClass, GUEIds.Structs.Name, Ctx));
 	const FDualStructId InnerId = GUE.Factories->Fields.Get(Src.Inner);
 	Dst.AddStruct(MemberIds[M::Inner], InnerId, SaveStruct(Src.Inner, InnerId, Ctx));
 }
@@ -422,15 +422,15 @@ void FVerseStringPropertyBinding::Load(FVerseStringProperty& Dst, FStructLoadVie
 
 FVerseFunctionPropertyBinding::FVerseFunctionPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
-	Spec.Super = GUE.Properties.Property;
-	Spec.Members[M::SignatureFunction] = GUE.Structs.ObjectPtr;
+	Spec.Super = GUEIds.Properties.Property;
+	Spec.Members[M::SignatureFunction] = GUEIds.Structs.ObjectPtr;
 }
 
 void FVerseFunctionPropertyBinding::Save(FMemberBuilder& Dst, const FVerseFunctionProperty& Src, const FVerseFunctionProperty*, const FSaveContext& Ctx) const
 {
 	using namespace FVerseFunctionProperty_Private;
-	SaveSuper(Dst, &Src, GUE.Properties.Property, Ctx);
-	Dst.AddStruct(MemberIds[M::SignatureFunction], GUE.Structs.ObjectPtr, SaveStruct(&(Src.*_SignatureFunction), GUE.Structs.ObjectPtr, Ctx));
+	SaveSuper(Dst, &Src, GUEIds.Properties.Property, Ctx);
+	Dst.AddStruct(MemberIds[M::SignatureFunction], GUEIds.Structs.ObjectPtr, SaveStruct(&(Src.*_SignatureFunction), GUEIds.Structs.ObjectPtr, Ctx));
 }
 
 void FVerseFunctionPropertyBinding::Load(FVerseFunctionProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
@@ -444,7 +444,7 @@ void FVerseFunctionPropertyBinding::Load(FVerseFunctionProperty& Dst, FStructLoa
 
 FVerseClassPropertyBinding::FVerseClassPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
-	Spec.Super = GUE.Properties.ClassProperty;
+	Spec.Super = GUEIds.Properties.ClassProperty;
 	Spec.Members[M::bRequiresConcrete] = Specify<bool>();
 	Spec.Members[M::bRequiresCastable] = Specify<bool>();
 }
@@ -452,7 +452,7 @@ FVerseClassPropertyBinding::FVerseClassPropertyBinding(TPropertySpecifier<NumMem
 void FVerseClassPropertyBinding::Save(FMemberBuilder& Dst, const FVerseClassProperty& Src, const FVerseClassProperty* Default, const FSaveContext& Ctx) const
 {
 	using namespace FVerseClassProperty_Private;
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Properties.ClassProperty, Ctx);
+	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUEIds.Properties.ClassProperty, Ctx);
 	Dst.Add(MemberIds[M::bRequiresConcrete], Src.*_bRequiresConcrete);
 	Dst.Add(MemberIds[M::bRequiresCastable], Src.*_bRequiresCastable);
 }
@@ -480,7 +480,7 @@ void FArrayPropertyBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, FBa
 {
 	const FArrayProperty& Property = *static_cast<const FArrayProperty*>(Src);
 	const FArrayProperty* Default = static_cast<const FArrayProperty*>(Base.Get());
-	SaveSuperDelta(Dst, &Property, Base.Super(), GUE.Properties.Property, Ctx);
+	SaveSuperDelta(Dst, &Property, Base.Super(), GUEIds.Properties.Property, Ctx);
 	// Todo: Replace with new SaveMemberDelta api
 	Dst.AddStruct(MemberIds[M::Inner], Inner.Id,
 		SaveStructDelta(Property.Inner, FBaseline{Default ? Default->Inner : nullptr}, Inner.Id, Ctx));
@@ -511,7 +511,7 @@ void FSetPropertyBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, FBase
 {
 	const FSetProperty& Property = *static_cast<const FSetProperty*>(Src);
 	const FSetProperty* Default = static_cast<const FSetProperty*>(Base.Get());
-	SaveSuperDelta(Dst, &Property, Base.Super(), GUE.Properties.Property, Ctx);
+	SaveSuperDelta(Dst, &Property, Base.Super(), GUEIds.Properties.Property, Ctx);
 	Dst.AddStruct(MemberIds[M::Element], Element.Id,
 		SaveStructDelta(Property.ElementProp, FBaseline{Default ? Default->ElementProp : nullptr}, Element.Id, Ctx));
 }
@@ -542,7 +542,7 @@ void FMapPropertyBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, FBase
 {
 	const FMapProperty& Property = *static_cast<const FMapProperty*>(Src);
 	const FMapProperty* Default = static_cast<const FMapProperty*>(Base.Get());
-	SaveSuperDelta(Dst, &Property, Base.Super(), GUE.Properties.Property, Ctx);
+	SaveSuperDelta(Dst, &Property, Base.Super(), GUEIds.Properties.Property, Ctx);
 	Dst.AddStruct(MemberIds[M::Key], Key.Id,
 		SaveStructDelta(Property.KeyProp, FBaseline{Default ? Default->KeyProp : nullptr}, Key.Id, Ctx));
 	Dst.AddStruct(MemberIds[M::Value], Value.Id,
@@ -578,7 +578,7 @@ void FOptionalPropertyBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, 
 {
 	const FOptionalProperty& Property = *static_cast<const FOptionalProperty*>(Src);
 	const FOptionalProperty* Default = static_cast<const FOptionalProperty*>(Base.Get());
-	SaveSuperDelta(Dst, &Property, Base.Super(), GUE.Properties.Property, Ctx);
+	SaveSuperDelta(Dst, &Property, Base.Super(), GUEIds.Properties.Property, Ctx);
 	Dst.AddStruct(MemberIds[M::Value], Value.Id,
 		SaveStructDelta(Property.GetValueProperty(), FBaseline{Default ? Default->GetValueProperty() : nullptr}, Value.Id, Ctx));
 }
@@ -599,14 +599,14 @@ void FOptionalPropertyBinding::LoadCustom(void* Dst, FStructLoadView Src, ECusto
 
 FBytePropertyBinding::FBytePropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
-	Spec.Super = GUE.Properties.Property;
-	Spec.Members[M::Enum] = GUE.Structs.ObjectPtr;
+	Spec.Super = GUEIds.Properties.Property;
+	Spec.Members[M::Enum] = GUEIds.Structs.ObjectPtr;
 }
 
 void FBytePropertyBinding::Save(FMemberBuilder& Dst, const FByteProperty& Src, const FByteProperty* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Properties.Property, Ctx);
-	Dst.AddStruct(MemberIds[M::Enum], GUE.Structs.ObjectPtr, SaveStruct(&Src.Enum, GUE.Structs.ObjectPtr, Ctx));
+	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUEIds.Properties.Property, Ctx);
+	Dst.AddStruct(MemberIds[M::Enum], GUEIds.Structs.ObjectPtr, SaveStruct(&Src.Enum, GUEIds.Structs.ObjectPtr, Ctx));
 }
 
 void FBytePropertyBinding::Load(FByteProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
@@ -621,7 +621,7 @@ void FBytePropertyBinding::Load(FByteProperty& Dst, FStructLoadView Src, ECustom
 
 FEnumPropertyBinding::FEnumPropertyBinding(FInnerPropertyId InUnderlying)
 	: Underlying(InUnderlying)
-	, MemberSpecs(Underlying.Id, GUE.Structs.ObjectPtr)
+	, MemberSpecs(Underlying.Id, GUEIds.Structs.ObjectPtr)
 {}
 
 void FEnumPropertyBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx)
@@ -629,10 +629,10 @@ void FEnumPropertyBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, FBas
 	using namespace FEnumProperty_Private;
 	const FEnumProperty& Property = *static_cast<const FEnumProperty*>(Src);
 	const FEnumProperty* Default = static_cast<const FEnumProperty*>(Base.Get());
-	SaveSuper(Dst, &Property, GUE.Properties.Property, Ctx);
+	SaveSuper(Dst, &Property, GUEIds.Properties.Property, Ctx);
 	Dst.AddStruct(MemberIds[M::Underlying], Underlying.Id,
 		SaveStructDelta(Property.*_UnderlyingProp, FBaseline{Default ? Default->*_UnderlyingProp : nullptr}, Underlying.Id, Ctx));
-	Dst.AddStruct(MemberIds[M::Enum], GUE.Structs.ObjectPtr, SaveStruct(&(Property.*_Enum), GUE.Structs.ObjectPtr, Ctx));
+	Dst.AddStruct(MemberIds[M::Enum], GUEIds.Structs.ObjectPtr, SaveStruct(&(Property.*_Enum), GUEIds.Structs.ObjectPtr, Ctx));
 }
 
 void FEnumPropertyBinding::LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const
@@ -698,9 +698,9 @@ void UEnumBinding::Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method
 UStructBinding::UStructBinding(TPropertySpecifier<NumMembers>& Spec)
 : StructChildPropertyId(GetStructDualId<Ids, FStructChildProperty>())
 {
-	Spec.Members[M::SuperStruct] = GUE.Structs.ObjectPtr;
+	Spec.Members[M::SuperStruct] = GUEIds.Structs.ObjectPtr;
 	// Children is an array of UFields, these are always UFunction references
-	Spec.Members[M::Children] = DefaultRangeOf(GUE.Structs.ObjectPtr);
+	Spec.Members[M::Children] = DefaultRangeOf(GUEIds.Structs.ObjectPtr);
 	// ChildProperties is a linked list of FField, save as a range of FStructChildProperty
 	Spec.Members[M::ChildProperties] = DefaultRangeOf(StructChildPropertyId);
 }
@@ -734,10 +734,10 @@ FTypedRange UStructBinding::SaveChildPropertiesStatic(FBindId Id, FField* ChildP
 
 void UStructBinding::Save(FMemberBuilder& Dst, const UStruct& Src, const UStruct*, const FSaveContext& Ctx) const
 {
-	Dst.AddStruct(MemberIds[M::SuperStruct], GUE.Structs.ObjectPtr, SaveStruct(&(Src.*GSuperStruct), GUE.Structs.ObjectPtr, Ctx));
+	Dst.AddStruct(MemberIds[M::SuperStruct], GUEIds.Structs.ObjectPtr, SaveStruct(&(Src.*GSuperStruct), GUEIds.Structs.ObjectPtr, Ctx));
 	if (Src.Children)
 	{
-		Dst.AddRange(MemberIds[M::Children], SaveChildrenStatic(GUE.Structs.ObjectPtr, Src.Children, Ctx));
+		Dst.AddRange(MemberIds[M::Children], SaveChildrenStatic(GUEIds.Structs.ObjectPtr, Src.Children, Ctx));
 	}
 	if (Src.ChildProperties)
 	{
@@ -829,12 +829,12 @@ UClassBinding::UClassBinding(TPropertySpecifier<NumMembers>& Spec)
 : ClassFlagsId(GetEnumId<Ids, EClassFlags>())
 , ImplementedInterfaceId(GetStructDualId<Ids, FImplementedInterface>())
 {
-	Spec.Super = GUE.Structs.Struct;
+	Spec.Super = GUEIds.Structs.Struct;
 	Spec.Members[M::ClassFlags] = Specify<EClassFlags>(ClassFlagsId);
-	Spec.Members[M::ClassWithin] = GUE.Structs.ObjectPtr;
-	Spec.Members[M::ClassConfigName] = GUE.Structs.Name;
+	Spec.Members[M::ClassWithin] = GUEIds.Structs.ObjectPtr;
+	Spec.Members[M::ClassConfigName] = GUEIds.Structs.Name;
 #if WITH_EDITORONLY_DATA
-	Spec.Members[M::ClassGeneratedBy] = GUE.Structs.ObjectPtr;
+	Spec.Members[M::ClassGeneratedBy] = GUEIds.Structs.ObjectPtr;
 #endif
 	Spec.Members[M::Interfaces] = DefaultRangeOf(ImplementedInterfaceId);
 }
@@ -861,13 +861,13 @@ void UClassBinding::LoadInterfacesStatic(TArray<FImplementedInterface>& Interfac
 
 void UClassBinding::Save(FMemberBuilder& Dst, const UClass& Src, const UClass* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Structs.Struct, Ctx);
+	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUEIds.Structs.Struct, Ctx);
 	EClassFlags SavedClassFlags = Src.ClassFlags & ~CLASS_ShouldNeverBeLoaded;
 	Dst.AddEnum(MemberIds[M::ClassFlags], ClassFlagsId, SavedClassFlags);
-	Dst.AddStruct(MemberIds[M::ClassWithin], GUE.Structs.ObjectPtr, SaveStruct(&Src.ClassWithin, GUE.Structs.ObjectPtr, Ctx));
-	Dst.AddStruct(MemberIds[M::ClassConfigName], GUE.Structs.Name, SaveStruct(&Src.ClassConfigName, GUE.Structs.Name, Ctx));
+	Dst.AddStruct(MemberIds[M::ClassWithin], GUEIds.Structs.ObjectPtr, SaveStruct(&Src.ClassWithin, GUEIds.Structs.ObjectPtr, Ctx));
+	Dst.AddStruct(MemberIds[M::ClassConfigName], GUEIds.Structs.Name, SaveStruct(&Src.ClassConfigName, GUEIds.Structs.Name, Ctx));
 #if WITH_EDITORONLY_DATA
-	Dst.AddStruct(MemberIds[M::ClassGeneratedBy], GUE.Structs.ObjectPtr, SaveStruct(&Src.ClassGeneratedBy, GUE.Structs.ObjectPtr, Ctx));
+	Dst.AddStruct(MemberIds[M::ClassGeneratedBy], GUEIds.Structs.ObjectPtr, SaveStruct(&Src.ClassGeneratedBy, GUEIds.Structs.ObjectPtr, Ctx));
 #endif
 	if (Src.Interfaces.Num())
 	{
@@ -927,17 +927,17 @@ void UClassBinding::Load(UClass& Dst, FStructLoadView Src, ECustomLoadMethod Met
 UFunctionBinding::UFunctionBinding(TPropertySpecifier<NumMembers>& Spec)
 : FunctionFlagsId(GetEnumId<Ids, EFunctionFlags>())
 {
-	Spec.Super = GUE.Structs.Struct;
+	Spec.Super = GUEIds.Structs.Struct;
 	Spec.Members[M::FunctionFlags] = Specify<EFunctionFlags>(FunctionFlagsId);
-	Spec.Members[M::EventGraphFunction] = GUE.Structs.ObjectPtr;
+	Spec.Members[M::EventGraphFunction] = GUEIds.Structs.ObjectPtr;
 	Spec.Members[M::EventGraphCallOffset] = Specify<int32>();
 }
 
 void UFunctionBinding::Save(FMemberBuilder& Dst, const UFunction& Src, const UFunction* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Structs.Struct, Ctx);
+	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUEIds.Structs.Struct, Ctx);
 	Dst.AddEnum(MemberIds[M::FunctionFlags], FunctionFlagsId, Src.FunctionFlags);
-	Dst.AddStruct(MemberIds[M::EventGraphFunction], GUE.Structs.ObjectPtr, SaveStruct(&Src.EventGraphFunction, GUE.Structs.ObjectPtr, Ctx));
+	Dst.AddStruct(MemberIds[M::EventGraphFunction], GUEIds.Structs.ObjectPtr, SaveStruct(&Src.EventGraphFunction, GUEIds.Structs.ObjectPtr, Ctx));
 	Dst.Add(MemberIds[M::EventGraphCallOffset], Src.EventGraphCallOffset);
 }
 
@@ -955,13 +955,13 @@ void UFunctionBinding::Load(UFunction& Dst, FStructLoadView Src, ECustomLoadMeth
 UScriptStructBinding::UScriptStructBinding(TPropertySpecifier<NumMembers>& Spec)
 : StructFlagsId(GetEnumId<Ids, EStructFlags>())
 {
-	Spec.Super = GUE.Structs.Struct;
+	Spec.Super = GUEIds.Structs.Struct;
 	Spec.Members[M::StructFlags] = Specify<EStructFlags>(StructFlagsId);
 }
 
 void UScriptStructBinding::Save(FMemberBuilder& Dst, const UScriptStruct& Src, const UScriptStruct* Default, const FSaveContext& Ctx) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Structs.Struct, Ctx);
+	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUEIds.Structs.Struct, Ctx);
 	EStructFlags SavedStructFlags = EStructFlags(Src.StructFlags & ~STRUCT_ComputedFlags);
 	Dst.AddEnum(MemberIds[M::StructFlags], StructFlagsId, SavedStructFlags);
 }
@@ -981,14 +981,14 @@ void UScriptStructBinding::Load(UScriptStruct& Dst, FStructLoadView Src, ECustom
 static FProperty* ConstructDefaultProperty(FInnerPropertyId Inner, FFieldVariant Owner)
 {
 	FProperty* Property = CastField<FProperty>(FField::Construct(Inner.Name, Owner, FName()));
-	const FType Type = GUE.Names.Resolve(Inner.Id);
+	const FType Type = GUEIds.Indexer.Resolve(Inner.Id);
 	if (!Type.Name.IsParametric())
 	{
 		return Property;
 	}
 
 	// MakeInnerProperty may index new names and invalidate the parameter view
-	const TArray<FType, TInlineAllocator<2>> Parameters(GUE.Names.Resolve(Type.Name.AsParametric()).GetParameters());
+	const TArray<FType, TInlineAllocator<2>> Parameters(GUEIds.Indexer.Resolve(Type.Name.AsParametric()).GetParameters());
 	const uint64 Flags = Property->GetCastFlags();
 	if (HasAny<CASTCLASS_FEnumProperty>(Flags))
 	{
@@ -1026,14 +1026,14 @@ FDualStructId FFieldBindings::BindEnum(FInnerPropertyId Underlying)
 
 	// Todo: Ownership / memory leak
 	FEnumPropertyBinding& Binding = *new FEnumPropertyBinding(Underlying);
-	FDualStructId ParametricId = MakeParametricId(GUE.Properties.EnumProperty, {&Underlying, 1});
+	FDualStructId ParametricId = MakeParametricId(GUEIds.Properties.EnumProperty, {&Underlying, 1});
 
 	using namespace FEnumProperty_Private;
 	TUniquePtr<FEnumProperty> DefaultProp(new FEnumProperty(FFieldVariant{}, FName{}));
 	(*DefaultProp).*_UnderlyingProp = CastField<FNumericProperty>(ConstructDefaultProperty(Underlying, DefaultProp.Get()));
 
 	GUE.Customs.BindStruct(ParametricId, Binding,
-		{ ParametricId, GUE.Properties.Property, 0, EMemberPresence::AllowSparse, Binding.MemberIds, Binding.MemberSpecs }, {});
+		{ ParametricId, GUEIds.Properties.Property, 0, EMemberPresence::AllowSparse, Binding.MemberIds, Binding.MemberSpecs }, {});
 	GUE.Defaults.BindStatic(ParametricId, DefaultProp.Get());
 	DefaultProperties.Emplace(DefaultProp.Release());
 	EnumBindings.Add(Underlying.Id, ParametricId);
@@ -1049,13 +1049,13 @@ FDualStructId FFieldBindings::BindArray(FInnerPropertyId Inner)
 
 	// Todo: Ownership / memory leak
 	FArrayPropertyBinding& Binding = *new FArrayPropertyBinding(Inner);
-	FDualStructId ParametricId = MakeParametricId(GUE.Properties.ArrayProperty, {&Inner, 1});
+	FDualStructId ParametricId = MakeParametricId(GUEIds.Properties.ArrayProperty, {&Inner, 1});
 
 	TUniquePtr<FArrayProperty> DefaultProp(new FArrayProperty(FFieldVariant{}, FName{}));
 	DefaultProp->Inner = ConstructDefaultProperty(Inner, DefaultProp.Get());
 
 	GUE.Customs.BindStruct(ParametricId, Binding,
-		{ ParametricId, GUE.Properties.Property, 0, EMemberPresence::AllowSparse, Binding.MemberIds, Binding.MemberSpecs }, {});
+		{ ParametricId, GUEIds.Properties.Property, 0, EMemberPresence::AllowSparse, Binding.MemberIds, Binding.MemberSpecs }, {});
 	GUE.Defaults.BindStatic(ParametricId, DefaultProp.Get());
 	DefaultProperties.Emplace(DefaultProp.Release());
 	ArrayBindings.Add(Inner.Id, ParametricId);
@@ -1071,13 +1071,13 @@ FDualStructId FFieldBindings::BindSet(FInnerPropertyId Element)
 
 	// Todo: Ownership / memory leak
 	FSetPropertyBinding& Binding = *new FSetPropertyBinding(Element);
-	FDualStructId ParametricId = MakeParametricId(GUE.Properties.SetProperty, {&Element, 1});
+	FDualStructId ParametricId = MakeParametricId(GUEIds.Properties.SetProperty, {&Element, 1});
 
 	TUniquePtr<FSetProperty> DefaultProp(new FSetProperty(FFieldVariant{}, FName{}));
 	DefaultProp->ElementProp = ConstructDefaultProperty(Element, DefaultProp.Get());
 
 	GUE.Customs.BindStruct(ParametricId, Binding,
-		{ ParametricId, GUE.Properties.Property, 0, EMemberPresence::AllowSparse, Binding.MemberIds, Binding.MemberSpecs }, {});
+		{ ParametricId, GUEIds.Properties.Property, 0, EMemberPresence::AllowSparse, Binding.MemberIds, Binding.MemberSpecs }, {});
 	GUE.Defaults.BindStatic(ParametricId, DefaultProp.Get());
 	DefaultProperties.Emplace(DefaultProp.Release());
 	SetBindings.Add(Element.Id, ParametricId);
@@ -1099,14 +1099,14 @@ FDualStructId FFieldBindings::BindMap(FInnerPropertyId Key, FInnerPropertyId Val
 
 	// Todo: Ownership / memory leak
 	FMapPropertyBinding& Binding = *new FMapPropertyBinding(Key, Value);
-	FDualStructId ParametricId = MakeParametricId(GUE.Properties.MapProperty, {Key, Value});
+	FDualStructId ParametricId = MakeParametricId(GUEIds.Properties.MapProperty, {Key, Value});
 
 	TUniquePtr<FMapProperty> DefaultProp(new FMapProperty(FFieldVariant{}, FName{}));
 	DefaultProp->KeyProp = ConstructDefaultProperty(Key, DefaultProp.Get());
 	DefaultProp->ValueProp = ConstructDefaultProperty(Value, DefaultProp.Get());
 
 	GUE.Customs.BindStruct(ParametricId, Binding,
-		{ ParametricId, GUE.Properties.Property, 0, EMemberPresence::AllowSparse, Binding.MemberIds, Binding.MemberSpecs }, {});
+		{ ParametricId, GUEIds.Properties.Property, 0, EMemberPresence::AllowSparse, Binding.MemberIds, Binding.MemberSpecs }, {});
 	GUE.Defaults.BindStatic(ParametricId, DefaultProp.Get());
 	DefaultProperties.Emplace(DefaultProp.Release());
 	MapBindings.Add(CacheKey, ParametricId);
@@ -1122,13 +1122,13 @@ FDualStructId FFieldBindings::BindOptional(FInnerPropertyId Value)
 
 	// Todo: Ownership / memory leak
 	FOptionalPropertyBinding& Binding = *new FOptionalPropertyBinding(Value);
-	FDualStructId ParametricId = MakeParametricId(GUE.Properties.OptionalProperty, {&Value, 1});
+	FDualStructId ParametricId = MakeParametricId(GUEIds.Properties.OptionalProperty, {&Value, 1});
 
 	TUniquePtr<FOptionalProperty> DefaultProp(new FOptionalProperty(FFieldVariant{}, FName{}));
 	DefaultProp->SetValueProperty(ConstructDefaultProperty(Value, DefaultProp.Get()));
 
 	GUE.Customs.BindStruct(ParametricId, Binding,
-		{ ParametricId, GUE.Properties.Property, 0, EMemberPresence::AllowSparse, Binding.MemberIds, Binding.MemberSpecs }, {});
+		{ ParametricId, GUEIds.Properties.Property, 0, EMemberPresence::AllowSparse, Binding.MemberIds, Binding.MemberSpecs }, {});
 	GUE.Defaults.BindStatic(ParametricId, DefaultProp.Get());
 	DefaultProperties.Emplace(DefaultProp.Release());
 	OptionalBindings.Add(Value.Id, ParametricId);
@@ -1137,11 +1137,11 @@ FDualStructId FFieldBindings::BindOptional(FInnerPropertyId Value)
 
 FFieldBindings::FFieldBindings()
 : NamedPropertyIds({
-	{ "VerseFunctionProperty",		GUE.Properties.VerseFunctionProperty },
-	{ "VerseDynamicProperty",		GUE.Properties.VerseDynamicProperty },
-	{ "VerseClassProperty",			GUE.Properties.VerseClassProperty },
-	{ "ReferenceProperty",			GUE.Properties.ReferenceProperty },		// Verse reference + FProperty*
-	{ "VerseRuntimeTypeProperty",	GUE.Properties.Property },				// Adds no members to FProperty
+	{ "VerseFunctionProperty",		GUEIds.Properties.VerseFunctionProperty },
+	{ "VerseDynamicProperty",		GUEIds.Properties.VerseDynamicProperty },
+	{ "VerseClassProperty",			GUEIds.Properties.VerseClassProperty },
+	{ "ReferenceProperty",			GUEIds.Properties.ReferenceProperty },		// Verse reference + FProperty*
+	{ "VerseRuntimeTypeProperty",	GUEIds.Properties.Property },				// Adds no members to FProperty
 	})
 {}
 
@@ -1232,7 +1232,7 @@ FDualStructId FFieldBindings::GetPropertyClassBindId(const FField* Property) con
 
 	const FDualStructId* Found = NamedPropertyIds.Find(Class->GetFName());
 	checkf(Found, TEXT("'%s' has no property class binding"), *Property->GetFullName());
-	return Found ? *Found : GUE.Properties.Property;
+	return Found ? *Found : GUEIds.Properties.Property;
 }
 
 FDualStructId FFieldBindings::BindFromSchema(FDualStructId Id)
@@ -1242,15 +1242,15 @@ FDualStructId FFieldBindings::BindFromSchema(FDualStructId Id)
 		return Id;
 	}
 
-	const FType Type = GUE.Names.Resolve(Id);
+	const FType Type = GUEIds.Indexer.Resolve(Id);
 	check(Type.Name.IsParametric());
 
-	const FParametricTypeView ParametricType = GUE.Names.Resolve(Type.Name.AsParametric());
+	const FParametricTypeView ParametricType = GUEIds.Indexer.Resolve(Type.Name.AsParametric());
 	check(ParametricType.Name);
 	const TConstArrayView<FType> ParameterTypesView(ParametricType.GetParameters());
-	const FDualStructId ContainerId(GUE.Names.IndexStruct({ Type.Scope, FTypenameId(ParametricType.Name.Get()) }));
+	const FDualStructId ContainerId(GUEIds.Indexer.IndexStruct({ Type.Scope, FTypenameId(ParametricType.Name.Get()) }));
 
-	if (ContainerId == GUE.Properties.EnumProperty)
+	if (ContainerId == GUEIds.Properties.EnumProperty)
 	{
 		check(ParameterTypesView.Num() == 1);
 		return BindEnum(MakeInnerProperty(ParameterTypesView[0]));
@@ -1261,25 +1261,25 @@ FDualStructId FFieldBindings::BindFromSchema(FDualStructId Id)
 	const TArray<FType, TInlineAllocator<2>> ParameterTypes(ParameterTypesView);
 	for (FType Parameter : ParameterTypes)
 	{
-		BindFromSchema(FDualStructId(GUE.Names.IndexStruct(Parameter)));
+		BindFromSchema(FDualStructId(GUEIds.Indexer.IndexStruct(Parameter)));
 	}
 
-	if (ContainerId == GUE.Properties.ArrayProperty)
+	if (ContainerId == GUEIds.Properties.ArrayProperty)
 	{
 		check(ParameterTypes.Num() == 1);
 		return BindArray(MakeInnerProperty(ParameterTypes[0]));
 	}
-	if (ContainerId == GUE.Properties.SetProperty)
+	if (ContainerId == GUEIds.Properties.SetProperty)
 	{
 		check(ParameterTypes.Num() == 1);
 		return BindSet(MakeInnerProperty(ParameterTypes[0]));
 	}
-	if (ContainerId == GUE.Properties.MapProperty)
+	if (ContainerId == GUEIds.Properties.MapProperty)
 	{
 		check(ParameterTypes.Num() == 2);
 		return BindMap(MakeInnerProperty(ParameterTypes[0]), MakeInnerProperty(ParameterTypes[1]));
 	}
-	check(ContainerId == GUE.Properties.OptionalProperty);
+	check(ContainerId == GUEIds.Properties.OptionalProperty);
 	check(ParameterTypes.Num() == 1);
 	return BindOptional(MakeInnerProperty(ParameterTypes[0]));
 }
@@ -1288,14 +1288,14 @@ FDualStructId FFieldBindings::BindFromSchema(FDualStructId Id)
 
 FStructChildPropertyBinding::FStructChildPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
-	Spec.Members[M::Class] = GUE.Structs.Name;
+	Spec.Members[M::Class] = GUEIds.Structs.Name;
 	Spec.Members[M::Property] = SpecDynamicStruct;
 }
 
 void FStructChildPropertyBinding::Save(FMemberBuilder& Dst, const FStructChildProperty& Src, const FStructChildProperty*, const FSaveContext& Ctx) const
 {
 	const FName ClassName = Src.Field->GetClass()->GetFName();
-	Dst.AddStruct(MemberIds[M::Class], GUE.Structs.Name, SaveStruct(&ClassName, GUE.Structs.Name, Ctx));
+	Dst.AddStruct(MemberIds[M::Class], GUEIds.Structs.Name, SaveStruct(&ClassName, GUEIds.Structs.Name, Ctx));
 
 	const FDualStructId Id = GUE.Factories->Fields.Get(Src.Field);
 	Dst.AddStruct(MemberIds[M::Property], Id, SaveStruct(Src.Field, Id, Ctx));
@@ -1363,7 +1363,7 @@ void FUserDefinedStructDefaultInstanceBinding::Load(UUserDefinedStruct& Dst, FSt
 }
 
 FClassDefaultInstanceBinding::FClassDefaultInstanceBinding(TPropertySpecifier<NumMembers>& Spec)
-: ObjectPtrId(GUE.Structs.ObjectPtr)
+: ObjectPtrId(GUEIds.Structs.ObjectPtr)
 {
 	Spec.Members[M::ClassDefaultObject] = ObjectPtrId;
 }
@@ -1387,7 +1387,7 @@ void FClassDefaultInstanceBinding::Load(UClass& Dst, FStructLoadView Src, ECusto
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FPropertyBagContainerTypesBinding::FPropertyBagContainerTypesBinding(TPropertySpecifier<1>& Spec)
-: ContainerTypeEnumId(GUE.Names.IndexEnum({ GUE.Scopes.CoreUObject, GUE.Names.MakeTypename("EPropertyBagContainerType") }))
+: ContainerTypeEnumId(GUEIds.Indexer.IndexEnum({ GUEIds.Scopes.CoreUObject, GUEIds.Indexer.MakeTypename("EPropertyBagContainerType") }))
 , MemberIds{FUEIds::IndexMember("Types")}
 {
 	Spec.Members[0] = DefaultRangeOf(Specify<EPropertyBagContainerType>(ContainerTypeEnumId));
@@ -1426,11 +1426,11 @@ FOptionalBindId GetStructDefaultInstanceId(const UStruct* Struct)
 {
 	if (Cast<UUserDefinedStruct>(Struct))
 	{
-		return GUE.Structs.UserDefinedStructDefaultInstance;
+		return GUEIds.Structs.UserDefinedStructDefaultInstance;
 	}
 	else if (Cast<UClass>(Struct))
 	{
-		return GUE.Structs.ClassDefaultInstance;
+		return GUEIds.Structs.ClassDefaultInstance;
 	}
 	return NoId;
 }

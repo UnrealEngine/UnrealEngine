@@ -39,7 +39,7 @@ struct FInterfaceBinding final : FRefCountedCustomBinding
 	void Save(FMemberBuilder& Dst, const FScriptInterface& Src, const FSaveContext& Ctx) const
 	{
 		const TObjectPtr<UObject>& ObjectRef = const_cast<FScriptInterface&>(Src).GetObjectRef();
-		Dst.AddStruct(GUE.Members.Object, GUE.Structs.ObjectPtr, SaveStruct(&ObjectRef, GUE.Structs.ObjectPtr, Ctx));
+		Dst.AddStruct(GUEIds.Members.Object, GUEIds.Structs.ObjectPtr, SaveStruct(&ObjectRef, GUEIds.Structs.ObjectPtr, Ctx));
 	}
 
 	void Load(FScriptInterface& Dst, FStructLoadView Src) const
@@ -51,8 +51,8 @@ struct FInterfaceBinding final : FRefCountedCustomBinding
 };
 
 FInterfaceBindings::FInterfaceBindings()
-: ScriptInterface(GUE.Names.Resolve(GUE.Structs.ScriptInterface))
-, Declaration(Declare({GUE.Structs.ScriptInterface, NoId, 0, EMemberPresence::RequireAll, {GUE.Members.Object}, {FMemberSpec(GUE.Structs.ObjectPtr)}}))
+: ScriptInterface(GUEIds.Indexer.Resolve(GUEIds.Structs.ScriptInterface))
+, Declaration(Declare({GUEIds.Structs.ScriptInterface, NoId, 0, EMemberPresence::RequireAll, {GUEIds.Members.Object}, {FMemberSpec(GUEIds.Structs.ObjectPtr)}}))
 {}
 
 FInterfaceBindings::~FInterfaceBindings() = default;
@@ -60,8 +60,8 @@ FInterfaceBindings::~FInterfaceBindings() = default;
 FBindId FInterfaceBindings::Bind(FInterfaceProperty* Property)
 {
 	FType Class = IndexType(Property->InterfaceClass);
-	FType UniqueBindName = GUE.Names.MakeParametricType(ScriptInterface, {Class});
-	FBindId BindId = GUE.Names.IndexBindId(UniqueBindName);
+	FType UniqueBindName = GUEIds.Indexer.MakeParametricType(ScriptInterface, {Class});
+	FBindId BindId = GUEIds.Indexer.IndexBindId(UniqueBindName);
 
 	if (TUniquePtr<FRefCountedCustomBinding>* Cached = Bindings.Find(BindId))
 	{

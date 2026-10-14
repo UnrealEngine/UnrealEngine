@@ -31,7 +31,7 @@ static FName MakeUniqueMemberName(const TCHAR* Base)
 
 static FBindId BindTransientStruct(const UStruct* Struct)
 {
-	FBindId Id = GUE.Names.IndexBindId(IndexType(Struct));
+	FBindId Id = GUEIds.Indexer.IndexBindId(IndexType(Struct));
 	BindStruct(Id, Struct);
 	return Id;
 }
@@ -48,7 +48,7 @@ static FBindId GetFirstStructMemberId(FBindId Id)
 		}
 		It.SkipMember();
 	}
-	checkf(false, TEXT("No struct member in '%s'"), *GUE.Debug.Print(Id));
+	checkf(false, TEXT("No struct member in '%s'"), *GUEIds.Debug.Print(Id));
 	return Id;
 }
 
@@ -187,10 +187,10 @@ TEST_CASE_NAMED(FNessUObjectSetLifetimeTest, "System::Core::Serialization::Ness:
 // lowered and non-lowered cases, so it can be derived back from the map id
 static FBindId DerivePairId(FBindId MapId)
 {
-	FType MapType = GUE.Names.Resolve(MapId);
-	TConstArrayView<FType> Params = GUE.Names.Resolve(MapType.Name.AsParametric()).GetParameters();
+	FType MapType = GUEIds.Indexer.Resolve(MapId);
+	TConstArrayView<FType> Params = GUEIds.Indexer.Resolve(MapType.Name.AsParametric()).GetParameters();
 	check(Params.Num() == 2);
-	return FBindId(IndexParametricUEStruct(GUE.Scopes.CoreUObject, GUE.Templates.Pair, Params));
+	return FBindId(IndexParametricUEStruct(GUEIds.Scopes.CoreUObject, GUEIds.Templates.Pair, Params));
 }
 
 // Map bindings and pair schemas are shared per key/value shape, other bound types
@@ -370,7 +370,7 @@ static const IItemRangeBinding* GetFirstRangeBindingInstance(FBindId Id)
 		}
 		It.SkipMember();
 	}
-	checkf(false, TEXT("No range member in '%s'"), *GUE.Debug.Print(Id));
+	checkf(false, TEXT("No range member in '%s'"), *GUEIds.Debug.Print(Id));
 	return nullptr;
 }
 

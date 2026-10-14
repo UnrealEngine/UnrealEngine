@@ -82,8 +82,8 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, FRefCountedCustomBi
 	const TPropertyRangeSerializer<EPropertyKind::Struct>& GetItemRange() const { return Range; }
 
 	FOverridableArrayPropertyBinding(FArrayProperty* In, FMemberBinding Elem)
-		: IItemRangeBinding(GUE.Ranges.TrivialArray)
-		, MemberExternalized(GUE.Names.NameMember("Externalized"))
+		: IItemRangeBinding(GUEIds.Ranges.TrivialArray)
+		, MemberExternalized(GUEIds.Indexer.NameMember("Externalized"))
 		, Layout(In->Inner->GetElementSize(), In->Inner->GetMinAlignment())
 		, Inner(In->Inner)
 		, Range(Elem)
@@ -95,7 +95,7 @@ struct FOverridableArrayPropertyBinding : IItemRangeBinding, FRefCountedCustomBi
 
 	inline FStructDeclarationPtr DeclareCustom(FDeclId Id) const
 	{
-		FMemberId Members[] = { MemberExternalized, GUE.Members.Assign, GUE.Members.Remove, GUE.Members.Insert, GUE.Members.Modify };
+		FMemberId Members[] = { MemberExternalized, GUEIds.Members.Assign, GUEIds.Members.Remove, GUEIds.Members.Insert, GUEIds.Members.Modify };
 		FMemberSpec ExternalizedSpec = FMemberSpec(SpecBool);
 		FMemberSpec RangeSpec = Range.SpecMember();
 		return Declare({ Id, NoId, 0, EMemberPresence::AllowSparse, Members, { ExternalizedSpec, RangeSpec, RangeSpec, RangeSpec, RangeSpec} });
@@ -512,8 +512,8 @@ FBindId FOverridableArrayBindings::Bind(FArrayProperty* Property, FMemberBinding
 
 	check(Info.IsTrivial());
 
-	FSplitType Param = InnerBinding.IndexParameterName(GUE.Names);
-	FBindId BindId(IndexParametricUEStruct(GUE.Scopes.CoreUObject, GUE.Templates.OverridableArray, { Param.BindType }));
+	FSplitType Param = InnerBinding.IndexParameterName(GUEIds.Indexer);
+	FBindId BindId(IndexParametricUEStruct(GUEIds.Scopes.CoreUObject, GUEIds.Templates.OverridableArray, { Param.BindType }));
 
 	if (TUniquePtr<FRefCountedCustomBinding>* Cached = Bindings.Find(BindId))
 	{
@@ -522,7 +522,7 @@ FBindId FOverridableArrayBindings::Bind(FArrayProperty* Property, FMemberBinding
 	}
 
 	FDeclId DeclId = Param.IsLowered()
-		? FDeclId(IndexParametricUEStruct(GUE.Scopes.CoreUObject, GUE.Templates.OverridableArray, { Param.DeclType }))
+		? FDeclId(IndexParametricUEStruct(GUEIds.Scopes.CoreUObject, GUEIds.Templates.OverridableArray, { Param.DeclType }))
 		: LowerCast(BindId);
 
 	FOverridableArrayPropertyBinding* New = new FOverridableArrayPropertyBinding(Property, InnerBinding);

@@ -37,7 +37,7 @@ namespace UE::Ness::Animation
 
 static FScopeId GetAnimationScope()
 {
-	return GUE.Scopes.Engine;
+	return GUEIds.Scopes.Engine;
 }
 
 struct FAnimationAttributeIdentifierBinding : ICustomBinding
@@ -50,20 +50,20 @@ struct FAnimationAttributeIdentifierBinding : ICustomBinding
 	FAnimationAttributeIdentifierBinding(TPropertySpecifier<4>& Spec)
 	: MemberIds{Ids::IndexMember("Name"), Ids::IndexMember("BoneName"), Ids::IndexMember("BoneIndex"), Ids::IndexMember("ScriptStructPath")}
 	{
-		Spec.Members[0] = GUE.Structs.Name;
-		Spec.Members[1] = GUE.Structs.Name;
+		Spec.Members[0] = GUEIds.Structs.Name;
+		Spec.Members[1] = GUEIds.Structs.Name;
 		Spec.Members[2] = Specify<int32>();
-		Spec.Members[3] = GUE.Structs.SoftObjectPath;
+		Spec.Members[3] = GUEIds.Structs.SoftObjectPath;
 	}
 
 	void Save(FMemberBuilder& Dst, const FAnimationAttributeIdentifier& Src, const FAnimationAttributeIdentifier* Default, const FSaveContext& Ctx) const
 	{
 		using namespace FAnimationAttributeIdentifier_Private;
 
-		Dst.AddStruct(MemberIds[0], GUE.Structs.Name, SaveStruct(&(Src.*_Name), GUE.Structs.Name, Ctx));
-		Dst.AddStruct(MemberIds[1], GUE.Structs.Name, SaveStruct(&(Src.*_BoneName), GUE.Structs.Name, Ctx));
+		Dst.AddStruct(MemberIds[0], GUEIds.Structs.Name, SaveStruct(&(Src.*_Name), GUEIds.Structs.Name, Ctx));
+		Dst.AddStruct(MemberIds[1], GUEIds.Structs.Name, SaveStruct(&(Src.*_BoneName), GUEIds.Structs.Name, Ctx));
 		Dst.Add(MemberIds[2], Src.*_BoneIndex);
-		Dst.AddStruct(MemberIds[3], GUE.Structs.SoftObjectPath, SaveStruct(&(Src.*_ScriptStructPath), GUE.Structs.SoftObjectPath, Ctx));
+		Dst.AddStruct(MemberIds[3], GUEIds.Structs.SoftObjectPath, SaveStruct(&(Src.*_ScriptStructPath), GUEIds.Structs.SoftObjectPath, Ctx));
 	}
 
 	void Load(FAnimationAttributeIdentifier& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
@@ -97,7 +97,7 @@ struct FAttributeCurveBinding : ICustomBinding
 	, MemberIds{Ids::IndexMember("Keys"), Ids::IndexMember("ScriptStructPath"), Ids::IndexMember("DynamicKeys")}
 	{
 		Spec.Members[0] = DefaultRangeOf(AttributeKeyId);
-		Spec.Members[1] = GUE.Structs.SoftObjectPath;
+		Spec.Members[1] = GUEIds.Structs.SoftObjectPath;
 		Spec.Members[2] = DefaultRangeOf(SpecDynamicStruct);
 	}
 
@@ -128,7 +128,7 @@ struct FAttributeCurveBinding : ICustomBinding
 		using namespace FAttributeCurve_Private;
 
 		Dst.AddRange(MemberIds[0], SaveKeysStatic(AttributeKeyId, Src.*_Keys, Ctx));
-		Dst.AddStruct(MemberIds[1], GUE.Structs.SoftObjectPath, SaveStruct(&(Src.*_ScriptStructPath), GUE.Structs.SoftObjectPath, Ctx));
+		Dst.AddStruct(MemberIds[1], GUEIds.Structs.SoftObjectPath, SaveStruct(&(Src.*_ScriptStructPath), GUEIds.Structs.SoftObjectPath, Ctx));
 		FBindId DynamicKeyId = GUE.DynamicIds.GetStruct(Src.*_ScriptStruct);
 		Dst.AddRange(MemberIds[2], SaveKeysDynamic(DynamicKeyId, Src.*_Keys, Ctx));
 	}

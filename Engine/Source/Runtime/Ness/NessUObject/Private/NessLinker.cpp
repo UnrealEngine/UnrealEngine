@@ -39,7 +39,7 @@ FLinkerPropertyBatch::FLinkerPropertyBatch(FLinkerLoad& InLinkerLoad)
 
 FSoleMemberSpec FLinkerPropertyBatch::Spec(FName*, FDeclId Id)
 {
-	return {Id, GUE.Members.Id, Specify<uint64>()};
+	return {Id, GUEIds.Members.Id, Specify<uint64>()};
 }
 
 void FLinkerPropertyBatch::Save(FMemberBuilder& Out, FName In, const FSaveContext&)
@@ -57,7 +57,7 @@ void FLinkerPropertyBatch::Save(FMemberBuilder& Out, FName In, const FSaveContex
 	{
 		Id = ((uint64(Number) << 32) | Index);
 	}
-	Out.Add(GUE.Members.Id, Id);
+	Out.Add(GUEIds.Members.Id, Id);
 }
 
 void FLinkerPropertyBatch::Load(FName& Out, FStructLoadView In)
@@ -80,7 +80,7 @@ void FLinkerPropertyBatch::Load(FName& Out, FStructLoadView In)
 
 FSoleMemberSpec FLinkerPropertyBatch::Spec(FObjectHandle*, FDeclId Id)
 {
-	return {Id, GUE.Members.Id, Specify<int32>()};
+	return {Id, GUEIds.Members.Id, Specify<int32>()};
 }
 
 void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FObjectHandle& In, const FSaveContext&)
@@ -97,7 +97,7 @@ void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FObjectHandle& In, co
 			Idx = 9999999; // temp: make these objects easy to identify when looking at text output
 		}
 	}
-	Out.Add(GUE.Members.Id, Idx);
+	Out.Add(GUEIds.Members.Id, Idx);
 }
 
 void FLinkerPropertyBatch::Load(FObjectHandle& Out, FStructLoadView In)
@@ -145,7 +145,7 @@ void FLinkerPropertyBatch::Load(FWeakObjectPtr& Out, FStructLoadView In)
 
 FSoleMemberSpec FLinkerPropertyBatch::Spec(FSoftObjectPath*, FDeclId Id)
 {
-	return {Id, GUE.Members.Id, Specify<int32>()};
+	return {Id, GUEIds.Members.Id, Specify<int32>()};
 }
 
 void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FSoftObjectPath& In, const FSaveContext& Ctx)
@@ -158,7 +158,7 @@ void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FSoftObjectPath& In, 
 	{
 		UE_LOGFMT(LogNessUObject, Warning, "SoftObjectPath {Path} is not mapped.", In);
 	}
-	Out.Add(GUE.Members.Id, Idx);
+	Out.Add(GUEIds.Members.Id, Idx);
 }
 
 void FLinkerPropertyBatch::Load(FSoftObjectPath& Out, FStructLoadView In)
@@ -195,13 +195,13 @@ void FLinkerPropertyBatch::Load(FSoftObjectPtr& Out, FStructLoadView In)
 
 FSoleMemberSpec FLinkerPropertyBatch::Spec(FLazyObjectPtr*, FDeclId Id)
 {
-	return {Id, GUE.Members.Id, FMemberSpec(GUE.Structs.Guid)};
+	return {Id, GUEIds.Members.Id, FMemberSpec(GUEIds.Structs.Guid)};
 }
 
 void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FLazyObjectPtr& In, const FSaveContext& Ctx)
 {
-	FBuiltStruct* Guid = SaveStruct(&In.GetUniqueID(), GUE.Structs.Guid, Ctx);
-	Out.AddStruct(GUE.Members.Id, GUE.Structs.Guid, Guid);
+	FBuiltStruct* Guid = SaveStruct(&In.GetUniqueID(), GUEIds.Structs.Guid, Ctx);
+	Out.AddStruct(GUEIds.Members.Id, GUEIds.Structs.Guid, Guid);
 }
 
 void FLinkerPropertyBatch::Load(FLazyObjectPtr& Out, FStructLoadView In)

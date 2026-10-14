@@ -45,7 +45,7 @@ struct FNiagaraTypeDefinitionBinding : ICustomBinding
 	, TypeFlagsId(GetEnumId<Ids, FTypeFlags>())
 	, MemberIds{Ids::IndexMember("ClassStructOrEnum"), Ids::IndexMember("UnderlyingType"), Ids::IndexMember("Flags")}
 	{
-		Spec.Members[0] = GUE.Structs.ObjectPtr;
+		Spec.Members[0] = GUEIds.Structs.ObjectPtr;
 		Spec.Members[1] = Specify<FUnderlyingType>(UnderlyingTypeId);
 		Spec.Members[2] = Specify<FTypeFlags>(TypeFlagsId);
 	}
@@ -54,11 +54,11 @@ struct FNiagaraTypeDefinitionBinding : ICustomBinding
 	{
 		using namespace FNiagaraTypeDefinition_Private;
 
-		FBuiltStruct* ClassStructOrEnum = SaveStruct(&Src.ClassStructOrEnum, GUE.Structs.ObjectPtr, Ctx);
+		FBuiltStruct* ClassStructOrEnum = SaveStruct(&Src.ClassStructOrEnum, GUEIds.Structs.ObjectPtr, Ctx);
 		FUnderlyingType UnderlyingType = static_cast<FUnderlyingType>(Src.UnderlyingType);
 		FTypeFlags Flags = static_cast<FTypeFlags>(Src.GetFlags());
 
-		Dst.AddStruct(MemberIds[0], GUE.Structs.ObjectPtr, ClassStructOrEnum);
+		Dst.AddStruct(MemberIds[0], GUEIds.Structs.ObjectPtr, ClassStructOrEnum);
 		Dst.AddEnum(MemberIds[1], UnderlyingTypeId, UnderlyingType);
 		Dst.AddEnum(MemberIds[2], TypeFlagsId, Flags);
 	}

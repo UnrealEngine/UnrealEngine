@@ -23,7 +23,7 @@ struct FTrivialArrayBinding : FRefCountedItemRangeBinding
 {
 	const FArrayPropertyInfo Info;
 
-	FTrivialArrayBinding(FArrayPropertyInfo InFo, FConcreteTypenameId BindName = GUE.Ranges.TrivialArray)
+	FTrivialArrayBinding(FArrayPropertyInfo InFo, FConcreteTypenameId BindName = GUEIds.Ranges.TrivialArray)
 	: FRefCountedItemRangeBinding(BindName)
 	, Info(InFo) {}
 
@@ -55,7 +55,7 @@ struct FNonTrivialArrayBinding : FTrivialArrayBinding
 	const TUniquePtr<FProperty> Inner;
 
 	FNonTrivialArrayBinding(FArrayPropertyInfo InInfo, const FProperty* In)
-	: FTrivialArrayBinding(InInfo, GUE.Ranges.NonTrivialArray)
+	: FTrivialArrayBinding(InInfo, GUEIds.Ranges.NonTrivialArray)
 	, Inner(DuplicateProperty(In))
 	{}
 	virtual ~FNonTrivialArrayBinding() = default;
@@ -89,7 +89,7 @@ struct FNonTrivialArrayBinding : FTrivialArrayBinding
 
 template<ELeafType Type, ELeafWidth Width>
 TLeafArrayBinding<Type, Width>::TLeafArrayBinding()
-: ILeafRangeBinding(GUE.Ranges.LeafArray)
+: ILeafRangeBinding(GUEIds.Ranges.LeafArray)
 {}
 
 template<ELeafType Type, ELeafWidth Width>
@@ -125,7 +125,7 @@ struct FLargeStaticArrayBinding : FRefCountedItemRangeBinding
 	uint32 Stride;
 
 	FLargeStaticArrayBinding(uint32 InNum, uint32 InStride)
-	: FRefCountedItemRangeBinding(GUE.Ranges.StaticArray)
+	: FRefCountedItemRangeBinding(GUEIds.Ranges.StaticArray)
 	, Num(InNum)
 	, Stride(InStride)
 	{}
@@ -283,15 +283,15 @@ static FType MakeInnermostParameter(FMemberBindType Type, FOptionalInnerId Id)
 {
 	if (!Id)
 	{
-		return GUE.Names.MakeLeafParameter(ToLeafType(Type.AsLeaf()));
+		return GUEIds.Indexer.MakeLeafParameter(ToLeafType(Type.AsLeaf()));
 	}
-	return Type.IsStruct() ? GUE.Names.Resolve(Id.Get().AsStruct()) : GUE.Names.Resolve(Id.Get().AsEnum());
+	return Type.IsStruct() ? GUEIds.Indexer.Resolve(Id.Get().AsStruct()) : GUEIds.Indexer.Resolve(Id.Get().AsEnum());
 }
 
 static FType MakeRangeParameter(FType T, ESizeType MaxSize)
 {
-	FType R = GUE.Names.MakeRangeParameter(MaxSize);
-	return GUE.Names.MakeAnonymousParametricType({T, R});
+	FType R = GUEIds.Indexer.MakeRangeParameter(MaxSize);
+	return GUEIds.Indexer.MakeAnonymousParametricType({T, R});
 }
 
 // e.g. float[3] -> static_array<f32, 3>
@@ -299,12 +299,12 @@ static FType MakeStaticArrayTypename(const FMemberBinding& Element, uint64 Exten
 {
 	check(Element.RangeBindings.Num() <= 1);
 
-	FType StaticArray = { NoId, FTypenameId(GUE.Ranges.StaticArray) };
+	FType StaticArray = { NoId, FTypenameId(GUEIds.Ranges.StaticArray) };
 	FType T = MakeInnermostParameter(Element.InnermostType, Element.InnermostId);
 	T = Element.RangeBindings.IsEmpty() ? T : MakeRangeParameter(T, Element.RangeBindings[0].GetSizeType());
-	FType N = { NoId, FTypenameId(GUE.Names.IndexTypenameDecimal(Extent)) };
+	FType N = { NoId, FTypenameId(GUEIds.Indexer.IndexTypenameDecimal(Extent)) };
 
-	return GUE.Names.MakeParametricType(StaticArray, {T, N});
+	return GUEIds.Indexer.MakeParametricType(StaticArray, {T, N});
 }
 
 // Wraps a static array property in a synthetic struct schema to enable delta-serialization
@@ -312,7 +312,7 @@ static FType MakeStaticArrayTypename(const FMemberBinding& Element, uint64 Exten
 FDualStructId FArrayPropertyBindings::BindStaticArray(FMemberBinding Element, uint32 ArrayDim, uint32 ElementSize)
 {
 	FType StaticArrayType = MakeStaticArrayTypename(Element, ArrayDim);
-	FDualStructId StaticArrayId{GUE.Names.IndexStruct(StaticArrayType)};
+	FDualStructId StaticArrayId{GUEIds.Indexer.IndexStruct(StaticArrayType)};
 
 	// Only a newly created wrapper schema captures the range binding in its footer,
 	// re-binds increfs the existing schema and its footer reference
@@ -348,7 +348,7 @@ FDualStructId FArrayPropertyBindings::BindStaticArray(FMemberBinding Element, ui
 	// Specify and bind struct
 	TArray<FMemberSpec, TInlineAllocator<64>> ElemSpecs;
 	ElemSpecs.Init(ToSpec(Elements[0]), Elements.Num());
-	TConstArrayView<FMemberId> Numerals = GUE.Names.IndexMemberNumerals(IntCastChecked<uint16>(Elements.Num()));
+	TConstArrayView<FMemberId> Numerals = GUEIds.Indexer.IndexMemberNumerals(IntCastChecked<uint16>(Elements.Num()));
 	FStructSpec Spec = {StaticArrayId, NoId, 0, EMemberPresence::AllowSparse, Numerals, { ElemSpecs }};
 	// Outer schema now drop its inner binding
 	GUE.Schemas.BindStruct(StaticArrayId, Elements, Spec);

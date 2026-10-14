@@ -132,7 +132,7 @@ struct FFormatArgumentValueBinding : ICustomBinding
 	const FDualStructId TextBindId;
 
 	FFormatArgumentValueBinding(TPropertySpecifier<NumMembers>& Spec)
-	: TextBindId(GUE.Structs.Text)
+	: TextBindId(GUEIds.Structs.Text)
 	{
 		Spec.Members[M::Int]	= Specify<int64>();
 		Spec.Members[M::UInt]	= Specify<uint64>();

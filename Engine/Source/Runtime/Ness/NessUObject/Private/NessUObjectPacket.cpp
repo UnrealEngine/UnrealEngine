@@ -49,7 +49,7 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave)
 			check(!FOverridableManager::Get().GetOverriddenProperties(Export.Object));
 			const UClass* Class = FindEffectiveClass(Field->GetClass());
 			checkf(Class, TEXT("UStruct and UEnum are custom bound so every field class has an effective class"));
-			const FBindId Id = GUE.Names.IndexBindId(IndexType(Class));
+			const FBindId Id = GUEIds.Indexer.IndexBindId(IndexType(Class));
 			if (UStruct* Struct = Cast<UStruct>(Field))
 			{
 				CacheParametricProperties(Struct);
@@ -65,11 +65,11 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave)
 		const UClass* Class = FindEffectiveClass(Export.Object->GetClass());
 		if (!Class)
 		{
-			FBindId Id = GUE.Names.IndexBindId(IndexType(Export.Object->GetClass()));
+			FBindId Id = GUEIds.Indexer.IndexBindId(IndexType(Export.Object->GetClass()));
 			BatchSaver.Skip(Id, Export.Object);
 			continue;
 		}
-		FBindId Id = GUE.Names.IndexBindId(IndexType(Class));
+		FBindId Id = GUEIds.Indexer.IndexBindId(IndexType(Class));
 		check(GUE.Schemas.FindStruct(Id));
 		if (!ShouldSavePartialExports() && Cache.IsUnsupported(Id))
 		{

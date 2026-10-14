@@ -237,12 +237,12 @@ struct FMemoryPropertyBatch
 {
 	static FSoleMemberSpec Spec(FName*, FDeclId Id)
 	{
-		return {Id, GUE.Members.Id, Specify<uint64>()};
+		return {Id, GUEIds.Members.Id, Specify<uint64>()};
 	}
 
 	static void Save(FMemberBuilder& Out, FName In, const FSaveContext&)
 	{
-		Out.Add(GUE.Members.Id, FSensitiveName(In).ToUnstableInt());
+		Out.Add(GUEIds.Members.Id, FSensitiveName(In).ToUnstableInt());
 	}
 
 	static void Load(FName& Out, FStructLoadView In)
@@ -252,13 +252,13 @@ struct FMemoryPropertyBatch
 
 	static FSoleMemberSpec Spec(FObjectHandle*, FDeclId Id)
 	{
-		return {Id, GUE.Members.Id, Specify<uint64>()};
+		return {Id, GUEIds.Members.Id, Specify<uint64>()};
 	}
 
 	static void Save(FMemberBuilder& Out, FObjectHandle In, const FSaveContext&)
 	{
 		static_assert(sizeof(In) == sizeof(uint64));
-		Out.Add(GUE.Members.Id, reinterpret_cast<const uint64&>(In));
+		Out.Add(GUEIds.Members.Id, reinterpret_cast<const uint64&>(In));
 	}
 	
 	static constexpr void Plan(FObjectHandle*, FMemcpyLoadPlan& Out)
@@ -268,13 +268,13 @@ struct FMemoryPropertyBatch
 
 	static FSoleMemberSpec Spec(FWeakObjectPtr*, FDeclId Id)
 	{
-		return {Id, GUE.Members.Id, Specify<uint64>()};
+		return {Id, GUEIds.Members.Id, Specify<uint64>()};
 	}
 
 	static void Save(FMemberBuilder& Out, const FWeakObjectPtr& In, const FSaveContext&)
 	{
 		// Save the resolved UObject* as a single uint64
-		Out.Add(GUE.Members.Id, reinterpret_cast<uint64>(In.Get(true)));
+		Out.Add(GUEIds.Members.Id, reinterpret_cast<uint64>(In.Get(true)));
 	}
 
 	static void Load(FWeakObjectPtr& Out, FStructLoadView In)
@@ -284,13 +284,13 @@ struct FMemoryPropertyBatch
 
 	static FSoleMemberSpec Spec(FSoftObjectPtr*, FDeclId Id)
 	{
-		return {Id, GUE.Members.Id, FMemberSpec(GUE.Structs.SoftObjectPath)};
+		return {Id, GUEIds.Members.Id, FMemberSpec(GUEIds.Structs.SoftObjectPath)};
 	}
 
 	static void Save(FMemberBuilder& Out, const FSoftObjectPtr& In, const FSaveContext& Ctx)
 	{
-		FBuiltStruct* SoftPath = SaveStruct(&In.GetUniqueID(), GUE.Structs.SoftObjectPath, Ctx);
-		Out.AddStruct(GUE.Members.Id, GUE.Structs.SoftObjectPath, SoftPath);
+		FBuiltStruct* SoftPath = SaveStruct(&In.GetUniqueID(), GUEIds.Structs.SoftObjectPath, Ctx);
+		Out.AddStruct(GUEIds.Members.Id, GUEIds.Structs.SoftObjectPath, SoftPath);
 	}
 
 	static void Load(FSoftObjectPtr& Out, FStructLoadView In)
@@ -301,13 +301,13 @@ struct FMemoryPropertyBatch
 	
 	static FSoleMemberSpec Spec(FLazyObjectPtr*, FDeclId Id)
 	{
-		return {Id, GUE.Members.Id, FMemberSpec(GUE.Structs.Guid)};
+		return {Id, GUEIds.Members.Id, FMemberSpec(GUEIds.Structs.Guid)};
 	}
 	
 	static void Save(FMemberBuilder& Out, const FLazyObjectPtr& In, const FSaveContext& Ctx)
 	{
-		FBuiltStruct* Guid = SaveStruct(&In.GetUniqueID(), GUE.Structs.Guid, Ctx);
-		Out.AddStruct(GUE.Members.Id, GUE.Structs.Guid, Guid);
+		FBuiltStruct* Guid = SaveStruct(&In.GetUniqueID(), GUEIds.Structs.Guid, Ctx);
+		Out.AddStruct(GUEIds.Members.Id, GUEIds.Structs.Guid, Guid);
 	}
 
 	static void Load(FLazyObjectPtr& Out, FStructLoadView In)
@@ -325,7 +325,7 @@ struct FMemoryPropertyBatchBindings
 	FMemoryPropertyBatchBindings(FMemoryPropertyBatch& Batch, const FCustomBindings& Underlay)
 	: TCustomPropertyBindings<FMemoryPropertyBatch>(Batch, Underlay)
 	{
-		Bind(GUE.Structs.InstancedStructTypeHandle, ObjectPtr);
+		Bind(GUEIds.Structs.InstancedStructTypeHandle, ObjectPtr);
 	}
 };
 
@@ -532,7 +532,7 @@ struct FInstance
 
 		const UClass* EffectiveClass = FindEffectiveClass(Class);
 		checkf(EffectiveClass, TEXT("Memory roundtrip objects are expected to have passed the IncludeObject check"));
-		Id = GUE.Names.IndexBindId(IndexType(EffectiveClass));
+		Id = GUEIds.Indexer.IndexBindId(IndexType(EffectiveClass));
 	}
 };
 
@@ -808,7 +808,7 @@ public:
 		}
 		else
 		{
-			BatchIds = MakeUnique<FMemoryBatchIds>(Batch, GUE.Names);
+			BatchIds = MakeUnique<FMemoryBatchIds>(Batch, GUEIds.Indexer);
 		}
 	}
 
@@ -991,14 +991,14 @@ static void ReportSaveSkips(const FLinkerSave& LinkerSave, FSaveSkipReport& Repo
 		const UClass* Class = FindEffectiveClass(Export.Object->GetClass());
 		if (Class == nullptr)
 		{
-			++Report.PropertyLessClassObjectCounts.FindOrAdd(GUE.Names.IndexBindId(IndexType(Export.Object->GetClass())));
+			++Report.PropertyLessClassObjectCounts.FindOrAdd(GUEIds.Indexer.IndexBindId(IndexType(Export.Object->GetClass())));
 			++Report.NumPropertyLessObjects;
 			continue;
 		}
 
 		if (!ShouldSavePartialExports())
 		{
-			const TSet<FBindId>& UnsupportedStructs = Cache.GetUnsupportedStructs(GUE.Names.IndexBindId(IndexType(Class)));
+			const TSet<FBindId>& UnsupportedStructs = Cache.GetUnsupportedStructs(GUEIds.Indexer.IndexBindId(IndexType(Class)));
 			if (!UnsupportedStructs.IsEmpty())
 			{
 				ReportUnsupportedStructSkip(UnsupportedStructs, Export.Object, Report);
@@ -1026,7 +1026,7 @@ static void PrintSaveSkipReport(const FSaveSkipReport& Report)
 		for (FBindId Class : PropertyLessClasses)
 		{
 			UE_LOGFMT(LogNessUObject, Display, "  {Class} - skipped {Count} object(s)",
-				GUE.Debug.Print(Class), Report.PropertyLessClassObjectCounts[Class]);
+				GUEIds.Debug.Print(Class), Report.PropertyLessClassObjectCounts[Class]);
 		}
 		UE_LOGFMT(LogNessUObject, Display, "Save skipped {NumUnbound} object(s) ({NumClasses} unbound property-less classes)",
 			Report.NumPropertyLessObjects, Report.PropertyLessClassObjectCounts.Num());
@@ -1054,7 +1054,7 @@ static void PrintSaveSkipReport(const FSaveSkipReport& Report)
 		for (FBindId Struct : UnsupportedStructs)
 		{
 			UE_LOGFMT(LogNessUObject, Display, "  {Struct} - skipped {Count} object(s), e.g. {Example}",
-				GUE.Debug.Print(Struct), Report.StructObjectCounts[Struct], Report.StructExampleOwners[Struct]);
+				GUEIds.Debug.Print(Struct), Report.StructObjectCounts[Struct], Report.StructExampleOwners[Struct]);
 		}
 	}
 
@@ -1477,7 +1477,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 				check((GatherMode == EDiffGather::All) || (DiffSet.Num() == 1));
 
 				GTpsDiff.Instances.Add(&Instance);
-				PrintDiffs(/* out */ TpsDiffs, GUE.Names, DiffSet.Array());
+				PrintDiffs(/* out */ TpsDiffs, GUEIds.Indexer, DiffSet.Array());
 
 				IgnoreDiffMap.Add(Instance.Orig, MoveTemp(DiffSet));
 
@@ -1496,7 +1496,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 				//bool bOT = DiffStructs(Instance.Id, Instance.Orig, Instance.TPS, /* in-out */ TmpCtx);
 				//bool bOP = DiffStructs(Instance.Id, Instance.Orig, Instance.Ness, /* in-out */ TmpCtx);
 				//TUtf8StringBuilder<256> TmpDiff;
-				//PrintDiff(/* out */ TmpDiff, TmpCtx.Out, GUE.Names);
+				//PrintDiff(/* out */ TmpDiff, TmpCtx.Out, GUEIds.Indexer);
 			}
 		}
 		GTpsDiff.Str = TpsDiffs.GetData();
@@ -1562,7 +1562,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 				{
 					NessDiffPaths.Append("\n");
 					GNessDiff.Instances.Add(&Instance);
-					PrintDiffs(/* out */ NessDiffPaths, GUE.Names, Diffs.Array());
+					PrintDiffs(/* out */ NessDiffPaths, GUEIds.Indexer, Diffs.Array());
 
 					//Batch.Reload(Instance.UPS, &Instance - Instances.GetData());
 					NessDiffPaths.Append(" in ");
@@ -1623,7 +1623,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 				check((GatherMode == EDiffGather::All) || (DiffSet.Num() == 1));
 
 				GUpsDiff.Instances.Add(&Instance);
-				PrintDiffs(/* out */ UpsDiffs, GUE.Names, DiffSet.Array());
+				PrintDiffs(/* out */ UpsDiffs, GUEIds.Indexer, DiffSet.Array());
 				
 				DiffCtx.Reset();
 				UpsDiffs.Append(" in ");
@@ -1810,12 +1810,12 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 		{
 			if(const UStruct* Struct = Cast<UStruct>(Object))
 			{
-				FBindId Id = GUE.Names.IndexBindId(IndexType(Struct));
+				FBindId Id = GUEIds.Indexer.IndexBindId(IndexType(Struct));
 				DropStruct(Id, Struct);
 			}
 			else if (const UEnum* Enum = Cast<UEnum>(Object))
 			{
-				FEnumId Id = GUE.Names.IndexEnum(IndexType(Enum));
+				FEnumId Id = GUEIds.Indexer.IndexEnum(IndexType(Enum));
 				DropEnum(Id, Enum);
 			}
 			return true;

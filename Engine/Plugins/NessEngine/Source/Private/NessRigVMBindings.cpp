@@ -15,12 +15,12 @@ struct FRigVMPropertyBagBinding : ICustomBinding
 {
 	FStructDeclarationPtr Declare(FBindId Id)
 	{
-		return UE::Ness::Declare(FStructSpec{ LowerCast(Id), GUE.Structs.InstancedPropertyBag, 0, EMemberPresence::AllowSparse, TConstArrayView<FMemberId>{}, TConstArrayView<FMemberSpec>{} });
+		return UE::Ness::Declare(FStructSpec{ LowerCast(Id), GUEIds.Structs.InstancedPropertyBag, 0, EMemberPresence::AllowSparse, TConstArrayView<FMemberId>{}, TConstArrayView<FMemberSpec>{} });
 	}
 
 	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
 	{
-		SaveSuperDelta(Dst, Src, Base.Super(), GUE.Structs.InstancedPropertyBag, Ctx);
+		SaveSuperDelta(Dst, Src, Base.Super(), GUEIds.Structs.InstancedPropertyBag, Ctx);
 	}
 
 	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override
@@ -33,7 +33,7 @@ struct FRigVMPropertyBagBinding : ICustomBinding
 
 	virtual bool DiffCustom(const void* A, const void* B, const FBindContext& Ctx) const override
 	{
-		return DiffStructs(A, B, GUE.Structs.InstancedPropertyBag, Ctx);
+		return DiffStructs(A, B, GUEIds.Structs.InstancedPropertyBag, Ctx);
 	}
 };
 

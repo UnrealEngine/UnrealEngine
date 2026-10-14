@@ -11,16 +11,16 @@ namespace UE::Ness
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FInstancedStructBinding::FInstancedStructBinding(TPropertySpecifier<2>& Spec)
-	: MemberIds{ GUE.Names.NameMember("ScriptStruct"), GUE.Names.NameMember("ScriptMemory")}
+	: MemberIds{ GUEIds.Indexer.NameMember("ScriptStruct"), GUEIds.Indexer.NameMember("ScriptMemory")}
 {
-	Spec.Members[0] = GUE.Structs.InstancedStructTypeHandle;
+	Spec.Members[0] = GUEIds.Structs.InstancedStructTypeHandle;
 	Spec.Members[1] = SpecDynamicStruct;
 }
 
 void FInstancedStructBinding::Save(FMemberBuilder& Dst, const FInstancedStruct& Src, const FInstancedStruct* Default, const FSaveContext& Ctx) const
 {
 	const TObjectPtr<const UScriptStruct> StructRef(Src.GetScriptStruct());
-	Dst.AddStruct(MemberIds[0], GUE.Structs.InstancedStructTypeHandle, SaveStruct(&StructRef, GUE.Structs.InstancedStructTypeHandle, Ctx));
+	Dst.AddStruct(MemberIds[0], GUEIds.Structs.InstancedStructTypeHandle, SaveStruct(&StructRef, GUEIds.Structs.InstancedStructTypeHandle, Ctx));
 
 	if (!StructRef)
 	{
@@ -77,7 +77,7 @@ bool FInstancedStructBinding::Diff(const FInstancedStruct& A, const FInstancedSt
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FInstancedStructContainerItemBinding::FInstancedStructContainerItemBinding(TPropertySpecifier<1>& Spec)
-	: MemberIds{ GUE.Names.NameMember("ScriptMemory") }
+	: MemberIds{ GUEIds.Indexer.NameMember("ScriptMemory") }
 {
 	Spec.Members[0] = SpecDynamicStruct;
 }
@@ -127,11 +127,11 @@ bool FInstancedStructContainerItemBinding::Diff(const FInstancedStructContainerI
 
 FInstancedStructContainerBinding::FInstancedStructContainerBinding(TPropertySpecifier<2>& Spec)
 	: IItemRangeBinding(FUEIds::IndexTypename(ToAnsiView(RangeBindName)))
-	, MemberIds{ GUE.Members.Type, GUE.Members.Items }
-	, TypeSerializer(Spec, FDualStructId(GUE.Structs.InstancedStructTypeHandle))
+	, MemberIds{ GUEIds.Members.Type, GUEIds.Members.Items }
+	, TypeSerializer(Spec, FDualStructId(GUEIds.Structs.InstancedStructTypeHandle))
 {
 	Spec.Members[0] = TypeSerializer.SpecMember();
-	Spec.Members[1] = DefaultRangeOf(FMemberSpec(GUE.Structs.InstancedStructContainerItem));
+	Spec.Members[1] = DefaultRangeOf(FMemberSpec(GUEIds.Structs.InstancedStructContainerItem));
 }
 
 void FInstancedStructContainerBinding::Save(FMemberBuilder& Dst, const FInstancedStructContainer& Src, const FInstancedStructContainer* Default, const FSaveContext& Ctx) const
@@ -147,7 +147,7 @@ void FInstancedStructContainerBinding::Save(FMemberBuilder& Dst, const FInstance
 
 	const FRangeBinding ItemRangeBinding(*this, RangeSizeOf(SizeType{}));
 	const FMemberBindType ItemInnermost(DefaultStructBindType);
-	FRangeMemberBinding ItemMember = { &ItemInnermost, &ItemRangeBinding, 1, FInnerId(GUE.Structs.InstancedStructContainerItem), 0 };
+	FRangeMemberBinding ItemMember = { &ItemInnermost, &ItemRangeBinding, 1, FInnerId(GUEIds.Structs.InstancedStructContainerItem), 0 };
 	Dst.AddRange(MemberIds[1], { CreateRangeDeclaration(Ctx.Scratch, ItemMember), SaveRange(&Src, ItemMember, Ctx) });
 }
 
@@ -173,7 +173,7 @@ void FInstancedStructContainerBinding::Load(FInstancedStructContainer& Dst, FStr
 
 bool FInstancedStructContainerBinding::Diff(const FInstancedStructContainer& A, const FInstancedStructContainer& B, const FBindContext& Ctx) const
 {
-	return DiffRanges(&A, &B, *static_cast<const IItemRangeBinding*>(this), FBindId(GUE.Structs.InstancedStructContainerItem), Ctx);
+	return DiffRanges(&A, &B, *static_cast<const IItemRangeBinding*>(this), FBindId(GUEIds.Structs.InstancedStructContainerItem), Ctx);
 }
 
 void FInstancedStructContainerBinding::ReadItems(FSaveRangeContext& Ctx) const

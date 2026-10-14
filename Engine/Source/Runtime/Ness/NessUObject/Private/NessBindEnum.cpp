@@ -89,7 +89,7 @@ bool DeclareEnum(FEnumId Id, const UEnum* Enum)
 	{
 		FName ValueName = Enum->GetNameByIndex(Idx);
 		int64 Value = Enum->GetValueByIndex(Idx);
-		Enumerators.Emplace(GUE.Names.MakeName(ValueName), static_cast<uint64>(Value) & ValueMask);
+		Enumerators.Emplace(GUEIds.Indexer.MakeName(ValueName), static_cast<uint64>(Value) & ValueMask);
 		checkf(FitsInWidth(Value, Width), TEXT("Enumerator constant %s=%llx doesn't fit in declared width"),
 			*ValueName.ToString(), Value);
 	}

@@ -4,7 +4,7 @@
 
 #include "NessBindCtti.h"
 #include "NessDeclare.h"
-#include "NessIndex.h"
+#include "NessIndexUE.h"
 #include "NessTypes.h"
 #include "NessUeCoreBindings.h"
 #include "Containers/Map.h"
@@ -44,191 +44,6 @@ private:
 	TBitArray<>							Bound;
 
 	void								ReserveFlags(uint32 Idx);
-};
-
-struct FCommonScopeIds
-{
-	explicit FCommonScopeIds(TIdIndexer<FSensitiveName>& Names);
-	
-	FScopeId					CoreUObject;
-	FScopeId					Engine; // Move out?
-	FScopeId					VerseNative;
-};
-
-// Common base typename of templated structs
-struct FCommonTemplatedIds
-{
-	explicit FCommonTemplatedIds(TIdIndexer<FSensitiveName>& Names);
-	
-	FConcreteTypenameId			Set;
-	FConcreteTypenameId			Map;
-	// Distinct from Map so a CPF_ExperimentalOverridableLogic map doesn't share a type identity
-	// with a plain map of the same Key/Value types.
-	FConcreteTypenameId			OverridableMap;
-	FConcreteTypenameId			OverridableArray;
-	FConcreteTypenameId			Pair;
-};
-
-// Common range bind names
-struct FCommonRangeIds
-{
-	explicit FCommonRangeIds(TIdIndexer<FSensitiveName>& Names);
-	
-	FConcreteTypenameId			Set;
-	FConcreteTypenameId			Map;
-	FConcreteTypenameId			LeafArray;
-	FConcreteTypenameId			TrivialArray;
-	FConcreteTypenameId			NonTrivialArray;
-	FConcreteTypenameId			StaticArray;
-	FConcreteTypenameId			TrivialOptional;
-	FConcreteTypenameId			IntrusiveOptional;
-	FConcreteTypenameId			NonIntrusiveOptional;
-	FConcreteTypenameId			String;
-	FConcreteTypenameId			Utf8String;
-	FConcreteTypenameId			AnsiString;
-	FConcreteTypenameId			VerseString;
-};
-
-struct FCommonEnumIds
-{
-	explicit FCommonEnumIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names);
-	
-	FEnumId						PixelFormat;
-};
-
-struct FCommonPropertyStructIds
-{
-	explicit FCommonPropertyStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names);
-
-	FDualStructId				Property;
-	FDualStructId				Int8Property;
-	FDualStructId				ByteProperty;
-	FDualStructId				IntProperty;
-	FDualStructId				FloatProperty;
-	FDualStructId				UInt64Property;
-	FDualStructId				ClassProperty;
-	FDualStructId				UInt32Property;
-	FDualStructId				InterfaceProperty;
-	FDualStructId				NameProperty;
-	FDualStructId				StrProperty;
-	FDualStructId				ObjectProperty;
-	FDualStructId				BoolProperty;
-	FDualStructId				UInt16Property;
-	FDualStructId				StructProperty;
-	FDualStructId				ArrayProperty;
-	FDualStructId				Int64Property;
-	FDualStructId				DelegateProperty;
-	FDualStructId				NumericProperty;
-	FDualStructId				MulticastDelegateProperty;
-	FDualStructId				ObjectPropertyBase;
-	FDualStructId				WeakObjectProperty;
-	FDualStructId				LazyObjectProperty;
-	FDualStructId				SoftObjectProperty;
-	FDualStructId				TextProperty;
-	FDualStructId				Int16Property;
-	FDualStructId				DoubleProperty;
-	FDualStructId				SoftClassProperty;
-	FDualStructId				MapProperty;
-	FDualStructId				SetProperty;
-	FDualStructId				EnumProperty;
-	FDualStructId				MulticastInlineDelegateProperty;
-	FDualStructId				MulticastSparseDelegateProperty;
-	FDualStructId				FieldPathProperty;
-	FDualStructId				OptionalProperty;
-	FDualStructId				Utf8StrProperty;
-	FDualStructId				AnsiStrProperty;
-	FDualStructId				VerseStringProperty;
-	// Name based Verse BPVM property classes declared with CASTCLASS_None
-	FDualStructId				VerseFunctionProperty;
-	FDualStructId				VerseDynamicProperty;
-	FDualStructId				VerseClassProperty;
-	FDualStructId				ReferenceProperty;
-
-	TStaticArray<FOptionalStructId, 64> PrimitiveIds;
-};
-
-struct FCommonStructIds
-{
-	explicit FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names);
-	
-	FDualStructId				Name;
-	FDualStructId				Text;
-	FDualStructId				Guid;
-	FDualStructId				FieldPath;
-	FDualStructId				Struct;
-	FDualStructId				Class;
-	FDualStructId				ClassDefaultInstance;
-	FDualStructId				Function;
-	FDualStructId				ScriptStruct;
-	FDualStructId				UserDefinedStruct;
-	FDualStructId				UserDefinedStructDefaultInstance;
-	FDualStructId				Enum;
-	FDualStructId				SoftObjectPath;
-	FDualStructId				ClassPtr;
-	FDualStructId				ObjectPtr;
-	FDualStructId				WeakObjectPtr;
-	FDualStructId				LazyObjectPtr;
-	FDualStructId				SoftObjectPtr;
-	FDualStructId				ScriptInterface;
-	FDualStructId				Delegate;
-	FDeclId						MulticastDelegate;
-	FBindId						MulticastInlineDelegate;
-	FDualStructId				MulticastSparseDelegate;
-	FDualStructId				PropertyBag;
-	FDualStructId				PropertyBagContainerTypes;
-	FDualStructId				PropertyBagMeta;
-	FDualStructId				PropertyBagPropertyDesc;
-	FDualStructId				InstancedStructTypeHandle;
-	FDualStructId				InstancedStruct;
-	FDualStructId				InstancedStructContainer;
-	FDualStructId				InstancedStructContainerItem;
-	FDualStructId				InstancedPropertyBag;
-	FDualStructId				IntPoint;
-	FDualStructId				Quat;
-	FDualStructId				Transform;
-	FDualStructId				Vector;
-	FDualStructId				Vector4;
-	FDualStructId				Color;
-	FDualStructId				LinearColor;
-};
-
-struct FCommonMemberIds
-{
-	explicit FCommonMemberIds(TIdIndexer<FSensitiveName>& Names);
-	
-	FMemberId					Key;
-	FMemberId					Value;
-	FMemberId					Assign;
-	FMemberId					Remove;
-	FMemberId					Insert;
-	FMemberId					Modify;
-	FMemberId					Id;
-	FMemberId					Object;
-	FMemberId					Function;
-	FMemberId					Invocations;
-	FMemberId					Path;
-	FMemberId					Owner;
-	FMemberId					Items;
-	FMemberId					Numerator;
-	FMemberId					Denominator;
-	FMemberId					Type;
-	FMemberId					Params;
-};
-
-struct FVersePrimitiveIds
-{
-	explicit FVersePrimitiveIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names);
-
-	FDualStructId Dynamic;					// FDynamicallyTypedValue
-	FDualStructId Logic;					// bool
-	FDualStructId Float;					// double
-	FDualStructId Char8;					// verse::char8
-	FDualStructId Char32;					// verse::char32
-	FDualStructId Int64;					// int64
-	FDualStructId Rational;					// FVerseRational
-	FDualStructId String;					// verse::string
-	FDualStructId Function;					// FVerseFunction
-	FDualStructId ReferencePropertyValue;	// FReferencePropertyValue
 };
 
 // temporary non-intrusive mapping from UEnum->FEnumId and UStruct->FBindId,
@@ -303,20 +118,8 @@ struct FPropertyBindingFactories;
 
 struct FGlobals
 {
-	FGlobals();
+	explicit FGlobals(const FGlobalIds& Ids);
 	~FGlobals();
-
-	TIdIndexer<FSensitiveName>	Names;
-
-	const FCommonScopeIds		Scopes;
-	const FCommonEnumIds		EnumIds;
-	const FCommonStructIds		Structs;
-	const FCommonPropertyStructIds Properties;
-	const FCommonTemplatedIds	Templates;
-	const FCommonRangeIds		Ranges;
-	const FCommonMemberIds		Members;
-	const FVersePrimitiveIds	VersePrimitiveIds;
-	const FDebugIds				Debug;
 
 	FEnumDeclarations			Enums;
 	FSchemaBindings				Schemas;
@@ -330,33 +133,6 @@ struct FGlobals
 	TUniquePtr<FPropertyBindingFactories>	Factories;
 };
 UE_API extern FGlobals GUE;
-
-template<class Typename>
-FScopeId GetUEModule(Typename)
-{
-	// todo: uncomment after introducing NameStruct(TUEId<T>) support, which will remove most of GetUEModule call sites
-	//static_assert(!sizeof(Typename), "Missing GetUEModule(TTypename<T>) overload");
-	return NoId;
-}
-
-struct FUEIds
-{
-	static FNameId				IndexName(FAnsiStringView Name)						{ return GUE.Names.MakeName(FName(Name)); }
-	static FMemberId			IndexMember(FAnsiStringView Name)					{ return GUE.Names.NameMember(FName(Name)); }
-	static FMemberId			IndexNumeral(uint16 Numeral)						{ return GUE.Names.IndexMemberNumeral(Numeral); }
-	static FNumeralSequence		IndexNumerals(uint32 N)								{ return GUE.Names.IndexMemberNumerals(N); }
-	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)					{ return GUE.Names.NameType(FName(Name)); }
-	static FConcreteTypenameId	IndexDecimal(uint64 Parameter)						{ return GUE.Names.IndexTypenameDecimal(Parameter); }
-	static FFlatScopeId			IndexScope(FAnsiStringView Name)					{ return GUE.Names.NameScope(FName(Name)); }
-	static FEnumId				IndexEnum(FScopeId Scope, FAnsiStringView Name)		{ return GUE.Names.IndexEnum({Scope, GUE.Names.MakeTypename(Name)}); }
-	static FStructId			IndexStruct(FScopeId Scope, FAnsiStringView Name)	{ return GUE.Names.IndexStruct({Scope, GUE.Names.MakeTypename(Name)}); }
-	static FEnumId				IndexEnum(FType Type)								{ return GUE.Names.IndexEnum(Type); }
-	static FStructId			IndexStruct(FType Type)								{ return GUE.Names.IndexStruct(Type); }
-	template<class Typename>
-	static FScopeId				GetOuterScope()										{ return GetUEModule(Typename{}); }
-	// No IndexNamespace to ignore reflected namespace names and match UHT behavior 
-	static FIdIndexerBase&		GetIndexer()										{ return GUE.Names; }
-};
 
 struct FDefaultRuntime
 {
@@ -419,7 +195,7 @@ struct TUEnumAsByteBinding : ICustomBinding
 	const FEnumId				EnumId;
 
 	TUEnumAsByteBinding(TPropertySpecifier<1>& Spec)
-	: MemberIds{GUE.Members.Value}
+	: MemberIds{GUEIds.Members.Value}
 	, EnumId(GetEnumId<FUEIds, E>())
 	{
 		static_assert(sizeof(Type) == 1);
@@ -488,8 +264,8 @@ template<> struct TExternallyBound<FTransform, FDefaultRuntime> : std::true_type
 template<typename T> struct	TTypename<TObjectPtr<T>>			{ static_assert(!sizeof(T), "Unsupported type for TObjectPtr"); };
 template<> struct TTypename<TObjectPtr<UClass>>					{ inline static constexpr std::string_view DeclName = "ClassPtr"; };
 template<> struct TTypename<TObjectPtr<UObject>>				{ inline static constexpr std::string_view DeclName = "ObjectPtr"; };
-inline FScopeId GetUEModule(TTypename<TObjectPtr<UClass>>)		{ return GUE.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<TObjectPtr<UObject>>)		{ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<TObjectPtr<UClass>>)		{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<TObjectPtr<UObject>>)		{ return GUEIds.Scopes.CoreUObject; }
 
 // custom bindings
 template<> struct TCustomBind<FFieldPath> { using Type = FFieldPathBinding; };
@@ -497,31 +273,31 @@ template<> struct TCustomBind<FScriptDelegate> { using Type = FDelegateBinding; 
 template<> struct TCustomBind<FMulticastScriptDelegate> { using Type = FMulticastInlineDelegateBinding; };
 
 // Tie Core types defined in NessCore to /Script/CoreUObject scope
-inline FScopeId GetUEModule(TTypename<FName>)					{ return GUE.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FText>)					{ return GUE.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FIntPoint>)				{ return GUE.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FQuat>)					{ return GUE.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FTransform>)				{ return GUE.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FVector>)					{ return GUE.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FVector4>)				{ return GUE.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FGuid>)					{ return GUE.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FColor>)					{ return GUE.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FLinearColor>)			{ return GUE.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FFrameNumber>)			{ return GUE.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<TRange<FFrameNumber>>)	{ return GUE.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FString>)					{ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FName>)					{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FText>)					{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FIntPoint>)				{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FQuat>)					{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FTransform>)				{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FVector>)					{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FVector4>)				{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FGuid>)					{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FColor>)					{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FLinearColor>)			{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FFrameNumber>)			{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<TRange<FFrameNumber>>)	{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FString>)					{ return GUEIds.Scopes.CoreUObject; }
 
 template<> struct TTypename<FPropertyBagPropertyDesc>			{ inline static constexpr std::string_view DeclName = "PropertyBagPropertyDesc"; };
-inline FScopeId GetUEModule(TTypename<FPropertyBagPropertyDesc>){ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FPropertyBagPropertyDesc>){ return GUEIds.Scopes.CoreUObject; }
 
 template<typename K, typename V>
-inline FScopeId GetUEModule(TTypename<TPair<K,V>>)				{ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<TPair<K,V>>)				{ return GUEIds.Scopes.CoreUObject; }
 
 template <typename T, typename F, typename A>
-inline FScopeId GetUEModule(TTypename<TSet<T, F, A>>)			{ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<TSet<T, F, A>>)			{ return GUEIds.Scopes.CoreUObject; }
 
 template <typename K, typename V, typename A, typename F>
-inline FScopeId GetUEModule(TTypename<TMap<K, V, A, F>>)		{ return GUE.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<TMap<K, V, A, F>>)		{ return GUEIds.Scopes.CoreUObject; }
 
 }
 

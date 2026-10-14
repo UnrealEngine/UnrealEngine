@@ -40,16 +40,16 @@ struct FBatchSaver::FSavedDefault
 };
 
 FInstancedStructTypeHandleBinding::FInstancedStructTypeHandleBinding(FCustomBindings& InCustoms)
-	: ExportMember(GUE.Names.NameMember(FName("Export")))
-	, IndexMember(GUE.Names.NameMember(FName("Index")))
+	: ExportMember(GUEIds.Indexer.NameMember(FName("Export")))
+	, IndexMember(GUEIds.Indexer.NameMember(FName("Index")))
 	, Customs(InCustoms)
 {
-	if (!Customs.FindStruct(GUE.Structs.InstancedStructTypeHandle))
+	if (!Customs.FindStruct(GUEIds.Structs.InstancedStructTypeHandle))
 	{
 		const FMemberId		Names[] = { ExportMember, IndexMember };
-		const FMemberSpec	Specs[] = { FMemberSpec(GUE.Structs.ObjectPtr), Specify<int32>() };
-		Customs.BindStruct(GUE.Structs.InstancedStructTypeHandle, *this,
-			UE::Ness::Declare({ LowerCast(FBindId(GUE.Structs.InstancedStructTypeHandle)), NoId, 0, EMemberPresence::AllowSparse, Names, Specs }), {});
+		const FMemberSpec	Specs[] = { FMemberSpec(GUEIds.Structs.ObjectPtr), Specify<int32>() };
+		Customs.BindStruct(GUEIds.Structs.InstancedStructTypeHandle, *this,
+			UE::Ness::Declare({ LowerCast(FBindId(GUEIds.Structs.InstancedStructTypeHandle)), NoId, 0, EMemberPresence::AllowSparse, Names, Specs }), {});
 		bBound = true;
 	}
 }
@@ -58,7 +58,7 @@ FInstancedStructTypeHandleBinding::~FInstancedStructTypeHandleBinding()
 {
 	if (bBound)
 	{
-		Customs.DropStruct(GUE.Structs.InstancedStructTypeHandle);
+		Customs.DropStruct(GUEIds.Structs.InstancedStructTypeHandle);
 	}
 }
 
@@ -76,7 +76,7 @@ void FInstancedStructTypeHandleBinding::SaveCustom(FMemberBuilder& Dst, const vo
 	}
 	else
 	{
-		Dst.AddStruct(ExportMember, GUE.Structs.ObjectPtr, SaveStruct(&SrcStruct, GUE.Structs.ObjectPtr, Ctx));
+		Dst.AddStruct(ExportMember, GUEIds.Structs.ObjectPtr, SaveStruct(&SrcStruct, GUEIds.Structs.ObjectPtr, Ctx));
 	}
 }
 
@@ -254,7 +254,7 @@ void FBatchSaver::SavePropertyBags()
 	for (const UPropertyBag* Bag : InstancedStructTypeHandleBinding.PropertyBags)
 	{
 		FPropertyBagMeta Meta(Bag);
-		FBindId Id(GUE.Structs.PropertyBagMeta);
+		FBindId Id(GUEIds.Structs.PropertyBagMeta);
 		SavedPropertyBags.Emplace(Id, SaveStruct(&Meta, Id, DeltaCtx));
 	}
 }
@@ -269,7 +269,7 @@ void FBatchSaver::WriteStableNames(TArray64<uint8>& Out, TConstArrayView<FNameId
 	Numbers.Reserve(UsedNames.Num());
 	for (FNameId NameId : UsedNames)
 	{
-		FSensitiveName SensitiveName = GUE.Names.ResolveName(NameId);
+		FSensitiveName SensitiveName = GUEIds.Indexer.ResolveName(NameId);
 		FName Name = SensitiveName.ToName();
 		Entries.Add(FDisplayNameEntryId(Name));
 		Numbers.Add(Name.GetNumber());
@@ -293,7 +293,7 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 
 	// Build partial schemas
 	const FBindDeclarations Types(GUE.Enums, FlatCtx.Customs, GUE.Schemas);
-	FSchemasBuilder SchemaBuilders(GUE.Names, Types, Scratch, Format);
+	FSchemasBuilder SchemaBuilders(GUEIds.Indexer, Types, Scratch, Format);
 	for (const FSavedObject& Object : SavedObjects)
 	{
 		SchemaBuilders.NoteStructAndMembers(Object.Id, *Object.Built);
@@ -315,7 +315,7 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 		*OutRuntimeIds = ExtractRuntimeIds(Schemas);
 	}
 
-	FWriter Writer(GUE.Names, Types, Schemas, Format);
+	FWriter Writer(GUEIds.Indexer, Types, Schemas, Format);
 	return Write(Writer, OutRuntimeIds == nullptr);
 }
 
