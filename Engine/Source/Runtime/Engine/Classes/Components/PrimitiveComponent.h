@@ -2582,6 +2582,20 @@ public:
 	ENGINE_API virtual void CollectBodySetupsWithPhysicsMeshesToCreate(TSet<UBodySetup*>& OutBodySetups) const override;
 	//~ End IAsyncPhysicsStateProcessor
 
+	/** Starts and joins the deferred PSO precache of unregistered components (r.PSOPrecache.DeferToEndOfFrame). Only called by the synchronous end of frame update. Between them, the game thread only helps with the parallel render state updates. */
+	static ENGINE_API void LaunchDeferredPSOPrecache();
+	static ENGINE_API void WaitForDeferredPSOPrecache();
+
+protected:
+	ENGINE_API virtual bool PreDeferredRenderUpdates_Concurrent() override;
+	/** Whether PrecachePSOs, SetupPrecachePSOParams and CollectPSOPrecacheData can run on a worker during the end of frame update (r.PSOPrecache.DeferToEndOfFrame). A deferred call runs PrecachePSOs again. The class must also precache in OnRegister when IsPSOPrecacheCalled() is false, because unregistering drops a pending call. Subclasses inherit the answer, so their overrides of those functions must be safe on a worker too. */
+	ENGINE_API virtual bool SupportsDeferredPSOPrecache() const;
+
+private:
+	bool CanDeferPSOPrecacheToEndOfFrame() const;
+	/** Runs a consumed pending precache. Never defers again. */
+	void RunPendingPSOPrecache();
+
 protected:
 	/** Internal function that updates physics objects to match the component collision settings. */
 	ENGINE_API virtual void UpdatePhysicsToRBChannels();

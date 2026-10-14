@@ -598,6 +598,7 @@ protected:
 	ENGINE_API virtual void OnUnregister() override;
 	ENGINE_API virtual void BeginPlay() override;
 	ENGINE_API virtual bool RequiresGameThreadEndOfFrameRecreate() const override;
+	ENGINE_API virtual bool SupportsDeferredPSOPrecache() const override;
 	ENGINE_API virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
 	ENGINE_API virtual void OnCreatePhysicsState() override;
 	ENGINE_API virtual void OnDestroyPhysicsState() override;

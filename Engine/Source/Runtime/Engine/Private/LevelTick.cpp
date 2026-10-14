@@ -6,6 +6,7 @@
 
 #include "Engine/Level.h"
 #include "Async/ParallelFor.h"
+#include "Components/PrimitiveComponent.h"
 #include "Misc/TimeGuard.h"
 #include "GameFramework/WorldSettings.h"
 #include "UObject/UObjectStats.h"
@@ -829,7 +830,8 @@ EComponentEndOfFrameUpdateMode GetComponentEndOfFrameUpdateMode(const UWorld* Wo
 	};
 
 #if WITH_EDITOR
-	if (World->IsGameWorld())
+	// A component in PostLoad may have no world yet. Treat it as a game world.
+	if (World == nullptr || World->IsGameWorld())
 	{
 		return GetMode(CVarAllowAsyncRenderThreadUpdatesEditorGameWorld.GetValueOnAnyThread());
 	}
@@ -840,6 +842,13 @@ EComponentEndOfFrameUpdateMode GetComponentEndOfFrameUpdateMode(const UWorld* Wo
 #else
 	return GetMode(CVarAllowAsyncRenderThreadUpdates.GetValueOnAnyThread());
 #endif
+}
+
+bool IsEndOfFrameUpdateParallel(const UWorld* World)
+{
+	// Same conditions MarkActorComponentForNeededEndOfFrameUpdate uses to force game thread updates.
+	return GIsThreadedRendering && FApp::ShouldUseThreadingForPerformance()
+		&& GetComponentEndOfFrameUpdateMode(World) == EComponentEndOfFrameUpdateMode::Parallel;
 }
 
 namespace EComponentMarkedForEndOfFrameUpdateState
@@ -1293,10 +1302,12 @@ void UWorld::SendAllEndOfFrameUpdatesInternal(EEndOfFrameUpdateLocation Location
 		const auto GameThreadWork = [Context, Scene = Scene, RootRenderCommandList]
 		{
 			Context->Update_GameThread(Scene, RootRenderCommandList);
+			UPrimitiveComponent::LaunchDeferredPSOPrecache();
 		};
 
 		FRenderCommandList::FParallelForContext ParallelForContext(RootRenderCommandList, Context->Components.Num(), 1, ParallelForFlags);
 		ParallelForWithPreWorkWithExistingTaskContext(TEXT("EndOfFrameUpdate"), ParallelForContext.GetCommandLists(), Context->Components.Num(), 1, ParallelWork, GameThreadWork, ParallelForFlags);
+		UPrimitiveComponent::WaitForDeferredPSOPrecache();
 
 #if WITH_EDITOR
 		// Any remaining events will be flushed with this call

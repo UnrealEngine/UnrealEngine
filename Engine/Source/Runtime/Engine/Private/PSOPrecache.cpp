@@ -365,7 +365,7 @@ bool FPSOPrecacheComponentData::CheckPSOPrecachingAndBoostPriority(EPSOPrecacheP
 #if UE_WITH_PSO_PRECACHING
 	bool bPrecacheStillRunning = IsPSOPrecaching();
 
-	ensure(!IsComponentPSOPrecachingEnabled() || bPSOPrecacheCalled);
+	ensure(!IsComponentPSOPrecachingEnabled() || bPSOPrecacheCalled || bPSOPrecachePending);
 	check(NewPSOPrecachePriority == EPSOPrecachePriority::High || NewPSOPrecachePriority == EPSOPrecachePriority::Highest);
 
 	const bool bIgnoringBoostDueToFallbackMaterialStrat = bFallbackMaterialDelayStratCanIgnorePSOPrioBoost && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseFallbackMaterialUntilPSOPrecached && ShouldBoostPSOPrecachePriorityOnDraw();

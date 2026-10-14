@@ -1122,6 +1122,14 @@ public:
 	 */
 	ENGINE_API void DoDeferredRenderUpdates_Concurrent();
 
+protected:
+	/** Called by DoDeferredRenderUpdates_Concurrent before it applies the dirty flags. Returns true to force a render state recreate. */
+	virtual bool PreDeferredRenderUpdates_Concurrent()
+	{
+		return false;
+	}
+
+public:
 	/** Recalculate the value of our component to world transform */
 	virtual void UpdateComponentToWorld(EUpdateTransformFlags UpdateTransformFlags = EUpdateTransformFlags::None, ETeleportType Teleport = ETeleportType::None){}
 

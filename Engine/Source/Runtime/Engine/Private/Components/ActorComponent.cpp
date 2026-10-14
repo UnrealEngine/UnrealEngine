@@ -144,6 +144,10 @@ FAutoConsoleVariableRef CVarPrecachePSOsOnComponentRecreateRenderContext(
 	TEXT("If > 0, re-creating a component's render context will also re-precache the component's PSOs.")
 );
 
+// Set while the render state is created before an end of frame update could run a deferred PSO precache:
+// during LoadMap, and in a recreate context that precaches and then creates the render state right away.
+bool GForceInlinePSOPrecache = false;
+
 FRegisterComponentContext::FRegisterComponentContext(UWorld* InWorld)
 	: World(InWorld)
 	, Timeout(UE::FTimeout::AlwaysExpired())
@@ -419,6 +423,8 @@ void FGlobalComponentReregisterContext::UpdateAllPrimitiveSceneInfos()
 
 FComponentRecreateRenderStateContext::~FComponentRecreateRenderStateContext()
 {
+	TGuardValue<bool> InlinePSOPrecacheGuard(GForceInlinePSOPrecache, true);
+
 	if (Component && !Component->IsRenderStateCreated() && Component->IsRegistered())
 	{
 		if (GPrecachePSOsOnComponentRecreateRenderContext)
@@ -2695,6 +2701,11 @@ void UActorComponent::DoDeferredRenderUpdates_Concurrent()
 	{
 		UE_LOGF(LogActorComponent, Log, "UpdateComponent: (%ls) Not registered, Aborting.", *GetPathName());
 		return;
+	}
+
+	if (PreDeferredRenderUpdates_Concurrent())
+	{
+		bRenderStateDirty = true;
 	}
 
 	if(bRenderStateDirty)

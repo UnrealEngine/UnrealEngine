@@ -914,6 +914,12 @@ bool UStaticMeshComponent::RequiresGameThreadEndOfFrameRecreate() const
 	return false;
 }
 
+bool UStaticMeshComponent::SupportsDeferredPSOPrecache() const
+{
+	// A worker can't wait for an async mesh build; only the game thread can finish it.
+	return GetStaticMesh() == nullptr || !GetStaticMesh()->IsCompiling();
+}
+
 void UStaticMeshComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Context)
 {
 	LLM_SCOPE(ELLMTag::StaticMesh);

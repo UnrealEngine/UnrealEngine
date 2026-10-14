@@ -49,7 +49,7 @@ struct FPSOPrecacheComponentData
 	bool IsPSOPrecaching() const
 	{
 #if UE_WITH_PSO_PRECACHING
-		return LatestPSOPrecacheJobSetCompleted != LatestPSOPrecacheJobSet;
+		return bPSOPrecachePending || LatestPSOPrecacheJobSetCompleted != LatestPSOPrecacheJobSet;
 #else
 		return false;
 #endif // UE_WITH_PSO_PRECACHING
@@ -83,6 +83,44 @@ struct FPSOPrecacheComponentData
 	bool NeedsDeferredPSOPrecache() const
 	{
 		return bPSOPrecacheDeferred;
+	}
+
+	// Set on the game thread outside the end of frame update. Counts as precaching until consumed.
+	void SetPSOPrecachePending()
+	{
+		bPSOPrecachePending = true;
+	}
+
+	bool IsPSOPrecachePending() const
+	{
+		return bPSOPrecachePending;
+	}
+
+	EPSOPrecachePriority GetPSOPrecacheRequestPriority() const
+	{
+		return PSOPrecacheRequestPriority;
+	}
+
+	void SetRunningPendingPSOPrecache(bool bRunning)
+	{
+		bPSOPrecacheRunningPending = bRunning;
+	}
+
+	bool IsRunningPendingPSOPrecache() const
+	{
+		return bPSOPrecacheRunningPending;
+	}
+
+	// Returns true if a precache was pending, and clears it.
+	// The end of frame update also calls this and runs the pending precache on a worker, which owns the component until the update ends.
+	bool ConsumePSOPrecachePending()
+	{
+		if (!bPSOPrecachePending)
+		{
+			return false;
+		}
+		bPSOPrecachePending = false;
+		return true;
 	}
 
 	const TArray<FMaterialPSOPrecacheRequestID>& GetMaterialPSOPrecacheRequestIDs() const
@@ -131,6 +169,12 @@ private:
 
 	/** A precache was deferred and has not run yet */
 	uint32 bPSOPrecacheDeferred : 1 = false;
+
+	/** A precache waits for the owner's end of frame render update */
+	uint32 bPSOPrecachePending : 1 = false;
+
+	/** The pending precache is running now and must not be deferred again */
+	uint32 bPSOPrecacheRunningPending : 1 = false;
 
 	/** Cached array of material PSO requests which can be used to boost the priority */
 	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;

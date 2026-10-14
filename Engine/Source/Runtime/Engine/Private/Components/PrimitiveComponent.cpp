@@ -20,6 +20,8 @@
 #include "HLOD/HLODBatchingPolicy.h"
 #include "HLOD/HLODSetup.h"
 #include "PSOPrecache.h"
+#include "Async/ParallelFor.h"
+#include "Tasks/Task.h"
 #include "AI/NavigationSystemBase.h"
 #include "AI/Navigation/NavigationRelevantData.h"
 #include "GameFramework/PlayerController.h"
@@ -39,6 +41,7 @@
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
 #include "Misc/MapErrors.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "CollisionDebugDrawingPublic.h"
 #include "GameFramework/CheatManager.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
@@ -114,7 +117,30 @@ static FAutoConsoleVariableRef CVarPSOPrecacheDeferUntilPostLoad(
 	TEXT("A deferred call that PostLoad does not replace runs at registration."),
 	ECVF_Default);
 
-CSV_DEFINE_CATEGORY(PSOPrecacheDeferral, true);
+static bool GPSOPrecacheDeferToEndOfFrame = true;
+static FAutoConsoleVariableRef CVarPSOPrecacheDeferToEndOfFrame(
+	TEXT("r.PSOPrecache.DeferToEndOfFrame"),
+	GPSOPrecacheDeferToEndOfFrame,
+	TEXT("Run game thread PrecachePSOs calls in the component's end of frame render update, which runs in parallel. Only for components whose SupportsDeferredPSOPrecache returns true.\n")
+	TEXT("The component counts as precaching until then. Only used when r.PSOPrecache.ProxyCreationStrategy is 1.\n")
+	TEXT("0: off. 1: on, including unregistered components queued for the next end of frame update.\n")
+	TEXT("Only used when the world's end of frame update is parallel (AllowAsyncRenderThreadUpdates 1). Nothing is deferred while LoadMap or a recreate render state context runs."),
+	ECVF_Default);
+
+// Defined in LevelTick.cpp, next to the code that picks the end of frame update mode.
+extern bool IsEndOfFrameUpdateParallel(const UWorld* World);
+// Defined in ActorComponent.cpp, next to the recreate context that also sets it.
+extern bool GForceInlinePSOPrecache;
+
+static TArray<TWeakObjectPtr<UPrimitiveComponent>> GDeferredPSOPrecacheQueue;
+static UE::Tasks::FTask GDeferredPSOPrecacheTask;
+
+// LoadMap registers what it loads before any end of frame update runs, so precache inline there as PostLoad did before.
+static FDelayedAutoRegisterHelper GPSOPrecacheLoadMapDelegates(EDelayedRegisterRunPhase::ObjectSystemReady, []()
+{
+	FCoreUObjectDelegates::PreLoadMap.AddLambda([](const FString&) { GForceInlinePSOPrecache = true; });
+	FCoreUObjectDelegates::PostLoadMapWithWorld.AddLambda([](UWorld*) { GForceInlinePSOPrecache = false; });
+});
 #endif
 
 static int32 AlwaysCreatePhysicsStateConversionHackCVar = 0;
@@ -685,13 +711,23 @@ void UPrimitiveComponent::OnRegister()
 	Super::OnRegister();
 
 #if UE_WITH_PSO_PRECACHING
-	// Not every primitive precaches again in its own PostLoad; some only precache from setters or later.
-	// Run a deferred precache that nothing replaced, so the render state is never created without a request.
+	// PostLoad is expected to precache again. If it did not, ensure and run the deferred call so the render state is never created without a request.
 	PSOPrecacheComponentData.StopDeferringPSOPrecache();
-	if (PSOPrecacheComponentData.NeedsDeferredPSOPrecache())
+	if (!ensureMsgf(!PSOPrecacheComponentData.NeedsDeferredPSOPrecache(), TEXT("%s was registered with a PrecachePSOs call deferred until PostLoad that PostLoad did not replace"), *GetFullName()))
 	{
-		CSV_CUSTOM_STAT(PSOPrecacheDeferral, RanOnRegister, 1, ECsvCustomStatOp::Accumulate);
 		PrecachePSOs();
+	}
+	if (PSOPrecacheComponentData.IsPSOPrecachePending())
+	{
+		if (CanDeferPSOPrecacheToEndOfFrame())
+		{
+			MarkForNeededEndOfFrameRecreate();
+		}
+		else
+		{
+			PSOPrecacheComponentData.ConsumePSOPrecachePending();
+			PrecachePSOs();
+		}
 	}
 #endif
 	
@@ -781,6 +817,10 @@ void UPrimitiveComponent::OnUnregister()
 #endif
 
 	PSOPrecacheComponentData.Reset();
+#if UE_WITH_PSO_PRECACHING
+	// The end of frame update that would have run it no longer sees this component. See SupportsDeferredPSOPrecache.
+	PSOPrecacheComponentData.ConsumePSOPrecachePending();
+#endif
 }
 
 FPrimitiveComponentInstanceData::FPrimitiveComponentInstanceData(const UPrimitiveComponent* SourceComponent)
@@ -5488,9 +5528,6 @@ void UPrimitiveComponent::PrecachePSOs()
 {
 #if UE_WITH_PSO_PRECACHING
 	// Only request PSO precaching if app is rendering and per component PSO precaching is enabled
-	// Also only request PSOs from game thread because TStrongObjectPtr is used on the material to make
-	// it's not deleted via garbage collection when PSO precaching is still busy. TStrongObjectPtr can only
-	// be constructed on the GameThread
 	if (!FApp::CanEverRender() || !IsComponentPSOPrecachingEnabled())
 	{
 		return;
@@ -5501,6 +5538,31 @@ void UPrimitiveComponent::PrecachePSOs()
 	{
 		return;
 	}
+
+	if (CanDeferPSOPrecacheToEndOfFrame())
+	{
+		if (IsRegistered() && SceneProxy == nullptr)
+		{
+			PSOPrecacheComponentData.SetPSOPrecachePending();
+			MarkForNeededEndOfFrameRecreate();
+			return;
+		}
+		if (!IsRegistered())
+		{
+			if (!PSOPrecacheComponentData.IsPSOPrecachePending())
+			{
+				PSOPrecacheComponentData.SetPSOPrecachePending();
+				GDeferredPSOPrecacheQueue.Add(this);
+			}
+			return;
+		}
+	}
+
+	// An inline call on the game thread replaces a pending one, outside the end of frame update that would run it.
+	const UWorld* World = GetWorld();
+	const bool bReplacesPending = IsInGameThread() && (World == nullptr || !World->bPostTickComponentUpdate) && PSOPrecacheComponentData.ConsumePSOPrecachePending();
+	// Proxy creation may have boosted the pending component already, and Reset() drops that priority.
+	const EPSOPrecachePriority ReplacedPriority = PSOPrecacheComponentData.GetPSOPrecacheRequestPriority();
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPrimitiveComponent::PrecachePSOs);
 	// clear the current request data
@@ -5517,6 +5579,136 @@ void UPrimitiveComponent::PrecachePSOs()
 	PrecacheMaterialPSOs(PSOPrecacheDataArray, MaterialPSOPrecacheRequestIDs, PSOPrecacheCompileEvents);
 
 	SetMaterialPSOPrecacheData(MaterialPSOPrecacheRequestIDs, PSOPrecacheCompileEvents);
+
+	if (bReplacesPending)
+	{
+		if (ReplacedPriority > EPSOPrecachePriority::Medium)
+		{
+			CheckPSOPrecachingAndBoostPriority(ReplacedPriority);
+		}
+		// The pending bit made render state creation skip the proxy. If every PSO is already compiled, no finished task will mark the render state dirty.
+		if (IsRenderStateCreated() && SceneProxy == nullptr && ShouldComponentAddToScene() && !IsPSOPrecaching())
+		{
+			MarkRenderStateDirty();
+		}
+	}
+#endif
+}
+
+void UPrimitiveComponent::LaunchDeferredPSOPrecache()
+{
+#if UE_WITH_PSO_PRECACHING
+	check(IsInGameThread());
+	// A nested end of frame update leaves the queue to the next frame.
+	if (GDeferredPSOPrecacheTask.IsValid() || GDeferredPSOPrecacheQueue.IsEmpty())
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPrimitiveComponent::LaunchDeferredPSOPrecache);
+	TArray<UPrimitiveComponent*> Batch;
+	Batch.Reserve(GDeferredPSOPrecacheQueue.Num());
+	int32 NumKept = 0;
+	for (TWeakObjectPtr<UPrimitiveComponent>& Entry : GDeferredPSOPrecacheQueue)
+	{
+		UPrimitiveComponent* Component = Entry.Get();
+		if (Component == nullptr || Component->IsRegistered() || !Component->PSOPrecacheComponentData.IsPSOPrecachePending())
+		{
+			continue;
+		}
+
+		// Imports of a loading package may still need PostLoad, which only the game thread can run.
+		// The deferral support can also change while queued, for example once a mesh starts compiling.
+		if (Component->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading) || !Component->SupportsDeferredPSOPrecache())
+		{
+			GDeferredPSOPrecacheQueue[NumKept++] = MoveTemp(Entry);
+			continue;
+		}
+
+		// Consumed here so a component queued twice runs once.
+		Component->PSOPrecacheComponentData.ConsumePSOPrecachePending();
+		Batch.Add(Component);
+	}
+	GDeferredPSOPrecacheQueue.SetNum(NumKept, EAllowShrinking::No);
+
+	if (Batch.IsEmpty())
+	{
+		return;
+	}
+
+	GDeferredPSOPrecacheTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Batch = MoveTemp(Batch)]()
+	{
+		ParallelFor(TEXT("DeferredPSOPrecache"), Batch.Num(), 1, [&Batch](int32 Index)
+		{
+			FTaskTagScope Scope(ETaskTag::EParallelGameThread);
+			Batch[Index]->RunPendingPSOPrecache();
+		}, EParallelForFlags::Unbalanced);
+	});
+#endif
+}
+
+void UPrimitiveComponent::WaitForDeferredPSOPrecache()
+{
+#if UE_WITH_PSO_PRECACHING
+	check(IsInGameThread());
+	if (GDeferredPSOPrecacheTask.IsValid())
+	{
+		// The timeout overload never pumps game thread tasks, which must not run while end-of-frame updates are in flight.
+		GDeferredPSOPrecacheTask.Wait(FTimespan::MaxValue());
+		GDeferredPSOPrecacheTask = UE::Tasks::FTask();
+	}
+#endif
+}
+
+bool UPrimitiveComponent::SupportsDeferredPSOPrecache() const
+{
+	return false;
+}
+
+bool UPrimitiveComponent::CanDeferPSOPrecacheToEndOfFrame() const
+{
+#if UE_WITH_PSO_PRECACHING
+	const UWorld* World = GetWorld();
+	// The game thread check comes first, so workers never read the globals that the game thread writes.
+	return IsInGameThread()
+		&& GPSOPrecacheDeferToEndOfFrame
+		&& !GForceInlinePSOPrecache
+		&& !PSOPrecacheComponentData.IsRunningPendingPSOPrecache()
+		&& SupportsDeferredPSOPrecache()
+		&& !bNeverNeedsRenderUpdate
+		&& !IsRenderStateUpdating()
+		&& IsEndOfFrameUpdateParallel(World)
+		&& GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached
+		// A component can't be marked for an end of frame update while that update runs.
+		&& (World == nullptr || !World->bPostTickComponentUpdate);
+#else
+	return false;
+#endif
+}
+
+bool UPrimitiveComponent::PreDeferredRenderUpdates_Concurrent()
+{
+#if UE_WITH_PSO_PRECACHING
+	// Left pending if the deferral support changed since it was set. The game thread precaches it later, for example after a mesh compile.
+	if (PSOPrecacheComponentData.IsPSOPrecachePending() && SupportsDeferredPSOPrecache())
+	{
+		PSOPrecacheComponentData.ConsumePSOPrecachePending();
+		// Proxy creation may have boosted the pending component already, and the precache's Reset() drops that priority.
+		const EPSOPrecachePriority Priority = FMath::Max(PSOPrecacheComponentData.GetPSOPrecacheRequestPriority(), EPSOPrecachePriority::High);
+		RunPendingPSOPrecache();
+		// The pending bit made render state creation skip the proxy. If every PSO is already compiled, no finished task will mark the render state dirty, so recreate now.
+		return IsRenderStateCreated() && SceneProxy == nullptr && ShouldComponentAddToScene() && !CheckPSOPrecachingAndBoostPriority(Priority);
+	}
+#endif
+	return false;
+}
+
+void UPrimitiveComponent::RunPendingPSOPrecache()
+{
+#if UE_WITH_PSO_PRECACHING
+	PSOPrecacheComponentData.SetRunningPendingPSOPrecache(true);
+	PrecachePSOs();
+	PSOPrecacheComponentData.SetRunningPendingPSOPrecache(false);
 #endif
 }
 
