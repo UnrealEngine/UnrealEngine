@@ -374,8 +374,9 @@ struct FEntityPropertyArrayExternalOverrideHandler : public IClassPropertyArrayE
 		// If parent is using external entities verify this is an external package
 		if (verse::entity* OwnerEntity = Cast<verse::entity>(Object))
 		{
-			// transient entities do not need to do anything here
-			if (AddedObject->HasAllFlags(RF_Transient))
+			// Transient entities do not need to do anything here
+			// CDOs are the exception to parent == outer (see SetParentInternal): parenting them never moves them, so their owned entities' external packages are unaffected
+			if (AddedObject->HasAnyFlags(RF_Transient | RF_ClassDefaultObject))
 			{
 				return;
 			}
@@ -387,11 +388,11 @@ struct FEntityPropertyArrayExternalOverrideHandler : public IClassPropertyArrayE
 			verse::entity* AddedEntity = Cast<verse::entity>(AddedObject);
 			
 			// there might be pending external packages operations to apply here
-			// For example.when we move trees of entities with externals overrides 
+			// For example when we move trees of entities with externals overrides 
 			// we remove the external packages when the top entity is removed but we 
 			// do not clear the flag to preserve intent, so we may need to recreate those
 			// external pacakges when it's added back
-			FForEachEntityHelper::ForEachEntityAndDescendants(AddedEntity, [](TNotNull<verse::entity*>(OwnedEntity))
+			FForEachEntityHelper::ForEachEntityAndDescendants(AddedEntity, [](TNotNull<verse::entity*> OwnedEntity)
 			{
 				if (OwnedEntity->GetSaveOwnedEntitiesAsExternalFiles())
 				{
@@ -411,8 +412,9 @@ struct FEntityPropertyArrayExternalOverrideHandler : public IClassPropertyArrayE
 			verse::entity* RemovedEntity = Cast<verse::entity>(RemovedObject);
 			verse::entity* RemovedEntityArchetype = Cast<verse::entity>(RemovedObjectArchetype);
 
-			// transient entities do not need to do anything here
-			if (RemovedEntity->HasAllFlags(RF_Transient))
+			// Transient entities do not need to do anything here
+			// CDOs are the exception to parent == outer (see SetParentInternal): parenting them never moves them, so their owned entities' external packages are unaffected
+			if (RemovedEntity->HasAnyFlags(RF_Transient | RF_ClassDefaultObject))
 			{
 				return;
 			}
@@ -425,7 +427,7 @@ struct FEntityPropertyArrayExternalOverrideHandler : public IClassPropertyArrayE
 
 			// since we're removing the entity all external owned entities need to be removed since there might 
 			// not be any other callback
-			FForEachEntityHelper::ForEachEntityAndDescendants(RemovedEntity, [](TNotNull<verse::entity*>(OwnedEntity))
+			FForEachEntityHelper::ForEachEntityAndDescendants(RemovedEntity, [](TNotNull<verse::entity*> OwnedEntity)
 			{
 				if (OwnedEntity->GetSaveOwnedEntitiesAsExternalFiles())
 				{
