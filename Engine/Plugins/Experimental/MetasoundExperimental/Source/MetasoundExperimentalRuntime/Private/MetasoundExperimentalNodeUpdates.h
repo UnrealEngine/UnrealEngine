@@ -40,6 +40,11 @@ namespace Metasound::Experimental
 	{
 		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
 	}
+
+	namespace ConfigurableTriggerOnValueChangeNode
+	{
+		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
+	}
 } // namespace Metasound::Experimental
 
 #endif // WITH_EDITOR

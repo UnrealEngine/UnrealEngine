@@ -200,6 +200,11 @@ namespace MetasoundNodeTestsPrivate
 				{ TEXT("MaxFloat"), AtVersion({ "Max", "Max", "Float" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Max", "" }), "Type", "Float"), 0.f, EEquivalenceInput::Fuzz },
 				{ TEXT("MaxAudio"), AtVersion({ "Max", "Max", "Audio" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Max", "" }), "Type", "Audio"), 0.f, EEquivalenceInput::GeneratedSine, TEXT("A") },
 
+				// All three Trigger On Value Change nodes use fuzz inputs for different value types to trigger the next pin when the value changes
+				{ TEXT("TriggerOnValueChangeInt32"), AtVersion({ "UE", "Trigger On Value Change", "Int32" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Trigger On Value Change", "" }), "Type", "Int32"), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("TriggerOnValueChangeFloat"), AtVersion({ "UE", "Trigger On Value Change", "Float" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Trigger On Value Change", "" }), "Type", "Float"), 0.f, EEquivalenceInput::Fuzz },
+				{ TEXT("TriggerOnValueChangeBool"),  AtVersion({ "UE", "Trigger On Value Change", "Bool" },  1, 0), WithVariant(AtHighestVersion({ "UE", "Trigger On Value Change", "" }), "Type", "Bool"),  0.f, EEquivalenceInput::Fuzz },
+
 				// Math nodes are version 1.1, namespace "UE", primary input "PrimaryOperand", output "Out". The int32 fuzz range
 				// is bounded (see TTestTypeFuzzValue<int32>) so these binary ops cannot overflow or divide by zero. Audio variants
 				// pin "PrimaryOperand" to the sine and fuzz the additional operand.
