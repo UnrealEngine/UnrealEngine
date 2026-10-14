@@ -4,6 +4,7 @@
 
 #include "Materials/Material.h"
 #include "MaterialStatsCommon.h"
+#include "ShaderStatDefinitions.h"
 #include "UObject/GCObject.h"
 #include "Preferences/MaterialStatsOptions.h"
 #include "Input/Reply.h"
@@ -11,17 +12,35 @@
 
 class FHLSLSyntaxHighlighterMarshaller;
 
+/** One statistic as the cell shows it: text, the platform's description of what it measures, and whether
+ *  it reached a declared threshold. Per statistic rather than pre-joined, since each line is its own
+ *  widget with its own tooltip and colour. */
+struct FShaderStatLine
+{
+	FString Entry;
+	FText Description;
+	UE::ShaderStatDefinitions::EShaderStatConcern Concern = UE::ShaderStatDefinitions::EShaderStatConcern::None;
+};
+
 /** structure used to store various statistics extracted from compiled shaders */
 struct FShaderStatsInfo
 {
 	struct FContent
 	{
+		/** Shown in the cell, and measured to size the column. StrDescriptionLong is the tooltip. */
 		FString StrDescription;
 		FString StrDescriptionLong;
+
+		/** Set only for Platform Statistics content; empty elsewhere, selecting plain single-value rendering. */
+		TArray<FShaderStatLine> StatLines;
 	};
 
-	TMap<ERepresentativeShader, FContent> ShaderInstructionCount;
-	TMap<ERepresentativeShader, FContent> GenericShaderStatistics;
+	/** Keyed by frequency, not representative-shader role: one selected permutation, so one entry each. */
+	TMap<EShaderFrequency, FContent> GenericShaderStatistics;
+
+	/** The maps above always carry both entries so a platform missing the permutation reads n/a. This tells
+	 *  the grid a frequency resolved nowhere and should emit no rows at all. */
+	TSet<EShaderFrequency> ResolvedFrequencies;
 	FContent SamplersCount;
 	FContent InterpolatorsCount;
 	FContent TextureSampleCount;
@@ -35,8 +54,8 @@ struct FShaderStatsInfo
 
 	void Reset()
 	{
-		ShaderInstructionCount.Empty();
 		GenericShaderStatistics.Empty();
+		ResolvedFrequencies.Empty();
 
 		SamplersCount.StrDescription = TEXT("Compiling...");
 		SamplersCount.StrDescriptionLong = TEXT("Compiling...");
@@ -70,8 +89,8 @@ struct FShaderStatsInfo
 
 	void Empty()
 	{
-		ShaderInstructionCount.Empty();
 		GenericShaderStatistics.Empty();
+		ResolvedFrequencies.Empty();
 
 		SamplersCount.StrDescription.Empty();
 		SamplersCount.StrDescriptionLong.Empty();
@@ -253,6 +272,9 @@ public:
 	/** when set this flag will indicate the presence of this material with a particular quality level inside the stats widget */
 	void SetExtractStatsFlag(const EMaterialQualityLevel::Type QualityType, const bool bValue);
 
+	/** Re-reads already-compiled shader maps. Never triggers a compile. */
+	void ReextractStatsInfo(const bool bShowAllShaderStatistics, const FMaterialStatsPermutation& Permutation);
+
 	/** returns whether or not this material is allowed to display its shader code; set in the contructor */
 	FORCEINLINE bool IsCodeViewAllowed() const;
 
@@ -302,9 +324,9 @@ public:
 
 	/** main function used to update the state of this platform; will be called from FMaterialStats::Update() */
 	/** returns true if something changed for this the update call, false otherwise */
-	bool Update();
+	bool Update(bool bShowAllShaderStatistics, const FMaterialStatsPermutation& Permutation);
 
-	bool CachePendingShaders();
+	bool CachePendingShaders(bool bShowAllShaderStatistics, const FMaterialStatsPermutation& Permutation);
 };
 
 /** name alias used bellow in FMaterialStats */
@@ -336,6 +358,25 @@ class FMaterialStats : public FGCObject, public TSharedFromThis<FMaterialStats>
 
 	/** when true, quality and shader-platform variants are resolved per platform from project config */
 	bool bShowProjectOnly = true;
+
+	/** When false (the default), only stats the platform declares a range for are listed. */
+	bool bShowAllShaderStatistics = false;
+
+	/** Subscription to r.ShaderStatDefinitions.Reload, so a retuned range shows up without reopening. */
+	FDelegateHandle ShaderStatDefinitionsReloadedHandle;
+
+	/** The permutation every column reports on. Defaults to the local vertex factory, no light map. */
+	FMaterialStatsPermutation SelectedPermutation;
+
+	/** Union across platforms, so a column lacking one shows n/a instead of hiding it for all. */
+	TArray<FMaterialStatsPermutation> AvailablePermutations;
+
+	/** Non-mesh types with more than one compiled permutation, so naming a variant is not a scan of
+	 *  AvailablePermutations per entry, which the sort would make quadratic. */
+	TSet<FName> MultiPermutationNonMeshTypes;
+
+	/** A ShowPermutationStats request, held until its shaders compile and it becomes selectable. */
+	TOptional<FMaterialStatsPermutation> PendingPermutationRequest;
 
 	/** inspect all derived material instances also */
 	EMaterialStatsDerivedMIOption MaterialStatsDerivedMIOption = EMaterialStatsDerivedMIOption::CompileOnly;
@@ -498,6 +539,41 @@ public:
 	void SetShowProjectOnly(const bool bValue);
 	FORCEINLINE bool IsShowProjectOnly() const;
 
+	/** Enables listing statistics the platform declares no range for. */
+	void SetShowAllShaderStatistics(const bool bValue);
+	FORCEINLINE bool IsShowAllShaderStatistics() const;
+
+	/** Re-reads the rows after a definitions reload; listing, order and flagging all come from them. */
+	void OnShaderStatDefinitionsReloaded();
+
+	/** The permutation the grid currently reports. */
+	const FMaterialStatsPermutation& GetSelectedPermutation() const { return SelectedPermutation; }
+
+	/** Selects a permutation and re-reads its stats. Already-compiled shader maps only. */
+	void SetSelectedPermutation(const FMaterialStatsPermutation& InPermutation);
+
+	/** Selects without cancelling an outstanding hand-off request, for the stand-in shown while the
+	 *  requested permutation is still compiling. */
+	void SetSelectedPermutationInternal(const FMaterialStatsPermutation& InPermutation, bool bCancelPendingRequest);
+
+	/** e.g. "FLocalVertexFactory / FNoLightMapPolicy"; the shader type prefix is stripped. */
+	FString GetPermutationDisplayName(const FMaterialStatsPermutation& InPermutation) const;
+
+	/** What the picker groups a permutation under: its vertex factory, or its shader type if non-mesh. */
+	FString GetPermutationGroupName(const FMaterialStatsPermutation& InPermutation) const;
+
+	/** What distinguishes a permutation inside its group, empty when it is the group's only member. */
+	FString GetPermutationVariantName(const FMaterialStatsPermutation& InPermutation) const;
+
+	/** Every permutation the present platforms compiled, for the picker. */
+	const TArray<FMaterialStatsPermutation>& GetAvailablePermutations() const { return AvailablePermutations; }
+
+	/** Rebuilds AvailablePermutations, and applies any pending request that has become available. */
+	void RefreshAvailablePermutations();
+
+	/** Shows the grid for one platform, quality and permutation, adding and enabling them if needed. */
+	void ShowPermutationStats(EShaderPlatform Platform, EMaterialQualityLevel::Type Quality, const FMaterialStatsPermutation& Permutation);
+
 	/** returns whether Quality is active for Platform, resolved from project config in project-only mode */
 	bool IsQualityActiveForPlatform(const TSharedPtr<FShaderPlatformSettings>& Platform, const EMaterialQualityLevel::Type Quality) const;
 
@@ -658,6 +734,11 @@ FORCEINLINE bool FMaterialStats::GetStatsQualityFlagAlwaysOn(const EMaterialQual
 FORCEINLINE bool FMaterialStats::IsShowProjectOnly() const
 {
 	return bShowProjectOnly;
+}
+
+FORCEINLINE bool FMaterialStats::IsShowAllShaderStatistics() const
+{
+	return bShowAllShaderStatistics;
 }
 
 FORCEINLINE EMaterialStatsDerivedMIOption FMaterialStats::GetMaterialStatsDerivedMIOption() const

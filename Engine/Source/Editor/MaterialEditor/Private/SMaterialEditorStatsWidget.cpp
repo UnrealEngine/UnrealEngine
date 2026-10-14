@@ -70,24 +70,210 @@ private:
 	TWeakPtr<FMaterialStats> MaterialStatsWPtr;
 };
 
+/** A statistics cell: one hoverable text line per statistic, each with its own tooltip and colour.
+ *  Rebuilds when the content revision moves rather than binding attributes, since the number of lines is
+ *  itself content and the list view reuses a row's widgets for as long as the row exists. */
+class SMaterialStatsLinesCell : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SMaterialStatsLinesCell) {}
+		SLATE_ARGUMENT(TWeakPtr<FMaterialStats>, MaterialStatsWPtr)
+		SLATE_ARGUMENT(TSharedPtr<int32>, PtrRowID)
+		SLATE_ARGUMENT(FName, ColumnName)
+		SLATE_ARGUMENT(FName, FontStyle)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs)
+	{
+		MaterialStatsWPtr = InArgs._MaterialStatsWPtr;
+		PtrRowID = InArgs._PtrRowID;
+		ColumnName = InArgs._ColumnName;
+		FontStyle = InArgs._FontStyle;
+
+		ChildSlot
+		[
+			SAssignNew(LineBox, SVerticalBox)
+		];
+
+		Rebuild();
+		BuiltRevision = GetContentRevision();
+		BuiltContentHash = ComputeContentHash();
+	}
+
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
+	{
+		const uint32 Revision = GetContentRevision();
+		if (Revision == BuiltRevision)
+		{
+			return;
+		}
+
+		// The revision is one counter for the whole grid, so it moves for every visible cell whenever
+		// anything refreshes, which during a compile is several times a second. Hashing what this cell
+		// would draw keeps the widget rebuild to the cells whose content actually changed.
+		BuiltRevision = Revision;
+
+		const uint32 ContentHash = ComputeContentHash();
+		if (ContentHash != BuiltContentHash)
+		{
+			BuiltContentHash = ContentHash;
+			Rebuild();
+		}
+	}
+
+private:
+	uint32 GetContentRevision() const
+	{
+		const TSharedPtr<FMaterialStats> StatsPtr = MaterialStatsWPtr.Pin();
+		if (!StatsPtr.IsValid())
+		{
+			return BuiltRevision;
+		}
+
+		const TSharedPtr<SMaterialEditorStatsWidget> GridWidget = StatsPtr->GetGridStatsWidget();
+		return GridWidget.IsValid() ? GridWidget->GetContentRevision() : BuiltRevision;
+	}
+
+	/** Distinguishes the two branches of Rebuild so an empty line list does not hash the same as no cell. */
+	uint32 ComputeContentHash() const
+	{
+		const TSharedPtr<FMaterialStats> StatsPtr = MaterialStatsWPtr.Pin();
+		if (!StatsPtr.IsValid() || !PtrRowID.IsValid())
+		{
+			return 0;
+		}
+
+		const TSharedPtr<FGridCell> Cell = StatsPtr->GetStatsGrid()->GetCell(*PtrRowID, ColumnName);
+		if (!Cell.IsValid())
+		{
+			return 0;
+		}
+
+		if (const TArray<FShaderStatLine>* StatLines = Cell->GetCellStatLines())
+		{
+			uint32 Hash = 1;
+			for (const FShaderStatLine& StatLine : *StatLines)
+			{
+				Hash = HashCombineFast(Hash, GetTypeHash(StatLine.Entry));
+				Hash = HashCombineFast(Hash, GetTypeHash(StatLine.Description.ToString()));
+				Hash = HashCombineFast(Hash, (uint32)StatLine.Concern);
+			}
+			return Hash;
+		}
+
+		return HashCombineFast(
+			HashCombineFast(2, GetTypeHash(Cell->GetCellContent())),
+			GetTypeHash(Cell->GetCellContentLong()));
+	}
+
+	void Rebuild()
+	{
+		LineBox->ClearChildren();
+
+		const TSharedPtr<FMaterialStats> StatsPtr = MaterialStatsWPtr.Pin();
+		if (!StatsPtr.IsValid() || !PtrRowID.IsValid())
+		{
+			return;
+		}
+
+		const TSharedPtr<FGridCell> Cell = StatsPtr->GetStatsGrid()->GetCell(*PtrRowID, ColumnName);
+		if (!Cell.IsValid())
+		{
+			return;
+		}
+
+		if (const TArray<FShaderStatLine>* StatLines = Cell->GetCellStatLines())
+		{
+			for (const FShaderStatLine& StatLine : *StatLines)
+			{
+				// Falls back to the line itself, so the tooltip does not blink in and out along the list.
+				AddLine(FText::FromString(StatLine.Entry),
+					StatLine.Description.IsEmpty() ? FText::FromString(StatLine.Entry) : StatLine.Description,
+					GetConcernColor(StatLine.Concern));
+			}
+		}
+		else
+		{
+			// Still compiling, or no statistics for this permutation. The cell's own content says which.
+			AddLine(FText::FromString(Cell->GetCellContent()), FText::FromString(Cell->GetCellContentLong()), FSlateColor::UseForeground());
+		}
+	}
+
+	/** A statistic whose platform declares no thresholds renders in the default colour. */
+	static FSlateColor GetConcernColor(const UE::ShaderStatDefinitions::EShaderStatConcern Concern)
+	{
+		switch (Concern)
+		{
+		case UE::ShaderStatDefinitions::EShaderStatConcern::Critical:	return FStyleColors::Error;
+		case UE::ShaderStatDefinitions::EShaderStatConcern::Caution:	return FStyleColors::Warning;
+		default:							return FSlateColor::UseForeground();
+		}
+	}
+
+	void AddLine(const FText& Text, const FText& Tooltip, const FSlateColor& Color)
+	{
+		LineBox->AddSlot()
+			.AutoHeight()
+			[
+				SNew(STextBlock)
+				.TextStyle(FAppStyle::Get(), FontStyle)
+				.ColorAndOpacity(Color)
+				.Text(Text)
+				.ToolTipText(Tooltip)
+				.AutoWrapText(true)
+			];
+	}
+
+	TWeakPtr<FMaterialStats> MaterialStatsWPtr;
+	TSharedPtr<int32> PtrRowID;
+	FName ColumnName;
+	FName FontStyle;
+
+	TSharedPtr<SVerticalBox> LineBox;
+
+	/** The revision the current lines were built from. */
+	uint32 BuiltRevision = 0;
+	/** What those lines say, so a revision bump that did not change this cell costs nothing. */
+	uint32 BuiltContentHash = 0;
+};
+
 TSharedRef<SWidget> SMaterialStatsViewRow::GenerateWidgetForColumn(const FName& ColumnName)
 {
 	EHorizontalAlignment HAlign = EHorizontalAlignment::HAlign_Fill;
 	EVerticalAlignment VALign = EVerticalAlignment::VAlign_Top;
 
 	FName UsedFontStyle = SMaterialEditorStatsWidget::GetRegularFontStyleName();
+	bool bRendersAsStatLines = false;
 
 	auto StatsPtr = MaterialStatsWPtr.Pin();
 	if (StatsPtr.IsValid() && PtrRowID.IsValid())
 	{
 		const int32 RowID = *PtrRowID;
 
-		auto Cell = StatsPtr->GetStatsGrid()->GetCell(RowID, ColumnName);
-
-		UsedFontStyle = Cell->IsContentBold() ? SMaterialEditorStatsWidget::GetBoldFontStyleName() : SMaterialEditorStatsWidget::GetRegularFontStyleName();
-		HAlign = Cell->GetHorizontalAlignment();
-		VALign = Cell->GetVerticalAlignment();
+		// Same reason GetColumnSize checks: a row need not have a cell for every column the header lists.
+		if (const TSharedPtr<FGridCell> Cell = StatsPtr->GetStatsGrid()->GetCell(RowID, ColumnName))
+		{
+			UsedFontStyle = Cell->IsContentBold() ? SMaterialEditorStatsWidget::GetBoldFontStyleName() : SMaterialEditorStatsWidget::GetRegularFontStyleName();
+			HAlign = Cell->GetHorizontalAlignment();
+			VALign = Cell->GetVerticalAlignment();
+			bRendersAsStatLines = Cell->RendersAsStatLines();
+		}
 	}
+
+	// One widget per line so each can be hovered and coloured; every other cell binds a single attribute.
+	TSharedRef<SWidget> ContentWidget = bRendersAsStatLines
+		? StaticCastSharedRef<SWidget>(
+			SNew(SMaterialStatsLinesCell)
+			.MaterialStatsWPtr(MaterialStatsWPtr)
+			.PtrRowID(PtrRowID)
+			.ColumnName(ColumnName)
+			.FontStyle(UsedFontStyle))
+		: StaticCastSharedRef<SWidget>(
+			SNew(STextBlock)
+			.TextStyle(FAppStyle::Get(), UsedFontStyle)
+			.Text(this, &SMaterialStatsViewRow::GetTextForCell, ColumnName, false)
+			.ToolTipText(this, &SMaterialStatsViewRow::GetTextForCell, ColumnName, true)
+			.AutoWrapText(true));
 
 	return SNew(SBox)
 		.Padding(FMargin(4, 2, 4, 2))
@@ -106,11 +292,7 @@ TSharedRef<SWidget> SMaterialStatsViewRow::GenerateWidgetForColumn(const FName& 
 			.AutoWidth()
 			.VAlign(VAlign_Center)
 			[
-				SNew(STextBlock)
-				.TextStyle(FAppStyle::Get(), UsedFontStyle)
-				.Text(this, &SMaterialStatsViewRow::GetTextForCell, ColumnName, false)
-				.ToolTipText(this, &SMaterialStatsViewRow::GetTextForCell, ColumnName, true)
-				.AutoWrapText(true)
+				ContentWidget
 			]
 		];
 }
@@ -204,17 +386,24 @@ EVerticalAlignment SMaterialStatsViewRow::GetVAlignForCell(const FName Name) con
 	return Align;
 }
 
+void SMaterialEditorStatsWidget::OnColumnWidthChanged(const float NewWidth, const FName ColumnName)
+{
+	UserColumnWidths.Add(ColumnName, NewWidth);
+}
+
 float SMaterialEditorStatsWidget::GetColumnSize(const FName ColumnName) const
 {
+	// A width the user dragged wins over anything measured, and keeps winning.
+	if (const float* UserWidth = UserColumnWidths.Find(ColumnName))
+	{
+		return *UserWidth;
+	}
+
 	float ColumnSize = ColumnSizeSmall;
 
 	if (ColumnName == FMaterialStatsGrid::DescriptorColumnName)
 	{
 		ColumnSize = ColumnSizeMedium;
-	}
-	else if (ColumnName == FMaterialStatsGrid::ShaderColumnName)
-	{
-		ColumnSize = ColumnSizeLarge;
 	}
 	else if (ColumnName == FMaterialStatsGrid::ShaderStatisticColumnName)
 	{
@@ -222,6 +411,7 @@ float SMaterialEditorStatsWidget::GetColumnSize(const FName ColumnName) const
 	}
 	else
 	{
+
 		auto StatsPtr = MaterialStatsWPtr.Pin();
 		if (StatsPtr.IsValid())
 		{
@@ -234,9 +424,17 @@ float SMaterialEditorStatsWidget::GetColumnSize(const FName ColumnName) const
 			{
 				if (ArrRowIds[i].IsValid())
 				{
-					const auto Cell = StatsPtr->GetStatsGrid()->GetCell(*ArrRowIds[i], ColumnName);
+					const TSharedPtr<FGridCell> Cell = StatsPtr->GetStatsGrid()->GetCell(*ArrRowIds[i], ColumnName);
+
+					// A row can legitimately have no cell for this column: sizing runs from a Slate attribute
+					// during Prepass, so it observes the grid mid-change. Missing this check asserted.
+					if (!Cell.IsValid())
+					{
+						continue;
+					}
 
 					const FString Content = Cell->GetCellContent();
+
 					const FSlateBrush* Icon = SMaterialStatsViewRow::GetIconForCell(Cell->GetIcon());
 
 					FVector2D FontMeasure = FontMeasureService->Measure(Content, FontInfo);
@@ -268,6 +466,7 @@ SHeaderRow::FColumn::FArguments SMaterialEditorStatsWidget::CreateColumnArgs(con
 		.DefaultLabel(FText::FromString(Content))
 		.HAlignHeader(EHorizontalAlignment::HAlign_Center)
 		.ManualWidth(this, &SMaterialEditorStatsWidget::GetColumnSize, ColumnName)
+		.OnWidthChanged(this, &SMaterialEditorStatsWidget::OnColumnWidthChanged, ColumnName)
 		.HeaderContent()
 		[
 			SNew(STextBlock)
@@ -317,22 +516,36 @@ void SMaterialEditorStatsWidget::RemoveColumn(const FName ColumnName)
 
 void SMaterialEditorStatsWidget::RebuildColumns()
 {
+	auto StatsManager = MaterialStatsWPtr.Pin();
+	auto Grid = StatsManager.IsValid() ? StatsManager->GetStatsGrid() : nullptr;
+	if (!Grid.IsValid())
+	{
+		return;
+	}
+
+	const TArray<FName> ColumnNames = Grid->GetVisibleColumnNames();
+
+	// Bail out when the column set is unchanged. Rebuilding on every refresh destroyed SHeaderRow's own
+	// interaction state several times a second, which is why the sizing grip could never be grabbed.
+	{
+		const TIndirectArray<SHeaderRow::FColumn>& ExistingColumns = PlatformColumnHeader->GetColumns();
+		bool bSameColumns = ExistingColumns.Num() == ColumnNames.Num();
+		for (int32 Index = 0; bSameColumns && Index < ColumnNames.Num(); ++Index)
+		{
+			bSameColumns = ExistingColumns[Index].ColumnId == ColumnNames[Index];
+		}
+
+		if (bSameColumns)
+		{
+			return;
+		}
+	}
+
 	PlatformColumnHeader->ClearColumns();
 
-	auto StatsManager = MaterialStatsWPtr.Pin();
-	if (StatsManager.IsValid())
+	for (int32 i = 0; i < ColumnNames.Num(); ++i)
 	{
-		auto Grid = StatsManager->GetStatsGrid();
-
-		if (Grid.IsValid())
-		{
-			auto ColumnNames = Grid->GetVisibleColumnNames();
-
-			for (int32 i = 0; i < ColumnNames.Num(); ++i)
-			{
-				AddColumn(ColumnNames[i]);
-			}
-		}
+		AddColumn(ColumnNames[i]);
 	}
 }
 
@@ -623,11 +836,159 @@ void SMaterialEditorStatsWidget::CreateShowProjectOnlyMenu(FMenuBuilder& Builder
 		.Content()
 		[
 			SNew(STextBlock)
-			.Text(LOCTEXT("ShowProjectOnly", "Show Project Only"))
+			// Same optional filter as UE::UnrealEd::BuildShaderComplexityStatPlatformMenu; keep in sync.
+			.Text(LOCTEXT("ShowProjectOnly", "Project Platforms Only"))
 			.Margin(FMargin(2.0f, 2.0f, 4.0f, 2.0f))
 		];
 
 	Builder.AddMenuEntry(FUIAction(), ShowProjectOnlyWidget);
+}
+
+void SMaterialEditorStatsWidget::CreateShowAllShaderStatisticsMenu(FMenuBuilder& Builder)
+{
+	auto Lamda_ShowAllCheckState = [MaterialStatsWPtr = MaterialStatsWPtr]()
+	{
+		const auto StatsPtr = MaterialStatsWPtr.Pin();
+		return (StatsPtr.IsValid() && StatsPtr->IsShowAllShaderStatistics()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	};
+
+	auto Lamda_ShowAllFlipState = [WidgetPtr = this](const ECheckBoxState NewState)
+	{
+		auto MaterialStats = WidgetPtr->MaterialStatsWPtr.Pin();
+		if (MaterialStats.IsValid())
+		{
+			MaterialStats->SetShowAllShaderStatistics(NewState == ECheckBoxState::Checked);
+		}
+
+		WidgetPtr->RequestRefresh();
+	};
+
+	auto ShowAllWidget = SNew(SCheckBox)
+		.OnCheckStateChanged_Lambda(Lamda_ShowAllFlipState)
+		.IsChecked_Lambda(Lamda_ShowAllCheckState)
+		.ToolTipText(LOCTEXT("ShowAllShaderStatisticsTooltip", "Also list statistics this shader platform declares no good/bad range for. Off by default: a shader compiler emits a great many numbers, and only the ones with a declared range (authored as [ShaderStatDefinition ...] sections in the platform's own ShaderStatDefinitions.ini) can be judged good or bad, so listing the rest buries them."))
+		.Content()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("ShowAllShaderStatistics", "All Platform Statistics"))
+			.Margin(FMargin(2.0f, 2.0f, 4.0f, 2.0f))
+		];
+
+	Builder.AddMenuEntry(FUIAction(), ShowAllWidget);
+}
+
+EVisibility SMaterialEditorStatsWidget::GetGeneratedInstanceDisclaimerVisibility() const
+{
+	auto StatsPtr = MaterialStatsWPtr.Pin();
+	if (!StatsPtr.IsValid())
+	{
+		return EVisibility::Collapsed;
+	}
+
+	// Keyed off the selected vertex factory, not the material: there is no landscape usage flag, and an
+	// asset does not know whether a landscape draws with an instance of it. Matched by name because the
+	// landscape vertex factories are several and private to the Landscape module.
+	const FString VertexFactoryName = StatsPtr->GetSelectedPermutation().VertexFactoryTypeName.ToString();
+	return VertexFactoryName.Contains(TEXT("Landscape")) ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+FText SMaterialEditorStatsWidget::GetSelectedPermutationText() const
+{
+	auto StatsPtr = MaterialStatsWPtr.Pin();
+	if (!StatsPtr.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+
+	return FText::FromString(StatsPtr->GetPermutationDisplayName(StatsPtr->GetSelectedPermutation()));
+}
+
+TSharedRef<SWidget> SMaterialEditorStatsWidget::GetPermutationPickerContent()
+{
+	FMenuBuilder Builder(/*bShouldCloseWindowAfterMenuSelection=*/ true, nullptr);
+
+	auto StatsPtr = MaterialStatsWPtr.Pin();
+	if (!StatsPtr.IsValid())
+	{
+		return Builder.MakeWidget();
+	}
+
+	const TArray<FMaterialStatsPermutation>& Permutations = StatsPtr->GetAvailablePermutations();
+	if (Permutations.Num() == 0)
+	{
+		// Nothing compiled yet. Saying so beats an empty menu that looks broken.
+		Builder.AddWidget(
+			SNew(STextBlock)
+			.Text(LOCTEXT("NoPermutationsYet", "Compiling shaders..."))
+			.Margin(FMargin(8.0f, 4.0f)),
+			FText::GetEmpty());
+
+		return Builder.MakeWidget();
+	}
+
+	// Grouped, because a flat list runs to hundreds of entries: a vertex factory carries one per light map
+	// policy, and a Nanite shader type one per compiled permutation. Permutations arrive sorted by display
+	// name, so a group's members are already adjacent.
+	// Captures the weak pointer rather than this, since a submenu's delegate runs when that submenu is
+	// opened, which need not be while this widget is still alive.
+	auto AddPermutationEntry = [WeakStats = MaterialStatsWPtr](FMenuBuilder& MenuBuilder, const FMaterialStatsPermutation& Permutation, const FString& Label)
+	{
+		MenuBuilder.AddMenuEntry(
+			FText::FromString(Label),
+			FText::GetEmpty(),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([WeakStats, Permutation]
+				{
+					if (auto Stats = WeakStats.Pin())
+					{
+						Stats->SetSelectedPermutation(Permutation);
+					}
+				}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda([WeakStats, Permutation]
+				{
+					auto Stats = WeakStats.Pin();
+					return Stats.IsValid() && Stats->GetSelectedPermutation() == Permutation;
+				})
+			),
+			NAME_None, EUserInterfaceActionType::RadioButton);
+	};
+
+	for (int32 Index = 0; Index < Permutations.Num(); )
+	{
+		const FString GroupName = StatsPtr->GetPermutationGroupName(Permutations[Index]);
+
+		int32 GroupEnd = Index + 1;
+		while (GroupEnd < Permutations.Num() && StatsPtr->GetPermutationGroupName(Permutations[GroupEnd]) == GroupName)
+		{
+			++GroupEnd;
+		}
+
+		// A group of one would be a submenu holding a single entry, so it stays at the top level.
+		if (GroupEnd - Index == 1)
+		{
+			AddPermutationEntry(Builder, Permutations[Index], StatsPtr->GetPermutationDisplayName(Permutations[Index]));
+		}
+		else
+		{
+			TArray<FMaterialStatsPermutation> Group(Permutations.GetData() + Index, GroupEnd - Index);
+			Builder.AddSubMenu(
+				FText::FromString(GroupName),
+				FText::GetEmpty(),
+				FNewMenuDelegate::CreateLambda([StatsPtr, Group, AddPermutationEntry](FMenuBuilder& SubMenuBuilder)
+				{
+					for (const FMaterialStatsPermutation& Permutation : Group)
+					{
+						AddPermutationEntry(SubMenuBuilder, Permutation, StatsPtr->GetPermutationVariantName(Permutation));
+					}
+				}));
+		}
+
+		Index = GroupEnd;
+	}
+
+	return Builder.MakeWidget();
 }
 
 TSharedRef<SWidget> SMaterialEditorStatsWidget::GetSettingsButtonContent()
@@ -635,6 +996,7 @@ TSharedRef<SWidget> SMaterialEditorStatsWidget::GetSettingsButtonContent()
 	FMenuBuilder Builder(false, nullptr);
 
 	CreateShowProjectOnlyMenu(Builder);
+	CreateShowAllShaderStatisticsMenu(Builder);
 	Builder.AddMenuSeparator();
 
 	CreatePlatformCategoryMenus(Builder);
@@ -746,6 +1108,21 @@ void SMaterialEditorStatsWidget::Construct(const FArguments& InArgs)
 		.AutoHeight()
 		[
 			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(4.0f, 0.0f)
+			[
+				// These numbers describe the asset open here. Landscape and anything else built on a
+				// runtime-generated instance draws through an instance with a shader map of its own, which
+				// cannot be opened, so the panel measures its parent and the two genuinely differ.
+				SNew(STextBlock)
+				.Visibility(this, &SMaterialEditorStatsWidget::GetGeneratedInstanceDisclaimerVisibility)
+				.Text(LOCTEXT("GeneratedInstanceDisclaimer", "Stats are for this asset. Landscape draws through a generated instance with its own shaders."))
+				.ToolTipText(LOCTEXT("GeneratedInstanceDisclaimerTooltip", "Landscape and similar systems render with a material instance generated at runtime, whose static parameters give it its own compiled shaders. That instance is not an asset and cannot be opened here, so these statistics are for its parent. Expect small differences against the Shader Complexity view, which measures what actually draws."))
+				.ColorAndOpacity(FStyleColors::Foreground)
+				.Font(FAppStyle::GetFontStyle("SmallFont"))
+			]
 			+SHorizontalBox::Slot()
 			.FillWidth(1.0)
 			[
@@ -761,6 +1138,24 @@ void SMaterialEditorStatsWidget::Construct(const FArguments& InArgs)
 				.ToolTipText(LOCTEXT("CopyStatsTooltip", "Copy all stats to the clipboard"))
 				.OnClicked(this, &SMaterialEditorStatsWidget::OnButtonClick, EAppReturnType::Cancel)
 			] 
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				// Which shader the numbers below describe.
+				SNew(SComboButton)
+				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
+				.ForegroundColor(FSlateColor::UseStyle())
+				.ContentPadding(0)
+				.OnGetMenuContent(this, &SMaterialEditorStatsWidget::GetPermutationPickerContent)
+				.HasDownArrow(true)
+				.ToolTipText(LOCTEXT("PermutationPickerTooltip", "Which shader permutation the statistics describe: a vertex factory and a light map policy. Each platform column resolves that pair to its own shader type, so the same row stays comparable across platforms."))
+				.ButtonContent()
+				[
+					SNew(STextBlock)
+					.Text(this, &SMaterialEditorStatsWidget::GetSelectedPermutationText)
+					.Margin(FMargin(4.0f, 2.0f))
+				]
+			]
 			+SHorizontalBox::Slot()
 			.AutoWidth()
 			[
@@ -857,6 +1252,9 @@ TSharedRef<ITableRow> SMaterialEditorStatsWidget::MakeMaterialInfoWidget(const T
 
 void SMaterialEditorStatsWidget::RequestRefresh()
 {
+	// Bumped here rather than by whoever changed the data: every such path already comes through here.
+	++ContentRevision;
+
 	MaterialInfoList->RequestListRefresh();
 }
 
