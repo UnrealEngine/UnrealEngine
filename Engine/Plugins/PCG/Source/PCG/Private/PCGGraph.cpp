@@ -3354,6 +3354,12 @@ void UPCGGraphInstance::SetupCallbacks()
 		return;
 	}
 
+	// Component undo runs first, so our own undo must not reconnect a removed component's graph instance.
+	if (const UPCGComponentBase* Component = Cast<UPCGComponentBase>(GetOuter()); Component && !IsValid(Component))
+	{
+		return;
+	}
+
 	if (Graph && !Graph->OnGraphChangedDelegate.IsBoundToObject(this))
 	{
 		Graph->OnGraphChangedDelegate.AddUObject(this, &UPCGGraphInstance::OnGraphChanged);

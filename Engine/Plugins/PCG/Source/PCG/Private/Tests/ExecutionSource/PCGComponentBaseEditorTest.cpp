@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PCGComponentBase.h"
+#include "PCGComponent.h"
+#include "PCGComponentLite.h"
 #include "PCGGraph.h"
 #include "PCGManagedResource.h"
 #include "PCGManagedResourceContainer.h"
@@ -15,9 +17,15 @@
 #include "Serialization/CustomVersion.h"
 #include "Serialization/ObjectReader.h"
 #include "Serialization/ObjectWriter.h"
+#include "StructUtils/PropertyBag.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 
 #if WITH_EDITOR
+
+#include "Editor/Transactor.h"
+#include "Misc/ScopeExit.h"
+#include "Templates/UnrealTemplate.h"
 
 /**
  * Editor behaviour of UPCGComponentBase (undo, preview save, tracking, dirty state, refresh), run on the minimal test leaf with a bare executor
@@ -103,6 +111,176 @@ bool FPCGComponentBaseUndoTest::RunTest(const FString& Parameters)
 	UTEST_EQUAL("Dead and foreign resources are dropped", CountManagedResources(Leaf), 1);
 	UTEST_TRUE("The live resource is kept", FindManagedResource<UPCGManagedActors>(Leaf) == KeptResource);
 	UTEST_TRUE("Whatever the undo restored is stale", Leaf->bDirtyGenerated);
+
+	return true;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGComponentUndoGraphCallbacksTest, FPCGComponentBaseEditorTest, "Plugins.PCG.ComponentBase.UndoGraphCallbacks", PCGTestsCommon::TestFlags)
+
+bool FPCGComponentUndoGraphCallbacksTest::RunTest(const FString& Parameters)
+{
+	using namespace PCGComponentTestCommon;
+	const FName InheritedName("Inherited");
+	const FName OverrideName("Override");
+
+	// Keep these transactions isolated from the editor's undo history.
+	TGuardValue<ITransaction*> UndoGuard(GUndo, nullptr);
+	const auto ApplyTransaction = [](FTransaction& Transaction)
+	{
+		TGuardValue<bool> TransactingGuard(GIsTransacting, true);
+		Transaction.BeginOperation();
+		Transaction.Apply();
+		Transaction.EndOperation();
+	};
+
+	for (bool bLite : { false, true })
+	{
+		for (bool bNested : { false, true })
+		{
+			for (bool bRecordGraphInstance : { false, true })
+			{
+				FWorldHarness Harness;
+				AActor* Actor = Harness.SpawnActor();
+				Actor->SetFlags(RF_Transactional);
+				UPCGComponentBase* Component = bLite
+					? static_cast<UPCGComponentBase*>(Harness.AddComponent<UPCGComponentLite>(Actor))
+					: static_cast<UPCGComponentBase*>(Harness.AddComponent<UPCGComponent>(Actor));
+				Component->SetFlags(RF_Transactional);
+				UPCGGraphInstance* Instance = Component->GetGraphInstance();
+				Instance->SetFlags(RF_Transactional);
+
+				UPCGGraph* Graph = MakePointsGraph(2);
+				Graph->AddUserParameters({
+					FPropertyBagPropertyDesc(InheritedName, EPropertyBagPropertyType::Int32),
+					FPropertyBagPropertyDesc(OverrideName, EPropertyBagPropertyType::Int32) });
+				Graph->SetGraphParameter<int32>(InheritedName, 7);
+				UPCGGraphInterface* Parent = Graph;
+				if (bNested)
+				{
+					UPCGGraphInstance* ParentInstance = NewObject<UPCGGraphInstance>();
+					ParentInstance->SetGraph(Graph);
+					UPCGGraphInstance* ChildInstance = NewObject<UPCGGraphInstance>();
+					ChildInstance->SetGraph(ParentInstance);
+					Parent = ChildInstance;
+				}
+				Component->SetGraphInterface(Parent);
+				Instance->SetGraphParameter<int32>(OverrideName, 42);
+				UTEST_TRUE("Initial graph assignment settled", Harness.TickUntilIdle());
+
+				int32 NumNotifications = 0;
+				int32 NumParameterNotifications = 0;
+				const FDelegateHandle NotificationHandle = Instance->OnGraphChangedDelegate.AddLambda(
+					[&NumNotifications](UPCGGraphInterface*, EPCGChangeType) { ++NumNotifications; });
+				const FDelegateHandle ParameterNotificationHandle = Instance->OnGraphParametersChangedDelegate.AddLambda(
+					[&NumParameterNotifications](UPCGGraphInterface*, EPCGGraphParameterEvent, FName) { ++NumParameterNotifications; });
+				ON_SCOPE_EXIT
+				{
+					Instance->OnGraphChangedDelegate.Remove(NotificationHandle);
+					Instance->OnGraphParametersChangedDelegate.Remove(ParameterNotificationHandle);
+				};
+
+				Graph->SetGraphParameter<int32>(InheritedName, 8);
+				const int32 ExpectedNotifications = NumNotifications;
+				UTEST_TRUE("Healthy graph receives change notifications", ExpectedNotifications > 0);
+				UTEST_EQUAL("Healthy graph receives one parameter notification", NumParameterNotifications, 1);
+				UTEST_TRUE("Baseline edit settled", Harness.TickUntilIdle());
+
+				FTransaction Deletion(TEXT("PCGTest"), FText::FromString(TEXT("Delete PCG component")), true);
+				Deletion.BeginOperation();
+				{
+					TGuardValue<ITransaction*> RecordingGuard(GUndo, &Deletion);
+					Actor->Modify();
+					Component->Modify();
+					if (bRecordGraphInstance)
+					{
+						Instance->Modify();
+					}
+					Component->DestroyComponent();
+				}
+				Deletion.Finalize();
+				Deletion.EndOperation();
+				UTEST_EQUAL("Graph instance transaction participation", Deletion.ContainsObject(Instance), bRecordGraphInstance);
+				UTEST_FALSE("Component deleted", IsValid(Component));
+
+				for (int32 Cycle = 0; Cycle < 16; ++Cycle)
+				{
+					ApplyTransaction(Deletion);
+					UTEST_TRUE("Undo restores component", IsValid(Component));
+					UTEST_TRUE("Component listener restored", Instance->OnGraphChangedDelegate.IsBoundToObject(Component));
+					UTEST_TRUE("Graph listener restored", Parent->OnGraphChangedDelegate.IsBoundToObject(Instance));
+					UTEST_TRUE("Parameter listener restored", Parent->OnGraphParametersChangedDelegate.IsBoundToObject(Instance));
+					UTEST_TRUE("Undo refresh settled", Harness.TickUntilIdle());
+
+					// Graph changes also propagate through the parameter notification, so compare against the intact hierarchy.
+					NumNotifications = 0;
+					NumParameterNotifications = 0;
+					Component->bDirtyGenerated = false;
+					Graph->SetGraphParameter<int32>(InheritedName, 100 + Cycle);
+					UTEST_EQUAL("Graph notification count unchanged", NumNotifications, ExpectedNotifications);
+					UTEST_EQUAL("One parent parameter notification", NumParameterNotifications, 1);
+					UTEST_TRUE("Component receives the notification", Component->bDirtyGenerated);
+					const TValueOrError<int32, EPropertyBagResult> Inherited = Instance->GetGraphParameter<int32>(InheritedName);
+					const TValueOrError<int32, EPropertyBagResult> Overridden = Instance->GetGraphParameter<int32>(OverrideName);
+					UTEST_FALSE("Inherited value exists", Inherited.HasError());
+					UTEST_FALSE("Override exists", Overridden.HasError());
+					UTEST_EQUAL("Inherited value updated", Inherited.GetValue(), 100 + Cycle);
+					UTEST_EQUAL("Local override retained", Overridden.GetValue(), 42);
+					UTEST_TRUE("Parent edit settled", Harness.TickUntilIdle());
+					UTEST_TRUE("Generation accepted", Generate(Component, true) != InvalidPCGTaskId);
+					UTEST_TRUE("Generation finished", Harness.TickUntilIdle());
+					UTEST_EQUAL("Restored graph produces its points", CountOutputPoints(Component), 2);
+
+					ApplyTransaction(Deletion);
+					UTEST_FALSE("Redo removes component", IsValid(Component));
+					UTEST_FALSE("Redo removes graph listener", Parent->OnGraphChangedDelegate.IsBoundToObject(Instance));
+					UTEST_FALSE("Redo removes parameter listener", Parent->OnGraphParametersChangedDelegate.IsBoundToObject(Instance));
+					NumNotifications = 0;
+					Graph->SetGraphParameter<int32>(InheritedName, 200 + Cycle);
+					UTEST_EQUAL("Deleted component instance receives no parent notifications", NumNotifications, 0);
+				}
+
+				ApplyTransaction(Deletion);
+				UTEST_TRUE("Leave component alive for cleanup", IsValid(Component));
+				UTEST_TRUE("Final refresh settled", Harness.TickUntilIdle());
+				UTEST_TRUE("Generate before reassignment", Generate(Component, true) != InvalidPCGTaskId);
+				UTEST_TRUE("Generated before reassignment", Harness.TickUntilIdle());
+
+				// Both objects participating must also tolerate parent reassignment in the same transaction.
+				UPCGGraph* OtherGraph = MakePointsGraph(3);
+				OtherGraph->AddUserParameters({
+					FPropertyBagPropertyDesc(InheritedName, EPropertyBagPropertyType::Int32),
+					FPropertyBagPropertyDesc(OverrideName, EPropertyBagPropertyType::Int32) });
+				FTransaction Reassignment(TEXT("PCGTest"), FText::FromString(TEXT("Reassign PCG graph")), true);
+				Reassignment.BeginOperation();
+				{
+					TGuardValue<ITransaction*> RecordingGuard(GUndo, &Reassignment);
+					Component->Modify();
+					Instance->SetGraph(OtherGraph);
+				}
+				Reassignment.Finalize();
+				Reassignment.EndOperation();
+				UTEST_TRUE("Reassignment settled", Harness.TickUntilIdle());
+				UTEST_EQUAL("Reassignment regenerates automatically", CountOutputPoints(Component), 3);
+
+				for (int32 Cycle = 0; Cycle < 8; ++Cycle)
+				{
+					ApplyTransaction(Reassignment);
+					UTEST_TRUE("Original parent restored", Instance->Graph == Parent);
+					UTEST_TRUE("Original parent bound", Parent->OnGraphChangedDelegate.IsBoundToObject(Instance));
+					UTEST_FALSE("Other parent unbound", OtherGraph->OnGraphChangedDelegate.IsBoundToObject(Instance));
+					UTEST_TRUE("Undo reassignment settled", Harness.TickUntilIdle());
+					UTEST_EQUAL("Original graph output", CountOutputPoints(Component), 2);
+
+					ApplyTransaction(Reassignment);
+					UTEST_TRUE("Other parent restored", Instance->Graph == OtherGraph);
+					UTEST_FALSE("Original parent unbound", Parent->OnGraphChangedDelegate.IsBoundToObject(Instance));
+					UTEST_TRUE("Other parent bound", OtherGraph->OnGraphChangedDelegate.IsBoundToObject(Instance));
+					UTEST_TRUE("Redo reassignment settled", Harness.TickUntilIdle());
+					UTEST_EQUAL("Other graph output", CountOutputPoints(Component), 3);
+				}
+			}
+		}
+	}
 
 	return true;
 }

@@ -43,6 +43,7 @@
 #include "Engine/World.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Kismet/GameplayStatics.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComponent)
@@ -885,6 +886,11 @@ bool UPCGComponent::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlat
 
 TStructOnScope<FActorComponentInstanceData> UPCGComponent::GetComponentInstanceData() const
 {
+#if WITH_EDITOR
+	// Cache copies must survive undo of the transaction that captures them.
+	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+#endif
+
 	TStructOnScope<FActorComponentInstanceData> InstanceData = MakeStructOnScope<FActorComponentInstanceData, FPCGComponentInstanceData>(this);
 	return InstanceData;
 }

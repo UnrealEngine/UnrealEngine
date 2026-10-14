@@ -28,6 +28,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Misc/ScopeLock.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -374,6 +375,25 @@ void UPCGComponentBase::PostEditUndo()
 	}
 
 	RestoreStateAfterUndo();
+
+	if (IsValid(GraphInstance))
+	{
+		if (IsValid(this))
+		{
+			// An instance-added component can be restored without its graph instance participating in the transaction.
+			GraphInstance->SetupCallbacks();
+			if (!GraphInstance->OnGraphChangedDelegate.IsBoundToObject(this))
+			{
+				BindGraphInstanceCallbacks();
+			}
+		}
+		else
+		{
+			// Undoing creation or redoing deletion does not call OnComponentDestroyed.
+			GraphInstance->OnGraphChangedDelegate.RemoveAll(this);
+			GraphInstance->TeardownCallbacks();
+		}
+	}
 
 	UpdateTrackingCache();
 	DirtyGenerated(EPCGComponentDirtyFlag::All);
@@ -1137,6 +1157,11 @@ void UPCGComponentBase::SetGraphInterface(UPCGGraphInterface* InGraphInterface)
 
 TStructOnScope<FActorComponentInstanceData> UPCGComponentBase::GetComponentInstanceData() const
 {
+#if WITH_EDITOR
+	// Cache copies must survive undo of the transaction that captures them.
+	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+#endif
+
 	return MakeStructOnScope<FActorComponentInstanceData, FPCGComponentBaseInstanceData>(this);
 }
 
