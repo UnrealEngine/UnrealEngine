@@ -163,6 +163,7 @@ export const issueNavInfoKey = 'issueNavInfo';
 // global (not per-test), sticky across mounts, never auto-cleared
 type IssueFilterState = { values: Map<string, Set<string>>, text: Map<string, string>, showResolved?: boolean };
 export const issueFilterStateKey = 'issueFilterState';
+const maxSummaryAttempts = 3;
 
 // single registry driving filter state, matching and UI; add new filters here only
 export type IssueFilterDef = {
@@ -182,7 +183,7 @@ export type IssueFilterDef = {
 
 export const issueFilterDefs: IssueFilterDef[] = [
     { id: 'status', label: 'Status', kind: 'multiselect', getValues: (issue) => [issue.status] },
-    { id: 'summary', label: 'Summary', kind: 'text', getValues: (issue) => [issue.summary ?? ''] },
+    { id: 'summary', label: 'Summary', kind: 'text', getValues: (issue, ctx) => ctx.getIssueSummaryTexts(issue) },
     {
         id: 'platform', label: 'Platforms', kind: 'multiselect', needsOutcomes: true,
         getValues: (issue, ctx) => ctx.getIssueMetadata(issue).map(m => m.getValue('Platform')).filter((p): p is string => !!p)
@@ -855,6 +856,31 @@ export class TestIssueContext extends PollBase {
         }));
     }
 
+    // proxies keep their summary only in the fetch cache
+    getIssueSummaryTexts(issue: TestIssueType): string[] {
+        return [issue.summary, this._cached_summary.get(issue.key)].filter((s): s is string => !!s);
+    }
+
+    // filtered out rows never render, so fetch their summary for the search
+    async ensureSummariesForSearch() {
+        // the summary lookup needs the outcomes
+        if (!this.isKnownIssuesLoaded || this.outcomesPending || !(this._filterText.get('summary') ?? '').trim()) return;
+        const todo = this.sidebarScopedIssues.filter(i => !i.summary && !this._cached_summary.has(i.key) && !this._summaryRequested.has(i.key));
+        if (!todo.length) return;
+        todo.forEach(i => this._summaryRequested.add(i.key));
+        const batchSize = 8;
+        for (let i = 0; i < todo.length && !this._disposed; i += batchSize) {
+            await Promise.all(todo.slice(i, i + batchSize).map(async issue => {
+                const message = await this.fetchErrorSummary(issue).catch(() => undefined);
+                // retry empty results a few times, some issues never have one
+                const attempts = (this._summaryAttempts.get(issue.key) ?? 0) + 1;
+                this._summaryAttempts.set(issue.key, attempts);
+                if (message === undefined && attempts < maxSummaryAttempts) this._summaryRequested.delete(issue.key);
+            }));
+            this.setUpdated();
+        }
+    }
+
     setFilterValues(filterId: string, values: string[]) {
         this._filterValues.set(filterId, new Set(values));
         this.saveFilterState();
@@ -998,6 +1024,8 @@ export class TestIssueContext extends PollBase {
     private _filterValues: Map<string, Set<string>>;
     private _filterText: Map<string, string>;
     private _showResolved: boolean;
+    private _summaryRequested = new Set<string>();
+    private _summaryAttempts = new Map<string, number>();
     private _prefetchedTokens = new Set<string>();
     private _failedTokens = new Set<string>();
     private _retryEpoch = 0;

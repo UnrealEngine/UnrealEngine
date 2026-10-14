@@ -206,8 +206,9 @@ const IssueMultiSelectFilter: React.FC<{ def: IssueFilterDef, statusContext: Tes
 
 // Callout rather than ContextualMenu (fights nested controls); clicks in nested Fluent popups count as inside
 const isInsideNestedFluentPopup = (ev: Event): boolean => {
-    const target = ev.target as HTMLElement | null;
-    return !!target?.closest('.ms-Callout, .ms-Suggestions-container');
+    // resize events target window, which has no closest
+    const target = ev.target;
+    return target instanceof Element && !!target.closest('.ms-Callout, .ms-Suggestions-container');
 };
 
 // the 1px border keeps buttons aligned with the filter indicator, disabled state must not recolor it
@@ -563,6 +564,12 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
     useEffect(() => {
         if (!testIssueHandler.queryPhaseOutcomesLoading) statusContext.ensureIssuePhaseOutcomesLoaded();
     }, [statusContext, allIssueKeys, testIssueHandler.queryPhaseOutcomesLoading]);
+
+    // fetch summaries the search would otherwise miss
+    const summaryFilterText = statusContext.getFilterText('summary');
+    useEffect(() => {
+        statusContext.ensureSummariesForSearch();
+    }, [statusContext, summaryFilterText, allIssueKeys, statusContext.isKnownIssuesLoaded, statusContext.outcomesPending]);
 
     const selection = useMemo(() => new Selection({
         onSelectionChanged: () => {
