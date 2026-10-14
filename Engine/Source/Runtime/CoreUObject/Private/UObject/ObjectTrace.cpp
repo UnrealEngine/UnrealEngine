@@ -7,6 +7,7 @@
 #include "Containers/VersePath.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/ThreadHeartBeat.h"
 #include "Logging/LogCategory.h"
 #include "Misc/AssertionMacros.h"
 #include "ProfilingDebugging/StringsTrace.h"
@@ -17,9 +18,11 @@
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
+#include "UObject/ObjectMacros.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectArray.h"
 #include "UObject/UObjectBaseUtility.h"
+#include "UObject/UObjectIterator.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogUObjectTrace, Log, All);
 
@@ -113,7 +116,7 @@ UE_TRACE_MINIMAL_EVENT_END()
 
 static FAutoConsoleCommand CVarStartCapturingUObjectTraceSnapshot(
 	TEXT("obj.TraceSnapshot"),
-	TEXT("Capture a UObject Trace Snapshot (minimal tracing)."),
+	TEXT("Capture a UObject Trace Snapshot (minimal tracing). Optional args: totals, packages, skipped, garbage."),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			EUObjectTraceFlags Options = EUObjectTraceFlags::None;
@@ -127,6 +130,14 @@ static FAutoConsoleCommand CVarStartCapturingUObjectTraceSnapshot(
 				{
 					Options = EUObjectTraceFlags(uint32(Options) | uint32(EUObjectTraceFlags::IncludePackageTotalResourceSizes));
 				}
+				else if (Arg == TEXT("skipped"))
+				{
+					Options = EUObjectTraceFlags(uint32(Options) | uint32(EUObjectTraceFlags::IncludeSkipped));
+				}
+				else if (Arg == TEXT("garbage"))
+				{
+					Options = EUObjectTraceFlags(uint32(Options) | uint32(EUObjectTraceFlags::IncludeGarbage));
+				}
 			}
 			FUObjectTrace::StartCapturingSnapshot(Options);
 		})
@@ -137,6 +148,7 @@ static FAutoConsoleCommand CVarStartCapturingUObjectTraceSnapshot(
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 std::atomic<bool> FUObjectTrace::bIsCapturingSnapshot = false;
+EInternalObjectFlags FUObjectTrace::UnsafeObjectFlags = EInternalObjectFlags::None;
 
 void FUObjectTrace::StartCapturingSnapshot(EUObjectTraceFlags Options)
 {
@@ -159,15 +171,44 @@ void FUObjectTrace::StartCapturingSnapshot(EUObjectTraceFlags Options)
 		}
 	}
 
+	// Walking every live object can take seconds on large worlds; that is expected, not a hang.
+	FSlowHeartBeatScope SuspendHeartBeat;
+	FDisableHitchDetectorScope SuspendGameThreadHitch;
+
 	const uint64 StartTime = FPlatformTime::Cycles64();
 	bIsCapturingSnapshot = true;
 	OutputBeginSnapshot(Options);
 
+	// Objects the engine's iterators hide are not fully constructed, are being written by the loading thread,
+	// or are already dead. They are skipped unless IncludeSkipped asks for them; OutputObjectSpec then limits
+	// them to the base event. Garbage objects are included if IncludeGarbage asks for them.
+	const bool bIncludeSkipped = (uint32(Options) & uint32(EUObjectTraceFlags::IncludeSkipped)) != 0;
+	const bool bIncludeGarbage = (uint32(Options) & uint32(EUObjectTraceFlags::IncludeGarbage)) != 0;
+	UnsafeObjectFlags = GetObjectIteratorDefaultInternalExclusionFlags(EInternalObjectFlags::None);
+	EInternalObjectFlags SkippedObjectFlags = bIncludeSkipped ? EInternalObjectFlags::None : UnsafeObjectFlags;
+	if (!bIncludeGarbage)
+	{
+		SkippedObjectFlags |= EInternalObjectFlags::Garbage;
+	}
+
 	uint32 ObjectsTraced = 0;
-	int32 ObjectArrayNum = GUObjectArray.GetObjectArrayNum();
+	uint32 ObjectsSkipped = 0;
+	const int32 ObjectArrayNum = GUObjectArray.GetObjectArrayNum();
 	for (int32 ObjectIndex = 0; ObjectIndex < ObjectArrayNum; ++ObjectIndex)
 	{
-		UObjectBase* Object = FIndexToObject::IndexToObject(ObjectIndex, false);
+		const FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(ObjectIndex);
+		UObjectBase* Object = ObjectItem ? ObjectItem->GetObject() : nullptr;
+		if (!Object)
+		{
+			continue;
+		}
+
+		if (ObjectItem->HasAnyFlags(SkippedObjectFlags))
+		{
+			++ObjectsSkipped;
+			continue;
+		}
+
 		if (OutputObjectSpec(Object, Options))
 		{
 			++ObjectsTraced;
@@ -178,8 +219,8 @@ void FUObjectTrace::StartCapturingSnapshot(EUObjectTraceFlags Options)
 	bIsCapturingSnapshot = false;
 	const uint64 EndTime = FPlatformTime::Cycles64();
 
-	UE_LOGF(LogUObjectTrace, Log, "UObject Trace Snapshot captured in %.3f seconds (%u objects).",
-		(double)(EndTime - StartTime) * FPlatformTime::GetSecondsPerCycle64(), ObjectsTraced);
+	UE_LOGF(LogUObjectTrace, Log, "UObject Trace Snapshot captured in %.3f seconds (%u objects, %u skipped).",
+		(double)(EndTime - StartTime) * FPlatformTime::GetSecondsPerCycle64(), ObjectsTraced, ObjectsSkipped);
 
 	if (bShouldToggleChannel)
 	{
@@ -261,6 +302,18 @@ bool FUObjectTrace::OutputObjectSpec(UObjectBase* Object, EUObjectTraceFlags Opt
 		<< ObjectSpec.Flags(uint32(Flags))
 		<< ObjectSpec.NameAnsi(ObjectNameAnsi.GetData(), ObjectNameAnsi.Len())
 		<< ObjectSpec.NameWide(ObjectNameWide.GetData(), ObjectNameWide.Len());
+
+	// The fields above are set before an object becomes visible and survive until its index is freed, so they are
+	// safe for every object in the array. Everything below calls virtuals (GetVersePath, GetResourceSizeEx and
+	// through it Serialize) or reads members such as the super struct and the package path, which is not safe on
+	// an object that is still constructing, being written by the loading thread, or already being destroyed.
+	const EInternalObjectFlags ExclusionFlags = bIsCapturingSnapshot
+		? UnsafeObjectFlags
+		: GetObjectIteratorDefaultInternalExclusionFlags(EInternalObjectFlags::None);
+	if (Obj->HasAnyInternalFlags(ExclusionFlags))
+	{
+		return true;
+	}
 
 	constexpr bool bTraceVerseExtraSpec = true;
 	if (bTraceVerseExtraSpec)

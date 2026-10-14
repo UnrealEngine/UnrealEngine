@@ -573,6 +573,16 @@ IObjectEditableSnapshot* FObjectProvider::EndSnapshot(double Time)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void FObjectProvider::DiscardSnapshot()
+{
+	EditAccessCheck();
+
+	delete CurrentSnapshot;
+	CurrentSnapshot = nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 FObjectInfo* FObjectProvider::AddObject(uint32 Id, uint32 ClassId, uint32 OuterId, uint32 Flags, const TCHAR* PersistentName)
 {
 	EditAccessCheck();

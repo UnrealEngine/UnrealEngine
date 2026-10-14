@@ -33,8 +33,13 @@ public:
 	uint32 GetId() const { return Id; }
 	bool HasTotalEstimatedMemory() const { return bHasTotalEstimatedMemory; }
 
-	FText GetName() const;
-	FText GetToolTip() const;
+	/** Display text, formatted once by UpdateText(); these are polled every frame by the snapshot selector. */
+	const FText& GetName() const { return Name; }
+	const FText& GetToolTip() const { return ToolTip; }
+
+private:
+	/** Rebuilds Name and ToolTip from the current field values. Call after the fields change. */
+	void UpdateText();
 
 private:
 	uint32 Id = uint32(-1);
@@ -42,6 +47,8 @@ private:
 	double EndTime = 0.0;
 	uint32 ObjectCount = 0;
 	bool bHasTotalEstimatedMemory = false;
+	FText Name;
+	FText ToolTip;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

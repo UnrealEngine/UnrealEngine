@@ -136,6 +136,7 @@ public:
 	virtual IObjectEditableSnapshot* GetCurrentSnapshot() override;
 	virtual IObjectEditableSnapshot* BeginSnapshot(double Time) override;
 	virtual IObjectEditableSnapshot* EndSnapshot(double Time) override;
+	virtual void DiscardSnapshot() override;
 	virtual FObjectInfo* AddObject(uint32 Id, uint32 ClassId, uint32 OuterId, uint32 Flags, const TCHAR* PersistentName) override;
 	virtual FObjectInfo* GetEditableObject(uint32 Id) override;
 	virtual FObjectReferenceInfo* AddObjectReference(uint32 ReferencerId, uint32 ObjectId) override;

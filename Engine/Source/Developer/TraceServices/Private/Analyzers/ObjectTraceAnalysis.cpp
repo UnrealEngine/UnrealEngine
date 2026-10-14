@@ -49,6 +49,18 @@ void FObjectAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 
 void FObjectAnalyzer::OnAnalysisEnd()
 {
+	if (CurrentSnapshotId != InvalidSnapshotId)
+	{
+		// The trace ended without an EndSnapshot event (lost connection or trace panic). A partial snapshot
+		// under-reports whole classes and packages with no per-row sign of it, so discard it rather than publish it.
+		FProviderEditScopeLock _(EditableProvider);
+		if (const IObjectEditableSnapshot* CurrentSnapshot = EditableProvider.GetCurrentSnapshot())
+		{
+			UE_LOGF(LogTraceServices, Error, "[Obj] Analysis ended before EndSnapshot was received; discarding incomplete snapshot %u (%u objects).", CurrentSnapshot->GetId(), CurrentSnapshot->GetObjectCount());
+		}
+		EditableProvider.DiscardSnapshot();
+		CurrentSnapshotId = InvalidSnapshotId;
+	}
 }
 
 bool FObjectAnalyzer::CheckValidSnapshotForEvent(const ANSICHAR* EventName)

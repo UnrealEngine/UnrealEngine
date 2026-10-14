@@ -183,6 +183,11 @@ public:
 	virtual IObjectEditableSnapshot* EndSnapshot(double Time) = 0;
 
 	/**
+	 * Discards the current snapshot without publishing it. Does nothing when no snapshot is open.
+	 */
+	virtual void DiscardSnapshot() = 0;
+
+	/**
 	 * Adds an object declaration, to the current snapshot.
 	 * It is only valid to call this between BeginSnapshot() and EndSnapshot() calls.
 	 * The resulting pointer is valid only under the current edit lock.

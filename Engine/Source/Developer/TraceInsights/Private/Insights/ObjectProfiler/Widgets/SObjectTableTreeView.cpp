@@ -489,24 +489,22 @@ void SObjectTableTreeView::TreeView_OnMouseButtonDoubleClick(FTableTreeNodePtr N
 // Snapshot
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FText FObjectSnapshotInfo::GetName() const
+void FObjectSnapshotInfo::UpdateText()
 {
-	return FText::Format(LOCTEXT("SnapshotNameFmt", "{0} ({1} objects) -- {2}"),
-		FText::FromString(*UE::Insights::FormatTimeAuto(StartTime)),
-		FText::AsNumber(ObjectCount),
+	const FText TimestampText = FText::FromString(*UE::Insights::FormatTimeAuto(StartTime));
+	const FText ObjectCountText = FText::AsNumber(ObjectCount);
+
+	Name = FText::Format(LOCTEXT("SnapshotNameFmt", "{0} ({1} objects) -- {2}"),
+		TimestampText,
+		ObjectCountText,
 		bHasTotalEstimatedMemory ?
 		LOCTEXT("SnapshotHasTotalEstimatedMemory", "with total estimated memory") :
 		LOCTEXT("SnapshotHasExclusiveEstimatedMemory", "with exclusive estimated memory"));
-}
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FText FObjectSnapshotInfo::GetToolTip() const
-{
-	return FText::Format(LOCTEXT("SnapshotToolTipFmt", "Snapshot Id: {0}\nTimestamp: {1}\nObjects: {2}\nEstimated Memory Mode: {3}"),
+	ToolTip = FText::Format(LOCTEXT("SnapshotToolTipFmt", "Snapshot Id: {0}\nTimestamp: {1}\nObjects: {2}\nEstimated Memory Mode: {3}"),
 		Id,
-		FText::FromString(*UE::Insights::FormatTimeAuto(StartTime)),
-		FText::AsNumber(ObjectCount),
+		TimestampText,
+		ObjectCountText,
 		bHasTotalEstimatedMemory ?
 		LOCTEXT("SnapshotHasTotalEstimatedMemory2", "total") :
 		LOCTEXT("SnapshotHasExclusiveEstimatedMemory2", "exclusive"));
@@ -540,9 +538,10 @@ void SObjectTableTreeView::UpdateAvailableSnapshots()
 					{
 						SnapshotInfo->StartTime = Snapshot->GetStartTime();
 						SnapshotInfo->EndTime = Snapshot->GetEndTime();
-						SnapshotInfo->ObjectCount = Snapshot->GetObjectArrayNum();
+						SnapshotInfo->ObjectCount = Snapshot->GetObjectCount();
 						SnapshotInfo->bHasTotalEstimatedMemory = Snapshot->HasTotalMemorySizes();
 					}
+					SnapshotInfo->UpdateText();
 					AvailableSnapshots.Add(MoveTemp(SnapshotInfo));
 				}
 				check(AvailableSnapshotCount == uint32(AvailableSnapshots.Num()));

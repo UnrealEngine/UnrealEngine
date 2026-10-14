@@ -16,6 +16,15 @@ enum class EUObjectTraceFlags : uint32
 	None = 0,
 	IncludeTotalResourceSizes = 1 << 0,
 	IncludePackageTotalResourceSizes = 1 << 1,
+	/**
+	 * Also trace the objects the engine's object iterators hide: unreachable, pending construction, or being
+	 * async loaded. Their id, class, outer, flags and name are always safe to read and are traced; the extra
+	 * events that call virtuals or read members (resource sizes, Verse path, struct/package details) are withheld.
+	 * Intended for debugging UObject bookkeeping, not for memory snapshots.
+	 */
+	IncludeSkipped = 1 << 2,
+	/** Also trace objects flagged Garbage. They are fully constructed and are traced in full. */
+	IncludeGarbage = 1 << 3,
 };
 } // namespace UE::Trace
 
@@ -23,10 +32,11 @@ enum class EUObjectTraceFlags : uint32
 
 #include "Containers/UnrealString.h"
 #include "Trace/Trace.h"
+#include "UObject/ObjectMacros.h"
 
 #include <atomic>
 
-UE_TRACE_CHANNEL_EXTERN(CoreUObjectChannel, COREUOBJECT_API)
+UE_TRACE_MINIMAL_CHANNEL_EXTERN(CoreUObjectChannel, COREUOBJECT_API)
 
 class UObject;
 
@@ -40,11 +50,18 @@ public:
 	COREUOBJECT_API static void StartCapturingSnapshot(EUObjectTraceFlags Options = EUObjectTraceFlags::None);
 	COREUOBJECT_API static void OutputBeginSnapshot(EUObjectTraceFlags Options = EUObjectTraceFlags::None);
 	COREUOBJECT_API static void OutputEndSnapshot(EUObjectTraceFlags Options = EUObjectTraceFlags::None);
+	/**
+	 * Traces one object. Objects the engine's object iterators hide (unreachable, pending construction, being
+	 * async loaded) get only the base event, since calling their virtuals or reading their members is not safe.
+	 */
 	COREUOBJECT_API static bool OutputObjectSpec(UObjectBase* Object, EUObjectTraceFlags Options = EUObjectTraceFlags::None);
 	COREUOBJECT_API static void OutputObjectRef(UObjectBase* Referencer, UObjectBase* Object);
 
 private:
 	static std::atomic<bool> bIsCapturingSnapshot;
+
+	/** Internal flags of objects that only get the base event. Cached for the duration of a capture. */
+	static EInternalObjectFlags UnsafeObjectFlags;
 };
 
 } // namespace UE::Trace
