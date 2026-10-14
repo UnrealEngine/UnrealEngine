@@ -28,7 +28,7 @@ namespace AutomationTool
 			FileReference LogLocation = GetUBTLogLocationFromArgs(Env, CommandLine);
 			CommandLine += String.Format(" -log=\"{0}\"", LogLocation);
 
-			IProcessResult Result = Run(UBTExecutable, CommandLine, Options: ERunOptions.AllowSpew | ERunOptions.NoStdOutCapture);
+			IProcessResult Result = Run(UBTExecutable, CommandLine, Options: ERunOptions.AllowSpew | ERunOptions.NoStdOutCapture | ERunOptions.UTF8Output);
 			if (Result.ExitCode != 0)
 			{
 				throw new AutomationException((ExitCode)Result.ExitCode, "UnrealBuildTool failed. See log for more details. ({0})", CommandUtils.CombinePaths(Env.FinalLogFolder, LogLocation.GetFileName())) { OutputFormat = AutomationExceptionOutputFormat.Minimal };
@@ -53,7 +53,7 @@ namespace AutomationTool
 			CommandLine += String.Format(" -log=\"{0}\"", LogLocation);
 
 			CommandLine = $"\"{UnrealBuildToolDll}\" {CommandLine}";
-			IProcessResult Result = Run(Unreal.DotnetPath.FullName, CommandLine, Options: ERunOptions.AllowSpew | ERunOptions.NoStdOutCapture);
+			IProcessResult Result = Run(Unreal.DotnetPath.FullName, CommandLine, Options: ERunOptions.AllowSpew | ERunOptions.NoStdOutCapture | ERunOptions.UTF8Output);
 			if (Result.ExitCode != 0)
 			{
 				throw new AutomationException((ExitCode)Result.ExitCode, "UnrealBuildTool failed. See log for more details. ({0})", CommandUtils.CombinePaths(Env.FinalLogFolder, LogLocation.GetFileName())) { OutputFormat = AutomationExceptionOutputFormat.Minimal };

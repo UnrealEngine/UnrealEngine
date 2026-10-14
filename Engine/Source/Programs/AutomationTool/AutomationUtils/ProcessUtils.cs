@@ -1274,7 +1274,7 @@ namespace AutomationTool
 					}
 					else if ((Options & ERunOptions.UTF8Output) == ERunOptions.UTF8Output)
 					{
-						Proc.StartInfo.StandardOutputEncoding = new System.Text.UTF8Encoding(false, false);
+						Proc.StartInfo.StandardOutputEncoding = System.Text.Encoding.Default;
 						Proc.StartInfo.StandardErrorEncoding = Proc.StartInfo.StandardOutputEncoding;
 					}
 				}

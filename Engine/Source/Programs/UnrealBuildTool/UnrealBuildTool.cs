@@ -271,6 +271,14 @@ namespace UnrealBuildTool
 					return Options.GetHelp ? (int)CompilationResult.Succeeded : (int)CompilationResult.Canceled;
 				}
 
+				try
+				{
+					Console.OutputEncoding = Encoding.Default;
+				}
+				catch (IOException)
+				{
+				}
+
 				// Configure the log system
 				Log.OutputLevel = Options.LogOutputLevel;
 				Log.IncludeTimestamps = Options.bLogTimestamps;

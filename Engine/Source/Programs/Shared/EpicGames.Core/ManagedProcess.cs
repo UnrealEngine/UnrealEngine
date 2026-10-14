@@ -485,7 +485,7 @@ namespace EpicGames.Core
 		/// Console.OutputEncoding cannot be used for this: on Windows it is the console output code page,
 		/// which is not UTF-8 by default, and it is meaningless in a process with no console attached.
 		/// </summary>
-		static readonly Encoding s_outputEncoding = new UTF8Encoding(false, false);
+		static readonly Encoding s_outputEncoding = Encoding.Default;
 
 		/// <summary>
 		/// Used to perform CPU usage and resource accounting of all children process involved in a single compilation unit.

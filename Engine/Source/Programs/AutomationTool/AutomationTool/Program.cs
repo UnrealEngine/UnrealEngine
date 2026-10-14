@@ -446,7 +446,7 @@ namespace AutomationToolDriver
 			// Ensure UTF-8 output is respected, since we are initializing logging early in the program.
 			try
 			{
-				Console.OutputEncoding = new System.Text.UTF8Encoding(false, false);
+				Console.OutputEncoding = System.Text.Encoding.Default;
 			}
 			catch (Exception)
 			{
