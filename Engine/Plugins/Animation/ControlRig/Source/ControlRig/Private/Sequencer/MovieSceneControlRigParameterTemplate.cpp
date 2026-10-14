@@ -594,7 +594,7 @@ static void SelectControls(UControlRig* ControlRig, TArray<FName>& SelectedNames
 
 bool FControlRigBindingHelper::BindToSequencerInstance(UControlRig* ControlRig)
 {
-	if (!ControlRig)
+	if (!ControlRig || !ControlRig->GetObjectBinding())
 	{
 		return false;
 	}
@@ -660,7 +660,8 @@ void FControlRigBindingHelper::UnBindFromSequencerInstance(UControlRig* ControlR
 
 	if (!ControlRig->IsValidLowLevel() ||
 	    URigVMHost::IsGarbageOrDestroyed(ControlRig) ||
-		!IsValid(ControlRig))
+		!IsValid(ControlRig) ||
+		!ControlRig->GetObjectBinding())
 	{
 		return;
 	}
@@ -925,8 +926,14 @@ struct FControlRigParameterPreAnimatedTokenProducer : IMovieScenePreAnimatedToke
 						//unbind instances and reset animbp
 						FControlRigBindingHelper::UnBindFromSequencerInstance(ControlRig);
 
+						const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding();
+						if (!ObjectBinding)
+						{
+							return;
+						}
+
 						//do a tick and restore skel mesh
-						if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ControlRig->GetObjectBinding()->GetBoundObject()))
+						if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ObjectBinding->GetBoundObject()))
 						{
 							// If the skel mesh comp owner has been removed from the world, no need to restore anything
 							if (SkeletalMeshComponent->IsRegistered())
@@ -953,9 +960,9 @@ struct FControlRigParameterPreAnimatedTokenProducer : IMovieScenePreAnimatedToke
 							}
 						}
 						//only unbind if not a component
-						if (Cast<UControlRigComponent>(ControlRig->GetObjectBinding()->GetBoundObject()) == nullptr)
+						if (Cast<UControlRigComponent>(ObjectBinding->GetBoundObject()) == nullptr)
 						{
-							ControlRig->GetObjectBinding()->UnbindFromObject();
+							ObjectBinding->UnbindFromObject();
 						}
 
 					}

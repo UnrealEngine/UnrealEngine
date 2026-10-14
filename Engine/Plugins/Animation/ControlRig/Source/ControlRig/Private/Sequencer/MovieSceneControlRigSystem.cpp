@@ -781,7 +781,8 @@ FPreAnimatedControlRigState FPreAnimatedControlRigTraits::CachePreAnimatedValue(
 	check(ControlRig);
 
 	FPreAnimatedControlRigState State;
-	USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ControlRig->GetObjectBinding()->GetBoundObject());
+	const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding();
+	USkeletalMeshComponent* SkeletalMeshComponent = ObjectBinding ? Cast<USkeletalMeshComponent>(ObjectBinding->GetBoundObject()) : nullptr;
 	if (SkeletalMeshComponent)
 	{
 		State.SetSkelMesh(SkeletalMeshComponent);
@@ -793,6 +794,9 @@ void FPreAnimatedControlRigTraits::RestorePreAnimatedValue(const FObjectKey& InO
 {
 	if (UControlRig* ControlRig = Cast<UControlRig>(InObject.ResolveObjectPtr()))
 	{
+		// A rig instance replaced by recompile, undo or reload may never have been bound
+		const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding();
+
 		// When the anim mixer is the pose producer it owns the anim instance and skel-mesh restore,
 		// so skip the evaluate / sequencer-instance unbind / skel-mesh tick path.
 		if (!State.bAnimMixerPoseProducer)
@@ -803,7 +807,7 @@ void FPreAnimatedControlRigTraits::RestorePreAnimatedValue(const FObjectKey& InO
 			FControlRigBindingHelper::UnBindFromSequencerInstance(ControlRig);
 
 			//do a tick and restore skel mesh
-			if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ControlRig->GetObjectBinding()->GetBoundObject()))
+			if (USkeletalMeshComponent* SkeletalMeshComponent = ObjectBinding ? Cast<USkeletalMeshComponent>(ObjectBinding->GetBoundObject()) : nullptr)
 			{
 				// If the skel mesh comp owner has been removed from the world, no need to restore anything
 				if (SkeletalMeshComponent->IsRegistered())
@@ -832,9 +836,9 @@ void FPreAnimatedControlRigTraits::RestorePreAnimatedValue(const FObjectKey& InO
 		}
 
 		//only unbind if not a component
-		if (Cast<UControlRigComponent>(ControlRig->GetObjectBinding()->GetBoundObject()) == nullptr)
+		if (ObjectBinding && Cast<UControlRigComponent>(ObjectBinding->GetBoundObject()) == nullptr)
 		{
-			ControlRig->GetObjectBinding()->UnbindFromObject();
+			ObjectBinding->UnbindFromObject();
 		}
 	}
 }
@@ -1119,7 +1123,8 @@ struct FEvaluateBaseControlRigs
 		InOutBaseEvalData.WarpedTime = InOutBaseEvalData.Section->RemapTime(EvalTime);
 		const FFrameRate TickResolution = InOutBaseEvalData.Section->GetTypedOuter<UMovieScene>()->GetTickResolution();
 		float EvalTimeSeconds = TickResolution.AsSeconds(InOutBaseEvalData.WarpedTime);
-		UObject* BoundObject = ControlRig->GetObjectBinding()->GetBoundObject();
+		const TSharedPtr<IControlRigObjectBinding> ObjectBinding = ControlRig->GetObjectBinding();
+		UObject* BoundObject = ObjectBinding ? ObjectBinding->GetBoundObject() : nullptr;
 		if (!BoundObject)
 		{
 			return;
