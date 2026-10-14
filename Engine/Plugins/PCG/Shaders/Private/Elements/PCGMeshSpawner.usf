@@ -1,10 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Mesh spawner kernel: the second of the spawner's two GPU passes (after PCGMeshSpawnerAnalysis.usf).
+// Mesh spawner kernel: attribute selection runs PCGMeshSpawnerAnalysis.usf first; weighted selection skips that pass.
 // Selects a primitive either using a primitive cumulative distribution function (CDF) or by an attribute, writes
 // each instance's transform and packed custom floats into intermediate buffers, and passes through points to output.
-
-// When spawning by attribute, we don't know in advance how many instances of each mesh will be spawned, so the worst case NumPoints * NumPrims is allocated in the GPU Scene.
 
 // Each instance writes into a "slot": a (primitive, culling cell) bucket whose allocation size and output offset were
 // computed on the CPU from the analysis readback (InstanceData_GetIndexToWriteTo). Slot resolution matches the
@@ -15,6 +13,10 @@
 // Weighted selection has no analysis pass or hash table pin, so that path compiles out (PCG_HAS_CELL_HASH_TABLE).
 // Successful writes also bump a per-primitive total at the tail of WriteCounters; the scene writer
 // (PCGSceneWriter.usf) reads it to hide the unwritten remainder of each primitive's GPU Scene allocation.
+
+// Attribute selection sizes GPU Scene allocations from analysis readback counts, excluding removed points.
+// Weighted selection allocates from the input point count and mesh weights, with statistical headroom when selecting between multiple meshes.
+// Removed points do not reduce weighted allocations; the scene writer hides unused instance slots.
 
 #define PCG_PRODUCE_OUTPUT_POINTS {ProduceOutputPoints}
 #define PCG_HAS_CELL_HASH_TABLE {HasCellHashTable}
