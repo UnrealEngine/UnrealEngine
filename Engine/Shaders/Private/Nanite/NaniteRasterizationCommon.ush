@@ -468,8 +468,11 @@ struct FMaterialShader
 		SetVertexParameterAttributeData(VertexParameters, InputVert, LocalToTranslatedWorld, LocalToWorld, false /*bUsePrevPosition*/);
 
 	#if ENABLE_NEW_HLSL_GENERATOR
+		// Customized UVs and custom interpolators read by GetCustomizedUVs() are only written by EvaluateVertexMaterialAttributes().
+		const bool bNeedsVertexInterpolants = NANITE_PIXEL_PROGRAMMABLE && (NUM_CUSTOMIZED_UVS > 0 || NUM_CUSTOM_VERTEX_INTERPOLATORS > 0);
+
 		BRANCH
-		if (IsFirstPerson_FromFlags(PrimitiveData.Flags) || (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_EVALUATE_WORLD_POSITION_OFFSET) != 0u)
+		if (bNeedsVertexInterpolants || IsFirstPerson_FromFlags(PrimitiveData.Flags) || (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_EVALUATE_WORLD_POSITION_OFFSET) != 0u)
 		{
 			// This needs to be called after MakeMaterialLWCData (hence, after SetVertexParameterAttributeData), so that GetWorldPosition can be used :
 			EvaluateVertexMaterialAttributes(VertexParameters);

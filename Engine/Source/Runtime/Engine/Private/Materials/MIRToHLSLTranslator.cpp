@@ -3403,6 +3403,24 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const MIR::F
 	OutEnvironment.SetDefine(TEXT("USES_TRANSFORM_VECTOR"), false);
 	OutEnvironment.SetDefine(TEXT("WANT_PIXEL_DEPTH_OFFSET"), CompilationOutput.bUsesPixelDepthOffset);
 	OutEnvironment.SetDefine(TEXT("PIXEL_DEPTH_OFFSET_MODE"), (int32)Material->GetPixelDepthOffsetMode());
+	OutEnvironment.SetDefine(TEXT("NUM_CUSTOMIZED_UVS"), Material->GetNumCustomizedUVs());
+	OutEnvironment.SetDefine(TEXT("MATERIAL_PATH_TRACING_BUFFER_READ"), (uint32)CompilationOutput.UsedPathTracingBufferTextures);
+	OutEnvironment.SetDefine(TEXT("MATERIAL_ENABLE_TRANSLUCENT_LOCAL_LIGHT_SHADOW"), Material->AllowTranslucentLocalLightShadow());
+	OutEnvironment.SetDefine(TEXT("MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_LOCAL_LIGHT_SHADOW"), Material->GetTranslucentLocalLightShadowQuality() > 0);
+	OutEnvironment.SetDefine(TEXT("MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_DIRECTIONAL_LIGHT_SHADOW"), Material->GetTranslucentDirectionalLightShadowQuality() > 0);
+
+	// Same as legacy: post process materials not outputting alpha propagate it from the input holding SceneColor.
+	if (Material->GetMaterialDomain() == MD_PostProcess && !Material->GetBlendableOutputAlpha())
+	{
+		const bool bAlphaPropagatePostProcessInput0 = CompilationOutput.IsSceneTextureUsed(PPI_PostProcessInput0);
+		if (bAlphaPropagatePostProcessInput0 || !CompilationOutput.UserSceneTextureInputs.IsEmpty())
+		{
+			OutEnvironment.SetDefine(TEXT("POST_PROCESS_PROPAGATE_ALPHA_INPUT"), bAlphaPropagatePostProcessInput0 ? TEXT("PPI_PostProcessInput0") : TEXT("UserSceneTextureSceneColorInput"));
+
+			// Only the PPI_PostProcessInput0..4 bits are needed by the shader.
+			OutEnvironment.SetDefine(TEXT("POST_PROCESS_USED_SCENE_TEXTURES"), uint32(uint64(CompilationOutput.UsedSceneTextures) & 0x00000000FFFFFFFF));
+		}
+	}
 	OutEnvironment.SetDefineAndCompileArgument(TEXT("USES_WORLD_POSITION_OFFSET"), (bool)CompilationOutput.bUsesWorldPositionOffset);
 	OutEnvironment.SetDefineAndCompileArgument(TEXT("USES_DISPLACEMENT"), (bool)CompilationOutput.bUsesDisplacement);
 	OutEnvironment.SetDefineAndCompileArgument(TEXT("SHADER_SUPPORTS_MATERIAL_VS_UB"), !CompilationOutput.bUsesDisplacement);
