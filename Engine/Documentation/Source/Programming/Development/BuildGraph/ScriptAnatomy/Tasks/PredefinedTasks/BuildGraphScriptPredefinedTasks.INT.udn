@@ -142,20 +142,20 @@ Compiles a target with UnrealBuildTool.
 
 Runs ASDTool setupcompilejobs then compilepsdbs through AsdToolUtils.
 
-|                |           |          |                                                                                                   |
-| -------------- | --------- | -------- | ------------------------------------------------------------------------------------------------- |
-| Project        | String    | Required | Path to the .uproject. All ASD paths are derived from its directory and name.                     |
-| CookPlatform   | String    | Required | Cook platform the compile profiles belong to, for example Windows or WindowsClient.               |
-| ExeFilename    | String    | Required | Exe filename string the SODB was generated with.                                                  |
-| BuildVersion   | String    | Required | Source build identity recorded in the compiled PSDBs.                                             |
-| Profile        | String    | Optional | Single compile profile to run. Runs every profile when empty.                                     |
-| PluginDir      | String    | Optional | Directory of D3D12 compiler plugins. Defaults to the NotForLicensees plugin folder.               |
-| WriteEmptyPsdb | Boolean   | Optional | Emit a PSDB even when a compile job produces no entries.                                          |
-| DdcFetchOnly   | Boolean   | Optional | Fetch cached PSOs from DDC but never put compiled ones.                                           |
-| PsdbDelivery   | String    | Optional | PSDB payload delivery: File or BPT. Uses ASDTool's default (File) when empty.                     |
-| EnableAsdTrace | Boolean   | Optional | Write an Insights trace of the compile.                                                           |
-| TraceFile      | String    | Optional | Insights trace path. Defaults to ASDTool.utrace in the PSDB directory when EnableAsdTrace is set. |
-| If             | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                 |
+|                |           |          |                                                                                                                       |
+| -------------- | --------- | -------- | --------------------------------------------------------------------------------------------------------------------- |
+| Project        | String    | Required | Path to the .uproject. All ASD paths are derived from its directory and name.                                         |
+| CookPlatform   | String    | Required | Cook platform the compile profiles belong to, for example Windows or WindowsClient.                                   |
+| ExeFilename    | String    | Required | Exe filename string the SODB was generated with.                                                                      |
+| BuildVersion   | String    | Required | Source build identity recorded in the compiled PSDBs.                                                                 |
+| Profile        | String    | Optional | Single compile profile to run. Runs every profile when empty.                                                         |
+| PluginDir      | String    | Optional | ASD compiler plugin store directory (holds ASDCompilerPlugins.json). Defaults to the AutoSDK copy under UE_SDKS_ROOT. |
+| WriteEmptyPsdb | Boolean   | Optional | Emit a PSDB even when a compile job produces no entries.                                                              |
+| DdcFetchOnly   | Boolean   | Optional | Fetch cached PSOs from DDC but never put compiled ones.                                                               |
+| PsdbDelivery   | String    | Optional | PSDB payload delivery: File or BPT. When empty, ASDTool uses the baseline manifest's delivery, else File.             |
+| EnableAsdTrace | Boolean   | Optional | Write an Insights trace of the compile.                                                                               |
+| TraceFile      | String    | Optional | Insights trace path. Defaults to ASDTool.utrace in the PSDB directory when EnableAsdTrace is set.                     |
+| If             | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                     |
 
 ### Cook
 
