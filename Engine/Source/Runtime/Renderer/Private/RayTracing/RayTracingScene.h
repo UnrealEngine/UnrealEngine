@@ -16,6 +16,7 @@
 #include "Misc/MemStack.h"
 #include "Misc/MTAccessDetector.h"
 #include "Containers/ArrayView.h"
+#include "Templates/PimplPtr.h"
 #include "MeshPassProcessor.h"
 #include "RayTracingShaderBindingTable.h"
 #include "RayTracingInstanceBufferUtil.h"
@@ -228,7 +229,7 @@ private:
 	{
 		// Instances are split into independent streams, each built by its own dispatch into a disjoint range of InstanceBuffer.
 		FRayTracingInstanceBufferBuilder InstanceBufferBuilder;
-		FRayTracingInstanceStreamData NaniteInstanceStreamData;
+		TPimplPtr<FRayTracingInstanceStreamData> NaniteInstanceStreamData;
 
 		FRayTracingSceneRHIRef RayTracingSceneRHI;
 
@@ -288,6 +289,8 @@ private:
 	TArray<FLayer> Layers;
 
 	static void MarkInstanceVisibleInStream(const FLayer& Layer, FLayerView& LayerView, int32 InstanceIndex);
+
+	static uint32 GetNumNaniteInstances(const FLayerView& LayerView);
 
 	// Transient memory allocator
 	FMemStackBase Allocator;

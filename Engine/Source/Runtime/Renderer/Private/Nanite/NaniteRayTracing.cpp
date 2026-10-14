@@ -25,6 +25,7 @@
 #include "Math/UnitConversion.h"
 
 #include "NaniteRayTracingDefinitions.h"
+#include "RayTracingInstanceBuffer.h"
 
 /*
 * TODO:

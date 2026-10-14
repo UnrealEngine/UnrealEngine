@@ -2,6 +2,8 @@
 
 #include "RayTracingInstanceBufferUtil.h"
 
+#include "RayTracingInstanceBuffer.h"
+
 #include "Lumen/Lumen.h"
 
 #include "RayTracingDefinitions.h"
@@ -792,15 +794,45 @@ void BuildRayTracingInstanceBuffer(
 	}
 }
 
+FRayTracingInstanceBufferBuilder::FRayTracingInstanceBufferBuilder()
+	: Data(MakePimpl<FRayTracingInstanceStreamData>())
+{
+}
+
+uint32 FRayTracingInstanceBufferBuilder::GetMaxNumInstances() const
+{
+	return Data->NumTLASInstances;
+}
+
+TConstArrayView<FRHIRayTracingGeometry*> FRayTracingInstanceBufferBuilder::GetReferencedGeometries() const
+{
+	return Data->ReferencedGeometries;
+}
+
+TArrayView<uint32> FRayTracingInstanceBufferBuilder::GetInstanceGeometryIndices()
+{
+	return Data->InstanceGeometryIndices;
+}
+
+TConstArrayView<uint32> FRayTracingInstanceBufferBuilder::GetInstanceGeometryIndices() const
+{
+	return Data->InstanceGeometryIndices;
+}
+
+TConstArrayView<uint32> FRayTracingInstanceBufferBuilder::GetBaseInstancePrefixSum() const
+{
+	return Data->BaseInstancePrefixSum;
+}
+
 void FRayTracingInstanceBufferBuilder::Init(TConstArrayView<FRayTracingGeometryInstance> InInstances, FVector InPreViewTranslation)
 {
-	checkf(Data.Instances.IsEmpty(), TEXT("RayTracingInstanceBufferBuilder was already initialized."));
+	checkf(Data->Instances.IsEmpty(), TEXT("RayTracingInstanceBufferBuilder was already initialized."));
 
 	// Deprecated code path assumes all provided instances are visible.
 	TBitArray<> VisibleInstances;
 	VisibleInstances.SetNum(InInstances.Num(), true);
 
-	BuildRayTracingInstanceStreamData(InInstances, MoveTemp(VisibleInstances), InPreViewTranslation, false, false, false, Data);
+	BuildRayTracingInstanceStreamData(InInstances, MoveTemp(VisibleInstances), InPreViewTranslation, false, false, false, *Data);
 }
 
 void FRayTracingInstanceBufferBuilder::Init(FRayTracingInstanceBufferBuilderInitializer Initializer)
@@ -812,7 +844,7 @@ void FRayTracingInstanceBufferBuilder::Init(FRayTracingInstanceBufferBuilderInit
 		Initializer.bUseLightingChannels,
 		Initializer.bForceOpaque,
 		Initializer.bDisableTriangleCull,
-		Data);
+		*Data);
 }
 
 void FRayTracingInstanceBufferBuilder::FillRayTracingInstanceUploadBuffer(FRHICommandList& RHICmdList)
@@ -821,13 +853,13 @@ void FRayTracingInstanceBufferBuilder::FillRayTracingInstanceUploadBuffer(FRHICo
 	static constexpr uint32 AllocationGranularity = 8 * 1024;
 	static constexpr uint64 BufferAllocationGranularity = 16 * 1024 * 1024;
 
-	const uint32 NumInstanceGroups = Data.NumGPUInstanceGroups + Data.NumCPUInstanceGroups;
+	const uint32 NumInstanceGroups = Data->NumGPUInstanceGroups + Data->NumCPUInstanceGroups;
 	const uint32 NumInstanceGroupsAligned = FMath::DivideAndRoundUp(FMath::Max(NumInstanceGroups, 1U), AllocationGranularity) * AllocationGranularity;
 
-	const uint32 NumInstanceDescriptors = Data.NumGPUInstanceDescriptors + Data.NumCPUInstanceDescriptors;
+	const uint32 NumInstanceDescriptors = Data->NumGPUInstanceDescriptors + Data->NumCPUInstanceDescriptors;
 	const uint32 NumInstanceDescriptorsAligned = FMath::DivideAndRoundUp(FMath::Max(NumInstanceDescriptors, 1U), AllocationGranularity) * AllocationGranularity;
 
-	const uint32 NumTransformsAligned = FMath::DivideAndRoundUp(FMath::Max(Data.NumTransformsToUpload, 1U), AllocationGranularity) * AllocationGranularity;
+	const uint32 NumTransformsAligned = FMath::DivideAndRoundUp(FMath::Max(Data->NumTransformsToUpload, 1U), AllocationGranularity) * AllocationGranularity;
 
 	{
 		// Create/resize instance group upload buffer (if necessary)
@@ -885,22 +917,22 @@ void FRayTracingInstanceBufferBuilder::FillRayTracingInstanceUploadBuffer(FRHICo
 
 	const uint32 InstanceGroupUploadBytes = NumInstanceGroups * sizeof(FRayTracingInstanceGroup);
 	const uint32 InstanceUploadBytes = NumInstanceDescriptors * sizeof(FRayTracingInstanceDescriptor);
-	const uint32 TransformUploadBytes = Data.NumTransformsToUpload * 3 * sizeof(FVector4f);
+	const uint32 TransformUploadBytes = Data->NumTransformsToUpload * 3 * sizeof(FVector4f);
 
 	FRayTracingInstanceGroup* InstanceGroupUploadData = (FRayTracingInstanceGroup*)RHICmdList.LockBuffer(InstanceGroupUploadBuffer, 0, InstanceGroupUploadBytes, RLM_WriteOnly);
 	FRayTracingInstanceDescriptor* InstanceUploadData = (FRayTracingInstanceDescriptor*)RHICmdList.LockBuffer(InstanceUploadBuffer, 0, InstanceUploadBytes, RLM_WriteOnly);
-	FVector4f* TransformUploadData = (Data.NumTransformsToUpload > 0) ? (FVector4f*)RHICmdList.LockBuffer(TransformUploadBuffer, 0, TransformUploadBytes, RLM_WriteOnly) : nullptr;
+	FVector4f* TransformUploadData = (Data->NumTransformsToUpload > 0) ? (FVector4f*)RHICmdList.LockBuffer(TransformUploadBuffer, 0, TransformUploadBytes, RLM_WriteOnly) : nullptr;
 
 	::FillRayTracingInstanceUploadBuffer(
-		Data,
+		*Data,
 		MakeArrayView(InstanceGroupUploadData, NumInstanceGroups),
 		MakeArrayView(InstanceUploadData, NumInstanceDescriptors),
-		MakeArrayView(TransformUploadData, Data.NumTransformsToUpload * 3));
+		MakeArrayView(TransformUploadData, Data->NumTransformsToUpload * 3));
 
 	RHICmdList.UnlockBuffer(InstanceGroupUploadBuffer);
 	RHICmdList.UnlockBuffer(InstanceUploadBuffer);
 
-	if (Data.NumTransformsToUpload > 0)
+	if (Data->NumTransformsToUpload > 0)
 	{
 		RHICmdList.UnlockBuffer(TransformUploadBuffer);
 	}
@@ -910,7 +942,7 @@ void FRayTracingInstanceBufferBuilder::FillAccelerationStructureAddressesBuffer(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FillAccelerationStructureAddressesBuffer);
 
-	const uint32 NumGeometries = FMath::RoundUpToPowerOfTwo(Data.ReferencedGeometries.Num());
+	const uint32 NumGeometries = FMath::RoundUpToPowerOfTwo(Data->ReferencedGeometries.Num());
 
 	{
 		// Round to PoT to avoid resizing too often
@@ -924,7 +956,7 @@ void FRayTracingInstanceBufferBuilder::FillAccelerationStructureAddressesBuffer(
 		}
 	}
 
-	TConstArrayView<FRHIResource*> ReferencedResources = MakeConstArrayView(reinterpret_cast<FRHIResource**>(Data.ReferencedGeometries.GetData()), Data.ReferencedGeometries.Num());
+	TConstArrayView<FRHIResource*> ReferencedResources = MakeConstArrayView(reinterpret_cast<FRHIResource**>(Data->ReferencedGeometries.GetData()), Data->ReferencedGeometries.Num());
 	
 
 	RHICmdList.WriteResourceGPUAddresses(ReferencedResources, AccelerationStructureAddressesBuffer.Buffer);
@@ -947,7 +979,7 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(
 	::BuildRayTracingInstanceBuffer(
 		RHICmdList,
 		GPUSceneParameters,
-		FDFVector3(Data.PreViewTranslation),
+		FDFVector3(Data->PreViewTranslation),
 		InstancesUAV,
 		HitGroupContributionsUAV,
 		InstanceGroupUploadSRV,
@@ -955,10 +987,10 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(
 		AccelerationStructureAddressesBuffer.SRV,
 		TransformUploadSRV,
 		MaxNumInstances,
-		Data.NumGPUInstanceGroups,
-		Data.NumCPUInstanceGroups,
-		Data.NumGPUInstanceDescriptors,
-		Data.NumCPUInstanceDescriptors,
+		Data->NumGPUInstanceGroups,
+		Data->NumCPUInstanceGroups,
+		Data->NumGPUInstanceDescriptors,
+		Data->NumCPUInstanceDescriptors,
 		CullingParameters,
 		/*BaseOutputInstanceIndex*/ 0,
 		bCompactOutput,
@@ -1034,7 +1066,7 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(FRDGBuilder
 			::BuildRayTracingInstanceBuffer(
 				RHICmdList,
 				bUseGPUScene ? &GPUSceneParametersRHI : nullptr,
-				FDFVector3(Data.PreViewTranslation),
+				FDFVector3(Data->PreViewTranslation),
 				PassParams->InstanceBuffer->GetRHI(),
 				PassParams->HitGroupContributionsBuffer ? PassParams->HitGroupContributionsBuffer->GetRHI() : nullptr,
 				InstanceGroupUploadSRV,
@@ -1042,10 +1074,10 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(FRDGBuilder
 				AccelerationStructureAddressesBuffer.SRV,
 				TransformUploadSRV,
 				MaxNumInstances,
-				Data.NumGPUInstanceGroups,
-				Data.NumCPUInstanceGroups,
-				Data.NumGPUInstanceDescriptors,
-				Data.NumCPUInstanceDescriptors,
+				Data->NumGPUInstanceGroups,
+				Data->NumCPUInstanceGroups,
+				Data->NumGPUInstanceDescriptors,
+				Data->NumCPUInstanceDescriptors,
 				CullingParameters,
 				BaseOutputInstanceIndex,
 				bCompactOutput,
