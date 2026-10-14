@@ -155,7 +155,7 @@ void FCompiledSectionBuildPipeline::ApplyBuiltMesh()
 
 	if (BuildVariant.bBuildChannelResources)
 	{
-		MeshPartition::ApplyChannels(PreparedSection, *SectionChannels, Definition->GetMaterialCacheTexelSize(), bClaimChannelTextureOwnership);
+		MeshPartition::ApplyChannels(PreparedSection, *SectionChannels, *Definition, bClaimChannelTextureOwnership);
 	}
 
 	EditorComponentPtr->PostBuildSectionMesh(PreparedSection, *BuiltMesh, ModifierGroup.AllResolvedModifierPtrs());

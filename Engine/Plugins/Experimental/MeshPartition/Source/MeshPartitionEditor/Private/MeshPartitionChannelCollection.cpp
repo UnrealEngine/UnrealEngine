@@ -17,6 +17,7 @@
 #include "MeshPartitionModifierDescriptors.h"
 #include "MeshPartitionModifierTaskGraph.h"
 #include "MeshPartitionDefinition.h"
+#include "MeshPartitionMaterialExpressionChannelSwitch.h"
 #include "MeshPartitionEditorModule.h"
 
 #include "Engine/Texture2D.h"
@@ -48,7 +49,7 @@
 namespace UE::MeshPartition
 {
 
-void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChannels, const float InMaterialCacheTexelSize, const bool bInClaimTextureOwnership)
+void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChannels, const UMeshPartitionDefinition& InDefinition, const bool bInClaimTextureOwnership)
 {
 	UTexture* ChannelTexture = InChannels.Texture.Get();
 
@@ -65,9 +66,11 @@ void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChanne
 	InSection->SetChannelTexture(ChannelTexture);
 	InSection->SetChannelData(InChannels.Table, InChannels.TexcoordMetrics, InChannels.TexcoordROIMax);
 
+	MeshPartition::ApplyChannelSwitchStaticParameters(InSection->GetMaterialInstance(), InDefinition.GetChannelMap(), InChannels.Table);
+
 	if (InChannels.Domain.AreaUV > 0)
 	{
-		InSection->SetMaterialCacheTileCount(GetMaterialCacheTileCount(InChannels.Domain.Area3D / InChannels.Domain.AreaUV, InMaterialCacheTexelSize));
+		InSection->SetMaterialCacheTileCount(GetMaterialCacheTileCount(InChannels.Domain.Area3D / InChannels.Domain.AreaUV, InDefinition.GetMaterialCacheTexelSize()));
 		InSection->RecreateMaterialCacheTextures();
 	}
 }

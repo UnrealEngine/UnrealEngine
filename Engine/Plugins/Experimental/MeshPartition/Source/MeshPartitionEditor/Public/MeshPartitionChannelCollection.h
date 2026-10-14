@@ -112,7 +112,7 @@ struct FSectionChannels
  * Apply pre-built channel data (texture, texcoord metrics, table) to a compiled section.
  * @param bInClaimTextureOwnership When true, a channel texture built in the transient package is renamed so it is outered to the section. Required for sections that are saved to disk.
  */
-UE_API void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChannels, const float InMaterialCacheTexelSize, const bool bInClaimTextureOwnership);
+UE_API void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChannels, const UMeshPartitionDefinition& InDefinition, const bool bInClaimTextureOwnership);
 
 /**
 * FMegaMeshChannelCollection contains functions and objects needed to build the rendering elements 
