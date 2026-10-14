@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
+#include "Templates/Function.h"
 #include "GeometryCollection/ManagedArrayAccessor.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "GeometryCollection/GeometryCollection.h"
@@ -95,6 +97,28 @@ namespace GeometryCollection::Facades
 		/** Initialize the whole curve collection  */
 		CHAOS_API void InitCurvesCollection(const TArray<FVector3f>& InPointRestPositions, const TArray<int32>& InCurvePointOffsets, const TArray<int32>& InGeometryCurveOffsets,
 			const TArray<FString>& InGeometryGroupNames, const TArray<float>& InGeometryCurveThickness, const TArray<int32>& InCurveSourceIndices);
+
+		/**
+		 * Replace the point rest positions and refresh everything derived from them, leaving the rest of the collection intact.
+		 * Prefer this over InitCurvesCollection when the curve topology is unchanged: InitCurvesCollection empties the vertices group and so discards per-vertex attributes.
+		 * @return false if the facade is const or invalid, or if the position count does not match the collection.
+		 */
+		CHAOS_API bool UpdatePointRestPositions(const TArray<FVector3f>& InPointRestPositions);
+
+		/**
+		 * Mutate the point rest positions in place and refresh everything derived from them, leaving the rest of the collection intact.
+		 * Func receives a writable view of every point position, ordered as the Points group.
+		 * Func observes its own writes, so it must snapshot any position it needs as input: reading a neighbouring point after writing it yields the modified value, not the original.
+		 * @return false if the facade is const or invalid.
+		 */
+		CHAOS_API bool ModifyPointRestPositions(TFunctionRef<void(TArrayView<FVector3f>)> Func);
+
+		/**
+		 * Recompute everything derived from the point rest positions: 
+		 * the rest orientations, the renderable vertex positions and normals, and the geometry bounding boxes.
+		 * The renderable data is skipped when the collection has no ribbon geometry yet, which is the case until BuildGeometryCollection has run.
+		 */
+		CHAOS_API void RefreshPositionDerivedData();
 
 		/** Get the managed array collection */
 		const FManagedArrayCollection& GetManagedArrayCollection() const {return ConstCollection;}

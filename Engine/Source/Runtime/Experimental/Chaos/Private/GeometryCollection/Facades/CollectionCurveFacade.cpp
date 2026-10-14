@@ -109,6 +109,93 @@ namespace GeometryCollection::Facades
 		}
 	}
 
+	bool FCollectionCurveGeometryFacade::UpdatePointRestPositions(const TArray<FVector3f>& InPointRestPositions)
+	{
+		if (IsConst() || !IsValid() || InPointRestPositions.Num() != GetNumPoints())
+		{
+			return false;
+		}
+
+		return ModifyPointRestPositions([&InPointRestPositions](TArrayView<FVector3f> OutPositions)
+			{
+				for (int32 PointIndex = 0; PointIndex < OutPositions.Num(); ++PointIndex)
+				{
+					OutPositions[PointIndex] = InPointRestPositions[PointIndex];
+				}
+			});
+	}
+
+	bool FCollectionCurveGeometryFacade::ModifyPointRestPositions(TFunctionRef<void(TArrayView<FVector3f>)> Func)
+	{
+		if (IsConst() || !IsValid())
+		{
+			return false;
+		}
+
+		TManagedArray<FVector3f>& Positions = PointRestPositions.Modify();
+		Func(TArrayView<FVector3f>(Positions.GetData(), Positions.Num()));
+
+		RefreshPositionDerivedData();
+		return true;
+	}
+
+	void FCollectionCurveGeometryFacade::RefreshPositionDerivedData()
+	{
+		if (IsConst() || !IsValid())
+		{
+			return;
+		}
+
+		UpdatePointRestOrientations();
+
+		const int32 NumPoints = GetNumPoints();
+		const int32 NumGeometry = GetNumGeometry();
+
+		// Every ribbon vertex takes its thickness and bounding box from a geometry, and the ribbon carries two
+		// vertices per point. Either mismatch means there is no renderable geometry to refresh.
+		if (NumGeometry == 0 || Collection->NumElements(FGeometryCollection::VerticesGroup) != NumPoints * 2)
+		{
+			return;
+		}
+
+		const bool bHasRenderableGeometry =
+			Collection->HasAttribute(FGeometryCollection::VertexPositionAttribute, FGeometryCollection::VerticesGroup) &&
+			Collection->HasAttribute(FGeometryCollection::VertexNormalAttribute, FGeometryCollection::VerticesGroup) &&
+			Collection->HasAttribute(FGeometryCollection::BoundingBoxAttribute, FGeometryCollection::GeometryGroup);
+
+		if (!bHasRenderableGeometry)
+		{
+			return;
+		}
+
+		TManagedArray<FVector3f>& VertexPositions = Collection->ModifyAttribute<FVector3f>(FGeometryCollection::VertexPositionAttribute, FGeometryCollection::VerticesGroup);
+		TManagedArray<FVector3f>& VertexNormals = Collection->ModifyAttribute<FVector3f>(FGeometryCollection::VertexNormalAttribute, FGeometryCollection::VerticesGroup);
+		TManagedArray<FBox>& BoundingBox = Collection->ModifyAttribute<FBox>(FGeometryCollection::BoundingBoxAttribute, FGeometryCollection::GeometryGroup);
+
+		for (int32 GeometryIndex = 0; GeometryIndex < NumGeometry; ++GeometryIndex)
+		{
+			BoundingBox[GeometryIndex] = FBox(ForceInitToZero);
+		}
+
+		for (int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
+		{
+			const int32 GeometryIndex = CurveGeometryIndices[PointCurveIndices[PointIndex]];
+			const float CurveThickness = GeometryCurveThickness[GeometryIndex];
+			const int32 VertexIndex = 2 * PointIndex;
+
+			const FVector3f SideVector = PointRestOrientations[PointIndex].GetAxisX();
+			VertexPositions[VertexIndex] = PointRestPositions[PointIndex] + SideVector * CurveThickness;
+			VertexPositions[VertexIndex+1] = PointRestPositions[PointIndex] - SideVector * CurveThickness;
+
+			const FVector3f NormalVector = PointRestOrientations[PointIndex].GetAxisZ();
+			VertexNormals[VertexIndex] = NormalVector;
+			VertexNormals[VertexIndex+1] = NormalVector;
+
+			BoundingBox[GeometryIndex] += FVector(VertexPositions[VertexIndex]);
+			BoundingBox[GeometryIndex] += FVector(VertexPositions[VertexIndex+1]);
+		}
+	}
+
 	void FCollectionCurveGeometryFacade::BuildGeometryCollection()
 	{
 		if(Collection)
