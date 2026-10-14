@@ -4,7 +4,7 @@
 
 #include "Curves/CurveFloat.h"
 #include "DataProviders/AudioToolkitDataProviderHandle.h"
-#include "UObject/WeakObjectPtr.h"
+#include "Utils/AudioToolkitUMGBehaviorHelpers.h"
 #include "Utils/AudioToolkitValueMapper.h"
 #include "WidgetDataProviders/AudioToolkitValueControlProvider.h"
 #include "Widgets/SAudioToolkitValueControlWidget.h"
@@ -60,42 +60,9 @@ void UAudioToolkitValueControlWidget::SynchronizeProperties()
 
 void UAudioToolkitValueControlWidget::UpdateWidgetAppearance()
 {
-	const FAudioToolkitValueControlBehaviorSettings& Behavior = GetBehaviorSettings();
-
-	// Re-adapted every sync so live edits to the curve asset take effect immediately. The load itself
-	// runs only when the path changes; a failed load falls back to find-only probes so a broken path
-	// does not trigger a synchronous load attempt on every sync.
-	if (Behavior.Mapping == EAudioToolkitValueMapping::Custom && !Behavior.CustomMappingCurve.IsNull())
-	{
-		if (Behavior.CustomMappingCurve != AttemptedMappingCurvePath)
-		{
-			AttemptedMappingCurvePath = Behavior.CustomMappingCurve;
-			LoadedMappingCurve = Cast<UCurveFloat>(Behavior.CustomMappingCurve.TryLoad());
-		}
-		else if (LoadedMappingCurve == nullptr)
-		{
-			LoadedMappingCurve = Cast<UCurveFloat>(Behavior.CustomMappingCurve.ResolveObject());
-		}
-	}
-	else
-	{
-		AttemptedMappingCurvePath.Reset();
-		LoadedMappingCurve = nullptr;
-	}
-
-	if (LoadedMappingCurve)
-	{
-		ValueControlWidget->SetCustomMapping([WeakCurve = TWeakObjectPtr<const UCurveFloat>(LoadedMappingCurve)](float InTravelFraction)
-		{
-			const UCurveFloat* const Curve = WeakCurve.Get();
-
-			return Curve ? Curve->GetFloatValue(InTravelFraction) : InTravelFraction;
-		});
-	}
-	else
-	{
-		ValueControlWidget->SetCustomMapping(nullptr);
-	}
+	// Re-adapted every sync so live edits to the curve asset take effect immediately.
+	LoadedMappingCurve = UMGBehaviorHelpers::ResolveMappingCurve(GetBehaviorSettings(), LoadedMappingCurve, AttemptedMappingCurvePath);
+	ValueControlWidget->SetCustomMapping(UMGBehaviorHelpers::MakeMappingFunction(LoadedMappingCurve));
 }
 
 void UAudioToolkitValueControlWidget::ReleaseSlateResources(bool bInReleaseChildren)
@@ -220,19 +187,19 @@ TSharedRef<FAudioToolkitValueControlProvider> UAudioToolkitValueControlWidget::G
 	return ValueProvider.ToSharedRef();
 }
 
-void UAudioToolkitValueControlWidget::HandleValueChanged(float InValue)
+void UAudioToolkitValueControlWidget::HandleValueChanged(float InNormalizedValue)
 {
 	// The slate widget reports the normalized value, the same space this Value property lives in.
-	Value = InValue;
+	Value = InNormalizedValue;
 
-	OnValueChanged.Broadcast(InValue);
+	OnValueChanged.Broadcast(InNormalizedValue);
 }
 
-void UAudioToolkitValueControlWidget::HandleValueCommitted(float InValue)
+void UAudioToolkitValueControlWidget::HandleValueCommitted(float InNormalizedValue)
 {
-	Value = InValue;
+	Value = InNormalizedValue;
 
-	OnValueCommitted.Broadcast(InValue);
+	OnValueCommitted.Broadcast(InNormalizedValue);
 }
 
 void UAudioToolkitValueControlWidget::HandleMouseCaptureBegin()

@@ -62,9 +62,18 @@ namespace UE::Audio::WidgetToolkit::ValueControlSettingsDefaults
 	constexpr bool bShowLabelOnlyOnHover = false;
 	constexpr bool bLabelReadOnly = false;
 
-	inline FText GetDefaultUnitsText()
+	// Units shown after the value for a mapping mode: dB for Decibels, Hz for Frequency, none otherwise.
+	inline FText GetUnitsTextForMapping(EAudioToolkitValueMapping InMapping)
 	{
-		return NSLOCTEXT("AudioWidgetToolkit", "ValueControlUnitsDefault", "units");
+		switch (InMapping)
+		{
+			case EAudioToolkitValueMapping::Decibels:
+				return NSLOCTEXT("AudioWidgetToolkit", "ValueControlUnitsDecibels", "dB");
+			case EAudioToolkitValueMapping::Frequency:
+				return NSLOCTEXT("AudioWidgetToolkit", "ValueControlUnitsFrequency", "Hz");
+			default:
+				return FText::GetEmpty();
+		}
 	}
 }
 
@@ -106,7 +115,7 @@ namespace UE::Audio::WidgetToolkit
 		float ValueStepSize = ValueControlSettingsDefaults::ValueStepSize;
 		TAttribute<bool> ShowLabelOnlyOnHover = ValueControlSettingsDefaults::bShowLabelOnlyOnHover;
 		bool bLabelReadOnly = ValueControlSettingsDefaults::bLabelReadOnly;
-		TAttribute<FText> UnitsText = ValueControlSettingsDefaults::GetDefaultUnitsText();
+		TAttribute<FText> UnitsText = ValueControlSettingsDefaults::GetUnitsTextForMapping(ValueControlSettingsDefaults::Mapping);
 	};
 }
 
@@ -177,9 +186,9 @@ struct FAudioToolkitValueControlBehaviorSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Behavior", meta = (EditCondition = "bShowLabel"))
 	bool bLabelReadOnly = UE::Audio::WidgetToolkit::ValueControlSettingsDefaults::bLabelReadOnly;
 
-	// Units shown after the value ("dB", "Hz", ...). Hidden when emptied.
+	// Units shown after the value ("dB", "Hz", ...). Hidden when emptied. Set from the mapping when the mapping changes in the editor; editable afterwards.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Behavior", meta = (EditCondition = "bShowLabel"))
-	FText UnitsText = UE::Audio::WidgetToolkit::ValueControlSettingsDefaults::GetDefaultUnitsText();
+	FText UnitsText = UE::Audio::WidgetToolkit::ValueControlSettingsDefaults::GetUnitsTextForMapping(UE::Audio::WidgetToolkit::ValueControlSettingsDefaults::Mapping);
 };
 
 

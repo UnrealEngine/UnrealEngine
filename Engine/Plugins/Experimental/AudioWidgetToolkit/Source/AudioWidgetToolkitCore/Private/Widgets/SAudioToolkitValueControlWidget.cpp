@@ -3,8 +3,10 @@
 #include "Widgets/SAudioToolkitValueControlWidget.h"
 
 #include "WidgetDataProviders/AudioToolkitValueControlProvider.h"
+#include "Widgets/SAudioToolkitFillWidget.h"
 #include "Widgets/SAudioToolkitValueTextWidget.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
 
 namespace UE::Audio::WidgetToolkit
 {
@@ -30,6 +32,10 @@ namespace UE::Audio::WidgetToolkit
 
 		InteractiveWidget = InInteractiveWidget;
 
+		BackgroundFill = SNew(SAudioToolkitFillWidget)
+			.Color(InArgs.BackgroundColor)
+			.Visibility(EVisibility::HitTestInvisible);
+
 		ValueLabel = SNew(SAudioToolkitValueTextWidget)
 			.OnValueCommitted(this, &SAudioToolkitValueControlWidget::HandleTextCommitted);
 
@@ -43,6 +49,7 @@ namespace UE::Audio::WidgetToolkit
 		BehaviorSettings = InBehaviorSettings;
 
 		Mapper.Configure(BehaviorSettings.Mapping, BehaviorSettings.Range, BehaviorSettings.ValueStepSize, BehaviorSettings.CurveExponent);
+		OnMappingChanged(Mapper);
 
 		RebuildLayout();
 
@@ -51,6 +58,21 @@ namespace UE::Audio::WidgetToolkit
 		ValueLabel->SetBackgroundColor(BehaviorSettings.LabelBackgroundColor);
 
 		RefreshLabelGridAndValue();
+	}
+
+	void SAudioToolkitValueControlWidget::SetBackground(const FAudioToolkitFillPainterSettings& InFill, float InCornerRadius, const FMargin& InPadding)
+	{
+		BackgroundFill->SetFillPainterSettings(InFill);
+		BackgroundFill->SetCornerRadius(InCornerRadius);
+
+		BackgroundPadding = InPadding;
+
+		RebuildLayout();
+	}
+
+	void SAudioToolkitValueControlWidget::SetBackgroundAnimated(bool bInAnimated)
+	{
+		BackgroundFill->SetAnimatedFill(bInAnimated);
 	}
 
 	void SAudioToolkitValueControlWidget::SetInitialValue(float InNormalizedValue)
@@ -86,6 +108,7 @@ namespace UE::Audio::WidgetToolkit
 	void SAudioToolkitValueControlWidget::SetCustomMapping(TFunction<float(float)> InMappingFunction)
 	{
 		Mapper.SetCustomMapping(MoveTemp(InMappingFunction));
+		OnMappingChanged(Mapper);
 
 		// In Custom mapping the mapping function defines the value range, so the label grid, width, and
 		// displayed value follow it.
@@ -153,20 +176,23 @@ namespace UE::Audio::WidgetToolkit
 	{
 		using namespace SAudioToolkitValueControlWidgetPrivate;
 
-		// The layout depends only on these two inputs, so matching values keep the built slots as they are.
+		// The layout depends only on these three inputs, so matching values keep the built slots as they are.
 		const EOrientation Orientation = LayoutOrientation.Get();
 		const EAudioToolkitValueControlLabelPosition LabelPosition = BehaviorSettings.LabelPosition;
 
-		if (BuiltLayoutOrientation == Orientation && BuiltLabelPosition == LabelPosition)
+		if (BuiltLayoutOrientation == Orientation && BuiltLabelPosition == LabelPosition && BuiltBackgroundPadding == BackgroundPadding)
 		{
 			return;
 		}
 
 		BuiltLayoutOrientation = Orientation;
 		BuiltLabelPosition     = LabelPosition;
+		BuiltBackgroundPadding = BackgroundPadding;
 
 		const bool bVertical   = Orientation == Orient_Vertical;
 		const bool bLabelFirst = LabelPosition == EAudioToolkitValueControlLabelPosition::Head;
+
+		TSharedPtr<SWidget> Content;
 
 		if (bVertical)
 		{
@@ -204,10 +230,7 @@ namespace UE::Audio::WidgetToolkit
 				];
 			}
 
-			ChildSlot
-			[
-				Box
-			];
+			Content = Box;
 		}
 		else
 		{
@@ -245,11 +268,27 @@ namespace UE::Audio::WidgetToolkit
 				];
 			}
 
-			ChildSlot
-			[
-				Box
-			];
+			Content = Box;
 		}
+
+		ChildSlot
+		[
+			// Background and content layers
+			SNew(SOverlay)
+
+			// Background, behind the element and the label
+			+ SOverlay::Slot()
+			[
+				BackgroundFill.ToSharedRef()
+			]
+
+			// Element and label
+			+ SOverlay::Slot()
+			.Padding(BackgroundPadding)
+			[
+				Content.ToSharedRef()
+			]
+		];
 	}
 
 	void SAudioToolkitValueControlWidget::RefreshLabelGridAndValue()

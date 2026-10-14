@@ -19,7 +19,7 @@ class UAudioToolkitDataProviderHandle;
 class UCurveFloat;
 class UMaterialInstanceDynamic;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAudioToolkitValueControlValueChangedEvent, float, Value);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAudioToolkitValueControlValueChangedEvent, float, NormalizedValue);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnAudioToolkitValueControlMouseCaptureBeginEvent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnAudioToolkitValueControlMouseCaptureEndEvent);
 
@@ -108,8 +108,8 @@ protected:
 	UE_API virtual void UpdateWidgetAppearance();
 
 	// Forwards the slate widget's events to the dynamic delegates.
-	UE_API void HandleValueChanged(float InValue);
-	UE_API void HandleValueCommitted(float InValue);
+	UE_API void HandleValueChanged(float InNormalizedValue);
+	UE_API void HandleValueCommitted(float InNormalizedValue);
 	UE_API void HandleMouseCaptureBegin();
 	UE_API void HandleMouseCaptureEnd();
 
