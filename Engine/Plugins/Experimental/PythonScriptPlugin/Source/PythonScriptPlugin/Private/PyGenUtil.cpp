@@ -32,6 +32,7 @@
 #include "Engine/BlueprintCore.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/LevelScriptBlueprint.h"
+#include "StructUtils/PropertyBag.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Engine/UserDefinedEnum.h"
 #include "GameFramework/Actor.h"
@@ -2204,9 +2205,15 @@ bool ShouldExportProperty(const FProperty* InProp)
 	return bCanScriptExport && (IsScriptExposedProperty(InProp) || IsDeprecatedProperty(InProp));
 }
 
+bool IsPropertyBagPayloadProperty(const FProperty* InProp)
+{
+	static const FName PayloadPropertyName(TEXT("Value"));
+	return InProp->GetFName() == PayloadPropertyName && InProp->GetOwnerStruct() == FInstancedPropertyBag::StaticStruct();
+}
+
 bool ShouldExportEditorOnlyProperty(const FProperty* InProp)
 {
-	const bool bCanScriptExport = !InProp->HasMetaData(ScriptNoExportMetaDataKey);
+	const bool bCanScriptExport = !InProp->HasMetaData(ScriptNoExportMetaDataKey) && !IsPropertyBagPayloadProperty(InProp);
 	return bCanScriptExport && GIsEditor && (InProp->HasAnyPropertyFlags(CPF_Edit) || IsDeprecatedProperty(InProp));
 }
 

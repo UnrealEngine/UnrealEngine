@@ -117,10 +117,6 @@ namespace PyConversion
 
 	namespace Internal
 	{
-		/** Internal version of NativizeStructInstance/PythonizeStructInstance that work on the type-erased data */
-		FPyConversionResult NativizeStructInstance(PyObject* PyObj, UScriptStruct* StructType, void* StructInstance, const ESetErrorState SetErrorState);
-		FPyConversionResult PythonizeStructInstance(UScriptStruct* StructType, const void* StructInstance, PyObject*& OutPyObj, const ESetErrorState SetErrorState);
-
 		/** Dummy catch-all for type conversions that aren't yet implemented */
 		template <typename T>
 		struct FTypeConv
@@ -183,18 +179,22 @@ namespace PyConversion
 		return Obj;
 	}
 
+	/** Conversion for struct types known only at runtime, that work on the type-erased data (which must be an instance of StructType) */
+	FPyConversionResult NativizeStructInstance(PyObject* PyObj, UScriptStruct* StructType, void* StructInstance, const ESetErrorState SetErrorState = ESetErrorState::Yes);
+	FPyConversionResult PythonizeStructInstance(UScriptStruct* StructType, const void* StructInstance, PyObject*& OutPyObj, const ESetErrorState SetErrorState = ESetErrorState::Yes);
+
 	/** Conversion for known struct types */
 	template <typename T>
 	FPyConversionResult NativizeStructInstance(PyObject* PyObj, T& OutVal, const ESetErrorState SetErrorState = ESetErrorState::Yes)
 	{
-		return Internal::NativizeStructInstance(PyObj, TBaseStructure<T>::Get(), &OutVal, SetErrorState);
+		return NativizeStructInstance(PyObj, TBaseStructure<T>::Get(), &OutVal, SetErrorState);
 	}
 
 	/** Conversion for known struct types */
 	template <typename T>
 	FPyConversionResult PythonizeStructInstance(const T& Val, PyObject*& OutPyObj, const ESetErrorState SetErrorState = ESetErrorState::Yes)
 	{
-		return Internal::PythonizeStructInstance(TBaseStructure<T>::Get(), &Val, OutPyObj, SetErrorState);
+		return PythonizeStructInstance(TBaseStructure<T>::Get(), &Val, OutPyObj, SetErrorState);
 	}
 
 	/** Conversion for known struct types that returns a PyObject rather than a bool */
@@ -202,7 +202,7 @@ namespace PyConversion
 	PyObject* PythonizeStructInstance(const T& Val, const ESetErrorState SetErrorState = ESetErrorState::Yes)
 	{
 		PyObject* Obj = nullptr;
-		Internal::PythonizeStructInstance(TBaseStructure<T>::Get(), &Val, Obj, SetErrorState);
+		PythonizeStructInstance(TBaseStructure<T>::Get(), &Val, Obj, SetErrorState);
 		return Obj;
 	}
 

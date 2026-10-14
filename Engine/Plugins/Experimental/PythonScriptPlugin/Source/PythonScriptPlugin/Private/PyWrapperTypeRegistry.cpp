@@ -4,6 +4,7 @@
 #include "PyWrapperInstancedStruct.h"
 #include "PyWrapperOwnerContext.h"
 #include "PyWrapperObject.h"
+#include "PyWrapperPropertyBag.h"
 #include "PyWrapperStruct.h"
 #include "PyWrapperDelegate.h"
 #include "PyWrapperEnum.h"
@@ -2842,6 +2843,10 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedStructType(const UScriptStr
 		if (UE::Python::InstancedStruct::IsInstancedStructType(InStruct))
 		{
 			UE::Python::InstancedStruct::AddMethods(&GeneratedWrappedType->PyType);
+		}
+		else if (UE::Python::PropertyBag::IsPropertyBagType(InStruct))
+		{
+			UE::Python::PropertyBag::AddMethods(&GeneratedWrappedType->PyType);
 		}
 
 		// A rebuild refills the type that is already registered

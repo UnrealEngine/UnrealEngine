@@ -849,7 +849,8 @@ static PyGenUtil::FGeneratedWrappedProperty FindEditorPropertyImpl(FPyWrapperStr
 	{
 		ResolvedProp = InSelf->ScriptStruct->CustomFindProperty(ResolvedName);
 	}
-	if (!ResolvedProp)
+	// A property that is not exported to Python is also not found by name, as it can only be changed through the methods of its type
+	if (!ResolvedProp || PyGenUtil::IsPropertyBagPayloadProperty(ResolvedProp))
 	{
 		PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Failed to find property '%s' for attribute '%s' on '%s'"), *ResolvedName.ToString(), *InPythonPropName.ToString(), *InSelf->ScriptStruct->GetName()));
 		return WrappedPropDef;

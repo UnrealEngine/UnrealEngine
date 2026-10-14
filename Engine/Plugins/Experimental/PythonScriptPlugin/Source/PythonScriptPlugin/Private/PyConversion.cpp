@@ -83,28 +83,6 @@ FPyWrapperStruct* CastPyObjectToStruct(PyObject* InPyObj, const UScriptStruct* I
 	return PyStruct;
 }
 
-FPyConversionResult NativizeStructInstance(PyObject* PyObj, UScriptStruct* StructType, void* StructInstance, const ESetErrorState SetErrorState)
-{
-	FPyConversionResult Result = FPyConversionResult::Failure();
-
-	PyTypeObject* PyStructType = FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedStructType(StructType);
-	FPyWrapperStructPtr PyStruct = FPyWrapperStructPtr::StealReference(CastPyObjectToStruct(PyObj, StructType, PyStructType, Result));
-	if (PyStruct && ensureAlways(PyStruct->ScriptStruct->IsChildOf(StructType)))
-	{
-		StructType->CopyScriptStruct(StructInstance, PyStruct->StructInstance);
-	}
-
-	PYCONVERSION_RETURN(Result, TEXT("NativizeStructInstance"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s'"), *PyUtil::GetFriendlyTypename(PyObj), *PyUtil::GetFriendlyTypename(PyStructType)));
-}
-
-FPyConversionResult PythonizeStructInstance(UScriptStruct* StructType, const void* StructInstance, PyObject*& OutPyObj, const ESetErrorState SetErrorState)
-{
-	FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedStructType(StructType);
-
-	OutPyObj = (PyObject*)FPyWrapperStructFactory::Get().CreateInstance(StructType, (void*)StructInstance, FPyWrapperOwnerContext(), EPyConversionMethod::Copy);
-	return FPyConversionResult::Success();
-}
-
 /** Whether the given real value can be truncated (toward zero) to the integer type T without overflowing */
 template <typename T>
 bool IsRealInIntegerRange(const double InValue)
@@ -300,6 +278,28 @@ FPyConversionResult PythonizeReal(const T Val, PyObject*& OutPyObj, const ESetEr
 }
 
 } // namespace Internal
+
+FPyConversionResult NativizeStructInstance(PyObject* PyObj, UScriptStruct* StructType, void* StructInstance, const ESetErrorState SetErrorState)
+{
+	FPyConversionResult Result = FPyConversionResult::Failure();
+
+	PyTypeObject* PyStructType = FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedStructType(StructType);
+	FPyWrapperStructPtr PyStruct = FPyWrapperStructPtr::StealReference(Internal::CastPyObjectToStruct(PyObj, StructType, PyStructType, Result));
+	if (PyStruct && ensureAlways(PyStruct->ScriptStruct->IsChildOf(StructType)))
+	{
+		StructType->CopyScriptStruct(StructInstance, PyStruct->StructInstance);
+	}
+
+	PYCONVERSION_RETURN(Result, TEXT("NativizeStructInstance"), *FString::Printf(TEXT("Cannot nativize '%s' as '%s'"), *PyUtil::GetFriendlyTypename(PyObj), *PyUtil::GetFriendlyTypename(PyStructType)));
+}
+
+FPyConversionResult PythonizeStructInstance(UScriptStruct* StructType, const void* StructInstance, PyObject*& OutPyObj, const ESetErrorState SetErrorState)
+{
+	FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedStructType(StructType);
+
+	OutPyObj = (PyObject*)FPyWrapperStructFactory::Get().CreateInstance(StructType, (void*)StructInstance, FPyWrapperOwnerContext(), EPyConversionMethod::Copy);
+	return FPyConversionResult::Success();
+}
 
 FPyConversionResult Nativize(PyObject* PyObj, bool& OutVal, const ESetErrorState SetErrorState)
 {

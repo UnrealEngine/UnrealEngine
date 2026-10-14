@@ -6,6 +6,7 @@
 #include "PyTestInterface.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/ScriptInterface.h"
@@ -472,6 +473,10 @@ public:
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	bool bModifyContainerOnPreEditChange;
 
+	/** A property bag, to test editing one in place (and its change notifications) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	FInstancedPropertyBag BagProp;
+
 #if WITH_EDITOR
 	//~ UObject interface
 	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
@@ -675,6 +680,15 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	FPyTestSoftObjectRefStruct SoftStructProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	FInstancedPropertyBag BagProp;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Python|Internal")
+	FInstancedPropertyBag ReadOnlyBagProp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal", meta = (FixedLayout))
+	FInstancedPropertyBag FixedLayoutBagProp;
 };
 
 /**
