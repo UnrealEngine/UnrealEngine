@@ -307,7 +307,7 @@ void UVisualizerTool::Setup()
 	HoverBehavior->OnEndHoverFunc = [this]()
 	{
 		// Also reached when a capture begins; OnClickPress re-establishes it for the drag.
-		ToolTipOwner = nullptr;
+		SetToolTipOwner(nullptr);
 
 		if (HoverOwner)
 		{
@@ -327,8 +327,6 @@ void UVisualizerTool::Setup()
 	CreateGizmo();
 
 	UpdateGizmo(true);
-
-	CreateToolTipOverlay();
 
 	Super::Setup();
 }
@@ -363,6 +361,16 @@ void UVisualizerTool::Shutdown(EToolShutdownType ShutdownType)
 	}
 
 	Super::Shutdown(ShutdownType);
+}
+
+void UVisualizerTool::SetToolTipOwner(ISelector* InOwner)
+{
+	ToolTipOwner = InOwner;
+
+	if (ToolTipOwner && !ToolTipOverlay.IsValid())
+	{
+		CreateToolTipOverlay();
+	}
 }
 
 void UVisualizerTool::CreateToolTipOverlay()
@@ -480,6 +488,12 @@ void UVisualizerTool::OnTick(float DeltaTime)
 	if (bTransformGizmoDirty && Transformers.Num() == 0)
 	{
 		UpdateGizmo(/* bSilent = */ true);
+	}
+
+	// Deferred: a drag release clears and re-takes ownership within one input event.
+	if (!ToolTipOwner && ToolTipOverlay.IsValid())
+	{
+		DestroyToolTipOverlay();
 	}
 }
 
@@ -781,7 +795,7 @@ void UVisualizerTool::ForgetDestroyedSelector(IVisualizer* DestroyedVisualizer)
 
 	if (ToolTipOwner == DestroyedSelector)
 	{
-		ToolTipOwner = nullptr;
+		SetToolTipOwner(nullptr);
 	}
 }
 
@@ -832,7 +846,7 @@ void UVisualizerTool::UpdateSelectorHover(const FInputDeviceRay& DevicePos)
 		HoverOwner->OnHoverUpdate(DevicePos, QueriesAPI);
 	}
 
-	ToolTipOwner = HoverOwner;
+	SetToolTipOwner(HoverOwner);
 }
 
 UE::InteractiveVisualizers::ISelector* UVisualizerTool::FindSelectorDragHit(const FInputDeviceRay& Ray, FInputRayHit& OutHit) const
@@ -925,7 +939,7 @@ void UVisualizerTool::OnClickPress(const FInputDeviceRay& InDragStartPos)
 	ClearSelectionExcept(HandlingSelector);
 
 	// Also becomes the tooltip owner
-	ToolTipOwner = HandlingSelector;
+	SetToolTipOwner(HandlingSelector);
 
 	UpdateGizmo(/* bSilent = */ true);
 
@@ -1007,7 +1021,7 @@ void UVisualizerTool::EndHandleDrag(bool bCancel)
 	}
 
 	HandleDragState.Reset();
-	ToolTipOwner = nullptr;
+	SetToolTipOwner(nullptr);
 
 	if (bCancel)
 	{

@@ -167,6 +167,9 @@ private:
 	/** Selector whose caption is shown. Follows HoverOwner, except when null during drag. */
 	ISelector* ToolTipOwner = nullptr;
 
+	/** Creates the overlay on demand; OnTick destroys it once ownership is released. */
+	void SetToolTipOwner(ISelector* InOwner);
+
 	/** Does nothing when no host supplies an overlay context. */
 	void CreateToolTipOverlay();
 	void DestroyToolTipOverlay();

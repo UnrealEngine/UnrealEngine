@@ -37,9 +37,8 @@ void SAnchoredToolTipOverlay::Construct(const FArguments& InArgs)
 
 	ChildSlot
 	[
-		// This overlay spans its parent, so a hit-testable canvas would swallow input to the surface beneath.
 		SNew(SCanvas)
-		.Visibility(EVisibility::SelfHitTestInvisible)
+		.Visibility(EVisibility::HitTestInvisible)
 
 		+ SCanvas::Slot()
 			.Position(this, &SAnchoredToolTipOverlay::GetToolTipPosition)

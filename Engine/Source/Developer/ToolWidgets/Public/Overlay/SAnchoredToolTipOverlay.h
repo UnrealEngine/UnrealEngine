@@ -23,7 +23,11 @@ namespace UE::ToolWidgets
 class SAnchoredToolTipOverlay : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SAnchoredToolTipOverlay) {}
+	SLATE_BEGIN_ARGS(SAnchoredToolTipOverlay)
+	{
+		// Spans its parent, so any hit-testable layer would hide input from siblings beneath.
+		_Visibility = EVisibility::HitTestInvisible;
+	}
 		/** Empty hides it. */
 		SLATE_ATTRIBUTE(FText, ToolTipText)
 
