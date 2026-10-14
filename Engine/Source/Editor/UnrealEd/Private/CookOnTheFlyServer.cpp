@@ -8237,7 +8237,6 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 			PlatformAssetRegistry.ComputePackageDifferences(Options, *PreviousAssetRegistry, Difference);
 			PreviousGeneratorPackages = MoveTemp(Difference.GeneratorPackages);
 
-			TArray<FName> IdenticalCooked;
 			TArray<FName> PackagesToRemove;
 			int32 DeferredEvaluateGeneratedNum = 0;
 			int32 IdenticalCookedNum = 0;
@@ -8374,7 +8373,7 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 				}
 			}
 
-			int32 CookedNum = IdenticalCooked.Num() + ModifiedCookedNum + RemovedCookedNum + DeferredEvaluateGeneratedNum;
+			int32 CookedNum = IdenticalCookedNum + ModifiedCookedNum + RemovedCookedNum + DeferredEvaluateGeneratedNum;
 			UE_LOGF(LogCook, Display, "Found %d cooked package(s) in package store.", CookedNum);
 			UE_LOGF(LogCook, Display, "Keeping %d. Recooking %d. Removing %d. %d generated packages to be evaluated for legacyiterative skipping later.",
 				IdenticalCookedNum, ModifiedCookedNum, RemovedCookedNum, DeferredEvaluateGeneratedNum);

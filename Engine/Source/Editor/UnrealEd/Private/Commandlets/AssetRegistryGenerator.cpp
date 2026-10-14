@@ -1471,6 +1471,9 @@ void FAssetRegistryGenerator::ComputePackageDifferences(const FComputeDifference
 		}
 	});
 
+	TSet<FName> InMemoryVersePackages;
+	TStringBuilder<256> PackageNameStr;
+	FString UnusedVerseFileName;
 	for (const TPair<FName, const FAssetPackageData*>& PackagePair : PreviousAssetPackageDataMap)
 	{
 		FName PackageName = PackagePair.Key;
@@ -1521,10 +1524,34 @@ void FAssetRegistryGenerator::ComputePackageDifferences(const FComputeDifference
 				}
 				else
 				{
-					OutDifference.Packages.Add(PackageName, EDifference::RemovedCooked);
+					PackageNameStr.Reset();
+					PackageNameStr << PackageName;
+					// Use the same rule as FPackageDatas::TryLookupFileNameOnDisk: the Verse package must be in memory
+					// and its PackageRoot must be mounted. Otherwise the cooker cannot resolve it, and a ModifiedCooked
+					// package that cannot be resolved is neither recooked nor removed from the previous cook's output.
+					if (FPackageName::IsVersePackage(PackageNameStr) && FindPackage(nullptr, *PackageNameStr)
+						&& FPackageName::TryConvertLongPackageNameToFilename(FString(PackageNameStr.ToView()), UnusedVerseFileName,
+							FPackageName::GetAssetPackageExtension()))
+					{
+						// Verse packages are compiled in memory and have no file on disk, so the AssetRegistry has no
+						// PackageSavedHash to compare against the previous cook. The package still exists, so recook it
+						// rather than report it as removed.
+						OutDifference.Packages.Add(PackageName, EDifference::ModifiedCooked);
+						InMemoryVersePackages.Add(PackageName);
+					}
+					else
+					{
+						OutDifference.Packages.Add(PackageName, EDifference::RemovedCooked);
+					}
 				}
 			}
 		}
+	}
+	if (!InMemoryVersePackages.IsEmpty())
+	{
+		UE_LOGF(LogAssetRegistryGenerator, Display,
+			"Recooking %d in-memory Verse package(s) from the previous cook. They have no file on disk, so legacyiterative cannot tell whether they changed.",
+			InMemoryVersePackages.Num());
 	}
 
 	// If a Generator package has been removed, remove all its generated packages
@@ -1551,6 +1578,12 @@ void FAssetRegistryGenerator::ComputePackageDifferences(const FComputeDifference
 		TArray<FName> VisitStack;
 		for (TPair<FName, EDifference>& Pair : OutDifference.Packages)
 		{
+			// In-memory Verse packages are recooked because they cannot be compared, not because they are known to have
+			// changed, so they do not mark their referencers as modified.
+			if (InMemoryVersePackages.Contains(Pair.Key))
+			{
+				continue;
+			}
 			if (Pair.Value == EDifference::ModifiedCooked || Pair.Value == EDifference::ModifiedUncooked || Pair.Value == EDifference::ModifiedNeverCookPlaceholder
 				|| (Pair.Value == EDifference::ModifiedScript && Options.bRecurseScriptModifications))
 			{
