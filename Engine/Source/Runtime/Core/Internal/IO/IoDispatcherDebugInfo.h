@@ -46,19 +46,12 @@ enum class EMountState : uint8
 	Unmounted,
 	Pending,
 	Failed,
-	Excluded,
 };
 
-/** Why a file is Pending, Failed or Excluded. */
+/** Why a file is Pending or Failed. */
 enum class EMountStateReason : uint8
 {
 	None = 0,
-	/** Excluded by the startup pak wildcard. */
-	StartupWildcard,
-	/** Excluded by a command line switch such as -SkipOptionalPakFiles. The switch is reported in FMountFileRecord::Details. */
-	CommandLine,
-	/** The platform reported the file as not installed. */
-	NotInstalled,
 	/** Waiting for an encryption key. */
 	EncryptionKey,
 	/** On-demand only: waiting for a host group. */
@@ -98,7 +91,7 @@ struct FMountFileRecord
 struct FMountInfoSummary
 {
 	TArray<FMountFileRecord> Files;
-	/** Provider-level values such as "StartupWildcard" or "PakFolder". A key may appear more than once. */
+	/** Provider-level values such as "PakFolder". A key may appear more than once. */
 	TArray<TPair<FString, FString>> Properties;
 };
 

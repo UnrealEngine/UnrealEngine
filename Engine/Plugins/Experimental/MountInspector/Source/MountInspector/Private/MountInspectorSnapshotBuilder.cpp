@@ -56,7 +56,6 @@ EMountInspectorEntryState GetEntryState(const UE::IoDispatcherDebug::FMountFileR
 		return EMountInspectorEntryState::MountFailed;
 
 	case EMountState::Unmounted:
-	case EMountState::Excluded:
 	default:
 		return bOnDisk ? EMountInspectorEntryState::Unmounted : EMountInspectorEntryState::Missing;
 	}
