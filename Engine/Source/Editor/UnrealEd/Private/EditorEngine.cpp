@@ -292,6 +292,7 @@
 
 #include "IAudioEditorProvider.h"
 #include "Settings/HomeScreenCommon.h"
+#include "EnabledPreviewPlatformInfo.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorEngine)
 
@@ -1667,6 +1668,8 @@ void UEditorEngine::PreExit()
 	{
 		check(IsInGameThread());
 		UObject::ActivePreviewPlatformName.Store(NAME_None);
+
+		SetEnabledPreviewPlatformInfo(FEnabledPreviewPlatformInfo());
 	}
 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
@@ -6932,6 +6935,17 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 				ActivePlatformName = NAME_None;
 			}
 			UObject::ActivePreviewPlatformName.Store(ActivePlatformName);
+
+			// Push enabled preview platform info to RenderCore so it can be queried without dependency on UnrealEd
+			FEnabledPreviewPlatformInfo EnabledPreviewPlatformInfo;
+			if (ShaderPlatform != GMaxRHIShaderPlatform && PreviewPlatform.DeviceProfileName != NAME_None)
+			{
+				EnabledPreviewPlatformInfo.bValid = true;
+				EnabledPreviewPlatformInfo.ShaderPlatform = PreviewPlatform.ShaderPlatform;
+				EnabledPreviewPlatformInfo.DeviceProfileName = PreviewPlatform.DeviceProfileName;
+			}
+
+			SetEnabledPreviewPlatformInfo(EnabledPreviewPlatformInfo);
 		}
 
 		// Initially set preview as disabled in case shader compilation crashes

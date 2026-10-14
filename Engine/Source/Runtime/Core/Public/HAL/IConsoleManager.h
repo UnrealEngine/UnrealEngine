@@ -239,6 +239,9 @@ namespace ConsoleVariablePlatformMapping
 	// Changes whenever what IConsoleVariable::GetPlatformValueVariable resolves to can change.
 	// Lets callers cache resolved values without taking the console manager's locks.
 	CORE_API uint32 GetOtherPlatformCVarGeneration();
+
+	// Bump the generation to indicate that cached resolved values may be stale and should be recached.
+	CORE_API void BumpOtherPlatformCVarGeneration();
 #endif
 }
 

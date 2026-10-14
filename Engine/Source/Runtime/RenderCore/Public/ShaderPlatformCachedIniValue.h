@@ -6,6 +6,8 @@
 #include "HAL/IConsoleManager.h"
 #include "RHIShaderPlatform.h"
 #include "RHIStrings.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "EnabledPreviewPlatformInfo.h"
 
 #include <atomic>
 #include <type_traits>
@@ -63,9 +65,9 @@ struct FShaderPlatformCachedIniValue
 		std::atomic<uint64>* CacheSlot = nullptr;
 		if constexpr (bCacheOtherPlatformValues)
 		{
-			if (ActualShaderPlatform < SP_NumPlatforms)
+			if (ShaderPlatform < SP_NumPlatforms)
 			{
-				CacheSlot = &OtherPlatformValues[ActualShaderPlatform];
+				CacheSlot = &OtherPlatformValues[ShaderPlatform];
 				// An all-zero entry is empty, which keeps an untouched slot a miss even if the generation ever wraps to zero.
 				const uint64 Packed = CacheSlot->load(std::memory_order_acquire);
 				if (Packed != 0 && uint32(Packed >> 32) == Generation)
@@ -82,8 +84,20 @@ struct FShaderPlatformCachedIniValue
 			CVar = IConsoleManager::Get().RegisterConsoleVariable(*CVarName, Type(), TEXT(""), ECVF_ReadOnly);
 		}
 
+		// Use the preview mode device profile instead of deriving the profile name from platform name when ShaderPlatform is chosen for preview
+		FString DeviceProfileName;
+		{
+			FEnabledPreviewPlatformInfo EnabledPreviewPlatformInfo;
+			if (FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(ShaderPlatform)
+				&& GetEnabledPreviewPlatformInfo(EnabledPreviewPlatformInfo)
+				&& EnabledPreviewPlatformInfo.ShaderPlatform == ShaderPlatform)
+			{
+				DeviceProfileName = EnabledPreviewPlatformInfo.DeviceProfileName.ToString();
+			}
+		}
+
 		// now get the value from the platform that makes sense for this shader platform
-		TSharedPtr<IConsoleVariable> OtherPlatformVar = CVar->GetPlatformValueVariable(IniPlatformName);
+		TSharedPtr<IConsoleVariable> OtherPlatformVar = CVar->GetPlatformValueVariable(IniPlatformName, DeviceProfileName);
 		ensureMsgf(OtherPlatformVar.IsValid(), TEXT("Failed to get another platform's version of a cvar (possible name: '%s'). It is probably an esoteric subclass that needs to implement GetPlatformValueVariable."), *CVarName);
 		if (OtherPlatformVar.IsValid())
 		{

@@ -8,6 +8,7 @@
 #include "UObject/NameTypes.h"
 
 class FText;
+enum class ERayTracingRuntimeMode : uint8;
 
 extern RHI_API const FName LANGUAGE_D3D;
 extern RHI_API const FName LANGUAGE_Metal;
@@ -139,6 +140,11 @@ class FGenericDataDrivenShaderPlatformInfo
 
 	// NOTE: When adding fields, you must also add to ParseDataDrivenShaderInfo!
 	uint32 bContainsValidPlatformInfo : 1;
+
+#if WITH_EDITOR
+	uint32 bHasPreviewRayTracingModeOverride : 1;
+	ERayTracingRuntimeMode PreviewRayTracingMode;
+#endif
 
 	FGenericDataDrivenShaderPlatformInfo()
 	{
@@ -900,6 +906,17 @@ public:
 	}
 
 #if WITH_EDITOR
+	static inline bool GetHasPreviewRayTracingModeOverride(const FStaticShaderPlatform Platform)
+	{
+		return GetIsPreviewPlatform(Platform) && Infos[Platform].bHasPreviewRayTracingModeOverride;
+	}
+
+	static inline ERayTracingRuntimeMode GetPreviewRayTracingMode(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return Infos[Platform].PreviewRayTracingMode;
+	}
+	
 	RHI_API static void UpdatePreviewPlatforms();
 	RHI_API static FText GetFriendlyName(EShaderPlatform Platform, FName DeviceProfileName = NAME_None);
 	RHI_API static const EShaderPlatform GetPreviewShaderPlatformParent(EShaderPlatform Platform);
@@ -917,7 +934,12 @@ public:
 	}
 
 private:
-	RHI_API static void ParseDataDrivenShaderInfo(const FConfigSection& Section, uint32 Index);
+
+#if WITH_EDITOR
+	void ParseSectionPreviewRayTracingMode(const FConfigSection& Section);
+#endif
+
+	RHI_API static void ParseDataDrivenShaderInfo(const FConfigSection& Section, uint32 Index, bool bAllowPreviewRayTracingMode = false);
 
 	RHI_API static FGenericDataDrivenShaderPlatformInfo Infos[SP_NumPlatforms];
 };

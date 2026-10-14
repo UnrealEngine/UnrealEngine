@@ -1008,7 +1008,7 @@ public:
 // A wrapped zero is still safe, callers treat an all-zero cache entry as empty.
 static std::atomic<uint32> GOtherPlatformCVarGeneration{ 1 };
 
-static void BumpOtherPlatformCVarGeneration()
+void ConsoleVariablePlatformMapping::BumpOtherPlatformCVarGeneration()
 {
 	GOtherPlatformCVarGeneration.fetch_add(1, std::memory_order_acq_rel);
 }
@@ -1517,7 +1517,7 @@ private: // ----------------------------------------------------
 		// and it runs before the broadcast so listeners do too.
 		if (bIsOtherPlatformCopy)
 		{
-			BumpOtherPlatformCVarGeneration();
+			ConsoleVariablePlatformMapping::BumpOtherPlatformCVarGeneration();
 		}
 #endif
 		FConsoleVariableBase::OnChanged(SetBy, bForce);
@@ -1842,7 +1842,7 @@ void FConsoleVariableExtendedData<T>::ClearPlatformVariables(FName PlatformName)
 	// Cached other-platform values only ever come from a copy, so removing none leaves nothing to invalidate.
 	if (NumRemoved > 0)
 	{
-		BumpOtherPlatformCVarGeneration();
+		ConsoleVariablePlatformMapping::BumpOtherPlatformCVarGeneration();
 	}
 }
 
@@ -5773,7 +5773,7 @@ namespace ConsoleVariablePlatformMapping
 
 		ShaderPlatformToPlatformMap.Add(ShaderPlatform, PlatformName);
 #if ALLOW_OTHER_PLATFORM_CONFIG
-		BumpOtherPlatformCVarGeneration();
+		ConsoleVariablePlatformMapping::BumpOtherPlatformCVarGeneration();
 #endif
 	}
 
@@ -5785,7 +5785,7 @@ namespace ConsoleVariablePlatformMapping
 
 		PlatformToDeviceProfileMap.Add(PlatformName, DeviceProfileName);
 #if ALLOW_OTHER_PLATFORM_CONFIG
-		BumpOtherPlatformCVarGeneration();
+		ConsoleVariablePlatformMapping::BumpOtherPlatformCVarGeneration();
 #endif
 	}
 

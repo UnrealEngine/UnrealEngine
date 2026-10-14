@@ -4917,7 +4917,20 @@ void FLevelEditorCommands::RegisterCommands()
 			.DefaultChord(FInputChord())
 		);
 		
-		FName SectionName = FDataDrivenShaderPlatformInfo::GetLanguage(FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(Item.ShaderPlatformToPreview));
+		const EShaderPlatform PreviewShaderPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(Item.ShaderPlatformToPreview);
+		EShaderPlatform PreviewShaderPlatformParent = SP_NumPlatforms;
+		if (PreviewShaderPlatform < SP_NumPlatforms && FDataDrivenShaderPlatformInfo::IsValid(PreviewShaderPlatform))
+		{
+			PreviewShaderPlatformParent = FDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(PreviewShaderPlatform);
+
+			if (PreviewShaderPlatformParent >= SP_NumPlatforms || !FDataDrivenShaderPlatformInfo::IsValid(PreviewShaderPlatformParent))
+			{
+				PreviewShaderPlatformParent = PreviewShaderPlatform;
+			}
+		}
+
+		// Use parent shader platform language as section name because the preview platform language is set to runtime platform language
+		const FName SectionName = PreviewShaderPlatformParent < SP_NumPlatforms ? FDataDrivenShaderPlatformInfo::GetLanguage(PreviewShaderPlatformParent) : NAME_None;
 		if (bIsDisablePreview)
 		{
 			DisablePlatformPreview = PreviewPlatformOverrides.Last();
@@ -4937,8 +4950,6 @@ void FLevelEditorCommands::RegisterCommands()
 		{
 			if (IDeviceProfileSelectorModule* DPSelectorModule = FModuleManager::LoadModulePtr<IDeviceProfileSelectorModule>(*DeviceProfileSelectionModule))
 			{
-				EShaderPlatform ShaderPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(Item.ShaderPlatformToPreview);
-
 				TArray<PreviewPlatformCommand>* PlatformToPreviewJsonPlatformOverridesValue = PlatformToPreviewJsonPlatformOverrides.Find(Item.PlatformName);
 				if (!PlatformToPreviewJsonPlatformOverridesValue)
 				{

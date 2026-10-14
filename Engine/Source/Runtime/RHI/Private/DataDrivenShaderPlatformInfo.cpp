@@ -8,6 +8,7 @@
 #include "RHIStrings.h"
 
 #if WITH_EDITOR
+#include "Interfaces/ITargetPlatformSettings.h"
 #include "Internationalization/Text.h"
 #endif
 
@@ -162,7 +163,7 @@ void FGenericDataDrivenShaderPlatformInfo::SetDefaultValues()
 	MaxSamplers = 16;
 }
 
-void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConfigSection& Section, uint32 Index)
+void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConfigSection& Section, uint32 Index, bool bAllowPreviewRayTracingMode)
 {
 	FGenericDataDrivenShaderPlatformInfo& Info = Infos[Index];
 
@@ -186,8 +187,11 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 #if WITH_EDITOR
 	#define ADD_PROPERTY_TO_SHADERPLATFORM_FUNCTIONMAP(SettingName, FunctionName) \
 	FGenericDataDrivenShaderPlatformInfo::PropertyToShaderPlatformFunctionMap.FindOrAdd(#SettingName) = &FunctionName;
+
+	#define PARSE_SECTION_PREVIEW_RAY_TRACING_MODE_HELPER() if (bAllowPreviewRayTracingMode) { Info.ParseSectionPreviewRayTracingMode(Section); }
 #else
 	#define ADD_PROPERTY_TO_SHADERPLATFORM_FUNCTIONMAP(SettingName, FunctionName)
+	#define PARSE_SECTION_PREVIEW_RAY_TRACING_MODE_HELPER()
 #endif
 
 #define GET_SECTION_BOOL_HELPER(SettingName)	\
@@ -323,9 +327,11 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsAdaptiveGBuffer);
 	GET_SECTION_BOOL_HELPER(bSupportsSpecializationConstants);
 	GET_SECTION_BOOL_HELPER(bPreferPaddedUniformBufferLayout);
+	PARSE_SECTION_PREVIEW_RAY_TRACING_MODE_HELPER();
 #undef GET_SECTION_BOOL_HELPER
 #undef GET_SECTION_INT_HELPER
 #undef GET_SECTION_SUPPORT_HELPER
+#undef PARSE_SECTION_PREVIEW_RAY_TRACING_MODE_HELPER
 #undef ADD_TO_PROPERTIES_STRING
 #undef ADD_PROPERTY_TO_SHADERPLATFORM_FUNCTIONMAP
 
@@ -450,21 +456,23 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 				const EShaderPlatform ShaderPlatform = EShaderPlatform(CustomShaderPlatform++);
 				FGenericDataDrivenShaderPlatformInfo& Info = Infos[ShaderPlatform];
 
+				EShaderPlatform ParentShaderPlatform = ShaderPlatform;
 				const FString ParentShaderPlatformName = GetSectionString(SectionSettings, "ParentShaderPlatform");
 				if (!ParentShaderPlatformName.IsEmpty())
 				{
-					const EShaderPlatform ParentShaderPlatform = ParseShaderPlatform(*ParentShaderPlatformName);
+					const EShaderPlatform LocalParentShaderPlatform = ParseShaderPlatform(*ParentShaderPlatformName);
 					
-					if (IsValid(ParentShaderPlatform))
+					if (IsValid(LocalParentShaderPlatform))
 					{
-						const FGenericDataDrivenShaderPlatformInfo& ParentInfo = Infos[ParentShaderPlatform];
+						const FGenericDataDrivenShaderPlatformInfo& ParentInfo = Infos[LocalParentShaderPlatform];
 						Info = ParentInfo;
+						ParentShaderPlatform = LocalParentShaderPlatform;
 					}
 				}
 
 				Info.Name = *SectionName.Mid(22);
 
-				ParseDataDrivenShaderInfo(SectionSettings, ShaderPlatform);
+				ParseDataDrivenShaderInfo(SectionSettings, ShaderPlatform, true /*bAllowPreviewRayTracingMode*/);
 				Info.bContainsValidPlatformInfo = true;
 				Info.bIsPreviewPlatform = true;
 
@@ -476,7 +484,7 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 
 				PlatformNameToShaderPlatformMap.FindOrAdd(Info.Name) = ShaderPlatform;
 
-				DataDrivenShaderPlatformInfoEditorOnlyInfos[ShaderPlatform].PreviewShaderPlatformParent = ShaderPlatform;
+				DataDrivenShaderPlatformInfoEditorOnlyInfos[ShaderPlatform].PreviewShaderPlatformParent = ParentShaderPlatform;
 
 				const TArray<FPreviewPlatformMenuItem>* Items = FDataDrivenPlatformInfoRegistry::GetMenuItemForShaderPlatformName(Info.Name);
 				if (!Items)
@@ -665,6 +673,30 @@ const bool FGenericDataDrivenShaderPlatformInfo::CanUseForMaterialValidation(ESh
 FName FGenericDataDrivenShaderPlatformInfo::GetPreferredShaderCodeFormat(EShaderPlatform Platform)
 {
 	return FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(Platform) ? GRHIGlobals.PreferredPreviewShaderCodeFormat : NAME_None;
+}
+
+void FGenericDataDrivenShaderPlatformInfo::ParseSectionPreviewRayTracingMode(const FConfigSection& Section)
+{
+	const FConfigValue* ConfigValue = Section.Find("PreviewRayTracingMode");
+	if (ConfigValue != nullptr)
+	{
+		const FString Value = ConfigValue->GetValue();
+		if (Value.Equals(TEXT("Inline"), ESearchCase::IgnoreCase))
+		{
+			PreviewRayTracingMode = ERayTracingRuntimeMode::Inline;
+			bHasPreviewRayTracingModeOverride = true;
+		}
+		else if (Value.Equals(TEXT("Full"), ESearchCase::IgnoreCase))
+		{
+			PreviewRayTracingMode = ERayTracingRuntimeMode::Full;
+			bHasPreviewRayTracingModeOverride = true;
+		}
+		else if (Value.Equals(TEXT("Disabled"), ESearchCase::IgnoreCase))
+		{
+			PreviewRayTracingMode = ERayTracingRuntimeMode::Disabled;
+			bHasPreviewRayTracingModeOverride = true;
+		}
+	}
 }
 
 #endif  // WITH_EDITOR

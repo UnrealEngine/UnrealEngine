@@ -789,10 +789,12 @@ RENDERCORE_API ShaderPlatformMaskType GSimpleSkyDiffusePlatformMask;
 // Specifies whether ray tracing *can* be enabled on a particular platform.
 // This takes into account whether RT is globally enabled for the project and specifically enabled on a target platform.
 // Safe to use to make cook-time decisions, such as whether to compile ray tracing shaders.
+// Except preview shader platforms which may use different ray tracing runtime modes to preview different ray tracing capabilities.
 RENDERCORE_API ShaderPlatformMaskType GRayTracingPlatformMask;
 
 // Specifies whether ray tracing shaders *can* be used on a particular platform.
 // This takes into account whether RT is globally enabled for the project and specifically enabled on a target platform.
+// Except preview shader platforms which may use different ray tracing runtime modes to preview different ray tracing capabilities.
 RENDERCORE_API ShaderPlatformMaskType GRayTracingShadersPlatformMask;
 
 // Specifies whether ray tracing *is* enabled on the current running system (in current game or editor process).
@@ -893,6 +895,13 @@ RENDERCORE_API void RenderUtilsInit()
 					GSimpleSkyDiffusePlatformMask[ShaderPlatformIndex] = TargetPlatformSettings->ForcesSimpleSkyDiffuse();
 
 					GVelocityEncodeDepthPlatformMask[ShaderPlatformIndex] = TargetPlatformSettings->VelocityEncodeDepth();
+
+					if (FDataDrivenShaderPlatformInfo::GetHasPreviewRayTracingModeOverride(ShaderPlatformToEdit))
+					{
+						const ERayTracingRuntimeMode PreviewRayTracingMode = FDataDrivenShaderPlatformInfo::GetPreviewRayTracingMode(ShaderPlatformToEdit);
+						GRayTracingPlatformMask[ShaderPlatformIndex] = PreviewRayTracingMode == ERayTracingRuntimeMode::Disabled ? false : true;
+						GRayTracingShadersPlatformMask[ShaderPlatformIndex] = PreviewRayTracingMode == ERayTracingRuntimeMode::Full ? true : false;
+					}
 				}
 			}
 			
@@ -913,9 +922,12 @@ RENDERCORE_API void RenderUtilsInit()
 
 					for (EShaderPlatform ShaderPlatform : PossiblePreviewPlatformsAndMainPlatform)
 					{
-						uint32 ShaderPlatformIndex = static_cast<uint32>(ShaderPlatform);
-						GRayTracingPlatformMask[ShaderPlatformIndex] = true;
-						GRayTracingShadersPlatformMask[ShaderPlatformIndex] = bRayTracingShadersEnabled;
+						if (!FDataDrivenShaderPlatformInfo::GetHasPreviewRayTracingModeOverride(ShaderPlatform))
+						{
+							uint32 ShaderPlatformIndex = static_cast<uint32>(ShaderPlatform);
+							GRayTracingPlatformMask[ShaderPlatformIndex] = true;
+							GRayTracingShadersPlatformMask[ShaderPlatformIndex] = bRayTracingShadersEnabled;
+						}
 					}
 				}
 			}
