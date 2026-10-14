@@ -149,7 +149,7 @@ static FAutoConsoleVariableRef CVarMetalNonBlockingPresent(
 FCriticalSection FMetalViewport::ViewportsMutex;
 TSet<FMetalViewport*> FMetalViewport::Viewports;
 
-FMetalViewport::FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InFormat)
+FMetalViewport::FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InFormat, bool bInIsHDR)
 	: Device(InDevice)
 	, Mutex{}
 	, DisplayID{0}
@@ -160,6 +160,7 @@ FMetalViewport::FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint3
 	, SizeX(InSizeX)
 	, SizeY(InSizeY)
 	, Format(InFormat)
+	, bIsHDR(bInIsHDR)
 #endif
 	, DefaultNativeLayer{std::numeric_limits<int32>::min()}
 #if PLATFORM_MAC
@@ -193,7 +194,7 @@ FMetalViewport::FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint3
 	});
 #endif
 	
-	Resize(InSizeX, InSizeY, bInIsFullscreen, InFormat);
+	Resize(InSizeX, InSizeY, bInIsFullscreen, InFormat, bInIsHDR);
 #endif
 
 #if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS
@@ -202,7 +203,7 @@ FMetalViewport::FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint3
 	{
 		if ([IOSAppDelegate GetMaskFromEDeviceScreenOrientation:((EDeviceScreenOrientation)ScreenOrientation)] != OrientationMask)
 		{
-			Resize(SizeX, SizeY, bIsFullScreen, Format);
+			Resize(SizeX, SizeY, bIsFullScreen, Format, bIsHDR);
 		}
 	});
 #endif
@@ -426,7 +427,7 @@ void FMetalViewport::CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHan
 	});
 #endif
 	
-	Resize(SizeX, SizeY, bIsFullScreen, Format, bWaitForRenderingThread);
+	Resize(SizeX, SizeY, bIsFullScreen, Format, bIsHDR, bWaitForRenderingThread);
 }
 #endif
 
@@ -542,9 +543,7 @@ void ResizeMetalLayer(CAMetalLayer* MetalLayer, MTL::PixelFormat MetalFormat, bo
 	if (bUpdateColorspace)
 	{
 		const CFStringRef ColorSpaceName = bUseHDR
-			? ((MetalFormat == MTL::PixelFormatBGR10A2Unorm)
-				? kCGColorSpaceITUR_2100_PQ
-				: kCGColorSpaceExtendedLinearSRGB)
+			? kCGColorSpaceITUR_2100_PQ
 			: kCGColorSpaceSRGB;
 		const CGColorSpaceRef ColorSpace = CGColorSpaceCreateWithName(ColorSpaceName);
 		MetalLayer.colorspace = ColorSpace;
@@ -552,21 +551,19 @@ void ResizeMetalLayer(CAMetalLayer* MetalLayer, MTL::PixelFormat MetalFormat, bo
 	}
 }
 
-void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InFormat, bool bWaitForRenderingThread)
+void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InFormat, bool bInIsHDR, bool bWaitForRenderingThread)
 {
 	bIsFullScreen = bInIsFullscreen;
 	uint32 Index = GetViewportIndex(EMetalViewportAccessGame);
-	
-	bool bUseHDR = GRHISupportsHDROutput && InFormat == GRHIHDRDisplayOutputFormat;
-	
-    MTL::PixelFormat MetalFormat = (MTL::PixelFormat)GPixelFormats[InFormat].PlatformFormat;
-	
-    ENQUEUE_RENDER_COMMAND(FlushPendingRHICommands)(
-        [Viewport = this](FRHICommandListImmediate& RHICmdList)
-        {
-            GRHICommandList.GetImmediateCommandList().SubmitAndBlockUntilGPUIdle();
-        });
-	
+
+	MTL::PixelFormat MetalFormat = (MTL::PixelFormat)GPixelFormats[InFormat].PlatformFormat;
+
+	ENQUEUE_RENDER_COMMAND(FlushPendingRHICommands)(
+		[Viewport = this](FRHICommandListImmediate& RHICmdList)
+		{
+			GRHICommandList.GetImmediateCommandList().SubmitAndBlockUntilGPUIdle();
+		});
+
 #if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
 	bool bNeedToReleaseBackBuffer = true;
 #else
@@ -612,6 +609,8 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 	
 	SizeX = ContentScaleFactor * InSizeX;
 	SizeY = ContentScaleFactor * InSizeY;
+	Format = InFormat;
+	bIsHDR = bInIsHDR;
 	
 	MainThreadCall(^
 	{
@@ -619,10 +618,10 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 		for(TPair<int32, DrawLayer>& DrawLayer : DrawLayers)
 		{
 			ResizeMetalLayer((CAMetalLayer*)DrawLayer.Value.View.layer, MetalFormat, 
-							 bUseHDR, InSizeX, InSizeY);
+							 bInIsHDR, InSizeX, InSizeY);
 		}
 #else
-		ResizeMetalLayer((CAMetalLayer*)[View layer], MetalFormat, bUseHDR, InSizeX, InSizeY);
+		ResizeMetalLayer((CAMetalLayer*)[View layer], MetalFormat, bInIsHDR, InSizeX, InSizeY);
 #endif		
 	});
 #else
@@ -634,7 +633,7 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 		dispatch_sync(dispatch_get_main_queue(), ^{
 			IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
 			FIOSView* IOSView = AppDelegate.IOSView;
-			ResizeMetalLayer((CAMetalLayer*)IOSView.layer, MetalFormat, bUseHDR, InSizeX, InSizeY);
+			ResizeMetalLayer((CAMetalLayer*)IOSView.layer, MetalFormat, bInIsHDR, InSizeX, InSizeY);
 
 #if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS
 			CachedOrientationMask = [IOSAppDelegate GetMaskFromUIInterfaceOrientation:(FIOSApplication::CachedOrientation)];
@@ -647,6 +646,7 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 		SizeY = InSizeY;
 #if PLATFORM_IOS
 		Format = InFormat;
+		bIsHDR = bInIsHDR;
 		OrientationMask = CachedOrientationMask;
 #if IOS_ROTATION_DEBUG_LOGGING
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] FMetalViewport::Resize: OrientationMask %d"), OrientationMask);
@@ -1362,16 +1362,26 @@ void FMetalViewport::PresentImmersive(const MetalRHIVisionOS::PresentImmersivePa
  *=============================================================================*/
 FViewportRHIRef FMetalDynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
+	return RHICreateViewport(WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat, false);
+}
+
+FViewportRHIRef FMetalDynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat, bool bIsHDR)
+{
     MTL_SCOPED_AUTORELEASE_POOL;
 	check(IsInGameThread());
-	return new FMetalViewport(*Device, WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat);
+	return new FMetalViewport(*Device, WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat, bIsHDR);
 }
 
 void FMetalDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
+	RHIResizeViewport(ViewportRHI, SizeX, SizeY, bIsFullscreen, PixelFormat, false);
+}
+
+void FMetalDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat, bool bIsHDR)
+{
     MTL_SCOPED_AUTORELEASE_POOL;
 	check(IsInGameThread());
-	ResourceCast(ViewportRHI)->Resize(SizeX, SizeY, bIsFullscreen, PixelFormat);
+	ResourceCast(ViewportRHI)->Resize(SizeX, SizeY, bIsFullscreen, PixelFormat, bIsHDR);
 }
 
 void FMetalDynamicRHI::RHITick( float DeltaTime )

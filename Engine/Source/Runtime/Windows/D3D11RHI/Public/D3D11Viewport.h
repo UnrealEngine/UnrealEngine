@@ -23,10 +23,10 @@ public:
 
 	};
 
-	D3D11RHI_API FD3D11Viewport(class FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat);
+	D3D11RHI_API FD3D11Viewport(class FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat, bool bInIsHDR);
 	D3D11RHI_API ~FD3D11Viewport();
 
-	D3D11RHI_API virtual void Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat PreferredPixelFormat);
+	D3D11RHI_API virtual void Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat PreferredPixelFormat, bool bInIsHDR);
 
 	/**
 	 * If the swap chain has been invalidated by DXGI, resets the swap chain to the expected state; otherwise, does nothing.
@@ -103,6 +103,7 @@ protected:
 	uint32 SizeX;
 	uint32 SizeY;
 	bool bIsFullscreen;
+	bool bIsHDR;
 
 	uint64 LastFlipTime = 0;
 	uint64 LastFrameComplete = 0;
@@ -113,8 +114,6 @@ protected:
 	uint32 BackBufferCount = 0;
 	uint32 PresentFailCount = 0;
 	TAtomic<uint32> ValidState = 0;
-	EDisplayColorGamut DisplayColorGamut = EDisplayColorGamut::sRGB_D65;
-	EDisplayOutputFormat DisplayOutputFormat = EDisplayOutputFormat::SDR_sRGB;
 	bool bAllowTearing = false;
 	bool bResizeInProgress = false;
 

@@ -264,7 +264,7 @@ void FD3D12Viewport::InitializeBackBufferArrays()
 	}
 }
 
-void FD3D12Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat PreferredPixelFormat)
+void FD3D12Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat PreferredPixelFormat, bool bInIsHDR)
 {
 	if (bResizeInProgress)
 	{
@@ -405,19 +405,11 @@ void FD3D12Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 		}
 	}
 
-	RECT WindowRect = {};
-#if PLATFORM_WINDOWS
-	GetWindowRect(WindowHandle, &WindowRect);
-#endif
-	FVector2D WindowTopLeft((float)WindowRect.left, (float)WindowRect.top);
-	FVector2D WindowBottomRight((float)WindowRect.right, (float)WindowRect.bottom);
-	bool bHDREnabled;
-	HDRGetMetaData(DisplayOutputFormat, DisplayColorGamut, bHDREnabled, WindowTopLeft, WindowBottomRight, (void*)WindowHandle);
+	bIsHDR = bInIsHDR;
 
 	ResizeInternal();
 
-	// Enable HDR if desired.
-	if (bHDREnabled)
+	if (bIsHDR)
 	{
 		EnableHDR();
 	}
@@ -654,19 +646,29 @@ bool FD3D12Viewport::CheckHDRSupport()
  *=============================================================================*/
 FViewportRHIRef FD3D12DynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
+	return RHICreateViewport(WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat, false);
+}
+
+FViewportRHIRef FD3D12DynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat, bool bIsHDR)
+{
 	check(IsInGameThread());
 
 	const uint32 InNumBackBuffers = GD3D12NumViewportBuffers;
 
-	FD3D12Viewport* RenderingViewport = new FD3D12Viewport(&GetAdapter(), (HWND)WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat, InNumBackBuffers);
+	FD3D12Viewport* RenderingViewport = new FD3D12Viewport(&GetAdapter(), (HWND)WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat, bIsHDR, InNumBackBuffers);
 	RenderingViewport->Init();
 	return RenderingViewport;
 }
 
 void FD3D12DynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
+	RHIResizeViewport(ViewportRHI, SizeX, SizeY, bIsFullscreen, PixelFormat, false);
+}
+
+void FD3D12DynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat, bool bIsHDR)
+{
 	check(IsInGameThread());
-	ResourceCast(ViewportRHI)->Resize(SizeX, SizeY, bIsFullscreen, PixelFormat);
+	ResourceCast(ViewportRHI)->Resize(SizeX, SizeY, bIsFullscreen, PixelFormat, bIsHDR);
 }
 
 void FD3D12DynamicRHI::RHITick(float DeltaTime)

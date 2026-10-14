@@ -30,13 +30,13 @@ public:
 	// Reported & known problem in DXGI and will be fixed with future release but DXGI is not part of the Agility SDK so a code side fix is needed for now.
 	static FCriticalSection DXGIBackBufferLock;
 
-	FD3D12Viewport(class FD3D12Adapter* InParent, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPixelFormat, uint32 InNumBackBuffers);
+	FD3D12Viewport(class FD3D12Adapter* InParent, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPixelFormat, bool bInIsHDR, uint32 InNumBackBuffers);
 
 	void Init();
 
 	~FD3D12Viewport();
 
-	void Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat PreferredPixelFormat);
+	void Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat PreferredPixelFormat, bool bInIsHDR);
 
 	/**
 	 * If the swap chain has been invalidated by DXGI, resets the swap chain to the expected state; otherwise, does nothing.
@@ -123,6 +123,7 @@ public:
 	uint32 GetNumBackBuffers() const { return NumBackBuffers; }
 
 	inline const bool IsFullscreen() const { return bIsFullscreen; }
+	inline bool IsHDR() const { return bIsHDR; }
 
 	/** Query the swap chain's current connected output for HDR support. */
 	bool CurrentOutputSupportsHDR() const;
@@ -171,9 +172,6 @@ private:
 #if D3D12RHI_USE_DXGI_COLOR_SPACE
 	/** Ensure the correct color space is set on the swap chain */
 	void EnsureColorSpace(DXGI_COLOR_SPACE_TYPE NewColorSpace);
-
-	/** Ensure the correct color space is set on the swap chain */
-	void EnsureColorSpace(EDisplayColorGamut DisplayGamut, EDisplayOutputFormat OutputDevice);
 #endif
 
 	void SetBackBufferIndex_RHIThread(uint32 Index)
@@ -198,6 +196,7 @@ private:
 #endif
 
 	bool bIsFullscreen = false;
+	bool bIsHDR = false;
 	bool bFullscreenLost = false;
 	bool bIsValid = true;
 	bool bAllowTearing = true;
@@ -254,8 +253,6 @@ private:
 
 	uint32 CurrentBackBufferIndex_RHIThread = 0;
 	uint32 ExpectedBackBufferIndex_RenderThread = 0;
-	EDisplayColorGamut DisplayColorGamut = EDisplayColorGamut::sRGB_D65;
-	EDisplayOutputFormat DisplayOutputFormat = EDisplayOutputFormat::SDR_sRGB;
 
 	/** A fence value used to track the GPU's progress. */
 	TArray<FD3D12SyncPointRef> FrameSyncPoints;

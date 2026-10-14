@@ -667,7 +667,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GMaxShadowDepthBufferSizeY = GMaxTextureDimensions;
     bSupportsD16 = true;
     GRHISupportsHDROutput = true;
-	GRHIHDRDisplayOutputFormat = (GRHISupportsHDROutput) ? PF_PLATFORM_HDR_0 : PF_B8G8R8A8;
+	GRHIHDRDisplayOutputFormat = (GRHISupportsHDROutput) ? PF_A2R10G10B10 : PF_B8G8R8A8;
 	// Based on the spec below, the maxTotalThreadsPerThreadgroup is not a fixed number but calculated according to the device current ability, so the available threads could less than the maximum number.
 	// For safety and keep the consistency for all platform, reduce the maximum number to half of the device based.
 	// https://developer.apple.com/documentation/metal/mtlcomputepipelinedescriptor/2966560-maxtotalthreadsperthreadgroup?language=objc
@@ -684,7 +684,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GRHISupportsBaseVertexIndex = true;
 	GRHISupportsFirstInstance = GRHISupportsBaseVertexIndex;
 	GRHISupportsHDROutput = true;
-	GRHIHDRDisplayOutputFormat = (GRHISupportsHDROutput) ? PF_PLATFORM_HDR_0 : PF_B8G8R8A8;
+	GRHIHDRDisplayOutputFormat = (GRHISupportsHDROutput) ? PF_A2R10G10B10 : PF_B8G8R8A8;
 	GMaxWorkGroupInvocations = 512;
 #else
 	GRHISupportsBaseVertexIndex = true;
@@ -694,7 +694,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	// This checks API availability only; display EDR headroom is not consulted.
 	GRHISupportsHDROutput = FPlatformMisc::IOSVersionCompare(16, 0, 0) >= 0;
 
-	GRHIHDRDisplayOutputFormat = (GRHISupportsHDROutput) ? PF_PLATFORM_HDR_0 : PF_B8G8R8A8;
+	GRHIHDRDisplayOutputFormat = (GRHISupportsHDROutput) ? PF_A2R10G10B10 : PF_B8G8R8A8;
 	// Based on the spec below, the maxTotalThreadsPerThreadgroup is not a fixed number but calculated according to the device current ability, so the available threads could less than the maximum number.
 	// For safety and keep the consistency for all platform, reduce the maximum number to half of the device based.
 	// https://developer.apple.com/documentation/metal/mtlcomputepipelinedescriptor/2966560-maxtotalthreadsperthreadgroup?language=objc
@@ -901,14 +901,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GPixelFormats[PF_ETC2_R11_EAC		].Supported			= true;
 	GPixelFormats[PF_ETC2_RG11_EAC		].PlatformFormat	= (uint32)MTL::PixelFormatEAC_RG11Unorm;
 	GPixelFormats[PF_ETC2_RG11_EAC		].Supported			= true;
-
-	GPixelFormats[PF_PLATFORM_HDR_0		].BlockSizeX		= 1;
-	GPixelFormats[PF_PLATFORM_HDR_0		].BlockSizeY		= 1;
-	GPixelFormats[PF_PLATFORM_HDR_0		].BlockSizeZ		= 1;
-	GPixelFormats[PF_PLATFORM_HDR_0		].BlockBytes		= 4;
-	GPixelFormats[PF_PLATFORM_HDR_0		].NumComponents		= 4;
-	GPixelFormats[PF_PLATFORM_HDR_0		].PlatformFormat	= (uint32)MTL::PixelFormatBGR10A2Unorm;
-	GPixelFormats[PF_PLATFORM_HDR_0		].Supported			= GRHISupportsHDROutput;
 		
 	GPixelFormats[PF_FloatRGB			].PlatformFormat	= (uint32)MTL::PixelFormatRG11B10Float;
 	GPixelFormats[PF_FloatRGB			].BlockBytes		= 4;
@@ -938,19 +930,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GPixelFormats[PF_FloatR11G11B10		].PlatformFormat	= (uint32)MTL::PixelFormatRG11B10Float;
 	GPixelFormats[PF_FloatR11G11B10		].BlockBytes		= 4;
 	GPixelFormats[PF_FloatR11G11B10		].Supported			= true;
-
-	GPixelFormats[PF_PLATFORM_HDR_0		].BlockSizeX		= 1;
-	GPixelFormats[PF_PLATFORM_HDR_0		].BlockSizeY		= 1;
-	GPixelFormats[PF_PLATFORM_HDR_0		].BlockSizeZ		= 1;
-	GPixelFormats[PF_PLATFORM_HDR_0		].NumComponents		= 4;
-	GPixelFormats[PF_PLATFORM_HDR_0		].Supported			= GRHISupportsHDROutput;
-#if WITH_EDITOR
-	GPixelFormats[PF_PLATFORM_HDR_0		].BlockBytes		= 8;
-	GPixelFormats[PF_PLATFORM_HDR_0		].PlatformFormat	= (uint32)MTL::PixelFormatRGBA16Float;
-#else
-	GPixelFormats[PF_PLATFORM_HDR_0		].BlockBytes		= 4;
-	GPixelFormats[PF_PLATFORM_HDR_0		].PlatformFormat	= (uint32)MTL::PixelFormatBGR10A2Unorm;
-#endif
 
 	if (bSupportsD16)
 	{

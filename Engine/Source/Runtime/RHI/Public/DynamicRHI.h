@@ -681,9 +681,22 @@ public:
 	// FlushType: Thread safe
 	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) = 0;
 
+	// HDR and SDR can share a pixel format; select HDR explicitly.
+	// RHIs without explicit HDR selection retain their existing behavior.
+	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat, bool bIsHDR)
+	{
+		return RHICreateViewport(WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat);
+	}
+
 	//  must be called from the main thread.
 	// FlushType: Thread safe
 	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) = 0;
+
+	// HDR and SDR can share a pixel format; select HDR explicitly.
+	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat, bool bIsHDR)
+	{
+		RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen, PixelFormat);
+	}
 
 	// Enqueues the presentation of the given viewport, and advances the viewport's swapchain to the next available back buffer.
 	virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, FRHIPresentArgsWithStats const& PresentArgs) = 0;
@@ -1239,10 +1252,22 @@ inline FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint3
 	return GDynamicRHI->RHICreateViewport(WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat);
 }
 
+inline FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat, bool bIsHDR)
+{
+	LLM_SCOPE(ELLMTag::RenderTargets);
+	return GDynamicRHI->RHICreateViewport(WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat, bIsHDR);
+}
+
 inline void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
 {
 	LLM_SCOPE(ELLMTag::RenderTargets);
 	GDynamicRHI->RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen, PixelFormat);
+}
+
+inline void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat, bool bIsHDR)
+{
+	LLM_SCOPE(ELLMTag::RenderTargets);
+	GDynamicRHI->RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen, PixelFormat, bIsHDR);
 }
 
 // UE_DEPRECATED(5.5, "This method is no longer used.")

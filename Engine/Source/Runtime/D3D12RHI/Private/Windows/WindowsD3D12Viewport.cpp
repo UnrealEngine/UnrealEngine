@@ -6,7 +6,6 @@
 
 #include "D3D12RHIPrivate.h"
 #include "Features/IModularFeatures.h"
-#include "HDRHelper.h"
 #include "RenderingThread.h"
 #include "RHIUtilities.h"
 #include "HAL/ThreadHeartBeat.h"
@@ -35,13 +34,14 @@ static FAutoConsoleVariableRef CVarD3D12MaximumFrameLatency(
 	ECVF_ReadOnly
 );
 
-FD3D12Viewport::FD3D12Viewport(class FD3D12Adapter* InParent, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat, uint32 InNumBackBuffers)
+FD3D12Viewport::FD3D12Viewport(class FD3D12Adapter* InParent, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat, bool bInIsHDR, uint32 InNumBackBuffers)
 	: FD3D12AdapterChild(InParent)
 	, WindowHandle(InWindowHandle)
 	, SizeX(InSizeX)
 	, SizeY(InSizeY)
 	, PixelFormat(InPreferredPixelFormat)
 	, bIsFullscreen(bInIsFullscreen)
+	, bIsHDR(bInIsHDR)
 	, bNeedSwapChain(!FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")))
 	, NumBackBuffers(InNumBackBuffers)
 {
@@ -237,7 +237,7 @@ void FD3D12Viewport::Init()
 	}
 
 	// Resize to setup mGPU correctly.
-	Resize(SizeX, SizeY, bIsFullscreen, PixelFormat);
+	Resize(SizeX, SizeY, bIsFullscreen, PixelFormat, bIsHDR);
 
 	// Tell the window to redraw when they can.
 	// @todo: For Slate viewports, it doesn't make sense to post WM_PAINT messages (we swallow those.)
@@ -272,7 +272,7 @@ void FD3D12Viewport::ConditionalResetSwapChain(bool bIgnoreFocus)
 		{
 			FlushRenderingCommands();
 			bFullscreenLost = false;
-			Resize(SizeX, SizeY, false, PixelFormat);
+			Resize(SizeX, SizeY, false, PixelFormat, bIsHDR);
 		}
 		else
 		{
@@ -479,11 +479,7 @@ HRESULT FD3D12Viewport::PresentInternal(int32 SyncInterval)
 
 void FD3D12Viewport::EnableHDR()
 {
-	if ( GRHISupportsHDROutput && IsHDREnabled() )
-	{
-		// Ensure we have the correct color space set.
-		EnsureColorSpace(DisplayColorGamut, DisplayOutputFormat);
-	}
+	EnsureColorSpace(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
 }
 
 void FD3D12Viewport::ShutdownHDR()
@@ -498,8 +494,7 @@ void FD3D12Viewport::ShutdownHDR()
 	}
 	else
 	{
-		// Ensure we have the correct color space set.
-		EnsureColorSpace(EDisplayColorGamut::sRGB_D65, EDisplayOutputFormat::SDR_sRGB);
+		EnsureColorSpace(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
 	}
 }
 
@@ -584,38 +579,6 @@ void FD3D12Viewport::EnsureColorSpace(DXGI_COLOR_SPACE_TYPE NewColorSpace)
 			UE_LOGF(LogD3D12RHI, Error, "Warning: unable to set color space %ls to the swapchain: verify EDisplayOutputFormat / swapchain format", *NewColorSpaceName);
 		}
 	}
-}
-
-void FD3D12Viewport::EnsureColorSpace(EDisplayColorGamut DisplayGamut, EDisplayOutputFormat OutputDevice)
-{
-	DXGI_COLOR_SPACE_TYPE NewColorSpace = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;	// sRGB;
-	const bool bPrimaries2020 = (DisplayGamut == EDisplayColorGamut::Rec2020_D65);
-
-	// See console variable r.HDR.Display.OutputDevice.
-	switch (OutputDevice)
-	{
-		// Gamma 2.2
-	case EDisplayOutputFormat::SDR_sRGB:
-	case EDisplayOutputFormat::SDR_Rec709:
-		NewColorSpace = bPrimaries2020 ? DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P2020 : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
-		break;
-
-		// Gamma ST.2084
-	case EDisplayOutputFormat::HDR_ACES_1000nit_ST2084:
-	case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084:
-		NewColorSpace = DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
-		break;
-
-		// Gamma 1.0 (Linear)
-	case EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB:
-	case EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB:
-		// Linear. Still supports expanded color space with values >1.0f and <0.0f.
-		// The actual range is determined by the pixel format (e.g. a UNORM format can only ever have 0-1).
-		NewColorSpace = DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709;
-		break;
-	}
-
-	EnsureColorSpace(NewColorSpace);
 }
 
 void FD3D12Viewport::OnResumeRendering()

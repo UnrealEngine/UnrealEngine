@@ -2067,24 +2067,8 @@ void FD3D12DynamicRHI::Init()
 
 	GSupportsDepthBoundsTest = SupportsDepthBoundsTest(this);
 
-	{
-		GRHISupportsHDROutput = SetupDisplayHDRMetaData();
-
-		// Specify the desired HDR pixel format.
-		// Possible values are:
-		//	1) PF_FloatRGBA - FP16 format that allows for linear gamma. This is the current engine default.
-		//					r.HDR.Display.ColorGamut = 0 (sRGB which is the same gamut as ScRGB)
-		//					r.HDR.Display.OutputDevice = 5 or 6 (ScRGB)
-		//	2) PF_A2B10G10R10 - Save memory vs FP16 as well as allow for possible performance improvements 
-		//						in fullscreen by avoiding format conversions.
-		//					r.HDR.Display.ColorGamut = 2 (Rec2020 / BT2020)
-		//					r.HDR.Display.OutputDevice = 3 or 4 (ST-2084)
-#if WITH_EDITOR
-		GRHIHDRDisplayOutputFormat = PF_FloatRGBA;
-#else
-		GRHIHDRDisplayOutputFormat = PF_A2B10G10R10;
-#endif
-	}
+	GRHISupportsHDROutput = SetupDisplayHDRMetaData();
+	GRHIHDRDisplayOutputFormat = PF_A2B10G10R10;
 
 #if WITH_ENGINE
 	FHardwareInfo::RegisterHardwareInfo(NAME_RHI, TEXT("D3D12"));

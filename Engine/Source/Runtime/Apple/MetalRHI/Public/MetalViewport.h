@@ -69,10 +69,10 @@ public:
 	static FCriticalSection ViewportsMutex;
 	static TSet<FMetalViewport*> Viewports;
 
-	FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen,EPixelFormat InFormat);
+	FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen,EPixelFormat InFormat, bool bInIsHDR);
 	~FMetalViewport();
 
-	void Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen,EPixelFormat Format,bool bWaitForRenderingThread = true);
+	void Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen,EPixelFormat Format, bool bInIsHDR, bool bWaitForRenderingThread = true);
 	
 	TRefCountPtr<FMetalSurface> GetBackBuffer(EMetalViewportAccessFlag Accessor, 
 											  TOptional<int32> DrawLayerIndex = TOptional<int32>()) const;
@@ -192,6 +192,7 @@ private:
 	uint32 SizeX;
 	uint32 SizeY;
 	EPixelFormat Format;
+	bool bIsHDR;
 #endif
 #if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS	
 	UIInterfaceOrientationMask OrientationMask;

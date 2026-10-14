@@ -63,25 +63,6 @@ struct FMetalRGBA16
 
 template <typename...> constexpr std::false_type AlwaysFalse;
 
-// Shared readback converters do not recognize platform HDR aliases.
-static EPixelFormat GetReadSurfaceDataFormat(EPixelFormat Format)
-{
-	if (Format != PF_PLATFORM_HDR_0)
-	{
-		return Format;
-	}
-
-	switch ((MTL::PixelFormat)GPixelFormats[Format].PlatformFormat)
-	{
-	case MTL::PixelFormatBGR10A2Unorm:
-		return PF_A2R10G10B10;
-	case MTL::PixelFormatRGBA16Float:
-		return PF_FloatRGBA;
-	default:
-		return PF_Unknown;
-	}
-}
-
 template<typename ColorType>
 static bool ConvertReadSurfaceData(EPixelFormat Format, uint32 SizeX, uint32 SizeY, uint8* In, uint32 SrcPitch, ColorType* Out, FReadSurfaceDataFlags InFlags)
 {
@@ -117,14 +98,6 @@ void ReadSurfaceDataInternal(FMetalDevice* Device, FRHITexture* TextureRHI, FInt
 	}
 
 	FMetalSurface* Surface = GetMetalSurfaceFromRHITexture(TextureRHI);
-
-	const EPixelFormat ReadFormat = GetReadSurfaceDataFormat(Surface->GetDesc().Format);
-	if (ReadFormat == PF_Unknown)
-	{
-		UE_LOGF(LogRHI, Error, "Cannot read surface data from %ls presented as Metal pixel format 0x%08X.", GetPixelFormatString(Surface->GetDesc().Format), (uint32)GPixelFormats[Surface->GetDesc().Format].PlatformFormat);
-		FMemory::Memzero(OutData.GetData(), sizeof(ColorType) * OutData.Num());
-		return;
-	}
 
 	ColorType* OutDataPtr = OutData.GetData();
 	MTL::Region Region(Rect.Min.X, Rect.Min.Y, SizeX, SizeY);
@@ -204,7 +177,7 @@ void ReadSurfaceDataInternal(FMetalDevice* Device, FRHITexture* TextureRHI, FInt
 		
 		Texture->getBytes(Data.GetData(), Stride, BytesPerImage, Region, 0, 0);
 		
-		if (!ConvertReadSurfaceData(ReadFormat, SizeX, SizeY, Data.GetData(), Stride, OutDataPtr, InFlags))
+		if (!ConvertReadSurfaceData(Surface->GetDesc().Format, SizeX, SizeY, Data.GetData(), Stride, OutDataPtr, InFlags))
 		{
 			FMemory::Memzero(OutDataPtr, sizeof(ColorType) * OutData.Num());
 		}
@@ -253,7 +226,7 @@ void ReadSurfaceDataInternal(FMetalDevice* Device, FRHITexture* TextureRHI, FInt
 		//kick the current command buffer.
 		RHICmdList.SubmitAndBlockUntilGPUIdle();
 		
-		if (!ConvertReadSurfaceData(ReadFormat, SizeX, SizeY, (uint8*)Buffer->Contents(), AlignedStride, OutDataPtr, InFlags))
+		if (!ConvertReadSurfaceData(Surface->GetDesc().Format, SizeX, SizeY, (uint8*)Buffer->Contents(), AlignedStride, OutDataPtr, InFlags))
 		{
 			FMemory::Memzero(OutDataPtr, sizeof(ColorType) * OutData.Num());
 		}
@@ -363,27 +336,26 @@ void FMetalDynamicRHI::RHIUnmapStagingSurface(FRHITexture* TextureRHI, uint32 GP
 
 void FMetalDynamicRHI::RHIReadSurfaceFloatData(FRHITexture* TextureRHI, FIntRect Rect, TArray<FFloat16Color>& OutData, ECubeFace CubeFace,int32 ArrayIndex,int32 MipIndex)
 {
-    MTL_SCOPED_AUTORELEASE_POOL;
-    
+	MTL_SCOPED_AUTORELEASE_POOL;
+
 	FMetalSurface* Surface = GetMetalSurfaceFromRHITexture(TextureRHI);
-	
-    MTLTexturePtr Texture = Surface->Texture;
-    if(!Texture && EnumHasAnyFlags(Surface->GetDesc().Flags, TexCreate_Presentable))
-    {
+
+	MTLTexturePtr Texture = Surface->Texture;
+	if(!Texture && EnumHasAnyFlags(Surface->GetDesc().Flags, TexCreate_Presentable))
+	{
 		Texture = Surface->GetCurrentTexture();
-    }
-    if(!Texture)
-    {
-        UE_LOGF(LogRHI, Error, "Trying to read from an uninitialised texture.");
-        return;
-    }
+	}
+	if(!Texture)
+	{
+		UE_LOGF(LogRHI, Error, "Trying to read from an uninitialised texture.");
+		return;
+	}
 
 	FMetalSurface::FScopedTextureAccess AccessGuard(*Surface);
 
-	// Accept aliases backed by RGBA16Float.
-	if ((MTL::PixelFormat)GPixelFormats[Surface->GetDesc().Format].PlatformFormat != MTL::PixelFormatRGBA16Float)
+	if (Surface->GetDesc().Format != PF_FloatRGBA)
 	{
-		UE_LOGF(LogRHI, Log, "Trying to read a surface whose Metal format is not RGBA16Float.");
+		UE_LOGF(LogRHI, Log, "Trying to read non-FloatRGBA surface.");
 	}
 
 	if (TextureRHI->GetTextureCube())

@@ -797,10 +797,22 @@ public:
 		return RHI->RHICreateViewport(WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat);
 	}
 
+	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat, bool bIsHDR) override final
+	{
+		check(PixelFormat != PF_Unknown);
+		return RHI->RHICreateViewport(WindowHandle, SizeX, SizeY, bIsFullscreen, PixelFormat, bIsHDR);
+	}
+
 	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) override final
 	{
 		check(PixelFormat != PF_Unknown);
 		RHI->RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen, PixelFormat);
+	}
+
+	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat, bool bIsHDR) override final
+	{
+		check(PixelFormat != PF_Unknown);
+		RHI->RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen, PixelFormat, bIsHDR);
 	}
 
 	virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, const FRHIPresentArgsWithStats& PresentArgs) override final

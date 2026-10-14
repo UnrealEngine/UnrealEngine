@@ -32,13 +32,14 @@ static FAutoConsoleVariableRef CVarD3DUseAllowTearing(
 
 uint32 FD3D11Viewport::GSwapChainFlags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
 
-FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat)
+FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat, bool bInIsHDR)
 	: D3DRHI       (InD3DRHI)
 	, WindowHandle (InWindowHandle)
 	, PixelFormat  (InD3DRHI->GetDisplayFormat(InPreferredPixelFormat))
 	, SizeX        (InSizeX)
 	, SizeY        (InSizeY)
 	, bIsFullscreen(bInIsFullscreen)
+	, bIsHDR       (bInIsHDR)
 {
 	check(IsInGameThread());
 	D3DRHI->Viewports.Add(this);
@@ -198,20 +199,8 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, 
 				FRHIFrameFlipStatTrackingRunnable::Create(SwapChain1);
 #endif
 
-				RECT WindowRect = {};
-				GetWindowRect(WindowHandle, &WindowRect);
-
-				FVector2D WindowTopLeft((float)WindowRect.left, (float)WindowRect.top);
-				FVector2D WindowBottomRight((float)WindowRect.right, (float)WindowRect.bottom);
-				bool bHDREnabled = false;
-				EDisplayColorGamut LocalDisplayColorGamut = DisplayColorGamut;
-				EDisplayOutputFormat LocalDisplayOutputFormat = DisplayOutputFormat;
-
-				HDRGetMetaData(LocalDisplayOutputFormat, LocalDisplayColorGamut, bHDREnabled, WindowTopLeft, WindowBottomRight, (void*)WindowHandle);
-				if (bHDREnabled)
+				if (bIsHDR)
 				{
-					DisplayOutputFormat = LocalDisplayOutputFormat;
-					DisplayColorGamut = LocalDisplayColorGamut;
 					EnableHDR();
 				}
 			}
@@ -333,40 +322,6 @@ inline void EnsureColorSpace(IDXGISwapChain* SwapChain, DXGI_COLOR_SPACE_TYPE Ne
 	}
 }
 
-inline void EnsureColorSpace(IDXGISwapChain* SwapChain, EDisplayColorGamut DisplayGamut, EDisplayOutputFormat OutputDevice, EPixelFormat PixelFormat)
-{
-	DXGI_COLOR_SPACE_TYPE NewColorSpace = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;	// sRGB;
-	const bool bPrimaries2020 = (DisplayGamut == EDisplayColorGamut::Rec2020_D65);
-
-	// See console variable r.HDR.Display.OutputDevice.
-	switch (OutputDevice)
-	{
-		// Gamma 2.2
-	case EDisplayOutputFormat::SDR_sRGB:
-	case EDisplayOutputFormat::SDR_Rec709:
-		NewColorSpace = bPrimaries2020 ? DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P2020 : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
-		break;
-
-		// Gamma ST.2084
-	case EDisplayOutputFormat::HDR_ACES_1000nit_ST2084:
-	case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084:
-		NewColorSpace = DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
-		ensure(PixelFormat == PF_A2B10G10R10);
-		break;
-
-		// Gamma 1.0 (Linear)
-	case EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB:
-	case EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB:
-		// Linear. Still supports expanded color space with values >1.0f and <0.0f.
-		// The actual range is determined by the pixel format (e.g. a UNORM format can only ever have 0-1).
-		NewColorSpace = DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709;
-		ensure(PixelFormat == PF_FloatRGBA);
-		break;
-	}
-
-	EnsureColorSpace(SwapChain, NewColorSpace);
-}
-
 // When a window has moved or resized we need to check whether it is on a HDR monitor or not. Set the correct color space of the monitor
 void FD3D11Viewport::CheckHDRMonitorStatus()
 {
@@ -374,11 +329,7 @@ void FD3D11Viewport::CheckHDRMonitorStatus()
 
 void FD3D11Viewport::EnableHDR()
 {
-	if ( GRHISupportsHDROutput && IsHDREnabled() )
-	{
-		// Ensure we have the correct color space set.
-		EnsureColorSpace(SwapChain, DisplayColorGamut, DisplayOutputFormat, PixelFormat);
-	}
+	EnsureColorSpace(SwapChain, DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
 }
 
 void FD3D11Viewport::ShutdownHDR()
@@ -393,8 +344,7 @@ void FD3D11Viewport::ShutdownHDR()
 	}
 	else
 	{
-		// Ensure we have the correct color space set.
-		EnsureColorSpace(SwapChain, EDisplayColorGamut::sRGB_D65, EDisplayOutputFormat::SDR_sRGB, PixelFormat);
+		EnsureColorSpace(SwapChain, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
 	}
 }
 
@@ -407,7 +357,7 @@ void FD3D11Viewport::ConditionalResetSwapChain(bool bIgnoreFocus)
 		{
 			FlushRenderingCommands();
 			ValidState &= ~(VIEWPORT_FULLSCREEN_LOST);
-			Resize(SizeX, SizeY, false, PixelFormat);
+			Resize(SizeX, SizeY, false, PixelFormat, bIsHDR);
 		}
 		else
 		{

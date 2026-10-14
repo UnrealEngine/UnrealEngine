@@ -1550,12 +1550,7 @@ void FD3D11DynamicRHI::InitD3DDevice()
 
 		SetupAfterDeviceCreation();
 		GRHISupportsHDROutput = SetupDisplayHDRMetaData();
-
-#if WITH_EDITOR
-		GRHIHDRDisplayOutputFormat = PF_FloatRGBA;
-#else
 		GRHIHDRDisplayOutputFormat = PF_A2B10G10R10;
-#endif
 
 		// Add device overclock state to crash context
 		const bool bIsGPUOverclocked = IsDeviceOverclocked();

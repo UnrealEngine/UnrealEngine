@@ -322,7 +322,7 @@ FSlateViewportInfo::FSlateViewportInfo(FSlateRHIRenderer& InRenderer, const TSha
 	}
 	else
 	{
-		GetViewportRHI() = RHICreateViewport(OSWindow, Extent.X, Extent.Y, bFullscreen, PixelFormat);
+		GetViewportRHI() = RHICreateViewport(OSWindow, Extent.X, Extent.Y, bFullscreen, PixelFormat, IsDisplayFormatHDR());
 	}
 
 	BeginInitResource(this);
@@ -580,7 +580,7 @@ void FSlateViewportInfo::ResizeViewport(FIntPoint ExtentToResizeTo, bool bInFull
 		if (IsViewportRHI())
 		{
 			ensureMsgf(GetViewportRHI()->GetRefCount() == 1, TEXT("Viewport backbuffer was not properly released"));
-			RHIResizeViewport(GetViewportRHI(), Extent.X, Extent.Y, bFullscreen, PixelFormat);
+			RHIResizeViewport(GetViewportRHI(), Extent.X, Extent.Y, bFullscreen, PixelFormat, IsDisplayFormatHDR());
 		}
 		else
 		{
