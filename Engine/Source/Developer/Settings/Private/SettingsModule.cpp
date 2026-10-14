@@ -91,6 +91,7 @@ public:
 		EditorSettingsContainer->DescribeCategory("ContentEditors", LOCTEXT("EditorContentEditorsCategoryName", "Content Editors"), LOCTEXT("EditorContentEditorsCategoryDescription", "Content editors settings"));
 		EditorSettingsContainer->DescribeCategory("Privacy", LOCTEXT("EditorPrivacyCategoryName", "Privacy"), LOCTEXT("EditorPrivacyCategoryDescription", "Privacy settings"));
 		EditorSettingsContainer->DescribeCategory("Plugins", LOCTEXT("EditorPluginsCategoryName", "Plugins"), LOCTEXT("EditorPluginsCategoryDescription", "Plugins settings"));
+		EditorSettingsContainer->DescribeCategory("AgenticWorkflows", LOCTEXT("EditorAgenticWorkflowsCategoryName", "Agentic Workflows"), LOCTEXT("EditorAgenticWorkflowsCategoryDescription", "Agentic workflow settings"));
 		EditorSettingsContainer->DescribeCategory("Advanced", LOCTEXT("EditorAdvancedCategoryName", "Advanced"), LOCTEXT("EditorAdvancedCategoryDescription", "Advanced editor settings"));
 
 		// @todo gmp: move this into the modules that own these setting categories

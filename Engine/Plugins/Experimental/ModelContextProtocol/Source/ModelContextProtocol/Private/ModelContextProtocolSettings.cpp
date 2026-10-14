@@ -68,7 +68,7 @@ const TArray<FString>& UE::ModelContextProtocol::GetAdditionalAllowedOrigins()
 
 UModelContextProtocolSettings::UModelContextProtocolSettings()
 {
-	CategoryName = TEXT("Plugins");
+	CategoryName = "AgenticWorkflows";
 	SectionName = TEXT("Model Context Protocol");
 }
 
