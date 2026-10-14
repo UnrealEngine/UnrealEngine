@@ -43,7 +43,7 @@ export const PreflightRedirector: React.FC = () => {
 
    query.raw.searchParams.forEach((value, key) => {
       if (key.startsWith("id")) {
-         parameters.push(`${key}=${value}`);
+         parameters.push(`${encodeURIComponent(key)}=${encodeURIComponent(value)}`);
       }
    })
 
@@ -123,7 +123,7 @@ export const PreflightRedirector: React.FC = () => {
          }
 
          if (templateId) {
-            url += `&templateId=${templateId}`;
+            url += `&templateId=${encodeURIComponent(templateId)}`;
          }
 
          if (parameters.length) {
