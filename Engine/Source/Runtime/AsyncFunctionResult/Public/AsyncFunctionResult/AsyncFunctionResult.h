@@ -8,64 +8,22 @@
 #include "Delegates/DelegateCombinations.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
-#include "Features/IModularFeature.h"
 #include "Misc/NotNull.h"
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "Templates/SubclassOf.h"
 #include "Templates/UnrealTemplate.h"
-#include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
-#include "UObject/WeakObjectPtr.h"
 
 #include "AsyncFunctionResult/AsyncFunctionResultContext.h"
+#include "AsyncFunctionResult/AsyncFunctionResultTransactionBufferOverride.h"
 
 #include "AsyncFunctionResult.generated.h"
 
 class FProperty;
-class UTransactor;
 
 #define UE_API ASYNCFUNCTIONRESULT_API
-
-namespace UE::AsyncFunctionResult
-{
-	/// Identifies one open capture step on an ICaptureStepFactory. Id 0 is never issued.
-	struct FCaptureStepHandle
-	{
-		uint64 Id = 0;
-
-		bool IsValid() const
-		{
-			return Id != 0;
-		}
-	};
-
-	/// Returns a nonzero id that is never returned twice in this process, for factories to build handles from.
-	UE_API uint64 AllocateCaptureStepHandleId();
-
-	/// Extension point that opens and closes capture steps, so this module needs no editor
-	/// dependency. At most one implementation should be registered; without one, steps are
-	/// never opened.
-	class ICaptureStepFactory : public IModularFeature
-	{
-	public:
-		virtual ~ICaptureStepFactory() = default;
-
-		static UE_API FName GetModularFeatureName();
-
-		/// Opens a step that captures edits into InCaptureBuffer.
-		///
-		/// @returns A valid handle if a step was opened, an invalid one if nothing was installed.
-		virtual FCaptureStepHandle BeginCaptureStep(const TWeakObjectPtr<UTransactor>& InCaptureBuffer) = 0;
-
-		/// Whether the step for Handle is still open.
-		virtual bool IsCaptureStepOpen(FCaptureStepHandle Handle) const = 0;
-
-		/// Closes the step for Handle. Does nothing for an unknown or already closed handle.
-		virtual void EndCaptureStep(FCaptureStepHandle Handle) = 0;
-	};
-}
 
 /// Notified when an async UFUNCTION result completes successfully or with an error.
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FAsyncFunctionResultCompleted,
@@ -181,12 +139,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AsyncFunctionResult")
 	UE_API bool IsCanceled() const;
 
-	/// Install this call's capture buffer for one step of the tool's work, through the registered
-	/// ICaptureStepFactory.
+	/// Install this call's capture buffer for one step of the tool's work.
 	///
 	/// @returns true if this call opened a step and must close it with EndCaptureStep; false if
-	///   there was nothing to open, because the call has no buffer to capture into, because a
-	///   step is already open, or because no factory is registered or it declined.
+	///   there was nothing to open, because the call has no buffer to capture into or because a
+	///   step is already open.
 	///
 	/// @note Game thread only.
 	UFUNCTION(BlueprintCallable, Category = "AsyncFunctionResult")
@@ -210,10 +167,6 @@ public:
 	// Returns the async result UClass if the property is an FObjectProperty whose class
 	// derives from UAsyncFunctionResult, nullptr otherwise.
 	static UE_API UClass* MatchesProperty(TNotNull<const FProperty*> Property);
-
-	//~ Begin UObject Interface
-	UE_API virtual void BeginDestroy() override;
-	//~ End UObject Interface
 
 protected:
 	UE_API virtual TSharedRef<FJsonObject> GetValueJsonSchemaImpl() const;
@@ -282,13 +235,15 @@ private:
 	// finished being written - no lock, and nothing to allocate.
 	std::atomic<bool> bContextInstalled{false};
 
-	// The step held for the duration of one of the tool's steps, set between BeginCaptureStep
-	// and EndCaptureStep. At most one: a step is a span of game-thread time, and the tool cannot
-	// be in two of them at once.
+#if WITH_EDITOR
+	// The redirect held for the duration of one of the tool's steps, set between
+	// BeginCaptureStep and EndCaptureStep. At most one: a step is a span of game-thread time,
+	// and the tool cannot be in two of them at once.
 	//
 	// Per result rather than per registry, so overlapping calls each capture into their own
-	// buffer. A step left open by a driver that never resumed is ended with this result.
-	UE::AsyncFunctionResult::FCaptureStepHandle CaptureStep;
+	// buffer. A step left open by a driver that never resumed is released with this result.
+	TOptional<UE::AsyncFunctionResult::FTransactionBufferOverride> CaptureStep;
+#endif
 
 	static FString ValuePropertyName;
 };

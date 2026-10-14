@@ -11,7 +11,6 @@
 #include "ToolsetRegistry/ToolsetAsyncFunctionResultJsonConverter.h"
 #include "ToolsetRegistry/ToolsetRegistrarImpl.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
-#include "ToolsetRegistry/TransactionBufferOverride.h"
 
 #define LOCTEXT_NAMESPACE "FToolsetRegistryModule"
 
@@ -39,13 +38,6 @@ FToolsetRegistryModule::~FToolsetRegistryModule() = default;
 	IModularFeatures::Get().RegisterModularFeature(
 		UE::AsyncFunctionResult::IAsyncFunctionResultJsonConverter::GetModularFeatureName(),
 		JsonConverter.Get());
-
-#if WITH_EDITOR
-	CaptureStepFactory = UE::ToolsetRegistry::Internal::MakeCaptureStepFactory();
-	IModularFeatures::Get().RegisterModularFeature(
-		UE::AsyncFunctionResult::ICaptureStepFactory::GetModularFeatureName(),
-		CaptureStepFactory.Get());
-#endif
 }
 
 
@@ -59,16 +51,6 @@ FToolsetRegistryModule::~FToolsetRegistryModule() = default;
 			UE::Toolset::IToolsetRegistrar::ModularFeatureName, Registrar.Get());
 		Registrar.Reset();
 	}
-
-#if WITH_EDITOR
-	if (CaptureStepFactory)
-	{
-		IModularFeatures::Get().UnregisterModularFeature(
-			UE::AsyncFunctionResult::ICaptureStepFactory::GetModularFeatureName(),
-			CaptureStepFactory.Get());
-		CaptureStepFactory.Reset();
-	}
-#endif
 
 	IModularFeatures::Get().UnregisterModularFeature(
 		UE::AsyncFunctionResult::IAsyncFunctionResultJsonConverter::GetModularFeatureName(),
