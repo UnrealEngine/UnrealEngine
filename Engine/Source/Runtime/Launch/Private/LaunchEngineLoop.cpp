@@ -163,6 +163,7 @@
 	#include "AssetCompilingManager.h"
 	#include "Engine/GameEngine.h"
 	#include "Engine/GameViewportClient.h"
+	#include "StateStream/StateStreamGameInterface.h"
 	#include "UnrealClient.h"
 	#include "Engine/LocalPlayer.h"
 	#include "GameFramework/PlayerController.h"
@@ -6238,7 +6239,7 @@ void FEngineLoop::Tick()
 #if !UE_SERVER
 			for (FSceneInterface* Scene : GetRendererModule().GetAllocatedScenes())
 			{
-				ENQUEUE_RENDER_COMMAND(FScene_EndFrame)([Scene](FRHICommandListImmediate& RHICmdList)
+				ENQUEUE_SCENE_UPDATE(FScene_EndFrame, Scene)([Scene](FRHICommandListImmediate& RHICmdList)
 				{
 					Scene->EndFrame(RHICmdList);
 				});

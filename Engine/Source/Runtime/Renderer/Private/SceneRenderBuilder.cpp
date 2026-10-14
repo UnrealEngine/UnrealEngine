@@ -16,6 +16,7 @@
 #include "Renderer/ViewSnapshotCache.h"
 #include "SceneViewState.h"
 #include "SceneView.h"
+#include "StateStream/StateStreamGameInterface.h"
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -824,7 +825,7 @@ void FSceneRenderProcessor::Execute()
 		{
 			FRenderNode& RenderNode = *Op.Data_Render;
 
-			ENQUEUE_RENDER_COMMAND(SceneRenderBuilder_Render)([this, &RenderNode] (FRHICommandListImmediate& RHICmdList)
+			ENQUEUE_SCENE_UPDATE(SceneRenderBuilder_Render, Scene)([this, &RenderNode] (FRHICommandListImmediate& RHICmdList)
 			{
 				LLM_SCOPE(ELLMTag::SceneRender);
 				RenderState.GroupEvent.Begin(RenderState.Group, RHICmdList, FGroupEventLocation::SceneRenderCommand);

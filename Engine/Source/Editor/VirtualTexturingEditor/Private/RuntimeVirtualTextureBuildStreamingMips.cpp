@@ -20,6 +20,7 @@
 #include "SceneInterface.h"
 #include "SceneUtils.h"
 #include "ShaderCompiler.h"
+#include "StateStream/StateStreamGameInterface.h"
 #include "UObject/Package.h"
 #include "VT/RuntimeVirtualTexture.h"
 #include "VT/RuntimeVirtualTextureRender.h"
@@ -245,7 +246,7 @@ namespace RuntimeVirtualTexture
 				IStreamingManager::Get().AddViewLocation(StreamingWorldPos);
 				IStreamingManager::Get().StreamAllResources(0);
 
-				ENQUEUE_RENDER_COMMAND(BakeStreamingTextureTileCommand)([
+				ENQUEUE_SCENE_UPDATE(BakeStreamingTextureTileCommand, Scene)([
 					Scene, RuntimeVirtualTextureId, 
 					&RenderTileResources,
 					MaterialType, NumLayers,

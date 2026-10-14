@@ -28,6 +28,7 @@
 #include "VT/RuntimeVirtualTextureRender.h"
 #include "VirtualTextureEnum.h"
 #include "VirtualTexturing.h"
+#include "StateStream/StateStreamGameInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RuntimeVirtualTextureThumbnailRenderer)
 
@@ -104,7 +105,7 @@ void URuntimeVirtualTextureThumbnailRenderer::Draw(UObject* Object, int32 X, int
 
 	UE::RenderCommandPipe::FSyncScope SyncScope;
 
-	ENQUEUE_RENDER_COMMAND(BakeStreamingTextureTileCommand)(
+	ENQUEUE_SCENE_UPDATE(BakeStreamingTextureTileCommand, Scene)(
 		[Scene, RuntimeVirtualTextureId, MaterialType, RenderTarget, DestRect, Transform, Bounds, MaxLevel, CustomMaterialData](FRHICommandListImmediate& RHICmdList)
 	{
 		FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions();

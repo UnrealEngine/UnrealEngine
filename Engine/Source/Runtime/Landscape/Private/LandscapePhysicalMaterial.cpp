@@ -22,6 +22,7 @@
 #include "RenderGraphUtils.h"
 #include "RenderCaptureInterface.h"
 #include "SceneRendererInterface.h"
+#include "StateStream/StateStreamGameInterface.h"
 
 DECLARE_GPU_STAT_NAMED(LandscapePhysicalMaterial_Draw, TEXT("LandscapePhysicalMaterial"));
 
@@ -621,11 +622,19 @@ void FLandscapePhysicalMaterialRenderTask::UpdateInternal(bool bInFlush)
 
 		// If the material gets recompiled, for example, the component's scene proxy could be changed before the RT update runs, so we need to make sure we're getting the scene proxy on the game thread :
 		const FLandscapeComponentSceneProxy* SceneProxy = static_cast<const FLandscapeComponentSceneProxy*>(Task->LandscapeComponent->SceneProxy);
-		ENQUEUE_RENDER_COMMAND(FLandscapePhysicalMaterialFlush)(
-			[Task, SceneProxy, bInFlush, FrameCount](FRHICommandListImmediate& RHICmdList)
-			{
-				UpdateTask_RenderThread(RHICmdList, *Task, SceneProxy, bInFlush, FrameCount);
-			});
+		auto UpdateTask = [Task, SceneProxy, bInFlush, FrameCount](FRHICommandListImmediate& RHICmdList)
+		{
+			UpdateTask_RenderThread(RHICmdList, *Task, SceneProxy, bInFlush, FrameCount);
+		};
+		if (SceneProxy)
+		{
+			ENQUEUE_SCENE_UPDATE(FLandscapePhysicalMaterialFlush, &SceneProxy->GetScene())(MoveTemp(UpdateTask));
+		}
+		else
+		{
+			// Without a proxy nothing renders, but a pending readback still has to complete.
+			ENQUEUE_RENDER_COMMAND(FLandscapePhysicalMaterialFlush)(MoveTemp(UpdateTask));
+		}
 
 		if (bInFlush)
 		{

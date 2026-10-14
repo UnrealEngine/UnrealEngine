@@ -24,6 +24,7 @@
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RenderGraph.h"
 #include "RHICommandList.h"
+#include "StateStream/StateStreamGameInterface.h"
 
 #if WITH_EDITOR
 #include "Misc/FileHelper.h"
@@ -814,7 +815,7 @@ FLandscapeGrassWeightExporter::FLandscapeGrassWeightExporter(ALandscape* InLands
 
 		// render
 		FLandscapeGrassWeightExporter_RenderThread* Exporter = this;
-		ENQUEUE_RENDER_COMMAND(FDrawSceneCommand)(
+		ENQUEUE_SCENE_UPDATE(FDrawSceneCommand, SceneInterface)(
 			[Exporter, AsyncReadbackPtr = GameThreadAsyncReadbackPtr](FRHICommandListImmediate& RHICmdList)
 			{
 				Exporter->RenderLandscapeComponentToTexture_RenderThread(RHICmdList, AsyncReadbackPtr);

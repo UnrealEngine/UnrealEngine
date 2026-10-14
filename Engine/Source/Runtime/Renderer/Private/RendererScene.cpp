@@ -138,6 +138,7 @@
 #include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
 #include "Shadows/ShadowScene.h"
 #include "VariableRateShadingImageManager.h"
+#include "StateStream/StateStreamRenderInterface.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
 
 #if WITH_EDITOR
@@ -3920,7 +3921,7 @@ void FScene::Release()
 	}
 
 	// Send a command to the rendering thread to release the scene.
-	ENQUEUE_RENDER_COMMAND(FReleaseCommand)(
+	ENQUEUE_SCENE_UPDATE(FReleaseCommand, Scene)(
 		[Scene
 		](FRHICommandListImmediate& RHICmdList)
 		{
@@ -4098,7 +4099,7 @@ void FScene::ApplyWorldOffset(const FVector& InOffset)
 	// Send a command to the rendering thread to shift scene data
 	FScene* Scene = this;
 	FVector Offset = InOffset;
-	ENQUEUE_RENDER_COMMAND(FApplyWorldOffset)(
+	ENQUEUE_SCENE_UPDATE(FApplyWorldOffset, Scene)(
 		[Scene, Offset](FRHICommandListImmediate& RHICmdList)
 		{
 			Scene->UpdateAllPrimitiveSceneInfos(RHICmdList);
@@ -4630,6 +4631,12 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	check(IsInRenderingThread());
 	check(!UE::RenderCommandPipe::IsReplaying());
+
+	// Before any extension's PreSceneUpdate, so every consumer sees this frame's created/deleted entities.
+	if (FStateStreamSceneExtension* StateStreamExtension = GetExtensionPtr<FStateStreamSceneExtension>())
+	{
+		StateStreamExtension->InterpolateStateStreamData();
+	}
 
 	// Wait for all outstanding RHI command lists so we can safely modify proxies.
 	GraphBuilder.RHICmdList.ImmediateFlush(EImmediateFlushType::WaitForOutstandingTasksOnly);
@@ -5360,6 +5367,13 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		ExternalAccessQueue.Submit(GraphBuilder);
 	}
 
+	// Retires the frame's state-stream ticks: nothing after this point in the scene update may read state
+	// stream data, so a new consumer must run before it (as the GPUScene instance-compute walk above does).
+	if (FStateStreamSceneExtension* StateStreamExtension = GetExtensionPtr<FStateStreamSceneExtension>())
+	{
+		StateStreamExtension->GarbageCollectStateStreamData();
+	}
+
 	{
 		SCOPED_NAMED_EVENT(UpdateUniformBuffers, FColor::Emerald);
 
@@ -5595,7 +5609,7 @@ void UpdateStaticMeshesForMaterials(const TArray<const FMaterial*>& MaterialReso
 
 	UE::RenderCommandPipe::FSyncScope SyncScope;
 
-	ENQUEUE_RENDER_COMMAND(FUpdateStaticMeshesForMaterials)(
+	ENQUEUE_SCENE_UPDATE(FUpdateStaticMeshesForMaterials,UsedPrimitives)(
 	[UsedPrimitives = MoveTemp(UsedPrimitives), MaterialUpdateID](FRHICommandListImmediate& RHICmdList) mutable
 	{
 		// Defer the caching until the next render tick, to make sure that all render components queued

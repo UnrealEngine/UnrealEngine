@@ -60,6 +60,7 @@
 #include "Iris/ReplicationSystem/ReplicationFragment.h"
 #include "Iris/ReplicationSystem/ReplicationFragmentUtil.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
+#include "StateStream/StateStreamGameInterface.h"
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 #include "UObject/UObjectMigrationContext.h"
@@ -282,7 +283,7 @@ void UpdateAllPrimitiveSceneInfosForSingleComponent(UActorComponent* InComponent
 			UE::RenderCommandPipe::FSyncScope SyncScope;
 
 			// If no batching is available (this ComponentReregisterContext is not created by a FGlobalComponentReregisterContext), issue one update per component
-			ENQUEUE_RENDER_COMMAND(UpdateAllPrimitiveSceneInfosCmd)([Scene](FRHICommandListImmediate& RHICmdList) {
+			ENQUEUE_SCENE_UPDATE(UpdateAllPrimitiveSceneInfosCmd, Scene)([Scene](FRHICommandListImmediate& RHICmdList) {
 				Scene->UpdateAllPrimitiveSceneInfos(RHICmdList);
 			});
 		}
@@ -303,7 +304,7 @@ void UpdateAllPrimitiveSceneInfosForSingleComponentInterface (IPrimitiveComponen
 			UE::RenderCommandPipe::FSyncScope SyncScope;
 
 			// If no batching is available (this ComponentReregisterContext is not created by a FGlobalComponentReregisterContext), issue one update per component
-			ENQUEUE_RENDER_COMMAND(UpdateAllPrimitiveSceneInfosCmd)([Scene](FRHICommandListImmediate& RHICmdList) {
+			ENQUEUE_SCENE_UPDATE(UpdateAllPrimitiveSceneInfosCmd, Scene)([Scene](FRHICommandListImmediate& RHICmdList) {
 				Scene->UpdateAllPrimitiveSceneInfos(RHICmdList);
 			});
 		}
@@ -324,7 +325,7 @@ void UpdateAllPrimitiveSceneInfosForScenes(TSet<FSceneInterface*> ScenesToUpdate
 		uint64 SceneUpdateID = 0;
 		IF_RENDER_TRACING_ENABLED(SceneUpdateID = RenderTracing::SceneUpdateEnqueued(ScenesToUpdateAllPrimitiveSceneInfos.Num()));
 
-		ENQUEUE_RENDER_COMMAND(UpdateAllPrimitiveSceneInfosCmd)(
+		ENQUEUE_SCENE_UPDATE(UpdateAllPrimitiveSceneInfosCmd, ScenesToUpdateAllPrimitiveSceneInfos)(
 			[ScenesToUpdateAllPrimitiveSceneInfos, SceneUpdateID](FRHICommandListImmediate& RHICmdList)
 			{
 				for (FSceneInterface* Scene : ScenesToUpdateAllPrimitiveSceneInfos)
