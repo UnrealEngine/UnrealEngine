@@ -9,6 +9,7 @@
 #include "Layers/LayeringEditorUtils.h"
 #include "Layers/UAFLayer.h"
 #include "Widgets/SLayerMemberView.h"
+#include "Widgets/SLayerName.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -17,7 +18,6 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Layout/SSplitter.h"
-#include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "FUAFLayerWidget"
@@ -34,8 +34,6 @@ void SLayer::Construct(const FArguments& InArgs)
 	// One object-rooted row generator for the layer, shared by the content/blend provider widgets and the rows below.
 	LayerRowGenerator = MakeLayerRowGenerator(Layer.Get());
 
-	Layer->OnRenameRequestedDelegate.BindSP(this, &SLayer::EnterLayerNameEditMode);
-	
 	ChildSlot
 	[
 		SNew(SOverlay)
@@ -146,15 +144,9 @@ void SLayer::Construct(const FArguments& InArgs)
 								.AutoHeight()
 								.Padding(10.0f, 10.0f, 0.0f, 0.0f)
 								[
-									SAssignNew(LayerNameWidget, SInlineEditableTextBlock)
-									.OnTextCommitted(this, &SLayer::OnLayerNameCommitted)
-									.ToolTipText(LOCTEXT("LayerNameTooltip", "The name of this layer. The name has to be unique within the layer stack"))
-									.Text(this, &SLayer::GetLayerName)
-									.IsSelected(this, &SLayer::IsSelected)
-									// Setting this to 0 avoids bubbling up the double click event to the layer itself 
-									// and be consumed by its double click event handling
-									.DoubleSelectDelay(0.0f)
-									.OnVerifyTextChanged(this, &SLayer::VerifyLayerName)
+									SNew(SLayerName)
+									.Layer(Layer.Get())
+									.WeakLayerStackWidget(WeakOwnerLayerStackWidget)
 								]
 								+ SVerticalBox::Slot()
 								.AutoHeight()
@@ -509,22 +501,6 @@ const FSlateBrush* SLayer::GetBackgroundOverlayBrush() const
 	return FAppStyle::GetNoBrush();
 }
 
-void SLayer::OnLayerNameCommitted(const FText& NewText, ETextCommit::Type CommitInfo) const
-{
-	if (Layer.IsValid())
-	{
-		Layer->RenameLayer(FName(NewText.ToString()));
-	}
-}
-
-void SLayer::EnterLayerNameEditMode() const
-{
-	if (LayerNameWidget.IsValid())
-	{
-		LayerNameWidget->EnterEditingMode();
-	}
-}
-
 void SLayer::ToggleAdvancedSettingExpansion()
 {
 	bAdvancedSettingsExpanded = !bAdvancedSettingsExpanded;
@@ -553,40 +529,6 @@ FLayerIndicatorConfig SLayer::GetIndicatorConfig() const
 	return Indicator;
 }
 
-FText SLayer::GetLayerName() const
-{
-	if (Layer.IsValid())
-	{
-		return FText::FromName(Layer->GetLayerName());
-	}
-	return FText();
-}
-
-bool SLayer::IsSelected() const
-{
-	if (const TSharedPtr<const SLayerStack> LayerStack = WeakOwnerLayerStackWidget.Pin())
-	{
-		return LayerStack->IsLayerSelected(Layer.Get());
-	}
-
-	return false;
-}
-
-bool SLayer::VerifyLayerName(const FText& Text, FText& OutErrorMessage) const
-{
-	if (Layer.IsValid())
-	{
-		if (const bool bValidName = Layer->IsLayerNameValid(FName(Text.ToString())))
-		{
-			return true;
-		}
-		
-		OutErrorMessage = FText::FromString(TEXT("Invalid layer name. Layer names have to be unique within the layer stack and not none."));
-	}
-	
-	return false;
-}
-	
 }
 
 #undef LOCTEXT_NAMESPACE

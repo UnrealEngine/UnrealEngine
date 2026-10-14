@@ -20,6 +20,7 @@ namespace UE::UAF::Layering
 {
 	class SLayerStack;
 	class SLayer;
+	class SLayerName;
 	struct FUAFDefaultLayerNodeDesc;
 }
 
@@ -160,5 +161,6 @@ protected:
 	bool bCreateMeshSpaceAdditive = false;
 
 	friend class  UE::UAF::Layering::SLayer;
+	friend class  UE::UAF::Layering::SLayerName;
 };
 
