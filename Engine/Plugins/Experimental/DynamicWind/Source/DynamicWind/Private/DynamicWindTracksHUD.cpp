@@ -10,6 +10,7 @@
 #include "Engine/Font.h"
 #include "HAL/CriticalSection.h"
 #include "ShowFlags.h"
+#include "Shared/DynamicWindCommon.h"
 
 #if UE_ENABLE_DEBUG_DRAWING
 
@@ -31,7 +32,9 @@ namespace DynamicWindTracksHUD
 		TEXT("On-screen track-slot occupancy readout.\n")
 		TEXT("  0 = off\n")
 		TEXT("  1 = pool occupancy bar only\n")
-		TEXT("  2 = bar plus the per-asset table (Committed / Peak / Unmet)"),
+		TEXT("  2 = bar plus the per-asset table (Committed / Peak / Unmet)\n")
+		TEXT("  3 = tier 2 plus the GPU pipeline stage counters and the pool audit (switches the cull, reconcile,\n")
+		TEXT("      sweep and high-water passes to their debug permutations)"),
 		ECVF_Default);
 
 	static TAutoConsoleVariable<int32> CVarTracksMaxRows(
@@ -204,6 +207,142 @@ namespace DynamicWindTracksHUD
 		}
 	}
 
+	// Frames without a landed readback before the age columns turn red. Readbacks normally land within a few.
+	static constexpr uint32 StaleReadbackFrames = 30;
+
+	static FString FormatAge(uint32 AgeFrames)
+	{
+		return (AgeFrames == INDEX_NONE) ? TEXT("never") : FString::Printf(TEXT("%u"), AgeFrames);
+	}
+
+	/** Draws the demand readback queue and the GPU stage counters, in pipeline order. Returns the next Y. */
+	static float DrawPipelineCounters(UCanvas* Canvas, const UFont* Font, float Y, const FDynamicWindTracksSnapshot& Local)
+	{
+		const bool bReadbackStale = Local.OldestDemandReadbackAgeFrames > StaleReadbackFrames;
+		DrawLine(Canvas, Font, OriginX, Y, FString::Printf(
+			TEXT("Demand readbacks   pending %u   oldest %u frames"),
+			Local.DemandReadbacksPending, Local.OldestDemandReadbackAgeFrames),
+			bReadbackStale ? BadColor : HeadingColor);
+		Y += LineHeight;
+
+		// The snapshot lags the tier CVar by a frame; one built before tier 3 was on carries no shader
+		// availability yet, and falls through to "waiting for readback" below.
+		if (Local.bPipelineDiagnosticsRequested && !Local.bPipelineShadersAvailable)
+		{
+			DrawLine(Canvas, Font, OriginX, Y,
+				TEXT("Pipeline counters unavailable: debug permutations not compiled (DynamicWind.CompileDebugShaders=0)"),
+				WarnColor);
+			return Y + LineHeight + 6.0f;
+		}
+
+		if (Local.PipelineCounters.Num() != DYNAMIC_WIND_DEBUG_NUM_COUNTERS)
+		{
+			DrawLine(Canvas, Font, OriginX, Y, TEXT("Pipeline counters   waiting for readback"), NormalColor);
+			return Y + LineHeight + 6.0f;
+		}
+
+		const bool bCountersStale = Local.PipelineCountersAgeFrames > StaleReadbackFrames;
+		DrawLine(Canvas, Font, OriginX, Y, FString::Printf(TEXT("Pipeline counters   %s frames old"),
+			*FormatAge(Local.PipelineCountersAgeFrames)), bCountersStale ? BadColor : HeadingColor);
+		Y += LineHeight;
+
+		static const TCHAR* const CounterNames[DYNAMIC_WIND_DEBUG_NUM_COUNTERS] =
+		{
+			TEXT("Chunks survived"),
+			TEXT("Candidates"),
+			TEXT("Lookup misses (non-wind)"),
+			TEXT("Deforming rejected"),
+			TEXT("Visible"),
+			TEXT("Visible overflow"),
+			TEXT("Promotable"),
+			TEXT("Hash hits"),
+			TEXT("Alloc ok"),
+			TEXT("Alloc failed (unmet)"),
+			TEXT("Hash insert failed"),
+			TEXT("Hash race lost"),
+			TEXT("Trim evicted"),
+			TEXT("Sweep demoted"),
+		};
+
+		const TArray<uint32>& Counters = Local.PipelineCounters;
+		auto CounterColor = [&Counters](int32 Index) -> FLinearColor
+		{
+			const uint32 Value = Counters[Index];
+			switch (Index)
+			{
+			case DYNAMIC_WIND_DEBUG_VISIBLE_OVERFLOW:
+			case DYNAMIC_WIND_DEBUG_HASH_INSERT_FAILED:
+				return Value > 0u ? BadColor : NormalColor;
+			case DYNAMIC_WIND_DEBUG_ALLOC_FAILED:
+				return Value > 0u ? WarnColor : NormalColor;
+			case DYNAMIC_WIND_DEBUG_PROMOTABLE:
+				return (Value == 0u && Counters[DYNAMIC_WIND_DEBUG_VISIBLE] > 0u) ? WarnColor : NormalColor;
+			default:
+				return NormalColor;
+			}
+		};
+
+		// Two columns, read top to bottom: cull stages on the left, reconcile and sweep on the right.
+		constexpr int32 RowsPerColumn = (DYNAMIC_WIND_DEBUG_NUM_COUNTERS + 1) / 2;
+		constexpr float ColumnWidth = 270.0f;
+		constexpr float ValueRight = 240.0f;
+		for (int32 Index = 0; Index < DYNAMIC_WIND_DEBUG_NUM_COUNTERS; ++Index)
+		{
+			const float ColumnX = OriginX + float(Index / RowsPerColumn) * ColumnWidth;
+			const float RowY = Y + float(Index % RowsPerColumn) * LineHeight;
+			const FLinearColor Color = CounterColor(Index);
+			DrawLine(Canvas, Font, ColumnX, RowY, CounterNames[Index], Color);
+			DrawRightAligned(Canvas, Font, ColumnX + ValueRight, RowY, FString::Printf(TEXT("%u"), Counters[Index]), Color);
+		}
+
+		return Y + float(RowsPerColumn) * LineHeight + 6.0f;
+	}
+
+	/** Draws the per-asset pool audit for the rows the asset table shows, in the same order. */
+	static void DrawPoolAudit(UCanvas* Canvas, const UFont* Font, float Y, const TArray<FDynamicWindTracksAssetRow>& Rows, int32 ShownRows)
+	{
+		constexpr float ColRequestedRight = 330.0f;
+		constexpr float ColAppliedRight = 390.0f;
+		constexpr float ColOccupiedRight = 440.0f;
+		constexpr float ColLeakedRight = 490.0f;
+		constexpr float ColReadbackRight = 560.0f;
+		constexpr float ColTrimRight = 620.0f;
+
+		DrawLine(Canvas, Font, OriginX, Y, TEXT("Pool audit"), HeadingColor);
+		DrawRightAligned(Canvas, Font, OriginX + ColRequestedRight, Y, TEXT("Req"), HeadingColor);
+		DrawRightAligned(Canvas, Font, OriginX + ColAppliedRight, Y, TEXT("Applied"), HeadingColor);
+		DrawRightAligned(Canvas, Font, OriginX + ColOccupiedRight, Y, TEXT("Occ"), HeadingColor);
+		DrawRightAligned(Canvas, Font, OriginX + ColLeakedRight, Y, TEXT("Leak"), HeadingColor);
+		DrawRightAligned(Canvas, Font, OriginX + ColReadbackRight, Y, TEXT("RB age"), HeadingColor);
+		DrawRightAligned(Canvas, Font, OriginX + ColTrimRight, Y, TEXT("Trim s"), HeadingColor);
+		Y += LineHeight;
+
+		for (int32 RowIndex = 0; RowIndex < ShownRows; ++RowIndex)
+		{
+			const FDynamicWindTracksAssetRow& Row = Rows[RowIndex];
+
+			// Applied is what the transform region actually resized to; the committed pool follows it, so a
+			// request that never lands leaves the pool stuck regardless of demand.
+			const bool bRequestPending = Row.RequestedAnimationCount != 0u && Row.RequestedAnimationCount != Row.AppliedAnimationCount;
+			const bool bReadbackStale = Row.DemandReadbackAgeFrames == INDEX_NONE || Row.DemandReadbackAgeFrames > StaleReadbackFrames;
+			const FLinearColor RowColor = (Row.LeakedBits > 0u || bReadbackStale) ? BadColor
+				: (bRequestPending ? WarnColor : NormalColor);
+
+			DrawLine(Canvas, Font, OriginX, Y, FitNameColumn(Font, Row.AssetName), RowColor);
+			DrawRightAligned(Canvas, Font, OriginX + ColRequestedRight, Y,
+				Row.RequestedAnimationCount != 0u ? FString::Printf(TEXT("%u"), Row.RequestedAnimationCount) : FString(TEXT("-")), RowColor);
+			DrawRightAligned(Canvas, Font, OriginX + ColAppliedRight, Y,
+				FString::Printf(TEXT("%u"), Row.AppliedAnimationCount), RowColor);
+			DrawRightAligned(Canvas, Font, OriginX + ColOccupiedRight, Y, FormatPeak(Row.OccupiedBits), RowColor);
+			DrawRightAligned(Canvas, Font, OriginX + ColLeakedRight, Y,
+				FString::Printf(TEXT("%u"), Row.LeakedBits), RowColor);
+			DrawRightAligned(Canvas, Font, OriginX + ColReadbackRight, Y, FormatAge(Row.DemandReadbackAgeFrames), RowColor);
+			DrawRightAligned(Canvas, Font, OriginX + ColTrimRight, Y,
+				FString::Printf(TEXT("%.1f"), Row.TimeBelowTrim), RowColor);
+			Y += LineHeight;
+		}
+	}
+
 	static void OnDebugDraw(UCanvas* Canvas, APlayerController* /*Controller*/)
 	{
 		const int32 Tier = CVarTracks.GetValueOnGameThread();
@@ -283,6 +422,11 @@ namespace DynamicWindTracksHUD
 			Y += 2.0f;
 		}
 
+		if (Tier >= 3)
+		{
+			Y = DrawPipelineCounters(Canvas, Font, Y, Local);
+		}
+
 		if (Tier < 2 || Local.Rows.Num() == 0)
 		{
 			return;
@@ -339,6 +483,12 @@ namespace DynamicWindTracksHUD
 				FString::Printf(TEXT("%u"), RemainingUnmet), NormalColor);
 			DrawRightAligned(Canvas, Font, OriginX + ColMemoryRight, Y,
 				FormatBytes(RemainingBytes), NormalColor);
+			Y += LineHeight;
+		}
+
+		if (Tier >= 3)
+		{
+			DrawPoolAudit(Canvas, Font, Y + 6.0f, Local.Rows, ShownRows);
 		}
 	}
 
@@ -368,6 +518,11 @@ namespace DynamicWindTracksHUD
 		return CVarTracks.GetValueOnAnyThread() > 0;
 	}
 
+	bool WantsPipelineDiagnostics()
+	{
+		return CVarTracks.GetValueOnAnyThread() >= 3;
+	}
+
 	void Publish(FDynamicWindTracksSnapshot&& Snapshot)
 	{
 		FScopeLock Lock(&GSnapshotLock);
@@ -384,6 +539,7 @@ namespace DynamicWindTracksHUD
 	void Register() {}
 	void Unregister() {}
 	bool IsEnabled() { return false; }
+	bool WantsPipelineDiagnostics() { return false; }
 	void Publish(FDynamicWindTracksSnapshot&&) {}
 }
 

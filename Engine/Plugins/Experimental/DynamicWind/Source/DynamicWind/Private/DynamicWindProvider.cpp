@@ -563,12 +563,22 @@ TAutoConsoleVariable<float> CVarDynamicWindModalFoliageDampingRatio(
 	ECVF_RenderThreadSafe
 );
 
-TAutoConsoleVariable<float> CVarDynamicWindLengthAmplitudeCompensation(
-	TEXT("DynamicWind.LengthAmplitudeCompensation"),
+TAutoConsoleVariable<float> CVarDynamicWindTrunkStiffnessCompensation(
+	TEXT("DynamicWind.Trunk.StiffnessCompensation"),
 	0.5f,
-	TEXT("Restores the bend amplitude the length-frequency ramp removes. Stiffness is k = w^2*I, so a ")
-	TEXT("frequency multiplier M cuts curvature by M^2 and short chains go dead. 0 = off, 1 = curvature ")
-	TEXT("length-invariant, which leaves LengthFrequencyVariation free to be physical."),
+	TEXT("Fraction of the stiffening from the trunk frequency gradient to cancel. Stiffness is k = w^2*I, so a ")
+	TEXT("frequency multiplier M cuts curvature by M^2. 0 = keep the full stiffening, 1 = the gradient changes ")
+	TEXT("sway rate only and bend amplitude is unchanged."),
+	GDynamicWindPhysicsCVarChanged,
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindBranchStiffnessCompensation(
+	TEXT("DynamicWind.Branch.StiffnessCompensation"),
+	0.5f,
+	TEXT("Fraction of the stiffening from the branch frequency gradient to cancel. Stiffness is k = w^2*I, so a ")
+	TEXT("frequency multiplier M cuts curvature by M^2 and short branches go dead. 0 = keep the full stiffening, ")
+	TEXT("1 = the gradient changes sway rate only and bend amplitude is unchanged."),
 	GDynamicWindPhysicsCVarChanged,
 	ECVF_RenderThreadSafe
 );
@@ -808,6 +818,29 @@ static bool DynamicWindShouldCompilePermutation(const FGlobalShaderPermutationPa
 	return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::SM6;
 }
 
+static TAutoConsoleVariable<bool> CVarDynamicWindCompileDebugShaders(
+	TEXT("DynamicWind.CompileDebugShaders"),
+	true,
+	TEXT("Compile the DynamicWind debug shaders: the pipeline permutations (stage counters, pool audit, instance-state\n")
+	TEXT("overlay) and the debug view shaders (arrows, rings, occupancy, bone focus gizmos).\n")
+	TEXT("Set to 0 in config for release cooks to keep them out of the cooked shader maps. Shipping executables\n")
+	TEXT("never select them either way."),
+	ECVF_ReadOnly);
+
+// Adds the pipeline diagnostics writes to the cull, reconcile, sweep and high-water passes. Selected only in
+// builds with debug drawing while a pipeline view is on, so shipping always runs the plain permutation.
+class FDynamicWindDebugPipelineDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_DEBUG_PIPELINE");
+
+bool ShouldCompileDynamicWindDebugShaders()
+{
+	return CVarDynamicWindCompileDebugShaders.GetValueOnAnyThread();
+}
+
+static bool DynamicWindShouldCompileDebugPipeline(bool bDebugPipeline)
+{
+	return !bDebugPipeline || ShouldCompileDynamicWindDebugShaders();
+}
+
 static void DynamicWindModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment, uint32 BonesPerGroup)
 {
 	OutEnvironment.CompilerFlags.Add(CFLAG_WarningsAsErrors);
@@ -904,8 +937,8 @@ private:
 
 	class FForceModeDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_FORCE_MODE");
 	class FDirectionalTorsionDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_DIRECTIONAL_TORSION");
-	class FExternalVolumeCountDim : SHADER_PERMUTATION_INT("DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT", DynamicWindMaxExternalVolumes + 1);
-	using FPermutationDomain = TShaderPermutationDomain<FForceModeDim, FDirectionalTorsionDim, FExternalVolumeCountDim>;
+	class FExternalVolumesDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_EXTERNAL_VOLUMES");
+	using FPermutationDomain = TShaderPermutationDomain<FForceModeDim, FDirectionalTorsionDim, FExternalVolumesDim>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -935,6 +968,7 @@ private:
 		SHADER_PARAMETER_SAMPLER(SamplerState, ExternalVolumeSampler)
 		SHADER_PARAMETER_ARRAY(FMatrix44f, ExternalWorldToVolumeUV, [DynamicWindMaxExternalVolumes])
 		SHADER_PARAMETER_SCALAR_ARRAY(float, ExternalVelocityToMeters, [DynamicWindMaxExternalVolumes])
+		SHADER_PARAMETER(uint32, NumExternalVolumes)
 		SHADER_PARAMETER_SAMPLER(SamplerState, WindSampler)
 		SHADER_PARAMETER(float, Time)
 		SHADER_PARAMETER(float, DeltaTime)
@@ -1348,15 +1382,27 @@ void FDynamicWindTransformProvider::PublishTracksSnapshot()
 
 	Snapshot.Rows.Reserve(State.AssetStateEntries.Num());
 
+	const ISkinningSceneExtension* SkinningSceneExtension = Scene.GetSkinningSceneExtension();
+	const uint64 CurrentRenderFrame = GFrameNumberRenderThread;
+
 	for (const FState::FAssetStateEntry& Entry : State.AssetStateEntries)
 	{
 		FDynamicWindTracksAssetRow& Row = Snapshot.Rows.AddDefaulted_GetRef();
-		Row.AssetName    = Entry.DebugAssetName;
+		Row.AssetName    = Entry.Debug.AssetName;
 		Row.AssetId      = Entry.AssetKey.AssetUniqueId;
 		Row.Committed    = Entry.Info.NumCommittedSlots;
 		Row.MinCommitted = Entry.MinCommittedSlots;
 		Row.Peak         = Entry.HighWater;
 		Row.Unmet        = Entry.DemandUnmet;
+
+		Row.RequestedAnimationCount = Entry.Debug.RequestedAnimationCount;
+		Row.AppliedAnimationCount   = SkinningSceneExtension ? SkinningSceneExtension->GetUniqueAnimationCount(Entry.BatchKey) : 0u;
+		Row.OccupiedBits            = Entry.Debug.OccupiedBits;
+		Row.LeakedBits              = Entry.Debug.LeakedBits;
+		Row.DemandReadbackAgeFrames = Entry.Debug.LastDemandReadbackFrame != 0u
+			? uint32(FMath::Min<uint64>(CurrentRenderFrame - Entry.Debug.LastDemandReadbackFrame, MAX_uint32 - 1u))
+			: INDEX_NONE;
+		Row.TimeBelowTrim           = Entry.TimeBelowTrim;
 
 		constexpr uint64 BytesPerElement = sizeof(FDynamicWindBendState) + sizeof(FDynamicWindWorldState);
 		uint64 Elements = 0;
@@ -1403,9 +1449,90 @@ void FDynamicWindTransformProvider::PublishTracksSnapshot()
 		}
 	}
 
+	Snapshot.DemandReadbacksPending = uint32(PendingDemandReadbacks.Num());
+	Snapshot.OldestDemandReadbackAgeFrames = PendingDemandReadbacks.IsEmpty()
+		? 0u
+		: uint32(FMath::Min<uint64>(CurrentRenderFrame - PendingDemandReadbacks[0].EnqueueFrame, MAX_uint32 - 1u));
+
+	if (DynamicWindTracksHUD::WantsPipelineDiagnostics())
+	{
+		Snapshot.bPipelineDiagnosticsRequested = true;
+		Snapshot.bPipelineShadersAvailable = IsDebugPipelineActive();
+		if (Debug.PipelineCounters.Num() == DYNAMIC_WIND_DEBUG_NUM_COUNTERS)
+		{
+			Snapshot.PipelineCounters = Debug.PipelineCounters;
+			Snapshot.PipelineCountersAgeFrames = uint32(FMath::Min<uint64>(CurrentRenderFrame - Debug.PipelineCountersFrame, MAX_uint32 - 1u));
+		}
+	}
+
 	DynamicWindTracksHUD::Publish(MoveTemp(Snapshot));
 #endif
 }
+
+#if UE_ENABLE_DEBUG_DRAWING
+void FDynamicWindTransformProvider::EnqueueDebugPipelineReadback(FRDGBuilder& GraphBuilder, FRDGBufferRef DebugCountersRDG, bool bHasAssetAudit)
+{
+	// Diagnostics only; a bounded queue keeps a slow GPU from piling up staging buffers.
+	constexpr int32 MaxPendingPipelineReadbacks = 8;
+	if (Debug.PendingPipelineReadbacks.Num() >= MaxPendingPipelineReadbacks)
+	{
+		return;
+	}
+
+	FDynamicWindProviderDebugState::FPendingPipelineReadback& Pending = Debug.PendingPipelineReadbacks.AddDefaulted_GetRef();
+	Pending.Readback = MakeUnique<FRHIGPUBufferReadback>(TEXT("DynamicWind.Debug.PipelineCounters"));
+	Pending.NumBytes = int32(DebugCountersRDG->Desc.GetSize());
+	Pending.EnqueueFrame = GFrameNumberRenderThread;
+	Pending.bHasAssetAudit = bHasAssetAudit;
+	Pending.Generations.SetNumUninitialized(State.AssetStateEntries.GetMaxIndex());
+	for (int32 GenerationIndex = 0; GenerationIndex < Pending.Generations.Num(); ++GenerationIndex)
+	{
+		Pending.Generations[GenerationIndex] = State.AssetStateEntries.IsValidIndex(GenerationIndex) ? State.AssetStateEntries[GenerationIndex].Generation : 0u;
+	}
+
+	AddEnqueueCopyPass(GraphBuilder, Pending.Readback.Get(), DebugCountersRDG, uint32(Pending.NumBytes));
+}
+
+void FDynamicWindTransformProvider::DrainDebugPipelineReadbacks()
+{
+	while (!Debug.PendingPipelineReadbacks.IsEmpty() && Debug.PendingPipelineReadbacks[0].Readback->IsReady())
+	{
+		FDynamicWindProviderDebugState::FPendingPipelineReadback Done = MoveTemp(Debug.PendingPipelineReadbacks[0]);
+		Debug.PendingPipelineReadbacks.RemoveAt(0, EAllowShrinking::No);
+
+		const uint32* Data = static_cast<const uint32*>(Done.Readback->Lock(uint32(Done.NumBytes)));
+		if (!Data)
+		{
+			continue;
+		}
+
+		const int32 NumValues = Done.NumBytes / int32(sizeof(uint32));
+		if (NumValues >= DYNAMIC_WIND_DEBUG_NUM_COUNTERS)
+		{
+			Debug.PipelineCounters = TArray<uint32>(Data, DYNAMIC_WIND_DEBUG_NUM_COUNTERS);
+			Debug.PipelineCountersFrame = Done.EnqueueFrame;
+		}
+
+		const int32 NumAssets = Done.bHasAssetAudit ? (NumValues - DYNAMIC_WIND_DEBUG_NUM_COUNTERS) / DYNAMIC_WIND_DEBUG_ASSET_STRIDE : 0;
+		for (int32 AssetIndex = 0; AssetIndex < NumAssets; ++AssetIndex)
+		{
+			if (!State.AssetStateEntries.IsValidIndex(AssetIndex)
+				|| !Done.Generations.IsValidIndex(AssetIndex)
+				|| Done.Generations[AssetIndex] != State.AssetStateEntries[AssetIndex].Generation)
+			{
+				continue;
+			}
+
+			FState::FAssetStateEntry& Entry = State.AssetStateEntries[AssetIndex];
+			const uint32* AssetData = Data + DYNAMIC_WIND_DEBUG_NUM_COUNTERS + AssetIndex * DYNAMIC_WIND_DEBUG_ASSET_STRIDE;
+			Entry.Debug.OccupiedBits = AssetData[DYNAMIC_WIND_DEBUG_ASSET_OCCUPIED_BITS];
+			Entry.Debug.LeakedBits   = AssetData[DYNAMIC_WIND_DEBUG_ASSET_LEAKED_BITS];
+		}
+
+		Done.Readback->Unlock();
+	}
+}
+#endif
 
 void FDynamicWindTransformProvider::PerAssetDemandDrainReadbacks()
 {
@@ -1447,6 +1574,9 @@ void FDynamicWindTransformProvider::PerAssetDemandDrainReadbacks()
 				Entry.DemandUnmet = FMath::Max(Entry.DemandUnmet, Unmet);
 			}
 			Entry.HighWater = HighWater;
+#if UE_ENABLE_DEBUG_DRAWING
+			Entry.Debug.LastDemandReadbackFrame = GFrameNumberRenderThread;
+#endif
 		}
 
 		Done.Readback->Unlock();
@@ -1536,6 +1666,9 @@ void FDynamicWindTransformProvider::ReconcileAssetState(float DeltaSeconds)
 		if (Desired != Committed)
 		{
 			SkinningSceneExtension->RegisterUniqueAnimationCountOverride(Entry.BatchKey, DYNAMIC_WIND_DIRECTIONALITY_SLICES + Desired);
+#if UE_ENABLE_DEBUG_DRAWING
+			Entry.Debug.RequestedAnimationCount = DYNAMIC_WIND_DIRECTIONALITY_SLICES + Desired;
+#endif
 		}
 	}
 
@@ -1587,6 +1720,9 @@ void FDynamicWindTransformProvider::EnqueueDemandReadback(FRDGBuilder& GraphBuil
 	auto DemandReadback = MakeUnique<FRHIGPUBufferReadback>(TEXT("DynamicWind.PerAssetDemand"));
 	FRHIGPUBufferReadback* DemandReadbackRaw = DemandReadback.Get();
 	FPendingDemandReadback& DemandPending = PendingDemandReadbacks.Emplace_GetRef(MoveTemp(DemandReadback), DemandStride);
+#if UE_ENABLE_DEBUG_DRAWING
+	DemandPending.EnqueueFrame = GFrameNumberRenderThread;
+#endif
 	DemandPending.Generations.SetNumUninitialized(State.AssetStateEntries.GetMaxIndex());
 
 	for (int32 GenerationIndex = 0; GenerationIndex < DemandPending.Generations.Num(); ++GenerationIndex)
@@ -1721,7 +1857,7 @@ void FDynamicWindTransformProvider::RegisterProxy(
 #if UE_ENABLE_DEBUG_DRAWING
 		if (const USkinnedAsset* NamedAsset = ExtensionProxy->GetSkinnedAsset())
 		{
-			Entry.DebugAssetName = NamedAsset->GetFName();
+			Entry.Debug.AssetName = NamedAsset->GetFName();
 		}
 #endif
 
@@ -1938,8 +2074,10 @@ FDynamicWindResolvedBonePhysics DynamicWindResolveBonePhysics(
 
 	// Frequency and damping stay physical; only the equilibrium is scaled, so this moves amplitude alone.
 	// Full compensation cancels the multiplier-squared stiffening exactly.
-	const float Compensation = FMath::Clamp( CVarDynamicWindLengthAmplitudeCompensation.GetValueOnAnyThread(), 0.0f, 1.0f);
-	CurvatureGain = FMath::Pow(FrequencyMultiplier, 2.0f * Compensation) * FMath::Max(Params.AmplitudeCompensationScale, 0.0f);
+	const float Compensation = FMath::Clamp(bIsTrunkBone
+		? CVarDynamicWindTrunkStiffnessCompensation.GetValueOnAnyThread()
+		: CVarDynamicWindBranchStiffnessCompensation.GetValueOnAnyThread(), 0.0f, 1.0f);
+	CurvatureGain = FMath::Pow(FrequencyMultiplier, 2.0f * Compensation) * FMath::Max(Params.StiffnessCompensationScale, 0.0f);
 
 	// Bound the scale by the endpoints, so the whole ramp shifts together and the resolved base-to-tip
 	// ratio survives. Clamping each bone's seconds would pin an over-long ramp flat against the ceiling.
@@ -2139,8 +2277,7 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 		FVector3f CenterOfPressureOffset = MeshBone.SubtreeCenterOfPressureOffset;
 		float     LocalInertia           = MeshBone.SubtreeInertiaAboutCOM + MeshBone.SubtreeMass * SubtreeDistSqJoint_m;
 
-		const float ModalScale = FMath::Max(Params.InertiaScale, 1.0e-8f);
-		const float Inertia    = FMath::Max(ModalScale * FMath::Max(LocalInertia, 1.0e-8f), 1.0e-12f);
+		const float Inertia    = FMath::Max(LocalInertia, 1.0e-8f);
 		const float InvInertia = 1.0f / Inertia;
 		const float Omega      = 2.0f * UE_PI * TargetFreqHz;
 		const float RotationalStiffness = Omega * Omega * Inertia;
@@ -2481,7 +2618,7 @@ void FDynamicWindTransformProvider::RebuildForceHistory(double TimeSeconds)
 {
 	Forces.Reset(ForceSources.Num());
 #if UE_ENABLE_DEBUG_DRAWING
-	DebugForceSourceIds.Reset(ForceSources.Num());
+	Debug.ForceSourceIds.Reset(ForceSources.Num());
 #endif
 	ForceHistory.Reset();
 	TemporalEventData.Reset();
@@ -2494,7 +2631,7 @@ void FDynamicWindTransformProvider::RebuildForceHistory(double TimeSeconds)
 		{
 			Forces.Add(Force);
 #if UE_ENABLE_DEBUG_DRAWING
-			DebugForceSourceIds.Add(Source.SourceId);
+			Debug.ForceSourceIds.Add(Source.SourceId);
 #endif
 		}
 	}
@@ -2715,7 +2852,14 @@ class FDynamicWindHighWaterCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FDynamicWindHighWaterCS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindHighWaterCS, FGlobalShader);
 
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return DynamicWindShouldCompilePermutation(Parameters); }
+	using FPermutationDomain = TShaderPermutationDomain<FDynamicWindDebugPipelineDim>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return DynamicWindShouldCompilePermutation(Parameters)
+			&& DynamicWindShouldCompileDebugPipeline(PermutationVector.Get<FDynamicWindDebugPipelineDim>());
+	}
 
 	static constexpr uint32 ThreadGroupSize = 64;
 
@@ -2724,6 +2868,8 @@ class FDynamicWindHighWaterCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, HighWaterBitmap)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, HighWaterOut)
 		SHADER_PARAMETER(uint32, HighWaterNumAssets)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDynamicWindTrackSlot>, HighWaterTrackSlots)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, DebugCounters)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -2769,7 +2915,15 @@ class FDynamicWindChunkCullCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FDynamicWindChunkCullCS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindChunkCullCS, FGlobalShader);
 
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return DynamicWindShouldCompilePermutation(Parameters); }
+	class FExternalVolumeCullDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_EXTERNAL_VOLUME_CULL");
+	using FPermutationDomain = TShaderPermutationDomain<FExternalVolumeCullDim, FDynamicWindDebugPipelineDim>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return DynamicWindShouldCompilePermutation(Parameters)
+			&& DynamicWindShouldCompileDebugPipeline(PermutationVector.Get<FDynamicWindDebugPipelineDim>());
+	}
 
 	static constexpr uint32 ThreadGroupSize = 64;
 
@@ -2787,10 +2941,8 @@ class FDynamicWindChunkCullCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, NumExternalVolumes)
 		SHADER_PARAMETER_ARRAY(FUintVector4, ExternalVolumeRefineInfo, [DynamicWindMaxExternalVolumes])
 		SHADER_PARAMETER(uint32, ExternalVolumeMaxBlocksToWalk)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, DebugCounters)
 	END_SHADER_PARAMETER_STRUCT()
-
-	class FExternalVolumeCullDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_EXTERNAL_VOLUME_CULL");
-	using FPermutationDomain = TShaderPermutationDomain<FExternalVolumeCullDim>;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -2807,7 +2959,16 @@ class FDynamicWindInstanceCullCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FDynamicWindInstanceCullCS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindInstanceCullCS, FGlobalShader);
 
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return DynamicWindShouldCompilePermutation(Parameters); }
+	class FUseDeformingHintDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_USE_DEFORMING_HINT");
+	class FExternalVolumeCullDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_EXTERNAL_VOLUME_CULL");
+	using FPermutationDomain = TShaderPermutationDomain<FUseDeformingHintDim, FExternalVolumeCullDim, FDynamicWindDebugPipelineDim>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return DynamicWindShouldCompilePermutation(Parameters)
+			&& DynamicWindShouldCompileDebugPipeline(PermutationVector.Get<FDynamicWindDebugPipelineDim>());
+	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceHierarchyParameters, InstanceHierarchyParameters)
@@ -2830,11 +2991,10 @@ class FDynamicWindInstanceCullCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, NumExternalVolumes)
 		SHADER_PARAMETER_ARRAY(FUintVector4, ExternalVolumeRefineInfo, [DynamicWindMaxExternalVolumes])
 		SHADER_PARAMETER(uint32, ExternalVolumeMaxBlocksToWalk)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, DebugCounters)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint2>, DebugInstanceStates)
+		SHADER_PARAMETER(uint32, DebugInstanceStatesCapacity)
 	END_SHADER_PARAMETER_STRUCT()
-
-	class FUseDeformingHintDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_USE_DEFORMING_HINT");
-	class FExternalVolumeCullDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_EXTERNAL_VOLUME_CULL");
-	using FPermutationDomain = TShaderPermutationDomain<FUseDeformingHintDim, FExternalVolumeCullDim>;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -2890,7 +3050,14 @@ class FDynamicWindReconcileCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FDynamicWindReconcileCS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindReconcileCS, FGlobalShader);
 
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return DynamicWindShouldCompilePermutation(Parameters); }
+	using FPermutationDomain = TShaderPermutationDomain<FDynamicWindDebugPipelineDim>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return DynamicWindShouldCompilePermutation(Parameters)
+			&& DynamicWindShouldCompileDebugPipeline(PermutationVector.Get<FDynamicWindDebugPipelineDim>());
+	}
 
 	static constexpr uint32 ThreadGroupSize = 64;
 
@@ -2917,6 +3084,9 @@ class FDynamicWindReconcileCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, MaxPerSlotForces)
 		SHADER_PARAMETER(uint32, MaxPerSlotCapsules)
 		SHADER_PARAMETER(uint32, AssetIndexByPrimitiveSize)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, DebugCounters)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint2>, DebugInstanceStates)
+		SHADER_PARAMETER(uint32, DebugInstanceStatesCapacity)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -2933,7 +3103,14 @@ class FDynamicWindSweepCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FDynamicWindSweepCS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindSweepCS, FGlobalShader);
 
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return DynamicWindShouldCompilePermutation(Parameters); }
+	using FPermutationDomain = TShaderPermutationDomain<FDynamicWindDebugPipelineDim>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return DynamicWindShouldCompilePermutation(Parameters)
+			&& DynamicWindShouldCompileDebugPipeline(PermutationVector.Get<FDynamicWindDebugPipelineDim>());
+	}
 
 	static constexpr uint32 ThreadGroupSize = 64;
 
@@ -2950,6 +3127,7 @@ class FDynamicWindSweepCS : public FGlobalShader
 		SHADER_PARAMETER(float,  DeltaSeconds)
 		SHADER_PARAMETER(float,  GracePeriodSeconds)
 		SHADER_PARAMETER(float,  FadeDurationSeconds)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, DebugCounters)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -2994,11 +3172,51 @@ class FDynamicWindEmitTrackHeadersCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindEmitTrackHeadersCS, "/Plugin/DynamicWind/DynamicWindEmit.usf", "EmitTrackHeadersMain", SF_Compute);
 
+#if UE_ENABLE_DEBUG_DRAWING
+bool FDynamicWindTransformProvider::IsDebugPipelineActive() const
+{
+	if (!DynamicWindTracksHUD::WantsPipelineDiagnostics() && !IsDynamicWindDebugInstanceStateViewEnabled())
+	{
+		return false;
+	}
+
+	// A cook with DynamicWind.CompileDebugShaders=0 has no debug permutations. They are all gated by the same
+	// CVar, so probing one is enough to fall back to the plain permutations instead of asserting on lookup.
+	FDynamicWindReconcileCS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FDynamicWindDebugPipelineDim>(true);
+	return GetGlobalShaderMap(GMaxRHIShaderPlatform)->HasShader(&FDynamicWindReconcileCS::GetStaticType(), PermutationVector.ToDimensionValueId());
+}
+#endif
+
 void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider::FProviderContext& Context)
 {
 	DYNAMICWIND_STATS_DRAIN(StatsState);
 
 	PerAssetDemandDrainReadbacks();
+
+#if UE_ENABLE_DEBUG_DRAWING
+	const bool bDebugPipeline = IsDebugPipelineActive();
+	const bool bDebugInstanceStates = bDebugPipeline && IsDynamicWindDebugInstanceStateViewEnabled();
+	if (bDebugPipeline)
+	{
+		DrainDebugPipelineReadbacks();
+	}
+	else if (Debug.bPipelineWasActive)
+	{
+		// Drop the last session's captures and audit so re-enabling shows "waiting" rather than stale values.
+		Debug.PendingPipelineReadbacks.Reset();
+		Debug.PipelineCounters.Reset();
+		for (FState::FAssetStateEntry& Entry : State.AssetStateEntries)
+		{
+			Entry.Debug.OccupiedBits = INDEX_NONE;
+			Entry.Debug.LeakedBits = 0;
+		}
+	}
+	Debug.bPipelineWasActive = bDebugPipeline;
+#else
+	constexpr bool bDebugPipeline = false;
+	constexpr bool bDebugInstanceStates = false;
+#endif
 	PublishTracksSnapshot();
 	ProcessPendingOverrideRemovals();
 
@@ -3075,10 +3293,10 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 #if UE_ENABLE_DEBUG_DRAWING
 		if (bKeepOccupancyForDebug)
 		{
-			DebugExternalOccupancyBuffer = GraphBuilder.ConvertToExternalBuffer(ExternalOccupancyRDG);
+			Debug.ExternalOccupancyBuffer = GraphBuilder.ConvertToExternalBuffer(ExternalOccupancyRDG);
 			GraphBuilder.AddPostExecuteCallback([this]()
 			{
-				DebugExternalOccupancyBuffer.SafeRelease();
+				Debug.ExternalOccupancyBuffer.SafeRelease();
 			});
 		}
 #endif
@@ -3304,16 +3522,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			CullVolumes[WriteIdx++] = UE::DynamicWind::BuildForceCullVolume(Force, History, Events);
 		}
 
-#if UE_ENABLE_DEBUG_DRAWING
-		DebugForceCullVolumes.Reset(Forces.Num());
-		DebugForceCullVolumeEnds.Reset(Forces.Num());
-		for (uint32 ForceIndex = 0; ForceIndex < uint32(Forces.Num()); ++ForceIndex)
-		{
-			DebugForceCullVolumes.Add(CullVolumes[ForceIndex].PairingStart);
-			DebugForceCullVolumeEnds.Add(CullVolumes[ForceIndex].PairingEnd);
-		}
-#endif
-
 		for (const FDynamicWindPushCapsule& Capsule : PushCapsules)
 		{
 			CullVolumes[WriteIdx].PairingStart = FVector4f(Capsule.A.X, Capsule.A.Y, Capsule.A.Z, Capsule.Radius);
@@ -3322,6 +3530,11 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			CullVolumes[WriteIdx].PromotionEnd = CullVolumes[WriteIdx].PairingEnd;
 			++WriteIdx;
 		}
+
+#if UE_ENABLE_DEBUG_DRAWING
+		Debug.CullVolumes.Reset(int32(NumCullVolumes));
+		Debug.CullVolumes.Append(CullVolumes.GetData(), int32(NumCullVolumes));
+#endif
 	}
 
 	uint32 NumPrimitivesMax = 0;
@@ -3552,6 +3765,22 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		}
 	}
 
+	// Pipeline diagnostics: global stage counters followed by the per-asset occupancy audit.
+	FRDGBufferRef DebugCountersRDG              = nullptr;
+	FRDGBufferUAVRef DebugCountersUAV           = nullptr;
+	FRDGBufferUAVRef DebugInstanceStatesUAV     = nullptr;
+	uint32 DebugInstanceStatesCapacity          = 0;
+	if (bDebugPipeline)
+	{
+		const uint32 NumDebugCounters = DYNAMIC_WIND_DEBUG_NUM_COUNTERS
+			+ uint32(State.AssetStateEntries.GetMaxIndex()) * DYNAMIC_WIND_DEBUG_ASSET_STRIDE;
+		FRDGBufferDesc DebugCountersDesc = FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumDebugCounters);
+		DebugCountersDesc.Usage |= EBufferUsageFlags::SourceCopy;
+		DebugCountersRDG = GraphBuilder.CreateBuffer(DebugCountersDesc, TEXT("DynamicWind.Debug.PipelineCounters"));
+		DebugCountersUAV = GraphBuilder.CreateUAV(DebugCountersRDG, PF_R32_UINT);
+		AddClearUAVPass(GraphBuilder, DebugCountersUAV, 0u, ComputePassFlags);
+	}
+
 	if (bRunCullAndReconcile)
 	{
 		MaxVisibleInstances     = TotalInstances;
@@ -3561,6 +3790,32 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		VisibleInstancesRDG = GraphBuilder.CreateBuffer(
 			FRDGBufferDesc::CreateStructuredDesc(sizeof(FDynamicWindVisibleInstance), FMath::Max(1u, MaxVisibleInstances)),
 			TEXT("DynamicWind.VisibleInstances"));
+
+		if (bDebugPipeline)
+		{
+			// Reconcile writes visible entries at their visible index in the first half; cull appends the
+			// instances the deforming hint rejected into the second half. With only the counters requested
+			// (tracks HUD), the debug permutations still bind the buffer but a zero capacity skips every write.
+			DebugInstanceStatesCapacity = bDebugInstanceStates ? FMath::Max(1u, MaxVisibleInstances * 2u) : 0u;
+			const uint32 NumDebugInstanceStates = FMath::Max(1u, DebugInstanceStatesCapacity);
+			FRDGBufferRef DebugInstanceStatesRDG = GraphBuilder.CreateBuffer(
+				FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector2), NumDebugInstanceStates),
+				TEXT("DynamicWind.Debug.InstanceStates"));
+			DebugInstanceStatesUAV = GraphBuilder.CreateUAV(DebugInstanceStatesRDG);
+
+#if UE_ENABLE_DEBUG_DRAWING
+			if (bDebugInstanceStates)
+			{
+				AddClearUAVPass(GraphBuilder, DebugInstanceStatesUAV, 0u, ComputePassFlags);
+				Debug.InstanceStatesBuffer = GraphBuilder.ConvertToExternalBuffer(DebugInstanceStatesRDG);
+				Debug.InstanceStatesCapacity = NumDebugInstanceStates;
+				GraphBuilder.AddPostExecuteCallback([this]()
+				{
+					Debug.InstanceStatesBuffer.SafeRelease();
+				});
+			}
+#endif
+		}
 
 		ForceBufferRDG = CreateStructuredBuffer(GraphBuilder, TEXT("DynamicWind.Forces"), Forces, ERDGInitialDataFlags::NoCopy);
 		ForceHistoryBufferRDG = UploadOrResizeStructuredBuffer(GraphBuilder, ForceHistoryBuffer, ForceHistoryUploader, ForceHistory.Num());
@@ -3714,8 +3969,11 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		SweepPassParameters->DeltaSeconds       = DeltaSeconds;
 		SweepPassParameters->GracePeriodSeconds  = GracePeriodSeconds;
 		SweepPassParameters->FadeDurationSeconds = FadeDurationSeconds;
+		SweepPassParameters->DebugCounters       = DebugCountersUAV;
 
-		TShaderMapRef<FDynamicWindSweepCS> SweepShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+		FDynamicWindSweepCS::FPermutationDomain SweepPermutation;
+		SweepPermutation.Set<FDynamicWindDebugPipelineDim>(bDebugPipeline);
+		TShaderMapRef<FDynamicWindSweepCS> SweepShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), SweepPermutation);
 		FComputeShaderUtils::AddPass(GraphBuilder,
 			RDG_EVENT_NAME("DynamicWind.Sweep"),
 			ComputePassFlags,
@@ -3769,6 +4027,8 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 				FDynamicWindChunkCullCS::FPermutationDomain ChunkCullPermutation;
 				ChunkCullPermutation.Set<FDynamicWindChunkCullCS::FExternalVolumeCullDim>(bExternalVolumeCull);
+				ChunkCullPermutation.Set<FDynamicWindDebugPipelineDim>(bDebugPipeline);
+				ChunkPassParameters->DebugCounters = DebugCountersUAV;
 				TShaderMapRef<FDynamicWindChunkCullCS> ChunkCullShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ChunkCullPermutation);
 				FComputeShaderUtils::AddPass(GraphBuilder,
 					RDG_EVENT_NAME("DynamicWind.ChunkCull [Chunks: %u]", NumAllocatedChunks),
@@ -3803,6 +4063,10 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			FDynamicWindInstanceCullCS::FPermutationDomain InstanceCullPermutation;
 			InstanceCullPermutation.Set<FDynamicWindInstanceCullCS::FUseDeformingHintDim>(bUseDeformingHint);
 			InstanceCullPermutation.Set<FDynamicWindInstanceCullCS::FExternalVolumeCullDim>(bExternalVolumeCull);
+			InstanceCullPermutation.Set<FDynamicWindDebugPipelineDim>(bDebugPipeline);
+			InstancePassParameters->DebugCounters       = DebugCountersUAV;
+			InstancePassParameters->DebugInstanceStates = DebugInstanceStatesUAV;
+			InstancePassParameters->DebugInstanceStatesCapacity = DebugInstanceStatesCapacity;
 
 			TShaderMapRef<FDynamicWindInstanceCullCS> InstanceCullShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), InstanceCullPermutation);
 			FComputeShaderUtils::AddPass(GraphBuilder,
@@ -3835,8 +4099,13 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		ReconcilePassParameters->NumCullVolumes       = NumCullVolumes;
 		ReconcilePassParameters->MaxPerSlotForces     = MaxPerSlotForcesTotal;
 		ReconcilePassParameters->MaxPerSlotCapsules   = MaxPerSlotCapsulesTotal;
+		ReconcilePassParameters->DebugCounters        = DebugCountersUAV;
+		ReconcilePassParameters->DebugInstanceStates  = DebugInstanceStatesUAV;
+		ReconcilePassParameters->DebugInstanceStatesCapacity = DebugInstanceStatesCapacity;
 
-		TShaderMapRef<FDynamicWindReconcileCS> ReconcileShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+		FDynamicWindReconcileCS::FPermutationDomain ReconcilePermutation;
+		ReconcilePermutation.Set<FDynamicWindDebugPipelineDim>(bDebugPipeline);
+		TShaderMapRef<FDynamicWindReconcileCS> ReconcileShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), ReconcilePermutation);
 		FComputeShaderUtils::AddPass(GraphBuilder,
 			RDG_EVENT_NAME("DynamicWind.Reconcile"),
 			ComputePassFlags,
@@ -3845,6 +4114,9 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 	}
 
+#if UE_ENABLE_DEBUG_DRAWING
+	const bool bDebugAssetAudit = bDebugPipeline && bDemandBufferValid && AssetInfosRDG && SlotBitmapRDG;
+#endif
 	if (bDemandBufferValid && AssetInfosRDG && SlotBitmapRDG)
 	{
 		const uint32 NumHighWaterAssets = uint32(State.AssetStateEntries.GetMaxIndex());
@@ -3853,8 +4125,12 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		HighWaterParams->HighWaterBitmap     = GraphBuilder.CreateSRV(SlotBitmapRDG);
 		HighWaterParams->HighWaterOut        = PerAssetDemandUAV;
 		HighWaterParams->HighWaterNumAssets  = NumHighWaterAssets;
+		HighWaterParams->HighWaterTrackSlots = bDebugPipeline ? GraphBuilder.CreateSRV(TrackSlotsRDG) : nullptr;
+		HighWaterParams->DebugCounters       = DebugCountersUAV;
 
-		TShaderMapRef<FDynamicWindHighWaterCS> HighWaterShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+		FDynamicWindHighWaterCS::FPermutationDomain HighWaterPermutation;
+		HighWaterPermutation.Set<FDynamicWindDebugPipelineDim>(bDebugPipeline);
+		TShaderMapRef<FDynamicWindHighWaterCS> HighWaterShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), HighWaterPermutation);
 		FComputeShaderUtils::AddPass(GraphBuilder,
 			RDG_EVENT_NAME("DynamicWind.HighWater"),
 			ComputePassFlags,
@@ -3947,6 +4223,17 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				GET_SCALAR_ARRAY_ELEMENT(PassParameters->ExternalVelocityToMeters, ExternalIndex) = ExternalVolume.VelocityToMeters;
 			}
 
+			// The volume permutation declares every texture slot, so the ones past the count need a binding.
+			if (ExternalVolumeCount > 0)
+			{
+				FRDGTextureSRVRef DummyVolumeSRV = GraphBuilder.CreateSRV(GSystemTextures.GetVolumetricBlackDummy(GraphBuilder));
+				for (int32 ExternalIndex = int32(ExternalVolumeCount); ExternalIndex < DynamicWindMaxExternalVolumes; ++ExternalIndex)
+				{
+					PassParameters->ExternalVolumeTextures[ExternalIndex] = DummyVolumeSRV;
+				}
+			}
+			PassParameters->NumExternalVolumes = ExternalVolumeCount;
+
 			PassParameters->Time                   = float(TimeSeconds);
 			PassParameters->DeltaTime              = DeltaSeconds;
 			PassParameters->WindSpeed              = WindSpeed;
@@ -3959,7 +4246,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 			FDynamicWindIntegrateCS::FPermutationDomain Permutation;
 			Permutation.Set<FDynamicWindIntegrateCS::FForceModeDim>(FMath::Clamp(CVarDynamicWindMode.GetValueOnAnyThread(), 0, 1) == 1);
-			Permutation.Set<FDynamicWindIntegrateCS::FExternalVolumeCountDim>(int32(ExternalVolumeCount));
+			Permutation.Set<FDynamicWindIntegrateCS::FExternalVolumesDim>(ExternalVolumeCount > 0);
 			Permutation.Set<FDynamicWindIntegrateCS::FDirectionalTorsionDim>(CVarDynamicWindDirectionalTorsion.GetValueOnAnyThread() != 0);
 
 			TShaderMapRef<FDynamicWindIntegrateCS> IntegrateShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), Permutation);
@@ -4037,6 +4324,13 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	{
 		EnqueueDemandReadback(GraphBuilder, PerAssetDemandRDG);
 	}
+
+#if UE_ENABLE_DEBUG_DRAWING
+	if (DebugCountersRDG)
+	{
+		EnqueueDebugPipelineReadback(GraphBuilder, DebugCountersRDG, bDebugAssetAudit);
+	}
+#endif
 
 #if STATS
 	SET_DWORD_STAT(STAT_DynamicWind_ActiveForces,        uint32(Forces.Num()));

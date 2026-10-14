@@ -35,7 +35,13 @@ namespace DynamicWindDebug
 
 	static TAutoConsoleVariable<int32> CVarArrowMode(
 		TEXT("DynamicWind.Debug.Arrow.Mode"), 0,
-		TEXT("Force debug mode: 0 = field arrows, 1 = propagation history samples, 2 = conservative cull volumes."),
+		TEXT("Force debug mode: 0 = field arrows, 1 = propagation history samples, 2 = pairing cull volumes (see DynamicWind.Debug.CullVolumes)."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<int32> CVarCullVolumes(
+		TEXT("DynamicWind.Debug.CullVolumes"), 0,
+		TEXT("Draw the volumes the GPU cull tests. 0 = off, 1 = pairing volumes (orange: chunk cull and force pairing, ")
+		TEXT("including propagated history), 2 = promotion volumes (green: which instances may claim a track), 3 = both."),
 		ECVF_RenderThreadSafe);
 
 	static TAutoConsoleVariable<bool> CVarForceHistoryEnable(
@@ -130,6 +136,20 @@ namespace DynamicWindDebug
 		TEXT("DynamicWind.Debug.Ring.ActiveSeconds"), 0.05f,
 		TEXT("A ring is drawn as actively driven (instance colour) if it was force-driven within this many seconds; ")
 		TEXT("beyond that it is coasting through the grace window (transitioning colour) until the fade flag flips it to the decay colour."),
+		ECVF_RenderThreadSafe);
+
+	// --- Instance state - DynamicWind.Debug.InstanceState.* ---
+	static TAutoConsoleVariable<bool> CVarInstanceStateEnable(
+		TEXT("DynamicWind.Debug.InstanceState"), false,
+		TEXT("Draw a cross at every instance the cull or reconcile touched this frame, coloured by outcome: grey = rejected ")
+		TEXT("by the deforming hint, orange = pairing only, red = promotable but the pool was full, magenta = promotable ")
+		TEXT("but the hash insert failed, white = owns a track, yellow = evicted by a pool trim. Switches the pipeline ")
+		TEXT("passes to their debug permutations."),
+		ECVF_RenderThreadSafe);
+
+	static TAutoConsoleVariable<float> CVarInstanceStateSize(
+		TEXT("DynamicWind.Debug.InstanceState.Size"), 60.0f,
+		TEXT("Half-length (cm) of each arm of the instance-state cross, drawn at the instance's bounds centre."),
 		ECVF_RenderThreadSafe);
 
 	// --- Occupancy - DynamicWind.Debug.Occupancy.* ---
@@ -317,6 +337,17 @@ bool IsDynamicWindDebugOccupancyViewEnabled()
 	return DynamicWindDebug::CVarOccupancyEnable.GetValueOnRenderThread();
 }
 
+bool IsDynamicWindDebugInstanceStateViewEnabled()
+{
+	return DynamicWindDebug::CVarInstanceStateEnable.GetValueOnRenderThread();
+}
+
+// Debug view shaders stay out of cooks built with DynamicWind.CompileDebugShaders=0; see SubscribeToPostProcessingPass.
+static bool ShouldCompileDynamicWindDebugViewShader(const FGlobalShaderPermutationParameters& Parameters)
+{
+	return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6) && ShouldCompileDynamicWindDebugShaders();
+}
+
 class FDynamicWindDebugArrowVS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FDynamicWindDebugArrowVS);
@@ -328,7 +359,7 @@ class FDynamicWindDebugArrowVS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6);
+		return ShouldCompileDynamicWindDebugViewShader(Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -367,7 +398,7 @@ class FDynamicWindDebugForceLineVS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6);
+		return ShouldCompileDynamicWindDebugViewShader(Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -393,7 +424,7 @@ class FDynamicWindDebugRingVS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6);
+		return ShouldCompileDynamicWindDebugViewShader(Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -425,7 +456,7 @@ class FDynamicWindDebugColorPS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6);
+		return ShouldCompileDynamicWindDebugViewShader(Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -448,6 +479,38 @@ END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDynamicWindDebugForceLinePassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicWindDebugForceLineVS::FParameters, VS)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicWindDebugColorPS::FParameters, PS)
+END_SHADER_PARAMETER_STRUCT()
+
+class FDynamicWindDebugInstanceStateVS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FDynamicWindDebugInstanceStateVS);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicWindDebugInstanceStateVS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return ShouldCompileDynamicWindDebugViewShader(Parameters);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
+		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
+	}
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUScene)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, InstanceStates)
+		SHADER_PARAMETER(uint32, NumInstanceStates)
+		SHADER_PARAMETER(float, InstanceStateSize)
+	END_SHADER_PARAMETER_STRUCT()
+};
+
+BEGIN_SHADER_PARAMETER_STRUCT(FDynamicWindDebugInstanceStatePassParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicWindDebugInstanceStateVS::FParameters, VS)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicWindDebugColorPS::FParameters, PS)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -549,6 +612,7 @@ static void AddDynamicWindDebugForceLinePass(
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindDebugArrowVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "DebugArrowVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindDebugForceLineVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "ForceDebugLineVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindDebugRingVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "DebugRingVS", SF_Vertex);
+IMPLEMENT_GLOBAL_SHADER(FDynamicWindDebugInstanceStateVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "DebugInstanceStateVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindDebugColorPS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "DebugColorPS", SF_Pixel);
 
 // --- Occupancy volume ---------------------------------------------------------------------------
@@ -560,7 +624,7 @@ class FDynamicWindDebugOccupancyVolumeVS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6);
+		return ShouldCompileDynamicWindDebugViewShader(Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -605,7 +669,7 @@ class FDynamicWindFocusCollectCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6);
+		return ShouldCompileDynamicWindDebugViewShader(Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -665,16 +729,18 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDynamicWindFocusBoneVSParameters, )
 	SHADER_PARAMETER(FVector3f, SectionRingColor)
 	SHADER_PARAMETER(FVector3f, AreaRingColor)
 	SHADER_PARAMETER(FVector3f, MassColor)
+	SHADER_PARAMETER(uint32, FocusMode)
 END_SHADER_PARAMETER_STRUCT()
 
-class FDynamicWindFocusSwayVS : public FGlobalShader
+// Every bone gizmo shares one vertex shader; FocusMode picks the gizmo per draw.
+class FDynamicWindFocusBoneVS : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FDynamicWindFocusSwayVS);
-	SHADER_USE_PARAMETER_STRUCT(FDynamicWindFocusSwayVS, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FDynamicWindFocusBoneVS);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicWindFocusBoneVS, FGlobalShader);
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6);
+		return ShouldCompileDynamicWindDebugViewShader(Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -687,75 +753,6 @@ class FDynamicWindFocusSwayVS : public FGlobalShader
 
 	using FParameters = FDynamicWindFocusBoneVSParameters;
 };
-
-class FDynamicWindFocusJointRingVS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FDynamicWindFocusJointRingVS);
-	SHADER_USE_PARAMETER_STRUCT(FDynamicWindFocusJointRingVS, FGlobalShader);
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6);
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
-		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
-		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
-	}
-
-	using FParameters = FDynamicWindFocusBoneVSParameters;
-};
-
-class FDynamicWindFocusFlutterVS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FDynamicWindFocusFlutterVS);
-	SHADER_USE_PARAMETER_STRUCT(FDynamicWindFocusFlutterVS, FGlobalShader);
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6);
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
-		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
-		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
-	}
-
-	using FParameters = FDynamicWindFocusBoneVSParameters;
-};
-
-#define DYNAMIC_WIND_DECLARE_FOCUS_RING_VS(ClassName)                                                       \
-	class ClassName : public FGlobalShader                                                                  \
-	{                                                                                                       \
-		DECLARE_GLOBAL_SHADER(ClassName);                                                                   \
-		SHADER_USE_PARAMETER_STRUCT(ClassName, FGlobalShader);                                              \
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)           \
-		{                                                                                                   \
-			return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM6);                      \
-		}                                                                                                   \
-		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters,       \
-			FShaderCompilerEnvironment& OutEnvironment)                                                      \
-		{                                                                                                   \
-			FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);                         \
-			OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);                                  \
-			OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);                           \
-			OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);                                                \
-		}                                                                                                   \
-		using FParameters = FDynamicWindFocusBoneVSParameters;                                              \
-	};
-
-DYNAMIC_WIND_DECLARE_FOCUS_RING_VS(FDynamicWindFocusAreaRingVS)
-DYNAMIC_WIND_DECLARE_FOCUS_RING_VS(FDynamicWindFocusMassRingVS)
-DYNAMIC_WIND_DECLARE_FOCUS_RING_VS(FDynamicWindFocusFreqHeatVS)
-DYNAMIC_WIND_DECLARE_FOCUS_RING_VS(FDynamicWindFocusSettleHeatVS)
-
-#undef DYNAMIC_WIND_DECLARE_FOCUS_RING_VS
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDynamicWindFocusBonePassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicWindFocusBoneVSParameters, VS)
@@ -763,13 +760,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDynamicWindFocusBonePassParameters, )
 END_SHADER_PARAMETER_STRUCT()
 
 IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusCollectCS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusCollectCS", SF_Compute);
-IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusSwayVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusSwayVS", SF_Vertex);
-IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusFlutterVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusFlutterVS", SF_Vertex);
-IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusJointRingVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusJointRingVS", SF_Vertex);
-IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusAreaRingVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusAreaRingVS", SF_Vertex);
-IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusMassRingVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusMassRingVS", SF_Vertex);
-IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusFreqHeatVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusFreqHeatVS", SF_Vertex);
-IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusSettleHeatVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusSettleHeatVS", SF_Vertex);
+IMPLEMENT_GLOBAL_SHADER(FDynamicWindFocusBoneVS, "/Plugin/DynamicWind/DynamicWindDebugView.usf", "FocusBoneVS", SF_Vertex);
 
 FDynamicWindDebugViewExtension::FDynamicWindDebugViewExtension(const FAutoRegister& AutoRegister)
 	: FSceneViewExtensionBase(AutoRegister)
@@ -799,8 +790,17 @@ void FDynamicWindDebugViewExtension::SubscribeToPostProcessingPass(EPostProcessi
 		|| DynamicWindDebug::CVarBoneEnable.GetValueOnAnyThread() || DynamicWindDebug::CVarBodyEnable.GetValueOnAnyThread()
 		|| DynamicWindDebug::CVarVolumeArrowEnable.GetValueOnAnyThread()
 		|| DynamicWindDebug::CVarOccupancyEnable.GetValueOnAnyThread()
-		|| DynamicWindDebug::CVarForceHistoryEnable.GetValueOnAnyThread())
+		|| DynamicWindDebug::CVarForceHistoryEnable.GetValueOnAnyThread()
+		|| DynamicWindDebug::CVarCullVolumes.GetValueOnAnyThread() != 0
+		|| DynamicWindDebug::CVarInstanceStateEnable.GetValueOnAnyThread())
 	{
+		// Cooks built with DynamicWind.CompileDebugShaders=0 have none of the debug view shaders, and a missing
+		// shader asserts on lookup. They share one gate and every draw uses the color pixel shader, so probe that.
+		if (!GetGlobalShaderMap(View.GetShaderPlatform())->HasShader(&FDynamicWindDebugColorPS::GetStaticType(), 0))
+		{
+			return;
+		}
+
 		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FDynamicWindDebugViewExtension::PostProcessPass_RenderThread));
 	}
 }
@@ -846,11 +846,15 @@ FScreenPassTexture FDynamicWindDebugViewExtension::PostProcessPass_RenderThread(
 		|| (bForceHistoryEnabled && DynamicWindDebug::CVarForceHistoryWorldOverlay.GetValueOnRenderThread());
 	if (bDrawHistoryVolumes)
 	{
-		RenderForceDiagnostics(GraphBuilder, View, Output, *Provider, 1);
+		RenderForceHistoryVolumes(GraphBuilder, View, Output, *Provider);
 	}
-	if (bArrowEnabled && ForceDebugMode == 2)
+
+	const int32 CullVolumeMode = FMath::Clamp(DynamicWindDebug::CVarCullVolumes.GetValueOnRenderThread(), 0, 3);
+	const bool bDrawPairingVolumes = (CullVolumeMode & 1) != 0 || (bArrowEnabled && ForceDebugMode == 2);
+	const bool bDrawPromotionVolumes = (CullVolumeMode & 2) != 0;
+	if (bDrawPairingVolumes || bDrawPromotionVolumes)
 	{
-		RenderForceDiagnostics(GraphBuilder, View, Output, *Provider, 2);
+		RenderCullVolumes(GraphBuilder, View, Output, *Provider, bDrawPairingVolumes, bDrawPromotionVolumes);
 	}
 	if (bForceHistoryEnabled)
 	{
@@ -870,6 +874,11 @@ FScreenPassTexture FDynamicWindDebugViewExtension::PostProcessPass_RenderThread(
 	if (DynamicWindDebug::CVarRingEnable.GetValueOnRenderThread())
 	{
 		RenderInstanceRings(GraphBuilder, View, Output, *Provider);
+	}
+
+	if (DynamicWindDebug::CVarInstanceStateEnable.GetValueOnRenderThread())
+	{
+		RenderInstanceStates(GraphBuilder, View, Output, *Provider);
 	}
 
 	// The bone view and the body rings share one slot collection and buffer setup, so a single entry
@@ -980,100 +989,156 @@ void FDynamicWindDebugViewExtension::RenderForceArrows(FRDGBuilder& GraphBuilder
 		VertexShader, PixelShader, PassParameters, Output.ViewRect, NumArrows);
 }
 
-void FDynamicWindDebugViewExtension::RenderForceDiagnostics(
-	FRDGBuilder& GraphBuilder,
-	const FSceneView& View,
-	const FScreenPassRenderTarget& Output,
-	const FDynamicWindTransformProvider& Provider,
-	int32 Mode)
+namespace DynamicWindDebug
 {
-	TArray<FVector4f> Vertices;
-	auto AddLine = [&Vertices](const FVector3f& A, const FVector3f& B, float Color)
+	/** Line list for AddDynamicWindDebugForceLinePass. W carries the turbo colormap coordinate. */
+	struct FLineBuilder
 	{
-		Vertices.Add(FVector4f(A, Color));
-		Vertices.Add(FVector4f(B, Color));
-	};
-	auto AddCircle = [&AddLine](const FVector3f& Center, const FVector3f& AxisA, const FVector3f& AxisB, float Radius, float Color)
-	{
-		constexpr int32 Segments = 32;
-		FVector3f Previous = Center + AxisA * Radius;
-		for (int32 Segment = 1; Segment <= Segments; ++Segment)
+		TArray<FVector4f> Vertices;
+
+		void AddLine(const FVector3f& A, const FVector3f& B, float Color)
 		{
-			const float Angle = 2.0f * UE_PI * float(Segment) / float(Segments);
-			const FVector3f Current = Center + (AxisA * FMath::Cos(Angle) + AxisB * FMath::Sin(Angle)) * Radius;
-			AddLine(Previous, Current, Color);
-			Previous = Current;
+			Vertices.Add(FVector4f(A, Color));
+			Vertices.Add(FVector4f(B, Color));
 		}
-	};
-	auto AddSphere = [&AddCircle](const FVector3f& Center, float Radius, float Color)
-	{
-		AddCircle(Center, FVector3f::UnitX(), FVector3f::UnitY(), Radius, Color);
-		AddCircle(Center, FVector3f::UnitX(), FVector3f::UnitZ(), Radius, Color);
-		AddCircle(Center, FVector3f::UnitY(), FVector3f::UnitZ(), Radius, Color);
-	};
 
-	if (Mode == 1)
-	{
-		const TArray<FDynamicWindForce>& Forces = Provider.GetForces();
-		const TArray<FDynamicWindForceHistorySample>& History = Provider.GetForceHistory();
-		for (int32 ForceIndex = 0; ForceIndex < Forces.Num(); ++ForceIndex)
+		void AddCircle(const FVector3f& Center, const FVector3f& AxisA, const FVector3f& AxisB, float Radius, float Color)
 		{
-			const FDynamicWindForce& Force = Forces[ForceIndex];
-			const uint32 Offset = GetForceHistoryOffset(Force);
-			const uint32 Count = GetForceHistoryCount(Force);
-			if (Count == 0u || Offset + Count > uint32(History.Num()))
+			constexpr int32 Segments = 32;
+			FVector3f Previous = Center + AxisA * Radius;
+			for (int32 Segment = 1; Segment <= Segments; ++Segment)
 			{
-				continue;
-			}
-
-			for (uint32 SampleIndex = 0; SampleIndex < Count; ++SampleIndex)
-			{
-				const FDynamicWindForceHistorySample& Sample = History[Offset + SampleIndex];
-				if (FMath::IsNearlyZero(Sample.Strength))
-				{
-					continue;
-				}
-				const float Color = Count > 1u ? float(SampleIndex) / float(Count - 1u) : 1.0f;
-				AddSphere(Sample.Origin, Sample.Radius, Color);
-				if (SampleIndex > 0u && !FMath::IsNearlyZero(History[Offset + SampleIndex - 1u].Strength))
-				{
-					AddLine(History[Offset + SampleIndex - 1u].Origin, Sample.Origin, Color);
-				}
+				const float Angle = 2.0f * UE_PI * float(Segment) / float(Segments);
+				const FVector3f Current = Center + (AxisA * FMath::Cos(Angle) + AxisB * FMath::Sin(Angle)) * Radius;
+				AddLine(Previous, Current, Color);
+				Previous = Current;
 			}
 		}
-	}
-	else
-	{
-		const TArray<FVector4f>& CullVolumes = Provider.GetDebugForceCullVolumes();
-		const TArray<FVector4f>& CullEnds = Provider.GetDebugForceCullVolumeEnds();
-		for (int32 ForceIndex = 0; ForceIndex < CullVolumes.Num() && CullEnds.IsValidIndex(ForceIndex); ++ForceIndex)
+
+		void AddSphere(const FVector3f& Center, float Radius, float Color)
 		{
-			const FVector3f Start(CullVolumes[ForceIndex]);
-			const FVector3f End(CullEnds[ForceIndex]);
-			const float Radius = CullVolumes[ForceIndex].W;
-			const FVector3f Segment = End - Start;
+			AddCircle(Center, FVector3f::UnitX(), FVector3f::UnitY(), Radius, Color);
+			AddCircle(Center, FVector3f::UnitX(), FVector3f::UnitZ(), Radius, Color);
+			AddCircle(Center, FVector3f::UnitY(), FVector3f::UnitZ(), Radius, Color);
+		}
+
+		/** Draws a volume in the cull's (StartRadius, End) encoding: End.w >= 0 is a cone, otherwise a capsule. */
+		void AddCullVolume(const FVector4f& StartRadius, const FVector4f& End, float Color)
+		{
+			const FVector3f Start(StartRadius);
+			const FVector3f EndPosition(End);
+			const float Radius = StartRadius.W;
+			const FVector3f Segment = EndPosition - Start;
 			const float Length = Segment.Size();
 			if (Length <= UE_KINDA_SMALL_NUMBER)
 			{
-				AddSphere(Start, Radius, 0.85f);
-				continue;
+				AddSphere(Start, Radius, Color);
+				return;
 			}
+
 			const FVector3f Axis = Segment / Length;
 			const FVector3f Reference = FMath::Abs(Axis.Z) < 0.99f ? FVector3f::UnitZ() : FVector3f::UnitY();
 			const FVector3f SideA = FVector3f::CrossProduct(Axis, Reference).GetSafeNormal();
 			const FVector3f SideB = FVector3f::CrossProduct(Axis, SideA).GetSafeNormal();
-			AddCircle(Start, SideA, SideB, Radius, 0.85f);
-			AddCircle(End, SideA, SideB, Radius, 0.85f);
+
+			if (End.W >= 0.0f)
+			{
+				// The cull clips the cone to a sphere of Radius around the apex, so the rim sits on that sphere.
+				const float CosHalfAngle = FMath::Clamp(End.W, 0.0f, 1.0f);
+				const float SinHalfAngle = FMath::Sqrt(1.0f - CosHalfAngle * CosHalfAngle);
+				const FVector3f RimCenter = Start + Axis * (Radius * CosHalfAngle);
+				const float RimRadius = Radius * SinHalfAngle;
+				AddCircle(RimCenter, SideA, SideB, RimRadius, Color);
+				for (int32 SideIndex = 0; SideIndex < 4; ++SideIndex)
+				{
+					const float Angle = 0.5f * UE_PI * float(SideIndex);
+					const FVector3f RimOffset = (SideA * FMath::Cos(Angle) + SideB * FMath::Sin(Angle)) * RimRadius;
+					AddLine(Start, RimCenter + RimOffset, Color);
+				}
+				return;
+			}
+
+			AddSphere(Start, Radius, Color);
+			AddSphere(EndPosition, Radius, Color);
+			AddCircle(Start, SideA, SideB, Radius, Color);
+			AddCircle(EndPosition, SideA, SideB, Radius, Color);
 			for (int32 SideIndex = 0; SideIndex < 4; ++SideIndex)
 			{
 				const float Angle = 0.5f * UE_PI * float(SideIndex);
 				const FVector3f Offset = (SideA * FMath::Cos(Angle) + SideB * FMath::Sin(Angle)) * Radius;
-				AddLine(Start + Offset, End + Offset, 0.85f);
+				AddLine(Start + Offset, EndPosition + Offset, Color);
+			}
+		}
+	};
+
+	constexpr float PairingVolumeColor = 0.85f;
+	constexpr float PromotionVolumeColor = 0.35f;
+}
+
+void FDynamicWindDebugViewExtension::RenderForceHistoryVolumes(
+	FRDGBuilder& GraphBuilder,
+	const FSceneView& View,
+	const FScreenPassRenderTarget& Output,
+	const FDynamicWindTransformProvider& Provider)
+{
+	DynamicWindDebug::FLineBuilder Lines;
+
+	const TArray<FDynamicWindForce>& Forces = Provider.GetForces();
+	const TArray<FDynamicWindForceHistorySample>& History = Provider.GetForceHistory();
+	for (int32 ForceIndex = 0; ForceIndex < Forces.Num(); ++ForceIndex)
+	{
+		const FDynamicWindForce& Force = Forces[ForceIndex];
+		const uint32 Offset = GetForceHistoryOffset(Force);
+		const uint32 Count = GetForceHistoryCount(Force);
+		if (Count == 0u || Offset + Count > uint32(History.Num()))
+		{
+			continue;
+		}
+
+		for (uint32 SampleIndex = 0; SampleIndex < Count; ++SampleIndex)
+		{
+			const FDynamicWindForceHistorySample& Sample = History[Offset + SampleIndex];
+			if (FMath::IsNearlyZero(Sample.Strength))
+			{
+				continue;
+			}
+			const float Color = Count > 1u ? float(SampleIndex) / float(Count - 1u) : 1.0f;
+			Lines.AddSphere(Sample.Origin, Sample.Radius, Color);
+			if (SampleIndex > 0u && !FMath::IsNearlyZero(History[Offset + SampleIndex - 1u].Strength))
+			{
+				Lines.AddLine(History[Offset + SampleIndex - 1u].Origin, Sample.Origin, Color);
 			}
 		}
 	}
 
-	AddDynamicWindDebugForceLinePass(GraphBuilder, View, Output, Vertices);
+	AddDynamicWindDebugForceLinePass(GraphBuilder, View, Output, Lines.Vertices);
+}
+
+void FDynamicWindDebugViewExtension::RenderCullVolumes(
+	FRDGBuilder& GraphBuilder,
+	const FSceneView& View,
+	const FScreenPassRenderTarget& Output,
+	const FDynamicWindTransformProvider& Provider,
+	bool bDrawPairing,
+	bool bDrawPromotion)
+{
+	DynamicWindDebug::FLineBuilder Lines;
+
+	for (const FDynamicWindCullVolume& CullVolume : Provider.GetDebugState().CullVolumes)
+	{
+		if (bDrawPairing)
+		{
+			Lines.AddCullVolume(CullVolume.PairingStart, CullVolume.PairingEnd, DynamicWindDebug::PairingVolumeColor);
+		}
+
+		// A negative promotion radius marks a force that is currently inactive and cannot promote.
+		if (bDrawPromotion && CullVolume.PromotionStart.W >= 0.0f)
+		{
+			Lines.AddCullVolume(CullVolume.PromotionStart, CullVolume.PromotionEnd, DynamicWindDebug::PromotionVolumeColor);
+		}
+	}
+
+	AddDynamicWindDebugForceLinePass(GraphBuilder, View, Output, Lines.Vertices);
 }
 
 void FDynamicWindDebugViewExtension::RenderForceHistoryGraphs(
@@ -1085,7 +1150,7 @@ void FDynamicWindDebugViewExtension::RenderForceHistoryGraphs(
 {
 	const TArray<FDynamicWindForce>& Forces = Provider.GetForces();
 	const TArray<FDynamicWindForceHistorySample>& History = Provider.GetForceHistory();
-	const TArray<uint64>& SourceIds = Provider.GetDebugForceSourceIds();
+	const TArray<uint64>& SourceIds = Provider.GetDebugState().ForceSourceIds;
 	if (Forces.IsEmpty())
 	{
 		return;
@@ -1395,7 +1460,7 @@ void FDynamicWindDebugViewExtension::RenderVolumeArrows(FRDGBuilder& GraphBuilde
 void FDynamicWindDebugViewExtension::RenderExternalOccupancyVolume(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider)
 {
 	const TArray<FDynamicWindExternalVolume>& Volumes = Provider.GetExternalVolumes();
-	FRDGBufferRef OccupancyRDG = Provider.RegisterDebugExternalOccupancyBuffer(GraphBuilder);
+	FRDGBufferRef OccupancyRDG = FDynamicWindProviderDebugState::RegisterBuffer(GraphBuilder, Provider.GetDebugState().ExternalOccupancyBuffer);
 	if (Volumes.Num() == 0 || OccupancyRDG == nullptr)
 	{
 		return;
@@ -1567,6 +1632,70 @@ void FDynamicWindDebugViewExtension::RenderInstanceRings(FRDGBuilder& GraphBuild
 		});
 }
 
+
+void FDynamicWindDebugViewExtension::RenderInstanceStates(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider)
+{
+	FRDGBufferRef InstanceStatesRDG = FDynamicWindProviderDebugState::RegisterBuffer(GraphBuilder, Provider.GetDebugState().InstanceStatesBuffer);
+	const uint32 NumInstanceStates = Provider.GetDebugState().InstanceStatesCapacity;
+	if (InstanceStatesRDG == nullptr || NumInstanceStates == 0)
+	{
+		return;
+	}
+
+	FScene* Scene = View.Family->Scene->GetRenderScene();
+	if (Scene == nullptr)
+	{
+		return;
+	}
+
+	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
+	TShaderMapRef<FDynamicWindDebugInstanceStateVS> VertexShader(ShaderMap);
+	TShaderMapRef<FDynamicWindDebugColorPS> PixelShader(ShaderMap);
+	if (VertexShader.IsNull() || PixelShader.IsNull())
+	{
+		return;
+	}
+
+	FDynamicWindDebugInstanceStatePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindDebugInstanceStatePassParameters>();
+	PassParameters->VS.View = View.ViewUniformBuffer;
+	PassParameters->VS.GPUScene = Scene->GPUScene.GetShaderParameters(GraphBuilder);
+	PassParameters->VS.InstanceStates = GraphBuilder.CreateSRV(InstanceStatesRDG);
+	PassParameters->VS.NumInstanceStates = NumInstanceStates;
+	PassParameters->VS.InstanceStateSize = FMath::Max(DynamicWindDebug::CVarInstanceStateSize.GetValueOnRenderThread(), 1.0f);
+	PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
+
+	const FIntRect ViewRect = Output.ViewRect;
+
+	// Three axis-aligned segments per entry; empty entries collapse to a degenerate line in the vertex shader.
+	const uint32 LineCount = NumInstanceStates * 3u;
+
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("DynamicWindDebugInstanceStates"),
+		PassParameters,
+		ERDGPassFlags::Raster,
+		[VertexShader, PixelShader, PassParameters, ViewRect, LineCount](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		{
+			FGraphicsPipelineStateInitializer GraphicsPSOInit;
+			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+			RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
+
+			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+			GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
+			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+			GraphicsPSOInit.PrimitiveType = PT_LineList;
+			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
+			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+
+			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+
+			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VS);
+			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
+
+			RHICmdList.DrawPrimitive(0, LineCount, 1);
+		});
+}
+
 void FDynamicWindDebugViewExtension::RenderFocusBoneGizmos(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& Output, FDynamicWindTransformProvider& Provider)
 {
 	TArray<FDynamicWindTransformProvider::FDebugAssetDesc> Assets;
@@ -1665,17 +1794,9 @@ void FDynamicWindDebugViewExtension::RenderFocusBoneGizmos(FRDGBuilder& GraphBui
 			ComputeShader, PassParameters, FIntVector(1, 1, 1));
 	}
 
-	TShaderMapRef<FDynamicWindFocusSwayVS> SwayVS(ShaderMap);
-	TShaderMapRef<FDynamicWindFocusFlutterVS> FlutterVS(ShaderMap);
-	TShaderMapRef<FDynamicWindFocusJointRingVS> JointRingVS(ShaderMap);
-	TShaderMapRef<FDynamicWindFocusAreaRingVS> AreaRingVS(ShaderMap);
-	TShaderMapRef<FDynamicWindFocusMassRingVS> MassRingVS(ShaderMap);
-	TShaderMapRef<FDynamicWindFocusFreqHeatVS> FreqHeatVS(ShaderMap);
-	TShaderMapRef<FDynamicWindFocusSettleHeatVS> SettleHeatVS(ShaderMap);
+	TShaderMapRef<FDynamicWindFocusBoneVS> VertexShader(ShaderMap);
 	TShaderMapRef<FDynamicWindDebugColorPS> PixelShader(ShaderMap);
-	if (SwayVS.IsNull() || FlutterVS.IsNull() || JointRingVS.IsNull() || PixelShader.IsNull()
-		|| AreaRingVS.IsNull() || MassRingVS.IsNull() || FreqHeatVS.IsNull()
-		|| SettleHeatVS.IsNull())
+	if (VertexShader.IsNull() || PixelShader.IsNull())
 	{
 		return;
 	}
@@ -1736,8 +1857,9 @@ void FDynamicWindDebugViewExtension::RenderFocusBoneGizmos(FRDGBuilder& GraphBui
 		VS.SettleHeatMinRadius = DynamicWindDebug::CVarSettleHeatMinRadius.GetValueOnRenderThread();
 	};
 
-	auto AddBoneLinePass = [&](const TCHAR* PassName, auto VertexShader, FDynamicWindFocusBonePassParameters* PassParameters, uint32 LineCount)
+	auto AddBoneLinePass = [&](const TCHAR* PassName, uint32 FocusMode, FDynamicWindFocusBonePassParameters* PassParameters, uint32 LineCount)
 	{
+		PassParameters->VS.FocusMode = FocusMode;
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("%s", PassName),
 			PassParameters,
@@ -1771,7 +1893,7 @@ void FDynamicWindDebugViewExtension::RenderFocusBoneGizmos(FRDGBuilder& GraphBui
 		FDynamicWindFocusBonePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindFocusBonePassParameters>();
 		FillVSParameters(PassParameters->VS);
 		PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
-		AddBoneLinePass(TEXT("DynamicWindDebugBoneSway"), SwayVS, PassParameters, FocusInstanceCount * MaxNumBones * 3u);
+		AddBoneLinePass(TEXT("DynamicWindDebugBoneSway"), DYNAMIC_WIND_FOCUS_MODE_SWAY, PassParameters, FocusInstanceCount * MaxNumBones * 3u);
 	}
 
 	// Flutter amplitude discs at the sway tips: one ring per bone, for each of the N collected instances.
@@ -1780,7 +1902,7 @@ void FDynamicWindDebugViewExtension::RenderFocusBoneGizmos(FRDGBuilder& GraphBui
 		FDynamicWindFocusBonePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindFocusBonePassParameters>();
 		FillVSParameters(PassParameters->VS);
 		PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
-		AddBoneLinePass(TEXT("DynamicWindDebugBoneFlutter"), FlutterVS, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
+		AddBoneLinePass(TEXT("DynamicWindDebugBoneFlutter"), DYNAMIC_WIND_FOCUS_MODE_FLUTTER, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
 	}
 
 	// Structural cross-section rings at the joints: one ring per bone, sized by the analyzer's radius.
@@ -1789,7 +1911,7 @@ void FDynamicWindDebugViewExtension::RenderFocusBoneGizmos(FRDGBuilder& GraphBui
 		FDynamicWindFocusBonePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindFocusBonePassParameters>();
 		FillVSParameters(PassParameters->VS);
 		PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
-		AddBoneLinePass(TEXT("DynamicWindDebugJointRings"), JointRingVS, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
+		AddBoneLinePass(TEXT("DynamicWindDebugJointRings"), DYNAMIC_WIND_FOCUS_MODE_JOINT_RING, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
 	}
 
 	// Debug-only body properties, never read by the solver: the bone's own baked geometry, or its
@@ -1799,7 +1921,7 @@ void FDynamicWindDebugViewExtension::RenderFocusBoneGizmos(FRDGBuilder& GraphBui
 		FDynamicWindFocusBonePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindFocusBonePassParameters>();
 		FillVSParameters(PassParameters->VS);
 		PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
-		AddBoneLinePass(TEXT("DynamicWindDebugAreaRings"), AreaRingVS, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
+		AddBoneLinePass(TEXT("DynamicWindDebugAreaRings"), DYNAMIC_WIND_FOCUS_MODE_AREA_RING, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
 	}
 
 	if (bDrawMassRings)
@@ -1807,7 +1929,7 @@ void FDynamicWindDebugViewExtension::RenderFocusBoneGizmos(FRDGBuilder& GraphBui
 		FDynamicWindFocusBonePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindFocusBonePassParameters>();
 		FillVSParameters(PassParameters->VS);
 		PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
-		AddBoneLinePass(TEXT("DynamicWindDebugMassRings"), MassRingVS, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
+		AddBoneLinePass(TEXT("DynamicWindDebugMassRings"), DYNAMIC_WIND_FOCUS_MODE_MASS_RING, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
 	}
 
 	if (bDrawFreqHeat)
@@ -1815,7 +1937,7 @@ void FDynamicWindDebugViewExtension::RenderFocusBoneGizmos(FRDGBuilder& GraphBui
 		FDynamicWindFocusBonePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindFocusBonePassParameters>();
 		FillVSParameters(PassParameters->VS);
 		PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
-		AddBoneLinePass(TEXT("DynamicWindDebugFreqHeat"), FreqHeatVS, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
+		AddBoneLinePass(TEXT("DynamicWindDebugFreqHeat"), DYNAMIC_WIND_FOCUS_MODE_FREQ_HEAT, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
 	}
 
 	if (bDrawSettleHeat)
@@ -1823,7 +1945,7 @@ void FDynamicWindDebugViewExtension::RenderFocusBoneGizmos(FRDGBuilder& GraphBui
 		FDynamicWindFocusBonePassParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindFocusBonePassParameters>();
 		FillVSParameters(PassParameters->VS);
 		PassParameters->PS.RenderTargets[0] = Output.GetRenderTargetBinding();
-		AddBoneLinePass(TEXT("DynamicWindDebugSettleHeat"), SettleHeatVS, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
+		AddBoneLinePass(TEXT("DynamicWindDebugSettleHeat"), DYNAMIC_WIND_FOCUS_MODE_SETTLE_HEAT, PassParameters, FocusInstanceCount * MaxNumBones * RingSegments);
 	}
 }
 

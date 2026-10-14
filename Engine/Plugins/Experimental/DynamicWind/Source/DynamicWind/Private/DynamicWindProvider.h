@@ -17,6 +17,7 @@
 
 #include "DynamicWindStats.h"
 #include "DynamicWindForceHistory.h"
+#include "DynamicWindProviderDebug.h"
 
 class USkeleton;
 class FSceneInterface;
@@ -32,6 +33,9 @@ constexpr int32 DynamicWindMaxExternalLevelInfo = DYNAMIC_WIND_MAX_EXTERNAL_LEVE
 static_assert(
 	DYNAMIC_WIND_OCCUPANCY_BLOCK_X * DYNAMIC_WIND_OCCUPANCY_BLOCK_Y * DYNAMIC_WIND_OCCUPANCY_BLOCK_Z == 32,
 	"An occupancy block is packed into one uint, so its cell dimensions must multiply to 32.");
+
+/** DynamicWind.CompileDebugShaders: whether cooks include the debug pipeline permutations and debug view shaders. */
+bool ShouldCompileDynamicWindDebugShaders();
 
 /** External volume as handed to the renderer. Valid only for the render command that carries it. */
 struct FDynamicWindExternalVolumeDesc
@@ -105,19 +109,9 @@ public:
 	}
 
 #if UE_ENABLE_DEBUG_DRAWING
-	const TArray<uint64>& GetDebugForceSourceIds() const
+	const FDynamicWindProviderDebugState& GetDebugState() const
 	{
-		return DebugForceSourceIds;
-	}
-
-	const TArray<FVector4f>& GetDebugForceCullVolumes() const
-	{
-		return DebugForceCullVolumes;
-	}
-
-	const TArray<FVector4f>& GetDebugForceCullVolumeEnds() const
-	{
-		return DebugForceCullVolumeEnds;
+		return Debug;
 	}
 #endif
 
@@ -157,21 +151,6 @@ public:
 		return DebugBoneDataBuffer.Register(GraphBuilder);
 	}
 
-	TRefCountPtr<FRDGPooledBuffer> GetDebugExternalOccupancyPooledBuffer() const
-	{
-		return DebugExternalOccupancyBuffer;
-	}
-
-	FRDGBufferRef RegisterDebugExternalOccupancyBuffer(FRDGBuilder& GraphBuilder) const
-	{
-		if (!DebugExternalOccupancyBuffer.IsValid())
-		{
-			return nullptr;
-		}
-
-		FRDGBufferRef Buffer = GraphBuilder.FindExternalBuffer(DebugExternalOccupancyBuffer.GetReference());
-		return Buffer != nullptr ? Buffer : GraphBuilder.RegisterExternalBuffer(DebugExternalOccupancyBuffer);
-	}
 #endif
 
 	struct FDebugAssetDesc
@@ -329,9 +308,7 @@ private:
 			float  TimeBelowTrim = 0.f;
 			FSkinningAssetBatchKey BatchKey;
 #if UE_ENABLE_DEBUG_DRAWING
-			// Only so the tracks HUD can name a row. FAssetKey is a bare uint32, and the mesh is reachable
-			// solely at registration, so the name has to be captured there or not at all.
-			FName DebugAssetName;
+			FDynamicWindAssetDebugState Debug;
 #endif
 		};
 
@@ -372,6 +349,9 @@ private:
 		TUniquePtr<FRHIGPUBufferReadback> Readback;
 		int32 Stride;
 		TArray<uint32> Generations;
+#if UE_ENABLE_DEBUG_DRAWING
+		uint64 EnqueueFrame = 0;
+#endif
 
 		FPendingDemandReadback(TUniquePtr<FRHIGPUBufferReadback>&& InReadback, int32 InStride)
 			: Readback(MoveTemp(InReadback)), Stride(InStride)
@@ -392,6 +372,15 @@ private:
 
 	void EnqueueDemandReadback(FRDGBuilder& GraphBuilder, FRDGBufferRef PerAssetDemandRDG);
 
+#if UE_ENABLE_DEBUG_DRAWING
+	FDynamicWindProviderDebugState Debug;
+
+	/** True when the debug pipeline was requested and the permutations exist in the global shader map. */
+	bool IsDebugPipelineActive() const;
+	void EnqueueDebugPipelineReadback(FRDGBuilder& GraphBuilder, FRDGBufferRef DebugCountersRDG, bool bHasAssetAudit);
+	void DrainDebugPipelineReadbacks();
+#endif
+
 	FDynamicWindParameters WindParameters = {};
 
 	void RebuildForceHistory(double TimeSeconds);
@@ -399,9 +388,6 @@ private:
 	TArray<FDynamicWindForceSourceDesc> ForceSources;
 	TMap<uint64, FDynamicWindForceSourceHistory> ForceSourceStates;
 	TArray<FDynamicWindForce> Forces;
-#if UE_ENABLE_DEBUG_DRAWING
-	TArray<uint64> DebugForceSourceIds;
-#endif
 	TArray<FDynamicWindForceHistorySample> ForceHistory;
 	FForceHistoryBuffer ForceHistoryBuffer{1, TEXT("DynamicWind.ForceHistory")};
 	TUniquePtr<FForceHistoryUploader> ForceHistoryUploader;
@@ -414,11 +400,6 @@ private:
 	/** Total size of the shared occupancy buffer across all volumes, accumulated as their layouts resolve. */
 	uint32 ExternalOccupancyUints = 0;
 
-#if UE_ENABLE_DEBUG_DRAWING
-	TRefCountPtr<FRDGPooledBuffer> DebugExternalOccupancyBuffer;
-	TArray<FVector4f> DebugForceCullVolumes;
-	TArray<FVector4f> DebugForceCullVolumeEnds;
-#endif
 
 	static uint32 ComputeRefineLevelFloor(
 		const FMatrix44f& WorldToVolumeUV,

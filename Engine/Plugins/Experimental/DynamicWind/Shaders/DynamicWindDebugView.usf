@@ -334,6 +334,70 @@ void DebugRingVS(
 }
 
 // ---------------------------------------------------------------------------
+// Instance-state pass — per-instance promotion outcome
+//   One axis-aligned cross per entry the debug cull/reconcile permutations wrote this frame, at the
+//   instance's bounds centre so it stays distinguishable from the lifecycle ring at the pivot.
+// ---------------------------------------------------------------------------
+
+StructuredBuffer<uint2> InstanceStates;   // (InstanceId, DYNAMIC_WIND_DEBUG_STATE_*)
+uint   NumInstanceStates;
+float  InstanceStateSize;
+
+float3 GetDebugInstanceStateColor(uint State)
+{
+	switch (State)
+	{
+	case DYNAMIC_WIND_DEBUG_STATE_DEFORMING_REJECTED: return float3(0.50f, 0.50f, 0.50f);
+	case DYNAMIC_WIND_DEBUG_STATE_PAIRING_ONLY:       return float3(1.00f, 0.55f, 0.10f);
+	case DYNAMIC_WIND_DEBUG_STATE_ALLOC_FAILED:       return float3(1.00f, 0.15f, 0.10f);
+	case DYNAMIC_WIND_DEBUG_STATE_HASH_FAILED:        return float3(1.00f, 0.20f, 1.00f);
+	case DYNAMIC_WIND_DEBUG_STATE_TRACKED:            return float3(1.00f, 1.00f, 1.00f);
+	case DYNAMIC_WIND_DEBUG_STATE_TRIM_EVICTED:       return float3(1.00f, 0.90f, 0.10f);
+	default:                                          return float3(0.00f, 0.00f, 0.00f);
+	}
+}
+
+void DebugInstanceStateVS(
+	uint VertexId : SV_VertexID,
+	out float4 OutPosition : SV_POSITION,
+	out float4 OutColor : TEXCOORD0)
+{
+	ResolvedView = ResolveView();
+
+	OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
+	OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+	const uint EntryIndex = VertexId / 6u;
+	const uint LocalVertex = VertexId % 6u;
+	if (EntryIndex >= NumInstanceStates)
+	{
+		return;
+	}
+
+	const uint2 Entry = InstanceStates[EntryIndex];
+	if (Entry.y == DYNAMIC_WIND_DEBUG_STATE_EMPTY)
+	{
+		return;
+	}
+
+	const FInstanceSceneData InstanceData = GetInstanceSceneData(Entry.x);
+	if (!InstanceData.ValidInstance)
+	{
+		return;
+	}
+
+	const float3 Center = DFTransformLocalToTranslatedWorld(InstanceData.LocalBoundsCenter, InstanceData.LocalToWorld, ResolvedView.PreViewTranslation).xyz;
+
+	const uint Axis = LocalVertex / 2u;
+	const float Direction = (LocalVertex & 1u) != 0u ? 1.0f : -1.0f;
+	float3 Offset = float3(0.0f, 0.0f, 0.0f);
+	Offset[Axis] = Direction * InstanceStateSize;
+
+	OutPosition = mul(float4(Center + Offset, 1.0f), ResolvedView.TranslatedWorldToClip);
+	OutColor = float4(GetDebugInstanceStateColor(Entry.y), 1.0f);
+}
+
+// ---------------------------------------------------------------------------
 // Bone passes — first N active instances
 //   Visualizes per-bone oscillator state for the first N alive slots.
 //     - Sway (Mode L, PackedBendDir): a bright vector from each bone along its lean direction,
@@ -381,6 +445,7 @@ float3 ClampColor;
 float3 SectionRingColor;
 float3 AreaRingColor;
 float3 MassColor;
+uint   FocusMode;          // DYNAMIC_WIND_FOCUS_MODE_*
 
 struct FFocusBoneBody
 {
@@ -542,7 +607,7 @@ float3 DebugBendLeanComp(float3 CompPos, float3 ParentCompPos, float4 ParentRot,
 	return CompPos + (LeanDir / LeanLen) * (Angle * Scale);
 }
 
-void FocusSwayVS(
+void FocusSway(
 	uint VertexId : SV_VertexID,
 	out float4 OutPosition : SV_POSITION,
 	out float4 OutColor : TEXCOORD0)
@@ -598,7 +663,7 @@ void FocusSwayVS(
 	OutColor = float4(bClamped ? ClampColor : SwayColor, 1.0f);
 }
 
-void FocusJointRingVS(
+void FocusJointRing(
 	uint VertexId : SV_VertexID,
 	out float4 OutPosition : SV_POSITION,
 	out float4 OutColor : TEXCOORD0)
@@ -665,7 +730,7 @@ float3 DebugBodyRingPositionComp(float3 CentreComp, float3 AxisComp, float Radiu
 	return CentreComp + (cos(Angle) * U + sin(Angle) * V) * RadiusCm;
 }
 
-void FocusAreaRingVS(
+void FocusAreaRing(
 	uint VertexId : SV_VertexID,
 	out float4 OutPosition : SV_POSITION,
 	out float4 OutColor : TEXCOORD0)
@@ -703,7 +768,7 @@ void FocusAreaRingVS(
 	OutColor = float4(AreaRingColor, 1.0f);
 }
 
-void FocusMassRingVS(
+void FocusMassRing(
 	uint VertexId : SV_VertexID,
 	out float4 OutPosition : SV_POSITION,
 	out float4 OutColor : TEXCOORD0)
@@ -742,7 +807,7 @@ void FocusMassRingVS(
 	OutColor = float4(MassColor, 1.0f);
 }
 
-void FocusSettleHeatVS(
+void FocusSettleHeat(
 	uint VertexId : SV_VertexID,
 	out float4 OutPosition : SV_POSITION,
 	out float4 OutColor : TEXCOORD0)
@@ -783,7 +848,7 @@ void FocusSettleHeatVS(
 	OutColor = float4(ColorMapTurbo(Normalized), 1.0f);
 }
 
-void FocusFreqHeatVS(
+void FocusFreqHeat(
 	uint VertexId : SV_VertexID,
 	out float4 OutPosition : SV_POSITION,
 	out float4 OutColor : TEXCOORD0)
@@ -824,7 +889,7 @@ void FocusFreqHeatVS(
 	OutColor = float4(ColorMapTurbo(Normalized), 1.0f);
 }
 
-void FocusFlutterVS(
+void FocusFlutter(
 	uint VertexId : SV_VertexID,
 	out float4 OutPosition : SV_POSITION,
 	out float4 OutColor : TEXCOORD0)
@@ -876,4 +941,40 @@ void FocusFlutterVS(
 
 	OutPosition = mul(float4(Position, 1.0f), ResolvedView.TranslatedWorldToClip);
 	OutColor = float4(bClamped ? ClampColor : FlutterColor, 1.0f);
+}
+
+// One entry point for every bone gizmo keeps the debug shader count down. FocusMode is uniform per draw.
+void FocusBoneVS(
+	uint VertexId : SV_VertexID,
+	out float4 OutPosition : SV_POSITION,
+	out float4 OutColor : TEXCOORD0)
+{
+	switch (FocusMode)
+	{
+	case DYNAMIC_WIND_FOCUS_MODE_SWAY:
+		FocusSway(VertexId, OutPosition, OutColor);
+		break;
+	case DYNAMIC_WIND_FOCUS_MODE_FLUTTER:
+		FocusFlutter(VertexId, OutPosition, OutColor);
+		break;
+	case DYNAMIC_WIND_FOCUS_MODE_JOINT_RING:
+		FocusJointRing(VertexId, OutPosition, OutColor);
+		break;
+	case DYNAMIC_WIND_FOCUS_MODE_AREA_RING:
+		FocusAreaRing(VertexId, OutPosition, OutColor);
+		break;
+	case DYNAMIC_WIND_FOCUS_MODE_MASS_RING:
+		FocusMassRing(VertexId, OutPosition, OutColor);
+		break;
+	case DYNAMIC_WIND_FOCUS_MODE_FREQ_HEAT:
+		FocusFreqHeat(VertexId, OutPosition, OutColor);
+		break;
+	case DYNAMIC_WIND_FOCUS_MODE_SETTLE_HEAT:
+		FocusSettleHeat(VertexId, OutPosition, OutColor);
+		break;
+	default:
+		OutPosition = float4(2.0f, 2.0f, 2.0f, 1.0f);
+		OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		break;
+	}
 }

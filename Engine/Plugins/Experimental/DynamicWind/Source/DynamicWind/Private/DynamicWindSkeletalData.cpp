@@ -96,9 +96,10 @@ static TAutoConsoleVariable<float> CVarDefaultTrunkLengthFrequencyVariation(
 	TEXT("mostly ACROSS assets rather than along a chain."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
-static TAutoConsoleVariable<float> CVarDefaultBranchInertiaScale(
-	TEXT("DynamicWind.Default.Branch.InertiaScale"), 1.0f,
-	TEXT("Default branch modal inertia scale."),
+static TAutoConsoleVariable<float> CVarDefaultBranchWindResponseScale(
+	TEXT("DynamicWind.Default.Branch.WindResponseScale"), 1.0f,
+	TEXT("Project-wide wind force multiplier for branch groups. Multiplies each group's WindResponseScale, ")
+	TEXT("so it scales wind drag only; frequency, damping and interaction response are unchanged."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultTrunkBaseFrequency(
@@ -137,9 +138,10 @@ static TAutoConsoleVariable<float> CVarDefaultTrunkTipMaxBend(
 	TEXT("Same budget at the trunk top, in degrees end to end."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
-static TAutoConsoleVariable<float> CVarDefaultTrunkInertiaScale(
-	TEXT("DynamicWind.Default.Trunk.InertiaScale"), 1.0f,
-	TEXT("Default trunk modal inertia scale."),
+static TAutoConsoleVariable<float> CVarDefaultTrunkWindResponseScale(
+	TEXT("DynamicWind.Default.Trunk.WindResponseScale"), 1.0f,
+	TEXT("Project-wide wind force multiplier for trunk groups. Multiplies each group's WindResponseScale, ")
+	TEXT("so it scales wind drag only; frequency, damping and interaction response are unchanged."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultFlutterFrequency(
@@ -308,8 +310,6 @@ FDynamicWindBonePhysicsParameters UDynamicWindSkeletalData::ResolveBonePhysicsPa
 		: (bIsTrunk ? CVarDefaultTrunkLengthFrequencyVariation.GetValueOnAnyThread()
 					: CVarDefaultBranchLengthFrequencyVariation.GetValueOnAnyThread());
 
-	Out.InertiaScale = bIsTrunk ? CVarDefaultTrunkInertiaScale.GetValueOnAnyThread() : CVarDefaultBranchInertiaScale.GetValueOnAnyThread();
-
 	const float DefaultFlutterFrequency = CVarDefaultFlutterFrequency.GetValueOnAnyThread();
 	Out.FlutterFrequency = DefaultFlutterFrequency * ((Overrides && Overrides->bOverrideFlutterFrequencyScale)
 		? Overrides->FlutterFrequencyScale
@@ -318,9 +318,12 @@ FDynamicWindBonePhysicsParameters UDynamicWindSkeletalData::ResolveBonePhysicsPa
 	// Trunks use the soft clamp because it looks more natural. Branches use the hard clamp because the soft clamp bleeds energy.
 	Out.bUseHardBendClamp = !bIsTrunk;
 
-	Out.WindResponseScale = Group ? Group->WindResponseScale : 1.0f;
-	Out.AmplitudeCompensationScale = (Overrides && Overrides->bOverrideAmplitudeCompensationScale)
-		? Overrides->AmplitudeCompensationScale
+	const float DefaultWindResponseScale = bIsTrunk
+		? CVarDefaultTrunkWindResponseScale.GetValueOnAnyThread()
+		: CVarDefaultBranchWindResponseScale.GetValueOnAnyThread();
+	Out.WindResponseScale = DefaultWindResponseScale * (Group ? Group->WindResponseScale : 1.0f);
+	Out.StiffnessCompensationScale = (Overrides && Overrides->bOverrideStiffnessCompensationScale)
+		? Overrides->StiffnessCompensationScale
 		: 1.0f;
 
 	return Out;

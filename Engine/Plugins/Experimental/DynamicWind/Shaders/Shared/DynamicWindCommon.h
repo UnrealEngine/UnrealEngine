@@ -290,6 +290,46 @@ struct FDynamicWindIntegrateTrackHeader
 #define DYNAMIC_WIND_PER_ASSET_DEMAND_STRIDE     2u
 #define DYNAMIC_WIND_PER_ASSET_DEMAND_HIGHWATER  1u
 
+// Debug pipeline diagnostics (DYNAMIC_WIND_DEBUG_PIPELINE permutation only). The debug counter buffer holds
+// the global stage counters first, then DYNAMIC_WIND_DEBUG_ASSET_STRIDE entries per asset.
+#define DYNAMIC_WIND_DEBUG_CHUNKS_SURVIVED       0
+#define DYNAMIC_WIND_DEBUG_CANDIDATES            1
+#define DYNAMIC_WIND_DEBUG_LOOKUP_MISSES         2
+#define DYNAMIC_WIND_DEBUG_DEFORMING_REJECTED    3
+#define DYNAMIC_WIND_DEBUG_VISIBLE               4
+#define DYNAMIC_WIND_DEBUG_VISIBLE_OVERFLOW      5
+#define DYNAMIC_WIND_DEBUG_PROMOTABLE            6
+#define DYNAMIC_WIND_DEBUG_HASH_HITS             7
+#define DYNAMIC_WIND_DEBUG_ALLOC_OK              8
+#define DYNAMIC_WIND_DEBUG_ALLOC_FAILED          9
+#define DYNAMIC_WIND_DEBUG_HASH_INSERT_FAILED    10
+#define DYNAMIC_WIND_DEBUG_HASH_RACE_LOST        11
+#define DYNAMIC_WIND_DEBUG_TRIM_EVICTED          12
+#define DYNAMIC_WIND_DEBUG_SWEEP_DEMOTED         13
+#define DYNAMIC_WIND_DEBUG_NUM_COUNTERS          14
+
+#define DYNAMIC_WIND_DEBUG_ASSET_OCCUPIED_BITS   0
+#define DYNAMIC_WIND_DEBUG_ASSET_LEAKED_BITS     1
+#define DYNAMIC_WIND_DEBUG_ASSET_STRIDE          2
+
+// Per-instance outcome written for the instance-state overlay.
+#define DYNAMIC_WIND_DEBUG_STATE_EMPTY               0u
+#define DYNAMIC_WIND_DEBUG_STATE_DEFORMING_REJECTED  1u
+#define DYNAMIC_WIND_DEBUG_STATE_PAIRING_ONLY        2u
+#define DYNAMIC_WIND_DEBUG_STATE_ALLOC_FAILED        3u
+#define DYNAMIC_WIND_DEBUG_STATE_HASH_FAILED         4u
+#define DYNAMIC_WIND_DEBUG_STATE_TRACKED             5u
+#define DYNAMIC_WIND_DEBUG_STATE_TRIM_EVICTED        6u
+
+// Gizmo drawn by the debug view's FocusBoneVS.
+#define DYNAMIC_WIND_FOCUS_MODE_SWAY         0u
+#define DYNAMIC_WIND_FOCUS_MODE_FLUTTER      1u
+#define DYNAMIC_WIND_FOCUS_MODE_JOINT_RING   2u
+#define DYNAMIC_WIND_FOCUS_MODE_AREA_RING    3u
+#define DYNAMIC_WIND_FOCUS_MODE_MASS_RING    4u
+#define DYNAMIC_WIND_FOCUS_MODE_FREQ_HEAT    5u
+#define DYNAMIC_WIND_FOCUS_MODE_SETTLE_HEAT  6u
+
 struct FDynamicWindTrackSlot
 {
 	uint  InstanceKey;

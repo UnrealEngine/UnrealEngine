@@ -9,6 +9,39 @@
 #include "/Engine/Private/Hash.ush"
 #include "/Plugin/DynamicWind/Shared/DynamicWindCommon.h"
 
+// --- Debug pipeline diagnostics ------------------------------------------------
+//
+// Compiled only into the DYNAMIC_WIND_DEBUG_PIPELINE permutation, which the runtime selects solely in
+// builds with debug drawing and only while a pipeline view is enabled. Everywhere else the macros are empty.
+
+#ifndef DYNAMIC_WIND_DEBUG_PIPELINE
+#define DYNAMIC_WIND_DEBUG_PIPELINE 0
+#endif
+
+#if DYNAMIC_WIND_DEBUG_PIPELINE
+#include "/Engine/Private/WaveOpUtil.ush"
+
+RWBuffer<uint>                  DebugCounters;
+RWStructuredBuffer<uint2>       DebugInstanceStates;   // (InstanceId, DYNAMIC_WIND_DEBUG_STATE_*)
+
+// 0 unless the instance-state overlay is on; the counters alone (tracks HUD) need no per-instance writes.
+uint                            DebugInstanceStatesCapacity;
+
+void DynamicWindDebugWriteInstanceState(uint Index, uint InstanceId, uint State)
+{
+	if (Index < DebugInstanceStatesCapacity)
+	{
+		DebugInstanceStates[Index] = uint2(InstanceId, State);
+	}
+}
+
+#define DYNAMIC_WIND_DEBUG_COUNT(Index) WaveInterlockedAddScalar(DebugCounters[Index], 1u)
+#define DYNAMIC_WIND_DEBUG_STATE(Index, InstanceId, State) DynamicWindDebugWriteInstanceState(Index, InstanceId, State)
+#else
+#define DYNAMIC_WIND_DEBUG_COUNT(Index)
+#define DYNAMIC_WIND_DEBUG_STATE(Index, InstanceId, State)
+#endif
+
 // --- Slot allocator (per-asset occupancy bitmap, lowest-first) ------------------
 //
 // One bit per relative slot (set = occupied). Alloc claims the lowest free bit within
@@ -320,6 +353,8 @@ void DynamicWindDemoteSlot(
 	FDynamicWindAssetInfo Asset,
 	uint RelativeSlot)
 {
+	DYNAMIC_WIND_DEBUG_COUNT(DYNAMIC_WIND_DEBUG_SWEEP_DEMOTED);
+
 	const uint Flags          = TrackSlots[SlotIndex].Flags;
 	const uint SkinningOffset = TrackSlots[SlotIndex].SkinningDataOffset;
 	const uint CardinalIndex  = GetSlotDirectionality(Flags);

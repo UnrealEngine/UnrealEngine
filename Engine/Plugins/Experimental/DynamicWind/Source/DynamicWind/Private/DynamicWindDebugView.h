@@ -17,6 +17,10 @@ class FDynamicWindTransformProvider;
  */
 bool IsDynamicWindDebugOccupancyViewEnabled();
 
+/** True while the instance-state overlay is on. The provider then runs the debug pipeline permutations and keeps
+ *  the per-instance outcome buffer alive for the post-process draw. */
+bool IsDynamicWindDebugInstanceStateViewEnabled();
+
 class FDynamicWindDebugViewExtension : public FSceneViewExtensionBase
 {
 public:
@@ -39,10 +43,12 @@ public:
 
 private:
 	void RenderForceArrows(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider);
-	void RenderForceDiagnostics(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider, int32 Mode);
+	void RenderForceHistoryVolumes(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider);
+	void RenderCullVolumes(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider, bool bDrawPairing, bool bDrawPromotion);
 	void RenderForceHistoryGraphs(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider, int32 DetailMode);
 	void RenderVolumeArrows(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider);
 	void RenderInstanceRings(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider);
+	void RenderInstanceStates(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider);
 
 	void RenderExternalOccupancyVolume(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, const FDynamicWindTransformProvider& Provider);
 	void RenderFocusBoneGizmos(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FScreenPassRenderTarget& Output, FDynamicWindTransformProvider& Provider);

@@ -401,7 +401,7 @@ struct FDynamicWindSimulationGroupData
 	// CVar defaults differ based on bIsTrunkGroup.
 	//
 	// Frequency and settling time are authored as scales on the resolved defaults rather than as absolute
-	// values, so every group runs through the length gradient, the settling coupling and the amplitude
+	// values, so every group runs through the length gradient, the settling coupling and the stiffness
 	// compensation. The mass viewer reports the resolved Hz.
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
@@ -480,14 +480,14 @@ struct FDynamicWindSimulationGroupData
 	float LengthFrequencyVariation = 0.5f;
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
-	bool bOverrideAmplitudeCompensationScale = false;
+	bool bOverrideStiffnessCompensationScale = false;
 
-	/** Scales this group's amplitude compensation -- the gain that restores swing amplitude after the
+	/** Scales this group's stiffness compensation -- the gain that restores swing amplitude after the
 	 *  frequency gradient stiffens a bone. Below 1 makes the group read stiffer, above 1 floppier. Applied
-	 *  on top of DynamicWind.LengthAmplitudeCompensation, so it tunes one asset without moving the others.
+	 *  on top of DynamicWind.{Trunk,Branch}.StiffnessCompensation, so it tunes one asset without moving the others.
 	 *  Resolved at runtime, so changes take effect without a rebake. */
-	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideAmplitudeCompensationScale", ClampMin="0.0", ClampMax="2.0", UIMin="0.0", UIMax="1.5", Delta="0.05"))
-	float AmplitudeCompensationScale = 1.0f;
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideStiffnessCompensationScale", ClampMin="0.0", ClampMax="2.0", UIMin="0.0", UIMax="1.5", Delta="0.05"))
+	float StiffnessCompensationScale = 1.0f;
 
 	/** Overall wind-response multiplier for this group. Scales the force directly. */
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(ClampMin="0.0", UIMin="0.1", UIMax="4.0"))
@@ -507,10 +507,9 @@ struct FDynamicWindBonePhysicsParameters
 	float SettlingTime = 1.0f;
 	float MaxBend = 0.4f;
 	float LengthFrequencyVariation = 0.0f;
-	float InertiaScale = 1.0f;
 	float FlutterFrequency = 1.0f;
 	float WindResponseScale = 1.0f;
-	float AmplitudeCompensationScale = 1.0f;
+	float StiffnessCompensationScale = 1.0f;
 	bool  bUseHardBendClamp = true;
 };
 
@@ -598,7 +597,7 @@ struct FDynamicWindResolvedBonePhysics
 };
 
 /**
- * Applies the length-frequency gradient, its settling coupling and its amplitude compensation to parameters
+ * Applies the length-frequency gradient, its settling coupling and its stiffness compensation to parameters
  * already resolved by ResolveBonePhysicsParameters. ParamsAtBase and ParamsAtTip are the same bone's chain
  * endpoints, which bound the gradient. Shared so the editor reports the values the simulation uses.
  */

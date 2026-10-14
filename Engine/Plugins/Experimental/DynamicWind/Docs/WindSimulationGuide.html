@@ -452,7 +452,7 @@ Both springs run on every bone independently and share no state. Their bends sum
 <tr>
   <td><span class="pill warm" style="font-size:0.7em">1</span></td>
   <td><strong>Project setup</strong><br><span class="muted">Set once.</span></td>
-  <td>The length ramp (<code>LengthFrequencyVariation</code>, <code>LengthAmplitudeCompensation</code>), absolute frequency/settling defaults, flutter wind ramp</td>
+  <td>The length ramp (<code>LengthFrequencyVariation</code>, <code>StiffnessCompensation</code>), absolute frequency/settling defaults, flutter wind ramp</td>
   <td>TA lead / rendering engineer</td>
 </tr>
 <tr>
@@ -512,7 +512,7 @@ Both springs run on every bone independently and share no state. Their bends sum
     <h4>The amplitude ramp</h4>
     <p style="font-size:0.85em; margin-top:0.4em">That stiffening also shrinks how far short chains travel, which is not always wanted. Compensation decides how much of it to hand back: <code>0</code> keeps all the stiffening (strongest anti-noodle), <code>1.0</code> hands it all back so <strong>only the rate changes</strong> &mdash; and therefore fixes no noodling at all.</p>
     <table style="margin-top:0.4em">
-      <tr><td><code>DynamicWind.LengthAmplitudeCompensation</code></td><td><code>0.5</code></td></tr>
+      <tr><td><code>DynamicWind.{Trunk,Branch}.StiffnessCompensation</code></td><td><code>0.5</code></td></tr>
     </table>
   </div>
 </div>
@@ -612,7 +612,7 @@ Both springs run on every bone independently and share no state. Their bends sum
 <tr><td><code>Base/TipSettlingTimeScale</code></td><td><code>1.0</code></td><td><code>1.0</code></td><td><strong>Multiplier on the resolved default settling time.</strong> <code>&gt;1</code> rings longer, <code>&lt;1</code> snaps. Applied on top of the ramp's own settling coupling.</td></tr>
 <tr><td><code>Base/TipMaxBend</code> (rad chain budget)</td><td><code>2.0</code></td><td><code>0 &rarr; 1.5</code></td><td><strong>Total bend budget for the whole chain, radians end to end</strong> (<code>1.57</code> = 90&deg;) &mdash; not a per-joint angle. Runtime divides it by group path length to produce the per-bone curvature limit (radians per metre). Applies to trunk and branch groups alike. <code>0</code> = rigid.</td></tr>
 <tr><td><code>TipFalloffPower</code></td><td><code>1.0</code></td><td><code>1.0</code></td><td>Power curve on every Base&rarr;Tip lerp; <code>1.0</code> is a straight linear ramp. <code>&gt;1</code> reaches Tip values <strong>earlier</strong> along the chain; <code>&lt;1</code> holds Base values longer, giving a rooted base and a whippy tip.</td></tr>
-<tr><td><code>LengthFrequencyVariation</code></td><td>property <code>0.5</code>; CVar <code>0.3</code></td><td>property <code>0.5</code>; CVar <code>1.0</code></td><td>Shorter structures sway faster &mdash; keyed on group-scoped path length for branches, tree height for trunks, never segment length. <code>0</code> disables the ramp for this group, <strong>including</strong> its settling coupling and amplitude compensation. Authoring a frequency scale does not bypass the ramp.</td></tr>
+<tr><td><code>LengthFrequencyVariation</code></td><td>property <code>0.5</code>; CVar <code>0.3</code></td><td>property <code>0.5</code>; CVar <code>1.0</code></td><td>Shorter structures sway faster &mdash; keyed on group-scoped path length for branches, tree height for trunks, never segment length. <code>0</code> disables the ramp for this group, <strong>including</strong> its settling coupling and stiffness compensation. Authoring a frequency scale does not bypass the ramp.</td></tr>
 <tr><td><code>FlutterFrequency</code></td><td><code>1.0</code></td><td><code>1.0</code></td><td>Multiplier on per-bone natural freq for the flutter spring. <code>&gt;1</code> = fast shimmer above sway. Combines with the project-level flutter ramp (Tier 1).</td></tr>
 <tr><td><code>WindResponseScale</code></td><td><code>1.0</code></td><td><code>1.0</code></td><td><strong>Per-asset intensity knob.</strong> Scales drag area for this group (sway and flutter together). The asset-level counterpart to global <code>WindAmplitude</code>: use to dial individual foliage assets up or down vs. the project baseline.</td></tr>
 </tbody>
@@ -1206,12 +1206,12 @@ DynamicWind.OverrideSpeed     -1   // disable</code></pre>
 <tr><td><code>DynamicWind.Default.&lt;Group&gt;.TipSettlingTime</code></td><td><code>0.8</code></td><td><code>0.6</code></td><td>Seconds for tip to decay to ~5%.</td></tr>
 <tr><td><code>DynamicWind.Default.&lt;Group&gt;.BaseMaxBend</code></td><td><code>1.0</code></td><td><code>0.0</code></td><td>Whole-branch bend budget at anchor (radians end to end). <code>0</code> = rigid.</td></tr>
 <tr><td><code>DynamicWind.Default.&lt;Group&gt;.TipMaxBend</code></td><td><code>2.0</code></td><td><code>1.5</code></td><td>Whole-branch bend budget at tip (radians end to end).</td></tr>
-<tr><td><code>DynamicWind.Default.&lt;Group&gt;.InertiaScale</code></td><td><code>1.0</code></td><td><code>1.0</code></td><td>Modal inertia correction.</td></tr>
+<tr><td><code>DynamicWind.Default.&lt;Group&gt;.WindResponseScale</code></td><td><code>1.0</code></td><td><code>1.0</code></td><td>Project-wide wind force multiplier; multiplies each group's <code>WindResponseScale</code>.</td></tr>
 <tr><td><code>DynamicWind.Default.&lt;Group&gt;.LengthFrequencyVariation</code></td><td><code>0.3</code></td><td><code>1.0</code></td><td>Ramp exponent. Shorter structures sway faster; branch path length for branches, tree height for trunks.</td></tr>
 <tr><td><code>DynamicWind.&lt;Group&gt;.LengthReference</code> / <code>LengthFrequencyMin</code> / <code>Max</code></td><td colspan="2" style="text-align:center"><code>1.0</code> / <code>1.5</code> / <code>6.0</code> branch, <code>1.0</code> / <code>0.5</code> / <code>6.0</code> trunk</td><td>Pivot length for the ramp, and the bounds feeding the multiplier clamp.</td></tr>
 <tr><td><code>DynamicWind.Trunk.LengthFrequencyKneeStart</code> / <code>KneeEnd</code> / <code>KneeVariation</code></td><td colspan="2" style="text-align:center"><code>6.0</code> / <code>14.0</code> / <code>0.2</code></td><td>Trunk only. Blends the ramp exponent across a height band so the gradient stays soft through mid heights.</td></tr>
 <tr><td><code>DynamicWind.SettlingTimeRampExponent</code></td><td colspan="2" style="text-align:center"><code>1.7</code></td><td>How hard settling time follows frequency. <code>1.0</code> keeps bounce count size-invariant.</td></tr>
-<tr><td><code>DynamicWind.LengthAmplitudeCompensation</code></td><td colspan="2" style="text-align:center"><code>0.5</code></td><td>How much of the stiffening the frequency ramp produces to hand back. <code>1.0</code> hands it all back, so the ramp changes rate only.</td></tr>
+<tr><td><code>DynamicWind.{Trunk,Branch}.StiffnessCompensation</code></td><td colspan="2" style="text-align:center"><code>0.5</code></td><td>How much of the stiffening the frequency ramp produces to hand back. <code>1.0</code> hands it all back, so the ramp changes rate only.</td></tr>
 <tr><td><code>DynamicWind.Default.Flutter.Frequency</code></td><td colspan="2" style="text-align:center"><code>1.0</code></td><td>Default per-bone flutter multiplier on natural freq when group doesn't override <code>FlutterFrequency</code>.</td></tr>
 </tbody>
 </table>
