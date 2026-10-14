@@ -122,7 +122,7 @@ struct FSceneGraphOverrideEntry
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	bool bTopLevelSkipSerialization = false;
 
-	/** Always-overridden fields are excluded by ArchetypeHash but may still be saved per occurrence. */
+	/** Always-overridden fields may still be saved per occurrence. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	bool bTopLevelAlwaysOverridden = false;
 };
