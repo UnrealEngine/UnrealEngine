@@ -6367,9 +6367,7 @@ void URigHierarchy::SetElementControlSettings(FRigControlElement* InControlEleme
 
 		if (!PageTitle.IsEmpty())
 		{
-			FString ControlNamePythonized = RigVMPythonUtils::PythonizeName(InControlElement->GetName());
-			FString SettingsName = FString::Printf(TEXT("control_settings_%s"),
-				*ControlNamePythonized);
+			const FString SettingsName = TEXT("control_settings");
 			TArray<FString> Commands = ControlSettingsToPythonCommands(InSettings, SettingsName);
 
 			for (const FString& Command : Commands)
@@ -6441,8 +6439,7 @@ void URigHierarchy::SetControlData(FRigControlElement* InControlElement, const F
 
 		if (!PageTitle.IsEmpty())
 		{
-			const FString ControlNamePythonized = RigVMPythonUtils::PythonizeName(InControlElement->GetName());
-			const FString DataName = FString::Printf(TEXT("control_data_%s"), *ControlNamePythonized);
+			const FString DataName = TEXT("control_data");
 			const TArray<FString> Commands = ControlDataToPythonCommands(InData, DataName);
 
 			for (const FString& Command : Commands)
@@ -6450,7 +6447,7 @@ void URigHierarchy::SetControlData(FRigControlElement* InControlElement, const F
 				RigVMPythonUtils::Print(PageTitle, Command);
 			}
 			RigVMPythonUtils::Print(PageTitle,
-				FString::Printf(TEXT("hierarchy.set_control_data(%s, %s)"),
+				FString::Printf(TEXT("hierarchy_controller.set_control_data(%s, %s)"),
 				*InControlElement->GetKey().ToPythonString(),
 				*DataName));
 		}
@@ -6902,9 +6899,7 @@ void URigHierarchy::SetElementConnectorSettings(FRigConnectorElement* InConnecto
 
 		if (!PageTitle.IsEmpty())
 		{
-			FString ControlNamePythonized = RigVMPythonUtils::PythonizeName(InConnectorElement->GetName());
-			FString SettingsName = FString::Printf(TEXT("connector_settings_%s"),
-				*ControlNamePythonized);
+			const FString SettingsName = TEXT("connector_settings");
 			TArray<FString> Commands = ConnectorSettingsToPythonCommands(InConnectorElement->Settings, SettingsName);
 
 			for (const FString& Command : Commands)
@@ -11943,7 +11938,7 @@ TArray<FString> URigHierarchy::ControlDataToPythonCommands(const FControlSetting
 	static const TCHAR* FalseText = TEXT("False");
 
 	TArray<FString> Commands;
-	Commands.Add(FString::Printf(TEXT("%s = unreal.RigHierarchyControlSettingsData()"), *InNameData));
+	Commands.Add(FString::Printf(TEXT("%s = unreal.ControlSettingsData()"), *InNameData));
 
 	Commands.Add(FString::Printf(TEXT("%s.shape_settings.shape_name = %s"),
 		*InNameData, *RigVMPythonUtils::StringToPythonString(InData.ShapeSettings.ShapeName.ToString())));

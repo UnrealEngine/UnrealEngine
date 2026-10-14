@@ -1126,9 +1126,21 @@ void URigVMController::HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URi
 
 TArray<FString> URigVMController::GeneratePythonCommands() 
 {
-	TArray<FString> Commands;
+	const TMap<const URigVMGraph*, FString> NoLibraryFunctionNames;
+	return GeneratePythonCommands(GetControllerByNamePythonExpression(), NoLibraryFunctionNames);
+}
 
+FString URigVMController::GetControllerByNamePythonExpression() const
+{
 	const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+	return FString::Printf(TEXT("asset.get_controller_by_name('%s')"), *GraphName);
+}
+
+TArray<FString> URigVMController::GeneratePythonCommands(
+	const FString& InControllerExpression,
+	const TMap<const URigVMGraph*, FString>& InLibraryFunctionNames) const
+{
+	TArray<FString> Commands;
 
 	// Add local variables
 	for (const FRigVMGraphVariableDescription& Variable : GetGraph()->LocalVariables)
@@ -1138,8 +1150,8 @@ TArray<FString> URigVMController::GeneratePythonCommands()
 		if (Variable.CPPTypeObject)
 		{
 			// FRigVMGraphVariableDescription AddLocalVariable(const FName& InVariableName, const FString& InCPPType, UObject* InCPPTypeObject, const FString& InDefaultValue, bool bSetupUndoRedo = true);
-			Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_local_variable_from_object_path('%s', '%s', '%s', %s)"),
-						*GraphName,
+			Commands.Add(FString::Printf(TEXT("%s.add_local_variable_from_object_path('%s', '%s', '%s', %s)"),
+						*InControllerExpression,
 						*VariableName,
 						*Variable.CPPType,
 						Variable.CPPTypeObject ? *Variable.CPPTypeObject->GetPathName() : TEXT(""),
@@ -1148,8 +1160,8 @@ TArray<FString> URigVMController::GeneratePythonCommands()
 		else
 		{
 			// FRigVMGraphVariableDescription AddLocalVariable(const FName& InVariableName, const FString& InCPPType, UObject* InCPPTypeObject, const FString& InDefaultValue, bool bSetupUndoRedo = true);
-			Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_local_variable('%s', '%s', None, %s)"),
-						*GraphName,
+			Commands.Add(FString::Printf(TEXT("%s.add_local_variable('%s', '%s', None, %s)"),
+						*InControllerExpression,
 						*VariableName,
 						*Variable.CPPType,
 						*RigVMPythonUtils::StringToPythonString(Variable.DefaultValue)));
@@ -1160,7 +1172,7 @@ TArray<FString> URigVMController::GeneratePythonCommands()
 	// All nodes
 	for (URigVMNode* Node : GetGraph()->GetNodes())
 	{
-		Commands.Append(GetAddNodePythonCommands(Node));
+		Commands.Append(GetAddNodePythonCommands(Node, InControllerExpression, InLibraryFunctionNames));
 	}
 
 	// All links
@@ -1178,8 +1190,8 @@ TArray<FString> URigVMController::GeneratePythonCommands()
 		const FString TargetPinPath = GetSchema()->GetSanitizedPinPath(TargetPin->GetPinPath());
 
 		//bool AddLink(const FString& InOutputPinPath, const FString& InInputPinPath, bool bSetupUndoRedo = true);
-		Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_link('%s', '%s')"),
-					*GraphName,
+		Commands.Add(FString::Printf(TEXT("%s.add_link('%s', '%s')"),
+					*InControllerExpression,
 					*SourcePinPath,
 					*TargetPinPath));
 	}
@@ -1189,12 +1201,20 @@ TArray<FString> URigVMController::GeneratePythonCommands()
 
 TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) const
 {
+	const TMap<const URigVMGraph*, FString> NoLibraryFunctionNames;
+	return GetAddNodePythonCommands(Node, GetControllerByNamePythonExpression(), NoLibraryFunctionNames);
+}
+
+TArray<FString> URigVMController::GetAddNodePythonCommands(
+	URigVMNode* Node,
+	const FString& InControllerExpression,
+	const TMap<const URigVMGraph*, FString>& InLibraryFunctionNames) const
+{
 	TArray<FString> Commands;
 
-	const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
 	const FString NodeName = GetSchema()->GetSanitizedNodeName(Node->GetName());
 
-	auto GetResolveWildcardPinsPythonCommands = [](const FString& InGraphName, const URigVMTemplateNode* InNode, const FRigVMTemplate* InTemplate)
+	auto GetResolveWildcardPinsPythonCommands = [](const FString& ControllerExpression, const URigVMTemplateNode* InNode, const FRigVMTemplate* InTemplate)
 	{
 		TArray<FString> Commands;
 
@@ -1216,8 +1236,8 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 				URigVMPin* Pin = InNode->FindPin(Argument->GetName().ToString());
 				if (!Pin->IsWildCard())
 				{
-					Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').resolve_wild_card_pin('%s', '%s', '%s')"),
-							*InGraphName,
+					Commands.Add(FString::Printf(TEXT("%s.resolve_wild_card_pin('%s', '%s', '%s')"),
+							*ControllerExpression,
 							*Pin->GetPinPath(),
 							*Pin->GetCPPType(),
 							*Pin->GetCPPTypeObject()->GetPathName()));
@@ -1241,9 +1261,8 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 			const FString InjectionInfoOutputPinName = InjectionInfo->OutputPin ? GetSchema()->GetSanitizedPinName(InjectionInfo->OutputPin->GetName()) : FString();
 
 			//URigVMInjectionInfo* AddInjectedNodeFromStructPath(const FString& InPinPath, bool bAsInput, const FString& InScriptStructPath, const FName& InMethodName, const FName& InInputPinName, const FName& InOutputPinName, const FString& InNodeName = TEXT(""), bool bSetupUndoRedo = true);
-			Commands.Add(FString::Printf(TEXT("%s_info = asset.get_controller_by_name('%s').add_injected_node_from_struct_path('%s', %s, '%s', '%s', '%s', '%s', '%s')"),
-					*NodeName, 
-					*GraphName, 
+			Commands.Add(FString::Printf(TEXT("%s.add_injected_node_from_struct_path('%s', %s, '%s', '%s', '%s', '%s', '%s')"),
+					*InControllerExpression,
 					*InjectionInfoPinPath, 
 					InjectionInfoPin->GetDirection() == ERigVMPinDirection::Input ? TEXT("True") : TEXT("False"), 
 					*UnitNode->GetScriptStruct()->GetPathName(), 
@@ -1255,17 +1274,18 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 		else if (UnitNode->IsSingleton())
 		{
 			// add_struct_node_from_struct_path(script_struct_path, method_name, position=[0.0, 0.0], node_name='', undo=True)
-			Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_unit_node_from_struct_path('%s', 'Execute', %s, '%s')"),
-					*GraphName,
+			Commands.Add(FString::Printf(TEXT("%s.add_unit_node_from_struct_path('%s', '%s', %s, '%s')"),
+					*InControllerExpression,
 					*UnitNode->GetScriptStruct()->GetPathName(),
+					*UnitNode->GetMethodName().ToString(),
 					*RigVMPythonUtils::Vector2DToPythonString(UnitNode->GetPosition()),
 					*NodeName));
 		}
 		else
 		{
 			// add_template_node(notation, position=[0.0, 0.0], node_name='', undo=True)
-			Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_template_node('%s', %s, '%s')"),
-							*GraphName,
+			Commands.Add(FString::Printf(TEXT("%s.add_template_node('%s', %s, '%s')"),
+							*InControllerExpression,
 							*UnitNode->GetNotation().ToString(),
 							*RigVMPythonUtils::Vector2DToPythonString(UnitNode->GetPosition()),
 							*NodeName));
@@ -1273,15 +1293,15 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 			// Try to resolve wildcard pins			
 			if (const FRigVMTemplate* Template = UnitNode->GetTemplate())
 			{
-				Commands.Append(GetResolveWildcardPinsPythonCommands(GraphName, UnitNode, Template));
+				Commands.Append(GetResolveWildcardPinsPythonCommands(InControllerExpression, UnitNode, Template));
 			}			
 		}		
 	}
 	else if (const URigVMDispatchNode* DispatchNode = Cast<URigVMDispatchNode>(Node))
 	{
 		// add_template_node(notation, position=[0.0, 0.0], node_name='', undo=True)
-		Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_template_node('%s', %s, '%s')"),
-						*GraphName,
+		Commands.Add(FString::Printf(TEXT("%s.add_template_node('%s', %s, '%s')"),
+						*InControllerExpression,
 						*DispatchNode->GetNotation().ToString(),
 						*RigVMPythonUtils::Vector2DToPythonString(DispatchNode->GetPosition()),
 						*NodeName));
@@ -1289,17 +1309,17 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 		// Try to resolve wildcard pins			
 		if (const FRigVMTemplate* Template = DispatchNode->GetTemplate())
 		{
-			Commands.Append(GetResolveWildcardPinsPythonCommands(GraphName, DispatchNode, Template));
+			Commands.Append(GetResolveWildcardPinsPythonCommands(InControllerExpression, DispatchNode, Template));
 		}			
 	}
 	else if (const URigVMAggregateNode* AggregateNode = Cast<URigVMAggregateNode>(Node))
 	{
-		TArray<FString> InnerNodeCommands = GetAddNodePythonCommands(AggregateNode->GetFirstInnerNode());
+		TArray<FString> InnerNodeCommands = GetAddNodePythonCommands(AggregateNode->GetFirstInnerNode(), InControllerExpression, InLibraryFunctionNames);
 		Commands.Append(InnerNodeCommands);
 
 		// set_node_position(node_name, position)
-		Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').set_node_position_by_name('%s', %s)"),
-				*GraphName,
+		Commands.Add(FString::Printf(TEXT("%s.set_node_position_by_name('%s', %s)"),
+				*InControllerExpression,
 				*AggregateNode->GetName(),
 				*RigVMPythonUtils::Vector2DToPythonString(AggregateNode->GetPosition())));
 
@@ -1309,8 +1329,8 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 		for(int32 Index = 2; Index < AggregatePins.Num(); Index++)
 		{
 			// add_aggregate_pin(node_name, pin_name)
-			Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_aggregate_pin('%s', '%s')"),
-					*GraphName,
+			Commands.Add(FString::Printf(TEXT("%s.add_aggregate_pin('%s', '%s')"),
+					*InControllerExpression,
 					*AggregateNode->GetName(),
 					*AggregatePins[Index]->GetName()
 				));
@@ -1325,8 +1345,8 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 			// add_variable_node(variable_name, cpp_type, cpp_type_object, is_getter, default_value, position=[0.0, 0.0], node_name='', undo=True)
 			if (VariableNode->GetVariableDescription().CPPTypeObject)
 			{
-				Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_variable_node_from_object_path('%s', '%s', '%s', %s, %s, %s, '%s')"),
-						*GraphName,
+				Commands.Add(FString::Printf(TEXT("%s.add_variable_node_from_object_path('%s', '%s', '%s', %s, %s, %s, '%s')"),
+						*InControllerExpression,
 						*VariableName,
 						*VariableNode->GetVariableDescription().CPPType,
 						*VariableNode->GetVariableDescription().CPPTypeObject->GetPathName(),
@@ -1337,8 +1357,8 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 			}
 			else
 			{
-				Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_variable_node('%s', '%s', None, %s, %s, %s, '%s')"),
-						*GraphName,
+				Commands.Add(FString::Printf(TEXT("%s.add_variable_node('%s', '%s', None, %s, %s, %s, '%s')"),
+						*InControllerExpression,
 						*VariableName,
 						*VariableNode->GetVariableDescription().CPPType,
 						VariableNode->IsGetter() ? TEXT("True") : TEXT("False"),
@@ -1351,8 +1371,8 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 	else if (const URigVMCommentNode* CommentNode = Cast<URigVMCommentNode>(Node))
 	{
 		// add_comment_node(comment_text, position=[0.0, 0.0], size=[400.0, 300.0], color=[0.0, 0.0, 0.0, 0.0], node_name='', undo=True)
-		Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_comment_node('%s', %s, %s, %s, '%s')"),
-					*GraphName,
+		Commands.Add(FString::Printf(TEXT("%s.add_comment_node('%s', %s, %s, %s, '%s')"),
+					*InControllerExpression,
 					*CommentNode->GetCommentText().ReplaceCharWithEscapedChar(),
 					*RigVMPythonUtils::Vector2DToPythonString(CommentNode->GetPosition()),
 					*RigVMPythonUtils::Vector2DToPythonString(CommentNode->GetSize()),
@@ -1362,8 +1382,8 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 	else if (const URigVMRerouteNode* RerouteNode = Cast<URigVMRerouteNode>(Node))
 	{
 		// add_free_reroute_node(const FString& InCPPType, const FName& InCPPTypeObjectPath, bool bIsConstant, const FName& InCustomWidgetName, const FString& InDefaultValue, const FVector2D& InPosition = FVector2D::ZeroVector, const FString& InNodeName = TEXT(""), bool bSetupUndoRedo = true);
-		Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_free_reroute_node('%s', '%s', %s, '%s', %s, %s, '%s')"),
-				*GraphName,
+		Commands.Add(FString::Printf(TEXT("%s.add_free_reroute_node('%s', '%s', %s, '%s', %s, %s, '%s')"),
+				*InControllerExpression,
 				*RerouteNode->GetPins()[0]->GetCPPType(),
 				*RerouteNode->GetPins()[0]->GetCPPTypeObject()->GetPathName(),
 				RerouteNode->GetPins()[0]->IsDefinedAsConstant() ? TEXT("True") : TEXT("False"),
@@ -1375,8 +1395,8 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 	else if (const URigVMEnumNode* EnumNode = Cast<URigVMEnumNode>(Node))
 	{
 		// add_enum_node(cpp_type_object_path, position=[0.0, 0.0], node_name='', undo=True)
-		Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_enum_node('%s', %s, '%s')"),
-						*GraphName,
+		Commands.Add(FString::Printf(TEXT("%s.add_enum_node('%s', %s, '%s')"),
+						*InControllerExpression,
 						*EnumNode->GetCPPTypeObject()->GetPathName(),
 						*RigVMPythonUtils::Vector2DToPythonString(EnumNode->GetPosition()),
 						*NodeName));
@@ -1385,16 +1405,16 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 	{
 		if (RefNode->GetReferencedFunctionHeader().LibraryPointer.GetHostPath() == GetGraph()->GetDefaultFunctionLibrary()->GetFunctionHostObjectPath())
 		{
-			Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_function_reference_node(function_%s, %s, '%s')"),
-					*GraphName,
-					*RigVMPythonUtils::PythonizeName(RefNode->LoadReferencedNode()->GetContainedGraph()->GetGraphName()),
+			Commands.Add(FString::Printf(TEXT("%s.add_function_reference_node(library.find_function(%s), %s, '%s')"),
+					*InControllerExpression,
+					*RigVMPythonUtils::StringToPythonString(RefNode->LoadReferencedNode()->GetContainedGraph()->GetGraphName()),
 					*RigVMPythonUtils::Vector2DToPythonString(RefNode->GetPosition()), 
 					*NodeName));
 		}
 		else
 		{
-			Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_external_function_reference_node('%s', '%s', %s, '%s')"),
-						*GraphName,
+			Commands.Add(FString::Printf(TEXT("%s.add_external_function_reference_node('%s', '%s', %s, '%s')"),
+						*InControllerExpression,
 						*RefNode->GetReferencedFunctionHeader().LibraryPointer.GetHostPath().ToString(),
 						*RefNode->GetReferencedFunctionHeader().Name.ToString(),
 						*RigVMPythonUtils::Vector2DToPythonString(RefNode->GetPosition()), 
@@ -1403,27 +1423,29 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 	}
 	else if (const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Node))
 	{
-		const FString ContainedGraphName = GetSchema()->GetSanitizedGraphName(CollapseNode->GetContainedGraph()->GetGraphName());
+		const URigVMGraph* ContainedGraph = CollapseNode->GetContainedGraph();
+		const FString* MappedLibraryFunctionName = InLibraryFunctionNames.Find(ContainedGraph);
+		const FString LibraryFunctionName = MappedLibraryFunctionName ? *MappedLibraryFunctionName : GetSchema()->GetSanitizedGraphName(ContainedGraph->GetGraphName());
 		// AddFunctionReferenceNode(URigVMLibraryNode* InFunctionDefinition, const FVector2D& InNodePosition = FVector2D::ZeroVector, const FString& InNodeName = TEXT(""), bool bSetupUndoRedo = true);
-		Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_function_reference_node(function_%s, %s, '%s')"),
-					*GraphName,
-					*RigVMPythonUtils::PythonizeName(ContainedGraphName),
+		Commands.Add(FString::Printf(TEXT("%s.add_function_reference_node(library.find_function(%s), %s, '%s')"),
+					*InControllerExpression,
+					*RigVMPythonUtils::StringToPythonString(LibraryFunctionName),
 					*RigVMPythonUtils::Vector2DToPythonString(CollapseNode->GetPosition()), 
 					*NodeName));
 	
 
-		Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').promote_function_reference_node_to_collapse_node('%s')"),
-				*GraphName,
+		Commands.Add(FString::Printf(TEXT("%s.promote_function_reference_node_to_collapse_node('%s')"),
+				*InControllerExpression,
 				*NodeName));
-		Commands.Add(FString::Printf(TEXT("library_controller.remove_function_from_library('%s')"),
-				*ContainedGraphName));
+		Commands.Add(FString::Printf(TEXT("library_controller.remove_function_from_library(%s)"),
+				*RigVMPythonUtils::StringToPythonString(LibraryFunctionName)));
 	
 	}
 	else if (const URigVMInvokeEntryNode* InvokeEntryNode = Cast<URigVMInvokeEntryNode>(Node))
 	{
 		// add_invoke_entry_node(entry_name, position=[0.0, 0.0], node_name='', undo=True)
-		Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_invoke_entry_node('%s', %s, '%s')"),
-						*GraphName,
+		Commands.Add(FString::Printf(TEXT("%s.add_invoke_entry_node('%s', %s, '%s')"),
+						*InControllerExpression,
 						*InvokeEntryNode->GetEntryName().ToString(),
 						*RigVMPythonUtils::Vector2DToPythonString(InvokeEntryNode->GetPosition()),
 						*NodeName));
@@ -1457,8 +1479,8 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 			{
 				const FString PinPath = GetSchema()->GetSanitizedPinPath(Pin->GetPinPath());
 
-				Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').set_pin_default_value('%s', %s)"),
-							*GraphName,
+				Commands.Add(FString::Printf(TEXT("%s.set_pin_default_value('%s', %s)"),
+							*InControllerExpression,
 							*PinPath,
 							*RigVMPythonUtils::StringToPythonString(Pin->GetDefaultValue())));
 
@@ -1471,8 +1493,8 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 						SubPins.Append(SubPins[i]->GetSubPins());
 						const FString SubPinPath = GetSchema()->GetSanitizedPinPath(SubPins[i]->GetPinPath());
 
-						Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').set_pin_expansion('%s', %s)"),
-							*GraphName,
+						Commands.Add(FString::Printf(TEXT("%s.set_pin_expansion('%s', %s)"),
+							*InControllerExpression,
 							*SubPinPath,
 							SubPins[i]->IsExpanded() ? TEXT("True") : TEXT("False")));
 					}
@@ -1483,8 +1505,8 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 			{
 				const FString PinPath = GetSchema()->GetSanitizedPinPath(Pin->GetPinPath());
 
-				Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').bind_pin_to_variable('%s', '%s')"),
-							*GraphName,
+				Commands.Add(FString::Printf(TEXT("%s.bind_pin_to_variable('%s', '%s')"),
+							*InControllerExpression,
 							*PinPath,
 							*Pin->GetBoundVariablePath()));
 			}
@@ -1492,7 +1514,7 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 
 		for(const FString& TraitName : Node->GetTraitNames())
 		{
-			Commands.Append(GetAddTraitPythonCommands(Node, *TraitName));
+			Commands.Append(GetAddTraitPythonCommands(Node, *TraitName, InControllerExpression));
 		}
 	}
 
@@ -1501,9 +1523,16 @@ TArray<FString> URigVMController::GetAddNodePythonCommands(URigVMNode* Node) con
 
 TArray<FString> URigVMController::GetAddTraitPythonCommands(URigVMNode* Node, const FName& TraitName) const
 {
+	return GetAddTraitPythonCommands(Node, TraitName, GetControllerByNamePythonExpression());
+}
+
+TArray<FString> URigVMController::GetAddTraitPythonCommands(
+	URigVMNode* Node,
+	const FName& TraitName,
+	const FString& InControllerExpression) const
+{
 	TArray<FString> Commands;
 
-	const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
 	const FString NodeName = GetSchema()->GetSanitizedNodeName(Node->GetName());
 
 	if(const URigVMPin* TraitPin = Node->FindTrait(TraitName))
@@ -1511,8 +1540,8 @@ TArray<FString> URigVMController::GetAddTraitPythonCommands(URigVMNode* Node, co
 		const FString TraitStructPath = TraitPin->GetCPPTypeObject()->GetPathName();
 		const FString DefaultValue = TraitPin->GetDefaultValue();
 
-		Commands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_trait('%s', '%s', '%s', %s)"),
-			*GraphName,
+		Commands.Add(FString::Printf(TEXT("%s.add_trait('%s', '%s', '%s', %s)"),
+			*InControllerExpression,
 			*NodeName,
 			*TraitStructPath,
 			*TraitName.ToString(),

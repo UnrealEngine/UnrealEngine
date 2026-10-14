@@ -1367,7 +1367,7 @@ FRigComponentKey URigHierarchyController::ReparentComponent(FRigComponentKey InC
 		if (!PageTitle.IsEmpty())
 		{
 			RigVMPythonUtils::Print(PageTitle, 
-				FString::Printf(TEXT("hierarchy_controller.reparent_component(%s, '%s')"),
+				FString::Printf(TEXT("hierarchy_controller.reparent_component(%s, %s)"),
 				*InComponentKey.ToPythonString(),
 				*InParentElementKey.ToPythonString()));
 		}
@@ -2956,14 +2956,8 @@ TArray<FString> URigHierarchyController::GetAddControlPythonCommands(FRigControl
 	}
 
 	const FRigControlSettings Settings = Hierarchy->MakeControlSettings(Control);
-	FString SettingsStr;
-	{
-		FString ControlNamePythonized = RigVMPythonUtils::PythonizeName(Control->GetName());
-		SettingsStr = FString::Printf(TEXT("control_settings_%s"),
-			*ControlNamePythonized);
-			
-		Commands.Append(URigHierarchy::ControlSettingsToPythonCommands(Settings, SettingsStr));	
-	}
+	const FString SettingsStr = TEXT("control_settings");
+	Commands.Append(URigHierarchy::ControlSettingsToPythonCommands(Settings, SettingsStr));
 
 	FRigControlValue Value = Hierarchy->GetControlValue(Control->GetKey(), ERigControlValueType::Initial);
 	FString ValueStr = Value.ToPythonString(Settings.ControlType);
@@ -3015,14 +3009,8 @@ TArray<FString> URigHierarchyController::GetAddConnectorPythonCommands(FRigConne
 	TArray<FString> Commands;
 
 	FRigConnectorSettings& Settings = Connector->Settings;
-	FString SettingsStr;
-	{
-		FString ConnectorNamePythonized = RigVMPythonUtils::PythonizeName(Connector->GetName());
-		SettingsStr = FString::Printf(TEXT("connector_settings_%s"),
-			*ConnectorNamePythonized);
-			
-		Commands.Append(URigHierarchy::ConnectorSettingsToPythonCommands(Settings, SettingsStr));	
-	}
+	const FString SettingsStr = TEXT("connector_settings");
+	Commands.Append(URigHierarchy::ConnectorSettingsToPythonCommands(Settings, SettingsStr));
 
 	// AddConnector(FName InName, FRigConnectorSettings InSettings = FRigConnectorSettings(), bool bSetupUndo = false);
 	Commands.Add(FString::Printf(TEXT("hierarchy_controller.add_connector('%s', %s)"),
