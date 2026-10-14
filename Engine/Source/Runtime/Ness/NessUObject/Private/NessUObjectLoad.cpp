@@ -469,6 +469,11 @@ void FBatchLoader::LoadMetaStruct(UStruct* Struct, int32 ObjectIndex)
 	// Explicitly call Link for all types immediately after loading all named and type-declared meta properties
 	Struct->Link(*Struct->GetLinker(), true);
 
+	if (Struct->HasAnyCastFlags(CASTCLASS_UFunction))
+	{
+		return;
+	}
+
 	// UserDefinedStruct needs to load its default before we can bind it
 	SchemaBindPendingDataDefinedTypes(/*bBindDefaults*/false);
 

@@ -184,21 +184,9 @@ static bool ShouldBindStructSchema(const UStruct* Struct)
 {
 	if (Struct->HasAnyCastFlags(CASTCLASS_UFunction))
 	{
-		// Never bind native functions
-		if (static_cast<const UFunction*>(Struct)->FunctionFlags & FUNC_Native)
-		{
-			return false;
-		}
-		if (Struct->GetPackage()->HasAnyPackageFlags(PKG_CompiledIn))
-		{
-			return false;
-		}
-
-		const UClass* OuterClass = Struct->GetTypedOuter<UClass>();
-		check(OuterClass);
-
-		// Always bind all data defined functions based on their outer class
-		return ShouldBindStructSchema(OuterClass);
+		// Never bind UFunctions, they just happen to derive from UStruct and have no persisted object instances (exports).
+		// Note: Data defined functions are saved and loaded as objects (exports) of the native UFunction class.
+		return false;
 	}
 	if (Struct->HasAnyCastFlags(CASTCLASS_UClass))
 	{
