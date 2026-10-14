@@ -1,19 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AsyncFunctionResult/AsyncFunctionResultTransactionBufferOverride.h"
-
-#include "AsyncFunctionResultLog.h"
-#include "CoreGlobals.h"
+#include "ToolsetRegistry/TransactionBufferOverride.h"
 
 #if WITH_EDITOR
+
+#include "Containers/Map.h"
+#include "CoreGlobals.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/Transactor.h"
-#endif
 
-#if WITH_EDITOR
+#include "ToolsetRegistry/Module.h"
 
-namespace UE::AsyncFunctionResult
+namespace UE::ToolsetRegistry
 {
 
 namespace
@@ -33,7 +32,7 @@ FTransactionBufferOverride::FTransactionBufferOverride(UTransactor* InOverrideBu
 	}
 	if (!GEditor)
 	{
-		UE_LOGF(LogAsyncFunctionResult, Warning,
+		UE_LOGF(LogToolsetRegistry, Warning,
 			"Transaction buffer override: a buffer was supplied but there is no editor to "
 			"redirect; nothing was installed");
 		return;
@@ -42,7 +41,7 @@ FTransactionBufferOverride::FTransactionBufferOverride(UTransactor* InOverrideBu
 	{
 		// Installing would displace a redirect and transaction still in use, leaving them
 		// unwindable only in an order neither override controls.
-		UE_LOGF(LogAsyncFunctionResult, Error,
+		UE_LOGF(LogToolsetRegistry, Error,
 			"Transaction buffer override: an override is already installed, so nothing was "
 			"installed for this one and its work will not be captured. Overrides must not be "
 			"nested; overlapping work gets overlapping spans instead.");
@@ -55,7 +54,7 @@ FTransactionBufferOverride::FTransactionBufferOverride(UTransactor* InOverrideBu
 		// recording into nothing. Scoped to the editor's own buffer rather than to GUndo:
 		// a bare GUndo test also refuses while a transaction nobody installed holds it,
 		// which would lock capture out for the rest of the session.
-		UE_LOGF(LogAsyncFunctionResult, Error,
+		UE_LOGF(LogToolsetRegistry, Error,
 			"Transaction buffer override: the editor's buffer has a transaction open, so "
 			"nothing was installed and this work will not be captured.");
 		return;
@@ -94,7 +93,7 @@ FTransactionBufferOverride::~FTransactionBufferOverride()
 	{
 		// Only editor shutdown gets here, where an unfinished transaction on a buffer
 		// being torn down changes nothing.
-		UE_LOGF(LogAsyncFunctionResult, Log,
+		UE_LOGF(LogToolsetRegistry, Log,
 			"Transaction buffer override: the editor is gone, so the span was abandoned "
 			"without being captured");
 		return;
@@ -107,7 +106,7 @@ FTransactionBufferOverride::~FTransactionBufferOverride()
 		// replacer's transaction if they opened one, and this override's if they did not.
 		// Nothing here can tell those apart, so both are left as found. Only code
 		// assigning GEditor->Trans directly reaches this, and none does.
-		UE_LOGF(LogAsyncFunctionResult, Error,
+		UE_LOGF(LogToolsetRegistry, Error,
 			"Transaction buffer override: the editor's buffer is no longer the one this "
 			"override installed, so the redirect and this override's transaction were both "
 			"left alone. Whoever assigned GEditor->Trans owns putting it back.");
@@ -124,7 +123,7 @@ FTransactionBufferOverride::~FTransactionBufferOverride()
 			// Work under the span opened transaction levels it never closed. Begin nests by
 			// count on one transaction, so closing the rest here keeps what the span
 			// captured and clears GUndo, which only the outermost End does.
-			UE_LOGF(LogAsyncFunctionResult, Error,
+			UE_LOGF(LogToolsetRegistry, Error,
 				"Transaction buffer override: work in this span left a transaction open on "
 				"the installed buffer; closing it.");
 			while (Installed->IsActive())
@@ -138,7 +137,7 @@ FTransactionBufferOverride::~FTransactionBufferOverride()
 		// Work under the span cancelled the transaction. Cancel takes every level at once,
 		// including the one this override opened, so GUndo was cleared partway through and
 		// edits after that point reached no buffer.
-		UE_LOGF(LogAsyncFunctionResult, Error,
+		UE_LOGF(LogToolsetRegistry, Error,
 			"Transaction buffer override: work in this span cancelled the transaction this "
 			"span opened, so the rest of its edits were not captured.");
 	}
@@ -147,7 +146,7 @@ FTransactionBufferOverride::~FTransactionBufferOverride()
 	if (SavedBuffer && !IsValid(SavedBuffer))
 	{
 		// Keeping the override beats pointing the editor at a dead object.
-		UE_LOGF(LogAsyncFunctionResult, Error,
+		UE_LOGF(LogToolsetRegistry, Error,
 			"Transaction buffer override: the saved buffer was invalid, keeping the current one");
 		return;
 	}
@@ -160,6 +159,74 @@ bool FTransactionBufferOverride::IsActive() const
 	return InstalledBuffer.IsValid();
 }
 
-} // namespace UE::AsyncFunctionResult
+namespace Internal
+{
+
+namespace
+{
+	// Backs each open capture step with an override held until its step is ended. Game thread
+	// only, like the overrides it owns.
+	class FTransactionBufferCaptureStepFactory : public UE::AsyncFunctionResult::ICaptureStepFactory
+	{
+	public:
+		virtual ~FTransactionBufferCaptureStepFactory() override;
+
+		virtual UE::AsyncFunctionResult::FCaptureStepHandle BeginCaptureStep(
+			const TWeakObjectPtr<UTransactor>& InCaptureBuffer) override;
+		virtual bool IsCaptureStepOpen(UE::AsyncFunctionResult::FCaptureStepHandle Handle) const override;
+		virtual void EndCaptureStep(UE::AsyncFunctionResult::FCaptureStepHandle Handle) override;
+
+	private:
+		TMap<uint64, TUniquePtr<FTransactionBufferOverride>> OpenSteps;
+	};
+
+	FTransactionBufferCaptureStepFactory::~FTransactionBufferCaptureStepFactory()
+	{
+		check(IsInGameThread());
+		OpenSteps.Empty();
+	}
+
+	UE::AsyncFunctionResult::FCaptureStepHandle FTransactionBufferCaptureStepFactory::BeginCaptureStep(
+		const TWeakObjectPtr<UTransactor>& InCaptureBuffer)
+	{
+		check(IsInGameThread());
+		TUniquePtr<FTransactionBufferOverride> StepOverride =
+			MakeUnique<FTransactionBufferOverride>(InCaptureBuffer.Get());
+		if (!StepOverride->IsActive())
+		{
+			return UE::AsyncFunctionResult::FCaptureStepHandle();
+		}
+
+		UE::AsyncFunctionResult::FCaptureStepHandle Handle;
+		Handle.Id = UE::AsyncFunctionResult::AllocateCaptureStepHandleId();
+		OpenSteps.Add(Handle.Id, MoveTemp(StepOverride));
+		return Handle;
+	}
+
+	bool FTransactionBufferCaptureStepFactory::IsCaptureStepOpen(
+		UE::AsyncFunctionResult::FCaptureStepHandle Handle) const
+	{
+		return Handle.IsValid() && OpenSteps.Contains(Handle.Id);
+	}
+
+	void FTransactionBufferCaptureStepFactory::EndCaptureStep(
+		UE::AsyncFunctionResult::FCaptureStepHandle Handle)
+	{
+		check(IsInGameThread());
+		if (Handle.IsValid())
+		{
+			OpenSteps.Remove(Handle.Id);
+		}
+	}
+}
+
+TUniquePtr<UE::AsyncFunctionResult::ICaptureStepFactory> MakeCaptureStepFactory()
+{
+	return MakeUnique<FTransactionBufferCaptureStepFactory>();
+}
+
+} // namespace Internal
+
+} // namespace UE::ToolsetRegistry
 
 #endif // WITH_EDITOR

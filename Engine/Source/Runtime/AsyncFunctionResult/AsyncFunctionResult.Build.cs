@@ -17,11 +17,5 @@ public class AsyncFunctionResult : ModuleRules
 				"JsonUtilities",
 			}
 			);
-
-		if (Target.bBuildEditor)
-		{
-			// FTransactionBufferOverride redirects GEditor->Trans, which only exists in editor builds.
-			PrivateDependencyModuleNames.Add("UnrealEd");
-		}
 	}
 }

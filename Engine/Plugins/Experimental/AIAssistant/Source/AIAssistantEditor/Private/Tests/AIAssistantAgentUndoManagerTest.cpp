@@ -18,7 +18,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 
-#include "AsyncFunctionResult/AsyncFunctionResultTransactionBufferOverride.h"
+#include "ToolsetRegistry/TransactionBufferOverride.h"
 
 #include "AIAssistantAgentUndoManager.h"
 #include "Tests/AIAssistantAgentUndoTestObjects.h"
@@ -100,7 +100,7 @@ namespace UE::AIAssistant
 		// install it.
 		void EditInSpan(const FString& CallId, TFunctionRef<void()> Edit)
 		{
-			const UE::AsyncFunctionResult::FTransactionBufferOverride Span(
+			const UE::ToolsetRegistry::FTransactionBufferOverride Span(
 				Manager->GetCaptureBuffer(CallId).Get());
 			Edit();
 		}

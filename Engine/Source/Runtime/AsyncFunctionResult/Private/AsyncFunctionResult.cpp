@@ -6,6 +6,7 @@
 #include "Async/Future.h"
 #include "CoreGlobals.h"
 #include "Features/IModularFeatures.h"
+#include "HAL/ThreadSafeCounter64.h"
 #include "JsonObjectConverter.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "Logging/LogMacros.h"
@@ -250,13 +251,19 @@ bool UAsyncFunctionResult::IsCanceled() const
 
 bool UAsyncFunctionResult::BeginCaptureStep()
 {
-#if WITH_EDITOR
 	check(IsInGameThread());
-	if (CaptureStep.IsSet())
+	using namespace UE::AsyncFunctionResult;
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+	const FName FeatureName = ICaptureStepFactory::GetModularFeatureName();
+	if (!ModularFeatures.IsModularFeatureAvailable(FeatureName))
 	{
 		return false;
 	}
-	const UE::AsyncFunctionResult::FAsyncFunctionResultContext* InstalledContext = GetToolCallContext();
+	if (CaptureStep.IsValid())
+	{
+		return false;
+	}
+	const FAsyncFunctionResultContext* InstalledContext = GetToolCallContext();
 	if (!InstalledContext)
 	{
 		UE_LOGF(
@@ -266,31 +273,57 @@ bool UAsyncFunctionResult::BeginCaptureStep()
 			*GetClass()->GetName());
 		return false;
 	}
-	UTransactor* const Buffer = InstalledContext->CaptureBuffer.Get();
-	if (!Buffer)
+	if (!InstalledContext->CaptureBuffer.IsValid())
 	{
 		return false;
 	}
-	CaptureStep.Emplace(Buffer);
-	if (!CaptureStep->IsActive())
+
+	const FCaptureStepHandle OpenedStep =
+		ModularFeatures.GetModularFeature<ICaptureStepFactory>(FeatureName)
+			.BeginCaptureStep(InstalledContext->CaptureBuffer);
+	if (!OpenedStep.IsValid())
 	{
-		// The override reports why it declined; leaving an inactive one set would make the
-		// caller pair an end against a redirect that was never installed.
-		CaptureStep.Reset();
 		return false;
 	}
+	CaptureStep = OpenedStep;
 	return true;
-#else
-	return false;
-#endif
+}
+
+void UAsyncFunctionResult::BeginDestroy()
+{
+	EndCaptureStep();
+	Super::BeginDestroy();
 }
 
 void UAsyncFunctionResult::EndCaptureStep()
 {
-#if WITH_EDITOR
 	check(IsInGameThread());
-	CaptureStep.Reset();
-#endif
+	if (!CaptureStep.IsValid())
+	{
+		return;
+	}
+
+	using namespace UE::AsyncFunctionResult;
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+	const FName FeatureName = ICaptureStepFactory::GetModularFeatureName();
+	if (ModularFeatures.IsModularFeatureAvailable(FeatureName))
+	{
+		ModularFeatures.GetModularFeature<ICaptureStepFactory>(FeatureName)
+			.EndCaptureStep(CaptureStep);
+	}
+	CaptureStep = FCaptureStepHandle();
+}
+
+uint64 UE::AsyncFunctionResult::AllocateCaptureStepHandleId()
+{
+	static FThreadSafeCounter64 LastIssuedId;
+	return static_cast<uint64>(LastIssuedId.Increment());
+}
+
+FName UE::AsyncFunctionResult::ICaptureStepFactory::GetModularFeatureName()
+{
+	static const FName FeatureName(TEXT("AsyncFunctionResultCaptureStepFactory"));
+	return FeatureName;
 }
 
 TSharedRef<FJsonObject> UAsyncFunctionResult::GetValueJsonSchemaImpl() const
