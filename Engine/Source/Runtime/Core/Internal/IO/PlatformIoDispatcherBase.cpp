@@ -406,6 +406,7 @@ void* FIoChunkBlockMemoryPool::Alloc(uint32 BlockSize, FIoBufferHandle& OutHandl
 
 		if (Block->Size < BlockSize)
 		{
+			LLM_SCOPE_BYNAME(TEXT("FileSystem/FileIoStore"));
 			Block->Memory	= FMemory::Realloc(Block->Memory, BlockSize);
 			Block->Size		= BlockSize;
 		}
@@ -425,6 +426,7 @@ void* FIoChunkBlockMemoryPool::Realloc(FIoBufferHandle Handle, uint32 BlockSize)
 
 	if (Block.Size < BlockSize)
 	{
+		LLM_SCOPE_BYNAME(TEXT("FileSystem/FileIoStore"));
 		Block.Memory	= FMemory::Realloc(Block.Memory, BlockSize);
 		Block.Size		= BlockSize;
 	}
@@ -1348,6 +1350,7 @@ int64 FPlatformIoDispatcherBase::TryGetFileSize(IPlatformFile& PlatformFile, con
 
 void FPlatformIoDispatcherBase::CompleteFileBlock(FIoFileBlockRequest& FileBlockRequest)
 {
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/FileIoStore"));
 	TRACE_CPUPROFILER_EVENT_SCOPE(CompleteFileBlock);
 	check(IsIoErrorAnyOf(FileBlockRequest.ErrorCode, EIoErrorCode::Ok, EIoErrorCode::Cancelled, EIoErrorCode::ReadError, EIoErrorCode::FileOpenFailed));
 
@@ -1404,6 +1407,7 @@ void FPlatformIoDispatcherBase::CompleteFileBlock(FIoFileBlockRequest& FileBlock
 				// When crossing file blocks we need to allocate a temp buffer to hold the data
 				if (EncodedBlockRequest->EncodedData == nullptr)
 				{
+					LLM_SCOPE_BYNAME(TEXT("FileSystem/FileIoStore"));
 					EncodedBlockRequest->EncodedData = FMemory::Malloc(EncodedBlockFileSize);
 				}
 

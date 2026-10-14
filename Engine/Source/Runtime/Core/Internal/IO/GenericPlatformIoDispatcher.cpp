@@ -4,6 +4,7 @@
 
 #include "Async/UniqueLock.h"
 #include "HAL/Event.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "IO/IoDispatcherConfig.h"
@@ -121,6 +122,8 @@ FIoStatus FGenericPlatformIoDispatcher::CloseFile(FIoFileHandle FileHandle)
 
 FIoStatus FGenericPlatformIoDispatcher::OnInitialize()
 {
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/FileIoStore"));
+
 	FileBlockSize								= (GIoDispatcherBufferSizeKB > 0 ? uint32(GIoDispatcherBufferSizeKB) << 10 : 256 << 10);
 	const bool bSortByOffset					= GIoDispatcherSortRequestsByOffset > 0;
 	const uint32 DefaultCompressionBlockSize	= 64 << 10;
