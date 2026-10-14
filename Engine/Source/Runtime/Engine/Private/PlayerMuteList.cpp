@@ -24,6 +24,14 @@ namespace
 			UE_LOGF(LogNet, Warning, "FPlayerMuteList::%ls ignored a unique id with no usable V1 net id", CallerName);
 		}
 	}
+
+	// Resolve the V1 net id the mute map is keyed by, without calling GetUniqueNetId() on a non-V1
+	// wrapper. A V2/FAccountId id has no V1 net id (GetV1() would fire a non-fatal ensure(IsV1())),
+	// so gate on IsV1() first and let a V2 id resolve to null for the guards below to reject.
+	FUniqueNetIdPtr GetMuteKeyId(const FUniqueNetIdRepl& Id)
+	{
+		return Id.IsV1() ? Id.GetUniqueNetId() : nullptr;
+	}
 }
 
 FString LexToString(const EVoiceBlockReasons& Reason)
@@ -109,8 +117,17 @@ bool FPlayerMuteList::RemoveVoiceBlockReason(const FUniqueNetIdPtr& PlayerId, EV
 
 void FPlayerMuteList::ServerMutePlayer(APlayerController* OwningPC, const FUniqueNetIdRepl& MuteId)
 {
+	// Reject a client id with no usable V1 net id (e.g. a V2/FAccountId) up front, before it reaches
+	// GetUniqueNetId(), so a crafted RPC cannot fire ensure(IsV1()) or crash the server at the sink.
+	const FUniqueNetIdPtr MuteNetId = GetMuteKeyId(MuteId);
+	if (!MuteNetId.IsValid())
+	{
+		LogRejectedMuteListId(TEXT("ServerMutePlayer"));
+		return;
+	}
+
 	// Add explicit mute to reasons to block comms.
-	if (AddVoiceBlockReason(MuteId.GetUniqueNetId(), EVoiceBlockReasons::Muted))
+	if (AddVoiceBlockReason(MuteNetId, EVoiceBlockReasons::Muted))
 	{
 		// This is the first reason added, so we transitioned unmuted -> muted. Replicate mute state to client
 		OwningPC->ClientMutePlayer(MuteId);
@@ -119,8 +136,15 @@ void FPlayerMuteList::ServerMutePlayer(APlayerController* OwningPC, const FUniqu
 
 void FPlayerMuteList::ServerUnmutePlayer(APlayerController* OwningPC, const FUniqueNetIdRepl& UnmuteId)
 {
+	const FUniqueNetIdPtr UnmuteNetId = GetMuteKeyId(UnmuteId);
+	if (!UnmuteNetId.IsValid())
+	{
+		LogRejectedMuteListId(TEXT("ServerUnmutePlayer"));
+		return;
+	}
+
 	// Remove explicit mute from reasons to block comms.
-	if (RemoveVoiceBlockReason(UnmuteId.GetUniqueNetId(), EVoiceBlockReasons::Muted))
+	if (RemoveVoiceBlockReason(UnmuteNetId, EVoiceBlockReasons::Muted))
 	{
 		// We removed the last flag, transitioning from muted -> unmuted. Replicate mute state to client.
 		OwningPC->ClientUnmutePlayer(UnmuteId);
@@ -130,7 +154,7 @@ void FPlayerMuteList::ServerUnmutePlayer(APlayerController* OwningPC, const FUni
 void FPlayerMuteList::GameplayMutePlayer(APlayerController* OwningPC, const FUniqueNetIdRepl& MuteId)
 {
 	// Add gameplay to the list of reasons to block comms.
-	if (AddVoiceBlockReason(MuteId.GetUniqueNetId(), EVoiceBlockReasons::Gameplay))
+	if (AddVoiceBlockReason(GetMuteKeyId(MuteId), EVoiceBlockReasons::Gameplay))
 	{
 		// This is the first reason added, so we transitioned unmuted -> muted. Replicate mute state to client
 		OwningPC->ClientMutePlayer(MuteId);
@@ -140,7 +164,7 @@ void FPlayerMuteList::GameplayMutePlayer(APlayerController* OwningPC, const FUni
 void FPlayerMuteList::GameplayUnmutePlayer(APlayerController* OwningPC, const FUniqueNetIdRepl& UnmuteId)
 {
 	// Remove gameplay from the list of reasons to block comms.
-	if (RemoveVoiceBlockReason(UnmuteId.GetUniqueNetId(), EVoiceBlockReasons::Gameplay))
+	if (RemoveVoiceBlockReason(GetMuteKeyId(UnmuteId), EVoiceBlockReasons::Gameplay))
 	{
 		// This is the first reason added, so we transitioned unmuted -> muted. Tell the other PC to mute this one.
 		OwningPC->ClientUnmutePlayer(UnmuteId);
@@ -169,8 +193,15 @@ void FPlayerMuteList::GameplayUnmuteAllPlayers(APlayerController* OwningPC)
 
 void FPlayerMuteList::ServerBlockPlayer(APlayerController* OwningPC, const FUniqueNetIdRepl& BlockId)
 {
+	const FUniqueNetIdPtr BlockNetId = GetMuteKeyId(BlockId);
+	if (!BlockNetId.IsValid())
+	{
+		LogRejectedMuteListId(TEXT("ServerBlockPlayer"));
+		return;
+	}
+
 	// Add block to the list of reasons to block comms.
-	if (AddVoiceBlockReason(BlockId.GetUniqueNetId(), EVoiceBlockReasons::Blocked))
+	if (AddVoiceBlockReason(BlockNetId, EVoiceBlockReasons::Blocked))
 	{
 		// This is the first reason added, so we transitioned unmuted -> muted. Replicate mute state to client
 		OwningPC->ClientMutePlayer(BlockId);
@@ -182,14 +213,21 @@ void FPlayerMuteList::ServerBlockPlayer(APlayerController* OwningPC, const FUniq
 	{
 		// Update their packet filter list too
 		// But don't inform the other client that they have been blocked
-		OtherPC->MuteList.AddVoiceBlockReason(OwningPC->PlayerState->GetUniqueId().GetUniqueNetId(), EVoiceBlockReasons::BlockedBy);
+		OtherPC->MuteList.AddVoiceBlockReason(GetMuteKeyId(OwningPC->PlayerState->GetUniqueId()), EVoiceBlockReasons::BlockedBy);
 	}
 }
 
 void FPlayerMuteList::ServerUnblockPlayer(APlayerController* OwningPC, const FUniqueNetIdRepl& UnblockId)
 {
+	const FUniqueNetIdPtr UnblockNetId = GetMuteKeyId(UnblockId);
+	if (!UnblockNetId.IsValid())
+	{
+		LogRejectedMuteListId(TEXT("ServerUnblockPlayer"));
+		return;
+	}
+
 	// Remove gameplay from the list of reasons to block comms.
-	if (RemoveVoiceBlockReason(UnblockId.GetUniqueNetId(), EVoiceBlockReasons::Blocked))
+	if (RemoveVoiceBlockReason(UnblockNetId, EVoiceBlockReasons::Blocked))
 	{
 		// We removed the last flag, transitioning from muted -> unmuted. Replicate mute state to client.
 		OwningPC->ClientUnmutePlayer(UnblockId);
@@ -200,7 +238,7 @@ void FPlayerMuteList::ServerUnblockPlayer(APlayerController* OwningPC, const FUn
 	if (OtherPC != NULL)
 	{
 		// Update their packet filter list too
-		OtherPC->MuteList.RemoveVoiceBlockReason(OwningPC->PlayerState->GetUniqueId().GetUniqueNetId(), EVoiceBlockReasons::BlockedBy);
+		OtherPC->MuteList.RemoveVoiceBlockReason(GetMuteKeyId(OwningPC->PlayerState->GetUniqueId()), EVoiceBlockReasons::BlockedBy);
 	}
 }
 
