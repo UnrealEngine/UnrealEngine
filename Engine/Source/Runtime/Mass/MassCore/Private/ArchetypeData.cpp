@@ -606,17 +606,16 @@ FMassArchetypeChunk& FMassArchetypeData::GetOrAddChunk(const FMassArchetypeShare
 {
 	UE_MT_SCOPED_WRITE_ACCESS(ChunkIterationDetector);
 
-	OutIndexWithinChunk = 0;
-
 	const int32 NumChunks = Chunks.Num();
 
-	int32 ChunkIndex = GetCheckedFirstChunkWithSpaceHint();
+	int32 StartingChunk = GetCheckedFirstChunkWithSpaceHint();
 	// No shared fragment values -> a single values group, so the per-hash hint would just mirror the global
 	// one; skip the map and its hashing entirely for the common case (InvalidateChunkSpaceHint mirrors this).
 	int32* PerHashHint = nullptr;
 	if (!SharedFragmentValues.IsEmpty())
 	{
-		// The pointer stays valid only while nothing inserts into the map; nothing below does.
+		// The pointer stays valid only while nothing inserts into the map.
+		// Neither the rest of this function nor AcquireChunkForPlacement inserts.
 		PerHashHint = &FirstChunkWithSpaceHintByHash.FindOrAdd(GetTypeHash(SharedFragmentValues), 0);
 		// local copy keeps the dereference out of the macro expansion, where /analyze flags it as ignored (C6269)
 		const int32 PerHashHintValue = *PerHashHint;
@@ -627,35 +626,52 @@ FMassArchetypeChunk& FMassArchetypeData::GetOrAddChunk(const FMassArchetypeShare
 			*PerHashHint = 0;
 		}
 		// Below the global hint is exactly full for every hash too, so raising the per-hash entry to it is a scan
-		// cost saving only: a cold entry would otherwise start at 0 and get walked up by the loop below regardless.
+		// cost saving only: a cold entry would otherwise start at 0 and get walked up by the scan regardless.
 		*PerHashHint = FMath::Max(*PerHashHint, FirstChunkWithSpaceHint);
-		ChunkIndex = *PerHashHint;
+		StartingChunk = *PerHashHint;
 	}
-	OutAbsoluteIndex = ChunkIndex * NumEntitiesPerChunk;
-	int32 EmptyChunkIndex = INDEX_NONE;
-	int32 EmptyAbsoluteIndex = INDEX_NONE;
 
-	FMassArchetypeChunk* DestinationChunk = nullptr;
+	const int32 ChunkIndex = AcquireChunkForPlacement(SharedFragmentValues, StartingChunk, PerHashHint
+		, /*bStopAtMatchingEmptyChunk=*/false, OutIndexWithinChunk);
+	OutAbsoluteIndex = ChunkIndex * NumEntitiesPerChunk + OutIndexWithinChunk;
+	return Chunks[ChunkIndex];
+}
+
+int32 FMassArchetypeData::AcquireChunkForPlacement(const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const int32 StartingChunk
+	, int32* PerHashHint, const bool bStopAtMatchingEmptyChunk, int32& OutIndexWithinChunk)
+{
+	checkfSlow(PerHashHint == nullptr || StartingChunk == *PerHashHint
+		, TEXT("Seed StartingChunk from the entry: above it the advance never fires for the whole scan, below it the ")
+		  TEXT("entry's own lower bound is already wrong. Costs scanning either way, never a wrong placement."));
+
+	OutIndexWithinChunk = 0;
+
+	const int32 NumChunks = Chunks.Num();
+	int32 EmptyChunkIndex = INDEX_NONE;
+
 	// Check chunks for a free spot (trying to reuse the earlier ones first so later ones might get freed up)
-	for (; ChunkIndex < NumChunks; ++ChunkIndex)
+	for (int32 ChunkIndex = StartingChunk; ChunkIndex < NumChunks; ++ChunkIndex)
 	{
 		FMassArchetypeChunk& Chunk = Chunks[ChunkIndex];
 		if (Chunk.GetNumInstances() == 0)
 		{
-			// Remember first empty chunk but continue looking for a chunk that has space and same group tag
+			// Remember the first empty chunk but continue looking for a chunk that has space and the same values group
 			if (EmptyChunkIndex == INDEX_NONE)
 			{
 				EmptyChunkIndex = ChunkIndex;
-				EmptyAbsoluteIndex = OutAbsoluteIndex;
+			}
+			if (bStopAtMatchingEmptyChunk && Chunk.GetSharedFragmentValues().IsEquivalent(SharedFragmentValues))
+			{
+				// The recycle below stays targeted at EmptyChunkIndex, the lowest empty index, not this chunk.
+				// Recycle() rewrites the values either way, so a stale match buys nothing over the lower index.
+				// Filling the earliest chunk keeps later ones removable once they become trailing.
+				break;
 			}
 		}
 		else if (Chunk.GetNumInstances() < NumEntitiesPerChunk && Chunk.GetSharedFragmentValues().IsEquivalent(SharedFragmentValues))
 		{
 			OutIndexWithinChunk = Chunk.GetNumInstances();
-			OutAbsoluteIndex += OutIndexWithinChunk;
-
-			DestinationChunk = &Chunk;
-			break;
+			return ChunkIndex;
 		}
 		else
 		{
@@ -671,27 +687,18 @@ FMassArchetypeChunk& FMassArchetypeData::GetOrAddChunk(const FMassArchetypeShare
 				FirstChunkWithSpaceHint = ChunkIndex + 1;
 			}
 		}
-		OutAbsoluteIndex += NumEntitiesPerChunk;
 	}
 
-	if (DestinationChunk == nullptr)
+	// No partial chunk of this group, so recycle the lowest empty chunk regardless of its stale values.
+	if (EmptyChunkIndex != INDEX_NONE)
 	{
-		// Check if it is a recycled chunk
-		if (EmptyChunkIndex != INDEX_NONE)
-		{
-			DestinationChunk = &Chunks[EmptyChunkIndex];
-			DestinationChunk->Recycle(ChunkFragmentsTemplate, SharedFragmentValues);
-			OutAbsoluteIndex = EmptyAbsoluteIndex;
-		}
-		else
-		{
-			DestinationChunk = &Chunks.Emplace_GetRef(GetChunkAllocSize(), ChunkFragmentsTemplate, SharedFragmentValues);
-			PeakChunkCount = FMath::Max(PeakChunkCount, Chunks.Num());
-		}
+		Chunks[EmptyChunkIndex].Recycle(ChunkFragmentsTemplate, SharedFragmentValues);
+		return EmptyChunkIndex;
 	}
 
-	check(DestinationChunk);
-	return *DestinationChunk;
+	const int32 NewChunkIndex = Chunks.Emplace(GetChunkAllocSize(), ChunkFragmentsTemplate, SharedFragmentValues);
+	PeakChunkCount = FMath::Max(PeakChunkCount, Chunks.Num());
+	return NewChunkIndex;
 }
 
 int32 FMassArchetypeData::GetCheckedFirstChunkWithSpaceHint()
@@ -2278,80 +2285,17 @@ FMassArchetypeEntityCollection::FArchetypeEntityRange FMassArchetypeData::Prepar
 
 	UE_MT_SCOPED_WRITE_ACCESS(ChunkIterationDetector);
 
-	int32 StartIndexWithinChunk = INDEX_NONE;
-	int32 AbsoluteStartIndex = 0;
+	int32 StartIndexWithinChunk;
+	const int32 ChunkIndex = AcquireChunkForPlacement(SharedFragmentValues, StartingChunk, /*PerHashHint=*/nullptr
+		, /*bStopAtMatchingEmptyChunk=*/true, StartIndexWithinChunk);
+	FMassArchetypeChunk& DestinationChunk = Chunks[ChunkIndex];
 
-	FMassArchetypeChunk* DestinationChunk = nullptr;
-
-	int32 ChunkIndex = StartingChunk;
-	int32 EmptyChunkIndex = INDEX_NONE;
-	// find a chunk with any room left
-	for (; ChunkIndex < Chunks.Num(); ++ChunkIndex)
-	{
-		FMassArchetypeChunk& Chunk = Chunks[ChunkIndex];
-		if (Chunk.GetNumInstances() == NumEntitiesPerChunk && ChunkIndex == FirstChunkWithSpaceHint)
-		{
-			// Same advance rule as GetOrAddChunk's scan; without it the hint never moves on batch-only archetypes,
-			// forcing every per-range reseed to re-walk the full chunks already filled.
-			FirstChunkWithSpaceHint = ChunkIndex + 1;
-		}
-		if (Chunk.GetNumInstances() == 0)
-		{
-			// remember the first empty chunk; unlike GetOrAddChunk's scan, which never stops at an empty
-			// chunk, this one stops at one whose stale values already match, trading the chance of a
-			// later same-group partial chunk for ending the scan early
-			if (EmptyChunkIndex == INDEX_NONE)
-			{
-				EmptyChunkIndex = ChunkIndex;
-			}
-			if (Chunk.GetSharedFragmentValues().IsEquivalent(SharedFragmentValues))
-			{
-				// the recycle below still targets EmptyChunkIndex, the lowest empty index, not this chunk:
-				// Recycle rewrites values either way, and filling the earliest chunk keeps later ones
-				// removable once they become trailing
-				break;
-			}
-		}
-		else if (Chunk.GetNumInstances() < NumEntitiesPerChunk && Chunk.GetSharedFragmentValues().IsEquivalent(SharedFragmentValues))
-		{
-			StartIndexWithinChunk = Chunk.GetNumInstances();
-			AbsoluteStartIndex = ChunkIndex * NumEntitiesPerChunk + StartIndexWithinChunk;
-
-			DestinationChunk = &Chunk;
-			break;
-		}
-	}
-
-	if (DestinationChunk == nullptr)
-	{
-		// no partial chunk of this group; recycle the first empty chunk found regardless of its stale values
-		if (EmptyChunkIndex != INDEX_NONE)
-		{
-			ChunkIndex = EmptyChunkIndex;
-			StartIndexWithinChunk = 0;
-			AbsoluteStartIndex = ChunkIndex * NumEntitiesPerChunk;
-
-			DestinationChunk = &Chunks[ChunkIndex];
-			DestinationChunk->Recycle(ChunkFragmentsTemplate, SharedFragmentValues);
-		}
-		// if no chunk found create one
-		else
-		{
-			ChunkIndex = Chunks.Num();
-			AbsoluteStartIndex = Chunks.Num() * NumEntitiesPerChunk;
-			StartIndexWithinChunk = 0;
-
-			DestinationChunk = &Chunks.Emplace_GetRef(GetChunkAllocSize(), ChunkFragmentsTemplate, SharedFragmentValues);
-			PeakChunkCount = FMath::Max(PeakChunkCount, Chunks.Num());
-		}
-	}
-
-	check(DestinationChunk);
+	const int32 AbsoluteStartIndex = ChunkIndex * NumEntitiesPerChunk + StartIndexWithinChunk;
 
 	// we might be able to fit in less entities than requested
 	const int32 NumToAdd = FMath::Min(NumEntitiesPerChunk - StartIndexWithinChunk, Entities.Num());
 	check(NumToAdd);
-	DestinationChunk->AddMultipleInstances(NumToAdd);
+	DestinationChunk.AddMultipleInstances(NumToAdd);
 
 	// Add to the table and map
 	int32 AbsoluteIndex = AbsoluteStartIndex;
@@ -2361,7 +2305,7 @@ FMassArchetypeEntityCollection::FArchetypeEntityRange FMassArchetypeData::Prepar
 	}
 	PeakEntityCount = FMath::Max(PeakEntityCount, EntityMap.Num());
 
-	FMassEntityHandle* FirstAddedEntity = &DestinationChunk->GetEntityArrayElementRef(EntityListOffsetWithinChunk, StartIndexWithinChunk);
+	FMassEntityHandle* FirstAddedEntity = &DestinationChunk.GetEntityArrayElementRef(EntityListOffsetWithinChunk, StartIndexWithinChunk);
 	FMemory::Memcpy(FirstAddedEntity, Entities.GetData(), sizeof(FMassEntityHandle) * NumToAdd);
 
 	return FMassArchetypeEntityCollection::FArchetypeEntityRange(ChunkIndex, StartIndexWithinChunk, NumToAdd);

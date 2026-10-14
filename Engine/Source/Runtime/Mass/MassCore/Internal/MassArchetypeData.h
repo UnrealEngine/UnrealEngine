@@ -1316,6 +1316,34 @@ private:
 	 */
 	int32 GetCheckedFirstChunkWithSpaceHint();
 
+	/**
+	 * Produces the chunk GetOrAddChunk and PrepareNextEntitiesSpanInternal place entities into, always succeeding.
+	 * Starting at StartingChunk, looks for a non-empty, not-yet-full chunk whose shared values match SharedFragmentValues.
+	 * Failing that, recycles the lowest empty chunk in that range, or appends a new one.
+	 * Advances FirstChunkWithSpaceHint across the run of exactly-full chunks the scan actually visits, so nothing
+	 * advances while StartingChunk is above the hint.
+	 * That advance preserves "hint <= index of the lowest not-exactly-full chunk".
+	 * Callers must hold ChunkIterationDetector write access.
+	 * This function acquires no access scope of its own.
+	 * @param SharedFragmentValues The values group the entities being placed belong to.
+	 * @param StartingChunk Index of the first chunk to consider.
+	 * @param PerHashHint Optional FirstChunkWithSpaceHintByHash entry for SharedFragmentValues' hash.
+	 *   Advanced across the run of chunks unusable for this group starting at the entry itself.
+	 *   Requires StartingChunk == *PerHashHint, since the advance fires only on the chunk the entry names.
+	 *   Null when the caller does not consult the map.
+	 *   Nothing here may insert into FirstChunkWithSpaceHintByHash, which would invalidate the pointer.
+	 * @param bStopAtMatchingEmptyChunk When true the scan ends at the first empty chunk whose stale values match,
+	 *   costing a later same-group partial chunk that would have packed better.
+	 *   True suits a caller whose next scan cannot start lower, as BatchAddEntities reseeds each range at the chunk
+	 *   the previous one filled, forfeiting any chunk passed over for the rest of the batch.
+	 * @param OutIndexWithinChunk Offset the caller's entities go at, being the chunk's instance count before this call.
+	 *   Zero for a recycled or newly appended chunk.
+	 * @return Index into Chunks of a chunk holding SharedFragmentValues with room for at least one entity.
+	 *   Appending invalidates references into Chunks, so callers re-resolve through the index.
+	 */
+	int32 AcquireChunkForPlacement(const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const int32 StartingChunk
+		, int32* PerHashHint, const bool bStopAtMatchingEmptyChunk, int32& OutIndexWithinChunk);
+
 	/** Handles per-chunk bind/check/execute for a single subchunk range.
 	 *  Returns the number of entities actually executed (for limiter budget).
 	 *  @param InOutPrevSharedHash non-null = hash-optimize shared binding; null = always bind. */

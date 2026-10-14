@@ -7,6 +7,7 @@
 #include "MassArchetypeData.h"
 #include "Mass/ArchetypeTypes.h"
 #include "Mass/TestableEnsures.h"
+#include "Algo/Count.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 
@@ -344,7 +345,75 @@ struct FChunkSpaceHint_PerHashEntryLifecycle : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FChunkSpaceHint_PerHashEntryLifecycle, "System.Mass.ChunkSpaceHint.PerHashEntryLifecycle");
 
+// The batch placement scan advances the global hint over the exactly-full chunks it walks, the same as the
+// single-entity scan. Without it the hint stays at 0 on archetypes only ever filled in batches, and every
+// per-range reseed re-walks the chunks already filled.
+struct FChunkSpaceHint_BatchAdvancesHint : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(FloatsArchetype);
+		const int32 EntitiesPerChunk = ArchetypeData.GetNumEntitiesPerChunk();
+
+		// Each range after the first reseeds at the chunk the previous one filled, walks it, and appends the next.
+		// The third chunk is filled exactly and never re-walked, so the hint stops one short of the chunk count.
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(FloatsArchetype, EntitiesPerChunk * 3, Entities);
+		AITEST_EQUAL("Setup: three exactly-full chunks", ArchetypeData.GetChunkCount(), 3);
+		AITEST_EQUAL("Hint advanced over the two full chunks the batch re-walked", ArchetypeData.DebugGetFirstChunkWithSpaceHint(), 2);
+
+		// This batch seeds at the hint, walks the last full chunk and appends past it.
+		TArray<FMassEntityHandle> Extra;
+		EntityManager->BatchCreateEntities(FloatsArchetype, 1, Extra);
+		AITEST_EQUAL("The batch appended a fourth chunk", ArchetypeData.GetChunkCount(), 4);
+		AITEST_EQUAL("Hint names the appended chunk, the only one with space", ArchetypeData.DebugGetFirstChunkWithSpaceHint(), 3);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FChunkSpaceHint_BatchAdvancesHint, "System.Mass.ChunkSpaceHint.BatchAdvancesHint");
+
 #endif // WITH_MASSENTITY_DEBUG
+
+// The batch scan stops at a matching empty chunk even when a later chunk of the same group still has room, so
+// it recycles rather than packs. Filling the later chunk instead would cost the empty one: the next range
+// reseeds at the chunk this one filled and can no longer reach anything below it, forcing an extra chunk.
+struct FChunkSpaceHint_BatchStopsAtMatchingEmptyChunk : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(FloatsArchetype);
+		const int32 EntitiesPerChunk = ArchetypeData.GetNumEntitiesPerChunk();
+		AITEST_TRUE("Test needs chunks holding at least two entities", EntitiesPerChunk >= 2);
+
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(FloatsArchetype, EntitiesPerChunk * 3, Entities);
+		AITEST_EQUAL("Setup: three exactly-full chunks", ArchetypeData.GetChunkCount(), 3);
+
+		// Empty the leading chunk and open one slot in the trailing chunk, so the scan meets a matching empty
+		// chunk first and a same-group chunk with room afterwards.
+		EntityManager->BatchDestroyEntities(MakeArrayView(Entities.GetData(), EntitiesPerChunk));
+		EntityManager->DestroyEntity(Entities.Last());
+		AITEST_EQUAL("Setup: emptied leading chunk stays in the array", ArchetypeData.GetChunkCount(), 3);
+		AITEST_EQUAL("Setup: one chunk is empty", ArchetypeData.GetNonEmptyChunkCount(), 2);
+
+		TArray<FMassEntityHandle> Refill;
+		EntityManager->BatchCreateEntities(FloatsArchetype, EntitiesPerChunk, Refill);
+		// Packing the trailing chunk's single slot first would put the leading chunk out of reach of the next
+		// range, which would then append a fourth.
+		AITEST_EQUAL("The batch recycles the empty chunk rather than appending", ArchetypeData.GetChunkCount(), 3);
+		AITEST_EQUAL("Alongside the three-chunk count, no chunk is left empty", ArchetypeData.GetNonEmptyChunkCount(), 3);
+		const int32 NumOutsideLeadingChunk = IntCastChecked<int32>(Algo::CountIf(Refill, [&ArchetypeData, EntitiesPerChunk](const FMassEntityHandle Entity)
+			{
+				return ArchetypeData.GetInternalIndexForEntityChecked(Entity.Index) >= EntitiesPerChunk;
+			}));
+		AITEST_EQUAL("Every refilled entity lands in the recycled leading chunk, leaving the trailing chunk's slot free"
+			, NumOutsideLeadingChunk, 0);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FChunkSpaceHint_BatchStopsAtMatchingEmptyChunk, "System.Mass.ChunkSpaceHint.BatchStopsAtMatchingEmptyChunk");
 
 } // namespace FMassChunkSpaceHintTest
 
