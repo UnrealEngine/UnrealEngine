@@ -12,7 +12,7 @@ namespace PlatformElectraDecodersAndroid
 {
 TAutoConsoleVariable<bool> CVarElectraDecoderAndroidUseCommonImpl(
 	TEXT("ElectraDecoders.AndroidUseCommonImpl"),
-	false,
+	true,
 	TEXT("Use new or old implementation\n")
 	TEXT(" true: use new common implementation, false to use old"),
 	ECVF_Default);
