@@ -12,6 +12,7 @@
 #include "Math/NumericLimits.h"
 #include "Containers/Array.h"
 #include "Containers/PublishOncePtr.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 namespace UE::StateStream::Private
 {
@@ -228,7 +229,7 @@ namespace UE::StateStream::Private
 		/** Newest published tick, the latest one interpolation may reach */
 		TRefCountPtr<FProducerTick<EntityType>> PublishedTick;
 
-		/** Tick the last interpolation moved toward, lerping from its PrevTick unless it is OldestTick */
+		/** Tick the last interpolation moved toward, lerping from FindLerpStartTick: the newest tick before its time */
 		TRefCountPtr<FProducerTick<EntityType>> InterpolatedTick;
 
 		/** Oldest retained tick, seeded by SetPublishedTick and advanced by GarbageCollectData */
@@ -527,6 +528,7 @@ namespace UE::StateStream::Private
 		}
 		bIsWindowAdvanced = true;
 		WindowRequestedTime = AbsoluteTime;
+		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::AdvanceFrameWindow);
 
 		// Lock-free: reads published (immutable) ticks no older than OldestTick, which the producer keeps, and
 		// writes consumer-owned state. Serialized against GarbageCollectData by the FScene::Update frame order
@@ -582,17 +584,23 @@ namespace UE::StateStream::Private
 				}
 			};
 			// Select the render tick = the keyframe we interpolate toward, via
-			// LerpComponentData(PrevTick -> InterpolatedTick). Walk back from the newest published tick while the
-			// previous tick is STRICTLY after AbsoluteTime. The strict '>' is important when several ticks
-			// share a time: it stops on the newest tick at that time (its same-time predecessor is not
-			// strictly after AbsoluteTime), rather than walking back to the oldest. For strictly separated
-			// keyframes this yields the first tick after AbsoluteTime (the upcoming keyframe); clamped to
-			// the oldest tick when AbsoluteTime precedes it. Never past OldestTick: the producer may be unlinking its PrevTick.
+			// LerpComponentData(FindLerpStartTick -> InterpolatedTick). Walk back from the newest published tick while
+			// the previous tick is STRICTLY after AbsoluteTime: this yields the first time after AbsoluteTime (the
+			// upcoming keyframe), clamped to the oldest tick when AbsoluteTime precedes it. Never past OldestTick: the
+			// producer may be unlinking its PrevTick.
 			TRefCountPtr<FProducerTick<EntityType>> LastTick = PublishedTick;
 			{
 				while (LastTick != OldestTick && LastTick->PrevTick && LastTick->PrevTick->TickTime > AbsoluteTime)
 				{
 					LastTick = LastTick->PrevTick;
+				}
+
+				// Several seals in one frame close several ticks at its time, and the walk back stops on the oldest of
+				// them: the keyframe is the newest. NextTick is set before a tick is published, so it is safe up to
+				// PublishedTick.
+				while (LastTick != PublishedTick && LastTick->NextTick->TickTime == LastTick->TickTime)
+				{
+					LastTick = LastTick->NextTick;
 				}
 			}
 
@@ -610,11 +618,26 @@ namespace UE::StateStream::Private
 					InterpolatedTick : OldestTick;
 			EntityAccessor.CombineEntityTags(WindowTick->EntityAccessor, ETagCombineType::Equal);
 
-			// Entities deleted on the base tick had their final visit last frame, but the Equal-base copied their
-			// deletion-tick Dirty tags, and Valid ones for a same-tick creation (see TProducerProxy::RemoveEntityData).
-			if (InterpolatedTick)
+			// The base's Dirty tags re-lerp what the last frame left part-way. After a part-way frame, GC kept the lerp
+			// start as OldestTick, so the base's same-time predecessors are retained: what they wrote was left part-way
+			// too. After landing exactly, OldestTick is the base and there is nothing to add.
+			FProducerTick<EntityType>* FirstSameTimeTick = InterpolatedTick.GetReference();
+			while (FirstSameTimeTick && FirstSameTimeTick != OldestTick && FirstSameTimeTick->PrevTick
+				&& FirstSameTimeTick->PrevTick->TickTime == FirstSameTimeTick->TickTime)
 			{
-				for (auto It = InterpolatedTick->EntityAccessor.EntityTag(EEntityTagType::Deleted).IterateSetBits(); It; ++It)
+				FirstSameTimeTick = FirstSameTimeTick->PrevTick.GetReference();
+				EntityAccessor.CombineComponentTags<EComponentTagType::Dirty>(FirstSameTimeTick->EntityAccessor);
+			}
+
+			// Entities deleted on the base or on those predecessors had their final visit last frame, but the Equal-base
+			// copied the base's deletion-tick Dirty tags (and Valid ones for a same-tick creation, see
+			// TProducerProxy::RemoveEntityData), and the predecessors' were just added back. Cleared only after every
+			// predecessor is combined, since an older tick's Dirty tags can name an entity a newer one deleted. Their
+			// indices stay in ConsumerEntities until GC retires the ticks, and cannot have been reused before that.
+			for (FProducerTick<EntityType>* Tick = FirstSameTimeTick; Tick;
+				Tick = (Tick == InterpolatedTick) ? nullptr : Tick->NextTick)
+			{
+				for (auto It = Tick->EntityAccessor.EntityTag(EEntityTagType::Deleted).IterateSetBits(); It; ++It)
 				{
 					EntityAccessor.ResetComponentsTags<EComponentTagType::Valid>(It.GetIndex(), false);
 					EntityAccessor.ResetComponentsTags<EComponentTagType::Dirty>(It.GetIndex(), false);
@@ -694,6 +717,7 @@ namespace UE::StateStream::Private
 	template<typename EntityType>
 	void TConsumerProxy<EntityType>::GarbageCollectData()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::GarbageCollectData);
 		// Only drops the consumer's own view of the retired ticks: the ticks, entities and producer component
 		// data are freed by the producer (ReclaimRetiredTicks) once OldestRetainedTickIndex passes them.
 		// Runs inline AFTER every consumer in FScene::Update has observed the window (interpolate -> consumers
@@ -703,13 +727,15 @@ namespace UE::StateStream::Private
 
 		if (OldestTick)
 		{
-			// Keep the PrevTick only while the next frame may lerp from it: not after landing exactly on the
-			// interpolated tick, and never once it is OldestTick's PrevTick, which the producer unlinks.
+			// Keep the lerp start only while the next frame may lerp from it: not after landing exactly on the
+			// interpolated tick, and never past OldestTick, whose PrevTick the producer unlinks.
 			TRefCountPtr<FProducerTick<EntityType>> LastTick = InterpolatedTick;
-			if (InterpolatedTick && InterpolatedTick != OldestTick && InterpolatedTick->TickTime != InterpolatedTime &&
-								InterpolatedTick->PrevTick)
+			if (InterpolatedTick && InterpolatedTick->TickTime != InterpolatedTime)
 			{
-				LastTick = InterpolatedTick->PrevTick;
+				if (FProducerTick<EntityType>* LerpStartTick = FindLerpStartTick(InterpolatedTick.GetReference(), OldestTick.GetReference()))
+				{
+					LastTick = LerpStartTick;
+				}
 			}
 			if (LastTick)
 			{

@@ -5,6 +5,7 @@
 #include "Async/UniqueLock.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Optional.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "StateStreamInterface.h"
 #include "StateStreamManager.h"
 
@@ -229,6 +230,7 @@ namespace UE::StateStream
 
 	void FStateStreamConsumer::BeginConsumerFrame()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::BeginConsumerFrame);
 		OpenConsumerFrame();
 
 		for (IStateStream* Stream : ConsumedStreams)
@@ -249,6 +251,7 @@ namespace UE::StateStream
 
 	void FStateStreamConsumer::EndConsumerFrame()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::EndConsumerFrame);
 		CheckConsumerThread(TEXT("EndConsumerFrame"));
 
 		// Inline, never as an async task: garbage collection is only safe once every reader of this frame

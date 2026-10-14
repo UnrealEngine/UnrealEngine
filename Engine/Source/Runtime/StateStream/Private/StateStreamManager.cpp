@@ -21,14 +21,25 @@ static TAutoConsoleVariable<bool> CVarEnableStateStream(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<bool> CVarDebugStateStream(
+#if UE_STATESTREAM_DEBUG
+// Read on every write and every interpolated entity, so cached in an atomic rather than read through the cvar.
+static std::atomic<bool> GCanDebugStateStream{ false };
+
+static void RefreshCanDebugStateStream(IConsoleVariable* Variable)
+{
+	GCanDebugStateStream.store(Variable->GetBool(), std::memory_order_relaxed);
+}
+
+static FAutoConsoleVariable CVarDebugStateStream(
 	TEXT("r.StateStream.DebugStateStream"),
 	false,
 	TEXT("Enable state stream debugging.\n")
 	TEXT("0: No state stream debugging\n")
 	TEXT("1: Enable debugging\n"),
-	ECVF_RenderThreadSafe
+	FConsoleVariableDelegate::CreateStatic(&RefreshCanDebugStateStream),
+	ECVF_Default
 );
+#endif
 
 // FString console variables cannot be ECVF_RenderThreadSafe (no render-thread shadow copy), and most
 // state-stream debug logging runs on the render thread. So we don't read the string on the RT at all:
@@ -51,6 +62,20 @@ static FAutoConsoleVariable CVarDebugEntityName(
 	ECVF_Default
 );
 
+/** FAutoConsoleVariable binds its callback after registering, so a value applied during registration (ini, device
+ *  profile, command line) never reaches it: seed the cached copies once from the registered values. Defined after
+ *  the cvars, so static initialization runs it after they are registered. */
+static struct FStateStreamDebugCVarsSeed
+{
+	FStateStreamDebugCVarsSeed()
+	{
+#if UE_STATESTREAM_DEBUG
+		RefreshCanDebugStateStream(&*CVarDebugStateStream);
+#endif
+		RefreshDebugEntityNameId(&*CVarDebugEntityName);
+	}
+} GStateStreamDebugCVarsSeed;
+
 static TAutoConsoleVariable<int32> CVarDebugEntityIndex(
 	TEXT("r.StateStream.DebugEntityIndex"),
 	INDEX_NONE,
@@ -61,6 +86,8 @@ static TAutoConsoleVariable<int32> CVarDebugEntityIndex(
 
 DEFINE_LOG_CATEGORY(LogStateStream);
 
+CSV_DEFINE_CATEGORY_MODULE(STATESTREAM_API, StateStream, true);
+
 namespace UE::StateStream
 {
 
@@ -69,10 +96,12 @@ bool IsStateStreamEnabled()
 	return CVarEnableStateStream.GetValueOnAnyThread();
 }
 
+#if UE_STATESTREAM_DEBUG
 bool CanDebugStateStream()
 {
-	return CVarDebugStateStream.GetValueOnAnyThread();
+	return GCanDebugStateStream.load(std::memory_order_relaxed);
 }
+#endif
 
 uint64 GetDebugEntityNameId()
 {

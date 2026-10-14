@@ -6,6 +6,7 @@
 #include "StateStreamProducer.h"
 #include "Engine/World.h"
 #include "Misc/App.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "StateStream/StateStreamTypes.h"
 
 bool UStateStreamSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -64,6 +65,8 @@ void UStateStreamSubsystem::SubmitProducerTicks()
 	UWorld* World = GetWorld();
 	if (GameProducer && World)
 	{
+		CSV_CUSTOM_STAT(StateStream, SealsPerFrame, 1, ECsvCustomStatOp::Accumulate);
+
 		// Closing the tick hands the snapshot to whatever consumer reads the producer's lane, and moves its
 		// interpolation target to this tick's time.
 		GameProducer->EndProducerTick(World->GetTimeSeconds());

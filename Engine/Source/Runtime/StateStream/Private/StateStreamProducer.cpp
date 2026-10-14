@@ -3,6 +3,8 @@
 #include "StateStreamProducer.h"
 
 #include "StateStreamManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 namespace UE::StateStream
 {
@@ -26,6 +28,7 @@ namespace UE::StateStream
 
 	void FStateStreamProducer::BeginProducerTick()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::BeginProducerTick);
 		// The producer drives its own streams, the same way a consumer drives the streams of the lanes it
 		// reads. The manager owns only the lane state and, on close, the hand-off to the consumer.
 		if (!Manager->OpenLaneTick(LaneId))
@@ -45,9 +48,11 @@ namespace UE::StateStream
 
 	void FStateStreamProducer::EndProducerTick(StateStreamTime Time, ETickCloseMode CloseMode)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::EndProducerTick);
 		check(bIsInTick);
 		if (CloseMode == ETickCloseMode::AllowFuse && Manager->FuseLaneTick(LaneId))
 		{
+			CSV_CUSTOM_STAT(StateStream, FusedTicks, 1, ECsvCustomStatOp::Accumulate);
 			return;
 		}
 
@@ -65,5 +70,6 @@ namespace UE::StateStream
 
 		Manager->CloseLaneTick(LaneId, MoveTemp(Batch));
 		bIsInTick = false;
+		CSV_CUSTOM_STAT(StateStream, ClosedTicks, 1, ECsvCustomStatOp::Accumulate);
 	}
 }

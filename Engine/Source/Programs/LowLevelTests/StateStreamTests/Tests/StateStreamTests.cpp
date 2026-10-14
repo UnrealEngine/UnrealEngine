@@ -2327,7 +2327,8 @@ TEST_CASE("StateStream::MidFrameConsumerWindows", "[StateStream]")
 	CHECK(Deleted(EntityIndexA));
 	Consumer.EndConsumerFrame();
 
-	// A consumer time one frame behind stops on the first newer tick, so the deletion waits for the next time
+	// A consumer time one frame behind targets every tick at the next time, so the deletion closed there later fires
+	// on its next frame, without waiting for that time
 	Producer.BeginProducerTick();
 	auto EntityB = GetProducerProxy(StateStream).AddEntityData(FStateStreamBaseEntity());
 	EntityB.SetComponentData(FCompA(1.0f));
@@ -2344,12 +2345,12 @@ TEST_CASE("StateStream::MidFrameConsumerWindows", "[StateStream]")
 
 	Consumer.BeginConsumerFrame(10.0f);
 	CHECK_FALSE(Created(EntityIndexB));
-	CHECK_FALSE(Deleted(EntityIndexB));
+	CHECK(Deleted(EntityIndexB));
 	Consumer.EndConsumerFrame();
 
 	Consumer.BeginConsumerFrame(20.0f);
 	CHECK_FALSE(Created(EntityIndexB));
-	CHECK(Deleted(EntityIndexB));
+	CHECK_FALSE(Deleted(EntityIndexB));
 	Consumer.EndConsumerFrame();
 
 	// Only a creation and deletion with no consumer frame in between share a window
@@ -2394,6 +2395,190 @@ TEST_CASE("StateStream::MidFrameConsumerWindows", "[StateStream]")
 	CHECK_FALSE(Deleted(EntityIndexD));
 	CHECK_FALSE(GetConsumerProxy(StateStream).HasValidComponent<FCompA>(EntityIndexD));
 	Consumer.EndConsumerFrame();
+}
+
+TEST_CASE("StateStream::SameTimeTicksInterpolation", "[StateStream]")
+{
+	using namespace UE::StateStream;
+	using FCompA = TStateStreamBaseComponent<float, 3>;
+
+	TEntityStateStream<FStateStreamBaseEntity>* StateStreamPtr = new TEntityStateStream<FStateStreamBaseEntity>();
+	TEntityStateStream<FStateStreamBaseEntity>& StateStream = *StateStreamPtr;
+	TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> ManagerPtr = MakeShared<FStateStreamManager>();
+
+	ManagerPtr->RegisterStateStream<FTestProducerType>(StateStreamPtr);
+	FStateStreamProducer Producer(ManagerPtr, FTestProducerType());
+	FStateStreamConsumer Consumer(ManagerPtr, GetConsumerTypeId<FTestConsumerType>());
+	Consumer.AddStateStream(StateStreamPtr);
+
+	auto Value = [&StateStream](int32 EntityIndex) { return GetConsumerProxy(StateStream).GetComponentData<FCompA>(EntityIndex).ComponentData; };
+	auto Created = [&StateStream](int32 EntityIndex) { return GetConsumerProxy(StateStream).HasCreatedEntity(EntityIndex); };
+
+	Producer.BeginProducerTick();
+	auto EntityA = GetProducerProxy(StateStream).AddEntityData(FStateStreamBaseEntity());
+	auto EntityB = GetProducerProxy(StateStream).AddEntityData(FStateStreamBaseEntity());
+	EntityA.SetComponentData(FCompA(1.0f));
+	EntityB.SetComponentData(FCompA(10.0f));
+	Producer.EndProducerTick(0);
+	const int32 EntityIndexA = EntityA.GetEntityIndex();
+	const int32 EntityIndexB = EntityB.GetEntityIndex();
+
+	Consumer.BeginConsumerFrame(0);
+	Consumer.EndConsumerFrame();
+
+	// One frame sealed twice: A is written only by its first tick, B by both, and C created by the second
+	Producer.BeginProducerTick();
+	EntityA.SetComponentData(FCompA(2.0f));
+	EntityB.SetComponentData(FCompA(20.0f));
+	Producer.EndProducerTick(100);
+
+	Producer.BeginProducerTick();
+	EntityB.SetComponentData(FCompA(30.0f));
+	auto EntityC = GetProducerProxy(StateStream).AddEntityData(FStateStreamBaseEntity());
+	EntityC.SetComponentData(FCompA(5.0f));
+	Producer.EndProducerTick(100);
+	const int32 EntityIndexC = EntityC.GetEntityIndex();
+
+	// Halfway, the lerp runs from the previous time's values to the newest tick's, and sees the second tick's creation
+	Consumer.BeginConsumerFrame(50);
+	CHECK(FMath::IsNearlyEqual(Value(EntityIndexA), 1.5f));
+	CHECK(FMath::IsNearlyEqual(Value(EntityIndexB), 20.0f));
+	CHECK(Created(EntityIndexC));
+	Consumer.EndConsumerFrame();
+
+	// Still toward the same time with nothing new: A, written only by the first tick, keeps blending, and C's
+	// creation is not seen twice
+	Consumer.BeginConsumerFrame(75);
+	CHECK(FMath::IsNearlyEqual(Value(EntityIndexA), 1.75f));
+	CHECK(FMath::IsNearlyEqual(Value(EntityIndexB), 25.0f));
+	CHECK_FALSE(Created(EntityIndexC));
+	Consumer.EndConsumerFrame();
+
+	Consumer.BeginConsumerFrame(100);
+	CHECK(FMath::IsNearlyEqual(Value(EntityIndexA), 2.0f));
+	CHECK(FMath::IsNearlyEqual(Value(EntityIndexB), 30.0f));
+	CHECK(FMath::IsNearlyEqual(Value(EntityIndexC), 5.0f));
+	CHECK_FALSE(Created(EntityIndexC));
+	Consumer.EndConsumerFrame();
+
+	Producer.BeginProducerTick();
+	EntityA.ReleaseEntityData();
+	EntityB.ReleaseEntityData();
+	EntityC.ReleaseEntityData();
+	Producer.EndProducerTick(200);
+}
+
+TEST_CASE("StateStream::SameTimeTicksDeletion", "[StateStream]")
+{
+	using namespace UE::StateStream;
+	using FCompA = TStateStreamBaseComponent<float, 3>;
+
+	TEntityStateStream<FStateStreamBaseEntity>* StateStreamPtr = new TEntityStateStream<FStateStreamBaseEntity>();
+	TEntityStateStream<FStateStreamBaseEntity>& StateStream = *StateStreamPtr;
+	TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> ManagerPtr = MakeShared<FStateStreamManager>();
+
+	ManagerPtr->RegisterStateStream<FTestProducerType>(StateStreamPtr);
+	FStateStreamProducer Producer(ManagerPtr, FTestProducerType());
+	FStateStreamConsumer Consumer(ManagerPtr, GetConsumerTypeId<FTestConsumerType>());
+	Consumer.AddStateStream(StateStreamPtr);
+
+	Producer.BeginProducerTick();
+	auto EntityA = GetProducerProxy(StateStream).AddEntityData(FStateStreamBaseEntity());
+	auto EntityD = GetProducerProxy(StateStream).AddEntityData(FStateStreamBaseEntity());
+	EntityA.SetComponentData(FCompA(1.0f));
+	EntityD.SetComponentData(FCompA(10.0f));
+	Producer.EndProducerTick(0);
+	const int32 EntityIndexD = EntityD.GetEntityIndex();
+
+	Consumer.BeginConsumerFrame(0);
+	Consumer.EndConsumerFrame();
+
+	// One frame sealed twice: D is deleted by the first tick, A written by both
+	Producer.BeginProducerTick();
+	EntityD.ReleaseEntityData();
+	EntityA.SetComponentData(FCompA(2.0f));
+	Producer.EndProducerTick(100);
+
+	Producer.BeginProducerTick();
+	EntityA.SetComponentData(FCompA(3.0f));
+	Producer.EndProducerTick(100);
+
+	// The part-way frame sees D's deletion
+	Consumer.BeginConsumerFrame(50);
+	CHECK(GetConsumerProxy(StateStream).HasDeletedEntity(EntityIndexD));
+	Consumer.EndConsumerFrame();
+
+	// The first tick is retained after a part-way frame, so D is still held, but its deletion-tick Dirty tags
+	// must not come back with the re-lerp of the same-time predecessors: only A is dirty
+	Consumer.BeginConsumerFrame(75);
+	CHECK_FALSE(GetConsumerProxy(StateStream).HasDeletedEntity(EntityIndexD));
+	CHECK_FALSE(GetConsumerProxy(StateStream).HasDirtyComponent<FCompA>(EntityIndexD));
+	CHECK_EQUAL(GetConsumerProxy(StateStream).NumDirtyComponents<FCompA>(), 1);
+	Consumer.EndConsumerFrame();
+
+	Consumer.BeginConsumerFrame(100);
+	Consumer.EndConsumerFrame();
+
+	Producer.BeginProducerTick();
+	EntityA.ReleaseEntityData();
+	Producer.EndProducerTick(200);
+}
+
+TEST_CASE("StateStream::SameTimeTicksDeletionThreeSeals", "[StateStream]")
+{
+	using namespace UE::StateStream;
+	using FCompA = TStateStreamBaseComponent<float, 3>;
+
+	TEntityStateStream<FStateStreamBaseEntity>* StateStreamPtr = new TEntityStateStream<FStateStreamBaseEntity>();
+	TEntityStateStream<FStateStreamBaseEntity>& StateStream = *StateStreamPtr;
+	TSharedPtr<FStateStreamManager, ESPMode::ThreadSafe> ManagerPtr = MakeShared<FStateStreamManager>();
+
+	ManagerPtr->RegisterStateStream<FTestProducerType>(StateStreamPtr);
+	FStateStreamProducer Producer(ManagerPtr, FTestProducerType());
+	FStateStreamConsumer Consumer(ManagerPtr, GetConsumerTypeId<FTestConsumerType>());
+	Consumer.AddStateStream(StateStreamPtr);
+
+	Producer.BeginProducerTick();
+	auto EntityA = GetProducerProxy(StateStream).AddEntityData(FStateStreamBaseEntity());
+	auto EntityE = GetProducerProxy(StateStream).AddEntityData(FStateStreamBaseEntity());
+	EntityA.SetComponentData(FCompA(1.0f));
+	EntityE.SetComponentData(FCompA(10.0f));
+	Producer.EndProducerTick(0);
+	const int32 EntityIndexE = EntityE.GetEntityIndex();
+
+	Consumer.BeginConsumerFrame(0);
+	Consumer.EndConsumerFrame();
+
+	// One frame sealed three times: E is written by the first tick and deleted by the second, A written by the third
+	Producer.BeginProducerTick();
+	EntityE.SetComponentData(FCompA(20.0f));
+	Producer.EndProducerTick(100);
+
+	Producer.BeginProducerTick();
+	EntityE.ReleaseEntityData();
+	Producer.EndProducerTick(100);
+
+	Producer.BeginProducerTick();
+	EntityA.SetComponentData(FCompA(3.0f));
+	Producer.EndProducerTick(100);
+
+	Consumer.BeginConsumerFrame(50);
+	CHECK(GetConsumerProxy(StateStream).HasDeletedEntity(EntityIndexE));
+	Consumer.EndConsumerFrame();
+
+	// The first tick's Dirty tags, combined after the second's, must not bring E back
+	Consumer.BeginConsumerFrame(75);
+	CHECK_FALSE(GetConsumerProxy(StateStream).HasDeletedEntity(EntityIndexE));
+	CHECK_FALSE(GetConsumerProxy(StateStream).HasDirtyComponent<FCompA>(EntityIndexE));
+	CHECK_EQUAL(GetConsumerProxy(StateStream).NumDirtyComponents<FCompA>(), 1);
+	Consumer.EndConsumerFrame();
+
+	Consumer.BeginConsumerFrame(100);
+	Consumer.EndConsumerFrame();
+
+	Producer.BeginProducerTick();
+	EntityA.ReleaseEntityData();
+	Producer.EndProducerTick(200);
 }
 
 TEST_CASE("StateStream::OneSystemPerPayload", "[StateStream]")

@@ -11,6 +11,8 @@
 // Each scenario prints aligned rows (min/med/p95/max in ms over the measured frames) so two runs
 // can be diffed line by line. The scenarios map to pending design decisions:
 //   SteadyStateTick        - per-phase cost vs entity count and dirty ratio (CoW tick sharing?)
+//   ScaleAndSeals          - cost and topology footprint at 100k-1M entities, several seals and consumers (delta ticks?)
+//   StalledConsumer        - how a consumer that stops collecting fuses the lane for every other one (per-consumer cap?)
 //   InterpolationBreakdown - serial interpolation ceiling per component shape (ParallelFor win?)
 //   SparseComponent        - does a sparse heavy component pay for crowd size? (transient dense list?)
 //   SpawnChurn             - allocation steadiness under churn (tick pool + partition chunk recycling)
@@ -150,6 +152,10 @@ namespace UE::StateStream
 	struct FPerfSourceA {};
 	struct FPerfSourceB {};
 	struct FPerfHotTag {};
+
+	// More consumer types for the multi-consumer scenarios. Uniquely named: type ids hash the type's spelling.
+	struct FPerfThirdConsumerType {};
+	struct FPerfFourthConsumerType {};
 }
 
 namespace
@@ -178,6 +184,9 @@ namespace
 		TUniquePtr<FStateStreamConsumer> Consumer;
 		TUniquePtr<FStateStreamProducer> Producer;
 
+		/** Consumers of other types reading the same stream, each holding back reclaim like a real one */
+		TArray<TUniquePtr<FStateStreamConsumer>> ExtraConsumers;
+
 		FPerfPipeline()
 		{
 			Manager.RegisterStateStream<FTestProducerType>(StateStreamPtr);
@@ -200,6 +209,47 @@ namespace
 		double RenderExact() { return Time([this]{ Consumer->BeginConsumerFrame(TickTime()); }); }
 		double GarbageCollect() { return Time([this]{ Consumer->EndConsumerFrame(); }); }
 		void Exit() { Producer.Reset(); }
+
+		/** Up to three more consumers, one per remaining consumer type */
+		void AddExtraConsumers(const int32 NumExtraConsumers)
+		{
+			const uint32 ExtraConsumerTypeIds[] = { GetConsumerTypeId<FTestSecondConsumerType>(),
+				GetConsumerTypeId<FPerfThirdConsumerType>(), GetConsumerTypeId<FPerfFourthConsumerType>() };
+			check(NumExtraConsumers <= UE_ARRAY_COUNT(ExtraConsumerTypeIds));
+			for (int32 ExtraIndex = 0; ExtraIndex < NumExtraConsumers; ++ExtraIndex)
+			{
+				TUniquePtr<FStateStreamConsumer>& ExtraConsumer = ExtraConsumers.Add_GetRef(
+					MakeUnique<FStateStreamConsumer>(ManagerPtr, ExtraConsumerTypeIds[ExtraIndex]));
+				ExtraConsumer->AddStateStream(StateStreamPtr);
+			}
+		}
+
+		/** Close and reopen the tick at the frame's time, like each ENQUEUE_SCENE_UPDATE does mid-frame */
+		double Seal() { return Time([this]{ Producer->EndProducerTick(TickTime()); Producer->BeginProducerTick(); }); }
+
+		double RenderMidAll()
+		{
+			return Time([this]
+			{
+				Consumer->BeginConsumerFrame(TickTime() - 50.0);
+				for (TUniquePtr<FStateStreamConsumer>& ExtraConsumer : ExtraConsumers)
+				{
+					ExtraConsumer->BeginConsumerFrame(TickTime() - 50.0);
+				}
+			});
+		}
+
+		double GarbageCollectAll()
+		{
+			return Time([this]
+			{
+				Consumer->EndConsumerFrame();
+				for (TUniquePtr<FStateStreamConsumer>& ExtraConsumer : ExtraConsumers)
+				{
+					ExtraConsumer->EndConsumerFrame();
+				}
+			});
+		}
 
 		template<typename FunctionType>
 		static double Time(FunctionType&& Function)
@@ -586,6 +636,195 @@ namespace
 
 		MutateSamples.PrintRow("SparseComponent", Config, "SetComponentData");
 		InterpolateSamples.PrintRow("SparseComponent", Config, "BeginConsumerFrame");
+
+		ReleaseHandles(Pipeline, Handles);
+		Pipeline.Exit();
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// ScaleAndSeals
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	double ToMB(const uint64 Bytes)
+	{
+		return double(Bytes) / (1024.0 * 1024.0);
+	}
+
+	void RunScaleAndSealsCase(const int32 NumEntities, const int32 DirtyPercent, const int32 NumSeals, const int32 NumConsumers)
+	{
+		FPerfPipeline Pipeline;
+		Pipeline.AddExtraConsumers(NumConsumers - 1);
+		TArray<FPerfHandle> Handles;
+		Handles.Reserve(NumEntities);
+
+		Pipeline.BeginTick();
+		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		{
+			Handles.Add(SpawnFullEntity(Pipeline, double(EntityIndex)));
+		}
+		Pipeline.EndTick();
+
+		const double StartMB = UsedPhysicalMB();
+		const int32 NumDirtyPerSeal = NumEntities * DirtyPercent / 100 / NumSeals;
+		double WriteCounter = 1.0;
+		int32 DirtyCursor = 0;
+
+		FPhaseSamples ProducerSamples, ConsumerSamples, GarbageCollectSamples;
+
+		for (int32 FrameIndex = 0; FrameIndex < GWarmupFrames + GMeasuredFrames; ++FrameIndex)
+		{
+			// Every seal of a frame shares its time, as with the scene updates of one engine frame
+			double ProducerSeconds = Pipeline.BeginTick();
+			for (int32 SealIndex = 0; SealIndex < NumSeals; ++SealIndex)
+			{
+				const double MutateStartSeconds = FPlatformTime::Seconds();
+				for (int32 DirtyIndex = 0; DirtyIndex < NumDirtyPerSeal; ++DirtyIndex)
+				{
+					FPerfTransformComponent Transform;
+					Transform.Matrix.M[3][0] = (WriteCounter += 1.0);
+					Handles[DirtyCursor++ % NumEntities].SetComponentData(MoveTemp(Transform));
+				}
+				ProducerSeconds += FPlatformTime::Seconds() - MutateStartSeconds;
+				ProducerSeconds += (SealIndex + 1 < NumSeals) ? Pipeline.Seal() : Pipeline.EndTick();
+			}
+			const double ConsumerSeconds = Pipeline.RenderMidAll();
+			const double GarbageCollectSeconds = Pipeline.GarbageCollectAll();
+
+			if (FrameIndex >= GWarmupFrames)
+			{
+				ProducerSamples.Add(ProducerSeconds);
+				ConsumerSamples.Add(ConsumerSeconds);
+				GarbageCollectSamples.Add(GarbageCollectSeconds);
+			}
+		}
+
+		CHECK_EQUAL(Pipeline.Game().NumStoredEntities(), NumEntities);
+
+		const uint64 TopologyBytes = Pipeline.Game().GetProducerTick<EComponentTickType::Newest>()->EntityAccessor.GetTopologySize();
+		const uint32 NumRetainedTicks = Pipeline.Game().NumProducerTicks();
+		const int32 NumPooledTicks = Pipeline.Game().NumPooledTicks();
+
+		char Config[64];
+		snprintf(Config, sizeof(Config), "%d ent, %d%% dirty, %d seal, %d cons", NumEntities, DirtyPercent, NumSeals, NumConsumers);
+		ProducerSamples.PrintRow("ScaleAndSeals", Config, "Producer frame");
+		ConsumerSamples.PrintRow("ScaleAndSeals", Config, "BeginConsumerFrame");
+		GarbageCollectSamples.PrintRow("ScaleAndSeals", Config, "EndConsumerFrame");
+		printf("  %-22s | %-38s | topology %7.1f MB/tick, copied %7.1f MB/frame, held %7.1f MB (%u retained + %d pooled + %d consumers) | memory +%8.1f MB\n",
+			"ScaleAndSeals", Config, ToMB(TopologyBytes), ToMB(TopologyBytes * NumSeals),
+			ToMB(TopologyBytes * (NumRetainedTicks + NumPooledTicks + NumConsumers)), NumRetainedTicks, NumPooledTicks, NumConsumers,
+			UsedPhysicalMB() - StartMB);
+
+		ReleaseHandles(Pipeline, Handles);
+		Pipeline.Exit();
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// StalledConsumer
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	void RunStalledConsumerCase(const int32 NumSeals)
+	{
+		constexpr int32 NumEntities = 100000;
+		constexpr int32 DirtyPercent = 1;
+		constexpr int32 StallFrames = 300;
+		constexpr int32 ResumeFrames = 32;
+
+		FPerfPipeline Pipeline;
+		Pipeline.AddExtraConsumers(1);
+		FStateStreamConsumer& FastConsumer = *Pipeline.Consumer;
+		FStateStreamConsumer& StalledConsumer = *Pipeline.ExtraConsumers[0];
+
+		TArray<FPerfHandle> Handles;
+		Handles.Reserve(NumEntities);
+		Pipeline.BeginTick();
+		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		{
+			Handles.Add(SpawnFullEntity(Pipeline, double(EntityIndex)));
+		}
+		Pipeline.EndTick();
+
+		const int32 NumDirtyPerSeal = NumEntities * DirtyPercent / 100 / NumSeals;
+		double WriteCounter = 1.0;
+		int32 DirtyCursor = 0;
+
+		const double StartMB = UsedPhysicalMB();
+		double PeakMB = StartMB;
+		uint64 PeakTopologyBytes = 0;
+		uint32 PeakRetainedTicks = 0;
+		int32 FuseFrame = INDEX_NONE;
+		int32 NumFastBlockedFrames = 0;
+		int32 RecoveryFrames = INDEX_NONE;
+		uint32 LastFastTickIndex = 0;
+
+		const int32 StallStart = GWarmupFrames;
+		const int32 StallEnd = StallStart + StallFrames;
+		for (int32 FrameIndex = 0; FrameIndex < StallEnd + ResumeFrames; ++FrameIndex)
+		{
+			const bool bIsStalled = FrameIndex >= StallStart && FrameIndex < StallEnd;
+
+			Pipeline.BeginTick();
+			for (int32 SealIndex = 0; SealIndex < NumSeals; ++SealIndex)
+			{
+				for (int32 DirtyIndex = 0; DirtyIndex < NumDirtyPerSeal; ++DirtyIndex)
+				{
+					FPerfTransformComponent Transform;
+					Transform.Matrix.M[3][0] = (WriteCounter += 1.0);
+					Handles[DirtyCursor++ % NumEntities].SetComponentData(MoveTemp(Transform));
+				}
+				if (SealIndex + 1 < NumSeals)
+				{
+					Pipeline.Seal();
+				}
+				else
+				{
+					Pipeline.EndTick();
+				}
+			}
+
+			// Exact-time frames: a fused lane clamps them to its newest published tick
+			FastConsumer.BeginConsumerFrame(Pipeline.TickTime());
+			if (!bIsStalled)
+			{
+				StalledConsumer.BeginConsumerFrame(Pipeline.TickTime());
+			}
+
+			const uint32 FastTickIndex = Pipeline.Render().GetConsumerTick<EComponentTickType::Interpolated>()->TickIndex;
+			const bool bFastAdvanced = FastTickIndex != LastFastTickIndex;
+			LastFastTickIndex = FastTickIndex;
+
+			FastConsumer.EndConsumerFrame();
+			if (!bIsStalled)
+			{
+				StalledConsumer.EndConsumerFrame();
+			}
+
+			if (bIsStalled && !bFastAdvanced)
+			{
+				++NumFastBlockedFrames;
+				if (FuseFrame == INDEX_NONE)
+				{
+					FuseFrame = FrameIndex - StallStart;
+				}
+			}
+			if (FrameIndex >= StallEnd && RecoveryFrames == INDEX_NONE && bFastAdvanced)
+			{
+				RecoveryFrames = FrameIndex - StallEnd;
+			}
+
+			const uint32 NumRetainedTicks = Pipeline.Game().NumProducerTicks();
+			const uint64 TopologyBytes = Pipeline.Game().GetProducerTick<EComponentTickType::Newest>()->EntityAccessor.GetTopologySize();
+			PeakRetainedTicks = FMath::Max(PeakRetainedTicks, NumRetainedTicks);
+			PeakTopologyBytes = FMath::Max(PeakTopologyBytes, TopologyBytes * NumRetainedTicks);
+			PeakMB = FMath::Max(PeakMB, UsedPhysicalMB());
+		}
+
+		char Config[64];
+		snprintf(Config, sizeof(Config), "%d ent, %d%% dirty, %d seal, stall %d", NumEntities, DirtyPercent, NumSeals, StallFrames);
+		printf("  %-22s | %-38s | fused after %d stalled frames, fast consumer blocked %d frames, recovered after %d frames\n",
+			"StalledConsumer", Config, FuseFrame, NumFastBlockedFrames, RecoveryFrames);
+		printf("  %-22s | %-38s | peak %u retained ticks, %7.1f MB topology | memory peak +%8.1f MB, end +%8.1f MB, retained after resume %u\n",
+			"StalledConsumer", Config, PeakRetainedTicks, ToMB(PeakTopologyBytes), PeakMB - StartMB, UsedPhysicalMB() - StartMB,
+			Pipeline.Game().NumProducerTicks());
 
 		ReleaseHandles(Pipeline, Handles);
 		Pipeline.Exit();
@@ -1102,6 +1341,36 @@ TEST_CASE("StateStreamPerf::SteadyStateTick", "[StateStream][Perf][.]")
 	}
 }
 
+TEST_CASE("StateStreamPerf::ScaleAndSeals", "[StateStream][Perf][.]")
+{
+	printf("\n-- ScaleAndSeals: cost and topology footprint vs entities, dirty ratio, seals/frame, consumers (6 components/entity) --\n");
+	printf("   Decision input: dirty=0%% rows are pure copy-forward cost, seals=4 the per-seal tax, held MB the per-tick snapshot footprint\n");
+	printf("   Needs several GB of memory for the 1000000-entity rows\n");
+	for (const int32 NumEntities : {100000, 1000000})
+	{
+		for (const int32 DirtyPercent : {0, 1, 100})
+		{
+			for (const int32 NumSeals : {1, 4})
+			{
+				for (const int32 NumConsumers : {1, 4})
+				{
+					RunScaleAndSealsCase(NumEntities, DirtyPercent, NumSeals, NumConsumers);
+				}
+			}
+		}
+	}
+}
+
+TEST_CASE("StateStreamPerf::StalledConsumer", "[StateStream][Perf][.]")
+{
+	printf("\n-- StalledConsumer: one of two consumers stops collecting, then resumes --\n");
+	printf("   Decision input: how soon the lane fuses, how long the other consumer is blocked, what memory it costs\n");
+	for (const int32 NumSeals : {1, 4})
+	{
+		RunStalledConsumerCase(NumSeals);
+	}
+}
+
 TEST_CASE("StateStreamPerf::InterpolationBreakdown", "[StateStream][Perf][.]")
 {
 	using namespace UE::StateStream;
@@ -1550,13 +1819,8 @@ TEST_CASE("StateStreamPerf::SparseComponent", "[StateStream][Perf][.]")
 	RunSparseCase("500 heavy bones[64] in 50000 crowd", 50000, 500, 64);
 }
 
-TEST_CASE("StateStreamPerf::SpawnChurn", "[StateStream][Perf][.]")
+static void RunSpawnChurnCase(const int32 BaseEntities, const int32 ChurnPerFrame)
 {
-	printf("\n-- SpawnChurn: 1000 spawns + 1000 deletes per frame over a 10000-entity base --\n");
-	printf("   Decision input: cold-vs-steady delta shows tick-pool effectiveness; memory shows chunk recycling\n");
-
-	constexpr int32 BaseEntities = 10000;
-	constexpr int32 ChurnPerFrame = 1000;
 	constexpr int32 ColdFrames = GWarmupFrames;
 	constexpr int32 TotalFrames = ColdFrames + GMeasuredFrames;
 
@@ -1615,7 +1879,9 @@ TEST_CASE("StateStreamPerf::SpawnChurn", "[StateStream][Perf][.]")
 	}
 	CHECK_EQUAL(Pipeline.Game().NumStoredEntities(), BaseEntities);
 
-	const char* WindowConfigs[2] = { "1000 churn/frame, cold pools", "1000 churn/frame, steady" };
+	char WindowConfigs[2][64];
+	snprintf(WindowConfigs[0], sizeof(WindowConfigs[0]), "%d base, %d churn/frame, cold pools", BaseEntities, ChurnPerFrame);
+	snprintf(WindowConfigs[1], sizeof(WindowConfigs[1]), "%d base, %d churn/frame, steady", BaseEntities, ChurnPerFrame);
 	for (int32 WindowIndex = 0; WindowIndex < 2; ++WindowIndex)
 	{
 		FChurnWindow& Window = Windows[WindowIndex];
@@ -1625,11 +1891,20 @@ TEST_CASE("StateStreamPerf::SpawnChurn", "[StateStream][Perf][.]")
 		Window.Interpolate.PrintRow("SpawnChurn", WindowConfigs[WindowIndex], "BeginConsumerFrame");
 		Window.GarbageCollect.PrintRow("SpawnChurn", WindowConfigs[WindowIndex], "EndConsumerFrame");
 	}
-	printf("  %-22s | memory start %8.1f MB  end %8.1f MB  peak %8.1f MB | index high-water %d\n",
-		"SpawnChurn", StartMB, UsedPhysicalMB(), PeakMB, Pipeline.Render().GetValidItems().Num());
+	printf("  %-22s | %-38s | memory start %8.1f MB  end %8.1f MB  peak %8.1f MB | index high-water %d\n",
+		"SpawnChurn", WindowConfigs[1], StartMB, UsedPhysicalMB(), PeakMB, Pipeline.Render().GetValidItems().Num());
 
 	ReleaseHandles(Pipeline, Handles);
 	Pipeline.Exit();
+}
+
+TEST_CASE("StateStreamPerf::SpawnChurn", "[StateStream][Perf][.]")
+{
+	printf("\n-- SpawnChurn: spawns + deletes per frame over an entity base --\n");
+	printf("   Decision input: cold-vs-steady delta shows tick-pool effectiveness; memory shows chunk recycling\n");
+	RunSpawnChurnCase(10000, 1000);
+	RunSpawnChurnCase(100000, 1000);
+	RunSpawnChurnCase(1000000, 10000);
 }
 
 TEST_CASE("StateStreamPerf::QueryFilter", "[StateStream][Perf][.]")

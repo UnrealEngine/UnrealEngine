@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "StateStreamInterface.h"
 #include "StateStreamLane.h"
 #include "StateStreamTypeId.h"
@@ -12,7 +13,15 @@
 
 #define UE_API STATESTREAM_API
 
+/** Debug logging behind r.StateStream.DebugStateStream. Off in Shipping, where CanDebugStateStream() is a constant
+ *  false so the checks on the per-write and per-entity paths compile away. */
+#ifndef UE_STATESTREAM_DEBUG
+#define UE_STATESTREAM_DEBUG !UE_BUILD_SHIPPING
+#endif
+
 STATESTREAM_API DECLARE_LOG_CATEGORY_EXTERN(LogStateStream, Log, All);
+
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(STATESTREAM_API, StateStream);
 
 namespace UE::StateStream
 {
@@ -21,7 +30,11 @@ namespace UE::StateStream
 UE_API bool IsStateStreamEnabled();
 
 /** Check if we can debug state stream or not */
+#if UE_STATESTREAM_DEBUG
 UE_API bool CanDebugStateStream();
+#else
+inline bool CanDebugStateStream() { return false; }
+#endif
 
 /** Optional debug filter: FName id of the entity type to log for, or 0 for none. Resolved on the game
  *  thread from r.StateStream.DebugEntityName so the render thread can read it safely. */

@@ -123,7 +123,11 @@ namespace UE::StateStream::Private
 		
 		/** Combine all the entity topology tags with other ones */
 		void CombineEntityTags(const FEntityAccessor& EntityAccessor, const ETagCombineType CombineType);
-		
+
+		/** OR one component tag type of EntityAccessor into this one, leaving the other tag types untouched */
+		template<EComponentTagType TagType>
+		void CombineComponentTags(const FEntityAccessor& EntityAccessor);
+
 		/** Set the component mask value */
 		template<EComponentTagType TagType>
 		void SetComponentTag(const int32 ComponentIndex, const int32 EntityIndex, const bool bTagValue);
@@ -179,6 +183,25 @@ namespace UE::StateStream::Private
 		int32 NumEntityTags() const
 		{
 			return static_cast<int32>(EntityTags.Num());
+		}
+
+		/** Bytes of per-entity topology (component offsets and tag bits) held here, which OpenCurrentTick copies
+		 *  forward on every tick. Counts live elements, not the power-of-two bucket slack. */
+		uint64 GetTopologySize() const
+		{
+			uint64 TopologySize = 0;
+			for (uint32 ComponentIndex = 0, NumComponents = ComponentOffsets.Num(); ComponentIndex < NumComponents; ++ComponentIndex)
+			{
+				TopologySize += uint64(ComponentOffsets[ComponentIndex].Num()) * sizeof(int32);
+			}
+			for (const FPow2ChunkedArray<FChunkedBitArray>& Tags : ComponentTags)
+			{
+				for (uint32 ComponentIndex = 0, NumComponents = Tags.Num(); ComponentIndex < NumComponents; ++ComponentIndex)
+				{
+					TopologySize += uint64(Tags[ComponentIndex].GetNumWords()) * sizeof(uint64);
+				}
+			}
+			return TopologySize;
 		}
 	};
 	
@@ -322,6 +345,22 @@ namespace UE::StateStream::Private
 				break;
 			default:
 				break;
+		}
+	}
+
+	template<EComponentTagType TagType>
+	inline void FEntityAccessor::CombineComponentTags(const FEntityAccessor& EntityAccessor)
+	{
+		// Non-atomic like CombineEntityTags, under the same frame ordering
+		FPow2ChunkedArray<FChunkedBitArray>& Tags = ComponentTags[static_cast<uint8>(TagType)];
+		const FPow2ChunkedArray<FChunkedBitArray>& OtherTags = EntityAccessor.ComponentTags[static_cast<uint8>(TagType)];
+		while (Tags.Num() < OtherTags.Num())
+		{
+			Tags.AddDefaulted();
+		}
+		for (uint32 ComponentIndex = 0, NumComponents = OtherTags.Num(); ComponentIndex < NumComponents; ++ComponentIndex)
+		{
+			Tags[ComponentIndex].CombineWithBitwiseOR(OtherTags[ComponentIndex]);
 		}
 	}
 

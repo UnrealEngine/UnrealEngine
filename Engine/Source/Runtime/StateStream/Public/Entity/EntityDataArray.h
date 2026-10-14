@@ -32,7 +32,26 @@ namespace UE::StateStream::Private
 		 *  that is still open, so a consumer may run ahead of this one and holds at it. Reset on reuse. */
 		std::atomic<bool> bFusedPast = false;
 	};
-	
+
+	/** The tick a lerp toward Tick starts from: the newest one before Tick's time. Ticks closed by several seals in
+	 *  one frame share a time, so this is not Tick->PrevTick then. Null when no older time is retained: the walk stops
+	 *  at OldestTick, whose PrevTick the producer may be unlinking. */
+	template<typename TickType>
+	TickType* FindLerpStartTick(TickType* Tick, const TickType* OldestTick)
+	{
+		const StateStreamTime TickTime = Tick ? Tick->TickTime : 0;
+		while (Tick && Tick != OldestTick && Tick->PrevTick)
+		{
+			TickType* PrevTick = Tick->PrevTick.GetReference();
+			if (PrevTick->TickTime != TickTime)
+			{
+				return PrevTick;
+			}
+			Tick = PrevTick;
+		}
+		return nullptr;
+	}
+
 	/** Typed entity store: the producer adds and frees entities, the consumer only reads them */
 	template<typename EntityType>
 	struct TEntityArray

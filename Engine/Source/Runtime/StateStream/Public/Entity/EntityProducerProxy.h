@@ -16,6 +16,8 @@
 #include "Containers/PublishOncePtr.h"
 #include "Containers/UnrealString.h"
 #include "Misc/StringBuilder.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "StateStreamDebugRenderer.h"
 #include <type_traits>
 
@@ -265,7 +267,7 @@ namespace UE::StateStream::Private
 				FString Name;
 				int32 NumData = 0;
 				int32 ComponentByteSize = 0;
-				int32 MemorySize = 0;
+				int64 MemorySize = 0;
 				int32 NumValid = 0;
 
 				/** Written since the last draw. While fusing, every write since the fuse began: the open tick's
@@ -278,7 +280,9 @@ namespace UE::StateStream::Private
 			int32 NumLiveEntities = 0;
 			int32 NumRemovedEntities = 0;
 			int32 NumComponents = 0;
-			int32 TotalMemory = 0;
+			int64 TotalMemory = 0;
+			uint64 TopologyMemory = 0;
+			int32 NumPooledTicks = 0;
 
 			/** Filled only while the stream's details are expanded */
 			TArray<FComponentRow> ComponentRows;
@@ -371,6 +375,17 @@ namespace UE::StateStream::Private
 		{
 			RetainedAccessors.Add(&Tick->EntityAccessor);
 		}
+
+		// Every retained and pooled tick keeps its own copy of the topology, on top of the component stores above
+		for (const FEntityAccessor* RetainedAccessor : RetainedAccessors)
+		{
+			Snapshot.TopologyMemory += RetainedAccessor->GetTopologySize();
+		}
+		for (const TRefCountPtr<FProducerTick<EntityType>>& PooledTick : TickPool)
+		{
+			Snapshot.TopologyMemory += PooledTick->EntityAccessor.GetTopologySize();
+		}
+		Snapshot.NumPooledTicks = TickPool.Num();
 
 		const FChunkedBitArray& ValidEntities = StreamEntities.EntityState.GetValidItems();
 		FChunkedBitArray RemovedEntities;
@@ -483,13 +498,14 @@ namespace UE::StateStream::Private
 
 		// Ticks comes from the live counter, the rest from the snapshot, at most one producer tick old
 		TStringBuilder<256> EntityLine;
-		EntityLine.Appendf(TEXT("%s [%s]  Entities: %d (+%d removed)  |  Components: %d  |  Ticks: %d  |  Memory = %d"),
+		EntityLine.Appendf(TEXT("%s [%s]  Entities: %d (+%d removed)  |  Components: %d  |  Ticks: %d (+%d pooled)  |  Memory = %lld  |  Topology = %.1f MB"),
 			bExpanded ? TEXT("-") : TEXT("+"),
 			EntityType::DebugName,
 			Snapshot.NumLiveEntities,
 			Snapshot.NumRemovedEntities,
 			Snapshot.NumComponents,
-			NumProducerTicks(), Snapshot.TotalMemory);
+			NumProducerTicks(), Snapshot.NumPooledTicks, Snapshot.TotalMemory,
+			double(Snapshot.TopologyMemory) / (1024.0 * 1024.0));
 
 		if (!bExpanded)
 		{
@@ -519,7 +535,7 @@ namespace UE::StateStream::Private
 				Row.Name,
 				FString::Printf(TEXT("%d"), Row.NumData),
 				FString::Printf(TEXT("%d"), Row.ComponentByteSize),
-				FString::Printf(TEXT("%d"), Row.MemorySize),
+				FString::Printf(TEXT("%lld"), Row.MemorySize),
 				FString::Printf(TEXT("%d"), Row.NumValid),
 				FString::Printf(TEXT("%d"), Row.NumDirty)
 			};
@@ -670,6 +686,7 @@ namespace UE::StateStream::Private
 	template<typename EntityType>
 	void TProducerProxy<EntityType>::OpenCurrentTick()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::OpenCurrentTick);
 #if DO_CHECK
 		// Recorded before anything else: this tick's writes are checked against it
 		ProducerThreadId.store(FPlatformTLS::GetCurrentThreadId(), std::memory_order_relaxed);
@@ -704,6 +721,7 @@ namespace UE::StateStream::Private
 			// Copy-forward the latest topology; it also clears the Dirty component tags and the transient
 			// entity tags, so the tick begins with no events.
 			CurrentTick->EntityAccessor.CopyForwardFrom(NewestTick->EntityAccessor);
+			CSV_CUSTOM_STAT(StateStream, TopologyCopiedMB, double(CurrentTick->EntityAccessor.GetTopologySize()) / (1024.0 * 1024.0), ECsvCustomStatOp::Accumulate);
 
 			// Drop the component data of entities deleted on the tick we copied from. Their Deleted tag is
 			// transient (not carried onto this tick), and the copy-forward keeps the data dropped thereafter.
@@ -717,6 +735,7 @@ namespace UE::StateStream::Private
 	template<typename EntityType>
 	TRefCountPtr<FStateStreamTick> TProducerProxy<EntityType>::CloseCurrentTick(StateStreamTime AbsoluteTime)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::CloseCurrentTick);
 		CheckProducerThread();
 		check(CurrentTick);
 		
@@ -755,6 +774,7 @@ namespace UE::StateStream::Private
 	template<typename EntityType>
 	void TProducerProxy<EntityType>::ReclaimRetiredTicks()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::ReclaimRetiredTicks);
 		CheckProducerThread();
 
 		// Acquire pairs with the consumer's release in GarbageCollectData: everything it did with these ticks

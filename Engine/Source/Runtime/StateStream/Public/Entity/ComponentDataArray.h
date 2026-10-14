@@ -11,6 +11,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "Async/UniqueLock.h"
 #include "Misc/App.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Containers/Array.h"
 #include "Containers/PublishOncePtr.h"
 #include "Entity/EntityDataArray.h"
@@ -80,7 +81,7 @@ namespace UE::StateStream::Private
 		/** Heap footprint of this component's storage in bytes (allocated slots x byte size,
 		 *  not live usage). Reflects the sparse store's high-water mark - slots are returned
 		 *  to the free list on removal but the underlying buffer typically does not shrink. */
-		virtual int32 GetMemorySize() const
+		virtual int64 GetMemorySize() const
 		{
 			return 0;
 		}
@@ -114,7 +115,7 @@ namespace UE::StateStream::Private
 				const FProducerTick<EntityType>* OldestTick, const StateStreamTime& InterpolatedTime, const uint32 LastTickIndex,
 				TPublishOncePtr<TComponentInterface<EntityType>>& ConsumerComponents) override;
 		virtual const TCHAR* GetDebugName() const override;
-		virtual int32 GetMemorySize() const override;
+		virtual int64 GetMemorySize() const override;
 		virtual int32 GetNumData() const override;
 		//~ End TComponentInterface interface
 		
@@ -193,12 +194,12 @@ namespace UE::StateStream::Private
 	}
 	
 	template <typename EntityType, typename ComponentType>
-	int32 TComponentArray<EntityType, ComponentType>::GetMemorySize() const
+	int64 TComponentArray<EntityType, ComponentType>::GetMemorySize() const
 	{
 		// High-water heap footprint: ComponentState.Num() includes freed slots that the
 		// sparse store keeps around for reuse. This deliberately reports the actual
 		// memory backing the store, not the live count.
-		return Super::ComponentByteSize * ComponentState.Num();
+		return int64(Super::ComponentByteSize) * ComponentState.Num();
 	}
 
 	template <typename EntityType, typename ComponentType>
@@ -372,6 +373,7 @@ namespace UE::StateStream::Private
 		const TRefCountPtr<FProducerTick<EntityType>> InterpolatedTick, const FProducerTick<EntityType>* OldestTick,
 		const StateStreamTime& InterpolatedTime, const uint32 LastTickIndex, TPublishOncePtr<TComponentInterface<EntityType>>& ConsumerComponents)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::InterpolateComponent);
 		if (ConsumerAccessor.IsComponentValid(TypeId))
 		{
 			if (!ConsumerComponents.IsValid())
@@ -390,8 +392,8 @@ namespace UE::StateStream::Private
 			DirtyInstances.CombineWithBitwiseAND(ConsumerAccessor.ComponentTags[
 				static_cast<uint8>(EComponentTagType::Valid)][TypeId]);
 			
-			// Null once the consumer retains only the interpolated tick: it landed exactly on it, so no lerp is needed
-			const TRefCountPtr<FProducerTick<EntityType>> PrevTick = (InterpolatedTick.GetReference() != OldestTick) ? InterpolatedTick->PrevTick : nullptr;
+			// Null once the consumer retains only the interpolated tick's time: it landed exactly on it, so no lerp is needed
+			const TRefCountPtr<FProducerTick<EntityType>> PrevTick = FindLerpStartTick(InterpolatedTick.GetReference(), OldestTick);
 			const int32 LowerTick = PrevTick ? PrevTick->TickIndex : InterpolatedTick->TickIndex;
 
 			// Gather the dirty entity indices once (reused scratch) to give the blend below a balanced
@@ -448,6 +450,12 @@ namespace UE::StateStream::Private
 					else if (bValidPrev && (PrevTick->TickTime == InterpolatedTime || !bValidNext))
 					{
 						AliasedProducerOffset = PrevTick->EntityAccessor.GetComponentOffset(TypeId, EntityIndex);
+					}
+					else if (!bValidNext && !bValidPrev)
+					{
+						// Deleted on the interpolated tick and not valid at the lerp start (created after it, or no
+						// older time retained): removal clears Valid but keeps the offset, which still holds the last value.
+						AliasedProducerOffset = InterpolatedTick->EntityAccessor.GetComponentOffset(TypeId, EntityIndex);
 					}
 					// else: both keyframes valid at distinct times -> real blend below
 				}
