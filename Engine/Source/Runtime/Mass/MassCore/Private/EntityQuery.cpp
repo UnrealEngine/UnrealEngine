@@ -359,7 +359,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 			// if given ArchetypeHandle cannot be found in ValidArchetypes then it doesn't match the query's requirements
 			if (ArchetypeIndex == INDEX_NONE)
 			{
-				UE_MASS_DEBUG_LOGF(CachedEntityManager->GetOwner(), LogMass, Verbose, "Attempted to execute FMassEntityQuery with an incompatible Archetype: %ls. Note that this is fine for observers."
+				UE_MASS_DEBUG_LOGF(CachedEntityManager->GetOwner(), LogMass, VeryVerbose, "Attempted to execute FMassEntityQuery with an incompatible Archetype: %ls. Note that this is fine for observers."
 					, *FMassDebugger::GetArchetypeRequirementCompatibilityDescription(*this, ArchetypeHandle));
 
 				return;
@@ -646,7 +646,7 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 			// if given ArchetypeHandle cannot be found in ValidArchetypes then it doesn't match the query's requirements
 			if (ArchetypeIndex == INDEX_NONE)
 			{
-				UE_MASS_DEBUG_LOGF(CachedEntityManager->GetOwner(), LogMass, Verbose, "Attempted to execute FMassEntityQuery with an incompatible Archetype: %ls. Note that this is fine for observers."
+				UE_MASS_DEBUG_LOGF(CachedEntityManager->GetOwner(), LogMass, VeryVerbose, "Attempted to execute FMassEntityQuery with an incompatible Archetype: %ls. Note that this is fine for observers."
 					, *FMassDebugger::GetArchetypeRequirementCompatibilityDescription(*this, ExecutionContext.GetEntityCollection().GetArchetype()));
 
 				return;
