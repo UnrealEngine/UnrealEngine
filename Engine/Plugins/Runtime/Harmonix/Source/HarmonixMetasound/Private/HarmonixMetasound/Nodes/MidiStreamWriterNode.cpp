@@ -18,6 +18,8 @@
 
 #define LOCTEXT_NAMESPACE "HarmonixMetaSound"
 
+DEFINE_LOG_CATEGORY_STATIC(LogMIDIStreamWriter, Log, All);
+
 namespace HarmonixMetasound::Nodes::MidiStreamWriter
 {
 	using namespace Metasound;
@@ -138,8 +140,14 @@ namespace HarmonixMetasound::Nodes::MidiStreamWriter
 			{
 				const FString Filepath = GetMidiCaptureDir() / GenerateTimestampedFilename(*FilenamePrefixInPin);
 				TUniquePtr<FArchive> Archive = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*Filepath, IO_WRITE));
-				MidiStreamWriter = MakeUnique<Harmonix::Midi::Ops::FMidiStreamWriter>(MoveTemp(Archive));
-				
+				if (Archive.IsValid())
+				{
+					MidiStreamWriter = MakeUnique<Harmonix::Midi::Ops::FMidiStreamWriter>(MoveTemp(Archive));
+				}
+				else
+				{
+					UE_LOGF(LogMIDIStreamWriter, Warning, "Unable to create MIDI file '%ls'. Check the Filename Prefix for invalid characters.", *Filepath);
+				}
 			}
 			// disbale
 			else if (bEnabled && !NewEnabled)
