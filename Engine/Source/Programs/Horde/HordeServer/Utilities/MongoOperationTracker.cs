@@ -3,13 +3,19 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Linq;
+using System.Net;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using HordeServer.Telemetry;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
+using MongoDB.Driver;
 using MongoDB.Driver.Core.Configuration;
 using MongoDB.Driver.Core.Events;
+using MongoDB.Driver.Core.Servers;
 
 namespace HordeServer.Utilities
 {
@@ -51,6 +57,9 @@ namespace HordeServer.Utilities
 	///
 	/// The fast path is one dictionary write per command plus a short per-bucket lock on completion; the
 	/// slowest-set lock is only taken for operations slower than the current slowest set.
+	///
+	/// Also publishes OpenTelemetry metrics for every tracked command (duration and errors by collection and
+	/// command) and for the connection pool (connections checked out, checkout wait time and failures).
 	/// </summary>
 	public sealed class MongoOperationTracker
 	{
@@ -90,6 +99,13 @@ namespace HordeServer.Utilities
 		public const string BackgroundUser = "(server)";
 
 		/// <summary>
+		/// Metric tag value used for commands that do not name a collection, and servers without an endpoint.
+		/// Collection, command and server names are otherwise used as-is: they come from code and configuration,
+		/// so they are bounded and tagged identically on every instance.
+		/// </summary>
+		public const string OtherTagValue = "other";
+
+		/// <summary>
 		/// Tracker instance registered with the database client
 		/// </summary>
 		public static MongoOperationTracker Instance { get; } = new MongoOperationTracker();
@@ -127,14 +143,34 @@ namespace HordeServer.Utilities
 		TimeSpan _warnThreshold;
 		ILogger? _logger;
 
+		readonly Histogram<double> _operationDuration;
+		readonly Counter<long> _operationErrors;
+		readonly Histogram<double> _poolWaitDuration;
+		readonly Counter<long> _poolCheckoutFailures;
+
+		// Connections currently checked out of the pool, per server. Kept here and reported through an observable gauge
+		// rather than an up/down counter, so the count stays correct when no listener was attached at checkout time.
+		readonly ConcurrentDictionary<string, StrongBox<long>> _poolCheckedOut = new ConcurrentDictionary<string, StrongBox<long>>(StringComparer.Ordinal);
+
 		/// <summary>
 		/// Time source; replaceable for tests
 		/// </summary>
 		internal Func<DateTime> GetUtcNow { get; set; } = () => DateTime.UtcNow;
 
 		internal MongoOperationTracker()
+			: this(OpenTelemetryMeters.Horde)
+		{
+		}
+
+		internal MongoOperationTracker(Meter meter)
 		{
 			_aggregatesSinceUtc = DateTime.UtcNow;
+
+			_operationDuration = meter.CreateHistogram<double>("horde.mongo.operation.duration", unit: "s", description: "Duration of database commands, by collection, command and outcome.");
+			_operationErrors = meter.CreateCounter<long>("horde.mongo.operation.errors", description: "Number of failed database commands, by collection, command and error type: duplicate_key for duplicate key errors, whether reported in the writeErrors of a successful reply or as a failed command (findAndModify); write_error or write_concern_error for other errors reported in a successful reply; otherwise the exception type name for commands which failed.");
+			meter.CreateObservableGauge("horde.mongo.pool.checked_out", () => _poolCheckedOut.Select(x => new Measurement<long>(Interlocked.Read(ref x.Value.Value), new KeyValuePair<string, object?>("server", x.Key))), description: "Number of connections currently checked out of the database connection pool, by server.");
+			_poolWaitDuration = meter.CreateHistogram<double>("horde.mongo.pool.wait.duration", unit: "s", description: "Time spent waiting to check a connection out of the database connection pool, by server.");
+			_poolCheckoutFailures = meter.CreateCounter<long>("horde.mongo.pool.checkout_failures", description: "Number of failed attempts to check a connection out of the database connection pool, by server and reason.");
 		}
 
 		/// <summary>
@@ -148,13 +184,99 @@ namespace HordeServer.Utilities
 		}
 
 		/// <summary>
-		/// Subscribes to command events on the database cluster
+		/// Subscribes to command and connection pool events on the database cluster
 		/// </summary>
 		public void Register(ClusterBuilder clusterBuilder)
 		{
-			clusterBuilder.Subscribe<CommandStartedEvent>(ev => OperationStarted(ev.RequestId, ev.DatabaseNamespace?.DatabaseName ?? String.Empty, ev.CommandName, ev.Command));
-			clusterBuilder.Subscribe<CommandSucceededEvent>(ev => OperationCompleted(ev.RequestId, ev.Duration));
-			clusterBuilder.Subscribe<CommandFailedEvent>(ev => OperationCompleted(ev.RequestId, ev.Duration));
+			clusterBuilder.Subscribe<CommandStartedEvent>(OnCommandStarted);
+			clusterBuilder.Subscribe<CommandSucceededEvent>(OnCommandSucceeded);
+			clusterBuilder.Subscribe<CommandFailedEvent>(OnCommandFailed);
+
+			clusterBuilder.Subscribe<ConnectionPoolCheckedOutConnectionEvent>(ev => ConnectionCheckedOut(GetServerName(ev.ServerId), ev.Duration));
+			clusterBuilder.Subscribe<ConnectionPoolCheckedInConnectionEvent>(ev => ConnectionCheckedIn(GetServerName(ev.ServerId)));
+			clusterBuilder.Subscribe<ConnectionPoolCheckingOutConnectionFailedEvent>(ev => ConnectionCheckOutFailed(GetServerName(ev.ServerId), ev.Duration, ev.Reason.ToString()));
+		}
+
+		internal void OnCommandStarted(CommandStartedEvent ev)
+			=> OperationStarted(ev.RequestId, ev.DatabaseNamespace?.DatabaseName ?? String.Empty, ev.CommandName, ev.Command);
+
+		internal void OnCommandSucceeded(CommandSucceededEvent ev)
+			=> OperationCompleted(ev.RequestId, ev.Duration, GetReplyErrorType(ev.Reply));
+
+		internal void OnCommandFailed(CommandFailedEvent ev)
+			=> OperationCompleted(ev.RequestId, ev.Duration, GetFailureErrorType(ev.Failure));
+
+		/// <summary>
+		/// Gets the error reported by a command which failed. findAndModify (FindOneAndUpdate etc.) reports a duplicate key as a
+		/// failed command (ok: 0) rather than in writeErrors, and the driver raises a MongoCommandException with its code, so the
+		/// code is checked here too.
+		/// </summary>
+		/// <returns>The error type tag: duplicate_key, or the exception type name</returns>
+		internal static string GetFailureErrorType(Exception failure)
+			=> (failure is MongoCommandException commandException && IsDuplicateKeyCode(commandException.Code)) ? "duplicate_key" : failure.GetType().Name;
+
+		/// <summary>
+		/// Gets the error reported by a command which succeeded at the protocol level. Write commands reply with ok: 1 even
+		/// when some writes failed, reporting the failures in writeErrors or writeConcernError; the driver then throws for
+		/// the operation, but the command event itself is a success.
+		/// </summary>
+		/// <returns>The error type tag (duplicate_key, write_error or write_concern_error), or null if the command fully succeeded</returns>
+		internal static string? GetReplyErrorType(BsonDocument? reply)
+		{
+			if (reply == null)
+			{
+				return null;
+			}
+			if (reply.TryGetValue("writeErrors", out BsonValue? writeErrors) && writeErrors is BsonArray errors && errors.Count > 0)
+			{
+				// Horde relies on unique indexes for insert-if-absent patterns, so duplicate keys are often an expected
+				// outcome; report them separately so that alerts can exclude them
+				return errors.All(IsDuplicateKeyError) ? "duplicate_key" : "write_error";
+			}
+			if (reply.TryGetValue("writeConcernError", out BsonValue? writeConcernError) && writeConcernError is BsonDocument)
+			{
+				return "write_concern_error";
+			}
+			return null;
+		}
+
+		static bool IsDuplicateKeyError(BsonValue error)
+			=> error is BsonDocument document && document.TryGetValue("code", out BsonValue? code) && code.IsNumeric && IsDuplicateKeyCode(code.ToInt32());
+
+		static bool IsDuplicateKeyCode(int code)
+			=> code is 11000 or 11001;
+
+		static string GetServerName(ServerId? serverId)
+		{
+			return serverId?.EndPoint switch
+			{
+				DnsEndPoint dnsEndPoint => $"{dnsEndPoint.Host}:{dnsEndPoint.Port}",
+				EndPoint endPoint => endPoint.ToString() ?? OtherTagValue,
+				_ => OtherTagValue
+			};
+		}
+
+		static string GetTagValue(string value)
+			=> (value.Length == 0) ? OtherTagValue : value;
+
+		internal void ConnectionCheckedOut(string server, TimeSpan waitTime)
+		{
+			string serverTagValue = GetTagValue(server);
+			Interlocked.Increment(ref _poolCheckedOut.GetOrAdd(serverTagValue, _ => new StrongBox<long>()).Value);
+			_poolWaitDuration.Record(waitTime.TotalSeconds, new KeyValuePair<string, object?>("server", serverTagValue));
+		}
+
+		internal void ConnectionCheckedIn(string server)
+		{
+			string serverTagValue = GetTagValue(server);
+			Interlocked.Decrement(ref _poolCheckedOut.GetOrAdd(serverTagValue, _ => new StrongBox<long>()).Value);
+		}
+
+		internal void ConnectionCheckOutFailed(string server, TimeSpan waitTime, string reason)
+		{
+			KeyValuePair<string, object?> serverTag = new KeyValuePair<string, object?>("server", GetTagValue(server));
+			_poolWaitDuration.Record(waitTime.TotalSeconds, serverTag);
+			_poolCheckoutFailures.Add(1, serverTag, new KeyValuePair<string, object?>("reason", reason));
 		}
 
 		/// <summary>
@@ -264,11 +386,30 @@ namespace HordeServer.Utilities
 			_inFlightOps.TryAdd(requestId, new InFlightOp(commandName, collection, attribution, user, method, route, traceId));
 		}
 
-		internal void OperationCompleted(int requestId, TimeSpan duration)
+		internal void OperationCompleted(int requestId, TimeSpan duration, string? errorType = null)
 		{
 			if (!_inFlightOps.TryRemove(requestId, out InFlightOp? op))
 			{
 				return;
+			}
+
+			TagList metricTags = new TagList
+			{
+				{ "collection", GetTagValue(op.Collection) },
+				{ "command", GetTagValue(op.Command) },
+				{ "outcome", (errorType == null) ? "success" : "failure" }
+			};
+			_operationDuration.Record(duration.TotalSeconds, metricTags);
+
+			if (errorType != null)
+			{
+				TagList errorTags = new TagList
+				{
+					{ "collection", metricTags[0].Value },
+					{ "command", metricTags[1].Value },
+					{ "error_type", errorType }
+				};
+				_operationErrors.Add(1, errorTags);
 			}
 
 			if (_warnThreshold > TimeSpan.Zero && duration >= _warnThreshold)
