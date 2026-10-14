@@ -29,7 +29,7 @@ namespace UE::Subsonic
 	class FSubsonicGenerator;
 
 	// A source that is no longer addressable from actions but still playing.
-	// Paired with its generator so ClearStaleSounds can check completion.
+	// Paired with its generator so stopping all sounds can still stop it.
 	struct FReleasedSource
 	{
 		TSharedPtr<Audio::IAudioMixerGeneratorSource> Source;

@@ -304,7 +304,7 @@ namespace UE::Subsonic
 		const float StopReleaseTimeSec = ReleaseTimeOverride.Get(ReleaseTimeSec);
 		if (StopReleaseTimeSec > 0.0f)
 		{
-			// Begin the release - OnGenerateAudio will null Source when it completes.
+			// Begin the release. Once it completes, IsFinished is true and the mixer ends the source.
 			ReleaseGainDelta = 1.0f / (StopReleaseTimeSec * SampleRate);
 			return;
 		}
@@ -315,11 +315,6 @@ namespace UE::Subsonic
 			SourcePtr->Stop();
 			Source.Reset();
 		}
-	}
-
-	TWeakPtr<Audio::IAudioMixerGeneratorSource> FSubsonicGenerator::GetSource() const
-	{
-		return Source;
 	}
 
 	int32 FSubsonicGenerator::GenerateFromInner(float* Dest, int32 NumSamples)
@@ -502,17 +497,6 @@ namespace UE::Subsonic
 				const int32 NumFramesInWindow = FMath::Clamp(FMath::CeilToInt32(RemainingWindowStart * SampleRate / PitchRatio), 0, NumFrames);
 				FMemory::Memzero(OutAudio + NumFramesInWindow * NumChannels, (InNumSamples - NumFramesInWindow * NumChannels) * sizeof(float));
 				bHasReachedStop = true;
-			}
-		}
-
-		// When the generator is done (release finished, playback reached its stop or the inner generator ended),
-		// stop the source and null the pointer so the subscriber knows to clean up.
-		if (IsFinished())
-		{
-			if (TSharedPtr<Audio::IAudioMixerGeneratorSource> SourcePtr = Source.Pin())
-			{
-				SourcePtr->Stop();
-				Source.Reset();
 			}
 		}
 

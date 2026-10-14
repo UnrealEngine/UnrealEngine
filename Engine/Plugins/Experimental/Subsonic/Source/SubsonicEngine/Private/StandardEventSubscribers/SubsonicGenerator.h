@@ -27,10 +27,10 @@ namespace UE::Subsonic
 	 *
 	 * THREADING. Audio state belongs to the audio render thread: Play, Stop and ApplyParameters are
 	 * reached only through FSubsonicRelay, which batches a game tick's commands into a single hop
-	 * and holds each target by shared pointer so it cannot be destroyed mid-flight. SetSource,
-	 * GetSource and HasGraphInput are the game-thread surface. Fields commented render-thread only
-	 * have no synchronization. bGraphReady is atomic; Source is also cross-thread -- set on the
-	 * game thread, nulled on the render thread -- and unsynchronized.
+	 * and holds each target by shared pointer so it cannot be destroyed mid-flight. SetSource and
+	 * HasGraphInput are the game-thread surface. Fields commented render-thread only have no
+	 * synchronization. bGraphReady is atomic. Source is set on the game thread before the relay
+	 * carries the Play command; after that only the render thread uses it.
 	 *
 	 * Parameter handling. ApplyParameters only ever sees built-in DSP entries; anything the
 	 * MetaSound graph also exposes was routed to the parameter transmitter upstream. Volume is
@@ -66,8 +66,9 @@ namespace UE::Subsonic
 	 * Completion. Stop begins a release over the stop's own release time when it carries one, else
 	 * over ReleaseTime, and returns immediately if a release is already running; with no release time
 	 * it stops at once. When the release finishes, playback reaches StopTime or the inner generator
-	 * ends, OnGenerateAudio stops the source and NULLS the Source weak pointer -- that null is the
-	 * handshake telling the game thread the generator is done and the source can be reaped.
+	 * ends, IsFinished turns true and the mixer ends the source after that block; the subscriber
+	 * reaps it once IAudioMixerGeneratorSource::IsDone says so. OnGenerateAudio never stops the
+	 * source itself, because it runs inside the mixer's render step for that source.
 	 */
 	class FSubsonicGenerator : public ISoundGenerator
 	{
@@ -123,10 +124,6 @@ namespace UE::Subsonic
 		// Render thread, via the relay. A set ReleaseTimeOverride replaces ReleaseTime for this stop.
 		void Play();
 		void Stop(TOptional<float> ReleaseTimeOverride = { });
-
-		// Game thread: returns the source weak ptr. An invalid (expired or never-set) weak ptr
-		// means the generator is done and the subscriber can safely destroy the source.
-		TWeakPtr<Audio::IAudioMixerGeneratorSource> GetSource() const;
 
 	private:
 		using FBuiltInParamHandler = void (FSubsonicGenerator::*)(float);
@@ -228,7 +225,7 @@ namespace UE::Subsonic
 		bool bHasOnsetStarted = false;
 
 		// Non-owning pointer to the associated GeneratorSource. Set on the game thread
-		//  at creation, nulled on the render thread when the generator is done.
+		// at creation, before the relay carries the Play command; render thread only after that.
 		TWeakPtr<Audio::IAudioMixerGeneratorSource> Source;
 	};
 

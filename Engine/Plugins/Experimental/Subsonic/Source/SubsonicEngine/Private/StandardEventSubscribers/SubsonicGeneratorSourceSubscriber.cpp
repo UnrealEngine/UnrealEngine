@@ -283,10 +283,10 @@ namespace UE::Subsonic
 		{
 			Instances.ReleasedSources.RemoveAll([](const FReleasedSource& Released)
 			{
-				return !Released.Generator || Released.Generator->GetSource() == nullptr;
+				return !Released.Source || Released.Source->IsDone();
 			});
 
-			if (Instances.ActiveSource != nullptr && Instances.Generator && Instances.Generator->GetSource() == nullptr)
+			if (Instances.ActiveSource != nullptr && Instances.ActiveSource->IsDone())
 			{
 				Instances.ActiveSource.Reset();
 				Instances.Generator.Reset();
