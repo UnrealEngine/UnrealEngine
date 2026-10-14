@@ -27,9 +27,11 @@
 #include "NaniteStreaming.ush"
 #include "NaniteClusterRayTracingStats.ush"
 
-// Steal a few high bits of the BuildIndex for AS flags
-#define NANITE_RAYTRACING_AS_UNUSED_INDEX    ((~0U))
-#define NANITE_RAYTRACING_AS_CACHE_HIT_INDEX ((~0U)-1U)
+// Reserved top values of BuildIndex used as AS state sentinels.
+#define NANITE_RAYTRACING_AS_UNUSED_INDEX        ((~0U))
+#define NANITE_RAYTRACING_AS_CACHE_HIT_INDEX     ((~0U)-1U)
+#define NANITE_RAYTRACING_AS_SKIP_INDEX          ((~0U)-2U)
+#define NANITE_RAYTRACING_AS_FIRST_SPECIAL_INDEX (NANITE_RAYTRACING_AS_SKIP_INDEX)
 
 StructuredBuffer<FClusterStreamOutRequest> StreamOutRequests;
 uint NumStreamOutRequests;
@@ -38,6 +40,9 @@ StructuredBuffer<FGeometryClusterCutRequest> CutRequests;
 uint NumCutRequests;
 
 float MinCutError;
+
+// One cluster counter per cut request. CompactBLASBuildsCS turns the non-zero counts into compacted BLAS build descriptors.
+RWStructuredBuffer<uint> RWBLASClusterCounts;
 
 struct FCandidateCluster
 {
@@ -142,9 +147,6 @@ RWByteAddressBuffer CandidateClusters;
 
 RWStructuredBuffer<GPU_VIRTUAL_ADDRESS> RWCLASAddresses;
 uint MaxCLASAddresses;
-
-// One cluster counter per cut request. CompactBLASBuildsCS turns the non-zero counts into compacted BLAS build descriptors.
-RWStructuredBuffer<uint> RWBLASClusterCounts;
 
 ByteAddressBuffer PageDataBuffer;
 ByteAddressBuffer CLASDataBuffer;
@@ -296,9 +298,11 @@ struct FTraversalCallback
 				uint OutputAddressIndex;
 				InterlockedAdd(RWBLASClusterCounts[CandidateCluster.RequestIndex], 1, OutputAddressIndex);
 
-				check(OutputAddressIndex < RequestData.MaxClusters);
-				check(RequestData.BaseAddressIndex + OutputAddressIndex < MaxCLASAddresses);
-				RWCLASAddresses[RequestData.BaseAddressIndex + OutputAddressIndex] = CLASData.Address;
+				if (OutputAddressIndex < RequestData.MaxClusters)
+				{
+					check(RequestData.BaseAddressIndex + OutputAddressIndex < MaxCLASAddresses);
+					RWCLASAddresses[RequestData.BaseAddressIndex + OutputAddressIndex] = CLASData.Address;
+				}
 			}
 		}
 	}
@@ -422,6 +426,8 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 		// For now we'll deallocate any cached data. In the future we may want to lazily
 		// maintain it for a little while with some priority scheme.
 		RWBLASData.Store<FNaniteRayTracingASData>(BLASDataByteOffset, BLASData);
+		// The request is not seeded, so its counter never becomes a cluster measurement.
+		RWBLASClusterCounts[Index] = NANITE_RAYTRACING_CLUSTER_COUNT_NOT_EMITTED;
 		return;
 	}
 
@@ -447,6 +453,8 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 		BLASData.AllocationIndex = NANITE_RAYTRACING_AS_CACHE_HIT_INDEX;
 
 		RWBLASData.Store<FNaniteRayTracingASData>(BLASDataByteOffset, BLASData);
+		// Reused from the cache without a traversal, so its counter never becomes a cluster measurement.
+		RWBLASClusterCounts[Index] = NANITE_RAYTRACING_CLUSTER_COUNT_NOT_EMITTED;
 		return;
 	}
 
@@ -497,12 +505,22 @@ void CompactBLASBuildsCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Gro
 	const uint ClusterCount = BLASClusterCounts[Index];
 
 	// A cache hit is never seeded into the traversal, so it must not have emitted any clusters.
-	check(ExistingAllocationIndex != NANITE_RAYTRACING_AS_CACHE_HIT_INDEX || ClusterCount == 0);
+	check(ExistingAllocationIndex != NANITE_RAYTRACING_AS_CACHE_HIT_INDEX || ClusterCount == NANITE_RAYTRACING_CLUSTER_COUNT_NOT_EMITTED);
 
 	BRANCH
-	if (ClusterCount == 0 || ExistingAllocationIndex == NANITE_RAYTRACING_AS_CACHE_HIT_INDEX)
+	if (ClusterCount == 0 
+		|| ClusterCount == NANITE_RAYTRACING_CLUSTER_COUNT_NOT_EMITTED
+		|| ExistingAllocationIndex == NANITE_RAYTRACING_AS_CACHE_HIT_INDEX)
 	{
 		// Nothing to build. The entry keeps the value InitQueueCS wrote and AllocateBLASCS takes it from there.
+		return;
+	}
+
+	BRANCH
+	if (ClusterCount > RequestData.MaxClusters)
+	{
+		// Over budget for this frame's reservation, so skip the part rather than overrun its address slice.
+		RWBLASData.Store(AllocationIndexByteOffset, NANITE_RAYTRACING_AS_SKIP_INDEX);
 		return;
 	}
 
@@ -904,7 +922,7 @@ void AllocateBLASCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 	const FNaniteRayTracingASCacheEntry CacheEntry = BLASCacheAllocationTable[CacheIndex];
 
 	BRANCH
-	if (BuildIndex != NANITE_RAYTRACING_AS_UNUSED_INDEX)
+	if (BuildIndex < NANITE_RAYTRACING_AS_FIRST_SPECIAL_INDEX || BuildIndex == NANITE_RAYTRACING_AS_CACHE_HIT_INDEX)
 	{
 		const uint PartIndex = RequestData.BLASDataIndex - RequestData.BaseBLASDataIndex;
 		const uint NumBLASOffset = RootPageIndex * uint(sizeof(FNaniteRayTracingResourceData)) + NANITE_RAYTRACING_RESOURCE_NUM_BLAS_OFFSET;
@@ -936,6 +954,18 @@ void AllocateBLASCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 			}
 		}
 		StatsBufferInterlockedInc(NANITERT_STAT_BLAS_UNUSED_COUNT);
+		return;
+	}
+	else if (BuildIndex == NANITE_RAYTRACING_AS_SKIP_INDEX)
+	{
+		if (BLASCacheEnabled)
+		{
+			// No build for this BLAS so just store an empty cache request to release any bytes the slot holds.
+			// TODO: Figure out some estimate size for when build is not skipped
+			FNaniteRayTracingASCacheRequest CacheRequest = (FNaniteRayTracingASCacheRequest)0;
+			RWBLASCacheRequest.Store<FNaniteRayTracingASCacheRequest>(CacheIndex * uint(sizeof(FNaniteRayTracingASCacheRequest)), CacheRequest);
+		}
+		StatsBufferInterlockedInc(NANITERT_STAT_BLAS_SKIPPED_COUNT);
 		return;
 	}
 	else if (BuildIndex == NANITE_RAYTRACING_AS_CACHE_HIT_INDEX)
@@ -1243,16 +1273,20 @@ void DebugCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 
 	Print(Context, NumBLAS);
 	Newline(Context);
 
-	Print(Context, TEXT("    - # Cached: "));
+	Print(Context, TEXT("    - # Cached:  "));
 	Print(Context, StatsBuffer[NANITERT_STAT_BLAS_CACHED_COUNT]);
 	Newline(Context);
 
-	Print(Context, TEXT("    - # Built:  "));
+	Print(Context, TEXT("    - # Built:   "));
 	Print(Context, StatsBuffer[NANITERT_STAT_BLAS_BUILD_COUNT]);
 	Newline(Context);
 
-	Print(Context, TEXT("    - # Unused: "));
+	Print(Context, TEXT("    - # Unused:  "));
 	Print(Context, StatsBuffer[NANITERT_STAT_BLAS_UNUSED_COUNT]);
+	Newline(Context);
+
+	Print(Context, TEXT("    - # Skipped: "));
+	Print(Context, StatsBuffer[NANITERT_STAT_BLAS_SKIPPED_COUNT]);
 	Newline(Context);
 
 	if (ShowHistograms)

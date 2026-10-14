@@ -11,17 +11,19 @@
 #endif
 
 #define NANITE_RAYTRACING_CUT_REQUEST_INDEX_BITS	32
+#define NANITE_RAYTRACING_CLUSTER_COUNT_NOT_EMITTED (~0U)
 
 // --- Stats ---------------------------------------------------------------------------------------------------------
 
 #define NANITERT_STAT_BLAS_BUILD_COUNT		0
 #define NANITERT_STAT_BLAS_UNUSED_COUNT		1
-#define NANITERT_STAT_BLAS_CACHED_COUNT		2
-#define NANITERT_STAT_BLAS_CACHED_SIZE		3
-#define NANITERT_STAT_BLAS_STAGING_SIZE		4
-#define NANITERT_STAT_CLAS_BUILD_COUNT		5
-#define NANITERT_STAT_APPEND_INSTANCE_PEAK	6
-#define NANITERT_STAT_NUM					7
+#define NANITERT_STAT_BLAS_SKIPPED_COUNT    2
+#define NANITERT_STAT_BLAS_CACHED_COUNT		3
+#define NANITERT_STAT_BLAS_CACHED_SIZE		4
+#define NANITERT_STAT_BLAS_STAGING_SIZE		5
+#define NANITERT_STAT_CLAS_BUILD_COUNT		6
+#define NANITERT_STAT_APPEND_INSTANCE_PEAK	7
+#define NANITERT_STAT_NUM					8
 
 // --- Cluster Operations API Structures -----------------------------------------------------------------------------
 
