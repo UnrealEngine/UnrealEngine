@@ -323,6 +323,41 @@ namespace Nanite
 		OutPermutationVector.template Set<typename ShaderType::FGenerateStatsDim>(StatsBufferUAV != nullptr);
 	}
 
+	class FNaniteRayTracingGlobalShader : public FNaniteGlobalShader
+	{
+	public:
+		FNaniteRayTracingGlobalShader() = default;
+		FNaniteRayTracingGlobalShader(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+			: FNaniteGlobalShader(Initializer)
+		{
+		}
+
+		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+		{
+			return IsRayTracingEnabledForProject(Parameters.Platform) && FNaniteGlobalShader::ShouldCompilePermutation(Parameters);
+		}
+	};
+
+	class FNaniteRayTracingCLASGlobalShader : public FNaniteRayTracingGlobalShader
+	{
+	public:
+		FNaniteRayTracingCLASGlobalShader() = default;
+		FNaniteRayTracingCLASGlobalShader(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+			: FNaniteRayTracingGlobalShader(Initializer)
+		{
+		}
+
+		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+		{
+			if (!FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(Parameters.Platform))
+			{
+				return false;
+			}
+
+			return FNaniteRayTracingGlobalShader::ShouldCompilePermutation(Parameters);
+		}
+	};
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingQueueParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FQueueState>, QueueState)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, Nodes)
@@ -332,10 +367,10 @@ namespace Nanite
 		SHADER_PARAMETER(uint32, MaxCandidateClusters)
 	END_SHADER_PARAMETER_STRUCT()
 
-	class FRayTracingStreamingInitQueueCS : public FNaniteGlobalShader
+	class FRayTracingStreamingInitQueueCS : public FNaniteRayTracingGlobalShader
 	{
 		DECLARE_GLOBAL_SHADER(FRayTracingStreamingInitQueueCS);
-		SHADER_USE_PARAMETER_STRUCT(FRayTracingStreamingInitQueueCS, FNaniteGlobalShader);
+		SHADER_USE_PARAMETER_STRUCT(FRayTracingStreamingInitQueueCS, FNaniteRayTracingGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_STRUCT_INCLUDE(FRayTracingQueueParameters, QueueParameters)
@@ -364,7 +399,7 @@ namespace Nanite
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
-			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			FNaniteRayTracingGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
 			FRayTracingLoadBalancer::SetShaderDefines(OutEnvironment);
@@ -375,10 +410,10 @@ namespace Nanite
 	};
 	IMPLEMENT_GLOBAL_SHADER(FRayTracingStreamingInitQueueCS, "/Engine/Private/Nanite/NaniteRayTracing.usf", "InitQueueCS", SF_Compute);
 
-	struct FNaniteRayTracingStreamingTraversalCS : public FNaniteGlobalShader
+	struct FNaniteRayTracingStreamingTraversalCS : public FNaniteRayTracingGlobalShader
 	{
 		DECLARE_GLOBAL_SHADER(FNaniteRayTracingStreamingTraversalCS);
-		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingStreamingTraversalCS, FNaniteGlobalShader);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingStreamingTraversalCS, FNaniteRayTracingGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
@@ -422,7 +457,7 @@ namespace Nanite
 
 		static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
-			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			FNaniteRayTracingGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
 			OutEnvironment.SetDefine(TEXT("NANITE_HIERARCHY_TRAVERSAL"), 1);
@@ -432,10 +467,10 @@ namespace Nanite
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingStreamingTraversalCS, "/Engine/Private/Nanite/NaniteRayTracing.usf", "NaniteRayTracingStreamingTraversalCS", SF_Compute);
 
-	class FNaniteRayTracingCalculateReferenceErrorCS : public FNaniteGlobalShader
+	class FNaniteRayTracingCalculateReferenceErrorCS : public FNaniteRayTracingGlobalShader
 	{
 		DECLARE_GLOBAL_SHADER(FNaniteRayTracingCalculateReferenceErrorCS);
-		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingCalculateReferenceErrorCS, FNaniteGlobalShader);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingCalculateReferenceErrorCS, FNaniteRayTracingGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
@@ -453,7 +488,7 @@ namespace Nanite
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
-			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			FNaniteRayTracingGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
 			FRayTracingLoadBalancer::SetShaderDefines(OutEnvironment);
@@ -463,10 +498,10 @@ namespace Nanite
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingCalculateReferenceErrorCS, "/Engine/Private/Nanite/NaniteRayTracing.usf", "CalculateReferenceErrorCS", SF_Compute);
 
-	class FNaniteRayTracingStreamOutClusterCS : public FNaniteGlobalShader
+	class FNaniteRayTracingStreamOutClusterCS : public FNaniteRayTracingCLASGlobalShader
 	{
 		DECLARE_GLOBAL_SHADER(FNaniteRayTracingStreamOutClusterCS);
-		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingStreamOutClusterCS, FNaniteGlobalShader);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingStreamOutClusterCS, FNaniteRayTracingCLASGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FClusterStreamOutRequest>, StreamOutRequests)
@@ -498,28 +533,18 @@ namespace Nanite
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
-			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			FNaniteRayTracingCLASGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
 			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 		}
-
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-		{
-			if (!FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(Parameters.Platform))
-			{
-				return false;
-			}
-
-			return FNaniteGlobalShader::ShouldCompilePermutation(Parameters);
-		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingStreamOutClusterCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "StreamOutClusterCS", SF_Compute);
 
-	class FNaniteRayTracingResetAllocatorCS : public FNaniteGlobalShader
+	class FNaniteRayTracingResetAllocatorCS : public FNaniteRayTracingCLASGlobalShader
 	{
 		DECLARE_GLOBAL_SHADER(FNaniteRayTracingResetAllocatorCS);
-		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingResetAllocatorCS, FNaniteGlobalShader);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingResetAllocatorCS, FNaniteRayTracingCLASGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<int>, RWAllocator)
@@ -532,28 +557,18 @@ namespace Nanite
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
-			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			FNaniteRayTracingCLASGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
 			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 		}
-
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-		{
-			if (!FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(Parameters.Platform))
-			{
-				return false;
-			}
-
-			return FNaniteGlobalShader::ShouldCompilePermutation(Parameters);
-		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingResetAllocatorCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "ResetAllocatorCS", SF_Compute);
 
-	class FNaniteRayTracingClampAllocatorCS : public FNaniteGlobalShader
+	class FNaniteRayTracingClampAllocatorCS : public FNaniteRayTracingCLASGlobalShader
 	{
 		DECLARE_GLOBAL_SHADER(FNaniteRayTracingClampAllocatorCS);
-		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingClampAllocatorCS, FNaniteGlobalShader);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingClampAllocatorCS, FNaniteRayTracingCLASGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<int>, RWAllocator)
@@ -564,26 +579,16 @@ namespace Nanite
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
-			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			FNaniteRayTracingCLASGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
-		}
-
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-		{
-			if (!FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(Parameters.Platform))
-			{
-				return false;
-			}
-
-			return FNaniteGlobalShader::ShouldCompilePermutation(Parameters);
 		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingClampAllocatorCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "ClampAllocatorCS", SF_Compute);
 
-	class FNaniteRayTracingAllocateClusterCS : public FNaniteGlobalShader
+	class FNaniteRayTracingAllocateClusterCS : public FNaniteRayTracingCLASGlobalShader
 	{
 		DECLARE_GLOBAL_SHADER(FNaniteRayTracingAllocateClusterCS);
-		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingAllocateClusterCS, FNaniteGlobalShader);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingAllocateClusterCS, FNaniteRayTracingCLASGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FAllocateClustersRequest>, AllocateClustersRequests)
@@ -619,28 +624,18 @@ namespace Nanite
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
-			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			FNaniteRayTracingCLASGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
 			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 		}
-
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-		{
-			if (!FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(Parameters.Platform))
-			{
-				return false;
-			}
-
-			return FNaniteGlobalShader::ShouldCompilePermutation(Parameters);
-		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingAllocateClusterCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "AllocateClusterCS", SF_Compute);
 
-	class FNaniteRayTracingFreeClusterCS : public FNaniteGlobalShader
+	class FNaniteRayTracingFreeClusterCS : public FNaniteRayTracingCLASGlobalShader
 	{
 		DECLARE_GLOBAL_SHADER(FNaniteRayTracingFreeClusterCS);
-		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingFreeClusterCS, FNaniteGlobalShader);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingFreeClusterCS, FNaniteRayTracingCLASGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FFreeClustersRequest>, FreeClustersRequests)
@@ -664,28 +659,18 @@ namespace Nanite
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
-			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			FNaniteRayTracingCLASGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
 			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 		}
-
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-		{
-			if (!FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(Parameters.Platform))
-			{
-				return false;
-			}
-
-			return FNaniteGlobalShader::ShouldCompilePermutation(Parameters);
-		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingFreeClusterCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "FreeClusterCS", SF_Compute);
 
-	class FRayTracingGeometryClusterCutInitQueueCS : public FNaniteGlobalShader
+	class FRayTracingGeometryClusterCutInitQueueCS : public FNaniteRayTracingCLASGlobalShader
 	{
 		DECLARE_GLOBAL_SHADER(FRayTracingGeometryClusterCutInitQueueCS);
-		SHADER_USE_PARAMETER_STRUCT(FRayTracingGeometryClusterCutInitQueueCS, FNaniteGlobalShader);
+		SHADER_USE_PARAMETER_STRUCT(FRayTracingGeometryClusterCutInitQueueCS, FNaniteRayTracingCLASGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_STRUCT_INCLUDE(FRayTracingQueueParameters, QueueParameters)
@@ -714,28 +699,18 @@ namespace Nanite
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
-			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			FNaniteRayTracingCLASGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
 			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 		}
-
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-		{
-			if (!FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(Parameters.Platform))
-			{
-				return false;
-			}
-
-			return FNaniteGlobalShader::ShouldCompilePermutation(Parameters);
-		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FRayTracingGeometryClusterCutInitQueueCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "InitQueueCS", SF_Compute);
 
-	struct FNaniteRayTracingGeometryClusterCutTraversalCS : public FNaniteGlobalShader
+	struct FNaniteRayTracingGeometryClusterCutTraversalCS : public FNaniteRayTracingCLASGlobalShader
 	{
 		DECLARE_GLOBAL_SHADER(FNaniteRayTracingGeometryClusterCutTraversalCS);
-		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingGeometryClusterCutTraversalCS, FNaniteGlobalShader);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingGeometryClusterCutTraversalCS, FNaniteRayTracingCLASGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
@@ -777,28 +752,18 @@ namespace Nanite
 
 		static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
-			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			FNaniteRayTracingCLASGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
 			OutEnvironment.SetDefine(TEXT("NANITE_HIERARCHY_TRAVERSAL"), 1);
 		}
-
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-		{
-			if (!FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(Parameters.Platform))
-			{
-				return false;
-			}
-
-			return FNaniteGlobalShader::ShouldCompilePermutation(Parameters);
-		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingGeometryClusterCutTraversalCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "HierarchyTraversalCS", SF_Compute);
 
-	class FNaniteRayTracingCompactBLASBuildsCS : public FNaniteGlobalShader
+	class FNaniteRayTracingCompactBLASBuildsCS : public FNaniteRayTracingCLASGlobalShader
 	{
 		DECLARE_GLOBAL_SHADER(FNaniteRayTracingCompactBLASBuildsCS);
-		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingCompactBLASBuildsCS, FNaniteGlobalShader);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingCompactBLASBuildsCS, FNaniteRayTracingCLASGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGeometryClusterCutRequest>, CutRequests)
@@ -823,28 +788,18 @@ namespace Nanite
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
-			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			FNaniteRayTracingCLASGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
 			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 		}
-
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-		{
-			if (!FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(Parameters.Platform))
-			{
-				return false;
-			}
-
-			return FNaniteGlobalShader::ShouldCompilePermutation(Parameters);
-		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingCompactBLASBuildsCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "CompactBLASBuildsCS", SF_Compute);
 
-	class FNaniteRayTracingAllocateBLASCS : public FNaniteGlobalShader
+	class FNaniteRayTracingAllocateBLASCS : public FNaniteRayTracingCLASGlobalShader
 	{
 		DECLARE_GLOBAL_SHADER(FNaniteRayTracingAllocateBLASCS);
-		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingAllocateBLASCS, FNaniteGlobalShader);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingAllocateBLASCS, FNaniteRayTracingCLASGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, BLASSizes)
@@ -878,28 +833,18 @@ namespace Nanite
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
-			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			FNaniteRayTracingCLASGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
 			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 		}
-
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-		{
-			if (!FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(Parameters.Platform))
-			{
-				return false;
-			}
-
-			return FNaniteGlobalShader::ShouldCompilePermutation(Parameters);
-		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingAllocateBLASCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "AllocateBLASCS", SF_Compute);
 
-	class FNaniteRayTracingDebugCS : public FNaniteGlobalShader
+	class FNaniteRayTracingDebugCS : public FNaniteRayTracingCLASGlobalShader
 	{
 		DECLARE_GLOBAL_SHADER(FNaniteRayTracingDebugCS);
-		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingDebugCS, FNaniteGlobalShader);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingDebugCS, FNaniteRayTracingCLASGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrint)
@@ -932,26 +877,16 @@ namespace Nanite
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
-			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			FNaniteRayTracingCLASGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
-		}
-
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-		{
-			if (!FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(Parameters.Platform))
-			{
-				return false;
-			}
-
-			return FNaniteGlobalShader::ShouldCompilePermutation(Parameters);
 		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingDebugCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "DebugCS", SF_Compute);
 
-	class FNaniteRayTracingDebugHistogramCS : public FNaniteGlobalShader
+	class FNaniteRayTracingDebugHistogramCS : public FNaniteRayTracingCLASGlobalShader
 	{
 		DECLARE_GLOBAL_SHADER(FNaniteRayTracingDebugHistogramCS);
-		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingDebugHistogramCS, FNaniteGlobalShader);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingDebugHistogramCS, FNaniteRayTracingCLASGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ASDataBuffer)
@@ -970,20 +905,10 @@ namespace Nanite
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
-			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			FNaniteRayTracingCLASGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
 			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
-		}
-
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-		{
-			if (!FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(Parameters.Platform))
-			{
-				return false;
-			}
-
-			return FNaniteGlobalShader::ShouldCompilePermutation(Parameters);
 		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingDebugHistogramCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "DebugHistogramCS", SF_Compute);
@@ -4254,10 +4179,10 @@ namespace Nanite
 		}
 	}
 
-	class FNaniteRayTracingBuildInstanceBufferCS : public FNaniteGlobalShader
+	class FNaniteRayTracingBuildInstanceBufferCS : public FNaniteRayTracingCLASGlobalShader
 	{
 		DECLARE_GLOBAL_SHADER(FNaniteRayTracingBuildInstanceBufferCS);
-		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingBuildInstanceBufferCS, FNaniteGlobalShader);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingBuildInstanceBufferCS, FNaniteRayTracingCLASGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUSceneParameters)
@@ -4304,7 +4229,7 @@ namespace Nanite
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
-			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+			FNaniteRayTracingCLASGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
 			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 			OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
@@ -4328,13 +4253,7 @@ namespace Nanite
 				return false;
 			}
 
-			// Only the CLAS ray tracing mode produces Nanite ray tracing instances.
-			if (!FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(Parameters.Platform))
-			{
-				return false;
-			}
-
-			return FNaniteGlobalShader::ShouldCompilePermutation(Parameters);
+			return FNaniteRayTracingCLASGlobalShader::ShouldCompilePermutation(Parameters);
 		}
 
 		static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -4351,7 +4270,7 @@ namespace Nanite
 				return EShaderPermutationPrecacheRequest::NotPrecached;
 			}
 
-			return FNaniteGlobalShader::ShouldPrecachePermutation(Parameters);
+			return FNaniteRayTracingCLASGlobalShader::ShouldPrecachePermutation(Parameters);
 		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingBuildInstanceBufferCS, "/Engine/Private/Nanite/NaniteRayTracingInstances.usf", "NaniteRayTracingBuildInstanceBufferCS", SF_Compute);
