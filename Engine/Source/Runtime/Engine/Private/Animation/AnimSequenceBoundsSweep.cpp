@@ -4,6 +4,7 @@
 
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimationPoseData.h"
+#include "Animation/MirrorDataTable.h"
 #include "Animation/SkeletonRemapping.h"
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "Animation/AnimCurveTypes.h"
@@ -12,11 +13,62 @@
 #include "BoneContainer.h"
 #include "BonePose.h"
 #include "Engine/SkinnedAsset.h"
+#include "Hash/CityHash.h"
 #include "Misc/MemStack.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "ReferenceSkeleton.h"
+#include "AnimationRuntime.h"
+
+bool FAnimSequenceMirrorSnapshot::CanResolve(
+	const UMirrorDataTable* MirrorDataTable,
+	const USkinnedAsset* SkinnedAsset)
+{
+	const USkeleton* Skeleton = SkinnedAsset ? SkinnedAsset->GetSkeleton() : nullptr;
+	return MirrorDataTable && MirrorDataTable->MirrorAxis != EAxis::None && Skeleton && Skeleton->GetReferenceSkeleton().GetNum() > 0;
+}
+
+FAnimSequenceMirrorSnapshot FAnimSequenceMirrorSnapshot::Build(
+	const UMirrorDataTable* MirrorDataTable,
+	const USkinnedAsset* SkinnedAsset)
+{
+	FAnimSequenceMirrorSnapshot Snapshot;
+	if (!CanResolve(MirrorDataTable, SkinnedAsset))
+	{
+		return Snapshot;
+	}
+
+	const USkeleton* Skeleton = SkinnedAsset->GetSkeleton();
+
+	TCustomBoneIndexArray<FSkeletonPoseBoneIndex, FSkeletonPoseBoneIndex> MirrorBoneIndices;
+	MirrorDataTable->FillMirrorBoneIndexes(Skeleton, MirrorBoneIndices);
+	Snapshot.MirrorAxis = MirrorDataTable->MirrorAxis;
+	Snapshot.SkeletonMirrorBoneIndices.Reserve(MirrorBoneIndices.Num());
+	for (const FSkeletonPoseBoneIndex& MirrorBoneIndex : MirrorBoneIndices)
+	{
+		Snapshot.SkeletonMirrorBoneIndices.Add(MirrorBoneIndex.GetInt());
+	}
+
+	// The byte length covers the bone count and the axis seeds the hash, so any axis or partner edit changes the key.
+	Snapshot.Key = CityHash64WithSeed(
+		reinterpret_cast<const char*>(Snapshot.SkeletonMirrorBoneIndices.GetData()),
+		Snapshot.SkeletonMirrorBoneIndices.Num() * sizeof(int32),
+		static_cast<uint64>(Snapshot.MirrorAxis.GetValue()));
+	return Snapshot;
+}
+
+int32 FAnimSequenceMirrorSnapshot::FindMirrorMeshBone(
+	const FReferenceSkeleton& MeshRefSkeleton,
+	const FReferenceSkeleton& SkeletonRefSkeleton,
+	int32 MeshBoneIndex) const
+{
+	const int32 SkeletonBoneIndex = SkeletonRefSkeleton.FindBoneIndex(MeshRefSkeleton.GetBoneName(MeshBoneIndex));
+	const int32 PartnerSkeletonIndex = SkeletonMirrorBoneIndices.IsValidIndex(SkeletonBoneIndex) ? SkeletonMirrorBoneIndices[SkeletonBoneIndex] : INDEX_NONE;
+	return SkeletonRefSkeleton.IsValidIndex(PartnerSkeletonIndex)
+		? MeshRefSkeleton.FindBoneIndex(SkeletonRefSkeleton.GetBoneName(PartnerSkeletonIndex))
+		: INDEX_NONE;
+}
 
 namespace UE::Anim::Private
 {
@@ -39,19 +91,24 @@ bool BuildAnimSequencePhysicsBounds(
 
 	const FReferenceSkeleton& RefSkeleton = SkinnedAsset.GetRefSkeleton();
 	const int32 NumMeshBones = RefSkeleton.GetRawBoneNum();
+	const FAnimSequenceMirrorSnapshot* MirrorSnapshot = Settings.MirrorSnapshot;
 	if (NumMeshBones == 0)
 	{
 		return false;
 	}
 
-	const FBoxSphereBounds AssetBounds = SkinnedAsset.GetBounds();
-	FVector3f BoundsMin(AssetBounds.Origin - AssetBounds.BoxExtent);
-	FVector3f BoundsMax(AssetBounds.Origin + AssetBounds.BoxExtent);
+	// Without a resolvable mirror table the renderer plays the sequence unmirrored, so sweep that pose instead.
+	const bool bMirrored = Settings.bMirrored && MirrorSnapshot && MirrorSnapshot->IsValid();
+
+	FVector3f BoundsMin(TNumericLimits<float>::Max());
+	FVector3f BoundsMax(TNumericLimits<float>::Lowest());
+
+	const UPhysicsAsset* PhysicsAsset = SkinnedAsset.GetPhysicsAsset();
+	const bool bHasPhysicsAsset = PhysicsAsset != nullptr;
 
 	// Resolve the bounds bodies to mesh bones once, rather than per sampled pose.
 	TArray<FBoundsBody> Bodies;
-	const bool bHasPhysicsAsset = SkinnedAsset.GetPhysicsAsset() != nullptr;
-	if (const UPhysicsAsset* PhysicsAsset = SkinnedAsset.GetPhysicsAsset())
+	if (PhysicsAsset)
 	{
 		Bodies.Reserve(PhysicsAsset->BoundsBodies.Num());
 		for (const int32 BodyIndex : PhysicsAsset->BoundsBodies)
@@ -69,16 +126,23 @@ bool BuildAnimSequencePhysicsBounds(
 			}
 		}
 	}
+	else
+	{
+		// Without a physics asset the GPU cannot fit bounds, and bone pivots alone miss the skinned surface, so keep the mesh bounds.
+		const FBoxSphereBounds AssetBounds = SkinnedAsset.GetBounds();
+		BoundsMin = FVector3f(AssetBounds.Origin - AssetBounds.BoxExtent);
+		BoundsMax = FVector3f(AssetBounds.Origin + AssetBounds.BoxExtent);
+	}
 
-	// A physics asset with no usable bounds bodies contributes no animated bounds beyond the seed.
+	// A physics asset with no usable bounds bodies gives nothing to animate, so the asset bounds are the best available.
 	if (bHasPhysicsAsset && Bodies.IsEmpty())
 	{
-		OutBounds = FBoxSphereBounds(FBox(FVector(BoundsMin), FVector(BoundsMax)));
+		OutBounds = SkinnedAsset.GetBounds();
 		return true;
 	}
 
-	// With bounds bodies the evaluated set is their ancestor closure. Without a physics asset
-	// every bone position contributes, so the whole skeleton is required.
+	// With bounds bodies the evaluated set is their ancestor closure, plus mirror partners and their ancestors
+	// when mirrored. Without a physics asset every bone position contributes, so the whole skeleton is required.
 	TArray<FBoneIndexType> BoneIndices;
 	if (Bodies.IsEmpty() && !bHasPhysicsAsset)
 	{
@@ -91,15 +155,33 @@ bool BuildAnimSequencePhysicsBounds(
 	else
 	{
 		TBitArray<> ClosureMask(false, NumMeshBones);
+		TArray<int32> ClosureBones;
+		const auto AddWithAncestors = [&ClosureMask, &ClosureBones, &RefSkeleton](int32 MeshBoneIndex)
+		{
+			for (; MeshBoneIndex != INDEX_NONE && !ClosureMask[MeshBoneIndex]; MeshBoneIndex = RefSkeleton.GetParentIndex(MeshBoneIndex))
+			{
+				ClosureMask[MeshBoneIndex] = true;
+				ClosureBones.Add(MeshBoneIndex);
+			}
+		};
+
 		for (const FBoundsBody& Body : Bodies)
 		{
-			for (int32 MeshBoneIndex = Body.MeshBoneIndex; MeshBoneIndex != INDEX_NONE; MeshBoneIndex = RefSkeleton.GetParentIndex(MeshBoneIndex))
+			AddWithAncestors(Body.MeshBoneIndex);
+		}
+
+		const USkeleton* Skeleton = SkinnedAsset.GetSkeleton();
+		if (bMirrored && Skeleton)
+		{
+			// Mirroring a bone reads its partner's pose. Closure bones grow while iterating so partner chains close.
+			const FReferenceSkeleton& SkeletonRefSkeleton = Skeleton->GetReferenceSkeleton();
+			for (int32 ClosureIndex = 0; ClosureIndex < ClosureBones.Num(); ++ClosureIndex)
 			{
-				if (ClosureMask[MeshBoneIndex])
+				const int32 PartnerMeshIndex = MirrorSnapshot->FindMirrorMeshBone(RefSkeleton, SkeletonRefSkeleton, ClosureBones[ClosureIndex]);
+				if (PartnerMeshIndex != INDEX_NONE && PartnerMeshIndex < NumMeshBones)
 				{
-					break;
+					AddWithAncestors(PartnerMeshIndex);
 				}
-				ClosureMask[MeshBoneIndex] = true;
 			}
 		}
 
@@ -119,6 +201,28 @@ bool BuildAnimSequencePhysicsBounds(
 	}
 
 	const TArray<FTransform>& RefPose = RefSkeleton.GetRawRefBonePose();
+	TCustomBoneIndexArray<FCompactPoseBoneIndex, FCompactPoseBoneIndex> CompactPoseMirrorBones;
+	TCustomBoneIndexArray<FQuat, FCompactPoseBoneIndex> ComponentSpaceRefRotations;
+	if (bMirrored)
+	{
+		TCustomBoneIndexArray<FSkeletonPoseBoneIndex, FSkeletonPoseBoneIndex> SkeletonMirrorBoneIndices;
+		SkeletonMirrorBoneIndices.Reserve(MirrorSnapshot->SkeletonMirrorBoneIndices.Num());
+		for (const int32 MirrorBoneIndex : MirrorSnapshot->SkeletonMirrorBoneIndices)
+		{
+			SkeletonMirrorBoneIndices.Add(FSkeletonPoseBoneIndex(MirrorBoneIndex));
+		}
+
+		UMirrorDataTable::FillCompactPoseMirrorBones(BoneContainer, SkeletonMirrorBoneIndices, CompactPoseMirrorBones);
+		ComponentSpaceRefRotations.SetNumUninitialized(BoneContainer.GetCompactPoseNumBones());
+		for (FCompactPoseBoneIndex BoneIndex(0); BoneIndex < BoneContainer.GetCompactPoseNumBones(); ++BoneIndex)
+		{
+			const FCompactPoseBoneIndex ParentBoneIndex = BoneContainer.GetParentBoneIndex(BoneIndex);
+			const FQuat LocalRefRotation = BoneContainer.GetRefPoseTransform(BoneIndex).GetRotation();
+			ComponentSpaceRefRotations[BoneIndex] = ParentBoneIndex.IsValid()
+				? ComponentSpaceRefRotations[ParentBoneIndex] * LocalRefRotation
+				: LocalRefRotation;
+		}
+	}
 
 	TArray<FTransform> GlobalPose;
 	GlobalPose.SetNumUninitialized(NumMeshBones);
@@ -157,6 +261,15 @@ bool BuildAnimSequencePhysicsBounds(
 				AnimatedRoot = SkeletonRemapping.RetargetBoneTransformToTargetSkeleton(0, AnimatedRoot);
 			}
 			AnimationPoseData.GetPose()[CompactBoneIndices[0]] = AnimatedRoot;
+		}
+
+		if (bMirrored)
+		{
+			FAnimationRuntime::MirrorPose(
+				AnimPose,
+				MirrorSnapshot->MirrorAxis,
+				CompactPoseMirrorBones,
+				ComponentSpaceRefRotations);
 		}
 
 		{
@@ -202,6 +315,12 @@ bool BuildAnimSequencePhysicsBounds(
 			const FTransform& BoneTransform = GlobalPose[Bodies[BodyIndex].MeshBoneIndex];
 			const FBox BodyBounds = Bodies[BodyIndex].AggGeom->CalcAABB(BoneTransform);
 
+			// A body without shapes has no extent; merging its empty box would add the component origin.
+			if (!BodyBounds.IsValid)
+			{
+				continue;
+			}
+
 			BoundsMin = FVector3f::Min(BoundsMin, FVector3f(BodyBounds.Min));
 			BoundsMax = FVector3f::Max(BoundsMax, FVector3f(BodyBounds.Max));
 		}
@@ -242,6 +361,11 @@ bool BuildAnimSequencePhysicsBounds(
 	for (int32 SampleIndex = 0; SampleIndex < SampleTimes.Num(); ++SampleIndex)
 	{
 		EvaluatePose(SampleTimes[SampleIndex]);
+	}
+
+	if (BoundsMin.X > BoundsMax.X || BoundsMin.Y > BoundsMax.Y || BoundsMin.Z > BoundsMax.Z)
+	{
+		return false;
 	}
 
 	OutBounds = FBoxSphereBounds(FBox(FVector(BoundsMin), FVector(BoundsMax)));

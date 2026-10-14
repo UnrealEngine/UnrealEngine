@@ -195,6 +195,12 @@ public:
 	/** Recomputes whether the primary component tick should be enabled, honouring CanDisableTick + the EnableTick CVar. */
 	ENGINE_API void RefreshTickFunctionEnable();
 
+	/** Whether socket bones are always animated, which adds them to the bone map transform providers evaluate. */
+	bool ShouldForceAnimateSockets() const
+	{
+		return bForceAnimateSockets;
+	}
+
 	//~ Begin USceneComponent Interface
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;

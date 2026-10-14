@@ -31,13 +31,16 @@ UAnimSequenceTransformProviderBuilder* UAnimSequenceTransformProviderBuilder::Ma
 	UAnimSequenceTransformProviderBuilder* Builder = MakeBuilder(ProviderData->GetSkinnedAsset());
 	Builder->PendingLayers = ProviderData->GetLayers();
 	Builder->PendingBlendSpaces = ProviderData->GetBlendSpaces();
+	Builder->MirrorDataTable = ProviderData->GetMirrorDataTable();
 
 	// Copied verbatim rather than through AddSequence: declaration indices have to line up with the
 	// source provider for the copied blend spaces to resolve, so a null entry must survive to be
 	// rejected by Validate rather than silently shifting everything after it.
 	Builder->PendingSequences = ProviderData->GetSequences();
 
+	Builder->bEnablePoseMirroring = ProviderData->IsPoseMirroringEnabled();
 	Builder->bEnableBlendTracking = ProviderData->bEnableBlendTracking;
+	Builder->bEnableRootMotion = ProviderData->bEnableRootMotion;
 	Builder->SetBoundsQuality(ProviderData->GetBoundsQuality());
 	return Builder;
 }
@@ -69,9 +72,24 @@ int32 UAnimSequenceTransformProviderBuilder::AddBlendSpace(const FAnimSequenceTr
 	return PendingBlendSpaces.Add(BlendSpace);
 }
 
+void UAnimSequenceTransformProviderBuilder::SetMirrorDataTable(UMirrorDataTable* InMirrorDataTable)
+{
+	MirrorDataTable = InMirrorDataTable;
+}
+
+void UAnimSequenceTransformProviderBuilder::SetEnablePoseMirroring(bool bEnable)
+{
+	bEnablePoseMirroring = bEnable;
+}
+
 void UAnimSequenceTransformProviderBuilder::SetEnableBlendTracking(bool bEnable)
 {
 	bEnableBlendTracking = bEnable;
+}
+
+void UAnimSequenceTransformProviderBuilder::SetEnableRootMotion(bool bEnable)
+{
+	bEnableRootMotion = bEnable;
 }
 
 void UAnimSequenceTransformProviderBuilder::SetBoundsQuality(EAnimSequenceBoundsQuality InQuality)
@@ -79,11 +97,11 @@ void UAnimSequenceTransformProviderBuilder::SetBoundsQuality(EAnimSequenceBounds
 	BoundsQuality = InQuality;
 }
 
-int32 UAnimSequenceTransformProviderBuilder::FindSequence(const UAnimSequence* Sequence) const
+int32 UAnimSequenceTransformProviderBuilder::FindSequence(const UAnimSequence* Sequence, bool bMirrored) const
 {
-	return PendingSequences.IndexOfByPredicate([Sequence](const FAnimSequenceTransformProviderSequence& Pending)
+	return PendingSequences.IndexOfByPredicate([Sequence, bMirrored](const FAnimSequenceTransformProviderSequence& Pending)
 	{
-		return Pending.Sequence == Sequence;
+		return Pending.Sequence == Sequence && Pending.bMirrored == bMirrored;
 	});
 }
 
@@ -98,22 +116,35 @@ void UAnimSequenceTransformProviderBuilder::ValidateBlendSpaces(TArray<FText>& O
 			continue;
 		}
 
+		// Matches instance resolution, so a blend space that validates here can always create a render proxy.
+		if (BlendSpace->GetBlendSamples().IsEmpty())
+		{
+			OutErrors.Add(FText::Format(LOCTEXT("EmptyBuilderBlendSpace", "Blend space {0} has no samples."), BlendSpaceIndex));
+			continue;
+		}
+
+		bool bReportedMirrorTable = false;
 		for (const FBlendSample& Sample : BlendSpace->GetBlendSamples())
 		{
 			const UAnimSequence* SampleSequence = Cast<UAnimSequence>(Sample.Animation);
-			if (!SampleSequence || FindSequence(SampleSequence) == INDEX_NONE)
+			const int32 SequenceIndex = SampleSequence ? FindSequence(SampleSequence, Sample.bMirror) : INDEX_NONE;
+			if (SequenceIndex == INDEX_NONE || SequenceIndex > FAnimSequenceTrackPackedData::MaxBlendSpaceSampleSequenceIndex)
 			{
-				OutErrors.Add(FText::Format(LOCTEXT("UnresolvedBuilderBlendSpaceSample", "Blend space {0} contains a sample that is not a declared builder sequence."), BlendSpaceIndex));
+				OutErrors.Add(FText::Format(LOCTEXT("UnresolvedBuilderBlendSpaceSample", "Blend space {0} contains a sample that is not a declared builder sequence with the same mirror state."), BlendSpaceIndex));
 				break;
+			}
+
+			if (Sample.bMirror && !bReportedMirrorTable && (!MirrorDataTable || BlendSpace->GetMirrorDataTable() != MirrorDataTable))
+			{
+				bReportedMirrorTable = true;
+				OutErrors.Add(FText::Format(LOCTEXT("BuilderBlendSpaceMirrorTableMismatch", "Blend space {0} has mirrored samples, but its mirror data table does not match the builder's."), BlendSpaceIndex));
 			}
 		}
 	}
 }
 
-bool UAnimSequenceTransformProviderBuilder::Validate(TArray<FText>& OutErrors) const
+void UAnimSequenceTransformProviderBuilder::ValidateContents(TArray<FText>& OutErrors) const
 {
-	OutErrors.Reset();
-
 	if (!TargetSkinnedAsset)
 	{
 		OutErrors.Add(LOCTEXT("NoSkinnedAsset", "No skinned asset was supplied."));
@@ -183,50 +214,95 @@ bool UAnimSequenceTransformProviderBuilder::Validate(TArray<FText>& OutErrors) c
 	{
 		OutErrors.Add(LOCTEXT("PerSequenceBoundsWithAdditiveLayer", "PerSequence bounds cannot be used with additive layers. Use Conservative or PerPose bounds."));
 	}
+}
 
-	if (TargetSkinnedAsset)
+bool UAnimSequenceTransformProviderBuilder::Validate(TArray<FText>& OutErrors) const
+{
+	OutErrors.Reset();
+	ValidateContents(OutErrors);
+
+	if (const FSkeletalMeshRenderData* RenderData = TargetSkinnedAsset ? TargetSkinnedAsset->GetResourceForRendering() : nullptr)
 	{
-		const bool bMeshSpace = PendingLayers.ContainsByPredicate([](const FAnimSequenceTransformProviderLayer& Layer)
-		{
-			return Layer.bMeshSpaceRotation;
-		});
-
-		constexpr int32 MaxBones = ASTP_MAX_BONES_PER_GROUP;
-		constexpr int32 MaxMeshSpaceBones = ASTP_MAX_BONES_PER_GROUP_MESHSPACE;
-		constexpr int32 MaxPerPoseBones = ASTP_MAX_DYNAMIC_BOUNDS_COMPACT_BONES;
-		const int32 BoneLimit = bMeshSpace ? MaxMeshSpaceBones : MaxBones;
-		const int32 PerPoseBoneLimit = BoundsQuality == EAnimSequenceBoundsQuality::PerPose ? MaxPerPoseBones : BoneLimit;
-		if (const FSkeletalMeshRenderData* RenderData = TargetSkinnedAsset->GetResourceForRendering())
-		{
-			for (int32 LODIndex = TargetSkinnedAsset->GetMinLodIdx(); LODIndex < RenderData->LODRenderData.Num(); ++LODIndex)
-			{
-				const int32 NumRequiredBones = RenderData->LODRenderData[LODIndex].RequiredBones.Num();
-				if (NumRequiredBones > BoneLimit)
-				{
-					OutErrors.Add(FText::Format(
-						LOCTEXT("TooManyBones", "The target mesh LOD {0} has {1} bones, which exceeds the {2} bone limit."),
-						LODIndex,
-						NumRequiredBones,
-						BoneLimit));
-				}
-				else if (BoundsQuality == EAnimSequenceBoundsQuality::PerPose && NumRequiredBones > PerPoseBoneLimit)
-				{
-					OutErrors.Add(FText::Format(
-						LOCTEXT("TooManyPerPoseBones", "The target mesh LOD {0} has {1} bones, which exceeds the {2} bone PerPose bounds limit."),
-						LODIndex,
-						NumRequiredBones,
-						PerPoseBoneLimit));
-				}
-			}
-		}
+		// Without an owner, socket bones are excluded and every non-Nanite LOD is checked. Build checks the owner's settings instead.
+		ValidateBoneLimits(*RenderData, TargetSkinnedAsset->GetMinLodIdx(), RenderData->LODRenderData.Num(), false, OutErrors);
 	}
 
 	return OutErrors.IsEmpty();
 }
 
+void UAnimSequenceTransformProviderBuilder::ValidateBoneLimits(
+	const FSkeletalMeshRenderData& RenderData,
+	int32 MinLODIndex,
+	int32 EndLODIndex,
+	bool bIncludeSocketBones,
+	TArray<FText>& OutErrors) const
+{
+	const bool bMeshSpace = PendingLayers.ContainsByPredicate([](const FAnimSequenceTransformProviderLayer& Layer)
+	{
+		return Layer.bMeshSpaceRotation;
+	});
+
+	constexpr int32 MaxBones = ASTP_MAX_BONES_PER_GROUP;
+	constexpr int32 MaxMeshSpaceBones = ASTP_MAX_BONES_PER_GROUP_MESHSPACE;
+	constexpr int32 MaxPerPoseBones = ASTP_MAX_DYNAMIC_BOUNDS_COMPACT_BONES;
+	const int32 BoneLimit = bMeshSpace ? MaxMeshSpaceBones : MaxBones;
+	const int32 PerPoseBoneLimit = BoundsQuality == EAnimSequenceBoundsQuality::PerPose ? MaxPerPoseBones : BoneLimit;
+
+	// Counts mirror partners the same way proxy creation does.
+	const FAnimSequenceMirrorSnapshot MirrorSnapshot = FAnimSequenceMirrorSnapshot::Build(MirrorDataTable, TargetSkinnedAsset);
+	TArray<FBoneIndexType> LODBonesScratch;
+	for (int32 LODIndex = MinLODIndex; LODIndex < EndLODIndex; ++LODIndex)
+	{
+		const int32 NumRequiredBones = UE::AnimSequenceTransformProvider::GatherLODBones(*TargetSkinnedAsset, RenderData.LODRenderData[LODIndex], bIncludeSocketBones, MirrorSnapshot, LODBonesScratch).Num();
+		if (NumRequiredBones > BoneLimit)
+		{
+			OutErrors.Add(FText::Format(
+				LOCTEXT("TooManyBones", "The target mesh LOD {0} has {1} bones, which exceeds the {2} bone limit."),
+				LODIndex,
+				NumRequiredBones,
+				BoneLimit));
+		}
+		else if (BoundsQuality == EAnimSequenceBoundsQuality::PerPose && NumRequiredBones > PerPoseBoneLimit)
+		{
+			OutErrors.Add(FText::Format(
+				LOCTEXT("TooManyPerPoseBones", "The target mesh LOD {0} has {1} bones, which exceeds the {2} bone PerPose bounds limit."),
+				LODIndex,
+				NumRequiredBones,
+				PerPoseBoneLimit));
+		}
+	}
+}
+
+bool UAnimSequenceTransformProviderBuilder::ValidateOwnerBoneLimits(const UInstancedSkinnedMeshComponent& Owner, TArray<FText>& OutErrors) const
+{
+	const FSkeletalMeshRenderData* RenderData = TargetSkinnedAsset->GetResourceForRendering();
+	if (!RenderData)
+	{
+		return true;
+	}
+
+	// Matches IsValidFor: the owner decides whether sockets join the bone map and whether Nanite registers only LOD 0.
+	const bool bIsNaniteMesh = Owner.ShouldNaniteSkin();
+	if (bIsNaniteMesh && (!RenderData->LODRenderData.IsValidIndex(0) || RenderData->LODRenderData[0].RequiredBones.IsEmpty()))
+	{
+		OutErrors.Add(LOCTEXT("MissingNaniteLOD0", "The owner renders with Nanite, which requires LOD 0 render data (set MinLodLevel = 0)."));
+		return false;
+	}
+
+	int32 MinLODIndex = 0;
+	int32 EndLODIndex = 0;
+	UE::AnimSequenceTransformProvider::GetRegisteredLODRange(*TargetSkinnedAsset, *RenderData, bIsNaniteMesh, MinLODIndex, EndLODIndex);
+
+	const int32 NumErrors = OutErrors.Num();
+	ValidateBoneLimits(*RenderData, MinLODIndex, EndLODIndex, Owner.ShouldForceAnimateSockets(), OutErrors);
+	return OutErrors.Num() == NumErrors;
+}
+
 UAnimSequenceTransformProviderDataInstance* UAnimSequenceTransformProviderBuilder::Build(UInstancedSkinnedMeshComponent* Owner, TArray<FText>& OutErrors)
 {
-	if (!Validate(OutErrors))
+	OutErrors.Reset();
+	ValidateContents(OutErrors);
+	if (!OutErrors.IsEmpty())
 	{
 		return nullptr;
 	}
@@ -243,6 +319,11 @@ UAnimSequenceTransformProviderDataInstance* UAnimSequenceTransformProviderBuilde
 		return nullptr;
 	}
 
+	if (!ValidateOwnerBoneLimits(*Owner, OutErrors))
+	{
+		return nullptr;
+	}
+
 	UAnimSequenceTransformProviderDataInstance* Instance = NewObject<UAnimSequenceTransformProviderDataInstance>(Owner);
 	Instance->SkinnedAsset = TargetSkinnedAsset;
 	Instance->CachedOwnerComponent = Owner;
@@ -252,12 +333,16 @@ UAnimSequenceTransformProviderDataInstance* UAnimSequenceTransformProviderBuilde
 		Instance->Layers.Add(FAnimSequenceTransformProviderLayer());
 	}
 	Instance->BlendSpaces = PendingBlendSpaces;
+	Instance->MirrorDataTable = MirrorDataTable;
+	Instance->bEnablePoseMirroring = bEnablePoseMirroring;
 	Instance->bEnableBlendTracking = bEnableBlendTracking;
+	Instance->bEnableRootMotion = bEnableRootMotion;
 	Instance->BoundsQuality = BoundsQuality;
 
-	for (const FAnimSequenceTransformProviderSequence& Pending : PendingSequences)
+	for (int32 PendingIndex = 0; PendingIndex < PendingSequences.Num(); ++PendingIndex)
 	{
-		const int32 SequenceIndex = Instance->AllocateSequence(Pending);
+		const FAnimSequenceTransformProviderSequence& Pending = PendingSequences[PendingIndex];
+		const int32 SequenceIndex = Instance->AllocateSequenceAt(PendingIndex, Pending) ? PendingIndex : INDEX_NONE;
 		if (SequenceIndex == INDEX_NONE)
 		{
 			OutErrors.Add(FText::Format(
@@ -274,7 +359,9 @@ UAnimSequenceTransformProviderDataInstance* UAnimSequenceTransformProviderBuilde
 		Entry.Position = Pending.Position;
 	}
 
-	Instance->InitLayerPools(false);
+	Instance->ConservativeBoundsSeed = TargetSkinnedAsset->GetBounds();
+	const bool bMarkDirty = false;
+	Instance->InitLayerPools(bMarkDirty);
 	Instance->BuildSequenceSlotBounds();
 	return Instance;
 }

@@ -1257,7 +1257,7 @@ void FSkeletalMeshSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInst
 			{
 				const FSkelMeshRenderSection& Section = Iter.GetSection();
 				const int32 SectionIndex = Iter.GetSectionElementIndex();
-				const FVertexFactory* VertexFactory = MeshObject->GetStaticSkinVertexFactory(LODIndex, SectionIndex, ESkinVertexFactoryMode::Default);
+				const FVertexFactory* VertexFactory = MeshObject->GetStaticSkinVertexFactory(LODIndex, SectionIndex, ESkinVertexFactoryMode::RayTracing);
 
 				if (!VertexFactory || Section.NumTriangles == 0)
 				{

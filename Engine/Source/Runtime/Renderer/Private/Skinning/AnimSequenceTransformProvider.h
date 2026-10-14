@@ -19,6 +19,227 @@
 class FRHIGPUBufferReadback;
 class UAnimSequence;
 
+namespace UE::AnimSequenceTransformProvider
+{
+	enum class EBoundsFitStage : uint8
+	{
+		Idle,
+		Pending,
+		InFlight,
+		Complete
+	};
+
+	struct FBoundsFitState
+	{
+		uint32 Generation = 0;
+		EBoundsFitStage Stage = EBoundsFitStage::Idle;
+	};
+
+	/** Everything the fit decision depends on, gathered per slot variant so the decision itself is a pure function. */
+	struct FBoundsFitInputs
+	{
+		uint32 Generation = 0;
+		uint32 NumFrames = 0;
+		EBoundsFitStage Stage = EBoundsFitStage::Idle;
+		bool bHasSequence = false;
+		bool bAdditive = false;
+		bool bAllFramesResident = false;
+		bool bShapesResident = false;
+		bool bShapesCannotFit = false;
+		bool bNeedsMirrorTable = false;
+		bool bMirrorTableResident = false;
+	};
+
+	enum class EBoundsFitDecision : uint8
+	{
+		// No fit is pending for this generation.
+		None,
+		// Frames, shapes or the mirror table are still uploading; ask again next frame.
+		Wait,
+		Dispatch,
+		// The fit can never produce bounds and must be reported as rejected so the game stops waiting.
+		Fail
+	};
+
+	inline EBoundsFitDecision DecideBoundsFit(const FBoundsFitInputs& Inputs)
+	{
+		if (Inputs.Generation == 0u || Inputs.Stage != EBoundsFitStage::Pending)
+		{
+			return EBoundsFitDecision::None;
+		}
+
+		// Checked before residency: a sequence without frames, or a shape set with nothing to fit, never becomes resident.
+		if (!Inputs.bHasSequence || Inputs.bAdditive || Inputs.NumFrames == 0u || Inputs.bShapesCannotFit)
+		{
+			return EBoundsFitDecision::Fail;
+		}
+
+		if (!Inputs.bAllFramesResident || !Inputs.bShapesResident || (Inputs.bNeedsMirrorTable && !Inputs.bMirrorTableResident))
+		{
+			return EBoundsFitDecision::Wait;
+		}
+
+		return EBoundsFitDecision::Dispatch;
+	}
+
+	/** Consecutive readback entries of one fit (one entry per sampled frame), reduced to a single result. */
+	struct FBoundsFitRun
+	{
+		int32 FirstEntry = 0;
+		int32 NumEntries = 0;
+		FBox Bounds = FBox(ForceInit);
+		bool bAccepted = true;
+	};
+
+	/**
+	 * Groups consecutive entries for which IsSameFit(PreviousIndex, Index) holds and unions their boxes. A fit is accepted
+	 * only when every frame produced valid bounds, so a partially evaluated animation never replaces its seed.
+	 */
+	template <typename FIsSameFit, typename FGetEntryBounds>
+	void ReduceBoundsFitEntries(int32 NumEntries, FIsSameFit&& IsSameFit, FGetEntryBounds&& GetEntryBounds, TArray<FBoundsFitRun>& OutRuns)
+	{
+		OutRuns.Reset();
+		for (int32 EntryIndex = 0; EntryIndex < NumEntries; ++EntryIndex)
+		{
+			if (EntryIndex == 0 || !IsSameFit(EntryIndex - 1, EntryIndex))
+			{
+				FBoundsFitRun& NewRun = OutRuns.AddDefaulted_GetRef();
+				NewRun.FirstEntry = EntryIndex;
+			}
+
+			FBoundsFitRun& Run = OutRuns.Last();
+			++Run.NumEntries;
+
+			FBox EntryBounds(ForceInit);
+			if (GetEntryBounds(EntryIndex, EntryBounds))
+			{
+				Run.Bounds += EntryBounds;
+			}
+			else
+			{
+				Run.bAccepted = false;
+			}
+		}
+
+		for (FBoundsFitRun& Run : OutRuns)
+		{
+			Run.bAccepted &= Run.Bounds.IsValid != 0;
+		}
+	}
+
+	// Index 1 tracks the bounds variant with the opposite mirror state of the sequence entry.
+	class FBoundsFitTracker
+	{
+	public:
+		FBoundsFitState* Find(int32 SlotIndex, bool bOppositeMirror)
+		{
+			TArray<FBoundsFitState>& Variant = States[bOppositeMirror ? 1 : 0];
+			return Variant.IsValidIndex(SlotIndex) ? &Variant[SlotIndex] : nullptr;
+		}
+
+		bool IsActive(int32 SlotIndex, bool bOppositeMirror) const
+		{
+			const TArray<FBoundsFitState>& Variant = States[bOppositeMirror ? 1 : 0];
+			return Variant.IsValidIndex(SlotIndex)
+				&& Variant[SlotIndex].Generation != 0u
+				&& Variant[SlotIndex].Stage != EBoundsFitStage::Complete;
+		}
+
+		// Marks the fit in flight; the caller owns completing or requeueing it.
+		bool StartPass(int32 SlotIndex, bool bOppositeMirror, uint32 Generation)
+		{
+			FBoundsFitState* State = Find(SlotIndex, bOppositeMirror);
+			if (!State || State->Generation != Generation || State->Stage != EBoundsFitStage::Pending)
+			{
+				return false;
+			}
+
+			State->Stage = EBoundsFitStage::InFlight;
+			return true;
+		}
+
+		// A fit runs once, so completing its pass finishes it whether or not it was accepted. Returns true if it was in flight.
+		bool CompletePass(int32 SlotIndex, bool bOppositeMirror, uint32 Generation)
+		{
+			FBoundsFitState* State = Find(SlotIndex, bOppositeMirror);
+			if (!State || State->Generation != Generation || State->Stage != EBoundsFitStage::InFlight)
+			{
+				return false;
+			}
+
+			State->Stage = EBoundsFitStage::Complete;
+			check(NumPending > 0u);
+			--NumPending;
+			return true;
+		}
+
+		// Returns an in-flight fit that was never dispatched to Pending so it is requested again.
+		void RequeuePass(int32 SlotIndex, bool bOppositeMirror, uint32 Generation)
+		{
+			FBoundsFitState* State = Find(SlotIndex, bOppositeMirror);
+			if (State && State->Generation == Generation && State->Stage == EBoundsFitStage::InFlight)
+			{
+				State->Stage = EBoundsFitStage::Pending;
+			}
+		}
+
+		void Reset(int32 SlotIndex, bool bOppositeMirror, uint32 Generation)
+		{
+			if (SlotIndex < 0)
+			{
+				return;
+			}
+
+			TArray<FBoundsFitState>& Variant = States[bOppositeMirror ? 1 : 0];
+			if (Variant.Num() <= SlotIndex)
+			{
+				Variant.SetNum(SlotIndex + 1);
+			}
+
+			FBoundsFitState& State = Variant[SlotIndex];
+			if (Generation != 0u && State.Generation == Generation)
+			{
+				return;
+			}
+
+			if (State.Generation != 0u && State.Stage != EBoundsFitStage::Complete)
+			{
+				check(NumPending > 0u);
+				--NumPending;
+			}
+
+			State = FBoundsFitState();
+			State.Generation = Generation;
+			State.Stage = Generation != 0u ? EBoundsFitStage::Pending : EBoundsFitStage::Idle;
+			if (Generation != 0u)
+			{
+				++NumPending;
+			}
+		}
+
+		uint32 GetNumPending() const
+		{
+			return NumPending;
+		}
+
+	private:
+		TArray<FBoundsFitState> States[2];
+		uint32 NumPending = 0;
+	};
+
+	// Returns null when the opposite mirror state has no tracked record, which selects conservative bounds.
+	template <typename TRecord>
+	TRecord* SelectMirrorBoundsVariant(TConstArrayView<TRecord*> Records, TConstArrayView<TRecord*> OppositeMirrorRecords, int32 SlotIndex, bool bOppositeMirror)
+	{
+		if (bOppositeMirror)
+		{
+			return OppositeMirrorRecords.IsValidIndex(SlotIndex) ? OppositeMirrorRecords[SlotIndex] : nullptr;
+		}
+
+		return Records[SlotIndex];
+	}
+}
+
 class FAnimSequenceTransformProvider
 	: public ISceneExtension
 	, public IAnimSequenceTransformProvider
@@ -94,19 +315,33 @@ private:
 		const TArray<FBoundsDispatchRequest, SceneRenderingAllocator>& Requests,
 		FRDGBuffer* SequenceTransformBuffer,
 		FRDGBuffer* RetargetingDataBuffer,
+		FRDGBuffer* BoneHierarchyBuffer,
 		FRDGBuffer* BoundsBoneBuffer,
 		FRDGBuffer* BoundsShapeBuffer,
-		FRDGBuffer* BoundsSequenceBuffer);
+		FRDGBuffer* BoundsSequenceBuffer,
+		TArray<FBoundsDispatchRequest, SceneRenderingAllocator>& OutFailedRequests);
 	void PollBoundsReadbacks();
 	void EnqueueBoundsReadbacks(FRDGBuilder& GraphBuilder);
-	void TryEnqueueBoundsRequest(FProxyUserData& ProxyUserData, int32 SequenceIndex, uint32 LODIndex, TArray<FBoundsDispatchRequest, SceneRenderingAllocator>& OutRequests);
+
+#if !UE_BUILD_SHIPPING
+	// Development audit: the previous-frame pose each track would re-evaluate must be the pose displayed last frame.
+	void ValidatePreviousPoses(const FSkinningTransformProvider::FProviderContext& Context);
+#endif
+	void TryEnqueueBoundsRequest(
+		FProxyUserData& ProxyUserData,
+		int32 SequenceIndex,
+		uint32 LODIndex,
+		TArray<FBoundsDispatchRequest, SceneRenderingAllocator>& OutRequests,
+		TArray<FBoundsDispatchRequest, SceneRenderingAllocator>& OutFailedRequests,
+		bool bOppositeMirror);
+	/** Completes each run's fit and sends one result per run to the owning instance, rejected runs included. */
+	static void CompleteBoundsFits(TConstArrayView<FBoundsDispatchRequest> Requests, TConstArrayView<UE::AnimSequenceTransformProvider::FBoundsFitRun> Runs);
+	static void CompleteFailedBoundsFits(TConstArrayView<FBoundsDispatchRequest> FailedRequests);
 	void AllocateBoundsShapeSpans(FBoundsShapeSet& ShapeSet);
 	void ReleaseBoundsShapeSpans(FBoundsShapeSet& ShapeSet, const FBoundsShapeRegistryKey& RegistryKey);
 
 	static void UploadBlockHeaders(
 		FRHICommandList& RHICmdList,
-		double WorldTime,
-		float DeltaTime,
 		TConstArrayView<FSkinningTransformProvider::FProviderIndirection> Indirections,
 		TConstArrayView<FSkinningSceneExtensionProxy*> Proxies,
 		uint32& NumTotalFramesRequested,
@@ -162,7 +397,8 @@ private:
 		const USkinnedAsset* SkinnedMesh,
 		const FSkeletalMeshLODRenderData& LODRenderData,
 		TConstArrayView<FBoneIndexType> BoneMap,
-		bool bHasSocketsInBoneMap);
+		bool bHasSocketsInBoneMap,
+		const FAnimSequenceMirrorSnapshot& MirrorSnapshot);
 
 	struct FAnimCompactBoneTable
 	{
@@ -224,7 +460,7 @@ private:
 	static bool AccumulateAnimCompactBones(const FRetargetingTables& RetargetingTables, uint32 NumCompactBones, FAnimCompactBoneTable& AnimCompactBoneTable);
 
 	FBoundsShapeSet BuildBoundsShapeSet(const FMapping& Mapping, const FBoneTables& BoneTables) const;
-	FSequenceBounds* AcquirePerSequenceBounds(FSequence& Sequence, FBoundsShapeSet& ShapeSet, const FAnimSequenceTransformProviderRenderSequence& ProviderSequence);
+	FSequenceBounds* AcquirePerSequenceBounds(FSequence& Sequence, FBoundsShapeSet& ShapeSet, const FAnimSequenceTransformProviderRenderSequence& ProviderSequence, bool bOppositeMirror, bool bPoseMirrored);
 	void ReleasePerSequenceBounds(FSequenceBounds& SequenceBounds);
 
 	struct FBoundsSpan
@@ -250,24 +486,26 @@ private:
 	{
 		FBoundsShapeRegistryKey() = default;
 
-		FBoundsShapeRegistryKey(const USkinnedAsset* InSkinnedAsset, uint32 InLODIndex, bool bInHasSocketsInBoneMap)
+		FBoundsShapeRegistryKey(const USkinnedAsset* InSkinnedAsset, uint32 InLODIndex, bool bInHasSocketsInBoneMap, uint64 InMirrorSnapshotKey)
 			: SkinnedAsset(InSkinnedAsset)
 			, LODIndex(InLODIndex)
 			, bHasSocketsInBoneMap(bInHasSocketsInBoneMap)
+			, MirrorSnapshotKey(InMirrorSnapshotKey)
 		{}
 
 		const USkinnedAsset* SkinnedAsset = nullptr;
 		uint32 LODIndex = 0;
 		bool bHasSocketsInBoneMap = false;
+		uint64 MirrorSnapshotKey = 0;
 
 		bool operator==(const FBoundsShapeRegistryKey& Other) const
 		{
-			return SkinnedAsset == Other.SkinnedAsset && LODIndex == Other.LODIndex && bHasSocketsInBoneMap == Other.bHasSocketsInBoneMap;
+			return SkinnedAsset == Other.SkinnedAsset && LODIndex == Other.LODIndex && bHasSocketsInBoneMap == Other.bHasSocketsInBoneMap && MirrorSnapshotKey == Other.MirrorSnapshotKey;
 		}
 
 		friend uint32 GetTypeHash(const FBoundsShapeRegistryKey& Key)
 		{
-			return PointerHash(Key.SkinnedAsset, HashCombine(Key.LODIndex, uint32(Key.bHasSocketsInBoneMap)));
+			return HashCombine(PointerHash(Key.SkinnedAsset), HashCombine(HashCombine(Key.LODIndex, uint32(Key.bHasSocketsInBoneMap)), GetTypeHash(Key.MirrorSnapshotKey)));
 		}
 	};
 
@@ -297,13 +535,14 @@ private:
 	{
 		FMappingRegistryKey() = default;
 
-		FMappingRegistryKey(const USkeleton* InSourceSkeleton, const USkinnedAsset* InSkinnedAsset, uint32 InLODIndex, EAnimSequenceRootMotionMode InRootMotionMode, bool bInHasSocketsInBoneMap = false, FName InRetargetSourceName = NAME_None)
+		FMappingRegistryKey(const USkeleton* InSourceSkeleton, const USkinnedAsset* InSkinnedAsset, uint32 InLODIndex, EAnimSequenceRootMotionMode InRootMotionMode, bool bInHasSocketsInBoneMap = false, FName InRetargetSourceName = NAME_None, uint64 InMirrorSnapshotKey = 0)
 			: SourceSkeleton(InSourceSkeleton)
 			, SkinnedAsset(InSkinnedAsset)
 			, LODIndex(InLODIndex)
 			, RetargetSourceName(InRetargetSourceName)
 			, RootMotionMode(InRootMotionMode)
 			, bHasSocketsInBoneMap(bInHasSocketsInBoneMap)
+			, MirrorSnapshotKey(InMirrorSnapshotKey)
 		{}
 
 		const USkeleton* SourceSkeleton = nullptr;
@@ -312,10 +551,11 @@ private:
 		FName RetargetSourceName = NAME_None;
 		EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
 		bool bHasSocketsInBoneMap = false;
+		uint64 MirrorSnapshotKey = 0;
 
 		bool operator==(const FMappingRegistryKey& Other) const
 		{
-			return SourceSkeleton == Other.SourceSkeleton && SkinnedAsset == Other.SkinnedAsset && LODIndex == Other.LODIndex && RootMotionMode == Other.RootMotionMode && bHasSocketsInBoneMap == Other.bHasSocketsInBoneMap && RetargetSourceName == Other.RetargetSourceName;
+			return SourceSkeleton == Other.SourceSkeleton && SkinnedAsset == Other.SkinnedAsset && LODIndex == Other.LODIndex && RootMotionMode == Other.RootMotionMode && bHasSocketsInBoneMap == Other.bHasSocketsInBoneMap && RetargetSourceName == Other.RetargetSourceName && MirrorSnapshotKey == Other.MirrorSnapshotKey;
 		}
 
 		friend uint32 GetTypeHash(const FMappingRegistryKey& Key)
@@ -324,7 +564,7 @@ private:
 				PointerHash(Key.SourceSkeleton, PointerHash(Key.SkinnedAsset)),
 				HashCombine(
 					HashCombine(Key.LODIndex, uint32(Key.RootMotionMode)),
-					HashCombine(uint32(Key.bHasSocketsInBoneMap), GetTypeHash(Key.RetargetSourceName))));
+					HashCombine(uint32(Key.bHasSocketsInBoneMap), HashCombine(GetTypeHash(Key.RetargetSourceName), GetTypeHash(Key.MirrorSnapshotKey)))));
 		}
 	};
 
@@ -417,32 +657,6 @@ private:
 			return 0;
 		}
 
-		uint32 GetCoarsestFullyResidentSampleStep() const
-		{
-			const uint32 CoarsestStep = 1u << (NumSampleRateLevels > 0 ? NumSampleRateLevels - 1 : 0);
-			for (uint32 Step = CoarsestStep; Step > 0; Step >>= 1)
-			{
-				if (AreFramesUploadedAtStep(Step))
-				{
-					return Step;
-				}
-			}
-			return 0u;
-		}
-
-		uint32 GetFinestFullyResidentSampleStep() const
-		{
-			const uint32 CoarsestStep = 1u << (NumSampleRateLevels > 0 ? NumSampleRateLevels - 1 : 0);
-			for (uint32 Step = 1u; Step <= CoarsestStep; Step <<= 1)
-			{
-				if (AreFramesUploadedAtStep(Step))
-				{
-					return Step;
-				}
-			}
-			return 0u;
-		}
-
 		bool AreFramesUploadedAtStep(uint32 Step) const
 		{
 			if (NumFrames == 0)
@@ -474,14 +688,17 @@ private:
 		EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
 		uint32 BoundsRevision = 0;
 
+		// Whether the fitted pose is actually mirrored, so a mirror request without mirror data shares the unmirrored record.
+		bool bPoseMirrored = false;
+
 		bool operator==(const FSequenceBoundsKey& Other) const
 		{
-			return Sequence == Other.Sequence && ShapeSet == Other.ShapeSet && RootMotionMode == Other.RootMotionMode && BoundsRevision == Other.BoundsRevision;
+			return Sequence == Other.Sequence && ShapeSet == Other.ShapeSet && RootMotionMode == Other.RootMotionMode && BoundsRevision == Other.BoundsRevision && bPoseMirrored == Other.bPoseMirrored;
 		}
 
 		friend uint32 GetTypeHash(const FSequenceBoundsKey& Key)
 		{
-			return PointerHash(Key.Sequence, PointerHash(Key.ShapeSet, HashCombine(uint32(Key.RootMotionMode), Key.BoundsRevision)));
+			return PointerHash(Key.Sequence, PointerHash(Key.ShapeSet, HashCombine(HashCombine(uint32(Key.RootMotionMode), Key.BoundsRevision), uint32(Key.bPoseMirrored))));
 		}
 	};
 
@@ -510,6 +727,7 @@ private:
 		uint32 NumMeshBones = 0;
 		uint32 NumCompactBones = 0;
 		uint32 RefCount = 0;
+		uint64 MirrorSnapshotKey = 0;
 		bool bHasSocketsInBoneMap = false;
 
 		uint64 GetAllocatedSize() const
@@ -523,27 +741,12 @@ private:
 		}
 	};
 
-	enum class EBoundsFitStage : uint8
-	{
-		Idle,
-		Pending,
-		InFlight,
-		Refining,
-		Complete
-	};
-
-	struct FBoundsFitState
-	{
-		uint32 Generation = 0;
-		uint32 LastSampleStep = 0;
-		uint32 InFlightSampleStep = 0;
-		EBoundsFitStage Stage = EBoundsFitStage::Idle;
-	};
+	using EBoundsFitStage = UE::AnimSequenceTransformProvider::EBoundsFitStage;
+	using FBoundsFitState = UE::AnimSequenceTransformProvider::FBoundsFitState;
 
 	struct FBoundsDispatchRequest
 	{
 		TWeakObjectPtr<UAnimSequenceTransformProviderDataInstance> Instance;
-		TWeakObjectPtr<UAnimSequence> SequenceObject;
 		FProxyUserData* ProxyUserData = nullptr;
 		const FSequence* Sequence = nullptr;
 		const FSequenceBounds* SequenceBounds = nullptr;
@@ -551,7 +754,10 @@ private:
 		const FBoundsShapeSet* BoundsShapeSet = nullptr;
 		uint32 SlotIndex = 0;
 		uint32 Generation = 0;
-		uint32 SampleStep = 1;
+		bool bMirrored = false;
+		bool bOppositeMirror = false;
+		// Whether the dispatch actually mirrors: a mirror request plays unmirrored when the bounds LOD has no mirror data.
+		bool bPoseMirrored = false;
 	};
 
 	struct FTrackData
@@ -573,71 +779,22 @@ private:
 
 		static constexpr uint32 MaxDynamicBoundsCompactBones = ASTP_MAX_DYNAMIC_BOUNDS_COMPACT_BONES;
 
-		void CompleteBoundsFitPass(int32 SequenceIndex, uint32 Generation, uint32 SampleStep, bool bAcceptedShapes)
+		void CompleteBoundsFitPass(int32 SequenceIndex, uint32 Generation, bool bOppositeMirror)
 		{
-			if (!BoundsFitStates.IsValidIndex(SequenceIndex))
+			// A finished fit asks for no further frames, so it no longer holds upload demand.
+			if (BoundsFits.CompletePass(SequenceIndex, bOppositeMirror, Generation)
+				&& !BoundsFits.IsActive(SequenceIndex, !bOppositeMirror))
 			{
-				return;
-			}
-
-			FBoundsFitState& State = BoundsFitStates[SequenceIndex];
-			if (State.Generation != Generation || State.Stage != EBoundsFitStage::InFlight)
-			{
-				return;
-			}
-
-			State.LastSampleStep = SampleStep;
-			State.InFlightSampleStep = 0u;
-			if (!bAcceptedShapes || SampleStep <= 1u)
-			{
-				State.Stage = EBoundsFitStage::Complete;
-				check(NumPendingBoundsFits > 0u);
-				--NumPendingBoundsFits;
-
-				// A finished fit asks for no further frames, so it no longer holds upload demand.
 				if (FSequence* Sequence = Sequences[SequenceIndex])
 				{
 					Sequence->bBoundsUploadDemand = false;
 				}
 			}
-			else
-			{
-				State.Stage = EBoundsFitStage::Refining;
-			}
 		}
 
-		void ResetBoundsFit(int32 SequenceIndex, uint32 Generation)
+		void ResetBoundsFit(int32 SequenceIndex, uint32 Generation, bool bOppositeMirror = false)
 		{
-			if (SequenceIndex < 0)
-			{
-				return;
-			}
-
-			if (BoundsFitStates.Num() <= SequenceIndex)
-			{
-				BoundsFitStates.SetNum(SequenceIndex + 1);
-			}
-
-			FBoundsFitState& State = BoundsFitStates[SequenceIndex];
-
-			if (Generation != 0u && State.Generation == Generation)
-			{
-				return;
-			}
-
-			if (State.Generation != 0u && State.Stage != EBoundsFitStage::Complete)
-			{
-				check(NumPendingBoundsFits > 0u);
-				--NumPendingBoundsFits;
-			}
-
-			State = FBoundsFitState();
-			State.Generation = Generation;
-			State.Stage = Generation != 0u ? EBoundsFitStage::Pending : EBoundsFitStage::Idle;
-			if (Generation != 0u)
-			{
-				++NumPendingBoundsFits;
-			}
+			BoundsFits.Reset(SequenceIndex, bOppositeMirror, Generation);
 		}
 
 		FAnimSequenceTransformProviderRenderData* GetRenderData() const
@@ -668,7 +825,7 @@ private:
 		FTrackData GetTrackDataForSequence(uint16 InSequenceIndex, double Position, uint32 LODIndex, EAnimSequenceTrackLoopMode LoopMode) const
 		{
 			FSequence& Sequence = GetSequence(InSequenceIndex);
-			const float WrappedPosition = FAnimSequenceTrackPackedData::WrapPosition(LoopMode, static_cast<float>(Position), Sequence.PlayLength);
+			const float WrappedPosition = FAnimSequenceTrackPackedData::WrapPosition(LoopMode, Position, Sequence.PlayLength);
 
 			return FTrackData
 			{
@@ -686,8 +843,23 @@ private:
 			FBoneTables BoneTables;
 			FBufferAllocation BoneMapBufferAllocation;
 			FBoundsShapeSet* BoundsShapeSet = nullptr;
+			TArray<uint16> CompactToMirrorCompact;
+			TArray<FQuat4f> ComponentSpaceRefRotations;
 			int32 BoneMapBufferOffset = 0;
+			EAxis::Type MirrorAxis = EAxis::None;
+			bool bHasValidMirrorData = false;
 			bool bUploaded = false;
+
+			/** Whether a mirror request is honored on this LOD; without mirror data the pose plays unmirrored. */
+			bool ShouldMirror(bool bRequestMirror) const
+			{
+				return bRequestMirror && bHasValidMirrorData;
+			}
+
+			uint32 GetMirrorAxisFor(bool bRequestMirror = true) const
+			{
+				return ShouldMirror(bRequestMirror) ? uint32(MirrorAxis) : uint32(EAxis::None);
+			}
 
 			uint32 GroupSize         = 0;
 			uint32 InstancesPerGroup = 1;
@@ -719,24 +891,27 @@ private:
 		const FInstancedSkinningSceneExtensionProxy& SceneExtensionProxy;
 		TArray<const UBlendProfile*> BlendProfiles;
 		TArray<FSequence*> Sequences;
+		TBitArray<> SequenceMirrored;
 		TArray<FSequenceBounds*> SequenceBounds;
-		TArray<FBoundsFitState> BoundsFitStates;
+		TArray<FSequenceBounds*> OppositeMirrorSequenceBounds;
+		UE::AnimSequenceTransformProvider::FBoundsFitTracker BoundsFits;
 		TArray<FMapping*> Mappings;
 		TArray<FMapping*> SequenceToMappingTable;
 		TArray<FLOD> LODs;
 		uint32 MinLODLevel = 0;
 		uint32 NumMeshBones = 0;
-		uint32 NumPendingBoundsFits = 0;
 		bool bIsNaniteMesh = false;
+		bool bPoseMirroringEnabled = false;
 		EAnimSequenceBoundsQuality BoundsQuality = EAnimSequenceBoundsQuality::Conservative;
 		EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
 		uint32 BoundsRevision = 0;
+		uint64 MirrorSnapshotKey = 0;
 		FBoundsSpan PerSequenceBounds;
 		FBoundsSpan PerPoseBounds;
 
 		uint64 GetAllocatedSize() const
 		{
-			uint64 Size = Sequences.GetAllocatedSize() + SequenceBounds.GetAllocatedSize() + Mappings.GetAllocatedSize()
+			uint64 Size = Sequences.GetAllocatedSize() + SequenceMirrored.GetAllocatedSize() + SequenceBounds.GetAllocatedSize() + OppositeMirrorSequenceBounds.GetAllocatedSize() + Mappings.GetAllocatedSize()
 				+ SequenceToMappingTable.GetAllocatedSize() + BlendProfiles.GetAllocatedSize();
 			for (const FLOD& LOD : LODs)
 			{
@@ -744,11 +919,23 @@ private:
 					+ LOD.BoneTables.CompactToMesh.GetAllocatedSize()
 					+ LOD.BoneTables.CompactToParent.GetAllocatedSize()
 					+ LOD.BoneTables.CompactToTargetSkeleton.GetAllocatedSize()
+					+ LOD.CompactToMirrorCompact.GetAllocatedSize()
+					+ LOD.ComponentSpaceRefRotations.GetAllocatedSize()
 					+ LOD.BoneMaskBufferOffsets.GetAllocatedSize();
 			}
 			return Size;
 		}
 	};
+
+	void BuildLODMirrorTables(
+		FProxyUserData::FLOD& LOD,
+		const USkinnedAsset* SkinnedAsset,
+		const FAnimSequenceMirrorSnapshot& MirrorSnapshot,
+		TConstArrayView<FTransform> ComponentRefPose) const;
+
+	static void WriteMirrorTableData(
+		TArrayView<UE::HLSL::FBoneHierarchyData> Buffer,
+		const FProxyUserData::FLOD& LOD);
 
 	struct FProxyRegistrationContext
 	{
@@ -769,11 +956,49 @@ private:
 
 	void UnregisterProxySequenceInternal(FProxyUserData& ProxyUserData, int32 SequenceIndex, int32 NumLODs);
 
+	/**
+	 * Clears pointers that in-flight bounds readbacks hold into registry objects about to be released. INDEX_NONE detaches
+	 * every sequence and the proxy itself; a sequence index keeps the proxy so its stale fit pass still completes.
+	 */
+	void DetachBoundsReadbacks(const FProxyUserData& ProxyUserData, int32 SequenceIndex);
+
 	TMap<FMappingRegistryKey, TUniquePtr<FMapping>> MappingRegistry;
 	TMap<FBoundsShapeRegistryKey, TUniquePtr<FBoundsShapeSet>> BoundsShapeRegistry;
 	TMap<FSequenceBoundsKey, TUniquePtr<FSequenceBounds>> SequenceBoundsRegistry;
 	TMap<FSequenceRegistryKey, TUniquePtr<FSequence>> SequenceRegistry;
 	TMap<const USkeleton*, TUniquePtr<FAnimCompactBoneTable>> AnimCompactBoneTableRegistry;
+
+#if !UE_BUILD_SHIPPING
+	struct FPoseAuditSample
+	{
+		int32 SequenceIndex = INDEX_NONE;
+		float Weight = 0.0f;
+		float TimePosition = 0.0f;
+		float Length = 0.0f;
+		bool bLoop = false;
+	};
+
+	struct FPoseAuditPose
+	{
+		TArray<FPoseAuditSample, TInlineAllocator<6>> Samples;
+		float LayerWeight = 0.0f;
+		bool bPoseMirrored = false;
+		bool bBlending = false;
+	};
+
+	struct FPoseAudit
+	{
+		TMap<uint64, FPoseAuditPose> DisplayedPoses;
+		double EvaluationTime = 0.0;
+		uint64 FrameNumber = MAX_uint64;
+	};
+
+	TMap<const FAnimSequenceTransformProviderRenderData*, FPoseAudit> PoseAudits;
+	uint64 NumPoseAuditComparisons = 0;
+	uint64 NumPoseAuditMismatches = 0;
+	uint64 NumPoseAuditInterrupts = 0;
+	uint64 LastPoseAuditLogFrame = MAX_uint64;
+#endif
 
 	TSet<FSequence*> SequencesToUpload;
 	TSet<FMapping*> MappingsToUpload;

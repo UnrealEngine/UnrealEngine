@@ -256,28 +256,136 @@ float LoadBoneMaskWeight(FEvaluateLayerHeader Header, uint BoneIndex)
 	return asfloat(BoneMaskBuffer.Load(BoneMaskOffset + BoneIndex * 4));
 }
 
-FBoneTransformWithUniformScale EvaluateWeightedSamples(uint BoneIndex, uint Offset, uint Count)
+float3 MirrorVector(float3 V, uint Axis)
 {
-	FSamplePoseData Sample = SamplePoseBuffer[Offset];
-	FBoneTransformWithUniformScale Result = EvaluateAndRetargetBone(
-		BoneIndex,
+	if (Axis == 1u)
+	{
+		V.x = -V.x;
+	}
+	else if (Axis == 2u)
+	{
+		V.y = -V.y;
+	}
+	else if (Axis == 3u)
+	{
+		V.z = -V.z;
+	}
+
+	return V;
+}
+
+FQuat MirrorQuat(FQuat Q, uint Axis)
+{
+	if (Axis == 1u)
+	{
+		Q.y = -Q.y;
+		Q.z = -Q.z;
+	}
+	else if (Axis == 2u)
+	{
+		Q.x = -Q.x;
+		Q.z = -Q.z;
+	}
+	else if (Axis == 3u)
+	{
+		Q.x = -Q.x;
+		Q.y = -Q.y;
+	}
+
+	return Q;
+}
+
+uint LoadMirrorBoneIndex(uint Offset, uint BoneIndex)
+{
+	const uint PackedIndices = BoneMapBuffer.Load(Offset + (BoneIndex / 2u) * 4u);
+	return (PackedIndices >> ((BoneIndex & 1u) * 16u)) & 0xFFFFu;
+}
+
+FQuat LoadMirrorRefRotation(uint Offset, uint BoneCount, uint BoneIndex)
+{
+	const uint RotationOffset = Offset + ASTP_MIRROR_PARTNER_WORD_COUNT(BoneCount) * 4u + BoneIndex * 8u;
+	const uint2 PackedRotation = BoneMapBuffer.Load2(RotationOffset);
+	const float4 Q = float4(
+		f16tof32(PackedRotation.x),
+		f16tof32(PackedRotation.x >> 16u),
+		f16tof32(PackedRotation.y),
+		f16tof32(PackedRotation.y >> 16u));
+	return QuatNormalize(FQuat(Q.x, Q.y, Q.z, Q.w));
+}
+
+FBoneTransformWithUniformScale MirrorLocalTransform(
+	FBoneTransformWithUniformScale Source,
+	uint SourceBoneIndex,
+	uint TargetBoneIndex,
+	uint BoneCount,
+	uint BoneMapOffset,
+	uint MirrorDataOffset,
+	uint Axis)
+{
+	FBoneHierarchyData SourceHierarchy = LoadBoneHierarchyData(BoneMapBuffer, BoneMapOffset, SourceBoneIndex);
+	FBoneHierarchyData TargetHierarchy = LoadBoneHierarchyData(BoneMapBuffer, BoneMapOffset, TargetBoneIndex);
+	FQuat SourceParentRef = SourceHierarchy.ParentIndex == INVALID_BONE_INDEX
+		? QuatIdentity()
+		: LoadMirrorRefRotation(MirrorDataOffset, BoneCount, SourceHierarchy.ParentIndex);
+	FQuat TargetParentRef = TargetHierarchy.ParentIndex == INVALID_BONE_INDEX
+		? QuatIdentity()
+		: LoadMirrorRefRotation(MirrorDataOffset, BoneCount, TargetHierarchy.ParentIndex);
+	FQuat SourceBoneRef = LoadMirrorRefRotation(MirrorDataOffset, BoneCount, SourceBoneIndex);
+	FQuat TargetBoneRef = LoadMirrorRefRotation(MirrorDataOffset, BoneCount, TargetBoneIndex);
+
+	Source.Location = QuatRotateVector(
+		QuatConjugate(TargetParentRef),
+		MirrorVector(QuatRotateVector(SourceParentRef, Source.Location), Axis));
+	FQuat Q = MirrorQuat(QuatMultiply(SourceParentRef, Source.Rotation), Axis);
+	Q = QuatMultiply(Q, QuatMultiply(QuatConjugate(MirrorQuat(SourceBoneRef, Axis)), TargetBoneRef));
+	Source.Rotation = QuatNormalize(QuatMultiply(QuatConjugate(TargetParentRef), Q));
+	return Source;
+}
+
+FBoneTransformWithUniformScale EvaluateSample(uint BoneIndex, FSamplePoseData Sample, FEvaluateLayerHeader Header)
+{
+	const bool bMirrored = IsSampleMirrored(Sample) && GetMirrorAxis(Header) != 0u;
+	const uint MirrorBoneIndex = bMirrored
+		? LoadMirrorBoneIndex(GetBoneMapBufferOffset(Header) + NumCompactBones * 4u, BoneIndex)
+		: INVALID_BONE_INDEX;
+	const bool bHasMirrorBone = MirrorBoneIndex != INVALID_BONE_INDEX;
+	const uint SourceBoneIndex = bHasMirrorBone ? MirrorBoneIndex : BoneIndex;
+
+	FBoneTransformWithUniformScale Pose = EvaluateAndRetargetBone(
+		SourceBoneIndex,
 		Sample.SequenceTransformBufferOffset,
 		Sample.RetargetingTransformBufferOffset,
 		Sample.RetargetingDataBufferOffset,
-		Sample.KeyIndex0, Sample.KeyIndex1,
-		Sample.Alpha, Sample.NumAnimBones);
+		Sample.KeyIndex0,
+		Sample.KeyIndex1,
+		Sample.Alpha,
+		GetSampleNumAnimBones(Sample));
+
+	if (bHasMirrorBone)
+	{
+		Pose = MirrorLocalTransform(
+			Pose,
+			SourceBoneIndex,
+			BoneIndex,
+			NumCompactBones,
+			GetBoneMapBufferOffset(Header),
+			GetBoneMapBufferOffset(Header) + NumCompactBones * 4u,
+			GetMirrorAxis(Header));
+	}
+
+	return Pose;
+}
+
+FBoneTransformWithUniformScale EvaluateWeightedSamples(uint BoneIndex, uint Offset, uint Count, FEvaluateLayerHeader Header)
+{
+	FSamplePoseData Sample = SamplePoseBuffer[Offset];
+	FBoneTransformWithUniformScale Result = EvaluateSample(BoneIndex, Sample, Header);
 	float AccumulatedWeight = Sample.Weight;
 
 	if (Count >= 2)
 	{
 		Sample = SamplePoseBuffer[Offset + 1];
-		FBoneTransformWithUniformScale Pose = EvaluateAndRetargetBone(
-			BoneIndex,
-			Sample.SequenceTransformBufferOffset,
-			Sample.RetargetingTransformBufferOffset,
-			Sample.RetargetingDataBufferOffset,
-			Sample.KeyIndex0, Sample.KeyIndex1,
-			Sample.Alpha, Sample.NumAnimBones);
+		FBoneTransformWithUniformScale Pose = EvaluateSample(BoneIndex, Sample, Header);
 		float SampleWeight = Sample.Weight;
 		Result = BlendBoneTransformsWithUniformScale(Result, Pose, SampleWeight / (AccumulatedWeight + SampleWeight));
 		AccumulatedWeight += SampleWeight;
@@ -286,13 +394,7 @@ FBoneTransformWithUniformScale EvaluateWeightedSamples(uint BoneIndex, uint Offs
 	if (Count >= 3)
 	{
 		Sample = SamplePoseBuffer[Offset + 2];
-		FBoneTransformWithUniformScale Pose = EvaluateAndRetargetBone(
-			BoneIndex,
-			Sample.SequenceTransformBufferOffset,
-			Sample.RetargetingTransformBufferOffset,
-			Sample.RetargetingDataBufferOffset,
-			Sample.KeyIndex0, Sample.KeyIndex1,
-			Sample.Alpha, Sample.NumAnimBones);
+		FBoneTransformWithUniformScale Pose = EvaluateSample(BoneIndex, Sample, Header);
 		float SampleWeight = Sample.Weight;
 		Result = BlendBoneTransformsWithUniformScale(Result, Pose, SampleWeight / (AccumulatedWeight + SampleWeight));
 	}
@@ -357,83 +459,66 @@ FQuat LoadMeshSpaceLayerRotation(uint Index)
 	return FQuat(XYZ.x, XYZ.y, XYZ.z, W);
 }
 
-struct FMeshSpaceBlendResult
+FQuat BlendMeshSpaceGlobal(FQuat BaseGlobal, FQuat Layer, float Weight, bool bAdditive)
 {
-	FQuat BlendedGlobal;
-	uint ParentIndex;
-	float3 Location;
-	float Scale;
-};
-
-FMeshSpaceBlendResult BlendMeshSpaceOverride(
-	FBoneTransformWithUniformScale LayerPose,
-	FBoneTransformWithUniformScale Result,
-	uint BoneIndex,
-	uint SharedOffset,
-	float EffectiveWeight)
-{
-	uint SharedIndex        = SharedOffset + BoneIndex;
-	FQuat BaseLocal         = SharedTransform[SharedIndex].Rotation;
-	FQuat LayerLocal        = LoadMeshSpaceLayerRotation(SharedIndex);
-	FQuat BaseParentGlobal  = QuatIdentity();
-	FQuat LayerParentGlobal = QuatIdentity();
-
-	uint ParentIndex = GetSharedParentIndex(SharedIndex);
-
-	uint WalkIndex = ParentIndex;
-	while (WalkIndex != INVALID_BONE_INDEX)
-	{
-		uint ParentSharedIndex = SharedOffset + WalkIndex;
-		BaseParentGlobal       = QuatMultiply(SharedTransform[ParentSharedIndex].Rotation, BaseParentGlobal);
-		LayerParentGlobal      = QuatMultiply(LoadMeshSpaceLayerRotation(ParentSharedIndex), LayerParentGlobal);
-		WalkIndex              = GetSharedParentIndex(ParentSharedIndex);
-	}
-
-	FQuat BaseGlobal    = QuatMultiply(BaseParentGlobal, BaseLocal);
-	FQuat LayerGlobal   = QuatMultiply(LayerParentGlobal, LayerLocal);
-	FQuat BlendedGlobal = QuatNormalize(QuatSlerpApproximate(BaseGlobal, LayerGlobal, EffectiveWeight));
-
-	FMeshSpaceBlendResult Out;
-	Out.BlendedGlobal = BlendedGlobal;
-	Out.ParentIndex   = ParentIndex;
-	Out.Location      = lerp(Result.Location, LayerPose.Location, EffectiveWeight);
-	Out.Scale         = lerp(Result.Scale, LayerPose.Scale, EffectiveWeight);
-	return Out;
+	return bAdditive
+		? QuatNormalize(QuatMultiply(QuatSlerpApproximate(QuatIdentity(), Layer, Weight), BaseGlobal))
+		: QuatNormalize(QuatSlerpApproximate(BaseGlobal, Layer, Weight));
 }
 
-FMeshSpaceBlendResult BlendMeshSpaceAdditive(
-	FBoneTransformWithUniformScale LayerPose,
-	FBoneTransformWithUniformScale Result,
+// Returns the bone's local rotation after blending the layer in mesh space. Each lane also derives its parent's
+// blended rotation from the same shared inputs the parent reads, so nothing is published within the phase. Globals
+// are folded from the bone upward, which makes a child's copy of its parent's rotation match the parent's own.
+FQuat BlendMeshSpaceRotation(
+	FEvaluateLayerHeader Header,
 	uint BoneIndex,
 	uint SharedOffset,
-	float EffectiveWeight)
+	float LayerWeight,
+	float EffectiveWeight,
+	bool bAdditive)
 {
-	uint SharedIndex = SharedOffset + BoneIndex;
-	FQuat BaseGlobal       = SharedTransform[SharedIndex].Rotation;
-	FQuat BaseParentGlobal = QuatIdentity();
+	const uint SharedIndex = SharedOffset + BoneIndex;
+	const uint ParentIndex = GetSharedParentIndex(SharedIndex);
+	const FQuat LayerSelf = LoadMeshSpaceLayerRotation(SharedIndex);
 
-	uint ParentIndex = GetSharedParentIndex(SharedIndex);
-
-	uint WalkIndex = ParentIndex;
-	while (WalkIndex != INVALID_BONE_INDEX)
+	FQuat BaseSelfGlobal = SharedTransform[SharedIndex].Rotation;
+	FQuat LayerSelfGlobal = LayerSelf;
+	if (ParentIndex == INVALID_BONE_INDEX)
 	{
-		BaseParentGlobal = QuatMultiply(SharedTransform[SharedOffset + WalkIndex].Rotation, BaseParentGlobal);
-		WalkIndex = GetSharedParentIndex(SharedOffset + WalkIndex);
+		return BlendMeshSpaceGlobal(BaseSelfGlobal, LayerSelfGlobal, EffectiveWeight, bAdditive);
 	}
 
-	BaseGlobal = QuatMultiply(BaseParentGlobal, BaseGlobal);
+	const uint ParentSharedIndex = SharedOffset + ParentIndex;
+	const FQuat LayerParent = LoadMeshSpaceLayerRotation(ParentSharedIndex);
+	FQuat BaseParentGlobal = SharedTransform[ParentSharedIndex].Rotation;
+	FQuat LayerParentGlobal = LayerParent;
+	BaseSelfGlobal = QuatMultiply(BaseParentGlobal, BaseSelfGlobal);
+	LayerSelfGlobal = QuatMultiply(LayerParentGlobal, LayerSelfGlobal);
 
-	FQuat WeightedDelta = QuatSlerpApproximate(QuatIdentity(), LayerPose.Rotation, EffectiveWeight);
-	FQuat BlendedGlobal = QuatNormalize(QuatMultiply(WeightedDelta, BaseGlobal));
+	uint WalkIndex = GetSharedParentIndex(ParentSharedIndex);
+	while (WalkIndex != INVALID_BONE_INDEX)
+	{
+		const uint AncestorSharedIndex = SharedOffset + WalkIndex;
+		const FQuat BaseAncestor = SharedTransform[AncestorSharedIndex].Rotation;
+		BaseSelfGlobal = QuatMultiply(BaseAncestor, BaseSelfGlobal);
+		BaseParentGlobal = QuatMultiply(BaseAncestor, BaseParentGlobal);
 
-	FMeshSpaceBlendResult Out;
-	Out.BlendedGlobal = BlendedGlobal;
-	Out.ParentIndex   = ParentIndex;
-	Out.Location      = Result.Location + LayerPose.Location * EffectiveWeight;
-	Out.Scale         = Result.Scale * lerp(1.0, LayerPose.Scale, EffectiveWeight);
-	return Out;
+		if (!bAdditive)
+		{
+			const FQuat LayerAncestor = LoadMeshSpaceLayerRotation(AncestorSharedIndex);
+			LayerSelfGlobal = QuatMultiply(LayerAncestor, LayerSelfGlobal);
+			LayerParentGlobal = QuatMultiply(LayerAncestor, LayerParentGlobal);
+		}
+
+		WalkIndex = GetSharedParentIndex(AncestorSharedIndex);
+	}
+
+	// Matches the parent lane's own weight: the layer weight scaled by its bone mask.
+	const float ParentEffectiveWeight = LayerWeight * LoadBoneMaskWeight(Header, ParentIndex);
+	const FQuat BlendedSelf = BlendMeshSpaceGlobal(BaseSelfGlobal, bAdditive ? LayerSelf : LayerSelfGlobal, EffectiveWeight, bAdditive);
+	const FQuat BlendedParent = BlendMeshSpaceGlobal(BaseParentGlobal, bAdditive ? LayerParent : LayerParentGlobal, ParentEffectiveWeight, bAdditive);
+	return QuatNormalize(QuatMultiply(QuatConjugate(BlendedParent), BlendedSelf));
 }
-
 #endif
 
 // Bounds evaluation
@@ -603,6 +688,40 @@ void ReduceBounds(uint BoundsKeyOffset, uint InstanceInGroup, float3 LocalMin, f
 	}
 }
 
+FBoneTransformWithUniformScale EvaluateBoundsLocalTransform(uint BoneIndex, uint KeyIndex, FBoundsRequest Request)
+{
+	const bool bMirrored = IsBoundsRequestMirrored(Request) && GetBoundsRequestMirrorAxis(Request) != 0u;
+	const uint MirrorBoneIndex = bMirrored
+		? LoadMirrorBoneIndex(GetBoundsRequestBoneMapBufferOffset(Request) + Request.NumCompactBones * 4u, BoneIndex)
+		: INVALID_BONE_INDEX;
+	const bool bHasMirrorBone = MirrorBoneIndex != INVALID_BONE_INDEX;
+	const uint SourceBoneIndex = bHasMirrorBone ? MirrorBoneIndex : BoneIndex;
+
+	FBoneTransformWithUniformScale LocalTransform = EvaluateAndRetargetBone(
+		SourceBoneIndex,
+		Request.SequenceTransformBufferOffset,
+		Request.RetargetingTransformBufferOffset,
+		Request.RetargetingDataBufferOffset,
+		KeyIndex,
+		KeyIndex,
+		0.0,
+		GetBoundsRequestNumAnimBones(Request));
+
+	if (bHasMirrorBone)
+	{
+		LocalTransform = MirrorLocalTransform(
+			LocalTransform,
+			SourceBoneIndex,
+			BoneIndex,
+			Request.NumCompactBones,
+			GetBoundsRequestBoneMapBufferOffset(Request),
+			GetBoundsRequestBoneMapBufferOffset(Request) + Request.NumCompactBones * 4u,
+			GetBoundsRequestMirrorAxis(Request));
+	}
+
+	return LocalTransform;
+}
+
 [numthreads(BONES_PER_GROUP, 1, 1)]
 void EvaluateBoundsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
@@ -618,9 +737,9 @@ void EvaluateBoundsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupInde
 	const FBoundsRequest Request = BoundsRequestBuffer[SafeRequestIndex];
 
 	{
-		const uint Key0 = Request.FirstFrame;
+		const uint Key0 = GetBoundsRequestFirstFrame(Request);
 		const uint DenseBoneIndex = BoneIndex;
-		const bool bActiveLane = bActiveInstance && DenseBoneIndex < Request.NumDenseBones;
+		const bool bActiveLane = bActiveInstance && DenseBoneIndex < GetBoundsRequestNumDenseBones(Request);
 		FBoneTransformWithUniformScale LocalTransform = MakeBoneTransformWithUniformScaleIdentity();
 		uint ParentIndex = INVALID_BONE_INDEX;
 
@@ -629,7 +748,7 @@ void EvaluateBoundsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupInde
 			const uint PackedDenseBone = BoundsBoneBuffer.Load((Request.DenseBoneBufferOffset + DenseBoneIndex) * 4);
 			const uint AnimBoneIndex = PackedDenseBone & 0xFFFF;
 			ParentIndex = PackedDenseBone >> 16;
-			LocalTransform = EvaluateAndRetargetBone(AnimBoneIndex, Request.SequenceTransformBufferOffset, Request.RetargetingTransformBufferOffset, Request.RetargetingDataBufferOffset, Key0, Key0, 0.0, Request.NumAnimBones);
+			LocalTransform = EvaluateBoundsLocalTransform(AnimBoneIndex, Key0, Request);
 		}
 
 		if (bActiveLane)
@@ -649,11 +768,11 @@ void EvaluateBoundsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupInde
 
 		GroupMemoryBarrierWithGroupSync();
 
-		for (uint ShapeIndex = BoneIndex; bActiveInstance && ShapeIndex < Request.NumShapes; ShapeIndex += NumBones)
+		for (uint ShapeIndex = BoneIndex; bActiveInstance && ShapeIndex < GetBoundsRequestNumShapes(Request); ShapeIndex += NumBones)
 		{
 			const FBoundsShapeData Shape = BoundsShapeBuffer[Request.ShapeBufferOffset + ShapeIndex];
 			const uint ShapeBoneIndex = GetBoundsShapeBoneIndex(Shape);
-			if (ShapeBoneIndex >= Request.NumDenseBones)
+			if (ShapeBoneIndex >= GetBoundsRequestNumDenseBones(Request))
 			{
 				continue;
 			}
@@ -884,6 +1003,9 @@ void EvaluateConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupIndex : 
 	uint BoneTransformIndex = 0;
 
 	uint BoneParentIndex = INVALID_BONE_INDEX;
+#if HAS_POSE_MIRRORING
+	uint PoseMirrorAxis = 0u;
+#endif
 
 #if SINGLE_LAYER
 	const uint LayerCount = 1;
@@ -897,10 +1019,13 @@ void EvaluateConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupIndex : 
 
 		if (LayerIndex == 0)
 		{
-			BoneMapBufferOffset       = Header.BoneMapBufferOffset;
+			BoneMapBufferOffset       = GetBoneMapBufferOffset(Header);
 			DstTransformBufferOffset1 = Header.DstTransformBufferOffset1;
 			DstTransformBufferOffset2 = Header.DstTransformBufferOffset2;
-			InvGlobalRefPoseTransformBufferOffset = Header.InvGlobalRefPoseTransformBufferOffset;
+			InvGlobalRefPoseTransformBufferOffset = GetInvGlobalRefPoseTransformBufferOffset(Header);
+#if HAS_POSE_MIRRORING
+			PoseMirrorAxis = IsPoseMirrored(Header) ? GetMirrorAxis(Header) : 0u;
+#endif
 
 			if (bActiveLane)
 			{
@@ -935,12 +1060,12 @@ void EvaluateConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupIndex : 
 			const uint NumSourceSamples = GetNumSourceSamples(Header);
 			const uint NumTargetSamples = GetNumTargetSamples(Header);
 
-			LayerPose = EvaluateWeightedSamples(BoneIndex, SampleOffset, NumSourceSamples);
+			LayerPose = EvaluateWeightedSamples(BoneIndex, SampleOffset, NumSourceSamples, Header);
 
 			if (NumTargetSamples > 0 && Header.BlendWeight > 0)
 			{
 				FBoneTransformWithUniformScale TargetPose = EvaluateWeightedSamples(
-					BoneIndex, SampleOffset + NumSourceSamples, NumTargetSamples);
+					BoneIndex, SampleOffset + NumSourceSamples, NumTargetSamples, Header);
 				LayerPose = BlendBoneTransformsWithUniformScale(
 					LayerPose, TargetPose, Header.BlendWeight);
 			}
@@ -965,47 +1090,28 @@ void EvaluateConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupIndex : 
 #if HAS_MESH_SPACE_LAYERS
 		if (bMeshSpaceRotation)
 		{
+			// Override layers store their local rotation and additive layers their delta, so children can blend their parent.
 			if (bActiveLane && LayerWeight > 0)
 			{
 				StoreSharedTransform(SharedIndex, Result, BoneParentIndex);
-	
-				if (!bMeshSpaceAdditive)
-				{
-					StoreMeshSpaceLayerRotation(SharedIndex, LayerPose.Rotation, BoneParentIndex);
-				}
+				StoreMeshSpaceLayerRotation(SharedIndex, LayerPose.Rotation, BoneParentIndex);
 			}
 
 			GroupMemoryBarrierWithGroupSync();
 
-			FMeshSpaceBlendResult MeshResult = (FMeshSpaceBlendResult)0;
-
 			if (bActiveLane && LayerWeight > 0)
 			{
-				if (LayerMode == ASTP_LAYER_MODE_OVERRIDE)
+				Result.Rotation = BlendMeshSpaceRotation(Header, BoneIndex, SharedTransformOffset, LayerWeight, EffectiveWeight, bMeshSpaceAdditive);
+				if (bMeshSpaceAdditive)
 				{
-					MeshResult = BlendMeshSpaceOverride(LayerPose, Result, BoneIndex, SharedTransformOffset, EffectiveWeight);
+					Result.Location = Result.Location + LayerPose.Location * EffectiveWeight;
+					Result.Scale = Result.Scale * lerp(1.0, LayerPose.Scale, EffectiveWeight);
 				}
 				else
 				{
-					MeshResult = BlendMeshSpaceAdditive(LayerPose, Result, BoneIndex, SharedTransformOffset, EffectiveWeight);
+					Result.Location = lerp(Result.Location, LayerPose.Location, EffectiveWeight);
+					Result.Scale = lerp(Result.Scale, LayerPose.Scale, EffectiveWeight);
 				}
-
-				StoreMeshSpaceLayerRotation(SharedIndex, MeshResult.BlendedGlobal, BoneParentIndex);
-			}
-
-			GroupMemoryBarrierWithGroupSync();
-
-			if (bActiveLane && LayerWeight > 0)
-			{
-				FQuat BlendedParentGlobal = QuatIdentity();
-				if (MeshResult.ParentIndex != INVALID_BONE_INDEX)
-				{
-					BlendedParentGlobal = LoadMeshSpaceLayerRotation(SharedTransformOffset + MeshResult.ParentIndex);
-				}
-
-				Result.Rotation = QuatNormalize(QuatMultiply(QuatConjugate(BlendedParentGlobal), MeshResult.BlendedGlobal));
-				Result.Location = MeshResult.Location;
-				Result.Scale    = MeshResult.Scale;
 			}
 
 			GroupMemoryBarrierWithGroupSync();
@@ -1017,6 +1123,37 @@ void EvaluateConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupIndex : 
 	{
 		StoreSharedTransform(SharedIndex, Result, BoneParentIndex);
 	}
+
+#if HAS_POSE_MIRRORING
+	// All local results must be visible before a lane reads its mirror partner.
+	GroupMemoryBarrierWithGroupSync();
+
+	const bool bPoseMirrored = bActiveLane && PoseMirrorAxis != 0u;
+	FBoneTransformWithUniformScale MirroredResult = Result;
+	if (bPoseMirrored)
+	{
+		const uint PartnerIndex = LoadMirrorBoneIndex(BoneMapBufferOffset + NumCompactBones * 4u, BoneIndex);
+
+		if (PartnerIndex != INVALID_BONE_INDEX)
+		{
+			MirroredResult = MirrorLocalTransform(
+				LoadSharedTransform(SharedTransformOffset + PartnerIndex),
+				PartnerIndex,
+				BoneIndex,
+				NumCompactBones,
+				BoneMapBufferOffset,
+				BoneMapBufferOffset + NumCompactBones * 4u,
+				PoseMirrorAxis);
+		}
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (bPoseMirrored)
+	{
+		StoreSharedTransform(SharedIndex, MirroredResult, BoneParentIndex);
+	}
+#endif
 
 #if EVALUATE_BOUNDS
 	if (BoneIndex == 0)

@@ -892,6 +892,11 @@ public:
 	UPROPERTY()
 	float AnimLength;
 
+	const UMirrorDataTable* GetMirrorDataTable() const
+	{
+		return MirrorDataTable;
+	}
+
 	/** The current mode used by the BlendSpace to decide which animation notifies to fire. Valid options are:
 	- AllAnimations: All notify events will fire
 	- HighestWeightedAnimation: Notify events will only fire from the highest weighted animation

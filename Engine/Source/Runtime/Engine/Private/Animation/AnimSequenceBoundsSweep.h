@@ -18,13 +18,23 @@ struct FAnimSequenceBoundsSweepSettings
 
 	/** Controls whether bounds are evaluated with the reference or animated root transform. */
 	EAnimSequenceRootMotionMode RootMotionMode = EAnimSequenceRootMotionMode::RefPose;
+
+	/** Whether to mirror each sampled pose before evaluating its bounds. */
+	bool bMirrored = false;
+
+	/**
+	 * Immutable mirror data, owned by the caller for the duration of the synchronous sweep. A missing or invalid snapshot
+	 * sweeps unmirrored even when bMirrored is true, matching how the renderer plays the sequence.
+	 */
+	const FAnimSequenceMirrorSnapshot* MirrorSnapshot = nullptr;
 };
 
 /**
  * Sweeps a sequence against the mesh physics asset bounds bodies and returns the union of the
- * body bounds over the sampled poses, seeded with the mesh reference bounds. Only the bounds
- * bodies and their ancestors are decompressed and evaluated. Meshes without a physics asset fall
- * back to sweeping every bone position.
+ * body bounds over the sampled poses, the same bodies the GPU bounds fit evaluates. Only the
+ * bounds bodies and their ancestors, plus their mirror partners when mirrored, are decompressed
+ * and evaluated. Meshes without a physics asset sweep every bone position, unioned with the mesh bounds;
+ * a physics asset without bounds bodies returns the mesh bounds. Returns false if no pose contributes.
  */
 ENGINE_API bool BuildAnimSequencePhysicsBounds(
 	UAnimSequence& Sequence,

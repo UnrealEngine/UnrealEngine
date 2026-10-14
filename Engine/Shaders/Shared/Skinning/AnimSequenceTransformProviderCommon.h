@@ -32,10 +32,13 @@ ASTP_STATIC_ASSERT(sizeof(FBoneRetargetingData) == 4, "FBoneRetargetingData must
 #define ASTP_MAX_BONES_PER_GROUP_MESHSPACE 256
 #define ASTP_MAX_DYNAMIC_BOUNDS_COMPACT_BONES 256
 #define ASTP_MAX_DYNAMIC_BOUNDS_INSTANCES_PER_GROUP 32
+#define ASTP_MIRROR_PARTNER_WORD_COUNT(NumBones) (((NumBones) + 1u) / 2u)
+#define ASTP_MIRROR_ROTATION_WORD_COUNT(NumBones) ((NumBones) * 2u)
+#define ASTP_MIRROR_DATA_WORD_COUNT(NumBones) (ASTP_MIRROR_PARTNER_WORD_COUNT(NumBones) + ASTP_MIRROR_ROTATION_WORD_COUNT(NumBones))
 
 struct FEvaluateLayerHeader
 {
-	uint BoneMapBufferOffset;
+	uint BoneMapBufferOffsetAndMirrorAxis;
 	uint DstTransformBufferOffset1;
 	uint DstTransformBufferOffset2;
 	uint SampleDataOffset;
@@ -58,6 +61,30 @@ struct FSamplePoseData
 	float Weight;
 };
 ASTP_STATIC_ASSERT(sizeof(FSamplePoseData) == 32, "FSamplePoseData must be 32 bytes");
+
+#define ASTP_SAMPLE_MIRRORED_BIT 0x80000000u
+#define ASTP_SAMPLE_NUM_ANIM_BONES_MASK 0x7FFFFFFFu
+#define ASTP_MIRROR_AXIS_MASK 0x3u
+#define ASTP_BONE_MAP_BUFFER_OFFSET_MASK 0xFFFFFFFCu
+#define ASTP_INV_GLOBAL_REF_POSE_TRANSFORM_OFFSET_MASK 0x7FFFFFFFu
+#define ASTP_POSE_MIRRORED_BIT 0x80000000u
+
+#ifdef __cplusplus
+inline void SetSampleNumAnimBonesAndMirrored(FSamplePoseData& Sample, uint32 NumAnimBones, bool bMirrored)
+{
+	Sample.NumAnimBones = (NumAnimBones & ASTP_SAMPLE_NUM_ANIM_BONES_MASK) | (bMirrored ? ASTP_SAMPLE_MIRRORED_BIT : 0u);
+}
+#else
+uint GetSampleNumAnimBones(FSamplePoseData Sample)
+{
+	return Sample.NumAnimBones & ASTP_SAMPLE_NUM_ANIM_BONES_MASK;
+}
+
+bool IsSampleMirrored(FSamplePoseData Sample)
+{
+	return (Sample.NumAnimBones & ASTP_SAMPLE_MIRRORED_BIT) != 0u;
+}
+#endif
 
 struct FBoneHierarchyData
 {
@@ -169,15 +196,34 @@ struct FBoundsRequest
 	uint RetargetingDataBufferOffset;
 	uint DenseBoneBufferOffset;
 	uint ShapeBufferOffset;
-	uint NumAnimBones;
-	uint NumDenseBones;
-	uint NumShapes;
-	uint FirstFrame;
+	uint NumAnimBonesAndNumDenseBones;
+	uint NumShapesAndFirstFrame;
 	uint SequenceBoundsOffset;
+	uint BoneMapBufferOffsetAndMirrorAxis;
+	uint NumCompactBones;
 };
 ASTP_STATIC_ASSERT(sizeof(FBoundsRequest) == 40, "FBoundsRequest must be 40 bytes");
 
 #ifdef __cplusplus
+inline uint32 PackBoneMapBufferOffsetAndMirrorAxis(uint32 BoneMapBufferOffset, uint32 MirrorAxis)
+{
+	check((BoneMapBufferOffset & ASTP_MIRROR_AXIS_MASK) == 0u);
+	check((MirrorAxis & ~ASTP_MIRROR_AXIS_MASK) == 0u);
+	return BoneMapBufferOffset | MirrorAxis;
+}
+
+inline void SetBoundsRequestBoneCounts(FBoundsRequest& Request, uint32 NumAnimBones, uint32 NumDenseBones)
+{
+	check(NumAnimBones <= 0xFFFFu && NumDenseBones <= 0xFFFFu);
+	Request.NumAnimBonesAndNumDenseBones = NumAnimBones | (NumDenseBones << 16u);
+}
+
+inline void SetBoundsRequestShapeData(FBoundsRequest& Request, uint32 NumShapes, uint32 FirstFrame)
+{
+	check(NumShapes <= 0xFFFFu && FirstFrame <= 0xFFFFu);
+	Request.NumShapesAndFirstFrame = NumShapes | (FirstFrame << 16u);
+}
+
 inline void SetBoundsShapeBoneIndexAndType(FBoundsShapeData& Shape, uint32 BoneIndex, uint32 ShapeType)
 {
 	Shape.BoneIndexAndType = (BoneIndex & 0xFFFFu) | ((ShapeType & 0xFFu) << 16);
@@ -205,11 +251,77 @@ uint GetBoundsShapeType(FBoundsShapeData Shape)
 #endif
 
 #ifdef __cplusplus
+inline void SetBoneMapBufferOffsetAndMirrorAxis(FEvaluateLayerHeader& Header, uint32 BoneMapBufferOffset, uint32 MirrorAxis)
+{
+	Header.BoneMapBufferOffsetAndMirrorAxis = PackBoneMapBufferOffsetAndMirrorAxis(BoneMapBufferOffset, MirrorAxis);
+}
+
+inline void SetInvGlobalRefPoseTransformBufferOffsetAndPoseMirrored(FEvaluateLayerHeader& Header, uint32 Offset, bool bPoseMirrored)
+{
+	check((Offset & ~ASTP_INV_GLOBAL_REF_POSE_TRANSFORM_OFFSET_MASK) == 0u);
+	Header.InvGlobalRefPoseTransformBufferOffset = Offset | (bPoseMirrored ? ASTP_POSE_MIRRORED_BIT : 0u);
+}
+
 inline void SetBoneMaskAndSampleCounts(FEvaluateLayerHeader& Header, uint32 BoneMask, uint32 NumSource, uint32 NumTarget)
 {
 	Header.BoneMaskAndSampleCounts = (BoneMask & 0x3FFFFFF) | (NumSource << 26) | (NumTarget << 29);
 }
 #else
+uint GetInvGlobalRefPoseTransformBufferOffset(FEvaluateLayerHeader Header)
+{
+	return Header.InvGlobalRefPoseTransformBufferOffset & ASTP_INV_GLOBAL_REF_POSE_TRANSFORM_OFFSET_MASK;
+}
+
+bool IsPoseMirrored(FEvaluateLayerHeader Header)
+{
+	return (Header.InvGlobalRefPoseTransformBufferOffset & ASTP_POSE_MIRRORED_BIT) != 0u;
+}
+
+uint GetBoneMapBufferOffset(FEvaluateLayerHeader Header)
+{
+	return Header.BoneMapBufferOffsetAndMirrorAxis & ASTP_BONE_MAP_BUFFER_OFFSET_MASK;
+}
+
+uint GetMirrorAxis(FEvaluateLayerHeader Header)
+{
+	return Header.BoneMapBufferOffsetAndMirrorAxis & ASTP_MIRROR_AXIS_MASK;
+}
+
+uint GetBoundsRequestBoneMapBufferOffset(FBoundsRequest Request)
+{
+	return Request.BoneMapBufferOffsetAndMirrorAxis & ASTP_BONE_MAP_BUFFER_OFFSET_MASK;
+}
+
+uint GetBoundsRequestMirrorAxis(FBoundsRequest Request)
+{
+	return Request.BoneMapBufferOffsetAndMirrorAxis & ASTP_MIRROR_AXIS_MASK;
+}
+
+uint GetBoundsRequestNumAnimBones(FBoundsRequest Request)
+{
+	return Request.NumAnimBonesAndNumDenseBones & 0xFFFFu;
+}
+
+uint GetBoundsRequestNumDenseBones(FBoundsRequest Request)
+{
+	return Request.NumAnimBonesAndNumDenseBones >> 16u;
+}
+
+uint GetBoundsRequestNumShapes(FBoundsRequest Request)
+{
+	return Request.NumShapesAndFirstFrame & 0xFFFFu;
+}
+
+uint GetBoundsRequestFirstFrame(FBoundsRequest Request)
+{
+	return Request.NumShapesAndFirstFrame >> 16u;
+}
+
+bool IsBoundsRequestMirrored(FBoundsRequest Request)
+{
+	return GetBoundsRequestMirrorAxis(Request) != 0u;
+}
+
 uint GetBoneMaskOffset(FEvaluateLayerHeader Header)
 {
 	return Header.BoneMaskAndSampleCounts & 0x3FFFFFF;
