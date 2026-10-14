@@ -178,13 +178,22 @@ static bool TryParseLatestDriverCount(const FString& Token, int32& OutCount)
 	return Count > 0;
 }
 
-/** Compare dot-separated numeric versions component-wise. Returns -1, 0, or 1. */
+/** Compare dot-separated numeric versions component-wise. A prerelease suffix ("-preview") sorts
+ *  below the same version without one; two suffixes on the same version compare as strings.
+ *  Returns -1, 0, or 1. */
 static int32 CompareVersionStrings(const FString& A, const FString& B)
 {
+	FString CoreA = A;
+	FString CoreB = B;
+	FString SuffixA;
+	FString SuffixB;
+	A.Split(TEXT("-"), &CoreA, &SuffixA);
+	B.Split(TEXT("-"), &CoreB, &SuffixB);
+
 	TArray<FString> PartsA;
 	TArray<FString> PartsB;
-	A.ParseIntoArray(PartsA, TEXT("."));
-	B.ParseIntoArray(PartsB, TEXT("."));
+	CoreA.ParseIntoArray(PartsA, TEXT("."));
+	CoreB.ParseIntoArray(PartsB, TEXT("."));
 	const int32 Count = FMath::Max(PartsA.Num(), PartsB.Num());
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
@@ -199,29 +208,59 @@ static int32 CompareVersionStrings(const FString& A, const FString& B)
 			return 1;
 		}
 	}
-	return 0;
+
+	if (SuffixA.IsEmpty() != SuffixB.IsEmpty())
+	{
+		return SuffixA.IsEmpty() ? 1 : -1;
+	}
+	return FMath::Sign(SuffixA.Compare(SuffixB));
 }
 
-/** Keep versions scoped to their IHV even if two vendors use the same version string. */
-static TMap<FString, TArray<FString>> ResolveLatestDriverVersions(const TArray<FCompilerPlugin>& Plugins, int32 Count)
+static FString MakeFamilyDriverKey(const FString& IHVName, const FString& CompilerVersion, const FString& AdapterFamily)
 {
-	TMap<FString, TArray<FString>> LatestPerIHV;
+	return IHVName + TEXT("|") + CompilerVersion + TEXT("|") + AdapterFamily;
+}
+
+/** For each adapter family, select the Count newest stable versions that list it as eligible.
+ *  Families supported only by older drivers (frozen in the store) keep their newest driver. Returns
+ *  MakeFamilyDriverKey keys. Prerelease plugins never count towards Latest:N. */
+static TSet<FString> ResolveLatestDriversPerFamily(const TArray<FCompilerPlugin>& Plugins, int32 Count)
+{
+	TMap<FString, TArray<const FCompilerPlugin*>> PluginsPerFamily;
 	for (const FCompilerPlugin& Plugin : Plugins)
 	{
-		LatestPerIHV.FindOrAdd(Plugin.IHVName).AddUnique(Plugin.CompilerVersion);
+		if (Plugin.bPrerelease)
+		{
+			continue;
+		}
+		for (const FAdapterFamily& Family : Plugin.Families)
+		{
+			PluginsPerFamily.FindOrAdd(Family.Name).AddUnique(&Plugin);
+		}
 	}
 
-	for (TPair<FString, TArray<FString>>& Pair : LatestPerIHV)
+	TSet<FString> Selected;
+	PluginsPerFamily.KeySort(TLess<FString>());
+	for (TPair<FString, TArray<const FCompilerPlugin*>>& Pair : PluginsPerFamily)
 	{
-		Pair.Value.Sort([](const FString& A, const FString& B)
+		Pair.Value.Sort([](const FCompilerPlugin& A, const FCompilerPlugin& B)
 		{
-			const int32 Comparison = CompareVersionStrings(A, B);
-			return Comparison != 0 ? Comparison > 0 : A.Compare(B) > 0;
+			const int32 Comparison = CompareVersionStrings(A.CompilerVersion, B.CompilerVersion);
+			return Comparison != 0 ? Comparison > 0 : A.CompilerVersion.Compare(B.CompilerVersion) > 0;
 		});
 		Pair.Value.SetNum(FMath::Min(Count, Pair.Value.Num()));
-		UE_LOGF(LogASDTool, Display, "Latest:%d for %ls: %ls", Count, *Pair.Key, *FString::Join(Pair.Value, TEXT(", ")));
+
+		TArray<FString> Versions;
+		for (const FCompilerPlugin* Plugin : Pair.Value)
+		{
+			Selected.Add(MakeFamilyDriverKey(Plugin->IHVName, Plugin->CompilerVersion, Pair.Key));
+			Versions.Add(Plugin->CompilerVersion);
+		}
+		UE_LOGF(LogASDTool, Verbose, "Latest:%d for %ls: %ls", Count, *Pair.Key, *FString::Join(Versions, TEXT(", ")));
 	}
-	return LatestPerIHV;
+	UE_LOGF(LogASDTool, Display, "Latest:%d selected %d family/driver pair(s) across %d families (-LogCmds=\"LogASDTool Verbose\" lists them).",
+		Count, Selected.Num(), PluginsPerFamily.Num());
+	return Selected;
 }
 
 /** Log a warning for each adapter family in FilterNames that no discovered plugin provides. */
@@ -291,6 +330,13 @@ bool ApplyCompileProfile(
 	}
 
 	// --- Driver version axis ---
+	// Preview plugins are loaded without the store and were asked for explicitly on the command
+	// line, so the driver axis does not apply to them; only the family axis does.
+	const bool bPreviewMode = Plugins.ContainsByPredicate([](const FCompilerPlugin& Plugin)
+	{
+		return Plugin.bPreview;
+	});
+	const EASDAxisMode DriverVersionMode = bPreviewMode ? EASDAxisMode::NoFilter : Profile.DriverVersionMode;
 	TSet<FString> DriverFilter;
 	int32 LatestCount = 0;
 	for (const FString& Entry : Profile.DriverVersionList)
@@ -312,18 +358,18 @@ bool ApplyCompileProfile(
 			DriverFilter.Add(Entry);
 		}
 	}
-	TMap<FString, TArray<FString>> LatestPerIHV;
-	if (LatestCount > 0)
+	TSet<FString> LatestFamilyDrivers;
+	if (DriverVersionMode != EASDAxisMode::NoFilter)
 	{
-		LatestPerIHV = ResolveLatestDriverVersions(Plugins, LatestCount);
-	}
-	if (Profile.DriverVersionMode != EASDAxisMode::NoFilter)
-	{
+		if (LatestCount > 0)
+		{
+			LatestFamilyDrivers = ResolveLatestDriversPerFamily(Plugins, LatestCount);
+		}
 		LogUnknownDriverVersions(Plugins, DriverFilter, Profile.Name);
 	}
 
 	// TODO: ABI-range-aware filtering.
-	Jobs.RemoveAll([&Profile, &FamilyFilter, &DriverFilter, &LatestPerIHV](const FASDCompileJobItem& Job)
+	Jobs.RemoveAll([&Profile, DriverVersionMode, &FamilyFilter, &DriverFilter, &LatestFamilyDrivers](const FASDCompileJobItem& Job)
 	{
 		if (Profile.AdapterFamilyMode == EASDAxisMode::Supported)
 		{
@@ -340,17 +386,16 @@ bool ApplyCompileProfile(
 			}
 		}
 
-		const TArray<FString>* LatestVersions = LatestPerIHV.Find(Job.IHV);
 		const bool bMatchesDriver = DriverFilter.Contains(Job.CompilerVersion)
-			|| (LatestVersions != nullptr && LatestVersions->Contains(Job.CompilerVersion));
-		if (Profile.DriverVersionMode == EASDAxisMode::Supported)
+			|| LatestFamilyDrivers.Contains(MakeFamilyDriverKey(Job.IHV, Job.CompilerVersion, Job.AdapterFamily));
+		if (DriverVersionMode == EASDAxisMode::Supported)
 		{
 			if (!bMatchesDriver)
 			{
 				return true;
 			}
 		}
-		else if (Profile.DriverVersionMode == EASDAxisMode::Excluded)
+		else if (DriverVersionMode == EASDAxisMode::Excluded)
 		{
 			if (bMatchesDriver)
 			{
@@ -494,7 +539,7 @@ static bool ResolveSetupAndDiscover(
 	}
 
 	// Discover IHV plugins + adapter families.
-	if (DiscoverAndEnumeratePlugins(OutEffectiveSetup.PluginDir, OutPlugins) != 0)
+	if (DiscoverAndEnumeratePlugins(OutEffectiveSetup.PluginDir, OutEffectiveSetup.PreviewPluginDirs, OutPlugins) != 0)
 	{
 		OutError = TEXT("Plugin discovery failed (see log).");
 		return false;
@@ -730,6 +775,29 @@ static bool HasSameOutputNames(const TArray<const ASDCore::FASDPSDBManifestEntry
 		&& BaselineNames.Includes(ExpectedNames);
 }
 
+/** Delivery all baseline payloads were published with. False when there are none or they mix. */
+static bool TryGetBaselineDelivery(const ASDCore::FASDPSDBManifest& Baseline, ASDCore::EPSDBDelivery& OutDelivery)
+{
+	bool bHasPsdb = false;
+	bool bHasBpt = false;
+	for (const ASDCore::FASDPSDBManifestEntry& Entry : Baseline.Files)
+	{
+		// Seeds are whole-file "psdb" entries under either delivery.
+		if (ASDCore::GetASDPSDBLogicalFilename(Entry).Equals(TEXT("empty.psdb"), ESearchCase::IgnoreCase))
+		{
+			continue;
+		}
+		bHasPsdb |= Entry.Kind == ASDCore::EASDPSDBArtifactKind::Psdb;
+		bHasBpt |= Entry.Kind == ASDCore::EASDPSDBArtifactKind::Bpt;
+	}
+	if (bHasPsdb == bHasBpt)
+	{
+		return false;
+	}
+	OutDelivery = bHasBpt ? ASDCore::EPSDBDelivery::Bpt : ASDCore::EPSDBDelivery::File;
+	return true;
+}
+
 bool ValidateBaselineDelivery(
 	const ASDCore::FASDPSDBManifest& Baseline,
 	ASDCore::EPSDBDelivery Delivery,
@@ -878,6 +946,19 @@ bool DecidePublishPlan(
 	return true;
 }
 
+/** Prerelease store versions are opt-in: compiled only when the profile's SupportedDriverVersions
+ *  names the exact version. */
+static bool ShouldCompilePlugin(const FCompilerPlugin& Plugin, const TOptional<FASDCompileProfile>& Profile)
+{
+	if (!Plugin.bPrerelease)
+	{
+		return true;
+	}
+	return Profile.IsSet()
+		&& Profile->DriverVersionMode == EASDAxisMode::Supported
+		&& Profile->DriverVersionList.Contains(Plugin.CompilerVersion);
+}
+
 bool BuildCompileJobList(const FBuildCompileJobListParams& Params, FASDCompileJobList& OutJobList, FASDPublishPlan& OutPlan, FString& OutError)
 {
 	// Phase 1 -- resolve profile, discover plugins, collect SODB files.
@@ -892,19 +973,18 @@ bool BuildCompileJobList(const FBuildCompileJobListParams& Params, FASDCompileJo
 	}
 
 	int32 TotalCandidates = 0;
-	for (const FCompilerPlugin& Plugin : Plugins)
-	{
-		for (const FAdapterFamily& Family : Plugin.Families)
-		{
-			TotalCandidates += Family.ABIVersions.Num() * SODBFiles.Num();
-		}
-	}
-
 	TArray<FASDCompileJobItem> Jobs;
 	for (const FCompilerPlugin& Plugin : Plugins)
 	{
+		if (!ShouldCompilePlugin(Plugin, Profile))
+		{
+			UE_LOGF(LogASDTool, Display, "Skipping prerelease %ls/%ls (pin it in the profile's SupportedDriverVersions to compile it).",
+				*Plugin.IHVName, *Plugin.CompilerVersion);
+			continue;
+		}
 		for (const FAdapterFamily& Family : Plugin.Families)
 		{
+			TotalCandidates += Family.ABIVersions.Num() * SODBFiles.Num();
 			BuildCompileJobsForFamily(EffectiveSetup, Plugin, Family, LocalAdapters, SODBFiles, Jobs);
 		}
 	}
@@ -952,6 +1032,11 @@ bool BuildCompileJobList(const FBuildCompileJobListParams& Params, FASDCompileJo
 		if (!LoadBaselineManifest(EffectiveSetup.ExistingManifestPath, Baseline.Emplace(), BaselineDigest, OutError))
 		{
 			return false;
+		}
+		if (!EffectiveSetup.bDeliveryGiven && TryGetBaselineDelivery(*Baseline, EffectiveSetup.Delivery))
+		{
+			UE_LOGF(LogASDTool, Display, "Using the baseline manifest's PSDB delivery: %ls.",
+				ASDCore::GetPSDBDeliveryName(EffectiveSetup.Delivery));
 		}
 	}
 

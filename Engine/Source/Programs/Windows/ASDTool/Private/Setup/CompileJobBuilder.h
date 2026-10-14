@@ -18,7 +18,10 @@ struct FBuildCompileJobListParams
 {
 	FString SODBPath;             // SODB file or directory containing exactly one .sodb (required)
 	FString OutputDir;            // Root for per-job OutputPath (required)
-	FString PluginDir;            // IHV compiler plugin DLL root (required)
+	FString PluginDir;            // Compiler plugin store (holds ASDCompilerPlugins.json); ignored when PreviewPluginDirs is set
+
+	// Preview plugin folders, each holding the vendor's D3D12StateObjectCompilerPlugin.json; compiled instead of the store.
+	TArray<FString> PreviewPluginDirs;
 
 	// Application identity for initial/replacement compiles; same-SODB updates reuse the baseline identity.
 	ASDCore::FApplicationDesc AppDesc;
@@ -36,6 +39,9 @@ struct FBuildCompileJobListParams
 	bool    bAllowCoverageLoss = false; // Allow setup to omit baseline groups when planning Replace
 	// Must match a same-SODB baseline's delivery; a new SODB (Replace) may switch.
 	ASDCore::EPSDBDelivery Delivery = ASDCore::EPSDBDelivery::File;
+	// False: a baseline published with a single delivery overrides Delivery, so incremental runs
+	// keep the publishing build's delivery without being told it.
+	bool    bDeliveryGiven = false;
 };
 
 /** Discover and filter jobs, stamp compile identities, and plan publication.

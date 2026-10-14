@@ -219,11 +219,25 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Default directory holding the IHV D3D12 compiler plugins.
+		/// Default ASD compiler plugin store: the AutoSDK copy of
+		/// //depot/CarefullyRedist/HostWin64/Win64/ASD/CompilerPlugins under UE_SDKS_ROOT. Build agents
+		/// are expected to have it synced; elsewhere pass the store directory explicitly.
 		/// </summary>
 		public static DirectoryReference GetDefaultPluginDir()
 		{
-			return DirectoryReference.Combine(Unreal.RootDirectory, "Engine", "Restricted", "NotForLicensees", "Binaries", "ThirdParty", "Windows", "D3D12CompilerPlugins");
+			const string syncHint = "Sync //depot/CarefullyRedist/HostWin64/Win64/ASD/CompilerPlugins/... or pass the store folder explicitly (-AsdPluginDir= on CompileASDPSDBs, PluginDir= on the CompileAsdPsdbs task).";
+			string sdksRoot = Environment.GetEnvironmentVariable("UE_SDKS_ROOT");
+			if (string.IsNullOrEmpty(sdksRoot) || !Path.IsPathFullyQualified(sdksRoot))
+			{
+				throw new AutomationException($"ASD compiler plugin store not found: UE_SDKS_ROOT is not set to an absolute path. {syncHint}");
+			}
+
+			DirectoryReference pluginDir = DirectoryReference.Combine(new DirectoryReference(sdksRoot), "HostWin64", "Win64", "ASD", "CompilerPlugins");
+			if (!FileReference.Exists(FileReference.Combine(pluginDir, "ASDCompilerPlugins.json")))
+			{
+				throw new AutomationException($"ASD compiler plugin store not found: {pluginDir} has no ASDCompilerPlugins.json. {syncHint}");
+			}
+			return pluginDir;
 		}
 
 		/// <summary>
@@ -364,13 +378,13 @@ namespace AutomationTool
 		/// <param name="profile">Single compile profile to run, or null for every profile.</param>
 		/// <param name="writeEmptyPsdb">Whether each compiled group also produces an empty.psdb seed.</param>
 		/// <param name="traceFile">Insights trace to write, or null for no trace.</param>
-		/// <param name="pluginDirOverride">IHV compiler plugin directory, when not the default one.</param>
+		/// <param name="pluginDirOverride">ASD compiler plugin store directory, when not the AutoSDK one.</param>
 		/// <param name="sodbDirOverride">SODB input directory, when not the conventional one.</param>
 		/// <param name="outputDirOverride">PSDB output directory, when not the conventional one.</param>
 		/// <param name="compileProfileFileOverride">Compile profile file, when not the conventional one.</param>
 		/// <param name="existingManifest">Baseline used by setup to select groups and write the publication plan.</param>
 		/// <param name="ddcFetchOnly">Fetch cached PSOs from DDC but never put compiled ones.</param>
-		/// <param name="psdbDelivery">PSDB payload delivery (File or BPT), or null for ASDTool's default.</param>
+		/// <param name="psdbDelivery">PSDB payload delivery (File or BPT), or null to use the baseline manifest's delivery, else File.</param>
 		public static DirectoryReference CompilePsdbs(
 			FileReference projectFile,
 			string cookPlatform,

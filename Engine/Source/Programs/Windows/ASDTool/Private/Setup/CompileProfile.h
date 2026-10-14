@@ -17,7 +17,16 @@ namespace ASDTool
 // Rules enforced during load:
 //   - Each axis is independently in Supported OR Excluded mode, never both. Both on the same
 //     axis is a validation error. Both omitted = no filter on that axis.
-//   - "Latest" and "Latest:N" in SupportedDriverVersions resolve to the newest N unique driver folders per IHV; "Latest" is equivalent to "Latest:1". If fewer than N versions are available, all available versions are selected.
+//   - "Latest" and "Latest:N" match, per adapter family, the newest N stable store versions that
+//     list the family; "Latest" is equivalent to "Latest:1". A family with fewer versions gets all
+//     of them, so families only in older drivers keep their newest. N counts store versions:
+//     versions sharing an ABI produce one PSDB. In ExcludedDriverVersions the matches are excluded.
+//   - Other driver entries match that exact version.
+//   - Prerelease store versions are never compiled unless SupportedDriverVersions names them
+//     explicitly; this holds without a profile, in NoFilter/Excluded modes, and for the
+//     -AdapterFamily/-LocalAdapter paths, which bypass the profile.
+//   - Preview plugins (-PreviewPlugin) replace the store and bypass the driver axis; the family
+//     axis still applies.
 //   - "LocalAdapter": true short-circuits other filters and reuses the -LocalAdapter behavior.
 //   - "Enabled": false means the profile compiles nothing; the caller exits cleanly.
 //--------------------------------------------------------------------------------------------------

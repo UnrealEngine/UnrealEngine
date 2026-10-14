@@ -43,7 +43,8 @@ namespace AutomationTool.Tasks
 		public string Profile { get; set; }
 
 		/// <summary>
-		/// Directory of D3D12 compiler plugins. Defaults to the NotForLicensees plugin folder.
+		/// ASD compiler plugin store directory (holds ASDCompilerPlugins.json). Defaults to the AutoSDK copy
+		/// under UE_SDKS_ROOT.
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public string PluginDir { get; set; }
@@ -61,7 +62,7 @@ namespace AutomationTool.Tasks
 		public bool DdcFetchOnly { get; set; } = false;
 
 		/// <summary>
-		/// PSDB payload delivery: File or BPT. Uses ASDTool's default (File) when empty.
+		/// PSDB payload delivery: File or BPT. When empty, ASDTool uses the baseline manifest's delivery, else File.
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public string PsdbDelivery { get; set; }

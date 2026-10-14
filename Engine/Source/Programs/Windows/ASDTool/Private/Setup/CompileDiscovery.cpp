@@ -3,72 +3,15 @@
 #include "CompileDiscovery.h"
 
 #include "Commands/ASDToolCommands.h"   // LogASDTool
+#include "CompilerPluginStore.h"
 #include "Utils/ASDToolUtil.h"       // RunProcess
-#include "HAL/FileManager.h"
-#include "Misc/Paths.h"
 
 namespace ASDTool
 {
 
 //--------------------------------------------------------------------------------------------------
-// Plugin discovery + enumeration (internal helpers).
+// 'list' output parsing and enumeration (preview plugins, local adapters).
 //--------------------------------------------------------------------------------------------------
-
-// Static map of supported IHV plugin entry-point DLLs. Each known IHV ships a single entry-point
-// DLL inside <PluginDir>/<IHV>/<CompilerVersion>/. The other DLLs in that folder are runtime
-// dependencies loaded by the entry-point at compile time and don't need to be enumerated. To add
-// support for a new IHV (NVIDIA, Qualcomm, etc.), add a single entry below once you know their
-// plugin's entry-point filename. Folders for IHVs not in this map are skipped entirely.
-static const TMap<FString, FString>& GetIHVEntryPoints()
-{
-	static const TMap<FString, FString> Map = {
-		{ TEXT("AMD"),   TEXT("amdxc64.dll")    },
-		{ TEXT("Intel"), TEXT("igd12umd64.dll") },
-	};
-	return Map;
-}
-
-/** Scan PluginDir for <IHV>/<CompilerVersion>/<EntryPointDll> and populate FCompilerPlugin
- *  entries. Only IHVs in GetIHVEntryPoints() are scanned; other folders are skipped. Does
- *  not enumerate adapter families -- DiscoverAndEnumeratePlugins handles that follow-up step. */
-static void DiscoverPlugins(const FString& PluginDir, TArray<FCompilerPlugin>& OutPlugins)
-{
-	const TMap<FString, FString>& EntryPoints = GetIHVEntryPoints();
-
-	TArray<FString> IHVDirs;
-	IFileManager::Get().FindFiles(IHVDirs, *(PluginDir / TEXT("*")), false, true);
-
-	for (const FString& IHVName : IHVDirs)
-	{
-		const FString* EntryPointDll = EntryPoints.Find(IHVName);
-		if (EntryPointDll == nullptr)
-		{
-			UE_LOGF(LogASDTool, Display, "Skipping unsupported IHV folder '%ls' (no entry-point mapping)", *IHVName);
-			continue;
-		}
-
-		const FString IHVPath = PluginDir / IHVName;
-		TArray<FString> VersionDirs;
-		IFileManager::Get().FindFiles(VersionDirs, *(IHVPath / TEXT("*")), false, true);
-
-		for (const FString& VersionName : VersionDirs)
-		{
-			const FString DllPath = IHVPath / VersionName / *EntryPointDll;
-			if (!IFileManager::Get().FileExists(*DllPath))
-			{
-				UE_LOGF(LogASDTool, Warning, "Expected entry-point DLL '%ls' not found in '%ls/%ls'",
-					**EntryPointDll, *IHVName, *VersionName);
-				continue;
-			}
-
-			FCompilerPlugin Plugin;
-			Plugin.DllPath         = FPaths::ConvertRelativePathToFull(DllPath);
-			Plugin.IHVName         = IHVName;
-			Plugin.CompilerVersion = VersionName;
-			OutPlugins.Add(MoveTemp(Plugin));
-		}
-	}
-}
 
 /** Parse the output of 'D3D12StateObjectCompiler.exe list --plugin <dll>'. */
 static bool ParseListOutput(const FString& Output, TArray<FAdapterFamily>& OutFamilies)
@@ -219,39 +162,78 @@ static bool EnumerateLocalAdapters(const FString& CompilerExe, TArray<FLocalAdap
 
 int32 DiscoverAndEnumeratePlugins(
 	const FString& PluginDir,
+	const TArray<FString>& PreviewPluginDirs,
 	TArray<FCompilerPlugin>& OutPlugins)
 {
-	// Always resolve the compiler exe from the AgilitySDK drop -- avoids version skew between
-	// the exe and the DLLs it loads.
-	const FString CompilerExe = FindAgilitySDKFile(TEXT("D3D12StateObjectCompiler.exe"));
-	if (CompilerExe.IsEmpty())
+	// Previews are compiled on their own: store jobs would share their family/ABI output paths.
+	if (!PreviewPluginDirs.IsEmpty() && !PluginDir.IsEmpty())
 	{
-		UE_LOGF(LogASDTool, Error, "D3D12StateObjectCompiler.exe not found in the AgilitySDK drop.");
-		return 1;
+		UE_LOGF(LogASDTool, Display, "Preview mode: ignoring compiler plugin store '%ls'.", *PluginDir);
+	}
+	else if (!PluginDir.IsEmpty())
+	{
+		FString StoreError;
+		if (!LoadCompilerPluginStore(PluginDir, OutPlugins, StoreError))
+		{
+			UE_LOGF(LogASDTool, Error, "%ls", *StoreError);
+			return 1;
+		}
 	}
 
-	DiscoverPlugins(PluginDir, OutPlugins);
+	if (!PreviewPluginDirs.IsEmpty())
+	{
+		// Always resolve the compiler exe from the AgilitySDK drop -- avoids version skew between
+		// the exe and the DLLs it loads.
+		const FString CompilerExe = FindAgilitySDKFile(TEXT("D3D12StateObjectCompiler.exe"));
+		if (CompilerExe.IsEmpty())
+		{
+			UE_LOGF(LogASDTool, Error, "D3D12StateObjectCompiler.exe not found in the AgilitySDK drop.");
+			return 1;
+		}
+
+		for (const FString& PreviewPluginDir : PreviewPluginDirs)
+		{
+			FCompilerPlugin Plugin;
+			FString PreviewError;
+			if (!ReadPreviewCompilerPlugin(PreviewPluginDir, Plugin, PreviewError))
+			{
+				UE_LOGF(LogASDTool, Error, "%ls", *PreviewError);
+				return 1;
+			}
+			// Jobs are identified by IHV + compiler version, so a preview must not reuse one.
+			if (FindCompilerPlugin(OutPlugins, Plugin.IHVName, Plugin.CompilerVersion) != nullptr)
+			{
+				UE_LOGF(LogASDTool, Error, "Preview plugin '%ls': %ls/%ls is already provided by another preview; rename the preview folder.",
+					*PreviewPluginDir, *Plugin.IHVName, *Plugin.CompilerVersion);
+				return 1;
+			}
+			if (!EnumeratePlugin(CompilerExe, Plugin))
+			{
+				UE_LOGF(LogASDTool, Error, "Preview plugin '%ls': adapter family enumeration failed.", *Plugin.DllPath);
+				return 1;
+			}
+			if (!ValidateAdapterFamilies(Plugin, PreviewError))
+			{
+				UE_LOGF(LogASDTool, Error, "Preview plugin: %ls", *PreviewError);
+				return 1;
+			}
+			UE_LOGF(LogASDTool, Display, "Preview plugin %ls/%ls: %d adapter families (%ls).",
+				*Plugin.IHVName, *Plugin.CompilerVersion, Plugin.Families.Num(), *Plugin.DllPath);
+			OutPlugins.Add(MoveTemp(Plugin));
+		}
+	}
+
 	if (OutPlugins.IsEmpty())
 	{
-		UE_LOGF(LogASDTool, Error, "No compiler plugin DLLs found in '%ls'", *PluginDir);
+		UE_LOGF(LogASDTool, Error, "No compiler plugins: pass -PluginDir=<store> or -PreviewPlugin=<folder>.");
 		return 1;
 	}
 
 	int32 TotalFamilies = 0;
-	for (int32 i = OutPlugins.Num() - 1; i >= 0; --i)
+	for (const FCompilerPlugin& Plugin : OutPlugins)
 	{
-		FCompilerPlugin& Plugin = OutPlugins[i];
-		if (EnumeratePlugin(CompilerExe, Plugin))
-		{
-			TotalFamilies += Plugin.Families.Num();
-		}
-		else
-		{
-			UE_LOGF(LogASDTool, Error, "  %ls/%ls: enumeration failed, dropping plugin", *Plugin.IHVName, *Plugin.CompilerVersion);
-			OutPlugins.RemoveAt(i);
-		}
+		TotalFamilies += Plugin.Families.Num();
 	}
-
 	UE_LOGF(LogASDTool, Display, "Discovered %d plugin DLL(s), %d adapter families.", OutPlugins.Num(), TotalFamilies);
 	return 0;
 }

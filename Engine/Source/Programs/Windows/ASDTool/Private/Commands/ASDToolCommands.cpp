@@ -52,8 +52,8 @@ bool ValidateBptManifestPathArg(bool bBptDelivery, bool bHasManifestPathArg, FSt
 
 //--------------------------------------------------------------------------------------------------
 // Shared helper: parse command-line args into FBuildCompileJobListParams.
-// Returns false on missing required fields (SODBPath, OutputDir, PluginDir) and logs an error
-// prefixed with CommandLabel.
+// Returns false on missing required fields (SODBPath, OutputDir, PluginDir or PreviewPlugin) or an
+// empty -PreviewPlugin list, and logs an error prefixed with CommandLabel.
 //--------------------------------------------------------------------------------------------------
 static bool ParseBuildJobListParams(const TCHAR* CmdLine, FBuildCompileJobListParams& OutParams,
 	const ASDCore::FApplicationDesc& AppDesc, const TCHAR* CommandLabel)
@@ -63,6 +63,26 @@ static bool ParseBuildJobListParams(const TCHAR* CmdLine, FBuildCompileJobListPa
 	FParse::Value(CmdLine, TEXT("-SODBPath="),           OutParams.SODBPath);
 	FParse::Value(CmdLine, TEXT("-OutputDir="),          OutParams.OutputDir);
 	FParse::Value(CmdLine, TEXT("-PluginDir="),          OutParams.PluginDir);
+	// Do not stop on ',' or ')': they are valid in folder paths, and ';' separates the entries.
+	FString PreviewPlugins;
+	if (FParse::Value(CmdLine, TEXT("-PreviewPlugin="), PreviewPlugins, /*bShouldStopOnSeparator*/ false))
+	{
+		PreviewPlugins.ParseIntoArray(OutParams.PreviewPluginDirs, TEXT(";"));
+		for (FString& PreviewPluginDir : OutParams.PreviewPluginDirs)
+		{
+			PreviewPluginDir.TrimStartAndEndInline();
+		}
+		OutParams.PreviewPluginDirs.RemoveAll([](const FString& PreviewPluginDir)
+		{
+			return PreviewPluginDir.IsEmpty();
+		});
+		// An explicit but empty preview request must not fall back to compiling the store.
+		if (OutParams.PreviewPluginDirs.IsEmpty())
+		{
+			UE_LOGF(LogASDTool, Error, "%ls: -PreviewPlugin= names no folder", CommandLabel);
+			return false;
+		}
+	}
 	FParse::Value(CmdLine, TEXT("-AdapterFamily="),      OutParams.AdapterFamily);
 	FParse::Value(CmdLine, TEXT("-ABI="),                OutParams.ABI);
 	FParse::Value(CmdLine, TEXT("-CompileProfileFile="), OutParams.CompileProfileFile);
@@ -73,15 +93,15 @@ static bool ParseBuildJobListParams(const TCHAR* CmdLine, FBuildCompileJobListPa
 	OutParams.bRequireSameSODB = FParse::Param(CmdLine, TEXT("RequireSameSODB"));
 	OutParams.bAllowCoverageLoss = FParse::Param(CmdLine, TEXT("AllowCoverageLoss"));
 
-	bool bDeliveryGiven = false;
-	if (!ParseDeliveryArg(CmdLine, CommandLabel, OutParams.Delivery, bDeliveryGiven))
+	if (!ParseDeliveryArg(CmdLine, CommandLabel, OutParams.Delivery, OutParams.bDeliveryGiven))
 	{
 		return false;
 	}
 
-	if (OutParams.SODBPath.IsEmpty() || OutParams.OutputDir.IsEmpty() || OutParams.PluginDir.IsEmpty())
+	if (OutParams.SODBPath.IsEmpty() || OutParams.OutputDir.IsEmpty()
+		|| (OutParams.PluginDir.IsEmpty() && OutParams.PreviewPluginDirs.IsEmpty()))
 	{
-		UE_LOGF(LogASDTool, Error, "%ls: -SODBPath, -OutputDir and -PluginDir are required", CommandLabel);
+		UE_LOGF(LogASDTool, Error, "%ls: -SODBPath, -OutputDir and -PluginDir (or -PreviewPlugin) are required", CommandLabel);
 		return false;
 	}
 	return true;
@@ -212,11 +232,14 @@ int32 DownloadManifest()
 // Also writes publish_plan.json next to compile_jobs.json: the publish action decided against
 // -ExistingManifest, which uploadpsdbs consumes.
 //
-// Usage: ASDTool setupcompilejobs -SODBPath=<file_or_dir> -OutputDir=<dir> -PluginDir=<dir>
+// Usage: ASDTool setupcompilejobs -SODBPath=<file_or_dir> -OutputDir=<dir>
+//          (-PluginDir=<store_dir> | -PreviewPlugin=<dir>[;<dir>...])
+//          (each preview dir holds D3D12StateObjectCompilerPlugin.json and is compiled instead of
+//           the store; -PluginDir is ignored when -PreviewPlugin is given)
 //          [-AdapterFamily=<name>] [-ABI=<uint64>]
 //          [-CompileProfileFile=<path>] [-Profile=<name>] [-LocalAdapter]
 //          [-ExistingManifest=<path>] [-WriteEmptyPSDB] [-RequireSameSODB] [-AllowCoverageLoss]
-//          [-PSDBDelivery=File|BPT]  (default File; must match a same-SODB baseline, a new SODB may switch)
+//          [-PSDBDelivery=File|BPT]  (default: the baseline's delivery, else File; must match a same-SODB baseline, a new SODB may switch)
 // ================================================================================================
 static bool WritePublishPlanToOutputDir(const FString& OutputDir, const FASDPublishPlan& Plan, const TCHAR* CommandLabel)
 {
@@ -277,7 +300,8 @@ int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 //      Handy for replaying a specific job list without re-running discovery.
 //   2. Without -JobListFile: build the job list from discovery args (the standard flow).
 //
-// Usage (build mode): ASDTool compilepsdbs -SODBPath=<file_or_dir> -OutputDir=<dir> -PluginDir=<dir>
+// Usage (build mode): ASDTool compilepsdbs -SODBPath=<file_or_dir> -OutputDir=<dir>
+//          (-PluginDir=<store_dir> | -PreviewPlugin=<dir>[;<dir>...])  (see setupcompilejobs)
 //          [-AdapterFamily=<name>] [-ABI=<uint64>]
 //          [-CompileProfileFile=<path>] [-Profile=<name>] [-LocalAdapter]
 //          [-ExistingManifest=<path>] [-RequireSameSODB] [-AllowCoverageLoss] [-WriteEmptyPSDB] (job-list input)

@@ -8,8 +8,9 @@ namespace ASDTool
 {
 
 //--------------------------------------------------------------------------------------------------
-// Discovery types. Populated by running D3D12StateObjectCompiler.exe in list-mode; consumed by
-// BuildCompileJobsForFamily and the profile filter in CompileJobBuilder.cpp.
+// Discovery types. Populated from the compiler plugin store manifest, or for preview plugins by
+// running D3D12StateObjectCompiler.exe in list-mode; consumed by BuildCompileJobsForFamily and the
+// profile filter in CompileJobBuilder.cpp.
 //--------------------------------------------------------------------------------------------------
 
 struct FAdapterFamily
@@ -22,8 +23,10 @@ struct FCompilerPlugin
 {
 	FString DllPath;
 	FString IHVName;           // e.g. "AMD"
-	FString CompilerVersion;   // folder name, e.g. "32.0.23027.2005"
+	FString CompilerVersion;   // store 'version' or preview folder name, e.g. "32.0.32015.2008"
 	TArray<FAdapterFamily> Families;
+	bool    bPrerelease = false; // Store version flagged prerelease; compiled only when a profile pins it
+	bool    bPreview = false;    // Given by -PreviewPlugin; the store is not loaded alongside it
 };
 
 struct FLocalAdapterInfo
@@ -37,10 +40,13 @@ struct FLocalAdapterInfo
 // Plugin + adapter discovery. Functions log on LogASDTool, return 0 on success.
 //--------------------------------------------------------------------------------------------------
 
-/** Find plugin DLLs and enumerate adapter families + ABI versions for each. Logs a one-line
- *  summary. */
+/** Load the compiler plugin store at PluginDir, or, when preview plugin folders are given, only
+ *  those folders (PluginDir is then ignored). A preview folder holds the vendor's
+ *  D3D12StateObjectCompilerPlugin.json; its adapter families are enumerated with `list --plugin`.
+ *  Two previews may not share an IHV/version. Logs a one-line summary. */
 int32 DiscoverAndEnumeratePlugins(
 	const FString& PluginDir,
+	const TArray<FString>& PreviewPluginDirs,
 	TArray<FCompilerPlugin>& OutPlugins);
 
 /** Query installed GPUs via `list --adapters` and log the ABI range for each match. */
