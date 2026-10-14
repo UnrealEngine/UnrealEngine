@@ -84,12 +84,10 @@ void FAnimNode_CustomProperty::InitializeProperties(const UObject* InSourceInsta
 				const FName& SourceName = SourcePropertyNames[Idx];
 				FProperty* SourceProperty = FindFProperty<FProperty>(SourceClass, SourceName);
 
-				if (SourceProperty
-#if WITH_EDITOR
-					// This type check can fail when anim blueprints are in an error state:
-					&& SourceProperty->SameType(DestProperty)
-#endif
-					)
+				// The types can differ when anim blueprints are in an error state, but also when the target class is switched at
+				// runtime to one whose same-named property has another type. Check in every build: PropagateInputProperties only
+				// checks the types in editor builds, so non-editor builds would copy the wrong number of bytes.
+				if (SourceProperty && SourceProperty->SameType(DestProperty))
 				{
 					SourceProperties.Add(SourceProperty);
 					DestProperties.Add(DestProperty);

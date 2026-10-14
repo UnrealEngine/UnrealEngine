@@ -177,7 +177,16 @@ void FAnimNode_LinkedAnimLayer::InitializeProperties(const UObject* InSourceInst
 			{
 				if(Function->InputPropertyData[InputPropertyIndex].Name == DestName)
 				{
-					DestProperties[DestPropertyIndex] = Function->InputPropertyData[InputPropertyIndex].ClassProperty;
+					FProperty* DestProperty = Function->InputPropertyData[InputPropertyIndex].ClassProperty;
+					const FProperty* SourceProperty = SourceProperties.IsValidIndex(DestPropertyIndex) ? SourceProperties[DestPropertyIndex] : nullptr;
+
+					// Like FAnimNode_CustomProperty::InitializeProperties, skip mismatched types (e.g. when anim blueprints are
+					// out of date or in an error state). PropagateInputProperties only checks the types in editor builds, so
+					// copying between them would write the wrong number of bytes.
+					if(DestProperty == nullptr || SourceProperty == nullptr || SourceProperty->SameType(DestProperty))
+					{
+						DestProperties[DestPropertyIndex] = DestProperty;
+					}
 					break;
 				}
 			}
