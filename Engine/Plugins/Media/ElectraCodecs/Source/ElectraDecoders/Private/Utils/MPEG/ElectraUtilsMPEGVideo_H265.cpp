@@ -1406,11 +1406,9 @@ namespace ElectraDecodersUtil
 				pps.num_ref_idx_l1_default_active_minus1 = br.ue_v();
 				RANGE_CHECK_FAILURE(pps.num_ref_idx_l1_default_active_minus1 <= 14, TEXT("num_ref_idx_l1_default_active_minus1"));
 				pps.init_qp_minus26 = br.se_v();
-				const FSequenceParameterSet* spsPtr = InSequenceParameterSets.Find(pps.pps_seq_parameter_set_id);
-				// A PPS may precede its SPS. In that case use the maximum supported bit depth here
-				// and validate against the active SPS when parsing a slice.
-				const int32 QpBdOffsetY = 6 * (spsPtr ? (int32)spsPtr->bit_depth_luma_minus8 : 8);
-				RANGE_CHECK_FAILURE(pps.init_qp_minus26 >= -(26 + QpBdOffsetY) && pps.init_qp_minus26 <= 25, TEXT("init_qp_minus26"));
+				// The referenced SPS may arrive or be replaced before this PPS is activated.
+				// Check the full supported bit-depth range here and the exact bound at slice parsing.
+				RANGE_CHECK_FAILURE(pps.init_qp_minus26 >= -(26 + 6 * 8) && pps.init_qp_minus26 <= 25, TEXT("init_qp_minus26"));
 				pps.constrained_intra_pred_flag = br.GetBits(1);
 				pps.transform_skip_enabled_flag = br.GetBits(1);
 				pps.cu_qp_delta_enabled_flag = br.GetBits(1);
@@ -1765,22 +1763,16 @@ namespace ElectraDecodersUtil
 						if (sps.long_term_ref_pics_present_flag)
 						{
 							const uint32 NumBits = FMath::CeilLogTwo(sps.num_long_term_ref_pics_sps);
-							if (sps.num_long_term_ref_pics_sps > 0)
-							{
-								OutSlice.num_long_term_sps = br.ue_v();
-								RANGE_CHECK_FAILURE(OutSlice.num_long_term_sps <= sps.num_long_term_ref_pics_sps, TEXT("num_long_term_sps"));
-							}
+							OutSlice.num_long_term_sps = sps.num_long_term_ref_pics_sps > 0 ? br.ue_v() : 0;
+							RANGE_CHECK_FAILURE(OutSlice.num_long_term_sps <= sps.num_long_term_ref_pics_sps, TEXT("num_long_term_sps"));
 							OutSlice.num_long_term_pics = br.ue_v();
 							OutSlice.long_term_ref.SetNum(OutSlice.num_long_term_sps + OutSlice.num_long_term_pics);
 							for(uint32 i=0; i<OutSlice.num_long_term_sps + OutSlice.num_long_term_pics; ++i)
 							{
 								if (i < OutSlice.num_long_term_sps)
 								{
-									if (sps.num_long_term_ref_pics_sps > 1)
-									{
-										OutSlice.long_term_ref[i].lt_idx_sps = br.GetBits(NumBits);
-										RANGE_CHECK_FAILURE(OutSlice.long_term_ref[i].lt_idx_sps < sps.num_long_term_ref_pics_sps, TEXT("lt_idx_sps"));
-									}
+									OutSlice.long_term_ref[i].lt_idx_sps = sps.num_long_term_ref_pics_sps > 1 ? br.GetBits(NumBits) : 0;
+									RANGE_CHECK_FAILURE(OutSlice.long_term_ref[i].lt_idx_sps < sps.num_long_term_ref_pics_sps, TEXT("lt_idx_sps"));
 									const auto& SPSLongTermRef = sps.long_term_ref_pics[OutSlice.long_term_ref[i].lt_idx_sps];
 									OutSlice.long_term_ref[i].poc_lsb_lt = SPSLongTermRef.lt_ref_pic_poc_lsb_sps;
 									OutSlice.long_term_ref[i].used_by_curr_pic_lt_flag = SPSLongTermRef.used_by_curr_pic_lt_sps_flag;
@@ -1918,7 +1910,7 @@ namespace ElectraDecodersUtil
 							{
 								uint32 num_ref_idx_lX_active_minus1 = nList == 0 ? OutSlice.num_ref_idx_l0_active_minus1 : OutSlice.num_ref_idx_l1_active_minus1;
 
-								// Absent weight deltas are inferred to be zero.
+								// Represent inferred default weights with zero deltas.
 								for(uint32 i=0; i<=num_ref_idx_lX_active_minus1; ++i)
 								{
 									OutSlice.pred_weight_table.delta_luma_weight_lX[nList][i] = 0;
