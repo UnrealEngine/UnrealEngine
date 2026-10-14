@@ -9,7 +9,7 @@
 #include "NessSave.h"
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessUObjectRuntime.h"
-#include "NessUeCoreBindings.h"
+#include "NessBindUECore.h"
 #include "Algo/Find.h"
 #include "Internationalization/Text.h"
 #include "Internationalization/TextKey.h"

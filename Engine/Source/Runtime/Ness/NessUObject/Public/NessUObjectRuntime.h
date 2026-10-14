@@ -6,7 +6,7 @@
 #include "NessDeclare.h"
 #include "NessIndexUE.h"
 #include "NessTypes.h"
-#include "NessUeCoreBindings.h"
+#include "NessBindUECore.h"
 #include "Containers/Map.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/Class.h"

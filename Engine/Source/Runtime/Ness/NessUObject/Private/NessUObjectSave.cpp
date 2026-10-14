@@ -7,7 +7,7 @@
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessUObjectPacketInternal.h"
 #include "NessUObjectRuntime.h"
-#include "NessUeCoreBindings.h"
+#include "NessBindUECore.h"
 #include "NessVisitDeclaration.h"
 #include "NessWrite.h"
 #include "Serialization/BufferWriter.h"

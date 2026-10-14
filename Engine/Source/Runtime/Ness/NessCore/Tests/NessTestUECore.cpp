@@ -19,7 +19,7 @@
 #include "NessSave.h"
 #include "NessVisualize.h"
 #include "NessWrite.h"
-#include "NessUeCoreBindings.h"
+#include "NessBindUECore.h"
 #include "Algo/Compare.h"
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"

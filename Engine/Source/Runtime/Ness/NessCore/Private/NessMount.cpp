@@ -23,7 +23,7 @@ const FStructSchema& FOptionalStructSchemaHandle::Resolve() const
 
 void FSchemaBatch::ValidateBounds(uint64 NumBytes) const
 {
-	static constexpr uint32 Alignment = FMath::Max(alignof(FStructSchema), alignof(FEnumSchema));
+	static constexpr uint64 Alignment = FMath::Max(alignof(FStructSchema), alignof(FEnumSchema));
 	check(IsAligned(this, Alignment));
 	check(sizeof(FSchemaBatch) + NumSchemas * sizeof(uint32) <= NestedScopesOffset);
 	check(NestedScopesOffset + NumNestedScopes * sizeof(FNestedScope) + NumParametricTypes * sizeof(FParametricType) <= NumBytes);

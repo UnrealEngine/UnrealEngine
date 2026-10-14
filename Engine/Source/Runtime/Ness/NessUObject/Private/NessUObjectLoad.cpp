@@ -9,7 +9,7 @@
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessUObjectPacketInternal.h"
 #include "NessUObjectRuntime.h"
-#include "NessUeCoreBindings.h"
+#include "NessBindUECore.h"
 #include "NessUpgrade.h"
 #include "NessVisitSchema.h"
 #include "Logging/StructuredLog.h"

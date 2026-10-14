@@ -19,7 +19,7 @@
 #include "NessSave.h"
 #include "NessUpgrade.h"
 #include "NessVisualize.h"
-#include "NessUeCoreBindings.h"
+#include "NessBindUECore.h"
 #include "NessWrite.h"
 #include "Containers/AnsiString.h"
 #include "Containers/Map.h"

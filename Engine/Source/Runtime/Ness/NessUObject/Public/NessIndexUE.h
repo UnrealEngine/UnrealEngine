@@ -3,7 +3,7 @@
 #pragma once
 
 #include "NessIndex.h"
-#include "NessUeCoreBindings.h"
+#include "NessBindUECore.h"
 #include "Containers/StaticArray.h"
 
 #define UE_API NESSUOBJECT_API
