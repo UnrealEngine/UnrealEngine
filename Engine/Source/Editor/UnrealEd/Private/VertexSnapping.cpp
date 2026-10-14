@@ -451,13 +451,20 @@ static TSharedPtr<FVertexIterator> MakeVertexIterator( UPrimitiveComponent* Comp
 	UStaticMeshComponent* SMC = Cast<UStaticMeshComponent>( Component );
 	if( SMC && SMC->GetStaticMesh())
 	{
-		return MakeShareable( new FStaticMeshVertexIterator( SMC ) );
+		// Check for valid render data (not yet streamed, etc)
+		UStaticMesh* StaticMesh = SMC->GetStaticMesh();
+		FStaticMeshRenderData* RenderData = StaticMesh->GetRenderData();
+		if( RenderData && RenderData->GetCurrentFirstLOD( StaticMesh->GetMinLODIdx() ) )
+		{
+			return MakeShared<FStaticMeshVertexIterator>( SMC );
+		}
 	}
 
 	UBrushComponent* BrushComponent = Cast<UBrushComponent>( Component );
-	if( BrushComponent && BrushComponent->Brush )
+	if( BrushComponent && BrushComponent->Brush && BrushComponent->Brush->Polys )
 	{
-		return MakeShareable( new FBrushVertexIterator( BrushComponent ) );
+		// FBrushVertexIterator dereferences Brush->Polys; a brush model without built geometry has none.
+		return MakeShared<FBrushVertexIterator>( BrushComponent );
 	}
 
 	USkinnedMeshComponent* SkinnedComponent = Cast<USkinnedMeshComponent>( Component );
