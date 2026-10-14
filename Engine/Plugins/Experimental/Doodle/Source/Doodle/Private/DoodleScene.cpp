@@ -7,9 +7,27 @@
 namespace UE::Doodle
 {
 
-void FDoodleScene::MarkDirty()
+FGuid FDoodleScene::GetGeometryChangeId() const
 {
+	return GeometryChangeId.IsValid()
+		? GeometryChangeId
+		: ChangeId;
+}
+
+void FDoodleScene::MarkDirty(ESceneChangeType InChangeType)
+{
+	if (InChangeType == ESceneChangeType::None)
+	{
+		return;
+	}
+
+	GeometryChangeId = GetGeometryChangeId();
 	ChangeId = FGuid::NewGuid();
+
+	if (EnumHasAnyFlags(InChangeType, ESceneChangeType::Geometry))
+	{
+		GeometryChangeId = ChangeId;
+	}
 }
 
 SIZE_T FDoodleScene::GetAllocatedSize() const

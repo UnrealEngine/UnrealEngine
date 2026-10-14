@@ -8,6 +8,7 @@
 #include "Math/Color.h"
 #include "Math/IntRect.h"
 #include "Math/MathFwd.h"
+#include "Math/TransformCalculus2D.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RHIResources.h"
 #include "RenderGraphUtils.h"
@@ -34,7 +35,7 @@ struct FGeometrySceneBuffers
 {
 	bool IsValid() const
 	{
-		return Positions.IsValid() && Colors.IsValid() && Indices.IsValid();
+		return Positions.IsValid() && Colors.IsValid() && PrimitiveIndices.IsValid() && Indices.IsValid();
 	}
 
 	/** Vertex positions of the scene */
@@ -42,6 +43,9 @@ struct FGeometrySceneBuffers
 
 	/** Vertex colors of the scene, parallel to the positions */
 	FBufferRHIRef Colors;
+
+	/** Index to the primitive of each vertex, parallel to the positions */
+	FBufferRHIRef PrimitiveIndices;
 
 	/** Triangle indices of the scene, addressing the scene's vertices */
 	FBufferRHIRef Indices;
@@ -65,6 +69,9 @@ struct FGeometryDraw
 {
 	/** Buffers of the scene the ranges draw from */
 	FGeometrySceneBuffers Buffers;
+
+	/** Transforms placing each primitive of the scene */
+	FShaderResourceViewRHIRef PrimitiveTransforms;
 
 	/** Triangle ranges to draw. Has to outlive the render pass, so is expected to be allocated by the graph. */
 	TConstArrayView<FGeometryIndexRange> Ranges;
@@ -122,11 +129,14 @@ void AddMSAACompositePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture*
 /** Resolves a multisampled single channel mask in a pixel shader, returning the single sampled texture to read it from. */
 FRDGTexture* AddMSAAMaskResolvePass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InMaskMSAA, const FSlateSceneDrawParams& InDrawParams);
 
-/** Adds the triangles of the geometry scene as lines (wireframe) into the given batched elements */
-void AddPrimitivesWireframe_RenderThread(FBatchedElements* InBatchedElements, const FGeometryScene& InGeometryScene, const FSlateSceneDrawParams& InDrawParams);
+/** Adds the triangles of the geometry scene as lines (wireframe) into the given batched elements, each primitive placed by its transform */
+void AddPrimitivesWireframe_RenderThread(FBatchedElements* InBatchedElements, const FGeometryScene& InGeometryScene, TConstArrayView<FTransform2f> InPrimitiveTransforms, const FSlateSceneDrawParams& InDrawParams);
 
 /** Uploads the geometry scene into buffers for the GPU to draw from. Returns invalid buffers when the scene has nothing to draw. */
 FGeometrySceneBuffers CreateGeometrySceneBuffers(FRHICommandListBase& InRHICmdList, const FGeometryScene& InGeometryScene);
+
+/** Uploads the transforms placing each primitive of a geometry scene for the GPU to read. Returns an invalid view when there are none. */
+FShaderResourceViewRHIRef CreatePrimitiveTransformsBuffer(FRHICommandListBase& InRHICmdList, TConstArrayView<FTransform2f> InPrimitiveTransforms);
 
 /** Returns the range drawing every triangle of the scene. The array allocation is tied to the graph. */
 TConstArrayView<FGeometryIndexRange> MakeSceneIndexRanges(FRDGBuilder& InGraphBuilder, const FGeometryScene& InGeometryScene);

@@ -32,6 +32,9 @@ struct FSlateSceneInstance
 	 */
 	TSharedRef<const FGeometryScene> GeometryScene = MakeShared<FGeometryScene>();
 
+	/** Places the primitives of the geometry scene, updated without rebuilding the geometry when only the scene transforms change */
+	FGeometryScenePlacement GeometryPlacement;
+
 	/** Caches the geometry scene primitives to skip geometry building on primitives that have not changed. */
 	FGeometryCache GeometryCache;
 
@@ -41,10 +44,13 @@ struct FSlateSceneInstance
 	/** Last draw parameters used for this instance. Used to determine whether the view point of the scene has changed. */
 	FSlateSceneDrawParams DrawParams;
 
-	/** Change id of the scene. Used to determine whether the structure of the scene has changed. */
+	/** Geometry change id of the scene the geometry was built from. Used to determine whether the geometry of the scene has changed. */
+	TOptional<FGuid> GeometryChangeId;
+
+	/** Change id of the scene the geometry was placed from. Used to determine whether anything of the scene has changed. */
 	mutable TOptional<FGuid> SceneChangeId;
 
-	/** Bounding box of the selection in the space the geometry was built in, or invalid if there is no selection */
+	/** Bounding box of the selection in the space the geometry is placed in, or invalid if there is no selection */
 	FBox2f SelectionBoundingBox;
 };
 

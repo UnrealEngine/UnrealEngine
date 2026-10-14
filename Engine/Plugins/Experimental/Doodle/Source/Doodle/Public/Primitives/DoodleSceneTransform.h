@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Math/TransformCalculus2D.h"
 #include "Math/Vector2D.h"
 #include "DoodleSceneTransform.generated.h"
 
@@ -23,6 +24,7 @@ struct FPrimitiveSceneTransform
 
 	/** Maps a point of built geometry to where this transform places it */
 	UE_API FVector2f TransformPoint(FVector2f InPoint) const;
+	UE_API FTransform2f ToTransform2f() const;
 };
 
 /** Contains all the scene transforms for drawing a primitive */

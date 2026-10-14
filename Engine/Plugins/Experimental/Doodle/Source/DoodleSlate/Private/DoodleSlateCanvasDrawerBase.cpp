@@ -16,7 +16,7 @@ void FSlateCanvasDrawerBase::SetDrawParams_RenderThread(FSlateSceneDrawParams In
 	DrawParams = MoveTemp(InDrawParams);
 }
 
-void FSlateCanvasDrawerBase::SetGeometryScene_RenderThread(TSharedRef<const FGeometryScene> InGeometryScene)
+void FSlateCanvasDrawerBase::SetGeometryScene_RenderThread(TSharedRef<const FGeometryScene> InGeometryScene, TArray<FTransform2f> InPrimitiveTransforms)
 {
 	// Guard against unexpected re-entry when using the GeometryScene. bGeometrySceneGuard is expected to always return false here.
 	if (!ensureMsgf(!bGeometrySceneGuard, TEXT("Tried to set GeometryScene while it is being processed by another function in this drawer")))
@@ -41,8 +41,39 @@ void FSlateCanvasDrawerBase::SetGeometryScene_RenderThread(TSharedRef<const FGeo
 		return;
 	}
 
+	// Every vertex looks up the transform of its primitive, so fewer transforms than primitives would be read out of bounds
+	if (!ensureMsgf(InPrimitiveTransforms.Num() == InGeometryScene->PrimitiveVertexStarts.Num()
+		, TEXT("Tried to set a GeometryScene with %d primitives against %d primitive transforms")
+		, InGeometryScene->PrimitiveVertexStarts.Num()
+		, InPrimitiveTransforms.Num()))
+	{
+		return;
+	}
+
 	GeometryScene = MoveTemp(InGeometryScene);
 	GeometrySceneBuffers = FGeometrySceneBuffers();
+
+	PrimitiveTransforms = MoveTemp(InPrimitiveTransforms);
+	PrimitiveTransformsBuffer.SafeRelease();
+}
+
+void FSlateCanvasDrawerBase::SetPrimitiveTransforms_RenderThread(TArray<FTransform2f> InPrimitiveTransforms)
+{
+	if (!ensureMsgf(!bGeometrySceneGuard, TEXT("Tried to set PrimitiveTransforms while GeometryScene is being processed by another function in this drawer")))
+	{
+		return;
+	}
+
+	if (!ensureMsgf(InPrimitiveTransforms.Num() == GeometryScene->PrimitiveVertexStarts.Num()
+		, TEXT("Tried to set %d primitive transforms against a GeometryScene with %d primitives")
+		, InPrimitiveTransforms.Num()
+		, GeometryScene->PrimitiveVertexStarts.Num()))
+	{
+		return;
+	}
+
+	PrimitiveTransforms = MoveTemp(InPrimitiveTransforms);
+	PrimitiveTransformsBuffer.SafeRelease();
 }
 
 const FGeometrySceneBuffers& FSlateCanvasDrawerBase::GetGeometrySceneBuffers_RenderThread(FRHICommandListBase& InRHICmdList)
@@ -52,6 +83,15 @@ const FGeometrySceneBuffers& FSlateCanvasDrawerBase::GetGeometrySceneBuffers_Ren
 		GeometrySceneBuffers = CreateGeometrySceneBuffers(InRHICmdList, GeometryScene.Get());
 	}
 	return GeometrySceneBuffers;
+}
+
+const FShaderResourceViewRHIRef& FSlateCanvasDrawerBase::GetPrimitiveTransformsBuffer_RenderThread(FRHICommandListBase& InRHICmdList)
+{
+	if (!PrimitiveTransformsBuffer.IsValid())
+	{
+		PrimitiveTransformsBuffer = CreatePrimitiveTransformsBuffer(InRHICmdList, PrimitiveTransforms);
+	}
+	return PrimitiveTransformsBuffer;
 }
 
 } // UE::Doodle

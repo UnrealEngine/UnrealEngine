@@ -142,7 +142,7 @@ bool OffsetPrimitives(FDoodleScene& InOutTargetScene, const TSet<FGuid>& InPrimi
 
 	if (bOffset)
 	{
-		InOutTargetScene.MarkDirty();
+		InOutTargetScene.MarkDirty(ESceneChangeType::Transform);
 	}
 	return bOffset;
 }
@@ -183,7 +183,7 @@ void ForEachBrushStyles(const FDoodleScene& InScene, TFunctionRef<void(const FDo
 
 void ForEachBrushStyles(FDoodleScene& OutTarget, const FDoodleScene& InSource, TFunctionRef<void(FDoodleBrushStyles&, const FDoodleBrushStyles&)> InFunc)
 {
-	if (OutTarget.GetChangeId() != InSource.GetChangeId() || !ensure(GetPrimitiveCount(OutTarget) == GetPrimitiveCount(InSource)))
+	if (OutTarget.GetGeometryChangeId() != InSource.GetGeometryChangeId() || !ensure(GetPrimitiveCount(OutTarget) == GetPrimitiveCount(InSource)))
 	{
 		return;
 	}
@@ -210,7 +210,7 @@ void ForEachSceneTransforms(const FDoodleScene& InScene, TFunctionRef<void(const
 
 void ForEachSceneTransforms(FDoodleScene& OutTarget, const FDoodleScene& InSource, TFunctionRef<void(FDoodleSceneTransforms&, const FDoodleSceneTransforms&)> InFunc)
 {
-	if (OutTarget.GetChangeId() != InSource.GetChangeId() || !ensure(GetPrimitiveCount(OutTarget) == GetPrimitiveCount(InSource)))
+	if (OutTarget.GetGeometryChangeId() != InSource.GetGeometryChangeId() || !ensure(GetPrimitiveCount(OutTarget) == GetPrimitiveCount(InSource)))
 	{
 		return;
 	}
@@ -226,7 +226,7 @@ void ForEachSceneTransforms(FDoodleScene& OutTarget, const FDoodleScene& InSourc
 
 void TransformScenePoints(FDoodleScene& OutTarget, const FDoodleScene& InSource, TFunctionRef<void(FVector2f&, FVector2f)> InTransform)
 {
-	if (OutTarget.GetChangeId() != InSource.GetChangeId() || !ensure(GetPrimitiveCount(OutTarget) == GetPrimitiveCount(InSource)))
+	if (OutTarget.GetGeometryChangeId() != InSource.GetGeometryChangeId() || !ensure(GetPrimitiveCount(OutTarget) == GetPrimitiveCount(InSource)))
 	{
 		return;
 	}
@@ -253,7 +253,7 @@ void TransformScenePoints(FDoodleScene& OutTarget, const FDoodleScene& InSource,
 
 void TransformSceneVectors(FDoodleScene& OutTarget, const FDoodleScene& InSource, TFunctionRef<void(FVector2f&, FVector2f)> InTransform)
 {
-	if (OutTarget.GetChangeId() != InSource.GetChangeId() || !ensure(GetPrimitiveCount(OutTarget) == GetPrimitiveCount(InSource)))
+	if (OutTarget.GetGeometryChangeId() != InSource.GetGeometryChangeId() || !ensure(GetPrimitiveCount(OutTarget) == GetPrimitiveCount(InSource)))
 	{
 		return;
 	}

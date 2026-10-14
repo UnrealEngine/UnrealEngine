@@ -101,6 +101,22 @@ int32 FindIndexWithId(TConstArrayView<FGuid> InIds, const FGuid& InId, int32& In
 	return INDEX_NONE;
 }
 
+/** Gets the bounding box of the given box once transformed */
+FBox2f TransformBox(const FTransform2f& InTransform, const FBox2f& InBox)
+{
+	if (!InBox.bIsValid)
+	{
+		return InBox;
+	}
+
+	FBox2f Box(ForceInit);
+	Box += InTransform.TransformPoint(InBox.Min);
+	Box += InTransform.TransformPoint(InBox.Max);
+	Box += InTransform.TransformPoint(FVector2f(InBox.Min.X, InBox.Max.Y));
+	Box += InTransform.TransformPoint(FVector2f(InBox.Max.X, InBox.Min.Y));
+	return Box;
+}
+
 /**
  * Registers the geometry functions of one primitive type and appends every primitive that type holds.
  * @tparam InPrimitives the FDoodleScene member holding the primitives of this type. Picks the geometry function overloads the type uses.
@@ -292,9 +308,9 @@ void BuildGeometryScene(FGeometryScene& OutGeometryScene, FGeometryCache& InOutC
 	OutGeometryScene.Triangles.Reset(TotalTriangleCount);
 	OutGeometryScene.PrimitiveTriangleStarts.SetNum(PrimitiveCount, EAllowShrinking::Yes);
 	OutGeometryScene.PrimitiveVertexStarts.SetNum(PrimitiveCount, EAllowShrinking::Yes);
-	OutGeometryScene.PrimitiveBoundingBoxes.SetNum(PrimitiveCount, EAllowShrinking::Yes);
+	OutGeometryScene.PrimitiveLocalBoundingBoxes.SetNum(PrimitiveCount, EAllowShrinking::Yes);
 
-	// Pass 1: Scene transform vertices, resolve their group ranges and colors, and add them to the geometry scene
+	// Pass 1: Add the vertices to the geometry scene, resolving their group ranges and colors
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
 	{
 		const FGeometryPrimitiveCache& Entry = InOutCache.Entries[PrimitiveIndex];
@@ -303,14 +319,7 @@ void BuildGeometryScene(FGeometryScene& OutGeometryScene, FGeometryCache& InOutC
 
 		const int32 SourceIndex = InPrimitives.Indices[PrimitiveIndex];
 
-		// Vertices
-		{
-			FPrimitiveSceneTransform SceneTransform = Invoke(InPrimitives.GetSceneTransformFunction(PrimitiveIndex), InScene, SourceIndex);
-			for (const FVector2f& Vertex : Entry.Vertices)
-			{
-				OutGeometryScene.Vertices.Add(SceneTransform.TransformPoint(Vertex));
-			}
-		}
+		OutGeometryScene.Vertices.Append(Entry.Vertices);
 
 		// Vertex Groups
 		{
@@ -334,7 +343,7 @@ void BuildGeometryScene(FGeometryScene& OutGeometryScene, FGeometryCache& InOutC
 
 	// Pass 2: Build bounding boxes from the vertices
 	int32 VertexOffset = 0;
-	for (const auto& [Entry, BoundingBox] : UE::Zip(AsConst(InOutCache.Entries), OutGeometryScene.PrimitiveBoundingBoxes))
+	for (const auto& [Entry, BoundingBox] : UE::Zip(AsConst(InOutCache.Entries), OutGeometryScene.PrimitiveLocalBoundingBoxes))
 	{
 		BoundingBox = FBox2f(ForceInit);
 		const int32 VertexEnd = VertexOffset + Entry.Vertices.Num();
@@ -363,20 +372,45 @@ void BuildGeometryScene(FGeometryScene& OutGeometryScene, FGeometryCache& InOutC
 	}
 }
 
-void ForEachOverlappingPrimitive(const FGeometryScene& InGeometryScene, const FGeometryPrimitives& InPrimitives, const FBox2f& InBox, TFunctionRef<bool(const FGuid&)> InFunc)
+void PlaceGeometryScenePrimitives(FGeometryScenePlacement& OutPlacement, const FGeometryScene& InGeometryScene, const FGeometryPrimitives& InPrimitives, const FDoodleScene& InScene)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UE::Doodle::PlaceGeometryScenePrimitives);
+
+	const int32 PrimitiveCount = InPrimitives.Num();
+
+	OutPlacement.PrimitiveTransforms.Reset(PrimitiveCount);
+	OutPlacement.PrimitiveBoundingBoxes.Reset(PrimitiveCount);
+
+	if (!ensure(InGeometryScene.PrimitiveLocalBoundingBoxes.Num() == PrimitiveCount))
+	{
+		return;
+	}
+
+	for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
+	{
+		const int32 SourceIndex = InPrimitives.Indices[PrimitiveIndex];
+		const FTransform2f Transform = Invoke(InPrimitives.GetSceneTransformFunction(PrimitiveIndex), InScene, SourceIndex).ToTransform2f();
+
+		OutPlacement.PrimitiveTransforms.Add(Transform);
+		OutPlacement.PrimitiveBoundingBoxes.Add(Private::TransformBox(Transform, InGeometryScene.PrimitiveLocalBoundingBoxes[PrimitiveIndex]));
+	}
+}
+
+void ForEachOverlappingPrimitive(const FGeometryScene& InGeometryScene, const FGeometryScenePlacement& InPlacement, const FGeometryPrimitives& InPrimitives, const FBox2f& InBox, TFunctionRef<bool(const FGuid&)> InFunc)
 {
 	if (!InBox.bIsValid)
 	{
 		return;
 	}
 
-	const TConstArrayView<FBox2f> BoundingBoxes = InGeometryScene.PrimitiveBoundingBoxes;
+	const TConstArrayView<FBox2f> BoundingBoxes = InPlacement.PrimitiveBoundingBoxes;
+	const TConstArrayView<FTransform2f> Transforms = InPlacement.PrimitiveTransforms;
 	const TConstArrayView<int32> TriangleStarts = InGeometryScene.PrimitiveTriangleStarts;
 	const TConstArrayView<FVector2f> Vertices = InGeometryScene.Vertices;
 	const TConstArrayView<FGeometryScene::FTriangle> Triangles = InGeometryScene.Triangles;
 
-	// BoundingBoxes, TriangleStarts and Ids should have matching count (as each index corresponds to a primitive)
-	if (!ensure(BoundingBoxes.Num() == InPrimitives.Ids.Num() && TriangleStarts.Num() == InPrimitives.Ids.Num()))
+	// BoundingBoxes, Transforms, TriangleStarts and Ids should have matching count (as each index corresponds to a primitive)
+	if (!ensure(BoundingBoxes.Num() == InPrimitives.Ids.Num() && Transforms.Num() == InPrimitives.Ids.Num() && TriangleStarts.Num() == InPrimitives.Ids.Num()))
 	{
 		return;
 	}
@@ -394,12 +428,15 @@ void ForEachOverlappingPrimitive(const FGeometryScene& InGeometryScene, const FG
 			continue;
 		}
 
+		const FTransform2f& Transform = Transforms[PrimitiveIndex];
 		const int32 TriangleStart = TriangleStarts[PrimitiveIndex];
 		const int32 TriangleEnd = TriangleStarts.IsValidIndex(PrimitiveIndex + 1) ? TriangleStarts[PrimitiveIndex + 1] : Triangles.Num();
 
 		for (const FGeometryScene::FTriangle& Triangle : Triangles.Slice(TriangleStart, TriangleEnd - TriangleStart))
 		{
-			Intersection.SetTriangle(UE::Geometry::FTriangle2f(Vertices[Triangle.A], Vertices[Triangle.B], Vertices[Triangle.C]));
+			Intersection.SetTriangle(UE::Geometry::FTriangle2f(Transform.TransformPoint(Vertices[Triangle.A])
+				, Transform.TransformPoint(Vertices[Triangle.B])
+				, Transform.TransformPoint(Vertices[Triangle.C])));
 			if (Intersection.Test())
 			{
 				if (!InFunc(InPrimitives.Ids[PrimitiveIndex]))

@@ -13,6 +13,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/EnumerateRange.h"
 #include "Misc/Zip.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RenderingThread.h"
 #include "Styling/StyleColors.h"
 
@@ -63,7 +64,7 @@ void UpdateSelectedPrimitives(FSlateSceneInstance& Instance, const TSet<FGuid>& 
 	TArray<int32> SelectedPrimitives;
 	SelectedPrimitives.Reserve(InSelectedIds.Num());
 
-	const TConstArrayView<FBox2f> BoundingBoxes = Instance.GeometryScene->PrimitiveBoundingBoxes;
+	const TConstArrayView<FBox2f> BoundingBoxes = Instance.GeometryPlacement.PrimitiveBoundingBoxes;
 
 	Instance.SelectionBoundingBox = FBox2f(ForceInit);
 	for (TConstEnumerateRef<FGuid> PrimitiveId : EnumerateRange(Instance.GeometryPrimitives.Ids))
@@ -89,8 +90,66 @@ void UpdateSelectedPrimitives(FSlateSceneInstance& Instance, const TSet<FGuid>& 
 }
 
 /**
+ * Builds the geometry of the scene through the given transform and places it, handing both to the drawer.
+ * The primitives are only gathered again when the geometry of the scene changed, rather than only the transform.
+ */
+void RebuildSceneGeometry(FSlateSceneInstance& Instance, const FDoodleScene& InSourceScene, const FViewTransform& InGeometryTransform, const FGeometryOptions& InOptions, bool bInGeometryChanged)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UE::Doodle::RebuildSceneGeometry);
+
+	if (bInGeometryChanged)
+	{
+		Instance.GeometryChangeId = InSourceScene.GetGeometryChangeId();
+		Instance.ViewScene = InSourceScene;
+		GatherGeometryScenePrimitives(Instance.GeometryPrimitives, InSourceScene);
+	}
+
+	Instance.SceneChangeId = InSourceScene.GetChangeId();
+
+	// Transform points and vectors from scene into TransformedScene
+	ViewTransformScene(Instance.ViewScene, InSourceScene, InGeometryTransform);
+
+	// Built into a scene of its own rather than over the last one, which the drawer may still be reading
+	const TSharedRef<FGeometryScene> GeometryScene = MakeShared<FGeometryScene>();
+	BuildGeometryScene(*GeometryScene, Instance.GeometryCache, Instance.GeometryPrimitives, Instance.ViewScene, InOptions);
+
+	Instance.GeometryScene = GeometryScene;
+
+	PlaceGeometryScenePrimitives(Instance.GeometryPlacement, *GeometryScene, Instance.GeometryPrimitives, Instance.ViewScene);
+
+	ENQUEUE_RENDER_COMMAND(DoodleSlateSceneGeometryUpdate)(
+		[CanvasDrawerWeak=Instance.CanvasDrawer->AsWeak(), GeometryScene=Instance.GeometryScene, PrimitiveTransforms=Instance.GeometryPlacement.PrimitiveTransforms](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			if (TSharedPtr<FSlateCanvasDrawerBase> Drawer = CanvasDrawerWeak.Pin())
+			{
+				Drawer->SetGeometryScene_RenderThread(MoveTemp(GeometryScene), MoveTemp(PrimitiveTransforms));
+			}
+		});
+}
+
+/** Places the geometry already built through the scene transforms of the scene, for when nothing else of the scene changed */
+void PlaceSceneGeometry(FSlateSceneInstance& Instance, const FDoodleScene& InSourceScene, const FViewTransform& InGeometryTransform)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UE::Doodle::PlaceSceneGeometry);
+
+	Instance.SceneChangeId = InSourceScene.GetChangeId();
+
+	ViewTransformSceneTransforms(Instance.ViewScene, InSourceScene, InGeometryTransform);
+	PlaceGeometryScenePrimitives(Instance.GeometryPlacement, *Instance.GeometryScene, Instance.GeometryPrimitives, Instance.ViewScene);
+
+	ENQUEUE_RENDER_COMMAND(DoodleSlateScenePlacementUpdate)(
+		[CanvasDrawerWeak=Instance.CanvasDrawer->AsWeak(), PrimitiveTransforms=Instance.GeometryPlacement.PrimitiveTransforms](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			if (TSharedPtr<FSlateCanvasDrawerBase> Drawer = CanvasDrawerWeak.Pin())
+			{
+				Drawer->SetPrimitiveTransforms_RenderThread(MoveTemp(PrimitiveTransforms));
+			}
+		});
+}
+
+/**
  * Paints the scene instance by first conditionally updating its elements.
- * Returns whether the geometry scene was rebuilt, which is what invalidates anything indexing into it.
+ * Returns whether the geometry scene was rebuilt or placed anew, which is what invalidates anything indexing into or bounding it.
  */
 bool PaintSceneInstance(FSlateWindowElementList& OutDrawElements
 	, FSlateSceneInstance& Instance
@@ -116,43 +175,28 @@ bool PaintSceneInstance(FSlateWindowElementList& OutDrawElements
 	InDrawParams.GeometryScale = ViewTransform.GetScalarScale();
 	InDrawParams.GeometryOffset = ViewTransform.TransformPoint(ViewTransform.GetViewBox().Position);
 
-	const bool bSceneStructureChanged = !Instance.SceneChangeId.IsSet() || InSourceScene.GetChangeId() != *Instance.SceneChangeId;
+	const bool bGeometryChanged = !Instance.GeometryChangeId.IsSet() || InSourceScene.GetGeometryChangeId() != *Instance.GeometryChangeId;
+	const bool bSceneChanged = !Instance.SceneChangeId.IsSet() || InSourceScene.GetChangeId() != *Instance.SceneChangeId;
 	const bool bGeometryTransformChanged = !Instance.GeometryTransform.IsSet() || !Instance.GeometryTransform->Equals(GeometryTransform);
 	const bool bDrawParamsChanged = !Instance.DrawParams.Equals(InDrawParams);
 
-	Instance.SceneChangeId = InSourceScene.GetChangeId();
+	// A scene whose geometry is unchanged only needs placing anew, as only its scene transforms changed
+	const bool bGeometryRebuilt = bGeometryChanged || bGeometryTransformChanged;
+	const bool bGeometryPlaced = !bGeometryRebuilt && bSceneChanged;
+
 	Instance.DrawParams = InDrawParams;
 	Instance.GeometryTransform = GeometryTransform;
 
-	if (bSceneStructureChanged)
-	{
-		Instance.ViewScene = InSourceScene;
-		GatherGeometryScenePrimitives(Instance.GeometryPrimitives, InSourceScene);
-	}
-
-	const bool bGeometryRebuilt = bSceneStructureChanged || bGeometryTransformChanged;
 	if (bGeometryRebuilt)
 	{
-		// Transform points and vectors from scene into TransformedScene
-		ViewTransformScene(Instance.ViewScene, InSourceScene, GeometryTransform);
-
-		// Built into a scene of its own rather than over the last one, which the drawer may still be reading
-		const TSharedRef<FGeometryScene> GeometryScene = MakeShared<FGeometryScene>();
-		BuildGeometryScene(*GeometryScene, Instance.GeometryCache, Instance.GeometryPrimitives, Instance.ViewScene, InOptions);
-
-		Instance.GeometryScene = GeometryScene;
-
-		ENQUEUE_RENDER_COMMAND(DoodleSlateSceneGeometryUpdate)(
-			[CanvasDrawerWeak=Instance.CanvasDrawer->AsWeak(), GeometryScene=Instance.GeometryScene](FRHICommandListImmediate& RHICmdList) mutable
-			{
-				if (TSharedPtr<FSlateCanvasDrawerBase> Drawer = CanvasDrawerWeak.Pin())
-				{
-					Drawer->SetGeometryScene_RenderThread(MoveTemp(GeometryScene));
-				}
-			});
+		RebuildSceneGeometry(Instance, InSourceScene, GeometryTransform, InOptions, bGeometryChanged);
+	}
+	else if (bGeometryPlaced)
+	{
+		PlaceSceneGeometry(Instance, InSourceScene, GeometryTransform);
 	}
 
-	if (bSceneStructureChanged || bGeometryTransformChanged || bDrawParamsChanged)
+	if (bGeometryRebuilt || bDrawParamsChanged)
 	{
 		ENQUEUE_RENDER_COMMAND(DoodleSlateSceneDrawParamsUpdate)(
 			[CanvasDrawerWeak=Instance.CanvasDrawer->AsWeak(), DrawParams=Instance.DrawParams](FRHICommandListImmediate& RHICmdList) mutable
@@ -166,7 +210,7 @@ bool PaintSceneInstance(FSlateWindowElementList& OutDrawElements
 
 	FSlateDrawElement::MakeCustom(OutDrawElements, InLayerId, Instance.CanvasDrawer);
 
-	return bGeometryRebuilt;
+	return bGeometryRebuilt || bGeometryPlaced;
 }
 
 /** Paints the selection box, given in the canvas' local space */
@@ -435,6 +479,7 @@ void SSlateCanvasImpl::ForEachPrimitiveOverlapping(const FBox2f& InLocalBox, TFu
 		bool bContinue = true;
 
 		ForEachOverlappingPrimitive(*SceneEntry.Instance.GeometryScene
+			, SceneEntry.Instance.GeometryPlacement
 			, SceneEntry.Instance.GeometryPrimitives
 			, Private::LocalBoxToGeometry(SceneEntry.Instance.DrawParams, InLocalBox)
 			, [&InFunc, &bContinue](const FGuid& InPrimitiveId)->bool
@@ -492,7 +537,7 @@ int32 SSlateCanvasImpl::OnPaint(const FPaintArgs& InArgs
 		FGeometryOptions GeometryOptions;
 		if (Private::PaintSceneInstance(OutDrawElements, SceneEntry.Instance, SceneObject->GetScene(), ViewBox, SceneDrawParams, GeometryOptions, ++InLayerId))
 		{
-			// The selection indexes into the geometry scene, so it only stays valid for the one it was taken against
+			// The selection indexes into the geometry scene and is bounded by its placement, so it only stays valid for those it was taken against
 			Private::UpdateSelectedPrimitives(SceneEntry.Instance, SelectedIds);
 		}
 	}

@@ -6,6 +6,9 @@
 /** Geometry space to clip space. */
 float4x4 CanvasTransform;
 
+/** Transform of each primitive into geometry space */
+Buffer<float2> PrimitiveTransforms;
+
 /** Multiplier on the vertex color. */
 float4 ColorScale;
 
@@ -15,9 +18,11 @@ float4 ColorOffset;
 /** Display gamma of the target. */
 float DisplayGamma;
 
-void MainVS(in float2 InPosition : ATTRIBUTE0, in float4 InColor : ATTRIBUTE1, out float4 OutColor : TEXCOORD0, out float4 OutPosition : SV_POSITION)
+void MainVS(in float2 InPosition : ATTRIBUTE0, in float4 InColor : ATTRIBUTE1, in uint InPrimitiveIndex : ATTRIBUTE2, out float4 OutColor : TEXCOORD0, out float4 OutPosition : SV_POSITION)
 {
-	OutPosition = mul(float4(InPosition, 0.0f, 1.0f), CanvasTransform);
+	const float2 Position = InPosition + PrimitiveTransforms[InPrimitiveIndex];
+
+	OutPosition = mul(float4(Position, 0.0f, 1.0f), CanvasTransform);
 	OutColor = InColor * ColorScale + ColorOffset;
 }
 

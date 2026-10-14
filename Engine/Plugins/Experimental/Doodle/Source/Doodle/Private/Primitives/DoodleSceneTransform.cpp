@@ -10,6 +10,11 @@ FVector2f FPrimitiveSceneTransform::TransformPoint(FVector2f InPoint) const
 	return InPoint + Offset;
 }
 
+FTransform2f FPrimitiveSceneTransform::ToTransform2f() const
+{
+	return FTransform2f(Offset);
+}
+
 FPrimitiveSceneTransform FDoodleSceneTransforms::GetSceneTransform(int32 InIndex) const
 {
 	if (!ensure(Offsets.IsValidIndex(InIndex)))

@@ -21,6 +21,7 @@
 #include "Math/Box2D.h"
 #include "Math/Color.h"
 #include "Math/RandomStream.h"
+#include "Math/TransformCalculus2D.h"
 #include "Math/Vector2D.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
@@ -731,6 +732,8 @@ bool FDoodleSceneSceneTransformTest::RunTest(const FString& InParameters)
 	Scene.Triangles  = MakeTriangles();
 	Scene.Arrows     = MakeArrows();
 
+	Scene.MarkDirty();
+
 	FGeometryPrimitives Primitives;
 	GatherGeometryScenePrimitives(Primitives, Scene);
 
@@ -740,7 +743,11 @@ bool FDoodleSceneSceneTransformTest::RunTest(const FString& InParameters)
 	FGeometryScene GeometryScene;
 	BuildGeometryScene(GeometryScene, Cache, Primitives, Scene, Options);
 
+	FGeometryScenePlacement Placement;
+	PlaceGeometryScenePrimitives(Placement, GeometryScene, Primitives, Scene);
+
 	bool bResult = TestGreaterThan(TEXT("Scene built vertices to offset"), GeometryScene.Vertices.Num(), 0);
+	bResult &= TestEqual(TEXT("Every primitive is placed"), Placement.PrimitiveTransforms.Num(), Primitives.Num());
 
 	TArray<uint32> GeometryHashes;
 	GeometryHashes.Reserve(Cache.Entries.Num());
@@ -750,6 +757,9 @@ bool FDoodleSceneSceneTransformTest::RunTest(const FString& InParameters)
 	}
 
 	const FGeometryScene BuiltScene = GeometryScene;
+	const FGeometryScenePlacement BuiltPlacement = Placement;
+	const FGuid BuiltChangeId = Scene.GetChangeId();
+	const FGuid BuiltGeometryChangeId = Scene.GetGeometryChangeId();
 
 	TSet<FGuid> PrimitiveIds;
 	ForEachPrimitiveDescs(Scene,
@@ -761,11 +771,14 @@ bool FDoodleSceneSceneTransformTest::RunTest(const FString& InParameters)
 			}
 		});
 
-	// Offset primitives. The expectation is that this does not change geometry hashes and only the geometry scene vertices are offset by this amount.
+	// Offset primitives. The expectation is that this leaves the geometry as is, and only the placement of the primitives is offset by this amount.
 	const FVector2f Offset(13.f, -7.f);
 	bResult &= TestTrue(TEXT("Every primitive was offset"), OffsetPrimitives(Scene, PrimitiveIds, Offset));
+	bResult &= TestTrue(TEXT("Offsetting changes the change id"), Scene.GetChangeId() != BuiltChangeId);
+	bResult &= TestTrue(TEXT("Offsetting keeps the geometry change id"), Scene.GetGeometryChangeId() == BuiltGeometryChangeId);
 
 	BuildGeometryScene(GeometryScene, Cache, Primitives, Scene, Options);
+	PlaceGeometryScenePrimitives(Placement, GeometryScene, Primitives, Scene);
 
 	bResult &= TestEqual(TEXT("Rebuild keeps the vertex count"), GeometryScene.Vertices.Num(), BuiltScene.Vertices.Num());
 	bResult &= TestEqual(TEXT("Rebuild keeps the triangle count"), GeometryScene.Triangles.Num(), BuiltScene.Triangles.Num());
@@ -786,15 +799,24 @@ bool FDoodleSceneSceneTransformTest::RunTest(const FString& InParameters)
 	const int32 VertexCount = FMath::Min(GeometryScene.Vertices.Num(), BuiltScene.Vertices.Num());
 	for (int32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
 	{
-		bResult &= TestTrue(*FString::Printf(TEXT("Vertex %d moved by the offset"), VertexIndex)
-			, GeometryScene.Vertices[VertexIndex].Equals(BuiltScene.Vertices[VertexIndex] + Offset));
+		bResult &= TestTrue(*FString::Printf(TEXT("Vertex %d is unchanged by the offset"), VertexIndex)
+			, GeometryScene.Vertices[VertexIndex].Equals(BuiltScene.Vertices[VertexIndex]));
 	}
 
-	const int32 BoxCount = FMath::Min(GeometryScene.PrimitiveBoundingBoxes.Num(), BuiltScene.PrimitiveBoundingBoxes.Num());
+	const int32 TransformCount = FMath::Min(Placement.PrimitiveTransforms.Num(), BuiltPlacement.PrimitiveTransforms.Num());
+	for (int32 TransformIndex = 0; TransformIndex < TransformCount; ++TransformIndex)
+	{
+		const FVector2f Translation(Placement.PrimitiveTransforms[TransformIndex].GetTranslation());
+		const FVector2f BuiltTranslation(BuiltPlacement.PrimitiveTransforms[TransformIndex].GetTranslation());
+
+		bResult &= TestTrue(*FString::Printf(TEXT("Transform %d moved by the offset"), TransformIndex), Translation.Equals(BuiltTranslation + Offset));
+	}
+
+	const int32 BoxCount = FMath::Min(Placement.PrimitiveBoundingBoxes.Num(), BuiltPlacement.PrimitiveBoundingBoxes.Num());
 	for (int32 BoxIndex = 0; BoxIndex < BoxCount; ++BoxIndex)
 	{
-		const FBox2f& Box = GeometryScene.PrimitiveBoundingBoxes[BoxIndex];
-		const FBox2f& BuiltBox = BuiltScene.PrimitiveBoundingBoxes[BoxIndex];
+		const FBox2f& Box = Placement.PrimitiveBoundingBoxes[BoxIndex];
+		const FBox2f& BuiltBox = BuiltPlacement.PrimitiveBoundingBoxes[BoxIndex];
 
 		bResult &= TestTrue(*FString::Printf(TEXT("Bounding box %d keeps its validity"), BoxIndex), Box.bIsValid == BuiltBox.bIsValid);
 
@@ -1237,6 +1259,40 @@ bool FDoodleLassosVariableWidthTest::RunTest(const FString& InParameters)
 		bResult &= Private::TestNoOverlap(this, FilledBuilt, Case.Name, OptionsStr);
 		bResult &= Private::TestGeometry(this, FilledLassos, Case.Name, Options);
 	}
+
+	return bResult;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDoodleSceneChangeIdTest, "VirtualProduction.Doodle.Primitives.Geometry.ChangeIds", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FDoodleSceneChangeIdTest::RunTest(const FString& InParameters)
+{
+	FDoodleScene Scene;
+	Scene.MarkDirty();
+
+	bool bResult = TestTrue(TEXT("A change gives the scene a change id"), Scene.GetChangeId().IsValid());
+	bResult &= TestTrue(TEXT("An unknown change is a geometry change"), Scene.GetGeometryChangeId() == Scene.GetChangeId());
+
+	const FGuid GeometryChangeId = Scene.GetGeometryChangeId();
+
+	Scene.MarkDirty(ESceneChangeType::Transform);
+	bResult &= TestTrue(TEXT("A transform change changes the change id"), Scene.GetChangeId() != GeometryChangeId);
+	bResult &= TestTrue(TEXT("A transform change keeps the geometry change id"), Scene.GetGeometryChangeId() == GeometryChangeId);
+
+	const FGuid ChangeId = Scene.GetChangeId();
+
+	Scene.MarkDirty(ESceneChangeType::None);
+	bResult &= TestTrue(TEXT("No change keeps the change id"), Scene.GetChangeId() == ChangeId);
+	bResult &= TestTrue(TEXT("No change keeps the geometry change id"), Scene.GetGeometryChangeId() == GeometryChangeId);
+
+	Scene.MarkDirty(ESceneChangeType::Unknown);
+	bResult &= TestTrue(TEXT("An unknown change after a transform change changes the change id"), Scene.GetChangeId() != ChangeId);
+	bResult &= TestTrue(TEXT("An unknown change after a transform change changes the geometry change id"), Scene.GetGeometryChangeId() != GeometryChangeId);
+
+	Scene.MarkDirty(ESceneChangeType::Geometry);
+	bResult &= TestTrue(TEXT("A geometry change changes the geometry change id"), Scene.GetGeometryChangeId() == Scene.GetChangeId());
+
+	Scene.MarkDirty(ESceneChangeType::Transform | ESceneChangeType::Geometry);
+	bResult &= TestTrue(TEXT("A transform and geometry change changes the geometry change id"), Scene.GetGeometryChangeId() == Scene.GetChangeId());
 
 	return bResult;
 }

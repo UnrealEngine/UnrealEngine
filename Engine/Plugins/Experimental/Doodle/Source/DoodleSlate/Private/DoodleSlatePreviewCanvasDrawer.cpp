@@ -54,7 +54,7 @@ void FSlatePreviewCanvasDrawer::AddWireframePass_RenderThread(FRDGBuilder& InGra
 	const FGeometryScene& GeometrySceneRef = GeometryScene.Get();
 
 	FBatchedElements* const BatchedElements = InGraphBuilder.AllocObject<FBatchedElements>();
-	AddPrimitivesWireframe_RenderThread(BatchedElements, GeometrySceneRef, DrawParams);
+	AddPrimitivesWireframe_RenderThread(BatchedElements, GeometrySceneRef, PrimitiveTransforms, DrawParams);
 
 	FMeshPassProcessorRenderState RenderState;
 	RenderState.SetDepthStencilState(TStaticDepthStencilState</*DepthWrite*/false, CF_Always>::GetRHI());
@@ -106,6 +106,7 @@ void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InG
 	ClaimOnceRenderState.StencilRef = ClaimOnceValue;
 
 	const FGeometrySceneBuffers& Buffers = GetGeometrySceneBuffers_RenderThread(InGraphBuilder.RHICmdList);
+	const FShaderResourceViewRHIRef& TransformsBuffer = GetPrimitiveTransformsBuffer_RenderThread(InGraphBuilder.RHICmdList);
 
 	// One primitive per pass, each clearing the claims the last one left.
 	// Passes are not shared, as that would union primitives into each other instead of letting them blend.
@@ -113,6 +114,7 @@ void FSlatePreviewCanvasDrawer::AddPrimitivePasses_RenderThread(FRDGBuilder& InG
 	{
 		FGeometryDraw Draw;
 		Draw.Buffers = Buffers;
+		Draw.PrimitiveTransforms = TransformsBuffer;
 		Draw.Ranges = MakePrimitiveIndexRanges(InGraphBuilder, GeometrySceneRef, TConstArrayView<int32>(&PrimitiveIndex, 1));
 		Draw.ColorScale = FLinearColor(1.f, 1.f, 1.f, DrawParams.GlobalOpacity);
 

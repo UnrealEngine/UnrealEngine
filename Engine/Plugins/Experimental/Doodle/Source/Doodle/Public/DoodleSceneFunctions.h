@@ -51,19 +51,19 @@ UE_API void ForEachPrimitiveDescs(const FDoodleScene& InScene, TFunctionRef<void
 /** Visits the brush styles of each primitive container structure of the scene. */
 UE_API void ForEachBrushStyles(const FDoodleScene& InScene, TFunctionRef<void(const FDoodleBrushStyles&)> InFunc);
 
-/** Visits the brush styles of each primitive container structure of the scene. Requires target and source to have the same change id. */
+/** Visits the brush styles of each primitive container structure of the scene. Requires target and source to have the same geometry change id. */
 UE_API void ForEachBrushStyles(FDoodleScene& OutTarget, const FDoodleScene& InSource, TFunctionRef<void(FDoodleBrushStyles&, const FDoodleBrushStyles&)> InFunc);
 
 /** Visits the scene transforms of each primitive container structure of the scene. */
 UE_API void ForEachSceneTransforms(const FDoodleScene& InScene, TFunctionRef<void(const FDoodleSceneTransforms&)> InFunc);
 
-/** Visits the scene transforms of each primitive container structure of the scene. Requires target and source to have the same change id. */
+/** Visits the scene transforms of each primitive container structure of the scene. Requires target and source to have the same geometry change id. */
 UE_API void ForEachSceneTransforms(FDoodleScene& OutTarget, const FDoodleScene& InSource, TFunctionRef<void(FDoodleSceneTransforms&, const FDoodleSceneTransforms&)> InFunc);
 
-/** Transforms the points in a source scene to a target with the given transform functor */
+/** Transforms the points in a source scene to a target with the given transform functor. Requires target and source to have the same geometry change id. */
 UE_API void TransformScenePoints(FDoodleScene& OutTarget, const FDoodleScene& InSource, TFunctionRef<void(FVector2f&, FVector2f)> InTransform);
 
-/** Transforms the vectors in a source scene to a target with the given transform functor */
+/** Transforms the vectors in a source scene to a target with the given transform functor. Requires target and source to have the same geometry change id. */
 UE_API void TransformSceneVectors(FDoodleScene& OutTarget, const FDoodleScene& InSource, TFunctionRef<void(FVector2f&, FVector2f)> InTransform);
 
 } // UE::Doodle

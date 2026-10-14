@@ -94,6 +94,7 @@ IMPLEMENT_GLOBAL_SHADER(FDoodleMSAAResolveMaskPS, "/Plugin/Doodle/Private/Doodle
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDoodleGeometryParameters,)
 	SHADER_PARAMETER(FMatrix44f, CanvasTransform)
+	SHADER_PARAMETER_SRV(Buffer<float2>, PrimitiveTransforms)
 	SHADER_PARAMETER(FLinearColor, ColorScale)
 	SHADER_PARAMETER(FLinearColor, ColorOffset)
 	SHADER_PARAMETER(float, DisplayGamma)
@@ -137,6 +138,7 @@ public:
 		FVertexDeclarationElementList Elements;
 		Elements.Add(FVertexElement(/*StreamIndex*/0, /*Offset*/0, VET_Float2, /*AttributeIndex*/0, sizeof(FVector2f)));
 		Elements.Add(FVertexElement(/*StreamIndex*/1, /*Offset*/0, VET_Float4, /*AttributeIndex*/1, sizeof(FLinearColor)));
+		Elements.Add(FVertexElement(/*StreamIndex*/2, /*Offset*/0, VET_UInt, /*AttributeIndex*/2, sizeof(uint32)));
 		VertexDeclarationRHI = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
 	}
 	virtual void ReleaseRHI() override
@@ -186,6 +188,29 @@ bool IsValidPrimitiveIndex(const FGeometryScene& InGeometryScene, int32 InPrimit
 {
 	return InGeometryScene.PrimitiveVertexStarts.IsValidIndex(InPrimitiveIndex)
 		&& InGeometryScene.PrimitiveTriangleStarts.IsValidIndex(InPrimitiveIndex);
+}
+
+/** Gets the primitive of each vertex of the scene */
+TArray<uint32> MakeVertexPrimitiveIndices(const FGeometryScene& InGeometryScene)
+{
+	const TConstArrayView<int32> VertexStarts = InGeometryScene.PrimitiveVertexStarts;
+	const int32 VertexCount = InGeometryScene.Vertices.Num();
+
+	TArray<uint32> PrimitiveIndices;
+	PrimitiveIndices.SetNumZeroed(VertexCount);
+
+	for (int32 PrimitiveIndex = 0; PrimitiveIndex < VertexStarts.Num(); ++PrimitiveIndex)
+	{
+		const int32 VertexStart = FMath::Clamp(VertexStarts[PrimitiveIndex], 0, VertexCount);
+		const int32 VertexEnd = VertexStarts.IsValidIndex(PrimitiveIndex + 1) ? FMath::Clamp(VertexStarts[PrimitiveIndex + 1], VertexStart, VertexCount) : VertexCount;
+
+		for (int32 VertexIndex = VertexStart; VertexIndex < VertexEnd; ++VertexIndex)
+		{
+			PrimitiveIndices[VertexIndex] = static_cast<uint32>(PrimitiveIndex);
+		}
+	}
+
+	return PrimitiveIndices;
 }
 
 } // Anonymous namespace
@@ -351,23 +376,31 @@ FRDGTexture* AddMSAAMaskResolvePass_RenderThread(FRDGBuilder& InGraphBuilder, FR
 	return MaskResolve;
 }
 
-void AddPrimitivesWireframe_RenderThread(FBatchedElements* InBatchedElements, const FGeometryScene& InGeometryScene, const FSlateSceneDrawParams& InDrawParams)
+void AddPrimitivesWireframe_RenderThread(FBatchedElements* InBatchedElements, const FGeometryScene& InGeometryScene, TConstArrayView<FTransform2f> InPrimitiveTransforms, const FSlateSceneDrawParams& InDrawParams)
 {
 	InBatchedElements->AddReserveLines(InGeometryScene.Triangles.Num() * 3); // 3 lines per triangle
 
-	auto GetPoint = [&InDrawParams, &InGeometryScene](int32 InIndex)
-		{
-			const FVector4f Position = Private::MakeVertexPosition(InGeometryScene.Vertices[InIndex], InDrawParams);
-			return FVector(Position.X, Position.Y, 0.f);
-		};
-
 	constexpr FLinearColor WireframeColor(0.5f, 0.5f, 0.5f, 1.f);
 
-	for (const FGeometryScene::FTriangle& Triangle : InGeometryScene.Triangles)
+	for (int32 PrimitiveIndex = 0; PrimitiveIndex < InPrimitiveTransforms.Num() && Private::IsValidPrimitiveIndex(InGeometryScene, PrimitiveIndex); ++PrimitiveIndex)
 	{
-		InBatchedElements->AddLine(GetPoint(Triangle.A), GetPoint(Triangle.B), WireframeColor, FHitProxyId());
-		InBatchedElements->AddLine(GetPoint(Triangle.B), GetPoint(Triangle.C), WireframeColor, FHitProxyId());
-		InBatchedElements->AddLine(GetPoint(Triangle.C), GetPoint(Triangle.A), WireframeColor, FHitProxyId());
+		const FTransform2f& Transform = InPrimitiveTransforms[PrimitiveIndex];
+
+		auto GetPoint = [&InDrawParams, &InGeometryScene, &Transform](int32 InIndex)
+			{
+				const FVector4f Position = Private::MakeVertexPosition(Transform.TransformPoint(InGeometryScene.Vertices[InIndex]), InDrawParams);
+				return FVector(Position.X, Position.Y, 0.f);
+			};
+
+		const int32 TriangleStart = InGeometryScene.PrimitiveTriangleStarts[PrimitiveIndex];
+		const int32 TriangleEnd = Private::GetPrimitiveTriangleEnd(InGeometryScene, PrimitiveIndex);
+
+		for (const FGeometryScene::FTriangle& Triangle : TConstArrayView<FGeometryScene::FTriangle>(InGeometryScene.Triangles).Slice(TriangleStart, TriangleEnd - TriangleStart))
+		{
+			InBatchedElements->AddLine(GetPoint(Triangle.A), GetPoint(Triangle.B), WireframeColor, FHitProxyId());
+			InBatchedElements->AddLine(GetPoint(Triangle.B), GetPoint(Triangle.C), WireframeColor, FHitProxyId());
+			InBatchedElements->AddLine(GetPoint(Triangle.C), GetPoint(Triangle.A), WireframeColor, FHitProxyId());
+		}
 	}
 }
 
@@ -391,9 +424,40 @@ FGeometrySceneBuffers CreateGeometrySceneBuffers(FRHICommandListBase& InRHICmdLi
 	FGeometrySceneBuffers Buffers;
 	Buffers.Positions = RHIResourceUtils::CreateVertexBufferFromArray(InRHICmdList, TEXT("DoodleGeometryPositions"), EBufferUsageFlags::Static, MakeConstArrayView(InGeometryScene.Vertices));
 	Buffers.Colors = RHIResourceUtils::CreateVertexBufferFromArray(InRHICmdList, TEXT("DoodleGeometryColors"), EBufferUsageFlags::Static, MakeConstArrayView(InGeometryScene.VertexColors));
+	Buffers.PrimitiveIndices = RHIResourceUtils::CreateVertexBufferFromArray(InRHICmdList, TEXT("DoodleGeometryPrimitiveIndices"), EBufferUsageFlags::Static, MakeConstArrayView(Private::MakeVertexPrimitiveIndices(InGeometryScene)));
 	Buffers.Indices = RHIResourceUtils::CreateIndexBufferFromArray(InRHICmdList, TEXT("DoodleGeometryIndices"), EBufferUsageFlags::Static, Private::ViewTrianglesAsIndices(InGeometryScene.Triangles));
 	Buffers.NumVertices = static_cast<uint32>(InGeometryScene.Vertices.Num());
 	return Buffers;
+}
+
+FShaderResourceViewRHIRef CreatePrimitiveTransformsBuffer(FRHICommandListBase& InRHICmdList, TConstArrayView<FTransform2f> InPrimitiveTransforms)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UE::Doodle::CreatePrimitiveTransformsBuffer);
+
+	if (InPrimitiveTransforms.IsEmpty())
+	{
+		return {};
+	}
+
+	// Laid out as DoodleGeometry.usf reads PrimitiveTransforms, which only has a translation per primitive
+	TArray<FVector2f> PackedTransforms;
+	PackedTransforms.Reserve(InPrimitiveTransforms.Num());
+
+	for (const FTransform2f& Transform : InPrimitiveTransforms)
+	{
+		ensureMsgf(Transform.GetMatrix().IsIdentity(), TEXT("Doodle primitive transforms are uploaded as translations only. Upload their matrix too, and read it in DoodleGeometry.usf."));
+		PackedTransforms.Emplace(Transform.GetTranslation());
+	}
+
+	const FBufferRHIRef Buffer = RHIResourceUtils::CreateVertexBufferFromArray(InRHICmdList
+		, TEXT("DoodlePrimitiveTransforms")
+		, EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource
+		, MakeConstArrayView(PackedTransforms));
+
+	return InRHICmdList.CreateShaderResourceView(Buffer
+		, FRHIViewDesc::CreateBufferSRV()
+			.SetType(FRHIViewDesc::EBufferType::Typed)
+			.SetFormat(PF_G32R32F));
 }
 
 TConstArrayView<FGeometryIndexRange> MakeSceneIndexRanges(FRDGBuilder& InGraphBuilder, const FGeometryScene& InGeometryScene)
@@ -465,7 +529,7 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 	, const FSlateSceneDrawParams& InDrawParams
 	, float InDisplayGamma)
 {
-	if (!InDraw.Buffers.IsValid() || InDraw.Ranges.IsEmpty())
+	if (!InDraw.Buffers.IsValid() || !InDraw.PrimitiveTransforms.IsValid() || InDraw.Ranges.IsEmpty())
 	{
 		return;
 	}
@@ -477,6 +541,7 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 
 	Private::FDoodleGeometryParameters* const PassParams = InGraphBuilder.AllocParameters<Private::FDoodleGeometryParameters>();
 	PassParams->CanvasTransform = Private::MakeCanvasTransform(InDrawParams);
+	PassParams->PrimitiveTransforms = InDraw.PrimitiveTransforms.GetReference();
 	PassParams->ColorScale = InDraw.ColorScale;
 	PassParams->ColorOffset = InDraw.ColorOffset;
 	PassParams->DisplayGamma = InDisplayGamma;
@@ -513,6 +578,7 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 
 			RHICmdList.SetStreamSource(/*StreamIndex*/0, InDraw.Buffers.Positions, /*Offset*/0);
 			RHICmdList.SetStreamSource(/*StreamIndex*/1, InDraw.Buffers.Colors, /*Offset*/0);
+			RHICmdList.SetStreamSource(/*StreamIndex*/2, InDraw.Buffers.PrimitiveIndices, /*Offset*/0);
 
 			for (const FGeometryIndexRange& Range : InDraw.Ranges)
 			{

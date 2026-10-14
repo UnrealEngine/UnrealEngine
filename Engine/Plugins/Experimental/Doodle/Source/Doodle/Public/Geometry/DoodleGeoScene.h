@@ -8,6 +8,7 @@
 #include "Math/Box2D.h"
 #include "Math/Color.h"
 #include "Math/MathFwd.h"
+#include "Math/TransformCalculus2D.h"
 #include "Misc/Guid.h"
 #include "Primitives/DoodleSceneTransform.h"
 
@@ -51,7 +52,7 @@ struct FGeometryPrimitives
 
 	/**
 	 * Reads the scene transform the geometry the matching FBuildGeometry produces is placed through.
-	 * FBuildGeometry and FHashGeometry must not read it, so that moving a primitive re-uses its cached geometry instead of rebuilding it.
+	 * FBuildGeometry and FHashGeometry must not read it, so that moving a primitive re-uses its geometry instead of rebuilding it.
 	 */
 	using FGetSceneTransform = FPrimitiveSceneTransform(*)(const FDoodleScene& InScene, int32 InPrimitiveIndex);
 
@@ -104,13 +105,14 @@ struct FGeometryPrimitives
 	/** Pointers to functions to hash the geometry. Used to determine whether geometry data has changed. */
 	TFunctionTable<FHashGeometry> HashGeometryFunctions{};
 
-	/** Pointers to functions to read the scene transform applied to the built geometry */
+	/** Pointers to functions to read the scene transform placing the built geometry */
 	TFunctionTable<FGetSceneTransform> GetSceneTransformFunctions{};
 
 	/** Pointers to functions to read the colors the built geometry's vertex roles resolve to */
 	TFunctionTable<FGetVertexColors> GetVertexColorsFunctions{};
 };
 
+/** Geometry of every primitive of a scene. */
 struct FGeometryScene
 {
 	/**
@@ -126,9 +128,9 @@ struct FGeometryScene
 	TArray<int32> PrimitiveVertexStarts;
 
 	/** Bounding boxes of each primitive */
-	TArray<FBox2f> PrimitiveBoundingBoxes;
+	TArray<FBox2f> PrimitiveLocalBoundingBoxes;
 
-	/** All the vertices in the scene */
+	/** All the vertices in the scene, each in its primitive's own space. See FGeometryScenePlacement. */
 	TArray<FVector2f> Vertices;
 
 	/** All the vertex colors in the scene, parallel to Vertices. */
@@ -142,6 +144,16 @@ struct FGeometryScene
 	};
 	/** All the triangles in the scene */
 	TArray<FTriangle> Triangles;
+};
+
+/** Places the primitives of a geometry scene. Updated on its own when only the scene transforms of the primitives change. */
+struct FGeometryScenePlacement
+{
+	/** Transform of each primitive's geometry into the space of the scene */
+	TArray<FTransform2f> PrimitiveTransforms;
+
+	/** Bounding box of each primitive once placed */
+	TArray<FBox2f> PrimitiveBoundingBoxes;
 };
 
 /** Caches the geometry of a single primitive */
@@ -189,13 +201,16 @@ UE_API void BuildGeometryScene(FGeometryScene& OutGeometryScene, const FGeometry
  */
 UE_API void BuildGeometryScene(FGeometryScene& OutGeometryScene, FGeometryCache& InOutCache, const FGeometryPrimitives& InPrimitives, const FDoodleScene& InScene, const FGeometryOptions& InOptions);
 
+/** Places the primitives of the geometry scene through the scene transforms of the scene the geometry was built from. */
+UE_API void PlaceGeometryScenePrimitives(FGeometryScenePlacement& OutPlacement, const FGeometryScene& InGeometryScene, const FGeometryPrimitives& InPrimitives, const FDoodleScene& InScene);
+
 /**
  * Invokes the given functor for the ids of the primitives that overlap with the given box.
  * The primitives are iterated in reverse draw order.
  * If the functor returns false, the operation is stopped (early return).
- * The box should be in the same space as the geometry scene.
+ * The box should be in the space the placement places the primitives in.
  */
-UE_API void ForEachOverlappingPrimitive(const FGeometryScene& InGeometryScene, const FGeometryPrimitives& InPrimitives, const FBox2f& InBox, TFunctionRef<bool(const FGuid&)> InFunc);
+UE_API void ForEachOverlappingPrimitive(const FGeometryScene& InGeometryScene, const FGeometryScenePlacement& InPlacement, const FGeometryPrimitives& InPrimitives, const FBox2f& InBox, TFunctionRef<bool(const FGuid&)> InFunc);
 
 } // UE::Doodle
 

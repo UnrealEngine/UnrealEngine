@@ -92,7 +92,7 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 			RenderState.SetDepthStencilState(DepthStencilState);
 
 			FBatchedElements* const BatchedElements = InGraphBuilder.AllocObject<FBatchedElements>();
-			AddPrimitivesWireframe_RenderThread(BatchedElements, GeometrySceneRef, DrawParams);
+			AddPrimitivesWireframe_RenderThread(BatchedElements, GeometrySceneRef, PrimitiveTransforms, DrawParams);
 
 			AddBatchedElementsPass_RenderThread(InGraphBuilder
 				, RDG_EVENT_NAME("DoodleSceneWireframe")
@@ -112,6 +112,7 @@ void FSlateCanvasDrawer::Draw_RenderThread(FRDGBuilder& InGraphBuilder, const FD
 
 			FGeometryDraw Draw;
 			Draw.Buffers = GetGeometrySceneBuffers_RenderThread(InGraphBuilder.RHICmdList);
+			Draw.PrimitiveTransforms = GetPrimitiveTransformsBuffer_RenderThread(InGraphBuilder.RHICmdList);
 			Draw.Ranges = MakeSceneIndexRanges(InGraphBuilder, GeometrySceneRef);
 			Draw.ColorScale = FLinearColor(1.f, 1.f, 1.f, DrawParams.GlobalOpacity);
 
@@ -166,6 +167,7 @@ void FSlateCanvasDrawer::AddSelectionOutlinePass_RenderThread(FRDGBuilder& InGra
 
 		FGeometryDraw Draw;
 		Draw.Buffers = GetGeometrySceneBuffers_RenderThread(InGraphBuilder.RHICmdList);
+		Draw.PrimitiveTransforms = GetPrimitiveTransformsBuffer_RenderThread(InGraphBuilder.RHICmdList);
 		Draw.Ranges = MakePrimitiveIndexRanges(InGraphBuilder, GeometrySceneRef, SelectedPrimitives);
 		Draw.ColorScale = FLinearColor::Transparent;
 		Draw.ColorOffset = FLinearColor::White;

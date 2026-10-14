@@ -12,7 +12,7 @@ namespace UE::Doodle
 
 void ViewTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSource, const FViewTransform& InViewTransform)
 {
-	if (OutTarget.GetChangeId() != InSource.GetChangeId() || !ensure(GetPrimitiveCount(OutTarget) == GetPrimitiveCount(InSource)))
+	if (OutTarget.GetGeometryChangeId() != InSource.GetGeometryChangeId() || !ensure(GetPrimitiveCount(OutTarget) == GetPrimitiveCount(InSource)))
 	{
 		return;
 	}
@@ -38,6 +38,11 @@ void ViewTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSource, c
 			}
 		});
 
+	ViewTransformSceneTransforms(OutTarget, InSource, InViewTransform);
+}
+
+void ViewTransformSceneTransforms(FDoodleScene& OutTarget, const FDoodleScene& InSource, const FViewTransform& InViewTransform)
+{
 	// A scene transform's offset is a displacement vector of the built geometry
 	ForEachSceneTransforms(OutTarget, InSource,
 		[&InViewTransform](FDoodleSceneTransforms& OutTransforms, const FDoodleSceneTransforms& InTransforms)
@@ -51,7 +56,7 @@ void ViewTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSource, c
 
 void ViewInverseTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSource, const FViewTransform& InViewTransform)
 {
-	if (OutTarget.GetChangeId() != InSource.GetChangeId() || !ensure(GetPrimitiveCount(OutTarget) == GetPrimitiveCount(InSource)))
+	if (OutTarget.GetGeometryChangeId() != InSource.GetGeometryChangeId() || !ensure(GetPrimitiveCount(OutTarget) == GetPrimitiveCount(InSource)))
 	{
 		return;
 	}

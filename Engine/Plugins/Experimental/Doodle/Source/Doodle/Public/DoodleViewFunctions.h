@@ -15,13 +15,20 @@ struct FViewTransform;
 
 /** 
  * Transforms the source scene in view box space into the target scene in viewport space according to the given view transform.
- * The target must be a copy of the source. In other words, the change ids must match (i.e. have the same structure). 
+ * The target must be a copy of the source's geometry. In other words, the geometry change ids must match (i.e. have the same structure).
  */
 UE_API void ViewTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSource, const FViewTransform& InViewTransform);
 
 /**
+ * Transforms only the scene transforms of the source scene in view box space into the target scene in viewport space.
+ * For a target already view transformed from the source, when nothing but the scene transforms changed since.
+ * The target must be a copy of the source's geometry. In other words, the geometry change ids must match (i.e. have the same structure).
+ */
+UE_API void ViewTransformSceneTransforms(FDoodleScene& OutTarget, const FDoodleScene& InSource, const FViewTransform& InViewTransform);
+
+/**
  * Transforms the source scene in viewport space into the target scene in view box space according to the given view transform.
- * The target must be a copy of the source. In other words, the change ids must match (i.e. have the same structure). 
+ * The target must be a copy of the source's geometry. In other words, the geometry change ids must match (i.e. have the same structure).
  */
 UE_API void ViewInverseTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSource, const FViewTransform& InViewTransform);
 
