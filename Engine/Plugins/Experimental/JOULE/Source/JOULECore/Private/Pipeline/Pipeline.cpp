@@ -130,7 +130,8 @@ JOULE::EMeshFeatures JOULE::ToInternalMesh(const FJOULEMesh& In, FMesh& OutMesh)
 		OutMesh.Origin(Vert) = Vert;
 	}
 
-	return OutMesh.ComputeFeatures();
+	// Reduce reads only the rest positions and faces, and builds the features of its own output
+	return OutMesh.ValidateRest();
 }
 
 void JOULE::RepairAndReduce(const FBuildContext& Ctx, FMesh& Mesh)
@@ -143,6 +144,9 @@ void JOULE::RepairAndReduce(const FBuildContext& Ctx, FMesh& Mesh)
 	Options.MaxError = Settings.Reduce.MaxError;
 	Options.FeatureSpreadDeg = Settings.Reduce.FeatureSpreadDeg;
 	Options.FeatureFacesPerRegion = Settings.Reduce.FeatureFacesPerRegion;
+	Options.ClusterCells = Settings.Reduce.ClusterCells;
+	Options.ClusterMinComponentFaces = Settings.Reduce.ClusterMinComponentFaces;
+	Options.Mode = Settings.Reduce.Mode;
 
 	ReduceMesh(Mesh, Options);
 

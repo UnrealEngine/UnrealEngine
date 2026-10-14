@@ -11,6 +11,7 @@
 #include "JOULECore/Internal/JOULE/Lattice/FieldLattice.h"
 #include "JOULECore/Internal/JOULE/Mesh/Mesh.h"
 #include "JOULECore/Internal/JOULE/Transfer/BackProject/CoarseSeamGraph.h"
+#include "JOULECore/Internal/JOULE/Transfer/BackProject/CoarseAssembly.h"
 #include "JOULECore/Internal/JOULE/Transfer/BackProject/ComponentMatch.h"
 #include "JOULECore/Internal/JOULE/Transfer/BackProject/CutRetriangulate.h"
 #include "JOULECore/Internal/JOULE/Transfer/BackProject/CutWorkMesh.h"
@@ -116,27 +117,6 @@ struct FFieldTransferStats
 	int32 GuardCount[GFieldTransferGuardKinds] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 };
 
-struct FNppCoarseAssembly
-{
-	/** Rest positions */
-	JOULE::MatX Rest;
-
-	/** Solved UVs */
-	JOULE::MatX Uv;
-
-	/** Faces */
-	JOULE::MatXi F;
-
-	/** Per vertex: chart id */
-	JOULE::VecXi Chart;
-
-	/** Whether the coarse map itself is free of inverted faces */
-	bool bPreInjective = true;
-
-	/** Which of the three cases it is, for the log */
-	const char* Label = "";
-};
-
 struct FNppSeamCutBuild
 {
 	/** The fine mesh with the seam torn into it */
@@ -197,7 +177,7 @@ struct FNppSeamCutBuild
 	int32 NumCollapsed = 0;
 };
 
-static FNppCoarseAssembly AssembleCoarse(const JOULE::FSolvedChartSet& Set)
+JOULE::FNppCoarseAssembly JOULE::AssembleCoarse(const FSolvedChartSet& Set)
 {
 	FNppCoarseAssembly Out;
 
@@ -271,7 +251,7 @@ static FNppCoarseAssembly AssembleCoarse(const JOULE::FSolvedChartSet& Set)
 	return Out;
 }
 
-static void FillSource(const FNppCoarseAssembly& Coarse, JOULE::FJOULEResult& Out)
+void JOULE::FillSource(const FNppCoarseAssembly& Coarse, FJOULEResult& Out)
 {
 	const int32 VertCount = static_cast<int32>(Coarse.Rest.rows());
 	const int32 FaceCount = static_cast<int32>(Coarse.F.rows());
@@ -589,7 +569,7 @@ static void BuildSeamCut(JOULE::FCoarseSeamGraph& Seams, const std::vector<doubl
 	Build.SecSectors = FPlatformTime::Seconds() - Mark;
 }
 
-static JOULE::FFieldTransferSource BuildFieldTransferSource(const JOULE::FBuildContext& Ctx, JOULE::FSolvedChartSet& Set,
+JOULE::FFieldTransferSource JOULE::BuildFieldTransferSource(const FBuildContext& Ctx, FSolvedChartSet& Set,
                                                             const FNppCoarseAssembly& Coarse, int32& OutSkippedPieces)
 {
 	JOULE::FFieldTransferSource Out;
@@ -1168,7 +1148,7 @@ static void DisplaceOntoField(const JOULE::FSeamCutMesh& Cut, const std::vector<
 	}
 }
 
-static void RunFieldTransfer(const JOULE::FSeamCutMesh& Cut, const std::vector<double>& TriSense, const FNppCoarseAssembly& Coarse,
+static void RunFieldTransfer(const JOULE::FSeamCutMesh& Cut, const std::vector<double>& TriSense, const JOULE::FNppCoarseAssembly& Coarse,
                              const JOULE::FFieldTransferSource& Source, JOULE::FSeamUvAssigner& Assigner,
                              double DenormInvScale, FFieldTransferStats& Stats)
 {

@@ -833,5 +833,14 @@ void JOULE::ExportResultField(const FBuildContext& Ctx, FSolvedChartSet& Set, co
 
 	Result.Field = ExportField(Ctx, Surface, SourceBoundaryEdges, Carried, Determined, DilateDistance, Ctx.Config.Field.DilateUVWeldTolerance,
 		Ctx.Config.Field.bDilateFillUndetermined);
-	ProbeExportedField(Result, DenormScale);
+
+	// Volumetric transfer reads its uvs off this field, the gap is zero by construction
+	switch (Ctx.Config.Run.TransferMode)
+	{
+	case EJOULETransferMode::VolumetricApproximate:
+		break;
+	default:
+		ProbeExportedField(Result, DenormScale);
+		break;
+	}
 }

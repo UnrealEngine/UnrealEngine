@@ -5,6 +5,26 @@
 #include "CoreMinimal.h"
 #include "JouleConfig.generated.h"
 
+UENUM()
+enum class EJOULETransferMode : uint8
+{
+	/** Conformal projection, requires ReduceMode::Feature to avoid folds */
+	Projection,
+	
+	/** Just uses the volumetric lattice for immediate transfers, fast, but inaccurate */
+	VolumetricApproximate
+};
+
+UENUM()
+enum class EJOULEReduceMode : uint8
+{
+	/** Preserves features to projection conformance, accurate but slow */
+	Feature,
+	
+	/** Approximate cluster reduction, fast but destructive */
+	ClusterApproximate
+};
+
 USTRUCT()
 struct FJOULERunConfig
 {
@@ -50,6 +70,10 @@ struct FJOULERunConfig
 	UPROPERTY(EditAnywhere, Category = "Run")
 	bool bFieldConsistentTransfer = true;
 
+	/** How the solved coarse map reaches the fine mesh */
+	UPROPERTY(EditAnywhere, Category = "Run")
+	EJOULETransferMode TransferMode = EJOULETransferMode::Projection;
+
 	/**
 	 * Per-half size cap, in MiB, on the back-transfer geometry streamed to the viewer ("xfer" events). The fine
 	 * half is the whole output mesh -- 24 B/vert + 16 B/tri, so ~50 MiB at 1M verts -- and it lives for the
@@ -92,6 +116,18 @@ struct FJOULEReduceConfig
 	/** Fine faces per target region before the spread cap */
 	UPROPERTY(EditAnywhere, Category = "Reduce")
 	double FeatureFacesPerRegion = 169.7275;
+
+	/** Which reducer builds the coarse mesh */
+	UPROPERTY(EditAnywhere, Category = "Reduce")
+	EJOULEReduceMode Mode = EJOULEReduceMode::Feature;
+
+	/** Grid cells along the longest bbox axis of the cluster reduce */
+	UPROPERTY(EditAnywhere, Category = "Reduce")
+	int32 ClusterCells = 64;
+
+	/** Coarse components with fewer faces are dropped by the cluster reduce */
+	UPROPERTY(EditAnywhere, Category = "Reduce")
+	int32 ClusterMinComponentFaces = 20;
 };
 
 USTRUCT()
@@ -583,9 +619,19 @@ struct FJOULEConfig
 	FJOULEConfig Preview() const
 	{
 		FJOULEConfig Config = *this;
-		Config.Run.GeomIter *= 0.75f;
+		Config.Run.GeomIter = 45;
 		Config.Run.MaxCuts = 0;
 		Config.Hoist.bEnabled = false;
+		Config.Reduce.Mode = EJOULEReduceMode::ClusterApproximate;
+		Config.Run.TransferMode = EJOULETransferMode::VolumetricApproximate;
+		Config.Run.bFieldConsistentTransfer = false;
+		Config.Lattice.MaxDepth = 5;
+		Config.Lattice.FieldSamplesTotal = 2048;
+		Config.Round.MaxRounds = 2;
+		Config.Blend.LateSpringRounds = 1;
+		Config.AirMesh.MaxPts = 100;
+		Config.Field.bDilate = false;
+		Config.Field.bPostProcess = false;
 		return Config;
 	}
 

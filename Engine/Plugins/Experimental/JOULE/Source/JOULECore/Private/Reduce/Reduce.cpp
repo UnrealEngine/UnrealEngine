@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "JOULECore/Internal/JOULE/Reduce/Reduce.h"
+#include "JOULECore/Internal/JOULE/Reduce/ClusterReduce.h"
 #include "JOULECore/Internal/JOULE/Core/EdgeKey.h"
 #include "JOULECore/Internal/JOULE/Core/Geometry.h"
 #include "JOULECore/Internal/JOULE/Core/JOULE.h"
@@ -1450,40 +1451,9 @@ static int32 ConditionSlivers(JOULE::FCollapseEngine& Engine)
 	return NumOps;
 }
 
-void JOULE::ReduceMesh(FMesh& Mesh, const FReduceOptions& Options)
+/** The feature path: repair and condition the fine mesh, normalise, partition by features and decimate; false when nothing is left */
+static bool RepairAndFeatureReduce(JOULE::FWorkMesh& Work, const JOULE::FReduceOptions& Options, const JOULE::Vec3& Center, double Diag, int32& OutConditioned, int32& OutCollapses)
 {
-	const double RunStart = ElapsedSeconds();
-	const int32 NumVerts0 = Mesh.NumVerts();
-	const int32 NumFaces0 = Mesh.NumFaces();
-
-	if (NumVerts0 == 0 || NumFaces0 == 0)
-	{
-		return;
-	}
-
-	FWorkMesh Work;
-	Work.Pos.resize(NumVerts0);
-	for (int32 Vert = 0; Vert < NumVerts0; Vert++)
-	{
-		Work.Pos[Vert] = Mesh.VRest.row(Vert).transpose();
-	}
-
-	Work.Tri.resize(static_cast<size_t>(NumFaces0) * 3);
-	for (int32 Face = 0; Face < NumFaces0; Face++)
-	{
-		for (int32 k = 0; k < 3; k++)
-		{
-			Work.Tri[3 * Face + k] = Mesh.F(Face, k);
-		}
-	}
-
-	Work.FDead.assign(NumFaces0, 0);
-
-	const Vec3 BoxLo = Mesh.VRest.colwise().minCoeff().transpose();
-	const Vec3 BoxHi = Mesh.VRest.colwise().maxCoeff().transpose();
-	const Vec3 Center = (BoxLo + BoxHi) * 0.5;
-	const double Diag = (BoxHi - BoxLo).norm();
-
 	// Repair in the order each stage's input is ready: fuse what is coincident (manifold-gated),
 	// separate what the source fused, agree on a winding, close the sub-tolerance cracks, split the
 	// zero-area slits
@@ -1520,13 +1490,13 @@ void JOULE::ReduceMesh(FMesh& Mesh, const FReduceOptions& Options)
 	Work.BuildIncidence();
 	Work.BuildComponents();
 
-	FCollapseRules ConditionRules;
+	JOULE::FCollapseRules ConditionRules;
 	ConditionRules.BorderEps = std::numeric_limits<double>::max();
 	ConditionRules.AreaFloor = GSliverDegenerateArea;
 
 	int32 ConditionedPre = 0;
 	{
-		FCollapseEngine Engine(Work, ConditionRules);
+		JOULE::FCollapseEngine Engine(Work, ConditionRules);
 		ConditionedPre = ConditionSlivers(Engine);
 	}
 
@@ -1541,7 +1511,7 @@ void JOULE::ReduceMesh(FMesh& Mesh, const FReduceOptions& Options)
 
 	// Normalized frame from here: coordinates near +-0.5 keep the quadric accumulation, which squares
 	// positions, well away from cancellation
-	for (Vec3& Point : Work.Pos)
+	for (JOULE::Vec3& Point : Work.Pos)
 	{
 		Point = (Point - Center) * (1.0 / Diag);
 	}
@@ -1554,13 +1524,68 @@ void JOULE::ReduceMesh(FMesh& Mesh, const FReduceOptions& Options)
 
 	if (NumLive == 0)
 	{
-		return;
+		return false;
 	}
 
 	// Partition by normal variation and decimate within the regions under their own envelope
-	FFeatureReduceStats FeatureStats;
-	FeatureReduce(Work, Options, FeatureStats);
-	const int32 Collapses = static_cast<int32>(FeatureStats.Collapses);
+	JOULE::FFeatureReduceStats FeatureStats;
+	JOULE::FeatureReduce(Work, Options, FeatureStats);
+	OutConditioned = ConditionedPre;
+	OutCollapses = static_cast<int32>(FeatureStats.Collapses);
+
+	return true;
+}
+
+void JOULE::ReduceMesh(FMesh& Mesh, const FReduceOptions& Options)
+{
+	const double RunStart = ElapsedSeconds();
+	const int32 NumVerts0 = Mesh.NumVerts();
+	const int32 NumFaces0 = Mesh.NumFaces();
+
+	if (NumVerts0 == 0 || NumFaces0 == 0)
+	{
+		return;
+	}
+
+	FWorkMesh Work;
+	Work.Pos.resize(NumVerts0);
+	for (int32 Vert = 0; Vert < NumVerts0; Vert++)
+	{
+		Work.Pos[Vert] = Mesh.VRest.row(Vert).transpose();
+	}
+
+	Work.Tri.resize(static_cast<size_t>(NumFaces0) * 3);
+	for (int32 Face = 0; Face < NumFaces0; Face++)
+	{
+		for (int32 k = 0; k < 3; k++)
+		{
+			Work.Tri[3 * Face + k] = Mesh.F(Face, k);
+		}
+	}
+
+	Work.FDead.assign(NumFaces0, 0);
+
+	const Vec3 BoxLo = Mesh.VRest.colwise().minCoeff().transpose();
+	const Vec3 BoxHi = Mesh.VRest.colwise().maxCoeff().transpose();
+	const Vec3 Center = (BoxLo + BoxHi) * 0.5;
+	const double Diag = (BoxHi - BoxLo).norm();
+
+	// The approximate mode clusters the raw input and cleans the small coarse itself; the feature path repairs the fine mesh first
+	int32 ConditionedPre = 0;
+	int32 Collapses = 0;
+	FClusterReduceStats ClusterStats;
+	switch (Options.Mode)
+	{
+	case EJOULEReduceMode::ClusterApproximate:
+		ClusterReduce(Work, Options, Center, Diag, ClusterStats);
+		break;
+	default:
+		if (!RepairAndFeatureReduce(Work, Options, Center, Diag, ConditionedPre, Collapses))
+		{
+			return;
+		}
+		break;
+	}
 
 	Work.InvalidateEdgePartners();
 	Work.BuildIncidence();

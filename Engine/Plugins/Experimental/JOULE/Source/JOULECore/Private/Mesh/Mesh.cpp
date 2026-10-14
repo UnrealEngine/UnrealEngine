@@ -269,6 +269,24 @@ JOULE::EMeshFeatures JOULE::FMesh::ComputeFeatures()
 	return EMeshFeatures::Ok;
 }
 
+JOULE::EMeshFeatures JOULE::FMesh::ValidateRest() const
+{
+	const int32 FaceCount = NumFaces();
+	for (int32 Tri = 0; Tri < FaceCount; ++Tri)
+	{
+		const Vec3 P1 = VRest.row(F(Tri, 0));
+		const Vec3 P2 = VRest.row(F(Tri, 1));
+		const Vec3 P3 = VRest.row(F(Tri, 2));
+		if (0.5 * (P2 - P1).cross(P3 - P1).norm() < GDegenerateRestArea)
+		{
+			JOULE_LOG(Warning, Mesh, "Degenerate rest triangle %d", Tri);
+			return EMeshFeatures::DegenerateRestTriangle;
+		}
+	}
+
+	return EMeshFeatures::Ok;
+}
+
 void JOULE::FMesh::ComputeFeaturesEps(double Eps)
 {
 	BuildConnectivity(*this);

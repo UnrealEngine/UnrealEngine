@@ -103,6 +103,9 @@ namespace JOULE
 		EMeshFeatures ComputeFeatures();
 		void ComputeFeaturesEps(double Eps);
 
+		/** The rest-triangle check of ComputeFeatures alone, no connectivity or features built */
+		EMeshFeatures ValidateRest() const;
+
 		/** Check if any inverted */
 		bool CheckInversion() const;
 	};

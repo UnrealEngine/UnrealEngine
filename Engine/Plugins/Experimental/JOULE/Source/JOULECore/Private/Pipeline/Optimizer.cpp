@@ -12,6 +12,7 @@
 #include "JOULECore/Internal/JOULE/Pipeline/VizTransfer.h"
 #include "JOULECore/Internal/JOULE/Projection/Projection.h"
 #include "JOULECore/Internal/JOULE/Transfer/BackProject.h"
+#include "JOULECore/Internal/JOULE/Transfer/VolumetricTransfer.h"
 #include "JOULECore/Internal/JOULE/Viz/VizEvents.h"
 #include "JOULE/Core/JouleConfig.h"
 #include "JOULE/Viz/JouleVizCapture.h"
@@ -36,6 +37,7 @@ JOULE::FJOULEOutcome JOULE::JOULEOptimize(const FJOULEMesh& InputMesh, const FJO
 	}
 
 	const FBuildContext Ctx(Config, Cancel);
+	const double TimeStart = FPlatformTime::Seconds();
 
 	FJOULEMesh NormalizedMesh = InputMesh;
 	const FRunFrame Frame = FRunFrame::Normalize(NormalizedMesh);
@@ -65,7 +67,6 @@ JOULE::FJOULEOutcome JOULE::JOULEOptimize(const FJOULEMesh& InputMesh, const FJO
 	FDeferDoneSink DeferDone(Rec);
 	FVizSink* PipeRec = Rec ? &DeferDone : nullptr;
 
-	const double TimeStart = FPlatformTime::Seconds();
 	FCutPipelineParams Params;
 	Params.Res = Config.Run.Res;
 	Params.MaxCuts = Config.Run.MaxCuts;
@@ -112,7 +113,16 @@ JOULE::FJOULEOutcome JOULE::JOULEOptimize(const FJOULEMesh& InputMesh, const FJO
 		return Outcome;
 	}
 
-	BackProject(Ctx, NormalizedMesh, Pipe.Set, Result, Frame);
+	switch (Ctx.Config.Run.TransferMode)
+	{
+	case EJOULETransferMode::VolumetricApproximate:
+		VolumetricTransfer(Ctx, NormalizedMesh, Pipe.Set, Result, Frame);
+		break;
+	default:
+		BackProject(Ctx, NormalizedMesh, Pipe.Set, Result, Frame);
+		break;
+	}
+
 	const double TimeTransfer = FPlatformTime::Seconds();
 
 	if (CancelRequested(Ctx))

@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "JOULE/Core/JouleConfig.h"
+#include "HAL/Platform.h"
+
 namespace JOULE
 {
 	struct FMesh;
@@ -19,6 +22,15 @@ namespace JOULE
 
 		/** Fine faces per target region before the spread cap */
 		double FeatureFacesPerRegion = 169.7275;
+
+		/** Which reducer builds the coarse mesh */
+		EJOULEReduceMode Mode = EJOULEReduceMode::Feature;
+
+		/** Grid cells along the longest bbox axis of the cluster reduce */
+		int32 ClusterCells = 64;
+
+		/** Coarse components with fewer faces are dropped by the cluster reduce */
+		int32 ClusterMinComponentFaces = 20;
 	};
 
 	void ReduceMesh(FMesh& Mesh, const FReduceOptions& Options);
