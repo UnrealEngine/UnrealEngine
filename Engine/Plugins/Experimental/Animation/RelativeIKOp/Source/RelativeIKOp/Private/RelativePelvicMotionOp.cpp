@@ -159,7 +159,7 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 	
 	// NOTE: baked pair data is already populated, but we compute runtime data later
 	const FRelativeBodyGraphData& GraphData = (bUseBakedData) ? BakeGraphData : RuntimeGraphData;
-	const FRelativeBodyFrameData& FrameData = (bUseBakedData) ? BakeFrameData : RuntimeFrameData;
+
 	
 	// Reset Frame bone constraints
 	FrameBoneConstraints.Reset();
@@ -225,19 +225,32 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 
 	// Setup pinned prop bones in target using pin bone settings
 	PreupdateTargetPins(TargetPoseOverlay, InProcessor, InSourceGlobalPose);
+    		
+	// Copy/or just "init" active edge data only to use for pair constraints
+	ActiveFrameData.LocalPairPts.SetNumUninitialized(2*NodeTargetContainer.NumActiveEdges());
+	if (bUseBakedData)
+	{
+		// Just copy from baked data
+		for (int32 ActiveEdgeIdx : NodeTargetContainer.GetActiveEdges())
+		{
+			const int32 EdgeIdx = NodeTargetContainer.GetEdgeIdx(ActiveEdgeIdx);
+			ActiveFrameData.LocalPairPts[2*ActiveEdgeIdx+0] = BakeFrameData.LocalPairPts[2*EdgeIdx+0];
+			ActiveFrameData.LocalPairPts[2*ActiveEdgeIdx+1] = BakeFrameData.LocalPairPts[2*EdgeIdx+1];
+		}
+	}
 	
 	// Setup context for constraint computations/solver
 	FRelativeConstraintsContext SolverContext = {
 		InSourceGlobalPose,
 		TargetPoseOverlay,
 		GraphData,
-		FrameData,
+		ActiveFrameData,
 		NodeTargetContainer,
 		NodeFrameData,
 		EdgeFrameData,
 		NodeDeltaData
 	};
-    		
+
 	// Update bone goals to relative IK positions
 	TArray<FRelativeConstraintSolveResult> SolveDeltas;
 #if WITH_EDITOR
@@ -249,7 +262,7 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		{
 			// TODO: Also need runtime setup, such as pin-bounds loaded in here (or update in target pin update above)
 			// Compute runtime floor points for constraint solver
-			ComputeRuntimePairData(RuntimeFrameData, GraphData, InSourceGlobalPose, SourceScale);
+			ComputeRuntimePairData(ActiveFrameData, GraphData, InSourceGlobalPose, SourceScale);
 		}
 		
 		FQuat FloorOrient;
@@ -274,8 +287,8 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		};
 		
 		// Compute retarget local space pairs
-		TArray<double> FloorWeights;
-		ComputePairConstraints(FrameBoneConstraints, FloorWeights, SolverContext, ComputeParams, SourceScale);
+		TArray<FNodeFloorResult> FloorResults;
+		ComputePairConstraints(FrameBoneConstraints, FloorResults, SolverContext, ComputeParams, SourceScale);
 		// Apply user node weights
 		ApplyNodeWeights(GraphData);
 		
@@ -318,6 +331,7 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		BuildSolverPairSpaceDebugInfo(
 			ConstraintSpaces,
 			FrameBoneConstraints,
+			NodeTargetContainer,
 			GraphData,
 			NodeFrameData,
 			TargetPoseOverlay);
@@ -337,7 +351,7 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		}
 		
 		// Update delta accumulators for next frame
-		UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, {}, FloorWeights, 1.0, true);
+		UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, {}, FloorResults, 1.0, true);
 	}
 
 #if WITH_EDITOR
@@ -1003,9 +1017,7 @@ void FIKRetargetRelativePelvicMotionOp::SetupRelativePelvicTarget(const FRelativ
 
 void FIKRetargetRelativePelvicMotionOp::ComputeRuntimePairData(FRelativeBodyFrameData& PairData, const FRelativeBodyGraphData& GraphData, const TArray<FTransform>& SourcePose, double SourceScale)
 {
-	const int32 NumEdges = GraphData.Edges.Num();
-	const int32 NumEdgeNodes = GraphData.EdgeNodes.Num();
-	PairData.LocalPairPts.Init(FVector3f::ZeroVector, NumEdgeNodes);
+	PairData.LocalPairPts.Init(FVector3f::ZeroVector, 2*NodeTargetContainer.NumActiveEdges());
 	
 	// Skip computations if we don't have a floor node in graph
 	if (GraphFloorNodeIndex == INDEX_NONE)
@@ -1028,12 +1040,9 @@ void FIKRetargetRelativePelvicMotionOp::ComputeRuntimePairData(FRelativeBodyFram
 	const double ScaledFloorThresh = (Settings.bIgnoreSourceScale) ? Settings.FloorThreshold * SourceScale : Settings.FloorThreshold;
 	const double ScaledSmoothMinK = (Settings.bIgnoreSourceScale) ? Settings.SmoothMinK * SourceScale : Settings.SmoothMinK;
 	
-	for (int32 EdgeIdx = 0; EdgeIdx < NumEdges; ++EdgeIdx)
+	for (int32 ActiveEdgeIdx : NodeTargetContainer.GetActiveEdges())
 	{
-		if (!NodeTargetContainer.IsEdgeActive(EdgeIdx))
-		{
-			continue;
-		}
+		const int32 EdgeIdx = NodeTargetContainer.GetEdgeIdx(ActiveEdgeIdx);
 
 		const int32 NodeIdxA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
 		const int32 NodeIdxB = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
@@ -1041,7 +1050,7 @@ void FIKRetargetRelativePelvicMotionOp::ComputeRuntimePairData(FRelativeBodyFram
 		// TODO: Potentially could support non-floor runtime edges
 		if (NodeIdxB != GraphFloorNodeIndex)
 		{
-			NodeTargetContainer.DisableEdge(EdgeIdx);
+			NodeTargetContainer.DisableEdge(ActiveEdgeIdx);
 			continue;
 		}
 
@@ -1050,7 +1059,7 @@ void FIKRetargetRelativePelvicMotionOp::ComputeRuntimePairData(FRelativeBodyFram
 		const double NodeWeightB = NodeFrameData[NodeIdxB].Weight;
 		if (FMath::IsNearlyZero(NodeWeightA) || FMath::IsNearlyZero(NodeWeightB))
 		{
-			NodeTargetContainer.DisableEdge(EdgeIdx);
+			NodeTargetContainer.DisableEdge(ActiveEdgeIdx);
 			continue;
 		}
 
@@ -1069,7 +1078,7 @@ void FIKRetargetRelativePelvicMotionOp::ComputeRuntimePairData(FRelativeBodyFram
 		const double FloorDist = FRelativeBodyVolumeHelpers::ComputeClosestFloorWeightedVolumes(DistOffset, SurfaceA, PlanePt, SourceBoneTfmA, FloorTfm, VolumesA, ScaledSmoothMinK, SourceScale);
 		if (FloorDist < -ScaledFloorThresh)
 		{
-			NodeTargetContainer.DisableEdge(EdgeIdx);
+			NodeTargetContainer.DisableEdge(ActiveEdgeIdx);
 			continue;
 		}
 			
@@ -1082,8 +1091,8 @@ void FIKRetargetRelativePelvicMotionOp::ComputeRuntimePairData(FRelativeBodyFram
 		ComputeBodyTransform(BodyTfmA, NodeFrameData[NodeIdxA].SourceOffsetTfm, SourceBoneTfmA, FQuat::Identity, SourceScale);
 		ComputeBodyTransform(BodyTfmB, NodeFrameData[NodeIdxB].SourceOffsetTfm, FloorTfm, FQuat::Identity, SourceScale);
 
-		PairData.LocalPairPts[2*EdgeIdx+0] = FVector3f(InverseBodyTransform(BodyTfmA, SurfaceA));
-		PairData.LocalPairPts[2*EdgeIdx+1] = FVector3f(InverseBodyTransform(BodyTfmB, PlanePt));
+		PairData.LocalPairPts[2*ActiveEdgeIdx+0] = FVector3f(InverseBodyTransform(BodyTfmA, SurfaceA));
+		PairData.LocalPairPts[2*ActiveEdgeIdx+1] = FVector3f(InverseBodyTransform(BodyTfmB, PlanePt));
 	}
 }
 
@@ -1099,23 +1108,19 @@ TConstArrayView<FRelativeBodyVolumeShape> FIKRetargetRelativePelvicMotionOp::Get
 
 void FIKRetargetRelativePelvicMotionOp::ApplyNodeWeights(const FRelativeBodyGraphData& GraphData)
 {
-	for (int32 EdgeIdx=0; EdgeIdx < GraphData.Edges.Num(); ++EdgeIdx)
+	for (int32 ActiveEdgeIdx : NodeTargetContainer.GetActiveEdges())
 	{
-		// TODO: Should we not bother with this (or always set inactive weight to zero)?
-		if (!NodeTargetContainer.IsEdgeActive(EdgeIdx))
-		{
-			continue;
-		}
+		const int32 EdgeIdx = NodeTargetContainer.GetEdgeIdx(ActiveEdgeIdx);
 		
-		int32 NodeIdxA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
-		int32 NodeIdxB = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
+		const int32 NodeIdxA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
+		const int32 NodeIdxB = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
 		
 		const double NodeWeightA = NodeFrameData[NodeIdxA].Weight;
 		const double NodeWeightB = NodeFrameData[NodeIdxB].Weight;
 		
 		const double WeightMultiplier = sqrt(NodeWeightA * NodeWeightB);
-		FrameBoneConstraints[2*EdgeIdx+0].Weight *= WeightMultiplier;
-		FrameBoneConstraints[2*EdgeIdx+1].Weight *= WeightMultiplier;
+		FrameBoneConstraints[2*ActiveEdgeIdx+0].Weight *= WeightMultiplier;
+		FrameBoneConstraints[2*ActiveEdgeIdx+1].Weight *= WeightMultiplier;
 	}
 }
 
@@ -1349,6 +1354,7 @@ void FIKRetargetRelativePelvicMotionOp::UpdateDebugInfo(
 		DebugDrawInfo.SourcePairVerts,
 		DebugDrawInfo.TargetPairVerts,
 		FrameBoneConstraints,
+		NodeTargetContainer,
 		GraphData,
 		NodeFrameData,
 		SourcePose,

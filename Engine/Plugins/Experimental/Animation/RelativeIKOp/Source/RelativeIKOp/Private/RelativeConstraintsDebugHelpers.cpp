@@ -16,6 +16,7 @@ void BuildConstraintDebugInfo(
 	TArray<FDebugConstraintVerts>& OutSourceConstraintVerts,
 	TArray<FDebugConstraintVerts>& OutTargetConstraintVerts,
 	const TArray<FSolverNodeConstraint>& FrameConstraints,
+	const FRelativeNodeTargetContainer& TargetContainer,
 	const FRelativeBodyGraphData& GraphData,
 	const TArray<FNodeTargetFrameData>& NodeFrameData,
 	const TArray<FTransform>& SourcePose,
@@ -25,17 +26,18 @@ void BuildConstraintDebugInfo(
 	const FTransform TargetFloorTfm,
 	bool bBakedData)
 {
-	const int32 NumEdges = GraphData.Edges.Num();
-	OutSourceConstraintVerts.Reset(NumEdges);
-	OutTargetConstraintVerts.Reset(NumEdges);
+	// NOTE: Only (enabled) active edges have constraint data, so "show all pairs" only covers those
+	OutSourceConstraintVerts.Reset(TargetContainer.NumActiveEdges());
+	OutTargetConstraintVerts.Reset(TargetContainer.NumActiveEdges());
 
-	for (int32 EdgeIdx = 0; EdgeIdx < NumEdges; ++EdgeIdx)
+	for (int32 ActiveEdgeIdx : TargetContainer.GetActiveEdges())
 	{
+		const int32 EdgeIdx = TargetContainer.GetEdgeIdx(ActiveEdgeIdx);
 		const int32 NodeIdxA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
 		const int32 NodeIdxB = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
 
-		const FSolverNodeConstraint& ConstraintA = FrameConstraints[2*EdgeIdx+0];
-		const FSolverNodeConstraint& ConstraintB = FrameConstraints[2*EdgeIdx+1];
+		const FSolverNodeConstraint& ConstraintA = FrameConstraints[2*ActiveEdgeIdx+0];
+		const FSolverNodeConstraint& ConstraintB = FrameConstraints[2*ActiveEdgeIdx+1];
 
 		FDebugConstraintVerts& SrcVerts = OutSourceConstraintVerts.AddDefaulted_GetRef();
 		FDebugConstraintVerts& TgtVerts = OutTargetConstraintVerts.AddDefaulted_GetRef();
@@ -81,20 +83,22 @@ void BuildConstraintDebugInfo(
 void BuildSolverPairSpaceDebugInfo(
 	TArray<FDebugConstraintSpace>& OutConstraintSpaces,
 	const TArray<FSolverNodeConstraint>& FrameConstraints,
+	const FRelativeNodeTargetContainer& TargetContainer,
 	const FRelativeBodyGraphData& GraphData,
 	const TArray<FNodeTargetFrameData>& NodeFrameData,
 	const FPoseOverlay& TargetPose)
 {
-	const int32 NumEdges = GraphData.Edges.Num();
-	OutConstraintSpaces.Init({}, 2*NumEdges);
-	
-	for (int32 EdgeIdx = 0; EdgeIdx < NumEdges; ++EdgeIdx)
+	// Compact, same layout as the constraints (disabled edges are left as degenerate spaces, which the draw skips)
+	OutConstraintSpaces.Init({}, 2*TargetContainer.NumActiveEdges());
+
+	for (int32 ActiveEdgeIdx : TargetContainer.GetActiveEdges())
 	{
+		const int32 EdgeIdx = TargetContainer.GetEdgeIdx(ActiveEdgeIdx);
 		const int32 NodeIdxA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
 		const int32 NodeIdxB = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
 
-		const FSolverNodeConstraint& ConstraintA = FrameConstraints[2*EdgeIdx+0];
-		const FSolverNodeConstraint& ConstraintB = FrameConstraints[2*EdgeIdx+1];
+		const FSolverNodeConstraint& ConstraintA = FrameConstraints[2*ActiveEdgeIdx+0];
+		const FSolverNodeConstraint& ConstraintB = FrameConstraints[2*ActiveEdgeIdx+1];
 
 		if (FMath::IsNearlyZero(ConstraintA.DbgBaseWeight))
 		{
@@ -107,8 +111,8 @@ void BuildSolverPairSpaceDebugInfo(
 		const FTransform TgtTfmA = TargetPose.IsValidIndex(TgtBoneIdxA) ? TargetPose[TgtBoneIdxA] : FTransform::Identity;
 		const FTransform TgtTfmB = TargetPose.IsValidIndex(TgtBoneIdxB) ? TargetPose[TgtBoneIdxB] : FTransform::Identity;
 		
-		FDebugConstraintSpace& SpaceA = OutConstraintSpaces[2*EdgeIdx+0];
-		FDebugConstraintSpace& SpaceB = OutConstraintSpaces[2*EdgeIdx+1];
+		FDebugConstraintSpace& SpaceA = OutConstraintSpaces[2*ActiveEdgeIdx+0];
+		FDebugConstraintSpace& SpaceB = OutConstraintSpaces[2*ActiveEdgeIdx+1];
 		
 		SpaceA.RangeStart = TgtTfmA.TransformPosition(ConstraintA.DbgTargetPosA_A);
 		SpaceA.RangeEnd = SpaceA.RangeStart - ConstraintA.DbgOffsetVec;
@@ -152,19 +156,19 @@ void BuildSolverGoalDebugInfo(
 		// gives the edge's desired position independent of which goal position is used as anchor
 		const FVector SolverDelta = SolveResult.BlendWeight * SolveResult.PositionDelta;
 
-		TConstArrayView<int32> EffectIndices = TargetContainer.GetEffectIndices(TargetIdx);
+		TConstArrayView<int32> EffectActiveEdgeNodes = TargetContainer.GetEffectActiveEdgeNodes(TargetIdx);
 
 		// TODO: Probably just store total weight in solve delta results
 		double TotalWeight = 0.0;
-		for (int32 EdgeNodeIdx : EffectIndices)
+		for (int32 ActiveEdgeNodeIdx : EffectActiveEdgeNodes)
 		{
-			TotalWeight += FrameConstraints[EdgeNodeIdx].Weight;
+			TotalWeight += FrameConstraints[ActiveEdgeNodeIdx].Weight;
 		}
 
-		DebugResult.Contributions.Reserve(EffectIndices.Num());
-		for (int32 EdgeNodeIdx : EffectIndices)
+		DebugResult.Contributions.Reserve(EffectActiveEdgeNodes.Num());
+		for (int32 ActiveEdgeNodeIdx : EffectActiveEdgeNodes)
 		{
-			const FSolverNodeConstraint& Constraint = FrameConstraints[EdgeNodeIdx];
+			const FSolverNodeConstraint& Constraint = FrameConstraints[ActiveEdgeNodeIdx];
 			if (FMath::IsNearlyZero(Constraint.Weight))
 			{
 				continue;

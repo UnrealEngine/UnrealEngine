@@ -165,7 +165,7 @@ bool VerifyFloorConstraint(const FQuat& FloorOrient)
 
 void ComputePairConstraints(
 	TArray<FSolverNodeConstraint>& OutConstraints,
-	TArray<double>& OutNodeFloorWeights,
+	TArray<FNodeFloorResult>& OutNodeFloorResults,
 	const FRelativeConstraintsContext& SolverContext,
 	const FRelativeConstraintComputeParams& ConstraintParams,
 	double SourceScale)
@@ -189,23 +189,17 @@ void ComputePairConstraints(
 	const TArray<FTransform>& SourcePose = SolverContext.SourcePose;
 	const FPoseOverlay& TargetPoseOverlay = SolverContext.TargetPose;
 	
-	// TODO: Verify this properly resets constriants (always)
-	OutConstraints.Init({}, EdgeNodes.Num());
-	OutNodeFloorWeights.Init(0.0, SolverContext.GraphData.Nodes.Num());
-	
-	const int32 NumEdges = Edges.Num();
+	const FRelativeNodeTargetContainer& TargetContainer = SolverContext.TargetContainer;
+	OutConstraints.Init({}, 2*TargetContainer.NumActiveEdges());
+	OutNodeFloorResults.Init({}, SolverContext.NodeData.Num());
 	
 	const FName FloorName = FName("Floor");
-	const FRelativeNodeTargetContainer& TargetContainer = SolverContext.TargetContainer;
-	for (int32 EdgeIdx = 0; EdgeIdx < NumEdges; ++EdgeIdx)
+	for (int32 ActiveEdgeIdx : TargetContainer.GetActiveEdges())
 	{
-		if (!TargetContainer.IsEdgeActive(EdgeIdx))
-		{
-			continue;
-		}
+		const int32 EdgeIdx = TargetContainer.GetEdgeIdx(ActiveEdgeIdx);
 		
-		int32 NodeIdxA = EdgeNodes[2*EdgeIdx+0].NodeIndex;
-		int32 NodeIdxB = EdgeNodes[2*EdgeIdx+1].NodeIndex;
+		const int32 NodeIdxA = EdgeNodes[2*EdgeIdx+0].NodeIndex;
+		const int32 NodeIdxB = EdgeNodes[2*EdgeIdx+1].NodeIndex;
 		
 		// // TODO: Potentially could use these for node-weighting terms in baked data?
 		// // Early outs for user-edited weight terms (runtime graph)
@@ -274,8 +268,8 @@ void ComputePairConstraints(
 		const FTransform TargetBoneTfmB = TargetPose.IsValidIndex(TargetBoneIdxB) ? TargetPoseOverlay[TargetBoneIdxB] : TargetFloorTfm;
 		
 		// Compute source transforms and source-space vertex distance
-		const FVector3f& NodeLocalPosA = SolverContext.BodyData.LocalPairPts[2*EdgeIdx+0];
-		const FVector3f& NodeLocalPosB = SolverContext.BodyData.LocalPairPts[2*EdgeIdx+1];
+		const FVector3f& NodeLocalPosA = SolverContext.BodyData.LocalPairPts[2*ActiveEdgeIdx+0];
+		const FVector3f& NodeLocalPosB = SolverContext.BodyData.LocalPairPts[2*ActiveEdgeIdx+1];
 		
 		FVector SourceVertA(NodeLocalPosA);
 		FVector SourceVertB(NodeLocalPosB);
@@ -436,7 +430,7 @@ void ComputePairConstraints(
 					// Need to update target dist w/ anchored guess
 					TargetDistVec = TargetDistVec - TargetOffsetVec;
 					
-					OutNodeFloorWeights[NodeIdxA] = PlantFloorWeight;
+					OutNodeFloorResults[NodeIdxA].PlantWeight = PlantFloorWeight;
 				}
 				
 				// Compute distance to plane projection then scale up by gravity projection
@@ -453,6 +447,10 @@ void ComputePairConstraints(
 				// TargetOffsetVec = FMath::Lerp(FloorOffsetDist, TargetFloorOffset, TargetWeight) * UpDir;
 				const double FloorWeight = FMath::Lerp(TargetWeight, 1.0, SourceWeight);
 				Weight = ConstraintParams.FloorConstraintAmplifier * FloorWeight;
+				
+				// Hand the floor constraint on to the prop floor push-out
+				OutNodeFloorResults[NodeIdxA].ConstraintWeight = Weight;
+				OutNodeFloorResults[NodeIdxA].LocalLowestPoint = NodeLocalPosA;
 			}
 		}
 	
@@ -493,27 +491,27 @@ void ComputePairConstraints(
 		// FVector WeightedTargetOffset_O = TargetOffsetVec * (Settings.bMultiBoneSolve? 0.5*(FeasibilityWeight_O+FeasibilityWeight_P): FeasibilityWeight_O);
 		// FVector WeightedTargetOffset_P = -TargetOffsetVec * (Settings.bMultiBoneSolve? 0.5*(FeasibilityWeight_O+FeasibilityWeight_P): FeasibilityWeight_P);
 		
-		OutConstraints[2*EdgeIdx+0].Radial = TargetRadialA / AttachScaleA;
-		OutConstraints[2*EdgeIdx+1].Radial = TargetRadialB / AttachScaleB;
+		OutConstraints[2*ActiveEdgeIdx+0].Radial = TargetRadialA / AttachScaleA;
+		OutConstraints[2*ActiveEdgeIdx+1].Radial = TargetRadialB / AttachScaleB;
 	
-		OutConstraints[2*EdgeIdx+0].Offset = WeightedOffset_A;
-		OutConstraints[2*EdgeIdx+1].Offset = WeightedOffset_B;
+		OutConstraints[2*ActiveEdgeIdx+0].Offset = WeightedOffset_A;
+		OutConstraints[2*ActiveEdgeIdx+1].Offset = WeightedOffset_B;
 	
 		// TODO: Use feasibility weight (ratio?) as alpha in multi-bone solve
-		OutConstraints[2*EdgeIdx+0].Feasibility = FeasibilityWeight_A;
-		OutConstraints[2*EdgeIdx+1].Feasibility = FeasibilityWeight_B;
+		OutConstraints[2*ActiveEdgeIdx+0].Feasibility = FeasibilityWeight_A;
+		OutConstraints[2*ActiveEdgeIdx+1].Feasibility = FeasibilityWeight_B;
 	
-		OutConstraints[2*EdgeIdx+0].Weight = Weight;
-		OutConstraints[2*EdgeIdx+1].Weight = Weight;
+		OutConstraints[2*ActiveEdgeIdx+0].Weight = Weight;
+		OutConstraints[2*ActiveEdgeIdx+1].Weight = Weight;
 		
-		OutConstraints[2*EdgeIdx+0].WeightVec = WeightMultiplier;
-		OutConstraints[2*EdgeIdx+1].WeightVec = WeightMultiplier;
+		OutConstraints[2*ActiveEdgeIdx+0].WeightVec = WeightMultiplier;
+		OutConstraints[2*ActiveEdgeIdx+1].WeightVec = WeightMultiplier;
 	
-		OutConstraints[2*EdgeIdx+0].SourceDist = ScaledSourceVertDist;
-		OutConstraints[2*EdgeIdx+1].SourceDist = ScaledSourceVertDist;
+		OutConstraints[2*ActiveEdgeIdx+0].SourceDist = ScaledSourceVertDist;
+		OutConstraints[2*ActiveEdgeIdx+1].SourceDist = ScaledSourceVertDist;
 		
-		OutConstraints[2*EdgeIdx+0].bAmplifyCloseWeight = bAmplifyPair;
-		OutConstraints[2*EdgeIdx+1].bAmplifyCloseWeight = bAmplifyPair;
+		OutConstraints[2*ActiveEdgeIdx+0].bAmplifyCloseWeight = bAmplifyPair;
+		OutConstraints[2*ActiveEdgeIdx+1].bAmplifyCloseWeight = bAmplifyPair;
 	
 #if WITH_EDITOR
 		// Debug draw verts
@@ -565,34 +563,34 @@ void ComputePairConstraints(
 			}
 			
 			// TODO: Should we just use full weight including amplification and/or final blend weight) for debug?
-			OutConstraints[2*EdgeIdx+0].DbgBaseWeight = Weight;
-			OutConstraints[2*EdgeIdx+1].DbgBaseWeight = Weight;
+			OutConstraints[2*ActiveEdgeIdx+0].DbgBaseWeight = Weight;
+			OutConstraints[2*ActiveEdgeIdx+1].DbgBaseWeight = Weight;
 			
 			// The labeling here is kinda confusing but Dbg*A is node relative itself and Dbg*B is relative to the other edge-node
 			// Source verts in bone-local space
-			OutConstraints[2*EdgeIdx+0].DbgSourcePosA_A = DbgSourceA_A;
-			OutConstraints[2*EdgeIdx+1].DbgSourcePosA_A = DbgSourceB_B;
+			OutConstraints[2*ActiveEdgeIdx+0].DbgSourcePosA_A = DbgSourceA_A;
+			OutConstraints[2*ActiveEdgeIdx+1].DbgSourcePosA_A = DbgSourceB_B;
 			// Target verts in bone-local space
-			OutConstraints[2*EdgeIdx+0].DbgTargetPosA_A = DbgTargetA_A;
-			OutConstraints[2*EdgeIdx+1].DbgTargetPosA_A = DbgTargetB_B;
+			OutConstraints[2*ActiveEdgeIdx+0].DbgTargetPosA_A = DbgTargetA_A;
+			OutConstraints[2*ActiveEdgeIdx+1].DbgTargetPosA_A = DbgTargetB_B;
 			
 			// Don't bother w/ full parallelogram for planar constraints
 			if (!bNormalConstraint)
 			{
 				// "Other" target verts in bone-local space
-				OutConstraints[2*EdgeIdx+0].DbgTargetPosB_A = DbgTargetB_A;
-				OutConstraints[2*EdgeIdx+1].DbgTargetPosB_A = DbgTargetA_B;
+				OutConstraints[2*ActiveEdgeIdx+0].DbgTargetPosB_A = DbgTargetB_A;
+				OutConstraints[2*ActiveEdgeIdx+1].DbgTargetPosB_A = DbgTargetA_B;
 			}
 			
 			// Full-range offset vector (pre-feasibility-weighting) for constraint space visualization
-			OutConstraints[2*EdgeIdx+0].DbgOffsetVec = TargetOffsetVec;
-			OutConstraints[2*EdgeIdx+1].DbgOffsetVec = -TargetOffsetVec;
+			OutConstraints[2*ActiveEdgeIdx+0].DbgOffsetVec = TargetOffsetVec;
+			OutConstraints[2*ActiveEdgeIdx+1].DbgOffsetVec = -TargetOffsetVec;
 			// Clamped alpha point for feasibility
-			OutConstraints[2*EdgeIdx+0].DbgFeasibilityAlpha = FeasibilityWeight_A;
-			OutConstraints[2*EdgeIdx+1].DbgFeasibilityAlpha = FeasibilityWeight_B;
+			OutConstraints[2*ActiveEdgeIdx+0].DbgFeasibilityAlpha = FeasibilityWeight_A;
+			OutConstraints[2*ActiveEdgeIdx+1].DbgFeasibilityAlpha = FeasibilityWeight_B;
 			// Total "valid" feasible range
-			OutConstraints[2*EdgeIdx+0].DbgFeasibleRange = FeasibleRange_A;
-			OutConstraints[2*EdgeIdx+1].DbgFeasibleRange = FeasibleRange_B;
+			OutConstraints[2*ActiveEdgeIdx+0].DbgFeasibleRange = FeasibleRange_A;
+			OutConstraints[2*ActiveEdgeIdx+1].DbgFeasibleRange = FeasibleRange_B;
 		}
 #endif //WITH_EDITOR
 	}
@@ -609,7 +607,7 @@ void AmplifyConstraintWeights(TArray<FSolverNodeConstraint>& UpdateConstraints, 
 	AmplifyTargetIdx.Reset(NumTargets);
 	for (int32 TargetIdx = 0; TargetIdx < NumTargets; ++TargetIdx)
 	{
-		TArrayView<const int32> EffectIndices = TargetContainer.GetEffectIndices(TargetIdx);
+		TArrayView<const int32> EffectIndices = TargetContainer.GetEffectActiveEdgeNodes(TargetIdx);
 		if (EffectIndices.IsEmpty())
 		{
 			continue;
@@ -647,7 +645,7 @@ void AmplifyConstraintWeights(TArray<FSolverNodeConstraint>& UpdateConstraints, 
 	const double AmpWeight = MaxEffectWeight * AmplifyParams.AmplifyScale;
 	for (int32 TargetIdx : AmplifyTargetIdx)
 	{
-		TArrayView<const int32> EffectIndices = TargetContainer.GetEffectIndices(TargetIdx);
+		TArrayView<const int32> EffectIndices = TargetContainer.GetEffectActiveEdgeNodes(TargetIdx);
 		for (int Index : EffectIndices)
 		{
 			FSolverNodeConstraint& BoneConstraint = UpdateConstraints[Index];
@@ -938,17 +936,18 @@ void BuildBlockDiagonalDeltas(
 		// Also accumulate offsets for all effects regardless of target list
 		FVector TargetAnchorOffset = FVector::ZeroVector;
 		FVector TargetCoupledOffset = FVector::ZeroVector;
-		TArrayView<const int32> EffectEdgeNodes = TargetContainer.GetEffectIndices(TargetIdx);
-		for (int32 EdgeNodeIdx : EffectEdgeNodes)
+		TArrayView<const int32> EffectActiveEdgeNodes = TargetContainer.GetEffectActiveEdgeNodes(TargetIdx);
+		for (int32 ActiveEdgeNodeIdx : EffectActiveEdgeNodes)
 		{
-			const FSolverNodeConstraint& NodeConstraint = Constraints[EdgeNodeIdx];
+			const FSolverNodeConstraint& NodeConstraint = Constraints[ActiveEdgeNodeIdx];
 			if (FMath::IsNearlyZero(NodeConstraint.Weight))
 			{
 				continue;
 			}
 			
 			// Flip lowest bit to get the opposite edgenode index
-			const int32 OtherEdgeNodeIdx = (EdgeNodeIdx ^ 0x01);
+			const int32 OtherActiveIdx = TargetContainer.GetOtherActiveEdgeNodeIdx(ActiveEdgeNodeIdx);
+			const int32 OtherEdgeNodeIdx = TargetContainer.GetEdgeNodeIdx(OtherActiveIdx);
 			const int32 OtherEffectNodeIdx = SolverContext.GraphData.EdgeNodes[OtherEdgeNodeIdx].NodeIndex;
 			const int32 EffectTargetIdx = TargetContainer.FindTargetIndex(OtherEffectNodeIdx);
 			const bool bCoupledConstraint = (EffectTargetIdx != INDEX_NONE);
@@ -1023,10 +1022,10 @@ void BuildCoupledScaling(
 		
 		double TargetCoupledScaleOffset = 0.0;
 		double TargetAnchorScaleOffset = 0.0;
-		TArrayView<const int32> EffectEdgeNodes = TargetContainer.GetEffectIndices(TargetIdx);
-		for (int32 EdgeNodeIdx : EffectEdgeNodes)
+		TArrayView<const int32> EffectActiveEdgeNodes = TargetContainer.GetEffectActiveEdgeNodes(TargetIdx);
+		for (int32 ActiveEdgeNodeIdx : EffectActiveEdgeNodes)
 		{
-			const FSolverNodeConstraint& NodeConstraint = Constraints[EdgeNodeIdx];
+			const FSolverNodeConstraint& NodeConstraint = Constraints[ActiveEdgeNodeIdx];
 			if (FMath::IsNearlyZero(NodeConstraint.Weight))
 			{
 				continue;
@@ -1043,7 +1042,8 @@ void BuildCoupledScaling(
 				OutWeights(ScaleOffsetIdx+ScaleIdx,ScaleOffsetIdx+ScaleIdx) += NodeConstraint.Weight * NodeConstraint.WeightVec[Dim] * RadialOffset[Dim] * RadialOffset[Dim];
 			}
 			
-			const int32 OtherEdgeNodeIdx = (EdgeNodeIdx ^ 0x01);
+			const int32 OtherActiveIdx = TargetContainer.GetOtherActiveEdgeNodeIdx(ActiveEdgeNodeIdx);
+			const int32 OtherEdgeNodeIdx = TargetContainer.GetEdgeNodeIdx(OtherActiveIdx);
 			const int32 OtherEffectNodeIdx = SolverContext.GraphData.EdgeNodes[OtherEdgeNodeIdx].NodeIndex;
 			int32 EffectTargetIdx = TargetContainer.FindTargetIndex(OtherEffectNodeIdx);
 			const bool bCoupledConstraint = (EffectTargetIdx != INDEX_NONE);
@@ -1070,7 +1070,7 @@ void BuildCoupledScaling(
 				
 				if (ScaleEffectIdx != INDEX_NONE)
 				{
-					const FSolverNodeConstraint& OtherNodeConstraint = Constraints[OtherEdgeNodeIdx];
+					const FSolverNodeConstraint& OtherNodeConstraint = Constraints[OtherActiveIdx];
 					// NOTE: Currently rescale by attach scale at computation time
 					double PartialRadialDot = RadialOffset[Dim] * OtherNodeConstraint.Radial[Dim];
 					// Scale submatrix off-diagonals (dy_s -> dy_i) = -(w_{i,s} * r_{i,s}^T * r_{s,i})
@@ -1136,7 +1136,7 @@ void UpdateConstraintNodeDeltas(
 	FRelativeConstraintsContext& SolverContext,
 	const TArray<FRelativeConstraintSolveResult>& SolveDeltas,
 	const TArray<FVector>& IntersectDeltas,
-	const TArray<double>& NodeFloorWeights,
+	const TArray<FNodeFloorResult>& NodeFloorResults,
 	const double InvSourceScale,
 	bool bSolveWithPushOutDamping)
 {
@@ -1178,7 +1178,7 @@ void UpdateConstraintNodeDeltas(
 		OutDeltaData[NodeIdx].PrevTargetLocation = TargetBoneLoc;
 		
 		// Update anchor pos
-		const double Alpha = NodeFloorWeights[NodeIdx];
+		const double Alpha = NodeFloorResults[NodeIdx].PlantWeight;
 		const FVector SourceDelta = InvSourceScale * (SourceBoneLoc - PrevSourceLoc);
 		const FVector AnchorExrapPos = SourceDelta + PrevAnchorLoc;
 		OutDeltaData[NodeIdx].AnchorLocation = FMath::Lerp(TargetBoneLoc, AnchorExrapPos, Alpha);

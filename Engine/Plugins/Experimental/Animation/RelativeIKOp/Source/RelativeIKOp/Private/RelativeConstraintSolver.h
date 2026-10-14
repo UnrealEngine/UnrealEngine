@@ -17,7 +17,7 @@ bool VerifyFloorConstraint(const FQuat& FloorNormal);
 
 void ComputePairConstraints(
 	TArray<FSolverNodeConstraint>& OutConstraints,
-	TArray<double>& OutNodeFloorWeights,
+	TArray<FNodeFloorResult>& OutNodeFloorResults,
 	const FRelativeConstraintsContext& SolverContext,
 	const FRelativeConstraintComputeParams& ConstraintParams,
 	double SourceScale);
@@ -49,6 +49,6 @@ void UpdateConstraintNodeDeltas(
 	  FRelativeConstraintsContext& SolverContext,
 	  const TArray<FRelativeConstraintSolveResult>& SolveDeltas,
 	  const TArray<FVector>& IntersectDeltas,
-	  const TArray<double>& NodeFloorWeights,
+	  const TArray<FNodeFloorResult>& NodeFloorResults,
 	  const double InvSourceScale,
 	  bool bSolveWithPushOutDamping);

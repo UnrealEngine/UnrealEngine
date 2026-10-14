@@ -68,6 +68,7 @@ void BuildConstraintDebugInfo(
 	TArray<FDebugConstraintVerts>& OutSourceConstraintVerts,
 	TArray<FDebugConstraintVerts>& OutTargetConstraintVerts,
 	const TArray<FSolverNodeConstraint>& FrameConstraints,
+	const FRelativeNodeTargetContainer& TargetContainer,
 	const FRelativeBodyGraphData& GraphData,
 	const TArray<FNodeTargetFrameData>& NodeFrameData,
 	const TArray<FTransform>& SourcePose,
@@ -82,6 +83,7 @@ void BuildConstraintDebugInfo(
 void BuildSolverPairSpaceDebugInfo(
 	TArray<FDebugConstraintSpace>& OutConstraintSpaces,
 	const TArray<FSolverNodeConstraint>& FrameConstraints,
+	const FRelativeNodeTargetContainer& TargetContainer,
 	const FRelativeBodyGraphData& GraphData,
 	const TArray<FNodeTargetFrameData>& NodeFrameData,
 	const FPoseOverlay& TargetPose);

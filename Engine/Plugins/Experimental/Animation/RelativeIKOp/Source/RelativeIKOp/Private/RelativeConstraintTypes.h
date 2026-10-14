@@ -203,6 +203,17 @@ struct FSolverNodeConstraint
 #endif //WITH_EDITOR
 };
 
+// Per-node floor outputs of the pair constraint computation (indexed by node), handed on to later stages
+struct FNodeFloorResult
+{
+	// Floor planting weight (anchor update alpha), only set for planted floor edges
+	double PlantWeight = 0.0;
+	// Weight of the node's floor constraint (0 if it has none)
+	double ConstraintWeight = 0.0;
+	// Lowest point of the node on the floor edge, in body-local space (only valid if ConstraintWeight is non-zero)
+	FVector3f LocalLowestPoint = FVector3f::ZeroVector;
+};
+
 // Per-target solve results
 struct FRelativeConstraintSolveResult
 {
@@ -246,9 +257,6 @@ struct FNodeTargetFrameData
 	uint8 bAccumulateDelta : 1 = false;
 	// Whether to apply damping clamp in the solver for this node
 	uint8 bIsDamped : 1 = false;
-	
-	
-	int32 FloorEdgeIndex = INDEX_NONE;
 };
 
 // Resolved edge data, currently used for user-edited effector edge-weight linkup
@@ -306,11 +314,57 @@ struct FTargetEffectPair
 	int32 EdgeNodeIdx = INDEX_NONE;
 };
 
-// Container for relative body target references and graph effect indices
+// Container for relative body target references and graph effects
 // NOTE: This is heavily coupled to the relative constraints static graph structure
+//
+// Edges with at least one target effect are the "active edges", numbered in ascending edge order (ActiveEdgeIdx).
+// Each has two sides, ActiveEdgeNodeIdx = 2*ActiveEdgeIdx + side, the compact counterpart of EdgeNodeIdx = 2*EdgeIdx + side
+// (so ActiveEdgeNodeIdx^1 is the partner side, same as EdgeNodeIdx^1). The target effect lists hold ActiveEdgeNodeIdx values.
+// These are numbered when the effects are added and don't change within a frame (disabling an edge only sets a bit).
+// NOTE: They are frame-local, only use them to index per-frame data, never state that persists across frames.
 class FRelativeNodeTargetContainer
 {
-public:	
+public:
+	// Range-for over the ActiveEdgeIdx of active edges that have not been disabled (ascending edge order)
+	// NOTE: Disabling only sets a bit (nothing moves), so disabling the edge being visited (or a later one) mid-loop is fine, the loop skips it
+	class FActiveEdgeRange
+	{
+	public:
+		class FIterator
+		{
+		public:
+			FIterator(const TArray<int32>& InEdges, const TBitArray<>& InEnabled, int32 InPos)
+				: ActiveEdges(InEdges), bEnabled(InEnabled), Pos(InPos)
+			{
+				SkipDisabled();
+			}
+
+			int32 operator*() const { return Pos; }
+			FIterator& operator++(){ ++Pos; SkipDisabled(); return *this; }
+			bool operator!=(const FIterator& Other) const { return Pos != Other.Pos; }
+
+		private:
+			void SkipDisabled()
+			{
+				for (; Pos < ActiveEdges.Num() && !bEnabled[Pos]; ++Pos){}
+			}
+
+			const TArray<int32>& ActiveEdges;
+			const TBitArray<>& bEnabled;
+			int32 Pos;
+		};
+
+		FActiveEdgeRange(const TArray<int32>& InEdges, const TBitArray<>& InEnabled)
+		: ActiveEdges(InEdges), bEnabled(InEnabled) {}
+
+		FIterator begin() const { return FIterator(ActiveEdges, bEnabled, 0); }
+		FIterator end() const { return FIterator(ActiveEdges, bEnabled, ActiveEdges.Num()); }
+
+	private:
+		const TArray<int32>& ActiveEdges;
+		const TBitArray<>& bEnabled;
+	};
+
 	// Clear all container data (reset per-frame)
 	void Reset(int32 NumNodes);
 
@@ -319,12 +373,22 @@ public:
 
 	// Add target by node index
 	void AddTarget(int32 NodeIdx, FName BoneName, int32 GoalIdx);
-	// Add all effect edge-node indices for targets (NOTE: Only add after all targets created)
+	// Add all effects for targets and number the active edges (NOTE: Only add after all targets created)
 	void AddTargetEffects(int32 NumEdgeNodes, const TArray<FTargetEffectPair>& EffectPairs);
-	// Set edge inactive (note this doesn't remove it from effect indices, just drops active bit)
-	// TODO: Fix this when we get better active edge handling in
-	void DisableEdge(int32 EdgeIdx);
-	
+
+	int32 NumActiveEdges() const;
+	// Live (non-disabled) active edges, ascending edge order
+	FActiveEdgeRange GetActiveEdges() const { return FActiveEdgeRange(ActiveEdges, bEnabledActiveEdges); }
+	// Disable edge for the rest of the frame (keeps its effects, it's just skipped by ActiveEdges())
+	void DisableEdge(int32 ActiveEdgeIdx);
+
+	// Graph edge index of active edge
+	int32 GetEdgeIdx(int32 ActiveEdgeIdx) const;
+	// Get other side of active edgenode idx
+	int32 GetOtherActiveEdgeNodeIdx(int32 ActiveEdgeNodeIdx) const;
+	// Get edgenode from active edgenode idx
+	int32 GetEdgeNodeIdx(int32 ActiveEdgeNodeIdx) const;
+
 	// Find target index from node idx
 	int32 FindTargetIndex(int32 NodeIdx) const;
 	// Find target w/ specified bone
@@ -337,11 +401,9 @@ public:
 	// TODO: More generalized (virtual) goal/bone setup 
 	// Get IKGoal index (into IKGoal container) INDEX_NONE => bone target
 	int32 GetGoalIndex(int32 TargetIdx) const;
-	// Is the specified edge part of a target (either end)
-	bool IsEdgeActive(int32 EdgeIdx) const;
-	
-	// Target effect indices
-	TConstArrayView<int32> GetEffectIndices(int32 TargetIdx) const;
+
+	// Target effect ActiveEdgeNodeIdx
+	TConstArrayView<int32> GetEffectActiveEdgeNodes(int32 TargetIdx) const;
 
 private:
 	// Internal struct holding target info
@@ -359,12 +421,14 @@ private:
 	// Target data
 	TArray<FConstraintTargetData> Targets;
 	
-	// List of edges marked true if has at least one active target
-	TBitArray<> ActiveEdges;
-	
-	// Effect indices for all targets (flat CSR compressed for locality)
+	// EdgeIdx of each active edge (ascending), position in this list is the ActiveEdgeIdx
+	TArray<int32> ActiveEdges;
+	// Same size as active edges array, set if enabled
+	TBitArray<> bEnabledActiveEdges;
+
+	// Effect ActiveEdgeNodeIdx for all targets (flat CSR compressed for locality)
 	TArray<int32> TargetEffectOffsets;
-	TArray<int32> TargetEdgeNodeEffectIdxCSR;
+	TArray<int32> TargetEffectActiveEdgeNodeCSR;
 };
 
 // Simplistic single-pass CSR for runtime/pin volumes

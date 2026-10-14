@@ -448,7 +448,7 @@ private:
 	void UpdateNodeChainInfo(const FPoseOverlay& TargetPose, int32 NodeIdx, FName TargetBoneName);
 
 	// Apply single/multibody pushout (pose overlay in/out)
-	void IntersectPushOut(const FRelativeBodyGraphData& GraphData, FPoseOverlay& OutPoseOverlay, FIKRetargetProcessor& Processor, const TArray<FTransform>& InSourceGlobalPose);
+	void IntersectPushOut(const FRelativeBodyGraphData& GraphData, const TArray<FNodeFloorResult>& FloorResults, FPoseOverlay& OutPoseOverlay,FIKRetargetProcessor& Processor, const TArray<FTransform>& InSourceGlobalPose);
 
 	// Compute blended goal or attach bone locations for all solve targets
 	void LoadTargetLocations(TArray<FVector>& OutTargetLocs, const TArray<FIKRigGoal>& IKGoals);
@@ -606,7 +606,8 @@ private:
 	FRelativeBodyFrameData BakeFrameData;
 	// Runtime anim attribute graph/frame data (Init/Run computed)
 	FRelativeBodyGraphData RuntimeGraphData;
-	FRelativeBodyFrameData RuntimeFrameData;
+	// Active-only pair data (computed or copied)
+	FRelativeBodyFrameData ActiveFrameData;
 	TArray<int32> RuntimeNodePairToNodeEdgeMapping;
 	// Runtime volume data for sources (node-indexed csrs)
 	FRelativeNodeVolumesContainer BaseSourceNodeVolumes;

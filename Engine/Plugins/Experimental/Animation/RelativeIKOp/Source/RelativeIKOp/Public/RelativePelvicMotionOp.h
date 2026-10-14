@@ -401,7 +401,8 @@ private:
 	FRelativeBodyFrameData BakeFrameData;
 	// Runtime anim attribute graph/frame data (Init/Run computed)
 	FRelativeBodyGraphData RuntimeGraphData;
-	FRelativeBodyFrameData RuntimeFrameData;
+	// Active-only pair data (computed or copied)
+	FRelativeBodyFrameData ActiveFrameData;
 	// Runtime volume data for sources (node-indexed csr)
 	FRelativeNodeVolumesContainer BaseSourceNodeVolumes;
 	// Indexed by PinBoneData (per-frame pinidx csrs)
