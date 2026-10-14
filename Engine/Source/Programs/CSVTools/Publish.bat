@@ -21,17 +21,29 @@ if errorlevel 1 goto Error_CompileFailed
 
 echo Publishing CsvTools...
 if exist ..\..\..\Binaries\DotNET\CsvTools rmdir /s /q ..\..\..\Binaries\DotNET\CsvTools >nul 2>&1
+if exist ..\..\..\Binaries\DotNET\CsvTools goto Error_CleanFailed
 if not exist ..\..\..\Binaries\DotNET\CsvTools mkdir ..\..\..\Binaries\DotNET\CsvTools >nul 2>&1
+if not exist ..\..\..\Binaries\DotNET\CsvTools goto Error_CleanFailed
 dotnet publish CSVCollate\CSVCollate.csproj -c Release --output ..\..\..\Binaries\DotNET\CsvTools --no-build -v %MSBUILD_LOGLEVEL%
+if errorlevel 1 goto Error_PublishFailed
 dotnet publish CsvConvert\CsvConvert.csproj -c Release --output ..\..\..\Binaries\DotNET\CsvTools --no-build -v %MSBUILD_LOGLEVEL%
+if errorlevel 1 goto Error_PublishFailed
 dotnet publish CSVFilter\CSVFilter.csproj -c Release --output ..\..\..\Binaries\DotNET\CsvTools --no-build -v %MSBUILD_LOGLEVEL%
+if errorlevel 1 goto Error_PublishFailed
 dotnet publish CsvInfo\CsvInfo.csproj -c Release --output ..\..\..\Binaries\DotNET\CsvTools --no-build -v %MSBUILD_LOGLEVEL%
+if errorlevel 1 goto Error_PublishFailed
 dotnet publish CSVSplit\CSVSplit.csproj -c Release --output ..\..\..\Binaries\DotNET\CsvTools --no-build -v %MSBUILD_LOGLEVEL%
+if errorlevel 1 goto Error_PublishFailed
 dotnet publish CsvStats\CsvStats.csproj -c Release --output ..\..\..\Binaries\DotNET\CsvTools --no-build -v %MSBUILD_LOGLEVEL%
+if errorlevel 1 goto Error_PublishFailed
 dotnet publish CSVToSVG\CSVToSVG.csproj -c Release --output ..\..\..\Binaries\DotNET\CsvTools --no-build -v %MSBUILD_LOGLEVEL%
+if errorlevel 1 goto Error_PublishFailed
 dotnet publish CsvToSvgLib\CsvToSvgLib.csproj -c Release --output ..\..\..\Binaries\DotNET\CsvTools --no-build -v %MSBUILD_LOGLEVEL%
+if errorlevel 1 goto Error_PublishFailed
 dotnet publish PerfReportTool\PerfreportTool.csproj -c Release --output ..\..\..\Binaries\DotNET\CsvTools --no-build -v %MSBUILD_LOGLEVEL%
+if errorlevel 1 goto Error_PublishFailed
 dotnet publish RegressionsReport\RegressionsReport.csproj -c Release --output ..\..\..\Binaries\DotNET\CsvTools --no-build -v %MSBUILD_LOGLEVEL%
+if errorlevel 1 goto Error_PublishFailed
 
 rem ## Success!
 set PUBLISH_EXITCODE=0
@@ -47,6 +59,20 @@ goto Exit
 :Error_CompileFailed
 echo.
 echo Publish ERROR: CsvTools failed to compile.
+echo.
+set PUBLISH_EXITCODE=1
+goto Exit
+
+:Error_CleanFailed
+echo.
+echo Publish ERROR: Unable to recreate the CsvTools binaries folder. Make sure no CsvTools are running.
+echo.
+set PUBLISH_EXITCODE=1
+goto Exit
+
+:Error_PublishFailed
+echo.
+echo Publish ERROR: CsvTools failed to publish.
 echo.
 set PUBLISH_EXITCODE=1
 goto Exit
