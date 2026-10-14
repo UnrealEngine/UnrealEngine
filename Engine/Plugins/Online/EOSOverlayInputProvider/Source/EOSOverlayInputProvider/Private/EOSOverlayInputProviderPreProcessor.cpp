@@ -80,7 +80,10 @@ void FEOSOverlayInputProviderPreProcessor::OnPreReleasePlatform(const EOS_HPlatf
 
 void FEOSOverlayInputProviderPreProcessor::Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor)
 {
-	
+	for (const uint32_t GamepadIndex : TSet<uint32_t>(MoveTemp(PendingAnalogGamepadIndices)))
+	{
+		ReportInputState(GetCurrentInputState(GamepadIndex));
+	}
 }
 
 bool FEOSOverlayInputProviderPreProcessor::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
@@ -139,12 +142,57 @@ bool FEOSOverlayInputProviderPreProcessor::HandleMouseButtonUpEvent(FSlateApplic
 	return ProcessInputEvent(NewInputState);
 }
 
-// We don't want any other type of input to be transmitted
-
 bool FEOSOverlayInputProviderPreProcessor::HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent)
 {
+	if (bIsReportInputStateSupported)
+	{
+		FEOSInputState& CurrentInputState = GetCurrentInputState((uint32_t)InAnalogInputEvent.GetUserIndex());
+
+		const FKey& Key = InAnalogInputEvent.GetKey();
+		const float AnalogValue = InAnalogInputEvent.GetAnalogValue();
+
+		float* AnalogField = nullptr;
+		float NewValue = AnalogValue;
+
+		// EOS expects positive Y for down; UE reports positive Y for up
+		if (Key == EKeys::Gamepad_LeftX)
+		{
+			AnalogField = &CurrentInputState.LeftStickX;
+		}
+		else if (Key == EKeys::Gamepad_LeftY)
+		{
+			AnalogField = &CurrentInputState.LeftStickY;
+			NewValue = -AnalogValue;
+		}
+		else if (Key == EKeys::Gamepad_RightX)
+		{
+			AnalogField = &CurrentInputState.RightStickX;
+		}
+		else if (Key == EKeys::Gamepad_RightY)
+		{
+			AnalogField = &CurrentInputState.RightStickY;
+			NewValue = -AnalogValue;
+		}
+		else if (Key == EKeys::Gamepad_LeftTriggerAxis)
+		{
+			AnalogField = &CurrentInputState.LeftTrigger;
+		}
+		else if (Key == EKeys::Gamepad_RightTriggerAxis)
+		{
+			AnalogField = &CurrentInputState.RightTrigger;
+		}
+
+		if (AnalogField && *AnalogField != NewValue)
+		{
+			*AnalogField = NewValue;
+			PendingAnalogGamepadIndices.Add(CurrentInputState.GamepadIndex);
+		}
+	}
+
 	return bIsExclusiveInput;
 }
+
+// We don't want any other type of input to be transmitted
 
 bool FEOSOverlayInputProviderPreProcessor::HandleMouseMoveEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 {
@@ -202,21 +250,29 @@ void FEOSOverlayInputProviderPreProcessor::HandleInput(const FEOSInputState& New
 			CurrentInputState.MousePosY != NewInputState.MousePosY
 			);
 
-		// Only send if mouse or button changed
+		// Only send if mouse or button changed; analog changes are batched and sent from Tick
 		if (bMouseEvent || bButtonEvent)
 		{
 			CurrentInputState = NewInputState;
 
-			bool bIsReportInputStateSupportedInAnyPlatform = false;
-			TArray<IEOSPlatformHandlePtr> ActivePlatforms = IEOSSDKManager::Get()->GetActivePlatforms();
-			for (const IEOSPlatformHandlePtr& ActivePlatform : ActivePlatforms)
-			{
-				if (EOS_HUI UIHandle = EOS_Platform_GetUIInterface(*ActivePlatform))
-				{
-					bIsReportInputStateSupportedInAnyPlatform |= EOS_UI_ReportInputState(UIHandle, &NewInputState) != EOS_EResult::EOS_NotImplemented;
-				}
-			}
-			bIsReportInputStateSupported = bIsReportInputStateSupportedInAnyPlatform;
+			ReportInputState(CurrentInputState);
 		}
 	}
+}
+
+void FEOSOverlayInputProviderPreProcessor::ReportInputState(const FEOSInputState& InputState)
+{
+	// The report carries the current analog values, so any pending analog update for this gamepad is covered
+	PendingAnalogGamepadIndices.Remove(InputState.GamepadIndex);
+
+	bool bIsReportInputStateSupportedInAnyPlatform = false;
+	TArray<IEOSPlatformHandlePtr> ActivePlatforms = IEOSSDKManager::Get()->GetActivePlatforms();
+	for (const IEOSPlatformHandlePtr& ActivePlatform : ActivePlatforms)
+	{
+		if (EOS_HUI UIHandle = EOS_Platform_GetUIInterface(*ActivePlatform))
+		{
+			bIsReportInputStateSupportedInAnyPlatform |= EOS_UI_ReportInputState(UIHandle, &InputState) != EOS_EResult::EOS_NotImplemented;
+		}
+	}
+	bIsReportInputStateSupported = bIsReportInputStateSupportedInAnyPlatform;
 }

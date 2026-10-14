@@ -112,6 +112,7 @@ private:
 	void OnPreReleasePlatform(const EOS_HPlatform& PlatformHandle);
 
 	virtual void HandleInput(const FEOSInputState& NewInputState);
+	void ReportInputState(const FEOSInputState& InputState);
 	bool ProcessInputEvent(const FEOSInputState& NewInputState);
 	FEOSInputState& GetCurrentInputState(uint32_t GamepadIndex);
 	const TMap<FKey, EOS_UI_EInputStateButtonFlags>& GetUEKeyToEOSKeyMap();
@@ -131,4 +132,7 @@ private:
 	bool bIsRenderReady = false;
 
 	TMap<uint32_t, FEOSInputState> CurrentInputStates;
+
+	/** Gamepads whose analog state changed since the last report; flushed once per frame in Tick */
+	TSet<uint32_t> PendingAnalogGamepadIndices;
 };
