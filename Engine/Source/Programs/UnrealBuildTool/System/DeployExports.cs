@@ -33,7 +33,7 @@ namespace UnrealBuildTool
 			if (DeployFolder.Length > DeployFolderMaxLength)
 			{
 				DeployFolder = DeployFolder.Substring(0, DeployFolderMaxLength);
-				char[] CharsToTrim = { '-' };
+				char[] CharsToTrim = ['-'];
 				DeployFolder = DeployFolder.Trim(CharsToTrim);
 			}
 

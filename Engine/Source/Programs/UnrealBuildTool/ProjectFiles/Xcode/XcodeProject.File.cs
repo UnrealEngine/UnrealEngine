@@ -112,7 +112,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 	class XcodeFileCollection
 	{
 		static readonly string[] ResourceExtensions =
-		{
+		[
 			".xcassets",
 			".storyboardc",
 			".storyboard",
@@ -129,17 +129,17 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			".caff",
 			// no extensions will be folders, like "cookeddata" that we want to copy as a resource
 			"",
-		};
+		];
 
 		static readonly string[] SourceCodeExtensions =
-		{
+		[
 			".c",
 			".cc",
 			".cpp",
 			".cxx",
 			".m",
 			".mm",
-		};
+		];
 
 		static readonly Dictionary<string, string> FileTypeMap = new()
 		{

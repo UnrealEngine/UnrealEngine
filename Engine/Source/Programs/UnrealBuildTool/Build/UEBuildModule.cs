@@ -1560,7 +1560,7 @@ namespace UnrealBuildTool
 		{
 			if (Rules.Type == ModuleRules.ModuleType.CPlusPlus)
 			{
-				return new[] { ModuleApiDefine + "=" };
+				return [ModuleApiDefine + "="];
 			}
 
 			return [];

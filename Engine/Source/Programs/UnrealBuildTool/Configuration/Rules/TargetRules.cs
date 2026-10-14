@@ -3482,13 +3482,13 @@ namespace UnrealBuildTool
 			rules.Logger = logger;
 
 			// Find the constructor
-			ConstructorInfo? constructor = rulesType.GetConstructor(new Type[] { typeof(TargetInfo) })
+			ConstructorInfo? constructor = rulesType.GetConstructor([typeof(TargetInfo)])
 				?? throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "No constructor found on {TargetName} which takes an argument of type TargetInfo.", rulesType.Name);
 
 			// Invoke the regular constructor
 			try
 			{
-				constructor.Invoke(rules, new object[] { targetInfo });
+				constructor.Invoke(rules, [targetInfo]);
 				CppCompileWarnings.ApplyTargetDefaults(rules.CppCompileWarningSettings);
 			}
 			catch (Exception ex)
@@ -3810,7 +3810,7 @@ namespace UnrealBuildTool
 			// Otherwise, get the default for the target type
 			if (Type == TargetType.Editor)
 			{
-				return new[] { UnrealTargetConfiguration.Debug, UnrealTargetConfiguration.DebugGame, UnrealTargetConfiguration.Development };
+				return [UnrealTargetConfiguration.Debug, UnrealTargetConfiguration.DebugGame, UnrealTargetConfiguration.Development];
 			}
 			else
 			{

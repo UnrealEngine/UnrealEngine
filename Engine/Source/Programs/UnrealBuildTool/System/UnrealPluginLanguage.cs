@@ -3082,7 +3082,7 @@ namespace UnrealBuildTool
 				string HexString = "";
 				if (TextValue.Contains("A=", StringComparison.Ordinal) && TextValue.Contains("B=", StringComparison.Ordinal) && TextValue.Contains("C=", StringComparison.Ordinal) && TextValue.Contains("D=", StringComparison.Ordinal))
 				{
-					char[] Separators = new char[] { '(', ')', '=', ',', ' ', 'A', 'B', 'C', 'D' };
+					char[] Separators = ['(', ')', '=', ',', ' ', 'A', 'B', 'C', 'D'];
 					string[] ComponentValues = TextValue.Split(Separators, StringSplitOptions.RemoveEmptyEntries);
 					if (ComponentValues.Length == 4)
 					{

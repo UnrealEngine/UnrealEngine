@@ -2308,7 +2308,7 @@ namespace UnrealBuildTool
 							}
 
 							StringBuilder Writer = new();
-							WriteDefinitions($"Shared PCH Definitions for {Name}", new string[] { Instance.DefinitionsFile.Name }, NewDefinitions, Undefinitions, Writer);
+							WriteDefinitions($"Shared PCH Definitions for {Name}", [Instance.DefinitionsFile.Name], NewDefinitions, Undefinitions, Writer);
 							PrivateDefinitionsFileItem = Graph.CreateIntermediateTextFile(PrivateDefinitionsFile, Writer.ToString());
 						}
 
@@ -3145,13 +3145,13 @@ namespace UnrealBuildTool
 		// List of known extensions that are checked in FindInputFilesFromDirectory, so we can log out only if a hidden file
 		// is skipped, only if it has an extension that would normally be compiled
 		static readonly string[] KnownInputFileExtensions =
-		{
+		[
 			".h", ".ipsh",
 			".cpp", ".cxx", ".ixx", ".c", ".cc",
 			".m", ".mm", ".swift",
 			".rc", ".ispc",
 			".proto",
-		};
+		];
 
 		/// <summary>
 		/// Finds the input files that should be built for this module, from a given directory

@@ -484,9 +484,9 @@ namespace UnrealBuildTool.GDK
 			IsRegistered = false;
 			if (JsonPkg.TryGetStringProperty("DeployType", out Temp))
 			{
-				string[] PackageTypes = { "MSIXVC", "Package", "Install" };
-				string[] StagedTypes = { "Loose", "Folder" };
-				string[] NetworkTypes = { "Network" };
+				string[] PackageTypes = ["MSIXVC", "Package", "Install"];
+				string[] StagedTypes = ["Loose", "Folder"];
+				string[] NetworkTypes = ["Network"];
 				if (PackageTypes.Any(X => Temp.Contains(X, StringComparison.OrdinalIgnoreCase)))
 				{
 					Type = AppType.Packaged;

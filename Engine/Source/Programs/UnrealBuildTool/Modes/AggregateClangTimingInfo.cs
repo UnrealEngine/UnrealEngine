@@ -94,7 +94,7 @@ namespace UnrealBuildTool
 				DependencyIncludes = CountIncludes();
 			}
 
-			static readonly string[] CsvColumns = new string[] {
+			static readonly string[] CsvColumns = [
 				"Module",
 				"Name",
 
@@ -122,15 +122,15 @@ namespace UnrealBuildTool
 				// Other
 				"ObjectBytes",
 				"DependencyIncludes",
-			};
+			];
 
-			static readonly string[] ObjectExtensions = new string[]
-			{
+			static readonly string[] ObjectExtensions =
+			[
 				".o",
 				".obj",
 				".gch",
 				".pch",
-			};
+			];
 
 			public static string CsvHeader => String.Join(',', CsvColumns);
 			public string CsvLine => String.Join(',', CsvColumns.Select(x => GetType().GetProperty(x)!.GetValue(this)!.ToString()));

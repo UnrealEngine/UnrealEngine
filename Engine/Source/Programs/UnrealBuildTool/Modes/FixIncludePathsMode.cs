@@ -21,8 +21,8 @@ namespace UnrealBuildTool
 		static readonly Regex IncludeRegex = new Regex("^[ \t]*#[ \t]*include[ \t]*[<\"](?<HeaderFile>[^\">]*)[\">]", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.ExplicitCapture);
 
 		static readonly string UnrealRootDirectory = Unreal.RootDirectory.FullName.Replace('\\', '/');
-		static readonly string[] PreferredPaths = { "/Public/", "/Private/", "/Classes/", "/Internal/", "/UHT/", "/VNI/" };
-		static readonly string[] PublicDirectories = { "Public", "Classes", };
+		static readonly string[] PreferredPaths = ["/Public/", "/Private/", "/Classes/", "/Internal/", "/UHT/", "/VNI/"];
+		static readonly string[] PublicDirectories = ["Public", "Classes"];
 
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		[CommandLine("-Filter=", Description = "Set of filters for files to include in the database. Relative to the root directory, or to the project file.")]

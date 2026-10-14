@@ -31,7 +31,7 @@ namespace UnrealBuildTool
 			string CommonName = "(no common name present)";
 
 			string FullName = Cert.SubjectName.Name;
-			char[] SplitChars = { ',' };
+			char[] SplitChars = [','];
 			string[] NameParts = FullName.Split(SplitChars);
 
 			foreach (string Part in NameParts)
@@ -118,7 +118,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static X509Certificate2Collection FindCertificateCollection()
 		{
-			string[] ValidCertificatePrefixes = { "iPhone Developer", "iPhone Distribution", "Apple Development", "Apple Distribution" };
+			string[] ValidCertificatePrefixes = ["iPhone Developer", "iPhone Distribution", "Apple Development", "Apple Distribution"];
 
 			X509Certificate2Collection FoundCerts = new X509Certificate2Collection();
 

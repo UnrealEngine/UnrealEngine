@@ -854,7 +854,7 @@ namespace UnrealBuildTool
 			// we are asked to check a path.
 			if (FilteredList == null)
 			{
-				IEnumerable<string> CleanPaths = Settings.ExcludedFilePaths.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)
+				IEnumerable<string> CleanPaths = Settings.ExcludedFilePaths.Split([';'], StringSplitOptions.RemoveEmptyEntries)
 					.Select(P => P.Trim())
 					.Select(P => P.Replace('/', Path.DirectorySeparatorChar));
 
@@ -1334,7 +1334,7 @@ namespace UnrealBuildTool
 						// things our right before they're written.
 						if (!String.IsNullOrEmpty(ForceIncludePaths))
 						{
-							IEnumerable<string> PathList = ForceIncludePaths.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+							IEnumerable<string> PathList = ForceIncludePaths.Split([';'], StringSplitOptions.RemoveEmptyEntries);
 							ForceIncludePaths = String.Join(";", PathList.Where(P => !IncludePathIsFilteredOut(new DirectoryReference(P))));
 						}
 
@@ -1523,7 +1523,7 @@ namespace UnrealBuildTool
 							{
 								if (!String.IsNullOrEmpty(PropertyValue))
 								{
-									IEnumerable<string> PathList = PropertyValue.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+									IEnumerable<string> PathList = PropertyValue.Split([';'], StringSplitOptions.RemoveEmptyEntries);
 									foreach (string Path in PathList)
 									{
 										if (ValueAndCount.TryGetValue(Path, out int PathCount))
@@ -1559,7 +1559,7 @@ namespace UnrealBuildTool
 						// Write out the updated properties
 						foreach (KeyValuePair<string, string> kvp in UpdatedValues)
 						{
-							string[] PathArray = kvp.Key.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+							string[] PathArray = kvp.Key.Split([';'], StringSplitOptions.RemoveEmptyEntries);
 							for (int Index = 0; Index < PathArray.Length; Index++)
 							{
 								if (ValueToCommonPropertyDict.TryGetValue(PathArray[Index], out string? PropertyValue) && !String.IsNullOrEmpty(PropertyValue))

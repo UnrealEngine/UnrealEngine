@@ -74,7 +74,7 @@ namespace UnrealBuildTool
 		{
 			PrimaryProjectFolder? ResultFolder = null;
 
-			List<string> FolderNames = SubFolderName.Split(new char[2] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, 2, StringSplitOptions.RemoveEmptyEntries).ToList();
+			List<string> FolderNames = SubFolderName.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], 2, StringSplitOptions.RemoveEmptyEntries).ToList();
 			string FirstFolderName = FolderNames[0];
 
 			bool AlreadyExists = false;
@@ -2280,7 +2280,7 @@ namespace UnrealBuildTool
 			AllSubTargetFiles = new HashSet<FileReference>();
 			foreach (FileReference TargetFilePath in AllTargetFiles)
 			{
-				string[] TargetPathSplit = TargetFilePath.GetFileNameWithoutAnyExtensions().Split(new char[] { '_' }, StringSplitOptions.RemoveEmptyEntries);
+				string[] TargetPathSplit = TargetFilePath.GetFileNameWithoutAnyExtensions().Split(['_'], StringSplitOptions.RemoveEmptyEntries);
 				if (TargetPathSplit.Length > 1 && (UnrealTargetPlatform.IsValidName(TargetPathSplit.Last()) || UnrealPlatformGroup.IsValidName(TargetPathSplit.Last())))
 				{
 					string TargetName = TargetPathSplit.First();

@@ -422,7 +422,7 @@ namespace UnrealBuildTool
 		private static string GetBaseFolder(string ModuleDirectory)
 		{
 			string RelativeModulePath = Path.GetRelativePath(Unreal.RootDirectory.FullName, ModuleDirectory);
-			string[] BreadCrumbs = RelativeModulePath.Split(new char[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
+			string[] BreadCrumbs = RelativeModulePath.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
 			if (BreadCrumbs.Length > 0)
 			{
 				return Path.Combine(Unreal.RootDirectory.FullName, BreadCrumbs[0]);
@@ -437,7 +437,7 @@ namespace UnrealBuildTool
 
 		private static bool IsRestrictedPath(string ModuleDirectory)
 		{
-			return ModuleDirectory.Split(new char[] { '/', '\\' }).Intersect(RestrictedFoldersNonPlatform).Any();
+			return ModuleDirectory.Split(['/', '\\']).Intersect(RestrictedFoldersNonPlatform).Any();
 		}
 
 		private static string TryGetBinariesPath(string ModuleDirectory)

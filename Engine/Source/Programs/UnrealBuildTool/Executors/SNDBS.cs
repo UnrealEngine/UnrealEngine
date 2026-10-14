@@ -311,8 +311,7 @@ namespace UnrealBuildTool
 						if (a.Target != null)
 						{
 							// JSON format needs this to be an array, even though we only use one directory
-							DirectoryReference[] ToolTemplateDirectories = new DirectoryReference[1];
-							ToolTemplateDirectories[0] = DirectoryReference.Combine(IntermediateDir, a.Target.Platform.ToString());
+							DirectoryReference[] ToolTemplateDirectories = [DirectoryReference.Combine(IntermediateDir, a.Target.Platform.ToString())];
 
 							Job["tool_template_directories"] = ToolTemplateDirectories;
 						}
@@ -603,8 +602,8 @@ namespace UnrealBuildTool
 			if (Platforms.Count > 0)
 			{
 				// language=regex
-				string[] Lines = new[]
-				{
+				string[] Lines =
+				[
 					@"pattern1=^COMPILED_PLATFORM_HEADER\(\s*([^ ,]+)\s*\)",
 					$"expansions1={String.Join("|", Platforms.Select(Name => $"{Name}/{Name}$1|{Name}$1"))}",
 
@@ -619,7 +618,7 @@ namespace UnrealBuildTool
 
 					@"pattern5=^[A-Z]{5}_PLATFORM_HEADER_NAME_WITH_PREFIX\(\s*([^ ,]+)\s*,\s*([^ ,]+)\s*\)",
 					$"expansions5={String.Join("|", Platforms.Select(Name => $"$1/{Name}/{Name}$2|$1/{Name}$2"))}"
-				};
+				];
 
 				File.WriteAllText(IncludeRewriteRulesFile.FullName, String.Join(Environment.NewLine, new[] { "[computed-include-rules]" }.Concat(Lines)));
 				return true;

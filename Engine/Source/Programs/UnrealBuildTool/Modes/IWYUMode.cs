@@ -462,7 +462,7 @@ namespace UnrealBuildTool
 			Logger.LogInformation($"====================================================");
 
 			// Create the build configuration object, and read the settings
-			CommandLineArguments BuildArguments = Arguments.Append(new[] { "-IWYU" }); // Add in case it is not added (it is needed for iwyu toolchain)
+			CommandLineArguments BuildArguments = Arguments.Append(["-IWYU"]); // Add in case it is not added (it is needed for iwyu toolchain)
 			BuildConfiguration BuildConfiguration = new BuildConfiguration();
 			XmlConfig.ApplyTo(BuildConfiguration);
 			BuildArguments.ApplyTo(BuildConfiguration);
@@ -1124,8 +1124,7 @@ namespace UnrealBuildTool
 			// Windows/HideWindowsPlatformTypes.h
 
 			Dictionary<string, IWYUIncludeEntry?> SpecialIncludes = new Dictionary<string, IWYUIncludeEntry?>(
-				new[]
-				{
+				[
 					GetInfo("UObject/ObjectMacros.h", "Source/Runtime/CoreUObject/Public/UObject/ObjectMacros.h"),
 					GetInfo("UObject/ScriptMacros.h", "Source/Runtime/CoreUObject/Public/UObject/ScriptMacros.h"),
 					GetInfo("VerseInteropUtils.h", "Plugins/Solaris/Source/VerseNative/Public/VerseInteropTypes.h"),
@@ -1138,7 +1137,7 @@ namespace UnrealBuildTool
 					GetInfo("UObject/StrongObjectPtrTemplatesFwd.h", "Source/Runtime/Core/Public/UObject/StrongObjectPtrTemplatesFwd.h"),
 					GetInfo("Delegates/Delegate.h", "Source/Runtime/Core/Public/Delegates/Delegate.h"),
 					GetInfo("Templates/PimplPtr.h", "Source/Runtime/Core/Public/Templates/PimplPtr.h"),
-				}
+				]
 			);
 
 			Dictionary<string, IWYUIncludeEntry?> ForwardingHeaders = new Dictionary<string, IWYUIncludeEntry?>()

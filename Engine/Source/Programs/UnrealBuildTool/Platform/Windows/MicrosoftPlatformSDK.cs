@@ -343,7 +343,7 @@ namespace UnrealBuildTool
 		public static bool TryGetNetFxSdkInstallDir([NotNullWhen(true)] out DirectoryReference? OutInstallDir)
 		{
 			DirectoryReference? HostAutoSdkDir;
-			string[] PreferredVersions = new string[] { "4.6.2", "4.6.1", "4.6" };
+			string[] PreferredVersions = ["4.6.2", "4.6.1", "4.6"];
 			if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out HostAutoSdkDir))
 			{
 				foreach (string PreferredVersion in PreferredVersions)
@@ -396,13 +396,12 @@ namespace UnrealBuildTool
 
 		[SupportedOSPlatform("windows")]
 		static readonly Lazy<KeyValuePair<RegistryKey, string>[]> InstallDirRoots = new Lazy<KeyValuePair<RegistryKey, string>[]>(() =>
-			new KeyValuePair<RegistryKey, string>[]
-			{
+			[
 				new KeyValuePair<RegistryKey, string>(Registry.CurrentUser, "SOFTWARE\\"),
 				new KeyValuePair<RegistryKey, string>(Registry.LocalMachine, "SOFTWARE\\"),
 				new KeyValuePair<RegistryKey, string>(Registry.CurrentUser, "SOFTWARE\\Wow6432Node\\"),
 				new KeyValuePair<RegistryKey, string>(Registry.LocalMachine, "SOFTWARE\\Wow6432Node\\")
-			});
+			]);
 
 		/// <summary>
 		/// Reads an install directory for a 32-bit program from a registry key. This checks for per-user and machine wide settings, and under the Wow64 virtual keys (HKCU\SOFTWARE, HKLM\SOFTWARE, HKCU\SOFTWARE\Wow6432Node, HKLM\SOFTWARE\Wow6432Node).
@@ -1490,12 +1489,12 @@ namespace UnrealBuildTool
 		static bool TryReadMsBuildInstallPath(string KeyRelativePath, string KeyName, string MsBuildRelativePath, [NotNullWhen(true)] out FileReference? OutMsBuildPath)
 		{
 			string[] KeyBasePaths =
-			{
+			[
 				@"HKEY_CURRENT_USER\SOFTWARE\",
 				@"HKEY_LOCAL_MACHINE\SOFTWARE\",
 				@"HKEY_CURRENT_USER\SOFTWARE\Wow6432Node\",
 				@"HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\"
-			};
+			];
 
 			foreach (string KeyBasePath in KeyBasePaths)
 			{

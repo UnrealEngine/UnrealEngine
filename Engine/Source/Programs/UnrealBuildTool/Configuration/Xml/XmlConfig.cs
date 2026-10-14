@@ -707,7 +707,7 @@ namespace UnrealBuildTool
 			settings.NewLineChars = Environment.NewLine;
 			settings.OmitXmlDeclaration = true;
 
-			s_cachedSchemaSerializer ??= XmlSerializer.FromTypes(new Type[] { typeof(XmlSchema) })[0]!;
+			s_cachedSchemaSerializer ??= XmlSerializer.FromTypes([typeof(XmlSchema)])[0]!;
 
 			StringBuilder output = new StringBuilder();
 			output.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");

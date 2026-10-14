@@ -21,9 +21,6 @@ dotnet_diagnostic.IDE1006.severity = silent
 # IDE0028: Use collection initializers
 dotnet_diagnostic.IDE0028.severity = default
 
-# IDE0300: Use collection expression for array
-dotnet_diagnostic.IDE0300.severity = default
-
 # IDE0305: Use collection expression for fluent
 dotnet_diagnostic.IDE0305.severity = default
 

@@ -128,7 +128,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		/// <summary>
 		/// Architectures supported for iOS
 		/// </summary>
-		readonly UnrealArch[] SupportedIOSArchitectures = { UnrealArch.Arm64 };
+		readonly UnrealArch[] SupportedIOSArchitectures = [UnrealArch.Arm64];
 
 		/// <summary>
 		/// Gets Xcode file category based on its extension
@@ -937,7 +937,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		UnrealArchitectures GetSupportedMacArchitectures(XcodeBuildConfig Config, FileReference? InProjectFile)
 		{
 			// All architectures supported
-			UnrealArchitectures AllArchitectures = new(new[] { UnrealArch.Arm64, UnrealArch.X64 });
+			UnrealArchitectures AllArchitectures = new([UnrealArch.Arm64, UnrealArch.X64]);
 
 			// Add a way on the command line of forcing a project file with all architectures (there isn't a good way to let this be
 			// set and checked where we can access it).
@@ -1763,13 +1763,13 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 
 		public static IEnumerable<UnrealTargetConfiguration> GetSupportedConfigurations()
 		{
-			return new UnrealTargetConfiguration[] {
+			return [
 				UnrealTargetConfiguration.Debug,
 				UnrealTargetConfiguration.DebugGame,
 				UnrealTargetConfiguration.Development,
 				UnrealTargetConfiguration.Test,
 				UnrealTargetConfiguration.Shipping
-			};
+			];
 		}
 
 		public bool CanBuildProjectLocally()

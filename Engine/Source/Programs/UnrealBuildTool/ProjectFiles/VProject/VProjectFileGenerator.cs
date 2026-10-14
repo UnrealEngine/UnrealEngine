@@ -37,7 +37,7 @@ namespace UnrealBuildTool
 		public override bool GenerateProjectFiles(PlatformProjectGeneratorCollection PlatformProjectGenerators, string[] Arguments, ILogger Logger)
 		{
 			// Force the -UseVerse flag on since we are specifically interested in Verse here
-			return base.GenerateProjectFiles(PlatformProjectGenerators, Arguments.Concat(new string[] { "-UseVerse" }).ToArray(), Logger);
+			return base.GenerateProjectFiles(PlatformProjectGenerators, Arguments.Concat(["-UseVerse"]).ToArray(), Logger);
 		}
 
 		public override bool ShouldGenerateIntelliSenseData() => true;

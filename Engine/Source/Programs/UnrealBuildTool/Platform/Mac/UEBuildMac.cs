@@ -66,7 +66,7 @@ namespace UnrealBuildTool
 	class MacArchitectureConfig : AppleArchitectureConfig
 	{
 		public MacArchitectureConfig()
-			: base(new[] { UnrealArch.X64, UnrealArch.Arm64 })
+			: base([UnrealArch.X64, UnrealArch.Arm64])
 		{
 		}
 
@@ -300,7 +300,7 @@ namespace UnrealBuildTool
 			{
 				case UEBuildBinaryType.DynamicLinkLibrary:
 				case UEBuildBinaryType.Executable:
-					return Target.bUsePDBFiles ? new string[] { ".dSYM" } : [];
+					return Target.bUsePDBFiles ? [".dSYM"] : [];
 				case UEBuildBinaryType.StaticLibrary:
 				default:
 					return [];

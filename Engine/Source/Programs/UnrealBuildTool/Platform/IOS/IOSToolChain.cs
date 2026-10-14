@@ -756,19 +756,19 @@ namespace UnrealBuildTool
 					DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 				}
 				// copy the icons from the game directory if it has any
-				string[][] Images = {
-					new string []{ "Icon_Large_Back-1280x768.png", "App Icon & Top Shelf Image.brandassets/App Icon - Large.imagestack/Back.imagestacklayer/Content.imageset" },
-					new string []{ "Icon_Large_Front-1280x768.png", "App Icon & Top Shelf Image.brandassets/App Icon - Large.imagestack/Front.imagestacklayer/Content.imageset" },
-					new string []{ "Icon_Large_Middle-1280x768.png", "App Icon & Top Shelf Image.brandassets/App Icon - Large.imagestack/Middle.imagestacklayer/Content.imageset" },
-					new string []{ "Icon_Small_Back-400x240.png", "App Icon & Top Shelf Image.brandassets/App Icon.imagestack/Back.imagestacklayer/Content.imageset" },
-					new string []{ "Icon_Small_Back-800x480.png", "App Icon & Top Shelf Image.brandassets/App Icon.imagestack/Back.imagestacklayer/Content.imageset" },
-					new string []{ "Icon_Small_Front-400x240.png", "App Icon & Top Shelf Image.brandassets/App Icon.imagestack/Front.imagestacklayer/Content.imageset" },
-					new string []{ "Icon_Small_Front-800x480.png", "App Icon & Top Shelf Image.brandassets/App Icon.imagestack/Front.imagestacklayer/Content.imageset" },
-					new string []{ "Icon_Small_Middle-400x240.png", "App Icon & Top Shelf Image.brandassets/App Icon.imagestack/Middle.imagestacklayer/Content.imageset" },
-					new string []{ "Icon_Small_Middle-800x480.png", "App Icon & Top Shelf Image.brandassets/App Icon.imagestack/Middle.imagestacklayer/Content.imageset" },
-					new string []{ "TopShelfWide-2320x720@2x.png", "App Icon & Top Shelf Image.brandassets/Top Shelf Image Wide.imageset" },
-					new string []{ "TopShelfWide-2320x720.png", "App Icon & Top Shelf Image.brandassets/Top Shelf Image Wide.imageset" },
-				};
+				string[][] Images = [
+					["Icon_Large_Back-1280x768.png", "App Icon & Top Shelf Image.brandassets/App Icon - Large.imagestack/Back.imagestacklayer/Content.imageset"],
+					["Icon_Large_Front-1280x768.png", "App Icon & Top Shelf Image.brandassets/App Icon - Large.imagestack/Front.imagestacklayer/Content.imageset"],
+					["Icon_Large_Middle-1280x768.png", "App Icon & Top Shelf Image.brandassets/App Icon - Large.imagestack/Middle.imagestacklayer/Content.imageset"],
+					["Icon_Small_Back-400x240.png", "App Icon & Top Shelf Image.brandassets/App Icon.imagestack/Back.imagestacklayer/Content.imageset"],
+					["Icon_Small_Back-800x480.png", "App Icon & Top Shelf Image.brandassets/App Icon.imagestack/Back.imagestacklayer/Content.imageset"],
+					["Icon_Small_Front-400x240.png", "App Icon & Top Shelf Image.brandassets/App Icon.imagestack/Front.imagestacklayer/Content.imageset"],
+					["Icon_Small_Front-800x480.png", "App Icon & Top Shelf Image.brandassets/App Icon.imagestack/Front.imagestacklayer/Content.imageset"],
+					["Icon_Small_Middle-400x240.png", "App Icon & Top Shelf Image.brandassets/App Icon.imagestack/Middle.imagestacklayer/Content.imageset"],
+					["Icon_Small_Middle-800x480.png", "App Icon & Top Shelf Image.brandassets/App Icon.imagestack/Middle.imagestacklayer/Content.imageset"],
+					["TopShelfWide-2320x720@2x.png", "App Icon & Top Shelf Image.brandassets/Top Shelf Image Wide.imageset"],
+					["TopShelfWide-2320x720.png", "App Icon & Top Shelf Image.brandassets/Top Shelf Image Wide.imageset"],
+				];
 				Dir = Path.Combine(IntermediateDir, "Resources", "Assets.xcassets");
 
 				string BuildResourcesGraphicsDir = Path.Combine(BuildDir, "Resources", "Assets.xcassets");
@@ -815,22 +815,22 @@ namespace UnrealBuildTool
 					DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 				}
 				// copy the icons from the game directory if it has any
-				string[][] Images = {
-					new string []{ "IPhoneIcon20@2x.png", "Icon20@2x.png" },
-					new string []{ "IPhoneIcon20@3x.png", "Icon20@3x.png" },
-					new string []{ "IPhoneIcon29@2x.png", "Icon29@2x.png" },
-					new string []{ "IPhoneIcon29@3x.png", "Icon29@3x.png" },
-					new string []{ "IPhoneIcon40@2x.png", "Icon40@2x.png" },
-					new string []{ "IPhoneIcon40@3x.png", "Icon40@3x.png" },
-					new string []{ "IPhoneIcon60@2x.png", "Icon60@2x.png" },
-					new string []{ "IPhoneIcon60@3x.png", "Icon60@3x.png" },
-					new string []{ "IPadIcon20@2x.png", "Icon20@2x.png"},
-					new string []{ "IPadIcon29@2x.png", "Icon29@2x.png"},
-					new string []{ "IPadIcon40@2x.png", "Icon40@2x.png" },
-					new string []{ "IPadIcon76@2x.png", "Icon76@2x.png"},
-					new string []{ "IPadIcon83.5@2x.png", "Icon83.5@2x.png"},
-					new string []{ "Icon1024.png", "Icon1024.png" },
-				};
+				string[][] Images = [
+					["IPhoneIcon20@2x.png", "Icon20@2x.png"],
+					["IPhoneIcon20@3x.png", "Icon20@3x.png"],
+					["IPhoneIcon29@2x.png", "Icon29@2x.png"],
+					["IPhoneIcon29@3x.png", "Icon29@3x.png"],
+					["IPhoneIcon40@2x.png", "Icon40@2x.png"],
+					["IPhoneIcon40@3x.png", "Icon40@3x.png"],
+					["IPhoneIcon60@2x.png", "Icon60@2x.png"],
+					["IPhoneIcon60@3x.png", "Icon60@3x.png"],
+					["IPadIcon20@2x.png", "Icon20@2x.png"],
+					["IPadIcon29@2x.png", "Icon29@2x.png"],
+					["IPadIcon40@2x.png", "Icon40@2x.png"],
+					["IPadIcon76@2x.png", "Icon76@2x.png"],
+					["IPadIcon83.5@2x.png", "Icon83.5@2x.png"],
+					["Icon1024.png", "Icon1024.png"],
+				];
 				Dir = Path.Combine(IntermediateDir, "Resources", "Assets.xcassets", "AppIcon.appiconset");
 
 				string BuildResourcesGraphicsDir = Path.Combine(BuildDir, "Resources", "Graphics");
@@ -876,18 +876,18 @@ namespace UnrealBuildTool
 				ContentsJson.AppendLine("\"scale\" : \"1x\"");
 				ContentsJson.AppendLine("},");
 
-				string[][] IconsInfo = {
-					new string []{ "IPhoneIcon20@2x.png", "\"20x20\"",  "\"iphone\"", "\"2x\"" },
-					new string []{ "IPhoneIcon20@3x.png", "\"20x20\"", "\"iphone\"", "\"3x\"" },
-					new string []{ "IPhoneIcon29@2x.png", "\"29x29\"", "\"iphone\"", "\"2x\"" },
-					new string []{ "IPhoneIcon29@3x.png", "\"29x29\"", "\"iphone\"", "\"3x\"" },
-					new string []{ "IPhoneIcon40@2x.png", "\"40x40\"", "\"iphone\"", "\"2x\"" },
-					new string []{ "IPhoneIcon40@3x.png", "\"40x40\"", "\"iphone\"", "\"3x\"" },
-					new string []{ "IPhoneIcon60@3x.png", "\"60x60\"", "\"iphone\"", "\"3x\"" },
-					new string []{ "IPadIcon20@2x.png", "\"20x20\"", "\"ipad\"", "\"2x\"" },
-					new string []{ "IPadIcon29@2x.png", "\"29x29\"", "\"ipad\"", "\"2x\"" },
-					new string []{ "IPadIcon40@2x.png", "\"40x40\"", "\"ipad\"", "\"2x\"" },
-					};
+				string[][] IconsInfo = [
+					["IPhoneIcon20@2x.png", "\"20x20\"", "\"iphone\"", "\"2x\""],
+					["IPhoneIcon20@3x.png", "\"20x20\"", "\"iphone\"", "\"3x\""],
+					["IPhoneIcon29@2x.png", "\"29x29\"", "\"iphone\"", "\"2x\""],
+					["IPhoneIcon29@3x.png", "\"29x29\"", "\"iphone\"", "\"3x\""],
+					["IPhoneIcon40@2x.png", "\"40x40\"", "\"iphone\"", "\"2x\""],
+					["IPhoneIcon40@3x.png", "\"40x40\"", "\"iphone\"", "\"3x\""],
+					["IPhoneIcon60@3x.png", "\"60x60\"", "\"iphone\"", "\"3x\""],
+					["IPadIcon20@2x.png", "\"20x20\"", "\"ipad\"", "\"2x\""],
+					["IPadIcon29@2x.png", "\"29x29\"", "\"ipad\"", "\"2x\""],
+					["IPadIcon40@2x.png", "\"40x40\"", "\"ipad\"", "\"2x\""],
+				];
 
 				for (int Index = 0; Index < IconsInfo.Length; ++Index)
 				{

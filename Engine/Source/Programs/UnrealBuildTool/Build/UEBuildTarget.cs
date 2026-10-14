@@ -2271,7 +2271,7 @@ namespace UnrealBuildTool
 				Files.Add(new FileReference(LibraryFileName));
 			}
 
-			if (LibraryName.IndexOfAny(new char[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }) == -1)
+			if (LibraryName.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]) == -1)
 			{
 				string UnixLibraryFileName = Path.Combine(LibraryPath, "lib" + LibraryName + LibraryExtension);
 				if (File.Exists(UnixLibraryFileName))
@@ -2925,12 +2925,12 @@ namespace UnrealBuildTool
 
 			if (Rules.NativePointerMemberBehaviorOverride != null)
 			{
-				Makefile.UHTAdditionalArguments = new string[]
-				{
+				Makefile.UHTAdditionalArguments =
+				[
 					$"-ini:Engine:[UnrealHeaderTool]:EngineNativePointerMemberBehavior={Rules.NativePointerMemberBehaviorOverride}",
 					$"-ini:Engine:[UnrealHeaderTool]:EnginePluginNativePointerMemberBehavior={Rules.NativePointerMemberBehaviorOverride}",
 					$"-ini:Engine:[UnrealHeaderTool]:NonEngineNativePointerMemberBehavior={Rules.NativePointerMemberBehaviorOverride}",
-				};
+				];
 			}
 
 			if (Rules.bEnableConstInitUObject)
@@ -7800,12 +7800,12 @@ namespace UnrealBuildTool
 			}
 
 			// Setup defines for statically selected allocator type
-			string[] Mapping = {
+			string[] Mapping = [
 				"FORCE_ANSI_ALLOCATOR",
 				"USE_MALLOC_BINNED2",
 				"USE_MALLOC_BINNED3",
 				"USE_MALLOC_BINNED4",
-			};
+			];
 
 			for (int i = 0; i < (int)StaticAllocatorType.None; ++i)
 			{

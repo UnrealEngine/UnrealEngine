@@ -601,7 +601,7 @@ namespace UnrealBuildTool
 				}
 
 				// Call the constructor
-				ConstructorInfo? Constructor = RulesObjectType.GetConstructor(new Type[] { typeof(ReadOnlyTargetRules) });
+				ConstructorInfo? Constructor = RulesObjectType.GetConstructor([typeof(ReadOnlyTargetRules)]);
 				if (Constructor == null)
 				{
 					throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "No valid constructor found for {ModuleName}.", ModuleName);
@@ -618,7 +618,7 @@ namespace UnrealBuildTool
 					CurrentParent = CurrentParent.Parent;
 				}
 
-				Constructor.Invoke(RulesObject, new object[] { Target });
+				Constructor.Invoke(RulesObject, [Target]);
 
 				if (Target.IsTestTarget && !RulesObject.IsTestModule)
 				{

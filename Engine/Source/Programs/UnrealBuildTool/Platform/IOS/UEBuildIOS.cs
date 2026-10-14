@@ -579,7 +579,7 @@ namespace UnrealBuildTool
 	class IOSArchitectureConfig : AppleArchitectureConfig
 	{
 		public IOSArchitectureConfig()
-			: base(new[] { UnrealArch.Arm64, UnrealArch.IOSSimulator })
+			: base([UnrealArch.Arm64, UnrealArch.IOSSimulator])
 		{
 
 		}
@@ -873,11 +873,11 @@ namespace UnrealBuildTool
 				// which format?
 				if (ProjectSettings.bGeneratedSYMBundle)
 				{
-					return new string[] { ".dSYM.zip" };
+					return [".dSYM.zip"];
 				}
 				else
 				{
-					return new string[] { ".dSYM" };
+					return [".dSYM"];
 				}
 			}
 
@@ -912,16 +912,16 @@ namespace UnrealBuildTool
 		/// </summary>
 		public override bool HasDefaultBuildConfig(UnrealTargetPlatform Platform, DirectoryReference ProjectDirectoryName)
 		{
-			string[] BoolKeys = new string[] {
+			string[] BoolKeys = [
 				"bShipForBitcode", "bGeneratedSYMFile",
 				"bGeneratedSYMBundle", "bEnableRemoteNotificationsSupport", "bEnableCloudKitSupport",
 				"bGenerateCrashReportSymbols", "bEnableBackgroundFetch"
-			};
-			string[] StringKeys = new string[] {
+			];
+			string[] StringKeys = [
 				"MinimumiOSVersion",
 				"AdditionalLinkerFlags",
 				"AdditionalShippingLinkerFlags"
-			};
+			];
 
 			// check for custom icons
 			if (HasCustomIcons(ProjectDirectoryName, Logger))
@@ -1057,15 +1057,15 @@ namespace UnrealBuildTool
 		{
 			if (ModuleName == "Launch")
 			{
-				Rules.PrivateDependencyModuleNames.AddRange(new string[] {
+				Rules.PrivateDependencyModuleNames.AddRange([
 					"AudioMixerAudioUnit",
 					"LaunchDaemonMessages",
-				});
+				]);
 
-				Rules.DynamicallyLoadedModuleNames.AddRange(new string[] {
+				Rules.DynamicallyLoadedModuleNames.AddRange([
 					"IOSLocalNotification",
 					"IOSRuntimeSettings",
-				});
+				]);
 
 				// needed for Metal layer
 				Rules.PublicFrameworks.Add("QuartzCore");

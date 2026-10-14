@@ -339,12 +339,12 @@ namespace UnrealBuildTool
 		{
 
 			// Break into individual settings of the form [Section]:Key=Value
-			string[] SettingLines = IniText.Split(new char[] { ',' });
+			string[] SettingLines = IniText.Split([',']);
 			Dictionary<string, string>? CurrentRemap;
 			foreach (string Setting in SettingLines)
 			{
 				// Locate and break off the section name
-				string SectionName = Setting.Remove(Setting.IndexOf(':', StringComparison.Ordinal)).Trim(new char[] { '[', ']' });
+				string SectionName = Setting.Remove(Setting.IndexOf(':', StringComparison.Ordinal)).Trim(['[', ']']);
 				// lookup remaps
 				RemapSectionOrKey(SectionNameRemap, SectionName, $"which is a config section (found in a string in code - search your .ini files for it, the source file is unknown)");
 				SectionKeyRemap.TryGetValue(SectionName, out CurrentRemap);

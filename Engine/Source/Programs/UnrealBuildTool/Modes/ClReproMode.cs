@@ -135,15 +135,15 @@ namespace UnrealBuildTool.Modes
 			logger.LogInformation("Rewrote absolute paths for {Input} to {Output}", inputSharedRspFile, outputSharedRspFile);
 
 			DirectoryReference outputEngineSourceDir = DirectoryReference.Combine(OutputDir, "Engine", "Source");
-			await FileReference.WriteAllLinesAsync(batchFile, new string[]
-			{
+			await FileReference.WriteAllLinesAsync(batchFile,
+			[
 				$"@echo off",
 				$"setlocal",
 				$"call \"%ProgramFiles%\\Microsoft Visual Studio\\2022\\Professional\\Common7\\Tools\\VsDevCmd.bat\"",
 				$"cd /d \"%~dp0\\Engine\\Source\"",
 				$"cl @\"{outputRspFile.MakeRelativeTo(outputEngineSourceDir)}\"",
 				$"endlocal",
-			});
+			]);
 			logger.LogInformation("Wrote batch file {Batch}", batchFile);
 
 			return 0;

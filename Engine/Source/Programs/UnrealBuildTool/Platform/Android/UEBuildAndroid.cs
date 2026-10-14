@@ -70,7 +70,7 @@ namespace UnrealBuildTool
 	class AndroidArchitectureConfig : UnrealArchitectureConfig
 	{
 		public AndroidArchitectureConfig()
-			: base(UnrealArchitectureMode.SingleTargetLinkSeparately, new[] { UnrealArch.Arm64, UnrealArch.X64 })
+			: base(UnrealArchitectureMode.SingleTargetLinkSeparately, [UnrealArch.Arm64, UnrealArch.X64])
 		{
 		}
 
@@ -275,14 +275,14 @@ namespace UnrealBuildTool
 
 		public override bool HasDefaultBuildConfig(UnrealTargetPlatform Platform, DirectoryReference ProjectPath)
 		{
-			string[] BoolKeys = new string[] {
+			string[] BoolKeys = [
 				"bBuildForArm64", "bBuildForX8664",
 				"bBuildForES31", "bBuildWithHiddenSymbolVisibility", "bSaveSymbols", 
 				"bSupportsVulkan", "bSupportsVulkanSM5", "bSupportsVulkanSM6"
-			};
-			string[] StringKeys = new string[] {
+			];
+			string[] StringKeys = [
 				"NDKAPILevelOverride"
-			};
+			];
 
 			// look up Android specific settings
 			if (!DoProjectSettingsMatchDefault(Platform, ProjectPath, "/Script/AndroidRuntimeSettings.AndroidRuntimeSettings",

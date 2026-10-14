@@ -171,7 +171,7 @@ namespace UnrealBuildTool
 			if (!String.IsNullOrWhiteSpace(CompileEnvironment.AdditionalArguments))
 			{
 				string EscapedAdditionalArgs = String.Empty;
-				foreach (string AdditionalArg in CompileEnvironment.AdditionalArguments.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+				foreach (string AdditionalArg in CompileEnvironment.AdditionalArguments.Split([' '], StringSplitOptions.RemoveEmptyEntries))
 				{
 					Match DefinitionMatch = Regex.Match(AdditionalArg, "-D\"?(?<Name>.*)=(?<Value>.*)\"?");
 					if (DefinitionMatch.Success)

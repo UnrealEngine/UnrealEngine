@@ -557,7 +557,7 @@ namespace UnrealBuildTool
 
 					ProjectData.Target Target = new ProjectData.Target(NewProject, ProjectName, TargetType.Program);
 
-					UnrealTargetConfiguration[] Configs = { UnrealTargetConfiguration.Debug, UnrealTargetConfiguration.Development };
+					UnrealTargetConfiguration[] Configs = [UnrealTargetConfiguration.Debug, UnrealTargetConfiguration.Development];
 
 					foreach (UnrealTargetConfiguration Config in Configs)
 					{
@@ -771,7 +771,7 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			string[] ConfigTypes = new string[] { "Cook+Deploy", "Cook", "Deploy" };
+			string[] ConfigTypes = ["Cook+Deploy", "Cook", "Deploy"];
 
 			foreach (string ConfigType in ConfigTypes)
 			{
@@ -924,7 +924,7 @@ namespace UnrealBuildTool
 
 		private void WriteNativeTask(ProjectData.Project InProject, JsonFile OutFile)
 		{
-			string[] Commands = { "Build", "Rebuild", "Clean" };
+			string[] Commands = ["Build", "Rebuild", "Clean"];
 
 			foreach (ProjectData.Target Target in InProject.Targets)
 			{
@@ -1021,7 +1021,7 @@ namespace UnrealBuildTool
 
 		private void WriteCSharpTask(ProjectData.Project InProject, JsonFile OutFile)
 		{
-			string[] Commands = { "Build", "Clean" };
+			string[] Commands = ["Build", "Clean"];
 
 			foreach (ProjectData.Target Target in InProject.Targets)
 			{
@@ -1077,7 +1077,7 @@ namespace UnrealBuildTool
 
 		private void WriteAutomationScriptTask(ProjectData.Project InProject, JsonFile OutFile)
 		{
-			string[] Commands = { "Build" };
+			string[] Commands = ["Build"];
 
 			foreach (ProjectData.Target Target in InProject.Targets)
 			{
@@ -1540,7 +1540,7 @@ namespace UnrealBuildTool
 						if (Target.Name.Equals("AutomationTool", StringComparison.OrdinalIgnoreCase))
 						{
 							BuildTaskName = String.Format("{0}+Scripts {1} {2} Build", Target.Name, HostPlatform, BuildProduct.Config);
-							Args = new string[] {"-NoCompile"};
+							Args = ["-NoCompile"];
 						}
 
 						WriteSingleCSharpLaunchConfig(OutFile, TaskName, BuildTaskName, BuildProduct.OutputFile, Args);
@@ -1811,7 +1811,7 @@ namespace UnrealBuildTool
 
 		private static void GetExcludePathsCPP(DirectoryReference BaseDir, List<string> PathsToExclude)
 		{
-			string[] DirAllowList = { "Binaries", "Build", "Config", "Plugins", "Source", "Private", "Public", "Internal", "Classes", "Resources", "Restricted" };
+			string[] DirAllowList = ["Binaries", "Build", "Config", "Plugins", "Source", "Private", "Public", "Internal", "Classes", "Resources", "Restricted"];
 			foreach (DirectoryReference SubDir in DirectoryReference.EnumerateDirectories(BaseDir, "*", SearchOption.TopDirectoryOnly))
 			{
 				if (Array.Find(DirAllowList, Dir => Dir == SubDir.GetDirectoryName()) == null)
@@ -1828,10 +1828,10 @@ namespace UnrealBuildTool
 		private static void GetExcludePathsCSharp(string BaseDir, List<string> PathsToExclude)
 		{
 			string[] DenyList =
-			{
+			[
 				"obj",
 				"bin"
-			};
+			];
 
 			foreach (string DenyListDir in DenyList)
 			{

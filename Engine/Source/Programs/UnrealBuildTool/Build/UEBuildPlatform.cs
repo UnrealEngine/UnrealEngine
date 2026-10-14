@@ -257,7 +257,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static readonly string[] UATProjectParams = { "-project=", "-scriptsforproject=" };
+		private static readonly string[] UATProjectParams = ["-project=", "-scriptsforproject="];
 		private static void InitializePerPlatformSDKs(string[] Args, bool bArgumentsAreForUBT, ILogger Logger)
 		{
 			// Before we setup AutoSDK, we check to see if any projects need to override the Main version so that AutoSDK
@@ -1545,12 +1545,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		public virtual bool HasDefaultBuildConfig(UnrealTargetPlatform Platform, DirectoryReference ProjectDirectoryName)
 		{
-			string[] BoolKeys = new string[] {
+			string[] BoolKeys = [
 				"bCompileApex", "bCompileICU",
 				"bCompileRecast", "bCompileSpeedTree",
 				"bCompileWithPluginSupport", "bCompilePhysXVehicle", "bCompileFreeType",
 				"bCompileForSize", "bCompileCEF3", "bCompileCustomSQLitePlatform"
-			};
+			];
 
 			return DoProjectSettingsMatchDefault(Platform, ProjectDirectoryName, "/Script/BuildSettings.BuildSettings",
 				BoolKeys, null, null);

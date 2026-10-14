@@ -295,11 +295,11 @@ namespace UnrealBuildTool.Modes
 			List<string> PluginsSitePackages = new List<string>();
 			List<string> PluginsList = new List<string>();
 
-			string[] SitePkgSubdirs = { 
+			string[] SitePkgSubdirs = [
 				Path.Combine("Lib", Target.Platform.ToString(), ArchStr, "site-packages"),
 				Path.Combine("Lib", Target.Platform.ToString(), "site-packages"),
 				Path.Combine("Lib", "site-packages")
-			};
+			];
 			
 			foreach (PluginInfo Plugin in CheckPlugins)
 			{
@@ -968,7 +968,7 @@ namespace UnrealBuildTool.Modes
 		private int TotalSteps;
 
 		// Start strings to use 
-		private static readonly string[] MatchStrs = { "Requirement", "Collecting", "Installing" };
+		private static readonly string[] MatchStrs = ["Requirement", "Collecting", "Installing"];
 		private readonly Dictionary<string, string> LogReplaceStrs = new();
 
 		public PipProgressLogger(ILogger InLogger, string message, int GuessSteps)

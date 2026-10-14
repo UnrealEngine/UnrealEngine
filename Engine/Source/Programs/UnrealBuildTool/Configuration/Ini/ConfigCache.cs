@@ -450,8 +450,8 @@ namespace UnrealBuildTool
 				{
 					if (InterfaceType.IsGenericType && InterfaceType.GetGenericTypeDefinition() == typeof(ICollection<>))
 					{
-						MethodInfo MethodInfo = InterfaceType.GetRuntimeMethod("Add", new Type[] { InterfaceType.GenericTypeArguments[0] })!;
-						Setter.AddElement = (Target, Value) => { MethodInfo.Invoke(Setter.GetValue(Target), new object?[] { Value }); };
+						MethodInfo MethodInfo = InterfaceType.GetRuntimeMethod("Add", [InterfaceType.GenericTypeArguments[0]])!;
+						Setter.AddElement = (Target, Value) => { MethodInfo.Invoke(Setter.GetValue(Target), [Value]); };
 						Setter.ElementType = InterfaceType.GenericTypeArguments[0];
 						break;
 					}

@@ -885,21 +885,21 @@ namespace UnrealBuildTool
 		internal static bool IsAllowableMissingPlatform(string Platform, DirectoryReference PluginFolder)
 		{
 			// certain directories should always show "best practice" and enforce plugin extensions
-			DirectoryReference[] EnforcedDirectories = new DirectoryReference[]
-			{
+			DirectoryReference[] EnforcedDirectories =
+			[
 				DirectoryReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Plugins"),
 				DirectoryReference.Combine(UnrealBuildBase.Unreal.RootDirectory, "Samples"),
-			};
+			];
 			if (EnforcedDirectories.Any( X => PluginFolder.IsUnderDirectory(X) ) )
 			{
 				return false;
 			}
 
 			// all other plugin locations allow some unknown platforms (internal code, game projects etc)
-			string[] AllowedMissingPlatforms = new string[] 
-			{ 
+			string[] AllowedMissingPlatforms =
+			[
 				"WinGDK",
-			};
+			];
 			return AllowedMissingPlatforms.Contains(Platform);
 		}
 

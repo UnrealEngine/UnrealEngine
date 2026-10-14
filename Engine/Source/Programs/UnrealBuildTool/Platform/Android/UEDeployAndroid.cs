@@ -30,7 +30,7 @@ namespace UnrealBuildTool
 		private const string DEFAULT_NDK_VERSION = "27.2.12479018";
 
 		// vulkan layers packaged into non-Shipping builds from Engine/Binaries/ThirdParty/Vulkan/Android/<abi>
-		private static readonly string[] ANDROID_VULKAN_LAYERS = { "libVkLayer_khronos_validation.so", "libVkLayer_api_dump.so" };
+		private static readonly string[] ANDROID_VULKAN_LAYERS = ["libVkLayer_khronos_validation.so", "libVkLayer_api_dump.so"];
 
 		// list of supported aliased namespaces in manifest. First namespace in the list is the default one
 		private static readonly List<AliasedXMLNamespace> ManifestXMLNamespaces = new() {
@@ -48,13 +48,13 @@ namespace UnrealBuildTool
 		private int MinimumSDKLevelForGradle = 19;
 
 		// Reserved Java keywords not allowed in package names without modification
-		private static readonly string[] JavaReservedKeywords = new string[] {
+		private static readonly string[] JavaReservedKeywords = [
 			"abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue", "default", "do",
 			"double", "else", "enum", "extends", "final", "finally", "float", "for", "goto", "if", "implements", "import", "instanceof",
 			"int", "interface", "long", "native", "new", "package", "private", "protected", "public", "return", "short", "static",
 			"strictfp", "super", "switch", "synchronized", "this", "throw", "throws", "transient", "try", "void", "volatile", "while",
 			"false", "null", "true"
-		};
+		];
 
 		protected FileReference? ProjectFile;
 
@@ -2674,7 +2674,7 @@ LD_HWASAN=1 exec $cmd";
 			}
 
 			// Loop through each of the resolutions (only /res/drawable/ is required, others are optional)
-			string[] Resolutions = new string[] { "/res/drawable/", "/res/drawable-ldpi/", "/res/drawable-mdpi/", "/res/drawable-hdpi/", "/res/drawable-xhdpi/" };
+			string[] Resolutions = ["/res/drawable/", "/res/drawable-ldpi/", "/res/drawable-mdpi/", "/res/drawable-hdpi/", "/res/drawable-xhdpi/"];
 			foreach (string ResolutionPath in Resolutions)
 			{
 				string PortraitFilename = UnrealBuildPath + ResolutionPath + "downloadimagev.png";
@@ -2759,7 +2759,7 @@ LD_HWASAN=1 exec $cmd";
 			}
 
 			// Loop through each of the resolutions (only /res/drawable/ is required, others are optional)
-			string[] Resolutions = new string[] { "/res/drawable/", "/res/drawable-ldpi/", "/res/drawable-mdpi/", "/res/drawable-hdpi/", "/res/drawable-xhdpi/" };
+			string[] Resolutions = ["/res/drawable/", "/res/drawable-ldpi/", "/res/drawable-mdpi/", "/res/drawable-hdpi/", "/res/drawable-xhdpi/"];
 			foreach (string ResolutionPath in Resolutions)
 			{
 				string PortraitFilename = UnrealBuildPath + ResolutionPath + "splashscreen_portrait.png";
@@ -3917,7 +3917,7 @@ LD_HWASAN=1 exec $cmd";
 			}
 		}
 
-		private static readonly uint[] CRCTablesSB8 = {
+		private static readonly uint[] CRCTablesSB8 = [
 			0x00000000, 0x77073096, 0xee0e612c, 0x990951ba, 0x076dc419, 0x706af48f, 0xe963a535, 0x9e6495a3, 0x0edb8832, 0x79dcb8a4, 0xe0d5e91e, 0x97d2d988, 0x09b64c2b, 0x7eb17cbd, 0xe7b82d07, 0x90bf1d91,
 			0x1db71064, 0x6ab020f2, 0xf3b97148, 0x84be41de, 0x1adad47d, 0x6ddde4eb, 0xf4d4b551, 0x83d385c7, 0x136c9856, 0x646ba8c0, 0xfd62f97a, 0x8a65c9ec, 0x14015c4f, 0x63066cd9, 0xfa0f3d63, 0x8d080df5,
 			0x3b6e20c8, 0x4c69105e, 0xd56041e4, 0xa2677172, 0x3c03e4d1, 0x4b04d447, 0xd20d85fd, 0xa50ab56b, 0x35b5a8fa, 0x42b2986c, 0xdbbbc9d6, 0xacbcf940, 0x32d86ce3, 0x45df5c75, 0xdcd60dcf, 0xabd13d59,
@@ -3934,7 +3934,7 @@ LD_HWASAN=1 exec $cmd";
 			0x86d3d2d4, 0xf1d4e242, 0x68ddb3f8, 0x1fda836e, 0x81be16cd, 0xf6b9265b, 0x6fb077e1, 0x18b74777, 0x88085ae6, 0xff0f6a70, 0x66063bca, 0x11010b5c, 0x8f659eff, 0xf862ae69, 0x616bffd3, 0x166ccf45,
 			0xa00ae278, 0xd70dd2ee, 0x4e048354, 0x3903b3c2, 0xa7672661, 0xd06016f7, 0x4969474d, 0x3e6e77db, 0xaed16a4a, 0xd9d65adc, 0x40df0b66, 0x37d83bf0, 0xa9bcae53, 0xdebb9ec5, 0x47b2cf7f, 0x30b5ffe9,
 			0xbdbdf21c, 0xcabac28a, 0x53b39330, 0x24b4a3a6, 0xbad03605, 0xcdd70693, 0x54de5729, 0x23d967bf, 0xb3667a2e, 0xc4614ab8, 0x5d681b02, 0x2a6f2b94, 0xb40bbe37, 0xc30c8ea1, 0x5a05df1b, 0x2d02ef8d
-		};
+		];
 
 		/// <summary>
 		/// Replaces a SO in an existing apk, performing an alignment.
@@ -4968,7 +4968,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 						CompileSDKVersionInt = MinimumSDKLevel;
 					}
 					bool bUpdatedCompileSDK = false;
-					string[] CompileSDKLines = CompileSDKMin.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
+					string[] CompileSDKLines = CompileSDKMin.Split(["\r\n", "\r", "\n"], StringSplitOptions.None);
 					foreach (string CompileLine in CompileSDKLines)
 					{
 						//string VersionString = CompileLine.Replace("android-", "");
@@ -5344,7 +5344,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				if (bHasAndroidStudioProject)
 				{
 					//Path.Combine(UnrealBuildFilesPath, "gradle")
-					ExcludeFolders = new string[] { "gradle", ".gradle", ".idea", "app", "runConfigurations" };
+					ExcludeFolders = ["gradle", ".gradle", ".idea", "app", "runConfigurations"];
 				}
 
 				//Copy build files to the intermediate folder in this order (later overrides earlier):
@@ -5594,11 +5594,11 @@ popd
 				{
 					default:
 					case "arm64-v8a":
-						Excludes = new string[] { "armeabi-v7a", "x86", "x86_64" };
+						Excludes = ["armeabi-v7a", "x86", "x86_64"];
 						break;
 
 					case "x86_64":
-						Excludes = new string[] { "armeabi-v7a", "arm64-v8a", "x86" };
+						Excludes = ["armeabi-v7a", "arm64-v8a", "x86"];
 						break;
 				}
 
@@ -5681,7 +5681,7 @@ popd
 								int ExitCode = RunCommandLineProgramAndReturnResultOutput(UnrealBuildGradlePath, "cmd.exe", "/c tasklist.exe /NH /FI \"imagename eq java.exe\"", Logger, out Output, "Collecting existing java.exe processes");
 								if (ExitCode == 0)
 								{
-									foreach (string Taskline in Output.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None))
+									foreach (string Taskline in Output.Split(["\r\n", "\r", "\n"], StringSplitOptions.None))
 									{
 										if (Taskline.StartsWith("java.exe", StringComparison.Ordinal))
 										{
@@ -5721,7 +5721,7 @@ popd
 									int ExitCode = RunCommandLineProgramAndReturnResultOutput(UnrealBuildGradlePath, "cmd.exe", "/c tasklist.exe /NH /FI \"imagename eq java.exe\"", Logger, out Output, "Collecting existing java.exe processes");
 									if (ExitCode == 0)
 									{
-										foreach (string Taskline in Output.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None))
+										foreach (string Taskline in Output.Split(["\r\n", "\r", "\n"], StringSplitOptions.None))
 										{
 											if (Taskline.StartsWith("java.exe", StringComparison.Ordinal))
 											{
@@ -5787,7 +5787,7 @@ popd
 				Directory.CreateDirectory(UnrealGradleDest);
 
 				string ABIFilter = "";
-				string[] JavaSrcRootComponents = { "app", "src", "main" };
+				string[] JavaSrcRootComponents = ["app", "src", "main"];
 
 				// loop through and merge the different architecture gradle directories
 				foreach (Tuple<UnrealArch, string> build in BuildList)
@@ -6305,11 +6305,13 @@ popd
 			string PackageName = GetPackageName(TargetName);
 			string DestPackageNameFileName = Path.Combine(ProjectDirectory, "Binaries", "Android", "packageInfo.txt");
 
-			string[] PackageInfoSource = new string[4];
-			PackageInfoSource[0] = PackageName;
-			PackageInfoSource[1] = GetStoreVersion(null).ToString();
-			PackageInfoSource[2] = GetVersionDisplayName(bIsEmbedded);
-			PackageInfoSource[3] = String.Format("name='com.epicgames.unreal.GameActivity.AppType' value='{0}'", InTargetType == TargetType.Game ? "" : InTargetType.ToString());
+			string[] PackageInfoSource =
+			[
+				PackageName,
+				GetStoreVersion(null).ToString(),
+				GetVersionDisplayName(bIsEmbedded),
+				String.Format("name='com.epicgames.unreal.GameActivity.AppType' value='{0}'", InTargetType == TargetType.Game ? "" : InTargetType.ToString()),
+			];
 
 			Logger.LogInformation("Writing packageInfo pkgName:{PkgName} storeVersion:{StoreVer} versionDisplayName:{Version} to {DestFile}", PackageInfoSource[0], PackageInfoSource[1], PackageInfoSource[2], DestPackageNameFileName);
 
@@ -6619,7 +6621,7 @@ import java.util.Collection;
 			if (TemplateChanged)
 			{
 				// deal with insertions of newlines
-				TemplateSrc = String.Join("\n", TemplateSrc).Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
+				TemplateSrc = String.Join("\n", TemplateSrc).Split(["\r\n", "\r", "\n"], StringSplitOptions.None);
 			}
 
 			if (TemplateDest == null || TemplateSrc.Length != TemplateDest.Length || !TemplateSrc.SequenceEqual(TemplateDest))
@@ -6743,7 +6745,7 @@ import java.util.Collection;
 			if (TemplateChanged)
 			{
 				// deal with insertions of newlines
-				TemplateSrc = String.Join("\n", TemplateSrc).Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
+				TemplateSrc = String.Join("\n", TemplateSrc).Split(["\r\n", "\r", "\n"], StringSplitOptions.None);
 			}
 
 			if (TemplateDest == null || TemplateSrc.Length != TemplateDest.Length || !TemplateSrc.SequenceEqual(TemplateDest))

@@ -1112,7 +1112,7 @@ namespace UnrealBuildTool
 	class WindowsArchitectureConfig : UnrealArchitectureConfig
 	{
 		public WindowsArchitectureConfig()
-			: base(UnrealArchitectureMode.OneTargetPerArchitecture, new[] { UnrealArch.X64, UnrealArch.Arm64, UnrealArch.Arm64ec })
+			: base(UnrealArchitectureMode.OneTargetPerArchitecture, [UnrealArch.X64, UnrealArch.Arm64, UnrealArch.Arm64ec])
 		{
 
 		}
@@ -1865,7 +1865,7 @@ namespace UnrealBuildTool
 			{
 				case UEBuildBinaryType.DynamicLinkLibrary:
 				case UEBuildBinaryType.Executable:
-					return new string[] { ".pdb" };
+					return [".pdb"];
 			}
 			return [];
 		}

@@ -102,7 +102,7 @@ namespace UnrealBuildTool
 					Logger.LogError("{Error}", StdOutString);
 					continue;
 				}
-				string[] Results = StdOutString.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+				string[] Results = StdOutString.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
 				string? GDKEdition = System.Linq.Enumerable.FirstOrDefault(Results, s => s.Contains("_XBLD_GRDK_EDITION_", StringComparison.Ordinal));
 				if (GDKEdition != null)
 				{
@@ -154,17 +154,21 @@ namespace UnrealBuildTool
 						Logger.LogError("{Error}", StdOutString);
 						continue;
 					}
-					string[] Results = StdOutString.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+					string[] Results = StdOutString.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
 
 					// parse the result.
-					int StartIndex = Results.FindIndex(s => s.StartsWith("RAW DATA #", StringComparison.Ordinal));                                                        // Step 1: find the start of the raw data
+					// Step 1: find the start of the raw data
+					int StartIndex = Results.FindIndex(s => s.StartsWith("RAW DATA #", StringComparison.Ordinal));
 					if (StartIndex != -1 && StartIndex < Results.Length)
 					{
-						string[] RawData = Results[StartIndex + 1].Split(new char[] { ':' }, StringSplitOptions.RemoveEmptyEntries);                                        // Step 2: raw data is formatted <base address>:<hex data>  - separate it
+						// Step 2: raw data is formatted <base address>:<hex data>  - separate it
+						string[] RawData = Results[StartIndex + 1].Split([':'], StringSplitOptions.RemoveEmptyEntries);
 						if (RawData.Length == 2)
 						{
-							byte[] SectionBytes = RawData[1].Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(s => Convert.ToByte(s, 16)).ToArray(); // Step 3: get each byte of the hex data
-							string[] XBLDStrings = System.Text.Encoding.ASCII.GetString(SectionBytes).Split(new char[] { '\0' }, StringSplitOptions.RemoveEmptyEntries);       // Step 4: convert the bytes into string table. The bytes contain a series of null-terminated strings
+							// Step 3: get each byte of the hex data
+							byte[] SectionBytes = RawData[1].Split([' '], StringSplitOptions.RemoveEmptyEntries).Select(s => Convert.ToByte(s, 16)).ToArray();
+							// Step 4: convert the bytes into string table. The bytes contain a series of null-terminated strings
+							string[] XBLDStrings = System.Text.Encoding.ASCII.GetString(SectionBytes).Split(['\0'], StringSplitOptions.RemoveEmptyEntries);
 
 							// find the string we're interested in
 							List<string> FoundGDKEditions = new();

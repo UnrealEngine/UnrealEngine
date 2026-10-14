@@ -36,13 +36,13 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		private static IEnumerable<UnrealTargetConfiguration> GetSupportedConfigurations()
 		{
-			return new UnrealTargetConfiguration[] {
+			return [
 				UnrealTargetConfiguration.Debug,
 				UnrealTargetConfiguration.DebugGame,
 				UnrealTargetConfiguration.Development,
 				UnrealTargetConfiguration.Test,
 				UnrealTargetConfiguration.Shipping
-			};
+			];
 		}
 
 		public static bool ShouldIncludeProjectInWorkspace(ProjectFile Proj)
@@ -86,7 +86,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public static UnrealArchitectures GetSupportedMacArchitectures(string TargetName, FileReference? InProjectFile)
 		{
 			// All architectures supported
-			UnrealArchitectures AllArchitectures = new(new[] { UnrealArch.X64, UnrealArch.Arm64 });
+			UnrealArchitectures AllArchitectures = new([UnrealArch.X64, UnrealArch.Arm64]);
 
 			// Add a way on the command line of forcing a project file with all architectures (there isn't a good way to let this be
 			// set and checked where we can access it).

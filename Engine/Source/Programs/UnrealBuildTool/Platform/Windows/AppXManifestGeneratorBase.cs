@@ -106,7 +106,7 @@ namespace UnrealBuildTool
 			string CompletedVersionString = "";
 			if (WorkingVersionNumber != null)
 			{
-				string[] SplitVersionString = WorkingVersionNumber.Split(new char[] { '.' });
+				string[] SplitVersionString = WorkingVersionNumber.Split(['.']);
 				int NumVersionElements = Math.Min(4, SplitVersionString.Length);
 				for (int VersionElement = 0; VersionElement < NumVersionElements; VersionElement++)
 				{

@@ -2813,10 +2813,10 @@ namespace UnrealBuildTool
 			if (Target.bPGOProfile && Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && !Target.WindowsPlatform.Compiler.IsClang())
 			{
 				// Both ARM64 and ARM64EC use the same files. This requires the DLLs are all built as ARM64X.
-				string[] PGOFiles = {
+				string[] PGOFiles = [
 					"pgort140.dll",
 					"pgosweep.exe",
-				};
+				];
 
 				// Non-x64 files are placed in sub-directories. A manifest is used to load DLLs from this directory,
 				// and the EXEs just need to not stomp each other when building multiple architectures at once.
@@ -3666,7 +3666,7 @@ namespace UnrealBuildTool
 		}
 
 		static readonly string[] PGOIgnoredLinkerSwitch =
-		{
+		[
 			"/USEPROFILE",
 			"/GENPROFILE",
 			"/FASTGENPROFILE",
@@ -3680,7 +3680,7 @@ namespace UnrealBuildTool
 			"/NATVIS:",
 			"/LINKREPRO:",
 			"/experimental:deterministic"
-		};
+		];
 		private static IEnumerable<string> RemovePGOIgnoredSwitches(IEnumerable<string> SourceArguments)
 		{
 			return SourceArguments.Where(Argument => Argument.StartsWith('/') && !PGOIgnoredLinkerSwitch.Any(Switch => Argument.StartsWith(Switch, StringComparison.OrdinalIgnoreCase)));
@@ -3702,7 +3702,7 @@ namespace UnrealBuildTool
 			if (bPGOProfile)
 			{
 				VersionNumber CompilerVersion = EnvVars.Compiler.IsIntel() ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath) : EnvVars.CompilerVersion;
-				string[] CompilerVersionLines = { EnvVars.Compiler.ToString(), CompilerVersion.ToString() };
+				string[] CompilerVersionLines = [EnvVars.Compiler.ToString(), CompilerVersion.ToString()];
 				FileReference CompilerVersionFile = WindowsPGOMetadata.GetCompilerInfoFile(LinkEnvironment.PGOProfileFile);
 				lock (PGOMetadataLock)
 				{
@@ -3913,7 +3913,7 @@ namespace UnrealBuildTool
 			{
 				ObjectFileDirectories.Add(LibraryPath);
 			}
-			foreach (string LibraryPath in (Environment.GetEnvironmentVariable("LIB") ?? "").Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+			foreach (string LibraryPath in (Environment.GetEnvironmentVariable("LIB") ?? "").Split([';'], StringSplitOptions.RemoveEmptyEntries))
 			{
 				ObjectFileDirectories.Add(new DirectoryReference(LibraryPath));
 			}

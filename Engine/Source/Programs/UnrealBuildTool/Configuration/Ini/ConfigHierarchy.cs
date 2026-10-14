@@ -592,7 +592,7 @@ namespace UnrealBuildTool
 				Text.Contains("D=", StringComparison.Ordinal);
 			if (textContainsAbcd)
 			{
-				char[] Separators = new char[] { '(', ')', '=', ',', ' ', 'A', 'B', 'C', 'D' };
+				char[] Separators = ['(', ')', '=', ',', ' ', 'A', 'B', 'C', 'D'];
 				string[] ComponentValues = Text.Split(Separators, StringSplitOptions.RemoveEmptyEntries);
 				if (ComponentValues.Length == 4)
 				{
@@ -1021,7 +1021,7 @@ namespace UnrealBuildTool
 		};
 
 		static readonly string[] ConfigLayers =
-		{
+		[
 			// Engine/Base.ini
 			"{ENGINE}/Config/Base.ini",
 			// Engine/Base*.ini
@@ -1055,10 +1055,10 @@ namespace UnrealBuildTool
 			"{USER}/UnrealEngine/Engine/Config/User{TYPE}.ini",
 			// Project/User*.ini
 			"{PROJECT}/Config/User{TYPE}.ini",
-		};
+		];
 
 		static readonly ConfigLayerExpansion[] ConfigLayerExpansions =
-		{
+		[
 			// The base expansion (ie, no expansion)
 			new ConfigLayerExpansion { }, 
 			// Restricted Locations
@@ -1071,7 +1071,7 @@ namespace UnrealBuildTool
 			new ConfigLayerExpansion { Before1 = "{ENGINE}/Config/{PLATFORM}/", After1 = "{ENGINE}/Restricted/NotForLicensees/Platforms/{PLATFORM}/Config/",   Before2 = "{PROJECT}/Config/{PLATFORM}/", After2 = "{RESTRICTEDPROJECT_NFL}/Platforms/{PLATFORM}/{OPT_SUBDIR}Config/" },
 			new ConfigLayerExpansion { Before1 = "{ENGINE}/Config/{PLATFORM}/", After1 = "{ENGINE}/Restricted/NoRedist/Platforms/{PLATFORM}/Config/",          Before2 = "{PROJECT}/Config/{PLATFORM}/", After2 = "{RESTRICTEDPROJECT_NR}/Platforms/{PLATFORM}/{OPT_SUBDIR}Config/" },
 			new ConfigLayerExpansion { Before1 = "{ENGINE}/Config/{PLATFORM}/", After1 = "{ENGINE}/Restricted/LimitedAccess/Platforms/{PLATFORM}/Config/",     Before2 = "{PROJECT}/Config/{PLATFORM}/", After2 = "{RESTRICTEDPROJECT_LA}/Platforms/{PLATFORM}/{OPT_SUBDIR}Config/" },
-		};
+		];
 
 		private static string PerformBasicReplacements(string InString, string BaseIniName, string CustomConfig)
 		{

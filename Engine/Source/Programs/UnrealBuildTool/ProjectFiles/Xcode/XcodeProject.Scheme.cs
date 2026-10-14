@@ -67,8 +67,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					FileReference.WriteAllLines(lldbInitFile, sourceMappings);
 				}
 
-				IEnumerable<string> ScriptLines = new string[]
-				{
+				IEnumerable<string> ScriptLines =
+				[
 					"# if a UBTGenerated plist doesn&apos;t exist, create it now for Xcode&apos;s dependency needs",
 					"if [ ! -f &quot;${PROJECT_DIR}/${INFOPLIST_FILE}&quot; ]",
 					"then",
@@ -88,12 +88,12 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					"  mkdir -p &quot;${CONFIGURATION_BUILD_DIR}/../../../Saved/StagedBuilds/${UE_TARGET_PLATFORM_NAME}/cookeddata&quot;",
 					"fi",
 					"",
-				};
+				];
 
 				if (!XcodeProjectFileGenerator.bGenerateRunOnlyProject)
 				{
-					ScriptLines = ScriptLines.Concat(new string[]
-					{
+					ScriptLines = ScriptLines.Concat(
+					[
 						"# Sometimes Xcode won't redo code sign iOS.app, leads to deployment fails",
 						"# Force Xcode to redo code sign during each build",
 						"if [ &quot;${UE_PLATFORM_NAME}&quot; != &quot;Mac&quot; ]",
@@ -101,7 +101,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 						"  rm -f &quot;${UE_BINARIES_DIR}/${PRODUCT_NAME}.app/Info.plist&quot;",
 						"fi",
 						"",
-					});
+					]);
 				}
 
 				// convert special characters to be xml happy

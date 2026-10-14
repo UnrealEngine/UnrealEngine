@@ -393,7 +393,7 @@ namespace UnrealBuildTool
 						ModuleFileName = Path.GetFullPath(ModuleFileName);
 					}
 					FileReference RunFileTemp = FileReference.Combine(RunsDir, $"{Environment.ProcessId}_{ContentHash.MD5(Encoding.UTF8.GetBytes(ModuleFileName.ToUpperInvariant()))}");
-					File.WriteAllLines(RunFileTemp.FullName, new string[] { ModuleFileName });
+					File.WriteAllLines(RunFileTemp.FullName, [ModuleFileName]);
 					RunFile = RunFileTemp;
 				}
 				catch

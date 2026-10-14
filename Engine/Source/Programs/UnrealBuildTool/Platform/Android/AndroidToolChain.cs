@@ -257,11 +257,11 @@ namespace UnrealBuildTool
 
 		IEnumerable<string> AdditionalPaths(CppRootPaths Roots)
 		{
-			return new[]
-			{
+			return
+			[
 				$"--gcc-toolchain=\"{NormalizeCommandLinePath(GCCToolchainPath!, Roots)}\"",
 				$"--sysroot=\"{NormalizeCommandLinePath(SysrootPath!, Roots)}\"",
-			};
+			];
 		}
 
 		protected override ClangToolChainInfo GetToolChainInfo()
@@ -1404,7 +1404,7 @@ namespace UnrealBuildTool
 			{
 				ObjectFileDirectories.Add(LibraryPath);
 			}
-			foreach (string LibraryPath in (Environment.GetEnvironmentVariable("LIB") ?? "").Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+			foreach (string LibraryPath in (Environment.GetEnvironmentVariable("LIB") ?? "").Split([';'], StringSplitOptions.RemoveEmptyEntries))
 			{
 				ObjectFileDirectories.Add(new DirectoryReference(LibraryPath));
 			}

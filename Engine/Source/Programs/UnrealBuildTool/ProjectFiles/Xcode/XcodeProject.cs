@@ -391,7 +391,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <summary>
 		/// Architectures supported for iOS
 		/// </summary>
-		public string[] SupportedIOSArchitectures = { "arm64" };
+		public string[] SupportedIOSArchitectures = ["arm64"];
 
 		/// <summary>
 		/// UBT logger object
@@ -1555,8 +1555,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			// EXECUTABLE_NAME is Foo, EXECUTABLE_PATH is Foo.app/Foo
 			// NOTE: We read from hardcoded location where UBT writes to, but we write to CONFIGURATION_BUILD_DIR because
 			// when Archiving, the .app is somewhere else
-			CopyScript.AddRange(new string[]
-			{
+			CopyScript.AddRange(
+			[
 				"set -eo pipefail",
 
 				"SRC_EXE=\\\"${UE_BINARIES_DIR}/${UE_UBT_BINARY_SUBPATH}\\\"",
@@ -1566,7 +1566,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				"echo Copying executable and any standalone dylibs into ${DEST_EXE_DIR} but do not overwrite unless src is newer",
 				"mkdir -p \\\"${DEST_EXE_DIR}\\\"",
 				"rsync -au \\\"${SRC_EXE}\\\" \\\"${DEST_EXE}\\\"",
-			});
+			]);
 
 			IEnumerable<ModuleRules.RuntimeDependency>? Dylibs;
 			Tuple<ProjectFile, UnrealTargetPlatform> DylibKey = Tuple.Create((ProjectFile)ProjectFile, Platform);
@@ -1593,7 +1593,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			{
 				// Editor just need the above script to copy executable into .app
 
-				XcodeShellScriptBuildPhase EditorCopyScriptPhase = new("Copy Executable into .app", CopyScript, [], new string[] { $"/dev/null" });
+				XcodeShellScriptBuildPhase EditorCopyScriptPhase = new("Copy Executable into .app", CopyScript, [], [$"/dev/null"]);
 				BuildPhases.Add(EditorCopyScriptPhase);
 				References.Add(EditorCopyScriptPhase);
 				return;
@@ -1609,8 +1609,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				string SyncDestSubdir = (Platform == UnrealTargetPlatform.Mac) ? "/UE" : "/cookeddata";
 				string ExecutableKey = $"UE_{Platform.ToString().ToUpperInvariant()}_EXECUTABLE_NAME";
 
-				CopyScript.AddRange(new string[]
-				{
+				CopyScript.AddRange(
+				[
 					"# Skip syncing if desired",
 					"if [[ ${UE_SKIP_STAGEDDATA_SYNC} -eq 1 ]]; then exit 0; fi",
 					"",
@@ -1621,13 +1621,13 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					"  STAGED_DIR=\\\"${UE_OVERRIDE_STAGE_DIR}\\\"",
 					"fi",
 					"if [[ -z ${STAGED_DIR} ]]; then exit 0; fi",
-				});
+				]);
 
 				// Programs have an optional Staged dir - usually they aren't staged, but allow it to be staged if it was
 				if (TargetType != TargetType.Program)
 				{
-					CopyScript.AddRange(new string[]
-					{
+					CopyScript.AddRange(
+					[
 						"# Make sure the staged directory exists and has files in it",
 						"if [[ ! -e \\\"${STAGED_DIR}\\\" || ! $(ls -A \\\"${STAGED_DIR}\\\") ]]; then ",
 						"  echo =========================================================================================",
@@ -1638,29 +1638,29 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 						"  echo =========================================================================================",
 						"  exit -0 ",
 						"fi",
-					});
+					]);
 				}
 				else
 				{
-					CopyScript.AddRange(new string[]
-					{
+					CopyScript.AddRange(
+					[
 						"# Make sure the staged directory exists and has files in it",
 						"if [[ ! -e ${STAGED_DIR} ]]; then ",
 						"  # Make sure the target doesn't exist (so if we delete the Staged dir, it goes back to unstaged",
 						$"  rm -rf \\\"${{CONFIGURATION_BUILD_DIR}}/${{CONTENTS_FOLDER_PATH}}{SyncDestSubdir}\\\"",
 						"  exit -0",
 						"fi",
-					});
+					]);
 					;
 				}
 
 				// when we bring stated data into the .app, we have to skip some temp stuff that went into it
 				string[] Exclusions =
-				{
+				[
 					"-/Info.plist",
 					"-/Manifest_*",
 					$"-/*.app", // remove the staged .app from the root dir, it's hard to do by name due to ProjectName in staging, and TargetName, etc here
-				};
+				];
 
 				// make a string like --exclude=/Info.plist --exclude=/Manifest_* ...
 				string ExcludeString = String.Join(" ", Exclusions.Select(x => (x[0] == '+' ? "--include" : "--exclude") + $"=\\\"{x.Substring(1)}\\\""));
@@ -1668,8 +1668,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				// copy uecommandline.txt and UPL build output for IOS type platforms
 				if (Platform != UnrealTargetPlatform.Mac)
 				{
-					CopyScript.AddRange(new string[]
-					{
+					CopyScript.AddRange(
+					[
 						"if [[ -e \\\"${STAGED_DIR}/uecommandline.txt\\\" ]]; then",
 						"  echo \\\"Syncing ${STAGED_DIR}/uecommandline.txt to ${CONFIGURATION_BUILD_DIR}/${CONTENTS_FOLDER_PATH}\\\"",
 						"  cp \\\"${STAGED_DIR}/uecommandline.txt\\\" \\\"${CONFIGURATION_BUILD_DIR}/${CONTENTS_FOLDER_PATH}\\\"",
@@ -1678,11 +1678,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 						"if [[ -e \\\"${UPL_BUILD_DIR}\\\" ]]; then",
 						"cp -r \\\"${UPL_BUILD_DIR}\\\" \\\"${CONFIGURATION_BUILD_DIR}/${CONTENTS_FOLDER_PATH}\\\"",
 						"fi"
-					});
+					]);
 				}
 
-				CopyScript.AddRange(new string[]
-				{
+				CopyScript.AddRange(
+				[
 					"",
 					$"echo \\\"Syncing ${{STAGED_DIR}}{SyncSourceSubdir} to ${{CONFIGURATION_BUILD_DIR}}/${{CONTENTS_FOLDER_PATH}}{SyncDestSubdir}\\\"",
 					$"if [[ -e  \\\"${{STAGED_DIR}}{SyncSourceSubdir}\\\" ]]; then",
@@ -1696,12 +1696,12 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					"  echo =========================================================================================",
 					"  exit -0 ",
 					"fi",
-				});
+				]);
 			}
 
 			// run this script every time, but xcode will show a warning if there isn't _some_ output
 			string ScriptOutput = $"/dev/null";
-			XcodeShellScriptBuildPhase CopyScriptPhase = new("Copy Executable and Staged Data into .app", CopyScript, [], new string[] { ScriptOutput });
+			XcodeShellScriptBuildPhase CopyScriptPhase = new("Copy Executable and Staged Data into .app", CopyScript, [], [ScriptOutput]);
 			BuildPhases.Add(CopyScriptPhase);
 			References.Add(CopyScriptPhase);
 
@@ -1716,8 +1716,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 			if (bUsePremadeDSYMInXcArchive)
 			{
-				DsymScript.AddRange(new string[]
-				{
+				DsymScript.AddRange(
+				[
 					"set -e",
 					"",
 					"# Copy a dsym from next to the executable",
@@ -1726,17 +1726,17 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					"  echo Using pre-existing dSYM at \\\"${SRC_DSYM}\\\"",
 					"  ditto \\\"${SRC_DSYM}\\\" \\\"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}\\\"",
 					"fi"
-				});
+				]);
 			}
 			else
 			{
-				DsymScript.AddRange(new string[]
-				{
+				DsymScript.AddRange(
+				[
 					"set -e",
 					"",
 					"# Run the wrapper dsym generator",
 					"\\\"${UE_ENGINE_DIR}/Build/BatchFiles/Mac/GenerateUniversalDSYM.sh\\\" \\\"${CONFIGURATION_BUILD_DIR}/${EXECUTABLE_PATH}\\\" \\\"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}\\\"",
-				});
+				]);
 			}
 			string StripCommand = "strip -S -no_code_signature_warning -D \\\"${CONFIGURATION_BUILD_DIR}/${EXECUTABLE_PATH}\\\"";
 			if (Platform == UnrealTargetPlatform.IOS || Platform == UnrealTargetPlatform.TVOS)
@@ -1745,17 +1745,17 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				// as we expose operators new/delete.
 				StripCommand = "strip -x -S -no_code_signature_warning -D \\\"${CONFIGURATION_BUILD_DIR}/${EXECUTABLE_PATH}\\\"";
 			}
-			DsymScript.AddRange(new string[]
-			{
+			DsymScript.AddRange(
+			[
 				StripCommand,
 				"",
 				"# Remove any unused architectures from dylibs in the .app (param1) that don't match the executable (param2). Also error if a dylib is missing arches",
 				"\\\"${UE_ENGINE_DIR}/Build/BatchFiles/Mac/ThinApp.sh\\\" \\\"${CONFIGURATION_BUILD_DIR}/${CONTENTS_FOLDER_PATH}\\\" \\\"${CONFIGURATION_BUILD_DIR}/${EXECUTABLE_PATH}\\\"",
-			});
+			]);
 
 			string DsymScriptInput = $"\\\"$(CONFIGURATION_BUILD_DIR)/$(EXECUTABLE_PATH)\\\"";
 			string DsymScriptOutput = $"\\\"$(DWARF_DSYM_FOLDER_PATH)/$(DWARF_DSYM_FILE_NAME)\\\"";
-			XcodeShellScriptBuildPhase DsymScriptPhase = new("Generate dsym for archive, and strip", DsymScript, new string[] { DsymScriptInput }, new string[] { DsymScriptOutput }, bInstallOnly: true);
+			XcodeShellScriptBuildPhase DsymScriptPhase = new("Generate dsym for archive, and strip", DsymScript, [DsymScriptInput], [DsymScriptOutput], bInstallOnly: true);
 			BuildPhases.Add(DsymScriptPhase);
 			References.Add(DsymScriptPhase);
 		}
@@ -2022,8 +2022,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					string ZipOutParent = Utils.MakePathSafeToUseWithCommandLine(Framework.ZipOutputDirectory.ParentDirectory!.FullName);
 					string ZipDependToken = Utils.MakePathSafeToUseWithCommandLine(Framework.ExtractedTokenFile!.FullName);
 
-					UnrealData.ExtraPreBuildScriptLines.AddRange(new[]
-					{
+					UnrealData.ExtraPreBuildScriptLines.AddRange(
+					[
 						// delete any output and make sure parent dir exists
 						$"if [ {ZipIn} -nt {ZipDependToken} ] ",
 						$"then",
@@ -2034,7 +2034,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 						$"  touch {ZipDependToken}",
 						$"fi",
 						$"",
-					});
+					]);
 				}
 			}
 		}

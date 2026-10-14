@@ -69,10 +69,10 @@ namespace UnrealBuildTool
 			public static void PullApartVersion(string CFBundleVersion, out int VersionMajor, out int VersionMinor, out string TimeStamp)
 			{
 				// Expecting source to be like "7301.15 11-01 10:28" or "7486.0"
-				string[] Parts = CFBundleVersion.Split(new char[] { ' ' });
+				string[] Parts = CFBundleVersion.Split([' ']);
 
 				// Parse the version string
-				string[] VersionParts = Parts[0].Split(new char[] { '.' });
+				string[] VersionParts = Parts[0].Split(['.']);
 
 				if (!Int32.TryParse(VersionParts[0], out VersionMajor))
 				{

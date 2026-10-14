@@ -33,10 +33,10 @@ namespace UnrealBuildTool
 
 		public static class ObjectIdentifier
 		{
-			public static readonly int[] CountryName = new int[] { 2, 5, 4, 6 };
-			public static readonly int[] OrganizationName = new int[] { 2, 5, 4, 10 };
-			public static readonly int[] Pkcs7_SignedData = new int[] { 1, 2, 840, 113549, 1, 7, 2 };
-			public static readonly int[] Pkcs7_Data = new int[] { 1, 2, 840, 113549, 1, 7, 1 };
+			public static readonly int[] CountryName = [2, 5, 4, 6];
+			public static readonly int[] OrganizationName = [2, 5, 4, 10];
+			public static readonly int[] Pkcs7_SignedData = [1, 2, 840, 113549, 1, 7, 2];
+			public static readonly int[] Pkcs7_Data = [1, 2, 840, 113549, 1, 7, 1];
 		}
 
 		static readonly List<KeyValuePair<int[], string>> KnownObjectIdentifiers = new List<KeyValuePair<int[], string>>

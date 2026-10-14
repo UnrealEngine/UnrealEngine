@@ -451,11 +451,11 @@ namespace UnrealBuildTool
 				case UEBuildBinaryType.Executable:
 					if (InTarget.LinuxPlatform.bPreservePSYM)
 					{
-						return new string[] { ".psym", ".sym", ".debug" };
+						return [".psym", ".sym", ".debug"];
 					}
 					else
 					{
-						return new string[] { ".sym", ".debug" };
+						return [".sym", ".debug"];
 					}
 			}
 			return [];

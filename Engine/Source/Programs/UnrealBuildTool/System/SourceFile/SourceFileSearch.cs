@@ -8,8 +8,8 @@ namespace UnrealBuildTool
 	static class SourceFileSearch
 	{
 		// Certain file types should never be added to project files. These extensions must all be lowercase.
-		static readonly string[] DefaultExcludedFileSuffixes = new string[]
-		{
+		static readonly string[] DefaultExcludedFileSuffixes =
+		[
 			".vcxproj",				// Visual Studio project files
 			".vcxproj.filters",		// Visual Studio filter file
 			".vcxproj.user",		// Visual Studio project user file
@@ -24,15 +24,15 @@ namespace UnrealBuildTool
 			".ds_store",			// Mac Desktop Services Store hidden files
 			".bin",					// Binary files
 			Path.DirectorySeparatorChar + "do_not_delete.txt",		// Perforce placeholder file
-		};
+		];
 
 		// Default directory names to exclude. Must be lowercase.
-		static readonly string[] DefaultExcludedDirectorySuffixes = new string[]
-		{
+		static readonly string[] DefaultExcludedDirectorySuffixes =
+		[
 			Path.DirectorySeparatorChar + "intermediate",
 			Path.DirectorySeparatorChar + "source" + Path.DirectorySeparatorChar + "thirdparty",
 			Path.DirectorySeparatorChar + "third_party",
-		};
+		];
 
 		/// Finds mouse source files
 		public static List<FileReference> FindModuleSourceFiles(FileReference ModuleRulesFile, bool SearchSubdirectories = true, HashSet<DirectoryReference>? SearchedDirectories = null)

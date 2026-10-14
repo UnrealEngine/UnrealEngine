@@ -140,7 +140,7 @@ namespace UnrealBuildTool
 			{
 				List<UEBuildModule> ModuleList = new();
 
-				TargetDescriptor.AdditionalArguments = TargetDescriptor.AdditionalArguments.Append(new string[] { "-NoSNDBS", "-NoXGE" });
+				TargetDescriptor.AdditionalArguments = TargetDescriptor.AdditionalArguments.Append(["-NoSNDBS", "-NoXGE"]);
 
 				// Create a makefile for the target
 				TimingLogger TimingLogger = new(Logger);
@@ -313,7 +313,7 @@ namespace UnrealBuildTool
 					}
 
 					// Add the module name to the cmdline
-					TargetDescriptor.AdditionalArguments = TargetDescriptor.AdditionalArguments.Append(new string[] { $"-BytesPerUnityCPP={UnitySize}", "-DisableModuleNumIncludedBytesPerUnityCPPOverride" });
+					TargetDescriptor.AdditionalArguments = TargetDescriptor.AdditionalArguments.Append([$"-BytesPerUnityCPP={UnitySize}", "-DisableModuleNumIncludedBytesPerUnityCPPOverride"]);
 					TargetDescriptor.bUseUnityBuild = !bDisableUnity;
 				}
 

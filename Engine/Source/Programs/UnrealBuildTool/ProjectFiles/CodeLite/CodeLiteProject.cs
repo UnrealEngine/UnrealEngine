@@ -127,7 +127,7 @@ namespace UnrealBuildTool
 						CurrentFilePath = Path.GetDirectoryName(CurrentFile.Reference.FullName)!.Substring(Idx);
 					}
 
-					char[] Delimiters = new char[] { '/', '\\' };
+					char[] Delimiters = ['/', '\\'];
 					string[] SplitFolders = CurrentFilePath.Split(Delimiters, StringSplitOptions.RemoveEmptyEntries);
 					//
 					// Set the CodeLite root folder again.

@@ -402,8 +402,8 @@ namespace UnrealBuildTool
 
 		private FBBuildType BuildType = FBBuildType.Windows;
 
-		private static readonly Tuple<string, Func<LinkedAction, string>, FBBuildType>[] BuildTypeSearchParams = new Tuple<string, Func<LinkedAction, string>, FBBuildType>[]
-		{
+		private static readonly Tuple<string, Func<LinkedAction, string>, FBBuildType>[] BuildTypeSearchParams =
+		[
 			Tuple.Create<string, Func<LinkedAction, string>, FBBuildType>
 			(
 				"Xcode",
@@ -444,7 +444,7 @@ namespace UnrealBuildTool
 				Action => Action.CommandPath.FullName,
 				FBBuildType.Windows
 			),
-		};
+		];
 
 		private bool DetectBuildType(IEnumerable<LinkedAction> Actions, ILogger Logger)
 		{
@@ -548,7 +548,7 @@ namespace UnrealBuildTool
 			CompilerCommandLine = SubstituteEnvironmentVariables(CompilerCommandLine);
 
 			// Some tricky defines /DTROUBLE=\"\\\" abc  123\\\"\" aren't handled properly by either Unreal or FASTBuild, but we do our best.
-			char[] SpaceChar = { ' ' };
+			char[] SpaceChar = [' '];
 			string[] RawTokens = CompilerCommandLine.Trim().Split(' ');
 			List<string> ProcessedTokens = new List<string>();
 			bool QuotesOpened = false;
@@ -594,7 +594,7 @@ namespace UnrealBuildTool
 					// Make sure we substituted the known environment variables with corresponding BFF friendly imported vars
 					ResponseFileText = SubstituteEnvironmentVariables(ResponseFileText);
 
-					string[] Separators = { "\n", " ", "\r" };
+					string[] Separators = ["\n", " ", "\r"];
 					if (File.Exists(ResponseFilePath))
 					{
 						RawTokens = ResponseFileText.Split(Separators, StringSplitOptions.RemoveEmptyEntries); //Certainly not ideal
@@ -819,7 +819,7 @@ namespace UnrealBuildTool
 		{
 			if (OptionsDictionary.TryGetValue(Key, out string? Value))
 			{
-				return Value.Trim(new char[] { '\"' });
+				return Value.Trim(['\"']);
 			}
 
 			if (ProblemIfNotFound)
@@ -1113,7 +1113,7 @@ namespace UnrealBuildTool
 				CompilerName = "UEResourceCompiler";
 			}
 
-			string[] SpecialCompilerOptions = { "/Fo", "/fo", "/Yc", "/Yu", "/Fp", "-o", "-dependencies=", "-compiler=" };
+			string[] SpecialCompilerOptions = ["/Fo", "/fo", "/Yc", "/Yu", "/Fp", "-o", "-dependencies=", "-compiler="];
 			Dictionary<string, string> ParsedCompilerOptions = ParseCommandLineOptions(Action.CommandPath.GetFileName(), Action.CommandArguments, SpecialCompilerOptions, Logger);
 
 			string OutputObjectFileName = GetOptionValue(ParsedCompilerOptions, IsMSVC() ? "/Fo" : "-o", Action, Logger, ProblemIfNotFound: !IsMSVC());

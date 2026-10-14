@@ -133,8 +133,8 @@ namespace UnrealBuildTool
 				if (OnlyGameProject == null && !FileReference.Exists(ContentOnlySettingsFile))
 				{
 					DirectoryReference.CreateDirectory(ContentOnlySettingsFile.Directory);
-					File.WriteAllLines(ContentOnlySettingsFile.FullName, new string[]
-					{
+					File.WriteAllLines(ContentOnlySettingsFile.FullName,
+					[
 							"// Enter the settings for your active code only project here. Note you will need to cook and stage your project before running.",
 							"// Since we use the variables directly, we cannot take a single path to a uproject file, it must be split over two variables",
 							"",
@@ -153,7 +153,7 @@ namespace UnrealBuildTool
 							"",
 							"// This is the default location for your Staged data, only change this if you know that you need to:",
 							"UE_OVERRIDE_STAGE_DIR = $(UE_CONTENTONLY_PROJECT_DIR)/Saved/StagedBuilds/$(UE_TARGET_PLATFORM_NAME)",
-					});
+					]);
 				}
 			}
 		}

@@ -93,11 +93,11 @@ namespace UnrealBuildTool
 					// Disable PCHs and unity builds for the target
 					TargetDescriptor.bUseUnityBuild = false;
 					TargetDescriptor.IntermediateEnvironment = UnrealIntermediateEnvironment.GenerateClangDatabase;
-					TargetDescriptor.AdditionalArguments = TargetDescriptor.AdditionalArguments.Append(new string[] { "-NoPCH", "-NoVFS", "-AutoRTFMUndeclaredDefaultModeWarningLevel=Warning" });
+					TargetDescriptor.AdditionalArguments = TargetDescriptor.AdditionalArguments.Append(["-NoPCH", "-NoVFS", "-AutoRTFMUndeclaredDefaultModeWarningLevel=Warning"]);
 					// Default the compiler to clang
 					if (!TargetDescriptor.AdditionalArguments.Any(x => x.StartsWith("-Compiler=", StringComparison.OrdinalIgnoreCase)))
 					{
-						TargetDescriptor.AdditionalArguments = TargetDescriptor.AdditionalArguments.Append(new string[] { "-Compiler=Clang" });
+						TargetDescriptor.AdditionalArguments = TargetDescriptor.AdditionalArguments.Append(["-Compiler=Clang"]);
 					}
 
 					// Create a makefile for the target

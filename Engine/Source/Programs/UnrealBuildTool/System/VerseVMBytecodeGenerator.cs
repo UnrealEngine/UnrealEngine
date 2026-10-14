@@ -806,9 +806,9 @@ namespace UnrealBuildTool
 		void DefineOps()
 		{
 			string[] BinOps =
-			{
+			[
 				"Add", "Sub", "Mul", "Div", "Mod"
-			};
+			];
 			foreach (string Op in BinOps)
 			{
 				Inst(Op)
@@ -838,10 +838,10 @@ namespace UnrealBuildTool
 				.Suspends();
 
 			string[] UnaryOps =
-			{
+			[
 				"Neg",
 				"Query"
-			};
+			];
 			foreach (string Op in UnaryOps)
 			{
 				Inst(Op)
@@ -885,14 +885,14 @@ namespace UnrealBuildTool
 				.Arg("Which", Role.Use)
 				.Jump("JumpOffsets", Arity.Variadic);
 
-			string[] FastFailBinaryOps = {
+			string[] FastFailBinaryOps = [
 				"LtFastFail",
 				"LteFastFail",
 				"GtFastFail",
 				"GteFastFail",
 				"EqFastFail",
 				"NeqFastFail",
-			};
+			];
 			foreach (string Op in FastFailBinaryOps)
 			{
 				Inst(Op)
@@ -1375,9 +1375,9 @@ namespace UnrealBuildTool
 				.Suspends();
 
 			string[] ComparisonOps =
-			{
+			[
 				"Neq", "Lt", "Lte", "Gt", "Gte"
-			};
+			];
 			foreach (string Op in ComparisonOps)
 			{
 				Inst(Op)
