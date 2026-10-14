@@ -239,6 +239,20 @@ private:
 
 public:
 	inline bool IsActive() { return ActiveGroup != nullptr; }
+
+	// true when the edge snapshot is captured and valid, so that edges can be patched.
+	// when false, patching is skipped. In editor, the later snapshot capture re-queues this fixup and its neighbors for patching.
+	inline bool IsReadyToPatchEdges()
+	{
+#if WITH_EDITOR
+		if (IsTextureEdgePatchingPaused())
+		{
+			return false;
+		}
+#endif // WITH_EDITOR
+		return EdgeSnapshot->EdgeLength > 0;
+	}
+
 	inline UTexture2D* GetHeightmapTexture() { return HeightmapTexture; }
 	inline bool IsComponentActive(ULandscapeComponent* Component) { return ActiveComponent == Component; }
 	inline const FIntPoint& GetGroupCoord() { return GroupCoord; }

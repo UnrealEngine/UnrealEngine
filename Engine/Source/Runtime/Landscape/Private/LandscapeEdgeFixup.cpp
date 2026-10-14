@@ -907,7 +907,8 @@ void ULandscapeHeightmapTextureEdgeFixup::GetNeighborSnapshots(UE::Landscape::FN
 
 	for (ENeighborIndex NeighborIndex : TEnumRange<ENeighborIndex>())
 	{
-		if (ULandscapeHeightmapTextureEdgeFixup* Neighbor = ActiveGroup->GetNeighborEdgeFixup(GroupCoord, NeighborIndex))
+		ULandscapeHeightmapTextureEdgeFixup* Neighbor = ActiveGroup->GetNeighborEdgeFixup(GroupCoord, NeighborIndex);
+		if (Neighbor && (EdgeSnapshot->EdgeLength > 0) && (Neighbor->EdgeSnapshot->EdgeLength == EdgeSnapshot->EdgeLength))
 		{
 			ENeighborFlags NeighborFlags = ToFlag(NeighborIndex);
 			ExistingNeighbors |= NeighborFlags;
@@ -1282,12 +1283,16 @@ int32 ULandscapeHeightmapTextureEdgeFixup::PatchTextureEdgesForSingleMip(int32 M
 	}
 
 	int32 MipEdgeLength = NeighborSnapshots.LocalSnapshot->EdgeLength >> MipIndex;
+	if (!ensureMsgf(MipEdgeLength >= 2, TEXT("Invalid landscape edge fixup mip %d: MipEdgeLength %d, snapshot EdgeLength %d"), MipIndex, MipEdgeLength, NeighborSnapshots.LocalSnapshot->EdgeLength))
+	{
+		return 0;
+	}
 	check(DestMipInfo.SizeX >= (uint32) MipEdgeLength);
 	check(DestMipInfo.SizeY >= (uint32) MipEdgeLength);
 
 	int32 PatchedEdges = 0;
 
-	if (EnumHasAnyFlags(NeighborSnapshots.EdgesWithAnyModifiedNeighbor, EEdgeFlags::AllEdges))
+	if ((MipEdgeLength >= 4) && EnumHasAnyFlags(NeighborSnapshots.EdgesWithAnyModifiedNeighbor, EEdgeFlags::AllEdges))
 	{
 		for (EEdgeIndex EdgeIndex : AllEdgeNeighbors())
 		{
