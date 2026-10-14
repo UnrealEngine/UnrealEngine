@@ -1319,6 +1319,15 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 	static FMultiRigData EmptyParentData(nullptr, FRigElementKey());
 
 	FControlRigEditMode* EditMode = Delegates.GetEditMode();
+	if (!EditMode)
+	{
+		TGuardValue<bool> Guard(Delegates.bIsChangingRigHierarchy, true);
+		ClearSelection();
+		ScrollToElementAfterRefresh.Reset();
+		RequestTreeRefresh();
+		return;
+	}
+
 	const TWeakPtr<ISequencer>& WeakSequencer = EditMode->GetWeakSequencer();
 	
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
