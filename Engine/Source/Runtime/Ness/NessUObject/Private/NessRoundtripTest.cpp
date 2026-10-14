@@ -1070,12 +1070,13 @@ struct FScopedLoadHooks;
 class FLinkerSandbox
 {
 public:
-	FLinkerSandbox()
+	explicit FLinkerSandbox(ESandboxMode InSandboxMode)
 	: SandboxDir(FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Ness"))))
+	, SandboxMode(InSandboxMode)
 	{}
 
 	// Roundtrip api
-	FString Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ESandboxMode SandboxMode, EPrint PrintFlags);
+	FString Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, EPrint PrintFlags);
 	int32 LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDropPackagesFunc DropPackagesFunc);
 
 	// Hooks api
@@ -1095,6 +1096,7 @@ private:
 	FLoadingHooks* EnsureBegin(UObject* Object);
 
 	FString SandboxDir;
+	ESandboxMode SandboxMode;
 	EPrint PrintFlags = EPrint::None;
 	uint32 NumExcludedPackages = 0;
 	TArray<FName> SavedPackageNames;
@@ -1731,7 +1733,8 @@ struct FScopedLoadHooks : public FScopeEmptyBase
 class FLinkerSandbox
 {
 public:
-	FString Save(TConstArrayView<UObject*>, TConstArrayView<FName>, ESandboxMode, EPrint) { return {}; }
+	explicit FLinkerSandbox(ESandboxMode InSandboxMode) {}
+	FString Save(TConstArrayView<UObject*>, TConstArrayView<FName>, EPrint) { return {}; }
 	int32 LoadAndDiff(const FLinkerDiffSettings&, FDropPackagesFunc) { return 0; }
 };
 #endif // UE_WITH_NESS
@@ -1832,7 +1835,7 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 }
 
 #if UE_WITH_NESS
-FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ESandboxMode SandboxMode, EPrint InPrintFlags)
+FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, EPrint InPrintFlags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLinkerRoundtrip_Save);
 	PrintFlags = InPrintFlags;
@@ -1967,13 +1970,20 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(LoadNessPackages);
-		FScopedLoadHooks LoadScope(this);
-		NessPackages = LoadPackages(TEXT("ness"));
-
-		for (FName PackageName : SavedPackageNames)
+		if (SandboxMode == ESandboxMode::Bypass)
 		{
-			const TUniquePtr<FLoadingHooks>* Hooks = LoadingNessPackages.Find(PackageName);
-			NumSkippedPackages += !(Hooks && Hooks->IsValid());
+			NessPackages = LoadPackages(TEXT("bypass"));
+		}
+		else
+		{
+			FScopedLoadHooks LoadScope(this);
+			NessPackages = LoadPackages(TEXT("ness"));
+
+			for (FName PackageName : SavedPackageNames)
+			{
+				const TUniquePtr<FLoadingHooks>* Hooks = LoadingNessPackages.Find(PackageName);
+				NumSkippedPackages += !(Hooks && Hooks->IsValid());
+			}
 		}
 	}
 
@@ -2123,11 +2133,11 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 
 ////////////////////////////////////////////////////////////////////////////////
 
-FLinkerRoundtrip::FLinkerRoundtrip() : Impl(MakeUnique<FLinkerSandbox>()) {}
+FLinkerRoundtrip::FLinkerRoundtrip(ESandboxMode SandboxMode) : Impl(MakeUnique<FLinkerSandbox>(SandboxMode)) {}
 FLinkerRoundtrip::~FLinkerRoundtrip() = default;
-FString FLinkerRoundtrip::Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, ESandboxMode SandboxMode, EPrint PrintFlags)
+FString FLinkerRoundtrip::Save(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, EPrint PrintFlags)
 {
-	return Impl->Save(Objects, SkipPackages, SandboxMode, PrintFlags);
+	return Impl->Save(Objects, SkipPackages, PrintFlags);
 }
 int32 FLinkerRoundtrip::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDropPackagesFunc DropPackagesFunc)
 {
@@ -2139,7 +2149,7 @@ int32 FLinkerRoundtrip::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDr
 #if UE_WITH_NESS
 FLinkerSandbox& GetTestPackageSandbox()
 {
-	static FLinkerSandbox GTestPackageSandbox;
+	static FLinkerSandbox GTestPackageSandbox(ESandboxMode::Wipe);
 	checkf(IsNessCommandlineEnabled(), TEXT("Using Ness test packages requires the '-ness' command line argument."));
 	return GTestPackageSandbox;
 }

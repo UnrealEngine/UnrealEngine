@@ -676,8 +676,8 @@ int32 UNessLinkerRoundtripCommandlet::Main(const FString& Params)
 
 	UE_LOGFMT(LogNessEngine, Display, "Starting linker roundtrip test...");
 
-	FLinkerRoundtrip Roundtrip;
-	FString SandboxDir = Roundtrip.Save(Objects, SkipPackages, SandboxMode, PrintFlags);
+ 	FLinkerRoundtrip Roundtrip(SandboxMode);
+	FString SandboxDir = Roundtrip.Save(Objects, SkipPackages, PrintFlags);
 
 	TOptional<FScopedSandboxFile> Sandbox;
 	if (SandboxMode != ESandboxMode::Bypass)

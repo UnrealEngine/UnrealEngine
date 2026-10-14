@@ -78,12 +78,11 @@ class FLinkerSandbox;
 class FLinkerRoundtrip
 {
 public:
-	UE_API FLinkerRoundtrip();
+	UE_API explicit FLinkerRoundtrip(ESandboxMode SandboxMode);
 	UE_API ~FLinkerRoundtrip();
 	UE_API FString Save(
 		TConstArrayView<UObject*> Objects,
 		TConstArrayView<FName> SkipPackages,
-		ESandboxMode SandboxMode,
 		EPrint PrintFlags);
 	UE_API int32 LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDropPackagesFunc DropPackagesFunc);
 
