@@ -14,6 +14,8 @@
 #include "AudioMixerSourceManager.h"
 #include "AudioMixerSubmix.h"
 #include "AudioMixerSourceVoice.h"
+#include "AudioMixerDiagnosticState.h"
+#include "AudioOutputWatchdog.h"
 #include "AudioPluginUtilities.h"
 #include "AudioMixerCVars.h"
 #include "AudioMixerEffectsManager.h"
@@ -573,6 +575,16 @@ namespace Audio
 		// Shutdown all pending clock events, as they may have references to 
 		// the FMixerSourceManager that is about to be destroyed
 		QuantizedEventClockManager.Shutdown();
+
+#if UE_AUDIO_ENABLE_ANALYTICS
+		// If TeardownHardware didn't run, the render thread may still be live and is already UAFing this device (the real bug the ensure flags). 
+		// Detach the stale watchdog so at least its game-thread ticker stops touching freed memory, then leak it (deleting could race the live render thread)
+		if (FAudioOutputWatchdog* StaleWatchdog = OutputWatchdog.exchange(nullptr, std::memory_order_acq_rel))
+		{
+			ensureMsgf(false, TEXT("OutputWatchdog still set in ~FMixerDevice (TeardownHardware skipped); leaking it detached"));
+			StaleWatchdog->DetachForLeak();
+		}
+#endif // UE_AUDIO_ENABLE_ANALYTICS
 
 		if (AudioMixerPlatform != nullptr)
 		{
@@ -1342,8 +1354,32 @@ namespace Audio
 					TEXT("NumSources"), PlatformSettings.MaxChannels,
 					TEXT("NumOutputChannels"), PlatformInfo.NumChannels));
 
+#if UE_AUDIO_ENABLE_ANALYTICS
+				// TeardownHardware should have cleared any prior watchdog. If one survived, detach + leak it (not delete: a prior render thread may still be live) before installing the new one, so its ticker can't deref a dangling owner.
+				if (FAudioOutputWatchdog* StaleWatchdog = OutputWatchdog.exchange(nullptr, std::memory_order_acq_rel))
+				{
+					ensureMsgf(false, TEXT("OutputWatchdog already set on InitializeHardware; leaking the stale instance detached"));
+					StaleWatchdog->DetachForLeak();
+				}
+
+				// Skip non-realtime devices (offline/MRQ renderers): they pump OnProcessAudioStream on demand, not on a clock, so the stall detector would misread idle gaps as faults.
+				if (!AudioMixerPlatform->IsNonRealtime())
+				{
+					// Construct before the render thread starts; release-store pairs with the acquire-load in OnProcessAudioStream.
+					OutputWatchdog.store(new FAudioOutputWatchdog(this), std::memory_order_release);
+				}
+#endif // UE_AUDIO_ENABLE_ANALYTICS
+
 				// Start streaming audio
-				return AudioMixerPlatform->StartAudioStream();
+				const bool bStreamStarted = AudioMixerPlatform->StartAudioStream();
+#if UE_AUDIO_ENABLE_ANALYTICS
+				if (!bStreamStarted)
+				{
+					// Stream never started, so the render callback will never fire: tear the watchdog down now. Otherwise its ticker reads a frozen heartbeat and fabricates a Stall, and a failed-init teardown that skips TeardownHardware would trip the dtor ensure and leak it.
+					DestroyOutputWatchdog();
+				}
+#endif // UE_AUDIO_ENABLE_ANALYTICS
+				return bStreamStarted;
 			}
 		}
 		else if (AudioMixerPlatform)
@@ -1369,6 +1405,18 @@ namespace Audio
 			AudioMixerPlatform->FadeOut();
 		}
 	}
+
+#if UE_AUDIO_ENABLE_ANALYTICS
+	void FMixerDevice::DestroyOutputWatchdog()
+	{
+		// Null the slot first so a later render callback loads null and skips the watchdog, then delete. The watchdog
+		// is ordinary render-path state torn down with the mixer: in normal teardown StopAudioStream has already
+		// stopped the render thread. A render thread the engine abandoned (hung, handle leaked) can still touch freed
+		// mixer state, but that is the engine's pre-existing abandon hazard and applies to all render-path state, not
+		// just this watchdog.
+		delete OutputWatchdog.exchange(nullptr, std::memory_order_acq_rel);
+	}
+#endif // UE_AUDIO_ENABLE_ANALYTICS
 
 	void FMixerDevice::TeardownHardware()
 	{
@@ -1402,6 +1450,12 @@ namespace Audio
 
 			AudioMixerPlatform->UnregisterDeviceChangedListener();
 			AudioMixerPlatform->StopAudioStream();
+
+#if UE_AUDIO_ENABLE_ANALYTICS
+			// Must stay after StopAudioStream: it joins the render thread, so DestroyOutputWatchdog's delete can't race a render callback.
+			DestroyOutputWatchdog();
+#endif // UE_AUDIO_ENABLE_ANALYTICS
+
 			AudioMixerPlatform->CloseAudioStream();
 			AudioMixerPlatform->TeardownHardware();
 		}
@@ -1463,6 +1517,13 @@ namespace Audio
 
 			// Get the platform device info we're using
 			PlatformInfo = AudioMixerPlatform->GetPlatformDeviceInfo();
+#if UE_AUDIO_ENABLE_ANALYTICS
+			// Hand the completed swap to the watchdog's lock-free queue (PlatformInfo is consistent here under the swap lock). The watchdog folds it into its own snapshot on the game thread, so no device state or lock lives on FMixerDevice.
+			if (FAudioOutputWatchdog* Watchdog = OutputWatchdog.load(std::memory_order_acquire))
+			{
+				Watchdog->NotifyDeviceSwap(PlatformInfo);
+			}
+#endif // UE_AUDIO_ENABLE_ANALYTICS
 
 			// Initialize some data that depends on speaker configuration, etc.
 			InitializeChannelAzimuthMap(PlatformInfo.NumChannels);
@@ -1610,11 +1671,24 @@ namespace Audio
 	void FMixerDevice::ResumeContext()
 	{
         AudioMixerPlatform->ResumeContext();
+#if UE_AUDIO_ENABLE_ANALYTICS
+		// Mixer-context suspend state lives on the watchdog (not here); just notify it.
+		if (FAudioOutputWatchdog* Watchdog = OutputWatchdog.load(std::memory_order_acquire))
+		{
+			Watchdog->NotifyContextResumed();
+		}
+#endif // UE_AUDIO_ENABLE_ANALYTICS
 	}
 
 	void FMixerDevice::SuspendContext()
 	{
         AudioMixerPlatform->SuspendContext();
+#if UE_AUDIO_ENABLE_ANALYTICS
+		if (FAudioOutputWatchdog* Watchdog = OutputWatchdog.load(std::memory_order_acquire))
+		{
+			Watchdog->NotifyContextSuspended();
+		}
+#endif // UE_AUDIO_ENABLE_ANALYTICS
 	}
 
 	void FMixerDevice::EnableDebugAudioOutput()
@@ -1743,6 +1817,13 @@ namespace Audio
 		// Related to earlier mention of UE-209237
 		UE_CLOGF(CurrentAudioPlatformThreadId != AudioPlatformThreadId, LogAudioMixer, Error, "Platform audio thread id changed while flushing render commands. Expected %d, found %d. May result in corrupt internal audio source state.", CurrentAudioPlatformThreadId.load(), AudioPlatformThreadId.load());
 
+#if UE_AUDIO_ENABLE_ANALYTICS
+		// Acquire-load pairs with construction's release-store; safe to deref since teardown only frees once this thread is provably stopped.
+		if (FAudioOutputWatchdog* Watchdog = OutputWatchdog.load(std::memory_order_acquire))
+		{
+			Watchdog->OnRenderExit(MakeArrayView(Output.GetData(), Output.Num()));
+		}
+#endif // UE_AUDIO_ENABLE_ANALYTICS
 
 		return true;
 	}

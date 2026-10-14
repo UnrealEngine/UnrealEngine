@@ -29,17 +29,24 @@
 #include "Modules/ModuleInterface.h"
 #include "Stats/Stats.h"
 #include "Templates/Function.h"
+#include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Trace/Detail/Channel.h"
 #include "UObject/NameTypes.h"
+
+#include <atomic>
+
+#ifndef UE_AUDIO_ENABLE_ANALYTICS
+#define UE_AUDIO_ENABLE_ANALYTICS 1
+#endif // UE_AUDIO_ENABLE_ANALYTICS
 
 #define UE_API AUDIOMIXERCORE_API
 
 class FEvent;
 class FRunnableThread;
 class FThreadSafeCounter;
-namespace Audio { class FMixerNullCallback; }
+namespace Audio { class FMixerNullCallback; class FAudioMixerDiagnosticState; }
 
 // defines used for AudioMixer.h
 #define AUDIO_PLATFORM_LOG_ONCE(INFO, VERBOSITY)	(AudioMixerPlatformLogOnce(INFO, FString(__FILE__), __LINE__, ELogVerbosity::VERBOSITY))
@@ -501,7 +508,6 @@ namespace Audio
 		/** Protects device swap related resources during device swaps */
 		virtual void LockDeviceSwap() {}
 
-		/** Unprotects device swap resources. Balance with LockDeviceSwap() */
 		virtual void UnlockDeviceSwap() {}
 
 		/** Returns the platform device info of the currently open audio stream. */
@@ -579,6 +585,13 @@ namespace Audio
 
 		/** Returns the last error generated. */
 		FString GetLastError() const { return LastError; }
+
+		/** Audio render diagnostics (underruns); defined out-of-line so this header carries only a forward declaration of the type. */
+		AUDIOMIXERCORE_API FAudioMixerDiagnosticState& GetDiagnosticState();
+		AUDIOMIXERCORE_API const FAudioMixerDiagnosticState& GetDiagnosticState() const;
+
+		/** True while running the null (silent) renderer instead of real hardware, e.g. after a failed device swap. */
+		bool IsUsingNullDevice() const { return bIsUsingNullDevice; }
 
 		/** This is called after InitializeHardware() is called. */
 		AUDIOMIXERCORE_API void PostInitializeHardware();
@@ -699,12 +712,6 @@ namespace Audio
 		/** List of generated output buffers. */
 		Audio::FOutputBuffer OutputBuffer;
 
-		/** Whether or not we warned of buffer underrun. */
-		bool bWarnedBufferUnderrun;
-		int32 UnderrunCount = 0;
-		int32 CurrentUnderrunCount = 0;
-		uint64 TimeLastWarningCycles = 0;
-
 		/** The audio render thread. */
 		//FRunnableThread* AudioRenderThread;
 		TUniquePtr<FRunnableThread> AudioRenderThread;
@@ -760,6 +767,9 @@ namespace Audio
 		const int32 InstanceID{ -1 };
 
 	private:
+		/** Audio render diagnostics (underrun bookkeeping). Forward-declared and held by pimpl so this widely-included header exposes none of the internals. */
+		TPimplPtr<FAudioMixerDiagnosticState> DiagnosticState;
+
 		TUniquePtr<FMixerNullCallback> NullDeviceCallback;
 		
 		/** Used to determine if this object is listening to system device change events. */

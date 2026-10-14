@@ -538,6 +538,14 @@ namespace Audio
 
 		IAudioLinkFactory* AudioLinkFactory = nullptr;
 
+		/** Detects audio output stalls / device loss and reports via analytics (built only when UE_AUDIO_ENABLE_ANALYTICS). The member is unconditional so FMixerDevice's layout is identical in every module regardless of the macro; it stays null when analytics is compiled out. */
+		std::atomic<class FAudioOutputWatchdog*> OutputWatchdog { nullptr };
+
+#if UE_AUDIO_ENABLE_ANALYTICS
+		/** Deletes OutputWatchdog and nulls the slot. Idempotent: a no-op when already empty. */
+		void DestroyOutputWatchdog();
+#endif // UE_AUDIO_ENABLE_ANALYTICS
+
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		TSet<uint32> SubmixesWithAutoEnvelopeFollowers;
 

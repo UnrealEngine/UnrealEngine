@@ -3,6 +3,7 @@
 
 #include "Async/Async.h"
 #include "AudioDefines.h"
+#include "AudioMixerDiagnosticState.h"
 #include "AudioMixerTrace.h"
 #include "DSP/AudioChannelUtils.h"
 #include "DSP/BufferVectorOperations.h"
@@ -372,8 +373,7 @@ namespace Audio
 	FThreadSafeCounter IAudioMixerPlatformInterface::NextInstanceID;
 
 	IAudioMixerPlatformInterface::IAudioMixerPlatformInterface()
-		: bWarnedBufferUnderrun(false)
-		, AudioRenderEvent(nullptr)
+		: AudioRenderEvent(nullptr)
 		, AudioFadeEvent(nullptr)
 		, NumOutputBuffers(0)
 		, FadeVolume(0.0f)
@@ -384,6 +384,7 @@ namespace Audio
 		, bIsUsingNullDevice(false)
 		, bIsGeneratingAudio(false)
 		, InstanceID(NextInstanceID.Increment())
+		, DiagnosticState(MakePimpl<FAudioMixerDiagnosticState>(InstanceID))
 		, NullDeviceCallback(nullptr)
 	{
 		FadeParam.SetValue(0.0f);
@@ -392,6 +393,16 @@ namespace Audio
 	IAudioMixerPlatformInterface::~IAudioMixerPlatformInterface()
 	{
 		check(AudioStreamInfo.StreamState == EAudioOutputStreamState::Closed);
+	}
+
+	FAudioMixerDiagnosticState& IAudioMixerPlatformInterface::GetDiagnosticState()
+	{
+		return *DiagnosticState;
+	}
+
+	const FAudioMixerDiagnosticState& IAudioMixerPlatformInterface::GetDiagnosticState() const
+	{
+		return *DiagnosticState;
 	}
 
 	void IAudioMixerPlatformInterface::FadeIn()
@@ -621,36 +632,14 @@ namespace Audio
 		TArrayView<const uint8> PoppedAudio = OutputBuffer.PopBufferData(NumSamplesPopped);
 
 		bool bDidOutputUnderrun = NumSamplesPopped != PoppedAudio.Num();
-		
+
 		if (bDidOutputUnderrun)
 		{
-			UnderrunCount++;
-			CurrentUnderrunCount++;
-			
-			if (!bWarnedBufferUnderrun)
-			{
-				float ElapsedTimeInMs = static_cast<float>(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - TimeLastWarningCycles));
-				if( ElapsedTimeInMs > MinTimeBetweenUnderrunWarningsMs )
-				{
-					// Underrun/Starvation:
-					// Things to try: Increase # output buffers, ensure audio-render thread has time to run (affinity and priority), debug your mix and reduce # sounds playing.
-
-					UE_LOGF(LogAudioMixer, Display, "Audio Buffer Underrun (starvation) detected. InstanceID=%d", InstanceID);
-					bWarnedBufferUnderrun = true;
-					TimeLastWarningCycles = FPlatformTime::Cycles64();
-				}
-			}
+			GetDiagnosticState().RecordOutputBufferUnderrun(MinTimeBetweenUnderrunWarningsMs);
 		}
 		else
 		{
-			// As soon as a valid buffer goes through, allow more warning
-			if (bWarnedBufferUnderrun)
-			{
-				UE_LOGF(LogAudioMixerDebug, Log, "Audio had %d underruns [Total: %d], InstanceID=%d", CurrentUnderrunCount, UnderrunCount, InstanceID);
-			}
-
-			CurrentUnderrunCount = 0;
-			bWarnedBufferUnderrun = false;
+			GetDiagnosticState().RecordOutputBufferSuccess();
 		}
 
 		ApplyPrimaryAttenuation(PoppedAudio);
