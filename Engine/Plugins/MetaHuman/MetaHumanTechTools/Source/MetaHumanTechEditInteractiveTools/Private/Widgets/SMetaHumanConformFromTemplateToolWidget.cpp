@@ -58,6 +58,35 @@ void SMetaHumanConformFromTemplateToolWidget::Construct(const FArguments& InArgs
 	[
 		SNew(SVerticalBox)
 
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(4.0f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.0f)
+			[
+				SNew(STextBlock).Text_Lambda([this]()
+				{
+					const auto* Tool = ToolWeak.Get();
+					return Tool ? Tool->GetTargetPreviewStatus() : FText::GetEmpty();
+				})
+			]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				SNew(SButton).Text(LOCTEXT("CancelPreview", "Cancel"))
+				.Visibility_Lambda([this]()
+				{
+					const auto* Tool = ToolWeak.Get();
+					return Tool && Tool->IsTargetPreviewBusy() ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				.OnClicked_Lambda([this]()
+				{
+					if (auto* Tool = ToolWeak.Get()) { Tool->CancelTargetPreview(); }
+					return FReply::Handled();
+				})
+			]
+		]
+
 		// The details view scrolls on its own. This keeps the actions fixed below it.
 		+ SVerticalBox::Slot()
 		.FillHeight(1.0f)
@@ -202,7 +231,14 @@ void SMetaHumanConformFromTemplateToolWidget::NotifyPostChange(const FPropertyCh
 		return;
 	}
 
-	Tool->OnPropertyModified(Tool->Properties, PropertyThatChanged);
+	// Vector axis edits report the axis as PropertyThatChanged. Route the owning
+	// property so controls such as TargetMeshOffset update while dragging an axis.
+	Tool->OnPropertyModified(Tool->Properties,
+		PropertyChangedEvent.MemberProperty
+			&& (PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanConformFromTemplateInteractiveToolProperties, TargetMeshOffset)
+				|| PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanConformFromTemplateInteractiveToolProperties, TargetMeshColor)
+				|| PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanConformFromTemplateInteractiveToolProperties, MetaHumanMeshColor))
+			? PropertyChangedEvent.MemberProperty : PropertyThatChanged);
 
 	// Keeps the buttons in step with edits made through this panel.
 	RefreshActionState();

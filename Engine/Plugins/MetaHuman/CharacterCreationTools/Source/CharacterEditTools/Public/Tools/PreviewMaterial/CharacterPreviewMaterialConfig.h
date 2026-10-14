@@ -22,7 +22,7 @@ class UMaterialInterface;
 class USkeletalMesh;
 
 /** Materials for one character mesh: a reference mesh (by name) and a material per slot. */
-UCLASS(EditInlineNew)
+UCLASS(EditInlineNew, MinimalAPI)
 class UCharacterPreviewMaterialSet : public UObject
 {
 	GENERATED_BODY()
@@ -49,7 +49,7 @@ private:
 };
 
 /** A selectable appearance: the material sets applied across the character's meshes. */
-UCLASS(MinimalAPI, EditInlineNew)
+UCLASS(EditInlineNew, MinimalAPI)
 class UCharacterPreviewMaterialConfig : public UObject
 {
 	GENERATED_BODY()
@@ -59,6 +59,10 @@ public:
 	/** Name shown for this appearance in the picker. */
 	UPROPERTY(EditAnywhere, Category = "Preview Materials")
 	FText DisplayName;
+
+	/** Hidden appearances remain available to tools through their catalog key. */
+	UPROPERTY(EditAnywhere, Category = "Preview Materials")
+	bool bUserSelectable = true;
 
 	/** One material set per mesh. */
 	UPROPERTY(EditAnywhere, Category = "Preview Materials", Instanced, meta = (TitleProperty = "MeshName"))

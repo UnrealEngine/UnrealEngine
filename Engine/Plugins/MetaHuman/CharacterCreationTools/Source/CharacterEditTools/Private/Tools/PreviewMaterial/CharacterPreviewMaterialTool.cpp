@@ -69,11 +69,12 @@ void UCharacterPreviewMaterialTool::SetTargetMeshes(const TMap<FName, TObjectPtr
 		ApplyToTargets();
 	}
 
-	OnChanged.Broadcast();
 }
 
 void UCharacterPreviewMaterialTool::SetActiveAppearance(FName InAppearanceName)
 {
+	ParameterAppearance = NAME_None;
+	PreviewAppearance = NAME_None;
 	// Transact only State; reconcile paths (bSuppressCommit) open no transaction.
 	{
 #if WITH_EDITOR
@@ -85,13 +86,109 @@ void UCharacterPreviewMaterialTool::SetActiveAppearance(FName InAppearanceName)
 
 	ApplyToTargets();
 
-	OnChanged.Broadcast();
 
 	if (!bSuppressCommit)
 	{
 		UE_LOGF(LogCharacterEditTools, Display, "Preview material tool: set active appearance '%ls'", *InAppearanceName.ToString());
 		OnCommitted.Broadcast();
 	}
+}
+
+bool UCharacterPreviewMaterialTool::HasAppearance(FName InAppearanceName) const
+{
+	return ConfigSet && IsValid(ConfigSet->FindConfig(InAppearanceName));
+}
+
+bool UCharacterPreviewMaterialTool::SetPreviewAppearance(FName InAppearanceName)
+{
+	if (InAppearanceName.IsNone() || !HasAppearance(InAppearanceName))
+	{
+		return false;
+	}
+	if (ParameterAppearance != InAppearanceName)
+	{
+		ParameterAppearance = NAME_None;
+	}
+	PreviewAppearance = InAppearanceName;
+	ApplyToTargets();
+	return true;
+}
+
+void UCharacterPreviewMaterialTool::ClearPreviewAppearance()
+{
+	if (!PreviewAppearance.IsNone())
+	{
+		ParameterAppearance = NAME_None;
+		PreviewAppearance = NAME_None;
+		ApplyToTargets();
+	}
+}
+
+FName UCharacterPreviewMaterialTool::GetPreviewAppearance() const
+{
+	return PreviewAppearance;
+}
+
+FName UCharacterPreviewMaterialTool::GetEffectiveAppearance() const
+{
+	return PreviewAppearance.IsNone() ? GetActiveAppearance() : PreviewAppearance;
+}
+
+void UCharacterPreviewMaterialTool::SetPreviewMaterialParameters(FName InAppearanceName, FLinearColor InColor, float InOpacity)
+{
+	ParameterAppearance = InAppearanceName;
+	PreviewColor = InColor;
+	PreviewOpacity = FMath::Clamp(InOpacity, 0.0f, 1.0f);
+	if (PreviewAppearance == ParameterAppearance && !PreviewAppearance.IsNone())
+	{
+		for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Material : PreviewMaterialInstances)
+		{
+			if (UMaterialInstanceDynamic* MID = Material.Get())
+			{
+				ApplyPreviewParameters(MID);
+			}
+		}
+	}
+}
+
+void UCharacterPreviewMaterialTool::ApplyPreviewParameters(UMaterialInstanceDynamic* InMaterial)
+{
+	if (!ParameterAppearance.IsNone() && PreviewAppearance == ParameterAppearance)
+	{
+		InMaterial->SetVectorParameterValue(TEXT("BaseColor"), PreviewColor);
+		InMaterial->SetScalarParameterValue(TEXT("Opacity"), PreviewOpacity);
+		InMaterial->SetScalarParameterValue(TEXT("Use BaseColor Map"), 0.0f);
+	}
+}
+
+bool UCharacterPreviewMaterialTool::RestorePreviewMaterials()
+{
+	bool bRestored = false;
+	for (int32 Index = PreviewMaterialBackups.Num() - 1; Index >= 0; --Index)
+	{
+		const FCharacterPreviewMaterialSlotBackup& Backup = PreviewMaterialBackups[Index];
+		if (USkeletalMesh* Mesh = Backup.Mesh.Get())
+		{
+			if (FSkeletalMaterial* Slot = Algo::FindBy(Mesh->GetMaterials(), Backup.SlotName, &FSkeletalMaterial::MaterialSlotName))
+			{
+				Slot->MaterialInterface = Backup.Material;
+				bRestored = true;
+			}
+		}
+	}
+	PreviewMaterialBackups.Reset();
+	PreviewMaterialInstances.Reset();
+	return bRestored;
+}
+
+void UCharacterPreviewMaterialTool::Shutdown()
+{
+	// Restore slots without notifying hosts or sibling tools during registry teardown.
+	RestorePreviewMaterials();
+	PreviewAppearance = NAME_None;
+	ParameterAppearance = NAME_None;
+	TargetMeshesByName.Reset();
+	Super::Shutdown();
 }
 
 FName UCharacterPreviewMaterialTool::GetActiveAppearance() const
@@ -108,7 +205,7 @@ FName UCharacterPreviewMaterialTool::GetActiveAppearance() const
 
 FText UCharacterPreviewMaterialTool::GetActiveDisplayName() const
 {
-	if (const UCharacterPreviewMaterialConfig* Config = GetActiveConfig())
+	if (const UCharacterPreviewMaterialConfig* Config = ConfigSet ? ConfigSet->FindConfig(GetActiveAppearance()) : nullptr)
 	{
 		return Config->DisplayName;
 	}
@@ -125,7 +222,7 @@ TArray<UCharacterPreviewMaterialTool::FAppearanceEntry> UCharacterPreviewMateria
 		Appearances.Reserve(ConfigSet->Configs.Num());
 		for (const TPair<FName, TObjectPtr<UCharacterPreviewMaterialConfig>>& ConfigPair : ConfigSet->Configs)
 		{
-			if (IsValid(ConfigPair.Value))
+			if (IsValid(ConfigPair.Value) && ConfigPair.Value->bUserSelectable)
 			{
 				Appearances.Add({ ConfigPair.Key, ConfigPair.Value->DisplayName });
 			}
@@ -151,14 +248,15 @@ void UCharacterPreviewMaterialTool::SetState(const FCharacterPreviewMaterialStat
 		ApplyToTargets();
 	}
 
-	OnChanged.Broadcast();
 }
 
 void UCharacterPreviewMaterialTool::ApplyToTargets()
 {
+	RestorePreviewMaterials();
 	const UCharacterPreviewMaterialConfig* Config = GetActiveConfig();
 	if (!IsValid(Config) || TargetMeshesByName.IsEmpty())
 	{
+		NotifyChanged();
 		return;
 	}
 
@@ -194,6 +292,16 @@ void UCharacterPreviewMaterialTool::ApplyToTargets()
 				UMaterialInstanceDynamic* DynamicMaterial = UMaterialInstanceDynamic::Create(ParentMaterial, this);
 				if (DynamicMaterial)
 				{
+					if (!PreviewAppearance.IsNone())
+					{
+						FCharacterPreviewMaterialSlotBackup Backup;
+						Backup.Mesh = Mesh;
+						Backup.SlotName = SlotPair.Key;
+						Backup.Material = FoundMaterialSlot->MaterialInterface;
+						PreviewMaterialBackups.Add(MoveTemp(Backup));
+						PreviewMaterialInstances.Add(DynamicMaterial);
+						ApplyPreviewParameters(DynamicMaterial);
+					}
 					FoundMaterialSlot->MaterialInterface = DynamicMaterial;
 				}
 				else
@@ -206,20 +314,19 @@ void UCharacterPreviewMaterialTool::ApplyToTargets()
 			}
 		}
 	}
+	NotifyChanged();
 }
 
 void UCharacterPreviewMaterialTool::ReconcileAfterUndo()
 {
 	// Base wrapped us in the suppress guard and fires OnCommitted after (asset mirror is stale). Re-apply + repaint.
 	ApplyToTargets();
-
-	NotifyChanged();
 }
 
 const UCharacterPreviewMaterialConfig* UCharacterPreviewMaterialTool::GetActiveConfig() const
 {
 	// Resolve via the effective appearance (persisted selection, else config-set default).
-	return ConfigSet ? ConfigSet->FindConfig(GetActiveAppearance()) : nullptr;
+	return ConfigSet ? ConfigSet->FindConfig(GetEffectiveAppearance()) : nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE

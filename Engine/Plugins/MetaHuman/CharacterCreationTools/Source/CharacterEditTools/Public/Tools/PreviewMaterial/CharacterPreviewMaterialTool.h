@@ -8,6 +8,7 @@
 #include "Delegates/Delegate.h"
 #include "Internationalization/Text.h"
 #include "Misc/NotNull.h"
+#include "Math/Color.h"
 
 // CoreUObject
 #include "UObject/NameTypes.h"
@@ -26,8 +27,25 @@
 #define UE_API CHARACTEREDITTOOLS_API
 
 class USkeletalMesh;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
 class UCharacterPreviewMaterialConfig;
 class UCharacterPreviewMaterialsConfig;
+
+USTRUCT()
+struct FCharacterPreviewMaterialSlotBackup
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TWeakObjectPtr<USkeletalMesh> Mesh;
+
+	UPROPERTY(Transient)
+	FName SlotName;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> Material;
+};
 
 /**
  * Applies a selected appearance's per-slot materials onto the host's target meshes. Target-optional:
@@ -76,6 +94,26 @@ public:
 	/** Selects the appearance by catalog key and applies it to the targets. */
 	UE_API void SetActiveAppearance(FName InAppearanceName);
 
+	/** Applies a catalog appearance without changing committed State, transactions, or OnCommitted. */
+	UE_API bool SetPreviewAppearance(FName InAppearanceName);
+
+	/** Removes the temporary override and reapplies the current committed appearance. */
+	UE_API void ClearPreviewAppearance();
+
+	/** Temporary override, or NAME_None when the committed appearance is rendered. */
+	UE_API FName GetPreviewAppearance() const;
+
+	/** Appearance currently rendered, including any temporary override. */
+	UE_API FName GetEffectiveAppearance() const;
+
+	/** Whether a catalog entry exists, including entries hidden from the picker. */
+	UE_API bool HasAppearance(FName InAppearanceName) const;
+
+	/** Parameters applied only to the temporary appearance's material instances. */
+	UE_API void SetPreviewMaterialParameters(FName InAppearanceName, FLinearColor InColor, float InOpacity);
+
+	UE_API virtual void Shutdown() override;
+
 	/** Effective appearance: the persisted selection, else the config set's DefaultAppearance, else NAME_None. */
 	UE_API FName GetActiveAppearance() const;
 
@@ -103,10 +141,25 @@ protected:
 private:
 	/** Active appearance config from the catalog, or null. */
 	const UCharacterPreviewMaterialConfig* GetActiveConfig() const;
+	bool RestorePreviewMaterials();
+	void ApplyPreviewParameters(UMaterialInstanceDynamic* InMaterial);
 
 	/** Committed edit-state; transactional so undo/redo snapshots it. */
 	UPROPERTY(VisibleAnywhere, Category = "State")
 	FCharacterPreviewMaterialState State;
+
+	UPROPERTY(VisibleAnywhere, Category = "Preview", Transient, NonTransactional)
+	FName PreviewAppearance;
+
+	UPROPERTY(VisibleAnywhere, Category = "Preview", Transient, NonTransactional)
+	TArray<FCharacterPreviewMaterialSlotBackup> PreviewMaterialBackups;
+
+	UPROPERTY(VisibleAnywhere, Category = "Preview", Transient, NonTransactional)
+	TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> PreviewMaterialInstances;
+
+	FName ParameterAppearance;
+	FLinearColor PreviewColor = FLinearColor::White;
+	float PreviewOpacity = 1.0f;
 
 	/** Host-supplied appearance catalog; held strongly to keep it alive. */
 	UPROPERTY(VisibleAnywhere, Category = "Config", Transient, NonTransactional)
