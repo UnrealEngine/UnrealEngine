@@ -23,7 +23,7 @@
 #include "Materials/MaterialExpressionSingleLayerWaterMaterialOutput.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
-#include "Materials/MaterialExpressionsToMIRCommon.h" // MIR_TODO Temporary inclusion, will be removed in future refactor
+#include "Materials/MaterialToMIR.h" // MIR_TODO Temporary inclusion, will be removed in future refactor
 #include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialSharedPrivate.h"
