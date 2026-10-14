@@ -108,7 +108,8 @@ namespace UE::Subsonic
 
 	namespace MetaSoundTemplatePrivate
 	{
-		// Creates a source builder and applies the template, which builds the transient MetaSound. Returns null on failure.
+		// Creates a source builder and applies the template, which builds the transient MetaSound.
+		// Returns null when the builder cannot be created or the template fails to configure.
 		UMetaSoundSourceBuilder* CreateTemplateBuilder(FName InSoundName, const TInstancedStruct<FMetaSoundFrontendDocumentTemplate>& InTemplate);
 	} // namespace MetaSoundTemplatePrivate
 } // namespace UE::Subsonic

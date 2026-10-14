@@ -10,6 +10,7 @@
 #include "MetasoundDataReference.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocument.h"
+#include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundSource.h"
 #include "MetasoundTrigger.h"
 #include "StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h"
@@ -337,7 +338,17 @@ namespace UE::Subsonic
 			UMetaSoundSource& MetaSound = Builder->GetBuilder().CastDocumentObjectChecked<UMetaSoundSource>();
 			MetaSound.Rename(*MakeUniqueObjectName(MetaSound.GetOuter(), MetaSound.GetClass(), InSoundName).ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
 
-			Builder->SetTemplate(InTemplate);
+			FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetBuilder();
+			DocumentBuilder.SetTemplate(InTemplate);
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+			const bool bConfigured = DocumentBuilder.ConfigureDocument();
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+			if (!bConfigured)
+			{
+				UE_LOGF(LogSubsonic, Warning, "MetaSound Template '%ls' failed to configure its MetaSound and will not play.", *InSoundName.ToString());
+				return nullptr;
+			}
+
 			return Builder;
 		}
 	} // namespace MetaSoundTemplatePrivate

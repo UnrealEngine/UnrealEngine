@@ -48,6 +48,7 @@ namespace UE::Subsonic
 	/**
 	 * Owns the transient MetaSounds of the Play MetaSound Template actions on one audio device, one per action and executor.
 	 * They are built when the executor registers. The audio components they play on belong to USubsonicAudioComponentSubscriber.
+	 * Building costs a generation hitch on executor load. The plan is to cache each template's resulting graph on the Subsonic asset.
 	 */
 	UCLASS()
 	class USubsonicMetaSoundTemplateSubscriber final : public USubsonicEventSubscriberBase
@@ -69,6 +70,7 @@ namespace UE::Subsonic
 #if WITH_EDITOR
 		// Sends an edited action's template and parameters to the sounds it is playing, found by its handle on any executor.
 		// Sounds that are not playing pick up the edit on their next play.
+		// Known gap: executors of a child collection play an inherited action under their own collection handle, so edits in the parent do not reach them.
 		void UpdatePlayingSounds(const Core::FActionHandle& InHandle, const FSubsonicEventAction_MetaSoundTemplatePlay& InAction);
 #endif // WITH_EDITOR
 

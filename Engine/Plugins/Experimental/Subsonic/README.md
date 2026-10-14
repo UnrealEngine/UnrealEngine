@@ -130,7 +130,7 @@ Then:
 - Reach subscriber state through `FindDeviceSubsystem<T>(FExecutorScopeKey)`, never by reaching for
   `FAudioDeviceManager` from core.
 - Override the editor-only hooks you need: `GetDisplayInfo`, `GetEditorIcon`, `IsDataValid`,
-  `IsPropertyVisible`, `OnPostLoad`, `InitializeDefaultName`.
+  `IsPropertyVisible`, `OnPostLoad`, `OnPostEditChange`, `InitializeDefaultName`.
 - Optionally, give the action an inline card in the Event Tree: implement
   `ISubsonicActionEventViewCustomization` and register a factory for its struct with
   `FSubsonicActionEventViewRegistry` in the editor module's `StartupModule`, unregistering in
@@ -344,6 +344,8 @@ Detail lives in the header that owns the feature. Paths relative to `Source/`.
 | The GeneratorSource actions: Play Source (in Sound mode a plain wave with the built-in DSP parameters or a MetaSound with its own; in Selector mode one of several plain waves, picked at random or shuffled, for each play; each mode is an `FGeneratorSourceSoundMode` struct and each selection rule an `FGeneratorSourceSoundMode_Selector` subtype; every mode keeps its sounds in one array; a wave's Trigger Mode loops it, released by the next play, or plays it once up to a Max Count; a MetaSound without the OneShot interface is released by the next play), Set Parameters, Stop Source (with an optional release of its own) | `SubsonicEngine/Public/StandardActions/SubsonicAction_GeneratorSource.h` |
 | Generators, DSP chain, block reconciliation, thread ownership | `SubsonicEngine/Private/StandardEventSubscribers/SubsonicGenerator.h` |
 | The modifier pattern and one-modifier action shells | `SubsonicEngine/Private/StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h` |
+| The MetaSound Template actions: Play MetaSound Template (a transient MetaSound built from any MetaSound document template, with values for its graph inputs), Stop MetaSound Template | `SubsonicEngine/Private/StandardActions/MetaSoundTemplate/SubsonicAction_MetaSoundTemplate.h` |
+| Transient MetaSounds built per action and executor at executor registration, live edits to playing voices | `SubsonicEngine/Private/StandardEventSubscribers/SubsonicMetaSoundTemplateSubscriber.h` |
 | The asset editor: tree, inspector, audition, clipboard, transactions, undo | `SubsonicEditor/Private/SubsonicEventCollectionEditor.h` |
 | The action type menu (Add Action and an action row's type picker): groups by `Category`, search, keyboard picking | `SubsonicEditor/Private/SSubsonicSelectActionMenu.h` |
 | Inline action cards: the customization interface, scoped edits, mutation policy, registry | `SubsonicEditor/Private/SubsonicActionEventViewCustomization.h` |
