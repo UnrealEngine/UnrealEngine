@@ -421,6 +421,7 @@ void FResizeSection::OnDrag(const FPointerEvent& MouseEvent, FVector2D LocalMous
 	
 	SnapField.GetValue().SetSnapToInterval(bSnapToInterval);
 	SnapField.GetValue().SetSnapToLikeTypes(bSnapToLikeTypes);
+	SnapField.GetValue().SetSnapToClock(bSnapEnabled);
 
 	if (bSnapEnabled || bSnapToInterval)
 	{
@@ -755,6 +756,7 @@ void FManipulateSectionEasing::OnDrag(const FPointerEvent& MouseEvent, FVector2D
 
 	SnapField.GetValue().SetSnapToInterval(bSnapToInterval);
 	SnapField.GetValue().SetSnapToLikeTypes(bSnapToLikeTypes);
+	SnapField.GetValue().SetSnapToClock(bSnapEnabled);
 
 	if (bSnapEnabled || bSnapToInterval)
 	{
@@ -1051,6 +1053,7 @@ void FMoveKeysAndSections::OnDrag(const FPointerEvent& MouseEvent, FVector2D Loc
 
 	SnapField.GetValue().SetSnapToInterval(bSnapToInterval);
 	SnapField.GetValue().SetSnapToLikeTypes(bSnapToLikeTypes);
+	SnapField.GetValue().SetSnapToClock(bSnapEnabled);
 
 	// RelativeSnapOffsets contains both our sections and our keys, and we add them all as potential things that can snap to stuff.
 	if (bSnapEnabled || bSnapToInterval)

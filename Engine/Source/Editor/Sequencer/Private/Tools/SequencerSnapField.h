@@ -48,6 +48,8 @@ public:
 
 	void SetSnapToLikeTypes(bool bInSnapToLikeTypes) { bSnapToLikeTypes = bInSnapToLikeTypes; }
 
+	void SetSnapToClock(bool bInSnapToClock) { bSnapToClock = bInSnapToClock; }
+
 	/** Snap the specified time to this field with the given threshold */
 	TOptional<FSnapResult> Snap(const FFrameTime& InTime, const FFrameTime& Threshold) const;
 
@@ -66,4 +68,5 @@ private:
 
 	bool bSnapToInterval = false;
 	bool bSnapToLikeTypes = false;
+	bool bSnapToClock = true;
 };

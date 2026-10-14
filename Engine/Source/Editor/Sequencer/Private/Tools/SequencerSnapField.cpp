@@ -302,7 +302,7 @@ TOptional<FSequencerSnapField::FSnapResult> FSequencerSnapField::Snap(const TArr
 			ThisSnap = Snap(Time, FMath::Max(IntervalSnapThreshold, Threshold));
 		}
 
-		if (ClockExtension.IsValid() && ClockExtension->ShouldSnapFrameTime())
+		if (bSnapToClock && ClockExtension.IsValid() && ClockExtension->ShouldSnapFrameTime())
 		{
 			FFrameNumber ClockSnapTime = ClockExtension->SnapFrameTime(Time).FrameNumber;
 			if (ClockSnapTime != Time)
