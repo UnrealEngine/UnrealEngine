@@ -67,9 +67,12 @@ possessor_component<native><internal> := class<final_super>(component):
 (InAgent:agent).IsEntityPossessed<public>(PossessableComponent:possessable_component)<decides><reads>:void =
     InAgent.GetComponent[possessor_component].IsEntityPossessed[PossessableComponent]
        
+@doc("Gets the possessor_component of the agent, and creates a transient one if it does not exist.")
+(InAgent:agent).GetOrCreatePossessorComponent<native><internal>()<transacts><decides>:possessor_component
+
 @doc("Possess an entity. Fails if PossessableComponent.CanBePossessedBy[Self] fails.")
 (InAgent:agent).BeginPossess<epic_internal>(PossessableComponent:possessable_component)<decides><transacts>:void =
-    InAgent.GetComponent[possessor_component].BeginPossess[PossessableComponent]
+    InAgent.GetOrCreatePossessorComponent[].BeginPossess[PossessableComponent]
 
 @doc("Unpossess an entity.")   
 (InAgent:agent).EndPossess<epic_internal>(PossessableComponent:possessable_component)<transacts>:void =

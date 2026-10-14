@@ -1,14 +1,28 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PossessorComponent.h"
+#include "Agent/VerseAgent.h"
+#include "Entity.h"
 #include "PossessableComponent.h"
 #include "VerseEvent.h"
+
+#include "Component.gen.h"
+
 #include "SceneGraph.possessor_component.gen.ipp"
 
 namespace verse
 {
+	TOptional<TNonNullPtr<possessor_component>> SceneGraph::operator_U_2eGetOrCreatePossessorComponent_U(TNonNullPtr<agent> InAgent)
+	{
+		if (possessor_component* PossessorComponent = UE::SceneGraphAPI::GetOrCreateTransientComponentByType<possessor_component>(InAgent.Get()))
+		{
+			return TNonNullPtr<possessor_component>(PossessorComponent);
+		}
+		return NullOpt;
+	}
+
 	POSSESSOR_COMPONENT_IMPL()
-	
+
 	void possessor_component::SignalEndPossessEvent(TNonNullPtr<possessable_component> PossessableComponent) const
 	{
 		if (subscribable_event_intrnl* Event = Cast<subscribable_event_intrnl>(EndPossessEvent.Get().GetObject().Get()))
