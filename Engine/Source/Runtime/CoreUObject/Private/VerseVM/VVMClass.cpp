@@ -889,8 +889,19 @@ void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& Ini
 
 	checkf(Type->GetDefaultObject(false) == nullptr || InitOrValidate.IsValidating(), TEXT("Class `%s` instantiated twice!"), *Type->GetName());
 
-	// Preserve Verse identity of this class or module
-	// InitOrValidate.SetValue(VerseClass->PackageRelativeVersePath, GetPackageRelativeVersePathFromDefinition(AstNode), TEXT("PackageRelativeVersePath"));
+	// Preserve Verse identity of this class or module.
+	{
+		TUtf8StringBuilder<Names::DefaultNameLength> RelativeVersePath;
+		if (FUtf8StringView Path = GetRelativePath().AsStringView(); !Path.IsEmpty())
+		{
+			RelativeVersePath << Path << UTF8CHAR('/');
+		}
+		RelativeVersePath << GetBaseName().AsStringView();
+		InitOrValidate.SetValue(Type->PackageRelativeVersePath, FString(RelativeVersePath.ToView()), TEXT("PackageRelativeVersePath"));
+
+		const FString PackageVersePath(GetPackage().GetRootPath().AsStringView());
+		InitOrValidate.SetValue(Type->MangledPackageVersePath, FName(Names::Private::MangleCasedName(PackageVersePath, PackageVersePath)), TEXT("MangledPackageVersePath"));
+	}
 
 	InitOrValidate.SetValue(Type->ClassWithin, UObject::StaticClass(), TEXT("ClassWithin"));
 	InitOrValidate.SetClassFlags(CLASS_EditInlineNew, true, TEXT("EditInlineNew"));
@@ -928,18 +939,6 @@ void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& Ini
 	//	InitOrValidate.SetMetaData(true, TEXT("DisplayName"), *UnmangledClassName);
 	// }
 #endif // WITH_EDITOR
-
-	// if constexpr (FQuery::bIsClass || FQuery::bIsModule || FQuery::bIsInterface)
-	//{
-	//	FName PackageVersePath = NAME_None;
-	//	if (const uLang::CAstPackage* Package = SemanticType->GetPackage())
-	//	{
-	//		// We mangle the FName so that it remains case sensitive
-	//		FString FPath = FULangConversionUtils::ULangStrToFString(Package->_VersePath);
-	//		PackageVersePath = FName(Verse::Names::Private::MangleCasedName(FPath, FPath));
-	//	}
-	//	InitOrValidate.SetValue(VerseClass->MangledPackageVersePath, PackageVersePath, TEXT("MangledPackageVersePath"));
-	// }
 
 	// Also create UE classes for the superclass and for interfaces
 	UClass* SuperUClass;
