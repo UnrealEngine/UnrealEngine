@@ -90,8 +90,8 @@ namespace UE::Subsonic
 			}
 		}
 
-		// Result of CreateGenerator: the generator + (for MetaSounds) the paired transmitter,
-		// plus the InstanceID that wired the two together via the Router.
+		// Result of CreateMetaSoundGenerator or CreateWaveGenerator: the generator + (for MetaSounds)
+		// the paired transmitter, plus the InstanceID that wired the two together via the Router.
 		struct FCreatedGenerator
 		{
 			TSharedPtr<FSubsonicGenerator> Generator;
@@ -117,55 +117,56 @@ namespace UE::Subsonic
 		}
 #endif // WITH_EDITOR
 
-		// Creates an FSubsonicGenerator from a USoundWave, using the MetaSound path if the
-		// sound is a UMetaSoundSource (in which case a paired parameter transmitter is also
-		// created), otherwise the wave path.
-		FCreatedGenerator CreateGenerator(USoundWave& Sound, Audio::FMixerDevice& AudioDevice)
+		// Creates an FSubsonicGenerator on the MetaSound path, plus a parameter transmitter paired
+		// with it through a new InstanceID.
+		FCreatedGenerator CreateMetaSoundGenerator(UMetaSoundSource& MetaSound, Audio::FMixerDevice& AudioDevice)
 		{
 			FCreatedGenerator Result;
 			Result.InstanceID = NextInstanceID.fetch_add(1, std::memory_order_relaxed);
 
 			const float SampleRate = AudioDevice.GetSampleRate();
 
-			if (UMetaSoundSource* MetaSound = Cast<UMetaSoundSource>(&Sound))
-			{
-				// Ensure the MetaSound graph is registered and compiled.
-				MetaSound->InitResources();
+			// Ensure the MetaSound graph is registered and compiled.
+			MetaSound.InitResources();
 
-				FSoundGeneratorInitParams InitParams;
-				InitParams.AudioDeviceID = AudioDevice.DeviceID;
-				InitParams.SampleRate = SampleRate;
-				InitParams.AudioMixerNumOutputFrames = AudioDevice.GetNumOutputFrames();
-				InitParams.NumChannels = MetaSound->NumChannels;
-				InitParams.NumFramesPerCallback = AudioDevice.GetNumOutputFrames();
-				InitParams.AudioComponentId = 0;
-				InitParams.InstanceID = Result.InstanceID;
+			FSoundGeneratorInitParams InitParams;
+			InitParams.AudioDeviceID = AudioDevice.DeviceID;
+			InitParams.SampleRate = SampleRate;
+			InitParams.AudioMixerNumOutputFrames = AudioDevice.GetNumOutputFrames();
+			InitParams.NumChannels = MetaSound.NumChannels;
+			InitParams.NumFramesPerCallback = AudioDevice.GetNumOutputFrames();
+			InitParams.AudioComponentId = 0;
+			InitParams.InstanceID = Result.InstanceID;
 
 #if WITH_EDITOR
-				InitParams.bIsPreviewSound = IsEditorPreviewDevice(AudioDevice.DeviceID);
+			InitParams.bIsPreviewSound = IsEditorPreviewDevice(AudioDevice.DeviceID);
 #endif // WITH_EDITOR
 
-				TArray<FAudioParameter> DefaultParams;
-				MetaSound->InitParameters(DefaultParams, NAME_None);
-				ISoundGeneratorPtr MSGenPtr = MetaSound->CreateSoundGenerator(InitParams, MoveTemp(DefaultParams));
-				if (!MSGenPtr.IsValid())
-				{
-					return FCreatedGenerator{ };
-				}
-
-				// Pair a parameter transmitter on the same DataChannel via matching InstanceID.
-				// DefaultParams was moved into CreateSoundGenerator; the transmitter doesn't
-				// need them again - they're already living on the generator side.
-				Audio::FParameterTransmitterInitParams TransmitterParams;
-				TransmitterParams.InstanceID = Result.InstanceID;
-				TransmitterParams.SampleRate = SampleRate;
-				TransmitterParams.AudioDeviceID = AudioDevice.DeviceID;
-				Result.Transmitter = MetaSound->CreateParameterTransmitter(MoveTemp(TransmitterParams));
-
-				Result.Generator = MakeShared<FSubsonicGenerator>(MSGenPtr, SampleRate);
-				return Result;
+			TArray<FAudioParameter> DefaultParams;
+			MetaSound.InitParameters(DefaultParams, NAME_None);
+			ISoundGeneratorPtr MSGenPtr = MetaSound.CreateSoundGenerator(InitParams, MoveTemp(DefaultParams));
+			if (!MSGenPtr.IsValid())
+			{
+				return FCreatedGenerator{ };
 			}
 
+			// Pair a parameter transmitter on the same DataChannel via matching InstanceID.
+			// DefaultParams was moved into CreateSoundGenerator; the transmitter doesn't
+			// need them again - they're already living on the generator side.
+			Audio::FParameterTransmitterInitParams TransmitterParams;
+			TransmitterParams.InstanceID = Result.InstanceID;
+			TransmitterParams.SampleRate = SampleRate;
+			TransmitterParams.AudioDeviceID = AudioDevice.DeviceID;
+			Result.Transmitter = MetaSound.CreateParameterTransmitter(MoveTemp(TransmitterParams));
+
+			Result.Generator = MakeShared<FSubsonicGenerator>(MSGenPtr, SampleRate);
+			return Result;
+		}
+
+		// Creates an FSubsonicGenerator on the wave path, which loops the wave when bLoop is set.
+		// A wave has no transmitter, so it takes no InstanceID.
+		FCreatedGenerator CreateWaveGenerator(USoundWave& Sound, Audio::FMixerDevice& AudioDevice, bool bLoop)
+		{
 			// Skip the wave path in non-audio contexts. USoundWave::GetSoundWaveProxy()
 			// returns a default-initialized proxy when !FApp::CanEverRenderAudio(), and
 			// while the deref is technically safe (TSharedRef is non-null), the data
@@ -178,23 +179,56 @@ namespace UE::Subsonic
 
 			const TSharedRef<const FSoundWaveProxy> Proxy = Sound.GetSoundWaveProxy();
 			TSharedRef<FWaveGenerator> WaveGen = MakeShared<FWaveGenerator>(Proxy->GetSoundWaveDataRef(), &AudioDevice);
-			Result.Generator = MakeShared<FSubsonicGenerator>(WaveGen, SampleRate);
-			return Result;
+			return FCreatedGenerator{ .Generator = MakeShared<FSubsonicGenerator>(WaveGen, AudioDevice.GetSampleRate(), bLoop) };
+		}
+
+		// Returns true if the instance is fully empty and can be removed from the store.
+		bool ClearStaleSoundsOnInstance(FInstanceSources& Instances)
+		{
+			Instances.ReleasedSources.RemoveAll([](const FReleasedSource& Released)
+			{
+				return !Released.Source || Released.Source->IsDone();
+			});
+
+			if (Instances.ActiveSource != nullptr && Instances.ActiveSource->IsDone())
+			{
+				Instances.ActiveSource.Reset();
+				Instances.Generator.Reset();
+				Instances.Transmitter.Reset();
+			}
+
+			return Instances.ActiveSource == nullptr && Instances.ReleasedSources.IsEmpty();
 		}
 
 		void PlaySoundOnInstance(
 			USubsonicGeneratorSourceSubscriber& Subscriber,
+			FName Name,
 			USoundWave& Sound,
 			FInstanceSources& InstanceSources,
 			FSubsonicRelay& Relay,
 			const FGeneratorSourceParameterStore& Params,
-			bool bReleaseExisting)
+			const FGeneratorSourceTrigger& Trigger)
 		{
+			// Sounds that finished since the last tick do not count.
+			ClearStaleSoundsOnInstance(InstanceSources);
+			const int32 NumPlaying = (InstanceSources.ActiveSource ? 1 : 0) + InstanceSources.ReleasedSources.Num();
+			if (!Trigger.CanPlay(NumPlaying))
+			{
+				UE_LOGF(LogSubsonic, Warning,
+					"Ignoring play of '%ls' on GeneratorSource '%ls': "
+						"%d of its sounds are playing, which is its One Shot Max Count.",
+					*Sound.GetName(), *Name.ToString(), NumPlaying)
+				return;
+			}
+
 			if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
 			{
 				if (Audio::FMixerDevice* AudioDevice = Subscriber.GetMutableMixerDevice())
 				{
-					FCreatedGenerator Created = CreateGenerator(Sound, *AudioDevice);
+					UMetaSoundSource* MetaSound = Cast<UMetaSoundSource>(&Sound);
+					FCreatedGenerator Created = MetaSound
+						? CreateMetaSoundGenerator(*MetaSound, *AudioDevice)
+						: CreateWaveGenerator(Sound, *AudioDevice, Trigger.bLoop);
 					if (!Created.Generator.IsValid())
 					{
 						return;
@@ -205,6 +239,24 @@ namespace UE::Subsonic
 					{
 						if (InstanceSources.ActiveSource != nullptr)
 						{
+							if (InstanceSources.bActiveSourceLoops)
+							{
+								const USoundBase* DisplacedSound = InstanceSources.Sound.Get();
+								if (DisplacedSound && DisplacedSound->IsA<UMetaSoundSource>())
+								{
+									UE_LOGF(LogSubsonic, Warning,
+										"Releasing MetaSound '%ls' on GeneratorSource '%ls': "
+											"Sound is not one shot and continued play would result in leaked playback.",
+										*DisplacedSound->GetName(), *Name.ToString())
+								}
+
+								Relay.EnqueueCommand(FRelayCommand
+								{
+									.Type = FRelayCommand::EType::Stop,
+									.Target = InstanceSources.Generator
+								});
+							}
+
 							FReleasedSource Released;
 							Released.Source = MoveTemp(InstanceSources.ActiveSource);
 							Released.Generator = InstanceSources.Generator;
@@ -215,6 +267,7 @@ namespace UE::Subsonic
 						InstanceSources.Transmitter = MoveTemp(Created.Transmitter);
 						InstanceSources.InstanceID = Created.InstanceID;
 						InstanceSources.Sound = &Sound;
+						InstanceSources.bActiveSourceLoops = Trigger.bLoop;
 						InstanceSources.ParameterStore = { };
 						Params.MergeInto(InstanceSources.ParameterStore);
 						InstanceSources.ApplyParameters(Relay);
@@ -276,24 +329,6 @@ namespace UE::Subsonic
 			Instances.Generator.Reset();
 			Instances.Transmitter.Reset();
 			Instances.ReleasedSources.Empty();
-		}
-
-		// Returns true if the instance is fully empty and can be removed from the store.
-		bool ClearStaleSoundsOnInstance(FInstanceSources& Instances)
-		{
-			Instances.ReleasedSources.RemoveAll([](const FReleasedSource& Released)
-			{
-				return !Released.Source || Released.Source->IsDone();
-			});
-
-			if (Instances.ActiveSource != nullptr && Instances.ActiveSource->IsDone())
-			{
-				Instances.ActiveSource.Reset();
-				Instances.Generator.Reset();
-				Instances.Transmitter.Reset();
-			}
-
-			return Instances.ActiveSource == nullptr && Instances.ReleasedSources.IsEmpty();
 		}
 	} // namespace SubscriberPrivate
 
@@ -411,16 +446,16 @@ namespace UE::Subsonic
 		return WaveShuffles.FindOrAdd(FWaveShuffleKey{ .Scope = InKey, .Action = Action });
 	}
 
-	void USubsonicGeneratorSourceSubscriber::PlaySound(FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, bool bReleaseExisting)
+	void USubsonicGeneratorSourceSubscriber::PlaySound(FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger)
 	{
 		FInstanceSources& Instances = SourcesDataStore.FindOrAdd(Name);
-		SubscriberPrivate::PlaySoundOnInstance(*this, Sound, Instances, *Relay, Params, bReleaseExisting);
+		SubscriberPrivate::PlaySoundOnInstance(*this, Name, Sound, Instances, *Relay, Params, Trigger);
 	}
 
-	void USubsonicGeneratorSourceSubscriber::PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, bool bReleaseExisting)
+	void USubsonicGeneratorSourceSubscriber::PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger)
 	{
 		FInstanceSources& Instances = SourcesDataStore.FindOrAdd(InKey, Name);
-		SubscriberPrivate::PlaySoundOnInstance(*this, Sound, Instances, *Relay, Params, bReleaseExisting);
+		SubscriberPrivate::PlaySoundOnInstance(*this, Name, Sound, Instances, *Relay, Params, Trigger);
 	}
 
 	void USubsonicGeneratorSourceSubscriber::StopSound(FName Name, TOptional<float> ReleaseTime)

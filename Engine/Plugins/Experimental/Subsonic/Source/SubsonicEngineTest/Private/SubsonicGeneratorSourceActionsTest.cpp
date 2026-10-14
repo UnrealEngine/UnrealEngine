@@ -4,7 +4,10 @@
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "Interfaces/MetasoundOutputFormatInterfaces.h"
 #include "Internationalization/Text.h"
+#include "MetasoundBuilderBase.h"
+#include "MetasoundBuilderSubsystem.h"
 #include "MetasoundSource.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundWaveProcedural.h"
@@ -246,6 +249,62 @@ namespace UE::Subsonic::Test
 			ASSERT_THAT(IsTrue(Context.Sounds[2] == OtherWave));
 		}
 
+		TEST_METHOD(TriggerModeDecidesWhetherAWaveLoopsAndHowManyMayPlay)
+		{
+			using namespace GeneratorSourceActionsTestPrivate;
+
+			USoundWave* Wave = MakeWave();
+
+			// A new action plays a wave once, up to four at a time.
+			const FActionStruct Action = MakePlayAction(Wave);
+			const FGeneratorSourceTrigger Default = FGeneratorSourceTrigger::Make(*Wave, Action.Get<FSubsonicEventAction_GeneratorSourcePlay>().TriggerMode);
+			ASSERT_THAT(IsFalse(Default.bLoop));
+			ASSERT_THAT(AreEqual(4, Default.MaxCount));
+
+			TInstancedStruct<FGeneratorSourceTriggerMode> OneShotMode = TInstancedStruct<FGeneratorSourceTriggerMode>::Make<FGeneratorSourceTriggerMode_OneShot>();
+			OneShotMode.GetMutable<FGeneratorSourceTriggerMode_OneShot>().MaxCount = 2;
+			const FGeneratorSourceTrigger Limited = FGeneratorSourceTrigger::Make(*Wave, OneShotMode);
+			ASSERT_THAT(IsTrue(Limited.CanPlay(1)));
+			ASSERT_THAT(IsFalse(Limited.CanPlay(2)));
+
+			// A Max Count of zero is no limit.
+			TInstancedStruct<FGeneratorSourceTriggerMode> UnlimitedMode = TInstancedStruct<FGeneratorSourceTriggerMode>::Make<FGeneratorSourceTriggerMode_OneShot>();
+			UnlimitedMode.GetMutable<FGeneratorSourceTriggerMode_OneShot>().MaxCount = 0;
+			const FGeneratorSourceTrigger Unlimited = FGeneratorSourceTrigger::Make(*Wave, UnlimitedMode);
+			ASSERT_THAT(IsFalse(Unlimited.bLoop));
+			ASSERT_THAT(IsTrue(Unlimited.CanPlay(100)));
+
+			// A loop has no limit, and neither has an empty mode, which plays the wave once.
+			const TInstancedStruct<FGeneratorSourceTriggerMode> LoopMode = TInstancedStruct<FGeneratorSourceTriggerMode>::Make<FGeneratorSourceTriggerMode_Loop>();
+			const FGeneratorSourceTrigger Loop = FGeneratorSourceTrigger::Make(*Wave, LoopMode);
+			ASSERT_THAT(IsTrue(Loop.bLoop));
+			ASSERT_THAT(IsTrue(Loop.CanPlay(100)));
+
+			const FGeneratorSourceTrigger Empty = FGeneratorSourceTrigger::Make(*Wave, TInstancedStruct<FGeneratorSourceTriggerMode>());
+			ASSERT_THAT(IsFalse(Empty.bLoop));
+			ASSERT_THAT(IsTrue(Empty.CanPlay(100)));
+
+			// A MetaSound ignores the mode and has no limit. It loops unless it declares the OneShot interface, as what a
+			// source builder builds does.
+			const FGeneratorSourceTrigger MetaSound = FGeneratorSourceTrigger::Make(*NewObject<UMetaSoundSource>(GetTransientPackage()), OneShotMode);
+			ASSERT_THAT(IsTrue(MetaSound.bLoop));
+			ASSERT_THAT(IsTrue(MetaSound.CanPlay(100)));
+
+			EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
+			FMetaSoundBuilderNodeOutputHandle OnPlayOutput;
+			FMetaSoundBuilderNodeInputHandle OnFinishedInput;
+			TArray<FMetaSoundBuilderNodeInputHandle> AudioOutInputs;
+			// Distinct names: a MetaSound built under the builder's own name would collide with the builder in the transient
+			// package, which is fatal.
+			const UMetaSoundSourceBuilder* Builder = UMetaSoundBuilderSubsystem::GetChecked().CreateSourceBuilder(
+				"SubsonicOneShotTestBuilder", OnPlayOutput, OnFinishedInput, AudioOutInputs, Result, EMetaSoundOutputAudioFormat::Mono, true);
+			ASSERT_THAT(IsNotNull(Builder));
+			const UMetaSoundSource* OneShotMetaSound = Cast<UMetaSoundSource>(Builder->BuildNewMetaSound("SubsonicOneShotTestSource").GetObject());
+			ASSERT_THAT(IsNotNull(OneShotMetaSound));
+			ASSERT_THAT(IsFalse(FGeneratorSourceTrigger::Make(*OneShotMetaSound, LoopMode).bLoop));
+		}
+
+		// Validation, Inspector visibility and load fixups are editor-only hooks.
 #if WITH_EDITOR
 		TEST_METHOD(PlaySourceWarnsUnlessItsSoundIsAWaveOrAMetaSound)
 		{
@@ -257,6 +316,12 @@ namespace UE::Subsonic::Test
 
 			USoundWaveProcedural* ProceduralWave = NewObject<USoundWaveProcedural>(GetTransientPackage());
 			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("GeneratorSourcePlay_InvalidClass") }, ValidateAction(MakePlayAction(ProceduralWave))));
+
+			// Loop needs a wave the player can seek; a transient wave has no seekable data, so it plays once.
+			FActionStruct LoopAction = MakePlayAction(MakeWave());
+			LoopAction.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().TriggerMode = TInstancedStruct<FGeneratorSourceTriggerMode>::Make<FGeneratorSourceTriggerMode_Loop>();
+			ASSERT_THAT(IsFalse(LoopAction.Get<FSubsonicEventAction_GeneratorSourcePlay>().Context.Sounds[0]->IsSeekable()));
+			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("GeneratorSourcePlay_LoopNotSeekable") }, ValidateAction(LoopAction)));
 
 			// Sound mode plays only the first of several.
 			FActionStruct Action = MakePlayAction(MakeWave());
@@ -280,6 +345,22 @@ namespace UE::Subsonic::Test
 			// Every selector wave plays with the base parameters.
 			PlayMetaSound.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context.SoundMode = MakeMode<FGeneratorSourceSoundMode_Random>();
 			ASSERT_THAT(IsTrue(PlayMetaSound.Get().IsPropertyVisible(ParametersName)));
+		}
+
+		TEST_METHOD(PlaySourceShowsItsTriggerModeUnlessItsSoundIsAMetaSound)
+		{
+			using namespace GeneratorSourceActionsTestPrivate;
+
+			const FName TriggerModeName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, TriggerMode);
+			ASSERT_THAT(IsTrue(MakePlayAction(nullptr).Get().IsPropertyVisible(TriggerModeName)));
+			ASSERT_THAT(IsTrue(MakePlayAction(MakeWave()).Get().IsPropertyVisible(TriggerModeName)));
+
+			FActionStruct PlayMetaSound = MakePlayAction(NewObject<UMetaSoundSource>(GetTransientPackage()));
+			ASSERT_THAT(IsFalse(PlayMetaSound.Get().IsPropertyVisible(TriggerModeName)));
+
+			// Selector mode plays only waves.
+			PlayMetaSound.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context.SoundMode = MakeMode<FGeneratorSourceSoundMode_Random>();
+			ASSERT_THAT(IsTrue(PlayMetaSound.Get().IsPropertyVisible(TriggerModeName)));
 		}
 
 		TEST_METHOD(PlaySourceSelectorWarnsWithoutAPlainWave)

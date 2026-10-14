@@ -29,7 +29,7 @@ namespace UE::Subsonic
 		GENERATED_BODY()
 
 		// Returns a store holding every field under its BuiltInParameters name.
-		UE_API FGeneratorSourceParameterStore MakeParameterStore() const;
+		UE_INTERNAL UE_API FGeneratorSourceParameterStore MakeParameterStore() const;
 
 		UPROPERTY(EditAnywhere, Category = "Parameters", meta = (Units = "Decibels", UIMin = "-60", UIMax = "6"))
 		float Volume = 0.0f;
@@ -52,7 +52,7 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, Category = "Parameters", meta = (Units = "Seconds", ClampMin = "0"))
 		float StartTime = 0.0f;
 
-		// Where in the wave playback ends. Zero plays to the end.
+		// Where in the wave playback ends, or a loop goes back to StartTime. Zero plays to the end.
 		UPROPERTY(EditAnywhere, Category = "Parameters", meta = (Units = "Seconds", ClampMin = "0"))
 		float StopTime = 0.0f;
 
@@ -62,7 +62,7 @@ namespace UE::Subsonic
 		float AttackTime = 0.0f;
 
 		// Fade out up to StopTime, or the end of the wave, reached whether or not the source is stopped. Zero
-		// plays the tail at full level.
+		// plays the tail at full level. A loop never fades.
 		UPROPERTY(EditAnywhere, Category = "Parameters", meta = (Units = "Seconds", ClampMin = "0"))
 		float DecayTime = 0.0f;
 
@@ -77,7 +77,7 @@ namespace UE::Subsonic
 		// The index, below NumWaves, the next play takes. A pass takes each index once in random order, and the next
 		// pass never starts with the index that ended the last unless NumWaves is 1. A change in NumWaves starts a new
 		// pass.
-		UE_API int32 Next(int32 NumWaves);
+		UE_INTERNAL UE_API int32 Next(int32 NumWaves);
 
 	private:
 		TArray<int32> Order;
@@ -95,15 +95,15 @@ namespace UE::Subsonic
 
 		// Removes or empties in Sounds what the mode never plays. An entry the mode keeps stays at its index, as a binding
 		// on an entry names its index (see FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath).
-		UE_API virtual void ConformSounds(TArray<TObjectPtr<USoundWave>>& Sounds) const;
+		UE_INTERNAL UE_API virtual void ConformSounds(TArray<TObjectPtr<USoundWave>>& Sounds) const;
 
 		// The index into Sounds of the entry a play uses; INDEX_NONE plays nothing. GetShuffleState returns the action's
 		// shuffle, which the subscriber keeps, for a mode that needs one.
-		UE_API virtual int32 PickSoundIndex(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TFunctionRef<FGeneratorSourceWaveShuffle&()> GetShuffleState) const;
+		UE_INTERNAL UE_API virtual int32 PickSoundIndex(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TFunctionRef<FGeneratorSourceWaveShuffle&()> GetShuffleState) const;
 
 #if WITH_EDITOR
 		// Warns about entries in Sounds the mode will not play.
-		UE_API virtual void IsDataValid(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const;
+		UE_INTERNAL UE_API virtual void IsDataValid(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const;
 #endif // WITH_EDITOR
 	};
 
@@ -114,13 +114,13 @@ namespace UE::Subsonic
 		GENERATED_BODY()
 
 		// Keeps only the first entry.
-		UE_API virtual void ConformSounds(TArray<TObjectPtr<USoundWave>>& Sounds) const override;
+		UE_INTERNAL UE_API virtual void ConformSounds(TArray<TObjectPtr<USoundWave>>& Sounds) const override;
 
 		// The first entry, whatever its class: Execute plays it only if it is a plain wave or a MetaSound.
-		UE_API virtual int32 PickSoundIndex(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TFunctionRef<FGeneratorSourceWaveShuffle&()> GetShuffleState) const override;
+		UE_INTERNAL UE_API virtual int32 PickSoundIndex(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TFunctionRef<FGeneratorSourceWaveShuffle&()> GetShuffleState) const override;
 
 #if WITH_EDITOR
-		UE_API virtual void IsDataValid(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
+		UE_INTERNAL UE_API virtual void IsDataValid(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
 #endif // WITH_EDITOR
 	};
 
@@ -133,15 +133,15 @@ namespace UE::Subsonic
 
 		// Empties entries that are not plain waves, a MetaSound among them, in place. Empty entries stay, for the selector
 		// to fill.
-		UE_API virtual void ConformSounds(TArray<TObjectPtr<USoundWave>>& Sounds) const override;
+		UE_INTERNAL UE_API virtual void ConformSounds(TArray<TObjectPtr<USoundWave>>& Sounds) const override;
 
 #if WITH_EDITOR
-		UE_API virtual void IsDataValid(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
+		UE_INTERNAL UE_API virtual void IsDataValid(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
 #endif // WITH_EDITOR
 
 	protected:
 		// The indices into Sounds of its plain waves, the only entries a selector picks.
-		UE_API static TArray<int32, TInlineAllocator<16>> GetPlainWaveIndices(TConstArrayView<TObjectPtr<USoundWave>> Sounds);
+		UE_INTERNAL UE_API static TArray<int32, TInlineAllocator<16>> GetPlainWaveIndices(TConstArrayView<TObjectPtr<USoundWave>> Sounds);
 	};
 
 	// Any of the plain waves, each as likely as the others.
@@ -150,7 +150,7 @@ namespace UE::Subsonic
 	{
 		GENERATED_BODY()
 
-		UE_API virtual int32 PickSoundIndex(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TFunctionRef<FGeneratorSourceWaveShuffle&()> GetShuffleState) const override;
+		UE_INTERNAL UE_API virtual int32 PickSoundIndex(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TFunctionRef<FGeneratorSourceWaveShuffle&()> GetShuffleState) const override;
 	};
 
 	// Every plain wave once, in random order, before shuffling them again, and never the same wave twice in a row
@@ -161,7 +161,52 @@ namespace UE::Subsonic
 	{
 		GENERATED_BODY()
 
-		UE_API virtual int32 PickSoundIndex(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TFunctionRef<FGeneratorSourceWaveShuffle&()> GetShuffleState) const override;
+		UE_INTERNAL UE_API virtual int32 PickSoundIndex(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TFunctionRef<FGeneratorSourceWaveShuffle&()> GetShuffleState) const override;
+	};
+
+	// How Play Source plays a plain wave on a name that may still be playing earlier sounds. A MetaSound ignores it (see
+	// FGeneratorSourceTrigger).
+	USTRUCT(MinimalAPI)
+	struct FGeneratorSourceTriggerMode
+	{
+		GENERATED_BODY()
+	};
+
+	// Loops the wave from StartTime to StopTime, or to its end, until a Stop Source. Playing the name again releases the
+	// loop over its ReleaseTime and starts another. A wave that cannot seek plays once instead, with a warning.
+	USTRUCT(MinimalAPI, DisplayName = "Loop")
+	struct FGeneratorSourceTriggerMode_Loop : public FGeneratorSourceTriggerMode
+	{
+		GENERATED_BODY()
+	};
+
+	// Plays the wave once. Playing the name again leaves the earlier waves to play out.
+	USTRUCT(MinimalAPI, DisplayName = "One Shot")
+	struct FGeneratorSourceTriggerMode_OneShot : public FGeneratorSourceTriggerMode
+	{
+		GENERATED_BODY()
+
+		// The most sounds the name may have playing, addressable or released. A play that would exceed it is ignored, with
+		// a warning. Zero is no limit.
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (ClampMin = "0"))
+		int32 MaxCount = 4;
+	};
+
+	// What a play does to the name it plays on, resolved from the sound and the action's trigger mode.
+	struct FGeneratorSourceTrigger
+	{
+		// A USoundWave follows TriggerMode, a UMetaSoundSource ignores it; a MetaSound continue playing procedurally
+		// unless it declares the OneShot interface.
+		UE_INTERNAL UE_API static FGeneratorSourceTrigger Make(const USoundWave& Sound, const TInstancedStruct<FGeneratorSourceTriggerMode>& TriggerMode);
+
+		// Whether the play may start while the name has NumPlaying sounds playing, addressable or released.
+		UE_INTERNAL UE_API bool CanPlay(int32 NumPlaying) const;
+
+		// The sound never ends by itself, so a later play on the name releases it rather than leaving it to play out.
+		bool bLoop = false;
+
+		// Zero is no limit.
+		int32 MaxCount = 0;
 	};
 
 	// What Play Source plays: its mode, its sounds and the parameters set on a MetaSound. Every mode keeps its sounds in
@@ -172,28 +217,28 @@ namespace UE::Subsonic
 		GENERATED_BODY()
 
 		// Removes or empties what SoundMode does not play (see FGeneratorSourceSoundMode::ConformSounds).
-		UE_API void ConformSoundsToMode();
+		UE_INTERNAL UE_API void ConformSoundsToMode();
 
 		// The sound Sound mode plays: its first entry. Null in any other mode, as only Sound mode plays a MetaSound, the
 		// one sound the store sets parameters on.
-		UE_API USoundWave* GetSound() const;
+		UE_INTERNAL UE_API USoundWave* GetSound() const;
 
 		// Whether SoundMode is a ModeType or one of its subtypes, so FGeneratorSourceSoundMode_Selector matches every rule.
 		template <typename ModeType>
-		bool IsSoundMode() const
+		UE_INTERNAL bool IsSoundMode() const
 		{
 			return SoundMode.GetPtr<ModeType>() != nullptr;
 		}
 
 		// The index into Sounds of the entry a play uses, as SoundMode picks it; INDEX_NONE plays nothing.
-		UE_API int32 PickSoundIndex(TFunctionRef<FGeneratorSourceWaveShuffle&()> GetShuffleState) const;
+		UE_INTERNAL UE_API int32 PickSoundIndex(TFunctionRef<FGeneratorSourceWaveShuffle&()> GetShuffleState) const;
 
 		// Sets SoundMode, then conforms Sounds to it.
-		UE_API void SetSoundMode(TInstancedStruct<FGeneratorSourceSoundMode> NewMode);
+		UE_INTERNAL UE_API void SetSoundMode(TInstancedStruct<FGeneratorSourceSoundMode> NewMode);
 
 #if WITH_EDITOR
 		// As on FGeneratorSourceContext, against the sound GetSound returns.
-		UE_API TMap<FName, TArray<FAvailableSourceParameter>> GetAvailableParameters() const;
+		UE_INTERNAL UE_API TMap<FName, TArray<FAvailableSourceParameter>> GetAvailableParameters() const;
 		UE_INTERNAL UE_API bool RemoveStaleParameters();
 		UE_INTERNAL UE_API void RepopulateInterfaceParameterMetadata();
 		UE_INTERNAL UE_API bool ResolveDefaultValue(FName ParamName, FAudioParameter& OutValue) const;
@@ -228,7 +273,7 @@ namespace UE::Subsonic
 		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;
 
 		// Action-relative binding path (see BindingUtils::MakePathName) of the entry at Index in Context's Sounds.
-		UE_API static FName MakeSoundPropertyPath(int32 Index);
+		UE_INTERNAL UE_API static FName MakeSoundPropertyPath(int32 Index);
 
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;
@@ -237,7 +282,7 @@ namespace UE::Subsonic
 
 		virtual void IsDataValid(const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
 
-		// Shows Parameters unless Sound mode's sound is set and is not a plain wave.
+		// Shows TriggerMode and Parameters unless Sound mode's sound is set and is not a plain wave.
 		virtual bool IsPropertyVisible(FName PropertyName) const override;
 
 		virtual void OnPostLoad() override;
@@ -259,6 +304,10 @@ namespace UE::Subsonic
 		// What plays. SourceParametersSoundClass hides the MetaSound store while the sound is a plain wave.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (SourceParametersSoundClass = "/Script/MetasoundEngine.MetaSoundSource"))
 		FGeneratorSourcePlayContext Context;
+
+		// How a plain wave plays, in either mode, while the name may still be playing earlier sounds. A MetaSound ignores it.
+		UPROPERTY(EditAnywhere, NoClear, Category = "Subsonic", meta = (NoBinding, ExcludeBaseStruct))
+		TInstancedStruct<FGeneratorSourceTriggerMode> TriggerMode = TInstancedStruct<FGeneratorSourceTriggerMode>::Make<FGeneratorSourceTriggerMode_OneShot>();
 
 		// The built-in DSP chain a plain wave plays with, in either mode. A MetaSound ignores it.
 		UPROPERTY(EditAnywhere, Category = "Parameters")

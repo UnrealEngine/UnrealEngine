@@ -4,6 +4,7 @@
 #include "IAudioMixerGeneratorSource.h"
 #include "IAudioParameterTransmitter.h"
 #include "Containers/Map.h"
+#include "Misc/CoreMiscDefines.h"
 #include "Misc/Optional.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
 #include "StandardEventSubscribers/SubsonicEventSubscriberBase.h"
@@ -66,11 +67,14 @@ namespace UE::Subsonic
 		// Local source parameter store housing all mutable source parameters.
 		FGeneratorSourceParameterStore ParameterStore;
 
+		// Whether ActiveSource never ends by itself (see FGeneratorSourceTrigger::bLoop). Read only while ActiveSource is set.
+		bool bActiveSourceLoops = false;
+
 		// Splits ParameterStore into DSP entries (built-in handler names not overridden by a
 		// MetaSound graph input) and graph-input entries; dispatches each bucket to its
 		// thread - DSP via the relay (render thread), graph inputs via FAudioThread to the
 		// transmitter.
-		void ApplyParameters(FSubsonicRelay& Relay);
+		UE_INTERNAL void ApplyParameters(FSubsonicRelay& Relay);
 	};
 
 	/**
@@ -98,23 +102,25 @@ namespace UE::Subsonic
 		virtual void OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor) override;
 		virtual void OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor) override;
 
-		void PlaySound(FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, bool bReleaseExisting = true);
-		void PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, bool bReleaseExisting = true);
+		// Makes Sound the name's addressable sound. The one it displaces is released if it loops, and otherwise left to play
+		// out. Nothing plays, with a warning, while the name already has Trigger's MaxCount sounds playing.
+		UE_INTERNAL void PlaySound(FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger);
+		UE_INTERNAL void PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger);
 
-		UE_API void SetParameters(FName SourceName, FGeneratorSourceParameterStore Params);
-		UE_API void SetParameters(const FExecutorScopeKey& InKey, FName SourceName, FGeneratorSourceParameterStore Params);
+		UE_INTERNAL UE_API void SetParameters(FName SourceName, FGeneratorSourceParameterStore Params);
+		UE_INTERNAL UE_API void SetParameters(const FExecutorScopeKey& InKey, FName SourceName, FGeneratorSourceParameterStore Params);
 
 		// Stops and destroys every source on the associated audio device, including
 		// those globally scoped that outlive the executor that created them.
-		UE_API void StopAllSounds();
+		UE_INTERNAL UE_API void StopAllSounds();
 
 		// A set ReleaseTime replaces the release the source was played with, for this stop only.
-		void StopSound(FName Name, TOptional<float> ReleaseTime = { });
-		void StopSound(const FExecutorScopeKey& InKey, FName Name, TOptional<float> ReleaseTime = { });
+		UE_INTERNAL void StopSound(FName Name, TOptional<float> ReleaseTime = { });
+		UE_INTERNAL void StopSound(const FExecutorScopeKey& InKey, FName Name, TOptional<float> ReleaseTime = { });
 
 		// Where Action's Shuffle stands within the executor scope InKey; a default-constructed key is the global
 		// scope. Dropped when that executor or the action's collection unregisters.
-		FGeneratorSourceWaveShuffle& FindOrAddWaveShuffle(const FExecutorScopeKey& InKey, const Core::FActionHandle& Action);
+		UE_INTERNAL FGeneratorSourceWaveShuffle& FindOrAddWaveShuffle(const FExecutorScopeKey& InKey, const Core::FActionHandle& Action);
 
 		// FTickableGameObject interface
 		virtual void Tick(float DeltaTime) override;

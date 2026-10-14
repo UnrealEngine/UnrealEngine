@@ -9,6 +9,7 @@
 #include "Sound/SoundGenerator.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundWaveProxyPlayer.h"
+#include "SubsonicCoreLog.h"
 
 namespace UE::Subsonic
 {
@@ -31,7 +32,8 @@ namespace UE::Subsonic
 	}
 
 	FWaveGenerator::FWaveGenerator(TSharedRef<const FSoundWaveData> SoundWaveData, Audio::FMixerDevice* MixerDevice)
-		: bIsSeekable(SoundWaveData->IsSeekable())
+		: WaveName(SoundWaveData->GetPackageName())
+		, bIsSeekable(SoundWaveData->IsSeekable())
 	{
 		const float SampleRate = MixerDevice->GetSampleRate();
 		FSoundWaveProxyPlayer::FSettings Settings(SampleRate, SoundWaveData->GetNumChannels());
@@ -82,6 +84,34 @@ namespace UE::Subsonic
 	float FWaveGenerator::GetPlaybackSeconds() const
 	{
 		return Player->GetCurrentPlaybackTimeSeconds();
+	}
+
+	bool FWaveGenerator::SetLoopWindow(float StartSeconds, float StopSeconds)
+	{
+		if (!bIsSeekable)
+		{
+			UE_LOGF(LogSubsonic, Warning, "Playing '%ls' once: Loop needs a wave that can seek, and this one cannot.", *WaveName.ToString())
+			return false;
+		}
+
+		// FSoundWaveProxyPlayer asserts on a loop that ends at or before its start, which it can compute for a start less
+		// than its 0.05 second minimum loop before the end.
+		constexpr float MinLoopSeconds = 0.05f;
+
+		const float DurationSeconds = GetDurationSeconds();
+		if (DurationSeconds <= 0.0f)
+		{
+			return false;
+		}
+
+		if (StartSeconds < 0.0f || StartSeconds > DurationSeconds - MinLoopSeconds)
+		{
+			Player->SetLoop(true);
+			return true;
+		}
+
+		Player->SetLoop(true, StartSeconds, StopSeconds > StartSeconds ? StopSeconds - StartSeconds : -1.0f);
+		return true;
 	}
 
 	void FWaveGenerator::SeekToSeconds(float Seconds)

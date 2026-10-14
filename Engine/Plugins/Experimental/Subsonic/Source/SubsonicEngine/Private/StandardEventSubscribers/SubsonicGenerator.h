@@ -44,7 +44,8 @@ namespace UE::Subsonic
 	 * in from the onset and DecayTime fades out up to the window's end, whether or not the source is
 	 * stopped.
 	 * On the wave path the window and both fades are measured along the wave, so a pitch shift speeds
-	 * or slows them with the playback; ReleaseTime runs on the clock.
+	 * or slows them with the playback; ReleaseTime runs on the clock. A looping wave goes back from the
+	 * window's end to StartTime until it is stopped, so it has no decay and no cut.
 	 * StartTime and AttackTime are ignored once the first graph-ready block renders, so a live write
 	 * cannot seek or restart the ramp under a playing sound. A MetaSound has no timeline to seek and
 	 * no end known ahead, so the MetaSound path has no window and no decay. ReleaseTime is ignored
@@ -74,7 +75,7 @@ namespace UE::Subsonic
 	{
 	public:
 		// Wave path: inner generator is an FWaveGenerator (pure wave player).
-		explicit FSubsonicGenerator(TSharedRef<FWaveGenerator> InWave, float InSampleRate);
+		explicit FSubsonicGenerator(TSharedRef<FWaveGenerator> InWave, float InSampleRate, bool bInLoop = false);
 
 		// MetaSound path: inner generator is an FMetasoundGenerator (returned by UMetaSoundSource).
 		explicit FSubsonicGenerator(ISoundGeneratorPtr InMetaSoundGenerator, float InSampleRate);
@@ -146,7 +147,8 @@ namespace UE::Subsonic
 		// Render thread: the wave's position as heard, in source seconds. Wave path only.
 		float GetOutputPlaybackSeconds() const;
 
-		// Render thread: source seconds left before the wave's window ends, as heard; unbounded off the wave path.
+		// Render thread: source seconds left before the wave's window ends, as heard; unbounded off the wave path and
+		// while looping.
 		float GetRemainingWindowSeconds() const;
 
 		// Initializes DSP state (filters, resampler) after InnerGenerator is set.
@@ -223,6 +225,10 @@ namespace UE::Subsonic
 
 		// Set by the first graph-ready block, after which StartTime and AttackTime are ignored. Render thread only.
 		bool bHasOnsetStarted = false;
+
+		// Wave path only, set at construction: the wave loops over the window from the onset on. The onset clears it for a
+		// wave that cannot loop, which then plays once with its window and decay. Render thread only after construction.
+		bool bLoop = false;
 
 		// Non-owning pointer to the associated GeneratorSource. Set on the game thread
 		// at creation, before the relay carries the Play command; render thread only after that.

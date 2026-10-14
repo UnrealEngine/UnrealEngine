@@ -251,7 +251,9 @@ engine.
 
 **`UE_INTERNAL` is not deprecation**, and the ban on `UE_DEPRECATED` above does not apply to it. The
 two share an underlying attribute for opposite purposes: `UE_DEPRECATED` means "this is going away",
-`UE_INTERNAL` means "this is not yours to call". Use it liberally.
+`UE_INTERNAL` means "this is not yours to call". Use it liberally. While the plugin is experimental, every
+function the public `StandardActions` and `StandardEventSubscribers` headers declare, other than an override of an
+interface declared outside them, is `UE_INTERNAL`.
 
 ### Action property binding policy
 
@@ -276,7 +278,7 @@ live in `SubsonicEditor` under `Private/Tests`, next to the private types they c
 |---|---|---|
 | `Audio.Subsonic.Engine` | `SubsonicEngineTest` | Collection creation and executor dispatch |
 | `Audio.Subsonic.Engine.CollectionAssetTags` | `SubsonicEngineTest` | Event duplication semantics, asset-registry tag round-trip |
-| `Audio.Subsonic.Engine.GeneratorSourceActions` | `SubsonicEngineTest` | The Play Source base parameters' built-in store; what each sound mode picks (Sound mode its one entry, the Random and Shuffle rules among plain waves, Shuffle's state asked for only by Shuffle, nothing from the abstract selector base); how a mode change conforms the one sounds array; the sounds Play Source warns on in each mode; and when the Inspector shows the base parameters |
+| `Audio.Subsonic.Engine.GeneratorSourceActions` | `SubsonicEngineTest` | The Play Source base parameters' built-in store; what each sound mode picks (Sound mode its one entry, the Random and Shuffle rules among plain waves, Shuffle's state asked for only by Shuffle, nothing from the abstract selector base); how a mode change conforms the one sounds array; how the trigger mode decides whether a sound loops and how many may play, including a MetaSound with and without the OneShot interface; the sounds Play Source warns on in each mode; and when the Inspector shows the trigger mode and the base parameters |
 | `Audio.Subsonic.Editor` | `SubsonicEditor` | Waveform lane peak binning, envelope gain, envelope outline and its gain-to-height mapping, which lane handle a press takes (bars, ramps, level) and how far a drag moves it, and clip rule; event view registry lookup and scoped action edit transactions; Play Source card sound resolution, when the card shows, sound acceptance, drop rules in each mode, a mode change keeping one array of what the mode plays, the selection rules the drop-down lists, and the Set Sound, mode and rule, Add Waves (which keeps a selector's rule) and Remove Wave (which moves later bindings with their waves) transactions; knob arc mapping (pitch among them), bypass ends, readouts, edited state, time limits (a selector's longest wave among them), bindings, the lane envelope and window, and the knob edit transaction; action type menu groups (a parent's Category, every standard action grouped) and listing |
 
 No test needs an audio device, world, or rendering context, so they run in any editor target that
@@ -339,7 +341,7 @@ Detail lives in the header that owns the feature. Paths relative to `Source/`.
 | Validation findings, producers, consumers | `SubsonicCore/Public/SubsonicValidation.h` |
 | Writing an event subscriber | `SubsonicEngine/Public/StandardEventSubscribers/SubsonicEventSubscriberBase.h` |
 | Per-sound parameter surface, MetaSound interface opt-in | `SubsonicEngine/Public/SubsonicGeneratorSourceParameterStore.h` |
-| The GeneratorSource actions: Play Source (in Sound mode a plain wave with the built-in DSP parameters or a MetaSound with its own; in Selector mode one of several plain waves, picked at random or shuffled, for each play; each mode is an `FGeneratorSourceSoundMode` struct and each selection rule an `FGeneratorSourceSoundMode_Selector` subtype; every mode keeps its sounds in one array), Set Parameters, Stop Source (with an optional release of its own) | `SubsonicEngine/Public/StandardActions/SubsonicAction_GeneratorSource.h` |
+| The GeneratorSource actions: Play Source (in Sound mode a plain wave with the built-in DSP parameters or a MetaSound with its own; in Selector mode one of several plain waves, picked at random or shuffled, for each play; each mode is an `FGeneratorSourceSoundMode` struct and each selection rule an `FGeneratorSourceSoundMode_Selector` subtype; every mode keeps its sounds in one array; a wave's Trigger Mode loops it, released by the next play, or plays it once up to a Max Count; a MetaSound without the OneShot interface is released by the next play), Set Parameters, Stop Source (with an optional release of its own) | `SubsonicEngine/Public/StandardActions/SubsonicAction_GeneratorSource.h` |
 | Generators, DSP chain, block reconciliation, thread ownership | `SubsonicEngine/Private/StandardEventSubscribers/SubsonicGenerator.h` |
 | The modifier pattern and one-modifier action shells | `SubsonicEngine/Private/StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h` |
 | The asset editor: tree, inspector, audition, clipboard, transactions, undo | `SubsonicEditor/Private/SubsonicEventCollectionEditor.h` |

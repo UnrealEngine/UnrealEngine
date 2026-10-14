@@ -2,6 +2,7 @@
 
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
 
+#include "Algo/AnyOf.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "IAudioMixerGeneratorSource.h"
 #include "Math/UnrealMathUtility.h"
@@ -99,6 +100,31 @@ namespace UE::Subsonic
 
 		LastIndex = Order[NextPosition++];
 		return LastIndex;
+	}
+
+	FGeneratorSourceTrigger FGeneratorSourceTrigger::Make(const USoundWave& Sound, const TInstancedStruct<FGeneratorSourceTriggerMode>& TriggerMode)
+	{
+		if (Sound.IsA<UMetaSoundSource>())
+		{
+			return FGeneratorSourceTrigger{ .bLoop = !Sound.IsOneShot() };
+		}
+
+		if (TriggerMode.GetPtr<FGeneratorSourceTriggerMode_Loop>())
+		{
+			return FGeneratorSourceTrigger{ .bLoop = true };
+		}
+
+		if (const FGeneratorSourceTriggerMode_OneShot* OneShot = TriggerMode.GetPtr<FGeneratorSourceTriggerMode_OneShot>())
+		{
+			return FGeneratorSourceTrigger{ .MaxCount = OneShot->MaxCount };
+		}
+
+		return FGeneratorSourceTrigger{ };
+	}
+
+	bool FGeneratorSourceTrigger::CanPlay(int32 NumPlaying) const
+	{
+		return MaxCount <= 0 || NumPlaying < MaxCount;
 	}
 
 	void FGeneratorSourceSoundMode::ConformSounds(TArray<TObjectPtr<USoundWave>>& Sounds) const
@@ -334,14 +360,15 @@ namespace UE::Subsonic
 			return;
 		}
 
+		const FGeneratorSourceTrigger Trigger = FGeneratorSourceTrigger::Make(*Sound, TriggerMode);
 		switch (Scope)
 		{
 		case ESubsonicExecutionScope::Global:
-			GeneratorSourceSubscriber->PlaySound(Name, *Sound, SourceParameters);
+			GeneratorSourceSubscriber->PlaySound(Name, *Sound, SourceParameters, Trigger);
 			break;
 
 		case ESubsonicExecutionScope::Executor:
-			GeneratorSourceSubscriber->PlaySound(ScopeKey, Name, *Sound, SourceParameters);
+			GeneratorSourceSubscriber->PlaySound(ScopeKey, Name, *Sound, SourceParameters, Trigger);
 			break;
 
 		default:
@@ -385,11 +412,28 @@ namespace UE::Subsonic
 		{
 			Mode->IsDataValid(Context.Sounds, OutValidationContext);
 		}
+
+		// The wave player loops only a wave it can seek back to the loop's start; any other plays once.
+		const bool bLoopsUnseekableWave = TriggerMode.GetPtr<FGeneratorSourceTriggerMode_Loop>() && Algo::AnyOf(Context.Sounds, [](const TObjectPtr<USoundWave>& Sound)
+		{
+			return GeneratorSourceActionPrivate::IsPlainWave(Sound) && !Sound->IsSeekable();
+		});
+		if (bLoopsUnseekableWave)
+		{
+			OutValidationContext.Add(Core::Validation::FSubsonicDataValidationContext
+			{
+				.Severity = Core::Validation::ESeverity::Warning,
+				.Message = NSLOCTEXT("SubsonicEngine", "GeneratorSourcePlay_LoopNotSeekable",
+					"Play Source's Trigger Mode is Loop, but a SoundWave it plays cannot seek; that wave plays once instead."),
+				.ProducerId = "ActionConfig"
+			});
+		}
 	}
 
 	bool FSubsonicEventAction_GeneratorSourcePlay::IsPropertyVisible(FName PropertyName) const
 	{
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Parameters))
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, TriggerMode)
+			|| PropertyName == GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Parameters))
 		{
 			const USoundWave* Sound = Context.GetSound();
 			return !Sound || GeneratorSourceActionPrivate::IsPlainWave(Sound);

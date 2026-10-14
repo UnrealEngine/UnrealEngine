@@ -62,11 +62,12 @@ namespace UE::Subsonic
 		return GetBuiltInParams().Contains(Name);
 	}
 
-	FSubsonicGenerator::FSubsonicGenerator(TSharedRef<FWaveGenerator> InWave, float InSampleRate)
+	FSubsonicGenerator::FSubsonicGenerator(TSharedRef<FWaveGenerator> InWave, float InSampleRate, bool bInLoop)
 		: InnerGenerator(InWave)
 		, WaveGenerator(InWave)
 		, bGraphReady(true) // Wave path: no graph to wait for.
 		, SampleRate(InSampleRate)
+		, bLoop(bInLoop)
 	{
 		InitDSP();
 	}
@@ -214,6 +215,12 @@ namespace UE::Subsonic
 	void FSubsonicGenerator::SetStopTime(float Seconds)
 	{
 		StopTimeSec = FMath::Max(0.0f, Seconds);
+
+		// Before the onset, the onset sets the loop.
+		if (bLoop && bHasOnsetStarted)
+		{
+			WaveGenerator->SetLoopWindow(StartTimeSec, StopTimeSec);
+		}
 	}
 
 	void FSubsonicGenerator::SetAttackTime(float Seconds)
@@ -271,7 +278,7 @@ namespace UE::Subsonic
 
 	float FSubsonicGenerator::GetRemainingWindowSeconds() const
 	{
-		if (!WaveGenerator.IsValid())
+		if (!WaveGenerator.IsValid() || bLoop)
 		{
 			return TNumericLimits<float>::Max();
 		}
@@ -402,9 +409,17 @@ namespace UE::Subsonic
 			}
 
 			// A graph that is not ready renders silence, so the onset is the first block after it is.
-			if (!bHasOnsetStarted && WaveGenerator.IsValid() && StartTimeSec > 0.0f)
+			if (!bHasOnsetStarted && WaveGenerator.IsValid())
 			{
-				WaveGenerator->SeekToSeconds(StartTimeSec);
+				if (StartTimeSec > 0.0f)
+				{
+					WaveGenerator->SeekToSeconds(StartTimeSec);
+				}
+
+				if (bLoop)
+				{
+					bLoop = WaveGenerator->SetLoopWindow(StartTimeSec, StopTimeSec);
+				}
 			}
 			bHasOnsetStarted = true;
 		}

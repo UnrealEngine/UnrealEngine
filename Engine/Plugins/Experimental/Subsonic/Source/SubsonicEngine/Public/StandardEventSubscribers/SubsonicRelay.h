@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "HAL/CriticalSection.h"
+#include "Misc/CoreMiscDefines.h"
 #include "Misc/Optional.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
 #include "Templates/SharedPointer.h"
@@ -45,11 +46,11 @@ namespace UE::Subsonic
 	{
 	public:
 		// Append a command to the pending queue (lock-protected).
-		void EnqueueCommand(FRelayCommand&& Cmd);
+		UE_INTERNAL void EnqueueCommand(FRelayCommand&& Cmd);
 
 		// Game thread (called from subscriber Tick): flush pending commands into a single
 		// AudioRenderThreadCommand lambda on the mixer device.
-		void Tick(Audio::FMixerDevice& MixerDevice);
+		UE_INTERNAL void Tick(Audio::FMixerDevice& MixerDevice);
 
 	private:
 		FCriticalSection CommandLock;
