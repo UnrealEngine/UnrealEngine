@@ -47,6 +47,7 @@ public:
 	 * Unregister owning actor from being a source of sense stimuli.
 	 * Covers only the senses in RegisterAsSourceForSenses, and only once this component has registered the owner.
 	 * UnregisterFromSense covers every other registration.
+	 * Like UnregisterFromSense, has no effect on event-driven senses such as Hearing, Damage or Touch.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AI|Perception")
 	AIMODULE_API void UnregisterFromPerceptionSystem();
@@ -55,6 +56,9 @@ public:
 	 * Unregisters owning actor from sources list of a specified sense class.
 	 * Removes the owner's existing registration however it was made, a sense's pawn auto-registration included,
 	 * so adding this component at runtime unregisters an actor that never had one.
+	 * Only senses that override UAISense::UnregisterSource consult source registration; of the engine senses that is Sight alone.
+	 * Event-driven senses such as Hearing, Damage and Touch deliver every reported event regardless of its Instigator's registration,
+	 * so the only way to keep an actor out of them is to not report events for it.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AI|Perception")
 	AIMODULE_API void UnregisterFromSense(TSubclassOf<UAISense> SenseClass);

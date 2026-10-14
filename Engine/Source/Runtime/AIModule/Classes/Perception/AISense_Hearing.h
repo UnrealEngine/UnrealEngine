@@ -103,6 +103,7 @@ public:
 
 	/**
 	 * Report a noise event.
+	 * Delivered to every hearing listener that passes the range and affiliation checks; Instigator's stimuli source registration is not consulted.
 	 * 
 	 * @param NoiseLocation Location of the noise.
 	 * @param Loudness Loudness of the noise. If MaxRange is non-zero, modifies MaxRange, otherwise modifies the squared distance of the sensor's range.
