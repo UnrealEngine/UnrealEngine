@@ -67,6 +67,9 @@ DECLARE_STATS_GROUP_MAYBE_COMPILED_OUT(TEXT("SlateVeryVerbose"), STATGROUP_Slate
 /** Whether or not we've enabled fast widget pathing which validates paths to widgets without arranging children. */
 extern SLATECORE_API bool GSlateFastWidgetPath;
 
+/** Whether a right to left flow direction is honoured outside of a paint pass. */
+extern SLATECORE_API bool GSlateEnableRightToLeftFlowFixes;
+
 /** Whether or not the SWindow can be an Invalidation Panel (use the fast path update). Normal Invalidation Panel will be deactivated. */
 extern SLATECORE_API bool GSlateEnableGlobalInvalidation;
 

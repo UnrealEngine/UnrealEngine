@@ -48,6 +48,13 @@ FAutoConsoleVariableRef CVarSlateFastWidgetPath(
 	TEXT("Whether or not we enable fast widget pathing.  This mode relies on parent pointers to work correctly.")
 );
 
+bool GSlateEnableRightToLeftFlowFixes = true;
+FAutoConsoleVariableRef CVarSlateEnableRightToLeftFlowFixes(
+	TEXT("Slate.EnableRightToLeftFlowFixes"),
+	GSlateEnableRightToLeftFlowFixes,
+	TEXT("Whether a right to left flow direction is honoured outside of a paint pass.")
+);
+
 
 bool GSlateEnableGlobalInvalidation = false;
 static FAutoConsoleVariableRef CVarSlateNewUpdateMethod(

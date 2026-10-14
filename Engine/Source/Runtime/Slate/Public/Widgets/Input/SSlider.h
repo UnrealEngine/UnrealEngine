@@ -207,6 +207,12 @@ protected:
 	SLATE_API virtual void CommitValue(float NewValue);
 
 	/**
+	 * Whether value 0 is drawn on the right and value 1 on the left
+	 * Mouse position and Left/Right navigation are mirrored to match.
+	 */
+	SLATE_API virtual bool IsHorizontalAxisMirrored() const;
+
+	/**
 	 * Calculates the new value based on the given absolute coordinates.
 	 *
 	 * @param MyGeometry The slider's geometry.

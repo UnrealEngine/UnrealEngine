@@ -378,6 +378,14 @@ FWeakWidgetPath::EPathResolutionResult::Result FWeakWidgetPath::ToWidgetPath( FW
 					// Arrange the widget's children to find their geometries.
 					ArrangedChildren.Empty();
 					const bool bUpdateVisibilityAttributes = true;
+
+					// This walk runs outside any paint pass, so each widget supplies the direction
+					// it last arranged its children with; otherwise the global is still at its LeftToRight default
+					const EFlowDirection ArrangeFlowDirection = GSlateEnableRightToLeftFlowFixes
+						? CurWidget->GetPaintedFlowDirection()
+						: GSlateFlowDirection;
+					TGuardValue<EFlowDirection> FlowGuard(GSlateFlowDirection, ArrangeFlowDirection);
+
 					CurWidget->ArrangeChildren(ParentGeometry, ArrangedChildren, bUpdateVisibilityAttributes);
 
 					// Find the next widget in the path among the arranged children.

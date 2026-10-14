@@ -55,6 +55,8 @@ FReply SAnalogSlider::OnAnalogValueChanged(const FGeometry& MyGeometry, const FA
 	float NewValue = GetValue();
 	bool bCommitNewValue = false;
 
+	const float HorizontalStep = IsHorizontalAxisMirrored() ? -StepSizeValue : StepSizeValue;
+
 	if (Orientation == EOrientation::Orient_Horizontal && KeyPressed == EKeys::Gamepad_LeftX)
 	{
 		Reply = FReply::Handled();
@@ -91,12 +93,12 @@ FReply SAnalogSlider::OnAnalogValueChanged(const FGeometry& MyGeometry, const FA
 				{
 					if (AnalogValue < -AnalogStepThreshold)
 					{
-						NewValue -= StepSizeValue * StepMultiplier;
+						NewValue -= HorizontalStep * StepMultiplier;
 						bCommitNewValue = true;
 					}
 					else if (AnalogValue > AnalogStepThreshold)
 					{
-						NewValue += StepSizeValue * StepMultiplier;
+						NewValue += HorizontalStep * StepMultiplier;
 						bCommitNewValue = true;
 					}
 				}
@@ -132,16 +134,17 @@ FNavigationReply SAnalogSlider::OnNavigation(const FGeometry& MyGeometry, const 
 	// @TODO: Handle up and down.
 	if (Orientation == EOrientation::Orient_Horizontal)
 	{
+		const float Step = IsHorizontalAxisMirrored() ? -GetStepSize() : GetStepSize();
 		if (InNavigationEvent.GetNavigationType() == EUINavigation::Left)
 		{
-			CommitValue(FMath::Clamp(GetValue() - GetStepSize(), MinValue, MaxValue));
+			CommitValue(FMath::Clamp(GetValue() - Step, MinValue, MaxValue));
 			OnAnalogCapture.ExecuteIfBound(GetValue());
 
 			return FNavigationReply::Explicit(nullptr);
 		}
 		else if (InNavigationEvent.GetNavigationType() == EUINavigation::Right)
 		{
-			CommitValue(FMath::Clamp(GetValue() + GetStepSize(), MinValue, MaxValue));
+			CommitValue(FMath::Clamp(GetValue() + Step, MinValue, MaxValue));
 			OnAnalogCapture.ExecuteIfBound(GetValue());
 
 			return FNavigationReply::Explicit(nullptr);

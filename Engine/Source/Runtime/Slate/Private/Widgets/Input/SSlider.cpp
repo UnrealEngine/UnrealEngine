@@ -2,6 +2,7 @@
 
 #include "Widgets/Input/SSlider.h"
 #include "Rendering/DrawElements.h"
+#include "SlateGlobals.h"
 #include "Framework/Application/SlateApplication.h"
 #if WITH_ACCESSIBILITY
 #include "Widgets/Accessibility/SlateAccessibleWidgets.h"
@@ -83,7 +84,11 @@ int32 SSlider::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometr
 	const float Indentation = IndentHandleSlateAttribute.Get() ? HandleSize.X : 0.0f;
 
 	// We clamp to make sure that the slider cannot go out of the slider Length.
-	const float SliderPercent = FMath::Clamp(GetNormalizedValue(), 0.0f, 1.0f); 
+	float SliderPercent = FMath::Clamp(GetNormalizedValue(), 0.0f, 1.0f);
+	if (IsHorizontalAxisMirrored())
+	{
+		SliderPercent = 1.0f - SliderPercent;
+	}
 	const float SliderLength = AllottedWidth - (Indentation + HandleSize.X);
 	const float SliderHandleOffset = SliderPercent * SliderLength;
 	const float SliderY = 0.5f * AllottedHeight;
@@ -199,14 +204,15 @@ FNavigationReply SSlider::OnNavigation(const FGeometry& MyGeometry, const FNavig
 		float NewValue = ValueSlateAttribute.Get();
 		if (Orientation == EOrientation::Orient_Horizontal)
 		{
+			const float Step = IsHorizontalAxisMirrored() ? -StepSize.Get() : StepSize.Get();
 			if (InNavigationEvent.GetNavigationType() == EUINavigation::Left)
 			{
-				NewValue -= StepSize.Get();
+				NewValue -= Step;
 				Reply = FNavigationReply::Stop();
 			}
 			else if (InNavigationEvent.GetNavigationType() == EUINavigation::Right)
 			{
-				NewValue += StepSize.Get();
+				NewValue += Step;
 				Reply = FNavigationReply::Stop();
 			}
 		}
@@ -412,6 +418,13 @@ FReply SSlider::OnTouchEnded(const FGeometry& MyGeometry, const FPointerEvent& I
 	return FReply::Unhandled();
 }
 
+bool SSlider::IsHorizontalAxisMirrored() const
+{
+	return GSlateEnableRightToLeftFlowFixes
+		&& Orientation == Orient_Horizontal
+		&& GetPaintedFlowDirection() == EFlowDirection::RightToLeft;
+}
+
 void SSlider::CommitValue(float NewValue)
 {
 	const float OldValue = GetValue();
@@ -449,6 +462,11 @@ float SSlider::PositionToValue( const FGeometry& MyGeometry, const UE::Slate::FD
 		Denominator = MyGeometry.Size.Y - Indentation;
 		// Inverse the calculation as top is 0 and bottom is 1
 		RelativeValue = (Denominator != 0.f) ? ((MyGeometry.Size.Y - LocalPosition.Y) - HalfIndentation) / Denominator : 0.f;
+	}
+
+	if (IsHorizontalAxisMirrored())
+	{
+		RelativeValue = 1.0f - RelativeValue;
 	}
 
 	RelativeValue = FMath::Clamp(RelativeValue, 0.0f, 1.0f) * (MaxValue - MinValue) + MinValue;

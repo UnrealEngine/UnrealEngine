@@ -1367,9 +1367,24 @@ public:
 		return FlowDirectionPreference;
 	}
 
+	/**
+	 * Gets this widget's preference resolved against the direction that flowed into it when it last painted.
+	 * GSlateFlowDirection is only established inside a paint pass, so tree walks outside one read it from here.
+	 */
+	EFlowDirection GetPaintedFlowDirection() const
+	{
+		return ResolveFlowDirection(PersistentState.IncomingFlowDirection);
+	}
+
 protected:
 	/** Establishes a new flow direction potentially, if this widget has a particular preference for it and all its children. */
 	EFlowDirection ComputeFlowDirection() const
+	{
+		return ResolveFlowDirection(GSlateFlowDirection);
+	}
+
+private:
+	EFlowDirection ResolveFlowDirection(EFlowDirection InheritedFlowDirection) const
 	{
 		switch (FlowDirectionPreference)
 		{
@@ -1381,7 +1396,7 @@ protected:
 			return EFlowDirection::RightToLeft;
 		}
 
-		return GSlateFlowDirection;
+		return InheritedFlowDirection;
 	}
 
 public:
