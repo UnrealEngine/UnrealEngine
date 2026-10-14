@@ -14,6 +14,7 @@
 
 #include "SceneGraph.origin_proxy_provider.gen.ipp"
 #include "SceneGraph.origin_proxy.gen.ipp"
+#include "SceneGraph.entity_origin_proxy.gen.ipp"
 #include "SceneGraph.entity_origin.gen.ipp"
 #include "SceneGraph.actor_data.gen.ipp"
 #include "SceneGraph.actor_origin.gen.ipp"
@@ -89,6 +90,16 @@ void origin_proxy::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 			OutLifetimeProps.AddUnique(FLifetimeProperty(Prop->RepIndex, Prop->GetBlueprintReplicationCondition(), REPNOTIFY_OnChanged, false));
 		}
 	}
+}
+
+// ----------------------------------------------------------------
+// entity_origin_proxy
+// ----------------------------------------------------------------
+ENTITY_ORIGIN_PROXY_IMPL()
+
+void entity_origin_proxy::OnRep_Entity()
+{
+	OnOriginChanged();
 }
 
 // ----------------------------------------------------------------

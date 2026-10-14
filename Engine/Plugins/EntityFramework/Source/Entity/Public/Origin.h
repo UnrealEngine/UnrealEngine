@@ -6,6 +6,7 @@
 #include "SceneGraph.origin.gen.h"
 #include "SceneGraph.origin_proxy_provider.gen.h"
 #include "SceneGraph.origin_proxy.gen.h"
+#include "SceneGraph.entity_origin_proxy.gen.h"
 #include "SceneGraph.entity_origin.gen.h"
 #include "SceneGraph.actor_data.gen.h"
 #include "SceneGraph.actor_origin.gen.h"
@@ -82,6 +83,35 @@ protected:
 
 	ENTITY_API void OnRep_FallbackTransform();
 	mutable FUpdateConnector OriginChangedConnector;
+};
+
+/**
+ * Entity-based origin replication proxy.
+ */
+class entity_origin_proxy : public origin_proxy
+{
+	ENTITY_ORIGIN_PROXY_DEF();
+
+	TVal<TNonNullPtr<entity>> Entity{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+
+public:
+	void SetEntity(TNonNullPtr<entity> InEntity)
+	{
+		Entity.Init(InEntity, this);
+	}
+
+	virtual entity* GetEntity() const override
+	{
+		return Entity.Get().IsInitialized() ? (entity*)Entity : nullptr;
+	}
+
+	virtual uint32 GetDependentTagSeed() const override
+	{
+		return 0xa3b007aa;
+	}
+
+protected:
+	ENTITY_API void OnRep_Entity();
 };
 
 /**

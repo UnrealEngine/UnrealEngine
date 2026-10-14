@@ -31,7 +31,7 @@ base_entity<native><internal> := class<abstract>{}
      }  that you do not add code directly to the entity class, and instead keep logic in components. Keeping logic and data in\n{
      }  components allows you to restructure your prefabs throughout production of your experience, without needing to massively\n{
      }  refactor your class structure.")
-entity<native><public> := class<concrete><unique><transacts><castable>(base_entity, diagnosable, has_tags):
+entity<native><public> := class<concrete><unique><transacts><castable>(base_entity, diagnosable, has_tags, origin):
 
     ############################
     # Entity Hierarchy Methods
@@ -78,6 +78,13 @@ entity<native><public> := class<concrete><unique><transacts><castable>(base_enti
          }      2. All components have `OnAddedToScene` called (if this entity is in the scene).\n{
          }      3. All components have `OnBeginSimulation` called (if this entity is simulating).")
     AddComponents<native><public><final>(Components:[]component):void
+
+    ############################
+    # origin overrides
+    ############################
+
+    @doc("Returns the global transform of this entity so that it can be used directly as the origin of another entity. See `transform_component`.")
+    GetTransform<override>()<transacts>:transform = Self.GetGlobalTransform()
 
     ############################
     # diagnosable overrides

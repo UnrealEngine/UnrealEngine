@@ -156,6 +156,9 @@ private:
 	/** Optional Origin of this entity, otherwise it should be relative to its parent */
 	TPtr<TOptional<TInterfaceInstance<origin>>> OriginInternal;
 
+	/** Optional Origin proxy used for replication */
+	TPtr<TOptional<TInterfaceInstance<origin>>> OriginProxyInternal;
+
 	/** Optimized connector list type, which usually has exactly 1 entry */
 	using FUpdateConnectorList = TArray<FUpdateConnectorWeak, TInlineAllocator<1>>;
 	
@@ -164,7 +167,6 @@ private:
 	void UninitializeTransformDependency();
 	void UpdateTransforms(float);
 	void SetOriginInternal(TInterfaceInstance<origin> NewOrigin);
-	bool DoesOriginHaveCircularDependency(TInterfaceInstance<origin> NewOrigin) const;
 
 	void AddOriginToReplication();
 	void RemoveOriginFromReplication();
@@ -205,7 +207,7 @@ private:
 	void OnTransformUpdated(ETransformChangedSignal TransformChangedSignal = ETransformChangedSignal::Signal);
 
 	ENTITY_API void OnRep_LocalTransformInternal();
-	ENTITY_API void OnRep_OriginInternal();
+	ENTITY_API void OnRep_OriginProxyInternal();
 
 	mutable FUpdateConnector TransformChangedConnector;
 	FUpdateConnector UpdateTransformsConnector;

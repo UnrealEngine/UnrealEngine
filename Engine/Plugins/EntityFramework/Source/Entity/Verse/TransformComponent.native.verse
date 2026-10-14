@@ -149,12 +149,16 @@ transform_component<native><public> := class<final><final_super>(component):
     # TODO uncomment when SOL-7938 is resolved
     #    ToolTip := OriginToolTip
     @display_name("Origin")
-    @replicated("RepNotify")
+    @replicated("")
     var<private> OriginInternal<private><native>:?origin = false
+
+    @transient
+    @replicated("RepNotify")
+    var<private> OriginProxyInternal<private><native>:?origin = false
 
     GetOrigin<private>(:accessor)<transacts>:?origin = OriginInternal
     SetOrigin<private><native>(:accessor, NewOrigin:?origin)<transacts>:void
-    OnRep_OriginInternal<private><native>()<transacts>:void
+    OnRep_OriginProxyInternal<private><native>()<transacts>:void
 
 @doc("Returns the global transform of this entity, in the case the entity does not have a transform_component it will return the transform of the first parent that has a transform")
 (InEntity:entity).GetGlobalTransform<native><public>()<transacts>:transform

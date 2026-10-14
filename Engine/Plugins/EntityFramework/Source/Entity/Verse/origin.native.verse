@@ -23,6 +23,16 @@ origin_proxy<epic_internal><native> := class<epic_internal>():
 
     OnRep_FallbackTransform<native><epic_internal>():void
 
+@doc("Internal class for entity based origin replication")
+entity_origin_proxy<native><epic_internal> := class<final>(origin, origin_proxy):
+    @replicated("RepNotify")
+    Entity<native><epic_internal>:entity
+
+    OnRep_Entity<native><epic_internal>():void
+
+    GetTransform<override>()<transacts>:transform = Entity.GetGlobalTransform()
+
+# Deprecated. entity now inherits from origin, so entity_origin is no longer needed.
 @doc("class to provide alternative origin to the 'transform_component' as an entity")
 entity_origin<native><public> := class<final>(origin, origin_proxy):
     @editable

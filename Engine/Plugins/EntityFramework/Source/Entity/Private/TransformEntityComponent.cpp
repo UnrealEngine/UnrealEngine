@@ -17,6 +17,7 @@
 #include "SimulationEntity.h"
 #include "UObject/PackageStructuredMetadata.h"
 #include "Utils/ContentScopeRepository.h"
+#include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMNames.h"
 
 #if WITH_EDITOR
@@ -254,42 +255,47 @@ void transform_component::SetOrigin(TInterfaceInstance<origin> NewOrigin)
 	SetOriginInternal(NewOrigin);
 }
 
-bool transform_component::DoesOriginHaveCircularDependency(TInterfaceInstance<origin> NewOrigin) const
+static UObject* GetOrCreateOriginProxy(TInterfaceInstance<origin> NewOrigin, TVal<TNonNullPtr<entity>> Entity, UObject* Outer)
 {
-	// Check if new target in the new origin doesn't point back to this entity to avoid circular dependencies.
-	if (const entity_origin* NewEntityOrigin = Cast<const entity_origin>(NewOrigin.GetObject().Get()))
+	// To add replicated data, we need to own the object.
+	UObject* Out = NewOrigin.GetObject();
+	checkf(IsValid(Out), TEXT("Expecting to always have a valid object"));
+
+	// Try to create an OriginProxy if NewOrigin implements origin_proxy_provider or is an entity
+	// Otherwise duplicate the origin
+	if (Out)
 	{
-		// Check if the transform hierarchy for the new target entity includes this entity.
-		if (IsOriginForEntity(NewEntityOrigin->GetEntityNative(), EIncludeParents::Yes))
+		// Entity
+		if (entity* OriginEntity = Cast<entity>(Out))
 		{
-			return true;
+			UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(Entity));
+
+			entity_origin_proxy* Proxy = NewObject<entity_origin_proxy>(Entity.Get().Get(), NAME_None, GetInstantiationFlags());
+			Proxy->SetEntity(TNonNullPtr<entity>(OriginEntity));
+			Out = Proxy;
 		}
-		// Check if this entity is in the transform hierarchy of the new origin.
-		if (const transform_component* NewOriginTransform = GetNearestTransformComponent(NewEntityOrigin->GetEntityNative()))
+		// Has proxy provider
+		else if (Out->GetClass()->ImplementsInterface(origin_proxy_provider::StaticClass()))
 		{
-			if (NewOriginTransform->IsOriginForEntity(GetEntity(), EIncludeParents::Yes))
+			UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(Entity));
+
+			origin_proxy_provider Provider{ TNonNullPtr<UObject>(Out) };
+			const TIfNoRuntimeError<TNonNullPtr<origin_proxy>> Proxy = Provider->GetOrCreateOriginProxy(FExecutionContext::GetActiveContext(), Entity.Get());
+			if (Proxy.IsSet())
 			{
-				return true;
+				Out = Proxy.GetValue().Get();
 			}
 		}
+
+		// @todo: Need a new API method from network to know if this object is already network referable.
+		// Right now, let's just assume it is not.
+		if (!Out->IsIn(Entity))
+		{
+			Out = StaticDuplicateObject(Out, Outer);
+		}
 	}
 
-	return false;
-}
-
-// Try to create an OriginProxy if the OriginObject implements origin_proxy_provider
-static UObject* TryCreateOriginProxy(UObject* OriginObject, TVal<TNonNullPtr<entity>> InEntity)
-{
-	if (!OriginObject || !OriginObject->GetClass()->ImplementsInterface(verse::origin_proxy_provider::StaticClass()))
-	{
-		return nullptr;
-	}
-
-	UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(InEntity));
-	verse::origin_proxy_provider Provider{ TNonNullPtr<UObject>(OriginObject) };
-	const TIfNoRuntimeError<TNonNullPtr<origin_proxy>> Result = Provider->GetOrCreateOriginProxy(FExecutionContext::GetActiveContext(), InEntity.Get());
-
-	return Result.IsSet() ? Result.GetValue().Get() : nullptr;
+	return Out;
 }
 
 void transform_component::SetOriginInternal(TInterfaceInstance<origin> NewOrigin)
@@ -310,24 +316,8 @@ void transform_component::SetOriginInternal(TInterfaceInstance<origin> NewOrigin
 		RemoveOriginFromReplication();
 	}
 
-	// To add replicated data, we need to own the object.
-	UObject* InterfaceObject = NewOrigin.GetObject();
-	checkf(IsValid(InterfaceObject), TEXT("Expecting to always have a valid object"))
-
-	// If InterfaceObject implement origin_proxy_provider, try to create a proxy
-	if (UObject* ProvidedProxy = TryCreateOriginProxy(InterfaceObject, Entity))
-	{
-		InterfaceObject = ProvidedProxy;
-	}
-
-	// @todo: Need a new API method from network to know if this object is already network referable.
-	// Right now, let's just assume it is not.
-	if (!InterfaceObject->IsIn(Entity))
-	{
-		InterfaceObject = StaticDuplicateObject(InterfaceObject, this);
-	}
-
-	OriginInternal.Set(TInterfaceInstance<origin>(InterfaceObject), this);
+	OriginProxyInternal.Set(TInterfaceInstance<origin>(GetOrCreateOriginProxy(NewOrigin, Entity, this)), this);
+	OriginInternal.Set(TInterfaceInstance<origin>(NewOrigin), this);
 
 	if (bIsReplicating)
 	{
@@ -339,7 +329,7 @@ void transform_component::SetOriginInternal(TInterfaceInstance<origin> NewOrigin
 
 void transform_component::AddOriginToReplication()
 {
-	if (const TOptional<TInterfaceInstance<origin>>& CurrentOrigin = OriginInternal.Get(); CurrentOrigin.IsSet())
+	if (const TOptional<TInterfaceInstance<origin>>& CurrentOrigin = OriginProxyInternal.Get(); CurrentOrigin.IsSet())
 	{
 		UE::Net::FSceneGraphNetAPI::AddReplicatedSubObject(this, CurrentOrigin.GetValue().GetObject());
 	}
@@ -347,7 +337,7 @@ void transform_component::AddOriginToReplication()
 
 void transform_component::RemoveOriginFromReplication()
 {
-	if (const TOptional<TInterfaceInstance<origin>>& CurrentOrigin = OriginInternal.Get(); CurrentOrigin.IsSet())
+	if (const TOptional<TInterfaceInstance<origin>>& CurrentOrigin = OriginProxyInternal.Get(); CurrentOrigin.IsSet())
 	{
 		UE::Net::FSceneGraphNetAPI::RemoveReplicatedSubObject(this, CurrentOrigin.GetValue().GetObject());
 	}
@@ -362,7 +352,7 @@ const entity* transform_component::GetOriginParentEntity(const entity* Child)
 {
 	if (const transform_component* ChildTransform = Child->GetComponentByType<transform_component>())
 	{
-		if (const TOptional<TInterfaceInstance<origin>> ChildOrigin = ChildTransform->GetOrigin(); ChildOrigin.IsSet())
+		if (const TOptional<TInterfaceInstance<origin>> ChildOrigin = ChildTransform->OriginProxyInternal.Get(); ChildOrigin.IsSet())
 		{
 			const origin_proxy* ChildOriginProxy = Cast<const origin_proxy>(ChildOrigin.GetValue().GetObject().Get());
 			return ChildOriginProxy ? ChildOriginProxy->GetEntity() : nullptr;
@@ -388,13 +378,14 @@ void transform_component::ResetOrigin()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::ResetOrigin);
 
-	if (OriginInternal.Get().IsSet())
+	if (OriginInternal.Get().IsSet() || OriginProxyInternal.Get().IsSet())
 	{
 		if (IsInitialized())
 		{
 			RemoveOriginFromReplication();
 		}
 		OriginInternal.Set(TOptional<TInterfaceInstance<origin>>(), this);
+		OriginProxyInternal.Set(TOptional<TInterfaceInstance<origin>>(), this);
 		ReevaluateOriginAndUpdateTransform(ETransformChangedSignal::Signal);
 	}
 }
@@ -409,7 +400,7 @@ bool transform_component::IsOriginForEntity(const entity* Target, EIncludeParent
 	}
 	if (const transform_component* TargetTransform = Target->GetComponentByType<transform_component>())
 	{
-		if (const TOptional<TInterfaceInstance<origin>> TargetOrigin = TargetTransform->GetOrigin(); TargetOrigin.IsSet())
+		if (const TOptional<TInterfaceInstance<origin>> TargetOrigin = TargetTransform->OriginProxyInternal.Get(); TargetOrigin.IsSet())
 		{
 			const verse::origin_proxy* TargetOriginProxy = Cast<const origin_proxy>(TargetOrigin.GetValue().GetObject().Get());
 			if (TargetOriginProxy && TargetOriginProxy->GetEntity() == OwningEntity)
@@ -520,7 +511,7 @@ void transform_component::SetLocalTransform(FVTransform const& NewLocalTransform
 void transform_component::OnRep_LocalTransformInternal()
 {
 	EOriginChangedTransformBehavior ChangedTransformBehavior = EOriginChangedTransformBehavior::Default;
-	if (OriginInternal.Get().IsSet())
+	if (OriginProxyInternal.Get().IsSet())
 	{
 		// Make sure we keep the replicated LocalTransform by updating the global transform before calling ReevaluateOriginAndUpdateTransform().
 		FTransform NewDependentTransform = GetDependentTransform();
@@ -550,7 +541,7 @@ void transform_component::OnRep_LocalTransformInternal()
 	}
 }
 
-void transform_component::OnRep_OriginInternal()
+void transform_component::OnRep_OriginProxyInternal()
 {
 	// Make sure we keep the replicated LocalTransform by updating the global transform before calling ReevaluateOriginAndUpdateTransform().
 	FTransform NewDependentTransform = GetDependentTransform();
@@ -608,11 +599,16 @@ void transform_component::InitializeTransformDependency()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::InitializeTransformDepdency);
 
-	if (OriginInternal.Get().IsSet())
+	if (const TOptional<TInterfaceInstance<origin>>& CurrentOrigin = OriginInternal.Get())
 	{
 		if (IsInitialized())
 		{
-			ensureMsgf(OriginInternal.Get().GetValue().GetObject()->IsIn(Entity), TEXT("Expecting the origin object to be owned by the entity when done through the editor"));
+			// If the origin was authored in editor and serialized directly into OriginInternal, it bypasses SetOriginInternal()
+			// This ensures OriginProxyInternal is properly initialized
+			if (CurrentOrigin.IsSet() && !OriginProxyInternal.Get().IsSet())
+			{
+				OriginProxyInternal.Set(TInterfaceInstance<origin>(GetOrCreateOriginProxy(CurrentOrigin.GetValue(), Entity, this)), this);
+			}
 
 			AddOriginToReplication();
 		}
@@ -656,7 +652,7 @@ void transform_component::UninitializeTransformDependency()
 		FExecutionManager::Get().Unregister(UpdateTransformsConnector);
 	}
 
-	if (OriginInternal.Get().IsSet())
+	if (OriginInternal.Get().IsSet() || OriginProxyInternal.Get().IsSet())
 	{
 		if (IsInitialized())
 		{
@@ -852,9 +848,9 @@ void transform_component::GetDependentInformation(FTransform& OutDependentTransf
 		return Result;
 	};
 
-	if (OriginInternal.Get().IsSet())
+	if (OriginProxyInternal.Get().IsSet())
 	{
-		if (origin_proxy* OriginProxy = Cast<origin_proxy>(OriginInternal.Get().GetValue().GetObject().Get()))
+		if (origin_proxy* OriginProxy = Cast<origin_proxy>(OriginProxyInternal.Get().GetValue().GetObject().Get()))
 		{
 			uint32 DependentSourceHash = OriginProxy->GetDependentTagSeed();
 			entity* DependentEntity = OriginProxy->GetEntity();
@@ -905,7 +901,7 @@ void transform_component::GetDependentInformation(FTransform& OutDependentTransf
 			return;
 		}
 
-		if (actor_origin* OriginActor = Cast<actor_origin>(OriginInternal.Get().GetValue().GetObject().Get()))
+		if (actor_origin* OriginActor = Cast<actor_origin>(OriginProxyInternal.Get().GetValue().GetObject().Get()))
 		{
 			if (const AActor* DependentActor = OriginActor->GetActorNative())
 			{
@@ -931,13 +927,13 @@ void transform_component::GetDependentInformation(FTransform& OutDependentTransf
 		}
 
 		// Handle derived origin type which can't be resolved within the Entity module
-		if (const FUpdateConnector* RegisteredConnector = FOriginConnectorRegistry::TryGetConnector(OriginInternal.Get().GetValue().GetObject().Get()))
+		if (const FUpdateConnector* RegisteredConnector = FOriginConnectorRegistry::TryGetConnector(OriginProxyInternal.Get().GetValue().GetObject().Get()))
 		{
 			if (OutDependentTag)
 			{
 				// Seed is supplied per-type at FOriginConnectorRegistry::Register() time so that
 				// swapping between two registered origin types produces a distinct dependent tag.
-				UObject* RegisteredOriginObject = OriginInternal.Get().GetValue().GetObject().Get();
+				UObject* RegisteredOriginObject = OriginProxyInternal.Get().GetValue().GetObject().Get();
 				const uint32 DependentSourceHash = FOriginConnectorRegistry::GetDependentTagSeed(RegisteredOriginObject);
 				*OutDependentTag = GetDependantHash(RegisteredOriginObject, DependentSourceHash);
 			}
@@ -946,7 +942,7 @@ void transform_component::GetDependentInformation(FTransform& OutDependentTransf
 
 			FVTransform Transform;
 			UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(Entity));
-			OriginInternal.Get().GetValue()->GetTransform(FExecutionContext::GetActiveContext(), Transform);
+			OriginProxyInternal.Get().GetValue()->GetTransform(FExecutionContext::GetActiveContext(), Transform);
 			OutDependentTransform = VerseSpatialMath::GetFTransform(Transform);
 			return;
 		}
@@ -956,7 +952,7 @@ void transform_component::GetDependentInformation(FTransform& OutDependentTransf
 		// @todo output a warning that we only support entity/actor dependencies for now
 		FVTransform Transform;
 		UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ASimulationEntity::GetEntityOwner(Entity));
-		OriginInternal.Get().GetValue()->GetTransform(FExecutionContext::GetActiveContext(), Transform);
+		OriginProxyInternal.Get().GetValue()->GetTransform(FExecutionContext::GetActiveContext(), Transform);
 		OutDependentTransform = VerseSpatialMath::GetFTransform(Transform);
 		return;
 	}
