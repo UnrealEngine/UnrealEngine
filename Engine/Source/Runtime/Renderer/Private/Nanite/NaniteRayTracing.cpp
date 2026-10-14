@@ -26,6 +26,8 @@
 
 #include "NaniteRayTracingDefinitions.h"
 #include "RayTracingInstanceBuffer.h"
+#include "GPUMessaging.h"
+#include "Misc/ScopeLock.h"
 
 /*
 * TODO:
@@ -876,6 +878,8 @@ namespace Nanite
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, StatsBuffer)
 
+			SHADER_PARAMETER(uint32, MaxAppendInstances)
+
 			SHADER_PARAMETER(uint32, ShowHistograms)
 
 			SHADER_PARAMETER(float, QualityScale)
@@ -921,6 +925,146 @@ namespace Nanite
 		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingDebugHistogramCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "DebugHistogramCS", SF_Compute);
+
+#if !UE_BUILD_SHIPPING
+
+	class FNaniteRayTracingAppendInstancesFeedbackCS : public FNaniteRayTracingCLASGlobalShader
+	{
+		DECLARE_GLOBAL_SHADER(FNaniteRayTracingAppendInstancesFeedbackCS);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingAppendInstancesFeedbackCS, FNaniteRayTracingCLASGlobalShader);
+
+		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, AppendInstanceAllocator)
+			SHADER_PARAMETER(uint32, MaxAppendInstances)
+
+			SHADER_PARAMETER_STRUCT_INCLUDE(GPUMessage::FParameters, GPUMessageParams)
+			SHADER_PARAMETER(uint32, StatusMessageId)
+
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStatsBuffer)
+		END_SHADER_PARAMETER_STRUCT()
+
+		class FGenerateStatsDim : SHADER_PERMUTATION_BOOL("NANITERT_GENERATE_STATS");
+		using FPermutationDomain = TShaderPermutationDomain<FGenerateStatsDim>;
+	};
+	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingAppendInstancesFeedbackCS, "/Engine/Private/Nanite/NaniteRayTracingInstances.usf", "NaniteRayTracingAppendInstancesFeedbackCS", SF_Compute);
+
+	class FNaniteRayTracingAppendInstancesFeedbackStatus : public FRenderResource
+	{
+	public:
+		virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+		virtual void ReleaseRHI() override;
+
+		uint32 GetStatusMessageId() const { return StatusFeedbackSocket.GetMessageId().GetIndex(); }
+
+	private:
+		static constexpr double OverflowWarningSeconds = 2.0;
+
+		// Tracks the worst append instance overflow seen recently. 
+		// One sample arrives per layer/view instance buffer build, so keep track of overflow rather than keeping the lastest sample
+		// otherwise a layer that fits could overwrite a layer that overflowed in the same frame.
+		struct FOverflowState
+		{
+			double LatestOverflowTime = -MAX_dbl;
+			uint32 LatestOverflowPeak = 0;
+			uint32 LatestCapacity = 0;
+			uint32 HighWaterMark = 0;
+
+			// Returns true when this sample raises the overflow high water mark, ie. it is worth logging once.
+			bool Update(const uint32 AllocatedEntries, const uint32 MaxEntries)
+			{
+				bool bNewHighWaterMark = false;
+
+				if (AllocatedEntries > MaxEntries)
+				{
+					LatestOverflowTime = FPlatformTime::Seconds();
+					LatestOverflowPeak = AllocatedEntries;
+					LatestCapacity = MaxEntries;
+					bNewHighWaterMark = AllocatedEntries > HighWaterMark;
+				}
+
+				HighWaterMark = FMath::Max(HighWaterMark, AllocatedEntries);
+
+				return bNewHighWaterMark;
+			}
+		};
+
+		GPUMessage::FSocket StatusFeedbackSocket;
+		FDelegateHandle ScreenMessageDelegate;
+
+		FOverflowState OverflowState;
+
+		// Messages are received on the render thread while the on screen message delegate is broadcast from the game thread.
+		FCriticalSection OverflowStateSection;
+	};
+
+	TGlobalResource<FNaniteRayTracingAppendInstancesFeedbackStatus> GNaniteRayTracingAppendInstancesFeedbackStatus;
+
+	void FNaniteRayTracingAppendInstancesFeedbackStatus::InitRHI(FRHICommandListBase& RHICmdList)
+	{
+		if (!ScreenMessageDelegate.IsValid())
+		{
+			// TODO: Should be FRendererOnScreenNotification::Get(). Temporary workaround for singleton initialization issue.
+			//		The problem is that this status object is a global resource, released by the system after the FRendererOnScreenNotification singleton is destroyed.
+			// WARNING: FCoreDelegates::OnGetOnScreenMessages is invoked from the Game Thread!
+			ScreenMessageDelegate = FCoreDelegates::OnGetOnScreenMessages.AddLambda([this](TMultiMap<FCoreDelegates::EOnScreenMessageSeverity, FText>& OutMessages)
+				{
+					const double CurrentTime = FPlatformTime::Seconds();
+
+					FScopeLock Lock(&OverflowStateSection);
+
+					if (CurrentTime - OverflowState.LatestOverflowTime < OverflowWarningSeconds)
+					{
+						OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(
+							TEXT("Ray tracing scene append instances overflow detected: %u / %u (high water mark %u), ")
+							TEXT("increase 'r.RayTracing.Nanite.MaxAppendInstances' to prevent potential visual artifacts."),
+							OverflowState.LatestOverflowPeak, OverflowState.LatestCapacity, OverflowState.HighWaterMark)));
+					}
+				});
+		}
+
+		StatusFeedbackSocket = GPUMessage::RegisterHandler(TEXT("NaniteRayTracing.AppendInstancesFeedback"),
+			[this](GPUMessage::FReader Message)
+			{
+				const uint32 AllocatedEntries = Message.Read<uint32>(0);
+				const uint32 MaxEntries = Message.Read<uint32>(0);
+
+				bool bNewHighWaterMark = false;
+				{
+					FScopeLock Lock(&OverflowStateSection);
+					bNewHighWaterMark = OverflowState.Update(AllocatedEntries, MaxEntries);
+				}
+
+				if (bNewHighWaterMark)
+				{
+					UE_LOGF(LogRenderer, Warning, "Limit of ray tracing scene append instances exceeded (%u / %u). Increase r.RayTracing.Nanite.MaxAppendInstances to prevent potential visual artifacts.", AllocatedEntries, MaxEntries);
+				}
+			});
+	}
+
+	void FNaniteRayTracingAppendInstancesFeedbackStatus::ReleaseRHI()
+	{
+		StatusFeedbackSocket.Reset();
+
+		FCoreDelegates::OnGetOnScreenMessages.Remove(ScreenMessageDelegate);
+		ScreenMessageDelegate.Reset();
+	}
+
+	void NaniteRayTracingAppendInstancesFeedback(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGBufferRef AppendInstanceAllocator, uint32 MaxAppendInstances, FRDGBufferUAVRef OutStatsBufferUAV, ERDGPassFlags ComputePassFlags)
+	{
+		FNaniteRayTracingAppendInstancesFeedbackCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingAppendInstancesFeedbackCS::FParameters>();
+		PassParameters->AppendInstanceAllocator = GraphBuilder.CreateSRV(AppendInstanceAllocator);
+		PassParameters->MaxAppendInstances = MaxAppendInstances;
+		PassParameters->GPUMessageParams = GPUMessage::GetShaderParameters(GraphBuilder);
+		PassParameters->StatusMessageId = GNaniteRayTracingAppendInstancesFeedbackStatus.GetStatusMessageId();
+
+		FNaniteRayTracingAppendInstancesFeedbackCS::FPermutationDomain PermutationVector;
+		SetStatsArgsAndPermutation<FNaniteRayTracingAppendInstancesFeedbackCS>(OutStatsBufferUAV, PassParameters, PermutationVector);
+
+		auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingAppendInstancesFeedbackCS>(PermutationVector);
+		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::AppendInstancesFeedback"), ComputePassFlags, ComputeShader, PassParameters, FIntVector(1, 1, 1));
+	}
+
+#endif // !UE_BUILD_SHIPPING
 
 	/*
 	* Stream out nanite mesh data into buffers in a uncompressed format
@@ -1953,7 +2097,11 @@ namespace Nanite
 			}
 
 			UpdateBLAS(GraphBuilder);
-			DebugModeCLAS(GraphBuilder);
+
+			// A Nanite assembly primitive expands into one TLAS instance per assembly part instance, and how far the ray tracing cut reached is only known on the GPU. 
+			// Reserve a range at the end of the buffer for those appended instances.
+			// (must be updated after UpdateBLAS(...) once bHasAssemblyGeometries is calculated).
+			MaxAppendInstances = bHasAssemblyGeometries ? uint32(FMath::Max(0, CVarNaniteRayTracingMaxAppendInstances.GetValueOnRenderThread())) : 0;
 		}
 		else
 		{
@@ -1962,6 +2110,9 @@ namespace Nanite
 			BLASCache = nullptr;
 
 			ResourceDataBuffer = nullptr;
+
+			bHasAssemblyGeometries = false;
+			MaxAppendInstances = 0;
 		}
 	}
 
@@ -2323,6 +2474,14 @@ namespace Nanite
 		StatsBufferRDG = nullptr;
 		StatsBufferUAV = nullptr;
 		UniformBuffer = nullptr;
+	}
+
+	void FRayTracingManager::RenderDebugInfo(FRDGBuilder& GraphBuilder)
+	{
+		if (GetRayTracingMode() == ERayTracingMode::CLAS)
+		{
+			DebugModeCLAS(GraphBuilder);
+		}
 	}
 
 	void FRayTracingManager::ResetPageState(FRDGBuilder& GraphBuilder)
@@ -4186,6 +4345,9 @@ namespace Nanite
 
 			PassParameters->StatsBuffer = GraphBuilder.CreateSRV(StatsBufferRDG ? StatsBufferRDG : GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32), 0u));
 
+			// The matching peak count is accumulated into StatsBuffer[NANITERT_STAT_APPEND_INSTANCE_PEAK].
+			PassParameters->MaxAppendInstances = MaxAppendInstances;
+
 			PassParameters->ShowHistograms = bShowHistograms ? 1 : 0;
 
 			PassParameters->QualityScale = QualityScaleFactor;
@@ -4618,13 +4780,18 @@ namespace Nanite
 				AppendAssemblyInstancesIndirectArgs,
 				0);
 		}
+
+#if !UE_BUILD_SHIPPING
+		if (Params.AppendInstanceAllocatorUAV != nullptr)
+		{
+			NaniteRayTracingAppendInstancesFeedback(GraphBuilder, ShaderMap, Params.AppendInstanceAllocatorUAV->GetParent(), Params.MaxAppendInstances, StatsBufferUAV, Params.ComputePassFlags);
+		}
+#endif
 	}
 
 	uint32 FRayTracingManager::GetNumAppendInstances() const
 	{
-		// A Nanite assembly primitive expands into one TLAS instance per assembly part instance, and how far the ray tracing cut reached is only known on the GPU. 
-		// Reserve a range at the end of the buffer for those appended instances.
-		return bHasAssemblyGeometries ? uint32(FMath::Max(0, CVarNaniteRayTracingMaxAppendInstances.GetValueOnRenderThread())) : 0;
+		return MaxAppendInstances;
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FNaniteRayTracingPrimitivesParams, )

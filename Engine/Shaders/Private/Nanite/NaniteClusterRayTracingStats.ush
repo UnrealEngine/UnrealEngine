@@ -30,6 +30,16 @@ void StatsBufferInterlockedAdd(uint Index, uint Value, bool bWriteEnabled = true
 	#endif
 }
 
+void StatsBufferInterlockedMax(uint Index, uint Value, bool bWriteEnabled = true)
+{
+	#if NANITERT_GENERATE_STATS
+	if (bWriteEnabled)
+	{
+		InterlockedMax(OutStatsBuffer[Index], Value);
+	}
+	#endif
+}
+
 void StatsBufferInterlockedInc(uint Index, bool bWriteEnabled = true)
 {
 	#if NANITERT_GENERATE_STATS

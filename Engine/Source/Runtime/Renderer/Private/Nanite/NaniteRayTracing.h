@@ -51,6 +51,8 @@ namespace Nanite
 		void PreRender(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, TConstArrayView<FViewInfo> Views, FIntPoint RasterTextureSize);
 		void PostRender(FRDGBuilder& GraphBuilder);
 
+		void RenderDebugInfo(FRDGBuilder& GraphBuilder);
+
 		void EndFrame();
 
 		void AddInstancesToScene(FRDGBuilder& GraphBuilder, const FRayTracingInstanceStreamData& StreamData, const FRayTracingInstanceBufferBuildParams& Params, FSceneUniformBuffer& SceneUniformBuffer);
@@ -383,6 +385,8 @@ namespace Nanite
 
 		// Geometries pending BLAS build due to r.RayTracing.Nanite.MaxBlasBuildsPerFrame throttling
 		TArray<FPendingBuild> PendingBuilds;
+
+		uint32 MaxAppendInstances = 0;
 
 		FRDGBufferRef StatsBufferRDG = nullptr;
 		FRDGBufferUAVRef StatsBufferUAV = nullptr;

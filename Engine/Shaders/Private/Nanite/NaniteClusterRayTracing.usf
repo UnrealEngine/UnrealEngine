@@ -1056,6 +1056,8 @@ StructuredBuffer<uint> BLASHistogram;
 
 StructuredBuffer<uint> StatsBuffer;
 
+uint MaxAppendInstances;
+
 uint ShowHistograms;
 
 float QualityScale;
@@ -1189,7 +1191,7 @@ void DebugCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 
 	Print(Context, StatsBuffer[NANITERT_STAT_BLAS_CACHED_COUNT]);
 	Newline(Context);
 
-	Print(Context, TEXT("    - # Built: "));
+	Print(Context, TEXT("    - # Built:  "));
 	Print(Context, StatsBuffer[NANITERT_STAT_BLAS_BUILD_COUNT]);
 	Newline(Context);
 
@@ -1216,6 +1218,23 @@ void DebugCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 
 			}
 		}
 	}
+
+	// ---------------------------------------
+	Newline(Context);
+	// ---------------------------------------
+
+	Print(Context, TEXT("- Instances: "));
+	Newline(Context);
+
+	// Worst case across every layer/view, accumulated by NaniteRayTracingAppendInstancesFeedbackCS.
+	// Counts requested slots, so it can exceed MaxAppendInstances when the budget is blown.
+	const uint NumAppendInstances = StatsBuffer[NANITERT_STAT_APPEND_INSTANCE_PEAK];
+
+	Print(Context, TEXT("    - # Append: "));
+	Print(Context, NumAppendInstances, FontWhite, 7);
+	Print(Context, TEXT(" / "));
+	Print(Context, MaxAppendInstances, FontWhite, 7);
+	Newline(Context);
 
 	AddTextBackground(Context, float4(0, 0, 0, 0.20f));
 }

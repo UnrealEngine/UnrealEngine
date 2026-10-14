@@ -9,6 +9,7 @@
 #include "../RayTracing/RayTracingInstanceBufferCommon.ush"
 #include "/Engine/Shared/NaniteDefinitions.h"
 #include "/Engine/Shared/NaniteRayTracingDefinitions.h"
+#include "../GPUMessaging.ush"
 
 #ifndef APPEND_ASSEMBLY_INSTANCES
 #define APPEND_ASSEMBLY_INSTANCES 0
@@ -274,3 +275,28 @@ void NaniteRayTracingInitIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchThre
 }
 
 #endif // NaniteRayTracingInitIndirectArgsCS
+
+#ifdef NaniteRayTracingAppendInstancesFeedbackCS
+
+#include "NaniteClusterRayTracingStats.ush"
+
+StructuredBuffer<uint> AppendInstanceAllocator;
+
+uint StatusMessageId;
+
+[numthreads(1, 1, 1)]
+void NaniteRayTracingAppendInstancesFeedbackCS()
+{
+	// The allocator keeps counting past the budget (see AllocateRayTracingAppendInstanceOutputSlot),
+	// so this is how many slots were requested, not how many were granted.
+	const uint NumAppendInstances = AppendInstanceAllocator[0];
+
+	// One dispatch runs per layer/view, each with its own allocator, so the overlay tracks the worst of them.
+	StatsBufferInterlockedMax(NANITERT_STAT_APPEND_INSTANCE_PEAK, NumAppendInstances);
+
+	FGPUMessageWriter Mw = GPUMessageBegin(StatusMessageId, 2U);
+	GPUMessageWriteItem(Mw, NumAppendInstances);
+	GPUMessageWriteItem(Mw, MaxAppendInstances);
+}
+
+#endif // NaniteRayTracingAppendInstancesFeedbackCS

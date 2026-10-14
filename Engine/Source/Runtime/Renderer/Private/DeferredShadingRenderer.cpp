@@ -4151,6 +4151,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			ShadingEnergyConservation::Debug(GraphBuilder, View, SceneTextures);
 		}
 
+#if RHI_RAYTRACING
+		Nanite::GRayTracingManager.RenderDebugInfo(GraphBuilder);
+#endif // RHI_RAYTRACING
+
 		if (!bHasRayTracedOverlay && ViewFamily.EngineShowFlags.LightShafts)
 		{
 			SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_RenderLightShaftBloom);
