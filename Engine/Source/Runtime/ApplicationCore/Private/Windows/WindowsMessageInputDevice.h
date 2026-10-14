@@ -93,14 +93,27 @@ private:
 	void ProcessKeyUp(WPARAM wParam, LPARAM lParam);
 	void ProcessMouseButtonMessage(uint32 msg, HWND hwnd, WPARAM wParam, LPARAM lParam, const TSharedPtr<FWindowsWindow>& Window);
 	void ProcessMouseMove();
+	/** Where the movement a mouse move message represents comes from; see ResolveMouseMoveSource. */
+	enum class EMouseMoveSource : uint8
+	{
+		OSCursor,	// hardware movement with the OS cursor available: Slate reads the OS cursor as it always has
+		Message,	// the message's own position is the only source: the OS cursor is unavailable, or the move was injected while Slate.UseEventsForDeviceInput is on
+		Ignored,	// hardware movement over a window of an application that is not the foreground app while Slate.UseEventsForDeviceInput is on
+	};
 	/**
-	 * Records the screen position a mouse message carries in FWindowsCursor (see FWindowsCursor::SetPositionFromMessage).
-	 * Returns true when the OS cursor is unavailable to this process (locked workstation / secure desktop), i.e. when
-	 * the message position is the only position there is; OutPreviousPosition is then the position known before it.
+	 * Records the screen position a mouse message carries in FWindowsCursor (see FWindowsCursor::SetPositionFromMessage)
+	 * and says where its movement comes from. OutPreviousPosition is the position known before the message, for callers
+	 * that turn the message into a delta.
 	 */
-	bool TrackMessagePosition(HWND hwnd, uint32 msg, LPARAM lParam, FVector2D& OutPreviousPosition);
-	/** High-precision mode while the OS cursor is unavailable: forwards a mouse move message as the raw delta Slate expects. */
+	EMouseMoveSource ResolveMouseMoveSource(HWND hwnd, uint32 msg, LPARAM lParam, FVector2D& OutPreviousPosition);
+	/** Forwards a mouse move message as the raw delta high-precision mode expects, for moves that have no raw-input counterpart. */
 	void ProcessMouseMoveAsRawDelta(const FVector2D& PreviousPosition);
+	/**
+	 * Slate.UseEventsForDeviceInput: injected input reaching an application that is not the foreground app tells the
+	 * message handler the application is active, as the OS would after a real click, so Slate grants it mouse capture
+	 * and focus. Slate ignores the call once it already considers itself active.
+	 */
+	void ActivateForInjectedInput();
 	void ProcessMouseWheel(WPARAM wParam, LPARAM lParam);
 	void ProcessTouch(HWND hwnd, WPARAM wParam, LPARAM lParam, const TSharedPtr<FWindowsWindow>& Window);
 	/** Returns true if the pointer message was consumed (touch/pen); false to let DefWindowProc translate it. */

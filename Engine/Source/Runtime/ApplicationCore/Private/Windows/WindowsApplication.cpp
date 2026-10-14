@@ -1290,7 +1290,21 @@ bool FWindowsApplication::IsCursorDirectlyOverSlateWindow() const
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_IsCursorDirectlyOverSlateWindow);
 
 	POINT CursorPos;
-	if (::GetCursorPos(&CursorPos))
+	bool bHaveCursorPos = false;
+	if (FWindowsCursor::IsUsingEventsForDeviceInput() && Cursor.IsValid())
+	{
+		// Event-sourced mouse position: judge by the tracked position, which the OS cursor need not reflect.
+		const FVector2D TrackedPos = Cursor->GetPosition();
+		CursorPos.x = FMath::RoundToInt32(TrackedPos.X);
+		CursorPos.y = FMath::RoundToInt32(TrackedPos.Y);
+		bHaveCursorPos = true;
+	}
+	else
+	{
+		bHaveCursorPos = ::GetCursorPos(&CursorPos) != 0;
+	}
+
+	if (bHaveCursorPos)
 	{
 		const HWND hWnd = ::WindowFromPoint(CursorPos);
 		const TSharedPtr<FWindowsWindow> SlateWindowUnderCursor = ::FindWindowByHWND(Windows, hWnd);

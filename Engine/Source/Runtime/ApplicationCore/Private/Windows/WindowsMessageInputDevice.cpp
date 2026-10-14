@@ -12,6 +12,7 @@
 #include "Containers/Queue.h"
 #include "Windows/WindowsWindow.h"
 #include "Windows/WindowsCursor.h"
+#include "Windows/WindowsPlatformApplicationMisc.h"
 
 #include <atomic>
 
@@ -546,17 +547,31 @@ bool FWindowsMessageInputDevice::ProcessMessage(HWND hwnd, uint32 msg, WPARAM wP
 		if (MessageHandler->ShouldProcessUserInputMessages(Window))
 		{
 			FVector2D PreviousPosition;
-			const bool bOSCursorUnavailable = TrackMessagePosition(hwnd, msg, lParam, PreviousPosition);
-			if (!WindowsApplication.IsUsingHighPrecisionMouseMode())
+			const EMouseMoveSource Source = ResolveMouseMoveSource(hwnd, msg, lParam, PreviousPosition);
+			if (Source == EMouseMoveSource::Ignored)
 			{
-				ProcessMouseMove();
+				// Hardware movement over a background window while Slate.UseEventsForDeviceInput is on: the person is
+				// working elsewhere, and passing over the window must not disturb the position an injected session uses.
 			}
-			else if (bOSCursorUnavailable)
+			else
 			{
-				// Hardware movement reaches high-precision mode as raw input. A move message that arrives while the OS
-				// cursor is unavailable has no raw-input counterpart (nothing can move the OS cursor there), so it is
-				// forwarded as the delta Slate expects.
-				ProcessMouseMoveAsRawDelta(PreviousPosition);
+				if (Source == EMouseMoveSource::Message && FWindowsCursor::IsUsingEventsForDeviceInput())
+				{
+					// An injected move reaching a background application: Slate must consider the application active for
+					// the hover, capture and focus that follow.
+					ActivateForInjectedInput();
+				}
+
+				if (!WindowsApplication.IsUsingHighPrecisionMouseMode())
+				{
+					ProcessMouseMove();
+				}
+				else if (Source == EMouseMoveSource::Message)
+				{
+					// Hardware movement reaches high-precision mode as raw input. A move with no raw-input counterpart (the OS
+					// cursor is unavailable, or the move was injected) is forwarded as the delta Slate expects instead.
+					ProcessMouseMoveAsRawDelta(PreviousPosition);
+				}
 			}
 		}
 		return true;
@@ -784,6 +799,17 @@ void FWindowsMessageInputDevice::ProcessMouseButtonMessage(uint32 msg, HWND hwnd
 	const FVector2D CursorPos(CursorPoint.x, CursorPoint.y);
 	static_cast<FWindowsCursor&>(*WindowsApplication.Cursor).SetPositionFromMessage(CursorPos);
 
+	if (FWindowsCursor::IsUsingEventsForDeviceInput())
+	{
+		// A hardware button's message agrees with the cursor position the system recorded for it (see ResolveMouseMoveSource).
+		const DWORD MessagePos = ::GetMessagePos();
+		const bool bHardwareButton = GET_X_LPARAM(MessagePos) == CursorPoint.x && GET_Y_LPARAM(MessagePos) == CursorPoint.y;
+		if (!bHardwareButton)
+		{
+			ActivateForInjectedInput();
+		}
+	}
+
 	EMouseButtons::Type MouseButton = EMouseButtons::Invalid;
 	bool bDoubleClick = false;
 	bool bMouseUp = false;
@@ -862,7 +888,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	MessageHandler->OnMouseMove();
 }
 
-bool FWindowsMessageInputDevice::TrackMessagePosition(HWND hwnd, uint32 msg, LPARAM lParam, FVector2D& OutPreviousPosition)
+FWindowsMessageInputDevice::EMouseMoveSource FWindowsMessageInputDevice::ResolveMouseMoveSource(HWND hwnd, uint32 msg, LPARAM lParam, FVector2D& OutPreviousPosition)
 {
 	POINT Point;
 	Point.x = GET_X_LPARAM(lParam);
@@ -873,17 +899,43 @@ bool FWindowsMessageInputDevice::TrackMessagePosition(HWND hwnd, uint32 msg, LPA
 		::ClientToScreen(hwnd, &Point);
 	}
 
-	FWindowsCursor& Cursor = static_cast<FWindowsCursor&>(*WindowsApplication.Cursor);
+	// A hardware move's message carries the cursor position the system recorded for it, so the two agree exactly; a
+	// posted or replayed move carries whatever position its sender chose while the system still recorded where the OS
+	// cursor really was. ::GetMessagePos reads that record for the message being dispatched (this runs from the window
+	// procedure). ::GetCursorPos would race the cursor's later movement, so it is only consulted to learn whether the
+	// OS cursor is available at all, which it is not while the input desktop is not this process's (locked workstation).
+	const DWORD MessagePos = ::GetMessagePos();
+	const bool bHardwareMove = GET_X_LPARAM(MessagePos) == Point.x && GET_Y_LPARAM(MessagePos) == Point.y;
 	POINT OSPoint;
-	const bool bOSCursorUnavailable = !::GetCursorPos(&OSPoint);
-	OutPreviousPosition = bOSCursorUnavailable ? Cursor.GetPosition() : FVector2D(OSPoint.x, OSPoint.y);
+	const bool bOSCursorAvailable = !!::GetCursorPos(&OSPoint);
+	const bool bUseEvents = FWindowsCursor::IsUsingEventsForDeviceInput();
+
+	if (bUseEvents && bHardwareMove && !FWindowsPlatformApplicationMisc::IsThisApplicationForeground())
+	{
+		return EMouseMoveSource::Ignored;
+	}
+
+	// The reference for a converted move is the previous message, not the tracked position: a programmatic warp in
+	// between (a viewport re-centring its hidden cursor during capture) would otherwise turn every delta into an offset
+	// from the warp point, and a sweep of small steps into an accelerating turn.
+	FWindowsCursor& Cursor = static_cast<FWindowsCursor&>(*WindowsApplication.Cursor);
+	OutPreviousPosition = (bOSCursorAvailable && !bUseEvents) ? FVector2D(OSPoint.x, OSPoint.y) : Cursor.GetLastMessagePosition();
 	Cursor.SetPositionFromMessage(FVector2D(Point.x, Point.y));
-	return bOSCursorUnavailable;
+
+	return (!bOSCursorAvailable || (bUseEvents && !bHardwareMove)) ? EMouseMoveSource::Message : EMouseMoveSource::OSCursor;
+}
+
+void FWindowsMessageInputDevice::ActivateForInjectedInput()
+{
+	if (!FWindowsPlatformApplicationMisc::IsThisApplicationForeground())
+	{
+		MessageHandler->OnApplicationActivationChanged(true);
+	}
 }
 
 void FWindowsMessageInputDevice::ProcessMouseMoveAsRawDelta(const FVector2D& PreviousPosition)
 {
-	const FVector2D Delta = WindowsApplication.Cursor->GetPosition() - PreviousPosition;
+	const FVector2D Delta = static_cast<FWindowsCursor&>(*WindowsApplication.Cursor).GetLastMessagePosition() - PreviousPosition;
 	if (!Delta.IsNearlyZero())
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

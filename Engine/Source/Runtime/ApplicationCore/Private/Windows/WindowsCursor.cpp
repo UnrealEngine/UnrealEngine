@@ -8,14 +8,29 @@
 #include "Math/Vector2D.h"
 #include "Math/Color.h"
 #include "Windows/WindowsWindow.h"
+#include "Windows/WindowsPlatformApplicationMisc.h"
+#include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 	#include <Ole2.h>
 	#include <oleidl.h>
 #include "Windows/HideWindowsPlatformTypes.h"
+
+static bool bUseEventsForDeviceInput = false;
+FAutoConsoleVariableRef CVarUseEventsForDeviceInput(
+	TEXT("Slate.UseEventsForDeviceInput"),
+	bUseEventsForDeviceInput,
+	TEXT("If enabled, the mouse position Slate sees comes from the mouse messages and injected moves the application receives rather ")
+	TEXT("than from the OS cursor, and injected input activates the application. Posted window messages and replayed events then ")
+	TEXT("drive hover, clicks, drags and viewport look in a background editor or game without moving the OS cursor; hardware mouse ")
+	TEXT("movement over the window is honoured only while the application is the foreground app. Also settable at startup with ")
+	TEXT("-UseEventsForDeviceInput."),
+	ECVF_Default);
 
 static bool bUseInvisibleCursorForNoneCursorType = false;
 FAutoConsoleVariableRef CVarUseInvisibleCursorForNoneCursorType(
@@ -32,6 +47,14 @@ static TAutoConsoleVariable<bool> CVarDynamicLockToggle(
 
 FWindowsCursor::FWindowsCursor()
 {
+	if (FParse::Param(FCommandLine::Get(), TEXT("UseEventsForDeviceInput")))
+	{
+		// Set through the console variable rather than the bound bool: console reads come from the variable's own
+		// copy of the value, so writing the bool directly would leave "Slate.UseEventsForDeviceInput" reporting false.
+		IConsoleManager::Get().FindConsoleVariable(TEXT("Slate.UseEventsForDeviceInput"))->Set(true, ECVF_SetByCommandline);
+		UE_LOGF(LogInit, Log, "FWindowsCursor: Slate.UseEventsForDeviceInput enabled from the command line");
+	}
+
 	// Load up cursors that we'll be using
 	for( int32 CurCursorIndex = 0; CurCursorIndex < EMouseCursor::TotalCursorCount; ++CurCursorIndex )
 	{
@@ -235,6 +258,12 @@ void* FWindowsCursor::CreateCursorFromRGBABuffer(const FColor* Pixels, int32 Wid
 
 FVector2D FWindowsCursor::GetPosition() const
 {
+	// Slate.UseEventsForDeviceInput: the tracked position is authoritative, whatever the OS cursor is doing.
+	if (bUseEventsForDeviceInput && bHaveTrackedPosition)
+	{
+		return LastKnownPosition;
+	}
+
 	// ::GetCursorPos is refused while the input desktop is not this process's (locked workstation / secure desktop).
 	// The last position a mouse message reported, or SetPosition asked for, is the right answer in that state.
 	POINT CursorPos;
@@ -243,8 +272,20 @@ FVector2D FWindowsCursor::GetPosition() const
 
 void FWindowsCursor::SetPosition(const int32 X, const int32 Y)
 {
-	::SetCursorPos(X, Y);
+	// Slate.UseEventsForDeviceInput: while another application is in the foreground the OS pointer belongs to the person
+	// using it, so a warp requested on behalf of an injected session (a viewport restoring the cursor after a drag) only
+	// moves the tracked position.
+	if (!bUseEventsForDeviceInput || FWindowsPlatformApplicationMisc::IsThisApplicationForeground())
+	{
+		::SetCursorPos(X, Y);
+	}
 	LastKnownPosition = FVector2D(X, Y);
+	bHaveTrackedPosition = true;
+}
+
+bool FWindowsCursor::IsUsingEventsForDeviceInput()
+{
+	return bUseEventsForDeviceInput;
 }
 
 void FWindowsCursor::SetType( const EMouseCursor::Type InNewCursor )

@@ -33,7 +33,19 @@ public:
 	 * not this process's (locked workstation / secure desktop); GetPosition() then reports this position instead of
 	 * (0,0), so mouse messages posted to the application in that state are handled where they say they are.
 	 */
-	void SetPositionFromMessage(const FVector2D& InPosition) { LastKnownPosition = InPosition; }
+	void SetPositionFromMessage(const FVector2D& InPosition) { LastKnownPosition = LastMessagePosition = InPosition; bHaveTrackedPosition = true; }
+
+	/** The position the most recent mouse message reported, unaffected by SetPosition; the reference point for a converted move. */
+	const FVector2D& GetLastMessagePosition() const { return LastMessagePosition; }
+
+	/**
+	 * Slate.UseEventsForDeviceInput (or -UseEventsForDeviceInput at startup). While on, the position this cursor reports
+	 * is always the tracked one: the mouse messages and injected moves the application receives decide where the pointer
+	 * is, not the OS cursor. Input that cannot move the OS cursor (posted window messages, replayed events) then drives
+	 * hover, hit-testing, drags and viewport look in a background window. The physical mouse keeps working because its
+	 * messages feed the same tracked position, but only while the application is the foreground app.
+	 */
+	static bool IsUsingEventsForDeviceInput();
 
 	virtual void SetType( const EMouseCursor::Type InNewCursor ) override;
 
@@ -57,6 +69,15 @@ private:
 
 	/** Last position a mouse message reported or SetPosition asked for; GetPosition() falls back to it when ::GetCursorPos fails. */
 	FVector2D LastKnownPosition = FVector2D::ZeroVector;
+
+	/**
+	 * Last position a mouse message reported, kept apart from LastKnownPosition: programmatic warps (SetPosition, e.g. a
+	 * viewport re-centring its hidden cursor during capture) must not shift the deltas injected moves are converted to.
+	 */
+	FVector2D LastMessagePosition = FVector2D::ZeroVector;
+
+	/** False until the first message or SetPosition, so an untouched tracked position is never preferred to the OS cursor. */
+	bool bHaveTrackedPosition = false;
 
 	/** Cursors */
 	HCURSOR CursorHandles[ EMouseCursor::TotalCursorCount ];
