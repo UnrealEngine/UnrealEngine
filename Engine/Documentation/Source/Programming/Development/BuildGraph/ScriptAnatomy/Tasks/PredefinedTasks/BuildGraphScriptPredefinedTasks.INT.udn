@@ -142,20 +142,19 @@ Compiles a target with UnrealBuildTool.
 
 Runs ASDTool setupcompilejobs then compilepsdbs through AsdToolUtils.
 
-|                |           |          |                                                                                                                       |
-| -------------- | --------- | -------- | --------------------------------------------------------------------------------------------------------------------- |
-| Project        | String    | Required | Path to the .uproject. All ASD paths are derived from its directory and name.                                         |
-| CookPlatform   | String    | Required | Cook platform the compile profiles belong to, for example Windows or WindowsClient.                                   |
-| ExeFilename    | String    | Required | Exe filename string the SODB was generated with.                                                                      |
-| BuildVersion   | String    | Required | Source build identity recorded in the compiled PSDBs.                                                                 |
-| Profile        | String    | Optional | Single compile profile to run. Runs every profile when empty.                                                         |
-| PluginDir      | String    | Optional | ASD compiler plugin store directory (holds ASDCompilerPlugins.json). Defaults to the AutoSDK copy under UE_SDKS_ROOT. |
-| WriteEmptyPsdb | Boolean   | Optional | Emit a PSDB even when a compile job produces no entries.                                                              |
-| DdcFetchOnly   | Boolean   | Optional | Fetch cached PSOs from DDC but never put compiled ones.                                                               |
-| PsdbDelivery   | String    | Optional | PSDB payload delivery: File or BPT. When empty, ASDTool uses the baseline manifest's delivery, else File.             |
-| EnableAsdTrace | Boolean   | Optional | Write an Insights trace of the compile.                                                                               |
-| TraceFile      | String    | Optional | Insights trace path. Defaults to ASDTool.utrace in the PSDB directory when EnableAsdTrace is set.                     |
-| If             | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                     |
+|                |           |          |                                                                                                   |
+| -------------- | --------- | -------- | ------------------------------------------------------------------------------------------------- |
+| Project        | String    | Required | Path to the .uproject. All ASD paths are derived from its directory and name.                     |
+| CookPlatform   | String    | Required | Cook platform the compile profiles belong to, for example Windows or WindowsClient.               |
+| ExeFilename    | String    | Required | Exe filename string the SODB was generated with.                                                  |
+| BuildVersion   | String    | Required | Source build identity recorded in the compiled PSDBs.                                             |
+| Profile        | String    | Optional | Single compile profile to run. Runs every profile when empty.                                     |
+| PluginDir      | String    | Optional | Directory of D3D12 compiler plugins. Defaults to the NotForLicensees plugin folder.               |
+| WriteEmptyPsdb | Boolean   | Optional | Emit a PSDB even when a compile job produces no entries.                                          |
+| DdcFetchOnly   | Boolean   | Optional | Fetch cached PSOs from DDC but never put compiled ones.                                           |
+| EnableAsdTrace | Boolean   | Optional | Write an Insights trace of the compile.                                                           |
+| TraceFile      | String    | Optional | Insights trace path. Defaults to ASDTool.utrace in the PSDB directory when EnableAsdTrace is set. |
+| If             | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                 |
 
 ### Cook
 
@@ -998,18 +997,6 @@ Writes text to a file.
 | Tag    | TagList       | Optional | Tag to be applied to build products of this task.                                   |
 | If     | Condition     | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.   |
 
-### ZenAbandonOplog
-
-Abandons the Zen oplog shards named by ue.projectstore files. zenserver removes an abandoned shard at once, or once it stops being its group's selected base. Legacy oplogs are never touched; zenserver failures are warnings.
-
-|              |               |          |                                                                                                                |
-| ------------ | ------------- | -------- | -------------------------------------------------------------------------------------------------------------- |
-| ProjectStore | String        | Optional | Semicolon-separated list of ue.projectstore files, or directories that are searched recursively for them.      |
-| Project      | FileReference | Optional | Project whose Saved/Cooked/&lt;Platform&gt;/ue.projectstore files are read; requires Platform.                 |
-| Platform     | String        | Optional | Cooked platform folder names, '+' separated (e.g. WindowsClient+LinuxServer); used with Project.               |
-| ShardId      | String        | Optional | Only abandon oplogs named '&lt;Group&gt;(&lt;ShardId&gt;)'. When empty every shard that is found is abandoned. |
-| If           | Condition     | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                              |
-
 ### ZenExportSnapshot
 
 Exports an snapshot from Zen to a specified destination.
@@ -1090,13 +1077,12 @@ Launches ZenServer
 
 Exports an snapshot from Zen to a specified destination.
 
-|                    |                    |          |                                                                                                                                                                                                                             |
-| ------------------ | ------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Project            | FileReference      | Optional | The project from which to export the snapshot                                                                                                                                                                               |
-| Platform           | String             | Optional | The target platform to mirror the snapshot for                                                                                                                                                                              |
-| DestinationFileDir | DirectoryReference | Optional | The path on the local disk to which the data will be mirrored If empty then the path will be set to the %Project%\Saved\Cooked\%Platform% directory.                                                                        |
-| ProjectId          | String             | Optional | The zen project to mirror from. If empty, the project id derived from the project file path is used, which is the id a cook uses unless it was given -ZenStoreProject; a cook that was given one needs the same value here. |
-| If                 | Condition          | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                                                           |
+|                    |                    |          |                                                                                                                                                      |
+| ------------------ | ------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Project            | FileReference      | Optional | The project from which to export the snapshot                                                                                                        |
+| Platform           | String             | Optional | The target platform to mirror the snapshot for                                                                                                       |
+| DestinationFileDir | DirectoryReference | Optional | The path on the local disk to which the data will be mirrored If empty then the path will be set to the %Project%\Saved\Cooked\%Platform% directory. |
+| If                 | Condition          | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                    |
 
 ### Zip
 

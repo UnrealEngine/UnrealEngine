@@ -156,8 +156,6 @@ $ SymbolExportWarningLevel : Over-broad module exports: whole-type export, or a 
 
 $ MinimalApiWarningLevel : Exported reflected type (UCLASS / USTRUCT / UINTERFACE) missing MinimalAPI (EpicClang -Wunreal-engine-minimal-api).
 
-$ AutoRTFMUndeclaredDefaultModeWarningLevel : A file is included that the module's .adm file does not name a default AutoRTFM mode for, and is not a system header. This usually means a module dependency is missing from a .Build.cs (EpicClang -Wautortfm-undeclared-default-mode).
-
 $ ShadowVariableWarningLevel : Forces shadow variable warnings to be treated as errors on platforms that support it. MSVC - https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4456 4456 - declaration of 'LocalVariable' hides previous local declaration https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4458 4458 - declaration of 'parameter' hides class member https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4459 4459 - declaration of 'LocalVariable' hides global declaration Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wshadow
 
 $ UnsafeTypeCastWarningLevel : Indicates what warning/error level to treat unsafe type casts as on platforms that support it (e.g., double->float or int64->int32) MSVC - https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-levels-3-and-4-c4244 4244 - conversion from 'type1' to 'type2', possible loss of data 44244 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-1-c4838 4838 - conversion from 'type1' to 'type2' requires a narrowing conversion 44838 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wfloat-conversion https://clang.llvm.org/docs/DiagnosticsReference.html#wimplicit-float-conversion https://clang.llvm.org/docs/DiagnosticsReference.html#wimplicit-int-conversion https://clang.llvm.org/docs/DiagnosticsReference.html#wc-11-narrowing 
@@ -821,8 +819,6 @@ $ Encryption : Encryption to use for agent/compute communication. Note that UBA 
 $ UBASentryUrl : Sentry URL to send box data to. Optional.
 
 $ AgentPlatform : Set which platform the agents requested should have. If not set, default will be host platform
-
-$ AgentArchitecture : Set which architecture the agents requested should have. If not set, default will be host architecture when AgentPlatform matches the host, otherwise x64
 
 $ VerboseAuthLogging : When true, enables verbose OIDC auth logging for diagnostics
 

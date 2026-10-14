@@ -202,8 +202,6 @@ $ bAutoRTFMClosedStaticLinkage (Boolean): Whether to link closed function declar
 
 $ bAutoRTFMRedirectionInstrumentation (Boolean): Whether to instrument all memory accesses for redirection.
 
-$ AutoRTFM (AutoRTFMTargetSettings): AutoRTFM settings for this target.
-
 $ bUseChaosChecked (Boolean): Whether to compile in checked chaos features for debugging
 
 $ bUseChaosMemoryTracking (Boolean): Whether to compile in chaos memory tracking features
@@ -219,8 +217,6 @@ $ bCompileICU (Boolean): Whether to include ICU unicode/i18n support in Core.
 $ bCompileCEF3 (Boolean): Whether to compile CEF3 support.
 
 $ bCompileISPC (Boolean): Whether to compile using ISPC.
-
-$ bOnlyCompileISPCForMinimumCPUArchitecture (Boolean): Only compile ISPC for the minimum CPU architecture specified.
 
 $ bCompilePython (Boolean): Whether to compile in python support
 
@@ -387,7 +383,7 @@ $ bHasExports (Boolean): Whether the final executable should export symbols.
 
 $ bPrecompile (Boolean): Make static libraries for all engine modules as intermediates for this target.
 
-$ bEnableOSX109Support (Boolean): Ignored; retained for compatibility with existing target rules.
+$ bEnableOSX109Support (Boolean): Whether we should compile with support for OS X 10.9 Mavericks. Used for some tools that we need to be compatible with this version of OS X.
 
 $ bIsBuildingConsoleApplication (Boolean): True if this is a console application that's being built.
 
@@ -623,7 +619,7 @@ $ bStripExports (Boolean): Experimental: Strip unused exports from libraries. On
 
 $ bMergeModules (Boolean): Experimental: Merge modular modules into combined libraries. Sets LinkType to Modular and enables bStripExports
 
-$ bCheckDelegateLifetime (Boolean): Experimental: Make delegates safe to use with merged modules by enabling UE_MODULE_SAFE_DELEGATES.
+$ bCheckDelegateLifetime (Boolean): Experimental: Check lifetimes for delegate instances. Recommended for merged modules testing
 
 $ bMergeOnlyGameFeatures (Boolean): Experimental: Whether to merge only game feature plugins, ignoring regular plugins.
 
