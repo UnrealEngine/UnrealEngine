@@ -928,7 +928,9 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 	}
 #endif
 
-	TRDGUniformBufferBinding<FMobileBasePassUniformParameters> LastViewMobileBasePassUB;
+	// Per-view uniform buffer, the occlusion feedback draws write into the feedback buffer of the view bound in MobileBasePass
+	TArray<TRDGUniformBufferBinding<FMobileBasePassUniformParameters>, TInlineAllocator<2, SceneRenderingAllocator>> ViewMobileBasePassUBs;
+	ViewMobileBasePassUBs.SetNum(InViews.Num());
 	if (DepthPass.IsRasterStencilDitherEnabled())
 	{
 		AddDitheredStencilFillPass(GraphBuilder, InViews, DepthTargetTexture, DepthPass);
@@ -962,10 +964,7 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::DepthPrePass, EMobileSceneTextureSetupMode::None);
 		//if the scenecolor isn't multiview but the app is, need to render as a single-view multiview due to shaders
 		PassParameters->RenderTargets.MultiViewCount = (View.bIsMobileMultiViewEnabled) ? 2 : (View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
-		if (ViewContext.bIsLastView)
-		{
-			LastViewMobileBasePassUB = PassParameters->MobileBasePass;
-		}
+		ViewMobileBasePassUBs[ViewContext.ViewIndex] = PassParameters->MobileBasePass;
 
 		if (!ViewContext.bIsFirstView)
 		{
@@ -1023,7 +1022,7 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 			auto* PassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
 			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(DepthTargetTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilRead);
 			PassParameters->View = View.GetShaderParameters();
-			PassParameters->MobileBasePass = LastViewMobileBasePassUB;
+			PassParameters->MobileBasePass = ViewMobileBasePassUBs[ViewContext.ViewIndex];
 			PassParameters->RenderTargets.NumOcclusionQueries = ComputeNumOcclusionQueriesToBatch();
 			PassParameters->RenderTargets.MultiViewCount = (View.bIsMobileMultiViewEnabled) ? 2 : (View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
 
