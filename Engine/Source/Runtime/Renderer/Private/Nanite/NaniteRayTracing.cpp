@@ -230,6 +230,14 @@ static TAutoConsoleVariable<int32> CVarNaniteRayTracingCLASInitialMaxUniqueGeome
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarNaniteRayTracingVoxelBillboardCoverageScale(
+	TEXT("r.RayTracing.Nanite.VoxelBillboardCoverageScale"),
+	1.0f,
+	TEXT("Scales the estimated coverage the billboards standing in for voxel clusters are sized to (0..1 after scaling).\n")
+	TEXT("Applied when the CLAS are built, so changes only show up for newly streamed pages (see r.Nanite.Streaming.ResetStreamingPool)."),
+	ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarNaniteRayTracingMaxPageInstallBatchSize(
 	TEXT("r.RayTracing.Nanite.MaxPageInstallBatchSize"),
 	32,
@@ -543,6 +551,7 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<RAYTRACING_CLUSTER_OPS_BUILD_CLAS_DESC>, RWCLASBuildDescs)
 
 			SHADER_PARAMETER(uint32, MaxGeometryIndex)
+			SHADER_PARAMETER(float, VoxelBillboardCoverageScale)
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ClusterPageData)
 			SHADER_PARAMETER(FIntVector4, PageConstants)
@@ -1140,6 +1149,7 @@ namespace Nanite
 		PassParams->RWCLASBuildDescs = GraphBuilder.CreateUAV(StreamOutBuffers->ClusterBuildDescBuffer);
 
 		PassParams->MaxGeometryIndex = MaxGeometryIndex;
+		PassParams->VoxelBillboardCoverageScale = FMath::Max(0.0f, CVarNaniteRayTracingVoxelBillboardCoverageScale.GetValueOnRenderThread());
 
 		PassParams->ClusterPageData = Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
 		PassParams->PageConstants.X = 0;

@@ -291,10 +291,10 @@ struct FTraversalCallback
 
 		bool bVisible = bSmallEnoughToDraw || (Cluster.Flags & NANITE_CLUSTER_FLAG_RAYTRACING_LEAF);
 
-		if (Cluster.bVoxel || Cluster.bCurve)
+		if (Cluster.bCurve)
 		{
 			// skip degenerate CLAS in the BLAS since it seems to cause issues in the builder
-			// currently voxel and curve clusters generate such CLAS (see StreamOutClusterCS)
+			// currently curve clusters generate such CLAS (see StreamOutClusterCS)
 			bVisible = false;
 		}
 
@@ -571,6 +571,7 @@ RWStructuredBuffer<uint> RWClusterCount;
 RWStructuredBuffer<RAYTRACING_CLUSTER_OPS_BUILD_CLAS_DESC> RWCLASBuildDescs;
 
 uint MaxGeometryIndex;
+float VoxelBillboardCoverageScale;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void StreamOutClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
@@ -606,30 +607,45 @@ void StreamOutClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Grou
 		const FClusterStreamOutRequest RequestData = StreamOutRequests[RequestIndex];
 		FCluster Cluster = GetCluster(RequestData.GPUPageIndex, RequestData.ClusterIndex);
 
-		if (Cluster.bVoxel || Cluster.bCurve)
+		FVoxelBillboard VoxelBillboard = (FVoxelBillboard)0;
+
+		if (Cluster.bVoxel)
 		{
-			// TODO: Handle voxels / curves or skip building/allocating these CLAS since they won't contain any geometry
+			// Before NumVerts is overwritten, since it holds the voxel count the coverage estimate is based on.
+			VoxelBillboard = GetVoxelBillboard(Cluster, VoxelBillboardCoverageScale);
+
+			Cluster.NumVerts = NANITE_VOXEL_BILLBOARD_NUM_VERTS;
+			Cluster.NumTris = NANITE_VOXEL_BILLBOARD_NUM_TRIS;
+		}
+		else if (Cluster.bCurve)
+		{
+			// TODO: Handle curves or skip building/allocating these CLAS since they won't contain any geometry
 			Cluster.NumVerts = 0;
 			Cluster.NumTris = 0;
 		}
 
 		for (uint VertexIndex = 0; VertexIndex < Cluster.NumVerts; ++VertexIndex)
 		{
-			float3 Pos = DecodePosition(VertexIndex, Cluster);
+			const float3 Pos = Cluster.bVoxel ? DecodeVoxelBillboardPosition(Cluster, VoxelBillboard, VertexIndex) : DecodePosition(VertexIndex, Cluster);
 
 			RWVertexBuffer.Store3(RequestData.VertexBufferOffset + VertexIndex * 12, asuint(Pos));
 		}
 
 		for (uint TriangleIndex = 0; TriangleIndex < Cluster.NumTris; ++TriangleIndex)
 		{
-			uint3 TriangleIndices = DecodeTriangleIndices(Cluster, TriangleIndex);
+			const uint3 TriangleIndices = Cluster.bVoxel ? DecodeVoxelBillboardTriangleIndices(TriangleIndex) : DecodeTriangleIndices(Cluster, TriangleIndex);
 
 			RWIndexBuffer.Store3(RequestData.IndexBufferOffset + TriangleIndex * 12, TriangleIndices);
 
-			const uint RelativeMaterialIndex = GetRelativeMaterialIndex(Cluster, TriangleIndex);
+			// Voxel material ranges are indexed by brick, so the billboards take the material of the first brick.
+			const uint RelativeMaterialIndex = GetRelativeMaterialIndex(Cluster, Cluster.bVoxel ? 0u : TriangleIndex);
 			const uint SegmentIndex = SegmentMappingBuffer.Load<uint>((RequestData.SegmentMappingOffset + RelativeMaterialIndex) * uint(sizeof(uint)));
 			check(SegmentIndex <= MaxGeometryIndex);
-			RWGeometryIndexAndFlagsBuffer.Store(RequestData.GeometryIndexAndFlagsBufferOffset + TriangleIndex * 4, SegmentIndex);
+
+			// Billboard winding has no relation to the voxels, so face culling would drop the quads facing away from the ray.
+			const uint GeometryFlags = Cluster.bVoxel ? RAYTRACING_CLUSTER_OPS_GEOMETRY_FLAG_CULL_DISABLE : 0u;
+
+			RWGeometryIndexAndFlagsBuffer.Store(RequestData.GeometryIndexAndFlagsBufferOffset + TriangleIndex * 4, SegmentIndex | GeometryFlags);
 		}
 
 		RAYTRACING_CLUSTER_OPS_BUILD_CLAS_DESC BuildDesc;
