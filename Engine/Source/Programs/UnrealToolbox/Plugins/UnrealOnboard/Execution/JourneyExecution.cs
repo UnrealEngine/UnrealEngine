@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Text.Json;
+using System.Threading.Channels;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
@@ -19,18 +20,25 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 /// not the path a reader has to go through.
 /// </para>
 /// </summary>
-#pragma warning disable CA1001 // The journey retains this execution, so Cancel must remain usable after the run ends.
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "RunAsync owns this one-shot execution and disposes its cancellation source after cancellation callbacks finish.")]
 sealed class JourneyExecution : IJourneyExecution
-#pragma warning restore CA1001
 {
 	readonly Journey _journey;
 	readonly IAppDirectories<UnrealOnboardPlugin> _appDirectories;
 	readonly ILogger<JourneyExecution> _logger;
 	readonly Func<FileReference, TextWriter> _openOutputLog;
+	readonly Action<string, string> _postNotification;
 
-	// This run's own cancellation signal, raised by Cancel() and linked with RunAsync's caller token. Not disposed:
-	// Cancel() stays callable for as long as the journey holds this execution, the run over or not.
 	readonly CancellationTokenSource _cancellation = new CancellationTokenSource();
+	readonly object _cancellationGate = new object();
+	readonly List<JourneyPersistenceFailure> _persistenceFailures = new List<JourneyPersistenceFailure>();
+	Task? _cancelTask;
+	bool _finished;
+	int _started;
+	JourneyResult? _result;
+
+	/// <summary>Available only after cleanup and the final persistence attempts finish.</summary>
+	public JourneyResult? Result => Volatile.Read(ref _result);
 
 	public JourneyExecution(Journey journey, IAppDirectories<UnrealOnboardPlugin> appDirectories, ILogger<JourneyExecution> logger)
 		: this(journey, appDirectories, logger, static file => new StreamWriter(file.FullName, append: true))
@@ -41,12 +49,14 @@ sealed class JourneyExecution : IJourneyExecution
 		Journey journey,
 		IAppDirectories<UnrealOnboardPlugin> appDirectories,
 		ILogger<JourneyExecution> logger,
-		Func<FileReference, TextWriter> openOutputLog)
+		Func<FileReference, TextWriter> openOutputLog,
+		Action<string, string>? postNotification = null)
 	{
 		_journey = journey;
 		_appDirectories = appDirectories;
 		_logger = logger;
 		_openOutputLog = openOutputLog;
+		_postNotification = postNotification ?? ((title, body) => ToolboxNotificationManager.PostNotification(title, body));
 
 		// Last, so the journey and the execution that runs it are bound from the moment this instance exists and an
 		// orchestrator never performs the attach itself.
@@ -60,6 +70,10 @@ sealed class JourneyExecution : IJourneyExecution
 	/// </summary>
 	public async Task RunAsync(CancellationToken ct)
 	{
+		if (Interlocked.Exchange(ref _started, 1) != 0)
+		{
+			throw new InvalidOperationException("A journey execution can run only once.");
+		}
 		// journey.json (D-A-17): the transformed static record, its status and flight-plan context kept current across
 		// the lifecycle. createdAt is stamped once, here at Running start — onto the journey and into every later write,
 		// from this one clock read, so the two carry the same value.
@@ -67,23 +81,35 @@ sealed class JourneyExecution : IJourneyExecution
 		_journey.MarkStarted(createdAt);
 		DirectoryReference? journeyDir = null;
 
-		// Cancel() and the caller's token are both live signals for the run, so the legs run under the two linked rather
-		// than under either alone.
-		using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(_cancellation.Token, ct);
+		// Both signals mark the leg token immediately while cancellation callbacks drain asynchronously.
+		await using CancellationTokenRegistration callerCancellation = ct.Register(Cancel);
+		CancellationToken cancellationToken = _cancellation.Token;
 
 		// Compute the outcome, then transition once at the end (no optimistic-then-override of a terminal state). Folder
 		// resolution, creation, the log writer, and the first record write are inside the try so a setup fault still reaches
 		// the finally cleanup and the terminal Failed transition.
 		JourneyState outcome = JourneyState.Completed;
+		List<OnboardRequirement> requirements = new List<OnboardRequirement>();
 		OutputLogWriter? logWriter = null;
 		try
 		{
-			journeyDir = JourneyPaths.JourneyDir(_appDirectories, _journey.Id);
+			try
+			{
+				journeyDir = JourneyPaths.JourneyDir(_appDirectories, _journey.Id);
+				DirectoryReference.CreateDirectory(journeyDir);
+			}
+			catch (Exception)
+			{
+				journeyDir = null;
+				_persistenceFailures.Add(new JourneyPersistenceFailure("journey.json", "prepare directory"));
+				_persistenceFailures.Add(new JourneyPersistenceFailure("travel-package.json", "prepare directory"));
+				_persistenceFailures.Add(new JourneyPersistenceFailure("output.log", "prepare directory"));
+				throw;
+			}
 
 			// Journey data folder (D-A-17): the streamed output log, the run record, and the journey's own copy of the
 			// travel-package data (staged just below). Leg-specific artifacts are staged by the legs themselves (e.g. the
 			// deploy leg writes its boarding-pass.json ticket), not here.
-			DirectoryReference.CreateDirectory(journeyDir);
 
 			// Persisting the output is a subscriber to it, registered here — the folder it writes into exists, and no leg
 			// has run yet, so the log carries the run's output from its first line.
@@ -102,19 +128,21 @@ sealed class JourneyExecution : IJourneyExecution
 			_journey.TryTransition(JourneyState.Running);
 
 			IOutputWriter output = new JourneyLogWriter(this);
+			cancellationToken.ThrowIfCancellationRequested();
 
 			// Dependency order over the declared DependsOn edges (D-LC-9), computed before any leg runs so a graph that
 			// cannot be ordered fails the journey with that cause instead of running a partial order.
-			IReadOnlyList<ResolvedLeg> ordered = DependencyOrder(_journey.Legs);
+			IReadOnlyList<ResolvedLeg> ordered = DependencyOrder(_journey.ExecutionLegs);
 
 			// One leg at a time — running independent legs concurrently is deferred (D-LC-9). Fail-fast (REQ-F-8): the
 			// first non-Completed leg ends the journey with its own outcome and starts no further leg, dependent on it
 			// or not, so a leg whose dependency did not complete is never reached.
 			foreach (ResolvedLeg leg in ordered)
 			{
-				linked.Token.ThrowIfCancellationRequested();
+				cancellationToken.ThrowIfCancellationRequested();
 
-				LegResult result = await leg.Instance.ExecuteAsync(leg.Declaration.Config, journeyDir, _journey.Pass, _journey.Context, output, linked.Token);
+				LegResult result = await leg.Instance.ExecuteAsync(leg.Declaration.Config, journeyDir, _journey.Pass, _journey.ExecutionContext, output, cancellationToken);
+				cancellationToken.ThrowIfCancellationRequested();
 
 				// Re-persist after every leg attempt, whatever its outcome: a leg writes context keys for a later,
 				// dependent leg to read (D-LC-9), and this is what puts them on disk before that next leg starts. A leg
@@ -128,10 +156,30 @@ sealed class JourneyExecution : IJourneyExecution
 				}
 			}
 		}
-		catch (OperationCanceledException) when (linked.Token.IsCancellationRequested)
+		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 		{
 			outcome = JourneyState.Cancelled;
 			Append(new OutputLine("cancelled", OutputSource.StdErr));
+		}
+		catch (OnboardRequirementException ex)
+		{
+			outcome = JourneyState.Failed;
+			requirements.Add(ex.Requirement);
+			Append(new OutputLine(ex.Requirement.Message, OutputSource.StdErr));
+			_logger.LogWarning(ex, "Journey {JourneyId} could not meet an execution requirement.", _journey.Id);
+		}
+		catch (HordeToolException ex)
+		{
+			outcome = JourneyState.Failed;
+			OnboardRequirement requirement = OnboardInputPreparation.FromHordeFailure(ex);
+			requirements.Add(requirement);
+			Append(new OutputLine(requirement.Message, OutputSource.StdErr));
+			_logger.LogWarning(ex, "Journey {JourneyId} could not resolve its Horde tool.", _journey.Id);
+			// Toolbox may be in the tray while a journey runs, and only sign-in needs the user to act outside the journey.
+			if (ex.Kind == HordeToolFailureKind.AuthenticationRequired)
+			{
+				_postNotification("Unreal Onboard: Horde sign-in required", "Sign in to Horde in Toolbox Settings, then run the journey again.");
+			}
 		}
 		catch (Exception ex)
 		{
@@ -144,7 +192,13 @@ sealed class JourneyExecution : IJourneyExecution
 			// Unsubscribes the log writer and releases its file handle, flushing what its batching still holds. The
 			// journey's output store outlives the run; its log does not, so a line published after the run ends reaches
 			// the journey's readers without reopening the file the run already released.
-			logWriter?.Dispose();
+#pragma warning disable CA1508 // Directory setup can fail before assigning a log writer.
+			if (logWriter != null)
+			{
+				await logWriter.DisposeAsync();
+				_persistenceFailures.AddRange(logWriter.Failures);
+			}
+#pragma warning restore CA1508
 		}
 
 		// A fault setting the journey's folder up leaves it Queued, which no terminal state is reachable from (D-A-10), so
@@ -158,15 +212,52 @@ sealed class JourneyExecution : IJourneyExecution
 		{
 			WriteRecord(journeyDir, createdAt, _journey.State, endedAt);
 		}
+		Task? cancellation;
+		lock (_cancellationGate)
+		{
+			_finished = true;
+			cancellation = _cancelTask;
+		}
+		if (cancellation != null)
+		{
+			await ObserveCancellationAsync(cancellation);
+		}
+		await callerCancellation.DisposeAsync();
+		_cancellation.Dispose();
+		Volatile.Write(ref _result, new JourneyResult(_journey.Id, _journey.State, endedAt,
+			Array.AsReadOnly(requirements.ToArray()),
+			_persistenceFailures.Count == 0 ? JourneyPersistenceStatus.Succeeded : JourneyPersistenceStatus.Failed,
+			Array.AsReadOnly(_persistenceFailures.Distinct().ToArray())));
 	}
 
 	/// <inheritdoc/>
-	public void Cancel() => _cancellation.Cancel();
+	public void Cancel()
+	{
+		lock (_cancellationGate)
+		{
+			if (!_finished)
+			{
+				_cancelTask ??= _cancellation.CancelAsync();
+			}
+		}
+	}
+
+	async Task ObserveCancellationAsync(Task cancellation)
+	{
+		try
+		{
+			await cancellation;
+		}
+		catch (Exception ex)
+		{
+			_logger.LogWarning(ex, "A cancellation callback failed for journey {JourneyId}.", _journey.Id);
+		}
+	}
 
 	// Kahn's algorithm over the declared DependsOn edges: every leg follows the legs it depends on, and legs that no
 	// longer wait on anything run in declaration order — so a package with no edges at all runs exactly as declared.
 	// Iterative, so a cycle surfaces as a LegDependencyException rather than a hang or an unbounded recursion.
-	static IReadOnlyList<ResolvedLeg> DependencyOrder(IReadOnlyList<ResolvedLeg> legs)
+	internal static IReadOnlyList<ResolvedLeg> DependencyOrder(IReadOnlyList<ResolvedLeg> legs)
 	{
 		Dictionary<string, ResolvedLeg> byId = new Dictionary<string, ResolvedLeg>(legs.Count);
 		foreach (ResolvedLeg leg in legs)
@@ -259,6 +350,7 @@ sealed class JourneyExecution : IJourneyExecution
 		}
 		catch (Exception ex)
 		{
+			_persistenceFailures.Add(new JourneyPersistenceFailure("journey.json", "write"));
 			_logger.LogError(ex, "Failed to write {Path} for journey {JourneyId}.", JourneyPaths.Record(journeyDir).FullName, _journey.Id);
 		}
 	}
@@ -274,6 +366,7 @@ sealed class JourneyExecution : IJourneyExecution
 		}
 		catch (Exception ex)
 		{
+			_persistenceFailures.Add(new JourneyPersistenceFailure("travel-package.json", "write"));
 			_logger.LogError(ex, "Failed to write {Path} for journey.", JourneyPaths.TravelPackage(journeyDir).FullName);
 		}
 	}
@@ -292,26 +385,24 @@ sealed class JourneyExecution : IJourneyExecution
 		public void Write(OutputLine line) => _execution.Append(line);
 	}
 
-	/// <summary>
-	/// The subscriber that persists a journey's output to its <c>output.log</c>, one JSON line per entry. Each snapshot
-	/// carries the whole output, so it writes only the part past what it has already taken — appending the same file
-	/// once per line, opening it on the first. Writes are flushed every <see cref="FlushEvery"/> lines and on dispose,
-	/// not per line, so a chatty run never fsyncs once per line. Disposing unsubscribes it and closes the file for good.
-	/// </summary>
-	sealed class OutputLogWriter : IDisposable
+	/// <summary>Buffers one complete output snapshot and owns the writer through final flush and disposal.</summary>
+	sealed class OutputLogWriter : IAsyncDisposable
 	{
 		const int FlushEvery = 32;
-
 		readonly FileReference _file;
 		readonly ILogger _logger;
 		readonly string _journeyId;
 		readonly IDisposable _subscription;
 		readonly Func<FileReference, TextWriter> _openWriter;
-
+		readonly Channel<IReadOnlyList<OutputLine>> _snapshots;
+		readonly Task _writeTask;
+		readonly List<JourneyPersistenceFailure> _failures = new List<JourneyPersistenceFailure>();
 		TextWriter? _writer;
 		int _written;
 		int _sinceFlush;
 		bool _faulted;
+
+		public IReadOnlyList<JourneyPersistenceFailure> Failures => _failures;
 
 		public OutputLogWriter(OutputStore output, FileReference file, ILogger logger, string journeyId, Func<FileReference, TextWriter> openWriter)
 		{
@@ -319,50 +410,62 @@ sealed class JourneyExecution : IJourneyExecution
 			_logger = logger;
 			_journeyId = journeyId;
 			_openWriter = openWriter;
-			_subscription = output.Subscribe(Write);
+			_snapshots = Channel.CreateBounded<IReadOnlyList<OutputLine>>(new BoundedChannelOptions(1)
+			{
+				FullMode = BoundedChannelFullMode.DropOldest,
+				SingleReader = true,
+				AllowSynchronousContinuations = false,
+			});
+			_subscription = output.SubscribeInline(snapshot => _snapshots.Writer.TryWrite(snapshot));
+			_writeTask = Task.Run(WriteAsync);
 		}
 
-		// Runs under the store's lock, so it stays bounded: a buffered write per new line, and a flush every 32.
-		void Write(IReadOnlyList<OutputLine> snapshot)
+		async Task WriteAsync()
 		{
-			if (_faulted)
+			await foreach (IReadOnlyList<OutputLine> snapshot in _snapshots.Reader.ReadAllAsync())
 			{
-				return;
+				if (_faulted)
+				{
+					continue;
+				}
+				try
+				{
+					for (; _written < snapshot.Count; _written++)
+					{
+						_writer ??= _openWriter(_file);
+						await _writer.WriteLineAsync(JsonSerializer.Serialize(snapshot[_written], UnrealOnboardJson.LogOptions));
+						if (++_sinceFlush >= FlushEvery)
+						{
+							await _writer.FlushAsync();
+							_sinceFlush = 0;
+						}
+					}
+				}
+				catch (Exception ex)
+				{
+					_faulted = true;
+					_failures.Add(new JourneyPersistenceFailure("output.log", "write"));
+					_logger.LogError(ex, "Failed to write output for journey {JourneyId}.", _journeyId);
+				}
 			}
+		}
+
+		public async ValueTask DisposeAsync()
+		{
+			_subscription.Dispose();
+			_snapshots.Writer.TryComplete();
+			await _writeTask;
 			try
 			{
-				for (; _written < snapshot.Count; _written++)
+				if (_writer != null)
 				{
-					_writer ??= _openWriter(_file);
-					_writer.WriteLine(JsonSerializer.Serialize(snapshot[_written], UnrealOnboardJson.LogOptions));
-					if (++_sinceFlush >= FlushEvery)
-					{
-						_writer.Flush();
-						_sinceFlush = 0;
-					}
+					await _writer.DisposeAsync();
 				}
 			}
 			catch (Exception ex)
 			{
-				// The output itself is the journey's store, which this only persists: a disk fault costs the log, and must
-				// not fail the leg that wrote the line or stop the journey's other readers receiving it.
-				_faulted = true;
-				_logger.LogError(ex, "Failed to write {Path} for journey {JourneyId}; its output is no longer being logged.", _file.FullName, _journeyId);
-			}
-		}
-
-		public void Dispose()
-		{
-			// Unsubscribing takes the store's lock, so no write is in flight once it returns and the handle below closes
-			// with nothing left to receive.
-			_subscription.Dispose();
-			try
-			{
-				_writer?.Dispose();
-			}
-			catch (Exception ex)
-			{
-				_logger.LogError(ex, "Failed to close {Path} for journey {JourneyId}. Its final buffered output may be incomplete.", _file.FullName, _journeyId);
+				_failures.Add(new JourneyPersistenceFailure("output.log", "flush"));
+				_logger.LogError(ex, "Failed to flush output for journey {JourneyId}.", _journeyId);
 			}
 			finally
 			{

@@ -8,7 +8,6 @@ using System.Reflection;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
-using CommunityToolkit.Mvvm.ComponentModel;
 using EpicGames.Core;
 using UnrealToolbox.Plugins.UnrealOnboard;
 using Xunit;
@@ -18,26 +17,20 @@ namespace UnrealToolbox.Tests
 	/// <summary>
 	/// Covers the leg-type contract (D-LC-9): <see cref="ILeg.ExecuteAsync"/> taking the journey folder and the package
 	/// as plain parameters — the runner already holds both — alongside the relocated <see cref="IOutputWriter"/> and
-	/// <see cref="LegResult"/>, the form half the flight plan composes against (<see cref="ILeg.IsValid"/> /
-	/// <see cref="ILeg.SeedContext"/> on the same instance), and <see cref="LegTypeAttribute"/> declaring a leg type's
+	/// <see cref="LegResult"/>, the separate <see cref="ILegEditor"/> form contract, and <see cref="LegTypeAttribute"/> declaring a leg type's
 	/// key on its class.
 	/// </summary>
 	public class LegContractTests
 	{
 		/// <summary>A leg type that only records what it was handed — the compiling proof of the contract's shape.</summary>
 		[LegType("x")]
-		sealed class ThrowawayLeg : ObservableObject, ILeg
+		sealed class ThrowawayLeg : ILeg
 		{
 			public bool Executed { get; private set; }
 			public JsonNode? SeenConfig { get; private set; }
 			public DirectoryReference? SeenJourneyDir { get; private set; }
 			public TravelPackage? SeenPackage { get; private set; }
 			public IFlightPlanContext? SeenContext { get; private set; }
-			public IFlightPlanContext? SeededContext { get; private set; }
-
-			public bool IsValid => true;
-
-			public void SeedContext(IFlightPlanContext context) => SeededContext = context;
 
 			public Task<LegResult> ExecuteAsync(JsonNode? config, DirectoryReference journeyDir, TravelPackage package, IFlightPlanContext context, IOutputWriter output, CancellationToken ct)
 			{
@@ -118,22 +111,12 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void A_leg_is_observable_so_the_flight_plan_tracks_its_validity()
+		public void An_executor_requires_no_form_or_observation_contract()
 		{
-			// The form section a leg *is* has to announce its own validity changing; the flight plan subscribes to every
-			// section rather than probing which ones happen to be observable.
-			Assert.Equal(typeof(INotifyPropertyChanged), Assert.Single(typeof(ILeg).GetInterfaces()));
-		}
-
-		[Fact]
-		public void A_leg_is_seeded_with_the_flight_plans_context_at_confirm()
-		{
-			ThrowawayLeg leg = new ThrowawayLeg();
-			IFlightPlanContext context = new FlightPlanContext();
-
-			((ILeg)leg).SeedContext(context);
-
-			Assert.Same(context, leg.SeededContext);
+			Assert.Empty(typeof(ILeg).GetInterfaces());
+			Assert.Equal(nameof(ILeg.ExecuteAsync), Assert.Single(typeof(ILeg).GetMethods()).Name);
+			Assert.False(typeof(INotifyPropertyChanged).IsAssignableFrom(typeof(ThrowawayLeg)));
+			Assert.Equal(typeof(INotifyPropertyChanged), Assert.Single(typeof(ILegEditor).GetInterfaces()));
 		}
 
 		[Fact]

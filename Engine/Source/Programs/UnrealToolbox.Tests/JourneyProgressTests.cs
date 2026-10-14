@@ -85,6 +85,41 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void Live_output_and_progress_notifications_are_deferred_until_publish_returns(bool progress)
+		{
+			Journey journey = Live();
+			using JourneyViewModel row = new JourneyViewModel(new NullUnrealOnboardCoordinator(), journey);
+			bool publishing = false;
+			bool notifiedDuringPublish = false;
+			List<bool> notificationThreads = new List<bool>();
+			row.Lines.CollectionChanged += (_, _) =>
+			{
+				notifiedDuringPublish |= publishing;
+				notificationThreads.Add(Dispatcher.UIThread.CheckAccess());
+			};
+			row.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(JourneyViewModel.Phases))
+				{
+					notifiedDuringPublish |= publishing;
+					notificationThreads.Add(Dispatcher.UIThread.CheckAccess());
+				}
+			};
+			publishing = true;
+			journey.Output.Publish(Line(progress ? "{\"step_list\":0,\"msg\":\"First\"}" : "ordinary output"));
+			publishing = false;
+			Assert.False(notifiedDuringPublish);
+			Assert.Empty(row.Lines);
+			Dispatcher.UIThread.RunJobs();
+			Assert.NotEmpty(notificationThreads);
+			Assert.All(notificationThreads, onUiThread => Assert.True(onUiThread));
+			Assert.Single(row.Lines);
+			Assert.Equal(progress ? 1 : 0, row.Phases.Count);
+		}
+
 		[AvaloniaFact]
 		public void Worker_updates_render_eight_phases_with_CleanSync_active_on_the_UI_thread()
 		{
@@ -122,6 +157,7 @@ namespace UnrealToolbox.Tests
 			}
 			live.TryTransition(JourneyState.Completed);
 			liveRow.Refresh();
+			Dispatcher.UIThread.RunJobs();
 			using JourneyViewModel history = new JourneyViewModel(new NullUnrealOnboardCoordinator(), Past(Fixture()), isHistorical: true);
 
 			Assert.Equivalent(liveRow.Phases, history.Phases, strict: true);
@@ -146,12 +182,14 @@ namespace UnrealToolbox.Tests
 			journey.Output.Publish(Line("{\"step_list\":40,\"msg\":\"First\"}"));
 			journey.Output.Publish(Line("{\"step_list\":7,\"msg\":\"Second\"}"));
 			journey.Output.Publish(Line("{\"bar\":50,\"step\":7}"));
+			Dispatcher.UIThread.RunJobs();
 			Assert.Equal(new[] { 40, 7 }, row.Phases.Select(phase => phase.Id));
 			Assert.Equal(new[] { 1, 2 }, row.Phases.Select(phase => phase.Number));
 			Assert.True(row.Phases[0].IsCompleted);
 			Assert.True(row.Phases[1].IsActive);
 			IReadOnlyList<JourneyPhaseViewModel> phases = row.Phases;
 			journey.Output.Publish(Line("ordinary output"));
+			Dispatcher.UIThread.RunJobs();
 			Assert.Same(phases, row.Phases);
 		}
 
@@ -161,7 +199,7 @@ namespace UnrealToolbox.Tests
 			Journey journey = Live();
 			JourneyViewModel row = new JourneyViewModel(new NullUnrealOnboardCoordinator(), journey);
 			bool idle = false;
-			journey.Output.WhenIdle(() => idle = true);
+			journey.Output.WhenIdleInline(() => idle = true);
 			Thread worker = new Thread(() => PublishThrough41(journey));
 			worker.Start();
 			Assert.True(worker.Join(TimeSpan.FromSeconds(5)));
@@ -370,7 +408,8 @@ namespace UnrealToolbox.Tests
 			Window? window = null;
 			Journey journey = Live();
 			RecordingCoordinator coordinator = new RecordingCoordinator();
-			using JourneyViewModel row = new JourneyViewModel(coordinator, journey);
+			string? openedLogId = null;
+			using JourneyViewModel row = new JourneyViewModel(coordinator, journey, openLog: id => openedLogId = id);
 			try
 			{
 				JourneyDetailView detail = new JourneyDetailView { DataContext = row };
@@ -416,7 +455,7 @@ namespace UnrealToolbox.Tests
 				Assert.True(log.IsEnabled);
 				Assert.NotNull(log.Command);
 				log.Command.Execute(null);
-				Assert.Equal(journey.Id, coordinator.OpenedLogId);
+				Assert.Equal(journey.Id, openedLogId);
 
 				foreach (OutputLine line in Fixture().Skip(21))
 				{
@@ -452,9 +491,17 @@ namespace UnrealToolbox.Tests
 		sealed class RecordingCoordinator : IUnrealOnboardCoordinator
 		{
 			public string? CancelledId { get; private set; }
-			public string? OpenedLogId { get; private set; }
 			public void Cancel(string journeyId) => CancelledId = journeyId;
-			public void OpenJourneyLogLocation(string journeyId) => OpenedLogId = journeyId;
+			public Task<OnboardInputDescription> DescribeInputsAsync(string identifier, CancellationToken ct) => throw new NotSupportedException();
+			public Task<OnboardInputDescription> DescribeInputsAsync(OnboardInputDraft draft, CancellationToken ct) => throw new NotSupportedException();
+			public Task<OnboardPreparationResult> PrepareAsync(OnboardInputDraft draft, CancellationToken ct) => throw new NotSupportedException();
+			public Journey Accept(PreparedOnboardOperation prepared, CancellationToken ct) => throw new NotSupportedException();
+			public OnboardInputDraft CreateRetryDraft(Journey journey) => throw new NotSupportedException();
+			public Task<JourneyResult> WaitForCompletionAsync(string journeyId, CancellationToken ct) => throw new NotSupportedException();
+			public Task<JourneyResult> CancelAsync(string journeyId, CancellationToken ct) => throw new NotSupportedException();
+			public Task StopAsync() => Task.CompletedTask;
+
+			public EpicGames.Core.DirectoryReference GetJourneyDirectory(string journeyId) => throw new NotSupportedException();
 			public IReadOnlyList<Journey> Active => Array.Empty<Journey>();
 			public event Action<Journey>? StateChanged { add { } remove { } }
 			public event Action? CatalogChanged { add { } remove { } }
@@ -463,7 +510,7 @@ namespace UnrealToolbox.Tests
 			public IReadOnlyList<JourneySummary> History => Array.Empty<JourneySummary>();
 			public Task RefreshHistoryAsync(CancellationToken ct) => Task.CompletedTask;
 			public Journey? LoadPastJourney(string journeyId) => null;
-			public void OpenJourneysRootLocation() { }
+			public EpicGames.Core.DirectoryReference GetJourneysRootDirectory() => throw new NotSupportedException();
 			public IReadOnlyCollection<string> Favorites => Array.Empty<string>();
 			public void SaveFavorites(IEnumerable<string> identifiers) { }
 			public bool DiscoverFeaturedExpanded { get; set; }

@@ -33,6 +33,9 @@ public sealed class ContainedLaunch : IAwaitableLaunchBlock
 	/// <summary>Optional output handling — a <see cref="MergedOutputBlock"/> or <see cref="SplitOutputBlock"/>.</summary>
 	public OutputBlock? Output { get; init; }
 
+	/// <summary>Closes standard input immediately so an unattended child receives EOF.</summary>
+	public bool CloseStandardInput { get; init; }
+
 	/// <summary>Creates a contained, awaitable launch.</summary>
 	/// <param name="executable">The executable path or name.</param>
 	/// <param name="arguments">Arguments passed to the executable.</param>
@@ -49,17 +52,32 @@ public sealed class ContainedLaunch : IAwaitableLaunchBlock
 	{
 		ManagedProcessGroup group = new ManagedProcessGroup(bKillOnJobClose: true);
 
-		ManagedProcess process;
+		ManagedProcess? process = null;
 		try
 		{
 			string commandLine = CommandLineArguments.Join(Arguments);
 			// No stderr target → ManagedProcess merges stderr into StdOutText; a stderr target → separate pipes.
 			ManagedProcessFlags flags = Output?.StdErr == null ? ManagedProcessFlags.MergeOutputPipes : ManagedProcessFlags.None;
 			process = new ManagedProcess(group, Executable, commandLine, WorkingDirectory?.FullName, null, ProcessPriorityClass.Normal, flags: flags);
+			if (CloseStandardInput)
+			{
+				process.StdIn.Close();
+			}
 		}
 		catch (Exception ex)
 		{
-			group.Dispose();   // don't leak the job object if the process never started
+			try
+			{
+				process?.Dispose();
+			}
+			catch (Exception cleanupFailure)
+			{
+				ex = new AggregateException(ex, cleanupFailure);
+			}
+			finally
+			{
+				group.Dispose();
+			}
 			throw ex is Win32Exception win32
 				&& (win32.NativeErrorCode == FileNotFoundErrorCode
 					|| (OperatingSystem.IsWindows() && win32.NativeErrorCode == WindowsPathNotFoundErrorCode))

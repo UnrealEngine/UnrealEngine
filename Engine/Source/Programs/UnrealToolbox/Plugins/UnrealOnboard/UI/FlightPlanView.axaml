@@ -12,7 +12,7 @@
   <!-- Type→view maps this view needs to render standalone (in the host window): the leg form sections and the
        resolved package's summary chip. Kept here (not only in the settings page) so the flight-plan window renders. -->
   <UserControl.DataTemplates>
-    <DataTemplate DataType="local:DeployLeg">
+    <DataTemplate DataType="local:DeployLegViewModel">
       <local:DeployLegView/>
     </DataTemplate>
     <DataTemplate DataType="local:BoardingPassParameterViewModel">
@@ -85,7 +85,7 @@
               <ItemsPanelTemplate><StackPanel Spacing="12"/></ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
-              <DataTemplate DataType="local:ResolvedLeg">
+              <DataTemplate DataType="local:FlightPlanLeg">
                 <ContentControl Content="{Binding Instance}"/>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
@@ -108,10 +108,11 @@
         <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0 0 8 0">
           <TextBlock Text="Checking workspace…" IsVisible="{Binding IsValidating}" TextWrapping="Wrap"/>
           <TextBlock Text="Checking workspace…" IsVisible="{Binding IsCheckingInputs}" TextWrapping="Wrap"/>
+          <TextBlock Text="{Binding InputDiscoveryMessage}" TextWrapping="Wrap" Foreground="{DynamicResource SystemFillColorCriticalBrush}"/>
           <TextBlock Text="{Binding InputValidationMessage}" TextWrapping="Wrap" Foreground="{DynamicResource SystemFillColorCriticalBrush}"/>
           <Button Content="Check again" Command="{Binding CheckInputsCommand}" IsVisible="{Binding ShowValidationRetry}"/>
         </StackPanel>
-        <Button Grid.Column="1" x:Name="CancelButton" Content="Cancel" Command="{Binding Cancel}"
+        <Button Grid.Column="1" x:Name="CancelButton" Content="Cancel" Command="{Binding CancelCommand}"
                 Background="Transparent" BorderThickness="0" Margin="0 0 8 0"/>
         <Button Grid.Column="2" x:Name="LaunchButton" Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanLaunch}" Classes="accent">
           <StackPanel Orientation="Horizontal" Spacing="6">

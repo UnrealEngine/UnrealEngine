@@ -2,9 +2,13 @@
 
 using System;
 using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using EpicGames.Horde;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Horde.Tools;
@@ -19,7 +23,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task Pinned_cache_directory_failure_uses_the_typed_service_error()
 		{
-			HordeToolService service = new HordeToolService(
+			await using HordeToolService service = new HordeToolService(
 				new NullHordeClientProvider(),
 				new FailingAppDirectories(),
 				NullLogger<HordeToolService>.Instance);
@@ -42,7 +46,7 @@ namespace UnrealToolbox.Tests
 				FileMode.Create,
 				FileAccess.ReadWrite,
 				FileShare.None);
-			HordeToolService service = new HordeToolService(
+			await using HordeToolService service = new HordeToolService(
 				new NullHordeClientProvider(),
 				dirs,
 				NullLogger<HordeToolService>.Instance);
@@ -63,7 +67,7 @@ namespace UnrealToolbox.Tests
 			string outsideName = Path.GetFileName(outsideRoot);
 			DirectoryReference escaped = new DirectoryReference(Path.Combine(outsideRoot, "deployment"));
 			DirectoryReference.CreateDirectory(escaped);
-			HordeToolService service = new HordeToolService(
+			await using HordeToolService service = new HordeToolService(
 				new NullHordeClientProvider(),
 				dirs,
 				NullLogger<HordeToolService>.Instance);
@@ -92,7 +96,7 @@ namespace UnrealToolbox.Tests
 		public async Task Cache_identifiers_reject_directory_reference_absolute_syntax()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			HordeToolService service = new HordeToolService(
+			await using HordeToolService service = new HordeToolService(
 				new NullHordeClientProvider(),
 				dirs,
 				NullLogger<HordeToolService>.Instance);
@@ -111,7 +115,7 @@ namespace UnrealToolbox.Tests
 		public async Task Cache_identifiers_reject_windows_normalization_aliases(bool deploymentAlias, string suffix)
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			HordeToolService service = new HordeToolService(
+			await using HordeToolService service = new HordeToolService(
 				new NullHordeClientProvider(),
 				dirs,
 				NullLogger<HordeToolService>.Instance);
@@ -127,7 +131,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task Reclaim_filesystem_failure_uses_the_typed_service_error()
 		{
-			HordeToolService service = new HordeToolService(
+			await using HordeToolService service = new HordeToolService(
 				new NullHordeClientProvider(),
 				new FailingAppDirectories(),
 				NullLogger<HordeToolService>.Instance);
@@ -153,7 +157,7 @@ namespace UnrealToolbox.Tests
 				FileMode.Create,
 				FileAccess.ReadWrite,
 				FileShare.None);
-			HordeToolService service = new HordeToolService(
+			await using HordeToolService service = new HordeToolService(
 				new NullHordeClientProvider(),
 				dirs,
 				NullLogger<HordeToolService>.Instance);
@@ -174,7 +178,7 @@ namespace UnrealToolbox.Tests
 			File.WriteAllText(Path.Combine(abandoned.FullName, "tool.exe"), "stale");
 			DirectoryReference active = DirectoryReference.Combine(dirs.GetCacheDirectory(), "deploy-tool-windows", "deployment.staging-active");
 			DirectoryReference.CreateDirectory(active);
-			HordeToolService service = new HordeToolService(
+			await using HordeToolService service = new HordeToolService(
 				new NullHordeClientProvider(),
 				dirs,
 				NullLogger<HordeToolService>.Instance);
@@ -193,12 +197,13 @@ namespace UnrealToolbox.Tests
 			using TempAppDirectories dirs = new TempAppDirectories();
 			DirectoryReference toolRoot = DirectoryReference.Combine(dirs.GetCacheDirectory(), "deploy-tool-windows");
 			DirectoryReference toolDir = DirectoryReference.Combine(toolRoot, "0123456789abcdef01234567");
+			using CancellationTokenSource caller = new CancellationTokenSource();
 			Exception operationFailure = cancelled
-				? new OperationCanceledException("Provisioning cancelled.")
+				? new OperationCanceledException("Provisioning cancelled.", caller.Token)
 				: new InvalidOperationException("Provisioning failed.");
-			FailingBlobRef content = new FailingBlobRef(toolRoot, operationFailure);
+			FailingBlobRef content = new FailingBlobRef(toolRoot, operationFailure, cancelled ? caller.Cancel : null);
 			FakeToolDeployment deployment = new FakeToolDeployment(content);
-			HordeToolService service = new HordeToolService(
+			await using HordeToolService service = new HordeToolService(
 				new NullHordeClientProvider(),
 				dirs,
 				NullLogger<HordeToolService>.Instance);
@@ -208,7 +213,7 @@ namespace UnrealToolbox.Tests
 				if (cancelled)
 				{
 					OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(() =>
-						service.ExtractAsync("deploy-tool-windows", deployment, toolRoot, toolDir, CancellationToken.None));
+						service.ExtractAsync("deploy-tool-windows", deployment, toolRoot, toolDir, caller.Token));
 					Assert.Same(operationFailure, exception);
 				}
 				else
@@ -217,10 +222,354 @@ namespace UnrealToolbox.Tests
 						service.ExtractAsync("deploy-tool-windows", deployment, toolRoot, toolDir, CancellationToken.None));
 					Assert.Same(operationFailure, exception.InnerException);
 				}
+				Assert.Equal(cancelled, caller.IsCancellationRequested);
 			}
 			finally
 			{
 				content.AllowCleanup();
+			}
+		}
+
+		[Theory]
+		[InlineData("cancelled", (int)HordeToolFailureKind.Unavailable)]
+		[InlineData("timeout", (int)HordeToolFailureKind.Unavailable)]
+		[InlineData("unauthorized", (int)HordeToolFailureKind.AuthenticationRequired)]
+		[InlineData("forbidden", (int)HordeToolFailureKind.AuthorizationDenied)]
+		public async Task Download_provider_failures_keep_their_typed_classification(string failureName, int expectedKind)
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			DirectoryReference toolRoot = DirectoryReference.Combine(dirs.GetCacheDirectory(), "deploy-tool-windows");
+			DirectoryReference toolDir = DirectoryReference.Combine(toolRoot, "0123456789abcdef01234567");
+			Exception failure = failureName switch
+			{
+				"cancelled" => new OperationCanceledException("Provider timeout"),
+				"timeout" => new TimeoutException("Provider timeout"),
+				_ => new HttpRequestException("Request failed", null,
+					failureName == "unauthorized" ? HttpStatusCode.Unauthorized : HttpStatusCode.Forbidden),
+			};
+			FailingBlobRef content = new FailingBlobRef(toolRoot, failure);
+			FakeToolDeployment deployment = new FakeToolDeployment(content);
+			await using HordeToolService service = new HordeToolService(new NullHordeClientProvider(), dirs, NullLogger<HordeToolService>.Instance);
+			try
+			{
+				HordeToolException exception = await Assert.ThrowsAsync<HordeToolException>(() =>
+					service.ExtractAsync("deploy-tool-windows", deployment, toolRoot, toolDir, CancellationToken.None));
+				Assert.Equal((HordeToolFailureKind)expectedKind, exception.Kind);
+				Assert.Same(failure, exception.InnerException);
+				Assert.DoesNotContain("Provider timeout", exception.Message, StringComparison.Ordinal);
+			}
+			finally
+			{
+				content.AllowCleanup();
+			}
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task Caller_cancellation_during_a_transport_failure_remains_cancelled(bool resolving, bool timeout)
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			using CancellationTokenSource caller = new CancellationTokenSource();
+			CancellationToken operationToken = default;
+			Exception failure = timeout ? new TimeoutException("Transport timed out during cancellation.") : new HttpRequestException("Transport failed during cancellation.");
+			HordeToolMarketplaceTests.FakeHordeClient client = new HordeToolMarketplaceTests.FakeHordeClient(true)
+			{
+				AccessTokenRequest = ct =>
+				{
+					operationToken = ct;
+					caller.Cancel();
+					return Task.FromException<string?>(failure);
+				}
+			};
+			RecordingHordeClientProvider provider = new RecordingHordeClientProvider(client);
+			await using HordeToolService service = new HordeToolService(provider, dirs, NullLogger<HordeToolService>.Instance);
+			Task request = resolving ? service.ResolveAsync("deploy-tool-windows", null, caller.Token) : service.CheckAvailabilityAsync("deploy-tool-windows", null, caller.Token);
+
+			OperationCanceledException exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
+
+			Assert.Equal(resolving ? operationToken : caller.Token, exception.CancellationToken);
+			if (resolving)
+			{
+				Assert.Same(failure, exception.InnerException);
+			}
+			Assert.True(request.IsCanceled);
+			await service.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.Equal(1, provider.DisposedReferenceCount);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task Caller_cancellation_during_a_download_transport_failure_remains_cancelled(bool timeout)
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			DirectoryReference toolRoot = DirectoryReference.Combine(dirs.GetCacheDirectory(), "deploy-tool-windows");
+			DirectoryReference toolDir = DirectoryReference.Combine(toolRoot, "0123456789abcdef01234567");
+			using CancellationTokenSource caller = new CancellationTokenSource();
+			Exception failure = timeout ? new TimeoutException("Download timed out during cancellation.") : new HttpRequestException("Download failed during cancellation.");
+			FailingBlobRef content = new FailingBlobRef(toolRoot, failure, caller.Cancel);
+			await using HordeToolService service = new HordeToolService(new NullHordeClientProvider(), dirs, NullLogger<HordeToolService>.Instance);
+			try
+			{
+				Task download = service.ExtractAsync("deploy-tool-windows", new FakeToolDeployment(content), toolRoot, toolDir, caller.Token);
+				OperationCanceledException exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => download);
+				Assert.Equal(caller.Token, exception.CancellationToken);
+				Assert.Same(failure, exception.InnerException);
+				Assert.True(download.IsCanceled);
+				Assert.False(DirectoryReference.Exists(toolDir));
+			}
+			finally
+			{
+				content.AllowCleanup();
+			}
+		}
+
+		[Fact]
+		public async Task Pinned_cache_hits_do_not_acquire_a_horde_reference()
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			DirectoryReference pinned = DirectoryReference.Combine(dirs.GetCacheDirectory(), "deploy-tool-windows", "deployment");
+			DirectoryReference.CreateDirectory(pinned);
+			File.WriteAllText(Path.Combine(pinned.FullName, ".horde-version"), "1.2.3");
+			RecordingHordeClientProvider provider = new RecordingHordeClientProvider();
+			await using HordeToolService service = new HordeToolService(provider, dirs, NullLogger<HordeToolService>.Instance);
+
+			await service.CheckAvailabilityAsync("deploy-tool-windows", "deployment", CancellationToken.None);
+			ResolvedTool resolved = await service.ResolveAsync("deploy-tool-windows", "deployment", CancellationToken.None);
+
+			Assert.Equal(pinned, resolved.Directory);
+			Assert.Equal("deployment", resolved.DeploymentId);
+			Assert.Equal("1.2.3", resolved.Version);
+			Assert.Equal(0, provider.NonInteractiveReferenceCount);
+			Assert.Equal(0, provider.AttendedReferenceCount);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task Remote_tool_requests_use_only_noninteractive_token_acquisition(bool resolving)
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			HordeToolMarketplaceTests.FakeHordeClient client = new HordeToolMarketplaceTests.FakeHordeClient(true);
+			RecordingHordeClientProvider provider = new RecordingHordeClientProvider(client);
+			await using HordeToolService service = new HordeToolService(provider, dirs, NullLogger<HordeToolService>.Instance);
+
+			HordeToolException exception = await Assert.ThrowsAsync<HordeToolException>(() => RequestAsync(service, resolving));
+
+			Assert.Equal(HordeToolFailureKind.MissingTool, exception.Kind);
+			Assert.False(Assert.Single(client.LoginInteractiveValues));
+			Assert.Equal(1, provider.NonInteractiveReferenceCount);
+			Assert.Equal(0, provider.AttendedReferenceCount);
+			Assert.Equal(1, provider.DisposedReferenceCount);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task An_absent_horde_connection_is_reported_as_unavailable(bool resolving)
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			await using HordeToolService service = new HordeToolService(new NullHordeClientProvider(), dirs, NullLogger<HordeToolService>.Instance);
+
+			HordeToolException exception = await Assert.ThrowsAsync<HordeToolException>(() => RequestAsync(service, resolving));
+
+			Assert.Equal(HordeToolFailureKind.Unavailable, exception.Kind);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task Unexpected_horde_client_failures_remain_typed_and_release_the_reference(bool resolving, bool invalidJson)
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			Exception failure = invalidJson ? new JsonException("Fixture response contents.") : new InvalidOperationException("Fixture client failure.");
+			HordeToolMarketplaceTests.FakeHordeClient client = new HordeToolMarketplaceTests.FakeHordeClient(true)
+			{
+				AccessTokenRequest = _ => Task.FromException<string?>(failure),
+			};
+			RecordingHordeClientProvider provider = new RecordingHordeClientProvider(client);
+			await using HordeToolService service = new HordeToolService(provider, dirs, NullLogger<HordeToolService>.Instance);
+
+			HordeToolException exception = await Assert.ThrowsAsync<HordeToolException>(() => RequestAsync(service, resolving));
+
+			Assert.Equal(HordeToolFailureKind.Failure, exception.Kind);
+			Assert.Same(failure, exception.InnerException);
+			Assert.DoesNotContain(failure.Message, exception.Message);
+			Assert.Equal(1, provider.DisposedReferenceCount);
+		}
+
+		[Theory]
+		[InlineData(HttpStatusCode.Unauthorized, (int)HordeToolFailureKind.AuthenticationRequired)]
+		[InlineData(HttpStatusCode.Forbidden, (int)HordeToolFailureKind.AuthorizationDenied)]
+		[InlineData(HttpStatusCode.NotFound, (int)HordeToolFailureKind.MissingTool)]
+		[InlineData(HttpStatusCode.RequestTimeout, (int)HordeToolFailureKind.Unavailable)]
+		[InlineData(HttpStatusCode.TooManyRequests, (int)HordeToolFailureKind.Unavailable)]
+		[InlineData(null, (int)HordeToolFailureKind.Unavailable)]
+		[InlineData(HttpStatusCode.InternalServerError, (int)HordeToolFailureKind.Unavailable)]
+		[InlineData(HttpStatusCode.ServiceUnavailable, (int)HordeToolFailureKind.Unavailable)]
+		[InlineData(HttpStatusCode.BadRequest, (int)HordeToolFailureKind.Failure)]
+		public async Task Verified_http_failures_preserve_their_service_classification(HttpStatusCode? status, int expectedKind)
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			HttpRequestException failure = new HttpRequestException("Fixture request failed.", null, status);
+			HordeToolMarketplaceTests.FakeHordeClient client = new HordeToolMarketplaceTests.FakeHordeClient(true)
+			{
+				AccessTokenRequest = _ => Task.FromException<string?>(failure)
+			};
+			RecordingHordeClientProvider provider = new RecordingHordeClientProvider(client);
+			await using HordeToolService service = new HordeToolService(provider, dirs, NullLogger<HordeToolService>.Instance);
+
+			HordeToolException exception = await Assert.ThrowsAsync<HordeToolException>(() =>
+				service.CheckAvailabilityAsync("deploy-tool-windows", null, CancellationToken.None));
+
+			Assert.Equal((HordeToolFailureKind)expectedKind, exception.Kind);
+			Assert.Same(failure, exception.InnerException);
+			Assert.Equal(1, provider.DisposedReferenceCount);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task Request_timeouts_return_unavailable_without_becoming_caller_cancellation(bool resolving)
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			Exception failure = new TaskCanceledException("Fixture timeout", new TimeoutException());
+			HordeToolMarketplaceTests.FakeHordeClient client = new HordeToolMarketplaceTests.FakeHordeClient(true)
+			{
+				AccessTokenRequest = _ => Task.FromException<string?>(failure)
+			};
+			RecordingHordeClientProvider provider = new RecordingHordeClientProvider(client);
+			await using HordeToolService service = new HordeToolService(provider, dirs, NullLogger<HordeToolService>.Instance);
+
+			HordeToolException exception = await Assert.ThrowsAsync<HordeToolException>(() => RequestAsync(service, resolving));
+
+			Assert.Equal(HordeToolFailureKind.Unavailable, exception.Kind);
+			Assert.Same(failure, exception.InnerException);
+			Assert.Equal(1, provider.DisposedReferenceCount);
+		}
+
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public async Task Shutdown_retains_underlying_horde_work_and_disposes_its_reference(bool resolving, bool cancelCaller)
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			using CancellationTokenSource caller = new CancellationTokenSource();
+			TaskCompletionSource entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource cleanup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			HordeToolMarketplaceTests.FakeHordeClient client = new HordeToolMarketplaceTests.FakeHordeClient(true)
+			{
+				AccessTokenRequest = async ct =>
+				{
+					using CancellationTokenRegistration registration = ct.Register(() => cancelled.TrySetResult());
+					entered.TrySetResult();
+					await cleanup.Task;
+					ct.ThrowIfCancellationRequested();
+					return "fixture-token";
+				}
+			};
+			RecordingHordeClientProvider provider = new RecordingHordeClientProvider(client);
+			await using HordeToolService service = new HordeToolService(provider, dirs, NullLogger<HordeToolService>.Instance);
+			Task request = resolving
+				? service.ResolveAsync("deploy-tool-windows", null, caller.Token)
+				: service.CheckAvailabilityAsync("deploy-tool-windows", null, caller.Token);
+			await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			if (cancelCaller)
+			{
+				caller.Cancel();
+			}
+			Task stopping = service.StopAsync();
+			try
+			{
+				await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				if (cancelCaller && !resolving)
+				{
+					await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request.WaitAsync(TimeSpan.FromSeconds(5)));
+				}
+				else
+				{
+					Assert.False(request.IsCompleted);
+				}
+				Assert.False(stopping.IsCompleted);
+				Assert.Equal(0, provider.DisposedReferenceCount);
+				await Assert.ThrowsAsync<ObjectDisposedException>(() => service.CheckAvailabilityAsync("deploy-tool-windows", null, CancellationToken.None));
+			}
+			finally
+			{
+				cleanup.TrySetResult();
+			}
+			await stopping.WaitAsync(TimeSpan.FromSeconds(5));
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Equal(1, provider.DisposedReferenceCount);
+			Assert.Equal(1, provider.NonInteractiveReferenceCount);
+			Assert.Equal(0, provider.AttendedReferenceCount);
+			Assert.Same(stopping, service.StopAsync());
+		}
+
+		static Task RequestAsync(HordeToolService service, bool resolving)
+			=> resolving
+				? service.ResolveAsync("deploy-tool-windows", null, CancellationToken.None)
+				: service.CheckAvailabilityAsync("deploy-tool-windows", null, CancellationToken.None);
+
+		sealed class RecordingHordeClientProvider : IHordeClientProvider
+		{
+			readonly IHordeClient? _client;
+			int _attendedReferences;
+			int _nonInteractiveReferences;
+			int _disposedReferences;
+
+			public int AttendedReferenceCount => Volatile.Read(ref _attendedReferences);
+			public int NonInteractiveReferenceCount => Volatile.Read(ref _nonInteractiveReferences);
+			public int DisposedReferenceCount => Volatile.Read(ref _disposedReferences);
+			public event Action? OnStateChanged { add { } remove { } }
+			public event Action? OnAccessTokenStateChanged { add { } remove { } }
+
+			public RecordingHordeClientProvider(IHordeClient? client = null) => _client = client;
+
+			public void Reset() => throw new InvalidOperationException("Tool requests must not reset attended authentication.");
+
+			public IHordeClientRef GetClientRef()
+			{
+				Interlocked.Increment(ref _attendedReferences);
+				return CreateReference();
+			}
+
+			public IHordeClientRef GetNonInteractiveClientRef()
+			{
+				Interlocked.Increment(ref _nonInteractiveReferences);
+				return CreateReference();
+			}
+
+			IHordeClientRef CreateReference()
+				=> new RecordingClientRef(_client ?? throw new InvalidOperationException("Unexpected Horde acquisition for a cached deployment."), this);
+
+			sealed class RecordingClientRef : IHordeClientRef
+			{
+				readonly RecordingHordeClientProvider _owner;
+				int _disposed;
+				public IHordeClient Client { get; }
+
+				public RecordingClientRef(IHordeClient client, RecordingHordeClientProvider owner)
+				{
+					Client = client;
+					_owner = owner;
+				}
+
+				public void Dispose()
+				{
+					if (Interlocked.Exchange(ref _disposed, 1) == 0)
+					{
+						Interlocked.Increment(ref _owner._disposedReferences);
+					}
+				}
 			}
 		}
 
@@ -246,15 +595,17 @@ namespace UnrealToolbox.Tests
 		{
 			readonly DirectoryReference _toolRoot;
 			readonly Exception _failure;
+			readonly Action? _beforeFailure;
 			string? _lockedFile;
 
 			public BlobSerializerOptions? SerializerOptions => null;
 			public IBlobRef Innermost => this;
 
-			public FailingBlobRef(DirectoryReference toolRoot, Exception failure)
+			public FailingBlobRef(DirectoryReference toolRoot, Exception failure, Action? beforeFailure = null)
 			{
 				_toolRoot = toolRoot;
 				_failure = failure;
+				_beforeFailure = beforeFailure;
 			}
 
 			public ValueTask FlushAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
@@ -265,6 +616,7 @@ namespace UnrealToolbox.Tests
 				_lockedFile = Path.Combine(staging.FullName, "locked.txt");
 				File.WriteAllText(_lockedFile, "locked");
 				File.SetAttributes(_lockedFile, FileAttributes.ReadOnly);
+				_beforeFailure?.Invoke();
 				return ValueTask.FromException<BlobData>(_failure);
 			}
 

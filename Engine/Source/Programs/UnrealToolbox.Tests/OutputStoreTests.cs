@@ -25,7 +25,7 @@ namespace UnrealToolbox.Tests
 
 		// Accumulates what each snapshot brings that the caller has not already taken — how every real subscriber reads.
 		static IDisposable Accumulate(OutputStore store, List<OutputLine> into)
-			=> store.Subscribe(snapshot =>
+			=> store.SubscribeInline(snapshot =>
 			{
 				lock (into)
 				{
@@ -37,14 +37,14 @@ namespace UnrealToolbox.Tests
 			});
 
 		[Fact]
-		public void A_subscriber_is_handed_the_current_snapshot_synchronously_as_it_subscribes()
+		public void An_inline_adapter_receives_the_current_snapshot_synchronously()
 		{
 			OutputStore store = Empty();
 			store.Publish(Line("first"));
 			store.Publish(Line("second"));
 
 			List<IReadOnlyList<OutputLine>> snapshots = new List<IReadOnlyList<OutputLine>>();
-			using IDisposable subscription = store.Subscribe(snapshots.Add);
+			using IDisposable subscription = store.SubscribeInline(snapshots.Add);
 
 			// Subscribing is itself a delivery — the whole output so far, not only what comes after.
 			IReadOnlyList<OutputLine> seed = Assert.Single(snapshots);
@@ -67,15 +67,15 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void Every_subscriber_is_handed_the_whole_snapshot_on_every_line()
+		public void Inline_adapters_receive_every_full_snapshot()
 		{
 			OutputStore store = Empty();
 			List<IReadOnlyList<OutputLine>> first = new List<IReadOnlyList<OutputLine>>();
 			List<IReadOnlyList<OutputLine>> second = new List<IReadOnlyList<OutputLine>>();
 
-			using IDisposable firstSubscription = store.Subscribe(first.Add);
+			using IDisposable firstSubscription = store.SubscribeInline(first.Add);
 			store.Publish(Line("a"));
-			using IDisposable secondSubscription = store.Subscribe(second.Add);
+			using IDisposable secondSubscription = store.SubscribeInline(second.Add);
 			store.Publish(Line("b"));
 
 			// One subscriber's reading never rations another's: each snapshot is the whole output, whenever the subscriber
@@ -93,7 +93,7 @@ namespace UnrealToolbox.Tests
 			store.Publish(Line("first"));
 
 			IReadOnlyList<OutputLine>? taken = null;
-			using IDisposable subscription = store.Subscribe(snapshot => taken ??= snapshot);
+			using IDisposable subscription = store.SubscribeInline(snapshot => taken ??= snapshot);
 
 			store.Publish(Line("second"));
 
@@ -143,8 +143,8 @@ namespace UnrealToolbox.Tests
 			int deliveries = 0;
 			void OnSnapshot(IReadOnlyList<OutputLine> snapshot) => deliveries++;
 
-			IDisposable first = store.Subscribe(OnSnapshot);
-			using IDisposable second = store.Subscribe(OnSnapshot);
+			IDisposable first = store.SubscribeInline(OnSnapshot);
+			using IDisposable second = store.SubscribeInline(OnSnapshot);
 			deliveries = 0;
 
 			store.Publish(Line("a"));
@@ -156,14 +156,14 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void WhenIdle_runs_its_handler_at_once_on_a_store_nothing_is_reading()
+		public void An_inline_idle_handler_runs_at_once_when_nothing_is_reading()
 		{
 			OutputStore store = Empty();
 			store.Publish(Line("from a run nobody watched"));
 
 			// No reader to wait for, so there is nothing to wait for: the handler runs synchronously, inside the call.
 			int idle = 0;
-			store.WhenIdle(() => idle++);
+			store.WhenIdleInline(() => idle++);
 
 			Assert.Equal(1, idle);
 		}
@@ -172,11 +172,11 @@ namespace UnrealToolbox.Tests
 		public void WhenIdle_waits_for_the_last_subscriber_to_release()
 		{
 			OutputStore store = Empty();
-			IDisposable first = store.Subscribe(_ => { });
-			IDisposable second = store.Subscribe(_ => { });
+			IDisposable first = store.SubscribeInline(_ => { });
+			IDisposable second = store.SubscribeInline(_ => { });
 
 			int idle = 0;
-			store.WhenIdle(() => idle++);
+			store.WhenIdleInline(() => idle++);
 			Assert.Equal(0, idle);
 
 			store.Publish(Line("a"));
@@ -194,10 +194,10 @@ namespace UnrealToolbox.Tests
 		public void WhenIdle_runs_its_handler_exactly_once()
 		{
 			OutputStore store = Empty();
-			IDisposable subscription = store.Subscribe(_ => { });
+			IDisposable subscription = store.SubscribeInline(_ => { });
 
 			int idle = 0;
-			store.WhenIdle(() => idle++);
+			store.WhenIdleInline(() => idle++);
 
 			subscription.Dispose();
 			Assert.Equal(1, idle);
@@ -207,7 +207,7 @@ namespace UnrealToolbox.Tests
 			subscription.Dispose();
 			Assert.Equal(1, idle);
 
-			store.Subscribe(_ => { }).Dispose();
+			store.SubscribeInline(_ => { }).Dispose();
 			Assert.Equal(1, idle);
 		}
 
@@ -215,11 +215,11 @@ namespace UnrealToolbox.Tests
 		public void Every_handler_waiting_on_the_store_runs_when_it_goes_idle()
 		{
 			OutputStore store = Empty();
-			IDisposable subscription = store.Subscribe(_ => { });
+			IDisposable subscription = store.SubscribeInline(_ => { });
 
 			List<string> ran = new List<string>();
-			store.WhenIdle(() => ran.Add("first"));
-			store.WhenIdle(() => ran.Add("second"));
+			store.WhenIdleInline(() => ran.Add("first"));
+			store.WhenIdleInline(() => ran.Add("second"));
 			Assert.Empty(ran);
 
 			subscription.Dispose();
@@ -231,17 +231,17 @@ namespace UnrealToolbox.Tests
 		public void A_handler_registered_after_the_store_went_idle_runs_at_once()
 		{
 			OutputStore store = Empty();
-			IDisposable subscription = store.Subscribe(_ => { });
+			IDisposable subscription = store.SubscribeInline(_ => { });
 
 			int first = 0;
-			store.WhenIdle(() => first++);
+			store.WhenIdleInline(() => first++);
 			subscription.Dispose();
 			Assert.Equal(1, first);
 
 			// The store is idle again from the next caller's point of view — there is no "already fired" state for it to
 			// fall into and never hear back from.
 			int second = 0;
-			store.WhenIdle(() => second++);
+			store.WhenIdleInline(() => second++);
 			Assert.Equal(1, second);
 		}
 
@@ -249,14 +249,14 @@ namespace UnrealToolbox.Tests
 		public void A_deferred_idle_handler_runs_outside_the_stores_lock()
 		{
 			OutputStore store = Empty();
-			IDisposable subscription = store.Subscribe(_ => { });
+			IDisposable subscription = store.SubscribeInline(_ => { });
 
 			// The handler is the owner releasing whatever holds the store, so it does unbounded work while another thread
 			// is still free to use the store. Run under the lock, the publish below could not complete and this waits out
 			// its timeout.
 			bool handlerRan = false;
 			bool otherThreadGotThrough = false;
-			store.WhenIdle(() =>
+			store.WhenIdleInline(() =>
 			{
 				handlerRan = true;
 				Task concurrent = Task.Run(() => store.Publish(Line("from another thread")));
@@ -279,7 +279,7 @@ namespace UnrealToolbox.Tests
 			// its lock while it does so.
 			bool handlerRan = false;
 			bool otherThreadGotThrough = false;
-			store.WhenIdle(() =>
+			store.WhenIdleInline(() =>
 			{
 				handlerRan = true;
 				Task concurrent = Task.Run(() => store.Publish(Line("from another thread")));
@@ -343,5 +343,219 @@ namespace UnrealToolbox.Tests
 				subscription?.Dispose();
 			}
 		}
+		[Fact]
+		public async Task A_public_subscriber_receives_the_current_snapshot_without_running_inline()
+		{
+			OutputStore store = new OutputStore(new[] { Line("seed") });
+			using ThreadLocal<bool> subscribing = new ThreadLocal<bool>();
+			subscribing.Value = true;
+			TaskCompletionSource<(IReadOnlyList<OutputLine> Lines, bool Inline)> delivered = new TaskCompletionSource<(IReadOnlyList<OutputLine>, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
+			using IDisposable subscription = store.Subscribe(lines => delivered.TrySetResult((lines, subscribing.Value)));
+			subscribing.Value = false;
+			(IReadOnlyList<OutputLine> lines, bool inline) = await delivered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.Equal("seed", Assert.Single(lines).Text);
+			Assert.False(inline);
+		}
+
+		[Fact]
+		public async Task A_blocked_public_subscriber_does_not_block_publishing_or_another_subscriber()
+		{
+			OutputStore store = Empty();
+			TaskCompletionSource entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<IReadOnlyList<OutputLine>> final = new TaskCompletionSource<IReadOnlyList<OutputLine>>(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using IDisposable blocked = store.Subscribe(_ =>
+			{
+				entered.TrySetResult();
+				release.Task.Wait(TimeSpan.FromSeconds(10));
+				exited.TrySetResult();
+			});
+			using IDisposable healthy = store.Subscribe(lines =>
+			{
+				if (lines.Count == 2000)
+				{
+					final.TrySetResult(lines);
+				}
+			});
+			Exception? testFailure = null;
+			try
+			{
+				await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await Task.Run(() =>
+				{
+					for (int index = 0; index < 2000; index++)
+					{
+						store.Publish(Line($"line {index}"));
+					}
+				}).WaitAsync(TimeSpan.FromSeconds(5));
+				IReadOnlyList<OutputLine> lines = await final.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Equal(Enumerable.Range(0, 2000).Select(index => $"line {index}"), lines.Select(line => line.Text));
+				blocked.Dispose();
+			}
+			catch (Exception exception)
+			{
+				testFailure = exception;
+				throw;
+			}
+			finally
+			{
+				release.TrySetResult();
+				try
+				{
+					await exited.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+				catch (Exception cleanupFailure) when (testFailure != null)
+				{
+					throw new AggregateException("The test and its callback cleanup both failed.", testFailure, cleanupFailure);
+				}
+			}
+		}
+
+		[Fact]
+		public async Task Disposing_a_public_subscription_defers_owner_release_until_its_active_callback_ends()
+		{
+			OutputStore store = Empty();
+			TaskCompletionSource entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using ManualResetEventSlim release = new ManualResetEventSlim();
+			int deliveries = 0;
+			using IDisposable subscription = store.Subscribe(_ =>
+			{
+				Interlocked.Increment(ref deliveries);
+				entered.TrySetResult();
+				release.Wait(TimeSpan.FromSeconds(10));
+			});
+			try
+			{
+				await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				store.WhenIdleInline(() => idle.TrySetResult());
+				await Task.Run(subscription.Dispose).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.False(idle.Task.IsCompleted);
+				store.Publish(Line("pending delivery is discarded"));
+			}
+			finally
+			{
+				release.Set();
+			}
+			await idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.Equal(1, Volatile.Read(ref deliveries));
+		}
+
+		[Fact]
+		public async Task A_public_callback_can_publish_and_dispose_itself_without_blocking_owner_release()
+		{
+			OutputStore store = Empty();
+			TaskCompletionSource finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using ManualResetEventSlim registered = new ManualResetEventSlim();
+			IDisposable? subscription = null;
+			subscription = store.Subscribe(_ =>
+			{
+				registered.Wait(TimeSpan.FromSeconds(10));
+				store.Publish(Line("published by callback"));
+				subscription!.Dispose();
+				finished.TrySetResult();
+			});
+			store.WhenIdleInline(() => idle.TrySetResult());
+			registered.Set();
+			try
+			{
+				await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Equal("published by callback", Assert.Single(store.Snapshot).Text);
+			}
+			finally
+			{
+				subscription.Dispose();
+			}
+		}
+
+		[Fact]
+		public async Task Throwing_initial_and_idle_observers_are_isolated_and_logged()
+		{
+			ObserverLogger logger = new ObserverLogger();
+			OutputStore store = new OutputStore(Array.Empty<OutputLine>(), logger);
+			using IDisposable throwing = store.Subscribe(_ => throw new InvalidOperationException("observer fixture"));
+			await logger.Warnings.WaitAsync(TimeSpan.FromSeconds(5));
+			TaskCompletionSource delivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using IDisposable healthy = store.Subscribe(lines =>
+			{
+				if (lines.Count == 1)
+				{
+					delivered.TrySetResult();
+				}
+			});
+			store.Publish(Line("continues"));
+			await delivered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			throwing.Dispose();
+			healthy.Dispose();
+			store.WhenIdle(() => throw new InvalidOperationException("idle fixture"));
+			await logger.IdleWarning.WaitAsync(TimeSpan.FromSeconds(5));
+		}
+
+		[Fact]
+		public async Task A_blocked_public_idle_callback_does_not_block_subscription_disposal()
+		{
+			OutputStore store = Empty();
+			IDisposable subscription = store.Subscribe(_ => { });
+			TaskCompletionSource entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			store.WhenIdle(() =>
+			{
+				entered.TrySetResult();
+				release.Task.Wait(TimeSpan.FromSeconds(10));
+				exited.TrySetResult();
+			});
+			Exception? testFailure = null;
+			try
+			{
+				await Task.Run(subscription.Dispose).WaitAsync(TimeSpan.FromSeconds(5));
+				await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				store.Publish(Line("still writable"));
+				Assert.Single(store.Snapshot);
+			}
+			catch (Exception exception)
+			{
+				testFailure = exception;
+				throw;
+			}
+			finally
+			{
+				release.TrySetResult();
+				try
+				{
+					await exited.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+				catch (Exception cleanupFailure) when (testFailure != null)
+				{
+					throw new AggregateException("The test and its callback cleanup both failed.", testFailure, cleanupFailure);
+				}
+			}
+		}
+
+		sealed class ObserverLogger : Microsoft.Extensions.Logging.ILogger
+		{
+			readonly TaskCompletionSource _warnings = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource _idleWarning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			public Task Warnings => _warnings.Task;
+			public Task IdleWarning => _idleWarning.Task;
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+			public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+			public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId,
+				TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+			{
+				if (logLevel >= Microsoft.Extensions.Logging.LogLevel.Warning)
+				{
+					_warnings.TrySetResult();
+					if (exception?.Message == "idle fixture")
+					{
+						_idleWarning.TrySetResult();
+					}
+				}
+			}
+		}
+
 	}
 }

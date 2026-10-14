@@ -24,22 +24,43 @@ namespace UnrealToolbox.Tests
 		{
 			using CancellationTokenSource cancellation = new CancellationTokenSource();
 			TaskCompletionSource<IPerforceConnection> connectionReady = new TaskCompletionSource<IPerforceConnection>(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			FakeConnection connection = new FakeConnection();
-			P4WorkspaceProvider provider = new P4WorkspaceProvider(NullLogger<P4WorkspaceProvider>.Instance, (_, _) => connectionReady.Task);
-			Task<P4WorkspaceValidation> checking = provider.ValidateWorkspaceAsync(null, null, "workspace", WorkspaceRoot, null, cancellation.Token);
-			Assert.False(checking.IsCompleted);
-
-			cancellation.Cancel();
+			P4WorkspaceProvider provider = new P4WorkspaceProvider(NullLogger<P4WorkspaceProvider>.Instance, (_, _) =>
+			{
+				entered.TrySetResult();
+				return connectionReady.Task;
+			});
+			Exception? testFailure = null;
 			try
 			{
+				Task<P4WorkspaceValidation> checking = provider.ValidateWorkspaceAsync(null, null, "workspace", WorkspaceRoot, null, cancellation.Token);
+				await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.False(checking.IsCompleted);
+
+				cancellation.Cancel();
 				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => checking.WaitAsync(TimeSpan.FromSeconds(5)));
+				connectionReady.TrySetResult(connection);
+				await connection.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Empty(connection.Commands);
+			}
+			catch (Exception exception)
+			{
+				testFailure = exception;
+				throw;
 			}
 			finally
 			{
-				connectionReady.SetResult(connection);
+				connectionReady.TrySetResult(connection);
+				try
+				{
+					await provider.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+				}
+				catch (Exception cleanupFailure) when (testFailure != null)
+				{
+					throw new AggregateException("The test and its provider cleanup both failed.", testFailure, cleanupFailure);
+				}
 			}
-			await connection.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-			Assert.Empty(connection.Commands);
 		}
 
 		[Theory]
@@ -51,7 +72,8 @@ namespace UnrealToolbox.Tests
 			{
 				Info = infoUser == null ? Record(("clientHost", "HOST")) : Record(("userName", infoUser), ("clientHost", "HOST"))
 			};
-			P4WorkspaceValidation result = await Provider(connection).ValidateWorkspaceAsync("ssl:chosen:1666", "user", "workspace", WorkspaceRoot, null, CancellationToken.None);
+			await using P4WorkspaceProvider provider = Provider(connection);
+			P4WorkspaceValidation result = await provider.ValidateWorkspaceAsync("ssl:chosen:1666", "user", "workspace", WorkspaceRoot, null, CancellationToken.None);
 			Assert.True(result.IsValid);
 			Assert.Equal(("ssl:chosen:1666", "user"), connection.RequestedConnection);
 			IReadOnlyList<string> arguments = Assert.Single(connection.Commands, entry => entry.Command == "clients" && entry.Arguments.Contains("-u")).Arguments;
@@ -70,7 +92,8 @@ namespace UnrealToolbox.Tests
 			{
 				Clients = WorkspaceRecord(host)
 			};
-			P4WorkspaceValidation result = await Provider(connection).ValidateWorkspaceAsync("ssl:chosen:1666", "user", "workspace", WorkspaceRoot, null, CancellationToken.None);
+			await using P4WorkspaceProvider provider = Provider(connection);
+			P4WorkspaceValidation result = await provider.ValidateWorkspaceAsync("ssl:chosen:1666", "user", "workspace", WorkspaceRoot, null, CancellationToken.None);
 			if (conflicts)
 			{
 				Assert.Contains("overlaps workspace 'other-workspace'", result.Message);
@@ -89,16 +112,32 @@ namespace UnrealToolbox.Tests
 				Info = Record(("userName", "resolved-user"), ("clientHost", "HOST")),
 				Clients = WorkspaceRecord("HOST")
 			};
-			P4Workspace workspace = Assert.Single((await Provider(connection).GetWorkspacesAsync(null, null, CancellationToken.None)).Workspaces);
+			await using P4WorkspaceProvider provider = Provider(connection);
+			P4Workspace workspace = Assert.Single((await provider.GetWorkspacesAsync(null, null, CancellationToken.None)).Workspaces);
 			Assert.Equal("ssl:chosen:1666", workspace.Port);
 			Assert.Equal("resolved-user", workspace.User);
 			Assert.Equal("other-workspace", workspace.Name);
 		}
 
+		[Theory]
+		[InlineData("sensitive", false)]
+		[InlineData("insensitive", true)]
+		[InlineData("hybrid", true)]
+		public async Task Workspace_listing_reports_the_servers_identity_case_handling(string caseHandling, bool ignoreCase)
+		{
+			FakeConnection connection = new FakeConnection { Info = Record(("caseHandling", caseHandling)) };
+			await using P4WorkspaceProvider provider = Provider(connection);
+
+			P4WorkspaceList result = await provider.GetWorkspacesAsync(null, null, CancellationToken.None);
+
+			Assert.Equal(ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal, result.NameComparison);
+		}
+
 		[Fact]
 		public async Task An_empty_workspace_result_still_reports_the_resolved_connection()
 		{
-			P4WorkspaceList result = await Provider(new FakeConnection()).GetWorkspacesAsync(null, null, CancellationToken.None);
+			await using P4WorkspaceProvider provider = Provider(new FakeConnection());
+			P4WorkspaceList result = await provider.GetWorkspacesAsync(null, null, CancellationToken.None);
 			Assert.Empty(result.Workspaces);
 			Assert.Equal("ssl:chosen:1666", result.Port);
 			Assert.Equal("user", result.User);
@@ -107,7 +146,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task A_failed_workspace_query_does_not_report_an_empty_success()
 		{
-			P4WorkspaceProvider provider = new P4WorkspaceProvider(NullLogger<P4WorkspaceProvider>.Instance,
+			await using P4WorkspaceProvider provider = new P4WorkspaceProvider(NullLogger<P4WorkspaceProvider>.Instance,
 				(_, _) => throw new InvalidOperationException("Fixture unavailable."));
 			await Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetWorkspacesAsync(null, null, CancellationToken.None));
 		}
@@ -128,7 +167,8 @@ namespace UnrealToolbox.Tests
 				Opened = Enumerable.Range(0, openedCount).SelectMany(index => Record(("depotFile", $"//Fixture/Main/File{index}.txt"),
 					("user", "user"), ("client", "workspace"), ("action", "edit"))).ToArray()
 			};
-			P4WorkspaceValidation result = await Provider(connection).ValidateWorkspaceAsync("ssl:chosen:1666", "user",
+			await using P4WorkspaceProvider provider = Provider(connection);
+			P4WorkspaceValidation result = await provider.ValidateWorkspaceAsync("ssl:chosen:1666", "user",
 				"workspace", WorkspaceRoot, targetStream, CancellationToken.None);
 
 			Assert.Equal(allowed, result.IsValid);
@@ -163,7 +203,8 @@ namespace UnrealToolbox.Tests
 				Clients = ExistingWorkspaceRecord("//Fixture/Main"),
 				Opened = Record(("depotFile", "//Fixture/Main/File.txt"), ("user", "user"), ("client", "workspace"), ("action", "edit"))
 			};
-			P4WorkspaceValidation result = await Provider(connection).ValidateWorkspaceAsync("ssl:chosen:1666", "user",
+			await using P4WorkspaceProvider provider = Provider(connection);
+			P4WorkspaceValidation result = await provider.ValidateWorkspaceAsync("ssl:chosen:1666", "user",
 				"workspace", WorkspaceRoot, "//fixture/main", CancellationToken.None);
 			Assert.Equal(allowed, result.IsValid);
 			Assert.Equal(!allowed, connection.Commands.Any(entry => entry.Command == "opened"));
@@ -181,7 +222,8 @@ namespace UnrealToolbox.Tests
 				Clients = ExistingWorkspaceRecord("//Fixture/Main")
 			};
 			string root = reuses ? WorkspaceRoot : WorkspaceRoot + "-different";
-			P4WorkspaceValidation result = await Provider(connection).ValidateWorkspaceAsync("ssl:chosen:1666", "user",
+			await using P4WorkspaceProvider provider = Provider(connection);
+			P4WorkspaceValidation result = await provider.ValidateWorkspaceAsync("ssl:chosen:1666", "user",
 				"Workspace", root, "//Fixture/Main", CancellationToken.None);
 			Assert.True(result.IsValid);
 			Assert.Equal(reuses, result.Workspace != null);
@@ -192,7 +234,8 @@ namespace UnrealToolbox.Tests
 		public async Task An_unavailable_opened_file_check_does_not_allow_a_stream_change()
 		{
 			FakeConnection connection = new FakeConnection { Clients = ExistingWorkspaceRecord("//Fixture/Main"), OpenedUnavailable = true };
-			P4WorkspaceValidation result = await Provider(connection).ValidateWorkspaceAsync("ssl:chosen:1666", "user",
+			await using P4WorkspaceProvider provider = Provider(connection);
+			P4WorkspaceValidation result = await provider.ValidateWorkspaceAsync("ssl:chosen:1666", "user",
 				"workspace", WorkspaceRoot, "//Fixture/Release", CancellationToken.None);
 			Assert.False(result.IsValid);
 			Assert.Contains("Could not verify", result.Message);
@@ -204,7 +247,8 @@ namespace UnrealToolbox.Tests
 		public async Task A_typed_name_cannot_silently_repurpose_another_user_or_machines_workspace(string owner, string host)
 		{
 			FakeConnection connection = new FakeConnection { MatchingClients = ExistingWorkspaceRecord("//Fixture/Main", owner, host) };
-			P4WorkspaceValidation result = await Provider(connection).ValidateWorkspaceAsync("ssl:chosen:1666", "user",
+			await using P4WorkspaceProvider provider = Provider(connection);
+			P4WorkspaceValidation result = await provider.ValidateWorkspaceAsync("ssl:chosen:1666", "user",
 				"workspace", WorkspaceRoot, "//Fixture/Release", CancellationToken.None);
 			Assert.False(result.IsValid);
 			Assert.Contains("another user or machine", result.Message);
@@ -229,7 +273,8 @@ namespace UnrealToolbox.Tests
 				Clients = exactNameLookup ? Array.Empty<byte>() : workspace,
 				MatchingClients = exactNameLookup ? workspace : Array.Empty<byte>()
 			};
-			P4WorkspaceValidation result = await Provider(connection).ValidateWorkspaceAsync("ssl:chosen:1666", "user",
+			await using P4WorkspaceProvider provider = Provider(connection);
+			P4WorkspaceValidation result = await provider.ValidateWorkspaceAsync("ssl:chosen:1666", "user",
 				"workspace", WorkspaceRoot, "//Fixture/Release", CancellationToken.None);
 			Assert.Equal(allowed, result.IsValid);
 			Assert.Equal(allowed, connection.Commands.Any(entry => entry.Command == "opened"));
@@ -237,6 +282,97 @@ namespace UnrealToolbox.Tests
 			{
 				Assert.Contains("different Perforce server", result.Message);
 				Assert.Null(result.Workspace);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task Shutdown_waits_for_native_connection_creation_and_disposal(bool execution)
+		{
+			TaskCompletionSource entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<IPerforceConnection> connectionReady = new TaskCompletionSource<IPerforceConnection>(TaskCreationOptions.RunContinuationsAsynchronously);
+			FakeConnection connection = new FakeConnection();
+			P4WorkspaceProvider provider = new P4WorkspaceProvider(NullLogger<P4WorkspaceProvider>.Instance, (_, _) =>
+			{
+				entered.TrySetResult();
+				return connectionReady.Task;
+			});
+			Exception? testFailure = null;
+			try
+			{
+				Task<P4WorkspaceValidation> checking = execution
+					? provider.ValidateWorkspaceForExecutionAsync(null, null, "workspace", WorkspaceRoot, null, CancellationToken.None)
+					: provider.ValidateWorkspaceAsync(null, null, "workspace", WorkspaceRoot, null, CancellationToken.None);
+				await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Task stopping = provider.StopAsync();
+				Assert.False(stopping.IsCompleted);
+				Assert.False(checking.IsCompleted);
+				await Assert.ThrowsAsync<ObjectDisposedException>(() => provider.GetWorkspacesAsync(null, null, CancellationToken.None));
+				connectionReady.TrySetResult(connection);
+				await stopping.WaitAsync(TimeSpan.FromSeconds(5));
+				await connection.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => checking);
+				Assert.Empty(connection.Commands);
+			}
+			catch (Exception exception)
+			{
+				testFailure = exception;
+				throw;
+			}
+			finally
+			{
+				connectionReady.TrySetResult(connection);
+				try
+				{
+					await provider.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+				}
+				catch (Exception cleanupFailure) when (testFailure != null)
+				{
+					throw new AggregateException("The test and its provider cleanup both failed.", testFailure, cleanupFailure);
+				}
+			}
+		}
+
+		[Fact]
+		public async Task Accepted_validation_cancellation_waits_for_the_late_connection()
+		{
+			TaskCompletionSource entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<IPerforceConnection> connectionReady = new TaskCompletionSource<IPerforceConnection>(TaskCreationOptions.RunContinuationsAsynchronously);
+			using CancellationTokenSource cancellation = new CancellationTokenSource();
+			FakeConnection connection = new FakeConnection();
+			P4WorkspaceProvider provider = new P4WorkspaceProvider(NullLogger<P4WorkspaceProvider>.Instance, (_, _) =>
+			{
+				entered.TrySetResult();
+				return connectionReady.Task;
+			});
+			Exception? testFailure = null;
+			try
+			{
+				Task<P4WorkspaceValidation> checking = provider.ValidateWorkspaceForExecutionAsync(null, null, "workspace", WorkspaceRoot, null, cancellation.Token);
+				await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				cancellation.Cancel();
+				Assert.False(checking.IsCompleted);
+				connectionReady.TrySetResult(connection);
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => checking.WaitAsync(TimeSpan.FromSeconds(5)));
+				await connection.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			}
+			catch (Exception exception)
+			{
+				testFailure = exception;
+				throw;
+			}
+			finally
+			{
+				connectionReady.TrySetResult(connection);
+				try
+				{
+					await provider.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+				}
+				catch (Exception cleanupFailure) when (testFailure != null)
+				{
+					throw new AggregateException("The test and its provider cleanup both failed.", testFailure, cleanupFailure);
+				}
 			}
 		}
 

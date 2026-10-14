@@ -27,14 +27,13 @@ namespace UnrealToolbox.Tests
 		public async Task A_second_journey_starts_only_after_the_first_reaches_a_terminal_state()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			Gate first = new Gate();
 			Journey running = MakeJourney("j-first", first.Leg);
 			ScriptedLeg secondLeg = new ScriptedLeg((output, ct) => Task.FromResult(LegResult.Completed));
 			Journey queued = MakeJourney("j-second", secondLeg);
 
-			Task secondReleased = WhenReleased(coordinator, "j-second");
 			coordinator.Enqueue(running);
 			await first.Entered.WaitAsync(TimeSpan.FromSeconds(30));
 
@@ -51,7 +50,7 @@ namespace UnrealToolbox.Tests
 			{
 				first.Release();
 			}
-			await secondReleased;
+			await coordinator.WaitForCompletionAsync(queued.Id, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 
 			// The queue advances off the completed run, so the journey behind it runs without a second Enqueue.
 			Assert.Equal(JourneyState.Completed, running.State);
@@ -63,7 +62,7 @@ namespace UnrealToolbox.Tests
 		public async Task Cancelling_the_running_journey_ends_it_cancelled()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			// The leg runs until its token is cancelled — the signal reaches it through the journey's own execution.
 			TaskCompletionSource entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -75,30 +74,32 @@ namespace UnrealToolbox.Tests
 			});
 
 			Journey journey = MakeJourney("j-cancel-running", blocking);
-			Task released = WhenReleased(coordinator, journey.Id);
+			journey.ExecutionContext.SetEphemeral("credential", "synthetic-private-value");
 			coordinator.Enqueue(journey);
 			await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
-			coordinator.Cancel(journey.Id);
-			await released;
+			JourneyResult result = await coordinator.CancelAsync(journey.Id, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+			Assert.Equal(JourneyState.Cancelled, result.State);
 
 			Assert.Equal(JourneyState.Cancelled, journey.State);
+			Assert.Null(journey.ExecutionContext.Get<string>("credential"));
 		}
 
 		[Fact]
 		public async Task Cancelling_a_queued_journey_stops_it_ever_running()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			Gate first = new Gate();
 			Journey running = MakeJourney("j-holding", first.Leg);
 			ScriptedLeg queuedLeg = new ScriptedLeg((output, ct) => Task.FromResult(LegResult.Completed));
 			Journey queued = MakeJourney("j-cancel-queued", queuedLeg);
+			queued.ExecutionContext.SetEphemeral("credential", "synthetic-private-value");
+			queued.ExecutionContext.Set("saved-choice", "retry-value");
 			ScriptedLeg nextLeg = new ScriptedLeg((output, ct) => Task.FromResult(LegResult.Completed));
 			Journey next = MakeJourney("j-after-cancelled", nextLeg);
 
-			Task nextReleased = WhenReleased(coordinator, next.Id);
 			coordinator.Enqueue(running);
 			await first.Entered.WaitAsync(TimeSpan.FromSeconds(30));
 			coordinator.Enqueue(queued);
@@ -111,44 +112,152 @@ namespace UnrealToolbox.Tests
 				// A journey with no run behind it yet goes straight to its terminal state, so the queue never picks it up.
 				Assert.Equal(JourneyState.Cancelled, queued.State);
 				Assert.Null(queued.Execution);
-				Assert.DoesNotContain(coordinator.Active, journey => journey.Id == queued.Id);
+				Assert.Null(queued.ExecutionContext.Get<string>("credential"));
+				Assert.Equal("retry-value", queued.Context.Get<string>("saved-choice"));
+				Assert.Contains(coordinator.Active, journey => journey.Id == queued.Id);
+				JourneyResult result = await coordinator.WaitForCompletionAsync(queued.Id, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+				Assert.Equal(JourneyPersistenceStatus.NotAttempted, result.Persistence);
+				Assert.NotNull(result.EndedAt);
 			}
 			finally
 			{
 				first.Release();
 			}
-			await nextReleased;
+			await coordinator.WaitForCompletionAsync(next.Id, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 
 			Assert.False(queuedLeg.Ran);
 			Assert.True(nextLeg.Ran);
 		}
 
-		// --- Harness -----------------------------------------------------------------------------------------------
-
-		// Completes when the journey leaves the live set, after its run and output writer have released their files.
-		static async Task WhenReleased(UnrealOnboardCoordinator coordinator, string journeyId)
+		[Fact]
+		public async Task Shutdown_cancels_the_queue_and_waits_for_the_running_legs_cleanup()
 		{
-			TaskCompletionSource released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			bool wasActive = false;
-			void OnHistoryChanged()
+			using TempAppDirectories dirs = new TempAppDirectories();
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			TaskCompletionSource entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource cleanupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseCleanup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			ScriptedLeg first = new ScriptedLeg(async (_, ct) =>
 			{
-				bool isActive = coordinator.Active.Any(journey => string.Equals(journey.Id, journeyId, StringComparison.OrdinalIgnoreCase));
-				wasActive |= isActive;
-				if (wasActive && !isActive)
+				try
 				{
-					released.TrySetResult();
+					entered.TrySetResult();
+					await Task.Delay(Timeout.Infinite, ct);
+					return LegResult.Completed;
 				}
-			}
-			coordinator.HistoryChanged += OnHistoryChanged;
+				finally
+				{
+					cleanupEntered.TrySetResult();
+					await releaseCleanup.Task;
+				}
+			});
+			ScriptedLeg queuedLeg = new ScriptedLeg((_, _) => Task.FromResult(LegResult.Completed));
+			Journey running = MakeJourney("shutdown-running", first);
+			Journey queued = MakeJourney("shutdown-queued", queuedLeg);
+			coordinator.Enqueue(running);
+			await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			coordinator.Enqueue(queued);
+			Task stopping = coordinator.StopAsync();
 			try
 			{
-				await released.Task.WaitAsync(TimeSpan.FromSeconds(30));
+				await cleanupEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.False(stopping.IsCompleted);
+				Assert.False(coordinator.WaitForCompletionAsync(running.Id, CancellationToken.None).IsCompleted);
+				JourneyResult queuedResult = await coordinator.WaitForCompletionAsync(queued.Id, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Equal(JourneyState.Cancelled, queuedResult.State);
+				Assert.Equal(JourneyPersistenceStatus.NotAttempted, queuedResult.Persistence);
+				Assert.False(queuedLeg.Ran);
+				Assert.Throws<ObjectDisposedException>(() => coordinator.Enqueue(MakeJourney("too-late", queuedLeg)));
 			}
 			finally
 			{
-				coordinator.HistoryChanged -= OnHistoryChanged;
+				releaseCleanup.TrySetResult();
+			}
+			await stopping.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.Equal(JourneyState.Cancelled, (await coordinator.WaitForCompletionAsync(running.Id, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))).State);
+			Assert.False(queuedLeg.Ran);
+			Assert.Same(stopping, coordinator.StopAsync());
+		}
+
+		[Fact]
+		public async Task Shutdown_does_not_require_a_callers_synchronization_context_to_run()
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			TaskCompletionSource entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			Task owned = coordinator.RunOwnedAsync(async ct =>
+			{
+				entered.TrySetResult();
+				await Task.Delay(Timeout.Infinite, ct);
+				return true;
+			}, CancellationToken.None);
+			await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			DeferredSynchronizationContext deferred = new DeferredSynchronizationContext();
+			SynchronizationContext? previous = SynchronizationContext.Current;
+			Task stopping;
+			try
+			{
+				SynchronizationContext.SetSynchronizationContext(deferred);
+				stopping = coordinator.StopAsync();
+			}
+			finally
+			{
+				SynchronizationContext.SetSynchronizationContext(previous);
+			}
+			await stopping.WaitAsync(TimeSpan.FromSeconds(5));
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => owned);
+			Assert.Equal(0, deferred.PostCount);
+		}
+
+		[Fact]
+		public async Task Throwing_and_blocked_observers_do_not_interrupt_acceptance_or_queue_completion()
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			TaskCompletionSource entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using ManualResetEventSlim release = new ManualResetEventSlim();
+			void Blocked(Journey journey)
+			{
+				entered.TrySetResult();
+				release.Wait(TimeSpan.FromSeconds(10));
+				exited.TrySetResult();
+			}
+			coordinator.JourneyAdded += _ => throw new InvalidOperationException("added observer fixture");
+			coordinator.StateChanged += _ => throw new InvalidOperationException("state observer fixture");
+			coordinator.JourneyAdded += Blocked;
+			Gate first = new Gate();
+			Journey running = MakeJourney("observer-first", first.Leg);
+			Journey queued = MakeJourney("observer-next", new ScriptedLeg((_, _) => Task.FromResult(LegResult.Completed)));
+			try
+			{
+				coordinator.Enqueue(running);
+				await first.Entered.WaitAsync(TimeSpan.FromSeconds(5));
+				await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				coordinator.Enqueue(queued);
+				first.Release();
+				Assert.Equal(JourneyState.Completed, (await coordinator.WaitForCompletionAsync(queued.Id, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))).State);
+				coordinator.JourneyAdded -= Blocked;
+			}
+			finally
+			{
+				first.Release();
+				release.Set();
+				if (entered.Task.IsCompletedSuccessfully)
+				{
+					await exited.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				}
 			}
 		}
+
+		sealed class DeferredSynchronizationContext : SynchronizationContext
+		{
+			int _posts;
+			public int PostCount => Volatile.Read(ref _posts);
+			public override void Post(SendOrPostCallback callback, object? state) => Interlocked.Increment(ref _posts);
+		}
+
+		// --- Harness -----------------------------------------------------------------------------------------------
 
 		static Journey MakeJourney(string id, ILeg leg)
 			=> new Journey(
@@ -167,7 +276,6 @@ namespace UnrealToolbox.Tests
 				new JourneyHistoryStore(dirs, new NoopLogger<JourneyHistoryStore>()),
 				new JsonConfig<UnrealOnboardSettings>(new FileReference(Path.Combine(Path.GetTempPath(), $"uc-queue-{Guid.NewGuid():N}.json"))),
 				new FakeToolService(),
-				new FakeHost(),
 				new NoopLogger<UnrealOnboardCoordinator>());
 
 		/// <summary>A leg that parks mid-run until released — what holds the running slot while the test observes the queue.</summary>
@@ -226,17 +334,6 @@ namespace UnrealToolbox.Tests
 			public Task<IReadOnlyList<CachedTool>> ListCachedAsync(CancellationToken ct)
 				=> Task.FromResult<IReadOnlyList<CachedTool>>(Array.Empty<CachedTool>());
 			public Task DeleteAsync(string toolId, string deploymentId, CancellationToken ct) => Task.CompletedTask;
-		}
-
-		sealed class FakeHost : IToolboxPluginHost
-		{
-			public void UpdateStatus() { }
-			public void OpenToolboxPage(ToolboxPage page) { }
-			public void OpenToolsForUgs() { }
-			public void OpenPluginSettings(Type pluginType) { }
-			public IToolboxWindow ShowWindow(Avalonia.Controls.Control content, string title) => throw new NotSupportedException();
-			public void RevealInFileBrowser(string path) { }
-			public void ExitApplication() { }
 		}
 
 		// Points the plugin's data directory at a throwaway temp folder, cleaned up on dispose.

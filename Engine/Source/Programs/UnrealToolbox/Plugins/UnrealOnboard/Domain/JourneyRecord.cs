@@ -37,7 +37,7 @@ record JourneyRecord
 	public required JourneyState Status { get; init; }
 
 	/// <summary>
-	/// The journey's flight-plan context (<see cref="IFlightPlanContext.Snapshot"/>): the flat key/value store each leg
+	/// The journey's flight-plan context (<see cref="IReadOnlyFlightPlanContext.Snapshot"/>): the flat key/value store each leg
 	/// type seeded its confirmed form input into at confirm, plus whatever a leg wrote as the journey ran. Written at
 	/// every record write, so the run's last durable context is what a reconstruction reads back (D-LC-9). Shared code
 	/// never interprets a key — the leg type that owns it does.

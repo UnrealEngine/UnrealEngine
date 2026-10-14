@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Runtime.CompilerServices;
+using EpicGames.Core;
 
 namespace UnrealToolbox.Plugins.UnrealOnboard;
 
@@ -10,7 +11,7 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 /// <see cref="NullUnrealOnboardCoordinator"/> — removing the per-call null guards and making the view-models
 /// unit-testable without the real coordinator.
 /// </summary>
-interface IUnrealOnboardCoordinator
+partial interface IUnrealOnboardCoordinator
 {
 	IReadOnlyList<Journey> Active { get; }
 	event Action<Journey>? StateChanged;
@@ -32,12 +33,8 @@ interface IUnrealOnboardCoordinator
 	/// </summary>
 	Journey? LoadPastJourney(string journeyId);
 
-	/// <summary>Reveals the journey's on-disk data folder (ticket + output.log) in the OS file manager.</summary>
-	void OpenJourneyLogLocation(string journeyId);
-
-	/// <summary>Reveals the root folder holding every journey's data folder in the OS file manager, creating it when
-	/// absent so the reveal always lands somewhere.</summary>
-	void OpenJourneysRootLocation();
+	DirectoryReference GetJourneyDirectory(string journeyId);
+	DirectoryReference GetJourneysRootDirectory();
 
 	IReadOnlyCollection<string> Favorites { get; }
 	void SaveFavorites(IEnumerable<string> identifiers);
@@ -63,17 +60,20 @@ interface IUnrealOnboardCoordinator
 
 	void Enqueue(Journey journey);
 	void Cancel(string journeyId);
+	Task<JourneyResult> WaitForCompletionAsync(string journeyId, CancellationToken ct);
+	Task<JourneyResult> CancelAsync(string journeyId, CancellationToken ct);
+	Task StopAsync();
 }
 
-/// <summary>No-op coordinator for the design-time previewer — empty data, no events ever raised.</summary>
-sealed class NullUnrealOnboardCoordinator : IUnrealOnboardCoordinator
+/// <summary>Design-time coordinator with empty data and no events. Runtime operations are unsupported.</summary>
+sealed partial class NullUnrealOnboardCoordinator : IUnrealOnboardCoordinator
 {
 	public IReadOnlyList<Journey> Active => Array.Empty<Journey>();
 	public event Action<Journey>? StateChanged { add { } remove { } }
 	public event Action? CatalogChanged { add { } remove { } }
 	public event Action<Journey>? JourneyAdded { add { } remove { } }
-	public void OpenJourneyLogLocation(string journeyId) { }
-	public void OpenJourneysRootLocation() { }
+	public DirectoryReference GetJourneyDirectory(string journeyId) => throw new NotSupportedException();
+	public DirectoryReference GetJourneysRootDirectory() => throw new NotSupportedException();
 
 	public IReadOnlyList<JourneySummary> History => Array.Empty<JourneySummary>();
 	public event Action? HistoryChanged { add { } remove { } }
@@ -106,4 +106,14 @@ sealed class NullUnrealOnboardCoordinator : IUnrealOnboardCoordinator
 
 	public void Enqueue(Journey journey) { }
 	public void Cancel(string journeyId) { }
+	public Task<JourneyResult> WaitForCompletionAsync(string journeyId, CancellationToken ct) => Task.FromException<JourneyResult>(new KeyNotFoundException());
+	public Task<JourneyResult> CancelAsync(string journeyId, CancellationToken ct) => WaitForCompletionAsync(journeyId, ct);
+	public Task StopAsync() => Task.CompletedTask;
+	public Task<OnboardInputDescription> DescribeInputsAsync(string identifier, CancellationToken ct) => Task.FromException<OnboardInputDescription>(new PackageNotFoundException(identifier));
+	public Task<OnboardInputDescription> DescribeInputsAsync(OnboardInputDraft draft, CancellationToken ct) => Task.FromResult(new OnboardInputDescription(draft,
+		Array.Empty<OnboardInputField>(), Array.Empty<P4Workspace>(), Array.Empty<OnboardRequirement>()));
+	public Task<OnboardPreparationResult> PrepareAsync(OnboardInputDraft draft, CancellationToken ct) => Task.FromException<OnboardPreparationResult>(new NotSupportedException());
+	public Journey Accept(PreparedOnboardOperation prepared, CancellationToken ct) => throw new NotSupportedException();
+	public OnboardInputDraft CreateRetryDraft(Journey journey) => new OnboardInputDraft(journey.Pass) { IsRetry = true };
+
 }

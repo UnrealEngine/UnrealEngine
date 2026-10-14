@@ -150,6 +150,113 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(2, Volatile.Read(ref ticketFetches));
 		}
 
+		[Fact]
+		public async Task Cancelling_one_catalog_wait_does_not_cancel_the_shared_fetch()
+		{
+			TaskCompletionSource entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<string?> printed = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+			CancellationToken sharedToken = default;
+			int prints = 0;
+			using TempSource temp = new TempSource((path, ct) =>
+			{
+				Assert.Equal(Manifest, path);
+				Interlocked.Increment(ref prints);
+				sharedToken = ct;
+				entered.TrySetResult();
+				return printed.Task;
+			});
+			temp.Source.AddManifestPath(Manifest);
+			using CancellationTokenSource caller = new CancellationTokenSource();
+			Task<IReadOnlyList<CatalogEntry>> first = ListEntriesAsync(temp.Source, caller.Token);
+			Exception? testFailure = null;
+			try
+			{
+				await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Task<IReadOnlyList<CatalogEntry>> second = ListEntriesAsync(temp.Source);
+				caller.Cancel();
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.False(sharedToken.IsCancellationRequested);
+				Assert.False(second.IsCompleted);
+				printed.TrySetResult(ManifestText);
+				Assert.Single(await second.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.Equal(1, Volatile.Read(ref prints));
+			}
+			catch (Exception exception)
+			{
+				testFailure = exception;
+				throw;
+			}
+			finally
+			{
+				printed.TrySetResult(ManifestText);
+				try
+				{
+					await temp.Source.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+				}
+				catch (Exception cleanupFailure) when (testFailure != null)
+				{
+					throw new AggregateException("The test and its source cleanup both failed.", testFailure, cleanupFailure);
+				}
+			}
+		}
+
+		[Fact]
+		public async Task Shutdown_retains_old_generation_ticket_work_after_refresh()
+		{
+			TaskCompletionSource entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<string?> printed = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+			using TempSource temp = new TempSource(async (path, ct) =>
+			{
+				if (path == Manifest)
+				{
+					return ManifestText;
+				}
+				Assert.Equal(Ticket, path);
+				using CancellationTokenRegistration registration = ct.Register(() => cancelled.TrySetResult());
+				entered.TrySetResult();
+				return await printed.Task;
+			}, new IPackageParser[] { new BoardingPassParser() });
+			temp.Source.AddManifestPath(Manifest);
+			Task<HydratedCard?>? hydration = null;
+			Task? stopping = null;
+			Exception? testFailure = null;
+			try
+			{
+				await ListEntriesAsync(temp.Source);
+				hydration = temp.Source.HydrateAsync("tool", CancellationToken.None);
+				await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				temp.Source.Refresh();
+				stopping = temp.Source.StopAsync();
+				await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.False(stopping.IsCompleted);
+				await Assert.ThrowsAsync<ObjectDisposedException>(() => temp.Source.FetchTicketTextAsync(Ticket, CancellationToken.None));
+			}
+			catch (Exception exception)
+			{
+				testFailure = exception;
+				throw;
+			}
+			finally
+			{
+				printed.TrySetResult(OldTicketText);
+				try
+				{
+					Task cleanup = temp.Source.StopAsync();
+					if (hydration != null)
+					{
+						cleanup = Task.WhenAll(cleanup, hydration);
+					}
+					await cleanup.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+				catch (Exception cleanupFailure) when (testFailure != null)
+				{
+					throw new AggregateException("The test and its source cleanup both failed.", testFailure, cleanupFailure);
+				}
+			}
+			Assert.Same(stopping, temp.Source.StopAsync());
+		}
+
 		// --- Harness -----------------------------------------------------------------------------------------------
 
 		// A source over a throwaway settings file, cleaned up on dispose. No parser is registered: nothing here parses a
@@ -182,10 +289,10 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
-		static async Task<IReadOnlyList<CatalogEntry>> ListEntriesAsync(P4BoardingPassSource source)
+		static async Task<IReadOnlyList<CatalogEntry>> ListEntriesAsync(P4BoardingPassSource source, CancellationToken ct = default)
 		{
 			List<CatalogEntry> entries = new List<CatalogEntry>();
-			await foreach (CatalogEntry entry in source.ListAsync(CancellationToken.None))
+			await foreach (CatalogEntry entry in source.ListAsync(ct))
 			{
 				entries.Add(entry);
 			}

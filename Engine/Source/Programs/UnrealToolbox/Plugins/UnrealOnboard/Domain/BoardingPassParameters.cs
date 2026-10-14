@@ -3,6 +3,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace UnrealToolbox.Plugins.UnrealOnboard;
@@ -230,7 +231,26 @@ sealed class BoardingPassParameters
 		}
 	}
 
-	public IReadOnlyList<string> BuildArguments(IFlightPlanContext context)
+	/// <summary>Restores recognized nonsecret selections, preserving explicit null separately from an absent key.</summary>
+	public IReadOnlyDictionary<string, BoardingPassParameterValue?> ReadConfirmedValues(IReadOnlyFlightPlanContext context)
+	{
+		Dictionary<string, BoardingPassParameterValue?> values = new Dictionary<string, BoardingPassParameterValue?>(StringComparer.Ordinal);
+		IReadOnlyDictionary<string, JsonNode> snapshot = context.Snapshot();
+		foreach (BoardingPassParameter definition in Definitions.Where(definition => !definition.IsSecret))
+		{
+			if (snapshot.TryGetValue(ContextPrefix + definition.Argument, out JsonNode? node))
+			{
+				ParameterSelection? selection = node.Deserialize<ParameterSelection>(UnrealOnboardJson.Options);
+				if (selection != null)
+				{
+					values.Add(definition.Argument, selection.Value);
+				}
+			}
+		}
+		return values;
+	}
+
+	public IReadOnlyList<string> BuildArguments(IReadOnlyFlightPlanContext context)
 	{
 		List<string> arguments = new List<string>();
 		foreach (BoardingPassParameter definition in Definitions)
@@ -255,7 +275,7 @@ sealed class BoardingPassParameters
 		return arguments;
 	}
 
-	public IReadOnlyList<string> GetSecrets(IFlightPlanContext context) => Definitions
+	public IReadOnlyList<string> GetSecrets(IReadOnlyFlightPlanContext context) => Definitions
 		.Where(definition => definition.IsSecret)
 		.Select(definition => ReadConfirmed(context, definition))
 		.OfType<ParameterText>()
@@ -265,7 +285,7 @@ sealed class BoardingPassParameters
 		.OrderByDescending(value => value.Length)
 		.ToArray();
 
-	internal static BoardingPassParameterValue? ReadConfirmed(IFlightPlanContext context, BoardingPassParameter definition)
+	internal static BoardingPassParameterValue? ReadConfirmed(IReadOnlyFlightPlanContext context, BoardingPassParameter definition)
 	{
 		ParameterSelection? selection = context.Get<ParameterSelection>(ContextPrefix + definition.Argument);
 		return selection == null ? definition.Default : selection.Value;

@@ -115,6 +115,42 @@ namespace UnrealToolbox.Tests
 			Assert.DoesNotContain(parameters.BuildArguments(context), argument => argument.StartsWith("--name=", StringComparison.Ordinal));
 		}
 
+		[Fact]
+		public void Retry_restores_only_recognized_selections_and_preserves_explicit_null()
+		{
+			BoardingPassParameters parameters = Parse(Ticket);
+			FlightPlanContext context = new FlightPlanContext();
+			parameters.Confirm(context, new Dictionary<string, BoardingPassParameterValue?> { ["--name"] = null });
+			context.Set("execution.result", "old-result");
+			context.SetEphemeral("credential", "synthetic-private-value");
+			IReadOnlyDictionary<string, BoardingPassParameterValue?> restored = parameters.ReadConfirmedValues(context.AsReadOnly());
+
+			Assert.Equal(parameters.Definitions.Count, restored.Count);
+			Assert.True(restored.ContainsKey("--name"));
+			Assert.Null(restored["--name"]);
+			Assert.False(restored.ContainsKey("execution.result"));
+			Assert.False(restored.ContainsKey("credential"));
+			Assert.Empty(parameters.ReadConfirmedValues(new FlightPlanContext().AsReadOnly()));
+			FlightPlanContext retry = new FlightPlanContext();
+			parameters.Confirm(retry, restored);
+			Assert.Equal(parameters.BuildArguments(context.AsReadOnly()), parameters.BuildArguments(retry.AsReadOnly()));
+		}
+
+		[Fact]
+		public void Retry_ignores_undeclared_and_ephemeral_parameter_values()
+		{
+			BoardingPassParameters parameters = Parse(Ticket);
+			FlightPlanContext context = new FlightPlanContext();
+			parameters.Confirm(context, parameters.CreateValues());
+			context.SetEphemeral("deploy.parameter.--name", new { Value = new ParameterText("synthetic-private-value") });
+			context.Set("deploy.parameter.--undeclared", new { Value = new ParameterText("old-input") });
+
+			IReadOnlyDictionary<string, BoardingPassParameterValue?> restored = parameters.ReadConfirmedValues(context);
+			Assert.False(restored.ContainsKey("--name"));
+			Assert.False(restored.ContainsKey("--undeclared"));
+			Assert.Equal(parameters.Definitions.Count - 1, restored.Count);
+		}
+
 		[Theory]
 		[InlineData("{\"--x\":{\"type\":\"slider\",\"label\":\"X\"}}")]
 		[InlineData("{\"--x\":{\"type\":\"number\",\"label\":\"X\",\"default\":\"wrong\"}}")]

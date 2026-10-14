@@ -45,14 +45,17 @@ namespace UnrealToolbox.Tests
 		static ResolvedLeg Declare(ILeg leg, string id, JsonNode? config, params string[] dependsOn)
 			=> new ResolvedLeg(new DeclaredLeg(id, id, dependsOn, config), leg);
 
-		// Confirm's own sequence (FlightPlanViewModel.Confirm): one store per journey, each leg freezing its form input
+		// Construct explicit fixture input before accepting a journey: one input store per journey, each fixture writing its explicit input
 		// into it before the journey exists — so what the run starts from is a seeded context, as in the product.
 		static Journey MakeJourney(string journeyId, params ResolvedLeg[] legs)
 		{
 			FlightPlanContext context = new FlightPlanContext();
 			foreach (ResolvedLeg leg in legs)
 			{
-				leg.Instance.SeedContext(context);
+				if (leg.Instance is ScriptedLeg scripted)
+				{
+					scripted.WriteFixtureInputs(context);
+				}
 			}
 			return new Journey(journeyId, "Deploy Fortnite Main", MakePass(), context, legs);
 		}
@@ -97,7 +100,7 @@ namespace UnrealToolbox.Tests
 		// carries the whole output, so only the part past what this one already took is new to it. The list is locked
 		// because the run publishes from its own thread.
 		static IDisposable Subscribe(Journey journey, List<OutputLine> observed)
-			=> journey.Output.Subscribe(snapshot =>
+			=> journey.Output.SubscribeInline(snapshot =>
 			{
 				lock (observed)
 				{
@@ -202,12 +205,13 @@ namespace UnrealToolbox.Tests
 			await MakeExecution(dirs, journey).RunAsync(CancellationToken.None);
 
 			// The declaring entry's own payload reaches only that leg; a leg declaring none is handed null.
-			Assert.Same(config, configured.SeenConfig);
+			Assert.NotSame(config, configured.SeenConfig);
+			Assert.True(JsonNode.DeepEquals(config, configured.SeenConfig));
 			Assert.Null(plain.SeenConfig);
 
 			// One store per journey, shared by every leg — the carrier a dependent leg reads an earlier leg's keys from.
-			Assert.Same(journey.Context, configured.SeenContext);
-			Assert.Same(journey.Context, plain.SeenContext);
+			Assert.Same(journey.ExecutionContext, configured.SeenContext);
+			Assert.Same(journey.ExecutionContext, plain.SeenContext);
 			Assert.Same(journey.Pass, configured.SeenPackage);
 			Assert.Equal(JourneyPaths.JourneyDir(dirs, journey.Id).FullName, configured.SeenJourneyDir!.FullName);
 		}
@@ -321,6 +325,59 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public async Task Horde_tool_failures_keep_the_specific_cause_in_the_result_and_persisted_output()
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			HordeToolException failure = new HordeToolException("Failed to provision fixture tool because its cache is unavailable.");
+			ScriptedLeg leg = new ScriptedLeg((journeyDir, context, output, ct) => Task.FromException<LegResult>(failure));
+			Journey journey = MakeJourney("j-tool-failure", Declare(leg, "a"));
+			JourneyExecution execution = MakeExecution(dirs, journey);
+
+			await execution.RunAsync(CancellationToken.None);
+
+			JourneyResult result = Assert.IsType<JourneyResult>(execution.Result);
+			Assert.Equal(JourneyState.Failed, journey.State);
+			Assert.Equal(JourneyState.Failed, result.State);
+			OnboardRequirement requirement = Assert.Single(result.Requirements);
+			Assert.Equal(OnboardRequirementKind.Prerequisite, requirement.Kind);
+			Assert.Equal(failure.Message, requirement.Message);
+			Assert.Equal(new[] { OnboardInputNames.ToolId }, requirement.Fields);
+			Assert.Equal("Horde", requirement.Service);
+			Assert.Null(requirement.RecoveryAction);
+			Assert.Contains(ReadLog(JourneyPaths.JourneyDir(dirs, journey.Id)), line => line.Text == failure.Message);
+		}
+
+		[Theory]
+		[InlineData((int)HordeToolFailureKind.AuthenticationRequired, true)]
+		[InlineData((int)HordeToolFailureKind.AuthorizationDenied, false)]
+		[InlineData((int)HordeToolFailureKind.Unavailable, false)]
+		[InlineData((int)HordeToolFailureKind.MissingTool, false)]
+		[InlineData((int)HordeToolFailureKind.Failure, false)]
+		public async Task Only_Horde_sign_in_failures_notify_a_user_who_may_not_be_watching_the_journey(int kind, bool notifies)
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			HordeToolException failure = new HordeToolException((HordeToolFailureKind)kind, "Fixture Horde failure.");
+			ScriptedLeg leg = new ScriptedLeg((journeyDir, context, output, ct) => Task.FromException<LegResult>(failure));
+			Journey journey = MakeJourney("j-tool-notification", Declare(leg, "a"));
+			List<string> posted = new List<string>();
+			JourneyExecution execution = new JourneyExecution(journey, dirs, NullLogger<JourneyExecution>.Instance,
+				file => new StreamWriter(file.FullName, append: true), (title, body) => posted.Add(title));
+
+			await execution.RunAsync(CancellationToken.None);
+
+			// Sign-in is the one failure the user must fix outside the journey. Other failures stay in the journey output.
+			Assert.Equal(JourneyState.Failed, journey.State);
+			if (notifies)
+			{
+				Assert.Equal("Unreal Onboard: Horde sign-in required", Assert.Single(posted));
+			}
+			else
+			{
+				Assert.Empty(posted);
+			}
+		}
+
+		[Fact]
 		public async Task A_leg_internal_cancellation_without_a_journey_signal_fails_the_journey()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
@@ -410,6 +467,64 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(JourneyState.Cancelled, journey.State);
 			Assert.Equal(JourneyState.Cancelled, ReadRecord(journeyDir).Status);
 			Assert.Contains(ReadLog(journeyDir), line => line.Text == "cancelled");
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task Cancel_marks_the_leg_token_before_returning_and_drains_callbacks(bool dependentLeg)
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			using ManualResetEventSlim release = new ManualResetEventSlim();
+			TaskCompletionSource<bool> observed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource callbackEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			CancellationTokenRegistration registration = default;
+			JourneyExecution? execution = null;
+			ScriptedLeg cancelling = new ScriptedLeg((journeyDir, context, output, ct) =>
+			{
+				registration = ct.Register(() =>
+				{
+					callbackEntered.TrySetResult();
+					release.Wait(TimeSpan.FromSeconds(5));
+				});
+				execution!.Cancel();
+				observed.TrySetResult(ct.IsCancellationRequested);
+				return Task.FromResult(LegResult.Completed);
+			});
+			RecordingLeg next = new RecordingLeg(new List<string>(), "next");
+			Journey journey = dependentLeg
+				? MakeJourney("j-immediate-cancel", Declare(cancelling, "first"), Declare(next, "next", "first"))
+				: MakeJourney("j-immediate-cancel", Declare(cancelling, "first"));
+			execution = MakeExecution(dirs, journey);
+			Task run = execution.RunAsync(CancellationToken.None);
+			Exception? testFailure = null;
+			try
+			{
+				Assert.True(await observed.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+				await callbackEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.False(run.IsCompleted);
+			}
+			catch (Exception exception)
+			{
+				testFailure = exception;
+				throw;
+			}
+			finally
+			{
+				release.Set();
+				try
+				{
+					await run.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+				catch (Exception cleanupFailure) when (testFailure != null)
+				{
+					throw new AggregateException("The test and its cancellation cleanup both failed.", testFailure, cleanupFailure);
+				}
+				registration.Dispose();
+			}
+			Assert.False(next.Ran);
+			Assert.Equal(JourneyState.Cancelled, journey.State);
+			Assert.Equal(JourneyState.Cancelled, Assert.IsType<JourneyResult>(execution.Result).State);
 		}
 
 		[Fact]
@@ -689,6 +804,9 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(JourneyState.Completed, journey.State);
 			Assert.Equal(JourneyState.Completed, record.Status);
 			Assert.NotNull(record.EndedAt);
+			JourneyResult result = Assert.IsType<JourneyResult>(execution.Result);
+			Assert.Equal(JourneyPersistenceStatus.Failed, result.Persistence);
+			Assert.Contains(result.PersistenceFailures, failure => failure.FileName == "output.log" && failure.Operation == "flush");
 		}
 
 		/// <summary>
@@ -715,12 +833,6 @@ namespace UnrealToolbox.Tests
 			public IFlightPlanContext? SeenContext { get; private set; }
 			public DirectoryReference? SeenJourneyDir { get; private set; }
 			public TravelPackage? SeenPackage { get; private set; }
-
-			public bool IsValid => true;
-
-			public void SeedContext(IFlightPlanContext context)
-			{
-			}
 
 			public Task<LegResult> ExecuteAsync(JsonNode? config, DirectoryReference journeyDir, TravelPackage package, IFlightPlanContext context, IOutputWriter output, CancellationToken ct)
 			{
@@ -760,12 +872,6 @@ namespace UnrealToolbox.Tests
 
 			public OverlapDetectingLeg(Overlap overlap) => _overlap = overlap;
 
-			public bool IsValid => true;
-
-			public void SeedContext(IFlightPlanContext context)
-			{
-			}
-
 			public async Task<LegResult> ExecuteAsync(JsonNode? config, DirectoryReference journeyDir, TravelPackage package, IFlightPlanContext context, IOutputWriter output, CancellationToken ct)
 			{
 				if (Interlocked.Increment(ref _overlap.InFlight) > 1)
@@ -779,9 +885,8 @@ namespace UnrealToolbox.Tests
 		}
 
 		/// <summary>
-		/// A leg driven by two delegates — what it seeds at confirm, and what it does when it runs, with a real async
-		/// boundary before it. Stands in for the one real leg type, whose own execution (a deploy.exe launch) is not what
-		/// these assertions are about.
+		/// A leg driven by fixture input and execution delegates, with an async boundary before execution.
+		/// Stands in for the deploy leg without launching deploy.exe.
 		/// </summary>
 		sealed class ScriptedLeg : ObservableObject, ILeg
 		{
@@ -796,9 +901,7 @@ namespace UnrealToolbox.Tests
 				_seed = seed;
 			}
 
-			public bool IsValid => true;
-
-			public void SeedContext(IFlightPlanContext context) => _seed?.Invoke(context);
+			public void WriteFixtureInputs(IFlightPlanContext context) => _seed?.Invoke(context);
 
 			public async Task<LegResult> ExecuteAsync(JsonNode? config, DirectoryReference journeyDir, TravelPackage package, IFlightPlanContext context, IOutputWriter output, CancellationToken ct)
 			{

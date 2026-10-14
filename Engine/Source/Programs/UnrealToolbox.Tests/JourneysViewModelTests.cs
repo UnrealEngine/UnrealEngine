@@ -30,6 +30,86 @@ namespace UnrealToolbox.Tests
 	public class JourneysViewModelTests
 	{
 		[AvaloniaFact]
+		public void A_journeys_page_without_a_launcher_disables_log_actions()
+		{
+			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
+			Journey journey = MakeJourney("log-without-launcher");
+			Assert.True(journey.TryTransition(JourneyState.Running));
+			coordinator.AddActive(journey);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneyViewModel row = Assert.IsType<JourneyViewModel>(Assert.Single(owner.Journeys.Items));
+			using JourneyViewModel clone = row.CloneForWindow();
+			Assert.False(row.CanOpenLog);
+			Assert.False(clone.CanOpenLog);
+		}
+
+		[AvaloniaFact]
+		public void An_empty_journeys_page_without_a_launcher_disables_its_folder_button()
+		{
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(new FakeJourneysCoordinator());
+			JourneysView view = new JourneysView { DataContext = owner.Journeys };
+			Window window = new Window { Width = 800, Height = 600, Content = view };
+			try
+			{
+				window.Show();
+				Button folder = Assert.Single(view.GetVisualDescendants().OfType<Button>(),
+					button => button.Content is string text && text.StartsWith("Open journeys location", StringComparison.Ordinal));
+				Assert.True(owner.Journeys.ShowEmptyState);
+				Assert.False(owner.Journeys.CanOpenJourneysLocation);
+				Assert.True(folder.IsVisible);
+				Assert.False(folder.IsEnabled);
+			}
+			finally
+			{
+				window.Close();
+			}
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void Opening_a_log_requires_a_supplied_action_and_clones_keep_that_action(bool hasAction)
+		{
+			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
+			Journey journey = MakeJourney("log-action");
+			List<string> opened = new List<string>();
+			using JourneyViewModel row = new JourneyViewModel(coordinator, journey, openLog: hasAction ? opened.Add : null);
+			using JourneyViewModel clone = row.CloneForWindow();
+			Assert.False(row.CanOpenLog);
+			Assert.False(clone.CanOpenLog);
+			Assert.True(journey.TryTransition(JourneyState.Running));
+			Assert.Equal(hasAction, row.CanOpenLog);
+			Assert.Equal(hasAction, clone.CanOpenLog);
+			row.OpenLogLocation();
+			clone.OpenLogLocation();
+			Assert.Equal(hasAction ? new[] { journey.Id, journey.Id } : Array.Empty<string>(), opened);
+		}
+
+		[AvaloniaFact]
+		public void Coalesced_notifications_preserve_all_journey_ids_and_refresh_each_rows_current_state()
+		{
+			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			Journey first = MakeJourney("first");
+			Journey second = MakeJourney("second");
+			coordinator.AddActive(first);
+			coordinator.AddActive(second);
+			Action<Journey> signal = Assert.IsType<Action<Journey>>(coordinator.CaptureJourneyAdded());
+			signal(second);
+			Assert.Equal(new[] { "first", "second" }, owner.Journeys.Items.Select(row => row.Id));
+			JourneyViewModel firstRow = Assert.IsType<JourneyViewModel>(owner.Journeys.Find(first.Id));
+			List<string?> changed = new List<string?>();
+			firstRow.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+			Assert.True(first.TryTransition(JourneyState.Running));
+			coordinator.RaiseStateChanged(second);
+			Assert.Contains(nameof(JourneyViewModel.State), changed);
+			Assert.Equal(JourneyState.Running, firstRow.State);
+			signal(second);
+			Assert.Equal(2, owner.Journeys.Items.Count);
+			Assert.Same(firstRow, owner.Journeys.Find(first.Id));
+		}
+
+		[AvaloniaFact]
 		public void Sidebar_control_preserves_detail_selection_during_live_updates()
 		{
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
@@ -66,6 +146,72 @@ namespace UnrealToolbox.Tests
 			{
 				window.Close();
 				Avalonia.Application.Current!.Styles.Remove(theme);
+			}
+		}
+
+		[AvaloniaFact]
+		public async Task Cached_page_keeps_journey_details_visible_when_switching_host_tabs()
+		{
+			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
+			Journey previous = MakeJourney("previous");
+			Journey live = MakeJourney("live");
+			coordinator.AddActive(previous);
+			coordinator.AddActive(live);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			owner.Journeys.MinShimmerMs = 0;
+			FluentAvalonia.Styling.FluentAvaloniaTheme theme = new FluentAvalonia.Styling.FluentAvaloniaTheme();
+			Avalonia.Application.Current!.Styles.Add(theme);
+			using UnrealOnboardSettingsPage page = new UnrealOnboardSettingsPage { DataContext = owner };
+			ContentControl host = new ContentControl { Content = page };
+			Window window = new Window { Width = 1000, Height = 700, Content = host };
+			try
+			{
+				window.Show();
+				owner.SidebarSelection = owner.Journeys.Find(previous.Id);
+				await SettleAsync();
+				owner.SidebarSelection = owner.Journeys.Find(live.Id);
+				await SettleAsync();
+				AssertDetailVisible();
+				int outputIndex = 0;
+				foreach (string otherTab in new[] { "Settings", "Tools", "Settings", "Tools" })
+				{
+					string output = $"Detached output {++outputIndex} on {otherTab}";
+					host.Content = new TextBlock { Text = otherTab };
+					window.UpdateLayout();
+					live.Output.Publish(new OutputLine(output, OutputSource.StdOut));
+					host.Content = page;
+					await SettleAsync();
+					AssertDetailVisible();
+					Assert.Contains(output, Text(Assert.IsType<JourneyViewModel>(owner.Journeys.SelectedJourney)));
+				}
+			}
+			finally
+			{
+				window.Close();
+				Avalonia.Application.Current!.Styles.Remove(theme);
+			}
+
+			async Task SettleAsync()
+			{
+				for (int frame = 0; frame < 8; frame++)
+				{
+					window.UpdateLayout();
+					Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+					Dispatcher.UIThread.RunJobs();
+					await Task.Delay(50);
+				}
+			}
+
+			void AssertDetailVisible()
+			{
+				JourneyDetailView detail = Assert.Single(page.GetVisualDescendants().OfType<JourneyDetailView>());
+				Assert.Same(owner.Journeys.SelectedJourney, detail.DataContext);
+				Assert.True(detail.Bounds.Width > 0 && detail.Bounds.Height > 0);
+				foreach (Avalonia.Visual visual in detail.GetVisualAncestors().Prepend(detail))
+				{
+					Assert.True(visual.IsVisible && visual.Opacity > 0.99,
+						$"{visual.GetType().Name} hides the journey detail: visible={visual.IsVisible}, opacity={visual.Opacity}.");
+				}
 			}
 		}
 
@@ -138,7 +284,9 @@ namespace UnrealToolbox.Tests
 			coordinator.SetHistory(
 				Summary("j-1", JourneyState.Completed),
 				Summary("j-2", JourneyState.Failed));
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator) { MinShimmerMs = 0 };
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
+			vm.MinShimmerMs = 0;
 
 			await vm.OnActivatedAsync();
 
@@ -156,7 +304,8 @@ namespace UnrealToolbox.Tests
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			DateTimeOffset created = DateTimeOffset.Now.AddHours(-3);
 			coordinator.SetHistory(new JourneySummary("j-x", "Deploy j-x", JourneyState.Failed, created));
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 
 			coordinator.RaiseHistoryChanged();
 
@@ -174,7 +323,8 @@ namespace UnrealToolbox.Tests
 		{
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			coordinator.AddActive(MakeJourney("j-live"));
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 
 			// History carries the live journey (also on disk) plus a distinct past journey.
 			coordinator.SetHistory(
@@ -198,7 +348,8 @@ namespace UnrealToolbox.Tests
 			live.MarkStarted(liveTime);
 			coordinator.AddActive(live);
 			coordinator.AddActive(MakeJourney("j-queued"));
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 
 			DateTimeOffset newer = DateTimeOffset.Now.AddHours(-1);
 			DateTimeOffset older = DateTimeOffset.Now.AddHours(-2);
@@ -226,7 +377,8 @@ namespace UnrealToolbox.Tests
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			Journey journey = MakeJourney("j-live");
 			coordinator.AddActive(journey);
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 			JourneyViewModel row = Assert.IsType<JourneyViewModel>(Assert.Single(vm.Items));
 
 			// Queued: nothing has stamped a time, so the row shows none rather than a fabricated one.
@@ -262,7 +414,8 @@ namespace UnrealToolbox.Tests
 			Journey journey = MakeJourney("j-live");
 			journey.MarkStarted(started);
 			coordinator.AddActive(journey);
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 
 			// A scan that has not yet seen this journey's record (it is written as the run starts) leaves the row's time
 			// alone — the journey's own stamp is the one source, so the two can never disagree.
@@ -281,7 +434,8 @@ namespace UnrealToolbox.Tests
 			Journey journey = MakeJourney("j-terminal");
 			coordinator.AddActive(journey);
 			coordinator.AddActive(MakeJourney("j-queued"));
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 			Assert.Equal(2, coordinator.StateChangedSubscribers);
 
 			journey.TryTransition(JourneyState.Running);
@@ -303,7 +457,8 @@ namespace UnrealToolbox.Tests
 			Journey terminal = MakeJourney("j-terminal");
 			coordinator.AddActive(terminal);
 			coordinator.AddActive(MakeJourney("j-queued"));
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 			coordinator.ReleaseWhenOutputBecomesIdle(terminal);
 
 			coordinator.SetHistory(
@@ -324,10 +479,32 @@ namespace UnrealToolbox.Tests
 			coordinator.AddActive(journey);
 			coordinator.SetHistory(Summary(journey.Id, JourneyState.Completed));
 
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 
 			Assert.IsType<JourneySummaryViewModel>(Assert.Single(vm.Items));
 			Assert.Equal(0, coordinator.StateChangedSubscribers);
+		}
+
+		[AvaloniaFact]
+		public void Adding_an_unrelated_journey_preserves_a_retained_terminal_summary_and_its_selection()
+		{
+			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
+			Journey terminal = MakeJourney("retained-terminal");
+			terminal.TryTransition(JourneyState.Running);
+			terminal.TryTransition(JourneyState.Completed);
+			coordinator.AddActive(terminal);
+			coordinator.SetHistory(Summary(terminal.Id, JourneyState.Completed));
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel view = owner.Journeys;
+			JourneySummaryViewModel retained = Assert.IsType<JourneySummaryViewModel>(Assert.Single(view.Items));
+			view.SelectedJourney = retained;
+
+			coordinator.RaiseJourneyAdded(MakeJourney("unrelated"));
+
+			Assert.Same(retained, view.SelectedJourney);
+			Assert.Same(retained, Assert.Single(view.Items, row => row.Id == terminal.Id));
+			Assert.Equal(1, coordinator.StateChangedSubscribers);
 		}
 
 		[AvaloniaFact]
@@ -335,7 +512,8 @@ namespace UnrealToolbox.Tests
 		{
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			coordinator.SetHistory(Summary("j-1", JourneyState.Running));
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 			coordinator.RaiseHistoryChanged();
 			Assert.Equal(JourneyState.Running, Assert.Single(vm.Items).State);
 
@@ -353,7 +531,8 @@ namespace UnrealToolbox.Tests
 		{
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			coordinator.SetHistory(Summary("j-1", JourneyState.Completed), Summary("j-2", JourneyState.Failed));
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 			coordinator.RaiseHistoryChanged();
 			vm.SelectedJourney = vm.Items.Single(r => r.Id == "j-2");
 
@@ -372,7 +551,8 @@ namespace UnrealToolbox.Tests
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			coordinator.SetHistory(Summary("j-past", JourneyState.Completed));
 			coordinator.SetPastJourney(LoadedPast("j-past", "fortnite-cine", "Cinematics Trailer", JourneyState.Completed, created, created));
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 			await vm.PendingOpen!;
 			Assert.IsType<JourneyViewModel>(Assert.Single(vm.Items));
 			Assert.Equal(1, coordinator.StateChangedSubscribers);
@@ -390,7 +570,8 @@ namespace UnrealToolbox.Tests
 		{
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			coordinator.SetHistory(Summary("j-1", JourneyState.Running));
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 			coordinator.RaiseHistoryChanged();
 			vm.SelectedJourney = vm.Items.Single();
 
@@ -406,7 +587,9 @@ namespace UnrealToolbox.Tests
 		public async Task An_empty_history_leaves_the_list_empty_and_shows_the_empty_state()
 		{
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator) { MinShimmerMs = 0 };
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
+			vm.MinShimmerMs = 0;
 
 			await vm.OnActivatedAsync();
 
@@ -421,7 +604,8 @@ namespace UnrealToolbox.Tests
 		{
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			coordinator.AddActive(MakeJourney("j-live"));
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 
 			// One session journey => a single full row, the populated list/detail state (not empty, not shimmering).
 			Assert.IsType<JourneyViewModel>(Assert.Single(vm.Items));
@@ -433,7 +617,8 @@ namespace UnrealToolbox.Tests
 		[AvaloniaFact]
 		public void Setting_IsLoadingHistory_raises_its_dependents()
 		{
-			JourneysViewModel vm = new JourneysViewModel(null!, new FakeJourneysCoordinator());
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(new FakeJourneysCoordinator());
+			JourneysViewModel vm = owner.Journeys;
 
 			List<string?> changed = new List<string?>();
 			vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
@@ -451,7 +636,8 @@ namespace UnrealToolbox.Tests
 		public void A_newly_added_live_journey_appears_as_a_full_row()
 		{
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 
 			coordinator.RaiseJourneyAdded(MakeJourney("j-new"));
 
@@ -470,7 +656,8 @@ namespace UnrealToolbox.Tests
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			coordinator.SetHistory(Summary("j-past", JourneyState.Completed));
 			coordinator.SetPastJourney(LoadedPast("j-past", "fortnite-cine", "Cinematics Trailer", JourneyState.Completed, created, ended, Written("hello from deploy")));
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 			coordinator.RaiseHistoryChanged();
 
 			// A freshly-listed past journey is a lightweight summary row and cannot open in a window yet.
@@ -508,7 +695,8 @@ namespace UnrealToolbox.Tests
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			coordinator.SetHistory(new JourneySummary("h-older", "Deploy h-older", JourneyState.Completed, older));
 			coordinator.SetPastJourney(LoadedPast("h-older", "older-package", null, JourneyState.Completed, older, older));
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 
 			await vm.PendingOpen!;
 			Assert.IsType<JourneyViewModel>(Assert.Single(vm.Items));
@@ -528,7 +716,8 @@ namespace UnrealToolbox.Tests
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			coordinator.SetHistory(Summary("j-nolabel", JourneyState.Completed));
 			coordinator.SetPastJourney(LoadedPast("j-nolabel", "fortnite-cine", label: null, JourneyState.Completed, DateTimeOffset.Now, DateTimeOffset.Now));
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 			coordinator.RaiseHistoryChanged();
 
 			await vm.PendingOpen!;
@@ -543,7 +732,8 @@ namespace UnrealToolbox.Tests
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			coordinator.SetHistory(Summary("j-corrupt", JourneyState.Completed));
 			// No SetPastJourney: LoadPastJourney returns null (record/package data missing/corrupt).
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 			coordinator.RaiseHistoryChanged();
 
 			await vm.PendingOpen!;
@@ -561,7 +751,8 @@ namespace UnrealToolbox.Tests
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			coordinator.SetHistory(Summary("j-past", JourneyState.Completed));
 			coordinator.SetPastJourney(LoadedPast("j-past", "fortnite-cine", "Cinematics Trailer", JourneyState.Completed, DateTimeOffset.Now, DateTimeOffset.Now, Written("hello from deploy")));
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 			coordinator.RaiseHistoryChanged();
 			await vm.PendingOpen!;
 
@@ -590,14 +781,17 @@ namespace UnrealToolbox.Tests
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			Journey journey = MakeJourney("j-live");
 			journey.Output.Publish(new OutputLine("already written", OutputSource.StdOut));
+			Dispatcher.UIThread.RunJobs();
 			coordinator.AddActive(journey);
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 
 			// Subscribing takes the journey's output as it stands, so a row built mid-run starts with the run's output.
 			JourneyViewModel row = Assert.IsType<JourneyViewModel>(Assert.Single(vm.Items));
 			Assert.Equal(new[] { "already written" }, Text(row));
 
 			journey.Output.Publish(new OutputLine("streamed", OutputSource.StdOut));
+			Dispatcher.UIThread.RunJobs();
 
 			// The tail carries the lines published after that — each once, in order.
 			Assert.Equal(new[] { "already written", "streamed" }, Text(row));
@@ -642,10 +836,13 @@ namespace UnrealToolbox.Tests
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			Journey journey = MakeJourney("j-live");
 			journey.Output.Publish(new OutputLine("already written", OutputSource.StdOut));
+			Dispatcher.UIThread.RunJobs();
 			coordinator.AddActive(journey);
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 			JourneyViewModel row = Assert.IsType<JourneyViewModel>(Assert.Single(vm.Items));
 			journey.Output.Publish(new OutputLine("streamed", OutputSource.StdOut));
+			Dispatcher.UIThread.RunJobs();
 
 			// The window clone subscribes to the same journey in its own right: it takes the output as it now stands
 			// rather than replaying it on top of the list row's copy.
@@ -653,6 +850,7 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(new[] { "already written", "streamed" }, Text(clone));
 
 			journey.Output.Publish(new OutputLine("after the clone", OutputSource.StdOut));
+			Dispatcher.UIThread.RunJobs();
 
 			// Both rows read the same journey, each holding every line exactly once.
 			string[] expected = new[] { "already written", "streamed", "after the clone" };
@@ -662,6 +860,7 @@ namespace UnrealToolbox.Tests
 			// The disposed clone lets go of the journey; the row it was cloned from keeps reading.
 			clone.Dispose();
 			journey.Output.Publish(new OutputLine("after the clone closed", OutputSource.StdOut));
+			Dispatcher.UIThread.RunJobs();
 			Assert.Equal(expected, Text(clone));
 			Assert.Equal(expected.Append("after the clone closed"), Text(row));
 		}
@@ -672,7 +871,8 @@ namespace UnrealToolbox.Tests
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			Journey journey = MakeJourney("j-queued");
 			coordinator.AddActive(journey);
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 			JourneyViewModel row = Assert.IsType<JourneyViewModel>(Assert.Single(vm.Items));
 
 			// Queued: nothing has run it, so its output is empty — but the row is already reading it, with no attach step
@@ -682,9 +882,11 @@ namespace UnrealToolbox.Tests
 			// The journey is given its run, which publishes before the row hears about the transition.
 			journey.AttachExecution(new StubExecution());
 			journey.Output.Publish(new OutputLine("provisioning", OutputSource.StdOut));
+			Dispatcher.UIThread.RunJobs();
 			journey.TryTransition(JourneyState.Running);
 			coordinator.RaiseStateChanged(journey);
 			journey.Output.Publish(new OutputLine("deploying", OutputSource.StdOut));
+			Dispatcher.UIThread.RunJobs();
 
 			Assert.Equal(new[] { "provisioning", "deploying" }, Text(row));
 		}
@@ -695,7 +897,8 @@ namespace UnrealToolbox.Tests
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			Journey journey = MakeJourney("j-live");
 			coordinator.AddActive(journey);
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 			JourneyViewModel row = Assert.IsType<JourneyViewModel>(Assert.Single(vm.Items));
 
 			// Queued: nothing is running it yet, and cancelling a queued journey drops it from the queue (REQ-F-16).
@@ -718,7 +921,8 @@ namespace UnrealToolbox.Tests
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			Journey journey = MakeJourney("j-live");
 			coordinator.AddActive(journey);
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 			JourneyViewModel row = Assert.IsType<JourneyViewModel>(Assert.Single(vm.Items));
 			Assert.Equal(1, coordinator.StateChangedSubscribers);
 
@@ -736,7 +940,8 @@ namespace UnrealToolbox.Tests
 		public void A_journey_add_callback_captured_before_disposal_is_ignored_after_disposal()
 		{
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 			Action<Journey>? callback = coordinator.CaptureJourneyAdded();
 			Assert.NotNull(callback);
 
@@ -754,7 +959,8 @@ namespace UnrealToolbox.Tests
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			coordinator.SetHistory(Summary("j-past", JourneyState.Completed));
 			coordinator.SetPastJourney(LoadedPast("j-past", "fortnite-cine", "Cinematics Trailer", JourneyState.Completed, DateTimeOffset.Now, DateTimeOffset.Now));
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 
 			coordinator.RaiseHistoryChanged();
 			Assert.True(SpinWait.SpinUntil(() => coordinator.StateChangedSubscribers == 1, TimeSpan.FromSeconds(5)));
@@ -771,7 +977,8 @@ namespace UnrealToolbox.Tests
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator();
 			Journey journey = MakeJourney("j-live");
 			coordinator.AddActive(journey);
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
 			JourneyViewModel row = Assert.IsType<JourneyViewModel>(Assert.Single(vm.Items));
 			List<string?> changed = new List<string?>();
 			row.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
@@ -798,7 +1005,9 @@ namespace UnrealToolbox.Tests
 		public async Task Only_the_latest_activation_clears_the_shimmer()
 		{
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator { GateScans = true };
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator) { MinShimmerMs = 0 };
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
+			vm.MinShimmerMs = 0;
 
 			Task first = vm.OnActivatedAsync();
 			Task second = vm.OnActivatedAsync();
@@ -818,7 +1027,9 @@ namespace UnrealToolbox.Tests
 		public async Task A_scan_fault_is_observed_and_still_clears_the_shimmer()
 		{
 			FakeJourneysCoordinator coordinator = new FakeJourneysCoordinator { FailScan = true };
-			JourneysViewModel vm = new JourneysViewModel(null!, coordinator) { MinShimmerMs = 0 };
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator);
+			JourneysViewModel vm = owner.Journeys;
+			vm.MinShimmerMs = 0;
 
 			await vm.OnActivatedAsync();
 
@@ -929,7 +1140,7 @@ namespace UnrealToolbox.Tests
 			public void RaiseHistoryChanged() => HistoryChanged?.Invoke();
 			public void RaiseStateChanged(Journey journey) => StateChanged?.Invoke(journey);
 			public void CompleteScan(int index) => _gates[index].SetResult();
-			public void ReleaseWhenOutputBecomesIdle(Journey journey) => journey.Output.WhenIdle(() =>
+			public void ReleaseWhenOutputBecomesIdle(Journey journey) => journey.Output.WhenIdleInline(() =>
 			{
 				_active.Remove(journey);
 				HistoryChanged?.Invoke();
@@ -945,8 +1156,17 @@ namespace UnrealToolbox.Tests
 			public event Action<Journey>? StateChanged;
 			public event Action? CatalogChanged { add { } remove { } }
 			public event Action<Journey>? JourneyAdded;
-			public void OpenJourneyLogLocation(string journeyId) { }
-			public void OpenJourneysRootLocation() { }
+			public Task<OnboardInputDescription> DescribeInputsAsync(string identifier, CancellationToken ct) => throw new NotSupportedException();
+			public Task<OnboardInputDescription> DescribeInputsAsync(OnboardInputDraft draft, CancellationToken ct) => throw new NotSupportedException();
+			public Task<OnboardPreparationResult> PrepareAsync(OnboardInputDraft draft, CancellationToken ct) => throw new NotSupportedException();
+			public Journey Accept(PreparedOnboardOperation prepared, CancellationToken ct) => throw new NotSupportedException();
+			public OnboardInputDraft CreateRetryDraft(Journey journey) => throw new NotSupportedException();
+			public Task<JourneyResult> WaitForCompletionAsync(string journeyId, CancellationToken ct) => throw new NotSupportedException();
+			public Task<JourneyResult> CancelAsync(string journeyId, CancellationToken ct) => throw new NotSupportedException();
+			public Task StopAsync() => Task.CompletedTask;
+
+			public EpicGames.Core.DirectoryReference GetJourneyDirectory(string journeyId) => throw new NotSupportedException();
+			public EpicGames.Core.DirectoryReference GetJourneysRootDirectory() => throw new NotSupportedException();
 
 			public IReadOnlyList<JourneySummary> History => _history;
 			public event Action? HistoryChanged;

@@ -35,6 +35,18 @@ sealed partial class UnrealOnboardPlugin : ToolboxPluginBase
 	public override IReadOnlyList<string> UrlProtocols
 		=> new[] { UrlScheme };
 
+	public override async ValueTask DisposeAsync()
+	{
+		try
+		{
+			await _coordinator.StopAsync().ConfigureAwait(false);
+		}
+		finally
+		{
+			await base.DisposeAsync().ConfigureAwait(false);
+		}
+	}
+
 	public override bool HasSettingsPage() => true;
 
 	public override Control CreateSettingsPage(SettingsContext ctx)

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox.Plugins.UnrealOnboard;
@@ -7,7 +8,7 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 /// <summary>
 /// Opens flight-plan and journey windows through <see cref="IToolboxPluginHost.ShowWindow"/>.
 /// Catalog actions and deep links resolve a pass through <see cref="OpenFlightPlanAsync"/>.
-/// <see cref="RetryJourney"/> reuses the journey's saved pass and inputs. The host owns the windows.
+/// <see cref="RetryJourneyAsync"/> reuses the journey's saved pass and inputs. The host owns the windows.
 /// </summary>
 sealed class FlightLauncher
 {
@@ -16,17 +17,20 @@ sealed class FlightLauncher
 	readonly Func<LegRegistry> _legRegistryFactory;
 	readonly IToolboxPluginHost _host;
 	readonly ILogger<FlightLauncher> _logger;
+	readonly Func<DeployLegViewModel> _deployEditorFactory;
 	readonly HashSet<string> _retrying = new HashSet<string>(StringComparer.Ordinal);
 
 	public event Action<string>? JourneyNavigationRequested;
 
-	public FlightLauncher(UnrealOnboardCoordinator coordinator, P4BoardingPassSource p4Source, Func<LegRegistry> legRegistryFactory, IToolboxPluginHost host, ILogger<FlightLauncher> logger)
+	public FlightLauncher(UnrealOnboardCoordinator coordinator, P4BoardingPassSource p4Source, Func<LegRegistry> legRegistryFactory, IToolboxPluginHost host, ILogger<FlightLauncher> logger, Func<DeployLegViewModel> deployEditorFactory)
 	{
 		_coordinator = coordinator;
 		_p4Source = p4Source;
 		_legRegistryFactory = legRegistryFactory;
 		_host = host;
 		_logger = logger;
+		ArgumentNullException.ThrowIfNull(deployEditorFactory);
+		_deployEditorFactory = deployEditorFactory;
 	}
 
 	/// <summary>
@@ -68,12 +72,9 @@ sealed class FlightLauncher
 
 		try
 		{
-			// The package declares its own legs; each declared type resolves to exactly one registered leg type by key
-			// (D-LC-9). The registry is built here, per launch, so this flight plan gets its own leg instances.
-			IReadOnlyList<ResolvedLeg> legs = _legRegistryFactory().Resolve(package.Legs);
-
-			FlightPlanViewModel vm = new FlightPlanViewModel(_coordinator, identifier, package, legs, _logger);
+			FlightPlanViewModel vm = CreateForm(identifier, new OnboardInputDraft(package));
 			ShowFlightPlan(vm);
+			await vm.LoadInputsAsync();
 		}
 		catch (LegTypeNotRegisteredException ex)
 		{
@@ -139,7 +140,7 @@ sealed class FlightLauncher
 		OpenFlightPlanAsync(entry.Identifier);
 	}
 
-	public void RetryJourney(Journey journey)
+	public async void RetryJourneyAsync(Journey journey)
 	{
 		if (journey.State is not (JourneyState.Failed or JourneyState.Cancelled) || !_retrying.Add(journey.Id))
 		{
@@ -147,10 +148,10 @@ sealed class FlightLauncher
 		}
 		try
 		{
-			IReadOnlyList<ResolvedLeg> legs = _legRegistryFactory().Resolve(journey.Pass.Legs);
-			FlightPlanContext inputs = new FlightPlanContext(journey.Context.Snapshot());
-			FlightPlanViewModel vm = new FlightPlanViewModel(_coordinator, journey.DisplayName, journey.Pass, legs, _logger, inputs);
+			OnboardInputDraft draft = _coordinator.CreateRetryDraft(journey);
+			FlightPlanViewModel vm = CreateForm(journey.DisplayName, draft);
 			ShowFlightPlan(vm, () => _retrying.Remove(journey.Id));
+			await vm.LoadInputsAsync();
 		}
 		catch (LegTypeNotRegisteredException ex)
 		{
@@ -170,7 +171,96 @@ sealed class FlightLauncher
 		}
 	}
 
-	void ShowFlightPlan(FlightPlanViewModel vm, Action? closed = null)
+	/// <summary>Collects optional user input. Exactly one owner accepts, selected before the form opens.</summary>
+	public async Task<OnboardFormResult?> ShowFlightPlanAsync(OnboardInputDraft draft, bool acceptOnConfirm = true, CancellationToken ct = default)
+	{
+		ct.ThrowIfCancellationRequested();
+		TaskCompletionSource<FlightPlanViewModel> opened = new TaskCompletionSource<FlightPlanViewModel>(TaskCreationOptions.RunContinuationsAsynchronously);
+		IToolboxWindow? window = null;
+		using CancellationTokenRegistration registration = ct.Register(() =>
+		{
+			opened.TrySetCanceled(ct);
+			JourneyDispatch.Post(() => window?.Close());
+		});
+		JourneyDispatch.Post(() =>
+		{
+			try
+			{
+				ct.ThrowIfCancellationRequested();
+				FlightPlanViewModel form = CreateForm(draft.Package.Label ?? draft.Package.Identifier, draft, acceptOnConfirm, ct);
+				window = ShowFlightPlan(form);
+				if (ct.IsCancellationRequested)
+				{
+					window.Close();
+					ct.ThrowIfCancellationRequested();
+				}
+				_ = form.LoadInputsAsync();
+				if (!opened.TrySetResult(form))
+				{
+					window.Close();
+				}
+			}
+			catch (OperationCanceledException) when (ct.IsCancellationRequested)
+			{
+				opened.TrySetCanceled(ct);
+			}
+			catch (Exception ex)
+			{
+				if (!opened.TrySetException(ex))
+				{
+					_logger.LogWarning(ex, "Unable to open the Onboard input window after cancellation.");
+				}
+			}
+		});
+		FlightPlanViewModel vm = await opened.Task;
+		OnboardFormResult? result = await vm.Result;
+		if (result == null)
+		{
+			ct.ThrowIfCancellationRequested();
+		}
+		return result;
+	}
+
+	FlightPlanViewModel CreateForm(string identifier, OnboardInputDraft draft, bool acceptOnConfirm = true, CancellationToken ct = default)
+	{
+		IReadOnlyList<ResolvedLeg> resolved = _legRegistryFactory().Resolve(draft.Package.Legs);
+		IReadOnlyList<FlightPlanLeg> editors = resolved.Select(leg =>
+		{
+			ILegEditor editor = leg.Instance is DeployLeg ? _deployEditorFactory()
+				: leg.Instance as ILegEditor ?? throw new InvalidOperationException($"No form editor is registered for '{leg.Declaration.Type}'.");
+			return new FlightPlanLeg(leg.Declaration, editor);
+		}).ToArray();
+		return new FlightPlanViewModel(_coordinator, identifier, draft.Package, editors, _logger, draft, acceptOnConfirm, ct);
+	}
+
+	public void OpenJourneyLogLocation(string journeyId)
+		=> RevealDirectory(() => _coordinator.GetJourneyDirectory(journeyId));
+
+	public void OpenJourneysRootLocation()
+		=> RevealDirectory(() =>
+		{
+			DirectoryReference directory = _coordinator.GetJourneysRootDirectory();
+			DirectoryReference.CreateDirectory(directory);
+			return directory;
+		});
+
+	void RevealDirectory(Func<DirectoryReference> getDirectory)
+	{
+		try
+		{
+			DirectoryReference directory = getDirectory();
+			if (DirectoryReference.Exists(directory))
+			{
+				_host.RevealInFileBrowser(directory.FullName);
+			}
+		}
+		catch (Exception ex)
+		{
+			_logger.LogWarning(ex, "Unable to open the Onboard folder.");
+		}
+	}
+
+	IToolboxWindow ShowFlightPlan(FlightPlanViewModel vm, Action? closed = null)
 	{
 		try
 		{
@@ -186,6 +276,7 @@ sealed class FlightLauncher
 				window.Close();
 				ShowJourneyInToolbox(journey);
 			};
+			return window;
 		}
 		catch
 		{

@@ -8,7 +8,7 @@
              xmlns:uip="using:FluentAvalonia.UI.Controls.Primitives"
              mc:Ignorable="d" d:DesignWidth="420" d:DesignHeight="320"
              x:Class="UnrealToolbox.Plugins.UnrealOnboard.DeployLegView"
-             x:DataType="local:DeployLeg">
+             x:DataType="local:DeployLegViewModel">
 
   <UserControl.Styles>
     <Style Selector="ui|FAInfoBar#WorkspaceReuseNotice">

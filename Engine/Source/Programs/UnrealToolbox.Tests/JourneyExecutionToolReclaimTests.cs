@@ -9,7 +9,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde;
-using EpicGames.Perforce;
 using Microsoft.Extensions.Logging.Abstractions;
 using UnrealToolbox;
 using UnrealToolbox.Plugins.UnrealOnboard;
@@ -52,7 +51,7 @@ namespace UnrealToolbox.Tests
 			DirectoryReference.CreateDirectory(journeyDir);
 
 			ProcessNotFoundException failure = await Assert.ThrowsAsync<ProcessNotFoundException>(() => leg.ExecuteAsync(
-				null, journeyDir, MakePass(), new FlightPlanContext(), new CollectingOutputWriter(), CancellationToken.None));
+				null, journeyDir, MakePass(), AcceptedInputs(), new CollectingOutputWriter(), CancellationToken.None));
 
 			// The tool was provisioned and usable when the leg resolved it, so the reclaim is what the failure names.
 			Assert.True(toolService.ExecutableProvisioned);
@@ -73,7 +72,7 @@ namespace UnrealToolbox.Tests
 				"j-reclaimed",
 				"Deploy Fortnite Main",
 				MakePass(),
-				new FlightPlanContext(),
+				AcceptedInputs(),
 				new[] { new ResolvedLeg(new DeclaredLeg("deploy", "deploy", Array.Empty<string>(), null), leg) });
 
 			await new JourneyExecution(journey, _dirs, NullLogger<JourneyExecution>.Instance).RunAsync(CancellationToken.None);
@@ -96,26 +95,30 @@ namespace UnrealToolbox.Tests
 
 		// The product's own reclaim (Tools tab -> per-version delete), through the real Horde tool service. Horde is
 		// never reached: a reclaim is a disk operation.
-		Task Reclaim()
-			=> new HordeToolService(new UnusedHordeClientProvider(), _dirs, NullLogger<HordeToolService>.Instance)
-				.DeleteAsync(ToolId, DeploymentId, CancellationToken.None);
+		async Task Reclaim()
+		{
+			await using HordeToolService service = new HordeToolService(new UnusedHordeClientProvider(), _dirs, NullLogger<HordeToolService>.Instance);
+			await service.DeleteAsync(ToolId, DeploymentId, CancellationToken.None);
+		}
 
 		DeployLeg BuildLeg(IHordeToolService toolService, IProcessRunner processRunner)
-		{
-			// The store's in-memory Current is enough: nothing here loads or writes the file. The pinned deployment makes
-			// the resolved cache entry deterministic, so the reclaim can address the version the leg is running.
-			JsonConfig<UnrealOnboardSettings> store = new JsonConfig<UnrealOnboardSettings>(
-				new FileReference(Path.Combine(Path.GetTempPath(), $"uc-reclaim-{Guid.NewGuid():N}.json")));
-			store.Current.DeployToolId = ToolId;
-			store.Current.DeployToolPinnedDeploymentId = DeploymentId;
+			=> new DeployLeg(new EmptyP4WorkspaceProvider(), toolService, processRunner,
+				new UnattendedDeployResources());
 
-			return new DeployLeg(
-				new EmptyP4WorkspaceProvider(),
-				store,
-				new EmptyPerforceEnvironment(),
-				toolService,
-				processRunner,
-				NullLogger<DeployLeg>.Instance);
+		FlightPlanContext AcceptedInputs()
+		{
+			FlightPlanContext context = new FlightPlanContext();
+			string root = Path.Combine(_dirs.GetDataDirectory().FullName, "workspace");
+			context.Set(DeployLeg.PortKey, "fixture:1666");
+			context.Set(DeployLeg.UserKey, "fixture-user");
+			context.Set(DeployLeg.ClientKey, "fixture-client");
+			context.Set(DeployLeg.RootKey, root);
+			context.Set(DeployLeg.ToolIdKey, ToolId);
+			context.Set(DeployLeg.ToolPinKey, DeploymentId);
+			context.Set(DeployLeg.UnattendedKey, false);
+			context.Set(DeployLeg.WorkspaceReviewKey, new OnboardWorkspaceReview("fixture:1666", "fixture-user", "fixture-client", root,
+				"//Fortnite/Main", new P4WorkspaceValidation(null)));
+			return context;
 		}
 
 		static TravelPackage MakePass() => new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main");
@@ -163,12 +166,6 @@ namespace UnrealToolbox.Tests
 			public List<OutputLine> Lines { get; } = new List<OutputLine>();
 
 			public void Write(OutputLine line) => Lines.Add(line);
-		}
-
-		sealed class EmptyPerforceEnvironment : IPerforceEnvironment
-		{
-			public string? GetValue(string name) => null;
-			public IReadOnlyDictionary<string, string> GetAllVariables() => ReadOnlyDictionary<string, string>.Empty;
 		}
 
 		sealed class EmptyP4WorkspaceProvider : IP4WorkspaceProvider

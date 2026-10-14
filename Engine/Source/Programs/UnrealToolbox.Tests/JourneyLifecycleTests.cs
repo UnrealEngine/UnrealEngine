@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Core;
 using UnrealToolbox;
 using UnrealToolbox.Plugins.UnrealOnboard;
 using Xunit;
@@ -14,8 +15,8 @@ namespace UnrealToolbox.Tests
 {
 	/// <summary>
 	/// Covers the journey's own lifecycle surface: the <c>StateChanged</c> event a view observes instead of polling
-	/// <see cref="Journey.State"/> — raised once per transition the legality DAG allows (D-A-10) and not at all for one
-	/// it rejects — the single <see cref="IJourneyExecution"/> a journey binds while it runs, and the record-loading
+	/// <see cref="Journey.State"/> with coalesced delivery, the inline adapter that receives every allowed transition
+	/// (D-A-10), the single <see cref="IJourneyExecution"/> a journey binds while it runs, and the record-loading
 	/// entry point that restores a persisted state the live DAG has no path to, with the times the record carries.
 	/// </summary>
 	public class JourneyLifecycleTests
@@ -52,6 +53,53 @@ namespace UnrealToolbox.Tests
 		public void A_confirmed_journey_starts_queued()
 		{
 			Assert.Equal(JourneyState.Queued, MakeJourney().State);
+		}
+
+		[Fact]
+		public void A_journey_owns_confirmed_values_and_exposes_only_nonsecret_observation()
+		{
+			FlightPlanContext draft = new FlightPlanContext();
+			draft.Set("deploy.root", "D:/confirmed");
+			draft.Set<string?>("deploy.pin", null);
+			draft.SetEphemeral("credential", "synthetic-private-value");
+			Journey journey = new Journey("owned", "Owned inputs", MakeJourney().Pass, draft, Array.Empty<ResolvedLeg>());
+			draft.Set("deploy.root", "D:/later-edit");
+			draft.Set("deploy.pin", "later-pin");
+
+			Assert.Equal("D:/confirmed", journey.Context.Get<string>("deploy.root"));
+			Assert.False(journey.Context is IFlightPlanContext);
+			Assert.Null(journey.Context.Get<string>("credential"));
+			Assert.Equal("synthetic-private-value", journey.ExecutionContext.Get<string>("credential"));
+			Assert.Throws<InvalidOperationException>(() => journey.ExecutionContext.Set("deploy.root", "D:/leg-edit"));
+			Assert.Throws<InvalidOperationException>(() => journey.ExecutionContext.Set("deploy.pin", "leg-pin"));
+			journey.ExecutionContext.Set("output", "leg-output");
+			Assert.Equal("leg-output", journey.Context.Get<string>("output"));
+		}
+
+		[Fact]
+		public void Draft_and_observer_declarations_cannot_change_the_execution()
+		{
+			string[] dependencies = { "first" };
+			JsonNode config = JsonNode.Parse("""{"nested":{"tool":"confirmed"}}""")!;
+			ResolvedLeg[] draft = { new ResolvedLeg(new DeclaredLeg("second", "second", dependencies, config), new StubLeg()) };
+			Journey journey = new Journey("owned", "Owned declarations", MakeJourney().Pass, new FlightPlanContext(), draft);
+			dependencies[0] = "changed";
+			config["nested"]!["tool"] = "caller-change";
+			draft[0] = new ResolvedLeg(new DeclaredLeg("other", "other", Array.Empty<string>(), null), new StubLeg());
+			ResolvedLeg observed = Assert.Single(journey.Legs);
+			observed.Declaration.Config!["nested"]!["tool"] = "observer-change";
+
+			ResolvedLeg execution = Assert.Single(journey.ExecutionLegs);
+			Assert.Equal("second", execution.Declaration.Id);
+			Assert.Equal(new[] { "first" }, execution.Declaration.DependsOn);
+			Assert.Equal("confirmed", execution.Declaration.Config!["nested"]!["tool"]!.GetValue<string>());
+			Assert.Equal("confirmed", Assert.Single(journey.Legs).Declaration.Config!["nested"]!["tool"]!.GetValue<string>());
+		}
+
+		sealed class StubLeg : ILeg
+		{
+			public Task<LegResult> ExecuteAsync(JsonNode? config, DirectoryReference journeyDir, TravelPackage package, IFlightPlanContext context, IOutputWriter output, CancellationToken ct)
+				=> Task.FromResult(LegResult.Completed);
 		}
 
 		[Fact]
@@ -130,7 +178,7 @@ namespace UnrealToolbox.Tests
 				new[] { new OutputLine("hello from deploy", OutputSource.StdOut), new OutputLine("done", OutputSource.StdOut) });
 
 			List<IReadOnlyList<OutputLine>> snapshots = new List<IReadOnlyList<OutputLine>>();
-			using IDisposable subscription = journey.Output.Subscribe(snapshots.Add);
+			using IDisposable subscription = journey.Output.SubscribeInline(snapshots.Add);
 
 			IReadOnlyList<OutputLine> seed = Assert.Single(snapshots);
 			Assert.Equal(new[] { "hello from deploy", "done" }, seed.Select(line => line.Text));
@@ -145,7 +193,7 @@ namespace UnrealToolbox.Tests
 			JourneyState persisted = Assert.IsType<JourneyState>(value);
 			Journey journey = MakeLoaded(persisted);
 			List<JourneyState> raised = new List<JourneyState>();
-			journey.StateChanged += state => raised.Add(state);
+			journey.StateChangedInline += state => raised.Add(state);
 
 			Assert.False(journey.TryTransition(JourneyState.Running));
 
@@ -200,7 +248,7 @@ namespace UnrealToolbox.Tests
 		{
 			Journey journey = MakeJourney();
 			List<JourneyState> raised = new List<JourneyState>();
-			journey.StateChanged += state => raised.Add(state);
+			journey.StateChangedInline += state => raised.Add(state);
 
 			Assert.True(journey.TryTransition(JourneyState.Running));
 
@@ -213,7 +261,7 @@ namespace UnrealToolbox.Tests
 		{
 			Journey journey = MakeJourney();
 			List<JourneyState> raised = new List<JourneyState>();
-			journey.StateChanged += state => raised.Add(state);
+			journey.StateChangedInline += state => raised.Add(state);
 
 			// The coordinator cancels a still-queued journey straight to its terminal state, with no Running in between.
 			Assert.True(journey.TryTransition(JourneyState.Cancelled));
@@ -229,7 +277,7 @@ namespace UnrealToolbox.Tests
 			journey.TryTransition(JourneyState.Running);
 
 			List<JourneyState> raised = new List<JourneyState>();
-			journey.StateChanged += state => raised.Add(state);
+			journey.StateChangedInline += state => raised.Add(state);
 
 			Assert.True(journey.TryTransition(JourneyState.Cancelled));
 
@@ -242,7 +290,7 @@ namespace UnrealToolbox.Tests
 		{
 			Journey journey = MakeJourney();
 			List<JourneyState> raised = new List<JourneyState>();
-			journey.StateChanged += state => raised.Add(state);
+			journey.StateChangedInline += state => raised.Add(state);
 
 			// Completed and Failed are outcomes of running, so neither is reachable from Queued — rejection here is what
 			// keeps a journey that never started from being recorded as one that finished.
@@ -261,7 +309,7 @@ namespace UnrealToolbox.Tests
 			journey.TryTransition(JourneyState.Completed);
 
 			List<JourneyState> raised = new List<JourneyState>();
-			journey.StateChanged += state => raised.Add(state);
+			journey.StateChangedInline += state => raised.Add(state);
 
 			// Completed is terminal, so this changes nothing — and an event here would tell a view a journey restarted.
 			Assert.False(journey.TryTransition(JourneyState.Running));
@@ -271,11 +319,11 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void Each_transition_of_a_run_raises_exactly_once()
+		public void Internal_state_adapters_receive_each_transition_once()
 		{
 			Journey journey = MakeJourney();
 			List<JourneyState> raised = new List<JourneyState>();
-			journey.StateChanged += state => raised.Add(state);
+			journey.StateChangedInline += state => raised.Add(state);
 
 			journey.TryTransition(JourneyState.Running);
 			journey.TryTransition(JourneyState.Completed);
@@ -362,5 +410,47 @@ namespace UnrealToolbox.Tests
 			{
 			}
 		}
+		[Fact]
+		public async Task Public_state_observers_cannot_block_a_terminal_transition()
+		{
+			Journey journey = MakeJourney();
+			TaskCompletionSource entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource terminal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			void Blocked(JourneyState state)
+			{
+				entered.TrySetResult();
+				release.Task.Wait(TimeSpan.FromSeconds(10));
+				exited.TrySetResult();
+			}
+			journey.StateChanged += Blocked;
+			journey.StateChanged += _ => throw new InvalidOperationException("state observer fixture");
+			journey.StateChanged += state =>
+			{
+				if (state == JourneyState.Completed)
+				{
+					terminal.TrySetResult();
+				}
+			};
+			try
+			{
+				Assert.True(journey.TryTransition(JourneyState.Running));
+				await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.True(journey.TryTransition(JourneyState.Completed));
+				await terminal.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.Equal(JourneyState.Completed, journey.State);
+			}
+			finally
+			{
+				journey.StateChanged -= Blocked;
+				release.TrySetResult();
+				if (entered.Task.IsCompletedSuccessfully)
+				{
+					await exited.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+			}
+		}
+
 	}
 }

@@ -6,9 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Avalonia.Controls;
 using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using UnrealToolbox;
 using UnrealToolbox.Plugins.UnrealOnboard;
@@ -24,7 +22,7 @@ namespace UnrealToolbox.Tests
 			using TempAppDirectories directories = new TempAppDirectories();
 			FailFirstDataDirectory executionDirectories = new FailFirstDataDirectory(directories, new AppDirectoryException("data directory unavailable"));
 			FileReference settingsFile = new FileReference(Path.Combine(Path.GetTempPath(), $"uc-coord-storage-{Guid.NewGuid():N}.json"));
-			UnrealOnboardCoordinator coordinator = new UnrealOnboardCoordinator(
+			await using UnrealOnboardCoordinator coordinator = new UnrealOnboardCoordinator(
 				Array.Empty<ITravelPackageSource>(),
 				Array.Empty<IPackageParser>(),
 				journey => new JourneyExecution(journey, executionDirectories, NullLogger<JourneyExecution>.Instance),
@@ -32,77 +30,43 @@ namespace UnrealToolbox.Tests
 				new JourneyHistoryStore(directories, NullLogger<JourneyHistoryStore>.Instance),
 				new JsonConfig<UnrealOnboardSettings>(settingsFile),
 				new UnusedToolService(),
-				new UnusedHost(),
 				NullLogger<UnrealOnboardCoordinator>.Instance);
 
 			Journey failed = MakeJourney("storage-failure");
-			Task failedTerminal = WhenTerminal(coordinator, failed.Id);
 			coordinator.Enqueue(failed);
-			await failedTerminal.WaitAsync(TimeSpan.FromSeconds(30));
+			JourneyResult failedResult = await coordinator.WaitForCompletionAsync(failed.Id, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 
 			Journey next = MakeJourney("after-storage-failure");
-			Task nextTerminal = WhenTerminal(coordinator, next.Id);
 			Exception? escaped = Record.Exception(() => coordinator.Enqueue(next));
-			await nextTerminal.WaitAsync(TimeSpan.FromSeconds(30));
-
 			Assert.Null(escaped);
+			await coordinator.WaitForCompletionAsync(next.Id, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+
 			Assert.Equal(JourneyState.Failed, failed.State);
+			Assert.Equal(JourneyPersistenceStatus.Failed, failedResult.Persistence);
+			Assert.Contains(failedResult.PersistenceFailures, failure => failure.FileName == "journey.json");
 			Assert.Equal(JourneyState.Completed, next.State);
 		}
 
 		[Fact]
-		public void Opening_the_journeys_root_contains_data_directory_failures()
+		public async Task Directory_lookup_surfaces_storage_failure_to_the_presentation_caller()
 		{
 			AppDirectoryException failure = new AppDirectoryException("data directory unavailable");
-			CapturingLogger<UnrealOnboardCoordinator> logger = new CapturingLogger<UnrealOnboardCoordinator>();
 			FailingAppDirectories directories = new FailingAppDirectories(failure);
-			FileReference settingsFile = new FileReference(Path.Combine(Path.GetTempPath(), $"uc-coord-storage-{Guid.NewGuid():N}.json"));
-			UnrealOnboardCoordinator coordinator = new UnrealOnboardCoordinator(
-				Array.Empty<ITravelPackageSource>(),
-				Array.Empty<IPackageParser>(),
-				_ => throw new NotSupportedException(),
-				directories,
-				new JourneyHistoryStore(directories, NullLogger<JourneyHistoryStore>.Instance),
-				new JsonConfig<UnrealOnboardSettings>(settingsFile),
-				new UnusedToolService(),
-				new UnusedHost(),
-				logger);
+			await using UnrealOnboardCoordinator coordinator = new UnrealOnboardCoordinator(
+				Array.Empty<ITravelPackageSource>(), Array.Empty<IPackageParser>(), _ => throw new NotSupportedException(),
+				directories, new JourneyHistoryStore(directories, NullLogger<JourneyHistoryStore>.Instance),
+				new JsonConfig<UnrealOnboardSettings>(new FileReference(Path.Combine(Path.GetTempPath(), $"uc-coord-storage-{Guid.NewGuid():N}.json"))),
+				new UnusedToolService(), NullLogger<UnrealOnboardCoordinator>.Instance);
 
-			Exception? escaped = Record.Exception(coordinator.OpenJourneysRootLocation);
-
-			Assert.Null(escaped);
-			Assert.Same(failure, Assert.Single(logger.Exceptions));
-		}
-
-		[Fact]
-		public void Opening_a_journeys_log_contains_data_directory_failures()
-		{
-			AppDirectoryException failure = new AppDirectoryException("data directory unavailable");
-			CapturingLogger<UnrealOnboardCoordinator> logger = new CapturingLogger<UnrealOnboardCoordinator>();
-			FailingAppDirectories directories = new FailingAppDirectories(failure);
-			FileReference settingsFile = new FileReference(Path.Combine(Path.GetTempPath(), $"uc-coord-storage-{Guid.NewGuid():N}.json"));
-			UnrealOnboardCoordinator coordinator = new UnrealOnboardCoordinator(
-				Array.Empty<ITravelPackageSource>(),
-				Array.Empty<IPackageParser>(),
-				_ => throw new NotSupportedException(),
-				directories,
-				new JourneyHistoryStore(directories, NullLogger<JourneyHistoryStore>.Instance),
-				new JsonConfig<UnrealOnboardSettings>(settingsFile),
-				new UnusedToolService(),
-				new UnusedHost(),
-				logger);
-
-			Exception? escaped = Record.Exception(() => coordinator.OpenJourneyLogLocation("missing"));
-
-			Assert.Null(escaped);
-			Assert.Same(failure, Assert.Single(logger.Exceptions));
+			Assert.Same(failure, Assert.Throws<AppDirectoryException>(() => coordinator.GetJourneysRootDirectory()));
+			Assert.Same(failure, Assert.Throws<AppDirectoryException>(() => coordinator.GetJourneyDirectory("missing")));
 		}
 
 		[Fact]
 		public async Task A_scan_cannot_remove_a_history_entry_added_after_it_started()
 		{
 			using TempAppDirectories directories = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = new UnrealOnboardCoordinator(
+			await using UnrealOnboardCoordinator coordinator = new UnrealOnboardCoordinator(
 				Array.Empty<ITravelPackageSource>(),
 				Array.Empty<IPackageParser>(),
 				journey => new JourneyExecution(journey, directories, NullLogger<JourneyExecution>.Instance),
@@ -110,12 +74,10 @@ namespace UnrealToolbox.Tests
 				new JourneyHistoryStore(directories, NullLogger<JourneyHistoryStore>.Instance),
 				new JsonConfig<UnrealOnboardSettings>(new FileReference(Path.Combine(Path.GetTempPath(), $"uc-coord-storage-{Guid.NewGuid():N}.json"))),
 				new UnusedToolService(),
-				new UnusedHost(),
 				NullLogger<UnrealOnboardCoordinator>.Instance);
 			Journey completedWhileScanning = MakeJourney("completed-during-scan");
-			Task terminal = WhenTerminal(coordinator, completedWhileScanning.Id);
 			coordinator.Enqueue(completedWhileScanning);
-			await terminal.WaitAsync(TimeSpan.FromSeconds(30));
+			await coordinator.WaitForCompletionAsync(completedWhileScanning.Id, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 			JourneySummary completedSummary = Assert.Single(coordinator.History);
 			Assert.True(SpinWait.SpinUntil(
 				() => coordinator.Active.All(journey => !string.Equals(journey.Id, completedWhileScanning.Id, StringComparison.OrdinalIgnoreCase)),
@@ -127,10 +89,10 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public async Task A_synchronously_cancelled_history_scan_does_not_block_later_refreshes()
+		public async Task A_precancelled_history_refresh_returns_cancellation_and_does_not_block_later_refreshes()
 		{
 			using TempAppDirectories directories = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = new UnrealOnboardCoordinator(
+			await using UnrealOnboardCoordinator coordinator = new UnrealOnboardCoordinator(
 				Array.Empty<ITravelPackageSource>(),
 				Array.Empty<IPackageParser>(),
 				journey => new JourneyExecution(journey, directories, NullLogger<JourneyExecution>.Instance),
@@ -138,18 +100,19 @@ namespace UnrealToolbox.Tests
 				new JourneyHistoryStore(directories, NullLogger<JourneyHistoryStore>.Instance),
 				new JsonConfig<UnrealOnboardSettings>(new FileReference(Path.Combine(Path.GetTempPath(), $"uc-coord-storage-{Guid.NewGuid():N}.json"))),
 				new UnusedToolService(),
-				new UnusedHost(),
 				NullLogger<UnrealOnboardCoordinator>.Instance);
-			int changes = 0;
-			coordinator.HistoryChanged += () => changes++;
+			TaskCompletionSource changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			coordinator.HistoryChanged += () => changed.TrySetResult();
 			using CancellationTokenSource cancelled = new CancellationTokenSource();
 			cancelled.Cancel();
 
-			Task cancelledScan = coordinator.RefreshHistoryAsync(cancelled.Token);
-			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelledScan);
+			Task refresh = coordinator.RefreshHistoryAsync(cancelled.Token);
+			OperationCanceledException exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refresh);
+			Assert.Equal(cancelled.Token, exception.CancellationToken);
+			Assert.True(refresh.IsCanceled);
 			await coordinator.RefreshHistoryAsync(CancellationToken.None);
 
-			Assert.Equal(1, changes);
+			await changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
 		}
 
 		[Theory]
@@ -176,19 +139,6 @@ namespace UnrealToolbox.Tests
 				new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main"),
 				new FlightPlanContext(),
 				Array.Empty<ResolvedLeg>());
-
-		static Task WhenTerminal(UnrealOnboardCoordinator coordinator, string journeyId)
-		{
-			TaskCompletionSource done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			coordinator.StateChanged += journey =>
-			{
-				if (journey.Id == journeyId && journey.State is JourneyState.Completed or JourneyState.Failed or JourneyState.Cancelled)
-				{
-					done.TrySetResult();
-				}
-			};
-			return done.Task;
-		}
 
 		sealed class FailFirstDataDirectory : IAppDirectories<UnrealOnboardPlugin>
 		{
@@ -231,17 +181,6 @@ namespace UnrealToolbox.Tests
 			public Task DeleteAsync(string toolId, string deploymentId, CancellationToken ct) => throw new NotSupportedException();
 		}
 
-		sealed class UnusedHost : IToolboxPluginHost
-		{
-			public void UpdateStatus() { }
-			public void OpenToolboxPage(ToolboxPage page) { }
-			public void OpenToolsForUgs() { }
-			public void OpenPluginSettings(Type pluginType) { }
-			public IToolboxWindow ShowWindow(Control content, string title) => throw new NotSupportedException();
-			public void RevealInFileBrowser(string path) => throw new NotSupportedException();
-			public void ExitApplication() { }
-		}
-
 		sealed class TempAppDirectories : IAppDirectories<UnrealOnboardPlugin>, IDisposable
 		{
 			readonly DirectoryReference _root;
@@ -267,20 +206,5 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
-		sealed class CapturingLogger<T> : ILogger<T>
-		{
-			public List<Exception> Exceptions { get; } = new List<Exception>();
-
-			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-			public bool IsEnabled(LogLevel logLevel) => true;
-
-			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-			{
-				if (logLevel >= LogLevel.Error && exception != null)
-				{
-					Exceptions.Add(exception);
-				}
-			}
-		}
 	}
 }

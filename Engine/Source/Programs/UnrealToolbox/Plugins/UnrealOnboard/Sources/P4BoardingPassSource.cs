@@ -24,7 +24,7 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 /// and resolve — concurrent callers await one <c>p4 print</c>; a failed fetch is retried.
 /// </para>
 /// </summary>
-sealed class P4BoardingPassSource : ITravelPackageSource
+sealed class P4BoardingPassSource : ITravelPackageSource, IAsyncDisposable
 {
 	// The source-injected facet whose value is the manifest's top-level label, or the depot path when unlabelled
 	// (REQ-PCM-6, D-PCM-4).
@@ -35,6 +35,11 @@ sealed class P4BoardingPassSource : ITravelPackageSource
 	readonly IReadOnlyList<IPackageParser> _parsers;
 	readonly ILogger<P4BoardingPassSource> _logger;
 	readonly Func<string, CancellationToken, Task<string?>> _printAsync;
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "DisposeAsync delegates to StopAsync, which drains and disposes this owned lifetime.")]
+	readonly OnboardWorkLifetime _work;
+	readonly object _statusGate = new object();
+	readonly List<StatusObserver> _statusObservers = new List<StatusObserver>();
+	Task? _stopTask;
 
 	readonly object _cacheLock = new object();
 	// The session-frozen aggregate of every path's contributed entries; null forces a (re)load on the next list.
@@ -71,6 +76,7 @@ sealed class P4BoardingPassSource : ITravelPackageSource
 		_parsers = [.. parsers];
 		_logger = logger;
 		_printAsync = printAsync ?? PrintAsync;
+		_work = new OnboardWorkLifetime(logger);
 	}
 
 	/// <summary>
@@ -90,7 +96,34 @@ sealed class P4BoardingPassSource : ITravelPackageSource
 
 	/// <summary>Raised after a load pass updates <see cref="SourceStatuses"/>, so the settings section can rebuild its
 	/// per-path rows once the load actually finishes (not merely when a reload is requested). May be raised off-thread.</summary>
-	public event Action? StatusChanged;
+	public event Action? StatusChanged
+	{
+		add
+		{
+			if (value != null)
+			{
+				lock (_statusGate)
+				{
+					if (_stopTask == null)
+					{
+						_statusObservers.Add(new StatusObserver(value, _logger));
+					}
+				}
+			}
+		}
+		remove
+		{
+			lock (_statusGate)
+			{
+				int index = _statusObservers.FindLastIndex(observer => observer.Handler == value);
+				if (index >= 0)
+				{
+					_statusObservers[index].Dispose();
+					_statusObservers.RemoveAt(index);
+				}
+			}
+		}
+	}
 
 	/// <summary>
 	/// True while any configured path is serving a prior good load after a failed reload — entries stay visible but
@@ -292,7 +325,8 @@ sealed class P4BoardingPassSource : ITravelPackageSource
 	/// failure (unreachable, not signed in, missing path, no permission). Reads through no cache and knows no schema —
 	/// the fetch on its own, for a caller that owns what happens to the content.
 	/// </summary>
-	public Task<string?> FetchTicketTextAsync(string depotPath, CancellationToken ct) => _printAsync(depotPath, ct);
+	public Task<string?> FetchTicketTextAsync(string depotPath, CancellationToken ct)
+		=> _work.RunAsync(token => _printAsync(depotPath, token), ct);
 
 	CatalogEntry? FindLoaded(string identifier, out int generation)
 	{
@@ -331,17 +365,17 @@ sealed class P4BoardingPassSource : ITravelPackageSource
 			.Distinct(StringComparer.OrdinalIgnoreCase)
 			.ToList();
 		Dictionary<string, LoadedManifest> priorGood = new Dictionary<string, LoadedManifest>(_lastGoodByPath, StringComparer.OrdinalIgnoreCase);
-		return RunLoadAsync(paths, priorGood, generation);
+		return _work.RunAsync(token => RunLoadAsync(paths, priorGood, generation, token), CancellationToken.None);
 	}
 
-	async Task<LoadResult> RunLoadAsync(List<string> paths, Dictionary<string, LoadedManifest> priorGood, int generation)
+	async Task<LoadResult> RunLoadAsync(List<string> paths, Dictionary<string, LoadedManifest> priorGood, int generation, CancellationToken ct)
 	{
 		bool applied = false;
 		try
 		{
 			// Fetch + parse off the calling thread so listing never blocks the UI on Perforce (REQ-PCM-NF-5); detached
 			// from any caller's token so one caller's cancellation does not abort the shared load.
-			LoadResult result = await Task.Run(() => LoadAllAsync(paths, priorGood, CancellationToken.None));
+			LoadResult result = await LoadAllAsync(paths, priorGood, ct);
 			lock (_cacheLock)
 			{
 				// Write back only if no invalidation happened since this load started; a stale load's result is discarded.
@@ -360,7 +394,7 @@ sealed class P4BoardingPassSource : ITravelPackageSource
 			}
 			if (applied)
 			{
-				StatusChanged?.Invoke();
+				RaiseStatusChanged();
 			}
 			return result;
 		}
@@ -512,7 +546,7 @@ sealed class P4BoardingPassSource : ITravelPackageSource
 		{
 			if (generation != _generation)
 			{
-				return _printAsync(depotPath, CancellationToken.None);
+				return _work.RunAsync(token => _printAsync(depotPath, token), CancellationToken.None);
 			}
 			lock (_ticketLock)
 			{
@@ -523,7 +557,7 @@ sealed class P4BoardingPassSource : ITravelPackageSource
 					return existing;
 				}
 #pragma warning restore CA1849
-				Task<string?> fetch = _printAsync(depotPath, CancellationToken.None);
+				Task<string?> fetch = _work.RunAsync(token => _printAsync(depotPath, token), CancellationToken.None);
 				if (generation == _generation)
 				{
 					_tickets[identifier] = fetch;
@@ -548,7 +582,7 @@ sealed class P4BoardingPassSource : ITravelPackageSource
 				return existing;
 			}
 #pragma warning restore CA1849
-			Task<byte[]?> fetch = PrintBytesAsync(locator, CancellationToken.None);
+			Task<byte[]?> fetch = _work.RunAsync(token => PrintBytesAsync(locator, token), CancellationToken.None);
 			_images[locator] = fetch;
 			return fetch;
 		}
@@ -561,7 +595,9 @@ sealed class P4BoardingPassSource : ITravelPackageSource
 	{
 		try
 		{
+			ct.ThrowIfCancellationRequested();
 			using IPerforceConnection connection = await PerforceConnection.CreateAsync(_logger);
+			ct.ThrowIfCancellationRequested();
 			PerforceResponse<PrintRecord<byte[]>> response = await connection.TryPrintDataAsync(depotPath, ct);
 			if (!response.Succeeded || response.Data.Contents == null)
 			{
@@ -583,7 +619,9 @@ sealed class P4BoardingPassSource : ITravelPackageSource
 	{
 		try
 		{
+			ct.ThrowIfCancellationRequested();
 			using IPerforceConnection connection = await PerforceConnection.CreateAsync(_logger);
+			ct.ThrowIfCancellationRequested();
 			PerforceResponse<PrintRecord<byte[]>> response = await connection.TryPrintDataAsync(depotPath, ct);
 			if (!response.Succeeded || response.Data.Contents == null)
 			{
@@ -599,6 +637,107 @@ sealed class P4BoardingPassSource : ITravelPackageSource
 		{
 			_logger.LogInformation(ex, "Perforce is unavailable; '{Path}' could not be fetched.", depotPath);
 			return null;
+		}
+	}
+
+	public Task StopAsync()
+	{
+		lock (_statusGate)
+		{
+			return _stopTask ??= StopCoreAsync(_work.StopAsync());
+		}
+	}
+
+	async Task StopCoreAsync(Task drain)
+	{
+		await drain.ConfigureAwait(false);
+		lock (_statusGate)
+		{
+			foreach (StatusObserver observer in _statusObservers)
+			{
+				observer.Dispose();
+			}
+			_statusObservers.Clear();
+		}
+	}
+
+	public ValueTask DisposeAsync() => new ValueTask(StopAsync());
+
+	void RaiseStatusChanged()
+	{
+		lock (_statusGate)
+		{
+			foreach (StatusObserver observer in _statusObservers)
+			{
+				observer.Post();
+			}
+		}
+	}
+
+	sealed class StatusObserver : IDisposable
+	{
+		readonly object _gate = new object();
+		readonly ILogger _logger;
+		bool _pending;
+		bool _delivering;
+		bool _disposed;
+
+		public Action Handler { get; }
+
+		public StatusObserver(Action handler, ILogger logger)
+		{
+			Handler = handler;
+			_logger = logger;
+		}
+
+		public void Post()
+		{
+			lock (_gate)
+			{
+				if (_disposed)
+				{
+					return;
+				}
+				_pending = true;
+				if (!_delivering)
+				{
+					_delivering = true;
+					_ = Task.Run(Deliver);
+				}
+			}
+		}
+
+		void Deliver()
+		{
+			while (true)
+			{
+				lock (_gate)
+				{
+					if (_disposed || !_pending)
+					{
+						_delivering = false;
+						return;
+					}
+					_pending = false;
+				}
+				try
+				{
+					Handler();
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "An Onboard source status observer failed.");
+				}
+			}
+		}
+
+		public void Dispose()
+		{
+			lock (_gate)
+			{
+				_disposed = true;
+				_pending = false;
+			}
 		}
 	}
 

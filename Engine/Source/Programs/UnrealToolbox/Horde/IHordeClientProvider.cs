@@ -39,6 +39,16 @@ namespace UnrealToolbox
 		/// Gets a reference to the current client instance. These references should be kept as short as possible.
 		/// </summary>
 		IHordeClientRef? GetClientRef();
+
+		/// <summary>
+		/// Gets a short-lived reference whose authentication state is isolated from interactive sign-in.
+		/// Callers must use noninteractive authentication on this client.
+		/// </summary>
+		/// <remarks>
+		/// The default implementation is for providers that do not expose interactive sign-in.
+		/// Providers supporting interactive sign-in must override this method with a separate authentication state.
+		/// </remarks>
+		IHordeClientRef? GetNonInteractiveClientRef() => GetClientRef();
 	}
 
 	static class HordeClientProviderExtensions

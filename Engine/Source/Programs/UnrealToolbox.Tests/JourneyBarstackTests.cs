@@ -65,6 +65,11 @@ namespace UnrealToolbox.Tests
 			{
 				journey.Output.Publish(line);
 			}
+			// Output flushes are always posted, so UI-thread callers drain them here. Worker-thread callers drain explicitly.
+			if (Dispatcher.UIThread.CheckAccess())
+			{
+				Dispatcher.UIThread.RunJobs();
+			}
 		}
 
 		[AvaloniaFact]

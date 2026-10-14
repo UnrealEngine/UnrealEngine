@@ -108,8 +108,17 @@ namespace UnrealToolbox.Tests
 
 		public Action CaptureCatalogChanged() => CatalogChanged ?? throw new InvalidOperationException("No catalog subscriber.");
 		public void RaiseCatalogChanged() => CatalogChanged?.Invoke();
-		public void OpenJourneyLogLocation(string journeyId) { }
-		public void OpenJourneysRootLocation() { }
+		public Task<OnboardInputDescription> DescribeInputsAsync(string identifier, CancellationToken ct) => throw new NotSupportedException();
+		public Task<OnboardInputDescription> DescribeInputsAsync(OnboardInputDraft draft, CancellationToken ct) => throw new NotSupportedException();
+		public Task<OnboardPreparationResult> PrepareAsync(OnboardInputDraft draft, CancellationToken ct) => throw new NotSupportedException();
+		public Journey Accept(PreparedOnboardOperation prepared, CancellationToken ct) => throw new NotSupportedException();
+		public OnboardInputDraft CreateRetryDraft(Journey journey) => throw new NotSupportedException();
+		public Task<JourneyResult> WaitForCompletionAsync(string journeyId, CancellationToken ct) => throw new NotSupportedException();
+		public Task<JourneyResult> CancelAsync(string journeyId, CancellationToken ct) => throw new NotSupportedException();
+		public Task StopAsync() => Task.CompletedTask;
+
+		public EpicGames.Core.DirectoryReference GetJourneyDirectory(string journeyId) => throw new NotSupportedException();
+		public EpicGames.Core.DirectoryReference GetJourneysRootDirectory() => throw new NotSupportedException();
 		public Task RefreshHistoryAsync(CancellationToken ct) => Task.CompletedTask;
 		public Journey? LoadPastJourney(string journeyId) => null;
 		public void SaveFavorites(IEnumerable<string> identifiers) { }

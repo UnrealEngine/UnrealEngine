@@ -31,7 +31,7 @@ namespace UnrealToolbox.Tests
 		public async Task Live_journey_summary_follows_its_terminal_transition()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			await EnqueueAndAwaitTerminal(coordinator, MakeJourney("j-live"));
 
@@ -45,7 +45,7 @@ namespace UnrealToolbox.Tests
 		public async Task Journey_live_and_on_disk_appears_once()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			// A reader on the journey's output is what a detail view open on it is; it holds the finished journey in the
 			// live set, so the journey here is genuinely both live and on disk.
@@ -64,7 +64,7 @@ namespace UnrealToolbox.Tests
 		public async Task Rescan_reflects_on_disk_terminal_status_without_a_live_object()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			// A past journey with no live object — only its journey.json exists.
 			WriteRecord(JourneyPaths.JourneysRoot(dirs), "j-past", JourneyState.Failed);
@@ -81,7 +81,7 @@ namespace UnrealToolbox.Tests
 		public async Task A_finished_journeys_output_is_both_its_own_and_on_disk()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			// Read for the whole run, so the finished journey is still held and its output is served from the journey
 			// itself rather than re-read from its folder.
@@ -100,7 +100,7 @@ namespace UnrealToolbox.Tests
 		public async Task A_finished_journey_nothing_is_reading_is_released_as_it_ends()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			// Nothing subscribes to this journey's output, so the run's log writer is the last reader.
 			Journey journey = MakeJourney("j-evict");
@@ -121,7 +121,7 @@ namespace UnrealToolbox.Tests
 		public async Task A_finished_journey_still_being_read_is_held_until_its_last_reader_releases()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			// The journey being read parks mid-run, so a second journey can be queued behind it. Two readers, so releasing
 			// one is not releasing the last.
@@ -177,7 +177,7 @@ namespace UnrealToolbox.Tests
 		public async Task A_running_journeys_output_is_read_while_it_is_still_writing()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			// Fewer lines than the log's write batching flushes at, so they are still pending when the read comes in, and
 			// the journey holds its log open for writing the whole time.
@@ -215,7 +215,7 @@ namespace UnrealToolbox.Tests
 		public async Task Running_journey_appears_in_history_with_Running_status()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			// The leg parks mid-execution, holding the journey Running while the test observes the history.
 			TaskCompletionSource entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -258,7 +258,7 @@ namespace UnrealToolbox.Tests
 		static async Task AssertLiveTerminalOutcome(LegResult result, JourneyState expected)
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			await EnqueueAndAwaitTerminal(coordinator, MakeJourney("j-term", result));
 
@@ -269,29 +269,41 @@ namespace UnrealToolbox.Tests
 		public async Task HistoryChanged_fires_on_terminal_transition_and_on_rescan()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
-			int changes = 0;
-			coordinator.HistoryChanged += () => Interlocked.Increment(ref changes);
+			TaskCompletionSource terminalSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource rescanSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			coordinator.HistoryChanged += () =>
+			{
+				if (coordinator.History.Any(summary => summary.Id == "j-signal" && summary.Status == JourneyState.Completed))
+				{
+					terminalSignal.TrySetResult();
+				}
+				if (coordinator.History.Any(summary => summary.Id == "j-rescan"))
+				{
+					rescanSignal.TrySetResult();
+				}
+			};
 
 			await EnqueueAndAwaitTerminal(coordinator, MakeJourney("j-signal"));
-			Assert.True(Volatile.Read(ref changes) > 0);
+			await terminalSignal.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-			int before = Volatile.Read(ref changes);
+			WriteRecord(JourneyPaths.JourneysRoot(dirs), "j-rescan", JourneyState.Failed);
 			await coordinator.RefreshHistoryAsync(CancellationToken.None);
-			Assert.True(Volatile.Read(ref changes) > before);
+			await rescanSignal.Task.WaitAsync(TimeSpan.FromSeconds(5));
 		}
 
 		[Fact]
 		public async Task Loads_a_past_journey_from_its_folder()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			// A journey whose travel package is genuine v0.02 boarding-pass JSON (description => user-facing label).
 			string rawJson = "{\"version\":\"v0.02\",\"description\":\"Cinematics Trailer\",\"stream\":\"//Fortnite/Main\"}";
 			BoardingPass pass = new BoardingPass("fortnite-cine", rawJson, "//Fortnite/Main");
 			await EnqueueAndAwaitTerminal(coordinator, MakeJourney("j-recon", "fortnite-cine", pass, EmittingLeg(LegResult.Completed)));
+			await WhenReleased(coordinator, "j-recon");
 
 			Journey? past = coordinator.LoadPastJourney("j-recon");
 			Assert.NotNull(past);
@@ -320,11 +332,12 @@ namespace UnrealToolbox.Tests
 		public async Task Load_returns_null_when_the_travel_package_is_unrecognized()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			// MakeJourney's RawJson is not v0.02, so no parser recognizes its travel-package.json — the load fails
 			// cleanly (null) rather than crashing.
 			await EnqueueAndAwaitTerminal(coordinator, MakeJourney("j-bad"));
+			await WhenReleased(coordinator, "j-bad");
 
 			Assert.Null(coordinator.LoadPastJourney("j-bad"));
 		}
@@ -333,7 +346,7 @@ namespace UnrealToolbox.Tests
 		public async Task Loads_a_journey_that_failed_before_staging_its_ticket()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			// A journey whose leg fails before staging anything — so travel-package.json + journey.json (Failed) are on
 			// disk but boarding-pass.json is not. It must still load: the folder is self-contained via the
@@ -341,6 +354,7 @@ namespace UnrealToolbox.Tests
 			string rawJson = "{\"version\":\"v0.02\",\"description\":\"Trailer\",\"stream\":\"//Fortnite/Main\"}";
 			BoardingPass pass = new BoardingPass("fortnite-cine", rawJson, "//Fortnite/Main");
 			await EnqueueAndAwaitTerminal(coordinator, MakeJourney("j-prefail", "fortnite-cine", pass, EmittingLeg(LegResult.Failed)));
+			await WhenReleased(coordinator, "j-prefail");
 
 			DirectoryReference dir = JourneyPaths.JourneyDir(dirs, "j-prefail");
 			Assert.True(FileReference.Exists(JourneyPaths.TravelPackage(dir)));
@@ -357,11 +371,12 @@ namespace UnrealToolbox.Tests
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
 			CountingParser parser = new CountingParser();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs, new IPackageParser[] { parser });
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs, new IPackageParser[] { parser });
 
 			string rawJson = "{\"version\":\"v0.02\",\"description\":\"Trailer\",\"stream\":\"//Fortnite/Main\"}";
 			BoardingPass pass = new BoardingPass("fortnite-cine", rawJson, "//Fortnite/Main");
 			await EnqueueAndAwaitTerminal(coordinator, MakeJourney("j-list", "fortnite-cine", pass, EmittingLeg(LegResult.Completed)));
+			await WhenReleased(coordinator, "j-list");
 
 			await coordinator.RefreshHistoryAsync(CancellationToken.None);
 
@@ -375,10 +390,10 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void A_journey_loaded_from_an_earlier_sessions_folder_carries_that_folders_output()
+		public async Task A_journey_loaded_from_an_earlier_sessions_folder_carries_that_folders_output()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			// A folder from an earlier process — nothing in this session has ever held this journey, so its output can only
 			// come from the log on disk.
@@ -401,10 +416,10 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void Load_returns_null_when_the_travel_package_file_is_absent()
+		public async Task Load_returns_null_when_the_travel_package_file_is_absent()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			// A folder with a valid journey.json but no travel-package.json (distinct from an unrecognized package): the
 			// record reads, but there is no package data to parse — the load returns null, not a crash.
@@ -417,73 +432,55 @@ namespace UnrealToolbox.Tests
 
 		static async Task<Journey> EnqueueAndAwaitTerminal(UnrealOnboardCoordinator coordinator, Journey journey)
 		{
-			TaskCompletionSource done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			void OnState(Journey j)
-			{
-				if (j.Id == journey.Id && j.State is JourneyState.Completed or JourneyState.Failed or JourneyState.Cancelled)
-				{
-					done.TrySetResult();
-				}
-			}
-			coordinator.StateChanged += OnState;
-			try
-			{
-				coordinator.Enqueue(journey);
-				await done.Task.WaitAsync(TimeSpan.FromSeconds(30));
-			}
-			finally
-			{
-				coordinator.StateChanged -= OnState;
-			}
+			coordinator.Enqueue(journey);
+			await coordinator.WaitForCompletionAsync(journey.Id, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 			return journey;
 		}
 
-		// Completes when the journey reaches a terminal state, subscribed before it is enqueued so a run that finishes
-		// immediately cannot be missed.
+		// Change signals direct consumers to the full snapshot. Register before enqueue, then re-read at every signal.
 		static async Task WhenTerminal(UnrealOnboardCoordinator coordinator, string journeyId)
 		{
 			TaskCompletionSource done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			void OnStateChanged(Journey journey)
+			void OnChanged()
 			{
-				if (journey.Id == journeyId && journey.State is JourneyState.Completed or JourneyState.Failed or JourneyState.Cancelled)
+				if (coordinator.History.Any(summary => summary.Id == journeyId && summary.Status is JourneyState.Completed or JourneyState.Failed or JourneyState.Cancelled))
 				{
 					done.TrySetResult();
 				}
 			}
-			coordinator.StateChanged += OnStateChanged;
+			coordinator.HistoryChanged += OnChanged;
 			try
 			{
+				OnChanged();
 				await done.Task.WaitAsync(TimeSpan.FromSeconds(30));
+				await coordinator.WaitForCompletionAsync(journeyId, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 			}
 			finally
 			{
-				coordinator.StateChanged -= OnStateChanged;
+				coordinator.HistoryChanged -= OnChanged;
 			}
 		}
 
-		// Completes when the journey is no longer held in memory. Releasing raises HistoryChanged with the journey already
-		// out of the live set, so the signal the view reconciles on is the signal this waits for.
 		static async Task WhenReleased(UnrealOnboardCoordinator coordinator, string journeyId)
 		{
 			TaskCompletionSource gone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			bool wasActive = false;
-			void OnHistoryChanged()
+			void OnChanged()
 			{
-				bool isActive = coordinator.Active.Any(journey => string.Equals(journey.Id, journeyId, StringComparison.OrdinalIgnoreCase));
-				wasActive |= isActive;
-				if (wasActive && !isActive)
+				if (coordinator.History.Any(summary => summary.Id == journeyId)
+					&& coordinator.Active.All(journey => journey.Id != journeyId))
 				{
 					gone.TrySetResult();
 				}
 			}
-			coordinator.HistoryChanged += OnHistoryChanged;
+			coordinator.HistoryChanged += OnChanged;
 			try
 			{
+				OnChanged();
 				await gone.Task.WaitAsync(TimeSpan.FromSeconds(30));
 			}
 			finally
 			{
-				coordinator.HistoryChanged -= OnHistoryChanged;
+				coordinator.HistoryChanged -= OnChanged;
 			}
 		}
 
@@ -522,7 +519,6 @@ namespace UnrealToolbox.Tests
 				new JourneyHistoryStore(dirs, new NoopLogger<JourneyHistoryStore>()),
 				new JsonConfig<UnrealOnboardSettings>(settingsFile),
 				new FakeToolService(),
-				new FakeHost(),
 				new NoopLogger<UnrealOnboardCoordinator>());
 		}
 
@@ -592,17 +588,6 @@ namespace UnrealToolbox.Tests
 			public Task<IReadOnlyList<CachedTool>> ListCachedAsync(CancellationToken ct)
 				=> Task.FromResult<IReadOnlyList<CachedTool>>(Array.Empty<CachedTool>());
 			public Task DeleteAsync(string toolId, string deploymentId, CancellationToken ct) => Task.CompletedTask;
-		}
-
-		sealed class FakeHost : IToolboxPluginHost
-		{
-			public void UpdateStatus() { }
-			public void OpenToolboxPage(ToolboxPage page) { }
-			public void OpenToolsForUgs() { }
-			public void OpenPluginSettings(Type pluginType) { }
-			public IToolboxWindow ShowWindow(Avalonia.Controls.Control content, string title) => throw new NotSupportedException();
-			public void RevealInFileBrowser(string path) { }
-			public void ExitApplication() { }
 		}
 
 		// Points the plugin's data directory at a throwaway temp folder, cleaned up on dispose.

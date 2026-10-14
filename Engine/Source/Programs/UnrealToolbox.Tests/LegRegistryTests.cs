@@ -6,7 +6,6 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
-using CommunityToolkit.Mvvm.ComponentModel;
 using EpicGames.Core;
 using UnrealToolbox.Plugins.UnrealOnboard;
 using Xunit;
@@ -22,14 +21,8 @@ namespace UnrealToolbox.Tests
 	public class LegRegistryTests
 	{
 		/// <summary>A leg type that does nothing — only its <c>[LegType]</c> key matters to the registry.</summary>
-		abstract class FakeLeg : ObservableObject, ILeg
+		abstract class FakeLeg : ILeg
 		{
-			public bool IsValid => true;
-
-			public void SeedContext(IFlightPlanContext context)
-			{
-			}
-
 			public Task<LegResult> ExecuteAsync(JsonNode? config, DirectoryReference journeyDir, TravelPackage package, IFlightPlanContext context, IOutputWriter output, CancellationToken ct)
 				=> Task.FromResult(LegResult.Completed);
 		}

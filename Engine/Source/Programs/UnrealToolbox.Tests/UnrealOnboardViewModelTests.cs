@@ -69,15 +69,15 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void Setting_IsLoadingWorkspaces_raises_change_for_its_dependents()
 		{
-			DeployLeg leg = BuildDeployLeg(new StaticP4WorkspaceProvider());
+			DeployLegViewModel leg = BuildDeployLeg(new StaticP4WorkspaceProvider());
 
 			List<string?> changed = new List<string?>();
 			leg.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
 
 			leg.IsLoadingWorkspaces = true;
 
-			Assert.Contains(nameof(DeployLeg.ShowWorkspaceSkeleton), changed);
-			Assert.Contains(nameof(DeployLeg.ShowNoWorkspaces), changed);
+			Assert.Contains(nameof(DeployLegViewModel.ShowWorkspaceSkeleton), changed);
+			Assert.Contains(nameof(DeployLegViewModel.ShowNoWorkspaces), changed);
 			Assert.True(leg.ShowWorkspaceSkeleton);
 		}
 
@@ -127,14 +127,14 @@ namespace UnrealToolbox.Tests
 		{
 			StaticP4WorkspaceProvider provider = new StaticP4WorkspaceProvider(
 				new P4Workspace("ws-1", @"D:\ws-1", "//depot/main"));
-			DeployLeg leg = BuildDeployLeg(provider);
+			DeployLegViewModel leg = BuildDeployLeg(provider);
 
 			ConcurrentBag<string?> changed = new ConcurrentBag<string?>();
 			TaskCompletionSource loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			leg.PropertyChanged += (_, e) =>
 			{
 				changed.Add(e.PropertyName);
-				if (e.PropertyName == nameof(DeployLeg.IsLoadingWorkspaces) && !leg.IsLoadingWorkspaces)
+				if (e.PropertyName == nameof(DeployLegViewModel.IsLoadingWorkspaces) && !leg.IsLoadingWorkspaces)
 				{
 					Dispatcher.UIThread.Post(() => loaded.TrySetResult());
 				}
@@ -145,21 +145,19 @@ namespace UnrealToolbox.Tests
 
 			Assert.False(leg.IsLoadingWorkspaces);
 			Assert.True(leg.HasWorkspaces);
-			Assert.Contains(nameof(DeployLeg.HasWorkspaces), changed);
-			Assert.Contains(nameof(DeployLeg.ShowNoWorkspaces), changed);
+			Assert.Contains(nameof(DeployLegViewModel.HasWorkspaces), changed);
+			Assert.Contains(nameof(DeployLegViewModel.ShowNoWorkspaces), changed);
 			Assert.False(leg.ShowNoWorkspaces);
 		}
 
 		// The deploy leg's form half, with nothing set: the notification paths under test are the section's own, so the
 		// execution-side collaborators are never reached.
-		static DeployLeg BuildDeployLeg(IP4WorkspaceProvider workspaceProvider)
-			=> new DeployLeg(
+		static DeployLegViewModel BuildDeployLeg(IP4WorkspaceProvider workspaceProvider)
+			=> new DeployLegViewModel(
 				workspaceProvider,
 				new JsonConfig<UnrealOnboardSettings>(new FileReference(Path.Combine(Path.GetTempPath(), $"uc-vm-{Guid.NewGuid():N}.json"))),
 				new UnsetPerforceEnvironment(),
-				new UnusedHordeToolService(),
-				new UnusedProcessRunner(),
-				NullLogger<DeployLeg>.Instance);
+				NullLogger<DeployLegViewModel>.Instance);
 
 		/// <summary>A Perforce environment with nothing set — the connection fields start null.</summary>
 		sealed class UnsetPerforceEnvironment : IPerforceEnvironment
@@ -168,22 +166,6 @@ namespace UnrealToolbox.Tests
 			public IReadOnlyDictionary<string, string> GetAllVariables() => ReadOnlyDictionary<string, string>.Empty;
 		}
 
-		/// <summary>Execution-side dependencies the form half never touches — a call here is a test failure by itself.</summary>
-		sealed class UnusedHordeToolService : IHordeToolService
-		{
-			public Task<ResolvedTool> ResolveAsync(string toolId, string? pinnedDeploymentId, CancellationToken ct) => throw new NotSupportedException();
-
-			public Task<IReadOnlyList<CachedTool>> ListCachedAsync(CancellationToken ct) => throw new NotSupportedException();
-
-			public Task DeleteAsync(string toolId, string deploymentId, CancellationToken ct) => throw new NotSupportedException();
-		}
-
-		sealed class UnusedProcessRunner : IProcessRunner
-		{
-			public void Start(ILaunchBlock launch) => throw new NotSupportedException();
-
-			public IAwaitableProcessHandle Start(IAwaitableLaunchBlock launch) => throw new NotSupportedException();
-		}
 	}
 
 	/// <summary>Workspace-provider fake yielding a fixed, already-complete list — exercises the deploy-leg collection
@@ -213,8 +195,17 @@ namespace UnrealToolbox.Tests
 		public event Action<Journey>? StateChanged { add { } remove { } }
 		public event Action? CatalogChanged { add { } remove { } }
 		public event Action<Journey>? JourneyAdded { add { } remove { } }
-		public void OpenJourneyLogLocation(string journeyId) { }
-		public void OpenJourneysRootLocation() { }
+		public Task<OnboardInputDescription> DescribeInputsAsync(string identifier, CancellationToken ct) => throw new NotSupportedException();
+		public Task<OnboardInputDescription> DescribeInputsAsync(OnboardInputDraft draft, CancellationToken ct) => throw new NotSupportedException();
+		public Task<OnboardPreparationResult> PrepareAsync(OnboardInputDraft draft, CancellationToken ct) => throw new NotSupportedException();
+		public Journey Accept(PreparedOnboardOperation prepared, CancellationToken ct) => throw new NotSupportedException();
+		public OnboardInputDraft CreateRetryDraft(Journey journey) => throw new NotSupportedException();
+		public Task<JourneyResult> WaitForCompletionAsync(string journeyId, CancellationToken ct) => throw new NotSupportedException();
+		public Task<JourneyResult> CancelAsync(string journeyId, CancellationToken ct) => throw new NotSupportedException();
+		public Task StopAsync() => Task.CompletedTask;
+
+		public EpicGames.Core.DirectoryReference GetJourneyDirectory(string journeyId) => throw new NotSupportedException();
+		public EpicGames.Core.DirectoryReference GetJourneysRootDirectory() => throw new NotSupportedException();
 
 		public IReadOnlyList<JourneySummary> History => Array.Empty<JourneySummary>();
 		public event Action? HistoryChanged { add { } remove { } }

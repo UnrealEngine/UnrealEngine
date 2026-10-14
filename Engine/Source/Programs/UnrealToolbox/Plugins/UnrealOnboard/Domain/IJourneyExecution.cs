@@ -14,6 +14,8 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 /// </summary>
 interface IJourneyExecution
 {
+	JourneyResult? Result => null;
+
 	/// <summary>
 	/// Runs the journey to a terminal state. Completion is this task returning; <paramref name="ct"/> cancels the run
 	/// alongside <see cref="Cancel"/>.

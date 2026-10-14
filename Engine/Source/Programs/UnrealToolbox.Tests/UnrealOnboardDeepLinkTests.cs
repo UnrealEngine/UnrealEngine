@@ -154,24 +154,25 @@ namespace UnrealToolbox.Tests
 		// --- dispatch ----------------------------------------------------------------------------------------------
 
 		[Fact]
-		public void HandleUrl_adds_a_p4_catalog_source_link_and_reloads_the_catalog()
+		public async Task HandleUrl_adds_a_p4_catalog_source_link_and_reloads_the_catalog()
 		{
 			const string manifest = "//depot/usr/onboard/catalog/manifest.json";
-			using PluginHarness harness = new PluginHarness();
+			await using PluginHarness harness = new PluginHarness();
 
 			Assert.True(harness.Plugin.HandleUrl(new Uri($"unreal-onboard://add/catalog-source/p4/byDepotPath/{Uri.EscapeDataString(manifest)}")));
 
 			// The depot path is persisted as a configured source and the catalog is reloaded, so the newly-added
 			// manifest's packages appear without a manual refresh.
 			Assert.Equal(new[] { manifest }, harness.P4Source.ConfiguredPaths);
+			await harness.Reloaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
 			Assert.Equal(1, harness.CatalogReloads);
 		}
 
 		[Fact]
-		public void HandleUrl_claims_an_already_configured_p4_catalog_source_without_reloading()
+		public async Task HandleUrl_claims_an_already_configured_p4_catalog_source_without_reloading()
 		{
 			const string manifest = "//depot/usr/onboard/catalog/manifest.json";
-			using PluginHarness harness = new PluginHarness();
+			await using PluginHarness harness = new PluginHarness();
 			Uri url = new Uri($"unreal-onboard://add/catalog-source/p4/byDepotPath/{Uri.EscapeDataString(manifest)}");
 
 			Assert.True(harness.Plugin.HandleUrl(url));
@@ -180,6 +181,7 @@ namespace UnrealToolbox.Tests
 			// The link is still handled (the source is configured, which is what it asked for), but the duplicate adds
 			// nothing and triggers no second reload.
 			Assert.Equal(new[] { manifest }, harness.P4Source.ConfiguredPaths);
+			await harness.Reloaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
 			Assert.Equal(1, harness.CatalogReloads);
 		}
 
@@ -192,17 +194,18 @@ namespace UnrealToolbox.Tests
 
 		// The plugin wired to a real Perforce source (persisting to a throwaway settings file) and a real coordinator,
 		// so a dispatch that mutates configured state is observed end to end.
-		sealed class PluginHarness : IDisposable
+		sealed class PluginHarness : IAsyncDisposable
 		{
 			readonly FileReference _settingsFile;
 			readonly TempAppDirectories _dirs;
 			readonly UnrealOnboardCoordinator _coordinator;
+			readonly CountingSource _refreshes = new CountingSource();
 
 			public P4BoardingPassSource P4Source { get; }
 			public UnrealOnboardPlugin Plugin { get; }
 
-			/// <summary>How many times the catalog has been reloaded (the coordinator's post-reload signal).</summary>
-			public int CatalogReloads { get; private set; }
+			public int CatalogReloads => _refreshes.Refreshes;
+			public TaskCompletionSource Reloaded { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
 			public PluginHarness()
 			{
@@ -216,29 +219,38 @@ namespace UnrealToolbox.Tests
 
 				_dirs = new TempAppDirectories();
 				_coordinator = new UnrealOnboardCoordinator(
-					new ITravelPackageSource[] { P4Source },
+					new ITravelPackageSource[] { P4Source, _refreshes },
 					new IPackageParser[] { new BoardingPassParser() },
 					journey => new JourneyExecution(journey, _dirs, new NoopLogger<JourneyExecution>()),
 					_dirs,
 					new JourneyHistoryStore(_dirs, new NoopLogger<JourneyHistoryStore>()),
 					settings,
 					new FakeToolService(),
-					new FakeHost(),
 					new NoopLogger<UnrealOnboardCoordinator>());
-				_coordinator.CatalogChanged += () => CatalogReloads++;
+				_coordinator.CatalogChanged += () =>
+				{
+					Reloaded.TrySetResult();
+				};
 
 				Plugin = new UnrealOnboardPlugin(_coordinator, null!, P4Source, new NoopLogger<UnrealOnboardPlugin>());
 			}
 
-			public void Dispose()
+			public async ValueTask DisposeAsync()
 			{
-				_dirs.Dispose();
 				try
 				{
-					File.Delete(_settingsFile.FullName);
+					await _coordinator.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
 				}
-				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+				finally
 				{
+					_dirs.Dispose();
+					try
+					{
+						File.Delete(_settingsFile.FullName);
+					}
+					catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+					{
+					}
 				}
 			}
 		}
@@ -252,15 +264,18 @@ namespace UnrealToolbox.Tests
 			public Task DeleteAsync(string toolId, string deploymentId, CancellationToken ct) => Task.CompletedTask;
 		}
 
-		sealed class FakeHost : IToolboxPluginHost
+		sealed class CountingSource : ITravelPackageSource
 		{
-			public void UpdateStatus() { }
-			public void OpenToolboxPage(ToolboxPage page) { }
-			public void OpenToolsForUgs() { }
-			public void OpenPluginSettings(Type pluginType) { }
-			public IToolboxWindow ShowWindow(Avalonia.Controls.Control content, string title) => throw new NotSupportedException();
-			public void RevealInFileBrowser(string path) { }
-			public void ExitApplication() { }
+			public int Refreshes { get; private set; }
+			public void Refresh() => Refreshes++;
+			public async IAsyncEnumerable<CatalogEntry> ListAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+			{
+				await Task.CompletedTask;
+				yield break;
+			}
+			public Task<HydratedCard?> HydrateAsync(string identifier, CancellationToken ct) => Task.FromResult<HydratedCard?>(null);
+			public Task<byte[]?> FetchImageAsync(PackageRef imageRef, CancellationToken ct) => Task.FromResult<byte[]?>(null);
+			public Task<TravelPackage> ResolveAsync(string identifier, CancellationToken ct) => throw new PackageNotFoundException(identifier);
 		}
 
 		// Points the plugin's data directory at a throwaway temp folder, cleaned up on dispose.

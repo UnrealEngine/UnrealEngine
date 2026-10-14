@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using UnrealToolbox;
 using UnrealToolbox.Plugins.UnrealOnboard;
 using Xunit;
@@ -205,7 +206,7 @@ namespace UnrealToolbox.Tests
 		{
 			OutputStore store = Store("{\"step_list\":0,\"msg\":\"Phase\"}");
 			List<IReadOnlyList<OutputLine>> observed = new List<IReadOnlyList<OutputLine>>();
-			using IDisposable subscription = store.Subscribe(observed.Add);
+			using IDisposable subscription = store.SubscribeInline(observed.Add);
 			store.Publish(Line(invalid));
 			Assert.Equal(invalid, observed[^1][^1].Text);
 			Assert.Single(store.Progress.Records);
@@ -216,16 +217,16 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void Progress_subscribers_get_immutable_catchup_and_updates_and_share_raw_lifetime()
+		public async Task Progress_subscribers_get_immutable_catchup_and_updates_and_share_raw_lifetime()
 		{
 			OutputStore store = Store("{\"step_list\":0,\"msg\":\"Phase\"}");
 			List<OnboardProgressSnapshot> snapshots = new List<OnboardProgressSnapshot>();
-			IDisposable progress = store.SubscribeProgress(snapshots.Add);
-			IDisposable raw = store.Subscribe(_ => { });
+			IDisposable progress = store.SubscribeProgressInline(snapshots.Add);
+			IDisposable raw = store.SubscribeInline(_ => { });
 			OnboardProgressSnapshot initial = Assert.Single(snapshots);
 			Assert.Same(store.Progress, initial);
-			bool idle = false;
-			store.WhenIdle(() => idle = true);
+			TaskCompletionSource idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			store.WhenIdle(() => idle.TrySetResult());
 			store.Publish(Line("{\"bar\":100,\"step\":0}"));
 			Assert.Equal(2, snapshots.Count);
 			Assert.Null(initial.Percent);
@@ -233,9 +234,9 @@ namespace UnrealToolbox.Tests
 			Assert.Single(initial.Records);
 			Assert.Equal(OnboardPhaseStatus.Completed, Assert.Single(snapshots[^1].Phases).Status);
 			raw.Dispose();
-			Assert.False(idle);
+			Assert.False(idle.Task.IsCompleted);
 			progress.Dispose();
-			Assert.True(idle);
+			await idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
 			store.Publish(Line("after disposal"));
 			Assert.Equal(2, snapshots.Count);
 		}

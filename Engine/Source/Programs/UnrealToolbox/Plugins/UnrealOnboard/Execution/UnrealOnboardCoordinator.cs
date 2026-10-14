@@ -15,7 +15,7 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 /// (running + queued) and the on-disk <see cref="History"/> — one summary per journey id, merging live and past
 /// journeys deduped by id (D-A-24, D-A-12). Events are raised on a background thread; UI consumers marshal to the Dispatcher.
 /// </summary>
-sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
+sealed partial class UnrealOnboardCoordinator : IUnrealOnboardCoordinator, IAsyncDisposable
 {
 	readonly IReadOnlyList<ITravelPackageSource> _sources;
 	readonly IReadOnlyList<IPackageParser> _parsers;
@@ -28,11 +28,24 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 	readonly JourneyHistoryStore _historyStore;
 	readonly JsonConfig<UnrealOnboardSettings> _store;
 	readonly IHordeToolService _toolService;
-	readonly IToolboxPluginHost _host;
+	readonly IP4WorkspaceProvider? _workspaceProvider;
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "StopAsync awaits this lifetime stop task, which drains owned work and disposes it.")]
+	readonly OnboardWorkLifetime _work;
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "StopCoreAsync disposes this source after accepted runs and provider work drain.")]
+	readonly CancellationTokenSource _runCancellation = new CancellationTokenSource();
 	readonly ILogger<UnrealOnboardCoordinator> _logger;
 
 	readonly object _gate = new object();
 	readonly List<Journey> _journeys = new List<Journey>();
+	readonly Dictionary<string, TaskCompletionSource<JourneyResult>> _completions = new Dictionary<string, TaskCompletionSource<JourneyResult>>(StringComparer.OrdinalIgnoreCase);
+	bool _stopping;
+	Task? _stopTask;
+	readonly HashSet<Task> _runs = new HashSet<Task>();
+
+	readonly List<StateObserver> _stateObservers = new List<StateObserver>();
+	readonly List<StateObserver> _addedObservers = new List<StateObserver>();
+	readonly List<StateObserver> _catalogObservers = new List<StateObserver>();
+	readonly List<StateObserver> _historyObservers = new List<StateObserver>();
 
 	// The on-disk history projection: one JourneySummary per journey id, sourced from each journey.json. Dedupe is
 	// inherent — one journey.json per folder maps to one summary per id, so a journey that is both live and on disk
@@ -55,8 +68,9 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 		JourneyHistoryStore historyStore,
 		JsonConfig<UnrealOnboardSettings> store,
 		IHordeToolService toolService,
-		IToolboxPluginHost host,
-		ILogger<UnrealOnboardCoordinator> logger)
+		ILogger<UnrealOnboardCoordinator> logger,
+		IP4WorkspaceProvider? workspaceProvider = null,
+		OnboardInputPreparation? inputPreparation = null)
 	{
 		_sources = [.. sources];
 		_parsers = [.. parsers];
@@ -66,8 +80,10 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 		_historyStore = historyStore;
 		_store = store;
 		_toolService = toolService;
-		_host = host;
 		_logger = logger;
+		_workspaceProvider = workspaceProvider;
+		_inputPreparation = inputPreparation;
+		_work = new OnboardWorkLifetime(logger);
 	}
 
 	/// <summary>
@@ -87,14 +103,26 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 		}
 	}
 
-	/// <summary>Raised when a journey's state changes; carries that journey so the view refreshes only it.</summary>
-	public event Action<Journey>? StateChanged;
+	/// <summary>Signals state changes. Notifications can coalesce across journeys, so consumers reread their observed state.</summary>
+	public event Action<Journey>? StateChanged
+	{
+		add => AddObserver(_stateObservers, value, journey => value?.Invoke(journey!));
+		remove => RemoveObserver(_stateObservers, value);
+	}
 
 	/// <summary>Raised when the catalog changes (e.g. a file was ingested), so the catalog view reloads.</summary>
-	public event Action? CatalogChanged;
+	public event Action? CatalogChanged
+	{
+		add => AddObserver(_catalogObservers, value, _ => value?.Invoke());
+		remove => RemoveObserver(_catalogObservers, value);
+	}
 
-	/// <summary>Raised when a journey is added to the set, so a late-bound view can track it from the start.</summary>
-	public event Action<Journey>? JourneyAdded;
+	/// <summary>Signals that Active changed. Consumers re-read Active because notifications can coalesce.</summary>
+	public event Action<Journey>? JourneyAdded
+	{
+		add => AddObserver(_addedObservers, value, journey => value?.Invoke(journey!));
+		remove => RemoveObserver(_addedObservers, value);
+	}
 
 	/// <summary>
 	/// The journey history the journeys view binds to: one <see cref="JourneySummary"/> per journey id, sourced from
@@ -117,7 +145,11 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 	}
 
 	/// <summary>Raised when the history changes (rescan or a per-id refresh), so the view re-reads <see cref="History"/>.</summary>
-	public event Action? HistoryChanged;
+	public event Action? HistoryChanged
+	{
+		add => AddObserver(_historyObservers, value, _ => value?.Invoke());
+		remove => RemoveObserver(_historyObservers, value);
+	}
 
 	/// <summary>
 	/// Rescans the on-disk journey history (off the UI thread via <see cref="JourneyHistoryStore.ScanAsync"/>), rebuilds
@@ -127,14 +159,22 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 	/// </summary>
 	public Task RefreshHistoryAsync(CancellationToken ct)
 	{
+		if (ct.IsCancellationRequested)
+		{
+			return Task.FromCanceled(ct);
+		}
 		lock (_gate)
 		{
+			if (_stopping)
+			{
+				return Task.FromException(new ObjectDisposedException(nameof(UnrealOnboardCoordinator)));
+			}
 			if (_rescan == null)
 			{
 				Dictionary<string, JourneySummary> historyAtStart = new Dictionary<string, JourneySummary>(_history, StringComparer.OrdinalIgnoreCase);
-				_rescan = RunRescanAsync(historyAtStart, ct);
+				_rescan = _work.RunAsync(token => RunRescanAsync(historyAtStart, token), CancellationToken.None);
 			}
-			return _rescan;
+			return _rescan.WaitAsync(ct);
 		}
 	}
 
@@ -157,7 +197,7 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 				_rescan = null;
 			}
 		}
-		HistoryChanged?.Invoke();
+		Notify(_historyObservers);
 	}
 
 	// Applies scan results under _gate. An existing terminal entry is authoritative and is never downgraded: terminal is
@@ -180,6 +220,10 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 				rebuilt[entry.Key] = entry.Value;
 			}
 		}
+		foreach (Journey journey in _journeys.Where(journey => IsTerminal(journey.State) && journey.CreatedAt != null))
+		{
+			rebuilt[journey.Id] = new JourneySummary(journey.Id, journey.DisplayName, journey.State, journey.CreatedAt!.Value);
+		}
 		_history.Clear();
 		foreach (KeyValuePair<string, JourneySummary> entry in rebuilt)
 		{
@@ -193,15 +237,20 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 	void RefreshSummary(string journeyId)
 	{
 		JourneySummary? summary = _historyStore.TryReadSummary(journeyId, IsLive);
-		if (summary == null)
-		{
-			return;
-		}
 		lock (_gate)
 		{
+			Journey? retained = _journeys.FirstOrDefault(journey => string.Equals(journey.Id, journeyId, StringComparison.OrdinalIgnoreCase));
+			if (retained != null && IsTerminal(retained.State) && retained.CreatedAt is DateTimeOffset createdAt)
+			{
+				summary = new JourneySummary(retained.Id, retained.DisplayName, retained.State, createdAt);
+			}
+			if (summary == null)
+			{
+				return;
+			}
 			_history[summary.Id] = summary;
 		}
-		HistoryChanged?.Invoke();
+		Notify(_historyObservers);
 	}
 
 	// Read-time liveness check the store applies per record for stale-Running detection (D-A-27) — a journey that starts
@@ -223,10 +272,19 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 	/// <see cref="Journey.Execution"/> attached, since it is a settled record and not a run (Decision 6). Its
 	/// <c>output.log</c> is read here, once, to seed the journey's <see cref="Journey.Output"/> — so the loaded journey
 	/// carries its output the way a live one does and its readers subscribe identically. Null when the record or package
-	/// data is missing/corrupt/unrecognized, so the caller surfaces a clear error. The boarding-pass ticket is never read.
+	/// data is missing/corrupt/unrecognized, so the caller surfaces a clear error. A retained terminal journey takes
+	/// precedence over its record when final persistence failed. The boarding-pass ticket is never read.
 	/// </summary>
 	public Journey? LoadPastJourney(string journeyId)
 	{
+		lock (_gate)
+		{
+			Journey? retained = _journeys.FirstOrDefault(journey => string.Equals(journey.Id, journeyId, StringComparison.OrdinalIgnoreCase));
+			if (retained != null)
+			{
+				return IsTerminal(retained.State) ? retained : null;
+			}
+		}
 		JourneyRecord? record = _historyStore.TryReadRecord(journeyId, IsLive);
 		if (record is null)
 		{
@@ -258,62 +316,16 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 				// No legs: a past journey is never re-run (Decision 6), and resolving the package's declared set here would
 				// mint per-flight-plan-session leg instances for a run that never happens. The log is read once, here,
 				// because the journey it seeds is the one place its readers go for it.
-				return Journey.FromRecord(record, package, Array.Empty<ResolvedLeg>(), JourneyOutputReader.Read(journeyDir));
+				return Journey.FromRecord(record, package, Array.Empty<ResolvedLeg>(), JourneyOutputReader.Read(journeyDir), _logger);
 			}
 		}
 		return null;
 	}
 
-	/// <summary>
-	/// Reveals the journey's on-disk data folder in the OS file manager. No-op until the folder exists (it is
-	/// created when the journey starts running), so a still-queued journey opens nothing.
-	/// </summary>
-	public void OpenJourneyLogLocation(string journeyId)
-	{
-		try
-		{
-			RevealInFileManager(JourneyPaths.JourneyDir(_appDirectories, journeyId));
-		}
-		catch (Exception ex)
-		{
-			_logger.LogError(ex, "Failed to open the journey folder for {JourneyId}.", journeyId);
-		}
-	}
+	/// <summary>Returns the existing storage path. Presentation owns folder creation and reveal.</summary>
+	public DirectoryReference GetJourneyDirectory(string journeyId) => JourneyPaths.JourneyDir(_appDirectories, journeyId);
 
-	public void OpenJourneysRootLocation()
-	{
-		try
-		{
-			DirectoryReference root = JourneyPaths.JourneysRoot(_appDirectories);
-			// Created over hiding the affordance when absent: with no journey ever run the root does not exist, and a reveal
-			// of a missing path is a no-op — creating it keeps the button live and shows the user where journeys will land.
-			DirectoryReference.CreateDirectory(root);
-			RevealInFileManager(root);
-		}
-		catch (Exception ex)
-		{
-			_logger.LogError(ex, "Failed to open the journeys folder.");
-		}
-	}
-
-	// Reveals the folder via the host's OS file-browser capability. No-op until the folder exists (a still-queued
-	// journey has no folder yet), so the host is never handed a missing path. A launch fault degrades to a logged
-	// no-op — opening the folder is a recoverable UI convenience, not a failure the button command should surface.
-	void RevealInFileManager(DirectoryReference directory)
-	{
-		if (!Directory.Exists(directory.FullName))
-		{
-			return;
-		}
-		try
-		{
-			_host.RevealInFileBrowser(directory.FullName);
-		}
-		catch (Exception ex)
-		{
-			_logger.LogError(ex, "Failed to reveal journey folder in the file browser: {Directory}", directory.FullName);
-		}
-	}
+	public DirectoryReference GetJourneysRootDirectory() => JourneyPaths.JourneysRoot(_appDirectories);
 
 	// --- Persisted user state (plugin-specific store), augmenting the static catalog ---
 
@@ -354,10 +366,14 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 	// --- Sub-tool cache management (Tools tab), delegated to the single Horde boundary ---
 
 	/// <summary>Lists cached sub-tool versions with their sizes; a disk scan, not a Horde query (REQ-STM-6).</summary>
-	public Task<IReadOnlyList<CachedTool>> ListCachedToolsAsync(CancellationToken ct) => _toolService.ListCachedAsync(ct);
+	public Task<IReadOnlyList<CachedTool>> ListCachedToolsAsync(CancellationToken ct) => RunOwnedAsync(_toolService.ListCachedAsync, ct);
 
 	/// <summary>Reclaims a cached tool version, freeing its disk — atomically, and whatever is using it (D-LC-9).</summary>
-	public Task DeleteCachedToolAsync(string toolId, string deploymentId, CancellationToken ct) => _toolService.DeleteAsync(toolId, deploymentId, ct);
+	public Task DeleteCachedToolAsync(string toolId, string deploymentId, CancellationToken ct) => RunOwnedAsync(async token =>
+	{
+		await _toolService.DeleteAsync(toolId, deploymentId, token);
+		return true;
+	}, ct);
 
 	// Mutate the persisted store in place and write it back.
 	void UpdateStore(Action<UnrealOnboardSettings> mutate)
@@ -373,16 +389,26 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 	/// </summary>
 	public async IAsyncEnumerable<CatalogEntry> GetCatalogAsync([EnumeratorCancellation] CancellationToken ct)
 	{
-		HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-		foreach (ITravelPackageSource source in _sources)
+		IReadOnlyList<CatalogEntry> entries = await RunOwnedAsync(async token =>
 		{
-			await foreach (CatalogEntry entry in source.ListAsync(ct).WithCancellation(ct))
+			List<CatalogEntry> catalog = new List<CatalogEntry>();
+			HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			foreach (ITravelPackageSource source in _sources)
 			{
-				if (seen.Add(entry.Identifier))
+				await foreach (CatalogEntry entry in source.ListAsync(token).WithCancellation(token))
 				{
-					yield return entry;
+					if (seen.Add(entry.Identifier))
+					{
+						catalog.Add(entry);
+					}
 				}
 			}
+			return (IReadOnlyList<CatalogEntry>)catalog;
+		}, ct);
+		foreach (CatalogEntry entry in entries)
+		{
+			ct.ThrowIfCancellationRequested();
+			yield return entry;
 		}
 	}
 
@@ -391,7 +417,9 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 	/// <see cref="ResolveAsync"/>'s first-match routing (D-PCM-7). Null if no source produces it (unknown id, or the
 	/// owning source is currently unable to fetch), leaving the card in its generic form (D-A-1b).
 	/// </summary>
-	public async Task<HydratedCard?> HydrateAsync(string identifier, CancellationToken ct)
+	public Task<HydratedCard?> HydrateAsync(string identifier, CancellationToken ct) => RunOwnedAsync(token => HydrateCoreAsync(identifier, token), ct);
+
+	async Task<HydratedCard?> HydrateCoreAsync(string identifier, CancellationToken ct)
 	{
 		foreach (ITravelPackageSource source in _sources)
 		{
@@ -417,7 +445,9 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 	/// <see cref="HydrateAsync"/>'s first-match routing. Null if no source produces them (unowned reference, or the
 	/// owning source is currently unable to fetch), leaving the card on its placeholder.
 	/// </summary>
-	public async Task<byte[]?> FetchImageAsync(PackageRef imageRef, CancellationToken ct)
+	public Task<byte[]?> FetchImageAsync(PackageRef imageRef, CancellationToken ct) => RunOwnedAsync(token => FetchImageCoreAsync(imageRef, token), ct);
+
+	async Task<byte[]?> FetchImageCoreAsync(PackageRef imageRef, CancellationToken ct)
 	{
 		foreach (ITravelPackageSource source in _sources)
 		{
@@ -445,7 +475,9 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 	/// <exception cref="PackageResolutionException">
 	/// A source holds the identifier but could not produce its package (surfaced at the point of use, D-A-18).
 	/// </exception>
-	public async Task<TravelPackage> ResolveAsync(string identifier, CancellationToken ct)
+	public Task<TravelPackage> ResolveAsync(string identifier, CancellationToken ct) => RunOwnedAsync(token => ResolveCoreAsync(identifier, token), ct);
+
+	async Task<TravelPackage> ResolveCoreAsync(string identifier, CancellationToken ct)
 	{
 		foreach (ITravelPackageSource source in _sources)
 		{
@@ -474,7 +506,7 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 		CatalogEntry? added = _writableSource.AddDroppedPass(filePath);
 		if (added != null)
 		{
-			CatalogChanged?.Invoke();
+			Notify(_catalogObservers);
 		}
 		return added;
 	}
@@ -494,7 +526,7 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 		CatalogEntry? added = _writableSource.AddPassFromContent(suggestedName, rawJson);
 		if (added != null)
 		{
-			CatalogChanged?.Invoke();
+			Notify(_catalogObservers);
 		}
 		return added;
 	}
@@ -520,7 +552,7 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 				_logger.LogWarning(ex, "Source {Source} failed to refresh.", source.GetType().Name);
 			}
 		}
-		CatalogChanged?.Invoke();
+		Notify(_catalogObservers);
 	}
 
 	/// <summary>Removes a runtime-added pass by identifier and refreshes the catalog.</summary>
@@ -531,96 +563,125 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 			return;
 		}
 		_writableSource.RemoveAdded(identifier);
-		CatalogChanged?.Invoke();
+		Notify(_catalogObservers);
 	}
 
-	/// <summary>
-	/// Enqueues a confirmed journey; it starts immediately if idle, otherwise runs in confirmation order
-	/// (D-A-9). The same boarding pass may be enqueued more than once — no dedup (D-A-19, D-A-26).
-	/// </summary>
+	/// <summary>Commits a confirmed journey and its retained completion before queue advancement.</summary>
 	public void Enqueue(Journey journey)
 	{
 		lock (_gate)
 		{
+			ThrowIfStopping();
+			if (journey.State != JourneyState.Queued || journey.Execution != null)
+			{
+				throw new InvalidOperationException("Only a queued journey without an execution can be accepted.");
+			}
+			if (!_completions.TryAdd(journey.Id, new TaskCompletionSource<JourneyResult>(TaskCreationOptions.RunContinuationsAsynchronously)))
+			{
+				throw new InvalidOperationException("A journey with this ID was already accepted.");
+			}
 			_journeys.Add(journey);
+			Notify(_addedObservers, journey);
+			Notify(_stateObservers, journey);
+			StartNextIfIdle();
 		}
-		JourneyAdded?.Invoke(journey);
-		RaiseStateChanged(journey);
-		StartNextIfIdle();
 	}
 
-	/// <summary>
-	/// Cancels a journey by id: a queued journey is removed; the running journey is signalled to tear down
-	/// and ends <see cref="JourneyState.Cancelled"/> (REQ-F-16, REQ-F-19).
-	/// </summary>
+	/// <summary>Cancels accepted work. Cancelling a completion wait alone does not cancel the journey.</summary>
 	public void Cancel(string journeyId)
 	{
-		IJourneyExecution? running = null;
-		Journey? cancelledQueued = null;
+		IJourneyExecution? execution;
 		lock (_gate)
 		{
-			Journey? journey = _journeys.FirstOrDefault(j => string.Equals(j.Id, journeyId, StringComparison.OrdinalIgnoreCase));
-			if (journey == null)
+			Journey? journey = _journeys.FirstOrDefault(item => string.Equals(item.Id, journeyId, StringComparison.OrdinalIgnoreCase));
+			if (journey == null || IsTerminal(journey.State))
 			{
 				return;
 			}
-
-			// A journey that has been given its run holds the signal that stops it (D-A-10) — captured under the gate,
-			// raised outside it. The signal outlives the run, so signalling one already finished changes nothing.
-			if (journey.Execution is IJourneyExecution execution)
+			execution = journey.Execution;
+			if (execution == null)
 			{
-				running = execution;
-			}
-			else if (journey.TryTransition(JourneyState.Cancelled))
-			{
-				// Queued → Cancelled: no execution has been built for it, so it never starts (the transition guard rejects
-				// this for a terminal journey).
-				_journeys.Remove(journey);
-				cancelledQueued = journey;
+				CompleteQueuedCancellation(journey);
 			}
 		}
-
-		running?.Cancel();
-		if (cancelledQueued != null)
+		try
 		{
-			RaiseStateChanged(cancelledQueued);
+			execution?.Cancel();
+		}
+		catch (Exception ex)
+		{
+			_logger.LogWarning(ex, "A cancellation callback failed for journey {JourneyId}.", journeyId);
 		}
 	}
 
-	// Starts the next queued journey when none is running (sequential execution, D-A-19).
+	public Task<JourneyResult> WaitForCompletionAsync(string journeyId, CancellationToken ct)
+	{
+		lock (_gate)
+		{
+			if (!_completions.TryGetValue(journeyId, out TaskCompletionSource<JourneyResult>? completion))
+			{
+				return Task.FromException<JourneyResult>(new KeyNotFoundException("This runtime did not accept the journey."));
+			}
+			return completion.Task.WaitAsync(ct);
+		}
+	}
+
+	public Task<JourneyResult> CancelAsync(string journeyId, CancellationToken ct)
+	{
+		Cancel(journeyId);
+		return WaitForCompletionAsync(journeyId, ct);
+	}
+
+	void CompleteQueuedCancellation(Journey journey)
+	{
+		if (journey.TryTransition(JourneyState.Cancelled))
+		{
+			journey.ExecutionContext.ClearEphemeral();
+			journey.MarkEnded(DateTimeOffset.UtcNow);
+			_completions[journey.Id].TrySetResult(new JourneyResult(journey.Id, journey.State, journey.EndedAt,
+				Array.Empty<OnboardRequirement>(), JourneyPersistenceStatus.NotAttempted, Array.Empty<JourneyPersistenceFailure>()));
+			Notify(_stateObservers, journey);
+		}
+	}
+
 	void StartNextIfIdle()
 	{
-		Journey next;
-		JourneyExecution execution;
 		lock (_gate)
 		{
-			// _currentJourney (set here, cleared when the run returns) is the busy flag.
-			if (_currentJourney != null)
+			if (_stopping || _currentJourney != null
+				|| _journeys.FirstOrDefault(journey => journey.State == JourneyState.Queued) is not Journey next)
 			{
 				return;
 			}
-			if (_journeys.FirstOrDefault(j => j.State == JourneyState.Queued) is not Journey queued)
-			{
-				return;
-			}
-			// Built under the gate: the execution binds itself to the journey as it is constructed, so picking a queued
-			// journey and giving it its run are one step — a concurrent Cancel finds either a journey to cancel outright or
-			// one with a run to signal, never a journey picked but not yet bound.
-			next = queued;
-			execution = _newExecution(queued);
-			_currentJourney = queued;
+			_currentJourney = next;
+			Task run = Task.Run(() => RunGuardedAsync(next));
+			_runs.Add(run);
+			_ = ObserveRunAsync(run);
 		}
-
-		_ = RunGuardedAsync(next, execution);
 	}
 
-	// Owns one journey's run start to finish: relays state while it runs, awaits the run (completion is the awaited task,
-	// D-A-19), then frees the running slot and advances the queue.
-	async Task RunGuardedAsync(Journey journey, JourneyExecution execution)
+	async Task ObserveRunAsync(Task run)
 	{
-		// The journey's terminal transition is not relayed here: its record is rewritten after that transition, so a
-		// summary refresh from inside it would read the record as it stood before. The terminal signal is raised below,
-		// once the run has returned and that write is on disk.
+		try
+		{
+			await run;
+		}
+		catch (Exception ex)
+		{
+			_logger.LogError(ex, "An Onboard run failed during finalization.");
+		}
+		finally
+		{
+			lock (_gate)
+			{
+				_runs.Remove(run);
+			}
+		}
+	}
+
+	async Task RunGuardedAsync(Journey journey)
+	{
+		JourneyExecution? execution = null;
 		void OnStateChanged(JourneyState state)
 		{
 			if (!IsTerminal(state))
@@ -628,59 +689,147 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 				RaiseStateChanged(journey);
 			}
 		}
-
-		journey.StateChanged += OnStateChanged;
+		journey.StateChangedInline += OnStateChanged;
 		try
 		{
-			// No token of the coordinator's own: cancelling a journey is its execution's signal to raise (D-A-10).
-			await execution.RunAsync(CancellationToken.None);
+			lock (_gate)
+			{
+				if (_stopping || journey.State != JourneyState.Queued)
+				{
+					return;
+				}
+				execution = _newExecution(journey);
+			}
+			await execution.RunAsync(_runCancellation.Token);
 		}
 		catch (Exception ex)
 		{
 			_logger.LogError(ex, "Journey {JourneyId} failed to run.", journey.Id);
+			journey.TryTransition(JourneyState.Running);
+			journey.TryTransition(JourneyState.Failed);
+			if (journey.EndedAt == null)
+			{
+				journey.MarkEnded(DateTimeOffset.UtcNow);
+			}
 		}
 		finally
 		{
-			journey.StateChanged -= OnStateChanged;
-
-			// Free the running slot under the gate.
+			journey.ExecutionContext.ClearEphemeral();
+			journey.StateChangedInline -= OnStateChanged;
+			RaiseStateChanged(journey);
+			JourneyResult result = execution?.Result ?? new JourneyResult(journey.Id, journey.State, journey.EndedAt,
+				Array.Empty<OnboardRequirement>(), JourneyPersistenceStatus.NotAttempted, Array.Empty<JourneyPersistenceFailure>());
 			lock (_gate)
 			{
+				_completions[journey.Id].TrySetResult(result);
 				if (_currentJourney == journey)
 				{
 					_currentJourney = null;
 				}
 			}
+			journey.Output.WhenIdleInline(() => Release(journey, result));
+			StartNextIfIdle();
 		}
-
-		RaiseStateChanged(journey);
-
-		// The run is over and its record is on disk, so the journey is needed in memory only for as long as something is
-		// still reading it: released here when the run's log writer was the last, or when the last view holding it open goes.
-		journey.Output.WhenIdle(() => Release(journey));
-
-		// TODO: post the completion notification (REQ-F-15).
-
-		StartNextIfIdle();
 	}
+
+	internal Task<T> RunOwnedAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken ct)
+	{
+		if (ct.IsCancellationRequested)
+		{
+			return Task.FromCanceled<T>(ct);
+		}
+		lock (_gate)
+		{
+			if (_stopping)
+			{
+				return Task.FromException<T>(new ObjectDisposedException(nameof(UnrealOnboardCoordinator)));
+			}
+			return _work.RunAsync(operation, ct);
+		}
+	}
+
+	void ThrowIfStopping()
+	{
+		if (_stopping)
+		{
+			throw new ObjectDisposedException(nameof(UnrealOnboardCoordinator));
+		}
+	}
+
+	public Task StopAsync()
+	{
+		lock (_gate)
+		{
+			if (_stopTask == null)
+			{
+				_stopping = true;
+				foreach (Journey journey in _journeys.Where(item => item.State == JourneyState.Queued && item.Execution == null))
+				{
+					CompleteQueuedCancellation(journey);
+				}
+				Task[] runs = _runs.ToArray();
+				Task preparationDrain = _work.StopAsync();
+				_stopTask = Task.Run(() => StopCoreAsync(runs, preparationDrain));
+			}
+			return _stopTask;
+		}
+	}
+
+	async Task StopCoreAsync(Task[] runs, Task preparationDrain)
+	{
+		List<Task> drains = new List<Task> { preparationDrain };
+		try
+		{
+			await _runCancellation.CancelAsync();
+		}
+		catch (Exception ex)
+		{
+			_logger.LogWarning(ex, "An Onboard run cancellation callback failed during shutdown.");
+		}
+		drains.AddRange(runs);
+		foreach (P4BoardingPassSource source in _sources.OfType<P4BoardingPassSource>().Distinct())
+		{
+			drains.Add(source.StopAsync());
+		}
+		if (_workspaceProvider != null)
+		{
+			drains.Add(_workspaceProvider.StopAsync());
+		}
+		drains.Add(_toolService.StopAsync());
+		try
+		{
+			await Task.WhenAll(drains);
+		}
+		finally
+		{
+			_runCancellation.Dispose();
+			lock (_gate)
+			{
+				_runs.Clear();
+			}
+			DisposeObservers();
+		}
+	}
+
+	public ValueTask DisposeAsync() => new ValueTask(StopAsync());
 
 	// Drops the journey from the in-memory set and signals the view, which picks it up from the history as the on-disk
 	// summary its terminal transition already recorded. A journey retains the whole of its output for as long as it is
 	// held, and every one of them is reconstructible from its folder (LoadPastJourney re-reads the record, the package
 	// data, and output.log), so holding a finished journey past its readers only grows the session's memory by output
-	// nobody is looking at. A journey whose record never reached disk is kept: releasing it would lose the run from the
-	// live set and the history both, leaving nothing to reconstruct it from.
-	void Release(Journey journey)
+	// nobody is looking at. Keep a journey when persistence failed so stale or incomplete history cannot replace its
+	// terminal state, accepted inputs or remaining output during this runtime session.
+	void Release(Journey journey, JourneyResult result)
 	{
 		lock (_gate)
 		{
-			if (!_history.ContainsKey(journey.Id))
+			if (result.Persistence != JourneyPersistenceStatus.Succeeded || !_history.ContainsKey(journey.Id))
 			{
 				return;
 			}
 			_journeys.Remove(journey);
 		}
-		HistoryChanged?.Invoke();
+		Notify(_historyObservers);
 	}
 
 	// Refreshes the journey's on-disk summary (so history tracks the transition) then raises StateChanged for the view.
@@ -696,6 +845,135 @@ sealed class UnrealOnboardCoordinator : IUnrealOnboardCoordinator
 		{
 			_logger.LogError(ex, "Failed to refresh journey {JourneyId} summary on state change.", journey.Id);
 		}
-		StateChanged?.Invoke(journey);
+		Notify(_stateObservers, journey);
+	}
+	void AddObserver(List<StateObserver> observers, Delegate? handler, Action<Journey?> deliver)
+	{
+		if (handler == null)
+		{
+			return;
+		}
+		lock (_gate)
+		{
+			if (!_stopping)
+			{
+				observers.Add(new StateObserver(handler, deliver, _logger));
+			}
+		}
+	}
+
+	void RemoveObserver(List<StateObserver> observers, Delegate? handler)
+	{
+		lock (_gate)
+		{
+			int index = observers.FindLastIndex(observer => observer.Handler == handler);
+			if (index >= 0)
+			{
+				observers[index].Dispose();
+				observers.RemoveAt(index);
+			}
+		}
+	}
+
+	void Notify(List<StateObserver> observers, Journey? journey = null)
+	{
+		lock (_gate)
+		{
+			foreach (StateObserver observer in observers)
+			{
+				observer.Post(journey);
+			}
+		}
+	}
+
+	void DisposeObservers()
+	{
+		lock (_gate)
+		{
+			foreach (StateObserver observer in _stateObservers.Concat(_addedObservers).Concat(_catalogObservers).Concat(_historyObservers))
+			{
+				observer.Dispose();
+			}
+			_stateObservers.Clear();
+			_addedObservers.Clear();
+			_catalogObservers.Clear();
+			_historyObservers.Clear();
+		}
+	}
+
+	// A snapshot signal holds one pending value and one delivery worker per observer. Consumers re-read current state.
+	sealed class StateObserver : IDisposable
+	{
+		readonly object _gate = new object();
+		readonly Action<Journey?> _deliver;
+		readonly ILogger _logger;
+		Journey? _latest;
+		bool _pending;
+		bool _delivering;
+		bool _disposed;
+
+		public Delegate Handler { get; }
+
+		public StateObserver(Delegate handler, Action<Journey?> deliver, ILogger logger)
+		{
+			Handler = handler;
+			_deliver = deliver;
+			_logger = logger;
+		}
+
+		public void Post(Journey? journey)
+		{
+			lock (_gate)
+			{
+				if (_disposed)
+				{
+					return;
+				}
+				_latest = journey;
+				_pending = true;
+				if (!_delivering)
+				{
+					_delivering = true;
+					_ = Task.Run(Deliver);
+				}
+			}
+		}
+
+		void Deliver()
+		{
+			while (true)
+			{
+				Journey? journey;
+				lock (_gate)
+				{
+					if (_disposed || !_pending)
+					{
+						_delivering = false;
+						return;
+					}
+					journey = _latest;
+					_latest = null;
+					_pending = false;
+				}
+				try
+				{
+					_deliver(journey);
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "An Onboard coordinator observer failed.");
+				}
+			}
+		}
+
+		public void Dispose()
+		{
+			lock (_gate)
+			{
+				_disposed = true;
+				_pending = false;
+				_latest = null;
+			}
+		}
 	}
 }

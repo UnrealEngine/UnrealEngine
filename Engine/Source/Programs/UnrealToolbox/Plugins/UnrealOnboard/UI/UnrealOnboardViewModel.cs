@@ -52,7 +52,8 @@ partial class UnrealOnboardViewModel : ObservableObject, IDisposable
 		_coordinator = coordinator;
 		_launcher = launcher;
 		Catalog = new CatalogViewModel(this, coordinator, catalogLogger);
-		Journeys = new JourneysViewModel(this, coordinator, journeysLogger, launcher == null ? null : launcher.RetryJourney);
+		Journeys = new JourneysViewModel(this, coordinator, journeysLogger, launcher == null ? null : launcher.RetryJourneyAsync,
+			launcher == null ? null : launcher.OpenJourneyLogLocation);
 		Settings = new SettingsPageViewModel(coordinator, p4Source, fileSourceLogger);
 		if (_launcher != null)
 		{
@@ -194,6 +195,8 @@ partial class UnrealOnboardViewModel : ObservableObject, IDisposable
 	/// source (live <see cref="Journey"/> or reconstructed past one), built off the UI thread, so closing the window
 	/// never disturbs the list row and a large log read never freezes the click.</summary>
 	public void OpenJourneyWindow(JourneyViewModel journey) => _launcher?.OpenJourneyWindowAsync(journey);
+
+	internal void OpenJourneysRootLocation() => _launcher?.OpenJourneysRootLocation();
 
 	/// <summary>
 	/// Ingests dropped or picked files as boarding passes — <c>.json</c> only; anything else is ignored. When

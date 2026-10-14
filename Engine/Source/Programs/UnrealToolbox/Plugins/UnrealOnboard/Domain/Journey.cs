@@ -1,5 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
 namespace UnrealToolbox.Plugins.UnrealOnboard;
 
 /// <summary>
@@ -39,14 +42,18 @@ sealed class Journey
 	/// The legs this journey runs, in the package's declaration order — the run orders execution by each
 	/// <see cref="ResolvedLeg.Declaration"/>'s <see cref="DeclaredLeg.DependsOn"/>, not by this list's order.
 	/// </summary>
-	public IReadOnlyList<ResolvedLeg> Legs { get; }
+	public IReadOnlyList<ResolvedLeg> Legs => CopyLegs(ExecutionLegs);
+
+	/// <summary>The runner owns these declarations. Observation receives independent copies.</summary>
+	internal IReadOnlyList<ResolvedLeg> ExecutionLegs { get; }
 
 	/// <summary>
-	/// The journey's shared key/value store: the user's flight-plan input, frozen at confirm by each leg's
-	/// <see cref="ILeg.SeedContext"/>, plus whatever a leg writes for a later, dependent leg to read as the journey runs.
-	/// Its snapshot is what the journey record persists.
+	/// A nonsecret read view of confirmed input and inter-leg output. Values returned to observers are detached.
 	/// </summary>
-	public IFlightPlanContext Context { get; }
+	public IReadOnlyFlightPlanContext Context { get; }
+
+	/// <summary>The mutable store used only by execution. Confirmed input keys remain protected.</summary>
+	internal FlightPlanContext ExecutionContext { get; }
 
 	/// <summary>
 	/// The journey's output — every line its run produces, and every reader of them. Always present: a journey that has
@@ -56,6 +63,8 @@ sealed class Journey
 	public OutputStore Output { get; }
 
 	readonly object _stateLock = new object();
+	readonly List<StateSubscription> _stateSubscribers = new List<StateSubscription>();
+	readonly ILogger _logger;
 	JourneyState _state;
 	IJourneyExecution? _execution;
 	DateTimeOffset? _createdAt;
@@ -125,28 +134,62 @@ sealed class Journey
 	}
 
 	/// <summary>
-	/// Raised on each successful <see cref="TryTransition"/>, carrying the state moved to. Raised on the thread that
-	/// transitioned the journey — UI consumers marshal to the Dispatcher.
+	/// Signals a lifecycle change through bounded background delivery. Intermediate states can coalesce.
+	/// Consumers read State and marshal presentation work to the dispatcher.
 	/// </summary>
-	public event Action<JourneyState>? StateChanged;
+	public event Action<JourneyState>? StateChanged
+	{
+		add
+		{
+			if (value != null)
+			{
+				lock (_stateLock)
+				{
+					_stateSubscribers.Add(new StateSubscription(value, _logger));
+				}
+			}
+		}
+		remove
+		{
+			lock (_stateLock)
+			{
+				int index = _stateSubscribers.FindLastIndex(subscription => subscription.Handler == value);
+				if (index >= 0)
+				{
+					_stateSubscribers[index].Dispose();
+					_stateSubscribers.RemoveAt(index);
+				}
+			}
+		}
+	}
 
-	public Journey(string id, string displayName, TravelPackage pass, IFlightPlanContext context, IReadOnlyList<ResolvedLeg> legs)
-		: this(id, displayName, pass, context, legs, JourneyState.Queued, createdAt: null, endedAt: null, output: Array.Empty<OutputLine>())
+	/// <summary>Internal bounded state adapters. Runtime ownership never relies on public observer delivery.</summary>
+	internal event Action<JourneyState>? StateChangedInline;
+
+	public Journey(string id, string displayName, TravelPackage pass, FlightPlanContext context, IReadOnlyList<ResolvedLeg> legs, ILogger? logger = null)
+		: this(id, displayName, pass, context, legs, JourneyState.Queued, createdAt: null, endedAt: null, output: Array.Empty<OutputLine>(), logger)
 	{
 	}
 
-	Journey(string id, string displayName, TravelPackage pass, IFlightPlanContext context, IReadOnlyList<ResolvedLeg> legs, JourneyState state, DateTimeOffset? createdAt, DateTimeOffset? endedAt, IReadOnlyList<OutputLine> output)
+	Journey(string id, string displayName, TravelPackage pass, FlightPlanContext context, IReadOnlyList<ResolvedLeg> legs, JourneyState state, DateTimeOffset? createdAt, DateTimeOffset? endedAt, IReadOnlyList<OutputLine> output, ILogger? logger = null)
 	{
 		Id = id;
 		DisplayName = displayName;
 		Pass = pass;
-		Context = context;
-		Legs = legs;
-		Output = new OutputStore(output);
+		FlightPlanContext ownedContext = context.Copy();
+		ownedContext.ProtectInputs();
+		ExecutionContext = ownedContext;
+		Context = ownedContext.AsReadOnly();
+		ExecutionLegs = CopyLegs(legs);
+		_logger = logger ?? NullLogger.Instance;
+		Output = new OutputStore(output, _logger);
 		_state = state;
 		_createdAt = createdAt;
 		_endedAt = endedAt;
 	}
+
+	static IReadOnlyList<ResolvedLeg> CopyLegs(IReadOnlyList<ResolvedLeg> legs)
+		=> Array.AsReadOnly(legs.Select(leg => leg.Copy()).ToArray());
 
 	/// <summary>
 	/// The journey a <see cref="JourneyRecord"/> persisted (<c>journey.json</c>, D-A-17), paired with the
@@ -168,7 +211,7 @@ sealed class Journey
 	/// </para>
 	/// </summary>
 	/// <exception cref="ArgumentException"><paramref name="record"/>'s status is non-terminal.</exception>
-	internal static Journey FromRecord(JourneyRecord record, TravelPackage pass, IReadOnlyList<ResolvedLeg> legs, IReadOnlyList<OutputLine> output)
+	internal static Journey FromRecord(JourneyRecord record, TravelPackage pass, IReadOnlyList<ResolvedLeg> legs, IReadOnlyList<OutputLine> output, ILogger? logger = null)
 	{
 		if (record.Status is JourneyState.Queued or JourneyState.Running)
 		{
@@ -183,7 +226,8 @@ sealed class Journey
 			record.Status,
 			record.CreatedAt,
 			record.EndedAt,
-			output);
+			output,
+			logger);
 	}
 
 	/// <summary>
@@ -258,10 +302,26 @@ sealed class Journey
 				return false;
 			}
 			_state = next;
+			foreach (StateSubscription subscriber in _stateSubscribers)
+			{
+				subscriber.Post(next);
+			}
 		}
 
-		// Raised outside the lock: a subscriber runs arbitrary code, which under _stateLock would block every State read.
-		StateChanged?.Invoke(next);
+		if (StateChangedInline is Action<JourneyState> handlers)
+		{
+			foreach (Action<JourneyState> handler in handlers.GetInvocationList().Cast<Action<JourneyState>>())
+			{
+				try
+				{
+					handler(next);
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "An Onboard journey state adapter failed.");
+				}
+			}
+		}
 		return true;
 	}
 
@@ -271,4 +331,72 @@ sealed class Journey
 		JourneyState.Running => to is JourneyState.Completed or JourneyState.Failed or JourneyState.Cancelled,
 		_ => false,   // Completed / Failed / Cancelled are terminal
 	};
+	sealed class StateSubscription : IDisposable
+	{
+		readonly object _gate = new object();
+		readonly ILogger _logger;
+		JourneyState? _latest;
+		bool _delivering;
+		bool _disposed;
+
+		public Action<JourneyState> Handler { get; }
+
+		public StateSubscription(Action<JourneyState> handler, ILogger logger)
+		{
+			Handler = handler;
+			_logger = logger;
+		}
+
+		public void Post(JourneyState state)
+		{
+			lock (_gate)
+			{
+				if (_disposed)
+				{
+					return;
+				}
+				_latest = state;
+				if (!_delivering)
+				{
+					_delivering = true;
+					_ = Task.Run(Deliver);
+				}
+			}
+		}
+
+		void Deliver()
+		{
+			while (true)
+			{
+				JourneyState state;
+				lock (_gate)
+				{
+					if (_disposed || _latest == null)
+					{
+						_delivering = false;
+						return;
+					}
+					state = _latest.Value;
+					_latest = null;
+				}
+				try
+				{
+					Handler(state);
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "An Onboard journey observer failed.");
+				}
+			}
+		}
+
+		public void Dispose()
+		{
+			lock (_gate)
+			{
+				_disposed = true;
+				_latest = null;
+			}
+		}
+	}
 }

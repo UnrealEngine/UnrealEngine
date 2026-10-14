@@ -43,7 +43,7 @@ namespace UnrealToolbox.Tests
 		public async Task A_loaded_journey_reads_back_the_flat_context_the_legs_wrote()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			// Leg "a" seeds a key at confirm and writes a second one while it runs; leg "b" depends on it and adds nothing,
 			// so what reconstruction reads back is exactly what leg "a" put in the context.
@@ -89,7 +89,7 @@ namespace UnrealToolbox.Tests
 		public async Task A_loaded_journey_reads_back_a_key_written_before_a_leg_threw()
 		{
 			using TempAppDirectories dirs = new TempAppDirectories();
-			UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
+			await using UnrealOnboardCoordinator coordinator = MakeCoordinator(dirs);
 
 			// The mid-failure case: the leg writes a key and then throws, so the write never returned through a leg
 			// completion. Opening the failed journey must still show it.
@@ -114,7 +114,7 @@ namespace UnrealToolbox.Tests
 
 		// --- Harness -----------------------------------------------------------------------------------------------
 
-		static string? Value(IFlightPlanContext context, string key)
+		static string? Value(IReadOnlyFlightPlanContext context, string key)
 			=> context.Snapshot().TryGetValue(key, out JsonNode? node) ? node.GetValue<string>() : null;
 
 		/// <summary>One declared entry paired with the leg it resolved to — its type is its id, as the real deploy entry's is.</summary>
@@ -128,7 +128,7 @@ namespace UnrealToolbox.Tests
 			FlightPlanContext context = new FlightPlanContext();
 			foreach (ResolvedLeg leg in legs)
 			{
-				leg.Instance.SeedContext(context);
+				((ScriptedLeg)leg.Instance).SeedContext(context);
 			}
 			return new Journey(journeyId, "Deploy Fortnite Main", new BoardingPass("fortnite-cine", PackageRawJson, "//Fortnite/Main"), context, legs);
 		}
@@ -142,19 +142,16 @@ namespace UnrealToolbox.Tests
 				new JourneyHistoryStore(dirs, new NoopLogger<JourneyHistoryStore>()),
 				new JsonConfig<UnrealOnboardSettings>(FileReference.Combine(dirs.GetDataDirectory(), "UnrealOnboard.json")),
 				new FakeToolService(),
-				new FakeHost(),
 				new NoopLogger<UnrealOnboardCoordinator>());
 
 		// Enqueues through the coordinator and waits until the finished journey and its output log have been released.
 		static async Task RunToRelease(UnrealOnboardCoordinator coordinator, Journey journey)
 		{
 			TaskCompletionSource released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			bool wasActive = false;
 			void OnHistoryChanged()
 			{
-				bool isActive = coordinator.Active.Any(candidate => string.Equals(candidate.Id, journey.Id, StringComparison.OrdinalIgnoreCase));
-				wasActive |= isActive;
-				if (wasActive && !isActive)
+				if (coordinator.History.Any(summary => string.Equals(summary.Id, journey.Id, StringComparison.OrdinalIgnoreCase))
+					&& coordinator.Active.All(candidate => !string.Equals(candidate.Id, journey.Id, StringComparison.OrdinalIgnoreCase)))
 				{
 					released.TrySetResult();
 				}
@@ -163,6 +160,7 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				coordinator.Enqueue(journey);
+				OnHistoryChanged();
 				await released.Task.WaitAsync(TimeSpan.FromSeconds(30));
 			}
 			finally
@@ -204,17 +202,6 @@ namespace UnrealToolbox.Tests
 			public Task<IReadOnlyList<CachedTool>> ListCachedAsync(CancellationToken ct)
 				=> Task.FromResult<IReadOnlyList<CachedTool>>(Array.Empty<CachedTool>());
 			public Task DeleteAsync(string toolId, string deploymentId, CancellationToken ct) => Task.CompletedTask;
-		}
-
-		sealed class FakeHost : IToolboxPluginHost
-		{
-			public void UpdateStatus() { }
-			public void OpenToolboxPage(ToolboxPage page) { }
-			public void OpenToolsForUgs() { }
-			public void OpenPluginSettings(Type pluginType) { }
-			public IToolboxWindow ShowWindow(Avalonia.Controls.Control content, string title) => throw new NotSupportedException();
-			public void RevealInFileBrowser(string path) { }
-			public void ExitApplication() { }
 		}
 
 		// Points the plugin's data directory at a throwaway temp folder, cleaned up on dispose.

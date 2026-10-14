@@ -33,7 +33,7 @@ namespace UnrealToolbox.Tests
 		/// <see cref="DeployLeg"/>'s form half: one required field, raising <see cref="IsValid"/> as it changes.
 		/// </summary>
 		[LegType("fake")]
-		class FakeSection : ObservableObject, ILeg
+		class FakeSection : ObservableObject, ILegEditor, ILeg
 		{
 			string? _value;
 			string? _note;
@@ -73,13 +73,17 @@ namespace UnrealToolbox.Tests
 			public bool IsValid => !string.IsNullOrWhiteSpace(Value);
 
 			public Exception? ValidationFailure { get; set; }
-			public Task<bool> ValidateAsync(CancellationToken ct) => ValidationFailure is Exception failure
-				? Task.FromException<bool>(failure) : Task.FromResult(IsValid);
+			public Func<CancellationToken, Task<bool>>? Validation { get; set; }
+			public Task<bool> ValidateAsync(CancellationToken ct) => Validation?.Invoke(ct) ?? (ValidationFailure is Exception failure
+				? Task.FromException<bool>(failure) : Task.FromResult(IsValid));
+
+			public Action<IFlightPlanContext>? SeedAdditionalInputs { get; set; }
 
 			public void SeedContext(IFlightPlanContext context)
 			{
 				SeededInto = context;
 				context.Set(Key, Value);
+				SeedAdditionalInputs?.Invoke(context);
 			}
 
 			public Task<LegResult> ExecuteAsync(JsonNode? config, DirectoryReference journeyDir, TravelPackage package, IFlightPlanContext context, IOutputWriter output, CancellationToken ct)
@@ -145,12 +149,47 @@ namespace UnrealToolbox.Tests
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
+		public async Task Closing_during_editor_validation_does_not_read_a_disposed_draft(bool confirming)
+		{
+			FakeSection section = new FakeSection("section", "set");
+			OnboardFormTestCoordinator coordinator = Coordinator(section);
+			ValidationLogger logger = new ValidationLogger();
+			using FlightPlanViewModel plan = new FlightPlanViewModel(coordinator, "pkg-1", Pass(section), new[] { Resolved(section, 0) }, logger);
+			await plan.CheckInputsAsync();
+			TaskCompletionSource entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<bool> release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			section.Validation = _ =>
+			{
+				entered.TrySetResult();
+				return release.Task;
+			};
+			Task pending = confirming ? plan.ConfirmAsync() : plan.CheckInputsAsync();
+			try
+			{
+				await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				plan.Cancel();
+			}
+			finally
+			{
+				release.TrySetResult(true);
+			}
+			await pending.WaitAsync(TimeSpan.FromSeconds(5));
+
+			Assert.Null(await plan.Result.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Empty(logger.Failures);
+			Assert.Null(section.SeededInto);
+			Assert.Empty(coordinator.Enqueued);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
 		public async Task Unexpected_validation_failures_show_feedback_log_and_allow_retry(bool unrelatedCancellation)
 		{
 			Exception failure = unrelatedCancellation ? new OperationCanceledException("Fixture stopped.") : new InvalidOperationException("Fixture unavailable.");
 			FakeSection section = new FakeSection("section", "set") { ValidationFailure = failure };
 			ValidationLogger logger = new ValidationLogger();
-			using FlightPlanViewModel plan = new FlightPlanViewModel(new NullUnrealOnboardCoordinator(), "pkg-1", MakePass(), new[] { Resolved(section, 0) }, logger);
+			using FlightPlanViewModel plan = new FlightPlanViewModel(Coordinator(section), "pkg-1", Pass(section), new[] { Resolved(section, 0) }, logger);
 			TaskCompletionSource finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
 			{
@@ -189,29 +228,50 @@ namespace UnrealToolbox.Tests
 
 		static BoardingPass MakePass() => new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main");
 
-		static FlightPlanViewModel Plan(TravelPackage? package, params ILeg[] legs)
-			=> new FlightPlanViewModel(new NullUnrealOnboardCoordinator(), "pkg-1", package, [.. legs.Select(Resolved)]);
+		sealed record CompositionPass(IReadOnlyList<DeclaredLeg> Declarations) : TravelPackage("pkg-1", "{}")
+		{
+			public override IReadOnlyList<Facet> Facets => Array.Empty<Facet>();
+			public override IReadOnlyList<DeclaredLeg> Legs => Declarations;
+		}
 
-		/// <summary>Pairs a section with a declaration naming its own leg type, the way <see cref="LegRegistry.Resolve"/>
-		/// hands the two to the flight plan. Ids are positional here — no test declares a dependency between sections.</summary>
-		static ResolvedLeg Resolved(ILeg leg, int index)
-			=> new ResolvedLeg(
-				new DeclaredLeg(leg.GetType().GetCustomAttribute<LegTypeAttribute>()!.Type, $"leg-{index}", Array.Empty<string>(), null),
-				leg);
+		static TravelPackage Pass(params ILegEditor[] sections)
+			=> sections.Length == 1 && sections[0] is DeployLegViewModel ? MakePass()
+				: new CompositionPass(sections.Select(Resolved).Select(section => section.Declaration).ToArray());
 
-		static DeployLeg BuildDeployLeg()
-			=> new DeployLeg(
-				new NoWorkspaces(),
+		static OnboardFormTestCoordinator Coordinator(params ILegEditor[] sections)
+		{
+			NoWorkspaces workspaces = new NoWorkspaces();
+			UnusedHordeToolService tools = new UnusedHordeToolService();
+			ILeg[] executors = sections.Select(section => section is DeployLegViewModel
+				? new DeployLeg(workspaces, tools, new UnusedProcessRunner(), new UnattendedDeployResources()) : (ILeg)section).ToArray();
+			return new OnboardFormTestCoordinator(new OnboardInputPreparation(() => LegRegistry.Build(executors), workspaces,
+				new JsonConfig<UnrealOnboardSettings>(new FileReference(Path.Combine(Path.GetTempPath(), $"uc-flight-plan-{Guid.NewGuid():N}.json"))),
+				new UnsetPerforceEnvironment(), tools, NullLogger<OnboardInputPreparation>.Instance, () => Array.Empty<OnboardDrive>()));
+		}
+
+		static FlightPlanViewModel Plan(TravelPackage? package, params ILegEditor[] sections)
+			=> new FlightPlanViewModel(Coordinator(sections), "pkg-1", package, sections.Select(Resolved).ToArray());
+
+		static FlightPlanLeg Resolved(ILegEditor section, int index)
+		{
+			string type = section is DeployLegViewModel ? "deploy" : section.GetType().GetCustomAttribute<LegTypeAttribute>()!.Type;
+			return new FlightPlanLeg(new DeclaredLeg(type, $"leg-{index}", Array.Empty<string>(), null), section);
+		}
+
+		static DeployLegViewModel BuildDeployLeg()
+		{
+			NoWorkspaces workspaces = new NoWorkspaces();
+			return new DeployLegViewModel(workspaces,
 				new JsonConfig<UnrealOnboardSettings>(new FileReference(Path.Combine(Path.GetTempPath(), $"uc-flight-plan-{Guid.NewGuid():N}.json"))),
 				new UnsetPerforceEnvironment(),
-				new UnusedHordeToolService(),
-				new UnusedProcessRunner(),
-				NullLogger<DeployLeg>.Instance) { Port = "ssl:fixture:1666" };
+				NullLogger<DeployLegViewModel>.Instance) { Port = "ssl:fixture:1666" };
+		}
 
 		[Fact]
 		public void A_section_short_of_what_it_needs_blocks_confirm()
 		{
-			using FlightPlanViewModel plan = Plan(MakePass(), new FakeSection("a"));
+			FakeSection section = new FakeSection("a");
+			using FlightPlanViewModel plan = Plan(Pass(section), section);
 
 			Assert.False(plan.CanConfirm);
 		}
@@ -221,7 +281,7 @@ namespace UnrealToolbox.Tests
 		{
 			FakeSection first = new FakeSection("a", "set");
 			FakeSection second = new SecondFakeSection("b");
-			using FlightPlanViewModel plan = Plan(MakePass(), first, second);
+			using FlightPlanViewModel plan = Plan(Pass(first, second), first, second);
 
 			// One invalid section is enough to hold the whole plan closed.
 			Assert.False(plan.CanConfirm);
@@ -234,7 +294,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void A_package_declaring_no_legs_cannot_confirm()
 		{
-			using FlightPlanViewModel plan = Plan(MakePass());
+			using FlightPlanViewModel plan = Plan(Pass());
 
 			Assert.False(plan.CanConfirm);
 		}
@@ -243,7 +303,7 @@ namespace UnrealToolbox.Tests
 		public void A_sections_validity_change_re_raises_CanConfirm()
 		{
 			FakeSection section = new FakeSection("a");
-			using FlightPlanViewModel plan = Plan(MakePass(), section);
+			using FlightPlanViewModel plan = Plan(Pass(section), section);
 			ConcurrentQueue<string?> changed = new ConcurrentQueue<string?>();
 			plan.PropertyChanged += (sender, args) => changed.Enqueue(args.PropertyName);
 
@@ -257,7 +317,7 @@ namespace UnrealToolbox.Tests
 		public void A_change_to_a_section_field_its_validity_ignores_still_re_raises_CanConfirm()
 		{
 			FakeSection section = new FakeSection("a", "set");
-			using FlightPlanViewModel plan = Plan(MakePass(), section);
+			using FlightPlanViewModel plan = Plan(Pass(section), section);
 			ConcurrentQueue<string?> changed = new ConcurrentQueue<string?>();
 			plan.PropertyChanged += (sender, args) => changed.Enqueue(args.PropertyName);
 
@@ -273,7 +333,7 @@ namespace UnrealToolbox.Tests
 		public void A_sections_blanket_reset_re_raises_CanConfirm()
 		{
 			FakeSection section = new FakeSection("a", "set");
-			using FlightPlanViewModel plan = Plan(MakePass(), section);
+			using FlightPlanViewModel plan = Plan(Pass(section), section);
 			ConcurrentQueue<string?> changed = new ConcurrentQueue<string?>();
 			plan.PropertyChanged += (sender, args) => changed.Enqueue(args.PropertyName);
 
@@ -288,7 +348,7 @@ namespace UnrealToolbox.Tests
 		{
 			FakeSection first = new FakeSection("a", "first");
 			FakeSection second = new SecondFakeSection("b", "second");
-			using FlightPlanViewModel plan = Plan(MakePass(), first, second);
+			using FlightPlanViewModel plan = Plan(Pass(first, second), first, second);
 			Journey? confirmed = null;
 			plan.Confirmed += journey => confirmed = journey;
 
@@ -300,14 +360,40 @@ namespace UnrealToolbox.Tests
 			Assert.Equal("first", first.SeededInto!.Get<string>("a"));
 			Assert.Equal("second", first.SeededInto!.Get<string>("b"));
 			Assert.NotNull(confirmed);
-			Assert.Same(first.SeededInto, confirmed!.Context);
+			Assert.Equal("first", confirmed!.Context.Get<string>("a"));
+			first.SeededInto.Set("a", "changed after acceptance");
+			Assert.Equal("first", confirmed.Context.Get<string>("a"));
+		}
+
+		[Fact]
+		public async Task Confirmation_preserves_ephemeral_values_and_protects_explicit_null_leg_inputs()
+		{
+			FakeSection section = new FakeSection("ordinary", "accepted")
+			{
+				SeedAdditionalInputs = context =>
+				{
+					context.SetEphemeral("credential", "fixture-private-value");
+					context.Set<string?>("explicit-null", null);
+				}
+			};
+			using FlightPlanViewModel plan = Plan(Pass(section), section);
+			Journey? accepted = null;
+			plan.Confirmed += journey => accepted = journey;
+
+			await plan.ConfirmAsync();
+
+			Journey journey = Assert.IsType<Journey>(accepted);
+			Assert.Equal("fixture-private-value", journey.ExecutionContext.Get<string>("credential"));
+			Assert.Null(journey.Context.Get<string>("credential"));
+			Assert.DoesNotContain("credential", journey.Context.Snapshot().Keys);
+			Assert.Throws<InvalidOperationException>(() => journey.ExecutionContext.Set("explicit-null", "later output"));
 		}
 
 		[Fact]
 		public async Task The_confirmed_journey_carries_the_package_and_its_resolved_sections()
 		{
-			BoardingPass pass = MakePass();
 			FakeSection section = new FakeSection("a", "set");
+			TravelPackage pass = Pass(section);
 			using FlightPlanViewModel plan = Plan(pass, section);
 			Journey? confirmed = null;
 			plan.Confirmed += journey => confirmed = journey;
@@ -329,7 +415,7 @@ namespace UnrealToolbox.Tests
 		public async Task Confirming_an_invalid_flight_plan_does_nothing()
 		{
 			FakeSection section = new FakeSection("a");
-			using FlightPlanViewModel plan = Plan(MakePass(), section);
+			using FlightPlanViewModel plan = Plan(Pass(section), section);
 			bool confirmed = false;
 			plan.Confirmed += journey => confirmed = true;
 
@@ -357,7 +443,7 @@ namespace UnrealToolbox.Tests
 		public void A_disposed_flight_plan_stops_tracking_its_sections()
 		{
 			FakeSection section = new FakeSection("a");
-			FlightPlanViewModel plan = Plan(MakePass(), section);
+			FlightPlanViewModel plan = Plan(Pass(section), section);
 			ConcurrentQueue<string?> changed = new ConcurrentQueue<string?>();
 			plan.PropertyChanged += (sender, args) => changed.Enqueue(args.PropertyName);
 
@@ -371,7 +457,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void The_resolved_deploy_leg_gates_confirm_on_its_workspace_root()
 		{
-			DeployLeg leg = BuildDeployLeg();
+			DeployLegViewModel leg = BuildDeployLeg();
 			using FlightPlanViewModel plan = Plan(MakePass(), leg);
 			ConcurrentQueue<string?> changed = new ConcurrentQueue<string?>();
 			plan.PropertyChanged += (sender, args) => changed.Enqueue(args.PropertyName);
@@ -395,7 +481,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task Confirming_the_deploy_leg_freezes_the_connection_the_user_confirmed()
 		{
-			DeployLeg leg = BuildDeployLeg();
+			DeployLegViewModel leg = BuildDeployLeg();
 			string root = Path.Combine(Path.GetTempPath(), "ws-a");
 			using FlightPlanViewModel plan = Plan(MakePass(), leg);
 			Journey? confirmed = null;

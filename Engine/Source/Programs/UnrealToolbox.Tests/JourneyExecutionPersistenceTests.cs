@@ -62,14 +62,17 @@ namespace UnrealToolbox.Tests
 		static ResolvedLeg Declare(ILeg leg, string id, params string[] dependsOn)
 			=> new ResolvedLeg(new DeclaredLeg(id, id, dependsOn, null), leg);
 
-		// Confirm's own sequence (FlightPlanViewModel.Confirm): one store per journey, each leg freezing its form input
+		// Construct explicit fixture input before accepting a journey: one input store per journey, each fixture writing its explicit input
 		// into it before the journey exists — so what the run starts from is a seeded context, as in the product.
 		static Journey MakeJourney(string journeyId, params ResolvedLeg[] legs)
 		{
 			FlightPlanContext context = new FlightPlanContext();
 			foreach (ResolvedLeg leg in legs)
 			{
-				leg.Instance.SeedContext(context);
+				if (leg.Instance is ScriptedLeg scripted)
+				{
+					scripted.WriteFixtureInputs(context);
+				}
 			}
 			return new Journey(journeyId, "Deploy Fortnite Main", MakePass(), context, legs);
 		}
@@ -173,7 +176,7 @@ namespace UnrealToolbox.Tests
 
 			JourneyState? statusOnDiskAtRunning = null;
 			Exception? recordReadFailure = null;
-			journey.StateChanged += state =>
+			journey.StateChangedInline += state =>
 			{
 				if (state == JourneyState.Running)
 				{
@@ -190,7 +193,7 @@ namespace UnrealToolbox.Tests
 
 			await MakeExecution(dirs, journey).RunAsync(CancellationToken.None);
 
-			// StateChanged is raised from inside the transition, so a subscriber that reads the journey's record on the
+			// StateChangedInline runs inside the transition, so a subscriber that reads the journey's record on the
 			// signal — as the coordinator's history refresh does — has to find it there, already saying Running.
 			Assert.Null(recordReadFailure);
 			Assert.Equal(JourneyState.Running, statusOnDiskAtRunning);
@@ -208,11 +211,16 @@ namespace UnrealToolbox.Tests
 			DirectoryReference.CreateDirectory(journeysRoot);
 			File.WriteAllText(FileReference.Combine(journeysRoot, journey.Id).FullName, "");
 
-			await MakeExecution(dirs, journey, logger).RunAsync(CancellationToken.None);
+			JourneyExecution execution = MakeExecution(dirs, journey, logger);
+			await execution.RunAsync(CancellationToken.None);
 
 			// A journey with nowhere to write is a failed journey, not a stuck one: the run reaches its terminal state
 			// even though it never announced Running from a folder that exists.
 			Assert.Equal(JourneyState.Failed, journey.State);
+			Assert.Equal(JourneyPersistenceStatus.Failed, execution.Result?.Persistence);
+			JourneyResult result = Assert.IsType<JourneyResult>(execution.Result);
+			Assert.Equal(3, result.PersistenceFailures.Count);
+			Assert.All(result.PersistenceFailures, failure => Assert.Equal("prepare directory", failure.Operation));
 			Assert.NotEmpty(logger.Errors);
 		}
 
@@ -227,9 +235,13 @@ namespace UnrealToolbox.Tests
 			DirectoryReference journeyDir = JourneyPaths.JourneyDir(dirs, journey.Id);
 			DirectoryReference.CreateDirectory(new DirectoryReference(JourneyPaths.Record(journeyDir).FullName));
 
-			await MakeExecution(dirs, journey, logger).RunAsync(CancellationToken.None);
+			JourneyExecution execution = MakeExecution(dirs, journey, logger);
+			await execution.RunAsync(CancellationToken.None);
 
 			Assert.Equal(JourneyState.Completed, journey.State);
+			JourneyResult result = Assert.IsType<JourneyResult>(execution.Result);
+			Assert.Equal(JourneyPersistenceStatus.Failed, result.Persistence);
+			Assert.Contains(result.PersistenceFailures, failure => failure.FileName == "journey.json" && failure.Operation == "write");
 			Assert.NotEmpty(logger.Errors);
 		}
 
@@ -244,9 +256,13 @@ namespace UnrealToolbox.Tests
 			DirectoryReference journeyDir = JourneyPaths.JourneyDir(dirs, journey.Id);
 			DirectoryReference.CreateDirectory(new DirectoryReference(JourneyPaths.TravelPackage(journeyDir).FullName));
 
-			await MakeExecution(dirs, journey, logger).RunAsync(CancellationToken.None);
+			JourneyExecution execution = MakeExecution(dirs, journey, logger);
+			await execution.RunAsync(CancellationToken.None);
 
 			Assert.Equal(JourneyState.Completed, journey.State);
+			JourneyResult result = Assert.IsType<JourneyResult>(execution.Result);
+			Assert.Equal(JourneyPersistenceStatus.Failed, result.Persistence);
+			Assert.Contains(result.PersistenceFailures, failure => failure.FileName == "travel-package.json" && failure.Operation == "write");
 			Assert.NotEmpty(logger.Errors);
 		}
 
@@ -276,7 +292,8 @@ namespace UnrealToolbox.Tests
 			Journey journey = MakeJourney("j-legwritefail", Declare(locking, "a"), Declare(unlocking, "b", "a"));
 			try
 			{
-				await MakeExecution(dirs, journey, logger).RunAsync(CancellationToken.None);
+				JourneyExecution execution = MakeExecution(dirs, journey, logger);
+				await execution.RunAsync(CancellationToken.None);
 
 				// Guarded like every other record write: the fault is logged and the run carries on to its own outcome —
 				// output.log stays canonical, and the next successful write catches the record up.
@@ -312,13 +329,76 @@ namespace UnrealToolbox.Tests
 
 			public bool IsValid => true;
 
-			public void SeedContext(IFlightPlanContext context) => _seed?.Invoke(context);
+			public void WriteFixtureInputs(IFlightPlanContext context) => _seed?.Invoke(context);
 
 			public async Task<LegResult> ExecuteAsync(JsonNode? config, DirectoryReference journeyDir, TravelPackage package, IFlightPlanContext context, IOutputWriter output, CancellationToken ct)
 			{
 				Ran = true;
 				await Task.Yield();
 				return await _run(journeyDir, context);
+			}
+		}
+
+		[Fact]
+		public async Task Completion_and_result_wait_for_output_writer_disposal()
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			TaskCompletionSource disposeEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseDispose = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			HeldDisposeWriter writer = new HeldDisposeWriter(disposeEntered, releaseDispose);
+			Journey journey = MakeJourney("j-held-flush");
+			journey.Output.Publish(new OutputLine("final output", OutputSource.StdOut));
+			JourneyExecution execution = new JourneyExecution(journey, dirs, NullLogger<JourneyExecution>.Instance, _ => writer);
+			Task run = execution.RunAsync(CancellationToken.None);
+			try
+			{
+				await disposeEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.False(run.IsCompleted);
+				Assert.Null(execution.Result);
+				Assert.Equal(JourneyState.Running, ReadRecord(JourneyPaths.JourneyDir(dirs, journey.Id)).Status);
+			}
+			finally
+			{
+				releaseDispose.TrySetResult();
+			}
+			await run.WaitAsync(TimeSpan.FromSeconds(5));
+			JourneyResult result = Assert.IsType<JourneyResult>(execution.Result);
+			Assert.Equal(JourneyState.Completed, result.State);
+			Assert.Equal(JourneyPersistenceStatus.Succeeded, result.Persistence);
+			Assert.Contains("final output", writer.Written);
+			Assert.Equal(JourneyState.Completed, ReadRecord(JourneyPaths.JourneyDir(dirs, journey.Id)).Status);
+		}
+
+		[Fact]
+		public async Task A_typed_execution_requirement_remains_available_in_the_final_result()
+		{
+			using TempAppDirectories dirs = new TempAppDirectories();
+			OnboardRequirement requirement = new OnboardRequirement(OnboardRequirementKind.Review, "Review changed workspace", new[] { OnboardInputNames.Workspace });
+			Journey journey = MakeJourney("j-required", Declare(new ScriptedLeg((_, _) => throw new OnboardRequirementException(requirement)), "deploy"));
+			JourneyExecution execution = MakeExecution(dirs, journey);
+			await execution.RunAsync(CancellationToken.None);
+			JourneyResult result = Assert.IsType<JourneyResult>(execution.Result);
+			Assert.Equal(JourneyState.Failed, result.State);
+			Assert.Equal(requirement, Assert.Single(result.Requirements));
+			Assert.Equal(JourneyPersistenceStatus.Succeeded, result.Persistence);
+		}
+
+		sealed class HeldDisposeWriter : StringWriter
+		{
+			readonly TaskCompletionSource _entered;
+			readonly TaskCompletionSource _release;
+			public string Written { get; private set; } = "";
+			public HeldDisposeWriter(TaskCompletionSource entered, TaskCompletionSource release)
+			{
+				_entered = entered;
+				_release = release;
+			}
+			public override async ValueTask DisposeAsync()
+			{
+				_entered.TrySetResult();
+				await _release.Task;
+				Written = ToString();
+				base.Dispose(true);
 			}
 		}
 

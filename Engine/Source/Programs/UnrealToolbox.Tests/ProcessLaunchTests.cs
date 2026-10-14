@@ -304,6 +304,26 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public async Task ContainedLaunch_can_close_stdin_for_an_unattended_child()
+		{
+			List<string> lines = CollectingList(out MergedOutputBlock pipe);
+			string command = OperatingSystem.IsWindows()
+				? "set /p TOOLBOX_STDIN_FIXTURE= & echo stdin-finished"
+				: "read toolbox_stdin_fixture; echo stdin-finished";
+			(string executable, string[] arguments) = ShellCommand(command);
+			ContainedLaunch launch = new ContainedLaunch(executable, arguments)
+			{
+				Output = pipe,
+				CloseStandardInput = true,
+			};
+			IProcessRunner runner = new ProcessRunner();
+			await using IAwaitableProcessHandle handle = runner.Start(launch);
+
+			Assert.Equal(0, await handle.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
+			Assert.Contains(lines, line => line.Contains("stdin-finished", StringComparison.Ordinal));
+		}
+
+		[Fact]
 		public async Task ContainedLaunch_withoutOutput_drainsVerboseChild()
 		{
 			(string executable, string[] arguments) = VerboseShellCommand();

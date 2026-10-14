@@ -17,7 +17,7 @@ partial class DeployLegView : UserControl
 	// StorageProvider); the chosen path is written back to the leg's Root.
 	async void OnBrowseRootAsync(object? sender, RoutedEventArgs e)
 	{
-		if (TopLevel.GetTopLevel(this) is not TopLevel topLevel || DataContext is not DeployLeg leg)
+		if (TopLevel.GetTopLevel(this) is not TopLevel topLevel || DataContext is not DeployLegViewModel leg)
 		{
 			return;
 		}

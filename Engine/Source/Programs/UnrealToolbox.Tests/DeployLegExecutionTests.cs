@@ -34,7 +34,7 @@ namespace UnrealToolbox.Tests
 		public async Task Confirmed_parameters_reach_deploy_without_changing_the_ticket()
 		{
 			BoardingPass pass = Assert.IsType<BoardingPass>(new BoardingPassParser().TryParsePackage("id", BoardingPassParametersTests.Ticket));
-			FlightPlanContext context = new FlightPlanContext();
+			FlightPlanContext context = AcceptedInputs(pass);
 			Dictionary<string, BoardingPassParameterValue?> values = new Dictionary<string, BoardingPassParameterValue?>(pass.Parameters.CreateValues())
 			{
 				["--name"] = new ParameterText("literal \"quoted\" & | ; $()"),
@@ -108,8 +108,9 @@ namespace UnrealToolbox.Tests
 
 		sealed class EmptyP4WorkspaceProvider : IP4WorkspaceProvider
 		{
+			public P4WorkspaceValidation Result { get; set; } = new P4WorkspaceValidation(null);
 			public Task<P4WorkspaceValidation> ValidateWorkspaceAsync(string? port, string? user, string client, string root, string? targetStream, CancellationToken ct)
-				=> Task.FromResult(new P4WorkspaceValidation(null));
+				=> Task.FromResult(Result);
 
 			public Task<P4WorkspaceList> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
 				=> Task.FromResult(new P4WorkspaceList(Array.Empty<P4Workspace>(), port, user));
@@ -241,21 +242,36 @@ namespace UnrealToolbox.Tests
 			return store;
 		}
 
-		DeployLeg Build(IHordeToolService toolService, IProcessRunner processRunner, JsonConfig<UnrealOnboardSettings>? store = null)
-			=> new DeployLeg(
-				new EmptyP4WorkspaceProvider(),
-				store ?? Settings(),
-				new EmptyPerforceEnvironment(),
-				toolService,
-				processRunner,
-				new SilentLogger<DeployLeg>());
+		DeployLeg Build(IHordeToolService toolService, IProcessRunner processRunner)
+			=> new DeployLeg(new EmptyP4WorkspaceProvider(), toolService, processRunner,
+				new UnattendedDeployResources(_ => 64L << 30, ct => Task.Delay(Timeout.Infinite, ct)));
+
+		static DeployLegViewModel Editor()
+			=> new DeployLegViewModel(new EmptyP4WorkspaceProvider(), Settings(), new EmptyPerforceEnvironment(),
+				new SilentLogger<DeployLegViewModel>());
+
+		string AcceptedRoot => Path.Combine(_journeyDir.FullName, "accepted-workspace");
+
+		FlightPlanContext AcceptedInputs(BoardingPass? pass = null, string toolId = "deploy-tool-windows", string? pin = null)
+		{
+			FlightPlanContext context = new FlightPlanContext();
+			context.Set(DeployLeg.PortKey, "ssl:perforce:1666");
+			context.Set(DeployLeg.UserKey, "buildmachine");
+			context.Set(DeployLeg.ClientKey, "ws-client");
+			context.Set(DeployLeg.RootKey, AcceptedRoot);
+			context.Set(DeployLeg.ToolIdKey, toolId);
+			context.Set(DeployLeg.ToolPinKey, pin);
+			context.Set(DeployLeg.WorkspaceReviewKey, new OnboardWorkspaceReview("ssl:perforce:1666", "buildmachine", "ws-client",
+				AcceptedRoot, pass?.Stream ?? "//Fortnite/Main", new P4WorkspaceValidation(null)));
+			return context;
+		}
 
 		FileReference Ticket() => FileReference.Combine(_journeyDir, "boarding-pass.json");
 
 		[Fact]
 		public void The_confirmed_connection_crosses_into_the_context_under_this_legs_keys()
 		{
-			DeployLeg leg = Build(new RecordingHordeToolService(_toolDir, new List<string>()), new RecordingProcessRunner(new List<string>()));
+			DeployLegViewModel leg = Editor();
 			leg.Port = "ssl:perforce:1666";
 			leg.User = "buildmachine";
 			leg.Client = "ws-client";
@@ -273,7 +289,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void An_unset_field_seeds_nothing_rather_than_an_empty_value()
 		{
-			DeployLeg leg = Build(new RecordingHordeToolService(_toolDir, new List<string>()), new RecordingProcessRunner(new List<string>()));
+			DeployLegViewModel leg = Editor();
 			leg.User = null;
 			leg.Root = "D:/ws";
 			FlightPlanContext context = new FlightPlanContext();
@@ -293,15 +309,10 @@ namespace UnrealToolbox.Tests
 			List<string> steps = new List<string>();
 			RecordingHordeToolService toolService = new RecordingHordeToolService(_toolDir, steps);
 			RecordingProcessRunner runner = new RecordingProcessRunner(steps, Ticket());
-			DeployLeg leg = Build(toolService, runner, Settings("deploy-tool-windows", "6512c0f8e1b2a3d4c5b6a7f8"));
+			DeployLeg leg = Build(toolService, runner);
 			BoardingPass pass = MakePass();
 
-			// The context is seeded directly, bypassing the form — the run reads the confirmed values, not the section.
-			FlightPlanContext context = new FlightPlanContext();
-			context.Set("deploy.p4.port", "ssl:perforce:1666");
-			context.Set("deploy.p4.user", "buildmachine");
-			context.Set("deploy.p4.client", "ws-client");
-			context.Set("deploy.p4.root", "D:/ws");
+			FlightPlanContext context = AcceptedInputs(pass, pin: "6512c0f8e1b2a3d4c5b6a7f8");
 
 			LegResult result = await leg.ExecuteAsync(null, _journeyDir, pass, context, new CollectingOutputWriter(), CancellationToken.None);
 
@@ -321,7 +332,7 @@ namespace UnrealToolbox.Tests
 				new[]
 				{
 					$"--ticket={Ticket().FullName}",
-					"--root=D:/ws",
+					$"--root={AcceptedRoot}",
 					"--port=ssl:perforce:1666",
 					"--user=buildmachine",
 					"--client=ws-client",
@@ -330,78 +341,49 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public async Task An_unset_connection_value_contributes_no_flag()
+		public void An_unset_connection_value_contributes_no_flag()
 		{
-			RecordingProcessRunner runner = new RecordingProcessRunner(new List<string>());
-			DeployLeg leg = Build(new RecordingHordeToolService(_toolDir, new List<string>()), runner);
-
-			// Only the workspace root is confirmed — the rest is genuinely unset, and whitespace is not a value.
 			FlightPlanContext context = new FlightPlanContext();
-			context.Set("deploy.p4.root", "D:/ws");
-			context.Set("deploy.p4.client", "   ");
-
-			await leg.ExecuteAsync(null, _journeyDir, MakePass(), context, new CollectingOutputWriter(), CancellationToken.None);
-
-			Assert.NotNull(runner.Launch);
-			Assert.Equal(
-				new[] { $"--ticket={Ticket().FullName}", "--root=D:/ws" },
-				runner.Launch.Arguments);
+			context.Set(DeployLeg.RootKey, AcceptedRoot);
+			context.Set(DeployLeg.ClientKey, "   ");
+			Assert.Equal(new[] { $"--ticket={Ticket().FullName}", $"--root={AcceptedRoot}" }, DeployLeg.BuildArguments(context, Ticket()));
 		}
 
 		[Fact]
-		public async Task A_run_with_no_confirmed_connection_passes_the_ticket_alone()
+		public async Task A_run_without_accepted_input_cannot_start_a_process()
 		{
 			RecordingProcessRunner runner = new RecordingProcessRunner(new List<string>());
 			DeployLeg leg = Build(new RecordingHordeToolService(_toolDir, new List<string>()), runner);
-
-			await leg.ExecuteAsync(null, _journeyDir, MakePass(), new FlightPlanContext(), new CollectingOutputWriter(), CancellationToken.None);
-
-			Assert.NotNull(runner.Launch);
-			Assert.Equal($"--ticket={Ticket().FullName}", Assert.Single(runner.Launch.Arguments));
+			OnboardRequirementException failure = await Assert.ThrowsAsync<OnboardRequirementException>(() => leg.ExecuteAsync(
+				null, _journeyDir, MakePass(), new FlightPlanContext(), new CollectingOutputWriter(), CancellationToken.None));
+			Assert.Equal(OnboardRequirementKind.Input, failure.Requirement.Kind);
+			Assert.Null(runner.Launch);
 		}
 
 		[Fact]
-		public async Task The_run_uses_the_confirmed_connection_not_a_later_edit_to_the_form()
+		public async Task An_unattended_run_uses_accepted_input_and_closes_stdin()
 		{
 			RecordingProcessRunner runner = new RecordingProcessRunner(new List<string>());
-			DeployLeg leg = Build(new RecordingHordeToolService(_toolDir, new List<string>()), runner);
-			leg.Port = "ssl:perforce:1666";
-			leg.User = "fixture-user";
-			leg.Root = "D:/ws";
-
-			FlightPlanContext context = new FlightPlanContext();
-			leg.SeedContext(context);
-
-			// The section stays live and editable after confirm; the queued run is not retargeted by it.
-			leg.Port = "ssl:other:1666";
-			leg.User = "changed-user";
-			leg.Root = "D:/other";
-
-			await leg.ExecuteAsync(null, _journeyDir, MakePass(), context, new CollectingOutputWriter(), CancellationToken.None);
-
-			Assert.NotNull(runner.Launch);
-			Assert.Equal(
-				new[] { $"--ticket={Ticket().FullName}", "--root=D:/ws", "--port=ssl:perforce:1666", "--user=fixture-user" },
-				runner.Launch.Arguments);
+			DeployLeg executor = Build(new RecordingHordeToolService(_toolDir, new List<string>()), runner);
+			FlightPlanContext context = AcceptedInputs();
+			context.Set(DeployLeg.UnattendedKey, true);
+			context.ProtectInputs();
+			await executor.ExecuteAsync(null, _journeyDir, MakePass(), context, new CollectingOutputWriter(), CancellationToken.None);
+			ContainedLaunch launch = Assert.IsType<ContainedLaunch>(runner.Launch);
+			Assert.True(launch.CloseStandardInput);
+			Assert.Contains($"--root={AcceptedRoot}", launch.Arguments);
+			Assert.Contains("--user=buildmachine", launch.Arguments);
 		}
 
 		[Fact]
-		public async Task A_declared_config_selects_the_tool_the_run_resolves()
+		public async Task Execution_uses_the_effective_tool_identity_frozen_during_preparation()
 		{
 			List<string> steps = new List<string>();
 			RecordingHordeToolService toolService = new RecordingHordeToolService(_toolDir, steps);
-			DeployLeg leg = Build(toolService, new RecordingProcessRunner(steps), Settings("deploy-tool-windows", "6512c0f8e1b2a3d4c5b6a7f8"));
-
-			await leg.ExecuteAsync(
-				JsonNode.Parse("""{ "toolId": "deploy-tool-linux" }"""),
-				_journeyDir,
-				MakePass(),
-				new FlightPlanContext(),
-				new CollectingOutputWriter(),
-				CancellationToken.None);
-
-			// The declared key wins; the one it omits keeps the persisted setting's value.
-			Assert.Equal(("deploy-tool-linux", "6512c0f8e1b2a3d4c5b6a7f8"), Assert.Single(toolService.Resolves));
+			DeployLeg leg = Build(toolService, new RecordingProcessRunner(steps));
+			await leg.ExecuteAsync(JsonNode.Parse("""{ "toolId": "different-unaccepted-tool" }"""), _journeyDir,
+				MakePass(), AcceptedInputs(toolId: "accepted-tool", pin: "accepted-deployment"), new CollectingOutputWriter(), CancellationToken.None);
+			Assert.Equal(("accepted-tool", "accepted-deployment"), Assert.Single(toolService.Resolves));
 		}
 
 		[Fact]
@@ -411,7 +393,7 @@ namespace UnrealToolbox.Tests
 			DeployLeg leg = Build(new RecordingHordeToolService(_toolDir, new List<string>()), runner);
 			CollectingOutputWriter output = new CollectingOutputWriter();
 
-			await leg.ExecuteAsync(null, _journeyDir, MakePass(), new FlightPlanContext(), output, CancellationToken.None);
+			await leg.ExecuteAsync(null, _journeyDir, MakePass(), AcceptedInputs(), output, CancellationToken.None);
 
 			// Both streams target the same writer — the line already carries its source tag, so the distinction survives.
 			Assert.NotNull(runner.Launch);
@@ -431,7 +413,7 @@ namespace UnrealToolbox.Tests
 			RecordingProcessRunner runner = new RecordingProcessRunner(new List<string>()) { ExitCode = 0 };
 			DeployLeg leg = Build(new RecordingHordeToolService(_toolDir, new List<string>()), runner);
 
-			LegResult result = await leg.ExecuteAsync(null, _journeyDir, MakePass(), new FlightPlanContext(), new CollectingOutputWriter(), CancellationToken.None);
+			LegResult result = await leg.ExecuteAsync(null, _journeyDir, MakePass(), AcceptedInputs(), new CollectingOutputWriter(), CancellationToken.None);
 
 			Assert.Equal(LegResult.Completed, result);
 			Assert.NotNull(runner.Handle);
@@ -445,7 +427,7 @@ namespace UnrealToolbox.Tests
 			RecordingProcessRunner runner = new RecordingProcessRunner(new List<string>()) { ExitCode = 3 };
 			DeployLeg leg = Build(new RecordingHordeToolService(_toolDir, new List<string>()), runner);
 
-			LegResult result = await leg.ExecuteAsync(null, _journeyDir, MakePass(), new FlightPlanContext(), new CollectingOutputWriter(), CancellationToken.None);
+			LegResult result = await leg.ExecuteAsync(null, _journeyDir, MakePass(), AcceptedInputs(), new CollectingOutputWriter(), CancellationToken.None);
 
 			Assert.Equal(LegResult.Failed, result);
 			Assert.NotNull(runner.Handle);
@@ -459,7 +441,7 @@ namespace UnrealToolbox.Tests
 			DeployLeg leg = Build(new RecordingHordeToolService(_toolDir, new List<string>()), runner);
 			using CancellationTokenSource cancellation = new CancellationTokenSource();
 
-			Task<LegResult> execution = leg.ExecuteAsync(null, _journeyDir, MakePass(), new FlightPlanContext(), new CollectingOutputWriter(), cancellation.Token);
+			Task<LegResult> execution = leg.ExecuteAsync(null, _journeyDir, MakePass(), AcceptedInputs(), new CollectingOutputWriter(), cancellation.Token);
 			await runner.Started.WaitAsync(TimeSpan.FromSeconds(30));
 			cancellation.Cancel();
 			LegResult result = await execution.WaitAsync(TimeSpan.FromSeconds(30));
@@ -479,7 +461,7 @@ namespace UnrealToolbox.Tests
 			cancellation.Cancel();
 
 			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => leg.ExecuteAsync(
-				null, _journeyDir, MakePass(), new FlightPlanContext(), new CollectingOutputWriter(), cancellation.Token));
+				null, _journeyDir, MakePass(), AcceptedInputs(), new CollectingOutputWriter(), cancellation.Token));
 
 			Assert.Equal(new[] { "resolve" }, steps);
 			Assert.Null(runner.Launch);
@@ -496,11 +478,76 @@ namespace UnrealToolbox.Tests
 			DeployLeg leg = Build(new FailingHordeToolService(), runner);
 
 			await Assert.ThrowsAsync<HordeToolException>(() => leg.ExecuteAsync(
-				null, _journeyDir, MakePass(), new FlightPlanContext(), new CollectingOutputWriter(), CancellationToken.None));
+				null, _journeyDir, MakePass(), AcceptedInputs(), new CollectingOutputWriter(), CancellationToken.None));
 
 			Assert.Empty(steps);
 			Assert.Null(runner.Launch);
 			Assert.False(FileReference.Exists(Ticket()));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task Workspace_changes_during_tool_provisioning_prevent_process_launch(bool changedIntoFile)
+		{
+			EmptyP4WorkspaceProvider provider = new EmptyP4WorkspaceProvider();
+			DelayedToolService tools = new DelayedToolService(_toolDir);
+			RecordingProcessRunner runner = new RecordingProcessRunner(new List<string>());
+			DeployLeg executor = new DeployLeg(provider, tools, runner,
+				new UnattendedDeployResources(_ => 64L << 30, ct => Task.Delay(Timeout.Infinite, ct)));
+			FlightPlanContext context = AcceptedInputs();
+			string root = AcceptedRoot;
+			Task<LegResult> execution = executor.ExecuteAsync(null, _journeyDir, MakePass(), context, new CollectingOutputWriter(), CancellationToken.None);
+			Exception? testFailure = null;
+			try
+			{
+				await tools.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				if (changedIntoFile)
+				{
+					await File.WriteAllTextAsync(root, "created during provisioning");
+				}
+				else
+				{
+					provider.Result = new P4WorkspaceValidation(null, new P4Workspace("ws-client", root, "//Fixture/Changed"));
+				}
+			}
+			catch (Exception exception)
+			{
+				testFailure = exception;
+				throw;
+			}
+			finally
+			{
+				tools.Release.TrySetResult();
+				try
+				{
+					await execution.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+				catch (OnboardRequirementException)
+				{
+				}
+				catch (Exception cleanupFailure) when (testFailure != null)
+				{
+					throw new AggregateException("The test and its deployment cleanup both failed.", testFailure, cleanupFailure);
+				}
+			}
+			OnboardRequirementException failure = await Assert.ThrowsAsync<OnboardRequirementException>(() => execution);
+			Assert.Equal(changedIntoFile ? OnboardRequirementKind.Input : OnboardRequirementKind.Review, failure.Requirement.Kind);
+			Assert.Null(runner.Launch);
+		}
+
+		sealed class DelayedToolService(DirectoryReference directory) : IHordeToolService
+		{
+			public TaskCompletionSource Started { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			public TaskCompletionSource Release { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			public async Task<ResolvedTool> ResolveAsync(string toolId, string? pinnedDeploymentId, CancellationToken ct)
+			{
+				Started.TrySetResult();
+				await Release.Task.WaitAsync(ct);
+				return new ResolvedTool(toolId, directory, pinnedDeploymentId ?? "latest", "fixture");
+			}
+			public Task<IReadOnlyList<CachedTool>> ListCachedAsync(CancellationToken ct) => throw new NotSupportedException();
+			public Task DeleteAsync(string toolId, string deploymentId, CancellationToken ct) => throw new NotSupportedException();
 		}
 
 		sealed class FailingHordeToolService : IHordeToolService

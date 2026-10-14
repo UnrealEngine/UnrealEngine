@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -49,6 +50,72 @@ namespace UnrealToolbox.Tests
 			}
 			Assert.Null(context.Get<string>("key"));
 			Assert.Empty(context.Snapshot());
+		}
+
+		[Fact]
+		public void Nested_values_are_detached_at_seed_set_read_and_snapshot_boundaries()
+		{
+			JsonNode original = JsonNode.Parse("""{"connection":{"root":"D:/original"}}""")!;
+			FlightPlanContext seeded = new FlightPlanContext(new Dictionary<string, JsonNode> { ["input"] = original });
+			FlightPlanContext assigned = new FlightPlanContext();
+			assigned.Set("input", original);
+			original["connection"]!["root"] = "D:/caller-change";
+
+			foreach (FlightPlanContext context in new[] { seeded, assigned })
+			{
+				JsonNode read = context.Get<JsonNode>("input")!;
+				read["connection"]!["root"] = "D:/read-change";
+				context.Snapshot()["input"]["connection"]!["root"] = "D:/snapshot-change";
+				Assert.Equal("D:/original", context.Get<JsonNode>("input")!["connection"]!["root"]!.GetValue<string>());
+			}
+		}
+
+		[Fact]
+		public void Acceptance_protects_supplied_keys_and_leaves_later_output_writable()
+		{
+			FlightPlanContext context = new FlightPlanContext();
+			context.Set("deploy.root", "D:/confirmed");
+			context.Set<string?>("deploy.pin", null);
+			context.SetEphemeral("credential", "synthetic-private-value");
+			context.ProtectInputs();
+
+			Assert.Throws<InvalidOperationException>(() => context.Set("deploy.root", "D:/changed"));
+			Assert.Throws<InvalidOperationException>(() => context.Set<string?>("deploy.root", null));
+			Assert.Throws<InvalidOperationException>(() => context.Set("deploy.pin", "changed"));
+			Assert.Throws<InvalidOperationException>(() => context.SetEphemeral("credential", "changed"));
+			Assert.Throws<InvalidOperationException>(() => context.SetEphemeral("deploy.root", "changed"));
+			context.Set("execution.result", "first");
+			context.ProtectInputs();
+			context.Set("execution.result", "second");
+			Assert.Equal("second", context.Get<string>("execution.result"));
+		}
+
+		[Fact]
+		public void A_seeded_null_is_still_a_confirmed_input()
+		{
+			FlightPlanContext context = new FlightPlanContext(new Dictionary<string, JsonNode> { ["deploy.pin"] = null! });
+			context.ProtectInputs();
+			Assert.Throws<InvalidOperationException>(() => context.Set("deploy.pin", "later-pin"));
+			Assert.Null(context.Get<string>("deploy.pin"));
+		}
+
+		[Fact]
+		public void Observation_has_no_write_interface_or_ephemeral_reads_and_tracks_later_output()
+		{
+			FlightPlanContext context = new FlightPlanContext();
+			context.SetEphemeral("credential", "synthetic-private-value");
+			IReadOnlyFlightPlanContext view = context.AsReadOnly();
+			Assert.False(view is IFlightPlanContext);
+			Assert.Null(view.Get<string>("credential"));
+			Assert.Empty(view.Snapshot());
+
+			context.ProtectInputs();
+			context.Set("output", JsonNode.Parse("""{"count":1}"""));
+			view.Get<JsonNode>("output")!["count"] = 99;
+			view.Snapshot()["output"]["count"] = 100;
+			Assert.Equal(1, view.Get<JsonNode>("output")!["count"]!.GetValue<int>());
+			context.Set("output", JsonNode.Parse("""{"count":2}"""));
+			Assert.Equal(2, view.Get<JsonNode>("output")!["count"]!.GetValue<int>());
 		}
 
 		/// <summary>A composite value with value equality — stands in for whatever shape a leg chooses to store.</summary>

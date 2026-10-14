@@ -2,7 +2,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.IO;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -19,20 +21,26 @@ namespace UnrealToolbox.Tests
 	public class FlightLauncherTests
 	{
 		[AvaloniaFact]
-		public void ShowJourneyInToolbox_contains_host_failure_without_subscribing_to_output()
+		public async Task ShowJourneyInToolbox_contains_host_failure_without_subscribing_to_output()
 		{
-			using LauncherHarness harness = new LauncherHarness();
+			await using LauncherHarness harness = new LauncherHarness();
 			Journey journey = MakeJourney("j-confirmed");
 			IDisposable reader = journey.Output.Subscribe(_ => { });
-			int idle = 0;
-			journey.Output.WhenIdle(() => idle++);
+			int idleCalls = 0;
+			TaskCompletionSource idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			journey.Output.WhenIdle(() =>
+			{
+				Interlocked.Increment(ref idleCalls);
+				idle.TrySetResult();
+			});
 
 			Exception? escaped = Record.Exception(() => harness.Launcher.ShowJourneyInToolbox(journey));
 			reader.Dispose();
+			await idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.Equal(1, Volatile.Read(ref idleCalls));
 
 			Assert.Null(escaped);
 			Assert.Same(harness.Host.Failure, Assert.Single(harness.Logger.Exceptions));
-			Assert.Equal(1, idle);
 		}
 
 		[AvaloniaTheory]
@@ -40,7 +48,7 @@ namespace UnrealToolbox.Tests
 		[InlineData(true)]
 		public async Task Confirmed_journey_is_selected_in_the_existing_or_new_Toolbox_page(bool createPageOnNavigation)
 		{
-			using LauncherHarness harness = new LauncherHarness();
+			await using LauncherHarness harness = new LauncherHarness();
 			Journey previous = MakeJourney("previous");
 			Journey confirmed = MakeJourney("confirmed");
 			harness.Coordinator.Enqueue(previous);
@@ -99,24 +107,69 @@ namespace UnrealToolbox.Tests
 		[AvaloniaFact]
 		public async Task OpenJourneyWindowAsync_contains_host_failure_and_releases_the_unowned_clone()
 		{
-			using LauncherHarness harness = new LauncherHarness();
+			await using LauncherHarness harness = new LauncherHarness();
 			Journey journey = MakeJourney("j-existing");
 			JourneyViewModel source = new JourneyViewModel(harness.Coordinator, journey);
-			int idle = 0;
-			journey.Output.WhenIdle(() => idle++);
+			int idleCalls = 0;
+			TaskCompletionSource idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			journey.Output.WhenIdle(() =>
+			{
+				Interlocked.Increment(ref idleCalls);
+				idle.TrySetResult();
+			});
 
 			harness.Launcher.OpenJourneyWindowAsync(source);
 			Exception logged = await harness.Logger.Error.Task.WaitAsync(TimeSpan.FromSeconds(5));
 			source.Dispose();
+			await idle.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.Equal(1, Volatile.Read(ref idleCalls));
 
 			Assert.Same(harness.Host.Failure, logged);
-			Assert.Equal(1, idle);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task Folder_actions_contain_directory_lookup_failures(bool rootFolder)
+		{
+			await using LauncherHarness harness = new LauncherHarness(failDirectoryLookup: true);
+			OnboardFormTestCoordinator coordinator = new OnboardFormTestCoordinator(harness.Inputs);
+			Journey journey = MakeJourney("folder-action");
+			Assert.True(journey.TryTransition(JourneyState.Running));
+			coordinator.Enqueue(journey);
+			using UnrealOnboardViewModel owner = new UnrealOnboardViewModel(coordinator, harness.Launcher);
+			JourneyViewModel row = Assert.IsType<JourneyViewModel>(Assert.Single(owner.Journeys.Items));
+			Assert.True(owner.Journeys.CanOpenJourneysLocation);
+			Assert.True(row.CanOpenLog);
+			Exception? escaped = Record.Exception(() =>
+			{
+				if (rootFolder)
+				{
+					owner.Journeys.OpenJourneysLocation();
+				}
+				else
+				{
+					row.OpenLogLocation();
+				}
+			});
+			Assert.Null(escaped);
+			Assert.IsType<AppDirectoryException>(await harness.Logger.Error.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+		}
+
+		[AvaloniaFact]
+		public async Task Opening_a_log_for_a_journey_that_never_ran_does_not_create_an_empty_folder()
+		{
+			await using LauncherHarness harness = new LauncherHarness();
+			DirectoryReference directory = harness.Coordinator.GetJourneyDirectory("never-ran");
+			harness.Launcher.OpenJourneyLogLocation("never-ran");
+			Assert.False(DirectoryReference.Exists(directory));
+			Assert.Empty(harness.Logger.Exceptions);
 		}
 
 		[AvaloniaFact]
 		public async Task OpenFlightPlanAsync_contains_a_failure_to_show_its_message_window()
 		{
-			using LauncherHarness harness = new LauncherHarness();
+			await using LauncherHarness harness = new LauncherHarness();
 
 			harness.Launcher.OpenFlightPlanAsync("missing-pass");
 			Exception logged = await harness.Logger.Error.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -124,18 +177,143 @@ namespace UnrealToolbox.Tests
 			Assert.Same(harness.Host.Failure, logged);
 		}
 
+		[AvaloniaFact]
+		public async Task A_host_failure_after_input_collection_cancellation_is_logged()
+		{
+			using CancellationTokenSource caller = new CancellationTokenSource();
+			await using LauncherHarness harness = new LauncherHarness(workspaces: new FakeWorkspaces());
+			harness.Host.BeforeShow = _ => caller.Cancel();
+
+			Task<OnboardFormResult?> collecting = harness.Launcher.ShowFlightPlanAsync(new OnboardInputDraft(MakeJourney("cancelled-open").Pass), ct: caller.Token);
+			OperationCanceledException exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => collecting.WaitAsync(TimeSpan.FromSeconds(5)));
+
+			Assert.Equal(caller.Token, exception.CancellationToken);
+			Assert.True(collecting.IsCanceled);
+			Assert.Same(harness.Host.Failure, await harness.Logger.Error.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Empty(harness.Coordinator.Active);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task Input_collection_shows_the_window_before_slow_discovery_and_can_close_immediately(bool cancelCaller)
+		{
+			FakeWorkspaces workspaces = new FakeWorkspaces { Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+			await using LauncherHarness harness = new LauncherHarness(workspaces: workspaces);
+			harness.Host.CaptureWindows = true;
+			OnboardInputDraft draft = new OnboardInputDraft(MakeJourney("inputs").Pass)
+			{
+				Values = new Dictionary<string, string?> { [OnboardInputNames.Port] = "ssl:fixture:1666", [OnboardInputNames.User] = "fixture-user" },
+			};
+			using CancellationTokenSource caller = new CancellationTokenSource();
+			Task<OnboardFormResult?> collecting = harness.Launcher.ShowFlightPlanAsync(draft, acceptOnConfirm: false, caller.Token);
+			CancellationToken discovery = await workspaces.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.Single(harness.Host.Windows);
+			FlightPlanViewModel form = Assert.IsType<FlightPlanViewModel>(Assert.Single(harness.Host.Contents).DataContext);
+			Assert.True(form.IsCheckingInputs);
+			Assert.False(collecting.IsCompleted);
+			if (cancelCaller)
+			{
+				caller.Cancel();
+				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => collecting.WaitAsync(TimeSpan.FromSeconds(5)));
+			}
+			else
+			{
+				form.Cancel();
+				Assert.Null(await collecting.WaitAsync(TimeSpan.FromSeconds(5)));
+			}
+			Assert.True(discovery.IsCancellationRequested);
+			Assert.Empty(harness.Coordinator.Active);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task Caller_cancellation_after_acceptance_returns_the_accepted_journey_id(bool closeDuringAcceptance)
+		{
+			using CancellationTokenSource caller = new CancellationTokenSource();
+			Journey? accepted = null;
+			Task cancellation = Task.CompletedTask;
+			await using LauncherHarness harness = new LauncherHarness(workspaces: new FakeWorkspaces());
+			harness.Host.CaptureWindows = true;
+			OnboardInputDraft draft = new OnboardInputDraft(MakeJourney("inputs").Pass)
+			{
+				Values = new Dictionary<string, string?>
+				{
+					[OnboardInputNames.Port] = "ssl:fixture:1666",
+					[OnboardInputNames.User] = "fixture-user",
+					[OnboardInputNames.Client] = "fixture-client",
+					[OnboardInputNames.Root] = Path.Combine(Path.GetTempPath(), "accepted-workspace"),
+				},
+			};
+			FieldInfo? coordinatorField = typeof(FlightPlanViewModel).GetField("_coordinator", BindingFlags.Instance | BindingFlags.NonPublic);
+			Assert.NotNull(coordinatorField);
+			OnboardFormTestCoordinator coordinator = new OnboardFormTestCoordinator(harness.Inputs);
+			TaskCompletionSource injecting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			object? openingDataContext = null;
+			harness.Host.BeforeShow = content =>
+			{
+				openingDataContext = content.DataContext;
+				try
+				{
+					coordinatorField.SetValue(openingDataContext, coordinator);
+					injecting.TrySetResult();
+				}
+				catch (Exception exception)
+				{
+					injecting.TrySetException(exception);
+				}
+			};
+			Task<OnboardFormResult?> collecting = harness.Launcher.ShowFlightPlanAsync(draft, ct: caller.Token);
+			await injecting.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			FlightPlanViewModel form = Assert.IsType<FlightPlanViewModel>(openingDataContext);
+			Assert.Same(form, Assert.Single(harness.Host.Contents).DataContext);
+			CapturedWindow window = Assert.Single(harness.Host.Windows);
+			coordinator.Accepted = journey =>
+			{
+				accepted = journey;
+				cancellation = caller.CancelAsync();
+				if (closeDuringAcceptance)
+				{
+					window.Close();
+				}
+			};
+			TaskCompletionSource ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			form.PropertyChanged += (_, _) =>
+			{
+				if (form.CanLaunch)
+				{
+					ready.TrySetResult();
+				}
+			};
+			if (form.CanLaunch)
+			{
+				ready.TrySetResult();
+			}
+			await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			await form.CheckInputsAsync();
+			Assert.True(form.CanConfirm);
+			await form.ConfirmAsync();
+			await cancellation.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.NotNull(accepted);
+
+			OnboardFormResult result = Assert.IsType<OnboardFormResult>(await collecting.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.True(caller.IsCancellationRequested);
+			Assert.Equal(accepted.Id, result.JourneyId);
+		}
+
 		[AvaloniaTheory]
 		[InlineData("Failed")]
 		[InlineData("Cancelled")]
-		public void Retry_opens_one_review_window_and_can_be_reopened_after_dismissal(string outcomeName)
+		public async Task Retry_opens_one_review_window_and_can_be_reopened_after_dismissal(string outcomeName)
 		{
 			JourneyState outcome = Enum.Parse<JourneyState>(outcomeName);
-			using LauncherHarness harness = new LauncherHarness(() => LegRegistry.Build(new[] { new RetryLeg() }));
+			await using LauncherHarness harness = new LauncherHarness(() => LegRegistry.Build(new[] { new RetryLeg() }));
 			harness.Host.CaptureWindows = true;
 			Journey journey = MakeJourney("original");
 			Assert.True(journey.TryTransition(JourneyState.Running));
 			Assert.True(journey.TryTransition(outcome));
-			using JourneyViewModel detail = new JourneyViewModel(harness.Coordinator, journey, retry: harness.Launcher.RetryJourney);
+			using JourneyViewModel detail = new JourneyViewModel(harness.Coordinator, journey, retry: harness.Launcher.RetryJourneyAsync);
 			using JourneyViewModel clone = detail.CloneForWindow();
 			Assert.True(detail.CanRetry);
 			detail.Retry();
@@ -152,14 +330,50 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
-		public void Retry_missing_leg_shows_a_message_without_creating_a_journey()
+		public async Task Retry_discovers_inputs_after_opening_and_keeps_the_recorded_workspace()
 		{
-			using LauncherHarness harness = new LauncherHarness();
+			FakeWorkspaces workspaces = new FakeWorkspaces { Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+			await using LauncherHarness harness = new LauncherHarness(workspaces: workspaces);
+			harness.Host.CaptureWindows = true;
+			Journey journey = MakeJourney("retry-discovery");
+			journey.ExecutionContext.Set(DeployLeg.PortKey, "ssl:recorded:1666");
+			journey.ExecutionContext.Set(DeployLeg.UserKey, "recorded-user");
+			journey.ExecutionContext.Set(DeployLeg.ClientKey, "recorded-client");
+			string recordedRoot = Path.Combine(Path.GetTempPath(), "recorded-workspace");
+			journey.ExecutionContext.Set(DeployLeg.RootKey, recordedRoot);
+			Assert.True(journey.TryTransition(JourneyState.Running));
+			Assert.True(journey.TryTransition(JourneyState.Failed));
+
+			harness.Launcher.RetryJourneyAsync(journey);
+			FlightPlanViewModel form = Assert.IsType<FlightPlanViewModel>(Assert.Single(harness.Host.Contents).DataContext);
+			CancellationToken discovery = default;
+			try
+			{
+				discovery = await workspaces.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				Assert.True(form.IsCheckingInputs);
+				DeployLegViewModel deploy = Assert.IsType<DeployLegViewModel>(Assert.Single(form.Legs).Instance);
+				Assert.Equal("ssl:recorded:1666", deploy.Port);
+				Assert.Equal("recorded-user", deploy.User);
+				Assert.Equal("recorded-client", deploy.Client);
+				Assert.Equal(recordedRoot, deploy.Root);
+			}
+			finally
+			{
+				form.Cancel();
+			}
+			Assert.True(discovery.IsCancellationRequested);
+			Assert.Empty(harness.Coordinator.Active);
+		}
+
+		[AvaloniaFact]
+		public async Task Retry_missing_leg_shows_a_message_without_creating_a_journey()
+		{
+			await using LauncherHarness harness = new LauncherHarness();
 			harness.Host.CaptureWindows = true;
 			Journey journey = MakeJourney("missing-leg");
 			Assert.True(journey.TryTransition(JourneyState.Running));
 			Assert.True(journey.TryTransition(JourneyState.Failed));
-			harness.Launcher.RetryJourney(journey);
+			harness.Launcher.RetryJourneyAsync(journey);
 			MessageViewModel message = Assert.IsType<MessageViewModel>(Assert.Single(harness.Host.Contents).DataContext);
 			Assert.Equal("Retry unavailable", message.Heading);
 			Assert.Contains("deploy", message.Body);
@@ -167,9 +381,9 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
-		public void Retry_unsupported_leg_explains_the_failure_and_allows_another_attempt()
+		public async Task Retry_unsupported_leg_explains_the_failure_and_allows_another_attempt()
 		{
-			using LauncherHarness harness = new LauncherHarness(() => LegRegistry.Build(new[] { new RetryLeg { SupportsRetry = false } }));
+			await using LauncherHarness harness = new LauncherHarness(() => LegRegistry.Build(new[] { new RetryLeg { SupportsRetry = false } }));
 			harness.Host.CaptureWindows = true;
 			Journey journey = MakeJourney("unsupported-retry");
 			Assert.True(journey.TryTransition(JourneyState.Running));
@@ -177,7 +391,7 @@ namespace UnrealToolbox.Tests
 
 			for (int attempt = 0; attempt < 2; attempt++)
 			{
-				harness.Launcher.RetryJourney(journey);
+				harness.Launcher.RetryJourneyAsync(journey);
 				Assert.Equal(attempt + 1, harness.Host.Contents.Count);
 				MessageViewModel message = Assert.IsType<MessageViewModel>(harness.Host.Contents[attempt].DataContext);
 				Assert.Equal("Retry unavailable", message.Heading);
@@ -188,16 +402,16 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
-		public void Retry_unexpected_restore_failure_keeps_internal_details_out_of_the_message()
+		public async Task Retry_unexpected_restore_failure_keeps_internal_details_out_of_the_message()
 		{
 			InvalidOperationException failure = new InvalidOperationException("Unexpected internal restore detail.");
-			using LauncherHarness harness = new LauncherHarness(() => LegRegistry.Build(new[] { new RetryLeg { RestoreFailure = failure } }));
+			await using LauncherHarness harness = new LauncherHarness(() => LegRegistry.Build(new[] { new RetryLeg { RestoreFailure = failure } }));
 			harness.Host.CaptureWindows = true;
 			Journey journey = MakeJourney("failed-restore");
 			Assert.True(journey.TryTransition(JourneyState.Running));
 			Assert.True(journey.TryTransition(JourneyState.Failed));
 
-			harness.Launcher.RetryJourney(journey);
+			harness.Launcher.RetryJourneyAsync(journey);
 
 			MessageViewModel message = Assert.IsType<MessageViewModel>(Assert.Single(harness.Host.Contents).DataContext);
 			Assert.Equal("Retry unavailable", message.Heading);
@@ -210,10 +424,10 @@ namespace UnrealToolbox.Tests
 		[InlineData("Queued")]
 		[InlineData("Running")]
 		[InlineData("Completed")]
-		public void Retry_is_not_available_for_unfinished_or_successful_journeys(string stateName)
+		public async Task Retry_is_not_available_for_unfinished_or_successful_journeys(string stateName)
 		{
 			JourneyState state = Enum.Parse<JourneyState>(stateName);
-			using LauncherHarness harness = new LauncherHarness();
+			await using LauncherHarness harness = new LauncherHarness();
 			Journey journey = MakeJourney("not-retryable");
 			if (state != JourneyState.Queued)
 			{
@@ -223,21 +437,21 @@ namespace UnrealToolbox.Tests
 			{
 				Assert.True(journey.TryTransition(state));
 			}
-			using JourneyViewModel detail = new JourneyViewModel(harness.Coordinator, journey, retry: harness.Launcher.RetryJourney);
+			using JourneyViewModel detail = new JourneyViewModel(harness.Coordinator, journey, retry: harness.Launcher.RetryJourneyAsync);
 			Assert.False(detail.CanRetry);
 			detail.Retry();
-			harness.Launcher.RetryJourney(journey);
+			harness.Launcher.RetryJourneyAsync(journey);
 			Assert.Equal(0, harness.Host.WindowAttempts);
 		}
 
 		[LegType("deploy")]
-		sealed class RetryLeg : System.ComponentModel.INotifyPropertyChanged, ILeg
+		sealed class RetryLeg : ILegEditor, ILeg
 		{
 			public bool IsValid => true;
 			public bool SupportsRetry { get; init; } = true;
 			public Exception? RestoreFailure { get; init; }
 			public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged { add { } remove { } }
-			public bool TryRestoreInputs(IFlightPlanContext context)
+			public bool TryRestoreInputs(IReadOnlyFlightPlanContext context)
 			{
 				if (RestoreFailure != null)
 				{
@@ -264,17 +478,18 @@ namespace UnrealToolbox.Tests
 				new FlightPlanContext(),
 				Array.Empty<ResolvedLeg>());
 
-		sealed class LauncherHarness : IDisposable
+		sealed class LauncherHarness : IAsyncDisposable
 		{
 			readonly FileReference _settingsFile;
 			readonly TempAppDirectories _dirs;
 
 			public UnrealOnboardCoordinator Coordinator { get; }
+			public OnboardInputPreparation Inputs { get; }
 			public ThrowingHost Host { get; } = new ThrowingHost();
 			public CapturingErrorLogger<FlightLauncher> Logger { get; } = new CapturingErrorLogger<FlightLauncher>();
 			public FlightLauncher Launcher { get; }
 
-			public LauncherHarness(Func<LegRegistry>? registry = null)
+			public LauncherHarness(Func<LegRegistry>? registry = null, bool failDirectoryLookup = false, FakeWorkspaces? workspaces = null)
 			{
 				_settingsFile = new FileReference(Path.Combine(Path.GetTempPath(), $"uc-flight-launcher-{Guid.NewGuid():N}.json"));
 				JsonConfig<UnrealOnboardSettings> settings = new JsonConfig<UnrealOnboardSettings>(_settingsFile);
@@ -285,7 +500,16 @@ namespace UnrealToolbox.Tests
 					new[] { parser },
 					NullLogger<P4BoardingPassSource>.Instance);
 
-				_dirs = new TempAppDirectories();
+				_dirs = new TempAppDirectories { FailLookup = failDirectoryLookup };
+				bool useDeploy = workspaces != null;
+				FakeToolService tools = new FakeToolService();
+				workspaces ??= new FakeWorkspaces();
+				Func<LegRegistry> registryFactory = registry ?? (useDeploy
+					? () => LegRegistry.Build(new[] { new DeployLeg(workspaces, tools, new ProcessRunner(), new UnattendedDeployResources()) })
+					: () => LegRegistry.Build(Array.Empty<ILeg>()));
+				OnboardInputPreparation inputs = new OnboardInputPreparation(registryFactory, workspaces, settings,
+					new EmptyEnvironment(), tools, NullLogger<OnboardInputPreparation>.Instance, () => Array.Empty<OnboardDrive>());
+				Inputs = inputs;
 				Coordinator = new UnrealOnboardCoordinator(
 					new ITravelPackageSource[] { p4Source },
 					new IPackageParser[] { parser },
@@ -293,23 +517,53 @@ namespace UnrealToolbox.Tests
 					_dirs,
 					new JourneyHistoryStore(_dirs, NullLogger<JourneyHistoryStore>.Instance),
 					settings,
-					new FakeToolService(),
-					Host,
-					NullLogger<UnrealOnboardCoordinator>.Instance);
-				Launcher = new FlightLauncher(Coordinator, p4Source, registry ?? (() => LegRegistry.Build(Array.Empty<ILeg>())), Host, Logger);
+					tools,
+					NullLogger<UnrealOnboardCoordinator>.Instance, workspaces, inputs);
+				Launcher = new FlightLauncher(Coordinator, p4Source, registryFactory, Host, Logger,
+					() => new DeployLegViewModel(workspaces, settings, new EmptyEnvironment(), NullLogger<DeployLegViewModel>.Instance));
 			}
 
-			public void Dispose()
+			public async ValueTask DisposeAsync()
 			{
-				_dirs.Dispose();
 				try
 				{
-					File.Delete(_settingsFile.FullName);
+					await Coordinator.StopAsync();
 				}
-				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+				finally
 				{
+					_dirs.Dispose();
+					try
+					{
+						File.Delete(_settingsFile.FullName);
+					}
+					catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+					{
+					}
 				}
 			}
+		}
+
+		sealed class EmptyEnvironment : EpicGames.Perforce.IPerforceEnvironment
+		{
+			public string? GetValue(string name) => null;
+			public IReadOnlyDictionary<string, string> GetAllVariables() => ReadOnlyDictionary<string, string>.Empty;
+		}
+
+		sealed class FakeWorkspaces : IP4WorkspaceProvider
+		{
+			public TaskCompletionSource? Gate { get; init; }
+			public TaskCompletionSource<CancellationToken> Started { get; } = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+			public async Task<P4WorkspaceList> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
+			{
+				Started.TrySetResult(ct);
+				if (Gate != null)
+				{
+					await Gate.Task.WaitAsync(ct);
+				}
+				return new P4WorkspaceList(Array.Empty<P4Workspace>(), port, user);
+			}
+			public Task<P4WorkspaceValidation> ValidateWorkspaceAsync(string? port, string? user, string client, string root, string? targetStream, CancellationToken ct)
+				=> Task.FromResult(new P4WorkspaceValidation(null));
 		}
 
 		sealed class CapturingErrorLogger<T> : ILogger<T>
@@ -321,7 +575,7 @@ namespace UnrealToolbox.Tests
 			public bool IsEnabled(LogLevel logLevel) => true;
 			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
 			{
-				if (logLevel >= LogLevel.Error && exception != null)
+				if (logLevel >= LogLevel.Warning && exception != null)
 				{
 					Exceptions.Add(exception);
 					Error.TrySetResult(exception);
@@ -332,6 +586,7 @@ namespace UnrealToolbox.Tests
 		sealed class ThrowingHost : IToolboxPluginHost
 		{
 			public bool CaptureWindows { get; set; }
+			public Action<Control>? BeforeShow { get; set; }
 			public List<Control> Contents { get; } = new List<Control>();
 			public List<CapturedWindow> Windows { get; } = new List<CapturedWindow>();
 			public InvalidOperationException Failure { get; } = new InvalidOperationException("window host failed");
@@ -354,6 +609,7 @@ namespace UnrealToolbox.Tests
 			public IToolboxWindow ShowWindow(Control content, string title)
 			{
 				WindowAttempts++;
+				BeforeShow?.Invoke(content);
 				if (CaptureWindows)
 				{
 					Contents.Add(content);
@@ -386,7 +642,8 @@ namespace UnrealToolbox.Tests
 				DirectoryReference.CreateDirectory(_root);
 			}
 
-			public DirectoryReference GetDataDirectory() => _root;
+			public bool FailLookup { get; init; }
+			public DirectoryReference GetDataDirectory() => FailLookup ? throw new AppDirectoryException("Fixture directory lookup failed") : _root;
 			public DirectoryReference GetCacheDirectory() => _root;
 
 			public void Dispose()

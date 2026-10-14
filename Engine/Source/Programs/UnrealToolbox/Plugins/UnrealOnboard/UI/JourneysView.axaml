@@ -77,7 +77,8 @@
                   IsVisible="{Binding CanOpenSelectedInWindow}" Command="{Binding OpenSelectedInWindow}"/>
           <TransitioningContentControl Grid.Row="1" Content="{Binding SelectedJourney}">
             <TransitioningContentControl.PageTransition>
-              <CrossFade Duration="0:0:0.15"/>
+              <!-- Host tab switches reattach this cached page and reuse the faded-out presenter. Restore its opacity. -->
+              <CrossFade Duration="0:0:0.15" FillMode="None"/>
             </TransitioningContentControl.PageTransition>
           </TransitioningContentControl>
         </Grid>
@@ -109,6 +110,7 @@
       <TextBlock Text="Configure a boarding pass to start one." HorizontalAlignment="Center"
                  Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
       <Button Content="Open journeys location 🗁" Command="{Binding OpenJourneysLocation}"
+              IsEnabled="{Binding CanOpenJourneysLocation}"
               HorizontalAlignment="Center" Margin="0 6 0 0"
               ToolTip.Tip="Reveal the journeys folder in Explorer"/>
     </StackPanel>

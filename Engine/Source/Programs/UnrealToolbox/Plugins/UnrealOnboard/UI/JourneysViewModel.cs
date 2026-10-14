@@ -25,6 +25,7 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 {
 	readonly UnrealOnboardViewModel _owner;
 	readonly Action<Journey>? _retryJourney;
+	readonly Action<string>? _openLog;
 	readonly IUnrealOnboardCoordinator _coordinator;
 	readonly ILogger<JourneysViewModel>? _logger;
 	readonly Dictionary<string, JourneyRowViewModel> _byId = new Dictionary<string, JourneyRowViewModel>(StringComparer.OrdinalIgnoreCase);
@@ -82,10 +83,11 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 	// A summary that has not yet upgraded (still loading, or the load failed) cannot.
 	public bool CanOpenSelectedInWindow => SelectedJourney is JourneyViewModel;
 
-	public JourneysViewModel(UnrealOnboardViewModel owner, IUnrealOnboardCoordinator coordinator, ILogger<JourneysViewModel>? logger = null, Action<Journey>? retry = null)
+	public JourneysViewModel(UnrealOnboardViewModel owner, IUnrealOnboardCoordinator coordinator, ILogger<JourneysViewModel>? logger = null, Action<Journey>? retry = null, Action<string>? openLog = null)
 	{
 		_owner = owner;
 		_retryJourney = retry;
+		_openLog = openLog;
 		_coordinator = coordinator;
 		_logger = logger;
 		_coordinator.JourneyAdded += OnJourneyAdded;
@@ -155,7 +157,7 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 			if (!_byId.ContainsKey(journey.Id))
 			{
 #pragma warning disable CA2000 // InsertRow transfers ownership to this view model, which disposes every owned row.
-				JourneyViewModel row = new JourneyViewModel(_coordinator, journey, logger: _logger, retry: _retryJourney);
+				JourneyViewModel row = new JourneyViewModel(_coordinator, journey, logger: _logger, retry: _retryJourney, openLog: _openLog);
 #pragma warning restore CA2000
 				InsertRow(row);
 			}
@@ -219,7 +221,7 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 		try
 		{
 			Journey? past = _coordinator.LoadPastJourney(journeyId);
-			return past is null ? null : new JourneyViewModel(_coordinator, past, isHistorical: true, logger: _logger, retry: _retryJourney);
+			return past is null ? null : new JourneyViewModel(_coordinator, past, isHistorical: true, logger: _logger, retry: _retryJourney, openLog: _openLog);
 		}
 		catch (Exception ex)
 		{
@@ -312,25 +314,28 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 		RaiseListState();
 	}
 
-	void OnJourneyAdded(Journey journey) => JourneyDispatch.Post(() =>
+	// Coordinator events signal a changed snapshot. Reconcile every accepted ID after coalesced notifications.
+	void OnJourneyAdded(Journey _) => JourneyDispatch.Post(() =>
 	{
 		if (_disposed)
 		{
 			return;
 		}
-		if (_byId.TryGetValue(journey.Id, out JourneyRowViewModel? existing))
+		foreach (Journey journey in _coordinator.Active)
 		{
-			if (existing is JourneyViewModel)
+			if (_byId.TryGetValue(journey.Id, out JourneyRowViewModel? existing))
 			{
-				return;
+				if (existing is JourneyViewModel || journey.State is JourneyState.Completed or JourneyState.Failed or JourneyState.Cancelled)
+				{
+					continue;
+				}
+				RemoveRow(existing);
 			}
-			// A summary row scanned from disk is superseded by the live full VM once the journey goes active.
-			RemoveRow(existing);
+			JourneyViewModel vm = new JourneyViewModel(_coordinator, journey, logger: _logger, retry: _retryJourney, openLog: _openLog);
+			InsertRow(vm);
+			SelectedJourney ??= vm;
 		}
-		JourneyViewModel vm = new JourneyViewModel(_coordinator, journey, logger: _logger, retry: _retryJourney);
-		InsertRow(vm);
-		SelectedJourney ??= vm;
-		RaiseListState();
+		ReconcileHistory();
 	});
 
 	// Display order: live/active rows lead (queued + running, in arrival order), then historical rows by CreatedAt
@@ -428,7 +433,8 @@ partial class JourneysViewModel : ObservableObject, IDisposable
 
 	/// <summary>Reveals the root journeys folder in the OS file manager — the empty-state affordance, where no journey
 	/// row exists to reveal its own folder.</summary>
-	public void OpenJourneysLocation() => _coordinator.OpenJourneysRootLocation();
+	public void OpenJourneysLocation() => _owner.OpenJourneysRootLocation();
+	public bool CanOpenJourneysLocation => _openLog != null;
 
 	/// <summary>Opens the selected journey in its own window (full rows — live or reconstructed; see <see cref="CanOpenSelectedInWindow"/>).</summary>
 	public void OpenSelectedInWindow()
@@ -536,6 +542,7 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 	// The domain journey this row is over — live or loaded from its record.
 	readonly Journey _journey;
 	readonly Action<Journey>? _retry;
+	readonly Action<string>? _openLog;
 
 	// The package backs the detail's label + avatar + facets (journey.Pass, re-parsed from the folder for a loaded one).
 	readonly TravelPackage _package;
@@ -566,11 +573,12 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 	/// Wraps the journey — its package (label + avatar + facets), its state, and its lifecycle times — and subscribes
 	/// for state + output updates.
 	/// </summary>
-	public JourneyViewModel(IUnrealOnboardCoordinator coordinator, Journey journey, bool isHistorical = false, ILogger? logger = null, Action<Journey>? retry = null)
+	public JourneyViewModel(IUnrealOnboardCoordinator coordinator, Journey journey, bool isHistorical = false, ILogger? logger = null, Action<Journey>? retry = null, Action<string>? openLog = null)
 	{
 		_coordinator = coordinator;
 		_journey = journey;
 		_retry = retry;
+		_openLog = openLog;
 		_exportLogger = logger;
 		_package = journey.Pass;
 		_id = journey.Id;
@@ -585,8 +593,8 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 		{
 			_flushScheduled = true;
 		}
-		_outputSubscription = journey.Output.Subscribe(OnOutputSnapshot);
-		_progressSubscription = journey.Output.SubscribeProgress(OnProgressSnapshot);
+		_outputSubscription = journey.Output.SubscribeInline(OnOutputSnapshot);
+		_progressSubscription = journey.Output.SubscribeProgressInline(OnProgressSnapshot);
 		if (_isHistorical)
 		{
 			FlushPendingOutput();
@@ -606,7 +614,7 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 	/// Builds an independent VM over the same journey for a standalone window — its own subscriptions and lifetime, so
 	/// closing the window never disturbs this list row.
 	/// </summary>
-	internal JourneyViewModel CloneForWindow() => new JourneyViewModel(_coordinator, _journey, _isHistorical, _exportLogger, _retry);
+	internal JourneyViewModel CloneForWindow() => new JourneyViewModel(_coordinator, _journey, _isHistorical, _exportLogger, _retry, _openLog);
 
 	public void Dispose()
 	{
@@ -718,16 +726,16 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 	public bool CanCancel => State is JourneyState.Running or JourneyState.Queued;
 
 	// The on-disk log folder exists once the journey has started running; a still-queued journey has none yet.
-	public bool CanOpenLog => State is not JourneyState.Queued;
+	public bool CanOpenLog => _openLog != null && State is not JourneyState.Queued;
 
 	// Shimmer the output console while the journey is running but has produced no output yet — covers the gap
 	// where deploy.exe is being provisioned/launched, before the first line streams in.
 	public bool ShowOutputSkeleton => IsRunning && Lines.Count == 0;
 
-	// Only my journey's state/output concerns me; the coordinator's events are app-wide, so filter by id.
-	void OnStateChanged(Journey journey)
+	// State notifications can coalesce across journeys. Read this row's current state on every signal.
+	void OnStateChanged(Journey _)
 	{
-		if (!_disposed && journey.Id == Id)
+		if (!_disposed)
 		{
 			JourneyDispatch.Post(() =>
 			{
@@ -756,7 +764,7 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 			}
 			_flushScheduled = true;
 		}
-		JourneyDispatch.Post(FlushPendingOutput);
+		Dispatcher.UIThread.Post(FlushPendingOutput);
 	}
 
 	void FlushPendingOutput()
@@ -815,7 +823,7 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 			}
 			_flushScheduled = true;
 		}
-		JourneyDispatch.Post(FlushPendingOutput);
+		Dispatcher.UIThread.Post(FlushPendingOutput);
 	}
 
 	void AppendLine(OutputLine line)
@@ -862,7 +870,7 @@ partial class JourneyViewModel : JourneyRowViewModel, IDisposable
 	public void Cancel() => _coordinator.Cancel(Id);
 
 	/// <summary>Reveals this journey's on-disk log folder in the OS file manager.</summary>
-	public void OpenLogLocation() => _coordinator.OpenJourneyLogLocation(Id);
+	public void OpenLogLocation() => _openLog?.Invoke(Id);
 }
 
 sealed record JourneySummaryCard(JourneyPhaseViewModel Phase, bool IsDiskSpace, IReadOnlyList<JourneyBarstackViewModel> Barstacks)

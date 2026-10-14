@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Net;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Storage.Nodes;
@@ -15,7 +16,7 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 /// sibling and commit by rename, so an interrupted extract never becomes a false cache hit (REQ-JLC-7). The
 /// committed directory's existence is the cache key — present only after a full extract has been committed.
 /// </summary>
-sealed class HordeToolService : IHordeToolService
+sealed class HordeToolService : IHordeToolService, IAsyncDisposable
 {
 	// Sidecar holding the deployment's descriptive version, committed inside the tool dir so it is atomic with the
 	// extract and readable on a cache hit (offline) and by the cache listing.
@@ -29,6 +30,8 @@ sealed class HordeToolService : IHordeToolService
 	readonly IHordeClientProvider _hordeClientProvider;
 	readonly IAppDirectories<UnrealOnboardPlugin> _appDirectories;
 	readonly ILogger<HordeToolService> _logger;
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "DisposeAsync delegates to StopAsync, which drains and disposes this owned lifetime.")]
+	readonly OnboardWorkLifetime _work;
 
 	public HordeToolService(
 		IHordeClientProvider hordeClientProvider,
@@ -38,9 +41,13 @@ sealed class HordeToolService : IHordeToolService
 		_hordeClientProvider = hordeClientProvider;
 		_appDirectories = appDirectories;
 		_logger = logger;
+		_work = new OnboardWorkLifetime(logger);
 	}
 
-	public async Task<ResolvedTool> ResolveAsync(string toolId, string? pinnedDeploymentId, CancellationToken ct)
+	public Task<ResolvedTool> ResolveAsync(string toolId, string? pinnedDeploymentId, CancellationToken ct)
+		=> _work.RunRetainedAsync(token => ResolveCoreAsync(toolId, pinnedDeploymentId, token), ct);
+
+	async Task<ResolvedTool> ResolveCoreAsync(string toolId, string? pinnedDeploymentId, CancellationToken ct)
 	{
 		ValidateCacheDirectoryName(toolId, "tool identifier");
 		if (pinnedDeploymentId != null)
@@ -78,39 +85,8 @@ sealed class HordeToolService : IHordeToolService
 			throw new HordeToolException($"Failed to access the Horde tool cache for '{toolId}'.", ex);
 		}
 
-		using IHordeClientRef? clientRef = _hordeClientProvider.GetClientRef();
-		if (clientRef == null)
-		{
-			throw new HordeToolException("Horde is unavailable — sign in to Horde via the Toolbox to provision the tool.");
-		}
-
-		IHordeClient client = clientRef.Client;
-		// Provisioning needs an authenticated client. If there's no valid cached token, trigger an interactive Horde
-		// sign-in on demand rather than failing outright; only surface the error if the sign-in is cancelled or fails.
-		if (!client.HasValidAccessToken() && !await client.LoginAsync(interactive: true, ct))
-		{
-			throw new HordeToolException("Horde sign-in is required to provision the tool.");
-		}
-
-		ITool? tool = await client.Tools.GetAsync(new ToolId(toolId), ct);
-		if (tool == null || tool.Deployments.Count == 0)
-		{
-			throw new HordeToolException($"Horde tool '{toolId}' has no deployments.");
-		}
-
-		// Pinned → resolve exactly that deployment; unpinned → latest (Deployments[^1]). A pin Horde cannot satisfy
-		// fails clearly (REQ-STM-4).
-		IToolDeployment deployment;
-		if (pinnedDeploymentId != null)
-		{
-			deployment = tool.Deployments.FirstOrDefault(d => d.Id.ToString() == pinnedDeploymentId)
-				?? throw new HordeToolException(
-					$"Horde tool '{toolId}' has no deployment '{pinnedDeploymentId}'.");
-		}
-		else
-		{
-			deployment = tool.Deployments[^1];
-		}
+		using IHordeClientRef? clientRef = _hordeClientProvider.GetNonInteractiveClientRef();
+		IToolDeployment deployment = await GetDeploymentAsync(clientRef, toolId, pinnedDeploymentId, ct);
 
 		DirectoryReference toolDir = DirectoryReference.Combine(toolRoot, deployment.Id.ToString());
 		if (!DirectoryReference.Exists(toolDir))
@@ -120,7 +96,102 @@ sealed class HordeToolService : IHordeToolService
 		return new ResolvedTool(toolId, toolDir, deployment.Id.ToString(), deployment.Version);
 	}
 
-	public Task<IReadOnlyList<CachedTool>> ListCachedAsync(CancellationToken ct) => Task.Run(() => ScanCache(), ct);
+	public Task CheckAvailabilityAsync(string toolId, string? pinnedDeploymentId, CancellationToken ct)
+		=> _work.RunAsync(async token =>
+		{
+			ValidateCacheDirectoryName(toolId, "tool identifier");
+			if (pinnedDeploymentId != null)
+			{
+				ValidateCacheDirectoryName(pinnedDeploymentId, "deployment identifier");
+				try
+				{
+					if (DirectoryReference.Exists(DirectoryReference.Combine(_appDirectories.GetCacheDirectory(), toolId, pinnedDeploymentId)))
+					{
+						return;
+					}
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AppDirectoryException)
+				{
+					throw new HordeToolException("Failed to access the Horde tool cache.", ex);
+				}
+			}
+			using IHordeClientRef? clientRef = _hordeClientProvider.GetNonInteractiveClientRef();
+			await GetDeploymentAsync(clientRef, toolId, pinnedDeploymentId, token);
+		}, ct);
+
+	static async Task<IToolDeployment> GetDeploymentAsync(IHordeClientRef? clientRef, string toolId, string? pinnedDeploymentId, CancellationToken ct)
+	{
+		if (clientRef == null)
+		{
+			throw new HordeToolException(HordeToolFailureKind.Unavailable, "Horde is unavailable. Connect to Horde in Toolbox, then prepare again.");
+		}
+		try
+		{
+			IHordeClient client = clientRef.Client;
+			// This reference has auth state isolated from attended sign-in. Cached credentials and silent refresh remain available.
+			await client.GetAccessTokenAsync(interactive: false, ct);
+			ITool? tool = await client.Tools.GetAsync(new ToolId(toolId), ct);
+			if (tool == null || tool.Deployments.Count == 0)
+			{
+				throw new HordeToolException(HordeToolFailureKind.MissingTool, $"Horde tool '{toolId}' has no deployments.");
+			}
+			if (pinnedDeploymentId != null)
+			{
+				return tool.Deployments.FirstOrDefault(deployment => deployment.Id.ToString() == pinnedDeploymentId)
+					?? throw new HordeToolException(HordeToolFailureKind.MissingTool, $"Horde tool '{toolId}' has no deployment '{pinnedDeploymentId}'.");
+			}
+			return tool.Deployments[^1];
+		}
+		catch (Exception ex) when (ex is HttpRequestException or TimeoutException
+			|| (ex is OperationCanceledException && !ct.IsCancellationRequested))
+		{
+			throw CreateProviderFailure(ex, ct);
+		}
+		catch (Exception ex) when (ex is not (OperationCanceledException or HordeToolException))
+		{
+			throw new HordeToolException(HordeToolFailureKind.Failure,
+				"The Horde tool request failed. Check the connection, then prepare again.", ex);
+		}
+	}
+
+	static HordeToolException CreateProviderFailure(Exception exception, CancellationToken ct)
+	{
+		if (ct.IsCancellationRequested && exception is HttpRequestException or OperationCanceledException or TimeoutException)
+		{
+			throw new OperationCanceledException("The Horde request was cancelled.", exception, ct);
+		}
+		if (exception is HttpRequestException request)
+		{
+			return CreateProviderFailure(request);
+		}
+		return new HordeToolException(HordeToolFailureKind.Unavailable,
+			"The Horde request timed out. Check the connection, then prepare again.", exception);
+	}
+
+	internal static HordeToolException CreateProviderFailure(HttpRequestException exception)
+		=> exception.StatusCode switch
+		{
+			HttpStatusCode.Unauthorized => new HordeToolException(HordeToolFailureKind.AuthenticationRequired,
+				"Horde sign-in is required. Sign in through Toolbox, then prepare again.", exception),
+			HttpStatusCode.Forbidden => new HordeToolException(HordeToolFailureKind.AuthorizationDenied,
+				"Horde denied access to the tool. Request access to the tool, then prepare again.", exception),
+			HttpStatusCode.NotFound => new HordeToolException(HordeToolFailureKind.MissingTool,
+				"The Horde tool or deployment was not found.", exception),
+			HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests => new HordeToolException(HordeToolFailureKind.Unavailable,
+				"Horde timed out or is busy. Try preparing again shortly.", exception),
+			null => new HordeToolException(HordeToolFailureKind.Unavailable,
+				"Horde could not be reached. Check the connection, then prepare again.", exception),
+			HttpStatusCode status when (int)status >= 500 => new HordeToolException(HordeToolFailureKind.Unavailable,
+				"Horde could not be reached or returned a service failure. Check the connection, then prepare again.", exception),
+			_ => new HordeToolException(HordeToolFailureKind.Failure, "The Horde tool request failed.", exception),
+		};
+
+	public Task StopAsync() => _work.StopAsync();
+
+	public ValueTask DisposeAsync() => new ValueTask(StopAsync());
+
+	public Task<IReadOnlyList<CachedTool>> ListCachedAsync(CancellationToken ct)
+		=> _work.RunAsync(token => Task.Run(() => ScanCache(), token), ct);
 
 	// Scans <cache>/<toolId>/<deploymentId>/ on a background thread (no Horde). Staging dirs are excluded; each
 	// version's size is the recursive byte total.
@@ -184,7 +255,7 @@ sealed class HordeToolService : IHordeToolService
 		return cached;
 	}
 
-	public Task DeleteAsync(string toolId, string deploymentId, CancellationToken ct) => Task.Run(() =>
+	public Task DeleteAsync(string toolId, string deploymentId, CancellationToken ct) => _work.RunAsync(token => Task.Run(() =>
 	{
 		ValidateCacheDirectoryName(toolId, "tool identifier");
 		ValidateCacheDirectoryName(deploymentId, "deployment identifier");
@@ -214,7 +285,7 @@ sealed class HordeToolService : IHordeToolService
 		{
 			throw new HordeToolException($"Failed to reclaim cached Horde tool '{toolId}' deployment '{deploymentId}'.", ex);
 		}
-	}, ct);
+	}, token), ct);
 
 	static void ValidateCacheDirectoryName(string value, string label)
 	{
@@ -281,7 +352,12 @@ sealed class HordeToolService : IHordeToolService
 				Directory.Move(stagingDir.FullName, toolDir.FullName);
 			}
 		}
-		catch (Exception ex) when (ex is not OperationCanceledException)
+		catch (Exception ex) when (ex is HttpRequestException or TimeoutException
+			|| (ex is OperationCanceledException && !ct.IsCancellationRequested))
+		{
+			throw CreateProviderFailure(ex, ct);
+		}
+		catch (Exception ex) when (ex is not (OperationCanceledException or HordeToolException))
 		{
 			throw new HordeToolException($"Failed to provision Horde tool '{toolId}' ({deployment.Version}).", ex);
 		}

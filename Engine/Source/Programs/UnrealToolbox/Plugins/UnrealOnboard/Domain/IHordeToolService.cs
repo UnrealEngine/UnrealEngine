@@ -12,6 +12,13 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 /// </summary>
 interface IHordeToolService
 {
+	/// <summary>Checks cached or remote availability without extracting a tool or prompting for sign-in.</summary>
+	Task CheckAvailabilityAsync(string toolId, string? pinnedDeploymentId, CancellationToken ct)
+		=> Task.CompletedTask;
+
+	/// <summary>Stops new service work and awaits pending provisioning and cache work.</summary>
+	Task StopAsync() => Task.CompletedTask;
+
 	/// <summary>
 	/// Resolves <paramref name="toolId"/> to an on-disk tool directory: the pinned deployment when
 	/// <paramref name="pinnedDeploymentId"/> is set, otherwise the latest deployment. Fetches and extracts the tool

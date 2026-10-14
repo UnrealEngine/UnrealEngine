@@ -11,10 +11,12 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 /// no plugin-held credentials). Workspace listing failures propagate to the form.
 /// Validation reports failures to the caller.
 /// </summary>
-sealed class P4WorkspaceProvider : IP4WorkspaceProvider
+sealed class P4WorkspaceProvider : IP4WorkspaceProvider, IAsyncDisposable
 {
 	readonly ILogger<P4WorkspaceProvider> _logger;
 	readonly Func<string?, string?, Task<IPerforceConnection>> _createConnection;
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "DisposeAsync delegates to StopAsync, which drains and disposes this owned lifetime.")]
+	readonly OnboardWorkLifetime _work;
 
 	public P4WorkspaceProvider(ILogger<P4WorkspaceProvider> logger)
 		: this(logger, (port, user) =>
@@ -37,16 +39,22 @@ sealed class P4WorkspaceProvider : IP4WorkspaceProvider
 	{
 		_logger = logger;
 		_createConnection = createConnection;
+		_work = new OnboardWorkLifetime(logger);
 	}
 
-	public async Task<P4WorkspaceList> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
+	public Task<P4WorkspaceList> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
+		=> _work.RunAsync(token => GetWorkspacesCoreAsync(port, user, token), ct);
+
+	async Task<P4WorkspaceList> GetWorkspacesCoreAsync(string? port, string? user, CancellationToken ct)
 	{
 		ct.ThrowIfCancellationRequested();
 		try
 		{
 			using IPerforceConnection connection = await _createConnection(port, user);
+			ct.ThrowIfCancellationRequested();
 			InfoRecord info = await connection.GetInfoAsync(InfoOptions.ShortOutput, ct);
 			string? effectiveUser = info.UserName ?? connection.Settings.UserName;
+			StringComparison nameComparison = info.CaseHandling is "insensitive" or "hybrid" ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
 			PerforceResponseList<ClientsRecord> response = await connection.TryGetClientsAsync(ClientsOptions.None, effectiveUser, ct);
 			if (!response.Succeeded)
@@ -61,7 +69,7 @@ sealed class P4WorkspaceProvider : IP4WorkspaceProvider
 				.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
 				.Select(c => new P4Workspace(c.Name, c.Root, string.IsNullOrEmpty(c.Stream) ? null : c.Stream, connection.Settings.ServerAndPort, effectiveUser))
 				.ToList();
-			return new P4WorkspaceList(workspaces, connection.Settings.ServerAndPort, effectiveUser);
+			return new P4WorkspaceList(workspaces, connection.Settings.ServerAndPort, effectiveUser, nameComparison);
 		}
 		catch (OperationCanceledException)
 		{
@@ -76,7 +84,10 @@ sealed class P4WorkspaceProvider : IP4WorkspaceProvider
 
 	public Task<P4WorkspaceValidation> ValidateWorkspaceAsync(string? port, string? user, string client, string root, string? targetStream, CancellationToken ct)
 		// Native connection creation cannot be cancelled. The core retains ownership until it can dispose the connection.
-		=> ValidateWorkspaceCoreAsync(port, user, client, root, targetStream, ct).WaitAsync(ct);
+		=> _work.RunAsync(token => ValidateWorkspaceCoreAsync(port, user, client, root, targetStream, token), ct);
+
+	public Task<P4WorkspaceValidation> ValidateWorkspaceForExecutionAsync(string? port, string? user, string client, string root, string? targetStream, CancellationToken ct)
+		=> _work.RunRetainedAsync(token => ValidateWorkspaceCoreAsync(port, user, client, root, targetStream, token), ct);
 
 	async Task<P4WorkspaceValidation> ValidateWorkspaceCoreAsync(string? port, string? user, string client, string root, string? targetStream, CancellationToken ct)
 	{
@@ -138,6 +149,10 @@ sealed class P4WorkspaceProvider : IP4WorkspaceProvider
 			return new P4WorkspaceValidation("Could not verify the workspace. Check the Perforce server, user and sign-in, then check again.");
 		}
 	}
+
+	public Task StopAsync() => _work.StopAsync();
+
+	public ValueTask DisposeAsync() => new ValueTask(StopAsync());
 
 	static bool IsLocal(ClientsRecord workspace, string? host)
 		=> string.IsNullOrEmpty(workspace.Host) || string.Equals(workspace.Host, host, StringComparison.OrdinalIgnoreCase);

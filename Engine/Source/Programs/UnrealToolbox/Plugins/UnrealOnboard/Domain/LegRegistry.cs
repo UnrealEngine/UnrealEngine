@@ -10,9 +10,7 @@ namespace UnrealToolbox.Plugins.UnrealOnboard;
 /// instance's own type via <see cref="LegTypeAttribute"/>; nothing here scans assemblies, so a leg type reaches the
 /// registry only by being DI-registered.
 /// <para>
-/// Built per flight-plan launch from a fresh <see cref="ILeg"/> resolution: leg types are registered transient
-/// because a leg instance is one flight-plan session's form section, so a longer-lived registry would hand every
-/// session the same instance and carry one session's edits into the next.
+/// Built from registered executors. Each preparation resolves a fresh set without editable form state.
 /// </para>
 /// </summary>
 sealed class LegRegistry
@@ -104,7 +102,7 @@ sealed class LegTypeNotRegisteredException : Exception
 
 /// <summary>
 /// A package declares the same leg type more than once. A type resolves to its one registered instance, so a second
-/// entry would run that instance twice and share its form section between both entries — surfaced with both entry ids
+/// entry would run that instance twice under two entries — surfaced with both entry ids
 /// rather than silently aliased. The message is user-facing (D-A-18).
 /// </summary>
 sealed class DuplicateDeclaredLegException : Exception

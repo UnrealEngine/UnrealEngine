@@ -48,26 +48,8 @@ namespace UnrealToolbox.Tests
 			public IReadOnlyDictionary<string, string> GetAllVariables() => _variables;
 		}
 
-		/// <summary>Execution-side dependencies the form half never touches — a call here is a test failure by itself.</summary>
-		sealed class UnusedHordeToolService : IHordeToolService
-		{
-			public Task<ResolvedTool> ResolveAsync(string toolId, string? pinnedDeploymentId, CancellationToken ct) => throw new NotSupportedException();
-
-			public Task<IReadOnlyList<CachedTool>> ListCachedAsync(CancellationToken ct) => throw new NotSupportedException();
-
-			public Task DeleteAsync(string toolId, string deploymentId, CancellationToken ct) => throw new NotSupportedException();
-		}
-
-		sealed class UnusedProcessRunner : IProcessRunner
-		{
-			public void Start(ILaunchBlock launch) => throw new NotSupportedException();
-
-			public IAwaitableProcessHandle Start(IAwaitableLaunchBlock launch) => throw new NotSupportedException();
-		}
-
-		// The real deploy leg is the record's real flight-plan source: its SeedContext is what fills the store the record
-		// persists, so the round-trip is asserted against the keys a genuine confirm produces.
-		static DeployLeg DeployLegWith(string? port, string? user, string? client, string? root)
+		// The deploy editor preserves the existing saved-input keys used by earlier journey records.
+		static DeployLegViewModel DeployEditorWith(string? port, string? user, string? client, string? root)
 		{
 			JsonConfig<UnrealOnboardSettings> store = new JsonConfig<UnrealOnboardSettings>(
 				new FileReference(Path.Combine(Path.GetTempPath(), $"uc-journey-{Guid.NewGuid():N}.json")));
@@ -85,20 +67,19 @@ namespace UnrealToolbox.Tests
 				variables["P4CLIENT"] = client;
 			}
 
-			return new DeployLeg(
-				new FakeWorkspaceProvider(),
+			FakeWorkspaceProvider workspaces = new FakeWorkspaceProvider();
+			return new DeployLegViewModel(
+				workspaces,
 				store,
 				new FakePerforceEnvironment(variables),
-				new UnusedHordeToolService(),
-				new UnusedProcessRunner(),
-				NullLogger<DeployLeg>.Instance)
+				NullLogger<DeployLegViewModel>.Instance)
 			{
 				Root = root,
 			};
 		}
 
-		// The flight plan's own freeze (FlightPlanViewModel.Confirm): one store, each section seeding its confirmed input.
-		static IReadOnlyDictionary<string, JsonNode> Seed(ILeg leg)
+		// Keep legacy record compatibility independent of the new runtime acceptance boundary.
+		static IReadOnlyDictionary<string, JsonNode> Seed(ILegEditor leg)
 		{
 			FlightPlanContext context = new FlightPlanContext();
 			leg.SeedContext(context);
@@ -122,7 +103,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void Metadata_and_package_identifier_round_trip_without_presentation()
 		{
-			JourneyRecord record = Build(Seed(DeployLegWith("ssl:host:1666", "buildmachine", "ws-client", "D:/ws")));
+			JourneyRecord record = Build(Seed(DeployEditorWith("ssl:host:1666", "buildmachine", "ws-client", "D:/ws")));
 			string json = JsonSerializer.Serialize(record, UnrealOnboardJson.Options);
 			JourneyRecord restored = JsonSerializer.Deserialize<JourneyRecord>(json, UnrealOnboardJson.Options)!;
 
@@ -141,7 +122,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void EndedAt_is_absent_while_running_and_round_trips_when_set()
 		{
-			IReadOnlyDictionary<string, JsonNode> flightPlan = Seed(DeployLegWith(null, null, null, "D:/ws"));
+			IReadOnlyDictionary<string, JsonNode> flightPlan = Seed(DeployEditorWith(null, null, null, "D:/ws"));
 
 			// Running: EndedAt null -> absent key (WhenWritingNull), and round-trips back to null.
 			JourneyRecord running = Build(flightPlan) with { Status = JourneyState.Running, EndedAt = null };
@@ -157,7 +138,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void Status_serializes_by_name()
 		{
-			string json = JsonSerializer.Serialize(Build(Seed(DeployLegWith(null, null, null, "D:/ws"))), UnrealOnboardJson.Options);
+			string json = JsonSerializer.Serialize(Build(Seed(DeployEditorWith(null, null, null, "D:/ws"))), UnrealOnboardJson.Options);
 
 			// Enum serializes by name (the shared JsonStringEnumConverter), not as its numeric value.
 			using JsonDocument document = JsonDocument.Parse(json);
@@ -169,7 +150,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void The_flight_plan_context_round_trips_key_for_key()
 		{
-			JourneyRecord restored = RoundTrip(Build(Seed(DeployLegWith("ssl:host:1666", "buildmachine", "ws-client", "D:/ws"))));
+			JourneyRecord restored = RoundTrip(Build(Seed(DeployEditorWith("ssl:host:1666", "buildmachine", "ws-client", "D:/ws"))));
 
 			// The store is persisted flat, under the leg type's own key names — no per-leg section wraps them, and the
 			// shared options set no DictionaryKeyPolicy, so a key survives verbatim rather than being camelCased.
@@ -189,7 +170,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void The_journeys_legs_are_not_serialized()
 		{
-			string json = JsonSerializer.Serialize(Build(Seed(DeployLegWith("ssl:host:1666", "buildmachine", "ws-client", "D:/ws"))), UnrealOnboardJson.Options);
+			string json = JsonSerializer.Serialize(Build(Seed(DeployEditorWith("ssl:host:1666", "buildmachine", "ws-client", "D:/ws"))), UnrealOnboardJson.Options);
 
 			// journey.json holds the flight-plan context and nothing of the journey's legs: a package declares its own leg
 			// set, so the folder's travel-package.json already carries it (D-LC-9).
@@ -200,7 +181,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void An_unset_connection_field_contributes_no_key_and_reads_back_unset()
 		{
-			DeployLeg leg = DeployLegWith(port: null, user: null, client: null, root: "D:/ws");
+			DeployLegViewModel leg = DeployEditorWith(port: null, user: null, client: null, root: "D:/ws");
 			leg.User = null;
 			JourneyRecord record = Build(Seed(leg));
 			string json = JsonSerializer.Serialize(record, UnrealOnboardJson.Options);

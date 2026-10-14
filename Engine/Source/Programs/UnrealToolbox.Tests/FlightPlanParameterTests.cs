@@ -38,7 +38,7 @@ namespace UnrealToolbox.Tests
 		public async Task Retry_restores_reviewed_inputs_and_preserves_the_previous_attempt(string outcomeName, bool history)
 		{
 			JourneyState outcome = Enum.Parse<JourneyState>(outcomeName);
-			using FlightPlanViewModel originalPlan = MakePlan(out RecordingCoordinator originalCoordinator, out DeployLeg originalLeg, out _);
+			using FlightPlanViewModel originalPlan = MakePlan(out RecordingCoordinator originalCoordinator, out DeployLegViewModel originalLeg, out _);
 			originalLeg.ToolId = "saved-tool";
 			originalLeg.PinnedDeploymentId = "saved-deployment";
 			Input(originalPlan, "--label").Text = "Saved choice";
@@ -46,8 +46,8 @@ namespace UnrealToolbox.Tests
 			Input(originalPlan, "--jobs").Text = "";
 			await originalPlan.ConfirmAsync();
 			Journey original = Assert.Single(originalCoordinator.Enqueued);
-			original.Context.SetEphemeral("session.credential", "synthetic-private-value");
-			original.Context.Set("execution.result", "previous-runtime-output");
+			original.ExecutionContext.SetEphemeral("session.credential", "synthetic-private-value");
+			original.ExecutionContext.Set("execution.result", "previous-runtime-output");
 			Assert.True(original.TryTransition(JourneyState.Running));
 			Assert.True(original.TryTransition(outcome));
 			if (history)
@@ -60,10 +60,10 @@ namespace UnrealToolbox.Tests
 				JourneyRecord restored = JsonSerializer.Deserialize<JourneyRecord>(JsonSerializer.Serialize(record, UnrealOnboardJson.Options), UnrealOnboardJson.Options)!;
 				original = Journey.FromRecord(restored, Parse(Ticket), Array.Empty<ResolvedLeg>(), Array.Empty<OutputLine>());
 			}
-			using FlightPlanViewModel defaults = MakePlan(out RecordingCoordinator retryCoordinator, out DeployLeg retryLeg, out RecordingRunner runner);
+			using FlightPlanViewModel defaults = MakePlan(out RecordingCoordinator retryCoordinator, out DeployLegViewModel retryLeg, out RecordingRunner runner);
 			defaults.Dispose();
 			using FlightPlanViewModel retry = new FlightPlanViewModel(retryCoordinator, original.DisplayName, original.Pass, defaults.Legs,
-				retryInputs: new FlightPlanContext(original.Context.Snapshot()));
+				prefill: retryCoordinator.CreateRetryDraft(original));
 			Assert.Equal("Saved choice", Input(retry, "--label").Text);
 			Assert.False(Input(retry, "--symbols").IsChecked);
 			Assert.Null(Input(retry, "--jobs").Value);
@@ -84,7 +84,7 @@ namespace UnrealToolbox.Tests
 			Assert.DoesNotContain("current tool defaults", retry.RetryGuidance);
 			Assert.Equal(outcome, original.State);
 			Assert.Equal(Ticket, attempt.Pass.RawJson);
-			await retryLeg.ExecuteAsync(null, _directory, attempt.Pass, attempt.Context, new DiscardOutput(), CancellationToken.None);
+			await Assert.Single(attempt.ExecutionLegs).Instance.ExecuteAsync(null, _directory, attempt.Pass, attempt.ExecutionContext, new DiscardOutput(), CancellationToken.None);
 			ContainedLaunch launch = Assert.IsType<ContainedLaunch>(runner.Launch);
 			Assert.Contains("--label=Saved choice", launch.Arguments);
 			Assert.Contains("--symbols=false", launch.Arguments);
@@ -100,23 +100,133 @@ namespace UnrealToolbox.Tests
 			using FlightPlanViewModel defaults = MakePlan(out RecordingCoordinator coordinator, out _, out _, workspaces: new CheckedWorkspaces { Unavailable = true });
 			defaults.Dispose();
 			using FlightPlanViewModel retry = new FlightPlanViewModel(coordinator, "retry", previous.Pass, defaults.Legs,
-				retryInputs: new FlightPlanContext(previous.Context.Snapshot()));
+				prefill: RetryDraft(coordinator, previous.Pass, new FlightPlanContext(previous.Context.Snapshot())));
 			await retry.CheckInputsAsync();
 			Assert.False(retry.CanLaunch);
 			await retry.ConfirmAsync();
 			Assert.Empty(coordinator.Enqueued);
 		}
 		[Fact]
-		public void Older_retry_records_disclose_current_tool_defaults()
+		public async Task Older_retry_records_disclose_current_tool_defaults()
 		{
 			using FlightPlanViewModel defaults = MakePlan(out RecordingCoordinator coordinator, out _, out _);
 			defaults.Dispose();
-			using FlightPlanViewModel retry = new FlightPlanViewModel(coordinator, "older", defaults.Package, defaults.Legs,
-				retryInputs: new FlightPlanContext());
+			FlightPlanLeg section = Assert.Single(defaults.Legs);
+			DeployLegViewModel editor = new DeployLegViewModel(new EmptyWorkspaces(),
+				new JsonConfig<UnrealOnboardSettings>(FileReference.Combine(_directory, "unused-settings.json")),
+				new EmptyEnvironment(), NullLogger<DeployLegViewModel>.Instance);
+			using FlightPlanViewModel retry = new FlightPlanViewModel(coordinator, "older", defaults.Package,
+				new[] { section with { Instance = editor } }, prefill: RetryDraft(coordinator, defaults.Package!, new FlightPlanContext()));
 			Assert.True(retry.IsRetry);
 			Assert.Contains("current tool defaults", retry.RetryGuidance);
+			Assert.Null(editor.Client);
+			Assert.Null(editor.Root);
 			Assert.False(retry.CanConfirm);
+			await retry.ConfirmAsync();
+			Assert.Empty(coordinator.Enqueued);
 		}
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task Closing_a_form_cancels_its_workspace_picker_and_prevents_a_queued_reload(bool queueReload)
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces { ListGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+			using FlightPlanViewModel form = MakePlan(out _, out DeployLegViewModel leg, out _, workspaces: provider);
+			P4Workspace workspace = new P4Workspace(leg.Client!, leg.Root!, "//Fixture/Main", leg.Port, leg.User);
+			provider.Workspaces = new[] { workspace };
+			leg.WorkspaceTabIndex = 1;
+			try
+			{
+				await provider.ListStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				CancellationToken picker = provider.ListCancellation;
+				if (queueReload)
+				{
+					leg.ApplyDraft(new OnboardInputDraft(form.Package!)
+					{
+						SelectedWorkspace = workspace,
+						Values = new Dictionary<string, string?>
+						{
+							[OnboardInputNames.Port] = workspace.Port,
+							[OnboardInputNames.User] = workspace.User,
+							[OnboardInputNames.Client] = workspace.Name,
+							[OnboardInputNames.Root] = workspace.Root,
+						},
+					});
+				}
+				form.Cancel();
+				Assert.True(picker.IsCancellationRequested);
+				await WaitForWorkspaceLoadAsync(leg);
+				Assert.Equal(1, provider.Lists);
+				Assert.Null(leg.WorkspaceRefreshMessage);
+				Assert.Empty(leg.Workspaces);
+			}
+			finally
+			{
+				form.Dispose();
+				provider.ListGate.TrySetResult();
+				await WaitForWorkspaceLoadAsync(leg);
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void Failed_retry_restoration_does_not_leave_editor_subscriptions(bool throws)
+		{
+			using FlightPlanViewModel defaults = MakePlan(out RecordingCoordinator coordinator, out _, out _);
+			RetryEditor restored = new RetryEditor { CanRestore = true };
+			InvalidOperationException failure = new InvalidOperationException("Retry restore fixture");
+			RetryEditor rejected = new RetryEditor { Failure = throws ? failure : null };
+			FlightPlanLeg[] legs =
+			{
+				new FlightPlanLeg(new DeclaredLeg("restored", "restored", Array.Empty<string>(), null), restored),
+				new FlightPlanLeg(new DeclaredLeg("rejected", "rejected", Array.Empty<string>(), null), rejected),
+			};
+			OnboardInputDraft draft = new OnboardInputDraft(defaults.Package!) { IsRetry = true };
+			using CancellationTokenSource caller = new CancellationTokenSource();
+			Action construct = () =>
+			{
+				using FlightPlanViewModel retry = new FlightPlanViewModel(coordinator, "retry", draft.Package, legs, prefill: draft, ct: caller.Token);
+			};
+			if (throws)
+			{
+				Assert.Same(failure, Assert.Throws<InvalidOperationException>(construct));
+			}
+			else
+			{
+				Assert.Throws<LegRetryNotSupportedException>(construct);
+			}
+			Assert.Equal(1, restored.Restores);
+			Assert.Equal(1, rejected.Restores);
+			Assert.Equal(0, restored.Subscribers);
+			Assert.Equal(0, rejected.Subscribers);
+		}
+
+		sealed class RetryEditor : ILegEditor
+		{
+			System.ComponentModel.PropertyChangedEventHandler? _changed;
+			public bool CanRestore { get; init; }
+			public Exception? Failure { get; init; }
+			public int Restores { get; private set; }
+			public int Subscribers => _changed?.GetInvocationList().Length ?? 0;
+			public bool IsValid => true;
+			public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged
+			{
+				add => _changed += value;
+				remove => _changed -= value;
+			}
+			public bool TryRestoreInputs(IReadOnlyFlightPlanContext context)
+			{
+				Restores++;
+				if (Failure != null)
+				{
+					throw Failure;
+				}
+				return CanRestore;
+			}
+			public void SeedContext(IFlightPlanContext context) { }
+		}
+
 		const string Ticket = """
 			{
 			  "version":"v0.02", "description":"Parameter form fixture", "stream":"//Fixture/Main",
@@ -155,7 +265,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public async Task Launch_freezes_reviewed_inputs_and_the_real_deploy_leg_receives_them()
 		{
-			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out RecordingRunner runner);
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out _, out RecordingRunner runner);
 			BoardingPassParameterViewModel flavor = Input(plan, "--flavor");
 			flavor.SelectedChoice = flavor.Choices.Single(choice => choice.Value == new ParameterNumber(2));
 			Input(plan, "--symbols").IsChecked = false;
@@ -171,7 +281,7 @@ namespace UnrealToolbox.Tests
 			Assert.Single(coordinator.Enqueued);
 			Assert.False(plan.CanConfirm);
 
-			await leg.ExecuteAsync(null, _directory, journey.Pass, journey.Context, new DiscardOutput(), CancellationToken.None);
+			await Assert.Single(journey.ExecutionLegs).Instance.ExecuteAsync(null, _directory, journey.Pass, journey.ExecutionContext, new DiscardOutput(), CancellationToken.None);
 			ContainedLaunch launch = Assert.IsType<ContainedLaunch>(runner.Launch);
 			Assert.Contains("--root=" + _directory.FullName, launch.Arguments);
 			Assert.Contains("--user=fixture-user", launch.Arguments);
@@ -448,21 +558,371 @@ namespace UnrealToolbox.Tests
 
 		static BoardingPass Parse(string json) => Assert.IsType<BoardingPass>(new BoardingPassParser().TryParsePackage("fixture", json));
 
-		FlightPlanViewModel MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out RecordingRunner runner, BoardingPass? pass = null, IP4WorkspaceProvider? workspaces = null)
+		[Fact]
+		public async Task A_draft_only_form_returns_the_edit_and_leaves_acceptance_with_its_caller()
 		{
-			coordinator = new RecordingCoordinator();
+			using FlightPlanViewModel defaults = MakePlan(out RecordingCoordinator coordinator, out _, out _);
+			defaults.Dispose();
+			using FlightPlanViewModel form = new FlightPlanViewModel(coordinator, defaults.Identifier, defaults.Package, defaults.Legs, acceptOnConfirm: false);
+			Input(form, "--label").Text = "answer from form";
+			await form.ConfirmAsync();
+			OnboardFormResult answer = Assert.IsType<OnboardFormResult>(await form.Result.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Null(answer.JourneyId);
+			Assert.Equal(new ParameterText("answer from form"), answer.Draft.Parameters["--label"]);
+			Assert.Empty(coordinator.Enqueued);
+			OnboardPreparationResult preparation = await coordinator.PrepareAsync(answer.Draft, CancellationToken.None);
+			Assert.Equal(OnboardPreparationStatus.Ready, preparation.Status);
+			Journey journey = coordinator.Accept(Assert.IsType<PreparedOnboardOperation>(preparation.Prepared), CancellationToken.None);
+			Assert.Same(journey, Assert.Single(coordinator.Enqueued));
+		}
+
+		[Fact]
+		public async Task Closing_input_collection_returns_no_operation()
+		{
+			using FlightPlanViewModel form = MakePlan(out RecordingCoordinator coordinator, out _, out _);
+			form.Dispose();
+			Assert.Null(await form.Result.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Null(Record.Exception(form.Cancel));
+			await form.ConfirmAsync();
+			Assert.Empty(coordinator.Enqueued);
+		}
+
+		[Fact]
+		public async Task Cancel_detaches_inputs_and_can_be_repeated_after_disposal()
+		{
+			using FlightPlanViewModel form = MakePlan(out RecordingCoordinator coordinator, out _, out _);
+			int closed = 0;
+			form.CloseRequested += () => closed++;
+			form.Cancel();
+			ConcurrentQueue<string?> changes = new ConcurrentQueue<string?>();
+			form.PropertyChanged += (_, args) => changes.Enqueue(args.PropertyName);
+			Input(form, "--label").Text = "after cancellation";
+			Assert.Null(Record.Exception(form.Cancel));
+			Assert.Equal(1, closed);
+			Assert.Empty(changes);
+			Assert.Null(await form.Result.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.Empty(coordinator.Enqueued);
+		}
+
+		[Fact]
+		public async Task An_input_edit_from_a_validation_notification_prevents_acceptance()
+		{
+			using FlightPlanViewModel form = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel editor, out _);
+			await form.CheckInputsAsync();
+			editor.ApplyWorkspaceCheck(null);
+			editor.PropertyChanged += (_, args) =>
+			{
+				if (form.IsValidating && args.PropertyName == nameof(DeployLegViewModel.WorkspaceCheck))
+				{
+					Input(form, "--label").Text = "changed while publishing validation";
+				}
+			};
+			await form.ConfirmAsync();
+			Assert.Empty(coordinator.Enqueued);
+			await form.ConfirmAsync();
+			Journey accepted = Assert.Single(coordinator.Enqueued);
+			Assert.Contains("--label=changed while publishing validation", Assert.IsType<BoardingPass>(accepted.Pass).Parameters.BuildArguments(accepted.Context));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task Discovery_preserves_prefilled_values_and_edits_made_while_loading(bool editDuringDiscovery)
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces { ListGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+			using FlightPlanViewModel defaults = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel editor, out _, workspaces: provider);
+			BoardingPass pass = Parse("""{"version":"v0.02","stream":"//Fixture/Main","parameters":{"--resolved":{"type":"string","label":"Resolved","default":"$(user)","required":true},"--answer":{"type":"string","label":"Answer","default":"original"},"--optional":{"type":"number","label":"Optional","default":3}}}""");
+			OnboardInputDraft draft = new OnboardInputDraft(pass)
+			{
+				Values = new Dictionary<string, string?>
+				{
+					[OnboardInputNames.Port] = editor.Port,
+					[OnboardInputNames.User] = editor.User,
+					[OnboardInputNames.Client] = editor.Client,
+					[OnboardInputNames.Root] = editor.Root,
+				},
+				Parameters = new Dictionary<string, BoardingPassParameterValue?> { ["--optional"] = null },
+				Replacements = new Dictionary<string, string?> { ["user"] = "resolved-user" },
+			};
+			defaults.Dispose();
+			using FlightPlanViewModel form = new FlightPlanViewModel(coordinator, "fixture", pass, defaults.Legs, prefill: draft);
+			List<bool> confirmStates = new List<bool>();
+			form.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(FlightPlanViewModel.CanConfirm))
+				{
+					confirmStates.Add(form.CanConfirm);
+				}
+			};
+			Task loading = form.LoadInputsAsync();
+			await provider.ListStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.True(form.IsCheckingInputs);
+			Assert.False(form.CanConfirm);
+			Assert.False(form.CanLaunch);
+			Assert.Contains(false, confirmStates);
+			if (editDuringDiscovery)
+			{
+				editor.Client = "edited-client";
+				Input(form, "--answer").Text = "edited-answer";
+				Assert.False(provider.ListCancellation.IsCancellationRequested);
+			}
+			provider.ListGate.SetResult();
+			await loading.WaitAsync(TimeSpan.FromSeconds(5));
+			await form.CheckInputsAsync();
+			Assert.True(form.CanLaunch);
+			Assert.Equal("resolved-user", Input(form, "--resolved").Text);
+			Assert.Equal(editDuringDiscovery ? "edited-answer" : "original", Input(form, "--answer").Text);
+			await form.ConfirmAsync();
+			Journey journey = Assert.Single(coordinator.Enqueued);
+			Assert.Equal(editDuringDiscovery ? "edited-client" : draft.Values[OnboardInputNames.Client], journey.Context.Get<string>(DeployLeg.ClientKey));
+			IReadOnlyList<string> arguments = pass.Parameters.BuildArguments(journey.Context);
+			Assert.Contains("--resolved=resolved-user", arguments);
+			Assert.DoesNotContain(arguments, argument => argument.StartsWith("--optional=", StringComparison.Ordinal));
+		}
+
+		[Fact]
+		public async Task Cancelling_discovery_closes_the_form_without_waiting_for_the_workspace_query()
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces { ListGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+			using FlightPlanViewModel defaults = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel editor, out _, workspaces: provider);
+			OnboardInputDraft draft = new OnboardInputDraft(defaults.Package!)
+			{
+				Values = new Dictionary<string, string?> { [OnboardInputNames.Port] = editor.Port, [OnboardInputNames.User] = editor.User,
+					[OnboardInputNames.Client] = editor.Client, [OnboardInputNames.Root] = editor.Root },
+			};
+			defaults.Dispose();
+			using FlightPlanViewModel form = new FlightPlanViewModel(coordinator, "fixture", draft.Package, defaults.Legs, prefill: draft);
+			Task loading = form.LoadInputsAsync();
+			await provider.ListStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			form.Cancel();
+			Assert.True(provider.ListCancellation.IsCancellationRequested);
+			Assert.Null(await form.Result.WaitAsync(TimeSpan.FromSeconds(5)));
+			await loading.WaitAsync(TimeSpan.FromSeconds(5));
+			Assert.False(form.CanConfirm);
+			Assert.Empty(coordinator.Enqueued);
+		}
+
+		[Fact]
+		public async Task Discovery_preserves_the_workspace_tab_selected_while_inputs_are_loading()
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces { ListGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+			using FlightPlanViewModel defaults = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel editor, out _, workspaces: provider);
+			OnboardInputDraft draft = new OnboardInputDraft(defaults.Package!)
+			{
+				Values = new Dictionary<string, string?> { [OnboardInputNames.Port] = editor.Port, [OnboardInputNames.User] = editor.User,
+					[OnboardInputNames.Client] = editor.Client, [OnboardInputNames.Root] = editor.Root },
+			};
+			defaults.Dispose();
+			using FlightPlanViewModel form = new FlightPlanViewModel(coordinator, "fixture", draft.Package, defaults.Legs, prefill: draft);
+			Task loading = form.LoadInputsAsync();
+			await provider.ListStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			editor.WorkspaceTabIndex = 1;
+			provider.ListGate.TrySetResult();
+			await loading.WaitAsync(TimeSpan.FromSeconds(5));
+			await WaitForWorkspaceLoadAsync(editor);
+			await form.CheckInputsAsync();
+
+			Assert.Equal(1, editor.WorkspaceTabIndex);
+			Assert.Null(editor.SelectedWorkspace);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false, false)]
+		[InlineData(true, false)]
+		[InlineData(false, true)]
+		public async Task Discovery_failure_remains_visible_and_only_validation_blocks_launch(bool validationFails, bool missingRoot)
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces { ListFailure = new IOException("discovery failed"), Unavailable = validationFails };
+			using FlightPlanViewModel defaults = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel editor, out _, workspaces: provider);
+			OnboardInputDraft draft = new OnboardInputDraft(defaults.Package!)
+			{
+				Values = new Dictionary<string, string?> { [OnboardInputNames.Port] = editor.Port, [OnboardInputNames.User] = editor.User,
+					[OnboardInputNames.Client] = editor.Client, [OnboardInputNames.Root] = missingRoot ? null : editor.Root },
+			};
+			defaults.Dispose();
+			using FlightPlanViewModel form = new FlightPlanViewModel(coordinator, "fixture", draft.Package, defaults.Legs, prefill: draft);
+			FlightPlanView view = new FlightPlanView { DataContext = form };
+			Window window = Show(view);
+			try
+			{
+				await form.LoadInputsAsync();
+				await WaitForInputCheckAsync(form);
+				window.UpdateLayout();
+				Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), text => text.IsVisible && text.Text?.Contains("Could not list workspace choices", StringComparison.Ordinal) == true);
+				Assert.Equal(!missingRoot, provider.Calls > 0);
+				Assert.False(form.IsCheckingInputs);
+				Assert.Equal(!validationFails && !missingRoot, form.CanLaunch);
+				if (validationFails)
+				{
+					Assert.Contains("Could not verify the workspace", form.InputValidationMessage);
+					window.UpdateLayout();
+					Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), text => text.IsVisible && text.Text == form.InputValidationMessage);
+				}
+				else
+				{
+					Assert.Null(form.InputValidationMessage);
+				}
+				Assert.Empty(coordinator.Enqueued);
+			}
+			finally
+			{
+				window.Close();
+			}
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task Failed_discovery_rechecks_edited_inputs_before_enabling_launch(bool cancelledInternally)
+		{
+			using FlightPlanViewModel form = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel editor, out _);
+			TaskCompletionSource entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<OnboardInputDescription> discovery = new TaskCompletionSource<OnboardInputDescription>(TaskCreationOptions.RunContinuationsAsynchronously);
+			Exception discoveryFailure = cancelledInternally ? new OperationCanceledException("Discovery cancelled internally.")
+				: new InvalidOperationException("Discovery failed.");
+			coordinator.DiscoverInputs = (_, _) =>
+			{
+				entered.TrySetResult();
+				return discovery.Task;
+			};
+			Task loading = form.LoadInputsAsync();
+			Exception? testFailure = null;
+			try
+			{
+				await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				editor.Client = "edited-client";
+				Input(form, "--label").Text = "edited while discovering";
+				Assert.False(form.CanLaunch);
+				discovery.TrySetException(discoveryFailure);
+				await loading.WaitAsync(TimeSpan.FromSeconds(5));
+				await WaitForInputCheckAsync(form);
+				Assert.True(form.CanLaunch);
+				Assert.Contains("Could not load the boarding-pass inputs", form.InputDiscoveryMessage);
+				await form.ConfirmAsync();
+				Journey accepted = Assert.Single(coordinator.Enqueued);
+				Assert.Equal("edited-client", accepted.Context.Get<string>(DeployLeg.ClientKey));
+				Assert.Contains("--label=edited while discovering", Assert.IsType<BoardingPass>(accepted.Pass).Parameters.BuildArguments(accepted.Context));
+			}
+			catch (Exception exception)
+			{
+				testFailure = exception;
+				throw;
+			}
+			finally
+			{
+				discovery.TrySetException(discoveryFailure);
+				try
+				{
+					await loading.WaitAsync(TimeSpan.FromSeconds(5));
+					await WaitForInputCheckAsync(form);
+				}
+				catch (Exception cleanupFailure) when (testFailure != null)
+				{
+					throw new AggregateException("The test and its discovery cleanup both failed.", testFailure, cleanupFailure);
+				}
+			}
+		}
+
+		[Fact]
+		public async Task Discovery_notifies_the_launch_button_when_it_restores_workspace_review()
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces { Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+			using FlightPlanViewModel defaults = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel editor, out _, workspaces: provider);
+			P4Workspace workspace = new P4Workspace(editor.Client!, editor.Root!, "//Fixture/Main", editor.Port, editor.User);
+			provider.Workspaces = new[] { workspace };
+			provider.Result = new P4WorkspaceValidation(null, workspace);
+			OnboardInputDraft draft = new OnboardInputDraft(defaults.Package!)
+			{
+				Values = new Dictionary<string, string?> { [OnboardInputNames.Port] = editor.Port, [OnboardInputNames.User] = editor.User,
+					[OnboardInputNames.Client] = editor.Client, [OnboardInputNames.Root] = editor.Root },
+				SelectedWorkspace = workspace,
+				WorkspaceReview = new OnboardWorkspaceReview(editor.Port, editor.User, editor.Client!, editor.Root!, "//Fixture/Main", provider.Result),
+			};
+			defaults.Dispose();
+			using FlightPlanViewModel form = new FlightPlanViewModel(coordinator, "fixture", draft.Package, defaults.Legs, prefill: draft);
+			editor.ApplyWorkspaceCheck(null);
+			List<string> labels = new List<string>();
+			form.PropertyChanged += (_, args) =>
+			{
+				if (args.PropertyName == nameof(FlightPlanViewModel.LaunchButtonText))
+				{
+					labels.Add(form.LaunchButtonText);
+				}
+			};
+			try
+			{
+				await form.LoadInputsAsync();
+				Assert.Equal("Reuse workspace and launch", form.LaunchButtonText);
+				Assert.Contains("Reuse workspace and launch", labels);
+			}
+			finally
+			{
+				provider.Gate.TrySetResult();
+			}
+			await WaitForInputCheckAsync(form);
+		}
+
+		[Fact]
+		public async Task An_input_edit_from_an_automatic_validation_notification_cannot_enable_launch()
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces();
+			using FlightPlanViewModel form = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel editor, out _, workspaces: provider);
+			await form.CheckInputsAsync();
+			editor.ApplyWorkspaceCheck(null);
+			TaskCompletionSource nextCheck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			bool changed = false;
+			editor.PropertyChanged += (_, args) =>
+			{
+				if (!changed && args.PropertyName == nameof(DeployLegViewModel.WorkspaceCheck) && editor.WorkspaceCheck != null)
+				{
+					changed = true;
+					provider.Gate = nextCheck;
+					Input(form, "--label").Text = "changed during automatic validation";
+				}
+			};
+			try
+			{
+				await form.CheckInputsAsync();
+				Assert.True(changed);
+				Assert.False(form.CanLaunch);
+				Assert.True(form.IsCheckingInputs);
+				Assert.Empty(coordinator.Enqueued);
+			}
+			finally
+			{
+				nextCheck.TrySetResult();
+			}
+			await form.CheckInputsAsync();
+			Assert.True(form.CanLaunch);
+		}
+
+		static OnboardInputDraft RetryDraft(RecordingCoordinator coordinator, TravelPackage package, FlightPlanContext inputs)
+		{
+			Journey previous = new Journey("saved", "saved", package, inputs, Array.Empty<ResolvedLeg>());
+			previous.TryTransition(JourneyState.Running);
+			previous.TryTransition(JourneyState.Failed);
+			return coordinator.CreateRetryDraft(previous);
+		}
+
+		FlightPlanViewModel MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out RecordingRunner runner,
+			BoardingPass? pass = null, IP4WorkspaceProvider? workspaces = null)
+		{
 			runner = new RecordingRunner();
-			leg = new DeployLeg(workspaces ?? new EmptyWorkspaces(),
-				new JsonConfig<UnrealOnboardSettings>(FileReference.Combine(_directory, "unused-settings.json")),
-				new EmptyEnvironment(), new FakeToolService(_directory), runner, NullLogger<DeployLeg>.Instance)
+			IP4WorkspaceProvider provider = workspaces ?? new EmptyWorkspaces();
+			JsonConfig<UnrealOnboardSettings> settings = new JsonConfig<UnrealOnboardSettings>(FileReference.Combine(_directory, "unused-settings.json"));
+			FakeToolService tools = new FakeToolService(_directory);
+			DeployLeg executor = new DeployLeg(provider, tools, runner, new UnattendedDeployResources());
+			leg = new DeployLegViewModel(provider, settings, new EmptyEnvironment(), NullLogger<DeployLegViewModel>.Instance)
 			{
 				Root = _directory.FullName,
 				User = "fixture-user",
 				Port = "ssl:fixture:1666",
 				Client = "fixture-client",
 			};
+			coordinator = new RecordingCoordinator(new OnboardInputPreparation(() => LegRegistry.Build(new[] { executor }), provider,
+				settings, new EmptyEnvironment(), tools, NullLogger<OnboardInputPreparation>.Instance, () => Array.Empty<OnboardDrive>()));
 			return new FlightPlanViewModel(coordinator, "fixture", pass ?? Parse(Ticket),
-				new[] { new ResolvedLeg(new DeclaredLeg("deploy", "deploy", Array.Empty<string>(), null), leg) });
+				new[] { new FlightPlanLeg(new DeclaredLeg("deploy", "deploy", Array.Empty<string>(), null), leg) });
 		}
 
 		[Theory]
@@ -470,7 +930,7 @@ namespace UnrealToolbox.Tests
 		[InlineData("ssl:unreachable.invalid:1666")]
 		public async Task Editing_server_keeps_workspaces_available_for_connection_recovery(string editedPort)
 		{
-			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _);
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out _);
 			P4Workspace workspace = new P4Workspace(leg.Client!, leg.Root!, null, leg.Port, leg.User);
 			leg.Workspaces.Add(workspace);
 			leg.SelectedWorkspace = workspace;
@@ -517,7 +977,7 @@ namespace UnrealToolbox.Tests
 		[InlineData("two words")]
 		public async Task Invalid_workspace_names_do_not_create_a_journey(string name)
 		{
-			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _);
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out _);
 			leg.Client = name;
 			await plan.ConfirmAsync();
 			Assert.False(plan.CanConfirm);
@@ -535,7 +995,7 @@ namespace UnrealToolbox.Tests
 		[InlineData(@"\\.\D:\workspace")]
 		public async Task Invalid_workspace_paths_do_not_create_a_journey(string root)
 		{
-			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _);
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out _);
 			leg.Root = root;
 			await plan.ConfirmAsync();
 			Assert.False(plan.CanConfirm);
@@ -549,7 +1009,7 @@ namespace UnrealToolbox.Tests
 		public async Task An_existing_file_is_rejected_before_querying_Perforce_or_creating_a_journey(bool trailingSeparator)
 		{
 			CheckedWorkspaces provider = new CheckedWorkspaces();
-			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out _, workspaces: provider);
 			string file = Path.Combine(_directory.FullName, "existing-file");
 			await File.WriteAllTextAsync(file, "fixture");
 			leg.Root = trailingSeparator ? file + Path.DirectorySeparatorChar : file;
@@ -572,7 +1032,7 @@ namespace UnrealToolbox.Tests
 		[InlineData("COM10", false)]
 		public async Task Device_name_restrictions_apply_only_on_Windows_before_journey_creation(string path, bool reserved)
 		{
-			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _);
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out _);
 			leg.Root = Path.Combine(_directory.FullName, path);
 			await plan.ConfirmAsync();
 			bool rejected = reserved && OperatingSystem.IsWindows();
@@ -584,7 +1044,7 @@ namespace UnrealToolbox.Tests
 		public async Task Overlapping_roots_are_rejected_before_journey_creation()
 		{
 			CheckedWorkspaces provider = new CheckedWorkspaces { Workspaces = new[] { new P4Workspace("existing", _directory.FullName, null) } };
-			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out _, workspaces: provider);
 			leg.Root = Path.Combine(_directory.FullName, "child");
 			await plan.ConfirmAsync();
 			Assert.Contains("overlaps workspace 'existing'", leg.ValidationMessage);
@@ -596,7 +1056,7 @@ namespace UnrealToolbox.Tests
 		{
 			P4Workspace workspace = new P4Workspace("existing", _directory.FullName, null);
 			CheckedWorkspaces provider = new CheckedWorkspaces { Workspaces = new[] { workspace } };
-			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out _, workspaces: provider);
 			leg.WorkspaceTabIndex = 1;
 			await WaitForWorkspaceLoadAsync(leg);
 			leg.SelectedWorkspace = workspace;
@@ -619,18 +1079,29 @@ namespace UnrealToolbox.Tests
 			Assert.Single(coordinator.Enqueued);
 		}
 
-		[Fact]
-		public async Task Perforce_unavailability_keeps_the_form_open_and_allows_retry()
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task Perforce_unavailability_keeps_the_form_open_and_allows_retry(bool throws)
 		{
-			CheckedWorkspaces provider = new CheckedWorkspaces { Unavailable = true };
-			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			CheckedWorkspaces provider = new CheckedWorkspaces
+			{
+				Unavailable = throws,
+				Result = throws ? null : new P4WorkspaceValidation("Could not verify the workspace. Check the fixture connection."),
+			};
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out _, workspaces: provider);
 			await plan.ConfirmAsync();
 			Assert.Contains("Could not verify", leg.ValidationMessage);
 			Assert.Empty(coordinator.Enqueued);
 			Assert.True(plan.CanConfirm);
+			Assert.False(plan.CanLaunch);
 			provider.Unavailable = false;
+			provider.Result = null;
 			await plan.ConfirmAsync();
-			Assert.Single(coordinator.Enqueued);
+			Journey accepted = Assert.Single(coordinator.Enqueued);
+			Assert.Equal(leg.Client, accepted.Context.Get<string>(DeployLeg.ClientKey));
+			Assert.Equal(leg.Root, accepted.Context.Get<string>(DeployLeg.RootKey));
+			Assert.Null(plan.InputValidationMessage);
 			Assert.Null(leg.ValidationMessage);
 		}
 
@@ -638,7 +1109,7 @@ namespace UnrealToolbox.Tests
 		public async Task Validation_uses_the_entered_connection_and_blocks_duplicate_launches()
 		{
 			CheckedWorkspaces provider = new CheckedWorkspaces { Gate = new TaskCompletionSource() };
-			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out _, workspaces: provider);
 			leg.Port = "ssl:chosen:1666";
 			leg.User = "chosen-user";
 			Task confirming = plan.ConfirmAsync();
@@ -662,11 +1133,11 @@ namespace UnrealToolbox.Tests
 				Gate = new TaskCompletionSource(),
 				ListGate = new TaskCompletionSource()
 			};
-			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out _, workspaces: provider);
 			TaskCompletionSource refreshed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			leg.PropertyChanged += (_, e) =>
 			{
-				if (e.PropertyName == nameof(DeployLeg.CanRefreshWorkspaces) && leg.CanRefreshWorkspaces)
+				if (e.PropertyName == nameof(DeployLegViewModel.CanRefreshWorkspaces) && leg.CanRefreshWorkspaces)
 				{
 					refreshed.TrySetResult();
 				}
@@ -687,7 +1158,7 @@ namespace UnrealToolbox.Tests
 		public async Task Editing_then_restoring_workspace_input_still_requires_a_new_confirmation()
 		{
 			CheckedWorkspaces provider = new CheckedWorkspaces { Gate = new TaskCompletionSource() };
-			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out _, workspaces: provider);
 			string? originalRoot = leg.Root;
 			Task confirming = plan.ConfirmAsync();
 			await provider.ValidationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -737,7 +1208,7 @@ namespace UnrealToolbox.Tests
 			{
 				Workspaces = new[] { new P4Workspace("nested-workspace", Path.Combine(_directory.FullName, "child"), null) }
 			};
-			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out _, workspaces: provider);
 			FlightPlanView view = new FlightPlanView { DataContext = plan };
 			Window window = Show(view);
 			try
@@ -779,7 +1250,7 @@ namespace UnrealToolbox.Tests
 				IgnoreCancellation = true,
 				Workspaces = new[] { new P4Workspace("nested", Path.Combine(_directory.FullName, "child"), null) }
 			};
-			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out _, workspaces: provider);
 			await WaitForInputCheckAsync(plan);
 			int initialCalls = provider.Calls;
 			provider.ValidationStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -802,7 +1273,7 @@ namespace UnrealToolbox.Tests
 		public async Task Retrying_an_automatic_check_keeps_the_final_launch_safeguard()
 		{
 			CheckedWorkspaces provider = new CheckedWorkspaces { Unavailable = true };
-			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out _, workspaces: provider);
 			await WaitForInputCheckAsync(plan);
 			Assert.False(plan.CanLaunch);
 			Assert.True(plan.ShowValidationRetry);
@@ -825,7 +1296,7 @@ namespace UnrealToolbox.Tests
 		public async Task Workspace_review_shows_all_three_states_and_blocks_launch_until_opened_files_are_resolved(bool darkTheme)
 		{
 			CheckedWorkspaces provider = new CheckedWorkspaces();
-			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out _, workspaces: provider);
 			P4Workspace sameStream = new P4Workspace(leg.Client!, leg.Root!, leg.TargetStream, leg.Port, leg.User);
 			P4Workspace differentStream = sameStream with { Stream = "//Fixture/Previous" };
 			FlightPlanView view = new FlightPlanView { DataContext = plan };
@@ -898,7 +1369,7 @@ namespace UnrealToolbox.Tests
 		public async Task Changed_workspace_details_require_review_before_launch(bool previouslyExisted)
 		{
 			CheckedWorkspaces provider = new CheckedWorkspaces();
-			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out _, workspaces: provider);
 			P4Workspace workspace = new P4Workspace(leg.Client!, leg.Root!, leg.TargetStream, leg.Port, leg.User);
 			provider.Result = new P4WorkspaceValidation(null, previouslyExisted ? workspace : null);
 			await plan.CheckInputsAsync();
@@ -921,7 +1392,7 @@ namespace UnrealToolbox.Tests
 		public async Task Reuse_notice_uses_the_servers_stream_case_rules(StringComparison comparison, bool changesStream)
 		{
 			CheckedWorkspaces provider = new CheckedWorkspaces();
-			using FlightPlanViewModel plan = MakePlan(out _, out DeployLeg leg, out _, workspaces: provider);
+			using FlightPlanViewModel plan = MakePlan(out _, out DeployLegViewModel leg, out _, workspaces: provider);
 			provider.Result = new P4WorkspaceValidation(null, new P4Workspace(leg.Client!, leg.Root!, "//fixture/main"), StreamComparison: comparison);
 			await plan.CheckInputsAsync();
 			Assert.Equal(changesStream, leg.IsChangingWorkspaceStream);
@@ -933,7 +1404,7 @@ namespace UnrealToolbox.Tests
 		public async Task Refresh_rechecks_an_unchanged_selection_and_restores_the_reuse_notice(bool hasOpenedFiles)
 		{
 			CheckedWorkspaces provider = new CheckedWorkspaces();
-			using FlightPlanViewModel plan = MakePlan(out _, out DeployLeg leg, out _, workspaces: provider);
+			using FlightPlanViewModel plan = MakePlan(out _, out DeployLegViewModel leg, out _, workspaces: provider);
 			P4Workspace workspace = new P4Workspace(leg.Client!, leg.Root!, "//Fixture/Previous", leg.Port, leg.User);
 			provider.Workspaces = new[] { workspace };
 			provider.Result = new P4WorkspaceValidation(null, workspace, hasOpenedFiles);
@@ -952,17 +1423,40 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public async Task Refresh_preserves_a_prefilled_workspace_review_when_the_selected_details_are_unchanged()
+		{
+			CheckedWorkspaces provider = new CheckedWorkspaces();
+			using FlightPlanViewModel defaults = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel editor, out _, workspaces: provider);
+			P4Workspace workspace = new P4Workspace(editor.Client!, editor.Root!, "//Fixture/Previous", editor.Port, editor.User);
+			provider.Workspaces = new[] { workspace };
+			provider.Result = new P4WorkspaceValidation(null, workspace);
+			OnboardInputDraft request = new OnboardInputDraft(defaults.Package!) { SelectedWorkspace = workspace };
+			OnboardPreparationResult preparation = await coordinator.PrepareAsync(request, CancellationToken.None);
+			Assert.Equal(OnboardPreparationStatus.ReviewRequired, preparation.Status);
+			OnboardInputDraft reviewed = preparation.Description.Draft with { WorkspaceReview = preparation.WorkspaceReview };
+			provider.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			defaults.Dispose();
+			using FlightPlanViewModel form = new FlightPlanViewModel(coordinator, "fixture", reviewed.Package, defaults.Legs, prefill: reviewed);
+			await WaitForWorkspaceLoadAsync(editor);
+			Assert.Equal(Assert.IsType<OnboardWorkspaceReview>(reviewed.WorkspaceReview).Check, editor.WorkspaceCheck);
+			provider.Gate.TrySetResult();
+			provider.Gate = null;
+			await form.ConfirmAsync();
+			Assert.Single(coordinator.Enqueued);
+		}
+
+		[Fact]
 		public async Task Retried_journeys_check_the_boarding_pass_target_stream_before_reusing_the_workspace()
 		{
 			CheckedWorkspaces provider = new CheckedWorkspaces();
-			using FlightPlanViewModel defaults = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			using FlightPlanViewModel defaults = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out _, workspaces: provider);
 			FlightPlanContext saved = new FlightPlanContext();
 			leg.SeedContext(saved);
 			defaults.Dispose();
 			// Require retry construction to supply the boarding pass stream.
 			leg.TargetStream = null;
 			provider.Result = new P4WorkspaceValidation(null, new P4Workspace(leg.Client!, leg.Root!, "//Fixture/Previous"), true);
-			using FlightPlanViewModel retry = new FlightPlanViewModel(coordinator, defaults.Identifier, defaults.Package, defaults.Legs, retryInputs: saved);
+			using FlightPlanViewModel retry = new FlightPlanViewModel(coordinator, defaults.Identifier, defaults.Package, defaults.Legs, prefill: RetryDraft(coordinator, defaults.Package!, saved));
 			await retry.CheckInputsAsync();
 			Assert.Equal(Assert.IsType<BoardingPass>(defaults.Package).Stream, provider.TargetStream);
 			Assert.True(retry.IsRetry);
@@ -975,7 +1469,7 @@ namespace UnrealToolbox.Tests
 		public async Task Editing_inputs_clears_the_reuse_notice_and_discards_a_late_blocked_result()
 		{
 			CheckedWorkspaces provider = new CheckedWorkspaces { IgnoreCancellation = true };
-			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLeg leg, out _, workspaces: provider);
+			using FlightPlanViewModel plan = MakePlan(out RecordingCoordinator coordinator, out DeployLegViewModel leg, out _, workspaces: provider);
 			provider.Result = new P4WorkspaceValidation(null, new P4Workspace(leg.Client!, leg.Root!, "//Fixture/Previous"));
 			await plan.CheckInputsAsync();
 			Assert.True(leg.IsReusingWorkspace);
@@ -1000,7 +1494,7 @@ namespace UnrealToolbox.Tests
 			Assert.Empty(coordinator.Enqueued);
 		}
 
-		static async Task WaitForWorkspaceLoadAsync(DeployLeg leg)
+		static async Task WaitForWorkspaceLoadAsync(DeployLegViewModel leg)
 		{
 			TaskCompletionSource completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
@@ -1055,6 +1549,11 @@ namespace UnrealToolbox.Tests
 			public IReadOnlyList<P4Workspace> Workspaces { get; set; } = Array.Empty<P4Workspace>();
 			public TaskCompletionSource? Gate { get; set; }
 			public TaskCompletionSource? ListGate { get; set; }
+			public TaskCompletionSource ListStarted { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int _lists;
+			public int Lists => Volatile.Read(ref _lists);
+			public CancellationToken ListCancellation { get; private set; }
+			public Exception? ListFailure { get; set; }
 			public TaskCompletionSource ValidationStarted { get; set; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			public bool Unavailable { get; set; }
 			public bool IgnoreCancellation { get; set; }
@@ -1066,6 +1565,13 @@ namespace UnrealToolbox.Tests
 
 			public async Task<P4WorkspaceList> GetWorkspacesAsync(string? port, string? user, CancellationToken ct)
 			{
+				Interlocked.Increment(ref _lists);
+				ListCancellation = ct;
+				ListStarted.TrySetResult();
+				if (ListFailure != null)
+				{
+					throw ListFailure;
+				}
 				if (ListGate != null)
 				{
 					await ListGate.Task.WaitAsync(ct);
@@ -1137,37 +1643,12 @@ namespace UnrealToolbox.Tests
 			public void Write(OutputLine line) { }
 		}
 
-		sealed class RecordingCoordinator : IUnrealOnboardCoordinator
+		sealed class RecordingCoordinator : OnboardFormTestCoordinator, IUnrealOnboardCoordinator
 		{
-			public List<Journey> Enqueued { get; } = new List<Journey>();
-			public IReadOnlyList<Journey> Active => Enqueued;
-			public event Action<Journey>? StateChanged { add { } remove { } }
-			public event Action? CatalogChanged { add { } remove { } }
-			public event Action<Journey>? JourneyAdded { add { } remove { } }
-			public IReadOnlyList<JourneySummary> History => Array.Empty<JourneySummary>();
-			public event Action? HistoryChanged { add { } remove { } }
-			public Task RefreshHistoryAsync(CancellationToken ct) => Task.CompletedTask;
-			public Journey? LoadPastJourney(string journeyId) => null;
-			public void OpenJourneyLogLocation(string journeyId) { }
-			public void OpenJourneysRootLocation() { }
-			public IReadOnlyCollection<string> Favorites => Array.Empty<string>();
-			public void SaveFavorites(IEnumerable<string> identifiers) { }
-			public bool DiscoverFeaturedExpanded { get; set; }
-			public bool DiscoverFavoritesExpanded { get; set; }
-			public string DeployToolId { get; set; } = "fixture";
-			public string? DeployToolPinnedDeploymentId { get; set; }
-			public Task<IReadOnlyList<CachedTool>> ListCachedToolsAsync(CancellationToken ct) => throw new NotSupportedException();
-			public Task DeleteCachedToolAsync(string toolId, string deploymentId, CancellationToken ct) => throw new NotSupportedException();
-			public async IAsyncEnumerable<CatalogEntry> GetCatalogAsync([EnumeratorCancellation] CancellationToken ct) { await Task.CompletedTask; yield break; }
-			public Task<HydratedCard?> HydrateAsync(string identifier, CancellationToken ct) => throw new NotSupportedException();
-			public Task<byte[]?> FetchImageAsync(PackageRef imageRef, CancellationToken ct) => throw new NotSupportedException();
-			public Task<TravelPackage> ResolveAsync(string identifier, CancellationToken ct) => throw new NotSupportedException();
-			public CatalogEntry? IngestFile(string filePath) => null;
-			public IReadOnlyList<CatalogEntry> AddedFilePasses => Array.Empty<CatalogEntry>();
-			public void RemoveFile(string identifier) { }
-			public void RefreshCatalog() { }
-			public void Enqueue(Journey journey) => Enqueued.Add(journey);
-			public void Cancel(string journeyId) { }
+			public RecordingCoordinator(OnboardInputPreparation inputs) : base(inputs) { }
+			public Func<OnboardInputDraft, CancellationToken, Task<OnboardInputDescription>>? DiscoverInputs { get; set; }
+			Task<OnboardInputDescription> IUnrealOnboardCoordinator.DescribeInputsAsync(OnboardInputDraft draft, CancellationToken ct)
+				=> DiscoverInputs?.Invoke(draft, ct) ?? base.DescribeInputsAsync(draft, ct);
 		}
 
 		public void Dispose()
