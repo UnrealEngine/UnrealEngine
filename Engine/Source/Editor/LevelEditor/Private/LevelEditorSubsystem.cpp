@@ -31,6 +31,8 @@
 #include "LevelEditorInternalTools.h"
 #include "EditorState/EditorStateSubsystem.h"
 #include "LevelEditorCameraEditorState.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Settings/LevelEditorPlaySettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LevelEditorSubsystem)
 
@@ -276,6 +278,54 @@ void ULevelEditorSubsystem::EditorRequestBeginPlay()
 
 		GUnrealEd->RequestPlaySession(SessionParams);
 	}
+}
+
+ULevelEditorPlaySettings* ULevelEditorSubsystem::GetPlaySettings() const
+{
+	return DuplicateObject(GetDefault<ULevelEditorPlaySettings>(), GetTransientPackage());
+}
+
+void ULevelEditorSubsystem::EditorRequestBeginPlayWithSettings(ULevelEditorPlaySettings* Settings)
+{
+	if (!Settings)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("EditorRequestBeginPlayWithSettings: Settings must not be None."));
+		return;
+	}
+
+	// Python clamps the client count when it is set through set_editor_property, but not when the change notify is turned off.
+	int32 NumClients = 0;
+	Settings->GetPlayNumberOfClients(NumClients);
+	if (NumClients < 1 || NumClients >= MAX_PIE_INSTANCES)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("EditorRequestBeginPlayWithSettings: PlayNumberOfClients must be between 1 and %d, got %d."), MAX_PIE_INSTANCES - 1, NumClients));
+		return;
+	}
+
+	// GetServerPort returns false when the settings don't use the port, such as standalone in separate processes.
+	uint16 ServerPort = 0;
+	if (Settings->GetServerPort(ServerPort) && ServerPort < 1)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("EditorRequestBeginPlayWithSettings: ServerPort must be between 1 and 65535, got 0."));
+		return;
+	}
+
+	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+
+	TSharedPtr<IAssetViewport> ActiveLevelViewport = LevelEditorModule.GetFirstActiveViewport();
+	if (!ActiveLevelViewport.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("EditorRequestBeginPlayWithSettings: There is no active level viewport to play in."));
+		return;
+	}
+
+	// RequestPlaySession duplicates the settings, so later changes to them don't affect this session.
+	FRequestPlaySessionParams SessionParams;
+	SessionParams.WorldType = EPlaySessionWorldType::PlayInEditor;
+	SessionParams.DestinationSlateViewport = ActiveLevelViewport;
+	SessionParams.EditorPlaySettings = Settings;
+
+	GUnrealEd->RequestPlaySession(SessionParams);
 }
 
 void ULevelEditorSubsystem::EditorRequestEndPlay()

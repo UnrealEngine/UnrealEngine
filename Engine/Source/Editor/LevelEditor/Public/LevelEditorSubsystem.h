@@ -13,6 +13,7 @@
 
 #define UE_API LEVELEDITOR_API
 
+class ULevelEditorPlaySettings;
 class UTypedElementSelectionSet;
 struct FToolMenuContext;
 class FEditorModeTools;
@@ -83,6 +84,23 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
 	UE_API void EditorRequestBeginPlay();
+
+	/**
+	 * Gets a copy of the user's Editor Preferences > Play settings, which is what a Play In Editor session started from the UI would use.
+	 * Changing the copy does not change the user's preferences.
+	 * @return	A new settings object, which can be modified and passed to EditorRequestBeginPlayWithSettings.
+	 */
+	UFUNCTION(meta = (PythonCallable, DevelopmentOnly), Category = "Editor Scripting | Level Utility")
+	UE_API ULevelEditorPlaySettings* GetPlaySettings() const;
+
+	/**
+	 * Like EditorRequestBeginPlay, but starts the session with the given settings instead of the user's
+	 * Editor Preferences, which are left unchanged. Raises a script error (only if a script frame is on
+	 * the stack) if the play session couldn't be started, such as if any of the settings are invalid.
+	 * @param	Settings	Settings for the session, usually from GetPlaySettings.
+	 */
+	UFUNCTION(meta = (PythonCallable, DevelopmentOnly), Category = "Editor Scripting | Level Utility")
+	UE_API void EditorRequestBeginPlayWithSettings(ULevelEditorPlaySettings* Settings);
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
 	UE_API void EditorRequestEndPlay();
