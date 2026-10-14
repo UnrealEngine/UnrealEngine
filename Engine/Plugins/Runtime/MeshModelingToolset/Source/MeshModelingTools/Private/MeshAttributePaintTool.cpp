@@ -1120,15 +1120,6 @@ void UMeshAttributePaintTool::OnShutdown(EToolShutdownType ShutdownType)
 	BrushActionProps->SaveProperties(this, PropertyCacheId);
 	ViewProperties->SaveProperties(this, PropertyCacheId);
 
-	// persist config-backed user preferences across editor sessions (the SaveProperties cache is transient)
-	UMeshAttributePaintToolVisualizationProperties* ViewPropertiesCDO =
-		GetMutableDefault<UMeshAttributePaintToolVisualizationProperties>(ViewProperties->GetClass());
-	if (ViewPropertiesCDO->bProjectIndicatorOnSurface != ViewProperties->bProjectIndicatorOnSurface)
-	{
-		ViewPropertiesCDO->bProjectIndicatorOnSurface = ViewProperties->bProjectIndicatorOnSurface;
-		ViewPropertiesCDO->SaveConfig();
-	}
-
 	StoreCurrentAttribute();
 
 	if (ShutdownType == EToolShutdownType::Accept)

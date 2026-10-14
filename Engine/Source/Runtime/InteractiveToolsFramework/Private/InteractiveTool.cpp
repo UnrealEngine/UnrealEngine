@@ -19,6 +19,17 @@ void UInteractiveToolPropertySet::PostEditChangeProperty(FPropertyChangedEvent& 
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
+	// Write edited config properties through to the ini and (via bAllowCopyToDefaultObject) the class default object
+	const FProperty* MemberProperty = PropertyChangedEvent.MemberProperty;
+	if (MemberProperty != nullptr
+		&& MemberProperty->HasAnyPropertyFlags(CPF_Config)
+		&& PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
+	{
+		FSaveConfigContext Context;
+		Context.PropertyNames = { MemberProperty->GetFName() };
+		SaveConfig(Context);
+	}
+
 	OnModified.Broadcast(this, PropertyChangedEvent.Property);
 }
 #endif

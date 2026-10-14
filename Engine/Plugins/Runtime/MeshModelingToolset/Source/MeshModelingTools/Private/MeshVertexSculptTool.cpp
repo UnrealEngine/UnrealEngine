@@ -502,14 +502,6 @@ void UMeshVertexSculptTool::Shutdown(EToolShutdownType ShutdownType)
 	}
 
 	SculptProperties->SaveProperties(this, GetPropertyCacheIdentifier());
-
-	// persist config-backed user preferences across editor sessions (the SaveProperties cache is transient)
-	UVertexBrushSculptProperties* SculptPropertiesCDO = GetMutableDefault<UVertexBrushSculptProperties>(SculptProperties->GetClass());
-	if (SculptPropertiesCDO->bProjectIndicatorOnSurface != SculptProperties->bProjectIndicatorOnSurface)
-	{
-		SculptPropertiesCDO->bProjectIndicatorOnSurface = SculptProperties->bProjectIndicatorOnSurface;
-		SculptPropertiesCDO->SaveConfig();
-	}
 	AlphaProperties->SaveProperties(this, GetPropertyCacheIdentifier());
 	SymmetryProperties->SaveProperties(this, GetPropertyCacheIdentifier());
 
