@@ -2,9 +2,8 @@
 import {turbo} from "../core/ramps.js";
 
 const $=s=>document.querySelector(s);
-export const histMax={};   // metric -> {x,y}, grow-only
+const histMax={};   // metric -> {x,y}, grow-only
 
-export function resetHistMax(){for(const k in histMax)delete histMax[k];}
 
 // cvId/lblId are element ids (no '#'); D = {vals:[...], metric:"name", max:number} or null.
 export function drawSpectrum(cvId,lblId,D){

@@ -1,19 +1,25 @@
 "use strict";
-import {M, curFrames, loadFrameBin, schedule} from "../model.js";
-import {makeCamera, makeView, distPtSeg} from "../core/math.js";
+import {fmtB} from "../core/format.js";
+import {curFrames} from "../model/session.js";
+import {request as requestPayload, isReady} from "../stream/payload.js";
+import {distPtSeg} from "../core/math.js";
 import {resizeAndClear} from "../core/gl.js";
 import {PM_NAME, PM_COL, sdfColor, chartCol, chartRGB, turbo, hash01} from "../core/ramps.js";
 import {drawArrow2D, drawGizmo, marker, reticle, strokeBox, boxCorners} from "../core/draw2d.js";
 import {drawSpectrum} from "../components/hist.js";
 import {UI} from "../components/colorsrc.js";
-import {cfg, decodeProj, closestUV, cellBoxOf, sdfEval, decompose,
-        gateReadPoint, readAtField, sampleMetric} from "./projfield.js";
+import {createSplitPanes} from "../components/splitpane.js";
+import {makeDraggable} from "../components/panel.js";
+import {cfg, hasAssets, closestUV, cellBoxOf, sdfEval, decompose,
+        gateReadPoint, readAtField, sampleMetric} from "../core/projfield.js";
+import {peek} from "../core/derived.js";
 
-const $=s=>document.querySelector(s);
+const $=s=>document.querySelector(s);   // the mode's own #projpanel controls and the right column's error/memory tab bodies
 const wire=(sel,ev,fn)=>{const el=$(sel);if(el)el[ev]=fn;};   // the panel markup is optional; never throw at boot
 
-const cam=makeCamera(.5,.6);                 // independent camera (pitch,yaw) for the project 3D pane
-let pview=[makeView(),makeView()];           // per-pane zoom+pan: [0]=3D left, [1]=UV right
+let ctx=null, store=null, session=null, shell=null;   // handed in at init
+const split=createSplitPanes({pitch:.5,yaw:.6});      // 3D left / UV right, both views in canvas px
+const schedule=()=>shell.schedule();
 let projFocus=null;                          // {pivot:[x,y,z], radius} -- re-centres + fits the 3D pane
 let projOffset=0;                            // normal offset slider, -100..100 -> +-3 voxel-widths
 let probe=null;                              // {rc, Q:[x,y,z]} (absolute world query; srcT derived per draw)
@@ -26,32 +32,17 @@ let cellVis=false;                           // cells as method-colored cubes
 let filledGeo=false;                         // shaded solid triangles (depth-sorted) vs wireframe
 let focusArm=false;                          // armed: next 3D drag is a box-select to re-pivot/zoom
 let projSelRect=null;                        // {x0,y0,x1,y1} live rubber-band (CSS px, canvas-relative)
-let rTab="timeline";                         // right-column tab: timeline | error | memory
 let projHistData=null, projOffData=null;     // {vals,metric,max} for the two spectrum charts
 let _pv=null;                                // last draw's view transform (probe/gizmo hit-testing)
-let pdrag=null;                              // active pointer drag
-let active=false;                            // this mode is the one on screen (drives the tab chrome)
+let pdrag=null;                              // a special pointer drag: box-select or gizmo axis (navigation is the split's)
+let active=false;                            // this mode is the one on screen (gates the offset animation)
 let projAnim=false, projAmp=100, projFreq=0.3, _projRAF=null, _projT0=0;   // cosine offset animation
 
-function ensureProjDecoded(){
-  for(const key in M.atlasCharts){ const a=M.atlasCharts[key], P=a&&a.proj;
-    if(!P||P._bs===2||!P.raw)continue;
-    try{ decodeProj(P,P.raw); P._bs=2; }
-    catch(err){ P._bs=0; P.raw=null; console.error("projassets decode failed",key,err); } }
-}
-
-function setRTab(name){ rTab=name; const on=active;
-  const tabs=$("#rtabs"); if(tabs)tabs.style.display=on?"flex":"none";
-  const showErr=on&&name==="error", showMem=on&&name==="memory", showTL=!on||name==="timeline";
-  const set=(id,v)=>{const el=$(id);if(el)el.style.display=v?"":"none";};
-  set("#rtimeline",showTL); set("#rhist",showErr); set("#rmem",showMem);
-  const tog=(id,v)=>{const b=$(id);if(b)b.classList.toggle("on",v);};
-  tog("#tabTL",showTL); tog("#tabERR",showErr); tog("#tabMEM",showMem);
-  if(showErr)drawProjHists(); if(showMem)renderMem(); }
 function drawProjHists(){ drawSpectrum("histc","histlbl",projHistData); drawSpectrum("histoff","histofflbl",projOffData); }
+// The right column's tab bodies are refreshed inside the draw, before and after the sample pass
+function syncTabBodies(){ if(shell.rightTab==="error")drawProjHists(); else if(shell.rightTab==="memory")renderMem(); }
 
 // ---- memory breakdown: the projection field's runtime footprint (what you'd actually store/ship) ----
-function fmtB(b){ return b<1024?b+" B":b<1048576?(b/1024).toFixed(1)+" KiB":(b/1048576).toFixed(2)+" MiB"; }
 const _memCache=new WeakMap();   // P -> static field-size breakdown (assets are immutable once decoded)
 function chartMem(P){ let m=_memCache.get(P); if(m)return m;
   let tril=P.Uprime.length*4, vtilde=P.Vtilde.length*4, sdf=0,prim=0,hdr=0,menu=0,sdfCells=0,sdfCorners=0;
@@ -65,12 +56,12 @@ function chartMem(P){ let m=_memCache.get(P); if(m)return m;
   m={tril,vtilde,sdf,prim,hdr,menu,cells:P.cells.size,sdfCells,sdfCorners,ndof:P.Uprime.length/2};
   _memCache.set(P,m); return m; }
 function renderMem(){ const el=$("#rmem"); if(!el)return;
-  const charts=[]; for(const key in M.atlasCharts){const a=M.atlasCharts[key]; if(a&&a.proj&&a.proj._bs===2)charts.push(a);}
+  const charts=[]; for(const key in store.atlasCharts){const a=store.atlasCharts[key]; if(a&&a.proj&&hasAssets(a.proj))charts.push(a);}
   if(!charts.length){ el.innerHTML='<h2>memory</h2><div class="memlbl">projection assets not loaded yet</div>'; return; }
   let tril=0,sdf=0,prim=0,hdr=0,menu=0,vtilde=0,cells=0,sdfCells=0,sdfCorners=0,ndof=0,newt=0,newtRes2=0;
   for(const a of charts){ const m=chartMem(a.proj);
     tril+=m.tril;sdf+=m.sdf;prim+=m.prim;hdr+=m.hdr;menu+=m.menu;vtilde+=m.vtilde;cells+=m.cells;sdfCells+=m.sdfCells;sdfCorners+=m.sdfCorners;ndof+=m.ndof;
-    const T=a.surfTex; if(T){newt+=T.res*T.res*25; newtRes2=T.res;} }   // newton atlas: 3 float N + 3 float P + 1 byte cov / texel
+    const T=peek(a,"surfTex"); if(T){newt+=T.res*T.res*25; newtRes2=T.res;} }   // newton atlas: 3 float N + 3 float P + 1 byte cov / texel
   const field=tril+sdf+prim+hdr, barMax=Math.max(tril,sdf,prim,hdr,menu,vtilde,newt,1);
   const row=(lbl,b,col)=>`<div class="memrow"><span>${lbl}</span><span class="memv">${fmtB(b)} · ${(100*b/field).toFixed(0)}%</span><div class="membar"><i style="width:${(100*b/barMax).toFixed(1)}%;background:${col}"></i></div></div>`;
   const tot=(lbl,b)=>`<div class="memrow tot"><span>${lbl}</span><span class="memv">${fmtB(b)}</span><div class="membar"></div></div>`;
@@ -127,14 +118,14 @@ function drawProbeCell(ctx,PB,p3,X3,Y3,k0){ const P=PB.rc.proj,dc=PB.dc; if(!dc|
   const pm=P.cellPmin,cw=1/P.cellS,[i,j,k]=dc.cellIjk,col=PM_COL[dc.chosen]||"#888";
   strokeBox(ctx,boxCorners([pm[0]+i*cw,pm[1]+j*cw,pm[2]+k*cw],cw,p3,X3,Y3),col,k0,2); }
 // projection field: draw each baked cell (on the DECOUPLED cell grid) as a wireframe cube colored by method.
-function drawCellMethods(ctx,rc,p3,X3,Y3,k0){ const P=rc.proj; if(!P||P._bs!==2||!P.cells)return;
+function drawCellMethods(ctx,rc,p3,X3,Y3,k0){ const P=rc.proj; if(!hasAssets(P)||!P.cells)return;
   const pm=P.cellPmin,cw=1/P.cellS,ny=P.cellN[1],nz=P.cellN[2];
   P.cells.forEach((cell,vf)=>{ const k=vf%nz,t=(vf/nz)|0,j=t%ny,i=(t/ny)|0,col=PM_COL[cell.method]||"#888";
     const o=[pm[0]+i*cw,pm[1]+j*cw,pm[2]+k*cw];
     strokeBox(ctx,boxCorners(o,cw,p3,X3,Y3),col+"99",k0,1);
     const cs=p3(o[0]+0.5*cw,o[1]+0.5*cw,o[2]+0.5*cw);                                 // center dot (method color)
     marker(ctx,X3(cs),Y3(cs),1.6,col,k0); }); }
-function drawSdfField(ctx,rc,p3,X3,Y3,k0,mode){ const P=rc.proj; if(!P||P._bs!==2||!P.cells)return;
+function drawSdfField(ctx,rc,p3,X3,Y3,k0,mode){ const P=rc.proj; if(!hasAssets(P)||!P.cells)return;
   const vw=1/P.s,doS=(mode==="scalar"||mode==="both"),doV=(mode==="vec"||mode==="both");
   P.cells.forEach((cell,vf)=>{ const p=cell.menuParams[2]; if(!p||p.length<4)return;   // only cells with an inline sdf grid
     const cb=cellBoxOf(P,vf),o=cb.o,cw=cb.cw,cx=p[0]|0,cy=p[1]|0,cz=p[2]|0,ni=[Math.max(1,cx-1),Math.max(1,cy-1),Math.max(1,cz-1)];
@@ -156,7 +147,7 @@ function scatterPoints(rc,isMain,hz,offW){
       pts.push({P:[C[0]+offW*nrm[3*t],C[1]+offW*nrm[3*t+1],C[2]+offW*nrm[3*t+2]],C,t,id:t}); }
     return pts; }
   let mn,ex; const P=rc.proj;
-  if(P&&P._bs===2&&P.cellPmin){ const cw=1/P.cellS; mn=P.cellPmin.slice(); ex=[P.cellN[0]*cw,P.cellN[1]*cw,P.cellN[2]*cw]; }
+  if(hasAssets(P)&&P.cellPmin){ const cw=1/P.cellS; mn=P.cellPmin.slice(); ex=[P.cellN[0]*cw,P.cellN[1]*cw,P.cellN[2]*cw]; }
   else{ mn=[1e30,1e30,1e30]; let mx=[-1e30,-1e30,-1e30];
     for(let i=0;i<rest.length;i+=3)for(let d=0;d<3;d++){const v=rest[i+d];if(v<mn[d])mn[d]=v;if(v>mx[d])mx[d]=v;}
     ex=[mx[0]-mn[0],mx[1]-mn[1],mx[2]-mn[2]]; }
@@ -173,27 +164,27 @@ function scatterPoints(rc,isMain,hz,offW){
   return pts; }
 
 function draw(v){
-  const mctx=v.mctx, W=v.w, H=v.h, midX=W/2;
+  const mctx=v.mctx, W=v.w, H=v.h, midX=W/2, pview=split.views, cam=split.cam;
   v.clear();                                            // full-redraw mode: always draws something
   if(v.glctx)resizeAndClear(v.glctx,v.mesh.width,v.mesh.height);
-  ensureProjDecoded();                                  // a chart's /bin can land after enter()
-  const FR=curFrames(); if(M.playhead>=FR.length)M.playhead=Math.max(0,FR.length-1);
-  loadFrameBin(FR[M.playhead]);                         // renderAll's lazy per-frame geometry fetch
+  syncTabBodies();                                      // the tab bodies exist even while the atlas is still loading
+  const FR=curFrames(store,session); if(session.playhead>=FR.length)session.playhead=Math.max(0,FR.length-1);
+  requestPayload(FR[session.playhead],"frame");                         // renderAll's lazy per-frame geometry fetch
   const msg=t=>{mctx.fillStyle=UI.muted;mctx.font="13px monospace";mctx.fillText(t,20,30);};
-  const AC=M.atlasCharts;
-  if(!AC||!AC[0]||!M.atlas||!M.atlas.uv){msg("loading packed atlas…");return;}
+  const AC=store.atlasCharts;
+  if(!AC||!AC[0]||!store.atlas||!store.atlas.uv){msg("loading packed atlas…");return;}
   // ready charts = those whose topo (rest+F), field operator, and corner-U bundle have all arrived
   const ready=[];
-  for(const key in AC){const a=AC[key],tp=a.topo,topo=M.topo[tp],fld=M.field[tp];
-    if(topo&&topo.F&&fld&&fld._bs===2&&fld.nrm&&a._bs===2&&a.U&&a.pmin) ready.push({ci:+key,a,tp,topo,fld,proj:a.proj});}
+  for(const key in AC){const a=AC[key],tp=a.topo,topo=store.topo[tp],fld=store.field[tp];
+    if(topo&&topo.F&&fld&&isReady(fld)&&fld.nrm&&isReady(a)&&a.U&&a.pmin) ready.push({ci:+key,a,tp,topo,fld,proj:a.proj});}
   if(!ready.length){msg("loading field operators…");return;}
-  const projReady=ready.some(r=>r.proj&&r.proj._bs===2);       // debug assets (U'/SDF/cells) available?
+  const projReady=ready.some(r=>hasAssets(r.proj));       // debug assets (U'/SDF/cells) available?
   const useMetric=projReady&&cfg.colorBy!=="drift";
   const mainRC=ready.find(r=>r.ci===0)||ready[0];
-  const XF=(M.xfer.fine&&M.xfer.fine.xform)?M.xfer.fine.xform:null;
+  const XF=(store.xfer.fine&&store.xfer.fine.xform)?store.xfer.fine.xform:null;
   const toFin=(ch,q)=>(XF&&3*ch+2<XF.length)?[q[0]*XF[3*ch]+XF[3*ch+1],q[1]*XF[3*ch]+XF[3*ch+2]]:q;
   const voxW=mainRC.a.gs?1/mainRC.a.gs:1, offW=(projOffset/100)*3*voxW;   // uniform world offset (all charts share the grid scale)
-  const hz=(M.hoist[0]&&M.hoist[0].hoisted)?M.hoist[0].hoisted:null;      // main-chart kept filter (hoisted faces live in islands)
+  const hz=(store.hoist[0]&&store.hoist[0].hoisted)?store.hoist[0].hoisted:null;      // main-chart kept filter (hoisted faces live in islands)
   // ---- per-chart samples: centroid on-surface + offset off-surface, both projected through THAT chart's field ----
   let maxDrift=1e-12,sumDrift=0,nd=0,nsamp=0,maxMetric=1e-12,maxOff=1e-12;
   for(const rc of ready){const {ci,a}=rc;
@@ -202,14 +193,16 @@ function draw(v){
     rc.toA=toA; rc.samp=[];
     for(const pt of scatterPoints(rc,isMain,hz,offW)){
       let {P,C,t,id}=pt;
-      if(C===null){const ch=closestUV(rc,P,false);C=ch.foot;t=ch.tri;}     // AABB scatter: resolve on-surface anchor + nearest tri
+      if(C===null){ if(!hasAssets(rc.proj))continue;                           // AABB scatter needs the baked truth
+        const ch=closestUV(rc,P,false);C=ch.foot;t=ch.tri;}                  // resolve on-surface anchor + nearest tri
       const Rp=gateReadPoint(rc,P);                                       // GATE: cell by where P lands
       const rl=readAtField(rc,C,t), pl=readAtField(rc,Rp,t); if(!rl||!pl)continue;
-      const ruv=(rc.proj&&rc.proj._bs===2)?toA(closestUV(rc,P,false).uv):toA(rl);
+      const ruv=hasAssets(rc.proj)?toA(closestUV(rc,P,false).uv):toA(rl);
       const puv=toA(pl),dr=Math.hypot(puv[0]-ruv[0],puv[1]-ruv[1]);
       if(dr>maxDrift)maxDrift=dr; sumDrift+=dr; nd++;
       // "how off surface am I": world distance from the READ/landing point to the true surface (0 = on surface).
-      const off=(rc.proj&&rc.proj._bs===2)?(function(){const ft=closestUV(rc,Rp,false).foot;return Math.hypot(Rp[0]-ft[0],Rp[1]-ft[1],Rp[2]-ft[2]);})()/voxW:0;
+      const off=hasAssets(rc.proj)
+        ?(function(){const ft=closestUV(rc,Rp,false).foot;return Math.hypot(Rp[0]-ft[0],Rp[1]-ft[1],Rp[2]-ft[2]);})()/voxW:0;
       if(off>maxOff)maxOff=off;
       const sp={C,P,Rp,ruv,puv,dr,off,t,id};
       if(useMetric){const mm=sampleMetric(rc,sp); if(mm){sp.mv=mm.v;sp.mi=mm.mi;if(mm.v>maxMetric)maxMetric=mm.v;}}
@@ -224,7 +217,7 @@ function draw(v){
     useMetric?turbo(Math.min(1,(sp.mv||0)/maxMetric)):turbo(Math.min(1,sp.dr/maxDrift));
   // free probe: absolute world Q (moved by the gizmo); source tri = nearest surface tri; full decomposition.
   let PB=null;
-  if(probe&&probe.rc&&probe.rc.proj&&probe.rc.proj._bs===2){ const rc=probe.rc,Q=probe.Q;
+  if(probe&&probe.rc&&hasAssets(probe.rc.proj)){ const rc=probe.rc,Q=probe.Q;
     const dc=decompose(rc,Q,true); if(dc)PB={rc,Q,dc}; }
   // resolve the clicked sample {ci,id} to the live sample in this frame (for highlighting).
   let selSp=null; if(selSample)for(const rc of ready){ if(rc.ci!==selSample.ci)continue;
@@ -283,7 +276,7 @@ function draw(v){
   _pv={p3,X3,Y3,kx:_kx,tx:_tx,ty:_ty,ready,rect:v.mesh.getBoundingClientRect(),midX,
        scr:P=>{const s=p3(P[0],P[1],P[2]);return [_tx+_kx*X3(s), _ty+_kx*Y3(s)];}};   // world->CSS px for gizmo hit-test
   // ---- RIGHT: whole packed atlas, tinted by chart; per-chart proj dots (real=blue, off-surface=warm) + drift ----
-  const AU=M.atlas.uv,ACH=M.atlas.chart,ATR=M.atlas.tris;
+  const AU=store.atlas.uv,ACH=store.atlas.chart,ATR=store.atlas.tris;
   const atlUV=vi=>toFin(ACH[vi]||0,[AU[2*vi],AU[2*vi+1]]);   // backdrop vert, in the same frame as the samples
   let ab=[1e30,1e30,-1e30,-1e30];for(let vi=0;vi<AU.length/2;vi++){const q=atlUV(vi),x=q[0],y=q[1];if(x<ab[0])ab[0]=x;if(y<ab[1])ab[1]=y;if(x>ab[2])ab[2]=x;if(y>ab[3])ab[3]=y;}
   const paneW=W-midX,aw=ab[2]-ab[0]||1,ah=ab[3]-ab[1]||1,SU=Math.min(paneW-48,H-48)/Math.max(aw,ah);
@@ -324,9 +317,7 @@ function draw(v){
   if(projSelRect){const r=projSelRect,x=Math.min(r.x0,r.x1),y=Math.min(r.y0,r.y1),w=Math.abs(r.x1-r.x0),h=Math.abs(r.y1-r.y0);   // box-select rubber band
     mctx.fillStyle="rgba(90,170,225,.12)";mctx.fillRect(x,y,w,h);mctx.strokeStyle="rgba(90,170,225,.9)";mctx.lineWidth=1;mctx.strokeRect(x,y,w,h);}
   if(focusArm&&!projSelRect){mctx.fillStyle="#5aa5e0";mctx.font="12px monospace";mctx.fillText("drag a box in the 3D view to focus",12,H-30);}
-  const rh=$("#rhist"), rm=$("#rmem");
-  if(rTab==="error"&&rh&&rh.style.display!=="none")drawProjHists();   // refresh the spectrum charts with this frame's samples
-  else if(rTab==="memory"&&rm&&rm.style.display!=="none")renderMem();  // keep the newton-atlas line live
+  syncTabBodies();                                 // this frame's samples; keeps the newton-atlas line live
 }
 
 function updateProbeBtn(){ const b=$("#probebtn"); if(!b)return;
@@ -351,119 +342,102 @@ function focusBox(r){ if(!_pv||!_pv.ready)return; const xa=Math.min(r.x0,r.x1),x
   for(const rc of _pv.ready){const rest=rc.topo.rest; for(let i=0;i<rest.length;i+=3){const p=[rest[i],rest[i+1],rest[i+2]],q=_pv.scr(p);
     if(q[0]>=xa&&q[0]<=xb&&q[1]>=ya&&q[1]<=yb){sx+=p[0];sy+=p[1];sz+=p[2];++n;pts.push(p);}}}
   if(!n)return; const piv=[sx/n,sy/n,sz/n]; let rad=0; for(const p of pts){const d=Math.hypot(p[0]-piv[0],p[1]-piv[1],p[2]-piv[2]);if(d>rad)rad=d;}
-  projFocus={pivot:piv,radius:Math.max(rad,1e-6)}; pview[0]=makeView(); schedule(); }
+  projFocus={pivot:piv,radius:Math.max(rad,1e-6)}; split.resetView(0); schedule(); }
 function placeProbe(cx,cy){ if(!_pv)return; const {ready}=_pv; let best=null,bd=1e30;
   for(const rc of ready)for(const sp of (rc.samp||[])){const q=_pv.scr(sp.C),dd=(q[0]-cx)**2+(q[1]-cy)**2;if(dd<bd){bd=dd;best={rc,sp};}}
   if(!best||bd>60*60)return; const {rc,sp}=best,t=sp.t,nrm=rc.fld.nrm,vw=rc.proj?1/rc.proj.s:0;
   const Q=[sp.C[0]+0.5*vw*nrm[3*t], sp.C[1]+0.5*vw*nrm[3*t+1], sp.C[2]+0.5*vw*nrm[3*t+2]];
   probe={rc,Q}; updateProbeBtn(); schedule(); }
 
-function projTick(){ if(!projAnim||!active||!M.done){_projRAF=null;return;}
+function projTick(){ if(!projAnim||!active||!store.done){_projRAF=null;return;}
   const t=(performance.now()-_projT0)/1000; projOffset=projAmp*Math.cos(2*Math.PI*projFreq*t);
   const sl=$("#projoff"); if(sl)sl.value=Math.round(projOffset); schedule(); _projRAF=requestAnimationFrame(projTick); }
 function stopProjAnim(){ projAnim=false; _projRAF=null; const b=$("#projanim"); if(b){b.textContent="▶ animate";b.classList.remove("on");} }
 
-wire("#scatter","onchange",e=>{scatterMode=e.target.value;selSample=null;updateMirrorBtn();schedule();});
-wire("#tabTL","onclick",()=>setRTab("timeline"));
-wire("#tabERR","onclick",()=>setRTab("error"));
-wire("#tabMEM","onclick",()=>setRTab("memory"));
-wire("#projoff","oninput",e=>{stopProjAnim();projOffset=parseFloat(e.target.value)||0;schedule();});   // manual offset (stops anim)
-// debug-mode controls -- these write the MATH's config (projfield.cfg), not a view-local copy
-wire("#dbggate","onchange",e=>{cfg.gate=e.target.value;schedule();});
-wire("#dbgfield","onchange",e=>{cfg.field=e.target.value;schedule();});
-wire("#dbgcolor","onchange",e=>{cfg.colorBy=e.target.value;schedule();});
-wire("#probebtn","onclick",()=>{ if(probe){probe=null;probeArmed=false;} else {probeArmed=!probeArmed;} updateProbeBtn(); schedule(); });
-wire("#mirrorbtn","onclick",()=>{ const s=findSel(); if(s){probe={rc:s.rc,Q:s.sp.P.slice()};probeArmed=false;updateProbeBtn();schedule();} });
-wire("#cellvis","onchange",e=>{cellVis=e.target.checked;schedule();});
-wire("#filledgeo","onchange",e=>{filledGeo=e.target.checked;schedule();});
-wire("#sdfvis","onchange",e=>{sdfVis=e.target.value;schedule();});
-wire("#sdfiter","onchange",e=>{cfg.sdfIter=e.target.checked;const s=$("#sdfitersub");if(s)s.classList.toggle("on",cfg.sdfIter);schedule();});
-wire("#sdfdistol","oninput",e=>{cfg.sdfDisTol=parseFloat(e.target.value)||0.25;if(cfg.sdfIter)schedule();});
-wire("#sdfitera","oninput",e=>{cfg.sdfIterA=parseFloat(e.target.value)||0.5;if(cfg.sdfIter)schedule();});
-wire("#sdfitern","oninput",e=>{cfg.sdfIterN=parseInt(e.target.value)||8;if(cfg.sdfIter)schedule();});
-wire("#newton","onchange",e=>{cfg.newtRef=e.target.checked;const s=$("#newtonsub");if(s)s.classList.toggle("on",cfg.newtRef);schedule();});
-wire("#newteps","oninput",e=>{cfg.newtThresh=parseFloat(e.target.value)||0.01;if(cfg.newtRef)schedule();});
-wire("#newtit","oninput",e=>{cfg.newtIterN=parseInt(e.target.value)||8;if(cfg.newtRef)schedule();});
-wire("#newtres","onchange",e=>{cfg.newtRes=parseInt(e.target.value)||1024;if(cfg.newtRef)schedule();});   // res change -> surfTex rebuilds on next refine
-wire("#sampdraw","onchange",e=>{sampDraw=e.target.value;schedule();});
-wire("#focusbtn","onclick",()=>{focusArm=!focusArm;const b=$("#focusbtn");if(b)b.classList.toggle("on",focusArm);});
-wire("#projanim","onclick",e=>{ projAnim=!projAnim; e.target.textContent=projAnim?"⏸ pause":"▶ animate"; e.target.classList.toggle("on",projAnim);
-  if(projAnim){_projT0=performance.now(); if(!_projRAF)_projRAF=requestAnimationFrame(projTick);} else _projRAF=null; });
-wire("#projamp","oninput",e=>{const v=parseFloat(e.target.value); if(isFinite(v))projAmp=Math.max(0,Math.min(100,v));});
-wire("#projfreq","oninput",e=>{const v=parseFloat(e.target.value); if(isFinite(v)&&v>0)projFreq=v;});
-function zoomPane(p,dir){ if(!active)return;
-  const mc=$("#mesh"); if(!mc)return; const r=mc.getBoundingClientRect(),my=r.height*0.5;
-  const v=pview[p], mx=(p===0?r.width*0.25:r.width*0.75);
-  const nk=Math.max(0.2,Math.min(60,v.k*(dir>0?1.3:1/1.3))),ef=nk/v.k;
-  v.x=mx-ef*(mx-v.x); v.y=my-ef*(my-v.y); v.k=nk; schedule(); }
-for(const [sel,p,d] of [["#zLp",0,1],["#zLm",0,-1],["#zRp",1,1],["#zRm",1,-1]]){
-  const b=$(sel); if(b)b.addEventListener("click",()=>zoomPane(p,d)); }
-(function dragPanel(){ const pan=$("#projpanel"),hd=pan&&pan.querySelector(".hd"); if(!hd)return; let d=null;
-  hd.addEventListener("pointerdown",e=>{const cs=getComputedStyle(pan);
-    d={sx:e.clientX,sy:e.clientY,l:parseFloat(cs.left)||0,t:parseFloat(cs.top)||0};hd.setPointerCapture(e.pointerId);e.preventDefault();});
-  hd.addEventListener("pointermove",e=>{if(!d)return;pan.style.left=(d.l+e.clientX-d.sx)+"px";pan.style.top=(d.t+e.clientY-d.sy)+"px";pan.style.right="auto";});
-  hd.addEventListener("pointerup",()=>{d=null;}); })();
-
-const projPane=(clientX,rect)=>(clientX-rect.left)<rect.width/2?0:1;   // 0=3D left, 1=UV right
-function showZoomBtns(on){ for(const sel of ["#zoomL","#zoomR"]){const el=$(sel);if(el)el.style.display=on?"flex":"none";} }
+function wirePanel(){
+  wire("#scatter","onchange",e=>{scatterMode=e.target.value;selSample=null;updateMirrorBtn();schedule();});
+  wire("#projoff","oninput",e=>{stopProjAnim();projOffset=parseFloat(e.target.value)||0;schedule();});   // manual offset (stops anim)
+  // debug-mode controls -- these write the MATH's config (projfield.cfg), not a view-local copy
+  wire("#dbggate","onchange",e=>{cfg.gate=e.target.value;schedule();});
+  wire("#dbgfield","onchange",e=>{cfg.field=e.target.value;schedule();});
+  wire("#dbgcolor","onchange",e=>{cfg.colorBy=e.target.value;schedule();});
+  wire("#probebtn","onclick",()=>{ if(probe){probe=null;probeArmed=false;} else {probeArmed=!probeArmed;} updateProbeBtn(); schedule(); });
+  wire("#mirrorbtn","onclick",()=>{ const s=findSel(); if(s){probe={rc:s.rc,Q:s.sp.P.slice()};probeArmed=false;updateProbeBtn();schedule();} });
+  wire("#cellvis","onchange",e=>{cellVis=e.target.checked;schedule();});
+  wire("#filledgeo","onchange",e=>{filledGeo=e.target.checked;schedule();});
+  wire("#sdfvis","onchange",e=>{sdfVis=e.target.value;schedule();});
+  wire("#sdfiter","onchange",e=>{cfg.sdfIter=e.target.checked;const s=$("#sdfitersub");if(s)s.classList.toggle("on",cfg.sdfIter);schedule();});
+  wire("#sdfdistol","oninput",e=>{cfg.sdfDisTol=parseFloat(e.target.value)||0.25;if(cfg.sdfIter)schedule();});
+  wire("#sdfitera","oninput",e=>{cfg.sdfIterA=parseFloat(e.target.value)||0.5;if(cfg.sdfIter)schedule();});
+  wire("#sdfitern","oninput",e=>{cfg.sdfIterN=parseInt(e.target.value)||8;if(cfg.sdfIter)schedule();});
+  wire("#newton","onchange",e=>{cfg.newtRef=e.target.checked;const s=$("#newtonsub");if(s)s.classList.toggle("on",cfg.newtRef);schedule();});
+  wire("#newteps","oninput",e=>{cfg.newtThresh=parseFloat(e.target.value)||0.01;if(cfg.newtRef)schedule();});
+  wire("#newtit","oninput",e=>{cfg.newtIterN=parseInt(e.target.value)||8;if(cfg.newtRef)schedule();});
+  wire("#newtres","onchange",e=>{cfg.newtRes=parseInt(e.target.value)||1024;if(cfg.newtRef)schedule();});   // res change -> surfTex rebuilds on next refine
+  wire("#sampdraw","onchange",e=>{sampDraw=e.target.value;schedule();});
+  wire("#focusbtn","onclick",()=>{focusArm=!focusArm;const b=$("#focusbtn");if(b)b.classList.toggle("on",focusArm);});
+  wire("#projanim","onclick",e=>{ projAnim=!projAnim; e.target.textContent=projAnim?"⏸ pause":"▶ animate"; e.target.classList.toggle("on",projAnim);
+    if(projAnim){_projT0=performance.now(); if(!_projRAF)_projRAF=requestAnimationFrame(projTick);} else _projRAF=null; });
+  wire("#projamp","oninput",e=>{const v=parseFloat(e.target.value); if(isFinite(v))projAmp=Math.max(0,Math.min(100,v));});
+  wire("#projfreq","oninput",e=>{const v=parseFloat(e.target.value); if(isFinite(v)&&v>0)projFreq=v;});
+  split.wireZoomButtons(()=>shell.stageView().mesh,schedule);
+  const pan=$("#projpanel"),hd=pan&&pan.querySelector(".hd"); if(hd)makeDraggable(pan,hd);
+}
 
 export const mode={
   id:"project", label:"projection",
   icon:`<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/>
         <path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></svg>`,
-  chrome:{ribbon:0,transport:0,right:1,inset:0,legend:0,panel:"#projpanel"},
+  chrome:{ribbon:0,transport:0,right:1,inset:0,legend:0,zoom:1,rightTabs:1,panel:"#projpanel"},   // zoom pads shown
   avail:m=>m.done,
+  init(c){ctx=c;store=c.store;session=c.session;shell=c.shell;wirePanel();},
 
-  enter(){ active=true;
-    ensureProjDecoded();                                   // deviation #3: this mode owns the cell schema
-    M.inspect=null; M.playhead=Math.max(0,M.frames.length-1);   // the old proj entry jumped to the last frame
-    setRTab("error"); showZoomBtns(true);
+  enter(){ active=true; split.active=true;
+    session.inspect=null; session.playhead=Math.max(0,session.frames.length-1);
+    shell.rightTab="error";
     updateProbeBtn(); updateMirrorBtn(); schedule(); },
-  exit(){ stopProjAnim(); active=false; setRTab("timeline"); showZoomBtns(false); },
+  exit(){ stopProjAnim(); active=false; split.active=false; shell.rightTab="timeline"; },
 
   draw,
 
   onPointer(type,e,v){
     const r=v.mesh.getBoundingClientRect();
-    if(type==="down"){ const pi=projPane(e.clientX,r);      // left=rotate(3D)/shift=pan, right=pan
+    if(type==="down"){ const pi=split.paneOf(v.mesh,e.clientX);
       if(pi===0){ const cx=e.clientX-r.left,cy=e.clientY-r.top;
-        if(focusArm){pdrag={pi,x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,rect:true};
+        if(focusArm){pdrag={rect:true};
           projSelRect={x0:cx,y0:cy,x1:cx,y1:cy};try{v.mesh.setPointerCapture(e.pointerId);}catch(_){}return;}   // box-select drag
         if(probeArmed){placeProbe(cx,cy);probeArmed=false;updateProbeBtn();return;}   // armed: this click drops the probe
         if(probe&&_pv&&_pv.scr){const L=gizmoL(),Qs=_pv.scr(probe.Q);let ax=-1,hd=13;  // else grab a gizmo axis?
           for(let a=0;a<3;a++){const ev=[0,0,0];ev[a]=1;const es=_pv.scr([probe.Q[0]+L*ev[0],probe.Q[1]+L*ev[1],probe.Q[2]+L*ev[2]]);
             const d=distPtSeg(cx,cy,Qs,es);if(d<hd){hd=d;ax=a;}}
-          if(ax>=0){pdrag={pi,x:e.clientX,y:e.clientY,gizmo:ax};try{v.mesh.setPointerCapture(e.pointerId);}catch(_){}return;}}}
-      pdrag={pi,x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,rot:(pi===0&&!e.shiftKey)};   // else navigate normally
-      try{v.mesh.setPointerCapture(e.pointerId);}catch(_){}
+          if(ax>=0){pdrag={gizmo:ax,x:e.clientX,y:e.clientY};try{v.mesh.setPointerCapture(e.pointerId);}catch(_){}return;}}}
+      split.onPointer("down",e,v);                               // else navigate normally
       return; }
 
-    if(type==="move"){ if(!pdrag)return;
-      const dx=e.clientX-pdrag.x,dy=e.clientY-pdrag.y;pdrag.x=e.clientX;pdrag.y=e.clientY;
-      if(pdrag.rect){projSelRect.x1=e.clientX-r.left;projSelRect.y1=e.clientY-r.top;schedule();return;}
-      if(pdrag.gizmo!=null){ if(pdrag.gizmo>=0&&probe&&_pv&&_pv.scr){const a=pdrag.gizmo,ev=[0,0,0];ev[a]=1;const L=gizmoL();
+    if(type==="move"){
+      if(pdrag&&pdrag.rect){projSelRect.x1=e.clientX-r.left;projSelRect.y1=e.clientY-r.top;schedule();return;}
+      if(pdrag&&pdrag.gizmo!=null){ const dx=e.clientX-pdrag.x,dy=e.clientY-pdrag.y;pdrag.x=e.clientX;pdrag.y=e.clientY;
+        if(pdrag.gizmo>=0&&probe&&_pv&&_pv.scr){const a=pdrag.gizmo,ev=[0,0,0];ev[a]=1;const L=gizmoL();
           const Qs=_pv.scr(probe.Q),es=_pv.scr([probe.Q[0]+L*ev[0],probe.Q[1]+L*ev[1],probe.Q[2]+L*ev[2]]);
           const dex=es[0]-Qs[0],dey=es[1]-Qs[1],den=dex*dex+dey*dey||1,t=L*(dx*dex+dy*dey)/den;
           probe.Q[a]+=t;schedule();} return;}
-      if(pdrag.rot)cam.orbit(dx,dy); else {pview[pdrag.pi].x+=dx;pview[pdrag.pi].y+=dy;}
-      schedule(); return; }
+      if(split.onPointer("move",e,v))schedule(); return; }
 
     if(type==="up"||type==="cancel"){
       if(pdrag&&pdrag.rect){ if(projSelRect)focusBox(projSelRect); projSelRect=null;focusArm=false;
         const b=$("#focusbtn");if(b)b.classList.remove("on");pdrag=null;schedule();return; }   // finalize box-select
+      if(pdrag){pdrag=null;v.mesh.style.cursor="grab";return;}                                  // gizmo drag ends: no pick
       // a CLICK (no drag, not a gizmo grab / probe placement) in EITHER pane -> select nearest sample
-      if(pdrag&&pdrag.gizmo==null&&!probeArmed&&Math.hypot(e.clientX-pdrag.x0,e.clientY-pdrag.y0)<4)
+      const d=split.drag;
+      if(d&&!probeArmed&&Math.hypot(e.clientX-d.x0,e.clientY-d.y0)<4)
         selectSampleAt(e.clientX-r.left,e.clientY-r.top);
-      pdrag=null;v.mesh.style.cursor="grab";return; }
+      split.onPointer(type,e,v);v.mesh.style.cursor="grab";return; }
 
-    if(type==="dblclick"){ const pi=projPane(e.clientX,r);   // reset view (+ clear focus)
-      pview[pi]=makeView(); if(pi===0){cam.rot[0]=.5;cam.rot[1]=.6;projFocus=null;} schedule(); }
+    if(type==="dblclick"){ const pi=split.paneOf(v.mesh,e.clientX);   // reset view (+ clear focus)
+      split.resetPane(pi); if(pi===0)projFocus=null; schedule(); }
   },
 
-  onWheel(e,v){ e.preventDefault();                          // per-pane cursor-anchored zoom (canvas space)
-    const r=v.mesh.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,vw=pview[mx<r.width/2?0:1];
-    const nk=Math.max(0.2,Math.min(60,vw.k*Math.exp(-e.deltaY*0.0015))),ef=nk/vw.k;
-    vw.x=mx-ef*(mx-vw.x);vw.y=my-ef*(my-vw.y);vw.k=nk;schedule(); },
+  onWheel(e,v){ split.onWheel(e,v); schedule(); },   // per-pane cursor-anchored zoom (canvas space)
 
   onKey(){}
 };

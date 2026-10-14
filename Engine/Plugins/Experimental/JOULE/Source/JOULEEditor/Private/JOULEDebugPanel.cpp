@@ -1,12 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "JOULEDebugPanel.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "EditorModule.h"
+#include "JOULE/Viz/JouleVizServer.h"
+#include "JOULEVizModule.h"
 #include "JOULE/Viz/JouleVizCapture.h"
+#include "JOULE/Viz/JouleVizHistory.h"
 #include "JOULE/Core/JouleConfig.h"
-#include "JOULE/Core/JOULE.h"
+#include "JOULECore/Internal/JOULE/Core/JOULE.h"
+#include "HAL/Platform.h"
 #include "IStructureDetailsView.h"
+#include "Internationalization/Text.h"
+#include "Misc/ScopeLock.h"
 #include "PropertyEditorModule.h"
 #include "Modules/ModuleManager.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Layout/SBox.h"
@@ -28,12 +39,16 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "Async/Async.h"
 
 #define LOCTEXT_NAMESPACE "JOULEEditor"
 
 static constexpr const TCHAR* GConfigDialogDir = TEXT("JOULE/Input");
 static constexpr const TCHAR* GConfigFileFilter = TEXT("JOULE config (*.cfg)|*.cfg");
+
+static JOULE::FJouleVizHistory& History()
+{
+	return FJOULEVizModule::Get().History();
+}
 
 void SJOULEDebugPanel::Construct(const FArguments&)
 {
@@ -95,7 +110,11 @@ void SJOULEDebugPanel::Construct(const FArguments&)
 					SNew(SButton)
 					.Text(LOCTEXT("Play", "Play"))
 					.ToolTipText(LOCTEXT("PlayTip", "Recompute this capture under the current global settings (always records a new live capture)"))
-					.IsEnabled_Lambda([this]() { return SelectedCapture.IsValid() && SelectedCapture->SourceMesh.Vertices.Num() > 0; })
+					.IsEnabled_Lambda([this]()
+					{
+						return !FJOULEEditorModule::Get().IsRunInFlight() && SelectedCapture.IsValid()
+							&& SelectedCapture->SourceMesh.Vertices.Num() > 0;
+					})
 					.OnClicked(this, &SJOULEDebugPanel::OnPlayClicked)
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)
@@ -162,19 +181,20 @@ void SJOULEDebugPanel::Construct(const FArguments&)
 		]
 	];
 
-	HistoryHandle = JOULE::FJouleVizHistory::Get().OnChanged.AddLambda([this]() { RefreshCaptures(/*bSwitchToNewest*/ true); });
+	HistoryHandle = History().OnChanged.AddLambda([this]() { RefreshCaptures(/*bSwitchToNewest*/ true); });
 	RefreshCaptures(/*bSwitchToNewest*/ false);
 }
 
+// The panel holds no run handle: closing the tab neither waits nor orphans a run the module owns
 SJOULEDebugPanel::~SJOULEDebugPanel()
 {
-	JOULE::FJouleVizHistory::Get().OnChanged.Remove(HistoryHandle);
+	History().OnChanged.Remove(HistoryHandle);
 	Server.Reset();
 }
 
 void SJOULEDebugPanel::RefreshCaptures(bool bSwitchToNewest)
 {
-	Items = JOULE::FJouleVizHistory::Get().GetCaptures();
+	Items = History().GetCaptures();
 	if (CaptureCombo.IsValid())
 	{
 		CaptureCombo->RefreshOptions();
@@ -237,7 +257,7 @@ void SJOULEDebugPanel::OnCaptureSelected(TSharedPtr<JOULE::FJouleVizCapture> Ite
 		return;
 	}
 
-	Server = MakeUnique<FJouleVizServer>(Item);
+	Server = MakeUnique<JOULE::FJouleVizServer>(Item);
 	if (!Server->IsValid())
 	{
 		JOULE_LOG(Display, Panel, "Capture server failed to start; viewer not opened");
@@ -285,7 +305,7 @@ FReply SJOULEDebugPanel::OnClearClicked()
 			SNew(STextBlock).Text(LOCTEXT("NoCapture", "Select a capture to view its recording.")));
 	}
 
-	JOULE::FJouleVizHistory::Get().Clear();
+	History().Clear();
 
 	return FReply::Handled();
 }
@@ -302,21 +322,33 @@ FReply SJOULEDebugPanel::OnReloadClicked()
 
 FReply SJOULEDebugPanel::OnPlayClicked()
 {
-	if (!SelectedCapture.IsValid() || SelectedCapture->SourceMesh.Vertices.Num() == 0)
+	FJOULEEditorModule& Module = FJOULEEditorModule::Get();
+	if (Module.IsRunInFlight() || !SelectedCapture.IsValid() || SelectedCapture->SourceMesh.Vertices.Num() == 0)
 	{
 		return FReply::Handled();
 	}
 
-	TSharedPtr<JOULE::FJouleVizCapture> Source = SelectedCapture;
+	// The capture goes into the history first, so the picker switches to it and the server streams it while the solve fills it
 	FJOULEConfig Config = FJOULEConfig::Default;
 	Config.Run.bRecordViz = true;
+	TSharedRef<JOULE::FJouleVizCapture> Capture = MakeShared<JOULE::FJouleVizCapture>();
+	Capture->Label = FString::Printf(TEXT("JOULE res=%d cuts=%d"), Config.Run.Res, Config.Run.MaxCuts);
+	Capture->SourceMesh = SelectedCapture->SourceMesh;
+	History().Add(Capture);
 
-	Async(EAsyncExecution::Thread, [Source, Config]()
-	{
-		(void)JOULE::JOULEOptimize(Source->SourceMesh, Config);
-	});
+	TSharedRef<JOULE::FJOULECancel> Cancel = MakeShared<JOULE::FJOULECancel>();
+	Module.StartRun(Capture->SourceMesh, Config, Capture, Cancel, SharedThis(this));
 
 	return FReply::Handled();
+}
+
+void SJOULEDebugPanel::OnRunFinished()
+{
+	SelectedLabel = MakeCaptureLabel(SelectedCapture);
+	if (CaptureCombo.IsValid())
+	{
+		CaptureCombo->RefreshOptions();
+	}
 }
 
 FReply SJOULEDebugPanel::OnLoadConfigClicked()

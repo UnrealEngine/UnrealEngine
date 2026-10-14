@@ -9,8 +9,9 @@
 html,body{height:100%;margin:0}
 body{background:var(--ink);color:var(--text);font-family:var(--mono);font-size:13px;
      display:flex;flex-direction:column;overflow:hidden}
-.bar{display:flex;align-items:center;gap:18px;padding:10px 16px;border-bottom:1px solid var(--line);
+.bar{display:flex;align-items:center;gap:18px;padding:10px 16px;min-height:63px;border-bottom:1px solid var(--line);
      background:linear-gradient(180deg,#10151c,#0d1014)}
+/* 63px = the height the stage layout was tuned against */
 .brand{font-weight:600;letter-spacing:.5px}
 .brand b{color:var(--cool)} .brand i{color:var(--hot);font-style:normal}
 .meta{color:var(--muted);display:flex;gap:16px;flex-wrap:wrap}

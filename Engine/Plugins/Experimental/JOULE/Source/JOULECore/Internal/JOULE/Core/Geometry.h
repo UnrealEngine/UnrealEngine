@@ -3,6 +3,7 @@
 #pragma once
 
 #include "JOULECore/Internal/JOULE/Core/MathTypes.h"
+#include "Containers/ContainerAllocationPolicies.h"
 #include "HAL/Platform.h"
 #include "Containers/Array.h"
 
@@ -13,6 +14,7 @@ namespace JOULE::Geometry
 {
 	inline constexpr double GTinyDenom = 1e-300;
 	inline constexpr int32 GClipMaxPoints = 9;
+	inline constexpr double GWellShapedAreaRel = 1e-3;
 
 	inline double TriArea3(const Vec3& A, const Vec3& B, const Vec3& C)
 	{

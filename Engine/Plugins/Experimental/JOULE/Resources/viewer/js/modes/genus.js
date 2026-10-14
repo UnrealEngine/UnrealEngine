@@ -1,19 +1,19 @@
 "use strict";
-
-import {M, schedule} from "../model.js";
-import {makeCamera, makeView, applyWheelZoom, fitView, pickMeshAt, radiusFrom} from "../core/math.js";
 import {resizeAndClear} from "../core/gl.js";
 import {drawVoxels} from "../components/voxelview.js";
 import {createMeshPanel, drawHealthOverlays} from "../components/meshview.js";
+import {createOrbitPane} from "../components/pane.js";
+import {createPanel, createChipStrip} from "../components/panel.js";
 import {centerLabel, hairline} from "../core/draw2d.js";
 import {buildDofMap, gridRoot, cutRects, cutQuads, leafCutDist, dijkstraCSR, bfsFlood, routeAll} from "../components/dofmap.js";
-import {PAL, hexA} from "../core/ramps.js";
+import {PAL} from "../core/ramps.js";
+import {derive} from "../core/derived.js";
 
 const NUM=new Intl.NumberFormat("en-US");
 // source stays ASCII; the glyphs the readouts print live here as escapes
 const ARROW="\u2192", MID="  \u00b7  ";
 
-// ---------- palette (documented in 02-Module-API.md) ----------
+// ---------- palette ----------
 const C_ARC="#ff3030", C_ARC_HALO="rgba(0,0,0,.6)";
 const C_GENUS_FILL="rgba(255,145,36,.30)", C_GENUS_LINE="rgba(255,145,36,.88)";
 const C_SEAM_FILL="rgba(157,107,255,.30)", C_SEAM_LINE="rgba(157,107,255,.90)";
@@ -23,9 +23,9 @@ const C_PATH="#ffd75e", C_PICKA="#4dff88", C_PICKB="#4dd2ff", C_HALO="rgba(0,229
 const C_WIRE="rgba(122,146,166,.34)";
 
 // ---------- mode-local view state ----------
-const cam=makeCamera(0.5,0.6);
-const view=makeView();
-let drag=null;                       // {x,y,x0,y0,t0,pan,moved}
+let ctx=null, store=null;            // handed in at init
+const pane=createOrbitPane({pitch:0.5,yaw:0.6});
+const schedule=()=>ctx.shell.schedule();
 let sel=-1, pinned=false;            // selected genuscut index; pinned = the user clicked a chip
 let showWire=true, showArc=true, showMembrane=true, showAllCuts=false, showLeaves=false, showOthers=true;
 let showComplex=true, showGens=true;   // the homology-complete 1-complex + its handle generators
@@ -36,15 +36,13 @@ let route=null;                      // {path,length} for the current A/B pick
 let flow=null;                       // {ea,eb,depth,max,src,phase}
 let routes=null;                     // {lengths,pathPtr,pathNodes,severed,lo,hi,ev,pairA,pairB}
 let routeMsg="click two DOFs to route the coupling path";
-let panel=null, ui=null, chipsEl=null;
-let _scr=null;                       // last draw's {ox,oy,s} -- ALL hit-testing maps through this
+let panel=null, ui=null, chips=null;
 let raf=0, animT=0;
 let drawSpectrum=null;               // components/hist.js, imported lazily (stub-guarded)
 let worker=null, workToken=0, workProgress=null;
+let activeMode=false;                // this mode is the one on screen (the RAF loop lives only then)
 
-let _pc=null,_pcSig="";
 let _rev=0;
-function pathCache(sig){if(sig!==_pcSig){_pcSig=sig;_pc={};}return _pc;}
 let _bmp=null,_bmpSig="";
 function snapStatic(canvas){
   if(!_bmp)_bmp=document.createElement("canvas");
@@ -53,9 +51,9 @@ function snapStatic(canvas){
   bx.clearRect(0,0,_bmp.width,_bmp.height);
   bx.drawImage(canvas,0,0);}
 
-function prep(ev){
-  if(ev._g&&ev._g.ev===ev)return ev._g;
-  const grid=ev.grid||M.grid||null;
+function prep(ev){ return derive(ev,"prep",[ev.grid||null,ev.mesh||null],()=>prepOf(ev)); }
+function prepOf(ev){
+  const grid=ev.grid||null;
   const m=ev.mesh||{};
   const vr=m.vrest||[], f=m.f||[], uvs=m.uv||null;
   const rest=new Float32Array(3*vr.length);
@@ -87,53 +85,44 @@ function prep(ev){
     G.memFld={leaves:null,leafdepth:null,cuts:G.memQuads,res:null};
     G.allFld={leaves:null,leafdepth:null,cuts:G.allQuads,res:null};
     G.grownFld={leaves:null,leafdepth:null,cuts:G.grownQuads,res:null};}
-  try{Object.defineProperty(ev,"_g",{value:G,enumerable:false,configurable:true});}catch(_){ev._g=G;}
   return G;}
 
-function leafBB(G){
-  if(G._lb)return G._lb;
+function leafBB(G){ return derive(G,"leafBB",[],()=>{
   let mn=[1e30,1e30,1e30],mx=[-1e30,-1e30,-1e30];
   const lb=G.grid&&G.grid.leafBox;
   if(lb)for(let i=0;i<lb.length;i++){const L=lb[i];if(!L)continue;
     for(let d=0;d<3;d++){if(L[d]<mn[d])mn[d]=L[d];if(L[3+d]>mx[d])mx[d]=L[3+d];}}
-  G._lb=mn[0]>mx[0]?null:[mn[0],mn[1],mn[2],mx[0],mx[1],mx[2]];
-  return G._lb;}
-function fitBall(G){
-  const b=meshBounds(G,G.mesh.rest);
-  const c=[(b.mn[0]+b.mx[0])/2,(b.mn[1]+b.mx[1])/2,(b.mn[2]+b.mx[2])/2];
-  let R=Math.max(radiusFrom(c,[b.mn[0],b.mn[1],b.mn[2],b.mx[0],b.mx[1],b.mx[2]]),1e-9);
-  if(showLeaves){const lb=leafBB(G);if(lb)R=Math.max(R,radiusFrom(c,lb));}
-  return {c,R};}
+  return mn[0]>mx[0]?null:[mn[0],mn[1],mn[2],mx[0],mx[1],mx[2]];});}
 
-function meshBounds(holder,rest){
-  if(holder._gbRest===rest)return holder._gb;
+function meshBounds(holder,rest){ return derive(holder,"bounds",[rest],()=>{
   let mn=[1e30,1e30,1e30],mx=[-1e30,-1e30,-1e30];
   for(let i=0;i<rest.length;i+=3)for(let d=0;d<3;d++){const c=rest[i+d];if(c<mn[d])mn[d]=c;if(c>mx[d])mx[d]=c;}
   if(mn[0]>mx[0]){mn=[0,0,0];mx=[0,0,0];}
-  holder._gb={mn,mx};holder._gbRest=rest;return holder._gb;
+  return {mn,mx};});
 }
+const bb6=b=>[b.mn[0],b.mn[1],b.mn[2],b.mx[0],b.mx[1],b.mx[2]];
 function ghostMeshes(){
   const out=[];
-  if(M.charts.length){
-    for(const c of M.charts){const t=M.topo[c.topo];
+  if(store.charts.length){
+    for(const c of store.charts){const t=store.topo[c.topo];
       if(t&&t.rest&&t.F)out.push({rest:t.rest,F:t.F,holder:t,ci:c.i});}
   }else{
-    const evs=M.genuscuts;
+    const evs=store.genuscuts;
     for(let i=0;i<evs.length;i++){
       if(i===sel)continue;
       const g=prep(evs[i]);
       if(g.mesh.F.length)out.push({rest:g.mesh.rest,F:g.mesh.F,holder:g,ev:i});}}
   return out;
 }
+// The ball the pane fits: the selected event's mesh, grown by its leaves (when shown) and the ghosted components
 function fitWith(G,ghosts){
-  const fb=fitBall(G);
-  for(const g of ghosts){const b=meshBounds(g.holder,g.rest);
-    fb.R=Math.max(fb.R,radiusFrom(fb.c,[b.mn[0],b.mn[1],b.mn[2],b.mx[0],b.mx[1],b.mx[2]]));}
-  return fb;
+  const extra=[];
+  if(showLeaves)extra.push(leafBB(G));
+  for(const g of ghosts)extra.push(bb6(meshBounds(g.holder,g.rest)));
+  return pane.ball(bb6(meshBounds(G,G.mesh.rest)),extra);
 }
 
-function prepComplex(C){
-  if(C._c)return C._c;
+function prepComplex(C){ return derive(C,"complex",[],()=>{
   const pm=C.pmin||[0,0,0], fw=C.finew||1;
   const src=C.nodes||[], n=(src.length/3)|0;
   const nodes=new Float64Array(3*n);
@@ -143,10 +132,9 @@ function prepComplex(C){
   for(let i=0;i<3*n;i+=3){cx+=nodes[i];cy+=nodes[i+1];cz+=nodes[i+2];}
   const c={nodes,segs:Int32Array.from(C.segs||[]),arcs:Int32Array.from(C.arcs||[]),
            gens:C.gens||[],cen:n?[cx/n,cy/n,cz/n]:[0,0,0],ev:C};
-  try{Object.defineProperty(C,"_c",{value:c,enumerable:false,configurable:true});}catch(_){C._c=c;}
-  return c;}
+  return c;});}
 function complexFor(G){
-  const list=M.complexes;
+  const list=store.complexes;
   if(!list||!list.length)return null;
   const b=meshBounds(G,G.mesh.rest);
   const bc=[(b.mn[0]+b.mx[0])/2,(b.mn[1]+b.mx[1])/2,(b.mn[2]+b.mx[2])/2];
@@ -195,7 +183,7 @@ function syncSel(evs){
   }
 }
 function selectEvent(i){
-  const evs=M.genuscuts;
+  const evs=store.genuscuts;
   if(i<0||i>=evs.length||i===sel)return;
   sel=i;pinned=true;
   resetForEvent(prep(evs[sel]));
@@ -276,29 +264,11 @@ function chipLabel(ev,i){
   return "genus #"+seq+(gb!=null&&ga!=null?" g"+gb+ARROW+"g"+ga:"");}
 
 function buildChips(){
-  if(!chipsEl)return;
-  const evs=M.genuscuts;
-  chipsEl.innerHTML="";
-  for(let i=0;i<evs.length;i++){
-    const b=document.createElement("button");
-    b.type="button";b.className="gchip"+(i===sel?" on":"")+(evs[i].tag==="seam"?" seam":"");
-    b.textContent=chipLabel(evs[i],i);
-    b.onclick=()=>selectEvent(i);
-    chipsEl.appendChild(b);}
-  chipsEl.style.display=evs.length?"flex":"none";}
+  if(!chips)return;
+  const evs=store.genuscuts;
+  chips.rebuild(evs.map((ev,i)=>({label:chipLabel(ev,i),on:i===sel,className:ev.tag==="seam"?"seam":"",onClick:()=>selectEvent(i)})),0);}
 
-function ensureUI(){
-  if(ui)return ui;
-  const host=document.querySelector(".stage");
-  chipsEl=document.createElement("div");
-  chipsEl.className="gchips";chipsEl.style.display="none";
-  host.appendChild(chipsEl);
-
-  const el=document.createElement("div");
-  el.className="ppanel gpanel";
-  el.style.display="none";
-  el.innerHTML=
-    '<div class="hd" data-drag>genus &middot; DOF map <span class="gsub"></span></div>'+
+const PANEL_HTML=
     '<div class="gsec">surface</div>'+
     '<div class="g2">'+
       '<label class="toggle" title="post-cut mesh wireframe"><input type="checkbox" data-t="wire" checked> wire</label>'+
@@ -345,10 +315,14 @@ function ensureUI(){
       '<div><i class="dc" style="background:#e0503a"></i>short route = suspected leak</div>'+
       '<div><i class="dc" style="background:#3399ff"></i>long route = honest detour</div>'+
     '</div>';
-  host.appendChild(el);
 
-  const q=s=>el.querySelector(s);
-  const bind=(name,fn)=>{const cb=el.querySelector('[data-t="'+name+'"]');cb.onchange=()=>{fn(cb.checked);schedule();};};
+function ensureUI(){
+  if(ui)return ui;
+  const host=ctx.shell.stage;
+  chips=createChipStrip(host);
+  const gp=createPanel(host,{title:'genus &middot; DOF map <span class="gsub"></span>',className:"gpanel",html:PANEL_HTML});
+  const el=gp.el, q=gp.q;
+  const bind=(name,fn)=>{const cb=q('[data-t="'+name+'"]');cb.onchange=()=>{fn(cb.checked);schedule();};};
   bind("wire",v=>showWire=v);
   bind("others",v=>showOthers=v);
   bind("arc",v=>showArc=v);
@@ -375,20 +349,11 @@ function ensureUI(){
   q("[data-clear]").onclick=()=>{pickA=pickB=-1;route=null;flow=null;pairIdx=-1;_rev++;
     routeMsg="click two DOFs to route the coupling path";syncAnim();syncUI();schedule();};
 
-  // drag by the header, same idiom as the mesh-health panel
-  const hd=q("[data-drag]");let dr=null;
-  hd.addEventListener("pointerdown",e=>{dr={x:e.clientX,y:e.clientY,l:el.offsetLeft,t:el.offsetTop};
-    hd.setPointerCapture(e.pointerId);e.preventDefault();});
-  hd.addEventListener("pointermove",e=>{if(!dr)return;
-    el.style.left=(dr.l+e.clientX-dr.x)+"px";el.style.top=(dr.t+e.clientY-dr.y)+"px";});
-  hd.addEventListener("pointerup",()=>{dr=null;});
-  hd.addEventListener("pointercancel",()=>{dr=null;});
-
-  ui={el,read:q("[data-read]"),sub:q(".gsub"),hist:q("[data-hist]"),
+  ui={el,panel:gp,read:q("[data-read]"),sub:q(".gsub"),hist:q("[data-hist]"),
       cb:name=>el.querySelector('[data-t="'+name+'"]')};
   return ui;}
 
-function cur(){const evs=M.genuscuts;return sel>=0&&sel<evs.length?prep(evs[sel]):null;}
+function cur(){const evs=store.genuscuts;return sel>=0&&sel<evs.length?prep(evs[sel]):null;}
 
 function syncUI(){
   if(!ui)return;
@@ -400,7 +365,7 @@ function syncUI(){
   ui.cb("coupled").checked=showCoupled;ui.cb("split").checked=showSplit;ui.cb("vs").checked=showVs;
   ui.cb("health").checked=showHealth;ui.cb("flow").checked=flowMode;ui.cb("routes").checked=showRoutes;
   const st=G&&G.map?G.map.stats:null;
-  ui.sub.textContent=st?(NUM.format(st.slots)+" slots \u00b7 "+NUM.format(st.splitFamilies)+" split"):"";
+  ui.sub.textContent=st?(NUM.format(st.slots)+" slots · "+NUM.format(st.splitFamilies)+" split"):"";
   let msg=routeMsg;
   if(workProgress)msg="routing... "+workProgress.done+"/"+workProgress.total;
   else if(showRoutes&&routes){
@@ -423,7 +388,7 @@ function wantAnim(){
   if(flowMode&&flow&&flow.ea.length)return true;
   return !!(showVs&&vsEdges(G).ea.length);}
 function syncAnim(){
-  if(mode._active&&wantAnim()){if(!raf)raf=requestAnimationFrame(tick);}
+  if(activeMode&&wantAnim()){if(!raf)raf=requestAnimationFrame(tick);}
   else if(raf){cancelAnimationFrame(raf);raf=0;}}
 function tick(){raf=0;animT=(typeof performance!=="undefined"?performance.now():Date.now())/1000;
   schedule();syncAnim();}
@@ -438,25 +403,25 @@ function runFlow(G,src){
 
 function ensurePanel(){
   if(panel)return panel;
-  panel=createMeshPanel({host:document.querySelector(".stage"),title:"mesh health",
+  panel=createMeshPanel({host:ctx.shell.stage,title:"mesh health",
     onChange:()=>{_rev++;schedule();}});   // threshold moves must invalidate the static-layer bitmap
   panel.el.style.left="auto";panel.el.style.right="12px";       // the genus panel owns the left corner
   return panel;}
 
 function drawStatic(v,S){
-  const {ev,G,map,ghosts,CX,PC,k,ox,oy,s,pr,SX,SY}=S;
-  const mctx=v.mctx;
+  const {ev,G,map,ghosts,CX,PC,k,ox,oy,s,pr,SX,SY,sig}=S;
+  const mctx=v.mctx, cam=pane.cam;
   v.clear();                                                   // full-redraw mode: always draws something
   if(v.glctx)resizeAndClear(v.glctx,v.w*v.dpr,v.h*v.dpr);      // GENUS is 2d-only
 
   mctx.save();
-  mctx.translate(view.x,view.y);mctx.scale(k,k);
+  pane.transform(mctx);
   mctx.lineJoin="round";mctx.lineCap="round";
 
   // ---- lattice leaves (off by default: at depth 8 they bury everything else) ----
   if(showLeaves&&G.fld&&G.fld.leaves)
     drawVoxels(v,cam,G.fld,{ctx:mctx,ox,oy,s,k,alpha:0.34,lineWidth:hairline(0.6,1,v.dpr),
-      sig:_pcSig,cache:(G._dvcLeaves=G._dvcLeaves||{})});
+      sig,cache:derive(G,"dvcLeaves",[],()=>({}))});
 
   // ---- cut halo: leaves within N cells of the selected event's membrane ----
   if(halo>0&&G.fld&&G.fld.leaves&&G.rects&&G.rects.n){
@@ -464,7 +429,7 @@ function drawStatic(v,S){
     const maxD=halo*G.fineW, dist=G.leafDist;
     drawVoxels(v,cam,G.fld,{ctx:mctx,ox,oy,s,k,lineWidth:1.1,
       cellColor:i=>dist[i]<=maxD?C_HALO:null,
-      sig:_pcSig+"|halo"+halo,cache:(G._dvcHalo=G._dvcHalo||{})});}
+      sig:sig+"|halo"+halo,cache:derive(G,"dvcHalo",[],()=>({}))});}
 
   // ---- the OTHER components, ghosted (context only; the selected event stays the subject) ----
   if(ghosts.length){
@@ -678,11 +643,11 @@ export const mode={
         <path d="M4.6 9.2c1.6 2 4.3 3.2 7.4 3.2s5.8-1.2 7.4-3.2"/></svg>`,
   chrome:{ribbon:false,transport:false,right:false,inset:false,legend:false,panel:null},
   avail:m=>m.genuscuts.length>0,
-  _active:false,
+  init(c){ctx=c;store=c.store;},
 
   enter(){
-    mode._active=true;
-    ensureUI().el.style.display="block";
+    activeMode=true;
+    ensureUI().panel.show(true);
     ensurePanel().show(showHealth);
     buildChips();syncUI();syncAnim();
     if(!drawSpectrum)import("../components/hist.js")
@@ -690,9 +655,9 @@ export const mode={
       .catch(err=>{console.warn("hist.js unavailable; route histogram disabled",err&&err.message);});
   },
   exit(){
-    mode._active=false;
-    if(ui)ui.el.style.display="none";
-    if(chipsEl)chipsEl.style.display="none";
+    activeMode=false;
+    if(ui)ui.panel.show(false);
+    if(chips)chips.show(false);
     if(panel)panel.show(false);
     if(raf){cancelAnimationFrame(raf);raf=0;}
     stopRoutes();
@@ -700,15 +665,14 @@ export const mode={
 
   draw(v){
     const mctx=v.mctx;
-    const evs=M.genuscuts;
+    const evs=store.genuscuts;
     if(!evs.length){
       v.clear();
       if(v.glctx)resizeAndClear(v.glctx,v.w*v.dpr,v.h*v.dpr);
       centerLabel(mctx,"waiting for a genuscut event",v.w,v.h);return;}
-    const before=sel;
     syncSel(evs);
     ensureUI();
-    if(before!==sel||chipsEl.childElementCount!==evs.length)buildChips();
+    buildChips();
     const ev=evs[sel], G=prep(ev);
     const map=G.map;
 
@@ -717,27 +681,19 @@ export const mode={
 
     const ghosts=showOthers?ghostMeshes():[];
     const fb=fitWith(G,ghosts);
-    cam.setPivot(fb.c);
-    const f=fitView([-fb.R,-fb.R,fb.R,fb.R],v.w,v.h,34,0);
-    _scr={ox:f.ox,oy:f.oy,s:f.s};      // the mapping picks must hit-test against (ghosts change the fit)
-    const k=view.k, ox=f.ox, oy=f.oy, s=f.s;
-    const pr=cam.project;
-    const SX=p=>ox+s*p[0], SY=p=>oy-s*p[1];
-
-    const sig=sel+"|"+cam.rot[0]+","+cam.rot[1]+"|"+fb.c[0]+","+fb.c[1]+","+fb.c[2]
-      +"|"+ox+","+oy+","+s+"|"+ghosts.length+"|"+M.charts.length;
-    const PC=pathCache(sig);
+    const {ox,oy,s,k,pr,SX,SY,sig,PC}=pane.frame(v,fb,sel+"|"+ghosts.length+"|"+store.charts.length);
     const CX=showComplex?complexFor(G):null;
 
+    const view=pane.view;
     const bmpSig=sig+"##"+[view.x,view.y,view.k,v.w,v.h,v.dpr,
       showWire,showOthers,showArc,showMembrane,showAllCuts,showLeaves,showComplex,showGens,
       showCoupled,showSplit,showVs,showRoutes,showHealth,flowMode,halo,
-      _rev,pickA,pickB,M.complexes.length,evs.length].join("|");
+      _rev,pickA,pickB,store.complexes.length,evs.length].join("|");
     if(wantAnim()&&_bmp&&_bmpSig===bmpSig){
       v.clear();
       mctx.save();mctx.setTransform(1,0,0,1,0,0);mctx.drawImage(_bmp,0,0);mctx.restore();
     }else{
-      drawStatic(v,{ev,G,map,ghosts,CX,PC,k,ox,oy,s,pr,SX,SY});
+      drawStatic(v,{ev,G,map,ghosts,CX,PC,k,ox,oy,s,pr,SX,SY,sig});
       if(wantAnim()){snapStatic(v.mesh);_bmpSig=bmpSig;}
       else _bmpSig="";
     }
@@ -746,7 +702,7 @@ export const mode={
     if(map){
       const R=map.render;
       mctx.save();
-      mctx.translate(view.x,view.y);mctx.scale(k,k);
+      pane.transform(mctx);
       if(showVs){const vs=vsEdges(G);
         if(vs.ea.length)drawEdgeDots(mctx,pr,SX,SY,R,vs.ea,vs.eb,vs.phase,k,"rgba(199,128,255,.85)");}
       if(flowMode&&flow&&flow.map===G.map&&flow.ea.length)
@@ -757,28 +713,11 @@ export const mode={
 
   // ---- input: drag = orbit, a short still click = pick ----
   onPointer(type,e,v){
-    if(type==="down"){
-      drag={x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,
-            t0:(typeof performance!=="undefined"?performance.now():Date.now()),
-            pan:e.button===1||e.shiftKey,moved:false};
-      try{v.mesh.setPointerCapture(e.pointerId);}catch(_){}}
-    else if(type==="move"){
-      if(!drag)return;
-      const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
-      drag.x=e.clientX;drag.y=e.clientY;
-      if(Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)>4)drag.moved=true;
-      if(drag.pan){view.x+=dx;view.y+=dy;}else cam.orbit(dx,dy);
-      schedule();}
-    else if(type==="up"||type==="cancel"){
-      const d=drag;drag=null;
-      if(type!=="up"||!d)return;
-      const dt=(typeof performance!=="undefined"?performance.now():Date.now())-d.t0;
-      if(d.moved||dt>250)return;                                 // that was an orbit, not a pick
-      if(Math.hypot(e.clientX-d.x0,e.clientY-d.y0)>4)return;
-      pickAt(e,v);}
-    else if(type==="dblclick"){cam.rot[0]=0.5;cam.rot[1]=0.6;view.k=1;view.x=0;view.y=0;schedule();}
+    const r=pane.onPointer(type,e,v);
+    if(r&&r.pick)pickAt(r.mx,r.my);
+    else if(r)schedule();
   },
-  onWheel(e,v){e.preventDefault();applyWheelZoom(view,e,v.mesh.getBoundingClientRect());schedule();},
+  onWheel(e,v){pane.onWheel(e,v);schedule();},
   onKey(e){
     const c=e.key.toLowerCase();
     const G=cur();
@@ -804,22 +743,17 @@ export const mode={
 };
 
 const PICK_PX=14;
-function pickAt(e,v){
+function pickAt(mx,my){
   const G=cur();
-  if(!G||!G.map||!_scr)return;
+  if(!G||!G.map||!pane.fit)return;
   const map=G.map, R=map.render;
-  const f=_scr, k=view.k, pr=cam.project;
-  const toScreen=(x,y,z)=>{const p=pr(x,y,z);
-    return [view.x+k*(f.ox+f.s*p[0]), view.y+k*(f.oy-f.s*p[1])];};
-  const rect=v.mesh.getBoundingClientRect();
-  const mx=e.clientX-rect.left, my=e.clientY-rect.top;
   let best=-1, bestD=PICK_PX;
   for(let i=0;i<map.n;i++){
     if(map.groupOf[i]<0)continue;                              // slot no leaf references: not on screen
-    const q=toScreen(R[3*i],R[3*i+1],R[3*i+2]);
+    const q=pane.toScreen(R[3*i],R[3*i+1],R[3*i+2]);
     const d=Math.hypot(q[0]-mx,q[1]-my);
     if(d<bestD){bestD=d;best=i;}}
-  if(best<0){pickComponentAt(mx,my,toScreen);return;}          // missed the DOF layer: component select
+  if(best<0){pickComponentAt(mx,my);return;}                   // missed the DOF layer: component select
   if(flowMode){runFlow(G,best);syncUI();schedule();return;}
   if(pickA>=0&&pickB>=0){pickA=pickB=-1;route=null;}
   if(pickA<0){pickA=best;routeMsg="A = slot "+pickA+" -- pick B";}
@@ -830,17 +764,17 @@ function pickAt(e,v){
     pickB=best;routeNow(G);}
   syncUI();schedule();}
 
-function pickComponentAt(mx,my,toScreen){
+function pickComponentAt(mx,my){
   const ghosts=showOthers?ghostMeshes():[];
   if(!ghosts.length)return;
-  const hit=pickMeshAt(ghosts,mx,my,toScreen,14);
+  const hit=pane.pickMesh(ghosts,mx,my,14);
   if(!hit)return;
   const it=hit.item;
   if(it.ev!=null){selectEvent(it.ev);return;}
   const b=meshBounds(it.holder,it.rest);
   const bc=[(b.mn[0]+b.mx[0])/2,(b.mn[1]+b.mx[1])/2,(b.mn[2]+b.mx[2])/2];
   const bR=Math.max(0.5*Math.hypot(b.mx[0]-b.mn[0],b.mx[1]-b.mn[1],b.mx[2]-b.mn[2]),1e-9);
-  const evs=M.genuscuts;
+  const evs=store.genuscuts;
   let bestEv=-1, bestD=1e30;
   for(let j=0;j<evs.length;j++){
     const g=prep(evs[j]);

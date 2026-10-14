@@ -2,31 +2,35 @@
 
 #include "JOULECore/Internal/JOULE/Solve/Selection.h"
 #include "JOULECore/Internal/JOULE/Core/Geometry.h"
+#include "JOULECore/Internal/JOULE/Core/Cancel.h"
 #include "JOULECore/Internal/JOULE/Core/JOULE.h"
-#include "JOULECore/Internal/JOULE/Core/Mesh.h"
+#include "JOULECore/Internal/JOULE/Core/MathTypes.h"
+#include "JOULECore/Internal/JOULE/Field/Chart.h"
+#include "JOULECore/Internal/JOULE/Mesh/Mesh.h"
 #include "JOULECore/Internal/JOULE/Cuts/Candidates.h"
 #include "JOULECore/Internal/JOULE/Cuts/ChartCut.h"
-#include "JOULECore/Internal/JOULE/Cuts/Topology.h"
-#include "JOULECore/Internal/JOULE/Solve/Energy/SymmetricDirichlet.h"
-#include "JOULECore/Internal/JOULE/Solve/Relax/AirMesh.h"
-#include "JOULECore/Internal/JOULE/Solve/Relax/VSymBlock/VSymBlock.h"
+#include "JOULECore/Internal/JOULE/Core/EdgeKey.h"
+#include "JOULECore/Internal/JOULE/Cuts/Slit.h"
+#include "JOULECore/Internal/JOULE/Viz/VizEvents.h"
+#include "JOULECore/Internal/JOULE/Energy/SymmetricDirichlet.h"
+#include "JOULECore/Internal/JOULE/Field/Blend.h"
+#include "JOULECore/Internal/JOULE/Field/JouleField.h"
+#include "JOULECore/Internal/JOULE/Mesh/MeshQueries.h"
+#include "JOULECore/Internal/JOULE/Solve/CommitGate.h"
+#include "JOULECore/Internal/JOULE/Solve/VSymBlock/VSymBlock.h"
 #include "JOULECore/Internal/JOULE/Topology/Area.h"
-#include "JOULECore/Internal/JOULE/Topology/Edge.h"
 #include "JOULECore/Internal/JOULE/Topology/OOB.h"
 #include "JOULECore/Internal/JOULE/Topology/Tear.h"
 #include "JOULECore/Internal/JOULE/Topology/Tutte.h"
-#include "JOULECore/Internal/JOULE/Viz/VizEvents.h"
-#include "JOULECore/Internal/JOULE/Voxel/JouleField.h"
 #include "JOULE/Core/JouleConfig.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Async/ParallelFor.h"
 #include "HAL/Platform.h"
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
+#include <cmath>
 #include <limits>
-#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -41,11 +45,7 @@ static constexpr bool GRecordCandidateIters = false;
 
 static void ColdReinit(JOULE::FMesh& Mesh)
 {
-	try
-	{
-		InitTutte(Mesh);
-	}
-	catch (...)
+	if (JOULE::InitTutte(Mesh) == JOULE::EInitTutte::SolveFailed)
 	{
 		JOULE_LOG(Display, ColdCut, "InitTutte failed -> warm start kept");
 	}
@@ -111,18 +111,6 @@ static bool UntangleFlips(JOULE::FMesh& Mesh, int32 Iters)
 	return Mesh.CheckInversion();
 }
 
-static double BlendDist(const JOULE::FBuildContext& Ctx, JOULE::FMesh& Mesh, const JOULE::MatX& V)
-{
-	const double K = Ctx.Config.Blend.SDBlend;
-	const double Sd = JOULE::SD::Distortion(Mesh, V);
-	if (K >= 1.0)
-	{
-		return Sd;
-	}
-
-	return (1.0 - K) * JOULE::Distortion(Ctx, Mesh, V) + K * Sd;
-}
-
 static double PackWeight(const JOULE::FBuildContext& Ctx, const JOULE::FSolveMode& Mode)
 {
 	return Mode.PackOverride >= 0.0 ? Mode.PackOverride : Ctx.Config.Cuts.PackW;
@@ -179,25 +167,14 @@ struct FProbeScore
 	/** This candidate splits the mesh into more than one chart */
 	bool bSevered = false;
 
-	/** The solved (probe-relaxed) sub-meshes when severed, for commit-inherit */
-	std::vector<JOULE::FMesh> Charts;
+	/** The solved (probe-relaxed) sub-charts when severed, for commit-inherit */
+	std::vector<JOULE::FChart> Charts;
 };
-
-static JOULE::FMesh CopyMeshWithCache(const JOULE::FMesh& Mesh)
-{
-	JOULE::FMesh Copy = JOULE::CopyMesh(Mesh);
-	if (Mesh.Field.Cache)
-	{
-		Copy.Field.Cache = std::make_shared<JOULE::FJouleCache>(*Mesh.Field.Cache);
-		Copy.Field.Cache->Fit = JOULE::FFieldFit{};
-	}
-
-	return Copy;
-}
 
 struct FSlitProbe
 {
-	JOULE::FMesh Trial;
+	/** The trial chart: the cache deep-copied with its fit reset, the carried tree kept, the skeleton shared */
+	JOULE::FChart Trial;
 	JOULE::FBlobSink Buffer;
 	JOULE::FVizSink* Rec = nullptr;
 	JOULE::FSlit Slit;
@@ -215,9 +192,9 @@ struct FSlitProbe
 	/** The build this probe runs under. Probes run on worker threads and only ever READ it. */
 	const JOULE::FBuildContext& Ctx;
 
-	FSlitProbe(const JOULE::FBuildContext& InCtx, const JOULE::FMesh& Mesh, JOULE::FVizSink* InRec, JOULE::FSlit InSlit,
+	FSlitProbe(const JOULE::FBuildContext& InCtx, const JOULE::FChart& Chart, JOULE::FVizSink* InRec, JOULE::FSlit InSlit,
 	           int32 InStep, int32 InCandIndex)
-		: Trial(CopyMeshWithCache(Mesh))
+		: Trial(Chart.CopyWithCache())
 		, Buffer(InRec)
 		, Rec(InRec)
 		, Slit(InSlit)
@@ -234,19 +211,19 @@ struct FSlitProbe
 			return;
 		}
 
-		const int32 Topo = Buffer.NewTopo(Trial.VRest, Trial.F);
-		JOULE::EmitFieldConn(&Buffer, Topo, Trial);
+		const int32 Topo = Buffer.NewTopo(Trial.Mesh.VRest, Trial.Mesh.F);
+		JOULE::EmitFieldConn(&Buffer, Topo, Ctx, Trial);
 
-		const JOULE::VecX Residual = JOULE::JouleResidualPerElem(Ctx, Trial, Trial.V);
+		const JOULE::VecX Residual = JOULE::JouleResidualPerElem(Ctx, Trial, Trial.Mesh.V);
 		std::vector<float> Vpe = ResidualF32(Residual);
 		const int32 Bin = Buffer.NextBinId();
 
-		std::vector<float> Uv = JOULE::MatToF32(Trial.V);
-		std::vector<float> U = JOULE::MatToF32(JOULE::FieldCornerUvSlots(Trial, Trial.V));
+		std::vector<float> Uv = JOULE::MatToF32(Trial.Mesh.V);
+		std::vector<float> U = JOULE::MatToF32(JOULE::FieldCornerUvSlots(Ctx, Trial, Trial.Mesh.V));
 
 		std::vector<float> Sdpe;
 		std::vector<float> Comb;
-		SdCombF32(Trial, Residual, Ctx.Config.Blend.SDBlend, Sdpe, Comb);
+		SdCombF32(Trial.Mesh, Residual, Ctx.Config.Blend.SDBlend, Sdpe, Comb);
 
 		Buffer.PutBin(Bin, JOULE::PackFrameBin({&Uv, &Vpe, &U, nullptr, &Sdpe, &Comb}));
 		Buffer.Emit(JOULE::Events::IterSnapshot("probe", Step, CandIndex, Topo, Bin, Ctx.Config.Blend.SDBlend));
@@ -270,9 +247,8 @@ struct FSlitProbe
 		Stats.Sd = CandSd;
 		Stats.Pack = CandPack;
 
-		static std::atomic<int64> GBlobSeq{0};
-		const std::string BlobKey = std::to_string(GBlobSeq.fetch_add(1));
-		const std::string Seam = SeamJson(Trial);
+		const std::string BlobKey = std::to_string(Rec->NextSeq());
+		const std::string Seam = SeamJson(Trial.Mesh);
 		Stats.SeamJson = &Seam;
 		Stats.BlobKey = &BlobKey;
 
@@ -293,12 +269,23 @@ struct FSlitProbe
 
 struct FAdoptState
 {
-	JOULE::FMesh Mesh;
+	/** The probed trial, adopted wholesale when it wins */
+	JOULE::FChart Chart;
+
+	/** The probe's air mesh */
 	std::optional<JOULE::FMesh> Air;
+
+	/** The probe scored and left a chart to adopt */
 	bool bFilled = false;
 };
 
-static std::optional<FProbeScore> ScoreSlit(const JOULE::FBuildContext& Ctx, const JOULE::FMesh& Mesh, JOULE::FSlit Cand,
+// The chart's components as charts of their own; false when a piece has a degenerate rest triangle
+static bool SplitChart(const JOULE::FChart& Chart, std::vector<JOULE::FChart>& OutCharts)
+{
+	return JOULE::DeriveComponents(Chart, OutCharts) == JOULE::EMeshFeatures::Ok;
+}
+
+static std::optional<FProbeScore> ScoreSlit(const JOULE::FBuildContext& Ctx, const JOULE::FChart& Chart, JOULE::FSlit Cand,
                                             int32 ProbeIters, double WScaf,
                                             const JOULE::FSolveMode& Mode, JOULE::FVizSink* Rec = nullptr, int32 Step = -1,
                                             int32 CandIndex = -1, JOULE::MatX* OutV = nullptr,
@@ -306,8 +293,10 @@ static std::optional<FProbeScore> ScoreSlit(const JOULE::FBuildContext& Ctx, con
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::Probe);
 
-	FSlitProbe Probe(Ctx, Mesh, Rec, Cand, Step, CandIndex);
-	JOULE::FMesh& Trial = Probe.Trial;
+	const JOULE::FMesh& Mesh = Chart.Mesh;
+	FSlitProbe Probe(Ctx, Chart, Rec, Cand, Step, CandIndex);
+	JOULE::FChart& Trial = Probe.Trial;
+	JOULE::FMesh& TrialMesh = Trial.Mesh;
 
 	constexpr double Infinity = std::numeric_limits<double>::infinity();
 	JOULE::FChartCutResult Cut = JOULE::RegionSlitCut(Ctx, Trial, Cand);
@@ -322,15 +311,11 @@ static std::optional<FProbeScore> ScoreSlit(const JOULE::FBuildContext& Ctx, con
 	Probe.CutViz = std::move(Cut.Viz);
 	Probe.BufferCutPath();
 
-	if (!Trial.CheckInversion())
+	// A flip cleanup moves uv only; the field cache stays valid
+	if (!TrialMesh.CheckInversion())
 	{
 		const int32 CleanupIters = Ctx.Config.Cuts.FlipCleanup;
-		if (CleanupIters > 0 && UntangleFlips(Trial, CleanupIters))
-		{
-			// The UV moved: drop any stale field cache before scoring/solve.
-			Trial.Field.Invalidate(JOULE::EFieldInvalidate::UvChanged);
-		}
-		else
+		if (!(CleanupIters > 0 && UntangleFlips(TrialMesh, CleanupIters)))
 		{
 			Probe.BufferSnapshot();
 			Probe.EmitCandidate(Infinity, false, "cut flipped a triangle");
@@ -338,7 +323,7 @@ static std::optional<FProbeScore> ScoreSlit(const JOULE::FBuildContext& Ctx, con
 		}
 	}
 
-	if (JOULE::NumComponents(Trial) != 1)
+	if (JOULE::NumComponents(TrialMesh) != 1)
 	{
 		if (!Ctx.Config.Sever.bAllow)
 		{
@@ -347,10 +332,17 @@ static std::optional<FProbeScore> ScoreSlit(const JOULE::FBuildContext& Ctx, con
 			return std::nullopt;
 		}
 
-		std::vector<JOULE::FMesh> Subs = JOULE::SplitIntoComponents(Trial);
-		for (const JOULE::FMesh& Sub : Subs)
+		std::vector<JOULE::FChart> Subs;
+		if (!SplitChart(Trial, Subs))
 		{
-			if (NumComponents(Sub) != 1 || BoundaryLoops(Sub).size() != 1 || !JOULE::IsManifoldBoundary(Sub))
+			Probe.BufferSnapshot();
+			Probe.EmitCandidate(Infinity, false, "sever: degenerate sub-chart");
+			return std::nullopt;
+		}
+
+		for (const JOULE::FChart& Sub : Subs)
+		{
+			if (NumComponents(Sub.Mesh) != 1 || BoundaryLoops(Sub.Mesh).size() != 1 || !JOULE::IsManifoldBoundary(Sub.Mesh))
 			{
 				Probe.BufferSnapshot();
 				Probe.EmitCandidate(Infinity, false, "sever: sub-chart not a disk");
@@ -367,24 +359,24 @@ static std::optional<FProbeScore> ScoreSlit(const JOULE::FBuildContext& Ctx, con
 		const int32 SubCount = static_cast<int32>(Subs.size());
 		for (int32 k = 0; k < SubCount; ++k)
 		{
-			JOULE::FMesh& Sub = Subs[k];
+			JOULE::FChart& Sub = Subs[k];
 
 			// Cold-open each piece (its own disk)
-			InitTutte(Sub);
+			ColdReinit(Sub.Mesh);
 
 			JOULE::BijectiveSolveVSymBlock(Ctx, Sub, WScaf, ProbeIters, GSolveTol, false, false);
-			if (!Sub.CheckInversion())
+			if (!Sub.Mesh.CheckInversion())
 			{
 				Probe.BufferSnapshot();
 				Probe.EmitCandidate(Infinity, false, "sever: sub probe flipped");
 				return std::nullopt;
 			}
 
-			const double Area = RestArea(Sub);
-			const double Dist = BlendDist(Ctx, Sub, Sub.V);
+			const double Area = RestArea(Sub.Mesh);
+			const double Dist = JOULE::BlendDistortion(Ctx, Sub, Sub.Mesh.V);
 			AreaSum += Area;
 			AreaDistSum += Area * Dist;
-			BoundaryAfter += RestBoundaryLen(Sub);
+			BoundaryAfter += RestBoundaryLen(Sub.Mesh);
 		}
 
 		const double Base = (AreaSum > 0.0) ? AreaDistSum / AreaSum : Infinity;
@@ -402,21 +394,21 @@ static std::optional<FProbeScore> ScoreSlit(const JOULE::FBuildContext& Ctx, con
 		return Result;
 	}
 
-	if (!JOULE::IsManifoldBoundary(Trial))
+	if (!JOULE::IsManifoldBoundary(TrialMesh))
 	{
 		Probe.BufferSnapshot();
 		Probe.EmitCandidate(Infinity, false, "non-manifold (crossing seam)");
 		return std::nullopt;
 	}
 
-	if (BoundaryLoops(Trial).size() != 1)
+	if (BoundaryLoops(TrialMesh).size() != 1)
 	{
 		Probe.BufferSnapshot();
 		Probe.EmitCandidate(Infinity, false, "non-disk (interior loop)");
 		return std::nullopt;
 	}
 
-	ColdReinit(Trial);
+	ColdReinit(TrialMesh);
 
 	JOULE::FVizSink* ProbeSink = (Rec && GRecordCandidateIters) ? &Probe.Buffer : nullptr;
 
@@ -430,26 +422,26 @@ static std::optional<FProbeScore> ScoreSlit(const JOULE::FBuildContext& Ctx, con
 		Probe.BufferSnapshot();
 	}
 
-	if (!Trial.CheckInversion())
+	if (!TrialMesh.CheckInversion())
 	{
 		Probe.EmitCandidate(Infinity, false, "probe flipped");
 		return std::nullopt;
 	}
 
 	// (1-K)*JOULE + K*SD.
-	const double Score = BlendDist(Ctx, Trial, Trial.V);
+	const double Score = JOULE::BlendDistortion(Ctx, Trial, TrialMesh.V);
 
 	FProbeScore Result;
 	Result.Blend = Score;
 	if (PackWeight(Ctx, Mode) > 0.0)
 	{
-		Result.Pack = ChartEmptyFrac(Trial);
+		Result.Pack = ChartEmptyFrac(TrialMesh);
 	}
 
 	if (Rec)
 	{
 		const double K = Ctx.Config.Blend.SDBlend;
-		const double Sd = JOULE::SD::Distortion(Trial, Trial.V);
+		const double Sd = JOULE::SD::Distortion(TrialMesh, TrialMesh.V);
 		Probe.CandSd = Sd;
 		Probe.CandJoule = (K < 1.0) ? (Score - K * Sd) / (1.0 - K) : Sd;
 		Probe.CandPack = Result.Pack;
@@ -459,13 +451,13 @@ static std::optional<FProbeScore> ScoreSlit(const JOULE::FBuildContext& Ctx, con
 
 	if (OutV)
 	{
-		*OutV = Trial.V;
+		*OutV = TrialMesh.V;
 	}
 
 	if (OutAdopt)
 	{
 		OutAdopt->Air = ProbeAir;
-		OutAdopt->Mesh = std::move(Trial);
+		OutAdopt->Chart = std::move(Trial);
 		OutAdopt->bFilled = true;
 	}
 
@@ -480,7 +472,7 @@ static void EmitVerdict(JOULE::FVizSink* Rec, int32 Step, bool bAccepted, const 
 	}
 }
 
-static void EmitCommitFrame(const JOULE::FBuildContext& Ctx, JOULE::FVizSink* Rec, JOULE::FMesh& Mesh,
+static void EmitCommitFrame(const JOULE::FBuildContext& Ctx, JOULE::FVizSink* Rec, JOULE::FChart& Chart,
                             const JOULE::FMesh* Air, int32 Step, double VBlend)
 {
 	if (!Rec)
@@ -488,15 +480,16 @@ static void EmitCommitFrame(const JOULE::FBuildContext& Ctx, JOULE::FVizSink* Re
 		return;
 	}
 
+	JOULE::FMesh& Mesh = Chart.Mesh;
 	const int32 Topo = Rec->NewTopo(Mesh.VRest, Mesh.F);
-	EmitFieldConn(Rec, Topo, Mesh);
+	EmitFieldConn(Rec, Topo, Ctx, Chart);
 
-	const JOULE::VecX Residual = JOULE::JouleResidualPerElem(Ctx, Mesh, Mesh.V);
+	const JOULE::VecX Residual = JOULE::JouleResidualPerElem(Ctx, Chart, Mesh.V);
 	std::vector<float> Vpe = ResidualF32(Residual);
 
 	// SLOT-space U (matches the probe): the paired field event streams the stencil in slot ids.
 	std::vector<float> Uv = JOULE::MatToF32(Mesh.V);
-	std::vector<float> U = JOULE::MatToF32(JOULE::FieldCornerUvSlots(Mesh, Mesh.V));
+	std::vector<float> U = JOULE::MatToF32(JOULE::FieldCornerUvSlots(Ctx, Chart, Mesh.V));
 	std::vector<float> AUv = Air ? JOULE::MatToF32(Air->V) : std::vector<float>();
 
 	const double KBlend = Ctx.Config.Blend.SDBlend;
@@ -517,7 +510,7 @@ static void EmitCommitFrame(const JOULE::FBuildContext& Ctx, JOULE::FVizSink* Re
 	IterStats.Topo = Topo;
 	IterStats.Bin = Bin;
 	IterStats.Energy = VBlend;
-	IterStats.Joule = (Mesh.NumFaces() > 0) ? JOULE::Distortion(Ctx, Mesh, Mesh.V) : 0.0;
+	IterStats.Joule = (Mesh.NumFaces() > 0) ? JOULE::Distortion(Ctx, Chart, Mesh.V) : 0.0;
 	IterStats.Sd = (Mesh.NumFaces() > 0) ? JOULE::SD::Distortion(Mesh, Mesh.V) : 0.0;
 	IterStats.K = KBlend;
 	IterStats.AirTopo = ATopo;
@@ -526,14 +519,15 @@ static void EmitCommitFrame(const JOULE::FBuildContext& Ctx, JOULE::FVizSink* Re
 }
 
 JOULE::FStepResult JOULE::GreedySlitCut(
-	const FBuildContext& Ctx, FMesh& Mesh, double Thres,
+	const FBuildContext& Ctx, FChart& Chart, double Thres,
 	int32 ProbeIters,
 	double WScaf, FSolveMode Mode, int32 SeverDepth,
 	FVizSink* Rec, int32 Step)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::CutStep);
 
-	const double V0 = BlendDist(Ctx, Mesh, Mesh.V);
+	FMesh& Mesh = Chart.Mesh;
+	const double V0 = BlendDistortion(Ctx, Chart, Mesh.V);
 
 	const double PackW = PackWeight(Ctx, Mode);
 	const double Empty0 = PackW > 0.0 ? ChartEmptyFrac(Mesh) : 0.0;
@@ -580,8 +574,8 @@ JOULE::FStepResult JOULE::GreedySlitCut(
 		ParallelFor(CandCount, [&](int32 i)
 		{
 			const std::optional<FProbeScore> Result = ScoreSlit(
-				Ctx, Mesh, Cands[i], ProbeIters, WScaf, Mode,
-			    Rec, Step, i, nullptr, &CandAdopt[i]
+				Ctx, Chart, Cands[i], ProbeIters, WScaf, Mode,
+				Rec, Step, i, nullptr, &CandAdopt[i]
 			);
 
 			if (Result)
@@ -597,6 +591,14 @@ JOULE::FStepResult JOULE::GreedySlitCut(
 
 		const double ProbeMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - ProbeStart).count();
 		JOULE_LOG(Display, ProbeRound, "Step %d: %.1f ms -> %d candidates", Step, ProbeMs, CandCount);
+	}
+
+	// The probes have joined and nothing is committed yet: the one place a step may stop
+	if (CancelRequested(Ctx))
+	{
+		FStepResult Cancelled;
+		Cancelled.bCancelled = true;
+		return Cancelled;
 	}
 
 	std::optional<FSlit> Best;
@@ -656,15 +658,15 @@ JOULE::FStepResult JOULE::GreedySlitCut(
 			return {false, BestSlit};
 		}
 
-		FMesh Snapshot = CopyMesh(Mesh);
-		RegionSlitCut(Ctx, Mesh, BestSlit);
-		std::vector<FMesh> Charts = SplitIntoComponents(Mesh);
+		FChart Snapshot = Chart.Snapshot();
+		RegionSlitCut(Ctx, Chart, BestSlit);
+		std::vector<FChart> Charts;
+		const bool bSplit = SplitChart(Chart, Charts);
 
-		if (static_cast<int32>(Charts.size()) < 2)
+		if (!bSplit || static_cast<int32>(Charts.size()) < 2)
 		{
 			// Didn't actually sever -> fall through to the normal commit.
-			Mesh = Snapshot;
-			Mesh.Field.Invalidate(EFieldInvalidate::SnapshotRestored);
+			Chart.Restore(std::move(Snapshot));
 		}
 		else
 		{
@@ -683,66 +685,55 @@ JOULE::FStepResult JOULE::GreedySlitCut(
 		TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::CutCommit);
 		JOULE_LOG(Display, Solve, "Committing (adopt fork %d)...", BestIndex);
 
-		FMesh Snapshot = CopyMesh(Mesh);
-		Mesh = std::move(CandAdopt[BestIndex].Mesh);
+		FChart Snapshot = Chart.Snapshot();
+		Chart.Replace(std::move(CandAdopt[BestIndex].Chart));
 		const std::optional<FMesh>& Air = CandAdopt[BestIndex].Air;
 
 		const double VNew = BestScore;
-		const bool bAirOk = !Air || AirInjective(*Air);
-		const bool bValid = Mesh.CheckInversion() && bAirOk && NumComponents(Mesh) == 1
-		                  && IsManifoldBoundary(Mesh) && BoundaryLoops(Mesh).size() == 1;
+		const FCommitVerdict Verdict = EvaluateCommit(Ctx, Chart, Air, V0, Empty0, VNew, Pack[BestIndex], PackW, Thres);
 
-		const double PackNew = (bValid && PackW > 0.0) ? Pack[BestIndex] : 0.0;
-		const double Gate = (VNew + PackW * PackNew) - (V0 + PackW * Empty0);
-
-		if (bValid && Gate < -Thres)
+		if (Verdict.bAccept)
 		{
 			JOULE_LOG(Display, Solve, "Committed (adopted): E=%g", VNew);
 
-			EmitCommitFrame(Ctx, Rec, Mesh, Air ? &*Air : nullptr, Step, VNew);
+			EmitCommitFrame(Ctx, Rec, Chart, Air ? &*Air : nullptr, Step, VNew);
 			EmitVerdict(Rec, Step, true, "committed", V0, VNew);
 			return {true, BestSlit};
 		}
 
-		JOULE_LOG(Display, Solve, "Reverted (adopt; valid=%d, E=%g)", static_cast<int32>(bValid), VNew);
-		EmitVerdict(Rec, Step, false, bValid ? "reverted: not beneficial under air barrier"
-		                                     : "reverted: invalid (air/inversion/topology)", V0, VNew);
-		Mesh = std::move(Snapshot);
-		Mesh.Field.Invalidate(EFieldInvalidate::SnapshotRestored);
+		JOULE_LOG(Display, Solve, "Reverted (adopt; valid=%d, E=%g)", static_cast<int32>(Verdict.bValid), VNew);
+		EmitVerdict(Rec, Step, false, Verdict.bValid ? "reverted: not beneficial under air barrier"
+		                                             : "reverted: invalid (air/inversion/topology)", V0, VNew);
+		Chart.Restore(std::move(Snapshot));
 		return {false, BestSlit};
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::CutCommit);
 	JOULE_LOG(Display, Solve, "Committing (bijective solve)...");
 
-	FMesh Snapshot = CopyMesh(Mesh);
-	RegionSlitCut(Ctx, Mesh, BestSlit);
+	FChart Snapshot = Chart.Snapshot();
+	RegionSlitCut(Ctx, Chart, BestSlit);
 
 	if (!IsManifoldBoundary(Mesh) || BoundaryLoops(Mesh).size() != 1)
 	{
 		JOULE_LOG(Display, Solve, "Crossing/interior slit (non-disk boundary) -> reverted");
 		EmitVerdict(Rec, Step, false, "reverted: non-disk boundary", V0, V0);
-		Mesh = Snapshot;
-		Mesh.Field.Invalidate(EFieldInvalidate::SnapshotRestored);
+		Chart.Restore(std::move(Snapshot));
 		return {false, BestSlit};
 	}
 
 	ColdReinit(Mesh);
 	const std::optional<FMesh> Air = BijectiveSolveVSymBlock(
-		Ctx, Mesh, WScaf, GCommitSolveIters, GSolveTol, true, false,
+		Ctx, Chart, WScaf, GCommitSolveIters, GSolveTol, true, false,
 		Rec, "commit", Step, -1, false
 	);
 
-	const double VNew = BlendDist(Ctx, Mesh, Mesh.V);
-
-	const bool bAirOk = !Air || AirInjective(*Air);
-	const bool bValid = Mesh.CheckInversion() && bAirOk && NumComponents(Mesh) == 1 && IsManifoldBoundary(Mesh) && BoundaryLoops(Mesh).size() == 1;
-
-	const double PackNew = (bValid && PackW > 0.0) ? ChartEmptyFrac(Mesh) : 0.0;
-	const double Gate = (VNew + PackW * PackNew) - (V0 + PackW * Empty0);
+	const double VNew = BlendDistortion(Ctx, Chart, Mesh.V);
+	const double PackNew = PackW > 0.0 ? ChartEmptyFrac(Mesh) : 0.0;
+	const FCommitVerdict Verdict = EvaluateCommit(Ctx, Chart, Air, V0, Empty0, VNew, PackNew, PackW, Thres);
 
 	// All fine?
-	if (bValid && Gate < -Thres)
+	if (Verdict.bAccept)
 	{
 		if (PackW > 0.0)
 		{
@@ -754,53 +745,60 @@ JOULE::FStepResult JOULE::GreedySlitCut(
 		return {true, BestSlit};
 	}
 
-	JOULE_LOG(Display, Solve, "Reverted (valid=%d, E=%g)", static_cast<int32>(bValid), VNew);
-	EmitVerdict(Rec, Step, false, bValid ? "reverted: not beneficial under air barrier"
-	                                     : "reverted: invalid (air/inversion/topology)", V0, VNew);
-	
-	Mesh = Snapshot;
-	Mesh.Field.Invalidate(EFieldInvalidate::SnapshotRestored);
+	JOULE_LOG(Display, Solve, "Reverted (valid=%d, E=%g)", static_cast<int32>(Verdict.bValid), VNew);
+	EmitVerdict(Rec, Step, false, Verdict.bValid ? "reverted: not beneficial under air barrier"
+	                                             : "reverted: invalid (air/inversion/topology)", V0, VNew);
+
+	Chart.Restore(std::move(Snapshot));
 	return {false, BestSlit};
 }
 
-JOULE::FCutTrace JOULE::OptimizeWithSlits(const FBuildContext& Ctx, FMesh& Mesh, int32 MaxCuts,
-                            int32 GeomIter, int32 ProbeIters,
-                            double Thres, double WScaf,
-                            FSolveMode Mode, std::vector<FMesh>* SeverOut, int32 SeverDepth, FVizSink* Rec)
+JOULE::FCutTrace JOULE::OptimizeWithSlits(const FBuildContext& Ctx, FChart& Chart, int32 MaxCuts,
+                                          int32 GeomIter, int32 ProbeIters,
+                                          double Thres, double WScaf,
+                                          FSolveMode Mode, std::vector<FChart>* SeverOut, int32 SeverDepth, FVizSink* Rec)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::CutLoop);
 
-	if (Ctx.Config.Cuts.MaxCutsCap >= 0)
-	{
-		MaxCuts = std::min(MaxCuts, Ctx.Config.Cuts.MaxCutsCap);
-	}
+	FMesh& Mesh = Chart.Mesh;
+	const int32 Res = Chart.Field.ResolveFrame(Ctx, Mesh).Res;
 
 	if (Rec)
 	{
-		Rec->Emit(Events::Meta(Mesh.Field.Res, Mesh.NumVerts(), Mesh.NumFaces(), MaxCuts,
+		Rec->Emit(Events::Meta(Res, Mesh.NumVerts(), Mesh.NumFaces(), MaxCuts,
 		                       Ctx.Config.Blend.bDimensionless, Ctx.Config.Blend.SDBlend));
 	}
 
-	JOULE_LOG(Display, Init, "V=%d F=%d res=%d solving (bijective)...", Mesh.NumVerts(), Mesh.NumFaces(), Mesh.Field.Res);
+	JOULE_LOG(Display, Init, "V=%d F=%d res=%d solving (bijective)...", Mesh.NumVerts(), Mesh.NumFaces(), Res);
 
 	{
 		const auto RelaxStart = std::chrono::steady_clock::now();
-		BijectiveSolveVSymBlock(Ctx, Mesh, WScaf, GeomIter, GSolveTol, true, false, Rec, "init", -1);
+		BijectiveSolveVSymBlock(Ctx, Chart, WScaf, GeomIter, GSolveTol, true, false, Rec, "init", -1);
 		const double RelaxMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - RelaxStart).count();
 		JOULE_LOG(Display, InitRelax, "First relax: %.1f ms", RelaxMs);
 	}
 
-	JOULE_LOG(Display, Init, "JOULE=%g SD=%g comps=%d", Distortion(Ctx, Mesh, Mesh.V), SD::Distortion(Mesh, Mesh.V), NumComponents(Mesh));
+	JOULE_LOG(Display, Init, "JOULE=%g SD=%g comps=%d", Distortion(Ctx, Chart, Mesh.V), SD::Distortion(Mesh, Mesh.V), NumComponents(Mesh));
 
 	FCutTrace Trace;
-	Trace.Joule.push_back(Distortion(Ctx, Mesh, Mesh.V));
+	Trace.Joule.push_back(Distortion(Ctx, Chart, Mesh.V));
 	Trace.Sd.push_back(SD::Distortion(Mesh, Mesh.V));
 	Trace.Comps.push_back(NumComponents(Mesh));
+
+	if (CancelRequested(Ctx))
+	{
+		return Trace;
+	}
 
 	for (int32 Step = 0; Step < MaxCuts; ++Step)
 	{
 		JOULE_LOG(Display, Solve, "[step %d/%d]", Step + 1, MaxCuts);
-		FStepResult Result = GreedySlitCut(Ctx, Mesh, Thres, ProbeIters, WScaf, Mode, SeverDepth, Rec, Step);
+		FStepResult Result = GreedySlitCut(Ctx, Chart, Thres, ProbeIters, WScaf, Mode, SeverDepth, Rec, Step);
+
+		if (Result.bCancelled)
+		{
+			break;
+		}
 
 		if (!Result.bApplied)
 		{
@@ -819,7 +817,7 @@ JOULE::FCutTrace JOULE::OptimizeWithSlits(const FBuildContext& Ctx, FMesh& Mesh,
 			break;
 		}
 
-		Trace.Joule.push_back(Distortion(Ctx, Mesh, Mesh.V));
+		Trace.Joule.push_back(Distortion(Ctx, Chart, Mesh.V));
 		Trace.Sd.push_back(SD::Distortion(Mesh, Mesh.V));
 		Trace.Comps.push_back(NumComponents(Mesh));
 		Trace.Slits.push_back(Result.Slit);
@@ -830,8 +828,8 @@ JOULE::FCutTrace JOULE::OptimizeWithSlits(const FBuildContext& Ctx, FMesh& Mesh,
 	JOULE_LOG(Display, Done, "%d slits, JOULE=%g", static_cast<int32>(Trace.Slits.size()), Trace.Joule.back());
 
 	{
-		const VecX Residual = JouleResidualPerElem(Ctx, Mesh, Mesh.V);
-		const double Mean = Distortion(Ctx, Mesh, Mesh.V);
+		const VecX Residual = JouleResidualPerElem(Ctx, Chart, Mesh.V);
+		const double Mean = Distortion(Ctx, Chart, Mesh.V);
 		double TotalArea   = 0;
 		double HotArea3    = 0;
 		double HotArea5    = 0;

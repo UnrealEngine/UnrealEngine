@@ -2,14 +2,15 @@
 
 #pragma once
 
-#include "JOULECore/Internal/JOULE/Core/Mesh.h"
+#include "JOULECore/Internal/JOULE/Core/EdgeKey.h"
 #include "JOULECore/Internal/JOULE/Core/MathTypes.h"
 #include "JOULECore/Internal/JOULE/Reduce/Quadric.h"
 #include "JOULECore/Internal/JOULE/Reduce/Envelope.h"
 #include "HAL/Platform.h"
 
 #include <algorithm>
-#include <cmath>
+#include <cstddef>
+#include <limits>
 #include <vector>
 
 namespace JOULE

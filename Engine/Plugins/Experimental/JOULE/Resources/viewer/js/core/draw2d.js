@@ -14,12 +14,6 @@ export function strokeBox(ctx,cor,col,k,w){
   for(const e of CUBE_EDGES){ctx.moveTo(cor[e[0]][0],cor[e[0]][1]);ctx.lineTo(cor[e[1]][0],cor[e[1]][1]);}
   ctx.stroke();}
 // Fill + stroke a projected quad (4 screen points) -- cut-face planes, selection rectangles.
-export function fillQuad(ctx,q,fill,stroke,k,w){
-  ctx.beginPath();ctx.moveTo(q[0][0],q[0][1]);
-  for(let i=1;i<q.length;i++)ctx.lineTo(q[i][0],q[i][1]);
-  ctx.closePath();
-  if(fill){ctx.fillStyle=fill;ctx.fill();}
-  if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=(w==null?1:w)/k;ctx.stroke();}}
 
 // arrow in the transformed 3D space (screen coords already); head size scales with 1/k.
 export function drawArrow2D(ctx,x0,y0,x1,y1,k,col){ ctx.strokeStyle=col;ctx.lineWidth=1.1/k;

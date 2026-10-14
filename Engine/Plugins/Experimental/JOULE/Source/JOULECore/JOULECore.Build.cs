@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 using UnrealBuildTool;
 
 public class JOULECore : ModuleRules
@@ -11,21 +12,21 @@ public class JOULECore : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
-			"CoreUObject",
-			"Eigen"
+			"CoreUObject"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"HTTPServer",
-			"Projects"
+			"Eigen"
 		});
+
+		PrivateIncludePaths.Add(Path.GetDirectoryName(ModuleDirectory));
 
 		MinCpuArchX64 = MinimumCpuArchitectureX64.AVX2;
 		OptimizeCode = CodeOptimization.Always;
 		FPSemantics = FPSemanticsMode.Default;
 		CppCompileWarningSettings.ShadowVariableWarningLevel = WarningLevel.Off;
-		bEnableExceptions = true;
+		bEnableExceptions = false;
 
 		// Temporary
 		bDisableStaticAnalysis = true;

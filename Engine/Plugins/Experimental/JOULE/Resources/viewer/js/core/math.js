@@ -34,9 +34,6 @@ export function makeCamera(pitch,yaw){
 export function bbox2(uv){let mnx=1e30,mny=1e30,mxx=-1e30,mxy=-1e30;
   for(let i=0;i<uv.length;i+=2){const x=uv[i],y=uv[i+1];if(x<mnx)mnx=x;if(x>mxx)mxx=x;if(y<mny)mny=y;if(y>mxy)mxy=y;}
   return [mnx,mny,mxx,mxy];}
-export function bbox3(p){let mn=[1e30,1e30,1e30],mx=[-1e30,-1e30,-1e30];
-  for(let i=0;i<p.length;i+=3)for(let d=0;d<3;d++){const c=p[i+d];if(c<mn[d])mn[d]=c;if(c>mx[d])mx[d]=c;}
-  return [mn[0],mn[1],mn[2],mx[0],mx[1],mx[2]];}
 export function centroid3(p){const n=p.length/3;let cx=0,cy=0,cz=0;
   for(let i=0;i<p.length;i+=3){cx+=p[i];cy+=p[i+1];cz+=p[i+2];}
   return n?[cx/n,cy/n,cz/n]:[0,0,0];}
@@ -50,7 +47,6 @@ export function fitView(bb,w,h,pad,reserve){
 
 // ---------- pan/zoom state ----------
 export function makeView(){return {k:1,x:0,y:0};}
-export function isFitView(v){return v.k===1&&v.x===0&&v.y===0;}
 export function applyWheelZoom(view,e,rect,opts){
   const o=opts||{}, ox=o.originX||0, oy=o.originY||0;
   const kmin=o.min==null?0.2:o.min, kmax=o.max==null?40:o.max;

@@ -1,22 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "JOULECore/Internal/JOULE/Partition/GenusPartition.h"
+#include "JOULECore/Internal/JOULE/Core/EdgeKey.h"
 #include "JOULECore/Internal/JOULE/Core/JOULE.h"
-#include "JOULECore/Internal/JOULE/Core/Repair.h"
 #include "JOULECore/Internal/JOULE/Cuts/GenusCut.h"
 #include "JOULECore/Internal/JOULE/Cuts/SeamOpen.h"
-#include "JOULECore/Internal/JOULE/Topology/Disk.h"
-#include "JOULECore/Internal/JOULE/Topology/Edge.h"
+#include "JOULECore/Internal/JOULE/Field/Chart.h"
+#include "JOULECore/Internal/JOULE/Mesh/Mesh.h"
+#include "JOULECore/Internal/JOULE/Mesh/MeshQueries.h"
+#include "JOULECore/Internal/JOULE/Mesh/Repair.h"
+#include "JOULECore/Internal/JOULE/Mesh/SurfaceVerdict.h"
 #include "JOULECore/Internal/JOULE/Topology/Homology.h"
-#include "JOULECore/Internal/JOULE/Topology/SurfaceTopology.h"
 #include "JOULECore/Internal/JOULE/Topology/Tear.h"
+#include "JOULECore/Internal/JOULE/Viz/VizEvents.h"
 #include "JOULE/Core/JouleConfig.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "HAL/Platform.h"
 
-#include <algorithm>
+#include <cstddef>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -200,47 +202,23 @@ static std::vector<int32> SeamPath(const JOULE::FMesh& Mesh)
 	return Path;
 }
 
-static bool IsDiskChart(const JOULE::FMesh& Mesh)
+static std::vector<int32> AllFacesOf(const JOULE::FMesh& Mesh)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::IsDiskChart);
-
-	return JOULE::DiskVerdict(Mesh).bReady;
-}
-
-bool JOULE::MeshIsDiskWeak(const FMesh& Mesh)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::MeshIsDiskReady);
-
-	// Must be single component
-	if (NumComponents(Mesh) != 1)
-	{
-		return false;
-	}
-
-	// Undirected census; a boundary is any edge with a single incident face
-	const FSurfaceCensus Census = BuildSurfaceCensus(Mesh);
-
-	// Definitely not a disk
-	if (!Census.AnyBoundary())
-	{
-		return false;
-	}
-
-	// Validate from genus
-	return GenusOf(Census) <= 0;
-}
-
-std::vector<JOULE::FMesh> JOULE::PartitionGenusMeshSpace(const FBuildContext& Ctx, const FMesh& Mesh)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::PartitionCharts);
-
 	std::vector<int32> AllFaces(Mesh.NumFaces());
 	for (int32 Tri = 0; Tri < Mesh.NumFaces(); ++Tri)
 	{
 		AllFaces[Tri] = Tri;
 	}
 
-	std::vector<FConnectedFaceGroup> Comps = ConnectedFaceGroups(Mesh, AllFaces);
+	return AllFaces;
+}
+
+std::vector<JOULE::FChart> JOULE::PartitionGenusMeshSpace(const FBuildContext& Ctx, const FChart& Chart)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::PartitionCharts);
+
+	const FMesh& Mesh = Chart.Mesh;
+	std::vector<FConnectedFaceGroup> Comps = ConnectedFaceGroups(Mesh, AllFacesOf(Mesh));
 
 	// Final per-chart GLOBAL face lists (each edge-connected).
 	std::vector<FConnectedFaceGroup> ChartFaces;
@@ -275,7 +253,7 @@ std::vector<JOULE::FMesh> JOULE::PartitionGenusMeshSpace(const FBuildContext& Ct
 		}
 	}
 
-	std::vector<FMesh> Charts;
+	std::vector<FChart> Charts;
 	int32 Opened = 0;
 	for (const FConnectedFaceGroup& ChartGroup : ChartFaces)
 	{
@@ -284,20 +262,25 @@ std::vector<JOULE::FMesh> JOULE::PartitionGenusMeshSpace(const FBuildContext& Ct
 			continue;
 		}
 
-		FMesh Chart = ExtractSubmesh(Mesh, ChartGroup.Faces);
+		FChart Piece;
+		if (Chart.Derive(ChartGroup.Faces, Piece) != EMeshFeatures::Ok)
+		{
+			JOULE_LOG(Warning, Partition, "Chart group with a degenerate rest triangle skipped (%zu faces)", ChartGroup.Faces.size());
+			continue;
+		}
 
 		// Closed -> slit open along a long seam path (real boundary, not a pinhole).
-		if (!AnyBoundaryEdge(Chart))
+		if (!AnyBoundaryEdge(Piece.Mesh))
 		{
-			const std::vector<int32> Seam = SeamPath(Chart);
+			const std::vector<int32> Seam = SeamPath(Piece.Mesh);
 			if (Seam.size() >= 2)
 			{
-				CutOpenAlongPath(Chart, Seam);
+				CutOpenAlongPath(Piece, Seam);
 				++Opened;
 			}
 		}
 
-		Charts.push_back(std::move(Chart));
+		Charts.push_back(std::move(Piece));
 	}
 
 	JOULE_LOG(Display, Partition, "%zu component(s), total genus %d, %d handle-cut, %d seam-opened -> %zu charts",
@@ -306,7 +289,7 @@ std::vector<JOULE::FMesh> JOULE::PartitionGenusMeshSpace(const FBuildContext& Ct
 	return Charts;
 }
 
-bool JOULE::PartitionGenusSharedSpace(const FBuildContext& Ctx, FMesh& Mesh)
+bool JOULE::PartitionGenusSharedSpace(const FBuildContext& Ctx, FChart& Chart, FVizSink* Sink)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::ReduceToDiskOnGrid);
 
@@ -314,14 +297,16 @@ bool JOULE::PartitionGenusSharedSpace(const FBuildContext& Ctx, FMesh& Mesh)
 	// The trouble with opening the mesh after either two is that they prioritize the shortest walk,
 	// for an opening this may result in near ill-conditioning for Tutte and its H.
 
+	FMesh& Mesh = Chart.Mesh;
 	int32 GenusGuard = 0;
 	int32 GridCut    = 0;
 
 	// Open the mesh if needed
 	if (!AnyBoundaryEdge(Mesh))
 	{
-		GridSeamOpen(Ctx, Mesh);
-		JOULE_LOG(Display, RecutOpen, "Genus %d: %hs", GenusOf(Mesh), AnyBoundaryEdge(Mesh) ? "opened" : "FAILED (still closed, falling through to cuts)");
+		GridSeamOpen(Ctx, Chart, Sink);
+		JOULE_LOG(Display, RecutOpen, "Genus %d: %hs", GenusOf(Mesh),
+		          AnyBoundaryEdge(Mesh) ? "opened" : "FAILED (still closed, falling through to cuts)");
 	}
 	else
 	{
@@ -343,7 +328,7 @@ bool JOULE::PartitionGenusSharedSpace(const FBuildContext& Ctx, FMesh& Mesh)
 
 		// Try to cut
 		// TODO: If failed, keep trying others?
-		if (!GridGenusCut(Ctx, Mesh, Loops[0].Verts))
+		if (!GridGenusCut(Ctx, Chart, Loops[0].Verts, Sink))
 		{
 			JOULE_LOG(Display, GenusGrid, "No candidate committed on the arrangement -> component left at genus %d", GenusOf(Mesh));
 			break;
@@ -356,38 +341,38 @@ bool JOULE::PartitionGenusSharedSpace(const FBuildContext& Ctx, FMesh& Mesh)
 	JOULE_LOG(Display, RecutSeam, "Genus %d: merging boundary loops", GenusOf(Mesh));
 
 	// Now, create the relevant seams so that we end up with a single boundary loop
-	const bool bSeam = GridSeamOpen(Ctx, Mesh);
+	const bool bSeam = GridSeamOpen(Ctx, Chart, Sink);
 
 	// Boundary connection can leave some degenerate geometry, try to repair
-	if (const int32 PinchSplit = MakeManifold(Mesh); PinchSplit > 0)
+	if (const int32 PinchSplit = MakeManifold(Mesh, Chart.Topology); PinchSplit > 0)
 	{
 		JOULE_LOG(Display, SeamOpen, "Pinch-split: %d junction vert(s) -> pinch-free boundary", PinchSplit);
 	}
 
 	// Must be disk at this point
-	const bool bDisk = IsDiskChart(Mesh);
-	JOULE_LOG(Display, GenusGrid, "%d grid-cut, seam-open %hs -> disk %hs (genus %d)", GridCut, bSeam ? "ok" : "incomplete", bDisk ? "yes" : "NO", GenusOf(Mesh));
+	const bool bDisk = SurfaceVerdict(Mesh).IsDiskStrict();
+	JOULE_LOG(Display, GenusGrid, "%d grid-cut, seam-open %hs -> disk %hs (genus %d)",
+	          GridCut, bSeam ? "ok" : "incomplete", bDisk ? "yes" : "NO", GenusOf(Mesh));
 
 	return bDisk;
 }
 
-std::vector<JOULE::FMesh> JOULE::PartitionGenus(const FBuildContext& Ctx, const FMesh& Mesh)
+std::vector<JOULE::FChart> JOULE::PartitionGenus(const FBuildContext& Ctx, const FChart& Chart, FVizSink* Sink)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::PartitionChartsRecut);
 
-	std::vector<int32> AllFaces(Mesh.NumFaces());
-	for (int32 Tri = 0; Tri < Mesh.NumFaces(); ++Tri)
-	{
-		AllFaces[Tri] = Tri;
-	}
-
-	std::vector<FMesh> DiskComponents;
+	std::vector<FChart> DiskComponents;
 	int32 Valid = 0;
 
-	FMesh Component = ExtractSubmesh(Mesh, AllFaces);
+	FChart Component;
+	if (Chart.Derive(AllFacesOf(Chart.Mesh), Component) != EMeshFeatures::Ok)
+	{
+		JOULE_LOG(Warning, PartitionGenus, "Component has a degenerate rest triangle -> falling back to bitmask partition");
+		return PartitionGenusMeshSpace(Ctx, Chart);
+	}
 
 	// Reduce the connected component to a disk
-	if (PartitionGenusSharedSpace(Ctx, Component))
+	if (PartitionGenusSharedSpace(Ctx, Component, Sink))
 	{
 		++Valid;
 	}
@@ -395,15 +380,17 @@ std::vector<JOULE::FMesh> JOULE::PartitionGenus(const FBuildContext& Ctx, const 
 	// If for any reason the reduce severed the mesh, we need to split it into its respective components
 	// Valid bijective initialization requires a single boundary loop. Technically we could do multiple,
 	// but let's not for now.
-	if (NumComponents(Component) > 1)
+	if (NumComponents(Component.Mesh) > 1)
 	{
 		JOULE_LOG(Display, PartitionGenus, "Component SEVERED into %d pieces during reduce -> split (forest invariant broke upstream)",
-		         NumComponents(Component));
+		         NumComponents(Component.Mesh));
 
 		// Add the components, any missing boundary loops is a failure, nothing we can do
-		for (FMesh& Piece : SplitIntoComponents(Component))
+		std::vector<FChart> Pieces;
+		DeriveComponents(Component, Pieces);
+		for (FChart& Piece : Pieces)
 		{
-			if (BoundaryLoops(Piece).empty())
+			if (BoundaryLoops(Piece.Mesh).empty())
 			{
 				JOULE_LOG(Display, PartitionGenus, "Severed piece still CLOSED -> skipped (unopenable)");
 				continue;
@@ -412,7 +399,7 @@ std::vector<JOULE::FMesh> JOULE::PartitionGenus(const FBuildContext& Ctx, const 
 			DiskComponents.push_back(std::move(Piece));
 		}
 	}
-	else if (BoundaryLoops(Component).empty())
+	else if (BoundaryLoops(Component.Mesh).empty())
 	{
 		// We cannot represent closed surfaces at this point
 		JOULE_LOG(Display, PartitionGenus, "Component still CLOSED after reduce -> skipped (unopenable)");
@@ -426,7 +413,7 @@ std::vector<JOULE::FMesh> JOULE::PartitionGenus(const FBuildContext& Ctx, const 
 	if (DiskComponents.empty())
 	{
 		JOULE_LOG(Display, PartitionGenus, "Produced no charts -> falling back to bitmask partition");
-		return PartitionGenusMeshSpace(Ctx, Mesh);
+		return PartitionGenusMeshSpace(Ctx, Chart);
 	}
 
 	JOULE_LOG(Display, PartitionGenus, "Single component -> %zu disk chart(s) (%d/1 pass strict disk gate)",

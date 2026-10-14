@@ -2,12 +2,14 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-
 #include "JOULECore/Internal/JOULE/Core/MathTypes.h"
+#include "HAL/Platform.h"
+#include "Templates/UnrealTemplate.h"
 
 #include <array>
+#include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace JOULE
@@ -41,6 +43,15 @@ namespace JOULE
 			(void)Id;
 			(void)Bytes;
 		}
+
+		/** Next sequence number for a diagnostic event kind that numbers its emissions */
+		virtual int NextSeq()
+		{
+			return DiagnosticSeq++;
+		}
+
+		/** Emissions numbered so far by this sink */
+		int DiagnosticSeq = 0;
 	};
 
 	struct FDropDoneSink : public FVizSink
@@ -87,6 +98,11 @@ namespace JOULE
 			{
 				Parent->PutBin(Id, std::move(B));
 			}
+		}
+
+		int NextSeq() override
+		{
+			return Parent ? Parent->NextSeq() : FVizSink::NextSeq();
 		}
 		
 		FVizSink* Parent;
@@ -142,6 +158,11 @@ namespace JOULE
 			{
 				Parent->PutBin(Id, std::move(B));
 			}
+		}
+
+		int NextSeq() override
+		{
+			return Parent ? Parent->NextSeq() : FVizSink::NextSeq();
 		}
 		
 		/** The sink everything but "done" is forwarded to */
@@ -201,6 +222,11 @@ namespace JOULE
 			}
 		}
 
+		int NextSeq() override
+		{
+			return Parent ? Parent->NextSeq() : FVizSink::NextSeq();
+		}
+
 		/** The sink every tagged event is forwarded to */
 		FVizSink* Parent;
 
@@ -208,30 +234,25 @@ namespace JOULE
 		std::string Prefix;
 	};
 
-	JOULECORE_API FVizSink*& AmbientVizSink();
-
-	struct FAmbientVizScope
+	struct FCutVizData
 	{
-		UE_NONCOPYABLE(FAmbientVizScope)
+		/** Segment endpoints [ax,ay,az,bx,by,bz] */
+		std::vector<std::array<float, 6>> Growth;
 
-		explicit FAmbientVizScope(FVizSink* Sink) : Prev(AmbientVizSink())
-		{
-			AmbientVizSink() = Sink;
-		}
+		/** Boundary-connector segment endpoints, same layout */
+		std::vector<std::array<float, 6>> Connector;
 
-		~FAmbientVizScope()
-		{
-			AmbientVizSink() = Prev;
-		}
-		
-		/** The sink to put back on scope exit */
-		FVizSink* Prev;
+		/** Face each cut EDGE lies on, 4 corners * xyz */
+		std::vector<std::array<float, 12>> Faces;
+
+		/** The faces actually RECORDED as cut */
+		std::vector<std::array<float, 12>> Membrane;
 	};
 
-	JOULECORE_API std::string FlatJson(const MatX& M);
-	JOULECORE_API std::string FlatJson(const MatXi& M);
-	JOULECORE_API std::string FlatJson(const std::vector<float>& V);
-	JOULECORE_API std::string FlatJson(const std::vector<int32>& V);
+	std::string FlatJson(const MatX& M);
+	std::string FlatJson(const MatXi& M);
+	std::string FlatJson(const std::vector<float>& V);
+	std::string FlatJson(const std::vector<int32>& V);
 
 	std::vector<float> MatToF32(const MatX& M);
 
@@ -388,6 +409,11 @@ namespace JOULE
 			{
 				Parent->PutBin(Id, MoveTemp(Bytes));
 			}
+		}
+
+		int32 NextSeq() override
+		{
+			return Parent ? Parent->NextSeq() : FVizSink::NextSeq();
 		}
 
 		int32 NewTopo(const MatX& Rest, const MatXi& F) override

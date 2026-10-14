@@ -20,6 +20,12 @@
 			"PlatformAllowList": [ "Win64", "Mac", "Linux" ]
 		},
 		{
+			"Name": "JOULEViz",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64", "Mac", "Linux" ]
+		},
+		{
 			"Name": "JOULEEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"

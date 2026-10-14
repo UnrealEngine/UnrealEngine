@@ -44,7 +44,6 @@
         <option value="blend">&#9679; Combined &middot; (1&minus;K)&middot;Vol + K&middot;(SD&minus;4)/4</option>
         <option value="vol">&#9679; Vol &middot; JOULE residual (per-elem)</option>
         <option value="sd">&#9679; SD &middot; symmetric-Dirichlet (per-elem)</option>
-        <option value="wzero">&#9679; w=0 set (solver's zeroed tris)</option>
       </optgroup>
       <optgroup label="ARTIFICIAL &mdash; re-derived in viewer (not the solver's value)">
         <option value="uvgrad">&#9675; uvgrad (UVdiam/3Ddiam)</option>
@@ -59,7 +58,6 @@
         <option value="r10">&#9675; R10 (rel. Jacobian dev.)</option>
       </optgroup>
     </select>
-    <label class="toggle" title="uvgrad cutoff for the w=0 overlay &mdash; voxels at/above this are the ones the badfilter zeroes (matches JOULE_BADFILTER_UVGRAD; 1.0 = isometric)">uvgrad&ge;<input type="number" id="uvgthr" class="num-in" value="1.25" min="1" step="0.05"></label>
     <div class="chip"><span class="dot" id="dot"></span><span id="status">connecting&hellip;</span></div>
   </div>
   <!-- JOB LANES: one row per concurrently-solved chart (Y = job, X = wall-clock); hidden for a single-job solve -->

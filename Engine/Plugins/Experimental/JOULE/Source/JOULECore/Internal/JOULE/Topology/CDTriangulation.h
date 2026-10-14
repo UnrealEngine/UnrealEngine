@@ -2,13 +2,13 @@
 
 #pragma once
 
-#include "JOULECore/Internal/JOULE/Core/Mesh.h"
-#include "JOULECore/Internal/JOULE/Topology/Edge.h"
+#include "JOULECore/Internal/JOULE/Core/EdgeKey.h"
 #include "JOULECore/Internal/JOULE/Core/Geometry.h"
 #include "HAL/Platform.h"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>

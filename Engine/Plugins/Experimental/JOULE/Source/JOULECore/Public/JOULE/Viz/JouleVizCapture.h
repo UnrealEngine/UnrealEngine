@@ -11,55 +11,31 @@
 
 namespace JOULE
 {
+	struct FVizSink;
+
 	struct FJouleVizCapture
 	{
 		/** When the recording started */
 		FDateTime Timestamp = FDateTime::Now();
 
-		/** What the debug panel lists this capture as */
-		FString   Label;
+		/** What the host lists this capture as */
+		FString Label;
 
-		/** Ordered events (served over /events) */
-		std::vector<std::string>           Log;
+		/** Ordered events */
+		std::vector<std::string> Log;
 
-		/** Candidate geometry, GET /cand?key */
+		/** Candidate geometry by key */
 		std::map<std::string, std::string> Blobs;
 
-		/** Per-frame binary payloads, GET /bin?id */
-		std::map<int, std::string>         Bins;
+		/** Per-frame binary payloads by id */
+		std::map<int, std::string> Bins;
 
+		/** The mesh the recorded run was given */
 		FJOULEMesh SourceMesh;
 
 		mutable FCriticalSection LogCs, BlobCs, BinCs;
 	};
 
-	class FJouleVizHistory
-	{
-	public:
-		JOULECORE_API static FJouleVizHistory& Get();
-
-		JOULECORE_API void Add(TSharedPtr<FJouleVizCapture> Capture);
-
-		TArray<TSharedPtr<FJouleVizCapture>> GetCaptures() const
-		{
-			FScopeLock Lock(&Cs);
-			return Captures;
-		}
-
-		JOULECORE_API void Clear();
-
-		int32 MaxHistory = 32;
-
-		DECLARE_MULTICAST_DELEGATE(FOnChanged);
-		FOnChanged OnChanged;
-
-	private:
-		FJouleVizHistory() = default;
-
-		void BroadcastChangedOnGameThread();
-
-		mutable FCriticalSection Cs;
-
-		TArray<TSharedPtr<FJouleVizCapture>> Captures;
-	};
+	/** A sink that records every event, blob and bin into the capture */
+	JOULECORE_API TSharedRef<FVizSink> MakeCaptureSink(TSharedRef<FJouleVizCapture> Capture);
 }

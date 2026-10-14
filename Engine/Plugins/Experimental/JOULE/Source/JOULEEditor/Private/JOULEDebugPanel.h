@@ -12,7 +12,6 @@ namespace JOULE
 	struct FJouleVizCapture;
 }
 
-class FJouleVizServer;
 class SBox;
 class IStructureDetailsView;
 class FStructOnScope;
@@ -36,6 +35,9 @@ public:
 
 	virtual ~SJOULEDebugPanel() override;
 
+	/** The module's run ended: refresh the labels; Play re-enables through the module's state */
+	void OnRunFinished();
+
 private:
 	/** Re-read the retained captures, optionally jumping the selection to the newest one */
 	void RefreshCaptures(bool bSwitchToNewest = false);
@@ -58,13 +60,13 @@ private:
 	/** Re-boot the server for the current capture and reopen the viewer */
 	FReply OnReloadClicked();
 
-	/** Recompute the selected capture's source mesh under the current global settings */
+	/** Recompute the selected capture's source mesh under the current editor config; the module owns the run */
 	FReply OnPlayClicked();
 
-	/** Prompt for a .cfg file, parse it into the global config, and refresh the details view */
+	/** Prompt for a .cfg file, parse it into the editor config, and refresh the details view */
 	FReply OnLoadConfigClicked();
 
-	/** Prompt for a .cfg destination and write the current global config to it */
+	/** Prompt for a .cfg destination and write the current editor config to it */
 	FReply OnSaveConfigClicked();
 
 	/** Saved/JOULE/Input if it exists, else empty */
@@ -85,14 +87,14 @@ private:
 	/** Holds whichever web viewer is current */
 	TSharedPtr<SBox> BrowserContainer;
 
-	/** Details view over the global config */
+	/** Details view over the editor config */
 	TSharedPtr<IStructureDetailsView> ConfigView;
 
 	/** Struct scope backing the config details view */
 	TSharedPtr<FStructOnScope> ConfigStruct;
 
 	/** The server bound to the selected capture */
-	TUniquePtr<FJouleVizServer> Server;
+	TUniquePtr<JOULE::FJouleVizServer> Server;
 
 	/** Binding to the capture history's change delegate */
 	FDelegateHandle HistoryHandle;

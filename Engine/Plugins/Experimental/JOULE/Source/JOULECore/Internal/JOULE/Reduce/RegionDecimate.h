@@ -4,7 +4,6 @@
 
 #include "JOULECore/Internal/JOULE/Core/MathTypes.h"
 #include "JOULECore/Internal/JOULE/Reduce/Envelope.h"
-#include "JOULECore/Internal/JOULE/Reduce/FeaturePartition.h"
 #include "JOULECore/Internal/JOULE/Reduce/Quadric.h"
 #include "HAL/Platform.h"
 
@@ -12,6 +11,9 @@
 
 namespace JOULE
 {
+	struct FFeatureAdjacency;
+	struct FFeatureMesh;
+
 	inline constexpr int64  GRegionMaxCellSpan = 4096;
 	inline constexpr uint32 GRegionUnmarked    = ~0u;
 

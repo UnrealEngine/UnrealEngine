@@ -2,6 +2,7 @@
 
 import {analyzeMesh,overlaySegs,markers,CLASSES,classCSS} from "./health.js";
 import {crosshair} from "../core/draw2d.js";
+import {makeDraggable} from "./panel.js";
 
 const EDGE_HALO="rgba(0,0,0,.62)";
 const MAX_MARKERS=2000;              // per type, per the brief -- reticles are for localizing, not counting
@@ -55,13 +56,7 @@ export function createMeshPanel(opts){
   $("[data-compute]").onclick=()=>panel.compute();
 
   // ---- drag by the header (the .ppanel header already advertises cursor:move)
-  const hd=$("[data-drag]");let drag=null;
-  hd.addEventListener("pointerdown",e=>{drag={x:e.clientX,y:e.clientY,l:el.offsetLeft,t:el.offsetTop};
-    hd.setPointerCapture(e.pointerId);e.preventDefault();});
-  hd.addEventListener("pointermove",e=>{if(!drag)return;
-    el.style.left=(drag.l+e.clientX-drag.x)+"px";el.style.top=(drag.t+e.clientY-drag.y)+"px";});
-  hd.addEventListener("pointerup",()=>{drag=null;});
-  hd.addEventListener("pointercancel",()=>{drag=null;});
+  makeDraggable(el,$("[data-drag]"));
 
   // ---- pulse ticker: only while a point class with markers is on screen
   let raf=0;
@@ -155,7 +150,7 @@ export function drawHealthOverlays(view,camera,mesh,state,opts){
 }
 
 // True when the panel currently wants animation frames (a mode can use this to keep repainting).
-export function isPulsing(state){
+function isPulsing(state){
   return !!(state&&state.result&&CLASSES.some(c=>c.kind==="point"&&state.enabled[c.key]&&state.result.counts[c.count]>0));}
 
 export default {createMeshPanel,drawHealthOverlays,isPulsing};

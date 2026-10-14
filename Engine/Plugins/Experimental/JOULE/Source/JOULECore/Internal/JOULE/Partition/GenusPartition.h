@@ -2,19 +2,21 @@
 
 #pragma once
 
-#include "JOULECore/Internal/JOULE/Core/Mesh.h"
-#include "JOULE/Core/JouleConfig.h"
+#include "JOULECore/Internal/JOULE/Field/Chart.h"
 
 #include <vector>
 
 namespace JOULE
 {
-	bool MeshIsDiskWeak(const FMesh& Mesh);
+	struct FBuildContext;
+	struct FVizSink;
 
-	bool PartitionGenusSharedSpace(const FBuildContext& Ctx, FMesh& Mesh);
+	/** Open, cut the handles and merge the boundary loops of one component on the shared lattice; true when it is a strict disk */
+	bool PartitionGenusSharedSpace(const FBuildContext& Ctx, FChart& Chart, FVizSink* Sink);
 
-	std::vector<FMesh> PartitionGenusMeshSpace(const FBuildContext& Ctx, const FMesh& Mesh);
+	/** The mesh-space fallback: homology generators label the faces, every label group becomes a chart, closed ones are slit open */
+	std::vector<FChart> PartitionGenusMeshSpace(const FBuildContext& Ctx, const FChart& Chart);
 
 	/** Must be single component */
-	std::vector<FMesh> PartitionGenus(const FBuildContext& Ctx, const FMesh& Mesh);
+	std::vector<FChart> PartitionGenus(const FBuildContext& Ctx, const FChart& Chart, FVizSink* Sink);
 }

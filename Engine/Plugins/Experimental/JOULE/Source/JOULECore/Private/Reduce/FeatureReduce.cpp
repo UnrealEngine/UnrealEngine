@@ -2,9 +2,13 @@
 
 #include "JOULECore/Internal/JOULE/Reduce/FeatureReduce.h"
 #include "JOULECore/Internal/JOULE/Core/JOULE.h"
+#include "JOULECore/Internal/JOULE/Core/MathTypes.h"
 #include "JOULECore/Internal/JOULE/Reduce/FeaturePartition.h"
+#include "JOULECore/Internal/JOULE/Reduce/Reduce.h"
 #include "JOULECore/Internal/JOULE/Reduce/RegionDecimate.h"
+#include "JOULECore/Internal/JOULE/Reduce/WorkMesh.h"
 #include "Async/ParallelFor.h"
+#include "HAL/Platform.h"
 #include "HAL/PlatformTime.h"
 
 #include <algorithm>

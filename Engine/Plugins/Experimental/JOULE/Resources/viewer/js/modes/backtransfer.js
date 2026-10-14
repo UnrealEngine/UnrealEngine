@@ -1,82 +1,57 @@
 "use strict";
-import {M, loadBin, notifyChange, schedule} from "../model.js";
-import {makeCamera, makeView, applyWheelZoom, bbox2} from "../core/math.js";
+import {fmtB} from "../core/format.js";
+import {request as requestPayload, state as payloadState, error as payloadError, PAYLOAD} from "../stream/payload.js";
+import {bbox2} from "../core/math.js";
 import {voxColorRGB} from "../core/ramps.js";
-import {sdTri, triColorRGB, densityField, residRGB, boundaryEdges} from "../core/metrics.js";
+import {sdTri, triColorRGB, densityField, residRGB, boundaryEdges, seamFaces} from "../core/metrics.js";
+import {derive} from "../core/derived.js";
 import {initGL3, resetProgramState2, resetProgramState3, resizeAndClear} from "../core/gl.js";
 import {UI} from "../components/colorsrc.js";
-import {syncLog} from "../components/timeline.js";
+import {createSplitPanes} from "../components/splitpane.js";
 
-const $=s=>document.querySelector(s);
+const $=s=>document.querySelector(s);   // the mode's own #finepanel controls only
 
-// ---------- mode state (the old file's fine globals, 338-346) ----------
+// ---------- mode state ----------
+let ctx=null, store=null, session=null;   // handed in at init
 let fineLevel="fine";      // which half: coarse | fine | overlay (coarse wire over fine fill)
 let fineColor="uvcheck";   // per-tri coloring: uvcheck | density | sd | chart | seam | flat
 let fineDraw="both";       // both | fill | wire  (wire auto-suppressed above FINE_WIRE_CAP tris)
 let fineIsland=-1;         // packed chart id to show on its own; -1 = all islands (the default, and the only option when there is one)
-const cam=makeCamera(.5,.6);            // the 3D pane's camera -- replaces fineRot + fineRotMat
-let fview=[makeView(),makeView()];      // per-pane zoom+pan: [0]=3D left, [1]=UV right
-let fdrag=null;                         // live pointer drag {pi, x, y, rot}
-let active=false;                       // this mode owns #zoomL/#zoomR only while it is the active one
+const split=createSplitPanes({pitch:.5,yaw:.6,paneLocal:true});   // 3D left / UV right; the UV pane's GL viewport starts at midX
+const schedule=()=>ctx.shell.schedule();
 
 const FINE_WIRE_CAP = 300000; // above this the wireframe is solid black noise -- drop it and say so
 const FINE_TRI_CAP  = 4000000;// above this the expanded flat-shaded VBOs stop being a sane thing to build
 const SEAM_DRAW_CAP = 200000; // seam edges drawn as one 2d path; past this say so instead of stalling the frame
 
-const fmtB=b=>b<1024?b+" B":b<1048576?(b/1024).toFixed(1)+" KiB":(b/1048576).toFixed(2)+" MiB";
 
+// The half's geometry lands through the shared payload lifecycle; its topology registers once the arrays are in
 function ensureXfer(part){
-  const x=M.xfer&&M.xfer[part]; if(!x)return false;
-  if(x._bs===2)return true;
-  if(x._bs)return false;                                    // 1 = in flight, 3 = unavailable (see x.err)
-  if(x.bin==null||x.bin<0){x._bs=3;return false;}            // emitter skipped this half (over VizTransferMaxMB)
-  x._bs=1;
-  loadBin(x.bin)
-    .then(buf=>{const dv=new DataView(buf);
-      const L=[];for(let i=0;i<4;i++)L.push(dv.getUint32(4*i,true));let off=16;
-      const ti=n=>{const a=n?new Int32Array(buf,off,n):null;off+=4*n;return a;};
-      const tf=n=>{const a=n?new Float32Array(buf,off,n):null;off+=4*n;return a;};
-      x.F=ti(L[0]);x.chart=ti(L[1]);x.rest=tf(L[2]);x.uv=tf(L[3]);
-      if(x.F&&x.rest)M.topo[x.topo]={rest:x.rest,F:x.F};
-      x._bs=(x.F&&x.rest&&x.uv)?2:3;
-      notifyChange(false);})
-    .catch(err=>{x._bs=3;x.err=String(err&&err.message||err);console.error("xfer bin",part,err);
-      notifyChange(false);});
-  return false;}
-
-const _seamCache=new WeakMap();
-function seamFaces(F){
-  const hit=_seamCache.get(F); if(hit)return hit;
-  const cnt=new Map(),nT=F.length/3;
-  for(let t=0;t<nT;t++)for(let k=0;k<3;k++){const a=F[3*t+k],b=F[3*t+(k+1)%3];
-    const key=a<b?a*1e7+b:b*1e7+a;cnt.set(key,(cnt.get(key)||0)+1);}
-  const out=new Uint8Array(nT);
-  for(let t=0;t<nT;t++)for(let k=0;k<3;k++){const a=F[3*t+k],b=F[3*t+(k+1)%3];
-    const key=a<b?a*1e7+b:b*1e7+a;if(cnt.get(key)===1){out[t]=1;break;}}
-  _seamCache.set(F,out);return out;}
+  const x=store.xfer&&store.xfer[part]; if(!x)return false;
+  const ready=requestPayload(x,"mesh");
+  if(ready&&x.F&&x.rest&&!store.topo[x.topo])store.topo[x.topo]={rest:x.rest,F:x.F};
+  return ready;}
 
 // ---------- island selection ----------
 // The per-face chart id streamed with each half is the packed atlas cell: one final chart or one hoisted island.
 // A half without the array (nchart == 1, or a capture that predates it on the coarse half) always shows whole.
-function fineIslands(x){
-  if(x._islands)return x._islands;
+function fineIslands(x){ return derive(x,"islands",[x.chart],()=>{
   const out=[];
   if(x.chart){const cnt=new Map();
     for(let t=0;t<x.chart.length;t++){const c=x.chart[t];cnt.set(c,(cnt.get(c)||0)+1);}
     for(const [id,nt] of cnt)out.push({id,nt});
     out.sort((a,b)=>a.id-b.id);}
-  x._islands=out;return out;}
+  return out;});}
 // the faces of x to draw: the whole half, or the selected island with a map back to the full-mesh tri index
 function fineSel(x){
   if(fineIsland<0||!x.chart)return {F:x.F,tri:null,all:true,n:x.F.length/3};
-  if(x._sel&&x._sel.island===fineIsland)return x._sel;
+  return derive(x,"sel",[x.chart,fineIsland],()=>{
   const ch=x.chart,nT=ch.length;let n=0;
   for(let t=0;t<nT;t++)if(ch[t]===fineIsland)n++;
   const F=new Int32Array(3*n),tri=new Int32Array(n);let k=0;
   for(let t=0;t<nT;t++){if(ch[t]!==fineIsland)continue;
     tri[k]=t;F[3*k]=x.F[3*t];F[3*k+1]=x.F[3*t+1];F[3*k+2]=x.F[3*t+2];k++;}
-  x._sel={F,tri,all:false,island:fineIsland,n};
-  return x._sel;}
+  return {F,tri,all:false,island:fineIsland,n};});}
 let _islSel=null;
 function syncIslandSelect(x){
   const el=$("#fineisland"); if(!el)return;
@@ -91,8 +66,7 @@ function syncIslandSelect(x){
   el.value=String(fineIsland);}
 
 const UV_FIT_LO=-0.5, UV_FIT_HI=1.5;
-function fineUVFit(x){
-  if(x._fit)return x._fit;
+function fineUVFit(x){ return derive(x,"fit",[x.uv],()=>{
   const uv=x.uv,n=uv.length/2,raw=bbox2(uv);
   let mnx=1e30,mny=1e30,mxx=-1e30,mxy=-1e30,clipped=0;
   for(let i=0;i<n;i++){const u=uv[2*i],v=uv[2*i+1];
@@ -100,11 +74,10 @@ function fineUVFit(x){
     if(u<mnx)mnx=u; if(u>mxx)mxx=u; if(v<mny)mny=v; if(v>mxy)mxy=v;}
   const bogus=clipped>0.02*n;                       // not a few strays -> the map isn't in the expected space
   if(bogus||clipped===n){mnx=raw[0];mny=raw[1];mxx=raw[2];mxy=raw[3];}
-  x._fit={mnx,mny,mxx,mxy,clipped,raw,bogus};
-  return x._fit;}
+  return {mnx,mny,mxx,mxy,clipped,raw,bogus};});}
 // halves that take part in a frame: all loaded ones, or -- with an island picked -- only those that carry chart ids
 function frameHalves(field,isl){
-  const halves=["coarse","fine"].map(p=>M.xfer[p]).filter(x=>x&&x._bs===2&&x[field]);
+  const halves=["coarse","fine"].map(p=>store.xfer[p]).filter(x=>x&&payloadState(x)===PAYLOAD.READY&&x[field]);
   const tagged=isl<0?halves:halves.filter(x=>x.chart);
   return tagged.length?tagged:halves;}
 const _fuvCache={};                     // one slot per island id: the checker (whole atlas) and the pane (selection) alternate
@@ -141,8 +114,7 @@ function fineFrame3(){
   _f3Cache={key:halves.length,a:halves[0],b:halves[1],island:fineIsland,piv,rad:Math.max(rad,1e-9)};
   return _f3Cache;}
 
-function fineNormals(x){
-  if(x._nrm)return x._nrm;
+function fineNormals(x){ return derive(x,"normals",[x.F,x.rest],()=>{
   const F=x.F,P=x.rest,nV=P.length/3,nT=F.length/3;
   const canon=new Int32Array(nV),seen=new Map();
   for(let v=0;v<nV;v++){const k=P[3*v]+","+P[3*v+1]+","+P[3*v+2];
@@ -157,9 +129,8 @@ function fineNormals(x){
   for(let v=0;v<nV;v++){const o=3*canon[v];
     const l=Math.hypot(acc[o],acc[o+1],acc[o+2])||1;
     N[3*v]=acc[o]/l;N[3*v+1]=acc[o+1]/l;N[3*v+2]=acc[o+2]/l;}
-  x._nrm=N;return N;}
-function fineDiag(x){
-  if(x._diag)return x._diag;
+  return N;});}
+function fineDiag(x){ return derive(x,"diag",[x.F,x.uv,x.rest],()=>{
   const F=x.F,uv=x.uv,rest=x.rest,nT=F.length/3;
   let inv=0,degen=0;
   for(let t=0;t<nT;t++){const a=F[3*t],b=F[3*t+1],c=F[3*t+2];
@@ -170,8 +141,7 @@ function fineDiag(x){
       const e2x=rest[3*c]-rest[3*a],e2y=rest[3*c+1]-rest[3*a+1],e2z=rest[3*c+2]-rest[3*a+2];
       const nx=e1y*e2z-e1z*e2y,ny=e1z*e2x-e1x*e2z,nz=e1x*e2y-e1y*e2x;
       if(Math.hypot(nx,ny,nz)>1e-20)degen++;}}
-  x._diag={inv,degen,offAtlas:fineUVFit(x).clipped,nT};
-  return x._diag;}
+  return {inv,degen,offAtlas:fineUVFit(x).clipped,nT};});}
 
 function fineTriColors(x){
   const F=x.F,nT=F.length/3,col=new Uint8Array(3*nT),rgb=[0,0,0];
@@ -186,7 +156,7 @@ function fineTriColors(x){
     for(let t=0;t<nT;t++){if(sf[t]){rgb[0]=1;rgb[1]=.62;rgb[2]=.18;++n;}else{rgb[0]=.17;rgb[1]=.19;rgb[2]=.22;}put(t);}
     legend=`orange = touches a UV boundary (seam or open edge) · ${n} of ${nT} faces`;
   }else if(fineColor==="density"){
-    const d=densityField(x.topo,x.uv);
+    const d=densityField(store.topo[x.topo],x.uv);
     if(!d){for(let t=0;t<nT;t++){rgb[0]=rgb[1]=rgb[2]=.35;put(t);}legend="density unavailable";}
     else{for(let t=0;t<nT;t++){residRGB(d,t,rgb,0);put(t);}
       legend=`UV density (area ratio ÷ chart mean) · white 1:1, blue compressed, red stretched (±${Math.pow(2,d.scale).toFixed(1)}×)`;}
@@ -241,7 +211,7 @@ function fineGL(gl,x,part){
   return g;}
 
 function fineDrawPane(ctx,g,x,pane,rect,dpr,wireOnly,wireRGB){
-  const gl=ctx.gl,pw=rect.w,ph=rect.h,v=fview[pane];
+  const gl=ctx.gl,pw=rect.w,ph=rect.h,v=split.views[pane];
   gl.viewport(Math.round(rect.x*dpr),0,Math.round(pw*dpr),Math.round(ph*dpr));   // viewport is integral
   const bFill=!wireOnly&&fineDraw!=="wire", bWire=g.nw>0&&(wireOnly||fineDraw!=="fill");
   const chk=(fineColor==="uvcheck")?fineCheckerN(x):0;
@@ -249,8 +219,8 @@ function fineDrawPane(ctx,g,x,pane,rect,dpr,wireOnly,wireRGB){
     if(!initGL3(ctx))return null;
     const L3=ctx.loc3,fr=fineFrame3();
     const S3=Math.min(pw,ph)*0.42/fr.rad, ox3=pw/2, oy3=ph/2;
-    cam.setPivot(fr.piv);
-    const R=cam.matrix();
+    split.cam.setPivot(fr.piv);
+    const R=split.cam.matrix();
     gl.useProgram(ctx.prog3);
     if(wireOnly){gl.disable(gl.DEPTH_TEST);}else{gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);}
     gl.uniform3f(L3.piv,fr.piv[0],fr.piv[1],fr.piv[2]);
@@ -303,14 +273,16 @@ function fineDrawPane(ctx,g,x,pane,rect,dpr,wireOnly,wireRGB){
 
 // ---------- the floating panel's stat block ----------
 function fineStatLine(part){
-  const h=M.xfer[part];
+  const h=store.xfer[part];
   const lbl=`<span style="color:#7d8794">${part}</span>`;
   if(!h)return `<div style="display:flex;justify-content:space-between;gap:10px">${lbl}<span>—</span></div>`;
   const inj=h.inj<0?"injectivity not checked":(h.inj?"injective":"HAS INVERTED TRIS");
   const extra=(part==="fine"&&h.split>0)?` · +${h.split} seam dups`:"";
-  const state=h._bs===3?` · <span style="color:#ff8b6b">unavailable${h.err?" ("+h.err+")":""}</span>`:h._bs===1?" · loading…":"";
+  const ps=payloadState(h),err=payloadError(h);
+  const state=ps===PAYLOAD.UNAVAILABLE?` · <span style="color:#ff8b6b">unavailable${err?" ("+err+")":""}</span>`
+    :ps===PAYLOAD.LOADING?" \u00b7 loading\u2026":"";
   let defects="";
-  if(h._bs===2){                                   // measured here, not taken on trust from the inj flag
+  if(ps===PAYLOAD.READY){                          // measured here, not taken on trust from the inj flag
     const d=fineDiag(h),f=fineUVFit(h),bad=[];
     if(d.inv)bad.push(`${d.inv} inverted`);
     if(d.degen)bad.push(`${d.degen} collapsed`);
@@ -339,7 +311,7 @@ function drawFine(v){
   if(ctx)resizeAndClear(ctx,v.mesh.width,v.mesh.height);
   const prim=fineLevel==="coarse"?"coarse":"fine";
   const ovl=fineLevel==="overlay"?"coarse":null;
-  const px=M.xfer[prim];
+  const px=store.xfer[prim];
   renderFineStats(px?px.nt:null);
   const leg=$("#finelegend");
   if(!px){msg("no back-transfer streamed — this capture predates the xfer events, or both halves were skipped");
@@ -347,7 +319,7 @@ function drawFine(v){
   const bReady=ensureXfer(prim);                       // FIRST ENTRY is what kicks the /bin fetch
   const ovReady=ovl?ensureXfer(ovl):false;
   if(!bReady){
-    msg(px._bs===3 ? `${prim} half unavailable — ${px.err||"skipped by VizTransferMaxMB"}`
+    msg(payloadState(px)===PAYLOAD.UNAVAILABLE ? `${prim} half unavailable — ${payloadError(px)||"skipped by VizTransferMaxMB"}`
                    : `loading ${prim} mesh… ${fmtB(px.bytes)}`);
     if(leg)leg.innerHTML="";return;}
   if(!ctx){msg("WebGL unavailable — fine mode needs it (the meshes are far too heavy for canvas2d)");return;}
@@ -357,12 +329,12 @@ function drawFine(v){
   if(sel.n===0){msg(`island ${fineIsland} has no faces on the ${prim} half`);if(leg)leg.innerHTML="";return;}
   const g=fineGL(ctx.gl,px,prim);
   if(!g){msg(`${sel.n.toLocaleString()} triangles exceeds the viewer's cap`);return;}
-  const gOv=(ovl&&ovReady)?fineGL(ctx.gl,M.xfer[ovl],ovl):null;
+  const gOv=(ovl&&ovReady)?fineGL(ctx.gl,store.xfer[ovl],ovl):null;
   const tag=sel.all?"":`  · island ${fineIsland}`;
   const panes=[{x:0,w:midX,h:H},{x:midX,w:W-midX,h:H}],scr=[];
   for(let p=0;p<2;p++){
     scr[p]=fineDrawPane(ctx,g,px,p,panes[p],dpr,false,[0.71,0.78,0.86]);
-    if(gOv)fineDrawPane(ctx,gOv,M.xfer[ovl],p,panes[p],dpr,true,[0.29,1.0,0.54]);}
+    if(gOv)fineDrawPane(ctx,gOv,store.xfer[ovl],p,panes[p],dpr,true,[0.29,1.0,0.54]);}
   ctx.gl.viewport(0,0,ctx.canvas.width,ctx.canvas.height);
   if(fineColor==="uvcheck"){
     const be=boundaryEdges(sel.F);
@@ -385,67 +357,36 @@ function drawFine(v){
   if(ovl&&!ovReady)mctx.fillText("coarse overlay unavailable",midX+12,H-12);
   if(leg)leg.innerHTML=g.legend||"";}
 
-function showZoomBtns(on){
-  for(const sel of ["#zoomL","#zoomR"]){const el=$(sel);if(el)el.style.display=on?"flex":"none";}}
-
-// which pane a client x lands in: 0 = 3D left, 1 = UV right
-function paneOf(mesh,cx){const r=mesh.getBoundingClientRect();return (cx-r.left)<r.width/2?0:1;}
-
-function zoomPane(p,dir){
-  const mesh=$("#mesh"); if(!mesh)return;
-  const r=mesh.getBoundingClientRect(),my=r.height*0.5,mx=r.width*0.25,v=fview[p];
-  const nk=Math.max(0.2,Math.min(60,v.k*(dir>0?1.3:1/1.3))),ef=nk/v.k;
-  v.x=mx-ef*(mx-v.x); v.y=my-ef*(my-v.y); v.k=nk; schedule();}
-
 function wirePanel(){
   const sel=(id,fn)=>{const el=$(id);if(el)el.addEventListener("change",e=>{fn(e.target.value);schedule();});};
   sel("#finelevel",v=>{fineLevel=v;});
   sel("#finecolor",v=>{fineColor=v;});
   sel("#finedraw",v=>{fineDraw=v;});
   sel("#fineisland",v=>{const id=parseInt(v,10);fineIsland=id>=0?id:-1;
-    fview=[makeView(),makeView()];});                  // the frame moves to the pick; a stale pan/zoom would hide it
-  const btn=(id,p,d)=>{const el=$(id);if(el)el.addEventListener("click",()=>{if(active)zoomPane(p,d);});};
-  btn("#zLp",0,1); btn("#zLm",0,-1);
-  btn("#zRp",1,1); btn("#zRm",1,-1);
+    split.resetViews();});                              // the frame moves to the pick; a stale pan/zoom would hide it
+  split.wireZoomButtons(()=>ctx.shell.stageView().mesh,schedule);
 }
-wirePanel();
 
 export const mode={
   id:"xfer", label:"back transfer",
   icon:`<svg viewBox="0 0 24 24"><path d="M4 9h13M13.5 5.5 17 9l-3.5 3.5"/><path d="M20 15H7M10.5 11.5 7 15l3.5 3.5"/></svg>`,
-  chrome:{ribbon:0,transport:0,right:1,inset:0,legend:0,panel:"#finepanel"},
+  chrome:{ribbon:0,transport:0,right:1,inset:0,legend:0,zoom:1,panel:"#finepanel"},   // zoom pads shown
   avail:m=>m.done,
+  init(c){ctx=c;store=c.store;session=c.session;wirePanel();},
   enter(){
-    active=true;
-    M.inspect=null; M.bigView=null;
-    showZoomBtns(true);
-    {const el=$("#glmesh"); if(el)el.style.display="";}
+    split.active=true;
+    session.inspect=null; session.bigView=null;
     schedule();
   },
-  exit(){active=false;showZoomBtns(false);},
+  exit(){split.active=false;},
   draw(v,structural){
-    syncLog();        // the right column keeps the decision timeline here (old renderAll rebuilt it too)
+    ctx.timeline.syncLog(structural);   // the right column keeps the decision timeline here
     drawFine(v);
   },
-  onPointer(type,e,v){
-    // fine: left pane = rotate (shift = pan), right pane = pan
-    if(type==="down"){const pi=paneOf(v.mesh,e.clientX);
-      fdrag={pi,x:e.clientX,y:e.clientY,rot:(pi===0&&!e.shiftKey)};
-      v.mesh.setPointerCapture(e.pointerId);return;}
-    if(type==="move"){if(!fdrag)return;
-      const dx=e.clientX-fdrag.x,dy=e.clientY-fdrag.y;fdrag.x=e.clientX;fdrag.y=e.clientY;
-      if(fdrag.rot)cam.orbit(dx,dy); else {fview[fdrag.pi].x+=dx;fview[fdrag.pi].y+=dy;}
-      schedule();return;}
-    if(type==="up"||type==="cancel"){fdrag=null;return;}
-    if(type==="dblclick"){const pi=paneOf(v.mesh,e.clientX);
-      fview[pi]=makeView(); if(pi===0){cam.rot[0]=.5;cam.rot[1]=.6;}
-      schedule();}
-  },
-  onWheel(e,v){e.preventDefault();
-    const r=v.mesh.getBoundingClientRect(),pi=(e.clientX-r.left)<r.width/2?0:1;
-    applyWheelZoom(fview[pi],e,r,{originX:pi?r.width/2:0,min:0.2,max:60});
-    schedule();},
-  // no keys: the old fine branch bound none (1..5 pick a mode and belong to the dispatcher).
+  // left pane = rotate (shift = pan), right pane = pan
+  onPointer(type,e,v){if(split.onPointer(type,e,v))schedule();},
+  onWheel(e,v){split.onWheel(e,v);schedule();},
+  // no keys (1..5 pick a mode and belong to the dispatcher).
   onKey(){}
 };
 export default mode;

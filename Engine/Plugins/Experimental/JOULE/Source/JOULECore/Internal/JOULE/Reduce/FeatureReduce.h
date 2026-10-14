@@ -2,12 +2,13 @@
 
 #pragma once
 
-#include "JOULECore/Internal/JOULE/Reduce/Reduce.h"
-#include "JOULECore/Internal/JOULE/Reduce/WorkMesh.h"
 #include "HAL/Platform.h"
 
 namespace JOULE
 {
+	struct FReduceOptions;
+	struct FWorkMesh;
+
 	struct FFeatureReduceStats
 	{
 		/** Edges collapsed by the final decimation */

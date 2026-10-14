@@ -2,12 +2,14 @@
 
 #include "JOULECore/Internal/JOULE/Cuts/Candidates.h"
 #include "JOULECore/Internal/JOULE/Core/JOULE.h"
-#include "JOULECore/Internal/JOULE/Solve/Energy/SymmetricDirichlet.h"
+#include "JOULECore/Internal/JOULE/Core/MathTypes.h"
+#include "JOULECore/Internal/JOULE/Cuts/Slit.h"
+#include "JOULECore/Internal/JOULE/Energy/SymmetricDirichlet.h"
+#include "JOULECore/Internal/JOULE/Mesh/Mesh.h"
 #include "JOULE/Core/JouleConfig.h"
 #include "HAL/Platform.h"
 
 #include <algorithm>
-#include <utility>
 #include <vector>
 
 static constexpr int32 GMinVertsToSeed = 64;

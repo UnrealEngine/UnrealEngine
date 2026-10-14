@@ -6,6 +6,7 @@
 #include "HAL/Platform.h"
 
 #include <array>
+#include <utility>
 #include <vector>
 
 namespace JOULE

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 using UnrealBuildTool;
 
 public class JOULEEditor : ModuleRules
@@ -13,7 +14,8 @@ public class JOULEEditor : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
-			"JOULECore"
+			"JOULECore",
+			"JOULEViz"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
@@ -29,8 +31,11 @@ public class JOULEEditor : ModuleRules
 			"DesktopPlatform"
 		});
 
+		// The core's Internal JOULE.h (JOULE_LOG) is reached as JOULECore/Internal/JOULE/Core/JOULE.h
+		PrivateIncludePaths.Add(Path.GetDirectoryName(ModuleDirectory));
+
 		MinCpuArchX64 = MinimumCpuArchitectureX64.AVX2;
 		FPSemantics = FPSemanticsMode.Precise;
-		bEnableExceptions = true;
+		bEnableExceptions = false;
 	}
 }

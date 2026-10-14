@@ -4,10 +4,15 @@
 
 #include "CoreMinimal.h"
 
+#include <atomic>
+
 struct FJOULEConfig;
 
 namespace JOULE
 {
+	struct FJouleVizCapture;
+	struct FVizSink;
+
 	struct FJOULEMesh
 	{
 		TArray<FVector3d> Vertices;
@@ -82,6 +87,12 @@ namespace JOULE
 			double Joule      = 0.0;
 			double SD         = 0.0;
 			bool   bInjective = false;
+
+			/** Share of the rest area of all reported pieces */
+			double AreaShare = 0.0;
+
+			/** The piece's own energy trace */
+			TArray<double> Trace;
 		};
 
 		struct FSummary
@@ -178,5 +189,40 @@ namespace JOULE
 		FJOULEField Field;
 	};
 
-	JOULECORE_API FJOULEResult JOULEOptimize(const FJOULEMesh& InputMesh, const FJOULEConfig& Config);
+	enum class EOptimizeStatus : uint8
+	{
+		Ok,
+		EmptyInput,
+		DegenerateInput,
+		StageFailed,
+		Cancelled,
+	};
+
+	struct FJOULECancel
+	{
+		/** Set by the owner of a run; the run stops at its next boundary and reports Cancelled */
+		std::atomic<bool> bRequested{ false };
+	};
+
+	struct FJOULEOutcome
+	{
+		/** How the run ended */
+		EOptimizeStatus Status = EOptimizeStatus::Ok;
+
+		/** Stage and reason when Status is not Ok */
+		FString Error;
+
+		/** The result, complete only when Status is Ok */
+		FJOULEResult Result;
+
+		/** Recording made by the run when Run.bRecordViz was set and no sink was passed */
+		TSharedPtr<FJouleVizCapture> Capture;
+	};
+
+	JOULECORE_API FJOULEOutcome JOULEOptimize(
+		const FJOULEMesh& InputMesh,
+		const FJOULEConfig& Config,
+		FVizSink* Viz = nullptr,
+	    const FJOULECancel* Cancel = nullptr
+	);
 }

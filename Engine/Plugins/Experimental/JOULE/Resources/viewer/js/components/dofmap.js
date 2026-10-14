@@ -1,8 +1,10 @@
 "use strict";
+import {derive} from "../core/derived.js";
 
 export function gridRoot(grid){
   if(!grid)return {root:0,fineW:1,latticeDepth:0,rootConsistent:true};
-  if(grid._root)return grid._root;
+  return derive(grid,"root",[grid.leafBox||null,grid.leafDepth||null],()=>gridRootOf(grid));}
+function gridRootOf(grid){
   const lb=grid.leafBox, ld=grid.leafDepth;
   const latticeDepth=grid.latticeDepth|0;
   let root=0, consistent=true;
@@ -13,9 +15,7 @@ export function gridRoot(grid){
       const r=(lb[i][3]-lb[i][0])*Math.pow(2,ld[i]);
       if(Math.abs(r-root)>1e-6*Math.max(root,1e-12)){consistent=false;break;}}}
   const fineW=root>0?root/Math.pow(2,latticeDepth):1;
-  const out={root,fineW,latticeDepth,rootConsistent:consistent};
-  try{Object.defineProperty(grid,"_root",{value:out,enumerable:false,configurable:true});}catch(_){grid._root=out;}
-  return out;}
+  return {root,fineW,latticeDepth,rootConsistent:consistent};}
 
 export function cutRects(faces,root,pmin){
   const n=faces?faces.length:0;
@@ -83,7 +83,8 @@ function _maxHalfSpan(rects){
 
 export function buildDofMap(grid){
   if(!grid)return null;
-  if(grid._dofmap&&grid._dofmap.grid===grid)return grid._dofmap;
+  return derive(grid,"dofmap",[grid.leafCorner||null,grid.prolong||null,grid.slotPos||null],()=>buildDofMapOf(grid));}
+function buildDofMapOf(grid){
   const t0=_now();
   const {root,fineW,latticeDepth,rootConsistent}=gridRoot(grid);
   const sp=grid.slotPos||[];
@@ -181,10 +182,9 @@ export function buildDofMap(grid){
     stats:{slots:n,leaves:nL,masters:grid.numMasters|0,edges:graph.undirected,
            groups:nGroups,splitFamilies:famPtr.length-1,splitSlots,keyConflicts,
            buildMs:_now()-t0}};
-  try{Object.defineProperty(grid,"_dofmap",{value:map,enumerable:false,configurable:true});}catch(_){grid._dofmap=map;}
   return map;}
 
-export function buildGraph(grid,pos,fineW,nSlots){
+function buildGraph(grid,pos,fineW,nSlots){
   const leafCorner=grid.leafCorner||[], nL=leafCorner.length;
   const rows=(grid.prolong&&grid.prolong.rows)||[];
   const m2s=grid.masterToSlot||[];
@@ -253,25 +253,29 @@ export function buildGraph(grid,pos,fineW,nSlots){
     for(let i=0;i<newDeg[s];i++){edges[o+i]=eb[from+i];w[o+i]=wb[from+i];}}
   return {n,rowptr,edges,w,undirected:rowptr[n]/2,boxPairs:prolongFrom,prolongPairs:np-prolongFrom};}
 
-function ensureScratch(g){
-  if(g._dist&&g._dist.length===g.n)return;
-  g._dist=new Float64Array(g.n);g._prev=new Int32Array(g.n);g._stamp=new Int32Array(g.n);g._run=0;
-  g._hn=new Int32Array(1024);g._hd=new Float64Array(1024);}
-function heapGrow(g,need){
-  if(g._hn.length>=need)return;
-  let cap=g._hn.length;
+// Search scratch per graph (visit stamps, heap), reused across calls so the all-routes run does not refill n-length arrays per pair
+const scratches=new WeakMap();
+function scratchOf(g){
+  let s=scratches.get(g);
+  if(!s||s.dist.length!==g.n){
+    s={dist:new Float64Array(g.n),prev:new Int32Array(g.n),stamp:new Int32Array(g.n),run:0,hn:new Int32Array(1024),hd:new Float64Array(1024)};
+    scratches.set(g,s);}
+  return s;}
+function heapGrow(s,need){
+  if(s.hn.length>=need)return;
+  let cap=s.hn.length;
   while(cap<need)cap*=2;
   const hn=new Int32Array(cap), hd=new Float64Array(cap);
-  hn.set(g._hn);hd.set(g._hd);g._hn=hn;g._hd=hd;}
+  hn.set(s.hn);hd.set(s.hd);s.hn=hn;s.hd=hd;}
 
 export function dijkstraCSR(g,a,b){
   if(!g||a<0||b<0||a>=g.n||b>=g.n)return null;
-  ensureScratch(g);
-  const run=++g._run, dist=g._dist, prev=g._prev, stamp=g._stamp;
+  const S=scratchOf(g);
+  const run=++S.run, dist=S.dist, prev=S.prev, stamp=S.stamp;
   const rowptr=g.rowptr, edges=g.edges, w=g.w;
-  let hn=g._hn, hd=g._hd, hs=0;
+  let hn=S.hn, hd=S.hd, hs=0;
   const push=(v,d)=>{
-    heapGrow(g,hs+1);hn=g._hn;hd=g._hd;
+    heapGrow(S,hs+1);hn=S.hn;hd=S.hd;
     let i=hs++;hn[i]=v;hd[i]=d;
     while(i>0){const p=(i-1)>>1;if(hd[p]<=hd[i])break;
       const tv=hn[p];hn[p]=hn[i];hn[i]=tv;const td=hd[p];hd[p]=hd[i];hd[i]=td;i=p;}};
@@ -303,8 +307,8 @@ export function dijkstraCSR(g,a,b){
 
 export function bfsFlood(g,src,maxDepth){
   if(!g||src<0||src>=g.n)return {ea:new Int32Array(0),eb:new Int32Array(0),depth:new Int32Array(0),reached:0};
-  ensureScratch(g);
-  const run=++g._run, stamp=g._stamp, dist=g._dist;
+  const S=scratchOf(g);
+  const run=++S.run, stamp=S.stamp, dist=S.dist;
   const rowptr=g.rowptr, edges=g.edges;
   const ea=[], ebl=[], dep=[];
   stamp[src]=run;dist[src]=0;

@@ -2,12 +2,17 @@
 
 #pragma once
 
+#include "JOULECore/Internal/JOULE/Core/EdgeKey.h"
+#include "JOULECore/Internal/JOULE/Core/MathTypes.h"
 #include "JOULECore/Internal/JOULE/Reduce/Quadric.h"
 #include "JOULECore/Internal/JOULE/Reduce/WorkMesh.h"
-#include "JOULECore/Internal/JOULE/Topology/Area.h"
+#include "JOULECore/Internal/JOULE/Core/Geometry.h"
 #include "HAL/Platform.h"
 
+#include <Eigen/Dense>
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <vector>
 
 namespace JOULE
@@ -151,7 +156,7 @@ namespace JOULE
 				const double OldArea = 0.5 * OldNormal.norm();
 				const double OldMaxEdgeSq = std::max((Old[1] - Old[0]).squaredNorm(),
 					std::max((Old[2] - Old[1]).squaredNorm(), (Old[0] - Old[2]).squaredNorm()));
-				if (OldArea >= GWellShapedAreaRel * OldMaxEdgeSq
+				if (OldArea >= Geometry::GWellShapedAreaRel * OldMaxEdgeSq
 					&& SafeNormal(OldNormal).dot(SafeNormal(NewNormal)) < Rules.FlipDot)
 				{
 					return false;

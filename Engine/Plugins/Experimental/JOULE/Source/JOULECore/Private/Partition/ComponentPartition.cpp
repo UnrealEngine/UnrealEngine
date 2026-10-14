@@ -1,13 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "JOULECore/Internal/JOULE/Partition/ComponentPartition.h"
 #include "JOULECore/Internal/JOULE/Core/CutFace.h"
 #include "JOULECore/Internal/JOULE/Core/JOULE.h"
-#include "JOULECore/Internal/JOULE/Partition/ComponentPartition.h"
-#include "JOULECore/Internal/JOULE/Topology/Edge.h"
-#include "JOULECore/Internal/JOULE/Voxel/AdaptiveGrid.h"
+#include "JOULECore/Internal/JOULE/Field/Chart.h"
+#include "JOULECore/Internal/JOULE/Lattice/FieldLattice.h"
+#include "JOULECore/Internal/JOULE/Mesh/Mesh.h"
+#include "JOULECore/Internal/JOULE/Mesh/MeshQueries.h"
+#include "JOULE/Core/JouleConfig.h"
+#include "HAL/Platform.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 static constexpr int32 GSharedLeaf = -2;
@@ -19,22 +24,24 @@ static int32 FineCellOf(double P, double PMin, double Scale, int32 Res, int32 Fi
 	return std::min((1 << FineDepth) - 1, std::max(0, Cell));
 }
 
-std::vector<JOULE::FMesh> JOULE::PartitionComponents(FMesh& Mesh)
+std::vector<JOULE::FChart> JOULE::PartitionComponents(const FBuildContext& Ctx, FChart& Chart)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::PartitionComponents);
 
+	const FMesh& Mesh = Chart.Mesh;
 	if (NumComponents(Mesh) <= 1)
 	{
 		return {};
 	}
 
-	// Split components
+	// Split components: each one a chart of its own, carrying the parent's decisions
 	std::vector<FComponentFaces> FaceGroups;
-	std::vector<FMesh> Components = SplitIntoComponents(Mesh, &FaceGroups);
+	std::vector<FChart> Components;
+	DeriveComponents(Chart, Components, &FaceGroups);
 	const int32 ComponentCount = static_cast<int32>(Components.size());
 
 	// Get lattice for ownership
-	const FFieldLattice& Lattice = GetOrBuildLattice(Mesh);
+	const FFieldLattice& Lattice = Chart.Lattice(Ctx);
 	const int32 FineDepth = Lattice.DeepestLeaf;
 
 	// Aggregate owners
@@ -158,8 +165,8 @@ std::vector<JOULE::FMesh> JOULE::PartitionComponents(FMesh& Mesh)
 							}
 
 							Membrane.Add(Face);
-							Components[Owner].Field.Cuts.Add(Face);
-							Components[NeighborOwner].Field.Cuts.Add(Face);
+							Components[Owner].Topology.AddCut(Face);
+							Components[NeighborOwner].Topology.AddCut(Face);
 						}
 
 						// Skip the neighbour leaf's v-span.

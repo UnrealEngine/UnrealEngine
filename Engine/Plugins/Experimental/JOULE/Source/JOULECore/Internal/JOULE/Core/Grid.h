@@ -9,7 +9,6 @@
 
 namespace JOULE
 {
-	/** A voxel grid. World -> voxel: Q = (P - PMin) * Scale; cell = floor(Q) clamped to [0, Res). */
 	struct FVoxelGrid
 	{
 		/** Grid origin: the lo corner of cell (0,0,0) */

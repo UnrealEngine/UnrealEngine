@@ -158,7 +158,7 @@ struct FJOULEHoistConfig
 
 	/** Enables hoisting through radial UV clustering on high conflict areas */
 	UPROPERTY(EditAnywhere, Category = "Hoist")
-	bool bEnabled = true;
+	bool bEnabled = false;
 
 	/**
 	 * If true, hoisted islands are not subject to a cold tutte start.
@@ -229,7 +229,6 @@ struct FJOULESpringConfig
 	double RobustSigmaK = 2.0;
 };
 
-/** JOULE<->SD blend continuation (K = target blend) and the geometric<->volumetric coupling spring */
 USTRUCT()
 struct FJOULEBlendConfig
 {
@@ -412,7 +411,6 @@ struct FJOULERefineConfig
 	int32 MapMaxDepth = 10;
 };
 
-/** Air scaffold (Ruppert/Chew refinement) */
 USTRUCT()
 struct FJOULEAirMeshConfig
 {
@@ -581,13 +579,6 @@ struct FJOULEConfig
 {
 	GENERATED_BODY()
 
-	static JOULECORE_API FJOULEConfig Default;
-
-	FJOULEConfig()
-	{
-		
-	}
-
 	/** Set preview configuration */
 	FJOULEConfig Preview() const
 	{
@@ -597,6 +588,9 @@ struct FJOULEConfig
 		Config.Hoist.bEnabled = false;
 		return Config;
 	}
+
+	/** The editor's live configuration, seeded by hosts; the pipeline reads only its FBuildContext */
+	static JOULECORE_API FJOULEConfig Default;
 
 	/** Run-level budget and toggles */
 	UPROPERTY(EditAnywhere, Category = "Config")
@@ -657,17 +651,22 @@ struct FJOULEConfig
 
 namespace JOULE
 {
+	struct FJOULECancel;
+
 	struct FBuildContext
 	{
-		explicit FBuildContext(const FJOULEConfig& InConfig) : Config(InConfig)
+		explicit FBuildContext(const FJOULEConfig& InConfig, const FJOULECancel* InCancel = nullptr)
+			: Config(InConfig)
+			, Cancel(InCancel)
 		{
-			/** */
 		}
 
+		/** The run's settings; the only configuration channel */
 		const FJOULEConfig& Config;
-	};
 
-	JOULECORE_API const FJOULEConfig& GetSettings();
+		/** The run's cancellation token, polled at stage and round boundaries; null never cancels */
+		const FJOULECancel* Cancel = nullptr;
+	};
 
 	JOULECORE_API FString ConfigToText(const FJOULEConfig& Config);
 

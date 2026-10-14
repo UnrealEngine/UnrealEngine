@@ -1,12 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "JOULECore/Internal/JOULE/Projection/Projection.h"
+#include "JOULECore/Internal/JOULE/Chart/ProjectionAssets.h"
+#include "JOULECore/Internal/JOULE/Chart/SolvedChartSet.h"
 #include "JOULECore/Internal/JOULE/Core/ClosestPoint.h"
 #include "JOULECore/Internal/JOULE/Core/JOULE.h"
-#include "JOULECore/Internal/JOULE/Core/Mesh.h"
-#include "JOULECore/Internal/JOULE/Voxel/FieldCache.h"
-#include "JOULECore/Internal/JOULE/Voxel/JouleField.h"
+#include "JOULECore/Internal/JOULE/Core/MathTypes.h"
+#include "JOULECore/Internal/JOULE/Field/Chart.h"
+#include "JOULECore/Internal/JOULE/Field/ChartField.h"
+#include "JOULECore/Internal/JOULE/Field/JouleCache.h"
+#include "JOULECore/Internal/JOULE/Field/JouleField.h"
+#include "JOULECore/Internal/JOULE/Mesh/Mesh.h"
+#include "JOULECore/Internal/JOULE/Viz/VizEvents.h"
 #include "JOULE/Core/JouleConfig.h"
+#include "HAL/Platform.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Async/ParallelFor.h"
 
@@ -14,14 +21,16 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstddef>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 static constexpr double GInf = std::numeric_limits<double>::infinity();
-static constexpr int32 GNumProjMethods = 5;
 
-static constexpr int32 GMenuMethods[GNumProjMethods] = {
+static constexpr int32 GMenuMethods[JOULE::GNumProjMethods] = {
 	static_cast<int32>(JOULE::EProjMethod::Identity), static_cast<int32>(JOULE::EProjMethod::Planar),
 	static_cast<int32>(JOULE::EProjMethod::Sdf), static_cast<int32>(JOULE::EProjMethod::Skeleton),
 	static_cast<int32>(JOULE::EProjMethod::Curvfit)};
@@ -491,15 +500,15 @@ static void SelectCellMethod(const JOULE::FMesh& Mesh, JOULE::FProjectionAssets&
 		}
 	}
 
-	std::array<std::vector<double>, GNumProjMethods> Params;
+	std::array<std::vector<double>, JOULE::GNumProjMethods> Params;
 	Params[static_cast<int32>(JOULE::EProjMethod::Planar)] = NumFoot >= 3 ? BakePlanar(FootPts.topRows(NumFoot)) : std::vector<double>{};
 	Params[static_cast<int32>(JOULE::EProjMethod::Skeleton)] = NumFoot >= 4 ? BakeSkeleton(FootPts.topRows(NumFoot)) : std::vector<double>{};
 	Params[static_cast<int32>(JOULE::EProjMethod::Curvfit)] = NumFoot >= 6 ? BakeCurvfit(FootPts.topRows(NumFoot), FootNrm.topRows(NumFoot)) : std::vector<double>{};
 	Params[static_cast<int32>(JOULE::EProjMethod::Sdf)] = BakeSdfLadder(Mesh, Samples, CellOrigin, CellWidth, LambdaPerFloat, SdfMaxCorners);
 
-	std::array<std::vector<double>, GNumProjMethods> MenuParams;
+	std::array<std::vector<double>, JOULE::GNumProjMethods> MenuParams;
 
-	std::array<double, GNumProjMethods> MenuScore;
+	std::array<double, JOULE::GNumProjMethods> MenuScore;
 	MenuScore.fill(GInf);
 
 	int32 BestMethod = static_cast<int32>(JOULE::EProjMethod::Identity);
@@ -534,7 +543,7 @@ static void SelectCellMethod(const JOULE::FMesh& Mesh, JOULE::FProjectionAssets&
 
 static void LogBakeStats(const JOULE::FProjectionAssets& Assets, int32 NumCells, double ProjCost, int32 SdfMaxCorners)
 {
-	int32 Hist[GNumProjMethods] = {0, 0, 0, 0, 0};
+	int32 Hist[JOULE::GNumProjMethods] = {0, 0, 0, 0, 0};
 	int32 SdfLevel[3] = {0, 0, 0};
 	int64 SdfBytes = 0;
 
@@ -557,7 +566,7 @@ static void LogBakeStats(const JOULE::FProjectionAssets& Assets, int32 NumCells,
 	          SdfLevel[0], SdfLevel[1], SdfLevel[2], SdfBytes / 1024.0, ProjCost, SdfMaxCorners);
 }
 
-JOULE::FProjectionAssets JOULE::BakeProjection(const FBuildContext& Ctx, FMesh& Mesh)
+JOULE::FProjectionAssets JOULE::BakeProjection(const FBuildContext& Ctx, FChart& Chart)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::BakeProjection);
 	TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::Projection);
@@ -572,7 +581,8 @@ JOULE::FProjectionAssets JOULE::BakeProjection(const FBuildContext& Ctx, FMesh& 
 
 	Assets.bBaked = true;
 
-	FJouleCache& Cache = GetCache(Mesh);
+	FMesh& Mesh = Chart.Mesh;
+	FJouleCache& Cache = Chart.Cache(Ctx);
 	Assets.Res   = Cache.Res;
 	Assets.Scale = Cache.Coupling.Scale;
 	Assets.PMin  = Cache.Coupling.PMin;
@@ -592,14 +602,14 @@ JOULE::FProjectionAssets JOULE::BakeProjection(const FBuildContext& Ctx, FMesh& 
 	Assets.CellNy = std::max(1, static_cast<int32>(std::ceil((AabbMax(1) - AabbMin(1)) * Assets.Scale)) + 2 * Dilate);
 	Assets.CellNz = std::max(1, static_cast<int32>(std::ceil((AabbMax(2) - AabbMin(2)) * Assets.Scale)) + 2 * Dilate);
 
-	EnsureFieldStateful(Mesh, Cache);
+	EnsureFieldStateful(Ctx, Cache, Chart.Field.Session);
 
-	if (Mesh.Field.UState.rows() != Cache.Coupling.NumMasters)
+	if (Chart.Field.Session.UState.rows() != Cache.Coupling.NumMasters)
 	{
-		AnchorUstate(Mesh, Mesh.V);
+		AnchorUstate(Ctx, Chart, Mesh.V);
 	}
 
-	Assets.UPrime = Mesh.Field.UState;
+	Assets.UPrime = Chart.Field.Session.UState;
 
 	int32 K = Settings.Projection.CellSamp;
 	K = std::max(GCellSampMin, std::min(GCellSampMax, K));
@@ -643,6 +653,66 @@ JOULE::FProjectionAssets JOULE::BakeProjection(const FBuildContext& Ctx, FMesh& 
 	LogBakeStats(Assets, NumCells, ProjCost, SdfMaxCorners);
 
 	return Assets;
+}
+
+// The atlas chart the recording registered for a piece: -1 when the piece was not registered (or nothing was recorded)
+static int32 AtlasChartOfPiece(const JOULE::FSolvedChartSet& Set, int32 PieceIndex, int32 NumFinals, int32& OutTopo)
+{
+	OutTopo = -1;
+	const bool bMainIsFinal = Set.ChartMeshes.empty();
+	for (int32 Chart = 0; Chart < static_cast<int32>(Set.AtlasCharts.size()); ++Chart)
+	{
+		const JOULE::FChartRef& Ref = Set.AtlasCharts[Chart];
+		const bool bMain = Ref.Src < 0 && bMainIsFinal && PieceIndex == 0;
+		const bool bIsland = Ref.Src >= 0 && PieceIndex == NumFinals + Ref.Src;
+		if (bMain || bIsland)
+		{
+			OutTopo = Ref.Topo;
+			return Chart;
+		}
+	}
+
+	return -1;
+}
+
+void JOULE::BakeProjections(const FBuildContext& Ctx, FSolvedChartSet& Set, FVizSink* Rec)
+{
+	Set.Projection.clear();
+	if (!Ctx.Config.Projection.bBake)
+	{
+		return;
+	}
+
+	const std::vector<FChart*> Pieces = Set.AllPieces();
+	const int32 NumFinals = static_cast<int32>(Set.Finals().size());
+	Set.Projection.reserve(Pieces.size());
+
+	for (int32 Index = 0; Index < static_cast<int32>(Pieces.size()); ++Index)
+	{
+		FProjectionAssets Assets = BakeProjection(Ctx, *Pieces[Index]);
+		int32 Topo = -1;
+		const int32 Chart = AtlasChartOfPiece(Set, Index, NumFinals, Topo);
+
+		if (Assets.bBaked)
+		{
+			JOULE_LOG(Display, Proj, "Chart %d: baked read-fit U' + %zu inline-sdf cell methods", Chart, Assets.CellVf.size());
+		}
+
+		if (Assets.bBaked && Rec && Chart >= 0)
+		{
+			const int32 Bin = Rec->NextBinId();
+			if (Bin >= 0)
+			{
+				Rec->PutBin(Bin, PackProjectionBin(Assets));
+			}
+
+			Rec->Emit(Events::ProjAssets(Chart, Topo, Assets.Res, Assets.Scale, Assets.PMin,
+			                             static_cast<int32>(Assets.UPrime.rows()), Assets.CellPMin, Assets.CellScale,
+			                             Assets.CellNx, Assets.CellNy, Assets.CellNz, Bin));
+		}
+
+		Set.Projection.push_back(std::move(Assets));
+	}
 }
 
 static void PutU32(std::string& Buf, uint32 Value)
@@ -699,12 +769,12 @@ std::string JOULE::PackProjectionBin(const FProjectionAssets& Assets)
 		PutI32(Buf, static_cast<int32>(Assets.CellVf[i]));
 		PutI32(Buf, Assets.CellMethod[i]);
 
-		for (int32 Method = 0; Method < GNumProjMethods; ++Method)
+		for (int32 Method = 0; Method < JOULE::GNumProjMethods; ++Method)
 		{
 			PutF32(Buf, Assets.CellMenuScore[i][Method]);
 		}
 
-		for (int32 Method = 0; Method < GNumProjMethods; ++Method)
+		for (int32 Method = 0; Method < JOULE::GNumProjMethods; ++Method)
 		{
 			PutF32Vector(Buf, Assets.CellMenuParams[i][Method]);
 		}

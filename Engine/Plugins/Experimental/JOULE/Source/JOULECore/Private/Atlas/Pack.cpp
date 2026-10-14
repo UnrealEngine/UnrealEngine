@@ -3,11 +3,17 @@
 #include "JOULECore/Internal/JOULE/Atlas/Pack.h"
 
 #include "JOULECore/Internal/JOULE/Core/JOULE.h"
+#include "JOULECore/Internal/JOULE/Core/MathTypes.h"
+#include "JOULECore/Internal/JOULE/Field/HoistIsland.h"
+#include "JOULECore/Internal/JOULE/Mesh/Mesh.h"
 
+#include "HAL/Platform.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
+#include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <vector>
 
 static constexpr double GPackPadFrac = 0.03;
@@ -107,37 +113,16 @@ static double ChartRestArea(const JOULE::MatX& Vr, const JOULE::MatXi& F)
 	return Area;
 }
 
-std::vector<int32> JOULE::ChartKeptFaces(const std::vector<FHoistIsland>& Islands, int32 Chart, int32 NumF)
+static std::vector<int32> AllFaces(int32 NumF)
 {
-	std::vector<char> Drop(NumF, 0);
-
-	for (int32 i = 0; i < static_cast<int32>(Islands.size()); ++i)
-	{
-		if (Islands[i].ParentChart != Chart)
-		{
-			continue;
-		}
-
-		for (int32 Face : Islands[i].ParentFaces)
-		{
-			if (Face >= 0 && Face < NumF)
-			{
-				Drop[Face] = 1;
-			}
-		}
-	}
-
-	std::vector<int32> Keep;
+	std::vector<int32> Faces(NumF);
 
 	for (int32 Face = 0; Face < NumF; ++Face)
 	{
-		if (!Drop[Face])
-		{
-			Keep.push_back(Face);
-		}
+		Faces[Face] = Face;
 	}
 
-	return Keep;
+	return Faces;
 }
 
 static void AppendPackCell(int32 Src, const JOULE::MatX& Uv, const JOULE::MatX& Vr, const JOULE::MatXi& F,
@@ -286,7 +271,9 @@ double JOULE::SkylinePack(const std::vector<double>& CellW, const std::vector<do
 
 		for (size_t i = 1; i < Spliced.size(); ++i)
 		{
-			if (std::abs(Spliced[i].Top - Merged.back().Top) < GSkylineTol && std::abs(Merged.back().X + Merged.back().Width - Spliced[i].X) < GSkylineTol)
+			const bool bSameTop = std::abs(Spliced[i].Top - Merged.back().Top) < GSkylineTol;
+			const bool bAdjacent = std::abs(Merged.back().X + Merged.back().Width - Spliced[i].X) < GSkylineTol;
+			if (bSameTop && bAdjacent)
 			{
 				Merged.back().Width += Spliced[i].Width;
 			}
@@ -318,13 +305,13 @@ void JOULE::PackAtlas(const FMesh& Main, const std::vector<FHoistIsland>& Island
 	std::vector<double> CellScale;
 	std::vector<Vec2> CellMin;
 
-	AppendPackCell(-1, Main.V, Main.VRest, Main.F, ChartKeptFaces(Islands, -1, Main.NumFaces()),
+	AppendPackCell(-1, Main.V, Main.VRest, Main.F, AllFaces(Main.NumFaces()),
 	               Cells, CellSrc, CellScale, CellMin);
 
 	for (int32 i = 0; i < NumI; ++i)
 	{
-		AppendPackCell(i, Islands[i].Mesh.V, Islands[i].Mesh.VRest, Islands[i].Mesh.F,
-		               ChartKeptFaces(Islands, i, Islands[i].Mesh.NumFaces()), Cells, CellSrc, CellScale, CellMin);
+		const FMesh& Island = Islands[i].Chart.Mesh;
+		AppendPackCell(i, Island.V, Island.VRest, Island.F, AllFaces(Island.NumFaces()), Cells, CellSrc, CellScale, CellMin);
 	}
 
 	const int32 N = static_cast<int32>(Cells.size());

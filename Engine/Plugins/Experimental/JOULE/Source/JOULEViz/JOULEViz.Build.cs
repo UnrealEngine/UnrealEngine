@@ -1,0 +1,32 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System.IO;
+using UnrealBuildTool;
+
+public class JOULEViz : ModuleRules
+{
+	public JOULEViz(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.NoPCHs;
+
+		PublicDependencyModuleNames.AddRange(new string[]
+		{
+			"Core",
+			"CoreUObject",
+			"JOULECore"
+		});
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"HTTPServer",
+			"Projects"
+		});
+
+		// The core's Internal JOULE.h (JOULE_LOG) is reached as JOULECore/Internal/JOULE/Core/JOULE.h
+		PrivateIncludePaths.Add(Path.GetDirectoryName(ModuleDirectory));
+
+		MinCpuArchX64 = MinimumCpuArchitectureX64.AVX2;
+		FPSemantics = FPSemanticsMode.Default;
+		bEnableExceptions = false;
+	}
+}

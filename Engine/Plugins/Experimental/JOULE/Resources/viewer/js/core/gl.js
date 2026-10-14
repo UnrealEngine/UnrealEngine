@@ -1,8 +1,6 @@
 "use strict";
-import {voxColorRGB, errColorRGB} from "./ramps.js";
-import {residRGB, triColorRGB, sdTri} from "./metrics.js";
 
-export const CHECKER_GLSL=`
+const CHECKER_GLSL=`
   vec3 jouleChecker(vec2 uvc){
     float k=mod(floor(uvc.x)+floor(uvc.y),2.0);
     vec3 base= k>0.5 ? vec3(0.94,0.94,0.97) : vec3(0.13,0.15,0.21);
@@ -83,20 +81,15 @@ export function resetProgramState3(ctx){const gl=ctx.gl;if(!ctx.loc3)return;
   gl.disable(gl.DEPTH_TEST);
   gl.disableVertexAttribArray(ctx.loc3.sh);gl.disableVertexAttribArray(ctx.loc3.uv);}
 
-export let _glPos=null,_glCol=null,_glWire=null;
+let _glPos=null,_glCol=null,_glWire=null;   // the persistent CPU-side arrays, grown on demand
 function _grow(a,n){return (a&&a.length>=n)?a:new Float32Array(n);}
-export function fillScratch(){return {pos:_glPos,col:_glCol,wire:_glWire};}
 
-export function buildGLFills(F,rest,uv,fvox,resid,blendF,vpe,Kb,colorByLocal){
+// Expand faces to flat-shaded UV triangles; colorAt(i, rgb) is the caller's colour decision (components/colorsrc.js)
+export function buildGLFills(F,uv,colorAt){
   const nT=F.length/3; _glPos=_grow(_glPos,nT*6); _glCol=_grow(_glCol,nT*9);
   const pos=_glPos,col=_glCol,rgb=[0,0,0];
   for(let i=0;i<nT;i++){const t=3*i,a=F[t],b=F[t+1],c=F[t+2];
-    if(fvox)voxColorRGB(fvox[i],rgb,0);
-    else if(resid)residRGB(resid,i,rgb,0);
-    else if(blendF)errColorRGB(blendF.val[i],blendF.scale,rgb,0);
-    else{const sd=sdTri([rest[3*a],rest[3*a+1],rest[3*a+2]],[rest[3*b],rest[3*b+1],rest[3*b+2]],
-        [rest[3*c],rest[3*c+1],rest[3*c+2]],[uv[2*a],uv[2*a+1]],[uv[2*b],uv[2*b+1]],[uv[2*c],uv[2*c+1]]);
-      triColorRGB(sd,colorByLocal==="sd"?null:(vpe?vpe[i]:null),Kb,rgb,0);}
+    colorAt(i,rgb);
     const po=6*i,co=9*i;
     pos[po]=uv[2*a];pos[po+1]=uv[2*a+1];pos[po+2]=uv[2*b];pos[po+3]=uv[2*b+1];pos[po+4]=uv[2*c];pos[po+5]=uv[2*c+1];
     for(let k=0;k<3;k++)for(let j=0;j<3;j++)col[co+3*k+j]=rgb[j];}

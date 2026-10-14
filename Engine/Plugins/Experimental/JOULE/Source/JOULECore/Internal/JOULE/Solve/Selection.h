@@ -2,14 +2,15 @@
 
 #pragma once
 
-#include "JOULECore/Internal/JOULE/Core/Mesh.h"
-#include "JOULECore/Internal/JOULE/Cuts/Topology.h"
-#include "JOULE/Core/JouleConfig.h"
+#include "JOULECore/Internal/JOULE/Cuts/Slit.h"
+#include "JOULECore/Internal/JOULE/Field/Chart.h"
+#include "HAL/Platform.h"
 
 #include <vector>
 
 namespace JOULE
 {
+	struct FBuildContext;
 	struct FVizSink;
 
 	struct FSolveMode
@@ -26,29 +27,29 @@ namespace JOULE
 		/** The slit that won the tournament */
 		FSlit Slit;
 
-		/** The committed cut severed the mesh */
+		/** The committed cut severed the chart */
 		bool bSevered = false;
 
-		/** The disk sub-meshes a severing cut produced */
-		std::vector<FMesh> Charts;
+		/** The disk sub-charts a severing cut produced */
+		std::vector<FChart> Charts;
+
+		/** The step stopped at the cancel poll after its probes, before any commit */
+		bool bCancelled = false;
 	};
 
+	/** One greedy step: probe every candidate slit on a trial copy, commit the best one through the gate or revert */
 	FStepResult GreedySlitCut(
-		const FBuildContext& Ctx, FMesh& Mesh, double Thres = 1e-3, int32 ProbeIters = 60,
+		const FBuildContext& Ctx, FChart& Chart, double Thres = 1e-3, int32 ProbeIters = 60,
 		double WScaf = 0.01, FSolveMode Mode = {}, int32 SeverDepth = 0,
 		FVizSink* Rec = nullptr, int32 Step = -1);
 
-	struct FCutTrace
-	{
-		std::vector<double> Joule;
-		std::vector<double> Sd;
-		std::vector<int>    Comps;
-		std::vector<FSlit>  Slits;
-	};
-
+	/**
+	 * The chart's bijective init solve followed by the greedy cut loop; the trace records the energies after
+	 * the init and after every committed cut. A severing commit stops the loop and hands the pieces to SeverOut.
+	 */
 	FCutTrace OptimizeWithSlits(
-		const FBuildContext& Ctx, FMesh& Mesh, int32 MaxCuts = 6, int32 GeomIter = 300,
+		const FBuildContext& Ctx, FChart& Chart, int32 MaxCuts = 6, int32 GeomIter = 300,
 		int32 ProbeIters = 60, double Thres = 1e-3, double WScaf = 0.01,
-		FSolveMode Mode = {}, std::vector<FMesh>* SeverOut = nullptr, int32 SeverDepth = 0,
+		FSolveMode Mode = {}, std::vector<FChart>* SeverOut = nullptr, int32 SeverDepth = 0,
 		FVizSink* Rec = nullptr);
 }

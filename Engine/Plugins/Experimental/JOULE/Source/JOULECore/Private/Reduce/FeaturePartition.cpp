@@ -2,16 +2,21 @@
 
 #include "JOULECore/Internal/JOULE/Reduce/FeaturePartition.h"
 #include "JOULECore/Internal/JOULE/Core/JOULE.h"
+#include "JOULECore/Internal/JOULE/Core/MathTypes.h"
 #include "JOULECore/Internal/JOULE/Reduce/WorkMesh.h"
 #include "Async/ParallelFor.h"
+#include "Containers/ContainerAllocationPolicies.h"
+#include "HAL/Platform.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/AssertionMacros.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <numeric>
+#include <vector>
 
 static constexpr int32  GFeatureMinInitialSeeds  = 8;
 static constexpr int32  GFeatureMaxCapRounds     = 60;

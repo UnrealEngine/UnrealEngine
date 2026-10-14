@@ -1,10 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "JOULECore/Internal/JOULE/Viz/VizEvents.h"
+#include "JOULECore/Internal/JOULE/Core/MathTypes.h"
+#include "HAL/Platform.h"
 
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include <vector>
 
 static constexpr int32 GNumBufBytes = 32;
 static constexpr int32 GTransferBufBytes   = 224;
@@ -24,12 +30,6 @@ static void AppendNum(std::string& S, double X)
 static std::string FiniteOrNull(double X)
 {
 	return std::isfinite(X) ? std::to_string(X) : std::string("null");
-}
-
-JOULE::FVizSink*& JOULE::AmbientVizSink()
-{
-	static thread_local FVizSink* GAmbientSink = nullptr;
-	return GAmbientSink;
 }
 
 std::string JOULE::FlatJson(const MatX& M)

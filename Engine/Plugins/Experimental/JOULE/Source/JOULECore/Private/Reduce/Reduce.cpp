@@ -1,17 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "JOULECore/Internal/JOULE/Reduce/Reduce.h"
+#include "JOULECore/Internal/JOULE/Core/EdgeKey.h"
 #include "JOULECore/Internal/JOULE/Core/Geometry.h"
 #include "JOULECore/Internal/JOULE/Core/JOULE.h"
+#include "JOULECore/Internal/JOULE/Core/MathTypes.h"
+#include "JOULECore/Internal/JOULE/Mesh/Mesh.h"
 #include "JOULECore/Internal/JOULE/Reduce/Envelope.h"
 #include "JOULECore/Internal/JOULE/Reduce/FeatureReduce.h"
 #include "JOULECore/Internal/JOULE/Reduce/WorkMesh.h"
 #include "JOULECore/Internal/JOULE/Reduce/CollapseEngine.h"
-#include "Async/ParallelFor.h"
+#include "HAL/Platform.h"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
+#include <cstddef>
 #include <limits>
 #include <map>
 #include <unordered_map>
@@ -1609,7 +1614,6 @@ void JOULE::ReduceMesh(FMesh& Mesh, const FReduceOptions& Options)
 	}
 
 	Mesh.FixedVerts = {0};
-	Mesh.Field.Invalidate(EFieldInvalidate::TopologyChanged);
 	Mesh.ComputeFeatures();
 
 	JOULE_LOG(Display, Reduce, "eps=%g : nV %d->%d  nF %d->%d (%dx)  collapses=%d  conditioned %d (%.2fs)",

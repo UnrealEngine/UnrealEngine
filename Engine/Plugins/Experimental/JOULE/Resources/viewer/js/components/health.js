@@ -1,10 +1,10 @@
 "use strict";
 
-export const EDGE={OK:0,BORDER:1,NONMANIFOLD:2,SPLIT:3,UVSEAM:4};
-export const TRI={OK:0,DEGEN:1,SLIVER:2};
+const EDGE={OK:0,BORDER:1,NONMANIFOLD:2,SPLIT:3,UVSEAM:4};
+const TRI={OK:0,DEGEN:1,SLIVER:2};
 
 // The colors the brief fixes, as CSS + float triples (the float form is for a future GL overlay).
-export const CLASS_COLORS={
+const CLASS_COLORS={
   border:      [0.20,0.70,0.95],
   nonmanifold: [0.95,0.15,0.15],
   split:       [0.85,0.25,0.90],
@@ -34,7 +34,7 @@ export const CLASSES=[
   {key:"inverted",    label:"inverted UV tris", kind:"point", count:"invertedUV"}
 ];
 
-export const DEFAULTS={sliverAngleDeg:5.0, degenAreaLog:-10, tjunTolRel:1e-4, maxList:20000};
+const DEFAULTS={sliverAngleDeg:5.0, degenAreaLog:-10, tjunTolRel:1e-4, maxList:20000};
 
 function IntHash3(maxEntries){
   const need=Math.max(8,maxEntries|0);
@@ -334,7 +334,7 @@ export function analyzeMesh(mesh,opts){
   return ent.res.recompute(o);
 }
 // Drop a cached analysis (e.g. the caller mutated the mesh in place).
-export function clearCache(mesh){_cache.delete(mesh);}
+function clearCache(mesh){_cache.delete(mesh);}
 
 function _makeResult(S,mesh){
   const nT=S.nT;

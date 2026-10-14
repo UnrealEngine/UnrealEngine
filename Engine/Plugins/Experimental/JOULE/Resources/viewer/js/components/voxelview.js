@@ -2,17 +2,23 @@
 
 import {turbo} from "../core/ramps.js";
 import {CUBE_EDGES} from "../core/draw2d.js";
+import {derive} from "../core/derived.js";
 
 export function voxGridSegs(fld,topo,metaRes){
-  if(fld&&fld._voxsegs&&fld._voxsegsFor===(fld.leaves||null))return fld._voxsegs;   // cached (constant per topology)
+  if(!fld)return uniformSegs(null,topo,metaRes);
+  return derive(fld,"voxsegs",[fld.leaves||null,topo?topo.rest:null,fld.res,metaRes],()=>voxSegsOf(fld,topo,metaRes));}   // constant per topology
+function voxSegsOf(fld,topo,metaRes){
   // ADAPTIVE grid: draw the octree LEAF BOXES (mixed sizes) rather than a uniform res lattice.
-  if(fld&&fld.leaves&&fld.leaves.length){
+  if(fld.leaves&&fld.leaves.length){
     const segs=[];
     const cor=(L,c)=>[ (c&4)?L[3]:L[0], (c&2)?L[4]:L[1], (c&1)?L[5]:L[2] ];   // corner bit = (x,y,z) hi/lo
     for(const L of fld.leaves)
       for(let c0=0;c0<8;c0++)for(let bit=1;bit<=4;bit<<=1){const c1=c0^bit; if(c1>c0){const p0=cor(L,c0),p1=cor(L,c1); segs.push(p0[0],p0[1],p0[2],p1[0],p1[1],p1[2]);}}
-    fld._voxsegs=segs; fld._voxsegsFor=fld.leaves; return segs;
+    return segs;
   }
+  return uniformSegs(fld,topo,metaRes);}
+// UNIFORM grid: (res+1)^2 lines per axis spanning the padded rest AABB, exactly joule.cpp's lattice placement
+function uniformSegs(fld,topo,metaRes){
   const res=fld&&fld.res!=null?fld.res:(metaRes!=null?metaRes:null);
   if(!topo||!topo.rest||!res||res<1)return null;
   const rest=topo.rest;let pmin=[1e30,1e30,1e30],pmax=[-1e30,-1e30,-1e30];
@@ -27,7 +33,6 @@ export function voxGridSegs(fld,topo,metaRes){
       p0[u]=p1[u]=pmin[u]+iu*step; p0[v]=p1[v]=pmin[v]+iv*step;
       p0[ax]=pmin[ax]; p1[ax]=pmin[ax]+res*step;      // spans lc=0..res along ax
       segs.push(p0[0],p0[1],p0[2],p1[0],p1[1],p1[2]);}}
-  if(fld){fld._voxsegs=segs;fld._voxsegsFor=fld.leaves||null;}
   return segs;}
 
 export function voxGridParams(fld,topo,metaRes){
@@ -39,7 +44,7 @@ export function voxGridParams(fld,topo,metaRes){
   const s=res/(Math.max(pmax[0]-pmin[0],pmax[1]-pmin[1],pmax[2]-pmin[2])||1);
   return {pmin,s,res};}
 
-export function depthPalette(n){
+function depthPalette(n){
   const N=Math.max(1,n|0),out=new Array(N);
   for(let i=0;i<N;i++)out[i]=turbo(N===1?0.5:i/(N-1));
   return out;}
@@ -48,15 +53,14 @@ export function depthHistogram(fld){
   if(!fld)return null;
   const ld=fld.leafdepth;
   if(!ld||!ld.length)return null;
-  if(fld._depthHist&&fld._depthHistFor===ld)return fld._depthHist;
+  return derive(fld,"depthHist",[ld],()=>{
   let dmin=1e9,dmax=-1e9;
   for(let i=0;i<ld.length;i++){const d=ld[i];if(d<dmin)dmin=d;if(d>dmax)dmax=d;}
   if(dmax<dmin)return null;
   const counts=new Int32Array(dmax-dmin+1);
   for(let i=0;i<ld.length;i++)counts[ld[i]-dmin]++;
-  const h={dmin,dmax,counts,levels:dmax-dmin+1};
-  fld._depthHist=h;fld._depthHistFor=ld;return h;}
-export function depthColor(d,dmin,dmax){
+  return {dmin,dmax,counts,levels:dmax-dmin+1};});}
+function depthColor(d,dmin,dmax){
   const n=(dmax-dmin)+1;
   if(!(n>1))return turbo(0.5);
   return turbo((d-dmin)/(dmax-dmin));}

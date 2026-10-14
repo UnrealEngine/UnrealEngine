@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "JOULECore/Internal/JOULE/Core/Mesh.h"
-
 namespace JOULE
 {
+	struct FMesh;
+
 	struct FReduceOptions
 	{
 		/** Envelope radius as a fraction of the bbox diagonal; <= 0 decimates unbounded */
