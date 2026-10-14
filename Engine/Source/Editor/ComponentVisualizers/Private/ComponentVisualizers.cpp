@@ -23,6 +23,8 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "HAL/PlatformCrt.h"
 #include "Modules/ModuleManager.h"
+#include "NavLinkCustomComponent.h"
+#include "NavLinkCustomComponentVisualizer.h"
 #include "Perception/PawnSensingComponent.h"
 #include "PhysicalAnimationComponentVisualizer.h"
 #include "PhysicsEngine/PhysicalAnimationComponent.h"
@@ -67,6 +69,7 @@ void FComponentVisualizersModule::StartupModule()
 	RegisterComponentVisualizer(UWorldPartitionStreamingSourceComponent::StaticClass()->GetFName(), MakeShareable(new FWorldPartitionStreamingSourceComponentVisualizer));
 	RegisterComponentVisualizer(ULocalFogVolumeComponent::StaticClass()->GetFName(), MakeShareable(new FLocalFogVolumeComponentVisualizer));
 	RegisterComponentVisualizer(UAmbientLightingVolumeComponent::StaticClass()->GetFName(), MakeShareable(new FAmbientLightingVolumeComponentVisualizer));
+	RegisterComponentVisualizer(UNavLinkCustomComponent::StaticClass()->GetFName(), MakeShareable(new FNavLinkCustomComponentVisualizer));
 }
 
 void FComponentVisualizersModule::ShutdownModule()

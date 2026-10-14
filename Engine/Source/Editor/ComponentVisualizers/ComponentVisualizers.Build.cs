@@ -23,6 +23,7 @@ public class ComponentVisualizers : ModuleRules
 				"LevelEditor",
                 "PropertyEditor",
 				"AIModule",
+				"NavigationSystem",
 				"ViewportInteraction"
 			}
 		);

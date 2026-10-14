@@ -113,6 +113,9 @@ class UNavLinkCustomComponent : public UNavRelevantComponent, public INavLinkCus
 	/** get link end point in world space */
 	NAVIGATIONSYSTEM_API FVector GetEndPoint() const;
 
+	bool HasBoxObstacle() const { return bCreateBoxObstacle; }
+	FVector GetObstacleOffset() const { return ObstacleOffset; }
+	FVector GetObstacleExtent() const { return ObstacleExtent; }
 	TSubclassOf<UNavArea> GetObstacleAreaClass() const { return ObstacleAreaClass; }
 	TSubclassOf<UNavArea> GetObstacleAreaClassToReplace() const { return ObstacleAreaClassToReplace; }
 
