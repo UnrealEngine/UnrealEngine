@@ -50,14 +50,17 @@ void UPackageStructuredMetadataTestAsset::GetPackageStructuredMetadata(FPackageS
 	}
 	if (Asset->bAddDescTwice)
 	{
-		Context.Add(Asset->Desc);
+		// A different value, so a reader can tell which of the two was kept
+		FPackageStructuredMetadataTestAssetDesc SecondDesc = Asset->Desc;
+		++SecondDesc.Int;
+		Asset->NumRejectedAdds += Context.Add(SecondDesc) ? 0 : 1;
 	}
 	if (Asset->UnsupportedStruct)
 	{
 		// The typed overload would not compile for a struct with a native Serialize, so go through the untyped one
 		FInstancedStruct Instance;
 		Instance.InitializeAs(Asset->UnsupportedStruct);
-		Context.Add(FConstStructView(Instance));
+		Asset->NumRejectedAdds += Context.Add(FConstStructView(Instance)) ? 0 : 1;
 	}
 }
 #endif

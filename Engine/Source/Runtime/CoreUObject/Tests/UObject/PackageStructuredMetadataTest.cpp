@@ -463,7 +463,10 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 
 	SECTION("Weak references go through the soft object path table and add no import")
 	{
-		UObject* WeaklyReferenced = NewObject<UPackageStructuredMetadataTestObject>(GetTransientPackage(), TEXT("PackageStructuredMetadataWeaklyReferencedObject"));
+		// Outside the transient package, whose objects are saved as null weak references
+		UPackage* WeakTargetPackage = CreatePackage(TEXT("/Temp/PackageStructuredMetadataTest/WeakTarget"));
+		WeakTargetPackage->SetFlags(RF_Transient);
+		UObject* WeaklyReferenced = NewObject<UPackageStructuredMetadataTestObject>(WeakTargetPackage, TEXT("PackageStructuredMetadataWeaklyReferencedObject"));
 		const FString WeaklyReferencedPath = WeaklyReferenced->GetPathName();
 		FPackageStructuredMetadataTestStructA WithWeakRef = A;
 		WithWeakRef.WeakRef = WeaklyReferenced;
@@ -505,6 +508,36 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 			REQUIRE(Unresolved.Num() == 1);
 			CHECK(Unresolved[0] == WeaklyReferencedPath);
 		}
+	}
+
+	SECTION("A weak reference to an object in the transient package is saved as null")
+	{
+		UObject* TransientObject = NewObject<UPackageStructuredMetadataTestObject>(GetTransientPackage(), TEXT("PackageStructuredMetadataTransientWeakTarget"));
+		FPackageStructuredMetadataTestStructA WithWeakRef = A;
+		WithWeakRef.WeakRef = TransientObject;
+
+		TArray<uint8> WeakBytes;
+		FMemoryWriter Ar(WeakBytes, /*bIsPersistent*/ true);
+		int32 Preamble = 0;
+		Ar << Preamble;
+		FBuilder Builder;
+		Builder.Add(ObjA, FConstStructView::Make(WithWeakRef));
+		REQUIRE(Builder.Build(MapObject, MapSoftObjectPath, MapName) == 1);
+		CHECK(!Tables.SoftObjectPaths.Contains(FSoftObjectPath(TransientObject)));
+		const int64 Offset = Builder.WriteTo(Ar);
+
+		FPackageFileSummary WeakSummary = MakeCurrentSummary();
+		FMemoryReader Reader(WeakBytes, /*bIsPersistent*/ true);
+		FIndex Index;
+		REQUIRE(ReadIndexForTest(Reader, Offset, WeakSummary, Tables, Index));
+		REQUIRE(Index.Entries.Num() == 1);
+		TArray<FString> Unresolved;
+		FReadPayloadOptions Options;
+		Options.OutUnresolvedObjectPaths = &Unresolved;
+		FPackageStructuredMetadataTestStructA Read;
+		REQUIRE(ReadPayload(Reader, Index, Index.Entries[0], Read, Options));
+		CHECK(!Read.WeakRef.IsValid());
+		CHECK(Unresolved.IsEmpty());
 	}
 
 	SECTION("Soft, weak and container references round-trip, with soft paths only in the soft object path table")
@@ -595,6 +628,59 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 			CHECK(Read.SoftPaths[0].IsNull());
 			CHECK(!Read.WeakRef.IsValid());
 			CHECK(!Unresolved.IsEmpty());
+		}
+	}
+
+	SECTION("A payload with a reference, name or custom version the package does not have is dropped with an ensure")
+	{
+		// The warning that comes with each ensure is expected here
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogPackageStructuredMetadata, ELogVerbosity::Error);
+
+		// The tables map the package itself to null, as SavePackage's do
+		FPackageStructuredMetadataTestStructA WithPackageRef = A;
+		WithPackageRef.ObjectRef = Package;
+		{
+			FEnsureScope EnsureScope;
+			FBuilder Builder;
+			Builder.Add(ObjA, FConstStructView::Make(WithPackageRef));
+			Builder.Add(ObjC, FConstStructView::Make(A));
+			CHECK(Builder.Build(MapObject, MapSoftObjectPath, MapName) == 1);
+		}
+
+		const auto MapNameExceptWorld = [&Tables](FName Name) { return Name == FName(TEXT("World")) ? INDEX_NONE : Tables.MapName(Name); };
+		{
+			FEnsureScope EnsureScope;
+			FBuilder Builder;
+			Builder.Add(ObjA, FConstStructView::Make(A));
+			Builder.Add(ObjC, FConstStructView::Make(C));
+			CHECK(Builder.Build(MapObject, MapSoftObjectPath, MapNameExceptWorld) == 1);
+		}
+
+		const auto MapSoftObjectPathExceptA = [&Tables, &A](const FSoftObjectPath& Path) { return Path == A.Path ? INDEX_NONE : Tables.MapSoftObjectPath(Path); };
+		{
+			FEnsureScope EnsureScope;
+			FBuilder Builder;
+			Builder.Add(ObjA, FConstStructView::Make(A));
+			Builder.Add(ObjC, FConstStructView::Make(C));
+			CHECK(Builder.Build(MapObject, MapSoftObjectPathExceptA, MapName) == 1);
+		}
+
+		// C's member registers FAutomationObjectVersion, which A does not use
+		FCustomVersionContainer VersionsOfA;
+		{
+			FBuilder Builder;
+			Builder.Add(ObjA, FConstStructView::Make(A));
+			REQUIRE(Builder.Build(MapObject, MapSoftObjectPath, MapName) == 1);
+			VersionsOfA = Builder.GetCustomVersions();
+		}
+		REQUIRE(VersionsOfA.GetVersion(FAutomationObjectVersion::GUID) == nullptr);
+		{
+			FEnsureScope EnsureScope;
+			FBuilder Builder;
+			Builder.Add(ObjA, FConstStructView::Make(A));
+			Builder.Add(ObjC, FConstStructView::Make(C));
+			CHECK(Builder.Build(MapObject, MapSoftObjectPath, MapName, &VersionsOfA) == 1);
+			CHECK(Builder.GetCustomVersions().GetVersion(FAutomationObjectVersion::GUID) == nullptr);
 		}
 	}
 

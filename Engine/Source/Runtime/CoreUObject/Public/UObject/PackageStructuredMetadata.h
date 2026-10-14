@@ -21,15 +21,9 @@ class UPackage;
 class UScriptStruct;
 
 /**
- * Editor-only package structured metadata: plain UStruct instances contributed by exports through UObject::GetPackageStructuredMetadata.
- * The section is written into the package header by SavePackage and can be read back from the package file without a linker and
- * without loading any object, through FReader.
- *
- * Payload structs must be native C++ structs without a native Serialize (their members may have one, e.g. FSoftObjectPath), and an
- * export may add each struct type once; Add rejects anything else with an ensure. A payload may only use custom versions the package's
- * exports already use; SavePackage leaves out, with an ensure, a payload that needs any other. Object references in a payload may only point at objects the
- * package already saves as imports or exports. Soft and weak references (TWeakObjectPtr means "resolve if loaded") need no such
- * entry; they go through the package's soft object path table.
+ * Editor-only package structured metadata: plain UStruct instances contributed by exports through UObject::GetPackageStructuredMetadata,
+ * which documents what a payload may contain. SavePackage writes the section into the package header; FReader reads it back from the
+ * package file without a linker and without loading any object.
  * The on-disk format is internal (UObject/PackageStructuredMetadataFormat.h).
  */
 namespace UE::PackageStructuredMetadata

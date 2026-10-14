@@ -8,7 +8,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Logging/LogMacros.h"
-#include "Serialization/MemoryWriter.h"
+#include "Serialization/CustomVersion.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/StructView.h"
 #include "Templates/Function.h"
@@ -20,11 +20,12 @@
 #include "UObject/PackageStructuredMetadata.h"
 
 class FArchive;
-class FCustomVersionContainer;
 class UObject;
 class UPackage;
 class UScriptStruct;
 struct FPackageFileSummary;
+struct FSoftObjectPath;
+struct FWeakObjectPtr;
 
 /** Readers log corrupt data here; tests that read corrupt data on purpose can scope its verbosity. */
 COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogPackageStructuredMetadata, Log, All);
@@ -139,16 +140,17 @@ public:
 		FInstancedStruct Value;
 	};
 
-	/** Maps an object to its package index. A null index for the contributing object drops the entry; for a referenced object it writes a null reference. */
+	/** Maps an object to its package index. A null index drops the entry, silently for the contributing object, with an ensure for a referenced one. */
 	using FMapObject = TFunctionRef<FPackageIndex(const UObject*)>;
-	/** Maps a non-null soft object path to its index in the package's soft object path table; INDEX_NONE writes a null reference. */
+	/** Maps a non-null soft object path to its index in the package's soft object path table; INDEX_NONE drops the entry with an ensure. */
 	using FMapSoftObjectPath = TFunctionRef<int32(const FSoftObjectPath&)>;
-	/** Maps a name to its index in the package's name map. Every name a payload uses must be mapped. */
+	/** Maps a name to its index in the package's name map; INDEX_NONE drops the entry with an ensure. */
 	using FMapName = TFunctionRef<int32(FName)>;
 
-	COREUOBJECT_API FBuilder();
-	// PayloadAr writes into this object's PayloadBuffer, so a copy or move would keep writing into the source's buffer
-	UE_NONCOPYABLE(FBuilder);
+	/** The path a payload saves for a soft reference: redirected the way exports' soft paths are (FSoftObjectPath::PreSavePath). */
+	static COREUOBJECT_API FSoftObjectPath GetSavedPath(const FSoftObjectPath& Path);
+	/** The path a payload saves for a weak reference: the object's, or null for no object or one in the transient package. */
+	static COREUOBJECT_API FSoftObjectPath GetSavedPath(const FWeakObjectPtr& WeakObject);
 
 	/**
 	 * Records a copy of Struct for Object. Object must be an export of the package being saved for the entry to survive Build().
@@ -183,9 +185,11 @@ public:
 	 * Resolves every pending entry's object and struct to package indices and serializes the payloads, with object references
 	 * mapped the same way, soft and weak references mapped to soft object path table indices and names to name map indices. Entries are ordered by export
 	 * index, keeping the order they were added within an export. Entries whose object is not an export, or whose struct is not an
-	 * import, are dropped. Returns the number of entries kept. Call once, before WriteTo.
+	 * import, are dropped. So is, with an ensure, a payload with a reference or name the mappings do not have, or with a custom
+	 * version AllowedCustomVersions does not have, when given. Returns the number of entries kept. Call once, before WriteTo.
 	 */
-	COREUOBJECT_API int32 Build(FMapObject MapObject, FMapSoftObjectPath MapSoftObjectPath, FMapName MapName);
+	COREUOBJECT_API int32 Build(FMapObject MapObject, FMapSoftObjectPath MapSoftObjectPath, FMapName MapName,
+		const FCustomVersionContainer* AllowedCustomVersions = nullptr);
 
 	/** Number of entries Build kept. */
 	int32 NumBuilt() const
@@ -199,8 +203,11 @@ public:
 		return PayloadBuffer.Num();
 	}
 
-	/** Custom versions used by the payload serializers in Build. */
-	COREUOBJECT_API const FCustomVersionContainer& GetCustomVersions() const;
+	/** Custom versions used by the payloads Build kept. */
+	const FCustomVersionContainer& GetCustomVersions() const
+	{
+		return PayloadCustomVersions;
+	}
 
 	/** Writes the index then the payload blob at Ar.Tell(). Returns the section start offset, or 0 without writing if Build kept nothing. */
 	COREUOBJECT_API int64 WriteTo(FArchive& Ar);
@@ -208,7 +215,7 @@ public:
 private:
 	TArray<FPending> Pending;
 	TArray<uint8> PayloadBuffer;
-	FMemoryWriter PayloadAr;
+	FCustomVersionContainer PayloadCustomVersions;
 	FIndex Index;
 };
 

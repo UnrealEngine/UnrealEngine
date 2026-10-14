@@ -183,6 +183,9 @@ public:
 	/** Not a property, so the save never sees the struct as a reference of the asset. */
 	const UScriptStruct* UnsupportedStruct = nullptr;
 
+	/** How many of the Adds bAddDescTwice and UnsupportedStruct make Add has rejected. */
+	mutable int32 NumRejectedAdds = 0;
+
 #if WITH_EDITORONLY_DATA
 	static void GetPackageStructuredMetadata(FPackageStructuredMetadataContext& Context);
 #endif

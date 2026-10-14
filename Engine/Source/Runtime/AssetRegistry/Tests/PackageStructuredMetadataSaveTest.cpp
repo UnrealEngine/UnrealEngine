@@ -13,9 +13,11 @@
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Guid.h"
-#include "Misc/OutputDevice.h"
 #include "Misc/PackageName.h"
 #include "Misc/PackagePath.h"
+#if WITH_EDITOR
+#include "Misc/RedirectCollector.h"
+#endif
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
@@ -279,11 +281,20 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		const FSoftObjectPath SoftPtrPath(TEXT("/Engine/Test/StructuredMetadataSoftPtrTarget.StructuredMetadataSoftPtrTarget"));
 		const FSoftObjectPath ArrayPath(TEXT("/Engine/Test/StructuredMetadataArrayTarget.StructuredMetadataArrayTarget"));
 		// A weak reference may point at an object the package does not save: it needs no import
-		UObject* WeakTarget = NewObject<UPackageStructuredMetadataTestAsset>(GetTransientPackage(), TEXT("PackageStructuredMetadataWeakTarget"));
+		UPackage* WeakTargetPackage = CreatePackage(*(PackageName + TEXT("_WeakTarget")));
+		UObject* WeakTarget = NewObject<UPackageStructuredMetadataTestAsset>(WeakTargetPackage, TEXT("PackageStructuredMetadataWeakTarget"));
 		Asset->References.SoftPath = SoftPath;
 		Asset->References.SoftPtr = TSoftObjectPtr<UObject>(SoftPtrPath);
 		Asset->References.SoftClass = UPackageStructuredMetadataTestAsset::StaticClass();
 		Asset->References.SoftPaths = { ArrayPath };
+#if WITH_EDITOR
+		// A redirected soft path is saved as its redirection, as in exports
+		const FSoftObjectPath RedirectedPath(TEXT("/Engine/Test/StructuredMetadataRedirected.StructuredMetadataRedirected"));
+		const FSoftObjectPath RedirectionPath(TEXT("/Engine/Test/StructuredMetadataRedirection.StructuredMetadataRedirection"));
+		GRedirectCollector.AddAssetPathRedirection(RedirectedPath, RedirectionPath);
+		ON_SCOPE_EXIT { GRedirectCollector.RemoveAssetPathRedirection(RedirectedPath); };
+		Asset->References.SoftPaths.Add(RedirectedPath);
+#endif
 		Asset->References.WeakRef = WeakTarget;
 		Asset->References.HardRefs = { SubObject };
 		Asset->bAddReferences = true;
@@ -300,6 +311,10 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		CHECK(PackageSoftObjectPaths.Contains(SoftPtrPath));
 		CHECK(PackageSoftObjectPaths.Contains(FSoftObjectPath(UPackageStructuredMetadataTestAsset::StaticClass())));
 		CHECK(PackageSoftObjectPaths.Contains(ArrayPath));
+#if WITH_EDITOR
+		CHECK(PackageSoftObjectPaths.Contains(RedirectionPath));
+		CHECK_FALSE(PackageSoftObjectPaths.Contains(RedirectedPath));
+#endif
 		CHECK(PackageSoftObjectPaths.Contains(FSoftObjectPath(WeakTarget)));
 
 		FReader Section;
@@ -309,49 +324,81 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		CHECK(Read.SoftPath == SoftPath);
 		CHECK(Read.SoftPtr.ToSoftObjectPath() == SoftPtrPath);
 		CHECK(Read.SoftClass.ToSoftObjectPath() == FSoftObjectPath(UPackageStructuredMetadataTestAsset::StaticClass()));
+#if WITH_EDITOR
+		REQUIRE(Read.SoftPaths.Num() == 2);
+		CHECK(Read.SoftPaths[1] == RedirectionPath);
+#else
 		REQUIRE(Read.SoftPaths.Num() == 1);
+#endif
 		CHECK(Read.SoftPaths[0] == ArrayPath);
 		CHECK(Read.WeakRef.Get() == WeakTarget);
 		REQUIRE(Read.HardRefs.Num() == 1);
 		CHECK(Read.HardRefs[0] == SubObject);
 	}
 
-	SECTION("A payload referencing an object the package does not save fails the save")
+	SECTION("A weak reference to an object in the transient package is saved as null")
 	{
-		// Only the metadata references Unsaved: References is not a property, so the export does not serialize it, and the save error
-		// must come from the structured metadata check
-		struct FSaveErrorCapture : public FOutputDevice
-		{
-			TArray<FString> Messages;
-			virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
-			{
-				Messages.Add(Message);
-			}
-		};
-		UObject* Unsaved = NewObject<UPackageStructuredMetadataTestAsset>(GetTransientPackage(), TEXT("PackageStructuredMetadataUnsavedReference"));
-		Asset->References.HardRefs = { Unsaved };
+		// The object cannot be loaded from any package; its path would add a soft reference to the transient package
+		UObject* TransientTarget = NewObject<UPackageStructuredMetadataTestAsset>(GetTransientPackage(), TEXT("PackageStructuredMetadataTransientWeakTarget"));
+		Asset->References.WeakRef = TransientTarget;
 		Asset->bAddReferences = true;
-		FSaveErrorCapture ErrorCapture;
-		FSavePackageArgs CaptureArgs = SaveArgs;
-		CaptureArgs.Error = &ErrorCapture;
-		const bool bSaved = UPackage::SavePackage(Package, Asset, *Filename, CaptureArgs);
+		const bool bSaved = Save();
 		Asset->bAddReferences = false;
 		Asset->References = FPackageStructuredMetadataTestAssetReferences();
-		CHECK_FALSE(bSaved);
-		CHECK(ErrorCapture.Messages.ContainsByPredicate([](const FString& Message)
+		REQUIRE(bSaved);
+
+		FPackageReader PackageReader;
+		REQUIRE(PackageReader.OpenPackageFile(Filename));
+		TConstArrayView<FSoftObjectPath> PackageSoftObjectPaths;
+		REQUIRE(PackageReader.GetSoftObjectPathsView(PackageSoftObjectPaths));
+		CHECK_FALSE(PackageSoftObjectPaths.ContainsByPredicate([](const FSoftObjectPath& Path)
 		{
-			return Message.Contains(TEXT("package structured metadata")) && Message.Contains(TEXT("PackageStructuredMetadataUnsavedReference"));
+			return Path.GetLongPackageFName() == GetTransientPackage()->GetFName();
 		}));
+		FReader Section;
+		REQUIRE(OpenReader(PackageReader, Section));
+		FPackageStructuredMetadataTestAssetReferences Read;
+		REQUIRE(Section.Read(TEXT("TestAsset"), Read));
+		CHECK(!Read.WeakRef.IsValid());
+	}
+
+	SECTION("A payload hard-referencing an object the package does not save is left out with an ensure, and the save succeeds")
+	{
+		// Only the metadata references these: References is not a property, so the export does not serialize it. The package itself
+		// is neither an import nor an export either.
+		UObject* Unsaved = NewObject<UPackageStructuredMetadataTestAsset>(GetTransientPackage(), TEXT("PackageStructuredMetadataUnsavedReference"));
+		for (UObject* Referenced : { Unsaved, static_cast<UObject*>(Package) })
+		{
+			FEnsureScope EnsureScope;
+			// The warning that comes with the ensure is expected here
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogSavePackage, ELogVerbosity::Error);
+			Asset->References.HardRefs = { Referenced };
+			Asset->bAddReferences = true;
+			const bool bSaved = Save();
+			Asset->bAddReferences = false;
+			Asset->References = FPackageStructuredMetadataTestAssetReferences();
+			REQUIRE(bSaved);
+
+			FPackageReader PackageReader;
+			REQUIRE(PackageReader.OpenPackageFile(Filename));
+			FReader Section;
+			REQUIRE(OpenReader(PackageReader, Section));
+			CHECK(Section.GetEntries().Num() == ExpectedEntryCount);
+			FPackageStructuredMetadataTestAssetReferences NotAdded;
+			CHECK_FALSE(Section.Read(TEXT("TestAsset"), NotAdded));
+		}
 	}
 
 	// Add rejects the structs of the next three sections with an ensure: they are left out and the save still succeeds
 	SECTION("An export adding the same struct type twice keeps the first")
 	{
 		FEnsureScope EnsureScope;
+		Asset->NumRejectedAdds = 0;
 		Asset->bAddDescTwice = true;
 		const bool bSaved = Save();
 		Asset->bAddDescTwice = false;
 		REQUIRE(bSaved);
+		CHECK(Asset->NumRejectedAdds == 1);
 
 		FPackageReader PackageReader;
 		REQUIRE(PackageReader.OpenPackageFile(Filename));
@@ -366,10 +413,12 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 	SECTION("A payload struct with a native Serialize is left out")
 	{
 		FEnsureScope EnsureScope;
+		Asset->NumRejectedAdds = 0;
 		Asset->UnsupportedStruct = FPackageStructuredMetadataTestAssetVersionedDesc::StaticStruct();
 		const bool bSaved = Save();
 		Asset->UnsupportedStruct = nullptr;
 		REQUIRE(bSaved);
+		CHECK(Asset->NumRejectedAdds == 1);
 
 		FPackageReader PackageReader;
 		REQUIRE(PackageReader.OpenPackageFile(Filename));
@@ -382,15 +431,18 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 
 	SECTION("A payload struct that is not native is left out")
 	{
-		// Stands in for a user-defined struct asset: a struct built at runtime has no STRUCT_Native
+		// Stands in for a user-defined struct asset: a struct built at runtime has no STRUCT_Native. Build would drop it as well (it
+		// cannot be an import), so the check is that Add rejected it.
 		UScriptStruct* NonNativeStruct = NewObject<UScriptStruct>(GetTransientPackage(), TEXT("PackageStructuredMetadataNonNativeStruct"));
 		NonNativeStruct->StaticLink(/*bRelinkExistingProperties*/ true);
 		REQUIRE(!(NonNativeStruct->StructFlags & STRUCT_Native));
 		FEnsureScope EnsureScope;
+		Asset->NumRejectedAdds = 0;
 		Asset->UnsupportedStruct = NonNativeStruct;
 		const bool bSaved = Save();
 		Asset->UnsupportedStruct = nullptr;
 		REQUIRE(bSaved);
+		CHECK(Asset->NumRejectedAdds == 1);
 
 		FPackageReader PackageReader;
 		REQUIRE(PackageReader.OpenPackageFile(Filename));
@@ -401,7 +453,9 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 
 	SECTION("A payload using a custom version the exports do not use is left out")
 	{
+		// Add accepts it; the harvest drops it, with an ensure and a warning, which is expected here
 		FEnsureScope EnsureScope;
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogSavePackage, ELogVerbosity::Error);
 		Asset->bAddUnrecordedVersion = true;
 		const bool bSaved = Save();
 		Asset->bAddUnrecordedVersion = false;

@@ -153,10 +153,10 @@ void SaveThumbnails(UPackage* InOuter, FLinkerSave* Linker, FStructuredArchive::
 
 /**
  * Harvest pass of the editor-only package structured metadata (UObject::GetPackageStructuredMetadata). Calls the class's static hook on every
- * harvested export. Drops, with an ensure, a payload that uses a custom version the exports do not already use. For the others,
- * harvests the payload's struct type as an import, its soft and weak references into the soft object path table and its names into
- * the name map, and records an illegal reference for any object it hard-references that is not already an import or export of the
- * package (the metadata never adds imports or exports of its own). Stores the builder on the current realm. No-op when
+ * harvested export. Drops, with an ensure and a warning, a payload that uses a custom version the exports do not already use or
+ * hard-references an object that is not already an import or export of the package (the metadata never adds imports or exports of
+ * its own). For the others, harvests the payload's struct type as an import, its soft and weak references into the soft object path
+ * table and its names into the name map, all editor-only. Stores the builder on the current realm. No-op when
  * cooking, filtering editor-only data, or when the save does not write the package offset table that locates the section
  * (text format, a package writer, WITH_OFFSET_TABLE off, or save.PackageOffsetTableEnabled off).
  */

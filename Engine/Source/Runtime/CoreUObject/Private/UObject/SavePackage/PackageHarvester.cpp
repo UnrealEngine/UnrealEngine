@@ -1522,6 +1522,21 @@ void FPackageHarvester::HarvestSearchableName(TObjectPtr<UObject> TypeObject, FN
 		});
 }
 
+void FPackageHarvester::HarvestPackageStructuredMetadata(FPackageStructuredMetadataReferences& References)
+{
+	FHarvestScope EditorOnlyScope = EnterConditionalEditorOnlyScope(true);
+	(*this) << References.Struct;
+	FSoftObjectPathSerializationScope EditorOnlyCollectScope(ESoftObjectPathCollectType::EditorOnlyCollect);
+	for (FSoftObjectPath& SoftObjectPath : References.SoftObjectPaths)
+	{
+		(*this) << SoftObjectPath;
+	}
+	for (FName Name : References.Names)
+	{
+		HarvestPackageHeaderName(Name);
+	}
+}
+
 void FPackageHarvester::HarvestExport(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus,
 	UObject* Instigator)
 {

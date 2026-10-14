@@ -676,15 +676,6 @@ ESavePackageResult ValidateRealms(FSaveContext& SaveContext)
 						!Reference.FormatStringArg.IsEmpty() ? *Reference.FormatStringArg : TEXT("Unknown"));
 				}
 				break;
-			case EIllegalRefReason::StructuredMetadataReferenceToUnsavedObject:
-				ErrorMessage = FString::Printf(
-					TEXT("Can't save %s: package structured metadata (%s) of export (%s) references object (%s), ")
-					TEXT("which is not saved in the package's import or export tables."),
-					SaveContext.GetFilename(),
-					*Reference.FormatStringArg,
-					Reference.From ? *Reference.From->GetPathName() : TEXT("Unknown"),
-					Reference.To ? *Reference.To->GetPathName() : TEXT("Unknown"));
-				break;
 			default:
 				ErrorMessage = FString::Printf(TEXT("Can't save %s: Unknown Illegal reference from object (%s) to object (%s)"),
 					SaveContext.GetFilename(),

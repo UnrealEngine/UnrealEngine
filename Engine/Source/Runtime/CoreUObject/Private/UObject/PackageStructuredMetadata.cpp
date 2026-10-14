@@ -8,6 +8,7 @@
 #include "Serialization/ArchiveUObject.h"
 #include "Serialization/CustomVersion.h"
 #include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "Serialization/ArchiveProxy.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/Class.h"
@@ -109,7 +110,10 @@ namespace Private
 		return Builder.ToString();
 	}
 
-	/** Payload writer: names, object references and soft references as the table indices the caller's mappings assign. */
+	/**
+	 * Payload writer: names, object references and soft references as the table indices the caller's mappings assign. Records the
+	 * first one the mappings do not have, for Build to drop the payload.
+	 */
 	class FPayloadWriterArchive final : public FArchiveProxy
 	{
 	public:
@@ -126,7 +130,10 @@ namespace Private
 		virtual FArchive& operator<<(FName& Value) override
 		{
 			int32 NameIndex = MapName(Value);
-			ensureMsgf(NameIndex != INDEX_NONE, TEXT("Package structured metadata name \"%s\" is not in the name map"), *Value.ToString());
+			if (NameIndex == INDEX_NONE)
+			{
+				SetFailure(FString::Printf(TEXT("name %s is not in the name map"), *Value.ToString()));
+			}
 			int32 Number = Value.GetNumber();
 			InnerArchive << NameIndex << Number;
 			return *this;
@@ -135,6 +142,10 @@ namespace Private
 		virtual FArchive& operator<<(UObject*& Obj) override
 		{
 			FPackageIndex Index = Obj ? MapObject(Obj) : FPackageIndex();
+			if (Obj && Index.IsNull())
+			{
+				SetFailure(FString::Printf(TEXT("referenced object %s is not an import or export"), *Obj->GetPathName()));
+			}
 			InnerArchive << Index;
 			return *this;
 		}
@@ -142,7 +153,12 @@ namespace Private
 		/** Soft references are indices into the package's soft object path table, so header patching covers them. */
 		virtual FArchive& operator<<(FSoftObjectPath& Value) override
 		{
-			int32 SoftIndex = Value.IsNull() ? INDEX_NONE : MapSoftObjectPath(Value);
+			const FSoftObjectPath Path = FBuilder::GetSavedPath(Value);
+			int32 SoftIndex = Path.IsNull() ? INDEX_NONE : MapSoftObjectPath(Path);
+			if (!Path.IsNull() && SoftIndex == INDEX_NONE)
+			{
+				SetFailure(FString::Printf(TEXT("soft object path %s is not in the soft object path table"), *Path.ToString()));
+			}
 			InnerArchive << SoftIndex;
 			return *this;
 		}
@@ -150,8 +166,7 @@ namespace Private
 		/** A weak reference means "resolve if loaded": it is stored as the object's soft path and needs no import or export. */
 		virtual FArchive& operator<<(FWeakObjectPtr& Value) override
 		{
-			const UObject* Object = Value.Get(/*bEvenIfPendingKill*/ true);
-			FSoftObjectPath Path = Object ? FSoftObjectPath(Object) : FSoftObjectPath();
+			FSoftObjectPath Path = FBuilder::GetSavedPath(Value);
 			return *this << Path;
 		}
 
@@ -159,10 +174,25 @@ namespace Private
 		virtual FArchive& operator<<(FLazyObjectPtr& Value) override { return FArchiveUObject::SerializeLazyObjectPtr(*this, Value); }
 		virtual FArchive& operator<<(FSoftObjectPtr& Value) override { return FArchiveUObject::SerializeSoftObjectPtr(*this, Value); }
 
+		/** Why the payload cannot be saved; empty if it can. */
+		const FString& GetFailure() const
+		{
+			return Failure;
+		}
+
 	private:
+		void SetFailure(FString&& Reason)
+		{
+			if (Failure.IsEmpty())
+			{
+				Failure = MoveTemp(Reason);
+			}
+		}
+
 		FBuilder::FMapObject MapObject;
 		FBuilder::FMapSoftObjectPath MapSoftObjectPath;
 		FBuilder::FMapName MapName;
+		FString Failure;
 	};
 
 	/**
@@ -384,9 +414,22 @@ const FEntry* FIndex::Find(FPackageIndex ObjectIndex, FPackageIndex StructIndex)
 	return nullptr;
 }
 
-FBuilder::FBuilder()
-	: PayloadAr(PayloadBuffer, /*bIsPersistent*/ true)
+FSoftObjectPath FBuilder::GetSavedPath(const FSoftObjectPath& Path)
 {
+	FSoftObjectPath Saved = Path;
+	Saved.PreSavePath();
+	return Saved;
+}
+
+FSoftObjectPath FBuilder::GetSavedPath(const FWeakObjectPtr& WeakObject)
+{
+	// A transient object cannot be loaded from any package, and its path would add a soft reference to the transient package
+	const UObject* Object = WeakObject.Get(/*bEvenIfPendingKill*/ true);
+	if (!Object || Object->GetPackage() == GetTransientPackage())
+	{
+		return FSoftObjectPath();
+	}
+	return GetSavedPath(FSoftObjectPath(Object));
 }
 
 bool FBuilder::Add(const UObject* Object, FConstStructView Struct)
@@ -424,11 +467,12 @@ bool FBuilder::Add(const UObject* Object, FConstStructView Struct)
 	return true;
 }
 
-int32 FBuilder::Build(FMapObject MapObject, FMapSoftObjectPath MapSoftObjectPath, FMapName MapName)
+int32 FBuilder::Build(FMapObject MapObject, FMapSoftObjectPath MapSoftObjectPath, FMapName MapName,
+	const FCustomVersionContainer* AllowedCustomVersions)
 {
 	Index.Entries.Reset();
 	PayloadBuffer.Reset();
-	PayloadAr.Seek(0);
+	PayloadCustomVersions.Empty();
 
 	// Entries follow the export map whatever order they were added in; one export's entries keep the order they were added
 	struct FMapped
@@ -450,24 +494,48 @@ int32 FBuilder::Build(FMapObject MapObject, FMapSoftObjectPath MapSoftObjectPath
 	}
 	Algo::StableSortBy(Mapped, [](const FMapped& Item) { return Item.ObjectIndex.ToExport(); });
 
+	// Each payload is serialized on its own, so one that cannot be saved is dropped whole
+	TArray<uint8> PayloadBytes;
 	for (const FMapped& Item : Mapped)
 	{
-		FEntry& Written = Index.Entries.AddDefaulted_GetRef();
-		Written.ObjectIndex = Item.ObjectIndex;
-		Written.StructIndex = Item.StructIndex;
-		Written.PayloadOffset = PayloadAr.Tell();
-
+		PayloadBytes.Reset();
+		FMemoryWriter PayloadAr(PayloadBytes, /*bIsPersistent*/ true);
 		Private::FPayloadWriterArchive Proxy(PayloadAr, MapObject, MapSoftObjectPath, MapName);
 		Item.Entry->Struct->SerializeItem(Proxy, Item.Entry->Value.GetMutableMemory(), /*Defaults*/ nullptr);
 
-		Written.PayloadSize = IntCastChecked<int32>(PayloadAr.Tell() - Written.PayloadOffset);
+		FString Failure = Proxy.GetFailure();
+		if (Failure.IsEmpty() && AllowedCustomVersions)
+		{
+			for (const FCustomVersion& Version : PayloadAr.GetCustomVersions().GetAllVersions())
+			{
+				if (!AllowedCustomVersions->GetVersion(Version.Key))
+				{
+					Failure = FString::Printf(TEXT("custom version %s is not in the package summary"), *Version.GetFriendlyName().ToString());
+					break;
+				}
+			}
+		}
+		if (!Failure.IsEmpty())
+		{
+			const FString Message = FString::Printf(TEXT("Package structured metadata of %s: %s is left out, its %s"),
+				*GetPathNameSafe(Item.Entry->Object), *Item.Entry->Struct->GetPathName(), *Failure);
+			ensureMsgf(false, TEXT("%s"), *Message);
+			UE_LOGF(LogPackageStructuredMetadata, Warning, "%ls", *Message);
+			continue;
+		}
+
+		FEntry& Written = Index.Entries.AddDefaulted_GetRef();
+		Written.ObjectIndex = Item.ObjectIndex;
+		Written.StructIndex = Item.StructIndex;
+		Written.PayloadOffset = PayloadBuffer.Num();
+		Written.PayloadSize = PayloadBytes.Num();
+		PayloadBuffer.Append(PayloadBytes);
+		for (const FCustomVersion& Version : PayloadAr.GetCustomVersions().GetAllVersions())
+		{
+			PayloadCustomVersions.SetVersion(Version.Key, Version.Version, Version.GetFriendlyName());
+		}
 	}
 	return Index.Entries.Num();
-}
-
-const FCustomVersionContainer& FBuilder::GetCustomVersions() const
-{
-	return PayloadAr.GetCustomVersions();
 }
 
 int64 FBuilder::WriteTo(FArchive& Ar)

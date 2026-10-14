@@ -441,9 +441,10 @@ public:
 	 * (see UE::PackageStructuredMetadata::FReader in UObject/PackageStructuredMetadata.h).
 	 *
 	 * The table is regenerated from scratch on every save; nothing is carried over from the previous file. A struct may only use custom
-	 * versions the package's exports already use; one that needs any other is left out with an ensure. A hard object reference
-	 * (TObjectPtr, UObject*) must point at an object the package already saves as an import or export, or the save fails; soft and
-	 * weak references have no such restriction. Keep payloads small: the whole package header is read on every editor load.
+	 * versions the package's exports already use, and its hard object references (TObjectPtr, UObject*) must point at objects the
+	 * package already saves as imports or exports; a struct that breaks either rule is left out with an ensure, and the save goes on.
+	 * Soft and weak references have no such restriction; a weak reference to an object in the transient package is saved as null.
+	 * Keep payloads small: the whole package header is read on every editor load.
 	 */
 	static COREUOBJECT_API void GetPackageStructuredMetadata(FPackageStructuredMetadataContext& Context);
 #endif

@@ -8,6 +8,7 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/SavePackage.h"
+#include "UObject/SoftObjectPath.h"
 
 enum class ESaveableStatus;
 enum class ESaveRealm : uint32;
@@ -17,7 +18,6 @@ class UObject;
 namespace UE::SavePackageUtilities { struct FObjectStatus; }
 struct FWeakObjectPtr;
 struct FLazyObjectPtr;
-struct FSoftObjectPath;
 namespace Verse { struct VCell; }
 
 /**
@@ -77,6 +77,15 @@ public:
 	void HarvestExportDataName(FName Name);
 	void HarvestPackageHeaderName(FName Name);
 	void HarvestSearchableName(TObjectPtr<UObject> TypeObject, FName Name);
+	/** What a package structured metadata payload needs harvested: its struct type, soft object paths and names. */
+	struct FPackageStructuredMetadataReferences
+	{
+		UObject* Struct = nullptr;
+		TArray<FSoftObjectPath> SoftObjectPaths;
+		TArray<FName> Names;
+	};
+	/** Harvests a package structured metadata payload's references, editor-only. */
+	void HarvestPackageStructuredMetadata(FPackageStructuredMetadataReferences& References);
 	void HarvestDependency(TObjectPtr<UObject> InObj, bool bIsNative);
 #if WITH_EDITOR
 	void HarvestSoftObjectPathForCook(const FSoftObjectPath& Value, bool& bOutRecordedRuntimeDependency, bool bCollectable);

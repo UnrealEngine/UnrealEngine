@@ -54,7 +54,6 @@ enum class EIllegalRefReason : uint8
 	UnsaveableClass,
 	UnsaveableOuter,
 	ExternalPackage,
-	StructuredMetadataReferenceToUnsavedObject,
 };
 
 /** Small struct to store illegal references harvested during save */
