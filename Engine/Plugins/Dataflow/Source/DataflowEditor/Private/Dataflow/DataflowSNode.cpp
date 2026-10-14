@@ -449,6 +449,10 @@ void SDataflowEdNode::UpdateErrorInfo()
 	// 4. Deprecated
 	// 5. Experimental
 
+	// Clear any previous state, the widget is refreshed in place and must not keep a resolved error
+	// (see p.Dataflow.Editor.AlwaysPurgeOnModification)
+	ErrorMsg.Empty();
+
 	if (DataflowGraphNode)
 	{
 		if (const TSharedPtr<FDataflowNode> DataflowNode = DataflowGraphNode->GetDataflowNode())
