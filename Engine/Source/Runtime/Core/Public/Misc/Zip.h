@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Concepts/Integral.h"
+#include "Concepts/Iterable.h"
 #include "Misc/StdBeginEnd.h"
 #include "Misc/UEOps.h"
 #include "Templates/Tuple.h"
@@ -190,7 +191,7 @@ namespace UE
 	//
 	// Sort Array1, Array2 and Array3 in parallel by the elements in Array2
 	// Algo::SortBy(UE::Zip(Container1, Container2), GetElementByIndex<1>);
-	template <typename Range0Type, typename... OtherRangeTypes>
+	template <UE::CIterable Range0Type, UE::CIterable... OtherRangeTypes>
 	auto Zip(Range0Type&& Range0, OtherRangeTypes&&... OtherRanges)
 	{
 		return UE::Core::Private::TRangeTuple{ TTuple<Range0Type, OtherRangeTypes...>((Range0Type&&)Range0, (OtherRangeTypes&&)OtherRanges...) };

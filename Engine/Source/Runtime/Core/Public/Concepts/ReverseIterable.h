@@ -1,0 +1,18 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Misc/StdBeginEnd.h"
+
+namespace UE
+{
+	/**
+	 * Concept which is satisfied if UE::RBegin and UE::REnd can be called on an lvalue of type T.
+	 */
+	template <typename T>
+	concept CReverseIterable = requires(T&& Range)
+	{
+		UE::RBegin(Range);
+		UE::REnd(Range);
+	};
+}

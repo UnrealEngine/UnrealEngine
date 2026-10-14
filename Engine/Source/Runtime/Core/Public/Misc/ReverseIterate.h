@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/ReverseIterable.h"
 #include "HAL/Platform.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Misc/StdBeginEnd.h"
@@ -63,7 +64,7 @@ namespace UE::Core::Private
  * Algo::Transform(ReverseIterate(Array), Output, UE_PROJECTION(LexToString));
  * // Output: [ "5", "4", "3", "2", "1" ]
  */
-template <typename RangeType>
+template <UE::CReverseIterable RangeType>
 inline constexpr UE::Core::Private::TReverseIterationAdapter<RangeType> ReverseIterate(RangeType&& Range UE_LIFETIMEBOUND)
 {
 	return UE::Core::Private::TReverseIterationAdapter<RangeType>(Range);

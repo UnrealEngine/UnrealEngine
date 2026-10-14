@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Concepts/CompatibleCharType.h"
+#include "Concepts/Iterable.h"
 #include "Containers/StringFwd.h" // IWYU pragma: export
 #include "Containers/StringView.h"
 #include "CoreTypes.h"
@@ -333,7 +334,7 @@ public:
 	 *
 	 * @return The builder, to allow additional operations to be composed with this one.
 	 */
-	template <typename RangeType, typename DelimiterType>
+	template <UE::CIterable RangeType, typename DelimiterType>
 		requires requires (BuilderType& Builder, RangeType&& Range, const DelimiterType& Delimiter)
 		{
 			Builder << *UE::Begin(Range);
@@ -370,7 +371,7 @@ public:
 	 *
 	 * @return The builder, to allow additional operations to be composed with this one.
 	 */
-	template <typename RangeType, typename DelimiterType, typename QuoteType>
+	template <UE::CIterable RangeType, typename DelimiterType, typename QuoteType>
 		requires requires (BuilderType& Builder, RangeType&& Range, const DelimiterType& Delimiter, const QuoteType& Quote)
 	{
 		Builder << Quote << *UE::Begin(Range) << Quote;

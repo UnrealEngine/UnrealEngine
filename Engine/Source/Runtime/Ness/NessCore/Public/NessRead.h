@@ -3,6 +3,7 @@
 #pragma once
 
 #include "NessSchemaTypes.h"
+#include "Concepts/Iterable.h"
 #include "Containers/ArrayView.h"
 #include "HAL/PlatformMemory.h"
 #include "Memory/MemoryView.h"
@@ -388,7 +389,7 @@ private:
 };
 
 //  Works with FBoolRangeView, which lack GetData(), TRangeView, TArrayView, std::intializer_list and T[]
-template<class RangeTypeA, class RangeTypeB>
+template<UE::CIterable RangeTypeA, UE::CIterable RangeTypeB>
 bool EqualItems(RangeTypeA&& A, RangeTypeB&& B)
 {
 	if (static_cast<uint64>(GetNum(A)) != static_cast<uint64>(GetNum(B)))

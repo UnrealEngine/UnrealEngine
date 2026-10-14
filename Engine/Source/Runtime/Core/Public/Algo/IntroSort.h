@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Algo/Impl/BinaryHeap.h"
+#include "Concepts/Iterable.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/StdBeginEnd.h"
 #include "Templates/IdentityFunctor.h"
@@ -150,7 +151,7 @@ namespace Algo
 	 *
 	 * @param Range	The range to sort.
 	 */
-	template <typename RangeType>
+	template <UE::CIterable RangeType>
 	UE_REWRITE void IntroSort(RangeType&& Range)
 	{
 		AlgoImpl::IntroSortInternal(UE::Begin(Range), UE::End(Range) - UE::Begin(Range), FIdentityFunctor(), TLess<>());
@@ -162,7 +163,7 @@ namespace Algo
 	 * @param Range		The range to sort.
 	 * @param Predicate	A binary predicate object used to specify if one element should precede another.
 	 */
-	template <typename RangeType, typename PredicateType>
+	template <UE::CIterable RangeType, typename PredicateType>
 	UE_REWRITE void IntroSort(RangeType&& Range, PredicateType Predicate)
 	{
 		AlgoImpl::IntroSortInternal(UE::Begin(Range), UE::End(Range) - UE::Begin(Range), FIdentityFunctor(), MoveTemp(Predicate));
@@ -174,7 +175,7 @@ namespace Algo
 	 * @param Range			The range to sort.
 	 * @param Proj			The projection to sort by when applied to the element.
 	 */
-	template <typename RangeType, typename ProjectionType>
+	template <UE::CIterable RangeType, typename ProjectionType>
 	UE_REWRITE void IntroSortBy(RangeType&& Range, ProjectionType Proj)
 	{
 #if UE_VIRTUAL_PROJECTION_WORKAROUND
@@ -191,7 +192,7 @@ namespace Algo
 	 * @param Proj			The projection to sort by when applied to the element.
 	 * @param Predicate		A binary predicate object, applied to the projection, used to specify if one element should precede another.
 	 */
-	template <typename RangeType, typename ProjectionType, typename PredicateType>
+	template <UE::CIterable RangeType, typename ProjectionType, typename PredicateType>
 	UE_REWRITE void IntroSortBy(RangeType&& Range, ProjectionType Proj, PredicateType Predicate)
 	{
 #if UE_VIRTUAL_PROJECTION_WORKAROUND

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/Iterable.h"
 #include "Misc/StdBeginEnd.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -104,7 +105,7 @@ struct TEnumerateRange
  * Iterating over larger containers like TArray64 will require an explicit SizeType
  * parameter: TEnumerateRef<T, int64>
  */
-template <typename RangeType>
+template <UE::CIterable RangeType>
 auto EnumerateRange(RangeType&& Range) -> TEnumerateRange<RangeType, decltype(GetNum(Range))>
 {
 	return { (RangeType&&)Range };
