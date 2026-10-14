@@ -3978,6 +3978,7 @@ namespace Nanite
 		// One cluster counter per cut request.
 		// ProcessCluster accumulates into it during the cut and CompactBLASBuildsCS turns the non-zero counts into compacted BLAS build descriptors afterwards.
 		FRDGBufferDesc BLASClusterCountBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TotalBLAS);
+		BLASClusterCountBufferDesc.Usage |= EBufferUsageFlags::SourceCopy; // required for readback in EnqueueBLASClusterCountReadback.
 		FRDGBufferRef BLASClusterCountBuffer = GraphBuilder.CreateBuffer(BLASClusterCountBufferDesc, TEXT("NaniteRayTracing.BLASClusterCountBuffer"));
 
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(BLASClusterCountBuffer), 0u);
