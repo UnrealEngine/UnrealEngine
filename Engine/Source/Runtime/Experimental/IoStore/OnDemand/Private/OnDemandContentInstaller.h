@@ -71,6 +71,9 @@ void ResolveChunksToInstall(
 	const TArray<FPackageId>& ExcludedPackageIds,
 	const FOnDemandContentFilterSet& ContentFilters,
 	bool bIncludeSoftReferences,
+	/** Resolve each shader map to the one copy the resolved content downloads, for measuring it. Installs pin every
+	 *  mounted copy instead, since a shader map loads from whichever library holding it has the highest priority. */
+	bool bResolveOneShaderMapCopy,
 
 	FOnDemandResolvedChunkEntries& OutResolvedContainerChunks,
 	TSet<FIoChunkId>& OutMissing);

@@ -3,6 +3,7 @@
 #include "OnDemandContentInstaller.h"
 
 #include "Algo/Accumulate.h"
+#include "Algo/AnyOf.h"
 #include "Algo/Find.h"
 #include "Async/SharedLock.h"
 #include "Async/SharedMutex.h"
@@ -226,9 +227,15 @@ static EPackageStoreEntryStatus GetPackageStoreEntry(FGetPackageStoreEntryParams
 	EPackageStoreEntryStatus EntryStatus = EPackageStoreEntryStatus::Missing;
 	Params.bOutOnDemand = false;
 
+	// A loose package on disk, such as the editor's source copy of a module, gets a LinkerLoad entry with no
+	// dependencies, because its imports are only read when the linker loads it. Keep looking for a cooked entry that
+	// has them, and only fall back to the loose entry when there is none.
+	TOptional<FPackageStoreEntry> LinkerLoadEntry;
+	EPackageStoreEntryStatus LinkerLoadStatus = EPackageStoreEntryStatus::Missing;
+
 	FPackageStoreInternal::IterateBackends(
 		Params.PackageStore,
-		[&Params, &EntryStatus](IPackageStoreBackend& Backend)
+		[&Params, &EntryStatus, &LinkerLoadEntry, &LinkerLoadStatus](IPackageStoreBackend& Backend)
 		{
 			const bool bOnDemandPackageStore = Params.OnDemandPackageStore == &Backend;
 			if (bOnDemandPackageStore)
@@ -245,9 +252,24 @@ static EPackageStoreEntryStatus GetPackageStoreEntry(FGetPackageStoreEntryParams
 			}
 
 			const bool bMissing = EntryStatus == EPackageStoreEntryStatus::None || EntryStatus == EPackageStoreEntryStatus::Missing;
+			if (!bMissing && Params.OutPackageStoreEntry.LoaderType == EPackageLoader::LinkerLoad)
+			{
+				LinkerLoadEntry = Params.OutPackageStoreEntry;
+				LinkerLoadStatus = EntryStatus;
+				Params.OutPackageStoreEntry = FPackageStoreEntry();
+				EntryStatus = EPackageStoreEntryStatus::Missing;
+				return true;
+			}
+
 			Params.bOutOnDemand = !bMissing && bOnDemandPackageStore;
 			return bMissing;
 		});
+
+	if (LinkerLoadEntry.IsSet() && (EntryStatus == EPackageStoreEntryStatus::None || EntryStatus == EPackageStoreEntryStatus::Missing))
+	{
+		Params.OutPackageStoreEntry = LinkerLoadEntry.GetValue();
+		EntryStatus = LinkerLoadStatus;
+	}
 
 	return EntryStatus;
 }
@@ -539,6 +561,130 @@ static bool IsPackageStoreEntryMissing(EPackageStoreEntryStatus EntryStatus)
 	return EntryStatus == EPackageStoreEntryStatus::Missing;
 }
 
+namespace
+{
+
+/** One shader map a resolved package needs, with the chunk id of every mounted shader library's copy of it. */
+struct FShaderMapCopies
+{
+	FPackageId PackageId;
+	TArray<FIoChunkId, TInlineAllocator<4>> ChunkIds;
+};
+
+FOnDemandChunkInfoList* FindResolvedChunkEntry(FOnDemandResolvedChunkEntries& ResolvedContainerChunks, const FIoChunkId& ChunkId, int32& OutIndex)
+{
+	for (FOnDemandChunkInfoList& ContainerChunks : ResolvedContainerChunks)
+	{
+		if (OutIndex = ContainerChunks.SharedContainer->FindChunkEntryIndex(ChunkId); OutIndex != INDEX_NONE)
+		{
+			return &ContainerChunks;
+		}
+	}
+	return nullptr;
+}
+
+void LogResolvedChunk(const FIoChunkId& ChunkId, const FOnDemandChunkInfoList& ContainerChunks, const FPackageId* PackageId)
+{
+	UE_LOGF(LogIoStoreOnDemandGraphAudit, Log, "chunk '%ls' type=%ls container='%ls' mount='%ls' package='%ls'",
+		*LexToString(ChunkId), *LexToString(ChunkId.GetChunkType()), *ContainerChunks.SharedContainer->UniqueName(),
+		*ContainerChunks.SharedContainer->MountId, PackageId ? *GetPackageIdDebugString(*PackageId) : TEXT("<shader map>"));
+}
+
+/**
+ * Modules that cooked the same materials each hold their own copy of a shader map under a different chunk id, and every
+ * mounted copy resolves. An install pins all of them, because a shader map loads from whichever library holding it has
+ * the highest priority, but measuring what the resolved content downloads takes one copy per shader map: none when a
+ * copy is resident, since nothing is downloaded for it (e.g. it is in the base game); otherwise the copy in the
+ * referencing package's own container, then one in another container whose packages are being resolved. Only when the
+ * resolved content has no copy at all are the mounted copies used, rather than whichever library happened to be mounted.
+ */
+void ResolveOneShaderMapCopy(
+	TConstArrayView<FShaderMapCopies> ShaderMapCopies,
+	const TMap<FPackageId, FOnDemandChunkInfoList*>& PackageContainers,
+	FOnDemandResolvedChunkEntries& ResolvedContainerChunks,
+	TSet<FIoChunkId>& OutMissing)
+{
+	TSet<FOnDemandChunkInfoList*> PackageContainerChunks;
+	for (const TPair<FPackageId, FOnDemandChunkInfoList*>& PackageContainer : PackageContainers)
+	{
+		PackageContainerChunks.Add(PackageContainer.Value);
+	}
+
+	TSet<FIoChunkId> ResolvedShaderMapChunkIds;
+	auto AddShaderMapChunk = [&ResolvedShaderMapChunkIds](const FIoChunkId& ChunkId, FOnDemandChunkInfoList& ContainerChunks, int32 EntryIndex)
+	{
+		check(EntryIndex != INDEX_NONE);
+		bool bAlreadyResolved = false;
+		ResolvedShaderMapChunkIds.Add(ChunkId, &bAlreadyResolved);
+		if (!bAlreadyResolved)
+		{
+			ContainerChunks.Add(EntryIndex);
+			LogResolvedChunk(ChunkId, ContainerChunks, nullptr);
+		}
+	};
+
+	auto AddCopyInContainer = [&AddShaderMapChunk](const FShaderMapCopies& Copies, FOnDemandChunkInfoList& ContainerChunks) -> bool
+	{
+		for (const FIoChunkId& ChunkId : Copies.ChunkIds)
+		{
+			if (const int32 EntryIndex = ContainerChunks.SharedContainer->FindChunkEntryIndex(ChunkId); EntryIndex != INDEX_NONE)
+			{
+				AddShaderMapChunk(ChunkId, ContainerChunks, EntryIndex);
+				return true;
+			}
+		}
+		return false;
+	};
+
+	for (const FShaderMapCopies& Copies : ShaderMapCopies)
+	{
+		const bool bResident = Algo::AnyOf(Copies.ChunkIds, [&ResolvedContainerChunks](const FIoChunkId& ChunkId)
+		{
+			int32 EntryIndex = INDEX_NONE;
+			return FindResolvedChunkEntry(ResolvedContainerChunks, ChunkId, EntryIndex) == nullptr && FIoDispatcher::Get().DoesChunkExist(ChunkId);
+		});
+		if (bResident)
+		{
+			continue;
+		}
+
+		if (FOnDemandChunkInfoList* const* OwnerChunks = PackageContainers.Find(Copies.PackageId);
+			OwnerChunks != nullptr && AddCopyInContainer(Copies, **OwnerChunks))
+		{
+			continue;
+		}
+
+		bool bResolvedFromContent = false;
+		for (FOnDemandChunkInfoList* ContainerChunks : PackageContainerChunks)
+		{
+			if (AddCopyInContainer(Copies, *ContainerChunks))
+			{
+				bResolvedFromContent = true;
+				break;
+			}
+		}
+		if (bResolvedFromContent)
+		{
+			continue;
+		}
+
+		for (const FIoChunkId& ChunkId : Copies.ChunkIds)
+		{
+			int32 EntryIndex = INDEX_NONE;
+			if (FOnDemandChunkInfoList* ResolvedChunks = FindResolvedChunkEntry(ResolvedContainerChunks, ChunkId, EntryIndex))
+			{
+				AddShaderMapChunk(ChunkId, *ResolvedChunks, EntryIndex);
+			}
+			else
+			{
+				OutMissing.Add(ChunkId);
+			}
+		}
+	}
+}
+
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 void ResolveChunksToInstall(
 	const TSharedPtr<IOnDemandPackageStoreBackend>& OnDemandPackageStore,
@@ -548,6 +694,7 @@ void ResolveChunksToInstall(
 	const TArray<FPackageId>& ExcludedPackageIds,
 	const FOnDemandContentFilterSet& ContentFilters,
 	bool bIncludeSoftReferences,
+	bool bResolveOneShaderMapCopy,
 	FOnDemandResolvedChunkEntries& OutResolvedContainerChunks,
 	TSet<FIoChunkId>& OutMissing)
 {
@@ -595,12 +742,13 @@ void ResolveChunksToInstall(
 
 	TSet<FPackageId> ResolvedPackageIds;
 	TSet<FIoChunkId> ShaderMapChunkIds;
+	TArray<FShaderMapCopies> ShaderMapCopies;
 	int32 LocalPackageCount = 0;
 	VisitPackageDependencies(
 		OnDemandPackageStore,
 		PackageIds,
 		bIncludeSoftReferences,
-		[&ResolvedPackageIds, &ShaderMapChunkIds, &OutMissing, &AuditCounts, &LocalPackageCount](
+		[&ResolvedPackageIds, &ShaderMapChunkIds, &ShaderMapCopies, &OutMissing, &AuditCounts, &LocalPackageCount, bResolveOneShaderMapCopy](
 			FPackageId PackageId,
 			EPackageStoreEntryStatus EntryStatus,
 			const FPackageStoreEntry& PackageStoreEntry,
@@ -621,12 +769,30 @@ void ResolveChunksToInstall(
 					ResolvedPackageIds.Add(PackageId);
 					if (PackageStoreEntry.ShaderMapHashes.IsEmpty() == false)
 					{
-						FCoreDelegates::ResolvePackageShaderMaps.ExecuteIfBound(
-							PackageStoreEntry.ShaderMapHashes,
-							[&ShaderMapChunkIds](const FIoChunkId& ChunkId)
+						if (bResolveOneShaderMapCopy)
+						{
+							// Resolved one at a time so each shader map's copies stay together; every library holding one reports it.
+							for (const FShaderHash& ShaderMapHash : PackageStoreEntry.ShaderMapHashes)
 							{
-								ShaderMapChunkIds.Add(ChunkId);
-							});
+								FShaderMapCopies& Copies = ShaderMapCopies.Emplace_GetRef();
+								Copies.PackageId = PackageId;
+								FCoreDelegates::ResolvePackageShaderMaps.ExecuteIfBound(
+									MakeArrayView(&ShaderMapHash, 1),
+									[&Copies](const FIoChunkId& ChunkId)
+									{
+										Copies.ChunkIds.AddUnique(ChunkId);
+									});
+							}
+						}
+						else
+						{
+							FCoreDelegates::ResolvePackageShaderMaps.ExecuteIfBound(
+								PackageStoreEntry.ShaderMapHashes,
+								[&ShaderMapChunkIds](const FIoChunkId& ChunkId)
+								{
+									ShaderMapChunkIds.Add(ChunkId);
+								});
+						}
 					}
 				}
 				else
@@ -646,14 +812,7 @@ void ResolveChunksToInstall(
 
 	auto FindChunkEntry = [&OutResolvedContainerChunks](const FIoChunkId& ChunkId, int32& OutIndex) -> FOnDemandChunkInfoList*
 	{
-		for (FOnDemandChunkInfoList& ContainerChunks : OutResolvedContainerChunks)
-		{
-			if (OutIndex = ContainerChunks.SharedContainer->FindChunkEntryIndex(ChunkId); OutIndex != INDEX_NONE)
-			{
-				return &ContainerChunks;
-			}
-		}
-		return nullptr;
+		return FindResolvedChunkEntry(OutResolvedContainerChunks, ChunkId, OutIndex);
 	};
 
 	// Resolve shader map chunks
@@ -664,6 +823,7 @@ void ResolveChunksToInstall(
 		{
 			check(EntryIndex != INDEX_NONE);
 			ResolvedChunks->Add(EntryIndex);
+			LogResolvedChunk(ChunkId, *ResolvedChunks, nullptr);
 		}
 		else
 		{
@@ -672,6 +832,7 @@ void ResolveChunksToInstall(
 	}
 
 	// Resolve all chunk entries from the resolved package ID's
+	TMap<FPackageId, FOnDemandChunkInfoList*> PackageContainers;
 	for (const FPackageId& PackageId : ResolvedPackageIds)
 	{
 		const FIoChunkId PackageChunkId				= CreatePackageDataChunkId(PackageId);
@@ -687,6 +848,11 @@ void ResolveChunksToInstall(
 
 		check(EntryIndex != INDEX_NONE);
 		ResolvedChunks->Add(EntryIndex);
+		LogResolvedChunk(PackageChunkId, *ResolvedChunks, &PackageId);
+		if (bResolveOneShaderMapCopy)
+		{
+			PackageContainers.Add(PackageId, ResolvedChunks);
+		}
 
 		static constexpr const EIoChunkType RequiredChunkTypes[] =
 		{
@@ -702,6 +868,7 @@ void ResolveChunksToInstall(
 			{
 				check(EntryIndex != INDEX_NONE);
 				ResolvedChunks->Add(EntryIndex);
+				LogResolvedChunk(ChunkId, *ResolvedChunks, &PackageId);
 			}
 			else if (UE::IoStore::CVars::bLogInstallRequests)
 			{
@@ -713,6 +880,11 @@ void ResolveChunksToInstall(
 					FIoDispatcher::Get().DoesChunkExist(ChunkId) ? 1 : 0);
 			}
 		}
+	}
+
+	if (bResolveOneShaderMapCopy)
+	{
+		ResolveOneShaderMapCopy(ShaderMapCopies, PackageContainers, OutResolvedContainerChunks, OutMissing);
 	}
 
 	for (const FOnDemandChunkInfoList& ContainerChunks : OutResolvedContainerChunks)
@@ -1595,6 +1767,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		InstallRequest.Args.ExcludedPackageIds,
 		ContentFilterSet,
 		bIncludeSoftReferences,
+		/*bResolveOneShaderMapCopy=*/false,
 		InstallRequest.ResolvedChunks,
 		Missing);
 

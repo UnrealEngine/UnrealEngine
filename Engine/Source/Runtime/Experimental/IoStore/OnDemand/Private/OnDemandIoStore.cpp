@@ -893,6 +893,7 @@ TIoStatusOr<FOnDemandInstallSizeResult> FOnDemandIoStore::GetInstallSize(const F
 		Args.ExcludedPackageIds,
 		ContentFilterSet,
 		bIncludeSoftReferences,
+		/*bResolveOneShaderMapCopy=*/true,
 		ResolvedChunks,
 		Missing);
 
@@ -943,6 +944,7 @@ FIoStatus FOnDemandIoStore::GetInstallSizesByMountId(const FOnDemandGetInstallSi
 		Args.ExcludedPackageIds,
 		ContentFilterSet,
 		bIncludeSoftReferences,
+		/*bResolveOneShaderMapCopy=*/true,
 		ResolvedChunks,
 		Missing);
 
