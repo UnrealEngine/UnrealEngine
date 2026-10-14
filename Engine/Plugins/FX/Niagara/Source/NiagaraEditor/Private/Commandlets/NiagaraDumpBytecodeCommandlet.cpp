@@ -59,7 +59,7 @@ int32 UNiagaraDumpByteCodeCommandlet::Main(const FString& Params)
 		}
 	}
 
-	if (PackagePaths.Num() == 0)
+	if (PackagePaths.Num() == 0 && !Switches.Contains("ALLPATHS"))
 	{
 		PackagePaths.Add(FName(TEXT("/Game")));
 	}
