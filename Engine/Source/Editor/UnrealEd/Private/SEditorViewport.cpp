@@ -2,6 +2,8 @@
 
 #include "SEditorViewport.h"
 
+#include "DeviceProfiles/DeviceProfile.h"
+#include "DeviceProfiles/DeviceProfileManager.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "Misc/Paths.h"
 #include "Framework/Commands/UICommandList.h"
@@ -1635,10 +1637,41 @@ EVisibility SEditorViewport::GetCurrentDeviceProfilePreviewTextVisibility() cons
 	return bPreviewActive ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
 }
 
+namespace UE::EditorViewport::Private
+{
+	/** Returns the device profile actually being previewed: systems can preview another profile than the one of the preview menu entry. */
+	FName GetPreviewedDeviceProfileName()
+	{
+		if (!GEditor)
+		{
+			return NAME_None;
+		}
+
+		// Use the singleton directly so the viewport overlay never creates the device profile manager.
+		const UDeviceProfileManager* DeviceProfileManager = UDeviceProfileManager::DeviceProfileManagerSingleton;
+		if (const UDeviceProfile* PreviewDeviceProfile = DeviceProfileManager ? DeviceProfileManager->GetPreviewDeviceProfile() : nullptr)
+		{
+			return PreviewDeviceProfile->GetFName();
+		}
+		return GEditor->PreviewPlatform.DeviceProfileName;
+	}
+
+	/** Returns the previewed device profile's fragments, or an empty array when the cached fragments belong to another profile. */
+	const TArray<FString>& GetPreviewedDeviceProfileFragments()
+	{
+		static const TArray<FString> EmptyFragments;
+		if (!GEditor || GetPreviewedDeviceProfileName() != GEditor->PreviewPlatform.DeviceProfileName)
+		{
+			return EmptyFragments;
+		}
+		return GEditor->PreviewPlatform.GetDeviceProfileFragments();
+	}
+}
+
 EVisibility SEditorViewport::GetShaderPlatformFragmentsVisibility() const
 {
 	// Visible (and hit-testable, so the header arrow is clickable) only when the preview profile has fragments.
-	const bool bHasFragments = GEditor && GEditor->IsPreviewPlatformActive() && GEditor->PreviewPlatform.GetDeviceProfileFragments().Num() > 0;
+	const bool bHasFragments = GEditor && GEditor->IsPreviewPlatformActive() && UE::EditorViewport::Private::GetPreviewedDeviceProfileFragments().Num() > 0;
 	return bHasFragments ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
@@ -1667,8 +1700,8 @@ FText SEditorViewport::GetCurrentShaderPlatformPreviewText(bool bDrawOnlyLabel) 
 
 FText SEditorViewport::GetCurrentDeviceProfilePreviewText() const
 {
-	// Sourced from the preview's device profile directly, so it shows for every preview platform - not just Preview-via-Json.
-	const FName DeviceProfileName = GEditor ? GEditor->PreviewPlatform.DeviceProfileName : NAME_None;
+	// Shows the device profile actually being previewed, for every preview platform - not just Preview-via-Json.
+	const FName DeviceProfileName = UE::EditorViewport::Private::GetPreviewedDeviceProfileName();
 	if (DeviceProfileName == NAME_None)
 	{
 		return LOCTEXT("PreviewDeviceProfileUnavailable", "Device Profile: Unavailable");
@@ -1683,7 +1716,7 @@ FText SEditorViewport::GetCurrentShaderPlatformFragmentsText() const
 		return FText::GetEmpty();
 	}
 
-	const TArray<FString>& Fragments = GEditor->PreviewPlatform.GetDeviceProfileFragments();
+	const TArray<FString>& Fragments = UE::EditorViewport::Private::GetPreviewedDeviceProfileFragments();
 	if (Fragments.Num() == 0)
 	{
 		return FText::GetEmpty();

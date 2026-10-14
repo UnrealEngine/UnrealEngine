@@ -114,7 +114,7 @@ public:
 	static bool TryResolvePrefixHash(uint64 PrefixHash, FName& OutPrefix);
 
 	/** Fired the first time a new prefix is registered (not on subsequent re-registrations). */
-	static FSimpleMulticastDelegate& OnPrefixRegistered();
+	static MASSCHARACTERSRUNTIME_API FSimpleMulticastDelegate& OnPrefixRegistered();
 
 	static FString BuildCVarName(FName Prefix, const TCHAR* FieldName);
 
