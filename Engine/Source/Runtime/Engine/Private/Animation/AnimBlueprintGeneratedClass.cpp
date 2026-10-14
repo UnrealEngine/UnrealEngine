@@ -19,7 +19,6 @@
 #include "Animation/AnimNode_StateMachine.h"
 #include "Animation/AnimSubsystemInstance.h"
 #include "Engine/PoseWatch.h"
-#include "EngineLogs.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBlueprintGeneratedClass)
 
@@ -827,32 +826,9 @@ void UAnimBlueprintGeneratedClass::LinkFunctionsToDefaultObjectNodes(UObject* De
 					}
 				}
 
-				for(FAnimBlueprintFunction::FInputPropertyData& InputPropertyData : FoundFunction->InputPropertyData)
+				for(int32 InputPropertyIndex = 0; InputPropertyIndex < FoundFunction->InputPropertyData.Num(); ++InputPropertyIndex)
 				{
-					// The compiler only creates a class property for an input that is connected in the graph, so for an
-					// unconnected input the name can match an inherited property instead, such as a native member of the anim
-					// instance base class. Linked layers copy their inputs into this property, so reject it if its type differs
-					// from the input: the copy would write the wrong number of bytes.
-					// An inherited property of the same type is kept and still receives the input. Content can rely on that to
-					// feed native members from a layer input, even though the input shadows the member rather than owning it.
-					FProperty* ClassProperty = FindPropertyByName(InputPropertyData.Name);
-					const bool bMatchesInputType = ClassProperty != nullptr
-						&& InputPropertyData.FunctionProperty != nullptr
-						&& ClassProperty->SameType(InputPropertyData.FunctionProperty);
-					InputPropertyData.ClassProperty = bMatchesInputType ? ClassProperty : nullptr;
-
-					// Callers of the layer silently lose this input, so say why. Rename the input or the inherited property to fix it.
-					if (ClassProperty != nullptr && InputPropertyData.FunctionProperty != nullptr && !bMatchesInputType)
-					{
-						UE_LOGF(LogAnimation, Warning, "%ls: Ignoring unconnected input '%ls' (%ls) of '%ls'. It shares its name with inherited property '%ls::%ls' (%ls), whose type does not match.",
-							*GetName(),
-							*InputPropertyData.Name.ToString(),
-							*InputPropertyData.FunctionProperty->GetCPPType(),
-							*FoundFunction->Name.ToString(),
-							*ClassProperty->GetOwnerClass()->GetName(),
-							*ClassProperty->GetName(),
-							*ClassProperty->GetCPPType());
-					}
+					FoundFunction->InputPropertyData[InputPropertyIndex].ClassProperty = FindPropertyByName(FoundFunction->InputPropertyData[InputPropertyIndex].Name);
 				}
 			}
 		}
