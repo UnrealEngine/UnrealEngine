@@ -60,8 +60,10 @@ namespace UE::Subsonic::Core
 	 * index) and any insert or reorder invalidates the indices after it.
 	 *
 	 * Subclasses need no registration: the editor discovers them by walking reflection for children
-	 * of this type. The USTRUCT DisplayName is what the Add Action menu shows, and meta = (Hidden)
-	 * keeps a type out of that menu while leaving already-authored instances working. A new
+	 * of this type. The USTRUCT DisplayName is what the Add Action menu shows, meta = (Category)
+	 * names the group the menu lists it under (a parent's Category applies to a subclass that names
+	 * none, and a type with no Category sits at the top level), and meta = (Hidden) keeps a type out
+	 * of that menu while leaving already-authored instances working. A new
 	 * subclass is a new reflected type, so it requires a full rebuild rather than Live Coding.
 	 *
 	 * Value resolution. GetParameter consults the context's ordered parameter stores only when the

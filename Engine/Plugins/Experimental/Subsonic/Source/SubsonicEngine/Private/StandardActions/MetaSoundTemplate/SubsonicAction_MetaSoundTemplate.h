@@ -16,7 +16,7 @@ namespace UE::Subsonic
 {
 	// Plays a transient MetaSound built from a MetaSound Template on a new audio component. The subscriber builds
 	// the MetaSound when the executor registers.
-	USTRUCT(DisplayName = "Play MetaSound Template")
+	USTRUCT(DisplayName = "Play MetaSound Template", meta = (Category = "Audio Component (Legacy)"))
 	struct FSubsonicEventAction_MetaSoundTemplatePlay : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
@@ -29,6 +29,8 @@ namespace UE::Subsonic
 	public:
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;
+
+		virtual const FSlateBrush* GetEditorIcon() const override;
 
 		virtual void IsDataValid(const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
 
@@ -48,7 +50,8 @@ namespace UE::Subsonic
 		// accessible only by pool of sibling event actions for a given
 		// executor instance. If set to global, accesses any named AudioComponent
 		// in the global pool.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		// Not editable ahead of its deprecation; an action keeps the scope it was authored with.
+		UPROPERTY(meta = (NoBinding))
 		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 
 		// Name of the transient MetaSound, e.g. in Audio Insights. Falls back to Name, then to the event name.
@@ -75,7 +78,7 @@ namespace UE::Subsonic
 #endif // WITH_EDITOR
 	};
 
-	USTRUCT(DisplayName = "Stop MetaSound Template")
+	USTRUCT(DisplayName = "Stop MetaSound Template", meta = (Category = "Audio Component (Legacy)"))
 	struct FSubsonicEventAction_MetaSoundTemplateStop : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
@@ -88,6 +91,8 @@ namespace UE::Subsonic
 	public:
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;
+
+		virtual const FSlateBrush* GetEditorIcon() const override;
 #endif // WITH_EDITOR
 
 	public:
@@ -96,7 +101,8 @@ namespace UE::Subsonic
 		FName Name;
 
 		// Scope the Play MetaSound Template action used.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		// Not editable ahead of its deprecation; an action keeps the scope it was authored with.
+		UPROPERTY(meta = (NoBinding))
 		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 	};
 

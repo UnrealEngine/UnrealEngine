@@ -45,8 +45,9 @@ namespace UE::Subsonic::Editor
 				Set("SubsonicEditor.Play", new IMAGE_BRUSH_SVG(TEXT("Icons/play"), Icon40));
 				Set("SubsonicEditor.Play.Small", new IMAGE_BRUSH_SVG(TEXT("Icons/play"), Icon20));
 
-				// Play Source's speaker icon, and the shuffle glyph a selector's drop-down shows.
+				// The play and stop actions' icons, and the shuffle glyph a selector's drop-down shows.
 				Set("SubsonicEditor.Speaker", new IMAGE_BRUSH_SVG(TEXT("Icons/speaker"), Icon16));
+				Set("SubsonicEditor.Stop.Action", new IMAGE_BRUSH_SVG(TEXT("Icons/stop_action"), Icon16));
 				Set("SubsonicEditor.Shuffle", new IMAGE_BRUSH_SVG(TEXT("Icons/shuffle"), Icon16));
 				Set("SubsonicEditor.Play.Thumbnail", new IMAGE_BRUSH_SVG(TEXT("Icons/play_thumbnail"), Icon64));
 				Set("SubsonicEditor.Play.Thumbnail.Hovered", new IMAGE_BRUSH_SVG(TEXT("Icons/play_thumbnail_hover"), Icon64));

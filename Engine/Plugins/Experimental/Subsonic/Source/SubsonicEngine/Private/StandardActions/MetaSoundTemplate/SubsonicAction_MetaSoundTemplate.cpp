@@ -22,6 +22,8 @@
 
 #if WITH_EDITOR
 #include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
+#include "Styling/ISlateStyle.h"
+#include "Styling/SlateStyleRegistry.h"
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
@@ -153,6 +155,17 @@ namespace UE::Subsonic
 		}
 
 		return FText::FromName(Name);
+	}
+
+	const FSlateBrush* FSubsonicEventAction_MetaSoundTemplatePlay::GetEditorIcon() const
+	{
+		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
+		if (ensureMsgf(SubsonicStyle, TEXT("Missing slate style 'SubsonicStyle'")))
+		{
+			return SubsonicStyle->GetBrush("SubsonicEditor.Speaker");
+		}
+
+		return Super::GetEditorIcon();
 	}
 
 	void FSubsonicEventAction_MetaSoundTemplatePlay::IsDataValid(const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
@@ -291,6 +304,17 @@ namespace UE::Subsonic
 		}
 
 		return Super::GetDisplayInfo();
+	}
+
+	const FSlateBrush* FSubsonicEventAction_MetaSoundTemplateStop::GetEditorIcon() const
+	{
+		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
+		if (ensureMsgf(SubsonicStyle, TEXT("Missing slate style 'SubsonicStyle'")))
+		{
+			return SubsonicStyle->GetBrush("SubsonicEditor.Stop.Action");
+		}
+
+		return Super::GetEditorIcon();
 	}
 #endif // WITH_EDITOR
 

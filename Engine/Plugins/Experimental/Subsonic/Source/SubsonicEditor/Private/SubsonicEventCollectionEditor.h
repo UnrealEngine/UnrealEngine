@@ -6,6 +6,7 @@
 #include "IDetailsView.h"
 #include "Misc/NotifyHook.h"
 #include "Misc/TVariant.h"
+#include "SSubsonicSelectActionMenu.h"
 #include "SubsonicActionEventViewCustomization.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
@@ -382,9 +383,11 @@ namespace UE::Subsonic
 			TSharedRef<SWidget> BuildEventOverflowMenu(FName EventName);
 
 			// Event-level Add Action control, above the card's action list: a green-plus button whose dropdown
-			// lists the available action struct types (each with its editor icon); selecting one appends an instance.
+			// (SSubsonicSelectActionMenu) lists the available action struct types by group, with a search box;
+			// picking one appends an instance. An action row's type picker opens the same menu on the action's
+			// own type, and picking another replaces the action with a default instance of it.
 			TSharedRef<SWidget> BuildAddActionButton(const TSharedRef<FHandleVariant>& EventHandleRef);
-			TSharedRef<SWidget> BuildAddActionMenu(const Core::FEventHandle EventHandle);
+			TSharedRef<SWidget> BuildActionTypeMenu(const UScriptStruct* SelectedActionStruct, SSubsonicSelectActionMenu::FOnActionStructPicked OnPicked);
 
 			TSharedRef<ITableRow> OnEventList_GenerateCard(TSharedPtr<FHandleVariant> EventHandle, const TSharedRef<STableViewBase>& TableView);
 			void OnEventList_SelectionChanged(TSharedPtr<FHandleVariant> EventHandle, ESelectInfo::Type SelectInfo);
@@ -490,7 +493,6 @@ namespace UE::Subsonic
 			TSet<FName> InheritedEventNames;
 			TSet<FName> OverriddenEventNames;
 
-			TArray<TSharedPtr<FString>> ActionComboValues;
 
 			TSharedPtr<ISinglePropertyView> CollectionView;
 

@@ -16,7 +16,7 @@ class UAudioComponent;
 
 namespace UE::Subsonic
 {
-	USTRUCT(MinimalAPI, DisplayName = "Modify Sound")
+	USTRUCT(MinimalAPI, DisplayName = "Modify AudioComponent", meta = (Category = "Audio Component (Legacy)"))
 	struct FSubsonicEventAction_AudioComponentModify : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
@@ -39,7 +39,8 @@ namespace UE::Subsonic
 		// accessible only by pool of sibling event actions for a given
 		// executor instance. If set to global, accesses any named AudioComponent
 		// in the global pool.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		// Not editable ahead of its deprecation; an action keeps the scope it was authored with.
+		UPROPERTY(meta = (NoBinding))
 		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
@@ -49,7 +50,7 @@ namespace UE::Subsonic
 		TArray<TInstancedStruct<FSubsonicEventAction_AudioComponentModifierBase>> Modifiers;
 	};
 
-	USTRUCT(MinimalAPI, DisplayName = "Play AudioComponent (Legacy)")
+	USTRUCT(MinimalAPI, DisplayName = "Play AudioComponent", meta = (Category = "Audio Component (Legacy)"))
 	struct FSubsonicEventAction_AudioComponentPlay : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
@@ -74,7 +75,8 @@ namespace UE::Subsonic
 		// accessible only by pool of sibling event actions for a given
 		// executor instance. If set to global, accesses any named AudioComponent
 		// in the global pool.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		// Not editable ahead of its deprecation; an action keeps the scope it was authored with.
+		UPROPERTY(meta = (NoBinding))
 		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
@@ -89,7 +91,7 @@ namespace UE::Subsonic
 		FGeneratorSourceContext Context;
 	};
 
-	USTRUCT(MinimalAPI, DisplayName = "Stop AudioComponent (Legacy)")
+	USTRUCT(MinimalAPI, DisplayName = "Stop AudioComponent", meta = (Category = "Audio Component (Legacy)"))
 	struct FSubsonicEventAction_AudioComponentStop : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
@@ -111,7 +113,8 @@ namespace UE::Subsonic
 		// accessible only by pool of sibling event actions for a given
 		// executor instance. If set to global, accesses any named AudioComponent
 		// in the global pool.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		// Not editable ahead of its deprecation; an action keeps the scope it was authored with.
+		UPROPERTY(meta = (NoBinding))
 		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 	};
 } // namespace UE::Subsonic

@@ -21,6 +21,7 @@
 #include "SSubsonicEventCard.h"
 #include "SSubsonicEventCollectionViewport.h"
 #include "SSubsonicEventPickerMenu.h"
+#include "SSubsonicSelectActionMenu.h"
 #include "SSubsonicSubmixAnalyzer.h"
 #include "ScopedTransaction.h"
 #include "Settings/LevelEditorMiscSettings.h"
@@ -48,9 +49,9 @@
 #include "UObject/EnumProperty.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Styling/SlateTypes.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
-#include "Widgets/Input/SSearchableComboBox.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -563,69 +564,40 @@ namespace UE::Subsonic::Editor
 		}
 		else if (const FSubsonicEventActionDefinition* Action = FindEffectiveAction(*Collection, HandleVariant->GetAction()))
 		{
-			FText ActionDisplayName = FText::FromName("None");
-			if (const UScriptStruct* ActionStruct = Action->GetAction().GetScriptStruct())
-			{
-				ActionDisplayName = ActionStruct->GetDisplayNameText();
-			}
+			const UScriptStruct* CurrentActionStruct = Action->GetAction().GetScriptStruct();
+			const FText ActionDisplayName = CurrentActionStruct ? CurrentActionStruct->GetDisplayNameText() : FText::FromName("None");
 
-			TSharedPtr<SSearchableComboBox> ComboBox = SNew(SSearchableComboBox)
-			.OptionsSource(&ActionComboValues)
-			.OnGenerateWidget_Lambda([this](TSharedPtr<FString> InItem) -> TSharedRef<SWidget>
+			// Styled as the combo box it replaces; the dropdown is the Add Action menu, opened on this action's type.
+			const FComboBoxStyle& ComboBoxStyle = FAppStyle::Get().GetWidgetStyle<FComboBoxStyle>("ComboBox");
+			TSharedPtr<SComboButton> ComboBox = SNew(SComboButton)
+			.ComboButtonStyle(&ComboBoxStyle.ComboButtonStyle)
+			.ContentPadding(ComboBoxStyle.ContentPadding)
+			.OnGetMenuContent_Lambda([this, HandleRef = HandleVariant.ToSharedRef(), CurrentActionStruct]()
 			{
-				TSharedRef<SWidget> EntryWidget = SNullWidget::NullWidget;
-				if (InItem.IsValid())
+				return BuildActionTypeMenu(CurrentActionStruct, SSubsonicSelectActionMenu::FOnActionStructPicked::CreateLambda(
+					[this, HandleRef, CurrentActionStruct](const UScriptStruct& ActionStruct)
 				{
-					const FString& ItemStr = *InItem.Get();
-					if (USubsonicEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>())
+					if (&ActionStruct == CurrentActionStruct)
 					{
-						EditorSubsystem->ForEachActionStruct([this, &EntryWidget, &ItemStr](const UScriptStruct& ActionStruct)
-						{
-							if (ActionStruct.GetFName() == ItemStr)
-							{
-								EntryWidget = SNew(STextBlock).Text(ActionStruct.GetDisplayNameText());
-							}
-						});
+						return;
 					}
-				}
 
-				return EntryWidget;
-			})
-			.OnSelectionChanged_Lambda([this, HandleRef = HandleVariant.ToSharedRef()](TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo)
-			{
-				if (SelectInfo != ESelectInfo::OnNavigation && NewSelection.IsValid())
-				{
-					TransactEventCollection(FText::Format(LOCTEXT("SetActionDescription", "Set action type to '{0}'"), FText::FromString(*NewSelection)), [&](FSubsonicEventCollectionDefinition& Definition)
+					TransactEventCollection(FText::Format(LOCTEXT("SetActionDescription", "Set action type to '{0}'"), ActionStruct.GetDisplayNameText()), [&](FSubsonicEventCollectionDefinition& Definition)
 					{
 						if (FSubsonicEventActionDefinition* Action = Definition.FindMutableAction(HandleRef->GetAction()))
 						{
-							const FName NewSelectionName = FName(*NewSelection);
-							if (USubsonicEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>())
-							{
-								bool bActionSet = false;
-								EditorSubsystem->ForEachActionStruct([this, &bActionSet, &Action, NewSelectionName, &HandleRef](const UScriptStruct& ActionStruct)
-								{
-									if (ActionStruct.GetFName() == NewSelectionName)
-									{
-										TInstancedStruct<FSubsonicEventActionBase> NewConfig;
-										NewConfig.InitializeAsScriptStruct(&ActionStruct);
-										FSubsonicEventActionBase::InitializeDefaultActionName(NewConfig, HandleRef->GetEvent());
-										Action->SetAction(MoveTemp(NewConfig));
-										bActionSet = true;
-									}
-								});
+							TInstancedStruct<FSubsonicEventActionBase> NewConfig;
+							NewConfig.InitializeAsScriptStruct(&ActionStruct);
+							FSubsonicEventActionBase::InitializeDefaultActionName(NewConfig, HandleRef->GetEvent());
+							Action->SetAction(MoveTemp(NewConfig));
 
-								if (bActionSet)
-								{
-									RebuildEventTree(true /* bRebuildListView */);
-									SelectActionInTree(HandleRef->GetAction());
-								}
-							}
+							RebuildEventTree(true /* bRebuildListView */);
+							SelectActionInTree(HandleRef->GetAction());
 						}
 					});
-				}
+				}));
 			})
-			.Content()
+			.ButtonContent()
 			[
 				SNew(STextBlock).Text(ActionDisplayName)
 			];
@@ -1476,7 +1448,10 @@ namespace UE::Subsonic::Editor
 			.ToolTipText(LOCTEXT("AddActionButton_Tooltip", "Add an action to this event"))
 			.OnGetMenuContent_Lambda([this, EventHandle]()
 			{
-				return BuildAddActionMenu(EventHandle);
+				return BuildActionTypeMenu(nullptr, SSubsonicSelectActionMenu::FOnActionStructPicked::CreateLambda([this, EventHandle](const UScriptStruct& ActionStruct)
+				{
+					AddActionOfType(EventHandle, &ActionStruct);
+				}));
 			})
 			.ButtonContent()
 			[
@@ -1520,67 +1495,21 @@ namespace UE::Subsonic::Editor
 			];
 	}
 
-	TSharedRef<SWidget> FEventCollectionEditor::BuildAddActionMenu(const Core::FEventHandle EventHandle)
+	TSharedRef<SWidget> FEventCollectionEditor::BuildActionTypeMenu(const UScriptStruct* SelectedActionStruct, SSubsonicSelectActionMenu::FOnActionStructPicked OnPicked)
 	{
-		using namespace UE::Subsonic::Core;
-
-		FMenuBuilder MenuBuilder(true /* bShouldCloseWindowAfterMenuSelection */, nullptr);
-
-		USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr;
-		if (!EditorSubsystem)
+		TArray<const UScriptStruct*> ActionStructs;
+		if (USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr)
 		{
-			return MenuBuilder.MakeWidget();
+			EditorSubsystem->ForEachActionStruct([&ActionStructs](const UScriptStruct& ActionStruct)
+			{
+				ActionStructs.Add(&ActionStruct);
+			});
 		}
 
-		EditorSubsystem->ForEachActionStruct([this, &MenuBuilder, EventHandle](const UScriptStruct& ActionStruct)
-		{
-			if (ActionStruct.HasMetaData("Hidden") || ActionStruct.HasMetaData("Abstract"))
-			{
-				return;
-			}
-
-			const FSlateBrush* EntryIcon = FAppStyle::Get().GetBrush("Icons.Event");
-			TInstancedStruct<FSubsonicEventActionBase> ProbeAction;
-			ProbeAction.InitializeAsScriptStruct(&ActionStruct);
-			if (const FSubsonicEventActionBase* ActionBase = ProbeAction.GetPtr())
-			{
-				if (const FSlateBrush* CustomIcon = ActionBase->GetEditorIcon())
-				{
-					EntryIcon = CustomIcon;
-				}
-			}
-
-			TSharedRef<SWidget> EntryContent = SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(0.f, 0.f, 6.f, 0.f)
-			[
-				SNew(SImage)
-				.Image(EntryIcon)
-				.DesiredSizeOverride(FVector2D(16.f, 16.f))
-				.ColorAndOpacity(FSlateColor::UseForeground())
-			]
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(ActionStruct.GetDisplayNameText())
-			];
-
-			MenuBuilder.AddMenuEntry(
-				FUIAction(FExecuteAction::CreateLambda([this, EventHandle, &ActionStruct]()
-				{
-					AddActionOfType(EventHandle, &ActionStruct);
-				})),
-				EntryContent,
-				NAME_None,
-				ActionStruct.GetToolTipText());
-		});
-// 		MenuBuilder.EndSection();
-
-		return MenuBuilder.MakeWidget();
+		return SNew(SSubsonicSelectActionMenu)
+			.ActionStructs(MoveTemp(ActionStructs))
+			.SelectedActionStruct(SelectedActionStruct)
+			.OnActionStructPicked(MoveTemp(OnPicked));
 	}
 
 	TSharedRef<ITableRow> FEventCollectionEditor::OnEventList_GenerateCard(TSharedPtr<FHandleVariant> EventHandle, const TSharedRef<STableViewBase>& TableView)
@@ -1942,7 +1871,6 @@ namespace UE::Subsonic::Editor
 
 	void FEventCollectionEditor::RebuildEventTree(bool bRebuildListView)
 	{
-		ActionComboValues.Reset();
 		ActionListViews.Reset();
 		EventTreeRootHandles.Reset();
 		InheritedEventNames.Reset();
@@ -1975,17 +1903,6 @@ namespace UE::Subsonic::Editor
 
 		FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		CollectionView = PropertyEditor.CreateSingleProperty(EventCollection, USubsonicEventCollection::GetDefinitionPropertyName(), { });
-
-		if (USubsonicEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>())
-		{
-			EditorSubsystem->ForEachActionStruct([this](const UScriptStruct& ActionStruct)
-			{
-				if (!ActionStruct.HasMetaData("Hidden") && !ActionStruct.HasMetaData("Abstract"))
-				{
-					ActionComboValues.Add(MakeShared<FString>(ActionStruct.GetFName().ToString()));
-				}
-			});
-		}
 
 		// Seed root handles from the EFFECTIVE event set (local + inherited) so inherited ancestor
 		// events render in the tree. Inherited-only names are tracked in InheritedEventNames; local

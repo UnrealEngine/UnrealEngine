@@ -218,7 +218,7 @@ namespace UE::Subsonic
 	// Plays a sound on a named GeneratorSource: in Sound mode, a plain wave shaped by the built-in DSP chain in Parameters,
 	// or a MetaSound with the parameters Context's store sets on it; in Selector mode, one of several plain waves, picked
 	// each play and shaped by Parameters.
-	USTRUCT(MinimalAPI, DisplayName = "Play Source")
+	USTRUCT(MinimalAPI, DisplayName = "Play Source", meta = (Category = "Generator Source"))
 	struct FSubsonicEventAction_GeneratorSourcePlay : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
@@ -252,7 +252,8 @@ namespace UE::Subsonic
 		// accessible only by pool of sibling event actions for a given
 		// executor instance. If set to global, accesses any named source
 		// in the global pool. Shuffle keeps its place per executor or globally to match.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		// Not editable ahead of its deprecation; an action keeps the scope it was authored with.
+		UPROPERTY(meta = (NoBinding))
 		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 
 		// What plays. SourceParametersSoundClass hides the MetaSound store while the sound is a plain wave.
@@ -264,7 +265,7 @@ namespace UE::Subsonic
 		FGeneratorSourceBaseParameters Parameters;
 	};
 
-	USTRUCT(MinimalAPI, DisplayName = "Set Parameters (GeneratorSource)")
+	USTRUCT(MinimalAPI, DisplayName = "Set Parameters", meta = (Category = "Generator Source"))
 	struct FSubsonicEventAction_GeneratorSourceSetParameters : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
@@ -275,6 +276,8 @@ namespace UE::Subsonic
 
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;
+
+		virtual const FSlateBrush* GetEditorIcon() const override;
 
 		virtual void IsDataValid(const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
 #endif // WITH_EDITOR
@@ -288,7 +291,8 @@ namespace UE::Subsonic
 		// accessible only by pool of sibling event actions for a given
 		// executor instance. If set to global, accesses any named source
 		// in the global pool.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		// Not editable ahead of its deprecation; an action keeps the scope it was authored with.
+		UPROPERTY(meta = (NoBinding))
 		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 
 		// Parameters to apply. No Sound is authored here; the parameters resolve against
@@ -297,7 +301,7 @@ namespace UE::Subsonic
 		FGeneratorSourceParameterStore SourceParameters;
 	};
 
-	USTRUCT(MinimalAPI, DisplayName = "Stop Source")
+	USTRUCT(MinimalAPI, DisplayName = "Stop Source", meta = (Category = "Generator Source"))
 	struct FSubsonicEventAction_GeneratorSourceStop : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
@@ -308,6 +312,8 @@ namespace UE::Subsonic
 
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;
+
+		virtual const FSlateBrush* GetEditorIcon() const override;
 #endif // WITH_EDITOR
 
 	public:
@@ -319,7 +325,8 @@ namespace UE::Subsonic
 		// accessible only by pool of sibling event actions for a given
 		// executor instance. If set to global, accesses any named source
 		// in the global pool.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		// Not editable ahead of its deprecation; an action keeps the scope it was authored with.
+		UPROPERTY(meta = (NoBinding))
 		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 
 		UPROPERTY(EditAnywhere, Category = "Parameters", meta = (InlineEditConditionToggle, NoBinding))

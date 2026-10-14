@@ -103,7 +103,7 @@ namespace UE::Subsonic
 		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
 		if (ensureMsgf(SubsonicStyle, TEXT("Missing slate style 'SubsonicStyle'")))
 		{
-			return SubsonicStyle->GetBrush("SubsonicEditor.Play.Small");
+			return SubsonicStyle->GetBrush("SubsonicEditor.Speaker");
 		}
 
 		return FSubsonicEventActionBase::GetEditorIcon();
@@ -190,7 +190,7 @@ namespace UE::Subsonic
 		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
 		if (ensureMsgf(SubsonicStyle, TEXT("Missing slate style 'SubsonicStyle'")))
 		{
-			return SubsonicStyle->GetBrush("SubsonicEditor.Stop.Thumbnail");
+			return SubsonicStyle->GetBrush("SubsonicEditor.Stop.Action");
 		}
 
 		return FSubsonicEventActionBase::GetEditorIcon();

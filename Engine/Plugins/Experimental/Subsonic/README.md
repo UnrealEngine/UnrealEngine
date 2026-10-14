@@ -116,8 +116,10 @@ Only `Public` parameters exist at runtime; see [Cooked builds](#cooked-builds).
 ### Adding an action type
 
 Declare a USTRUCT deriving from `Core::FSubsonicEventActionBase` with a `DisplayName` -- that is what
-the Add Action menu shows. There is no registration step; the editor discovers action types by
-reflection.
+the Add Action menu shows -- and `meta = (Category = "...")` naming its group in that menu, such as
+`Generator Source` or `Audio Component (Legacy)`. A subclass with no `Category` takes its nearest
+parent's; a type with none sits at the top level. There is no registration step; the editor
+discovers action types by reflection.
 
 Then:
 
@@ -275,7 +277,7 @@ live in `SubsonicEditor` under `Private/Tests`, next to the private types they c
 | `Audio.Subsonic.Engine` | `SubsonicEngineTest` | Collection creation and executor dispatch |
 | `Audio.Subsonic.Engine.CollectionAssetTags` | `SubsonicEngineTest` | Event duplication semantics, asset-registry tag round-trip |
 | `Audio.Subsonic.Engine.GeneratorSourceActions` | `SubsonicEngineTest` | The Play Source base parameters' built-in store; what each sound mode picks (Sound mode its one entry, the Random and Shuffle rules among plain waves, Shuffle's state asked for only by Shuffle, nothing from the abstract selector base); how a mode change conforms the one sounds array; the sounds Play Source warns on in each mode; and when the Inspector shows the base parameters |
-| `Audio.Subsonic.Editor` | `SubsonicEditor` | Waveform lane peak binning, envelope gain, envelope outline and its gain-to-height mapping, which lane handle a press takes (bars, ramps, level) and how far a drag moves it, and clip rule; event view registry lookup and scoped action edit transactions; Play Source card sound resolution, when the card shows, sound acceptance, drop rules in each mode, a mode change keeping one array of what the mode plays, the selection rules the drop-down lists, and the Set Sound, mode and rule, Add Waves (which keeps a selector's rule) and Remove Wave (which moves later bindings with their waves) transactions; knob arc mapping (pitch among them), bypass ends, readouts, edited state, time limits (a selector's longest wave among them), bindings, the lane envelope and window, and the knob edit transaction |
+| `Audio.Subsonic.Editor` | `SubsonicEditor` | Waveform lane peak binning, envelope gain, envelope outline and its gain-to-height mapping, which lane handle a press takes (bars, ramps, level) and how far a drag moves it, and clip rule; event view registry lookup and scoped action edit transactions; Play Source card sound resolution, when the card shows, sound acceptance, drop rules in each mode, a mode change keeping one array of what the mode plays, the selection rules the drop-down lists, and the Set Sound, mode and rule, Add Waves (which keeps a selector's rule) and Remove Wave (which moves later bindings with their waves) transactions; knob arc mapping (pitch among them), bypass ends, readouts, edited state, time limits (a selector's longest wave among them), bindings, the lane envelope and window, and the knob edit transaction; action type menu groups (a parent's Category, every standard action grouped) and listing |
 
 No test needs an audio device, world, or rendering context, so they run in any editor target that
 enables the plugin. Filter on `Audio.Subsonic` to run everything.
@@ -317,7 +319,8 @@ inserting a test can silently stop an existing one's expectations from matching.
 - **Editing a parent collection dirties every loaded descendant**, because their materialized
   inherited values must follow. Expected, but surprising when a save dialog lists unopened assets.
 - **`Global` action scope collides across collections.** Two collections using the same global `Name`
-  address the same object. Prefer `Executor`.
+  address the same object. `Scope` is no longer editable ahead of its deprecation, so new actions
+  run at `Executor`; an action authored as `Global` keeps it.
 - **Pitch shift is sticky.** Once `PitchShift` engages, the resampling path stays on for the
   generator's life even when set back to zero.
 
@@ -340,6 +343,7 @@ Detail lives in the header that owns the feature. Paths relative to `Source/`.
 | Generators, DSP chain, block reconciliation, thread ownership | `SubsonicEngine/Private/StandardEventSubscribers/SubsonicGenerator.h` |
 | The modifier pattern and one-modifier action shells | `SubsonicEngine/Private/StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h` |
 | The asset editor: tree, inspector, audition, clipboard, transactions, undo | `SubsonicEditor/Private/SubsonicEventCollectionEditor.h` |
+| The action type menu (Add Action and an action row's type picker): groups by `Category`, search, keyboard picking | `SubsonicEditor/Private/SSubsonicSelectActionMenu.h` |
 | Inline action cards: the customization interface, scoped edits, mutation policy, registry | `SubsonicEditor/Private/SubsonicActionEventViewCustomization.h` |
 | The audition preview world and its dedicated audio device | `SubsonicEditor/Private/SubsonicPreviewScene.h` |
 | The editor collection registry, action-type scan, and per-user event favorites | `SubsonicEditor/Private/SubsonicEditorSubsystem.h` |

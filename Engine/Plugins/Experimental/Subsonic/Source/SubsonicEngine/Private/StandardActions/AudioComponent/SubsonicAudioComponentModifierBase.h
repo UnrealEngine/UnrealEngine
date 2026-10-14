@@ -235,8 +235,9 @@ namespace UE::Subsonic
 
 	// Top-level action that resolves the addressed audio component (Name/Scope/Access) and runs
 	// a single embedded modifier against it. An operation's parameters and body are therefore
-	// authored once on the modifier and reuseable.
-	USTRUCT(MinimalAPI, meta = (Abstract, Hidden))
+	// authored once on the modifier and reuseable. Its Category groups every shell in the Add Action
+	// menu, which reads the nearest one up the hierarchy.
+	USTRUCT(MinimalAPI, meta = (Abstract, Hidden, Category = "Audio Component (Legacy)"))
 	struct FSubsonicEventAction_AudioComponentModifierActionBase : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
@@ -263,7 +264,8 @@ namespace UE::Subsonic
 		// accessible only by pool of sibling event actions for a given
 		// executor instance. If set to global, accesses any named AudioComponent
 		// in the global pool.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		// Not editable ahead of its deprecation; an action keeps the scope it was authored with.
+		UPROPERTY(meta = (NoBinding))
 		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))

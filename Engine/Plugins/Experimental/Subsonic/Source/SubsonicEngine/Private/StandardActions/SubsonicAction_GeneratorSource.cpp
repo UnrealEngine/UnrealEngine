@@ -451,6 +451,17 @@ namespace UE::Subsonic
 		return Super::GetDisplayInfo();
 	}
 
+	const FSlateBrush* FSubsonicEventAction_GeneratorSourceSetParameters::GetEditorIcon() const
+	{
+		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
+		if (ensureMsgf(SubsonicStyle, TEXT("Missing slate style 'SubsonicStyle'")))
+		{
+			return SubsonicStyle->GetBrush("SubsonicEditor.Sliders");
+		}
+
+		return Super::GetEditorIcon();
+	}
+
 	void FSubsonicEventAction_GeneratorSourceSetParameters::IsDataValid(const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
 	{
 		// The owning event name and action index are stamped onto the finding by Validation::ValidateDefinition.
@@ -516,6 +527,17 @@ namespace UE::Subsonic
 		}
 
 		return Super::GetDisplayInfo();
+	}
+
+	const FSlateBrush* FSubsonicEventAction_GeneratorSourceStop::GetEditorIcon() const
+	{
+		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
+		if (ensureMsgf(SubsonicStyle, TEXT("Missing slate style 'SubsonicStyle'")))
+		{
+			return SubsonicStyle->GetBrush("SubsonicEditor.Stop.Action");
+		}
+
+		return Super::GetEditorIcon();
 	}
 #endif // WITH_EDITOR
 } // namespace UE::Subsonic
