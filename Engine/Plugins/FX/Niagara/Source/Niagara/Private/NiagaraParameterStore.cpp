@@ -995,6 +995,75 @@ bool FNiagaraParameterStore::RemoveParameter(const FNiagaraVariableBase& ToRemov
 	return false;
 }
 
+int32 FNiagaraParameterStore::RemoveParametersIf(TFunctionRef<bool(const FNiagaraVariableBase&)> ShouldRemove)
+{
+	// Same result as calling RemoveParameter for each matching parameter, which regenerates the store on every call.
+	TArray<FNiagaraVariableWithOffset> NewOffsets;
+	TArray<uint8> NewData;
+	TArray<UNiagaraDataInterface*> NewInterfaces;
+	TArray<UObject*> NewUObjects;
+	TArray<FName> RemovedPositions;
+	int32 NumRemoved = 0;
+	for (const FNiagaraVariableWithOffset& Existing : ReadParameterVariables())
+	{
+		const FNiagaraVariable& ExistingVar = Existing;
+		const int32 ExistingOffset = Existing.Offset;
+
+		if (ShouldRemove(ExistingVar))
+		{
+			if (ExistingVar.GetType() == FNiagaraTypeDefinition::GetPositionDef())
+			{
+				RemovedPositions.Add(ExistingVar.GetName());
+			}
+			++NumRemoved;
+			continue;
+		}
+
+		if (ExistingVar.GetType().IsDataInterface())
+		{
+			int32 Offset = NewInterfaces.AddZeroed();
+			NewOffsets.Add(FNiagaraVariableWithOffset(ExistingVar, Offset, FNiagaraLwcStructConverter()));
+			NewInterfaces[Offset] = DataInterfaces[ExistingOffset];
+		}
+		else if (ExistingVar.IsUObject())
+		{
+			int32 Offset = NewUObjects.AddDefaulted();
+			NewOffsets.Add(FNiagaraVariableWithOffset(ExistingVar, Offset, FNiagaraLwcStructConverter()));
+			NewUObjects[Offset] = UObjects[ExistingOffset];
+		}
+		else if (ExistingVar.IsValid())
+		{
+			int32 Offset = NewData.Num();
+			int32 ParamSize = ExistingVar.GetSizeInBytes();
+			NewOffsets.Add(FNiagaraVariableWithOffset(ExistingVar, Offset, Existing.StructConverter));
+			NewData.AddUninitialized(ParamSize);
+			FMemory::Memcpy(NewData.GetData() + Offset, ParameterData.GetData() + ExistingOffset, ParamSize);
+		}
+		else
+		{
+			UE_LOGF(LogNiagara, Warning, "RemoveParametersIf: Encountered invalid variable in parameter store (%ls) -> variable: %ls", *GetPathNameSafe(Owner.Get()), *ExistingVar.GetName().ToString());
+		}
+	}
+
+	if (NumRemoved == 0)
+	{
+		return 0;
+	}
+
+	for (FName PositionName : RemovedPositions)
+	{
+		RemovePositionData(PositionName);
+	}
+
+	CopySortedParameterOffsets(MakeArrayView(NewOffsets));
+	AssignParameterData(NewData);
+	DataInterfaces = NewInterfaces;
+	UObjects = NewUObjects;
+
+	OnLayoutChange();
+	return NumRemoved;
+}
+
 void FNiagaraParameterStore::RenameParameter(const FNiagaraVariableBase& Param, FName NewName)
 {
 #if WITH_EDITORONLY_DATA

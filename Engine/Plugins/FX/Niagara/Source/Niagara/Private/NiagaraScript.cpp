@@ -1689,21 +1689,13 @@ void UNiagaraScript::Serialize(FArchive& Ar)
 			// and so they can be restored after this optimization.
 			RapidIterationParametersCookedEditorCache = RapidIterationParameters;
 
-			// Get the active parameters
 			// Remove all parameters that aren't data interfaces or uobjects
-			int32 NumRemoved = 0;
-			auto ParameterVariables = RapidIterationParametersCookedEditorCache.ReadParameterVariables();
-			for (const FNiagaraVariableBase& Var : ParameterVariables)
+			const int32 NumRemoved = RapidIterationParameters.RemoveParametersIf([](const FNiagaraVariableBase& Var)
 			{
-				if (Var.IsDataInterface() || Var.IsUObject())
-				{
-					continue;
-				}
-				RapidIterationParameters.RemoveParameter(Var);
-				NumRemoved++;
-			}
+				return !Var.IsDataInterface() && !Var.IsUObject();
+			});
 
-			UE_LOGF(LogNiagara, Verbose, "Pruned %d/%d parameters from script %ls", NumRemoved, ParameterVariables.Num(), *GetFullName());
+			UE_LOGF(LogNiagara, Verbose, "Pruned %d/%d parameters from script %ls", NumRemoved, RapidIterationParametersCookedEditorCache.ReadParameterVariables().Num(), *GetFullName());
 		}
 
 		// when we are cooking we want to strip out some debug only data.  While this data is already intended for editor only it will

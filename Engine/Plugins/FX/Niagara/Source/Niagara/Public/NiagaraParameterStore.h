@@ -336,6 +336,9 @@ public:
 	/** Removes the passed parameter if it exists in the store. */
 	NIAGARA_API virtual bool RemoveParameter(const FNiagaraVariableBase& Param);
 
+	/** Removes every parameter for which ShouldRemove returns true, regenerating the store once. Returns the number removed. */
+	NIAGARA_API int32 RemoveParametersIf(TFunctionRef<bool(const FNiagaraVariableBase&)> ShouldRemove);
+
 	/** Renames the passed parameter. */
 	NIAGARA_API virtual void RenameParameter(const FNiagaraVariableBase& Param, FName NewName);
 
