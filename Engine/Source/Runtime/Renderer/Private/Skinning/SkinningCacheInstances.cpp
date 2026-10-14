@@ -104,6 +104,9 @@ bool UE::SkinningInstanceLOD::IsValidationEnabled()
 FSkinningCacheInstances::FSkinningCacheInstances()
 	: StateDataBuffer(1024, TEXT("Skinning.InstanceStateData"))
 {
+#if !UE_BUILD_SHIPPING
+	StateDataBuffer.SetExtraUsage(EBufferUsageFlags::SourceCopy); // SourceCopy needed for validation readback.
+#endif
 	StateDataBuffer.SetReservedSize(UE::SkinningCacheInstances::Private::StateDataReservedBytes);
 }
 
@@ -448,7 +451,10 @@ void FSkinningCacheInstances::Upload(FRDGBuilder& GraphBuilder)
 
 	if (!VisibilityFeedbackBuffer || VisibilityFeedbackBuffer->Desc.NumElements != NumSeenWords)
 	{
-		FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumSeenWords), TEXT("Skinning.InstanceSeen"));
+		// SourceCopy: CaptureVisibilityFeedback copies the bits to a readback buffer.
+		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumSeenWords);
+		Desc.Usage |= EBufferUsageFlags::SourceCopy;
+		FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(Desc, TEXT("Skinning.InstanceSeen"));
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Buffer), 0u);
 		VisibilityFeedbackBuffer = GraphBuilder.ConvertToExternalBuffer(Buffer);
 	}

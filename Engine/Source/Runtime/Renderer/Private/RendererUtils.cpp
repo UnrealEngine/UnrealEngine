@@ -346,15 +346,19 @@ void FPersistentBuffer::AllocateReservedBuffer(const FRDGBufferDesc& BufferDesc)
 	}
 }
 
-FRDGBuffer* FPersistentBuffer::ResizeBufferIfNeeded(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& BufferDesc)
+FRDGBuffer* FPersistentBuffer::ResizeBufferIfNeeded(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& InBufferDesc)
 {
+	FRDGBufferDesc BufferDesc = InBufferDesc;
+	BufferDesc.Usage |= ExtraUsage;
 	AllocateReservedBuffer(BufferDesc);
 	NumRequestedElements = BufferDesc.NumElements;
 	return ::ResizeBufferIfNeeded(GraphBuilder, PooledBuffer, BufferDesc, Name);
 }
 
-FRDGBuffer* FPersistentBuffer::ResizeAndClearBufferIfNeeded(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& BufferDesc)
+FRDGBuffer* FPersistentBuffer::ResizeAndClearBufferIfNeeded(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& InBufferDesc)
 {
+	FRDGBufferDesc BufferDesc = InBufferDesc;
+	BufferDesc.Usage |= ExtraUsage;
 	const uint32 PrevNumElements = PooledBuffer ? NumRequestedElements : 0u;
 	AllocateReservedBuffer(BufferDesc);
 	FRDGBuffer* NewBuffer = ::ResizeBufferIfNeeded(GraphBuilder, PooledBuffer, BufferDesc, Name);

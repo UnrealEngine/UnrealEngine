@@ -141,6 +141,13 @@ public:
 	/** Whether the buffer is (or, before its first resize, will be) a reserved resource that never moves. */
 	RENDERER_API bool IsReserved() const;
 
+	/** Usage flags added to every allocation (e.g. SourceCopy for readbacks). Set before the first resize. */
+	void SetExtraUsage(EBufferUsageFlags InExtraUsage)
+	{
+		check(!PooledBuffer);
+		ExtraUsage = InExtraUsage;
+	}
+
 protected:
 
 	RENDERER_API FRDGBuffer* ResizeBufferIfNeeded(FRDGBuilder& GraphBuilder, const FRDGBufferDesc& BufferDesc);
@@ -150,6 +157,7 @@ protected:
 	TRefCountPtr<FRDGPooledBuffer> PooledBuffer;
 	const TCHAR *Name = nullptr;
 	uint64 ReservedBytes = 0;
+	EBufferUsageFlags ExtraUsage = EBufferUsageFlags::None;
 	int32 MinimumNumElementsReserved = 0;
 	/** Elements the last resize asked for: their content is valid (a reserved buffer commits whole pages, so its committed size can be larger). */
 	uint32 NumRequestedElements = 0;
