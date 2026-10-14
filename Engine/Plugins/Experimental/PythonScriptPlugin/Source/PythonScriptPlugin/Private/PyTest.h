@@ -598,6 +598,21 @@ struct FPyTestSoftObjectRefStruct
 };
 
 /**
+ * Struct with a property that is not exported to Python, to allow testing that it is not found by name either.
+ */
+USTRUCT(BlueprintType)
+struct FPyTestNoExportStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
+	int32 Shown = 2;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal", meta = (ScriptNoExport))
+	int32 Hidden = 3;
+};
+
+/**
  * Object holding every kind of reference property, and containers of references, to allow testing of the checks applied when Python writes a reference.
  */
 UCLASS()
@@ -689,6 +704,13 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal", meta = (FixedLayout))
 	FInstancedPropertyBag FixedLayoutBagProp;
+
+	/** Not exported to Python, though editable, so not found by name either */
+	UPROPERTY(EditAnywhere, Category = "Python|Internal", meta = (ScriptNoExport))
+	int32 NoExportProp = 1;
+
+	UPROPERTY(EditAnywhere, Category = "Python|Internal")
+	FPyTestNoExportStruct NoExportStructProp;
 };
 
 /**

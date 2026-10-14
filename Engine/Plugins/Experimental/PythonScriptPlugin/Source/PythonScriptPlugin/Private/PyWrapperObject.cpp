@@ -535,7 +535,8 @@ static PyGenUtil::FGeneratedWrappedProperty FindEditorPropertyImpl(FPyWrapperObj
 		}
 	}
 
-	if (!ResolvedProp)
+	// A property that is marked as not to be exported to Python isn't found by name either
+	if (!ResolvedProp || ResolvedProp->HasMetaData(PyGenUtil::ScriptNoExportMetaDataKey))
 	{
 		PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Failed to find property '%s' for attribute '%s' on '%s'"), *ResolvedName.ToString(), *InPythonPropName.ToString(), *Class->GetName()));
 		return WrappedPropDef;

@@ -1012,7 +1012,7 @@ protected:
 	UE_API const void* GetValueAddress(const FPropertyBagPropertyDesc* Desc) const;
 	UE_API void* GetMutableValueAddress(const FPropertyBagPropertyDesc* Desc);
 	
-	UPROPERTY(EditAnywhere, Category="", meta=(SequencerUseParentPropertyName=true))
+	UPROPERTY(EditAnywhere, Category="", meta=(SequencerUseParentPropertyName=true, ScriptNoExport))
 	FInstancedStruct Value;
 };
 

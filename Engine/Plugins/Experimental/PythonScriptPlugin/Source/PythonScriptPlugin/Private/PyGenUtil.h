@@ -1220,12 +1220,6 @@ namespace PyGenUtil
 	 */
 	bool IsPythonReadOnlyProperty(const FProperty* InProp, uint64 InReadOnlyFlags);
 
-	/**
-	 * Is the given property the storage of a property bag (the Value of FInstancedPropertyBag)?
-	 * It is not exported to Python or found by name, as replacing it other than through the methods of the property bag would leave the bag's layout and values inconsistent.
-	 */
-	bool IsPropertyBagPayloadProperty(const FProperty* InProp);
-
 	/** Should the given property be exported to Python as editor-only data? */
 	bool ShouldExportEditorOnlyProperty(const FProperty* InProp);
 
