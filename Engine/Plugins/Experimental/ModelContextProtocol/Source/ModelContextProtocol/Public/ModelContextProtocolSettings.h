@@ -35,6 +35,9 @@ class UModelContextProtocolSettings : public UDeveloperSettings
 public:
 	UModelContextProtocolSettings();
 
+	UPROPERTY(Config, EditAnywhere, Category="MCP Server|Instructions", meta=(MultiLine=true, ToolTip="User instructions sent to MCP clients during initialization. Reconnect MCP clients after changes."))
+	FString Instructions;
+
 	/** The URL base path to serve from e.g: "/mcp" -> http://localhost/mcp */
 	UPROPERTY(Config, EditAnywhere, Category="MCP Server")
 	FString ServerUrlPath = UE::ModelContextProtocol::DefaultServerUrlPath;
@@ -81,5 +84,16 @@ public:
 	UPROPERTY(EditAnywhere, Transient, Category="MCP Client")
 	EModelContextProtocolClientSelection ClientSelection = EModelContextProtocolClientSelection::ClaudeCode;
 #endif
+};
+
+UCLASS(MinimalAPI, config=Game, defaultconfig, meta=(DisplayName="Model Context Protocol"))
+class UModelContextProtocolProjectSettings : public UDeveloperSettings
+{
+	GENERATED_BODY()
+public:
+	UModelContextProtocolProjectSettings();
+
+	UPROPERTY(Config, EditAnywhere, Category="MCP Server|Instructions", meta=(MultiLine=true, ToolTip="Project instructions sent to MCP clients during initialization. Reconnect MCP clients after changes."))
+	FString Instructions;
 };
 

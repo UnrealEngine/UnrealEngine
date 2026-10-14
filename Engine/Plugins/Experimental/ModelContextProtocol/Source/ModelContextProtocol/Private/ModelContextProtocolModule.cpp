@@ -155,6 +155,14 @@ TArray<FString> FModelContextProtocolModule::GatherInstructions() const
 {
 	TArray<FString> Instructions;
 	OnGatherInstructionsDelegate.Broadcast(Instructions);
+	if (const UModelContextProtocolProjectSettings* Settings = GetDefault<UModelContextProtocolProjectSettings>(); Settings && !Settings->Instructions.IsEmpty())
+	{
+		Instructions.Add(Settings->Instructions);
+	}
+	if (const UModelContextProtocolSettings* Settings = GetDefault<UModelContextProtocolSettings>(); Settings && !Settings->Instructions.IsEmpty())
+	{
+		Instructions.Add(Settings->Instructions);
+	}
 	return Instructions;
 }
 

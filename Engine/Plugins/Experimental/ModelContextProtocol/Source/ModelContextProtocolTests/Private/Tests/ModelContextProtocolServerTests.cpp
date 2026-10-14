@@ -1307,9 +1307,7 @@ void FModelContextProtocolServerCancellationCapacityTests::Define()
 // ---------------------------------------------------------------------------
 // FModelContextProtocolServerInitializeInstructionsTests
 //
-// Verifies that `initialize` joins the instructions of every
-// IModelContextProtocolModule::OnGatherInstructions listener into the result's
-// `instructions` field, and omits the field when no listener adds any.
+// Verifies that `initialize` joins listener, project, and user instructions into the result's `instructions` field, and omits the field when none are present.
 // ---------------------------------------------------------------------------
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolServerInitializeInstructionsTests, "AIAssistant.ModelContextProtocol.Server.InitializeInstructions", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
@@ -1337,6 +1335,8 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerInitializeInstructionsTests, "AIAss
 
 	// The live listeners, e.g. the ToolsetRegistry adapter in LUF axis display, are moved out for each test so that it controls every instruction.
 	IModelContextProtocolModule::FOnGatherInstructions LiveListeners;
+	FString SavedProjectInstructions;
+	FString SavedUserInstructions;
 
 END_DEFINE_SPEC(FModelContextProtocolServerInitializeInstructionsTests)
 
@@ -1345,11 +1345,76 @@ void FModelContextProtocolServerInitializeInstructionsTests::Define()
 	BeforeEach([this]()
 	{
 		LiveListeners = MoveTemp(IModelContextProtocolModule::GetChecked().OnGatherInstructions());
+		UModelContextProtocolProjectSettings* ProjectSettings = GetMutableDefault<UModelContextProtocolProjectSettings>();
+		SavedProjectInstructions = MoveTemp(ProjectSettings->Instructions);
+		ProjectSettings->Instructions.Reset();
+		UModelContextProtocolSettings* UserSettings = GetMutableDefault<UModelContextProtocolSettings>();
+		SavedUserInstructions = MoveTemp(UserSettings->Instructions);
+		UserSettings->Instructions.Reset();
 	});
 
 	AfterEach([this]()
 	{
 		IModelContextProtocolModule::GetChecked().OnGatherInstructions() = MoveTemp(LiveListeners);
+		GetMutableDefault<UModelContextProtocolProjectSettings>()->Instructions = MoveTemp(SavedProjectInstructions);
+		GetMutableDefault<UModelContextProtocolSettings>()->Instructions = MoveTemp(SavedUserInstructions);
+	});
+
+	It("must expose project and user instructions under Plugins", [this]()
+	{
+		const UModelContextProtocolProjectSettings* ProjectSettings = GetDefault<UModelContextProtocolProjectSettings>();
+		const UModelContextProtocolSettings* UserSettings = GetDefault<UModelContextProtocolSettings>();
+		TestEqual("Project container", ProjectSettings->GetContainerName(), FName(TEXT("Project")));
+		TestEqual("User container", UserSettings->GetContainerName(), FName(TEXT("Editor")));
+		TestEqual("Project category", ProjectSettings->GetCategoryName(), FName(TEXT("Plugins")));
+		TestEqual("User category", UserSettings->GetCategoryName(), FName(TEXT("Plugins")));
+		TestEqual("Shared section", ProjectSettings->GetSectionName(), UserSettings->GetSectionName());
+	});
+
+	It("must append project and multiline user instructions after listener instructions", [this]()
+	{
+		IModelContextProtocolModule::GetChecked().OnGatherInstructions().AddLambda([](TArray<FString>& OutInstructions)
+		{
+			OutInstructions.Add(TEXT("Listener instruction"));
+		});
+		GetMutableDefault<UModelContextProtocolProjectSettings>()->Instructions = TEXT("Project instruction");
+		GetMutableDefault<UModelContextProtocolSettings>()->Instructions = TEXT("User instruction\nSecond line");
+		const TSharedPtr<FJsonObject> Result = RunInitializeAndGetResult();
+		FString Instructions;
+		if (TestTrue("Result is present", Result.IsValid()) && TestTrue("Instructions are present", Result->TryGetStringField(TEXT("instructions"), Instructions)))
+		{
+			TestEqual("Instruction order and line breaks", Instructions, FString(TEXT("Listener instruction\n\nProject instruction\n\nUser instruction\nSecond line")));
+		}
+	});
+
+	It("must read current settings and omit cleared instructions on new connections", [this]()
+	{
+		UModelContextProtocolProjectSettings* ProjectSettings = GetMutableDefault<UModelContextProtocolProjectSettings>();
+		UModelContextProtocolSettings* UserSettings = GetMutableDefault<UModelContextProtocolSettings>();
+		const auto CheckInstructions = [this](const TCHAR* Expected)
+		{
+			const TSharedPtr<FJsonObject> Result = RunInitializeAndGetResult();
+			FString Instructions;
+			if (TestTrue("Result is present", Result.IsValid()) && TestTrue("Instructions are present", Result->TryGetStringField(TEXT("instructions"), Instructions)))
+			{
+				TestEqual("Current instructions", Instructions, FString(Expected));
+			}
+		};
+		ProjectSettings->Instructions = TEXT("Project instruction");
+		CheckInstructions(TEXT("Project instruction"));
+		UserSettings->Instructions = TEXT("User instruction");
+		CheckInstructions(TEXT("Project instruction\n\nUser instruction"));
+		ProjectSettings->Instructions = TEXT("Updated project instruction");
+		UserSettings->Instructions = TEXT("Updated user instruction");
+		CheckInstructions(TEXT("Updated project instruction\n\nUpdated user instruction"));
+		ProjectSettings->Instructions.Reset();
+		CheckInstructions(TEXT("Updated user instruction"));
+		UserSettings->Instructions.Reset();
+		const TSharedPtr<FJsonObject> Result = RunInitializeAndGetResult();
+		if (TestTrue("Result is present", Result.IsValid()))
+		{
+			TestFalse("Cleared instructions are absent", Result->HasField(TEXT("instructions")));
+		}
 	});
 
 	It("must add the instructions of a bound listener to the initialize result", [this]()

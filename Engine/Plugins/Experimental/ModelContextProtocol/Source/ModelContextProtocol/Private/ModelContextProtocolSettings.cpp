@@ -72,6 +72,12 @@ UModelContextProtocolSettings::UModelContextProtocolSettings()
 	SectionName = TEXT("Model Context Protocol");
 }
 
+UModelContextProtocolProjectSettings::UModelContextProtocolProjectSettings()
+{
+	CategoryName = TEXT("Plugins");
+	SectionName = TEXT("Model Context Protocol");
+}
+
 void UModelContextProtocolSettings::EnforceValidServerUrlPath(FString& InOutPath)
 {
 	if (!FHttpPath(InOutPath).IsValidPath())
