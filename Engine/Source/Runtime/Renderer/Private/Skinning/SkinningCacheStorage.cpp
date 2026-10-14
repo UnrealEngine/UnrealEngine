@@ -21,7 +21,7 @@ namespace UE::SkinningCache
 		const int32 NumUnits = int32(FMath::DivideAndRoundUp(FMath::Max(Size, 1u), Alignment));
 		const int32 FirstUnit = Allocator.Allocate(NumUnits);
 
-		if (uint64(FirstUnit + NumUnits) * Alignment > ReservedBytes)
+		if ((uint64(FirstUnit) + uint64(NumUnits)) * Alignment > ReservedBytes)
 		{
 			// Consolidated so the freed tail span does not count as a hole for compaction.
 			Allocator.Free(FirstUnit, NumUnits);
