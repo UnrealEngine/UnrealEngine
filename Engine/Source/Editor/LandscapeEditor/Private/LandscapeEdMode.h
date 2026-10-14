@@ -567,11 +567,25 @@ public:
 	const TArray<FName>* GetTargetDisplayOrderList() const;
 	int32 GetTargetLayerStartingIndex() const;
 	const TArray<FLandscapeListInfo>& GetLandscapeList() const;
+	/** Whether InLandscapeInfo is one of the landscapes the mode can currently target (see UpdateLandscapeList) */
+	bool CanTargetLandscape(const ULandscapeInfo* InLandscapeInfo) const;
 	const FString GetTargetLayerAssetPackagePath(const bool bIsEmptyPathValid = false) const;
 
-	int32 UpdateLandscapeList();
+	/**
+	 * Rebuilds the list of landscapes the mode can target and validates the current target.
+	 * If the target isn't in the list, the first landscape in the list is targeted. If the target can't be edited, switches to the New Landscape tool.
+	 *
+	 * @param InPreferredTarget	Landscape to target instead of the current one, if it's in the list
+	 */
+	void UpdateLandscapeList(const ULandscapeInfo* InPreferredTarget = nullptr);
 	void UpdateTargetList(bool bRegenerateThumbnails = false);
-	void SetTargetLandscape(const TWeakObjectPtr<ULandscapeInfo>& InLandscapeInfo);
+	/**
+	 * Sets the landscape the mode edits. InLandscapeInfo must be null or in the landscape list (see CanTargetLandscape).
+	 * Doesn't re-enter the current tool, so tools that cache target data on enter keep the previous landscape's until ReenterCurrentTool is called.
+	 */
+	void SetTargetLandscape(ULandscapeInfo* InLandscapeInfo);
+	/** Exits and enters the current tool, so tools that cache data about the target landscape on enter pick up a new target */
+	void ReenterCurrentTool();
 	bool CanEditCurrentTarget(FText* Reason = nullptr) const;
 
 	/** Update Display order list */
@@ -659,8 +673,6 @@ public:
 
 	static bool IsLandscapeViewModeExclusiveToEditorMode(ELandscapeViewMode::Type ViewMode);
 
-	void SetLandscapeInfo(ULandscapeInfo* InLandscapeInfo);
-
 	/** Returns the sum of all landscape actors resolution. */
 	int32 GetAccumulatedAllLandscapesResolution() const;
 
@@ -694,6 +706,9 @@ public:
 	ELandscapeTargetLayerActionType GetEstimatedTargetLayerActionType(const TSharedRef<FLandscapeTargetListInfo> Target);
 
 private:
+	/** (Re)binds the mode to delegates of the current target landscape. Safe to call if already bound */
+	void BindToTargetLandscapeDelegates();
+
 	TArray<TSharedRef<FLandscapeTargetListInfo>> LandscapeTargetList;
 	TArray<FLandscapeListInfo> LandscapeList;
 	TArray<ALandscapeBlueprintBrushBase*> BrushList;

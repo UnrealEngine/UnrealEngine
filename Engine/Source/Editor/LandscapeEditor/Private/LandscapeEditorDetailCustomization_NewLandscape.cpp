@@ -1297,8 +1297,7 @@ FReply FLandscapeEditorDetailCustomization_NewLandscape::OnCreateButtonClicked()
 		}
 	}
 
-	LandscapeEdMode->UpdateLandscapeList();
-	LandscapeEdMode->SetLandscapeInfo(LandscapeInfo);
+	LandscapeEdMode->UpdateLandscapeList(LandscapeInfo);
 	LandscapeEdMode->CurrentToolTarget.TargetType = ELandscapeToolTargetType::Heightmap;
 	LandscapeEdMode->SetCurrentTargetLayer(NAME_None, nullptr);
 	// change the manage mode's last used tool so switching back doesn't re-enter "New Landscape" again
@@ -1309,7 +1308,7 @@ FReply FLandscapeEditorDetailCustomization_NewLandscape::OnCreateButtonClicked()
 	World->GetSubsystem<ULandscapeSubsystem>()->ChangeGridSize(LandscapeInfo, UISettings->WorldPartitionGridSize);
 
 	ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>();
-	ALandscapeProxy* LandscapeProxy = LandscapeEdMode->CurrentToolTarget.LandscapeInfo->GetLandscapeProxy();
+	ALandscapeProxy* LandscapeProxy = LandscapeInfo->GetLandscapeProxy();
 	
 	if (bNeedsLandscapeRegions)
 	{

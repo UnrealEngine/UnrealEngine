@@ -513,8 +513,8 @@ FReply FLandscapeEditorDetailCustomization_ResizeLandscape::OnApplyButtonClicked
 		const bool bResample = (LandscapeEdMode->UISettings->ResizeLandscape_ConvertMode == ELandscapeConvertMode::Resample);
 		ALandscape* NewLandscape = LandscapeEdMode->ChangeComponentSetting(ComponentCount.X, ComponentCount.Y, SectionsPerComponent, QuadsPerSection, bResample);
 
-		LandscapeEdMode->UpdateLandscapeList();
-		LandscapeEdMode->SetTargetLandscape(NewLandscape->GetLandscapeInfo());
+		LandscapeEdMode->UpdateLandscapeList(NewLandscape->GetLandscapeInfo());
+		LandscapeEdMode->ReenterCurrentTool();
 	}
 
 	return FReply::Handled();

@@ -333,28 +333,73 @@ bool FEdModeLandscape::IsLandscapeViewModeExclusiveToEditorMode(ELandscapeViewMo
 	return ViewMode == ELandscapeViewMode::DebugLayer || ViewMode == ELandscapeViewMode::LayerContribution;
 }
 
-void FEdModeLandscape::SetLandscapeInfo(ULandscapeInfo* InLandscapeInfo)
+void FEdModeLandscape::SetTargetLandscape(ULandscapeInfo* InLandscapeInfo)
 {
 	check(!InLandscapeInfo || InLandscapeInfo->SupportsLandscapeEditing());
-	const bool bIsInitialLandscapeInfo = CurrentToolTarget.LandscapeInfo == nullptr;
-	if (CurrentToolTarget.LandscapeInfo != InLandscapeInfo)
+	ensure(!InLandscapeInfo || CanTargetLandscape(InLandscapeInfo));
+
+	if (CurrentToolTarget.LandscapeInfo == InLandscapeInfo)
 	{
+		return;
+	}
+
+	if (ALandscape* PreviousLandscape = GetLandscape())
+	{
+		PreviousLandscape->OnBlueprintBrushChangedDelegate().RemoveAll(this);
+	}
+
+	{
+		TGuardValue<bool> GuardFlag(bUpdatingLandscapeInfo, true);
+		const bool bIsInitialLandscapeInfo = CurrentToolTarget.LandscapeInfo == nullptr;
+		CurrentToolTarget.LandscapeInfo = InLandscapeInfo;
+
+		// Only update the selected edit layer index for the initial landscape,
+		// this avoids setting the last saved index to 0 when switching between existing landscapes
+		if (bIsInitialLandscapeInfo)
 		{
-			TGuardValue<bool> GuardFlag(bUpdatingLandscapeInfo, true);
-			CurrentToolTarget.LandscapeInfo = InLandscapeInfo;
-
-			// Only update the selected edit layer index for the initial landscape, 
-			// this avoids setting the last saved index to 0 when switching between existing landscapes
-			if (bIsInitialLandscapeInfo)
-			{
-				SetSelectedEditLayer(0);
-			}
-
-			UpdateTargetList();
-			UpdateToolModes();
+			SetSelectedEditLayer(0);
 		}
 
-		RefreshDetailPanel();
+		UpdateTargetList();
+		UpdateToolModes();
+	}
+
+	BindToTargetLandscapeDelegates();
+
+	// A null gizmo target makes the gizmo pick any editable landscape on its own, so only forward actual targets
+	if (InLandscapeInfo && UISettings->CurrentGizmoActor.IsValid())
+	{
+		UISettings->CurrentGizmoActor->SetTargetLandscape(InLandscapeInfo);
+	}
+
+	RefreshDetailPanel();
+}
+
+void FEdModeLandscape::BindToTargetLandscapeDelegates()
+{
+	if (ALandscape* Landscape = GetLandscape())
+	{
+		if (!Landscape->OnBlueprintBrushChangedDelegate().IsBoundToObject(this))
+		{
+			Landscape->OnBlueprintBrushChangedDelegate().AddRaw(this, &FEdModeLandscape::RefreshDetailPanel);
+		}
+	}
+}
+
+void FEdModeLandscape::ReenterCurrentTool()
+{
+	if (CurrentTool)
+	{
+		const FName ToolName = CurrentTool->GetToolName();
+		// SetCurrentTool overwrites LastActiveToolName, which drives toggling back to the previous tool
+		const FName SavedLastActiveToolName = LastActiveToolName;
+
+		CurrentTool->PreviousBrushIndex = CurrentBrushSetIndex;
+		CurrentTool->ExitTool();
+		CurrentTool = nullptr;
+
+		SetCurrentTool(ToolName, CurrentToolMode->CurrentTargetLayerName);
+		LastActiveToolName = SavedLastActiveToolName;
 	}
 }
 
@@ -475,18 +520,6 @@ void FEdModeLandscape::Enter()
 		
 	UpdateToolModes();
 
-	ALandscapeProxy* SelectedLandscape = GEditor->GetSelectedActors()->GetTop<ALandscapeProxy>();
-	if (SelectedLandscape && SelectedLandscape->GetLandscapeInfo()->SupportsLandscapeEditing())
-	{
-		SetLandscapeInfo(SelectedLandscape->GetLandscapeInfo());
-		GEditor->SelectNone(false, true);
-		GEditor->SelectActor(SelectedLandscape, true, false);
-	}
-	else
-	{
-		GEditor->SelectNone(true, true);
-	}
-
 	for (TActorIterator<ALandscapeGizmoActiveActor> It(GetWorld()); It; ++It)
 	{
 		ALandscapeGizmoActiveActor* GizmoActor = *It;
@@ -497,7 +530,6 @@ void FEdModeLandscape::Enter()
 		}
 	}
 
-
 	if (!UISettings->CurrentGizmoActor.IsValid())
 	{
 		FActorSpawnParameters SpawnParams;
@@ -506,26 +538,38 @@ void FEdModeLandscape::Enter()
 		UISettings->CurrentGizmoActor->ImportFromClipboard();
 	}
 
+	ALandscapeProxy* SelectedLandscape = GEditor->GetSelectedActors()->GetTop<ALandscapeProxy>();
+	const ULandscapeInfo* SelectedLandscapeInfo = SelectedLandscape ? SelectedLandscape->GetLandscapeInfo() : nullptr;
+
 	// Update list of landscapes and layers
 	// For now depends on the SpawnActor() above in order to get the current editor world as edmodes don't get told
-	UpdateLandscapeList();
+	UpdateLandscapeList(SelectedLandscapeInfo);
 	UpdateBrushList();
 
-	OnWorldChangeDelegateHandle                 = FEditorSupportDelegates::WorldChange.AddRaw(this, &FEdModeLandscape::HandleLevelsChanged);
-
-	if (CurrentToolTarget.LandscapeInfo.IsValid() && World != nullptr)
+	const bool bIsSelectedLandscapeTargeted = SelectedLandscapeInfo && CurrentToolTarget.LandscapeInfo == SelectedLandscapeInfo;
+	if (bIsSelectedLandscapeTargeted)
 	{
-		if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
-		{
-			LandscapeSubsystem->OnLandscapeProxyMaterialChanged().AddRaw(this, &FEdModeLandscape::OnLandscapeMaterialChangedDelegate);
-		}
+		GEditor->SelectNone(/*bNoteSelectionChange =*/false, /*bDeselectBSPSurfs =*/true);
+		GEditor->SelectActor(SelectedLandscape, /*bInSelected =*/true, /*bNotify =*/false);
+	}
+	else
+	{
+		GEditor->SelectNone(/*bNoteSelectionChange =*/true, /*bDeselectBSPSurfs =*/true);
+	}
 
-		if (ALandscape* Landscape = GetLandscape())
-		{
-			Landscape->OnBlueprintBrushChangedDelegate().AddRaw(this, &FEdModeLandscape::RefreshDetailPanel);
-			Landscape->RequestSplineLayerUpdate();
-			Landscape->RequestLayersContentUpdateForceAll();
-		}
+	OnWorldChangeDelegateHandle = FEditorSupportDelegates::WorldChange.AddRaw(this, &FEdModeLandscape::HandleLevelsChanged);
+
+	if (ULandscapeSubsystem* LandscapeSubsystem = World ? World->GetSubsystem<ULandscapeSubsystem>() : nullptr)
+	{
+		LandscapeSubsystem->OnLandscapeProxyMaterialChanged().AddRaw(this, &FEdModeLandscape::OnLandscapeMaterialChangedDelegate);
+	}
+
+	BindToTargetLandscapeDelegates();
+
+	if (ALandscape* Landscape = GetLandscape())
+	{
+		Landscape->RequestSplineLayerUpdate();
+		Landscape->RequestLayersContentUpdateForceAll();
 	}
 
 	TWeakObjectPtr<ALandscapeGizmoActiveActor> CurrentGizmoActor = UISettings->CurrentGizmoActor;
@@ -726,17 +770,14 @@ void FEdModeLandscape::Exit()
 	
 	FEditorSupportDelegates::WorldChange.Remove(OnWorldChangeDelegateHandle);
 
-	if (CurrentToolTarget.LandscapeInfo.IsValid() && World != nullptr)
+	if (ULandscapeSubsystem* LandscapeSubsystem = World ? World->GetSubsystem<ULandscapeSubsystem>() : nullptr)
 	{
-		if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
-		{
-			LandscapeSubsystem->OnLandscapeProxyMaterialChanged().RemoveAll(this);
-		}
+		LandscapeSubsystem->OnLandscapeProxyMaterialChanged().RemoveAll(this);
+	}
 
-		if (ALandscape* Landscape = GetLandscape())
-		{
-			Landscape->OnBlueprintBrushChangedDelegate().RemoveAll(this);
-		}
+	if (ALandscape* Landscape = GetLandscape())
+	{
+		Landscape->OnBlueprintBrushChangedDelegate().RemoveAll(this);
 	}
 
 	// Restore real-time viewport state if we changed it
@@ -782,7 +823,7 @@ void FEdModeLandscape::Exit()
 
 	UISettings->CurrentGizmoActor = nullptr;
 
-	GEditor->SelectNone(false, true);
+	GEditor->SelectNone(/*bNoteSelectionChange =*/false, /*bDeselectBSPSurfs =*/true);
 
 	// Clear all GizmoActors if there is no Landscape in World
 	bool bIsLandscapeExist = false;
@@ -2558,6 +2599,11 @@ const TArray<FLandscapeListInfo>& FEdModeLandscape::GetLandscapeList() const
 	return LandscapeList;
 }
 
+bool FEdModeLandscape::CanTargetLandscape(const ULandscapeInfo* InLandscapeInfo) const
+{
+	return InLandscapeInfo && LandscapeList.ContainsByPredicate([InLandscapeInfo](const FLandscapeListInfo& LandscapeListInfo) { return LandscapeListInfo.Info == InLandscapeInfo; });
+}
+
 const FString FEdModeLandscape::GetTargetLayerAssetPackagePath(const bool bIsEmptyPathValid) const
 {
 	if (UISettings->TargetLayerAssetFilePath.bUseAssetDirectoryPath)
@@ -2574,124 +2620,133 @@ const FString FEdModeLandscape::GetTargetLayerAssetPackagePath(const bool bIsEmp
 	return UE::Landscape::GetSharedAssetsPath(Level);
 }
 
-int32 FEdModeLandscape::UpdateLandscapeList()
+void FEdModeLandscape::UpdateLandscapeList(const ULandscapeInfo* InPreferredTarget)
 {
-	LandscapeList.Empty();
-
-	// Use EditorModeManager to skip landscape actors that can't be edited
-	// One example is the ULevelInstanceEditorMode when in level instance restricted mode and 
-	// the actor is not part of the editing level instance.
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-	TSharedPtr<ILevelEditor> FirstLevelEditor = LevelEditorModule.GetFirstLevelEditor();
-	auto IsEditingDisallowedByEdModes = [&FirstLevelEditor](AActor* Actor)
+	const static auto GetTargetableLandscapes = [](UWorld* World)->TArray<FLandscapeListInfo>
 	{
-		return FirstLevelEditor && Actor && FirstLevelEditor->GetEditorModeManager().IsEditingDisallowed(Actor);
-	};
+		TArray<FLandscapeListInfo> OutLandscapeList;
 
-	if (!UISettings->CurrentGizmoActor.IsValid())
-	{
-		ALandscapeGizmoActiveActor* GizmoActor = nullptr;
-		if (TActorIterator<ALandscapeGizmoActiveActor> It(GetWorld()); It)
+		if (!World)
 		{
-			GizmoActor = *It;
+			return OutLandscapeList;
 		}
-	}
 
-	int32 CurrentIndex = INDEX_NONE;
-	UWorld* World = GetWorld();
-	
-	if (World)
-	{
-		int32 Index = 0;
-		auto& LandscapeInfoMap = ULandscapeInfoMap::GetLandscapeInfoMap(World);
-
-		auto AddLandscape = [this, &CurrentIndex, &Index](ALandscape* Landscape, ULandscapeInfo* LandscapeInfo)
+		// Use EditorModeManager to skip landscape actors that can't be edited
+		// One example is the ULevelInstanceEditorMode when in level instance restricted mode and 
+		// the actor is not part of the editing level instance.
+		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+		TSharedPtr<ILevelEditor> FirstLevelEditor = LevelEditorModule.GetFirstLevelEditor();
+		auto IsEditingDisallowedByEdModes = [&FirstLevelEditor](AActor* Actor)
 		{
-			if (Landscape)
-			{
-				Landscape->RegisterLandscapeEdMode(this);
-			}
-
-			ALandscapeProxy* LandscapeProxy = LandscapeInfo->GetLandscapeProxy();
-			if (LandscapeProxy)
-			{
-				if (CurrentToolTarget.LandscapeInfo == LandscapeInfo)
-				{
-					CurrentIndex = Index;
-
-					// Update GizmoActor Landscape Target (is this necessary?)
-					if (UISettings->CurrentGizmoActor.IsValid())
-					{
-						UISettings->CurrentGizmoActor->SetTargetLandscape(LandscapeInfo);
-					}
-				}
-
-				int32 MinX, MinY, MaxX, MaxY;
-				int32 Width = 0, Height = 0;
-				if (LandscapeInfo->GetLandscapeExtent(MinX, MinY, MaxX, MaxY))
-				{
-					Width = MaxX - MinX + 1;
-					Height = MaxY - MinY + 1;
-				}
-
-				LandscapeList.Add(FLandscapeListInfo(*LandscapeProxy->GetName(), LandscapeInfo,
-					LandscapeInfo->ComponentSizeQuads, LandscapeInfo->ComponentNumSubsections, Width, Height));
-				Index++;
-			}
+			return FirstLevelEditor && Actor && FirstLevelEditor->GetEditorModeManager().IsEditingDisallowed(Actor);
 		};
 
-		TArray<TPair<ALandscape*, ULandscapeInfo*>> PersistentLevelLandscapes;
-		for (auto It = LandscapeInfoMap.Map.CreateIterator(); It; ++It)
+		auto AddLandscapeToList = [&OutLandscapeList](ULandscapeInfo* LandscapeInfo)
 		{
-			ULandscapeInfo* LandscapeInfo = It.Value();
-			if (IsValid(LandscapeInfo) && LandscapeInfo->SupportsLandscapeEditing())
+			ALandscapeProxy* LandscapeProxy = LandscapeInfo->GetLandscapeProxy();
+			if (!LandscapeProxy)
 			{
-				ALandscape* Landscape = LandscapeInfo->LandscapeActor.Get();
-				if (IsEditingDisallowedByEdModes(Landscape))
+				return;
+			}
+
+			int32 MinX, MinY, MaxX, MaxY;
+			int32 Width = 0, Height = 0;
+			if (LandscapeInfo->GetLandscapeExtent(MinX, MinY, MaxX, MaxY))
+			{
+				Width = MaxX - MinX + 1;
+				Height = MaxY - MinY + 1;
+			}
+
+			OutLandscapeList.Add(
+				FLandscapeListInfo(
+					*LandscapeProxy->GetName(), 
+					LandscapeInfo,
+					LandscapeInfo->ComponentSizeQuads, 
+					LandscapeInfo->ComponentNumSubsections, 
+					Width, 
+					Height
+				)
+			);
+		};
+
+		auto& LandscapeInfoMap = ULandscapeInfoMap::GetLandscapeInfoMap(World);
+
+		TArray<ULandscapeInfo*> PersistentLevelLandscapes;
+		for (auto& [Key, LandscapeInfo] : LandscapeInfoMap.Map)
+		{
+			if (!IsValid(LandscapeInfo) || !LandscapeInfo->SupportsLandscapeEditing())
+			{
+				continue;
+			}
+
+			ALandscape* Landscape = LandscapeInfo->LandscapeActor.Get();
+			if (IsEditingDisallowedByEdModes(Landscape))
+			{
+				if (Landscape && Landscape->GetLevel()->IsPersistentLevel())
 				{
-					if (Landscape && Landscape->GetLevel()->IsPersistentLevel())
-					{
-						PersistentLevelLandscapes.Emplace(Landscape, LandscapeInfo);
-					}
+					PersistentLevelLandscapes.Add(LandscapeInfo);
 				}
-				else
-				{
-					AddLandscape(Landscape, LandscapeInfo);
-				}
+			}
+			else
+			{
+				AddLandscapeToList(LandscapeInfo);
 			}
 		}
 
 		// Landscape Mode will fallback on Persistent Level's Landscape(s) if none are found after
 		// applying the editor modes IsEditingDisallowed.
-		if (LandscapeList.IsEmpty() && !PersistentLevelLandscapes.IsEmpty())
+		if (OutLandscapeList.IsEmpty() && !PersistentLevelLandscapes.IsEmpty())
 		{
-			for (const TPair<ALandscape*, ULandscapeInfo*>& Landscape : PersistentLevelLandscapes)
+			for (ULandscapeInfo* PersistentLandscapeInfo : PersistentLevelLandscapes)
 			{
-				AddLandscape(Landscape.Key, Landscape.Value);
+				AddLandscapeToList(PersistentLandscapeInfo);
 			}
+		}
+
+		return OutLandscapeList;
+	};
+
+	LandscapeList = GetTargetableLandscapes(GetWorld());
+	
+	int32 CurrentTargetIndex = INDEX_NONE;
+	for (int32 i = 0; i < LandscapeList.Num(); ++i)
+	{
+		const FLandscapeListInfo& LandscapeInfo = LandscapeList[i];
+		ALandscape* Landscape = LandscapeInfo.Info->LandscapeActor.Get();
+
+		// Landscapes that become editable after Enter (streamed levels, Level Instance edits, undo) are only registered here.
+		if (Landscape)
+		{
+			Landscape->RegisterLandscapeEdMode(this);
+		}
+
+		if (CurrentToolTarget.LandscapeInfo == LandscapeInfo.Info)
+		{
+			CurrentTargetIndex = i;
 		}
 	}
 
-	if (CurrentIndex == INDEX_NONE)
+	if (InPreferredTarget)
+	{
+		const int32 PreferredTargetIndex = LandscapeList.IndexOfByPredicate([InPreferredTarget](const FLandscapeListInfo& LandscapeListInfo) { return LandscapeListInfo.Info == InPreferredTarget; });
+		if (PreferredTargetIndex != INDEX_NONE)
+		{
+			SetTargetLandscape(LandscapeList[PreferredTargetIndex].Info);
+			CurrentTargetIndex = PreferredTargetIndex;
+		}
+	}
+
+	if (CurrentTargetIndex == INDEX_NONE)
 	{
 		if (LandscapeList.Num() > 0)
 		{
-			FName CurrentToolName = CurrentTool != nullptr ? CurrentTool->GetToolName() : FName();
-			SetLandscapeInfo(LandscapeList[0].Info);
-			CurrentIndex = 0;
+			SetTargetLandscape(LandscapeList[0].Info);
 			SetSelectedEditLayer(0);
-
-			UpdateLayerUsageInformation();
-						
-			if (!CurrentToolName.IsNone())
-			{
-				SetCurrentTool(CurrentToolName);
-			}
 		}
 		else
 		{
 			// no landscape, switch to "new landscape" tool
-			SetLandscapeInfo(nullptr);
+			SetTargetLandscape(nullptr);
 			SetCurrentToolMode(UE::Landscape::Editor::Private::Mode::Manage, /*bRestoreCurrentTool =*/false);
 			SetCurrentTool(UE::Landscape::Editor::Private::Tool::NewLandscape);
 		}
@@ -2702,49 +2757,11 @@ int32 FEdModeLandscape::UpdateLandscapeList()
 		SetCurrentToolMode(UE::Landscape::Editor::Private::Mode::Manage, /*bRestoreCurrentTool =*/false);
 		SetCurrentTool(UE::Landscape::Editor::Private::Tool::NewLandscape);
 	}
-
-	return CurrentIndex;
 }
 
 bool FEdModeLandscape::IsGridBased() const
 {
 	return GetWorld()->GetSubsystem<ULandscapeSubsystem>()->IsGridBased();
-}
-
-void FEdModeLandscape::SetTargetLandscape(const TWeakObjectPtr<ULandscapeInfo>& InLandscapeInfo)
-{
-	if ((CurrentToolTarget.LandscapeInfo == InLandscapeInfo) || !InLandscapeInfo.IsValid())
-	{
-		return;
-	}
-
-	// Unregister from old one
-	if (CurrentToolTarget.LandscapeInfo.IsValid())
-	{
-		if (ALandscape* Landscape = GetLandscape())
-		{
-			Landscape->OnBlueprintBrushChangedDelegate().RemoveAll(this);
-		}
-	}
-
-	SetLandscapeInfo(InLandscapeInfo.Get());
-	// force a Leave and Enter the current tool, in case it has something about the current landscape cached
-	SetCurrentTool(LastActiveToolName);
-	if (UISettings->CurrentGizmoActor.IsValid())
-	{
-		UISettings->CurrentGizmoActor->SetTargetLandscape(CurrentToolTarget.LandscapeInfo.Get());
-	}
-
-	// register to new one
-	if (CurrentToolTarget.LandscapeInfo.IsValid())
-	{
-		if (ALandscape* Landscape = GetLandscape())
-		{
-			Landscape->OnBlueprintBrushChangedDelegate().AddRaw(this, &FEdModeLandscape::RefreshDetailPanel);
-		}
-	}
-
-	UpdateLayerUsageInformation();
 }
 
 bool FEdModeLandscape::CanEditCurrentTarget(FText* Reason) const
@@ -2765,7 +2782,7 @@ bool FEdModeLandscape::CanEditCurrentTarget(FText* Reason) const
 	{
 		if (!Proxy)
 		{
-           		LocalReason = NSLOCTEXT("UnrealEd", "LandscapeNotFound", "No Landscape found.");
+           	LocalReason = NSLOCTEXT("UnrealEd", "LandscapeNotFound", "No Landscape found.");
 			return false;
 		}
 
@@ -2774,7 +2791,7 @@ bool FEdModeLandscape::CanEditCurrentTarget(FText* Reason) const
 	}
 	
 	// To edit a Landscape with layers all components need to be registered
-	if(Proxy && !CurrentToolTarget.LandscapeInfo->AreAllComponentsRegistered())
+	if (Proxy && !CurrentToolTarget.LandscapeInfo->AreAllComponentsRegistered())
 	{
 		LocalReason = NSLOCTEXT("UnrealEd", "LandscapeMissingComponents", "Landscape has some unregistered components (hidden levels).");
 		return false;
@@ -3368,11 +3385,11 @@ bool FEdModeLandscape::Select(AActor* InActor, bool bInSelected)
 	{
 		ALandscapeProxy* Landscape = CastChecked<ALandscapeProxy>(InActor);
 		ULandscapeInfo* LandscapeInfo = Landscape->GetLandscapeInfo();
-		if (LandscapeInfo && LandscapeInfo->SupportsLandscapeEditing())
+		if (CanTargetLandscape(LandscapeInfo))
 		{
 			if (CurrentToolTarget.LandscapeInfo != LandscapeInfo)
 			{
-				SetLandscapeInfo(LandscapeInfo);
+				SetTargetLandscape(LandscapeInfo);
 
 				// If we were in "New Landscape" mode and we select a landscape then switch to editing mode
 				if (NewLandscapePreviewMode != ENewLandscapePreviewMode::None)
@@ -3442,14 +3459,13 @@ void FEdModeLandscape::ActorSelectionChangeNotify()
 {
 	if (UISettings->CurrentGizmoActor.IsValid() && UISettings->CurrentGizmoActor->IsSelected() && (GEditor->GetSelectedActors()->CountSelections<AActor>() != 1))
 	{
-		GEditor->SelectNone(false, true);
-		GEditor->SelectActor(UISettings->CurrentGizmoActor.Get(), true, false, true);
+		GEditor->SelectNone(/*bNoteSelectionChange =*/false, /*bDeselectBSPSurfs =*/true);
+		GEditor->SelectActor(UISettings->CurrentGizmoActor.Get(), /*bInSelected =*/true, /*bNotify =*/false, /*bSelectEvenIfHidden =*/true);
 	}
 }
 
 void FEdModeLandscape::ActorMoveNotify()
 {
-	//GUnrealEd->UpdateFloatingPropertyWindows();
 }
 
 void FEdModeLandscape::PostUndo()

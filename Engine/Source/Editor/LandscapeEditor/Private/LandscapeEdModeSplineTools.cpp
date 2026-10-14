@@ -54,6 +54,7 @@ public:
 		: EdMode(InEdMode)
 		, LandscapeInfo(nullptr)
 		, SplineSelection(nullptr)
+		, bRevalidateSplineSelection(false)
 		, DraggingTangent_Segment(nullptr)
 		, DraggingTangent_Length(0.0f)
 		, DraggingTangent_CacheCoordSpace(ECoordSystem::COORD_None)
@@ -696,7 +697,7 @@ public:
 
 		if (bAutoChangeConnectionsOnMove)
 		{
-			ControlPoint->AutoSetConnections(true);
+			ControlPoint->AutoSetConnections(/*bIncludingValid =*/true);
 		}
 
 		ControlPoint->UpdateSplinePoints();
@@ -710,7 +711,7 @@ public:
 		return true;
 	}
 
-	void FlipSegment(ULandscapeSplineSegment* Segment)
+	static void FlipSegment(ULandscapeSplineSegment* Segment)
 	{
 		FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_FlipSegment", "Flip Landscape Spline Segment"));
 
@@ -727,7 +728,7 @@ public:
 		Segment->UpdateSplinePoints();
 	}
 
-	void SnapControlPointToGround(ULandscapeSplineControlPoint* ControlPoint)
+	static void SnapControlPointToGround(ULandscapeSplineControlPoint* ControlPoint)
 	{
 		FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_SnapToGround", "Snap Landscape Spline to Ground"));
 
@@ -800,7 +801,7 @@ public:
 				check(ProxyLandscapeInfo);
 				if (!ToLandscape)
 				{
-					ToLandscape = ProxyLandscapeInfo->GetCurrentLevelLandscapeProxy(true);
+					ToLandscape = ProxyLandscapeInfo->GetCurrentLevelLandscapeProxy(/*bRegistered =*/true);
 					if (!ToLandscape)
 					{
 						// No Landscape Proxy, don't support for creating only for Spline now
@@ -847,48 +848,46 @@ public:
 		}
 	}
 
+	/** Existing spline owner to add a new control point to: the owner of the selection, else the clicked spline owner if it can be edited */
+	ILandscapeSplineInterface* FindSplineOwnerForNewControlPoint(AActor* ClickedActor) const
+	{
+		// If we have a selection use the landscape of the selected spline
+		const TArray<ULandscapeSplineControlPoint*> SelectedSplineControlPoints = SplineSelection->GetSelectedSplineControlPoints();
+		if (SelectedSplineControlPoints.Num() > 0)
+		{
+			ULandscapeSplinesComponent* SelectedSplinesComponent = SelectedSplineControlPoints[0]->GetOuterULandscapeSplinesComponent();
+			if (ILandscapeSplineInterface* SelectedSplineOwner = SelectedSplinesComponent ? SelectedSplinesComponent->GetSplineOwner() : nullptr)
+			{
+				return SelectedSplineOwner;
+			}
+		}
+
+		// Here we want to make sure we are selecting the valid type (Grid based or not)
+		ILandscapeSplineInterface* ClickedSplineOwner = nullptr;
+		if (EdMode->IsGridBased())
+		{
+			ClickedSplineOwner = Cast<ALandscapeSplineActor>(ClickedActor);
+		}
+		else
+		{
+			ClickedSplineOwner = Cast<ALandscapeProxy>(ClickedActor);
+		}
+
+		// Spline owners of every landscape are hit-testable, including ones inside a Level Instance that isn't being edited. Adding a control
+		// point doesn't retarget and the hit location is local to the target, so the clicked owner must belong to the target
+		return ClickedSplineOwner && CanEditTargetSplineOwner(ClickedActor) ? ClickedSplineOwner : nullptr;
+	}
+
 	virtual bool BeginTool(FEditorViewportClient* ViewportClient, const FLandscapeToolTarget& InTarget, const FVector& InHitLocation) override
 	{
 		HHitProxy* HitProxy = ViewportClient->Viewport->GetHitProxy(ViewportClient->Viewport->GetMouseX(), ViewportClient->Viewport->GetMouseY());
 		if (HitProxy && ViewportClient->IsCtrlPressed())
 		{
 			LandscapeInfo = InTarget.LandscapeInfo.Get();
-			ILandscapeSplineInterface* SplineOwner = nullptr;
-
-			// If we have a selection use the landscape of the selected spline
-			const TArray<ULandscapeSplineControlPoint*> SelectedSplineControlPoints = SplineSelection->GetSelectedSplineControlPoints();
-
-			if (SelectedSplineControlPoints.Num() > 0)
-			{
-				ULandscapeSplineControlPoint* FirstPoint = *SelectedSplineControlPoints.CreateConstIterator();
-				ULandscapeSplinesComponent* SelectedSplinesComponent = FirstPoint->GetOuterULandscapeSplinesComponent();
-			
-				if (SelectedSplinesComponent)
-				{
-					SplineOwner = SelectedSplinesComponent->GetSplineOwner();
-				}
-			}
-					
+			const HActor* ActorProxy = HitProxyCast<HActor>(HitProxy);
+			ILandscapeSplineInterface* SplineOwner = FindSplineOwnerForNewControlPoint(ActorProxy ? ActorProxy->Actor.Get() : nullptr);
 			const bool bIsGridBased = EdMode->IsGridBased();
 
-			// Hit Test
-			if (!SplineOwner)
-			{
-				if (HitProxy->IsA(HActor::StaticGetType()))
-				{
-					HActor* ActorProxy = (HActor*)HitProxy;
-					// Here we want to make sure we are selecting the valid type (Grid based or not)
-					if (bIsGridBased)
-					{
-						SplineOwner = Cast<ALandscapeSplineActor>(ActorProxy->Actor);
-					}
-					else
-					{
-						SplineOwner = Cast<ALandscapeProxy>(ActorProxy->Actor);
-					}
-				}
-			}
-				
 			// Open transaction here because we might be creating an actor or later a spline component
 			FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_AddControlPoint", "Add Landscape Spline Control Point"));
 			if (!SplineOwner)
@@ -902,7 +901,7 @@ public:
 				else
 				{
 					// Default to Current level Landscape
-					SplineOwner = LandscapeInfo->GetCurrentLevelLandscapeProxy(true);
+					SplineOwner = LandscapeInfo->GetCurrentLevelLandscapeProxy(/*bRegistered =*/true);
 				}
 			}
 
@@ -941,450 +940,451 @@ public:
 
 	virtual bool MouseMove(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 x, int32 y) override
 	{
-		FVector HitLocation;
-		if (EdMode->LandscapeMouseTrace(ViewportClient, x, y, HitLocation))
+		return true;
+	}
+
+	/** Landscape owning a spline control point or segment, or null if it has none */
+	static ULandscapeInfo* GetSplineElementLandscapeInfo(const UObject* SplineElement)
+	{
+		const AActor* SplineOwnerActor = SplineElement ? SplineElement->GetTypedOuter<AActor>() : nullptr;
+		const ILandscapeSplineInterface* SplineOwner = Cast<ILandscapeSplineInterface>(SplineOwnerActor);
+		return SplineOwner ? SplineOwner->GetLandscapeInfo() : nullptr;
+	}
+
+	/** Whether the splines of a spline owner actor can be edited: it isn't in a Level Instance that isn't being edited, and its landscape can be targeted */
+	bool CanEditSplineOwner(const AActor* SplineOwnerActor) const
+	{
+		const ILandscapeSplineInterface* SplineOwner = Cast<ILandscapeSplineInterface>(SplineOwnerActor);
+		if (!SplineOwner)
 		{
-			//if( bToolActive )
-			//{
-			//	// Apply tool
-			//	ApplyTool(ViewportClient);
-			//}
+			return false;
+		}
+
+		// The tool creates spline actors in their landscape's level, but they can be moved elsewhere (e.g. into a Level Instance created from a
+		// selection) and still belong to the landscape through its GUID, so their landscape being targetable isn't enough
+		if (SplineOwnerActor->IsInLevelInstance() && !SplineOwnerActor->IsInEditLevelInstance())
+		{
+			return false;
+		}
+
+		return EdMode->CanTargetLandscape(SplineOwner->GetLandscapeInfo());
+	}
+
+	/** Whether the splines of a spline owner actor can be edited (see CanEditSplineOwner) and belong to the target landscape */
+	bool CanEditTargetSplineOwner(const AActor* SplineOwnerActor) const
+	{
+		const ILandscapeSplineInterface* SplineOwner = Cast<ILandscapeSplineInterface>(SplineOwnerActor);
+		return SplineOwner && SplineOwner->GetLandscapeInfo() == EdMode->CurrentToolTarget.LandscapeInfo.Get() && CanEditSplineOwner(SplineOwnerActor);
+	}
+
+	/**
+	 * Spline control point or segment under a hit proxy, or null if the hit proxy isn't part of a spline or its spline owner can't be
+	 * edited (see CanEditSplineOwner). Splines of every landscape are rendered and hit-testable, including ones inside a
+	 * Level Instance that isn't being edited, so clicked elements must always be resolved through this.
+	 */
+	UObject* GetEditableSplineElementFromHitProxy(HHitProxy* HitProxy) const
+	{
+		UObject* SplineElement = nullptr;
+		if (HLandscapeSplineProxy_ControlPoint* ControlPointProxy = HitProxyCast<HLandscapeSplineProxy_ControlPoint>(HitProxy))
+		{
+			SplineElement = ControlPointProxy->ControlPoint;
+		}
+		else if (HLandscapeSplineProxy_Segment* SegmentProxy = HitProxyCast<HLandscapeSplineProxy_Segment>(HitProxy))
+		{
+			SplineElement = SegmentProxy->SplineSegment;
+		}
+		else if (HActor* ActorProxy = HitProxyCast<HActor>(HitProxy))
+		{
+			// Spline meshes
+			const UMeshComponent* MeshComponent = Cast<UMeshComponent>(ActorProxy->PrimComponent);
+			ULandscapeSplinesComponent* SplinesComponent = MeshComponent && ActorProxy->Actor ? ActorProxy->Actor->FindComponentByClass<ULandscapeSplinesComponent>() : nullptr;
+			SplineElement = SplinesComponent ? SplinesComponent->GetOwnerForMeshComponent(MeshComponent) : nullptr;
+		}
+
+		return SplineElement && CanEditSplineOwner(SplineElement->GetTypedOuter<AActor>()) ? SplineElement : nullptr;
+	}
+
+	bool HasSplineSelection() const
+	{
+		return SplineSelection->GetSelectedSplineControlPoints().Num() > 0 || SplineSelection->GetSelectedSplineSegments().Num() > 0;
+	}
+
+	/** Selected control points plus the control points at both ends of selected segments (may contain duplicates) */
+	TArray<ULandscapeSplineControlPoint*> GetSelectionControlPoints() const
+	{
+		TArray<ULandscapeSplineControlPoint*> ControlPoints = SplineSelection->GetSelectedSplineControlPoints();
+		for (const ULandscapeSplineSegment* Segment : SplineSelection->GetSelectedSplineSegments())
+		{
+			ControlPoints.Add(Segment->Connections[0].ControlPoint);
+			ControlPoints.Add(Segment->Connections[1].ControlPoint);
+		}
+		return ControlPoints;
+	}
+
+	/**
+	 * Targets the landscape of a spline element, if it can be targeted. Returns true if the target changed, in which case a selection must be
+	 * replaced rather than added to, so that it only contains elements of the target
+	 */
+	bool RetargetToSplineElementLandscape(const UObject* SplineElement)
+	{
+		ULandscapeInfo* SplineElementLandscapeInfo = GetSplineElementLandscapeInfo(SplineElement);
+		if (SplineElementLandscapeInfo == EdMode->CurrentToolTarget.LandscapeInfo.Get() || !EdMode->CanTargetLandscape(SplineElementLandscapeInfo))
+		{
+			return false;
+		}
+
+		EdMode->SetTargetLandscape(SplineElementLandscapeInfo);
+		return true;
+	}
+
+	/** Selects a clicked control point, or deselects it on shift-click if it's already selected */
+	void SelectClickedControlPoint(ULandscapeSplineControlPoint* ControlPoint, bool bIsShiftDown)
+	{
+		if (bIsShiftDown && ControlPoint->IsSplineSelected())
+		{
+			FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_DeselectPoint", "Deselect Landscape Spline Point"));
+			SplineSelection->DeselectControlPoint(ControlPoint, ESplineNavigationFlags::UpdatePropertiesWindows);
+			GEditor->SelectNone(/*bNoteSelectionChange =*/true, /*bDeselectBSPSurfs =*/true);
+		}
+		else
+		{
+			FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_SelectPoint", "Select Landscape Spline Point"));
+			const bool bRetargeted = RetargetToSplineElementLandscape(ControlPoint);
+			const bool bAddToSelection = bIsShiftDown && !bRetargeted;
+			SplineSelection->SelectControlPoint(ControlPoint, ESplineNavigationFlags::UpdatePropertiesWindows | (bAddToSelection ? ESplineNavigationFlags::AddToSelection : ESplineNavigationFlags::None));
+			GEditor->SelectNone(/*bNoteSelectionChange =*/true, /*bDeselectBSPSurfs =*/true);
+		}
+	}
+
+	/** Selects a clicked segment, or deselects it on shift-click if it's already selected */
+	void SelectClickedSegment(ULandscapeSplineSegment* Segment, bool bIsShiftDown)
+	{
+		if (bIsShiftDown && Segment->IsSplineSelected())
+		{
+			FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_DeselectSegment", "Deselect Landscape Spline Segment"));
+			SplineSelection->DeSelectSegment(Segment, ESplineNavigationFlags::UpdatePropertiesWindows);
+			GEditor->SelectNone(/*bNoteSelectionChange =*/true, /*bDeselectBSPSurfs =*/true);
+		}
+		else
+		{
+			FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_SelectSegment", "Select Landscape Spline Segment"));
+			const bool bRetargeted = RetargetToSplineElementLandscape(Segment);
+			const bool bAddToSelection = bIsShiftDown && !bRetargeted;
+			SplineSelection->SelectSegment(Segment, ESplineNavigationFlags::UpdatePropertiesWindows | (bAddToSelection ? ESplineNavigationFlags::AddToSelection : ESplineNavigationFlags::None));
+			GEditor->SelectNone(/*bNoteSelectionChange =*/true, /*bDeselectBSPSurfs =*/true);
+		}
+	}
+
+	/**
+	 * Connects the selected control points to a clicked control point. If a single control point from another spline actor is selected,
+	 * the clicked spline is merged into that actor instead. Returns false if no control point was clicked.
+	 */
+	bool ConnectSelectionToClickedControlPoint(ULandscapeSplineControlPoint* ClickedControlPoint)
+	{
+		if (!ClickedControlPoint)
+		{
+			return false;
+		}
+
+		const TArray<ULandscapeSplineControlPoint*> SelectedSplineControlPoints = SplineSelection->GetSelectedSplineControlPoints();
+		if (SelectedSplineControlPoints.Num() == 1 && MergeSplineActors(SelectedSplineControlPoints[0], ClickedControlPoint))
+		{
+			return true;
+		}
+
+		FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_AddSegment", "Add Landscape Spline Segment"));
+		for (ULandscapeSplineControlPoint* ControlPoint : SelectedSplineControlPoints)
+		{
+			AddSegment(ControlPoint, ClickedControlPoint, bAutoRotateOnJoin, bAutoRotateOnJoin);
+		}
+
+		EdMode->AutoUpdateDirtyLandscapeSplines();
+		GUnrealEd->RedrawLevelEditingViewports();
+
+		return true;
+	}
+
+	/**
+	 * Moves the spline of ClickedControlPoint into the spline actor owning SourceControlPoint and connects the two control points.
+	 * Returns false if they aren't owned by two different spline actors, in which case nothing is done.
+	 */
+	bool MergeSplineActors(ULandscapeSplineControlPoint* SourceControlPoint, ULandscapeSplineControlPoint* ClickedControlPoint)
+	{
+		ULandscapeSplinesComponent* SourceComponent = SourceControlPoint->GetOuterULandscapeSplinesComponent();
+		ALandscapeSplineActor* SourceSplineActor = SourceComponent ? Cast<ALandscapeSplineActor>(SourceComponent->GetOuter()) : nullptr;
+
+		ULandscapeSplinesComponent* ClickedComponent = ClickedControlPoint->GetOuterULandscapeSplinesComponent();
+		ALandscapeSplineActor* ClickedSplineActor = ClickedComponent ? Cast<ALandscapeSplineActor>(ClickedComponent->GetOuter()) : nullptr;
+
+		if (!SourceSplineActor || !ClickedSplineActor || SourceSplineActor == ClickedSplineActor)
+		{
+			return false;
+		}
+
+		if (SourceSplineActor->GetLandscapeGuid() != ClickedSplineActor->GetLandscapeGuid())
+		{
+			UE_LOGF(LogLandscapeEdMode, Warning, "Can't merge LandscapeSplineActors belonging to different Landscapes");
+			return true;
+		}
+
+		{
+			FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_MergeSpline", "Merge Spline"));
+
+			ULandscapeInfo* SourceLandscapeInfo = SourceSplineActor->GetLandscapeInfo();
+			check(SourceLandscapeInfo);
+
+			SourceLandscapeInfo->MoveSpline(ClickedControlPoint, SourceSplineActor);
+			AddSegment(SourceControlPoint, ClickedControlPoint, /*bAutoRotateStart =*/true, /*bAutoRotateEnd =*/true);
+
+			// Moving the spline should leave us with an empty actor that we can delete
+			if (ClickedComponent->GetControlPoints().Num() == 0)
+			{
+				ClickedSplineActor->GetWorld()->EditorDestroyActor(ClickedSplineActor, /*bShouldModifyLevel =*/true);
+			}
+		}
+		SourceComponent->CheckSplinesValid();
+
+		return true;
+	}
+
+	/** Splits a clicked segment at the landscape location under the cursor. Returns false if no segment of the target landscape was clicked */
+	bool SplitClickedSegment(ULandscapeSplineSegment* ClickedSegment, FEditorViewportClient* ViewportClient)
+	{
+		// Splitting doesn't retarget and the hit location is local to the target, so the segment must belong to the target
+		if (!ClickedSegment || !CanEditTargetSplineOwner(ClickedSegment->GetTypedOuter<AActor>()))
+		{
+			return false;
+		}
+
+		ULandscapeSplinesComponent* SplinesComponent = ClickedSegment->GetOuterULandscapeSplinesComponent();
+		ILandscapeSplineInterface* SplineOwner = SplinesComponent->GetSplineOwner();
+		if (!SplineOwner || !SplineOwner->IsSplineOwnerValid())
+		{
+			return false;
+		}
+
+		FVector HitLocation;
+		if (EdMode->LandscapeMouseTrace(ViewportClient, HitLocation))
+		{
+			FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_SplitSegment", "Split Landscape Spline Segment"));
+
+			const FTransform LandscapeToSpline = SplineOwner->LandscapeActorToWorld().GetRelativeTransform(SplinesComponent->GetComponentTransform());
+			SplitSegment(ClickedSegment, LandscapeToSpline.TransformPosition(HitLocation));
+
+			GUnrealEd->RedrawLevelEditingViewports();
 		}
 
 		return true;
 	}
 
-	virtual void ApplyTool(FEditorViewportClient* ViewportClient)
+	/** Starts dragging a tangent handle. Handles are only drawn for selected elements, so their segment is always editable. */
+	void BeginTangentDrag(ULandscapeSplineSegment* Segment, bool bEnd, FEditorViewportClient* ViewportClient)
 	{
+		DraggingTangent_Segment = Segment;
+		DraggingTangent_End = bEnd;
+		DraggingTangent_Length = DraggingTangent_Segment->Connections[DraggingTangent_End].TangentLen;
+
+		// Coord system MUST be set here, even if widget coord system space claims to already be in local space.
+		DraggingTangent_CacheCoordSpace = ViewportClient->GetWidgetCoordSystemSpace();
+		ViewportClient->SetWidgetCoordSystemSpace(ECoordSystem::COORD_Local);
+		ViewportClient->SetRequiredCursorOverride(/*WantOverride =*/true, EMouseCursor::GrabHandClosed);
+
+		GEditor->BeginTransaction(LOCTEXT("LandscapeSpline_ModifyTangent", "Modify Landscape Spline Tangent"));
+		ULandscapeSplinesComponent* SplinesComponent = DraggingTangent_Segment->GetOuterULandscapeSplinesComponent();
+		SplinesComponent->Modify();
+		DraggingTangent_Segment->Modify();
 	}
 
-	template <typename T>
-	void SetTargetLandscapeBasedOnSelection(T* Selection)
+	void EndTangentDrag(FEditorViewportClient* ViewportClient)
 	{
-		check(Selection);
-		if (ALandscapeProxy* LandscapeProxy = Selection->template GetTypedOuter<ALandscapeProxy>())
+		DraggingTangent_Segment->UpdateSplinePoints(/*bUpdateCollision =*/true);
+
+		DraggingTangent_Segment = nullptr;
+
+		ViewportClient->SetWidgetCoordSystemSpace(DraggingTangent_CacheCoordSpace);
+		ViewportClient->SetRequiredCursorOverride(/*WantOverride =*/false);
+
+		EdMode->AutoUpdateDirtyLandscapeSplines();
+		GEditor->EndTransaction();
+	}
+
+	bool ShowSelectionProperties()
+	{
+		if (!HasSplineSelection())
 		{
-			ALandscape* NewLandscapeActor = LandscapeProxy->GetLandscapeActor();
-			if (NewLandscapeActor && (NewLandscapeActor != EdMode->GetLandscape()))
-			{
-				EdMode->SetTargetLandscape(LandscapeProxy->GetLandscapeInfo());
-			}
+			return false;
 		}
+
+		ShowSplineProperties();
+		return true;
+	}
+
+	bool AutoRotateSelection()
+	{
+		const TArray<ULandscapeSplineControlPoint*> ControlPoints = GetSelectionControlPoints();
+		if (ControlPoints.IsEmpty())
+		{
+			return false;
+		}
+
+		FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_AutoRotate", "Auto-rotate Landscape Spline Control Points"));
+		for (ULandscapeSplineControlPoint* ControlPoint : ControlPoints)
+		{
+			ControlPoint->AutoCalcRotation(bAlwaysRotateForward);
+			ControlPoint->UpdateSplinePoints();
+		}
+
+		EdMode->AutoUpdateDirtyLandscapeSplines();
+		return true;
+	}
+
+	bool FlipSelection()
+	{
+		if (SplineSelection->GetSelectedSplineSegments().Num() == 0)
+		{
+			return false;
+		}
+
+		FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_FlipSegments", "Flip Selected Landscape Spline Segments"));
+		FlipSelectedSplineSegments();
+		return true;
+	}
+
+	bool AutoFlipSelectionTangents()
+	{
+		const TArray<ULandscapeSplineControlPoint*> ControlPoints = GetSelectionControlPoints();
+		if (ControlPoints.IsEmpty())
+		{
+			return false;
+		}
+
+		FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_AutoFlipTangents", "Auto-flip Landscape Spline Tangents"));
+		for (ULandscapeSplineControlPoint* ControlPoint : ControlPoints)
+		{
+			ControlPoint->AutoFlipTangents();
+			ControlPoint->UpdateSplinePoints();
+		}
+
+		EdMode->AutoUpdateDirtyLandscapeSplines();
+		return true;
+	}
+
+	bool SnapSelectionToGround()
+	{
+		const TArray<ULandscapeSplineControlPoint*> ControlPoints = GetSelectionControlPoints();
+		if (ControlPoints.IsEmpty())
+		{
+			return false;
+		}
+
+		FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_SnapToGround", "Snap Landscape Spline to Ground"));
+		for (ULandscapeSplineControlPoint* ControlPoint : ControlPoints)
+		{
+			SnapControlPointToGround(ControlPoint);
+		}
+
+		SplineSelection->UpdatePropertiesWindows();
+		EdMode->AutoUpdateDirtyLandscapeSplines();
+		return true;
+	}
+
+	bool SelectConnectedToSelection()
+	{
+		if (!HasSplineSelection())
+		{
+			return false;
+		}
+
+		FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_SelectConnectedSegments", "Select Landscape Spline Connected Segments"));
+		SplineSelection->SelectConnected();
+		SplineSelection->UpdatePropertiesWindows();
+		return true;
 	}
 
 	virtual bool HandleClick(HHitProxy* HitProxy, const FViewportClick& Click) override
 	{
-		ULandscapeSplineControlPoint* ClickedControlPoint = nullptr;
-		ULandscapeSplineSegment* ClickedSplineSegment = nullptr;
-
-		bool bIsValidSplineHitProxy = false;
-
-		if (HitProxy)
+		// Handled in InputKey
+		if (HitProxyCast<HWidgetAxis>(HitProxy) || HitProxyCast<HLandscapeSplineProxy_Tangent>(HitProxy))
 		{
-			if (HitProxy->IsA(HLandscapeSplineProxy_ControlPoint::StaticGetType()))
-			{
-				HLandscapeSplineProxy_ControlPoint* SplineProxy = (HLandscapeSplineProxy_ControlPoint*)HitProxy;
-				ClickedControlPoint = SplineProxy->ControlPoint;
-			}
-			else if (HitProxy->IsA(HLandscapeSplineProxy_Segment::StaticGetType()))
-			{
-				HLandscapeSplineProxy_Segment* SplineProxy = (HLandscapeSplineProxy_Segment*)HitProxy;
-				ClickedSplineSegment = SplineProxy->SplineSegment;
-			}
-			else if (HitProxy->IsA(HWidgetAxis::StaticGetType()) || HitProxy->IsA(HLandscapeSplineProxy_Tangent::StaticGetType()))
-			{
-				bIsValidSplineHitProxy = true;
-			}
-			else if (HitProxy->IsA(HActor::StaticGetType()))
-			{
-				HActor* ActorProxy = (HActor*)HitProxy;
-				AActor* Actor = ActorProxy->Actor;
-				const UMeshComponent* MeshComponent = Cast<UMeshComponent>(ActorProxy->PrimComponent);
-				if (MeshComponent)
-				{
-					ULandscapeSplinesComponent* SplineComponent = Actor->FindComponentByClass<ULandscapeSplinesComponent>();
-					if (SplineComponent)
-					{
-						UObject* ComponentOwner = SplineComponent->GetOwnerForMeshComponent(MeshComponent);
-						if (ComponentOwner)
-						{
-							if (ULandscapeSplineControlPoint* ControlPoint = Cast<ULandscapeSplineControlPoint>(ComponentOwner))
-							{
-								ClickedControlPoint = ControlPoint;
-							}
-							else if (ULandscapeSplineSegment* SplineSegment = Cast<ULandscapeSplineSegment>(ComponentOwner))
-							{
-								ClickedSplineSegment = SplineSegment;
-							}
-						}
-					}
-				}
-			}
-		}
-		
-		bIsValidSplineHitProxy = bIsValidSplineHitProxy || ClickedSplineSegment || ClickedControlPoint;
-
-		if (!HitProxy || !bIsValidSplineHitProxy)
-		{
-			SplineSelection->ClearSelection();
 			return false;
 		}
 
-		if (ClickedControlPoint != nullptr)
+		UObject* ClickedSplineElement = GetEditableSplineElementFromHitProxy(HitProxy);
+		if (ULandscapeSplineControlPoint* ClickedControlPoint = Cast<ULandscapeSplineControlPoint>(ClickedSplineElement))
 		{
-			if (Click.IsShiftDown() && ClickedControlPoint->IsSplineSelected())
-			{
-				FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_DeselectPoint", "Deselect Landscape Spline Point"));
-				SplineSelection->DeselectControlPoint(ClickedControlPoint, ESplineNavigationFlags::UpdatePropertiesWindows);
-				GEditor->SelectNone(true, true);
-			}
-			else
-			{
-				FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_SelectPoint", "Select Landscape Spline Point"));
-				SetTargetLandscapeBasedOnSelection(ClickedControlPoint);
-				SplineSelection->SelectControlPoint(ClickedControlPoint, ESplineNavigationFlags::UpdatePropertiesWindows | (Click.IsShiftDown() ? ESplineNavigationFlags::AddToSelection : ESplineNavigationFlags::None));
-				GEditor->SelectNone(true, true);
-			}
+			SelectClickedControlPoint(ClickedControlPoint, Click.IsShiftDown());
 			return true;
 		}
-		else if (ClickedSplineSegment != nullptr)
+
+		if (ULandscapeSplineSegment* ClickedSegment = Cast<ULandscapeSplineSegment>(ClickedSplineElement))
 		{
-			// save info about what we grabbed
-			if (Click.IsShiftDown() && ClickedSplineSegment->IsSplineSelected())
-			{
-				FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_DeselectSegment", "Deselect Landscape Spline Segment"));
-				SplineSelection->DeSelectSegment(ClickedSplineSegment, ESplineNavigationFlags::UpdatePropertiesWindows);
-				GEditor->SelectNone(true, true);
-			}
-			else
-			{
-				FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_SelectSegment", "Select Landscape Spline Segment"));
-				SetTargetLandscapeBasedOnSelection(ClickedSplineSegment);
-				SplineSelection->SelectSegment(ClickedSplineSegment, ESplineNavigationFlags::UpdatePropertiesWindows | (Click.IsShiftDown() ? ESplineNavigationFlags::AddToSelection : ESplineNavigationFlags::None));
-				GEditor->SelectNone(true, true);
-			}
+			SelectClickedSegment(ClickedSegment, Click.IsShiftDown());
 			return true;
 		}
-		
+
+		if (HasSplineSelection())
+		{
+			FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_ClearSelection", "Clear Landscape Spline Selection"));
+			SplineSelection->ClearSelection();
+		}
 		return false;
 	}
 
 	virtual bool InputKey(FEditorViewportClient* InViewportClient, FViewport* InViewport, FKey InKey, EInputEvent InEvent) override
 	{
-		TArray<ULandscapeSplineControlPoint*> SelectedSplineControlPoints = SplineSelection->GetSelectedSplineControlPoints();
-		TArray<ULandscapeSplineSegment*> SelectedSplineSegments = SplineSelection->GetSelectedSplineSegments();
-
-		if (InKey == EKeys::F4 && InEvent == IE_Pressed)
+		if (InEvent == IE_Pressed)
 		{
-			if (SelectedSplineControlPoints.Num() > 0 || SelectedSplineSegments.Num() > 0)
+			if ((InKey == EKeys::F4 && ShowSelectionProperties())
+				|| (InKey == EKeys::R && AutoRotateSelection())
+				|| (InKey == EKeys::F && FlipSelection())
+				|| (InKey == EKeys::T && AutoFlipSelectionTangents())
+				|| (InKey == EKeys::End && SnapSelectionToGround())
+				|| (InKey == EKeys::A && IsCtrlDown(InViewport) && SelectConnectedToSelection()))
 			{
-				ShowSplineProperties();
 				return true;
 			}
-		}
 
-		if (InKey == EKeys::R && InEvent == IE_Pressed)
-		{
-			if (SelectedSplineControlPoints.Num() > 0 || SelectedSplineSegments.Num() > 0)
+			if (InKey == EKeys::LeftMouseButton)
 			{
-				FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_AutoRotate", "Auto-rotate Landscape Spline Control Points"));
+				HHitProxy* HitProxy = InViewport->GetHitProxy(InViewport->GetMouseX(), InViewport->GetMouseY());
 
-				for (ULandscapeSplineControlPoint* ControlPoint : SelectedSplineControlPoints)
+				if (IsCtrlDown(InViewport))
 				{
-					ControlPoint->AutoCalcRotation(bAlwaysRotateForward);
-					ControlPoint->UpdateSplinePoints();
-				}
+					UObject* ClickedSplineElement = GetEditableSplineElementFromHitProxy(HitProxy);
 
-				for (ULandscapeSplineSegment* Segment : SelectedSplineSegments)
-				{
-					Segment->Connections[0].ControlPoint->AutoCalcRotation(bAlwaysRotateForward);
-					Segment->Connections[0].ControlPoint->UpdateSplinePoints();
-					Segment->Connections[1].ControlPoint->AutoCalcRotation(bAlwaysRotateForward);
-					Segment->Connections[1].ControlPoint->UpdateSplinePoints();
-				}
-
-				EdMode->AutoUpdateDirtyLandscapeSplines();
-				return true;
-			}
-		}
-
-		if (InKey == EKeys::F && InEvent == IE_Pressed)
-		{
-			if (SelectedSplineSegments.Num() > 0)
-			{
-				FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_FlipSegments", "Flip Selected Landscape Spline Segments"));
-				FlipSelectedSplineSegments();
-				return true;
-			}
-		}
-
-		if (InKey == EKeys::T && InEvent == IE_Pressed)
-		{
-			if (SelectedSplineControlPoints.Num() > 0 || SelectedSplineSegments.Num() > 0)
-			{
-				FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_AutoFlipTangents", "Auto-flip Landscape Spline Tangents"));
-
-				for (ULandscapeSplineControlPoint* ControlPoint : SelectedSplineControlPoints)
-				{
-					ControlPoint->AutoFlipTangents();
-					ControlPoint->UpdateSplinePoints();
-				}
-
-				for (ULandscapeSplineSegment* Segment : SelectedSplineSegments)
-				{
-					Segment->Connections[0].ControlPoint->AutoFlipTangents();
-					Segment->Connections[0].ControlPoint->UpdateSplinePoints();
-					Segment->Connections[1].ControlPoint->AutoFlipTangents();
-					Segment->Connections[1].ControlPoint->UpdateSplinePoints();
-				}
-
-				EdMode->AutoUpdateDirtyLandscapeSplines();
-				return true;
-			}
-		}
-
-		if (InKey == EKeys::End && InEvent == IE_Pressed)
-		{
-			if (SelectedSplineControlPoints.Num() > 0 || SelectedSplineSegments.Num() > 0)
-			{
-				FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_SnapToGround", "Snap Landscape Spline to Ground"));
-
-				for (ULandscapeSplineControlPoint* ControlPoint : SelectedSplineControlPoints)
-				{
-					SnapControlPointToGround(ControlPoint);
-				}
-				for (ULandscapeSplineSegment* Segment : SelectedSplineSegments)
-				{
-					SnapControlPointToGround(Segment->Connections[0].ControlPoint);
-					SnapControlPointToGround(Segment->Connections[1].ControlPoint);
-				}
-				SplineSelection->UpdatePropertiesWindows();
-				EdMode->AutoUpdateDirtyLandscapeSplines();
-				return true;
-			}
-		}
-
-		if (InKey == EKeys::A && InEvent == IE_Pressed
-			&& IsCtrlDown(InViewport))
-		{
-			if (SelectedSplineControlPoints.Num() > 0 || SelectedSplineSegments.Num() > 0)
-			{
-				FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_SelectConnectedSegments", "Select Landscape Spline Connected Segments"));
-				SplineSelection->SelectConnected();
-				SplineSelection->UpdatePropertiesWindows();
-				return true;
-			}
-		}
-
-		if (SelectedSplineControlPoints.Num() > 0)
-		{
-			if (InKey == EKeys::LeftMouseButton && InEvent == IE_Pressed
-				&& IsCtrlDown(InViewport))
-			{
-				int32 HitX = InViewport->GetMouseX();
-				int32 HitY = InViewport->GetMouseY();
-				HHitProxy* HitProxy = InViewport->GetHitProxy(HitX, HitY);
-				if (HitProxy != nullptr)
-				{
-					ULandscapeSplineControlPoint* ClickedControlPoint = nullptr;
-
-					if (HitProxy->IsA(HLandscapeSplineProxy_ControlPoint::StaticGetType()))
+					if (SplineSelection->GetSelectedSplineControlPoints().Num() > 0)
 					{
-						HLandscapeSplineProxy_ControlPoint* SplineProxy = (HLandscapeSplineProxy_ControlPoint*)HitProxy;
-						ClickedControlPoint = SplineProxy->ControlPoint;
-					}
-					else if (HitProxy->IsA(HActor::StaticGetType()))
-					{
-						HActor* ActorProxy = (HActor*)HitProxy;
-						AActor* Actor = ActorProxy->Actor;
-						const UMeshComponent* MeshComponent = Cast<UMeshComponent>(ActorProxy->PrimComponent);
-						if (MeshComponent)
+						if (ConnectSelectionToClickedControlPoint(Cast<ULandscapeSplineControlPoint>(ClickedSplineElement)))
 						{
-							ULandscapeSplinesComponent* SplineComponent = Actor->FindComponentByClass<ULandscapeSplinesComponent>();
-							if (SplineComponent)
-							{
-								UObject* ComponentOwner = SplineComponent->GetOwnerForMeshComponent(MeshComponent);
-								if (ComponentOwner)
-								{
-									if (ULandscapeSplineControlPoint* ControlPoint = Cast<ULandscapeSplineControlPoint>(ComponentOwner))
-									{
-										ClickedControlPoint = ControlPoint;
-									}
-								}
-							}
+							return true;
 						}
 					}
-
-					if (ClickedControlPoint != nullptr)
+					else if (SplitClickedSegment(Cast<ULandscapeSplineSegment>(ClickedSplineElement), InViewportClient))
 					{
-						// Merge Spline into the same actor if a single Control Point is currently selected and the ClickedControlPoint is from a different owner
-						if (SelectedSplineControlPoints.Num() == 1)
-						{
-							ULandscapeSplineControlPoint* SourceControlPoint = *SelectedSplineControlPoints.CreateIterator();
-
-							ULandscapeSplinesComponent* SourceComponent = SourceControlPoint->GetOuterULandscapeSplinesComponent();
-							ALandscapeSplineActor* SourceSplineActor = SourceComponent ? Cast<ALandscapeSplineActor>(SourceComponent->GetOuter()) : nullptr;
-
-							ULandscapeSplinesComponent* ClickedComponent = ClickedControlPoint->GetOuterULandscapeSplinesComponent();
-							ALandscapeSplineActor* ClickedSplineActor = ClickedComponent ? Cast<ALandscapeSplineActor>(ClickedComponent->GetOuter()) : nullptr;
-
-							if (SourceSplineActor && ClickedSplineActor && SourceSplineActor != ClickedSplineActor)
-							{
-								if (SourceSplineActor->GetLandscapeGuid() != ClickedSplineActor->GetLandscapeGuid())
-								{
-									UE_LOGF(LogLandscapeEdMode, Warning, "Can't merge LandscapeSplineActors belonging to different Landscapes");
-									return true;
-								}
-
-								{
-									FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_MergeSpline", "Merge Spline"));
-
-									ULandscapeInfo* SourceLandscapeInfo = SourceSplineActor->GetLandscapeInfo();
-									check(SourceLandscapeInfo);
-
-									SourceLandscapeInfo->MoveSpline(ClickedControlPoint, SourceSplineActor);
-									AddSegment(SourceControlPoint, ClickedControlPoint, true, true);
-
-									// Moving the spline should leave us with an empty actor that we can delete
-									if (ClickedComponent->GetControlPoints().Num() == 0)
-									{
-										ClickedSplineActor->GetWorld()->EditorDestroyActor(ClickedSplineActor, true);
-									}
-								}
-								SourceComponent->CheckSplinesValid();
-								
-								return true;
-							}
-						}
-
-						FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_AddSegment", "Add Landscape Spline Segment"));
-						for (ULandscapeSplineControlPoint* ControlPoint : SelectedSplineControlPoints)
-						{
-							AddSegment(ControlPoint, ClickedControlPoint, bAutoRotateOnJoin, bAutoRotateOnJoin);
-						}
-
-						EdMode->AutoUpdateDirtyLandscapeSplines();
-						GUnrealEd->RedrawLevelEditingViewports();
-
 						return true;
 					}
 				}
-			}
-		}
 
-		if (SelectedSplineControlPoints.Num() == 0)
-		{
-			if (InKey == EKeys::LeftMouseButton && InEvent == IE_Pressed
-				&& IsCtrlDown(InViewport))
-			{
-				int32 HitX = InViewport->GetMouseX();
-				int32 HitY = InViewport->GetMouseY();
-				HHitProxy* HitProxy = InViewport->GetHitProxy(HitX, HitY);
-				if (HitProxy)
+				if (HitProxyCast<HWidgetAxis>(HitProxy))
 				{
-					ULandscapeSplineSegment* ClickedSplineSegment = nullptr;
-					FTransform LandscapeToSpline;
+					// BeginTransform isn't called for Legacy gizmos, so we call it here for a common codepath with new gizmos
+					const bool bIsDuplicatingControlPoints = InViewportClient->IsAltPressed();
+					BeginTransformInternal(FGizmoState(), bIsDuplicatingControlPoints);
 
-					if (HitProxy->IsA(HLandscapeSplineProxy_Segment::StaticGetType()))
-					{
-						HLandscapeSplineProxy_Segment* SplineProxy = (HLandscapeSplineProxy_Segment*)HitProxy;
-						ULandscapeSplinesComponent* SplineComponent = SplineProxy->SplineSegment->GetOuterULandscapeSplinesComponent();
-						ILandscapeSplineInterface* SplineOwner = SplineComponent->GetSplineOwner();
-						check(SplineOwner);
-						if (SplineOwner->IsSplineOwnerValid())
-						{
-							ClickedSplineSegment = SplineProxy->SplineSegment;
-							LandscapeToSpline = SplineOwner->LandscapeActorToWorld().GetRelativeTransform(SplineComponent->GetComponentTransform());
-						}
-					}
-					else if (HitProxy->IsA(HActor::StaticGetType()))
-					{
-						HActor* ActorProxy = (HActor*)HitProxy;
-						AActor* Actor = ActorProxy->Actor;
-						const UMeshComponent* MeshComponent = Cast<UMeshComponent>(ActorProxy->PrimComponent);
-						if (MeshComponent)
-						{
-							ULandscapeSplinesComponent* SplineComponent = Actor->FindComponentByClass<ULandscapeSplinesComponent>();
-							if (SplineComponent)
-							{
-								UObject* ComponentOwner = SplineComponent->GetOwnerForMeshComponent(MeshComponent);
-								if (ComponentOwner)
-								{
-									if (ULandscapeSplineSegment* SplineSegment = Cast<ULandscapeSplineSegment>(ComponentOwner))
-									{
-										// Find actual SplineComponent owner of the Segment (not the SplineComponent owner of the mesh)
-										SplineComponent = SplineSegment->GetTypedOuter<ULandscapeSplinesComponent>();
-										ILandscapeSplineInterface* SplineOwner = SplineComponent->GetSplineOwner();
-										if (SplineOwner->IsSplineOwnerValid())
-										{
-											ClickedSplineSegment = SplineSegment;
-											LandscapeToSpline = SplineOwner->LandscapeActorToWorld().GetRelativeTransform(SplineComponent->GetComponentTransform());
-										}
-									}
-								}
-							}
-						}
-					}
+					return false; // We're not actually handling this case ourselves, just wrapping it in a transaction
+				}
 
-					if (ClickedSplineSegment != nullptr)
-					{
-						FVector HitLocation;
-						if (EdMode->LandscapeMouseTrace(InViewportClient, HitLocation))
-						{
-							FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_SplitSegment", "Split Landscape Spline Segment"));
+				if (const HLandscapeSplineProxy_Tangent* TangentProxy = HitProxyCast<HLandscapeSplineProxy_Tangent>(HitProxy))
+				{
+					BeginTangentDrag(TangentProxy->SplineSegment, TangentProxy->End, InViewportClient);
 
-							SplitSegment(ClickedSplineSegment, LandscapeToSpline.TransformPosition(HitLocation));
-
-							GUnrealEd->RedrawLevelEditingViewports();
-						}
-
-						return true;
-					}
+					return false; // false to let FEditorViewportClient.InputKey start mouse tracking and enable InputDelta() so we can use it
 				}
 			}
 		}
-
-		if (InKey == EKeys::LeftMouseButton)
+		else if (InEvent == IE_Released)
 		{
-			// Press mouse button
-			if (InEvent == IE_Pressed)
-			{
-				// See if we clicked on a spline handle..
-				int32 HitX = InViewport->GetMouseX();
-				int32 HitY = InViewport->GetMouseY();
-				HHitProxy*	HitProxy = InViewport->GetHitProxy(HitX, HitY);
-				if (HitProxy)
-				{
-					if (HitProxy->IsA(HWidgetAxis::StaticGetType()))
-					{
-						// BeginTransform isn't called for Legacy gizmos, so we call it here for a common codepath with new gizmos
-						const bool bIsDuplicatingControlPoints = InViewportClient->IsAltPressed();
-						BeginTransformInternal(FGizmoState(), bIsDuplicatingControlPoints);
-
-						return false; // We're not actually handling this case ourselves, just wrapping it in a transaction
-					}
-					else if (HitProxy->IsA(HLandscapeSplineProxy_Tangent::StaticGetType()))
-					{
-						HLandscapeSplineProxy_Tangent* SplineProxy = (HLandscapeSplineProxy_Tangent*)HitProxy;
-						DraggingTangent_Segment = SplineProxy->SplineSegment;
-						DraggingTangent_End = SplineProxy->End;
-						DraggingTangent_Length = DraggingTangent_Segment->Connections[DraggingTangent_End].TangentLen;
-
-						// Coord system MUST be set here, even if widget coord system space claims to already be in local space.
-						DraggingTangent_CacheCoordSpace = InViewportClient->GetWidgetCoordSystemSpace();
-						InViewportClient->SetWidgetCoordSystemSpace(ECoordSystem::COORD_Local);
-						InViewportClient->SetRequiredCursorOverride(true, EMouseCursor::GrabHandClosed);
-
-						GEditor->BeginTransaction(LOCTEXT("LandscapeSpline_ModifyTangent", "Modify Landscape Spline Tangent"));
-						ULandscapeSplinesComponent* SplinesComponent = DraggingTangent_Segment->GetOuterULandscapeSplinesComponent();
-						SplinesComponent->Modify();
-						DraggingTangent_Segment->Modify();
-
-						return false; // false to let FEditorViewportClient.InputKey start mouse tracking and enable InputDelta() so we can use it
-					}
-				}
-			}
-			else if (InEvent == IE_Released)
+			if (InKey == EKeys::LeftMouseButton)
 			{
 				if (bMovingControlPoint)
 				{
@@ -1392,25 +1392,15 @@ public:
 				}
 				else if (DraggingTangent_Segment)
 				{
-					DraggingTangent_Segment->UpdateSplinePoints(true);
-
-					DraggingTangent_Segment = nullptr;
-
-					InViewportClient->SetWidgetCoordSystemSpace(DraggingTangent_CacheCoordSpace);
-					InViewportClient->SetRequiredCursorOverride(false);
-
-					EdMode->AutoUpdateDirtyLandscapeSplines();
-					GEditor->EndTransaction();
-
-					return false; // false to let FEditorViewportClient.InputKey end mouse tracking
+					EndTangentDrag(InViewportClient); // Returning false lets FEditorViewportClient.InputKey end mouse tracking
 				}
 			}
-		}
 
-		// To avoid updating while Ctrl+LMB / Ctrl+RMB+LMB, handle the case one button(s) are released
-		if (InKey == EKeys::RightMouseButton && IsCtrlDown(InViewport) && InEvent == IE_Released && SelectedSplineControlPoints.Num() > 0)
-		{
-			EdMode->AutoUpdateDirtyLandscapeSplines();
+			// To avoid updating while Ctrl+LMB / Ctrl+RMB+LMB, handle the case one button(s) are released
+			if (InKey == EKeys::RightMouseButton && IsCtrlDown(InViewport) && SplineSelection->GetSelectedSplineControlPoints().Num() > 0)
+			{
+				EdMode->AutoUpdateDirtyLandscapeSplines();
+			}
 		}
 
 		return false;
@@ -1497,10 +1487,10 @@ public:
 
 		if (bAutoChangeConnectionsOnMove)
 		{
-			SelectedControlPoint->AutoSetConnections(true);
+			SelectedControlPoint->AutoSetConnections(/*bIncludingValid =*/true);
 		}
 
-		SelectedControlPoint->UpdateSplinePoints(false);
+		SelectedControlPoint->UpdateSplinePoints(/*bUpdateCollision =*/false);
 
 		return true;
 	}
@@ -1566,7 +1556,7 @@ public:
 
 		if (DraggingTangent_Segment)
 		{
-			InViewportClient->SetRequiredCursorOverride(true, EMouseCursor::GrabHandClosed);
+			InViewportClient->SetRequiredCursorOverride(/*WantOverride =*/true, EMouseCursor::GrabHandClosed);
 
 			const ULandscapeSplinesComponent* SplinesComponent = DraggingTangent_Segment->GetOuterULandscapeSplinesComponent();
 			FLandscapeSplineSegmentConnection& Connection = DraggingTangent_Segment->Connections[DraggingTangent_End];
@@ -1601,7 +1591,7 @@ public:
 				Connection.TangentLen = FMath::Max(SMALL_NUMBER, Connection.TangentLen);
 			}
 
-			DraggingTangent_Segment->UpdateSplinePoints(false);
+			DraggingTangent_Segment->UpdateSplinePoints(/*bUpdateCollision =*/false);
 
 			return true;
 		}
@@ -1659,10 +1649,10 @@ public:
 
 				if (bAutoChangeConnectionsOnMove)
 				{
-					ControlPoint->AutoSetConnections(true);
+					ControlPoint->AutoSetConnections(/*bIncludingValid =*/true);
 				}
 
-				ControlPoint->UpdateSplinePoints(false);
+				ControlPoint->UpdateSplinePoints(/*bUpdateCollision =*/false);
 			}
 
 			return true;
@@ -1720,7 +1710,7 @@ public:
 				ControlPoint->AutoCalcRotation(bAlwaysRotateForward);
 			}
 
-			ControlPoint->UpdateSplinePoints(true);
+			ControlPoint->UpdateSplinePoints(/*bUpdateCollision =*/true);
 		}
 
 		ResetAllowDuplication();
@@ -1735,14 +1725,61 @@ public:
 	{
 		if (EdMode && EdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::Splines) && SplineSelection)
 		{
+			// The selection is transacted but the target isn't, so undoing a selection that retargeted restores the previous landscape's selection.
+			// Changes made during undo/redo aren't transacted, so retarget to match the selection rather than modifying it.
+			const TArray<ULandscapeSplineControlPoint*> SelectedSplineControlPoints = SplineSelection->GetSelectedSplineControlPoints();
+			const TArray<ULandscapeSplineSegment*> SelectedSplineSegments = SplineSelection->GetSelectedSplineSegments();
+			if (SelectedSplineControlPoints.Num() > 0)
+			{
+				RetargetToSplineElementLandscape(SelectedSplineControlPoints[0]);
+			}
+			else if (SelectedSplineSegments.Num() > 0)
+			{
+				RetargetToSplineElementLandscape(SelectedSplineSegments[0]);
+			}
+
 			SplineSelection->UpdatePropertiesWindows();
+		}
+	}
+
+	/** Whether the selection contains elements that couldn't be selected now (see CanEditTargetSplineOwner) */
+	bool HasNonEditableSplineSelection() const
+	{
+		auto IsNonEditable = [this](const UObject* SplineElement)
+		{
+			return SplineElement && !CanEditTargetSplineOwner(SplineElement->GetTypedOuter<AActor>());
+		};
+		return Algo::AnyOf(SplineSelection->GetSelectedSplineControlPoints(), IsNonEditable)
+			|| Algo::AnyOf(SplineSelection->GetSelectedSplineSegments(), IsNonEditable);
+	}
+
+	/** Retargeting, ending a Level Instance edit and undo/redo all update the target list */
+	void OnTargetsListUpdated()
+	{
+		bRevalidateSplineSelection = true;
+	}
+
+	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override
+	{
+		// Retargeting, ending a Level Instance edit and undo/redo (if the selection's landscape can't be targeted) can leave elements selected that
+		// can't be edited. Re-entering replaces the selection with an empty one, since deselecting them here wouldn't be transacted. This can't be
+		// done when the selection becomes non-editable, which can happen during a click, an editor selection change or an undo.
+		if (bRevalidateSplineSelection)
+		{
+			bRevalidateSplineSelection = false;
+			if (SplineSelection && HasNonEditableSplineSelection())
+			{
+				EdMode->ReenterCurrentTool();
+			}
 		}
 	}
 
 	virtual void EnterTool() override
 	{
-		GEditor->SelectNone(true, true, false);
+		GEditor->SelectNone(/*bNoteSelectionChange =*/true, /*bDeselectBSPSurfs =*/true, /*WarnAboutManyActors =*/false);
 		SplineSelection = NewObject<ULandscapeSplineSelection>(GetTransientPackage(), TEXT("LandscapeSplineSelection"), RF_Transactional);
+		bRevalidateSplineSelection = false;
+		FEdModeLandscape::TargetsListUpdated.AddRaw(this, &FLandscapeToolSplines::OnTargetsListUpdated);
 
 		for (const FLandscapeListInfo& Info : EdMode->GetLandscapeList())
 		{
@@ -1750,7 +1787,7 @@ public:
 			{
 				if (ULandscapeSplinesComponent* SplineComponent = SplineOwner->GetSplinesComponent())
 				{
-					SplineComponent->ShowSplineEditorMesh(true);
+					SplineComponent->ShowSplineEditorMesh(/*bShow =*/true);
 				}
 			});
 		}
@@ -1758,6 +1795,8 @@ public:
 
 	virtual void ExitTool() override
 	{
+		FEdModeLandscape::TargetsListUpdated.RemoveAll(this);
+
 		SplineSelection->UpdatePropertiesWindows();
 
 		for (const FLandscapeListInfo& Info : EdMode->GetLandscapeList())
@@ -1766,7 +1805,7 @@ public:
 			{
 				if (ULandscapeSplinesComponent* SplineComponent = SplineOwner->GetSplinesComponent())
 				{
-					SplineComponent->ShowSplineEditorMesh(false);
+					SplineComponent->ShowSplineEditorMesh(/*bShow =*/false);
 				}
 			});
 		}
@@ -1864,12 +1903,6 @@ public:
 	{
 		if (SplineSelection->GetSelectedSplineControlPoints().Num() > 0)
 		{
-			//if (CheckMode == UE::Widget::WM_Rotate
-			//	&& SplineSelection->GetSelectedSplineControlPoints().Num() >= 2)
-			//{
-			//	return AXIS_X;
-			//}
-			//else
 			if (CheckMode != UE::Widget::WM_Scale)
 			{
 				return EAxisList::XYZ;
@@ -2028,7 +2061,7 @@ public:
 
 			FString Data;
 			InternalProcessEditCopy(&Data);
-			InternalProcessEditPaste(&Data, true);
+			InternalProcessEditPaste(&Data, /*bOffset =*/true);
 		}
 	}
 
@@ -2157,7 +2190,7 @@ public:
 		}
 		else
 		{
-			SplineOwner = EdMode->CurrentToolTarget.LandscapeInfo->GetCurrentLevelLandscapeProxy(true);
+			SplineOwner = EdMode->CurrentToolTarget.LandscapeInfo->GetCurrentLevelLandscapeProxy(/*bRegistered =*/true);
 		}
 
 		if (!SplineOwner)
@@ -2223,6 +2256,8 @@ protected:
 
 	/** Tracks the selected points/segments and handles linear spline navigation */
 	TObjectPtr<ULandscapeSplineSelection> SplineSelection;
+	/** Set when the selection may have become non-editable, so that it's checked on the next tick */
+	uint32 bRevalidateSplineSelection : 1;
 
 	TObjectPtr<ULandscapeSplineSegment> DraggingTangent_Segment;
 	float DraggingTangent_Length;
@@ -2331,7 +2366,7 @@ void FEdModeLandscape::FlipSelectedSplineSegments()
 
 void FEdModeLandscape::ShowSplineProperties()
 {
-	if (SplinesTool /*&& SplinesTool == CurrentTool*/)
+	if (SplinesTool)
 	{
 		SplinesTool->ShowSplineProperties();
 	}
@@ -2390,7 +2425,7 @@ void FEdModeLandscape::SelectAllConnectedSplineControlPoints()
 {
 	FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_SelectConnectedPoints", "Select Landscape Spline Connected Points"));
 
-	if (SplinesTool /*&& SplinesTool == CurrentTool*/)
+	if (SplinesTool)
 	{
 		SplinesTool->SplineSelection->SelectAdjacentControlPoints();
 		SplinesTool->SplineSelection->ClearSelectedSegments();
@@ -2404,7 +2439,7 @@ void FEdModeLandscape::SelectAllConnectedSplineSegments()
 {
 	FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_SelectConnectedSegments", "Select Landscape Spline Connected Segments"));
 
-	if (SplinesTool /*&& SplinesTool == CurrentTool*/)
+	if (SplinesTool)
 	{
 		SplinesTool->SplineSelection->SelectAdjacentSegments();
 		SplinesTool->SplineSelection->ClearSelectedControlPoints();
@@ -2416,7 +2451,7 @@ void FEdModeLandscape::SelectAllConnectedSplineSegments()
 
 void FEdModeLandscape::SelectAdjacentLinearSplineElement(ESplineNavigationFlags Flags) const
 {
-	if (SplinesTool /*&& SplinesTool == CurrentTool*/)
+	if (SplinesTool)
 	{
 		// check only one selection mode is set
 		check(FMath::CountBits(static_cast<uint8>(Flags & ESplineNavigationFlags::SelectModeMask)) == 1);
@@ -2451,7 +2486,7 @@ void FEdModeLandscape::SelectAdjacentLinearSplineElement(ESplineNavigationFlags 
 
 void FEdModeLandscape::SelectEndLinearSplineElement(ESplineNavigationFlags Flags) const
 {
-	if (SplinesTool /*&& SplinesTool == CurrentTool*/)
+	if (SplinesTool)
 	{
 		// check only one selection mode is set
 		check(FMath::CountBits(static_cast<uint8>(Flags & ESplineNavigationFlags::SelectModeMask)) == 1);
@@ -2483,7 +2518,7 @@ void FEdModeLandscape::SelectSplineControlPointsFromCurrentSegmentSelection() co
 {
 	FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_ConvertToPoints", "Switch selected Segments to Points"));
 
-	if (SplinesTool /*&& SplinesTool == CurrentTool*/)
+	if (SplinesTool)
 	{
 		SplinesTool->SplineSelection->SelectAdjacentControlPoints();
 		SplinesTool->SplineSelection->ClearSelectedSegments();
@@ -2495,7 +2530,7 @@ void FEdModeLandscape::SelectSplineSegmentsFromCurrentControlPointSelection() co
 {
 	FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_ConvertToSegments", "Switch selected Points to Segments"));
 
-	if (SplinesTool /*&& SplinesTool == CurrentTool*/)
+	if (SplinesTool)
 	{
 		SplinesTool->SplineSelection->SelectAdjacentSegments();
 		SplinesTool->SplineSelection->ClearSelectedControlPoints();
@@ -2507,7 +2542,7 @@ void FEdModeLandscape::SplineMoveToCurrentLevel()
 {
 	FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_MoveToCurrentLevel", "Move Landscape Spline to current level"));
 
-	if (SplinesTool /*&& SplinesTool == CurrentTool*/)
+	if (SplinesTool)
 	{
 		// Select all connected control points
 		SplinesTool->SplineSelection->SelectAdjacentSegments();
@@ -2544,7 +2579,7 @@ void FEdModeLandscape::UpdateSplineMeshLevels()
 
 void FEdModeLandscape::SetbUseAutoRotateOnJoin(bool InbAutoRotateOnJoin)
 {
-	if (SplinesTool /*&& SplinesTool == CurrentTool*/)
+	if (SplinesTool)
 	{
 		SplinesTool->bAutoRotateOnJoin = InbAutoRotateOnJoin;
 	}
@@ -2552,7 +2587,7 @@ void FEdModeLandscape::SetbUseAutoRotateOnJoin(bool InbAutoRotateOnJoin)
 
 bool FEdModeLandscape::GetbUseAutoRotateOnJoin()
 {
-	if (SplinesTool /*&& SplinesTool == CurrentTool*/)
+	if (SplinesTool)
 	{
 		return SplinesTool->bAutoRotateOnJoin;
 	}
@@ -2561,7 +2596,7 @@ bool FEdModeLandscape::GetbUseAutoRotateOnJoin()
 
 void FEdModeLandscape::SetbAlwaysRotateForward(bool InbAlwaysRotateForward)
 {
-	if (SplinesTool /*&& SplinesTool == CurrentTool*/)
+	if (SplinesTool)
 	{
 		SplinesTool->bAlwaysRotateForward = InbAlwaysRotateForward;
 	}
@@ -2569,7 +2604,7 @@ void FEdModeLandscape::SetbAlwaysRotateForward(bool InbAlwaysRotateForward)
 
 bool FEdModeLandscape::GetbAlwaysRotateForward()
 {
-	if (SplinesTool /*&& SplinesTool == CurrentTool*/)
+	if (SplinesTool)
 	{
 		return SplinesTool->bAlwaysRotateForward;
 	}

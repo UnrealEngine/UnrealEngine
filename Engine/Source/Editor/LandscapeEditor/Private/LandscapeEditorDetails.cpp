@@ -305,9 +305,11 @@ TSharedRef<SWidget> FLandscapeEditorDetails::GetTargetLandscapeMenu()
 void FLandscapeEditorDetails::OnChangeTargetLandscape(TWeakObjectPtr<ULandscapeInfo> LandscapeInfo)
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode)
+	// The menu entries are built when the menu opens, and the landscape list can be rebuilt while it's open
+	if (LandscapeEdMode && LandscapeEdMode->CurrentToolTarget.LandscapeInfo != LandscapeInfo && LandscapeEdMode->CanTargetLandscape(LandscapeInfo.Get()))
 	{
-		LandscapeEdMode->SetTargetLandscape(LandscapeInfo);
+		LandscapeEdMode->SetTargetLandscape(LandscapeInfo.Get());
+		LandscapeEdMode->ReenterCurrentTool();
 	}
 }
 
