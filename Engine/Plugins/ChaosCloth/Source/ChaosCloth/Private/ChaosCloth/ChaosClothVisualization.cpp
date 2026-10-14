@@ -929,15 +929,15 @@ namespace Chaos
 #endif
 	}
 
-	static void DrawLine(FPrimitiveDrawInterface* PDI, const FVector& Pos0, const FVector& Pos1, const FLinearColor& Color)
+	static void DrawLine(FPrimitiveDrawInterface* PDI, const FVector& Pos0, const FVector& Pos1, const FLinearColor& Color, const float Thickness = 0.f)  // Thickness in pixels, 0 is a hairline
 	{
 		if (!PDI)
 		{
-			FDebugDrawQueue::GetInstance().DrawDebugLine(Pos0, Pos1, Color.ToFColor(true), false, KINDA_SMALL_NUMBER, Chaos::Private::GetDepthPriority(), 0.f);
+			FDebugDrawQueue::GetInstance().DrawDebugLine(Pos0, Pos1, Color.ToFColor(true), false, KINDA_SMALL_NUMBER, Chaos::Private::GetDepthPriority(), Thickness);
 			return;
 		}
 #if WITH_EDITOR
-		PDI->DrawLine(Pos0, Pos1, Color, Chaos::Private::GetDepthPriority(), 0.0f, 0.001f);
+		PDI->DrawLine(Pos0, Pos1, Color, Chaos::Private::GetDepthPriority(), Thickness, 0.001f, Thickness > 0.f);
 #endif
 	}
 
@@ -4114,25 +4114,33 @@ namespace Chaos
 		}
 	}
 
+	static void DrawConstraint(FPrimitiveDrawInterface* PDI, const FVector& Pos0, const FVector& Pos1, const FLinearColor& TypeColor, const bool bIsActive)
+	{
+		static constexpr float InactiveBrightness = 0.25f;
+		static constexpr float ActiveThickness = 2.f;
+		const FLinearColor Color = bIsActive ? TypeColor : FLinearColor(TypeColor.R * InactiveBrightness, TypeColor.G * InactiveBrightness, TypeColor.B * InactiveBrightness);
+		DrawLine(PDI, Pos0, Pos1, Color, bIsActive ? ActiveThickness : 0.f);
+		DrawPoint(PDI, Pos0, Color, nullptr);
+		DrawPoint(PDI, Pos1, Color, nullptr);
+	}
+
 	void FClothVisualizationNoGC::DrawClothClothConstraints(const FDrawContext& Context) const
 	{
 		if (!Solver)
 		{
 			return;
 		}
-		// Color legend, by constraint family:
+		// Color legend, by constraint family. Constraints whose current stiffness is zero are drawn dimmer and thinner.
 		//   Turquoise: vertex-vertex spring
 		//   Orange:    vertex-face spring
 		//   Yellow:    face-face spring
 		//   Red:       vertex-face repulsion
 		//   Magenta:   spring or repulsion between two cloths (e.g. outfit pieces), drawn from the source vertex to the target point
-		//   Silver:    any constraint whose current stiffness is zero
-		static const FLinearColor ActiveVertexSpringColor = FColor::Turquoise;
-		static const FLinearColor ActiveVertexFaceSpringColor = FColor::Orange;
-		static const FLinearColor ActiveFaceSpringColor = FColor::Yellow;
-		static const FLinearColor ActiveRepulsionColor = FColor::Red;
-		static const FLinearColor ActiveCrossClothSpringColor = FColor::Magenta;
-		static const FLinearColor InactiveConstraintColor = FColor::Silver;
+		static const FLinearColor VertexSpringColor = FColor::Turquoise;
+		static const FLinearColor VertexFaceSpringColor = FColor::Orange;
+		static const FLinearColor FaceSpringColor = FColor::Yellow;
+		static const FLinearColor RepulsionColor = FColor::Red;
+		static const FLinearColor CrossClothSpringColor = FColor::Magenta;
 		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
 		{
 			const int32 ParticleRangeId = Cloth->GetParticleRangeId(Solver);
@@ -4166,10 +4174,7 @@ namespace Chaos
 						const bool bIsActive = Stiffness > (Softs::FSolverReal)0.f;
 						const FVec3 Pos0 = GetWorldPosition(*Solver, P1);
 						const FVec3 Pos1 = GetWorldPosition(*Solver, P2);
-						const FLinearColor& ConstraintColor = bIsActive ? ActiveVertexSpringColor : InactiveConstraintColor;
-						DrawLine(Context.PDI, Pos0, Pos1, ConstraintColor);
-						DrawPoint(Context.PDI, Pos0, ConstraintColor, nullptr);
-						DrawPoint(Context.PDI, Pos1, ConstraintColor, nullptr);
+						DrawConstraint(Context.PDI, Pos0, Pos1, VertexSpringColor, bIsActive);
 					}
 				}
 			}
@@ -4199,10 +4204,7 @@ namespace Chaos
 						const bool bIsActive = Stiffness > (Softs::FSolverReal)0.f;
 						const FVec3 Pos0 = GetWorldPosition(*Solver, P1);
 						const FVec3 Pos1 = GetWorldPosition(*Solver, P);
-						const FLinearColor& ConstraintColor = bIsActive ? ActiveVertexFaceSpringColor : InactiveConstraintColor;
-						DrawLine(Context.PDI, Pos0, Pos1, ConstraintColor);
-						DrawPoint(Context.PDI, Pos0, ConstraintColor, nullptr);
-						DrawPoint(Context.PDI, Pos1, ConstraintColor, nullptr);
+						DrawConstraint(Context.PDI, Pos0, Pos1, VertexFaceSpringColor, bIsActive);
 					}
 				}
 			}
@@ -4236,10 +4238,7 @@ namespace Chaos
 						const bool bIsActive = Stiffness > (Softs::FSolverReal)0.f;
 						const FVec3 Pos0 = GetWorldPosition(*Solver, Ps);
 						const FVec3 Pos1 = GetWorldPosition(*Solver, Pt);
-						const FLinearColor& ConstraintColor = bIsActive ? ActiveFaceSpringColor : InactiveConstraintColor;
-						DrawLine(Context.PDI, Pos0, Pos1, ConstraintColor);
-						DrawPoint(Context.PDI, Pos0, ConstraintColor, nullptr);
-						DrawPoint(Context.PDI, Pos1, ConstraintColor, nullptr);
+						DrawConstraint(Context.PDI, Pos0, Pos1, FaceSpringColor, bIsActive);
 					}
 				}
 			}
@@ -4267,10 +4266,7 @@ namespace Chaos
 						const Softs::FSolverReal DistSq = Softs::FSolverVec3::DistSquared(P1, P);
 						const FVec3 Pos0 = GetWorldPosition(*Solver, P1);
 						const FVec3 Pos1 = GetWorldPosition(*Solver, P);
-						const FLinearColor& ConstraintColor = IsActive[ConstraintIndex] ? ActiveRepulsionColor : InactiveConstraintColor;
-						DrawLine(Context.PDI, Pos0, Pos1, ConstraintColor);
-						DrawPoint(Context.PDI, Pos0, ConstraintColor, nullptr);
-						DrawPoint(Context.PDI, Pos1, ConstraintColor, nullptr);
+						DrawConstraint(Context.PDI, Pos0, Pos1, RepulsionColor, IsActive[ConstraintIndex]);
 					}
 				}
 			}
@@ -4291,10 +4287,7 @@ namespace Chaos
 					{
 						const FVec3 Pos0 = GetWorldPosition(*Solver, P1);
 						const FVec3 Pos1 = GetWorldPosition(*Solver, P2);
-						const FLinearColor& ConstraintColor = bIsActive ? ActiveCrossClothSpringColor : InactiveConstraintColor;
-						DrawLine(Context.PDI, Pos0, Pos1, ConstraintColor);
-						DrawPoint(Context.PDI, Pos0, ConstraintColor, nullptr);
-						DrawPoint(Context.PDI, Pos1, ConstraintColor, nullptr);
+						DrawConstraint(Context.PDI, Pos0, Pos1, CrossClothSpringColor, bIsActive);
 					};
 
 				// Springs are active when their current stiffness is non zero, repulsion when it pushed at the last apply
