@@ -87,9 +87,6 @@ namespace UE::UAF
 		FPoseValueBundleCoWRef InputRefB = Evaluator.GetEvaluationStack().Pop();
 		FPoseValueBundleCoWRef InputRefA = Evaluator.GetEvaluationStack().Pop();
 
-		const FPoseValueBundle& InputA = InputRefA.Get();
-		const FPoseValueBundle& InputB = InputRefB.Get();
-
 		const float GlobalEasedWeightB = FAlphaBlend::AlphaToBlendOption(GlobalLinearWeightB, BlendOption);
 		const float GlobalEasedWeightA = 1.0f - GlobalEasedWeightB;
 
@@ -107,48 +104,49 @@ namespace UE::UAF
 		{
 			// TODO: It would be nice if we could use an immutable reference to the bind pose to avoid copying it
 
-			if (InputA.IsEmpty())
+			const bool bIsInputAEmpty = InputRefA.Get().IsEmpty();
+			const bool bIsInputBEmpty = InputRefB.Get().IsEmpty();
+
+			if (bIsInputAEmpty && bIsInputBEmpty)
 			{
-				if (InputB.IsEmpty())
-				{
-					// Both inputs are empty, return an empty output
-					Evaluator.GetEvaluationStack().Push(MoveTemp(InputRefB));
-					return;
-				}
-				else
-				{
-					// A is empty, initialize it with the same space as B
-					check(InputRefA.IsMutable());
-					InputRefA.GetMutable().InitPoseWithValueSpace(InputB.GetValueSpace());
-				}
-			}
-			else
-			{
-				if (InputB.IsEmpty())
-				{
-					// B is empty, initialize it with the same space as A
-					check(InputRefB.IsMutable());
-					InputRefB.GetMutable().InitPoseWithValueSpace(InputA.GetValueSpace());
-				}
-				// Neither inputs are empty, verify both are in the same space otherwise return an empty pose
-				else if (InputA.GetValueSpace() != InputB.GetValueSpace())
-				{
-					FPoseValueBundleStack EmptyBundle(AnimOpEvaluationContext.GetNamedSet());
-					Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(EmptyBundle)));
-					UE_LOGFMT(LogAnimation, Error,
-						"FUAFBlendTwoPerValueAnimOp::EvaluateValues: Inputs do not share the same space. Input A [{SpaceA}] - Input B [{SpaceB}]. Returning a ref pose instead.",
-						InputA.GetValueSpace().ToString(), InputB.GetValueSpace().ToString());
-					return;
-				}
+				// Both inputs are empty, return an empty output
+				Evaluator.GetEvaluationStack().Push(MoveTemp(InputRefB));
+				return;
 			}
 
-			// Named sets must match as it ensures that our inputs have the same sizes/shapes
-			check(&InputA.GetNamedSet() == &InputB.GetNamedSet());
+			if (bIsInputAEmpty)
+			{
+				// A is empty, initialize it with the same space as B
+				InputRefA.GetMutable().InitPoseWithValueSpace(InputRefB.Get().GetValueSpace());
+			}
+			else if (bIsInputBEmpty)
+			{
+				// B is empty, initialize it with the same space as A
+				InputRefB.GetMutable().InitPoseWithValueSpace(InputRefA.Get().GetValueSpace());
+			}
+			else if (InputRefA.Get().GetValueSpace() != InputRefB.Get().GetValueSpace())
+			{
+				// Neither input is empty and their spaces differ, return an empty pose
+				FPoseValueBundleStack EmptyBundle(AnimOpEvaluationContext.GetNamedSet());
+				Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(EmptyBundle)));
+				UE_LOGFMT(LogAnimation, Error,
+					"FUAFBlendTwoPerValueAnimOp::EvaluateValues: Inputs do not share the same space. Input A [{SpaceA}] - Input B [{SpaceB}]. Returning a ref pose instead.",
+					InputRefA.Get().GetValueSpace().ToString(), InputRefB.Get().GetValueSpace().ToString());
+				return;
+			}
 
 			UpdatePerValueWeights(Evaluator);
 
 			FPoseValueBundleCoWRef& OutputRef = FindMutableCoWRef(InputRefB, InputRefA);
 			FPoseValueBundle& Output = OutputRef.GetMutable();
+
+			// Getting write access to an immutable input, to initialize it or to write the output into it, performs a
+			// Copy-on-Write that repoints its reference, so the inputs are only acquired once all of those have happened
+			const FPoseValueBundle& InputA = InputRefA.Get();
+			const FPoseValueBundle& InputB = InputRefB.Get();
+
+			// Named sets must match as it ensures that our inputs have the same sizes/shapes
+			check(&InputA.GetNamedSet() == &InputB.GetNamedSet());
 
 			if (PerValueWeights.IsSet() && !PerValueWeights->IsEmpty())
 			{
