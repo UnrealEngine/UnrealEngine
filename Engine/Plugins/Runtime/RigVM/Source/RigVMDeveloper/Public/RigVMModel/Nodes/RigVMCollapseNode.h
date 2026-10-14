@@ -52,7 +52,8 @@ public:
 
 	// Asset-duplication re-GUID: fresh FunctionGuid and per-argument Guids so the copy is a distinct function,
 	// reporting old->new so the caller re-aims internal references. Gated on IsGraphFunctionDefinition().
-	UE_API void ReGuidAsDuplicatedFunction(TMap<FGuid, FGuid>& OutFunctionGuidOldToNew, TMap<FGuid, FGuid>& OutArgumentGuidOldToNew);
+	// A non-empty seed derives the new Guids from it instead of randomly, so load-time fixups stay deterministic.
+	UE_API void ReGuidAsDuplicatedFunction(TMap<FGuid, FGuid>& OutFunctionGuidOldToNew, TMap<FGuid, FGuid>& OutArgumentGuidOldToNew, const FString& InDeterministicSeed = FString());
 
 	UE_API FString GetEditorSubGraphName() const;
 

@@ -99,6 +99,11 @@ private:
 	// Renamed-away names bridge via the caller's previous-pin snapshot (see GenerateRepopulatePinsNodeData).
 	UE_API bool CaptureArgumentGuidsFromHeader();
 
+	// Heals a reference whose Guid resolves to a different function than the one it names, which happens when the
+	// host once held several functions sharing one Guid. Re-aims it at the host function with the stored name,
+	// provided that function has the same argument names. Returns true if the reference was rewritten.
+	UE_API bool RealignToNamedFunctionIfAliased();
+
 	// Per-pin argument Guids keyed by name. Mutated only at pin-set boundaries: rebuilt whenever this node's
 	// pins are repopulated (load refresh and interface edits), seeded on load for pre-GuidForFunctions assets,
 	// and Guid-translated by duplication re-GUID. Never touched by compile or save.

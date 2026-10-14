@@ -794,6 +794,7 @@ protected:
 	friend class URigVMEdGraphSchema;
 	friend struct FRigVMEdGraphSchemaAction_PromoteToVariable;
 	friend class URigVMBuildData;
+	friend struct FRigVMClient;
 	friend class FRigVMVariantDetailCustomization;
 	friend class FRigVMTreeAssetVariantFilter;
 	friend class FRigVMTreePackageNode;

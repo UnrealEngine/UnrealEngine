@@ -325,10 +325,13 @@ public:
 
 	// backwards compatibility
 	UE_API FRigVMClientPatchResult PatchModelsOnLoad();
-	// Self-heals assets saved before CollapseNode owned a FunctionGuid by stamping a deterministic
-	// FunctionGuid (from Host+Node path) on each function definition. Deterministic, so it doesn't dirty the package.
+	// Stamps a deterministic FunctionGuid (from Host+Node path) on definitions saved without one; doesn't dirty the package.
+	// Also gives functions sharing a FunctionGuid (pasted copies) a new deterministic one, which does dirty the package.
 	UE_API FRigVMClientPatchResult PatchFunctionGuidsOnLoad();
-	UE_API void PatchFunctionReferencesOnLoad();
+	UE_API FRigVMClientPatchResult PatchFunctionReferencesOnLoad();
+	// Re-aims references in other, already loaded assets that point at a function this client had to re-guid in
+	// PatchFunctionGuidsOnLoad. Call once the function store has been rebuilt.
+	UE_API void PatchExternalReferencesToReGuidedFunctions();
 	UE_API void PatchFunctionsOnLoad(IRigVMGraphFunctionHost* FunctionHost, TArray<FName>& BackwardsCompatiblePublicFunctions, TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader>& OldHeaders);
 	UE_API FRigVMClientPatchResult PatchPinDefaultValues();
 
@@ -447,6 +450,13 @@ private:
 
 	// While true an identifier remap is in progress; function reference repairs must not run.
 	bool bIsRemappingFunctionIdentifiers = false;
+
+	// Guids that several functions of this client shared before PatchFunctionGuidsOnLoad split them; the keeper
+	// retains the Guid, so references elsewhere are still registered under it. Not serialized.
+	TArray<FGuid> ReGuidedSharedFunctionGuids;
+
+	// True between a split in PatchFunctionGuidsOnLoad and the store rebuild in PatchFunctionsOnLoad.
+	bool bFunctionStoreRebuildPending = false;
 
 	TWeakObjectPtr<UObject> OuterClientHost;
 	FName OuterClientPropertyName;

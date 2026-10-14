@@ -1528,7 +1528,12 @@ void IRigVMEditorAssetInterface::PostLoad()
 				bDirtyDuringLoad = true;
 			}
 			
-			RigVMClient->PatchFunctionReferencesOnLoad();
+			const FRigVMClientPatchResult ReferencePatchResult = RigVMClient->PatchFunctionReferencesOnLoad();
+			if(ReferencePatchResult.RequiresToMarkPackageDirty())
+			{
+				(void)GetObject()->MarkPackageDirty();
+				bDirtyDuringLoad = true;
+			}
 			GetFunctionReferenceNodeData() = GetReferenceNodeData();
 
 			PatchVariableNodesOnLoad();
@@ -1547,6 +1552,7 @@ void IRigVMEditorAssetInterface::PostLoad()
 			if (FunctionHost)
 			{
 				RigVMClient->PatchFunctionsOnLoad(FunctionHost.GetInterface(), BackwardsCompatiblePublicFunctions, OldHeaders);
+				RigVMClient->PatchExternalReferencesToReGuidedFunctions();
 			}
 
 			const FRigVMClientPatchResult PinDefaultValuePatchResult = RigVMClient->PatchPinDefaultValues();
