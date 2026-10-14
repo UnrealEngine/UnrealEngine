@@ -174,7 +174,7 @@ class UGLTFExportOptions : public UObject
 	bool bExportCameras;
 
 	/** Mode determining if and how to export material variants that change the materials property on a static or skeletal mesh component. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Config, Category = VariantSets, Meta = (EditCondition = "VariantSetsMode != EGLTFVariantSetsMode::None"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Config, Category = VariantSets)
 	EGLTFMaterialVariantMode ExportMaterialVariants;
 
 	UFUNCTION(BlueprintCallable, Category = General)
