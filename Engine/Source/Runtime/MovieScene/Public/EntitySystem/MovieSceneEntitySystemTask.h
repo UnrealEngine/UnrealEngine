@@ -596,7 +596,7 @@ private:
 			return FTaskID::None();
 		}
 
-		if (!this->HasAnyWork(EntityManager))
+		if (!this->HasAnyWork(EntityManager) && !TaskParams.bForcePrePostTask)
 		{
 			return FTaskID::None();
 		}
@@ -1515,7 +1515,7 @@ private:
 			return FTaskID::None();
 		}
 
-		if (!Components.HasAnyWork(EntityManager))
+		if (!Components.HasAnyWork(EntityManager) && !TaskParams.bForcePrePostTask)
 		{
 			return FTaskID::None();
 		}
