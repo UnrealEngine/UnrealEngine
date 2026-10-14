@@ -1119,6 +1119,7 @@ namespace UE { namespace TasksTests
 
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
+#include "Windows/HideWindowsPlatformTypes.h"
 
 	// Validates that unmapping a file view (or unloading a DLL) cleans up shadow
 	// state so that reuse of the same virtual address range doesn't produce false
@@ -1212,7 +1213,6 @@ namespace UE { namespace TasksTests
 		}
 	}
 	
-#include "Windows/HideWindowsPlatformTypes.h"
 #endif // PLATFORM_WINDOWS
 
 	// =========================================================================
