@@ -10,6 +10,15 @@ class FNiagaraSystemViewModel;
 class UNiagaraStackEntry;
 
 UENUM()
+enum class ENiagaraValidationScope : uint8
+{
+	/** The rule only runs on project content, skipping assets owned by the engine or an engine plugin. */
+	ProjectContentOnly,
+	/** The rule runs on every asset, including engine and engine plugin content. */
+	AllContent,
+};
+
+UENUM()
 enum class ENiagaraValidationSeverity
 {
 	/** Just an info message for the user. */
@@ -58,6 +67,9 @@ struct FNiagaraValidationContext
 
 	// if set then this stack entry requested the validation
 	UNiagaraStackEntry* Source = nullptr;
+
+	// package of the asset under validation; callers that validate a duplicate must set this, as the view model's system is then transient
+	FName SourcePackageName;
 };
 
 /**
@@ -72,14 +84,24 @@ class UNiagaraValidationRule : public UObject
 public:
 	bool IsEnabled() const { return bIsConfigDisabled == false && GetClass()->HasAnyClassFlags(CLASS_Deprecated) == false; }
 
+	/** Returns true when the rule is enabled and its scope covers an asset in the given package. */
+	NIAGARA_API bool ShouldRun(FName SourcePackageName) const;
+
 #if WITH_EDITOR
 	NIAGARA_API virtual void CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const;
 #endif
 
 	NIAGARA_API static bool IsUEFNMode();
 
+	/** Returns true if the package is owned by the engine or by a plugin shipped with the engine. */
+	NIAGARA_API static bool IsEngineContent(FName PackageName);
+
 protected:
 	// Allows disabling validation rules from config
 	UPROPERTY(Config)
 	bool bIsConfigDisabled = false;
+
+	/** Which content this rule is checked against. Engine content rarely follows project rules, so it is excluded by default. */
+	UPROPERTY(EditAnywhere, Config, Category = Validation)
+	ENiagaraValidationScope Scope = ENiagaraValidationScope::ProjectContentOnly;
 };

@@ -21,8 +21,8 @@ class UStaticMesh;
 
 namespace NiagaraValidation
 {
-	NIAGARAEDITOR_API bool HasValidationRules(UNiagaraSystem* NiagaraSystem);
-	NIAGARAEDITOR_API void ValidateAllRulesInSystem(TSharedPtr<FNiagaraSystemViewModel> ViewModel, TFunction<void(const FNiagaraValidationResult& Result)> ResultCallback);
+	NIAGARAEDITOR_API bool HasValidationRules(UNiagaraSystem* NiagaraSystem, FName SourcePackageName = NAME_None);
+	NIAGARAEDITOR_API void ValidateAllRulesInSystem(TSharedPtr<FNiagaraSystemViewModel> ViewModel, TFunction<void(const FNiagaraValidationResult& Result)> ResultCallback, FName SourcePackageName = NAME_None);
 	
 	template<typename T>
 	TArray<T*> GetStackEntries(UNiagaraStackViewModel* StackViewModel, bool bRefresh = false)

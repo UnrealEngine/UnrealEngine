@@ -44,21 +44,27 @@
 #include "PhysicsEngine/AggregateGeom.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "ScopedTransaction.h"
+#include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraValidationRules)
 
 #define LOCTEXT_NAMESPACE "NiagaraValidationRules"
 
-bool NiagaraValidation::HasValidationRules(UNiagaraSystem* NiagaraSystem)
+bool NiagaraValidation::HasValidationRules(UNiagaraSystem* NiagaraSystem, FName SourcePackageName)
 {
 	if ( NiagaraSystem != nullptr )
 	{
+		if (SourcePackageName.IsNone())
+		{
+			SourcePackageName = NiagaraSystem->GetPackage()->GetFName();
+		}
+
 		if (const UNiagaraEditorSettings* EditorSettings = GetDefault<UNiagaraEditorSettings>())
 		{
 			for (const TSoftObjectPtr<UNiagaraValidationRuleSet>& ValidationRuleSetPtr : EditorSettings->DefaultValidationRuleSets)
 			{
 				const UNiagaraValidationRuleSet* ValidationRuleSet = ValidationRuleSetPtr.LoadSynchronous();
-				if (ValidationRuleSet != nullptr && ValidationRuleSet->HasAnyRules())
+				if (ValidationRuleSet != nullptr && ValidationRuleSet->HasAnyRules(SourcePackageName))
 				{
 					return true;
 				}
@@ -69,7 +75,7 @@ bool NiagaraValidation::HasValidationRules(UNiagaraSystem* NiagaraSystem)
 		{
 			for (UNiagaraValidationRule* Rule : EffectType->ValidationRules)
 			{
-				if (Rule && Rule->IsEnabled())
+				if (Rule && Rule->ShouldRun(SourcePackageName))
 				{
 					return true;
 				}
@@ -77,7 +83,7 @@ bool NiagaraValidation::HasValidationRules(UNiagaraSystem* NiagaraSystem)
 
 			for (UNiagaraValidationRuleSet* ValidationRuleSet : EffectType->ValidationRuleSets)
 			{
-				if (ValidationRuleSet != nullptr && ValidationRuleSet->HasAnyRules())
+				if (ValidationRuleSet != nullptr && ValidationRuleSet->HasAnyRules(SourcePackageName))
 				{
 					return true;
 				}
@@ -105,18 +111,19 @@ static void ForEachEmitterInContext(const FNiagaraValidationContext& Context, TF
 
 // --------------------------------------------------------------------------------------------------------------------------------------------
 
-void NiagaraValidation::ValidateAllRulesInSystem(TSharedPtr<FNiagaraSystemViewModel> SysViewModel, TFunction<void(const FNiagaraValidationResult& Result)> ResultCallback)
+void NiagaraValidation::ValidateAllRulesInSystem(TSharedPtr<FNiagaraSystemViewModel> SysViewModel, TFunction<void(const FNiagaraValidationResult& Result)> ResultCallback, FName SourcePackageName)
 {
 	if (SysViewModel == nullptr)
 	{
 		return;
 	}
 
+	UNiagaraSystem& NiagaraSystem = SysViewModel->GetSystem();
+
 	FNiagaraValidationContext Context;
 	Context.ViewModel = SysViewModel;
+	Context.SourcePackageName = SourcePackageName.IsNone() ? NiagaraSystem.GetPackage()->GetFName() : SourcePackageName;
 	TArray<FNiagaraValidationResult> NiagaraValidationResults;
-	
-	UNiagaraSystem& NiagaraSystem = SysViewModel->GetSystem();
 
 	// Helper function
 	const auto& ExecuteValidateRules =
@@ -124,7 +131,7 @@ void NiagaraValidation::ValidateAllRulesInSystem(TSharedPtr<FNiagaraSystemViewMo
 		{
 			for (const UNiagaraValidationRule* ValidationRule : ValidationRules)
 			{
-				if (ValidationRule && ValidationRule->IsEnabled())
+				if (ValidationRule && ValidationRule->ShouldRun(Context.SourcePackageName))
 				{
 					ValidationRule->CheckValidity(Context, NiagaraValidationResults);
 				}
@@ -167,7 +174,7 @@ void NiagaraValidation::ValidateAllRulesInSystem(TSharedPtr<FNiagaraSystemViewMo
 				Context.Source = Module;
 				for (UNiagaraValidationRule* ValidationRule : Script->ValidationRules)
 				{
-					if (ValidationRule && ValidationRule->IsEnabled())
+					if (ValidationRule && ValidationRule->ShouldRun(Context.SourcePackageName))
 					{
 						ValidationRule->CheckValidity(Context, NiagaraValidationResults);
 					}

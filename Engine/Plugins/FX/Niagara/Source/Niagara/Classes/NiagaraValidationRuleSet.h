@@ -13,9 +13,9 @@ class UNiagaraValidationRuleSet : public UObject
 {
 	GENERATED_BODY()
 public:
-	bool HasAnyRules() const
+	bool HasAnyRules(FName SourcePackageName = NAME_None) const
 	{
-		return ValidationRules.ContainsByPredicate([](UNiagaraValidationRule* Rule) { return Rule && Rule->IsEnabled(); });
+		return ValidationRules.ContainsByPredicate([SourcePackageName](UNiagaraValidationRule* Rule) { return Rule && Rule->ShouldRun(SourcePackageName); });
 	}
 
 	UPROPERTY(EditAnywhere, Category = "Validation", Instanced)
