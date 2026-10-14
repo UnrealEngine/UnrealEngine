@@ -4244,6 +4244,19 @@ void FAdaptiveStreamingPlayer::CheckForStreamEnd()
 	{
 		if (StreamState == EStreamState::eStream_Running)
 		{
+			// Look at the last period's buffer source infos to see what streams we are expecting to be currently active.
+			bool bHaveVid = false;
+			bool bHaveAud = false;
+			bool bHavetxt = false;
+			ActivePeriodCriticalSection.Lock();
+			if (ActivePeriods.Num())
+			{
+				bHaveVid = ActivePeriods.Last().BufferSourceInfoVid.IsValid();
+				bHaveAud = ActivePeriods.Last().BufferSourceInfoAud.IsValid();
+				bHavetxt = ActivePeriods.Last().BufferSourceInfoTxt.IsValid();
+			}
+			ActivePeriodCriticalSection.Unlock();
+
 			// First check if there is an end time set at which we need to stop.
 			// Do this only when playing, not in paused state.
 			// We run through this code here when paused to ensure that if looping is
@@ -4273,6 +4286,32 @@ void FAdaptiveStreamingPlayer::CheckForStreamEnd()
 						return;
 					}
 				}
+
+				// If looping got disabled shortly before the end of the movie, when we have already loaded up
+				// the loop segment and fed part of it to the decoders, we are beyond the point where we would
+				// normally end playback. We need to check for this by checking if the output handler has a
+				// pending loop sample info. If it does, we can end playback here.
+				if (!CurrentLoopParam.bEnableLooping)
+				{
+					bool bHasPendingLoopData = false;
+					// If there is video, check this alone. Audio is consumed by the facade regardless of the loop state.
+					if (bHaveVid && !bIsVideoDeselected)
+					{
+						bHasPendingLoopData = VideoOutput.OutputHandler.IsValid() && VideoOutput.OutputHandler->GetNextPendingLoopSampleInfo().IsSet();
+					}
+					// If there is only audio (or video is present but deselected), check that.
+					// This is not expected to be a problem with the facade though since it doesn't stall advancing audio (at least not at present).
+					else if (bHaveAud && !bIsAudioDeselected)
+					{
+						bHasPendingLoopData = AudioOutput.OutputHandler.IsValid() && AudioOutput.OutputHandler->GetNextPendingLoopSampleInfo().IsSet();
+					}
+					if (bHasPendingLoopData)
+					{
+						InternalStop(true);
+						InternalSetPlaybackEnded();
+						return;
+					}
+				}
 			}
 
 			DiagnosticsCriticalSection.Lock();
@@ -4285,19 +4324,6 @@ void FAdaptiveStreamingPlayer::CheckForStreamEnd()
 			{
 				return;
 			}
-
-			// Look at the last period's buffer source infos to see what streams we are expecting to be currently active.
-			bool bHaveVid = false;
-			bool bHaveAud = false;
-			bool bHavetxt = false;
-			ActivePeriodCriticalSection.Lock();
-			if (ActivePeriods.Num())
-			{
-				bHaveVid = ActivePeriods.Last().BufferSourceInfoVid.IsValid();
-				bHaveAud = ActivePeriods.Last().BufferSourceInfoAud.IsValid();
-				bHavetxt = ActivePeriods.Last().BufferSourceInfoTxt.IsValid();
-			}
-			ActivePeriodCriticalSection.Unlock();
 
 			// For simplicity we assume all streams are done and check for those that are active at the moment.
 			bool bEndVid = true;

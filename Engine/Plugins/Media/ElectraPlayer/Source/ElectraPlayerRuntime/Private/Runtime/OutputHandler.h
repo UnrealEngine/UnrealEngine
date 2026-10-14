@@ -7,6 +7,7 @@
 #include "Templates/PimplPtr.h"
 #include "IMediaTimeSource.h"
 #include "MediaSamples.h"
+#include "HAL/PlatformTime.h"
 
 #include "ElectraTextureSample.h"
 #include "IElectraAudioSample.h"
@@ -22,6 +23,17 @@ namespace Electra
 	class IOutputHandlerBase
 	{
 	public:
+
+		enum class EType
+		{
+			Video,
+			Audio
+		};
+		IOutputHandlerBase() = delete;
+		IOutputHandlerBase(EType InType)
+			: HandlerType(InType)
+		{ }
+
 		virtual ~IOutputHandlerBase() = default;
 
 		virtual void SetMediaSamples(TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> InMediaSamples)
@@ -65,9 +77,127 @@ namespace Electra
 		virtual FTimespan GetEnqueuedSampleDuration() = 0;
 		virtual void GetEnqueuedSampleInfo(TArray<FEnqueuedSampleInfo>& OutOptionalSampleInfos) = 0;
 
+		struct FLoopTrackedSample
+		{
+			FMediaTimeStamp Timestamp;
+			double AddedAt {0.0};
+			double ActivatedAt {0.0};
+		};
+		TOptional<FLoopTrackedSample> GetNextPendingLoopSampleInfo()
+		{
+			FScopeLock lock(&LoopTracker.LoopSampleInfoLock);
+			return LoopTracker.NextPendingLoopSampleInfo;
+		}
+		TOptional<FLoopTrackedSample> GetMostRecentCommittedLoopSampleInfo()
+		{
+			FScopeLock lock(&LoopTracker.LoopSampleInfoLock);
+			return LoopTracker.MostRecentCommittedLoopSampleInfo;
+		}
+
 	protected:
 		TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> CurrentMediaSamples;
+		EType HandlerType;
 		EProtectionLevel ProtectionLevel = EProtectionLevel::Off;
+
+		struct FLoopTracking
+		{
+			void Reset()
+			{
+				LoopSampleInfoLock.Lock();
+				LoopSamplesInQueue.Empty();
+				LoopTrackingSample.Reset();
+				NextPendingLoopSampleInfo.Reset();
+				MostRecentCommittedLoopSampleInfo.Reset();
+				LoopSampleInfoLock.Unlock();
+			}
+			void TrackNextLoopSample(const FLoopTrackedSample& InSample)
+			{
+				FScopeLock lock(&LoopSampleInfoLock);
+				if (!LoopTrackingSample.IsSet())
+				{
+					LoopTrackingSample = InSample;
+					return;
+				}
+				// A change in sequence index requires us to dump the current values.
+				// This is fine and should not happen because a sequence index change happens when
+				// seeking/restarting which should have cleared everything in Flush() already.
+				if (LoopTrackingSample.GetValue().Timestamp.GetSequenceIndex() != InSample.Timestamp.GetSequenceIndex())
+				{
+					LoopTrackingSample = InSample;
+					LoopSamplesInQueue.Empty();
+					NextPendingLoopSampleInfo.Reset();
+					MostRecentCommittedLoopSampleInfo.Reset();
+					return;
+				}
+
+				if (LoopTrackingSample.GetValue().Timestamp.GetLoopIndex() == InSample.Timestamp.GetLoopIndex())
+				{
+					return;
+				}
+				LoopTrackingSample = InSample;
+				LoopSamplesInQueue.Emplace(InSample);
+				NextPendingLoopSampleInfo = LoopSamplesInQueue[0];
+			}
+			void UpdateCommittedLoopSample(const FMediaTimeStamp& InSampleTimeAtHead, bool bAtRelease)
+			{
+				const double Now = FPlatformTime::Seconds();
+				FScopeLock lock(&LoopSampleInfoLock);
+				while(!LoopSamplesInQueue.IsEmpty())
+				{
+					bool bNotYet = bAtRelease ? (InSampleTimeAtHead < LoopSamplesInQueue[0].Timestamp) : (InSampleTimeAtHead <= LoopSamplesInQueue[0].Timestamp);
+					if (bNotYet)
+					{
+						break;
+					}
+					MostRecentCommittedLoopSampleInfo = LoopSamplesInQueue[0];
+					MostRecentCommittedLoopSampleInfo.GetValue().ActivatedAt = Now;
+					LoopSamplesInQueue.RemoveAt(0);
+					if (LoopSamplesInQueue.IsEmpty())
+					{
+						NextPendingLoopSampleInfo.Reset();
+					}
+					else
+					{
+						NextPendingLoopSampleInfo = LoopSamplesInQueue[0];
+					}
+				}
+			}
+			void UpdateCommittedLoopSample(const TSharedPtr<FMediaSamples, ESPMode::ThreadSafe>& InSamples, EType InHandlerType)
+			{
+				if (!InSamples.IsValid())
+				{
+					return;
+				}
+				LoopSampleInfoLock.Lock();
+				bool bEmpty = LoopSamplesInQueue.IsEmpty();
+				LoopSampleInfoLock.Unlock();
+				if (bEmpty)
+				{
+					return;
+				}
+				TArray<TRange<FMediaTimeStamp>> TimeRanges;
+				if (InHandlerType == EType::Video)
+				{
+					InSamples->PeekVideoSampleTimeRanges(TimeRanges);
+				}
+				else //if (InHandlerType == EType::Audio)
+				{
+					InSamples->PeekAudioSampleTimeRanges(TimeRanges);
+				}
+				if (!TimeRanges.IsEmpty())
+				{
+					UpdateCommittedLoopSample(TimeRanges[0].GetLowerBoundValue(), false);
+				}
+			}
+
+			TArray<FLoopTrackedSample> LoopSamplesInQueue;
+			TOptional<FLoopTrackedSample> LoopTrackingSample;
+
+			FCriticalSection LoopSampleInfoLock;
+			TOptional<FLoopTrackedSample> NextPendingLoopSampleInfo;
+			TOptional<FLoopTrackedSample> MostRecentCommittedLoopSampleInfo;
+		};
+		FLoopTracking LoopTracker;
 	};
 
 
@@ -115,6 +245,7 @@ namespace Electra
 	private:
 		void ReleaseSampleToPool(IElectraTextureSampleBase* InTextureSampleToReturn, uint64 InSampleID);
 		void SendAllPendingSamples();
+		void TrackNextLoopSample(FElectraTextureSamplePtr InNextSample);
 
 		TSharedPtr<FElectraTextureSamplePool, ESPMode::ThreadSafe> OutputTexturePool;
 		TSharedPtr<IMediaRenderClock, ESPMode::ThreadSafe> Clock;
@@ -191,6 +322,7 @@ namespace Electra
 		void ProcessSampleBlock(TArray<FElectraAudioSamplePtr>& OutProcessedSampleBlocks, FElectraAudioSamplePtr InSampleBlock, double InRate);
 		void ReleaseSampleToPool(FElectraAudioSample* InTextureSampleToReturn, uint64 InSampleID);
 		void SendPendingSamples();
+		void TrackNextLoopSample(FElectraAudioSamplePtr InNextSample);
 
 		TSharedPtr<FElectraAudioSamplePool, ESPMode::ThreadSafe> OutputAudioSamplePool;
 		TSharedPtr<IMediaRenderClock, ESPMode::ThreadSafe> Clock;
