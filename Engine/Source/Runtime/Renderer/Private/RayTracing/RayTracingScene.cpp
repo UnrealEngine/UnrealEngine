@@ -906,20 +906,23 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 			{
 				FLayer& Layer = Layers[LayerIndex];
 
-				for (uint32 ViewKey : ReadbackData.ViewKeys)
+				for (const FStatsReadbackView& RecordedView : ReadbackData.RecordedViews)
 				{
-					if (!ViewIndexMap.Contains(ViewKey))
+					const int32* CurrentViewIndex = ViewIndexMap.Find(RecordedView.ViewKey);
+					if (CurrentViewIndex == nullptr)
 					{
+						// View was removed since this readback was enqueued.
 						continue;
 					}
 
-					const int32 ViewIndex = ViewIndexMap[ViewKey];
-
-					FLayerView& LayerView = Layer.Views[ViewIndex];
+					FLayerView& LayerView = Layer.Views[*CurrentViewIndex];
 
 					const uint32 LayerViewNumTLASInstances = LayerView.InstanceBufferBuilder.GetMaxNumInstances() + GetNumNaniteInstances(LayerView);
 
-					LayerView.NumActiveInstances = FMath::Min(ReadbackBufferPtr[LayerIndex * ReadbackData.MaxNumViews + ViewIndex], LayerViewNumTLASInstances);
+					// Offset must use the slot recorded at enqueue time (RecordedView.ViewIndex) 
+					// since view slots are recycled and this view may sit somewhere else now.
+					const uint32 StatsOffset = LayerIndex * ReadbackData.MaxNumViews + uint32(RecordedView.ViewIndex);
+					LayerView.NumActiveInstances = FMath::Min(ReadbackBufferPtr[StatsOffset], LayerViewNumTLASInstances);
 
 					TotalNumTLASInstances += LayerViewNumTLASInstances;
 					TotalNumActiveInstances += LayerView.NumActiveInstances;
@@ -940,19 +943,29 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 	// copy stats to readback buffer
 	if (InstanceStatsBuffer != nullptr && StatsReadbackNumPending < MaxReadbackBuffers)
 	{
+		FStatsReadbackData& ReadbackData = StatsReadback[StatsReadbackWriteIndex];
+
 		AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("FRayTracingScene::StatsReadback"), InstanceStatsBuffer,
-			[&ReadbackData = StatsReadback[StatsReadbackWriteIndex], InstanceStatsBuffer = InstanceStatsBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			[&ReadbackData, InstanceStatsBuffer = InstanceStatsBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				ReadbackData.ReadbackBuffer->EnqueueCopy(RHICmdList, InstanceStatsBuffer->GetRHI(), 0u);
 			});
 
-		StatsReadback[StatsReadbackWriteIndex].MaxNumViews = ActiveViews.GetMaxIndex();
-
-		StatsReadback[StatsReadbackWriteIndex].ViewKeys.Reset(ActiveViews.GetMaxIndex());
+		ReadbackData.MaxNumViews = ActiveViews.GetMaxIndex();
+		ReadbackData.RecordedViews.Reset(ActiveViews.GetMaxIndex());
 
 		for (int32 ViewIndex : ActiveViews)
 		{
-			StatsReadback[StatsReadbackWriteIndex].ViewKeys.Add(ViewParameters[ViewIndex].ViewKey);
+			const uint32 ViewKey = ViewParameters[ViewIndex].ViewKey;
+
+			// Transient views are destroyed in Reset() before this readback can ever complete,
+			// so their stats can never be applied to a live FLayerView.
+			if (ViewKey == 0)
+			{
+				continue;
+			}
+
+			ReadbackData.RecordedViews.Add({ ViewKey, ViewIndex });
 		}
 
 		StatsReadbackWriteIndex = (StatsReadbackWriteIndex + 1u) % MaxReadbackBuffers;
