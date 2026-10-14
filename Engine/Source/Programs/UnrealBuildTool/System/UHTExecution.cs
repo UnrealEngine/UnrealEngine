@@ -214,9 +214,9 @@ namespace UnrealBuildTool
 		public required bool HasVerse;
 
 		/// <summary>
-		/// Verse files (*.native.verse) found in the module's Verse directory
+		/// Verse files (*.native.verse) and (*.vmodule) found in the module's Verse directory
 		/// </summary>
-		public List<FileItem> NativeVerseFiles = [];
+		public List<FileItem> VerseFiles = [];
 
 		/// <summary>
 		/// If true, non-imported native types will require VNI generated code.  Otherwise UHT generated code will be expected.
@@ -280,7 +280,7 @@ namespace UnrealBuildTool
 			VerseDirectoryPath = Reader.ReadString()!;
 			VersePublicDependencies = Reader.ReadHashSet(() => Reader.ReadString())!;
 			VersePrivateDependencies = Reader.ReadHashSet(() => Reader.ReadString())!;
-			NativeVerseFiles = Reader.ReadList(() => Reader.ReadFileItem())!;
+			VerseFiles = Reader.ReadList(() => Reader.ReadFileItem())!;
 			VerseEnableVNI = Reader.ReadBool();
 			AlwaysExportStructs = Reader.ReadBool();
 			AlwaysExportEnums = Reader.ReadBool();
@@ -316,7 +316,7 @@ namespace UnrealBuildTool
 			Writer.WriteString(VerseDirectoryPath);
 			Writer.WriteHashSet(VersePublicDependencies, Item => Writer.WriteString(Item));
 			Writer.WriteHashSet(VersePrivateDependencies, Item => Writer.WriteString(Item));
-			Writer.WriteList(NativeVerseFiles, Item => Writer.WriteFileItem(Item));
+			Writer.WriteList(VerseFiles, Item => Writer.WriteFileItem(Item));
 			Writer.WriteBool(VerseEnableVNI);
 			Writer.WriteBool(AlwaysExportStructs);
 			Writer.WriteBool(AlwaysExportEnums);
@@ -526,20 +526,26 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Recursively find all the native verse files (*.native.verse) in the given directory
+		/// Recursively find all the native verse files (*.native.verse) and verse module files (*.vmodule) in the given directory
 		/// </summary>
-		static void FindNativeVerseFiles(DirectoryItem BaseDirectory, List<FileItem> NativeVerseFiles)
+		static void FindVerseFiles(DirectoryItem BaseDirectory, List<FileItem> VerseFiles)
 		{
-			if (BaseDirectory.TryGetFile(".ubtignore", out FileItem? OutIgnoreFile))
+			if (BaseDirectory.TryGetFile(".ubtignore", out FileItem? _))
 			{
 				return;
 			}
 
-			NativeVerseFiles.AddRange(BaseDirectory.EnumerateFiles().Where((fi) => fi.HasExtension(".native.verse")));
+			foreach (FileItem fi in BaseDirectory.EnumerateFiles())
+			{
+				if (fi.HasExtension(".native.verse") || fi.HasExtension(".vmodule"))
+				{
+					VerseFiles.Add(fi);
+				}
+			}
 
 			foreach (DirectoryItem SubDirectory in BaseDirectory.EnumerateDirectories())
 			{
-				FindNativeVerseFiles(SubDirectory, NativeVerseFiles);
+				FindVerseFiles(SubDirectory, VerseFiles);
 			}
 		}
 
@@ -647,10 +653,10 @@ namespace UnrealBuildTool
 						DirectoryItem VerseDirectoryItem = DirectoryItem.GetItemByDirectoryReference(Module.VerseDirectory!);
 						Queue.Enqueue(() =>
 						{
-							List<FileItem> NativeVerseFiles = [];
-							FindNativeVerseFiles(VerseDirectoryItem, NativeVerseFiles);
-							NativeVerseFiles.Sort(FileItem.SortByPath);
-							Info.NativeVerseFiles = NativeVerseFiles;
+							List<FileItem> VerseFiles = [];
+							FindVerseFiles(VerseDirectoryItem, VerseFiles);
+							VerseFiles.Sort(FileItem.SortByPath);
+							Info.VerseFiles = VerseFiles;
 						});
 					}
 
@@ -711,7 +717,7 @@ namespace UnrealBuildTool
 						.. Info.PrivateUObjectHeaders,
 						.. Info.ExcludedUObjectHeaders,
 					];
-					UObjectModuleHeaders.Add(new UHTModuleHeaderInfo(ModuleDirectoryItem, ReflectedHeaderFiles, Info.NativeVerseFiles, Module.Rules.bUsePrecompiled));
+					UObjectModuleHeaders.Add(new UHTModuleHeaderInfo(ModuleDirectoryItem, ReflectedHeaderFiles, Info.VerseFiles, Module.Rules.bUsePrecompiled));
 				}
 			}
 
@@ -1087,7 +1093,7 @@ namespace UnrealBuildTool
 					.. Module.PublicUObjectHeaders,
 					.. Module.InternalUObjectHeaders,
 					.. Module.PrivateUObjectHeaders,
-					.. Module.NativeVerseFiles,
+					.. Module.VerseFiles,
 				];
 
 				foreach (FileItem HeaderFile in AllUObjectHeaders)
@@ -1212,7 +1218,7 @@ namespace UnrealBuildTool
 						VersePackageName = UObjectModule.VersePackageName,
 						VerseDirectoryPath = UObjectModule.VerseDirectoryPath,
 						VerseDependencies = VerseDependencies,
-						NativeVerseFiles = [.. UObjectModule.NativeVerseFiles.Select((File) => File.AbsolutePath)],
+						VerseFiles = [.. UObjectModule.VerseFiles.Select((File) => File.AbsolutePath)],
 						VerseEnableVNI = UObjectModule.VerseEnableVNI,
 						AlwaysExportStructs = UObjectModule.AlwaysExportStructs,
 						AlwaysExportEnums = UObjectModule.AlwaysExportEnums,
@@ -1310,7 +1316,7 @@ namespace UnrealBuildTool
 		static UInt128 CalculateHash(UHTModuleInfo mi)
 		{
 			XxHash128 xx = new();
-			List<FileItem> files = new(mi.PublicUObjectClassesHeaders.Concat(mi.PublicUObjectHeaders).Concat(mi.InternalUObjectHeaders).Concat(mi.PrivateUObjectHeaders).Concat(mi.NativeVerseFiles));
+			List<FileItem> files = new(mi.PublicUObjectClassesHeaders.Concat(mi.PublicUObjectHeaders).Concat(mi.InternalUObjectHeaders).Concat(mi.PrivateUObjectHeaders).Concat(mi.VerseFiles));
 			files.Sort(FileItem.SortByPath);
 			foreach (FileItem file in files)
 			{

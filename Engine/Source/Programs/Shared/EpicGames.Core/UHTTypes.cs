@@ -233,7 +233,7 @@ namespace EpicGames.Core
 			public string VersePackageName { get; set; } = "";
 			public string VerseDirectoryPath { get; set; } = "";
 			public List<string> VerseDependencies { get; set; } = [];
-			public List<string> NativeVerseFiles { get; set; } = []; // Native verse files (*.native.verse) in the module's Verse directory
+			public List<string> VerseFiles { get; set; } = []; // Native verse files (*.native.verse) and module files (*.vmodule) in the module's Verse directory
 			public bool VerseEnableVNI { get; set; } = true;
 			public bool AlwaysExportStructs { get; set; } = true;
 			public bool AlwaysExportEnums { get; set; } = true;

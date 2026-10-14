@@ -1094,12 +1094,12 @@ namespace UnrealBuildTool
 
 				// Find the set of files that contain reflection markup
 				ConcurrentBag<FileItem> NewFilesWithMarkupBag = [];
-				ConcurrentBag<FileItem> NewNativeVerseSourceFilesBag = [];
+				ConcurrentBag<FileItem> NewVerseSourceFilesBag = [];
 				ParallelQueue Queue = new();
 				{
 					foreach (DirectoryItem SourceDirectory in Makefile.SourceDirectories)
 					{
-						Queue.Enqueue(() => FindFilesOfInterest(SourceDirectory, MetadataCache!, ExcludedFolderNames, NewFilesWithMarkupBag, NewNativeVerseSourceFilesBag, Queue));
+						Queue.Enqueue(() => FindFilesOfInterest(SourceDirectory, MetadataCache!, ExcludedFolderNames, NewFilesWithMarkupBag, NewVerseSourceFilesBag, Queue));
 					}
 					Queue.Drain();
 				}
@@ -1112,7 +1112,7 @@ namespace UnrealBuildTool
 				}
 
 				// Check whether the native verse file list has changed
-				if (CheckForFileListChange(Makefile, NewNativeVerseSourceFilesBag, x => x.VerseSourceFiles))
+				if (CheckForFileListChange(Makefile, NewVerseSourceFilesBag, x => x.VerseSourceFiles))
 				{
 					ReasonNotLoaded = "Native verse files changed";
 					return false;
@@ -1203,9 +1203,9 @@ namespace UnrealBuildTool
 		/// <param name="MetadataCache">Cache of source file metadata</param>
 		/// <param name="ExcludedFolderNames">Set of folder names to ignore when recursing the directory tree</param>
 		/// <param name="FilesWithMarkup">Receives the set of files which contain reflection markup</param>
-		/// <param name="NativeVerseSourceFiles">Located verse source files</param>
+		/// <param name="VerseSourceFiles">Located verse source files</param>
 		/// <param name="Queue">Queue to add sub-tasks to</param>
-		static void FindFilesOfInterest(DirectoryItem Directory, SourceFileMetadataCache MetadataCache, IReadOnlySet<string> ExcludedFolderNames, ConcurrentBag<FileItem> FilesWithMarkup, ConcurrentBag<FileItem> NativeVerseSourceFiles, ParallelQueue Queue)
+		static void FindFilesOfInterest(DirectoryItem Directory, SourceFileMetadataCache MetadataCache, IReadOnlySet<string> ExcludedFolderNames, ConcurrentBag<FileItem> FilesWithMarkup, ConcurrentBag<FileItem> VerseSourceFiles, ParallelQueue Queue)
 		{
 			if (Directory.TryGetFile(".ubtignore", out FileItem? OutFile))
 			{
@@ -1222,9 +1222,9 @@ namespace UnrealBuildTool
 						FilesWithMarkup.Add(File);
 					}
 				}
-				else if (File.HasExtension(".native.verse"))
+				else if (File.HasExtension(".native.verse") || File.HasExtension(".vmodule"))
 				{
-					NativeVerseSourceFiles.Add(File);
+					VerseSourceFiles.Add(File);
 				}
 			}
 
@@ -1233,7 +1233,7 @@ namespace UnrealBuildTool
 			{
 				if (!ExcludedFolderNames.Contains(SubDirectory.Name))
 				{
-					Queue.Enqueue(() => FindFilesOfInterest(SubDirectory, MetadataCache, ExcludedFolderNames, FilesWithMarkup, NativeVerseSourceFiles, Queue));
+					Queue.Enqueue(() => FindFilesOfInterest(SubDirectory, MetadataCache, ExcludedFolderNames, FilesWithMarkup, VerseSourceFiles, Queue));
 				}
 			}
 		}

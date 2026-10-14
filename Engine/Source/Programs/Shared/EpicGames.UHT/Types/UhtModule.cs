@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json.Serialization;
 using System.Threading;
 using EpicGames.Core;
@@ -240,7 +241,7 @@ namespace EpicGames.UHT.Types
 			PrepareHeaders(Module.PublicHeaders, UhtHeaderFileType.Public);
 			PrepareHeaders(Module.InternalHeaders, UhtHeaderFileType.Internal);
 			PrepareHeaders(Module.PrivateHeaders, UhtHeaderFileType.Private);
-			PrepareVerseFiles(Module.NativeVerseFiles);
+			PrepareVerseFiles(Module.VerseFiles.Where(x => x.EndsWith(".verse", StringComparison.Ordinal)));
 		}
 
 		/// <summary>
