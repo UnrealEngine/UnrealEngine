@@ -123,7 +123,7 @@ bool FPoolTest::RunTest(const FString& InParameters)
 		}
 
 		// Test Reverse iteration
-		CheckIndex = IndexedHandles.Num() - 1;
+		CheckIndex = IndexedHandles.Num();
 		for(FIndexedStruct& Value : ReverseIterate(IndexedPool))
 		{
 			AddErrorIfFalse(Value.Index == CheckIndex, "Invalid index");
