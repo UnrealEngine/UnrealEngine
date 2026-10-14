@@ -7,6 +7,7 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Spatial/MeshAABBTree3.h"
+#include "Util/HierarchicalBitSet.h"
 #include "MeshDescription.h"
 
 struct FTriMeshCollisionData;
@@ -40,8 +41,8 @@ public:
 		ChannelUVs.Empty();
 		WeightLayers.Empty();
 		BaseIDLayer.Empty();
-		FreeVertices.Empty();
-		FreeTriangles.Empty();
+		FreeVertexSlots.Empty();
+		FreeTriangleSlots.Empty();
 	}
 
 	void Reset()
@@ -55,8 +56,8 @@ public:
 		ChannelUVs.Reset();
 		WeightLayers.Reset();
 		BaseIDLayer.Reset();
-		FreeVertices.Reset();
-		FreeTriangles.Reset();
+		FreeVertexSlots.Reset();
+		FreeTriangleSlots.Reset();
 	}
 
 	struct IndexIterator
@@ -182,12 +183,12 @@ public:
 		// Removing a vertex which is still part of triangles is an invalid operation.
 		ensure(VertexRefCount[InVertexID] == 0);
 		VertexRefCount[InVertexID] = INVALID_REF_COUNT;
-		FreeVertices.HeapPush(InVertexID);
+		FreeVertexSlots.Add(InVertexID);
 	}
 	
 	inline int VertexCount() const
 	{
-		return Vertices.Num() - FreeVertices.Num();
+		return Vertices.Num() - FreeVertexSlots.Num();
 	}
 	
 	/** Reserves space in the internal data structures for InAdditionalNum additional vertices. */
@@ -241,8 +242,8 @@ public:
 
 	inline int TriangleCount() const
 	{
-		ensure(Triangles.Num() >= FreeTriangles.Num());
-		return Triangles.Num() - FreeTriangles.Num();
+		ensure(Triangles.Num() >= FreeTriangleSlots.Num());
+		return Triangles.Num() - FreeTriangleSlots.Num();
 	}
 	
 	inline int MaxTriangleID() const
@@ -264,8 +265,8 @@ public:
 			}
 		}
 
-		FreeTriangles.HeapPush(TriangleID);
 		TriangleRefCount[TriangleID] = INVALID_REF_COUNT;
+		FreeTriangleSlots.Add(TriangleID);
 	}
 
 	/** Reserves space in the internal data structures for InAdditionalNum additional triangles. */
@@ -452,22 +453,28 @@ public:
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FMeshData::CheckValidity);
 
+		int32 NumVertices = 0;
 		for (int VertexID : VertexIndicesItr())
 		{
 			if (!ensure(IsVertex(VertexID))) return false;
-			if (!ensure(!FreeVertices.Contains(VertexID))) return false;
+			if (!ensure(!FreeVertexSlots.Contains(VertexID))) return false;
+			++NumVertices;
 		}
+		if (!ensure(NumVertices == VertexCount())) return false;
 
+		int32 NumTriangles = 0;
 		for (int TriangleID : TriangleIndicesItr())
 		{
 			if (!ensure(IsTriangle(TriangleID))) return false;
-			if (!ensure(!FreeTriangles.Contains(TriangleID))) return false;
+			if (!ensure(!FreeTriangleSlots.Contains(TriangleID))) return false;
+			++NumTriangles;
 			Geometry::FIndex3i Triangle = GetTriangle(TriangleID);
 			for (int Index = 0; Index < 3; ++Index)
 			{
 				if (!ensure(IsVertex(Triangle[Index]))) return false;
 			}
 		}
+		if (!ensure(NumTriangles == TriangleCount())) return false;
 		return true;
 	}
 
@@ -553,8 +560,8 @@ public:
 			+ SourceUVsByteCount
 			+ ChannelUVs.GetAllocatedSize()
 			+ WeightLayersByteCount
-			+ FreeVertices.GetAllocatedSize()
-			+ FreeTriangles.GetAllocatedSize()
+			+ FreeVertexSlots.GetAllocatedSize()
+			+ FreeTriangleSlots.GetAllocatedSize()
 			+ sizeof(UVRegion);
 	}
 
@@ -607,8 +614,9 @@ private:
 	// Refcount which acts as a boolean if this triangle is valid or not. INVALID_REF_COUNT if unused, 1 otherwise.
 	TArray<int16> TriangleRefCount;
 
-	TArray<int> FreeVertices;
-	TArray<int> FreeTriangles;
+	// Freed vertex/triangle IDs. Reused in ascending order.
+	Geometry::FHierarchicalBitSet FreeVertexSlots;
+	Geometry::FHierarchicalBitSet FreeTriangleSlots;
 };
 
 using FMeshABBTree3 = Geometry::TMeshAABBTree3<FMeshData>;

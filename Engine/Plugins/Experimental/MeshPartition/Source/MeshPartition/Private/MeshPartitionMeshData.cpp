@@ -39,17 +39,15 @@ namespace MegaMeshMeshDataLocals
 int FMeshData::AppendVertex(const FVector3d& InPosition)
 {
 	// Reuse any free vertices before trying to add a new one.
-	if (FreeVertices.Num() != 0)
+	if (!FreeVertexSlots.IsEmpty())
 	{
-		checkSlow(Algo::IsHeap(FreeVertices));
-
-		int VertexID = -1;
-		FreeVertices.HeapPop(VertexID, EAllowShrinking::No);
+		const int VertexID = FreeVertexSlots.TakeFirst();
 		ensure(VertexRefCount[VertexID] == INVALID_REF_COUNT);
 		
 		Vertices[VertexID] = InPosition;
 		VertexRefCount[VertexID] = 0;
 		ChannelUVs[VertexID] = FVector2f::ZeroVector;
+		Normals[VertexID] = FVector3f(0, 0, 1.);
 
 		// Reset source UV channels for reused vertex
 		for (TArray<FVector2f>& UVChannel : SourceUVChannels)
@@ -91,15 +89,13 @@ int FMeshData::AppendTriangle(const Geometry::FIndex3i& InTriangle)
 		++VertexRefCount[InTriangle[Index]];
 	}
 
-	if (FreeTriangles.Num() != 0)
+	if (!FreeTriangleSlots.IsEmpty())
 	{
-		checkSlow(Algo::IsHeap(FreeTriangles));
-
-		int TriangleID = - 1;
-		FreeTriangles.HeapPop(TriangleID, EAllowShrinking::No);
+		const int TriangleID = FreeTriangleSlots.TakeFirst();
 		
 		Triangles[TriangleID] = InTriangle;
 		TriangleRefCount[TriangleID] = 1;
+		BaseIDLayer[TriangleID] = {};
 		
 		return TriangleID;
 	}
@@ -178,12 +174,21 @@ void FMeshData::Serialize(FArchive& Ar)
 	Ar << ChannelUVs;
 	Ar << SourceUVChannels;
 	Ar << BaseIDLayer;
+
+	// Stored as the free triangle IDs, ascending
+	TArray<int> FreeTriangles;
+	if (!Ar.IsLoading())
+	{
+		FreeTriangles = FreeTriangleSlots.ToArray();
+	}
 	Ar << FreeTriangles;
+
 	Ar << UVRegion;
 
 	if (Ar.IsLoading())
 	{
-		checkSlow(Algo::IsHeap(FreeTriangles));
+		FreeVertexSlots.Reset();
+		FreeTriangleSlots.Reset();
 
 		// reconstruct the vertex ref count and free vertices list:
 		VertexRefCount.SetNumUninitialized(Vertices.Num());
@@ -206,6 +211,7 @@ void FMeshData::Serialize(FArchive& Ar)
 		for (int FreeTriangle : FreeTriangles)
 		{
 			TriangleRefCount[FreeTriangle] = INVALID_REF_COUNT;
+			FreeTriangleSlots.Add(FreeTriangle);
 		}
 	
 		ParallelFor(MaxTriangleID(), [&](int TriangleID)
@@ -226,8 +232,8 @@ void FMeshData::Serialize(FArchive& Ar)
 		{
 			if (!HasTriangle(VertexID))
 			{
-				FreeVertices.HeapPush(VertexID);
 				VertexRefCount[VertexID] = INVALID_REF_COUNT;
+				FreeVertexSlots.Add(VertexID);
 			}
 		}
 	}
@@ -939,7 +945,7 @@ bool FMeshData::ConvertToTriMeshCollisionData(FTriMeshCollisionData* CollisionDa
 
 FGuid FMeshData::GetVersionKey()
 {
-	static FGuid VersionKey(TEXT("26ce0266-fdc7-4759-aee9-6692b6b79f93"));
+	static FGuid VersionKey(TEXT("9edaa281-0ba4-49f8-ae19-85b67bd49f16"));
 	return VersionKey;
 }
 
@@ -961,8 +967,9 @@ void AppendHash(FBlake3& InOutHasher, const FMeshData& InMeshData)
 	HashPODArray(InMeshData.Normals);
 	HashPODArray(InMeshData.ChannelUVs);
 	HashPODArray(InMeshData.BaseIDLayer);
-	HashPODArray(InMeshData.FreeVertices);
-	HashPODArray(InMeshData.FreeTriangles);
+	// Ref counts mark the free slots, independent of the order they were freed in
+	HashPODArray(InMeshData.VertexRefCount);
+	HashPODArray(InMeshData.TriangleRefCount);
 
 	AppendHashPODType(InOutHasher, FMeshData::GetVersionKey());
 
