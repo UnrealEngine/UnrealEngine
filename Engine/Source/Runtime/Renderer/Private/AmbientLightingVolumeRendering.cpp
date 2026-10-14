@@ -40,6 +40,13 @@ static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeTileMaxInstanceCount
 	TEXT("Maximum number of ambient lighting volumes to account for per view (and per tile for consistency). Hard capped to ALV_MAX_INSTANCE_COUNT (64), the size of the instance constant buffer array."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeMaxPerPixel(
+	TEXT("r.AmbientLightingVolume.MaxPerPixel"), 64,
+	TEXT("Maximum number of ambient lighting volume candidates retained per screen tile for per-pixel evaluation.\n")
+	TEXT("Keeps the highest-priority candidates. Clamped to 1-64, default 64.\n")
+	TEXT("Candidates with zero coverage at a pixel count toward the limit."),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
 static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeTileCullingUseAsync(
 	TEXT("r.AmbientLightingVolume.TileCullingUseAsync"), 1,
 	TEXT("Enables running the ambient lighting volume culling process on the async compute pipe."),
@@ -598,6 +605,7 @@ public:
 	const static uint32 GroupSize = 8;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, MaxALVCount)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, AmbientLightingVolumeCullingDataBuffer)
@@ -624,6 +632,7 @@ static void AmbientLightingVolumeViewTiledCullingPass(FViewInfo& View, FRDGBuild
 	FIntVector TileCullingDataTextureSize = View.AmbientLightingVolumeViewData.TileCullingDataTextureArray->Desc.GetSize();
 
 	FAmbientLightingVolumeTiledCullingCS::FParameters* PassParameters	= GraphBuilder.AllocParameters<FAmbientLightingVolumeTiledCullingCS::FParameters>();
+	PassParameters->MaxALVCount = View.AmbientLightingVolumeViewData.TileCullingDataTextureArray->Desc.ArraySize - 1;
 	PassParameters->View												= View.ViewUniformBuffer;
 
 	// This pass writes the culling data textures, so bind the culling variant of the uniform buffer: it references dummy culling data textures instead.
@@ -1213,7 +1222,8 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 
 	const FIntPoint TileCullingDataTextureResolutionUnsafe	= FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), FIntPoint(AmbientLightingVolumeTilePixelSize, AmbientLightingVolumeTilePixelSize));
 	const FIntPoint TileCullingDataTextureResolution		= FIntPoint(FMath::Max(1, TileCullingDataTextureResolutionUnsafe.X), FMath::Max(1, TileCullingDataTextureResolutionUnsafe.Y));
-	const uint32 TileCullingDataTextureSliceCount			= AmbientLightingVolumeTileMaxInstanceCount + 1; // +1 because the first slice is the culled instance count
+	const uint32 AmbientLightingVolumeMaxPerPixel = FMath::Clamp(CVarAmbientLightingVolumeMaxPerPixel.GetValueOnRenderThread(), 1, ALV_MAX_INSTANCE_COUNT);
+	const uint32 TileCullingDataTextureSliceCount = FMath::Min(AmbientLightingVolumeTileMaxInstanceCount, AmbientLightingVolumeMaxPerPixel) + 1;
 
 	EPixelFormat TileDataFormat = PF_R8_UINT;
 	if (!UE::PixelFormat::HasCapabilities(TileDataFormat, EPixelFormatCapabilities::UAV))

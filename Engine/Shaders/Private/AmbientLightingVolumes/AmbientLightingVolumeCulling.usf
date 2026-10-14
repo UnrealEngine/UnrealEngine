@@ -9,6 +9,7 @@ float4 TopPlane;
 float4 BottomPlane;
 float4 NearPlane;
 float2 ViewToTileSpaceRatio;
+uint MaxALVCount;
 
 Buffer<float4> AmbientLightingVolumeCullingDataBuffer;
 
@@ -50,7 +51,8 @@ void AmbientLightingVolumeTiledCullingCS(uint3 DispatchThreadId : SV_DispatchThr
 	TilePlanes[3] *= -1.0f;
 
 	uint ALVCount = 0;
-	for (uint ALVIndex = 0; ALVIndex < ALVInstcount; ++ALVIndex)
+	// Visit highest priority first so lower-priority candidates can be skipped at the limit.
+	for (int ALVIndex = int(ALVInstcount) - 1; ALVIndex >= 0; --ALVIndex)
 	{
 		float4 Sphere = AmbientLightingVolumeCullingDataBuffer[ALVIndex];
 
@@ -69,7 +71,22 @@ void AmbientLightingVolumeTiledCullingCS(uint3 DispatchThreadId : SV_DispatchThr
 		{
 			AmbientLightingVolumeTileCullingDataTextureUAV[uint3(TileCoord, 1 + ALVCount)] = ALVIndex;
 			ALVCount++;
+			if (ALVCount == MaxALVCount)
+			{
+				break;
+			}
 		}
+	}
+
+	// Store low priority first so the sampling loop keeps its original blend order.
+	for (uint ListIndex = 0; ListIndex < ALVCount / 2; ++ListIndex)
+	{
+		const uint FirstSlice = 1 + ListIndex;
+		const uint LastSlice = ALVCount - ListIndex;
+		const uint FirstInstance = AmbientLightingVolumeTileCullingDataTextureUAV[uint3(TileCoord, FirstSlice)];
+		const uint LastInstance = AmbientLightingVolumeTileCullingDataTextureUAV[uint3(TileCoord, LastSlice)];
+		AmbientLightingVolumeTileCullingDataTextureUAV[uint3(TileCoord, FirstSlice)] = LastInstance;
+		AmbientLightingVolumeTileCullingDataTextureUAV[uint3(TileCoord, LastSlice)] = FirstInstance;
 	}
 
 	AmbientLightingVolumeTileCullingDataTextureUAV[uint3(TileCoord, 0)] = ALVCount;
