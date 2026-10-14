@@ -155,6 +155,20 @@ FString UNNERuntimeORTCpu::GetRuntimeName() const
 	return TEXT("NNERuntimeORTCpu");
 }
 
+const TArray<FString>& UNNERuntimeORTCpu::GetSupportedPlatforms() const
+{
+	static const TArray<FString> SupportedPlatforms =
+	{
+		TEXT("Windows"),
+		TEXT("Linux"),
+		TEXT("LinuxArm64"),
+		TEXT("Mac"),
+		TEXT("Android"),
+		TEXT("IOS")
+	};
+	return SupportedPlatforms;
+}
+
 UNNERuntimeORTCpu::ECanCreateModelCPUStatus UNNERuntimeORTCpu::CanCreateModelCPU(const TObjectPtr<UNNEModelData> ModelData) const
 {
 	check(ModelData != nullptr);
@@ -223,6 +237,12 @@ virtual void Init(TSharedRef<UE::NNERuntimeORT::Private::FEnvironment> InEnviron
 virtual FString GetRuntimeName() const override
 {
 	return TEXT("NNERuntimeORTDml");
+}
+
+virtual const TArray<FString>& GetSupportedPlatforms() const override
+{
+	static const TArray<FString> SupportedPlatforms = { TEXT("Windows") };
+	return SupportedPlatforms;
 }
 
 virtual ECanCreateModelDataStatus CanCreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const override
@@ -385,6 +405,8 @@ UNNERuntimeORTDmlProxy::UNNERuntimeORTDmlProxy()
 void UNNERuntimeORTDmlProxy::Init(TSharedRef<UE::NNERuntimeORT::Private::FEnvironment> InEnvironment, bool bInDirectMLAvailable) { Impl->Init(InEnvironment, bInDirectMLAvailable); }
 
 FString UNNERuntimeORTDmlProxy::GetRuntimeName() const { return Impl->GetRuntimeName(); }
+
+const TArray<FString>& UNNERuntimeORTDmlProxy::GetSupportedPlatforms() const { return Impl->GetSupportedPlatforms(); }
 
 UNNERuntimeORTDmlProxy::ECanCreateModelDataStatus UNNERuntimeORTDmlProxy::CanCreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const { return Impl->CanCreateModelData(FileType, FileData, AdditionalFileData, FileId, TargetPlatform); }
 TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeORTDmlProxy::CreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) { return Impl->CreateModelData(FileType, FileData, AdditionalFileData, FileId, TargetPlatform); }

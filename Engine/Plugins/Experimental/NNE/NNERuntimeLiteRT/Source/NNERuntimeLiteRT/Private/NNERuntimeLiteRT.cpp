@@ -66,6 +66,18 @@ FString UNNERuntimeLiteRT::GetRuntimeName() const
 	return TEXT("NNERuntimeLiteRT");
 }
 
+const TArray<FString>& UNNERuntimeLiteRT::GetSupportedPlatforms() const
+{
+	static const TArray<FString> SupportedPlatforms =
+	{
+		TEXT("Windows"),
+		TEXT("Android"),
+		TEXT("Linux"),
+		TEXT("LinuxArm64")
+	};
+	return SupportedPlatforms;
+}
+
 UObject* UNNERuntimeLiteRT::CreateDefaultRuntimeSettings() const
 {
 	return NewObject<UNNERuntimeLiteRTSettings>();

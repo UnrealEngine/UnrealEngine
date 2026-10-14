@@ -56,6 +56,7 @@ public class NNERuntimeRDG : ModuleRules
 			// NOTE: To add a supported platform:
 			// - either here or in a NNERuntimeRDG_*.Build.cs extension, set WITH_NNE_RUNTIME_HLSL for Game/Client target type,
 			// - set bSupportsNNEShaders=true in DataDrivenPlatformInfo.ini for the platform - shader format pair.
+			// - update UNNERuntimeRDGHlslImpl::GetSupportedPlatforms()
 			if ( Target.Platform == UnrealTargetPlatform.Win64 || 
 				 Target.Platform == UnrealTargetPlatform.Mac
 			   )

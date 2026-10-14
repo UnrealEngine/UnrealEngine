@@ -2,6 +2,7 @@
 
 #include "NNERuntimeRDGHlsl.h"
 
+#include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "Misc/SecureHash.h"
 #include "NNEHlslShadersLog.h"
 #include "NNEModelData.h"
@@ -160,10 +161,33 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			return UNNERuntimeRDGHlslImpl::ECanCreateModelDataStatus::Fail;
 #endif
 		}
+
+		void AddSupportedPlatformName(TArray<FString>& InOutArray, const FGuid& InGuid)
+		{
+			const FName& PlatformName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(InGuid).IniPlatformName;
+			if (!PlatformName.IsNone())
+			{
+				InOutArray.Add(PlatformName.ToString());
+			}
+		}
+
 	} // namespace Details
 
 } // namespace UE::NNERuntimeRDG::Private::Hlsl
 
+const TArray<FString>& UNNERuntimeRDGHlslImpl::GetSupportedPlatforms() const
+{
+	static const TArray<FString> SupportedPlatforms = []()
+		{
+			using UE::NNERuntimeRDG::Private::Hlsl::Details::AddSupportedPlatformName;
+
+			TArray<FString> Result = { TEXT("Windows"), TEXT("Mac") };
+			AddSupportedPlatformName(Result, FGuid(TEXT("B67DD9C677694FD5B2B0C8BFE0C1C673")));
+			AddSupportedPlatformName(Result, FGuid(TEXT("CCF05903822B47E1B2236A28DFD78817")));
+			return Result;
+		}();
+	return SupportedPlatforms;
+}
 
 UNNERuntimeRDGHlslImpl::ECanCreateModelDataStatus UNNERuntimeRDGHlslImpl::CanCreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const
 {

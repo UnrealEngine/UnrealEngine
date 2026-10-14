@@ -194,6 +194,12 @@ FString UNNERuntimeCoreML::GetRuntimeName() const
 	return TEXT("NNERuntimeCoreML");
 }
 
+const TArray<FString>& UNNERuntimeCoreML::GetSupportedPlatforms() const
+{
+	static const TArray<FString> SupportedPlatforms = { TEXT("IOS"), TEXT("Mac") };
+	return SupportedPlatforms;
+}
+
 UNNERuntimeCoreMLCpuGpu::ECanCreateModelCPUStatus UNNERuntimeCoreMLCpuGpu::CanCreateModelCPU(const TObjectPtr<UNNEModelData> ModelData) const
 {
 	return UE::NNERuntimeCoreML::Private::Details::CanCreateModel(ModelData, GetRuntimeName());

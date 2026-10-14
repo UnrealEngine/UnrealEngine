@@ -18,6 +18,7 @@
 #include "IREECompilerRDG.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
+#include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
 #include "NNE.h"
@@ -142,6 +143,15 @@ namespace UE::NNERuntimeIREE::Private
 		return ShaderPlatforms;
 	}
 
+	void AddSupportedPlatformName(TArray<FString>& InOutArray, const FGuid& InGuid)
+	{
+		const FName& PlatformName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(InGuid).IniPlatformName;
+		if (!PlatformName.IsNone())
+		{
+			InOutArray.Add(PlatformName.ToString());
+		}
+	}
+
 	bool DoesArchitectureMatch(const FString& InArchitecture)
 	{
 		if (InArchitecture.IsEmpty())
@@ -227,6 +237,22 @@ void UNNERuntimeIREECpu::Init(TSharedRef<UE::NNERuntimeIREE::Private::FEnvironme
 FString UNNERuntimeIREECpu::GetRuntimeName() const
 {
 	return TEXT("NNERuntimeIREECpu");
+}
+
+const TArray<FString>& UNNERuntimeIREECpu::GetSupportedPlatforms() const
+{
+	static const TArray<FString> SupportedPlatforms = []()
+		{
+			using UE::NNERuntimeIREE::Private::AddSupportedPlatformName;
+
+			TArray<FString> Result = { TEXT("Windows"), TEXT("Linux"), TEXT("Mac") };
+			AddSupportedPlatformName(Result, FGuid(TEXT("B67DD9C677694FD5B2B0C8BFE0C1C673")));
+			AddSupportedPlatformName(Result, FGuid(TEXT("5636FBC1D2B54F62AC8E7D4FB184B45A")));
+			AddSupportedPlatformName(Result, FGuid(TEXT("B596CE6FD8324A9C84E9F88021322535")));
+			AddSupportedPlatformName(Result, FGuid(TEXT("CCF05903822B47E1B2236A28DFD78817")));
+			return Result;
+		}();
+	return SupportedPlatforms;
 }
 
 UNNERuntimeIREECpu::ECanCreateModelDataStatus UNNERuntimeIREECpu::CanCreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const
@@ -627,6 +653,21 @@ int32 UNNERuntimeIREERdg::Version = 0x00000007; // Increment each time iree comp
 FString UNNERuntimeIREERdg::GetRuntimeName() const
 {
 	return TEXT("NNERuntimeIREERdg");
+}
+
+const TArray<FString>& UNNERuntimeIREERdg::GetSupportedPlatforms() const
+{
+	static const TArray<FString> SupportedPlatforms = []()
+		{
+			using UE::NNERuntimeIREE::Private::AddSupportedPlatformName;
+
+			TArray<FString> Result = { TEXT("Windows"), TEXT("Linux"), TEXT("Mac") };
+			AddSupportedPlatformName(Result, FGuid(TEXT("B67DD9C677694FD5B2B0C8BFE0C1C673")));
+			AddSupportedPlatformName(Result, FGuid(TEXT("5636FBC1D2B54F62AC8E7D4FB184B45A")));
+			AddSupportedPlatformName(Result, FGuid(TEXT("CCF05903822B47E1B2236A28DFD78817")));
+			return Result;
+		}();
+	return SupportedPlatforms;
 }
 
 UNNERuntimeIREERdg::ECanCreateModelDataStatus UNNERuntimeIREERdg::CanCreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const
