@@ -38,6 +38,19 @@ BEGIN_DEFINE_SPEC(FMCPClientToolsetSpec,
 		return Schema.GetJsonObject();
 	}
 
+	static TSharedPtr<FJsonObject> ToolAnnotations(const UE::ToolsetRegistry::FToolsetJsonSchema& Schema, int32 Index)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Tools = nullptr;
+		const TSharedPtr<FJsonObject>* Annotations = nullptr;
+		if (!Schema.IsEmpty() && Schema.GetJsonObject()->TryGetArrayField(TEXT("tools"), Tools)
+			&& Tools->IsValidIndex(Index)
+			&& (*Tools)[Index]->AsObject()->TryGetObjectField(TEXT("annotations"), Annotations))
+		{
+			return *Annotations;
+		}
+		return nullptr;
+	}
+
 	// Convenience: build an MCP-style tool descriptor `{name, inputSchema:{...extras}, execution:{}}`
 	// for the schema-stripping tests.
 	static TSharedPtr<FJsonValue> MakeToolWithSchemaExtras(const FString& Name)
@@ -983,6 +996,44 @@ void FMCPClientToolsetSpec::Define()
 			bool bHasCollision = true; // starts true so the assertion below proves it was cleared
 			FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), TEXT("desc"), FString(), Tools, &bHasCollision);
 			TestFalse(TEXT("no collision reported"), bHasCollision);
+		});
+
+		It(TEXT("derives accessMode from the MCP hints unless the server declares one"), [this]()
+		{
+			struct FCase { const TCHAR* Annotations; const TCHAR* Expected; };
+			const FCase Cases[] = {
+				{ nullptr, TEXT("execute") },
+				{ TEXT("{\"readOnlyHint\":true}"), TEXT("read") },
+				{ TEXT("{\"readOnlyHint\":true,\"destructiveHint\":true}"), TEXT("read") },
+				{ TEXT("{\"destructiveHint\":false}"), TEXT("write") },
+				{ TEXT("{\"readOnlyHint\":false,\"destructiveHint\":true}"), TEXT("execute") },
+				{ TEXT("{\"readOnlyHint\":true,\"accessMode\":\"write\"}"), TEXT("write") },
+			};
+			TArray<TSharedPtr<FJsonValue>> Tools;
+			TArray<TSharedPtr<FJsonObject>> ServerAnnotations;
+			for (const FCase& Case : Cases)
+			{
+				TSharedPtr<FJsonValue> Tool = MakeToolWithSchemaExtras(TEXT("tool"));
+				if (Case.Annotations)
+				{
+					ServerAnnotations.Add(ParseObject(Case.Annotations));
+					Tool->AsObject()->SetObjectField(TEXT("annotations"), ServerAnnotations.Last());
+				}
+				Tools.Add(Tool);
+			}
+
+			const UE::ToolsetRegistry::FToolsetJsonSchema Schema =
+				FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), TEXT("desc"), FString(), Tools);
+
+			for (int32 Index = 0; Index < UE_ARRAY_COUNT(Cases); ++Index)
+			{
+				const FString What = Cases[Index].Annotations ? Cases[Index].Annotations : TEXT("no annotations");
+				const TSharedPtr<FJsonObject> Annotations = ToolAnnotations(Schema, Index);
+				if (!TestTrue(What + TEXT(": annotations present"), Annotations.IsValid())) { continue; }
+				TestEqual(What, Annotations->GetStringField(TEXT("accessMode")), Cases[Index].Expected);
+			}
+			TestTrue(TEXT("readOnlyHint kept"), ToolAnnotations(Schema, 1)->GetBoolField(TEXT("readOnlyHint")));
+			TestFalse(TEXT("server's annotations left unchanged"), ServerAnnotations[0]->HasField(TEXT("accessMode")));
 		});
 	});
 

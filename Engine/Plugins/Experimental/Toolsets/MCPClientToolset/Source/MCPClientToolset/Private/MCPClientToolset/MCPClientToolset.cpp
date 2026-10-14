@@ -36,6 +36,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "MCPClientToolset/MCPClientToolsetLog.h"
+#include "ToolsetRegistry/ToolAccessMode.h"
 
 #include <atomic>
 
@@ -1438,6 +1439,27 @@ UE::ToolsetRegistry::FToolsetJsonSchema FMCPClientToolset::BuildSchemaFromMCPToo
 
 		// Strip top-level tool fields the backend's Pydantic model marks as extra_forbidden.
 		Tool->Values.Remove(TEXT("execution"));
+
+		// Keep an accessMode the server declares. Otherwise derive one from the MCP hints, which
+		// describe a tool with no hints as one that writes and can destroy data.
+		TSharedPtr<FJsonObject> Annotations = MakeShared<FJsonObject>();
+		const TSharedPtr<FJsonObject>* ServerAnnotations = nullptr;
+		if (Tool->TryGetObjectField(TEXT("annotations"), ServerAnnotations) && ServerAnnotations && ServerAnnotations->IsValid())
+		{
+			Annotations->Values = (*ServerAnnotations)->Values;
+		}
+		if (!Annotations->HasField(TEXT("accessMode")))
+		{
+			bool bReadOnly = false;
+			bool bDestructive = true;
+			Annotations->TryGetBoolField(TEXT("readOnlyHint"), bReadOnly);
+			Annotations->TryGetBoolField(TEXT("destructiveHint"), bDestructive);
+			const EToolAccessMode AccessMode = bReadOnly ? EToolAccessMode::Read
+				: bDestructive ? EToolAccessMode::Execute
+				: EToolAccessMode::Write;
+			Annotations->SetStringField(TEXT("accessMode"), UE::ToolsetRegistry::ToAccessModeString(AccessMode));
+		}
+		Tool->SetObjectField(TEXT("annotations"), Annotations);
 
 		// Strip fields from inputSchema / outputSchema that the backend rejects.
 		static const TCHAR* SchemaFields[]         = { TEXT("inputSchema"), TEXT("outputSchema") };
