@@ -2009,7 +2009,7 @@ FString FShaderLibraryNameInfo::GetTypeInfoFilename() const
 }
 
 // Grammar after the prefix: <int|name>[ondemand|optional|iad|fatiad]...[-<postfix>]...[-<platform>]. Postfix segments are not part of the suffix.
-// This extends FGenericPlatformMisc::GetPakchunkIndexFromPakFile, which trims only ondemand/optional, so a named iad pakchunk resolves at runtime only if the chunk name mapping or Core knows the iad form.
+// This mirrors the grammar of FGenericPlatformMisc::GetPakchunkIndexFromPakFile, and additionally returns the stripped markers as the suffix.
 // Named pakchunks carry no numeric ID, so the caller seeds InOutChunkId with the resolved ID (pak chunk index at runtime, assigner chunk ID at stage); the parse fails if it is INDEX_NONE.
 // Markers are matched at the end of the name without validation, so a chunk name that itself ends in a marker word (e.g. "pakchunkTriad") parses as a suffixed chunk. The chunk assigner must not emit such names.
 // A chunk name must not start with a digit either: the leading digit run is read as the numeric chunk id here and in Core, so "pakchunk3DAssets" is chunk 3 with suffix "DAssets".

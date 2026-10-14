@@ -48,11 +48,16 @@ TEST_CASE_NAMED(FGenericPlatformMiscTest, "System::Core::GenericPlatform::Misc",
 		CHECK(13 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("Testondemand-Windows")));
 		CHECK(13 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("Testondemandoptional-Windows")));
 		CHECK(13 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("-Test-optional-Windows")));
+		// iad/fatiad containers resolve to the chunk they were pulled out of.
+		CHECK(13 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("Testiad-Windows")));
+		CHECK(13 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("Testfatiad-Windows")));
+		CHECK(13 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("Testiadondemand-Windows")));
 		// Unknown name has no mapping.
 		CHECK(INDEX_NONE == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("BattleRoyale-Windows")));
 		// Numeric identifiers never consult the lookup, including with markers.
 		CHECK(7 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("7-Windows")));
 		CHECK(7 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("7optional-Windows")));
+		CHECK(7 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("7iad-Windows")));
 	}
 
 	SECTION("Parse named pakchunk index with an explicit resolver")
@@ -81,6 +86,8 @@ TEST_CASE_NAMED(FGenericPlatformMiscTest, "System::Core::GenericPlatform::Misc",
 		CHECK(13 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("Testondemand-epic"), Resolver));
 		CHECK(13 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("Testondemand-high-Windows"), Resolver));
 		CHECK(INDEX_NONE == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("BattleRoyale"), Resolver));
+		CHECK(13 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("Testiad-Windows"), Resolver));
+		CHECK(13 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("Testfatiad-Windows"), Resolver));
 		CHECK(100 == FGenericPlatformMisc::GetPakchunkIndexFromPakFile(Prefix + TEXT("100fatiad-Windows"), Resolver));
 	}
 }

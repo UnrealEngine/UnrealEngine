@@ -2426,7 +2426,7 @@ int32 FGenericPlatformMisc::GetPakchunkIndexFromPakFile(FStringView InFilename, 
 	}
 
 	// Filename grammar after the "pakchunk" prefix:
-	//     <int|name>[ondemand|optional]...[-<platform>]
+	//     <int|name>[ondemand|optional|iad|fatiad]...[-<platform>]
 	// The identifier is either a plain integer chunk index or a named chunk that resolves back to
 	// its index via the reverse lookup. The delimiter is no longer used to flag named chunks, so the
 	// name doesn't have to start with it - though the legacy "-Name-" wrapped form is still accepted
@@ -2447,11 +2447,11 @@ int32 FGenericPlatformMisc::GetPakchunkIndexFromPakFile(FStringView InFilename, 
 		Identifier.LeftInline(PlatformSeparator);
 	}
 
-	// Trim the "ondemand"/"optional" markers, which can stack in any order (e.g. "ondemandoptional").
+	// Trim the container markers, which can stack in any order (e.g. "ondemandoptional").
 	for (bool bTrimmed = true; bTrimmed; )
 	{
 		bTrimmed = false;
-		for (const FStringView Marker : { TEXTVIEW("optional"), TEXTVIEW("ondemand") })
+		for (const FStringView Marker : { TEXTVIEW("optional"), TEXTVIEW("ondemand"), TEXTVIEW("fatiad"), TEXTVIEW("iad") })
 		{
 			if (Identifier.EndsWith(Marker))
 			{
