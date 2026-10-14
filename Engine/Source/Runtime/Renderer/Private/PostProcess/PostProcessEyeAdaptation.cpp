@@ -519,7 +519,6 @@ bool IsAutoExposureDebugMode(const FViewInfo& View)
 
 		EngineShowFlags.VisualizeDistanceFieldAO ||
 		EngineShowFlags.VisualizeVolumetricCloudConservativeDensity ||
-		EngineShowFlags.VisualizeVolumetricCloudEmptySpaceSkipping ||
 		EngineShowFlags.CollisionVisibility ||
 		EngineShowFlags.CollisionPawn ||
 		!EngineShowFlags.PostProcessing;

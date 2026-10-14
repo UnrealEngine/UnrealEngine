@@ -7602,21 +7602,6 @@ void UMaterialExpressionAbsorptionMediumMaterialOutput::Build(MIR::FEmitter& Em)
 	Em.SetCustomOutputs(TEXTVIEW("AbsorptionMediumMaterialOutput"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
-void UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::Build(MIR::FEmitter& Em)
-{
-	FValueRef InputValue = Em.CastToFloat(Em.InputDefaultFloat(&ContainsMatter, 1.0f), 1);
-	if (FValueRef ErrorValue = Em.CheckMaterialDomainIsAnyOf({ MD_Volume }))
-	{
-		// This node has no output pins to forward the error through: flow it out of the custom
-		// output slot instead, so it reports when the custom output is analyzed.
-		InputValue = ErrorValue;
-	}
-	Em.SetCustomOutputs(TEXTVIEW("VolumetricCloudEmptySpaceSkippingOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerPixel, [](MIR::FModule& Module)
-	{
-		Module.AddEnvironmentDefine(TEXT("MATERIAL_VOLUMETRIC_CLOUD_EMPTY_SPACE_SKIPPING_OUTPUT"));
-	});
-}
-
 void UMaterialExpressionDecalDerivative::Build(MIR::FEmitter& Em)
 {
 	UE_MIR_CHECK(Em, Em.CheckMaterialDomainIsAnyOf({ MD_DeferredDecal }));

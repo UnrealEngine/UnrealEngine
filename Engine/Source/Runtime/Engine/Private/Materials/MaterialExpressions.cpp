@@ -22681,7 +22681,7 @@ void UMaterialExpressionVolumetricAdvancedMaterialInput::GetCaption(TArray<FStri
 // UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput
 ///////////////////////////////////////////////////////////////////////////////
 
-UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput(const FObjectInitializer& ObjectInitializer)
+UDEPRECATED_MaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::UDEPRECATED_MaterialExpressionVolumetricCloudEmptySpaceSkippingOutput(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 #if WITH_EDITOR
@@ -22689,98 +22689,22 @@ UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::UMaterialExpressionV
 #endif
 }
 
-#if WITH_EDITOR
-
-int32 UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	int32 CodeInput = INDEX_NONE;
-
-	if (OutputIndex == 0)
-	{
-		CodeInput = ContainsMatter.IsConnected() ? ContainsMatter.Compile(Compiler) : Compiler->Constant(1.0f);
-	}
-
-	return Compiler->CustomOutput(this, OutputIndex, CodeInput);
-}
-
-void UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(FString("Volumetric Cloud Empty Space Skipping Output <Experimental>"));
-}
-
-EMaterialValueType UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::GetOutputValueType(int32 OutputIndex)
-{
-	return MCT_Float1;
-}
-
-#endif // WITH_EDITOR
-
-int32 UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::GetNumOutputs() const
-{
-	return 1;
-}
-
-FString UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::GetFunctionName() const
+FString UDEPRECATED_MaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::GetFunctionName() const
 {
 	return TEXT("GetVolumetricCloudEmptySpaceSkippingOutput");
 }
-
-FString UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::GetDisplayName() const
-{
-	return TEXT("Volumetric Cloud Empty Space Skipping Output");
-}
-
 
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionVolumetricCloudEmptySpaceSkippingInput
 ///////////////////////////////////////////////////////////////////////////////
 
-UMaterialExpressionVolumetricCloudEmptySpaceSkippingInput::UMaterialExpressionVolumetricCloudEmptySpaceSkippingInput(const FObjectInitializer& ObjectInitializer)
+UDEPRECATED_MaterialExpressionVolumetricCloudEmptySpaceSkippingInput::UDEPRECATED_MaterialExpressionVolumetricCloudEmptySpaceSkippingInput(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 #if WITH_EDITORONLY_DATA
-	bShowOutputNameOnPin = true;
-
 	Outputs.Reset();
-	Outputs.Add(FExpressionOutput(TEXT("Sphere Center")));
-	Outputs.Add(FExpressionOutput(TEXT("Sphere Radius")));
 #endif
 }
-
-#if WITH_EDITOR
-void UMaterialExpressionVolumetricCloudEmptySpaceSkippingInput::GetCaption(TArray<FString>& OutCaptions) const
-{
-	OutCaptions.Add(TEXT("Volumetric Cloud Empty Space Skipping Input <Experimental>"));
-}
-
-void UMaterialExpressionVolumetricCloudEmptySpaceSkippingInput::GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip)
-{
-	if (OutputIndex == 0)
-	{
-		OutToolTip.Add(TEXT("The position of the center of the spherical area considered for empty space skipping. When evaluating cloud for empty space skipping, this output returns the same as the WorldPosition node."));
-		return;
-	}
-	else if (OutputIndex == 1)
-	{
-		OutToolTip.Add(TEXT("The radius of the spherical area considered for empty space skipping."));
-		return;
-	}
-	Super::GetConnectorToolTip(InputIndex, OutputIndex, OutToolTip);
-}
-
-EMaterialValueType UMaterialExpressionVolumetricCloudEmptySpaceSkippingInput::GetInputValueType(int32 InputIndex)
-{
-	if (InputIndex == 0)
-	{
-		return MCT_Float3;
-	}
-	else if (InputIndex == 1)
-	{
-		return MCT_Float1;
-	}
-	return MCT_Unknown;
-}
-#endif // WITH_EDITOR
 
 
 ///////////////////////////////////////////////////////////////////////////////
