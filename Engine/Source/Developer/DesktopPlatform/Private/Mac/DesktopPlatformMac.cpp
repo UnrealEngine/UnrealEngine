@@ -12,6 +12,7 @@
 #include "Misc/Guid.h"
 #include "HAL/FileManager.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#include <sys/sysctl.h>
 
 #define LOCTEXT_NAMESPACE "DesktopPlatform"
 
@@ -209,7 +210,7 @@ private:
 
 - (id)initWithFrame: (NSRect)frameRect
 {
-	[super initWithFrame: frameRect];
+	self = [super initWithFrame: frameRect];
 
 	CancelButton = [[NSButton alloc] initWithFrame: NSMakeRect(10, 10, 80, 24)];
 	[CancelButton setTitle: @"Cancel"];
@@ -670,6 +671,21 @@ FString FDesktopPlatformMac::GetUserTempPath()
 
 FString FDesktopPlatformMac::GetOidcTokenExecutableFilename(const FString& RootDir) const
 {
-	return FPaths::ConvertRelativePathToFull(RootDir / TEXT("Engine/Binaries/DotNET/OidcToken/osx-x64/OidcToken"));
+	const FString OidcTokenDir = FPaths::ConvertRelativePathToFull(RootDir / TEXT("Engine/Binaries/DotNET/OidcToken"));
+
+	// Prefer the binary matching the host CPU. Apple Silicon without Rosetta installed cannot run the x64 build at all.
+	int32 bIsAppleSilicon = 0;
+	size_t AppleSiliconSize = sizeof(bIsAppleSilicon);
+	if (sysctlbyname("hw.optional.arm64", &bIsAppleSilicon, &AppleSiliconSize, nullptr, 0) == 0 && bIsAppleSilicon != 0)
+	{
+		// Fall back to x64 if this build didn't stage an arm64 OidcToken.
+		const FString Arm64Filename = OidcTokenDir / TEXT("osx-arm64/OidcToken");
+		if (IFileManager::Get().FileExists(*Arm64Filename))
+		{
+			return Arm64Filename;
+		}
+	}
+
+	return OidcTokenDir / TEXT("osx-x64/OidcToken");
 }
 #undef LOCTEXT_NAMESPACE
