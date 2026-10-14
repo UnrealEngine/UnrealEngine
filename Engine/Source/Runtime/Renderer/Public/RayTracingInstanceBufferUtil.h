@@ -40,6 +40,12 @@ struct FRayTracingInstanceBufferBuildParams
 	const FRayTracingCullingParameters* CullingParameters = nullptr;
 	uint32 BaseOutputInstanceIndex = 0; // Ignored when bCompactOutput is true
 	bool bCompactOutput = false;
+
+	// Range reserved at the end of the output buffer for instances whose existence is only known on the GPU.
+	FRDGBufferUAVRef AppendInstanceAllocatorUAV = nullptr;
+	uint32 AppendBaseOutputInstanceIndex = 0; // Ignored when bCompactOutput is true
+	uint32 MaxAppendInstances = 0;
+
 	FRDGBufferUAVRef OutputStatsUAV = nullptr;
 	uint32 OutputStatsOffset = 0;
 	ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute;

@@ -286,7 +286,9 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 			const uint32 NumNaniteInstances = GetNumNaniteInstances(LayerView);
 			checkf(NumNaniteInstances == 0 || bNaniteRayTracingCLAS, TEXT("Nanite instances are only expected when using CLAS mode."));
 
-			const uint32 NumTLASInstances = LayerView.InstanceBufferBuilder.GetMaxNumInstances() + NumNaniteInstances;
+			const uint32 NumAppendInstances = NumNaniteInstances > 0 ? Nanite::GRayTracingManager.GetNumAppendInstances() : 0;
+			
+			const uint32 NumTLASInstances = LayerView.InstanceBufferBuilder.GetMaxNumInstances() + NumNaniteInstances + NumAppendInstances;
 
 			LayerView.MaxNumInstances = NumTLASInstances;
 
@@ -339,9 +341,16 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 
 				LayerView.InstanceBuffer = GraphBuilder.CreateBuffer(InstanceBufferDesc, TEXT("FRayTracingScene::InstanceBuffer"));
 
-				if (bCompactInstanceBuffer && !GRHIGlobals.RayTracing.SupportsBuildTopLevelAccelerationStructureIndirect)
+				// Two cases leave slots of the built range unwritten and so require a clear:
+				// - compaction without indirect build support, where only active instances are written;
+				// - an append range, of which only the instances the GPU produced this frame are written.
+				// A non-compacted build covers the whole allocated range, so stale descriptors would otherwise end up in the TLAS.
+				const bool bClearInstanceBuffer = bCompactInstanceBuffer
+					? !GRHIGlobals.RayTracing.SupportsBuildTopLevelAccelerationStructureIndirect
+					: NumAppendInstances > 0;
+
+				if (bClearInstanceBuffer)
 				{
-					// when the platform doesn't support indirect builds we need to clear the instance buffer since only active instances will be written
 					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(LayerView.InstanceBuffer), 0, ComputePassFlags);
 				}
 			}
@@ -419,6 +428,19 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 				BuildParams.OutputStatsOffset = OutputStatsOffset;
 				BuildParams.ComputePassFlags = ComputePassFlags;
 
+				if (NumAppendInstances > 0)
+				{
+					FRDGBufferRef AppendInstanceAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("FRayTracingScene::AppendInstanceAllocator"));
+
+					BuildParams.AppendInstanceAllocatorUAV = GraphBuilder.CreateUAV(AppendInstanceAllocator);
+					BuildParams.MaxAppendInstances = NumAppendInstances;
+
+					// The append range starts where the deterministic range of every stream ends.
+					BuildParams.AppendBaseOutputInstanceIndex = LayerView.InstanceBufferBuilder.GetMaxNumInstances() + NumNaniteInstances;
+
+					AddClearUAVPass(GraphBuilder, BuildParams.AppendInstanceAllocatorUAV, 0, ComputePassFlags);
+				}
+
 				if (LayerView.InstanceBufferBuilder.GetMaxNumInstances() > 0)
 				{
 					LayerView.InstanceBufferBuilder.FillRayTracingInstanceUploadBuffer(GraphBuilder);
@@ -435,7 +457,8 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 					Nanite::GRayTracingManager.AddInstancesToScene(
 						GraphBuilder,
 						*LayerView.NaniteInstanceStreamData,
-						BuildParams);
+						BuildParams,
+						SceneUniformBuffer);
 				}
 			}
 			else
@@ -917,14 +940,12 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 
 					FLayerView& LayerView = Layer.Views[*CurrentViewIndex];
 
-					const uint32 LayerViewNumTLASInstances = LayerView.InstanceBufferBuilder.GetMaxNumInstances() + GetNumNaniteInstances(LayerView);
-
 					// Offset must use the slot recorded at enqueue time (RecordedView.ViewIndex) 
 					// since view slots are recycled and this view may sit somewhere else now.
 					const uint32 StatsOffset = LayerIndex * ReadbackData.MaxNumViews + uint32(RecordedView.ViewIndex);
-					LayerView.NumActiveInstances = FMath::Min(ReadbackBufferPtr[StatsOffset], LayerViewNumTLASInstances);
+					LayerView.NumActiveInstances = FMath::Min(ReadbackBufferPtr[StatsOffset], LayerView.MaxNumInstances);
 
-					TotalNumTLASInstances += LayerViewNumTLASInstances;
+					TotalNumTLASInstances += LayerView.MaxNumInstances;
 					TotalNumActiveInstances += LayerView.NumActiveInstances;
 				}
 			}

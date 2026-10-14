@@ -834,6 +834,7 @@ RWStructuredBuffer<GPU_VIRTUAL_ADDRESS> RWDstAddresses;
 
 RWByteAddressBuffer RWBLASCacheRequest;
 RWByteAddressBuffer RWBLASData;
+RWByteAddressBuffer RWResourceData;
 
 StructuredBuffer<FNaniteRayTracingASCacheEntry> BLASCacheAllocationTable;
 RWStructuredBuffer<FNaniteRayTracingASCacheMetadata> RWBLASCacheMetadata;
@@ -860,6 +861,17 @@ void AllocateBLASCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 	const uint BuildIndex = ExistingBLASData.AllocationIndex;
 
 	const FNaniteRayTracingASCacheEntry CacheEntry = BLASCacheAllocationTable[CacheIndex];
+
+	BRANCH
+	if (BuildIndex != NANITE_RAYTRACING_AS_UNUSED_INDEX)
+	{
+		const uint PartIndex = RequestData.BLASDataIndex - RequestData.BaseBLASDataIndex;
+		const uint NumBLASOffset = RootPageIndex * uint(sizeof(FNaniteRayTracingResourceData)) + NANITE_RAYTRACING_RESOURCE_NUM_BLAS_OFFSET;
+
+		// Currently we store the highest BLAS index active in the current cut for this resource.
+		// TODO: Maintain compacted list of active BLAS for this resource instead.
+		RWResourceData.InterlockedMax(NumBLASOffset, PartIndex + 1);
+	}
 
 	if (BuildIndex == NANITE_RAYTRACING_AS_UNUSED_INDEX)
 	{

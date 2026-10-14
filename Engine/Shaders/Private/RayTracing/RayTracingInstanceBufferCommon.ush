@@ -52,6 +52,12 @@ uint NumInstanceDescriptors;
 // shared counter instead.
 uint BaseOutputInstanceIndex;
 
+// Append range. Instances whose existence is only known on the GPU have no CPU assigned output slot, 
+// so they claim one from a counter based at the end of every stream's deterministic range.
+uint AppendBaseOutputInstanceIndex;
+uint MaxAppendInstances;
+RWStructuredBuffer<uint> RWAppendInstanceAllocator;
+
 float3 PreViewTranslationHigh;
 float3 PreViewTranslationLow;
 
@@ -223,6 +229,32 @@ void AllocateRayTracingInstanceOutputSlot(inout FRayTracingInstanceDescriptor In
 		InputDesc.OutputDescriptorIndex = CompactedIndex;
 #	endif // COMPACT_OUTPUT
 #endif // OUTPUT_STATS
+}
+
+// Allocates an output slot for an instance that has no CPU assigned one.
+// Returns false when the append budget is exhausted, in which case the instance must be dropped for the frame.
+bool AllocateRayTracingAppendInstanceOutputSlot(inout FRayTracingInstanceDescriptor InputDesc)
+{
+	uint AppendIndex;
+	InterlockedAdd(RWAppendInstanceAllocator[0], 1, AppendIndex);
+
+	if (AppendIndex >= MaxAppendInstances)
+	{
+		return false;
+	}
+
+	// Only allocate an actual output slot for instances within the append budget,
+	// otherwise the instance count used for indirect TLAS build would result in builder reading OOB or uninitialised descriptors
+	AllocateRayTracingInstanceOutputSlot(InputDesc);
+
+#if COMPACT_OUTPUT
+	// When compacting, the shared counter is also what places the instance (see AllocateRayTracingInstanceOutputSlot(...) above), 
+	// so appended instances go through it rather than around it and stay contiguous with the rest.
+#else // !COMPACT_OUTPUT
+	InputDesc.OutputDescriptorIndex = AppendBaseOutputInstanceIndex + AppendIndex;
+#endif // !COMPACT_OUTPUT
+
+	return true;
 }
 
 void WriteRayTracingInstance(FRayTracingInstanceDescriptor InputDesc, float3x4 LocalToTranslatedWorld, uint2 BlasAddress, bool bCulled, bool bGPUScene)
