@@ -3,6 +3,7 @@
 #include "EditorDomain/EditorDomainArchive.h"
 
 #include "Algo/BinarySearch.h"
+#include "Async/UniqueLock.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ContainersFwd.h"
 #include "Containers/StringView.h"
@@ -20,7 +21,6 @@
 #include "Memory/SharedBuffer.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/PackageSegment.h"
-#include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "Serialization/CompactBinary.h"
@@ -335,7 +335,7 @@ void FEditorDomainPackageSegments::OnRecordRequestComplete(UE::DerivedData::FCac
 			bool bRegisterSuccessful = false;
 			bool bEditorDomainAvailable = false;
 			{
-				FScopeLock DomainScopeLock(&EditorDomainLocks->Lock);
+				UE::TUniqueLock DomainScopeLock(EditorDomainLocks->Lock);
 				if (EditorDomainLocks->Owner)
 				{
 					bEditorDomainAvailable = true;
@@ -374,7 +374,7 @@ void FEditorDomainPackageSegments::OnRecordRequestComplete(UE::DerivedData::FCac
 		NewAsyncSource == ESource::Segments ? TEXT("EditorDomain") : TEXT("WorkspaceDomain"), *PackagePath.GetDebugName());
 	if (NewAsyncSource == ESource::Uninitialized)
 	{
-		FScopeLock DomainScopeLock(&EditorDomainLocks->Lock);
+		UE::TUniqueLock DomainScopeLock(EditorDomainLocks->Lock);
 		if (EditorDomainLocks->Owner)
 		{
 			if (PackageSource->Source == FEditorDomain::EPackageSource::Editor)
