@@ -222,7 +222,7 @@ UNetEntityFactory::FInstantiateResult UNetEntityFactory::InstantiateReplicatedOb
 						verse::replication_component* ChildRepComp = ChildEntity->GetComponentByType<verse::replication_component>();
 					
 						// If they don't have a component we can assume the entity is replicated.
-						if (ChildRepComp == nullptr || ChildRepComp->IsReplicationEnabled() == false)
+						if (ChildRepComp == nullptr || ChildRepComp->IsReplicationEnabled() == true)
 						{
 							ReplicatedChildEntities.Emplace(ChildEntity);
 						}
