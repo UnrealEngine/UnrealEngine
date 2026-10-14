@@ -409,7 +409,7 @@ namespace UnrealBuildTool
 			// translation units that would ask.
 			if (PrivateDependencyModules == null || PrivateIncludePathModules == null)
 			{
-				return Array.Empty<UEBuildModule>();
+				return [];
 			}
 
 			Dictionary<UEBuildModule, bool> ModuleToIncludePathsOnlyFlag = new Dictionary<UEBuildModule, bool>();
@@ -1563,7 +1563,7 @@ namespace UnrealBuildTool
 				return new[] { ModuleApiDefine + "=" };
 			}
 
-			return Array.Empty<string>();
+			return [];
 		}
 
 		/// <summary>

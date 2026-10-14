@@ -458,7 +458,7 @@ namespace UnrealBuildTool
 						return new string[] { ".sym", ".debug" };
 					}
 			}
-			return Array.Empty<string>();
+			return [];
 		}
 
 		/// <summary>

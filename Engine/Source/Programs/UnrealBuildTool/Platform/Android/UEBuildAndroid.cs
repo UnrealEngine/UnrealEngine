@@ -178,12 +178,6 @@ namespace UnrealBuildTool
 			Target.bCompileRecast = true;
 			Target.bCompileISPC = true;
 
-			// disable plugins by architecture (if we are compiling for multiple architectures, we still need to disable the plugin for all architectures)
-			if (Target.Architectures.Contains(UnrealArch.Arm64) && Target.Name != "UnrealHeaderTool")
-			{
-				Target.DisablePlugins.AddRange(Array.Empty<string>());
-			}
-
 			if (Target.StaticAllocator == StaticAllocatorType.None)
 			{
 				Target.StaticAllocator = StaticAllocatorType.Binned3;
@@ -266,7 +260,7 @@ namespace UnrealBuildTool
 
 		public override string[] GetDebugInfoExtensions(ReadOnlyTargetRules InTarget, UEBuildBinaryType InBinaryType)
 		{
-			return Array.Empty<string>();
+			return [];
 		}
 
 		public override void FindAdditionalBuildProductsToClean(ReadOnlyTargetRules Target, List<FileReference> FilesToDelete, List<DirectoryReference> DirectoriesToDelete)

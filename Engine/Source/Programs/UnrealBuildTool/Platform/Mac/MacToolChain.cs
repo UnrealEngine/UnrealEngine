@@ -423,7 +423,7 @@ namespace UnrealBuildTool
 				LinkAllFiles(LinkEnvironment, true, Graph);
 			}
 
-			return Array.Empty<FileItem>();
+			return [];
 		}
 
 		public override FileItem? LinkFiles(LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder Graph)
@@ -921,7 +921,7 @@ namespace UnrealBuildTool
 
 				foreach (KeyValuePair<FileReference, BuildProductType> BuildProductPair in BuildProductsArray)
 				{
-					string[] DebugExtensions = Array.Empty<string>();
+					string[] DebugExtensions = [];
 					switch (BuildProductPair.Value)
 					{
 						case BuildProductType.Executable:

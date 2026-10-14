@@ -2350,7 +2350,7 @@ namespace UnrealBuildTool
 				FileReference PrivateDefinitionsFile = FileReference.Combine(IntermediateDirectory, PrivateDefinitionsName);
 				{
 					StringBuilder Writer = new();
-					WriteDefinitions("Definitions", Array.Empty<string>(), CompileEnvironment.Definitions, Array.Empty<string>(), Writer);
+					WriteDefinitions("Definitions", [], CompileEnvironment.Definitions, [], Writer);
 					CompileEnvironment.Definitions.Clear();
 
 					FileItem PrivateDefinitionsFileItem = Graph.CreateIntermediateTextFile(PrivateDefinitionsFile, Writer.ToString());
@@ -3271,7 +3271,7 @@ namespace UnrealBuildTool
 			FileItem[] Files = FindInputFilesFromDirectory(Directory, new InputFileCollection(), out bIgnoreFileFound, Logger);
 			if (bIgnoreFileFound)
 			{
-				return Array.Empty<FileItem>();
+				return [];
 			}
 			return Files;
 		}
@@ -3289,7 +3289,7 @@ namespace UnrealBuildTool
 			List<FileItem> Files = new List<FileItem>(FindInputFilesFromDirectory(Directory, InputFiles, out bIgnoreFileFound, Logger));
 			if (bIgnoreFileFound)
 			{
-				return Array.Empty<FileItem>();
+				return [];
 			}
 			Files.AddRange(InputFiles.HeaderFiles);
 			return Files.ToArray();

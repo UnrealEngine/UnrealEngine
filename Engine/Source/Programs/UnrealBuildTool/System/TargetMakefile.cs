@@ -295,12 +295,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Scripts which should be run before building anything
 		/// </summary>
-		public FileReference[] PreBuildScripts = Array.Empty<FileReference>();
+		public FileReference[] PreBuildScripts = [];
 
 		/// <summary>
 		/// Targets which should be build before building anything
 		/// </summary>
-		public TargetInfo[] PreBuildTargets = Array.Empty<TargetInfo>();
+		public TargetInfo[] PreBuildTargets = [];
 
 		/// <summary>
 		/// LogEvents captured during makefile creation
@@ -478,7 +478,7 @@ namespace UnrealBuildTool
 			this.UbtPlugins = UbtPlugins;
 			this.EnabledUbtPlugins = EnabledUbtPlugins;
 			this.EnabledUhtPlugins = EnabledUhtPlugins;
-			LogEvents = Array.Empty<LogEvent>();
+			LogEvents = [];
 			Actions = new List<IExternalAction>();
 			OutputItems = new List<FileItem>();
 			ModuleNameToOutputItems = new Dictionary<string, FileItem[]>(StringComparer.OrdinalIgnoreCase);

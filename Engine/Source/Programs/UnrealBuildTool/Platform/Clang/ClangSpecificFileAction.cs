@@ -158,6 +158,6 @@ namespace UnrealBuildTool
 			this.ContentLines = ContentLines;
 		}
 
-		public IEnumerable<string> ContentLines = Enumerable.Empty<string>();
+		public IEnumerable<string> ContentLines = [];
 	}
 }

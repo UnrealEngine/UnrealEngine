@@ -4179,7 +4179,7 @@ namespace UnrealBuildTool
 				throw new BuildException("Expecting existing project to not have any ProjectTargets defined yet.");
 			}
 
-			Project ProjectTarget = new Project(Array.Empty<UnrealTargetPlatform>());
+			Project ProjectTarget = new Project([]);
 
 			if (bForceDevelopmentConfiguration)
 			{
@@ -4341,7 +4341,7 @@ namespace UnrealBuildTool
 		public virtual string[] GetTargetArguments(string[] Arguments)
 		{
 			// by default we do not forward any arguments to the targets
-			return Array.Empty<string>();
+			return [];
 		}
 
 		/// The default project to be built for the solution.

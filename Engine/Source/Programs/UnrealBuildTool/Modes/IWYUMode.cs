@@ -493,7 +493,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			string[] PathToUpdateList = Array.Empty<string>();
+			string[] PathToUpdateList = [];
 			if (!String.IsNullOrEmpty(PathToUpdate))
 			{
 				PathToUpdateList = PathToUpdate.Split(";");
@@ -1771,7 +1771,7 @@ namespace UnrealBuildTool
 								// Check if this is a known-false condition
 								ReadOnlySpan<char> Condition = LineSpan.StartsWith("if ") ? LineSpan.Slice(3).TrimStart()
 									: LineSpan.StartsWith("ifdef ") ? LineSpan.Slice(6).TrimStart()
-									: ReadOnlySpan<char>.Empty;
+									: [];
 
 								if (Condition.Length > 0 &&
 									(Condition.SequenceEqual("0") ||

@@ -881,7 +881,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			return Array.Empty<string>();
+			return [];
 		}
 
 		public override bool CanUseXGE()

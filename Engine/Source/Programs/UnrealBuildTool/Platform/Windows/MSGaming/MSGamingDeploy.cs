@@ -475,8 +475,8 @@ namespace UnrealBuildTool
 				}
 
 				XmlNs = "";
-				XmlGlobalPropertyGroups = Enumerable.Empty<XElement>();
-				XmlTargetPropertyGroups = Enumerable.Empty<XElement>();
+				XmlGlobalPropertyGroups = [];
+				XmlTargetPropertyGroups = [];
 				return false;
 			}
 

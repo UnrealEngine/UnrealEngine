@@ -1867,7 +1867,7 @@ namespace UnrealBuildTool
 				case UEBuildBinaryType.Executable:
 					return new string[] { ".pdb" };
 			}
-			return Array.Empty<string>();
+			return [];
 		}
 
 		public override bool HasDefaultBuildConfig(UnrealTargetPlatform Platform, DirectoryReference ProjectPath)

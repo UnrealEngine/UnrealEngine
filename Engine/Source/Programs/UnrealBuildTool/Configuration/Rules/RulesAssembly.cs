@@ -81,7 +81,7 @@ namespace UnrealBuildTool
 			{
 				return CompiledAssembly.GetTypes();
 			}
-			return Enumerable.Empty<Type>();
+			return [];
 		}
 
 		/// <summary>

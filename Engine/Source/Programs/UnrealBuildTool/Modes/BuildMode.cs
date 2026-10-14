@@ -288,7 +288,7 @@ namespace UnrealBuildTool
 		{
 			if (TargetDescriptor.ProjectFile == null)
 			{
-				return Array.Empty<FileReference>();
+				return [];
 			}
 
 			ProjectDescriptor ProjectDescriptor = ProjectDescriptor.FromFile(TargetDescriptor.ProjectFile);
@@ -304,7 +304,7 @@ namespace UnrealBuildTool
 
 			if (InitCommandBatches.Count == 0)
 			{
-				return Array.Empty<FileReference>();
+				return [];
 			}
 
 			DirectoryReference ProjectDirectory = DirectoryReference.FromFile(TargetDescriptor.ProjectFile);

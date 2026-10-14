@@ -62,7 +62,7 @@ internal class Action : IExternalAction
 	/// </summary>
 	public string CommandArguments { get; set; } = null!;
 
-	public ImmutableArray<string> ResponseFileContents { get; set; } = ImmutableArray<string>.Empty;
+	public ImmutableArray<string> ResponseFileContents { get; set; } = [];
 
 	/// <summary>
 	/// Version of the command used for this action. This will be considered a dependency.

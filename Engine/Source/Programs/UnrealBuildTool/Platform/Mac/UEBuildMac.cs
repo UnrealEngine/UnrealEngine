@@ -248,13 +248,6 @@ namespace UnrealBuildTool
 				Target.bUsePCHFiles = false;
 			}
 
-			// Mac-Arm todo - Remove this all when we feel confident no more x86-only plugins will come around
-			bool bCompilingForArm = Target.Architectures.Contains(UnrealArch.Arm64);
-			if (bCompilingForArm && Target.Name != "UnrealHeaderTool")
-			{
-				Target.DisablePlugins.AddRange(Array.Empty<string>());
-			}
-
 			if (Target.StaticAllocator == StaticAllocatorType.None)
 			{
 				Target.StaticAllocator = StaticAllocatorType.Binned3;
@@ -307,10 +300,10 @@ namespace UnrealBuildTool
 			{
 				case UEBuildBinaryType.DynamicLinkLibrary:
 				case UEBuildBinaryType.Executable:
-					return Target.bUsePDBFiles ? new string[] { ".dSYM" } : Array.Empty<string>();
+					return Target.bUsePDBFiles ? new string[] { ".dSYM" } : [];
 				case UEBuildBinaryType.StaticLibrary:
 				default:
-					return Array.Empty<string>();
+					return [];
 			}
 		}
 

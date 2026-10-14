@@ -321,7 +321,7 @@ namespace UnrealBuildTool
 
 				// Constructor
 				bool bWriteBarrier = Inst.Args.Any(Arg => Arg.Role == Role.Immediate && Arg.Arity != Arity.Variadic);
-				IEnumerable<string> Context = bWriteBarrier ? Extensions.Yield("FAccessContext Context") : Enumerable.Empty<string>();
+				IEnumerable<string> Context = bWriteBarrier ? Extensions.Yield("FAccessContext Context") : [];
 				IEnumerable<string> Operands = Inst.Args.Select(Arg =>
 				{
 					switch (Arg.Arity)
@@ -509,9 +509,9 @@ namespace UnrealBuildTool
 								return $"UnknownArity {Arg.Name}";
 						}
 					});
-					IEnumerable<string> IncomingEffectToken = Inst._CapturesIncomingEffectToken ? Extensions.Yield("VValue IncomingEffectToken") : Enumerable.Empty<string>();
-					IEnumerable<string> ReturnEffectToken = Inst._CapturesReturnEffectToken ? Extensions.Yield("VValue ReturnEffectToken") : Enumerable.Empty<string>();
-					IEnumerable<string> BatchedRefs = Inst._CapturesBatchedRefs ? Extensions.Yield("VBatchedRefs* BatchedRefs") : Enumerable.Empty<string>();
+					IEnumerable<string> IncomingEffectToken = Inst._CapturesIncomingEffectToken ? Extensions.Yield("VValue IncomingEffectToken") : [];
+					IEnumerable<string> ReturnEffectToken = Inst._CapturesReturnEffectToken ? Extensions.Yield("VValue ReturnEffectToken") : [];
+					IEnumerable<string> BatchedRefs = Inst._CapturesBatchedRefs ? Extensions.Yield("VBatchedRefs* BatchedRefs") : [];
 					IEnumerable<string> Constants = Inst.Consts.Select(Const =>
 					{
 						switch (Const.Arity)

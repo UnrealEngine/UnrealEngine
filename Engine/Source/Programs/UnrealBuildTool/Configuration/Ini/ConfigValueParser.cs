@@ -278,7 +278,7 @@ namespace UnrealBuildTool
 		{
 			if (Lines.Length == 0)
 			{
-				Result = Array.Empty<T>();
+				Result = [];
 				return true;
 			}
 

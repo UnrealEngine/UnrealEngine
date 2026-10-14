@@ -337,7 +337,7 @@ namespace UnrealBuildTool
 
 			Result.Defines.AddRange(Module.PublicDefinitions);
 			Result.Defines.AddRange(Module.Rules.PrivateDefinitions);
-			Result.Defines.AddRange(Module.Rules.bTreatAsEngineModule ? Array.Empty<string>() : Module.Rules.Target.ProjectDefinitions);
+			Result.Defines.AddRange(Module.Rules.bTreatAsEngineModule ? [] : Module.Rules.Target.ProjectDefinitions);
 			Result.Defines.AddRange(Module.GetEmptyApiMacros());
 
 			List<FileItem> ForcedIncludes = ModuleCompileEnvironment.ForceIncludeFiles.ToList();
