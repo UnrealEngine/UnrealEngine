@@ -19,23 +19,24 @@ void VisualizeVS(
 	out float3 OutToCamera : TEXCOORD1)
 {
 	ResolvedView = ResolveView();
-	const uint4 Instance = Instances[FirstInstance + InstanceIndex];
+	// Not named Instance: that is a reserved word in PSSL.
+	const uint4 Entry = Instances[FirstInstance + InstanceIndex];
 
 	float3 LocalPosition;
-	if (Instance.y != 0xFFFFFFFFu)
+	if (Entry.y != 0xFFFFFFFFu)
 	{
-		LocalPosition = asfloat(Scene.Skinning.SkinningCacheVertexBuffer.Load3(Instance.y + VertexId * SKINNING_CACHE_VERTEX_BYTES));
+		LocalPosition = asfloat(Scene.Skinning.SkinningCacheVertexBuffer.Load3(Entry.y + VertexId * SKINNING_CACHE_VERTEX_BYTES));
 	}
 	else
 	{
 		LocalPosition = float3(ReferencePositions[VertexId * 3 + 0], ReferencePositions[VertexId * 3 + 1], ReferencePositions[VertexId * 3 + 2]);
 	}
 
-	const FInstanceSceneData InstanceData = GetInstanceSceneData(Instance.x);
+	const FInstanceSceneData InstanceData = GetInstanceSceneData(Entry.x);
 	const float4 TranslatedWorldPosition = DFTransformLocalToTranslatedWorld(LocalPosition, InstanceData.LocalToWorld, ResolvedView.PreViewTranslation);
 
 	OutPosition = mul(TranslatedWorldPosition, ResolvedView.TranslatedWorldToClip);
-	OutColor = float3((Instance.z >> 16) & 0xFF, (Instance.z >> 8) & 0xFF, Instance.z & 0xFF) / 255.0f;
+	OutColor = float3((Entry.z >> 16) & 0xFF, (Entry.z >> 8) & 0xFF, Entry.z & 0xFF) / 255.0f;
 	OutTranslatedWorldPosition = TranslatedWorldPosition.xyz;
 	OutToCamera = ResolvedView.TranslatedWorldCameraOrigin - TranslatedWorldPosition.xyz;
 }
