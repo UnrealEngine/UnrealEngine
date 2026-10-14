@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -52,6 +53,21 @@ namespace HordeServer.Utilities
 				return null;
 			}
 
+			try
+			{
+				return CreateComment();
+			}
+			catch (Exception ex) when (ex is ObjectDisposedException or NullReferenceException)
+			{
+				// Background work (e.g. fire-and-forget notification tasks) can outlive the request whose
+				// ambient HttpContext it inherited. The context is then disposed or recycled by the server,
+				// and any access to it throws. Such operations have no caller to attribute.
+				return null;
+			}
+		}
+
+		static BsonValue? CreateComment()
+		{
 			HttpContext? httpContext = s_httpContextAccessor?.HttpContext;
 			if (httpContext == null)
 			{
