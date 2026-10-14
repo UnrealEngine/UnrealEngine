@@ -276,6 +276,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, config, Category = "Show Dialog", meta=(EditCondition = "false", ToolTip="Use the dialog overrides on the Interchange category of the Project Settings if you want to control when the Interchange reimport dialog is shown"))
 	bool bShowImportDialogAtReimport = false;
 
+	/**
+     * If enabled, reimports run synchronously on the game thread instead of asynchronously.
+     * Enable this setting if you experience instability during reimports.
+     **/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, config, Category = "Reimport")
+	bool bReimportSynchronously = false;
+
 	const FGuid& GetUsedGroupUID() const { return UsedGroupUID; }
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Groups")

@@ -73,6 +73,7 @@
 
 #include "InterchangeAssetImportData.h"
 #include "InterchangeManager.h"
+#include "InterchangeProjectSettings.h"
 #include "InterchangeResultsContainer.h"
 
 #include "AssetCompilingManager.h"
@@ -547,7 +548,9 @@ UE::Interchange::FAssetImportResultRef FReimportManager::ReimportAsync(UObject* 
 							ImportAssetParameters.ReimportAsset = Obj;
 							ImportAssetParameters.ReimportSourceIndex = SourceFileIndex;
 							ImportAssetParameters.bForceShowDialog = bInForceShowDialog;
-							UE::Interchange::FAssetImportResultRef ImportResult = InterchangeManager.ImportAssetAsync(FString(), ScopedSourceData.GetSourceData(), ImportAssetParameters);
+							UE::Interchange::FAssetImportResultRef ImportResult = GetDefault<UInterchangeEditorSettings>()->bReimportSynchronously
+								? InterchangeManager.ImportAssetWithResult(FString(), ScopedSourceData.GetSourceData(), ImportAssetParameters)
+								: InterchangeManager.ImportAssetAsync(FString(), ScopedSourceData.GetSourceData(), ImportAssetParameters);
 
 							TFunction<void(UE::Interchange::FImportResult&)> AppendAndBroadcastImportResultIfNeeded =
 								[](UE::Interchange::FImportResult& Result)
