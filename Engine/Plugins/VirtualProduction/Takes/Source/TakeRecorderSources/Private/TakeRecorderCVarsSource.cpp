@@ -18,6 +18,24 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogTakeRecorderCVarsSource, Log, All);
 
+namespace UE::TakeRecorderCVarsSource::Private
+{
+
+/**
+ * Convert InTime to a timecode and a frame at the target movie scene's tick resolution. The timecode uses the root sequence's display
+ * rate, falling back to the target's, so it matches the timecode UTakeRecorderSources passes to StartRecording.
+ */
+static void ConvertToTimecodeAndFrame(const FQualifiedFrameTime& InTime, const ULevelSequence* InRootSequence, const UMovieScene& InTargetMovieScene,
+	FTimecode& OutTimecode, FFrameNumber& OutFrame)
+{
+	const UMovieScene* RootMovieScene = InRootSequence ? InRootSequence->GetMovieScene() : nullptr;
+	const FFrameRate DisplayRate = RootMovieScene ? RootMovieScene->GetDisplayRate() : InTargetMovieScene.GetDisplayRate();
+	OutTimecode = FTimecode::FromFrameNumber(InTime.ConvertTo(DisplayRate).FloorToFrame(), DisplayRate);
+	OutFrame = InTime.ConvertTo(InTargetMovieScene.GetTickResolution()).FloorToFrame();
+}
+
+} // namespace UE::TakeRecorderCVarsSource::Private
+
 UTakeRecorderCVarsSource::UTakeRecorderCVarsSource(const FObjectInitializer& ObjInit)
 	: Super(ObjInit)
 {
@@ -82,6 +100,7 @@ bool UTakeRecorderCVarsSource::RemoveCVar(FName InCVar)
 TArray<UTakeRecorderSource*> UTakeRecorderCVarsSource::PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer)
 {
 	TargetLevelSequence = InSequence;
+	RootLevelSequence = InRootSequence;
 	UMovieScene* TargetMovieScene = TargetLevelSequence.IsValid() ? TargetLevelSequence->GetMovieScene() : nullptr;
 
 	if (!TargetMovieScene)
@@ -128,12 +147,12 @@ void UTakeRecorderCVarsSource::TickRecording(const FQualifiedFrameTime& CurrentT
 
 		if (!Added.IsEmpty() || !Removed.IsEmpty())
 		{
-			const FFrameRate DisplayRate = MovieScene->GetDisplayRate();
-			const FTimecode Timecode = FTimecode::FromFrameTime(CurrentTime.ConvertTo(DisplayRate), DisplayRate);
-			const FFrameNumber FrameNumber = CurrentTime.ConvertTo(MovieScene->GetTickResolution()).FloorToFrame();
+			FTimecode Timecode;
+			FFrameNumber FrameNumber;
+			UE::TakeRecorderCVarsSource::Private::ConvertToTimecodeAndFrame(CurrentTime, RootLevelSequence.Get(), *MovieScene, Timecode, FrameNumber);
 
 			ProcessAddedDuringRecording(Added, *MovieScene, Timecode, FrameNumber);
-			ProcessRemovedDuringRecording(Removed);
+			ProcessRemovedDuringRecording(Removed, Timecode, FrameNumber);
 			CVarsRecordedLastFrame = CVars.CVars;
 		}
 	}
@@ -264,7 +283,7 @@ void UTakeRecorderCVarsSource::ProcessAddedDuringRecording(const TSet<FName>& In
 	{
 		if (::IsValid(TrackRecorder) && InAdded.Contains(TrackRecorder->GetCVarName()))
 		{
-			TrackRecorder->ResumeRecording();
+			TrackRecorder->ResumeRecording(InTimecode, InFrame);
 			RecordersResumedFor.Add(TrackRecorder->GetCVarName());
 		}
 	}
@@ -285,15 +304,72 @@ void UTakeRecorderCVarsSource::ProcessAddedDuringRecording(const TSet<FName>& In
 	}
 }
 
-void UTakeRecorderCVarsSource::ProcessRemovedDuringRecording(const TSet<FName>& InRemoved)
+void UTakeRecorderCVarsSource::ProcessRemovedDuringRecording(const TSet<FName>& InRemoved, const FTimecode& InTimecode, const FFrameNumber& InFrame)
 {
 	for (const TObjectPtr<UMovieSceneCVarTrackRecorder>& TrackRecorder : TrackRecorders)
 	{
 		if (::IsValid(TrackRecorder) && InRemoved.Contains(TrackRecorder->GetCVarName()))
 		{
-			TrackRecorder->PauseRecording();
+			TrackRecorder->PauseRecording(InTimecode, InFrame);
 		}
 	}
+}
+
+bool UTakeRecorderCVarsSource::GetCachedTimecodeAndFrame(FTimecode& OutTimecode, FFrameNumber& OutFrame) const
+{
+	const UMovieScene* MovieScene = TargetLevelSequence.IsValid() ? TargetLevelSequence->GetMovieScene() : nullptr;
+	const UTakeRecorderSources* Sources = GetTypedOuter<UTakeRecorderSources>();
+	if (!bIsRecording || !MovieScene || !::IsValid(Sources))
+	{
+		return false;
+	}
+
+	UE::TakeRecorderCVarsSource::Private::ConvertToTimecodeAndFrame(Sources->GetCachedFrameTime(), RootLevelSequence.Get(), *MovieScene, OutTimecode, OutFrame);
+	return true;
+}
+
+bool UTakeRecorderCVarsSource::PauseRecordingImpl()
+{
+	// Fails until this source's PreRecording has started recording, so a source added part way through a take cannot be paused before it starts.
+	FTimecode Timecode;
+	FFrameNumber Frame;
+	if (!GetCachedTimecodeAndFrame(Timecode, Frame))
+	{
+		return false;
+	}
+
+	for (UMovieSceneCVarTrackRecorder* TrackRecorder : TrackRecorders)
+	{
+		if (::IsValid(TrackRecorder))
+		{
+			TrackRecorder->PauseRecording(Timecode, Frame);
+		}
+	}
+
+	return true;
+}
+
+bool UTakeRecorderCVarsSource::ResumeRecordingImpl()
+{
+	FTimecode Timecode;
+	FFrameNumber Frame;
+	if (!GetCachedTimecodeAndFrame(Timecode, Frame))
+	{
+		return false;
+	}
+
+	for (UMovieSceneCVarTrackRecorder* TrackRecorder : TrackRecorders)
+	{
+		// Only CVars currently in the set are resumed, so a removed CVar stays paused. The current set is used rather than
+		// CVarsRecordedLastFrame because that is not filled until StartRecording, and a resume before then would leave every
+		// recorder paused for the whole take. The next TickRecording still processes any set changes made whilst paused.
+		if (::IsValid(TrackRecorder) && CVars.CVars.Contains(TrackRecorder->GetCVarName()))
+		{
+			TrackRecorder->ResumeRecording(Timecode, Frame);
+		}
+	}
+
+	return true;
 }
 
 int32 UTakeRecorderCVarsSource::UniqueCVarCount() const

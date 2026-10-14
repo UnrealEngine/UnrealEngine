@@ -57,12 +57,13 @@ void UMovieSceneCVarTrackRecorder::AddTrackToFolder(UMovieSceneFolder* InFolder)
 
 void UMovieSceneCVarTrackRecorder::PauseRecording()
 {
-	bIsPaused = true;
+	// Passing the cached start timecode back keeps it unchanged, as these callers have no timecode of their own to supply.
+	PauseRecording(StartTimecode.Timecode, LastSampledFrame);
 }
 
 void UMovieSceneCVarTrackRecorder::ResumeRecording()
 {
-	bIsPaused = false;
+	ResumeRecording(StartTimecode.Timecode, LastSampledFrame);
 }
 
 void UMovieSceneCVarTrackRecorder::SetValueGetter(FCVarValueGetter InValueGetter)
@@ -92,13 +93,6 @@ void UMovieSceneCVarTrackRecorder::CreateTrackImpl()
 	}
 }
 
-void UMovieSceneCVarTrackRecorder::SetSectionStartTimecodeImpl(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame)
-{
-	// Intentionally not storing the provided timecode and frame here as we collect that on the first sample recorded.
-	bIsPaused = false;
-	bWasPaused = false;
-}
-
 void UMovieSceneCVarTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& CurrentTime)
 {
 	if (!CVarTrack.IsValid() || !MovieScene.IsValid() || CVarPtr == nullptr)
@@ -106,45 +100,45 @@ void UMovieSceneCVarTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& C
 		return;
 	}
 
-	if (!bIsPaused)
+	const FString CVarValueThisSample = ValueGetter.IsSet() ? ValueGetter() : CVarPtr->GetString();
+	const FFrameNumber Frame = CurrentTime.ConvertTo(MovieScene->GetTickResolution()).FloorToFrame();
+	LastSampledFrame = Frame;
+
+	if (ActiveCVarSection.IsValid() && CVarValueThisSample != CVarStrValue)
 	{
-		const FString CVarValueThisSample = ValueGetter.IsSet() ? ValueGetter() : CVarPtr->GetString();
-		const FFrameNumber Frame = CurrentTime.ConvertTo(MovieScene->GetTickResolution()).FloorToFrame();
-
-		if (ActiveCVarSection.IsValid() && (bWasPaused || CVarValueThisSample != CVarStrValue))
+		if (ActiveCVarSection->GetInclusiveStartFrame() < Frame)
 		{
-			if (bWasPaused)
-			{
-				ActiveCVarSection.Reset();
-			}
-			else if (ActiveCVarSection->GetInclusiveStartFrame() < Frame)
-			{
-				ActiveCVarSection->SetEndFrame(TRangeBound<FFrameNumber>::Exclusive(Frame));
-				ActiveCVarSection.Reset();
-			}
-			else
-			{
-				// The value changed on the frame the section opened. Closing it here would leave a zero
-				// length section, so carry the new value on the section that is already open.
-				SetActiveSectionValue(CVarValueThisSample);
-			}
+			ActiveCVarSection->SetEndFrame(TRangeBound<FFrameNumber>::Exclusive(Frame));
+			ActiveCVarSection.Reset();
 		}
-
-		if (!ActiveCVarSection.IsValid())
+		else
 		{
-			// Create a new section
-			BeginSection(Frame, CVarValueThisSample);
-		}
-
-		if (ActiveCVarSection.IsValid())
-		{
-			// Expand the active section to the current frame and update our last known value.
-			CVarStrValue = CVarValueThisSample;
-			ActiveCVarSection->ExpandToFrame(Frame);
+			// The value changed on the frame the section opened. Closing it here would leave a zero
+			// length section, so carry the new value on the section that is already open.
+			SetActiveSectionValue(CVarValueThisSample);
 		}
 	}
 
-	bWasPaused = bIsPaused;
+	if (!ActiveCVarSection.IsValid())
+	{
+		// Create a new section
+		BeginSection(Frame, CVarValueThisSample);
+	}
+
+	if (ActiveCVarSection.IsValid())
+	{
+		// Expand the active section to the current frame and update our last known value.
+		CVarStrValue = CVarValueThisSample;
+		ActiveCVarSection->ExpandToFrame(Frame);
+	}
+}
+
+EMovieSceneTrackRecorderPauseResult UMovieSceneCVarTrackRecorder::PauseRecordingImpl(const FTimecode& InPauseTimecode, const FFrameNumber& InPauseFrame)
+{
+	// The open section already ends at the last sample. Dropping it here makes the first sample after resuming open a new
+	// section, so the paused period is left as a gap rather than holding the value across it.
+	ActiveCVarSection.Reset();
+	return EMovieSceneTrackRecorderPauseResult::ClosedSection;
 }
 
 void UMovieSceneCVarTrackRecorder::FinalizeTrackImpl()
@@ -199,8 +193,6 @@ void UMovieSceneCVarTrackRecorder::FinalizeRecording(bool bCancelled)
 	ReleaseCVar();
 	CVarTrack.Reset();
 	ActiveCVarSection.Reset();
-	bIsPaused = false;
-	bWasPaused = false;
 }
 
 void UMovieSceneCVarTrackRecorder::RemoveTrackIfEmpty()

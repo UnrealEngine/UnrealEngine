@@ -196,6 +196,33 @@ public:
 	 */
 	virtual void PreRemove() {}
 
+	/**
+	 * Returns if the source supports being paused or not.
+	 * By default this is false. A pausable source returns true here and implements PauseRecordingImpl and ResumeRecordingImpl.
+	 */
+	virtual bool CanBePaused() const { return false; }
+
+	/**
+	 * Get if the source is currently paused. A pause only lasts for the take it was made in. A source still paused when the take stops
+	 * reports true throughout its own StopRecording, PostRecording and FinalizeRecording, and false once the take has finished stopping.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Source")
+	UE_API bool IsPaused() const;
+
+	/**
+	 * Pause this Take Recorder source's recording. Only attempted for an enabled, pausable source while the owning UTakeRecorderSources
+	 * is recording, between StartRecording and StopRecording.
+	 * Returns true if the source was already paused or PauseRecordingImpl reported that it paused.
+	 */
+	UE_API bool PauseRecording();
+
+	/**
+	 * Resume this Take Recorder source if paused.
+	 * Returns true if the source is no longer paused after the attempt, including when it was not paused to begin with.
+	 * Returns false while not recording or if the resume attempt fails.
+	 */
+	UE_API bool ResumeRecording();
+
 public:
 
 	/**
@@ -255,7 +282,28 @@ public:
 	/** If this source is an actor source for the given actor. Used for cross-module communication. */
 	virtual bool IsActorSourceForActor(const AActor* Actor) const { return false; }
 
+protected:
+	/**
+	 * Virtual function for the implementation of what to do when the source is paused. Return true if the source was paused.
+	 * Only pause once this source has started recording in the current take; a source added part way through a take may be asked before
+	 * its own PreRecording. TickRecording stops being called automatically while paused. Anything else paused here, such as track
+	 * recorders, must be resumed in ResumeRecordingImpl.
+	 */
+	virtual bool PauseRecordingImpl() { return false; }
+
+	/**
+	 * Virtual function for the implementation of what to do when the source is resumed from a pause. Return true if the source was resumed;
+	 * returning false leaves it paused. Defaults to true, as TickRecording stopping needs no undoing. Override this whenever PauseRecordingImpl
+	 * pauses anything else.
+	 */
+	virtual bool ResumeRecordingImpl() { return true; }
+
 private:
+	/**
+	 * The UTakeRecorderSources recording serial this source was paused in, or zero if it is not paused. A pause from an earlier take does not
+	 * match the current serial, so it never needs clearing between takes. Not a UPROPERTY as it only has meaning for the take.
+	 */
+	uint32 PausedRecordingSerial = 0;
 
 	/** Default implementations for UI functions */
 	UE_API virtual const FSlateBrush* GetDisplayIconImpl() const;

@@ -131,7 +131,18 @@ public:
 	/** Returns if the sources are currently running the recording tick loop. */
 	UFUNCTION(BlueprintPure, Category = "Take Recorder")
 	bool IsRecording() const { return bIsRecording; }
-	
+
+	/**
+	 * Returns a number identifying the current recording, which changes when StartRecording is called and again once StopRecording has
+	 * finished calling every source, and is never zero once a recording has started. Lets per-take state, such as a source being paused,
+	 * be recognised as belonging to an earlier take, while still matching throughout the sources' own StopRecording, PostRecording and
+	 * FinalizeRecording.
+	 *
+	 * This serial is local to this instance of this Sources object and should not be considered unique across sources or as an identifiable
+	 * value for individual instances. Every new instance starts again from 0 and this is not a serialized or persisted value.
+	 */
+	uint32 GetRecordingSerial() const { return RecordingSerial; }
+
 public:
 
 	/**
@@ -263,6 +274,9 @@ private:
 	DECLARE_MULTICAST_DELEGATE(FOnSourcesChanged);
 	FOnSourcesChanged OnSourcesChangedEvent;
 
+	/** Moves RecordingSerial on to a new value, skipping zero, which is reserved for state that belongs to no recording. */
+	void AdvanceRecordingSerial();
+
 	/** Calls PreRecording on sources recursively allowing them to create other sources which properly get PreRecording called on them as well. */
 	void StartPreRecordingRecursive(const TArray<UTakeRecorderSource*>& InSources, ULevelSequence* InRootSequence, TArray<UTakeRecorderSource*>& NewSourcesOut,
 		FManifestSerializer* InManifestSerializer);
@@ -311,6 +325,9 @@ private:
 
 	/** Are we currently in a recording pass and should be ticking our Sources? */
 	bool bIsRecording;
+
+	/** Identifies the current recording. See GetRecordingSerial. Not a UPROPERTY as it only has meaning for the lifetime of this object. */
+	uint32 RecordingSerial = 0;
 
 	/** What Tick Resolution is the target level sequence we're recording into? Used to convert seconds into FrameNumbers. */
 	FFrameRate TargetLevelSequenceTickResolution;

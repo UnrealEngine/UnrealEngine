@@ -572,6 +572,15 @@ void UTakeRecorderSources::SetCachedAssets(class ULevelSequence* InSequence, FMa
 	RecordedTimes.Empty();
 }
 
+void UTakeRecorderSources::AdvanceRecordingSerial()
+{
+	++RecordingSerial;
+	if (RecordingSerial == 0)
+	{
+		++RecordingSerial;
+	}
+}
+
 void UTakeRecorderSources::PreRecording(class ULevelSequence* InSequence, const FQualifiedFrameTime& InCurrentFrameTime, FManifestSerializer* InManifestSerializer)
 {
 	// Reset here rather than in StartPreRecordingRecursive, which StartRecordingSource re-enters part way through this pass.
@@ -586,6 +595,8 @@ void UTakeRecorderSources::StartRecording(class ULevelSequence* InSequence, cons
 {
 	CachedFrameTime = InCurrentFrameTime;
 	bIsRecording = true;
+
+	AdvanceRecordingSerial();
 	TargetLevelSequenceTickResolution = InSequence->GetMovieScene()->GetTickResolution();
 	TargetLevelSequenceDisplayRate = InSequence->GetMovieScene()->GetDisplayRate();
 
@@ -618,9 +629,12 @@ FFrameTime UTakeRecorderSources::TickRecording(class ULevelSequence* InSequence,
 	{
 		for (int32 SourceIndex = 0; SourceIndex < Sources.Num(); ++SourceIndex)
 		{
-			if (Sources[SourceIndex] && Sources[SourceIndex]->bEnabled)
+			if (UTakeRecorderSource* Source = Sources[SourceIndex])
 			{
-				Sources[SourceIndex]->TickRecording(CurrentFrameTime);
+				if (Source->bEnabled && !Source->IsPaused())
+				{
+					Source->TickRecording(CurrentFrameTime);
+				}
 			}
 		}
 	}
@@ -686,6 +700,10 @@ void UTakeRecorderSources::StopRecording(class ULevelSequence* InSequence, const
 			Source->FinalizeRecording();
 		}
 	}
+
+	// Every source has now been stopped. Moving the serial on ends any state tied to this recording, such as a source that was still
+	// paused, which sources could still see throughout the calls above.
+	AdvanceRecordingSerial();
 
 	// Re-enable transactional after recording
 	InSequence->GetMovieScene()->SetFlags(RF_Transactional);

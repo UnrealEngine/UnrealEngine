@@ -6,6 +6,8 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "Misc/FrameNumber.h"
+#include "Misc/Timecode.h"
 #include "TakeRecorderSource.h"
 #include "TakesCVarSet.h"
 #include "TrackRecorders/MovieSceneCVarTrackRecorder.h"
@@ -76,6 +78,9 @@ protected:
 	virtual bool CanAddSource(UTakeRecorderSources* InSources) const override;
 	virtual FString GetSubsceneTrackName(ULevelSequence* InSequence) const override;
 	virtual void AddContentsToFolder(UMovieSceneFolder* InFolder) override;
+	virtual bool CanBePaused() const override { return true; }
+	virtual bool PauseRecordingImpl() override;
+	virtual bool ResumeRecordingImpl() override;
 	//~ End UTakeRecorderSource
 
 	/** The CVar set that will be recorded by this source. */
@@ -90,7 +95,13 @@ private:
 	void ProcessAddedDuringRecording(const TSet<FName>& InAdded, UMovieScene& InMovieScene, const FTimecode& InTimecode, const FFrameNumber& InFrame);
 
 	/** Process the provided set as CVars that have been removed during a recording. This will pause the existing Track Recorders for them. */
-	void ProcessRemovedDuringRecording(const TSet<FName>& InRemoved);
+	void ProcessRemovedDuringRecording(const TSet<FName>& InRemoved, const FTimecode& InTimecode, const FFrameNumber& InFrame);
+
+	/**
+	 * Get the timecode and tick resolution frame for the frame time last cached by the owning UTakeRecorderSources.
+	 * Returns false if not recording, or if the target movie scene or owning UTakeRecorderSources cannot be found.
+	 */
+	bool GetCachedTimecodeAndFrame(FTimecode& OutTimecode, FFrameNumber& OutFrame) const;
 
 	/** Returns the number of unique and named CVars set on this source. */
 	int32 UniqueCVarCount() const;
@@ -109,6 +120,10 @@ private:
 	/** Weak property to the level sequence being recorded into by this source. */
 	UPROPERTY()
 	TWeakObjectPtr<ULevelSequence> TargetLevelSequence;
+
+	/** Weak property to the root level sequence of the recording. Its display rate is used for timecodes so they match the one passed to StartRecording. */
+	UPROPERTY()
+	TWeakObjectPtr<ULevelSequence> RootLevelSequence;
 
 	/**
 	 * Weak pointer to the last used folder for organizational purposes set during AddContentsToFolder.

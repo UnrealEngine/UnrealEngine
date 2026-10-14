@@ -44,10 +44,25 @@ public:
 	/** Get the name of the CVar that this track recorder is recording. */
 	FName GetCVarName() const { return CVarName; }
 
-	/** Pauses recording any new samples from the next tick. */
+	//~ Begin UMovieSceneTrackRecorder
+	virtual bool CanBePaused() const override { return true; }
+	//~ End UMovieSceneTrackRecorder
+
+	/** Brings the base class overloads that take a timecode and frame into scope, which the overloads below would otherwise hide. */
+	using UMovieSceneTrackRecorder::PauseRecording;
+	using UMovieSceneTrackRecorder::ResumeRecording;
+
+	/**
+	 * Pauses recording, for callers without a timecode and frame of their own. Passes the take's start timecode and the last sampled
+	 * frame to the base PauseRecording. Neither positions anything, as pausing only closes the open section.
+	 */
 	UE_API void PauseRecording();
 
-	/** If paused, will allow CVar value samples to be collected again next tick. */
+	/**
+	 * Resumes recording after a pause, for callers without a timecode and frame of their own. Passes the take's start timecode and the
+	 * last sampled frame to the base ResumeRecording. Neither positions anything, as no section is open on resume; the next sample opens
+	 * one at its own frame.
+	 */
 	UE_API void ResumeRecording();
 
 	/**
@@ -60,11 +75,11 @@ public:
 protected:
 	//~ Begin UMovieSceneTrackRecorder
 	virtual void CreateTrackImpl() override;
-	virtual void SetSectionStartTimecodeImpl(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame) override;
 	virtual void RecordSampleImpl(const FQualifiedFrameTime& CurrentTime) override;
 	virtual void FinalizeTrackImpl() override;
 	virtual void CancelTrackImpl() override;
 	virtual UMovieSceneSection* GetMovieSceneSection() const override;
+	virtual EMovieSceneTrackRecorderPauseResult PauseRecordingImpl(const FTimecode& InPauseTimecode, const FFrameNumber& InPauseFrame) override;
 	//~ End UMovieSceneTrackRecorder
 
 	//~ Begin UObject
@@ -108,11 +123,8 @@ private:
 	/** Value used to track the value of the CVar and detect when it changes. */
 	FString CVarStrValue;
 
-	/** If this track recorder is paused or not. When paused, it continues to tick but will not record any new samples. */
-	bool bIsPaused = false;
-
-	/** If the recorder was paused last time RecordSampleImpl ran. */
-	bool bWasPaused = false;
+	/** Frame of the last recorded sample, in tick resolution. Used by the PauseRecording and ResumeRecording overloads that are not given a frame. */
+	FFrameNumber LastSampledFrame;
 
 	/**
 	 * Optional getter function to get the value to record for the CVar. Unbound when the CVar is read directly.
