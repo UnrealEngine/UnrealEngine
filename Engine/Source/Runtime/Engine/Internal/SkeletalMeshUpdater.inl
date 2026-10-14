@@ -64,6 +64,13 @@ void FSkeletalMeshUpdateChannel::Replay(FRHICommandList& RHICmdList, SkeletalMes
 			FSlot& Slot = SlotRegistry.Slots[Op.HandleIndex];
 			check(Slot.MeshObject);
 			const int32 LODIndex = Op.Data_Update.MeshDynamicData->LODIndex;
+			if (Slot.DynamicData && Slot.DynamicData != Op.Data_Update.MeshDynamicData)
+			{
+				// The slot holds the block of an earlier Update in this same op stream. It was never handed to the mesh object
+				// (that only happens in the Add loop below), so the op was its only owner. Free it through the same deferred
+				// path as Remove instead of orphaning it.
+				UpdatePacket.Free(static_cast<MeshDynamicDataType*>(Slot.DynamicData));
+			}
 			Slot.DynamicData = Op.Data_Update.MeshDynamicData;
 			Slot.LODIndex = LODIndex;
 			SlotRegistry.SlotBits[Op.HandleIndex] = true;

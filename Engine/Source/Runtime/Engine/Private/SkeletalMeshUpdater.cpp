@@ -18,6 +18,15 @@ static FAutoConsoleVariableRef CVarSkeletalMeshDynamicDataPoolSize(
 	TEXT("Controls the maximum size of the skeletal mesh dynamic data pools, in KB. A value <=0 disables the pool.\n"),
 	ECVF_RenderThreadSafe);
 
+void FSkeletalMeshUpdateChannel::ReleaseDroppedOpDynamicData(const FOp& Op) const
+{
+	// The op is the only owner of its block: it was never replayed, so no mesh object or packet references it.
+	if (Op.Type == FOp::EType::Update && Op.Data_Update.MeshDynamicData && Backend)
+	{
+		Backend->ReleaseDynamicData(Op.Data_Update.MeshDynamicData);
+	}
+}
+
 const FSkeletalMeshUpdater::FSubmitData FSkeletalMeshUpdater::FSubmitData::EmptyData;
 
 int64 FSkeletalMeshDynamicDataPool::GetPoolBudget()
@@ -195,7 +204,13 @@ FSkeletalMeshUpdateChannel::~FSkeletalMeshUpdateChannel()
 	}
 
 	check(!OpQueue);
-	check(OpStream.Ops.IsEmpty());
+
+	// Ops pushed to the stream but never replayed (the scene was released before its next render).
+	for (const FOp& Op : OpStream.Ops)
+	{
+		ReleaseDroppedOpDynamicData(Op);
+	}
+	OpStream = {};
 
 	const int32 NumAllocatedHandles = IndexAllocator.NumAllocated();
 	checkf(NumAllocatedHandles == 0, TEXT("FSkeletalMeshUpdateChannel is destructing but still has %d valid handles!"), NumAllocatedHandles);
@@ -272,6 +287,16 @@ void FSkeletalMeshUpdateChannel::Shutdown()
 {
 	// Exclusive lock: waits for all producers to finish before nulling the queue.
 	FWriteScopeLock WriteLock(OpQueueLock);
+
+	// Ops still in the queue are never popped or replayed. Close the queue to release the dynamic data they own.
+	if (OpQueue)
+	{
+		OpQueue->Queue.Close([this] (const FOp& Op)
+		{
+			ReleaseDroppedOpDynamicData(Op);
+		});
+	}
+
 	OpQueue = nullptr;
 }
 

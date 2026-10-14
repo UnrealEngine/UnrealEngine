@@ -631,6 +631,9 @@ class FSkeletalMeshUpdateChannel
 		virtual TUniquePtr<FSkeletalMeshUpdatePacket> CreatePacket() const = 0;
 		virtual void Replay(FRHICommandList& RHICmdList, FSkeletalMeshUpdateChannel& Channel, FSkeletalMeshUpdatePacket& Packet, TArray<FSkeletalMeshUpdateEvent, FConcurrentLinearArrayAllocator>& UpdateEvents) const = 0;
 
+		// Type-aware release of a dynamic data block owned only by an op that will never be replayed.
+		virtual void ReleaseDynamicData(FSkeletalMeshDynamicData* DynamicData) const = 0;
+
 		int32 GlobalListIndex = INDEX_NONE;
 		TArray<FSkeletalMeshUpdateChannel*> Channels;
 	};
@@ -676,6 +679,12 @@ public:
 			Channel.Replay(RHICmdList, static_cast<SkeletalMeshUpdatePacketType&>(Packet), UpdateEvents);
 		}
 
+		void ReleaseDynamicData(FSkeletalMeshDynamicData* DynamicData) const override
+		{
+			using MeshDynamicDataType = typename SkeletalMeshUpdatePacketType::MeshDynamicDataType;
+			MeshDynamicDataType::Release(static_cast<MeshDynamicDataType*>(DynamicData));
+		}
+
 		friend FSkeletalMeshUpdateChannel;
 	};
 
@@ -713,6 +722,9 @@ private:
 	}
 
 	void Shutdown();
+
+	// Releases the dynamic data owned by an Update op that is dropped without being replayed.
+	void ReleaseDroppedOpDynamicData(const FOp& Op) const;
 
 	// Methods to push ops from the game thread queue to render thread op stream.
 	TUniquePtr<FOpQueue> PopFromQueue();
