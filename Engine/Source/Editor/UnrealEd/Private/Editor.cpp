@@ -71,6 +71,8 @@
 #include "AutoReimport/AutoReimportUtilities.h"
 #include "AssetToolsModule.h"
 
+#include "ImportUtils/PlayInEditorImportPrompt.h"
+#include "UObject/GCObjectScopeGuard.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeManager.h"
 #include "InterchangeProjectSettings.h"
@@ -322,6 +324,22 @@ bool FReimportManager::Reimport(UObject* Obj, bool bAskForNewFileIfMissing, bool
 UE::Interchange::FAssetImportResultRef FReimportManager::ReimportAsync(UObject* Obj, bool bAskForNewFileIfMissing, bool bShowNotification, FString PreferredReimportFile, FReimportHandler* SpecifiedReimportHandler, int32 SourceFileIndex, bool bForceNewFile /*= false*/, bool bAutomated /*= false*/, bool bInForceShowDialog /*= false*/)
 {
 	UE::Interchange::FAssetImportResultRef ImportResultSynchronous = MakeShared< UE::Interchange::FImportResult, ESPMode::ThreadSafe >();
+
+	bool bCanReimport = false;
+	{
+		//Stopping PIE runs a garbage collection, and the caller is not required to keep the asset alive.
+		FGCObjectScopeGuard ObjGuard(Obj);
+		bCanReimport = UE::Editor::PromptForImportDuringPlayInEditor(bAutomated);
+	}
+
+	if (!bCanReimport)
+	{
+		//Add a ReimportFail message
+		ImportResultSynchronous->GetResults()->Add<UInterchangeResultError_ReimportFail>();
+		ImportResultSynchronous->SetDone();
+		return ImportResultSynchronous;
+	}
+
 	// Warn that were about to reimport, so prep for it
 	PreReimport.Broadcast( Obj );
 
@@ -675,6 +693,15 @@ UE::Interchange::FAssetImportResultRef FReimportManager::ReimportAsync(UObject* 
 
 void FReimportManager::ValidateAllSourceFileAndReimport(TArray<UObject*> &ToImportObjects, bool bShowNotification, int32 SourceFileIndex, bool bForceNewFile /*= false*/, bool bAutomated /*= false*/)
 {
+	{
+		//Stopping PIE runs a garbage collection, and the caller is not required to keep the assets alive.
+		TGCObjectsScopeGuard<UObject> ToImportObjectsGuard(ToImportObjects);
+		if (!UE::Editor::PromptForImportDuringPlayInEditor(bAutomated))
+		{
+			return;
+		}
+	}
+
 	//Copy the array to prevent iteration assert if a reimport factory change the selection
 	TArray<UObject*> CopyOfSelectedAssets;
 	TMap<UObject*, TArray<int32>> MissingFileSelectedAssets;
@@ -879,6 +906,15 @@ void FReimportManager::OnInterchangePostReimported(UObject* ReimportAsset) const
 
 bool FReimportManager::ReimportMultiple(TArrayView<UObject*> Objects, bool bAskForNewFileIfMissing /*= false*/, bool bShowNotification /*= true*/, FString PreferredReimportFile /*= TEXT("")*/, FReimportHandler* SpecifiedReimportHandler /*= nullptr */, int32 SourceFileIndex /*= INDEX_NONE*/, bool bForceNewFile /*= false*/, bool bAutomated /*= false*/)
 {
+	{
+		//Stopping PIE runs a garbage collection, and the caller is not required to keep the assets alive.
+		TGCObjectsScopeGuard<UObject> ObjectsGuard(TArray<UObject*>{ Objects });
+		if (!UE::Editor::PromptForImportDuringPlayInEditor(bAutomated))
+		{
+			return false;
+		}
+	}
+
 	bool bBulkSuccess = true;
 
 	FScopedSlowTask BulkReimportTask((float)Objects.Num(), LOCTEXT("BulkReimport_Title", "Reimporting..."));

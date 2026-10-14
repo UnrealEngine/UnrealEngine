@@ -11,6 +11,7 @@
 #endif
 #include "Async/Async.h"
 #include "CoreGlobals.h"
+#include "Editor/IEditorMiscProvider.h"
 #include "Engine/Blueprint.h"
 #include "Engine/World.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -51,6 +52,7 @@
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -1915,6 +1917,25 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 		}
 		Translator->ReleaseSource();
 	}
+
+#if WITH_EDITOR
+	if (IEditorMiscProvider* EditorMiscProvider = GetEditorMiscProvider())
+	{
+		//Stopping PIE runs a garbage collection, and the caller is not required to keep these objects alive.
+		FGCObjectScopeGuard SourceDataGuard(SourceData);
+		FGCObjectScopeGuard ReimportAssetGuard(ImportAssetParameters.ReimportAsset);
+		TArray<TStrongObjectPtr<UObject>> OverridePipelineGuards;
+		for (const FSoftObjectPath& OverridePipeline : ImportAssetParameters.OverridePipelines)
+		{
+			OverridePipelineGuards.Emplace(OverridePipeline.ResolveObject());
+		}
+
+		if (!EditorMiscProvider->PromptForImportDuringPlayInEditor(ImportAssetParameters.bIsAutomated))
+		{
+			return EarlyExit();
+		}
+	}
+#endif
 
 	AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("SourceExtension"), FPaths::GetExtension(SourceData->GetFilename())));
 

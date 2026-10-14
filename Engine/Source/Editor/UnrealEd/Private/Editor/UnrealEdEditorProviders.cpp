@@ -82,6 +82,7 @@
 #include "IAssetTools.h"
 #include "Engine/Blueprint.h"
 #include "Editor/EditorEngineDelegates.h"
+#include "ImportUtils/PlayInEditorImportPrompt.h"
 #include "ImportUtils/SkeletalMeshImportUtils.h"
 #include "WorldPersistentFolders.h"
 #include "ReferencedAssetsUtils.h"
@@ -1117,6 +1118,11 @@ public:
 	virtual FString GetEditorLoadingSavingTextDiffToolPath() override
 	{
 		return GetDefault<UEditorLoadingSavingSettings>()->TextDiffToolPath.FilePath;
+	}
+
+	virtual bool PromptForImportDuringPlayInEditor(bool bIsAutomated) override
+	{
+		return UE::Editor::PromptForImportDuringPlayInEditor(bIsAutomated);
 	}
 };
 

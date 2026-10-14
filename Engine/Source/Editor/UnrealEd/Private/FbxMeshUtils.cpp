@@ -17,6 +17,7 @@
 #include "FbxImporter.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "ImportUtils/PlayInEditorImportPrompt.h"
 #include "ImportUtils/SkeletalMeshImportUtils.h"
 #include "ImportUtils/StaticMeshImportUtils.h"
 #include "InterchangeAssetImportData.h"
@@ -34,6 +35,7 @@
 #include "SkinWeightsUtilities.h"
 #include "StaticMeshOperations.h"
 #include "StaticMeshResources.h"
+#include "UObject/GCObjectScopeGuard.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogExportMeshUtils, Log, All);
@@ -942,7 +944,15 @@ namespace FbxMeshUtils
 	TFuture<bool> ImportMeshLODDialog(class UObject* SelectedMesh, int32 LODLevel, bool bNotifyCB /*= true*/, bool bReimportWithNewFile /*= false*/)
 	{
 		TSharedPtr<TPromise<bool>> Promise = MakeShared<TPromise<bool>>();
-		if(!SelectedMesh)
+		bool bCanImport = false;
+		if (SelectedMesh)
+		{
+			//Stopping PIE runs a garbage collection, and the caller is not required to keep the mesh alive.
+			FGCObjectScopeGuard SelectedMeshGuard(SelectedMesh);
+			bCanImport = UE::Editor::PromptForImportDuringPlayInEditor();
+		}
+
+		if (!bCanImport)
 		{
 			Promise->SetValue(false);
 			return Promise->GetFuture();

@@ -126,6 +126,9 @@ public:
 
 	/** GetDefault<UEditorLoadingSavingSettings>()->TextDiffToolPath.FilePath. */
 	virtual FString GetEditorLoadingSavingTextDiffToolPath() = 0;
+
+	/** UE::Editor::PromptForImportDuringPlayInEditor(). Returns true when the import can proceed. */
+	virtual bool PromptForImportDuringPlayInEditor(bool bIsAutomated) = 0;
 };
 
 ENGINE_API void SetEditorMiscProvider(IEditorMiscProvider* InProvider);

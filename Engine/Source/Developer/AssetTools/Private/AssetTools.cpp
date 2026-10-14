@@ -76,6 +76,7 @@
 #include "AssetToolsSettings.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/NamePermissionList.h"
+#include "ImportUtils/PlayInEditorImportPrompt.h"
 #include "InterchangeManager.h"
 #include "InterchangeSceneImportAsset.h"
 #include "InterchangeProjectSettings.h"
@@ -3118,6 +3119,8 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsAutomated(const UAutomatedAssetImp
 
 void UAssetToolsImpl::ImportAssetTasks(const TArray<UAssetImportTask*>& ImportTasks)
 {
+	//The first import can stop PIE, which runs a garbage collection, and the caller is not required to keep the tasks alive.
+	TGCObjectsScopeGuard<UAssetImportTask> ImportTasksGuard(ImportTasks);
 	FScopedSlowTask SlowTask(static_cast<float>(ImportTasks.Num()), LOCTEXT("ImportSlowTask", "Importing"));
 	SlowTask.MakeDialog();
 
@@ -3813,6 +3816,16 @@ void UAssetToolsImpl::OnNewCreateRecord(UClass* AssetType, bool bDuplicated)
 TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Files, const FString& RootDestinationPath, TArray<TPair<FString, FString>> *FilesAndDestinationsPtr, const FAssetImportParams& Params) const
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, GIsRunningUnattendedScript || Params.bAutomated);
+
+	{
+		//Stopping PIE runs a garbage collection, and the caller is not required to keep these objects alive.
+		FGCObjectScopeGuard ImportDataGuard(Params.ImportData);
+		FGCObjectScopeGuard AssetImportTaskGuard(Params.AssetImportTask);
+		if (!UE::Editor::PromptForImportDuringPlayInEditor(Params.bAutomated))
+		{
+			return TArray<UObject*>();
+		}
+	}
 
 	UFactory* SpecifiedFactory = Params.SpecifiedFactory.Get();
 	const bool bForceOverrideExisting = Params.bForceOverrideExisting;
@@ -6812,6 +6825,11 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsWithDialogImplementation(const FSt
 	if (!GetWritableFolderPermissionList()->PassesStartsWithFilter(DestinationPath))
 	{
 		NotifyBlockedByWritableFolderFilter();
+		return TArray<UObject*>();
+	}
+
+	if (!UE::Editor::PromptForImportDuringPlayInEditor())
+	{
 		return TArray<UObject*>();
 	}
 

@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Async/Future.h"
+#include "Editor/IEditorMiscProvider.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
@@ -136,6 +137,14 @@ bool FInterchangeSkeletalMeshAlternateSkinWeightPostImportTask::AddLodToReimport
 
 bool UInterchangeMeshUtilities::ShowMeshFilePicker(FString& OutFilename, const FText& Title)
 {
+#if WITH_EDITOR
+	IEditorMiscProvider* EditorMiscProvider = GetEditorMiscProvider();
+	if (EditorMiscProvider && !EditorMiscProvider->PromptForImportDuringPlayInEditor(/*bIsAutomated*/ false))
+	{
+		return false;
+	}
+#endif
+
 	//Pop a file picker that join both interchange and other format
 	//Ask the user for a file path
 	UInterchangeFilePickerBase* FilePicker = nullptr;
