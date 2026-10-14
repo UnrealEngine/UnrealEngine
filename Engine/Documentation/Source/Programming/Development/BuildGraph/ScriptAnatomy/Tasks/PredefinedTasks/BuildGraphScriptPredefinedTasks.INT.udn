@@ -151,6 +151,8 @@ Runs ASDTool setupcompilejobs then compilepsdbs through AsdToolUtils.
 | Profile        | String    | Optional | Single compile profile to run. Runs every profile when empty.                                     |
 | PluginDir      | String    | Optional | Directory of D3D12 compiler plugins. Defaults to the NotForLicensees plugin folder.               |
 | WriteEmptyPsdb | Boolean   | Optional | Emit a PSDB even when a compile job produces no entries.                                          |
+| DdcFetchOnly   | Boolean   | Optional | Fetch cached PSOs from DDC but never put compiled ones.                                           |
+| PsdbDelivery   | String    | Optional | PSDB payload delivery: File or BPT. Uses ASDTool's default (File) when empty.                     |
 | EnableAsdTrace | Boolean   | Optional | Write an Insights trace of the compile.                                                           |
 | TraceFile      | String    | Optional | Insights trace path. Defaults to ASDTool.utrace in the PSDB directory when EnableAsdTrace is set. |
 | If             | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                 |
@@ -210,7 +212,7 @@ Spawns an external executable to copy derived data listed in a replay file and w
 
 ### CreateArtifact
 
-Uploads an artifact to Horde
+Uploads an artifact to Horde. This task is a thin BuildGraph entrypoint: it parses the XML parameters, then delegates to <see cref="M:AutomationTool.CommandUtils.CreateArtifactAsync(EpicGames.Horde.Artifacts.ArtifactName,EpicGames.Horde.Artifacts.ArtifactType,EpicGames.Core.DirectoryReference,System.Collections.Generic.IEnumerable{EpicGames.Core.FileReference},System.String,System.Nullable{EpicGames.Horde.Streams.StreamId},EpicGames.Horde.Commits.CommitId,System.Collections.Generic.IEnumerable{System.String},System.Collections.Generic.IEnumerable{System.String},System.Boolean,System.Boolean,EpicGames.Horde.IHordeClient,System.Threading.CancellationToken)" />, which is also callable directly from C# BuildGraph scripts.
 
 |             |           |          |                                                                                                                                |
 | ----------- | --------- | -------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -426,18 +428,19 @@ Compiles C# project files, and their dependencies.
 
 Runs ASDTool generatesodb through AsdToolUtils.
 
-|                    |           |          |                                                                                                                                                    |
-| ------------------ | --------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Project            | String    | Required | Path to the .uproject. All ASD paths are derived from its directory and name.                                                                      |
-| CookPlatform       | String    | Required | Cook platform whose cooked output feeds the SODB, for example Windows or WindowsClient.                                                            |
-| ExeFilename        | String    | Required | Exe filename string baked into the SODB.                                                                                                           |
-| ManifestUrl        | String    | Optional | PSDB manifest URL written into ASD.ini. No ini is written when empty.                                                                              |
-| RequireManifestUrl | Boolean   | Optional | Fail when ManifestUrl is empty. Set this on builds that publish, where a missing URL would otherwise ship a build with no manifest and no warning. |
-| ArtifactId         | String    | Optional | Project identity written into ASDBuild.json (schemaVersion 1).                                                                                     |
-| BuildVersion       | String    | Optional | Build version written into ASDBuild.json.                                                                                                          |
-| UploadPath         | String    | Optional | S3 key prefix written into ASDBuild.json as uploadPath.                                                                                            |
-| Tag                | TagList   | Optional | Tag to apply to the files produced by this task.                                                                                                   |
-| If                 | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                  |
+|                       |           |          |                                                                                                                                                                          |
+| --------------------- | --------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Project               | String    | Required | Path to the .uproject. All ASD paths are derived from its directory and name.                                                                                            |
+| CookPlatform          | String    | Required | Cook platform whose cooked output feeds the SODB, for example Windows or WindowsClient.                                                                                  |
+| ExeFilename           | String    | Required | Exe filename string baked into the SODB.                                                                                                                                 |
+| ManifestPath          | String    | Optional | CDN-relative PSDB manifest path written into ASD.ini, e.g. asd/&lt;artifact&gt;/&lt;build&gt;/manifest.json. No ini is written when empty.                               |
+| DistributionPointsUrl | String    | Optional | HTTPS endpoint returning the ordered CDN roots, written into ASD.ini. Required with ManifestPath. See DownloadPSDBManifest in ASDPSDBDownload.h for the response format. |
+| RequireManifestPath   | Boolean   | Optional | Fail when ManifestPath is empty. Set this on builds that publish, where a missing path would otherwise ship a build with no manifest and no warning.                     |
+| ArtifactId            | String    | Optional | Project identity written into ASDBuild.json (schemaVersion 1).                                                                                                           |
+| BuildVersion          | String    | Optional | Build version written into ASDBuild.json.                                                                                                                                |
+| UploadPath            | String    | Optional | S3 key prefix written into ASDBuild.json as uploadPath.                                                                                                                  |
+| Tag                   | TagList   | Optional | Tag to apply to the files produced by this task.                                                                                                                         |
+| If                    | Condition | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                        |
 
 ### Git
 
@@ -483,7 +486,7 @@ Spawns Helm and waits for it to complete.
 
 ### Horde-CreateReport
 
-Creates a Horde report file, which will be displayed on the dashboard with any job running this task.
+Creates a Horde report file, which will be displayed on the dashboard with any job running this task. Delegates to <see cref="M:AutomationTool.CommandUtils.CreateHordeReportAsync(System.String,System.String,System.String,System.String,EpicGames.Core.DirectoryReference,System.Threading.CancellationToken)" />, which is also callable directly from C# BuildGraph scripts.
 
 |           |           |          |                                                                                   |
 | --------- | --------- | -------- | --------------------------------------------------------------------------------- |
@@ -495,7 +498,7 @@ Creates a Horde report file, which will be displayed on the dashboard with any j
 
 ### Horde-CreateSummaryArtifact
 
-Uploads an artifact to Horde and writes a job-summary report containing a direct link to the artifact. Extends <see cref="T:AutomationTool.Tasks.CreateArtifactTask" /> so all artifact upload behaviour is inherited unchanged; the only addition is writing the .md / .report.json pair to the step log folder after upload completes.
+Uploads an artifact to Horde and writes a job-summary report containing a direct link to the artifact. This task is a thin BuildGraph entrypoint: it parses the XML parameters, then delegates to <see cref="M:AutomationTool.CommandUtils.CreateSummaryArtifactAsync(EpicGames.Horde.Artifacts.ArtifactName,EpicGames.Horde.Artifacts.ArtifactType,EpicGames.Core.DirectoryReference,System.Collections.Generic.IEnumerable{EpicGames.Core.FileReference},System.String,System.String,System.String,System.String,System.String,System.Nullable{EpicGames.Horde.Streams.StreamId},EpicGames.Horde.Commits.CommitId,System.Collections.Generic.IEnumerable{System.String},System.Collections.Generic.IEnumerable{System.String},System.Boolean,System.Boolean,EpicGames.Horde.IHordeClient,EpicGames.Core.DirectoryReference,System.Threading.CancellationToken)" />, which is also callable directly from C# BuildGraph scripts.
 
 |                 |           |          |                                                                                                                                                                                                                                                                                                       |
 | --------------- | --------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -995,6 +998,18 @@ Writes text to a file.
 | Tag    | TagList       | Optional | Tag to be applied to build products of this task.                                   |
 | If     | Condition     | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.   |
 
+### ZenAbandonOplog
+
+Abandons the Zen oplog shards named by ue.projectstore files. zenserver removes an abandoned shard at once, or once it stops being its group's selected base. Legacy oplogs are never touched; zenserver failures are warnings.
+
+|              |               |          |                                                                                                                |
+| ------------ | ------------- | -------- | -------------------------------------------------------------------------------------------------------------- |
+| ProjectStore | String        | Optional | Semicolon-separated list of ue.projectstore files, or directories that are searched recursively for them.      |
+| Project      | FileReference | Optional | Project whose Saved/Cooked/&lt;Platform&gt;/ue.projectstore files are read; requires Platform.                 |
+| Platform     | String        | Optional | Cooked platform folder names, '+' separated (e.g. WindowsClient+LinuxServer); used with Project.               |
+| ShardId      | String        | Optional | Only abandon oplogs named '&lt;Group&gt;(&lt;ShardId&gt;)'. When empty every shard that is found is abandoned. |
+| If           | Condition     | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                              |
+
 ### ZenExportSnapshot
 
 Exports an snapshot from Zen to a specified destination.
@@ -1075,24 +1090,27 @@ Launches ZenServer
 
 Exports an snapshot from Zen to a specified destination.
 
-|                    |                    |          |                                                                                                                                                      |
-| ------------------ | ------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Project            | FileReference      | Optional | The project from which to export the snapshot                                                                                                        |
-| Platform           | String             | Optional | The target platform to mirror the snapshot for                                                                                                       |
-| DestinationFileDir | DirectoryReference | Optional | The path on the local disk to which the data will be mirrored If empty then the path will be set to the %Project%\Saved\Cooked\%Platform% directory. |
-| If                 | Condition          | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                    |
+|                    |                    |          |                                                                                                                                                                                                                             |
+| ------------------ | ------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Project            | FileReference      | Optional | The project from which to export the snapshot                                                                                                                                                                               |
+| Platform           | String             | Optional | The target platform to mirror the snapshot for                                                                                                                                                                              |
+| DestinationFileDir | DirectoryReference | Optional | The path on the local disk to which the data will be mirrored If empty then the path will be set to the %Project%\Saved\Cooked\%Platform% directory.                                                                        |
+| ProjectId          | String             | Optional | The zen project to mirror from. If empty, the project id derived from the project file path is used, which is the id a cook uses unless it was given -ZenStoreProject; a cook that was given one needs the same value here. |
+| If                 | Condition          | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                                                           |
 
 ### Zip
 
 Compresses files into a zip archive.
 
-|                 |                    |          |                                                                                                                                                             |
-| --------------- | ------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| FromDir         | DirectoryReference | Required | The directory to read compressed files from.                                                                                                                |
-| Files           | FileSpec           | Optional | List of file specifications separated by semicolons (for example, *.cpp;Engine/.../*.bat), or the name of a tag set. Relative paths are taken from FromDir. |
-| ExecutableFiles | FileSpec           | Optional | List of files that should have an executable bit set.                                                                                                       |
-| ZipFile         | FileReference      | Required | The zip file to create.                                                                                                                                     |
-| SkipDefaultTag  | Boolean            | Optional | Skips adding the resulting zip to the default tagset.                                                                                                       |
-| Tag             | TagList            | Optional | Tag to be applied to the created zip file.                                                                                                                  |
-| If              | Condition          | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                           |
+|                  |                    |          |                                                                                                                                                                                                                                                                                          |
+| ---------------- | ------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| FromDir          | DirectoryReference | Required | The directory to read compressed files from.                                                                                                                                                                                                                                             |
+| Files            | FileSpec           | Optional | List of file specifications separated by semicolons (for example, *.cpp;Engine/.../*.bat), or the name of a tag set. Relative paths are taken from FromDir.                                                                                                                              |
+| ExecutableFiles  | FileSpec           | Optional | List of files that should have an executable bit set.                                                                                                                                                                                                                                    |
+| ZipFile          | FileReference      | Required | The zip file to create.                                                                                                                                                                                                                                                                  |
+| SkipDefaultTag   | Boolean            | Optional | Skips adding the resulting zip to the default tagset.                                                                                                                                                                                                                                    |
+| Tag              | TagList            | Optional | Tag to be applied to the created zip file.                                                                                                                                                                                                                                               |
+| CompressionLevel | CompressionLevel   | Optional | Compression effort level. For parallel zips, compression runs on every available core, so Optimal usually costs very little extra time over Fastest while producing a smaller archive for compressible content.                                                                          |
+| Parallel         | Boolean            | Optional | Compresses across every available core instead of one entry at a time. The archive it produces is an ordinary zip equivalent to the one the default path produces, and on a machine with cores to spare it is many times faster. Off by default so that graphs can opt in one at a time. |
+| If               | Condition          | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                                                                                                                        |
 

@@ -246,6 +246,8 @@ $ CStandard (Nullable&lt;CStandardVersion&gt;): Which standard to use for compil
 
 $ ModuleSymbolVisibility (SymbolVisibility): Control visibility of symbols
 
+$ bAllowModuleMerging (Boolean): Whether this module may be combined into a merged library when the target sets bMergeModules. Merged libraries load at process startup; set this to false to keep the module in its own library with visible symbols. Modules that depend on it, directly or indirectly, are kept out as well, since a merged library loads everything it depends on at startup. Plugins merged through MergePlugins or MergePluginsShared are not affected; use MergePluginsExcluded for those.
+
 $ ExternalMetadata (ExternalModuleMetadata): The metadata for external (third-party) modules. Should be non- if and only if the module is of type .
 
 $ bForceIncludeTestsFolder (Boolean): Gets or sets a value indicating whether the tests folder should always be included.

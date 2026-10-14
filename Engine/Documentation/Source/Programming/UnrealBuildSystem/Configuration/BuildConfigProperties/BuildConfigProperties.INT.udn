@@ -156,6 +156,8 @@ $ SymbolExportWarningLevel : Over-broad module exports: whole-type export, or a 
 
 $ MinimalApiWarningLevel : Exported reflected type (UCLASS / USTRUCT / UINTERFACE) missing MinimalAPI (EpicClang -Wunreal-engine-minimal-api).
 
+$ AutoRTFMUndeclaredDefaultModeWarningLevel : A file is included that the module's .adm file does not name a default AutoRTFM mode for, and is not a system header. This usually means a module dependency is missing from a .Build.cs (EpicClang -Wautortfm-undeclared-default-mode).
+
 $ ShadowVariableWarningLevel : Forces shadow variable warnings to be treated as errors on platforms that support it. MSVC - https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4456 4456 - declaration of 'LocalVariable' hides previous local declaration https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4458 4458 - declaration of 'parameter' hides class member https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-4-c4459 4459 - declaration of 'LocalVariable' hides global declaration Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wshadow
 
 $ UnsafeTypeCastWarningLevel : Indicates what warning/error level to treat unsafe type casts as on platforms that support it (e.g., double->float or int64->int32) MSVC - https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-levels-3-and-4-c4244 4244 - conversion from 'type1' to 'type2', possible loss of data 44244 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L https://learn.microsoft.com/en-us/cpp/error-messages/compiler-warnings/compiler-warning-level-1-c4838 4838 - conversion from 'type1' to 'type2' requires a narrowing conversion 44838 - Note: The extra 4 is not a typo, /wLXXXX sets warning XXXX to level L Clang - https://clang.llvm.org/docs/DiagnosticsReference.html#wfloat-conversion https://clang.llvm.org/docs/DiagnosticsReference.html#wimplicit-float-conversion https://clang.llvm.org/docs/DiagnosticsReference.html#wimplicit-int-conversion https://clang.llvm.org/docs/DiagnosticsReference.html#wc-11-narrowing 
@@ -495,6 +497,12 @@ $ MaxRootPathLength : Maximum recommended root path length.
 
 $ MaxNestedPathLength : Maximum length of a path relative to the root directory. Used on Windows to ensure paths are portable between machines.
 
+$ bMSGameStorePackageDebuggingAssistance : When pressing F5 in Visual Studio, copy the built executable into the installed MSGameStore (GDK) package, launch the package with the debugger command line from the project, and attach Visual Studio to it. Allows debugging an installed package with a locally built executable.
+
+$ bMSGameStoreVerboseVSDeployment : Logs out additional information during package debugging assistance. Mostly useful for debugging this system
+
+$ bMSGameStoreFallbackWhenIncompatible : When the build is not compatible with package debugging assistance (e.g. the package is not installed, or the debugger is remote), carry on and let Visual Studio debug the loose build instead of failing the build. Beware: it is then easy to spend a long time debugging the loose build without realizing it is not the installed package.
+
 $ DefaultPreferredCompilers : Default order of preference when Compiler is set to Default. If populated and none listed are available this will cause a warning.
 
 $ bSetResourceVersions : If enabled will set the ProductVersion embeded in windows executables and dlls to contain BUILT_FROM_CHANGELIST and BuildVersion Enabled by default for all precompiled and Shipping configurations. Regardless of this setting, the versions from Build.version will be available via the BuildSettings module Note: Embedding these versions will cause resource files to be recompiled whenever changelist is updated which will cause binaries to relink
@@ -562,6 +570,8 @@ $ bNoLinkerDebugInfo : If you supply -NoDebugInfo, windows platforms still creat
 $ PCHMemoryAllocationFactor : Determines the amount of memory that the compiler allocates to construct precompiled headers (/Zm).
 
 $ AdditionalLinkerOptions : Allow the target to specify extra options for linking that aren't otherwise noted here
+
+$ bSetImageChecksum : Write the PE image checksum (/RELEASE) for all non-incremental links, not just Shipping. Windows only verifies the checksum for drivers, but Wine's loader compares TimeDateStamp and CheckSum to cheaply tell loaded images apart before making a server call per loaded module. Deterministic MSVC links zero the timestamp, so without a checksum every load in a modular build is compared against every loaded module, which costs seconds of startup under Wine.
 
 $ bSyntaxCheckOnly : Tells the compiler to check only the syntax of the source files on the command line. (/Zs)
 
@@ -811,6 +821,8 @@ $ Encryption : Encryption to use for agent/compute communication. Note that UBA 
 $ UBASentryUrl : Sentry URL to send box data to. Optional.
 
 $ AgentPlatform : Set which platform the agents requested should have. If not set, default will be host platform
+
+$ AgentArchitecture : Set which architecture the agents requested should have. If not set, default will be host architecture when AgentPlatform matches the host, otherwise x64
 
 $ VerboseAuthLogging : When true, enables verbose OIDC auth logging for diagnostics
 
