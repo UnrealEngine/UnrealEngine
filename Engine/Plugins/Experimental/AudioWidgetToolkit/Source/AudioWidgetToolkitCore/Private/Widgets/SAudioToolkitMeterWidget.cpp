@@ -57,9 +57,9 @@ namespace UE::Audio::WidgetToolkit
 
 				const FMargin Room = OverflowRoom.Get(FMargin(0.0f));
 				const FVector2D LocalSize = InAllottedGeometry.GetLocalSize();
-				const FVector2D DesiredSize = Content->GetDesiredSize();
-				const FSpan Horizontal = CenterWithOverflow(static_cast<float>(DesiredSize.X), static_cast<float>(LocalSize.X), Room.Left, Room.Right);
-				const FSpan Vertical = CenterWithOverflow(static_cast<float>(DesiredSize.Y), static_cast<float>(LocalSize.Y), Room.Top, Room.Bottom);
+				const FVector2D ContentDesiredSize = Content->GetDesiredSize();
+				const FSpan Horizontal = CenterWithOverflow(static_cast<float>(ContentDesiredSize.X), static_cast<float>(LocalSize.X), Room.Left, Room.Right);
+				const FSpan Vertical = CenterWithOverflow(static_cast<float>(ContentDesiredSize.Y), static_cast<float>(LocalSize.Y), Room.Top, Room.Bottom);
 
 				OutArrangedChildren.AddWidget(InAllottedGeometry.MakeChild(Content, FVector2D(Horizontal.Size, Vertical.Size), FSlateLayoutTransform(FVector2D(Horizontal.Offset, Vertical.Offset))));
 			}
