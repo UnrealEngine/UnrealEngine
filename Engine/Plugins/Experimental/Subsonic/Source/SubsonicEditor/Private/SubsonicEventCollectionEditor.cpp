@@ -27,6 +27,8 @@
 #include "Sound/SoundWave.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
 #include "StandardEventSubscribers/SubsonicGeneratorSourceSubscriber.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
 #include "Styling/StyleColors.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "SubsonicBindingUtils.h"
@@ -43,6 +45,7 @@
 #include "SubsonicPropertyBindingExtension.h"
 #include "SubsonicSubmixAnalyzerRack.h"
 #include "SubsonicValidation.h"
+#include "UObject/EnumProperty.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
@@ -685,7 +688,7 @@ namespace UE::Subsonic::Editor
 					SNew(SBox)
 					.Visibility_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
 					{
-						return IsActionEventViewActive(*HandleRef) && !IsActionBodyVisible(*HandleRef) ? EVisibility::Visible : EVisibility::Collapsed;
+						return HasActionBody(*HandleRef) && !IsActionBodyVisible(*HandleRef) ? EVisibility::Visible : EVisibility::Collapsed;
 					})
 					[
 						Customization->BuildCollapsedSummary(Context)
@@ -715,7 +718,7 @@ namespace UE::Subsonic::Editor
 					.ToolTipText(LOCTEXT("ToggleActionBodyExpansion_Tooltip", "Expand or collapse this action's card"))
 					.Visibility_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
 					{
-						return IsActionEventViewActive(*HandleRef) ? EVisibility::Visible : EVisibility::Collapsed;
+						return HasActionBody(*HandleRef) ? EVisibility::Visible : EVisibility::Collapsed;
 					})
 					.OnClicked_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
 					{
@@ -1177,8 +1180,8 @@ namespace UE::Subsonic::Editor
 				];
 		}
 
-		// Duplicate (copy) control: action rows only, hover-revealed beside delete (mockup: "copy and
-		// delete icons"). An event header has no single action to copy, so it gets no duplicate button.
+		// Duplicate (copy) control: action rows only, revealed on hover beside delete. An event header has no
+		// single action to copy, so it gets no duplicate button.
 		TSharedRef<SWidget> DuplicateButton = SNullWidget::NullWidget;
 		if (HandleVariant->IsAction())
 		{
@@ -1632,15 +1635,15 @@ namespace UE::Subsonic::Editor
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot()
 					.AutoHeight()
+					.HAlign(HAlign_Left)
+					.Padding(0.0f, 4.0f, 4.0f, 6.0f)
 					[
-						ActionList
+						BuildAddActionButton(EventHandle.ToSharedRef())
 					]
 					+ SVerticalBox::Slot()
 					.AutoHeight()
-					.HAlign(HAlign_Left)
-					.Padding(0.0f, 4.0f, 4.0f, 0.0f)
 					[
-						BuildAddActionButton(EventHandle.ToSharedRef())
+						ActionList
 					]
 				]
 			]
@@ -3084,9 +3087,14 @@ namespace UE::Subsonic::Editor
 			&& IsActionEventViewSimple(HandleVariant.GetAction());
 	}
 
+	bool FEventCollectionEditor::HasActionBody(const FHandleVariant& HandleVariant) const
+	{
+		return IsActionEventViewActive(HandleVariant) && HandleVariant.GetCustomization()->HasBody(HandleVariant.GetCustomizationContext());
+	}
+
 	bool FEventCollectionEditor::IsActionBodyVisible(const FHandleVariant& HandleVariant) const
 	{
-		if (!IsActionEventViewActive(HandleVariant))
+		if (!HasActionBody(HandleVariant))
 		{
 			return false;
 		}
@@ -4081,6 +4089,7 @@ namespace UE::Subsonic::Editor
 		bool bIsReferencesChange = false;
 		bool bIsParametersChange = false;
 		bool bIsActionChange = false;
+		bool bIsParameterStoreChange = false;
 		if (PropertyThatChanged)
 		{
 			for (FEditPropertyChain::TDoubleLinkedListNode* Node = PropertyThatChanged->GetHead(); Node; Node = Node->GetNextNode())
@@ -4107,6 +4116,12 @@ namespace UE::Subsonic::Editor
 					&& ChainProperty->GetOwnerStruct() == FSubsonicEvent::StaticStruct())
 				{
 					bIsActionChange = true;
+				}
+
+				const FStructProperty* ChainStructProperty = CastField<FStructProperty>(ChainProperty);
+				if (ChainStructProperty && ChainStructProperty->Struct == FInstancedPropertyBag::StaticStruct())
+				{
+					bIsParameterStoreChange = true;
 				}
 			}
 		}
@@ -4147,17 +4162,21 @@ namespace UE::Subsonic::Editor
 		}
 
 		// Inspector -> card. An edit that changes what an inspected card's rows are built from (an array
-		// element added, removed or replaced, a new Sound) regenerates the row. The collection's own
-		// PostEditChangeChainProperty has already pruned and rebound by now, so only the view follows.
-		// Scalar value sets need nothing: card widgets re-read the action every frame.
+		// element added, removed or replaced, a new Sound, a mode such as Play Source's Sound or Selector,
+		// whether an enum or an instanced struct's type) regenerates the row. The collection's own PostEditChangeChainProperty has already pruned and
+		// rebound by now, so only the view follows. Other value sets need nothing: card widgets re-read the
+		// action every frame, and nothing inside a parameter store shapes a card's rows.
 		const EPropertyChangeType::Type StructuralChangeTypes = EPropertyChangeType::ArrayAdd
 			| EPropertyChangeType::ArrayRemove
 			| EPropertyChangeType::ArrayClear
 			| EPropertyChangeType::ArrayMove
 			| EPropertyChangeType::Duplicate;
 		const FProperty* ChangedProperty = PropertyChangedEvent.Property;
-		const bool bIsCardSourceChange = ChangedProperty && ChangedProperty->IsA<FObjectPropertyBase>();
+		const FStructProperty* ChangedStructProperty = CastField<FStructProperty>(ChangedProperty);
+		const bool bIsInstancedStructChange = ChangedStructProperty && ChangedStructProperty->Struct == FInstancedStruct::StaticStruct();
+		const bool bIsCardSourceChange = ChangedProperty && (ChangedProperty->IsA<FObjectPropertyBase>() || ChangedProperty->IsA<FEnumProperty>() || bIsInstancedStructChange);
 		if (bIsActionChange
+			&& !bIsParameterStoreChange
 			&& (PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) == 0
 			&& ((PropertyChangedEvent.ChangeType & StructuralChangeTypes) != 0 || bIsCardSourceChange)
 			&& TreeDetailsView.IsValid())

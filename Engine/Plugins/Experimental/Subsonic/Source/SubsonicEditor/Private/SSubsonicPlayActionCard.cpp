@@ -2,8 +2,10 @@
 
 #include "SSubsonicPlayActionCard.h"
 
+#include "Algo/AnyOf.h"
 #include "AssetRegistry/AssetData.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "ContentBrowserDelegates.h"
 #include "Delegates/Delegate.h"
 #include "DragAndDrop/AssetDragDropOp.h"
@@ -19,7 +21,9 @@
 #include "Layout/Visibility.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector2D.h"
+#include "MetasoundSource.h"
 #include "Misc/Attribute.h"
+#include "Misc/CoreMiscDefines.h"
 #include "Misc/Optional.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Rendering/DrawElements.h"
@@ -40,6 +44,7 @@
 #include "WaveformLaneData.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/InvalidateWidgetReason.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -57,6 +62,12 @@ namespace UE::Subsonic::Editor
 	{
 		// The body's lane stretches to the height of the card, which the knob bank sets, and never goes below this.
 		constexpr float MinLaneHeight = 76.0f;
+
+		// A selector row's mini lane, and the editable lane the row opens to.
+		constexpr float SelectorRowLaneHeight = 12.0f;
+		constexpr float SelectorRowLaneWidth = 52.0f;
+		constexpr float SelectorRowOpenLaneHeight = 64.0f;
+
 		constexpr float SummaryLaneHeight = 16.0f;
 		constexpr float SummaryLaneWidth = 54.0f;
 
@@ -120,23 +131,56 @@ namespace UE::Subsonic::Editor
 			});
 		}
 
-		// The dragged asset when the operation carries exactly one and it is an exact USoundWave, else null.
-		// Points into the event's operation.
-		const FAssetData* FindDraggedWave(const FDragDropEvent& DragDropEvent)
+		// The assets the drag carries, or none for any other operation. Points into the event's operation.
+		TConstArrayView<FAssetData> GetDraggedAssets(const FDragDropEvent& DragDropEvent)
 		{
 			const TSharedPtr<FAssetDragDropOp> AssetOperation = DragDropEvent.GetOperationAs<FAssetDragDropOp>();
-			if (!AssetOperation.IsValid())
-			{
-				return nullptr;
-			}
+			return AssetOperation.IsValid() ? TConstArrayView<FAssetData>(AssetOperation->GetAssets()) : TConstArrayView<FAssetData>();
+		}
 
-			const TArray<FAssetData>& Assets = AssetOperation->GetAssets();
-			return Assets.Num() == 1 && PlayActionCardModel::IsWaveAsset(Assets[0]) ? &Assets[0] : nullptr;
+		// Pickers list USoundWave and its subclasses, of which a selector takes only plain waves.
+		bool ShouldFilterSelectorAsset(const FAssetData& Asset)
+		{
+			return !PlayActionCardModel::IsWaveAsset(Asset);
+		}
+
+		// Sound mode also takes a MetaSound.
+		bool ShouldFilterSoundAsset(const FAssetData& Asset)
+		{
+			return !PlayActionCardModel::IsPlayableSoundAsset(Asset);
 		}
 
 		const FSubsonicEventAction_GeneratorSourcePlay* FindPlayAction(const FActionEventViewContext& Context)
 		{
 			return Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+		}
+
+		// Gives Action a new mode of ModeType unless its mode is one already, which keeps that mode's settings. Either way
+		// its sounds are conformed and the parameters no sound offers any longer dropped, so a MetaSound cleared on the
+		// way into Selector mode takes its graph inputs, and any assets they hold, with it.
+		void SwitchToMode(FSubsonicEventAction_GeneratorSourcePlay& Action, const UScriptStruct& ModeType)
+		{
+			const bool bWasSoundMode = Action.Context.IsSoundMode<FGeneratorSourceSoundMode_Sound>();
+			if (Action.Context.SoundMode.GetScriptStruct() != &ModeType)
+			{
+				TInstancedStruct<FGeneratorSourceSoundMode> NewMode;
+				NewMode.InitializeAsScriptStruct(&ModeType);
+				Action.Context.SetSoundMode(MoveTemp(NewMode));
+			}
+			else
+			{
+				Action.Context.ConformSoundsToMode();
+			}
+
+			// Sound mode's entry is left empty by a clear, and conforming empties a MetaSound in place; either would stay
+			// first in the selector as a row that never plays. It goes unless a binding names it.
+			TArray<TObjectPtr<USoundWave>>& Sounds = Action.Context.Sounds;
+			if (bWasSoundMode && Action.Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>() && Sounds.Num() == 1 && !Sounds[0]
+				&& !PlayActionCardModel::IsSoundBound(Action))
+			{
+				Sounds.Reset();
+			}
+			Action.Context.RemoveStaleParameters();
 		}
 
 		// False on a read-only row, and while a binding drives the knob's field.
@@ -304,19 +348,24 @@ namespace UE::Subsonic::Editor
 			bool bWasMarching = false;
 		};
 
-		// Stands in for the Sound while the action has none. A click opens a picker of plain waves, and the outline
-		// marches while the slot is hovered or its picker open, or while the card is taking a wave drag.
+		// Takes a picked or dropped sound: the Sound while a Single action has none, or another wave for a selector. A
+		// click opens a picker of the sounds it takes, and the outline marches while the slot is hovered or its picker
+		// open, or while the card is taking a drag.
 		class SEmptySoundSlot : public SCompoundWidget
 		{
 		public:
 			SLATE_BEGIN_ARGS(SEmptySoundSlot) { }
+				SLATE_ARGUMENT(FText, Hint)
 				SLATE_ATTRIBUTE(bool, IsDropTarget)
+				SLATE_ARGUMENT(FText, PickerToolTipText)
+				SLATE_EVENT(FOnShouldFilterAsset, OnShouldFilterAsset)
 				SLATE_EVENT(FOnAssetSelected, OnSoundPicked)
 			SLATE_END_ARGS()
 
 			void Construct(const FArguments& InArgs)
 			{
 				IsDropTarget = InArgs._IsDropTarget;
+				OnShouldFilterAsset = InArgs._OnShouldFilterAsset;
 				OnSoundPicked = InArgs._OnSoundPicked;
 
 				AccentColor = GetColor("SubsonicEditor.Color.Accent");
@@ -331,7 +380,7 @@ namespace UE::Subsonic::Editor
 					.Cursor(EMouseCursor::Hand)
 					.HasDownArrow(false)
 					.IsFocusable(false)
-					.ToolTipText(LOCTEXT("PickSoundTooltip", "Pick a SoundWave, or drop one here"))
+					.ToolTipText(InArgs._PickerToolTipText)
 					.OnGetMenuContent(this, &SEmptySoundSlot::MakePickerMenu)
 					.ButtonContent()
 					[
@@ -368,7 +417,7 @@ namespace UE::Subsonic::Editor
 									SNew(STextBlock)
 									.Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
 									.ColorAndOpacity(this, &SEmptySoundSlot::GetContentColor)
-									.Text(LOCTEXT("EmptySoundSlotHint", "drop a sound here"))
+									.Text(InArgs._Hint)
 								]
 							]
 						]
@@ -400,17 +449,12 @@ namespace UE::Subsonic::Editor
 				const TArray<const UClass*> AllowedClasses = { USoundWave::StaticClass() };
 				const TArray<UFactory*> NoFactories;
 
-				// AllowedClasses admits every subclass, and the action plays none of them.
-				FOnShouldFilterAsset ShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([](const FAssetData& Asset)
-				{
-					return !PlayActionCardModel::IsWaveAsset(Asset);
-				});
-
 				return PropertyCustomizationHelpers::MakeAssetPickerWithMenu(FAssetData(), false /* AllowClear */, AllowedClasses, NoFactories,
-					MoveTemp(ShouldFilterAsset), OnSoundPicked, FSimpleDelegate::CreateSP(this, &SEmptySoundSlot::ClosePicker));
+					OnShouldFilterAsset, OnSoundPicked, FSimpleDelegate::CreateSP(this, &SEmptySoundSlot::ClosePicker));
 			}
 
 			TAttribute<bool> IsDropTarget;
+			FOnShouldFilterAsset OnShouldFilterAsset;
 			FOnAssetSelected OnSoundPicked;
 			TSharedPtr<SComboButton> PickerButton;
 
@@ -427,24 +471,35 @@ namespace UE::Subsonic::Editor
 
 		Context = InArgs._Context;
 
+		// The view shows no body for any other action, so the card would never show.
 		const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
-		const USoundWave* Sound = Action ? Action->Context.GetSound() : nullptr;
-		KnobTimeLimitSeconds = GetKnobTimeLimit(Sound);
-
-		// The view is unavailable for any other Sound and for a selector, so the card would never show.
 		if (!Action || !HasCard(*Action))
 		{
 			return;
 		}
 
-		TSharedRef<SVerticalBox> SoundBox = SNew(SVerticalBox);
-		if (Sound && ResolveSoundKind(Sound) == ESoundKind::Wave)
+		KnobTimeLimitSeconds = GetKnobTimeLimit(*Action);
+
+		if (!GetCardWaves(*Action).IsEmpty())
 		{
 			if (FSoundWaveLaneDataCache* Cache = FSoundWaveLaneDataCache::Get())
 			{
 				Cache->OnInvalidated().AddSP(this, &SSubsonicPlayActionCard::OnLaneDataInvalidated);
 			}
+		}
 
+		TSharedRef<SVerticalBox> SoundBox = SNew(SVerticalBox);
+		const USoundWave* Sound = Action->Context.GetSound();
+		if (Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>())
+		{
+			SoundBox->AddSlot()
+			.FillHeight(1.0f)
+			[
+				BuildSelector(*Action)
+			];
+		}
+		else if (Sound && ResolveSoundKind(Sound) == ESoundKind::Wave)
+		{
 			SoundBox->AddSlot()
 			.FillHeight(1.0f)
 			[
@@ -456,7 +511,7 @@ namespace UE::Subsonic::Editor
 			SoundBox->AddSlot()
 			.AutoHeight()
 			[
-				BuildEmptySlot()
+				BuildEmptySlot(false)
 			];
 			SoundBox->AddSlot()
 			.AutoHeight()
@@ -489,27 +544,128 @@ namespace UE::Subsonic::Editor
 		];
 	}
 
-	bool SSubsonicPlayActionCard::CanAcceptWaveDrop(const FDragDropEvent& DragDropEvent, const FActionEventViewContext& Context)
+	void SSubsonicPlayActionCard::AddWaves(const FActionEventViewContext& Context, TConstArrayView<USoundWave*> Waves)
 	{
-		return PlayActionCardPrivate::FindDraggedWave(DragDropEvent) && PlayActionCardPrivate::CanEditSound(Context);
+		using namespace PlayActionCardModel;
+
+		// A selector made from a bound Sound would keep the binding on its first entry, where the card no longer shows it.
+		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionCardPrivate::FindPlayAction(Context);
+		if (!Action || (!Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>() && IsSoundBound(*Action)))
+		{
+			return;
+		}
+
+		TArray<USoundWave*> NewWaves;
+		for (USoundWave* Wave : Waves)
+		{
+			if (ResolveSoundKind(Wave) == ESoundKind::Wave && !Action->Context.Sounds.Contains(Wave) && !NewWaves.Contains(Wave))
+			{
+				NewWaves.Add(Wave);
+			}
+		}
+
+		if (NewWaves.IsEmpty() && Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>())
+		{
+			return;
+		}
+
+		FScopedActionEdit Edit(Context, LOCTEXT("AddWavesTransaction", "Add Waves"), EActionEventViewMutation::Structural);
+		if (FSubsonicEventAction_GeneratorSourcePlay* MutableAction = Edit.GetMutableAction<FSubsonicEventAction_GeneratorSourcePlay>())
+		{
+			const UScriptStruct* SelectorType = MutableAction->Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>()
+				? MutableAction->Context.SoundMode.GetScriptStruct()
+				: FGeneratorSourceSoundMode_Random::StaticStruct();
+			PlayActionCardPrivate::SwitchToMode(*MutableAction, *SelectorType);
+			MutableAction->Context.Sounds.Append(NewWaves);
+		}
 	}
 
-	bool SSubsonicPlayActionCard::DropWave(const FDragDropEvent& DragDropEvent, const FActionEventViewContext& Context)
+	bool SSubsonicPlayActionCard::CanAcceptSoundDrop(const FDragDropEvent& DragDropEvent, const FActionEventViewContext& Context)
 	{
-		if (!CanAcceptWaveDrop(DragDropEvent, Context))
+		using namespace PlayActionCardModel;
+
+		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionCardPrivate::FindPlayAction(Context);
+		return Action && ResolveSoundDrop(*Action, PlayActionCardPrivate::GetDraggedAssets(DragDropEvent), Context.bIsReadOnly) != ESoundDrop::None;
+	}
+
+	bool SSubsonicPlayActionCard::DropSounds(const FDragDropEvent& DragDropEvent, const FActionEventViewContext& Context)
+	{
+		using namespace PlayActionCardModel;
+
+		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionCardPrivate::FindPlayAction(Context);
+		if (!Action)
 		{
 			return false;
 		}
 
-		// A null Sound would clear the action's, so a wave that fails to load is refused instead.
-		USoundWave* Sound = Cast<USoundWave>(PlayActionCardPrivate::FindDraggedWave(DragDropEvent)->GetAsset());
-		if (!Sound)
+		const TConstArrayView<FAssetData> Assets = PlayActionCardPrivate::GetDraggedAssets(DragDropEvent);
+		switch (ResolveSoundDrop(*Action, Assets, Context.bIsReadOnly))
 		{
-			return false;
+			case ESoundDrop::SetSound:
+			{
+				// A null Sound would clear the action's, so a sound that fails to load is refused instead.
+				USoundWave* Sound = Cast<USoundWave>(Assets[0].GetAsset());
+				if (!Sound)
+				{
+					return false;
+				}
+
+				SetSound(Context, Sound);
+				return true;
+			}
+
+			case ESoundDrop::AddWaves:
+			{
+				TArray<USoundWave*> Waves;
+				for (const FAssetData& Asset : FindWavesToAdd(*Action, Assets))
+				{
+					if (USoundWave* Wave = Cast<USoundWave>(Asset.GetAsset()))
+					{
+						Waves.Add(Wave);
+					}
+				}
+
+				if (Waves.IsEmpty())
+				{
+					return false;
+				}
+
+				AddWaves(Context, Waves);
+				return true;
+			}
+
+			default:
+				return false;
+		}
+	}
+
+	void SSubsonicPlayActionCard::RemoveWave(const FActionEventViewContext& Context, int32 Index)
+	{
+		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionCardPrivate::FindPlayAction(Context);
+		if (!Action || !Action->Context.Sounds.IsValidIndex(Index))
+		{
+			return;
 		}
 
-		SetSound(Context, Sound);
-		return true;
+		FScopedActionEdit Edit(Context, LOCTEXT("RemoveWaveTransaction", "Remove Wave"), EActionEventViewMutation::Structural);
+		if (FSubsonicEventAction_GeneratorSourcePlay* MutableAction = Edit.GetMutableAction<FSubsonicEventAction_GeneratorSourcePlay>())
+		{
+			// A binding names its entry by index, so the removed entry's binding goes with it, and each later one moves down
+			// with its wave.
+			const int32 NumSounds = MutableAction->Context.Sounds.Num();
+			MutableAction->RemovePropertyBinding(FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(Index));
+			for (int32 LaterIndex = Index + 1; LaterIndex < NumSounds; ++LaterIndex)
+			{
+				const FName LaterPath = FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(LaterIndex);
+				const FName ParameterName = MutableAction->GetBoundParameterForProperty(LaterPath);
+				if (!ParameterName.IsNone())
+				{
+					MutableAction->RemovePropertyBinding(LaterPath);
+					MutableAction->AddPropertyBinding(ParameterName, FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(LaterIndex - 1));
+				}
+			}
+			MutableAction->Context.Sounds.RemoveAt(Index);
+		}
 	}
 
 	void SSubsonicPlayActionCard::SetKnobValue(const FActionEventViewContext& Context, const PlayActionCardModel::FKnobSpec& Spec, float Value)
@@ -537,9 +693,18 @@ namespace UE::Subsonic::Editor
 
 	void SSubsonicPlayActionCard::SetSound(const FActionEventViewContext& Context, USoundWave* Sound)
 	{
+		using namespace PlayActionCardModel;
+
 		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionCardPrivate::FindPlayAction(Context);
-		const bool bIsHeld = Action && Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Sound>() && Action->Context.GetSound() == Sound;
-		if (!Action || bIsHeld || PlayActionCardModel::ResolveSoundKind(Sound) == PlayActionCardModel::ESoundKind::Other)
+		if (!Action)
+		{
+			return;
+		}
+
+		const TArray<TObjectPtr<USoundWave>>& Sounds = Action->Context.Sounds;
+		const bool bIsPlayable = !Sound || ResolveSoundKind(Sound) == ESoundKind::Wave || Sound->IsA<UMetaSoundSource>();
+		const bool bIsHeld = Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Sound>() && Sounds.Num() <= 1 && Action->Context.GetSound() == Sound;
+		if (!bIsPlayable || bIsHeld)
 		{
 			return;
 		}
@@ -548,30 +713,70 @@ namespace UE::Subsonic::Editor
 		if (FSubsonicEventAction_GeneratorSourcePlay* MutableAction = Edit.GetMutableAction<FSubsonicEventAction_GeneratorSourcePlay>())
 		{
 			// A clear empties the one entry rather than removing it, so a binding on it keeps an entry to drive.
-			MutableAction->Context.SetSoundMode(TInstancedStruct<FGeneratorSourceSoundMode>::Make<FGeneratorSourceSoundMode_Sound>());
+			MutableAction->Context.SoundMode.InitializeAs<FGeneratorSourceSoundMode_Sound>();
 			MutableAction->Context.Sounds = { Sound };
+			if (Sound)
+			{
+				// As the action's OnPostLoad does: a MetaSound reports its graph's inputs only once initialized, and
+				// pruning against a partial set would drop entries it still exposes.
+				Sound->InitResources();
+			}
+			MutableAction->Context.RemoveStaleParameters();
+		}
+	}
+
+	void SSubsonicPlayActionCard::SetSoundMode(const FActionEventViewContext& Context, const UScriptStruct& ModeType)
+	{
+		static const FName AbstractName = "Abstract";
+		if (!ensureMsgf(!ModeType.HasMetaData(AbstractName), TEXT("'%s' is an abstract sound mode"), *ModeType.GetName()))
+		{
+			return;
+		}
+
+		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionCardPrivate::FindPlayAction(Context);
+		const bool bWouldHideBinding = Action && !Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>()
+			&& ModeType.IsChildOf(FGeneratorSourceSoundMode_Selector::StaticStruct()) && PlayActionCardModel::IsSoundBound(*Action);
+		if (!Action || Action->Context.SoundMode.GetScriptStruct() == &ModeType || bWouldHideBinding)
+		{
+			return;
+		}
+
+		// One selection rule for another changes nothing the card is built from, as the row's drop-down reads the rule every
+		// frame, unless conforming empties entries the card has rows for: a subclass the Details array let in.
+		const bool bEmptiesEntries = Algo::AnyOf(Action->Context.Sounds, [](const TObjectPtr<USoundWave>& Sound)
+		{
+			return PlayActionCardModel::ResolveSoundKind(Sound) == PlayActionCardModel::ESoundKind::Other;
+		});
+		const bool bIsRuleChange = Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>() && ModeType.IsChildOf(FGeneratorSourceSoundMode_Selector::StaticStruct())
+			&& !bEmptiesEntries;
+		FScopedActionEdit Edit(Context,
+			bIsRuleChange ? LOCTEXT("SetWaveSelectionTransaction", "Set Wave Selection") : LOCTEXT("SetSoundModeTransaction", "Set Sound Mode"),
+			bIsRuleChange ? EActionEventViewMutation::Value : EActionEventViewMutation::Structural);
+		if (FSubsonicEventAction_GeneratorSourcePlay* MutableAction = Edit.GetMutableAction<FSubsonicEventAction_GeneratorSourcePlay>())
+		{
+			PlayActionCardPrivate::SwitchToMode(*MutableAction, ModeType);
 		}
 	}
 
 	void SSubsonicPlayActionCard::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 	{
-		bIsAcceptingWaveDrag = CanAcceptWaveDrop(DragDropEvent, Context);
+		bIsAcceptingSoundDrag = CanAcceptSoundDrop(DragDropEvent, Context);
 	}
 
 	void SSubsonicPlayActionCard::OnDragLeave(const FDragDropEvent& DragDropEvent)
 	{
-		bIsAcceptingWaveDrag = false;
+		bIsAcceptingSoundDrag = false;
 	}
 
 	FReply SSubsonicPlayActionCard::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 	{
-		return bIsAcceptingWaveDrag ? FReply::Handled() : FReply::Unhandled();
+		return bIsAcceptingSoundDrag ? FReply::Handled() : FReply::Unhandled();
 	}
 
 	FReply SSubsonicPlayActionCard::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 	{
-		bIsAcceptingWaveDrag = false;
-		return DropWave(DragDropEvent, Context) ? FReply::Handled() : FReply::Unhandled();
+		bIsAcceptingSoundDrag = false;
+		return DropSounds(DragDropEvent, Context) ? FReply::Handled() : FReply::Unhandled();
 	}
 
 	FReply SSubsonicPlayActionCard::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -592,17 +797,26 @@ namespace UE::Subsonic::Editor
 		return FReply::Unhandled();
 	}
 
-	TSharedRef<SWidget> SSubsonicPlayActionCard::BuildEmptySlot()
+	TSharedRef<SWidget> SSubsonicPlayActionCard::BuildEmptySlot(bool bIsSelector)
 	{
-		return SNew(PlayActionCardPrivate::SEmptySoundSlot)
+		using namespace PlayActionCardPrivate;
+
+		// A selector's waves bind to no parameter, so only a read-only row keeps it from adding one.
+		return SNew(SEmptySoundSlot)
+			.Hint(bIsSelector ? LOCTEXT("AddWavesSlotHint", "drop sounds here") : LOCTEXT("EmptySoundSlotHint", "drop a sound here"))
 			.IsDropTarget_Lambda([this]()
 			{
-				return bIsAcceptingWaveDrag;
+				return bIsAcceptingSoundDrag;
 			})
-			.OnSoundPicked(this, &SSubsonicPlayActionCard::OnSoundPicked)
-			.Visibility_Lambda([this]()
+			.OnShouldFilterAsset_Static(bIsSelector ? &ShouldFilterSelectorAsset : &ShouldFilterSoundAsset)
+			.OnSoundPicked(this, bIsSelector ? &SSubsonicPlayActionCard::OnWavePicked : &SSubsonicPlayActionCard::OnSoundPicked)
+			.PickerToolTipText(bIsSelector
+				? LOCTEXT("AddWaveTooltip", "Pick a SoundWave to add, or drop several here")
+				: LOCTEXT("PickSoundTooltip", "Pick a SoundWave or a MetaSound, or drop one here. Several SoundWaves dropped together make a Selector."))
+			.Visibility_Lambda([this, bIsSelector]()
 			{
-				return PlayActionCardPrivate::CanEditSound(Context) ? EVisibility::Visible : EVisibility::Collapsed;
+				const bool bCanAdd = bIsSelector ? !Context.bIsReadOnly : CanEditSound(Context);
+				return bCanAdd ? EVisibility::Visible : EVisibility::Collapsed;
 			});
 	}
 
@@ -718,18 +932,10 @@ namespace UE::Subsonic::Editor
 		const FSlateBrush* DragOverBrush = GetBrush("SubsonicEventCollection.SlotCard.DragOver");
 		const FSlateBrush* SlotBrush = GetBrush("SubsonicEventCollection.SlotCard");
 
-		FLaneHandleEditing HandleEditing;
-		HandleEditing.IsHandleEditable = FIsWaveformLaneHandleEditable::CreateLambda([this](EWaveformLaneHandle Handle)
-		{
-			return CanEditKnob(Context, GetKnobForLaneHandle(Handle));
-		});
-		HandleEditing.OnHandleDragEnded = FSimpleDelegate::CreateSP(this, &SSubsonicPlayActionCard::OnLaneHandleDragEnded);
-		HandleEditing.OnHandleDragged = FOnWaveformLaneHandleDragged::CreateSP(this, &SSubsonicPlayActionCard::OnLaneHandleDragged);
-
 		return SNew(SBorder)
 			.BorderImage_Lambda([this, DragOverBrush, SlotBrush]()
 			{
-				return bIsAcceptingWaveDrag ? DragOverBrush : SlotBrush;
+				return bIsAcceptingSoundDrag ? DragOverBrush : SlotBrush;
 			})
 			.Padding(8.0f)
 			[
@@ -761,9 +967,225 @@ namespace UE::Subsonic::Editor
 				+ SVerticalBox::Slot()
 				.FillHeight(1.0f)
 				[
-					MakeLane(Wave, MinLaneHeight, true, MakeLaneEnvelopeAttribute(Context), HandleEditing)
+					MakeEditableLane(Wave, MinLaneHeight)
 				]
 			];
+	}
+
+	TSharedRef<SWidget> SSubsonicPlayActionCard::BuildSelector(const FSubsonicEventAction_GeneratorSourcePlay& Action)
+	{
+		using namespace PlayActionCardModel;
+		using namespace PlayActionCardPrivate;
+
+		const FSlateBrush* DragOverBrush = GetBrush("SubsonicEventCollection.SlotCard.DragOver");
+		const FSlateBrush* SlotBrush = GetBrush("SubsonicEventCollection.SlotCard");
+
+		// The first wave with a lane starts open, so the card shows a lane as it does in Single mode.
+		const TArray<TObjectPtr<USoundWave>>& Waves = Action.Context.Sounds;
+		ExpandedWaveIndex = Waves.IndexOfByPredicate([](const TObjectPtr<USoundWave>& Wave)
+		{
+			return ResolveSoundKind(Wave) == ESoundKind::Wave;
+		});
+
+		TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
+		for (int32 Index = 0; Index < Waves.Num(); ++Index)
+		{
+			Rows->AddSlot()
+			.AutoHeight()
+			.Padding(0.0f, 0.0f, 0.0f, 3.0f)
+			[
+				BuildSelectorRow(Index, Waves[Index])
+			];
+		}
+
+		Rows->AddSlot()
+		.AutoHeight()
+		[
+			BuildEmptySlot(true)
+		];
+
+		if (Waves.IsEmpty() && Context.bIsReadOnly)
+		{
+			Rows->AddSlot()
+			.AutoHeight()
+			[
+				MakeHint(LOCTEXT("NoWavesHint", "No waves"))
+			];
+		}
+
+		return SNew(SBorder)
+			.BorderImage_Lambda([this, DragOverBrush, SlotBrush]()
+			{
+				return bIsAcceptingSoundDrag ? DragOverBrush : SlotBrush;
+			})
+			.Padding(8.0f)
+			[
+				Rows
+			];
+	}
+
+	TSharedRef<SWidget> SSubsonicPlayActionCard::BuildSelectorRow(int32 Index, const USoundWave* Wave)
+	{
+		using namespace PlayActionCardModel;
+		using namespace PlayActionCardPrivate;
+
+		const FSlateBrush* RowBrush = GetBrush("SubsonicEventCollection.WaveRow");
+		const FSlateBrush* OpenRowBrush = GetBrush("SubsonicEventCollection.WaveRow.Expanded");
+		const bool bHasLane = Wave && ResolveSoundKind(Wave) == ESoundKind::Wave;
+
+		TSharedRef<SHorizontalBox> Header = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+			[
+				SNew(SImage)
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Image_Lambda([this, Index]()
+				{
+					return ExpandedWaveIndex == Index ? FAppStyle::GetBrush("TreeArrow_Expanded") : FAppStyle::GetBrush("TreeArrow_Collapsed");
+				})
+				.Visibility(bHasLane ? EVisibility::Visible : EVisibility::Hidden)
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
+				.Text(Wave ? FText::FromName(Wave->GetFName()) : LOCTEXT("EmptyWaveEntry", "None"))
+			];
+
+		if (bHasLane)
+		{
+			Header->AddSlot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(6.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(SBox)
+				.WidthOverride(SelectorRowLaneWidth)
+				.HeightOverride(SelectorRowLaneHeight)
+				[
+					MakeLane(*Wave, SelectorRowLaneHeight, false, MakeLaneEnvelopeAttribute(Context))
+				]
+			];
+			Header->AddSlot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(6.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Text(FormatWaveInfo(*Wave))
+			];
+		}
+		else
+		{
+			Header->AddSlot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(6.0f, 0.0f, 0.0f, 0.0f)
+			[
+				MakeHint(Wave ? LOCTEXT("UnplayableWaveHint", "not a plain SoundWave, so never picked") : LOCTEXT("EmptyWaveHint", "empty, so never picked"))
+			];
+		}
+
+		Header->AddSlot()
+		.FillWidth(1.0f)
+		[
+			SNullWidget::NullWidget
+		];
+		Header->AddSlot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.ContentPadding(1.0f)
+			.IsFocusable(false)
+			.ToolTipText(LOCTEXT("RemoveWaveTooltip", "Remove this wave"))
+			.Visibility(Context.bIsReadOnly ? EVisibility::Collapsed : EVisibility::Visible)
+			.OnClicked_Lambda([this, Index]()
+			{
+				RemoveWave(Context, Index);
+				return FReply::Handled();
+			})
+			[
+				SNew(SImage)
+				.ColorAndOpacity(FSlateColor::UseForeground())
+				.DesiredSizeOverride(FVector2D(12.0f, 12.0f))
+				.Image(FAppStyle::GetBrush("Icons.X"))
+			]
+		];
+
+		TSharedRef<SVerticalBox> Row = SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				// Only one row shows its lane at a time, or a long selector runs the card off the screen.
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "NoBorder")
+				.ContentPadding(0.0f)
+				.Cursor(bHasLane ? EMouseCursor::Hand : EMouseCursor::Default)
+				.IsFocusable(false)
+				.OnClicked_Lambda([this, Index, bHasLane]()
+				{
+					if (bHasLane)
+					{
+						ExpandedWaveIndex = ExpandedWaveIndex == Index ? INDEX_NONE : Index;
+					}
+					return FReply::Handled();
+				})
+				[
+					Header
+				]
+			];
+
+		if (bHasLane)
+		{
+			Row->AddSlot()
+			.AutoHeight()
+			.Padding(0.0f, 4.0f, 0.0f, 2.0f)
+			[
+				SNew(SBox)
+				.HeightOverride(SelectorRowOpenLaneHeight)
+				.Visibility_Lambda([this, Index]()
+				{
+					return ExpandedWaveIndex == Index ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				[
+					MakeEditableLane(*Wave, SelectorRowOpenLaneHeight)
+				]
+			];
+		}
+
+		return SNew(SBorder)
+			.BorderImage_Lambda([this, Index, RowBrush, OpenRowBrush]()
+			{
+				return ExpandedWaveIndex == Index ? OpenRowBrush : RowBrush;
+			})
+			.Padding(FMargin(6.0f, 3.0f))
+			[
+				Row
+			];
+	}
+
+	TSharedRef<SWidget> SSubsonicPlayActionCard::MakeEditableLane(const USoundWave& Wave, float Height)
+	{
+		using namespace PlayActionCardModel;
+		using namespace PlayActionCardPrivate;
+
+		FLaneHandleEditing HandleEditing;
+		HandleEditing.IsHandleEditable = FIsWaveformLaneHandleEditable::CreateLambda([this](EWaveformLaneHandle Handle)
+		{
+			return CanEditKnob(Context, GetKnobForLaneHandle(Handle));
+		});
+		HandleEditing.OnHandleDragEnded = FSimpleDelegate::CreateSP(this, &SSubsonicPlayActionCard::OnLaneHandleDragEnded);
+		HandleEditing.OnHandleDragged = FOnWaveformLaneHandleDragged::CreateSP(this, &SSubsonicPlayActionCard::OnLaneHandleDragged);
+
+		return MakeLane(Wave, Height, true, MakeLaneEnvelopeAttribute(Context), HandleEditing);
 	}
 
 	void SSubsonicPlayActionCard::ApplyDragValue(const PlayActionCardModel::FKnobSpec& Spec, float Value)
@@ -803,7 +1225,7 @@ namespace UE::Subsonic::Editor
 	void SSubsonicPlayActionCard::OnLaneDataInvalidated(const USoundWave& Wave)
 	{
 		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionCardPrivate::FindPlayAction(Context);
-		if (Action && Action->Context.GetSound() == &Wave)
+		if (Action && PlayActionCardModel::GetCardWaves(*Action).Contains(&Wave))
 		{
 			Context.OnRequestRefresh.ExecuteIfBound();
 		}
@@ -823,10 +1245,19 @@ namespace UE::Subsonic::Editor
 
 	void SSubsonicPlayActionCard::OnSoundPicked(const FAssetData& Asset)
 	{
-		// The slot's picker offers no clear, so a null here is a wave that failed to load.
+		// The slot's picker offers no clear, so a null here is a sound that failed to load.
 		if (USoundWave* Sound = Cast<USoundWave>(Asset.GetAsset()))
 		{
 			SetSound(Context, Sound);
+		}
+	}
+
+	void SSubsonicPlayActionCard::OnWavePicked(const FAssetData& Asset)
+	{
+		if (USoundWave* Wave = Cast<USoundWave>(Asset.GetAsset()))
+		{
+			USoundWave* const Waves[] = { Wave };
+			AddWaves(Context, Waves);
 		}
 	}
 
@@ -835,45 +1266,69 @@ namespace UE::Subsonic::Editor
 		using namespace PlayActionCardModel;
 		using namespace PlayActionCardPrivate;
 
+		// Any other Single Sound leaves the view without a body, so the summary would never show.
 		const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(InArgs._Context);
-		const USoundWave* Sound = Action ? Action->Context.GetSound() : nullptr;
-
-		if (!Sound)
+		if (!Action || !HasCard(*Action))
 		{
-			ChildSlot
-			[
-				MakeHint(LOCTEXT("NoSoundHint", "No sound"))
-			];
+			return;
 		}
-		else if (ResolveSoundKind(Sound) == ESoundKind::Wave)
+
+		const TArray<const USoundWave*> Waves = GetCardWaves(*Action);
+		if (Waves.IsEmpty())
 		{
 			ChildSlot
 			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
+				MakeHint(Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>() ? LOCTEXT("NoWavesHint", "No waves") : LOCTEXT("NoSoundHint", "No sound"))
+			];
+			return;
+		}
+
+		const USoundWave* FirstWave = Waves[0];
+		TSharedRef<SHorizontalBox> Summary = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SBox)
+				.WidthOverride(SummaryLaneWidth)
+				.HeightOverride(SummaryLaneHeight)
 				[
-					SNew(SBox)
-					.WidthOverride(SummaryLaneWidth)
-					.HeightOverride(SummaryLaneHeight)
-					[
-						MakeLane(*Sound, SummaryLaneHeight, false, MakeLaneEnvelopeAttribute(InArgs._Context))
-					]
+					MakeLane(*FirstWave, SummaryLaneHeight, false, MakeLaneEnvelopeAttribute(InArgs._Context))
 				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(STextBlock)
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
+				.Text(FText::FromName(FirstWave->GetFName()))
+			];
+
+		if (Waves.Num() > 1)
+		{
+			Summary->AddSlot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(5.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(SBorder)
+				.BorderImage(GetBrush("SubsonicEventCollection.CountBadge"))
+				.Padding(FMargin(4.0f, 0.0f))
 				[
 					SNew(STextBlock)
 					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
-					.Text(FText::FromName(Sound->GetFName()))
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					.Text(FText::Format(LOCTEXT("OtherWavesBadge", "+{0}"), Waves.Num() - 1))
 				]
 			];
 		}
 
-		// Any other Sound makes the view unavailable, so the summary would never show.
+		ChildSlot
+		[
+			Summary
+		];
 	}
 } // namespace UE::Subsonic::Editor
 

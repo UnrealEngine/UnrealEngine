@@ -112,10 +112,6 @@ namespace UE::Subsonic::Editor
 		// Whether a transaction is open, i.e. whether a write through this scope will land.
 		bool IsValid() const;
 
-		// Raises the reported mutation (a value write that had to add a parameter entry becomes
-		// Structural). Never lowers it.
-		void PromoteMutation(EActionEventViewMutation NewMutation);
-
 	private:
 		Core::FSubsonicEventActionBase* GetMutableActionBase(const UScriptStruct& ActionStruct);
 
@@ -149,6 +145,10 @@ namespace UE::Subsonic::Editor
 
 		// Unset draws no drop indicator and leaves the drop to the row.
 		virtual TOptional<EItemDropZone> CanAcceptRowDrop(const FDragDropEvent& DragDropEvent, const FActionEventViewContext& Context) const;
+
+		// Whether the available view shows a body for the action as it stands; evaluated per frame. While it does
+		// not, the row keeps its header content and View menu but has no chevron, body or collapsed summary.
+		virtual bool HasBody(const FActionEventViewContext& Context) const;
 
 		// Whether the view applies to the action as it stands; evaluated per frame. While it does not, the row
 		// is a plain row: no chevron, header content, body or View menu.

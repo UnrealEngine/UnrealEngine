@@ -91,7 +91,7 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(ResolveSoundKind(NewObject<UMetaSoundSource>(GetTransientPackage())) == ESoundKind::Other));
 		}
 
-		TEST_METHOD(CardShowsInSoundModeWithoutASoundOrForAPlainWave)
+		TEST_METHOD(CardShowsForASelectorOrAnUnsetOrPlainSound)
 		{
 			using namespace PlayActionCardModel;
 			using namespace PlayActionCardModelTestPrivate;
@@ -108,10 +108,22 @@ namespace UE::Subsonic::Editor::Test
 			Play->Context.Sounds = { NewObject<USoundWaveProcedural>(GetTransientPackage()) };
 			ASSERT_THAT(IsFalse(HasCard(*Play)));
 
-			// A selector shows no Sound, so a card would offer to set one and replace its waves.
-			Play->Context.Sounds = { MakeWave() };
-			Play->Context.SetSoundMode(TInstancedStruct<FGeneratorSourceSoundMode>::Make<FGeneratorSourceSoundMode_Random>());
-			ASSERT_THAT(IsFalse(HasCard(*Play)));
+			// A selector has a card whatever Sounds holds.
+			Play->Context.SoundMode.InitializeAs<FGeneratorSourceSoundMode_Random>();
+			ASSERT_THAT(IsTrue(HasCard(*Play)));
+		}
+
+		TEST_METHOD(SelectorRuleTypesListEveryConcreteRuleByName)
+		{
+			using namespace PlayActionCardModel;
+
+			// The abstract selector base is left out, and the rules sort by display name.
+			const TArray<const UScriptStruct*> RuleTypes = GetSelectorRuleTypes();
+			const int32 RandomIndex = RuleTypes.IndexOfByKey(FGeneratorSourceSoundMode_Random::StaticStruct());
+			const int32 ShuffleIndex = RuleTypes.IndexOfByKey(FGeneratorSourceSoundMode_Shuffle::StaticStruct());
+			ASSERT_THAT(IsTrue(RandomIndex != INDEX_NONE && ShuffleIndex != INDEX_NONE));
+			ASSERT_THAT(IsTrue(RandomIndex < ShuffleIndex));
+			ASSERT_THAT(IsFalse(RuleTypes.Contains(FGeneratorSourceSoundMode_Selector::StaticStruct())));
 		}
 
 		TEST_METHOD(IsWaveAssetMatchesOnlyExactSoundWave)
@@ -123,6 +135,96 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsFalse(IsWaveAsset(MakeAssetData(*USoundWaveProcedural::StaticClass()))));
 			ASSERT_THAT(IsFalse(IsWaveAsset(MakeAssetData(*UMetaSoundSource::StaticClass()))));
 			ASSERT_THAT(IsFalse(IsWaveAsset(FAssetData())));
+		}
+
+		TEST_METHOD(PlayableSoundAssetsAreWavesAndMetaSounds)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsTrue(IsPlayableSoundAsset(MakeAssetData(*USoundWave::StaticClass()))));
+			ASSERT_THAT(IsTrue(IsPlayableSoundAsset(MakeAssetData(*UMetaSoundSource::StaticClass()))));
+			ASSERT_THAT(IsFalse(IsPlayableSoundAsset(MakeAssetData(*USoundWaveProcedural::StaticClass()))));
+			ASSERT_THAT(IsFalse(IsPlayableSoundAsset(FAssetData())));
+		}
+
+		TEST_METHOD(SoundDropFollowsTheMode)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			TInstancedStruct<Core::FSubsonicEventActionBase> PlayAction = MakePlayAction();
+			FSubsonicEventAction_GeneratorSourcePlay* Play = PlayAction.GetMutablePtr<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+
+			USoundWave* HeldWave = MakeWave();
+			const FAssetData Wave(HeldWave);
+			const FAssetData OtherWave(MakeWave());
+			const FAssetData MetaSound = MakeAssetData(*UMetaSoundSource::StaticClass());
+			const FAssetData ProceduralWave = MakeAssetData(*USoundWaveProcedural::StaticClass());
+
+			// In Sound mode one sound replaces the sound, and several waves make a selector.
+			ASSERT_THAT(IsTrue(ResolveSoundDrop(*Play, { Wave }, false) == ESoundDrop::SetSound));
+			ASSERT_THAT(IsTrue(ResolveSoundDrop(*Play, { MetaSound }, false) == ESoundDrop::SetSound));
+			ASSERT_THAT(IsTrue(ResolveSoundDrop(*Play, { ProceduralWave }, false) == ESoundDrop::None));
+			ASSERT_THAT(IsTrue(ResolveSoundDrop(*Play, { Wave, OtherWave }, false) == ESoundDrop::AddWaves));
+			ASSERT_THAT(IsTrue(ResolveSoundDrop(*Play, { MetaSound, ProceduralWave }, false) == ESoundDrop::None));
+			ASSERT_THAT(IsTrue(ResolveSoundDrop(*Play, { Wave }, true) == ESoundDrop::None));
+
+			// A binding on the sound refuses a replacement, and several waves, which would make a selector that hides it.
+			Play->AddPropertyBinding(BoundParameterName, GetSoundPropertyPath());
+			ASSERT_THAT(IsTrue(ResolveSoundDrop(*Play, { Wave }, false) == ESoundDrop::None));
+			ASSERT_THAT(IsTrue(ResolveSoundDrop(*Play, { Wave, OtherWave }, false) == ESoundDrop::None));
+
+			// In Selector mode only the waves Sounds lacks are added, once each, whatever the first entry's binding.
+			Play->Context.SoundMode.InitializeAs<FGeneratorSourceSoundMode_Random>();
+			Play->Context.Sounds = { HeldWave };
+			ASSERT_THAT(IsTrue(ResolveSoundDrop(*Play, { Wave }, false) == ESoundDrop::None));
+			ASSERT_THAT(IsTrue(ResolveSoundDrop(*Play, { MetaSound }, false) == ESoundDrop::None));
+			ASSERT_THAT(IsTrue(ResolveSoundDrop(*Play, { Wave, OtherWave }, false) == ESoundDrop::AddWaves));
+			ASSERT_THAT(AreEqual(1, FindWavesToAdd(*Play, { Wave, OtherWave, OtherWave }).Num()));
+		}
+
+		TEST_METHOD(ModeChangeKeepsOneArrayOfWhatTheModePlays)
+		{
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+
+			Core::FActionHandle ActionHandle;
+			USubsonicEventCollection* Collection = MakeCollectionWithPlayAction(ActionHandle);
+			FActionEventViewContext Context;
+			Context.ActionHandle = ActionHandle;
+			Context.Collection = Collection;
+
+			// The Sound mode wave is the selector's first, and only the first comes back.
+			USoundWave* Wave = MakeWave();
+			USoundWave* const Waves[] = { Wave, MakeWave() };
+			SSubsonicPlayActionCard::SetSound(Context, Wave);
+			SSubsonicPlayActionCard::AddWaves(Context, Waves);
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(AreEqual(2, Play->Context.Sounds.Num()));
+			ASSERT_THAT(IsTrue(Play->Context.Sounds[0] == Wave));
+
+			SSubsonicPlayActionCard::SetSoundMode(Context, *FGeneratorSourceSoundMode_Sound::StaticStruct());
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(AreEqual(1, Play->Context.Sounds.Num()));
+			ASSERT_THAT(IsTrue(Play->Context.GetSound() == Wave));
+
+			// A MetaSound is cleared on the way into Selector mode, so the action holds no reference to it. Set here
+			// directly: setting one through the card initializes it, and an empty transient MetaSound fails to register.
+			Core::FSubsonicEventActionDefinition* Definition = Collection->GetMutableDefinition().FindMutableAction(ActionHandle);
+			ASSERT_THAT(IsNotNull(Definition));
+			FSubsonicEventAction_GeneratorSourcePlay* MutablePlay = static_cast<FSubsonicEventAction_GeneratorSourcePlay*>(Definition->GetMutableActionBase());
+			ASSERT_THAT(IsNotNull(MutablePlay));
+			MutablePlay->Context.Sounds = { NewObject<UMetaSoundSource>(GetTransientPackage()) };
+			SSubsonicPlayActionCard::SetSoundMode(Context, *FGeneratorSourceSoundMode_Random::StaticStruct());
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(Play->Context.Sounds.IsEmpty()));
 		}
 
 		TEST_METHOD(CanAcceptWaveNeedsEditableUnboundSound)
@@ -137,7 +239,7 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(CanAcceptWave(*Play, false)));
 			ASSERT_THAT(IsFalse(CanAcceptWave(*Play, true)));
 
-			// The path the Details binding extension writes for the Sound inside Context.
+			// The path the Details binding extension writes for the first entry of Context's Sounds.
 			ASSERT_THAT(IsTrue(GetSoundPropertyPath() == FName("Context.Sounds[0]")));
 
 			Play->AddPropertyBinding(BoundParameterName, GetSoundPropertyPath());
@@ -169,10 +271,8 @@ namespace UE::Subsonic::Editor::Test
 			SSubsonicPlayActionCard::SetSound(Context, Wave);
 			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
 
-			// Neither the Sound already held nor one other than a plain wave opens a transaction: a MetaSound is set
-			// in the Inspector, where the card gives way to its parameters.
+			// Neither the Sound already held nor a class Play Source does not play opens a transaction.
 			SSubsonicPlayActionCard::SetSound(Context, Wave);
-			SSubsonicPlayActionCard::SetSound(Context, NewObject<UMetaSoundSource>(GetTransientPackage()));
 			SSubsonicPlayActionCard::SetSound(Context, NewObject<USoundWaveProcedural>(GetTransientPackage()));
 			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
 
@@ -180,10 +280,229 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsNotNull(Play));
 			ASSERT_THAT(IsTrue(Play->Context.GetSound() == Wave));
 
+			// Picking a Sound from Selector mode switches back, even to the Sound Context already holds. A MetaSound is
+			// left out here: setting one initializes it, and an empty transient one fails to register, logging an error.
+			SSubsonicPlayActionCard::SetSoundMode(Context, *FGeneratorSourceSoundMode_Random::StaticStruct());
+			SSubsonicPlayActionCard::SetSound(Context, Wave);
+			ASSERT_THAT(AreEqual(TransactionCount + 3, TransactionBuffer.GetUndoableTransactionCount()));
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(Play->Context.IsSoundMode<FGeneratorSourceSoundMode_Sound>()));
+			ASSERT_THAT(IsTrue(Play->Context.GetSound() == Wave));
+
+			for (int32 Undo = 0; Undo < 3; ++Undo)
+			{
+				ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
+			}
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(Play->Context.Sounds.IsEmpty()));
+		}
+
+		TEST_METHOD(SoundModeAndSelectionWriteOnlyChanges)
+		{
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+
+			Core::FActionHandle ActionHandle;
+			USubsonicEventCollection* Collection = MakeCollectionWithPlayAction(ActionHandle);
+			FActionEventViewContext Context;
+			Context.ActionHandle = ActionHandle;
+			Context.Collection = Collection;
+
+			const int32 TransactionCount = TransactionBuffer.GetUndoableTransactionCount();
+			SSubsonicPlayActionCard::SetSoundMode(Context, *FGeneratorSourceSoundMode_Sound::StaticStruct());
+			ASSERT_THAT(AreEqual(TransactionCount, TransactionBuffer.GetUndoableTransactionCount()));
+
+			// Choosing a rule enters Selector mode; choosing it again writes nothing.
+			SSubsonicPlayActionCard::SetSoundMode(Context, *FGeneratorSourceSoundMode_Random::StaticStruct());
+			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
+			SSubsonicPlayActionCard::SetSoundMode(Context, *FGeneratorSourceSoundMode_Random::StaticStruct());
+			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
+
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(Play->Context.IsSoundMode<FGeneratorSourceSoundMode_Random>()));
+
+			// A second rule is an edit of its own.
+			SSubsonicPlayActionCard::SetSoundMode(Context, *FGeneratorSourceSoundMode_Shuffle::StaticStruct());
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(Play->Context.IsSoundMode<FGeneratorSourceSoundMode_Shuffle>()));
+			ASSERT_THAT(AreEqual(TransactionCount + 2, TransactionBuffer.GetUndoableTransactionCount()));
+
+			// Adding waves keeps the selector, and so its rule.
+			USoundWave* const Waves[] = { MakeWave() };
+			SSubsonicPlayActionCard::AddWaves(Context, Waves);
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(Play->Context.IsSoundMode<FGeneratorSourceSoundMode_Shuffle>()));
+			ASSERT_THAT(AreEqual(TransactionCount + 3, TransactionBuffer.GetUndoableTransactionCount()));
+
+			SSubsonicPlayActionCard::SetSoundMode(Context, *FGeneratorSourceSoundMode_Sound::StaticStruct());
+			ASSERT_THAT(AreEqual(TransactionCount + 4, TransactionBuffer.GetUndoableTransactionCount()));
+		}
+
+		TEST_METHOD(RuleSwitchRebuildsTheCardOnlyWhenItEmptiesEntries)
+		{
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+
+			Core::FActionHandle ActionHandle;
+			USubsonicEventCollection* Collection = MakeCollectionWithPlayAction(ActionHandle);
+			FActionEventViewContext Context;
+			Context.ActionHandle = ActionHandle;
+			Context.Collection = Collection;
+
+			TOptional<EActionEventViewMutation> LastMutation;
+			Context.OnMutated = FOnActionEventViewMutated::CreateLambda([&LastMutation](const Core::FActionHandle&, EActionEventViewMutation Mutation)
+			{
+				LastMutation = Mutation;
+			});
+
+			// Entering Selector mode rebuilds the card; one rule for another does not.
+			USoundWave* const Waves[] = { MakeWave() };
+			SSubsonicPlayActionCard::AddWaves(Context, Waves);
+			SSubsonicPlayActionCard::SetSoundMode(Context, *FGeneratorSourceSoundMode_Shuffle::StaticStruct());
+			ASSERT_THAT(IsTrue(LastMutation == EActionEventViewMutation::Value));
+
+			// A subclass the Details array let in is emptied in place by the switch, so its row changes and the card
+			// rebuilds. The entry stays, so the waves after it keep the indices their bindings name.
+			Core::FSubsonicEventActionDefinition* Definition = Collection->GetMutableDefinition().FindMutableAction(ActionHandle);
+			ASSERT_THAT(IsNotNull(Definition));
+			FSubsonicEventAction_GeneratorSourcePlay* MutablePlay = static_cast<FSubsonicEventAction_GeneratorSourcePlay*>(Definition->GetMutableActionBase());
+			ASSERT_THAT(IsNotNull(MutablePlay));
+			MutablePlay->Context.Sounds.Add(NewObject<USoundWaveProcedural>(GetTransientPackage()));
+			SSubsonicPlayActionCard::SetSoundMode(Context, *FGeneratorSourceSoundMode_Random::StaticStruct());
+			ASSERT_THAT(IsTrue(LastMutation == EActionEventViewMutation::Structural));
+
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(AreEqual(2, Play->Context.Sounds.Num()));
+			ASSERT_THAT(IsNotNull(Play->Context.Sounds[0].Get()));
+			ASSERT_THAT(IsNull(Play->Context.Sounds[1].Get()));
+		}
+
+		TEST_METHOD(AddWavesAndRemoveWaveWriteOneUndoableEditEach)
+		{
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+
+			Core::FActionHandle ActionHandle;
+			USubsonicEventCollection* Collection = MakeCollectionWithPlayAction(ActionHandle);
+			FActionEventViewContext Context;
+			Context.ActionHandle = ActionHandle;
+			Context.Collection = Collection;
+
+			USoundWave* FirstWave = MakeWave();
+			USoundWave* SecondWave = MakeWave();
+			USoundWave* const Waves[] = { FirstWave, SecondWave, FirstWave, NewObject<USoundWaveProcedural>(GetTransientPackage()) };
+
+			const int32 TransactionCount = TransactionBuffer.GetUndoableTransactionCount();
+			SSubsonicPlayActionCard::AddWaves(Context, Waves);
+			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
+
+			// Sound mode becomes a Random selector. The repeat and the subclass are left out, and adding only waves already
+			// held writes nothing.
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(Play->Context.IsSoundMode<FGeneratorSourceSoundMode_Random>()));
+			ASSERT_THAT(AreEqual(2, Play->Context.Sounds.Num()));
+			SSubsonicPlayActionCard::AddWaves(Context, Waves);
+			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
+
+			SSubsonicPlayActionCard::RemoveWave(Context, 0);
+			SSubsonicPlayActionCard::RemoveWave(Context, 5);
+			ASSERT_THAT(AreEqual(TransactionCount + 2, TransactionBuffer.GetUndoableTransactionCount()));
+			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(AreEqual(1, Play->Context.Sounds.Num()));
+			ASSERT_THAT(IsTrue(Play->Context.Sounds[0] == SecondWave));
+
+			// Undoing the add returns the action to Sound mode with no sounds.
+			ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
 			ASSERT_THAT(IsTrue(GEditor->UndoTransaction()));
 			Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
 			ASSERT_THAT(IsNotNull(Play));
-			ASSERT_THAT(IsNull(Play->Context.GetSound()));
+			ASSERT_THAT(IsTrue(Play->Context.IsSoundMode<FGeneratorSourceSoundMode_Sound>()));
+			ASSERT_THAT(IsTrue(Play->Context.Sounds.IsEmpty()));
+		}
+
+		TEST_METHOD(RemoveWaveMovesLaterBindingsWithTheirWaves)
+		{
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+
+			Core::FActionHandle ActionHandle;
+			USubsonicEventCollection* Collection = MakeCollectionWithPlayAction(ActionHandle);
+			FActionEventViewContext Context;
+			Context.ActionHandle = ActionHandle;
+			Context.Collection = Collection;
+
+			USoundWave* const Waves[] = { MakeWave(), MakeWave(), MakeWave() };
+			SSubsonicPlayActionCard::AddWaves(Context, Waves);
+
+			Core::FSubsonicEventActionDefinition* Definition = Collection->GetMutableDefinition().FindMutableAction(ActionHandle);
+			ASSERT_THAT(IsNotNull(Definition));
+			FSubsonicEventAction_GeneratorSourcePlay* MutablePlay = static_cast<FSubsonicEventAction_GeneratorSourcePlay*>(Definition->GetMutableActionBase());
+			ASSERT_THAT(IsNotNull(MutablePlay));
+			const FName RemovedParameterName = "RemovedParameter";
+			MutablePlay->AddPropertyBinding(RemovedParameterName, FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(0));
+			MutablePlay->AddPropertyBinding(BoundParameterName, FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(2));
+
+			// The removed entry's binding goes with it, and the last wave's moves down with it.
+			SSubsonicPlayActionCard::RemoveWave(Context, 0);
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(AreEqual(2, Play->Context.Sounds.Num()));
+			ASSERT_THAT(IsTrue(Play->Context.Sounds[1] == Waves[2]));
+			ASSERT_THAT(IsTrue(Play->GetBoundParameterForProperty(FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(0)).IsNone()));
+			ASSERT_THAT(IsTrue(Play->GetBoundParameterForProperty(FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(1)) == BoundParameterName));
+			ASSERT_THAT(IsTrue(Play->GetBoundParameterForProperty(FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(2)).IsNone()));
+		}
+
+		TEST_METHOD(BoundSoundRefusesSelectorWrites)
+		{
+			using namespace PlayActionCardModel;
+			using namespace PlayActionCardModelTestPrivate;
+
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+
+			Core::FActionHandle ActionHandle;
+			USubsonicEventCollection* Collection = MakeCollectionWithPlayAction(ActionHandle);
+			FActionEventViewContext Context;
+			Context.ActionHandle = ActionHandle;
+			Context.Collection = Collection;
+
+			USoundWave* Wave = MakeWave();
+			SSubsonicPlayActionCard::SetSound(Context, Wave);
+
+			Core::FSubsonicEventActionDefinition* Definition = Collection->GetMutableDefinition().FindMutableAction(ActionHandle);
+			ASSERT_THAT(IsNotNull(Definition));
+			FSubsonicEventAction_GeneratorSourcePlay* MutablePlay = static_cast<FSubsonicEventAction_GeneratorSourcePlay*>(Definition->GetMutableActionBase());
+			ASSERT_THAT(IsNotNull(MutablePlay));
+			MutablePlay->AddPropertyBinding(BoundParameterName, GetSoundPropertyPath());
+
+			// Neither adding waves nor choosing a rule makes a selector of a bound Sound, which would hide the binding.
+			const int32 TransactionCount = TransactionBuffer.GetUndoableTransactionCount();
+			USoundWave* const Waves[] = { MakeWave(), MakeWave() };
+			SSubsonicPlayActionCard::AddWaves(Context, Waves);
+			SSubsonicPlayActionCard::SetSoundMode(Context, *FGeneratorSourceSoundMode_Random::StaticStruct());
+			ASSERT_THAT(AreEqual(TransactionCount, TransactionBuffer.GetUndoableTransactionCount()));
+
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			ASSERT_THAT(IsTrue(Play->Context.IsSoundMode<FGeneratorSourceSoundMode_Sound>()));
+			ASSERT_THAT(IsTrue(Play->Context.GetSound() == Wave));
 		}
 
 		TEST_METHOD(FilterKnobsStoreZeroAtTheirBypassEnd)
@@ -215,7 +534,7 @@ namespace UE::Subsonic::Editor::Test
 			using namespace PlayActionCardModel;
 			using namespace PlayActionCardModelTestPrivate;
 
-			// Linear in amplitude, as the mock's 0 .. 2 gain knob is.
+			// Linear in amplitude across 0 .. 2 gain, which puts unity mid-arc.
 			const FKnobSpec Volume = GetKnobSpec(EKnob::Volume, WaveSeconds);
 			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(0.5f, KnobValueToArcPosition(Volume, 0.0f), 0.01f)));
 			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(Volume.MinValue, ArcPositionToKnobValue(Volume, 0.0f), 0.01f)));
@@ -274,25 +593,38 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsFalse(IsKnobEdited(Parameters, EKnob::Attack)));
 		}
 
-		TEST_METHOD(TimeKnobsStopAtTheWavesLength)
+		TEST_METHOD(TimeKnobsStopAtTheLongestWave)
 		{
 			using namespace PlayActionCardModel;
 			using namespace PlayActionCardModelTestPrivate;
 
+			TInstancedStruct<Core::FSubsonicEventActionBase> PlayAction = MakePlayAction();
+			FSubsonicEventAction_GeneratorSourcePlay* Play = PlayAction.GetMutablePtr<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+
 			// Without a plain wave to measure, the time knobs keep a ten second range.
-			ASSERT_THAT(IsTrue(GetKnobTimeLimit(nullptr) == 10.0f));
-			ASSERT_THAT(IsTrue(GetKnobTimeLimit(NewObject<USoundWaveProcedural>(GetTransientPackage())) == 10.0f));
+			ASSERT_THAT(IsTrue(GetKnobTimeLimit(*Play) == 10.0f));
+			Play->Context.Sounds = { NewObject<USoundWaveProcedural>(GetTransientPackage()) };
+			ASSERT_THAT(IsTrue(GetKnobTimeLimit(*Play) == 10.0f));
 
 			USoundWave* Wave = MakeWave();
 			Wave->Duration = 2.5f;
-			ASSERT_THAT(IsTrue(GetKnobTimeLimit(Wave) == 2.5f));
+			Play->Context.Sounds = { Wave };
+			ASSERT_THAT(IsTrue(GetKnobTimeLimit(*Play) == 2.5f));
 
 			for (const EKnob Knob : { EKnob::Attack, EKnob::Decay, EKnob::Release, EKnob::Start, EKnob::Stop })
 			{
-				const FKnobSpec Spec = GetKnobSpec(Knob, GetKnobTimeLimit(Wave));
+				const FKnobSpec Spec = GetKnobSpec(Knob, GetKnobTimeLimit(*Play));
 				ASSERT_THAT(IsTrue(Spec.MaxValue == 2.5f));
 				ASSERT_THAT(IsTrue(ClampKnobValue(Spec, 5.0f) == 2.5f));
 			}
+
+			// A selector's knobs reach as far as its longest wave.
+			USoundWave* LongWave = MakeWave();
+			LongWave->Duration = 4.0f;
+			Play->Context.SoundMode.InitializeAs<FGeneratorSourceSoundMode_Random>();
+			Play->Context.Sounds = { Wave, nullptr, LongWave };
+			ASSERT_THAT(IsTrue(GetKnobTimeLimit(*Play) == 4.0f));
 
 			// The limit is the wave's length, so only the time knobs stop at it.
 			ASSERT_THAT(IsTrue(ClampKnobValue(GetKnobSpec(EKnob::LowPass, WaveSeconds), 30000.0f) == 30000.0f));
@@ -341,6 +673,10 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(ClampKnobToWindow(Stop, Parameters, 0.0f) == 0.0f));
 			Parameters.StopTime = 0.0f;
 			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(WaveSeconds - WaveformLaneMinWindowSeconds, ClampKnobToWindow(Start, Parameters, WaveSeconds))));
+
+			// With Start at the time limit there is no room for a window, so a set Stop plays to the end.
+			Parameters.StartTime = WaveSeconds;
+			ASSERT_THAT(IsTrue(ClampKnobToWindow(Stop, Parameters, 1.0f) == 0.0f));
 
 			// Other knobs pass through.
 			ASSERT_THAT(IsTrue(ClampKnobToWindow(GetKnobSpec(EKnob::Volume, WaveSeconds), Parameters, -12.0f) == -12.0f));

@@ -2,6 +2,8 @@
 #pragma once
 
 #include "AudioWidgetsStyle.h"
+#include "Brushes/SlateColorBrush.h"
+#include "Brushes/SlateNoResource.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "SWaveformLane.h"
 #include "Styling/AppStyle.h"
@@ -31,6 +33,7 @@ namespace UE::Subsonic::Editor
 			SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Experimental/Subsonic/Content/Editor/Slate"));
 			SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
+			static const FVector2D Icon16(16.0f, 16.0f);
 			static const FVector2D Icon20(20.0f, 20.0f);
 			static const FVector2D Icon40(40.0f, 40.0f);
 			static const FVector2D Icon64(64.0f, 64.0f);
@@ -41,6 +44,10 @@ namespace UE::Subsonic::Editor
 
 				Set("SubsonicEditor.Play", new IMAGE_BRUSH_SVG(TEXT("Icons/play"), Icon40));
 				Set("SubsonicEditor.Play.Small", new IMAGE_BRUSH_SVG(TEXT("Icons/play"), Icon20));
+
+				// Play Source's speaker icon, and the shuffle glyph a selector's drop-down shows.
+				Set("SubsonicEditor.Speaker", new IMAGE_BRUSH_SVG(TEXT("Icons/speaker"), Icon16));
+				Set("SubsonicEditor.Shuffle", new IMAGE_BRUSH_SVG(TEXT("Icons/shuffle"), Icon16));
 				Set("SubsonicEditor.Play.Thumbnail", new IMAGE_BRUSH_SVG(TEXT("Icons/play_thumbnail"), Icon64));
 				Set("SubsonicEditor.Play.Thumbnail.Hovered", new IMAGE_BRUSH_SVG(TEXT("Icons/play_thumbnail_hover"), Icon64));
 
@@ -70,7 +77,7 @@ namespace UE::Subsonic::Editor
 				Set("SubsonicEditor.Color.Audition", FColor(0x4F, 0xC3, 0xF7));
 				Set("SubsonicEditor.Color.Warning", FColor(0xFF, 0xB8, 0x00));
 
-				// Play action inline card accents (mockup v1.9): a control's default colour, and the one it
+				// Play action inline card accents: a control's default colour, and the one it
 				// takes once its value differs from the default. The waveform lane's colours live in
 				// FWaveformLaneStyle.
 				Set("SubsonicEditor.Color.Accent", FColor(0x4A, 0x90, 0xD9));
@@ -102,10 +109,10 @@ namespace UE::Subsonic::Editor
 				Set("SubsonicEventCollection.DataRow", DataRowStyle);
 			}
 
-			// Play action inline card (mockup v1.9): the card body sits directly under an action
-			// row's header, so its top corners stay square where the two meet. FSlateRoundedBoxBrush
-			// strokes its outline uniformly; there is no per-edge width, so the mock's top-only
-			// divider approximates to all four edges.
+			// Play action inline card: the card body sits directly under an action row's header, so its
+			// top corners stay square where the two meet. FSlateRoundedBoxBrush strokes its outline
+			// uniformly; there is no per-edge width, so the body takes a full outline where a divider
+			// along its top alone would do.
 			{
 				Set("SubsonicEventCollection.Card.Body", new FSlateRoundedBoxBrush(FLinearColor(FColor(0x15, 0x15, 0x15)), FVector4(0.0f, 0.0f, 6.0f, 6.0f), FLinearColor(FColor(0x33, 0x33, 0x33)), 1.0f));
 				Set("SubsonicEventCollection.SlotCard", new FSlateRoundedBoxBrush(FLinearColor(FColor(0x1C, 0x1C, 0x1C)), 5.0f, FLinearColor(FColor(0x33, 0x33, 0x33)), 1.0f));
@@ -113,7 +120,44 @@ namespace UE::Subsonic::Editor
 				Set("SubsonicEventCollection.DropZone.DropTarget", new FSlateRoundedBoxBrush(FLinearColor(FColor(0x4A, 0x90, 0xD9, 0x1A)), 5.0f));
 				Set("SubsonicEventCollection.DropZone.Outline", FColor(0x3A, 0x3A, 0x3A));
 
+				// A Selector card's row per wave, outlined brighter while it shows its lane, and the collapsed summary's
+				// count of the waves past the first.
+				Set("SubsonicEventCollection.WaveRow", new FSlateRoundedBoxBrush(FLinearColor(FColor(0x16, 0x16, 0x16)), 4.0f, FLinearColor(FColor(0x2C, 0x2C, 0x2C)), 1.0f));
+				Set("SubsonicEventCollection.WaveRow.Expanded", new FSlateRoundedBoxBrush(FLinearColor(FColor(0x18, 0x18, 0x18)), 4.0f, FLinearColor(FColor(0x3D, 0x4A, 0x56)), 1.0f));
+				Set("SubsonicEventCollection.CountBadge", new FSlateRoundedBoxBrush(FLinearColor(FColor(0x2A, 0x2A, 0x2A)), 3.0f));
+
 				Set("SubsonicEditor.WaveformLane", FWaveformLaneStyle());
+			}
+
+			// The Play Source row's sound drop-down: an input-styled button opening a panel of entries under a dim
+			// header, the chosen entry filled with the selection colour.
+			{
+				const FLinearColor InputFill = FColor(0x0F, 0x0F, 0x0F);
+				const FLinearColor InputBorder = FColor(0x33, 0x33, 0x33);
+				const FLinearColor HoveredInputBorder = FColor(0x4A, 0x4A, 0x4A);
+				const FButtonStyle SourceButtonStyle = FButtonStyle()
+					.SetNormal(FSlateRoundedBoxBrush(InputFill, 4.0f, InputBorder, 1.0f))
+					.SetHovered(FSlateRoundedBoxBrush(InputFill, 4.0f, HoveredInputBorder, 1.0f))
+					.SetPressed(FSlateRoundedBoxBrush(InputFill, 4.0f, HoveredInputBorder, 1.0f))
+					.SetDisabled(FSlateRoundedBoxBrush(InputFill, 4.0f, InputBorder, 1.0f))
+					.SetNormalPadding(FMargin(0.0f))
+					.SetPressedPadding(FMargin(0.0f));
+
+				// The panel draws its own border, so the menu anchor adds none.
+				FComboButtonStyle SourceComboButtonStyle = FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ComboButton");
+				SourceComboButtonStyle
+					.SetButtonStyle(SourceButtonStyle)
+					.SetMenuBorderBrush(FSlateNoResource())
+					.SetMenuBorderPadding(FMargin(0.0f));
+				Set("SubsonicEditor.SourceComboButton", SourceComboButtonStyle);
+
+				Set("SubsonicEditor.SourceMenu.Panel", new FSlateRoundedBoxBrush(FLinearColor(FColor(0x1E, 0x1E, 0x1E)), 4.0f, FLinearColor(FColor(0x2A, 0x2A, 0x2A)), 1.0f));
+				Set("SubsonicEditor.SourceMenu.Divider", new FSlateColorBrush(FLinearColor(FColor(0x2A, 0x2A, 0x2A))));
+				Set("SubsonicEditor.SourceMenu.Hovered", new FSlateColorBrush(FLinearColor(FColor(0x2A, 0x2A, 0x2A))));
+				Set("SubsonicEditor.SourceMenu.Selected", new FSlateColorBrush(FLinearColor(FColor(0x26, 0x4F, 0x78))));
+				Set("SubsonicEditor.SourceMenu.Icon", FColor(0xC0, 0xC0, 0xC0));
+				Set("SubsonicEditor.SourceMenu.Text", FColor(0xB0, 0xB0, 0xB0));
+				Set("SubsonicEditor.SourceMenu.TextDim", FColor(0x6A, 0x6A, 0x6A));
 			}
 
 			FSlateStyleRegistry::RegisterSlateStyle(*this);

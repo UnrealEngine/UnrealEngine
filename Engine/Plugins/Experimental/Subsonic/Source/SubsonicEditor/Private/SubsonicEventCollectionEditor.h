@@ -277,7 +277,11 @@ namespace UE::Subsonic
 			// Whether the row renders its inline event view: an action row with a customization, in Simple mode.
 			bool IsActionEventViewActive(const FHandleVariant& HandleVariant) const;
 
-			// Whether the row's body shows: the view is active, and the user's toggle (or, absent one, the
+			// Whether the row has a body to expand or collapse: the view is active, and the customization shows one
+			// for the action as it stands.
+			bool HasActionBody(const FHandleVariant& HandleVariant) const;
+
+			// Whether the row's body shows: the row has one, and the user's toggle (or, absent one, the
 			// customization's default) has it expanded.
 			bool IsActionBodyVisible(const FHandleVariant& HandleVariant) const;
 
@@ -377,8 +381,8 @@ namespace UE::Subsonic
 			// per-event card actions.
 			TSharedRef<SWidget> BuildEventOverflowMenu(FName EventName);
 
-			// Event-level Add Action control: a green-plus button whose dropdown lists the available
-			// action struct types (each with its editor icon); selecting one appends an instance.
+			// Event-level Add Action control, above the card's action list: a green-plus button whose dropdown
+			// lists the available action struct types (each with its editor icon); selecting one appends an instance.
 			TSharedRef<SWidget> BuildAddActionButton(const TSharedRef<FHandleVariant>& EventHandleRef);
 			TSharedRef<SWidget> BuildAddActionMenu(const Core::FEventHandle EventHandle);
 

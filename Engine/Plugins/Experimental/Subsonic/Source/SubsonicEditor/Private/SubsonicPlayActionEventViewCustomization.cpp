@@ -3,24 +3,28 @@
 #include "SubsonicPlayActionEventViewCustomization.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "DSP/Dsp.h"
 #include "Internationalization/Culture.h"
 #include "Internationalization/FastDecimalFormat.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
+#include "Layout/Visibility.h"
 #include "Math/UnrealMathUtility.h"
 #include "MetasoundSource.h"
-#include "PropertyCustomizationHelpers.h"
 #include "Sound/SoundWave.h"
 #include "SSubsonicPlayActionCard.h"
+#include "SSubsonicPlayActionSourceButton.h"
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateColor.h"
 #include "SubsonicBindingUtils.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
+#include "UObject/Class.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectGlobals.h"
-#include "Widgets/Layout/SBox.h"
+#include "UObject/UObjectIterator.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -62,7 +66,7 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 			return Fields[static_cast<int32>(Knob)];
 		}
 
-		// Without a wave to measure, the time knobs keep the mock's range.
+		// The time knobs' range while there is no wave to measure.
 		constexpr float DefaultTimeLimitSeconds = 10.0f;
 
 		// Mirrors the fields' ClampMin metadata.
@@ -76,8 +80,8 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 			return Knob == EKnob::Attack || Knob == EKnob::Decay || Knob == EKnob::Release || Knob == EKnob::Start || Knob == EKnob::Stop;
 		}
 
-		// As the v1.9 mock rounds its readouts: two digits over a short range, one over a wider one, none over
-		// a range of a thousand units or more.
+		// Readout precision by range: two digits over a short range, one over a wider one, none over a range of
+		// a thousand units or more.
 		int32 GetFractionalDigits(const FKnobSpec& Spec)
 		{
 			const float Range = Spec.MaxValue - Spec.MinValue;
@@ -144,10 +148,41 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 
 		if (Spec.Knob == EKnob::Stop && Value > 0.0f)
 		{
-			return FMath::Min(FMath::Max(Value, Parameters.StartTime + WaveformLaneMinWindowSeconds), Spec.MaxValue);
+			// With no room for the minimum window between Start and the top of the arc, Stop plays to the end rather than
+			// landing at or before Start.
+			const float MinStopSeconds = Parameters.StartTime + WaveformLaneMinWindowSeconds;
+			return MinStopSeconds > Spec.MaxValue ? 0.0f : FMath::Clamp(Value, MinStopSeconds, Spec.MaxValue);
 		}
 
 		return Value;
+	}
+
+	TArray<FAssetData> FindWavesToAdd(const FSubsonicEventAction_GeneratorSourcePlay& Action, TConstArrayView<FAssetData> Assets)
+	{
+		TSet<FSoftObjectPath> HeldPaths;
+		for (const TObjectPtr<USoundWave>& Wave : Action.Context.Sounds)
+		{
+			if (ResolveSoundKind(Wave) == ESoundKind::Wave)
+			{
+				HeldPaths.Add(FSoftObjectPath(Wave.Get()));
+			}
+		}
+
+		TArray<FAssetData> WavesToAdd;
+		for (const FAssetData& Asset : Assets)
+		{
+			bool bIsAlreadyHeld = false;
+			if (IsWaveAsset(Asset))
+			{
+				HeldPaths.Add(Asset.GetSoftObjectPath(), &bIsAlreadyHeld);
+				if (!bIsAlreadyHeld)
+				{
+					WavesToAdd.Add(Asset);
+				}
+			}
+		}
+
+		return WavesToAdd;
 	}
 
 	FText FormatKnobValue(const FKnobSpec& Spec, float Value)
@@ -165,6 +200,27 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 
 		// Adding zero turns a negative zero, which would print with its sign, into a positive one.
 		return FText::Format(LOCTEXT("KnobValue", "{0} {1}"), FText::AsNumber(Value + 0.0f, &Format), Spec.Units);
+	}
+
+	TArray<const USoundWave*> GetCardWaves(const FSubsonicEventAction_GeneratorSourcePlay& Action)
+	{
+		TArray<const USoundWave*> Waves;
+		if (Action.Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>())
+		{
+			for (const TObjectPtr<USoundWave>& Wave : Action.Context.Sounds)
+			{
+				if (ResolveSoundKind(Wave) == ESoundKind::Wave)
+				{
+					Waves.Add(Wave);
+				}
+			}
+		}
+		else if (const USoundWave* Sound = Action.Context.GetSound(); ResolveSoundKind(Sound) == ESoundKind::Wave)
+		{
+			Waves.Add(Sound);
+		}
+
+		return Waves;
 	}
 
 	float GetKnobDefaultValue(EKnob Knob)
@@ -274,9 +330,38 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		return Spec;
 	}
 
-	float GetKnobTimeLimit(const USoundWave* Sound)
+	float GetKnobTimeLimit(const FSubsonicEventAction_GeneratorSourcePlay& Action)
 	{
-		return Sound && ResolveSoundKind(Sound) == ESoundKind::Wave && Sound->Duration > 0.0f ? Sound->Duration : PlayActionCardModelPrivate::DefaultTimeLimitSeconds;
+		float LongestSeconds = 0.0f;
+		for (const USoundWave* Wave : GetCardWaves(Action))
+		{
+			LongestSeconds = FMath::Max(LongestSeconds, Wave->Duration);
+		}
+
+		return LongestSeconds > 0.0f ? LongestSeconds : PlayActionCardModelPrivate::DefaultTimeLimitSeconds;
+	}
+
+	TArray<const UScriptStruct*> GetSelectorRuleTypes()
+	{
+		static const FName AbstractName = "Abstract";
+		static const FName HiddenName = "Hidden";
+
+		const UScriptStruct* SelectorStruct = FGeneratorSourceSoundMode_Selector::StaticStruct();
+		TArray<const UScriptStruct*> RuleTypes;
+		for (TObjectIterator<UScriptStruct> StructIt; StructIt; ++StructIt)
+		{
+			const UScriptStruct* CandidateStruct = *StructIt;
+			if (CandidateStruct->IsChildOf(SelectorStruct) && !CandidateStruct->HasMetaData(AbstractName) && !CandidateStruct->HasMetaData(HiddenName))
+			{
+				RuleTypes.Add(CandidateStruct);
+			}
+		}
+
+		RuleTypes.Sort([](const UScriptStruct& A, const UScriptStruct& B)
+		{
+			return A.GetDisplayNameText().CompareTo(B.GetDisplayNameText()) < 0;
+		});
+		return RuleTypes;
 	}
 
 	FName GetSoundPropertyPath()
@@ -287,7 +372,7 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 
 	bool HasCard(const FSubsonicEventAction_GeneratorSourcePlay& Action)
 	{
-		return !Action.Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>() && ResolveSoundKind(Action.Context.GetSound()) != ESoundKind::Other;
+		return Action.Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>() || ResolveSoundKind(Action.Context.GetSound()) != ESoundKind::Other;
 	}
 
 	bool IsKnobBound(const FSubsonicEventAction_GeneratorSourcePlay& Action, EKnob Knob)
@@ -408,6 +493,30 @@ namespace UE::Subsonic::Editor::PlayActionCardModel
 		return Parameters.*PlayActionCardModelPrivate::GetKnobField(Knob).Member;
 	}
 
+	ESoundDrop ResolveSoundDrop(const FSubsonicEventAction_GeneratorSourcePlay& Action, TConstArrayView<FAssetData> Assets, bool bIsReadOnly)
+	{
+		if (bIsReadOnly)
+		{
+			return ESoundDrop::None;
+		}
+
+		if (Action.Context.IsSoundMode<FGeneratorSourceSoundMode_Sound>())
+		{
+			// Several waves would make a selector whose first entry keeps the binding, where the card no longer shows it.
+			if (IsSoundBound(Action))
+			{
+				return ESoundDrop::None;
+			}
+
+			if (Assets.Num() == 1)
+			{
+				return IsPlayableSoundAsset(Assets[0]) ? ESoundDrop::SetSound : ESoundDrop::None;
+			}
+		}
+
+		return FindWavesToAdd(Action, Assets).IsEmpty() ? ESoundDrop::None : ESoundDrop::AddWaves;
+	}
+
 	ESoundKind ResolveSoundKind(const USoundWave* Sound)
 	{
 		if (!Sound)
@@ -428,23 +537,11 @@ namespace UE::Subsonic::Editor
 {
 	namespace PlayActionEventViewCustomizationPrivate
 	{
+		// The binding driving the sound, which only Sound mode plays.
 		FName GetBoundSoundParameter(const FActionEventViewContext& Context)
 		{
 			const FSubsonicEventAction_GeneratorSourcePlay* Action = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
-			return Action ? Action->GetBoundParameterForProperty(PlayActionCardModel::GetSoundPropertyPath()) : NAME_None;
-		}
-
-		void SetSoundFromPicker(const FAssetData& AssetData, FActionEventViewContext Context)
-		{
-			// An empty asset is the picker's clear. A picked wave that fails to load is refused, as a drop is,
-			// rather than clearing the Sound.
-			USoundWave* Sound = Cast<USoundWave>(AssetData.GetAsset());
-			if (AssetData.IsValid() && !Sound)
-			{
-				return;
-			}
-
-			SSubsonicPlayActionCard::SetSound(Context, Sound);
+			return Action && Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Sound>() ? Action->GetBoundParameterForProperty(PlayActionCardModel::GetSoundPropertyPath()) : NAME_None;
 		}
 	} // namespace PlayActionEventViewCustomizationPrivate
 
@@ -455,7 +552,7 @@ namespace UE::Subsonic::Editor
 
 	FReply FPlayActionEventViewCustomization::AcceptRowDrop(const FDragDropEvent& DragDropEvent, const FActionEventViewContext& Context)
 	{
-		return SSubsonicPlayActionCard::DropWave(DragDropEvent, Context) ? FReply::Handled() : FReply::Unhandled();
+		return SSubsonicPlayActionCard::DropSounds(DragDropEvent, Context) ? FReply::Handled() : FReply::Unhandled();
 	}
 
 	TSharedRef<SWidget> FPlayActionEventViewCustomization::BuildBody(const FActionEventViewContext& Context)
@@ -479,44 +576,8 @@ namespace UE::Subsonic::Editor
 			.AutoWidth()
 			.VAlign(VAlign_Center)
 			[
-				SNew(SBox)
-				.WidthOverride(182.0f)
-				.IsEnabled_Lambda([Context]()
-				{
-					return !Context.bIsReadOnly && GetBoundSoundParameter(Context).IsNone();
-				})
-				.ToolTipText_Lambda([Context]()
-				{
-					if (Context.bIsReadOnly)
-					{
-						return LOCTEXT("SoundPickerReadOnlyTooltip", "Inherited: edit the Sound on the ancestor that authors this action.");
-					}
-
-					if (!GetBoundSoundParameter(Context).IsNone())
-					{
-						return LOCTEXT("SoundPickerBoundTooltip", "A parameter binding drives this Sound; unbind it in the Inspector to pick one here.");
-					}
-
-					return LOCTEXT("SoundPickerTooltip", "SoundWave this action plays. A wave dropped on the card replaces it. Pick a MetaSound in the Inspector instead; it plays without the card.");
-				})
-				[
-					SNew(SObjectPropertyEntryBox)
-					.AllowedClass(USoundWave::StaticClass())
-					.AllowCreate(false)
-					.DisplayCompactSize(true)
-					.DisplayThumbnail(false)
-					.ObjectPath_Lambda([Context]()
-					{
-						const FSubsonicEventAction_GeneratorSourcePlay* Action = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
-						return Action && Action->Context.GetSound() ? Action->Context.GetSound()->GetPathName() : FString();
-					})
-					// AllowedClass admits every subclass, and the card shows none of them.
-					.OnShouldFilterAsset_Lambda([](const FAssetData& AssetData)
-					{
-						return !PlayActionCardModel::IsWaveAsset(AssetData);
-					})
-					.OnObjectChanged_Static(&SetSoundFromPicker, Context)
-				]
+				SNew(SSubsonicPlayActionSourceButton)
+				.Context(Context)
 			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -539,7 +600,7 @@ namespace UE::Subsonic::Editor
 
 	TOptional<EItemDropZone> FPlayActionEventViewCustomization::CanAcceptRowDrop(const FDragDropEvent& DragDropEvent, const FActionEventViewContext& Context) const
 	{
-		if (!SSubsonicPlayActionCard::CanAcceptWaveDrop(DragDropEvent, Context))
+		if (!SSubsonicPlayActionCard::CanAcceptSoundDrop(DragDropEvent, Context))
 		{
 			return { };
 		}
@@ -547,7 +608,7 @@ namespace UE::Subsonic::Editor
 		return EItemDropZone::OntoItem;
 	}
 
-	bool FPlayActionEventViewCustomization::IsAvailable(const FActionEventViewContext& Context) const
+	bool FPlayActionEventViewCustomization::HasBody(const FActionEventViewContext& Context) const
 	{
 		const FSubsonicEventAction_GeneratorSourcePlay* Action = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
 		return Action && PlayActionCardModel::HasCard(*Action);

@@ -135,15 +135,11 @@ namespace UE::Subsonic::Editor::Test
 				FSubsonicEventAction_GeneratorSourcePlay* PlayAction = Edit.GetMutableAction<FSubsonicEventAction_GeneratorSourcePlay>();
 				ASSERT_THAT(IsNotNull(PlayAction));
 				PlayAction->Name = EditedName;
-
-				// Promotion only ever raises the reported mutation.
-				Edit.PromoteMutation(EActionEventViewMutation::Structural);
-				Edit.PromoteMutation(EActionEventViewMutation::Interactive);
 				ASSERT_THAT(AreEqual(0, MutationCount));
 			}
 
 			ASSERT_THAT(AreEqual(1, MutationCount));
-			ASSERT_THAT(IsTrue(LastMutation == EActionEventViewMutation::Structural));
+			ASSERT_THAT(IsTrue(LastMutation == EActionEventViewMutation::Value));
 			ASSERT_THAT(AreEqual(TransactionCount + 1, TransactionBuffer.GetUndoableTransactionCount()));
 			const FSubsonicEventAction_GeneratorSourcePlay* EditedAction = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
 			ASSERT_THAT(IsNotNull(EditedAction));

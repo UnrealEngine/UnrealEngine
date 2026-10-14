@@ -63,14 +63,6 @@ namespace UE::Subsonic::Editor
 		return Transaction.IsValid();
 	}
 
-	void FScopedActionEdit::PromoteMutation(EActionEventViewMutation NewMutation)
-	{
-		if (NewMutation > Mutation)
-		{
-			Mutation = NewMutation;
-		}
-	}
-
 	Core::FSubsonicEventActionBase* FScopedActionEdit::GetMutableActionBase(const UScriptStruct& ActionStruct)
 	{
 		if (!Transaction.IsValid())
@@ -117,6 +109,11 @@ namespace UE::Subsonic::Editor
 	TOptional<EItemDropZone> ISubsonicActionEventViewCustomization::CanAcceptRowDrop(const FDragDropEvent& DragDropEvent, const FActionEventViewContext& Context) const
 	{
 		return { };
+	}
+
+	bool ISubsonicActionEventViewCustomization::HasBody(const FActionEventViewContext& Context) const
+	{
+		return true;
 	}
 
 	bool ISubsonicActionEventViewCustomization::IsAvailable(const FActionEventViewContext& Context) const

@@ -19,6 +19,11 @@
 #include "SubsonicValidation.h"
 #include "Templates/Tuple.h"
 
+#if WITH_EDITOR
+#include "Styling/ISlateStyle.h"
+#include "Styling/SlateStyleRegistry.h"
+#endif // WITH_EDITOR
+
 namespace UE::Subsonic
 {
 	namespace GeneratorSourceActionPrivate
@@ -361,6 +366,17 @@ namespace UE::Subsonic
 		}
 
 		return Super::GetDisplayInfo();
+	}
+
+	const FSlateBrush* FSubsonicEventAction_GeneratorSourcePlay::GetEditorIcon() const
+	{
+		const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
+		if (ensureMsgf(SubsonicStyle, TEXT("Missing slate style 'SubsonicStyle'")))
+		{
+			return SubsonicStyle->GetBrush("SubsonicEditor.Speaker");
+		}
+
+		return Super::GetEditorIcon();
 	}
 
 	void FSubsonicEventAction_GeneratorSourcePlay::IsDataValid(const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const

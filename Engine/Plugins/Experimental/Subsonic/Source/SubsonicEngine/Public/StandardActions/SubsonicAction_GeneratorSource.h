@@ -16,6 +16,7 @@
 
 #include "SubsonicAction_GeneratorSource.generated.h"
 
+struct FSlateBrush;
 
 #define UE_API SUBSONICENGINE_API
 
@@ -152,7 +153,9 @@ namespace UE::Subsonic
 		UE_API virtual int32 PickSoundIndex(TConstArrayView<TObjectPtr<USoundWave>> Sounds, TFunctionRef<FGeneratorSourceWaveShuffle&()> GetShuffleState) const override;
 	};
 
-	// Every plain wave once, in random order, before shuffling them again; never the same wave twice in a row.
+	// Every plain wave once, in random order, before shuffling them again, and never the same wave twice in a row
+	// while the number of plain waves holds: a change in that number starts a new pass, whose first pick can repeat
+	// the wave that just played.
 	USTRUCT(MinimalAPI, DisplayName = "Shuffle")
 	struct FGeneratorSourceSoundMode_Shuffle : public FGeneratorSourceSoundMode_Selector
 	{
@@ -229,6 +232,8 @@ namespace UE::Subsonic
 
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;
+
+		virtual const FSlateBrush* GetEditorIcon() const override;
 
 		virtual void IsDataValid(const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
 

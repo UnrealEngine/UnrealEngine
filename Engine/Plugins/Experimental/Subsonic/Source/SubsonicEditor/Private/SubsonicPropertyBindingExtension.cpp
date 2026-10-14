@@ -211,6 +211,17 @@ namespace UE::Subsonic::Editor
 			return false;
 		}
 
+		// NoBinding covers everything under the property it marks: a struct's fields and an array's elements, whose
+		// own inner property carries no metadata.
+		for (TSharedPtr<IPropertyHandle> ParentHandle = InPropertyHandle.GetParentHandle(); ParentHandle.IsValid(); ParentHandle = ParentHandle->GetParentHandle())
+		{
+			const FProperty* ParentProperty = ParentHandle->GetProperty();
+			if (ParentProperty && ParentProperty->HasMetaData("NoBinding"))
+			{
+				return false;
+			}
+		}
+
 		// Skip the base class struct-ID check; we supply our own binding context below.
 		return true;
 	}

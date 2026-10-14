@@ -133,7 +133,8 @@ Then:
   `ISubsonicActionEventViewCustomization` and register a factory for its struct with
   `FSubsonicActionEventViewRegistry` in the editor module's `StartupModule`, unregistering in
   `ShutdownModule`. Override `IsAvailable` to drop the card while the action is in a state it does not
-  present. Write through `FScopedActionEdit` so every card edit is one undo entry and follows the same
+  present, or `HasBody` to keep the row's header content while the action has nothing to show in a
+  body. Write through `FScopedActionEdit` so every card edit is one undo entry and follows the same
   rebind policy as a Details edit.
 
 Full contract in `SubsonicCore/Public/SubsonicEventCollection.h`.
@@ -254,7 +255,8 @@ two share an underlying attribute for opposite purposes: `UE_DEPRECATED` means "
 
 Identifiers and configuration discriminators get `meta = (NoBinding)` and are read directly off the
 UPROPERTY -- making them parameter-overridable would make an action's target unpredictable from the
-asset. Value properties carry no markup and resolve through the parameter chain.
+asset. On a struct or array member, `NoBinding` covers its fields and elements too. Value properties
+carry no markup and resolve through the parameter chain.
 
 **Read value properties through `ResolveParameter<T>`**, which returns a copy rather than a pointer
 that can be null, and overlays bindings nested inside a USTRUCT. It does not widen the top-level read
@@ -273,7 +275,7 @@ live in `SubsonicEditor` under `Private/Tests`, next to the private types they c
 | `Audio.Subsonic.Engine` | `SubsonicEngineTest` | Collection creation and executor dispatch |
 | `Audio.Subsonic.Engine.CollectionAssetTags` | `SubsonicEngineTest` | Event duplication semantics, asset-registry tag round-trip |
 | `Audio.Subsonic.Engine.GeneratorSourceActions` | `SubsonicEngineTest` | The Play Source base parameters' built-in store; what each sound mode picks (Sound mode its one entry, the Random and Shuffle rules among plain waves, Shuffle's state asked for only by Shuffle, nothing from the abstract selector base); how a mode change conforms the one sounds array; the sounds Play Source warns on in each mode; and when the Inspector shows the base parameters |
-| `Audio.Subsonic.Editor` | `SubsonicEditor` | Waveform lane peak binning, envelope gain, envelope outline and its gain-to-height mapping, which lane handle a press takes (bars, ramps, level) and how far a drag moves it, and clip rule; event view registry lookup and scoped action edit transactions; Play Source card sound resolution, when the card shows, wave acceptance, and the Set Sound transaction; knob arc mapping (pitch among them), bypass ends, readouts, edited state, time limits, bindings, the lane envelope and window, and the knob edit transaction |
+| `Audio.Subsonic.Editor` | `SubsonicEditor` | Waveform lane peak binning, envelope gain, envelope outline and its gain-to-height mapping, which lane handle a press takes (bars, ramps, level) and how far a drag moves it, and clip rule; event view registry lookup and scoped action edit transactions; Play Source card sound resolution, when the card shows, sound acceptance, drop rules in each mode, a mode change keeping one array of what the mode plays, the selection rules the drop-down lists, and the Set Sound, mode and rule, Add Waves (which keeps a selector's rule) and Remove Wave (which moves later bindings with their waves) transactions; knob arc mapping (pitch among them), bypass ends, readouts, edited state, time limits (a selector's longest wave among them), bindings, the lane envelope and window, and the knob edit transaction |
 
 No test needs an audio device, world, or rendering context, so they run in any editor target that
 enables the plugin. Filter on `Audio.Subsonic` to run everything.
@@ -342,5 +344,5 @@ Detail lives in the header that owns the feature. Paths relative to `Source/`.
 | The audition preview world and its dedicated audio device | `SubsonicEditor/Private/SubsonicPreviewScene.h` |
 | The editor collection registry, action-type scan, and per-user event favorites | `SubsonicEditor/Private/SubsonicEditorSubsystem.h` |
 | Blueprint K2 nodes: layouts, pin lifecycle, expansion | `SubsonicEditor/Private/K2Node_SubsonicParameterNodeBase.h` |
-| The Play Source card: exact-wave resolution, when the card shows, drop and pick rules, the Sound picker, the base-parameter knobs and their limits | `SubsonicEditor/Private/SubsonicPlayActionEventViewCustomization.h`, `SSubsonicPlayActionCard.h`, `SSubsonicParameterKnob.h` |
+| The Play Source card: exact-wave resolution, when the card shows, drop and pick rules, the row's Sound and Selector drop-down, the selector's wave rows, the base-parameter knobs and their limits | `SubsonicEditor/Private/SubsonicPlayActionEventViewCustomization.h`, `SSubsonicPlayActionCard.h`, `SSubsonicPlayActionSourceButton.h`, `SSubsonicParameterKnob.h` |
 | The waveform lane widget, envelope outline, its handle drags (window bars, fade ramps, level), peak binning, and reimport-aware cache | `SubsonicEditor/Private/SWaveformLane.h`, `WaveformLaneData.h`, `SoundWaveLaneDataCache.h` |

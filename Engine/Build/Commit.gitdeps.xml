@@ -93616,7 +93616,9 @@
     <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/play_thumbnail_hover.svg" Hash="5669c0a4f2d36fe338daa36c01ee0679483eca4e" />
     <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/play_valid.svg" Hash="b6596ba2ee8d1431cd37256a35a8c2c06fa7b9a0" />
     <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/play_warning.svg" Hash="88c2c90f73538ecb549a488c327ba51b8c0cf777" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/shuffle.svg" Hash="9379178c2b043e27d75df915dc11f7bde3db6717" />
     <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/sliders.svg" Hash="ff7027441adb161fc52a90b0aea2e69fb1462dbe" />
+    <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/speaker.svg" Hash="933293019847ded6a35ac5adc80a9556c526add0" />
     <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/stop.svg" Hash="0325c3cd3dc496ad5a69f851fc88f15f0ad93c6e" />
     <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/stop_40x.png" Hash="1f3a87d6994d3681ce69a0cacc47f4b16b42df93" />
     <File Name="Engine/Plugins/Experimental/Subsonic/Content/Editor/Slate/Icons/stop_action.svg" Hash="14c5cf2301add42530d19af98cb469e32b8bf2b3" />
