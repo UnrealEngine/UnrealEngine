@@ -1279,7 +1279,8 @@ FViewUniformShaderParameters::FViewUniformShaderParameters()
 
 	// Rect light atlas
 	RectLightAtlasMaxMipLevel = 1;
-	RectLightAtlasSizeAndInvSize = FVector4f(1, 1, 1, 1);
+	RectLightAtlasSize = FVector2f(1, 1);
+	RectLightAtlasSizeUint = FUintVector2(1, 1);
 	RectLightAtlasTexture = GBlackTextureWithSRV->TextureRHI;
 	RectLightAtlasSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 

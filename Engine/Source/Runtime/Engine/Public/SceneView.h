@@ -1276,7 +1276,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FViewUniformShaderParamete
 	SHADER_PARAMETER_SRV(Buffer<float4>, WaterData)
 	SHADER_PARAMETER(int32, WaterInfoTextureViewIndex)
 	// Rect light atlas
-	SHADER_PARAMETER(FVector4f, RectLightAtlasSizeAndInvSize)
+	SHADER_PARAMETER(FVector2f, RectLightAtlasSize)
+	SHADER_PARAMETER(FUintVector2, RectLightAtlasSizeUint)
 	SHADER_PARAMETER(float, RectLightAtlasMaxMipLevel)
 	SHADER_PARAMETER_TEXTURE(Texture2D<float4>, RectLightAtlasTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, RectLightAtlasSampler)

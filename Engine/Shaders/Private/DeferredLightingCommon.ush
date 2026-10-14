@@ -653,12 +653,12 @@ float3 GetIrradianceForLight(FDeferredLightData LightData, float3 WorldNormal, f
 		if (bSupportRectLight && LightData.bRectLight)
 		{
 			FRect Rect = GetRect(ToLight, LightData);
-			Attenuation = IntegrateLight(Rect);
 
 			if (IsRectVisible(Rect))
 			{
 				const FRectTexture SourceTexture = ConvertToRectTexture(LightData);
 				AreaLight = CreateAreaLight(Roughness, WorldNormal, V, Rect, SourceTexture);
+				Attenuation = AreaLight.Falloff;
 			}
 		}
 		else

@@ -379,7 +379,7 @@ float3 SampleDirectIrradiance(inout FRandomSequence RandSequence, float3 Transla
 		const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ true);
 
 		const float3 Irradiance = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition) * View.PreExposure;
-		AddLightSample(LightSampler, LightIndex, LocalLightIterator.Probability, float4(Irradiance, 0.0));
+		AddLightSample(LightSampler, LightIndex, LocalLightIterator.GetInvProbability(), float4(Irradiance, 0.0));
 
 		LocalLightIterator.Next();
 	}
@@ -390,7 +390,7 @@ float3 SampleDirectIrradiance(inout FRandomSequence RandSequence, float3 Transla
 		const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ true);
 
 		const float3 Irradiance = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition) * View.PreExposure;
-		AddLightSample(LightSampler, LightIndex, /*CandidateProbability*/ 1.0, float4(Irradiance, 0.0));
+		AddLightSample(LightSampler, LightIndex, /*InvCandidateProbability*/ 1.0, float4(Irradiance, 0.0));
 	}
 
 	float3 DirectIrradiance = 0.0;
@@ -519,8 +519,6 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 
 		AddDebugVertex(DebugContext, HitTranslatedWorldPosition, HitWorldNormal, HashTableIndex);
 
-		const FRayDesc NextRay = CreatePathRay(RandSequence, HitTranslatedWorldPosition, HitWorldNormal, RayHitRayBias);
-
 		float PathThroughput = PathState.PathThroughput;
 
 		if (HashTableIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
@@ -559,6 +557,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 				NextPathState.PreviousVertexAlbedo = Albedo;
 			}
 		}
+
+		const FRayDesc NextRay = CreatePathRay(RandSequence, HitTranslatedWorldPosition, HitWorldNormal, RayHitRayBias);
 
 		NextPathState.RayOrigin = NextRay.Origin;
 		NextPathState.RayDirection = NextRay.Direction;

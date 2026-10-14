@@ -2156,7 +2156,8 @@ void FViewInfo::SetupUniformBufferParameters(
 			ViewUniformShaderParameters.RectLightAtlasTexture = AtlasTexture;
 			ViewUniformShaderParameters.RectLightAtlasSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 			ViewUniformShaderParameters.RectLightAtlasMaxMipLevel = AtlasTexture->GetNumMips() - 1;
-			ViewUniformShaderParameters.RectLightAtlasSizeAndInvSize = FVector4f(AtlasSize.X, AtlasSize.Y, 1.0f / AtlasSize.X, 1.0f / AtlasSize.Y);
+			ViewUniformShaderParameters.RectLightAtlasSize = FVector2f(AtlasSize.X, AtlasSize.Y);
+			ViewUniformShaderParameters.RectLightAtlasSizeUint = FUintVector2(AtlasSize.X, AtlasSize.Y);
 		}
 		ViewUniformShaderParameters.RectLightAtlasTexture = OrBlack2DIfNull(ViewUniformShaderParameters.RectLightAtlasTexture);
 	}
