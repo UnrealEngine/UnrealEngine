@@ -15,8 +15,74 @@ class FRDGBuilder;
 struct FRayTracingCullingParameters;
 struct FDFVector3;
 
-struct FRayTracingInstanceGroup;
 struct FRayTracingGeometryInstance;
+
+// The threadgroup size that must be used by compute shader processing FRayTracingInstanceGroup.
+UE_INTERNAL inline constexpr uint32 GRayTracingInstanceGroupSize = 64;
+
+struct UE_INTERNAL FRayTracingInstanceGroup
+{
+	uint32 BaseInstanceIndex : 30;
+	uint32 bIncrementUserDataPerInstance : 1;
+	uint32 bReuseInstance : 1;
+};
+
+static_assert(sizeof(FRayTracingInstanceGroup) == sizeof(uint32), "FRayTracingInstanceGroup is expected to be same size as uint32.");
+
+struct UE_INTERNAL FRayTracingInstanceGroupEntryRef
+{
+	uint32 GroupIndex;
+	uint32 BaseIndexInGroup;
+};
+
+struct UE_INTERNAL FRayTracingInstanceStreamData
+{
+	TConstArrayView<FRayTracingGeometryInstance> Instances;
+	TBitArray<> VisibleInstances;
+
+	FVector PreViewTranslation = FVector::ZeroVector;
+	bool bUseLightingChannels = false;
+	bool bForceOpaque = false;
+	bool bDisableTriangleCull = false;
+
+	uint32 NumGPUInstanceGroups = 0;
+	uint32 NumCPUInstanceGroups = 0;
+	uint32 NumGPUInstanceDescriptors = 0;
+	uint32 NumCPUInstanceDescriptors = 0;
+
+	uint32 NumTLASInstances = 0;
+	uint32 NumTransformsToUpload = 0;
+
+	// index of each instance geometry in ReferencedGeometries
+	TArray<uint32> InstanceGeometryIndices;
+	// base offset of each instance entries in the instance upload buffer
+	TArray<uint32> BaseUploadBufferOffsets;
+	// prefix sum of `Instance.NumTransforms` for all instances in this stream
+	TArray<uint32> BaseInstancePrefixSum;
+	// reference to corresponding instance group entry
+	TArray<FRayTracingInstanceGroupEntryRef> InstanceGroupEntryRefs;
+
+	// Unique list of geometries referenced by all instances in this stream.
+	// Any referenced geometry is kept alive while the scene is alive.
+	TArray<FRHIRayTracingGeometry*> ReferencedGeometries;
+};
+
+// Computes the upload buffer layout for the visible instances of one stream.
+UE_INTERNAL void BuildRayTracingInstanceStreamData(
+	TConstArrayView<FRayTracingGeometryInstance> Instances,
+	TBitArray<> VisibleInstances,
+	FVector PreViewTranslation,
+	bool bUseLightingChannels,
+	bool bForceOpaque,
+	bool bDisableTriangleCull,
+	FRayTracingInstanceStreamData& OutData);
+
+// Fills the upload buffers described by Data with instance descriptors. Transforms of CPU instances are copied to OutTransformData.
+UE_INTERNAL void FillRayTracingInstanceUploadBuffer(
+	const FRayTracingInstanceStreamData& Data,
+	TArrayView<FRayTracingInstanceGroup> OutInstanceGroupUploadData,
+	TArrayView<FRayTracingInstanceDescriptor> OutInstanceUploadData,
+	TArrayView<FVector4f> OutTransformData);
 
 struct FRayTracingInstanceBufferBuilderInitializer
 {
@@ -36,7 +102,7 @@ struct FRayTracingInstanceBufferBuildParams
 	uint32 MaxNumInstances = 0;
 	const FGPUScene* GPUScene = nullptr;
 	const FRayTracingCullingParameters* CullingParameters = nullptr;
-	FRDGBufferSRVRef NaniteBLASDataSRV = nullptr;
+	uint32 BaseOutputInstanceIndex = 0; // Ignored when bCompactOutput is true
 	bool bCompactOutput = false;
 	FRDGBufferUAVRef OutputStatsUAV = nullptr;
 	uint32 OutputStatsOffset = 0;
@@ -78,70 +144,16 @@ public:
 	uint32 GetMaxNumInstances() const { return Data.NumTLASInstances; }
 
 	TConstArrayView<FRHIRayTracingGeometry*> GetReferencedGeometries() const { return Data.ReferencedGeometries; }
+	
+	TArrayView<uint32> GetInstanceGeometryIndices() { return Data.InstanceGeometryIndices; }
 	TConstArrayView<uint32> GetInstanceGeometryIndices() const { return Data.InstanceGeometryIndices; }
+
+	UE_DEPRECATED(6.0, "Should no longer be used.")
 	TConstArrayView<uint32> GetBaseInstancePrefixSum() const { return Data.BaseInstancePrefixSum; }
 
 private:
 
-	struct FInstanceGroupEntryRef
-	{
-		uint32 GroupIndex;
-		uint32 BaseIndexInGroup;
-	};
-
-	struct FInitializationData
-	{
-		uint32 NumGPUInstanceGroups;
-		uint32 NumCPUInstanceGroups;
-		uint32 NumGPUInstanceDescriptors;
-		uint32 NumCPUInstanceDescriptors;
-
-		uint32 NumTLASInstances;
-		uint32 NumTransformsToUpload;
-
-		// index of each instance geometry in ReferencedGeometries
-		TArray<uint32> InstanceGeometryIndices;
-		// base offset of each instance entries in the instance upload buffer
-		TArray<uint32> BaseUploadBufferOffsets;
-		// prefix sum of `Instance.NumTransforms` for all instances in this scene
-		TArray<uint32> BaseInstancePrefixSum;
-		// reference to corresponding instance group entry
-		TArray<FInstanceGroupEntryRef> InstanceGroupEntryRefs;
-
-		// Unique list of geometries referenced by all instances in this scene.
-		// Any referenced geometry is kept alive while the scene is alive.
-		TArray<FRHIRayTracingGeometry*> ReferencedGeometries;
-	};
-
-	void BuildRayTracingSceneInitializationData();
-
-	static void FillRayTracingInstanceUploadBuffer(
-		FVector PreViewTranslation,
-		TConstArrayView<FRayTracingGeometryInstance> Instances,
-		const TBitArray<>& VisibleInstances,
-		bool bUseLightingChannels,
-		bool bForceOpaque,
-		bool bDisableTriangleCull,
-		TConstArrayView<uint32> InstanceGeometryIndices,
-		TConstArrayView<uint32> BaseUploadBufferOffsets,
-		TConstArrayView<uint32> BaseInstancePrefixSum,
-		TConstArrayView<FInstanceGroupEntryRef> InstanceGroupEntryRefs,
-		uint32 NumGPUInstanceGroups,
-		uint32 NumCPUInstanceGroups,
-		uint32 NumGPUInstanceDescriptors,
-		uint32 NumCPUInstanceDescriptors,
-		TArrayView<FRayTracingInstanceGroup> OutInstanceGroupUploadData,
-		TArrayView<FRayTracingInstanceDescriptor> OutInstanceUploadData,
-		TArrayView<FVector4f> OutTransformData);
-
-	TConstArrayView<FRayTracingGeometryInstance> Instances;
-	TBitArray<> VisibleInstances;
-	FVector PreViewTranslation;
-	bool bUseLightingChannels = false;
-	bool bForceOpaque = false;
-	bool bDisableTriangleCull = false;
-
-	FInitializationData Data;
+	FRayTracingInstanceStreamData Data;
 
 	FBufferRHIRef InstanceGroupUploadBuffer;
 	FShaderResourceViewRHIRef InstanceGroupUploadSRV;

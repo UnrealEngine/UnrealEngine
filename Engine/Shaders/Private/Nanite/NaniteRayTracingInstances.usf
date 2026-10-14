@@ -1,0 +1,92 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*==========================================================================================================
+	NaniteRayTracingInstances.usf: Builds the TLAS instance buffer entries for Nanite ray tracing instances.
+	These resolve their acceleration structure address from the Nanite BLAS data buffer on the GPU instead
+	of from a CPU side FRHIRayTracingGeometry.
+==========================================================================================================*/
+
+#include "../RayTracing/RayTracingInstanceBufferCommon.ush"
+#include "/Engine/Shared/NaniteDefinitions.h"
+#include "/Engine/Shared/NaniteRayTracingDefinitions.h"
+
+ByteAddressBuffer NaniteBLASData;
+
+uint2 LoadNaniteBLASAddress(FPrimitiveSceneData PrimitiveData, uint BLASIndex)
+{
+	if (PrimitiveData.NaniteResourceID == uint(-1) || PrimitiveData.NaniteRayTracingDataOffset == uint(-1))
+	{
+		return uint2(0, 0);
+	}
+
+	const uint BLASDataIndex = PrimitiveData.NaniteRayTracingDataOffset + BLASIndex;
+	const FNaniteRayTracingASData BLASData = NaniteBLASData.Load<FNaniteRayTracingASData>(BLASDataIndex * uint(sizeof(FNaniteRayTracingASData)));
+
+	return UnpackUlongType(BLASData.Address);
+}
+
+#ifdef NaniteRayTracingBuildInstanceBufferCS
+
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void NaniteRayTracingBuildInstanceBufferCS(uint GroupThreadIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
+{
+	const uint GroupIndex = GetUnWrappedDispatchGroupId(GroupId);
+
+	if (GroupIndex >= NumGroups)
+	{
+		return;
+	}
+
+	const FRayTracingInstanceGroupDesc Group = LoadRayTracingInstanceGroup(GroupIndex);
+
+	uint InstanceDescIndex = Group.BaseInstanceDescriptorIndex;
+
+	if (!Group.bIsRLEPacked)
+	{
+		InstanceDescIndex += GroupThreadIndex;
+	}
+
+	if (InstanceDescIndex >= NumInstanceDescriptors)
+	{
+		return;
+	}
+
+	FRayTracingInstanceDescriptor InputDesc = InstanceDescriptors[InstanceDescIndex];
+
+	ApplyRayTracingInstanceGroupOffset(InputDesc, Group, GroupThreadIndex);
+	ApplyOutputDescriptorOffset(InputDesc);
+
+	FInstanceSceneData InstanceSceneData = GetInstanceSceneData(InputDesc.GPUSceneInstanceOrTransformIndex);
+	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceSceneData.PrimitiveId);
+
+	const float4x4 LocalToTranslatedWorld4x4 = DFFastToTranslatedWorld(InstanceSceneData.LocalToWorld, GetRayTracingPreViewTranslation());
+
+	bool bCulled = false;
+
+#if GPU_CULLING
+	bCulled = CullInstance(InstanceSceneData, PrimitiveData, LocalToTranslatedWorld4x4);
+#endif // GPU_CULLING
+
+	if (bCulled)
+	{
+#	if COMPACT_OUTPUT
+		// when using compaction don't need to write inactive instances
+		return;
+#	endif
+	}
+	else
+	{
+		AllocateRayTracingInstanceOutputSlot(InputDesc);
+	}
+
+	if (InputDesc.OutputDescriptorIndex >= MaxNumInstances)
+	{
+		return;
+	}
+
+	const uint2 BlasAddress = bCulled ? uint2(0, 0) : LoadNaniteBLASAddress(PrimitiveData, 0);
+
+	WriteRayTracingInstance(InputDesc, MakeRayTracingInstanceTransform(LocalToTranslatedWorld4x4), BlasAddress, bCulled, /*bGPUScene*/ true);
+}
+
+#endif // NaniteRayTracingBuildInstanceBufferCS

@@ -226,7 +226,9 @@ private:
 
 	struct FLayerView
 	{
+		// Instances are split into independent streams, each built by its own dispatch into a disjoint range of InstanceBuffer.
 		FRayTracingInstanceBufferBuilder InstanceBufferBuilder;
+		FRayTracingInstanceStreamData NaniteInstanceStreamData;
 
 		FRayTracingSceneRHIRef RayTracingSceneRHI;
 
@@ -246,6 +248,7 @@ private:
 		FRDGBufferRef InstanceExtraDataBuffer = nullptr;
 
 		TBitArray<> VisibleInstances;
+		TBitArray<> VisibleNaniteInstances;
 
 		uint32 NumActiveInstances = 0;
 		uint32 MaxNumInstances = 0;
@@ -267,6 +270,10 @@ private:
 		// Transient instances are cleared every frame.
 		TArray<FRayTracingGeometryInstance> Instances;
 
+		// Mirrors ERayTracingInstanceFlags::NaniteRayTracing of each entry in Instances, kept in lockstep with it.
+		// Used to speed up MarkInstanceVisibleInStream(...) by avoiding reading from Instances array.
+		TBitArray<> NaniteInstanceMask;
+
 		TArray<FRayTracingInstanceDebugData> InstancesDebugData;
 
 		TArray<int32> CachedInstancesFreeList;
@@ -279,6 +286,8 @@ private:
 	};
 
 	TArray<FLayer> Layers;
+
+	static void MarkInstanceVisibleInStream(const FLayer& Layer, FLayerView& LayerView, int32 InstanceIndex);
 
 	// Transient memory allocator
 	FMemStackBase Allocator;

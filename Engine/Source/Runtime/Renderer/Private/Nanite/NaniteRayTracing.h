@@ -15,6 +15,7 @@
 #include "Rendering/NaniteResources.h"
 
 #include "MeshPassProcessor.h"
+#include "RayTracingInstanceBufferUtil.h"
 #include "InstanceCulling/InstanceCullingLoadBalancer.h"
 
 #include "Experimental/Containers/SherwoodHashTable.h"
@@ -52,16 +53,13 @@ namespace Nanite
 
 		void EndFrame();
 
+		void AddInstancesToScene(FRDGBuilder& GraphBuilder, const FRayTracingInstanceStreamData& StreamData, const FRayTracingInstanceBufferBuildParams& Params);
+
 		bool ProcessBuildRequests(FRDGBuilder& GraphBuilder);
 
 		FRDGBufferSRV* GetAuxiliaryDataSRV(FRDGBuilder& GraphBuilder) const
 		{
 			return GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(AuxiliaryDataBuffer));
-		}
-
-		FRDGBufferSRV* GetBLASDataSRV(FRDGBuilder& GraphBuilder) const
-		{
-			return GetRayTracingMode() == ERayTracingMode::CLAS && BLASDataBuffer.IsValid() ? GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(BLASDataBuffer)) : nullptr;
 		}
 
 		// Returns acceleration structure buffers that the TLAS build implicitly reads via GPU virtual addresses.
