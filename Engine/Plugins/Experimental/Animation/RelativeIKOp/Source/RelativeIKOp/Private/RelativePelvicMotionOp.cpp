@@ -550,10 +550,11 @@ void FIKRetargetRelativePelvicMotionOp::InitializeRuntimeGraph(const FIKRetarget
 	}
 	
 	// Add special "Floor" node
+	static const FName FloorName("Floor");
 	const int32 FloorNodeIdx = RelNodes.Num();
 	const int32 FloorOffsetIdx = 0;
 	RelNodes.Add({
-		FName("Floor"),
+		FloorName,
 		FTransform::Identity,
 		true,
 		false,
@@ -823,11 +824,12 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 	const TArray<FRelativeBodyNodeData>& RuntimeNodeData = RuntimeGraphData.Nodes;
 	
 	// Setup node runtime data
+	static const FName FloorName("Floor");
 	for (int32 NodeIdx=0; NodeIdx < GraphData.Nodes.Num(); ++NodeIdx)
 	{
 		// TODO: More general special (global) bone handling
 		FName TargetBoneName = NAME_None;
-		bool bGlobalBone = GraphData.Nodes[NodeIdx].BoneName == FName("Floor");
+		bool bGlobalBone = GraphData.Nodes[NodeIdx].BoneName == FloorName;
 		if (!bGlobalBone)
 		{
 			// TODO: If we move to hybrid graph, fix this up to direct-index match

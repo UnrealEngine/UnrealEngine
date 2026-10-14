@@ -694,9 +694,10 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 	const int32 NumEffectors = PinStartIdx - EffectorStartIdx;
 	const int32 NumPins = RelNodes.Num() - PinStartIdx;
 	
+	static const FName FloorName("Floor");
 	const int32 FloorNodeIdx = RelNodes.Num();
 	RelNodes.Add({
-		FName("Floor"),
+		FloorName,
 		FTransform::Identity,
 		true,
 		false,
@@ -1069,7 +1070,7 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 	
 	// TODO: Generalize this as base-setup or specialization for relative ops (pelvis as well)
 	// Setup node runtime data
-	const FName FloorName = FName("Floor");
+	static const FName FloorName("Floor");
 	for (int32 NodeIdx=0; NodeIdx < GraphData.Nodes.Num(); ++NodeIdx)
 	{
 		BaseTargetNodeVolumes.AddNode();
@@ -1831,7 +1832,7 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 	// EdgeNodeDeltaData[2*EdgeIdx+1].PairPointFilters.Reset();
 	// continue;
 	
-	const FName FloorName = FName("Floor");
+	static const FName FloorName("Floor");
 	for (int32 ActiveEdgeIdx : NodeTargetContainer.GetActiveEdges())
 	{
 		const int32 EdgeIdx = NodeTargetContainer.GetEdgeIdx(ActiveEdgeIdx);

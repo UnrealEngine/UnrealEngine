@@ -193,7 +193,7 @@ void ComputePairConstraints(
 	OutConstraints.Init({}, 2*TargetContainer.NumActiveEdges());
 	OutNodeFloorResults.Init({}, SolverContext.NodeData.Num());
 	
-	const FName FloorName = FName("Floor");
+	static const FName FloorName("Floor");
 	for (int32 ActiveEdgeIdx : TargetContainer.GetActiveEdges())
 	{
 		const int32 EdgeIdx = TargetContainer.GetEdgeIdx(ActiveEdgeIdx);
