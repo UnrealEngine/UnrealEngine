@@ -364,7 +364,18 @@ void FWorldPartitionClassDescRegistry::PrefetchClassDescsInternal(const TArray<F
 					bOldAsset = !FortniteMainBranchVersion || (FortniteMainBranchVersion->Version < FFortniteMainBranchObjectVersion::WorldPartitionActorClassDescSerialize);
 				}
 
-				if (TUniquePtr<FWorldPartitionActorDesc> ClassDesc = !bOldAsset ? FWorldPartitionActorDescUtils::GetActorDescriptorFromAssetData(AssetData) : nullptr; ClassDesc.IsValid())
+				TUniquePtr<FWorldPartitionActorDesc> ClassDesc = !bOldAsset ? FWorldPartitionActorDescUtils::GetActorDescriptorFromAssetData(AssetData) : nullptr;
+
+				// Class descriptor guids hash the base class path (see GetDefaultActorDescGuid), so a class asset copied outside the editor and never resaved
+				// still carries its source's base class and would collide with the source's descriptor. Treat it as missing until the asset is resaved.
+				if (ClassDesc.IsValid() && ClassDesc->GetBaseClass().IsValid() && (ClassDesc->GetBaseClass() != FTopLevelAssetPath(ClassDesc->GetActorSoftPath().ToString())))
+				{
+					UE_LOGF(LogWorldPartition, Warning, "Class descriptor for '%ls' carries base class '%ls', the class asset was most likely copied outside the editor and should be resaved",
+						*ClassDesc->GetActorSoftPath().ToString(), *ClassDesc->GetBaseClass().ToString());
+					ClassDesc.Reset();
+				}
+
+				if (ClassDesc.IsValid())
 				{
 					FWorldPartitionActorDesc* Result = ClassDesc.Release();
 					RegisterClassDescriptor(Result);
