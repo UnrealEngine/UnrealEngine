@@ -133,7 +133,7 @@ struct FSearchResults
 	virtual ~FSearchResults() = default;
 
 	FSearchResults(const FSearchResults& Other) = delete;
-	FSearchResults(FSearchResult&& Other) = delete;
+	FSearchResults(FSearchResults&& Other) = delete;
 	FSearchResults& operator=(const FSearchResults& Other) = delete;
 	FSearchResults& operator=(FSearchResults&& Other) = delete;
 	
