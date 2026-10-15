@@ -123,9 +123,12 @@ protected:
 	TArray<uint8> CurrentRawData;
 
 	/**
-	* The previous frame's raw input data that is set at the end of ProcessInput.
+	* The previous frame's raw input data that is set at the end of PostProcessInput.
 	*/
 	TArray<uint8> PreviousRawData;
+
+	/** Previous report's data, for buttons */
+	TArray<uint8> PreviousButtonRawData;
 
 	/** A struct that contains info about each raw input index */
 	struct FPerRawInputIndexData

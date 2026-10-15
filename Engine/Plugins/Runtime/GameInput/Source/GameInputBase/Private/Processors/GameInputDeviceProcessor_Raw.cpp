@@ -5,9 +5,20 @@
 #include "GameInputDeveloperSettings.h"
 #include "GameInputLogging.h"
 #include "GameInputUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "InputCoreTypes.h"
 
 #if UE_GAMEINPUT_SUPPORTS_RAW
+
+// Engine rollback, FORT_ROLLBACK_CVAR is game only
+namespace GameInputRawDeviceProcessorCVars
+{
+	bool bRawButtonsPerReportFix = true;
+	FAutoConsoleVariableRef CVarRawButtonsPerReportFix(
+		TEXT("GameInput.Rollback.RawButtonsPerReportFix"),
+		bRawButtonsPerReportFix,
+		TEXT("Raw report buttons compare against the previous report, so a press and release within one frame are not lost."));
+}
 
 constexpr float FGameInputRawDeviceProcessor::RawValueToFloatTrigger(const uint8 RawValue) const
 {
@@ -81,6 +92,11 @@ const GameInputRawDeviceReportInfo* FGameInputRawDeviceProcessor::Internal_Attem
 		PreviousRawData.AddZeroed(RawRepDataSize - PreviousRawData.Num());
 	}
 
+	if (PreviousButtonRawData.Num() < RawRepDataSize)
+	{
+		PreviousButtonRawData.AddZeroed(RawRepDataSize - PreviousButtonRawData.Num());
+	}
+
 	// This will populate the values in the CurrentRawData so that we can process them
 	const int32 NumReadBytes = RawReport->GetRawData(RawReport->GetRawDataSize(), CurrentRawData.GetData());
 
@@ -127,6 +143,11 @@ GameInputRawDeviceReportInfo FGameInputRawDeviceProcessor::ReadCurrentRawInputSt
 	if (PreviousRawData.Num() < RawRepDataSize)
 	{
 		PreviousRawData.AddZeroed(RawRepDataSize - PreviousRawData.Num());
+	}
+
+	if (PreviousButtonRawData.Num() < RawRepDataSize)
+	{
+		PreviousButtonRawData.AddZeroed(RawRepDataSize - PreviousButtonRawData.Num());
 	}
 
 	// This will populate the values in the CurrentRawData so that we can process them
@@ -317,6 +338,12 @@ bool FGameInputRawDeviceProcessor::ProcessAllRawValues(const FGameInputEventPara
 		}
 	}
 
+	// Track previous report for buttons to handle the case of receiving multiple reports in 1 frame (A button Press and then a Button Release)
+	if (GameInputRawDeviceProcessorCVars::bRawButtonsPerReportFix && bShouldProcessButtons)
+	{
+		PreviousButtonRawData = CurrentRawData;
+	}
+
 	return bRes;
 }
 
@@ -325,7 +352,7 @@ bool FGameInputRawDeviceProcessor::ProcessRawInputValueAsBitmask(const FGameInpu
 	check(AxisData && AxisData->TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsButtonBitmask);
 
 	const uint8 Val = CurrentRawData[RawValueIndex];
-	const uint8 PrevVal = PreviousRawData[RawValueIndex];
+	const uint8 PrevVal = GameInputRawDeviceProcessorCVars::bRawButtonsPerReportFix ? PreviousButtonRawData[RawValueIndex] : PreviousRawData[RawValueIndex];
 
 	// Ensure we have a compatible key map setup
 	FPerRawInputIndexData& IndexData = RawInputIndexDataMap.FindOrAdd(RawValueIndex);
@@ -361,7 +388,7 @@ bool FGameInputRawDeviceProcessor::ProcessRawInputValueAsButton(const FGameInput
 	check(AxisData && AxisData->TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsButton);
 
 	const uint8 Val = CurrentRawData[RawValueIndex];
-	const uint8 PrevVal = PreviousRawData[RawValueIndex];
+	const uint8 PrevVal = GameInputRawDeviceProcessorCVars::bRawButtonsPerReportFix ? PreviousButtonRawData[RawValueIndex] : PreviousRawData[RawValueIndex];
 
 	// Just treat this button as pressed when non-zero, and not pressed when 0.
 	const uint32 CurrentValue32 = FMath::Clamp<uint32>(static_cast<uint32>(Val), 0, 1);
@@ -456,13 +483,17 @@ bool FGameInputRawDeviceProcessor::ProcessRawInputValuePackedUInt8(const FGameIn
 {
 	check(AxisData && AxisData->TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsPackedAxisUint8);
 
+	// Analog compares per frame
+	const bool bUseButtonRawData = GameInputRawDeviceProcessorCVars::bRawButtonsPerReportFix && !AxisData->bTreatValuesAsAnalog;
+	const TArray<uint8>& PreviousData = bUseButtonRawData ? PreviousButtonRawData : PreviousRawData;
+
 	// Isolate the lower bits as a uint8 value (masking off the upper 4, and only using the lower 4)
 	const uint8 CurrentLowerBitValues = CurrentRawData[RawValueIndex] & 0x0F;
-	const uint8 PreviousLowerBitValues = PreviousRawData[RawValueIndex] & 0x0F;
+	const uint8 PreviousLowerBitValues = PreviousData[RawValueIndex] & 0x0F;
 	
 	// To get the upper 4 bits as a uint8 value, we can just shift them right 4 and drop off the lower 4 values.
 	const uint8 CurrentUpperBitValues = CurrentRawData[RawValueIndex] >> 4;
-	const uint8 PreviousUpperBitValues = PreviousRawData[RawValueIndex] >> 4;
+	const uint8 PreviousUpperBitValues = PreviousData[RawValueIndex] >> 4;
 	
 	// Map the value of the key name to this 1 if we haven't already, to keep track of the button repeat timings
 	FPerRawInputIndexData& IndexData = RawInputIndexDataMap.FindOrAdd(RawValueIndex);
@@ -495,7 +526,7 @@ bool FGameInputRawDeviceProcessor::ProcessRawInputValueAsButtonChord(const FGame
 	check(AxisData && AxisData->TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsButtonChord);
 
 	const uint8 Val = CurrentRawData[RawValueIndex];
-	const uint8 PrevVal = PreviousRawData[RawValueIndex];
+	const uint8 PrevVal = GameInputRawDeviceProcessorCVars::bRawButtonsPerReportFix ? PreviousButtonRawData[RawValueIndex] : PreviousRawData[RawValueIndex];
 
 	// Just treat this button as pressed when non-zero, and not pressed when 0.
 	const uint32 CurrentValue32 = FMath::Clamp<uint32>(static_cast<uint32>(Val), 0, 1);
@@ -690,4 +721,4 @@ GameInputKind FGameInputRawDeviceProcessor::GetSupportedReadingKind() const
 }
 
 #endif	// UE_GAMEINPUT_SUPPORTS_RAW
-
+
