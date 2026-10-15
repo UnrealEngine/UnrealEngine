@@ -954,7 +954,11 @@ void FSkinWeightProfilesData::EnqueueDataReadback()
 
 	FScopeLock Lock(&ReadbackData.Mutex);
 
-	ensure(ReadbackData.ReadbackData.Num() == 0 && ReadbackData.BufferReadback->IsReady());
+	// The render thread size-mismatch retry can reset the readback between the caller's checks and this lock; status is None again and the next pump restarts it.
+	if (!ReadbackData.BufferReadback.IsValid() || !ReadbackData.BufferReadback->IsReady() || ReadbackData.ReadbackData.Num() != 0)
+	{
+		return;
+	}
 
 	if ( BaseBuffer )
 	{
@@ -1232,7 +1236,16 @@ void FSkinWeightProfilesData::InitRHIForStreaming(
 	{
 		const FSkinWeightProfileStack& ProfileStack = IntermediateBuffers[Idx].Key;
 		const FSkinWeightRHIInfo& IntermediateBuffer = IntermediateBuffers[Idx].Value;
-		ProfileStackToBuffer.FindChecked(ProfileStack)->InitRHIForStreaming(IntermediateBuffer, Batcher);
+
+		// ReleaseResources on the game thread can remove the stack between CreateRHIBuffers and this call, its intermediate buffers are then dropped with the array.
+		if (FSkinWeightVertexBuffer* const* BufferPtr = ProfileStackToBuffer.Find(ProfileStack))
+		{
+			(*BufferPtr)->InitRHIForStreaming(IntermediateBuffer, Batcher);
+		}
+		else
+		{
+			UE_LOGF(LogSkeletalMesh, Verbose, "Skin weight profile stack %ls released during a LOD stream in, dropping its intermediate RHI buffers.", *ProfileStack.GetUniqueId());
+		}
 	}
 }
 
