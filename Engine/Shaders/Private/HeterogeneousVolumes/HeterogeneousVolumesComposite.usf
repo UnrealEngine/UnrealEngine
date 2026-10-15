@@ -77,6 +77,28 @@ void HeterogeneousVolumesUpsampleCS(
 	RWUpsampledTexture[UpsampledPixelCoord] = Result;
 }
 
+float Gaussian3x3Weight(int X, int Y)
+{
+	return ((X == 1) ? 2.0f : 1.0f) * ((Y == 1) ? 2.0f : 1.0f);
+}
+
+float Gaussian5x5Weight(int X, int Y)
+{
+	int Near = min(abs(X - 2), abs(Y - 2));
+	int Far = max(abs(X - 2), abs(Y - 2));
+
+	if (Far == 0)
+	{
+		return 41.0f;
+	}
+	else if (Far == 1)
+	{
+		return (Near == 0) ? 26.0f : 16.0f;
+	}
+
+	return (Near == 0) ? 7.0f : ((Near == 1) ? 4.0f : 1.0f);
+}
+
 int FilterWidth;
 RWTexture2D<float4> RWFilteredTexture;
 
@@ -131,12 +153,6 @@ void HeterogeneousVolumesFilterCS(
 	// Gaussian 3x3 Filter
 #elif FILTER_MODE == FILTER_MODE_GAUSSIAN_3X3
 	{
-		float Gaussian3x3Weights[] = {
-			1.0, 2.0, 1.0,
-			2.0, 4.0, 2.0,
-			1.0, 2.0, 1.0
-		};
-
 		Radiance = 0.0;
 		float WeightSum = 0.0;
 
@@ -148,7 +164,7 @@ void HeterogeneousVolumesFilterCS(
 				int2 OffsetCoord = int2(X, Y);
 				int2 SampleCoord = PixelCoord + OffsetCoord - FilterHalfWidth;
 				SampleCoord = clamp(SampleCoord, 0, int2(UpsampledViewRect + UpsampledViewRectMin) - 1);
-				float FilterWeight = Gaussian3x3Weights[OffsetCoord.y * 3 + OffsetCoord.x];
+				float FilterWeight = Gaussian3x3Weight(OffsetCoord.x, OffsetCoord.y);
 
 				Radiance += HeterogeneousVolumeRadiance[SampleCoord] * FilterWeight;
 				WeightSum += FilterWeight;
@@ -160,14 +176,6 @@ void HeterogeneousVolumesFilterCS(
 	// Gaussian 5x5 Filter
 #elif FILTER_MODE == FILTER_MODE_GAUSSIAN_5x5
 	{
-		float Gaussian5x5Weights[] = {
-			1.0, 4.0, 7.0, 4.0, 1.0,
-			4.0, 16.0, 26.0, 16.0, 4.0,
-			7.0, 26.0, 41.0, 26.0, 7.0,
-			4.0, 16.0, 26.0, 16.0, 4.0,
-			1.0, 4.0, 7.0, 4.0, 1.0,
-		};
-
 		Radiance = 0.0;
 		float WeightSum = 0.0;
 
@@ -179,7 +187,7 @@ void HeterogeneousVolumesFilterCS(
 				int2 OffsetCoord = int2(X, Y);
 				int2 SampleCoord = PixelCoord + OffsetCoord - FilterHalfWidth;
 				SampleCoord = clamp(SampleCoord, 0, int2(UpsampledViewRect + UpsampledViewRectMin) - 1);
-				float FilterWeight = Gaussian5x5Weights[OffsetCoord.y * 5 + OffsetCoord.x];
+				float FilterWeight = Gaussian5x5Weight(OffsetCoord.x, OffsetCoord.y);
 
 				Radiance += HeterogeneousVolumeRadiance[SampleCoord] * FilterWeight;
 				WeightSum += FilterWeight;
