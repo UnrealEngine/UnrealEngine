@@ -2,7 +2,6 @@
 
 using System.Text;
 using EpicGames.UHT.Tables;
-using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {

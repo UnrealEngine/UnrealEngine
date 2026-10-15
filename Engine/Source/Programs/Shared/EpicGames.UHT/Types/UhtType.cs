@@ -507,27 +507,6 @@ namespace EpicGames.UHT.Types
 	}
 
 	/// <summary>
-	/// Extension methods of UhtResolvePhase
-	/// </summary>
-	public static class UhtResolvePhaseExtensions
-	{
-
-		/// <summary>
-		/// Returns true if the phase should execute multi-threaded.
-		/// </summary>
-		/// <param name="resolvePhase">Phase to be tested</param>
-		/// <returns>True if the phase should execute multi-threaded</returns>
-		public static bool IsMultiThreadedResolvePhase(this UhtResolvePhase resolvePhase)
-		{
-			// Final is also safe to run multi-threaded: no Final resolver writes state on a type
-			// outside its own header, and the reentrancy-aware guard in UhtType.Resolve handles
-			// the cyclic on-demand referenced-type resolves (struct/container/delegate properties)
-			// that used to require the phase to be single-threaded.
-			return true;
-		}
-	}
-
-	/// <summary>
 	/// Flags for required documentation
 	/// </summary>
 	public class UhtDocumentationPolicy

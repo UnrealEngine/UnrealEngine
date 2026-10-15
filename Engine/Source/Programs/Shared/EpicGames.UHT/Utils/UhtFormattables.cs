@@ -67,7 +67,7 @@ namespace EpicGames.UHT.Utils
 		public readonly string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
 
 		/// <inheritdoc/>
-		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+		public readonly bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
 		{
 			if (destination.Length < Package.SourceName.Length)
 			{
@@ -313,7 +313,6 @@ namespace EpicGames.UHT.Utils
 			return destination.TryWrite($"{Enum.Namespace.FullSourceName}{Enum.CppType}", out charsWritten);
 		}
 	}
-
 
 	/// <summary>
 	/// The modules UE Verse VNI package name

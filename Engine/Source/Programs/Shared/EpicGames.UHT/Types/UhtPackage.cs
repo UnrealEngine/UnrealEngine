@@ -3,7 +3,6 @@
 using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
-using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {

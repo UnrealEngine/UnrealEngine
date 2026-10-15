@@ -2466,7 +2466,7 @@ namespace EpicGames.UHT.Utils
 
 		private void ResolveAllHeaders(UhtResolvePhase resolvePhase)
 		{
-			ForEachHeader(headerFile => headerFile.Resolve(resolvePhase), resolvePhase.IsMultiThreadedResolvePhase());
+			ForEachHeader(headerFile => headerFile.Resolve(resolvePhase), true);
 		}
 
 		private void TrySource(Action<UhtSourceFile> action, UhtSourceFile sourceFile)
@@ -2524,12 +2524,12 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Channel feeding the source name symbol table
 		/// </summary>
-		private Channel<UhtModule> _sourceSymbolPopulationChannel = Channel.CreateUnbounded<UhtModule>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+		private readonly Channel<UhtModule> _sourceSymbolPopulationChannel = Channel.CreateUnbounded<UhtModule>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
 
 		/// <summary>
 		/// Channel feeding the ending name symbol table
 		/// </summary>
-		private Channel<UhtModule> _engineSymbolPopulationChannel = Channel.CreateUnbounded<UhtModule>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+		private readonly Channel<UhtModule> _engineSymbolPopulationChannel = Channel.CreateUnbounded<UhtModule>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
 
 		/// <summary>
 		/// Lock status of the source table
@@ -2613,12 +2613,6 @@ namespace EpicGames.UHT.Utils
 
 		private void CheckLockStatus(UhtTypeTableType typeTable)
 		{
-			bool lockStatus = typeTable switch
-			{
-				UhtTypeTableType.Source => _sourceTableLockStatus,
-				UhtTypeTableType.Engine => _engineTableLockStatus,
-				_ => throw new NotImplementedException("Unexpected symbol table type")
-			};
 			if (!GetLockStatus(typeTable))
 			{
 				throw new UhtIceException("Symbol table has not been populated, don't call FindType until headers are parsed.");

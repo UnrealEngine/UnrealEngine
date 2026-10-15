@@ -2,7 +2,6 @@
 
 using System;
 using System.Buffers;
-using System.Numerics;
 using System.Text;
 
 namespace EpicGames.UHT.Utils

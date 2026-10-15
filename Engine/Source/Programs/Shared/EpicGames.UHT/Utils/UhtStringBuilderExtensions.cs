@@ -6,7 +6,6 @@ using System.Globalization;
 using System.Text;
 using System.Threading;
 using EpicGames.Core;
-using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Utils
 {

@@ -3,13 +3,12 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
-namespace EpicGames.UHT.Parsers
+namespace EpicGames.UHT.Specifiers
 {
 
 	/// <summary>
