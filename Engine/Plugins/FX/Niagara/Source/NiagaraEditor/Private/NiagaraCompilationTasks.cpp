@@ -13,6 +13,7 @@
 #include "NiagaraCompilationTypes.h"
 #include "NiagaraDigestDatabase.h"
 #include "NiagaraEmitter.h"
+#include "NiagaraEditorUtilities.h"
 #include "NiagaraGraphDigest.h"
 #include "NiagaraCompilationBridge.h"
 #include "NiagaraScriptSource.h"
@@ -601,6 +602,7 @@ FNiagaraSystemCompilationTask::FNiagaraSystemCompilationTask(FNiagaraCompilation
 	, System_GT(InSystem)
 {
 	bGenerateCompileMetaData = GetDefault<UNiagaraSettings>()->bGenerateMetaDataOnCompile;
+	bCompileForEdit = InSystem->GetCompileForEdit();
 
 	CompilationTaskId = FGuid::NewGuid();
 }
@@ -2231,23 +2233,17 @@ struct FNiagaraSystemCompilationTask::FCollectStaticVariablesTaskBuilder
 
 				// the initial static variables needs to come from gathering data from the Emitter
 				// but also what has been calculated in the SystemInfo
-				BuilderTask->InitialStaticVariables = CompilationTask.SystemInfo.StaticVariableResults;
+				TArray<FNiagaraVariable> CombinedStaticVariables = CompilationTask.SystemInfo.StaticVariableResults;
 				for (const FNiagaraVariable& EmitterGatheredVariable : EmitterInfo.InitialStaticVariables)
 				{
-					BuilderTask->InitialStaticVariables.AddUnique(EmitterGatheredVariable);
+					CombinedStaticVariables.AddUnique(EmitterGatheredVariable);
 				}
 
 				// Only use the static variables that match up with our expectations for this script. IE for emitters, filter things out for resolution.
-				{ // FNiagaraParameterUtilities::FilterToRelevantStaticVariables
-					FNiagaraAliasContext RenameContext(ENiagaraScriptUsage::ParticleSpawnScript);
-					RenameContext.ChangeEmitterName(EmitterInfo.UniqueEmitterName, FNiagaraConstants::EmitterNamespaceString);
-
-					for (FNiagaraVariable& StaticVariable : BuilderTask->InitialStaticVariables)
-					{
-						const FNiagaraVariable ResolvedVariable = FNiagaraUtilities::ResolveAliases(StaticVariable, RenameContext);
-						StaticVariable.SetName(ResolvedVariable.GetName());
-					}
-				}
+				// This must be the same filtering the game thread compilation uses: the system's static variables include system scoped
+				// Constants.[Module].[Value] names, which only the StaticVariables alias mode accepts.
+				FNiagaraParameterUtilities::FilterToRelevantStaticVariables(CombinedStaticVariables, BuilderTask->InitialStaticVariables,
+					*EmitterInfo.UniqueEmitterName, *FNiagaraConstants::EmitterNamespaceString, true /*bFilterByEmitterAliasAndConvertToUnaliased*/);
 
 				//BuilderTask->InitialStaticVariables = EmitterInfo.InitialStaticVariables;
 				BuilderTask->OutputNodes.Reserve(EnabledOutputNodeCount);
@@ -2830,13 +2826,7 @@ UE::Tasks::FTask FNiagaraSystemCompilationTask::BeginTasks()
 	// that we can apply them to the script if something has changed.
 	if (SystemInfo.bUseRapidIterationParams)
 	{
-		constexpr bool bSyncPrepareRapidIterationParameter = true;
-
-		if (RIParamMode == ENiagaraCompileRIParamMode::WorkerThread_Synchronous)
-		{
-			BuildAndApplyRapidIterationParameters();
-		}
-		else if (RIParamMode == ENiagaraCompileRIParamMode::WorkerThread_Asynchronous)
+		if ( RIParamMode == ENiagaraCompileRIParamMode::WorkerThread_Asynchronous )
 		{
 			SystemTaskPrerequisites.Add(BuildRapidIterationParametersAsync());
 		}
