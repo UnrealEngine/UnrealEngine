@@ -89,6 +89,23 @@ namespace MaterialReflection
 		TEXT("Enables property bundles for materials)")
 	);
 
+	bool bPreserveColorAlpha = true;
+	FAutoConsoleVariableRef CVarPreserveColorAlpha(
+		TEXT("Verse.Material.PreserveColorAlpha"),
+		bPreserveColorAlpha,
+		TEXT("When a Verse color, which has no alpha, is written to a material vector parameter, keep the parameter's current alpha instead of 1.\n")
+		TEXT("Only applies to colors declared by content uploaded at 44.00 or later (materials, and decals reflected from them). 0 always writes alpha 1.\n")
+		TEXT("Material instances whose colors equal their parent's then write no override and share the parent's render proxy.\n")
+		TEXT("Set it before the materials are created: instances that already wrote their colors keep them.")
+	);
+
+	/**
+	 * Marks a reflected color, declared by content uploaded at 44.00 or later, through its property's RepNotify function rather than
+	 * through a member on verse::material, which would cost every instance.  Getter/setter storage vars and decal colors name a
+	 * generated OnRep ending with this suffix; plain material vars name OnRep_GroupedVerseAssetPropertyPreserveColorAlpha.
+	 */
+	static const TCHAR* PreserveColorAlphaRepNotifySuffix = TEXT("__PreserveColorAlpha");
+
 #if WITH_VERSE_COMPILER
 	bool EnableVerseClassEditorReflection(const Verse::AssetReflection::FRootModule* RootModule)
 	{
@@ -111,9 +128,11 @@ namespace MaterialReflection
 	 * For unsupported texture types (currently anything besides UTexture2D, for example UTexture2DArray), we want to omit the
 	 * parameter from Verse entirely.  Declaring it causes SetMaterialParametersFromVerseMaterial to attempt to push the parameter
 	 * to the MID, which ends up writing a placeholder black texture.  As support gets added, this function can be updated with
-	 * newly supported types and the version bumped to take that into account.
+	 * newly supported types and kMaterialReflectionVersion bumped to take that into account.
 	 */
-	static uint32 kSupportedTextureTypeCheckVersion = 1;
+	// Folded into the reflection config hash: bump when the generated classes change without a config change, so cached digests are regenerated.
+	// 1: unsupported texture types omitted. 2: colors of content uploaded at 44.00 or later keep the material's alpha.
+	static uint32 kMaterialReflectionVersion = 2;
 	 
 	static UObject* GetTextureValueIfUnsupported(const FMaterialParameterValue& ParameterValue)
 	{
@@ -174,7 +193,7 @@ namespace MaterialReflection
 		// Merge the base reflection class config with this one
 		uint32 Hash = IPropertyReflection::InstancedReflection::GetReflectionConfigHash();
 		Hash = HashCombine(Hash, MaterialConfigBits);
-		Hash = HashCombine(Hash, kSupportedTextureTypeCheckVersion);
+		Hash = HashCombine(Hash, kMaterialReflectionVersion);
 		return Hash;
 	}
 
@@ -296,7 +315,16 @@ namespace MaterialReflection
 			Output.bUseGetterSetterReflection = true;
 		}
 
-		Output.GroupedRepNotifyMethod = FULangConversionUtils::FNameToULangStr(GET_FUNCTION_NAME_CHECKED(UVerseAssetPtr, OnRep_GroupedVerseAssetProperty));
+		/**
+		* Content uploaded at 44.00 or later keeps the material's alpha when a Verse color is written, so identical instances write
+		* no override and share the parent's render proxy.  Older content keeps alpha 1, which it may rely on.  The marker is on the
+		* properties, so a class that inherits them follows the content that declared them.
+		*/
+		const bool bContentPreservesColorAlpha = VerseFN::UploadedAtFNVersion::PreserveMaterialColorAlpha(Input.VerseUploadedAtFNVersion);
+
+		Output.GroupedRepNotifyMethod = bContentPreservesColorAlpha
+			? FULangConversionUtils::FNameToULangStr(GET_FUNCTION_NAME_CHECKED(UVerseAssetPtr, OnRep_GroupedVerseAssetPropertyPreserveColorAlpha))
+			: FULangConversionUtils::FNameToULangStr(GET_FUNCTION_NAME_CHECKED(UVerseAssetPtr, OnRep_GroupedVerseAssetProperty));
 
 		/**
 		* This bool diverges the code depending on whether the MIC has a parent in an accessible digest/module. 
@@ -678,6 +706,27 @@ namespace MaterialReflection
 			}
 		}
 
+		static const uLang::CUTF8String ColorType("(/Verse.org/Colors:)color");
+		const uLang::CUTF8String PreserveColorAlphaSuffix = FULangConversionUtils::FStringToULangStr(PreserveColorAlphaRepNotifySuffix);
+
+		// Plain vars are marked by GroupedRepNotifyMethod.  Getter/setter colors also need the setter and the storage var's OnRep.
+		// Set unconditionally: the generator reads these only when it emits accessors, which it alone decides (it also forces them
+		// for interface properties), so plain vars are unaffected.  A color that already names its own setter keeps it, unmarked.
+		const FPropertyConversion* ColorConversion = Input.PropertyConversions.FindByPredicate(
+			[](const FPropertyConversion& Conversion) { return Conversion.FullPath == ColorType; });
+		if (bContentPreservesColorAlpha && ColorConversion)
+		{
+			for (FVerseProperty& Property : Output.ParametersFound)
+			{
+				if (Property.Type == ColorType && Property.SetterCall.IsEmpty())
+				{
+					Property.SetterCall = "SetColorPropertyPreservingAlpha";
+					Property.FieldInfo = ColorConversion->OptionalSubstrings;
+					Property.AccessorRepNotifySuffix = PreserveColorAlphaSuffix;
+				}
+			}
+		}
+
 		//Add any custom dependencies to the appropriate output string arrays.
 		if(bAddColorsDependency)
 		{
@@ -717,8 +766,20 @@ namespace MaterialReflection
 			{
 				DecalStringBuilder.AppendFormat("%s@editable\n", *Input.Indent[1]);
 				DecalStringBuilder.AppendFormat("%s@category(\"%s\")\n", *Input.Indent[1], *MaterialParamCategory);
-				DecalStringBuilder.AppendFormat("%s@replicated(\"RepNotify=___PropertyInterface_On_%s_Changed\")\n", *Input.Indent[1], *Property.Name);
-				DecalStringBuilder.AppendFormat("%svar %s<public>:%s = %s\n", *Input.Indent[1], *Property.Name, *Property.Type, *Property.Value);
+
+				// The marked OnRep does what the compiler's ___PropertyInterface hook would, which it replaces.  A decal class declares
+				// every parameter itself, so unlike an inheriting material class its colors follow this content's version.
+				if (bContentPreservesColorAlpha && Property.Type == ColorType)
+				{
+					DecalStringBuilder.AppendFormat("%s@replicated(\"RepNotify=OnRep_%s%s\")\n", *Input.Indent[1], *Property.Name, *PreserveColorAlphaSuffix);
+					DecalStringBuilder.AppendFormat("%svar %s<public>:%s = %s\n", *Input.Indent[1], *Property.Name, *Property.Type, *Property.Value);
+					DecalStringBuilder.AppendFormat("%sOnRep_%s%s<epic_internal>()<transacts>:void = OnPropertyChangedFromVerse(\"%s\")\n", *Input.Indent[1], *Property.Name, *PreserveColorAlphaSuffix, *Property.Name);
+				}
+				else
+				{
+					DecalStringBuilder.AppendFormat("%s@replicated(\"RepNotify=___PropertyInterface_On_%s_Changed\")\n", *Input.Indent[1], *Property.Name);
+					DecalStringBuilder.AppendFormat("%svar %s<public>:%s = %s\n", *Input.Indent[1], *Property.Name, *Property.Type, *Property.Value);
+				}
 			}
 
 			Output.Manifest.Append(DecalStringBuilder);
@@ -904,6 +965,7 @@ namespace MaterialReflection
 				if (const verse::color* Value = Property->ContainerPtrToValuePtr<verse::color>(Container))
 				{
 					LinearColor = verse::Colors::ToFLinearColor(*Value);
+					ConditionallySetColorAlphaFromMaterial(Material, ShouldPreserveColorAlpha(Property), PropertyName, *LinearColor);
 				}
 			
 			}
@@ -977,6 +1039,37 @@ namespace MaterialReflection
 	void SetMaterialParameterFromProperty(UMaterialInstanceDynamic* Material, const verse::material* VerseMaterial, const FProperty* Property)
 	{
 		SetMaterialParametersFromProperty(Material, Property, VerseMaterial, GetMaterialParameterNameForProperty(Property));
+	}
+
+	bool ShouldPreserveColorAlpha(const FProperty* Property)
+	{
+		static const FName PreserveColorAlphaGroupedRepNotify = GET_FUNCTION_NAME_CHECKED(UVerseAssetPtr, OnRep_GroupedVerseAssetPropertyPreserveColorAlpha);
+		static const FName GroupedRepNotify = GET_FUNCTION_NAME_CHECKED(UVerseAssetPtr, OnRep_GroupedVerseAssetProperty);
+
+		const FName RepNotifyFunc = Property->RepNotifyFunc;
+		if (RepNotifyFunc == PreserveColorAlphaGroupedRepNotify)
+		{
+			return true;
+		}
+
+		if (RepNotifyFunc.IsNone() || RepNotifyFunc == GroupedRepNotify)
+		{
+			return false;
+		}
+
+		// Generated OnReps are Verse functions, named by their encoded path.  Encoding doubles every '_' and identifiers have no other
+		// character whose escape could end in one, so the encoded suffix matches without decoding (and allocating) the name.
+		static const FString EncodedSuffix = Verse::Names::VerseFuncToUEName(PreserveColorAlphaRepNotifySuffix);
+		const FNameBuilder RepNotifyName(RepNotifyFunc);
+		return RepNotifyName.ToView().EndsWith(EncodedSuffix, ESearchCase::CaseSensitive);
+	}
+
+	void ConditionallySetColorAlphaFromMaterial(UMaterialInstanceDynamic* Material, bool bMaterialPreservesColorAlpha, FName ParameterName, FLinearColor& InOutColor)
+	{
+		if (bPreserveColorAlpha && bMaterialPreservesColorAlpha)
+		{
+			InOutColor.A = Material->K2_GetVectorParameterValue(ParameterName).A;
+		}
 	}
 
 }

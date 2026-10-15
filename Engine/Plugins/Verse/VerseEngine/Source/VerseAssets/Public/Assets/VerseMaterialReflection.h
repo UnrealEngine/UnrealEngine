@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Math/Color.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ScriptMacros.h"
 
@@ -57,6 +58,15 @@ namespace MaterialReflection
 	void SetMaterialParametersFromVerseMaterial(UMaterialInstanceDynamic* Material, const verse::material* VerseMaterial);
 	void SetMaterialParameterFromProperty(UMaterialInstanceDynamic* Material, const verse::material* VerseMaterial, const FProperty* Property);
 	void SetMaterialParametersFromProperty(UMaterialInstanceDynamic* Material, const FProperty* Property, const UObject* Container, FName PropertyName);
+
+	/** Whether Property, a reflected Verse color, was declared by content uploaded at 44.00 or later, which keeps the material's alpha. */
+	VERSEASSETS_API bool ShouldPreserveColorAlpha(const FProperty* Property);
+
+	/**
+	 * When bMaterialPreservesColorAlpha is set and Verse.Material.PreserveColorAlpha allows it, sets InOutColor's alpha to the
+	 * parameter's current alpha in Material.
+	 */
+	VERSEASSETS_API void ConditionallySetColorAlphaFromMaterial(UMaterialInstanceDynamic* Material, bool bMaterialPreservesColorAlpha, FName ParameterName, FLinearColor& InOutColor);
 }
 
 }

@@ -3,6 +3,7 @@
 #include "DecalEntityComponent.h"
 
 #include "Assets/AssetTypes.h"
+#include "Assets/VerseMaterialReflection.h"
 #include "Colors/VerseColor.h"
 #include "Components/DecalComponent.h"
 #include "Engine/DecalActor.h"
@@ -102,7 +103,10 @@ namespace verse
 
 										if (const verse::color* ColorValue = StructProperty->ContainerPtrToValuePtr<verse::color>(this))
 										{
-											MID->SetVectorParameterValue(FName(UnmangledName), verse::Colors::ToFLinearColor(*ColorValue));
+											const FName ParameterName(UnmangledName);
+											FLinearColor LinearColor = verse::Colors::ToFLinearColor(*ColorValue);
+											verse::MaterialReflection::ConditionallySetColorAlphaFromMaterial(MID, verse::MaterialReflection::ShouldPreserveColorAlpha(Prop), ParameterName, LinearColor);
+											MID->SetVectorParameterValue(ParameterName, LinearColor);
 										}
 									}
 								}
