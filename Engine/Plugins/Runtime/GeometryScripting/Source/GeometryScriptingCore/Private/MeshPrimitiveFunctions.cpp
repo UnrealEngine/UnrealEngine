@@ -1270,7 +1270,8 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendLoftPolyPaths
 		LoftCurvePoints[CurveIdx] = *LoftCurves[CurveIdx].Path;
 		if (CurveVertexCounts[CurveIdx] != LoftCurves[CurveIdx].Path->Num())
 		{
-			LoftCurvePoints[CurveIdx].Add(LoftCurvePoints[CurveIdx][0]);
+			const FVector3d FirstPoint = LoftCurvePoints[CurveIdx][0];
+			LoftCurvePoints[CurveIdx].Add(FirstPoint);
 		}
 	}
 
