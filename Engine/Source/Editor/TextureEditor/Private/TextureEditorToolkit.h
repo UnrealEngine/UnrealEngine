@@ -321,6 +321,9 @@ private:
 	// Callback that is executed once an asset is imported
 	void HandleAssetPostImport(UFactory* InFactory, UObject* InObject);
 
+	// Callback that is executed once an asset editor is closed
+	void HandleAssetEditorClosed(UObject* InObject, IAssetEditorInstance* InAssetEditorInstance) const;
+	
 	// Callback for toggling the Desaturation channel action.
 	void HandleDesaturationChannelActionExecute( );
 

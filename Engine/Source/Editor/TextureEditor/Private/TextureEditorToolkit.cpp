@@ -189,6 +189,7 @@ FTextureEditorToolkit::~FTextureEditorToolkit( )
 	FReimportManager::Instance()->OnPreReimport().RemoveAll(this);
 	FReimportManager::Instance()->OnPostReimport().RemoveAll(this);
 	GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetPostImport.RemoveAll(this);
+	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnAssetClosedInEditor().RemoveAll(this);
 
 	GEditor->UnregisterForUndo(this);
 	
@@ -273,12 +274,24 @@ void FTextureEditorToolkit::UnregisterTabSpawners( const TSharedRef<class FTabMa
 	InTabManager->UnregisterTabSpawner(PlatformsTabId);
 }
 
+void FTextureEditorToolkit::HandleAssetEditorClosed(UObject* InObject, IAssetEditorInstance* InAssetEditorInstance) const
+{
+	if (UTexture* InTexture = Cast<UTexture>(InObject))
+	{
+		// When "Save As" is saving texture back to original asset then the editor will reopen the same texture
+		// editor toolkit and that expects Texture->TextureEditorCustomEncoding to be cleared (see the check below)
+		// normally this happens in ~FTextureEditorToolkit() destructor, but if the same exact asset is used
+		// for Save As, then need to reset this weak pointer explicitly on editor toolkit closing.
+		InTexture->TextureEditorCustomEncoding.Reset();
+	}
+}
 
 void FTextureEditorToolkit::InitTextureEditor( const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UObject* ObjectToEdit )
 {
 	FReimportManager::Instance()->OnPreReimport().AddRaw(this, &FTextureEditorToolkit::HandleReimportManagerPreReimport);
 	FReimportManager::Instance()->OnPostReimport().AddRaw(this, &FTextureEditorToolkit::HandleReimportManagerPostReimport);
 	GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetPostImport.AddRaw(this, &FTextureEditorToolkit::HandleAssetPostImport);
+	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnAssetClosedInEditor().AddRaw(this, &FTextureEditorToolkit::HandleAssetEditorClosed);
 
 	Texture = CastChecked<UTexture>(ObjectToEdit);
 
