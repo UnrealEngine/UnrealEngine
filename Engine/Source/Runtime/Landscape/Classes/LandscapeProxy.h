@@ -1754,13 +1754,15 @@ private:
 	void SetSourceComponentsForNaniteComponents(bool bSetEmptyComponentsOnly = false) const;
 
 	void OnLayerInfoObjectDataChanged(const FOnLandscapeLayerInfoDataChangedParams& InParams);
-#endif
+
+	void InstallOrUpdateTextureUserDatas(const ITargetPlatform* TargetPlatform);
+
+	// Unassigns the layer info object of every target layer whose key doesn't match the layer info's layer name. This can happen when the layer info asset
+	// gets replaced on disk (e.g. force-deleted, then another layer info asset renamed in its place). Only the parent ALandscape reports the mismatch to the Map Check log.
+	void PostLoadFixupMismatchedTargetLayerInfos();
+#endif // WITH_EDITOR
 
 	void PostLoadFixupLandscapeGuidsIfInstanced();
-
-#if WITH_EDITOR
-	void InstallOrUpdateTextureUserDatas(const ITargetPlatform* TargetPlatform);
-#endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
 public:

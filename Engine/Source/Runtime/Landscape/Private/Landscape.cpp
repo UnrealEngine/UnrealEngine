@@ -4867,6 +4867,9 @@ void ALandscapeProxy::PostLoad()
 		AddTargetLayer(VisibilityLayerName, FLandscapeTargetLayerSettings(), /*bPostEditChange =*/false);
 	}
 
+	// The layer info assets live in their own packages and can therefore change behind the landscape's back. Restore the name invariant before anything relies on it.
+	PostLoadFixupMismatchedTargetLayerInfos();
+
 	FixupOverriddenSharedProperties();
 
 	ALandscape* LandscapeActor = GetLandscapeActor();
@@ -7791,6 +7794,45 @@ void ALandscapeProxy::OnLayerInfoObjectDataChanged(const FOnLandscapeLayerInfoDa
 		ILandscapeModule& LandscapeModule = FModuleManager::GetModuleChecked<ILandscapeModule>("Landscape");
 		LandscapeModule.GetLandscapeEditorServices()->RegenerateLayerThumbnails();
 		LandscapeModule.GetLandscapeEditorServices()->RefreshDetailPanel();
+	}
+}
+
+void ALandscapeProxy::PostLoadFixupMismatchedTargetLayerInfos()
+{
+	// TargetLayers is a shared (LandscapeInherited) property, so every proxy carries the same mismatch : fix it up everywhere but only report it once, from the parent landscape.
+	const bool bReportToMapCheck = IsA<ALandscape>();
+
+	bool bFoundInvalidLayerInfo = false;
+	for (TPair<FName, FLandscapeTargetLayerSettings>& TargetLayer : TargetLayers)
+	{
+		ULandscapeLayerInfoObject* LayerInfoObj = TargetLayer.Value.LayerInfoObj;
+		if ((LayerInfoObj != nullptr) && (LayerInfoObj->GetLayerName() != TargetLayer.Key))
+		{
+			if (bReportToMapCheck)
+			{
+				FFormatNamedArguments Arguments;
+				Arguments.Add(TEXT("TargetLayer"), FText::FromName(TargetLayer.Key));
+				Arguments.Add(TEXT("LayerName"), FText::FromName(LayerInfoObj->GetLayerName()));
+
+				FMessageLog("MapCheck").Warning()
+					->AddToken(FUObjectToken::Create(this, FText::FromString(GetActorNameOrLabel())))
+					->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_LandscapeProxy_MismatchedTargetLayerInfo",
+						"Target layer '{TargetLayer}' referenced the layer info"), Arguments)))
+					->AddToken(FUObjectToken::Create(LayerInfoObj))
+					->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_LandscapeProxy_MismatchedTargetLayerInfo_Detail",
+						"whose layer name is '{LayerName}'. It has been unassigned; assign a valid layer info to this target layer."), Arguments)))
+					->AddToken(FMapErrorToken::Create(FMapErrors::LandscapeComponentPostLoad_Warning));
+			}
+
+			LayerInfoObj->OnLayerInfoChanged().RemoveAll(this);
+			TargetLayer.Value.LayerInfoObj = nullptr;
+			bFoundInvalidLayerInfo = true;
+		}
+	}
+
+	if (bFoundInvalidLayerInfo && bReportToMapCheck)
+	{
+		FMessageLog("MapCheck").Open(EMessageSeverity::Warning);
 	}
 }
 
