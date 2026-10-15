@@ -30,30 +30,6 @@ namespace EpicGames.UHT.Utils
 	}
 
 	/// <summary>
-	/// Selects which of the two symbol table families an operation applies to.  Symbol table
-	/// population runs the Source and Engine parts on two parallel consumers; the state behind
-	/// each part is fully disjoint so the two never need a lock.
-	/// </summary>
-	[Flags]
-	public enum UhtSymbolTableParts
-	{
-		/// <summary>
-		/// Source-name tables: SourceIndices, SourceTypes, per-struct source name tables, package children
-		/// </summary>
-		Source = 1 << 0,
-
-		/// <summary>
-		/// Engine-name tables: EngineIndices, EngineTypes, per-struct engine name tables, enum value lookups
-		/// </summary>
-		Engine = 1 << 1,
-
-		/// <summary>
-		/// Both families
-		/// </summary>
-		All = Source | Engine,
-	}
-
-	/// <summary>
 	/// Container for mapping between a symbol name and a unique index
 	/// </summary>
 	/// <remarks>

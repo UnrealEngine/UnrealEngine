@@ -1115,12 +1115,12 @@ namespace EpicGames.UHT.Types
 		/// For UhtStructs, populate the local symbol table with properties and functions so we don't pollute the symbol table
 		/// </summary>
 		/// <param name="globalSymbolTable">The global symbol table used to get symbol indices</param>
-		/// <param name="parts">Which symbol table families to populate; the two population consumers each pass their own part</param>
-		public virtual void PopulateLocalSymbolTable(UhtGlobalSymbolTable globalSymbolTable, UhtSymbolTableParts parts = UhtSymbolTableParts.All)
+		/// <param name="typeTable">Which symbol table to populate</param>
+		public virtual void PopulateLocalSymbolTable(UhtGlobalSymbolTable globalSymbolTable, UhtTypeTableType typeTable)
 		{
 			foreach (UhtType type in Children)
 			{
-				type.PopulateLocalSymbolTable(globalSymbolTable, parts);
+				type.PopulateLocalSymbolTable(globalSymbolTable, typeTable);
 			}
 		}
 

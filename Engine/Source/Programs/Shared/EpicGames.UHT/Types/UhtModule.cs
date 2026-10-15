@@ -387,7 +387,7 @@ namespace EpicGames.UHT.Types
 		{
 			if (Interlocked.Increment(ref _sourceParsedCount) == _headers.Count + _verseFiles.Count)
 			{
-				Session.QueueModuleSymbolPopulation(this);
+				Session.QueueModuleSymbolPopulation(this, UhtTypeTableType.Source);
 			}
 		}
 
@@ -459,39 +459,56 @@ namespace EpicGames.UHT.Types
 		/// two population consumers each call this with their own part concurrently without a lock.
 		/// </summary>
 		/// <param name="globalSymbolTable">The global symbol table to populate</param>
-		/// <param name="parts">Which symbol table families to populate</param>
-		internal void PopulateSymbolTables(UhtGlobalSymbolTable globalSymbolTable, UhtSymbolTableParts parts)
+		/// <param name="typeTable">Which symbol table to populate</param>
+		internal void PopulateSymbolTables(UhtGlobalSymbolTable globalSymbolTable, UhtTypeTableType typeTable)
 		{
-			// Add all the header file children to the symbol table
-			foreach (UhtHeaderFile headerFile in _headers)
+			Action<Action<UhtType>> populateSymbolTable = (addType) =>
 			{
-				foreach (UhtType type in headerFile.Children)
+				foreach (UhtHeaderFile headerFile in _headers)
 				{
-					type.PopulateLocalSymbolTable(globalSymbolTable, parts);
-				}
-				foreach (UhtType child in headerFile.Children)
-				{
-					if ((parts & UhtSymbolTableParts.Source) != 0)
+					foreach (UhtType child in headerFile.Children)
 					{
-						if (child.Outer is UhtPackage package)
-						{
-							if (child is UhtField field && field.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.AnonymousType))
-							{
-								throw new UhtIceException("Anonymous types should not be in the header's child list");
-							}
-							package.AddChildDirectly(child);
-						}
-						else
-						{
-							throw new UhtIceException($"Type \"{child.SourceName}\" is a root level type but does not have a package outer");
-						}
-						globalSymbolTable.AddSource(child);
+						child.PopulateLocalSymbolTable(globalSymbolTable, typeTable);
 					}
-					if ((parts & UhtSymbolTableParts.Engine) != 0)
+					foreach (UhtType child in headerFile.Children)
 					{
-						globalSymbolTable.AddEngine(child);
+						addType(child);
 					}
 				}
+			};
+
+			if (typeTable == UhtTypeTableType.Source)
+			{
+				populateSymbolTable(child =>
+				{
+
+					// The child starts a member of only the header's child list.  This adds the child
+					// to the child's intended package.  Since the packages are module specific, this is
+					// thread safe.
+					if (child.Outer is UhtPackage package)
+					{
+						if (child is UhtField field && field.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.AnonymousType))
+						{
+							throw new UhtIceException("Anonymous types should not be in the header's child list");
+						}
+						package.AddChildDirectly(child);
+					}
+					else
+					{
+						throw new UhtIceException($"Type \"{child.SourceName}\" is a root level type but does not have a package outer");
+					}
+					globalSymbolTable.AddSource(child);
+				});
+
+				// Queue the engine symbol table population
+				Session.QueueModuleSymbolPopulation(this, UhtTypeTableType.Engine);
+			}
+			else if (typeTable == UhtTypeTableType.Engine)
+			{
+				populateSymbolTable(child =>
+				{
+					globalSymbolTable.AddEngine(child);
+				});
 			}
 		}
 	}

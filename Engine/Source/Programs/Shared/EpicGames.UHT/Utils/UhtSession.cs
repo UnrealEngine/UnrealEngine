@@ -1537,7 +1537,7 @@ namespace EpicGames.UHT.Utils
 			StepPrepareSources();
 			StepParseSources();
 			StepWriteInputCache();
-			StepPopulateTypeTable();
+			StepResolveWellKnownTypes();
 			StepBindSuperAndBases();
 			RecursiveStructCheck();
 			StepResolveBases();
@@ -2246,27 +2246,29 @@ namespace EpicGames.UHT.Utils
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Parse Sources");
 			Logger.LogDebug("Step - Parse Sources");
 
-			// Populate the symbol tables on background consumers while parsing continues.
-			// Modules are enqueued by OnSourceParsed as their last source finishes, so population
-			// overlaps the parse phase instead of costing serial time afterwards.  The work splits
-			// into two consumers over fully disjoint state — source-name tables vs engine-name
-			// tables (see UhtSymbolTableParts) — so neither needs a lock.  Nothing may read the
-			// tables until StepPopulateTypeTable (FindType throws before then).
-			_sourceSymbolPopulationChannel = Channel.CreateUnbounded<UhtModule>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
-			_engineSymbolPopulationChannel = Channel.CreateUnbounded<UhtModule>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
-			Task RunPopulationConsumer(Channel<UhtModule> channel, UhtSymbolTableParts parts)
+			// The following code creates a reader task for both symbol tables that will complete once all
+			// the queued reads have been completed.
+			Task RunPopulationConsumer(Channel<UhtModule> channel, UhtTypeTableType typeTable)
 			{
 				return Task.Run(async () =>
 				{
 					await foreach (UhtModule module in channel.Reader.ReadAllAsync())
 					{
-						module.PopulateSymbolTables(_globalSymbolTable, parts);
+						LockSymbolTable(typeTable);
+						module.PopulateSymbolTables(_globalSymbolTable, typeTable);
+						UnlockSymbolTable(typeTable);
 					}
 				});
 			}
-			Task sourcePopulationTask = RunPopulationConsumer(_sourceSymbolPopulationChannel, UhtSymbolTableParts.Source);
-			Task enginePopulationTask = RunPopulationConsumer(_engineSymbolPopulationChannel, UhtSymbolTableParts.Engine);
+			Task sourcePopulationTask = RunPopulationConsumer(_sourceSymbolPopulationChannel, UhtTypeTableType.Source);
+			Task enginePopulationTask = RunPopulationConsumer(_engineSymbolPopulationChannel, UhtTypeTableType.Engine);
 
+			// Populate the symbol tables on background consumers while parsing continues.
+			// Modules are enqueued by OnSourceParsed as their last source finishes, so population
+			// overlaps the parse phase instead of costing serial time afterwards.  The work splits
+			// into two consumers over fully disjoint state — source-name tables vs engine-name
+			// tables (see UhtTypeTableType) — so neither needs a lock.  Nothing may read the
+			// tables until StepResolveWellKnownTypes (FindType throws before then).
 			ForEachSource(sourceFile =>
 			{
 				if (sourceFile is UhtHeaderFile headerFile)
@@ -2319,28 +2321,32 @@ namespace EpicGames.UHT.Utils
 				}
 			}, true);
 
+			// Mark the source symbol writer population as complete and wait for the reader to finish
 			_sourceSymbolPopulationChannel.Writer.Complete();
+			sourcePopulationTask.Wait();
+			LockSymbolTable(UhtTypeTableType.Source);
+
+			// Mark the engine symbol writer population as complete and wait for the writer to finish
 			_engineSymbolPopulationChannel.Writer.Complete();
-			Task.WaitAll(sourcePopulationTask, enginePopulationTask);
-			_sourceSymbolPopulationChannel = null;
-			_engineSymbolPopulationChannel = null;
+			enginePopulationTask.Wait();
+			LockSymbolTable(UhtTypeTableType.Engine);
 		}
 
 		/// <summary>
 		/// Queue a module whose headers have all been parsed for global symbol table population.
 		/// </summary>
 		/// <param name="module">Module to populate</param>
-		internal void QueueModuleSymbolPopulation(UhtModule module)
+		/// <param name="typeTable">Type of table to populate</param>
+		internal void QueueModuleSymbolPopulation(UhtModule module, UhtTypeTableType typeTable)
 		{
-			_sourceSymbolPopulationChannel?.Writer.TryWrite(module);
-			_engineSymbolPopulationChannel?.Writer.TryWrite(module);
+			Channel<UhtModule> channel = typeTable switch
+			{
+				UhtTypeTableType.Source => _sourceSymbolPopulationChannel,
+				UhtTypeTableType.Engine => _engineSymbolPopulationChannel,
+				_ => throw new NotImplementedException("Unexpected symbol table type")
+			};
+			channel.Writer.TryWrite(module);
 		}
-
-		/// <summary>
-		/// Channels feeding the two symbol table population consumers during StepParseHeaders
-		/// </summary>
-		private Channel<UhtModule>? _sourceSymbolPopulationChannel;
-		private Channel<UhtModule>? _engineSymbolPopulationChannel;
 
 		private void StepWriteInputCache()
 		{
@@ -2374,14 +2380,12 @@ namespace EpicGames.UHT.Utils
 			}
 		}
 
-		private void StepPopulateTypeTable()
+		private void StepResolveWellKnownTypes()
 		{
 			Try(null, () =>
 			{
-				using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Populate symbol table");
-				Logger.LogDebug("Step - Populate symbol table");
-
-				PopulateSymbolTable();
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve well known types");
+				Logger.LogDebug("Step - Resolve well known types");
 
 				ResolveWellKnownTypes();
 			});
@@ -2518,9 +2522,24 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
-		/// If true, the symbol tables have been created following parsing
+		/// Channel feeding the source name symbol table
 		/// </summary>
-		private bool _symbolTablePopulated = false;
+		private Channel<UhtModule> _sourceSymbolPopulationChannel = Channel.CreateUnbounded<UhtModule>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+
+		/// <summary>
+		/// Channel feeding the ending name symbol table
+		/// </summary>
+		private Channel<UhtModule> _engineSymbolPopulationChannel = Channel.CreateUnbounded<UhtModule>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+
+		/// <summary>
+		/// Lock status of the source table
+		/// </summary>
+		private bool _sourceTableLockStatus = false;
+
+		/// <summary>
+		/// Lock status of the engine table
+		/// </summary>
+		private bool _engineTableLockStatus = false;
 
 		/// <summary>
 		/// Given the name of a regular enum value, return the enum type
@@ -2543,7 +2562,7 @@ namespace EpicGames.UHT.Utils
 		/// <returns>The located type of null if not found</returns>
 		public UhtType? FindEngineType(UhtType? startingType, UhtFindOptions options, string name, IUhtMessageSite? messageSite = null, int lineNumber = -1)
 		{
-			ValidateFindOptions(options);
+			ValidateFindOptions(options, UhtTypeTableType.Engine);
 			return _globalSymbolTable.EngineSearch.FindEngineType(Modules, startingType, options, name, messageSite, lineNumber);
 		}
 
@@ -2572,7 +2591,7 @@ namespace EpicGames.UHT.Utils
 		/// <returns>The located type of null if not found</returns>
 		public UhtType? FindSourceType(UhtNamespace? startingNamespace, UhtType? startingType, UhtFindOptions options, UhtTokenList identifiers, IUhtMessageSite? messageSite = null, int lineNumber = -1)
 		{
-			ValidateFindOptions(options);
+			ValidateFindOptions(options, UhtTypeTableType.Source);
 			return _globalSymbolTable.SourceSearch.FindSourceType(GlobalNamespace, startingNamespace, startingType, options, identifiers, messageSite, lineNumber);
 		}
 
@@ -2580,7 +2599,8 @@ namespace EpicGames.UHT.Utils
 		/// Verify that the options are valid.  Will also check to make sure the symbol table has been populated.
 		/// </summary>
 		/// <param name="options">Find options</param>
-		private void ValidateFindOptions(UhtFindOptions options)
+		/// <param name="typeTable">Type of table being searched</param>
+		private void ValidateFindOptions(UhtFindOptions options, UhtTypeTableType typeTable)
 		{
 			UhtFindOptions typeOptions = options & UhtFindOptions.TypesMask;
 			if (typeOptions == 0)
@@ -2588,10 +2608,66 @@ namespace EpicGames.UHT.Utils
 				throw new UhtIceException("No type options specified");
 			}
 
-			if (!_symbolTablePopulated)
+			CheckLockStatus(typeTable);
+		}
+
+		private void CheckLockStatus(UhtTypeTableType typeTable)
+		{
+			bool lockStatus = typeTable switch
+			{
+				UhtTypeTableType.Source => _sourceTableLockStatus,
+				UhtTypeTableType.Engine => _engineTableLockStatus,
+				_ => throw new NotImplementedException("Unexpected symbol table type")
+			};
+			if (!GetLockStatus(typeTable))
 			{
 				throw new UhtIceException("Symbol table has not been populated, don't call FindType until headers are parsed.");
 			}
+		}
+
+		private void SetLockStatus(UhtTypeTableType typeTable, bool locked)
+		{
+			switch (typeTable)
+			{
+				case UhtTypeTableType.Source:
+					_sourceTableLockStatus = locked;
+					break;
+
+				case UhtTypeTableType.Engine:
+					_engineTableLockStatus = locked;
+					break;
+
+				default:
+					throw new NotImplementedException("Unexpected symbol table type");
+			}
+		}
+
+		private bool GetLockStatus(UhtTypeTableType typeTable)
+		{
+			return typeTable switch
+			{
+				UhtTypeTableType.Source => _sourceTableLockStatus,
+				UhtTypeTableType.Engine => _engineTableLockStatus,
+				_ => throw new NotImplementedException("Unexpected symbol table type")
+			};
+		}
+
+		private void LockSymbolTable(UhtTypeTableType typeTable)
+		{
+			if (GetLockStatus(typeTable))
+			{
+				throw new UhtIceException("Attempt to lock a symbol table while it was already locked");
+			}
+			SetLockStatus(typeTable, true);
+		}
+
+		private void UnlockSymbolTable(UhtTypeTableType typeTable)
+		{
+			if (!GetLockStatus(typeTable))
+			{
+				throw new UhtIceException("Attempt to unlock a symbol table while it was unlocked");
+			}
+			SetLockStatus(typeTable, false);
 		}
 
 		/// <summary>
@@ -2604,11 +2680,6 @@ namespace EpicGames.UHT.Utils
 		public void ReplaceTypeInSymbolTable(UhtType oldType, UhtType newType)
 		{
 			_globalSymbolTable.Replace(oldType, newType);
-		}
-
-		private void PopulateSymbolTable()
-		{
-			_symbolTablePopulated = true;
 		}
 #endregion
 
