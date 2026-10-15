@@ -719,6 +719,12 @@ namespace UnrealBuildTool
 					];
 					UObjectModuleHeaders.Add(new UHTModuleHeaderInfo(ModuleDirectoryItem, ReflectedHeaderFiles, Info.VerseFiles, Module.Rules.bUsePrecompiled));
 				}
+				else if (Info.VerseFiles.Count > 0)
+				{
+					// A VNI module without reflected headers is not a UHT module, but TargetMakefile.IsValidForSourceFiles scans every module
+					// source directory for verse files. Record them so the lists match and an added or removed file still invalidates.
+					UObjectModuleHeaders.Add(new UHTModuleHeaderInfo(DirectoryItem.GetItemByDirectoryReference(Module.ModuleDirectory), [], Info.VerseFiles, Module.Rules.bUsePrecompiled));
+				}
 			}
 
 			// Set Module.bHasUObjects for any IncludePathModules not already processed.
