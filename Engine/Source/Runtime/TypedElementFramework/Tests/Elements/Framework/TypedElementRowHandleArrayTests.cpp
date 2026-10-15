@@ -288,6 +288,38 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 1, 2, 3, 4, 5 }));
 	}
 
+	SECTION("Remove rows from sorted array with a sorted list whose last row is the first match.")
+	{
+		RowHandle ArrayData[] = { 1, 2 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
+			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
+
+		// The view only covers the first row, so the row after it in memory must not be treated as a row to remove.
+		RowHandle RemoveRows[] = { 1, 2 };
+		FRowHandleArrayView RemoveRowsView(RemoveRows, 1, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
+
+		Array.Remove(RemoveRowsView);
+
+		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 1);
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 2 }));
+	}
+
+	SECTION("Remove rows from sorted array with a sorted list whose remaining rows are all lower than the next row.")
+	{
+		RowHandle ArrayData[] = { 1, 5, 9 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
+			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
+
+		// The view only covers the first two rows, so the rows after it in memory must not be treated as rows to remove.
+		RowHandle RemoveRows[] = { 1, 2, 3, 9 };
+		FRowHandleArrayView RemoveRowsView(RemoveRows, 2, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
+
+		Array.Remove(RemoveRowsView);
+
+		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 2);
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 5, 9 }));
+	}
+
 	SECTION("Contains row sorted")
 	{
 		RowHandle ArrayData[] = { 1, 2, 3 };

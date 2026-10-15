@@ -147,33 +147,24 @@ namespace UE::Editor::DataStorage
 
 				// Copy down the remaining list, increasing the gap whenever a new
 				// match in the rows to be removed has been found.
-				for (; RowsIt < RowsEnd; ++RowsIt)
+				for (; RowsIt < RowsEnd && RowsToRemoveIt < RowsToRemoveEnd; ++RowsIt)
 				{
 					// Catch delete pointer up, in case it encountered a row that wasn't in the array
 					// or a duplicate entry.
-					if (*RowsToRemoveIt < *RowsIt)
+					while (RowsToRemoveIt < RowsToRemoveEnd && *RowsToRemoveIt < *RowsIt)
 					{
-						while (*RowsToRemoveIt < *RowsIt)
-						{
-							++RowsToRemoveIt;
-						}
-						if (RowsToRemoveIt == RowsToRemoveEnd)	
-						{
-							break;
-						}
+						++RowsToRemoveIt;
+					}
+					if (RowsToRemoveIt == RowsToRemoveEnd)
+					{
+						break;
 					}
 
 					// Skip if there's a match with in the list of rows to delete.
 					if (*RowsToRemoveIt == *RowsIt)
 					{
-						RowsToRemoveIt++;
-						DeletedCount++;
-
-						if (RowsToRemoveIt == RowsToRemoveEnd)
-						{
-							++RowsIt;
-							break;
-						}
+						++RowsToRemoveIt;
+						++DeletedCount;
 					}
 					else
 					{
