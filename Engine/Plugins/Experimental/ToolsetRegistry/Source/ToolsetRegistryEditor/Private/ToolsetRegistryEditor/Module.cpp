@@ -6,12 +6,16 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CoreGlobals.h"
 #include "Delegates/IDelegateInstance.h"
+#include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
+#include "JsonObjectConverter.h"
 #include "Logging/MessageLog.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/CoreMiscDefines.h"
+#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "SourceControlHelpers.h"
@@ -21,8 +25,10 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "ToolsetRegistry/Module.h"
+#include "ToolsetRegistry/PluginManifestBaker.h"
 #include "ToolsetRegistry/ToolsetManifestPaths.h"
 #include "ToolsetRegistry/ToolsetManifestSeed.h"
+#include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
 #define LOCTEXT_NAMESPACE "FToolsetRegistryEditorModule"
@@ -37,6 +43,58 @@ namespace UE::ToolsetRegistry::Private
 	static void DoAutoCreateSeed(FName PluginName, const FString& SeedPackageName);
 #endif
 
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	// Absolute so the logged path can be passed to a client as -ToolsetDevManifestDir, which
+	// resolves relative paths against its own working directory.
+	static FString GetDevManifestDir()
+	{
+		return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("ToolsetDevManifests")));
+	}
+
+	// Writes PluginName's baked manifest to the dev manifest dir for -ToolsetDevManifestDir.
+	static void ExportDevManifestForPlugin(FName PluginName)
+	{
+		// Skip during cook and other headless runs: the dev manifest is an iteration aid for
+		// an interactive developer, and writing during a cook would race the cooker's file I/O.
+		if (IsRunningCommandlet() || !GIsEditor)
+		{
+			return;
+		}
+
+		UToolsetRegistryManifest* Manifest =
+			UE::ToolsetRegistry::BakeManifestForPlugin(PluginName, GetTransientPackage());
+		if (!Manifest)
+		{
+			return;
+		}
+
+		const FString FilePath = FPaths::Combine(GetDevManifestDir(), PluginName.ToString() + TEXT(".json"));
+		FString JsonText;
+		FJsonObjectConverter::UStructToJsonObjectString(UToolsetRegistryManifest::StaticClass(), Manifest, JsonText);
+		if (!FFileHelper::SaveStringToFile(JsonText, *FilePath))
+		{
+			UE_LOGF(LogToolsetRegistry, Warning,
+				"Failed to write dev manifest for '%ls' to '%ls'", *PluginName.ToString(), *FilePath);
+			return;
+		}
+
+		UE_LOGF(LogToolsetRegistry, Display,
+			"Wrote dev manifest for '%ls' to '%ls' (%d toolsets)",
+			*PluginName.ToString(), *FilePath, Manifest->Toolsets.Num());
+	}
+
+	// Files from an earlier session may describe stale code, so each plugin rewrites its own
+	// when it opts in this session.
+	static void DeleteDevManifests()
+	{
+		if (IsRunningCommandlet() || !GIsEditor)
+		{
+			return;
+		}
+		IFileManager::Get().DeleteDirectory(*GetDevManifestDir(), /*RequireExists=*/false, /*Tree=*/true);
+	}
+#endif
+
 	static void OnEnableCookedRuntimeSupport(FName PluginName)
 	{
 		TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName.ToString());
@@ -49,6 +107,10 @@ namespace UE::ToolsetRegistry::Private
 		}
 
 		GRuntimeEnabledPlugins.Add(PluginName);
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+		ExportDevManifestForPlugin(PluginName);
+#endif
 
 		const FString SeedPackageName = UE::ToolsetRegistry::GetSeedPackageName(PluginName);
 		if (FPackageName::DoesPackageExist(SeedPackageName))
@@ -226,6 +288,12 @@ namespace UE::ToolsetRegistry::Private
 /*virtual*/ void FToolsetRegistryEditorModule::StartupModule()
 {
 	UE::ToolsetRegistry::Private::WarnOnStaleUserSettingsSection();
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	// Runs before SetEnableCookedRuntimeSupportCallback, which replays plugins that opted in
+	// earlier and so writes their dev manifests.
+	UE::ToolsetRegistry::Private::DeleteDevManifests();
+#endif
 
 	UE::ToolsetRegistry::SetEnableCookedRuntimeSupportCallback(&UE::ToolsetRegistry::Private::OnEnableCookedRuntimeSupport);
 

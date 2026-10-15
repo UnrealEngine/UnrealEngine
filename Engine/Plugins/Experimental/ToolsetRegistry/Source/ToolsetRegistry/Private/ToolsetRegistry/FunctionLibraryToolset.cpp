@@ -4,6 +4,15 @@
 
 #include "Async/Future.h"
 #include "Containers/UnrealString.h"
+#include "Dom/JsonObject.h"
+#include "JsonObjectConverter.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/FieldIterator.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtrTemplates.h"
@@ -50,6 +59,41 @@ namespace UE::ToolsetRegistry::Private
 
 		return true;
 	}
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	// Returns PluginName's manifest from -ToolsetDevManifestDir, or nullptr if there is none.
+	static UToolsetRegistryManifest* LoadDevManifest(FName PluginName)
+	{
+		FString Dir;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("ToolsetDevManifestDir="), Dir))
+		{
+			return nullptr;
+		}
+
+		const FString FilePath = FPaths::Combine(Dir, PluginName.ToString() + TEXT(".json"));
+		FString JsonText;
+		if (!FFileHelper::LoadFileToString(JsonText, *FilePath))
+		{
+			UE_LOGF(LogToolsetRegistry, Log,
+				"No dev manifest for plugin '%ls' at '%ls'; using the cooked manifest", *PluginName.ToString(), *FilePath);
+			return nullptr;
+		}
+
+		TSharedPtr<FJsonObject> Root;
+		UToolsetRegistryManifest* Manifest = NewObject<UToolsetRegistryManifest>(GetTransientPackage());
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<TCHAR>::Create(JsonText), Root) || !Root.IsValid()
+			|| !FJsonObjectConverter::JsonObjectToUStruct(Root.ToSharedRef(), UToolsetRegistryManifest::StaticClass(), Manifest)
+			|| Manifest->PluginName != PluginName)
+		{
+			UE_LOGF(LogToolsetRegistry, Warning,
+				"Dev manifest at '%ls' is not a manifest for plugin '%ls'; using the cooked manifest", *FilePath, *PluginName.ToString());
+			return nullptr;
+		}
+
+		UE_LOGF(LogToolsetRegistry, Display, "Using dev manifest for plugin '%ls' from '%ls'", *PluginName.ToString(), *FilePath);
+		return Manifest;
+	}
+#endif
 }
 
 namespace UE::ToolsetRegistry
@@ -111,7 +155,14 @@ namespace UE::ToolsetRegistry
 			return nullptr;
 		}
 		const FString ManifestObjectPath = GetCookedManifestObjectPath(PluginName);
-		UToolsetRegistryManifest* Manifest = LoadObject<UToolsetRegistryManifest>(nullptr, *ManifestObjectPath);
+		UToolsetRegistryManifest* Manifest = nullptr;
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+		Manifest = Private::LoadDevManifest(PluginName);
+#endif
+		if (!Manifest)
+		{
+			Manifest = LoadObject<UToolsetRegistryManifest>(nullptr, *ManifestObjectPath);
+		}
 		if (!Manifest)
 		{
 			UE_LOGF(LogToolsetRegistry, Warning,
