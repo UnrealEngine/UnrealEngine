@@ -1559,6 +1559,10 @@ void FBlueprintEditorUtils::PostDuplicateBlueprint(UBlueprint* Blueprint, bool b
 			UObject* OldCDO = OldBPGC->GetDefaultObject();
 			check(OldCDO != nullptr);
 
+			// Rooting OldBPGC below does not keep OldCDO alive if it's already marked garbage.
+			const TWeakObjectPtr<UObject> OldCDOWeakPtr(OldCDO);
+			const bool bOldCDOWasAlreadyGarbage = !IsValid(OldCDO);
+
 			// Make sure that OldBPGC isn't garbage collected within this scope
 			struct FAddToRootHelper
 			{
@@ -1772,9 +1776,12 @@ void FBlueprintEditorUtils::PostDuplicateBlueprint(UBlueprint* Blueprint, bool b
 
 			// Skip CDO validation in this case as we will not have yet propagated values to the new CDO. Also skip
 			// Blueprint search data updates, as that will be handled by an OnAssetAdded() delegate in the FiB manager.
+			// Skip garbage collection too: this scope holds raw pointers into the old class (OldCDO, OldToNewMap) and
+			// into the freshly created one, and a collection here can destroy them mid-duplication.
 			const EBlueprintCompileOptions BPCompileOptions =
 				EBlueprintCompileOptions::SkipDefaultObjectValidation |
-				EBlueprintCompileOptions::SkipFiBSearchMetaUpdate;
+				EBlueprintCompileOptions::SkipFiBSearchMetaUpdate |
+				EBlueprintCompileOptions::SkipGarbageCollection;
 
 			BlueprintEditorBridge->CompileSynchronously(Blueprint, BPCompileOptions, nullptr);
 
@@ -1786,20 +1793,28 @@ void FBlueprintEditorUtils::PostDuplicateBlueprint(UBlueprint* Blueprint, bool b
 			UObject* NewCDO = Blueprint->GeneratedClass->GetDefaultObject();
 			check(NewCDO != nullptr);
 
-			TMap<UClass*, UClass*> InOutOldToNewClassMap;
-			TMap<UObject*, UObject*> CreatedInstanceMap;
-			TArray< TTuple<UObject*, UObject*>> OrderedListOfObjectToCopy;
-			FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation(InOutOldToNewClassMap, OldCDO, NewCDO, CreatedInstanceMap, nullptr, &OrderedListOfObjectToCopy);
-
-			// We only need to copy properties of the pre-created instances, the rest of the default sub object is done inside the UEditorEngine::CopyPropertiesForUnrelatedObjects
-			TMap<UObject*, UObject*> OldToNewInstanceMap(CreatedInstanceMap);
-			UEngine::FCopyPropertiesForUnrelatedObjectsParams Params;
-			Params.OptionalReplacementMappings = &OldToNewInstanceMap;
-			Params.bOnlyHandleDirectSubObjects = true;
-			Params.bReplaceInternalReferenceUponRead = true;
-			for (const auto& Pair : OrderedListOfObjectToCopy)
+			OldCDO = OldCDOWeakPtr.GetEvenIfUnreachable();
+			if (ensureMsgf(OldCDO != nullptr,
+				TEXT("Class defaults of %s were destroyed while duplicating it to %s, so the duplicate will not inherit them. Already garbage when captured: %s."),
+				*OldBPGC->GetPathName(),
+				*Blueprint->GetPathName(),
+				bOldCDOWasAlreadyGarbage ? TEXT("yes") : TEXT("no")))
 			{
-				UEditorEngine::CopyPropertiesForUnrelatedObjects(Pair.Key, Pair.Value, Params);
+				TMap<UClass*, UClass*> InOutOldToNewClassMap;
+				TMap<UObject*, UObject*> CreatedInstanceMap;
+				TArray< TTuple<UObject*, UObject*>> OrderedListOfObjectToCopy;
+				FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation(InOutOldToNewClassMap, OldCDO, NewCDO, CreatedInstanceMap, nullptr, &OrderedListOfObjectToCopy);
+
+				// We only need to copy properties of the pre-created instances, the rest of the default sub object is done inside the UEditorEngine::CopyPropertiesForUnrelatedObjects
+				TMap<UObject*, UObject*> OldToNewInstanceMap(CreatedInstanceMap);
+				UEngine::FCopyPropertiesForUnrelatedObjectsParams Params;
+				Params.OptionalReplacementMappings = &OldToNewInstanceMap;
+				Params.bOnlyHandleDirectSubObjects = true;
+				Params.bReplaceInternalReferenceUponRead = true;
+				for (const auto& Pair : OrderedListOfObjectToCopy)
+				{
+					UEditorEngine::CopyPropertiesForUnrelatedObjects(Pair.Key, Pair.Value, Params);
+				}
 			}
 
 			// copy sparse data over to the new class sparse data, if any:
