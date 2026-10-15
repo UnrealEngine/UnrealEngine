@@ -24,6 +24,9 @@
 			"Name": "DNACalibLibTest",
 			"Type": "Runtime",
 			"LoadingPhase": "PreDefault",
+			"TargetConfigurationDenyList": [
+				"Shipping"
+			],
 			"PlatformAllowList": [
 				"Win64"
 			]

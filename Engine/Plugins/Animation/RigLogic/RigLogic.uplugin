@@ -23,6 +23,9 @@
 			"Name": "RigLogicLibTest",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "PreDefault",
+			"TargetConfigurationDenyList": [
+				"Shipping"
+			],
 			"PlatformAllowList": [
 				"Win64"
 			]
