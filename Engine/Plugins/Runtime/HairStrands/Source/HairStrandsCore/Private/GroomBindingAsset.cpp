@@ -44,6 +44,15 @@ static TAutoConsoleVariable<int32> CVarMemoryForGroomBindingAssetCompile(
 	TEXT("Memory in MiB set aside for a GroomBindingAsset compile job\n"),
 	ECVF_Default);
 
+// Root resources reference the per-group bulk data arrays in place, so the outer array is moved (not emptied) and freed by ReleaseResource() on the render thread, after those resources.
+template<typename TPlatformDataArray>
+static void EnqueuePlatformDataRelease(TArray<UGroomBindingAsset::FHairGroupPlatformData>& InOutData, TQueue<TPlatformDataArray*>& OutQueue)
+{
+	TPlatformDataArray* DataToDelete = new TPlatformDataArray();
+	DataToDelete->Data = MoveTemp(InOutData);
+	OutQueue.Enqueue(DataToDelete);
+}
+
 /////////////////////////////////////////////////////////////////////////////////////////
 
 bool IsHairStrandsDDCLogEnable();
@@ -513,17 +522,11 @@ void UGroomBindingAsset::Reset()
 	FlushRenderingCommandIfUsed(this);
 
 	// No need for resetting LoadedSize as the bulk datas are removed (e.g., when reloading/reimporting a groom asset)
+	TArray<UGroomBindingAsset::FHairGroupPlatformData>& PlatformData = GetHairGroupsPlatformData();
+	const int32 GroupCount = PlatformData.Num();
+	EnqueuePlatformDataRelease(PlatformData, HairGroupPlatformDataToDelete);
+	PlatformData.SetNum(GroupCount);
 	ReleaseResource(false/*bResetLoadedSize*/);
-	for (UGroomBindingAsset::FHairGroupPlatformData& Data : GetHairGroupsPlatformData())
-	{
-		Data.SimRootBulkDatas.Empty();
-		Data.RenRootBulkDatas.Empty();
-
-		for (TArray<FHairStrandsRootBulkData>& CardsRootBulkData : Data.CardsRootBulkDatas)
-		{
-			CardsRootBulkData.Empty();
-		}
-	}
 
 	bIsValid = false;
 }
@@ -635,6 +638,8 @@ void UGroomBindingAsset::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveConte
 
 void UGroomBindingAsset::BeginDestroy()
 {
+	// No render fence delays FinishDestroy, so the render thread must own the bulk data
+	EnqueuePlatformDataRelease(GetHairGroupsPlatformData(), HairGroupPlatformDataToDelete);
 	ReleaseResource(false/*bResetLoadedSize*/);
 	Super::BeginDestroy();
 
@@ -1303,11 +1308,7 @@ void UGroomBindingAsset::ExecuteCacheDerivedDatas(FGroomBindingBuildContext& Con
 	const bool bDelayDataRelease = GHairStrandsDelayBindingDataRelease > 0;
 	if (bIsValid && bAnyGroupNeedRebuild && bDelayDataRelease)
 	{
-		TArray<UGroomBindingAsset::FHairGroupPlatformData>& PlatformData = GetHairGroupsPlatformData();
-		FHairGroupPlatformDataArray* DataToBeDeleted = new FHairGroupPlatformDataArray();
-		DataToBeDeleted->Data = MoveTemp(PlatformData);
-		HairGroupPlatformDataToDelete.Enqueue(DataToBeDeleted);
-
+		EnqueuePlatformDataRelease(GetHairGroupsPlatformData(), HairGroupPlatformDataToDelete);
 		GetHairGroupsPlatformData().SetNum(GroupCount);
 	}
 
