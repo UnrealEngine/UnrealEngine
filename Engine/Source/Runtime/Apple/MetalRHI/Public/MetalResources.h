@@ -334,7 +334,19 @@ public:
 	{
 		return Texture.get();
 	}
-	
+
+#if RHI_ENABLE_RESOURCE_INFO
+	virtual bool GetResourceInfo(FRHIResourceInfo& OutResourceInfo) const override
+	{
+		OutResourceInfo = FRHIResourceInfo{};
+		OutResourceInfo.Name = GetName();
+		OutResourceInfo.Type = GetType();
+		OutResourceInfo.VRamAllocation.AllocationSize = TotalTextureSize;
+		OutResourceInfo.IsTransient = bHeapPlaced;
+		return true;
+	}
+#endif
+
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
     virtual FRHIDescriptorHandle GetDefaultBindlessHandle() const override final
     {
@@ -499,7 +511,28 @@ public:
 	{
 		return CurrentBuffer;
 	}
-	
+
+#if RHI_ENABLE_RESOURCE_INFO
+	virtual bool GetResourceInfo(FRHIResourceInfo& OutResourceInfo) const override
+	{
+		OutResourceInfo = FRHIResourceInfo{};
+		OutResourceInfo.Name = GetName();
+		OutResourceInfo.Type = GetType();
+		if (CurrentBuffer)
+		{
+			OutResourceInfo.VRamAllocation.AllocationSize = CurrentBuffer->GetLength();
+		}
+#if METAL_RHI_RAYTRACING
+		else if (AccelerationStructure)
+		{
+			OutResourceInfo.VRamAllocation.AllocationSize = AccelerationStructure->GetSize();
+		}
+#endif // METAL_RHI_RAYTRACING
+		OutResourceInfo.IsTransient = PlacementHeap != nullptr;
+		return true;
+	}
+#endif
+
 	// 16- or 32-bit; used for index buffers only.
 	MTL::IndexType GetIndexType() const
 	{
