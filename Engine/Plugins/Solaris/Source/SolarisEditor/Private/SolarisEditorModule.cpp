@@ -35,6 +35,7 @@
 #include "VerseEditorSettingsDetails.h"
 
 #include "VerseVM/VVMCVars.h"
+#include "VerseVM/VVMInstantiationContext.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMVerseStruct.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -4515,6 +4516,7 @@ void FSolarisEditor::OnPropertyChanged(UObject* ObjectBeingModified, FPropertyCh
 					const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty);
 					if (ArrayIndex != -1)
 					{
+						Verse::FInstantiationScope InstantiationScope({.Outer = ObjectBeingModified, .Flags = ObjectBeingModified->GetMaskedFlags(RF_PropagateToSubObjects)});
 						VerseStruct->InvokeDefaultFactoryFunction(ArrayHelper.GetRawPtr(ArrayIndex));
 					}
 				}
