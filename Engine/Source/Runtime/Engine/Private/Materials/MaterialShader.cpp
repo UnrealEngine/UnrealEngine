@@ -160,6 +160,9 @@ FString GetShadingModelString(EMaterialShadingModel ShadingModel)
 	return ShadingModelName;
 }
 
+template<typename RegisteredType>
+static bool IsMissingLateType(const FMaterialShaderMapId& ShaderMapId, const RegisteredType* Type);
+
 /** Helpers class to identify and remove shader types that are going to be used by the pipelines. 
     Standalone shaders of that type should no longer be required, but removing them from the shadermap layout is a bigger endeavour */
 class FPipelinedShaderFilter
@@ -169,13 +172,14 @@ class FPipelinedShaderFilter
 
 public:
 
-	FPipelinedShaderFilter(EShaderPlatform ShaderPlatform, TArray<FShaderPipelineType*> Pipelines)
+	FPipelinedShaderFilter(EShaderPlatform ShaderPlatform, TArray<FShaderPipelineType*> Pipelines, const FMaterialShaderMapId& ShaderMapId)
 	{
 		if (ExcludeNonPipelinedShaderTypes(ShaderPlatform))
 		{
 			for (FShaderPipelineType* Pipeline : Pipelines)
 			{
-				if (Pipeline->ShouldOptimizeUnusedOutputs(ShaderPlatform))
+				// A late pipeline the id lacks is not compiled into this map, so its stages stay standalone.
+				if (Pipeline->ShouldOptimizeUnusedOutputs(ShaderPlatform) && !IsMissingLateType(ShaderMapId, Pipeline))
 				{
 					PipelinedShaderTypes.Append(Pipeline->GetStages());
 				}
@@ -2521,6 +2525,49 @@ void FMaterialShaderMapContent::Finalize(FShaderMapResourceCode* Code)
 	ShaderContentHash = Hasher.Finalize();
 }
 
+template<typename RegisteredType>
+static bool IsMissingLateType(const FMaterialShaderMapId& ShaderMapId, const RegisteredType* Type)
+{
+#if WITH_EDITOR
+	// A cooked id lists no dependencies, and a cooked map cannot be recompiled.
+	if (!GAllowLateShaderRegistration || !Type || ShaderMapId.IsCookedId())
+	{
+		return false;
+	}
+	// The late-type checks scan short arrays; the id checks scan all of its dependencies.
+	if constexpr (std::is_same_v<RegisteredType, FVertexFactoryType>)
+	{
+		return IsLateRegisteredVertexFactoryType(Type) && !ShaderMapId.ContainsVertexFactoryType(Type);
+	}
+	else if constexpr (std::is_same_v<RegisteredType, FShaderPipelineType>)
+	{
+		return IsLateRegisteredShaderPipelineType(Type) && !ShaderMapId.ContainsShaderPipelineType(Type);
+	}
+	else
+	{
+		return IsLateRegisteredShaderType(Type) && !ShaderMapId.ContainsShaderType(Type, kUniqueShaderPermutationId);
+	}
+#else
+	return false;
+#endif
+}
+
+template<typename RegisteredType>
+bool QueueRecompileIfMissingLateType(const FMaterialShaderMapId& ShaderMapId, const FMaterial* Material, const RegisteredType* Type)
+{
+	if (!IsMissingLateType(ShaderMapId, Type))
+	{
+		return false;
+	}
+#if WITH_EDITOR
+	QueueLateShaderMaterialRecompile(Material);
+#endif
+	return true;
+}
+template bool QueueRecompileIfMissingLateType(const FMaterialShaderMapId&, const FMaterial*, const FShaderType*);
+template bool QueueRecompileIfMissingLateType(const FMaterialShaderMapId&, const FMaterial*, const FShaderPipelineType*);
+template bool QueueRecompileIfMissingLateType(const FMaterialShaderMapId&, const FMaterial*, const FVertexFactoryType*);
+
 #if WITH_EDITOR
 
 static TMap<uint32, TRefCountPtr<FMaterialShaderMap>>& GetCompilingShaderMapLookup()
@@ -2670,7 +2717,7 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 
 		// Do not submit jobs for the shader types that are included in some pipeline stages if that pipeline is optimzing unused outputs.
 		// In such a case, these shaders should not be used runtime anymore
-		FPipelinedShaderFilter PipelinedShaderFilter(ShaderPlatform, MeshLayout.ShaderPipelines);
+		FPipelinedShaderFilter PipelinedShaderFilter(ShaderPlatform, MeshLayout.ShaderPipelines, ShaderMapId);
 
 		// Iterate over all mesh material shader types.
 		TMap<TShaderTypePermutation<const FShaderType>, FShaderCompileJob*> SharedShaderJobs;
@@ -2678,6 +2725,11 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 		{
 			FMeshMaterialShaderType* ShaderType = static_cast<FMeshMaterialShaderType*>(Shader.ShaderType);
 			if (!Material->ShouldCache(ShaderType, MeshLayout.VertexFactoryType))
+			{
+				continue;
+			}
+
+			if (QueueRecompileIfMissingLateType(ShaderMapId, Material, MeshLayout.VertexFactoryType) || QueueRecompileIfMissingLateType(ShaderMapId, Material, ShaderType))
 			{
 				continue;
 			}
@@ -2720,6 +2772,11 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 			}
 
 			auto& StageTypes = Pipeline->GetStages();
+
+			if (QueueRecompileIfMissingLateType(ShaderMapId, Material, MeshLayout.VertexFactoryType) || QueueRecompileIfMissingLateType(ShaderMapId, Material, Pipeline))
+			{
+				continue;
+			}
 
 			// Verify that the shader map Id contains inputs for any shaders that will be put into this shader map
 			checkf(ShaderMapId.ContainsShaderPipelineType(Pipeline), TEXT("Material shader map %s from material %s missing expected pipeline type %s. Parameters Differences:\n%s"),
@@ -2781,7 +2838,7 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 
 	// Do not submit jobs for the shader types that are included in some pipeline stages if that pipeline is optimzing unused outputs.
 	// In such a case, these shaders should not be used runtime anymore
-	FPipelinedShaderFilter PipelinedShaderFilter(ShaderPlatform, Layout.ShaderPipelines);
+	FPipelinedShaderFilter PipelinedShaderFilter(ShaderPlatform, Layout.ShaderPipelines, ShaderMapId);
 
 	// Iterate over all material shader types.
 	TMap<TShaderTypePermutation<const FShaderType>, FShaderCompileJob*> SharedShaderJobs;
@@ -2789,6 +2846,11 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 	{
 		FMaterialShaderType* ShaderType = static_cast<FMaterialShaderType*>(Shader.ShaderType);
 		if (!Material->ShouldCache(ShaderType, nullptr))
+		{
+			continue;
+		}
+
+		if (QueueRecompileIfMissingLateType(ShaderMapId, Material, ShaderType))
 		{
 			continue;
 		}
@@ -2830,6 +2892,11 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 			}
 
 			auto& StageTypes = Pipeline->GetStages();
+
+			if (QueueRecompileIfMissingLateType(ShaderMapId, Material, Pipeline))
+			{
+				continue;
+			}
 
 			// Verify that the shader map Id contains inputs for any shaders that will be put into this shader map
 			checkf(ShaderMapId.ContainsShaderPipelineType(Pipeline), TEXT("Material shader map %s from material %s missing expected pipeline type %s. Parameters Differences:\n%s"),
@@ -3478,16 +3545,54 @@ private:
 #endif
 	}
 
+#if WITH_EDITOR
+public:
+	// Callers on other threads may still be reading a layout they acquired, so retire them rather than free them.
+	void RetireAllLayouts()
+	{
+		FWriteScopeLock Locker(LayoutLock);
+		for (TUniquePtr<FLayoutEntry>& Entry : ShaderMapLayouts)
+		{
+			RetiredLayouts.Add(MoveTemp(Entry));
+		}
+		ShaderMapLayouts.Reset();
+		MaterialParameterHashes.Reset();
+		ShaderMapHashTable.Clear();
+	}
+
+	int32 GetNumRetiredLayouts()
+	{
+		FReadScopeLock Locker(LayoutLock);
+		return RetiredLayouts.Num();
+	}
+#endif // WITH_EDITOR
+
+private:
 	TArray<TUniquePtr<FLayoutEntry>> ShaderMapLayouts;
 	TArray<uint64> MaterialParameterHashes;
 	FHashTable ShaderMapHashTable;
 	FRWLock LayoutLock;
+#if WITH_EDITOR
+	TArray<TUniquePtr<FLayoutEntry>> RetiredLayouts;
+#endif
 };
 
 const FMaterialShaderMapLayout& AcquireMaterialShaderMapLayout(EShaderPlatform Platform, EShaderPermutationFlags Flags, const FMaterialShaderParameters& MaterialParameters)
 {
 	return FMaterialShaderMapLayoutCache::Get().AcquireLayout(Platform, Flags, MaterialParameters);
 }
+
+#if WITH_EDITOR
+void RetireMaterialShaderMapLayouts()
+{
+	FMaterialShaderMapLayoutCache::Get().RetireAllLayouts();
+}
+
+int32 GetNumRetiredMaterialShaderMapLayouts()
+{
+	return FMaterialShaderMapLayoutCache::Get().GetNumRetiredLayouts();
+}
+#endif
 
 bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 {
@@ -3509,15 +3614,17 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 
 	// If our hash doesn't match the cached layout hash, shader map may still be complete
 	// This can happen if FMaterial::ShouldCache is set to return false for any shaders that are included in the cached layout
+	// It is also complete without late types it lacks; a draw that needs one queues a recompile (TryGetShaders).
 
 	{
 		// exclude shaders that are going to be uniquely used by the pipelines
-		FPipelinedShaderFilter PipelinedShaderFilter(Platform, Layout.ShaderPipelines);
+		FPipelinedShaderFilter PipelinedShaderFilter(Platform, Layout.ShaderPipelines, ShaderMapId);
 		for (const FShaderLayoutEntry& Shader : Layout.Shaders)
 		{
 			if (!LocalContent->HasShader(Shader.ShaderType, Shader.PermutationId))
 			{
-				if (!PipelinedShaderFilter.IsPipelinedType(Shader.ShaderType) && Material->ShouldCache(Shader.ShaderType, nullptr))
+				if (!PipelinedShaderFilter.IsPipelinedType(Shader.ShaderType) && Material->ShouldCache(Shader.ShaderType, nullptr)
+					&& !IsMissingLateType(ShaderMapId, Shader.ShaderType))
 				{
 					if (!bSilent)
 					{
@@ -3533,7 +3640,7 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 	{
 		if (!LocalContent->HasShaderPipeline(Pipeline))
 		{
-			if (Material->ShouldCachePipeline(Pipeline, nullptr))
+			if (Material->ShouldCachePipeline(Pipeline, nullptr) && !IsMissingLateType(ShaderMapId, Pipeline))
 			{
 				if (!bSilent)
 				{
@@ -3546,14 +3653,15 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 
 	for (const FMeshMaterialShaderMapLayout& MeshLayout : Layout.MeshShaderMaps)
 	{
-		FPipelinedShaderFilter PipelinedShaderFilter(Platform, MeshLayout.ShaderPipelines);
+		FPipelinedShaderFilter PipelinedShaderFilter(Platform, MeshLayout.ShaderPipelines, ShaderMapId);
 		const FMeshMaterialShaderMap* MeshShaderMap = LocalContent->GetMeshShaderMap(MeshLayout.VertexFactoryType->GetHashedName());
 
 		for (const FShaderLayoutEntry& Shader : MeshLayout.Shaders)
 		{
 			if (Material->ShouldCache(Shader.ShaderType, MeshLayout.VertexFactoryType))
 			{
-				if (!PipelinedShaderFilter.IsPipelinedType(Shader.ShaderType) && (!MeshShaderMap || !MeshShaderMap->HasShader(Shader.ShaderType, Shader.PermutationId)))
+				if (!PipelinedShaderFilter.IsPipelinedType(Shader.ShaderType) && (!MeshShaderMap || !MeshShaderMap->HasShader(Shader.ShaderType, Shader.PermutationId))
+					&& !IsMissingLateType(ShaderMapId, MeshLayout.VertexFactoryType) && !IsMissingLateType(ShaderMapId, Shader.ShaderType))
 				{
 					if (!bSilent)
 					{
@@ -3575,7 +3683,8 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 		{
 			if (!MeshShaderMap || !MeshShaderMap->HasShaderPipeline(Pipeline))
 			{
-				if (Material->ShouldCachePipeline(Pipeline, MeshLayout.VertexFactoryType))
+				if (Material->ShouldCachePipeline(Pipeline, MeshLayout.VertexFactoryType)
+					&& !IsMissingLateType(ShaderMapId, MeshLayout.VertexFactoryType) && !IsMissingLateType(ShaderMapId, Pipeline))
 				{
 					if (!bSilent)
 					{

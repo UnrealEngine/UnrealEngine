@@ -32,6 +32,10 @@
 #include "RenderingThread.h"
 #include "Materials/HLSLMaterialTranslator.h"
 #include "ComponentRecreateRenderStateContext.h"
+#include "Algo/AnyOf.h"
+#include "Misc/ScopeRWLock.h"
+#include "Components/PrimitiveComponent.h"
+#include "UObject/UObjectIterator.h"
 #include "EngineModule.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget.h"
@@ -4070,6 +4074,167 @@ void FMaterial::GetOutputPrecision(EShaderPlatform ShaderPlatform, EMaterialFloa
 }
 
 TRACE_DECLARE_ATOMIC_INT_COUNTER(Shaders_OnDemandShaderRequests, TEXT("Shaders/OnDemandShaderRequests"));
+
+#if WITH_EDITOR
+// A complete shader map never compiles missing shaders on demand, so a material whose map predates a late type is
+// recompiled instead.
+static FRWLock GLateShaderMaterialRecompileLock;
+static TArray<FWeakObjectPtr> GLateShaderMaterialRecompileQueue;
+static TSet<FObjectKey> GLateShaderMaterialsQueued;
+
+void QueueLateShaderMaterialRecompile(const FMaterial* Material)
+{
+	UMaterialInterface* MaterialInterface = Material->GetMaterialInterface();
+	if (!MaterialInterface)
+	{
+		return;
+	}
+	const FObjectKey MaterialKey(MaterialInterface);
+	{
+		FReadScopeLock ReadLock(GLateShaderMaterialRecompileLock);
+		if (GLateShaderMaterialsQueued.Contains(MaterialKey))
+		{
+			return;
+		}
+	}
+	FWriteScopeLock WriteLock(GLateShaderMaterialRecompileLock);
+	bool bAlreadyQueued = false;
+	GLateShaderMaterialsQueued.Add(MaterialKey, &bAlreadyQueued);
+	if (!bAlreadyQueued)
+	{
+		GLateShaderMaterialRecompileQueue.Add(FWeakObjectPtr(MaterialInterface));
+	}
+}
+
+void ResetLateShaderMaterialRecompiles()
+{
+	FWriteScopeLock WriteLock(GLateShaderMaterialRecompileLock);
+	GLateShaderMaterialsQueued.Reset();
+}
+
+void RecompileSpecialEngineMaterialsForLateTypes()
+{
+	check(IsInGameThread());
+	TArray<UMaterial*> Materials;
+	for (TObjectIterator<UMaterial> It; It; ++It)
+	{
+		if (It->bUsedAsSpecialEngineMaterial)
+		{
+			Materials.Add(*It);
+		}
+	}
+	const double StartSeconds = FPlatformTime::Seconds();
+	FMaterialUpdateContext UpdateContext;
+	for (UMaterial* Material : Materials)
+	{
+		Material->ForceRecompileForRendering();
+		UpdateContext.AddMaterial(Material);
+	}
+	for (UMaterial* Material : Materials)
+	{
+		for (int32 PlatformIndex = 0; PlatformIndex < SP_NumPlatforms; ++PlatformIndex)
+		{
+			if (FMaterialResource* Resource = Material->GetMaterialResource(EShaderPlatform(PlatformIndex)))
+			{
+				Resource->FinishCompilation();
+			}
+		}
+	}
+	UE_LOGF(LogMaterial, Display, "Late shader registration: recompiled %d special engine material(s), %.1f ms",
+		Materials.Num(), (FPlatformTime::Seconds() - StartSeconds) * 1000.0);
+}
+
+int32 ProcessLateShaderMaterialRecompiles()
+{
+	check(IsInGameThread());
+	TArray<FWeakObjectPtr> Queue;
+	{
+		FWriteScopeLock WriteLock(GLateShaderMaterialRecompileLock);
+		Swap(Queue, GLateShaderMaterialRecompileQueue);
+	}
+
+	TArray<UMaterialInterface*> Materials;
+	TSet<UMaterialInterface*> UniqueMaterials;
+	bool bAnySpecialEngineMaterial = false;
+	for (const FWeakObjectPtr& Weak : Queue)
+	{
+		UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Weak.Get());
+		// A batch reset between queueing and now lets a material be queued twice.
+		bool bAlreadyAdded = true;
+		if (MaterialInterface)
+		{
+			UniqueMaterials.Add(MaterialInterface, &bAlreadyAdded);
+		}
+		if (!bAlreadyAdded)
+		{
+			Materials.Add(MaterialInterface);
+			const UMaterial* BaseMaterial = MaterialInterface->GetMaterial();
+			bAnySpecialEngineMaterial |= BaseMaterial && BaseMaterial->bUsedAsSpecialEngineMaterial;
+		}
+	}
+	if (Materials.IsEmpty())
+	{
+		return 0;
+	}
+
+	const double StartSeconds = FPlatformTime::Seconds();
+	int32 NumComponents = 0;
+	if (bAnySpecialEngineMaterial)
+	{
+		// Any cached draw command may use the default materials' shaders (depth prepass, shadows, fallbacks).
+		FMaterialUpdateContext UpdateContext;
+		for (UMaterialInterface* MaterialInterface : Materials)
+		{
+			MaterialInterface->ForceRecompileForRendering();
+			UpdateContext.AddMaterialInterface(MaterialInterface);
+		}
+	}
+	else
+	{
+		TSet<const UMaterialInterface*> Recompiled(Materials);
+		TArray<UActorComponent*> Components;
+		TArray<UMaterialInterface*> UsedMaterials;
+		for (TObjectIterator<UPrimitiveComponent> It; It; ++It)
+		{
+			if (!It->IsRegistered() || !It->IsRenderStateCreated())
+			{
+				continue;
+			}
+			UsedMaterials.Reset();
+			It->GetUsedMaterials(UsedMaterials);
+			const bool bUsesRecompiled = Algo::AnyOf(UsedMaterials, [&Recompiled](const UMaterialInterface* Used)
+			{
+				for (const UMaterialInterface* Ancestor = Used; Ancestor; Ancestor = Ancestor->IsA<UMaterialInstance>() ? static_cast<const UMaterialInstance*>(Ancestor)->Parent.Get() : nullptr)
+				{
+					if (Recompiled.Contains(Ancestor))
+					{
+						return true;
+					}
+				}
+				return false;
+			});
+			if (bUsesRecompiled)
+			{
+				Components.Add(*It);
+			}
+		}
+		NumComponents = Components.Num();
+		FGlobalComponentRecreateRenderStateContext RecreateContext(Components);
+		FMaterialUpdateContext UpdateContext(FMaterialUpdateContext::EOptions::SyncWithRenderingThread);
+		for (UMaterialInterface* MaterialInterface : Materials)
+		{
+			MaterialInterface->ForceRecompileForRendering();
+			UpdateContext.AddMaterialInterface(MaterialInterface);
+		}
+	}
+	UE_LOGF(LogMaterial, Display, "Late shader registration: recompiled %d material(s) whose shader maps predate late types, %.1f ms (%ls)",
+		Materials.Num(), (FPlatformTime::Seconds() - StartSeconds) * 1000.0,
+		bAnySpecialEngineMaterial ? TEXT("includes a special engine material: all render state recreated")
+			: *FString::Printf(TEXT("render state recreated for %d component(s) using them"), NumComponents));
+	return Materials.Num();
+}
+#endif // WITH_EDITOR
+
 bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertexFactoryType* InVertexFactoryType, FMaterialShaders& OutShaders) const
 {
 	// TRACE_CPUPROFILER_EVENT_SCOPE(FMaterial::TryGetShaders); // <-- disabled by default due to verbosity (hundreds of calls per frame)
@@ -4210,7 +4375,19 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 				{
 #if WITH_EDITOR
 					const uint32 CompilingShaderMapId = bIsInGameThread ? GameThreadCompilingShaderMapId : RenderingThreadCompilingShaderMapId;
-					if (CompilingShaderMapId != 0u)
+					if (CompilingShaderMapId == 0u)
+					{
+						const FMaterialShaderMapId& LoadedShaderMapId = ShaderMap->GetShaderMapId();
+						if (!QueueRecompileIfMissingLateType(LoadedShaderMapId, this, InVertexFactoryType))
+						{
+							QueueRecompileIfMissingLateType(LoadedShaderMapId, this, InTypes.PipelineType);
+						}
+					}
+					// Late types are never compiled into a map on demand: a map whose id has them compiles them anyway, and one compiling
+					// from an older id is recompiled once it is loaded, above.
+					const bool bLateRequest = GAllowLateShaderRegistration
+						&& ((InVertexFactoryType && IsLateRegisteredVertexFactoryType(InVertexFactoryType)) || IsLateRegisteredShaderPipelineType(InTypes.PipelineType));
+					if (CompilingShaderMapId != 0u && !bLateRequest)
 					{
 						if (!bShaderMapComplete)
 						{
@@ -4319,7 +4496,19 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 					{
 #if WITH_EDITOR
 						const uint32 CompilingShaderMapId = bIsInGameThread ? GameThreadCompilingShaderMapId : RenderingThreadCompilingShaderMapId;
-						if (CompilingShaderMapId != 0u)
+						if (CompilingShaderMapId == 0u)
+						{
+							const FMaterialShaderMapId& LoadedShaderMapId = ShaderMap->GetShaderMapId();
+							if (!QueueRecompileIfMissingLateType(LoadedShaderMapId, this, InVertexFactoryType))
+							{
+								QueueRecompileIfMissingLateType(LoadedShaderMapId, this, ShaderType);
+							}
+						}
+						// Late types are never compiled into a map on demand: a map whose id has them compiles them anyway, and one compiling
+						// from an older id is recompiled once it is loaded, above.
+						const bool bLateRequest = GAllowLateShaderRegistration
+							&& ((InVertexFactoryType && IsLateRegisteredVertexFactoryType(InVertexFactoryType)) || IsLateRegisteredShaderType(ShaderType));
+						if (CompilingShaderMapId != 0u && !bLateRequest)
 						{
 							if (!bShaderMapComplete)
 							{

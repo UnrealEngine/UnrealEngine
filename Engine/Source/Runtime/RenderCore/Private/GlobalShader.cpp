@@ -827,6 +827,11 @@ void FGlobalShaderMap::ReleaseAllSections()
 		delete It.Value;
 	}
 	SectionMap.Empty();
+	for (FGlobalShaderMapSection* Section : ReplacedSections)
+	{
+		delete Section;
+	}
+	ReplacedSections.Empty();
 }
 
 FShader* FGlobalShaderMap::FindOrAddShader(const FShaderType* ShaderType, int32 PermutationId, FShader* Shader)
@@ -879,7 +884,12 @@ void FGlobalShaderMap::AddSection(FGlobalShaderMapSection* InSection)
 	const FGlobalShaderMapContent* Content = InSection->GetContent();
 	const FHashedName& HashedFilename = Content->HashedSourceFilename;
 
-	SectionMap.Add(HashedFilename, InSection);
+	FGlobalShaderMapSection*& Section = SectionMap.FindOrAdd(HashedFilename);
+	if (Section && Section != InSection)
+	{
+		ReplacedSections.Add(Section);
+	}
+	Section = InSection;
 }
 
 FGlobalShaderMapSection* FGlobalShaderMap::FindSection(const FHashedName& HashedShaderFilename)

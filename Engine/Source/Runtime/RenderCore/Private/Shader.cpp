@@ -17,6 +17,7 @@
 #include "Serialization/ShaderKeyGenerator.h"
 #include "ShaderCodeLibrary.h"
 #include "ShaderCore.h"
+#include "LateShaderRegistration.h"
 #include "ShaderCompilerCore.h"
 #include "RenderUtils.h"
 #include "StereoRenderUtils.h"
@@ -283,17 +284,36 @@ FShaderType::FShaderType(
 	// Make sure the format of the source file path is right.
 	check(CheckVirtualShaderFilePath(InSourceFilename));
 
-	// register this shader type
-	GlobalListLink.LinkHead(GetTypeList());
-	GetNameToTypeMap().Add(HashedName, this);
+	checkf(!GAllowLateShaderRegistration || !GetNameToTypeMap().Contains(HashedName), TEXT("Two shader types with the same name %s found!"), InName);
 
-	TArray<FShaderType*>& SortedTypes = GetSortedShaderTypes(InShaderTypeForDynamicCast);
-	const int32 SortedIndex = Algo::LowerBoundBy(SortedTypes, HashedName, [](const FShaderType* InType) { return InType->GetHashedName(); });
-	SortedTypes.Insert(this, SortedIndex);
+	// register this shader type
+	auto Publish = [this]()
+	{
+		GlobalListLink.LinkHead(GetTypeList());
+		GetNameToTypeMap().Add(HashedName, this);
+
+		TArray<FShaderType*>& SortedTypes = GetSortedShaderTypes(ShaderTypeForDynamicCast);
+		const int32 SortedIndex = Algo::LowerBoundBy(SortedTypes, HashedName, [](const FShaderType* InType) { return InType->GetHashedName(); });
+		SortedTypes.Insert(this, SortedIndex);
+	};
+#if WITH_EDITOR
+	if (UE::LateShaderRegistration::Private::ShouldStageLateTypes())
+	{
+		UE::LateShaderRegistration::Private::StageLateType(this, MoveTemp(Publish));
+		return;
+	}
+#endif
+	Publish();
 }
 
 FShaderType::~FShaderType()
 {
+#if WITH_EDITOR
+	if (UE::LateShaderRegistration::Private::UnstageLateType(this))
+	{
+		return;
+	}
+#endif
 	GlobalListLink.Unlink();
 	GetNameToTypeMap().Remove(HashedName);
 
@@ -306,10 +326,14 @@ FShaderType::~FShaderType()
 bool FShaderTypeRegistration::bShaderTypesInitialized = false;
 static TArray<const FShaderTypeRegistration*>* GShaderTypeRegistrationInstances = nullptr;
 
+#if WITH_EDITOR
+bool GAllowLateShaderRegistration = false;
+#endif
+
 FShaderTypeRegistration::FShaderTypeRegistration(TFunctionRef<FShaderType& ()> LazyShaderTypeAccessor)
 	: LazyShaderTypeAccessor(LazyShaderTypeAccessor)
 {
-	checkf(!AreShaderTypesInitialized(), TEXT("Shader type was loaded too late, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier. This shader will not be compiled or function.  The module and shader will appear in the callstack of this assert."));
+	checkf(GAllowLateShaderRegistration || !AreShaderTypesInitialized(), TEXT("Shader type was loaded too late, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier. This shader will not be compiled or function.  The module and shader will appear in the callstack of this assert."));
 	GetInstances().Add(this);
 }
 
@@ -1102,20 +1126,44 @@ FShaderPipelineType::FShaderPipelineType(
 	++TypeHashCounter;
 	HashIndex = TypeHashCounter;
 
-	GlobalListLink.LinkHead(GetTypeList());
-	GetNameToTypeMap().Add(HashedName, this);
-
-	TArray<FShaderPipelineType*>& SortedTypes = GetSortedShaderPipelineTypes(InVertexOrMeshShader->GetTypeForDynamicCast());
-	const int32 SortedIndex = Algo::LowerBoundBy(SortedTypes, HashedName, [](const FShaderPipelineType* InType) { return InType->GetHashedName(); });
-	SortedTypes.Insert(this, SortedIndex);
-
 	// This will trigger if an IMPLEMENT_SHADER_TYPE was in a module not loaded before InitializeShaderTypes
 	// Shader types need to be implemented in modules that are loaded before that
-	checkf(!bInitialized, TEXT("Shader Pipeline was loaded after Engine init, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier."));
+	checkf(GAllowLateShaderRegistration || !bInitialized, TEXT("Shader Pipeline was loaded after Engine init, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier."));
+
+	// Initialize checks these for pipelines registered before it.
+	checkf(!bInitialized || !GetNameToTypeMap().Contains(HashedName), TEXT("Two Pipelines with the same name %s found!"), Name);
+	for (int32 Frequency = 0; bInitialized && Frequency < SF_NumFrequencies; ++Frequency)
+	{
+		checkf(!AllStages[Frequency] || AllStages[Frequency]->GetFrequency() == EShaderFrequency(Frequency), TEXT("Pipeline %s: stage %s has the wrong frequency."), Name, AllStages[Frequency]->GetName());
+	}
+
+	auto Publish = [this]()
+	{
+		GlobalListLink.LinkHead(GetTypeList());
+		GetNameToTypeMap().Add(HashedName, this);
+
+		TArray<FShaderPipelineType*>& SortedTypes = GetSortedShaderPipelineTypes(AllStages[HasMeshShader() ? SF_Mesh : SF_Vertex]->GetTypeForDynamicCast());
+		const int32 SortedIndex = Algo::LowerBoundBy(SortedTypes, HashedName, [](const FShaderPipelineType* InType) { return InType->GetHashedName(); });
+		SortedTypes.Insert(this, SortedIndex);
+	};
+#if WITH_EDITOR
+	if (UE::LateShaderRegistration::Private::ShouldStageLateTypes())
+	{
+		UE::LateShaderRegistration::Private::StageLateType(this, MoveTemp(Publish));
+		return;
+	}
+#endif
+	Publish();
 }
 
 FShaderPipelineType::~FShaderPipelineType()
 {
+#if WITH_EDITOR
+	if (UE::LateShaderRegistration::Private::UnstageLateType(this))
+	{
+		return;
+	}
+#endif
 	GetNameToTypeMap().Remove(HashedName);
 	GlobalListLink.Unlink();
 

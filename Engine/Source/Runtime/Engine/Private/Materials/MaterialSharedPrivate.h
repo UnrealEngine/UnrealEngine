@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "CoreTypes.h"
+
 namespace UE::MaterialInterface::Private
 {
 	/** Should we use the new translator or not, controlled by bOverridden and bEnableRestrictiveMaterialMode / r.Material.Translator.EnableNew as to if bIsEnabled is used. */
@@ -18,7 +20,34 @@ bool IsLDRSamplerType(EMaterialSamplerType SamplerType);
 // type is LDR-classified. Handles render targets (format from GetFormat()) and imported textures (via CompressionSettings)
 bool IsHDRTexture(const UObject* TextureObject);
 
+class FMaterial;
+class FMaterialShaderMapId;
+
+/**
+ * Late shader registration (EnableLateShaderRegistration): when ShaderMapId lacks the late Type, queues the material to
+ * recompile with a fresh id and returns true. A material without a UMaterialInterface cannot be recompiled from here and
+ * goes without the type. Only ask for types the material caches. Defined for shader, pipeline and vertex factory types.
+ */
+template<typename RegisteredType>
+bool QueueRecompileIfMissingLateType(const FMaterialShaderMapId& ShaderMapId, const FMaterial* Material, const RegisteredType* Type);
+
 #if WITH_EDITOR
+/** Drops cached material shader map layouts, keeping them alive for existing shader maps. */
+void RetireMaterialShaderMapLayouts();
+int32 GetNumRetiredMaterialShaderMapLayouts();
+
+/** Queues a material whose shader map predates a late type it is asked for; at most once per material per batch. Any thread. */
+void QueueLateShaderMaterialRecompile(const FMaterial* Material);
+
+/** Starts a new batch: materials may be queued once more. Call when late types arrive. */
+void ResetLateShaderMaterialRecompiles();
+
+/** Recompiles the special engine materials, which the renderer falls back to, and waits for them. Game thread. */
+void RecompileSpecialEngineMaterialsForLateTypes();
+
+/** Recompiles queued materials. Game thread, once per frame. Returns the number recompiled. */
+int32 ProcessLateShaderMaterialRecompiles();
+
 #include "Containers/Array.h"
 #include "MaterialQualityLevel.h"
 #include "Containers/ArrayView.h"

@@ -66,9 +66,21 @@ void FUniformBufferStaticSlotRegistry::RegisterSlot(FName SlotName)
 
 	if (!IsUniformBufferStaticSlotValid(Slot))
 	{
+#if WITH_EDITOR
+		checkf(SlotCapacity == 0 || SlotNames.Num() < SlotCapacity, TEXT("Static uniform buffer slot %s registered beyond the %d reserved for late shader registration."), *SlotName.ToString(), SlotCapacity);
+#endif
 		SlotNames.Emplace(SlotName);
 	}
 }
+
+#if WITH_EDITOR
+void FUniformBufferStaticSlotRegistry::ReserveLateSlots(int32 NumSlots)
+{
+	SlotCapacity = FMath::Clamp(NumSlots, SlotNames.Num(), int32(MAX_UNIFORM_BUFFER_STATIC_SLOTS));
+	// Keeps late registrations from reallocating the array the rendering thread reads without a lock.
+	SlotNames.Reserve(SlotCapacity);
+}
+#endif
 
 #define VALIDATE_UNIFORM_BUFFER_UNIQUE_NAME (!UE_BUILD_SHIPPING && !UE_BUILD_TEST)
 

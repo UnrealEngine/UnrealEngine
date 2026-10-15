@@ -104,7 +104,22 @@ public:
 
 	RENDERCORE_API void RegisterSlot(FName SlotName);
 
+#if WITH_EDITOR
+	/** For late shader registration. RHI contexts size their static uniform buffer arrays from GetSlotCount() when created, so call before RHIInit. */
+	RENDERCORE_API void ReserveLateSlots(int32 NumSlots);
+#endif
+
+	/** The larger of the registered slots and the reserve. */
 	inline int32 GetSlotCount() const
+	{
+#if WITH_EDITOR
+		return FMath::Max(SlotNames.Num(), SlotCapacity);
+#else
+		return SlotNames.Num();
+#endif
+	}
+
+	inline int32 GetNumRegisteredSlots() const
 	{
 		return SlotNames.Num();
 	}
@@ -135,6 +150,9 @@ public:
 
 private:
 	TArray<FName> SlotNames;
+#if WITH_EDITOR
+	int32 SlotCapacity = 0;
+#endif
 };
 
 /** A uniform buffer struct. */

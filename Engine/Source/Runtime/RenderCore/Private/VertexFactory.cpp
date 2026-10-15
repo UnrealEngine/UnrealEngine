@@ -5,6 +5,8 @@
 =============================================================================*/
 
 #include "VertexFactory.h"
+#include "LateShaderRegistration.h"
+#include "ShaderCore.h"
 #include "PipelineStateCache.h"
 #include "RHICommandList.h"
 #include "ShaderCompilerCore.h"
@@ -144,24 +146,43 @@ FVertexFactoryType::FVertexFactoryType(
 
 	// This will trigger if an IMPLEMENT_VERTEX_FACTORY_TYPE was in a module not loaded before InitializeShaderTypes
 	// Vertex factory types need to be implemented in modules that are loaded before that
-	checkf(!bVertexFactoriesInitialized, TEXT("VF type was loaded after engine init, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier."));
+	checkf(GAllowLateShaderRegistration || !bVertexFactoriesInitialized, TEXT("VF type was loaded after engine init, use ELoadingPhase::PostConfigInit on your module to cause it to load earlier."));
+
+	checkf(!GAllowLateShaderRegistration || !GetVFTypeMap().Contains(HashedName), TEXT("Two vertex factory types with the same name %s found!"), InName);
 
 	// Add this vertex factory type to the global list.
-	GlobalListLink.LinkHead(GetTypeList()); 
-	GetVFTypeMap().Add(HashedName, this);
-
-	if (IsUsedWithMaterials())
+	auto Publish = [this]()
 	{
-		TArray<FVertexFactoryType*>& SortedTypes = GetSortedMaterialVertexFactoryTypes();
-		const int32 SortedIndex = Algo::LowerBoundBy(SortedTypes, HashedName, [](const FVertexFactoryType* InType) { return InType->GetHashedName(); });
-		SortedTypes.Insert(this, SortedIndex);
-	}
+		GlobalListLink.LinkHead(GetTypeList()); 
+		GetVFTypeMap().Add(HashedName, this);
 
-	++NumVertexFactories;
+		if (IsUsedWithMaterials())
+		{
+			TArray<FVertexFactoryType*>& SortedTypes = GetSortedMaterialVertexFactoryTypes();
+			const int32 SortedIndex = Algo::LowerBoundBy(SortedTypes, HashedName, [](const FVertexFactoryType* InType) { return InType->GetHashedName(); });
+			SortedTypes.Insert(this, SortedIndex);
+		}
+
+		++NumVertexFactories;
+	};
+#if WITH_EDITOR
+	if (UE::LateShaderRegistration::Private::ShouldStageLateTypes())
+	{
+		UE::LateShaderRegistration::Private::StageLateType(this, MoveTemp(Publish));
+		return;
+	}
+#endif
+	Publish();
 }
 
 FVertexFactoryType::~FVertexFactoryType()
 {
+#if WITH_EDITOR
+	if (UE::LateShaderRegistration::Private::UnstageLateType(this))
+	{
+		return;
+	}
+#endif
 	GlobalListLink.Unlink();
 	verify(GetVFTypeMap().Remove(HashedName) == 1);
 

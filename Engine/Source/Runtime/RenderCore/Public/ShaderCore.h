@@ -174,6 +174,39 @@ extern RENDERCORE_API void CheckShaderHashCacheInclude(const FString& VirtualFil
 /** Initializes cached shader type data.  This must be called before creating any FShaderType. */
 extern RENDERCORE_API void InitializeShaderTypes();
 
+#if WITH_EDITOR
+/**
+ * Late shader registration lets shader types, vertex factory types, pipeline types and uniform buffer structs register
+ * after InitializeShaderTypes, for hosts that load modules on demand. Off by default, when a late registration asserts.
+ * Set only through EnableLateShaderRegistration (ShaderCompiler.h), which also does the setup it depends on.
+ * A late type enters the type lists, name maps and sorted arrays only once its shader source can be read, so code that
+ * walks them never meets a type it cannot compile.
+ */
+extern RENDERCORE_API bool GAllowLateShaderRegistration;
+
+/**
+ * Commits shader data registered since InitializeShaderTypes or the last call, and adds the late types whose source can
+ * be read to the type lists. Appends those types to the arrays, which should start empty.
+ * Starts the owning module of a type whose source directory is not mapped yet, other than LoadingModuleName, which is
+ * loaded but not started; types still unmapped wait for a later call. Game thread only.
+ */
+extern RENDERCORE_API void ProcessLateShaderRegistrations(TArray<class FShaderType*>& OutNewShaderTypes, TArray<class FVertexFactoryType*>& OutNewFactoryTypes, TArray<const class FShaderPipelineType*>& OutNewPipelineTypes, FName LoadingModuleName = NAME_None);
+
+/** True when ProcessLateShaderRegistrations has work: new shader data, or waiting types whose directory is now mapped. Game thread only. */
+extern RENDERCORE_API bool HasPendingLateShaderRegistrations();
+
+/** Logs a warning, once, when late types have waited longer than AfterSeconds for their source directory. */
+extern RENDERCORE_API void ReportStaleDeferredLateShaderTypes(double AfterSeconds);
+
+/** True for late types ProcessLateShaderRegistrations has added to the type lists. Thread safe. */
+extern RENDERCORE_API bool IsLateRegisteredShaderType(const class FShaderType* Type);
+extern RENDERCORE_API bool IsLateRegisteredVertexFactoryType(const class FVertexFactoryType* Type);
+extern RENDERCORE_API bool IsLateRegisteredShaderPipelineType(const class FShaderPipelineType* Type);
+#else
+// Late shader registration needs a shader compiler, so outside editor builds it is compiled out.
+constexpr bool GAllowLateShaderRegistration = false;
+#endif // WITH_EDITOR
+
 /** Returns true if debug viewmodes are allowed for the current platform. */
 extern RENDERCORE_API bool AllowDebugViewmodes();
 

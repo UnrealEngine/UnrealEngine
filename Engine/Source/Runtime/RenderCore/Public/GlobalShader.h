@@ -269,6 +269,8 @@ public:
 
 private:
 	TMap<FHashedName, FGlobalShaderMapSection*> SectionMap;
+	/** Sections AddSection replaced. Shaders already handed out may point into them, so they live as long as the map. */
+	TArray<FGlobalShaderMapSection*> ReplacedSections;
 	EShaderPlatform Platform;
 };
 
