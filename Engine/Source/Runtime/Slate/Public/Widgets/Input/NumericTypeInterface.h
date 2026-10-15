@@ -114,8 +114,15 @@ struct TDefaultNumericTypeInterface : INumericTypeInterface<NumericType>
 		return FastDecimalFormat::NumberToString(Value, ExpressionParser::GetLocalizedNumberFormattingRules(), NumberFormattingOptions);
 	}
 
-	virtual TOptional<NumericType> FromString(const FString& InString, const NumericType& InExistingValue) override
+	virtual TOptional<NumericType> FromString(const FString& InRawString, const NumericType& InExistingValue) override
 	{
+		// ToString can append '...' to indicate a rounded value, so strip it to allow copied text to be pasted back in
+		FString InString = InRawString;
+		if (InString.RemoveFromEnd(TEXT("...")))
+		{
+			InString.TrimEndInline();
+		}
+
 		// Attempt to parse a number of type NumericType. Need to parse all the characters.
 		FNumberParsingOptions ParsingOption = FNumberParsingOptions().SetUseGrouping(false).SetUseClamping(true);
 
