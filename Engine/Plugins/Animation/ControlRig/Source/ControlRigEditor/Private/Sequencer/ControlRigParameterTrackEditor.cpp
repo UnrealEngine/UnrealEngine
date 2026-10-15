@@ -132,6 +132,14 @@
 #include "Editor/RigVMEditorTools.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 #include "Tools/EvaluateSequencerTools.h"
+#include "Channels/MovieSceneBoolChannel.h"
+#include "Channels/MovieSceneByteChannel.h"
+#include "Channels/MovieSceneFloatChannel.h"
+#include "Channels/MovieSceneIntegerChannel.h"
+#include "ConstraintChannel.h"
+#include "Sequencer/MovieSceneControlRigSpaceChannel.h"
+#include "Variants/MovieSceneTimeWarpGetter.h"
+#include "Variants/MovieSceneTimeWarpVariant.h"
 #include "Decorations/MovieSceneMuteSoloDecoration.h"
 #include "Editor/Constraints/ConstraintCreationOptions.h"
 #include "RigVMCore/RigVMMemoryStorageStruct.h"
@@ -4735,66 +4743,286 @@ bool FControlRigParameterTrackEditor::ShouldBeSelected(URigHierarchy* Hierarchy,
 	return false;
 }
 
+namespace UE::ControlRigEditor::Private
+{
+	struct FTimeWarpFloatBake
+	{
+		FMovieSceneFloatChannel* Channel = nullptr;
+		TArray<float> Values;
+	};
+
+	template<typename ChannelType, typename ValueType>
+	struct TTimeWarpStepBake
+	{
+		ChannelType* Channel = nullptr;
+		TArray<FFrameNumber> Times;
+		TArray<ValueType> Values;
+	};
+
+	/** Samples a keyed float channel at each warped time. */
+	static void SampleTimeWarpFloatChannel(FMovieSceneFloatChannel& Channel, TConstArrayView<FFrameTime> WarpedTimes, TArray<FTimeWarpFloatBake>& OutBakes)
+	{
+		if (Channel.GetNumKeys() == 0)
+		{
+			return;
+		}
+
+		FTimeWarpFloatBake& Bake = OutBakes.AddDefaulted_GetRef();
+		Bake.Channel = &Channel;
+		Bake.Values.SetNumUninitialized(WarpedTimes.Num());
+		for (int32 Index = 0; Index < WarpedTimes.Num(); ++Index)
+		{
+			float Value = 0.0f;
+			Channel.Evaluate(WarpedTimes[Index], Value);
+			Bake.Values[Index] = Value;
+		}
+	}
+
+	/** Samples a keyed stepped channel at each warped time, keeping only the frames where the value changes unless the channel interpolates. */
+	template<typename ChannelType, typename ValueType>
+	static void SampleTimeWarpStepChannel(ChannelType& Channel, TConstArrayView<FFrameNumber> Frames, TConstArrayView<FFrameTime> WarpedTimes,
+		TArray<TTimeWarpStepBake<ChannelType, ValueType>>& OutBakes)
+	{
+		if (Channel.GetNumKeys() == 0)
+		{
+			return;
+		}
+
+		bool bKeyEveryFrame = false;
+		if constexpr (std::is_same_v<ChannelType, FMovieSceneIntegerChannel>)
+		{
+			bKeyEveryFrame = Channel.bInterpolateLinearKeys;
+		}
+
+		TTimeWarpStepBake<ChannelType, ValueType>& Bake = OutBakes.AddDefaulted_GetRef();
+		Bake.Channel = &Channel;
+		for (int32 Index = 0; Index < WarpedTimes.Num(); ++Index)
+		{
+			// Uses the default value when evaluation fails
+			ValueType Value{};
+			Channel.Evaluate(WarpedTimes[Index], Value);
+			if (bKeyEveryFrame || Bake.Values.IsEmpty() || !(Bake.Values.Last() == Value))
+			{
+				Bake.Times.Add(Frames[Index]);
+				Bake.Values.Add(Value);
+			}
+		}
+	}
+
+	/** Replaces each stepped channel's keys with its sampled keys. */
+	template<typename ChannelType, typename ValueType>
+	static void WriteTimeWarpStepBakes(TArray<TTimeWarpStepBake<ChannelType, ValueType>>& Bakes)
+	{
+		for (TTimeWarpStepBake<ChannelType, ValueType>& Bake : Bakes)
+		{
+			TArray<FRigElementKey> SpacesBefore;
+			if constexpr (std::is_same_v<ChannelType, FMovieSceneControlRigSpaceChannel>)
+			{
+				Bake.Channel->GetUniqueSpaceList(&SpacesBefore);
+			}
+
+			// Detach key-deleted listeners while the keys are replaced
+			FMovieSceneChannelDataKeyDeletedEvent SavedKeyDeletedEvent = MoveTemp(Bake.Channel->OnKeyDeletedEvent());
+
+			TMovieSceneChannelData<ValueType> ChannelData = Bake.Channel->GetData();
+			ChannelData.Reset();
+			for (int32 Index = 0; Index < Bake.Times.Num(); ++Index)
+			{
+				ChannelData.AddKey(Bake.Times[Index], Bake.Values[Index]);
+			}
+
+			Bake.Channel->OnKeyDeletedEvent() = MoveTemp(SavedKeyDeletedEvent);
+
+			if constexpr (std::is_same_v<ChannelType, FMovieSceneControlRigSpaceChannel>)
+			{
+				TArray<FRigElementKey> SpacesAfter;
+				Bake.Channel->GetUniqueSpaceList(&SpacesAfter);
+
+				TArray<FRigElementKey> SpacesNoLongerUsed;
+				for (const FRigElementKey& SpaceBefore : SpacesBefore)
+				{
+					if (!SpacesAfter.Contains(SpaceBefore))
+					{
+						SpacesNoLongerUsed.Add(SpaceBefore);
+					}
+				}
+				if (!SpacesNoLongerUsed.IsEmpty())
+				{
+					Bake.Channel->OnSpaceNoLongerUsed().Broadcast(Bake.Channel, SpacesNoLongerUsed);
+				}
+			}
+		}
+	}
+
+	/** Replaces each float channel's keys with one key per frame using the given interpolation. */
+	static void WriteTimeWarpFloatBakes(TArray<FTimeWarpFloatBake>& Bakes, TConstArrayView<FFrameNumber> Frames, EMovieSceneKeyInterpolation Interpolation)
+	{
+		ERichCurveInterpMode InterpMode = RCIM_Cubic;
+		ERichCurveTangentMode TangentMode = RCTM_Auto;
+		TOptional<ERichCurveTangentMode> FinalTangentMode;
+		switch (Interpolation)
+		{
+			case EMovieSceneKeyInterpolation::SmartAuto: TangentMode = RCTM_SmartAuto; break;
+			case EMovieSceneKeyInterpolation::User:      FinalTangentMode = RCTM_User;  break;
+			case EMovieSceneKeyInterpolation::Break:     FinalTangentMode = RCTM_Break; break;
+			case EMovieSceneKeyInterpolation::Linear:    InterpMode = RCIM_Linear;      break;
+			case EMovieSceneKeyInterpolation::Constant:  InterpMode = RCIM_Constant;    break;
+			default: break;
+		}
+
+		for (FTimeWarpFloatBake& Bake : Bakes)
+		{
+			TMovieSceneChannelData<FMovieSceneFloatValue> ChannelData = Bake.Channel->GetData();
+			ChannelData.Reset();
+			for (int32 Index = 0; Index < Frames.Num(); ++Index)
+			{
+				FMovieSceneFloatValue Key(Bake.Values[Index]);
+				Key.InterpMode = InterpMode;
+				Key.TangentMode = TangentMode;
+				ChannelData.AddKey(Frames[Index], Key);
+			}
+
+			// User/Break keys take the auto-computed slope, then keep it fixed
+			Bake.Channel->AutoSetTangents();
+			if (FinalTangentMode.IsSet())
+			{
+				for (FMovieSceneFloatValue& Value : ChannelData.GetValues())
+				{
+					Value.TangentMode = FinalTangentMode.GetValue();
+				}
+			}
+		}
+	}
+}
+
 bool FControlRigParameterTrackEditor::BakeTimeWarp(TSharedPtr<ISequencer>& Sequencer, UMovieSceneControlRigParameterSection* Section)
 {
 	using namespace UE::AIE;
-	if (Sequencer && Section  && Section->GetControlRig() && Section->HasTimeWarp())
+	using namespace UE::ControlRigEditor::Private;
+
+	if (!Sequencer || !Section || !Section->HasTimeWarp())
 	{
-		TRange<FFrameNumber> Range = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange();
-		TOptional<TRange<FFrameNumber>> OptionalRange = Sequencer->GetSubSequenceRange();
-		if (OptionalRange.IsSet())
-		{
-			Range = TRange<FFrameNumber>(OptionalRange.GetValue().GetLowerBoundValue(), OptionalRange.GetValue().GetUpperBoundValue());
-		}
-
-		FFrameNumber FramesPerTick = FFrameRate::TransformTime(FFrameNumber(1), Sequencer->GetFocusedDisplayRate(),
-			Sequencer->GetFocusedTickResolution()).RoundToFrame();
-
-		FFrameTimeByIndex CurrentFrameTimes;
-		CurrentFrameTimes = FFrameTimeByIndex(Range.GetLowerBoundValue(), Range.GetUpperBoundValue(), FramesPerTick);
-		TArray<FFrameNumber>  Frames = CurrentFrameTimes.GetFullFrameArray();
-
-		int32 NumOfTransforms = CurrentFrameTimes.NumFrames;
-		UControlRig* ControlRig = Section->GetControlRig();
-		TArray<FRigControlElement*> Controls;
-		ControlRig->GetControlsInOrder(Controls);
-		TArray<FName> ControlNames;
-		ControlNames.Reserve(Controls.Num());
-		for (FRigControlElement* ControlElement : Controls)
-		{
-			if (ControlElement == nullptr || !ControlRig->GetHierarchy()->IsAnimatable(ControlElement))
-			{
-				continue;
-			}
-			ControlNames.Add(ControlElement->GetFName());
-		}
-
-		if (ControlNames.Num() <= 0)
-		{
-			return false;
-		}
-
-		Section->Modify();
-
-
-		//get world transforms
-		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::TickResolution;
-		EControlRigTransformSpace Space = EControlRigTransformSpace::Global;
-		ULevelSequence* LevelSequence = Cast<ULevelSequence>(Sequencer->GetFocusedMovieSceneSequence());
-		TArray<FArrayOfRigControlTransforms> RigControlTransforms = UControlRigSequencerEditorLibrary::BatchGetControlTransforms(LevelSequence, ControlRig, ControlNames, Frames,
-			Space, TimeUnit);
-
-		//delete all keys, cept space and constraints
-		Section->RemoveAllKeys(false);
-
-		//delete timewarp
-		Section->DeleteTimeWarp();
-
-		//set world transforms back
-		UControlRigSequencerEditorLibrary::BatchSetControlTransforms(LevelSequence, ControlRig, RigControlTransforms, Frames,
-			Space, Section, TimeUnit);
-
+		return false;
 	}
+
+	UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
+	if (!MovieScene)
+	{
+		return false;
+	}
+
+	// Muted warp: delete it without resampling
+	const FMovieSceneTimeWarpVariant* TimeWarp = Section->GetTimeWarp();
+	const UMovieSceneTimeWarpGetter* TimeWarpGetter = TimeWarp ? TimeWarp->AsCustom() : nullptr;
+	if (TimeWarpGetter && TimeWarpGetter->IsMuted())
+	{
+		Section->DeleteTimeWarp();
+		Section->MarkAsChanged();
+		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+		return true;
+	}
+
+	const FFrameRate TickResolution = MovieScene->GetTickResolution();
+	const FFrameRate DisplayRate = MovieScene->GetDisplayRate();
+	const FFrameNumber FramesPerTick = FFrameRate::TransformTime(FFrameNumber(1), DisplayRate, TickResolution).RoundToFrame();
+	const TRange<FFrameNumber> PlaybackRange = MovieScene->GetPlaybackRange();
+	FFrameNumber StartFrame = Section->HasStartFrame() ? Section->GetInclusiveStartFrame() : UE::MovieScene::DiscreteInclusiveLower(PlaybackRange);
+	// Start on the first display frame at or after the section start
+	StartFrame = FFrameRate::TransformTime(FFrameRate::TransformTime(StartFrame, TickResolution, DisplayRate).CeilToFrame(), DisplayRate, TickResolution).RoundToFrame();
+	const FFrameNumber EndFrame = Section->HasEndFrame() ? Section->GetExclusiveEndFrame() : UE::MovieScene::DiscreteExclusiveUpper(PlaybackRange);
+	if (FramesPerTick.Value <= 0 || EndFrame <= StartFrame)
+	{
+		return false;
+	}
+
+	const TArray<FFrameNumber> Frames = FFrameTimeByIndex(StartFrame, EndFrame, FramesPerTick).GetFullFrameArray();
+
+	// Spaces and constraints evaluate on the rounded warped frame
+	TArray<FFrameTime> WarpedTimes;
+	TArray<FFrameTime> RoundedWarpedTimes;
+	WarpedTimes.Reserve(Frames.Num());
+	RoundedWarpedTimes.Reserve(Frames.Num());
+	for (const FFrameNumber& Frame : Frames)
+	{
+		const FFrameTime WarpedTime = Section->RemapTime(FFrameTime(Frame));
+		WarpedTimes.Add(WarpedTime);
+		RoundedWarpedTimes.Add(WarpedTime.RoundToFrame());
+	}
+
+	TArray<FTimeWarpFloatBake> FloatBakes;
+	for (FScalarParameterNameAndCurve& Scalar : Section->GetScalarParameterNamesAndCurves())
+	{
+		SampleTimeWarpFloatChannel(Scalar.ParameterCurve, WarpedTimes, FloatBakes);
+	}
+	for (FVector2DParameterNameAndCurves& Vector2D : Section->GetVector2DParameterNamesAndCurves())
+	{
+		SampleTimeWarpFloatChannel(Vector2D.XCurve, WarpedTimes, FloatBakes);
+		SampleTimeWarpFloatChannel(Vector2D.YCurve, WarpedTimes, FloatBakes);
+	}
+	for (FVectorParameterNameAndCurves& Vector : Section->GetVectorParameterNamesAndCurves())
+	{
+		SampleTimeWarpFloatChannel(Vector.XCurve, WarpedTimes, FloatBakes);
+		SampleTimeWarpFloatChannel(Vector.YCurve, WarpedTimes, FloatBakes);
+		SampleTimeWarpFloatChannel(Vector.ZCurve, WarpedTimes, FloatBakes);
+	}
+	for (FColorParameterNameAndCurves& Color : Section->GetColorParameterNamesAndCurves())
+	{
+		SampleTimeWarpFloatChannel(Color.RedCurve, WarpedTimes, FloatBakes);
+		SampleTimeWarpFloatChannel(Color.GreenCurve, WarpedTimes, FloatBakes);
+		SampleTimeWarpFloatChannel(Color.BlueCurve, WarpedTimes, FloatBakes);
+		SampleTimeWarpFloatChannel(Color.AlphaCurve, WarpedTimes, FloatBakes);
+	}
+	for (FTransformParameterNameAndCurves& Transform : Section->GetTransformParameterNamesAndCurves())
+	{
+		for (int32 Axis = 0; Axis < 3; ++Axis)
+		{
+			SampleTimeWarpFloatChannel(Transform.Translation[Axis], WarpedTimes, FloatBakes);
+			SampleTimeWarpFloatChannel(Transform.Rotation[Axis], WarpedTimes, FloatBakes);
+			SampleTimeWarpFloatChannel(Transform.Scale[Axis], WarpedTimes, FloatBakes);
+		}
+	}
+	SampleTimeWarpFloatChannel(Section->Weight, WarpedTimes, FloatBakes);
+
+	TArray<TTimeWarpStepBake<FMovieSceneBoolChannel, bool>> BoolBakes;
+	for (FBoolParameterNameAndCurve& Bool : Section->GetBoolParameterNamesAndCurves())
+	{
+		SampleTimeWarpStepChannel(Bool.ParameterCurve, Frames, WarpedTimes, BoolBakes);
+	}
+	TArray<TTimeWarpStepBake<FMovieSceneIntegerChannel, int32>> IntegerBakes;
+	for (FIntegerParameterNameAndCurve& Integer : Section->GetIntegerParameterNamesAndCurves())
+	{
+		SampleTimeWarpStepChannel(Integer.ParameterCurve, Frames, WarpedTimes, IntegerBakes);
+	}
+	TArray<TTimeWarpStepBake<FMovieSceneByteChannel, uint8>> EnumBakes;
+	for (FEnumParameterNameAndCurve& Enum : Section->GetEnumParameterNamesAndCurves())
+	{
+		SampleTimeWarpStepChannel(Enum.ParameterCurve, Frames, WarpedTimes, EnumBakes);
+	}
+	TArray<TTimeWarpStepBake<FMovieSceneControlRigSpaceChannel, FMovieSceneControlRigSpaceBaseKey>> SpaceBakes;
+	for (FSpaceControlNameAndChannel& Space : Section->GetSpaceChannels())
+	{
+		SampleTimeWarpStepChannel(Space.SpaceCurve, Frames, RoundedWarpedTimes, SpaceBakes);
+	}
+	TArray<TTimeWarpStepBake<FMovieSceneConstraintChannel, bool>> ConstraintBakes;
+	for (FConstraintAndActiveChannel& Constraint : Section->GetConstraintsChannels())
+	{
+		SampleTimeWarpStepChannel(Constraint.ActiveChannel, Frames, RoundedWarpedTimes, ConstraintBakes);
+	}
+
+	Section->Modify();
+
+	WriteTimeWarpStepBakes(SpaceBakes);
+	WriteTimeWarpStepBakes(ConstraintBakes);
+	WriteTimeWarpStepBakes(BoolBakes);
+	WriteTimeWarpStepBakes(IntegerBakes);
+	WriteTimeWarpStepBakes(EnumBakes);
+	WriteTimeWarpFloatBakes(FloatBakes, Frames, Sequencer->GetKeyInterpolation());
+
+	Section->DeleteTimeWarp();
+	// Change the signature again after the channel proxy rebuild
+	Section->MarkAsChanged();
+
+	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 	return true;
 }
 
