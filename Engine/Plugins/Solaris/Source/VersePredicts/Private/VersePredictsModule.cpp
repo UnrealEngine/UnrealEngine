@@ -6,6 +6,8 @@
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "HAL/IConsoleManager.h"
 #include "Hash/CityHash.h"
+#include "Misc/PackageName.h"
+#include "Misc/PathViews.h"
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/MemoryReader.h"
@@ -1488,6 +1490,24 @@ void IVersePredictsModule::FServerState::ComputeReachability(const FNodeSet& All
 	ReachabilityCollector.ComputeReachability();
 }
 
+static bool HasGarbageOuter(const UObject* Obj)
+{
+	for (const UObject* Outer = Obj->GetOuter(); Outer; Outer = Outer->GetOuter())
+	{
+		if (!::IsValid(Outer))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool IsInMountPoints(const UObject* Obj, const TSet<FName>& MountPoints)
+{
+	const FName MountPoint(FPathViews::GetMountPointNameFromPath(FNameBuilder(Obj->GetPackage()->GetFName()).ToView()), FNAME_Find);
+	return MountPoints.Contains(MountPoint);
+}
+
 static UObject* ClientNewObjectShell(FVersePredictsNode Node, UClass* Class, UObject* Outer)
 {
 	check(Class);
@@ -1926,6 +1946,32 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			}
 		}
 	}
+
+	// Server death notices for dismounted content arrive after the plugin unload GC's leaked-package check
+	void ReleaseObjectsFromDismountedContent(const TSet<FName>& DismountedMountPoints)
+	{
+		int32 NumReleased = 0;
+		for (auto It = KeepAliveObjects.CreateIterator(); It; ++It)
+		{
+			UObject* Obj = *It;
+			if (::IsValid(Obj) && (HasGarbageOuter(Obj) || IsInMountPoints(Obj, DismountedMountPoints) || IsInMountPoints(Obj->GetClass(), DismountedMountPoints)))
+			{
+				// Remove before unlinking, since UnlinkObject also removes it from KeepAliveObjects
+				It.RemoveCurrent();
+				if (const FVersePredictsID* ID = Node.IDFromObject.Find(Obj))
+				{
+					UnlinkObject(*ID, Obj);
+				}
+				++NumReleased;
+			}
+		}
+
+		if (NumReleased > 0)
+		{
+			PREDICTS_LOG(Log, Node.NodeID, "released %d object(s) from dismounted content", NumReleased);
+		}
+	}
+
 	virtual FString GetReferencerName() const override { return TEXT("VersePredictsModule::Client"); }
 
 	TOptional<FVersePredictsFunction> PredictsFuncFromFuncValue(const FPredictsCell::FFunc& FuncVal)
@@ -2288,6 +2334,34 @@ void IVersePredictsModule::StartupModule()
 			_Server->_CachedRep->MarkDirty();
 		}
 	});
+
+	// Dismounts are batched so thousands of them cost one pass over the kept-alive objects
+	_PreGCDelegateHandle = FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddLambda([this]
+	{
+		check(IsInGameThread());
+		RETURN_UNLESS(!_DismountedMountPoints.IsEmpty() && !IsEngineExitRequested());
+		const TSet<FName> DismountedMountPoints = MoveTemp(_DismountedMountPoints);
+		for (auto& [NodeID, ClientPtr] : _Clients.Nodes)
+		{
+			if (ClientPtr)
+			{
+				ClientPtr->ReleaseObjectsFromDismountedContent(DismountedMountPoints);
+			}
+		}
+	});
+
+	_ContentPathDismountedHandle = FPackageName::OnContentPathDismounted().AddLambda([this](const FString& AssetPath, const FString&)
+	{
+		check(IsInGameThread());
+		_DismountedMountPoints.Add(FName(FPathViews::GetMountPointNameFromPath(AssetPath)));
+	});
+
+	// A remount before the next GC brings back live objects under the same name
+	_ContentPathMountedHandle = FPackageName::OnContentPathMounted().AddLambda([this](const FString& AssetPath, const FString&)
+	{
+		check(IsInGameThread());
+		_DismountedMountPoints.Remove(FName(FPathViews::GetMountPointNameFromPath(AssetPath), FNAME_Find));
+	});
 }
 
 void IVersePredictsModule::ShutdownModule()
@@ -2297,6 +2371,10 @@ void IVersePredictsModule::ShutdownModule()
 	_IsVkEditHook = {};
 	ResetAllDataAndCallbacks();
 	FCoreUObjectDelegates::GetPostGarbageCollect().Remove(_PostGCDelegateHandle);
+	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(_PreGCDelegateHandle);
+	FPackageName::OnContentPathMounted().Remove(_ContentPathMountedHandle);
+	FPackageName::OnContentPathDismounted().Remove(_ContentPathDismountedHandle);
+	_DismountedMountPoints.Reset();
 }
 
 IVersePredictsModule& IVersePredictsModule::Get()

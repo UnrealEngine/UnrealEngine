@@ -136,6 +136,11 @@ public:
 		 TWeakObjectPtrMapKeyFuncs<TWeakObjectPtr<UObject>, FVersePredictsNode>> _NodeFromObject;
 	TMap<FVersePredictsID, FVersePredictsNode> _ClientNodeFromFuncContext;
 	FDelegateHandle _PostGCDelegateHandle;
+	FDelegateHandle _PreGCDelegateHandle;
+	FDelegateHandle _ContentPathMountedHandle;
+	FDelegateHandle _ContentPathDismountedHandle;
+	// Mount points are process-wide, so every client node releases against the same set
+	TSet<FName> _DismountedMountPoints;
 	TFunction<bool(UWorld*)> _IsVkEditHook;
 };
 
