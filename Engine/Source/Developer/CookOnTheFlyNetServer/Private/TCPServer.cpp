@@ -2,6 +2,7 @@
 
 #include "TCPServer.h"
 #include "HAL/RunnableThread.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "IPAddress.h"
 #include "Sockets.h"
@@ -21,6 +22,8 @@ public:
 
 	~FCookOnTheFlyClientConnectionTCP()
 	{
+		// The worker may be mid-send on this socket, for example answering a request cancelled by shutdown.
+		StopWorkerThread();
 		ISocketSubsystem::Get()->DestroySocket(Socket);
 	}
 
@@ -34,8 +37,21 @@ public:
 		return FNFSMessageHeader::WrapAndSendPayload(Payload, FSimpleAbstractSocket_FSocket(Socket));
 	}
 
+	virtual void OnStop() override
+	{
+		// Shutdown makes the worker's blocking receive return so Run can exit and OnExit can close the socket. The lock
+		// keeps it from racing that close, which would shut down a handle that is closed or already reused.
+		FScopeLock ScopeLock(&SocketLock);
+		if (!bSocketClosed)
+		{
+			Socket->Shutdown(ESocketShutdownMode::ReadWrite);
+		}
+	}
+
 	virtual void OnExit() override
 	{
+		FScopeLock ScopeLock(&SocketLock);
+		bSocketClosed = true;
 		Socket->Close();
 	}
 
@@ -51,6 +67,8 @@ public:
 
 private:
 	FSocket* Socket;
+	FCriticalSection SocketLock;
+	bool bSocketClosed = false;
 };
 
 

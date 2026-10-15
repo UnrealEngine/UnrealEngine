@@ -9,6 +9,8 @@
 #include "Interfaces/ITargetDeviceSocket.h"
 #include "GenericPlatform/GenericPlatformHostCommunication.h"
 
+#include <atomic>
+
 
 
 namespace
@@ -59,8 +61,17 @@ public:
 	
 	virtual ~FConnectionThreaded()
 	{
-		Device->CloseConnection(Socket);
+		// Stopping the worker closes the connection, which unblocks its receive, and then waits for it to return.
+		StopWorkerThread();
+		CloseConnectionOnce();
 		Socket = nullptr;
+	}
+
+	virtual void OnStop() override
+	{
+		// The worker may be blocked in a receive that only returns once the connection is closed. The worker holds its
+		// own reference to the socket, so closing here leaves it valid until the worker returns.
+		CloseConnectionOnce();
 	}
 
 
@@ -99,8 +110,17 @@ public:
 	}
 
 private:
+	void CloseConnectionOnce()
+	{
+		if (!bConnectionClosed.exchange(true))
+		{
+			Device->CloseConnection(Socket);
+		}
+	}
+
 	ITargetDevicePtr	   Device;
 	ITargetDeviceSocketPtr Socket;
+	std::atomic<bool> bConnectionClosed = false;
 };
 
 

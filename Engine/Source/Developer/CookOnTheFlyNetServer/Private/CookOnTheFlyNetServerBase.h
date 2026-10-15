@@ -52,6 +52,13 @@ public:
 		Stop();
 	}
 
+protected:
+	/**
+	 * Stops the worker and waits for it. A subclass destructor must call this before destroying the socket or handle
+	 * the worker reads and writes, because the base destructor runs after the subclass has already torn that down.
+	 */
+	void StopWorkerThread();
+
 private:
 	virtual void OnInit() {}
 
@@ -66,7 +73,14 @@ private:
 	virtual void Stop() override
 	{
 		bStopRequested = true;
+		OnStop();
 	}
+
+	/**
+	 * Called from Stop on another thread while the worker may be blocked in ReceivePayload. Transports must make that
+	 * receive return, otherwise killing the thread on shutdown waits forever while a client stays connected.
+	 */
+	virtual void OnStop() {}
 
 	virtual void OnExit() {}
 

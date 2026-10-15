@@ -15,14 +15,20 @@ FCookOnTheFlyClientConnectionBase::FCookOnTheFlyClientConnectionBase(FCookOnTheF
 
 FCookOnTheFlyClientConnectionBase::~FCookOnTheFlyClientConnectionBase()
 {
-	if (WorkerThread)
-	{
-		delete WorkerThread;
-	}
+	StopWorkerThread();
 	if (bClientConnectedBroadcasted && Owner.ClientDisconnectedEvent.IsBound())
 	{
 		Owner.ClientDisconnectedEvent.Broadcast(*this);
 	}
+}
+
+void FCookOnTheFlyClientConnectionBase::StopWorkerThread()
+{
+	// Deleting the thread stops it and waits for Run to return, so the transport this worker may still be using
+	// stays valid until then. Subclasses call this before they destroy their transport, and the base destructor
+	// calls it again, so the pointer is cleared.
+	delete WorkerThread;
+	WorkerThread = nullptr;
 }
 
 bool FCookOnTheFlyClientConnectionBase::Initialize()
@@ -144,7 +150,11 @@ uint32 FCookOnTheFlyClientConnectionBase::Run()
 		FArrayReader Payload;
 		if (!ReceivePayload(Payload))
 		{
-			UE_LOGF(LogCookOnTheFlyNetworkServer, Warning, "ReceivePayload failed");
+			// Stop() makes the receive fail on purpose, which is not worth a warning.
+			if (!bStopRequested)
+			{
+				UE_LOGF(LogCookOnTheFlyNetworkServer, Warning, "ReceivePayload failed");
+			}
 			break;
 		}
 		ProcessPayload(Payload);
