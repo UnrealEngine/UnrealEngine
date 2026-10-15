@@ -100,7 +100,13 @@ private:
 					if (Transport->Initialize(*Host))
 					{
 						UE_LOGF(LogCookOnTheFly, Display, "Created transport for %ls.", *Host);
-						return MakeCookOnTheFlyServerConnection(MoveTemp(Transport), Host);
+						UE::Cook::ICookOnTheFlyServerConnection* Connection = MakeCookOnTheFlyServerConnection(MoveTemp(Transport), Host);
+						if (Connection->IsConnected())
+						{
+							return Connection;
+						}
+						// Connected but the handshake failed, typically a server that is shutting down. Retry like a failed connect.
+						delete Connection;
 					}
 					UE_LOGF(LogCookOnTheFly, Verbose, "Failed to initialize %ls.", *Host);
 				}

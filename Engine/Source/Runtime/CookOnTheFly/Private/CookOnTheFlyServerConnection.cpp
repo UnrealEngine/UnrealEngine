@@ -85,23 +85,29 @@ public:
 		bool bIsSingleThreaded_ = bIsSingleThreaded;
 		HandshakeRequestPayload << bIsSingleThreaded_;
 
+		// A failed handshake leaves the connection disconnected rather than ending the process. The TCP connect can
+		// succeed against a server that is already shutting down, which an ODSC client meets every time its server
+		// restarts, and the caller retries or reports the failure as it sees fit.
 		if (!Transport->SendPayload(HandshakeRequestPayload))
 		{
-			UE_LOGF(LogCotfServerConnection, Fatal, "Failed to send handshake request to server");
+			UE_LOGF(LogCotfServerConnection, Warning, "Failed to send handshake request to server %ls", *Host);
+			Transport.Reset();
 			return;
 		}
 
 		FArrayReader ResponsePayload;
 		if (!Transport->ReceivePayload(ResponsePayload))
 		{
-			UE_LOGF(LogCotfServerConnection, Fatal, "Failed to receive handshake response from server");
+			UE_LOGF(LogCotfServerConnection, Warning, "Failed to receive handshake response from server %ls", *Host);
+			Transport.Reset();
 			return;
 		}
 		bool bIsOk;
 		ResponsePayload << bIsOk;
 		if (!bIsOk)
 		{
-			UE_LOGF(LogCotfServerConnection, Fatal, "Couldn't handshake with server");
+			UE_LOGF(LogCotfServerConnection, Warning, "Server %ls refused the handshake", *Host);
+			Transport.Reset();
 			return;
 		}
 		FString ZenHostName;
@@ -275,8 +281,12 @@ private:
 			{
 				Transport->Disconnect();
 			}
-			Thread->Join();
-			Thread.Reset();
+			// No thread exists when the handshake failed in the constructor.
+			if (Thread)
+			{
+				Thread->Join();
+				Thread.Reset();
+			}
 		}
 	}
 
