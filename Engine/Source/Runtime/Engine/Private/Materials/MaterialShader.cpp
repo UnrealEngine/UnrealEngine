@@ -1209,7 +1209,13 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked, uint64 I
 
 #if WITH_EDITOR
 	const bool bIsSavingCooked = Ar.IsSaving() && Ar.IsCooking();
-	bIsCookedId = bLoadingCooked;
+	// Saving must not write to the id: material instances with identical shader map ids share one FMaterialShaderMap
+	// (GIdToMaterialShaderMap), so with multithreaded save the same id is saved by several packages at once while the
+	// game thread reads it. Saving also must not turn an id loaded from cooked data into an uncooked one.
+	if (!Ar.IsSaving())
+	{
+		bIsCookedId = bLoadingCooked;
+	}
 
 	if (!bIsSavingCooked && !bLoadingCooked)
 	{
@@ -1351,20 +1357,27 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked, uint64 I
 	}
 	else
 	{
+		// When saving cooked, the hash is computed into a local instead of being stored in the shared id.
+		uint64 SerializedCookedShaderMapContentHash = CookedShaderMapContentHash;
 		if (bIsSavingCooked)
 		{
 			checkf(InCookedShaderMapContentHash != 0u, TEXT("Invalid InCookedShaderMapContentHash has been given during cook."));
-			
+
 			FXxHash64Builder Hasher;
 			Hasher.Update(&InCookedShaderMapContentHash, sizeof(InCookedShaderMapContentHash));
 			Hasher.Update((uint8*)&QualityLevel, sizeof(QualityLevel));
 			Hasher.Update((uint8*)&FeatureLevel, sizeof(FeatureLevel));
 			LayoutParams.UpdateHash(Hasher);
 
-			CookedShaderMapContentHash = Hasher.Finalize().Hash;
+			SerializedCookedShaderMapContentHash = Hasher.Finalize().Hash;
 		}
-		
-		SERIALIZE_PROPERTY(Ar, CookedShaderMapContentHash);
+
+		SERIALIZE_PROPERTY_BLOCK(Ar, GET_MEMBER_NAME_ANSI_STRING_CHECKED(FMaterialShaderMapId, CookedShaderMapContentHash),
+			Ar << SerializedCookedShaderMapContentHash);
+		if (Ar.IsLoading())
+		{
+			CookedShaderMapContentHash = SerializedCookedShaderMapContentHash;
+		}
 	}
 #else
 	// Cooked so can assume this is valid
