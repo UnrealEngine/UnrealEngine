@@ -1360,14 +1360,14 @@ void FModelContextProtocolServerInitializeInstructionsTests::Define()
 		GetMutableDefault<UModelContextProtocolSettings>()->Instructions = MoveTemp(SavedUserInstructions);
 	});
 
-	It("must expose project and user instructions under Plugins", [this]()
+	It("must expose project and user instructions under AgenticWorkflows", [this]()
 	{
 		const UModelContextProtocolProjectSettings* ProjectSettings = GetDefault<UModelContextProtocolProjectSettings>();
 		const UModelContextProtocolSettings* UserSettings = GetDefault<UModelContextProtocolSettings>();
 		TestEqual("Project container", ProjectSettings->GetContainerName(), FName(TEXT("Project")));
 		TestEqual("User container", UserSettings->GetContainerName(), FName(TEXT("Editor")));
-		TestEqual("Project category", ProjectSettings->GetCategoryName(), FName(TEXT("Plugins")));
-		TestEqual("User category", UserSettings->GetCategoryName(), FName(TEXT("Plugins")));
+		TestEqual("Project category", ProjectSettings->GetCategoryName(), FName("AgenticWorkflows"));
+		TestEqual("User category", UserSettings->GetCategoryName(), FName("AgenticWorkflows"));
 		TestEqual("Shared section", ProjectSettings->GetSectionName(), UserSettings->GetSectionName());
 	});
 

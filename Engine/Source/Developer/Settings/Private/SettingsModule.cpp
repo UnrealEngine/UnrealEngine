@@ -103,6 +103,7 @@ public:
 		ProjectSettingsContainer->DescribeCategory("Editor", LOCTEXT("ProjectEditorCategoryName", "Editor"), LOCTEXT("ProjectEditorCategoryDescription", "Project settings specific to the editor"));
 		ProjectSettingsContainer->DescribeCategory("Platforms", LOCTEXT("ProjectPlatformsCategoryName", "Platforms"), LOCTEXT("ProjectPlatformsCategoryDescription", "Platform settings"));
 		ProjectSettingsContainer->DescribeCategory("Plugins", LOCTEXT("ProjectPluginsCategoryName", "Plugins"), LOCTEXT("ProjectPluginsCategoryDescription", "Plugins settings"));
+		ProjectSettingsContainer->DescribeCategory("AgenticWorkflows", LOCTEXT("ProjectAgenticWorkflowsCategoryName", "Agentic Workflows"), LOCTEXT("ProjectAgenticWorkflowsCategoryDescription", "Agentic workflow settings"));
 
 #if WITH_RELOAD
 		OnReloadHandle = FCoreUObjectDelegates::ReloadReinstancingCompleteDelegate.AddLambda([this] { ReinstancingComplete(); });

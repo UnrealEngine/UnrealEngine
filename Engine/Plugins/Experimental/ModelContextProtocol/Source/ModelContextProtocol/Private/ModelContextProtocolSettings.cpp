@@ -74,7 +74,7 @@ UModelContextProtocolSettings::UModelContextProtocolSettings()
 
 UModelContextProtocolProjectSettings::UModelContextProtocolProjectSettings()
 {
-	CategoryName = TEXT("Plugins");
+	CategoryName = "AgenticWorkflows";
 	SectionName = TEXT("Model Context Protocol");
 }
 
