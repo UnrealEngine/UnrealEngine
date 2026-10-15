@@ -11,6 +11,7 @@
 #include "MassEntityLLTProcessors.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Logging/LogScopedVerbosityOverride.h"
+#include "Tests/EnsureScope.h"
 
 #include "TestHarness.h"
 
@@ -166,6 +167,96 @@ struct FMassLLTProcessingPhasesFixture : FMassLLTEntityFixture
 			CompletionEvent->Wait();
 		}
 	}
+};
+
+//-----------------------------------------------------------------------------
+// Ensure counting
+//-----------------------------------------------------------------------------
+/** Re-arms the process's ensure sites before installing the handler, so a case can assert its ensure fired. */
+struct FEnsureSiteReArm
+{
+	/**
+	 * ensureMsgf latches per call site for the process, and Catch2 does not fix the order of the cases reaching a site.
+	 * Without the re-arm only whichever case ran first could observe its ensure, and the rest would assert against a count of zero.
+	 * ResetEnsureState reaches every site in the process, so a case elsewhere in MassTests that quietly relies on a latch can see its ensure fire.
+	 */
+	FEnsureSiteReArm()
+	{
+		ResetEnsureState();
+	}
+};
+
+/** FEnsureScope that re-arms the ensure sites, so a case can assert its count at a site an earlier case already tripped. */
+struct FReArmedEnsureScope : private FEnsureSiteReArm, public FEnsureScope
+{
+	using FEnsureScope::FEnsureScope;
+};
+
+/**
+ * Ensure filter for FEnsureScope's predicate constructor, for messages that carry formatted arguments the exact-message constructor cannot match.
+ * @param Fragment	Case-insensitive substring the ensure message must contain to be absorbed and counted.
+ * @return Predicate absorbing only ensures whose message contains Fragment.
+ */
+inline TFunction<bool(const FEnsureHandlerArgs&)> EnsureMessageContains(const TCHAR* Fragment)
+{
+	return [Fragment](const FEnsureHandlerArgs& Args)
+		{
+			return Args.Message != nullptr && FCString::Stristr(Args.Message, Fragment) != nullptr;
+		};
+}
+
+/**
+ * Per-message ensure tally for scopes that expect several distinct ensures.
+ * Feed MakeFilter() to an FEnsureScope.
+ * Ensures matching none of the fragments stay unabsorbed and fail the case.
+ * Must outlive the scope it filters.
+ */
+struct FEnsureTally
+{
+	/** @param InFragments	Case-insensitive message substrings to absorb and count, each required to outlive the tally. */
+	explicit FEnsureTally(std::initializer_list<const TCHAR*> InFragments)
+	{
+		for (const TCHAR* Fragment : InFragments)
+		{
+			Entries.Add({ Fragment, 0 });
+		}
+	}
+
+	/** @return Predicate counting each ensure against the first fragment its message contains. */
+	TFunction<bool(const FEnsureHandlerArgs&)> MakeFilter()
+	{
+		return [this](const FEnsureHandlerArgs& Args)
+			{
+				for (TPair<const TCHAR*, int32>& Entry : Entries)
+				{
+					if (Args.Message != nullptr && FCString::Stristr(Args.Message, Entry.Key) != nullptr)
+					{
+						++Entry.Value;
+						return true;
+					}
+				}
+				return false;
+			};
+	}
+
+	/** @return Ensures counted against Fragment, compared by content with the constructor's fragments; INDEX_NONE if it is not one of them. */
+	int32 GetCount(const TCHAR* Fragment) const
+	{
+		const TPair<const TCHAR*, int32>* Entry = Entries.FindByPredicate([Fragment](const TPair<const TCHAR*, int32>& Candidate)
+			{
+				return FCString::Strcmp(Candidate.Key, Fragment) == 0;
+			});
+		return Entry ? Entry->Value : INDEX_NONE;
+	}
+
+	/** @return Every fragment with its count, in constructor order. */
+	TConstArrayView<TPair<const TCHAR*, int32>> GetEntries() const
+	{
+		return Entries;
+	}
+
+private:
+	TArray<TPair<const TCHAR*, int32>> Entries;
 };
 
 } // namespace UE::Mass::LLT

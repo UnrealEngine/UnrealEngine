@@ -3,8 +3,10 @@
 #include "MassEntityLLTFixture.h"
 #include "MassEntityLLTTypes.h"
 #include "Mass/ArchetypeCompositionTypes.h"
+#include "StructUtils/SharedStruct.h"
 #include "StructUtils/StructUtilsTypes.h"
 #include "StructUtils/StructView.h"
+#include "Tests/EnsureScope.h"
 
 #include "TestHarness.h"
 
@@ -201,6 +203,108 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::SharedFragmentValues::M
 	REQUIRE(IntIndex != INDEX_NONE);
 	INFO("Index and type lookups address the same instance");
 	CHECK(SharedValues.GetMutableSharedFragmentView(IntIndex).GetMemory() == ByType.GetMemory());
+}
+
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::SharedFragmentValues::SortOrderIsTotal", "[Mass][Coverage][SharedFragmentValues]")
+{
+	const FSharedStruct SharedInt = FSharedStruct::Make<FTestSharedFragment_Int>(10);
+	const FSharedStruct SharedFloat = FSharedStruct::Make<FTestSharedFragment_Float>(1.f);
+	const FStructTypeSortOperator SortOperator;
+
+	INFO("A valid entry does not precede itself");
+	CHECK_FALSE(SortOperator(SharedInt, SharedInt));
+	INFO("A null entry does not precede itself");
+	CHECK_FALSE(SortOperator(FSharedStruct(), FSharedStruct()));
+	INFO("A null entry precedes a valid one");
+	CHECK(SortOperator(FSharedStruct(), SharedInt));
+	INFO("A valid entry does not precede a null one");
+	CHECK_FALSE(SortOperator(SharedInt, FSharedStruct()));
+	INFO("Two distinct types order strictly one way");
+	CHECK(SortOperator(SharedInt, SharedFloat) != SortOperator(SharedFloat, SharedInt));
+
+	// nulls cannot be added through Add, which checks validity, but FindFirstValid's lockstep walk relies on the operator gathering them at the front
+	TArray<FSharedStruct> WithNulls = { FSharedStruct(), SharedInt, FSharedStruct(), SharedFloat };
+	WithNulls.Sort(SortOperator);
+	INFO("Sorting gathers the first null at the front");
+	CHECK_FALSE(WithNulls[0].IsValid());
+	INFO("Sorting gathers the second null at the front");
+	CHECK_FALSE(WithNulls[1].IsValid());
+}
+
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::SharedFragmentValues::HasSameInstances", "[Mass][Coverage][SharedFragmentValues]")
+{
+	const FSharedStruct SharedTen = FSharedStruct::Make<FTestSharedFragment_Int>(10);
+
+	FMassArchetypeSharedFragmentValues A;
+	A.Add(SharedTen);
+
+	{
+		FMassArchetypeSharedFragmentValues SameInstance;
+		SameInstance.Add(SharedTen);
+		INFO("Same instance is the same instance");
+		CHECK(A.HasSameInstances(SameInstance));
+		INFO("Same instance is also the same value");
+		CHECK(A.HasSameValues(SameInstance));
+		INFO("Same instance hashes equal");
+		CHECK(A.IsEquivalent(SameInstance));
+	}
+
+	{
+		// a separate allocation holding identical data - the case that makes HasSameValues unusable as an identity test
+		FMassArchetypeSharedFragmentValues EqualValueOtherInstance;
+		EqualValueOtherInstance.Add(FSharedStruct::Make<FTestSharedFragment_Int>(10));
+		INFO("Distinct instance holding equal data is not the same instance");
+		CHECK_FALSE(A.HasSameInstances(EqualValueOtherInstance));
+		INFO("Distinct instance holding equal data is the same value");
+		CHECK(A.HasSameValues(EqualValueOtherInstance));
+	}
+
+	{
+		FMassArchetypeSharedFragmentValues DifferentValue;
+		DifferentValue.Add(FSharedStruct::Make<FTestSharedFragment_Int>(11));
+		INFO("Different value is not the same instance");
+		CHECK_FALSE(A.HasSameInstances(DifferentValue));
+		INFO("Different value is not the same value");
+		CHECK_FALSE(A.HasSameValues(DifferentValue));
+	}
+
+	{
+		FMassArchetypeSharedFragmentValues DifferentType;
+		DifferentType.Add(FConstSharedStruct::Make<FTestConstSharedFragment_Int>(10));
+		INFO("A different stored type is not the same instance");
+		CHECK_FALSE(A.HasSameInstances(DifferentType));
+	}
+
+	{
+		FMassArchetypeSharedFragmentValues Empty;
+		INFO("An empty value set is not the same instance");
+		CHECK_FALSE(A.HasSameInstances(Empty));
+		INFO("An empty value set matches itself");
+		CHECK(Empty.HasSameInstances(Empty));
+	}
+
+	{
+		// insertion order is an implementation detail, the canonical sorted order is what the comparison walks
+		const FSharedStruct SharedFloat = FSharedStruct::Make<FTestSharedFragment_Float>(1.f);
+		FMassArchetypeSharedFragmentValues Forward;
+		Forward.Add(SharedTen);
+		Forward.Add(SharedFloat);
+		FMassArchetypeSharedFragmentValues Reverse;
+		Reverse.Add(SharedFloat);
+		Reverse.Add(SharedTen);
+
+		{
+			// HasSameInstances' sortedness guard is a testableEnsureMsgf whose failure arm returns false
+			FEnsureScope EnsureScope;
+			INFO("Unsorted value sets are rejected rather than compared");
+			CHECK_FALSE(Forward.HasSameInstances(Reverse));
+		}
+
+		Forward.Sort();
+		Reverse.Sort();
+		INFO("Insertion order does not affect instance identity");
+		CHECK(Forward.HasSameInstances(Reverse));
+	}
 }
 
 } // namespace UE::Mass::LLT

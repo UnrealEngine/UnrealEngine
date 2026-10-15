@@ -12,6 +12,8 @@
 #include "Mass/ExecutionContext.h"
 #include "Mass/ObserverManager.h"
 #include "Algo/RandomShuffle.h"
+#include "StructUtils/SharedStruct.h"
+#include "Tests/EnsureScope.h"
 
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
@@ -924,6 +926,150 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Commands::AddElementsWithSharedFr
 		CHECK(EntityManager->DoesEntityHaveElement(Entity, FTestConstSharedFragment_Int::StaticStruct()));
 		INFO("Entity should have sparse");
 		CHECK(EntityManager->DoesEntityHaveElement(Entity, FTestFragment_SparseInt::StaticStruct()));
+	}
+}
+
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Commands::AddElementsWithSharedFragments::DistinctValueGroups", "[Mass][Commands][Debug]")
+{
+	constexpr int32 CountPerGroup = 3;
+	constexpr int32 GroupCount = 4;
+
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(IntsArchetype, CountPerGroup * GroupCount, Entities);
+
+	// one shared value per group, interleaved across entities so no group is contiguous in command order
+	TArray<FConstSharedStruct> GroupValues;
+	for (int32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)
+	{
+		GroupValues.Add(EntityManager->GetOrCreateConstSharedFragment(FTestConstSharedFragment_Int(GroupIndex)));
+	}
+
+	for (int32 EntityIndex = 0; EntityIndex < Entities.Num(); ++EntityIndex)
+	{
+		FMassArchetypeSharedFragmentValues SharedValues;
+		SharedValues.Add(GroupValues[EntityIndex % GroupCount]);
+		EntityManager->Defer().PushCommand<FMassCommandAddElementsWithSharedFragments<FTestFragment_Float>>(
+			Entities[EntityIndex], MoveTemp(SharedValues));
+	}
+
+	EntityManager->FlushCommands();
+
+	for (int32 EntityIndex = 0; EntityIndex < Entities.Num(); ++EntityIndex)
+	{
+		const FTestConstSharedFragment_Int* SharedFragment
+			= EntityManager->GetConstSharedFragmentDataPtr<FTestConstSharedFragment_Int>(Entities[EntityIndex]);
+		INFO("Entity received a const shared fragment");
+		REQUIRE(SharedFragment != nullptr);
+		INFO("Entity received the value its own command carried");
+		CHECK(SharedFragment->Value == EntityIndex % GroupCount);
+	}
+}
+
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Commands::SharedFragmentValuesMap::Identity", "[Mass][Commands][Debug]")
+{
+	const FSharedStruct SharedFloat = FSharedStruct::Make<FTestSharedFragment_Float>(1.f);
+
+	auto MakeSet = [&SharedFloat](const FSharedStruct& SecondValue)
+		{
+			FMassArchetypeSharedFragmentValues Values;
+			Values.Add(SharedFloat);
+			Values.Add(SecondValue);
+			Values.Sort();
+			return Values;
+		};
+
+	const FSharedStruct SharedOne = FSharedStruct::Make<FTestSharedFragment_Int>(1);
+	FMassArchetypeSharedFragmentValues First = MakeSet(SharedOne);
+	FMassArchetypeSharedFragmentValues Second = MakeSet(FSharedStruct::Make<FTestSharedFragment_Int>(1));
+	FMassArchetypeSharedFragmentValues FirstRepeated = MakeSet(SharedOne);
+
+	INFO("The two sets hold equal values");
+	CHECK(First.HasSameValues(Second));
+	INFO("The two sets hold distinct instances");
+	CHECK_FALSE(First.HasSameInstances(Second));
+
+	UE::Mass::TSharedFragmentValuesMap<int32> Map;
+	Map.FindOrAdd(MoveTemp(First)) = 1;
+	Map.FindOrAdd(MoveTemp(Second)) = 2;
+
+	INFO("Equal-valued but distinct instances get their own entries");
+	CHECK(Map.Num() == 2);
+	INFO("An equal-instance value set reuses its entry");
+	CHECK(Map.FindOrAdd(MoveTemp(FirstRepeated)) == 1);
+	INFO("An equal-instance value set adds no entry");
+	CHECK(Map.Num() == 2);
+}
+
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Commands::SharedFragmentValuesMap::UnsortedInput", "[Mass][Commands][Debug]")
+{
+	// unsorted value sets all hash to 0 via CalculateHash's ensure fallback and HasSameInstances rejects them outright,
+	// so every unsorted key lands in one bucket yet never matches an existing entry,
+	// the degeneration TSharedFragmentInstancesKeyFuncs documents for unsorted input
+	// both guards are testableEnsureMsgf with a recovering failure arm, so the scope only absorbs the ensures
+	FEnsureScope EnsureScope;
+
+	const FSharedStruct SharedFloat = FSharedStruct::Make<FTestSharedFragment_Float>(1.f);
+
+	auto MakeUnsortedSet = [&SharedFloat](const FSharedStruct& SecondValue)
+		{
+			FMassArchetypeSharedFragmentValues Values;
+			Values.Add(SharedFloat);
+			Values.Add(SecondValue);
+			return Values;
+		};
+
+	const FSharedStruct SharedOne = FSharedStruct::Make<FTestSharedFragment_Int>(1);
+	FMassArchetypeSharedFragmentValues First = MakeUnsortedSet(SharedOne);
+	FMassArchetypeSharedFragmentValues Second = MakeUnsortedSet(FSharedStruct::Make<FTestSharedFragment_Int>(2));
+	FMassArchetypeSharedFragmentValues FirstRepeated = MakeUnsortedSet(SharedOne);
+
+	INFO("Unsorted value sets share a bucket");
+	CHECK(GetTypeHash(First) == GetTypeHash(Second));
+
+	UE::Mass::TSharedFragmentValuesMap<int32> Map;
+	Map.FindOrAdd(MoveTemp(First)) = 1;
+	Map.FindOrAdd(MoveTemp(Second)) = 2;
+
+	INFO("Distinct value sets sharing a bucket get their own entries");
+	CHECK(Map.Num() == 2);
+	INFO("An unsorted value set never matches an existing entry");
+	CHECK(Map.FindOrAdd(MoveTemp(FirstRepeated)) != 1);
+	INFO("Every unsorted set got its own entry");
+	CHECK(Map.Num() == 3);
+}
+
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Commands::AddFragmentInstancesWithSharedFragments::DistinctValueGroups", "[Mass][Commands][Debug]")
+{
+	constexpr int32 CountPerGroup = 3;
+	constexpr int32 GroupCount = 4;
+
+	TArray<FMassEntityHandle> Entities;
+	EntityManager->BatchCreateEntities(IntsArchetype, CountPerGroup * GroupCount, Entities);
+
+	TArray<FConstSharedStruct> GroupValues;
+	for (int32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)
+	{
+		GroupValues.Add(EntityManager->GetOrCreateConstSharedFragment(FTestConstSharedFragment_Int(GroupIndex)));
+	}
+
+	// interleaved so no group is contiguous in command order, and each entity's fragment value identifies its own command
+	for (int32 EntityIndex = 0; EntityIndex < Entities.Num(); ++EntityIndex)
+	{
+		FMassArchetypeSharedFragmentValues SharedValues;
+		SharedValues.Add(GroupValues[EntityIndex % GroupCount]);
+		EntityManager->Defer().PushCommand<FMassCommandAddFragmentInstancesWithSharedFragments<FMassArchetypeSharedFragmentValues, FTestFragment_Float>>(
+			Entities[EntityIndex], MoveTemp(SharedValues), FTestFragment_Float(float(EntityIndex)));
+	}
+
+	EntityManager->FlushCommands();
+
+	for (int32 EntityIndex = 0; EntityIndex < Entities.Num(); ++EntityIndex)
+	{
+		const FMassEntityView EntityView(*EntityManager, Entities[EntityIndex]);
+		INFO("Entity received the shared value its own command carried");
+		CHECK(EntityView.GetConstSharedFragmentData<FTestConstSharedFragment_Int>().Value == EntityIndex % GroupCount);
+		INFO("Entity received the fragment value its own command carried");
+		CHECK(EntityView.GetFragmentData<FTestFragment_Float>().Value == float(EntityIndex));
 	}
 }
 

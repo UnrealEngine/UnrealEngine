@@ -9,7 +9,10 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Mass/PhaseCoordinator.h"
+#include "MassEntitySettings.h"
 #include "Misc/ScopeExit.h"
+#include "Tests/EnsureScope.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
@@ -39,6 +42,9 @@ struct FScopedBoolCVar
 		{
 			bPreviousValue = Variable->GetBool();
 			Variable->Set(bValue);
+			// a higher-priority setter (e.g. the command line) silently wins over SetByCode
+			INFO("The guarded console variable is expected to take the forced value");
+			CHECK(Variable->GetBool() == bValue);
 		}
 	}
 	~FScopedBoolCVar()
@@ -1674,6 +1680,55 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::SameP
 }
 
 /**
+ * A blocking execution (the processing queue on with EBlockMainThread::Yes, which is also the shape of every drained or followed-up request)
+ * runs the phase to completion inside the ExecutePhase call, and the coordinator promises the caller's completion event covers the phase's work.
+ * That promise is only worth anything if the event is resolvable the moment the call returns:
+ * a waiter that checks it right after (a chained request's signal, a same-tick test verification) must not need a worker thread to run first.
+ * Driven directly from the game thread rather than through the tick-task fixture, so nothing but the call itself can resolve the event.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::BlockingExecutionCompletesEventInline", "[Mass][ProcessingPhases]")
+{
+	FScopedBoolCVar ForcedProcessingQueue(TEXT("mass.UseProcessingQueue"), true);
+	FScopedBoolCVar ForcedFullyParallel(TEXT("mass.FullyParallel"), true);
+
+	// enough repetitions that a worker winning the sub-microsecond race on most of them still leaves the leak visible
+	constexpr int32 NumExecutions = 256;
+	int32 NumIncompleteOnReturn = 0;
+	int32 PrePhysicsEndCount = 0;
+
+	// a processor keeps the execution on the real processing-queue path rather than the empty-phase shortcut
+	PhasesConfig[int32(EMassProcessingPhase::PrePhysics)].ProcessorCDOs.Add(GetMutableDefault<UMassLLTStaticCounterProcessor>());
+	InitializePhaseManager();
+	PhaseManager->SetBlockMainThreadDuringProcessing(true);
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+	const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+	Coordinator.GetOnPhaseEnd(PrePhysicsHandle).AddLambda([&PrePhysicsEndCount](const float)
+		{
+			++PrePhysicsEndCount;
+		});
+
+	for (int32 ExecutionIndex = 0; ExecutionIndex < NumExecutions; ++ExecutionIndex)
+	{
+		const FGraphEventRef ExecutionEvent = FGraphEvent::CreateGraphEvent();
+		Coordinator.ExecutePhase(PrePhysicsHandle, DeltaTime, ExecutionEvent, ENamedThreads::GameThread);
+		// a task event closes synchronously here unless the call above chained something still pending into it
+		ExecutionEvent->DispatchSubsequents();
+		if (ExecutionEvent->IsComplete() == false)
+		{
+			++NumIncompleteOnReturn;
+			// hygiene: never leave the event dangling into the next execution or the next test
+			FTaskGraphInterface::Get().WaitUntilTaskCompletes(ExecutionEvent);
+		}
+	}
+
+	INFO("Every blocking execution is expected to have run the phase to completion within the call");
+	CHECK(PrePhysicsEndCount == NumExecutions);
+	INFO("A blocking execution's completion event is expected to be complete when ExecutePhase returns");
+	CHECK(NumIncompleteOnReturn == 0);
+}
+
+/**
  * ExecutePhaseDeferred is documented callable from any thread; every other call site in this suite is a
  * game-thread phase delegate. This one requests from a worker task, then drives the canonical phases and expects
  * the request to execute at the first boundary.
@@ -1705,6 +1760,683 @@ TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::Custo
 
 	INFO("A worker-thread request is expected to execute at the next boundary, once per request");
 	CHECK(UMassLLTStaticCounterProcessor::StaticCounter == TickIndex + 1);
+}
+
+/**
+ * The name-overrides-enum rule in one place.
+ * GetResolvedProcessingPhase maps a declared well-known name to its enum value (regardless of the configured ProcessingPhase)
+ * and any other name to MAX.
+ * AppendDeclaredProcessors matches on the declared name gated by the auto-register flag, deduplicating against seeds already present.
+ */
+TEST_CASE("Mass::ProcessingPhases::DeclaredPhaseResolution", "[Mass][ProcessingPhases]")
+{
+	UMassLLTProcessor_A* Processor = NewObject<UMassLLTProcessor_A>(GetTransientPackageAsObject());
+
+	INFO("With no declared name the configured enum is expected to resolve as-is");
+	CHECK(Processor->GetResolvedProcessingPhase() == EMassProcessingPhase::PrePhysics);
+
+	Processor->SetProcessingPhaseName(TEXT("DuringPhysics"));
+	INFO("A declared well-known name is expected to override the configured enum");
+	CHECK(Processor->GetResolvedProcessingPhase() == EMassProcessingPhase::DuringPhysics);
+
+	Processor->SetProcessingPhaseName(TEXT("LLTOnlyCustomPhase"));
+	INFO("A declared name that is not a well-known phase is expected to resolve to MAX");
+	CHECK(Processor->GetResolvedProcessingPhase() == EMassProcessingPhase::MAX);
+
+	Processor->SetProcessingPhaseName(TEXT("MAX"));
+	INFO("The MAX sentinel's own entry name is expected to resolve to MAX, not to a phase");
+	CHECK(Processor->GetResolvedProcessingPhase() == EMassProcessingPhase::MAX);
+
+	Processor->SetProcessingPhaseName(TEXT("LLTOnlyCustomPhase"));
+	const TArray<TObjectPtr<UMassProcessor>> CandidateCDOs = { Processor, nullptr };
+
+	UE::Mass::FPhaseDescriptor Descriptor;
+	Descriptor.Name = TEXT("LLTOnlyCustomPhase");
+	UE::Mass::Settings::AppendDeclaredProcessors(CandidateCDOs, Descriptor);
+	INFO("A non-auto-registering processor is expected to be left out of declared membership");
+	CHECK(Descriptor.SeedProcessors.Num() == 0);
+
+	Processor->SetAutoRegisterForTests(true);
+	UE::Mass::Settings::AppendDeclaredProcessors(CandidateCDOs, Descriptor);
+	INFO("An auto-registering processor declaring the descriptor's name is expected to get appended");
+	CHECK(Descriptor.SeedProcessors.Num() == 1);
+
+	UE::Mass::Settings::AppendDeclaredProcessors(CandidateCDOs, Descriptor);
+	INFO("Re-resolving against the same candidates is expected to not duplicate the seed");
+	CHECK(Descriptor.SeedProcessors.Num() == 1);
+
+	UE::Mass::FPhaseDescriptor OtherDescriptor;
+	OtherDescriptor.Name = TEXT("SomeOtherPhase");
+	UE::Mass::Settings::AppendDeclaredProcessors(CandidateCDOs, OtherDescriptor);
+	INFO("A descriptor whose name nothing declares is expected to stay seedless");
+	CHECK(OtherDescriptor.SeedProcessors.Num() == 0);
+}
+
+/**
+ * Declarative membership end to end:
+ * a CDO declaring a phase name (via the settings' processor list) joins the phase at RegisterDeclaredPhase without being named in the descriptor,
+ * and a later Initialize re-resolves the membership.
+ * After the declaration is withdrawn, the re-resolved phase runs empty, matching the settings-change cadence base phases get.
+ * Disabled: RegisterDeclaredPhase resolves through the settings' processor list,
+ * which UMassEntitySettings builds only after FCoreDelegates::OnPostEngineInit.
+ * This harness never broadcasts it, so AppendDeclaredProcessors ensures and appends nothing.
+ * System.Mass.ProcessingPhases.DeclaredMembershipRegistration in MassEntityTestSuite covers it.
+ */
+DISABLED_TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::DeclaredMembershipRegistration", "[Mass][ProcessingPhases]")
+{
+	static constexpr const TCHAR* DeclaredPhaseName = TEXT("LLTDeclaredCounterPhase");
+
+	InitializePhaseManager();
+	UMassLLTStaticCounterProcessor::StaticCounter = 0;
+
+	// route the counter CDO through the settings' processor list, the same table production processors are swept into
+	// SetShouldAutoRegisterWithGlobalList would persist the flag to DefaultMass.ini in editor builds
+	UMassLLTStaticCounterProcessor* CounterCDO = GetMutableDefault<UMassLLTStaticCounterProcessor>();
+	CounterCDO->SetProcessingPhaseName(DeclaredPhaseName);
+	CounterCDO->SetAutoRegisterForTests(true);
+	TArray<TObjectPtr<UMassProcessor>>& SettingsCDOs = GetMutableDefault<UMassEntitySettings>()->ProcessorCDOs;
+	const bool bAddedCounterCDOToSettings = (SettingsCDOs.Contains(CounterCDO) == false);
+	SettingsCDOs.AddUnique(CounterCDO);
+	ON_SCOPE_EXIT
+	{
+		CounterCDO->SetProcessingPhaseName(FName());
+		CounterCDO->SetAutoRegisterForTests(false);
+		if (bAddedCounterCDOToSettings)
+		{
+			GetMutableDefault<UMassEntitySettings>()->ProcessorCDOs.Remove(CounterCDO);
+		}
+	};
+
+	UE::Mass::FPhaseDescriptor Descriptor;
+	Descriptor.Name = DeclaredPhaseName;
+	const UE::Mass::FPhaseHandle DeclaredPhaseHandle = PhaseManager->RegisterDeclaredPhase(Descriptor);
+	INFO("Registering a declared phase is expected to succeed");
+	REQUIRE(DeclaredPhaseHandle.IsValid());
+
+	bool bHandleSurvivedReinitialize = false;
+	int32 CounterAfterFirstFrame = -1;
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		if (TickIndex == 0)
+		{
+			// between executions: withdraw the declaration and reinitialize - the re-resolution has to leave the phase registered but seedless
+			WaitForCompletion();
+			CounterAfterFirstFrame = UMassLLTStaticCounterProcessor::StaticCounter;
+			CounterCDO->SetAutoRegisterForTests(false);
+			PhaseManager->Initialize(*GetTransientPackageAsObject(), PhasesConfig);
+			bHandleSurvivedReinitialize = (PhaseManager->GetPhaseCoordinator().FindPhaseByName(DeclaredPhaseName) == DeclaredPhaseHandle);
+		}
+		Tick();
+		const FGraphEventArray Prerequisites = { CompletionEvent };
+		CompletionEvent = TGraphTask<FCustomPhaseTickTask>::CreateTask(&Prerequisites)
+			.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), DeclaredPhaseHandle, DeltaTime);
+	}
+	WaitForCompletion();
+
+	INFO("The declared CDO is expected to have run with the phase's first frame despite not being named in the descriptor");
+	CHECK(CounterAfterFirstFrame == 1);
+	INFO("The declared phase's handle is expected to survive reinitialization");
+	CHECK(bHandleSurvivedReinitialize);
+	INFO("After the declaration got withdrawn and the manager reinitialized, the phase is expected to have run empty");
+	CHECK(UMassLLTStaticCounterProcessor::StaticCounter == 1);
+}
+
+/**
+ * The manager's dynamic path applies the name-overrides-enum rule:
+ * a processor declaring a registered custom phase's name lands there and not in its configured (class-default) ProcessingPhase,
+ * and a declaration nothing registered is a diagnosed no-op rather than a silent fallback to the enum.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::DeclaredDynamicProcessorRouting", "[Mass][ProcessingPhases]")
+{
+	InitializePhaseManager();
+
+	UE::Mass::FPhaseDescriptor Descriptor;
+	Descriptor.Name = TEXT("LLTDeclaredRoutingPhase");
+	const UE::Mass::FPhaseHandle CustomPhaseHandle = PhaseManager->GetPhaseCoordinator().RegisterPhase(Descriptor);
+	INFO("Registering the routing test's custom phase is expected to succeed");
+	REQUIRE(CustomPhaseHandle.IsValid());
+
+	int32 DeclaredRunCount = 0;
+	TStrongObjectPtr<UMassLLTProcessor_A> DeclaredProcessor(NewObject<UMassLLTProcessor_A>(GetTransientPackageAsObject()));
+	DeclaredProcessor->ExecutionFunction = [&DeclaredRunCount](FMassEntityManager&, FMassExecutionContext&)
+	{
+		++DeclaredRunCount;
+	};
+	// ProcessingPhase stays at its class default (PrePhysics) on purpose - the declared name has to win
+	DeclaredProcessor->SetProcessingPhaseName(Descriptor.Name);
+	const bool bDeclaredRegisterAccepted = PhaseManager->RegisterDynamicProcessor(*DeclaredProcessor);
+
+	TStrongObjectPtr<UMassLLTProcessor_B> UnresolvableProcessor(NewObject<UMassLLTProcessor_B>(GetTransientPackageAsObject()));
+	UnresolvableProcessor->ExecutionFunction = [&DeclaredRunCount](FMassEntityManager&, FMassExecutionContext&)
+	{
+		++DeclaredRunCount;
+	};
+	UnresolvableProcessor->SetProcessingPhaseName(TEXT("LLTLateRegisteredPhase"));
+	bool bUnresolvableRegisterRejected = false;
+	{
+		// the unresolved declaration logs a production Warning, which is this step's PASS path
+		FExpectMassWarnings ExpectedUnresolvedWarning;
+		bUnresolvableRegisterRejected = (PhaseManager->RegisterDynamicProcessor(*UnresolvableProcessor) == false);
+	}
+
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		if (TickIndex == 1)
+		{
+			// between frames, the two unregister asymmetries:
+			// the declared processor's name is changed to something unregistered before its unregister (the record carries the removal),
+			// and the rejected processor's name is registered before its unregister,
+			// which finds no record and so is a warning-logged no-op rather than a forward into the coordinator's checkf
+			WaitForCompletion();
+			DeclaredProcessor->SetProcessingPhaseName(TEXT("LLTRenamedAwayPhase"));
+			PhaseManager->UnregisterDynamicProcessor(*DeclaredProcessor);
+
+			UE::Mass::FPhaseDescriptor LateDescriptor;
+			LateDescriptor.Name = TEXT("LLTLateRegisteredPhase");
+			PhaseManager->GetPhaseCoordinator().RegisterPhase(LateDescriptor);
+			{
+				FExpectMassWarnings ExpectedNoRegistrationWarning;
+				PhaseManager->UnregisterDynamicProcessor(*UnresolvableProcessor);
+			}
+		}
+		Tick();
+		// canonical phases run every frame, the custom phase on frames 1 and 2
+		// a processor misrouted to PrePhysics would overshoot the expected count, and one surviving its unregister would too
+		if (TickIndex >= 1)
+		{
+			const FGraphEventArray Prerequisites = { CompletionEvent };
+			CompletionEvent = TGraphTask<FCustomPhaseTickTask>::CreateTask(&Prerequisites)
+				.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), CustomPhaseHandle, DeltaTime);
+		}
+	}
+	WaitForCompletion();
+
+	INFO("Registering the name-declaring processor is expected to report acceptance");
+	CHECK(bDeclaredRegisterAccepted);
+	INFO("Registering a processor declaring an unregistered phase is expected to report rejection");
+	CHECK(bUnresolvableRegisterRejected);
+	INFO("The name-declaring processor is expected to have run with the custom phase only - once, not once per canonical frame");
+	CHECK(DeclaredRunCount == 1);
+}
+
+/**
+ * SetPhaseSeedProcessors replaces an appended phase's seeds wholesale between executions:
+ * a seedless phase picks up a seed and runs it, a subsequent replacement with an empty set silences it again,
+ * and the primitive rejects base phases and invalid handles.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::SetPhaseSeedProcessors", "[Mass][ProcessingPhases]")
+{
+	InitializePhaseManager();
+	UMassLLTStaticCounterProcessor::StaticCounter = 0;
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+	UE::Mass::FPhaseDescriptor Descriptor;
+	Descriptor.Name = TEXT("LLTSeedSwapPhase");
+	const UE::Mass::FPhaseHandle CustomPhaseHandle = Coordinator.RegisterPhase(Descriptor);
+	INFO("Registering the seed-swap test's custom phase is expected to succeed");
+	REQUIRE(CustomPhaseHandle.IsValid());
+
+	bool bBasePhaseRejected = false;
+	bool bInvalidHandleRejected = false;
+	{
+		// both rejections are testableEnsureMsgf guards whose failure arm returns false
+		// the scope only absorbs the ensures
+		FEnsureScope EnsureScope;
+		bBasePhaseRejected = (Coordinator.SetPhaseSeedProcessors(Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics), {}) == false);
+		bInvalidHandleRejected = (Coordinator.SetPhaseSeedProcessors(UE::Mass::FPhaseHandle(), {}) == false);
+	}
+
+	int32 CounterAfterSeedlessFrame = -1;
+	int32 CounterAfterSeededFrame = -1;
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		// the seed swaps below have to land between executions
+		WaitForCompletion();
+		if (TickIndex == 0)
+		{
+			CounterAfterSeedlessFrame = UMassLLTStaticCounterProcessor::StaticCounter;
+			UMassProcessor* CounterCDO = GetMutableDefault<UMassLLTStaticCounterProcessor>();
+			Coordinator.SetPhaseSeedProcessors(CustomPhaseHandle, MakeArrayView(&CounterCDO, 1));
+		}
+		else if (TickIndex == 1)
+		{
+			CounterAfterSeededFrame = UMassLLTStaticCounterProcessor::StaticCounter;
+			Coordinator.SetPhaseSeedProcessors(CustomPhaseHandle, {});
+		}
+		Tick();
+		const FGraphEventArray Prerequisites = { CompletionEvent };
+		CompletionEvent = TGraphTask<FCustomPhaseTickTask>::CreateTask(&Prerequisites)
+			.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), CustomPhaseHandle, DeltaTime);
+	}
+	WaitForCompletion();
+
+	INFO("Replacing a base phase's seeds is expected to get rejected");
+	CHECK(bBasePhaseRejected);
+	INFO("Replacing seeds through an invalid handle is expected to get rejected");
+	CHECK(bInvalidHandleRejected);
+	INFO("The phase is expected to have run its first frame seedless");
+	CHECK(CounterAfterSeedlessFrame == 0);
+	INFO("The replacement seed is expected to have run with the following frame");
+	CHECK(CounterAfterSeededFrame == 1);
+	INFO("Replacing the seeds with an empty set is expected to silence the phase again");
+	CHECK(UMassLLTStaticCounterProcessor::StaticCounter == 1);
+}
+
+/**
+ * The dynamic-processor path applies the same per-world execution-flags filter the seed path gets:
+ * a processor whose flags exclude the owner's execution mode never joins the graph (logged, not asserted),
+ * and unregistering it afterwards is a quiet no-op instead of the not-found checkf.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::DynamicProcessorExecutionFlagsFilter", "[Mass][ProcessingPhases]")
+{
+	// an owner without a world resolves to EProcessorExecutionFlags::All, which no processor's flags can be excluded from
+	// pinning Standalone gives the filter a net mode that excludes server-only processors
+	PhaseManager = MakeShareable(new FMassLLTProcessingPhaseManager(EProcessorExecutionFlags::Standalone));
+	InitializePhaseManager();
+
+	int32 RunCount = 0;
+	TStrongObjectPtr<UMassLLTProcessor_A> ServerOnlyProcessor(NewObject<UMassLLTProcessor_A>(GetTransientPackageAsObject()));
+	ServerOnlyProcessor->ExecutionFunction = [&RunCount](FMassEntityManager&, FMassExecutionContext&)
+	{
+		++RunCount;
+	};
+	ServerOnlyProcessor->SetExecutionFlags(EProcessorExecutionFlags::Server);
+
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+	const UE::Mass::FPhaseHandle PrePhysicsHandle = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+	Coordinator.RegisterDynamicProcessor(*ServerOnlyProcessor, PrePhysicsHandle);
+
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		if (TickIndex == 0)
+		{
+			// the filtered registration was applied with the previous frame's first phase
+			// the unregister queued here takes the quiet-no-op path when the next frame drains it
+			WaitForCompletion();
+			Coordinator.UnregisterDynamicProcessor(*ServerOnlyProcessor, PrePhysicsHandle);
+		}
+		Tick();
+	}
+	WaitForCompletion();
+
+	INFO("A dynamic processor whose execution flags exclude the owner's execution mode is expected to never run");
+	CHECK(RunCount == 0);
+	// the run count alone cannot distinguish the registration-time filter from the graph build's own flag gate
+	// staying uninitialized is what only the former delivers
+	INFO("The filtered processor is expected to have been left uninitialized, not just unscheduled");
+	CHECK_FALSE(ServerOnlyProcessor->IsInitialized());
+}
+
+/**
+ * Concurrency groups, formation and execution: RegisterPhaseGroup merges appended phases into one executable slot.
+ * Executing the group's handle runs every member's processors and broadcasts every member's events in member order at the group's start and boundary.
+ * Each formation rule rejects with an invalid handle, grouped members refuse ordering edges and standalone execution,
+ * and a deferred request naming a member discards quietly.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::PhaseGroupFormationAndExecution", "[Mass][ProcessingPhases]")
+{
+	// pinned so the event-order assertion covers the feature's own path (queue + OnParallelExecutionDone), whatever the ambient CVar state
+	FScopedBoolCVar ForcedProcessingQueue(TEXT("mass.UseProcessingQueue"), true);
+	FScopedBoolCVar ForcedFullyParallel(TEXT("mass.FullyParallel"), true);
+
+	// canonical phases run empty - only the group under test hosts processors
+	InitializePhaseManager();
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+
+	int32 RunCountA = 0;
+	int32 RunCountB = 0;
+	TArray<FName> FirstExecutionEvents;
+
+	TStrongObjectPtr<UMassLLTProcessor_A> ProcessorA(NewObject<UMassLLTProcessor_A>(GetTransientPackageAsObject()));
+	ProcessorA->ExecutionFunction = [&RunCountA](FMassEntityManager&, FMassExecutionContext&) { ++RunCountA; };
+	TStrongObjectPtr<UMassLLTProcessor_B> ProcessorB(NewObject<UMassLLTProcessor_B>(GetTransientPackageAsObject()));
+	ProcessorB->ExecutionFunction = [&RunCountB](FMassEntityManager&, FMassExecutionContext&) { ++RunCountB; };
+
+	// the counting processors register as dynamics: seeds get runtime-copied at graph build, and a copy
+	// does not carry the test's ExecutionFunction
+	UE::Mass::FPhaseDescriptor DescriptorA;
+	DescriptorA.Name = TEXT("LLTGroupMemberA");
+	const UE::Mass::FPhaseHandle MemberA = Coordinator.RegisterPhase(DescriptorA);
+	Coordinator.RegisterDynamicProcessor(*ProcessorA, MemberA);
+
+	UE::Mass::FPhaseDescriptor DescriptorB;
+	DescriptorB.Name = TEXT("LLTGroupMemberB");
+	const UE::Mass::FPhaseHandle MemberB = Coordinator.RegisterPhase(DescriptorB);
+	Coordinator.RegisterDynamicProcessor(*ProcessorB, MemberB);
+
+	UE::Mass::FPhaseDescriptor LoneDescriptor;
+	LoneDescriptor.Name = TEXT("LLTGroupLonePhase");
+	const UE::Mass::FPhaseHandle LonePhase = Coordinator.RegisterPhase(LoneDescriptor);
+
+	UE::Mass::FPhaseDescriptor SingleThreadedDescriptor;
+	SingleThreadedDescriptor.Name = TEXT("LLTGroupSingleThreaded");
+	SingleThreadedDescriptor.bRunInParallelMode = false;
+	const UE::Mass::FPhaseHandle SingleThreadedPhase = Coordinator.RegisterPhase(SingleThreadedDescriptor);
+
+	UE::Mass::FPhaseDescriptor ContractualFlushDescriptor;
+	ContractualFlushDescriptor.Name = TEXT("LLTGroupContractualFlush");
+	ContractualFlushDescriptor.bBoundaryFlushIsContractual = true;
+	const UE::Mass::FPhaseHandle ContractualFlushPhase = Coordinator.RegisterPhase(ContractualFlushDescriptor);
+
+	UE::Mass::FPhaseDescriptor CustomHostDescriptor;
+	CustomHostDescriptor.Name = TEXT("LLTGroupCustomHost");
+	CustomHostDescriptor.GroupClass = UMassCompositeProcessor::StaticClass();
+	const UE::Mass::FPhaseHandle CustomHostPhase = Coordinator.RegisterPhase(CustomHostDescriptor);
+
+	// two phases seeding the same exact class, for the cross-member collision rule, never executed
+	UE::Mass::FPhaseDescriptor CollidingDescriptor;
+	CollidingDescriptor.Name = TEXT("LLTGroupSeedCollision");
+	CollidingDescriptor.SeedProcessors.Add(NewObject<UMassLLTProcessor_C>(GetTransientPackageAsObject()));
+	const UE::Mass::FPhaseHandle CollidingPhase = Coordinator.RegisterPhase(CollidingDescriptor);
+	UE::Mass::FPhaseDescriptor SecondCollidingDescriptor;
+	SecondCollidingDescriptor.Name = TEXT("LLTGroupSeedCollisionPeer");
+	SecondCollidingDescriptor.SeedProcessors.Add(NewObject<UMassLLTProcessor_C>(GetTransientPackageAsObject()));
+	const UE::Mass::FPhaseHandle SecondCollidingPhase = Coordinator.RegisterPhase(SecondCollidingDescriptor);
+
+	Coordinator.GetOnPhaseStart(MemberA).AddLambda([&FirstExecutionEvents](const float) { FirstExecutionEvents.Add(TEXT("A_start")); });
+	Coordinator.GetOnPhaseStart(MemberB).AddLambda([&FirstExecutionEvents](const float) { FirstExecutionEvents.Add(TEXT("B_start")); });
+	Coordinator.GetOnPhaseEnd(MemberA).AddLambda([&FirstExecutionEvents](const float) { FirstExecutionEvents.Add(TEXT("A_end")); });
+	Coordinator.GetOnPhaseEnd(MemberB).AddLambda([&FirstExecutionEvents](const float) { FirstExecutionEvents.Add(TEXT("B_end")); });
+
+	// every rejection below is a testableEnsureMsgf whose failure arm returns false or an invalid handle
+	// each must report
+	FEnsureTally Rejections({
+		TEXT("base phases cannot join groups"),
+		TEXT("is registered single-threaded"),
+		TEXT("declares its boundary flush contractual"),
+		TEXT("registered a custom host class"),
+		TEXT("carries ordering edges"),
+		TEXT("duplicate member handle"),
+		TEXT("already belongs to a group"),
+		TEXT("groups cannot nest"),
+		TEXT("appears in two members"),
+		TEXT("grouped phases carry no ordering edges"),
+		TEXT("belongs to a group and executes only through it")
+	});
+	bool bBasePhaseMemberRejected = false;
+	bool bSingleThreadedMemberRejected = false;
+	bool bContractualFlushMemberRejected = false;
+	bool bCustomHostMemberRejected = false;
+	bool bDuplicateMemberRejected = false;
+	bool bSeedClassCollisionRejected = false;
+	bool bEdgeCarryingMemberRejected = false;
+	bool bEdgeSubjectMemberRejected = false;
+	{
+		FReArmedEnsureScope EnsureScope(Rejections.MakeFilter());
+		const UE::Mass::FPhaseHandle BasePhase = Coordinator.GetPhaseHandle(EMassProcessingPhase::PrePhysics);
+		bBasePhaseMemberRejected = (Coordinator.RegisterPhaseGroup({ BasePhase }, TEXT("LLTGroupOfBase")).IsValid() == false);
+		bSingleThreadedMemberRejected =
+			(Coordinator.RegisterPhaseGroup({ SingleThreadedPhase }, TEXT("LLTGroupOfSingleThreaded")).IsValid() == false);
+		bContractualFlushMemberRejected =
+			(Coordinator.RegisterPhaseGroup({ ContractualFlushPhase }, TEXT("LLTGroupOfContractual")).IsValid() == false);
+		bCustomHostMemberRejected =
+			(Coordinator.RegisterPhaseGroup({ CustomHostPhase }, TEXT("LLTGroupOfCustomHosts")).IsValid() == false);
+		bDuplicateMemberRejected =
+			(Coordinator.RegisterPhaseGroup({ MemberA, MemberA }, TEXT("LLTGroupOfDuplicates")).IsValid() == false);
+		bSeedClassCollisionRejected =
+			(Coordinator.RegisterPhaseGroup({ CollidingPhase, SecondCollidingPhase }, TEXT("LLTGroupOfCollisions")).IsValid() == false);
+
+		// an edge in either direction blocks membership
+		// removed after each check so the real formation succeeds
+		// MemberA anchors an edge (caught by its own edge lists), MemberB subjects one (caught by the reverse scan over the other slots' lists)
+		Coordinator.AddPhaseOrdering(LonePhase, UE::Mass::EPhaseOrdering::After, MemberA);
+		bEdgeCarryingMemberRejected = (Coordinator.RegisterPhaseGroup({ MemberA }, TEXT("LLTGroupOfAnchors")).IsValid() == false);
+		Coordinator.RemovePhaseOrdering(LonePhase, UE::Mass::EPhaseOrdering::After, MemberA);
+		Coordinator.AddPhaseOrdering(MemberB, UE::Mass::EPhaseOrdering::After, LonePhase);
+		bEdgeSubjectMemberRejected = (Coordinator.RegisterPhaseGroup({ MemberB }, TEXT("LLTGroupOfSubjects")).IsValid() == false);
+		Coordinator.RemovePhaseOrdering(MemberB, UE::Mass::EPhaseOrdering::After, LonePhase);
+	}
+
+	const UE::Mass::FPhaseHandle GroupHandle = Coordinator.RegisterPhaseGroup({ MemberA, MemberB }, TEXT("LLTGroup"));
+	INFO("Forming a group of two appended phases is expected to succeed");
+	REQUIRE(GroupHandle.IsValid());
+	const bool bGroupHandleIsGroup = Coordinator.IsGroupHandle(GroupHandle);
+	// the group's own event leads the members' at both boundaries: starts precede the graph, ends follow the flush
+	Coordinator.GetOnPhaseStart(GroupHandle).AddLambda([&FirstExecutionEvents](const float) { FirstExecutionEvents.Add(TEXT("Group_start")); });
+	Coordinator.GetOnPhaseEnd(GroupHandle).AddLambda([&FirstExecutionEvents](const float) { FirstExecutionEvents.Add(TEXT("Group_end")); });
+
+	const bool bOwningGroupQueryable = (Coordinator.GetOwningGroup(MemberA) == GroupHandle)
+		&& (Coordinator.GetOwningGroup(LonePhase).IsValid() == false)
+		&& (Coordinator.GetOwningGroup(GroupHandle).IsValid() == false);
+
+	bool bDoubleMembershipRejected = false;
+	bool bNestedGroupRejected = false;
+	bool bGroupedOrderingRejected = false;
+	bool bGroupedSubjectOrderingRejected = false;
+	{
+		FReArmedEnsureScope EnsureScope(Rejections.MakeFilter());
+		bDoubleMembershipRejected = (Coordinator.RegisterPhaseGroup({ MemberA }, TEXT("LLTSecondGroup")).IsValid() == false);
+		bNestedGroupRejected = (Coordinator.RegisterPhaseGroup({ GroupHandle }, TEXT("LLTGroupOfGroups")).IsValid() == false);
+		bGroupedOrderingRejected = (Coordinator.AddPhaseOrdering(LonePhase, UE::Mass::EPhaseOrdering::After, MemberA) == false);
+		bGroupedSubjectOrderingRejected = (Coordinator.AddPhaseOrdering(MemberA, UE::Mass::EPhaseOrdering::After, LonePhase) == false);
+	}
+
+#if WITH_MASSENTITY_DEBUG
+	const int32 QuietDiscardsBefore = Coordinator.DebugGetNumQuietRequestDiscards();
+	int32 QuietDiscardsAfter = 0;
+#endif
+	// discards quietly at the next boundary
+	// the standalone rejection below is the loud, direct-call variant
+	Coordinator.ExecutePhaseDeferred(MemberA);
+
+	for (int32 Index = 0; Index <= 2; ++Index)
+	{
+		Tick();
+		const FGraphEventArray Prerequisites = { CompletionEvent };
+		CompletionEvent = TGraphTask<FCustomPhaseTickTask>::CreateTask(&Prerequisites)
+			.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), GroupHandle, DeltaTime);
+		if (TickIndex == 1)
+		{
+			WaitForCompletion();
+			// the loud rejection: a member executes only through its group
+			FReArmedEnsureScope EnsureScope(Rejections.MakeFilter());
+			const FGraphEventRef MemberEvent = FGraphEvent::CreateGraphEvent();
+			Coordinator.ExecutePhase(MemberA, DeltaTime, MemberEvent, ENamedThreads::GameThread);
+			MemberEvent->DispatchSubsequents();
+#if WITH_MASSENTITY_DEBUG
+			QuietDiscardsAfter = Coordinator.DebugGetNumQuietRequestDiscards();
+#endif
+		}
+	}
+	WaitForCompletion();
+
+	for (const TPair<const TCHAR*, int32>& Rejection : Rejections.GetEntries())
+	{
+		INFO("Expected to report: " << TCHAR_TO_UTF8(Rejection.Key));
+		CHECK(Rejection.Value > 0);
+	}
+	INFO("The formation's handle is expected to name a group");
+	CHECK(bGroupHandleIsGroup);
+	INFO("A base phase is expected to get rejected as a member");
+	CHECK(bBasePhaseMemberRejected);
+	INFO("A single-threaded phase is expected to get rejected as a member");
+	CHECK(bSingleThreadedMemberRejected);
+	INFO("A phase declaring its boundary flush contractual is expected to get rejected as a member");
+	CHECK(bContractualFlushMemberRejected);
+	INFO("A phase registered with a custom host class is expected to get rejected as a member");
+	CHECK(bCustomHostMemberRejected);
+	INFO("GetOwningGroup is expected to answer the member direction and nothing else");
+	CHECK(bOwningGroupQueryable);
+	INFO("A phase carrying ordering edges is expected to get rejected as a member");
+	CHECK(bEdgeCarryingMemberRejected);
+	INFO("A phase subjecting an ordering edge is expected to get rejected as a member");
+	CHECK(bEdgeSubjectMemberRejected);
+	INFO("A duplicated member handle is expected to get rejected");
+	CHECK(bDuplicateMemberRejected);
+	INFO("A phase already in a group is expected to get rejected by a second formation");
+	CHECK(bDoubleMembershipRejected);
+	INFO("A group is expected to get rejected as a member of another group");
+	CHECK(bNestedGroupRejected);
+	INFO("Members seeding the same exact processor class are expected to get rejected");
+	CHECK(bSeedClassCollisionRejected);
+	INFO("An ordering edge with a grouped anchor is expected to get rejected");
+	CHECK(bGroupedOrderingRejected);
+	INFO("An ordering edge with a grouped subject is expected to get rejected");
+	CHECK(bGroupedSubjectOrderingRejected);
+	INFO("Member A's processor is expected to have run once per group execution");
+	CHECK(RunCountA == 3);
+	INFO("Member B's processor is expected to have run once per group execution");
+	CHECK(RunCountB == 3);
+	INFO("Each of the three group executions is expected to broadcast the group's and both members' events");
+	CHECK(FirstExecutionEvents.Num() == 18);
+	if (FirstExecutionEvents.Num() >= 6)
+	{
+		const FString FirstSix = JoinNames(TConstArrayView<FName>(FirstExecutionEvents.GetData(), 6));
+		INFO("Member events are expected in member order, the group's own event leading at both boundaries");
+		CHECK(FirstSix == FString(TEXT("Group_start, A_start, B_start, Group_end, A_end, B_end")));
+	}
+#if WITH_MASSENTITY_DEBUG
+	INFO("A deferred request naming a grouped member is expected to discard quietly");
+	CHECK(QuietDiscardsAfter == QuietDiscardsBefore + 1);
+#endif
+}
+
+/**
+ * Concurrency groups, membership lifecycle: a dynamic processor registered with a member executes through the group's graph.
+ * A member removed from the group returns to standalone execution with a fresh graph while the group keeps running the rest.
+ * AddPhaseToGroup routes the rejoined member back through the group's graph.
+ * Dissolving the group tombstones its slot and frees every member.
+ */
+TEST_CASE_METHOD(FMassLLTProcessingPhasesFixture, "Mass::ProcessingPhases::PhaseGroupMembershipLifecycle", "[Mass][ProcessingPhases]")
+{
+	// pinned for the same reason as the formation test: the covered execution branch must not depend on ambient CVar state
+	FScopedBoolCVar ForcedProcessingQueue(TEXT("mass.UseProcessingQueue"), true);
+	FScopedBoolCVar ForcedFullyParallel(TEXT("mass.FullyParallel"), true);
+
+	InitializePhaseManager();
+	UE::Mass::FPhaseCoordinator& Coordinator = PhaseManager->GetPhaseCoordinator();
+
+	int32 RunCountA = 0;
+	int32 RunCountB = 0;
+	int32 DynamicRunCount = 0;
+
+	TStrongObjectPtr<UMassLLTProcessor_A> ProcessorA(NewObject<UMassLLTProcessor_A>(GetTransientPackageAsObject()));
+	ProcessorA->ExecutionFunction = [&RunCountA](FMassEntityManager&, FMassExecutionContext&) { ++RunCountA; };
+	TStrongObjectPtr<UMassLLTProcessor_B> ProcessorB(NewObject<UMassLLTProcessor_B>(GetTransientPackageAsObject()));
+	ProcessorB->ExecutionFunction = [&RunCountB](FMassEntityManager&, FMassExecutionContext&) { ++RunCountB; };
+
+	// dynamics rather than seeds: a seed's runtime copy would not carry the test's ExecutionFunction
+	UE::Mass::FPhaseDescriptor DescriptorA;
+	DescriptorA.Name = TEXT("LLTLifecycleMemberA");
+	const UE::Mass::FPhaseHandle MemberA = Coordinator.RegisterPhase(DescriptorA);
+	Coordinator.RegisterDynamicProcessor(*ProcessorA, MemberA);
+
+	UE::Mass::FPhaseDescriptor DescriptorB;
+	DescriptorB.Name = TEXT("LLTLifecycleMemberB");
+	const UE::Mass::FPhaseHandle MemberB = Coordinator.RegisterPhase(DescriptorB);
+	Coordinator.RegisterDynamicProcessor(*ProcessorB, MemberB);
+
+	const UE::Mass::FPhaseHandle GroupHandle = Coordinator.RegisterPhaseGroup({ MemberA, MemberB }, TEXT("LLTLifecycleGroup"));
+	INFO("Forming the lifecycle group is expected to succeed");
+	REQUIRE(GroupHandle.IsValid());
+	UMassLLTStaticCounterProcessor::StaticCounter = 0;
+
+	// registered with the member, has to execute through the group's graph
+	TStrongObjectPtr<UMassLLTProcessor_C> DynamicProcessor(NewObject<UMassLLTProcessor_C>(GetTransientPackageAsObject()));
+	DynamicProcessor->ExecutionFunction = [&DynamicRunCount](FMassEntityManager&, FMassExecutionContext&) { ++DynamicRunCount; };
+	Coordinator.RegisterDynamicProcessor(*DynamicProcessor, MemberA);
+
+	int32 RunCountBWhenRemoved = 0;
+	int32 RunCountBAtRejoin = 0;
+	bool bMemberRemoved = false;
+	bool bMemberRejoined = false;
+	bool bDoubleJoinRejected = false;
+	bool bGroupDissolved = false;
+	bool bGroupHandleDeadAfterDissolve = false;
+	bool bMemberListReflectsRejoin = false;
+	bool bFreedMemberAcceptsOrdering = false;
+
+	auto DispatchPhase = [this](const UE::Mass::FPhaseHandle Phase)
+		{
+			const FGraphEventArray Prerequisites = { CompletionEvent };
+			CompletionEvent = TGraphTask<FCustomPhaseTickTask>::CreateTask(&Prerequisites)
+				.ConstructAndDispatchWhenReady(PhaseManager.ToSharedRef(), Phase, DeltaTime);
+		};
+
+	for (int32 Index = 0; Index <= 4; ++Index)
+	{
+		Tick();
+		if (TickIndex == 1)
+		{
+			WaitForCompletion();
+			bMemberRemoved = Coordinator.RemovePhaseFromGroup(GroupHandle, MemberB);
+			RunCountBWhenRemoved = RunCountB;
+			// replacing a grouped member's seeds has to reach the group's graph - the one that executes them
+			Coordinator.SetPhaseSeedProcessors(MemberA, { NewObject<UMassLLTStaticCounterProcessor>(GetTransientPackageAsObject()) });
+		}
+		if (TickIndex == 2)
+		{
+			WaitForCompletion();
+			RunCountBAtRejoin = RunCountB;
+			bMemberRejoined = Coordinator.AddPhaseToGroup(GroupHandle, MemberB);
+			// a testableEnsureMsgf whose failure arm returns false
+			// the scope only absorbs the ensure
+			FEnsureScope EnsureScope;
+			bDoubleJoinRejected = (Coordinator.AddPhaseToGroup(GroupHandle, MemberA) == false);
+		}
+		if (Coordinator.IsGroupHandle(GroupHandle))
+		{
+			DispatchPhase(GroupHandle);
+		}
+		// the freed member drives itself only on the removal frame - it rejoins the group the frame after
+		if (TickIndex == 1 && bMemberRemoved)
+		{
+			DispatchPhase(MemberB);
+		}
+		if (TickIndex == 3)
+		{
+			WaitForCompletion();
+#if WITH_MASSENTITY_DEBUG
+			// pre-dissolve evidence the accessor can actually fail on: both members are back after B's rejoin
+			bMemberListReflectsRejoin = (Coordinator.DebugGetGroupMemberIndices(GroupHandle).Num() == 2);
+#else
+			bMemberListReflectsRejoin = true;
+#endif
+			bGroupDissolved = Coordinator.UnregisterPhaseGroup(GroupHandle);
+			bGroupHandleDeadAfterDissolve = (Coordinator.IsValidHandle(GroupHandle) == false);
+			// the only direct evidence a member was freed rather than merely unreachable
+			// removed at once so the post-dissolve standalone dispatches below stay unchained
+			bFreedMemberAcceptsOrdering = Coordinator.AddPhaseOrdering(MemberB, UE::Mass::EPhaseOrdering::After, MemberA);
+			Coordinator.RemovePhaseOrdering(MemberB, UE::Mass::EPhaseOrdering::After, MemberA);
+			// both members standalone again - one more execution each
+			DispatchPhase(MemberA);
+			DispatchPhase(MemberB);
+		}
+	}
+	WaitForCompletion();
+
+	INFO("Removing a member from the group is expected to succeed");
+	CHECK(bMemberRemoved);
+	INFO("Rejoining the removed member via AddPhaseToGroup is expected to succeed");
+	CHECK(bMemberRejoined);
+	INFO("AddPhaseToGroup is expected to reject a phase that is already a member");
+	CHECK(bDoubleJoinRejected);
+	INFO("Dissolving the group is expected to succeed");
+	CHECK(bGroupDissolved);
+	INFO("The dissolved group's handle is expected to fail validation");
+	CHECK(bGroupHandleDeadAfterDissolve);
+	INFO("The group is expected to report both members again ahead of the dissolve");
+	CHECK(bMemberListReflectsRejoin);
+	INFO("A freed member is expected to accept ordering edges again");
+	CHECK(bFreedMemberAcceptsOrdering);
+	// tick 0 runs the group with A and B
+	// tick 1 removes B then runs the group (A only, replaced seed) plus B standalone
+	// tick 2 rejoins B and runs the group with both
+	// tick 3 runs the group with both once more, then dissolves and runs both members standalone
+	INFO("Member A's processor is expected to have run every tick - through the group, then standalone");
+	CHECK(RunCountA == 5);
+	INFO("Member B's processor is expected to have run every tick - grouped, standalone, regrouped, standalone");
+	CHECK(RunCountB == 5);
+	INFO("Member B is expected to have run through the group before its removal");
+	CHECK(RunCountBWhenRemoved == 1);
+	// B's post-rejoin executions have no standalone dispatch to come from, since a grouped member's direct execution is rejected,
+	// so the increments past this count are evidence the rejoined member ran through the group
+	INFO("Member B is expected to have run twice by the time it rejoins");
+	CHECK(RunCountBAtRejoin == 2);
+	INFO("The member-registered dynamic processor is expected to have run with every group and post-group member execution");
+	CHECK(DynamicRunCount == 5);
+	INFO("A grouped member's replaced seed is expected to execute through the group, then standalone after the dissolve");
+	CHECK(UMassLLTStaticCounterProcessor::StaticCounter == 4);
 }
 
 } // namespace UE::Mass::LLT

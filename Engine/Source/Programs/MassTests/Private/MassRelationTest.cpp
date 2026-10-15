@@ -100,25 +100,6 @@ struct FMassLLTRelationFixture : FMassLLTEntityFixture
 	}
 };
 
-/** Re-arms the process's ensure sites before installing the handler, so a case can assert its ensure fired. */
-struct FEnsureSiteReArm
-{
-	// ensureMsgf latches per call site for the process. Several cases here reach the same sites and Catch2 does not fix
-	// their order, so without the re-arm only whichever ran first could observe its ensure and the rest would assert
-	// against a count of zero. ResetEnsureState reaches every site in the process, not only this file's, so a case
-	// elsewhere in MassTests that quietly relies on a latch can now see its ensure fire.
-	FEnsureSiteReArm()
-	{
-		ResetEnsureState();
-	}
-};
-
-/** FEnsureScope that re-arms the ensure sites, so a case can assert its count at a site an earlier case already tripped. */
-struct FReArmedEnsureScope : private FEnsureSiteReArm, public FEnsureScope
-{
-	using FEnsureScope::FEnsureScope;
-};
-
 //-----------------------------------------------------------------------------
 // Symmetric cleanup fixture - overrides TweakRelation
 //-----------------------------------------------------------------------------

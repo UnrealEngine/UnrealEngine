@@ -1662,6 +1662,73 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Observer::SharedFragment::BatchAd
 	CHECK(AffectedEntities.Num() == Entities.Num());
 }
 
+// Replacing a const shared fragment value reaches the type's Remove and Add observers by default and no observer when the swap is Silent.
+// Both modes still see the type genuinely entering and leaving the entity.
+TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Observer::ConstSharedFragment::SwapNotification", "[Mass][Observer]")
+{
+	TArray<FMassEntityHandle> AddedEntities;
+	TArray<FMassEntityHandle> RemovedEntities;
+	UMassLLTProcessorBase* AddObserver = NewTestProcessor<UMassLLTProcessorBase>(EntityManager);
+	AddObserver->EntityQuery.AddConstSharedRequirement<FTestConstSharedFragment_Int>();
+	AddObserver->ForEachEntityChunkExecutionFunction = [&AddedEntities](FMassExecutionContext& Context)
+	{
+		AddedEntities.Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
+	};
+	UMassLLTProcessorBase* RemoveObserver = NewTestProcessor<UMassLLTProcessorBase>(EntityManager);
+	RemoveObserver->EntityQuery.AddConstSharedRequirement<FTestConstSharedFragment_Int>();
+	RemoveObserver->ForEachEntityChunkExecutionFunction = [&RemovedEntities](FMassExecutionContext& Context)
+	{
+		RemovedEntities.Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
+	};
+
+	FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+	ObserverManager.AddObserverInstance(FTestConstSharedFragment_Int::StaticStruct(), EMassObservedOperationFlags::Add, AddObserver);
+	ObserverManager.AddObserverInstance(FTestConstSharedFragment_Int::StaticStruct(), EMassObservedOperationFlags::Remove, RemoveObserver);
+
+	const FMassEntityHandle Entity = EntityManager->CreateEntity(IntsArchetype);
+	const FConstSharedStruct FirstValue = EntityManager->GetOrCreateConstSharedFragment(FTestConstSharedFragment_Int(1));
+	const FConstSharedStruct SecondValue = EntityManager->GetOrCreateConstSharedFragment(FTestConstSharedFragment_Int(2));
+	const FConstSharedStruct ThirdValue = EntityManager->GetOrCreateConstSharedFragment(FTestConstSharedFragment_Int(3));
+
+	INFO("Adding the missing fragment type succeeds");
+	CHECK(EntityManager->SwapConstSharedFragmentForEntity(Entity, FirstValue));
+	INFO("The type entering the entity notifies the Add observer");
+	CHECK(AddedEntities.Num() == 1);
+	INFO("The type entering the entity does not notify the Remove observer");
+	CHECK(RemovedEntities.Num() == 0);
+
+	INFO("Swapping the value succeeds");
+	CHECK(EntityManager->SwapConstSharedFragmentForEntity(Entity, SecondValue));
+	INFO("A default swap notifies the Remove observer");
+	CHECK(RemovedEntities.Num() == 1);
+	INFO("A default swap notifies the Add observer");
+	CHECK(AddedEntities.Num() == 2);
+	const FTestConstSharedFragment_Int* SwappedValue = EntityManager->GetConstSharedFragmentDataPtr<FTestConstSharedFragment_Int>(Entity);
+	INFO("The entity keeps a fragment of the swapped type");
+	REQUIRE(SwappedValue != nullptr);
+	INFO("The entity holds the swapped value");
+	CHECK(SwappedValue->Value == 2);
+
+	INFO("Silently swapping the value succeeds");
+	CHECK(EntityManager->SwapConstSharedFragmentForEntity(Entity, ThirdValue, EMassSharedFragmentSwapNotification::Silent));
+	INFO("A silent swap does not notify the Remove observer");
+	CHECK(RemovedEntities.Num() == 1);
+	INFO("A silent swap does not notify the Add observer");
+	CHECK(AddedEntities.Num() == 2);
+	SwappedValue = EntityManager->GetConstSharedFragmentDataPtr<FTestConstSharedFragment_Int>(Entity);
+	INFO("The entity keeps a fragment of the silently swapped type");
+	REQUIRE(SwappedValue != nullptr);
+	INFO("The entity holds the silently swapped value");
+	CHECK(SwappedValue->Value == 3);
+
+	INFO("Removing the fragment type succeeds");
+	CHECK(EntityManager->RemoveConstSharedFragmentFromEntity(Entity, FTestConstSharedFragment_Int::StaticStruct()));
+	INFO("The type leaving the entity notifies the Remove observer");
+	CHECK(RemovedEntities.Num() == 2);
+	INFO("The type leaving the entity does not notify the Add observer");
+	CHECK(AddedEntities.Num() == 2);
+}
+
 } // namespace UE::Mass::LLT
 
 UE_ENABLE_OPTIMIZATION_SHIP
