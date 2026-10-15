@@ -1365,6 +1365,7 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 	uint3 TriIndices;
 	FReconstructedVoxelData VoxelData = (FReconstructedVoxelData)0;
 
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
 	BRANCH
 	if (Cluster.bVoxel)
 	{
@@ -1380,6 +1381,7 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 		TriIndices = VoxelData.VertIndex;
 	}
 	else
+#endif // PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
 	{
 		TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
 	}
@@ -1452,6 +1454,7 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 	FVertexFactoryInterpolantsVSToPS Interpolants;
 	FMaterialPixelParameters Result = FetchNaniteMaterialPixelParameters(PrimitiveData, InstanceData, InstanceDynamicData, Transforms, NaniteView, Verts, Cluster, Barycentrics, Interpolants, SvPosition);
 
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
 	BRANCH
 	if (Cluster.bVoxel)
 	{
@@ -1467,6 +1470,7 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 		WorldGeoNormal = normalize(mul((float3x3)WorldToObject4x3(), LocalNormal));
 	}
 	else
+#endif // PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
 	{
 		WorldGeoNormal = normalize(cross(Verts[2].PointWorld - Verts[0].PointWorld, Verts[1].PointWorld - Verts[0].PointWorld));
 	}
