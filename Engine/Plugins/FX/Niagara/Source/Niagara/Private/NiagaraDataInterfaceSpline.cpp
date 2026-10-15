@@ -698,9 +698,18 @@ USplineComponent* UNiagaraDataInterfaceSpline::ResolveSplineComponent(FNiagaraSy
 	// Attach parent
 	if (bTryAttachParent && SystemInstance)
 	{
-		if (USceneComponent* AttachComp = SystemInstance->GetAttachComponent())
+		if (USceneComponent* OwnerComponent = SystemInstance->GetAttachComponent())
 		{
-			if (AActor* Owner = AttachComp->GetAttachmentRootActor())
+			for (USceneComponent* Current=OwnerComponent; Current; Current=Current->GetAttachParent())
+			{
+				USplineComponent* SplineComponent = Cast<USplineComponent>(Current);
+				if (::IsValid(SplineComponent))
+				{
+					return SplineComponent;
+				}
+			}
+
+			if (AActor* Owner = OwnerComponent->GetAttachmentRootActor())
 			{
 				return Owner->FindComponentByClass<USplineComponent>();
 			}
