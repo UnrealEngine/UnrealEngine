@@ -826,9 +826,11 @@ void UAnimBlueprintGeneratedClass::LinkFunctionsToDefaultObjectNodes(UObject* De
 					}
 				}
 
-				for(int32 InputPropertyIndex = 0; InputPropertyIndex < FoundFunction->InputPropertyData.Num(); ++InputPropertyIndex)
+				for(FAnimBlueprintFunction::FInputPropertyData& InputPropertyData : FoundFunction->InputPropertyData)
 				{
-					FoundFunction->InputPropertyData[InputPropertyIndex].ClassProperty = FindPropertyByName(FoundFunction->InputPropertyData[InputPropertyIndex].Name);
+					// The compiler only creates a class property for an input that is connected in the graph. Its reserved name
+					// keeps an unconnected input from resolving to another property with the input's name, e.g. a native member.
+					InputPropertyData.ClassProperty = FindPropertyByName(FAnimBlueprintFunction::GetInputPropertyName(FoundFunction->Name, InputPropertyData.Name));
 				}
 			}
 		}

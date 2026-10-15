@@ -5,6 +5,11 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimClassInterface)
 
+FName FAnimBlueprintFunction::GetInputPropertyName(FName InFunctionName, FName InInputName)
+{
+	return FName(*FString::Printf(TEXT("__LinkedInput_%s_%s"), *InFunctionName.ToString(), *InInputName.ToString()));
+}
+
 const IAnimClassInterface* IAnimClassInterface::GetRootClass() const
 {
 	auto GetSuperClassInterface = [](const IAnimClassInterface* InClass) -> const IAnimClassInterface*

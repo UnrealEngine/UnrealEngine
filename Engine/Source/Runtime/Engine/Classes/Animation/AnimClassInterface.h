@@ -52,6 +52,12 @@ struct FAnimBlueprintFunction
 		return Name == InFunction.Name;
 	}
 
+	/**
+	 * Get the name of the class property that stores an input of a function. It is reserved, so that an input never
+	 * resolves to another property with the same name, such as a native member or the same input of another function.
+	 */
+	static ENGINE_API FName GetInputPropertyName(FName InFunctionName, FName InInputName);
+
 	/** The name of the function */
 	UPROPERTY()
 	FName Name;

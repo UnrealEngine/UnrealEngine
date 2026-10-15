@@ -2,6 +2,7 @@
 
 #include "AnimGraphNode_LinkedInputPose.h"
 #include "AnimBlueprintExtension_LinkedInputPose.h"
+#include "Animation/AnimClassInterface.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "GraphEditorSettings.h"
 #include "BlueprintActionFilter.h"
@@ -50,8 +51,8 @@ void UAnimGraphNode_LinkedInputPose::CreateClassVariablesFromBlueprint(IAnimBlue
 			UEdGraphPin* Pin = FindPin(InName, EGPD_Output);
 			if(Pin && Pin->LinkedTo.Num() > 0)
 			{
-				// create properties for 'local' linked input pose pins
-				FProperty* NewLinkedInputPoseProperty = InCreationContext.CreateVariable(InName, InPinType);
+				// create properties for 'local' linked input pose pins. These run on the source graphs, so the graph name is the function name.
+				FProperty* NewLinkedInputPoseProperty = InCreationContext.CreateVariable(FAnimBlueprintFunction::GetInputPropertyName(GetGraph()->GetFName(), InName), InPinType);
 				if(NewLinkedInputPoseProperty)
 				{
 					NewLinkedInputPoseProperty->SetPropertyFlags(CPF_BlueprintReadOnly);
@@ -63,14 +64,18 @@ void UAnimGraphNode_LinkedInputPose::CreateClassVariablesFromBlueprint(IAnimBlue
 
 void UAnimGraphNode_LinkedInputPose::ExpandNode(class FKismetCompilerContext& InCompilerContext, UEdGraph* InSourceGraph)
 {
-	IterateFunctionParameters([this, &InCompilerContext](const FName& InName, FEdGraphPinType InPinType)
+	// This node is an expanded copy, so take the function name from the source node, like OnCopyTermDefaultsToDefaultObject
+	const UAnimGraphNode_LinkedInputPose* TrueNode = InCompilerContext.MessageLog.FindSourceObjectTypeChecked<UAnimGraphNode_LinkedInputPose>(this);
+	const FName FunctionName = TrueNode->GetGraph()->GetFName();
+
+	IterateFunctionParameters([this, &InCompilerContext, FunctionName](const FName& InName, FEdGraphPinType InPinType)
 	{
 		if(!UAnimationGraphSchema::IsPosePin(InPinType))
 		{
 			if(InCompilerContext.bIsFullCompile)
 			{
 				// Find the property we created in CreateClassVariablesFromBlueprint()
-				FProperty* LinkedInputPoseProperty = FindFProperty<FProperty>(InCompilerContext.NewClass, InName);
+				FProperty* LinkedInputPoseProperty = FindFProperty<FProperty>(InCompilerContext.NewClass, FAnimBlueprintFunction::GetInputPropertyName(FunctionName, InName));
 				if(LinkedInputPoseProperty)
 				{
 					UEdGraphPin* Pin = FindPin(InName, EGPD_Output);
