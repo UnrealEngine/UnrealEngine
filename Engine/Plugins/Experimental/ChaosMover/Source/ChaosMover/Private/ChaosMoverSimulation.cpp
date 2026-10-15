@@ -137,6 +137,7 @@ void UChaosMoverSimulation::Init(const FInitParams& InitParams)
 	ActuationConstraintHandle = InitParams.ActuationConstraintHandle;
 	ActuationConstraintEndPointParticleHandle = InitParams.ActuationConstraintEndPointParticleHandle;
 	PhysicsObject = InitParams.PhysicsObject;
+	ControlledParticleProxyHandle.Set(Chaos::FPhysicsObjectInterface::GetProxy({ &PhysicsObject, 1 }));
 	Solver = InitParams.Solver;
 	World = InitParams.World;
 	bIsUsingAsyncPhysics = InitParams.bIsUsingAsyncPhysics;
@@ -259,6 +260,7 @@ FString UChaosMoverSimulation::DescribeNetContext() const
 
 void UChaosMoverSimulation::Deinit()
 {
+	ControlledParticleProxyHandle.Reset();
 	bInitialized = false;
 
 	OnDeinit();
@@ -1269,6 +1271,10 @@ void UChaosMoverSimulation::OnMovementModeChanged(const FMovementModeChangedEven
 
 Chaos::FPBDRigidParticleHandle* UChaosMoverSimulation::GetControlledParticle() const
 {
+	if (!ControlledParticleProxyHandle.IsValid())
+	{
+		return nullptr;
+	}
 	Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
 	if (Interface.AreAllValid({ &PhysicsObject, 1 }))
 	{

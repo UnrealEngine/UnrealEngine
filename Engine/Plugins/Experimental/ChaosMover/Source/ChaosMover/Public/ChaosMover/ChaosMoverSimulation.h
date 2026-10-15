@@ -258,6 +258,10 @@ protected:
 
 	// Controlled physics object
 	Chaos::FConstPhysicsObjectHandle PhysicsObject = nullptr;
+	// Proxy handle for the controlled particle, kept for teardown safety: holds a shared ref to the
+	// proxy timestamp so GetControlledParticle() can detect proxy destruction without going through
+	// the proxy's own SyncTimestamp (which may be null mid-teardown).
+	Chaos::FPhysicsProxyHandle ControlledParticleProxyHandle;
 
 	// Character ground constraint, specifically for moving on ground like characters
 	Chaos::FCharacterGroundConstraintHandle* CharacterGroundConstraintHandle = nullptr;
