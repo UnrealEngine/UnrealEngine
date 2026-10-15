@@ -62,10 +62,10 @@ BEGIN_DEFINE_SPEC(
 
 	// Creates a scratch prefab through the subsystem itself; the returned Prefab is null on failure.
 	// The caller asserts via ExpectNoException and cleans up with DeleteScratchPrefab.
-	FPrefabInfo CreateScratchPrefab()
+	FSceneGraphPrefabInfo CreateScratchPrefab()
 	{
 		check(RaisedErrors.IsValid());
-		FPrefabInfo Info;
+		FSceneGraphPrefabInfo Info;
 		const FString AssetName = UniqueAssetName();
 		RaisedErrors->CaptureErrorsIn([this, &Info, &AssetName]()
 		{
@@ -80,7 +80,7 @@ BEGIN_DEFINE_SPEC(
 	UBaseEntity* PlaceScratchEntity(TSubclassOf<UBaseEntity> EntityClass, UBaseEntity* ParentEntity = nullptr)
 	{
 		check(RaisedErrors.IsValid());
-		FEntityInfo Placed;
+		FSceneGraphEntityInfo Placed;
 		RaisedErrors->CaptureErrorsIn([this, &Placed, &EntityClass, ParentEntity]()
 		{
 			Placed = Subsystem->CreateEntity(
@@ -104,9 +104,9 @@ BEGIN_DEFINE_SPEC(
 	void DeleteScratchEntitiesIfPlaced(const TArray<UBaseEntity*>& Entities)
 	{
 		check(RaisedErrors.IsValid());
-		TArray<FEntityInfo> Placed;
+		TArray<FSceneGraphEntityInfo> Placed;
 		RaisedErrors->CaptureErrorsIn([this, &Placed]() { Placed = Subsystem->FindEntities(); });
-		for (const FEntityInfo& Info : Placed)
+		for (const FSceneGraphEntityInfo& Info : Placed)
 		{
 			if (Entities.Contains(Info.Entity.Get()))
 			{
@@ -126,9 +126,9 @@ BEGIN_DEFINE_SPEC(
 			return Found;
 		}
 		check(RaisedErrors.IsValid());
-		TArray<FEntityInfo> Placed;
+		TArray<FSceneGraphEntityInfo> Placed;
 		RaisedErrors->CaptureErrorsIn([this, &Placed]() { Placed = Subsystem->FindEntities(); });
-		for (const FEntityInfo& Info : Placed)
+		for (const FSceneGraphEntityInfo& Info : Placed)
 		{
 			if (Info.EntityClass.Get() == EntityClass.Get())
 			{
@@ -193,7 +193,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 	{
 		It(TEXT("Creates an empty prefab with a generated class and a root entity"), [this]()
 		{
-			const FPrefabInfo Info = CreateScratchPrefab();
+			const FSceneGraphPrefabInfo Info = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Info.Prefab); };
 			ExpectNoException();
 			TestNotNull(TEXT("A prefab asset was created"), Info.Prefab.Get());
@@ -211,7 +211,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 		{
 			// Another prefab's generated class is the entity class a creator most often derives from,
 			// and unlike a native class it is guaranteed not to be the entity base.
-			const FPrefabInfo Base = CreateScratchPrefab();
+			const FSceneGraphPrefabInfo Base = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Base.Prefab); };
 			ExpectNoException();
 			if (!Base.Prefab || !Base.GeneratedClass)
@@ -219,7 +219,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 				return;
 			}
 
-			FPrefabInfo Derived;
+			FSceneGraphPrefabInfo Derived;
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Derived.Prefab); };
 			const FString AssetName = UniqueAssetName();
 			RaisedErrors->CaptureErrorsIn([this, &Derived, &AssetName, &Base]()
@@ -236,7 +236,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 		{
 			// simulation_entity is hidden but is what the editor's Simulation Prefab factory derives from,
 			// so it is the one hidden class the parent-class rule lets through.
-			FPrefabInfo Info;
+			FSceneGraphPrefabInfo Info;
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Info.Prefab); };
 			const FString AssetName = UniqueAssetName();
 			RaisedErrors->CaptureErrorsIn([this, &Info, &AssetName]()
@@ -323,7 +323,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 
 		It(TEXT("Raises rather than overwriting an asset that already exists"), [this]()
 		{
-			const FPrefabInfo Info = CreateScratchPrefab();
+			const FSceneGraphPrefabInfo Info = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Info.Prefab); };
 			ExpectNoException();
 			if (!Info.Prefab)
@@ -346,7 +346,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			// The sources have to be siblings of one another, which two entities placed at the root are.
 			UBaseEntity* First = PlaceScratchEntity(verse::entity::StaticClass());
 			UBaseEntity* Second = PlaceScratchEntity(verse::entity::StaticClass());
-			FPrefabInfo Info;
+			FSceneGraphPrefabInfo Info;
 			ON_SCOPE_EXIT
 			{
 				// A successful conversion leaves an instance standing in for the sources, so cleanup
@@ -448,7 +448,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 	{
 		It(TEXT("Lists an unsaved prefab by a case-insensitive substring of its name, with its registry row"), [this]()
 		{
-			const FPrefabInfo Created = CreateScratchPrefab();
+			const FSceneGraphPrefabInfo Created = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Created.Prefab); };
 			ExpectNoException();
 			if (!Created.Prefab)
@@ -475,7 +475,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 
 		It(TEXT("Marks a prefab deriving from another prefab, naming the base prefab's class"), [this]()
 		{
-			const FPrefabInfo Base = CreateScratchPrefab();
+			const FSceneGraphPrefabInfo Base = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Base.Prefab); };
 			ExpectNoException();
 			if (!Base.Prefab || !Base.GeneratedClass)
@@ -483,7 +483,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 				return;
 			}
 
-			FPrefabInfo Derived;
+			FSceneGraphPrefabInfo Derived;
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Derived.Prefab); };
 			const FString AssetName = UniqueAssetName();
 			RaisedErrors->CaptureErrorsIn([this, &Derived, &AssetName, &Base]()
@@ -509,7 +509,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 
 		It(TEXT("Counts matches past MaxResults and reports the cap as partial coverage"), [this]()
 		{
-			const FPrefabInfo Created = CreateScratchPrefab();
+			const FSceneGraphPrefabInfo Created = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Created.Prefab); };
 			ExpectNoException();
 			if (!Created.Prefab)
@@ -531,7 +531,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 	{
 		It(TEXT("Reads a prefab's handles back"), [this]()
 		{
-			const FPrefabInfo Created = CreateScratchPrefab();
+			const FSceneGraphPrefabInfo Created = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Created.Prefab); };
 			ExpectNoException();
 			if (!Created.Prefab)
@@ -539,7 +539,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 				return;
 			}
 
-			FPrefabInfo Read;
+			FSceneGraphPrefabInfo Read;
 			RaisedErrors->CaptureErrorsIn([this, &Read, &Created]() { Read = Subsystem->GetPrefab(Created.Prefab); });
 			ExpectNoException();
 			TestSamePtr(TEXT("Same prefab"), Read.Prefab.Get(), Created.Prefab.Get());
@@ -557,7 +557,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 	{
 		It(TEXT("Resolves an entity in a prefab's contents back to the prefab"), [this]()
 		{
-			const FPrefabInfo Created = CreateScratchPrefab();
+			const FSceneGraphPrefabInfo Created = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Created.Prefab); };
 			ExpectNoException();
 			if (!Created.Prefab || !Created.RootEntity)
@@ -565,7 +565,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 				return;
 			}
 
-			FPrefabInfo Resolved;
+			FSceneGraphPrefabInfo Resolved;
 			RaisedErrors->CaptureErrorsIn([this, &Resolved, &Created]()
 			{
 				Resolved = Subsystem->GetPrefabForEntity(Created.RootEntity);
@@ -594,7 +594,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 	{
 		It(TEXT("Walks from a derived prefab to its base prefab and ends at the native entity class"), [this]()
 		{
-			const FPrefabInfo Base = CreateScratchPrefab();
+			const FSceneGraphPrefabInfo Base = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Base.Prefab); };
 			ExpectNoException();
 			if (!Base.Prefab || !Base.GeneratedClass)
@@ -602,7 +602,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 				return;
 			}
 
-			FPrefabInfo Derived;
+			FSceneGraphPrefabInfo Derived;
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Derived.Prefab); };
 			const FString AssetName = UniqueAssetName();
 			RaisedErrors->CaptureErrorsIn([this, &Derived, &AssetName, &Base]()
@@ -647,7 +647,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 	{
 		It(TEXT("Recompiles a prefab, leaving it usable"), [this]()
 		{
-			const FPrefabInfo Created = CreateScratchPrefab();
+			const FSceneGraphPrefabInfo Created = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Created.Prefab); };
 			ExpectNoException();
 			if (!Created.Prefab)
@@ -660,7 +660,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 
 			// Recompiling reinstances the generated class, so the prefab is re-read rather than the
 			// pre-compile handles being reused.
-			FPrefabInfo Read;
+			FSceneGraphPrefabInfo Read;
 			RaisedErrors->CaptureErrorsIn([this, &Read, &Created]() { Read = Subsystem->GetPrefab(Created.Prefab); });
 			ExpectNoException();
 			TestNotNull(TEXT("The prefab still has a generated class"), Read.GeneratedClass.Get());
@@ -677,7 +677,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 	{
 		It(TEXT("Resets a placed prefab instance, leaving it in the scene"), [this]()
 		{
-			const FPrefabInfo Prefab = CreateScratchPrefab();
+			const FSceneGraphPrefabInfo Prefab = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Prefab.Prefab); };
 			ExpectNoException();
 			if (!Prefab.Prefab || !Prefab.GeneratedClass)
@@ -707,7 +707,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 		{
 			// The prefab template's root is an archetype. It reads as a prefab instance root whenever the
 			// prefab derives from another prefab, so the refusal rests on the template check.
-			const FPrefabInfo Base = CreateScratchPrefab();
+			const FSceneGraphPrefabInfo Base = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Base.Prefab); };
 			ExpectNoException();
 			if (!Base.Prefab || !Base.GeneratedClass)
@@ -715,7 +715,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 				return;
 			}
 
-			FPrefabInfo Derived;
+			FSceneGraphPrefabInfo Derived;
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Derived.Prefab); };
 			const FString AssetName = UniqueAssetName();
 			RaisedErrors->CaptureErrorsIn([this, &Derived, &AssetName, &Base]()
@@ -752,7 +752,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 	{
 		It(TEXT("Detaches a placed prefab instance, leaving an entity that comes from no prefab"), [this]()
 		{
-			const FPrefabInfo Prefab = CreateScratchPrefab();
+			const FSceneGraphPrefabInfo Prefab = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Prefab.Prefab); };
 			ExpectNoException();
 			if (!Prefab.Prefab || !Prefab.GeneratedClass)
@@ -767,7 +767,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 			}
 
 			// A successful break recreates the entity, so the detached one is what gets cleaned up.
-			FEntityInfo Broken;
+			FSceneGraphEntityInfo Broken;
 			ON_SCOPE_EXIT { DeleteScratchEntity(Broken.Entity ? Broken.Entity.Get() : Instance); };
 			RaisedErrors->CaptureErrorsIn([this, &Broken, Instance]()
 			{
@@ -780,7 +780,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 				return;
 			}
 			// The break swaps the prefab's generated class for the plain entity base; reporting the class
-			// is why this hands back an FEntityInfo rather than the entity alone.
+			// is why this hands back an FSceneGraphEntityInfo rather than the entity alone.
 			TestSamePtr(TEXT("The entity is no longer of the prefab's class"),
 				Broken.EntityClass.Get(), verse::entity::StaticClass());
 
@@ -796,7 +796,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 		It(TEXT("Raises on a prefab's own contents rather than a placed instance"), [this]()
 		{
 			// Breaking a prefab template's root would recreate it, rewriting the asset's own contents.
-			const FPrefabInfo Base = CreateScratchPrefab();
+			const FSceneGraphPrefabInfo Base = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Base.Prefab); };
 			ExpectNoException();
 			if (!Base.Prefab || !Base.GeneratedClass)
@@ -804,7 +804,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 				return;
 			}
 
-			FPrefabInfo Derived;
+			FSceneGraphPrefabInfo Derived;
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Derived.Prefab); };
 			const FString AssetName = UniqueAssetName();
 			RaisedErrors->CaptureErrorsIn([this, &Derived, &AssetName, &Base]()
@@ -841,7 +841,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 	{
 		It(TEXT("Reports well-formed changes for a placed prefab instance"), [this]()
 		{
-			const FPrefabInfo Prefab = CreateScratchPrefab();
+			const FSceneGraphPrefabInfo Prefab = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Prefab.Prefab); };
 			ExpectNoException();
 			if (!Prefab.Prefab || !Prefab.GeneratedClass)
@@ -858,13 +858,13 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 
 			// Placing an instance sets its name and transform, so whether anything is recorded is the
 			// engine's business; what is asserted is that every reported entry is usable.
-			TArray<FPrefabOverride> Overrides;
+			TArray<FSceneGraphPrefabOverride> Overrides;
 			RaisedErrors->CaptureErrorsIn([this, &Overrides, Instance]()
 			{
 				Overrides = Subsystem->GetPrefabOverrides(Instance);
 			});
 			ExpectNoException();
-			for (const FPrefabOverride& Override : Overrides)
+			for (const FSceneGraphPrefabOverride& Override : Overrides)
 			{
 				TestNotNull(TEXT("The change names the object it was recorded on"), Override.Object.Get());
 				TestFalse(TEXT("The change names a property"), Override.PropertyName.IsEmpty());
@@ -878,7 +878,7 @@ void FSceneGraphEditorSubsystemPrefabSpec::Define()
 
 		It(TEXT("Raises on a prefab's own contents rather than a placed instance"), [this]()
 		{
-			const FPrefabInfo Created = CreateScratchPrefab();
+			const FSceneGraphPrefabInfo Created = CreateScratchPrefab();
 			ON_SCOPE_EXIT { DeleteScratchPrefab(Created.Prefab); };
 			ExpectNoException();
 			if (!Created.Prefab || !Created.RootEntity)

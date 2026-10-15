@@ -17,7 +17,7 @@ class UEntityPrefab;
 
 /** A Verse Scene Graph entity. */
 USTRUCT(BlueprintType)
-struct FEntityInfo
+struct FSceneGraphEntityInfo
 {
 	GENERATED_BODY()
 
@@ -34,7 +34,7 @@ struct FEntityInfo
 
 /** A component attached to a Verse Scene Graph entity. */
 USTRUCT(BlueprintType)
-struct FEntityComponentInfo
+struct FSceneGraphEntityComponentInfo
 {
 	GENERATED_BODY()
 
@@ -51,7 +51,7 @@ struct FEntityComponentInfo
 
 /** A Verse Scene Graph class that can be instantiated: either an entity class or a component class. */
 USTRUCT(BlueprintType)
-struct FEntityClassInfo
+struct FSceneGraphEntityClassInfo
 {
 	GENERATED_BODY()
 
@@ -72,7 +72,7 @@ struct FEntityClassInfo
  * and the class its placed instances are made from.
  */
 USTRUCT(BlueprintType)
-struct FPrefabInfo
+struct FSceneGraphPrefabInfo
 {
 	GENERATED_BODY()
 
@@ -98,7 +98,7 @@ struct FPrefabInfo
 
 /** How a prefab instance's value differs from the prefab it comes from. */
 UENUM(BlueprintType)
-enum class EPrefabOverrideChange : uint8
+enum class ESceneGraphPrefabOverrideChange : uint8
 {
 	/** Something nested under this property differs. */
 	Modified,
@@ -112,7 +112,7 @@ enum class EPrefabOverrideChange : uint8
 
 /** One local change a prefab instance carries relative to its prefab. */
 USTRUCT(BlueprintType)
-struct FPrefabOverride
+struct FSceneGraphPrefabOverride
 {
 	GENERATED_BODY()
 
@@ -125,7 +125,7 @@ struct FPrefabOverride
 	FString PropertyName;
 
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	EPrefabOverrideChange Change = EPrefabOverrideChange::Modified;
+	ESceneGraphPrefabOverrideChange Change = ESceneGraphPrefabOverrideChange::Modified;
 
 	/** The added or removed object, for an Added or Removed change; unset otherwise. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
@@ -174,7 +174,7 @@ struct FSceneGraphWorldLevelInfo
 
 	/** The level entity root. Pass Root.Entity to FindEntities, or its path to the tree tools, to walk this level alone. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FEntityInfo Root;
+	FSceneGraphEntityInfo Root;
 
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	int32 NumChildren = 0;
@@ -213,7 +213,7 @@ struct FSceneGraphClassList
 	FSceneGraphCoverage Coverage;
 
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	TArray<FEntityClassInfo> Classes;
+	TArray<FSceneGraphEntityClassInfo> Classes;
 };
 
 /** A prefab asset as the asset registry knows it, without loading it. */
@@ -269,7 +269,7 @@ struct FSceneGraphPrefabChainLink
 	GENERATED_BODY()
 
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
-	FPrefabInfo Prefab;
+	FSceneGraphPrefabInfo Prefab;
 
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	FString PackageName;

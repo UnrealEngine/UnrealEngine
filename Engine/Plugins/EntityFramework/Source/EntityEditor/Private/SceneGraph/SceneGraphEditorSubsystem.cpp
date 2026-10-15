@@ -325,7 +325,7 @@ namespace UE::SceneGraphEditorSubsystem::Private
 			{
 				return;
 			}
-			FEntityClassInfo Info;
+			FSceneGraphEntityClassInfo Info;
 			Info.ClassPath = FSoftClassPath(ClassPath);
 			Info.ClassName = MoveTemp(ClassName);
 			Info.bIsPrefab = bIsPrefab;
@@ -608,11 +608,11 @@ FSceneGraphWorldRoots USceneGraphEditorSubsystem::ListWorldRoots() const
 	return Result;
 }
 
-TArray<FEntityInfo> USceneGraphEditorSubsystem::FindEntities(UBaseEntity* RootEntity, bool bRecursive, const FString& NameFilter) const
+TArray<FSceneGraphEntityInfo> USceneGraphEditorSubsystem::FindEntities(UBaseEntity* RootEntity, bool bRecursive, const FString& NameFilter) const
 {
 	using namespace UE::SceneGraphEditorSubsystem::Private;
 
-	TArray<FEntityInfo> Out;
+	TArray<FSceneGraphEntityInfo> Out;
 
 	// The roots to walk under: a specific entity when given, else the root of every
 	// loaded level (persistent + streaming sublevels each have their own ALevelEntity).
@@ -642,7 +642,7 @@ TArray<FEntityInfo> USceneGraphEditorSubsystem::FindEntities(UBaseEntity* RootEn
 
 	auto Collect = [&Out, &NameFilter](verse::entity* Entity)
 	{
-		FEntityInfo Info = MakeEntityInfo(Entity);
+		FSceneGraphEntityInfo Info = MakeEntityInfo(Entity);
 		if (NameFilter.IsEmpty() || Info.DisplayName.Contains(NameFilter))
 		{
 			Out.Add(MoveTemp(Info));
@@ -674,11 +674,11 @@ TArray<FEntityInfo> USceneGraphEditorSubsystem::FindEntities(UBaseEntity* RootEn
 	return Out;
 }
 
-TArray<FEntityComponentInfo> USceneGraphEditorSubsystem::GetComponents(UBaseEntity* Entity) const
+TArray<FSceneGraphEntityComponentInfo> USceneGraphEditorSubsystem::GetComponents(UBaseEntity* Entity) const
 {
 	using namespace UE::SceneGraphEditorSubsystem::Private;
 
-	TArray<FEntityComponentInfo> Out;
+	TArray<FSceneGraphEntityComponentInfo> Out;
 
 	verse::entity* VerseEntity = ResolveEditableEntity(Entity);
 	if (!VerseEntity)
@@ -704,7 +704,7 @@ FSceneGraphClassList USceneGraphEditorSubsystem::ListComponentClasses(const FStr
 	return UE::SceneGraphEditorSubsystem::Private::ListSceneGraphClasses(verse::component::StaticClass(), NameFilter);
 }
 
-FEntityInfo USceneGraphEditorSubsystem::CreateEntity(
+FSceneGraphEntityInfo USceneGraphEditorSubsystem::CreateEntity(
 	TSubclassOf<UBaseEntity> EntityClass,
 	const FTransform& Transform,
 	const FString& Name,
@@ -712,7 +712,7 @@ FEntityInfo USceneGraphEditorSubsystem::CreateEntity(
 {
 	using namespace UE::SceneGraphEditorSubsystem::Private;
 
-	FEntityInfo Out;
+	FSceneGraphEntityInfo Out;
 
 	const TSubclassOf<verse::entity> VerseEntityClass = ResolveClass<verse::entity>(EntityClass.Get(), TEXT("entity"), EClassUse::New);
 	if (!VerseEntityClass)
@@ -787,11 +787,11 @@ FEntityInfo USceneGraphEditorSubsystem::CreateEntity(
 	return MakeEntityInfo(NewEntity);
 }
 
-FEntityComponentInfo USceneGraphEditorSubsystem::AddComponent(UBaseEntity* Entity, TSubclassOf<UBaseComponent> ComponentClass)
+FSceneGraphEntityComponentInfo USceneGraphEditorSubsystem::AddComponent(UBaseEntity* Entity, TSubclassOf<UBaseComponent> ComponentClass)
 {
 	using namespace UE::SceneGraphEditorSubsystem::Private;
 
-	FEntityComponentInfo Out;
+	FSceneGraphEntityComponentInfo Out;
 
 	verse::entity* VerseEntity = ResolveEditableEntity(Entity);
 	if (!VerseEntity)
@@ -964,11 +964,11 @@ void USceneGraphEditorSubsystem::SetEntityTransform(UBaseEntity* Entity, const F
 	UE::SceneGraphAPI::SetGlobalFTransform(TNotNull<verse::entity*>(VerseEntity), Transform);
 }
 
-FEntityInfo USceneGraphEditorSubsystem::ReparentEntity(UBaseEntity* Entity, UBaseEntity* NewParent)
+FSceneGraphEntityInfo USceneGraphEditorSubsystem::ReparentEntity(UBaseEntity* Entity, UBaseEntity* NewParent)
 {
 	using namespace UE::SceneGraphEditorSubsystem::Private;
 
-	FEntityInfo Out;
+	FSceneGraphEntityInfo Out;
 
 	verse::entity* VerseEntity = ResolveEditableEntity(Entity);
 	if (!VerseEntity)
@@ -1097,11 +1097,11 @@ FEntityInfo USceneGraphEditorSubsystem::ReparentEntity(UBaseEntity* Entity, UBas
 	return MakeEntityInfo(VerseEntity);
 }
 
-FEntityInfo USceneGraphEditorSubsystem::RenameEntity(UBaseEntity* Entity, const FString& NewName)
+FSceneGraphEntityInfo USceneGraphEditorSubsystem::RenameEntity(UBaseEntity* Entity, const FString& NewName)
 {
 	using namespace UE::SceneGraphEditorSubsystem::Private;
 
-	FEntityInfo Out;
+	FSceneGraphEntityInfo Out;
 
 	verse::entity* VerseEntity = ResolveEditableEntity(Entity);
 	if (!VerseEntity)
@@ -1194,12 +1194,12 @@ FEntityInfo USceneGraphEditorSubsystem::RenameEntity(UBaseEntity* Entity, const 
 	return MakeEntityInfo(VerseEntity);
 }
 
-FPrefabInfo USceneGraphEditorSubsystem::CreatePrefab(
+FSceneGraphPrefabInfo USceneGraphEditorSubsystem::CreatePrefab(
 	const FString& FolderPath, const FString& AssetName, TSubclassOf<UBaseEntity> ParentClass)
 {
 	using namespace UE::SceneGraphEditorSubsystem::Private;
 
-	FPrefabInfo Out;
+	FSceneGraphPrefabInfo Out;
 	if (!ValidateNoPlaySession())
 	{
 		return Out;
@@ -1227,12 +1227,12 @@ FPrefabInfo USceneGraphEditorSubsystem::CreatePrefab(
 	return MakePrefabInfo(Prefab);
 }
 
-FPrefabInfo USceneGraphEditorSubsystem::CreatePrefabFromEntities(
+FSceneGraphPrefabInfo USceneGraphEditorSubsystem::CreatePrefabFromEntities(
 	const TArray<UBaseEntity*>& Entities, const FString& FolderPath, const FString& AssetName)
 {
 	using namespace UE::SceneGraphEditorSubsystem::Private;
 
-	FPrefabInfo Out;
+	FSceneGraphPrefabInfo Out;
 	if (!ValidateNoPlaySession())
 	{
 		return Out;
@@ -1344,19 +1344,19 @@ FSceneGraphPrefabList USceneGraphEditorSubsystem::ListPrefabs(const FString& Nam
 	return Result;
 }
 
-FPrefabInfo USceneGraphEditorSubsystem::GetPrefab(UEntityPrefab* Prefab) const
+FSceneGraphPrefabInfo USceneGraphEditorSubsystem::GetPrefab(UEntityPrefab* Prefab) const
 {
 	using namespace UE::SceneGraphEditorSubsystem::Private;
 
 	UEntityPrefab* Resolved = ResolvePrefab(Prefab);
-	return Resolved ? MakePrefabInfo(Resolved) : FPrefabInfo();
+	return Resolved ? MakePrefabInfo(Resolved) : FSceneGraphPrefabInfo();
 }
 
-FPrefabInfo USceneGraphEditorSubsystem::GetPrefabForEntity(UBaseEntity* Entity) const
+FSceneGraphPrefabInfo USceneGraphEditorSubsystem::GetPrefabForEntity(UBaseEntity* Entity) const
 {
 	using namespace UE::SceneGraphEditorSubsystem::Private;
 
-	FPrefabInfo Out;
+	FSceneGraphPrefabInfo Out;
 	verse::entity* VerseEntity = ResolveEntity(Entity);
 	if (!VerseEntity)
 	{
@@ -1457,11 +1457,11 @@ void USceneGraphEditorSubsystem::ResetPrefabInstance(UBaseEntity* Entity)
 	}
 }
 
-FEntityInfo USceneGraphEditorSubsystem::BreakPrefabInstance(UBaseEntity* Entity)
+FSceneGraphEntityInfo USceneGraphEditorSubsystem::BreakPrefabInstance(UBaseEntity* Entity)
 {
 	using namespace UE::SceneGraphEditorSubsystem::Private;
 
-	FEntityInfo Out;
+	FSceneGraphEntityInfo Out;
 	if (!ValidateNoPlaySession())
 	{
 		return Out;
@@ -1490,11 +1490,11 @@ FEntityInfo USceneGraphEditorSubsystem::BreakPrefabInstance(UBaseEntity* Entity)
 	return MakeEntityInfo(Broken);
 }
 
-TArray<FPrefabOverride> USceneGraphEditorSubsystem::GetPrefabOverrides(UBaseEntity* Entity) const
+TArray<FSceneGraphPrefabOverride> USceneGraphEditorSubsystem::GetPrefabOverrides(UBaseEntity* Entity) const
 {
 	using namespace UE::SceneGraphEditorSubsystem::Private;
 
-	TArray<FPrefabOverride> Out;
+	TArray<FSceneGraphPrefabOverride> Out;
 	verse::entity* Instance = ResolvePlacedPrefabInstance(Entity);
 	if (!Instance)
 	{
@@ -1511,20 +1511,20 @@ TArray<FPrefabOverride> USceneGraphEditorSubsystem::GetPrefabOverrides(UBaseEnti
 		{
 			continue;
 		}
-		FPrefabOverride Override;
+		FSceneGraphPrefabOverride Override;
 		switch (OverrideDescriptor.Operation)
 		{
 		case EOverriddenPropertyOperation::Modified:
-			Override.Change = EPrefabOverrideChange::Modified;
+			Override.Change = ESceneGraphPrefabOverrideChange::Modified;
 			break;
 		case EOverriddenPropertyOperation::Replace:
-			Override.Change = EPrefabOverrideChange::Replaced;
+			Override.Change = ESceneGraphPrefabOverrideChange::Replaced;
 			break;
 		case EOverriddenPropertyOperation::Add:
-			Override.Change = EPrefabOverrideChange::Added;
+			Override.Change = ESceneGraphPrefabOverrideChange::Added;
 			break;
 		case EOverriddenPropertyOperation::Remove:
-			Override.Change = EPrefabOverrideChange::Removed;
+			Override.Change = ESceneGraphPrefabOverrideChange::Removed;
 			break;
 		default:
 			// None, SubObjectsShadowing and Externalized record how the override was serialized rather

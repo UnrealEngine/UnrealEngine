@@ -35,13 +35,13 @@ namespace UE::SceneGraphInspection
 	ENTITYEDITOR_API void RaiseError(const FString& Message);
 
 	/** The entity as the reflectable handle struct every tool hands back, with its friendly Verse name and class. */
-	ENTITYEDITOR_API FEntityInfo MakeEntityInfo(verse::entity* Entity);
+	ENTITYEDITOR_API FSceneGraphEntityInfo MakeEntityInfo(verse::entity* Entity);
 
 	/** The component as the reflectable handle struct every tool hands back, with its friendly Verse name and class. */
-	ENTITYEDITOR_API FEntityComponentInfo MakeComponentInfo(verse::component* Component);
+	ENTITYEDITOR_API FSceneGraphEntityComponentInfo MakeComponentInfo(verse::component* Component);
 
 	/** The prefab as the reflectable handle struct every tool hands back, with its classes and contents root. Needs a generated class. */
-	ENTITYEDITOR_API FPrefabInfo MakePrefabInfo(UEntityPrefab* Prefab);
+	ENTITYEDITOR_API FSceneGraphPrefabInfo MakePrefabInfo(UEntityPrefab* Prefab);
 
 	/**
 	 * True on the game thread. Otherwise marks Coverage unavailable, raises an error and returns false, since every tool

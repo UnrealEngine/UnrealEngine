@@ -53,7 +53,7 @@ BEGIN_DEFINE_SPEC(
 	UBaseEntity* CreateScratchEntity()
 	{
 		check(RaisedErrors.IsValid());
-		FEntityInfo Created;
+		FSceneGraphEntityInfo Created;
 		RaisedErrors->CaptureErrorsIn([this, &Created]()
 		{
 			Created = Subsystem->CreateEntity(
@@ -133,14 +133,14 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 	{
 		It(TEXT("Returns without error on a level with no Scene Graph"), [this]()
 		{
-			TArray<FEntityInfo> Result;
+			TArray<FSceneGraphEntityInfo> Result;
 			RaisedErrors->CaptureErrorsIn([this, &Result]() { Result = Subsystem->FindEntities(); });
 			ExpectNoException();  // empty is a valid result; absence of a Scene Graph is not an error
 		});
 
 		It(TEXT("Returns empty for a name filter that matches nothing"), [this]()
 		{
-			TArray<FEntityInfo> Result;
+			TArray<FSceneGraphEntityInfo> Result;
 			RaisedErrors->CaptureErrorsIn([this, &Result]()
 			{
 				Result = Subsystem->FindEntities(/*RootEntity=*/ nullptr, /*bRecursive=*/ true, TEXT("NoSuchEntity_ZZZ"));
@@ -175,11 +175,11 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				TestFalse(TEXT("Root display name is set"), Info.Root.DisplayName.IsEmpty());
 				TestNotNull(TEXT("Root class is set"), Info.Root.EntityClass.Get());
 
-				TArray<FEntityInfo> Found;
+				TArray<FSceneGraphEntityInfo> Found;
 				RaisedErrors->CaptureErrorsIn([this, &Info, &Found]() { Found = Subsystem->FindEntities(Info.Root.Entity); });
 				ExpectNoException();
 				const bool bContainsEntity = Found.ContainsByPredicate(
-					[Entity](const FEntityInfo& EntityInfo) { return EntityInfo.Entity == Entity; });
+					[Entity](const FSceneGraphEntityInfo& EntityInfo) { return EntityInfo.Entity == Entity; });
 				if (bContainsEntity)
 				{
 					bReachedThroughRoot = true;
@@ -214,11 +214,11 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			ExpectNoException();
 			// Partial only while the registry scans, which an editor mid-startup can still be
 			TestNotEqual(TEXT("Coverage is available"), List.Coverage.Status, ESceneGraphCoverageStatus::Unavailable);
-			const TArray<FEntityClassInfo>& Classes = List.Classes;
+			const TArray<FSceneGraphEntityClassInfo>& Classes = List.Classes;
 			TestFalse(TEXT("Some component classes are listed"), Classes.IsEmpty());
 			TestTrue(TEXT("The transform component class is listed"),
-				Classes.ContainsByPredicate([](const FEntityClassInfo& ClassInfo) { return ClassInfo.ClassPath.ToString().Contains(TEXT("transform")); }));
-			for (const FEntityClassInfo& ClassInfo : Classes)
+				Classes.ContainsByPredicate([](const FSceneGraphEntityClassInfo& ClassInfo) { return ClassInfo.ClassPath.ToString().Contains(TEXT("transform")); }));
+			for (const FSceneGraphEntityClassInfo& ClassInfo : Classes)
 			{
 				TestTrue(TEXT("ClassPath is set"), ClassInfo.ClassPath.IsValid());
 				TestFalse(TEXT("ClassName is set"), ClassInfo.ClassName.IsEmpty());
@@ -229,28 +229,28 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 		{
 			// Excluded because it is `class<abstract>` in Verse, unlike the concrete verse::entity base.
 			const FString BasePath = verse::component::StaticClass()->GetPathName();
-			TArray<FEntityClassInfo> Classes;
+			TArray<FSceneGraphEntityClassInfo> Classes;
 			RaisedErrors->CaptureErrorsIn([this, &Classes]() { Classes = Subsystem->ListComponentClasses().Classes; });
 			ExpectNoException();
 			TestFalse(TEXT("Base class is not listed"),
-				Classes.ContainsByPredicate([&BasePath](const FEntityClassInfo& ClassInfo) { return ClassInfo.ClassPath.ToString() == BasePath; }));
+				Classes.ContainsByPredicate([&BasePath](const FSceneGraphEntityClassInfo& ClassInfo) { return ClassInfo.ClassPath.ToString() == BasePath; }));
 		});
 
 		It(TEXT("Omits engine-internal classes the editor hides"), [this]()
 		{
 			// tag_component is @hide_in_editor; AddComponent refuses it, so the list must not offer it either.
 			const FString HiddenPath = verse::tag_component::StaticClass()->GetPathName();
-			TArray<FEntityClassInfo> Classes;
+			TArray<FSceneGraphEntityClassInfo> Classes;
 			RaisedErrors->CaptureErrorsIn([this, &Classes]() { Classes = Subsystem->ListComponentClasses().Classes; });
 			ExpectNoException();
 			TestFalse(TEXT("Some component classes are listed"), Classes.IsEmpty());
 			TestFalse(TEXT("tag_component is not listed"),
-				Classes.ContainsByPredicate([&HiddenPath](const FEntityClassInfo& ClassInfo) { return ClassInfo.ClassPath.ToString() == HiddenPath; }));
+				Classes.ContainsByPredicate([&HiddenPath](const FSceneGraphEntityClassInfo& ClassInfo) { return ClassInfo.ClassPath.ToString() == HiddenPath; }));
 		});
 
 		It(TEXT("Returns empty for a name filter that matches nothing"), [this]()
 		{
-			TArray<FEntityClassInfo> Classes;
+			TArray<FSceneGraphEntityClassInfo> Classes;
 			RaisedErrors->CaptureErrorsIn([this, &Classes]() { Classes = Subsystem->ListComponentClasses(TEXT("NoSuchClass_ZZZ")).Classes; });
 			ExpectNoException();
 			TestTrue(TEXT("No matches yields empty"), Classes.IsEmpty());
@@ -258,11 +258,11 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 
 		It(TEXT("Narrows results by name filter"), [this]()
 		{
-			TArray<FEntityClassInfo> Filtered;
+			TArray<FSceneGraphEntityClassInfo> Filtered;
 			RaisedErrors->CaptureErrorsIn([this, &Filtered]() { Filtered = Subsystem->ListComponentClasses(TEXT("transform")).Classes; });
 			ExpectNoException();
 			TestFalse(TEXT("Transform filter still finds the transform component"), Filtered.IsEmpty());
-			for (const FEntityClassInfo& ClassInfo : Filtered)
+			for (const FSceneGraphEntityClassInfo& ClassInfo : Filtered)
 			{
 				TestTrue(TEXT("Every result matches the filter"), ClassInfo.ClassName.Contains(TEXT("transform")));
 			}
@@ -279,7 +279,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			RaisedErrors->CaptureErrorsIn([this, &List]() { List = Subsystem->ListEntityClasses(); });
 			ExpectNoException();
 			TestNotEqual(TEXT("Coverage is available"), List.Coverage.Status, ESceneGraphCoverageStatus::Unavailable);
-			for (const FEntityClassInfo& ClassInfo : List.Classes)
+			for (const FSceneGraphEntityClassInfo& ClassInfo : List.Classes)
 			{
 				TestTrue(TEXT("ClassPath is set"), ClassInfo.ClassPath.IsValid());
 				TestFalse(TEXT("ClassName is set"), ClassInfo.ClassName.IsEmpty());
@@ -290,23 +290,23 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 		{
 			// Unlike a bare component, a bare entity is a usable container, so it is offered.
 			const FString BasePath = verse::entity::StaticClass()->GetPathName();
-			TArray<FEntityClassInfo> Classes;
+			TArray<FSceneGraphEntityClassInfo> Classes;
 			RaisedErrors->CaptureErrorsIn([this, &Classes]() { Classes = Subsystem->ListEntityClasses().Classes; });
 			ExpectNoException();
 			TestTrue(TEXT("Base class is listed"),
-				Classes.ContainsByPredicate([&BasePath](const FEntityClassInfo& ClassInfo) { return ClassInfo.ClassPath.ToString() == BasePath; }));
+				Classes.ContainsByPredicate([&BasePath](const FSceneGraphEntityClassInfo& ClassInfo) { return ClassInfo.ClassPath.ToString() == BasePath; }));
 		});
 
 		It(TEXT("Omits engine-internal classes the editor hides"), [this]()
 		{
 			// level_entity is @hide_in_editor; CreateEntity refuses it, so the list must not offer it either.
 			const FString RootPath = verse::level_entity::StaticClass()->GetPathName();
-			TArray<FEntityClassInfo> Classes;
+			TArray<FSceneGraphEntityClassInfo> Classes;
 			RaisedErrors->CaptureErrorsIn([this, &Classes]() { Classes = Subsystem->ListEntityClasses().Classes; });
 			ExpectNoException();
 			TestFalse(TEXT("Some entity classes are listed"), Classes.IsEmpty());
 			TestFalse(TEXT("level_entity is not listed"),
-				Classes.ContainsByPredicate([&RootPath](const FEntityClassInfo& ClassInfo) { return ClassInfo.ClassPath.ToString() == RootPath; }));
+				Classes.ContainsByPredicate([&RootPath](const FSceneGraphEntityClassInfo& ClassInfo) { return ClassInfo.ClassPath.ToString() == RootPath; }));
 		});
 	});
 
@@ -354,7 +354,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			RaisedErrors->CaptureErrorsIn([this, Parent, &ParentTransform, &ChildWorldTransform, &ChildTransformAfter]()
 			{
 				Subsystem->SetEntityTransform(Parent, ParentTransform);
-				const FEntityInfo Child = Subsystem->CreateEntity(
+				const FSceneGraphEntityInfo Child = Subsystem->CreateEntity(
 					verse::entity::StaticClass(), ChildWorldTransform, TEXT("ToolsetPropTestChild"), Parent);
 				ChildTransformAfter = Subsystem->GetEntityTransform(Child.Entity);
 			});
@@ -423,7 +423,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 
 			// Faked on a live class: reinstancing only ever flags a transient REINST_ duplicate, so there is
 			// nothing a spec can recompile to produce one. Same technique as VerseTagsTest's retired tag.
-			TArray<FEntityComponentInfo> Components;
+			TArray<FSceneGraphEntityComponentInfo> Components;
 			RaisedErrors->CaptureErrorsIn([this, &Components, Entity]() { Components = Subsystem->GetComponents(Entity); });
 			ExpectNoException();
 			TestFalse(TEXT("Entity has an auto-added component to fake"), Components.IsEmpty());
@@ -456,7 +456,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			// the asset registry and the Kismet compiler into a spec that only needs the gate to fire. Faked
 			// on the live class because a stand-in would fail the verse::component cast before ever reaching
 			// the gate; the window is one call that raises before touching the engine.
-			TArray<FEntityComponentInfo> Components;
+			TArray<FSceneGraphEntityComponentInfo> Components;
 			RaisedErrors->CaptureErrorsIn([this, &Components, Entity]() { Components = Subsystem->GetComponents(Entity); });
 			ExpectNoException();
 			TestFalse(TEXT("Entity has an auto-added component to fake"), Components.IsEmpty());
@@ -492,7 +492,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			}
 
 			// CreateEntity auto-adds a transform component; re-adding its class must be refused.
-			TArray<FEntityComponentInfo> Components;
+			TArray<FSceneGraphEntityComponentInfo> Components;
 			RaisedErrors->CaptureErrorsIn([this, &Components, Entity]() { Components = Subsystem->GetComponents(Entity); });
 			ExpectNoException();
 			if (!Components.IsEmpty() && Components[0].ComponentClass)
@@ -595,7 +595,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 
 			// Positive control: without it, an unrelated regression that hides the entity from FindEntities
 			// would satisfy the post-delete check below and the spec would pass having deleted nothing.
-			TArray<FEntityInfo> Before;
+			TArray<FSceneGraphEntityInfo> Before;
 			RaisedErrors->CaptureErrorsIn([this, &Before]()
 			{
 				Before = Subsystem->FindEntities(nullptr, true, TEXT("ToolsetNestedRootTest"));
@@ -607,7 +607,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			const bool bDeleted = RaisedErrors->GetErrors().IsEmpty();
 			ExpectNoException();
 
-			TArray<FEntityInfo> Found;
+			TArray<FSceneGraphEntityInfo> Found;
 			RaisedErrors->CaptureErrorsIn([this, &Found]()
 			{
 				Found = Subsystem->FindEntities(nullptr, true, TEXT("ToolsetNestedRootTest"));
@@ -645,7 +645,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 	{
 		It(TEXT("create -> list -> delete -> gone"), [this]()
 		{
-			FEntityInfo Created;
+			FSceneGraphEntityInfo Created;
 			RaisedErrors->CaptureErrorsIn([this, &Created]()
 			{
 				Created = Subsystem->CreateEntity(
@@ -660,18 +660,18 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 
 			// Appears in a name-filtered list.
 			{
-				TArray<FEntityInfo> Found;
+				TArray<FSceneGraphEntityInfo> Found;
 				RaisedErrors->CaptureErrorsIn([this, &Found]() { Found = Subsystem->FindEntities(nullptr, true, TEXT("ToolsetRoundTripTest")); });
 				ExpectNoException();
 				TestTrue(TEXT("Created entity is listed"),
-					Found.ContainsByPredicate([CreatedEntity](const FEntityInfo& EntityInfo) { return EntityInfo.Entity == CreatedEntity; }));
+					Found.ContainsByPredicate([CreatedEntity](const FSceneGraphEntityInfo& EntityInfo) { return EntityInfo.Entity == CreatedEntity; }));
 			}
 
 			// Delete and confirm it's gone (always runs, so it cleans up even if the assert above failed).
 			RaisedErrors->CaptureErrorsIn([this, CreatedEntity]() { Subsystem->DeleteEntity(CreatedEntity); });
 			ExpectNoException();
 			{
-				TArray<FEntityInfo> Found;
+				TArray<FSceneGraphEntityInfo> Found;
 				RaisedErrors->CaptureErrorsIn([this, &Found]() { Found = Subsystem->FindEntities(nullptr, true, TEXT("ToolsetRoundTripTest")); });
 				ExpectNoException();
 				// Filtered by the unique test name, so emptiness means gone without comparing against the now-freed CreatedEntity pointer.
@@ -737,19 +737,19 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				return;
 			}
 
-			FEntityInfo Result;
+			FSceneGraphEntityInfo Result;
 			RaisedErrors->CaptureErrorsIn([this, &Result, Moved, NewParent]() { Result = Subsystem->ReparentEntity(Moved, NewParent); });
 			ExpectNoException();
 			TestTrue(TEXT("The same entity is returned, so the move kept its identity"), Result.Entity == Moved);
 
-			TArray<FEntityInfo> Children;
+			TArray<FSceneGraphEntityInfo> Children;
 			RaisedErrors->CaptureErrorsIn([this, &Children, NewParent]()
 			{
 				Children = Subsystem->FindEntities(NewParent, /*bRecursive=*/ false);
 			});
 			ExpectNoException();
 			TestTrue(TEXT("The entity is a child of the new parent"),
-				Children.ContainsByPredicate([Moved](const FEntityInfo& EntityInfo) { return EntityInfo.Entity == Moved; }));
+				Children.ContainsByPredicate([Moved](const FSceneGraphEntityInfo& EntityInfo) { return EntityInfo.Entity == Moved; }));
 
 			// Omitting the parent moves it to the top of its own hierarchy, here the level's root.
 			RaisedErrors->CaptureErrorsIn([this, Moved]() { Subsystem->ReparentEntity(Moved); });
@@ -761,7 +761,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			});
 			ExpectNoException();
 			TestFalse(TEXT("The entity is no longer a child of that parent"),
-				Children.ContainsByPredicate([Moved](const FEntityInfo& EntityInfo) { return EntityInfo.Entity == Moved; }));
+				Children.ContainsByPredicate([Moved](const FSceneGraphEntityInfo& EntityInfo) { return EntityInfo.Entity == Moved; }));
 		});
 
 		It(TEXT("Keeps the entity's world transform, as the outliner does"), [this]()
@@ -834,7 +834,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			// Under itself, and under its own descendant: both refused by the engine's parenting check.
 			ExpectRaise(TEXT("Cannot move"), [this, Parent]() { Subsystem->ReparentEntity(Parent, Parent); });
 
-			FEntityInfo Child;
+			FSceneGraphEntityInfo Child;
 			RaisedErrors->CaptureErrorsIn([this, &Child, Parent]()
 			{
 				Child = Subsystem->CreateEntity(
@@ -923,7 +923,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			const FString NewName = FString::Printf(
 				TEXT("Toolset Renamed %s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
 
-			FEntityInfo Result;
+			FSceneGraphEntityInfo Result;
 			RaisedErrors->CaptureErrorsIn([this, &Result, Entity, &NewName]() { Result = Subsystem->RenameEntity(Entity, NewName); });
 			ExpectNoException();
 			TestTrue(TEXT("The reported name starts with the requested name"), Result.DisplayName.StartsWith(NewName));
@@ -943,7 +943,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			const FString NewName = FString::Printf(
 				TEXT("Toolset Trimmed %s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
 
-			FEntityInfo Result;
+			FSceneGraphEntityInfo Result;
 			RaisedErrors->CaptureErrorsIn([this, &Result, Entity, &NewName]()
 			{
 				Result = Subsystem->RenameEntity(Entity, FString::Printf(TEXT("  %s  "), *NewName));
@@ -966,14 +966,14 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			const FString NewName = FString::Printf(
 				TEXT("ToolsetRenamed_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
 
-			FEntityInfo Result;
+			FSceneGraphEntityInfo Result;
 			RaisedErrors->CaptureErrorsIn([this, &Result, Entity, &NewName]() { Result = Subsystem->RenameEntity(Entity, NewName); });
 			ExpectNoException();
 			TestTrue(TEXT("The same entity is returned, so the rename kept its identity"), Result.Entity == Entity);
 			TestTrue(TEXT("The reported name starts with the requested name"), Result.DisplayName.StartsWith(NewName));
 			TestTrue(TEXT("The reported name is not the requested name alone"), Result.DisplayName != NewName);
 
-			TArray<FEntityInfo> Found;
+			TArray<FSceneGraphEntityInfo> Found;
 			RaisedErrors->CaptureErrorsIn([this, &Found, &NewName]()
 			{
 				Found = Subsystem->FindEntities(nullptr, /*bRecursive=*/ true, NewName);
@@ -984,7 +984,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			// A second rename must reuse the suffix rather than mint a new one, which is what makes
 			// the suffix stable enough to be worth re-appending at all.
 			const FString SecondName = NewName + TEXT("Again");
-			FEntityInfo SecondResult;
+			FSceneGraphEntityInfo SecondResult;
 			RaisedErrors->CaptureErrorsIn([this, &SecondResult, Entity, &SecondName]()
 			{
 				SecondResult = Subsystem->RenameEntity(Entity, SecondName);
@@ -1063,7 +1063,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				return;
 			}
 
-			TArray<FEntityInfo> Contents;
+			TArray<FSceneGraphEntityInfo> Contents;
 			RaisedErrors->CaptureErrorsIn([this, &Contents, Root]() { Contents = Subsystem->FindEntities(Root); });
 			ExpectNoException();  // an empty prefab lists nothing, and that is not an error
 		});
@@ -1079,7 +1079,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				return;
 			}
 
-			FEntityInfo Child;
+			FSceneGraphEntityInfo Child;
 			RaisedErrors->CaptureErrorsIn([this, &Child, Root]()
 			{
 				Child = Subsystem->CreateEntity(
@@ -1131,7 +1131,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				return;
 			}
 
-			FEntityInfo Child;
+			FSceneGraphEntityInfo Child;
 			RaisedErrors->CaptureErrorsIn([this, &Child, Root]()
 			{
 				Child = Subsystem->CreateEntity(
@@ -1158,8 +1158,8 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				return;
 			}
 
-			FEntityInfo First;
-			FEntityInfo Second;
+			FSceneGraphEntityInfo First;
+			FSceneGraphEntityInfo Second;
 			RaisedErrors->CaptureErrorsIn([this, &First, Root, &Second]()
 			{
 				First = Subsystem->CreateEntity(
@@ -1177,14 +1177,14 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			RaisedErrors->CaptureErrorsIn([this, &Second, &First]() { Subsystem->ReparentEntity(Second.Entity, First.Entity); });
 			ExpectNoException();
 
-			TArray<FEntityInfo> Children;
+			TArray<FSceneGraphEntityInfo> Children;
 			RaisedErrors->CaptureErrorsIn([this, &Children, &First]()
 			{
 				Children = Subsystem->FindEntities(First.Entity, /*bRecursive=*/ false);
 			});
 			ExpectNoException();
 			TestTrue(TEXT("The entity is a child of the other template entity"),
-				Children.ContainsByPredicate([&Second](const FEntityInfo& EntityInfo) { return EntityInfo.Entity == Second.Entity; }));
+				Children.ContainsByPredicate([&Second](const FSceneGraphEntityInfo& EntityInfo) { return EntityInfo.Entity == Second.Entity; }));
 
 			// Omitting the parent inside a template resolves to the template root. The generic parent
 			// walk cannot find it, since a template root does not report itself a root entity.
@@ -1197,7 +1197,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			});
 			ExpectNoException();
 			TestTrue(TEXT("The entity is back under the template root"),
-				Children.ContainsByPredicate([&Second](const FEntityInfo& EntityInfo) { return EntityInfo.Entity == Second.Entity; }));
+				Children.ContainsByPredicate([&Second](const FSceneGraphEntityInfo& EntityInfo) { return EntityInfo.Entity == Second.Entity; }));
 		});
 
 		It(TEXT("Renames an entity inside a prefab template"), [this]()
@@ -1211,7 +1211,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				return;
 			}
 
-			FEntityInfo Child;
+			FSceneGraphEntityInfo Child;
 			RaisedErrors->CaptureErrorsIn([this, &Child, Root]()
 			{
 				Child = Subsystem->CreateEntity(
@@ -1228,7 +1228,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			const FString NewName = FString::Printf(
 				TEXT("TemplateRenamed%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
 
-			FEntityInfo Result;
+			FSceneGraphEntityInfo Result;
 			RaisedErrors->CaptureErrorsIn([this, &Result, &Child, &NewName]() { Result = Subsystem->RenameEntity(Child.Entity, NewName); });
 			ExpectNoException();
 			TestTrue(TEXT("The reported name starts with the requested name"), Result.DisplayName.StartsWith(NewName));

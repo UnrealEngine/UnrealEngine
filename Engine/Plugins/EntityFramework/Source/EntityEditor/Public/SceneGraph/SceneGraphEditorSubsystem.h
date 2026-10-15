@@ -55,7 +55,7 @@ public:
 	 * @return One entry per matching entity.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
-	TArray<FEntityInfo> FindEntities(
+	TArray<FSceneGraphEntityInfo> FindEntities(
 		UBaseEntity* RootEntity = nullptr,
 		bool bRecursive = true,
 		const FString& NameFilter = TEXT("")) const;
@@ -67,7 +67,7 @@ public:
 	 * @return One entry per component.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
-	TArray<FEntityComponentInfo> GetComponents(UBaseEntity* Entity) const;
+	TArray<FSceneGraphEntityComponentInfo> GetComponents(UBaseEntity* Entity) const;
 
 	/**
 	 * List the concrete Verse entity classes that can be instantiated (verse::entity subclasses),
@@ -106,7 +106,7 @@ public:
 	 * @return The created entity.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
-	FEntityInfo CreateEntity(
+	FSceneGraphEntityInfo CreateEntity(
 		TSubclassOf<UBaseEntity> EntityClass,
 		const FTransform& Transform,
 		const FString& Name = TEXT(""),
@@ -121,7 +121,7 @@ public:
 	 * @return The attached component. Only one component per type is allowed (including subclasses).
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
-	FEntityComponentInfo AddComponent(UBaseEntity* Entity, TSubclassOf<UBaseComponent> ComponentClass);
+	FSceneGraphEntityComponentInfo AddComponent(UBaseEntity* Entity, TSubclassOf<UBaseComponent> ComponentClass);
 
 	/**
 	 * Delete a Verse entity from the current editor scene. Also destroys its child entities and components.
@@ -171,7 +171,7 @@ public:
 	 * @return The moved entity.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
-	FEntityInfo ReparentEntity(UBaseEntity* Entity, UBaseEntity* NewParent = nullptr);
+	FSceneGraphEntityInfo ReparentEntity(UBaseEntity* Entity, UBaseEntity* NewParent = nullptr);
 
 	/**
 	 * Rename a Verse entity, changing the label the outliner shows.
@@ -182,7 +182,7 @@ public:
 	 * @return The renamed entity.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
-	FEntityInfo RenameEntity(UBaseEntity* Entity, const FString& NewName);
+	FSceneGraphEntityInfo RenameEntity(UBaseEntity* Entity, const FString& NewName);
 
 	/**
 	 * Create an empty Verse prefab asset.
@@ -195,7 +195,7 @@ public:
 	 * @return The created prefab, unsaved.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
-	FPrefabInfo CreatePrefab(
+	FSceneGraphPrefabInfo CreatePrefab(
 		const FString& FolderPath,
 		const FString& AssetName,
 		TSubclassOf<UBaseEntity> ParentClass = nullptr);
@@ -211,7 +211,7 @@ public:
 	 * @return The created prefab, unsaved.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
-	FPrefabInfo CreatePrefabFromEntities(
+	FSceneGraphPrefabInfo CreatePrefabFromEntities(
 		const TArray<UBaseEntity*>& Entities,
 		const FString& FolderPath,
 		const FString& AssetName);
@@ -231,7 +231,7 @@ public:
 	 * @param Prefab The target prefab asset.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
-	FPrefabInfo GetPrefab(UEntityPrefab* Prefab) const;
+	FSceneGraphPrefabInfo GetPrefab(UEntityPrefab* Prefab) const;
 
 	/**
 	 * Find the prefab an entity comes from. The entity can be a placed instance, an entity inherited
@@ -241,7 +241,7 @@ public:
 	 * @return The prefab the entity comes from. Raises if it comes from none.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
-	FPrefabInfo GetPrefabForEntity(UBaseEntity* Entity) const;
+	FSceneGraphPrefabInfo GetPrefabForEntity(UBaseEntity* Entity) const;
 
 	/**
 	 * Walks the prefabs a prefab derives from, nearest first, down to the native entity class.
@@ -279,7 +279,7 @@ public:
 	 *         The passed entity is recreated, so this handle supersedes it.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
-	FEntityInfo BreakPrefabInstance(UBaseEntity* Entity);
+	FSceneGraphEntityInfo BreakPrefabInstance(UBaseEntity* Entity);
 
 	/**
 	 * List a placed prefab instance's local changes: what differs between it and its prefab. A change
@@ -289,5 +289,5 @@ public:
 	 * @return One entry per change. Empty when the instance matches its prefab.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"))
-	TArray<FPrefabOverride> GetPrefabOverrides(UBaseEntity* Entity) const;
+	TArray<FSceneGraphPrefabOverride> GetPrefabOverrides(UBaseEntity* Entity) const;
 };

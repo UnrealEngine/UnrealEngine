@@ -76,27 +76,27 @@ namespace UE::SceneGraphInspection
 		UKismetSystemLibrary::RaiseScriptError(Message);
 	}
 
-	FEntityInfo MakeEntityInfo(verse::entity* Entity)
+	FSceneGraphEntityInfo MakeEntityInfo(verse::entity* Entity)
 	{
-		FEntityInfo Info;
+		FSceneGraphEntityInfo Info;
 		Info.Entity = Entity;
 		Info.DisplayName = ::Verse::Names::UEPropToVerseName(Entity->GetFName());
 		Info.EntityClass = Entity->GetClass();
 		return Info;
 	}
 
-	FEntityComponentInfo MakeComponentInfo(verse::component* Component)
+	FSceneGraphEntityComponentInfo MakeComponentInfo(verse::component* Component)
 	{
-		FEntityComponentInfo Info;
+		FSceneGraphEntityComponentInfo Info;
 		Info.Component = Component;
 		Info.ComponentName = ::Verse::Names::UEPropToVerseName(Component->GetFName());
 		Info.ComponentClass = Component->GetClass();
 		return Info;
 	}
 
-	FPrefabInfo MakePrefabInfo(UEntityPrefab* Prefab)
+	FSceneGraphPrefabInfo MakePrefabInfo(UEntityPrefab* Prefab)
 	{
-		FPrefabInfo Out;
+		FSceneGraphPrefabInfo Out;
 		Out.Prefab = Prefab;
 		Out.Name = Prefab->GetName();
 		Out.GeneratedClass = Prefab->GeneratedClass;

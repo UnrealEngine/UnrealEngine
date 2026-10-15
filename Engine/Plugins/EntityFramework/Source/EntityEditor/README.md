@@ -26,17 +26,17 @@ Every entity or prefab argument is a handle; `FindEntities`, `ListWorldRoots`, `
 
 | Tool | Result and scope |
 | --- | --- |
-| `ListWorldRoots` | `Coverage`, `Levels`: loaded editor level roots and expanded entity/component/placement counts. Each level's `Root` is an `FEntityInfo` to hand to `FindEntities`. |
-| `FindEntities` | `FEntityInfo` per entity under a root entity, or under every loaded level root when none is given, whole subtree or direct children, filtered by a case-insensitive substring of the friendly name. A prefab's contents are reached by passing its root entity. Empty on a level with no Scene Graph, not an error. |
-| `GetComponents` | `FEntityComponentInfo` per component attached to the entity. |
-| `ListEntityClasses` | `Coverage`, `Classes`: an `FEntityClassInfo` per concrete `verse::entity` subclass the editor offers, loaded classes and unloaded prefab classes together, filtered by friendly name. `bIsPrefab` marks generated prefab classes. Partial with `RegistryLoading` while the asset registry scans. |
+| `ListWorldRoots` | `Coverage`, `Levels`: loaded editor level roots and expanded entity/component/placement counts. Each level's `Root` is an `FSceneGraphEntityInfo` to hand to `FindEntities`. |
+| `FindEntities` | `FSceneGraphEntityInfo` per entity under a root entity, or under every loaded level root when none is given, whole subtree or direct children, filtered by a case-insensitive substring of the friendly name. A prefab's contents are reached by passing its root entity. Empty on a level with no Scene Graph, not an error. |
+| `GetComponents` | `FSceneGraphEntityComponentInfo` per component attached to the entity. |
+| `ListEntityClasses` | `Coverage`, `Classes`: an `FSceneGraphEntityClassInfo` per concrete `verse::entity` subclass the editor offers, loaded classes and unloaded prefab classes together, filtered by friendly name. `bIsPrefab` marks generated prefab classes. Partial with `RegistryLoading` while the asset registry scans. |
 | `ListComponentClasses` | Same for `verse::component` subclasses. A mesh asset's component is the class Verse generates for that asset, found by the asset's name. |
 | `GetEntityTransform` | The entity's world transform, or its transform relative to the prefab root inside a prefab. An entity without a transform component reports its parent's. |
 | `ListPrefabs` | `Coverage`, `Prefabs`, `NumMatchingPrefabs`: entity prefab assets in the asset registry, unsaved ones included, matched by a case-insensitive substring of the asset name, without loading them. Each row carries the asset path, package, parent class path and whether that parent is another prefab. Count is before the row cap. Unlike `ListEntityClasses`, this lists assets rather than placeable classes. |
-| `GetPrefab` | `FPrefabInfo` for a prefab asset: its root entity (the contents), generated class and parent class. |
-| `GetPrefabForEntity` | `FPrefabInfo` of the prefab an entity comes from, whether a placed instance, an inherited member or part of a prefab's own contents. Nested prefabs resolve to the innermost. Raises when it comes from none. |
-| `GetPrefabParentChain` | `ParentChain`, `NativeBaseClass`: the base prefabs a prefab derives from, nearest first, each as an `FPrefabInfo` with package, access specifier and Verse path, stopping at the native class. An empty chain means the prefab derives from a native class directly. |
-| `GetPrefabOverrides` | `FPrefabOverride` per local change on a placed prefab instance: object, display property name, Modified/Replaced/Added/Removed, sub-object. Changes recorded on an outer prefab are not reported. Empty when the instance matches its prefab. |
+| `GetPrefab` | `FSceneGraphPrefabInfo` for a prefab asset: its root entity (the contents), generated class and parent class. |
+| `GetPrefabForEntity` | `FSceneGraphPrefabInfo` of the prefab an entity comes from, whether a placed instance, an inherited member or part of a prefab's own contents. Nested prefabs resolve to the innermost. Raises when it comes from none. |
+| `GetPrefabParentChain` | `ParentChain`, `NativeBaseClass`: the base prefabs a prefab derives from, nearest first, each as an `FSceneGraphPrefabInfo` with package, access specifier and Verse path, stopping at the native class. An empty chain means the prefab derives from a native class directly. |
+| `GetPrefabOverrides` | `FSceneGraphPrefabOverride` per local change on a placed prefab instance: object, display property name, Modified/Replaced/Added/Removed, sub-object. Changes recorded on an outer prefab are not reported. Empty when the instance matches its prefab. |
 
 ### Write
 
@@ -55,7 +55,7 @@ Every write transacts and participates in undo, except `CreatePrefab`, `CreatePr
 | `CreatePrefabFromEntities` | Moves sibling placed entities into a new unsaved prefab asset and replaces them in the scene by an instance of it. |
 | `ApplyPrefabEdits` | Recompiles a prefab so edits to its contents reach placed instances. Not undoable, does not save. |
 | `ResetPrefabInstance` | Discards a placed instance's local changes, removing added entities and components and restoring removed ones. |
-| `BreakPrefabInstance` | Detaches a placed instance from its prefab, leaving a plain entity with the same contents. The returned `FEntityInfo` supersedes the passed handle, since the entity is recreated. |
+| `BreakPrefabInstance` | Detaches a placed instance from its prefab, leaving a plain entity with the same contents. The returned `FSceneGraphEntityInfo` supersedes the passed handle, since the entity is recreated. |
 
 ## Testing
 
