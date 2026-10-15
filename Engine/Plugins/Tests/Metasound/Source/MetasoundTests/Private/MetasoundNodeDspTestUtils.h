@@ -205,6 +205,13 @@ namespace MetasoundNodeTestsPrivate
 				{ TEXT("TriggerOnValueChangeFloat"), AtVersion({ "UE", "Trigger On Value Change", "Float" }, 1, 0), WithVariant(AtHighestVersion({ "UE", "Trigger On Value Change", "" }), "Type", "Float"), 0.f, EEquivalenceInput::Fuzz },
 				{ TEXT("TriggerOnValueChangeBool"),  AtVersion({ "UE", "Trigger On Value Change", "Bool" },  1, 0), WithVariant(AtHighestVersion({ "UE", "Trigger On Value Change", "" }), "Type", "Bool"),  0.f, EEquivalenceInput::Fuzz },
 
+				// Delay shipped a block-rate FTime registration as {UE, Delay, Audio} and an audio-rate FAudioBuffer one as
+				// {Delay, Delay, AudioBufferDelayTime}, both at 1.1, collapsing onto one Type variant on "Delay Time". Both rows pin
+				// "In" to the sine and fuzz the rest, the delay time included, so the FTime row eases between delay lengths and the
+				// FAudioBuffer row sets a new length every frame.
+				{ TEXT("DelayTime"),  AtVersion({ "UE", "Delay", "Audio" }, 1, 1),                   WithVariant(AtHighestVersion({ "UE", "Delay", "" }), "Type", "Time"),  0.f, EEquivalenceInput::GeneratedSine, TEXT("In") },
+				{ TEXT("DelayAudio"), AtVersion({ "Delay", "Delay", "AudioBufferDelayTime" }, 1, 1), WithVariant(AtHighestVersion({ "UE", "Delay", "" }), "Type", "Audio"), 0.f, EEquivalenceInput::GeneratedSine, TEXT("In") },
+
 				// Math nodes are version 1.1, namespace "UE", primary input "PrimaryOperand", output "Out". The int32 fuzz range
 				// is bounded (see TTestTypeFuzzValue<int32>) so these binary ops cannot overflow or divide by zero. Audio variants
 				// pin "PrimaryOperand" to the sine and fuzz the additional operand.

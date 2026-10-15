@@ -200,6 +200,33 @@ namespace MetasoundNodeTestsPrivate
 			return bAllBound;
 		}
 
+		// Executes each block on both operators before either PostExecute, so both read identical inputs every block. A graph's
+		// input node advances a shared trigger in PostExecute, so running one operator to completion first would leave the other
+		// reading a trigger already stripped of its fuzzed frames.
+		void RunNodesInLockstep(FPreparedOperator& InOldOp, FPreparedOperator& InNewOp, int32 InNumBlocks)
+		{
+			for (int32 Block = 0; Block < InNumBlocks; ++Block)
+			{
+				if (InOldOp.Execute)
+				{
+					InOldOp.Execute(InOldOp.Operator.Get());
+				}
+				if (InNewOp.Execute)
+				{
+					InNewOp.Execute(InNewOp.Operator.Get());
+				}
+
+				if (InOldOp.PostExecute)
+				{
+					InOldOp.PostExecute(InOldOp.Operator.Get());
+				}
+				if (InNewOp.PostExecute)
+				{
+					InNewOp.PostExecute(InNewOp.Operator.Get());
+				}
+			}
+		}
+
 		// A vertex reduced to the parts that must match between an old and new node.
 		struct FVertexSummary
 		{
@@ -399,8 +426,7 @@ namespace MetasoundNodeTestsPrivate
 		// Metasound nodes are largely deterministic, so outputs match at init and after execution.
 		bResult &= HarnessInternal::CompareOutputValues(InTest, OldOp, NewOp, OutputInterface, InTolerance, TEXT("after initialization"), InputValues, InVertexRemap);
 
-		RunNode(OldOp, InNumBlocks);
-		RunNode(NewOp, InNumBlocks);
+		HarnessInternal::RunNodesInLockstep(OldOp, NewOp, InNumBlocks);
 
 		bResult &= HarnessInternal::CompareOutputValues(InTest, OldOp, NewOp, OutputInterface, InTolerance, TEXT("after execution"), InputValues, InVertexRemap);
 
