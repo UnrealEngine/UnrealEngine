@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace EpicGames.Core.Tests;
@@ -20,15 +23,41 @@ public class SystemUtilsTests
 	[TestMethod]
 	public void GetLogicalProcessorCount_AtLeastEnvironmentProcessorCount()
 	{
-		if (!OperatingSystem.IsWindows())
-		{
-			return; // On Linux, lscpu respects cgroup CPU limits and may report fewer cores
-		}
-
 		// SystemUtils handles >64-core machines via group enumeration; it should never return
 		// fewer cores than the clamped Environment.ProcessorCount value.
 		int count = SystemUtils.GetLogicalProcessorCount();
 		Assert.IsGreaterThanOrEqualTo(Environment.ProcessorCount, count, $"Expected >= Environment.ProcessorCount ({Environment.ProcessorCount}), got {count}");
+	}
+
+	[TestMethod]
+	public void GetLogicalProcessorCount_MatchesOnlineCpusOnLinux()
+	{
+		if (!OperatingSystem.IsLinux())
+		{
+			return;
+		}
+
+		int onlineCount = SystemUtils.ParseLinuxCpuList(FileReference.ReadAllText(new FileReference("/sys/devices/system/cpu/online"))).Count();
+		int count = SystemUtils.GetLogicalProcessorCount();
+		Assert.AreEqual(onlineCount, count, $"Expected the {onlineCount} cpus listed in /sys/devices/system/cpu/online, got {count}");
+	}
+
+	#endregion
+
+	#region ParseLinuxCpuList
+
+	[TestMethod]
+	public void ParseLinuxCpuList_ExpandsSingleCpusAndRanges()
+	{
+		Assert.IsTrue(SystemUtils.ParseLinuxCpuList("0\n").SequenceEqual([0]));
+		Assert.IsTrue(SystemUtils.ParseLinuxCpuList("0-3,8-11\n").SequenceEqual([0, 1, 2, 3, 8, 9, 10, 11]));
+		Assert.IsTrue(SystemUtils.ParseLinuxCpuList("0,2,4-5").SequenceEqual([0, 2, 4, 5]));
+	}
+
+	[TestMethod]
+	public void ParseLinuxCpuList_EmptyListHasNoCpus()
+	{
+		Assert.IsFalse(SystemUtils.ParseLinuxCpuList("\n").Any());
 	}
 
 	#endregion
@@ -192,13 +221,83 @@ public class SystemUtilsTests
 	[TestMethod]
 	public void GetTotalCpuUtilization_ReturnsValidValue()
 	{
-		if (OperatingSystem.IsWindows())
+		if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
 		{
+			// The first call on Linux and Mac only takes a baseline and returns false
 			bool success = SystemUtils.GetTotalCpuUtilization(out float utilization);
-			Assert.IsTrue(success, "Expected GetTotalCpuUtilization to return true on Windows");
+			if (OperatingSystem.IsWindows())
+			{
+				Assert.IsTrue(success, "Expected the first GetTotalCpuUtilization call to return true");
+				Assert.IsGreaterThanOrEqualTo(0.0f, utilization, $"Expected utilization in [0, 100], got {utilization}");
+				Assert.IsLessThanOrEqualTo(100.0f, utilization, $"Expected utilization in [0, 100], got {utilization}");
+			}
+
+			// Mac counters update about once per second
+			Thread.Sleep(OperatingSystem.IsMacOS() ? 1100 : 100);
+
+			success = SystemUtils.GetTotalCpuUtilization(out utilization);
+			Assert.IsTrue(success, "Expected the second GetTotalCpuUtilization call to return true");
 			Assert.IsGreaterThanOrEqualTo(0.0f, utilization, $"Expected utilization in [0, 100], got {utilization}");
 			Assert.IsLessThanOrEqualTo(100.0f, utilization, $"Expected utilization in [0, 100], got {utilization}");
 		}
+	}
+
+	[TestMethod]
+	public async Task GetTotalCpuUtilizationAsync_ReturnsValidValueAsync()
+	{
+		if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+		{
+			float utilization = await SystemUtils.GetTotalCpuUtilizationAsync();
+			Assert.IsFalse(Single.IsNaN(utilization), "Expected GetTotalCpuUtilizationAsync to return a value");
+			Assert.IsGreaterThanOrEqualTo(0.0f, utilization, $"Expected utilization in [0, 100], got {utilization}");
+			Assert.IsLessThanOrEqualTo(100.0f, utilization, $"Expected utilization in [0, 100], got {utilization}");
+		}
+	}
+
+	[TestMethod]
+	public void GetClampedTickDelta_ReturnsZeroWhenCounterDecreases()
+	{
+		Assert.AreEqual(10UL, SystemUtils.GetClampedTickDelta(30, 20));
+		Assert.AreEqual(0UL, SystemUtils.GetClampedTickDelta(20, 30));
+	}
+
+	[TestMethod]
+	public void GetWrappingTickDelta_HandlesCounterWrap()
+	{
+		Assert.AreEqual(10u, SystemUtils.GetWrappingTickDelta(30, 20));
+		Assert.AreEqual(0x20u, SystemUtils.GetWrappingTickDelta(0x10, 0xFFFFFFF0));
+	}
+
+	[TestMethod]
+	public void TryCalculateCpuUtilization_ReturnsBusyShareOfTicks()
+	{
+		Assert.IsTrue(SystemUtils.TryCalculateCpuUtilization(25, 75, out float utilization));
+		Assert.AreEqual(25.0f, utilization);
+
+		Assert.IsTrue(SystemUtils.TryCalculateCpuUtilization(40, 0, out utilization));
+		Assert.AreEqual(100.0f, utilization);
+
+		Assert.IsTrue(SystemUtils.TryCalculateCpuUtilization(0, 40, out utilization));
+		Assert.AreEqual(0.0f, utilization);
+	}
+
+	[TestMethod]
+	public void TryCalculateCpuUtilization_FailsWithoutTicks()
+	{
+		Assert.IsFalse(SystemUtils.TryCalculateCpuUtilization(0, 0, out _));
+	}
+
+	[TestMethod]
+	public void TryReadLinuxCpuTicks_ReadsProcStat()
+	{
+		if (!OperatingSystem.IsLinux())
+		{
+			return;
+		}
+
+		Assert.IsTrue(SystemUtils.TryReadLinuxCpuTicks(out ulong busyTicks, out ulong idleTicks), "Expected the aggregate cpu line of /proc/stat to parse");
+		Assert.IsGreaterThan(0UL, busyTicks, $"Expected busy ticks > 0, got {busyTicks}");
+		Assert.IsGreaterThan(0UL, idleTicks, $"Expected idle ticks > 0, got {idleTicks}");
 	}
 
 	#endregion
