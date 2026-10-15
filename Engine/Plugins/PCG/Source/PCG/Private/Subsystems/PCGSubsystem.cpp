@@ -181,13 +181,15 @@ UPCGSubsystem* UPCGSubsystem::GetSubsystemForCurrentWorld()
 	UWorld* World = nullptr;
 
 #if WITH_EDITOR
-	if (GEditor)
+	// Safeguard to never query the world if the editor is not yet initialized.
+	if (GEditor && GEditor->IsInitialized())
 	{
 		if (GEditor->PlayWorld)
 		{
 			World = GEditor->PlayWorld;
 		}
-		else
+		// If the number of worlds is 0 (not yet initialized), `GetEditorWorldContext` asserts. So make sure to verify the number of worlds first.
+		else if (GEditor->GetWorldContexts().Num() > 0)
 		{
 			World = GEditor->GetEditorWorldContext().World();
 		}
