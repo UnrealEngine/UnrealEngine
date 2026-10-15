@@ -337,6 +337,9 @@ protected:
 	virtual TArray<UActorComponent*> GetDependentComponents() const
 	PURE_VIRTUAL(UChaosDeformableAssetBase::GetDependentComponents, return {};);
 
+	/** Finish any pending async compilation of this asset before rebuilding it. */
+	UE_API void FinishAsyncCompilation();
+
 	/** Reregister all components using this asset to reset the simulation in case anything has changed. */
 	UE_DEPRECATED(5.7, "Use OnAssetChanged instead.")
 	UE_API void ReregisterComponents() const;

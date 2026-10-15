@@ -581,6 +581,8 @@ void UChaosClothAsset::Build(TArray<FChaosDeformableLodTransitionDataCache>* InO
 {
 	using namespace UE::Chaos::ClothAsset;
 
+	FinishAsyncCompilation();  // Must precede the async build scope below
+
 	// Unregister dependent components, the context will reregister them at the end of the scope
 	const FMultiComponentReregisterContext MultiComponentReregisterContext(GetDependentComponents());
 

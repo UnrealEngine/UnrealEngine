@@ -89,6 +89,8 @@ void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> InOutfit, UE:
 		UE_LOGF(LogChaosOutfitAsset, Verbose, "[%ls] Build start: empty placeholder.", *GetName());
 	}
 
+	FinishAsyncCompilation();
+
 	// Unregister dependent components, the context will reregister them at the end of the scope
 	const FMultiComponentReregisterContext MultiComponentReregisterContext(GetDependentComponents());
 

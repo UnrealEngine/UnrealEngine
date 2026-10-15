@@ -15,6 +15,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/LargeMemoryWriter.h"
+#include "SkinnedAssetCompiler.h"
 #endif
 #include "Misc/App.h"
 #include "ProfilingDebugging/ResourceSize.h"
@@ -184,6 +185,14 @@ void UChaosDeformableAssetBase::ReregisterComponents() const
 {
 	// Context goes out of scope, causing the components to be re-registered
 	FMultiComponentReregisterContext MultiComponentReregisterContext(GetDependentComponents());
+}
+
+void UChaosDeformableAssetBase::FinishAsyncCompilation()
+{
+#if WITH_EDITOR
+	// The async post load would otherwise init the render data that the rebuild deletes
+	FSkinnedAssetCompilingManager::Get().FinishCompilation({ this });
+#endif
 }
 
 void UChaosDeformableAssetBase::Serialize(FArchive& Ar)
