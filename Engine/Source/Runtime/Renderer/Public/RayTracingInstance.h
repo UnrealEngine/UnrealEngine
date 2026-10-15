@@ -49,8 +49,8 @@ struct FRayTracingInstance
 		}
 	}
 
-	/** Whether the instance is thin geometry (e.g., Hair strands)*/
-	bool bThinGeometry = false;
+	/** Whether the instance is hair strands. */
+	bool bIsHairStrands = false;
 
 	/** 
 	* Transforms count. When NumTransforms == 1 we create a single instance. 

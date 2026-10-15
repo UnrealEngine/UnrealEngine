@@ -585,7 +585,8 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 								CacheRayTracingMeshCommands(RayTracingInstance.GetMaterials(), SceneProxy, LODIndex, RayTracingInstanceData, DeferredInstanceData, Context.Commands, Context.CommandContext, Context.RayTracingMeshProcessor);
 
 								const bool bNaniteRayTracing = Nanite::GetRayTracingMode() == Nanite::ERayTracingMode::CLAS && SceneProxy->IsNaniteMesh();
-								const bool bIsHairStrands = RayTracingInstance.bThinGeometry;
+								const bool bIsHairStrands = RayTracingInstance.bIsHairStrands;
+								RayTracingInstanceData.bIsHairStrands = bIsHairStrands;
 								RayTracingInstanceData.MaskAndFlags = ComputeRayTracingInstanceMaskAndFlags(RayTracingInstanceData.CachedMeshCommandFlags, bNaniteRayTracing, bIsHairStrands, *SceneProxy, Scene->CachedRayTracingMeshCommandsType);
 
 								if (EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances))

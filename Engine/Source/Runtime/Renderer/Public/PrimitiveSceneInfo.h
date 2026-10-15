@@ -323,6 +323,7 @@ public:
 		FRayTracingSBTAllocation* SBTAllocation = nullptr;
 		FRayTracingCachedMeshCommandFlags CachedMeshCommandFlags;
 		FRayTracingInstanceMaskAndFlags MaskAndFlags;
+		bool bIsHairStrands : 1 = false;
 		TArray<FRayTracingShaderBindingData> CachedShaderBindingDataBase;
 		TArray<FRayTracingShaderBindingData> CachedShaderBindingDataDecal;
 		int32 BaseCachedMeshCommandIndex = INDEX_NONE;

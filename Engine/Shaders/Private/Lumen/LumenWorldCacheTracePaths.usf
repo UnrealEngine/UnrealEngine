@@ -142,7 +142,7 @@ FRayTracedLightingContext CreateRayContext(uint2 TraceCoord, uint LinearCoord)
 	Context.HitGroupData = HitGroupData;
 	Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
 	Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
-	Context.InstanceMask = RAY_TRACING_MASK_OPAQUE;
+	Context.InstanceMask = RAY_TRACING_MASK_OPAQUE_GI;
 
 	return Context;
 }
@@ -312,7 +312,7 @@ FPackedMaterialClosestHitPayload TraceWorldCacheMaterialRay(FRayDesc Ray)
 	Payload.SetIndirectLightingRay();
 	Payload.SetRandom(0.5f);
 
-	TraceLumenShadingRay(TLAS, RAY_FLAG_FORCE_OPAQUE, RAY_TRACING_MASK_OPAQUE, RAY_TRACING_SHADER_SLOT_MATERIAL, RAY_TRACING_NUM_SHADER_SLOTS, 0, Ray.GetNativeDesc(), Payload);
+	TraceLumenShadingRay(TLAS, RAY_FLAG_FORCE_OPAQUE, RAY_TRACING_MASK_OPAQUE_GI, RAY_TRACING_SHADER_SLOT_MATERIAL, RAY_TRACING_NUM_SHADER_SLOTS, 0, Ray.GetNativeDesc(), Payload);
 
 	return Payload;
 }

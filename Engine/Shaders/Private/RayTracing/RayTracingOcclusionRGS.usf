@@ -577,7 +577,7 @@ FOcclusionResult ComputeOcclusion(
 				FTranslucentMinimalPayload TranslucentMinimalPayload = TraceTranslucentVisibilityRay(
 					TLAS,
 					RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER,
-					RAY_TRACING_MASK_TRANSLUCENT_SHADOW,
+					RAY_TRACING_MASK_NON_OPAQUE_SHADOW,
 					Ray);
 				Out.ClosestRayDistance = (Out.ClosestRayDistance == DENOISER_INVALID_HIT_DISTANCE) ? DENOISER_MISS_HIT_DISTANCE : Out.ClosestRayDistance;
 				Out.TransmissionDistance += 1.0;
@@ -788,7 +788,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(Occlusion)
 			LocalSamplesPerPixel = 0;
 		}
 
-		uint RaytracingMask = RAY_TRACING_MASK_SHADOW | RAY_TRACING_MASK_THIN_SHADOW;
+		uint RaytracingMask = RAY_TRACING_MASK_SHADOW;
 		
 		// The first person GBuffer bit is not available when static lighting is enabled, so we skip intersections with the first person world space representation to avoid artifacts in that case.
 #if HAS_FIRST_PERSON_GBUFFER_BIT

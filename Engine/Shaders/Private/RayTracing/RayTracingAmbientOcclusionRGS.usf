@@ -184,7 +184,7 @@ RAY_TRACING_ENTRY_RAYGEN(AmbientOcclusionRGS)
 		//	continue;
 
 		uint RayFlags = 0;
-		const uint InstanceInclusionMask = RAY_TRACING_MASK_SHADOW | RAY_TRACING_MASK_THIN_SHADOW;
+		const uint InstanceInclusionMask = RAY_TRACING_MASK_SHADOW;
 
 #if !ENABLE_MATERIALS
 		RayFlags |= RAY_FLAG_FORCE_OPAQUE;

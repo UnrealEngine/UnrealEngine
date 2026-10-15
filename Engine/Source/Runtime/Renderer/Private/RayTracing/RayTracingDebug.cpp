@@ -2096,13 +2096,13 @@ void FDeferredShadingSceneRenderer::RayTracingDisplayPicking(const FRayTracingPi
 	{
 		Writer.DrawLine(FText::FromString(TEXT("   RAY_TRACING_MASK_OPAQUE_SHADOW")), 10, FColor::Yellow);
 	}
-	if (PickingFeedback.Mask & RAY_TRACING_MASK_TRANSLUCENT_SHADOW)
+	if (PickingFeedback.Mask & RAY_TRACING_MASK_NON_OPAQUE_SHADOW)
 	{
-		Writer.DrawLine(FText::FromString(TEXT("   RAY_TRACING_MASK_TRANSLUCENT_SHADOW")), 10, FColor::Yellow);
+		Writer.DrawLine(FText::FromString(TEXT("   RAY_TRACING_MASK_NON_OPAQUE_SHADOW")), 10, FColor::Yellow);
 	}
-	if (PickingFeedback.Mask & RAY_TRACING_MASK_THIN_SHADOW)
+	if (PickingFeedback.Mask & RAY_TRACING_MASK_OPAQUE_GI)
 	{
-		Writer.DrawLine(FText::FromString(TEXT("   RAY_TRACING_MASK_THIN_SHADOW")), 10, FColor::Yellow);
+		Writer.DrawLine(FText::FromString(TEXT("   RAY_TRACING_MASK_OPAQUE_GI")), 10, FColor::Yellow);
 	}
 	if (PickingFeedback.Mask & RAY_TRACING_MASK_HAIR_STRANDS)
 	{

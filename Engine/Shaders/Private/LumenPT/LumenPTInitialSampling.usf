@@ -205,7 +205,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTInitialSampling)
 				Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
 				Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
 
-				Context.InstanceMask = RAY_TRACING_MASK_OPAQUE;
+				Context.InstanceMask = RAY_TRACING_MASK_OPAQUE_GI;
 				Context.bUseReflectionCaptures = false;
 				Context.bHitLightingSkylight = false;
 				Context.bHitLightingDirectLighting = false;

@@ -97,7 +97,7 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray)
 	RayCone.SpreadAngle = View.EyeToPixelSpreadAngle;
 
 	const uint RayFlags = RAY_FLAG_CULL_BACK_FACING_TRIANGLES;
-	const uint InstanceInclusionMask = OpaqueOnly ? (RAY_TRACING_MASK_OPAQUE | RAY_TRACING_MASK_HAIR_STRANDS) : RAY_TRACING_MASK_ALL;
+	const uint InstanceInclusionMask = OpaqueOnly ? (RAY_TRACING_MASK_OPAQUE | RAY_TRACING_MASK_OPAQUE_GI | RAY_TRACING_MASK_HAIR_STRANDS) : RAY_TRACING_MASK_ALL;
 	const bool bEnableSkyLightContribution = true;
 	const bool bIgnoreTranslucentMaterials = false;
 	const bool bCameraRay = true;
@@ -249,7 +249,7 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 	Payload.SetMiss();
 
 	uint RayFlags = RAY_FLAG_CULL_BACK_FACING_TRIANGLES;
-	const uint InstanceInclusionMask = (OpaqueOnly ? RAY_TRACING_MASK_OPAQUE : RAY_TRACING_MASK_ALL);
+	const uint InstanceInclusionMask = (OpaqueOnly ? (RAY_TRACING_MASK_OPAQUE | RAY_TRACING_MASK_OPAQUE_GI) : RAY_TRACING_MASK_ALL);
 	if (VisualizationMode == RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT)
 	{
 		RayFlags |= RAY_FLAG_FORCE_NON_OPAQUE;
