@@ -12,6 +12,8 @@ namespace UE::Ness
 
 template<typename T> struct TCttiOf { using Type = decltype(CttiOfPtr((T*)nullptr)); };
 template<typename T> using CttiOf = typename TCttiOf<T>::Type;
+template<class T>
+concept CttiReflected = requires { CttiOfPtr((T*)nullptr); };
 
 namespace Private
 {
@@ -186,10 +188,5 @@ static constexpr void ForEachVar(Fn&& Visitor)
     if constexpr (N > 14) Visitor.template operator()<typename Ctti::template Var<14>>();
     if constexpr (N > 15) Visitor.template operator()<typename Ctti::template Var<15>>();
 }
-
-//////////////////////////////////////////////////////////////////////////
-
-template<class Ctti>
-concept Templated = requires { typename Ctti::TemplateArgs; };
 
 } // namespace UE::Ness

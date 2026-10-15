@@ -132,6 +132,7 @@ public:
 
 	TIdIndexer() { InitParameterNames(); }
 
+	FNameId										MakeName(FNameId Name)					{ return Name; }
 	template<int N>	FNameId						MakeName(const char (&Name)[N])			{ return MakeName(FAnsiStringView(Name, N - 1)); }
 	template<typename T> FNameId				MakeName(T&& Name)						{ return { static_cast<uint32>(Names.Add(NameT(Forward<T>(Name))).AsInteger()) }; }
 	template<typename T> FMemberId				NameMember(T&& Name)					{ return { MakeName(Forward<T>(Name)) }; }

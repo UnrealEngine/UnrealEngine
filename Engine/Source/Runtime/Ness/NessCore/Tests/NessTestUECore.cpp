@@ -79,7 +79,6 @@ using TScopedDefaultStructBinding = TScopedStructBinding<T, FDefaultRuntime>;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-
 struct FNameBinding final : ICustomBinding
 {
 	const FDualStructId	Id;
@@ -87,7 +86,7 @@ struct FNameBinding final : ICustomBinding
 	TSet<FName>			Names;
 
 	FNameBinding()
-	: Id(IndexStructDualId<FRuntimeIds, TTypename<FName>>())
+	: Id(IndexStruct<FRuntimeIds, FName>())
 	, IdxName(FRuntimeIds::IndexMember("Idx"))
 	{}
 
@@ -148,17 +147,17 @@ FBatchSaver::FBatchSaver(const FCustomBindings& Underlay)
 template<class T>
 void FBatchSaver::Save(T&& Object) 
 {
-	FSplitStructId Id = IndexStructSplitId<FRuntimeIds, TTypename<std::remove_reference_t<T>>>();
-	SavedObjects.Emplace(Id.DeclId, SaveStruct(&Object, Id.BindId, {{GSchemas, Customs}, Scratch}));
+	FDualStructId Id = IndexStruct<FRuntimeIds, std::remove_reference_t<T>>();
+	SavedObjects.Emplace(Id, SaveStruct(&Object, Id, {{GSchemas, Customs}, Scratch}));
 }
 
 template<class T>
 bool FBatchSaver::SaveDelta(const T& Object, const T& Default) 
 {
-	FSplitStructId Id = IndexStructSplitId<FRuntimeIds, TTypename<std::remove_reference_t<T>>>();
-	if (const FBuiltStruct* Delta = SaveStructDeltaIfDiff(&Object, FBaseline(&Default), Id.BindId, {{GSchemas, Customs}, Scratch}))
+	FDualStructId Id = IndexStruct<FRuntimeIds, std::remove_reference_t<T>>();
+	if (const FBuiltStruct* Delta = SaveStructDeltaIfDiff(&Object, FBaseline(&Default), Id, {{GSchemas, Customs}, Scratch}))
 	{
-		SavedObjects.Emplace(Id.DeclId, MoveTemp(Delta));
+		SavedObjects.Emplace(Id, MoveTemp(Delta));
 		return true;
 	}
 	return false;

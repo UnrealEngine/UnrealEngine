@@ -230,7 +230,7 @@ public:
 	void						Save(InT&& Object, InT&& Default = {}) 
 	{
 		using T = std::remove_reference_t<InT>;
-		FDualStructId Id = IndexStructDualId<FRuntimeIds, TTypename<T>>();
+		FDualStructId Id = IndexStruct<FRuntimeIds, T>();
 		if (!GDeltaDeclarations.Find(Id))
 		{
 			Bind<T>();

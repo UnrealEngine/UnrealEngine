@@ -8,6 +8,7 @@
 #include "Memory/MemoryView.h"
 #include "NessDeclare.h"
 #include "NessRead.h"
+#include "NessSplitTypes.h"
 #include "NessTypes.h"
 
 #define UE_API NESSCORE_API
@@ -217,30 +218,6 @@ struct FStructMemberBinding
 
 UE_API FRangeMemberBinding GetInnerRange(FRangeMemberBinding In); // @pre In.NumRanges > 1
 UE_API FStructMemberBinding GetInnerStruct(FRangeMemberBinding In); // @pre In.InnerTypes[0].IsStruct
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-// FStructId statically known to share FBindId and FDeclId, i.e. not lowered
-struct FDualStructId : FStructId
-{
-	explicit FDualStructId(FStructId In) : FStructId(In) {}
-	
-	operator FBindId() const { return {Idx}; }
-	operator FDeclId() const { return {Idx}; }
-};
-
-// FStructId that might be lowered
-struct FSplitStructId
-{
-	FSplitStructId() = default;
-	FSplitStructId(FDualStructId Dual) : BindId(Dual), DeclId(Dual) {}
-	FSplitStructId(FBindId B, FDeclId D) : BindId(B), DeclId(D) {}
-
-	FBindId					BindId;
-	FDeclId					DeclId;
-
-	bool					IsLowered() const { return BindId != DeclId; }
-};
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -560,16 +537,6 @@ public:
 	ESizeType					GetSizeType() const						{ return static_cast<ESizeType>(Handle & SizeMask); }
 	FConcreteTypenameId			GetBindName() const						{ return IsLeafBinding() ? AsLeafBinding().BindName : AsItemBinding().BindName; }
 	inline bool	operator==(FRangeBinding O) const { return Handle == O.Handle; }
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-struct FSplitType
-{
-	FType		BindType;
-	FType		DeclType;
-
-	bool IsLowered() const { return BindType != DeclType; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

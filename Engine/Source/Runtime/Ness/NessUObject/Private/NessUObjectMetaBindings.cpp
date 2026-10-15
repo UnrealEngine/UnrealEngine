@@ -696,7 +696,7 @@ void UEnumBinding::Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method
 }
 
 UStructBinding::UStructBinding(TPropertySpecifier<NumMembers>& Spec)
-: StructChildPropertyId(GetStructDualId<Ids, FStructChildProperty>())
+: StructChildPropertyId(GetStructId<Ids, FStructChildProperty>())
 {
 	Spec.Members[M::SuperStruct] = GUEIds.Structs.ObjectPtr;
 	// Children is an array of UFields, these are always UFunction references
@@ -827,7 +827,7 @@ void UStructBinding::Load(UStruct& Dst, FStructLoadView Src, ECustomLoadMethod M
 
 UClassBinding::UClassBinding(TPropertySpecifier<NumMembers>& Spec)
 : ClassFlagsId(GetEnumId<Ids, EClassFlags>())
-, ImplementedInterfaceId(GetStructDualId<Ids, FImplementedInterface>())
+, ImplementedInterfaceId(GetStructId<Ids, FImplementedInterface>())
 {
 	Spec.Super = GUEIds.Structs.Struct;
 	Spec.Members[M::ClassFlags] = Specify<EClassFlags>(ClassFlagsId);

@@ -3,250 +3,17 @@
 #pragma once
 
 #include "NessBind.h"
+#include "NessBindTraits.h"
 #include "NessCtti.h"
+#include "NessIndexCpp.h"
 #include "NessSpecify.h"
 #include "NessTypename.h"
 #include "Containers/StaticArray.h"
 #include "Containers/StringView.h"
 #include <tuple>
 
-namespace UE::Ness 
+namespace UE::Ness
 {
-
-inline FAnsiStringView ToAnsiView(std::string_view Str) { return FAnsiStringView(Str.data(), Str.length()); }
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-template<typename T>
-struct TRangeBind{ using Type = void; };
-
-template<typename T>
-using RangeBind = typename TRangeBind<T>::Type;
-
-template<typename T>
-struct TCustomBind { using Type = void; };
-
-template<typename T>
-using CustomBind = typename TCustomBind<T>::Type;
-
-template<typename T, class Runtime>
-struct TExternallyBound : std::false_type {};
-
-template<typename T>
-struct TOccupancyOf
-{
-	static constexpr EMemberPresence Value = EMemberPresence::AllowSparse;
-};
-
-struct FRequireAll
-{
-	static constexpr EMemberPresence Value = EMemberPresence::RequireAll;
-};
-
-template<typename Binding>
-struct TSelectOccupancy
-{
-	static constexpr EMemberPresence Value = TOccupancyOf<typename Binding::Type>::Value;
-};
-
-template<typename Binding> requires (requires { Binding::Occupancy; })
-struct TSelectOccupancy<Binding>
-{
-	static constexpr EMemberPresence Value = Binding::Occupancy;
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-template <typename T, uint32 N, uint32 Alignment>
-struct TStaticArrayTraitImpl<TStaticArray<T, N, Alignment>>
-{
-    using ElementType = T;
-    static constexpr std::size_t Extent = N;
-};
-
-template <typename T, std::size_t N>
-struct TStaticArrayTraitImpl<std::array<T, N>> {
-    using ElementType = T;
-    static constexpr std::size_t Extent = N;
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-template<class Ids, class Typename>
-FScopeId IndexScope()
-{
-	return Ids::template GetOuterScope<Typename>();
-}
-
-template <class Ids>
-concept NamespaceScopedIds = requires { Ids::IndexNamespace(FAnsiStringView{}); };
-
-template<NamespaceScopedIds Ids, class Typename>
-FScopeId IndexScope() requires (Typename::Namespace.size() > 0)
-{
-	FScopeId Outer = Ids::template GetOuterScope<Typename>();
-	FFlatScopeId Namespace = Ids::IndexNamespace(ToAnsiView(Typename::Namespace));
-	return Outer ? Ids::GetIndexer().NestFlatScope(Outer, Namespace) : FScopeId(Namespace);
-}
-
-template<ETypename Kind, class Typename>
-constexpr std::string_view SelectStructName()
-{	
-	if constexpr (Kind == ETypename::Bind && ExplicitBindName<Typename>)
-	{
-		return Typename::BindName;
-	}
-	else
-	{
-		return Typename::DeclName;	
-	}
-}
-
-template<class Ids, ETypename Kind, class Typename>
-FType IndexStructName()
-{
-	FType BaseName = { IndexScope<Ids, Typename>(), 
-					   FTypenameId(Ids::IndexTypename(ToAnsiView(SelectStructName<Kind, Typename>()))) };
-	
-	if constexpr (ParametricName<Typename>)
-	{
-		return IndexParametricType<Ids, Kind>(BaseName, (typename Typename::Parameters*)nullptr);
-	}
-	else
-	{
-		return BaseName;
-	}
-}
-
-template<class Ids, class Typename>
-FSplitStructId IndexStructSplitId(FType DeclName = IndexStructName<Ids, ETypename::Decl, Typename>())
-{	
-	FSplitStructId Out;
-	Out.DeclId = FDeclId(Ids::IndexStruct(DeclName));
-	Out.BindId = UpCast(Out.DeclId);
-
-	if constexpr (ExplicitBindName<Typename> || ParametricName<Typename>)
-	{
-		FType BindName = IndexStructName<Ids, ETypename::Bind, Typename>();
-		Out.BindId = BindName != DeclName ? FBindId(Ids::IndexStruct(BindName)) : UpCast(Out.DeclId);
-	}
-
-	return Out;
-}
-
-template<class Ids, class Typename>
-FDualStructId IndexStructDualId(FType Name = IndexStructName<Ids, ETypename::Decl, Typename>()) requires (!ExplicitBindName<Typename>)
-{	
-	return FDualStructId(Ids::IndexStruct(Name));
-}
-
-// Cached by function static
-template<class Ids, typename Struct>
-FDeclId GetStructDeclId()
-{
-	static FDeclId Id = FDeclId(Ids::IndexStruct(IndexStructName<Ids, ETypename::Decl, TTypename<Struct>>()));
-	return Id;
-}
-
-// Cached by function static
-template<class Ids, typename Struct>
-FBindId GetStructBindId()
-{
-	static FBindId Id = FBindId(Ids::IndexStruct(IndexStructName<Ids, ETypename::Bind, TTypename<Struct>>()));
-	return Id;
-}
-
-// Cached by function static
-template<class Ids, typename Struct>
-FSplitStructId GetStructSplitId()
-{
-	static FSplitStructId Id = IndexStructSplitId<Ids, TTypename<Struct>>();
-	return Id;
-}
-
-// Cached by function static
-template<class Ids, typename Struct>
-FDualStructId GetStructDualId()
-{
-	static FDualStructId Id = IndexStructDualId<Ids, TTypename<Struct>>();
-	return Id;
-}
-
-template<class Ids, Enumeration Enum>
-FType IndexEnumName()
-{
-	using Typename = TTypename<Enum>;
-	return { IndexScope<Ids, Typename>(), FTypenameId(Ids::IndexTypename(ToAnsiView(Typename::DeclName))) };
-}
-
-// Cached by function static
-template<class Ids, Enumeration Enum>
-FEnumId GetEnumId()
-{
-	static FEnumId Id = Ids::IndexEnum(IndexEnumName<Ids, Enum>());
-	return Id;
-}
-
-template<class Ids, Arithmetic T>
-FType IndexArithmeticName()
-{
-	static constexpr FUnpackedLeafType Leaf = ReflectArithmetic<T>;
-	return { NoId, FTypenameId(Ids::IndexTypename(ToAnsiView(ArithmeticName<Leaf.Type, Leaf.Width>))) };
-}
-
-template<class Ids, ETypename, Arithmetic Leaf>
-FType IndexParameterName()
-{
-	return IndexArithmeticName<Ids, Leaf>();
-}
-
-template<class Ids, ETypename, Enumeration Enum>
-FType IndexParameterName()
-{
-	return IndexEnumName<Ids, Enum>();
-}
-
-template<class Ids, ETypename, DecimalTypename Constant>
-FType IndexParameterName()
-{
-	return { NoId, FTypenameId(Ids::IndexDecimal(Constant::Value)) };
-}
-
-template<class Ids, ETypename Kind, typename T>
-FType IndexParameterName()
-{
-	using RangeBinding = RangeBind<T>;
-	if constexpr (std::is_void_v<RangeBinding>)
-	{
-		return IndexStructName<Ids, Kind, TTypename<T>>();
-	}
-	else
-	{
-		FType ItemParam = IndexParameterName<Ids, Kind, typename RangeBinding::ItemType>();
-		FType SizeParam = Ids::GetIndexer().MakeRangeParameter(RangeSizeOf(typename RangeBinding::SizeType{}));
-
-		if constexpr (Kind == ETypename::Decl)
-		{
-			// Type-erase range type
-			return Ids::GetIndexer().MakeAnonymousParametricType({ItemParam, SizeParam});
-		}
-		else
-		{
-			using Typename = TTypename<T>;
-			FType RangeBindName = { IndexScope<Ids, Typename>(), FTypenameId(Ids::IndexTypename(ToAnsiView(RangeBinding::RangeBindName))) };
-			return Ids::GetIndexer().MakeParametricType(RangeBindName, {ItemParam, SizeParam});
-		}
-	}
-}
-
-template<class Ids, ETypename Kind, typename... Ts>
-FType IndexParametricType(FType TemplatedType, const std::tuple<Ts...>*)
-{
-	FType Parameters[] = { (IndexParameterName<Ids, Kind, Ts>())... };
-	return Ids::GetIndexer().MakeParametricType(TemplatedType, Parameters);
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////
 
 // Works around C++'s lack of templated nullary constructors
 template<class Ids>
@@ -306,6 +73,19 @@ struct TCustomSpecifier : TCustomInit<Ids>
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+template<typename CustomBinding>
+consteval EMemberPresence GetOccupancyOf()
+{
+	if constexpr (requires { CustomBinding::Occupancy; })
+	{
+		return CustomBinding::Occupancy;
+	}
+	else
+	{
+		return TOccupancyOf<typename CustomBinding::Type>::Value;
+	}
+}
+
 // Workaround for clang requiring the definition, make it dependent on any other type
 template<typename>
 struct TDependent
@@ -319,7 +99,6 @@ template<class T, class Runtime, typename CustomBinding = CustomBind<T>>
 struct TScopedStructBinding : FSplitStructId, CustomBinding
 {
 	using Ids = typename Runtime::Ids;
-	using Typename = TTypename<T>;
 	static constexpr uint32 N = sizeof(CustomBinding::MemberIds) / sizeof(CustomBinding::MemberIds[0]);
 	static constexpr bool bFastLoad = requires(FMemcpyLoadPlan& O) { CustomBinding::Plan(O); };
 	static constexpr bool bAlternateId = requires { CustomBinding::GetAlternateId(); };
@@ -329,8 +108,8 @@ struct TScopedStructBinding : FSplitStructId, CustomBinding
 	: TScopedStructBinding(CustomBinding::GetAlternateId())
 	{}
 
-	explicit TScopedStructBinding(FType DeclName = IndexStructName<Ids, ETypename::Decl, Typename>()) requires (!bAlternateId)
-	: TScopedStructBinding(IndexStructSplitId<Ids, Typename>(DeclName))
+	explicit TScopedStructBinding() requires (!bAlternateId)
+	: TScopedStructBinding(IndexStruct<Ids, T>())
 	{}
 
 	explicit TScopedStructBinding(FDualStructId Dual)
@@ -348,7 +127,7 @@ struct TScopedStructBinding : FSplitStructId, CustomBinding
 		checkf(N > 0 && CustomBinding::MemberIds[N - 1] != FMemberId{},
 			TEXT("Invalid members in custom binding for '%s' (Num=%u)"),
 			*FDebugIds(Ids::GetIndexer()).Print(Both.BindId), N);
-		FStructSpec Decl = { DeclId, Init.Super, Init.Version, TSelectOccupancy<CustomBinding>::Value, CustomBinding::MemberIds, Init.Members };
+		FStructSpec Decl = { DeclId, Init.Super, Init.Version, GetOccupancyOf<CustomBinding>(), CustomBinding::MemberIds, Init.Members };
 		Runtime::GetCustoms().BindStruct(BindId, *this, Decl, Init.LoweredInners);
 	}
 
@@ -399,13 +178,16 @@ template<class T, class Runtime>
 struct TScopedStructBinding<T, Runtime, void> : FSplitStructId
 {
 	using Ids = typename Runtime::Ids;
-	using Typename = TTypename<T>;
+
+	TScopedStructBinding()
+	: TScopedStructBinding(IndexStruct<Ids, T>())
+	{}
 
 	explicit TScopedStructBinding(FDualStructId Dual)
 	: TScopedStructBinding(FSplitStructId{Dual, Dual})
 	{}
 
-	TScopedStructBinding(FSplitStructId Both = IndexStructSplitId<Ids, Typename>() )
+	explicit TScopedStructBinding(FSplitStructId Both)
 	: FSplitStructId(Both)
 	{
 		if constexpr (StaticArray<T>)
@@ -463,7 +245,7 @@ inline FMemberBindType BindInnerLeaf(FOptionalInnerId& OutId, FMemberSpec& OutSp
 template<typename Struct, class Ids>
 FMemberBindType BindInnermostType(FOptionalInnerId& OutBindId, FMemberSpec& OutSpec)
 {
-	return BindInnerStruct(OutBindId, OutSpec, GetStructSplitId<Ids, Struct>());
+	return BindInnerStruct(OutBindId, OutSpec, GetStructId<Ids, Struct>());
 }
 
 template<Arithmetic Type, class Ids>
@@ -580,7 +362,7 @@ FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
 		FSplitStructId Both;  
 		if constexpr (TExternallyBound<Type, Runtime>::value)
 		{
-			Both = IndexStructSplitId<Ids, TTypename<Type>>();
+			Both = GetStructId<Ids, Type>();
 			check(Runtime::GetCustoms().FindStruct(Both.BindId) != nullptr);
 		}
 		else
@@ -607,7 +389,7 @@ FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
 		}
 		else
 		{
-			FSplitStructId Both = GetStructSplitId<typename Runtime::Ids, Type>();
+			FSplitStructId Both = GetStructId<Ids, Type>();
 			Out.InnermostType = BindInnerStruct(Out.InnermostId, OutSpec, Both);
 		}
 	}
@@ -639,6 +421,9 @@ FEnumId DeclareNativeEnum(FEnumDeclarations& Out, ELeafWidth Width)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+inline FDeclId GetDeclId(FDualStructId Id) { return Id; }
+inline FDeclId GetDeclId(FSplitStructId Id) { return Id.DeclId; }
+
 template<class Ctti, class Runtime>
 void BindNativeStruct(FSchemaBindings& Out, FSplitStructId Both, EMemberPresence Occupancy)
 {
@@ -647,7 +432,7 @@ void BindNativeStruct(FSchemaBindings& Out, FSplitStructId Both, EMemberPresence
 	FOptionalDeclId SuperId;
 	if constexpr (!std::is_void_v<SuperType>)
 	{
-		SuperId = GetStructDeclId<Ids, SuperType>();
+		SuperId = GetDeclId(GetStructId<Ids, SuperType>());
 	}
 
 	if constexpr (Ctti::NumVars) // Temp workaround til MakeArrayView handles zero-sized arrays
@@ -677,8 +462,9 @@ void BindNativeStruct(FSchemaBindings& Out, FSplitStructId Both, EMemberPresence
 template<StaticArray Array, class Runtime>
 void BindNativeArray(FSchemaBindings& Out, FSplitStructId Both)
 {
-	using T = typename TStaticArrayTrait<Array>::ElementType;
-	static constexpr uint64 N = TStaticArrayTrait<Array>::Extent;
+	using Binding = StaticArrayBind<Array>;
+	using T = typename Binding::ElementType;
+	static constexpr uint64 N = Binding::Extent;
 	static_assert(N);
 	static_assert(N <= 0xFFFF, "Binding large static array as single range member not implemented yet");
 

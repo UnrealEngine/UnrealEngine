@@ -4,9 +4,14 @@
 
 #include "NessIndex.h"
 #include "NessBindUECore.h"
+#include "Concepts/UEnum.h"
+#include "Concepts/UScriptStruct.h"
 #include "Containers/StaticArray.h"
 
 #define UE_API NESSUOBJECT_API
+
+struct FPropertyBagPropertyDesc;
+template <typename T> struct TObjectPtr;
 
 namespace UE::Ness
 {
@@ -215,16 +220,31 @@ struct FGlobalIds
 };
 UE_API extern FGlobalIds GUEIds;
 
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// UE's GetOuterScope() for structs/enums named via TTypename<T>
 template<class Typename>
 FScopeId GetUEModule(Typename)
 {
-	// todo: uncomment after introducing NameStruct(TUEId<T>) support, which will remove most of GetUEModule call sites
-	//static_assert(!sizeof(Typename), "Missing GetUEModule(TTypename<T>) overload");
+	static_assert(!sizeof(Typename), "Missing GetUEModule(TTypename<T>). "
+		"All structs/enums named via explicit TTypename<T> must specify their UE module.");
 	return NoId;
 }
 
+// Tag for indexing enums and structs via FUEIds
+//
+// Needed for non-USTRUCT/non-UENUM reused as members in multiple reflected non-USTRUCTs bound in *different* .cpp files
+// Non-USTRUCT/non-UENUM bound in the same .cpp as the owning non-USTRUCT have access to the reflected binding name already.
+//
+// e.g.  FStructId NameStruct(TUEId<FNonUStruct>); // Put in same header as FNonUStruct
+template<typename T>
+struct TUEId {};
+
+// Static UE id space
 struct FUEIds
 {
+	template<typename T> using Tag = TUEId<T>;
+
 	static FNameId				IndexName(FAnsiStringView Name)						{ return GUEIds.Indexer.MakeName(FName(Name)); }
 	static FMemberId			IndexMember(FAnsiStringView Name)					{ return GUEIds.Indexer.NameMember(FName(Name)); }
 	static FMemberId			IndexNumeral(uint16 Numeral)						{ return GUEIds.Indexer.IndexMemberNumeral(Numeral); }
@@ -232,15 +252,89 @@ struct FUEIds
 	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)					{ return GUEIds.Indexer.NameType(FName(Name)); }
 	static FConcreteTypenameId	IndexDecimal(uint64 Parameter)						{ return GUEIds.Indexer.IndexTypenameDecimal(Parameter); }
 	static FFlatScopeId			IndexScope(FAnsiStringView Name)					{ return GUEIds.Indexer.NameScope(FName(Name)); }
+	static FScopeId				IndexNested(FScopeId Outer, FAnsiStringView Name)	{ return GUEIds.Indexer.NestScope(Outer, FName(Name)); }
 	static FEnumId				IndexEnum(FScopeId Scope, FAnsiStringView Name)		{ return GUEIds.Indexer.IndexEnum({Scope, GUEIds.Indexer.MakeTypename(Name)}); }
 	static FStructId			IndexStruct(FScopeId Scope, FAnsiStringView Name)	{ return GUEIds.Indexer.IndexStruct({Scope, GUEIds.Indexer.MakeTypename(Name)}); }
 	static FEnumId				IndexEnum(FType Type)								{ return GUEIds.Indexer.IndexEnum(Type); }
 	static FStructId			IndexStruct(FType Type)								{ return GUEIds.Indexer.IndexStruct(Type); }
+	UE_API static FEnumId		IndexUEnum(const UEnum* Enum);
+	UE_API static FStructId		IndexUEnumAsByte(const UEnum* EnumAsStruct);
+	UE_API static FStructId		IndexUStruct(const UScriptStruct* Struct);
+	UE_API static FScopeId		IndexNested(const UClass* Class);
+	UE_API static FScopeId		IndexNested(const UScriptStruct* Struct);
+
 	template<class Typename>
 	static FScopeId				GetOuterScope()										{ return GetUEModule(Typename{}); }
-	// No IndexNamespace to ignore reflected namespace names and match UHT behavior 
+
+	// No IndexNamespace() to ignore reflected namespace names and match UHT behavior 
+
 	static FIdIndexerBase&		GetIndexer()										{ return GUEIds.Indexer; }
 };
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+// Todo: Profile code bloat vs indexing perf for these caches
+
+template<CUEnum E>
+FEnumId	NameEnum(TUEId<E>)
+{
+	static FEnumId Cache = FUEIds::IndexUEnum(StaticEnum<E>());
+	return Cache;
+}
+
+template<Enumeration E>
+FStructId NameStruct(TUEId<TEnumAsByte<E>>)
+{	
+	static FStructId Cache = FUEIds::IndexUEnumAsByte(StaticEnum<E>());
+	return Cache;
+}
+
+template<CUScriptStruct T>
+requires (requires { T::StaticStruct(); }) // Note that NoExportTypes are explicitly named below
+FStructId NameStruct(TUEId<T>)
+{
+	static_assert(std::is_same_v<T, typename T::ThisClass>, "Non-USTRUCT inheriting from USTRUCT need unique name");
+	static FStructId Cache = FUEIds::IndexUStruct(T::StaticStruct());
+	return Cache;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+// Name Core types in UE id space, set /Script/CoreUObject scope and avoid literal indexing
+
+template<typename T>
+UE::Ness::FStructId NameStruct(TUEId<TObjectPtr<T>>)
+{
+	static_assert(!sizeof(T), "Unsupported TObjectPtr type");
+	return {};
+}
+
+inline FStructId NameStruct(TUEId<FName>)						{ return GUEIds.Structs.Name; }
+inline FStructId NameStruct(TUEId<FText>)						{ return GUEIds.Structs.Text; }
+inline FStructId NameStruct(TUEId<FGuid>)						{ return GUEIds.Structs.Guid; }
+inline FStructId NameStruct(TUEId<TObjectPtr<UClass>>)			{ return GUEIds.Structs.ClassPtr; }
+inline FStructId NameStruct(TUEId<TObjectPtr<UObject>>)			{ return GUEIds.Structs.ObjectPtr; }
+inline FStructId NameStruct(TUEId<FPropertyBagPropertyDesc>)	{ return GUEIds.Structs.PropertyBagPropertyDesc; }
+inline FStructId NameStruct(TUEId<FIntPoint>)					{ return GUEIds.Structs.IntPoint; }
+inline FStructId NameStruct(TUEId<FQuat>)						{ return GUEIds.Structs.Quat; }
+inline FStructId NameStruct(TUEId<FTransform>)					{ return GUEIds.Structs.Transform; }
+inline FStructId NameStruct(TUEId<FVector>)						{ return GUEIds.Structs.Vector; }
+inline FStructId NameStruct(TUEId<FVector4>)					{ return GUEIds.Structs.Vector4; }
+inline FStructId NameStruct(TUEId<FColor>)						{ return GUEIds.Structs.Color; }
+inline FStructId NameStruct(TUEId<FLinearColor>)				{ return GUEIds.Structs.LinearColor; }
+
+template<typename K, typename V>
+inline TType<K, V> NameStruct(TUEId<TPair<K, V>>)				{ return { GUEIds.Scopes.CoreUObject, FTypenameId(GUEIds.Templates.Pair) }; }
+
+template<typename K, typename V>
+inline TType<K, V> NameStruct(TUEId<TMap<K, V>>)				{ return { GUEIds.Scopes.CoreUObject, FTypenameId(GUEIds.Templates.Map) }; }
+
+template <typename T>
+inline TType<T> NameStruct(TUEId<TSet<T>>)						{ return { GUEIds.Scopes.CoreUObject, FTypenameId(GUEIds.Templates.Set) }; }
+
+template <typename T, typename F, typename A>
+inline FScopeId GetUEModule(TTypename<TSet<T, F, A>>)			{ return GUEIds.Scopes.CoreUObject; }
+
+template <typename K, typename V, typename A, typename F>
+inline FScopeId GetUEModule(TTypename<TMap<K, V, A, F>>)		{ return GUEIds.Scopes.CoreUObject; }
 
 } // namespace UE::Ness
 

@@ -158,6 +158,12 @@ struct FTexture2DCook : ICustomBinding
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+// Temporary solution, should name FFrameNumber and make a generic TRange struct binding
+static FStructId NameStruct(TUEId<TRange<FFrameNumber>>)
+{
+	return FUEIds::IndexStruct(GUEIds.Scopes.CoreUObject, "FrameNumberRange");
+}
+
 struct FMovieSceneFrameRangeBinding : ICustomBinding
 {
 	using Type = FMovieSceneFrameRange;
@@ -168,7 +174,7 @@ struct FMovieSceneFrameRangeBinding : ICustomBinding
 
 	FMovieSceneFrameRangeBinding(TPropertySpecifier<1>& Spec)
 	: MemberIds{Ids::IndexMember("Value")}
-	, ValueId(GetStructDualId<Ids, TRange<FFrameNumber>>())
+	, ValueId(NameStruct(TUEId<TRange<FFrameNumber>>{}))
 	{
 		Spec.Members[0] = ValueId;
 	}

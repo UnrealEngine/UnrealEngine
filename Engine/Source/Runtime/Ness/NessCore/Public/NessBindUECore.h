@@ -11,7 +11,7 @@
 #include "Math/Transform.h"
 #include "Misc/Optional.h"
 #include "Misc/TVariant.h"
-#include "NessBindCtti.h"
+#include "NessIndexCpp.h"
 #include "NessIndex.h"
 #include "NessLoadMember.h"
 #include "NessSaveMember.h"
@@ -645,8 +645,8 @@ struct FTransformBinding : ICustomBinding
 	template<class Ids>
 	FTransformBinding(TCustomSpecifier<Ids, 3>& Spec)
 	: MemberIds{Ids::IndexMember("Translate"), Ids::IndexMember("Rotate"), Ids::IndexMember("Scale")}
-	, VectorId(GetStructBindId<Ids, FVector>())
-	, QuatId(GetStructBindId<Ids, FQuat>())
+	, VectorId(GetStructId<Ids, FVector>())
+	, QuatId(GetStructId<Ids, FQuat>())
 	{
 		Spec.SetMembers(VectorId, QuatId, VectorId);
 	}
@@ -1177,7 +1177,6 @@ template <> struct TTypename<FGuid>					{ inline static constexpr std::string_vi
 template <> struct TTypename<FColor>				{ inline static constexpr std::string_view DeclName = "Color"; };
 template <> struct TTypename<FLinearColor>			{ inline static constexpr std::string_view DeclName = "LinearColor"; };
 template <> struct TTypename<FFrameNumber>			{ inline static constexpr std::string_view DeclName = "FrameNumber"; };
-template <> struct TTypename<TRange<FFrameNumber>>	{ inline static constexpr std::string_view DeclName = "FrameNumberRange"; };
 template <> struct TTypename<FEmptyVariantState>	{ inline static constexpr std::string_view DeclName = "EmptyVariant"; };
 template <> struct TTypename<FString>				{ inline static constexpr std::string_view RangeBindName = "UEString"; };
 template <> struct TTypename<FUtf8String>			{ inline static constexpr std::string_view RangeBindName = "UEUtf8String"; };

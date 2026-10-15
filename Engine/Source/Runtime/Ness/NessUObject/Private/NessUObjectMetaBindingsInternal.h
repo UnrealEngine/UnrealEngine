@@ -206,6 +206,13 @@ namespace UE::Ness
 struct FTypedRange;
 template <typename T> struct TTypename;
 
+inline FScopeId GetUEModule(TTypename<EClassFlags>)				{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<EFunctionFlags>)			{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<EStructFlags>)			{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<EPropertyFlags>)			{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<UEnum::ECppForm>)			{ return FUEIds::IndexNested(UEnum::StaticClass()); }
+inline FScopeId GetUEModule(TTypename<UEnum::EUnderlyingType>)	{ return FUEIds::IndexNested(UEnum::StaticClass()); }
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Native FProperty meta bindings
 // Using pointer diff for comparison since instances are expected to be unique

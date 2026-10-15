@@ -16,26 +16,6 @@
 namespace UE::Ness
 {
 
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-static FScopeId IndexScope(const UObject* Object)
-{
-	// This wouldn't be needed in an intrusive or cached solution
-	TArray<FFlatScopeId, TInlineAllocator<64>> ReversedOuters;
-	for (const UObject* Outer = Object; Outer; Outer = Outer->GetOuter())
-	{
-		ReversedOuters.Add(GUEIds.Indexer.NameScope(Outer->GetFName()));
-	}
-	return GUEIds.Indexer.NestReversedScopes(ReversedOuters);
-}
-
-FType IndexType(const UField* Field)
-{
-	return { IndexScope(Field->GetOuter()), GUEIds.Indexer.MakeTypename(Field->GetFName()) };
-}
-
 static EMemberPresence GetOccupancy(const UStruct* Struct)
 {
 	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))

@@ -4,6 +4,7 @@
 #include "NessMount.h"
 #include "NessInternalUpgrade.h"
 #include "NessIndex.h"
+#include "NessIndexCpp.h"
 #include "NessInternalBind.h"
 #include "NessInternalBuild.h"
 #include "NessInternalFormat.h"
@@ -4081,14 +4082,14 @@ FParameter FStaticArrayParameter::Members() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-static FType IndexType(FLiteralIndexerBase& Ids, FTypename In)
+static FType IndexTypename(FLiteralIndexerBase& Ids, FTypename In)
 {
 	return {Ids.IndexScopeLiteral(In.Scope), FTypenameId(Ids.IndexTypenameLiteral(In.Name))};
 }
 
-static FStructId IndexStruct(FLiteralIndexerBase& Ids, FTypename In)
+static FStructId IndexStructId(FLiteralIndexerBase& Ids, FTypename In)
 {
-	return Ids.IndexStruct(IndexType(Ids, In));
+	return Ids.IndexStruct(IndexTypename(Ids, In));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4252,12 +4253,12 @@ struct FOps final : IOps
 
 	virtual FEnumId NameEnum(FTypename Enum) override
 	{
-		return Ids.IndexEnum(IndexType(Ids, Enum));
+		return Ids.IndexEnum(IndexTypename(Ids, Enum));
 	}
 
 	virtual FStructId NameStruct(FTypename Struct) override
 	{
-		return IndexStruct(Ids, Struct);
+		return IndexStructId(Ids, Struct);
 	}
 
 	FType IndexInnermost(FInnermostType Type, FOptionalInnerId Id)
@@ -4293,7 +4294,7 @@ struct FOps final : IOps
 	virtual void Rename(FTypename To, uint16 ToVersion) override
 	{
 		check(IsOpen());
-		Redirect = FDeclId(IndexStruct(Ids, To));
+		Redirect = FDeclId(IndexStructId(Ids, To));
 		NextVersion = ToVersion;
 	}
 
@@ -5048,7 +5049,7 @@ void EraseChroniclesOf(FHistory& History, FStructId Owner)
 
 IOps* FChronicles::CreateVersion(FTypename Struct, uint16 Ver)
 {
-	FDeclId Id(IndexStruct(History.Ids, Struct));
+	FDeclId Id(IndexStructId(History.Ids, Struct));
 	return new (History.CommitScratch) FOps(Id, Ver, History);
 }
 

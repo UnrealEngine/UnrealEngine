@@ -29,16 +29,17 @@ struct FTextIdBinding;
 struct FTextKeyBinding;
 class FTextKindIds;
 
-template<> struct TCustomBind<FText> { using Type = FTextBinding; };
+inline FScopeId GetUEModule(TTypename<ERoundingMode>)				{ return GUEIds.Scopes.CoreUObject; }
+inline FScopeId GetUEModule(TTypename<FNumberFormattingOptions>)	{ return GUEIds.Scopes.CoreUObject; }
 
-template<> struct TTypename<FTextKey> { inline static constexpr std::string_view RangeBindName = "TextKey"; };
+inline FStructId NameStruct(TUEId<FTextId>)					{ return FUEIds::IndexStruct(GUEIds.Scopes.CoreUObject, "TextId"); }
+inline FStructId NameStruct(TUEId<FTextFormat>)				{ return FUEIds::IndexStruct(GUEIds.Scopes.CoreUObject, "TextFormat"); }
+inline FStructId NameStruct(TUEId<FFormatArgumentValue>)	{ return FUEIds::IndexStruct(GUEIds.Scopes.CoreUObject, "FormatArgumentValue"); }
+
 template<> struct TRangeBind<FTextKey> { using Type = FTextKeyBinding; };
-
-template<> struct TTypename<FTextId> { inline static constexpr std::string_view DeclName = "TextId"; };
+template<> struct TCustomBind<FText> { using Type = FTextBinding; };
 template<> struct TCustomBind<FTextId> { using Type = FTextIdBinding; };
-template<> struct TTypename<FTextFormat> { inline static constexpr std::string_view DeclName = "TextFormat"; };
 template<> struct TCustomBind<FTextFormat> { using Type = FTextFormatBinding; };
-template<> struct TTypename<FFormatArgumentValue> { inline static constexpr std::string_view DeclName = "FormatArgumentValue"; };
 template<> struct TCustomBind<FFormatArgumentValue> { using Type = FFormatArgumentValueBinding; };
 
 template<> struct TOccupancyOf<FText> : FRequireAll {};
@@ -52,7 +53,7 @@ template<> struct TOccupancyOf<FTextFormat> : FRequireAll {};
 struct FTextKeyBinding : TStringBinding<FString>
 {
 	using TStringBinding<FString>::TStringBinding;
-	inline static constexpr std::string_view BindName = "TextKey";
+	inline static constexpr std::string_view RangeBindName = "TextKey";
 
 	virtual void SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const override;
 	virtual void LoadLeaves(void* Range, FLeafRangeLoadView Items) const override;

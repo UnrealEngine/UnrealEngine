@@ -16,8 +16,6 @@
 #define UE_API NESSUOBJECT_API
 
 struct FFieldPath;
-struct FPropertyBagPropertyDesc;
-template <typename T> struct TObjectPtr;
 
 namespace UE::Ness
 {
@@ -209,8 +207,11 @@ struct TUEnumAsByteBinding : ICustomBinding
 	static void Plan(FMemcpyLoadPlan& Out) { Out.Size = sizeof(Type); }
 	static bool Diff(TEnumAsByte<E> A, TEnumAsByte<E> B, const FBindContext&) { return A != B; }
 };
+template<Enumeration E>
+struct TCustomBind<TEnumAsByte<E>> { using Type = TUEnumAsByteBinding<E>; };
 
 //////////////////////////////////////////////////////////////////////////
+
 struct FFieldPathBinding : ICustomBinding
 {
 	using Type = FFieldPath;
@@ -222,6 +223,7 @@ struct FFieldPathBinding : ICustomBinding
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
 	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
 };
+template<> struct TCustomBind<FFieldPath> { using Type = FFieldPathBinding; };
 
 struct FDelegateBinding : ICustomBinding
 {
@@ -234,6 +236,7 @@ struct FDelegateBinding : ICustomBinding
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
 	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
 };
+template<> struct TCustomBind<FScriptDelegate> { using Type = FDelegateBinding; };
 
 struct FMulticastInlineDelegateBinding : ICustomBinding
 {
@@ -246,58 +249,15 @@ struct FMulticastInlineDelegateBinding : ICustomBinding
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
 	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
 };
+template<> struct TCustomBind<FMulticastScriptDelegate> { using Type = FMulticastInlineDelegateBinding; };
 
-} // namespace UE::Ness
-
-namespace UE::Ness
-{
-template<Enumeration E> requires (requires { StaticEnum<E>(); })
-struct TCustomBind<TEnumAsByte<E>> { using Type = TUEnumAsByteBinding<E>; };
+//////////////////////////////////////////////////////////////////////////
 
 template<> struct TExternallyBound<FColor, FDefaultRuntime> : std::true_type {};
 template<> struct TExternallyBound<FGuid, FDefaultRuntime> : std::true_type {};
 template<> struct TExternallyBound<FLinearColor, FDefaultRuntime> : std::true_type {};
 template<> struct TExternallyBound<FText, FDefaultRuntime> : std::true_type {};
 template<> struct TExternallyBound<FTransform, FDefaultRuntime> : std::true_type {};
-
-// Enable usage of TObjectPtr<T> as members in ctti reflected structs
-template<typename T> struct	TTypename<TObjectPtr<T>>			{ static_assert(!sizeof(T), "Unsupported type for TObjectPtr"); };
-template<> struct TTypename<TObjectPtr<UClass>>					{ inline static constexpr std::string_view DeclName = "ClassPtr"; };
-template<> struct TTypename<TObjectPtr<UObject>>				{ inline static constexpr std::string_view DeclName = "ObjectPtr"; };
-inline FScopeId GetUEModule(TTypename<TObjectPtr<UClass>>)		{ return GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<TObjectPtr<UObject>>)		{ return GUEIds.Scopes.CoreUObject; }
-
-// custom bindings
-template<> struct TCustomBind<FFieldPath> { using Type = FFieldPathBinding; };
-template<> struct TCustomBind<FScriptDelegate> { using Type = FDelegateBinding; };
-template<> struct TCustomBind<FMulticastScriptDelegate> { using Type = FMulticastInlineDelegateBinding; };
-
-// Tie Core types defined in NessCore to /Script/CoreUObject scope
-inline FScopeId GetUEModule(TTypename<FName>)					{ return GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FText>)					{ return GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FIntPoint>)				{ return GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FQuat>)					{ return GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FTransform>)				{ return GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FVector>)					{ return GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FVector4>)				{ return GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FGuid>)					{ return GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FColor>)					{ return GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FLinearColor>)			{ return GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FFrameNumber>)			{ return GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<TRange<FFrameNumber>>)	{ return GUEIds.Scopes.CoreUObject; }
-inline FScopeId GetUEModule(TTypename<FString>)					{ return GUEIds.Scopes.CoreUObject; }
-
-template<> struct TTypename<FPropertyBagPropertyDesc>			{ inline static constexpr std::string_view DeclName = "PropertyBagPropertyDesc"; };
-inline FScopeId GetUEModule(TTypename<FPropertyBagPropertyDesc>){ return GUEIds.Scopes.CoreUObject; }
-
-template<typename K, typename V>
-inline FScopeId GetUEModule(TTypename<TPair<K,V>>)				{ return GUEIds.Scopes.CoreUObject; }
-
-template <typename T, typename F, typename A>
-inline FScopeId GetUEModule(TTypename<TSet<T, F, A>>)			{ return GUEIds.Scopes.CoreUObject; }
-
-template <typename K, typename V, typename A, typename F>
-inline FScopeId GetUEModule(TTypename<TMap<K, V, A, F>>)		{ return GUEIds.Scopes.CoreUObject; }
 
 }
 

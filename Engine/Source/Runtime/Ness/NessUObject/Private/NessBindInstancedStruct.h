@@ -53,8 +53,6 @@ struct FInstancedStructContainerItem
 
 struct FInstancedStructContainerItemBinding : ICustomBinding
 {
-	static constexpr EMemberPresence Occupancy = EMemberPresence::AllowSparse;
-
 	using Type = FInstancedStructContainerItem;
 	const FMemberId MemberIds[1];
 

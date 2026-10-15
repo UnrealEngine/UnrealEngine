@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessIndexUE.h"
+#include "NessUObjectBindingsInternal.h"
 #include "UObject/Class.h"
 
 namespace UE::Ness
@@ -209,5 +210,55 @@ FVersePrimitiveIds::FVersePrimitiveIds(const FCommonScopeIds& Scopes, TIdIndexer
 , Function(					Names.IndexStruct({ NoId,				Names.MakeTypename("VerseFunction") }))
 , ReferencePropertyValue(	Names.IndexStruct({ Scopes.CoreUObject, Names.MakeTypename("ReferencePropertyValue") }))
 {}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+static FScopeId IndexOuterScope(const UObject* Object)
+{
+	// This wouldn't be needed in an intrusive or cached solution
+	TArray<FFlatScopeId, TInlineAllocator<64>> ReversedOuters;
+	for (const UObject* Outer = Object; Outer; Outer = Outer->GetOuter())
+	{
+		ReversedOuters.Add(GUEIds.Indexer.NameScope(Outer->GetFName()));
+	}
+	return GUEIds.Indexer.NestReversedScopes(ReversedOuters);
+}
+
+FType IndexType(const UField* Field)
+{
+	return { IndexOuterScope(Field->GetOuter()), GUEIds.Indexer.MakeTypename(Field->GetFName()) };
+}
+
+// Index nested structs/enums, e.g. UEnum::ECppCorm
+static FScopeId IndexNestedScope(const UField* Field)
+{
+	FType Type = IndexType(Field);
+	return GUEIds.Indexer.NestScope(Type.Scope, Type.Name.AsConcrete().Id);
+}
+
+FEnumId FUEIds::IndexUEnum(const UEnum* Enum)
+{
+	return FUEIds::IndexEnum(IndexType(Enum));
+}
+
+FStructId FUEIds::IndexUEnumAsByte(const UEnum* Enum)
+{
+	return FUEIds::IndexStruct(IndexType(Enum));
+}
+
+FStructId FUEIds::IndexUStruct(const UScriptStruct* Struct)
+{
+	return FUEIds::IndexStruct(IndexType(Struct));
+}
+
+FScopeId FUEIds::IndexNested(const UClass* Class)
+{
+	return IndexNestedScope(Class);
+}
+
+FScopeId FUEIds::IndexNested(const UScriptStruct* Struct)
+{
+	return IndexNestedScope(Struct);
+}
 
 } // namespace UE::Ness

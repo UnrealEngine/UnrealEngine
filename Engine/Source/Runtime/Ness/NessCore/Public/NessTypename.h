@@ -2,27 +2,11 @@
 
 #pragma once
 
-#include "NessCtti.h"
 #include "NessTypes.h"
 #include <string_view>
 
 namespace UE::Ness 
 {
-
-// A declared struct can be bound to multiple runtime implementations. ETypename indicates which typename is intended.
-//
-// This enum is also used to type-erase ranges, e.g. in UE FString, TArray<char8_t>, TArray<char, TInlineAllocator<64>> 
-// all map to a UTF8 range and the runtime can change data structures without impacting saved format.
-//
-// This can be used for both schema bindings and custom bindings. E.g. weak and strong reference class can be saved identically
-// if the strong / weak semantics is considered a runtime detail. Typed references can be type-erased into an untyped reference.
-//
-// When there is only a single runtime memory representation the Bind name and Decl name is usually the same
-enum class ETypename
-{
-	Decl,	// Declared type name, saved to disk / schemas
-	Bind	// Bound type name, in-memory id that uniquely identifies a binding. Often same as Decl.
-};
 
 // Trait that defines DeclName, BindName and template Parameters that's part of the typename
 //
@@ -32,11 +16,7 @@ enum class ETypename
 // At least one of DeclName, BindName or RangeBindName should exist and be a constexpr std::string_view
 // Template parameters are captured as using Parameters = std::tuple<T>;
 template<typename T>
-struct TTypename
-{
-	inline static constexpr std::string_view DeclName = CttiOf<T>::Name;
-	inline static constexpr std::string_view Namespace = CttiOf<T>::Namespace;
-};
+struct TTypename;
 
 template<class Typename>
 concept ParametricName = requires { typename Typename::Parameters; };
@@ -105,49 +85,5 @@ struct TDecimalTypename : FDecimalTypename { static constexpr uint64 Value = N; 
 template<typename T>
 concept DecimalTypename = std::is_base_of_v<FDecimalTypename, T>;
 
-//////////////////////////////////////////////////////////////////////////
-
-template <typename T>
-struct TStaticArrayTraitImpl{};
-
-template <typename T, std::size_t N>
-struct TStaticArrayTraitImpl<T[N]>
-{
-    using ElementType = T;
-    static constexpr std::size_t Extent = N;
-};
-
-template <typename T>
-using TStaticArrayTrait = TStaticArrayTraitImpl<std::remove_cv_t<T>>;
-
-template <typename T>
-concept StaticArray = requires { TStaticArrayTrait<T>::Extent; };
-
-/////////////////////////////////////////////////////////////////////////
-
-struct FStaticArrayTypename
-{
-	inline static constexpr std::string_view DeclName = "static_array";
-	inline static constexpr std::string_view Namespace;
-};
-
-template <typename ElementType, std::size_t... Extents>
-struct StaticArrayParameters
-{
-    using Type = std::tuple<ElementType, TDecimalTypename<Extents>...>;   // innermost element + extents
-};
-
-template <StaticArray T, std::size_t... Extents>
-struct StaticArrayParameters<T, Extents...>
-: StaticArrayParameters<typename TStaticArrayTrait<T>::ElementType, Extents..., TStaticArrayTrait<T>::Extent>
-{};
-
-template<StaticArray T>
-struct TTypename<T> : FStaticArrayTypename
-{
-	// Helps collapse multi-dimensional static array names, 
-	// e.g. int[1][2] or std::array<std::array<int, 2>, 1> -> std::tuple<int,1,2> -> "static_array<int,1,2>"
-	using Parameters = typename StaticArrayParameters<T>::Type;
-};
 
 } // namespace UE::Ness

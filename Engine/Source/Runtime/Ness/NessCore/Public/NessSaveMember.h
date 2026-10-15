@@ -36,7 +36,7 @@ struct TStructSerializer : FSplitStructId
 	static constexpr EMemberKind Kind = EMemberKind::Struct;
 
 	template<class Ids>
-	TStructSerializer(TCustomInit<Ids>& Init, TConstArrayView<FMemberId> Names, FSplitStructId Both = GetStructSplitId<Ids, T>())
+	TStructSerializer(TCustomInit<Ids>& Init, TConstArrayView<FMemberId> Names, FSplitStructId Both = GetStructId<Ids, T>())
 	: FSplitStructId(Both)
 	{
 		Init.RegisterInnerStruct(Both, Names);
@@ -142,12 +142,11 @@ public:
 	{
 		FMemberSpec Spec;
 		BindTypes[NumRanges].Value = BindInnermostType<InnermostType, Ids>(/* out */ InnermostId, /* out */ Spec);
-		InnermostSpecId = InnermostId;
+		InnermostSpecId = FMemberSpecView(Spec).InnermostId;
 
 		if constexpr (!LeafType<InnermostType>)
 		{			
-			FSplitStructId Both = {InnermostId.Get().AsStructBindId(), GetStructDeclId<Ids, InnermostType>() };
-			InnermostSpecId = FInnerId(Both.DeclId);
+			FSplitStructId Both = {InnermostId.Get().AsStructBindId(), InnermostSpecId.Get().AsStructDeclId() };
 			Init.RegisterInnerStruct(Both, Names);
 		}
 	}

@@ -22,6 +22,15 @@ NESS_REFLECT_ENUM(FNiagaraTypeDefinition, FUnderlyingType, UT_None, UT_Class, UT
 // leaving them out will cause a runtime assert if this is not the case.
 NESS_REFLECT_ENUM(FNiagaraTypeDefinition, FTypeFlags, TF_None, TF_Static);
 
+namespace UE::Ness
+{
+inline FScopeId GetUEModule(TTypename<FNiagaraTypeDefinition::FUnderlyingType>)		{ return FUEIds::IndexNested(FNiagaraTypeDefinition::StaticStruct()); }
+inline FScopeId GetUEModule(TTypename<FNiagaraTypeDefinition::FTypeFlags>)			{ return FUEIds::IndexNested(FNiagaraTypeDefinition::StaticStruct()); }
+
+template<> struct TOccupancyOf<FNiagaraTypeDefinition> : FRequireAll {};
+template<> struct TOccupancyOf<FNiagaraTypeDefinitionHandle> : FRequireAll {};
+} // namespace UE::Ness
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 namespace UE::Ness::Niagara
@@ -124,18 +133,9 @@ void PreCustomBindNiagaraTypes()
 void CustomBindNiagaraTypes(EBindMode Mode)
 {
 	// Todo: Ownership / memory leak
-	new TScopedDefaultEnumDeclaration<FNiagaraTypeDefinition::FUnderlyingType, EEnumMode::Flat>();	// global scope
-	new TScopedDefaultEnumDeclaration<FNiagaraTypeDefinition::FTypeFlags, EEnumMode::Flag>();		// global scope
+	new TScopedDefaultEnumDeclaration<FNiagaraTypeDefinition::FUnderlyingType, EEnumMode::Flat>();
+	new TScopedDefaultEnumDeclaration<FNiagaraTypeDefinition::FTypeFlags, EEnumMode::Flag>();
 	new TScopedDefaultUStructBinding<FNiagaraTypeDefinition, Niagara::FNiagaraTypeDefinitionBinding>();
 	new TScopedDefaultUStructBinding<FNiagaraTypeDefinitionHandle, Niagara::FNiagaraTypeDefinitionHandleBinding>();
 }
-} // namespace UE::Ness
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-namespace UE::Ness
-{
-template<> struct TOccupancyOf<FNiagaraTypeDefinition> : FRequireAll {};
-template<> struct TOccupancyOf<FNiagaraTypeDefinitionHandle> : FRequireAll {};
-
-// todo: Optionally add a fake "/Script/Niagara" scope to these non-reflected class internal native enums?
 } // namespace UE::Ness

@@ -36,17 +36,11 @@ ENGINE_API void ResolveReferencesToPin(UEdGraphPin* Pin);
 
 namespace UE::Ness
 {
-
-static FScopeId GetBlueprintScope() { return GUEIds.Scopes.Engine; }
-
-template<> struct TTypename<EEdGraphPinDirection>	{ inline static constexpr std::string_view DeclName = "EEdGraphPinDirection"; };
-template<> struct TTypename<FEdGraphPinType>		{ inline static constexpr std::string_view DeclName = "EdGraphPinType"; };
-template<> struct TTypename<UEdGraphPin>			{ inline static constexpr std::string_view DeclName = "EdGraphPin"; };
-inline FScopeId GetUEModule(TTypename<FEdGraphPinType>)			{ return GetBlueprintScope(); }
-inline FScopeId GetUEModule(TTypename<EEdGraphPinDirection>)	{ return GetBlueprintScope(); }
-inline FScopeId GetUEModule(TTypename<UEdGraphPin>)				{ return GetBlueprintScope(); }
-
-} // end namespace UE::Ness
+inline FDualStructId IndexBlueprintStruct(FAnsiStringView Name) { return FDualStructId(FUEIds::IndexStruct(GUEIds.Scopes.Engine, Name)); }
+inline FDualStructId NameStruct(TUEId<UEdGraphPin>)	{ return IndexBlueprintStruct("EdGraphPin"); }
+inline FDualStructId IndexSchemaEdGraphPin() { return IndexBlueprintStruct("EdGraphPin.Schema");}
+inline FDualStructId IndexSchemaEdGraphNode() { return IndexBlueprintStruct("EdGraphNode.Schema");}
+}
 
 namespace UE::Ness::Blueprint
 {
@@ -60,26 +54,6 @@ enum class EPinResolveType : uint8
 	ParentPin,
 	ReferencePassThroughConnection
 };
-
-// struct id for nested ctti schema binding for UEdGraphPin (not-a-UClass)
-static FDualStructId IndexSchemaEdGraphPin()
-{
-	FType Type =
-	{
-		GetBlueprintScope(),
-		FTypenameId(FUEIds::IndexTypename("EdGraphPin.Schema"))
-	};
-	FStructId Id = FUEIds::IndexStruct(Type);
-	return FDualStructId(Id);
-}
-
-// struct id for nested UE reflected schema binding for UEdGraphNode (is-a-UClass)
-static FDualStructId IndexSchemaEdGraphNode()
-{
-	FType Type = { GetBlueprintScope(), FTypenameId(FUEIds::IndexTypename("EdGraphNode.Schema")) };
-	FStructId Id = FUEIds::IndexStruct(Type);
-	return FDualStructId(Id);
-}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -102,7 +76,7 @@ struct UEdGraphNodeBinding : ICustomBinding
 
 UEdGraphNodeBinding::UEdGraphNodeBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
 : SchemaId(IndexSchemaEdGraphNode())
-, EdGraphPinId(GetStructDualId<Ids, UEdGraphPin>())
+, EdGraphPinId(GetStructId<Ids, UEdGraphPin>())
 {
 	Spec.Members[M::Schema] = FDeclId(SchemaId);
 	Spec.Members[M::Pins] = DefaultRangeOf(FDeclId(EdGraphPinId));
@@ -376,17 +350,16 @@ void UK2Node_EditablePinBaseBinding::Load(UK2Node_EditablePinBase& Dst, FStructL
 
 namespace UE::Ness
 {
-
 void CustomBindBlueprintTypes(EBindMode Mode)
 {
 	using namespace Blueprint;
 
 	// Todo: Ownership / memory leak
-	GUE.Defaults.BindZeroes<TEnumAsByte<EEdGraphPinDirection>>(GetStructBindId<FUEIds, TEnumAsByte<EEdGraphPinDirection>>());
+	GUE.Defaults.BindZeroes<TEnumAsByte<EEdGraphPinDirection>>(GetStructId<FUEIds, TEnumAsByte<EEdGraphPinDirection>>());
 	UEdGraphPin* DefaultPin = UEdGraphPin::CreatePin(static_cast<UEdGraphNode*>(UEdGraphNode::StaticClass()->GetDefaultObject(false)));
 	DefaultPin->SetOwningNode(nullptr);
 	GUE.Defaults.BindStatic(IndexSchemaEdGraphPin(), DefaultPin);
-	GUE.Defaults.BindStatic(GetStructBindId<FUEIds, UEdGraphPin>(), DefaultPin);
+	GUE.Defaults.BindStatic(GetStructId<FUEIds, UEdGraphPin>(), DefaultPin);
 
 	// temp: create a custom UEdGraphPin (not-a-UClass) binding with a nested UEdGraphPin.Schema ctti binding
 	new TScopedStructBinding<UEdGraphPin, FDefaultRuntime, void>(IndexSchemaEdGraphPin());
