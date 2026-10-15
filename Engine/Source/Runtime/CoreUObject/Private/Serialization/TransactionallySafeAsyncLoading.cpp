@@ -9,6 +9,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "Async/Mutex.h"
 #include "Misc/ScopeLock.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 #include "HAL/IConsoleManager.h"
 
 #include <atomic>
@@ -146,9 +148,34 @@ public:
 			const FLinkerInstancingContext* InInstancingContext,
 			uint32 InLoadFlags) override
 	{
+		FLoadPackageAsyncOptionalParams OptionalParams
+		{
+			.CustomPackageName = CustomPackageName,
+			.CompletionDelegate = MakeUnique<FLoadPackageAsyncDelegate>(::MoveTemp(InCompletionDelegate)),
+			.PackageFlags = InPackageFlags,
+			.PIEInstanceID = InPIEInstanceID,
+			.PackagePriority = InPackagePriority,
+			.InstancingContext = InInstancingContext,
+			.LoadFlags = InLoadFlags
+		};
+
+		return LoadPackage(PackagePath, ::MoveTemp(OptionalParams));
+	}
+
+	int32 LoadPackage(const FPackagePath& PackagePath, FLoadPackageAsyncOptionalParams OptionalParams) override
+	{
+		FName CustomPackageName = OptionalParams.CustomPackageName;
+
 		if (CustomPackageName.IsNone())
 		{
 			CustomPackageName = PackagePath.GetPackageFName();
+		}
+
+		FLoadPackageAsyncDelegate CompletionDelegate;
+
+		if (OptionalParams.CompletionDelegate.IsValid())
+		{
+			CompletionDelegate = *OptionalParams.CompletionDelegate.Get();
 		}
 
 		if (AutoRTFM::IsClosed())
@@ -191,9 +218,9 @@ public:
 					FName CustomPackageNameClone = FName(CustomPackageName.ToString());
 					TOptional<FLinkerInstancingContext> LinkerInstancingContextClone;
 
-					if (InInstancingContext)
+					if (OptionalParams.InstancingContext)
 					{
-						LinkerInstancingContextClone = FLinkerInstancingContext::DuplicateContext(*InInstancingContext);
+						LinkerInstancingContextClone = FLinkerInstancingContext::DuplicateContext(*OptionalParams.InstancingContext);
 					}
 
 					const bool bFirst = TransactionallyDeferredLoadPackages.IsEmpty();
@@ -201,12 +228,13 @@ public:
 					FTransactionallyDeferredLoadPackagePayload Payload;
 					Payload.PackagePath = PackagePathClone;
 					Payload.CustomPackageName = CustomPackageNameClone;
-					Payload.CompletionDelegate = InCompletionDelegate;
-					Payload.PackageFlags = InPackageFlags;
-					Payload.PIEInstanceID = InPIEInstanceID;
-					Payload.PackagePriority = InPackagePriority;
+					Payload.CompletionDelegate = CompletionDelegate;
+					Payload.ProgressDelegate = bAutoRTFMUseNewAbort ? OptionalParams.ProgressDelegate : nullptr;
+					Payload.PackageFlags = OptionalParams.PackageFlags;
+					Payload.PIEInstanceID = OptionalParams.PIEInstanceID;
+					Payload.PackagePriority = OptionalParams.PackagePriority;
 					Payload.InstancingContext = LinkerInstancingContextClone;
-					Payload.LoadFlags = InLoadFlags;
+					Payload.LoadFlags = OptionalParams.LoadFlags;
 					TransactionallyDeferredLoadPackages.Push(Payload);
 					bHasTransactionallyDeferredLoadPackages.store(true, std::memory_order_relaxed);
 
@@ -214,14 +242,15 @@ public:
 
 					if (LIKELY(bAutoRTFMUseNewAbort))
 					{
-						// We need to wipe out the completion delegate of our new deferred package load
-						// entry if we abort. This is because that completion delegate could have
+						// We need to wipe out the completion and progress delegates of our new deferred package load
+						// entry if we abort. This is because those delegates could have
 						// captured transactional local allocations that could be destroyed by the time
 						// we came to destruct all the items in `TransactionallyDeferredLoadPackages`
 						// when we empty it, causing use-after-frees.
 						AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this, Index]
 						{
 							TransactionallyDeferredLoadPackages[Index].CompletionDelegate.Unbind();
+							TransactionallyDeferredLoadPackages[Index].ProgressDelegate.Reset();
 						});
 					}
 
@@ -297,7 +326,7 @@ public:
 						}
 					}
 
-					// Whether we cause an abort in `InCompletionDelegate`, all we are doing in the open
+					// Whether we cause an abort in either delegate, all we are doing in the open
 					// after this call is to return from the wrapped open, which will do the right thing
 					// and continue with the abort. That is why it is safe to ignore the result from the
 					// close.
@@ -340,7 +369,41 @@ public:
 							}
 						}
 
-						InCompletionDelegate.ExecuteIfBound(CustomPackageName, Package, MapPayload->Result);
+						// The cache does not record when a missing/not-installed failure occurred, so replay these results as unresolved loads.
+						const bool bSucceeded = (EAsyncLoadingResult::Succeeded == MapPayload->Result);
+						const bool bUnresolved = (EAsyncLoadingResult::FailedMissing == MapPayload->Result) || (EAsyncLoadingResult::FailedNotInstalled == MapPayload->Result);
+
+						const auto InvokeProgress = [&OptionalParams, &CustomPackageName, Package](const EAsyncLoadingProgress ProgressType)
+						{
+							FLoadPackageAsyncProgressParams Params
+							{
+								.PackageName = CustomPackageName,
+								.LoadedPackage = Package,
+								.ProgressType = ProgressType
+							};
+							OptionalParams.ProgressDelegate->Invoke(Params);
+						};
+
+						if (OptionalParams.ProgressDelegate)
+						{
+							if (bUnresolved)
+							{
+								InvokeProgress(EAsyncLoadingProgress::Failed);
+							}
+							else
+							{
+								InvokeProgress(EAsyncLoadingProgress::Started);
+								InvokeProgress(EAsyncLoadingProgress::Read);
+								InvokeProgress(EAsyncLoadingProgress::Serialized);
+							}
+						}
+
+						CompletionDelegate.ExecuteIfBound(CustomPackageName, Package, MapPayload->Result);
+
+						if (OptionalParams.ProgressDelegate && !bUnresolved)
+						{
+							InvokeProgress(bSucceeded ? EAsyncLoadingProgress::FullyLoaded : EAsyncLoadingProgress::Failed);
+						}
 					});
 
 					return PackageCacheHit;
@@ -351,32 +414,14 @@ public:
 		{
 			return LoadAndCachePackage(PackagePath,
 				CustomPackageName,
-				InCompletionDelegate,
-				InPackageFlags,
-				InPIEInstanceID,
-				InPackagePriority,
-				InInstancingContext,
-				InLoadFlags);
+				CompletionDelegate,
+				OptionalParams.ProgressDelegate,
+				OptionalParams.PackageFlags,
+				OptionalParams.PIEInstanceID,
+				OptionalParams.PackagePriority,
+				OptionalParams.InstancingContext,
+				OptionalParams.LoadFlags);
 		}
-	}
-
-	int32 LoadPackage(const FPackagePath& PackagePath, FLoadPackageAsyncOptionalParams OptionalParams) override
-	{
-		FLoadPackageAsyncDelegate CompletionDelegate;
-
-		if (OptionalParams.CompletionDelegate.IsValid())
-		{
-			CompletionDelegate = *OptionalParams.CompletionDelegate.Get();
-		}
-
-		return LoadPackage(PackagePath,
-			OptionalParams.CustomPackageName,
-			CompletionDelegate,
-			OptionalParams.PackageFlags,
-			OptionalParams.PIEInstanceID,
-			OptionalParams.PackagePriority,
-			OptionalParams.InstancingContext,
-			OptionalParams.LoadFlags);
 	}
 
 	EAsyncPackageState::Type ProcessLoading(bool bUseTimeLimit, bool bUseFullTimeLimit, double TimeLimit) override
@@ -597,6 +642,7 @@ private:
 		FPackagePath PackagePath;
 		FName CustomPackageName;
 		FLoadPackageAsyncDelegate CompletionDelegate;
+		TSharedPtr<FLoadPackageAsyncProgressDelegate> ProgressDelegate;
 		EPackageFlags PackageFlags;
 		int32 PIEInstanceID;
 		int32 PackagePriority;
@@ -711,6 +757,7 @@ private:
 			const FPackagePath& PackagePath,
 			FName CustomPackageName,
 			FLoadPackageAsyncDelegate InCompletionDelegate,
+			const TSharedPtr<FLoadPackageAsyncProgressDelegate>& InProgressDelegate,
 			EPackageFlags InPackageFlags,
 			int32 InPIEInstanceID,
 			int32 InPackagePriority,
@@ -768,14 +815,19 @@ private:
 			CompletionDelegate.ExecuteIfBound(Name, Package, Type);
 		});
 
-		return WrappedPackageLoader->LoadPackage(PackagePath,
-			CustomPackageName,
-			WrapperDelegate,
-			InPackageFlags,
-			InPIEInstanceID,
-			InPackagePriority,
-			InInstancingContext,
-			InLoadFlags);
+		FLoadPackageAsyncOptionalParams OptionalParams
+		{
+			.CustomPackageName = CustomPackageName,
+			.CompletionDelegate = MakeUnique<FLoadPackageAsyncDelegate>(::MoveTemp(WrapperDelegate)),
+			.ProgressDelegate = InProgressDelegate,
+			.PackageFlags = InPackageFlags,
+			.PIEInstanceID = InPIEInstanceID,
+			.PackagePriority = InPackagePriority,
+			.InstancingContext = InInstancingContext,
+			.LoadFlags = InLoadFlags
+		};
+
+		return WrappedPackageLoader->LoadPackage(PackagePath, ::MoveTemp(OptionalParams));
 	}
 
 	void DrainTransactionallyDeferredLoadPackages(TArray<int32>* RequestIds = nullptr, const bool bLogPackagePaths = false, TArray<FName>* OutPackageNamesToHide = nullptr)
@@ -825,6 +877,7 @@ private:
 			const int32 RequestId = LoadAndCachePackage(Payload.PackagePath,
 				bUseSyntheticName ? MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_AutoRTFMUnusedPackage) : PackageName,
 				bIsRetrying ? FLoadPackageAsyncDelegate() : Payload.CompletionDelegate,
+				bIsRetrying ? nullptr : Payload.ProgressDelegate,
 				Payload.PackageFlags,
 				Payload.PIEInstanceID,
 				Payload.PackagePriority,

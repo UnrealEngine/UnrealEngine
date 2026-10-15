@@ -9,15 +9,21 @@
 #include "AutoRTFMTestUtils.h"
 #include "ScopedGuard.h"
 #include "AutoRTFM/Testing.h"
+#include "Async/Mutex.h"
+#include "Containers/Array.h"
 #include "Modules/ModuleManager.h"
 #include "MyAutoRTFMTestObject.h"
 #include "MyAutoRTFMTestObjectWithPostLoad.h"
 #include "IO/PackageId.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeLock.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/LinkerInstancingContext.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectGlobalsInternal.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealNames.h"
@@ -220,6 +226,71 @@ struct AUTORTFM_DISABLE FRedirectorScopedMaker final
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
 		REQUIRE(FindObject<UObject>(nullptr, *PackageName) == nullptr);
+	}
+};
+
+static const TArray<EAsyncLoadingProgress> SucceededMilestones =
+{
+	EAsyncLoadingProgress::Started,
+	EAsyncLoadingProgress::Read,
+	EAsyncLoadingProgress::Serialized,
+	EAsyncLoadingProgress::FullyLoaded
+};
+
+static const TArray<EAsyncLoadingProgress> MissingMilestones =
+{
+	EAsyncLoadingProgress::Failed
+};
+
+// Records the progress milestones and completion of async package loads. Records are written in
+// the open so that callbacks made by an attempt that is later aborted still count, and under a lock
+// because the loader can report progress from the async loading thread.
+struct FProgressRecorder final
+{
+	UE::FMutex Mutex;
+	TArray<EAsyncLoadingProgress> Milestones;
+	int32 NumClosedMilestones = 0;
+	int32 NumCompletions = 0;
+	int32 NumMilestonesAtCompletion = INDEX_NONE;
+	EAsyncLoadingResult::Type CompletionResult = EAsyncLoadingResult::Canceled;
+
+	[[nodiscard]] TSharedPtr<FLoadPackageAsyncProgressDelegate> MakeProgressDelegate()
+	{
+		return MakeShared<FLoadPackageAsyncProgressDelegate>(
+			FLoadPackageAsyncProgressDelegate::DelegateType::CreateLambda([this](FLoadPackageAsyncProgressParams& Params)
+			{
+				const bool bIsClosed = AutoRTFM::IsClosed();
+				const EAsyncLoadingProgress Milestone = Params.ProgressType;
+
+				AutoRTFM::Open([this, bIsClosed, Milestone]
+				{
+					UE::TScopeLock _(Mutex);
+					Milestones.Add(Milestone);
+					NumClosedMilestones += bIsClosed ? 1 : 0;
+				});
+			}));
+	}
+
+	[[nodiscard]] TUniquePtr<FLoadPackageAsyncDelegate> MakeCompletionDelegate()
+	{
+		TUniquePtr<FLoadPackageAsyncDelegate> CompletionDelegate = MakeUnique<FLoadPackageAsyncDelegate>();
+		CompletionDelegate->BindLambda([this](const FName&, UPackage*, EAsyncLoadingResult::Type Result)
+		{
+			AutoRTFM::Open([this, Result]
+			{
+				UE::TScopeLock _(Mutex);
+				NumCompletions++;
+				NumMilestonesAtCompletion = Milestones.Num();
+				CompletionResult = Result;
+			});
+		});
+		return CompletionDelegate;
+	}
+
+	TArray<EAsyncLoadingProgress> GetMilestones()
+	{
+		UE::TScopeLock _(Mutex);
+		return Milestones;
 	}
 };
 
@@ -482,6 +553,188 @@ TEST_CASE("UPackage.AsyncLoading")
 		});
 	}
 
+	SECTION("FLoadPackageAsyncOptionalParams::ProgressDelegate is called closed")
+	{
+		FProgressRecorder Recorder;
+
+		AutoRTFM::Testing::Abort([&Recorder]
+		{
+			FString Name(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__));
+			FLoadPackageAsyncOptionalParams Params;
+			Params.ProgressDelegate = Recorder.MakeProgressDelegate();
+			int RequestId = LoadPackageAsync(Name, MoveTemp(Params));
+			FlushAsyncLoading(RequestId);
+			AutoRTFM::AbortTransaction();
+		});
+
+		const TArray<EAsyncLoadingProgress> Milestones = Recorder.GetMilestones();
+		REQUIRE(!Milestones.IsEmpty());
+		REQUIRE(Milestones.Num() == Recorder.NumClosedMilestones);
+	}
+
+	SECTION("FLoadPackageAsyncOptionalParams::ProgressDelegate aborts")
+	{
+		AutoRTFM::Testing::Abort([]
+		{
+			FString Name(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__));
+			FLoadPackageAsyncOptionalParams Params;
+			Params.ProgressDelegate = MakeShared<FLoadPackageAsyncProgressDelegate>(
+				FLoadPackageAsyncProgressDelegate::DelegateType::CreateLambda([](FLoadPackageAsyncProgressParams&)
+				{
+					AutoRTFM::AbortTransaction();
+				}));
+			int RequestId = LoadPackageAsync(Name, MoveTemp(Params));
+			FlushAsyncLoading(RequestId);
+			FAIL("Unreachable!");
+		});
+	}
+
+	SECTION("FLoadPackageAsyncOptionalParams::ProgressDelegate creates UObject")
+	{
+		UMyAutoRTFMTestObject* OpenObject = nullptr;
+		UMyAutoRTFMTestObject* ClosedObject = nullptr;
+
+		AutoRTFM::Testing::Abort([&OpenObject, &ClosedObject]
+		{
+			ClosedObject = NewObject<UMyAutoRTFMTestObject>();
+			FString Name(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__));
+			FLoadPackageAsyncOptionalParams Params;
+			Params.ProgressDelegate = MakeShared<FLoadPackageAsyncProgressDelegate>(
+				FLoadPackageAsyncProgressDelegate::DelegateType::CreateLambda([&OpenObject](FLoadPackageAsyncProgressParams&)
+				{
+					OpenObject = NewObject<UMyAutoRTFMTestObject>();
+					AutoRTFM::AbortTransaction();
+				}));
+			int RequestId = LoadPackageAsync(Name, MoveTemp(Params));
+			FlushAsyncLoading(RequestId);
+			FAIL("Unreachable!");
+		});
+
+		REQUIRE(nullptr == ClosedObject);
+		REQUIRE(nullptr == OpenObject);
+	}
+
+	SECTION("FLoadPackageAsyncOptionalParams::ProgressDelegate calls another LoadPackageAsync")
+	{
+		AutoRTFM::Testing::Abort([]
+		{
+			FLoadPackageAsyncOptionalParams Params;
+			Params.ProgressDelegate = MakeShared<FLoadPackageAsyncProgressDelegate>(
+				FLoadPackageAsyncProgressDelegate::DelegateType::CreateLambda([&Params](FLoadPackageAsyncProgressParams&)
+				{
+					LoadPackageAsync(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__), MoveTemp(Params));
+					AutoRTFM::AbortTransaction();
+				}));
+			int RequestId = LoadPackageAsync(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__), MoveTemp(Params));
+			FlushAsyncLoading(RequestId);
+			FAIL("Unreachable!");
+		});
+	}
+
+	SECTION("FLoadPackageAsyncOptionalParams::ProgressDelegate is replayed closed on a package cache hit")
+	{
+		AutoRTFMTestUtils::FScopedRetry Retry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
+
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		FProgressRecorder Recorder;
+
+		AutoRTFM::Transact([&Recorder, &Name]
+		{
+			// The flush retries the transaction, so the delegate allocated by the first attempt is
+			// rolled back and only the retried attempt's delegate sees the package cache hit.
+			FLoadPackageAsyncOptionalParams Params;
+			Params.CompletionDelegate = Recorder.MakeCompletionDelegate();
+			Params.ProgressDelegate = Recorder.MakeProgressDelegate();
+			FlushAsyncLoading(LoadPackageAsync(Name, MoveTemp(Params)));
+		});
+
+		const TArray<EAsyncLoadingProgress> Milestones = Recorder.GetMilestones();
+		REQUIRE(Milestones == SucceededMilestones);
+		REQUIRE(SucceededMilestones.Num() == Recorder.NumClosedMilestones);
+		REQUIRE(1 == Recorder.NumCompletions);
+		REQUIRE(EAsyncLoadingResult::Succeeded == Recorder.CompletionResult);
+
+		// The replay reports completion between Serialized and FullyLoaded, matching the real loader for a fresh load.
+		REQUIRE(3 == Recorder.NumMilestonesAtCompletion);
+	}
+
+	SECTION("FLoadPackageAsyncOptionalParams::ProgressDelegate is replayed as failed for a missing package")
+	{
+		AutoRTFMTestUtils::FScopedRetry Retry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
+
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker Scope(Name, EShouldDeferPackageCreation::Yes);
+
+		FProgressRecorder Recorder;
+
+		AutoRTFM::Transact([&Recorder, &Name]
+		{
+			FLoadPackageAsyncOptionalParams Params;
+			Params.CompletionDelegate = Recorder.MakeCompletionDelegate();
+			Params.ProgressDelegate = Recorder.MakeProgressDelegate();
+			FlushAsyncLoading(LoadPackageAsync(Name, MoveTemp(Params)));
+		});
+
+		const TArray<EAsyncLoadingProgress> Milestones = Recorder.GetMilestones();
+		REQUIRE(Milestones == MissingMilestones);
+		REQUIRE(1 == Recorder.NumClosedMilestones);
+		REQUIRE(1 == Recorder.NumCompletions);
+		REQUIRE(1 == Recorder.NumMilestonesAtCompletion);
+		REQUIRE(EAsyncLoadingResult::FailedMissing == Recorder.CompletionResult);
+	}
+
+	SECTION("FLoadPackageAsyncOptionalParams::ProgressDelegate of an aborted child is dropped when the parent commits")
+	{
+		AutoRTFMTestUtils::FScopedRetry Retry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
+
+		FString Name1(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _1(Name1);
+
+		FString Name2(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _2(Name2);
+
+		FProgressRecorder ParentRecorder;
+		FProgressRecorder ChildRecorder;
+
+		AutoRTFM::Testing::Commit([&ParentRecorder, &ChildRecorder, &Name1, &Name2]
+		{
+			FLoadPackageAsyncOptionalParams ParentParams;
+			ParentParams.CompletionDelegate = ParentRecorder.MakeCompletionDelegate();
+			ParentParams.ProgressDelegate = ParentRecorder.MakeProgressDelegate();
+			LoadPackageAsync(Name1, MoveTemp(ParentParams));
+
+			AutoRTFM::Testing::Abort([&ChildRecorder, &Name2]
+			{
+				FLoadPackageAsyncOptionalParams ChildParams;
+				ChildParams.CompletionDelegate = ChildRecorder.MakeCompletionDelegate();
+				ChildParams.ProgressDelegate = ChildRecorder.MakeProgressDelegate();
+				LoadPackageAsync(Name2, MoveTemp(ChildParams));
+
+				AutoRTFM::AbortTransaction();
+			});
+
+			// Both loads are deferred to the commit.
+			AutoRTFM::Open([&ParentRecorder]
+			{
+				REQUIRE(ParentRecorder.GetMilestones().IsEmpty());
+			});
+		});
+
+		FlushAsyncLoading();
+
+		const TArray<EAsyncLoadingProgress> ParentMilestones = ParentRecorder.GetMilestones();
+		REQUIRE(ParentMilestones == SucceededMilestones);
+		REQUIRE(0 == ParentRecorder.NumClosedMilestones);
+		REQUIRE(1 == ParentRecorder.NumCompletions);
+		REQUIRE(EAsyncLoadingResult::Succeeded == ParentRecorder.CompletionResult);
+
+		// The commit still issues the child's deferred load, but without the delegates the abort reset.
+		REQUIRE(ChildRecorder.GetMilestones().IsEmpty());
+		REQUIRE(0 == ChildRecorder.NumCompletions);
+	}
+
 	SECTION("Multiple retries because of multiple loads with commit")
 	{
 		AutoRTFMTestUtils::FScopedRetry Retry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
@@ -530,6 +783,36 @@ TEST_CASE("UPackage.AsyncLoading")
 
 			AutoRTFM::AbortTransaction();
 		});
+	}
+
+	SECTION("Multiple retries because of multiple loads with commit (ProgressDelegate)")
+	{
+		AutoRTFMTestUtils::FScopedRetry Retry(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
+
+		FProgressRecorder Recorder;
+
+		AutoRTFM::Testing::Commit([&Recorder]
+		{
+			const TSharedPtr<FLoadPackageAsyncProgressDelegate> ProgressDelegate = Recorder.MakeProgressDelegate();
+
+			TArray<int32> RequestIds;
+
+			for (int32 LoadIndex = 0; LoadIndex < 3; LoadIndex++)
+			{
+				FLoadPackageAsyncOptionalParams Params;
+				Params.ProgressDelegate = ProgressDelegate;
+				RequestIds.Add(LoadPackageAsync(FString::Printf(TEXT("/AutoRTFMTestPackage%d_%d"), __LINE__, LoadIndex), MoveTemp(Params)));
+			}
+
+			FlushAsyncLoading(RequestIds);
+
+			AutoRTFM::Open([&Recorder]
+			{
+				REQUIRE(3 == Recorder.GetMilestones().Num());
+			});
+		});
+
+		REQUIRE(3 == Recorder.NumClosedMilestones);
 	}
 
 	SECTION("Stack Local Linker Instancing Context")
@@ -978,6 +1261,47 @@ TEST_CASE("UPackage.AsyncLoading")
 		FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), CustomName, Delegate));
 
 		REQUIRE(bHit);
+	}
+
+	SECTION("First Time Load Package, Second Time Don't (ProgressDelegate)")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		bool bFirst = true;
+
+		FName CustomName("CustomName", 4);
+
+		FProgressRecorder Recorder;
+		const TSharedPtr<FLoadPackageAsyncProgressDelegate> ProgressDelegate = Recorder.MakeProgressDelegate();
+
+		AutoRTFM::Testing::Commit([&bFirst, &Name, &CustomName, &ProgressDelegate]
+		{
+			if (!bFirst)
+			{
+				return;
+			}
+
+			AutoRTFM::OnRetry([&bFirst]
+			{
+				bFirst = false;
+			});
+
+			FLoadPackageAsyncOptionalParams Params;
+			Params.CustomPackageName = CustomName;
+			Params.ProgressDelegate = ProgressDelegate;
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), MoveTemp(Params)));
+		});
+
+		FLoadPackageAsyncOptionalParams Params;
+		Params.CustomPackageName = CustomName;
+		Params.ProgressDelegate = ProgressDelegate;
+		FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), MoveTemp(Params)));
+
+		// Only the load outside the transaction reports progress, and it reports it in the open.
+		const TArray<EAsyncLoadingProgress> Milestones = Recorder.GetMilestones();
+		REQUIRE(Milestones == SucceededMilestones);
+		REQUIRE(0 == Recorder.NumClosedMilestones);
 	}
 
 	SECTION("Object is correct during trashing")
