@@ -151,7 +151,6 @@ bool FSongMapReceiver::OnTempo(int32 Tick, int32 Tempo)
 
 bool FSongMapReceiver::OnTimeSignature(int32 Tick, int32 Numerator, int32 Denominator, bool FailOnError)
 {
-	check(Tick == 0 || SongMaps->BarMap.GetNumTimeSignaturePoints() > 0);
 	int32 BarIndex = SongMaps->BarMap.TickToBarIncludingCountIn(Tick);
 
 	if (!SongMaps->BarMap.AddTimeSignatureAtBarIncludingCountIn(BarIndex, Numerator, Denominator, true, FailOnError))

@@ -118,23 +118,6 @@ FStdMidiFileReader::FStdMidiFileReader(
 }
 
 FStdMidiFileReader::FStdMidiFileReader(
-	const FString& FilePath,
-	IMidiReceiver* InReceiver,
-	int32 TicksPerQuarterNote,
-	Harmonix::Midi::Constants::EMidiTextEventEncoding InTextEncoding)
-	: Receiver(InReceiver)
-	, TextEncoding(InTextEncoding)
-	, DestinationTicksPerQuarterNote(TicksPerQuarterNote)
-{
-	check(Receiver);
-	Filename = FPaths::GetCleanFilename(FilePath);
-	IPlatformFile& PlatformFileApi = FPlatformFileManager::Get().GetPlatformFile();
-	IFileHandle* FileHandle = PlatformFileApi.OpenRead(*FilePath);
-	Archive = MakeShared<FArchiveFileReaderGeneric>(FileHandle, *Filename, FileHandle->Size());
-	Init();
-}
-
-FStdMidiFileReader::FStdMidiFileReader(
 	TSharedPtr<FArchive> Archive,
 	const FString& InFilename,
 	IMidiReceiver* InReceiver,
@@ -333,6 +316,8 @@ void FStdMidiFileReader::ReadFileHeader()
 	*Archive << TicksPerQuarter;
 	MIDIREADER_EXPECT_WITH_ERROR((TicksPerQuarter & 0x8000) == 0, "%ls: MIDI file uses SMPTE time division. This is not supported", *Filename);
 
+	MIDIREADER_EXPECT_WITH_ERROR(TicksPerQuarter > 0, "%ls: MIDI file Ticks Per Quarter Note must be greater than zero (%d)", *Filename, TicksPerQuarter);
+
 	// check for rational TicksPerQuarter...
 	MIDIREADER_EXPECT_WITH_ERROR((TicksPerQuarter % 48) == 0, "%ls: MIDI file Ticks Per Quarter Note is not rational (%d). Must be divisible by 48", *Filename, TicksPerQuarter);
 
@@ -403,14 +388,24 @@ void FStdMidiFileReader::ReadEvent()
 	uint8 Status, Data1 = 0;    // MIDI message bytes
 	bool RunningStatus;     // true if running status is detected
 
-	CurrentFileTick += Midi::VarLenNumber::Read(*Archive); // accumulate tick
+	const TOptional<int32> DeltaTicks = ReadVarLen();
+	if (!DeltaTicks.IsSet())
+	{
+		return;
+	}
+
+	CurrentFileTick += DeltaTicks.GetValue(); // accumulate tick
 
 	if (FailIfReadPositionIsPastTrackEnd())
 	{
 		return;
 	}
 
-	CurrentTick = int32(CurrentFileTick * TickConversionFactor);  // convert to kTicksPerQuarterNoteInt
+	const double ConvertedTick = double(CurrentFileTick) * TickConversionFactor;
+	MIDIREADER_EXPECT_WITH_ERROR(ConvertedTick <= double(std::numeric_limits<int32>::max()),
+		"%ls (%ls): MIDI track tick position exceeds maximum length!", *Filename, *CurrentTrackName);
+
+	CurrentTick = int32(ConvertedTick);  // convert to kTicksPerQuarterNoteInt
 
 	if (CurrentTick > LastTick)
 	{
@@ -542,13 +537,17 @@ void FStdMidiFileReader::ReadSystemEvent(int32 Tick, uint8 Status)
 			// All system events start with length. We'll
 			// seek past that length and ignore these events
 			// entirely.
-			int32 PacketLength = Midi::VarLenNumber::Read(*Archive);
-			UE_LOGF(LogMIDI, VeryVerbose, "Seeking %d bytes past SysEx or Escape system event.", PacketLength);
-			if (FailIfBytesNotAvailableInTrackData((int64)PacketLength))
+			const TOptional<int32> PacketLength = ReadVarLen();
+			if (!PacketLength.IsSet())
 			{
 				return;
 			}
-			Archive->Seek(Archive->Tell() + PacketLength);
+			UE_LOGF(LogMIDI, VeryVerbose, "Seeking %d bytes past SysEx or Escape system event.", PacketLength.GetValue());
+			if (FailIfBytesNotAvailableInTrackData((int64)PacketLength.GetValue()))
+			{
+				return;
+			}
+			Archive->Seek(Archive->Tell() + PacketLength.GetValue());
 		}
 		break;
 	case GFile_Meta:
@@ -580,8 +579,15 @@ void FStdMidiFileReader::ReadMetaEvent(int32 Tick, uint8 Type)
 		return;
 	}
 
-	int32 Length = Midi::VarLenNumber::Read(*Archive);
+	const TOptional<int32> OptionalLength = ReadVarLen();
+	if (!OptionalLength.IsSet())
+	{
+		return;
+	}
+	const int32 Length = OptionalLength.GetValue();
 	int32 StartPos = int32(Archive->Tell());
+	MIDIREADER_EXPECT_WITH_ERROR(StartPos + int64(Length) <= TrackEndPos,
+		"%ls (%ls): Meta event %d declares %d bytes but the track ends first", *Filename, *CurrentTrackName, Type, Length);
 	FString WorkingString;
 
 	switch (Type)
@@ -623,6 +629,7 @@ void FStdMidiFileReader::ReadMetaEvent(int32 Tick, uint8 Type)
 		break;
 	case GMeta_Tempo:
 		{
+			MIDIREADER_EXPECT_WITH_ERROR(Length == 3, "%ls (%ls): Tempo event has length %d; expected 3", *Filename, *CurrentTrackName, Length);
 			if (FailIfBytesNotAvailableInTrackData(3)) // three bytes needed for tempo
 			{
 				return;
@@ -655,6 +662,7 @@ void FStdMidiFileReader::ReadMetaEvent(int32 Tick, uint8 Type)
 
 	case GMeta_TimeSig:
 		{
+			MIDIREADER_EXPECT_WITH_ERROR(Length == 4, "%ls (%ls): Time signature event has length %d; expected 4", *Filename, *CurrentTrackName, Length);
 			if (FailIfBytesNotAvailableInTrackData(2)) // 2 bytes needed for time signature
 			{
 				return;
@@ -675,7 +683,6 @@ void FStdMidiFileReader::ReadMetaEvent(int32 Tick, uint8 Type)
 			{
 				// before telling any receivers about the time signature we update our own local tempo map
 				// so we can print better error and warning messages...
-				check(Tick == 0 || BarMap->GetNumTimeSignaturePoints() > 0);
 				int32 BarIndex = BarMap->TickToBarIncludingCountIn(Tick);
 				UE_LOGF(LogMIDI, VeryVerbose, "TICK %d :: Got Time Signature Event. %d/%d", Tick, Numerator, Denominator);
 				MIDIREADER_EXPECT_WITH_ERROR(BarMap->AddTimeSignatureAtBarIncludingCountIn(BarIndex, Numerator, Denominator, true, false),
@@ -707,9 +714,8 @@ void FStdMidiFileReader::ReadMetaEvent(int32 Tick, uint8 Type)
 		break;
 
 	default:
-		UE_LOGF(LogMIDI, Error, "%ls (%ls): Cannot parse meta event %i", *Filename, *CurrentTrackName, Type);
-		State = EState::Failed;
-		return;
+		UE_LOGF(LogMIDI, Warning, "%ls (%ls): Skipping unknown meta event type %d at tick %d", *Filename, *CurrentTrackName, Type, Tick);
+		break;
 	}
 
 	// 
@@ -720,6 +726,14 @@ void FStdMidiFileReader::ReadMetaEvent(int32 Tick, uint8 Type)
 
 	// skip to end of meta event
 	Archive->Seek(StartPos + Length);
+}
+
+TOptional<int32> FStdMidiFileReader::ReadVarLen()
+{
+	const TOptional<int32> Value = Midi::VarLenNumber::Read(*Archive);
+	MIDIREADER_EXPECT_WITH_ERROR_RETURN_VAL(Value.IsSet(), TOptional<int32>(),
+		"%ls (%ls): MIDI variable length number is longer than 4 bytes", *Filename, *CurrentTrackName);
+	return Value;
 }
 
 FString FStdMidiFileReader::ReadText(int32 Length)

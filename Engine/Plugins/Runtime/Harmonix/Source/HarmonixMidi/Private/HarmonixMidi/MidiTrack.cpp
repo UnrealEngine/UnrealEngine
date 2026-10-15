@@ -259,6 +259,15 @@ int32 FMidiTrack::CopyEvents(FMidiTrack& SourceTrack,	int32 FromTick, int32 Thru
 	return NumCopied;
 }
 
+int32 FMidiTrack::RemoveInvalidTextEvents()
+{
+	const int32 NumStrings = Strings.Num();
+	return Events.RemoveAll([NumStrings](const FMidiEvent& Event)
+	{
+		return Event.GetMsg().MsgType() == FMidiMsg::EType::Text && Event.GetMsg().GetTextIndex() >= NumStrings;
+	});
+}
+
 SIZE_T FMidiTrack::GetAllocatedSize() const
 {
 	SIZE_T AllocatedSize = sizeof(FMidiTrack) + Events.GetAllocatedSize() + Strings.GetAllocatedSize();

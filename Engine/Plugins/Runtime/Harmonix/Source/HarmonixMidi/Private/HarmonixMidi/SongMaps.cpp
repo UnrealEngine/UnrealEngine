@@ -3,6 +3,11 @@
 #include "HarmonixMidi/SongMapReceiver.h"
 #include "HarmonixMidi/MidiFile.h"
 #include "HarmonixMidi/MidiReader.h"
+#include "HarmonixMidi/MidiConstants.h"
+#include "GenericPlatform/GenericPlatformFile.h"
+#include "HAL/FileManagerGeneric.h"
+#include "HAL/PlatformFileManager.h"
+#include "Misc/Paths.h"
 #include "Misc/RuntimeErrors.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SongMaps)
@@ -100,9 +105,17 @@ void FSongMaps::Copy(const ISongMapEvaluator& Other, int32 StartTick, int32 EndT
 
 bool FSongMaps::LoadFromStdMidiFile(const FString& FilePath)
 {
-	FSongMapReceiver MapReceiver(this);
-	FStdMidiFileReader Reader(FilePath, &MapReceiver);
-	return ReadWithReader(Reader);
+	const FString Filename = FPaths::GetCleanFilename(FilePath);
+	IPlatformFile& PlatformFileApi = FPlatformFileManager::Get().GetPlatformFile();
+	IFileHandle* FileHandle = PlatformFileApi.OpenRead(*FilePath);
+	if (!FileHandle)
+	{
+		UE_LOGF(LogMIDI, Error, "%ls: Failed to open MIDI file '%ls'", *Filename, *FilePath);
+		return false;
+	}
+
+	TSharedPtr<FArchiveFileReaderGeneric> Archive = MakeShared<FArchiveFileReaderGeneric>(FileHandle, *Filename, FileHandle->Size());
+	return LoadFromStdMidiFile(Archive, Filename);
 }
 
 bool FSongMaps::LoadFromStdMidiFile(void* Buffer, int32 BufferSize, const FString& Filename)

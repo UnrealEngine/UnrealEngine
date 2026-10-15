@@ -3,6 +3,7 @@
 
 #include "HAL/Platform.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/Optional.h"
 #include <type_traits>
 
 class FArchive;
@@ -64,7 +65,7 @@ namespace Midi
 		}
 
 		template<typename STORAGE_T>
-		int32  Read(STORAGE_T& Storage, int32* BytesConsumed = nullptr)
+		TOptional<int32> Read(STORAGE_T& Storage, int32* BytesConsumed = nullptr)
 		{
 			if constexpr(std::is_convertible_v<STORAGE_T&, FArchive&>)
 			{
@@ -73,6 +74,7 @@ namespace Midi
 
 			int32 Value = 0;
 			int32 ReadBytes = 0;
+			bool bIsValid = true;
 			while (true)
 			{
 				uint8 Byte = 0;
@@ -86,15 +88,23 @@ namespace Midi
 				}
 				ReadBytes++;
 				Value = (Value << 7) + (Byte & 0x7f);
-				check(Value < 0x0fffffff); // can't have more than 4 bytes
 				if (!(Byte & 0x80))  //// this is the last byte. All done
 				{
+					break;
+				}
+				if (ReadBytes == 4) // a continuation bit on the fourth byte means more than 4 bytes
+				{
+					bIsValid = false;
 					break;
 				}
 			}
 			if (BytesConsumed)
 			{
 				*BytesConsumed = ReadBytes;
+			}
+			if (!bIsValid)
+			{
+				return {};
 			}
 			return Value;
 		}

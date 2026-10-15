@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MidiTestUtility.h"
+#include "HarmonixMidi/MidiConstants.h"
+#include "HarmonixMidi/MidiFile.h"
+#include "HarmonixMidi/MidiTrack.h"
 #include "HarmonixMidi/VarLenNumber.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AutomationTest.h"
@@ -197,12 +200,12 @@ namespace HarmonixMidiTests::ImportExportTests
 		ADD_EXPECTED_MIDI_ERROR(TEXT("MIDI track data length exceeds maximum length!"));
 		ADD_EXPECTED_MIDI_ERROR(TEXT("MIDI track 0 data length as recorded in the header exceeds the amount of data in the file!"));
 		ADD_EXPECTED_MIDI_ERROR(TEXT("MIDI track 0 ... Track data underrun"));
+		ADD_EXPECTED_MIDI_ERROR(TEXT("bytes but the track ends first"));
 		ADD_EXPECTED_MIDI_ERROR(TEXT("Found invalid MIDI status byte"));
 		ADD_EXPECTED_MIDI_ERROR(TEXT("Unsupported MIDI tempo encountered"));
 		ADD_EXPECTED_MIDI_ERROR(TEXT("Failed to add tempo to Track"));
 		ADD_EXPECTED_MIDI_ERROR(TEXT("Time signature 0/1 at 1:1.000 has invalid numerator"));
 		ADD_EXPECTED_MIDI_ERROR(TEXT("Time signature at 1:1.000 has invalid denominator"));
-		ADD_EXPECTED_MIDI_ERROR(TEXT("Cannot parse meta event"));
 		ADD_EXPECTED_MIDI_ERROR(TEXT("Cannot parse system event"));
 
 		// Put an error in the header ID...
@@ -388,13 +391,14 @@ namespace HarmonixMidiTests::ImportExportTests
 			TestTrue(TEXT("Currupt Midi file: Bad Time Signature 1!"), ReimportedMidiFile->IsEmpty());
 		}
 
-		// Put an invalid meta event type...
+		// Put an unknown meta event type. Its length is known, so it is skipped rather than rejected...
 		{
 			FutzedMidiFileBytes = StdMidiFileBytes;
 			FutzedMidiFileIn->Seek(0);
 			FutzedMidiFileBytes[24] = 0x10;
-			ReimportedMidiFile->LoadStdMidiFile(FutzedMidiFileIn, TEXT("InMemoryMidiFile"), Harmonix::Midi::Constants::GTicksPerQuarterNoteInt, Harmonix::Midi::Constants::EMidiTextEventEncoding::UTF8, false);
-			TestTrue(TEXT("Currupt Midi file: unsupported meta event type!"), ReimportedMidiFile->IsEmpty());
+			UMidiFile* UnknownMetaMidiFile = NewObject<UMidiFile>();
+			UMidiFile::ELoadResult UnknownMetaResult = UnknownMetaMidiFile->LoadStdMidiFile(FutzedMidiFileIn, TEXT("InMemoryMidiFile"), Harmonix::Midi::Constants::GTicksPerQuarterNoteInt, Harmonix::Midi::Constants::EMidiTextEventEncoding::UTF8, false);
+			TestTrue(TEXT("Midi file with an unknown meta event type is skipped, not rejected!"), UnknownMetaResult == UMidiFile::ELoadResult::Success);
 		}
 
 		// Put an unsupported system status message...
@@ -406,6 +410,519 @@ namespace HarmonixMidiTests::ImportExportTests
 			TestTrue(TEXT("Currupt Midi file: unsupported system status!"), ReimportedMidiFile->IsEmpty());
 		}
 
+		return true;
+	}
+
+	constexpr const TCHAR* TestFileName = TEXT("RobustnessTest");
+
+	void AppendBigEndian16(TArray<uint8>& Bytes, uint16 Value)
+	{
+		Bytes.Add(uint8(Value >> 8));
+		Bytes.Add(uint8(Value & 0xFF));
+	}
+
+	void AppendBigEndian32(TArray<uint8>& Bytes, uint32 Value)
+	{
+		AppendBigEndian16(Bytes, uint16(Value >> 16));
+		AppendBigEndian16(Bytes, uint16(Value & 0xFFFF));
+	}
+
+	void AppendVarLen(TArray<uint8>& Bytes, uint32 Value)
+	{
+		uint8 Groups[4];
+		int32 NumGroups = 0;
+		do
+		{
+			Groups[NumGroups++] = uint8(Value & 0x7F);
+			Value >>= 7;
+		}
+		while (Value != 0 && NumGroups < 4);
+
+		for (int32 GroupIndex = NumGroups - 1; GroupIndex >= 0; --GroupIndex)
+		{
+			Bytes.Add(Groups[GroupIndex] | (GroupIndex > 0 ? 0x80 : 0x00));
+		}
+	}
+
+	struct FTrackBytes
+	{
+		TArray<uint8> Data;
+
+		void AddTempo(uint32 DeltaTicks, uint32 MicrosecondsPerQuarterNote)
+		{
+			AppendVarLen(Data, DeltaTicks);
+			Data.Append({ 0xFF, 0x51, 0x03 });
+			Data.Add(uint8(MicrosecondsPerQuarterNote >> 16));
+			Data.Add(uint8(MicrosecondsPerQuarterNote >> 8));
+			Data.Add(uint8(MicrosecondsPerQuarterNote));
+		}
+
+		void AddTimeSignature(uint32 DeltaTicks, uint8 Numerator, uint8 DenominatorExponent)
+		{
+			AppendVarLen(Data, DeltaTicks);
+			Data.Append({ 0xFF, 0x58, 0x04, Numerator, DenominatorExponent, 24, 8 });
+		}
+
+		void AddTrackName(uint32 DeltaTicks, const ANSICHAR* Name)
+		{
+			AppendVarLen(Data, DeltaTicks);
+			const int32 NameLength = int32(FCStringAnsi::Strlen(Name));
+			Data.Append({ 0xFF, 0x03, uint8(NameLength) });
+			Data.Append(reinterpret_cast<const uint8*>(Name), NameLength);
+		}
+
+		void AddNote(uint32 DeltaTicks, bool bNoteOn, uint8 Note, uint8 Velocity)
+		{
+			AppendVarLen(Data, DeltaTicks);
+			Data.Append({ uint8(bNoteOn ? 0x90 : 0x80), Note, Velocity });
+		}
+
+		void AddEndOfTrack(uint32 DeltaTicks)
+		{
+			AppendVarLen(Data, DeltaTicks);
+			Data.Append({ 0xFF, 0x2F, 0x00 });
+		}
+	};
+
+	TArray<uint8> MakeStandardMidiFile(uint16 Format, uint16 TicksPerQuarterNote, const TArray<FTrackBytes>& Tracks)
+	{
+		TArray<uint8> Bytes;
+		Bytes.Append({ 'M', 'T', 'h', 'd' });
+		AppendBigEndian32(Bytes, 6);
+		AppendBigEndian16(Bytes, Format);
+		AppendBigEndian16(Bytes, uint16(Tracks.Num()));
+		AppendBigEndian16(Bytes, TicksPerQuarterNote);
+		for (const FTrackBytes& Track : Tracks)
+		{
+			Bytes.Append({ 'M', 'T', 'r', 'k' });
+			AppendBigEndian32(Bytes, uint32(Track.Data.Num()));
+			Bytes.Append(Track.Data);
+		}
+		return Bytes;
+	}
+
+	FTrackBytes MakeNoteTrack()
+	{
+		FTrackBytes Track;
+		Track.AddTrackName(0, "Lead");
+		Track.AddNote(0, true, 60, 100);
+		Track.AddNote(480, false, 60, 0);
+		Track.AddEndOfTrack(960);
+		return Track;
+	}
+
+	FTrackBytes MakeConductorTrack()
+	{
+		FTrackBytes Conductor;
+		Conductor.AddTimeSignature(0, 4, 2);
+		Conductor.AddTempo(0, 500000);
+		Conductor.AddEndOfTrack(1440);
+		return Conductor;
+	}
+
+	TArray<uint8> MakeValidMidiFile(uint16 TicksPerQuarterNote = 480)
+	{
+		return MakeStandardMidiFile(1, TicksPerQuarterNote, { MakeConductorTrack(), MakeNoteTrack() });
+	}
+
+	UMidiFile::ELoadResult LoadBuffer(UMidiFile& File, TArray<uint8>& Bytes)
+	{
+		constexpr bool bEnsureNotFailed = false;
+		return File.LoadStdMidiFile(
+			Bytes.GetData(),
+			Bytes.Num(),
+			TestFileName,
+			Harmonix::Midi::Constants::GTicksPerQuarterNoteInt,
+			Harmonix::Midi::Constants::EMidiTextEventEncoding::UTF8,
+			bEnsureNotFailed);
+	}
+
+	UMidiFile::ELoadResult LoadTrackBytes(UMidiFile& File, const FTrackBytes& Track)
+	{
+		TArray<uint8> Bytes = MakeStandardMidiFile(1, 480, { MakeConductorTrack(), Track });
+		return LoadBuffer(File, Bytes);
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiImportValidFileLoadsTest,
+		"Harmonix.Midi.Import.ValidFileLoads",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiImportValidFileLoadsTest,
+		"Harmonix.Midi.Import.ValidFileLoads",
+		"[MustPass]")
+	bool FMidiImportValidFileLoadsTest::RunTest(const FString&)
+	{
+		UMidiFile* File = NewObject<UMidiFile>();
+		TArray<uint8> Bytes = MakeValidMidiFile();
+		UTEST_TRUE("The hand built file loads", LoadBuffer(*File, Bytes) == UMidiFile::ELoadResult::Success);
+		UTEST_EQUAL("Conductor plus one note track", File->GetNumTracks(), 2);
+		UTEST_FALSE("The loaded file is not empty", File->IsEmpty());
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiImportFailedLoadKeepsExistingDataTest,
+		"Harmonix.Midi.Import.FailedLoadKeepsExistingData",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiImportFailedLoadKeepsExistingDataTest,
+		"Harmonix.Midi.Import.FailedLoadKeepsExistingData",
+		"[MustPass]")
+	bool FMidiImportFailedLoadKeepsExistingDataTest::RunTest(const FString&)
+	{
+		UMidiFile* File = NewObject<UMidiFile>();
+		TArray<uint8> ValidBytes = MakeValidMidiFile();
+		UTEST_TRUE("The first load succeeds", LoadBuffer(*File, ValidBytes) == UMidiFile::ELoadResult::Success);
+		const int32 NumTracksBefore = File->GetNumTracks();
+
+		AddExpectedError(TestFileName, EAutomationExpectedErrorFlags::Contains, 0);
+		TArray<uint8> CorruptBytes;
+		CorruptBytes.Init(0xFF, 16);
+		UTEST_TRUE("The corrupt load fails", LoadBuffer(*File, CorruptBytes) == UMidiFile::ELoadResult::Failed);
+
+		UTEST_EQUAL("A failed load leaves the existing tracks alone", File->GetNumTracks(), NumTracksBefore);
+		UTEST_FALSE("A failed load does not empty the existing file", File->IsEmpty());
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiImportFirstTimeSignatureAfterTickZeroTest,
+		"Harmonix.Midi.Import.FirstTimeSignatureAfterTickZero",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiImportFirstTimeSignatureAfterTickZeroTest,
+		"Harmonix.Midi.Import.FirstTimeSignatureAfterTickZero",
+		"[MustPass]")
+	bool FMidiImportFirstTimeSignatureAfterTickZeroTest::RunTest(const FString&)
+	{
+		FTrackBytes Conductor;
+		Conductor.AddTempo(0, 500000);
+		Conductor.AddTimeSignature(480, 4, 2);
+		Conductor.AddEndOfTrack(960);
+		TArray<uint8> Bytes = MakeStandardMidiFile(1, 480, { Conductor, MakeNoteTrack() });
+
+		UMidiFile* File = NewObject<UMidiFile>();
+		UTEST_TRUE("A file whose first time signature is after tick 0 loads", LoadBuffer(*File, Bytes) == UMidiFile::ELoadResult::Success);
+		UTEST_EQUAL("The file has the conductor and the note track", File->GetNumTracks(), 2);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiImportEndOfTrackLengthPastTrackEndTest,
+		"Harmonix.Midi.Import.EndOfTrackLengthPastTrackEnd",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiImportEndOfTrackLengthPastTrackEndTest,
+		"Harmonix.Midi.Import.EndOfTrackLengthPastTrackEnd",
+		"[MustPass]")
+	bool FMidiImportEndOfTrackLengthPastTrackEndTest::RunTest(const FString&)
+	{
+		AddExpectedError(TestFileName, EAutomationExpectedErrorFlags::Contains, 0);
+
+		FTrackBytes BadFinalTrack = MakeNoteTrack();
+		BadFinalTrack.Data.RemoveAt(BadFinalTrack.Data.Num() - 1); // the End of Track length byte
+		BadFinalTrack.Data.Add(0x40);                              // declares 64 bytes that are not there
+		TArray<uint8> FinalTrackBytes = MakeStandardMidiFile(1, 480, { MakeConductorTrack(), BadFinalTrack });
+		UMidiFile* FinalTrackFile = NewObject<UMidiFile>();
+		UTEST_TRUE("An End of Track that declares bytes past the final track is rejected", LoadBuffer(*FinalTrackFile, FinalTrackBytes) == UMidiFile::ELoadResult::Failed);
+
+		FTrackBytes BadFirstTrack = MakeConductorTrack();
+		BadFirstTrack.Data.RemoveAt(BadFirstTrack.Data.Num() - 1);
+		BadFirstTrack.Data.Add(0x40);
+		TArray<uint8> FirstTrackBytes = MakeStandardMidiFile(1, 480, { BadFirstTrack, MakeNoteTrack() });
+		UMidiFile* FirstTrackFile = NewObject<UMidiFile>();
+		UTEST_TRUE("An End of Track that declares bytes past a non-final track is rejected", LoadBuffer(*FirstTrackFile, FirstTrackBytes) == UMidiFile::ELoadResult::Failed);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiImportTimeSignatureBeforeLastPointTest,
+		"Harmonix.Midi.Import.TimeSignatureBeforeLastPointIsRejected",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiImportTimeSignatureBeforeLastPointTest,
+		"Harmonix.Midi.Import.TimeSignatureBeforeLastPointIsRejected",
+		"[MustPass]")
+	bool FMidiImportTimeSignatureBeforeLastPointTest::RunTest(const FString&)
+	{
+		AddExpectedError(TestFileName, EAutomationExpectedErrorFlags::Contains, 0);
+		constexpr uint32 TicksPerBar = 480 * 4;
+		FTrackBytes Conductor;
+		Conductor.AddTempo(0, 500000);
+		Conductor.AddTimeSignature(5 * TicksPerBar, 3, 2);
+		Conductor.AddEndOfTrack(0);
+		FTrackBytes SecondTrack;
+		SecondTrack.AddTimeSignature(1 * TicksPerBar, 5, 2);
+		SecondTrack.AddEndOfTrack(0);
+		TArray<uint8> Bytes = MakeStandardMidiFile(1, 480, { Conductor, SecondTrack });
+
+		UMidiFile* File = NewObject<UMidiFile>();
+		UTEST_TRUE("A time signature at bar 1 after one at bar 5 is rejected", LoadBuffer(*File, Bytes) == UMidiFile::ELoadResult::Failed);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiImportDifferentTimeSignatureAtBarZeroAfterLateFirstTest,
+		"Harmonix.Midi.Import.DifferentTimeSignatureAtTickZeroAfterLateFirstIsRejected",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiImportDifferentTimeSignatureAtBarZeroAfterLateFirstTest,
+		"Harmonix.Midi.Import.DifferentTimeSignatureAtTickZeroAfterLateFirstIsRejected",
+		"[MustPass]")
+	bool FMidiImportDifferentTimeSignatureAtBarZeroAfterLateFirstTest::RunTest(const FString&)
+	{
+		AddExpectedError(TestFileName, EAutomationExpectedErrorFlags::Contains, 0);
+		constexpr uint32 TicksPerBar = 480 * 4;
+		FTrackBytes Conductor;
+		Conductor.AddTempo(0, 500000);
+		Conductor.AddTimeSignature(1 * TicksPerBar, 3, 2);
+		Conductor.AddEndOfTrack(0);
+		FTrackBytes SecondTrack;
+		SecondTrack.AddTimeSignature(0, 5, 2);
+		SecondTrack.AddEndOfTrack(0);
+		TArray<uint8> Bytes = MakeStandardMidiFile(1, 480, { Conductor, SecondTrack });
+
+		UMidiFile* File = NewObject<UMidiFile>();
+		UTEST_TRUE("A 5/4 at tick 0 conflicts with the implicit 4/4 left by a late first time signature", LoadBuffer(*File, Bytes) == UMidiFile::ELoadResult::Failed);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiImportMatchingTimeSignatureAtBarZeroAfterLateFirstTest,
+		"Harmonix.Midi.Import.FourFourAtTickZeroAfterLateFirstIsAccepted",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiImportMatchingTimeSignatureAtBarZeroAfterLateFirstTest,
+		"Harmonix.Midi.Import.FourFourAtTickZeroAfterLateFirstIsAccepted",
+		"[MustPass]")
+	bool FMidiImportMatchingTimeSignatureAtBarZeroAfterLateFirstTest::RunTest(const FString&)
+	{
+		constexpr uint32 TicksPerBar = 480 * 4;
+		FTrackBytes Conductor;
+		Conductor.AddTempo(0, 500000);
+		Conductor.AddTimeSignature(1 * TicksPerBar, 3, 2);
+		Conductor.AddEndOfTrack(0);
+		FTrackBytes SecondTrack;
+		SecondTrack.AddTimeSignature(0, 4, 2);
+		SecondTrack.AddEndOfTrack(0);
+		TArray<uint8> Bytes = MakeStandardMidiFile(1, 480, { Conductor, SecondTrack });
+
+		UMidiFile* File = NewObject<UMidiFile>();
+		UTEST_TRUE("A 4/4 at tick 0 matches the implicit 4/4 and is treated as a duplicate", LoadBuffer(*File, Bytes) == UMidiFile::ELoadResult::Success);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiImportZeroTicksPerQuarterNoteTest,
+		"Harmonix.Midi.Import.ZeroTicksPerQuarterNote",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiImportZeroTicksPerQuarterNoteTest,
+		"Harmonix.Midi.Import.ZeroTicksPerQuarterNote",
+		"[MustPass]")
+	bool FMidiImportZeroTicksPerQuarterNoteTest::RunTest(const FString&)
+	{
+		AddExpectedError(TestFileName, EAutomationExpectedErrorFlags::Contains, 0);
+		TArray<uint8> Bytes = MakeValidMidiFile(0);
+
+		UMidiFile* File = NewObject<UMidiFile>();
+		UTEST_TRUE("A header with zero ticks per quarter note is rejected", LoadBuffer(*File, Bytes) == UMidiFile::ELoadResult::Failed);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiImportOverlongVarLenTest,
+		"Harmonix.Midi.Import.VarLenLongerThanFourBytes",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiImportOverlongVarLenTest,
+		"Harmonix.Midi.Import.VarLenLongerThanFourBytes",
+		"[MustPass]")
+	bool FMidiImportOverlongVarLenTest::RunTest(const FString&)
+	{
+		AddExpectedError(TestFileName, EAutomationExpectedErrorFlags::Contains, 0);
+		FTrackBytes Track;
+		Track.Data.Append({ 0x81, 0x81, 0x81, 0x81, 0x01 }); // a five byte delta time
+		Track.Data.Append({ 0x90, 60, 100 });
+		Track.AddEndOfTrack(0);
+
+		UMidiFile* File = NewObject<UMidiFile>();
+		UTEST_TRUE("A variable length number of more than four bytes is rejected", LoadTrackBytes(*File, Track) == UMidiFile::ELoadResult::Failed);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiImportPaddedVarLenTest,
+		"Harmonix.Midi.Import.VarLenPaddedPastFourBytes",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiImportPaddedVarLenTest,
+		"Harmonix.Midi.Import.VarLenPaddedPastFourBytes",
+		"[MustPass]")
+	bool FMidiImportPaddedVarLenTest::RunTest(const FString&)
+	{
+		AddExpectedError(TestFileName, EAutomationExpectedErrorFlags::Contains, 0);
+		FTrackBytes Track;
+		Track.Data.Append({ 0x80, 0x80, 0x80, 0x80, 0x01 }); // five bytes whose accumulated value is only 1
+		Track.Data.Append({ 0x90, 60, 100 });
+		Track.AddEndOfTrack(0);
+
+		UMidiFile* File = NewObject<UMidiFile>();
+		UTEST_TRUE("A zero-padded variable length number of more than four bytes is rejected", LoadTrackBytes(*File, Track) == UMidiFile::ELoadResult::Failed);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiImportMaxVarLenIsAcceptedTest,
+		"Harmonix.Midi.Import.VarLenAtFourByteMaximum",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiImportMaxVarLenIsAcceptedTest,
+		"Harmonix.Midi.Import.VarLenAtFourByteMaximum",
+		"[MustPass]")
+	bool FMidiImportMaxVarLenIsAcceptedTest::RunTest(const FString&)
+	{
+		TArray<uint8> MaxBytes = { 0xFF, 0xFF, 0xFF, 0x7F };
+		FMemoryReader MaxReader(MaxBytes);
+		const TOptional<int32> MaxValue = Midi::VarLenNumber::Read(MaxReader);
+		UTEST_TRUE("The largest four byte number is valid", MaxValue.IsSet());
+		UTEST_EQUAL("The largest four byte number reads back", MaxValue.GetValue(), 0x0FFFFFFF);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiImportTickOverflowTest,
+		"Harmonix.Midi.Import.AccumulatedTickOverflow",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiImportTickOverflowTest,
+		"Harmonix.Midi.Import.AccumulatedTickOverflow",
+		"[MustPass]")
+	bool FMidiImportTickOverflowTest::RunTest(const FString&)
+	{
+		AddExpectedError(TestFileName, EAutomationExpectedErrorFlags::Contains, 0);
+		FTrackBytes Track;
+		for (int32 NoteIndex = 0; NoteIndex < 12; ++NoteIndex)
+		{
+			Track.AddNote(0x0FFFFFFF, NoteIndex % 2 == 0, 60, 100);
+		}
+		Track.AddEndOfTrack(0);
+
+		UMidiFile* File = NewObject<UMidiFile>();
+		UTEST_TRUE("Deltas that add up past the int32 tick range are rejected", LoadTrackBytes(*File, Track) == UMidiFile::ELoadResult::Failed);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiImportMetaLengthMismatchTest,
+		"Harmonix.Midi.Import.MetaLengthMismatch",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiImportMetaLengthMismatchTest,
+		"Harmonix.Midi.Import.MetaLengthMismatch",
+		"[MustPass]")
+	bool FMidiImportMetaLengthMismatchTest::RunTest(const FString&)
+	{
+		AddExpectedError(TestFileName, EAutomationExpectedErrorFlags::Contains, 0);
+
+		FTrackBytes LongTempo;
+		LongTempo.Data.Append({ 0x00, 0xFF, 0x51, 0x04, 0x07, 0xA1, 0x20, 0x00 });
+		LongTempo.AddEndOfTrack(0);
+		UMidiFile* TempoFile = NewObject<UMidiFile>();
+		UTEST_TRUE("A tempo event that declares four bytes is rejected", LoadTrackBytes(*TempoFile, LongTempo) == UMidiFile::ELoadResult::Failed);
+
+		FTrackBytes ShortTimeSignature;
+		ShortTimeSignature.Data.Append({ 0x00, 0xFF, 0x58, 0x02, 0x04, 0x02 });
+		ShortTimeSignature.AddEndOfTrack(0);
+		UMidiFile* TimeSignatureFile = NewObject<UMidiFile>();
+		UTEST_TRUE("A time signature event that declares two bytes is rejected", LoadTrackBytes(*TimeSignatureFile, ShortTimeSignature) == UMidiFile::ELoadResult::Failed);
+
+		FTrackBytes PastTheEnd;
+		PastTheEnd.Data.Append({ 0x00, 0xFF, 0x01, 0x40, 'a' }); // a text event claiming 64 bytes in a track with one left
+		UMidiFile* PastTheEndFile = NewObject<UMidiFile>();
+		UTEST_TRUE("A meta event longer than the rest of the track is rejected", LoadTrackBytes(*PastTheEndFile, PastTheEnd) == UMidiFile::ELoadResult::Failed);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiImportUnknownMetaEventIsSkippedTest,
+		"Harmonix.Midi.Import.UnknownMetaEventIsSkipped",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiImportUnknownMetaEventIsSkippedTest,
+		"Harmonix.Midi.Import.UnknownMetaEventIsSkipped",
+		"[MustPass]")
+	bool FMidiImportUnknownMetaEventIsSkippedTest::RunTest(const FString&)
+	{
+		AddExpectedMessage(TestFileName, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		FTrackBytes Track = MakeNoteTrack();
+		Track.Data.Insert({ 0x00, 0xFF, 0x7E, 0x02, 0xAA, 0xBB }, 0);
+
+		UMidiFile* File = NewObject<UMidiFile>();
+		UTEST_TRUE("A file with an unknown meta event still loads", LoadTrackBytes(*File, Track) == UMidiFile::ELoadResult::Success);
+		UTEST_EQUAL("Both tracks are present", File->GetNumTracks(), 2);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiImportMissingFileTest,
+		"Harmonix.Midi.Import.MissingFileIsRejected",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiImportMissingFileTest,
+		"Harmonix.Midi.Import.MissingFileIsRejected",
+		"[MustPass]")
+	bool FMidiImportMissingFileTest::RunTest(const FString&)
+	{
+		AddExpectedError(TEXT("DoesNotExist.mid"), EAutomationExpectedErrorFlags::Contains, 0);
+		UMidiFile* File = NewObject<UMidiFile>();
+		constexpr bool bEnsureNotFailed = false;
+		UTEST_TRUE("A path that cannot be opened is rejected", File->LoadStdMidiFile(
+			TEXT("Z:/NoSuchDirectory/DoesNotExist.mid"),
+			Harmonix::Midi::Constants::GTicksPerQuarterNoteInt,
+			Harmonix::Midi::Constants::EMidiTextEventEncoding::UTF8,
+			bEnsureNotFailed) == UMidiFile::ELoadResult::Failed);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMidiFileDataDropsDanglingTextEventsTest,
+		"Harmonix.Midi.PostSerialize.DropsDanglingTextEvents",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiFileDataDropsDanglingTextEventsTest,
+		"Harmonix.Midi.PostSerialize.DropsDanglingTextEvents",
+		"[MustPass]")
+	bool FMidiFileDataDropsDanglingTextEventsTest::RunTest(const FString&)
+	{
+		using namespace Harmonix::Midi::Constants;
+
+		FMidiFileData Data;
+		Data.Tracks.Emplace("Conductor");
+		FMidiTrack& Lead = Data.Tracks.Emplace_GetRef();
+		Lead.AddEvent(FMidiEvent(0, FMidiMsg::CreateText(600, GMeta_TrackName)));
+		Lead.AddEvent(FMidiEvent(10, FMidiMsg::CreateText(Lead.AddText(TEXT("Fine")), GMeta_Text)));
+		Lead.AddEvent(FMidiEvent(20, FMidiMsg::CreateText(500, GMeta_Text)));
+		Lead.AddEvent(FMidiEvent(30, FMidiMsg::CreateText(0xFFFF, GMeta_Lyric)));
+		const int32 NumEventsBefore = Lead.GetNumEvents();
+
+		AddExpectedMessage(TEXT("Removed 3 text event"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		AddExpectedMessage(TEXT("Empty bar map"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+		TArray<uint8> NoBytes;
+		FMemoryReader LoadingArchive(NoBytes);
+		Data.PostSerialize(LoadingArchive);
+
+		UTEST_EQUAL("The three dangling text events were dropped", Lead.GetNumEvents(), NumEventsBefore - 3);
+		UTEST_EQUAL("Only the valid text event is left", Lead.GetNumEvents(), 1);
+		const FMidiMsg& Remaining = Lead.GetEvent(0)->GetMsg();
+		UTEST_EQUAL("The valid text event is untouched", Lead.GetTextForMsg(Remaining), FString(TEXT("Fine")));
+		UTEST_NULL("The dangling track name event is gone", Lead.GetName());
+		UTEST_NOT_NULL("The conductor keeps its name", Data.Tracks[0].GetName());
+
+		// The expected Warning above allows exactly one occurrence, so a second pass that removed anything would fail the test.
+		Data.PostSerialize(LoadingArchive);
+		UTEST_EQUAL("A second pass removes nothing", Lead.GetNumEvents(), 1);
 		return true;
 	}
 }

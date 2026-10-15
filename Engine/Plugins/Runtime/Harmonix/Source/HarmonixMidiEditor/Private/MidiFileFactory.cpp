@@ -49,7 +49,7 @@ UObject* UMidiFileFactory::FactoryCreateFile(UClass* InClass, UObject* InParent,
 		MidiFileAsset = NewObject<UMidiFile>(InParent, InClass, InName, Flags);
 	}
 
-	UMidiFile::ELoadResult Result = MidiFileAsset->LoadStdMidiFile(Filename, Harmonix::Midi::Constants::GTicksPerQuarterNoteInt);
+	UMidiFile::ELoadResult Result = MidiFileAsset->LoadStdMidiFile(Filename, Harmonix::Midi::Constants::GTicksPerQuarterNoteInt, Harmonix::Midi::Constants::EMidiTextEventEncoding::UTF8, false);
 	if (Result != UMidiFile::ELoadResult::Success)
 	{
 		return nullptr;

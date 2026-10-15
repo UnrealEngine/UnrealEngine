@@ -50,11 +50,6 @@ public:
 		int32 TicksPerQuarterNote = Harmonix::Midi::Constants::GTicksPerQuarterNoteInt,
 		Harmonix::Midi::Constants::EMidiTextEventEncoding InTextEncoding = Harmonix::Midi::Constants::EMidiTextEventEncoding::UTF8);
 	FStdMidiFileReader(
-		const FString& FilePath,
-		IMidiReceiver* Receiver,
-		int32 TicksPerQuarterNote = Harmonix::Midi::Constants::GTicksPerQuarterNoteInt,
-		Harmonix::Midi::Constants::EMidiTextEventEncoding InTextEncoding = Harmonix::Midi::Constants::EMidiTextEventEncoding::UTF8);
-	FStdMidiFileReader(
 		void* Buffer,
 		int32 BufferSize,
 		const FString& FileName,
@@ -92,6 +87,7 @@ private:
 	void ReadSystemEvent(int32 Tick, uint8 Status);
 	void ReadMetaEvent(int32 Tick, uint8 Type);
 	FString ReadText(int32 Length);
+	TOptional<int32> ReadVarLen();
 
 	// functions for sorting the midi before sending it out to the receivers
 	void QueueChannelMsg(int32 Tick, uint8 Status, uint8 Data1, uint8 Data2);
@@ -122,7 +118,7 @@ private:
 	int16 NumTracks = 0;          // Number of tracks.
 	int64 LastTracksFilePosition; // Position in the file of the current track's first byte.
 	int32 TrackEndPos = 0;        // end byte position of the current track
-	int32 CurrentFileTick = 0;    // Current tick in units of File's ticks-per-quarter.
+	int64 CurrentFileTick = 0;    // Current tick in units of File's ticks-per-quarter.
 	int32 CurrentTick = 0;        // Current tick count for current track where one quarter note is TicksPerQuarterNote.
 	int32 LastTick = 0;
 	uint8 PrevStatus = 0;         // Previous status byte (for running status).

@@ -501,6 +501,13 @@ bool FBarMap::AddTimeSignatureAtBarIncludingCountIn(int32 BarIndex, int32 Numera
 	}
 	else
 	{
+		if (Points.IsEmpty())
+		{
+			// A time signature change after the start when there is no initial time signature is a valid request (.mid files can be authored this way)
+			// So we add a time signature of 4/4 to the start here, which is our usual default behavior 
+			FMusicMapUtl::AddPoint<FTimeSignaturePoint, int32, int32, const FTimeSignature&>(0, 0, FTimeSignature(4, 4), Points, 0, SortNow);
+		}
+
 		FTimeSignaturePoint& LastSig = Points.Last();
 		int32 BarsPassed = BarIndex - LastSig.BarIndex;
 		if (BarsPassed <= 0)

@@ -32,7 +32,7 @@
 class FMidiEventReceiver : public IMidiReceiver
 {
 public:
-	FMidiEventReceiver(UMidiFile& target);
+	FMidiEventReceiver(FMidiFileData& InMidiData);
 	int32 GetLastTick() const { return LastTick; }
 
 private:
@@ -50,7 +50,7 @@ private:
 	virtual bool OnText(int32 Tick, const FString& Str, uint8 Type) override;
 	virtual bool OnTimeSignature(int32 Tick, int32 Numerator, int32 Denominator, bool FailOnError = true) override;
 
-	UMidiFile& File;
+	FMidiFileData& MidiData;
 	int32  LastTick = 0;
 	bool   CurrentTrackHasName = false;
 };
@@ -147,6 +147,12 @@ UMidiFile::ELoadResult UMidiFile::LoadStdMidiFile(
 	FString Filename = FPaths::GetCleanFilename(FilePath);
 	IPlatformFile& PlatformFileApi = FPlatformFileManager::Get().GetPlatformFile();
 	IFileHandle* FileHandle = PlatformFileApi.OpenRead(*FilePath);
+	if (!FileHandle)
+	{
+		UE_LOGF(LogMIDI, Error, "%ls: Failed to open MIDI file '%ls'", *Filename, *FilePath);
+		return ELoadResult::Failed;
+	}
+
 	TSharedPtr<FArchiveFileReaderGeneric> Archive = MakeShared<FArchiveFileReaderGeneric>(FileHandle, *Filename, FileHandle->Size());
 	const ELoadResult Result = LoadStdMidiFile(Archive, Filename, DesiredTicksPerQuarterNote, InTextEncoding, EnsureNotFailed);
 
@@ -185,21 +191,22 @@ UMidiFile::ELoadResult UMidiFile::LoadStdMidiFile(
 	Harmonix::Midi::Constants::EMidiTextEventEncoding InTextEncoding,
 	bool EnsureNotFailed)
 {
-	
-	TheMidiData.TicksPerQuarterNote = DesiredTicksPerQuarterNote;
-	TheMidiData.SongMaps.Init(TheMidiData.TicksPerQuarterNote);
-	TheMidiData.Tracks.Empty();
+	FMidiFileData NewMidiData;
+	NewMidiData.MidiFileName = TheMidiData.MidiFileName;
+	NewMidiData.SongMaps = TheMidiData.SongMaps;
+	NewMidiData.TicksPerQuarterNote = DesiredTicksPerQuarterNote;
+	NewMidiData.SongMaps.Init(NewMidiData.TicksPerQuarterNote);
 	// Create a receiver list...
 	FMidiReceiverList AllReceivers;
 	// Add the event receiver that will populate the midi tracks with midi events...
-	FMidiEventReceiver EventReceiver(*this);
+	FMidiEventReceiver EventReceiver(NewMidiData);
 	AllReceivers.Add(&EventReceiver);
 	// Add the map receiver that will populate the song maps...
-	FSongMapReceiver MapReceiver(&TheMidiData.SongMaps);
+	FSongMapReceiver MapReceiver(&NewMidiData.SongMaps);
 	AllReceivers.Add(&MapReceiver);
 
 	// Create the reader and read all the data...
-	FStdMidiFileReader reader(Archive, Filename, &AllReceivers, TheMidiData.TicksPerQuarterNote, InTextEncoding);
+	FStdMidiFileReader reader(Archive, Filename, &AllReceivers, NewMidiData.TicksPerQuarterNote, InTextEncoding);
 	reader.ReadAllTracks();
 
 	if (reader.IsFailed())
@@ -212,10 +219,11 @@ UMidiFile::ELoadResult UMidiFile::LoadStdMidiFile(
 		{
 			UE_LOGF(LogMIDI, Error, "%ls MIDI import failed. Midi data is malformed. Check the log for details.", *Filename);
 		}
-		TheMidiData.Empty();
 		return ELoadResult::Failed;
 	}
-	
+
+	TheMidiData = MoveTemp(NewMidiData);
+
 	// we are now "dirty"... so make sure any new requests for renderable data 
 	// get a new copy...
 	RenderableCopyOfMidiFileData = nullptr;
@@ -287,6 +295,12 @@ bool UMidiFile::IsEmpty() const
 	return TheMidiData.IsEmpty();
 }
 
+static bool IsConductorTrack(const FMidiTrack& Track)
+{
+	const FString* Name = Track.GetName();
+	return Name && Name->Equals(TEXT("Conductor"), ESearchCase::IgnoreCase);
+}
+
 //void UMidiFile::SetConductorTrack(const FTempoMap* TempoMap, const FBarMap* BarMap)
 void UMidiFile::BuildConductorTrack()
 {
@@ -294,7 +308,7 @@ void UMidiFile::BuildConductorTrack()
 	{
 		TheMidiData.Tracks.Emplace("Conductor");
 	}
-	else if (TheMidiData.Tracks[0].GetName()->Compare("Conductor", ESearchCase::IgnoreCase))
+	else if (!IsConductorTrack(TheMidiData.Tracks[0]))
 	{
 		TheMidiData.Tracks.Insert(FMidiTrack("Conductor"), 0);
 	}
@@ -593,14 +607,14 @@ EDataValidationResult UMidiFile::IsDataValid(FDataValidationContext& Context) co
 
 #endif
 
-FMidiEventReceiver::FMidiEventReceiver(UMidiFile& file)
-	: File(file)
+FMidiEventReceiver::FMidiEventReceiver(FMidiFileData& InMidiData)
+	: MidiData(InMidiData)
 {
 }
 
 bool FMidiEventReceiver::OnNewTrack(int32 newTrackIndex)
 {
-	File.GetTracks().Emplace();
+	MidiData.Tracks.Emplace();
 	CurrentTrackHasName = false;
 	return true;
 }
@@ -613,12 +627,12 @@ bool FMidiEventReceiver::OnEndOfTrack(int InLastTick)
 	}
 	if (!CurrentTrackHasName)
 	{
-		if (File.GetTracks().IsEmpty())
+		if (MidiData.Tracks.IsEmpty())
 		{
 			return false;
 		}
 
-		FMidiTrack& Track = File.GetTracks().Last();
+		FMidiTrack& Track = MidiData.Tracks.Last();
 		uint16 StringIndex = Track.AddText("track_1");
 
 		Track.AddEvent(FMidiEvent(0, FMidiMsg::CreateText(StringIndex, Harmonix::Midi::Constants::GMeta_TrackName)));
@@ -630,36 +644,36 @@ bool FMidiEventReceiver::OnEndOfTrack(int InLastTick)
 
 bool FMidiEventReceiver::OnMidiMessage(int32 Tick, uint8 Status, uint8 Data1, uint8 Data2)
 {
-	if (File.GetTracks().IsEmpty())
+	if (MidiData.Tracks.IsEmpty())
 	{
 		return false;
 	}
 
-	File.GetTracks().Last().AddEvent(FMidiEvent(Tick, FMidiMsg(Status, Data1, Data2)));
+	MidiData.Tracks.Last().AddEvent(FMidiEvent(Tick, FMidiMsg(Status, Data1, Data2)));
 
 	return true;
 }
 
 bool FMidiEventReceiver::OnTempo(int32 Tick, int32 Tempo)
 {
-	if (File.GetTracks().IsEmpty())
+	if (MidiData.Tracks.IsEmpty())
 	{
 		return false;
 	}
 
-	File.GetTracks().Last().AddEvent(FMidiEvent(Tick, FMidiMsg(Tempo)));
+	MidiData.Tracks.Last().AddEvent(FMidiEvent(Tick, FMidiMsg(Tempo)));
 
 	return true;
 }
 
 bool FMidiEventReceiver::OnText(int32 Tick, const FString& Str, uint8 Type)
 {
-	if (File.GetTracks().IsEmpty())
+	if (MidiData.Tracks.IsEmpty())
 	{
 		return false;
 	}
 
-	FMidiTrack& Track = File.GetTracks().Last();
+	FMidiTrack& Track = MidiData.Tracks.Last();
 	uint16 StringIndex = Track.AddText(Str);
 
 	if (Type == Harmonix::Midi::Constants::GMeta_TrackName)
@@ -686,12 +700,12 @@ bool FMidiEventReceiver::OnText(int32 Tick, const FString& Str, uint8 Type)
 
 bool FMidiEventReceiver::OnTimeSignature(int32 Tick, int32 Numerator, int32 Denominator, bool FailOnError)
 {
-	if (File.GetTracks().IsEmpty())
+	if (MidiData.Tracks.IsEmpty())
 	{
 		return false;
 	}
 
-	File.GetTracks().Last().AddEvent(FMidiEvent(Tick, FMidiMsg(Numerator, Denominator)));
+	MidiData.Tracks.Last().AddEvent(FMidiEvent(Tick, FMidiMsg(Numerator, Denominator)));
 
 	return true;
 }
@@ -735,6 +749,27 @@ int32 FMidiFileData::FindTrackIndexByName(const FString& TrackName)
 
 void FMidiFileData::PostSerialize(const FArchive& Ar)
 {
+	if (Ar.IsLoading())
+	{
+		int32 NumTracksSanitized = 0;
+		int32 NumEventsRemoved = 0;
+		for (FMidiTrack& Track : Tracks)
+		{
+			const int32 NumRemoved = Track.RemoveInvalidTextEvents();
+			if (NumRemoved > 0)
+			{
+				++NumTracksSanitized;
+				NumEventsRemoved += NumRemoved;
+			}
+		}
+
+		if (NumTracksSanitized > 0)
+		{
+			UE_LOGF(LogMIDI, Warning, "%ls: Removed %d text event(s) on %d track(s) because their text index pointed past the end of the track's strings.",
+				*Ar.GetArchiveName(), NumEventsRemoved, NumTracksSanitized);
+		}
+	}
+
 	if (Ar.IsLoading() && SongMaps.BarMapIsEmpty() && Tracks.Num() > 0)
 	{
 		UE_LOGF(LogMIDI, Warning, "Empty bar map. Rebuilding.");
@@ -746,7 +781,6 @@ void FMidiFileData::PostSerialize(const FArchive& Ar)
 			{
 				int32 Tick = Event.GetTick();
 				int32 BarIndex;
-				check(Tick == 0 || SongMaps.GetNumTimeSignatureChanges() > 0);
 				if (Tick == 0)
 				{
 					BarIndex = 0;

@@ -95,6 +95,14 @@ public:
 	UE_API SIZE_T GetAllocatedSize() const;
 
 private:
+	friend struct FMidiFileData;
+
+	/**
+	 * Removes every Text event whose string index is past the end of this track's string table.
+	 * @return The number of events that were removed.
+	 */
+	UE_API int32 RemoveInvalidTextEvents();
+
 	UPROPERTY()
 	TArray<FMidiEvent> Events; // All the midi events
 	UPROPERTY()
