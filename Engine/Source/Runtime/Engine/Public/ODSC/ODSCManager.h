@@ -8,6 +8,8 @@
 #include "Containers/Ticker.h"
 #include "ShaderCompiler.h"
 
+#include <atomic>
+
 class FODSCThread;
 class UMaterialInstance;
 class FMaterialShaderMap;
@@ -104,8 +106,13 @@ public:
 		int32 PermutationId
 	) {}
 
-	/** Returns true if we would actually add a request when calling AddThreadedShaderPipelineRequest. */
-	inline bool IsHandlingRequests() const { return Thread != nullptr; }
+	/**
+	 * Returns true if we would actually add a request when calling AddThreadedShaderPipelineRequest.
+	 * Callable from any thread. Turns false at engine pre-exit while the thread object stays alive, so a caller that
+	 * observed true can finish its call. The object is deleted in FEngineLoop::AppPreExit, after the final
+	 * FlushRenderingCommands has drained the render thread and the mesh pass tasks that issue requests.
+	 */
+	inline bool IsHandlingRequests() const { return bAcceptingRequests.load(std::memory_order_acquire); }
 
 	static void RegisterMaterialInstance(const UMaterialInstance* MI);
 	static void UnregisterMaterialInstance(const UMaterialInstance* MI);
@@ -144,8 +151,11 @@ private:
 	void RetrieveErrorMessage(FString& OutErrorMessage);
 	void ClearErrorMessage();
 
-	/** Handles communicating directly with the cook on the fly server. */
+	/** Handles communicating directly with the cook on the fly server. Deleted only by the destructor, after the final render flush. */
 	FODSCThread* Thread = nullptr;
+
+	/** Cleared before the thread is stopped, so render and task threads stop issuing requests without racing the object's lifetime. */
+	std::atomic<bool> bAcceptingRequests = false;
 
 	FDelegateHandle OnScreenMessagesHandle;
 	FCriticalSection MaterialInstancesCachedUniformExpressionsCS;

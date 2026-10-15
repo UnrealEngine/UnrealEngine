@@ -107,6 +107,7 @@ FODSCManager::FODSCManager()
 		FCoreDelegates::OnEnginePreExit.AddRaw(this, &FODSCManager::OnEnginePreExit);
 		Thread = new FODSCThread(Host);
 		Thread->StartThread();
+		bAcceptingRequests.store(true, std::memory_order_release);
 		OnScreenMessagesHandle = FCoreDelegates::OnGetOnScreenMessages.AddLambda([this](TMultiMap<FCoreDelegates::EOnScreenMessageSeverity, FText >& OutMessages)
 			{
 				if (Thread)
@@ -167,11 +168,18 @@ FODSCManager::~FODSCManager()
 
 void FODSCManager::OnEnginePreExit()
 {
-	StopThread();
+	// Render and task threads can still be inside AddThreadedShaderPipelineRequest here, so stop accepting and stop the
+	// worker, but leave the object alive. The destructor deletes it in AppPreExit, after the final render flush.
+	bAcceptingRequests.store(false, std::memory_order_release);
+	if (Thread)
+	{
+		Thread->StopThread();
+	}
 }
 
 void FODSCManager::StopThread()
 {
+	bAcceptingRequests.store(false, std::memory_order_release);
 	if (Thread)
 	{
 		Thread->StopThread();
@@ -399,7 +407,7 @@ bool FODSCManager::ShouldForceRecompileInternal(const FMaterialShaderMap* Materi
 
 bool FODSCManager::CheckIfRequestAlreadySent(const TArray<FShaderId>& RequestShaderIds, const FMaterial* Material) const
 {
-	if (Thread)
+	if (IsHandlingRequests())
 	{
 		return Thread->CheckIfRequestAlreadySent(RequestShaderIds, Material);
 	}
