@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Assets/AssetTypes.h"
+#include "Assets/VerseMaterialReflection.h"
 #include "Colors/VerseColor.h"
 #include "Component.h"
 #include "Entity.h"
@@ -32,6 +33,7 @@
 #include "EntityTestSuite.test_different_material_component.gen.ipp"
 #include "EntityTestSuite.test_grouped_material.gen.ipp"
 #include "EntityTestSuite.test_grouped_material_component.gen.ipp"
+#include "EntityTestSuite.test_preserve_color_alpha_material.gen.ipp"
 
 namespace verse
 {
@@ -184,6 +186,57 @@ void test_grouped_material_component::OnEndSimulation()
 
 namespace FEntityTest
 {
+
+// Outside SceneGraph.Replication(EditorOnly), which FortniteGame excludes: this only inspects the compiled classes.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMaterialsPreserveColorAlpha, "SceneGraph.Materials.PreserveColorAlpha", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSceneGraphMaterialsPreserveColorAlpha::RunTest(const FString& Parameters)
+{
+	const auto FindColorProperty = [](const UClass* Class, const TCHAR* VerseName)
+	{
+		return Class->FindPropertyByName(Verse::Names::VersePropToUEFName(FString(VerseName)));
+	};
+
+	// Colors marked the way material reflection marks them for content uploaded at 44.00 or later.
+	const UClass* MaterialClass = verse::test_preserve_color_alpha_material::StaticClass();
+	const FProperty* PlainColorProperty = FindColorProperty(MaterialClass, TEXT("PlainColor"));
+	if (TestNotNull(TEXT("PlainColor property exists"), PlainColorProperty))
+	{
+		TestTrue(TEXT("PlainColor is flagged CPF_GroupedRepNotify"), PlainColorProperty->HasAnyPropertyFlags(CPF_GroupedRepNotify));
+		TestEqual(TEXT("PlainColor RepNotify is the preserving grouped asset RepNotify"), PlainColorProperty->RepNotifyFunc, GET_FUNCTION_NAME_CHECKED(UVerseAssetPtr, OnRep_GroupedVerseAssetPropertyPreserveColorAlpha));
+		TestTrue(TEXT("PlainColor keeps the material's alpha"), verse::MaterialReflection::ShouldPreserveColorAlpha(PlainColorProperty));
+	}
+
+	const FProperty* GeneratedColorProperty = FindColorProperty(MaterialClass, TEXT("GeneratedColor"));
+	if (TestNotNull(TEXT("GeneratedColor property exists"), GeneratedColorProperty))
+	{
+		TestNotNull(TEXT("GeneratedColor RepNotify resolves to its generated OnRep"), MaterialClass->FindFunctionByName(GeneratedColorProperty->RepNotifyFunc));
+		TestTrue(TEXT("GeneratedColor keeps the material's alpha"), verse::MaterialReflection::ShouldPreserveColorAlpha(GeneratedColorProperty));
+	}
+
+	// Its OnRep calls the setter that getter/setter reflection generates for content uploaded at 44.00 or later.
+	const FProperty* StorageColorProperty = FindColorProperty(MaterialClass, TEXT("StorageColor"));
+	if (TestNotNull(TEXT("StorageColor property exists"), StorageColorProperty))
+	{
+		TestNotNull(TEXT("StorageColor RepNotify resolves to its generated OnRep"), MaterialClass->FindFunctionByName(StorageColorProperty->RepNotifyFunc));
+		TestTrue(TEXT("StorageColor keeps the material's alpha"), verse::MaterialReflection::ShouldPreserveColorAlpha(StorageColorProperty));
+	}
+
+	// Colors marked as older content is.
+	const FProperty* GroupedColorProperty = FindColorProperty(verse::test_grouped_material::StaticClass(), TEXT("BaseColor"));
+	if (TestNotNull(TEXT("test_grouped_material BaseColor property exists"), GroupedColorProperty))
+	{
+		TestFalse(TEXT("Grouped RepNotify color writes alpha 1"), verse::MaterialReflection::ShouldPreserveColorAlpha(GroupedColorProperty));
+	}
+
+	const FProperty* RepNotifyColorProperty = FindColorProperty(verse::test_material::StaticClass(), TEXT("BaseColor"));
+	if (TestNotNull(TEXT("test_material BaseColor property exists"), RepNotifyColorProperty))
+	{
+		TestFalse(TEXT("RepNotify color writes alpha 1"), verse::MaterialReflection::ShouldPreserveColorAlpha(RepNotifyColorProperty));
+	}
+
+	return true;
+}
 
 BEGIN_DEFINE_SPEC(FSceneGraphMaterials, "SceneGraph.Replication(EditorOnly).Materials", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	struct FTestEntity

@@ -72,6 +72,25 @@ test_grouped_material<native><epic_internal> := class(material):
     GetColor<native_callable>():color=
         BaseColor
 
+# Colors marked the way material reflection marks them for content uploaded at 44.00 or later.
+@hide_in_editor
+test_preserve_color_alpha_material<native><epic_internal> := class(material):
+
+    MaterialPath<override>:string = "/EntityFrameworkTests/MaterialsTest/Material_MaterialsTest.Material_MaterialsTest"
+
+    @replicated("GroupedRepNotify=OnRep_GroupedVerseAssetPropertyPreserveColorAlpha")
+    var PlainColor:color = NamedColors.Red
+
+    @replicated("RepNotify=OnRep_GeneratedColor__PreserveColorAlpha")
+    var GeneratedColor:color = NamedColors.Red
+
+    OnRep_GeneratedColor__PreserveColorAlpha<epic_internal>()<transacts>:void = OnPropertyChangedFromVerse("GeneratedColor")
+
+    @replicated("RepNotify=OnRep_StorageColor__PreserveColorAlpha")
+    var StorageColor:color = NamedColors.Red
+
+    OnRep_StorageColor__PreserveColorAlpha<epic_internal>()<transacts>:void = SetColorPropertyPreservingAlpha("StorageColor", StorageColor)
+
 @hide_in_editor
 test_grouped_material_component<native><epic_internal> := class<final_super>(component):
 

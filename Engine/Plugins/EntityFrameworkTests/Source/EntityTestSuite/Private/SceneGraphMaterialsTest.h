@@ -10,6 +10,7 @@
 #include "EntityTestSuite.test_different_material_component.gen.h"
 #include "EntityTestSuite.test_grouped_material.gen.h"
 #include "EntityTestSuite.test_grouped_material_component.gen.h"
+#include "EntityTestSuite.test_preserve_color_alpha_material.gen.h"
 
 namespace verse
 {
@@ -75,6 +76,12 @@ public:
 
 	/** Properties received by OnRep_GroupedVerseAssetProperty, in call order. */
 	TArray<FName> GroupedRepNotifyProperties;
+};
+
+//------------------------------------------------------------------------
+class test_preserve_color_alpha_material : public material
+{
+	TEST_PRESERVE_COLOR_ALPHA_MATERIAL_BODY();
 };
 
 //------------------------------------------------------------------------

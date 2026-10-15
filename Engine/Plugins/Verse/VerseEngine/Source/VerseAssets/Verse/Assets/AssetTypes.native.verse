@@ -49,6 +49,9 @@ material<native><public> := class<epic_internal>(asset, property_changed_interfa
 
     SetColorProperty<native><epic_internal>(PropertyName:string, NewColor:color)<transacts>:void
 
+    # Keeps the parameter's current alpha: generated setters call it for content uploaded at 44.00 or later.
+    SetColorPropertyPreservingAlpha<native><epic_internal>(PropertyName:string, NewColor:color)<transacts>:void
+
     SetTextureProperty<native><epic_internal>(PropertyName:string, NewTexture:texture)<transacts>:void
 
     block:
