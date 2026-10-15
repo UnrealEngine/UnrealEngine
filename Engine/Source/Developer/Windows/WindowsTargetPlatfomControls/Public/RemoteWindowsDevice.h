@@ -186,6 +186,9 @@ private:
 		return (ReturnCode == 0);
 	}
 
+protected:
 	const ITargetPlatformControls& TargetPlatformControls;
+
+private:
 	FString DeviceName;
 };
