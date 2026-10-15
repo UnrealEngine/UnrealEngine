@@ -228,6 +228,7 @@ public:
 	 */
 	RENDERCORE_API static FString GetWorkerExecutablePath();
 
+#if WITH_EDITORONLY_DATA
 	[[nodiscard]] RENDERCORE_API static const TArray<const IShaderFormat*>& GetShaderFormats();
 
 	RENDERCORE_API static void ProcessInputFromArchive(
@@ -261,6 +262,7 @@ public:
 		const TCHAR* ExceptionInfo);
 
 	RENDERCORE_API static void UpdateFileSize(FArchive& OutputFile, int64 FileSizePosition);
+#endif // WITH_EDITORONLY_DATA
 
 private:
 	static bool HandleWorkerCrash(

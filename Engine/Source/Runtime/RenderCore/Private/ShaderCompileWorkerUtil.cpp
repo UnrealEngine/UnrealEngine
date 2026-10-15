@@ -26,6 +26,7 @@
 #include "RHIShaderFormatDefinitions.inl"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "ShaderBuildSchema.h"
 #include "ShaderDiagnostics.h"
 
 static TAutoConsoleVariable<bool> CVarShadersPropagateLocalWorkerOOMs(
@@ -669,57 +670,7 @@ bool FShaderCompileWorkerUtil::WriteTasks(TConstArrayView<FShaderCommonCompileJo
 			});
 		}
 
-		// Writes one structure; the caller-provided function writes the reference to a member's nested structure
-		// (an array index into this task's structure list, or a virtual path when shared inputs are externalized).
-		auto WriteParameterStructure = [](FArchive& Ar, const FShaderParametersMetadata* Struct, TFunctionRef<void(FArchive&, const FShaderParametersMetadata*)> WriteStructReference)
-		{
-			FString LayoutName = Struct->GetLayout().GetDebugName();
-			FString StructTypeName = Struct->GetStructTypeName();
-			FString ShaderVariableName = Struct->GetShaderVariableName();
-			uint8 UseCase = uint8(Struct->GetUseCase());
-			FString StructFileName = FString(ANSI_TO_TCHAR(Struct->GetFileName()));
-			int32 StructFileLine = Struct->GetFileLine();
-			uint32 Size = Struct->GetSize();
-			int32 MemberCount = Struct->GetMembers().Num();
-
-			static_assert(sizeof(UseCase) == sizeof(FShaderParametersMetadata::EUseCase), "Cast failure.");
-
-			Ar << LayoutName;
-			Ar << StructTypeName;
-			Ar << ShaderVariableName;
-			Ar << UseCase;
-			Ar << StructFileName;
-			Ar << StructFileLine;
-			Ar << Size;
-			Ar << MemberCount;
-
-			for (const FShaderParametersMetadata::FMember& Member : Struct->GetMembers())
-			{
-				FString Name = Member.GetName();
-				FString ShaderType = Member.GetShaderType();
-				int32 FileLine = Member.GetFileLine();
-				uint32 Offset = Member.GetOffset();
-				uint8 BaseType = uint8(Member.GetBaseType());
-				uint8 PrecisionModifier = uint8(Member.GetPrecision());
-				uint32 NumRows = Member.GetNumRows();
-				uint32 NumColumns = Member.GetNumColumns();
-				uint32 NumElements = Member.GetNumElements();
-
-				static_assert(sizeof(BaseType) == sizeof(EUniformBufferBaseType), "Cast failure.");
-				static_assert(sizeof(PrecisionModifier) == sizeof(EShaderPrecisionModifier::Type), "Cast failure.");
-
-				Ar << Name;
-				Ar << ShaderType;
-				Ar << FileLine;
-				Ar << Offset;
-				Ar << BaseType;
-				Ar << PrecisionModifier;
-				Ar << NumRows;
-				Ar << NumColumns;
-				Ar << NumElements;
-				WriteStructReference(Ar, Member.GetStructMetadata());
-			}
-		};
+		using UE::ShaderBuild::WriteParameterStructure;
 
 		if (bExternalizeSharedInputs)
 		{
@@ -1252,6 +1203,8 @@ FSCWErrorCode::ECode FShaderCompileWorkerUtil::ReadTasks(const TArray<FShaderCom
 	return FSCWErrorCode::Success;
 }
 
+#if WITH_EDITORONLY_DATA
+
 const TArray<const IShaderFormat*>& FShaderCompileWorkerUtil::GetShaderFormats()
 {
 	static const TArray<const IShaderFormat*> Formats = []
@@ -1310,175 +1263,18 @@ const TArray<const IShaderFormat*>& FShaderCompileWorkerUtil::GetShaderFormats()
 	return true;
 }
 
-// Reads one shader parameter structure in the format written by WriteTasks. String storage is allocated from the
-// caller-provided arrays, which must outlive the returned structure. The caller-provided function reads the reference
-// to a member's nested structure (an array index or a virtual path, matching how the structure was written).
-static TUniquePtr<FShaderParametersMetadata> ReadParameterStructure(
-	FArchive& Ar,
-	TArray<TUniquePtr<FString>>& AllocatedStrings,
-	TArray<TUniquePtr<FAnsiString>>& AllocatedAnsiStrings,
-	TFunctionRef<const FShaderParametersMetadata* (FArchive&)> ReadStructReference)
-{
-	// Strings are kept as allocated const TCHAR*/ANSICHAR* to avoid switching runtime FShaderParametersMetadata to FString.
-	auto DeserializeConstTCHAR = [&AllocatedStrings](FArchive& Archive)
-	{
-		FString Name;
-		Archive << Name;
-
-		const TCHAR* CharName = nullptr;
-		if (Name.Len() != 0)
-		{
-			if (AllocatedStrings.GetSlack() == 0)
-			{
-				AllocatedStrings.Reserve(AllocatedStrings.Num() + 1024);
-			}
-			CharName = **AllocatedStrings.Add_GetRef(MakeUnique<FString>(MoveTemp(Name)));
-		}
-		return CharName;
-	};
-
-	auto DeserializeConstANSICHAR = [&AllocatedAnsiStrings](FArchive& Archive)
-	{
-		FString Name;
-		Archive << Name;
-
-		const ANSICHAR* CharName = nullptr;
-		if (Name.Len() != 0)
-		{
-			if (AllocatedAnsiStrings.GetSlack() == 0)
-			{
-				AllocatedAnsiStrings.Reserve(AllocatedAnsiStrings.Num() + 1024);
-			}
-			CharName = **AllocatedAnsiStrings.Add_GetRef(MakeUnique<FAnsiString>(MoveTemp(Name)));
-		}
-		return CharName;
-	};
-
-	const TCHAR* LayoutName;
-	const TCHAR* StructTypeName;
-	const TCHAR* ShaderVariableName;
-	FShaderParametersMetadata::EUseCase UseCase;
-	const ANSICHAR* StructFileName;
-	int32 StructFileLine;
-	uint32 Size;
-	int32 MemberCount;
-
-	LayoutName = DeserializeConstTCHAR(Ar);
-	StructTypeName = DeserializeConstTCHAR(Ar);
-	ShaderVariableName = DeserializeConstTCHAR(Ar);
-	Ar << UseCase;
-	StructFileName = DeserializeConstANSICHAR(Ar);
-	Ar << StructFileLine;
-	Ar << Size;
-	Ar << MemberCount;
-
-	TArray<FShaderParametersMetadata::FMember> Members;
-	Members.Reserve(MemberCount);
-
-	for (int32 MemberIndex = 0; MemberIndex < MemberCount; MemberIndex++)
-	{
-		const TCHAR* Name;
-		const TCHAR* ShaderType;
-		int32 FileLine;
-		uint32 Offset;
-		uint8 BaseType;
-		uint8 PrecisionModifier;
-		uint32 NumRows;
-		uint32 NumColumns;
-		uint32 NumElements;
-
-		static_assert(sizeof(BaseType) == sizeof(EUniformBufferBaseType), "Cast failure.");
-		static_assert(sizeof(PrecisionModifier) == sizeof(EShaderPrecisionModifier::Type), "Cast failure.");
-
-		Name = DeserializeConstTCHAR(Ar);
-		ShaderType = DeserializeConstTCHAR(Ar);
-		Ar << FileLine;
-		Ar << Offset;
-		Ar << BaseType;
-		Ar << PrecisionModifier;
-		Ar << NumRows;
-		Ar << NumColumns;
-		Ar << NumElements;
-		const FShaderParametersMetadata* StructMetadata = ReadStructReference(Ar);
-
-		if (ShaderType == nullptr)
-		{
-			ShaderType = TEXT("");
-		}
-
-		FShaderParametersMetadata::FMember Member(
-			Name,
-			ShaderType,
-			FileLine,
-			Offset,
-			EUniformBufferBaseType(BaseType),
-			EShaderPrecisionModifier::Type(PrecisionModifier),
-			NumRows,
-			NumColumns,
-			NumElements,
-			StructMetadata);
-		Members.Add(Member);
-	}
-
-	return MakeUnique<FShaderParametersMetadata>(
-		UseCase,
-		EUniformBufferBindingFlags::Shader,
-		/* InLayoutName = */ LayoutName,
-		/* InStructTypeName = */ StructTypeName,
-		/* InShaderVariableName = */ ShaderVariableName,
-		/* InStaticSlotName = */ nullptr,
-		StructFileName,
-		StructFileLine,
-		Size,
-		Members,
-		/* bForceCompleteInitialization = */ true);
-}
+using UE::ShaderBuild::ReadParameterStructure;
 
 // Validates the verification header of an externalized shared input blob. On failure reports a detailed error via
 // FSCWErrorCode and returns false; on success deserialization should begin at FExternalizedSharedInputHeader::SerializedSize.
 static bool ValidateExternalizedSharedInput(const TArray<uint8>& Blob, uint32 ExpectedMagic, const FString& VirtualPath)
 {
-	auto MagicString = [](uint32 Magic)
+	FString Error;
+	if (!UE::ShaderBuild::ValidateExternalizedSharedInput(MakeMemoryView(Blob), ExpectedMagic, VirtualPath, Error))
 	{
-		FString Result;
-		for (int32 Shift = 24; Shift >= 0; Shift -= 8)
-		{
-			const TCHAR Char = TCHAR((Magic >> Shift) & 0xff);
-			Result.AppendChar(FChar::IsPrint(Char) ? Char : TEXT('?'));
-		}
-		return Result;
-	};
-
-	if (Blob.Num() < FExternalizedSharedInputHeader::SerializedSize)
-	{
-		FSCWErrorCode::Report(FSCWErrorCode::BadInputFile, FString::Printf(TEXT("Shared input file '%s' is smaller (%d bytes) than the verification header."), *VirtualPath, Blob.Num()));
+		FSCWErrorCode::Report(FSCWErrorCode::BadInputFile, Error);
 		return false;
 	}
-
-	FExternalizedSharedInputHeader Header;
-	FMemoryReader Reader(Blob);
-	Reader << Header;
-
-	if (Header.Magic != ExpectedMagic)
-	{
-		FSCWErrorCode::Report(FSCWErrorCode::BadInputFile, FString::Printf(TEXT("Shared input file '%s' was served the wrong content: expected magic %s, found %s (%u bytes)."), *VirtualPath, *MagicString(ExpectedMagic), *MagicString(Header.Magic), Blob.Num()));
-		return false;
-	}
-
-	const uint64 ActualPayloadSize = uint64(Blob.Num()) - FExternalizedSharedInputHeader::SerializedSize;
-	if (Header.PayloadSize != ActualPayloadSize)
-	{
-		FSCWErrorCode::Report(FSCWErrorCode::BadInputFile, FString::Printf(TEXT("Shared input file '%s' is truncated or padded: header declares %llu payload bytes, file contains %llu."), *VirtualPath, Header.PayloadSize, ActualPayloadSize));
-		return false;
-	}
-
-	const uint64 ActualPayloadHash = FXxHash64::HashBuffer(Blob.GetData() + FExternalizedSharedInputHeader::SerializedSize, ActualPayloadSize).Hash;
-	if (Header.PayloadHash != ActualPayloadHash)
-	{
-		FSCWErrorCode::Report(FSCWErrorCode::BadInputFile, FString::Printf(TEXT("Shared input file '%s' content is corrupt: payload hash %016llx does not match header hash %016llx."), *VirtualPath, ActualPayloadHash, Header.PayloadHash));
-		return false;
-	}
-
 	return true;
 }
 
@@ -2033,3 +1829,5 @@ void FShaderCompileWorkerUtil::WriteToOutputArchive(
 		}
 	}
 }
+
+#endif // WITH_EDITORONLY_DATA
