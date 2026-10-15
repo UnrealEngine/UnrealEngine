@@ -556,23 +556,24 @@ void FMainMenu::RegisterToolsMenu()
 	FToolMenuSection& Section = Menu->AddSection("Programming", LOCTEXT("ProgrammingHeading", "Programming"));
 
 
-	FText ShortIDEName = FSourceCodeNavigation::GetSelectedSourceCodeIDE();
-	FSlateIcon OpenIDEIcon = FSourceCodeNavigation::GetOpenSourceCodeIDEIcon();
-	FSlateIcon RefreshIDEIcon = FSourceCodeNavigation::GetRefreshSourceCodeIDEIcon(); 
-
+	// The source code accessor can change at runtime from the editor preferences, so the IDE name and icons are queried when the menu is displayed
 	Section.AddMenuEntry( FMainFrameCommands::Get().AddCodeToProject,
 		TAttribute<FText>(),
-		FText::Format(LOCTEXT("AddCodeToProjectTooltip", "Adds C++ code to the project. The code can only be compiled if you have {0} installed."), ShortIDEName)
+		TAttribute<FText>::CreateLambda([]()
+		{
+			return FText::Format(LOCTEXT("AddCodeToProjectTooltip", "Adds C++ code to the project. The code can only be compiled if you have {0} installed."), FSourceCodeNavigation::GetSelectedSourceCodeIDE());
+		})
 	);
 
-	Section.AddDynamicEntry("CodeProject", FNewToolMenuSectionDelegate::CreateLambda([ShortIDEName, RefreshIDEIcon, OpenIDEIcon](FToolMenuSection& InSection)
+	Section.AddDynamicEntry("CodeProject", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 	{
+		const FText ShortIDEName = FSourceCodeNavigation::GetSelectedSourceCodeIDE();
 		if (FSourceCodeNavigation::DoesModuleSolutionExist())
 		{
 			InSection.AddMenuEntry( FMainFrameCommands::Get().RefreshCodeProject,
 				FText::Format(LOCTEXT("RefreshCodeProjectLabel", "Refresh {0} Project"), ShortIDEName),
 				FText::Format(LOCTEXT("RefreshCodeProjectTooltip", "Refreshes your C++ code project in {0}."), ShortIDEName),
-				RefreshIDEIcon	
+				FSourceCodeNavigation::GetRefreshSourceCodeIDEIcon()
 			);
 		}
 		else
@@ -580,15 +581,21 @@ void FMainMenu::RegisterToolsMenu()
 			InSection.AddMenuEntry( FMainFrameCommands::Get().RefreshCodeProject,
 				FText::Format(LOCTEXT("GenerateCodeProjectLabel", "Generate {0} Project"), ShortIDEName),
 				FText::Format(LOCTEXT("GenerateCodeProjectTooltip", "Generates your C++ code project in {0}."), ShortIDEName),
-				OpenIDEIcon
+				FSourceCodeNavigation::GetOpenSourceCodeIDEIcon()
 			);
 		}
 	}));
 
 	Section.AddMenuEntry( FMainFrameCommands::Get().OpenIDE,
-		FText::Format(LOCTEXT("OpenIDELabel", "Open {0}"), ShortIDEName),
-		FText::Format(LOCTEXT("OpenIDETooltip", "Opens your C++ code in {0}."), ShortIDEName),
-		OpenIDEIcon
+		TAttribute<FText>::CreateLambda([]()
+		{
+			return FText::Format(LOCTEXT("OpenIDELabel", "Open {0}"), FSourceCodeNavigation::GetSelectedSourceCodeIDE());
+		}),
+		TAttribute<FText>::CreateLambda([]()
+		{
+			return FText::Format(LOCTEXT("OpenIDETooltip", "Opens your C++ code in {0}."), FSourceCodeNavigation::GetSelectedSourceCodeIDE());
+		}),
+		TAttribute<FSlateIcon>::CreateStatic(&FSourceCodeNavigation::GetOpenSourceCodeIDEIcon)
 	);
 
 

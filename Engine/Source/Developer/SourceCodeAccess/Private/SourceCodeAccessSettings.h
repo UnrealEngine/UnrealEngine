@@ -13,6 +13,6 @@ class USourceCodeAccessSettings : public UObject
 	GENERATED_UCLASS_BODY()
 
 	/** The source code editor we prefer to use. */
-	UPROPERTY(Config, EditAnywhere, Category="Source Code Editor", meta=(DisplayName="Source Code Editor", ConfigRestartRequired = true))
+	UPROPERTY(Config, EditAnywhere, Category="Source Code Editor", meta=(DisplayName="Source Code Editor"))
 	FString PreferredAccessor;
 };

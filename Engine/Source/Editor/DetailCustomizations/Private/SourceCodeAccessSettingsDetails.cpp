@@ -23,6 +23,7 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyHandle.h"
 #include "Serialization/Archive.h"
+#include "SourceCodeNavigation.h"
 #include "Templates/UnrealTemplate.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SComboBox.h"
@@ -95,6 +96,9 @@ void FSourceCodeAccessSettingsDetails::OnSelectionChanged(TSharedPtr<FAccessorIt
 	PreferredProviderPropertyHandle->SetValue(InItem->Name.ToString());
 	ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
 	SourceCodeAccessModule.SetAccessor(InItem->Name);
+
+	// The compiler availability is cached and depends on the current accessor on some platforms
+	FSourceCodeNavigation::RefreshCompilerAvailability();
 }
 
 FText FSourceCodeAccessSettingsDetails::GetAccessorText() const
