@@ -535,7 +535,6 @@ void FNiagaraGPUInstanceCountManager::UpdateDrawIndirectBuffers(FNiagaraGpuCompu
 					ClearCountParameters.TaskInfos			= ArgsGenParameters.TaskInfos;
 					ClearCountParameters.RWInstanceCounts	= ArgsGenParameters.RWInstanceCounts;
 					ClearCountParameters.TaskCount			= ArgsGenParameters.TaskCount;
-					ClearCountParameters.TaskCount.X		= 0;
 
 					FNiagaraDrawIndirectResetCountsCS::FPermutationDomain PermutationVectorResetCounts;
 					TShaderMapRef<FNiagaraDrawIndirectResetCountsCS> DrawIndirectResetCountsArgsGenCS(GetGlobalShaderMap(ComputeDispatchInterface->GetShaderPlatform()), PermutationVectorResetCounts);
