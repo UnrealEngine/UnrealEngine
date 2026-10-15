@@ -75,10 +75,8 @@ void UTypedElementActorHandleDataStorageFactory::RegisterQuery_ActorHandlePopula
 					return;
 				}
 				const FTypedElementHandle Handle = UEngineElementsLibrary::AcquireEditorActorElementHandle(static_cast<AActor*>(Object));
-				Context.AddColumn(Row, Compatibility::FTypedElementColumn
-				{
-					.Handle = Handle
-				});
+				FBuilderScope RowScope = Context.CreateStagedBuilderScope(Row);
+				Context.ChangeColumns(RowScope).AddData(Compatibility::FTypedElementColumn{ .Handle = Handle }).Commit();
 			}
 		})
 	.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
@@ -107,10 +105,8 @@ void UTypedElementActorHandleDataStorageFactory::RegisterQuery_ActorComponentHan
 						return;
 					}
 					const FTypedElementHandle Handle = UEngineElementsLibrary::AcquireEditorComponentElementHandle(static_cast<UActorComponent*>(Object));
-					Context.AddColumn(Row, Compatibility::FTypedElementColumn
-					{
-						.Handle = Handle
-					});
+					FBuilderScope RowScope = Context.CreateStagedBuilderScope(Row);
+					Context.ChangeColumns(RowScope).AddData(Compatibility::FTypedElementColumn{ .Handle = Handle }).Commit();
 				}
 			})
 		.From(ActorComponentTableName, FQueryDescription::ETableScope::IncludeDerivatives)

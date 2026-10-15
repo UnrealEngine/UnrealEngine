@@ -65,7 +65,8 @@ void UObjectWorldDataStorageFactory::RegisterUpdateOrRemoveWorldColumn(UE::Edito
 						return;
 					}
 				}
-				Context.RemoveColumns<FTypedElementWorldColumn>(Row);
+				FBuilderScope Scope = Context.CreateStagedBuilderScope(Row);
+				Context.ChangeColumns(Scope).Remove<FTypedElementWorldColumn>().Commit();
 			})
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
@@ -78,24 +79,48 @@ void UObjectWorldDataStorageFactory::RegisterPIEWorldSyncQueries(UE::Editor::Dat
 	
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("Sync PIE Object Tag"),
+			TEXT("Add PIE Object Tag"),
 			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::PostUpdate))
-				.SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle Row, const FTypedElementWorldColumn& WorldColumn)
+				.SetExecutionMode(EExecutionMode::ThreadedChunks),
+			[](IQueryContext& Context, const RowHandle* Rows, const FTypedElementWorldColumn* WorldColumns)
 			{
-				if (UWorld* World = WorldColumn.World.Get())
+				const FTypedElementWorldColumn* WorldColumn = WorldColumns;
+				for (RowHandle Row : TConstArrayView<RowHandle>(Rows, Context.GetRowCount()))
 				{
-					if (World->IsPlayInEditor())
+					const UWorld* World = WorldColumn->World.Get();
+					if (World && World->IsPlayInEditor())
 					{
-						Context.AddColumns<FPieObjectTag>(Row);
+						FBuilderScope Scope = Context.CreateStagedBuilderScope(Row);
+						Context.ChangeColumns(Scope).AddZeroed<FPieObjectTag>().Commit();
 					}
-					else
-					{
-						Context.RemoveColumns<FPieObjectTag>(Row);
-					}
+					++WorldColumn;
 				}
 			})
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
+			.None<FPieObjectTag>()
+		.Compile());
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Remove PIE Object Tag"),
+			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::PostUpdate))
+				.SetExecutionMode(EExecutionMode::ThreadedChunks),
+			[](IQueryContext& Context, const RowHandle* Rows, const FTypedElementWorldColumn* WorldColumns)
+			{
+				const FTypedElementWorldColumn* WorldColumn = WorldColumns;
+				for (RowHandle Row : TConstArrayView<RowHandle>(Rows, Context.GetRowCount()))
+				{
+					const UWorld* World = WorldColumn->World.Get();
+					if (World && !World->IsPlayInEditor())
+					{
+						FBuilderScope Scope = Context.CreateStagedBuilderScope(Row);
+						Context.ChangeColumns(Scope).Remove<FPieObjectTag>().Commit();
+					}
+					++WorldColumn;
+				}
+			})
+		.Where()
+			.All<FTypedElementSyncFromWorldTag, FPieObjectTag>()
 		.Compile());
 }

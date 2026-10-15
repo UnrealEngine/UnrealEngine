@@ -96,7 +96,11 @@ void UActorWorldPartitionDataLayerDataStorageFactory::RegisterActorAddWorldParti
 
 				if (const AActor* Actor = Cast<AActor>(Object.Object))
 				{
-					Context.AddColumn(Row, FWorldPartitionDataLayerColumn{ .DataLayers = UE::Editor::DataStorage::Private::BuildDataLayerString(Actor) });
+					FBuilderScope Scope = Context.CreateStagedBuilderScope(Row);
+					Context.ChangeColumns(Scope).AddData(FWorldPartitionDataLayerColumn
+						{
+							.DataLayers = UE::Editor::DataStorage::Private::BuildDataLayerString(Actor)
+						}).Commit();
 				}
 			})
 		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)

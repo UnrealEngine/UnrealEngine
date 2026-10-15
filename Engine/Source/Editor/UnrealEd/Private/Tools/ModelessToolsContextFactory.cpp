@@ -21,7 +21,8 @@ void UModelessToolsContextDataStorageFactory::RegisterQueries(UE::Editor::DataSt
 			{
 				if (UEdModeInteractiveToolsContext* ToolsContext = Cast<UEdModeInteractiveToolsContext>(ObjectColumn.Object.Get()))
 				{
-					Context.AddColumn<FModelessToolsContext>(Row, FModelessToolsContext{});
+					FBuilderScope RowScope = Context.CreateStagedBuilderScope(Row);
+					Context.ChangeColumns(RowScope).AddZeroed<FModelessToolsContext>().Commit();
 				}
 			})
 		.Where()

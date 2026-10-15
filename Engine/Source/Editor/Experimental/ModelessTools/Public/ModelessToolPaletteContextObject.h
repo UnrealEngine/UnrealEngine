@@ -24,7 +24,7 @@ class FModifierKeysState;
  *
  * Created automatically when the modeless tools context is initialized
  * (FEditorModeTools::InitializeModelessToolsContext). Discoverable via the
- * FModelessToolsContext TEDS column: walk to the context's ContextObjectStore
+ * FModelessToolsContext TEDS tag: walk to the context's ContextObjectStore
  * and FindContext<UModelessToolPaletteContextObject>().
  *
  * Multiple factories may contribute tabs to the same palette. Each

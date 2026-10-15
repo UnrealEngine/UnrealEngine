@@ -6,9 +6,9 @@
 
 #include "ModelessToolsContext.generated.h"
 
-// Column identifying an object as an UEdModeInteractiveToolsContext.
+// Tag identifying an object as an UEdModeInteractiveToolsContext.
 USTRUCT(meta = (DisplayName = "Object is a Modeless Tools Context"))
-struct FModelessToolsContext final : public FEditorDataStorageColumn
+struct FModelessToolsContext final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementTestColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "DataStorage/Features.h"
@@ -17,16 +18,18 @@ namespace UE::Editor::DataStorage::Tests
 		ICoreProvider* TedsInterface = nullptr;
 		TableHandle TestTable;
 		TArray<RowHandle> Rows;
+		int32 FramesRemaining = 0;
+		FTSTicker::FDelegateHandle TickerHandle;
 
 		TableHandle RegisterTestTable() const
 		{
 			const TableHandle Table = TedsInterface->FindTable(TestTableName);
-					
+
 			if (Table != InvalidTableHandle)
 			{
 				return Table;
 			}
-					
+
 			return TedsInterface->RegisterTable(
 			{
 				FTestColumnB::StaticStruct()
@@ -297,8 +300,197 @@ namespace UE::Editor::DataStorage::Tests
 			TestEqual("D still has C as parent", TedsInterface->GetParentRow(HierarchyHandle, Tree.D), Tree.C);
 		});
 
+		LatentIt("Reparent only child of root, then add a new child to that root", EAsyncExecution::TaskGraphMainTick,
+			[this](const FDoneDelegate Done)
+		{
+			FTreeNodes Tree = BuildSimpleTopology();
+			RowHandle NewParent = CreateTestRow(TestTable);
+			RowHandle NewChild = CreateTestRow(TestTable);
+
+			TedsInterface->SetParentRow(HierarchyHandle, Tree.B, NewParent);
+			TedsInterface->SetParentRow(HierarchyHandle, NewChild, Tree.A);
+
+			// Observers can leave deferred work behind that only runs when a tick phase ends, so let TEDS tick before checking.
+			FramesRemaining = 2;
+			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+				FTickerDelegate::CreateLambda([this, Tree, NewParent, NewChild, Done](float)
+				{
+					--FramesRemaining;
+					const bool bKeepTicking = FramesRemaining > 0;
+					if (!bKeepTicking)
+					{
+						TestEqual("B's parent is the new parent", TedsInterface->GetParentRow(HierarchyHandle, Tree.B), NewParent);
+						TestEqual("New child's parent is A", TedsInterface->GetParentRow(HierarchyHandle, NewChild), Tree.A);
+						TestEqual("Tree from A has 2 nodes", ComputeTreeSize(Tree.A), 2);
+						TestEqual("Tree from the new parent has 2 nodes", ComputeTreeSize(NewParent), 2);
+						Done.Execute();
+					}
+					return bKeepTicking;
+				}),
+				0.0f
+			);
+		});
+
+		LatentIt("Unparent only child of root, then add a new child to that root", EAsyncExecution::TaskGraphMainTick,
+			[this](const FDoneDelegate Done)
+		{
+			FTreeNodes Tree = BuildSimpleTopology();
+			RowHandle NewChild = CreateTestRow(TestTable);
+
+			TedsInterface->SetParentRow(HierarchyHandle, Tree.B, InvalidRowHandle);
+			TedsInterface->SetParentRow(HierarchyHandle, NewChild, Tree.A);
+
+			// Observers can leave deferred work behind that only runs when a tick phase ends, so let TEDS tick before checking.
+			FramesRemaining = 2;
+			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+				FTickerDelegate::CreateLambda([this, Tree, NewChild, Done](float)
+				{
+					--FramesRemaining;
+					const bool bKeepTicking = FramesRemaining > 0;
+					if (!bKeepTicking)
+					{
+						TestEqual("B has no parent", TedsInterface->GetParentRow(HierarchyHandle, Tree.B), InvalidRowHandle);
+						TestEqual("New child's parent is A", TedsInterface->GetParentRow(HierarchyHandle, NewChild), Tree.A);
+						TestEqual("Tree from A has 2 nodes", ComputeTreeSize(Tree.A), 2);
+						TestEqual("Tree from B has 1 node", ComputeTreeSize(Tree.B), 1);
+						Done.Execute();
+					}
+					return bKeepTicking;
+				}),
+				0.0f
+			);
+		});
+
+		LatentIt("Destroy root with a childless child, then reparent that child", EAsyncExecution::TaskGraphMainTick,
+			[this](const FDoneDelegate Done)
+		{
+			FTreeNodes Tree = BuildSimpleTopology();
+			RowHandle NewParent = CreateTestRow(TestTable);
+
+			TedsInterface->RemoveRow(Tree.A);
+			Rows.Remove(Tree.A);
+			TedsInterface->SetParentRow(HierarchyHandle, Tree.B, NewParent);
+
+			// Observers can leave deferred work behind that only runs when a tick phase ends, so let TEDS tick before checking.
+			FramesRemaining = 2;
+			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+				FTickerDelegate::CreateLambda([this, Tree, NewParent, Done](float)
+				{
+					--FramesRemaining;
+					const bool bKeepTicking = FramesRemaining > 0;
+					if (!bKeepTicking)
+					{
+						TestEqual("B's parent is the new parent", TedsInterface->GetParentRow(HierarchyHandle, Tree.B), NewParent);
+						TestEqual("Tree from the new parent has 2 nodes", ComputeTreeSize(NewParent), 2);
+						Done.Execute();
+					}
+					return bKeepTicking;
+				}),
+				0.0f
+			);
+		});
+
+		LatentIt("Destroy root, then reparent its child that has children", EAsyncExecution::TaskGraphMainTick,
+			[this](const FDoneDelegate Done)
+		{
+			FTreeNodes Tree = BuildNestedTopology();
+			RowHandle NewParent = CreateTestRow(TestTable);
+
+			TedsInterface->RemoveRow(Tree.A);
+			Rows.Remove(Tree.A);
+			TedsInterface->SetParentRow(HierarchyHandle, Tree.C, NewParent);
+
+			// Observers can leave deferred work behind that only runs when a tick phase ends, so let TEDS tick before checking.
+			FramesRemaining = 2;
+			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+				FTickerDelegate::CreateLambda([this, Tree, NewParent, Done](float)
+				{
+					--FramesRemaining;
+					const bool bKeepTicking = FramesRemaining > 0;
+					if (!bKeepTicking)
+					{
+						TestEqual("C's parent is the new parent", TedsInterface->GetParentRow(HierarchyHandle, Tree.C), NewParent);
+						TestEqual("D's parent is still C", TedsInterface->GetParentRow(HierarchyHandle, Tree.D), Tree.C);
+						TestEqual("Tree from the new parent has 3 nodes", ComputeTreeSize(NewParent), 3);
+						Done.Execute();
+					}
+					return bKeepTicking;
+				}),
+				0.0f
+			);
+		});
+
+		It("Unparent only child of root and add a new child to that root in one flush", [this]()
+		{
+			FTreeNodes Tree = BuildSimpleTopology();
+			RowHandle NewChild = CreateTestRow(TestTable);
+
+			// Queued from a query, both calls run in the same flush, so the cleanup the observer queues for A runs after NewChild is added.
+			using namespace Queries;
+			QueryHandle Query = TedsInterface->RegisterQuery(
+				Select()
+					.AccessesHierarchy(HierarchyName)
+				.Where()
+					.All<FTestColumnB>()
+				.Compile());
+			bool bQueued = false;
+			TedsInterface->RunQuery(Query, CreateDirectQueryCallbackBinding(
+				[&Tree, NewChild, &bQueued](IDirectQueryContext& Context, const RowHandle* Rows)
+				{
+					if (!bQueued)
+					{
+						Context.SetParentRow(Tree.B, InvalidRowHandle);
+						Context.SetParentRow(NewChild, Tree.A);
+						bQueued = true;
+					}
+				}));
+			TedsInterface->UnregisterQuery(Query);
+
+			TestTrue("Both calls were queued", bQueued);
+			TestEqual("B has no parent", TedsInterface->GetParentRow(HierarchyHandle, Tree.B), InvalidRowHandle);
+			TestEqual("New child's parent is A", TedsInterface->GetParentRow(HierarchyHandle, NewChild), Tree.A);
+			TestEqual("Tree from A has 2 nodes", ComputeTreeSize(Tree.A), 2);
+		});
+
+		It("Reparent only child of root and add a new child to that root in one flush", [this]()
+		{
+			FTreeNodes Tree = BuildSimpleTopology();
+			RowHandle NewParent = CreateTestRow(TestTable);
+			RowHandle NewChild = CreateTestRow(TestTable);
+
+			// Queued from a query, both calls run in the same flush, so the cleanup the observer queues for A runs after NewChild is added.
+			using namespace Queries;
+			QueryHandle Query = TedsInterface->RegisterQuery(
+				Select()
+					.AccessesHierarchy(HierarchyName)
+				.Where()
+					.All<FTestColumnB>()
+				.Compile());
+			bool bQueued = false;
+			TedsInterface->RunQuery(Query, CreateDirectQueryCallbackBinding(
+				[&Tree, NewParent, NewChild, &bQueued](IDirectQueryContext& Context, const RowHandle* Rows)
+				{
+					if (!bQueued)
+					{
+						Context.SetParentRow(Tree.B, NewParent);
+						Context.SetParentRow(NewChild, Tree.A);
+						bQueued = true;
+					}
+				}));
+			TedsInterface->UnregisterQuery(Query);
+
+			TestTrue("Both calls were queued", bQueued);
+			TestEqual("B's parent is the new parent", TedsInterface->GetParentRow(HierarchyHandle, Tree.B), NewParent);
+			TestEqual("New child's parent is A", TedsInterface->GetParentRow(HierarchyHandle, NewChild), Tree.A);
+			TestEqual("Tree from A has 2 nodes", ComputeTreeSize(Tree.A), 2);
+			TestEqual("Tree from the new parent has 2 nodes", ComputeTreeSize(NewParent), 2);
+		});
+
 		AfterEach([this]()
 		{
+			FTSTicker::RemoveTicker(TickerHandle);
+			TickerHandle.Reset();
+
 			for (RowHandle Row : Rows)
 			{
 				TedsInterface->RemoveRow(Row);

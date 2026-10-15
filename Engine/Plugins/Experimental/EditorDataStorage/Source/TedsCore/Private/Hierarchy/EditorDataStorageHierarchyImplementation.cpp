@@ -3,6 +3,8 @@
 #include "EditorDataStorageHierarchyImplementation.h"
 
 #include "EditorDataStorageHierarchyColumns.h"
+#include "Elements/Framework/TypedElementColumnUtils.h"
+#include "TypedElementDataStorageProfilingMacros.h"
 
 namespace UE::Editor::DataStorage
 {
@@ -389,12 +391,54 @@ namespace UE::Editor::DataStorage
 		return static_cast<FEditorDataHierarchyData_Template*>(Context.GetMutableColumn(ColumnType));
 	};
 
+	/**
+	 * Removes the child tag from a row without a parent, the parent tag from a row without children and the hierarchy data from a row
+	 * with neither. Observers queue this instead of removing the columns themselves, so the row is checked when the command runs and a
+	 * SetParentRow on it in the meantime isn't undone.
+	 */
+	struct FRemoveStaleHierarchyColumnsCommand
+	{
+		void operator()()
+		{
+			const FEditorDataHierarchyData_Template* Data = CoreProvider->IsRowAssigned(Row)
+				? static_cast<const FEditorDataHierarchyData_Template*>(CoreProvider->GetColumnData(Row, HierarchyDataType))
+				: nullptr;
+			if (Data)
+			{
+				const bool bHasNoParent = Data->Parent == InvalidRowHandle;
+				const bool bHasNoChildren = Data->Children.IsEmpty();
+				// HierarchyData goes first so the tag removal observers don't match.
+				if (bHasNoParent && bHasNoChildren)
+				{
+					CoreProvider->ChangeColumns(Row).Remove(HierarchyDataType).Commit();
+				}
+
+				Queries::FBuilderScope Scope = CoreProvider->CreateBuilderScope(Row);
+				if (bHasNoParent)
+				{
+					CoreProvider->ChangeColumns(Scope).Remove(ChildTagType).Commit();
+				}
+				if (bHasNoChildren)
+				{
+					CoreProvider->ChangeColumns(Scope).Remove(ParentTagType).Commit();
+				}
+			}
+		}
+
+		ICoreProvider* CoreProvider = nullptr;
+		const UScriptStruct* HierarchyDataType = nullptr;
+		const UScriptStruct* ChildTagType = nullptr;
+		const UScriptStruct* ParentTagType = nullptr;
+		RowHandle Row = InvalidRowHandle;
+	};
+
 	void FTedsHierarchyRegistrar::RegisterObservers(ICoreProvider& DataStorage, const FHierarchyHandle& Handle)
 	{
 		using namespace UE::Editor::DataStorage::Queries;
 
 		const FRegisteredHierarchy* Hierarchy = FindRegisteredHierarchy(Handle);
 		checkf(Hierarchy, TEXT("Couldn't find hierarchy that was just registered, observers for the hierarchy could not be registered successfully"));
+		ICoreProvider* CoreProvider = &DataStorage;
 
 		QueryHandle Subquery = DataStorage.RegisterQuery(
 				Select()
@@ -405,7 +449,7 @@ namespace UE::Editor::DataStorage
 		Select(
 			TEXT("Remove child from parent's child array"),
 			FObserver(FObserver::EEvent::Remove, Hierarchy->ChildTag),
-			[this, Handle](IQueryContext& Context, const RowHandle* Rows)
+			[this, Handle, CoreProvider](IQueryContext& Context, const RowHandle* Rows)
 			{
 				const FRegisteredHierarchy* Hierarchy = FindRegisteredHierarchy(Handle);
 				const int32 ColumnSize = Hierarchy->HierarchyData->GetStructureSize();
@@ -420,34 +464,28 @@ namespace UE::Editor::DataStorage
 					{
 						continue;
 					}
-					// Remove the ParentTag from the parent row if it has no more children
-					bool bRemoveParentTag = false;
-					bool bRemoveParentsDataColumn = false;
+					bool bParentHasNoChildren = false;
 
 					// Remove the row from the Children set of the parent
 					Context.RunSubquery(0, ChildHierarchyDataComponent->Parent, CreateSubqueryCallbackBinding(
-						[Row, &bRemoveParentTag, &bRemoveParentsDataColumn, Hierarchy](ISubqueryContext& SubQueryContext, RowHandle ParentRow)
+						[Row, &bParentHasNoChildren, Hierarchy](ISubqueryContext& SubQueryContext, RowHandle ParentRow)
 					{
 						FEditorDataHierarchyData_Template* ParentHierarchyDataComponent = GetHierarchyDataComponentInSingleRowSubquery(SubQueryContext, Hierarchy->HierarchyData);
 
 						ParentHierarchyDataComponent->Children.Remove(FTedsRowHandle(Row));
-						if (ParentHierarchyDataComponent->Children.IsEmpty())
-						{
-							bRemoveParentTag = true;
-							if (ParentHierarchyDataComponent->Parent == InvalidRowHandle)
-							{
-								bRemoveParentsDataColumn = true;
-							}
-						}
+						bParentHasNoChildren = ParentHierarchyDataComponent->Children.IsEmpty();
 					}));
 
-					if (bRemoveParentsDataColumn)
+					if (bParentHasNoChildren)
 					{
-						Context.RemoveColumns(ChildHierarchyDataComponent->Parent, {Hierarchy->HierarchyData});
-					}
-					if (bRemoveParentTag)
-					{
-						Context.RemoveColumns(ChildHierarchyDataComponent->Parent, {Hierarchy->ParentTag});
+						Context.PushCommand(FRemoveStaleHierarchyColumnsCommand
+						{
+							.CoreProvider = CoreProvider,
+							.HierarchyDataType = Hierarchy->HierarchyData,
+							.ChildTagType = Hierarchy->ChildTag,
+							.ParentTagType = Hierarchy->ParentTag,
+							.Row = ChildHierarchyDataComponent->Parent
+						});
 					}
 
 					ChildHierarchyDataComponent->Parent = InvalidRowHandle;
@@ -462,7 +500,7 @@ namespace UE::Editor::DataStorage
 		Select(
 			TEXT("Remove parent reference from children of destroyed parent"),
 			FObserver(FObserver::EEvent::Remove, Hierarchy->ParentTag),
-			[this, Handle](IQueryContext& Context, const RowHandle* Rows)
+			[this, Handle, CoreProvider](IQueryContext& Context, const RowHandle* Rows)
 			{
 				const FRegisteredHierarchy* Hierarchy = FindRegisteredHierarchy(Handle);
 				const int32 ColumnSize = Hierarchy->HierarchyData->GetStructureSize();
@@ -473,22 +511,24 @@ namespace UE::Editor::DataStorage
 					FEditorDataHierarchyData_Template* ParentHierarchyDataComponent = reinterpret_cast<FEditorDataHierarchyData_Template*>(HierarchyDataIt);
 					HierarchyDataIt += ColumnSize;
 
-					// The child's Parent is cleared before its ChildTag is removed, so the child-removal observer won't modify this set while
-					// it's being iterated.
+					// Clearing Parent marks the child as orphaned. The queued command only removes the child tag and hierarchy data from a row without
+					// a parent, and the child-removal observer skips such a row instead of running a subquery on the destroyed parent.
 					for (RowHandle ChildRow : ParentHierarchyDataComponent->Children)
 					{
-						Context.RunSubquery(0, ChildRow, CreateSubqueryCallbackBinding([ParentRow, Hierarchy](ISubqueryContext& SubQueryContext, RowHandle ChildRow)
+						Context.RunSubquery(0, ChildRow, CreateSubqueryCallbackBinding([Hierarchy](ISubqueryContext& SubQueryContext, RowHandle ChildRow)
 						{
 							FEditorDataHierarchyData_Template* ChildHierarchyDataComponent = GetHierarchyDataComponentInSingleRowSubquery(SubQueryContext, Hierarchy->HierarchyData);
-
 							ChildHierarchyDataComponent->Parent = InvalidRowHandle;
-							if (ChildHierarchyDataComponent->Children.IsEmpty())
-							{
-								SubQueryContext.RemoveColumns(ChildRow, {Hierarchy->HierarchyData});
-							}
 						}));
 
-						Context.RemoveColumns(ChildRow, {Hierarchy->ChildTag});
+						Context.PushCommand(FRemoveStaleHierarchyColumnsCommand
+						{
+							.CoreProvider = CoreProvider,
+							.HierarchyDataType = Hierarchy->HierarchyData,
+							.ChildTagType = Hierarchy->ChildTag,
+							.ParentTagType = Hierarchy->ParentTag,
+							.Row = ChildRow
+						});
 
 						if (Hierarchy->ParentChangedColumn)
 						{
@@ -499,7 +539,14 @@ namespace UE::Editor::DataStorage
 					ParentHierarchyDataComponent->Children.Reset();
 					if (ParentHierarchyDataComponent->Parent == InvalidRowHandle)
 					{
-						Context.RemoveColumns(ParentRow, {Hierarchy->HierarchyData});
+						Context.PushCommand(FRemoveStaleHierarchyColumnsCommand
+						{
+							.CoreProvider = CoreProvider,
+							.HierarchyDataType = Hierarchy->HierarchyData,
+							.ChildTagType = Hierarchy->ChildTag,
+							.ParentTagType = Hierarchy->ParentTag,
+							.Row = ParentRow
+						});
 					}
 				}
 			}
@@ -709,6 +756,8 @@ namespace UE::Editor::DataStorage
 
 	void FAdjacencyListBackedHierarchyAccess::SetParentRow(ICoreProvider* CoreProvider, RowHandle Target, RowHandle Parent) const
 	{
+		TEDS_EVENT_SCOPE("Hierarchy SetParentRow");
+
 		// The target is not assigned (ie. neither assigned to a table nor reserved)
 		// It will never be a valid row so appease TEDS philosophy of not crashing with invalid rows
 		if (!CoreProvider->IsRowAvailable(Target))
@@ -716,111 +765,96 @@ namespace UE::Editor::DataStorage
 			return;
 		}
 
-		CoreProvider->RemoveColumn(Target, UnresolvedParentColumnType);
-
-		auto AddHierarchyDataColumn = [this](ICoreProvider* CoreProvider, RowHandle Row, RowHandle ParentRow)
-		{
-			CoreProvider->AddColumnData(
-				Row,
-				HierarchyDataColumnType,
-				[ParentRow](void* Dest, const UScriptStruct& ColumnType)
-				{
-					ColumnType.InitializeStruct(Dest);
-					FEditorDataHierarchyData_Template* HierarchyDataColumn = static_cast<FEditorDataHierarchyData_Template*>(Dest);
-					check(HierarchyDataColumn->Parent == InvalidRowHandle);
-					HierarchyDataColumn->Parent = ParentRow;
-				},
-				[](const UScriptStruct& ColumnType, void* Destination, void* Source)
-				{
-					// We could get away with defining this as the move operator of the base class as
-					// it should be the same as whatever is in HierarchyDataColumnType
-					// However, it is technically slicing.  
-					new (Destination) FEditorDataHierarchyData_Template(MoveTemp(*static_cast<FEditorDataHierarchyData_Template*>(Source)));
-				}
-			);
-		};
-
 		RowHandle PreviousParent = InvalidRowHandle;
-		FEditorDataHierarchyData_Template* HierarchyDataColumn_Target;
-		if (void* TargetHierarchyDataColumnAddress = CoreProvider->GetColumnData(Target, HierarchyDataColumnType); TargetHierarchyDataColumnAddress == nullptr)
+		const void* ExistingTargetData = CoreProvider->GetColumnData(Target, HierarchyDataColumnType);
+		if (ExistingTargetData)
 		{
-			AddHierarchyDataColumn(CoreProvider, Target, Parent);
-			TargetHierarchyDataColumnAddress = CoreProvider->GetColumnData(Target, HierarchyDataColumnType);
-			check(TargetHierarchyDataColumnAddress);
-			HierarchyDataColumn_Target = static_cast<FEditorDataHierarchyData_Template*>(TargetHierarchyDataColumnAddress);
+			PreviousParent = static_cast<const FEditorDataHierarchyData_Template*>(ExistingTargetData)->Parent;
 		}
-		else
-		{
-			HierarchyDataColumn_Target = static_cast<FEditorDataHierarchyData_Template*>(TargetHierarchyDataColumnAddress);
-			PreviousParent = HierarchyDataColumn_Target->Parent;
-		}
-		
-		if (CoreProvider->IsRowAvailable(Parent))
-		{
-			// No updates needed if the parent is the same as before
-			if (Parent != PreviousParent)
-			{
-				FEditorDataHierarchyData_Template* HierarchyDataColumn_PreviousParent = nullptr;
-				if (void* PreviousParentHierarchyDataColumnAddress = CoreProvider->GetColumnData(PreviousParent, HierarchyDataColumnType))
-				{
-					HierarchyDataColumn_PreviousParent = static_cast<FEditorDataHierarchyData_Template*>(PreviousParentHierarchyDataColumnAddress);
-				}
-				
-				// In the case the parent changed, we have to also update the previous parent right now since any observers will act on the new parent
-				if (HierarchyDataColumn_PreviousParent)
-				{
-					HierarchyDataColumn_PreviousParent->Children.Remove(FTedsRowHandle(Target));
 
-					if (HierarchyDataColumn_PreviousParent->Children.IsEmpty())
+		const bool bIsParentAvailable = CoreProvider->IsRowAvailable(Parent);
+		// No updates needed if the parent is the same as before
+		const bool bIsReparenting = bIsParentAvailable && Parent != PreviousParent;
+		if (bIsReparenting)
+		{
+			FEditorDataHierarchyData_Template* HierarchyDataColumn_PreviousParent = nullptr;
+			if (void* PreviousParentHierarchyDataColumnAddress = CoreProvider->GetColumnData(PreviousParent, HierarchyDataColumnType))
+			{
+				HierarchyDataColumn_PreviousParent = static_cast<FEditorDataHierarchyData_Template*>(PreviousParentHierarchyDataColumnAddress);
+			}
+
+			// In the case the parent changed, we have to also update the previous parent right now since any observers will act on the new parent
+			if (HierarchyDataColumn_PreviousParent)
+			{
+				HierarchyDataColumn_PreviousParent->Children.Remove(FTedsRowHandle(Target));
+
+				if (HierarchyDataColumn_PreviousParent->Children.IsEmpty())
+				{
+					if (HierarchyDataColumn_PreviousParent->Parent == InvalidRowHandle)
 					{
-						if (HierarchyDataColumn_PreviousParent->Parent == InvalidRowHandle)
-						{
-							CoreProvider->RemoveColumn(PreviousParent, HierarchyDataColumnType);
-						}
-						CoreProvider->RemoveColumn(PreviousParent, ParentTag);
+						CoreProvider->ChangeColumns(PreviousParent).Remove(HierarchyDataColumnType).Remove(ParentTag).Commit();
+					}
+					else
+					{
+						CoreProvider->ChangeColumns(PreviousParent).Remove(ParentTag).Commit();
 					}
 				}
+			}
 
-				// Update the target with the new information
-				HierarchyDataColumn_Target->Parent = Parent;
-				CoreProvider->AddColumn(Target, ChildTag);
-
-				FEditorDataHierarchyData_Template* HierarchyDataColumn_Parent;
-				if (void* ParentHierarchyDataColumnAddress = CoreProvider->GetColumnData(Parent, HierarchyDataColumnType); ParentHierarchyDataColumnAddress == nullptr)
+			// Update the new parent with the new information
+			if (void* ParentHierarchyDataColumnAddress = CoreProvider->GetColumnData(Parent, HierarchyDataColumnType))
+			{
+				FEditorDataHierarchyData_Template* ParentData = static_cast<FEditorDataHierarchyData_Template*>(ParentHierarchyDataColumnAddress);
+				ParentData->Children.Add(FTedsRowHandle(Target));
+				// The parent tag is removed when the last child leaves, so only the first child needs to add it.
+				if (ParentData->Children.Num() == 1)
 				{
-					AddHierarchyDataColumn(CoreProvider, Parent, InvalidRowHandle);
-					ParentHierarchyDataColumnAddress = CoreProvider->GetColumnData(Parent, HierarchyDataColumnType);
-					check(ParentHierarchyDataColumnAddress);
-					HierarchyDataColumn_Parent = static_cast<FEditorDataHierarchyData_Template*>(ParentHierarchyDataColumnAddress);
+					CoreProvider->ChangeColumns(Parent).AddZeroed(ParentTag).Commit();
 				}
-				else
-				{
-					HierarchyDataColumn_Parent = static_cast<FEditorDataHierarchyData_Template*>(ParentHierarchyDataColumnAddress);
-				}
-
-				// Update the new parent with the new information
-				HierarchyDataColumn_Parent->Children.Add(FTedsRowHandle(Target));
-				CoreProvider->AddColumn(Parent, ParentTag);
+			}
+			else
+			{
+				FEditorDataHierarchyData_Template ParentData;
+				ParentData.Children.Add(FTedsRowHandle(Target));
+				CoreProvider->ChangeColumns(Parent).AddData(HierarchyDataColumnType, MoveTemp(ParentData)).AddZeroed(ParentTag).Commit();
 			}
 		}
-		else
-		{
-			CoreProvider->RemoveColumns(Target, {ChildTag});
 
-			// When the child is removed from a parent (not including when the parent changes to another row), an observer handles all this
-			// Commented out just to make it clear what should happen
-			
-			// HierarchyDataColumn_Target->Parent = InvalidRowHandle;
-			// HierarchyDataColumn_Parent->Children.Remove(FTedsRowHandle(Target));
-			// if (HierarchyDataColumn_Parent->Children.IsEmpty())
-			// {
-			// 	CoreProvider->RemoveColumns(Parent, {ParentTag});
-			// }
+		// Everything the target needs is collected into one scope so it is applied as a single table transition.
+		Queries::FBuilderScope TargetScope = CoreProvider->CreateBuilderScope(Target);
+		if (!ExistingTargetData)
+		{
+			FEditorDataHierarchyData_Template TargetData;
+			TargetData.Parent = Parent;
+			CoreProvider->ChangeColumns(TargetScope).AddData(HierarchyDataColumnType, MoveTemp(TargetData)).Commit();
+		}
+		else if (bIsReparenting)
+		{
+			// Fetched again because the parent updates above can have moved the target within its table.
+			FEditorDataHierarchyData_Template* TargetHierarchyData = static_cast<FEditorDataHierarchyData_Template*>(CoreProvider->GetColumnData(Target, HierarchyDataColumnType));
+			checkf(TargetHierarchyData, TEXT("Updating the parents can move the target's hierarchy data within its table but not remove it."));
+			TargetHierarchyData->Parent = Parent;
+		}
+
+		if (CoreProvider->HasColumns(Target, TConstArrayView<const UScriptStruct*>({UnresolvedParentColumnType})))
+		{
+			CoreProvider->ChangeColumns(TargetScope).Remove(UnresolvedParentColumnType).Commit();
+		}
+
+		if (bIsReparenting)
+		{
+			CoreProvider->ChangeColumns(TargetScope).AddZeroed(ChildTag).Commit();
+		}
+		else if (!bIsParentAvailable)
+		{
+			// When the child is removed from a parent (not including when the parent changes to another row), an observer clears
+			// the target's parent and removes it from the parent's children.
+			CoreProvider->ChangeColumns(TargetScope).Remove(ChildTag).Commit();
 		}
 
 		if (ParentChangedColumn && Parent != PreviousParent)
 		{
-			CoreProvider->AddColumn(Target, ParentChangedColumn);
+			CoreProvider->ChangeColumns(TargetScope).AddZeroed(ParentChangedColumn).Commit();
 		}
 	}
 
@@ -838,15 +872,7 @@ namespace UE::Editor::DataStorage
 					UnresolvedParentColumn->ParentId = ParentId;
 					UnresolvedParentColumn->MappingDomain = MappingDomain;
 				},
-				[](const UScriptStruct& ColumnType, void* Destination, void* Source)
-				{
-					// CopyScriptStruct copy-assigns anything that isn't plain-old-data, so the destination needs a live object first.
-					if (!(ColumnType.StructFlags & STRUCT_IsPlainOldData))
-					{
-						ColumnType.InitializeStruct(Destination);
-					}
-					ColumnType.CopyScriptStruct(Destination, Source);
-				}
+				&ColumnUtils::CopyConstructColumn
 			);
 	}
 

@@ -87,7 +87,8 @@ void UActorWorldPartitionPinnedDataStorageFactory::RegisterActorAddWorldPartitio
 								bIsPinned = WorldPartition->IsActorPinned(GuidColumn.Guid);
 							}
 						}
-						Context.AddColumn(Row, FWorldPartitionPinnedColumn{ .bIsPinned = bIsPinned });
+						FBuilderScope Scope = Context.CreateStagedBuilderScope(Row);
+						Context.ChangeColumns(Scope).AddData(FWorldPartitionPinnedColumn{ .bIsPinned = bIsPinned }).Commit();
 					}
 				}
 			})
@@ -119,7 +120,8 @@ void UActorWorldPartitionPinnedDataStorageFactory::RegisterActorDescAddWorldPart
 							bIsPinned = WorldPartition->IsActorPinned(GuidColumn.Guid);
 						}
 					}
-					Context.AddColumn(Row, FWorldPartitionPinnedColumn{ .bIsPinned = bIsPinned });
+					FBuilderScope Scope = Context.CreateStagedBuilderScope(Row);
+					Context.ChangeColumns(Scope).AddData(FWorldPartitionPinnedColumn{ .bIsPinned = bIsPinned }).Commit();
 				}
 			})
 		.Where()

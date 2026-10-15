@@ -26,23 +26,31 @@ namespace UE::Editor::RevisionControl::Private
     	TEXT("Automatically query package information and fill information into TEDS")
     );
 
-	static void ResolvePackageReference(IQueryContext& Context, UPackage* Package, const UObject* Object, RowHandle Row, RowHandle PackageRow, const FString& InFullFilePathOnDisk)
+	/** RowScope is a staged scope on Row, so the caller can merge its own changes to Row into the same table transition. */
+	static void ResolvePackageReference(IQueryContext& Context, Queries::FBuilderScope& RowScope, UPackage* Package, const UObject* Object,
+		RowHandle Row, RowHandle PackageRow, const FString& InFullFilePathOnDisk)
 	{
 		FTypedElementPackageReference PackageReference;
 		PackageReference.Row = PackageRow;
-		Context.AddColumn(Row, MoveTemp(PackageReference));
+		Context.ChangeColumns(RowScope).AddData(MoveTemp(PackageReference)).Commit();
 
-		FTypedElementPackagePathColumn PathColumn;
+		// A package only gets its loaded path once it has been saved, so this is set on every resolve to replace an empty or
+		// outdated value.
 		FTypedElementPackageLoadedPathColumn LoadedPathColumn;
-		FTypedElementPackageFilePathOnDiskColumn FilePathOnDiskColumn;
-
-		Package->GetPathName(nullptr, PathColumn.Path);
 		LoadedPathColumn.LoadedPath = Package->GetLoadedPath();
-		FilePathOnDiskColumn.FilePathOnDisk = InFullFilePathOnDisk;
+		Queries::FBuilderScope PackageScope = Context.CreateStagedBuilderScope(PackageRow);
+		Context.ChangeColumns(PackageScope).AddData(MoveTemp(LoadedPathColumn)).Commit();
 
-		Context.AddColumn(PackageRow, MoveTemp(PathColumn));
-		Context.AddColumn(PackageRow, MoveTemp(LoadedPathColumn));
-		Context.AddColumn(PackageRow, MoveTemp(FilePathOnDiskColumn));
+		// The package row is keyed on the file path, which follows from the package name, so neither can change for a row.
+		// FRegisterPackageRowCommand sets both on the rows it creates, so this only fills in package rows created elsewhere.
+		if (!Context.HasColumn<FTypedElementPackageFilePathOnDiskColumn>(PackageRow))
+		{
+			FTypedElementPackagePathColumn PathColumn;
+			FTypedElementPackageFilePathOnDiskColumn FilePathOnDiskColumn;
+			Package->GetPathName(nullptr, PathColumn.Path);
+			FilePathOnDiskColumn.FilePathOnDisk = InFullFilePathOnDisk;
+			Context.ChangeColumns(PackageScope).AddData(MoveTemp(PathColumn), MoveTemp(FilePathOnDiskColumn)).Commit();
+		}
 
 		// If the Package is Transient we can skip finding the primary asset as that will loop over all assets in the package to find nothing
 		if (Package != GetTransientPackage() && !Package->HasAnyFlags(RF_Transient))
@@ -51,7 +59,7 @@ namespace UE::Editor::RevisionControl::Private
 			{
 				if (const UObject* ExternalPackage = Object->GetExternalPackage(); Package == ExternalPackage)
 				{
-					Context.AddColumns<FTedsPrimaryPackageObjectTag>(Row);
+					Context.ChangeColumns(RowScope).AddZeroed<FTedsPrimaryPackageObjectTag>().Commit();
 				}
 			}
 			// If the Row Object is a CDO, we have to compare the CDO of the primary package object instead of the object itself
@@ -73,14 +81,14 @@ namespace UE::Editor::RevisionControl::Private
 			
 				if (Object == PackageObjectCDO)
 				{
-					Context.AddColumns<FTedsPrimaryPackageObjectTag>(Row);
+					Context.ChangeColumns(RowScope).AddZeroed<FTedsPrimaryPackageObjectTag>().Commit();
 				}
 			}
 		}
 
 		if (Package->IsDirty())
 		{
-			Context.AddColumns<FTedsPackageDirtyTag>(Row);
+			Context.ChangeColumns(RowScope).AddZeroed<FTedsPackageDirtyTag>().Commit();
 		}
 
 		Context.SetParentRow(Row, PackageRow);
@@ -121,7 +129,8 @@ void UTypedElementUObjectPackagePathFactory::RegisterQueries(UE::Editor::DataSto
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Resolve package references"),
-			FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)),
+			FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+				.SetExecutionMode(EExecutionMode::ThreadedChunks),
 			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& Object, const FTypedElementPackageUnresolvedReference& UnresolvedPackageReference)
 			{
 				const RowHandle PackageRow = Context.LookupMappedRow(
@@ -134,9 +143,11 @@ void UTypedElementUObjectPackagePathFactory::RegisterQueries(UE::Editor::DataSto
 				{
 					if (UPackage* Package = ObjectInstance->GetPackage())
 					{
-						Context.RemoveColumns(Row, { FTypedElementPackageUnresolvedReference::StaticStruct() });
+						FBuilderScope RowScope = Context.CreateStagedBuilderScope(Row);
+						Context.ChangeColumns(RowScope).Remove<FTypedElementPackageUnresolvedReference>().Commit();
 
-						UE::Editor::RevisionControl::Private::ResolvePackageReference(Context, Package, ObjectInstance, Row, PackageRow, UnresolvedPackageReference.PathOnDisk);
+						UE::Editor::RevisionControl::Private::ResolvePackageReference(
+							Context, RowScope, Package, ObjectInstance, Row, PackageRow, UnresolvedPackageReference.PathOnDisk);
 					}
 				}
 			})
@@ -167,11 +178,18 @@ void UTypedElementUObjectPackagePathFactory::RegisterTryAddPackageRef(UE::Editor
 					{
 						const RowHandle Row = CoreProvider->AddRow(PackageTable);
 						CoreProvider->MapRow(UE::Editor::RevisionControl::MappingDomain, FMapKey(PackagePathname), Row);
+
+						FTypedElementPackagePathColumn PathColumn;
+						FTypedElementPackageFilePathOnDiskColumn FilePathOnDiskColumn;
+						PathColumn.Path = MoveTemp(PackagePath);
+						FilePathOnDiskColumn.FilePathOnDisk = PackagePathname;
+						CoreProvider->ChangeColumns(Row).AddData(MoveTemp(PathColumn), MoveTemp(FilePathOnDiskColumn)).Commit();
 					}
 				}
 			}
 		}
 		FString PackagePathname;
+		FString PackagePath;
 		ICoreProvider* CoreProvider = nullptr;
 	};
 
@@ -193,17 +211,21 @@ void UTypedElementUObjectPackagePathFactory::RegisterTryAddPackageRef(UE::Editor
 					const RowHandle PackageRow = Context.LookupMappedRow(UE::Editor::RevisionControl::MappingDomain, FMapKeyView(FullPackageFilename));
 					if (Context.IsRowAvailable(PackageRow))
 					{
-						UE::Editor::RevisionControl::Private::ResolvePackageReference(Context, Target, ObjectInstance, Row, PackageRow, FullPackageFilename);
+						FBuilderScope RowScope = Context.CreateStagedBuilderScope(Row);
+						UE::Editor::RevisionControl::Private::ResolvePackageReference(
+							Context, RowScope, Target, ObjectInstance, Row, PackageRow, FullPackageFilename);
 					}
 					else
 					{
 						FTypedElementPackageUnresolvedReference UnresolvedPackageReference;
 						UnresolvedPackageReference.PathOnDisk = FullPackageFilename;
-						Context.AddColumn(Row, MoveTemp(UnresolvedPackageReference));
+						FBuilderScope RowScope = Context.CreateStagedBuilderScope(Row);
+						Context.ChangeColumns(RowScope).AddData(MoveTemp(UnresolvedPackageReference)).Commit();
 
 						FRegisterPackageRowCommand Command
 						{
 							.PackagePathname = FullPackageFilename,
+							.PackagePath = Path,
 							.CoreProvider = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName),
 						};
 						Context.PushCommand(Command);

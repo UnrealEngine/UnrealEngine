@@ -53,10 +53,11 @@ void UActorWorldPartitionContentBundleDataStorageFactory::RegisterActorAddWorldP
 			{
 				if (const AActor* Actor = Cast<AActor>(Object.Object); Actor && Actor->GetContentBundleGuid().IsValid())
 				{
-					Context.AddColumn(Row, FWorldPartitionContentBundleColumn
+					FBuilderScope Scope = Context.CreateStagedBuilderScope(Row);
+					Context.ChangeColumns(Scope).AddData(FWorldPartitionContentBundleColumn
 						{
 							.ContentBundle = UE::Editor::DataStorage::Private::BuildContentBundleString(Actor)
-						});
+						}).Commit();
 				}
 			})
 		.From(StandardActorTableName, FQueryDescription::ETableScope::IncludeDerivatives)
