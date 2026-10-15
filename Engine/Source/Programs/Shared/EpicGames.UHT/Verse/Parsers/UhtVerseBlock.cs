@@ -106,9 +106,9 @@ public static class UhtVerseParserHelpers
 	/// <param name="block">Block in question</param>
 	/// <returns>True if the token is in the block</returns>
 	/// <exception cref="UhtException">Thrown if the indentation is inconsistent</exception>
-	public static bool IsInBlock(this IUhtVerseTokenReader tokenReader, ref UhtVerseToken token, UhtVerseBlock block)
+	public static bool IsInBlock(this IUhtVerseTokenReader tokenReader, UhtVerseToken token, UhtVerseBlock block)
 	{
-		return block.Kind != UhtVerseBlockKind.Indented || tokenReader.IsInIndentedBlock(ref token, block.Indent);
+		return block.Kind != UhtVerseBlockKind.Indented || tokenReader.IsInIndentedBlock(token, block.Indent);
 	}
 
 	/// <summary>
@@ -119,9 +119,9 @@ public static class UhtVerseParserHelpers
 	/// <param name="blockIndent">Indentation of the line that started the block</param>
 	/// <returns>True if the token is in the block</returns>
 	/// <exception cref="UhtException">Thrown if the indentation is inconsistent</exception>
-	public static bool IsInIndentedBlock(this IUhtVerseTokenReader tokenReader, ref UhtVerseToken token, UhtVerseIndent blockIndent)
+	public static bool IsInIndentedBlock(this IUhtVerseTokenReader tokenReader, UhtVerseToken token, UhtVerseIndent blockIndent)
 	{
-		switch (tokenReader.CompareIndent(ref token, blockIndent))
+		switch (tokenReader.CompareIndent(token, blockIndent))
 		{
 			case UhtVerseIndentCompare.Greater:
 				return true;
@@ -137,9 +137,9 @@ public static class UhtVerseParserHelpers
 	/// </summary>
 	/// <param name="token">Token in question</param>
 	/// <returns>True if the token ends the element</returns>
-	public static bool IsElementEnd(ref UhtVerseToken token)
+	public static bool IsElementEnd(UhtVerseToken token)
 	{
-		return token.IsEndOfFile() || token.IsFirstOnLine || token.IsSymbol(',') || token.IsSymbol(';') || IsCloser(ref token);
+		return token.IsEndOfFile() || token.IsFirstOnLine || token.IsSymbol(',') || token.IsSymbol(';') || IsCloser(token);
 	}
 
 	/// <summary>
@@ -147,7 +147,7 @@ public static class UhtVerseParserHelpers
 	/// </summary>
 	/// <param name="token">Token in question</param>
 	/// <returns>True if the token is a closing bracket</returns>
-	public static bool IsCloser(ref UhtVerseToken token)
+	public static bool IsCloser(UhtVerseToken token)
 	{
 		return token.IsSymbol(')') || token.IsSymbol(']') || token.IsSymbol('}') || token.IsSymbol(":)");
 	}
@@ -158,7 +158,7 @@ public static class UhtVerseParserHelpers
 	/// <param name="token">Token in question</param>
 	/// <param name="closer">Expected closing character</param>
 	/// <returns>True if the token is an opening bracket</returns>
-	public static bool IsOpener(ref UhtVerseToken token, out char closer)
+	public static bool IsOpener(UhtVerseToken token, out char closer)
 	{
 		closer = token.IsSymbol('(') ? ')' : token.IsSymbol('[') ? ']' : token.IsSymbol('{') ? '}' : '\0';
 		return closer != '\0';
@@ -169,7 +169,7 @@ public static class UhtVerseParserHelpers
 	/// </summary>
 	/// <param name="token">Token in question</param>
 	/// <returns>True if an indented block follows the token</returns>
-	public static bool IsIndentedBlockOpener(ref UhtVerseToken token)
+	public static bool IsIndentedBlockOpener(UhtVerseToken token)
 	{
 		if (!token.IsLastOnLine || token.TokenType != UhtVerseTokenType.Symbol)
 		{
@@ -197,7 +197,7 @@ public static class UhtVerseParserHelpers
 	/// </summary>
 	/// <param name="token">Token in question</param>
 	/// <returns>True if the expression continues</returns>
-	public static bool IsContinuedAfter(ref UhtVerseToken token)
+	public static bool IsContinuedAfter(UhtVerseToken token)
 	{
 		if (token.TokenType == UhtVerseTokenType.Symbol)
 		{
@@ -230,7 +230,7 @@ public static class UhtVerseParserHelpers
 	/// </summary>
 	/// <param name="token">Token in question</param>
 	/// <returns>True if the token continues the expression</returns>
-	public static bool IsContinuation(ref UhtVerseToken token)
+	public static bool IsContinuation(UhtVerseToken token)
 	{
 		if (token.TokenType == UhtVerseTokenType.Symbol)
 		{
@@ -279,7 +279,7 @@ public static class UhtVerseParserHelpers
 		bool inWhereClause = false;
 
 		// An indented block can start before the expression (i.e. "F():void =" followed by an indented body)
-		if (!atElementStart && IsIndentedBlockOpener(ref tokenReader.PreviousToken))
+		if (!atElementStart && IsIndentedBlockOpener(tokenReader.PreviousToken))
 		{
 			nestedBlocks = [tokenReader.PreviousToken.LineIndent];
 		}
@@ -302,24 +302,24 @@ public static class UhtVerseParserHelpers
 			{
 				if (token.IsFirstOnLine && !(first && atElementStart))
 				{
-					while (nestedBlocks != null && nestedBlocks.Count > 0 && !tokenReader.IsInIndentedBlock(ref token, nestedBlocks[^1]))
+					while (nestedBlocks != null && nestedBlocks.Count > 0 && !tokenReader.IsInIndentedBlock(token, nestedBlocks[^1]))
 					{
 						nestedBlocks.RemoveAt(nestedBlocks.Count - 1);
 					}
 					if (nestedBlocks == null || nestedBlocks.Count == 0)
 					{
-						if (!tokenReader.IsInBlock(ref token, block))
+						if (!tokenReader.IsInBlock(token, block))
 						{
 							break;
 						}
-						if (!IsContinuedAfter(ref tokenReader.PreviousToken) && !IsContinuation(ref token))
+						if (!IsContinuedAfter(tokenReader.PreviousToken) && !IsContinuation(token))
 						{
 							break;
 						}
 					}
 				}
 
-				if (IsCloser(ref token))
+				if (IsCloser(token))
 				{
 					break;
 				}
@@ -341,17 +341,17 @@ public static class UhtVerseParserHelpers
 				}
 			}
 
-			bool opensBlock = atDepthZero && IsIndentedBlockOpener(ref token);
+			bool opensBlock = atDepthZero && IsIndentedBlockOpener(token);
 			UhtVerseIndent lineIndent = token.LineIndent;
-			if (IsOpener(ref token, out _))
+			if (IsOpener(token, out _))
 			{
 				openers ??= [];
 				openers.Add(token);
 			}
-			else if (!atDepthZero && IsCloser(ref token))
+			else if (!atDepthZero && IsCloser(token))
 			{
 				UhtVerseToken opener = openers![^1];
-				IsOpener(ref opener, out char expected);
+				IsOpener(opener, out char expected);
 				char actual = token.Value.Span[^1];
 				if (actual != expected)
 				{
@@ -405,11 +405,11 @@ public static class UhtVerseParserHelpers
 			}
 			
 			// TODO: This code doesn't properly pair opener and closer leading to the possibility is mismatched tokens reducing the depth.
-			if (IsOpener(ref token, out _))
+			if (IsOpener(token, out _))
 			{
 				++depth;
 			}
-			else if (IsCloser(ref token) && --depth == 0)
+			else if (IsCloser(token) && --depth == 0)
 			{
 				inner = new UhtVerseExpression(tokenReader.GetStringView(innerStart, token.InputStartPos - innerStart), innerLine, innerStart);
 				return tokenReader.GetToken();

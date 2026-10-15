@@ -109,7 +109,7 @@ public static class UhtVerseKeywords
 		string name = tokenReader.GetToken().Value.ToString();
 		ref UhtVerseToken next = ref tokenReader.PeekToken();
 		bool isBlock = next.IsSymbol('{')
-			? !next.IsFirstOnLine || tokenReader.IsInBlock(ref next, scope.Block)
+			? !next.IsFirstOnLine || tokenReader.IsInBlock(next, scope.Block)
 			: !next.IsFirstOnLine && ((next.IsSymbol(':') && next.IsLastOnLine) || (next.IsSymbol('.') && next.HasTrailingSpace));
 		if (!isBlock || header.Attributes.Count > 0)
 		{
@@ -231,7 +231,7 @@ public static class UhtVerseKeywords
 		if (!scope.FileParser.ParseAttributes(attributes))
 		{
 			ref UhtVerseToken token = ref tokenReader.PeekToken();
-			throw new UhtException(tokenReader, token.InputLine, $"Unexpected {UhtVerseTokenReaderExtensions.Describe(ref token)} in attribute");
+			throw new UhtException(tokenReader, token.InputLine, $"Unexpected {UhtVerseTokenReaderExtensions.Describe(token)} in attribute");
 		}
 
 		UhtVerseToken nameToken = tokenReader.GetIdentifier("enumerator");

@@ -77,7 +77,7 @@ public static class UhtVerseTokenReaderExtensions
 		ref UhtVerseToken token = ref tokenReader.PeekToken();
 		if (!token.IsValue(text))
 		{
-			throw new UhtException(tokenReader, token.InputLine, $"Expected \"{text}\", got {Describe(ref token)}", exceptionContext);
+			throw new UhtException(tokenReader, token.InputLine, $"Expected \"{text}\", got {Describe(token)}", exceptionContext);
 		}
 		tokenReader.ConsumeToken();
 		return tokenReader;
@@ -96,7 +96,7 @@ public static class UhtVerseTokenReaderExtensions
 		ref UhtVerseToken token = ref tokenReader.PeekToken();
 		if (!token.IsSymbol(symbol))
 		{
-			throw new UhtException(tokenReader, token.InputLine, $"Expected \"{symbol}\", got {Describe(ref token)}", exceptionContext);
+			throw new UhtException(tokenReader, token.InputLine, $"Expected \"{symbol}\", got {Describe(token)}", exceptionContext);
 		}
 		tokenReader.ConsumeToken();
 		return tokenReader;
@@ -114,7 +114,7 @@ public static class UhtVerseTokenReaderExtensions
 		ref UhtVerseToken token = ref tokenReader.PeekToken();
 		if (!token.IsIdentifier())
 		{
-			throw new UhtException(tokenReader, token.InputLine, $"Expected identifier, got {Describe(ref token)}", exceptionContext);
+			throw new UhtException(tokenReader, token.InputLine, $"Expected identifier, got {Describe(token)}", exceptionContext);
 		}
 		return tokenReader.GetToken();
 	}
@@ -124,7 +124,7 @@ public static class UhtVerseTokenReaderExtensions
 	/// </summary>
 	/// <param name="token">Token in question</param>
 	/// <returns>Description of the token</returns>
-	public static string Describe(ref UhtVerseToken token)
+	public static string Describe(UhtVerseToken token)
 	{
 		return token.TokenType switch
 		{

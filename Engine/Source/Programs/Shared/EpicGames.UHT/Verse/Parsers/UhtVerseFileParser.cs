@@ -147,7 +147,7 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 				}
 				return;
 			}
-			if (block.Kind == UhtVerseBlockKind.Indented && token.IsFirstOnLine && !TokenReader.IsInBlock(ref token, block))
+			if (block.Kind == UhtVerseBlockKind.Indented && token.IsFirstOnLine && !TokenReader.IsInBlock(token, block))
 			{
 				return;
 			}
@@ -156,11 +156,11 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 				TokenReader.ConsumeToken();
 				return;
 			}
-			if (UhtVerseParserHelpers.IsCloser(ref token))
+			if (UhtVerseParserHelpers.IsCloser(token))
 			{
 				if (block.Kind == UhtVerseBlockKind.TopLevel || block.Kind == UhtVerseBlockKind.Braces)
 				{
-					throw new UhtException(TokenReader, token.InputLine, $"Expected expression, got {UhtVerseTokenReaderExtensions.Describe(ref token)} {(block.Kind == UhtVerseBlockKind.TopLevel ? "at top level of program [S70]" : "in braced block [S84]")}");
+					throw new UhtException(TokenReader, token.InputLine, $"Expected expression, got {UhtVerseTokenReaderExtensions.Describe(token)} {(block.Kind == UhtVerseBlockKind.TopLevel ? "at top level of program [S70]" : "in braced block [S84]")}");
 				}
 				return;
 			}
@@ -180,9 +180,9 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 			}
 
 			ref UhtVerseToken next = ref TokenReader.PeekToken();
-			if (!UhtVerseParserHelpers.IsElementEnd(ref next))
+			if (!UhtVerseParserHelpers.IsElementEnd(next))
 			{
-				throw new UhtException(TokenReader, next.InputLine, $"Unexpected {UhtVerseTokenReaderExtensions.Describe(ref next)} following expression [S77]");
+				throw new UhtException(TokenReader, next.InputLine, $"Unexpected {UhtVerseTokenReaderExtensions.Describe(next)} following expression [S77]");
 			}
 			if (block.Kind == UhtVerseBlockKind.Single)
 			{
@@ -204,7 +204,7 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 	{
 		// Block := Brace | DotSpace Space Def Space | (DotSpace | ':') Space Ind List Ded
 		ref UhtVerseToken token = ref TokenReader.PeekToken();
-		if (token.IsSymbol('{') && (!token.IsFirstOnLine || TokenReader.IsInBlock(ref token, outerBlock)))
+		if (token.IsSymbol('{') && (!token.IsFirstOnLine || TokenReader.IsInBlock(token, outerBlock)))
 		{
 			TokenReader.ConsumeToken();
 			ParseList(type, keywordTableName, new UhtVerseBlock(UhtVerseBlockKind.Braces, outerBlock.Indent), elementDelegate);
@@ -222,7 +222,7 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 		}
 		else
 		{
-			throw new UhtException(TokenReader, token.InputLine, $"Expected block, got {UhtVerseTokenReaderExtensions.Describe(ref token)} following \"{what}\" [S76]");
+			throw new UhtException(TokenReader, token.InputLine, $"Expected block, got {UhtVerseTokenReaderExtensions.Describe(token)} following \"{what}\" [S76]");
 		}
 	}
 
@@ -260,7 +260,7 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 	{
 		ref UhtVerseToken token = ref TokenReader.PeekToken();
 		int line = token.InputLine;
-		string description = UhtVerseTokenReaderExtensions.Describe(ref token);
+		string description = UhtVerseTokenReaderExtensions.Describe(token);
 		UhtVerseExpression? expression = TokenReader.SkipExpression(scope.Block, UhtVerseExpressionStops.None, true);
 		if (expression == null)
 		{
@@ -398,7 +398,7 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 		}
 
 		// Declarations without values require a type
-		if (header.Type == null || !UhtVerseParserHelpers.IsElementEnd(ref TokenReader.PeekToken()))
+		if (header.Type == null || !UhtVerseParserHelpers.IsElementEnd(TokenReader.PeekToken()))
 		{
 			return false;
 		}
@@ -572,7 +572,7 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 					TokenReader.ConsumeToken();
 					continue;
 				}
-				if (UhtVerseParserHelpers.IsOpener(ref token, out _))
+				if (UhtVerseParserHelpers.IsOpener(token, out _))
 				{
 					// In "@a (b:)c", the parenthesis are the qualifier of the definition
 					if (token.IsSymbol('(') && IsQualifierParenthesis())
@@ -635,11 +635,11 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 					TokenReader.ConsumeTokenPrefix(1);
 					break;
 				}
-				if (UhtVerseParserHelpers.IsOpener(ref token, out _))
+				if (UhtVerseParserHelpers.IsOpener(token, out _))
 				{
 					++depth;
 				}
-				else if (UhtVerseParserHelpers.IsCloser(ref token))
+				else if (UhtVerseParserHelpers.IsCloser(token))
 				{
 					if (depth == 0)
 					{
@@ -706,7 +706,7 @@ public sealed class UhtVerseFileParser(IUhtVerseTokenReader tokenReader, UhtVers
 				TokenReader.ConsumeToken();
 				return parameters;
 			}
-			if (token.IsEndOfFile() || UhtVerseParserHelpers.IsCloser(ref token))
+			if (token.IsEndOfFile() || UhtVerseParserHelpers.IsCloser(token))
 			{
 				return null;
 			}

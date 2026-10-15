@@ -159,7 +159,7 @@ public sealed class UhtVerseTokenBufferReader : IUhtVerseTokenReader, IUhtMessag
 	}
 
 	/// <inheritdoc/>
-	public UhtVerseIndentCompare CompareIndent(ref UhtVerseToken token, UhtVerseIndent blockIndent)
+	public UhtVerseIndentCompare CompareIndent(UhtVerseToken token, UhtVerseIndent blockIndent)
 	{
 		ReadOnlySpan<char> span = _data.Span;
 		UhtVerseIndent lineIndent = token.LineIndent;

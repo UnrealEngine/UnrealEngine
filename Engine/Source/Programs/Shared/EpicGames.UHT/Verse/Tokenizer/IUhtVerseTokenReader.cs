@@ -72,7 +72,7 @@ public interface IUhtVerseTokenReader : IUhtMessageSite
 	/// <param name="token">Token in question</param>
 	/// <param name="blockIndent">Indentation of the line that started the block</param>
 	/// <returns>Result of the comparison</returns>
-	public UhtVerseIndentCompare CompareIndent(ref UhtVerseToken token, UhtVerseIndent blockIndent);
+	public UhtVerseIndentCompare CompareIndent(UhtVerseToken token, UhtVerseIndent blockIndent);
 
 	/// <summary>
 	/// Comments that started on their own line preceding the most recently read token
