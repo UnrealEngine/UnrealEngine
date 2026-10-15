@@ -1343,8 +1343,46 @@ TConstArrayView<float> FSearchContext::GetOrBuildQuery(const UPoseSearchSchema* 
 	{
 		return FoundCachedQuery->GetValues();
 	}
-	
-	return Schema->BuildQuery(*this);
+
+	Schema->BuildQuery(*this);
+
+	// BuildQuery added the new query as CachedQueries.Last
+	FCachedQuery& BuiltQuery = CachedQueries.Last();
+	check(BuiltQuery.GetSchema() == Schema);
+
+	// a query with non finite values (typically from NaN or infinite pose history / trajectory inputs) cannot be ranked against the search index
+	// and would compromise every search result, so it gets flagged here, once, with the offending channel
+	for (const TObjectPtr<UPoseSearchFeatureChannel>& ChannelPtr : Schema->GetChannels())
+	{
+		const UPoseSearchFeatureChannel* Channel = ChannelPtr.Get();
+		if (Channel && Channel->GetChannelCardinality() > 0)
+		{
+			const TConstArrayView<float> ChannelValues = BuiltQuery.GetValues().Slice(Channel->GetChannelDataOffset(), Channel->GetChannelCardinality());
+			if (ChannelValues.ContainsByPredicate([](float Value) { return !FMath::IsFinite(Value); }))
+			{
+				ensureMsgf(false, TEXT("FSearchContext::GetOrBuildQuery: query for schema '%s' contains non finite values from channel '%s' (check the pose history / trajectory inputs)"), *Schema->GetName(), *Channel->GetName());
+				BuiltQuery.Invalidate();
+				break;
+			}
+		}
+	}
+
+	return BuiltQuery.GetValues();
+}
+
+bool FSearchContext::IsQueryValid(const UPoseSearchSchema* Schema) const
+{
+	const FCachedQuery* FoundCachedQuery = CachedQueries.FindByPredicate(
+		[Schema](const FCachedQuery& CachedQuery)
+		{
+			return CachedQuery.GetSchema() == Schema;
+		});
+
+	if (ensureMsgf(FoundCachedQuery, TEXT("FSearchContext::IsQueryValid called before GetOrBuildQuery for schema '%s'"), *GetNameSafe(Schema)))
+	{
+		return FoundCachedQuery->IsValid();
+	}
+	return false;
 }
 
 TConstArrayView<float> FSearchContext::GetOrBuildPCAQuery(const UPoseSearchDatabase* Database)
