@@ -356,12 +356,6 @@ public:
 	verse::TPtr<ESolarisTestEnum> E;
 };
 
-UCLASS(Verse = (Name = "my_class_type"))
-class UVMyClassType : public UObject
-{
-	GENERATED_BODY()
-};
-
 UCLASS(Verse = (Name = "my_type_class"))
 class UVMyTypeClass : public UObject
 {
