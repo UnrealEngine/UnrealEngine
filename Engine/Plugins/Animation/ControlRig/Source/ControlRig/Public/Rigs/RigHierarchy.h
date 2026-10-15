@@ -6284,6 +6284,7 @@ private:
 	// when the outermost deferral exits; see FRigHierarchyNotifyDeferral for ordering rationale.
 	UE_API void SendDeferredNotifications();
 	UE_API void Reset_Impl(bool bResetElements, bool bRecreateEmptyTopology = true);
+	void ResetState_Impl(bool bResetElements, bool bRecreateEmptyTopology = true);
 #if WITH_EDITOR
 	UE_API void ForEachListeningHierarchy(TFunctionRef<void(const FRigHierarchyListener&)> PerListeningHierarchyFunction);
 #endif

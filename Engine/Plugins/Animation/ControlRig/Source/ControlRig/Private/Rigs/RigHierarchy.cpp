@@ -484,8 +484,7 @@ void URigHierarchy::Load(FArchive& Ar)
 	
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::Load_Reset);
-		TGuardValue<bool> SuspendNotifGuard(GetSuspendNotificationsFlag(), true);
-		Reset_Impl(true);
+		ResetState_Impl(true);
 	}
 
 	FRigHierarchySerializationSettings SerializationSettings(Ar);
@@ -951,6 +950,21 @@ void URigHierarchy::Reset(const FRigHierarchyElementsInfo& InElementsInfo)
 void URigHierarchy::Reset_Impl(bool bResetElements, bool bRecreateEmptyTopology)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::Reset_Impl);
+	ResetState_Impl(bResetElements, bRecreateEmptyTopology);
+
+	{
+		FGCScopeGuard Guard;
+		Notify(ERigHierarchyNotification::HierarchyReset, {});
+	}
+
+	if(HierarchyForCacheValidation)
+	{
+		HierarchyForCacheValidation->Reset();
+	}
+}
+
+void URigHierarchy::ResetState_Impl(bool bResetElements, bool bRecreateEmptyTopology)
+{
 	RigHierarchyStorage.GetParentWeightVersion().ResetVersion();
 	bEnableDirtyPropagation = true;
 	NonUniqueShortNamesCache.Reset();
@@ -992,16 +1006,6 @@ void URigHierarchy::Reset_Impl(bool bResetElements, bool bRecreateEmptyTopology)
 	ElementDependencyCache.Reset();
 
 	InvalidateCachedChildren();
-
-	{
-		FGCScopeGuard Guard;
-		Notify(ERigHierarchyNotification::HierarchyReset, {});
-	}
-
-	if(HierarchyForCacheValidation)
-	{
-		HierarchyForCacheValidation->Reset();
-	}
 
 	SetMaxNameLength(GetDefaultMaxNameLength());
 }
@@ -1114,14 +1118,14 @@ void URigHierarchy::CopyHierarchy(const URigHierarchy* InHierarchy, bool bFullCo
 		// unlink any existing pose adapter
 		UnlinkPoseAdapter();
 
-		// Suppress HierarchyReset fired by Reset_Impl: it is dispatched below,
-		// after ElementsLock is released, so notification callbacks cannot
-		// re-enter a locked method on a second hierarchy.
+		// Nothing may notify under ElementsLock: callbacks can re-enter a locked method on a
+		// second hierarchy, or take the GC lock while GC waits on ElementsLock. HierarchyReset
+		// is dispatched below, after the lock is released.
 		TGuardValue<bool> SuppressNotif(bSuspendNotifications, true);
 		TGuardValue<bool> SuppressMetadataNotif(bSuspendMetadataNotifications, true);
 
 		constexpr bool bResetElements = false;
-		Reset_Impl(bResetElements);
+		ResetState_Impl(bResetElements);
 
 		// CopyTopologyFrom / CopyStorageFrom overwrite TopologyVersion and StorageLayoutVersion
 		// with the source hierarchy's values, which are unrelated to THIS hierarchy's
@@ -1134,7 +1138,7 @@ void URigHierarchy::CopyHierarchy(const URigHierarchy* InHierarchy, bool bFullCo
 		CopyTopologyFrom(InHierarchy, bFullCopy);
 		CopyStorageFrom(InHierarchy);
 
-		// CopyStorageFrom copies InHierarchy's selection bits verbatim, but Reset_Impl
+		// CopyStorageFrom copies InHierarchy's selection bits verbatim, but ResetState_Impl
 		// already cleared OrderedSelection -- zero the bits to keep both in sync.
 		// PreviousSelection (restored below) will reselect the correct elements.
 		RigHierarchyStorage.ClearAllSelections();
@@ -1156,7 +1160,11 @@ void URigHierarchy::CopyHierarchy(const URigHierarchy* InHierarchy, bool bFullCo
 	// bIsCopyingHierarchy stays true through both notifications; TGuardValue restores it on exit.
 	// HierarchyReset handlers use IsCopyingHierarchy() to suppress copy-inappropriate side effects;
 	// HierarchyCopied handlers are responsible for any deferred post-copy work.
-	Notify(ERigHierarchyNotification::HierarchyReset, {});
+	// Guard against GC like Reset_Impl does; this is safe here since ElementsLock is released.
+	{
+		FGCScopeGuard Guard;
+		Notify(ERigHierarchyNotification::HierarchyReset, {});
+	}
 	bIsCopyingHierarchy = false;
 	Notify(ERigHierarchyNotification::HierarchyCopied, {});
 
