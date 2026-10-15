@@ -1041,6 +1041,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 	
 	const UNiagaraSettings* NiagaraSettings = GetDefault<UNiagaraSettings>();
 	Id.AdditionalDefines.Add(TEXT("InvalidNamespaceWrite=") + FString::FormatAsNumber(static_cast<int32>(NiagaraSettings->InvalidNamespaceWriteSeverity)));
+	Id.AdditionalDefines.Add(TEXT("ConflictingParameterType=") + FString::FormatAsNumber(static_cast<int32>(NiagaraSettings->ConflictingParameterTypeSeverity)));
 	if (NiagaraSettings->bAccurateQuatInterpolation)
 	{
 		Id.AdditionalDefines.Add(FNiagaraCompileOptions::AccurateQuatInterpolation);
@@ -4049,6 +4050,7 @@ void UNiagaraScript::BuildClassSchema(FAppendToClassSchemaContext& Context)
 	if (NiagaraSettings)
 	{
 		Context.Update(&NiagaraSettings->InvalidNamespaceWriteSeverity, sizeof(NiagaraSettings->InvalidNamespaceWriteSeverity));
+		Context.Update(&NiagaraSettings->ConflictingParameterTypeSeverity, sizeof(NiagaraSettings->ConflictingParameterTypeSeverity));
 	}
 
 	FNiagaraShader::BuildClassSchema(Context);

@@ -168,6 +168,10 @@ class UNiagaraSettings : public UDeveloperSettings
 	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category = Niagara)
 	ENiagaraCompileErrorSeverity InvalidNamespaceWriteSeverity = ENiagaraCompileErrorSeverity::Warning;
 
+	/** If the Niagara compiler sees two parameters that share a name in the parameter map but have different types, what should it do. The duplicate is always dropped from the generated simulation code, which would otherwise be invalid. */
+	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category = Niagara)
+	ENiagaraCompileErrorSeverity ConflictingParameterTypeSeverity = ENiagaraCompileErrorSeverity::Warning;
+
 	/** Whether to limit the max tick delta time or not. */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Niagara", meta = (InlineEditConditionToggle))
 	bool bLimitDeltaTime = true;

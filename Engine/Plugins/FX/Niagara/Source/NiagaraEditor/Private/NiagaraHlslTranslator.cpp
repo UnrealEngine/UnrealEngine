@@ -1526,6 +1526,7 @@ FString TNiagaraHlslTranslator<GraphBridge>::BuildParameterMapHlslDefinitions(TA
 
 	TMap<FString, TArray<TPair<FString, FString>> > ParamStructNameToMembers;
 	TArray<FString> ParamStructNames;
+	TMap<TPair<FString, FString>, FNiagaraVariable> ParamStructMemberToVariable;
 
 	for (int32 UniqueVarIdx = 0; UniqueVarIdx < UniqueVariables.Num(); UniqueVarIdx++)
 	{
@@ -1576,8 +1577,42 @@ FString TNiagaraHlslTranslator<GraphBridge>::BuildParameterMapHlslDefinitions(TA
 				{
 					TypeName = FString::Printf(TEXT("FParamMap%d_%s"), UniqueParamMapIdx, *VarName);
 				}
-				TPair<FString, FString> Pair(TypeName, VarName);
-				ParamStructNameToMembers.FindOrAdd(StructType).AddUnique(Pair);
+				TArray<TPair<FString, FString>>& StructMembers = ParamStructNameToMembers.FindOrAdd(StructType);
+				const TPair<FString, FString> MemberKey(StructType, VarName);
+				const TPair<FString, FString>* ConflictingMember = StructMembers.FindByPredicate([&VarName, &TypeName](const TPair<FString, FString>& Member) { return Member.Value == VarName && Member.Key != TypeName; });
+				if (ConflictingMember != nullptr)
+				{
+					// Keeping both would declare the same struct member twice, which the simulation compilers accept silently and then miscompile.
+					const FNiagaraVariable* ConflictingVariable = ParamStructMemberToVariable.Find(MemberKey);
+					const FText ConflictText = FText::Format(
+						LOCTEXT("ConflictingParameterTypes", "Niagara script {0}: parameters {1} and {2} both resolve to parameter map member '{3}.{4}' but have different types ({5} and {6}). The duplicate is ignored."),
+						FText::FromString(CompileOptions.GetFullName()),
+						FText::FromName(ConflictingVariable != nullptr ? ConflictingVariable->GetName() : NAME_None),
+						FText::FromName(Variable.GetName()),
+						FText::FromString(StructType),
+						FText::FromString(VarName),
+						FText::FromString(ConflictingMember->Key),
+						FText::FromString(TypeName)
+					);
+					const UNiagaraSettings* Settings = GetDefault<UNiagaraSettings>();
+					if (Settings->ConflictingParameterTypeSeverity == ENiagaraCompileErrorSeverity::Error)
+					{
+						Error(ConflictText, nullptr, nullptr);
+					}
+					else if (Settings->ConflictingParameterTypeSeverity == ENiagaraCompileErrorSeverity::Warning)
+					{
+						Warning(ConflictText, nullptr, nullptr);
+					}
+					else if (Settings->ConflictingParameterTypeSeverity == ENiagaraCompileErrorSeverity::LogOnly)
+					{
+						Message(FNiagaraCompileEventSeverity::Log, ConflictText, nullptr, nullptr);
+					}
+				}
+				else
+				{
+					ParamStructMemberToVariable.Add(MemberKey, Variable);
+					StructMembers.AddUnique(TPair<FString, FString>(TypeName, VarName));
+				}
 				ParamStructNames.AddUnique(StructType);
 			}
 		}
