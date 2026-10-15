@@ -7,6 +7,7 @@
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformMisc.h"
+#include "Interfaces/IPluginManager.h"
 #include "IO/IoStatus.h"
 #include "IoStoreChunkAssignment.h"
 #include "LocalizationChunkAssignment.h"
@@ -18,6 +19,7 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
 #define IMPLEMENT_ENCRYPTION_KEY_REGISTRATION()
@@ -72,6 +74,50 @@ static TMap<FString, int32> BuildNamedChunkNameToId(const FString& ConfigSection
 
 	UE_LOGF(LogLocResChunker, Display, "Loaded %d named pak-chunk mapping(s) from config section '%ls'", Result.Num(), *ConfigSection);
 	return Result;
+}
+
+/**
+ * Add the project's plugins to the discovered plugins.
+ *
+ * This tool boots the engine without the .uproject. The plugin manager therefore skips its scan for project plugins.
+ * FLocalizationChunkDataGenerator needs the content root of each plugin to identify text that comes from plugin assets.
+ * Without those content roots, FLocalizationChunkDataGenerator treats that text as non-asset text. It then puts all of
+ * that text in the catch-all chunk, and in no other chunk.
+ */
+static void DiscoverProjectPlugins()
+{
+	IPluginManager& PluginManager = IPluginManager::Get();
+
+	const FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+
+	// GetExtensionDirs returns only the directories that exist. If there is no directory, this project has no plugins.
+	// That condition is correct, so the function returns without a warning. A directory that exists but holds no
+	// plugins is different. Perforce keeps a directory after a sync removes its files, and also when a sync never
+	// fetched them. That state misroutes text, so the function must warn.
+	const TArray<FString> PluginDirs = FPaths::GetExtensionDirs(ProjectDir, TEXT("Plugins"));
+	if (PluginDirs.IsEmpty())
+	{
+		UE_LOGF(LogLocResChunker, Display, "Found no plugin directories under '%ls'. This project has no plugins to discover.", *ProjectDir);
+		return;
+	}
+
+	for (const FString& PluginDir : PluginDirs)
+	{
+		PluginManager.AddPluginSearchPath(PluginDir, /*bRefresh*/false);
+	}
+	PluginManager.RefreshPluginsList();
+
+	int32 NumProjectPlugins = 0;
+	for (const TSharedRef<IPlugin>& Plugin : PluginManager.GetDiscoveredPlugins())
+	{
+		if (FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Plugin->GetBaseDir()), ProjectDir))
+		{
+			++NumProjectPlugins;
+		}
+	}
+
+	UE_CLOGF(NumProjectPlugins > 0, LogLocResChunker, Display, "Discovered %d project plugins under '%ls'.", NumProjectPlugins, *ProjectDir);
+	UE_CLOGF(NumProjectPlugins == 0, LogLocResChunker, Warning, "Discovered %d plugin directories under '%ls', but no project plugins found. The chunker will put all text from plugin assets in the catch-all chunk.", PluginDirs.Num(), *ProjectDir);
 }
 
 static int32 RunLocResChunker(const FString& ProjectName)
@@ -182,11 +228,13 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		}
 	}
 
-	// Load config (UProjectPackagingSettings + named-chunk section), discover plugins (needed by FLocalizationChunkDataGenerator) and initialize ICU
+	// Load config (UProjectPackagingSettings + named-chunk section), discover engine plugins and initialize ICU
 	if (int32 PreInitResult = GEngineLoop.PreInit(*PreInitCmdLine))
 	{
 		return PreInitResult;
 	}
+
+	DiscoverProjectPlugins();
 
 	// Ensure the modules whose symbols/CDOs we use are loaded and their UObjects processed
 	FModuleManager& ModuleManager = FModuleManager::Get();
