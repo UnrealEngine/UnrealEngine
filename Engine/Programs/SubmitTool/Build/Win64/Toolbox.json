@@ -1,0 +1,19 @@
+{
+	"installCommand": {
+		"fileName": "cmd.exe",
+		"arguments": [
+			"/d",
+			"/c",
+			"InstallSubmitTool.bat"
+		]
+	},
+	"uninstallCommand": {
+		"fileName": "cmd.exe",
+		"arguments": [
+			"/d",
+			"/c",
+			"InstallSubmitTool.bat",
+			"--uninstall"
+		]
+	}
+}

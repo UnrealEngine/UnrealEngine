@@ -1,0 +1,15 @@
+{
+	"installCommand": {
+		"fileName": "/bin/bash",
+		"arguments": [
+			"InstallSubmitTool.sh"
+		]
+	},
+	"uninstallCommand": {
+		"fileName": "/bin/bash",
+		"arguments": [
+			"InstallSubmitTool.sh",
+			"--uninstall"
+		]
+	}
+}

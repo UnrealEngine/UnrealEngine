@@ -227,7 +227,7 @@ namespace P4VUtils
 			FileReference ExistingCommandPath = new FileReference(CommandElement.InnerText.StripQuoteArgument());
 
 			// if the executables matches this, then we remove it
-			if (ExistingCommandPath.GetFileName() == ExecutableLocation.GetFileName())
+			if (String.Equals(ExistingCommandPath.GetFileName(), ExecutableLocation.GetFileName(), FileReference.Comparison))
 			{
 				return true;
 			}
