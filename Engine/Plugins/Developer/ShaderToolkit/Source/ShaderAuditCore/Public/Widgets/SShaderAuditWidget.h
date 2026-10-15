@@ -11,6 +11,7 @@
 struct FShaderAuditSession;
 class FTabManager;
 class SDockTab;
+class SNasSHKBrowserPanel;
 
 /** Simple multicast event for "sessions changed" notification. */
 DECLARE_MULTICAST_DELEGATE(FOnSessionsChanged);
@@ -54,6 +55,9 @@ public:
 	/** Show (or focus) the embedded SHK browser tab. */
 	SHADERAUDITCORE_API void ShowBrowserTab();
 
+	/** True while browser work, cache ownership, or progress UI is active. */
+	SHADERAUDITCORE_API bool HasWorkInFlight() const;
+
 private:
 	TSharedPtr<FOnSessionsChanged> SessionsChangedEvent;
 	FDelegateHandle SessionsChangedHandle;
@@ -71,6 +75,7 @@ private:
 
 	// Browser tab
 	TWeakPtr<SDockTab> BrowserTab;
+	TWeakPtr<SNasSHKBrowserPanel> BrowserPanel;
 	void SpawnBrowserTab();
 
 

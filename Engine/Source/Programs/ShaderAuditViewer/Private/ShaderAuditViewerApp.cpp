@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ShaderAuditViewer.h"
+#include "ShaderAuditProjectSelection.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
@@ -10,8 +11,11 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SBoxPanel.h"
 #include "DesktopPlatformModule.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "IDesktopPlatform.h"
 #include "ProjectUtilities.h"
+#include "Misc/Parse.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -53,15 +57,53 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 		FEngineLoop::AppExit();
 	};
 
-	UE::ProjectUtilities::ParseProjectDirFromCommandline(ArgC, ArgV);
+	TArray<FString> OriginalArguments;
+	bool bUnattended = false;
+	for (int32 Index = 0; Index < ArgC; ++Index)
+	{
+		OriginalArguments.Add(ArgV[Index]);
+		bUnattended |= OriginalArguments.Last().Equals(TEXT("-unattended"), ESearchCase::IgnoreCase);
+	}
+	// DiscoverStartupProjects runs before PreInit sets the command line. It loads files with FFileHelper, which calls
+	// FCommandLine::Get (via FScopedLoadingState) and that is fatal while the command line is unset.
+	FCommandLine::Set(*FCommandLine::BuildFromArgV(TEXT(""), ArgC, ArgV, TEXT("")));
+	const TArray<FString> Projects = UE::ShaderAudit::DiscoverStartupProjects();
+	FString Project = UE::ShaderAudit::SelectStartupProject(OriginalArguments, Projects, UE::ShaderAudit::ReadRememberedProject());
+	if (!Project.IsEmpty())
+	{
+		// Candidates are already absolute; this resolves a relative command-line project against the shell's directory.
+		Project = FPaths::ConvertRelativePathToFull(FPlatformProcess::GetCurrentWorkingDirectory(), Project);
+	}
+	TArray<FString> StartupArguments = UE::ShaderAudit::BuildProjectArguments(OriginalArguments, Project);
+	TArray<TCHAR*> StartupPointers;
+	for (FString& Argument : StartupArguments)
+	{
+		StartupPointers.Add(Argument.GetCharArray().GetData());
+	}
+	UE::ProjectUtilities::ParseProjectDirFromCommandline(StartupPointers.Num(), StartupPointers.GetData());
 
-	if (int32 Ret = GEngineLoop.PreInit(ArgC, ArgV))
+	if (int32 Ret = GEngineLoop.PreInit(StartupPointers.Num(), StartupPointers.GetData()))
 	{
 		return Ret;
 	}
 
 	ProcessNewlyLoadedUObjects();
 	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
+
+	if (bUnattended && Project.IsEmpty())
+	{
+		UE_LOGF(LogShaderAuditViewer, Error, "Specify a .uproject for unattended startup when project discovery is ambiguous.");
+		return 1;
+	}
+	if (!Project.IsEmpty())
+	{
+		if (!IFileManager::Get().FileExists(*Project))
+		{
+			UE_LOGF(LogShaderAuditViewer, Error, "Project file '%ls' does not exist.", *Project);
+			return 1;
+		}
+		UE::ShaderAudit::RememberProject(Project);
+	}
 
 	FSlateApplication::InitializeAsStandaloneApplication(GetStandardStandaloneRenderer());
 	FSlateApplication::InitHighDPI(true);
@@ -73,6 +115,13 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 
 	// Load ToolWidgets module so FDialogCommands is registered (needed by SCustomDialog)
 	FModuleManager::Get().LoadModule("ToolWidgets");
+	if (Project.IsEmpty())
+	{
+		const bool bRestarted = UE::ShaderAudit::PickProjectAndRelaunch(Projects, OriginalArguments);
+		FCoreDelegates::OnExit.Broadcast();
+		FSlateApplication::Shutdown();
+		return bRestarted ? 0 : 1;
+	}
 
 	// --- Shared app state ---
 	TArray<TSharedPtr<FShaderAuditSession>>& Sessions = FShaderAuditSession::GetSessions();
@@ -96,7 +145,7 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 	MenuBarBuilder.AddPullDownMenu(
 		LOCTEXT("FileMenu", "File"),
 		LOCTEXT("FileMenuTooltip", "Open and manage SHK files"),
-		FNewMenuDelegate::CreateLambda([&](FMenuBuilder& Builder)
+		FNewMenuDelegate::CreateLambda([&AuditWidget, OriginalArguments](FMenuBuilder& Builder)
 		{
 			Builder.AddMenuEntry(
 				LOCTEXT("OpenSHK_Label", "Open SHK..."),
@@ -112,6 +161,26 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 			);
 
 			Builder.AddSeparator();
+
+			Builder.AddMenuEntry(
+				LOCTEXT("ChangeProject_Label", "Change Project..."),
+				LOCTEXT("ChangeProject_Tooltip", "Close sessions and restart the viewer with another project."),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([&AuditWidget, OriginalArguments]()
+					{
+						if (AuditWidget.IsValid() && !AuditWidget->HasWorkInFlight()
+							&& UE::ShaderAudit::PickProjectAndRelaunch(UE::ShaderAudit::DiscoverStartupProjects(), OriginalArguments, true))
+						{
+							// The new process is already running; close this one.
+							RequestEngineExit(TEXT("Changing project"));
+						}
+					}),
+					FCanExecuteAction::CreateLambda([&AuditWidget]()
+					{
+						return AuditWidget.IsValid() && !AuditWidget->HasWorkInFlight();
+					}))
+			);
 
 			Builder.AddMenuEntry(
 				LOCTEXT("Exit_Label", "Exit"),

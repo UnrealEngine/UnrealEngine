@@ -6,6 +6,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "Misc/App.h"
 #include "Misc/Paths.h"
+#include "ShaderAuditProgress.h"
 #include "ShaderAuditSession.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SButton.h"
@@ -160,7 +161,7 @@ void SShaderAuditWidget::SpawnBrowserTab()
 		.TabRole(ETabRole::DocumentTab)
 		.Label(FText::FromString(TabLabel))
 		[
-			SNew(SNasSHKBrowserPanel)
+			SAssignNew(BrowserPanel, SNasSHKBrowserPanel)
 				.OnSessionsLoaded(FOnSessionsLoaded::CreateLambda([this]()
 				{
 					HandleSessionsChanged();
@@ -174,6 +175,13 @@ void SShaderAuditWidget::SpawnBrowserTab()
 void SShaderAuditWidget::ShowBrowserTab()
 {
 	SpawnBrowserTab();
+}
+
+bool SShaderAuditWidget::HasWorkInFlight() const
+{
+	const TSharedPtr<SNasSHKBrowserPanel> Panel = BrowserPanel.Pin();
+	return (Panel.IsValid() && Panel->HasWorkInFlight())
+		|| FScopedProgressTask::IsAnyActive();
 }
 
 void SShaderAuditWidget::HandleSessionsChanged()
