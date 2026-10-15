@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "MVVMBlueprintView.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
+#include "Types/MVVMConditionOperation.h"
 #include "Types/MVVMConversionFunctionValue.h"
 #include "Types/MVVMFieldVariant.h"
 #include "UObject/UnrealType.h"
@@ -59,6 +60,45 @@ struct FMVVMViewEventBindingDescription
 	/* Whether the event binding is enabled. */
 	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
 	bool bEnabled = false;
+};
+
+/* Information about an existing MVVM View condition. */
+USTRUCT(BlueprintType)
+struct FMVVMViewConditionDescription
+{
+	GENERATED_BODY()
+
+	/* The underlying condition object. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	TObjectPtr<UMVVMBlueprintViewCondition> Condition;
+
+	/* Display path of the compared source, prefixed with its context's name (e.g. "MyViewModel.Health"). */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString SourcePath;
+
+	/* Display path of the destination called or set when the condition is true, prefixed with its context's name (e.g. "MyImage.SetOpacity"). */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FString DestinationPath;
+
+	/* The comparison applied to the source value. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	EMVVMConditionOperation Operation = EMVVMConditionOperation::Equal;
+
+	/* Value the source is compared against; the lower bound of a Between operation. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	float Value = 0.0f;
+
+	/* Upper bound of a Between operation. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	float MaxValue = 0.0f;
+
+	/* Errors of the condition from the last compile of the widget blueprint. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	TArray<FString> CompileErrors;
+
+	/* Warnings of the condition from the last compile of the widget blueprint. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	TArray<FString> CompileWarnings;
 };
 
 USTRUCT(BlueprintType)
@@ -320,6 +360,8 @@ struct FMVVMBindingConversionResult
 	    a conversion function when types don't match.
 	  - Create event bindings from widget multicast delegates to ViewModel
 	    handlers, and enumerate the events available to bind.
+	  - Create, list, and remove conditions that run a destination when a source
+	    value compares true against a constant, and change their comparison.
 	  - Repair MVVM state on a WidgetBlueprint by regenerating its binding graphs
 	    to match the stored binding data.
 */
@@ -576,6 +618,66 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static TArray<FString> ListWidgetViewEvents(UWidgetBlueprint* WidgetBlueprint);
+
+	/*
+	Adds a condition to the WidgetBlueprint's View: when the source value changes and compares true against Value (Value to
+	MaxValue for a Between operation), the destination is called or set. The widget blueprint is then compiled; compile
+	errors do not fail the call and are reported in the condition's CompileErrors. Not supported during PIE.
+
+	Values are compared as 32-bit floats. A destination function is called with default parameter values, and a destination
+	property is set to its type's default value, not to the source value.
+
+	@param WidgetBlueprint - WidgetBlueprint to use
+	@param SourceContext - Object that contains the source property.
+		Can be the following:
+		- UClass: source property is from a widget blueprint's ViewModel
+		- Null: source property is from the widget blueprint
+	@param SourcePropertyPath - Property or getter to compare. Contains a dot '.' separated path to the field (path.SubField). Must be a bool, uint8 (not an enum), int32, int64, float or double. Case-sensitive
+	@param DestinationContext - Object that contains the destination.
+		Can be the following:
+		- UWidget: destination is on a widget in the widget blueprint's widgettree
+		- UClass: destination is on a widget blueprint's ViewModel
+		- Null: destination is on the widget blueprint
+	@param DestinationPropertyPath - Function to call or property to set when the condition is true. Contains a dot '.' separated path to the field (path.SubField)
+	@param Operation - Comparison of the source value against Value
+	@param Value - Value the source is compared against; the lower bound of a Between operation
+	@param MaxValue - Upper bound of a Between operation
+	@return The new condition
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
+	static UMVVMBlueprintViewCondition* AddViewCondition(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath, EMVVMConditionOperation Operation, float Value, float MaxValue = 0.0f);
+
+	/*
+	List all conditions on the WidgetBlueprint's View.
+
+	@param WidgetBlueprint - WidgetBlueprint to use
+	@return A description of every condition on the Blueprint
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
+	static TArray<FMVVMViewConditionDescription> ListViewConditions(UWidgetBlueprint* WidgetBlueprint);
+
+	/*
+	Sets the comparison of an existing condition, then compiles the widget blueprint; compile errors do not fail the call
+	and are reported in the condition's CompileErrors. Not supported during PIE.
+
+	@param WidgetBlueprint - WidgetBlueprint to use
+	@param Condition - Condition to change
+	@param Operation - New comparison of the source value against Value
+	@param Value - New value the source is compared against; the lower bound of a Between operation
+	@param MaxValue - New upper bound of a Between operation
+	@return true if the operation was applied, false on failure
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
+	static bool SetViewConditionOperation(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintViewCondition* Condition, EMVVMConditionOperation Operation, float Value, float MaxValue = 0.0f);
+
+	/*
+	Removes a condition from the WidgetBlueprint's View. Not supported during PIE.
+
+	@param WidgetBlueprint - WidgetBlueprint to use
+	@param Condition - Condition to remove
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
+	static void RemoveViewCondition(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintViewCondition* Condition);
 
 	/*
 	Turns the View Bindings design-time preview on or off for a WidgetBlueprint, exactly like the

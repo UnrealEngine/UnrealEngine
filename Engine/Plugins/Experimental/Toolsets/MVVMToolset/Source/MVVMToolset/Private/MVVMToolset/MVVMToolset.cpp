@@ -27,6 +27,7 @@
 #include "Templates/ValueOrError.h"
 #include "ScopedTransaction.h"
 #include "MVVMBlueprintViewEvent.h"
+#include "MVVMBlueprintViewCondition.h"
 #include "MVVMBlueprintViewConversionFunction.h"
 #include "MVVMBlueprintViewEvent.h"
 #include "MVVMEditorSubsystem.h"
@@ -34,6 +35,7 @@
 #include "MVVMViewModelBase.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
 #include "Types/MVVMAvailableBinding.h"
+#include "Types/MVVMConditionOperation.h"
 #include "Types/MVVMFieldVariant.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/Package.h"
@@ -221,6 +223,20 @@ namespace
 			CppType.Append(InnerType);
 		}
 		return CppType;
+	}
+
+	// The source types a condition's Value pin links to.
+	bool IsSupportedConditionSourceType(const FProperty* Property)
+	{
+		if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
+		{
+			return ByteProperty->Enum == nullptr;
+		}
+		return CastField<FBoolProperty>(Property) != nullptr
+			|| CastField<FIntProperty>(Property) != nullptr
+			|| CastField<FInt64Property>(Property) != nullptr
+			|| CastField<FFloatProperty>(Property) != nullptr
+			|| CastField<FDoubleProperty>(Property) != nullptr;
 	}
 }
 
@@ -1384,6 +1400,219 @@ TArray<FString> UMVVMToolset::ListWidgetViewEvents(UWidgetBlueprint* WidgetBluep
 	}
 
 	return OutEventProperties;
+}
+
+UMVVMBlueprintViewCondition* UMVVMToolset::AddViewCondition(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath, EMVVMConditionOperation Operation, float Value, float MaxValue)
+{
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to add view condition. Invalid widget blueprint."));
+		return nullptr;
+	}
+
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddViewCondition: Not supported during PIE."));
+		return nullptr;
+	}
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to add view condition. UMVVMEditorSubsystem not loaded."));
+		return nullptr;
+	}
+
+	if (!NormalizeViewModelContext(SourceContext, TEXT("AddViewCondition")) || !NormalizeViewModelContext(DestinationContext, TEXT("AddViewCondition")))
+	{
+		return nullptr;
+	}
+
+	if (!EnsureViewModelCompiled(SourceContext, TEXT("AddViewCondition")) || !EnsureViewModelCompiled(DestinationContext, TEXT("AddViewCondition")))
+	{
+		return nullptr;
+	}
+
+	FString Error;
+	const FMVVMBlueprintPropertyPath SourcePath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, SourceContext, SourcePropertyPath, Error);
+	if (!SourcePath.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add view condition. Invalid SourcePropertyPath. Reason: %s"), *Error));
+		return nullptr;
+	}
+
+	const FMVVMBlueprintPropertyPath DestinationPath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, DestinationContext, DestinationPropertyPath, Error);
+	if (!DestinationPath.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add view condition. Invalid DestinationPropertyPath. Reason: %s"), *Error));
+		return nullptr;
+	}
+
+	// The compiler leaves a source of any other type unlinked without an error, and the condition then compares against 0.
+	const TArray<UE::MVVM::FMVVMConstFieldVariant> SourceFields = SourcePath.GetCompleteFields(WidgetBlueprint);
+	const FProperty* SourceProperty = nullptr;
+	if (!SourceFields.IsEmpty())
+	{
+		const TValueOrError<const FProperty*, FText> SourceType = UE::MVVM::BindingHelper::TryGetPropertyTypeForSourceBinding(SourceFields.Last());
+		SourceProperty = SourceType.HasValue() ? SourceType.GetValue() : nullptr;
+	}
+	if (!IsSupportedConditionSourceType(SourceProperty))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add view condition. Source '%s' is of type '%s'. Supported source types: bool, uint8 (not an enum), int32, int64, float and double."),
+			*SourcePropertyPath, SourceProperty != nullptr ? *GetFullCPPTypeName(SourceProperty) : TEXT("unknown")));
+		return nullptr;
+	}
+
+	UMVVMBlueprintViewCondition* Condition = nullptr;
+	{
+		// The subsystem calls below each open their own transaction. Group them so the condition is added with a single undo step.
+		FScopedTransaction Transaction(NSLOCTEXT("MVVMToolset", "AddViewCondition", "MVVM Add Condition"));
+
+		Condition = MVVMEditorSubsystem->AddCondition(WidgetBlueprint);
+		if (Condition == nullptr)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to add view condition. Condition bindings are not allowed in this project (MVVM developer setting bAllowConditionBinding)."));
+			return nullptr;
+		}
+
+		// Source before destination: once the destination is set, setting the source recompiles the skeleton while the
+		// source path is still empty, which logs "The condition path is invalid.".
+		MVVMEditorSubsystem->SetConditionPath(Condition, SourcePath, false);
+		MVVMEditorSubsystem->SetConditionDestinationPath(Condition, DestinationPath);
+		MVVMEditorSubsystem->SetConditionOperation(Condition, Operation);
+		MVVMEditorSubsystem->SetConditionOperationValue(Condition, Value);
+		MVVMEditorSubsystem->SetConditionOperationMaxValue(Condition, MaxValue);
+	}
+
+	// Fills the condition's compilation messages that ListViewConditions reports.
+	FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+	return Condition;
+}
+
+TArray<FMVVMViewConditionDescription> UMVVMToolset::ListViewConditions(UWidgetBlueprint* WidgetBlueprint)
+{
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to list view conditions. Invalid widget blueprint."));
+		return TArray<FMVVMViewConditionDescription>();
+	}
+
+	const UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to list view conditions for widget '%s'. UMVVMEditorSubsystem not loaded."), *WidgetBlueprint->GetPathName()));
+		return TArray<FMVVMViewConditionDescription>();
+	}
+
+	// GetView, not GetWidgetView: listing must not create a View.
+	const UMVVMBlueprintView* View = MVVMEditorSubsystem->GetView(WidgetBlueprint);
+	if (View == nullptr)
+	{
+		return TArray<FMVVMViewConditionDescription>();
+	}
+
+	TArray<FMVVMViewConditionDescription> Results;
+	for (UMVVMBlueprintViewCondition* Condition : View->GetConditions())
+	{
+		if (!IsValid(Condition))
+		{
+			continue;
+		}
+
+		FMVVMViewConditionDescription& Description = Results.Emplace_GetRef();
+		Description.Condition = Condition;
+		Description.SourcePath = Condition->GetConditionPath().ToString(WidgetBlueprint, false, false);
+		Description.DestinationPath = Condition->GetDestinationPath().ToString(WidgetBlueprint, false, false);
+		Description.Operation = Condition->GetOperation();
+		Description.Value = Condition->GetOperationValue();
+		Description.MaxValue = Condition->GetOperationMaxValue();
+
+		// The compiler appends a condition's messages on every compile without clearing them first.
+		for (const FText& Message : Condition->GetCompilationMessages(UMVVMBlueprintViewCondition::EMessageType::Error))
+		{
+			Description.CompileErrors.AddUnique(Message.ToString());
+		}
+		for (const FText& Message : Condition->GetCompilationMessages(UMVVMBlueprintViewCondition::EMessageType::Warning))
+		{
+			Description.CompileWarnings.AddUnique(Message.ToString());
+		}
+	}
+
+	return Results;
+}
+
+bool UMVVMToolset::SetViewConditionOperation(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintViewCondition* Condition, EMVVMConditionOperation Operation, float Value, float MaxValue)
+{
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to set view condition operation. Invalid widget blueprint."));
+		return false;
+	}
+
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetViewConditionOperation: Not supported during PIE."));
+		return false;
+	}
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to set view condition operation. UMVVMEditorSubsystem not loaded."));
+		return false;
+	}
+
+	const UMVVMBlueprintView* View = MVVMEditorSubsystem->GetView(WidgetBlueprint);
+	if (View == nullptr || !View->GetConditions().Contains(Condition))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to set view condition operation. Condition '%s' is not in the MVVM View of widget '%s'."), *GetPathNameSafe(Condition), *WidgetBlueprint->GetPathName()));
+		return false;
+	}
+
+	{
+		FScopedTransaction Transaction(NSLOCTEXT("MVVMToolset", "SetViewConditionOperation", "MVVM Set Condition Operation"));
+		MVVMEditorSubsystem->SetConditionOperation(Condition, Operation);
+		MVVMEditorSubsystem->SetConditionOperationValue(Condition, Value);
+		MVVMEditorSubsystem->SetConditionOperationMaxValue(Condition, MaxValue);
+	}
+
+	FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+	return true;
+}
+
+void UMVVMToolset::RemoveViewCondition(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintViewCondition* Condition)
+{
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to remove view condition. Invalid widget blueprint."));
+		return;
+	}
+
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveViewCondition: Not supported during PIE."));
+		return;
+	}
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to remove view condition. UMVVMEditorSubsystem not loaded."));
+		return;
+	}
+
+	const UMVVMBlueprintView* View = MVVMEditorSubsystem->GetView(WidgetBlueprint);
+	if (View == nullptr || !View->GetConditions().Contains(Condition))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to remove view condition. Condition '%s' is not in the MVVM View of widget '%s'."), *GetPathNameSafe(Condition), *WidgetBlueprint->GetPathName()));
+		return;
+	}
+
+	MVVMEditorSubsystem->RemoveCondition(WidgetBlueprint, Condition);
+	if (View->GetConditions().Contains(Condition))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to remove view condition due to an unknown reason."));
+	}
 }
 
 bool UMVVMToolset::SetWidgetPreviewActive(UWidgetBlueprint* WidgetBlueprint, bool bActive)

@@ -4,9 +4,12 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Image.h"
+#include "EdGraphSchema_K2.h"
 #include "Editor.h"
 #include "GameFramework/Actor.h"
 #include "MVVMBlueprintViewBinding.h"
+#include "MVVMBlueprintViewCondition.h"
+#include "MVVMDeveloperProjectSettings.h"
 #include "MVVMEditorSubsystem.h"
 #include "MVVMTestFlags.h"
 #include "MVVMTestFixtures.h"
@@ -15,6 +18,7 @@
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "Serialization/ObjectWriter.h"
 #include "UObject/Package.h"
+#include "Types/MVVMConditionOperation.h"
 #include "WidgetBlueprint.h"
 
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -1946,6 +1950,197 @@ void FMVVMTest_Errors::Define()
 			UMVVMToolset::SetWidgetViewConfig(nullptr, Config);
 		});
 		TestFalse(TEXT("Exception on null widget"), Handler->GetException().IsEmpty());
+	});
+}
+
+// ============================================================================
+// Condition Tests
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FMVVMTest_Conditions,
+	"AIAssistant.Toolsets.MVVM.Conditions", MVVMToolSetTest::Flags)
+	TUniquePtr<FTestAssetSandbox> Sandbox;
+	int32 TestCounter = 0;
+	bool bAllowConditionBindingBefore = true;
+	TUniquePtr<UE::ToolsetRegistry::FToolCallExceptionHandler> Handler;
+	// Img (the root widget) and the variables bFlag (bool) and Label (string), compiled.
+	UWidgetBlueprint* WidgetBlueprint = nullptr;
+	UWidget* Img = nullptr;
+
+	UMVVMBlueprintViewCondition* AddFlagCondition()
+	{
+		UMVVMBlueprintViewCondition* Condition = nullptr;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Condition = UMVVMToolset::AddViewCondition(WidgetBlueprint, nullptr, TEXT("bFlag"), Img, TEXT("SetOpacity"), EMVVMConditionOperation::Equal, 1.0f);
+		});
+		return Condition;
+	}
+END_DEFINE_SPEC(FMVVMTest_Conditions)
+
+void FMVVMTest_Conditions::Define()
+{
+	BeforeAll([this]()
+	{
+		Sandbox = MakeUnique<FTestAssetSandbox>(TEXT("MVVMToolSetTest"));
+	});
+
+	AfterAll([this]()
+	{
+		Sandbox.Reset();
+	});
+
+	BeforeEach([this]()
+	{
+		Handler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+		bAllowConditionBindingBefore = GetDefault<UMVVMDeveloperProjectSettings>()->bAllowConditionBinding;
+		GetMutableDefault<UMVVMDeveloperProjectSettings>()->bAllowConditionBinding = true;
+
+		WidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), FString::Printf(TEXT("WWidgetBlueprint_Conditions_%d"), TestCounter++));
+		if (!IsValid(WidgetBlueprint))
+		{
+			return;
+		}
+
+		Img = WidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
+		WidgetBlueprint->WidgetTree->RootWidget = Img;
+
+		FEdGraphPinType BoolType;
+		BoolType.PinCategory = UEdGraphSchema_K2::PC_Boolean;
+		FBlueprintEditorUtils::AddMemberVariable(WidgetBlueprint, TEXT("bFlag"), BoolType);
+		FEdGraphPinType StringType;
+		StringType.PinCategory = UEdGraphSchema_K2::PC_String;
+		FBlueprintEditorUtils::AddMemberVariable(WidgetBlueprint, TEXT("Label"), StringType);
+		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+	});
+
+	AfterEach([this]()
+	{
+		GetMutableDefault<UMVVMDeveloperProjectSettings>()->bAllowConditionBinding = bAllowConditionBindingBefore;
+		Handler.Reset();
+		WidgetBlueprint = nullptr;
+		Img = nullptr;
+	});
+
+	It("AddViewCondition adds a condition visible via ListViewConditions, undone in one step", [this]()
+	{
+		if (!TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint))
+		{
+			return;
+		}
+
+		UMVVMBlueprintViewCondition* Condition = AddFlagCondition();
+		TestTrue(TEXT("Add raised no error"), Handler->GetException().IsEmpty());
+		TestNotNull(TEXT("Add returns the condition"), Condition);
+
+		const TArray<FMVVMViewConditionDescription> Descriptions = UMVVMToolset::ListViewConditions(WidgetBlueprint);
+		if (TestEqual(TEXT("One condition listed"), Descriptions.Num(), 1))
+		{
+			TestTrue(TEXT("Listed condition"), Descriptions[0].Condition == Condition);
+			TestEqual(TEXT("Source path"), Descriptions[0].SourcePath, WidgetBlueprint->GetName() + TEXT(".bFlag"));
+			TestEqual(TEXT("Destination path"), Descriptions[0].DestinationPath, FString(TEXT("Img.SetOpacity")));
+			TestTrue(TEXT("Operation"), Descriptions[0].Operation == EMVVMConditionOperation::Equal);
+			TestEqual(TEXT("Value"), Descriptions[0].Value, 1.0f);
+			TestEqual(TEXT("No compile errors"), FString::Join(Descriptions[0].CompileErrors, TEXT(" ")), FString());
+		}
+		TestTrue(TEXT("Widget blueprint compiles"), WidgetBlueprint->Status != BS_Error);
+
+		GEditor->UndoTransaction();
+		TestEqual(TEXT("Undo removed the condition"), UMVVMToolset::ListViewConditions(WidgetBlueprint).Num(), 0);
+	});
+
+	It("SetViewConditionOperation changes the comparison of a condition", [this]()
+	{
+		if (!TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint))
+		{
+			return;
+		}
+
+		UMVVMBlueprintViewCondition* Condition = AddFlagCondition();
+		bool bSet = false;
+		Handler->CaptureErrorsIn([&]()
+		{
+			bSet = UMVVMToolset::SetViewConditionOperation(WidgetBlueprint, Condition, EMVVMConditionOperation::BetweenInclusive, 2.0f, 5.0f);
+		});
+		TestTrue(TEXT("Set raised no error"), Handler->GetException().IsEmpty());
+		TestTrue(TEXT("Set returns true"), bSet);
+		TestTrue(TEXT("Operation"), Condition->GetOperation() == EMVVMConditionOperation::BetweenInclusive);
+		TestEqual(TEXT("Value"), Condition->GetOperationValue(), 2.0f);
+		TestEqual(TEXT("MaxValue"), Condition->GetOperationMaxValue(), 5.0f);
+	});
+
+	It("RemoveViewCondition removes the condition", [this]()
+	{
+		if (!TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint))
+		{
+			return;
+		}
+
+		UMVVMBlueprintViewCondition* Condition = AddFlagCondition();
+		Handler->CaptureErrorsIn([&]()
+		{
+			UMVVMToolset::RemoveViewCondition(WidgetBlueprint, Condition);
+		});
+		TestTrue(TEXT("Remove raised no error"), Handler->GetException().IsEmpty());
+		TestEqual(TEXT("No condition listed"), UMVVMToolset::ListViewConditions(WidgetBlueprint).Num(), 0);
+	});
+
+	It("AddViewCondition with an unsupported source type returns null and adds no condition", [this]()
+	{
+		AddExpectedError(TEXT("Failed to add view condition"), EAutomationExpectedErrorFlags::Contains, -1);
+		if (!TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint))
+		{
+			return;
+		}
+
+		UMVVMBlueprintViewCondition* Condition = nullptr;
+		Handler->CaptureErrorsIn([&]()
+		{
+			Condition = UMVVMToolset::AddViewCondition(WidgetBlueprint, nullptr, TEXT("Label"), Img, TEXT("SetOpacity"), EMVVMConditionOperation::Equal, 1.0f);
+		});
+		TestNull(TEXT("Add returns null"), Condition);
+		TestTrue(TEXT("Error names the supported types"), Handler->GetException().Contains(TEXT("Supported source types")));
+		TestEqual(TEXT("No condition listed"), UMVVMToolset::ListViewConditions(WidgetBlueprint).Num(), 0);
+	});
+
+	It("AddViewCondition while condition bindings are disabled returns null", [this]()
+	{
+		AddExpectedError(TEXT("Failed to add view condition"), EAutomationExpectedErrorFlags::Contains, -1);
+		if (!TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint))
+		{
+			return;
+		}
+
+		GetMutableDefault<UMVVMDeveloperProjectSettings>()->bAllowConditionBinding = false;
+		TestNull(TEXT("Add returns null"), AddFlagCondition());
+		TestTrue(TEXT("Error names the setting"), Handler->GetException().Contains(TEXT("bAllowConditionBinding")));
+	});
+
+	It("SetViewConditionOperation and RemoveViewCondition with a removed condition raise an error", [this]()
+	{
+		AddExpectedError(TEXT("view condition"), EAutomationExpectedErrorFlags::Contains, -1);
+		if (!TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint))
+		{
+			return;
+		}
+
+		UMVVMBlueprintViewCondition* Condition = AddFlagCondition();
+		UMVVMToolset::RemoveViewCondition(WidgetBlueprint, Condition);
+
+		bool bSet = true;
+		Handler->CaptureErrorsIn([&]()
+		{
+			bSet = UMVVMToolset::SetViewConditionOperation(WidgetBlueprint, Condition, EMVVMConditionOperation::NotEqual, 0.0f);
+		});
+		TestFalse(TEXT("Set returns false"), bSet);
+		TestTrue(TEXT("Set error"), Handler->GetException().Contains(TEXT("is not in the MVVM View")));
+
+		Handler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+		Handler->CaptureErrorsIn([&]()
+		{
+			UMVVMToolset::RemoveViewCondition(WidgetBlueprint, Condition);
+		});
+		TestTrue(TEXT("Remove error"), Handler->GetException().Contains(TEXT("is not in the MVVM View")));
 	});
 }
 
