@@ -9,6 +9,12 @@
 #include "Param/ParamType.h"
 #include "Param/ParamCompatibility.h"
 
+#if WITH_EDITOR
+#include "RigVMModel/RigVMController.h"
+#include "RigVMModel/RigVMPin.h"
+#include "StructUtils/PropertyBag.h"
+#endif
+
 namespace UE::UAF
 {
 
@@ -391,6 +397,22 @@ FName FParamUtils::LocatorToName(const FUniversalObjectLocator& InLocator)
 	ensure(StringBuilder.Len() < NAME_SIZE);
 	return FName(StringBuilder.ToView());
 }
+
+#if WITH_EDITOR
+void FParamUtils::AddOutputPinsFromDescs(TConstArrayView<FPropertyBagPropertyDesc> InDescs, URigVMController* InController, int32 InParentPinIndex, FRigVMPinInfoArray& OutPinArray)
+{
+	// Build a transient PropertyBag and emit it as Output sub-pins
+	FInstancedPropertyBag Defaults;
+	Defaults.AddProperties(InDescs);
+
+	const TFunction<ERigVMPinDefaultValueType(const FName&)> DefaultValueTypeGetter = [](const FName& InPropertyName)
+	{
+		return ERigVMPinDefaultValueType::AutoDetect;
+	};
+
+	OutPinArray.AddPins(const_cast<UPropertyBag*>(Defaults.GetPropertyBagStruct()), InController, ERigVMPinDirection::Output, InParentPinIndex, DefaultValueTypeGetter, Defaults.GetValue().GetMemory(), true);
+}
+#endif
 
 
 }

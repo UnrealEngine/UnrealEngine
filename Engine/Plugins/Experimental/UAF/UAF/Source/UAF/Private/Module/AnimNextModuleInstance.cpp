@@ -707,11 +707,12 @@ void FAnimNextModuleInstance::RunScriptEvent(const UE::UAF::FScriptEvent& InEven
 	}
 }
 
-void FAnimNextModuleInstance::RunScriptEventByName(FName InEventName, float InDeltaTime)
+void FAnimNextModuleInstance::RunScriptEventByName(FName InEventName, float InDeltaTime, const FInstancedPropertyBag* InEventArguments)
 {
 	if (FUAFScriptComponent* ScriptComponent = TryGetComponent<FUAFScriptComponent>())
 	{
 		FAnimNextModuleContextData ContextData(*this, InEventName, InDeltaTime);
+		ContextData.SetEventArguments(InEventArguments);
 		ScriptComponent->CallEventByName(ContextData);
 	}
 }

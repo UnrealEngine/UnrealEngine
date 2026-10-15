@@ -17,6 +17,7 @@
 
 struct FUAFSystemFactoryAsset;
 struct FUAFBoneTransformLabelBinding;
+struct FInstancedPropertyBag;
 
 namespace UE::Workspace
 {
@@ -224,6 +225,17 @@ public:
 	// Find the tick function for the specified event
 	// @param	InEventName			The event associated to the wanted tick function
 	UAF_API const FTickFunction* FindTickFunction(FName InEventName) const;
+
+	// Run any event of the system by name in place, including User Defined Events, which do not tick
+	// Not thread safe: the caller must make sure the system's events are not running; see FSystemReference::RunEventByName_ThreadUnsafe
+	// @param	InEventName			The event to run. Logs a warning if the system has no such event
+	// @param	InDeltaTime			The delta time to run the event with
+	// @return true if the event ran
+	UAF_API bool RunEventByName_ThreadUnsafe(FName InEventName, float InDeltaTime);
+
+	// Same as above, for events that declare parameters; see FSystemReference::RunEventByName_ThreadUnsafe
+	// @param	InArguments			Values for the event's parameters, matched by name
+	UAF_API bool RunEventByName_ThreadUnsafe(FName InEventName, float InDeltaTime, const FInstancedPropertyBag& InArguments);
 
 	// Add a prerequisite tick function dependency to the specified event
 	// @param	InObject			The object that owns the tick function

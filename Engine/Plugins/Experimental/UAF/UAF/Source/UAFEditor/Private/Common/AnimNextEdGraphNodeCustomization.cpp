@@ -2,6 +2,8 @@
 
 #include "Common/AnimNextEdGraphNodeCustomization.h"
 
+#include "Common/UAFEventParametersLayout.h"
+
 #include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
 #include "AnimNextEdGraphNode.h"
@@ -79,7 +81,18 @@ void FAnimNextEdGraphNodeCustomization::CustomizeObjects(IDetailLayoutBuilder& D
 			continue;
 		}
 
-		if (ModelNode->GetTraitNames().Num() > 0)
+		// A User Defined Event is shown like any other RigVM node, pins as properties, even though it has traits: its Event Parameters
+		// trait is edited through the Inputs category added here (and its pin skipped below), and any other trait shows through its pin
+		const bool bIsEventNode = FEventParametersLayout::IsEventNode(ModelNode);
+		if (bIsEventNode && NumNodes == 1)
+		{
+			if (URigVMController* EventController = EdGraphNode->GetController())
+			{
+				FEventParametersLayout::AddCategory(DetailBuilder, ModelNode, EventController);
+			}
+		}
+
+		if (ModelNode->GetTraitNames().Num() > 0 && !bIsEventNode)
 		{
 			RigVMGraphDetailCustomizationImpl.Reset();
 			GenerateTraitData(EdGraphNode, CategoryDetailsData);
@@ -369,7 +382,9 @@ void FAnimNextEdGraphNodeCustomization::GenerateRigVMData(UAnimNextEdGraphNode* 
 		// First, obtain the pins to display
 		for (URigVMPin* Pin : ModelPins)
 		{
-			if (Pin->IsExecuteContext())
+			// The event parameters trait has its own editor, so its pin isn't shown as a property
+			const bool bIsEventParametersTraitPin = Pin->IsTraitPin() && Pin->GetScriptStruct() == FRigVMTrait_UAFEventParameters::StaticStruct();
+			if (Pin->IsExecuteContext() || bIsEventParametersTraitPin)
 			{
 				continue;
 			}

@@ -12,7 +12,9 @@
 #include "HAL/IConsoleManager.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CoreDelegates.h"
+#include "RigVMCore/RigVM.h"
 #include "Graph/UAFSystemOutputComponent.h"
+#include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/ModuleTaskContext.h"
 #include "Module/ModuleTickFunction.h"
@@ -654,6 +656,42 @@ void FSystemReference::RunEvent(FName InEventName, float InDeltaTime) const
 	}
 
 	TickFunction->Run(InDeltaTime);
+}
+
+bool FSystemReference::RunEventByName_ThreadUnsafe(FName InEventName, float InDeltaTime) const
+{
+	return RunEventByName_Internal(InEventName, InDeltaTime, nullptr);
+}
+
+bool FSystemReference::RunEventByName_ThreadUnsafe(FName InEventName, float InDeltaTime, const FInstancedPropertyBag& InArguments) const
+{
+	return RunEventByName_Internal(InEventName, InDeltaTime, &InArguments);
+}
+
+bool FSystemReference::RunEventByName_Internal(FName InEventName, float InDeltaTime, const FInstancedPropertyBag* InArguments) const
+{
+	using namespace UE::UAF;
+	if (!IsValid())
+	{
+		UE_LOGFMT(LogAnimation, Warning, "RunEventByName_ThreadUnsafe: Invalid system handle");
+		return false;
+	}
+
+	if (Ptr->InitState < FAnimNextModuleInstance::EInitState::FirstUpdate)
+	{
+		return false;
+	}
+
+	const UUAFSystem* System = Ptr->GetSystem();
+	const URigVM* VM = System != nullptr ? System->GetRigVM() : nullptr;
+	if (VM == nullptr || !VM->ContainsEntry(InEventName))
+	{
+		UE_LOGFMT(LogAnimation, Warning, "RunEventByName_ThreadUnsafe: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, Ptr->GetAssetName());
+		return false;
+	}
+
+	Ptr->RunScriptEventByName(InEventName, InDeltaTime, InArguments);
+	return true;
 }
 
 #if WITH_EDITOR

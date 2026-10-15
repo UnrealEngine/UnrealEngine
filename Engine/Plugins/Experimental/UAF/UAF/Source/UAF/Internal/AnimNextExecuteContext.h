@@ -63,6 +63,13 @@ struct FAnimNextExecuteContext : public FRigVMExecuteContext
 		return ContextData.Get<ContextType>();
 	}
 
+	// Get the context data as the specified type, or nullptr if it is not of (or derived from) that type
+	template<typename ContextType>
+	const ContextType* GetContextDataPtr() const
+	{
+		return ContextData.GetPtr<ContextType>();
+	}
+
 protected:
 	// Setup the context data to the specified type
 	void SetContextData(TConstStructView<FUAFScriptContextData> InContextData)

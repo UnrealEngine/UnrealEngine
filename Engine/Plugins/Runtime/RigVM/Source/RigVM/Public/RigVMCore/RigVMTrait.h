@@ -14,6 +14,9 @@ class URigVMNode;
 
 #endif
 
+class FRigVMTraitScope;
+struct FRigVMExecuteContext;
+
 /**
  * The base class for all RigVM traits.
  */
@@ -53,6 +56,14 @@ public:
 	virtual ERigVMPinDirection GetPreferredDirection() const { return ERigVMPinDirection::Input; }
 
 	virtual UScriptStruct* GetTraitSharedDataStruct() const { return nullptr; }
+
+#endif
+
+	// Called when the event unit this trait is attached to starts executing (e.g. User Defined Event), so the trait can write
+	// values into its programmatic output pins before the rest of the event reads them
+	virtual void OnEventExecute(const FRigVMExecuteContext& InContext, const FRigVMTraitScope& InTraitScope) const {}
+
+#if WITH_EDITOR
 
 	virtual bool ShouldCreatePinForProperty(const FProperty* InProperty) const override
 	{

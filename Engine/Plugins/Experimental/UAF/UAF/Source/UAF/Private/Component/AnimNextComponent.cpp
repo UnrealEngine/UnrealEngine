@@ -712,6 +712,16 @@ const FTickFunction* UUAFComponent::FindTickFunction(FName InEventName) const
 	return SystemReference.FindTickFunction(InEventName);
 }
 
+bool UUAFComponent::RunEventByName_ThreadUnsafe(FName InEventName, float InDeltaTime)
+{
+	return SystemReference.RunEventByName_ThreadUnsafe(InEventName, InDeltaTime);
+}
+
+bool UUAFComponent::RunEventByName_ThreadUnsafe(FName InEventName, float InDeltaTime, const FInstancedPropertyBag& InArguments)
+{
+	return SystemReference.RunEventByName_ThreadUnsafe(InEventName, InDeltaTime, InArguments);
+}
+
 void UUAFComponent::AddPrerequisite(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
 {
 	SystemReference.AddDependency(InObject, InTickFunction, InEventName, UE::UAF::ESystemDependency::Prerequisite);

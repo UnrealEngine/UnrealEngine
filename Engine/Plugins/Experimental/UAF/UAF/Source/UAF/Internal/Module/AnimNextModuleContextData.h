@@ -8,6 +8,7 @@
 #include "AnimNextModuleContextData.generated.h"
 
 struct FAnimNextModuleInstance;
+struct FInstancedPropertyBag;
 
 // Context structure passed to script calls
 USTRUCT()
@@ -24,4 +25,19 @@ struct FAnimNextModuleContextData : public FUAFAssetContextData
 
 	// Get the currently executing module.
 	UAF_API FAnimNextModuleInstance& GetModuleInstance() const;
+
+	// Get the arguments the running event was called with, if any. Only valid for the duration of the call
+	const FInstancedPropertyBag* GetEventArguments() const
+	{
+		return EventArguments;
+	}
+
+	// Set the arguments passed to the event. The bag must outlive the call; it is not copied
+	void SetEventArguments(const FInstancedPropertyBag* InEventArguments)
+	{
+		EventArguments = InEventArguments;
+	}
+
+private:
+	const FInstancedPropertyBag* EventArguments = nullptr;
 };

@@ -21,6 +21,7 @@
 #define UE_API UAF_API
 
 struct FAnimNextModuleInstance;
+struct FInstancedPropertyBag;
 struct FUAFInputVariableReference;
 struct FUAFOutputVariableReference;
 struct FRigUnit_AnimNextRunAnimationGraph_v1;
@@ -133,7 +134,8 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 	UE_API void RunScriptEvent(const UE::UAF::FScriptEvent& InEvent, float InDeltaTime);
 
 	// Run the specified script event using a module context, using name lookup alone (slower)
-	UE_API void RunScriptEventByName(FName InEventName, float InDeltaTime);
+	// @param	InEventArguments	Optional arguments for events that declare parameters. Must outlive the call
+	UE_API void RunScriptEventByName(FName InEventName, float InDeltaTime, const FInstancedPropertyBag* InEventArguments = nullptr);
 
 	// Runs the given task on the game thread as late as possible during end tick.
 	// If this is needed in a static RigVM context, try using a UAF Execute Context to get an instance

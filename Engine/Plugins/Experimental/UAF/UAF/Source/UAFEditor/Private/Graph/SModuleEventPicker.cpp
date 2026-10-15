@@ -118,7 +118,18 @@ void SModuleEventPicker::RefreshEntries()
 		for (int32 EntryIndex = 0; EntryIndex < ByteCode.NumEntries(); EntryIndex++)
 		{
 			const FRigVMByteCodeEntry& Entry = ByteCode.GetEntry(EntryIndex);
-			const FRigVMInstruction& Instruction = Instructions[Entry.InstructionIndex];
+			// An event node with traits compiles to a SetupTraits immediately followed by its Execute
+			int32 InstructionIndex = Entry.InstructionIndex;
+			if (Instructions[InstructionIndex].OpCode == ERigVMOpCode::SetupTraits)
+			{
+				InstructionIndex++;
+			}
+			if (!Instructions.IsValidIndex(InstructionIndex) || Instructions[InstructionIndex].OpCode != ERigVMOpCode::Execute)
+			{
+				continue;
+			}
+
+			const FRigVMInstruction& Instruction = Instructions[InstructionIndex];
 			const FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(Instruction);
 			const FRigVMFunction* Function = Functions[Op.CallableIndex];
 			check(Function != nullptr);

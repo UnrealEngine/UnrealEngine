@@ -915,6 +915,13 @@ bool URigVMPin::ShouldOnlyShowSubPins() const
 
 	if(IsRootPin())
 	{
+		// A trait can ask for its programmatic pins to be shown without a row for the trait pin itself
+		if(IsTraitPin())
+		{
+			const UScriptStruct* TraitStruct = GetScriptStruct();
+			return TraitStruct != nullptr && TraitStruct->HasMetaData(FRigVMStruct::ShowOnlySubPinsMetaName);
+		}
+
 		if(const URigVMNode* Node = GetNode())
 		{
 			if(const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(Node))

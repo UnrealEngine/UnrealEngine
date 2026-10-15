@@ -15,6 +15,7 @@ struct FUAFSystemFactoryAsset;
 class UUAFSystem;
 struct FAnimNextParamType;
 struct FAnimNextVariableReference;
+struct FInstancedPropertyBag;
 struct FUAFInputVariableReference;
 struct FUAFOutputVariableReference;
 struct FAnimNextModuleInstance;
@@ -61,6 +62,8 @@ struct FUAFChooserOutputParameterTests;
 
 struct FUAFNotifyHandlerPipelineTests;
 struct FUAFImmediateNotifyTests;
+struct FUAFEventParametersTests;
+struct FRigVMUserDefinedEventTraitTests;
 struct FUAFAnimNodeEvalCQTests;
 
 namespace UE::UAF
@@ -92,6 +95,8 @@ private:
 	friend UE::UAF::Tests::FUAFChooserOutputParameterTests;
 	friend struct ::FUAFNotifyHandlerPipelineTests;
 	friend struct ::FUAFImmediateNotifyTests;
+	friend struct ::FUAFEventParametersTests;
+	friend struct ::FRigVMUserDefinedEventTraitTests;
 	friend struct ::FUAFAnimNodeEvalCQTests;
 	friend UEntitySkeletonModifierStackImpl;
 	friend FEntitySkeletonModifierSystemFragment;
@@ -184,6 +189,19 @@ private:
 	// @TODO: Should only be called on unregistered tick functions.
 	// @param	InEventName		The event we want to run.
 	UE_API void RunEvent(FName InEventName, float DeltaTime) const;
+
+	// Run any VM entry of the system by name in-place, e.g. a User Defined Event, which has no tick function for RunEvent to find.
+	// Not thread safe: all of the system's events share one VM execute context, so this must never run alongside any of them
+	// (including the system's own ticking), and the caller must keep the system alive for the call. The caller is responsible
+	// for ordering against the system's own tick and for any locking; nothing here checks for it.
+	// @param	InEventName		The entry to run
+	// @return true if the event ran. False if the system is invalid, has not run its Initialize event yet, or has no entry named InEventName.
+	UE_API bool RunEventByName_ThreadUnsafe(FName InEventName, float InDeltaTime) const;
+
+	// Same as above, for events that declare parameters (an Event Parameters trait on the User Defined Event node).
+	// The call fills the event's parameter pins from InArguments, matching on name; a parameter missing from the bag keeps its default.
+	// @param	InArguments		Values for the event's parameters. Not copied, so it only needs to live for the call
+	UE_API bool RunEventByName_ThreadUnsafe(FName InEventName, float InDeltaTime, const FInstancedPropertyBag& InArguments) const;
 
 	// Add a dependency on a tick function to the specified event
 	// Should be called only from the game thread
@@ -288,6 +306,9 @@ private:
 private:
 	// Access the supplied system component for reading.
 	UE_API bool ReadComponent(UScriptStruct* InComponentType, TFunctionRef<void(FConstStructView InComponentStruct)> InFunction) const;
+
+	// Shared implementation of the public RunEventByName_ThreadUnsafe overloads. InArguments may be null for events without parameters.
+	UE_API bool RunEventByName_Internal(FName InEventName, float InDeltaTime, const FInstancedPropertyBag* InArguments) const;
 
 	// Internal only constructor for selective access to owned-ref APIs
 	explicit FSystemReference(FAnimNextModuleInstance& InInstance);
