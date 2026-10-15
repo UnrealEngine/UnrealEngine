@@ -564,8 +564,7 @@ namespace EpicGames.UHT.Utils
 	/// </summary>
 	internal readonly struct VerseNameMangling
 	{
-		private const string MangledPrefix = "__verse_0x";
-		private static readonly string[] s_internalNames = [MangledPrefix, "RetVal", "_RetVal", "$TEMP", "_Self"];
+		private static readonly string[] s_internalNames = [UhtNames.VerseMangledPrefix, "RetVal", "_RetVal", "$TEMP", "_Self"];
 
 		private static bool ShouldMangleCasedName(string name)
 		{
@@ -585,7 +584,7 @@ namespace EpicGames.UHT.Utils
 				string nameToMangle = String.IsNullOrEmpty(crcName) ? name : crcName;
 				byte[] utf8Name = Encoding.UTF8.GetBytes(nameToMangle);
 				uint crc = BinaryPrimitives.ReverseEndianness(Crc.Compute(utf8Name));
-				return (true, $"{MangledPrefix}{crc:X8}_{name}");
+				return (true, $"{UhtNames.VerseMangledPrefix}{crc:X8}_{name}");
 			}
 			else
 			{

@@ -1293,12 +1293,16 @@ namespace EpicGames.UHT.Types
 		{
 			get
 			{
-				string strippedName = EngineName;
+				ReadOnlySpan<char> strippedName = EngineName;
+				if (strippedName.StartsWith(UhtNames.VerseMangledPrefix, StringComparison.Ordinal) && strippedName.Length >= UhtNames.VerseMangledPrefix.Length + 9)
+				{
+					strippedName = strippedName[(UhtNames.VerseMangledPrefix.Length + 9)..];
+				}
 				if (strippedName.StartsWith(UhtNames.VerseNotNativePrefix, StringComparison.Ordinal))
 				{
 					strippedName = strippedName[(UhtNames.VerseNotNativePrefix.Length)..];
 				}
-				return strippedName;
+				return strippedName.Length == EngineName.Length ? EngineName : strippedName.ToString();
 			}
 		}
 
@@ -2278,7 +2282,24 @@ namespace EpicGames.UHT.Types
 		#endregion
 
 		#region Resolution support
-			
+
+		/// <summary>
+		/// Handle having the owner's verse engine name changing.  
+		/// </summary>
+		public virtual void OnOwnersVerseEngineNameChanged()
+		{
+			// Adjust the name for verse
+			(bool wasMangled, string result) = GetMangledEngineName();
+			if (wasMangled)
+			{
+				if (!MetaData.ContainsKey(UhtNames.DisplayName))
+				{
+					MetaData.Add(UhtNames.DisplayName, StrippedEngineName.ToString());
+				}
+				EngineName = result;
+			}
+		}
+
 		/// <inheritdoc/>
 		protected override bool ResolveSelf(UhtResolvePhase phase)
 		{

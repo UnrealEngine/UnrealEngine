@@ -786,16 +786,8 @@ namespace EpicGames.UHT.Parsers
 				newProperty.PropertyFlags |= EPropertyFlags.VerseOnly;
 			}
 
-			// Adjust the name for verse
-			(bool wasMangled, string result) = newProperty.GetMangledEngineName();
-			if (wasMangled)
-			{
-				if (!newProperty.MetaData.ContainsKey(UhtNames.DisplayName))
-				{
-					newProperty.MetaData.Add(UhtNames.DisplayName, newProperty.StrippedEngineName.ToString());
-				}
-				newProperty.EngineName = result;
-			}
+			// Set the properties engine name (only for verse types)
+			newProperty.OnOwnersVerseEngineNameChanged();
 
 			propertyDelegate(args, newProperty, ref nameToken);
 			return newProperty;
