@@ -248,12 +248,17 @@ void FStaticMeshCompilingManager::Shutdown()
 
 		auto CancelOrCollect = [&PendingStaticMeshes] (TSet<TWeakObjectPtr<UStaticMesh>>& Set)
 		{
-			for (TWeakObjectPtr<UStaticMesh>& WeakStaticMesh : Set)
+			for (auto Iterator = Set.CreateIterator(); Iterator; ++Iterator)
 			{
-				if (WeakStaticMesh.IsValid())
+				if (UStaticMesh* StaticMesh = Iterator->Get())
 				{
-					UStaticMesh* StaticMesh = WeakStaticMesh.Get();
-					if (!StaticMesh->TryCancelAsyncTasks())
+					// Canceled meshes no longer have an async task, so they must be removed from tracking. Otherwise,
+					// finishing the remaining meshes below could try to schedule a canceled mesh with pending dependencies.
+					if (StaticMesh->TryCancelAsyncTasks())
+					{
+						Iterator.RemoveCurrent();
+					}
+					else
 					{
 						PendingStaticMeshes.Add(StaticMesh);
 					}
