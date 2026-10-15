@@ -1,5 +1,6 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
+import os
 import re
 import unreal
 import flow.cmd
@@ -36,8 +37,14 @@ class _Cook(unrealcmd.MultiPlatformCmd):
     debug        = unrealcmd.Opt(("", "debug"), "Use debug executables (also '--debug=debuggame')")
     nounattended = unrealcmd.Opt(False, "Skip implicitly specified '-unattended'")
     versioned    = unrealcmd.Opt(False, "Skip implicitly specified '-unversioned'")
+    _wine        = unrealcmd.Opt(False, "Cook with the Win64 editor under Wine (see '.build --wine')")
 
     complete_debug = ("debuggame",)
+
+    def is_wine(self):
+        if self.args.wine:
+            unreal.check_wine_host()
+        return self.args.wine
 
     @unrealcmd.Cmd.summarise
     def _cook(self, cook_form, exec_context=None):
@@ -53,7 +60,10 @@ class _Cook(unrealcmd.MultiPlatformCmd):
         if self.args.build:
             import subprocess as sp
             variant = self.args.debug if self.args.debug else "development"
-            proc = sp.run(("_build", "editor", variant, "--nosummary"))
+            build_cmd = ("_build", "editor", variant, "--nosummary")
+            if self.is_wine():
+                build_cmd = (*build_cmd, "--wine")
+            proc = sp.run(build_cmd)
             if proc.returncode:
                 return proc.returncode
 
@@ -82,6 +92,8 @@ class _Cook(unrealcmd.MultiPlatformCmd):
         # creates an awful lot of child processes.
 
         if self.args.attach:
+            if self.is_wine():
+                raise ValueError("--attach is not supported with --wine")
             args = ("_run", "commandlet", "cook", "--noplatforms", "--attach")
             if self.args.debug:
                 args = (*args, self.args.debug)
@@ -100,9 +112,10 @@ class _Cook(unrealcmd.MultiPlatformCmd):
         variant = unreal.Variant.DEVELOPMENT
         if self.args.debug:
             variant = unreal.Variant.parse(self.args.debug)
-        build = target.get_build(variant=variant)
+        platform = "Win64" if self.is_wine() else unreal.Platform.get_host()
+        build = target.get_build(variant=variant, platform=platform)
         if not build:
-            self.print_error(f"No {variant.name.lower()} editor build found (check .target receipt in Binaries/)")
+            self.print_error(f"No {variant.name.lower()} {platform} editor build found (check .target receipt in Binaries/)")
             return False
 
         cmd = build.get_binary_path()
@@ -122,6 +135,8 @@ class _Cook(unrealcmd.MultiPlatformCmd):
         )
 
         exec_context = exec_context or self.get_exec_context()
+        if self.is_wine():
+            unreal.use_wine(exec_context)
         cmd = exec_context.create_runnable(cmd, *args)
         if self.args.unpretty or not self.is_interactive():
             cmd.run()
@@ -164,10 +179,11 @@ class _Runtime(_Cook):
     def main(self, target):
         platform = self.args.platform
         if not platform:
-            platform = unreal.Platform.get_host()
+            platform = "Win64" if self.is_wine() else unreal.Platform.get_host()
 
+        # Under Wine the editor is hosted on Windows so Windows' platforms apply
         try:
-            platform = self.get_platform(platform)
+            platform = self.get_platform(platform, host="win64" if self.is_wine() else None)
         except ValueError:
             return self._main_unplatformed(target)
 
@@ -207,3 +223,10 @@ class Server(_Runtime):
 
     def main(self):
         return super().main(unreal.TargetType.SERVER)
+
+
+
+#-------------------------------------------------------------------------------
+if os.name != "nt":
+    _Cook.wine = _Cook._wine
+    del _Cook._wine

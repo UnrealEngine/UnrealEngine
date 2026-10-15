@@ -5,9 +5,14 @@ import subprocess as sp
 from os.path import exists, join, basename
 
 #-------------------------------------------------------------------------------
-if os.name == "nt":
+def _is_gui_binary(binary_path):
+    """ Reads a PE binary's subsystem to tell GUI and console applications apart.
+    This is host-independent; it is also used for .exe files run through Wine. """
     import struct
-    def _is_gui_binary(binary_path):
+    if os.name != "nt" and not str(binary_path).lower().endswith(".exe"):
+        return False
+
+    try:
         with open(binary_path, "rb") as exe_file:
             # DOS header
             dos_header = exe_file.read(64)
@@ -31,7 +36,10 @@ if os.name == "nt":
             optional_header = struct.unpack(opt_unpack, optional_header)
             subsystem = optional_header[-8]
             return subsystem == 2
+    except (OSError, AssertionError, struct.error):
+        return False
 
+if os.name == "nt":
     def _read_args_impl(*args):
         for arg in (os.fspath(x) for x in args):
             if " " in arg:
@@ -40,9 +48,6 @@ if os.name == "nt":
             else:
                 yield str(arg)
 else:
-    def _is_gui_binary(binary_path):
-        return False
-
     def _read_args_impl(*args):
         yield from (os.fspath(x) for x in args)
 
@@ -78,13 +83,15 @@ class Runnable(object):
     def read_args(self):
         yield from _read_args_impl(self.get_exe_path(), *self._args)
 
-    def is_gui(self):
-        return _is_gui_binary(self._exe)
+    def is_gui(self, binary_path=None):
+        """ Is this (or the given binary) a GUI application? The latter is for
+        when the runnable is a wrapper, e.g. Wine, around the real binary. """
+        return _is_gui_binary(binary_path or self._exe)
 
     def set_env(self, env):
         self._env = env
 
-    def launch(self, stdin=None, stdout=None, suspended=False, new_term=False):
+    def launch(self, stdin=None, stdout=None, suspended=False, new_term=False, detach=False):
         create_flags = 0
         if suspended: create_flags |= 0x4 # CREATE_SUSPENDED
         if new_term:  create_flags |= sp.CREATE_NEW_CONSOLE
@@ -101,6 +108,18 @@ class Runnable(object):
             cmd = " ".join(self.read_args())
         else:
             cmd = (self.get_exe_path(), *self._args)
+
+            # Windows GUI-subsystem binaries naturally run independently of the
+            # console that started them. There is no such distinction on POSIX
+            # so emulate it; a new session keeps the child clear of the shell's
+            # Ctrl-C/SIGHUP, and nulling the streams stops it writing over the
+            # prompt.
+            if detach:
+                kwargs["start_new_session"] = True
+                kwargs["stdin"] = sp.DEVNULL
+                if not stdout:
+                    kwargs["stdout"] = sp.DEVNULL
+                    kwargs["stderr"] = sp.DEVNULL
 
         self._proc = sp.Popen(cmd, **kwargs)
         return self._proc.stdout

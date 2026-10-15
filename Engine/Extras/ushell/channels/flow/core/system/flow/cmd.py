@@ -103,12 +103,24 @@ class _Env(object):
 class _ExecContext(object):
     def __init__(self):
         self._env = None
+        self._wrapper = None
 
     def get_env(self):
         self._env = self._env or _Env()
         return self._env
 
+    def set_wrapper(self, *wrapper, arg_filter=None):
+        """ Runs every subsequent runnable through 'wrapper' (e.g. Wine). The
+        optional 'arg_filter' is applied to the wrapped command and its arguments
+        which allows, for example, paths to be translated for the wrapper. """
+        self._wrapper = (wrapper, arg_filter or (lambda x: x))
+
     def create_runnable(self, cmd, *args):
+        if self._wrapper:
+            wrapper, arg_filter = self._wrapper
+            cmd = arg_filter(cmd)
+            args = (arg_filter(arg) for arg in args if arg is not None)
+            return _Runnable(*wrapper, cmd, *args, env=self._env)
         return _Runnable(cmd, *args, env=self._env)
 
 

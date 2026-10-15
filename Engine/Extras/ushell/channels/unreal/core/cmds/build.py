@@ -42,12 +42,14 @@ class _Builder(object):
         self._targets = ()
         self._projected = False
         self._platform = None
+        self._wine = False
         self.set_variant("development")
 
     def set_targets(self, *targets):    self._targets = targets
     def set_platform(self, platform):   self._platform = platform
     def set_variant(self, variant):     self._variant = variant
     def set_projected(self, value=True):self._projected = value
+    def set_wine(self, value=True):     self._wine = value
 
     def add_args(self, *args):
         self._args += list(args)
@@ -58,7 +60,7 @@ class _Builder(object):
 
         platform = self._platform
         if not platform:
-            platform = unreal.Platform.get_host()
+            platform = "Win64" if self._wine else unreal.Platform.get_host()
 
         """
         if platform.lower() == unreal.Platform.get_host().lower():
@@ -67,29 +69,30 @@ class _Builder(object):
                 args = (*args, "-Architecture=arm64")
         """
 
-        if len(self._targets) > 1:
-            targets = []
-            for target in self._targets:
-                target = f"-Target={target.get_name()} {platform} {variant}"
-                targets.append(target)
-                variant = "development" # \o/
-        else:
-            targets = (x.get_name() for x in self._targets)
-            args = (platform, variant, *args)
+        targets = []
+        for target in self._targets:
+            out = f"-Target={target.get_name()} {platform} {variant}"
 
-        projected = any(x.is_project_target() for x in self._targets)
-        if self._projected or projected:
-            if project := self._ue_context.get_project():
-                args = ("-Project=" + str(project.get_path()), *args)
+            project_path = None
+            if project := target.get_owning_project():
+                project_path = str(project.get_path())
 
-        ubt = self._ue_context.get_engine().get_ubt()
+            if project_path:
+                q = r'"' if " " in project_path else ""
+                out += f" -Project={q}{project_path}{q}"
+
+            targets.append(out)
+            variant = "development" # \o/
+
+        engine = self._ue_context.get_engine()
+        ubt = unreal.BuildToolWine(engine) if self._wine else engine.get_ubt()
         yield from ubt.read_actions(*targets, *args)
 
 
 
 #-------------------------------------------------------------------------------
 class _PrettyPrinter(prettyprinter.Printer):
-    def __init__(self, logger):
+    def __init__(self, logger, *, minimal=0):
         super().__init__()
         self._source_re = re.compile(r"^(\s+\[[0-9/]+\]\s+|)([^ ]+\.[a-z]+)")
         self._error_re = re.compile("([Ee]rror:|ERROR|Exception: |error LNK|error C)")
@@ -97,6 +100,8 @@ class _PrettyPrinter(prettyprinter.Printer):
         self._progress_re = re.compile(r"^\s*@progress\s+('([^']+)'|\w+)(\s+(\d+))?")
         self._for_target_re = re.compile(r"^\*\* For ([^\s]+) \*\*")
         self._percent = 0
+        self._percent_prev = 0
+        self._minimal = minimal
         self._for_target = ""
         self._section = None
         self._logger = logger
@@ -156,6 +161,7 @@ class _PrettyPrinter(prettyprinter.Printer):
                 if next_section != self._section:
                     self._section = next_section
                     self._logger.print_info(self._section)
+                    self._percent_prev = 0
             return
 
         if self._error_re.search(line):
@@ -177,6 +183,11 @@ class _PrettyPrinter(prettyprinter.Printer):
             self._for_target = for_target[:5]
             return
 
+        if self._minimal:
+            if self._percent < self._percent_prev:
+                return
+            self._percent_prev += self._minimal
+
         out = ""
         if self._section != None:
             out = flow.cmd.text.grey("%3d%%" % self._percent) + " "
@@ -193,6 +204,7 @@ class _PrettyPrinter(prettyprinter.Printer):
             out += line[epos:]
         else:
             out += line
+
         print(out)
 
 
@@ -216,6 +228,8 @@ class _BuildCmd(unrealcmd.Cmd):
     analyze   = unrealcmd.Opt(("", "visualcpp"), "Run static analysis (add =pvsstudio for PVS)")
     projected = unrealcmd.Opt(False, "Add the -Project= argument when running UnrealBuildTool")
     noshowcfg = unrealcmd.Opt(False, "Bypass the printing of configuration from XML files")
+    _wine     = unrealcmd.Opt(False, "Run UBT under Wine with Windows toolchain (defaults platform to Win64)")
+    minimal   = unrealcmd.Opt((0, 1), "Minimise TTY output (higher INTs write less)")
 
     complete_analyze = ("visualcpp", "pvsstudio")
     #complete_ubtargs = ...see end of file
@@ -310,9 +324,28 @@ class _BuildCmd(unrealcmd.Cmd):
     def is_constrained_build(self):
         return getattr(self, "_constrained_build", False)
 
+    def get_platform_name(self, name):
+        """ Resolves a user-given platform name. With --wine the Windows host's
+        platform definitions are consulted as UBT will be running as if on Windows. """
+        host = "win64" if self.args.wine else None
+        if self.args.wine:
+            unreal.check_wine_host()
+            name = name or "win64"
+        return self.get_platform(name, host=host).get_name()
+
+    def get_exec_context(self):
+        if self.args.wine:
+            unreal.check_wine_host()
+            return unrealcmd.Cmd.get_exec_context(self)
+        return super().get_exec_context()
+
     def get_builder(self):
         ue_context = self.get_unreal_context()
         builder = _Builder(ue_context)
+
+        if self.args.wine:
+            unreal.check_wine_host()
+            builder.set_wine()
 
         if self.args.clean: builder.add_args("-Clean")
         if self.args.nouht: builder.add_args("-NoBuildUHT")
@@ -354,7 +387,7 @@ class _BuildCmd(unrealcmd.Cmd):
         exec_context = self._exec_context
 
         self.print_info("Running UnrealBuildTool")
-        printer = _PrettyPrinter(self)
+        printer = _PrettyPrinter(self, minimal=self.args.minimal)
         try:
             for cmd, args in builder.read_actions():
                 cmd = exec_context.create_runnable(cmd, *args)
@@ -408,15 +441,16 @@ class Build(_BuildCmd, unrealcmd.MultiPlatformCmd):
     def main(self):
         self.use_all_platforms()
 
+        deep_get_target = lambda x: ue_context.get_target_by_name(x, deep=True)
         ue_context = self.get_unreal_context()
         targets = self.args.target.split()
-        targets = map(ue_context.get_target_by_name, targets)
+        targets = map(deep_get_target, targets)
 
         builder = self.get_builder()
         builder.set_targets(*targets)
         builder.set_variant(self.args.variant)
         if self.args.platform:
-            try: platform = self.get_platform(self.args.platform).get_name()
+            try: platform = self.get_platform_name(self.args.platform)
             except ValueError: platform = self.args.platform
             builder.set_platform(platform)
         return self.run_build(builder)
@@ -466,7 +500,7 @@ class Editor(_BuildCmd, unrealcmd.MultiPlatformCmd):
         builder.set_variant(self.args.variant)
 
         if self.args.platform:
-            platform = self.get_platform(self.args.platform).get_name()
+            platform = self.get_platform_name(self.args.platform)
             builder.set_platform(platform)
 
         ue_context = self.get_unreal_context()
@@ -522,7 +556,7 @@ class Program(_BuildCmd, unrealcmd.MultiPlatformCmd):
         self.use_all_platforms()
 
         if self.args.platform:
-            platform = self.get_platform(self.args.platform).get_name()
+            platform = self.get_platform_name(self.args.platform)
             builder.set_platform(platform)
 
         return self.run_build(builder)
@@ -541,10 +575,8 @@ class Server(_BuildCmd, unrealcmd.MultiPlatformCmd):
     @unrealcmd.Cmd.summarise
     def main(self):
         # Set up the platform, defaulting to the host if none was given.
-        platform = self.args.platform
-        if not platform:
-            platform = unreal.Platform.get_host()
-        self.use_platform(self.args.platform)
+        platform = self.get_platform_name(self.args.platform)
+        self.use_platform(platform.lower())
 
         ue_context = self.get_unreal_context()
         target = ue_context.get_target_by_type(unreal.TargetType.SERVER)
@@ -552,9 +584,7 @@ class Server(_BuildCmd, unrealcmd.MultiPlatformCmd):
         builder = self.get_builder()
         builder.set_targets(target)
         builder.set_variant(self.args.variant)
-        if self.args.platform:
-            platform = self.get_platform(self.args.platform).get_name()
-            builder.set_platform(platform)
+        builder.set_platform(platform)
 
         return self.run_build(builder)
 
@@ -567,12 +597,8 @@ class _Runtime(_BuildCmd, unrealcmd.MultiPlatformCmd):
 
     @unrealcmd.Cmd.summarise
     def _main_impl(self, target):
-        platform = self.args.platform
-        if not platform:
-            platform = unreal.Platform.get_host().lower()
-        self.use_platform(platform)
-
-        platform = self.get_platform(platform).get_name()
+        platform = self.get_platform_name(self.args.platform)
+        self.use_platform(platform.lower())
 
         ue_context = self.get_unreal_context()
         has_project = ue_context.get_project() is not None
@@ -642,3 +668,10 @@ _BuildCmd.complete_ubtargs = (
     "-VeryVerbose", "-VSCode", "-VSMac", "-WaitMutex", "-WarningsAsErrors",
     "-WriteOutdatedActions", "-XCodeProjectFiles", "-XGEExport",
 )
+
+
+
+#-------------------------------------------------------------------------------
+if os.name != "nt":
+    _BuildCmd.wine = _BuildCmd._wine
+    del _BuildCmd._wine

@@ -4,7 +4,7 @@
 
 setlocal
 set _bat="%temp%\thefuzz_%flow_sid%.bat"
-set _fzf=fzf --layout=reverse --color=16 --height=20
+set _fzf=fzf --layout=reverse --no-color --no-bold --style=minimal --height=20
 
 <nul >%_bat% (
     if "%~1"=="history" call:history

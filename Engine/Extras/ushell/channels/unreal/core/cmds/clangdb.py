@@ -115,7 +115,7 @@ class ClangDb(unrealcmd.Cmd):
         if not self.args.noallmodules:
             ubt_args = (*ubt_args, "-allmodules")
 
-        if target.is_project_target() or self.args.projected:
+        if target.get_owning_project() or self.args.projected:
             if project := ue_context.get_project():
                 ubt_args = ("-Project=" + str(project.get_path()), *ubt_args)
 

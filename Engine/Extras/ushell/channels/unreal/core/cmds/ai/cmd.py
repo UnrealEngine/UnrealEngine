@@ -12,8 +12,10 @@ class Ai(unrealcmd.Cmd):
     about building Unreal Engine files/modules, optimized file search
     patterns using ripgrep, and modest source control.
     """
-    danger   = unrealcmd.Opt(False, "Skip all the safety bits and pieces")
+    workdir  = unrealcmd.Arg("", "Working directory to use (derived if not given)")
     toolargs = unrealcmd.Arg([str], "Pass-through arguments")
+    danger   = unrealcmd.Opt(False, "Skip all the safety bits and pieces")
+    resume   = unrealcmd.Opt(False, "My intent is to resume an previous session")
 
     def _add_tools(self, prompt_file):
         print("Tools")
@@ -75,7 +77,9 @@ class Ai(unrealcmd.Cmd):
         self._add_ue_context(prompt_file, ue_context)
 
     def _add_perforce(self, prompt_file):
-        if Path(".git").is_dir():
+        try:
+            self.get_unreal_context()
+        except EnvironmentError:
             return
 
         print("Perforce")
@@ -84,13 +88,28 @@ class Ai(unrealcmd.Cmd):
         prompt_file.write(perforce_content)
         prompt_file.write("\n")
 
-    def main(self):
+    def _get_work_dir(self):
+        for item in (Path(), *Path().resolve().parents):
+            if (item / ".git").is_dir():
+                return item
+
         try:
             ue_context = self.get_unreal_context()
             if branch := ue_context.get_branch():
-                os.chdir(branch.get_dir())
+                return branch.get_dir()
         except EnvironmentError:
             pass
+
+    def main(self):
+        if work_dir := self.args.workdir or self._get_work_dir():
+            os.chdir(work_dir)
+
+        for item in (Path(), *Path().resolve().parents):
+            if (item / "GenerateProjectFiles.bat").is_file():
+                break
+        else:
+            if "FLOW_SID" in os.environ:
+                del os.environ["FLOW_SID"]
 
         self.print_info("Building prompt")
         prompt_file = tempfile.NamedTemporaryFile(mode='w', delete=True, delete_on_close=False)
@@ -103,8 +122,12 @@ class Ai(unrealcmd.Cmd):
         prompt_file.close()
 
         args = ("--append-system-prompt-file", prompt_file.name)
-        if self.args.danger:
-            args = (*args, "--dangerously-skip-permissions")
+
+        perm_mode = "bypassPermissions" if self.args.danger else "auto"
+
+        args = (*args, "--permission-mode", perm_mode)
+        if self.args.resume:
+            args = (*args, "--resume")
 
         self.print_info("Launching claude")
         cmd = (

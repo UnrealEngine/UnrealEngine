@@ -286,10 +286,11 @@ class Sha1s(_ToolVisitor):
                 print("%.02f%%" % ((recv_size * 100) / total_size), end="\r")
             digest.update(data)
 
+        base_url = tool._url or ""
         for bundle_name, bundle in tool._bundles.items():
             digest = hashlib.sha1()
             for url, file_type in bundle._payloads:
-                url = url.replace("$VERSION", tool._version)
+                url = (base_url + url).replace("$VERSION", tool._version)
                 try: _http_get(url, on_data)
                 except URLError: pass
             sha1 = digest.hexdigest()

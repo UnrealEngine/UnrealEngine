@@ -59,13 +59,33 @@ class _RunCmd(unrealcmd.Cmd):
     _variant = unrealcmd.Arg("development", "Build variant to launch")
     runargs  = unrealcmd.Arg([str], "Arguments passed on to the process being launched")
     build    = unrealcmd.Opt(False, "Build the target prior to running it")
+    _wine    = unrealcmd.Opt(False, "Run Win64 binaries under Wine (see '.build --wine')")
+
+    def is_wine(self):
+        if self.args.wine:
+            unreal.check_wine_host()
+        return self.args.wine
+
+    def get_run_platform(self, platform=None):
+        """ The platform whose binaries to run; Win64 when running under Wine """
+        if platform:
+            return platform
+        return "Win64" if self.is_wine() else unreal.Platform.get_host()
+
+    def get_exec_context(self):
+        exec_context = super().get_exec_context()
+        if self.is_wine():
+            unreal.use_wine(exec_context)
+        return exec_context
 
     def _build(self, target, variant, platform):
         if target.get_type() == unreal.TargetType.EDITOR:
             build_cmd = ("_build", "editor", variant)
         else:
-            platform = platform or unreal.Platform.get_host()
+            platform = self.get_run_platform(platform)
             build_cmd = ("_build", "target", target.get_name(), platform, variant)
+        if self.is_wine():
+            build_cmd = (*build_cmd, "--wine")
 
         import subprocess
         ret = subprocess.run(build_cmd)
@@ -80,6 +100,7 @@ class _RunCmd(unrealcmd.Cmd):
         else:
             target = ue_context.get_target_by_type(target)
 
+        platform = self.get_run_platform(platform)
         if self.args.build:
             self._build(target, self.args.variant, platform)
 
@@ -110,23 +131,26 @@ class Editor(_RunCmd, _Attachable, unrealcmd.MultiPlatformCmd):
             args = (project.get_path(), *args)
 
         wants_terminal = "-stdout" in (x.lower() for x in self.args.runargs)
-        if wants_terminal and binary_path.suffix == "exe":
-            binary_path = binary_path[:-4]
-            binary_path += "-Cmd.exe"
+        if wants_terminal and binary_path.suffix == ".exe":
+            binary_path = binary_path.with_name(binary_path.stem + "-Cmd.exe")
 
         if self.args.attach:
+            if self.is_wine():
+                raise ValueError("--attach is not supported with --wine")
             self.debug(binary_path, *args)
             return
 
         exec_context = self.get_exec_context()
         editor = exec_context.create_runnable(str(binary_path), *args);
-        if wants_terminal or not self.is_interactive() or os.name != "nt":
+        if wants_terminal or not self.is_interactive():
             import uelogprinter
             printer = uelogprinter.Printer()
             printer.run(editor)
             return editor.get_return_code()
         else:
-            editor.launch()
+            # Let the editor go like the GUI app it is. On Windows this happens
+            # naturally; elsewhere 'detach' emulates it (see Runnable.launch).
+            editor.launch(detach=(os.name != "nt"))
 
 
 
@@ -159,6 +183,8 @@ class Commandlet(_RunCmd, _Attachable, unrealcmd.MultiPlatformCmd):
             args = (project.get_path(), *args)
 
         if self.args.attach:
+            if self.is_wine():
+                raise ValueError("--attach is not supported with --wine")
             self.debug(str(binary_path), *args)
             return
 
@@ -175,7 +201,29 @@ class Commandlet(_RunCmd, _Attachable, unrealcmd.MultiPlatformCmd):
 
 
 #-------------------------------------------------------------------------------
+# Windows binaries declare whether they are GUI or console programs and ushell
+# uses that to decide whether to wait for them. Other platforms have no such
+# flag so the well-known GUI programs are listed here instead.
+_known_gui_programs = {
+    "buildstoragetool",
+    "unrealinsights",
+    "unrealfrontend",
+    "unrealmultiuserslateserver",
+    "slateviewer",
+    "livelinkhub",
+    "zendashboard",
+}
+
 class _ProgramTarget(_RunCmd, _Attachable, unrealcmd.MultiPlatformCmd):
+    detach = unrealcmd.Opt(False, "Do not wait for the program; launch it detached from this session")
+
+    def _is_gui(self, runnable, binary_path):
+        if os.name == "nt":
+            return runnable.is_gui()
+        if self.is_wine():
+            return runnable.is_gui(binary_path) # reads the .exe's PE subsystem
+        return Path(binary_path).stem.lower() in _known_gui_programs
+
     def _main_impl(self):
         self.use_all_platforms()
 
@@ -183,16 +231,24 @@ class _ProgramTarget(_RunCmd, _Attachable, unrealcmd.MultiPlatformCmd):
         args = (*unreal.cmdline.read_ueified(*self.args.runargs),)
 
         if self.args.attach:
+            if self.is_wine():
+                raise ValueError("--attach is not supported with --wine")
             self.debug(str(binary_path), *args)
             return
+
+        exec_context = self.get_exec_context()
+        runnable = exec_context.create_runnable(str(binary_path), *args);
+
+        # GUI programs run on independently of the shell that started them.
+        # Windows does this by itself; elsewhere it needs emulating.
+        is_gui = self.args.detach or self._is_gui(runnable, binary_path)
+        detach = is_gui and os.name != "nt"
 
         launch_kwargs = {}
         if not self.is_interactive():
             launch_kwargs = { "silent" : True }
-        exec_context = self.get_exec_context()
-        runnable = exec_context.create_runnable(str(binary_path), *args);
-        runnable.launch(**launch_kwargs)
-        return True if runnable.is_gui() else runnable.wait()
+        runnable.launch(detach=detach, **launch_kwargs)
+        return True if is_gui else runnable.wait()
 
 #-------------------------------------------------------------------------------
 class Program(_ProgramTarget):
@@ -261,13 +317,17 @@ class _Runtime(_RunCmd, _Attachable):
     datadir  = unrealcmd.Opt("", "Use and alternative staged/packaged directory")
 
     def _main_impl(self, target_type):
+        if self.args.attach and self.is_wine():
+            raise ValueError("--attach is not supported with --wine")
+
         ue_context = self.get_unreal_context()
 
-        platform = self.args.platform
-        if not platform:
-            platform = unreal.Platform.get_host()
+        platform = self.get_run_platform(self.args.platform)
+        if self.is_wine() and platform.lower() != "win64":
+            raise ValueError("--wine can only run Win64 binaries")
 
-        platform = self.get_platform(platform)
+        # Under Wine the Win64 platform definition drives the launch
+        platform = self.get_platform(platform, host="win64" if self.is_wine() else None)
         platform_name = platform.get_name()
 
         project = ue_context.get_project()
@@ -340,8 +400,9 @@ class _Runtime(_RunCmd, _Attachable):
         # The user can opt-in to using cooked data instead of staged data
         if self.args.cooked:
             stage_dir = None
-            if platform.get_name() != unreal.Platform.get_host():
-                raise ValueError(f"The '--cooked' option may only be used when launching on {unreal.Platform.get_host()}")
+            run_platform = self.get_run_platform()
+            if platform.get_name() != run_platform:
+                raise ValueError(f"The '--cooked' option may only be used when launching on {run_platform}")
 
         # Stick with directories the user asked for.
         if user_basedir:
@@ -444,6 +505,7 @@ class Game(_Runtime):
             args = (self.args.variant, "--", *self.args.runargs, "-game")
             if self.args.build:  args = ("--build", *args)
             if self.args.attach: args = ("--attach", *args)
+            if self.args.wine:   args = ("--wine", *args)
             return editor.invoke(args)
 
         return self._main_impl(unreal.TargetType.GAME)
@@ -463,3 +525,10 @@ class Server(_Runtime):
     def main(self):
         self.args.runargs = (*self.args.runargs, "-log", "-unattended")
         return self._main_impl(unreal.TargetType.SERVER)
+
+
+
+#-------------------------------------------------------------------------------
+if os.name != "nt":
+    _RunCmd.wine = _RunCmd._wine
+    del _RunCmd._wine

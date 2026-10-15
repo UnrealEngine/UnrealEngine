@@ -1,5 +1,7 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
+from __future__ import annotations
+
 import os
 import re
 import sys
@@ -226,8 +228,10 @@ class _Target(object):
         path = self._ufs_mount.get_dir() / "Source" / (self.get_name() + ".Target.cs")
         return path.is_file()
 
-    def is_project_target(self) -> bool:
-        return isinstance(self._ufs_mount.get_node(), _Project)
+    def get_owning_project(self) -> _Project|None:
+        node = self._ufs_mount.get_node()
+        if isinstance(node, _Project):
+            return node
 
     def get_build(self, variant:Variant=Variant.DEVELOPMENT, platform:str="") -> _Build|None:
         platform = platform or Platform.get_host()
@@ -500,6 +504,15 @@ class _Branch(object):
         for item in self._dir.glob("*.uprojectdirs"):
             yield from read_uprojectdirs(item)
 
+    def find_target(self, name:str, engine:_Engine) -> _Target|None:
+        name_cs = name + ".Target.cs"
+        for project in self.read_projects():
+            target_cs = project.parent / "Source" / name_cs
+            if target_cs.is_file():
+                project = _Project(project, engine)
+                print(project.get_name())
+                return _Target(name, TargetType.UNKNOWN, project.get_root_mount())
+
 
 
 # {{{1 platform-provider -------------------------------------------------------
@@ -558,13 +571,23 @@ class _PlatformProvider(object):
 
         return self._provisions
 
-    def get_platform(self, name:str|None=None) -> Platform|None:
+    def get_platform(self, name:str|None=None, *, host:str|None=None) -> Platform|None:
         host_name = self._get_host_platform_name()
         name = (name or host_name).lower()
 
+        # Platforms are normally provided by the host we are running on. A
+        # different host's definition can be requested explicitly, which is
+        # useful for things like fetching another host's toolchain via AutoSDK.
+        host = (host or host_name).lower()
+        if host == host_name:
+            provisions = self._get_provisions()
+        else:
+            py_path = Path(__file__).parent / f"platforms/{host}/{name}.py"
+            provisions = {name: py_path} if py_path.is_file() else {}
+
         try:
-            path = f"unreal.platforms.{host_name}.{name}"
-            py_path = self._get_provisions()[name]
+            path = f"unreal.platforms.{host}.{name}"
+            py_path = provisions[name]
             import importlib.util
             spec = importlib.util.spec_from_file_location(path , py_path)
             module = importlib.util.module_from_spec(spec)
@@ -574,8 +597,15 @@ class _PlatformProvider(object):
 
         return module.Platform(self._temp_ctx)
 
-    def read_platform_names(self) -> Iterator[str]:
-        yield from self._get_provisions().keys()
+    def read_platform_names(self, *, host:str|None=None) -> Iterator[str]:
+        host = (host or self._get_host_platform_name()).lower()
+        if host == self._get_host_platform_name():
+            yield from self._get_provisions().keys()
+            return
+
+        for item in Path(__file__).parent.glob(f"platforms/{host}/*.py"):
+            if not item.name.startswith("_"):
+                yield item.stem
 
 # {{{1 context -----------------------------------------------------------------
 class Context(object):
@@ -607,13 +637,12 @@ class Context(object):
 
         # Walk up from 'primary_dir' and find something to build a context from
         if primary_dir.is_dir():
-            iter_dir:Path = primary_dir
-            while not iter_dir.samefile(iter_dir.anchor):
+            # The root is included; a branch may be mounted at the root of a drive
+            for iter_dir in (primary_dir, *primary_dir.parents):
                 if uproj_path := next(iter_dir.glob("*.uproject*"), None):
                     return self._initialize(uproj_path)
                 if (iter_dir / "Config").is_dir():
                     return self._initialize_noproject(iter_dir)
-                iter_dir = iter_dir.parent
             raise EnvironmentError(f"Unable to establish an Unreal context from directory '{primary_dir}'")
 
         raise EnvironmentError(f"Unable to establish an Unreal context with '{primary_dir}'")
@@ -627,15 +656,15 @@ class Context(object):
     def _initialize_project(self, uproj_path:Path) -> None:
         self._project_path = uproj_path
 
-        # Find engine. First look up the tree from the project for an Engine/ dir
-        iter_dir:Path = uproj_path.parent.parent
-        while not iter_dir.samefile(iter_dir.anchor):
+        # Find engine. First look up the tree from the project for an Engine/ dir.
+        # The root is included; a branch may be mounted at the root of a drive
+        start_dir:Path = uproj_path.parent.parent
+        for iter_dir in (start_dir, *start_dir.parents):
             candidate = iter_dir / "Engine"
             if candidate.is_dir() and (candidate / "Config").is_dir():
                 self._type = ContextType.PROJECT
                 self._engine_dir = candidate
                 return
-            iter_dir = iter_dir.parent
 
         # Next inspect the .uproject file for evidence of an engine
         uproj_data = None
@@ -707,7 +736,15 @@ class Context(object):
     def get_target_by_type(self, target_type:TargetType) -> _Target|None:
         return self._get_ufs_node().get_target_by_type(target_type)
 
-    def get_target_by_name(self, name:str) -> _Target:
-        return self._get_ufs_node().get_target_by_name(name)
+    def get_target_by_name(self, name:str, *, deep:bool=False) -> _Target:
+        target = self._get_ufs_node().get_target_by_name(name)
+        if not deep or target.exists():
+            return target
+
+        if branch := self.get_branch():
+            if found := branch.find_target(name, self.get_engine()):
+                return found
+
+        return target
 
 # vim: foldlevel=1 foldmethod=marker

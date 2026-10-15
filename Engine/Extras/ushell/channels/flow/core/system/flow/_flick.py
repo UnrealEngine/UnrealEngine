@@ -134,11 +134,11 @@ class _ArgOptBox(object):
 #-------------------------------------------------------------------------------
 class Cmd(object):
     @classmethod
-    def _read_argopts(cls, read_type):
+    def _read_argopts(cls, read_type, *, filtered=True):
         for base in (x for x in cls.__mro__ if x != object or x != Cmd):
             items = base.__dict__.items()
             for name, info in (x for x in items if isinstance(x[1], read_type)):
-                if not name.startswith("_"):
+                if not name.startswith("_") or not filtered:
                     yield name, info
 
     def _print_error(self, message):
@@ -223,6 +223,10 @@ class Cmd(object):
         result.update({k:(v.get_default(), True) for k,v in opts.items()})
         for arg_name, cmd_arg in self._read_argopts(_ArgBase):
             result[arg_name] = (cmd_arg.get_default(), True)
+
+        for arg_name, cmd_arg in self.read_opts(filtered=False):
+            if arg_name.startswith("_"):
+                result[arg_name[1:]] = (cmd_arg.get_default(), True)
 
         # Parses an opt-type from input stream
         def parse_opt(arg, in_args_iter):
@@ -339,8 +343,8 @@ class Cmd(object):
             with_sep = True
         yield *staged, bool(arg_num > 0)
 
-    def read_opts(self):
-        yield from self._read_argopts(_Opt)
+    def read_opts(self, *, filtered=True):
+        yield from self._read_argopts(_Opt, filtered=filtered)
 
     @classmethod
     def get_name(self):

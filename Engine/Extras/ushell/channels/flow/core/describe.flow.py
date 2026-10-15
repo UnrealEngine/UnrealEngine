@@ -4,6 +4,24 @@ import os
 import flow.describe
 
 #-------------------------------------------------------------------------------
+fd = flow.describe.Tool()
+fd.version("10.5.0")
+fd.url("https://github.com/sharkdp/fd/releases/download/v$VERSION/fd-v$VERSION-")
+fd.bundle(platform="win32",        payload="x86_64-pc-windows-msvc.zip",     bin="fd.exe", sha1="353d32bb334089efdac0a121353ac9386039dfb4")
+fd.bundle(platform="linux",        payload="x86_64-unknown-linux-musl.tar.gz", bin="fd",   sha1="eff80d26a18bc9a40435dc28cf046fc82e36a2dd")
+fd.bundle(platform="darwin-arm64", payload="aarch64-apple-darwin.tar.gz",    bin="fd",     sha1="da569d633ac5befd0ec4cf2ae3598c22b457c746")
+
+#-------------------------------------------------------------------------------
+fzf = flow.describe.Tool()
+fzf.version("0.74.3")
+fzf.url("https://github.com/junegunn/fzf/releases/download/v$VERSION/fzf-$VERSION-")
+fzf.bundle(platform="win32",        payload="windows_amd64.zip",   bin="fzf.exe", sha1="6efe103fdc52724cdc5849d3ac20c975ad14ee75")
+fzf.bundle(platform="linux",        payload="linux_amd64.tar.gz",  bin="fzf",     sha1="3808e3b47dfa986954ae007d345c96e5e302e45e")
+fzf.bundle(platform="darwin-arm64", payload="darwin_arm64.tar.gz", bin="fzf",     sha1="16a05afd2d0407fca03adf4d9cdae3ce8208872d")
+
+
+
+#-------------------------------------------------------------------------------
 help_cmd = flow.describe.Command()
 help_cmd.source("cmds/help.py", "Help")
 help_cmd.invoke("help")
