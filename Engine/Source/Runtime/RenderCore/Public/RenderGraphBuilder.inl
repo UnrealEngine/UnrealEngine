@@ -438,6 +438,29 @@ inline void FRDGBuilder::QueueCommitReservedBuffer(FRDGBufferRef Buffer, uint64 
 	Buffer->PooledBuffer->SetCommittedSize(CommitSizeInBytes);
 }
 
+inline void FRDGBuilder::QueueCommitReservedBuffer(FRDGBufferRef Buffer, FRDGBufferCommitSizeCallback&& CommitSizeCallback)
+{
+	if (IsImmediateMode())
+	{
+		QueueCommitReservedBuffer(Buffer, CommitSizeCallback());
+		return;
+	}
+
+	// The placeholder travels through the same queue, pass setup and culling as a fixed size; Compile replaces it first.
+	const uint64 Placeholder = DeferredCommitSizeFlag | uint64(DeferredReservedBufferCommits.Num());
+	DeferredReservedBufferCommits.Add({ .Buffer = Buffer, .CommitSizeCallback = MoveTemp(CommitSizeCallback) });
+
+	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateCommitBuffer(Buffer, Placeholder));
+	if (!AsyncSetupQueue.bEnabled)
+	{
+		Buffer->PendingCommitSize = Placeholder;
+	}
+	else
+	{
+		AsyncSetupQueue.Push(FAsyncSetupOp::ReservedBufferCommit(Buffer, Placeholder));
+	}
+}
+
 inline void FRDGBuilder::QueueTextureExtraction(FRDGTextureRef Texture, TRefCountPtr<IPooledRenderTarget>* OutTexturePtr, ERHIAccess AccessFinal, ERDGResourceExtractionFlags Flags)
 {
 	QueueTextureExtraction(Texture, OutTexturePtr, Flags);

@@ -1372,10 +1372,52 @@ void FRDGBuilder::FlushCullStack()
 
 ///////////////////////////////////////////////////////////////////////////////
 
+void FRDGBuilder::ResolveDeferredReservedBufferCommits()
+{
+	if (DeferredReservedBufferCommits.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<uint64, FRDGArrayAllocator> ResolvedSizes;
+	ResolvedSizes.Reserve(DeferredReservedBufferCommits.Num());
+
+	for (FDeferredReservedBufferCommit& Commit : DeferredReservedBufferCommits)
+	{
+		const uint64 CommitSizeInBytes = Commit.CommitSizeCallback();
+		IF_RDG_ENABLE_DEBUG(UserValidation.ValidateCommitBuffer(Commit.Buffer, CommitSizeInBytes));
+		Commit.Buffer->PooledBuffer->SetCommittedSize(CommitSizeInBytes);
+		ResolvedSizes.Add(CommitSizeInBytes);
+	}
+
+	const auto Resolve = [&ResolvedSizes](uint64& InOutSize)
+	{
+		if ((InOutSize & DeferredCommitSizeFlag) != 0)
+		{
+			InOutSize = ResolvedSizes[int32(InOutSize & ~DeferredCommitSizeFlag)];
+		}
+	};
+
+	// Passes that already captured the placeholder, and buffers whose first use is still ahead (or that are only committed at the end).
+	for (uint64& CommitSize : ReservedBufferCommitSizes)
+	{
+		Resolve(CommitSize);
+	}
+
+	for (FDeferredReservedBufferCommit& Commit : DeferredReservedBufferCommits)
+	{
+		Resolve(Commit.Buffer->PendingCommitSize);
+	}
+
+	DeferredReservedBufferCommits.Empty();
+}
+
 void FRDGBuilder::Compile()
 {
 	SCOPE_CYCLE_COUNTER(STAT_RDG_CompileTime);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE_CONDITIONAL(RDG_Compile, GRDGVerboseCSVStats != 0);
+
+	ResolveDeferredReservedBufferCommits();
 
 	const FRDGPassHandle ProloguePassHandle = GetProloguePassHandle();
 	const FRDGPassHandle EpiloguePassHandle = GetEpiloguePassHandle();

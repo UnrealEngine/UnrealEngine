@@ -30,7 +30,7 @@ namespace
 		bool bCulledPassExecuted = false;
 	};
 
-	void ExecuteReservedBufferCommitCase(FRHICommandListImmediate& RHICmdList, FReservedBufferCommitTestCase& TestCase, int32 ExtraBufferCount)
+	void ExecuteReservedBufferCommitCase(FRHICommandListImmediate& RHICmdList, FReservedBufferCommitTestCase& TestCase, int32 ExtraBufferCount, bool bDeferredSize)
 	{
 		const ERDGBuilderFlags BuilderFlags = ExtraBufferCount == 0 ? ERDGBuilderFlags::None : ERDGBuilderFlags::ParallelSetup | ERDGBuilderFlags::ParallelCompile;
 		constexpr uint32 BufferSize = 64 * 1024;
@@ -52,6 +52,21 @@ namespace
 
 		{
 			FRDGBuilder GraphBuilder(RHICmdList, {}, BuilderFlags);
+
+			// Deferred sizes are only known once recording is done: a callback evaluated earlier commits nothing.
+			bool bRecorded = false;
+			const auto QueueCommit = [&GraphBuilder, &bRecorded, bDeferredSize](FRDGBufferRef Buffer, uint64 Size)
+			{
+				if (bDeferredSize)
+				{
+					GraphBuilder.QueueCommitReservedBuffer(Buffer, [&bRecorded, Size]() { return bRecorded ? Size : uint64(0); });
+				}
+				else
+				{
+					GraphBuilder.QueueCommitReservedBuffer(Buffer, Size);
+				}
+			};
+
 			for (int32 BufferIndex = 0; BufferIndex < ExtraBufferCount; ++BufferIndex)
 			{
 				GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(sizeof(uint32)), TEXT("UnusedParallelCompileBuffer"));
@@ -66,7 +81,7 @@ namespace
 					[](FRHICommandList&) {});
 				GraphBuilder.SetBufferAccessFinal(Buffer, ERHIAccess::SRVCompute);
 			}
-			GraphBuilder.QueueCommitReservedBuffer(Buffer, BufferSize);
+			QueueCommit(Buffer, BufferSize);
 			FReservedBufferReadParameters* PassParameters = GraphBuilder.AllocParameters<FReservedBufferReadParameters>();
 			PassParameters->Buffer = Buffer;
 			PassParameters->UnusedOutput = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(sizeof(uint32)), TEXT("UnusedOutput"));
@@ -78,7 +93,7 @@ namespace
 
 			if (TestCase.bQueueNewerCommit)
 			{
-				GraphBuilder.QueueCommitReservedBuffer(Buffer, CommitSize);
+				QueueCommit(Buffer, CommitSize);
 			}
 			if (TestCase.bExternalAccess)
 			{
@@ -88,6 +103,7 @@ namespace
 			{
 				AddReadback(GraphBuilder, Buffer);
 			}
+			bRecorded = true;
 			GraphBuilder.Execute();
 		}
 
@@ -156,21 +172,27 @@ bool FRenderGraphReservedBufferCommitTest::RunTest(const FString& Parameters)
 		{ TEXT("CommitSurvivesExternalAccessBoundary"), true, false, false, true },
 	};
 	// Cross the resource-count threshold in Execute without allocating unrelated GPU backing.
-	for (int32 ExtraBufferCount : { 0, 64 })
+	for (const bool bDeferredSize : { false, true })
 	{
-		for (FReservedBufferCommitTestCase& TestCase : Cases)
+		for (int32 ExtraBufferCount : { 0, 64 })
 		{
-			TestCase.Value = 0;
-			TestCase.bCulledPassExecuted = false;
-			ENQUEUE_RENDER_COMMAND(TestReservedBufferCommit)([&TestCase, ExtraBufferCount](FRHICommandListImmediate& RHICmdList)
+			for (FReservedBufferCommitTestCase& TestCase : Cases)
 			{
-				ExecuteReservedBufferCommitCase(RHICmdList, TestCase, ExtraBufferCount);
-			});
-			FlushRenderingCommands();
+				TestCase.Value = 0;
+				TestCase.bCulledPassExecuted = false;
+				ENQUEUE_RENDER_COMMAND(TestReservedBufferCommit)([&TestCase, ExtraBufferCount, bDeferredSize](FRHICommandListImmediate& RHICmdList)
+				{
+					ExecuteReservedBufferCommitCase(RHICmdList, TestCase, ExtraBufferCount, bDeferredSize);
+				});
+				FlushRenderingCommands();
 
-			const FString CaseName = FString::Printf(TEXT("%s.%s"), ExtraBufferCount == 0 ? TEXT("Serial") : TEXT("Parallel"), TestCase.Name);
-			TestFalse(CaseName + TEXT(".UnusedReadIsCulled"), TestCase.bCulledPassExecuted);
-			TestEqual(CaseName, TestCase.Value, ExpectedValue);
+				const FString CaseName = FString::Printf(TEXT("%s.%s.%s"),
+					bDeferredSize ? TEXT("Deferred") : TEXT("Fixed"),
+					ExtraBufferCount == 0 ? TEXT("Serial") : TEXT("Parallel"),
+					TestCase.Name);
+				TestFalse(CaseName + TEXT(".UnusedReadIsCulled"), TestCase.bCulledPassExecuted);
+				TestEqual(CaseName, TestCase.Value, ExpectedValue);
+			}
 		}
 	}
 	ParallelCompile->Unset(ECVF_SetByTemp, OverrideTag);

@@ -795,6 +795,7 @@ class FRDGResourceDumpContext;
 using FRDGBufferNumElementsCallback = TFunction<uint32()>;
 using FRDGBufferInitialDataCallback = TFunction<const void*()>;
 using FRDGBufferInitialDataSizeCallback = TFunction<uint64()>;
+using FRDGBufferCommitSizeCallback = TFunction<uint64()>;
 template <typename ArrayType, 
 	typename ArrayTypeNoRef = std::remove_reference_t<ArrayType>,
 	typename = typename TEnableIf<TIsTArray_V<ArrayTypeNoRef>>::Type> using TRDGBufferArrayCallback = TFunction<const ArrayType&()>;

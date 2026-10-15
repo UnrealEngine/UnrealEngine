@@ -335,6 +335,11 @@ public:
 	 */
 	void QueueCommitReservedBuffer(FRDGBufferRef Buffer, uint64 CommitSizeInBytes);
 
+	/** Like the fixed-size overload, with the commit size returned by a callback when the graph compiles (immediately in immediate mode),
+	 *  so the size may come from work that completes after recording.
+	 */
+	void QueueCommitReservedBuffer(FRDGBufferRef Buffer, FRDGBufferCommitSizeCallback&& CommitSizeCallback);
+
 	/** Queues a pooled render target extraction to happen at the end of graph execution. For graph-created textures, this extends
 	 *  the lifetime of the GPU resource until execution, at which point the pointer is filled. If specified, the texture is transitioned
 	 *  to the AccessFinal state, or kDefaultAccessFinal otherwise.
@@ -978,7 +983,21 @@ private:
 		return Handle.IsValid() ? ReservedBufferCommitSizes[Handle.GetIndex()] : 0;
 	}
 
+	/** Replaces the placeholder sizes of deferred commits with their callbacks' results; runs before anything reads commit sizes. */
+	void ResolveDeferredReservedBufferCommits();
+
+	// Deferred commits hold DeferredCommitSizeFlag | index into DeferredReservedBufferCommits until ResolveDeferredReservedBufferCommits
+	// (below the async setup queue's 48-bit payload; real commit sizes stay below it).
+	static constexpr uint64 DeferredCommitSizeFlag = uint64(1) << 47;
+
+	struct FDeferredReservedBufferCommit
+	{
+		FRDGBuffer* Buffer = nullptr;
+		FRDGBufferCommitSizeCallback CommitSizeCallback;
+	};
+
 	TArray<uint64, FRDGArrayAllocator> ReservedBufferCommitSizes;
+	TArray<FDeferredReservedBufferCommit, FRDGArrayAllocator> DeferredReservedBufferCommits;
 
 	//////////////////////////////////////////////////////////////////////////////
 	// Culling
