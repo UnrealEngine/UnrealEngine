@@ -25,6 +25,7 @@
 #include "Mass/TypeManager.h"
 #include "Mass/ProcessingContext.h"
 #include "Mass/ObserverNotificationTypes.h"
+#include "Mass/ModuleElementLedger.h"
 #include "MassProcessingThreadMark.h"
 #include "UObject/StrongObjectPtr.h"
 #include <atomic>
@@ -70,6 +71,15 @@ namespace UE::Mass::Tweakables
 		TEXT("Releases the container capacity of every empty archetype in every entity manager, regardless of the ")
 		TEXT("mass.ArchetypeMemoryReclaim settings, and logs what each manager released."),
 		FConsoleCommandWithOutputDeviceDelegate::CreateStatic(&UE::Mass::Private::ReclaimAllDrainedArchetypeSlack));
+
+	bool bDestroyEntitiesEmptiedByUnload = true;
+
+	static FAutoConsoleVariableRef ModuleUnloadCVars[] = {
+		{	TEXT("mass.ModuleUnload.DestroyEmptiedEntities"), bDestroyEntitiesEmptiedByUnload
+			, TEXT("Whether a module unload destroys entities whose composition becomes empty once the dying element ")
+			TEXT("types are removed. When off, such entities are migrated to the empty archetype instead.")
+			, ECVF_Default }
+	};
 } // namespace UE::Mass::Tweakables
 
 namespace UE::Mass::Private
@@ -173,6 +183,7 @@ FMassEntityManager::~FMassEntityManager()
 	{
 		Deinitialize();
 	}
+	UE::Mass::ModuleElementLedger::UnregisterUnloadParticipant(InstanceUnloadParticipantHandle);
 }
 
 void FMassEntityManager::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
@@ -358,6 +369,44 @@ void FMassEntityManager::Initialize(const FMassEntityManagerStorageInitParams& I
 	InitializationState = EInitializationState::Initialized;
 	bFirstCommandFlush = true;
 
+	// this manager's own ledger sweep: migrates entities off dying element types at the InstanceData stage.
+	// Registered here rather than in PostInitialize, unlike the type manager's participant: a manager that never
+	// receives a PostInitialize call can already host entities, and their instance data must be swept.
+	if (UE::Mass::ModuleElementLedger::IsParticipantRegistrationCurrent(InstanceUnloadParticipantHandle) == false
+		&& UE::Mass::ModuleElementLedger::IsRetiredAtExit() == false)
+	{
+		InstanceUnloadParticipantHandle.Reset();
+		InstanceUnloadParticipantHandle = UE::Mass::ModuleElementLedger::RegisterUnloadParticipant(
+			[this, WeakThis = AsWeak()](const UE::Mass::EModuleUnloadStage Stage, const UE::Mass::FModuleUnloadContext& Context)
+			{
+				switch (Stage)
+				{
+				case UE::Mass::EModuleUnloadStage::SafePoint:
+					// the sweep is a synchronous batch mutation and opens with its own command flush, so an active
+					// processing scope, an observer lock that cannot deliver removals, or a flush already on the
+					// stack all defer the whole event
+					if (CanMutateSynchronously() == false || IsFlushingCommands())
+					{
+						Context.RequestSweepDeferral();
+					}
+					break;
+				case UE::Mass::EModuleUnloadStage::InstanceData:
+				{
+					// a last release on another thread blocks in Deinitialize's unregistration while this runs, its strong count already zero
+					// the pin fails in that case, and otherwise keeps the destroy branch's AsShared() legal
+					if (const TSharedPtr<FMassEntityManager> PinnedThis = WeakThis.Pin())
+					{
+						MigrateEntitiesOffUnloadingTypes(Context);
+					}
+					break;
+				}
+				default:
+					break;
+				}
+			}
+			, TEXT("MassEntityManagerInstance"));
+	}
+
 #if WITH_MASSENTITY_DEBUG
 	RequirementAccessDetector.Initialize();
 	FMassDebugger::RegisterEntityManager(*this);
@@ -401,6 +450,12 @@ void FMassEntityManager::Deinitialize()
 {
 	if (InitializationState == EInitializationState::Initialized)
 	{
+		// from another thread, unregistration blocks until an executing callback returns, so the teardown below cannot race an in-flight sweep
+		// from the sweep's own thread it passes straight through (CallbackCS is recursive), which happens when the sweep's pin is the last reference
+		// deliberately no FlushDeferredSweep here: a replayed sweep's BatchDestroyEntityChunks constructs an FMassProcessingContext,
+		// whose AsShared() call is illegal in the destructor chain
+		UE::Mass::ModuleElementLedger::UnregisterUnloadParticipant(InstanceUnloadParticipantHandle);
+
 		{
 			UE::TScopeLock ScopeLock(UE::Mass::Private::GInitializedEntityManagersLock);
 			// From the destructor this manager no longer pins, so its entry is found as an expired one
@@ -2247,6 +2302,149 @@ void FMassEntityManager::BatchChangeCompositionForEntities(
 	}
 }
 
+void FMassEntityManager::MigrateEntitiesOffUnloadingTypes(const UE::Mass::FModuleUnloadContext& Context)
+{
+	checkf(IsInGameThread(), TEXT("%hs: the ledger's staged sweep and every mutation below are game-thread-owned"), __FUNCTION__);
+
+	if (InitializationState != EInitializationState::Initialized)
+	{
+		return;
+	}
+
+	// the SafePoint veto upholds this for the ledger-driven path, and direct callers get the same gate
+	if (!testableEnsureMsgf(CanMutateSynchronously() && IsFlushingCommands() == false
+		, "%hs: called while synchronous mutation is unsafe (processing, locked observers, or a flush in progress)", __FUNCTION__))
+	{
+		return;
+	}
+
+	// checked before the flush, so an event that kills no tracked element type leaves pending commands alone
+	if (UE::Mass::GatherUnloadingElementTypes(Context).IsEmpty())
+	{
+		return;
+	}
+
+	// pending commands can carry dying-type bitsets and typed payloads
+	// replaying them after the sweep would re-create the swept state, so they run now, while the types are valid,
+	// the same ordering the phase coordinator uses at the boundary: commands before FlushDeferredSweep
+	// the budget is well above FlushCommands' own, since an unload cascades cleanup through observer-deferred commands
+	constexpr int32 UnloadFlushMaxIterations = 64;
+	FlushCommandsImpl(UnloadFlushMaxIterations);
+	// whatever a chain re-defers past that budget would otherwise run after the sweep
+	// dropping every remaining command destroys the payloads while the types are still valid
+	if (Defer().HasPendingCommands())
+	{
+		UE_LOGF(LogMass, Error
+			, "ModuleUnload: %d commands still pending after the pre-sweep flush; dropping them, since they may carry unloading element types"
+			, Defer().ActiveCommandsCounter);
+		Defer().CancelCommands();
+	}
+
+	// re-gathered after the flush: a flushed command can register a dying-package type at a fresh tracker index
+	const FMassElementBitSet DyingElements = UE::Mass::GatherUnloadingElementTypes(Context);
+
+	// migration relies on the manifest-pass scrub rather than suppression: FMassObserverManager::OnModuleUnloadManifest runs before any stage
+	// with the dying types' observed bits cleared for every operation, neither branch below notifies about them,
+	// while surviving types' observers keep working
+	testableEnsureMsgf(ObserverManager.HasObserversForBitSet(DyingElements, EMassObservedOperation::RemoveElement) == false
+		&& ObserverManager.HasObserversForBitSet(DyingElements, EMassObservedOperation::DestroyEntity) == false
+		, "%hs: dying element types still observed at the InstanceData stage - the observer manager's manifest-pass scrub runs before any stage"
+		, __FUNCTION__);
+
+	// pre-sweep count for telemetry only: the loop bound is re-evaluated on purpose
+	// the migration's target lookup can mint archetypes mid-loop, and a freshly minted stripped composition fails the HasAny check cheaply
+	const int32 NumPreexistingArchetypes = AllArchetypes.Num();
+	int32 NumAffectedArchetypes = 0;
+	for (int32 ArchetypeIndex = 0; ArchetypeIndex < AllArchetypes.Num(); ++ArchetypeIndex)
+	{
+		// by value: the batch calls below append to AllArchetypes and can reallocate it
+		const TSharedPtr<FMassArchetypeData> Archetype = AllArchetypes[ArchetypeIndex];
+		checkf(Archetype.IsValid(), TEXT("We never expect to get any invalid shared ptrs in AllArchetypes"));
+		// archetype compositions never carry sparse bits (see CreateArchetype's NonSparseComposition), so dying
+		// sparse element types are swept storage-wide after this loop instead
+		if (Archetype->GetCompositionBitSet().HasAny(DyingElements) == false)
+		{
+			continue;
+		}
+		++NumAffectedArchetypes;
+
+		// retired: its composition keeps the dying bits while its chunk-fragment templates lose them below,
+		// and once a reload revives the quarantined tracker index its fragment configs name dead types,
+		// so neither query matching nor entity creation's hash lookup may hand it out again
+		// the AllArchetypes slot stays - the index-never-reused contract queries build on
+		// retired ahead of the move-out, so its drain stays off the archetype memory reclaim list
+		Archetype->MarkRetired();
+		{
+			const uint32 TypeHash = HashCombine(GetTypeHash(Archetype->GetCompositionBitSet()), GetTypeHash(UE::Mass::FArchetypeGroups()));
+			if (TArray<TSharedPtr<FMassArchetypeData>>* HashRow = FragmentHashToArchetypeMap.Find(TypeHash))
+			{
+				HashRow->RemoveSingleSwap(Archetype, EAllowShrinking::No);
+				if (HashRow->IsEmpty())
+				{
+					FragmentHashToArchetypeMap.Remove(TypeHash);
+				}
+			}
+		}
+
+		const int32 NumEntities = Archetype->GetNumEntities();
+		if (NumEntities > 0)
+		{
+			const FMassArchetypeEntityCollection Collection(Archetype);
+			const bool bCompositionDiesEntirely = (Archetype->GetCompositionBitSet() - DyingElements).IsEmpty();
+			if (bCompositionDiesEntirely && UE::Mass::Tweakables::bDestroyEntitiesEmptiedByUnload)
+			{
+				// no observer fires here: every type in this composition is dying, and the manifest pass cleared their observed bits
+				BatchDestroyEntityChunks(Collection);
+				UE_LOGF(LogMass, Log, "ModuleUnload: destroyed %d entities of archetype %d - every element type in their composition is unloading"
+					, NumEntities, ArchetypeIndex);
+			}
+			else
+			{
+				BatchChangeCompositionForEntities(MakeArrayView(&Collection, 1), FMassElementBitSet(), DyingElements);
+				UE_LOGF(LogMass, Log, "ModuleUnload: migrated %d entities of archetype %d off unloading element types"
+					, NumEntities, ArchetypeIndex);
+			}
+		}
+
+		// guarded like the slack discard: pruning the templates under remaining entities would shift their chunks' fragment indices
+		if (Archetype->GetNumEntities() == 0)
+		{
+			// the move-out freed the chunks, but the chunk-fragment templates survive them and hold typed defaults of the dying chunk-fragment types
+			Archetype->RemoveChunkFragmentTemplatesOfTypes(DyingElements);
+			// nothing refills a retired archetype, so its peak capacity would only come back when reclaim is disabled
+			Archetype->DiscardDrainedSlack();
+		}
+		else
+		{
+			UE_LOGF(LogMass, Error
+				, "ModuleUnload: %d entities stayed in retired archetype %d after the move-out; queries cached from now on no longer reach them"
+				, Archetype->GetNumEntities(), ArchetypeIndex);
+		}
+		// an archetype already drained before the sweep can still be on the list
+		DrainedArchetypes->Remove(*Archetype);
+	}
+
+	// chunks dropped their refs with the moves, but the manager's containers still host the dying types' shared
+	// values, and the payload destructors need the live types
+	ConstSharedFragmentsContainer.NeutralizeInstancesOfTypes(DyingElements);
+	SharedFragmentsContainer.NeutralizeInstancesOfTypes(DyingElements);
+
+	// sparse element instance data lives outside archetypes, keyed by entity index, and per-chunk presence bits
+	// travel with migrated entities - both get swept storage-wide, over the freshly minted archetypes included
+	const FMassElementBitSet DyingSparseElements = DyingElements.GetSparseElements();
+	if (DyingSparseElements.IsEmpty() == false)
+	{
+		SparseElementsStorage.DropTypePools(DyingSparseElements);
+		for (const TSharedPtr<FMassArchetypeData>& Archetype : AllArchetypes)
+		{
+			Archetype->RemoveSparseElementsPresence(DyingSparseElements);
+		}
+	}
+
+	UE_LOGF(LogMass, Log, "ModuleUnload: entity manager sweep complete - %d of %d archetypes carried unloading element types"
+		, NumAffectedArchetypes, NumPreexistingArchetypes);
+}
+
 void FMassEntityManager::BatchAddFragmentInstancesForEntities(TConstArrayView<FMassArchetypeEntityCollectionWithPayload> EntityCollections, const FMassFragmentBitSet& FragmentsAffected)
 {
 	static const FMassArchetypeSharedFragmentValues EmptySharedValues;
@@ -2747,6 +2945,11 @@ void FMassEntityManager::GetMatchingArchetypes(const FMassFragmentRequirements& 
 
 		FMassArchetypeData& Archetype = *(AllArchetypes[ArchetypeIndex].Get());
 
+		if (Archetype.IsRetired())
+		{
+			continue;
+		}
+
 		// Only return archetypes with a newer created version than the specified version, this is for incremental query updates
 		ensureMsgf(Archetype.GetCreatedArchetypeDataVersion() > FromArchetypeDataVersion
 			, TEXT("There's a stron assumption that archetype's data version corresponds to its index in AllArchetypes"));
@@ -2924,8 +3127,11 @@ void FMassEntityManager::FlushCommands(const TSharedPtr<FMassCommandBuffer>& InC
 
 void FMassEntityManager::FlushCommands()
 {
-	constexpr int32 MaxIterations = 5;
+	FlushCommandsImpl(5);
+}
 
+void FMassEntityManager::FlushCommandsImpl(const int32 MaxIterations)
+{
 	if (!testableEnsureMsgf(IsInGameThread(), "Calling %hs is supported only on the Game Thread", __FUNCTION__))
 	{
 		return;
@@ -3056,7 +3262,8 @@ void FMassEntityManager::PrepareArchetypeForAdd(FMassArchetypeData& Archetype)
 
 void FMassEntityManager::HandleArchetypeRemoval(FMassArchetypeData& Archetype)
 {
-	if (Archetype.GetNumEntities() == 0 && IsArchetypeMemoryReclaimEnabled() && !DrainedArchetypes->Contains(Archetype))
+	if (Archetype.GetNumEntities() == 0 && Archetype.IsRetired() == false && IsArchetypeMemoryReclaimEnabled()
+		&& !DrainedArchetypes->Contains(Archetype))
 	{
 		const int64 BudgetBytes = GetArchetypeMemoryReclaimBudgetBytes();
 		const int64 SlackBytes = static_cast<int64>(Archetype.GetDrainedSlackSize());

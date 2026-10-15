@@ -2,7 +2,6 @@
 
 #include "MassUnloadingTestUtils.h"
 #include "Mass/ModuleElementLedger.h"
-#include "Misc/AutomationTest.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
@@ -72,12 +71,6 @@ bool RestoreFodderPackageLedgerRecord(const FName FodderPackageName)
 		BroadcastRegisteredFor(ModuleName);
 	}
 	return ModuleElementLedger::IsPackageMassRelevant(FodderPackageName);
-}
-
-void SuppressSparseElementGapReport(FAutomationTestBase& TestRunner)
-{
-	TestRunner.AddExpectedMessagePlain(TEXT("entities holding the dying types purely as sparse elements are not purged")
-		, EAutomationExpectedMessageFlags::Contains, -1);
 }
 
 } // namespace UE::Mass::Test::UnloadingModule

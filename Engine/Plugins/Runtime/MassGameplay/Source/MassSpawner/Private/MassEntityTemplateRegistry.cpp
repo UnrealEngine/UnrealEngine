@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityTemplateRegistry.h"
-#include "Algo/AnyOf.h"
 #include "MassWorldUtils.h"
 #include "MassCommonTypes.h"
 #include "MassSpawnerTypes.h"
@@ -98,31 +97,16 @@ void FMassEntityTemplateRegistry::DropTemplatesOfUnloadingTypes(const UE::Mass::
 		UE_LOGF(LogMass, Log, "ModuleUnload: affected sets incomplete; matching entity templates against the tracker's types");
 	}
 
-	// Indices are resolved inside the locked walk: the broadcast can run mid-phase, where a lock-free lookup would
-	// race worker-thread registration.
-	// Quarantined entries count too: a same-type registration hands the quarantined index back to later templates.
-	TArray<int32, TInlineAllocator<16>> DyingIndices;
-	UE::Mass::FElementBitSetBaseStructTrackerWrapper::StructTracker.ForEachRegisteredStructType(
-		[&Context, &DyingIndices](const int32 Index, const UStruct& Type)
-		{
-			const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(&Type);
-			if (ScriptStruct && Context.IsAffected(ScriptStruct))
-			{
-				DyingIndices.Add(Index);
-			}
-		});
+	const FMassElementBitSet DyingElements = UE::Mass::GatherUnloadingElementTypes(Context);
 	// a type the tracker never saw cannot be in any composition
-	if (DyingIndices.IsEmpty())
+	if (DyingElements.IsEmpty())
 	{
 		return;
 	}
 
 	for (TMap<FMassEntityTemplateID, TSharedRef<FMassEntityTemplate>>::TIterator It = TemplateIDToTemplateMap.CreateIterator(); It; ++It)
 	{
-		const FMassElementBitSet& Elements = It->Value->GetCompositionDescriptor().GetElementsBitSet();
-		const bool bCarriesDyingType = Algo::AnyOf(DyingIndices
-			, [&Elements](const int32 DyingIndex) { return Elements.IsBitSet(DyingIndex); });
-		if (bCarriesDyingType)
+		if (It->Value->GetCompositionDescriptor().GetElementsBitSet().HasAny(DyingElements))
 		{
 			UE_LOGF(LogMass, Log, "ModuleUnload: dropped entity template %ls (%ls) - its composition carries unloading element types"
 				, *It->Value->GetTemplateName(), *It->Key.ToString());

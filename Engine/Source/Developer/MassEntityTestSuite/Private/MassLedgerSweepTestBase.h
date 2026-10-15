@@ -17,11 +17,5 @@ namespace UE::Mass::Test
 		{
 			return UnloadingModule::RestoreFodderPackageLedgerRecord(FodderPackageName);
 		}
-
-		/** See UnloadingModule::SuppressSparseElementGapReport. */
-		void SuppressSparseElementGapReport()
-		{
-			UnloadingModule::SuppressSparseElementGapReport(GetTestRunner());
-		}
 	};
 } // namespace UE::Mass::Test

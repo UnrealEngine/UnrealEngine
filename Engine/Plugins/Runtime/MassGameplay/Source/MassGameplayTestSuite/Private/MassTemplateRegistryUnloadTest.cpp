@@ -71,7 +71,6 @@ struct FTemplateRegistry_UnloadDropsDyingTemplates : FExecutionTestBase
 	virtual bool InstantTest() override
 	{
 		UE::Mass::Test::FInProgressTestScope TestScope;
-		UnloadingModule::SuppressSparseElementGapReport(GetTestRunner());
 
 		FMassEntityTemplateRegistry TemplateRegistry;
 		TemplateRegistry.Initialize(EntityManager);
@@ -169,7 +168,6 @@ struct FTemplateRegistry_UnloadWithIncompleteAffectedSetsDropsDyingTemplates : F
 	virtual bool InstantTest() override
 	{
 		UE::Mass::Test::FInProgressTestScope TestScope;
-		UnloadingModule::SuppressSparseElementGapReport(GetTestRunner());
 
 		FMassEntityTemplateRegistry TemplateRegistry;
 		TemplateRegistry.Initialize(EntityManager);

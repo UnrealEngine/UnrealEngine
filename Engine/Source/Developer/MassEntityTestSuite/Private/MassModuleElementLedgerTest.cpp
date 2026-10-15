@@ -1660,11 +1660,11 @@ IMPLEMENT_AI_INSTANT_TEST(FPhaseCoordinator_SafePointDefersMidPhaseUnload
 	, "System.Mass.ModuleElementLedger.PhaseCoordinatorSafePointDefersMidPhaseUnload");
 
 /**
- * The observer manager does not veto unload events: a broadcast from inside an observer notification runs the
- * full stage sequence immediately - only the manager's own pipeline prune parks, applied at the notification's
- * end - and a broadcast during a lock-free processing scope applies everything immediately. The notification
- * gate's discriminator is pinned through the debug accessor. The immediate-sweep expectation moves once the
- * entity-manager integration lands its own participant, whose instance-data purge defers on IsProcessing.
+ * The observer manager does not veto unload events - only its own pipeline prune parks, applied at the notification's end.
+ * The staged event's deferral belongs to the entity manager's InstanceData participant instead:
+ * a broadcast during a processing scope, or from inside an observer notification (observer execution opens one),
+ * stops at SafePoint and the full stage sequence replays at the next FlushDeferredSweep.
+ * The notification gate's discriminator is pinned through the debug accessor.
  */
 struct FLedger_ObserverParksInsteadOfVetoing : FEntityTestBase
 {
@@ -1717,18 +1717,21 @@ struct FLedger_ObserverParksInsteadOfVetoing : FEntityTestBase
 		// the sacrificial package is Mass-free on its own; the tracked hierarchy is what makes its unloads sweep
 		MassLedger::RegisterTrackedBaseClass(UMockAI::StaticClass());
 		{
-			// processing open, no notification in flight: the sweep must run immediately
+			// processing open, no notification in flight: the entity manager's participant defers the event at SafePoint
 			FMassEntityManager::FScopedProcessing ProcessingScope = EntityManager->NewProcessingScope();
 			AITEST_TRUE("The processing scope is expected to report processing", EntityManager->IsProcessing());
 			FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.Broadcast(Packages);
 		}
-		AITEST_EQUAL("A broadcast during processing with no notification in flight is expected to sweep immediately"
-			, StagesSeen, NumStages);
+		AITEST_EQUAL("A broadcast during processing is expected to stop at SafePoint - the entity manager's participant defers it"
+			, StagesSeen, 1);
+		MassLedger::FlushDeferredSweep();
+		AITEST_EQUAL("The deferred sweep is expected to replay every stage at the flush", StagesSeen, 1 + NumStages);
 
 		// the sweep pruned the tracked class along with the package record; re-arm for the second leg
 		MassLedger::RegisterTrackedBaseClass(UMockAI::StaticClass());
 
-		// a broadcast from inside an observer callback: only the observer manager's own prune parks, the staged event still runs end to end
+		// a broadcast from inside an observer callback: the observer manager's own prune parks rather than vetoing,
+		// while the staged event defers at SafePoint - observer execution opens a processing scope
 		UMassTestProcessorBase* BroadcastingObserver = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
 		bool bObserverRan = false;
 		bool bGateTrippedInObserver = false;
@@ -1750,12 +1753,10 @@ struct FLedger_ObserverParksInsteadOfVetoing : FEntityTestBase
 #if WITH_MASSENTITY_DEBUG
 		AITEST_TRUE("The notification gate is expected to be tripped inside the observer callback", bGateTrippedInObserver);
 #endif // WITH_MASSENTITY_DEBUG
-		AITEST_EQUAL("A broadcast from inside an observer notification is expected to run the full stage sequence immediately"
-			, StagesSeen, 2 * NumStages);
-
-		// nothing defers anymore: no latch, so a flush is a no-op
+		AITEST_EQUAL("A broadcast from inside an observer notification is expected to stop at SafePoint"
+			, StagesSeen, 2 + NumStages);
 		MassLedger::FlushDeferredSweep();
-		AITEST_EQUAL("A flush with nothing deferred is expected to be a no-op", StagesSeen, 2 * NumStages);
+		AITEST_EQUAL("The flush is expected to replay the second deferred event in full", StagesSeen, 2 + 2 * NumStages);
 
 		return true;
 	}
@@ -1950,6 +1951,17 @@ struct FLedger_ObserverSweep_ParkedUnderLock : FLedgerUnloadingModuleTestBase
 		const UScriptStruct* ModuleFragment = FindObject<UScriptStruct>(ModulePackage, TEXT("MassUnloadingTestFragment_Int"));
 		AITEST_NOT_NULL("The module's fragment type is expected to be reachable", ModuleFragment);
 
+		// the final assertion relies on the sweep destroying emptied entities
+		IConsoleVariable* DestroyEmptiedCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("mass.ModuleUnload.DestroyEmptiedEntities"));
+		AITEST_NOT_NULL("The DestroyEmptiedEntities console variable is expected to exist", DestroyEmptiedCVar);
+		const bool bSavedDestroyEmptied = DestroyEmptiedCVar->GetBool();
+		DestroyEmptiedCVar->Set(true);
+		ON_SCOPE_EXIT
+		{
+			DestroyEmptiedCVar->Set(bSavedDestroyEmptied);
+		};
+		AITEST_TRUE("The DestroyEmptiedEntities console variable is expected to accept the override", DestroyEmptiedCVar->GetBool());
+
 		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
 		UMassTestProcessorBase* DyingTypeObserver = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
 		bool bObserverExecuted = false;
@@ -1997,8 +2009,11 @@ struct FLedger_ObserverSweep_ParkedUnderLock : FLedgerUnloadingModuleTestBase
 			, RemainingProcessors.Contains(DyingTypeObserver));
 #endif // WITH_MASSENTITY_DEBUG
 
-		// the entity still carries the dying module's fragment; no instance-data participant purges it yet
-		EntityManager->DestroyEntity(Entity);
+		// the entity carried nothing but the dying module's fragment, so the entity manager's InstanceData sweep
+		// destroyed it during the broadcast - under the removal-delivering lock, which is exactly the regime the
+		// sweep's SafePoint gate admits
+		AITEST_FALSE("The fully-dying entity is expected to have been destroyed by the InstanceData sweep"
+			, EntityManager->IsEntityActive(Entity));
 
 		return true;
 	}
@@ -2344,7 +2359,8 @@ struct FCoordinatorSweepTestBase : FLedgerUnloadingModuleTestBase
 		}
 		if (EntityManager && EntityManager->IsEntityValid(FragmentEntity))
 		{
-			// the entity carries the dying module's fragment; no instance-data participant purges it yet
+			// a test that broadcast an unload had the entity destroyed by the entity manager's InstanceData sweep
+			// (its composition is purely the dying module's fragment), hence the validity guard
 			EntityManager->DestroyEntity(FragmentEntity);
 		}
 		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("mass.FullyParallel")))

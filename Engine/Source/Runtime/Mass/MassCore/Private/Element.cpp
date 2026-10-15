@@ -45,6 +45,21 @@ namespace UE::Mass
 			, TEXT("MassElementTypeTracker"));
 	}
 
+	FElementBitSet GatherUnloadingElementTypes(const FModuleUnloadContext& Context)
+	{
+		FElementBitSet DyingElements;
+		FElementBitSetBaseStructTrackerWrapper::StructTracker.ForEachRegisteredStructType(
+			[&Context, &DyingElements](const int32 Index, const UStruct& Type)
+			{
+				const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(&Type);
+				if (ScriptStruct && Context.IsAffected(ScriptStruct))
+				{
+					DyingElements.AddAtIndex(Index);
+				}
+			});
+		return DyingElements;
+	}
+
 	TStaticArray<FElementBitSetBase, static_cast<uint8>(EElementType::MAX)> FElementBitSet::ElementTypeBitArrays;
 	FElementBitSet FElementBitSet::AllSharedFragmentsBitSet;
 	FElementBitSet FElementBitSet::AllFragmentsAndTagsBitSet;

@@ -262,6 +262,19 @@ namespace UE::Mass
 	 * On that path FElementBitSet's classification bookkeeping is not subscribed, and stays empty.
 	 */
 	UE_API void RegisterElementTypeUnloadParticipant();
+
+	struct FModuleUnloadContext;
+
+	/**
+	 * Builds the set of tracked element types affected by the given unload event.
+	 * Indices are resolved inside the tracker's locked enumeration, which visits quarantined entries.
+	 * Lookups made against the result afterwards are lock-free, so like every Mass type lookup they rely on no concurrent registration.
+	 * Quarantined entries are included: a same-type registration hands the quarantined index back to later compositions.
+	 * IsAffected's package-name backstop keeps the result correct when the event's affected sets are incomplete.
+	 * Not callable from a tracker listener callback - the enumeration refuses to run there.
+	 * @return bitset of the dying element types' tracker indices, empty when the event touches no tracked element type.
+	 */
+	UE_API FElementBitSet GatherUnloadingElementTypes(const FModuleUnloadContext& Context);
 } // namespace UE::Mass
 
 using FMassElementBitSet = UE::Mass::FElementBitSet;

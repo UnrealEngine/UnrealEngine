@@ -1537,9 +1537,10 @@ TEST_CASE_METHOD(FMassLLTFixture, "Mass::ModuleElementLedger::PhaseCoordinatorSa
 }
 
 /**
- * The observer manager does not veto unload events:
- * a broadcast from inside an observer notification runs the full stage sequence immediately, with only the manager's own pipeline prune parked,
- * and a broadcast during a lock-free processing scope applies everything immediately.
+ * The observer manager does not veto unload events - only its own pipeline prune parks, applied at the notification's end.
+ * The staged event's deferral belongs to the entity manager's InstanceData participant instead:
+ * a broadcast during a processing scope, or from inside an observer notification (observer execution opens one),
+ * stops at SafePoint and the full stage sequence replays at the next FlushDeferredSweep.
  * The notification gate's discriminator is pinned through the debug accessor.
  * Live ledger, with the tracked class undone as in TrackedBaseClass::Reset.
  */
@@ -1591,20 +1592,24 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::ModuleElementLedger::ObserverPark
 	// the sacrificial package is Mass-free on its own, and the tracked hierarchy is what makes its unloads sweep
 	MassLedger::RegisterTrackedBaseClass(TrackedClass);
 	{
-		// processing open, no notification in flight: the sweep must run immediately
+		// processing open, no notification in flight: the entity manager's participant defers the event at SafePoint
 		FMassEntityManager::FScopedProcessing ProcessingScope = EntityManager->NewProcessingScope();
 		INFO("The processing scope is expected to report processing");
 		CHECK(EntityManager->IsProcessing());
 		FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.Broadcast(Packages);
 	}
-	INFO("A broadcast during processing with no notification in flight is expected to sweep immediately");
-	CHECK(StagesSeen == LedgerTest::NumStages);
+	INFO("A broadcast during processing is expected to stop at SafePoint - the entity manager's participant defers it");
+	CHECK(StagesSeen == 1);
+	MassLedger::FlushDeferredSweep();
+	INFO("The deferred sweep is expected to replay every stage at the flush");
+	CHECK(StagesSeen == 1 + LedgerTest::NumStages);
 
 	// the sweep pruned the tracked class along with the package record
 	// re-arm for the second leg
 	MassLedger::RegisterTrackedBaseClass(TrackedClass);
 
-	// a broadcast from inside an observer callback: only the observer manager's own prune parks
+	// a broadcast from inside an observer callback: the observer manager's own prune parks rather than vetoing,
+	// while the staged event defers at SafePoint - observer execution opens a processing scope
 	UMassLLTProcessorBase* BroadcastingObserver = NewTestProcessor<UMassLLTProcessorBase>(EntityManager);
 	bool bObserverRan = false;
 	bool bGateTrippedInObserver = false;
@@ -1627,12 +1632,11 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::ModuleElementLedger::ObserverPark
 	INFO("The notification gate is expected to be tripped inside the observer callback");
 	CHECK(bGateTrippedInObserver);
 #endif // WITH_MASSENTITY_DEBUG
-	INFO("A broadcast from inside an observer notification is expected to run the full stage sequence immediately");
-	CHECK(StagesSeen == 2 * LedgerTest::NumStages);
-
+	INFO("A broadcast from inside an observer notification is expected to stop at SafePoint");
+	CHECK(StagesSeen == 2 + LedgerTest::NumStages);
 	MassLedger::FlushDeferredSweep();
-	INFO("A flush with nothing deferred is expected to be a no-op");
-	CHECK(StagesSeen == 2 * LedgerTest::NumStages);
+	INFO("The flush is expected to replay the second deferred event in full");
+	CHECK(StagesSeen == 2 + 2 * LedgerTest::NumStages);
 }
 
 #if UE_WITH_MASS_TYPE_LEDGER_DEBUG

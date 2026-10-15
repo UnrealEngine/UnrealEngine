@@ -7,7 +7,6 @@
 
 #define UE_API MASSENTITYTESTSUITE_API
 
-class FAutomationTestBase;
 class IModuleInterface;
 
 namespace UE::Mass::Test::UnloadingModule
@@ -53,13 +52,6 @@ namespace UE::Mass::Test::UnloadingModule
 	 * diagnostic, so callers assert on this instead of trusting the sweep call that follows.
 	 */
 	[[nodiscard]] UE_API bool RestoreFodderPackageLedgerRecord(FName FodderPackageName);
-
-	/**
-	 * Suppresses the sparse-element gap report an InstanceData-stage purge will make once a participant of that
-	 * stage exists - EModuleUnloadStage::InstanceData documents that none does yet.
-	 * Suppressed rather than counted: how many live entity managers report depends on the host.
-	 */
-	UE_API void SuppressSparseElementGapReport(FAutomationTestBase& TestRunner);
 } // namespace UE::Mass::Test::UnloadingModule
 
 #undef UE_API

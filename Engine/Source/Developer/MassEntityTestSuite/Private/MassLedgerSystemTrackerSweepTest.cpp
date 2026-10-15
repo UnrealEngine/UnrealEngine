@@ -52,8 +52,6 @@ struct FLedger_SystemTrackerSweepDeadMarksWrapper : FSystemTrackerSweepTestBase
 	{
 		UE::Mass::Test::FInProgressTestScope TestScope;
 
-		SuppressSparseElementGapReport();
-
 		AITEST_NOT_NULL("The sacrificial module is expected to load", UnloadingModule::LoadTestTypesModule());
 
 		UPackage* FodderPackage = FindPackage(nullptr, UnloadingModule::ScriptPackagePath);
@@ -123,8 +121,6 @@ struct FLedger_SystemTrackerSweepRepeatKeepsQuarantine : FSystemTrackerSweepTest
 	{
 		UE::Mass::Test::FInProgressTestScope TestScope;
 
-		SuppressSparseElementGapReport();
-
 		AITEST_NOT_NULL("The sacrificial module is expected to load", UnloadingModule::LoadTestTypesModule());
 
 		UPackage* FodderPackage = FindPackage(nullptr, UnloadingModule::ScriptPackagePath);
@@ -176,8 +172,6 @@ struct FLedger_MisbehavingParticipantCompaction : FSystemTrackerSweepTestBase
 	virtual bool InstantTest() override
 	{
 		UE::Mass::Test::FInProgressTestScope TestScope;
-
-		SuppressSparseElementGapReport();
 
 		AITEST_NOT_NULL("The sacrificial module is expected to load", UnloadingModule::LoadTestTypesModule());
 		const FName FodderPackageName(UnloadingModule::ScriptPackagePath);

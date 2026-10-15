@@ -54,6 +54,17 @@ struct FMassUnloadingTestTag : public FMassTag
 };
 
 USTRUCT()
+struct FMassUnloadingTestChunkFragment : public FMassChunkFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Value = 0;
+
+	FMassUnloadingTestChunkFragment(const int32 InValue = 0) : Value(InValue) {}
+};
+
+USTRUCT()
 struct FMassUnloadingTestSparseFragment : public FMassSparseFragment
 {
 	GENERATED_BODY()

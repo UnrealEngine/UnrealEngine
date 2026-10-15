@@ -26,17 +26,21 @@ enum class EModuleUnloadStage : uint8
 {
 	/**
 	 * Validation point before any state is touched; runs on the game thread before any participant mutates
-	 * anything. The phase coordinator defers the staged event here while a phase is in flight.
+	 * anything. The phase coordinator defers the staged event here while a phase is in flight, and each entity manager
+	 * while it cannot mutate synchronously or is flushing commands.
 	 */
 	SafePoint,
 	/**
 	 * Per-entity and per-archetype instance data of the dying types gets purged while the types are still valid.
-	 * Obligations on any future participant of this stage (none exists yet): run the purge with observer
-	 * notifications suppressed, and do not assume notification quiescence at broadcast time - the SafePoint
-	 * deferral covers a phase in flight, nothing more.
-	 * Such a participant must also subscribe FElementBitSet to the element tracker's OnTypeDeadMarked, clearing a
-	 * quarantined index's per-category and aggregate classification bits together; until then they stay set, since
-	 * unpurged compositions still carry the index.
+	 * FMassEntityManager participates here (see MigrateEntitiesOffUnloadingTypes): entities are migrated to
+	 * archetypes stripped of the dying element types, the dying types' shared-fragment values and sparse pools are
+	 * destroyed, and dying compositions leave the archetype lookup.
+	 * Obligations on any participant of this stage: the purge must raise no notifications for the dying types themselves
+	 * (discharged by the observer manager's manifest pass, which clears their observed bits before any stage runs),
+	 * and must not assume notification quiescence at broadcast time.
+	 * The SafePoint deferrals cover only the conditions their participants check.
+	 * A quarantined index's classification bits deliberately stay set: they are the revival gate's record of what
+	 * the index meant, and clearing them would let a reload rebind the index across categories unchallenged.
 	 */
 	InstanceData,
 	/** Registration-level state (processor lists, phase configs, observer pipelines) gets swept. */

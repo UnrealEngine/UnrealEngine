@@ -181,6 +181,17 @@ void FSparseElementsStorage::Deinitialize()
 	TypePools.Reset();
 }
 
+void FSparseElementsStorage::DropTypePools(const FMassElementBitSet& ElementTypes)
+{
+	for (FMassElementBitSet::FIndexIterator It = ElementTypes.GetIndexIterator(); It; ++It)
+	{
+		if (TypePools.IsValidIndex(*It))
+		{
+			TypePools.RemoveAt(*It);
+		}
+	}
+}
+
 FSparseElementsStorage::FTypePool& FSparseElementsStorage::GetOrCreateTypePool(TNotNull<const UScriptStruct*> ElementType, const int32 InTypeIndex)
 {
 	const int32 TypeIndex = InTypeIndex == INDEX_NONE ? FMassElementBitSet::GetTypeIndex(ElementType) : InTypeIndex;

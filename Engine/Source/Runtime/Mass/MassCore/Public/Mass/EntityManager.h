@@ -20,6 +20,7 @@
 #include "Mass/SparseElementsStorage.h"
 #include "Mass/CommandBufferPool.h"
 #include "Mass/FragmentAccessDetection.h"
+#include "Mass/ModuleUnloadTypes.h"
 
 #include <type_traits>
 
@@ -679,6 +680,34 @@ public:
 		const FMassElementBitSet& ElementsToRemove,
 		const FMassArchetypeSharedFragmentValues& SharedFragmentValuesToAdd);
 
+	/**
+	 * This manager's module-element ledger sweep, run at EModuleUnloadStage::InstanceData: purges the manager's per-entity
+	 * and per-archetype instance data of the element types dying with the given unload event, while those types are still fully valid.
+	 * Entities of affected archetypes are migrated to archetypes stripped of the dying types, preserving the surviving elements' values.
+	 * Entities whose composition would become empty are destroyed, with no observer firing since every type they carry is dying,
+	 * or migrated to an empty-composition archetype when mass.ModuleUnload.DestroyEmptiedEntities is off
+	 * (the manager's shared empty archetype for ungrouped sources, while a grouped source keeps its groups).
+	 * Sparse elements are not part of the composition, so an entity left with only surviving sparse elements counts as emptied,
+	 * and the destroy branch takes those elements with it.
+	 * Observers of the dying types themselves raise no notifications:
+	 * the observer manager's manifest pass clears their observed bits for every operation before any stage runs.
+	 * Affected archetypes are retired: they leave FragmentHashToArchetypeMap and any query matching done from then on,
+	 * while their AllArchetypes slots stay, upholding the index-never-reused contract.
+	 * A reload revives the quarantined tracker index, so the dying composition's hash would otherwise hand entity creation
+	 * an archetype built on dead types.
+	 * Shared and const-shared fragment values of dying types are neutralized in place (their payload destructors need the type),
+	 * and the dying sparse element pools and per-chunk presence bits are dropped storage-wide.
+	 * Deliberately not covered:
+	 * - surviving queries start matching migrated entities mid-unload
+	 * - surviving fragments may hold references into the dying module, and cross-type contracts are the module author's to unwind
+	 *   before the unload broadcast
+	 * - a relation entity whose relation-type tag dies is migrated like any other entity and survives stripped,
+	 *   still referenced by the relation manager's bookkeeping (relation-type teardown needs its own participant)
+	 * - cached FMassArchetypeHandles held outside the manager bypass the hash-map scrub and can repopulate a swept archetype
+	 * Public for tests: in production only the ledger's staged sweep calls it.
+	 */
+	UE_API void MigrateEntitiesOffUnloadingTypes(const UE::Mass::FModuleUnloadContext& Context);
+
 	void BatchChangeTagsForEntities(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, const FMassTagBitSet& TagsToAdd, const FMassTagBitSet& TagsToRemove)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchChangeTagsForEntities);
@@ -1160,6 +1189,13 @@ public:
 	UE_API void AppendCommands(const TSharedPtr<FMassCommandBuffer>& InOutCommandBuffer);
 
 private:
+	/**
+	 * FlushCommands with a caller-chosen budget: repeats the flush while commands pushed during it keep the opened buffer non-empty.
+	 * @param MaxIterations the most flushes to run.
+	 *		Whatever is pushed during the last one stays pending, and an error is logged under WITH_MASSENTITY_DEBUG.
+	 */
+	void FlushCommandsImpl(const int32 MaxIterations);
+
 	/** Whether InCommandBuffer is one of this manager's DeferredCommandBuffers. */
 	bool IsManagerOwnedBuffer(const TSharedPtr<FMassCommandBuffer>& InCommandBuffer) const;
 
@@ -1856,6 +1892,29 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return Instances;
 		}
 
+		/**
+		 * Neutralizes every hosted value of the given types (see UE::StructUtils::Private::NeutralizeSharedStructMemory)
+		 * and drops the types' TypeToInstanceMap rows, whose keys would otherwise dangle and could alias a reload's reallocated type.
+		 * Must run while the types are still valid - the payload destructors need them.
+		 * Instances and HashToInstanceIndexMap keep their entries:
+		 * HashToInstanceIndexMap's values are raw Instances indices, so removal would corrupt the surviving types' lookups.
+		 * A neutralized instance reports the sentinel type and never matches a FindOrAdd comparison again.
+		 */
+		void NeutralizeInstancesOfTypes(const FMassElementBitSet& Types)
+		{
+			for (typename TMap<const UScriptStruct*, TArray<TSharedStructType>>::TIterator It = TypeToInstanceMap.CreateIterator(); It; ++It)
+			{
+				if (It->Key && Types.Contains(It->Key))
+				{
+					for (const TSharedStructType& Instance : It->Value)
+					{
+						UE::StructUtils::Private::NeutralizeSharedStructMemory(Instance);
+					}
+					It.RemoveCurrent();
+				}
+			}
+		}
+
 	private:
 		int32 Add(TSharedStructType&& SharedStruct)
 		{
@@ -1908,6 +1967,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FOnNewArchetypeDelegate OnNewArchetypeEvent;
 
 	FDelegateHandle OnPostForkHandle;
+
+	/** This manager's own unload participant, registered by Initialize. */
+	UE::Mass::FModuleUnloadParticipantHandle InstanceUnloadParticipantHandle;
 
 	/**
 	 * This index will be enough to control which buffer is available for pushing commands since flashing is taking place

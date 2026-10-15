@@ -58,6 +58,14 @@ namespace UE::Mass
 		/** @return whether these are the last instances of ElementType removed this chunk, i.e. SparseElementsPresent has been modified */
 		bool BatchRemove(TNotNull<const UScriptStruct*> ElementType, int32 SubchunkStart, int32 RangeLength);
 
+		/**
+		 * Removes every instance of the given element types from the chunk's bookkeeping: per-entity bitsets,
+		 * SparseElementsPresent and the per-type counters.
+		 * Part of the module-unload InstanceData sweep.
+		 * @return whether SparseElementsPresent has been modified
+		 */
+		bool RemoveElementsOfTypes(const FMassElementBitSet& ElementTypes);
+
 		bool IsEmpty() const
 		{
 			return PerEntityElements.IsEmpty();
@@ -551,6 +559,13 @@ private:
 	/** Number of times the archetype went from hosting entities to hosting none. */
 	int32 DrainCount = 0;
 
+	/**
+	 * Set by the module-unload sweep, whose dying element types stay in this archetype's composition.
+	 * Query matching and archetype memory reclaim skip a retired archetype.
+	 * Queries that cached it earlier keep it until they re-cache.
+	 */
+	bool bRetired = false;
+
 	/** Number of times the archetype released its slack after draining. */
 	int32 ReclaimCount = 0;
 
@@ -727,6 +742,21 @@ public:
 		, FMassElementBitSet&& InCompositionBitSet, const UE::Mass::FArchetypeGroups& InGroups, const uint32 ArchetypeDataVersion
 		, UE::Mass::FSparseElementsStorage& InSparseElementsStorage);
 
+	/**
+	 * Removes the ChunkFragmentsTemplate entries of the given types, part of the module-unload InstanceData sweep.
+	 * Entries are removed rather than reset in place: GetRequirementsChunkFragmentMapping dereferences every
+	 * template entry's type, so a nulled entry would crash the next chunk-fragment query binding.
+	 * Must run while the types are still valid - the entries' payload destructors need them.
+	 */
+	void RemoveChunkFragmentTemplatesOfTypes(const FMassElementBitSet& ElementTypes);
+
+	/**
+	 * Clears the given sparse element types from every chunk's presence bookkeeping (per-entity bitsets, presence set and counters),
+	 * part of the module-unload InstanceData sweep.
+	 * The instance data itself lives in FSparseElementsStorage and is purged separately (see FSparseElementsStorage::DropTypePools).
+	 */
+	void RemoveSparseElementsPresence(const FMassElementBitSet& ElementTypes);
+
 	void AddEntity(FMassEntityHandle Entity, const FMassArchetypeSharedFragmentValues& InSharedFragmentValues);
 	void RemoveEntity(FMassEntityHandle Entity);
 
@@ -809,6 +839,17 @@ public:
 	int32 GetDrainCount() const
 	{
 		return DrainCount;
+	}
+
+	/** See bRetired. */
+	void MarkRetired()
+	{
+		bRetired = true;
+	}
+
+	bool IsRetired() const
+	{
+		return bRetired;
 	}
 
 	int32 GetReclaimCount() const
@@ -931,6 +972,13 @@ public:
 
 	/** Reserves the containers ReclaimDrainedSlack releases back to the peaks the archetype has reached, whatever their size. */
 	void RestoreDrainedSlack();
+
+	/**
+	 * Releases the slack of a drained archetype and forgets its peaks, so neither a refill nor RestoreDrainedSlack reserves the capacity back.
+	 * For archetypes nothing is expected to refill, like the ones a module-unload sweep drops from the archetype lookup.
+	 * An archetype that still holds entities is left untouched and raises an ensure.
+	 */
+	void DiscardDrainedSlack();
 
 	UE_API void ExportEntityHandles(const TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> Ranges, TArray<FMassEntityHandle>& InOutHandles) const;
 
@@ -1287,6 +1335,8 @@ protected:
 		, FMassArchetypeChunk& SourceChunk, int32 OriginalIndexWithinChunk, int32 ElementsNum);
 	void MoveFragmentsToNewLocationInternal(FTransientChunkLocation Target, const FTransientChunkLocation Source, const int32 NumberToMove);
 	void ConfigureFragments(const FMassEntityManager& EntityManager);
+	/** Populates ChunkFragmentsTemplate from CompositionBitSet's chunk-fragment types, sorted for stable binding order. */
+	void BuildChunkFragmentsTemplate();
 
 	void BindEntityRequirements(FMassExecutionContext& RunContext, const FMassFragmentIndicesMapping& EntityFragmentsMapping, FMassArchetypeChunk& Chunk, const int32 SubchunkStart, const int32 SubchunkLength);
 	void BindChunkFragmentRequirements(FMassExecutionContext& RunContext, const FMassFragmentIndicesMapping& ChunkFragmentsMapping, FMassArchetypeChunk& Chunk);

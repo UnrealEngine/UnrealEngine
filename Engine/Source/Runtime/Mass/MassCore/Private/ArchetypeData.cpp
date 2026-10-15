@@ -307,6 +307,26 @@ namespace UE::Mass
 		}
 		return bSparseElementsPresentDirty;
 	}
+
+	bool FChunkSparseElements::RemoveElementsOfTypes(const FMassElementBitSet& ElementTypes)
+	{
+		const FMassElementBitSet PresentDyingElements = SparseElementsPresent.GetOverlap(ElementTypes);
+		if (PresentDyingElements.IsEmpty())
+		{
+			return false;
+		}
+
+		for (FMassElementBitSet& EntityElements : PerEntityElements)
+		{
+			EntityElements -= PresentDyingElements;
+		}
+		for (FMassElementBitSet::FIndexIterator It = PresentDyingElements.GetIndexIterator(); It; ++It)
+		{
+			SparseElementTypesCount.Get(*It) = 0;
+			SparseElementsPresent.RemoveAtIndex(*It);
+		}
+		return true;
+	}
 } // namespace UE::Mass
 
 //-----------------------------------------------------------------------------
@@ -358,14 +378,7 @@ void FMassArchetypeData::Initialize(const FMassEntityManager& EntityManager, con
 	ConfigureFragments(EntityManager);
 
 	// Create templates for chunk fragments, for quicker chunks creation.
-	TArray<const UScriptStruct*, TInlineAllocator<16>> ChunkFragmentList;
-	CompositionBitSet.Get<FMassChunkFragmentBitSet>().ExportTypes(ChunkFragmentList);
-	ChunkFragmentList.Sort(FScriptStructSortOperator());
-	for (const UScriptStruct* ChunkFragmentType : ChunkFragmentList)
-	{
-		check(ChunkFragmentType);
-		ChunkFragmentsTemplate.Emplace(ChunkFragmentType);
-	}
+	BuildChunkFragmentsTemplate();
 
 	EntityListOffsetWithinChunk = 0;
 
@@ -411,7 +424,16 @@ void FMassArchetypeData::InitializeWithSimilar(const FMassEntityManager& EntityM
 		TotalBytesPerEntity = BaseArchetype.TotalBytesPerEntity;
 		NumEntitiesPerChunk = BaseArchetype.NumEntitiesPerChunk;
 	}
-	ChunkFragmentsTemplate = BaseArchetype.ChunkFragmentsTemplate;
+	if (CompositionBitSet.Get<FMassChunkFragmentBitSet>() != BaseArchetype.CompositionBitSet.Get<FMassChunkFragmentBitSet>())
+	{
+		// a template copied wholesale would keep entries for chunk-fragment types absent from this composition,
+		// and GetRequirementsChunkFragmentMapping walks the template as the composition's authority
+		BuildChunkFragmentsTemplate();
+	}
+	else
+	{
+		ChunkFragmentsTemplate = BaseArchetype.ChunkFragmentsTemplate;
+	}
 
 	Groups = InGroups;
 
@@ -420,6 +442,42 @@ void FMassArchetypeData::InitializeWithSimilar(const FMassEntityManager& EntityM
 #if WITH_MASSENTITY_DEBUG
 	SetDebugColor(DebugColor);
 #endif // WITH_MASSENTITY_DEBUG
+}
+
+void FMassArchetypeData::BuildChunkFragmentsTemplate()
+{
+	checkf(ChunkFragmentsTemplate.IsEmpty(), TEXT("Rebuilding a non-empty chunk fragments template is not supported"));
+	TArray<const UScriptStruct*, TInlineAllocator<16>> ChunkFragmentList;
+	CompositionBitSet.Get<FMassChunkFragmentBitSet>().ExportTypes(ChunkFragmentList);
+	ChunkFragmentList.Sort(FScriptStructSortOperator());
+	for (const UScriptStruct* ChunkFragmentType : ChunkFragmentList)
+	{
+		check(ChunkFragmentType);
+		ChunkFragmentsTemplate.Emplace(ChunkFragmentType);
+	}
+}
+
+void FMassArchetypeData::RemoveChunkFragmentTemplatesOfTypes(const FMassElementBitSet& ElementTypes)
+{
+	ChunkFragmentsTemplate.RemoveAll([&ElementTypes](const FInstancedStruct& TemplateEntry)
+		{
+			const UScriptStruct* ChunkFragmentType = TemplateEntry.GetScriptStruct();
+			return ChunkFragmentType && ElementTypes.Contains(ChunkFragmentType);
+		});
+}
+
+void FMassArchetypeData::RemoveSparseElementsPresence(const FMassElementBitSet& ElementTypes)
+{
+	UE_MT_SCOPED_WRITE_ACCESS(SparseElementsCacheDetector);
+	UE_MT_SCOPED_WRITE_ACCESS(ChunkIterationDetector);
+
+	for (FMassArchetypeChunk& Chunk : Chunks)
+	{
+		if (Chunk.HasSparseElements())
+		{
+			bSparseElementsBitSetDirty |= Chunk.GetSparseElementsUnsafe().RemoveElementsOfTypes(ElementTypes);
+		}
+	}
 }
 
 void FMassArchetypeData::ConfigureFragments(const FMassEntityManager& EntityManager)
@@ -1772,6 +1830,16 @@ void FMassArchetypeData::RestoreDrainedSlack()
 
 	EntityMap.Reserve(PeakEntityCount);
 	Chunks.Reserve(PeakChunkCount);
+}
+
+void FMassArchetypeData::DiscardDrainedSlack()
+{
+	ReclaimDrainedSlack();
+	if (EntityMap.Num() == 0)
+	{
+		PeakEntityCount = 0;
+		PeakChunkCount = 0;
+	}
 }
 
 void FMassArchetypeData::ExportEntityHandles(const TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> Ranges, TArray<FMassEntityHandle>& InOutHandles) const

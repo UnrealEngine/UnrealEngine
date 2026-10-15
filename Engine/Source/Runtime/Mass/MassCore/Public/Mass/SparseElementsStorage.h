@@ -269,6 +269,13 @@ public:
 	UE_API void Deinitialize();
 
 	/**
+	 * Destroys every stored instance of the given element types and drops their pools, part of the module-unload InstanceData sweep.
+	 * Must run while the types are still valid - the pool destructor runs the elements' struct destructors.
+	 * Indices come from the bitset rather than type lookups, so the call stays correct for types the tracker has already quarantined.
+	 */
+	UE_API void DropTypePools(const FMassElementBitSet& ElementTypes);
+
+	/**
 	 * Creates and instance of FSparseElementIterator that can be used to iterate over all available
 	 * instances of sparse fragment of type ElementType
 	 */

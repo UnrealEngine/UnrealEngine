@@ -37,8 +37,6 @@ struct FLedger_ElementTrackerSweepDeadMarksElementTypes : UE::Mass::Test::FFodde
 	{
 		UE::Mass::Test::FInProgressTestScope TestScope;
 
-		SuppressSparseElementGapReport();
-
 		// explicit rather than relying on FElementBitSet::OnModuleInitialized having run in this process: the
 		// participant is the subject here, not the registration path
 		UE::Mass::RegisterElementTypeUnloadParticipant();
@@ -117,8 +115,6 @@ struct FLedger_ElementTrackerSweepRepeatKeepsQuarantine : UE::Mass::Test::FFodde
 	virtual bool InstantTest() override
 	{
 		UE::Mass::Test::FInProgressTestScope TestScope;
-
-		SuppressSparseElementGapReport();
 
 		UE::Mass::RegisterElementTypeUnloadParticipant();
 
