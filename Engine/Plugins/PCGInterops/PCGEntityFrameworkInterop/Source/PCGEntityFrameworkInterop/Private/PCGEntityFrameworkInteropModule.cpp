@@ -43,6 +43,9 @@ public:
 	//~ IModuleInterface implementation
 	virtual void StartupModule() override
 	{
+		// We have to make sure PCG is loaded
+		FModuleManager::Get().LoadModuleChecked(TEXT("PCG"));
+
 		FPCGModule::GetMutableActorTagRegistry().RegisterActorTagProvider(PCGEntityFrameworkInterop::PCGActorTagProvider_VerseMarkup, FPCGAppendActorTags::CreateStatic(&PCGEntityFrameworkInterop::AppendVerseMarkupTags));
 	}
 
