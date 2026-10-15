@@ -386,11 +386,13 @@ public:
 
 private:
     void UpdateSkinningAndRBF(const Eigen::VectorXf& rawControls, const Eigen::VectorXf& joints, std::shared_ptr<BodyGeometry<float>> poseLogic, std::shared_ptr<BodyLogic<float>> poseGeometry) const;
-	
-	//! Compute re-linearized RBF joint group values for posed DNA export.
-	//! Evaluates the Jacobian of WorldMatrices w.r.t. RBF controls at the current pose operating point
-	//! using central finite differences, then writes the result to the DNA writer.
-	void ComputePosedRBFJointGroups(const State& State, dna::Writer* InOutDnaWriter) const;
+
+	//Re-anchor each RBF solver's example-pose target quaternions to the current custom pose by left-multiplying every per-driver-joint target by the
+	//conjugate of that joint's current pose delta quaternion. Writes the shifted targets via dna::Writer::setRBFSolverRawControlValues.
+	void ShiftRBFTargetsToPosedNeutral(const State& State, dna::Writer* InOutDnaWriter) const;
+
+	//Column-shift the RBF joint-group matrix for posed DNA export so LITERAL posed joint transforms can be stored as neutrals
+	void ShiftJointGroupsForPosedNeutral(const State& State, dna::Writer* InOutDnaWriter) const;
 
 private:
     struct Private;
