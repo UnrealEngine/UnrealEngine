@@ -1783,7 +1783,8 @@ void FHairStrandsRestRootResource::BeginInitResource()
 {
 	for (FHairStrandsLODRestRootResource* LOD : LODs)
 	{
-		::BeginInitResource(LOD);
+		// Same pipe as the release/delete in UGroomBindingAsset::ReleaseResource, which may follow before the render thread catches up
+		::BeginInitResource(LOD, &UE::RenderCommandPipe::Groom);
 	}
 }
 
@@ -1791,7 +1792,7 @@ void FHairStrandsRestRootResource::BeginUpdateResourceRHI()
 {
 	for (FHairStrandsLODRestRootResource* LOD : LODs)
 	{
-		::BeginUpdateResourceRHI(LOD);
+		::BeginUpdateResourceRHI(LOD, &UE::RenderCommandPipe::Groom);
 	}
 }
 
