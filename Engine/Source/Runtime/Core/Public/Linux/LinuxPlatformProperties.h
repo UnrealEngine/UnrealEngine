@@ -125,6 +125,11 @@ struct FLinuxPlatformProperties
 		return true;
 	}
 
+	static constexpr UE_FORCEINLINE_HINT bool SupportsMeshLODStreaming()
+	{
+		return !IS_DEDICATED_SERVER && !HAS_EDITOR_DATA;
+	}
+
 	static constexpr UE_FORCEINLINE_HINT bool SupportsQuit()
 	{
 		return true;
