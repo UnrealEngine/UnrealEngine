@@ -27,9 +27,8 @@ namespace UnrealBuildTool
 				this.MultiArchRoot = MultiArchRoot;
 				this.Objcopy = Objcopy;
 				// these are supplied by the engine and do not change depending on the circumstances
-				string HostToolSuffix = OperatingSystem.IsMacOS() ? "_mac" : BuildHostPlatform.Current.BinarySuffix;
-				DumpSyms = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "Linux", $"dump_syms{HostToolSuffix}");
-				BreakpadEncoder = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "Linux", $"BreakpadSymbolEncoder{HostToolSuffix}");
+				DumpSyms = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "ThirdParty", "DumpSyms", BuildHostPlatform.Current.Platform.ToString(), $"dump_syms{BuildHostPlatform.Current.BinarySuffix}");
+				BreakpadEncoder = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "Linux", $"BreakpadSymbolEncoder{(OperatingSystem.IsMacOS() ? "_mac" : BuildHostPlatform.Current.BinarySuffix)}");
 			}
 		}
 
@@ -201,7 +200,7 @@ namespace UnrealBuildTool
 		protected internal virtual string GetDumpEncodeDebugCommand(LinkEnvironment LinkEnvironment, FileItem OutputFile, Action action)
 		{
 			bool bUseCmdExe = BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64;
-			string DumpCommand = bUseCmdExe ? "\"{0}\" \"{1}\" \"{2}\" 2>NUL" : "\"{0}\" -c -o \"{2}\" \"{1}\"";
+			string DumpCommand = "\"{0}\" --inlines \"{1}\" -o \"{2}\"";
 
 			string NormalizeFileRef(FileSystemReference file)
 			{
