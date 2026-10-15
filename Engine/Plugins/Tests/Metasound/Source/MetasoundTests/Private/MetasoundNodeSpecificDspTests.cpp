@@ -155,6 +155,161 @@ namespace MetasoundNodeTestsPrivate
 
 			return true;
 		}
+
+		// A Trigger Accumulate operator with every trigger input and Auto Reset bound to refs the test drives block by block.
+		struct FTriggerAccumulatorUnderTest
+		{
+			FPreparedOperator Op;
+			TArray<Metasound::FTriggerWriteRef> Inputs;
+			TOptional<Metasound::FTriggerReadRef> Output;
+
+			bool IsValid() const { return Op.IsValid() && Op.Execute && Output.IsSet(); }
+
+			// Fires InInputIndices at InFrame for one block and returns how many times Out fired. Executes directly instead of
+			// through RunNode, since the trigger output's PostExecute would advance past the block being read.
+			int32 RunBlock(TConstArrayView<int32> InInputIndices, int32 InFrame)
+			{
+				for (Metasound::FTriggerWriteRef& Input : Inputs)
+				{
+					Input->AdvanceBlock();
+				}
+
+				for (const int32 InputIndex : InInputIndices)
+				{
+					Inputs[InputIndex]->TriggerFrame(InFrame);
+				}
+
+				Op.Execute(Op.Operator.Get());
+
+				return (*Output)->NumTriggeredInBlock();
+			}
+
+			int32 GetFirstOutputFrame() const
+			{
+				return (*Output)->First();
+			}
+		};
+
+		// InInputNames are the node's trigger inputs in order, since the old and configurable nodes name them differently.
+		FTriggerAccumulatorUnderTest PrepareTriggerAccumulator(FAutomationTestBase& InTest, const Metasound::INode& InNode, TConstArrayView<FName> InInputNames, bool bInAutoReset)
+		{
+			using namespace Metasound;
+
+			FTriggerAccumulatorUnderTest Result;
+			TArray<FTriggerWriteRef>& Inputs = Result.Inputs;
+
+			Result.Op = PrepareOperator(InTest, InNode, GetTestOperatorSettings(), EInputFuzzMode::Default,
+				[&InTest, &Inputs, InInputNames, bInAutoReset](FInputVertexInterfaceData& InInputData, const FOperatorSettings& InSettings)
+				{
+					for (const FName& InputName : InInputNames)
+					{
+						FTriggerWriteRef Trigger = FTriggerWriteRef::CreateNew(InSettings);
+						InInputData.BindReadVertex(InputName, Trigger);
+						if (!InInputData.IsVertexBound(InputName))
+						{
+							InTest.AddError(FString::Printf(TEXT("Trigger Accumulate has no trigger input '%s'"), *InputName.ToString()));
+
+							return false;
+						}
+
+						Inputs.Add(MoveTemp(Trigger));
+					}
+
+					FBoolWriteRef AutoReset = FBoolWriteRef::CreateNew(bInAutoReset);
+					InInputData.BindReadVertex(TEXT("Auto Reset"), AutoReset);
+
+					return InInputData.IsVertexBound(TEXT("Auto Reset"));
+				});
+
+			if (!Result.Op.IsValid())
+			{
+				// PrepareOperator already logged the failure.
+				return Result;
+			}
+
+			const FAnyDataReference* OutputRef = Result.Op.VertexData.GetOutputs().FindDataReference(TEXT("Out"));
+			if (InTest.TestNotNull(TEXT("Trigger Accumulate exposes an Out vertex"), OutputRef)
+				&& InTest.TestTrue(TEXT("Trigger Accumulate Out is a trigger"), IsDataReferenceOfType<FTrigger>(*OutputRef)))
+			{
+				Result.Output = OutputRef->GetDataReadReference<FTrigger>();
+			}
+
+			return Result;
+		}
+
+		// Out stays quiet until every input has fired at least once, fires on the frame the last one arrives, then stays latched
+		// until reset. With Auto Reset the count clears on firing, so the same sequence fires again.
+		bool TriggerAccumulatorLatchesAndAutoResets(FAutomationTestBase& InTest, const Metasound::INode& InNode, TConstArrayView<FName> InInputNames, const TCHAR* InLabel)
+		{
+			checkf(InInputNames.Num() >= 2, TEXT("Needs an input held back from the rest to tell waiting apart from firing"));
+
+			const int32 NumFrames = GetTestOperatorSettings().GetNumFramesPerBlock();
+
+			TArray<int32> AllInputs;
+			for (int32 Index = 0; Index < InInputNames.Num(); ++Index)
+			{
+				AllInputs.Add(Index);
+			}
+
+			const TArray<int32> AllButLastInput(AllInputs.GetData(), AllInputs.Num() - 1);
+			const TArray<int32> LastInput{ AllInputs.Last() };
+
+			// Distinct per block, so an output carried over from an earlier block cannot land on the expected frame.
+			const int32 WaitingFrame = NumFrames / 5;
+			const int32 CompletingFrame = NumFrames / 3;
+			const int32 LatchedFrame = NumFrames / 2;
+
+			bool bPassed = true;
+
+			{
+				FTriggerAccumulatorUnderTest Accumulator = PrepareTriggerAccumulator(InTest, InNode, InInputNames, false);
+				if (!Accumulator.IsValid())
+				{
+					return false;
+				}
+
+				bPassed = InTest.TestEqual(FString::Printf(TEXT("%s: does not fire while an input is still waiting"), InLabel),
+					Accumulator.RunBlock(AllButLastInput, WaitingFrame), 0) && bPassed;
+
+				if (InTest.TestEqual(FString::Printf(TEXT("%s: fires once when the last input arrives"), InLabel),
+					Accumulator.RunBlock(LastInput, CompletingFrame), 1))
+				{
+					bPassed = InTest.TestEqual(FString::Printf(TEXT("%s: fires on the frame the last input arrives"), InLabel),
+						Accumulator.GetFirstOutputFrame(), CompletingFrame) && bPassed;
+				}
+				else
+				{
+					bPassed = false;
+				}
+
+				bPassed = InTest.TestEqual(FString::Printf(TEXT("%s: stays latched without Auto Reset"), InLabel),
+					Accumulator.RunBlock(AllInputs, LatchedFrame), 0) && bPassed;
+			}
+
+			{
+				FTriggerAccumulatorUnderTest Accumulator = PrepareTriggerAccumulator(InTest, InNode, InInputNames, true);
+				if (!Accumulator.IsValid())
+				{
+					return false;
+				}
+
+				for (const int32 Frame : { CompletingFrame, LatchedFrame })
+				{
+					if (InTest.TestEqual(FString::Printf(TEXT("%s: with Auto Reset, fires once each time every input fires"), InLabel),
+						Accumulator.RunBlock(AllInputs, Frame), 1))
+					{
+						bPassed = InTest.TestEqual(FString::Printf(TEXT("%s: with Auto Reset, fires on the frame the inputs complete"), InLabel),
+							Accumulator.GetFirstOutputFrame(), Frame) && bPassed;
+					}
+					else
+					{
+						bPassed = false;
+					}
+				}
+			}
+
+			return bPassed;
+		}
 	}
 }
 
@@ -498,6 +653,52 @@ bool FMetasoundTriggerOnThresholdFrameTest::RunTest(const FString&)
 	}
 
 	TestEqual(TEXT("Trigger On Threshold fires on the frame the signal crosses"), Output->First(), CrossFrame);
+
+	return true;
+}
+
+// Trigger Accumulate's latch and Auto Reset behavior, checked on the old three-input registration and on the configurable
+// replacement at three inputs. The equivalence sweep only shows the two agree on fuzzed triggers, which would still pass if
+// both were wrong, and fuzzing rarely completes every input in a block.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetasoundTriggerAccumulatorSequenceTest, "Audio.Metasound.Nodes.DSPTests.TriggerAccumulatorSequence", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMetasoundTriggerAccumulatorSequenceTest::RunTest(const FString&)
+{
+	using namespace Metasound;
+	using namespace MetasoundNodeTestsPrivate;
+	using namespace MetasoundNodeTestsPrivate::SpecificDspInternal;
+
+	constexpr uint32 NumInputs = 3;
+
+	TUniquePtr<INode> OldNode = CreateNativeNode(*this, AtVersion(FNodeClassName{ "TriggerAccumulator", "Trigger Accumulate (3)", FName() }, 1, 0));
+	if (!OldNode.IsValid())
+	{
+		// CreateNativeNode already logged the failure.
+		return false;
+	}
+
+	const FName OldInputNames[NumInputs] = { TEXT("In 0"), TEXT("In 1"), TEXT("In 2") };
+	TriggerAccumulatorLatchesAndAutoResets(*this, *OldNode, OldInputNames, TEXT("Trigger Accumulate (3)"));
+
+	FNodeUnderTest NewNodeUnderTest = AtHighestVersion(FNodeClassName{ "UE", "Trigger Accumulate", FName() });
+	NewNodeUnderTest.SubInterfaceCounts.Add(TEXT("Inputs"), NumInputs);
+
+	// Skipped rather than failed, since a project need not have the plugin carrying the replacement.
+	if (!IsNodeClassRegistered(NewNodeUnderTest))
+	{
+		AddWarning(TEXT("Nothing is registered for the configurable Trigger Accumulate, so only the old registration was checked. Check that the MetaSoundExperimental plugin is loaded."));
+
+		return true;
+	}
+
+	TUniquePtr<INode> NewNode = CreateNativeNode(*this, NewNodeUnderTest);
+	if (!NewNode.IsValid())
+	{
+		return false;
+	}
+
+	// Sub-interface instance naming: the first instance keeps the bare name, the rest are _1 upwards.
+	const FName NewInputNames[NumInputs] = { TEXT("In"), TEXT("In_1"), TEXT("In_2") };
+	TriggerAccumulatorLatchesAndAutoResets(*this, *NewNode, NewInputNames, TEXT("Trigger Accumulate (configurable, 3 inputs)"));
 
 	return true;
 }

@@ -1,6 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "HAL/Platform.h"
+
+// Outside WITH_EDITOR since the nodes need it at runtime.
+namespace Metasound::Experimental::ConfigurableTriggerNodes
+{
+	// Shared input ceiling for the configurable trigger nodes. The input tooltips state it, so update them with it.
+	constexpr uint32 MaxInputs = 32;
+}
+
 #if WITH_EDITOR
 
 #include "Containers/Array.h"
@@ -37,6 +46,11 @@ namespace Metasound::Experimental
 	}
 
 	namespace ConfigurablePerlinNoiseNode
+	{
+		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
+	}
+
+	namespace ConfigurableTriggerAccumulatorNode
 	{
 		const TArray<DynamicInterface::FNodeUpdateSpec>& GetNodeUpdateSpecs();
 	}

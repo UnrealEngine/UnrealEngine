@@ -290,6 +290,25 @@ namespace MetasoundNodeTestsPrivate
 				Case.PinnedInputs.Add({ TEXT("Seed"), Metasound::FLiteral{ PerlinNoiseTestSeed } });
 			}
 
+			// Trigger Accumulate shipped the same way, "Trigger Accumulate (N)" v1 from one input up, onto the configurable node's
+			// Inputs sub-interface. Auto Reset and Out keep their names, so only the indexed inputs are remapped.
+			constexpr int32 MinTriggerAccumulateInputs = 1;
+			constexpr int32 MaxTriggerAccumulateInputs = 8;
+
+			for (int32 NumInputs = MinTriggerAccumulateInputs; NumInputs <= MaxTriggerAccumulateInputs; ++NumInputs)
+			{
+				FNodeEquivalenceCase& Case = Result.AddDefaulted_GetRef();
+
+				Case.Description = FString::Printf(TEXT("TriggerAccumulate%d"), NumInputs);
+
+				// The input count is in the class Name, so each count is its own old class.
+				Case.OldNode = AtVersion({ "TriggerAccumulator", FName{ *FString::Printf(TEXT("Trigger Accumulate (%d)"), NumInputs) }, "" }, 1, 0);
+
+				Case.NewNode = AtHighestVersion({ "UE", "Trigger Accumulate", "" });
+				Case.NewNode.SubInterfaceCounts.Add(TEXT("Inputs"), static_cast<uint32>(NumInputs));
+				Case.VertexRemap.Inputs = MakeIndexedVertexRemap(TEXT("In {0}"), TEXT("In"), NumInputs);
+			}
+
 			return Result;
 		}();
 

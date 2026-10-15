@@ -29,7 +29,7 @@ namespace Metasound::Experimental
 		// The pre node configuration versions stopped at eight input triggers. The configurable node has no per-count cost, so the
 		// ceiling is only there to keep an accidental instance count from producing an unusable node.
 		constexpr uint32 MinInputs = 2;
-		constexpr uint32 MaxInputs = 32;
+		constexpr uint32 MaxInputs = ConfigurableTriggerNodes::MaxInputs;
 		constexpr uint32 DefaultInputs = 2;
 
 		FNodeClassMetadata CreateConfigurableTriggerAnyNodeMetadata()
