@@ -138,7 +138,7 @@ sweep_hit<public><native> := struct<epic_internal>:
 
 @available{MinUploadedAtFNVersion := 4300}
 @experimental
-contact_point<public><native> := struct<epic_internal>:
+contact_point<epic_internal><native> := struct<epic_internal>:
 
     ContactPosition<public><native>:vector3 = vector3{}
 
@@ -175,7 +175,7 @@ MakeCollisionHit<epic_internal><native_callable>(SourceMeshPartHandleData:mesh_p
 @doc("{
 }The result of a collision in the physics engine. See has_collision::GetCollisionEvent()")
 @experimental
-collision_hit<public><native> := struct<epic_internal>:
+collision_hit<epic_internal><native> := struct<epic_internal>:
 
     @available{MinUploadedAtFNVersion := 4300}
     @doc("Handle to the mesh part on the source end of the hit")

@@ -14,7 +14,7 @@
 	"IsBetaVersion": true,
 	"IsExperimentalVersion": false,
 	"Installed": false,
-	"VerseScope": "PublicAPI",
+	"VerseScope": "InternalAPI",
 	"Modules": [
 		{
 			"Name": "VersePerception",
