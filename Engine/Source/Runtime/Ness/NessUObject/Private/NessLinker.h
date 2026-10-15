@@ -3,6 +3,7 @@
 #pragma once
 
 #include "NessBind.h"
+#include "NessBindBatch.h"
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectRuntime.h"
 #include "UObject/LazyObjectPtr.h"
@@ -25,86 +26,6 @@ struct FDeclId;
 struct FSaveContext;
 struct FSoleMemberSpec;
 struct FStructLoadView;
-
-////////////////////////////////////////////////////////////////////////////////
-template <typename Type>
-bool DiffProperty(const Type& A, const Type& B);
-
-template<class Type, class BatchType>
-struct TCustomPropertyBinding final
-	: public ICustomBinding
-{
-	static constexpr bool bFastLoad = requires(Type* Tag, FMemcpyLoadPlan& Out) { BatchType::Plan(Tag, Out); };
-
-	TCustomPropertyBinding(BatchType& InBatch) : Batch(InBatch) {}
-
-	BatchType& Batch;
-
-	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
-	{
-		Batch.Save(Dst, *static_cast<const Type*>(Src), Ctx);
-	}
-
-	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod) const override
-	{
-		if constexpr (bFastLoad)
-		{
-			unimplemented();
-		}
-		else
-		{
-			Batch.Load(*static_cast<Type*>(Dst), Src);
-		}
-	}
-
-	virtual bool DiffCustom(const void* A, const void* B, const FBindContext&) const override
-	{
-		return DiffProperty(*static_cast<const Type*>(A), *static_cast<const Type*>(B));
-	}
-
-	virtual void PlanCustom(FMemcpyLoadPlan& Out) const override
-	{
-		if constexpr (bFastLoad)
-		{
-			Batch.Plan((Type*)nullptr, Out);
-		}
-	}
-};
-
-template<class BatchType>
-struct TCustomPropertyBindings
-{
-	TCustomPropertyBindings(BatchType& Batch, const FCustomBindings& Underlay)
-	: Overlay(Underlay)
-	, Name(Batch)
-	, ObjectPtr(Batch)
-	, SoftObjectPtr(Batch)
-	, WeakObjectPtr(Batch)
-	, LazyObjectPtr(Batch)
-	{
-		Bind(GUEIds.Structs.Name, Name);
-		Bind(GUEIds.Structs.ClassPtr, ObjectPtr); // TSubclassOf<> is essentially a TObjectPtr
-		Bind(GUEIds.Structs.ObjectPtr, ObjectPtr);
-		Bind(GUEIds.Structs.SoftObjectPtr, SoftObjectPtr);
-		Bind(GUEIds.Structs.WeakObjectPtr, WeakObjectPtr);
-		Bind(GUEIds.Structs.LazyObjectPtr, LazyObjectPtr);
-	}
-
-	template<class Type>
-	void Bind(FDualStructId Id, TCustomPropertyBinding<Type, BatchType>& Binding)
-	{
-		Overlay.BindStruct(Id, Binding, Declare(BatchType::Spec((Type*)nullptr, Id)), {});
-	}
-
-	FCustomBindingsOverlay								Overlay;
-	TCustomPropertyBinding<FName, BatchType>			Name;
-	TCustomPropertyBinding<FObjectHandle, BatchType>	ObjectPtr;
-	TCustomPropertyBinding<FSoftObjectPtr, BatchType>	SoftObjectPtr;
-	TCustomPropertyBinding<FWeakObjectPtr, BatchType>	WeakObjectPtr;
-	TCustomPropertyBinding<FLazyObjectPtr, BatchType>	LazyObjectPtr;
-};
-
-
 
 ////////////////////////////////////////////////////////////////////////////////
 struct FLinkerPropertyBatch

@@ -18,15 +18,6 @@ COREUOBJECT_API UObject* ResolveResource(FLinkerLoad&, FPackageIndex);
 namespace UE::Ness
 {
 
-template <> bool DiffProperty(const FName& A, const FName& B) { return !A.IsEqual(B, ENameCase::CaseSensitive); }
-template <> bool DiffProperty(const FObjectHandle& A, const FObjectHandle& B) { return A != B; }
-template <> bool DiffProperty(const FSoftObjectPath& A, const FSoftObjectPath& B) { return A != B; }
-template <> bool DiffProperty(const FWeakObjectPtr& A, const FWeakObjectPtr& B) { return A != B; }
-template <> bool DiffProperty(const FSoftObjectPtr& A, const FSoftObjectPtr& B) { return A != B; }
-template <> bool DiffProperty(const FLazyObjectPtr& A, const FLazyObjectPtr& B) { return A != B; }
-
-
-
 FLinkerPropertyBatch::FLinkerPropertyBatch(const FLinkerSave& InLinkerSave)
 : LinkerSave(&InLinkerSave)
 {

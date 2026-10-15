@@ -2,7 +2,7 @@
 
 #include "NessRoundtripTest.h"
 
-#include "NessLinker.h"
+#include "NessBindBatch.h"
 #include "NessLoadMember.h"
 #include "NessMount.h"
 #include "NessParse.h"
