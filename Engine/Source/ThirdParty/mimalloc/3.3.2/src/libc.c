@@ -64,7 +64,9 @@ void _mi_strlcat(char* dest, const char* src, size_t dest_size) {
 size_t _mi_strnlen(const char* s, size_t max_len) {
   if (s==NULL) return 0;
   size_t len = 0;
-  while(s[len] != 0 && len < max_len) { len++; }
+  // BEGIN EPIC MOD - Check the bound before reading; from upstream commit acea8bcb71d3f35666e32b3b3d78544496200d7c
+  while(len < max_len && s[len] != 0) { len++; }
+  // END EPIC MOD
   return len;
 }
 
