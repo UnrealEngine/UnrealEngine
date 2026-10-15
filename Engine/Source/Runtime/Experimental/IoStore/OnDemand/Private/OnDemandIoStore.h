@@ -15,6 +15,7 @@
 #include "IO/IoBuffer.h"
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoChunkId.h"
+#include "IO/IoDispatcherDebugInfo.h"
 #include "IO/IoDispatcherRequestObserver.h"
 #include "IO/IoHash.h"
 #include "IO/IoStoreOnDemandInternals.h"
@@ -141,6 +142,8 @@ struct FOnDemandContainer
 	FSharedContainerHeader					Header;
 	FIASHostGroup							HostGroup;
 	FString									MountId;
+	/** Path of the .uondemandtoc this container was read from. MountIds are chosen by callers, so this is the only link back to a file. */
+	FString									TocPath;
 	TConstArrayView<FOnDemandPartitionEntry> PartitionEntries;
 	TConstArrayView<FIoChunkId>				ChunkIds;
 	TConstArrayView<FOnDemandChunkEntry> 	ChunkEntries;
@@ -669,6 +672,9 @@ using FSharedOnDemandResolvedChunkEntries = TSharedPtr<FOnDemandResolvedChunkEnt
 class FOnDemandIoStore
 	: public TSharedFromThis<FOnDemandIoStore, ESPMode::ThreadSafe>
 	, public IOnDemandIoStore
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+	, public UE::IoDispatcherDebug::IIoDispatcherDebugInfoProvider
+#endif
 #if UE_WITH_IODISPATCHER_REQUEST_OBSERVER
 	, public IIoDispatcherRequestObserver
 #endif
@@ -731,6 +737,18 @@ public:
 	virtual void						ReleaseContent(FOnDemandInternalContentHandle& ContentHandle) override;
 	virtual EOnDemandInstallPressure	GetInstallPressure() const override;
 	virtual FOnDemandInstallPressureChanged* TryGetOnInstallPressureChangedDelegate() override;
+
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+	// UE::IoDispatcherDebug::IIoDispatcherDebugInfoProvider interface. Reports one record per .uondemandtoc file.
+	virtual FName						GetProviderName() const override;
+	virtual void						GatherMountInfo(UE::IoDispatcherDebug::FMountInfoBuilder& Builder) const override;
+	virtual void						GetActions(const FString& TargetId, TArray<UE::IoDispatcherDebug::FActionInfo>& OutActions) const override;
+	virtual void						ExecuteAction(
+											FName ActionName,
+											const FString& TargetId,
+											TConstArrayView<TPair<FString, FString>> Params,
+											TUniqueFunction<void(UE::IoDispatcherDebug::FActionResult&&)>&& OnComplete) override;
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
 
 	// Forwarded to the registered development extension. Only registered when dev mode is on,
 	// so these are not on the hot path of a normal build.

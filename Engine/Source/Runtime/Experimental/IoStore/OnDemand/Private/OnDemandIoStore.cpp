@@ -301,6 +301,10 @@ FOnDemandIoStore::FOnDemandIoStore()
 	DebugCommands = MakeUnique<FOnDemandDebugCommands>(this);
 #endif // !UE_BUILD_SHIPPING
 
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+	IModularFeatures::Get().RegisterModularFeature(UE::IoDispatcherDebug::IIoDispatcherDebugInfoProvider::FeatureName, this);
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
+
 	DiskCacheGovernor = IDiskCacheGovernor::MakeDiskCacheGovernor();
 
 	FEncryptionKeyManager::Get().OnKeyAdded().AddRaw(this, &FOnDemandIoStore::OnEncryptionKeyAdded);
@@ -308,6 +312,11 @@ FOnDemandIoStore::FOnDemandIoStore()
 
 FOnDemandIoStore::~FOnDemandIoStore()
 {
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+	// Unregisters from the modular features, which waits for any gather in progress.
+	IModularFeatures::Get().UnregisterModularFeature(UE::IoDispatcherDebug::IIoDispatcherDebugInfoProvider::FeatureName, this);
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
+
 #if UE_WITH_IODISPATCHER_REQUEST_OBSERVER
 	// clear so the dispatcher can't call back after we're destroyed. Tested against this instance
 	// because we may never have registered, or Set() rejected us.
@@ -1704,6 +1713,7 @@ FIoStatus FOnDemandIoStore::CreateContainersFromToc(
 		}
 
 		Container->MountId				= MountArgs.MountId;
+		Container->TocPath				= MountArgs.FilePath;
 		FOnDemandContainerTocView View	= MaybeView.ConsumeValueOrDie();
 		Container->HeaderView			= View.Header;
 		Container->ContainerHeaderChunk	= MoveTemp(View.ContainerHeaderChunk);
@@ -1846,6 +1856,95 @@ TArray<FSharedOnDemandContainer> FOnDemandIoStore::GetMountedContainers(EOnDeman
 
 	return Out;
 }
+
+#if UE_WITH_IODISPATCHER_DEBUG_INFO
+
+FName FOnDemandIoStore::GetProviderName() const
+{
+	return FName("IoStoreOnDemand");
+}
+
+void FOnDemandIoStore::GatherMountInfo(UE::IoDispatcherDebug::FMountInfoBuilder& Builder) const
+{
+	using namespace UE::IoDispatcherDebug;
+
+	/**
+	 * A .uondemandtoc can hold several containers, and the file is what the inspector shows. A pending container
+	 * makes the whole file pending, because it still needs something before all of its content is available.
+	 */
+	TArray<FMountFileRecord> Records;
+	TMap<FString, int32> RecordIndexByTocPath;
+	{
+		TSharedLock Lock(ContainerMutex);
+
+		for (const FSharedOnDemandContainer& Container : Containers)
+		{
+			int32& RecordIndex = RecordIndexByTocPath.FindOrAdd(Container->TocPath, INDEX_NONE);
+			if (RecordIndex == INDEX_NONE)
+			{
+				RecordIndex = Records.Num();
+				FMountFileRecord& NewRecord = Records.AddDefaulted_GetRef();
+				NewRecord.Path = Container->TocPath;
+				NewRecord.Type = EMountFileType::OnDemandToc;
+				NewRecord.MountId = Container->MountId;
+				NewRecord.Details.Emplace(TEXT("HostGroup"), Container->HostGroupName.ToString());
+			}
+
+			FMountFileRecord& Record = Records[RecordIndex];
+			Record.Details.Emplace(TEXT("Container"), Container->Name());
+
+			if (Container->HasAnyFlags(EOnDemandContainerFlags::StreamOnDemand))
+			{
+				Record.OnDemandFlags |= EMountOnDemandFlags::StreamOnDemand;
+			}
+
+			if (Container->HasAnyFlags(EOnDemandContainerFlags::InstallOnDemand))
+			{
+				Record.OnDemandFlags |= EMountOnDemandFlags::InstallOnDemand;
+			}
+
+			if (Container->HasAnyFlags(EOnDemandContainerFlags::PendingEncryptionKey))
+			{
+				Record.State = EMountState::Pending;
+				Record.Reason = EMountStateReason::EncryptionKey;
+			}
+			else if (Container->HasAnyFlags(EOnDemandContainerFlags::PendingHostGroup))
+			{
+				if (Record.State != EMountState::Pending)
+				{
+					Record.State = EMountState::Pending;
+					Record.Reason = EMountStateReason::HostGroup;
+				}
+			}
+			else if (Container->HasAnyFlags(EOnDemandContainerFlags::Mounted) && Record.State == EMountState::Unmounted)
+			{
+				Record.State = EMountState::Mounted;
+			}
+		}
+	}
+
+	for (FMountFileRecord& Record : Records)
+	{
+		Builder.AddFile(MoveTemp(Record));
+	}
+}
+
+void FOnDemandIoStore::GetActions(const FString& TargetId, TArray<UE::IoDispatcherDebug::FActionInfo>& OutActions) const
+{
+}
+
+void FOnDemandIoStore::ExecuteAction(
+	FName ActionName,
+	const FString& TargetId,
+	TConstArrayView<TPair<FString, FString>> Params,
+	TUniqueFunction<void(UE::IoDispatcherDebug::FActionResult&&)>&& OnComplete)
+{
+	UE::IoDispatcherDebug::FActionResult Result;
+	Result.Message = FString::Printf(TEXT("IoStoreOnDemand does not support action '%s'"), *ActionName.ToString());
+	OnComplete(MoveTemp(Result));
+}
+
+#endif // UE_WITH_IODISPATCHER_DEBUG_INFO
 
 FIoStatus FOnDemandIoStore::GetContainersForInstall(
 	FStringView MountId, 
