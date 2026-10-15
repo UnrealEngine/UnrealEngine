@@ -410,6 +410,7 @@ namespace UE::Reload::Private
 			UObject* OldClassCDO;
 			TopologicalState State = TopologicalState::None;
 			FCDOPropertyData OldClassCDOProperties;
+			FCDOPropertyData NewClassCDOProperties;
 		};
 
 	public:
@@ -442,6 +443,7 @@ namespace UE::Reload::Private
 
 
 		TMap<UClass*, ClassReinstanceState> ReinstanceStates;
+		TArray<UClass*> ReinstancedClasses;
 	};
 
 	FReloadClassHelper::FReloadClassHelper(FOutputDevice& InAr, const TSet<UObject*>& InReinstancingObjects, TSet<UBlueprint*>& InCompiledBlueprints, TMap<UObject*, UObject*>& InReconstructedCDOsMap, TMap<UObject*, UObject*>& InReinstancedCDOsMap)
@@ -493,6 +495,13 @@ namespace UE::Reload::Private
 		{
 			ReinstanceClass(Pair.Key, Pair.Value);
 		}
+
+		// Now that all classes have been reinstanced, Update the default values
+		for (UClass* NewClass : ReinstancedClasses)
+		{
+			const ClassReinstanceState& State = ReinstanceStates.FindChecked(NewClass);
+			UpdateDefaultProperties(NewClass, State.OldClassCDOProperties, State.NewClassCDOProperties);
+		}
 	}
 
 	void FReloadClassHelper::ReinstanceClass(UClass* NewClass, ClassReinstanceState& State)
@@ -524,8 +533,7 @@ namespace UE::Reload::Private
 			UClass* OldClass = State.OldClass;
 
 			// Collect the property values of the new CDO
-			FCDOPropertyData NewClassCDOProperties;
-			SerializeCDOProperties(NewClass->GetDefaultObject(), NewClassCDOProperties);
+			SerializeCDOProperties(NewClass->GetDefaultObject(), State.NewClassCDOProperties);
 
 			// If the structure didn't change, always add to the list of reconstructed CDOs
 			if (OldClass == NewClass)
@@ -544,8 +552,7 @@ namespace UE::Reload::Private
 				Bridge->ReinstanceClassAfterReload(NullableNewClass, OldClass, State.OldClassCDO, ReinstancingObjects, CompiledBlueprints);
 			}
 
-			// Update the default values
-			UpdateDefaultProperties(NewClass, State.OldClassCDOProperties, NewClassCDOProperties);
+			ReinstancedClasses.Add(NewClass);
 		}
 
 		State.State = TopologicalState::Finished;
