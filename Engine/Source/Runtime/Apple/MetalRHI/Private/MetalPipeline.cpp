@@ -24,7 +24,7 @@
 #include "MetalCommandBuffer.h"
 #include "RenderUtils.h"
 #include "Misc/ScopeRWLock.h"
-#include "HAL/PThreadEvent.h"
+#include "HAL/Event.h"
 #include "PSOMetrics.h"
 #include <objc/runtime.h>
 
@@ -491,7 +491,7 @@ public:
 				EventsMutex.ReadLock();
 
 				// Try to find a pipeline creation event for this key. If it's found, we already have a thread creating this pipeline and we just have to wait.
-				TSharedPtr<FPThreadEvent, ESPMode::ThreadSafe> Event = PipelineEvents.FindRef(Key);
+				TSharedPtr<FPendingRenderPipeline, ESPMode::ThreadSafe> Event = PipelineEvents.FindRef(Key);
 
 				EventsMutex.ReadUnlock();
 
@@ -504,8 +504,7 @@ public:
 					Event = PipelineEvents.FindRef(Key);
 					if (!Event.IsValid())
 					{
-						Event = PipelineEvents.Add(Key, MakeShareable(new FPThreadEvent()));
-						Event->Create(true);
+						Event = PipelineEvents.Add(Key, MakeShared<FPendingRenderPipeline, ESPMode::ThreadSafe>());
 						bCompile = true;
 					}
 					check(Event.IsValid());
@@ -534,7 +533,8 @@ public:
 
 					EventsMutex.WriteLock();
 
-					Event->Trigger();
+					Event->Pipeline = Desc;
+					Event->CompiledEvent->Trigger();
 					PipelineEvents.Remove(Key);
 
 					EventsMutex.WriteUnlock();
@@ -542,12 +542,10 @@ public:
 				else
 				{
 					check(Event.IsValid());
-					Event->Wait();
+					Event->CompiledEvent->Wait();
 
-					PipelineMutex.ReadLock();
-					Desc = Pipelines.FindRef(Key);
-					PipelineMutex.ReadUnlock();
-					check(Desc);
+					// The cache entry may be evicted before waiting threads wake.
+					Desc = Event->Pipeline;
 				}
 			}
 		}
@@ -581,25 +579,31 @@ public:
 			}
 		}
 	}
-    
-    void Destroy()
-    {
-        FRWScopeLock Lock(PipelineMutex, SLT_Write);
-        
-        Pipelines.Empty();
-        ReverseLookup.Empty();
-        PipelineEvents.Empty();
-    }
+
+	void Destroy()
+	{
+		FRWScopeLock Lock(PipelineMutex, SLT_Write);
+
+		Pipelines.Empty();
+		ReverseLookup.Empty();
+		PipelineEvents.Empty();
+	}
 	
 private:
+	struct FPendingRenderPipeline
+	{
+		FEventRef CompiledEvent{EEventMode::ManualReset};
+		FMetalShaderPipelinePtr Pipeline;
+	};
+
 	static FMetalShaderPipelineCache* Self;
-	
+
 	FMetalDevice& Device;
 	FRWLock PipelineMutex;
 	FRWLock EventsMutex;
 	TMap<FMetalGraphicsPipelineKey, FMetalShaderPipelinePtr> Pipelines;
 	TMap<FMetalShaderPipelinePtr, FMetalGraphicsPipelineKey> ReverseLookup;
-	TMap<FMetalGraphicsPipelineKey, TSharedPtr<FPThreadEvent, ESPMode::ThreadSafe>> PipelineEvents;
+	TMap<FMetalGraphicsPipelineKey, TSharedPtr<FPendingRenderPipeline, ESPMode::ThreadSafe>> PipelineEvents;
 };
 
 FMetalShaderPipelineCache* FMetalShaderPipelineCache::Self = nullptr;
