@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EventLoop/EventLoopTimer.h"
+#include "EventLoopTestCommon.h"
 
 #include "TestHarness.h"
 
@@ -15,7 +16,7 @@ namespace UE::EventLoop
 	{
 		static void CheckIsManagerThread(bool bIsManagerThread)
 		{
-			bCheckIsManagerThreadTriggered = !bIsManagerThread;
+			bCheckIsManagerThreadTriggered |= !bIsManagerThread;
 		}
 
 		using FTimerHeapAllocatorType = TInlineAllocator<32>;
@@ -40,7 +41,7 @@ namespace UE::EventLoop
 
 			static void CheckIsManagerThread(uint32 ManagerThreadId)
 			{
-				bCheckIsManagerThreadTriggered = !IsManagerThread(ManagerThreadId);
+				bCheckIsManagerThreadTriggered |= !IsManagerThread(ManagerThreadId);
 			}
 
 			static constexpr bool bStorageAccessThreadChecksEnabled = true;
@@ -600,6 +601,139 @@ namespace UE::EventLoop
 
 				TimerManager.ClearTimer(Handle1);
 				CHECK(!Handle1.IsValid());
+			}
+
+			SECTION("Timer clears itself from its callback and does not fire again.")
+			{
+				FMockEventLoopTimerHandle Handle;
+				uint32 RunCount = 0;
+				bool bCleared = false;
+				auto SelfClearingCallback = [&TimerManager, &Handle, &RunCount, &bCleared]()
+				{
+					++RunCount;
+					TimerManager.ClearTimer(Handle, [&bCleared]() { bCleared = true; });
+				};
+
+				Handle = TimerManager.SetTimer(MoveTemp(SelfClearingCallback), FTimespan::FromSeconds(1));
+				REQUIRE(Handle.IsValid());
+
+				// Tick to add the timer, then tick to fire it.
+				TimerManager.Tick(FTimespan::Zero());
+				TimerManager.Tick(FTimespan::FromSeconds(1));
+				CHECK(RunCount == 1);
+				CHECK(!Handle.IsValid());
+				CHECK(!bCleared);
+
+				// The removal callback runs on the following tick.
+				TimerManager.Tick(FTimespan::Zero());
+				CHECK(bCleared);
+				CHECK(TimerManager.GetNumTimers() == 0);
+
+				TimerManager.Tick(FTimespan::FromSeconds(10));
+				CHECK(RunCount == 1);
+			}
+
+			SECTION("Repeating timer clears itself from its callback and does not fire again.")
+			{
+				FMockEventLoopTimerHandle Handle;
+				uint32 RunCount = 0;
+				bool bCleared = false;
+				auto SelfClearingCallback = [&TimerManager, &Handle, &RunCount, &bCleared]()
+				{
+					++RunCount;
+					TimerManager.ClearTimer(Handle, [&bCleared]() { bCleared = true; });
+				};
+
+				Handle = TimerManager.SetTimer(MoveTemp(SelfClearingCallback), FTimespan::FromSeconds(1), true);
+				REQUIRE(Handle.IsValid());
+
+				// Tick to add the timer, then tick to fire it. The entry stays until the next update.
+				TimerManager.Tick(FTimespan::Zero());
+				TimerManager.Tick(FTimespan::FromSeconds(1));
+				CHECK(RunCount == 1);
+				CHECK(!Handle.IsValid());
+				CHECK(!bCleared);
+				CHECK(TimerManager.GetNumTimers() == 1);
+
+				// The next tick removes the entry instead of rescheduling it.
+				TimerManager.Tick(FTimespan::Zero());
+				CHECK(bCleared);
+				CHECK(TimerManager.GetNumTimers() == 0);
+
+				TimerManager.Tick(FTimespan::FromSeconds(10));
+				CHECK(RunCount == 1);
+			}
+
+			SECTION("Timer callback clears another timer and sets a new one.")
+			{
+				FMockEventLoopTimerHandle ClearedHandle = TimerManager.SetTimer(MoveTemp(TimerFunc1), FTimespan::FromSeconds(2));
+				REQUIRE(ClearedHandle.IsValid());
+
+				FMockEventLoopTimerHandle NewHandle;
+				bool bCleared = false;
+				auto ClearAndSetCallback = [&TimerManager, &ClearedHandle, &NewHandle, &bCleared, &TimerFunc2]()
+				{
+					TimerManager.ClearTimer(ClearedHandle, [&bCleared]() { bCleared = true; });
+					NewHandle = TimerManager.SetTimer(MoveTemp(TimerFunc2), FTimespan::Zero());
+				};
+				FMockEventLoopTimerHandle Handle = TimerManager.SetTimer(MoveTemp(ClearAndSetCallback), FTimespan::FromSeconds(1));
+				REQUIRE(Handle.IsValid());
+
+				// Tick to add the timers, then tick to fire the clearing timer.
+				TimerManager.Tick(FTimespan::Zero());
+				TimerManager.Tick(FTimespan::FromSeconds(1));
+				CHECK(NewHandle.IsValid());
+				CHECK(!ClearedHandle.IsValid());
+				CHECK(TimerRunCount1 == 0);
+				CHECK(TimerRunCount2 == 0);
+				CHECK(!bCleared);
+
+				// The next tick removes the cleared timer and activates and fires the new one.
+				TimerManager.Tick(FTimespan::FromSeconds(1));
+				CHECK(bCleared);
+				CHECK(TimerRunCount1 == 0);
+				CHECK(TimerRunCount2 == 1);
+
+				TimerManager.Tick(FTimespan::FromSeconds(10));
+				CHECK(TimerRunCount1 == 0);
+				CHECK(TimerRunCount2 == 1);
+			}
+
+			SECTION("ClearTimer from a worker thread id during a tick lets the timer fire this tick and removes it next tick.")
+			{
+				const uint32 WorkerThreadId = 2;
+				FMockEventLoopTimerHandle Handle2 = TimerManager.SetTimer(MoveTemp(TimerFunc2), FTimespan::FromSeconds(2));
+				REQUIRE(Handle2.IsValid());
+
+				bool bTimer2Cleared = false;
+				bool bStorageReadFromWorker = false;
+				auto Timer1Callback = [&TimerManager, &Handle2, &bTimer2Cleared, &bStorageReadFromWorker, WorkerThreadId, ManagerThreadId]()
+				{
+					FEventLoopTimerManagerMockTraits::FStorageTraits::CurrentThreadId = WorkerThreadId;
+					TimerManager.ClearTimer(Handle2, [&bTimer2Cleared]() { bTimer2Cleared = true; });
+					// Sampled right after the clear, so a trip here belongs to ClearTimer alone.
+					bStorageReadFromWorker = FEventLoopTimerManagerMockTraits::FStorageTraits::bCheckIsManagerThreadTriggered;
+					FEventLoopTimerManagerMockTraits::FStorageTraits::CurrentThreadId = ManagerThreadId;
+				};
+				FMockEventLoopTimerHandle Handle1 = TimerManager.SetTimer(MoveTemp(Timer1Callback), FTimespan::FromSeconds(1));
+				REQUIRE(Handle1.IsValid());
+
+				// Tick to add the timers, then tick past both expirations. Timer 1 fires first and clears timer 2.
+				TimerManager.Tick(FTimespan::Zero());
+				TimerManager.Tick(FTimespan::FromSeconds(2));
+				CHECK(TimerRunCount2 == 1);
+				CHECK(!Handle2.IsValid());
+				CHECK(!bTimer2Cleared);
+
+				// The next tick processes the removal.
+				TimerManager.Tick(FTimespan::Zero());
+				CHECK(bTimer2Cleared);
+				CHECK(TimerManager.GetNumTimers() == 0);
+
+				TimerManager.Tick(FTimespan::FromSeconds(10));
+				CHECK(TimerRunCount2 == 1);
+				CHECK(!FEventLoopTimerManagerMockTraits::bCheckIsManagerThreadTriggered);
+				CHECK(!bStorageReadFromWorker);
 			}
 		}
 	}

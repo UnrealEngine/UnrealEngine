@@ -2,12 +2,22 @@
 
 #include "CoreTypes.h"
 
-#if PLATFORM_HAS_BSD_SOCKETS
+#if PLATFORM_HAS_BSD_SOCKETS && PLATFORM_HAS_BSD_SOCKET_FEATURE_SELECT
 
 #include "BSDSocketTypesPrivate.h"
 #include "EventLoop/IEventLoop.h"
 #include "EventLoop/BSDSocket/EventLoopIOManagerBSDSocketSelect.h"
 #include "TestHarness.h"
+
+#include "Async/ManualResetEvent.h"
+#include "EventLoopTestCommon.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "HAL/Thread.h"
+#include "Misc/MonotonicTime.h"
+#include "Misc/ScopeExit.h"
+
+#include <atomic>
 
 #include "SocketSubsystem.h"
 
@@ -195,22 +205,6 @@ namespace UE::EventLoop
 		}
 	};
 
-	// Todo - remove eventloop parameter from IOManager.
-	class FMockEventLoop : public IEventLoop
-	{
-	public:
-		FMockEventLoop() = default;
-		virtual ~FMockEventLoop() = default;
-		virtual bool Init() override { return false; }
-		virtual void RequestShutdown(FOnShutdownComplete&& OnShutdownComplete) override {}
-		virtual FTimerHandle SetTimer(FTimerCallback&& Callback, FTimespan InRate, bool InbRepeat, TOptional<FTimespan> InFirstDelay) override { return FTimerHandle(); }
-		virtual void ClearTimer(FTimerHandle& InHandle, FOnTimerCleared&& OnTimerCleared) override {}
-		virtual void PostAsyncTask(FAsyncTask&& Task) override {}
-		virtual void Run() override {}
-		virtual bool RunOnce(FTimespan WaitTime) override { return false; }
-		virtual FTimespan GetLoopTime() const override { return FTimespan(); }
-	};
-
 	TEST_CASE("IOManagerBSDSocketSelect", "[Online][EventLoop][IOManager][Smoke]")
 	{
 		FMockEventLoop MockEventLoop;
@@ -237,7 +231,7 @@ namespace UE::EventLoop
 			IOManager.Notify();
 			IOManager.Poll(FTimespan::FromMilliseconds(50));
 			Duration = FTimespan::FromSeconds(FPlatformTime::Seconds() - StartTime);
-			CHECK(Duration < FTimespan::FromMilliseconds(1));
+			CHECK(Duration < ScaleEventLoopTestBound(FTimespan::FromMilliseconds(1)));
 		}
 
 		SECTION("Single socket tests")
@@ -569,6 +563,91 @@ namespace UE::EventLoop
 					CHECK(CallbackTriggerCount2 == 1);
 					CHECK(TriggeredStatus == ESocketIoRequestStatus::Invalid);
 				}
+
+				SECTION("DestroyIORequest callback runs from Poll for present and absent handles")
+				{
+					uint32 CallbackTriggerCount = 0;
+					FIORequestBSDSocket Request;
+					Request.Socket = LocalSocket1;
+					Request.Flags = EIOFlags::Read;
+					Request.Callback = [&CallbackTriggerCount](SOCKET, ESocketIoRequestStatus, EIOFlags) { ++CallbackTriggerCount; };
+					FIORequestHandle RequestHandle = IOManager.GetIOAccess().CreateSocketIORequest(MoveTemp(Request));
+					REQUIRE(RequestHandle.IsValid());
+					IOManager.Poll(FTimespan::Zero());
+					CHECK(CallbackTriggerCount == 0);
+
+					uint32 DestroyedCount = 0;
+					FIORequestHandle StaleHandle = RequestHandle;
+					IOManager.GetIOAccess().DestroyIORequest(RequestHandle, [&DestroyedCount]() { ++DestroyedCount; });
+					CHECK(DestroyedCount == 0);
+					IOManager.Poll(FTimespan::Zero());
+					CHECK(DestroyedCount == 1);
+
+					// The stale copy names a request that is gone; the callback still runs from the next Poll.
+					IOManager.GetIOAccess().DestroyIORequest(StaleHandle, [&DestroyedCount]() { ++DestroyedCount; });
+					CHECK(DestroyedCount == 1);
+					IOManager.Poll(FTimespan::Zero());
+					CHECK(DestroyedCount == 2);
+				}
+
+				SECTION("Shutdown with an outstanding request runs no callback")
+				{
+					uint32 CallbackTriggerCount = 0;
+					FMockEventLoop LocalMockEventLoop;
+					FIOManagerBSDSocketSelect LocalIOManager(LocalMockEventLoop, FIOManagerBSDSocketSelect::FParams());
+					REQUIRE(LocalIOManager.Init());
+
+					FIORequestBSDSocket Request;
+					Request.Socket = LocalSocket1;
+					Request.Flags = EIOFlags::Read;
+					Request.Callback = [&CallbackTriggerCount](SOCKET, ESocketIoRequestStatus, EIOFlags) { ++CallbackTriggerCount; };
+					FIORequestHandle RequestHandle = LocalIOManager.GetIOAccess().CreateSocketIORequest(MoveTemp(Request));
+					REQUIRE(RequestHandle.IsValid());
+					LocalIOManager.Poll(FTimespan::Zero());
+					CHECK(CallbackTriggerCount == 0);
+
+					LocalIOManager.Shutdown();
+					CHECK(CallbackTriggerCount == 0);
+
+					// The request is still registered: a byte arriving after Shutdown reaches its callback.
+					int32 BytesSent = 0;
+					CHECK(FBSDSocketFuncs::Send(RemoteSocket1, WriteBuffer.GetData(), 1, BytesSent));
+					CHECK(BytesSent == 1);
+					LocalIOManager.Poll(FTimespan::Zero());
+					CHECK(CallbackTriggerCount == 1);
+				}
+
+				SECTION("Poll with a registered request honors its wait and wakes on a prior notify")
+				{
+					uint32 CallbackTriggerCount = 0;
+					FIORequestBSDSocket Request;
+					Request.Socket = LocalSocket1;
+					Request.Flags = EIOFlags::Read;
+					Request.Callback = [&CallbackTriggerCount](SOCKET, ESocketIoRequestStatus, EIOFlags) { ++CallbackTriggerCount; };
+					FIORequestHandle RequestHandle = IOManager.GetIOAccess().CreateSocketIORequest(MoveTemp(Request));
+					REQUIRE(RequestHandle.IsValid());
+					IOManager.Poll(FTimespan::Zero());
+					CHECK(CallbackTriggerCount == 0);
+
+					double StartTime = FPlatformTime::Seconds();
+					IOManager.Poll(FTimespan::FromMilliseconds(50));
+					FTimespan Duration = FTimespan::FromSeconds(FPlatformTime::Seconds() - StartTime);
+					INFO("waited ms: " << Duration.GetTotalMilliseconds());
+					CHECK(CallbackTriggerCount == 0);
+					CHECK(Duration >= FTimespan::FromMilliseconds(45));
+					CHECK(Duration < ScaleEventLoopTestBound(FTimespan::FromMilliseconds(300)));
+
+					// A notify issued before the poll turns the wait into an immediate return.
+					IOManager.Notify();
+					StartTime = FPlatformTime::Seconds();
+					IOManager.Poll(FTimespan::FromMilliseconds(500));
+					Duration = FTimespan::FromSeconds(FPlatformTime::Seconds() - StartTime);
+					INFO("returned after ms: " << Duration.GetTotalMilliseconds());
+					CHECK(Duration < ScaleEventLoopTestBound(FTimespan::FromMilliseconds(100)));
+
+					IOManager.GetIOAccess().DestroyIORequest(RequestHandle);
+					IOManager.Poll(FTimespan::Zero());
+				}
 			}
 
 			SECTION("Multiple waiting TCP socket tests")
@@ -774,6 +853,24 @@ namespace UE::EventLoop
 				FBSDSocketFuncs::Close(LocalSocket2);
 			}
 
+			SECTION("Requests with an invalid socket, no flags or no callback return an invalid handle")
+			{
+				FIORequestBSDSocket NoSocket;
+				NoSocket.Flags = EIOFlags::Read;
+				NoSocket.Callback = [](SOCKET, ESocketIoRequestStatus, EIOFlags) {};
+				CHECK(!IOManager.GetIOAccess().CreateSocketIORequest(MoveTemp(NoSocket)).IsValid());
+
+				FIORequestBSDSocket NoFlags;
+				NoFlags.Socket = LocalSocket1;
+				NoFlags.Callback = [](SOCKET, ESocketIoRequestStatus, EIOFlags) {};
+				CHECK(!IOManager.GetIOAccess().CreateSocketIORequest(MoveTemp(NoFlags)).IsValid());
+
+				FIORequestBSDSocket NoCallback;
+				NoCallback.Socket = LocalSocket1;
+				NoCallback.Flags = EIOFlags::Read;
+				CHECK(!IOManager.GetIOAccess().CreateSocketIORequest(MoveTemp(NoCallback)).IsValid());
+			}
+
 			FBSDSocketFuncs::Close(ListenSocket);
 			FBSDSocketFuncs::Close(RemoteSocket1);
 			FBSDSocketFuncs::Close(LocalSocket1);
@@ -846,6 +943,122 @@ namespace UE::EventLoop
 		IOManager.Shutdown();
 	}
 
+	TEST_CASE("IOManagerBSDSocketSelect::NotifyDuringPoll", "[Online][EventLoop][IOManager][Threading][Smoke]")
+	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
+		FMockEventLoop MockEventLoop;
+		FIOManagerBSDSocketSelect IOManager(MockEventLoop, FIOManagerBSDSocketSelect::FParams());
+		REQUIRE(IOManager.Init());
+
+		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+		REQUIRE(SocketSubsystem);
+
+		// A loopback TCP pair with one byte waiting at the local end. Each socket closes on every exit path.
+		SOCKET ListenSocket = FBSDSocketFuncs::Open(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+		REQUIRE(ListenSocket != INVALID_SOCKET);
+		ON_SCOPE_EXIT
+		{
+			FBSDSocketFuncs::Close(ListenSocket);
+		};
+		REQUIRE(FBSDSocketFuncs::SetNonBlocking(ListenSocket, true));
+		REQUIRE(FBSDSocketFuncs::BindLoopback(ListenSocket));
+		REQUIRE(FBSDSocketFuncs::Listen(ListenSocket, 1));
+		sockaddr_in HostAddr;
+		FMemory::Memzero(&HostAddr, sizeof(HostAddr));
+		REQUIRE(FBSDSocketFuncs::GetAddress(ListenSocket, HostAddr));
+
+		SOCKET RemoteSocket = FBSDSocketFuncs::Open(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+		REQUIRE(RemoteSocket != INVALID_SOCKET);
+		ON_SCOPE_EXIT
+		{
+			FBSDSocketFuncs::Close(RemoteSocket);
+		};
+		REQUIRE(FBSDSocketFuncs::SetNonBlocking(RemoteSocket, true));
+		REQUIRE(FBSDSocketFuncs::Connect(RemoteSocket, HostAddr));
+
+		SOCKET LocalSocket = INVALID_SOCKET;
+		ESocketErrors AcceptError = SE_NO_ERROR;
+		do
+		{
+			LocalSocket = FBSDSocketFuncs::Accept(ListenSocket);
+			AcceptError = SocketSubsystem->GetLastErrorCode();
+		}
+		while (AcceptError == SE_EWOULDBLOCK);
+		REQUIRE(LocalSocket != INVALID_SOCKET);
+		ON_SCOPE_EXIT
+		{
+			FBSDSocketFuncs::Close(LocalSocket);
+		};
+
+		const uint8 PendingByte = 0;
+		int32 BytesSent = 0;
+		REQUIRE(FBSDSocketFuncs::Send(RemoteSocket, &PendingByte, 1, BytesSent));
+		REQUIRE(BytesSent == 1);
+
+		// The read callback runs inside Poll: it drains the byte so the following slices block, then
+		// releases the notifier thread. Everything the notifier touches is declared before it starts.
+		UE::FManualResetEvent InsidePoll;
+		uint32 CallbackTriggerCount = 0;
+		std::atomic<bool> bNotifierTimedOut = false;
+		std::atomic<double> NotifyTime = 0.0;
+		FIORequestBSDSocket Request;
+		Request.Socket = LocalSocket;
+		Request.Flags = EIOFlags::Read;
+		Request.Callback = [&InsidePoll, &CallbackTriggerCount, LocalSocket](SOCKET, ESocketIoRequestStatus, EIOFlags)
+		{
+			uint8 ReadBuffer[1];
+			int32 BytesRead = 0;
+			FBSDSocketFuncs::Recv(LocalSocket, ReadBuffer, 1, BytesRead);
+			++CallbackTriggerCount;
+			InsidePoll.Notify();
+		};
+		FIORequestHandle RequestHandle = IOManager.GetIOAccess().CreateSocketIORequest(MoveTemp(Request));
+		REQUIRE(RequestHandle.IsValid());
+
+		FThread Notifier(TEXT("EventLoopSelectNotifier"), [&IOManager, &InsidePoll, &bNotifierTimedOut, &NotifyTime]()
+		{
+			if (!InsidePoll.WaitFor(ScaleEventLoopTestTimeout(FMonotonicTimeSpan::FromSeconds(5.0))))
+			{
+				bNotifierTimedOut = true;
+				return;
+			}
+			NotifyTime = FPlatformTime::Seconds();
+			IOManager.Notify();
+		});
+
+		// Releases and joins the notifier on every exit path.
+		ON_SCOPE_EXIT
+		{
+			if (Notifier.IsJoinable())
+			{
+				InsidePoll.Notify();
+				Notifier.Join();
+			}
+		};
+
+		IOManager.Poll(FTimespan::FromSeconds(2));
+		const double ReturnTime = FPlatformTime::Seconds();
+		Notifier.Join();
+
+		CHECK(!bNotifierTimedOut);
+		CHECK(CallbackTriggerCount == 1);
+		if (!bNotifierTimedOut)
+		{
+			const FTimespan WakeLatency = FTimespan::FromSeconds(ReturnTime - NotifyTime.load());
+			INFO("wake latency ms: " << WakeLatency.GetTotalMilliseconds());
+			CHECK(WakeLatency >= FTimespan::Zero());
+			CHECK(WakeLatency < ScaleEventLoopTestBound(FTimespan::FromMilliseconds(250)));
+		}
+
+		IOManager.GetIOAccess().DestroyIORequest(RequestHandle);
+		IOManager.Poll(FTimespan::Zero());
+		IOManager.Shutdown();
+	}
+
 } // UE::EventLoop
 
-#endif // PLATFORM_HAS_BSD_SOCKETS
+#endif // PLATFORM_HAS_BSD_SOCKETS && PLATFORM_HAS_BSD_SOCKET_FEATURE_SELECT

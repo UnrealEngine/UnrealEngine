@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EventLoop/EventLoop.h"
+#include "EventLoopTestCommon.h"
 #include "Templates/SharedPointer.h"
 
 #include "TestHarness.h"
@@ -58,7 +59,7 @@ namespace UE::EventLoop
 		{
 			static void CheckIsManagerThread(bool bIsManagerThread)
 			{
-				bCheckIsManagerThreadTriggered = !bIsManagerThread;
+				bCheckIsManagerThreadTriggered |= !bIsManagerThread;
 			}
 
 			using FTimerHeapAllocatorType = TInlineAllocator<32>;
@@ -83,7 +84,7 @@ namespace UE::EventLoop
 
 				static void CheckIsManagerThread(uint32 ManagerThreadId)
 				{
-					bCheckIsManagerThreadTriggered = !IsManagerThread(ManagerThreadId);
+					bCheckIsManagerThreadTriggered |= !IsManagerThread(ManagerThreadId);
 				}
 
 				static constexpr bool bStorageAccessThreadChecksEnabled = true;
@@ -176,6 +177,15 @@ namespace UE::EventLoop
 		virtual void Notify() override
 		{
 			bHasNotified = true;
+			++NotifyCount;
+			if (!bHasInitialized)
+			{
+				bNotifiedBeforeInit = true;
+			}
+			if (bHasShutdown)
+			{
+				bNotifiedAfterShutdown = true;
+			}
 		}
 
 		virtual void Poll(FTimespan WaitTime) override
@@ -197,6 +207,9 @@ namespace UE::EventLoop
 			bExpectedNotify = false;
 			bHasShutdown = false;
 			ExpectedWaitTime = FTimespan::Zero();
+			NotifyCount = 0;
+			bNotifiedBeforeInit = false;
+			bNotifiedAfterShutdown = false;
 		}
 
 		static bool bHasInitialized;
@@ -205,6 +218,9 @@ namespace UE::EventLoop
 		static bool bExpectedNotify;
 		static bool bHasShutdown;
 		static FTimespan ExpectedWaitTime;
+		static int32 NotifyCount;
+		static bool bNotifiedBeforeInit;
+		static bool bNotifiedAfterShutdown;
 
 		FIOAccess IOAccess;
 	};
@@ -215,6 +231,9 @@ namespace UE::EventLoop
 	bool FIOManagerMock::bExpectedNotify = false;
 	bool FIOManagerMock::bHasShutdown = false;
 	FTimespan FIOManagerMock::ExpectedWaitTime = FTimespan::Zero();
+	int32 FIOManagerMock::NotifyCount = 0;
+	bool FIOManagerMock::bNotifiedBeforeInit = false;
+	bool FIOManagerMock::bNotifiedAfterShutdown = false;
 
 	TEST_CASE("EventLoop", "[Online][EventLoop][Smoke]")
 	{
@@ -351,6 +370,65 @@ namespace UE::EventLoop
 			CHECK(!EventLoop.Init());
 		}
 
+		SECTION("Pre-init producer calls notify the backend once, after its Init")
+		{
+			bool bFirstTaskRan = false;
+			bool bSecondTaskRan = false;
+			EventLoop.PostAsyncTask([&bFirstTaskRan]() { bFirstTaskRan = true; });
+			EventLoop.PostAsyncTask([&bSecondTaskRan]() { bSecondTaskRan = true; });
+			EventLoop.SetTimer([]() {}, FTimespan::FromSeconds(1));
+			CHECK(FIOManagerMock::NotifyCount == 0);
+
+			CHECK(EventLoop.Init());
+			CHECK(FIOManagerMock::NotifyCount == 1);
+			CHECK(!FIOManagerMock::bNotifiedBeforeInit);
+
+			FIOManagerMock::bExpectedNotify = true;
+			FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+			CHECK(EventLoop.RunOnce(InfiniteWait));
+			CHECK(bFirstTaskRan);
+			CHECK(bSecondTaskRan);
+		}
+
+		SECTION("Run after a failed backend Init passes the initialized check")
+		{
+			FIOManagerMock::bInitReturnValue = false;
+			CHECK(!EventLoop.Init());
+
+			FEventLoopMockTraits::bShutdownRequested = true;
+			FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+			EventLoop.Run();
+			CHECK(!FEventLoopMockTraits::bCheckInitializedTriggered);
+		}
+
+		SECTION("Clock steps backwards: timers hold and loop time follows the clock")
+		{
+			bool bTimerRan = false;
+			FEventLoopMockTraits::CurrentTime = FTimespan::FromSeconds(5);
+			CHECK(EventLoop.Init());
+
+			FIOManagerMock::bExpectedNotify = true;
+			FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+			EventLoop.SetTimer([&bTimerRan]() { bTimerRan = true; }, FTimespan::FromSeconds(1));
+			EventLoop.RunOnce(InfiniteWait); // activates the timer, due after 1 s of measured time
+			CHECK(!bTimerRan);
+
+			// The clock steps back 3 s: the measured delta clamps to zero and the timer holds.
+			FIOManagerMock::bHasNotified = false;
+			FIOManagerMock::bExpectedNotify = false;
+			FIOManagerMock::ExpectedWaitTime = FTimespan::FromSeconds(1);
+			FEventLoopMockTraits::CurrentTime = FTimespan::FromSeconds(2);
+			EventLoop.RunOnce(InfiniteWait);
+			CHECK(!bTimerRan);
+			CHECK(EventLoop.GetLoopTime() == FTimespan::FromSeconds(2));
+
+			// One measured second later the timer fires, at clock 3 s rather than 6 s.
+			FEventLoopMockTraits::CurrentTime = FTimespan::FromSeconds(3);
+			EventLoop.RunOnce(InfiniteWait);
+			CHECK(bTimerRan);
+			CHECK(EventLoop.GetLoopTime() == FTimespan::FromSeconds(3));
+		}
+
 		SECTION("GetLoopTime - returns time captured at Init")
 		{
 			FEventLoopMockTraits::CurrentTime = FTimespan::FromSeconds(5);
@@ -475,7 +553,7 @@ namespace UE::EventLoop
 			SECTION("Call ClearTimer")
 			{
 				FIOManagerMock::ExpectedWaitTime = InfiniteWait;
-				FIOManagerMock::bExpectedNotify = false; // Invalid handle — no notify expected.
+				FIOManagerMock::bExpectedNotify = false; // Invalid handle - no notify expected.
 
 				FTimerHandle Handle;
 				EventLoop.ClearTimer(Handle);
@@ -583,7 +661,7 @@ namespace UE::EventLoop
 				EventLoop.RunOnce(InfiniteWait);
 				CHECK(!bTimerRan);
 
-				// FirstDelay elapsed — timer fires and reschedules at Rate.
+				// FirstDelay elapsed - timer fires and reschedules at Rate.
 				// Poll wait = Expiration(2s) - InternalTime(1s) = 1s.
 				FIOManagerMock::ExpectedWaitTime = FTimespan::FromSeconds(1);
 				FEventLoopMockTraits::CurrentTime = FTimespan::FromSeconds(2);
@@ -641,7 +719,7 @@ namespace UE::EventLoop
 				CHECK(Handle.IsValid());
 				EventLoop.RunOnce(InfiniteWait); // timer is now active in the heap
 
-				// Clear the valid handle — should notify. The timer is still in the heap
+				// Clear the valid handle - should notify. The timer is still in the heap
 				// during GetNextTimeout so Poll is clamped to its remaining time (1s).
 				FIOManagerMock::bHasNotified = false;
 				FIOManagerMock::bExpectedNotify = true;
@@ -652,7 +730,7 @@ namespace UE::EventLoop
 				CHECK(bTimerCleared);
 				CHECK(!bTimerRan);
 
-				// Advance past the original expiration — the cleared timer must not fire.
+				// Advance past the original expiration - the cleared timer must not fire.
 				FIOManagerMock::bHasNotified = false;
 				FIOManagerMock::bExpectedNotify = false;
 				FIOManagerMock::ExpectedWaitTime = InfiniteWait; // heap is now empty
@@ -720,6 +798,127 @@ namespace UE::EventLoop
 				EventLoop.RunOnce(InfiniteWait);
 				CHECK(bTimerRan);
 				CHECK(bTaskRan);
+			}
+
+			SECTION("Shutdown callback runs after the backend has shut down")
+			{
+				bool bBackendShutdownBeforeCallback = false;
+				FIOManagerMock::bExpectedNotify = true;
+				FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+				EventLoop.RequestShutdown([&bBackendShutdownBeforeCallback]()
+				{
+					bBackendShutdownBeforeCallback = FIOManagerMock::bHasShutdown;
+				});
+				CHECK(!EventLoop.RunOnce(InfiniteWait));
+				CHECK(bBackendShutdownBeforeCallback);
+			}
+
+			SECTION("RunOnce wait is capped by the caller before the timer expiry")
+			{
+				bool bTimerRan = false;
+				FIOManagerMock::bExpectedNotify = true;
+				FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+				EventLoop.SetTimer([&bTimerRan]() { bTimerRan = true; }, FTimespan::FromSeconds(1));
+				EventLoop.RunOnce(InfiniteWait); // activates the timer, due in 1 s
+
+				FIOManagerMock::bHasNotified = false;
+				FIOManagerMock::bExpectedNotify = false;
+
+				// A zero caller wait reaches the backend as zero.
+				FIOManagerMock::ExpectedWaitTime = FTimespan::Zero();
+				CHECK(EventLoop.RunOnce(FTimespan::Zero()));
+
+				// A caller wait shorter than the expiry reaches the backend unchanged.
+				FIOManagerMock::ExpectedWaitTime = FTimespan::FromMilliseconds(500);
+				CHECK(EventLoop.RunOnce(FTimespan::FromMilliseconds(500)));
+				CHECK(!bTimerRan);
+			}
+
+			SECTION("Tasks run in posting order")
+			{
+				TArray<int32> Order;
+				FIOManagerMock::bExpectedNotify = true;
+				FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+				EventLoop.PostAsyncTask([&Order]() { Order.Add(1); });
+				EventLoop.PostAsyncTask([&Order]() { Order.Add(2); });
+				EventLoop.PostAsyncTask([&Order]() { Order.Add(3); });
+				EventLoop.RunOnce(InfiniteWait);
+				REQUIRE(Order.Num() == 3);
+				CHECK(Order[0] == 1);
+				CHECK(Order[1] == 2);
+				CHECK(Order[2] == 3);
+			}
+
+			SECTION("RunOnce from another thread id trips the timer manager's thread check")
+			{
+				FEventLoopMockTraits::CurrentThreadId = 2;
+				FEventLoopMockTraits::FTimerManagerTraits::FStorageTraits::CurrentThreadId = 2;
+				FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+				CHECK(EventLoop.RunOnce(InfiniteWait));
+				CHECK(!FEventLoopMockTraits::bCheckInitializedTriggered);
+				CHECK(!FEventLoopMockTraits::bCheckIsEventLoopThreadTriggered);
+				CHECK(FEventLoopMockTraits::FTimerManagerTraits::bCheckIsManagerThreadTriggered);
+				CHECK(FEventLoopMockTraits::FTimerManagerTraits::FStorageTraits::bCheckIsManagerThreadTriggered);
+			}
+
+			SECTION("Run from another thread id trips the timer manager's thread check")
+			{
+				FEventLoopMockTraits::CurrentThreadId = 2;
+				FEventLoopMockTraits::FTimerManagerTraits::FStorageTraits::CurrentThreadId = 2;
+				FEventLoopMockTraits::bShutdownRequested = true;
+				FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+				EventLoop.Run();
+				CHECK(!FEventLoopMockTraits::bCheckInitializedTriggered);
+				CHECK(!FEventLoopMockTraits::bCheckIsEventLoopThreadTriggered);
+				CHECK(FEventLoopMockTraits::FTimerManagerTraits::bCheckIsManagerThreadTriggered);
+				CHECK(FEventLoopMockTraits::FTimerManagerTraits::FStorageTraits::bCheckIsManagerThreadTriggered);
+			}
+
+			SECTION("Producer calls after shutdown completed still notify the backend")
+			{
+				FIOManagerMock::bExpectedNotify = true;
+				FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+				EventLoop.RequestShutdown();
+				CHECK(!EventLoop.RunOnce(InfiniteWait));
+				REQUIRE(FIOManagerMock::bHasShutdown);
+
+				const int32 NotifiesBefore = FIOManagerMock::NotifyCount;
+
+				FTimerHandle Handle = EventLoop.SetTimer([]() {}, FTimespan::FromSeconds(1));
+				CHECK(FIOManagerMock::NotifyCount == NotifiesBefore + 1);
+
+				EventLoop.ClearTimer(Handle);
+				CHECK(FIOManagerMock::NotifyCount == NotifiesBefore + 2);
+
+				EventLoop.PostAsyncTask([]() {});
+				CHECK(FIOManagerMock::NotifyCount == NotifiesBefore + 3);
+
+				// A late shutdown request runs its callback on the caller.
+				bool bLateCallbackRan = false;
+				EventLoop.RequestShutdown([&bLateCallbackRan]() { bLateCallbackRan = true; });
+				CHECK(bLateCallbackRan);
+				CHECK(FIOManagerMock::NotifyCount == NotifiesBefore + 3);
+
+				CHECK(FIOManagerMock::bNotifiedAfterShutdown);
+			}
+
+			SECTION("Task posted from a shutdown completion callback is dropped")
+			{
+				// The dropped task stays queued in the loop after the section ends; the static outlives it.
+				static bool bTaskRan = false;
+				bTaskRan = false;
+				FIOManagerMock::bExpectedNotify = true;
+				FIOManagerMock::ExpectedWaitTime = InfiniteWait;
+				EventLoop.RequestShutdown([&EventLoop]()
+				{
+					EventLoop.PostAsyncTask([]() { bTaskRan = true; });
+				});
+				CHECK(!EventLoop.RunOnce(InfiniteWait));
+				CHECK(!bTaskRan);
+
+				// A further iteration returns at once and runs nothing.
+				CHECK(!EventLoop.RunOnce(InfiniteWait));
+				CHECK(!bTaskRan);
 			}
 		}
 	}

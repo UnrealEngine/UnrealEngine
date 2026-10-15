@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EventLoop/EventLoopManagedStorage.h"
+#include "EventLoopTestCommon.h"
 
 #include "TestHarness.h"
 
@@ -30,7 +31,7 @@ namespace UE::EventLoop
 
 		static void CheckIsManagerThread(uint32 ManagerThreadId)
 		{
-			bCheckIsManagerThreadTriggered = !IsManagerThread(ManagerThreadId);
+			bCheckIsManagerThreadTriggered |= !IsManagerThread(ManagerThreadId);
 		}
 
 		static constexpr bool bStorageAccessThreadChecksEnabled = true;
@@ -581,6 +582,45 @@ namespace UE::EventLoop
 				REQUIRE(AddedHandles.Num() == 1);
 				InternalStringValue = AddedHandles[0].ToString();
 				CHECK(InternalStringValue.Contains(ExternalStringValue));
+			}
+
+			SECTION("Add and Remove from a worker thread trigger no check.")
+			{
+				FMockEventLoopManagedStorageTraits::CurrentThreadId = WorkerThreadId;
+				FMockStorageExternalHandle Handle = ManagedStorage.Add(MoveTemp(Element1Value));
+				bool bRemoved = false;
+				ManagedStorage.Remove(Handle, [&bRemoved]() { bRemoved = true; });
+				CHECK(!FMockEventLoopManagedStorageTraits::bCheckIsManagerThreadTriggered);
+				CHECK(!bRemoved);
+
+				FMockEventLoopManagedStorageTraits::CurrentThreadId = ManagerThreadId;
+				// One add and one remove are applied.
+				CHECK(ManagedStorage.Update() == 2);
+				CHECK(!FMockEventLoopManagedStorageTraits::bCheckIsManagerThreadTriggered);
+				CHECK(bRemoved);
+				CHECK(ManagedStorage.IsEmpty());
+			}
+
+			SECTION("Removal callback runs from Update for present and absent handles.")
+			{
+				FMockStorageExternalHandle Handle = ManagedStorage.Add(MoveTemp(Element1Value));
+				ManagedStorage.Update();
+				REQUIRE(ManagedStorage.Num() == 1);
+
+				int32 PresentCallbacks = 0;
+				ManagedStorage.Remove(Handle, [&PresentCallbacks]() { ++PresentCallbacks; });
+				CHECK(PresentCallbacks == 0);
+				ManagedStorage.Update();
+				CHECK(PresentCallbacks == 1);
+				CHECK(ManagedStorage.IsEmpty());
+
+				// The handle is stale now; a default handle was never valid. Both callbacks still run from Update.
+				int32 AbsentCallbacks = 0;
+				ManagedStorage.Remove(Handle, [&AbsentCallbacks]() { ++AbsentCallbacks; });
+				ManagedStorage.Remove(FMockStorageExternalHandle(), [&AbsentCallbacks]() { ++AbsentCallbacks; });
+				CHECK(AbsentCallbacks == 0);
+				ManagedStorage.Update();
+				CHECK(AbsentCallbacks == 2);
 			}
 		}
 	}
