@@ -12,7 +12,7 @@
 #include "UAF/ValueRuntime/IteratorUtils.h"
 #include "UAF/ValueRuntime/UnboundMapCollection.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
-#include "UAF/ValueRuntime/Transformers/Sanitize.h"
+#include "UAF/ValueRuntime/Transformers/Normalize.h"
 #include "UAF/ValueRuntime/Transformers/Transformer.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Package.h"
@@ -484,19 +484,19 @@ namespace UE::UAF::Tests
 				// We set up Collection0 such that it has two mappings with float values: Transform -> Float and Float -> Float
 				// InnerJoin should execute the predicate twice, once for each value type that matches the transformer's value type
 
-				// Dummy float sanitize transformer
-				struct FFloatAttributeTransformer_SanitizeTest
+				// Dummy float normalize transformer
+				struct FFloatAttributeTransformer_NormalizeTest
 				{
-					using TransformerType = Transformers::FSanitize;
+					using TransformerType = Transformers::FNormalize;
 					using ValueType = FFloatAnimationAttribute;
 
 					static void TransformBoundValueMap(FBoundValueMap* SetMap) {}	// No-op
 				};
 
-				// Dummy vector sanitize transformer
-				struct FVectorAttributeTransformer_SanitizeTest
+				// Dummy vector normalize transformer
+				struct FVectorAttributeTransformer_NormalizeTest
 				{
-					using TransformerType = Transformers::FSanitize;
+					using TransformerType = Transformers::FNormalize;
 					using ValueType = FVectorAnimationAttribute;
 
 					static void TransformBoundValueMap(FBoundValueMap* SetMap) {}	// No-op
@@ -504,9 +504,9 @@ namespace UE::UAF::Tests
 
 PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
-				FValueTransformerList TransformerList(Transformers::FSanitize::TransformerName);
-				TransformerList.AddBoundValueMapTransformer(FFloatAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FFloatAttributeTransformer_SanitizeTest::TransformBoundValueMap));
-				TransformerList.AddBoundValueMapTransformer(FVectorAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FVectorAttributeTransformer_SanitizeTest::TransformBoundValueMap));
+				FValueTransformerList TransformerList(Transformers::FNormalize::TransformerName);
+				TransformerList.AddBoundValueMapTransformer(FFloatAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FFloatAttributeTransformer_NormalizeTest::TransformBoundValueMap));
+				TransformerList.AddBoundValueMapTransformer(FVectorAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FVectorAttributeTransformer_NormalizeTest::TransformBoundValueMap));
 
 PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
@@ -851,19 +851,19 @@ PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 				// We set up Collection0 such that it has two mappings with these value types: Float and Bone Transform
 				// InnerJoin should execute the predicate twice, once for each value type that matches the transformer's value type
 
-				// Dummy float sanitize transformer
-				struct FFloatAttributeTransformer_SanitizeTest
+				// Dummy float normalize transformer
+				struct FFloatAttributeTransformer_NormalizeTest
 				{
-					using TransformerType = Transformers::FSanitize;
+					using TransformerType = Transformers::FNormalize;
 					using ValueType = FFloatAnimationAttribute;
 
 					static void TransformMap(FUnboundValueMap* Map) {}	// No-op
 				};
 
-				// Dummy vector sanitize transformer
-				struct FVectorAttributeTransformer_SanitizeTest
+				// Dummy vector normalize transformer
+				struct FVectorAttributeTransformer_NormalizeTest
 				{
-					using TransformerType = Transformers::FSanitize;
+					using TransformerType = Transformers::FNormalize;
 					using ValueType = FVectorAnimationAttribute;
 
 					static void TransformMap(FUnboundValueMap* Map) {}	// No-op
@@ -871,9 +871,9 @@ PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
-				FValueTransformerList TransformerList(Transformers::FSanitize::TransformerName);
-				TransformerList.AddUnboundValueMapTransformer(FFloatAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FFloatAttributeTransformer_SanitizeTest::TransformMap));
-				TransformerList.AddUnboundValueMapTransformer(FVectorAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FVectorAttributeTransformer_SanitizeTest::TransformMap));
+				FValueTransformerList TransformerList(Transformers::FNormalize::TransformerName);
+				TransformerList.AddUnboundValueMapTransformer(FFloatAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FFloatAttributeTransformer_NormalizeTest::TransformMap));
+				TransformerList.AddUnboundValueMapTransformer(FVectorAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FVectorAttributeTransformer_NormalizeTest::TransformMap));
 
 PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
@@ -1304,19 +1304,19 @@ PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 				// We set up Collection0 such that it has two mappings with float values: Transform -> Float and Float -> Float
 				// InnerJoin should execute the predicate twice, once for each value type that matches the transformer's value type
 
-				// Dummy float sanitize transformer
-				struct FFloatAttributeTransformer_SanitizeTest
+				// Dummy float normalize transformer
+				struct FFloatAttributeTransformer_NormalizeTest
 				{
-					using TransformerType = Transformers::FSanitize;
+					using TransformerType = Transformers::FNormalize;
 					using ValueType = FFloatAnimationAttribute;
 
 					static void TransformBoundValueMap(FBoundValueMap* SetMap) {}	// No-op
 				};
 
-				// Dummy vector sanitize transformer
-				struct FVectorAttributeTransformer_SanitizeTest
+				// Dummy vector normalize transformer
+				struct FVectorAttributeTransformer_NormalizeTest
 				{
-					using TransformerType = Transformers::FSanitize;
+					using TransformerType = Transformers::FNormalize;
 					using ValueType = FVectorAnimationAttribute;
 
 					static void TransformBoundValueMap(FBoundValueMap* SetMap) {}	// No-op
@@ -1324,9 +1324,9 @@ PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
-				FValueTransformerList TransformerList(Transformers::FSanitize::TransformerName);
-				TransformerList.AddBoundValueMapTransformer(FFloatAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FFloatAttributeTransformer_SanitizeTest::TransformBoundValueMap));
-				TransformerList.AddBoundValueMapTransformer(FVectorAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FVectorAttributeTransformer_SanitizeTest::TransformBoundValueMap));
+				FValueTransformerList TransformerList(Transformers::FNormalize::TransformerName);
+				TransformerList.AddBoundValueMapTransformer(FFloatAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FFloatAttributeTransformer_NormalizeTest::TransformBoundValueMap));
+				TransformerList.AddBoundValueMapTransformer(FVectorAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FVectorAttributeTransformer_NormalizeTest::TransformBoundValueMap));
 
 PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
@@ -1686,19 +1686,19 @@ PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 				// We set up Collection0 such that it has two mappings with these value types: Float and Bone Transform
 				// InnerJoin should execute the predicate twice, once for each value type that matches the transformer's value type
 
-				// Dummy float sanitize transformer
-				struct FFloatAttributeTransformer_SanitizeTest
+				// Dummy float normalize transformer
+				struct FFloatAttributeTransformer_NormalizeTest
 				{
-					using TransformerType = Transformers::FSanitize;
+					using TransformerType = Transformers::FNormalize;
 					using ValueType = FFloatAnimationAttribute;
 
 					static void TransformMap(FUnboundValueMap* Map) {}	// No-op
 				};
 
-				// Dummy vector sanitize transformer
-				struct FVectorAttributeTransformer_SanitizeTest
+				// Dummy vector normalize transformer
+				struct FVectorAttributeTransformer_NormalizeTest
 				{
-					using TransformerType = Transformers::FSanitize;
+					using TransformerType = Transformers::FNormalize;
 					using ValueType = FVectorAnimationAttribute;
 
 					static void TransformMap(FUnboundValueMap* Map) {}	// No-op
@@ -1706,9 +1706,9 @@ PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
-				FValueTransformerList TransformerList(Transformers::FSanitize::TransformerName);
-				TransformerList.AddUnboundValueMapTransformer(FFloatAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FFloatAttributeTransformer_SanitizeTest::TransformMap));
-				TransformerList.AddUnboundValueMapTransformer(FVectorAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FVectorAttributeTransformer_SanitizeTest::TransformMap));
+				FValueTransformerList TransformerList(Transformers::FNormalize::TransformerName);
+				TransformerList.AddUnboundValueMapTransformer(FFloatAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FFloatAttributeTransformer_NormalizeTest::TransformMap));
+				TransformerList.AddUnboundValueMapTransformer(FVectorAnimationAttribute::StaticStruct(), reinterpret_cast<FRawTransformerFunc>(&FVectorAttributeTransformer_NormalizeTest::TransformMap));
 
 PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 

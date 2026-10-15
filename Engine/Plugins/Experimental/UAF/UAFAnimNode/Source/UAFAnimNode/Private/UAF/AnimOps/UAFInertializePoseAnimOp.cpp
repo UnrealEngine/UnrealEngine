@@ -5,7 +5,7 @@
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 #include "UAF/ValueRuntime/Transformers/Inertialize.h"
-#include "UAF/ValueRuntime/Transformers/Sanitize.h"
+#include "UAF/ValueRuntime/Transformers/Normalize.h"
 
 namespace UE::UAF
 {
@@ -58,7 +58,7 @@ namespace UE::UAF
 			TimeElapsed < Duration)
 		{
 			Transformers::FInertialize::Apply(Evaluator.GetTransformerMap(), PrevSource, CurrSource, PrevTarget, CurrTarget, TimeElapsed, Duration, PoseDeltaTime, Output);
-			Transformers::FSanitize::Apply(Evaluator.GetTransformerMap(), Output);
+			Transformers::FNormalize::Apply(Evaluator.GetTransformerMap(), Output);
 		}
 
 		Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(Output)));

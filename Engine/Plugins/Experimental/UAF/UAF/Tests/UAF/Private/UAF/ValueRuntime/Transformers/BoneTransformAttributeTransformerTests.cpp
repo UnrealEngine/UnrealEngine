@@ -13,7 +13,7 @@
 #include "UAF/ValueRuntime/Transformers/AdditiveSpace.h"
 #include "UAF/ValueRuntime/Transformers/Interpolate.h"
 #include "UAF/ValueRuntime/Transformers/Overwrite.h"
-#include "UAF/ValueRuntime/Transformers/Sanitize.h"
+#include "UAF/ValueRuntime/Transformers/Normalize.h"
 #include "UObject/Package.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -464,39 +464,39 @@ namespace UE::UAF::Tests
 			}
 		}
 
-		// Sanitize
+		// Normalize
 		{
-			INFO("Sanitize");
-			const FTransform SanitizeInput(FQuat(0.2f, 0.5f, 0.3f, 0.1f), FVector(100.0f, 50.0f, 25.0f), FVector(1.0f));
+			INFO("Normalize");
+			const FTransform NormalizeInput(FQuat(0.2f, 0.5f, 0.3f, 0.1f), FVector(100.0f, 50.0f, 25.0f), FVector(1.0f));
 			for (EBoneTransformType TransformType : AllBoneTransformTypes())
 			{
 				INFO("TransformType=" << static_cast<int32>(TransformType));
 
 				FTransformerUnaryTest<FBoneTransformAnimationAttribute, true> BoneTransformTest;
 				BoneTransformTest.AttributeName = "AttrA";
-				BoneTransformTest.Input.Value = SanitizeForFormat(TransformType, SanitizeInput);
+				BoneTransformTest.Input.Value = SanitizeForFormat(TransformType, NormalizeInput);
 				BoneTransformTest.MakeInputBoundMap = MakeBoneTransformMapFactory(TransformType);
 				BoneTransformTest.bValidateUnbound = (TransformType == LosslessFormat);
 				BoneTransformTest.ApplyTransformer = [](FValueBundleHeap& InputValues)
 					{
 						const auto& TransformerMap = FValueRuntimeRegistry::Get().GetTransformerMap();
-						Transformers::FSanitize::Apply(TransformerMap, InputValues);
+						Transformers::FNormalize::Apply(TransformerMap, InputValues);
 					};
 				BoneTransformTest.IsExpectedResult = [&, TransformType](TOptional<FBoneTransformAnimationAttribute> Result) -> TOptional<FString>
 					{
 						if (!Result.IsSet())
 						{
-							return FString("Sanitize - expected to produce a value but received none");
+							return FString("Normalize - expected to produce a value but received none");
 						}
 
-						// Sanitize operates in-place, so the input and output both use Format
-						FTransform Computed = SanitizeForFormat(TransformType, SanitizeInput);
+						// Normalize operates in-place, so the input and output both use Format
+						FTransform Computed = SanitizeForFormat(TransformType, NormalizeInput);
 						Computed.NormalizeRotation();
 						const FTransform ExpectedValue = SanitizeForFormat(TransformType, Computed);
 
 						if (!ExpectedValue.Equals(Result->Value, ToleranceFor(TransformType)))
 						{
-							return FString::Format(TEXT("Sanitize - expected {0}, Received {1}"), { ExpectedValue.ToString(), Result->Value.ToString() });
+							return FString::Format(TEXT("Normalize - expected {0}, Received {1}"), { ExpectedValue.ToString(), Result->Value.ToString() });
 						}
 
 						return TOptional<FString>();

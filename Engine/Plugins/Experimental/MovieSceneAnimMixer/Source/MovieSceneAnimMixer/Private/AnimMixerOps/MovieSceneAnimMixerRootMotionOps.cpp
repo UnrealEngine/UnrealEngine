@@ -18,7 +18,7 @@
 #include "UAF/AnimOps/UAFBlendAccumulateAnimOp.h"
 #include "UAF/AnimOps/UAFBlendOverwriteAnimOp.h"
 #include "UAF/AnimOps/UAFBlendTwoAnimOp.h"
-#include "UAF/AnimOps/UAFSanitizeAnimOp.h"
+#include "UAF/AnimOps/UAFNormalizeAnimOp.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimMixerRootMotionOps)
@@ -596,8 +596,8 @@ void FMovieSceneSanitizeWithRootMotionAnimOp::EvaluateValues(UE::UAF::FUAFAnimOp
 {
 	using namespace UE::UAF;
 
-	FUAFSanitizeAnimOp SanitizeOp;
-	SanitizeOp.EvaluateValues(Evaluator);
+	FUAFNormalizeAnimOp NormalizeOp;
+	NormalizeOp.EvaluateValues(Evaluator);
 
 	FPoseValueBundleCoWRef* Result = Evaluator.GetEvaluationStack().PeekMutable();
 	if (!Result || Result->Get().IsEmpty())

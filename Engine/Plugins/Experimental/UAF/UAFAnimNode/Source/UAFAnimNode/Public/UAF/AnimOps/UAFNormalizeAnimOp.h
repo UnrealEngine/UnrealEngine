@@ -5,26 +5,25 @@
 #include "CoreMinimal.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 
-#include "UAFSanitizeAnimOp.generated.h"
+#include "UAFNormalizeAnimOp.generated.h"
 
 #define UE_API UAFANIMNODE_API
 
 namespace UE::UAF
 {
 	/**
-	 * FUAFSanitizeAnimOp
+	 * FUAFNormalizeAnimOp
 	 *
-	 * Sanitizes an input value.
-	 * For pose values, rotations are normalized.
-	 * For float values, we validate that values are not NaN/Inf.
+	 * Normalizes the rotations of an input value in place.
+	 * Use it after blending (e.g. an N-way accumulation of weighted poses), which leaves rotations non-unit.
 	 */
 	USTRUCT()
-	struct FUAFSanitizeAnimOp : public FUAFAnimOp
+	struct FUAFNormalizeAnimOp : public FUAFAnimOp
 	{
 		GENERATED_BODY()
-		UAF_DECLARE_ANIMOP(FUAFSanitizeAnimOp)
+		UAF_DECLARE_ANIMOP(FUAFNormalizeAnimOp)
 
-		UE_API FUAFSanitizeAnimOp();
+		UE_API FUAFNormalizeAnimOp();
 
 		// FUAFAnimOp impl
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;

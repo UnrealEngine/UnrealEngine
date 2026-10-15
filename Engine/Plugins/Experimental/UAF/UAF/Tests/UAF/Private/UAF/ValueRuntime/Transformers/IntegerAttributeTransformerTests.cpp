@@ -333,7 +333,7 @@ namespace UE::UAF::Tests
 			}
 		}
 
-		// Sanitize
+		// Normalize
 		// Nothing to do
 	}
 }

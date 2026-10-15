@@ -12,7 +12,7 @@
 #include "Containers/BitArray.h"
 #include "UAF/ValueRuntime/Transformers/Accumulate.h"
 #include "UAF/ValueRuntime/Transformers/Interpolate.h"
-#include "UAF/ValueRuntime/Transformers/Sanitize.h"
+#include "UAF/ValueRuntime/Transformers/Normalize.h"
 #include "AnimOps/UAFMirrorAnimOp.h"
 #include "Graph/AnimNext_LODPose.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
@@ -20,7 +20,7 @@
 #include "UAF/AnimOps/UAFApplyAdditiveAnimOp.h"
 #include "UAF/AnimOps/UAFBlendAccumulateAnimOp.h"
 #include "UAF/AnimOps/UAFBlendOverwriteAnimOp.h"
-#include "UAF/AnimOps/UAFSanitizeAnimOp.h"
+#include "UAF/AnimOps/UAFNormalizeAnimOp.h"
 #include "UAF/ValueRuntime/InteropUtils.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
 
@@ -135,7 +135,7 @@ void FMovieSceneMaskedLayerBlendAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueE
 		// silently landing on every bone at full strength.
 		Transformers::FInterpolate::Apply(
 			Evaluator.GetTransformerMap(), Base, Layer, EasedLayerWeight, LayerRef.GetMutable());
-		Transformers::FSanitize::Apply(Evaluator.GetTransformerMap(), LayerRef.GetMutable());
+		Transformers::FNormalize::Apply(Evaluator.GetTransformerMap(), LayerRef.GetMutable());
 
 		// The root attributes sit outside the declared set the transformers cover, so they take the
 		// whole-layer weight here as the bones did.
@@ -287,7 +287,7 @@ void FMovieSceneMaskedLayerBlendAnimOp::EvaluateValues(UE::UAF::FUAFAnimOpValueE
 			Evaluator.GetTransformerMap(), Output, Base, *UnmaskedBaseWeights, 0.0f, Output);
 	}
 
-	Transformers::FSanitize::Apply(Evaluator.GetTransformerMap(), OutputRef.GetMutable());
+	Transformers::FNormalize::Apply(Evaluator.GetTransformerMap(), OutputRef.GetMutable());
 
 	// Blend the root attributes at the root bone's share of the mask, overwriting the flat-weight
 	// result the interpolation above leaves on them. A mask applies per bone, and the root has to

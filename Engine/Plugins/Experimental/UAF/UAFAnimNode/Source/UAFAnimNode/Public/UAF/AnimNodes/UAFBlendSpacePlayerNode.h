@@ -13,7 +13,7 @@
 #include "UAF/AnimOpCore/UAFAnimOpArrayView.h"
 #include "UAF/AnimOps/UAFBlendAccumulateAnimOp.h"
 #include "UAF/AnimOps/UAFBlendOverwriteAnimOp.h"
-#include "UAF/AnimOps/UAFSanitizeAnimOp.h"
+#include "UAF/AnimOps/UAFNormalizeAnimOp.h"
 
 #include "UAFBlendSpacePlayerNode.generated.h"
 
@@ -151,7 +151,7 @@ namespace UE::UAF
 		TArray<FUAFAnimOp*> BlendAnimOps;
 		FUAFBlendOverwriteAnimOp BlendOverwriteAnimOp;
 		TArray<FUAFBlendAccumulateAnimOp> BlendAccumulateAnimOps;
-		FUAFSanitizeAnimOp SanitizeAnimOp;
+		FUAFNormalizeAnimOp NormalizeAnimOp;
 	};
 }
 
