@@ -561,6 +561,7 @@ void AIAssistantTypesToolAccessPreference::Define()
 			(void)TestEqual(TEXT("Write"), LexToString(EPreference::Write), TEXT("write"));
 			(void)TestEqual(TEXT("Read"), LexToString(EPreference::Read), TEXT("read"));
 			(void)TestEqual(TEXT("None"), LexToString(EPreference::None), TEXT("none"));
+			(void)TestEqual(TEXT("Auto"), LexToString(EPreference::Auto), TEXT("auto"));
 		});
 
 	It(TEXT("should parse each tool access mode wire string back to its preference"), [this]
@@ -578,6 +579,9 @@ void AIAssistantTypesToolAccessPreference::Define()
 			LexFromString(Parsed, TEXT("none"));
 			(void)TestEqual(
 				TEXT("none"), LexToString(Parsed), LexToString(EPreference::None));
+			LexFromString(Parsed, TEXT("auto"));
+			(void)TestEqual(
+				TEXT("auto"), LexToString(Parsed), LexToString(EPreference::Auto));
 		});
 
 	It(TEXT("should leave the preference untouched when the wire string is unknown"), [this]

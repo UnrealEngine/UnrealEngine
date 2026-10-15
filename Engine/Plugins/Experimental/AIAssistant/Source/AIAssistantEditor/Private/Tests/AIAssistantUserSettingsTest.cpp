@@ -138,6 +138,7 @@ void FAIAssistantUserSettingsTest::Define()
 				{TEXT("Read"), EAIAssistantToolAccessPreference::Read},
 				{TEXT("Write"), EAIAssistantToolAccessPreference::Write},
 				{TEXT("Execute"), EAIAssistantToolAccessPreference::Execute},
+				{TEXT("Auto"), EAIAssistantToolAccessPreference::Auto},
 			};
 
 			for (const auto& Case : Cases)

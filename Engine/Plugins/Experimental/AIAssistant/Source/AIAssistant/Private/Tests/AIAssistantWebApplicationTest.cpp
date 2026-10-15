@@ -593,6 +593,7 @@ namespace UE::AIAssistant
 				EAIAssistantToolAccessPreference::Read,
 				EAIAssistantToolAccessPreference::Write,
 				EAIAssistantToolAccessPreference::Execute,
+				EAIAssistantToolAccessPreference::Auto,
 			})
 		{
 			It(FString::Printf(

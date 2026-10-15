@@ -16,23 +16,26 @@
 UENUM(BlueprintType)
 enum class EAIAssistantToolAccessPreference : uint8
 {
-	/** Prompt before any tool call. */
-	None UMETA(DisplayName = "Manual"),
-	/** Allow read, prompt for write and execute. */
-	Read UMETA(DisplayName = "Read only"),
-	/** Allow read and write, prompt for execute. */
+	/** Edits and runs code without asking when your request covers it. */
+	Auto UMETA(DisplayName = "Auto"),
+	/** Can take any action without asking. */
+	Execute UMETA(DisplayName = "Full"),
+	/** Asks before running code. */
 	Write UMETA(DisplayName = "Edit"),
-	/** Allow all tool calls (read, write, and execute). */
-	Execute UMETA(DisplayName = "Bypass permission"),
+	/** Asks before editing or running code. */
+	Read UMETA(DisplayName = "Read"),
+	/** Asks before every action. */
+	None UMETA(DisplayName = "Ask"),
 };
 
 namespace UE::AIAssistant
 {
 	#define UE_AI_ASSISTANT_TOOL_ACCESS_PREFERENCE_ENUM(X) \
-		X(EAIAssistantToolAccessPreference::None, "none"), \
-		X(EAIAssistantToolAccessPreference::Read, "read"), \
+		X(EAIAssistantToolAccessPreference::Auto, "auto"), \
+		X(EAIAssistantToolAccessPreference::Execute, "execute"), \
 		X(EAIAssistantToolAccessPreference::Write, "write"), \
-		X(EAIAssistantToolAccessPreference::Execute, "execute")
+		X(EAIAssistantToolAccessPreference::Read, "read"), \
+		X(EAIAssistantToolAccessPreference::None, "none")
 
 	AIASSISTANT_API void LexFromString(EAIAssistantToolAccessPreference& OutputValue, const TCHAR* String);
 	AIASSISTANT_API FString LexToString(EAIAssistantToolAccessPreference Value);
