@@ -318,6 +318,12 @@ bool FOverridableSerializationLogic::ShouldPropertyShadowSerializeSubObject(TNot
 		return false;
 	}
 
+	// A free struct's set has no owner and so no subobjects to shadow: FOverridableManager::SerializeStruct refuses to save one that holds a subobject
+	if (OverriddenProperties && !OverriddenProperties->GetOwner())
+	{
+		return false;
+	}
+
 	// We shadow serialize every object property
 	if (CastField<FObjectPropertyBase>(Property))
 	{
@@ -1176,7 +1182,14 @@ bool FOverriddenPropertySet::ClearOverriddenProperty(FOverriddenPropertyNode& Pa
 	if (!PropertyIterator)
 	{
 		// if no property iterator is provided, clear all overrides
-		OverridableManager.ClearOverrides(Owner);
+		if (Owner)
+		{
+			OverridableManager.ClearOverrides(Owner);
+		}
+		else
+		{
+			Reset();
+		}
 		return true;
 	}
 
@@ -2233,16 +2246,29 @@ UObject* FOverriddenPropertySet::TryGetInstancedSubObjectValue(const FObjectProp
 
 EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperation(FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation, const FOverriddenPropertyNode** OutEndNode) const
 {
+	// Property paths are resolved against the owner's memory, which a free struct's set does not have
+	if (PropertyIterator && !ensureMsgf(Owner, TEXT("%hs needs an owner object; a free struct's set supports serialization and the node API only."), __FUNCTION__))
+	{
+		return EOverriddenPropertyOperation::None;
+	}
 	return GetOverriddenPropertyOperation(&RootNode, PropertyIterator, bOutInheritedOperation, OutEndNode, Owner);
 }
 
 bool FOverriddenPropertySet::ClearOverriddenProperty(FPropertyVisitorPath::Iterator PropertyIterator)
 {
+	if (PropertyIterator && !ensureMsgf(Owner, TEXT("%hs needs an owner object; a free struct's set supports serialization and the node API only."), __FUNCTION__))
+	{
+		return false;
+	}
 	return ClearOverriddenProperty(RootNode, PropertyIterator, Owner);
 }
 
 void FOverriddenPropertySet::OverrideProperty(FPropertyVisitorPath::Iterator PropertyIterator, const void* Data)
 {
+	if (!ensureMsgf(Owner, TEXT("%hs needs an owner object; a free struct's set supports serialization and the node API only."), __FUNCTION__))
+	{
+		return;
+	}
 	bool bNeedsCleanup = false;
 	NotifyPropertyChange(&RootNode, EPropertyNotificationType::PreEdit, PropertyIterator, EPropertyChangeType::Unspecified, Data, bNeedsCleanup);
 	NotifyPropertyChange(&RootNode, EPropertyNotificationType::PostEdit, PropertyIterator, EPropertyChangeType::Unspecified, Data, bNeedsCleanup);
@@ -2270,6 +2296,10 @@ void FOverriddenPropertySet::SetExternalizedOverriddenProperty(const FOverridden
 
 void FOverriddenPropertySet::NotifyPropertyChange(const EPropertyNotificationType Notification, FPropertyVisitorPath::Iterator PropertyIterator, const EPropertyChangeType::Type ChangeType, const void* Data)
 {
+	if (!ensureMsgf(Owner, TEXT("%hs needs an owner object; a free struct's set supports serialization and the node API only."), __FUNCTION__))
+	{
+		return;
+	}
 	bool bNeedsCleanup = false;
 	NotifyPropertyChange(&RootNode, Notification, PropertyIterator, ChangeType, Data, bNeedsCleanup);
 }
@@ -2456,8 +2486,8 @@ FOverriddenPropertyNode* FOverriddenPropertySet::RestoreSubObjectOperation(EOver
 
 bool FOverriddenPropertySet::IsCDOOwningProperty(const FProperty& Property) const
 {
-	checkf(Owner, TEXT("Expecting a valid overridable owner"));
-	if (!Owner->HasAnyFlags(RF_ClassDefaultObject))
+	// A set without an owner belongs to a free struct (FOverridableManager::SerializeStruct), which is never a CDO
+	if (!Owner || !Owner->HasAnyFlags(RF_ClassDefaultObject))
 	{
 		return false;
 	}

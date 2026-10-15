@@ -802,9 +802,9 @@ public:
 		return SubPropertyNodes.FindByKey(InNodeID);
 	}
 	
-	FOverriddenPropertyNode& FindOrAddNode(const FOverriddenPropertyNodeID& NodeID);
+	UE_API FOverriddenPropertyNode& FindOrAddNode(const FOverriddenPropertyNodeID& NodeID);
 
-	bool RemoveSubPropertyNode(const FOverriddenPropertyNodeID& NodeID);
+	UE_API bool RemoveSubPropertyNode(const FOverriddenPropertyNodeID& NodeID);
 
 	bool operator==(const FOverriddenPropertyNode& Other) const
 	{
@@ -816,7 +816,7 @@ public:
 		return NodeID == Other;
 	}
 	
-	void Reset();
+	UE_API void Reset();
 
 	void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
 	void HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances);

@@ -239,6 +239,25 @@ public:
 	 * @param ObjectRecord the record to use for serialization */
 	COREUOBJECT_API void SerializeOverriddenProperties(TNotNull<UObject*> Object, FStructuredArchive::FRecord ObjectRecord);
 
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Serializes Data, of type Struct, as its overrides of Defaults, with Overrides (which must have no owner) as its override set.
+	 * Saving writes the overridden properties; loading copies Defaults into Data, applies them and restores their operations.
+	 * Keyed maps need ExperimentalOverridableLogic. A natively serialized struct is written whole with root Replace when its root is
+	 * overridden, and keeps the value of Defaults otherwise. Overrides is not fixed up when objects are reinstanced, so object key IDs can go stale.
+	 * Saving a struct that references an instanced subobject is an error (ensure, archive error): a struct without an owner cannot own one.
+	 * Data is always serialized, whole when overrides cannot be used (archives without tagged deltas or seeking, unsupported structs). A whole
+	 * value keeps its root operation: a root None loads the value of Defaults (except the struct's always overridden properties), and a root Modified loads as Replace, without its sub operations. Tagged
+	 * streams record the format first: a reader follows the writer, and skips with a warning a delta it can no longer apply. A skipped,
+	 * invalid or misread delta loads the value of Defaults without operations, and returns false.
+	 * Unversioned archives (duplication) and transactions carry the value with all of Overrides' operations; loading replaces them.
+	 * No custom version: the caller's versioning decides whether a stream holds this data.
+	 * Meant for top-level structs: a delta does not see the editor-only properties of an object serialized around it.
+	 * @param Defaults the instance the overrides apply to, null for the struct's defaults
+	 * @return true when Data was serialized as its overrides of Defaults */
+	COREUOBJECT_API static bool SerializeStruct(FStructuredArchive::FSlot Slot, TNotNull<const UScriptStruct*> Struct, TNotNull<void*> Data, const void* Defaults, FOverriddenPropertySet& Overrides);
+#endif // WITH_EDITORONLY_DATA
+
 	/**
 	 * Override a specific property of an object (Helper methods to call Pre/PostOverride)
 	 * Note: Supports object that does not have overridable serialization enabled
