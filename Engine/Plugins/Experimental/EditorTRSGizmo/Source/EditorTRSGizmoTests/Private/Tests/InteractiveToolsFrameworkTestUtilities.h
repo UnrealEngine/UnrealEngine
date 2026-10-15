@@ -328,7 +328,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 		{
 			TSharedPtr<FEditorProvider> EditorProvider;
 
-			/** Store, minimize and restore these windows on test teardown. */
+			/** Store, hide and re-show these windows on test teardown. */
 			TArray<TSharedRef<SWindow>> SecondaryWindows;
 			FVector2D WindowSize;
 			FVector2D ViewportSize;

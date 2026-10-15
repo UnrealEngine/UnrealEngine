@@ -128,41 +128,24 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 		if (ensure(SharedEnvironment.IsValid()))
 		{
 			// Secondary windows may have been destroyed while the tests ran. Their native window outlives them with a null OS handle,
-			// and some platforms (e.g. Mac) report such windows as minimized and crash when asked to restore them.
+			// and some platforms (e.g. Mac) crash when asked to show them again.
 			SharedEnvironment->SecondaryWindows.RemoveAll([](const TSharedRef<SWindow>& Window)
 			{
 				const TSharedPtr<FGenericWindow> NativeWindow = Window->GetNativeWindow();
 				return !NativeWindow.IsValid() || NativeWindow->GetOSWindowHandle() == nullptr;
 			});
 
-			bool bDidRestore = false;
 			for (const TSharedRef<SWindow>& Window : SharedEnvironment->SecondaryWindows)
 			{
-				if (Window->IsWindowMinimized())
+				if (!Window->IsVisible())
 				{
-					Window->Restore();
-					bDidRestore = true;
+					Window->ShowWindow();
 				}
 			}
 
 			if (CVarResizeWindow.GetValueOnAnyThread() && SharedEnvironment->EditorProvider.IsValid() && SharedEnvironment->EditorProvider->TopLevelWindow.IsValid())
 			{
 				SharedEnvironment->EditorProvider->TopLevelWindow->Resize(SharedEnvironment->WindowSize);
-			}
-			
-			if (bDidRestore)
-			{
-				// Windows can take a non-zero amount of time to restore.
-				// This can cause issues when running these suites back-to-back.
-				// This function is static. In the absence of a command queue, we're manually pumping Slate
-				const double Timeout = FPlatformTime::Seconds() + 2.0;
-				while (FPlatformTime::Seconds() < Timeout
-					&& SharedEnvironment->SecondaryWindows.ContainsByPredicate([](const TSharedRef<SWindow>& Window) { return Window->IsWindowMinimized(); }))
-				{
-					FSlateApplication::Get().PumpMessages();
-					FSlateApplication::Get().Tick();
-					FPlatformProcess::Sleep(0.01f);
-				}
 			}
 
 			// Restore MessageLog displayability
@@ -229,27 +212,19 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 				}
 				TopLevelWindow->BringToFront(true);
 
-				bool bDidMinimize = false;
+				// Hide rather than minimize: minimizing is unsupported by some window backends (e.g. SDL's dummy driver under
+				// -renderoffscreen), which would leave these windows over the viewport. Hiding takes effect for Slate hit-testing immediately.
 				TArray<TSharedRef<SWindow>> VisibleWindows;
 				FSlateApplication::Get().GetAllVisibleWindowsOrdered(VisibleWindows);
 				for (TSharedRef<SWindow> Window : VisibleWindows)
 				{
 					if (Window != TopLevelWindow && !Window->IsWindowMinimized())
 					{
-						Window->Minimize();
-						bDidMinimize = true;
+						Window->HideWindow();
 						SharedEnvironment->SecondaryWindows.Emplace(Window);
 					}
 				}
-				
-				if (bDidMinimize)
-				{
-					// Minimizing windows can take a non-zero amount of time.
-					// Give a bit of a delay to allow for this.
-					this->TestCommandBuilder
-					.WaitDelay(FTimespan::FromSeconds(1.f));
-				}
-				
+
 				// Prevent MessageLog popup/focus stealing
 				FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>(TEXT("MessageLog"));;
 				MessageLogModule.EnableMessageLogDisplay(false);
