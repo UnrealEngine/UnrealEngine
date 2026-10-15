@@ -117,7 +117,10 @@ namespace EpicGames.UHT.Parsers
 					if (classObj.IsVerseField)
 					{
 						classObj.MetaData.Add(UhtNames.IsBlueprintBase, "false");
-						classObj.MetaData.Add(UhtNames.DisplayName, classObj.VerseName!);
+						if (!classObj.Module.ApplyVerseTypes)
+						{
+							classObj.MetaData.Add(UhtNames.DisplayName, classObj.VerseName!);
+						}
 						classObj.ClassFlags |= EClassFlags.EditInlineNew | EClassFlags.HasInstancedReference;
 					}
 

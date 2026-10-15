@@ -23,12 +23,18 @@ namespace EpicGames.UHT.Parsers
 		{
 			if (key.Equals("name", StringComparison.OrdinalIgnoreCase))
 			{
-				fieldObj.VerseName = value.ToString();
+				if (!fieldObj.Module.ApplyVerseTypes)
+				{
+					fieldObj.VerseName = value.ToString();
+				}
 				return true;
 			}
 			else if (key.Equals("module", StringComparison.OrdinalIgnoreCase))
 			{
-				fieldObj.VerseModuleWithSlashes = value.ToString();
+				if (!fieldObj.Module.ApplyVerseTypes)
+				{
+					fieldObj.VerseModuleWithSlashes = value.ToString();
+				}
 				return true;
 			}
 			else if (key.Equals("noalias", StringComparison.OrdinalIgnoreCase))
@@ -53,25 +59,28 @@ namespace EpicGames.UHT.Parsers
 				}
 			}
 
-			if (String.IsNullOrEmpty(fieldObj.VerseName))
+			if (!fieldObj.Module.ApplyVerseTypes)
 			{
-				fieldObj.LogError($"A verse name must be specified containing the name of the verse type");
-				return;
-			}
-
-			// Generate the engine name.  Verse forces a 'E' prefix on enum names...
-			if (fieldObj is UhtClass classObj && classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.VerseIsRootModule))
-			{
-				fieldObj.EngineName = "_Root";
-			}
-			else
-			{
-				string engineName = fieldObj is UhtEnum ? $"E{fieldObj.VerseName}" : fieldObj.VerseName;
-				if (!String.IsNullOrEmpty(fieldObj.VerseModuleWithUnderscores))
+				if (String.IsNullOrEmpty(fieldObj.VerseName))
 				{
-					engineName = $"{fieldObj.VerseModuleWithUnderscores}_{engineName}";
+					fieldObj.LogError($"A verse name must be specified containing the name of the verse type");
+					return;
 				}
-				fieldObj.EngineName = engineName;
+
+				// Generate the engine name.  Verse forces a 'E' prefix on enum names...
+				if (fieldObj is UhtClass classObj && classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.VerseIsRootModule))
+				{
+					fieldObj.EngineName = "_Root";
+				}
+				else
+				{
+					string engineName = fieldObj is UhtEnum ? $"E{fieldObj.VerseName}" : fieldObj.VerseName;
+					if (!String.IsNullOrEmpty(fieldObj.VerseModuleWithUnderscores))
+					{
+						engineName = $"{fieldObj.VerseModuleWithUnderscores}_{engineName}";
+					}
+					fieldObj.EngineName = engineName;
+				}
 			}
 
 			// Create the outer object for the field
@@ -180,7 +189,10 @@ namespace EpicGames.UHT.Parsers
 				}
 				else if (key.Equals("is_root", StringComparison.OrdinalIgnoreCase))
 				{
-					classObj.ClassExportFlags |= UhtClassExportFlags.VerseIsRootModule;
+					if (!classObj.Module.ApplyVerseTypes)
+					{
+						classObj.ClassExportFlags |= UhtClassExportFlags.VerseIsRootModule;
+					}
 					return true;
 				}
 				return false;

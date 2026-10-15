@@ -118,6 +118,19 @@ namespace EpicGames.UHT.Types
 		public UhtReferenceCollector AnonymousReferences { get; init; }
 
 		/// <summary>
+		/// If true, compile and apply verse types to matching UE types
+		/// </summary>
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "<Pending>")]
+		public bool ApplyVerseTypes => false;
+
+		/// <summary>
+		/// If true, compile and verify verse types match the UE type settings
+		/// </summary>
+
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "<Pending>")]
+		public bool ValidateVerseTypes => false;
+
+		/// <summary>
 		/// True if the package is part of the engine
 		/// </summary>
 		[JsonIgnore]

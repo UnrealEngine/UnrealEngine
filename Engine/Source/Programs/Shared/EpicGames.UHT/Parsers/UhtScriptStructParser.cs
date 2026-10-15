@@ -138,7 +138,10 @@ namespace EpicGames.UHT.Parsers
 					if (scriptStruct.IsVerseField)
 					{
 						scriptStruct.MetaData.Add(UhtNames.IsBlueprintBase, "false");
-						scriptStruct.MetaData.Add(UhtNames.DisplayName, scriptStruct.VerseName!);
+						if (!scriptStruct.Module.ApplyVerseTypes)
+						{
+							scriptStruct.MetaData.Add(UhtNames.DisplayName, scriptStruct.VerseName!);
+						}
 					}
 
 					UhtCompilerDirective compilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
