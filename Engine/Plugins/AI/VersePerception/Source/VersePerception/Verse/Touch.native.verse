@@ -8,14 +8,14 @@ using { /Verse.org/Simulation }
 @doc("Touch perception data. Carries the underlying collision_hit verbatim so consumers get impulse, contact location, normal, other-entity reference, and any other collision fields the platform exposes.")
 @experimental
 @available{MinUploadedAtFNVersion := 4300}
-touch_data<epic_internal> := class<castable>:
+touch_data<public> := class<castable>:
     @doc("The collision hit that produced this detection.")
-    Hit<epic_internal>:collision_hit
+    Hit<public>:collision_hit
 
 @doc("Touch perception event. DetectionState is Active on the first mesh_part contact with an emitter, Inactive when the last separates. TouchData is a snapshot fixed at the transition; for values tracking the ongoing contact call Detector.GetCurrentTouchData during Active. Cast an incoming scene_event via touch_detection_event[E] for typed access.")
 @experimental
 @available{MinUploadedAtFNVersion := 4300}
-touch_detection_event<public> := class<epic_internal>(sense_detection_event):
+touch_detection_event<public> := class(sense_detection_event):
     @doc("The emitter that was touched.")
     Emitter<public>:touch_emitter_component
     @doc("The detector that felt the touch.")
@@ -23,7 +23,7 @@ touch_detection_event<public> := class<epic_internal>(sense_detection_event):
     @doc("Active or Inactive; touch is continuous and never emits Instant.")
     DetectionState<override>:sense_detection_state
     @doc("Snapshot of the contact for this transition.")
-    TouchData<epic_internal>:touch_data
+    TouchData<public>:touch_data
 
 @doc("Predicate invoked per touch_detection_event; deciding delivers the event to the subscriber.")
 @experimental
@@ -349,7 +349,7 @@ touch_detector_component<public> := class<final_super>(component, sense_subscrip
             Queue.Enqueue(Sub.Receiver, Event)
 
     @doc("Return the latest touch_data cached for Emitter. Succeeds while this detector has an open contact with it, fails otherwise. Refreshed on every continuing-collide signal.")
-    GetCurrentTouchData<epic_internal>(Emitter:touch_emitter_component)<decides><transacts>:touch_data =
+    GetCurrentTouchData<public>(Emitter:touch_emitter_component)<decides><transacts>:touch_data =
         CurrentTouches[Emitter.Entity].Data
 
     @doc("Remove a subscription by id; on the last subscriber, tear down the mesh collision listeners.")
