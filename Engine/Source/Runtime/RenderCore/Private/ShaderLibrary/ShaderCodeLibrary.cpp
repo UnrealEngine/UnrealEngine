@@ -11,12 +11,15 @@ ShaderCodeLibrary.cpp: Bound shader state cache implementation.
 #include "Containers/HashTable.h"
 #include "Containers/Set.h"
 #include "Containers/StringView.h"
+#include "Containers/Ticker.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "FileCache/FileCache.h"
 #include "HAL/FileManager.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformSplash.h"
+#include "HAL/PlatformTime.h"
 #include "Hash/xxhash.h"
 #include "Interfaces/IPluginManager.h"
 #include "Internationalization/Regex.h"
@@ -92,6 +95,9 @@ namespace UE::ShaderLibrary::Private
 	static FDelegateHandle OnPakFileUnmountingDelegateHandle;
 	static FDelegateHandle OnPluginMountedDelegateHandle;
 	static FDelegateHandle OnPluginUnmountedDelegateHandle;
+
+	/** Callers holding FNamedShaderLibrary references across I/O after reading FShaderLibrariesCollection::Impl; shutdown waits for them before deleting the collection. */
+	static std::atomic<int32> GShaderLibraryOperationsInFlight{ 0 };
 
 	static TSet<FString> PluginsToIgnoreOnMount;
 
@@ -350,8 +356,8 @@ namespace UE::ShaderLibrary::Private
 	/** Shared so readers holding a reference across the unlocked window survive a concurrent CloseLibrary; ThreadSafe because refs are taken and dropped on worker threads. */
 	using FNamedShaderLibraryPtr = TSharedPtr<FNamedShaderLibrary, ESPMode::ThreadSafe>;
 
-	/** Synchronously destroys any shader library instances waiting in the end-of-frame deferred deleter. Game thread only. */
-	void FlushShaderLibraryInstanceReleases();
+	/** Synchronously destroys any shader library instances waiting in the deferred deleter. With bLeakFurtherReleases, anything enqueued afterwards is leaked instead of queued. Game thread only. */
+	void FlushShaderLibraryInstanceReleases(bool bLeakFurtherReleases = false);
 } // UE::ShaderLibrary::Private
 
 TSet<UE::ShaderLibrary::Private::FMountedPakFileInfo> UE::ShaderLibrary::Private::FMountedPakFileInfo::KnownPakFiles;
@@ -942,7 +948,77 @@ private:
 	}
 
 public:
-	static FShaderLibrariesCollection* Impl;
+	/** Atomic holder for Impl: FPin loads it and DestroyImpl() exchanges it from different threads. The pointer operators keep the game-thread call sites as they were. */
+	struct FImplPtr
+	{
+		FShaderLibrariesCollection* operator->() const { return Ptr.load(); }
+		operator FShaderLibrariesCollection*() const { return Ptr.load(); }
+		FImplPtr& operator=(FShaderLibrariesCollection* InPtr) { Ptr.store(InPtr); return *this; }
+		FShaderLibrariesCollection* Exchange(FShaderLibrariesCollection* InPtr) { return Ptr.exchange(InPtr); }
+
+		std::atomic<FShaderLibrariesCollection*> Ptr{ nullptr };
+	};
+	static FImplPtr Impl;
+
+	/** Counts its holder as in flight and carries the live collection, or null once Shutdown() has detached it. The count is incremented before Impl is loaded, the mirror of Shutdown(), which nulls Impl before it reads the count. */
+	class FPin
+	{
+	public:
+		UE_NONCOPYABLE(FPin);
+
+		FPin()
+		{
+			UE::ShaderLibrary::Private::GShaderLibraryOperationsInFlight.fetch_add(1);
+			Collection = Impl;
+		}
+
+		~FPin()
+		{
+			UE::ShaderLibrary::Private::GShaderLibraryOperationsInFlight.fetch_sub(1);
+		}
+
+		FShaderLibrariesCollection* operator->() const { return Collection; }
+		explicit operator bool() const { return Collection != nullptr; }
+
+	private:
+		FShaderLibrariesCollection* Collection;
+	};
+
+	static FPin Pin()
+	{
+		return FPin();
+	}
+
+	/** Detaches Impl so no new caller can pin it, waits for pinned callers, then deletes it. A caller still pinned after the wait keeps the collection: it is leaked rather than deleted underneath that caller. */
+	static void DestroyImpl()
+	{
+		// Sequentially consistent, so the null store is ordered before the reads of the in-flight count below.
+		FShaderLibrariesCollection* Collection = Impl.Exchange(nullptr);
+		if (!Collection)
+		{
+			return;
+		}
+
+		// Bounded so a stalled mount cannot hang exit.
+		constexpr double MaxWaitSeconds = 10.0;
+		const double WaitStart = FPlatformTime::Seconds();
+		int32 NumInFlight = UE::ShaderLibrary::Private::GShaderLibraryOperationsInFlight.load();
+		while (NumInFlight > 0 && FPlatformTime::Seconds() - WaitStart < MaxWaitSeconds)
+		{
+			FPlatformProcess::Sleep(0.1f);
+			NumInFlight = UE::ShaderLibrary::Private::GShaderLibraryOperationsInFlight.load();
+		}
+
+		if (NumInFlight > 0)
+		{
+			// Drain the deferred deleter now, while the RHI and IoDispatcher are still alive, and leak anything the pinned caller releases afterwards. The leaked collection keeps its remaining libraries, so nothing is destroyed at static teardown.
+			UE_LOGF(LogShaderLibrary, Warning, "Shutting down with %d shader library operations still in flight after %.0fs; leaking the shader library collection", NumInFlight, MaxWaitSeconds);
+			UE::ShaderLibrary::Private::FlushShaderLibraryInstanceReleases(/*bLeakFurtherReleases*/ true);
+			return;
+		}
+
+		delete Collection;
+	}
 
 	FShaderLibrariesCollection(EShaderPlatform InShaderPlatform, bool bInNativeFormat)
 		: ShaderPlatform(InShaderPlatform)
@@ -1022,7 +1098,7 @@ public:
 			CloseLibrary(LibraryName);
 		}
 
-		// We are shutting down, so OnEndFrame will not fire again; drain the deferred deleter now while the RHI and IoDispatcher are still alive.
+		// We are shutting down, so the core ticker will not tick again; drain the deferred deleter now while the RHI and IoDispatcher are still alive.
 		UE::ShaderLibrary::Private::FlushShaderLibraryInstanceReleases();
 	}
 
@@ -2244,7 +2320,7 @@ public:
 
 static FSharedShaderCodeRequest OnSharedShaderCodeRequest;
 
-FShaderLibrariesCollection* FShaderLibrariesCollection::Impl = nullptr;
+FShaderLibrariesCollection::FImplPtr FShaderLibrariesCollection::Impl;
 
 static void FShaderCodeLibraryPluginMountedCallback(IPlugin& Plugin)
 {
@@ -2299,9 +2375,9 @@ static void FShaderLibraryPakFileMountedCallback(const IPakFile& PakFile)
 	}
 
 	// If shaderlibrary has not yet been initialized, report the chunk as pending
-	if (FShaderLibrariesCollection::Impl)
+	if (FShaderLibrariesCollection::FPin Collection = FShaderLibrariesCollection::Pin())
 	{
-		FShaderLibrariesCollection::Impl->OnPakFileMounted(PakFileInfo);
+		Collection->OnPakFileMounted(PakFileInfo);
 	}
 	else
 	{
@@ -2322,9 +2398,9 @@ static void FShaderLibraryPakFileUnmountingCallback(const IPakFile& PakFile)
 	}
 
 	// If shaderlibrary has not yet been initialized, report the chunk as pending
-	if (FShaderLibrariesCollection::Impl)
+	if (FShaderLibrariesCollection::FPin Collection = FShaderLibrariesCollection::Pin())
 	{
-		FShaderLibrariesCollection::Impl->OnPakFileUnmounting(PakFileInfo);
+		Collection->OnPakFileUnmounting(PakFileInfo);
 	}
 	else
 	{
@@ -2428,11 +2504,7 @@ void FShaderCodeLibrary::Shutdown()
 
 	UE::ShaderLibrary::Private::PluginsToIgnoreOnMount.Empty();
 
-	if (FShaderLibrariesCollection::Impl)
-	{
-		delete FShaderLibrariesCollection::Impl;
-		FShaderLibrariesCollection::Impl = nullptr;
-	}
+	FShaderLibrariesCollection::DestroyImpl();
 
 	FScopeLock PakFilesLocker(&UE::ShaderLibrary::Private::FMountedPakFileInfo::KnownPakFilesAccessLock);
 	UE::ShaderLibrary::Private::FMountedPakFileInfo::KnownPakFiles.Empty();
@@ -2600,9 +2672,9 @@ void FShaderCodeLibrary::AddKnownChunkIDs(const int32* IDs, const int32 NumChunk
 		}
 
 		// if shaderlibrary has not yet been initialized, add the chunk as pending
-		if (FShaderLibrariesCollection::Impl)
+		if (FShaderLibrariesCollection::FPin Collection = FShaderLibrariesCollection::Pin())
 		{
-			FShaderLibrariesCollection::Impl->OnPakFileMounted(PakFileInfo);
+			Collection->OnPakFileMounted(PakFileInfo);
 		}
 		else
 		{
@@ -2614,18 +2686,18 @@ void FShaderCodeLibrary::AddKnownChunkIDs(const int32* IDs, const int32 NumChunk
 bool FShaderCodeLibrary::OpenLibrary(FString const& Name, FString const& Directory, bool bMonolithicOnly)
 {
 	bool bResult = false;
-	if (FShaderLibrariesCollection::Impl)
+	if (FShaderLibrariesCollection::FPin Collection = FShaderLibrariesCollection::Pin())
 	{
-		bResult = FShaderLibrariesCollection::Impl->OpenLibrary(Name, Directory, bMonolithicOnly);
+		bResult = Collection->OpenLibrary(Name, Directory, bMonolithicOnly);
 	}
 	return bResult;
 }
 
 void FShaderCodeLibrary::CloseLibrary(FString const& Name)
 {
-	if (FShaderLibrariesCollection::Impl)
+	if (FShaderLibrariesCollection::FPin Collection = FShaderLibrariesCollection::Pin())
 	{
-		FShaderLibrariesCollection::Impl->CloseLibrary(Name);
+		Collection->CloseLibrary(Name);
 	}
 }
 
@@ -2639,11 +2711,7 @@ void FShaderLibraryCooker::InitForCooking(bool bNativeFormat, UE::Cook::ICookArt
 
 void FShaderLibraryCooker::Shutdown()
 {
-	if (FShaderLibrariesCollection::Impl)
-	{
-		delete FShaderLibrariesCollection::Impl;
-		FShaderLibrariesCollection::Impl = nullptr;
-	}
+	FShaderLibrariesCollection::DestroyImpl();
 }
 
 void FShaderLibraryCooker::CleanDirectories(TArray<FName> const& ShaderFormats)
@@ -3066,26 +3134,44 @@ void FShaderCodeLibrary::OpenPluginShaderLibrary(IPlugin& Plugin, bool bMonolith
 
 bool FShaderCodeLibraryInternal::MoveShaderMapResourceOwnership(FShaderMapResource_SharedCode* Resource)
 {
-	return FShaderLibrariesCollection::Impl->MoveShaderMapResourceOwnership(Resource);
+	// Null once Shutdown() has detached the collection; a component released after that has no library left to take the resource.
+	if (FShaderLibrariesCollection::Impl)
+	{
+		return FShaderLibrariesCollection::Impl->MoveShaderMapResourceOwnership(Resource);
+	}
+	return false;
 }
 
 // Singleton to defer the release of ShaderLibraryInstance components to the end of a frame.
 class FDeferredShaderLibraryInstanceDeleter
 {
 	FCriticalSection Lock;
-	FDelegateHandle OnEndFrameDelegateHandle;
+	FTSTicker::FDelegateHandle TickerHandle;
 	TArray<FShaderLibraryInstancePriorityPair> ComponentsEnqueuedForRelease;
+	bool bLeakEnqueues = false;
 
-	void OnEndFrame()
+	// Called under Lock, possibly from a worker thread. The core ticker is safe to register with from any thread and ticks on the game thread after the frame-end sync, so the drain runs once the frame's RHI work is done with the shaders.
+	void RegisterTicker()
 	{
-		Drain(true /* bAllowRenderStateRecreate */);
+		if (!TickerHandle.IsValid())
+		{
+			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("FDeferredShaderLibraryInstanceDeleter"), 0.0f, [this](float)
+			{
+				Drain(true /* bAllowRenderStateRecreate */);
+				return false;
+			});
+		}
 	}
 
-	void RegisterDelegate()
+	// Called under Lock, only once shutdown has stopped waiting for a pinned caller: the RHI will be gone before anything could destroy these, so ownership is dropped instead of queued.
+	void LeakComponents(TArrayView<FShaderLibraryInstancePriorityPair> InComponents)
 	{
-		if (!OnEndFrameDelegateHandle.IsValid())
+		for (FShaderLibraryInstancePriorityPair& Component : InComponents)
 		{
-			OnEndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FDeferredShaderLibraryInstanceDeleter::OnEndFrame);
+			if (FShaderLibraryInstance* Leaked = Component.Value.Release())
+			{
+				UE_LOGF(LogShaderLibrary, Warning, "Leaking shader library component '%ls', released after shutdown stopped waiting for an in-flight operation", *Leaked->Library->GetName());
+			}
 		}
 	}
 
@@ -3098,18 +3184,28 @@ public:
 	void EnqueueRelease(FShaderLibraryInstancePriorityPair&& Component)
 	{
 		FScopeLock ScopeLock(&Lock);
-		RegisterDelegate();
+		if (bLeakEnqueues)
+		{
+			LeakComponents(MakeArrayView(&Component, 1));
+			return;
+		}
+		RegisterTicker();
 		ComponentsEnqueuedForRelease.Add(MoveTemp(Component));
 	}
 
 	void EnqueueRelease(TArray<FShaderLibraryInstancePriorityPair>&& InComponents)
 	{
 		FScopeLock ScopeLock(&Lock);
-		RegisterDelegate();
+		if (bLeakEnqueues)
+		{
+			LeakComponents(InComponents);
+			return;
+		}
+		RegisterTicker();
 		ComponentsEnqueuedForRelease.Append(MoveTemp(InComponents));
 	}
 
-	void Drain(bool bAllowRenderStateRecreate)
+	void Drain(bool bAllowRenderStateRecreate, bool bLeakFurtherEnqueues = false)
 	{
 		checkf(IsInGameThread(), TEXT("Shader library instances must be released on the game thread"));
 		FScopeLock ScopeLock(&Lock);
@@ -3148,17 +3244,15 @@ public:
 			}
 		}
 
-		// Remove OnEndFrame delegate handle to avoid being invoked in further frames
-		if (OnEndFrameDelegateHandle.IsValid())
+		// Set under the same lock as the drain above, so no enqueue can land between the two.
+		bLeakEnqueues |= bLeakFurtherEnqueues;
+
+		// Unregister so idle frames cost nothing; the next enqueue registers again. The handle is cleared under Lock so an enqueue racing this drain re-registers.
+		// RemoveTicker only blocks while another thread runs the delegate, and both the core ticker and Drain run on the game thread.
+		if (TickerHandle.IsValid())
 		{
-			if (FCoreDelegates::OnEndFrame.Remove(OnEndFrameDelegateHandle))
-			{
-				OnEndFrameDelegateHandle.Reset();
-			}
-			else
-			{
-				UE_LOGF(LogShaderLibrary, Warning, "Failed to remove `OnEndFrame` delegate to release shader library instances");
-			}
+			FTSTicker::RemoveTicker(TickerHandle);
+			TickerHandle.Reset();
 		}
 	}
 
@@ -3169,9 +3263,9 @@ public:
 	}
 };
 
-void UE::ShaderLibrary::Private::FlushShaderLibraryInstanceReleases()
+void UE::ShaderLibrary::Private::FlushShaderLibraryInstanceReleases(bool bLeakFurtherReleases)
 {
-	FDeferredShaderLibraryInstanceDeleter::Get().Drain(false /* bAllowRenderStateRecreate */);
+	FDeferredShaderLibraryInstanceDeleter::Get().Drain(false /* bAllowRenderStateRecreate */, bLeakFurtherReleases);
 }
 
 // FNamedShaderLibrary methods
