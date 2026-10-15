@@ -47,6 +47,9 @@ namespace UE::FramePacing
 
 	// Slack of the most recently processed frame; written by the pacer, read by stat unit.
 	extern RHI_API uint64 GSlackTime;
+
+	// Set by a platform RHI whose frame timing writes GInputLatencyTime from its flips, so generic flip tracking leaves it alone.
+	extern RHI_API std::atomic<bool> GInputLatencyFromFrameTiming;
 }
 
 #endif // UE_TASK_TIMING_ENABLE

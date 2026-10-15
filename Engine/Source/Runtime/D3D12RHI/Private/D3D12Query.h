@@ -23,9 +23,11 @@ enum class ED3D12QueryType
 
 	// Top-of-pipe GPU timestamp, converted to the CPU clock domain (i.e. relative to FPlatformTime::Cycles64())
 	ProfilerTimestampTOP,
+	ProfilerTimestampTOP_Idle,
 
 	// Bottom-of-pipe GPU timestamp, converted to the CPU clock domain (i.e. relative to FPlatformTime::Cycles64())
 	ProfilerTimestampBOP,
+	ProfilerTimestampBOP_Idle,
 
 	Occlusion,
 	
@@ -227,7 +229,6 @@ public:
 
 	void ResolveNonTimestamp(class FD3D12ContextCommon& Context);
 	void ResolveTimestamp   (class FD3D12ContextCommon& Context);
-	void ResolveAll         (class FD3D12ContextCommon& Context);
 };
 
 /** D3D12 Render query */

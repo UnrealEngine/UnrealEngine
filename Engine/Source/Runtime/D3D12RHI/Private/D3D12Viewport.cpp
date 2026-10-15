@@ -6,6 +6,7 @@
 
 #include "D3D12Viewport.h"
 #include "D3D12RHIPrivate.h"
+#include "Misc/StringBuilder.h"
 #include "RenderCore.h"
 #include "HDRHelper.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -44,6 +45,62 @@ namespace D3D12RHI
 using namespace D3D12RHI;
 
 FCriticalSection FD3D12Viewport::DXGIBackBufferLock;
+
+#if UE_TASK_TIMING_ENABLE
+
+// Present stage names in use by live viewports, by index: "Swapchain", "Swapchain 1", ...
+static FCriticalSection GSwapchainIndicesCS;
+static TBitArray<> GSwapchainIndicesInUse;
+
+TSharedPtr<FD3D12ViewportFlipState> FD3D12ViewportFlipState::Create()
+{
+	FScopeLock Lock(&GSwapchainIndicesCS);
+
+	int32 Index = GSwapchainIndicesInUse.FindAndSetFirstZeroBit();
+	if (Index == INDEX_NONE)
+	{
+		Index = GSwapchainIndicesInUse.Add(true);
+	}
+
+	// Stages are de-duplicated by name, so each viewport needs its own.
+	TStringBuilder<32> Name;
+	Name << TEXT("Swapchain");
+	if (Index > 0)
+	{
+		Name.Appendf(TEXT(" %d"), Index);
+	}
+
+	UE::Tasks::Timing::FStageId Stage = UE::Tasks::Timing::RegisterStage(UE::Tasks::Timing::EStageKind::Present, *Name);
+	if (Stage == UE::Tasks::Timing::NoStage)
+	{
+		GSwapchainIndicesInUse[Index] = false;
+		Index = INDEX_NONE;
+
+		UE_LOGF(LogD3D12RHI, Warning, "Flip timing not enabled: no task timing stage is free for the viewport's swap chain.");
+		return nullptr;
+	}
+
+	return MakeShareable(new FD3D12ViewportFlipState(Stage, Index));
+}
+
+FD3D12ViewportFlipState::FD3D12ViewportFlipState(UE::Tasks::Timing::FStageId InPresentStage, int32 InSwapchainIndex)
+	: PresentStage(InPresentStage)
+	, SwapchainIndex(InSwapchainIndex)
+{
+}
+
+FD3D12ViewportFlipState::~FD3D12ViewportFlipState()
+{
+	UE::Tasks::Timing::UnregisterStage(PresentStage);
+
+	if (SwapchainIndex != INDEX_NONE)
+	{
+		FScopeLock Lock(&GSwapchainIndicesCS);
+		GSwapchainIndicesInUse[SwapchainIndex] = false;
+	}
+}
+
+#endif // UE_TASK_TIMING_ENABLE
 
 /**
  * Creates a FD3D12Surface to represent a swap chain's back buffer.
@@ -218,6 +275,10 @@ FD3D12Viewport::~FD3D12Viewport()
 {
 	check(IsInRHIThread() || IsInRenderingThread());
 
+#if UE_TASK_TIMING_ENABLE
+	StopFlipTracking();
+#endif
+
 #if D3D12_VIEWPORT_EXPOSES_SWAP_CHAIN
 	// If the swap chain was in fullscreen mode, switch back to windowed before releasing the swap chain.
 	// DXGI throws an error otherwise.
@@ -301,6 +362,17 @@ void FD3D12Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 	// Flush the outstanding GPU work and wait for it to complete.
 	FlushRenderingCommands();
 	Adapter->BlockUntilIdle();
+
+#if UE_TASK_TIMING_ENABLE
+	bool bWasTrackingFlips = StopFlipTracking();
+	ON_SCOPE_EXIT
+	{
+		if (bWasTrackingFlips)
+		{
+			StartFlipTracking();
+		}
+	};
+#endif
 
 	// Unbind any dangling references to resources.
 	for (uint32 GPUIndex : FRHIGPUMask::All())
@@ -513,7 +585,6 @@ bool FD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, const F
 	const bool bCustomPresent = IsValidRef(CustomPresent);
 	bool bNeedNativePresent = true;
 	bool bNativelyPresented = false;
-	FRHIPresentArgs LocalArgs = InPresentArgs;
 
 	if (CheckSwapChain())
 	{
@@ -544,6 +615,13 @@ bool FD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, const F
 			if (SUCCEEDED(Result))
 			{
 				CheckedPresentFailureCounter = 0;
+
+			#if UE_TASK_TIMING_ENABLE
+				if (FlipState)
+				{
+					ContextBase.AddFlipRequest(MakeShared<FD3D12FlipRequest>(FlipState.ToSharedRef(), TOptional<FRHIPresentArgsWithStats>(InPresentArgs), SyncInterval));
+				}
+			#endif
 			}
 			else if (!IsTransientPresentationError(Result) || ++CheckedPresentFailureCounter >= MaxPresentFailures)
 			{
@@ -597,7 +675,7 @@ bool FD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, const F
 			}
 		#endif
 		}
-	} 
+	}
 
 	return bNativelyPresented;
 }
@@ -680,6 +758,9 @@ void FD3D12DynamicRHI::RHITick(float DeltaTime)
 	for (int32 ViewportIndex = 0; ViewportIndex < Viewports.Num(); ViewportIndex++)
 	{
 		Viewports[ViewportIndex]->ConditionalResetSwapChain(false);
+	#if UE_TASK_TIMING_ENABLE
+		Viewports[ViewportIndex]->UpdateFlipTrackingDisplay(false);
+	#endif
 	}
 }
 
@@ -811,8 +892,6 @@ void FD3D12Viewport::SyncToSubmissionThread(FD3D12CommandContextBase& ContextBas
 	for (uint32 GPUIndex : FRHIGPUMask::All())
 	{
 		FD3D12CommandContext& Context = *ContextBase.GetSingleDeviceContext(GPUIndex);
-
-		Context.FlushResourceBarriers();
 
 		// Currently, the swap chain Present() is called directly by the RHI thread.
 		// We need to submit the above commands and wait for the submission thread to process everything before we can continue.

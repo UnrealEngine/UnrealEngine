@@ -310,6 +310,9 @@ private:
 		TSet<const FD3D12Resource*> DeferredResidencyUpdateSet;
 
 		uint32 NumCommands = 0;
+	#if UE_TASK_TIMING_ENABLE
+		uint32 NumIdleTimestamps = 0;
+	#endif
 
 		bool IsClosed = false;
 

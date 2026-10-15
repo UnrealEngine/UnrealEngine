@@ -3,7 +3,7 @@
 #include "RHIDiagnosticBuffer.h"
 #include "RHICoreShader.h"
 
-FString FRHIDiagnosticBuffer::GetShaderDiagnosticMessages(uint32 DeviceIndex, uint32 QueueIndex, const TCHAR* QueueName)
+FString FRHIDiagnosticBuffer::GetShaderDiagnosticMessages(uint32 DeviceIndex, const TCHAR* QueueName)
 {
 	FString ShaderDiagnostics = FString::Printf(TEXT("\r\n\r\n\tDevice: %d, Queue %s:"), DeviceIndex, QueueName);
 

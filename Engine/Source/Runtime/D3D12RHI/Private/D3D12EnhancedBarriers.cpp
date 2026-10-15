@@ -2204,13 +2204,13 @@ void FD3D12EnhancedBarriersBatcher::FlushIntoCommandList(
 		if (bBegin)
 		{
 			auto& Event = CommandList.EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>();
-			CommandList.EndQuery(QueryAllocator.AllocateQuery(ED3D12QueryType::ProfilerTimestampBOP, &Event.GPUTimestampBOP));
+			CommandList.EndQuery(QueryAllocator.AllocateQuery(ED3D12QueryType::ProfilerTimestampBOP_Idle, &Event.GPUTimestampBOP));
 		}
 		else
 		{
 			// CPUTimestamp is filled in at submission time in FlushProfilerEvents
 			auto& Event = CommandList.EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(0);
-			CommandList.EndQuery(QueryAllocator.AllocateQuery(ED3D12QueryType::ProfilerTimestampTOP, &Event.GPUTimestampTOP));
+			CommandList.EndQuery(QueryAllocator.AllocateQuery(ED3D12QueryType::ProfilerTimestampTOP_Idle, &Event.GPUTimestampTOP));
 		}
 	};
 

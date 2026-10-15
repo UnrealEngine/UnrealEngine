@@ -20,6 +20,7 @@
 #endif // D3D12RHI_USE_ASD
 
 #include "D3D12Tracing.h"
+#include "RHIFramePacing.h"
 
 #if !defined(D3D12_PLATFORM_NEEDS_DISPLAY_MODE_ENUMERATION)
 	#define D3D12_PLATFORM_NEEDS_DISPLAY_MODE_ENUMERATION 1
@@ -613,6 +614,156 @@ void FD3D12DynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 	// (required if we're not using an interrupt thread).
 	ProcessInterruptQueueUntil(nullptr);
 }
+
+#if UE_TASK_TIMING_ENABLE
+
+FD3D12DynamicRHI::FD3D12FrameTimingThread::FD3D12FrameTimingThread()
+	: Thread(FRunnableThread::Create(this, TEXT("D3D12FrameTimingThread"), 0, TPri_AboveNormal))
+{
+	// The flips are timed here, so the generic flip tracking leaves GInputLatencyTime alone.
+	UE::FramePacing::GInputLatencyFromFrameTiming = true;
+}
+
+FD3D12DynamicRHI::FD3D12FrameTimingThread::~FD3D12FrameTimingThread()
+{
+	bExit = true;
+	WaitEvent->Trigger();
+
+	if (Thread)
+	{
+		Thread->WaitForCompletion();
+		delete Thread;
+	}
+
+	UE::FramePacing::GInputLatencyFromFrameTiming = false;
+}
+
+void FD3D12DynamicRHI::RHICloseTimingFrame()
+{
+	const TOptional<uint64> FrameSerial = UE::Tasks::Timing::GetFrameSerial();
+
+	if (FrameSerial.IsSet() || FlipRequestsThisTimingFrame.Num() > 0)
+	{
+		FD3D12FrameTimingThread::FFrame Frame
+		{
+			.FrameSerial = FrameSerial,
+			.FlipRequests = MoveTemp(FlipRequestsThisTimingFrame)
+		};
+
+		EnqueueEndOfPipeTask([this, Frame = MoveTemp(Frame)]() mutable
+		{
+			if (FrameTimingThread)
+			{
+				FrameTimingThread->CloseFrame(MoveTemp(Frame));
+			}
+		});
+	}
+}
+
+void FD3D12DynamicRHI::FlipComplete(FD3D12FlipDetails FlipDetails)
+{
+	if (FrameTimingThread)
+	{
+		FrameTimingThread->FlipComplete(MoveTemp(FlipDetails));
+	}
+}
+
+void FD3D12DynamicRHI::FD3D12FrameTimingThread::CloseFrame(FFrame Frame)
+{
+	PendingFrames.Enqueue(MoveTemp(Frame));
+	WaitEvent->Trigger();
+}
+
+void FD3D12DynamicRHI::FD3D12FrameTimingThread::FlipComplete(FD3D12FlipDetails FlipDetails)
+{
+	FlipDetails.FlipState->CompletedFlips.Enqueue(FlipDetails);
+	WaitEvent->Trigger();
+}
+
+uint32 FD3D12DynamicRHI::FD3D12FrameTimingThread::Run()
+{
+	while (!bExit)
+	{
+		WaitEvent->Wait();
+		Tick();
+	}
+
+	return 0;
+}
+
+void FD3D12DynamicRHI::FD3D12FrameTimingThread::Tick()
+{
+	while (FFrame* Frame = PendingFrames.Peek())
+	{
+		// Every flip in the frame must complete before its timing DAG can be closed.
+		while (Frame->RequestIndex < Frame->FlipRequests.Num())
+		{
+			const FD3D12FlipRequest& Request = Frame->FlipRequests[Frame->RequestIndex].Get();
+
+			TOptional<FD3D12FlipDetails> OptDetails = Request.FlipState->CompletedFlips.Dequeue();
+			if (!OptDetails)
+			{
+				return;
+			}
+
+			const FD3D12FlipDetails& Details = OptDetails.GetValue();
+			check(Details.FlipCount == Request.FlipCount);
+			check(Details.FlipState == Request.FlipState);
+
+			SCOPED_NAMED_EVENT_F(TEXT("ProcessFlip %llu"), FColor::Red, Request.Stats ? Request.Stats->FrameCounter : 0);
+
+			static auto CVarMaxFPS = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"));
+			const double MaxFPS = CVarMaxFPS->GetFloat();
+
+			uint64 FrameCycles = Request.SyncInterval > 0
+				? Details.FlipState->RefreshPeriod * Request.SyncInterval
+				: (MaxFPS > 0 ? (FMath::Max(1.0 / MaxFPS, 0.0) / FPlatformTime::GetSecondsPerCycle64()) : 0);
+
+			if (Request.GPUCompleteHandle)
+			{
+				using namespace UE::Tasks::Timing;
+
+				// The swapchain node spans the time the image is on screen.
+				FNodeHandle SwapchainNode = CreateNode(Request.GPUCompleteHandle, Request.FlipState->PresentStage);
+
+				// Presentable only once the GPU has finished the image and the previous image has left the screen.
+				AddPrerequisite(SwapchainNode, Request.GPUCompleteHandle);
+				AddPrerequisite(SwapchainNode, Request.FlipState->PreviousNode);
+
+				for (FD3D12AwaitedNode const& Held : Request.HeldAwaits)
+				{
+					AddPrerequisite(SwapchainNode, Held.Node);
+				}
+
+				// Starts when the image is flipped to the front buffer; ends at the future moment a newer frame may replace it.
+				SetStartTime(SwapchainNode, Details.Timestamp);
+				SetEndTime(SwapchainNode, Details.Timestamp + FrameCycles);
+
+				Request.FlipState->PreviousNode = SwapchainNode;
+			}
+
+			// Only a flip the engine asked for has an input timestamp to measure against.
+			if (Request.Stats)
+			{
+				int64 InputLatency = int64(Details.Timestamp) - int64(Request.Stats->InputCycles);
+				if (InputLatency >= 0)
+				{
+					GInputLatencyTime = InputLatency;
+				}
+			}
+
+			Frame->RequestIndex++;
+		}
+
+		if (Frame->FrameSerial.IsSet())
+		{
+			UE::FramePacing::CloseFrame(*Frame->FrameSerial);
+		}
+		PendingFrames.Dequeue();
+	}
+}
+
+#endif // UE_TASK_TIMING_ENABLE
 
 TArray<FD3D12MinimalAdapterDesc> FD3D12DynamicRHI::RHIGetAdapterDescs() const
 {

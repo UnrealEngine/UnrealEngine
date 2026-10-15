@@ -5,6 +5,7 @@ RHIUtilities.cpp:
 =============================================================================*/
 
 #include "RHIUtilities.h"
+#include "RHIFramePacing.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "HAL/PlatformStackWalk.h"
 #include "RHI.h"
@@ -798,7 +799,12 @@ void FRHIFrameInfo::SetVsyncDetails(const FRHIFlipDetails& NewFlipFrame)
 					CurrentInputLatency = VBlankTimeInCycle - Elem.Value.InputCycle;
 				}
 
-				if (CurrentInputLatency)
+				// When the platform RHI's frame timing owns GInputLatencyTime, two writers would alternate between their definitions.
+				if (CurrentInputLatency
+				#if UE_TASK_TIMING_ENABLE
+					&& !UE::FramePacing::GInputLatencyFromFrameTiming.load(std::memory_order_relaxed)
+				#endif
+					)
 				{
 					GInputLatencyTime = CurrentInputLatency;
 				}

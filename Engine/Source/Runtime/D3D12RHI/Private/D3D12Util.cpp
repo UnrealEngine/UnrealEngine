@@ -909,7 +909,7 @@ void FD3D12DynamicRHI::OutputGPUCrashReport(FTextBuilder& ErrorMessage)
 			if (!Queue.DiagnosticBuffer || !Queue.DiagnosticBuffer->IsValid())
 				return;
 
-			ShaderDiagnostics += Queue.DiagnosticBuffer->GetShaderDiagnosticMessages(Queue.Device->GetGPUIndex(), Queue.QueueIndex, GetD3DCommandQueueTypeName(Queue.QueueType));
+			ShaderDiagnostics += Queue.DiagnosticBuffer->GetShaderDiagnosticMessages(Queue.Device->GetGPUIndex(), GetD3DCommandQueueTypeName(Queue.QueueType));
 		});
 
 		if (!ShaderDiagnostics.IsEmpty())

@@ -19,6 +19,7 @@ D3D12Device.h: D3D12 Device Interfaces
 
 #include "Containers/LruCache.h"
 #include "Containers/SpscQueue.h"
+#include "Containers/MpscQueue.h"
 
 class FD3D12Device;
 class FD3D12DynamicRHI;
@@ -85,6 +86,20 @@ public:
 	FD3D12Timing(FD3D12Queue& Queue);
 };
 
+// The payloads for one queue from a single SubmitPayloads call.
+struct FD3D12PayloadGroup : public TArray<FD3D12Payload*>
+{
+	FD3D12Queue& Queue;
+	int32 Index = 0;
+#if UE_TASK_TIMING_ENABLE
+	UE::Tasks::Timing::FNodeHandle SubmissionHandle;
+#endif
+
+	FD3D12PayloadGroup(FD3D12Queue& Queue)
+		: Queue(Queue)
+	{}
+};
+
 // Encapsulates a single D3D command queue, and maintains the 
 // state required by the submission thread for managing the queue.
 class FD3D12Queue final
@@ -94,7 +109,7 @@ public:
 
 	FD3D12Device* const Device;
 	ED3D12QueueType const QueueType;
-	int32 const QueueIndex;
+	int32 const GlobalQueueIndex; // Unique ID across all queues and devices
 
 	// The underlying D3D queue object
 	TRefCountPtr<ID3D12CommandQueue> D3DCommandQueue;
@@ -102,8 +117,7 @@ public:
 	// A single D3D fence to manage completion of work on this queue
 	FD3D12Fence Fence;
 
-	// PendingSubmission is produced and consumed by a single thread at a time (normally RHISubmissionThread)
-	TSpscQueue<FD3D12Payload*> PendingSubmission;
+	TMpscQueue<FD3D12PayloadGroup*> PendingSubmission; // Mpsc because FD3D12CopyScope submits directly from threads other than the RHI thread
 	TSpscQueue<FD3D12Payload*> PendingInterrupt;
 
 	FD3D12Payload* PayloadToSubmit  = nullptr;
@@ -132,7 +146,61 @@ public:
 	using FPayloadArray = TArray<FD3D12Payload*, TInlineAllocator<MaxBatchedPayloads>>;
 
 	// Batches the current payload's command lists, returning the latest fence value signaled for this queue.
-	uint64 FinalizePayload(bool bRequiresSignal, FPayloadArray& PayloadsToHandDown);
+	uint64 FinalizePayload(bool bRequiresSignal, FD3D12PayloadGroup& Group, FPayloadArray& PayloadsToHandDown);
+
+#if UE_TASK_TIMING_ENABLE
+	const UE::Tasks::Timing::FStageId StageId;
+
+	// Newest GPU node per frame. Cross-frame edges are dropped, so one chain per frame
+	// keeps a node from another frame, interleaved into the queue, from breaking it.
+	TStaticArray<UE::Tasks::Timing::FNodeHandle, UE::Tasks::Timing::FrameRingDepth> LastFinalizedNodes { InPlace };
+
+	UE::Tasks::Timing::FNodeHandle GetLastFinalizedNode(uint64 FrameSerial) const
+	{
+		UE::Tasks::Timing::FNodeHandle Node = LastFinalizedNodes[uint32(FrameSerial % UE::Tasks::Timing::FrameRingDepth)];
+		return Node.GetFrameSerial() == FrameSerial ? Node : UE::Tasks::Timing::FNodeHandle();
+	}
+
+	void SetLastFinalizedNode(UE::Tasks::Timing::FNodeHandle Node)
+	{
+		if (Node)
+		{
+			// A node older than the slot's own (a frame that has left the ring) must not evict it.
+			UE::Tasks::Timing::FNodeHandle& Slot = LastFinalizedNodes[uint32(Node.GetFrameSerial() % UE::Tasks::Timing::FrameRingDepth)];
+			if (Node.GetFrameSerial() >= Slot.GetFrameSerial())
+			{
+				Slot = Node;
+			}
+		}
+	}
+
+	// Cross-queue waits not yet attached to a GPU node, indexed by the awaited queue's GlobalQueueIndex.
+	// Only tracked payloads with command lists mint nodes, so waits in any other payload are held for the next one that does.
+	TStaticArray<FD3D12AwaitedNode, GD3D12MaxNumQueues> PendingAwaits { InPlace };
+
+	// The highest awaited value per queue implies the rest. A wait on this queue's own fence is implied by the chain.
+	void HoldAwait(FD3D12AwaitedNode const& Awaited)
+	{
+		if (Awaited.Node && Awaited.QueueIndex != GlobalQueueIndex)
+		{
+			FD3D12AwaitedNode& Pending = PendingAwaits[Awaited.QueueIndex];
+			if (!Pending.Node || Awaited.Value > Pending.Value)
+			{
+				Pending = Awaited;
+			}
+		}
+	}
+
+	// Monotonic floor for every timestamp this queue writes to a node.
+	uint64 PreviousTimestamp = 0;
+
+	uint64 ClampTimestamp(uint64 Cycles)
+	{
+		PreviousTimestamp = FMath::Max(Cycles, PreviousTimestamp);
+		return PreviousTimestamp;
+	}
+
+#endif
 
 	// Call the underlying ID3D12Queue::ExecuteCommandLists function
 	void ExecuteCommandLists(TArrayView<ID3D12CommandList*> D3DCommandLists
@@ -141,7 +209,7 @@ public:
 #endif
 	);
 
-	FD3D12Queue(FD3D12Device* Device, ED3D12QueueType QueueType, int32 QueueIndex);
+	FD3D12Queue(FD3D12Device* Device, ED3D12QueueType QueueType, int32 GlobalQueueIndex);
 	~FD3D12Queue();
 
 	UE::RHI::GPUProfiler::FQueue GetProfilerQueue() const;

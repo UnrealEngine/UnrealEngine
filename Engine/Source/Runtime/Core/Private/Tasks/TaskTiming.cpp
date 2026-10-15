@@ -18,6 +18,7 @@
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Templates/TypeCompatibleBytes.h"
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
@@ -55,9 +56,13 @@ namespace UE::Tasks::Timing
 		struct FStreamBlock
 		{
 			static constexpr uint32 BlockBytes   = 16 * 1024;
-			static constexpr uint32 NumDataWords = (BlockBytes / sizeof(uint64)) - 2;
+			static constexpr uint32 NumDataWords = (BlockBytes / sizeof(uint64)) - 3;
 
 			FStreamBlock* Next = nullptr;
+
+			// Links retired lists by their heads, since a decode may still be following Next through them.
+			FStreamBlock* NextRetired = nullptr;
+
 			uint32 NumUsedWords = 0;        // set when the block is retired from the cursor
 			uint32 Unused = 0;
 			uint64 Data[NumDataWords];
@@ -89,6 +94,7 @@ namespace UE::Tasks::Timing
 
 			FStreamBlock* Block = (FStreamBlock*)FMemory::Malloc(sizeof(FStreamBlock), alignof(FStreamBlock));
 			Block->Next = nullptr;
+			Block->NextRetired = nullptr;
 			Block->NumUsedWords = 0;
 			return Block;
 		}
@@ -117,6 +123,8 @@ namespace UE::Tasks::Timing
 			}
 		}
 
+		// Chained by the head and left otherwise untouched: splicing onto the tail would run a decode walking this list on into the previous one.
+		// Several threads can evict the frame under decode, and a decode ending as a writer retires leaves that list here for the next one.
 		static void RetireBlocks(FStreamBlock* Head)
 		{
 			if (Head == nullptr)
@@ -124,14 +132,8 @@ namespace UE::Tasks::Timing
 				return;
 			}
 
-			FStreamBlock* Tail = Head;
-			while (Tail->Next != nullptr)
-			{
-				Tail = Tail->Next;
-			}
-
 			FScopeLock Lock(&GBlockPoolCS);
-			Tail->Next = GRetiredBlockHead;
+			Head->NextRetired = GRetiredBlockHead;
 			GRetiredBlockHead = Head;
 		}
 
@@ -143,7 +145,14 @@ namespace UE::Tasks::Timing
 				Head = GRetiredBlockHead;
 				GRetiredBlockHead = nullptr;
 			}
-			ReleaseBlocks(Head);
+
+			while (Head != nullptr)
+			{
+				FStreamBlock* NextList = Head->NextRetired;
+				Head->NextRetired = nullptr;
+				ReleaseBlocks(Head);
+				Head = NextList;
+			}
 		}
 
 		// Far enough from any clock reading that the first delta overflows, so EmitTimed's re-base escape emits the opening absolute timestamp.
@@ -292,6 +301,24 @@ namespace UE::Tasks::Timing
 		}
 	#endif
 
+		// Stands in for a thread's state once FTlsAutoCleanup has destroyed it, where a null would have CreateSlow rebuild one.
+		// The main thread's cleanup runs before static destructors, which still reach the entry points (e.g. ~FRHICommandListExecutor
+		// dispatching a task), and registering a rebuilt state then writes into the destroyed cleanup list.
+		// Never destroyed, and untracked like a slot-exhausted thread, so nothing it mints can resolve.
+		static FStreamTls& GetRetiredTls()
+		{
+			thread_local TTypeCompatibleBytes<FStreamTls> Storage;
+			thread_local bool bConstructed = false;
+
+			if (!bConstructed)
+			{
+				FStreamTls* Tls = new (&Storage) FStreamTls();
+				Tls->ThreadSlot = FNodeHandle::ReservedSlot;
+				bConstructed = true;
+			}
+			return *Storage.GetTypedPtr();
+		}
+
 		class FStreamTlsOwner : public FTlsAutoCleanup
 		{
 		public:
@@ -301,7 +328,7 @@ namespace UE::Tasks::Timing
 			{
 				if (FTls::State == &State)
 				{
-					FTls::State = nullptr;
+					FTls::State = &GetRetiredTls();
 				}
 			}
 		};
@@ -1403,6 +1430,15 @@ namespace UE::Tasks::Timing
 			Participants.Add(Participant);
 		}
 
+		// Once the frame RingSize newer is open, threads are taking this frame's slots over, the game thread's root included.
+		// The serial check above cannot tell a taken-over stream from one that never touched the frame, so the rest would name nodes that are gone.
+		// Read after the captures: any takeover they saw happened after the store that opened the newer frame.
+		if (GFrameSerial.load(std::memory_order_seq_cst) >= FrameSerial + FThreadRecord::RingSize)
+		{
+			Out.bComplete = false;
+			return false;
+		}
+
 		if (Participants.IsEmpty())
 		{
 			return false;
@@ -1627,7 +1663,10 @@ namespace UE::Tasks::Timing
 						if (Depth())
 						{
 							const int32 Current = TaskStack.Last();
-							Out.EndCycles[Current] = Timestamp;
+							if (Current != INDEX_NONE)
+							{
+								Out.EndCycles[Current] = Timestamp;
+							}
 							PreviousNode = Current;
 
 							AddEdge(New, Current);

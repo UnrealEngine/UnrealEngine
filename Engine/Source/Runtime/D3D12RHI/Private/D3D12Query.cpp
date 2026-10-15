@@ -288,7 +288,9 @@ FD3D12QueryAllocator::FAllocator& FD3D12QueryAllocator::GetAllocator(ED3D12Query
 	case ED3D12QueryType::TimestampRaw:
 	case ED3D12QueryType::TimestampMicroseconds:
 	case ED3D12QueryType::ProfilerTimestampTOP:
+	case ED3D12QueryType::ProfilerTimestampTOP_Idle:
 	case ED3D12QueryType::ProfilerTimestampBOP:
+	case ED3D12QueryType::ProfilerTimestampBOP_Idle:
 		return Timestamp;
 
 	case ED3D12QueryType::Occlusion:
@@ -323,12 +325,6 @@ void FD3D12QueryAllocator::ResolveNonTimestamp(FD3D12ContextCommon& Context)
 void FD3D12QueryAllocator::ResolveTimestamp(FD3D12ContextCommon& Context)
 {
 	Context.ResolveQueries(Timestamp.CloseAndReset());
-}
-
-void FD3D12QueryAllocator::ResolveAll(FD3D12ContextCommon& Context)
-{
-	ResolveNonTimestamp(Context);
-	ResolveTimestamp(Context);
 }
 
 void FD3D12ContextCommon::ResolveQueries(TArray<FD3D12QueryHeapSegment> Segments)

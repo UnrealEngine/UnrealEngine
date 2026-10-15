@@ -9,6 +9,9 @@
 #include "RenderingThread.h"
 #include "RHIUtilities.h"
 #include "HAL/ThreadHeartBeat.h"
+#include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
+#include "RHIFramePacing.h"
 #include "Windows/IDXGISwapchainProvider.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -23,6 +26,118 @@ static FAutoConsoleVariableRef CVarD3DUseAllowTearing(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
+#if UE_TASK_TIMING_ENABLE
+
+bool FD3D12DynamicRHI::ShouldTrackFlips()
+{
+	// Needs the flip thread.
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		return false;
+	}
+
+	if (GIsEditor)
+	{
+		// Only run in the client for now...
+		return false;
+	}
+
+	// nDisplay presents the swap chain itself and sets its frame latency, which would desynchronize the flip accounting.
+	if (FParse::Param(FCommandLine::Get(), TEXT("dc_cluster")) || FModuleManager::Get().IsModuleLoaded(TEXT("DisplayCluster")))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+// Waits on a swap chain's frame-latency waitable object. DXGI releases it each time a present retires from the swap chain's
+// present queue, i.e. is flipped to the display, so each wake is taken as the flip of the oldest present still waiting for one.
+class FD3D12ViewportFlipThread final : private FRunnable
+{
+public:
+	FD3D12ViewportFlipThread(HANDLE InWaitable, TSharedRef<FD3D12ViewportFlipState> InState)
+		: Waitable(InWaitable)
+		, StopEvent(CreateEvent(nullptr, true, false, nullptr))
+		, FlipCount(InState->NextFlipCount)
+		, State(MoveTemp(InState))
+		, Thread(FRunnableThread::Create(this, TEXT("D3D12ViewportFlipThread"), 0, TPri_Highest))
+	{}
+
+	void Shutdown(uint64 LastFlipCount)
+	{
+		StopCount = LastFlipCount;
+		delete this;
+	}
+
+private:
+	virtual ~FD3D12ViewportFlipThread()
+	{
+		SetEvent(StopEvent);
+
+		if (Thread)
+		{
+			Thread->WaitForCompletion();
+			delete Thread;
+		}
+
+		CloseHandle(StopEvent);
+	}
+
+	virtual uint32 Run() override
+	{
+		HANDLE const Handles[] =
+		{
+			Waitable,
+			StopEvent
+		};
+
+		if (!State->bFirstFlipConsumed)
+		{
+			// Consume the first event.
+			verify(WaitForSingleObject(Waitable, 0) == WAIT_OBJECT_0);
+			State->bFirstFlipConsumed = true;
+		}
+
+		while (WaitForMultipleObjects(UE_ARRAY_COUNT(Handles), Handles, FALSE, INFINITE) == WAIT_OBJECT_0)
+		{
+			FD3D12DynamicRHI::GetD3DRHI()->FlipComplete(
+			{
+				FPlatformTime::Cycles64(),
+				FlipCount++,
+				State
+			});
+		}
+
+		// Drain any remaining flips before exiting
+		while (FlipCount < StopCount)
+		{
+			verify(WaitForSingleObject(Waitable, INFINITE) == WAIT_OBJECT_0);
+			
+			FD3D12DynamicRHI::GetD3DRHI()->FlipComplete(
+			{
+				FPlatformTime::Cycles64(),
+				FlipCount++,
+				State
+			});
+		}
+
+		return 0;
+	}
+
+	HANDLE const Waitable;
+	HANDLE const StopEvent;
+
+	uint64 FlipCount = 0;
+	std::atomic<uint64> StopCount {};
+
+	TSharedRef<FD3D12ViewportFlipState> const State;
+
+	FRunnableThread* Thread = nullptr;
+};
+
+#else
+
 static int32 GD3D12MaximumFrameLatency = 0;
 static FAutoConsoleVariableRef CVarD3D12MaximumFrameLatency(
 	TEXT("r.D3D12.MaximumFrameLatency"),
@@ -33,6 +148,8 @@ static FAutoConsoleVariableRef CVarD3D12MaximumFrameLatency(
 	TEXT("Not applied when the swap chain is created by an external provider."),
 	ECVF_ReadOnly
 );
+
+#endif
 
 FD3D12Viewport::FD3D12Viewport(class FD3D12Adapter* InParent, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat, bool bInIsHDR, uint32 InNumBackBuffers)
 	: FD3D12AdapterChild(InParent)
@@ -110,6 +227,14 @@ void FD3D12Viewport::Init()
 
 	InitializeBackBufferArrays();
 
+#if UE_TASK_TIMING_ENABLE
+	// Latency 1, so each wake of the flip thread is the newest flip; with N, the first N waits return at once. ThrottlePresentQueue sets the actual queue depth.
+	const int32 MaximumFrameLatency = 1;
+#else
+	// DXGI rejects maximum frame latencies above 16 with E_INVALIDARG
+	const int32 MaximumFrameLatency = FMath::Clamp(GD3D12MaximumFrameLatency, 0, 16);
+#endif
+
 	// Create the swapchain.
 	if (bNeedSwapChain)
 	{
@@ -129,8 +254,22 @@ void FD3D12Viewport::Init()
 			FrameLatencyWaitableObject = nullptr;
 		}
 
-		// DXGI rejects maximum frame latencies above 16 with E_INVALIDARG
-		const int32 MaximumFrameLatency = FMath::Clamp(GD3D12MaximumFrameLatency, 0, 16);
+	#if UE_TASK_TIMING_ENABLE
+
+		bFrameLatencyWaitableObject = false;
+
+		if (DXGISwapchainProvider == nullptr && FD3D12DynamicRHI::ShouldTrackFlips())
+		{
+			FlipState = FD3D12ViewportFlipState::Create();
+			if (FlipState)
+			{
+				SwapChainFlags |= DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+				bFrameLatencyWaitableObject = true;
+			}
+		}
+
+	#else
+
 		// An external provider owns its swap chain's creation flags and latency management; a chain
 		// carrying the waitable flag that nobody waits on has NO latency limit at all, so the
 		// waitable path is only taken when this code both creates the chain and services the wait
@@ -143,6 +282,8 @@ void FD3D12Viewport::Init()
 		{
 			UE_LOGF(LogD3D12RHI, Warning, "r.D3D12.MaximumFrameLatency not applied: swap chain is created by an external provider");
 		}
+
+	#endif
 
 		DXGI_SWAP_CHAIN_DESC1 SwapChainDesc1{};
 
@@ -198,33 +339,19 @@ void FD3D12Viewport::Init()
 
 		if (SwapChain1)
 		{
+		#if DXGI_MAX_SWAPCHAIN_INTERFACE >= 2
 			SwapChain1->QueryInterface(IID_PPV_ARGS(SwapChain2.GetInitReference()));
-			if (bFrameLatencyWaitableObject)
-			{
-				if (SwapChain2)
-				{
-					VERIFYD3D12RESULT(SwapChain2->SetMaximumFrameLatency(MaximumFrameLatency));
-					FrameLatencyWaitableObject = SwapChain2->GetFrameLatencyWaitableObject();
-					UE_LOGF(LogD3D12RHI, Log, "Swap chain created with frame-latency waitable object, maximum frame latency %d", MaximumFrameLatency);
-				}
-				else
-				{
-					// The flag is latched on the chain and cannot be removed by ResizeBuffers; with
-					// no handle to wait on, the present queue is unbounded until recreation
-					UE_LOGF(LogD3D12RHI, Error, "IDXGISwapChain2 unavailable on a swap chain created with the frame-latency waitable flag; present queue is unbounded");
-				}
-			}
-#if DXGI_MAX_SWAPCHAIN_INTERFACE >= 3
+		#endif
+		#if DXGI_MAX_SWAPCHAIN_INTERFACE >= 3
 			SwapChain1->QueryInterface(IID_PPV_ARGS(SwapChain3.GetInitReference()));
-#endif
-#if DXGI_MAX_SWAPCHAIN_INTERFACE >= 4
+		#endif
+		#if DXGI_MAX_SWAPCHAIN_INTERFACE >= 4
 			SwapChain1->QueryInterface(IID_PPV_ARGS(SwapChain4.GetInitReference()));
-#endif
+		#endif
 
-#if UE_INPUT_LATENCY_TRACKING
+		#if UE_INPUT_LATENCY_TRACKING
 			FRHIFrameFlipStatTrackingRunnable::Create(SwapChain1);
-#endif
-
+		#endif
 		}
 	}
 
@@ -239,6 +366,26 @@ void FD3D12Viewport::Init()
 	// Resize to setup mGPU correctly.
 	Resize(SizeX, SizeY, bIsFullscreen, PixelFormat, bIsHDR);
 
+	if (bFrameLatencyWaitableObject)
+	{
+		if (SwapChain2)
+		{
+			VERIFYD3D12RESULT(SwapChain2->SetMaximumFrameLatency(MaximumFrameLatency));
+			FrameLatencyWaitableObject = SwapChain2->GetFrameLatencyWaitableObject();
+			UE_LOGF(LogD3D12RHI, Log, "Swap chain created with frame-latency waitable object, maximum frame latency %d", MaximumFrameLatency);
+
+		#if UE_TASK_TIMING_ENABLE
+			StartFlipTracking();
+		#endif
+		}
+		else
+		{
+			// The flag is latched on the chain and cannot be removed by ResizeBuffers; with
+			// no handle to wait on, the present queue is unbounded until recreation
+			UE_LOGF(LogD3D12RHI, Error, "IDXGISwapChain2 unavailable on a swap chain created with the frame-latency waitable flag; present queue is unbounded");
+		}
+	}
+
 	// Tell the window to redraw when they can.
 	// @todo: For Slate viewports, it doesn't make sense to post WM_PAINT messages (we swallow those.)
 	::PostMessageW(WindowHandle, WM_PAINT, 0, 0);
@@ -251,6 +398,10 @@ void FD3D12Viewport::FinalDestroyInternal()
 	{
 		FRHIFrameFlipStatTrackingRunnable::Release();
 	}
+#endif
+
+#if UE_TASK_TIMING_ENABLE
+	StopFlipTracking();
 #endif
 
 	if (FrameLatencyWaitableObject)
@@ -283,6 +434,17 @@ void FD3D12Viewport::ConditionalResetSwapChain(bool bIgnoreFocus)
 			if (bIgnoreFocus || (bIsFocused && !bIsIconic))
 			{
 				FlushRenderingCommands();
+
+			#if UE_TASK_TIMING_ENABLE
+				bool bWasTrackingFlips = StopFlipTracking();
+				ON_SCOPE_EXIT
+				{
+					if (bWasTrackingFlips)
+					{
+						StartFlipTracking();
+					}
+				};
+			#endif
 
 				HRESULT Result = SwapChain1->SetFullscreenState(bIsFullscreen, nullptr);
 				if (SUCCEEDED(Result))
@@ -448,11 +610,13 @@ HRESULT FD3D12Viewport::PresentInternal(int32 SyncInterval)
 		// Ignore time spent waiting in Present. This function blocks based on GPU progress and space in the swap chain.
 		FRenderThreadIdleScope Scope(ERenderThreadIdleTypes::WaitingForGPUPresent);
 
+	#if UE_TASK_TIMING_ENABLE == 0
 		if (FrameLatencyWaitableObject)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(D3D12_FrameLatencyWait);
 			WaitForSingleObject(FrameLatencyWaitableObject, INFINITE);
 		}
+	#endif
 
 		HRESULT PresentHR;
 		{
@@ -597,5 +761,109 @@ void FD3D12DynamicRHI::RHIGetDisplaysInformation(FDisplayInformationArray& OutDi
 {
 	OutDisplayInformation.Append(DisplayList);
 }
+
+#if UE_TASK_TIMING_ENABLE
+void FD3D12Viewport::StartFlipTracking()
+{
+	if (!FlipThread && FlipState)
+	{
+		FlipThread = new FD3D12ViewportFlipThread(FrameLatencyWaitableObject, FlipState.ToSharedRef());
+	}
+}
+
+bool FD3D12Viewport::StopFlipTracking()
+{
+	if (FlipThread && FlipState)
+	{
+		check(FlipState);
+
+		FlipThread->Shutdown(FlipState->NextFlipCount);
+		FlipThread = nullptr;
+		return true;
+	}
+
+	return false;
+}
+
+void FD3D12Viewport::UpdateFlipTrackingDisplay(bool bForce)
+{
+	if (!FlipState)
+	{
+		return;
+	}
+
+	// Moving the window to another monitor doesn't resize it, so check each tick.
+	HMONITOR Monitor = MonitorFromWindow(WindowHandle, MONITOR_DEFAULTTONEAREST);
+	if (!bForce && Monitor == FlipTrackingMonitor)
+	{
+		return;
+	}
+
+	FlipTrackingMonitor = Monitor;
+
+	auto ToCycles = [](double Seconds)
+	{
+		return uint64(Seconds / FPlatformTime::GetSecondsPerCycle64());
+	};
+
+	MONITORINFOEXW MonitorInfo = {};
+	MonitorInfo.cbSize = sizeof(MonitorInfo);
+	if (Monitor && GetMonitorInfoW(Monitor, &MonitorInfo))
+	{
+		// The display config has the exact rational rate (e.g. 59.94 Hz), where EnumDisplaySettings rounds to an integer.
+		UINT32 NumPaths = 0;
+		UINT32 NumModes = 0;
+		TArray<DISPLAYCONFIG_PATH_INFO> Paths;
+		TArray<DISPLAYCONFIG_MODE_INFO> Modes;
+		LONG Result;
+
+		do
+		{
+			Result = GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &NumPaths, &NumModes);
+			if (Result != ERROR_SUCCESS)
+			{
+				break;
+			}
+
+			Paths.SetNum(NumPaths);
+			Modes.SetNum(NumModes);
+			Result = QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &NumPaths, Paths.GetData(), &NumModes, Modes.GetData(), nullptr);
+		} while (Result == ERROR_INSUFFICIENT_BUFFER);
+
+		if (Result == ERROR_SUCCESS)
+		{
+			for (UINT32 PathIndex = 0; PathIndex < NumPaths; ++PathIndex)
+			{
+				DISPLAYCONFIG_PATH_INFO const& Path = Paths[PathIndex];
+
+				DISPLAYCONFIG_SOURCE_DEVICE_NAME SourceName = {};
+				SourceName.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+				SourceName.header.size = sizeof(SourceName);
+				SourceName.header.adapterId = Path.sourceInfo.adapterId;
+				SourceName.header.id = Path.sourceInfo.id;
+
+				DISPLAYCONFIG_RATIONAL const& Rate = Path.targetInfo.refreshRate;
+				if (DisplayConfigGetDeviceInfo(&SourceName.header) == ERROR_SUCCESS
+					&& FCString::Strcmp(MonitorInfo.szDevice, SourceName.viewGdiDeviceName) == 0
+					&& Rate.Numerator != 0 && Rate.Denominator != 0)
+				{
+					FlipState->RefreshPeriod = ToCycles(double(Rate.Denominator) / double(Rate.Numerator));
+					return;
+				}
+			}
+		}
+
+		DEVMODEW Mode = {};
+		Mode.dmSize = sizeof(Mode);
+		if (EnumDisplaySettingsW(MonitorInfo.szDevice, ENUM_CURRENT_SETTINGS, &Mode) && Mode.dmDisplayFrequency > 1)
+		{
+			FlipState->RefreshPeriod = ToCycles(1.0 / Mode.dmDisplayFrequency);
+			return;
+		}
+	}
+
+	FlipState->RefreshPeriod = ToCycles(1.0 / FMath::Max(FPlatformMisc::GetMaxRefreshRate(), 1));
+}
+#endif
 
 #include "Windows/HideWindowsPlatformTypes.h"

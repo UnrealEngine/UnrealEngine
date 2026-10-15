@@ -10,6 +10,7 @@ namespace UE::FramePacing
 	DEFINE_LOG_CATEGORY_STATIC(LogFramePacing, Display, All);
 
 	uint64 GSlackTime = 0;
+	std::atomic<bool> GInputLatencyFromFrameTiming = false;
 
 	enum class EMode
 	{

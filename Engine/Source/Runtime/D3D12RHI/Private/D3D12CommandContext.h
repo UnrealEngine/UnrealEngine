@@ -322,10 +322,6 @@ private:
 	// A sync point signaled when all payloads in this context have completed.
 	FD3D12SyncPointRef ContextSyncPoint;
 
-	// True while the context is recording query resolve commands.
-	bool bResolvingQueries = false;
-	void ResolveQueriesAndCloseCommandList();
-
 public:
 	void BeginRecursiveCommand()
 	{
@@ -514,6 +510,10 @@ public:
 	}
 
 	virtual FD3D12CommandContext* GetSingleDeviceContext(uint32 InGPUIndex) = 0;
+
+#if UE_TASK_TIMING_ENABLE
+	virtual void AddFlipRequest(TSharedRef<FD3D12FlipRequest> FlipRequest) = 0;
+#endif
 
 protected:
 	friend class FD3D12CommandContext;
@@ -838,6 +838,10 @@ public:
 	void UnsetExplicitDescriptorCache();
 
 	virtual void Finalize(TArray<FD3D12Payload*>& OutPayloads) override;
+
+#if UE_TASK_TIMING_ENABLE
+	virtual void AddFlipRequest(TSharedRef<FD3D12FlipRequest> FlipRequest) override;
+#endif
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	FD3D12DescriptorHeap* GetBindlessResourcesHeap();
@@ -1195,6 +1199,13 @@ public:
 			PhysicalContexts[Index]->SetExecutingCommandList(InCmdList);
 		}
 	}
+
+#if UE_TASK_TIMING_ENABLE
+	virtual void AddFlipRequest(TSharedRef<FD3D12FlipRequest> FlipRequest) final override
+	{
+		ContextGPU0(AddFlipRequest(MoveTemp(FlipRequest)));
+	}
+#endif
 
 private:
 	TStaticArray<FD3D12CommandContext*, MAX_NUM_GPUS> PhysicalContexts;

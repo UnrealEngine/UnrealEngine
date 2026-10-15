@@ -202,6 +202,48 @@ private:
 	// Tracks the thread ID of the thread currently acting as the interrupt thread.
 	uint32 InterruptThreadID = 0;
 
+#if UE_TASK_TIMING_ENABLE
+	TArray<TSharedRef<FD3D12FlipRequest>> FlipRequestsThisTimingFrame;
+
+	// Matches each closed timing frame's presents to the flips that displayed them, builds the swapchain nodes, and hands the frame to the frame pacer.
+	class FD3D12FrameTimingThread final : private FRunnable, private FSingleThreadRunnable
+	{
+	public:
+		struct FFrame
+		{
+			TOptional<uint64> FrameSerial;
+			TArray<TSharedRef<FD3D12FlipRequest>> FlipRequests;
+			int32 RequestIndex = 0;
+		};
+
+		FD3D12FrameTimingThread();
+		virtual ~FD3D12FrameTimingThread();
+		
+		// Called from an end-of-pipe task thread
+		void CloseFrame(FFrame Frame);
+		
+		// Called from a viewport thread
+		void FlipComplete(FD3D12FlipDetails FlipDetails);
+
+	private:
+		virtual uint32 Run() override;
+		virtual void Tick() override;
+		virtual FSingleThreadRunnable* GetSingleThreadInterface() override
+		{
+			return this;
+		}
+
+		TSpscQueue<FFrame> PendingFrames;
+
+		FEventRef WaitEvent { EEventMode::AutoReset };
+		std::atomic<bool> bExit { false };
+
+		FRunnableThread* Thread = nullptr;
+	};
+
+	FD3D12FrameTimingThread* FrameTimingThread = nullptr;
+#endif
+
 	enum class EQueueStatus
 	{
 		None      = 0,
@@ -220,10 +262,8 @@ private:
 		uint32 WaitTimeout = INFINITE;
 	};
 
-	TQueue<TArray<FD3D12Payload*>*, EQueueMode::Mpsc> PendingPayloadsForSubmission;
-
 	// Ensures all prior batched command lists have reached the driver ID3D12Queue object.
-	void FlushBatchedPayloads(FD3D12Queue::FPayloadArray& PayloadsToHandDown);
+	void FlushBatchedPayloads(FD3D12Queue::FPayloadArray& PayloadsToHandDown, FD3D12PayloadGroup& Group);
 
 	// Executes reserved resource commit operations and cross-queue sync when required
 	void UpdateReservedResources(FD3D12Payload* Payload);
@@ -280,6 +320,8 @@ public:
 	FGraphEventRef EopTask;
 	TArray<TPair<FGraphEventRef, double>> EopTaskQueue;
 
+	static bool ShouldTrackFlips();
+
 	// Enumerates all queues across all devices and active adapters
 	void ForEachQueue(TFunctionRef<void(FD3D12Queue&)> Callback);
 
@@ -329,6 +371,11 @@ public:
 
 	virtual void RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmdList) final override;
 	virtual void RHIEndFrame(const FRHIEndFrameArgs& Args) final override;
+
+#if UE_TASK_TIMING_ENABLE
+	virtual void RHICloseTimingFrame() final override;
+	void FlipComplete(FD3D12FlipDetails FlipDetails);
+#endif
 
 	virtual FSamplerStateRHIRef RHICreateSamplerState(const FSamplerStateInitializerRHI& Initializer) final override;
 	virtual FRasterizerStateRHIRef RHICreateRasterizerState(const FRasterizerStateInitializerRHI& Initializer) final override;

@@ -411,10 +411,20 @@ void FD3D12CommandList::EndQuery(FD3D12QueryLocation const& Location)
 				Position = ED3D12QueryPosition::BottomOfPipe;
 				break;
 
+			case ED3D12QueryType::ProfilerTimestampTOP_Idle:
+		#if UE_TASK_TIMING_ENABLE
+				State.NumIdleTimestamps++;
+				[[fallthrough]];
+		#endif
 			case ED3D12QueryType::ProfilerTimestampTOP:
 				Position = ED3D12QueryPosition::TopOfPipe;
 				break;
 
+			case ED3D12QueryType::ProfilerTimestampBOP_Idle:
+		#if UE_TASK_TIMING_ENABLE
+				State.NumIdleTimestamps++;
+				[[fallthrough]];
+		#endif
 			case ED3D12QueryType::TimestampMicroseconds:
 			case ED3D12QueryType::TimestampRaw:
 			case ED3D12QueryType::ProfilerTimestampBOP:

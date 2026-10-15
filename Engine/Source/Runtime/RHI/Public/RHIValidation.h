@@ -121,6 +121,13 @@ public:
 	virtual void RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmdList) override final;
 	virtual void RHIEndFrame(const FRHIEndFrameArgs& Args) override final;
 
+#if UE_TASK_TIMING_ENABLE
+	virtual void RHICloseTimingFrame() override final
+	{
+		RHI->RHICloseTimingFrame();
+	}
+#endif
+
 	// FlushType: Thread safe
 	virtual FSamplerStateRHIRef RHICreateSamplerState(const FSamplerStateInitializerRHI& Initializer) override final
 	{

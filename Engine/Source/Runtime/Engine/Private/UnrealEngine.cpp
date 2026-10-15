@@ -3374,13 +3374,13 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 		}
 
 	#if UE_TASK_TIMING_ENABLE
-		TOptional<UE::FramePacing::FPacingTarget> PacingTarget;
+		TOptional<UE::FramePacing::FPacingTarget> PacingTarget = UE::FramePacing::GetPacingTarget(UEngine::GetEngineFrameCounter());
 
-		bool bUseFramePacer =
-			   !bMaxTickRateHandled
-			&& !bUseFixedFrameRate
-			&& FApp::CanEverRender()
-			&& (PacingTarget = UE::FramePacing::GetPacingTarget(UEngine::GetEngineFrameCounter())).IsSet();
+		const bool bUseFramePacer =
+			   FApp::CanEverRender()
+			&& PacingTarget.IsSet()
+			&& !bMaxTickRateHandled
+			&& !bUseFixedFrameRate;
 
 		if (bUseFramePacer)
 		{
@@ -3497,7 +3497,7 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 		}
 
 	#if UE_FRAME_PACING_EXTRA_LOGS
-		if (PacingTarget.IsSet())
+		if (bUseFramePacer && PacingTarget.IsSet())
 		{
 			PacingTarget->EmitPacingBookmarks();
 		}

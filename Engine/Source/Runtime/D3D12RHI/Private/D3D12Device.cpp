@@ -40,12 +40,48 @@ FD3D12Timing::FD3D12Timing(FD3D12Queue& Queue)
 	, EventStream(Queue.GetProfilerQueue())
 {}
 
-FD3D12Queue::FD3D12Queue(FD3D12Device* Device, ED3D12QueueType QueueType, int32 QueueIndex)
+#if UE_TASK_TIMING_ENABLE
+static UE::Tasks::Timing::FStageId RegisterQueueStage(FD3D12Device* Device, ED3D12QueueType QueueType)
+{
+	// Copy queue command lists only carry timestamps when the adapter supports them, and a queue without timestamps cannot time its nodes.
+	if (QueueType == ED3D12QueueType::Copy && !Device->GetParentAdapter()->AreCopyQueueTimestampQueriesSupported())
+	{
+		return UE::Tasks::Timing::NoStage;
+	}
+
+	const TCHAR* TypeName = nullptr;
+	switch (QueueType)
+	{
+	default: checkNoEntry(); [[fallthrough]];
+	case ED3D12QueueType::Direct: TypeName = TEXT("Graphics"); break;
+	case ED3D12QueueType::Async:  TypeName = TEXT("Compute");  break;
+	case ED3D12QueueType::Copy:   TypeName = TEXT("Copy");     break;
+	}
+
+	// Stages are de-duplicated by name, so each GPU's queues need their own.
+	TStringBuilder<32> Name;
+	if (Device->GetGPUIndex() == 0)
+	{
+		Name.Appendf(TEXT("GPU %s"), TypeName);
+	}
+	else
+	{
+		Name.Appendf(TEXT("GPU%u %s"), Device->GetGPUIndex(), TypeName);
+	}
+
+	return UE::Tasks::Timing::RegisterStage(UE::Tasks::Timing::EStageKind::GpuQueue, *Name);
+}
+#endif
+
+FD3D12Queue::FD3D12Queue(FD3D12Device* Device, ED3D12QueueType QueueType, int32 GlobalQueueIndex)
 	: Device(Device)
 	, QueueType(QueueType)
-	, QueueIndex(QueueIndex)
+	, GlobalQueueIndex(GlobalQueueIndex)
 	, Fence(this)
 	, bSupportsTileMapping(FD3D12DynamicRHI::GetD3DRHI()->QueueSupportsTileMapping(QueueType))
+#if UE_TASK_TIMING_ENABLE
+	, StageId(RegisterQueueStage(Device, QueueType))
+#endif
 	, ExecuteCommandListsFence(this)
 {
 	FD3D12Adapter* Adapter = Device->GetParentAdapter();
@@ -81,6 +117,10 @@ FD3D12Queue::~FD3D12Queue()
 {
 	check(PendingSubmission.IsEmpty());
 	check(PendingInterrupt.IsEmpty());
+
+#if UE_TASK_TIMING_ENABLE
+	UE::Tasks::Timing::UnregisterStage(StageId);
+#endif
 }
 
 UE::RHI::GPUProfiler::FQueue FD3D12Queue::GetProfilerQueue() const
@@ -141,7 +181,7 @@ FD3D12Device::FD3D12Device(FRHIGPUMask InGPUMask, FD3D12Adapter* InAdapter)
 
 	for (uint32 QueueIndex = 0; QueueIndex < (uint32)ED3D12QueueType::Count; ++QueueIndex)
 	{
-		Queues.Emplace(this, (ED3D12QueueType)QueueIndex, QueueIndex);
+		Queues.Emplace(this, (ED3D12QueueType)QueueIndex, (GetGPUIndex() * (uint32)ED3D12QueueType::Count) + QueueIndex);
 	}
 
 	// Some hardware is not capable of running tile mapping operations on all queue types.

@@ -47,5 +47,5 @@ public:
 	FQueue* Data = nullptr;
 
 	// Log the GPU progress of the given queue to the Error log if breadcrumb data is available
-	FString RHICORE_API GetShaderDiagnosticMessages(uint32 DeviceIndex, uint32 QueueIndex, const TCHAR* QueueName);
+	FString RHICORE_API GetShaderDiagnosticMessages(uint32 DeviceIndex, const TCHAR* QueueName);
 };

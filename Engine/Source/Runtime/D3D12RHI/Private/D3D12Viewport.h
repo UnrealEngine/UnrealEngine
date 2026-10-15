@@ -9,6 +9,7 @@
 #include "D3D12RHICommon.h"
 #include "D3D12Texture.h"
 #include "D3D12Submission.h"
+#include "HAL/Event.h"
 #include "HAL/Runnable.h"
 #include "MultiGPU.h"
 #include "RHIResources.h"
@@ -20,6 +21,43 @@ class FD3D12UnorderedAccessView_RHI;
 
 class FD3D12SyncPoint;
 using FD3D12SyncPointRef = TRefCountPtr<FD3D12SyncPoint>;
+
+#if UE_TASK_TIMING_ENABLE
+
+class FD3D12ViewportFlipState;
+
+struct FD3D12FlipDetails
+{
+	uint64 Timestamp;
+	uint64 FlipCount;
+	TSharedRef<FD3D12ViewportFlipState> FlipState;
+};
+
+class FD3D12ViewportFlipState
+{
+public:
+	static TSharedPtr<FD3D12ViewportFlipState> Create();
+
+	~FD3D12ViewportFlipState();
+
+	const UE::Tasks::Timing::FStageId PresentStage;
+	const int32 SwapchainIndex;
+
+	TSpscQueue<FD3D12FlipDetails> CompletedFlips;
+	UE::Tasks::Timing::FNodeHandle PreviousNode;
+
+	uint64 NextFlipCount = 0;
+
+	// Of the window's current monitor, in FPlatformTime::Cycles64() units. Written by the game thread.
+	std::atomic<uint64> RefreshPeriod { 0 };
+
+	bool bFirstFlipConsumed = false;
+
+private:
+	FD3D12ViewportFlipState(UE::Tasks::Timing::FStageId PresentStage, int32 SwapchainIndex);
+};
+
+#endif
 
 class FD3D12Viewport : public FRHIViewport, public FD3D12AdapterChild
 {
@@ -136,6 +174,11 @@ public:
 
 	bool PresentedLastFrame(){ return bLastFramePresented; }
 
+#if UE_TASK_TIMING_ENABLE
+	// Re-reads the display refresh period if the window has moved to another monitor, or always if bForce. Game thread.
+	void UpdateFlipTrackingDisplay(bool bForce);
+#endif
+
 private:
 	bool IsPresentAllowed();
 	bool CheckSwapChain();
@@ -156,6 +199,11 @@ private:
 	void ResizeInternal();
 	void FinalDestroyInternal();
 	void ClearPresentQueue();
+
+#if UE_TASK_TIMING_ENABLE
+	void StartFlipTracking();
+	bool StopFlipTracking();
+#endif
 
 	// Determine how deep the swapchain should be
 	void InitializeBackBufferArrays();
@@ -200,14 +248,20 @@ private:
 	bool bFullscreenLost = false;
 	bool bIsValid = true;
 	bool bAllowTearing = true;
-	// Latched at swap chain creation; DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT cannot be added or removed by ResizeBuffers
-	bool bFrameLatencyWaitableObject = false;
-	// The latency limit is only enforced by waiting on this handle. Produced by the swap chain and
-	// only valid for the chain instance that produced it; closed when replaced and on viewport destroy
-	void* FrameLatencyWaitableObject = nullptr;
 	bool bNeedSwapChain = false;
 	bool bLastFramePresented = true;
 	bool bResizeInProgress = false;
+
+	bool bFrameLatencyWaitableObject = false;
+	HANDLE FrameLatencyWaitableObject = nullptr;
+
+#if UE_TASK_TIMING_ENABLE
+	TSharedPtr<FD3D12ViewportFlipState> FlipState;
+	class FD3D12ViewportFlipThread* FlipThread = nullptr;
+
+	// The monitor the refresh period was read from. Game thread.
+	HMONITOR FlipTrackingMonitor = nullptr;
+#endif
 
 	uint32 CheckedPresentFailureCounter = 0;
 

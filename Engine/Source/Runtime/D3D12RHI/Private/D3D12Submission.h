@@ -10,7 +10,9 @@
 #include "Templates/Function.h"
 #include "Templates/RefCounting.h"
 #include "RHIBreadcrumbs.h"
+#include "RHIResources.h"
 #include "GPUProfiler.h"
+#include "Tasks/TaskTiming.h"
 
 enum class ED3D12QueueType;
 
@@ -55,15 +57,42 @@ struct FD3D12Fence
 	{}
 };
 
+#if UE_TASK_TIMING_ENABLE
+// A GPU node that a wait on its queue's fence at Value depends on. QueueIndex is that queue's GlobalQueueIndex.
+struct FD3D12AwaitedNode
+{
+	int32 QueueIndex = INDEX_NONE;
+	uint64 Value = 0;
+	UE::Tasks::Timing::FNodeHandle Node;
+};
+
+// Cross-queue waits a queue has issued but not yet hung on a GPU node of its own.
+// D3D12 issues a payload's waits before its signal, so whatever awaits the signal depends on them too.
+using FD3D12HeldAwaits = TArray<FD3D12AwaitedNode, TInlineAllocator<2>>;
+#endif
+
 // Used by FD3D12SyncPoint and the submission thread to fix up signaled fence values at the end-of-pipe
 struct FD3D12ResolvedFence
 {
 	FD3D12Fence& Fence;
 	uint64 Value = 0;
+#if UE_TASK_TIMING_ENABLE
+	UE::Tasks::Timing::FNodeHandle Node;
+	FD3D12HeldAwaits HeldAwaits;
+#endif
 
-	FD3D12ResolvedFence(FD3D12Fence& Fence, uint64 Value)
+	FD3D12ResolvedFence(FD3D12Fence& Fence, uint64 Value
+#if UE_TASK_TIMING_ENABLE
+		, UE::Tasks::Timing::FNodeHandle Node
+		, FD3D12HeldAwaits HeldAwaits
+#endif
+	)
 		: Fence(Fence)
 		, Value(Value)
+#if UE_TASK_TIMING_ENABLE
+		, Node (Node)
+		, HeldAwaits(MoveTemp(HeldAwaits))
+#endif
 	{}
 };
 
@@ -175,6 +204,33 @@ struct FD3D12PayloadBaseFixLayout
 	virtual ~FD3D12PayloadBaseFixLayout() = default;
 };
 
+#if UE_TASK_TIMING_ENABLE
+class FD3D12ViewportFlipState;
+
+// A present on a flip-tracked viewport. The frame timing thread matches it to the flip that displays it and builds the swapchain node.
+struct FD3D12FlipRequest
+{
+	const TSharedRef<FD3D12ViewportFlipState> FlipState;
+	const TOptional<FRHIPresentArgsWithStats> Stats;
+
+	const uint32 SyncInterval;
+
+	// The last GPU node on the presenting queue before the present, i.e. when the GPU finished the image. Written by the submission thread.
+	UE::Tasks::Timing::FNodeHandle GPUCompleteHandle;
+
+	// Cross-queue waits issued ahead of the present that no GPU node covers yet. Written by the submission thread.
+	FD3D12HeldAwaits HeldAwaits;
+
+	uint64 FlipCount = 0;
+
+	FD3D12FlipRequest(TSharedRef<FD3D12ViewportFlipState> FlipState, TOptional<FRHIPresentArgsWithStats> Stats, uint32 SyncInterval)
+		: FlipState(MoveTemp(FlipState))
+		, Stats(MoveTemp(Stats))
+		, SyncInterval(SyncInterval)
+	{}
+};
+#endif
+
 // A single unit of work (specific to a single GPU node and queue type) to be processed by the submission thread.
 struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 {
@@ -214,6 +270,10 @@ struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 	{
 		FD3D12Fence& Fence;
 		uint64 Value;
+	#if UE_TASK_TIMING_ENABLE
+		UE::Tasks::Timing::FNodeHandle Node;
+		FD3D12HeldAwaits HeldAwaits;
+	#endif
 	};
 	TArray<FQueueFence, TInlineAllocator<GD3D12MaxNumQueues>> QueueFencesToWait;
 	struct : TArray<FManualFence>
@@ -222,7 +282,7 @@ struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 
 	} ManualFencesToWait;
 
-	void AddQueueFenceWait(FD3D12Fence& Fence, uint64 Value);
+	void AddQueueFenceWait(FD3D12ResolvedFence const& ResolvedFence);
 
 	// UpdateReservedResources
 	TArray<FD3D12CommitReservedResourceDesc> ReservedResourcesToCommit;
@@ -241,6 +301,19 @@ struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 	TArray<FManualFence> ManualFencesToSignal;
 	TArray<FD3D12SyncPointRef> SyncPointsToSignal;
 	uint64 CompletionFenceValue = 0;
+
+#if UE_TASK_TIMING_ENABLE
+	TArray<UE::Tasks::Timing::FNodeHandle, TInlineAllocator<2>> GPUNodes;
+	UE::Tasks::Timing::FNodeHandle SubmissionNode;
+
+	// The queue's newest GPU node when this payload was finalized, i.e. the work its fence value covers.
+	UE::Tasks::Timing::FNodeHandle CompletionNode;
+
+	// Cross-queue waits issued ahead of this payload's signal that no GPU node covers yet; its fence value covers them too.
+	FD3D12HeldAwaits HeldAwaits;
+
+	TSharedPtr<FD3D12FlipRequest> FlipRequest;
+#endif
 
 	FGraphEventRef SubmissionEvent;
 	TOptional<uint64> SubmissionTime;

@@ -500,7 +500,7 @@ void FVulkanDynamicRHI::DumpCrashMarkers()
 				{
 					const EVulkanQueueType QueueType = Queue.GetQueueType();
 					const TCHAR* QueueName = GetVulkanQueueTypeName(QueueType);
-					ShaderDiagnostics += DiagnosticBuffer->GetShaderDiagnosticMessages(DeviceIndex, (uint32)QueueType, QueueName);
+					ShaderDiagnostics += DiagnosticBuffer->GetShaderDiagnosticMessages(DeviceIndex, QueueName);
 				}
 
 			});

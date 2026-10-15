@@ -672,6 +672,15 @@ void FD3D12DynamicRHI::RHIHandleDisplayChange()
 {
 	RHIBlockUntilGPUIdle();
 	GRHISupportsHDROutput = SetupDisplayHDRMetaData(/*bForceRefresh*/ true);
+
+#if UE_TASK_TIMING_ENABLE
+	// The refresh rate may have changed without the window moving.
+	for (FD3D12Viewport* Viewport : GetAdapter().GetViewports())
+	{
+		Viewport->UpdateFlipTrackingDisplay(true);
+	}
+#endif
+
 #if WITH_ENGINE
 	// make sure CVars are being updated properly
 	extern void HDRSettingChangedSinkCallback();

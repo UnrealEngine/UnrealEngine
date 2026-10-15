@@ -248,13 +248,6 @@ void FD3D12ContextCommon::WaitSyncPoint(FD3D12SyncPoint* SyncPoint)
 
 void FD3D12ContextCommon::SignalSyncPoint(FD3D12SyncPoint* SyncPoint)
 {
-	if (SyncPoint->GetType() == ED3D12SyncPointType::GPUAndCPU)
-	{
-		// CPU-visible sync points require that prior query result data
-		// must be visible on the CPU before the sync point is signalled.
-		ResolveQueriesAndCloseCommandList();
-	}
-
 	if (IsPendingCommands())
 	{
 		CloseCommandList();
@@ -268,7 +261,10 @@ void FD3D12ContextCommon::SignalSyncPoint(FD3D12SyncPoint* SyncPoint)
 
 void FD3D12ContextCommon::SignalManualFence(ID3D12Fence* Fence, uint64 Value)
 {
-	ResolveQueriesAndCloseCommandList();
+	if (IsPendingCommands())
+	{
+		CloseCommandList();
+	}
 
 	FD3D12Payload* Payload = GetPayload(EPhase::Signal);
 	Payload->ManualFencesToSignal.Emplace(Fence, Value, nullptr);
@@ -336,7 +332,7 @@ void FD3D12ContextCommon::OpenCommandList()
 	}
 
 	// Get a new command list
-	CommandList = Device->ObtainCommandList(CommandAllocator, bResolvingQueries ? nullptr : &QueryAllocator);
+	CommandList = Device->ObtainCommandList(CommandAllocator, &QueryAllocator);
 	FD3D12Payload* Payload = GetPayload(EPhase::Execute);
 	Payload->CommandListsToExecute.Add(CommandList);
 
@@ -365,6 +361,16 @@ void FD3D12ContextCommon::CloseCommandList()
 	checkf(Payloads.Num() && CurrentPhase == EPhase::Execute, TEXT("Expected the current payload to be in the execute phase."));
 	
 	checkf(ActiveQueries == 0, TEXT("All queries must be completed before the command list is closed."));
+
+	// First, resolve pipeline stats and occlusion queries.
+#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
+	CommandList->EndPipelineStatsQuery();
+#endif
+	QueryAllocator.ResolveNonTimestamp(*this);
+
+	// Now end the command list's timestamps and resolve them.
+	CommandList->EndLocalQueries(&QueryAllocator);
+	QueryAllocator.ResolveTimestamp(*this);
 
 	FD3D12Payload* Payload = GetPayload(EPhase::Execute);
 
@@ -395,48 +401,12 @@ void FD3D12CommandContext::CloseCommandList()
 #endif
 }
 
-void FD3D12ContextCommon::ResolveQueriesAndCloseCommandList()
+void FD3D12ContextCommon::Finalize(TArray<FD3D12Payload*>& OutPayloads)
 {
 	if (IsPendingCommands())
 	{
-		// There is an open command list (or we will have one once the barriers have been flushed).
-		// We can place the ResolveQueryData operations on this open command list, which avoids
-		// generating extra command lists just for the resolve step.
-		FlushResourceBarriers();
-		check(IsOpen());
-
-		// First, resolve pipeline stats and occlusion queries.
-	#if D3D12RHI_ENABLE_PIPELINE_STATISTICS
-		CommandList->EndPipelineStatsQuery();
-	#endif
-		QueryAllocator.ResolveNonTimestamp(*this);
-
-		// Now end the command list's timestamps and resolve them.
-		CommandList->EndLocalQueries(&QueryAllocator);
-		QueryAllocator.ResolveTimestamp(*this);
-
 		CloseCommandList();
 	}
-	else
-	{
-		// Flag to prevent OpenCommandList allocating more timestamp queries while we are resolving.
-		check(!bResolvingQueries);
-		bResolvingQueries = true;
-		ON_SCOPE_EXIT{ bResolvingQueries = false; };
-
-		// This might open a new command list.
-		QueryAllocator.ResolveAll(*this);
-
-		if (IsPendingCommands())
-		{
-			CloseCommandList();
-		}
-	}
-}
-
-void FD3D12ContextCommon::Finalize(TArray<FD3D12Payload*>& OutPayloads)
-{
-	ResolveQueriesAndCloseCommandList();
 
 	// Collect the context's batch of sync points to wait/signal
 	if (BatchedSyncPoints.ToWait.Num())
@@ -484,6 +454,18 @@ void FD3D12ContextCommon::Finalize(TArray<FD3D12Payload*>& OutPayloads)
 	// Move the list of payloads out of this context
 	OutPayloads.Append(MoveTemp(Payloads));
 }
+
+#if UE_TASK_TIMING_ENABLE
+void FD3D12CommandContext::AddFlipRequest(TSharedRef<FD3D12FlipRequest> FlipRequest)
+{
+	if (IsPendingCommands())
+	{
+		CloseCommandList();
+	}
+
+	GetPayload(EPhase::Signal)->FlipRequest = MoveTemp(FlipRequest);
+}
+#endif
 
 ERHIPipeline FD3D12ContextCommon::GetRHIPipeline() const
 {

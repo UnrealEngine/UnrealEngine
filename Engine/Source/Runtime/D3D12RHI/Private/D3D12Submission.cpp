@@ -86,6 +86,7 @@ public:
 	FD3D12Thread(TCHAR const* Name, EThreadPriority Priority, FD3D12DynamicRHI* RHI, FQueueFunc QueueFunc)
 		: RHI(RHI)
 		, QueueFunc(QueueFunc)
+		, Name(Name)
 		, Event(CreateEvent(nullptr, false, false, nullptr))
 		, Thread(FRunnableThread::Create(this, Name, 0, Priority))
 	{}
@@ -119,6 +120,10 @@ public:
 private:
 	virtual uint32 Run() override
 	{
+	#if UE_TASK_TIMING_ENABLE
+		UE::Tasks::Timing::DeclareThreadStage(UE::Tasks::Timing::EStageKind::CpuThread, Name);
+	#endif
+
 		while (!bExit)
 		{
 			// Process the queue until no more progress is made
@@ -137,6 +142,9 @@ private:
 
 	FD3D12DynamicRHI* RHI;
 	FQueueFunc QueueFunc;
+
+	TCHAR const* const Name;
+
 	bool bExit = false;
 
 public:
@@ -150,6 +158,13 @@ private:
 
 void FD3D12DynamicRHI::InitializeSubmissionPipe()
 {
+#if UE_TASK_TIMING_ENABLE
+	if (ShouldTrackFlips())
+	{
+		FrameTimingThread = new FD3D12FrameTimingThread;
+	}
+#endif
+
 	if (FPlatformProcess::SupportsMultithreading())
 	{
 #if D3D12_USE_INTERRUPT_THREAD
@@ -205,6 +220,11 @@ void FD3D12DynamicRHI::ShutdownSubmissionPipe()
 		ProcessInterruptQueueUntil(EopTask);
 		EopTask = nullptr;
 	}
+
+#if UE_TASK_TIMING_ENABLE
+	delete FrameTimingThread;
+	FrameTimingThread = nullptr;
+#endif
 }
 
 // A finalized set of command payloads. This type is used to implement the RHI command list submission API.
@@ -298,9 +318,41 @@ void FD3D12DynamicRHI::SubmitCommands(TConstArrayView<FD3D12FinalizedCommands*> 
 
 void FD3D12DynamicRHI::SubmitPayloads(TArray<FD3D12Payload*>&& Payloads)
 {
-	if (Payloads.Num())
+	bool bHasSubmissions = false;
+	TStaticArray<FD3D12PayloadGroup*, GD3D12MaxNumQueues> QueueGroups { InPlace, nullptr };
+
+	for (FD3D12Payload* Payload : Payloads)
 	{
-		PendingPayloadsForSubmission.Enqueue(new TArray<FD3D12Payload*>(MoveTemp(Payloads)));
+	#if UE_TASK_TIMING_ENABLE
+		if (TSharedPtr<FD3D12FlipRequest>& FlipRequest = Payload->FlipRequest)
+		{
+			FlipRequest->FlipCount = FlipRequest->FlipState->NextFlipCount++;
+			FlipRequestsThisTimingFrame.Add(FlipRequest.ToSharedRef());
+		}
+	#endif
+
+		FD3D12PayloadGroup*& Group = QueueGroups[Payload->Queue.GlobalQueueIndex];
+		if (!Group)
+		{
+			Group = new FD3D12PayloadGroup(Payload->Queue);
+		}
+
+		Group->Add(Payload);
+		bHasSubmissions = true;
+	}
+
+	if (bHasSubmissions)
+	{
+		for (FD3D12PayloadGroup* Group : QueueGroups)
+		{
+			if (Group)
+			{
+			#if UE_TASK_TIMING_ENABLE
+				UE::Tasks::Timing::LaunchTask(Group->SubmissionHandle);
+			#endif
+				Group->Queue.PendingSubmission.Enqueue(Group);
+			}
+		}
 	}
 
 	if (SubmissionThread)
@@ -352,35 +404,21 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 
 	FProcessResult Result;
 
-	auto FlushPayloads = [&PayloadsToHandDown, &Result, DynamicRHI = this](int32 MinPayloadsToFlush = 1)
+	auto FlushPayloads = [&PayloadsToHandDown, &Result, DynamicRHI = this](FD3D12PayloadGroup& Group, int32 MinPayloadsToFlush = 1)
 	{
 		if (PayloadsToHandDown.Num() >= MinPayloadsToFlush)
 		{
 			Result.Status |= EQueueStatus::Processed;
-			DynamicRHI->FlushBatchedPayloads(PayloadsToHandDown);
+			DynamicRHI->FlushBatchedPayloads(PayloadsToHandDown, Group);
 		}
 	};
 
 	bool bProgress;
-	bool bKickInterruptThread = false;
 
 	do
 	{
 		bProgress = false;
 		EnumRemoveFlags(Result.Status, EQueueStatus::Pending);
-
-		// Push all pending payloads into the ordered per-device, per-pipe pending queues
-		{
-			TArray<FD3D12Payload*>* Array;
-			while (PendingPayloadsForSubmission.Dequeue(Array))
-			{
-				for (FD3D12Payload* Payload : *Array)
-				{
-					Payload->Queue.PendingSubmission.Enqueue(Payload);
-				}
-				delete Array;
-			}
-		}
 
 		//
 		// Fence values for FD3D12SyncPoint are determined on the submission thread,
@@ -396,14 +434,18 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 		// appropriate queue, to be processed the next time commands are submitted.
 		ForEachQueue([&](FD3D12Queue& CurrentQueue)
 		{
-			while (true)
+			while (FD3D12PayloadGroup** GroupPtr = CurrentQueue.PendingSubmission.Peek())
 			{
-				{
-					FD3D12Payload** PayloadPtr = CurrentQueue.PendingSubmission.Peek();
-					if (!PayloadPtr)
-						return;
+				FD3D12PayloadGroup* Group = *GroupPtr;
+				check(&Group->Queue == &CurrentQueue);
 
-					FD3D12Payload* Payload = *PayloadPtr;
+			#if UE_TASK_TIMING_ENABLE
+				UE::Tasks::Timing::StartTask(Group->SubmissionHandle);
+			#endif
+
+				while (Group->Index < Group->Num())
+				{
+					FD3D12Payload* Payload = (*Group)[Group->Index];
 
 					// Accumulate the list of fences to await, and their maximum values
 					while (Payload->SyncPointsToWait.Index < Payload->SyncPointsToWait.Num())
@@ -418,13 +460,16 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 							// further work is submitted, which may contain the sync point we need.
 							Result.Status |= EQueueStatus::Pending;
 							IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12::SubmitYieldOnUnresolvedSyncPoint(CurrentQueue, Payload, SyncPoint));
+
+							FlushPayloads(*Group);
+
+						#if UE_TASK_TIMING_ENABLE
+							UE::Tasks::Timing::PauseTask(Group->SubmissionHandle);
+						#endif
 							return;
 						}
 
-						Payload->AddQueueFenceWait(
-							SyncPoint->ResolvedFence->Fence,
-							SyncPoint->ResolvedFence->Value
-						);
+						Payload->AddQueueFenceWait(*SyncPoint->ResolvedFence);
 
 						Payload->SyncPointsToWait.Index++;
 						bProgress = true;
@@ -441,39 +486,43 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 							// further work is submitted, which may contain the fence we need.
 							Result.Status |= EQueueStatus::Pending;
 							IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12::SubmitYieldOnUnresolvedManualFence(CurrentQueue, Payload, ManualFence.Fence, ManualFence.Value));
+
+							FlushPayloads(*Group);
+
+						#if UE_TASK_TIMING_ENABLE
+							UE::Tasks::Timing::PauseTask(Group->SubmissionHandle);
+						#endif
 							return;
 						}
 
 						Payload->ManualFencesToWait.Index++;
 						bProgress = true;
 					}
-				
+
 					// All necessary sync points have been resolved.
 					Payload->SyncPointsToWait = {};
-					CurrentQueue.PendingSubmission.Dequeue();
+					Group->Index++;
 					bProgress = true;
 
 					check(!CurrentQueue.PayloadToSubmit);
 					CurrentQueue.PayloadToSubmit = Payload;
 					Result.Status |= EQueueStatus::Processed;
-					bKickInterruptThread = true;
+
+					CurrentQueue.FinalizePayload(false, *Group, PayloadsToHandDown);
+					FlushPayloads(*Group, FD3D12Queue::MaxBatchedPayloads);
 				}
 
-				FlushPayloads(FD3D12Queue::MaxBatchedPayloads);
+				FlushPayloads(*Group);
 
-				// Now submit the original payload
-				CurrentQueue.FinalizePayload(false, PayloadsToHandDown);
-				FlushPayloads(FD3D12Queue::MaxBatchedPayloads);
+			#if UE_TASK_TIMING_ENABLE
+				UE::Tasks::Timing::EndTask(Group->SubmissionHandle);
+			#endif
+
+				CurrentQueue.PendingSubmission.Dequeue();
+				delete Group;
 			}
 		});
 	} while (bProgress);
-
-	FlushPayloads();
-
-	if (InterruptThread && bKickInterruptThread)
-	{
-		InterruptThread->Kick();
-	}
 
 #if ENABLE_RESIDENCY_MANAGEMENT
 	if (D3D12UseResidencyTracker())
@@ -492,7 +541,7 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 	return Result;
 }
 
-uint64 FD3D12Queue::FinalizePayload(bool bRequiresSignal, FPayloadArray& PayloadsToHandDown)
+uint64 FD3D12Queue::FinalizePayload(bool bRequiresSignal, FD3D12PayloadGroup& Group, FPayloadArray& PayloadsToHandDown)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ExecuteCommandList);
 	LLM_SCOPE_BYNAME(TEXT("RHIMisc/ExecuteCommandLists"));
@@ -504,12 +553,88 @@ uint64 FD3D12Queue::FinalizePayload(bool bRequiresSignal, FPayloadArray& Payload
 	// The interrupt thread uses this to determine when work has completed.
 	uint64 NextCompletionValue = Fence.NextCompletionValue;
 
+#if UE_TASK_TIMING_ENABLE
+	// Zero for an untracked group, which belongs to no frame and so finds no node.
+	const uint64 FrameSerial = Group.SubmissionHandle.GetFrameSerial();
+
+	if (StageId != UE::Tasks::Timing::NoStage)
+	{
+		auto CreateNode = [&]()
+		{
+			UE::Tasks::Timing::FNodeHandle Node = UE::Tasks::Timing::CreateNode(Group.SubmissionHandle, StageId);
+			UE::Tasks::Timing::AddPrerequisite(Node, GetLastFinalizedNode(FrameSerial));
+
+			PayloadToSubmit->GPUNodes.Add(Node);
+			SetLastFinalizedNode(Node);
+		};
+
+		// Hold the incoming edge for each queue we must wait on until this queue's next GPU node,
+		// along with the waits that queue had itself issued ahead of the signal, and no GPU node of its own covers yet.
+		for (FD3D12Payload::FQueueFence& QueueFence : PayloadToSubmit->QueueFencesToWait)
+		{
+			HoldAwait({ QueueFence.Fence.OwnerQueue->GlobalQueueIndex, QueueFence.Value, QueueFence.Node });
+
+			for (FD3D12AwaitedNode const& Held : QueueFence.HeldAwaits)
+			{
+				HoldAwait(Held);
+			}
+		}
+
+		// Only command lists carry timestamps and only tracked groups belong to a frame, so any other payload mints no node.
+		// Its waits stay held for the next payload that does.
+		if (Group.SubmissionHandle && PayloadToSubmit->CommandListsToExecute.Num())
+		{
+			CreateNode();
+
+			for (FD3D12AwaitedNode& Pending : PendingAwaits)
+			{
+				UE::Tasks::Timing::AddPrerequisite(PayloadToSubmit->GPUNodes[0], Pending.Node);
+				Pending = {};
+			}
+
+			for (FD3D12CommandList* CommandList : PayloadToSubmit->CommandListsToExecute)
+			{
+				// Idle timestamps come in pairs (begin/end).
+				check((CommandList->State.NumIdleTimestamps & 1) == 0);
+				int32 NumIdleRegions = CommandList->State.NumIdleTimestamps / 2;
+
+				for (int32 Index = 0; Index < NumIdleRegions; ++Index)
+				{
+					CreateNode();
+				}
+			}
+		}
+
+		PayloadToSubmit->CompletionNode = GetLastFinalizedNode(FrameSerial);
+
+		// Waits still held were issued ahead of this payload's signal but hang on no GPU node yet. Empty whenever the payload minted nodes.
+		for (FD3D12AwaitedNode const& Pending : PendingAwaits)
+		{
+			if (Pending.Node)
+			{
+				PayloadToSubmit->HeldAwaits.Add(Pending);
+			}
+		}
+
+		if (PayloadToSubmit->FlipRequest)
+		{
+			PayloadToSubmit->FlipRequest->GPUCompleteHandle = GetLastFinalizedNode(FrameSerial);
+			PayloadToSubmit->FlipRequest->HeldAwaits = PayloadToSubmit->HeldAwaits;
+		}
+	}
+#endif
+
 	// Set the fence/value pair into any sync points we need to signal.
 	for (FD3D12SyncPointRef& SyncPoint : PayloadToSubmit->SyncPointsToSignal)
 	{
 		check(!SyncPoint->ResolvedFence.IsSet());
 		IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12::SubmitResolveSyncPoint(*this, PayloadToSubmit, SyncPoint, Fence.NextCompletionValue));
-		SyncPoint->ResolvedFence.Emplace(Fence, NextCompletionValue);
+		SyncPoint->ResolvedFence.Emplace(Fence, NextCompletionValue
+	#if UE_TASK_TIMING_ENABLE
+			, GetLastFinalizedNode(FrameSerial)
+			, PayloadToSubmit->HeldAwaits
+	#endif
+		);
 	}
 
 	PayloadToSubmit->CompletionFenceValue = NextCompletionValue;
@@ -563,7 +688,7 @@ void FD3D12DynamicRHI::UpdateReservedResources(FD3D12Payload* Payload)
 	}
 }
 
-void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& PayloadsToSubmit)
+void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& PayloadsToSubmit, FD3D12PayloadGroup& Group)
 {
 	uint32 FirstPayload = 0, LastPayload = 0;
 
@@ -572,16 +697,16 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 		FD3D12Queue& Queue = Payload->Queue;
 
 		// Wait for queue fences
-		for (auto& [LocalFence, Value] : Payload->QueueFencesToWait)
+		for (FD3D12PayloadBase::FQueueFence const& QueueFence : Payload->QueueFencesToWait)
 		{
 			Payload->EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FWaitFence>(
 				  FPlatformTime::Cycles64()
-				, Value
-				, LocalFence.OwnerQueue->GetProfilerQueue()
+				, QueueFence.Value
+				, QueueFence.Fence.OwnerQueue->GetProfilerQueue()
 			);
 
-			IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12::SubmitWaitQueueFence(Payload, Queue, *LocalFence.OwnerQueue, Value));
-			VERIFYD3D12RESULT(Queue.D3DCommandQueue->Wait(LocalFence.D3DFence, Value));
+			IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12::SubmitWaitQueueFence(Payload, Queue, *QueueFence.Fence.OwnerQueue, QueueFence.Value));
+			VERIFYD3D12RESULT(Queue.D3DCommandQueue->Wait(QueueFence.Fence.D3DFence, QueueFence.Value));
 		}
 
 		// Wait for manual fences
@@ -637,6 +762,23 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 
 		const int32 MaxBatchSize = GetMaxExecuteBatchSize(Queue.QueueType);
 		const int32 NumCommandLists = D3DCommandLists.Num();
+
+	#if UE_TASK_TIMING_ENABLE
+		// The GPU work in this batch hangs off the half of the group's node that ends here: one split per batch.
+		UE::Tasks::Timing::FNodeHandle const SubmissionNode = Group.SubmissionHandle;
+		UE::Tasks::Timing::SplitTask(Group.SubmissionHandle);
+
+		for (uint32 Index = FirstPayload; Index < LastPayload; ++Index)
+		{
+			FD3D12Payload& Payload = *PayloadsToSubmit[Index];
+
+			Payload.SubmissionNode = SubmissionNode;
+			if (!Payload.GPUNodes.IsEmpty())
+			{
+				UE::Tasks::Timing::AddPrerequisite(Payload.GPUNodes[0], SubmissionNode);
+			}
+		}
+	#endif
 
 		for (int32 DispatchNum, Offset = 0; Offset < NumCommandLists; Offset += DispatchNum)
 		{
@@ -799,20 +941,37 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 	}
 
 	PayloadsToSubmit.Reset();	
+
+	if (InterruptThread)
+	{
+		InterruptThread->Kick();
+	}
 }
 
-void FD3D12PayloadBase::AddQueueFenceWait(FD3D12Fence& InFence, uint64 InValue)
+void FD3D12PayloadBase::AddQueueFenceWait(FD3D12ResolvedFence const& ResolvedFence)
 {
-	for (auto& [Fence, Value] : QueueFencesToWait)
+	for (FQueueFence& QueueFence : QueueFencesToWait)
 	{
-		if (&Fence == &InFence)
+		if (&QueueFence.Fence == &ResolvedFence.Fence)
 		{
-			Value = FMath::Max(Value, InValue);
+			if (ResolvedFence.Value > QueueFence.Value)
+			{
+				QueueFence.Value = ResolvedFence.Value;
+			#if UE_TASK_TIMING_ENABLE
+				QueueFence.Node = ResolvedFence.Node;
+				QueueFence.HeldAwaits = ResolvedFence.HeldAwaits;
+			#endif
+			}
 			return;
 		}
 	}
 
-	QueueFencesToWait.Add({ InFence, InValue });
+	QueueFencesToWait.Add({ ResolvedFence.Fence, ResolvedFence.Value
+	#if UE_TASK_TIMING_ENABLE
+		, ResolvedFence.Node
+		, ResolvedFence.HeldAwaits
+	#endif
+	});
 }
 
 UE_TRACE_EVENT_BEGIN(Cpu, SyncPoint_Wait, NoSync)
@@ -1065,6 +1224,29 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessInterruptQueue()
 
 			IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12::InterruptQueueFenceSignaled(CurrentQueue, Payload, CompletedFenceValue, LastSignaledFenceValue));
 
+		#if UE_TASK_TIMING_ENABLE
+			UE::Tasks::Timing::FNodeHandle InterruptNode = UE::Tasks::Timing::CreateNode(Payload->SubmissionNode);
+			UE::Tasks::Timing::StartTask(InterruptNode);
+
+			// The completion node also links a payload without GPU work of its own (e.g. an end-of-pipe signal) to the GPU work its fence waited for.
+			UE::Tasks::Timing::AddPrerequisite(InterruptNode, Payload->SubmissionNode);
+			UE::Tasks::Timing::AddPrerequisite(InterruptNode, Payload->CompletionNode);
+
+			for (FD3D12AwaitedNode const& Held : Payload->HeldAwaits)
+			{
+				UE::Tasks::Timing::AddPrerequisite(InterruptNode, Held.Node);
+			}
+
+			ON_SCOPE_EXIT
+			{
+				UE::Tasks::Timing::EndTask(InterruptNode);
+			};
+
+			bool bFirst = true;
+			TOptional<uint64> LastTime;
+			int32 NodeIndex = 0;
+		#endif
+
 			for (FD3D12QueryHeapSegment& Segment : Payload->QuerySegments)
 			{
 				uint32        IndexBase  = 0;
@@ -1130,7 +1312,9 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessInterruptQueue()
 						break;
 
 					case ED3D12QueryType::ProfilerTimestampTOP:
+					case ED3D12QueryType::ProfilerTimestampTOP_Idle:
 					case ED3D12QueryType::ProfilerTimestampBOP:
+					case ED3D12QueryType::ProfilerTimestampBOP_Idle:
 						{
 							// Convert from GPU timestamp to CPU timestamp (relative to FPlatformTime::Cycles64())
 							check(Target);
@@ -1146,11 +1330,55 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessInterruptQueue()
 							uint64 CPUDelta = (GPUDelta * CurrentQueue.Timing->CPUFrequency) / CurrentQueue.Timing->GPUFrequency;
 
 							Value = CPUDelta + CurrentQueue.Timing->CPUTimestamp;
+
+						#if UE_TASK_TIMING_ENABLE
+							if (!Payload->GPUNodes.IsEmpty())
+							{
+								check(NodeIndex < Payload->GPUNodes.Num());
+
+								switch (Query.Type)
+								{
+								case ED3D12QueryType::ProfilerTimestampTOP:
+									if (bFirst)
+									{
+										UE::Tasks::Timing::SetStartTime(Payload->GPUNodes[NodeIndex], CurrentQueue.ClampTimestamp(Value));
+										bFirst = false;
+									}
+									break;
+
+								case ED3D12QueryType::ProfilerTimestampBOP_Idle:
+									UE::Tasks::Timing::SetEndTime(Payload->GPUNodes[NodeIndex++], CurrentQueue.ClampTimestamp(Value));
+									break;
+
+								case ED3D12QueryType::ProfilerTimestampTOP_Idle:
+									UE::Tasks::Timing::SetStartTime(Payload->GPUNodes[NodeIndex], CurrentQueue.ClampTimestamp(Value));
+									break;
+
+								case ED3D12QueryType::ProfilerTimestampBOP:
+									LastTime = Value;
+									break;
+								}
+							}
+						#endif
 						}
 						break;
 					}
 				}
 			}
+
+		#if UE_TASK_TIMING_ENABLE
+			if (!Payload->GPUNodes.IsEmpty())
+			{
+				// Every command list opens with a TOP, closes with a BOP, and resolves both into its own payload. A node left untimed would read as an enormous gap in the slack.
+				check(!bFirst && LastTime.IsSet());
+				check(NodeIndex == Payload->GPUNodes.Num() - 1);
+
+				if (LastTime.IsSet())
+				{
+					UE::Tasks::Timing::SetEndTime(Payload->GPUNodes.Last(), CurrentQueue.ClampTimestamp(*LastTime));
+				}
+			}
+		#endif
 
 			if (!Payload->EventStream.IsEmpty())
 			{

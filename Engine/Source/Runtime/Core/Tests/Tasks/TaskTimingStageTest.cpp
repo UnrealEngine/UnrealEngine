@@ -1793,10 +1793,9 @@ namespace UE::TaskTimingStageTests
 
 	// A decode holds another thread's blocks by raw pointer, so a writer lapping the ring onto that slot must not recycle them mid-walk.
 	// Which side wins the race varies and both are correct, so this soaks the collision and looks for a desync.
-	TEST_CASE_NAMED(FTaskTimingStageRecycle, "System::Core::Tasks::TimingStages::DecodeSurvivesRingRecycle", "[.][ApplicationContextMask][EngineFilter]")
+	// A second writer evicts its own list of the same frame while the walk is still under way, which must not run the walk from one list into the other.
+	static void SoakRingRecycle(int32 NumWriters)
 	{
-		if (!CanRunTimingTests()) { return; }
-
 		// The ring's depth is private to the encoder, so this is the distance that guarantees the collision rather than the depth itself.
 		constexpr uint64 RecycleDistance = 16;
 		constexpr int32  NumIterations   = 48;
@@ -1840,7 +1839,14 @@ namespace UE::TaskTimingStageTests
 			}
 		});
 
-		auto FillFrame = [](uint64 FrameCounter, int32 NumNodes)
+		// One for the whole soak: a virtual thread's slot is never recycled.
+		TOptional<Testing::FVirtualThread> SecondWriter;
+		if (NumWriters > 1)
+		{
+			SecondWriter.Emplace();
+		}
+
+		auto FillFrame = [&SecondWriter](uint64 FrameCounter, int32 NumNodes)
 		{
 			StartFrame(FrameCounter);
 
@@ -1849,15 +1855,25 @@ namespace UE::TaskTimingStageTests
 			LaunchTask(Root, T0 + 10);
 			StartTask(Root, T0 + 20);
 
-			for (int32 At = 0; At < NumNodes; ++At)
+			auto Fill = [&Root, T0, NumNodes]()
 			{
-				FNodeHandle Node = CreateNode(Root);
-				SetStartTime(Node, T0 + 30);
-				SetEndTime(Node, T0 + 40);
-				AddPrerequisite(Node, Root);
-			}
+				for (int32 At = 0; At < NumNodes; ++At)
+				{
+					FNodeHandle Node = CreateNode(Root);
+					SetStartTime(Node, T0 + 30);
+					SetEndTime(Node, T0 + 40);
+					AddPrerequisite(Node, Root);
+				}
+			};
 
+			Fill();
 			EndTask(Root, T0 + 50);
+
+			if (SecondWriter)
+			{
+				Testing::FVirtualThreadScope Scope(*SecondWriter);
+				Fill();
+			}
 		};
 
 		int32 NumCaptured   = 0;
@@ -1887,8 +1903,8 @@ namespace UE::TaskTimingStageTests
 
 			NumDesyncs += (DesyncSlot != INDEX_NONE) ? 1 : 0;
 
-			// Only meaningful when the walk won the race; if the eviction won, this thread was dropped from the frame.
-			if (bWalked && NumDecoded >= NumFatNodes)
+			// Only meaningful when the walk won the race for every writer; where an eviction won, that thread was dropped from the frame.
+			if (bWalked && NumDecoded >= NumWriters * NumFatNodes)
 			{
 				++NumCaptured;
 				NumIncomplete += bComplete ? 0 : 1;
@@ -1904,6 +1920,105 @@ namespace UE::TaskTimingStageTests
 
 		// Otherwise the eviction won every time and the test proved nothing.
 		CHECK(NumCaptured > 0);
+	}
+
+	TEST_CASE_NAMED(FTaskTimingStageRecycle, "System::Core::Tasks::TimingStages::DecodeSurvivesRingRecycle", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		if (!CanRunTimingTests()) { return; }
+
+		SoakRingRecycle(1);
+	}
+
+	TEST_CASE_NAMED(FTaskTimingStageRecycleTwoWriters, "System::Core::Tasks::TimingStages::DecodeSurvivesRingRecycleByTwoWriters", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		if (!CanRunTimingTests()) { return; }
+
+		SoakRingRecycle(2);
+	}
+
+	// Once the frame a ring's depth newer opens, each thread takes the old frame's slot over as it first writes to the new one, the game thread first.
+	// A decode must then refuse the frame: the threads that have not moved yet still name nodes on the ones that have.
+	TEST_CASE_NAMED(FTaskTimingStageLapped, "System::Core::Tasks::TimingStages::DecodeRejectsLappedFrame", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		if (!CanRunTimingTests()) { return; }
+
+		const uint64 Frame = GTestFrame;
+		GTestFrame += FrameRingDepth + 1;
+
+		StartFrame(Frame);
+		const uint64 T0 = FPlatformTime::Cycles64();
+
+		// Minted on the game thread, so the lap takes its node over while the worker's start still names it.
+		FNodeHandle Task;
+		LaunchTask(Task, T0 + 10);
+
+		Testing::FVirtualThread Worker;
+		{
+			Testing::FVirtualThreadScope Scope(Worker);
+			StartTask(Task, T0 + 100);
+			EndTask(Task, T0 + 200);
+		}
+
+		// One frame short of the ring, every thread still holds the frame.
+		for (uint64 Ahead = 1; Ahead < FrameRingDepth; ++Ahead)
+		{
+			StartFrame(Frame + Ahead);
+		}
+
+		FDecodedFrame Decoded;
+		REQUIRE(DecodeFrame(Frame + 1, Decoded));
+		CHECK(Decoded.bComplete);
+		CHECK(Decoded.Resolve(Task) != INDEX_NONE);
+		CHECK(Decoded.RootNode != INDEX_NONE);
+
+		// Lands on the frame's slot, taking the game thread's stream over; the worker's has not moved.
+		StartFrame(Frame + FrameRingDepth);
+
+		CHECK(!DecodeFrame(Frame + 1, Decoded));
+		CHECK(!Decoded.bComplete);
+	}
+
+	// A thread can start work inside a task the frame cannot resolve: one minted past an overflowed index space, or by a thread missing from the capture.
+	// The replay keeps that task as a placeholder on the thread's stack, so the nested start must not index it.
+	TEST_CASE_NAMED(FTaskTimingStageNestedUnderUnresolved, "System::Core::Tasks::TimingStages::NestedStartUnderUnresolvedTask", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		if (!CanRunTimingTests()) { return; }
+
+		const uint64 Frame = GTestFrame++;
+		StartFrame(Frame);
+		const uint64 T0 = FPlatformTime::Cycles64();
+
+		FNodeHandle Inner;
+		LaunchTask(Inner, T0 + 10);
+
+		// The reserved slot belongs to no thread, so this names a node of the frame that resolves to nothing, as an overflowed thread's mint does.
+		FNodeHandle Outer(Frame + 1, FNodeHandle::ReservedSlot, 0);
+
+		Testing::FVirtualThread Worker;
+		{
+			Testing::FVirtualThreadScope Scope(Worker);
+			StartTask(Outer, T0 + 100);
+			StartTask(Inner, T0 + 200);
+			EndTask(Inner, T0 + 300);
+
+			// Ending Inner resumed Outer into a continuation minted on this thread, which does resolve.
+			EndTask(Outer, T0 + 400);
+		}
+
+		FDecodedFrame Decoded;
+		REQUIRE(DecodeFrame(Frame + 1, Decoded));
+		CHECK(Decoded.DesyncSlot == INDEX_NONE);
+
+		const int32 InnerNode = Decoded.Resolve(Inner);
+		REQUIRE(InnerNode != INDEX_NONE);
+		CHECK(Decoded.StartCycles[InnerNode] == T0 + 200);
+		CHECK(Decoded.EndCycles[InnerNode] == T0 + 300);
+
+		const int32 ResumeNode = Decoded.Resolve(Outer);
+		REQUIRE(ResumeNode != INDEX_NONE);
+		CHECK(Decoded.StartCycles[ResumeNode] == T0 + 300);
+		CHECK(Decoded.EndCycles[ResumeNode] == T0 + 400);
+		CHECK(Decoded.GetPrerequisites(ResumeNode).Contains(uint32(InnerNode)));
 	}
 
 	static void WaitCompleted(FTask const& Task)
