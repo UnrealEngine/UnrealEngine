@@ -6,6 +6,19 @@
 =============================================================================*/
 
 #include "Common.ush"
+
+// BCn encoder quality. RVT_BCN_QUALITY is either the level (0-2) or RVT_BCN_QUALITY_DYNAMIC to read it from a uniform.
+#ifndef RVT_BCN_QUALITY
+#define RVT_BCN_QUALITY 0
+#endif
+
+#if defined(RVT_BCN_QUALITY_DYNAMIC) && RVT_BCN_QUALITY == RVT_BCN_QUALITY_DYNAMIC
+uint BCnCompressQuality;
+#define BCN_COMPRESS_QUALITY BCnCompressQuality
+#else
+#define BCN_COMPRESS_QUALITY RVT_BCN_QUALITY
+#endif
+
 #include "BlockCompressionCommon.ush"
 #include "BCCompressionCommon.ush"
 #include "ASTCCompressionCommon.ush"

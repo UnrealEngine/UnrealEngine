@@ -17,8 +17,8 @@
 // A bit slower, but higher quality compression (affects BC7 only as of this writing)
 #define LEAST_SQUARES_ENDPOINT_OPTIMIZATION 1
 
-#ifndef NEW_BCN_DEFAULT_QUALITY
-#define NEW_BCN_DEFAULT_QUALITY 0 // 0=Lower 1=Medium 2=Highest (all three are better than old, though)
+#ifndef BCN_COMPRESS_QUALITY
+#define BCN_COMPRESS_QUALITY 0 // Quality used by the CompressBC*Block wrappers: 0=Low 1=Medium 2=High
 #endif
 
 // Convert RGB linear color to YCoCG, leaving Co/Cg in [-0.5,0.5].
@@ -41,12 +41,11 @@ float3 RGB2YCoCg(float3 RGB)
 	return float3(Y, Co, Cg);
 }
 
-// New BCn compressors.
+// BCn compressors.
 //
-// The "low" (0) quality mode of these is usually slightly slower than the old encoders,
-// but delivers _much_ higher (and more consistent) quality. It also adds higher-quality
-// modes that spend around 15%-20% (quality 1) to 30-35% (quality 2) more compute time
-// and improve results further.
+// These come in three quality levels. The higher-quality modes spend around 15%-20%
+// (quality 1) to 30-35% (quality 2) more compute time than quality 0 and improve
+// results further.
 //
 // The approach taken here is pretty standard:
 //
@@ -946,12 +945,12 @@ uint4 BC3YCoCgCompressBlock(in float3 BlockRGB[16], uint Quality)
 	return Encoded;
 }
 
-// ---- Wrappers for the new encoders to support the old interface without quality settings
+// ---- Wrappers that use BCN_COMPRESS_QUALITY, for callers that don't pass a quality level
 
 // Compress a BC1 block
 uint2 CompressBC1Block( in float3 Block[16] )
 {
-	return BC1CompressBlock(Block, NEW_BCN_DEFAULT_QUALITY);
+	return BC1CompressBlock(Block, BCN_COMPRESS_QUALITY);
 }
 
 // Compress a BC1 block that will be sampled as sRGB
@@ -972,7 +971,7 @@ uint2 CompressBC1Block_SRGB( in float3 Block[16] )
 // Compress a BC4 block
 uint2 CompressBC4Block( in float Block[16] )
 {
-	return BC4CompressBlock(Block, NEW_BCN_DEFAULT_QUALITY);
+	return BC4CompressBlock(Block, BCN_COMPRESS_QUALITY);
 }
 
 // Compress a BC3 block
@@ -997,7 +996,7 @@ uint4 CompressBC5Block( in float BlockU[16], in float BlockV[16] )
 // Convert a linear RGB block to YCoCg and compress a BC3 block 
 uint4 CompressBC3BlockYCoCg(in float3 Block[16])
 {
-	return BC3YCoCgCompressBlock(Block, NEW_BCN_DEFAULT_QUALITY);
+	return BC3YCoCgCompressBlock(Block, BCN_COMPRESS_QUALITY);
 }
 
 // ---- BC6H

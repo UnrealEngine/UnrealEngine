@@ -34,6 +34,8 @@ public:
 	class FCompressionFormatDim : SHADER_PERMUTATION_INT("COMPRESSION_FORMAT", 7);
 	using FPermutationDomain = TShaderPermutationDomain<FSourceTextureSelector, FDestSrgb, FCompressionFormatDim>;
 
+	static void ModifyCompilationEnvironment(FGlobalShaderPermutationParameters const& Parameters, FShaderCompilerEnvironment& OutEnvironment);
+
 	/** Get index to use for FCompressionFormatDim. */
 	static int32 GetCompressionPermutation(EPixelFormat InFormat)
 	{

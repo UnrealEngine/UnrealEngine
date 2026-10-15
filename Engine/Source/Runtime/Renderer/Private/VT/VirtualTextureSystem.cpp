@@ -293,6 +293,11 @@ FVirtualTextureSystem& FVirtualTextureSystem::Get()
 	return *GVirtualTextureSystem;
 }
 
+bool FVirtualTextureSystem::IsInitialized()
+{
+	return GVirtualTextureSystem != nullptr;
+}
+
 FVirtualTextureSystem::FVirtualTextureSystem()
 	: Frame(1024u) // Need to start on a high enough value that we'll be able to allocate pages
 	, bFlushCaches(false)

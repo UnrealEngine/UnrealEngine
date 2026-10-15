@@ -23,6 +23,9 @@ void FShaderPlatformConfig::FPlatformConfig::SetDefaultValues()
 	bEnableNaniteBindlessRasterization = false;
 	bEnableNaniteBindlessPixelProgrammable = false;
 	MaxVaryingComponents = 0;
+	bRuntimeVirtualTextureCompressDynamicQuality = false;
+	RuntimeVirtualTextureCompressQuality = 0;
+	VirtualTextureAdapterCompressQuality = 2;
 }
 
 static void SetupBindlessConfiguration(EShaderPlatform ShaderPlatform, FStringView InString, ERHIBindlessConfiguration& OutBindlessConfiguration)
@@ -77,6 +80,13 @@ void FShaderPlatformConfig::FPlatformConfig::InitializeProperties(const FConfigS
 		UE_LOGF(LogRHI, Warning, "[ShaderPlatformConfig %ls] sets MaxVaryingComponents=%u but its shader compiler does not count varyings, the setting is ignored.", *FDataDrivenShaderPlatformInfo::GetName(this->ShaderPlatform).ToString(), MaxVaryingComponents);
 	}
 	GET_CONFIG_BINDLESS_CONFIGURATION(BindlessConfiguration);
+
+	// Realtime BCn encoders have quality levels 0-2.
+	GET_CONFIG_BOOL(bRuntimeVirtualTextureCompressDynamicQuality);
+	GET_CONFIG_UINT(RuntimeVirtualTextureCompressQuality);
+	RuntimeVirtualTextureCompressQuality = FMath::Min(RuntimeVirtualTextureCompressQuality, 2u);
+	GET_CONFIG_UINT(VirtualTextureAdapterCompressQuality);
+	VirtualTextureAdapterCompressQuality = FMath::Min(VirtualTextureAdapterCompressQuality, 2u);
 
 	// These Nanite Bindless Shading/Rasterization settings should only be set when Bindless is enabled.
 	if (IsBindlessEnabledForAnyGraphics(BindlessConfiguration))

@@ -124,6 +124,7 @@ public:
 	static void Initialize();
 	static void Shutdown();
 	static FVirtualTextureSystem& Get();
+	static bool IsInitialized();
 
 	uint32 GetFrame() const { return Frame; }
 
