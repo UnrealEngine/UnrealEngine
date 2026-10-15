@@ -489,6 +489,13 @@ bool UAnimationAsset::ReplaceSkeleton(USkeleton* NewSkeleton, bool bConvertSpace
 		//Firstly need to remap
 		for (UAnimationAsset* AnimAsset : AnimAssetsToReplace)
 		{
+			if (AnimAsset->GetOutermost()->HasAnyPackageFlags(PKG_Cooked))
+			{
+				// Skip over cooked assets as we cannot change them.
+				UE_LOGF(LogAnimation, Warning, "ReplaceSkeleton called on [%ls] but referenced asset [%ls] is cooked so it cannot be updated.", *GetPathNameSafe(this), *AnimAsset->GetPathName());
+				continue;
+			}
+			
 			//Make sure animation has finished loading before we start messing with it
 			AnimAsset->ConditionalPreload();
 			AnimAsset->ConditionalPostLoad();
