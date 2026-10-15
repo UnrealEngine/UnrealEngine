@@ -116,7 +116,7 @@ export void ApplyPerParticleSimpleCollisionFastFriction(uniform FVector4f Partic
 
 					const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
 
-					if(Penetration > InnerThickness)
+					if(InnerThickness > 0.0f && Penetration > InnerThickness)
 					{
 						const uniform int Mask = IMMask & lanemask();
 						if (Mask != 0)  // Do not call c++ when there is no work to do
@@ -211,7 +211,7 @@ export void ApplyPerParticleSimpleCollisionFastFriction(uniform FVector4f Partic
 
 					const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
 
-					if(Penetration > InnerThickness)
+					if(InnerThickness > 0.0f && Penetration > InnerThickness)
 					{
 						const uniform int Mask = IMMask & lanemask();
 						if (Mask != 0)  // Do not call c++ when there is no work to do
@@ -509,7 +509,7 @@ export void ApplyPerParticleSimpleCollisionNoFriction(uniform FVector4f Particle
 						}
 					}
 
-					if(Penetration > InnerThickness)
+					if(InnerThickness > 0.0f && Penetration > InnerThickness)
 					{
 						const uniform int Mask = IMMask & lanemask();
 						if (Mask != 0)  // Do not call c++ when there is no work to do
@@ -598,7 +598,7 @@ export void ApplyPerParticleSimpleCollisionNoFriction(uniform FVector4f Particle
 						}
 					}
 
-					if(Penetration > InnerThickness)
+					if(InnerThickness > 0.0f && Penetration > InnerThickness)
 					{
 						const uniform int Mask = IMMask & lanemask();
 						if (Mask != 0)  // Do not call c++ when there is no work to do

@@ -72,6 +72,8 @@ public:
 	 * Use an inner thickness that is about a few centimeters to start with, up to a quarter of your collider diameter for best results.
 	 * If the inner thickness is too large (e.g. more than half the collider's diameter), the CCD code path won't ever be activated.
 	 * This property can be used in conjunction with a weight map to selectively allow certain particles to use the extra calculations or to locally adjust the effect.
+	 * Only simple colliders (e.g., capsules, convexes, spheres, boxes) are affected, complex colliders are not.
+	 * Not supported when Use Planar Constraint For Simple Colliders is enabled with multiple iterations.
 	 * Set both the low and high values to 0 to disable.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Collision Properties", DisplayName = "Inner Collision Thickness (Experimental)", Meta = (UIMin = "0", UIMax = "10", ClampMin = "0", EditCondition = "bUseCCD == false"))
