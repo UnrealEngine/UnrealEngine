@@ -3,6 +3,8 @@
 using System;
 using System.Text.Json.Serialization;
 using EpicGames.UHT.Types;
+using EpicGames.UHT.Verse.Parsers;
+using EpicGames.UHT.Verse.Tables;
 
 namespace EpicGames.UHT.Verse.Types;
 
@@ -28,12 +30,32 @@ public sealed class UhtVerseSourceFile(UhtModule module, string path) : UhtSourc
 	public string ModuleRelativeFilePath { get; set; } = String.Empty;
 
 	/// <summary>
+	/// Root module common to the UE module
+	/// </summary>
+	[JsonIgnore]
+	public UhtVerseModulePart? RootModulePart { get; set; } = null;
+
+	/// <summary>
+	/// Package module where the script is located
+	/// </summary>
+	public UhtVerseModulePart? PackageModulePart { get; set; } = null;
+
+	/// <summary>
 	/// Read the contents of the verse file
 	/// </summary>
 	public override void Read()
 	{
 		base.Read();
 		Session.FilesRead.Increment();
+	}
+
+	/// <summary>
+	/// Parse the contents of the verse file.  The file must have been read.  Errors are added to the session.
+	/// </summary>
+	/// <param name="tables">Keyword and specifier tables.  If null, the default tables are used.</param>
+	public void Parse(UhtVerseTables? tables = null)
+	{
+		UhtVerseFileParser.Parse(this, tables);
 	}
 
 	/// <inheritdoc/>

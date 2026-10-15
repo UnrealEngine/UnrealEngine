@@ -2310,7 +2310,8 @@ namespace EpicGames.UHT.Utils
 					// Read the contents
 					verseSourceFile.Read();
 
-					// Parsing is not enabled ATM
+					// Parse the source
+					verseSourceFile.Parse(null);
 
 					// Notify the module we are done
 					verseSourceFile.Module.OnSourceParsed();

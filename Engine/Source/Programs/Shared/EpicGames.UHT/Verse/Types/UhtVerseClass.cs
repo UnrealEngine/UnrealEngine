@@ -1,0 +1,118 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace EpicGames.UHT.Verse.Types;
+
+/// <summary>
+/// Kind of class like definition
+/// </summary>
+public enum UhtVerseClassKind
+{
+
+	/// <summary>
+	/// class
+	/// </summary>
+	Class,
+
+	/// <summary>
+	/// struct
+	/// </summary>
+	Struct,
+
+	/// <summary>
+	/// interface
+	/// </summary>
+	Interface,
+
+	/// <summary>
+	/// union
+	/// </summary>
+	Union,
+}
+
+/// <summary>
+/// Verse class, struct, interface, or union definition
+/// </summary>
+/// <remarks>
+/// Construct a new class
+/// </remarks>
+/// <param name="outer">Containing type</param>
+/// <param name="name">Name of the class</param>
+/// <param name="lineNumber">Line number</param>
+/// <param name="classKind">Kind of class</param>
+public sealed class UhtVerseClass(UhtVerseType outer, string name, int lineNumber, UhtVerseClassKind classKind) : UhtVerseType(outer, name, lineNumber)
+{
+
+	/// <summary>
+	/// Kind of class
+	/// </summary>
+	public UhtVerseClassKind ClassKind { get; } = classKind;
+
+	/// <summary>
+	/// Specifiers on the class macro (class&lt;abstract&gt;)
+	/// </summary>
+	public List<UhtVerseSpecifier> MacroSpecifiers { get; } = [];
+
+	/// <summary>
+	/// Super class and interfaces (class(base, interface))
+	/// </summary>
+	public List<UhtVerseExpression> Bases { get; } = [];
+
+	/// <summary>
+	/// Type parameters of parametric types (name(t:type) := class)
+	/// </summary>
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "<Pending>")]
+	public List<UhtVerseParameter>? TypeParameters { get; set; } = null;
+
+	/// <summary>
+	/// Effects of the class constructor set by macro specifiers (struct&lt;computes&gt;)
+	/// </summary>
+	public UhtVerseEffects ConstructorEffects { get; set; } = UhtVerseEffects.None;
+
+	/// <summary>
+	/// Access level of the class constructor set by macro specifiers (class&lt;internal&gt;)
+	/// </summary>
+	public UhtVerseAccessLevel ConstructorAccessLevel { get; set; } = UhtVerseAccessLevel.Default;
+
+	/// <inheritdoc/>
+	public override UhtVerseTypeKind TypeKind => ClassKind switch
+	{
+		UhtVerseClassKind.Struct => UhtVerseTypeKind.Struct,
+		UhtVerseClassKind.Interface => UhtVerseTypeKind.Interface,
+		UhtVerseClassKind.Union => UhtVerseTypeKind.Union,
+		UhtVerseClassKind.Class => UhtVerseTypeKind.Class,
+		_ => throw new NotImplementedException("Unexpected class kind"),
+	};
+
+	/// <inheritdoc/>
+	protected override void AppendDetails(StringBuilder builder)
+	{
+		base.AppendDetails(builder);
+		if (TypeParameters != null)
+		{
+			builder.Append(" params=(").AppendJoin(", ", TypeParameters).Append(')');
+		}
+		if (Bases.Count > 0)
+		{
+			builder.Append(" bases=(").AppendJoin(", ", Bases).Append(')');
+		}
+		if (ConstructorEffects != UhtVerseEffects.None)
+		{
+			builder.Append(" ctoreffects=").Append(ConstructorEffects.ToString().Replace(" ", "", System.StringComparison.Ordinal));
+		}
+		if (ConstructorAccessLevel != UhtVerseAccessLevel.Default)
+		{
+			builder.Append(" ctoraccess=").Append(ConstructorAccessLevel);
+		}
+		foreach (UhtVerseSpecifier specifier in MacroSpecifiers)
+		{
+			if (!specifier.IsKnown)
+			{
+				builder.Append(" macro").Append(specifier);
+			}
+		}
+	}
+}

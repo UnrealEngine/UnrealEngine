@@ -6,12 +6,76 @@ using System.Linq;
 using System.Text.Json.Serialization;
 using System.Threading;
 using EpicGames.Core;
+using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Utils;
 using EpicGames.UHT.Verse.Types;
 using UnrealBuildBase;
 
 namespace EpicGames.UHT.Types
 {
+
+	/// <summary>
+	/// This class takes the collection of .vmodule files and then for every directory contained
+	/// within the verse directory, returns the Verse module path.
+	/// </summary>
+	internal class UhtVerseModuleLookup
+	{
+		record struct VerseModule(string Path, bool HasVModule);
+
+		private readonly DirectoryReference? _verseBaseDirectory;
+
+		private readonly Dictionary<DirectoryReference, string> _partials = [];
+
+		private readonly Dictionary<DirectoryReference, VerseModule> _fulls = [];
+
+		public UhtVerseModuleLookup(DirectoryReference verseBaseDirectory, IEnumerable<string> verseModuleFiles)
+		{
+			_verseBaseDirectory = verseBaseDirectory;
+			foreach (string vmoduleFile in verseModuleFiles)
+			{
+				FileItem fi = FileItem.GetItemByPath(vmoduleFile);
+				string moduleName = fi.Location.GetFileNameWithoutExtension();
+				_partials.Add(fi.Directory.Location, moduleName);
+			}
+		}
+
+		public string Lookup(DirectoryReference directory)
+		{
+			return GetVerseModuleFromDirectory(directory).Path;
+		}
+
+		private VerseModule GetVerseModuleFromDirectory(DirectoryReference directory)
+		{
+			if (_fulls.TryGetValue(directory, out VerseModule module))
+			{
+				return module;
+			}
+
+			module = new("", false);
+			if (directory != _verseBaseDirectory && directory.ParentDirectory != null)
+			{
+				module = GetVerseModuleFromDirectory(directory.ParentDirectory);
+			}
+
+			if (_partials.TryGetValue(directory, out string? partial))
+			{
+				module.Path = module.HasVModule ? $"{module.Path}/{partial}" : partial;
+				module.HasVModule = true;
+			}
+			else
+			{
+				if (directory != _verseBaseDirectory && !module.HasVModule)
+				{
+					string name = directory.GetDirectoryName();
+					module.Path = module.Path.Length > 0 ? $"{module.Path}/{name}" : name;
+				}
+			}
+
+			_fulls.Add(directory, module);
+			return module;
+		}
+	}
+
 	/// <summary>
 	/// Represents a UHT module
 	/// </summary>
@@ -78,6 +142,15 @@ namespace EpicGames.UHT.Types
 		public HashSet<UhtModule> VerseDependencies { get; } = [];
 
 		/// <summary>
+		/// The root verse module associated with the module.  This module tree
+		/// is a rollup of all the module parts for each source file.  It will not
+		/// be populated until after verse binding happens post source table 
+		/// population but prior to engine table population.
+		/// </summary>
+		[JsonIgnore]
+		public UhtVerseModule? VerseRootModule { get; internal set; } = null;
+
+		/// <summary>
 		/// Collection of all modules referenced by types in this module
 		/// </summary>
 		[JsonIgnore]
@@ -121,6 +194,7 @@ namespace EpicGames.UHT.Types
 		/// If true, compile and apply verse types to matching UE types
 		/// </summary>
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "<Pending>")]
+		[JsonIgnore]
 		public bool ApplyVerseTypes => false;
 
 		/// <summary>
@@ -128,6 +202,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "<Pending>")]
+		[JsonIgnore]
 		public bool ValidateVerseTypes => false;
 
 		/// <summary>
@@ -250,11 +325,18 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		public void PrepareSources()
 		{
-			PrepareHeaders(Module.ClassesHeaders, UhtHeaderFileType.Classes);
-			PrepareHeaders(Module.PublicHeaders, UhtHeaderFileType.Public);
-			PrepareHeaders(Module.InternalHeaders, UhtHeaderFileType.Internal);
-			PrepareHeaders(Module.PrivateHeaders, UhtHeaderFileType.Private);
-			PrepareVerseFiles(Module.VerseFiles.Where(x => x.EndsWith(".verse", StringComparison.Ordinal)));
+			DirectoryItem baseDirectory = DirectoryItem.GetItemByPath(Module.BaseDirectory);
+
+			PrepareHeaders(baseDirectory, Module.ClassesHeaders, UhtHeaderFileType.Classes);
+			PrepareHeaders(baseDirectory, Module.PublicHeaders, UhtHeaderFileType.Public);
+			PrepareHeaders(baseDirectory, Module.InternalHeaders, UhtHeaderFileType.Internal);
+			PrepareHeaders(baseDirectory, Module.PrivateHeaders, UhtHeaderFileType.Private);
+
+			if ((ValidateVerseTypes || ApplyVerseTypes) && baseDirectory.TryGetDirectory("Verse", out DirectoryItem? verseBaseDirectory))
+			{
+				UhtVerseModuleLookup lookup = new(verseBaseDirectory.Location, Module.VerseFiles.Where(x => x.EndsWith(".vmodule", StringComparison.Ordinal)));
+				PrepareVerseFiles(baseDirectory, lookup, Module.VerseFiles.Where(x => x.EndsWith(".verse", StringComparison.Ordinal)));
+			}
 		}
 
 		/// <summary>
@@ -301,25 +383,24 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Given a collection of headers, create the UhtHeaders
 		/// </summary>
+		/// <param name="baseDirectory">Base directory for the module</param>
 		/// <param name="headerFiles">Collection of header names</param>
 		/// <param name="headerFileType">Type of the headers</param>
-		private void PrepareHeaders(IEnumerable<string> headerFiles, UhtHeaderFileType headerFileType)
+		private void PrepareHeaders(DirectoryItem baseDirectory, IEnumerable<string> headerFiles, UhtHeaderFileType headerFileType)
 		{
 			string typeDirectory = headerFileType.ToString() + '/';
-			string normalizedModuleBaseFullFilePath = GetNormalizedFullFilePath(Module.BaseDirectory);
 			List<string> sortedHeaderFiles = [.. headerFiles];
 			sortedHeaderFiles.Sort(StringComparer.Ordinal);
 			foreach (string headerFilePath in sortedHeaderFiles)
 			{
 
 				// Create the header file and add to the collections
-				string normalizedFullFilePath = GetNormalizedFullFilePath(headerFilePath);
 				UhtHeaderFile headerFile = new(this, headerFilePath);
 				headerFile.HeaderFileType = headerFileType;
 				_headers.Add(headerFile);
 
 				// Save metadata for the class path, both for it's include path and relative to the module base directory
-				if (TryGetModuleRelativeFilePath(normalizedModuleBaseFullFilePath, normalizedFullFilePath, out string moduleRelativeFilePath))
+				if (TryGetModuleRelativeFilePath(baseDirectory, FileItem.GetItemByPath(headerFilePath), out string moduleRelativeFilePath))
 				{
 					headerFile.ModuleRelativeFilePath = moduleRelativeFilePath;
 					headerFile.IncludeFilePath = moduleRelativeFilePath.StartsWith(typeDirectory, true, null) ? moduleRelativeFilePath[typeDirectory.Length..] : moduleRelativeFilePath;
@@ -330,21 +411,33 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Given a collection of native verse files, create the UhtVerseSourceFiles
 		/// </summary>
+		/// <param name="baseDirectory">Base directory for the module</param>
+		/// <param name="lookup">System to associate a directory with a base verse module name</param>
 		/// <param name="verseFiles">Collection of verse file names</param>
-		private void PrepareVerseFiles(IEnumerable<string> verseFiles)
+		private void PrepareVerseFiles(DirectoryItem baseDirectory, UhtVerseModuleLookup lookup, IEnumerable<string> verseFiles)
 		{
-			string normalizedModuleBaseFullFilePath = GetNormalizedFullFilePath(Module.BaseDirectory);
 			List<string> sortedVerseFiles = [.. verseFiles];
 			sortedVerseFiles.Sort(StringComparer.Ordinal);
 			foreach (string verseFilePath in sortedVerseFiles)
 			{
 
 				// Create the verse file and add to the collections
-				string normalizedFullFilePath = GetNormalizedFullFilePath(verseFilePath);
+				FileItem fileItem = FileItem.GetItemByPath(verseFilePath);
 				UhtVerseSourceFile verseFile = new(this, verseFilePath);
+				string packagePath = lookup.Lookup(fileItem.Directory.Location);
+				UhtVerseModulePart rootModulePart = new(verseFile);
+				UhtVerseModulePart packageModulePart = rootModulePart;
+				foreach (string package in packagePath.Split('/', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+				{
+					UhtVerseModulePart childPackageModulePart = new(packageModulePart, package);
+					packageModulePart.AddChild(childPackageModulePart);
+					packageModulePart = childPackageModulePart;
+				}
+				verseFile.RootModulePart = rootModulePart;
+				verseFile.PackageModulePart = packageModulePart;
 				_verseFiles.Add(verseFile);
 
-				if (TryGetModuleRelativeFilePath(normalizedModuleBaseFullFilePath, normalizedFullFilePath, out string moduleRelativeFilePath))
+				if (TryGetModuleRelativeFilePath(baseDirectory, fileItem, out string moduleRelativeFilePath))
 				{
 					verseFile.ModuleRelativeFilePath = moduleRelativeFilePath;
 				}
@@ -354,24 +447,19 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Return the path of a file relative to the module base directory
 		/// </summary>
-		/// <param name="normalizedModuleBaseFullFilePath">Normalized module base directory</param>
-		/// <param name="normalizedFullFilePath">Normalized path of the file</param>
+		/// <param name="baseDirectory">Base directory for the module</param>
+		/// <param name="fileItem">File in question</param>
 		/// <param name="moduleRelativeFilePath">Path of the file relative to the module base directory</param>
 		/// <returns>True if the file is located under the module base directory</returns>
-		private static bool TryGetModuleRelativeFilePath(string normalizedModuleBaseFullFilePath, string normalizedFullFilePath, out string moduleRelativeFilePath)
+		private static bool TryGetModuleRelativeFilePath(DirectoryItem baseDirectory, FileItem fileItem, out string moduleRelativeFilePath)
 		{
-			if (!normalizedFullFilePath.StartsWith(normalizedModuleBaseFullFilePath, true, null))
+			if (!fileItem.Location.IsUnderDirectory(baseDirectory.Location))
 			{
 				moduleRelativeFilePath = String.Empty;
 				return false;
 			}
 
-			int stripLength = normalizedModuleBaseFullFilePath.Length;
-			if (stripLength < normalizedFullFilePath.Length && normalizedFullFilePath[stripLength] == '/')
-			{
-				++stripLength;
-			}
-			moduleRelativeFilePath = normalizedFullFilePath[stripLength..];
+			moduleRelativeFilePath = fileItem.Location.MakeRelativeTo(baseDirectory.Location).Replace('\\', '/');
 			return true;
 		}
 
@@ -475,7 +563,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="typeTable">Which symbol table to populate</param>
 		internal void PopulateSymbolTables(UhtGlobalSymbolTable globalSymbolTable, UhtTypeTableType typeTable)
 		{
-			Action<Action<UhtType>> populateSymbolTable = (addType) =>
+			void PopulateSymbolTable(Action<UhtType> addType)
 			{
 				foreach (UhtHeaderFile headerFile in _headers)
 				{
@@ -488,11 +576,11 @@ namespace EpicGames.UHT.Types
 						addType(child);
 					}
 				}
-			};
+			}
 
 			if (typeTable == UhtTypeTableType.Source)
 			{
-				populateSymbolTable(child =>
+				PopulateSymbolTable(child =>
 				{
 
 					// The child starts a member of only the header's child list.  This adds the child
@@ -513,16 +601,196 @@ namespace EpicGames.UHT.Types
 					globalSymbolTable.AddSource(child);
 				});
 
+				// Bind the verse types. This has the potential to change the engine name of types
+				// which is why we delay the population of the engine symbol table until after 
+				// verse types have been bound
+				BindVerseTypes();
+
 				// Queue the engine symbol table population
 				Session.QueueModuleSymbolPopulation(this, UhtTypeTableType.Engine);
 			}
 			else if (typeTable == UhtTypeTableType.Engine)
 			{
-				populateSymbolTable(child =>
+				PopulateSymbolTable(child =>
 				{
 					globalSymbolTable.AddEngine(child);
 				});
 			}
+		}
+
+		/// <summary>
+		/// Resolve any bindings between verse code and the C++ code.
+		/// </summary>
+		public void BindVerseTypes()
+		{
+			if (_verseFiles.Count == 0)
+			{
+				return;
+			}
+
+			// Collect all the module parts
+			VerseRootModule = new(_verseFiles[0]); // just pass in any source file.  It doesn't really matter
+			foreach (UhtVerseSourceFile sourceFile in _verseFiles)
+			{
+				if (sourceFile.RootModulePart != null)
+				{
+					VerseRootModule.Parts.Add(sourceFile.RootModulePart);
+					VerseRootModule.GatherParts(sourceFile.RootModulePart);
+				}
+			}
+
+			// We only use UE types contained within the VNI package
+			string packageName = this.VerseUEVNIPackageName.ToString();
+			_packages.TryGetValue(packageName, out UhtPackage? package);
+
+			// Bind all the native verse types to 
+			foreach (UhtVerseSourceFile sourceFile in _verseFiles)
+			{
+				if (sourceFile.PackageModulePart != null)
+				{
+					ResolveBinding(package, sourceFile.PackageModulePart.EnumerateCppNameBindings());
+				}
+			}
+
+			// Bind all the module
+			ResolveModuleBinding(package, VerseRootModule);
+		}
+
+		/// <summary>
+		/// Given a collection of bindings, make sure that the Verse types that need a UE backing type exist and are correct.
+		/// </summary>
+		/// <param name="package">Destination VNI package</param>
+		/// <param name="bindings">Collection of verse types and names</param>
+		void ResolveBinding(UhtPackage? package, IEnumerable<(UhtVerseType, string)> bindings)
+		{
+			foreach ((UhtVerseType verseType, string ueSourceName) in bindings)
+			{
+				ResolveBinding(package, verseType, ueSourceName);
+			}
+		}
+
+		/// <summary>
+		/// Resolve the binding for the composite modules (instead of the module parts)
+		/// </summary>
+		/// <param name="package">Destination VNI package</param>
+		/// <param name="module">Module to bind</param>
+		void ResolveModuleBinding(UhtPackage? package, UhtVerseModule module)
+		{
+			if (module.RequiresModuleDefinition())
+			{
+				ResolveBinding(package, module, module.GetVerseModuleCppName());
+			}
+
+			foreach (UhtVerseType child in module.Children)
+			{
+				if (child is UhtVerseModule childModule)
+				{
+					ResolveModuleBinding(package, childModule);
+				}
+			}
+		}
+
+		void ResolveBinding(UhtPackage? package, UhtVerseType verseType, string ueSourceName)
+		{
+			const UhtFindOptions FindOptions = UhtFindOptions.SelfOnly | UhtFindOptions.Class | UhtFindOptions.ScriptStruct | UhtFindOptions.Enum;
+
+			// Try to get the referenced type
+			UhtType? ueType = null;
+			if (package != null)
+			{
+				UhtTokenList tokens = UhtTokenList.FromQualifiedName(verseType, ueSourceName);
+				ueType = package.FindSourceType(FindOptions, tokens, null);
+			}
+
+			// If we couldn't find a UE type for the verse types
+			if (ueType == null)
+			{
+				verseType.LogError($"Verse definition \"{verseType.Name}\" references the UE type \"{ueSourceName}\" that doesn't exist the module \"{ShortName}\"");
+				return;
+			}
+
+			UhtField? fieldObj = ueType as UhtField;
+			if (fieldObj == null || !fieldObj.IsVerseField)
+			{
+				verseType.LogError($"Verse definition \"{verseType.Name}\" references the UE type \"{ueSourceName}\" that isn't a UCLASS, USTRUCT, or UENUM or isn't marked as a verse type");
+				return;
+			}
+
+			if (ApplyVerseTypes)
+			{
+				UhtVerseTypeKind typeKind = verseType.TypeKind;
+
+				fieldObj.VerseType = verseType;
+				fieldObj.VerseName = verseType.Name;
+				fieldObj.VerseModuleWithSlashes = verseType.Path;
+				if (typeKind == UhtVerseTypeKind.RootModule)
+				{
+					((UhtClass)fieldObj).ClassExportFlags |= UhtClassExportFlags.VerseIsRootModule;
+				}
+				fieldObj.EngineName = GetVerseTypeEngineName(verseType, fieldObj);
+
+				if (typeKind == UhtVerseTypeKind.Class || typeKind == UhtVerseTypeKind.Interface || typeKind == UhtVerseTypeKind.Struct ||
+					typeKind == UhtVerseTypeKind.Module || typeKind == UhtVerseTypeKind.PackageModule || typeKind == UhtVerseTypeKind.RootModule)
+				{
+					fieldObj.MetaData.Add(UhtNames.DisplayName, verseType.Name);
+				}
+
+				foreach (UhtType child in fieldObj.Children)
+				{
+					if (child is UhtProperty property)
+					{
+						property.OnOwnersVerseEngineNameChanged();
+					}
+				}
+			}
+			else if (ValidateVerseTypes)
+			{
+				string modulePath = verseType.Path;
+				if (!String.IsNullOrEmpty(fieldObj.VerseName) && !fieldObj.VerseName.Equals(verseType.Name, StringComparison.Ordinal))
+				{
+					verseType.LogError($"Verse definition \"{verseType.Name}\" references the UE type \"{ueSourceName}\" but it has the wrong verse name of \"{fieldObj.VerseName}\" instead of \"{verseType.Name}\"");
+				}
+				if (!String.IsNullOrEmpty(fieldObj.VerseModuleWithSlashes) && !fieldObj.VerseModuleWithSlashes.Equals(modulePath, StringComparison.Ordinal))
+				{
+					verseType.LogError($"Verse definition \"{verseType.Name}\" references the UE type \"{ueSourceName}\" but it has the wrong verse module of \"{fieldObj.VerseModuleWithSlashes}\" instead of \"{modulePath}\"");
+				}
+				if (fieldObj.VerseType != null)
+				{
+					//verseType.LogInfo($"Duplicate type match for \"{verseType.Name}\"");
+				}
+				fieldObj.VerseType = verseType;
+				fieldObj.VerseModuleWithSlashes = modulePath;
+
+				// Check the VerseIrRootModule flag
+				bool hasIsRootModule = fieldObj is UhtClass classObj && classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.VerseIsRootModule);
+				bool needsIsRootModule = verseType.TypeKind == UhtVerseTypeKind.RootModule;
+				if (hasIsRootModule != needsIsRootModule)
+				{
+					fieldObj.LogError($"Root module flag differs between Verse definition \"{verseType.Name}\" and UE type \"{fieldObj.SourceName}\".  Get \"{hasIsRootModule}\" but expected \"{needsIsRootModule}\"");
+				}
+
+				// Generate the engine name.  Verse forces a 'E' prefix on enum names...
+				string engineName = GetVerseTypeEngineName(verseType, fieldObj);
+				if (!engineName.Equals(fieldObj.EngineName, StringComparison.Ordinal))
+				{
+					fieldObj.LogError($"Engine name differs between Verse definition \"{verseType.Name}\" and UE type \"{fieldObj.SourceName}\".  Got \"{fieldObj.EngineName}\" but expected \"{engineName}\"");
+				}
+			}
+		}
+
+		private static string GetVerseTypeEngineName(UhtVerseType verseType, UhtField fieldObj)
+		{
+			if (verseType.TypeKind == UhtVerseTypeKind.RootModule)
+			{
+				return "_Root";
+			}
+
+			string engineName = verseType.TypeKind == UhtVerseTypeKind.Enum ? $"E{verseType.Name}" : verseType.Name;
+			if (!String.IsNullOrEmpty(fieldObj.VerseModuleWithUnderscores))
+			{
+				engineName = $"{fieldObj.VerseModuleWithUnderscores}_{engineName}";
+			}
+			return engineName;
 		}
 	}
 }

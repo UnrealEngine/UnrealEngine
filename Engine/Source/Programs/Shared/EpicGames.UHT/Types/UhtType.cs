@@ -234,6 +234,16 @@ namespace EpicGames.UHT.Types
 					UhtEngineType.Property => UhtFindOptions.Property,
 					_ => throw new UhtIceException("Invalid engine extended type"),
 				};
+
+			/// <summary>
+			/// Test to see 
+			/// </summary>
+			public bool NeedsVerseType =>
+				engineType switch
+				{
+					UhtEngineType.Class or UhtEngineType.Interface or UhtEngineType.ScriptStruct or UhtEngineType.Enum => true,
+					_ => false,
+				};
 		}
 	}
 

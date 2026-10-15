@@ -1,0 +1,674 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.Collections.Generic;
+using System.Text;
+using System.Text.Json.Serialization;
+using EpicGames.UHT.Types;
+using EpicGames.UHT.Utils;
+
+namespace EpicGames.UHT.Verse.Types;
+
+/// <summary>
+/// Helper class that defines a collection of flags used to control how verse paths are generated
+/// </summary>
+/// <param name="Delimiter"></param>
+/// <param name="IncludePackageModules"></param>
+public record struct UhtVersePathSettings(char Delimiter, bool IncludePackageModules)
+{
+
+	/// <summary>
+	/// Generate a path including package modules and slashes
+	/// </summary>
+	public static readonly UhtVersePathSettings WithPackageModulesAndSlashes = new(Delimiter: '/', IncludePackageModules: true);
+
+	/// <summary>
+	/// Generate a path including package modules and underscores
+	/// </summary>
+	public static readonly UhtVersePathSettings WithPackageModulesAndUnderscores = new(Delimiter: '_', IncludePackageModules: true);
+}
+
+/// <summary>
+/// Flags set by specifiers on definitions and type macros
+/// </summary>
+[Flags]
+[EpicFlags]
+public enum UhtVerseTypeFlags : int
+{
+
+	/// <summary>
+	/// No flags
+	/// </summary>
+	None = 0,
+
+	/// <summary>
+	/// &lt;native&gt; - native body/implementation in C++
+	/// </summary>
+	Native = 1 << 0,
+
+	/// <summary>
+	/// &lt;native_callable&gt; - script function which can be called from C++
+	/// </summary>
+	NativeCallable = 1 << 1,
+
+	/// <summary>
+	/// &lt;override&gt; - overrides an inherited definition
+	/// </summary>
+	Override = 1 << 2,
+
+	/// <summary>
+	/// &lt;final&gt; - class: cannot be used as superclass; routine: cannot be overridden
+	/// </summary>
+	Final = 1 << 3,
+
+	/// <summary>
+	/// &lt;final_super&gt; - class is always a direct descendant of its original class or interface
+	/// </summary>
+	FinalSuper = 1 << 4,
+
+	/// <summary>
+	/// &lt;final_super_base&gt; - direct subtypes will always be direct subtypes
+	/// </summary>
+	FinalSuperBase = 1 << 5,
+
+	/// <summary>
+	/// &lt;abstract&gt; - class cannot be instantiated
+	/// </summary>
+	Abstract = 1 << 6,
+
+	/// <summary>
+	/// &lt;concrete&gt; - all fields must have initializers
+	/// </summary>
+	Concrete = 1 << 7,
+
+	/// <summary>
+	/// &lt;unique&gt; - instances are only equal to themselves
+	/// </summary>
+	Unique = 1 << 8,
+
+	/// <summary>
+	/// &lt;castable&gt; - class or interface is castable
+	/// </summary>
+	Castable = 1 << 9,
+
+	/// <summary>
+	/// &lt;persistable&gt; - may be stored in persistent module scoped variables
+	/// </summary>
+	Persistable = 1 << 10,
+
+	/// <summary>
+	/// &lt;open&gt; - open enumeration
+	/// </summary>
+	Open = 1 << 11,
+
+	/// <summary>
+	/// &lt;closed&gt; - closed enumeration
+	/// </summary>
+	Closed = 1 << 12,
+
+	/// <summary>
+	/// &lt;localizes&gt; - resolves to a message at runtime
+	/// </summary>
+	Localizes = 1 << 13,
+
+	/// <summary>
+	/// &lt;constructor&gt; - function is a constructor for its result class
+	/// </summary>
+	Constructor = 1 << 14,
+
+	/// <summary>
+	/// &lt;intrinsic&gt; - implementation is generated inline by the backend
+	/// </summary>
+	Intrinsic = 1 << 15,
+
+	/// <summary>
+	/// &lt;predicts&gt; - data definition accessible from &lt;predicts&gt; contexts
+	/// </summary>
+	Predicts = 1 << 16,
+
+	/// <summary>
+	/// &lt;persistent&gt; - weak map key value is persistent
+	/// </summary>
+	Persistent = 1 << 17,
+
+	/// <summary>
+	/// &lt;module_scoped_var_weak_map_key&gt;
+	/// </summary>
+	ModuleScopedVarWeakMapKey = 1 << 18,
+
+	/// <summary>
+	/// &lt;uht_comparable&gt; - native UHT structure that supports equality
+	/// </summary>
+	UhtComparable = 1 << 19,
+
+	/// <summary>
+	/// &lt;getter{...}&gt;
+	/// </summary>
+	Getter = 1 << 20,
+
+	/// <summary>
+	/// &lt;setter{...}&gt;
+	/// </summary>
+	Setter = 1 << 21,
+}
+
+/// <summary>
+/// Enumeration that represents the different types
+/// </summary>
+public enum UhtVerseTypeKind
+{
+
+	/// <summary>Using</summary>
+	Using,
+
+	/// <summary>Enum value</summary>
+	Enumerator,
+
+	/// <summary>Enum</summary>
+	Enum,
+
+	/// <summary>The root module common to all scripts in the module</summary>
+	RootModule,
+
+	/// <summary>The package module common to all scripts within a given .vmodule/directory module for a script</summary>
+	PackageModule,
+
+	/// <summary>Module</summary>
+	Module,
+
+	/// <summary>Type</summary>
+	Type,
+
+	/// <summary>Var</summary>
+	Var,
+
+	/// <summary>Data</summary>
+	Data,
+
+	/// <summary>Function</summary>
+	Function,
+
+	/// <summary>Struct</summary>
+	Struct,
+
+	/// <summary>Interface</summary>
+	Interface,
+
+	/// <summary>Union</summary>
+	Union,
+
+	/// <summary>Class</summary>
+	Class,
+
+	/// <summary>File</summary>
+	File,
+}
+
+static class UhtVerseTypeKindExtensions
+{
+	extension(UhtVerseTypeKind typeKind)
+	{
+		public string Name => typeKind switch
+		{
+			UhtVerseTypeKind.Using => "using",
+			UhtVerseTypeKind.Enumerator => "enumerator",
+			UhtVerseTypeKind.RootModule => "root_module",
+			UhtVerseTypeKind.PackageModule => "package_module",
+			UhtVerseTypeKind.Module => "module",
+			UhtVerseTypeKind.Type => "type",
+			UhtVerseTypeKind.Var => "var",
+			UhtVerseTypeKind.Data => "data",
+			UhtVerseTypeKind.Function => "function",
+			UhtVerseTypeKind.Enum => "enum",
+			UhtVerseTypeKind.Struct => "struct",
+			UhtVerseTypeKind.Interface => "interface",
+			UhtVerseTypeKind.Union => "union",
+			UhtVerseTypeKind.Class => "class",
+			UhtVerseTypeKind.File => "file",
+			_ => throw new NotImplementedException("Unexpected type kind"),
+		};
+	}
+}
+
+/// <summary>
+/// Base class for all types parsed from Verse source
+/// </summary>
+/// <remarks>
+/// Construct a new type
+/// </remarks>
+public abstract class UhtVerseType : IUhtMessageSite
+{
+	private List<UhtVerseType>? _children = null;
+
+	/// <summary>
+	/// The source verse file containing the type
+	/// </summary>
+	public UhtVerseSourceFile SourceFile { get; }
+
+	/// <summary>
+	/// The session currently being run
+	/// </summary>
+	public UhtSession Session => SourceFile.Session;
+
+	/// <summary>
+	/// The UE module containing the type
+	/// </summary>
+	public UhtModule Module => SourceFile.Module;
+
+	/// <summary>
+	/// Containing type.  Null for files.
+	/// </summary>
+	public UhtVerseType? Outer { get; }
+
+	/// <summary>
+	/// Name of the type
+	/// </summary>
+	public string Name { get; }
+
+	/// <summary>
+	/// Optional qualifier from the (qualifier:)Name syntax
+	/// </summary>
+	public string? Qualifier { get; set; }
+
+	/// <summary>
+	/// Line number where the type was defined
+	/// </summary>
+	public int LineNumber { get; }
+
+	/// <summary>
+	/// Enumeration that can be used to test for specific types beyond using C# type conversion
+	/// </summary>
+	public abstract UhtVerseTypeKind TypeKind { get; }
+
+	/// <summary>
+	/// Text used to describe the type in messages and dumps
+	/// </summary>
+	public string EngineTypeName => TypeKind.Name;
+
+	/// <summary>
+	/// Children of the type
+	/// </summary>
+	public IReadOnlyList<UhtVerseType> Children => _children ?? (IReadOnlyList<UhtVerseType>)[];
+
+	/// <summary>
+	/// Prefix attributes (i.e. @editable)
+	/// </summary>
+	public List<UhtVerseAttribute> Attributes { get; } = [];
+
+	/// <summary>
+	/// Specifiers attached to the name of the definition (i.e. Name&lt;public&gt;)
+	/// </summary>
+	public List<UhtVerseSpecifier> Specifiers { get; } = [];
+
+	/// <summary>
+	/// Comments that preceded the definition
+	/// </summary>
+	public List<string> Comments { get; } = [];
+
+	/// <summary>
+	/// Access level of the definition
+	/// </summary>
+	public UhtVerseAccessLevel AccessLevel { get; set; } = UhtVerseAccessLevel.Default;
+
+	/// <summary>
+	/// Argument to the &lt;scoped{...}&gt; access level
+	/// </summary>
+	public string? ScopedAccessArgument { get; set; } = null;
+
+	/// <summary>
+	/// Flags set by specifiers
+	/// </summary>
+	public UhtVerseTypeFlags TypeFlags { get; set; } = UhtVerseTypeFlags.None;
+
+	/// <summary>
+	/// Conditional compilation macros (i.e. bp_vm_only) containing the definition, outermost first.
+	/// Null if the definition isn't contained in a conditional macro.
+	/// </summary>
+	public IReadOnlyList<string>? ConditionalMacros { get; set; } = null;
+
+	/// <summary>
+	/// The text of the @doc attribute if present
+	/// </summary>
+	public string? Documentation => FindAttribute("doc")?.StringArgument;
+
+	/// <summary>
+	/// Construct a verse type that will be the root type for everything
+	/// </summary>
+	/// <param name="sourceFile">Source file containing the type</param>
+	protected UhtVerseType(UhtVerseSourceFile sourceFile)
+	{
+		SourceFile = sourceFile;
+		Outer = null;
+		LineNumber = 1;
+		string versePath = sourceFile.Module.Module.VersePath;
+		int lastSlash = versePath.LastIndexOf('/');
+		Name = lastSlash != -1 || lastSlash < versePath.Length - 1 ? sourceFile.Module.Module.VersePath[(lastSlash + 1)..] : "Root";
+	}
+
+	/// <summary>
+	/// Construct a verse type that is the child of another type
+	/// </summary>
+	/// <param name="outer">Containing type</param>
+	/// <param name="name">Name of the type</param>
+	/// <param name="lineNumber">Line number where the type is defined</param>
+	protected UhtVerseType(UhtVerseType outer, string name, int lineNumber)
+	{
+		SourceFile = outer.SourceFile;
+		Outer = outer;
+		Name = name;
+		LineNumber = lineNumber;
+	}
+
+	#region IUhtMessageSite Implementation
+	/// <inheritdoc/>
+	public void AddMessage(UhtMessage message) => SourceFile.AddMessage(message);
+
+	/// <inheritdoc/>
+	[JsonIgnore]
+	public string? MessageFilePath => SourceFile.FilePath;
+
+	/// <inheritdoc/>
+	[JsonIgnore]
+	public int MessageLineNumber => LineNumber;
+	#endregion
+
+	/// <summary>
+	/// Add a child type
+	/// </summary>
+	/// <param name="child">Child to add</param>
+	public void AddChild(UhtVerseType child)
+	{
+		_children ??= [];
+		_children.Add(child);
+	}
+
+	/// <summary>
+	/// Find an attribute by name
+	/// </summary>
+	/// <param name="name">Name of the attribute</param>
+	/// <returns>The attribute or null if not found</returns>
+	public UhtVerseAttribute? FindAttribute(string name)
+	{
+		foreach (UhtVerseAttribute attribute in Attributes)
+		{
+			if (attribute.Name.Equals(name, StringComparison.Ordinal))
+			{
+				return attribute;
+			}
+		}
+		return null;
+	}
+
+	/// <summary>
+	/// Test to see if the type has the given attribute
+	/// </summary>
+	/// <param name="name">Name of the attribute</param>
+	/// <returns>True if the attribute exists</returns>
+	public bool HasAttribute(string name)
+	{
+		return FindAttribute(name) != null;
+	}
+
+	/// <summary>
+	/// Find a specifier by name
+	/// </summary>
+	/// <param name="name">Name of the specifier</param>
+	/// <returns>The specifier or null if not found</returns>
+	public UhtVerseSpecifier? FindSpecifier(string name)
+	{
+		foreach (UhtVerseSpecifier specifier in Specifiers)
+		{
+			if (specifier.Name.Equals(name, StringComparison.Ordinal))
+			{
+				return specifier;
+			}
+		}
+		return null;
+	}
+
+	/// <summary>
+	/// Find a child by name
+	/// </summary>
+	/// <param name="name">Name of the child</param>
+	/// <returns>The child or null if not found</returns>
+	public UhtVerseType? FindChild(string name)
+	{
+		if (_children != null)
+		{
+			foreach (UhtVerseType child in _children)
+			{
+				if (child.Name.Equals(name, StringComparison.Ordinal))
+				{
+					return child;
+				}
+			}
+		}
+		return null;
+	}
+
+	/// <summary>
+	/// Enumerate this type and all of its children recursively
+	/// </summary>
+	/// <returns>Enumeration of the types</returns>
+	public IEnumerable<UhtVerseType> EnumerateAll()
+	{
+		yield return this;
+		if (_children != null)
+		{
+			foreach (UhtVerseType child in _children)
+			{
+				foreach (UhtVerseType type in child.EnumerateAll())
+				{
+					yield return type;
+				}
+			}
+		}
+	}
+
+	/// <summary>
+	/// Collect the details displayed in a dump of the type
+	/// </summary>
+	/// <param name="builder">Destination builder</param>
+	protected virtual void AppendDetails(StringBuilder builder)
+	{
+		if (Qualifier != null)
+		{
+			builder.Append(" qualifier=").Append(Qualifier);
+		}
+		if (AccessLevel != UhtVerseAccessLevel.Default)
+		{
+			builder.Append(" access=").Append(AccessLevel);
+			if (ScopedAccessArgument != null)
+			{
+				builder.Append('{').Append(ScopedAccessArgument).Append('}');
+			}
+		}
+		if (TypeFlags != UhtVerseTypeFlags.None)
+		{
+			builder.Append(" flags=").Append(TypeFlags.ToString().Replace(" ", "", StringComparison.Ordinal));
+		}
+		if (ConditionalMacros != null)
+		{
+			builder.Append(" conditions=").AppendJoin(',', ConditionalMacros);
+		}
+		foreach (UhtVerseSpecifier specifier in Specifiers)
+		{
+			if (!specifier.IsKnown)
+			{
+				builder.Append(' ').Append(specifier);
+			}
+		}
+		foreach (UhtVerseAttribute attribute in Attributes)
+		{
+			if (!attribute.Name.Equals("doc", StringComparison.Ordinal))
+			{
+				builder.Append(' ').Append(attribute);
+			}
+		}
+	}
+
+	/// <summary>
+	/// Generate a textual dump of the type and its children
+	/// </summary>
+	/// <param name="builder">Destination builder</param>
+	/// <param name="indent">Current indentation</param>
+	public void Dump(StringBuilder builder, int indent = 0)
+	{
+		builder.Append(' ', indent * 2).Append(EngineTypeName).Append(' ').Append(Name);
+		builder.Append(" (line ").Append(LineNumber).Append(')');
+		AppendDetails(builder);
+		builder.AppendLine();
+		if (_children != null)
+		{
+			foreach (UhtVerseType child in _children)
+			{
+				child.Dump(builder, indent + 1);
+			}
+		}
+	}
+
+	/// <inheritdoc/>
+	public override string ToString()
+	{
+		return $"{EngineTypeName} {Name}";
+	}
+}
+
+static class UhtVerseTypeExtensions
+{
+	extension(UhtVerseType definition)
+	{
+		/// <summary>
+		/// The value of the @cpp_name attribute, or null if the definition does not have one
+		/// </summary>
+		public string? CppName => definition.FindAttribute(UhtVerseAttributeNames.CppName)?.StringArgument;
+
+		/// <summary>
+		/// The value of the @import_as attribute, or null if the definition does not have one
+		/// </summary>
+		public string? ImportAs => definition.FindAttribute(UhtVerseAttributeNames.ImportAs)?.StringArgument;
+
+		/// <summary>
+		/// Return the path to the definition without the definition name itself
+		/// </summary>
+		public string Path
+		{
+			get
+			{
+				using BorrowStringBuilder borrowStringBuilder = new(StringBuilderCache.Small);
+				StringBuilder builder = borrowStringBuilder.StringBuilder;
+				builder.AppendPath(definition.Outer, UhtVersePathSettings.WithPackageModulesAndSlashes);
+				return builder.ToString();
+			}
+		}
+
+		/// <summary>
+		/// Return the full path including the name of the definition
+		/// </summary>
+		public string FullPath
+		{
+			get
+			{
+				using BorrowStringBuilder borrowStringBuilder = new(StringBuilderCache.Small);
+				StringBuilder builder = borrowStringBuilder.StringBuilder;
+				builder.AppendPath(definition, UhtVersePathSettings.WithPackageModulesAndSlashes);
+				return builder.ToString();
+			}
+		}
+
+		/// <summary>
+		/// The UE C++ name of the definition.  If VNI is disabled for the containing module, this is the
+		/// @cpp_name.  If VNI is enabled, this is the @import_as if and only if it begins with "/*.".
+		/// Null if there is no applicable name.
+		/// </summary>
+		public string? UESourceName
+		{
+			get
+			{
+				string? ueSourceName;
+				if (!definition.Module.Module.VerseEnableVNI)
+				{
+					ueSourceName = definition.CppName;
+				}
+				else
+				{
+					string? importAs = definition.ImportAs;
+					ueSourceName = importAs != null && importAs.StartsWith("/*.", StringComparison.Ordinal) ? importAs[3..] : null;
+				}
+
+				if (ueSourceName != null)
+				{
+					// Interface names in UHT need to have the U prefix since the ueSourceName is the name of the proxy interface and
+					// not the actual UE name.
+					if (definition is UhtVerseClass verseClass && verseClass.ClassKind == UhtVerseClassKind.Interface)
+					{
+						ReadOnlySpan<char> span = ueSourceName.AsSpan();
+						int namespaceSeparator = span.LastIndexOf("::");
+						namespaceSeparator = namespaceSeparator < 0 ? 0 : namespaceSeparator + 2;
+						ueSourceName = $"{span[..namespaceSeparator]}U{span[namespaceSeparator..]}";
+					}
+				}
+				return ueSourceName;
+			}
+		}
+
+		/// <summary>
+		/// Enumerate through all types that reference a UE source name (@cpp_name or @import_as)
+		/// </summary>
+		/// <returns>Enumerator with the type and name pair</returns>
+		public IEnumerable<(UhtVerseType VerseType, string UESourceName)> EnumerateCppNameBindings()
+		{
+			if (definition is not UhtVerseUsing)
+			{
+				string? ueSourceName = definition.UESourceName;
+				if (ueSourceName != null)
+				{
+					yield return (definition, ueSourceName);
+				}
+			}
+
+			foreach (UhtVerseType child in definition.Children)
+			{
+				foreach ((UhtVerseType, string) cppNameBinding in child.EnumerateCppNameBindings())
+				{
+					yield return cppNameBinding;
+				}
+			}
+		}
+	}
+
+	extension(StringBuilder builder)
+	{
+		public bool AppendPath(UhtVerseType? type, UhtVersePathSettings settings)
+		{
+			if (type == null)
+			{
+				return false;
+			}
+
+			bool needsDelimiter = builder.AppendPath(type.Outer, settings);
+
+			if (!String.IsNullOrEmpty(type.Name) && ShouldIncludeTypeInPath(type, settings))
+			{
+				if (needsDelimiter)
+				{
+					builder.Append(settings.Delimiter);
+				}
+				builder.Append(type.Name);
+				needsDelimiter = true;
+			}
+
+			return needsDelimiter;
+		}
+	}
+
+	private static bool ShouldIncludeTypeInPath(UhtVerseType type, UhtVersePathSettings settings)
+	{
+		return type.TypeKind switch
+		{
+			UhtVerseTypeKind.RootModule => false,
+			UhtVerseTypeKind.PackageModule => settings.IncludePackageModules,
+			_ => true,
+		};
+	}
+}

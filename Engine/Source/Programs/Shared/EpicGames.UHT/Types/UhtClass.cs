@@ -1055,8 +1055,7 @@ namespace EpicGames.UHT.Types
 
 			string nativeInterfaceName = $"I{SourceName.AsSpan()[1..]}";
 			string verseNativeInterfaceName = $"I{SourceName}";
-			UhtClass? nativeInterface;
-			if (!nativeInterfaces.TryGetValue(nativeInterfaceName, out nativeInterface) && IsVerseField)
+			if (!nativeInterfaces.TryGetValue(nativeInterfaceName, out UhtClass? nativeInterface) && IsVerseField)
 			{
 				nativeInterfaces.TryGetValue(verseNativeInterfaceName, out nativeInterface);
 			}

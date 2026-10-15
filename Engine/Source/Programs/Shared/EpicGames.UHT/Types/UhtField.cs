@@ -4,6 +4,7 @@ using System;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.UHT.Utils;
+using EpicGames.UHT.Verse.Types;
 
 namespace EpicGames.UHT.Types
 {
@@ -144,6 +145,11 @@ namespace EpicGames.UHT.Types
 				_verseModuleWithUnderscores = value?.Replace('/', '_');
 			}
 		}
+
+		/// <summary>
+		/// Associated verse type of the field.  If IsVerseField is true, then this value must be set after we resolve verse types
+		/// </summary>
+		public UhtVerseType? VerseType { get; set; } = null;
 
 		/// <summary>
 		/// Cased name of the verse field
@@ -359,6 +365,19 @@ namespace EpicGames.UHT.Types
 			{
 				headers.VerseCodeGen = true;
 			}
+		}
+
+		/// <inheritdoc/>
+		protected override UhtValidationOptions Validate(UhtValidationOptions options)
+		{
+			options = base.Validate(options);
+
+			// If this is a verse field, make sure certain types have the verse type set
+			if ((Module.ValidateVerseTypes || Module.ApplyVerseTypes) && IsVerseField && VerseType == null && EngineType.NeedsVerseType)
+			{
+				this.LogError($"Type definition \"{SourceName}\" is marked as being a Verse type but no definitions were found in the Verse source");
+			}
+			return options;
 		}
 	}
 

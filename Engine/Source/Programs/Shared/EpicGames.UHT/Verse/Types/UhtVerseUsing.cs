@@ -1,0 +1,19 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+namespace EpicGames.UHT.Verse.Types;
+
+/// <summary>
+/// Verse using declaration (using { /Verse.org/Simulation })
+/// </summary>
+/// <remarks>
+/// Construct a new using declaration
+/// </remarks>
+/// <param name="outer">Containing type</param>
+/// <param name="path">Path or module expression being used</param>
+/// <param name="lineNumber">Line number</param>
+public sealed class UhtVerseUsing(UhtVerseType outer, string path, int lineNumber) : UhtVerseType(outer, path, lineNumber)
+{
+
+	/// <inheritdoc/>
+	public override UhtVerseTypeKind TypeKind => UhtVerseTypeKind.Using;
+}
