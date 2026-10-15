@@ -151,6 +151,12 @@ namespace PerfSummaries
 						}
 					}
 					summaryTableRowData.Add(SummaryTableElement.Type.SummaryTableMetric, statInfo.shortName + " Avg", average, colorThresholdList);
+					// Replace duplicate CsvStatMax stats
+					string maxKey = (statInfo.shortName + " Max").ToLower();
+					if (summaryTableRowData.dict.TryGetValue(maxKey, out smv) && smv.type == SummaryTableElement.Type.CsvStatMax)
+					{
+						summaryTableRowData.RemoveSafe(maxKey);
+					}
 					summaryTableRowData.Add(SummaryTableElement.Type.SummaryTableMetric, statInfo.shortName + " Max", peak, colorThresholdList);
 				}
 
