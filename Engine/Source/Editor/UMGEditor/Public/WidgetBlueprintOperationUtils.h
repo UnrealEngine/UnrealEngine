@@ -54,6 +54,18 @@ public:
 	/** Creates a widget instance based on the class of the asset. */
 	static UE_API UWidget* CreateWidgetFromAsset(UWidgetBlueprint* WidgetBlueprint, const FAssetData& AssetData, UWidgetTree* RootWidgetTree, FText& OutErrorMessage);
 
+	/**
+	 * Creates a widget instance directly from a widget class, in the blueprint's widget tree.
+	 *
+	 * @param WidgetBlueprint     The widget blueprint whose widget tree will own the new widget.
+	 * @param WidgetClass         Class to instance. Abstract and deprecated classes are rejected.
+	 * @param bCreatedFromPalette When true, notifies the new widget it came from the palette, letting it
+	 *                            apply the default setup the UMG editor gives a user-placed widget.
+	 * @param OutErrorMessage     Filled on failure with a description of what went wrong.
+	 * @return The new widget, or null on failure.
+	 */
+	static UE_API UWidget* CreateWidgetFromClass(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UWidget> WidgetClass, bool bCreatedFromPalette, FText& OutErrorMessage);
+
 	/** Returns true if making ChildWidget a child of ParentWidget would not create a cycle in the widget hierarchy. */
 	static UE_API bool IsParentChildCycleFree(UWidgetBlueprint* WidgetBlueprint, UWidget* ChildWidget, UWidget* ParentWidget);
 

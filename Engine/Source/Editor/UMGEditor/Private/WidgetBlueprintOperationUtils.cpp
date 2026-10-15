@@ -363,11 +363,58 @@ UWidget* FWidgetBlueprintOperationUtils::CreateWidgetFromAsset(UWidgetBlueprint*
 	// Check to make sure that this widget can be added to the current blueprint
 	if (Cast<UUserWidget>(Widget) && !WidgetBlueprint->IsWidgetFreeFromCircularReferences(Cast<UUserWidget>(Widget)))
 	{
+		RemoveTransientWidgetFromTree(WidgetBlueprint, Widget);
 		OutErrorMessage = LOCTEXT("CircularDependencyWidget", "Circular dependency detected. Can't construct a widget in the widget blueprint");
 		return nullptr;
 	}
 
 	return Widget;
+}
+
+UWidget* FWidgetBlueprintOperationUtils::CreateWidgetFromClass(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UWidget> WidgetClass, bool bCreatedFromPalette, FText& OutErrorMessage)
+{
+	if (!WidgetBlueprint)
+	{
+		OutErrorMessage = LOCTEXT("InvalidWidgetBlueprint", "Widget blueprint is invalid. Can't construct a widget without a widget blueprint");
+		return nullptr;
+	}
+
+	if (!ensure(WidgetBlueprint->WidgetTree))
+	{
+		OutErrorMessage = LOCTEXT("InvalidWidgetTree", "Widget tree is invalid. Can't construct a widget without a widget tree");
+		return nullptr;
+	}
+
+	if (!WidgetClass)
+	{
+		OutErrorMessage = LOCTEXT("NullWidgetClass", "Widget class is invalid. Can't construct a widget without a class");
+		return nullptr;
+	}
+
+	if (WidgetClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated))
+	{
+		OutErrorMessage = LOCTEXT("AbstractOrDeprecatedWidgetClass", "Can't construct a widget from an abstract or deprecated class.");
+		return nullptr;
+	}
+
+	UWidget* NewWidget = WidgetBlueprint->WidgetTree->ConstructWidget<UWidget>(WidgetClass);
+
+	if (bCreatedFromPalette)
+	{
+		NewWidget->CreatedFromPalette();
+	}
+
+	if (UUserWidget* NewUserWidget = Cast<UUserWidget>(NewWidget))
+	{
+		if (!WidgetBlueprint->IsWidgetFreeFromCircularReferences(NewUserWidget))
+		{
+			RemoveTransientWidgetFromTree(WidgetBlueprint, NewWidget);
+			OutErrorMessage = LOCTEXT("CircularDependencyWidget", "Circular dependency detected. Can't construct a widget in the widget blueprint");
+			return nullptr;
+		}
+	}
+
+	return NewWidget;
 }
 
 bool FWidgetBlueprintOperationUtils::AddWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* NewWidget, UWidget* ParentWidget, int32 ChildIndex, FText& OutErrorMessage)

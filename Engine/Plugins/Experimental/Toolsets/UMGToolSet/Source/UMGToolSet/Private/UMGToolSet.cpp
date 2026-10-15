@@ -143,25 +143,7 @@ UWidget* ConstructWidgetInstance(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<
 		return FWidgetBlueprintOperationUtils::CreateWidgetFromAsset(WidgetBlueprint, Asset, WidgetBlueprint->WidgetTree, OutErrorMessage);
 	}
 
-	if (WidgetClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated))
-	{
-		return nullptr;
-	}
-
-	UWidget* NewWidget = WidgetBlueprint->WidgetTree->ConstructWidget<UWidget>(WidgetClass);
-	NewWidget->CreatedFromPalette();
-
-	if (UUserWidget* NewUserWidget = Cast<UUserWidget>(NewWidget))
-	{
-		if (!WidgetBlueprint->IsWidgetFreeFromCircularReferences(NewUserWidget))
-		{
-			OutErrorMessage = NSLOCTEXT("UMGToolSet", "ConstructWidgetInstance_CircularDependency",
-				"Circular dependency detected. Can't construct a widget in the widget blueprint");
-			return nullptr;
-		}
-	}
-
-	return NewWidget;
+	return FWidgetBlueprintOperationUtils::CreateWidgetFromClass(WidgetBlueprint, WidgetClass, true, OutErrorMessage);
 }
 
 /** Build FUMGWidgetInfo for a single widget. Used by AddWidget, SetNamedSlotContent, RenameWidget. */

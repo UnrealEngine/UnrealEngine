@@ -1176,6 +1176,7 @@ UWidget* FWidgetBlueprintEditorUtils::GetWidgetTemplateFromDragDrop(UWidgetBluep
 		// Check to make sure that this widget can be added to the current blueprint
 		if (Cast<UUserWidget>(Widget) && !Blueprint->IsWidgetFreeFromCircularReferences(Cast<UUserWidget>(Widget)))
 		{
+			FWidgetBlueprintOperationUtils::RemoveTransientWidgetFromTree(Blueprint, Widget);
 			Widget = nullptr;
 		}
 	}

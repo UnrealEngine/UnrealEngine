@@ -24,6 +24,7 @@
 #include "WidgetCompilerRule.h"
 #include "WidgetBlueprintExtension.h"
 #include "Editor/WidgetCompilerLog.h"
+#include "UMGEditorModule.h"
 #include "Editor.h"
 #include "Algo/RemoveIf.h"
 
@@ -46,6 +47,92 @@ namespace UE::WidgetBlueprintCompiler::Private
 		}
 				
 		return nullptr;
+	}
+
+	/**
+	 * Splits the widgets owned by the WidgetTree into the ones that are part of the hierarchy and the ones that are not.
+	 * UWidgetTree::RemoveWidget only unlinks a widget, so anything detached without being renamed out of the tree stays
+	 * behind as an orphan. Orphans are not variables of the generated class, so they must not take part in the variable
+	 * GUID bookkeeping either.
+	 */
+	void GetSourceWidgetsInTree(const UWidgetBlueprint* WidgetBP, TArray<UWidget*>& OutWidgetsInTree, TArray<UWidget*>* OutOrphanedWidgets = nullptr)
+	{
+		TSet<UWidget*> WidgetsInTree;
+		if (WidgetBP->WidgetTree)
+		{
+			WidgetBP->WidgetTree->ForEachWidget([&WidgetsInTree](UWidget* Widget)
+			{
+				WidgetsInTree.Add(Widget);
+			});
+		}
+
+		WidgetBP->ForEachSourceWidget([&WidgetsInTree, &OutWidgetsInTree, OutOrphanedWidgets](UWidget* Widget)
+		{
+			if (WidgetsInTree.Contains(Widget))
+			{
+				OutWidgetsInTree.Add(Widget);
+			}
+			else if (OutOrphanedWidgets)
+			{
+				OutOrphanedWidgets->Add(Widget);
+			}
+		});
+	}
+
+	/**
+	 * A redo can bring a widget back into the hierarchy after a compile already moved it to the transient package as unused:
+	 * the transaction buffer restores the parent's slots but knows nothing about the compiler's rename. Give those widgets back
+	 * to the WidgetTree, otherwise they are silently lost on save.
+	 */
+	void RecoverTrashedWidgetsInTree(UWidgetBlueprint* WidgetBP)
+	{
+		UWidgetTree* WidgetTree = WidgetBP->WidgetTree;
+		if (!WidgetTree)
+		{
+			return;
+		}
+
+		TArray<UWidget*> TrashedWidgets;
+		WidgetTree->ForEachWidget([&TrashedWidgets](UWidget* Widget)
+		{
+			if (Widget->HasAnyFlags(RF_Transient) && Widget->GetOuter() == GetTransientPackage())
+			{
+				TrashedWidgets.Add(Widget);
+			}
+		});
+
+		for (UWidget* Widget : TrashedWidgets)
+		{
+			FString RecoveredName = Widget->GetName();
+			RecoveredName.RemoveFromStart(TEXT("TRASH_"));
+
+			const FName DiscardedName(*RecoveredName);
+			if (StaticFindObjectFast(UObject::StaticClass(), WidgetTree, DiscardedName))
+			{
+				RecoveredName = MakeUniqueObjectName(WidgetTree, Widget->GetClass(), DiscardedName).ToString();
+			}
+
+			UE_LOGF(LogUMGEditor, Log, "Widget [%ls] is part of the hierarchy of WidgetBlueprint [%ls] but was discarded by a previous compile. Restoring it as [%ls].",
+				*Widget->GetName(), *WidgetBP->GetName(), *RecoveredName);
+
+			Widget->ClearFlags(RF_Transient);
+			Widget->Rename(*RecoveredName, WidgetTree, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+
+			// The widget is a variable of the generated class again, so it needs a GUID under the name it came back as.
+			// Carrying over the GUID of the name it was discarded under is what keeps external references to it working.
+			const FName RestoredName = Widget->GetFName();
+			if (WidgetBP->WidgetVariableNameToGuidMap.Contains(DiscardedName))
+			{
+				if (RestoredName != DiscardedName)
+				{
+					WidgetBP->OnVariableRenamed(DiscardedName, RestoredName);
+				}
+			}
+			else if (!WidgetBP->WidgetVariableNameToGuidMap.Contains(RestoredName))
+			{
+				WidgetBP->OnVariableAdded(RestoredName);
+			}
+		}
 	}
 }
 
@@ -341,7 +428,15 @@ void FWidgetBlueprintCompilerContext::CleanAndSanitizeClass(UBlueprintGeneratedC
 		}
 		else
 		{
-			FName TransientArchetypeName = MakeUniqueObjectName(GetTransientPackage(), ObjectToRename->GetClass(), BaseName);
+			// MakeUniqueObjectName always appends a fresh number to the base name, so a widget named Widget_29 would be
+			// discarded as TRASH_Widget_0 and could no longer be matched back to the variable it came from. Keep the name
+			// the caller asked for while it is free, which is the usual case, and only renumber on a real collision.
+			FName TransientArchetypeName = BaseName;
+			if (StaticFindObjectFast(UObject::StaticClass(), GetTransientPackage(), TransientArchetypeName))
+			{
+				TransientArchetypeName = MakeUniqueObjectName(GetTransientPackage(), ObjectToRename->GetClass(), BaseName);
+			}
+
 			ObjectToRename->Rename(*TransientArchetypeName.ToString(), GetTransientPackage(), RenFlags);
 		}
 	};
@@ -356,28 +451,23 @@ void FWidgetBlueprintCompilerContext::CleanAndSanitizeClass(UBlueprintGeneratedC
 
 	// Remove widgets that are created but not referenced by the widget tree. This could happen when another referenced UserWidget is modified.
 	{
-		TArray<UWidget*> OuterWidgets = WidgetBP->GetAllSourceWidgets();
-		TArray<UWidget*> TreeWidgets;
-		if (WidgetBP->WidgetTree)
-		{
-			WidgetBP->WidgetTree->GetAllWidgets(TreeWidgets);
-		}
+		TArray<UWidget*> WidgetsInTree;
+		TArray<UWidget*> WidgetsToRemove;
+		UE::WidgetBlueprintCompiler::Private::GetSourceWidgetsInTree(WidgetBP, WidgetsInTree, &WidgetsToRemove);
 
-		FMemMark Mark(FMemStack::Get());
-		TArray<UWidget*, TMemStackAllocator<>> WidgetsToRemove;
-		WidgetsToRemove.Reserve(OuterWidgets.Num());
-		
 		struct FNameSlotInfo
 		{
 			TScriptInterface<INamedSlotInterface> NamedSlotHost;
 			FName SlotName;
 		};
 		TMap<UWidget*, FNameSlotInfo> WidgetToNamedSlotInfo;
-		WidgetToNamedSlotInfo.Reserve(OuterWidgets.Num());
+		WidgetToNamedSlotInfo.Reserve(WidgetsToRemove.Num());
 
-		for (UWidget* OuterWidget : OuterWidgets)
+		// Only a widget that is being removed itself can hold one of the others in a named slot: the named slots of a
+		// widget that is still part of the hierarchy are walked as part of it.
+		for (UWidget* WidgetToRemove : WidgetsToRemove)
 		{
-			if (TScriptInterface<INamedSlotInterface> NamedSlotHost = TScriptInterface<INamedSlotInterface>(OuterWidget))
+			if (TScriptInterface<INamedSlotInterface> NamedSlotHost = TScriptInterface<INamedSlotInterface>(WidgetToRemove))
 			{
 				TArray<FName> SlotNames;
 				NamedSlotHost->GetSlotNames(SlotNames);
@@ -386,14 +476,9 @@ void FWidgetBlueprintCompilerContext::CleanAndSanitizeClass(UBlueprintGeneratedC
 					if (UWidget* SlotContent = NamedSlotHost->GetContentForSlot(SlotName))
 					{
 						FNameSlotInfo Info = { NamedSlotHost, SlotName };
-						WidgetToNamedSlotInfo.Add(SlotContent, Info);						
+						WidgetToNamedSlotInfo.Add(SlotContent, Info);
 					}
 				}
-			}
-
-			if (!TreeWidgets.Contains(OuterWidget))
-			{
-				WidgetsToRemove.Push(OuterWidget);
 			}
 		}
 
@@ -749,17 +834,24 @@ void FWidgetBlueprintCompilerContext::SanitizeBindings(UBlueprintGeneratedClass*
 
 void FWidgetBlueprintCompilerContext::ValidateAndFixUpVariableGuids()
 {
+	using namespace UE::WidgetBlueprintCompiler::Private;
+
 	UWidgetBlueprint* WidgetBP = WidgetBlueprint();
+
+	RecoverTrashedWidgetsInTree(WidgetBP);
+
+	TArray<UWidget*> WidgetsInTree;
+	GetSourceWidgetsInTree(WidgetBP, WidgetsInTree);
 
 	// If we don't yet have any tracked variable guids, populate them deterministically
 	// The determinism is required so that stable guids are serialized when creating external references to this widget's variables before this widget is resaved
 	if (WidgetBP->WidgetVariableNameToGuidMap.IsEmpty())
 	{
-		WidgetBP->ForEachSourceWidget([WidgetBP](UWidget* Widget)
+		for (const UWidget* Widget : WidgetsInTree)
 		{
 			ensureAlways(!WidgetBP->WidgetVariableNameToGuidMap.Contains(Widget->GetFName()));
 			WidgetBP->WidgetVariableNameToGuidMap.Emplace(Widget->GetFName(), FGuid::NewDeterministicGuid(Widget->GetPathName()));
-		});
+		}
 
 		for (UWidgetAnimation* Animation : WidgetBP->Animations)
 		{
@@ -774,23 +866,30 @@ void FWidgetBlueprintCompilerContext::ValidateAndFixUpVariableGuids()
 	{
 		// Validate that our variable guids are properly tracked and fixup issues that may have been caused by missed cases
 
+		// Compiling on load only migrates what was serialized, so a mismatch there belongs to the editor that saved the
+		// asset and is repaired silently. Every other compile follows editor operations that are responsible for keeping
+		// the map in sync with the widget tree, so a mismatch there is a bug in one of those operations.
+		const bool bIsMigratingSerializedData = WidgetBP->bIsRegeneratingOnLoad;
+
 		// Verify all variables have a stored GUID
 		TSet<FName> SeenVariableNames;
-		WidgetBP->ForEachSourceWidget([WidgetBP, &SeenVariableNames](UWidget* Widget)
+		for (const UWidget* Widget : WidgetsInTree)
 		{
-			if (!ensureAlwaysMsgf(WidgetBP->WidgetVariableNameToGuidMap.Contains(Widget->GetFName()), TEXT("Widget [%s] was added but did not get a GUID"), *Widget->GetName()))
+			if (!WidgetBP->WidgetVariableNameToGuidMap.Contains(Widget->GetFName()))
 			{
+				ensureAlwaysMsgf(bIsMigratingSerializedData, TEXT("Widget [%s] was added but did not get a GUID"), *Widget->GetName());
 				WidgetBP->WidgetVariableNameToGuidMap.Add(Widget->GetFName(), FGuid::NewGuid());
 			}
 			SeenVariableNames.Add(Widget->GetFName());
-		});
+		}
 
-		for (UWidgetAnimation* Animation : WidgetBP->Animations)
+		for (const UWidgetAnimation* Animation : WidgetBP->Animations)
 		{
 			if (Animation)
 			{
-				if (!ensureAlwaysMsgf(WidgetBP->WidgetVariableNameToGuidMap.Contains(Animation->GetFName()), TEXT("Animation [%s] was added but did not get a GUID"), *Animation->GetName()))
+				if (!WidgetBP->WidgetVariableNameToGuidMap.Contains(Animation->GetFName()))
 				{
+					ensureAlwaysMsgf(bIsMigratingSerializedData, TEXT("Animation [%s] was added but did not get a GUID"), *Animation->GetName());
 					WidgetBP->WidgetVariableNameToGuidMap.Add(Animation->GetFName(), FGuid::NewGuid());
 				}
 				SeenVariableNames.Add(Animation->GetFName());
@@ -812,8 +911,9 @@ void FWidgetBlueprintCompilerContext::ValidateAndFixUpVariableGuids()
 				GuidToVariableNameMap.Add(It.Value(), It.Key());
 			}
 
-			if (!ensureAlwaysMsgf(SeenVariableNames.Contains(It.Key()), TEXT("Variable [%s] was deleted but still has a GUID referenced by WidgetBlueprint [%s]"), *It.Key().ToString(), *WidgetBP->GetName()))
+			if (!SeenVariableNames.Contains(It.Key()))
 			{
+				ensureAlwaysMsgf(bIsMigratingSerializedData, TEXT("Variable [%s] was deleted but still has a GUID referenced by WidgetBlueprint [%s]"), *It.Key().ToString(), *WidgetBP->GetName());
 				It.RemoveCurrent();
 			}
 		}
@@ -1505,7 +1605,8 @@ void FWidgetBlueprintCompilerContext::PopulateBlueprintGeneratedVariables()
 
 	// Widget Variables
 	{
-		TArray<UWidget*> SortedWidgets = WidgetBP->GetAllSourceWidgets();
+		TArray<UWidget*> SortedWidgets;
+		UE::WidgetBlueprintCompiler::Private::GetSourceWidgetsInTree(WidgetBP, SortedWidgets);
 		SortedWidgets.Sort( []( const UWidget& Lhs, const UWidget& Rhs ) { return Rhs.GetFName().LexicalLess(Lhs.GetFName()); } );
 
 		for (UWidget* Widget : SortedWidgets)
