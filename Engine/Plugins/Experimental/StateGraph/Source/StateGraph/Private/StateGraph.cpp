@@ -5,13 +5,167 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/Optional.h"
 #include "Misc/Parse.h"
+#include "Misc/ScopeRWLock.h"
 #include "Modules/ModuleManager.h"
+
+#include <atomic>
 
 DEFINE_LOG_CATEGORY(LogStateGraph);
 
+namespace UE::StateGraph::Private {
+
+/** Snapshot of the StateGraph.* ini sections so construction never reads GConfig, which can force a full Engine config branch reload. */
+class FConfigCache
+{
+public:
+	struct FSectionSettings
+	{
+		double Timeout = 0.;
+		/** Unset when the key is absent so existing graphs keep their value, matching GConfig->GetBool. */
+		TOptional<bool> bSilenceNodeLogs;
+	};
+
+	static FConfigCache& Get()
+	{
+		static FConfigCache Instance;
+		return Instance;
+	}
+
+	/** Called from StartupModule; clears a previous shutdown so a restarted module works again. */
+	void Startup()
+	{
+		bShutDown.store(false);
+		RegisterForConfigChanges();
+
+		// Low level tests start this module before the config system exists and rely on the first-use snapshot instead.
+		if (GConfig)
+		{
+			Initialize();
+		}
+	}
+
+	/** Always called outside SectionsLock so a hotfix broadcast can never wait on a snapshot in progress. */
+	void RegisterForConfigChanges()
+	{
+		if (!bRegistered.exchange(true))
+		{
+			ConfigSectionsChangedDelegate = FCoreDelegates::TSOnConfigSectionsChanged().AddRaw(this, &FConfigCache::OnConfigSectionsChanged);
+		}
+	}
+
+	/** Snapshots every StateGraph.* section. Runs at module startup in game; low level tests create GConfig later, so Find also runs it on first use. */
+	void Initialize()
+	{
+		FWriteScopeLock Lock(SectionsLock);
+		if (bInitialized.load(std::memory_order_acquire))
+		{
+			return;
+		}
+
+		TArray<FString> SectionNames;
+		GConfig->GetSectionNames(GEngineIni, SectionNames);
+		for (const FString& SectionName : SectionNames)
+		{
+			if (SectionName.StartsWith(SectionPrefix))
+			{
+				Sections.Add(SectionName, ReadSection(SectionName));
+			}
+		}
+		bInitialized.store(true, std::memory_order_release);
+	}
+
+	void Shutdown()
+	{
+		bShutDown.store(true);
+		FCoreDelegates::TSOnConfigSectionsChanged().Remove(ConfigSectionsChangedDelegate);
+		ConfigSectionsChangedDelegate.Reset();
+		bRegistered.store(false);
+
+		FWriteScopeLock Lock(SectionsLock);
+		Sections.Empty();
+		bInitialized.store(false, std::memory_order_release);
+	}
+
+	FSectionSettings Find(const FString& SectionName)
+	{
+		if (!bInitialized.load(std::memory_order_acquire))
+		{
+			// After ShutdownModule, serve defaults instead of registering a delegate that nothing would remove.
+			if (bShutDown.load())
+			{
+				return FSectionSettings();
+			}
+			RegisterForConfigChanges();
+			Initialize();
+		}
+
+		FReadScopeLock Lock(SectionsLock);
+		const FSectionSettings* Settings = Sections.Find(SectionName);
+		return Settings ? *Settings : FSectionSettings();
+	}
+
+	/** Reads GConfig, so only call when the Engine branch is known to be loaded: module startup or inside a hotfix broadcast. */
+	void Refresh(const FString& SectionName)
+	{
+		const FSectionSettings Settings = ReadSection(SectionName);
+		FWriteScopeLock Lock(SectionsLock);
+		Sections.Add(SectionName, Settings);
+	}
+
+private:
+	static FSectionSettings ReadSection(const FString& SectionName)
+	{
+		FSectionSettings Settings;
+		GConfig->GetDouble(*SectionName, TEXT("Timeout"), Settings.Timeout, GEngineIni);
+		bool bSilenceNodeLogs = false;
+		if (GConfig->GetBool(*SectionName, TEXT("bSilenceNodeLogs"), bSilenceNodeLogs, GEngineIni))
+		{
+			Settings.bSilenceNodeLogs = bSilenceNodeLogs;
+		}
+		return Settings;
+	}
+
+	void OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames)
+	{
+		if (IniFilename != GEngineIni)
+		{
+			return;
+		}
+
+		for (const FString& SectionName : SectionNames)
+		{
+			if (SectionName.StartsWith(SectionPrefix))
+			{
+				Refresh(SectionName);
+			}
+		}
+	}
+
+	static constexpr const TCHAR* SectionPrefix = TEXT("StateGraph.");
+	FRWLock SectionsLock;
+	TMap<FString, FSectionSettings> Sections;
+	FDelegateHandle ConfigSectionsChangedDelegate;
+	std::atomic<bool> bRegistered = false;
+	std::atomic<bool> bInitialized = false;
+	std::atomic<bool> bShutDown = false;
+};
+
+} // UE::StateGraph::Private
+
 class FStateGraphModule : public IModuleInterface
 {
+public:
+	virtual void StartupModule() override
+	{
+		UE::StateGraph::Private::FConfigCache::Get().Startup();
+	}
+
+	virtual void ShutdownModule() override
+	{
+		UE::StateGraph::Private::FConfigCache::Get().Shutdown();
+	}
 };
 
 IMPLEMENT_MODULE(FStateGraphModule, StateGraph);
@@ -139,9 +293,7 @@ void FStateGraphNode::Reset()
 
 void FStateGraphNode::UpdateConfig()
 {
-	double RequestedTimeout = 0.;
-	GConfig->GetDouble(*ConfigSectionName, TEXT("Timeout"), RequestedTimeout, GEngineIni);
-	SetTimeout(RequestedTimeout);
+	SetTimeout(StateGraph::Private::FConfigCache::Get().Find(ConfigSectionName).Timeout);
 }
 
 void FStateGraphNode::SetStatus(EStatus NewStatus)
@@ -741,12 +893,12 @@ void FStateGraph::SetStatus(EStatus NewStatus)
 
 void FStateGraph::UpdateConfig()
 {
-	double RequestedTimeout = 0.;
-	GConfig->GetDouble(*ConfigSectionName, TEXT("Timeout"), RequestedTimeout, GEngineIni);
-	SetTimeout(RequestedTimeout);
-
-	// Read per-state-graph log silencing flag. See FStateGraph::bSilenceNodeLogs in StateGraph.h for the ini syntax.
-	GConfig->GetBool(*ConfigSectionName, TEXT("bSilenceNodeLogs"), bSilenceNodeLogs, GEngineIni);
+	const StateGraph::Private::FConfigCache::FSectionSettings Settings = StateGraph::Private::FConfigCache::Get().Find(ConfigSectionName);
+	SetTimeout(Settings.Timeout);
+	if (Settings.bSilenceNodeLogs.IsSet())
+	{
+		bSilenceNodeLogs = Settings.bSilenceNodeLogs.GetValue();
+	}
 }
 
 void FStateGraph::OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames)
@@ -766,6 +918,9 @@ void FStateGraph::OnConfigSectionsChanged(const FString& IniFilename, const TSet
 		{
 			continue;
 		}
+
+		// Refresh here so the result does not depend on delegate ordering against the module-level cache handler.
+		StateGraph::Private::FConfigCache::Get().Refresh(SectionName);
 
 		if (SectionName.Len() == ConfigSectionName.Len())
 		{

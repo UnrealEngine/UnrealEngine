@@ -2,6 +2,7 @@
 
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/ScopeExit.h"
 #include "StateGraph.h"
 #include "TestHarness.h"
 
@@ -26,6 +27,40 @@ public:
 	}
 
 	ELogVerbosity::Type OldVerbosity;
+};
+
+/** Injects StateGraph.* ini sections for one test and empties them on exit, so the shared config cache never outlives a test's config. */
+class FScopedStateGraphTestConfig
+{
+public:
+	FScopedStateGraphTestConfig(const TCHAR* Buffer, TSet<FString> InSectionNames)
+		: SectionNames(MoveTemp(InSectionNames))
+	{
+		Update(Buffer);
+	}
+
+	~FScopedStateGraphTestConfig()
+	{
+		for (const FString& SectionName : SectionNames)
+		{
+			GConfig->EmptySection(*SectionName, GEngineIni);
+		}
+		BroadcastChanged();
+	}
+
+	void Update(const TCHAR* Buffer)
+	{
+		GConfig->FindConfigFile(GEngineIni)->CombineFromBuffer(Buffer, GEngineIni);
+		BroadcastChanged();
+	}
+
+	void BroadcastChanged() const
+	{
+		FCoreDelegates::TSOnConfigSectionsChanged().Broadcast(GEngineIni, SectionNames);
+	}
+
+private:
+	TSet<FString> SectionNames;
 };
 
 TEST_CASE("FStateGraph Basic Tests", "[FStateGraph]")
@@ -466,9 +501,7 @@ TEST_CASE("State graph config", "[StateGraphConfig]")
 	StateGraphDisableWarningsLog ScopeDisable;
 	LogConfig.SetVerbosity(ELogVerbosity::Error);
 	FConfigCacheIni::InitializeConfigSystem();
-	FConfigFile* EngineIni = GConfig->FindConfigFile(GEngineIni);
-	check(EngineIni);
-	EngineIni->CombineFromBuffer(TEXT("[StateGraph.Test]\nTimeout=0.01\n"), GEngineIni);
+	FScopedStateGraphTestConfig TestConfig(TEXT("[StateGraph.Test]\nTimeout=0.01\n"), { TEXT("StateGraph.Test") });
 
 	FStateGraphRef StateGraph(MakeShared<FStateGraph>("Test"));
 	StateGraph->Initialize();
@@ -484,8 +517,7 @@ TEST_CASE("State graph config", "[StateGraphConfig]")
 	TestNodeA->Complete();
 	CHECK(StateGraph->GetStatus() == FStateGraph::EStatus::TimedOut);
 
-	EngineIni->CombineFromBuffer(TEXT("[StateGraph.Test]\nTimeout=0\n"), GEngineIni);
-	FCoreDelegates::TSOnConfigSectionsChanged().Broadcast(GEngineIni, TSet<FString>({ TEXT("StateGraph.Test") }));
+	TestConfig.Update(TEXT("[StateGraph.Test]\nTimeout=0\n"));
 
 	StateGraph->Run();
 	CHECK(StateGraph->GetStatus() == FStateGraph::EStatus::Completed);
@@ -496,9 +528,7 @@ TEST_CASE("Node config", "[NodeConfig]")
 	StateGraphDisableWarningsLog ScopeDisable;
 	LogConfig.SetVerbosity(ELogVerbosity::Error);
 	FConfigCacheIni::InitializeConfigSystem();
-	FConfigFile* EngineIni = GConfig->FindConfigFile(GEngineIni);
-	check(EngineIni);
-	EngineIni->CombineFromBuffer(TEXT("[StateGraph.Test.TestNodeA]\nTimeout=0.01\nCustomConfig=2\n"), GEngineIni);
+	FScopedStateGraphTestConfig TestConfig(TEXT("[StateGraph.Test.TestNodeA]\nTimeout=0.01\nCustomConfig=2\n"), { TEXT("StateGraph.Test.TestNodeA") });
 
 	FStateGraphRef StateGraph(MakeShared<FStateGraph>("Test"));
 	StateGraph->Initialize();
@@ -515,10 +545,68 @@ TEST_CASE("Node config", "[NodeConfig]")
 	CHECK(TestNodeA->bWasTimedOutCalled);
 	CHECK(TestNodeA->CustomConfig == 2);
 
-	EngineIni->CombineFromBuffer(TEXT("[StateGraph.Test.TestNodeA]\nTimeout=0.01\nCustomConfig=3\n"), GEngineIni);
-	FCoreDelegates::TSOnConfigSectionsChanged().Broadcast(GEngineIni, TSet<FString>({ TEXT("StateGraph.Test.TestNodeA") }));
+	TestConfig.Update(TEXT("[StateGraph.Test.TestNodeA]\nTimeout=0.01\nCustomConfig=3\n"));
 
 	CHECK(TestNodeA->CustomConfig == 3);
+}
+
+TEST_CASE("Construction does not reload an unloaded config branch", "[StateGraphConfigUnload]")
+{
+	StateGraphDisableWarningsLog ScopeDisable;
+	LogConfig.SetVerbosity(ELogVerbosity::Error);
+	FConfigCacheIni::InitializeConfigSystem();
+
+	FScopedStateGraphTestConfig TestConfig(TEXT("[StateGraph.UnloadTest]\nTimeout=5\n[StateGraph.UnloadTest.TestNodeA]\nTimeout=7\n"), { TEXT("StateGraph.UnloadTest"), TEXT("StateGraph.UnloadTest.TestNodeA") });
+
+	// The test host has no config system at module startup, so take the config snapshot here the way the game does at PostConfigInit.
+	FStateGraphRef WarmUpStateGraph(MakeShared<FStateGraph>("UnloadTestWarmUp"));
+
+	// Mirrors ini.TimeToUnloadConfig unloading the branch in game, where the next GConfig read pays a synchronous reload.
+	FConfigBranch* EngineBranch = GConfig->FindBranchWithNoReload(NAME_None, GEngineIni);
+	REQUIRE(EngineBranch);
+	EngineBranch->SafeUnload();
+	ON_SCOPE_EXIT
+	{
+		// Runs before TestConfig is destroyed, which then empties the injected sections and resyncs the cache.
+		EngineBranch->SafeReload();
+	};
+
+	FStateGraphRef StateGraph(MakeShared<FStateGraph>("UnloadTest"));
+	StateGraph->Initialize();
+	FStateGraphNodeRef TestNodeA = StateGraph->CreateNode("TestNodeA", [](FStateGraph& StateGraph, FStateGraphNodeFunctionComplete Complete) {});
+
+	CHECK(EngineBranch->bIsSafeUnloaded);
+	CHECK(StateGraph->GetTimeout() == 5.);
+	CHECK(TestNodeA->GetTimeout() == 7.);
+}
+
+TEST_CASE("Section added after the config snapshot", "[StateGraphConfigAddAfterInit]")
+{
+	StateGraphDisableWarningsLog ScopeDisable;
+	LogConfig.SetVerbosity(ELogVerbosity::Error);
+	FConfigCacheIni::InitializeConfigSystem();
+
+	// Take the snapshot before the section exists, the way module startup does in game.
+	FStateGraphRef WarmUpStateGraph(MakeShared<FStateGraph>("AddAfterInitWarmUp"));
+	CHECK(MakeShared<FStateGraph>("AddAfterInit")->GetTimeout() == 0.);
+
+	FScopedStateGraphTestConfig TestConfig(TEXT("[StateGraph.AddAfterInit]\nTimeout=3\n"), { TEXT("StateGraph.AddAfterInit") });
+
+	CHECK(MakeShared<FStateGraph>("AddAfterInit")->GetTimeout() == 3.);
+}
+
+TEST_CASE("Section removed after the config snapshot", "[StateGraphConfigRemoveAfterInit]")
+{
+	StateGraphDisableWarningsLog ScopeDisable;
+	LogConfig.SetVerbosity(ELogVerbosity::Error);
+	FConfigCacheIni::InitializeConfigSystem();
+	FScopedStateGraphTestConfig TestConfig(TEXT("[StateGraph.RemoveAfterInit]\nTimeout=3\n"), { TEXT("StateGraph.RemoveAfterInit") });
+	CHECK(MakeShared<FStateGraph>("RemoveAfterInit")->GetTimeout() == 3.);
+
+	GConfig->RemoveKey(TEXT("StateGraph.RemoveAfterInit"), TEXT("Timeout"), GEngineIni);
+	TestConfig.BroadcastChanged();
+
+	CHECK(MakeShared<FStateGraph>("RemoveAfterInit")->GetTimeout() == 0.);
 }
 
 } // UE::StateGraphTests
