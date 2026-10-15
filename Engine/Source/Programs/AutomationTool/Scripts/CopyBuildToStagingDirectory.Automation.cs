@@ -2077,7 +2077,7 @@ namespace AutomationScripts
 						}
 
 						// UFS is required when using a file server
-						StagedFileType MovieFileType = Params.ShouldTreatAsFileServer(SC) ? StagedFileType.UFS : StagedFileType.NonUFS;
+						StagedFileType MovieFileType = !Params.UsePak(SC.StageTargetPlatform) && Params.ShouldTreatAsFileServer(SC) ? StagedFileType.UFS : StagedFileType.NonUFS;
 
 						DirectoryReference EngineMoviesDir = DirectoryReference.Combine(SC.EngineRoot, "Content", "Movies");
 						if (DirectoryReference.Exists(EngineMoviesDir))
