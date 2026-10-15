@@ -109,7 +109,11 @@ enum class EDaySequenceModifierUserBlendPolicy : uint8
 	struct FDaySequenceModifierComponentTickableBase {};
 #endif
 
-UCLASS()
+/**
+ * Internal easing function owned and initialized by UDaySequenceModifierComponent.
+ * Hidden from class pickers: it only functions after Initialize() binds it to its owning component.
+ */
+UCLASS(Hidden, HideDropDown)
 class UDaySequenceModifierEasingFunction
 	: public UObject
 	, public IMovieSceneEasingFunction
