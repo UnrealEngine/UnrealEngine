@@ -445,7 +445,6 @@ UAISense_Sight::EVisibilityResult USightPerceivable::CanBeSeenFrom(const FCanBeS
 
 	// Neither party occludes itself. The trace reports only up to the first blocking hit.
 	AddEntityBodyExclusions(EmitterEntity, Params);
-	AddEntityBodyExclusions(ObserverEntity, Params);
 	AddOwningActorExclusion(World, EmitterEntity, Params);
 
 	if (Context.Observer)

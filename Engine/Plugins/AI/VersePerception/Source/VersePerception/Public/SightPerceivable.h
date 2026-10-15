@@ -38,6 +38,9 @@ public:
 	/** Adds the actor an interop entity stands for, if any, to the query's ignore list, so a pawn's own capsule does not occlude it. */
 	static void AddOwningActorExclusion(const UWorld* World, const verse::entity* Entity, FCollisionQueryParams& OutParams);
 
+	/** Adds every collision body on Entity to the query's ignore lists. */
+	static void AddEntityBodyExclusions(verse::entity* Entity, FCollisionQueryParams& OutParams);
+
 	//~ Begin IAIPerceivableInterface
 	VERSEPERCEPTION_API virtual FVector GetPerceptionLocation() const override;
 	VERSEPERCEPTION_API virtual FGenericTeamId GetPerceptionTeamId() const override;
@@ -111,9 +114,6 @@ private:
 
 	/** Whether the trace reached the emitter, meaning it recorded no blocking hit. */
 	bool IsReachable(const TArray<FHitResult>& Hits) const;
-
-	/** Adds every collision body on Entity to the query's ignore list, by owner id taken from its shapes. */
-	static void AddEntityBodyExclusions(verse::entity* Entity, FCollisionQueryParams& OutParams);
 
 	/** In-flight chains, keyed on the handle the completion callback reports. */
 	TMap<FTraceHandle, FPendingSightTrace> PendingTraces;

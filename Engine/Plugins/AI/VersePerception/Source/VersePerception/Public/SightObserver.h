@@ -11,6 +11,7 @@
 
 #include "SightObserver.generated.h"
 
+class AActor;
 class USightPerceivable;
 class USightDetectorConfig;
 
@@ -86,8 +87,8 @@ private:
 	/** Whether a filter that cannot run transactionally has been reported, so a persistent one logs once. */
 	mutable bool bLoggedFilterLanguageAbort = false;
 
-	/** Proxy for the detector's own entity, resolved on first ask. Weak, so a dead proxy re-resolves. */
-	mutable TWeakObjectPtr<USightPerceivable> CachedSelfPerceivable;
+	/** Actor the detector is mounted on, if any. */
+	mutable TWeakObjectPtr<AActor> CachedBodyActor;
 
 	/** Last position the detector actually resolved to. Reported when a close has to go out without one. */
 	mutable FVector LastKnownLocation = FVector::ZeroVector;

@@ -208,24 +208,18 @@ void USightObserver::GetLocationAndDirection(FVector& Location, FVector& Directi
 
 FPerceptionTarget USightObserver::GetSelfAsTarget() const
 {
-	// Weak, so a collected proxy re-resolves; the only caller just reads GetActor() from it.
-	if (USightPerceivable* Cached = CachedSelfPerceivable.Get())
+	if (AActor* Cached = CachedBodyActor.Get())
 	{
 		return FPerceptionTarget::Make(Cached);
 	}
 
 	if (verse::component* DetectorComp = Detector.Get())
 	{
-		if (const USightProxyRegistry* Registry = USightProxyRegistry::Get(DetectorComp))
+		const UActorEntitySubsystem* ActorEntities = UActorEntitySubsystem::Get(GetWorld());
+		if (AActor* BodyActor = ActorEntities ? ActorEntities->FindActorForEntity(DetectorComp->GetEntity()) : nullptr)
 		{
-			if (const verse::entity* DetectorEntity = DetectorComp->GetEntity())
-			{
-				if (USightPerceivable* Perceivable = Registry->FindPerceivableForEntity(DetectorEntity))
-				{
-					CachedSelfPerceivable = Perceivable;
-					return FPerceptionTarget::Make(Perceivable);
-				}
-			}
+			CachedBodyActor = BodyActor;
+			return FPerceptionTarget::Make(BodyActor);
 		}
 	}
 	return FPerceptionTarget();
@@ -233,11 +227,15 @@ FPerceptionTarget USightObserver::GetSelfAsTarget() const
 
 void USightObserver::AddLineOfSightExclusions(FCollisionQueryParams& OutParams) const
 {
-	// The detector's own component, and the actor its entity stands for, so a pawn's capsule does not occlude its own detector.
+	// Ignore the detector itself, the actor it's mounted on, and any bodies on its entity.
 	if (verse::component* DetectorComp = Detector.Get())
 	{
 		OutParams.AddIgnoredSourceObject(DetectorComp);
-		USightPerceivable::AddOwningActorExclusion(GetWorld(), DetectorComp->GetEntity(), OutParams);
+		if (const AActor* BodyActor = GetSelfAsTarget().GetActor())
+		{
+			OutParams.AddIgnoredActor(BodyActor);
+		}
+		USightPerceivable::AddEntityBodyExclusions(DetectorComp->GetEntity(), OutParams);
 	}
 }
 
