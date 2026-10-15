@@ -12,6 +12,7 @@
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "TransformEntityComponent.h"
+#include "UnrealEngine.h"
 #include "VerseEvent.h"
 
 #include "Engine/SkeletalMesh.h"
@@ -124,6 +125,8 @@ namespace verse
 			return;
 		}
 
+		const FString WorldTag = GetDebugStringForWorld(World);
+
 		if (VehicleActorClass == nullptr)
 		{
 			// No authored class -- fall back to the subclass-nominated default.
@@ -136,6 +139,8 @@ namespace verse
 
 		if (VehicleActorClass == nullptr)
 		{
+			UE_LOGF(LogVehicleComponent, Warning, "%ls vehicle_component %ls: spawn aborted -- no vehicle class (default path '%ls')",
+				*WorldTag, *GetNameSafe(this), *GetDefaultVehicleClassPath());
 			return;
 		}
 
@@ -156,6 +161,8 @@ namespace verse
 			ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
 		if (Vehicle == nullptr)
 		{
+			UE_LOGF(LogVehicleComponent, Warning, "%ls vehicle_component %ls: spawn aborted -- SpawnActorDeferred(%ls) returned null",
+				*WorldTag, *GetNameSafe(this), *GetNameSafe(VehicleActorClass.Get()));
 			return;
 		}
 
@@ -170,6 +177,19 @@ namespace verse
 		BindSpawnedVehicle(Vehicle);
 
 		Vehicle->FinishSpawning(SpawnTransform);
+
+		// BeginPlay can destroy the actor inside FinishSpawning, in which case nothing ever replicates.
+		if (!IsValid(Vehicle) || Vehicle->IsActorBeingDestroyed())
+		{
+			UE_LOGF(LogVehicleComponent, Warning, "%ls vehicle_component %ls: %ls was destroyed during FinishSpawning",
+				*WorldTag, *GetNameSafe(this), *GetNameSafe(VehicleActorClass.Get()));
+		}
+		else
+		{
+			UE_LOGF(LogVehicleComponent, Log, "%ls vehicle_component %ls: spawned %ls",
+				*WorldTag, *GetNameSafe(this), *GetNameSafe(Vehicle));
+		}
+
 		SpawnedVehicle = Vehicle;
 
 		ApplyConfigToVehicle();
