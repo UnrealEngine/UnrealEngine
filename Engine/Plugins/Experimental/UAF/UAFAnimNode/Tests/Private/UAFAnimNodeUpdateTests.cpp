@@ -10,6 +10,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodeCore/UAFBlendOutModifierNode.h"
 #include "UAF/AnimNodes/UAFSimpleTransitionNode.h"
+#include "UAF/AnimNodes/UAFTimedTransitionNode.h"
 #include "UAF/AnimNodes/Montage/UAFMontageBlendTransitionNode.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 
@@ -338,6 +339,23 @@ namespace UE::UAF::UpdateGraphTests
 
 		Tests::FUAFDummyPostAnimOp PostOp;
 		int32 Tag = 0;
+	};
+
+	// A timed transition subclass that manages its own source through the protected setter
+	class FTestTimedTransitionNode : public FUAFTimedTransitionNode
+	{
+	public:
+		FTestTimedTransitionNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration)
+			: FUAFTimedTransitionNode(Context, InSource, InTarget, InDuration, EAlphaBlendOption::Linear)
+		{
+			InitializeAs<FTestTimedTransitionNode>(Context);
+		}
+
+		// Test-only accessor: exposes the protected SetSource
+		void TestSetSource(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& NewSource)
+		{
+			SetSource(Context, NewSource);
+		}
 	};
 }
 
@@ -746,6 +764,69 @@ TEST_CASE("UpdateGraph.ReleasedSourceCanBeReparented", "[UAF][UAFAnimNode][unit]
 		Target = nullptr;
 		Transition = nullptr;
 		NewOwner = nullptr;
+	}
+}
+
+// Clearing the source of a transition that is still blending drops the blend out modifier that wraps it. The modifier is
+// only queued for destruction, so a source taken out with GetSource must not point to it or it cannot be handed to a new parent.
+TEST_CASE("UpdateGraph.ClearedSourceCanBeReparented", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::UpdateGraphTests;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	FNodeTrace Trace;
+	FUAFAnimNodePtr Transition;
+	FUAFAnimNodePtr Source;
+	FUAFAnimNodePtr Target;
+	FUAFAnimNodePtr NewSource;
+	FUAFAnimNodePtr NewTransition;
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+
+		Source = MakeAnimNode<FTestNode>(Context, 1, Trace);
+		Target = MakeAnimNode<FTestNode>(Context, 2, Trace);
+
+		Transition = MakeAnimNode<FTestTimedTransitionNode>(Context, Source, Target, /*InDuration*/ 1.0f);
+
+		CHECK(Source->GetParent() != nullptr);
+	}
+
+	// Clear and re-parent within one update, before the context destroys the modifier
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+
+		FTestTimedTransitionNode* TransitionNode = static_cast<FTestTimedTransitionNode*>(Transition.GetReference());
+		REQUIRE(!TransitionNode->IsComplete());
+
+		const FUAFAnimNodePtr ClearedSource = TransitionNode->GetSource();
+		CHECK_EQUAL(ClearedSource, Source);
+
+		TransitionNode->TestSetSource(Context, nullptr);
+		CHECK(TransitionNode->GetSource() == nullptr);
+		REQUIRE(Source->GetParent() == nullptr);
+
+		NewSource = MakeAnimNode<FTestNode>(Context, 3, Trace);
+		NewTransition = MakeAnimNode<FTestTimedTransitionNode>(Context, NewSource, Source, /*InDuration*/ 1.0f);
+		TransitionNode->TestSetSource(Context, NewTransition);
+	}
+
+	// Destroying the modifier must leave the new parent intact
+	CHECK_EQUAL(Source->GetParent(), NewTransition.GetReference());
+	CHECK_EQUAL(static_cast<FTestTimedTransitionNode*>(Transition.GetReference())->GetSource(), NewTransition);
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
+		Source = nullptr;
+		Target = nullptr;
+		Transition = nullptr;
+		NewSource = nullptr;
+		NewTransition = nullptr;
 	}
 }
 
