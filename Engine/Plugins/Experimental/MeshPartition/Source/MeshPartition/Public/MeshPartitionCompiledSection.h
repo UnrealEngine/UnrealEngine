@@ -140,6 +140,13 @@ struct FCompiledSectionDescriptor
 };
 
 /**
+ * Registers a component that was added to a section actor after the actor was spawned or loaded.
+ * Registration is skipped while the actor's own components are not registered yet.
+ * The component would then register along with the rest of the actor's components when the level is added to the world.
+ */
+MESHPARTITION_API void RegisterComponentIfOwnerRegistered(UActorComponent* InComponent);
+
+/**
 * Material instance assigned to a compiled section.
 *
 * This is not a plain UMaterialInstanceConstant on purpose: UMaterialInstance::CleanupTextureOverrides() drops, on

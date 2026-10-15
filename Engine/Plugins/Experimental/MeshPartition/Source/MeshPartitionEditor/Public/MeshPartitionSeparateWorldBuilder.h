@@ -4,25 +4,34 @@
 
 #include "CoreMinimal.h"
 #include "MeshPartitionMeshBuilderCommon.h"
-#include "MeshPartitionSeparateWorldBuilder.generated.h"
+
+class UWorldPartitionLevelStreamingDynamic;
 
 namespace UE::MeshPartition
 {
 class ACompiledSection;
 class UMeshPartitionEditorComponent;
+class UModifierComponent;
 
-USTRUCT()
+/**
+ * Builds PIE placeholder compiled sections in a transient builder world. The modifiers of the queued sections are loaded
+ * asynchronously, then their builds are launched and polled on later ticks.
+ *
+ * A request can hold the section's World Partition cell back from being finalized (marked visible) until its build completes.
+ * #todo [roey]: Blocking level streaming doesn't currently wait for held cells, and the result will just pop in when it finishes building.
+ */
 struct FSeparateWorldBuilder
 {
-	GENERATED_BODY()
+	FSeparateWorldBuilder() = default;
+	UE_NONCOPYABLE(FSeparateWorldBuilder)
 
-	// Add a compiled section build request to the queue
-	void RequestCompiledSectionBuild(MeshPartition::ACompiledSection* InCompiledSection);
+	// Add a compiled section build request to the queue, optionally holding InLevelStreamingToHold until the section is built
+	void RequestCompiledSectionBuild(MeshPartition::ACompiledSection* InCompiledSection, UWorldPartitionLevelStreamingDynamic* InLevelStreamingToHold = nullptr);
 
 	// Execute queued compiled section builds
 	void Tick();
 
-	// Clears all pending compiled section builds requests.
+	// Clears all pending compiled section builds requests and cancels in-flight builds.
 	void ClearRequests();
 
 private:
@@ -45,13 +54,21 @@ private:
 	};
 
 	struct FSeparateWorldBuildBatch;
+	struct FPendingSectionBuild;
 
 private:
-	// Returns true if a build was launched and a pipeline was appended to the batch.
-	bool LaunchCompiledSectionBuild(MeshPartition::ACompiledSection* InCompiledSection, FName InBuildVariantName, FSeparateWorldBuildBatch& InOutBatch);
+	// Returns true if the section's build was prepared: it is launched by LaunchCompiledSectionBuild once the batch's modifiers are loaded.
+	bool PrepareCompiledSectionBuild(MeshPartition::ACompiledSection* InCompiledSection, const TWeakObjectPtr<UWorldPartitionLevelStreamingDynamic>& InHeldLevelStreaming, FSeparateWorldBuildBatch& InOutBatch);
+
+	// Returns true if a build was launched and appended to the batch.
+	// InLevelInstanceModifiers are the batch's modifiers that came in from level instances, as output by its modifier initialization.
+	bool LaunchCompiledSectionBuild(FPendingSectionBuild& InOutPendingSection, FSeparateWorldBuildBatch& InOutBatch, TConstArrayView<MeshPartition::UModifierComponent*> InLevelInstanceModifiers);
 
 private:
-	UPROPERTY()
-	TSet<TWeakObjectPtr<MeshPartition::ACompiledSection>> CompiledSectionsToBuild;
+	// Queued sections, with the level streaming each one holds (if any)
+	TMap<TWeakObjectPtr<MeshPartition::ACompiledSection>, TWeakObjectPtr<UWorldPartitionLevelStreamingDynamic>> CompiledSectionsToBuild;
+
+	// In-flight builds
+	TArray<TSharedPtr<FSeparateWorldBuildBatch>> BuildBatches;
 };
 } // namespace UE::MeshPartition

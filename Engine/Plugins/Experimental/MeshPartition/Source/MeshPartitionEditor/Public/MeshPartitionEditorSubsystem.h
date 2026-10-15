@@ -20,6 +20,8 @@
 #define UE_API MESHPARTITIONEDITOR_API
 
 class FAsyncCompilationNotification;
+class ULevel;
+class UWorldPartitionLevelStreamingDynamic;
 
 namespace UE::MeshPartition
 {
@@ -165,6 +167,12 @@ public:
 	UE_API void ShutdownPIE(const bool bIsSimulating);
 	UE_API void CancelPIE();
 
+	/**
+	 * When the actors of a PIE World Partition cell's runtime level have loaded, requests builds for its placeholder compiled sections and
+	 * holds the runtime level back from being finalized until they are built.
+	 */
+	void OnPreFinalizeRuntimeLevel(UWorldPartitionLevelStreamingDynamic& InLevelStreaming, ULevel& InRuntimeLevel);
+
 	UE_API int32 CountMeshPartitions(UWorld* World);
 
 	void TrackGarbagePreviewSection(MeshPartition::APreviewSection* InPreviewSectionToDestroy);
@@ -180,7 +188,6 @@ private:
 	MeshPartition::FMeshBuilder MeshBuilder;
 	MeshPartition::FClusterRegistry ClusterRegistry;
 
-	UPROPERTY()
 	MeshPartition::FSeparateWorldBuilder SeparateWorldBuilder;
 
 	template <typename KeyType, typename ValueType>

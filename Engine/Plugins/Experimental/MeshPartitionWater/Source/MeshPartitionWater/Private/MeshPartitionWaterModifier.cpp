@@ -6,6 +6,7 @@
 #include "MeshPartition.h"
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionModule.h" // FCustomVersion
+#include "MeshPartitionCompiledSection.h" // MeshPartition::RegisterComponentIfOwnerRegistered
 #include "WaterBodyActor.h"
 #include "WaterBodyComponent.h"
 #include "WaterTerrainComponent.h"
@@ -87,7 +88,7 @@ void UWaterModifier::PostProcessSection(AActor* InSection)
 
 		InSection->AddInstanceComponent(TerrainComponent);
 		TerrainComponent->OnComponentCreated();
-		TerrainComponent->RegisterComponent();
+		MeshPartition::RegisterComponentIfOwnerRegistered(TerrainComponent);
 	}
 }
 

@@ -84,6 +84,28 @@ FCompiledSectionBuildPipeline::EState FCompiledSectionBuildPipeline::AdvanceToSt
 	return State;
 }
 
+void FCompiledSectionBuildPipeline::Cancel()
+{
+	check(IsInGameThread());
+
+	if (State == EState::Completed)
+	{
+		return;
+	}
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::CompiledSectionBuildPipeline::Cancel);
+
+		// The mesh build reads the modifiers on worker threads: wait for it rather than releasing the handle mid-flight.
+		MeshBuildTask.Wait();
+
+		// Destroying the transformer context flags it as cancelled and waits for its tasks.
+		TransformerContext.Reset();
+	}
+
+	Complete(EResult::Failed, TEXT("Cancelled."));
+}
+
 void FCompiledSectionBuildPipeline::ApplyBuiltMesh()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FCompiledSectionBuildPipeline::ApplyBuiltMesh);

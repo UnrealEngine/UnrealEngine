@@ -33,6 +33,7 @@
 #include "Engine/LevelStreaming.h"
 #include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
+#include "WorldPartition/WorldPartitionLevelStreamingDynamic.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -73,6 +74,14 @@ private:
 
 namespace MeshPartitionSeparateWorldBuilderLocals
 {
+
+static void ReleaseFinalizeBlocker(const TWeakObjectPtr<UWorldPartitionLevelStreamingDynamic>& InHeldLevelStreaming)
+{
+	if (UWorldPartitionLevelStreamingDynamic* HeldLevelStreaming = InHeldLevelStreaming.Get())
+	{
+		HeldLevelStreaming->RemoveFinalizeBlocker();
+	}
+}
 
 // Walks every level-instance child container under InEditorWorldPartition and appends an FWorldPartitionRuntimeCellObjectMapping
 // for each non-ALevelInstance actor desc. Clusters are mapped in alongside their members, which take their layer and order from
@@ -210,19 +219,38 @@ static void GatherLevelInstanceActorMappings(
 	// Clusters found here are already mapped in above, so drop them from what the caller still has to locate itself.
 	InOutClusterPathsToLoad = InOutClusterPathsToLoad.Difference(GatheredClusterPaths);
 }
-static bool LoadAndInitializeModifiers(
-	MeshPartition::FModifierGroup& InOutModifierGroup,
+
+// Modifier actors of a batch of sections being loaded into a builder world. The async load points into it until it completes.
+struct FModifierLoad
+{
+	TArray<FWorldPartitionRuntimeCellObjectMapping> ActorPackagesToLoad;
+	FWorldPartitionLevelHelper::FPackageReferencer PackageReferencer;
+	TArray<int32> AsyncLoadIDs;
+	bool bLoaded = false; // set by the load's completion callback
+
+	TSharedPtr<FBuilderPackageModifierResolver> ModifierResolver;
+
+	FGuid MeshPartitionActorGuid;
+
+	TSet<FGuid> SeenOwnerGuids;
+};
+
+// Starts loading the mesh partition actor and the owners of the modifiers of InModifierGroups into the builder world.
+static bool StartLoadingModifiers(
+	const TSharedRef<FModifierLoad>& InLoad,
+	TConstArrayView<const MeshPartition::FModifierGroup*> InModifierGroups,
 	const FSoftObjectPath& InMeshPartitionPath,
 	UPackage* InBuilderPackage,
 	UWorld* InBuilderWorld)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FSeparateWorldBuilder::LoadAndInitializeModifiers);
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FSeparateWorldBuilder::StartLoadingModifiers);
 
 	UWorld* EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
 	check(EditorWorld);
 
 	const FName OriginalPackageName = EditorWorld->GetPackage()->GetFName();
 	const FName BuilderPackageName = InBuilderPackage->GetFName();
+	InLoad->ModifierResolver = MakeShared<FBuilderPackageModifierResolver>(OriginalPackageName, BuilderPackageName);
 
 	UWorldPartition* WorldPartition = EditorWorld->GetWorldPartition();
 	if (!WorldPartition)
@@ -232,7 +260,7 @@ static bool LoadAndInitializeModifiers(
 	
 
 	// Gather actor packages for each unique modifier owner from the editor world's WorldPartition.
-	TArray<FWorldPartitionRuntimeCellObjectMapping> ActorPackagesToLoad;
+	TArray<FWorldPartitionRuntimeCellObjectMapping>& ActorPackagesToLoad = InLoad->ActorPackagesToLoad;
 
 	auto AddActorDescToLoad = [&OriginalPackageName, &ActorPackagesToLoad](const FWorldPartitionActorDescInstance* ActorDescInstance)
 	{
@@ -290,33 +318,37 @@ static bool LoadAndInitializeModifiers(
 	}
 
 	// the actor GUID of the mesh partition in THIS world (the one recorded on the compiled section may be stale)
-	const FGuid MeshPartitionActorGuid = MeshPartitionDescInstance->GetGuid();
+	InLoad->MeshPartitionActorGuid = MeshPartitionDescInstance->GetGuid();
+
 	AddActorDescToLoad(MeshPartitionDescInstance);
 
 	// seeded with the mesh partition actor, which we just added, and which may itself own modifiers
-	TSet<FGuid> SeenOwnerGuids;
-	SeenOwnerGuids.Add(MeshPartitionActorGuid);
+	TSet<FGuid>& SeenOwnerGuids = InLoad->SeenOwnerGuids;
+	SeenOwnerGuids.Add(InLoad->MeshPartitionActorGuid);
 
 	// Separate from SeenOwnerGuids: an actor can be both a modifier owner and some member's cluster.
 	TSet<FGuid> QueuedActorGuids;
-	QueuedActorGuids.Add(MeshPartitionActorGuid);
+	QueuedActorGuids.Add(InLoad->MeshPartitionActorGuid);
 
 	TSet<FSoftObjectPath> ClusterPathsToLoad;
 
-	for (const MeshPartition::FModifierDesc& ModifierDesc : InOutModifierGroup.AllModifierDescs())
+	for (const MeshPartition::FModifierGroup* ModifierGroup : InModifierGroups)
 	{
-		if (!ModifierDesc.ClusterPath.IsNull())
+		for (const MeshPartition::FModifierDesc& ModifierDesc : ModifierGroup->AllModifierDescs())
 		{
-			ClusterPathsToLoad.Add(ModifierDesc.ClusterPath);
-		}
+			if (!ModifierDesc.ClusterPath.IsNull())
+			{
+				ClusterPathsToLoad.Add(ModifierDesc.ClusterPath);
+			}
 
-		SeenOwnerGuids.Add(ModifierDesc.OwnerGuid);
+			SeenOwnerGuids.Add(ModifierDesc.OwnerGuid);
 
-		bool bAlreadyQueued = false;
-		QueuedActorGuids.Add(ModifierDesc.OwnerGuid, &bAlreadyQueued);
-		if (!bAlreadyQueued)
-		{
-			AddActorToLoad(ModifierDesc.OwnerGuid);
+			bool bAlreadyQueued = false;
+			QueuedActorGuids.Add(ModifierDesc.OwnerGuid, &bAlreadyQueued);
+			if (!bAlreadyQueued)
+			{
+				AddActorToLoad(ModifierDesc.OwnerGuid);
+			}
 		}
 	}
 
@@ -359,25 +391,52 @@ static bool LoadAndInitializeModifiers(
 	// Load actors with DestLevel=nullptr so the helper leaves each actor in its instanced external package.
 	// Without this, the actors would load into the main world package and end up getting trashed on subsequent loads.
 	// This mirrors what happens during streaming generation.
-	TArray<int32> AsyncLoadIDs;
-	FWorldPartitionLevelHelper::FPackageReferencer PackageReferencer;
-
 	FWorldPartitionLevelHelper::LoadActors(
 		FWorldPartitionLevelHelper::FLoadActorsParams()
 			.SetOuterWorld(InBuilderWorld)
 			.SetDestLevel(nullptr)
 			.SetActorPackages(ActorPackagesToLoad)
-			.SetPackageReferencer(&PackageReferencer)
-			.SetLoadAsync(true, &AsyncLoadIDs)
-			.SetCompletionCallback([](bool) {})
+			.SetPackageReferencer(&InLoad->PackageReferencer)
+			.SetLoadAsync(true, &InLoad->AsyncLoadIDs)
+			.SetCompletionCallback([InLoad](bool) { InLoad->bLoaded = true; })
 			.SetInstancingContext(MoveTemp(InstancingContext)));
 
-	FlushAsyncLoading(AsyncLoadIDs);
+	return true;
+}
+
+// Blocks until the load started by StartLoadingModifiers has completed, i.e. until its completion callback has set bLoaded.
+// Only used when cancelling builds (ClearRequests).
+static bool WaitForModifiersLoaded(FModifierLoad& InOutLoad)
+{
+	// If the modifiers were not yet fully loaded, flush their async loading now:
+	if (!InOutLoad.bLoaded)
+	{
+		FlushAsyncLoading(InOutLoad.AsyncLoadIDs);
+	}
+	// The first flush may fail, because loading modifiers may trigger additioanl async load requests which we do not
+	// get a chance to capture loading ids for (specifically in some niche cases with level instances). In such a scenario,
+	// we run a global flush as a backup which is less performant so we don't do this initially.
+	if (!InOutLoad.bLoaded)
+	{
+		FlushAsyncLoading();
+	}
+
+	return InOutLoad.bLoaded;
+}
+
+// Once its actors are loaded, moves them into the builder world's level and initializes their modifiers.
+// Outputs the modifiers that came in from level instances, for ResolveModifiers to add to the relevant sections' groups.
+static bool InitializeModifiers(const FModifierLoad& InLoad, UWorld* InBuilderWorld, TArray<MeshPartition::UModifierComponent*>& OutLevelInstanceModifiers)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FSeparateWorldBuilder::InitializeModifiers);
+	check(InLoad.bLoaded);
+
+	const FGuid MeshPartitionActorGuid = InLoad.MeshPartitionActorGuid;
 
 	// Migrate loaded actors from their instanced external packages into the builder world's persistent level.
 	// Collapses the external packages and trashes them when empty.
 	TArray<UPackage*> ModifiedPackages;
-	FWorldPartitionLevelHelper::MoveExternalActorsToLevel(ActorPackagesToLoad, InBuilderWorld->PersistentLevel, ModifiedPackages);
+	FWorldPartitionLevelHelper::MoveExternalActorsToLevel(InLoad.ActorPackagesToLoad, InBuilderWorld->PersistentLevel, ModifiedPackages);
 
 	// UpdateWorldComponents allows component registration which is required to initialize modifier components to a valid state (eg. ComponentToWorld transform).
 	InBuilderWorld->UpdateWorldComponents(false, true);
@@ -399,14 +458,8 @@ static bool LoadAndInitializeModifiers(
 
 	// Discover modifiers that came in from level-instance actors.
 	// Those actors are now in BuilderWorld->PersistentLevel because GatherLevelInstanceActorMappings added them to
-	// ActorPackagesToLoad above. Walk them here and add their modifiers into the group.
+	// ActorPackagesToLoad above. Collect them here: ResolveModifiers adds the relevant ones to each section's group.
 	{
-		TConstArrayView<FName> ModifierTypePriorities = BuilderMeshPartition->GetMeshPartitionDefinition()
-			? BuilderMeshPartition->GetMeshPartitionDefinition()->GetModifierTypePriorities()
-			: TConstArrayView<FName>();
-
-		const FBox BaseBounds = InOutModifierGroup.ComputeBaseBounds();
-
 		for (AActor* Actor : InBuilderWorld->PersistentLevel->Actors)
 		{
 			if (Actor == nullptr)
@@ -421,23 +474,11 @@ static bool LoadAndInitializeModifiers(
 				// Since their affected mesh partition pointer is currently assigned to the mesh partition in the PIE world,
 				// (or null in the case of modifiers in level instances), reassign it here so we are in a consistent world state.
 				Modifier->SetAffectedMeshPartition(BuilderMeshPartition);
-				
-				if (!Modifier->IntersectsAnyBounds({ BaseBounds }))
-				{
-					continue;
-				}
 
-				// Skip actors whose modifiers are already in the group, leaving the ones that came in alongside them from level instances.
-				if (!SeenOwnerGuids.Contains(Actor->GetActorGuid()))
+				// Skip actors whose modifiers are already in the groups, leaving the ones that came in alongside them from level instances.
+				if (!InLoad.SeenOwnerGuids.Contains(Actor->GetActorGuid()))
 				{
-					if (Modifier->IsBase())
-					{
-						UE_LOGF(LogMegaMeshEditor, Warning, "Modifier %ls on actor %ls is a BaseModifier and will be ignored; base modifiers are not supported inside level instances.",
-							*Modifier->GetName(), *Actor->GetName());
-						continue;
-					}
-
-					InOutModifierGroup.AddModifierSorted(ModifierTypePriorities, MeshPartition::FModifierDesc(*Modifier));
+					OutLevelInstanceModifiers.Add(Modifier);
 				}
 			}
 		}
@@ -445,11 +486,38 @@ static bool LoadAndInitializeModifiers(
 
 	CastChecked<UMeshPartitionEditorComponent>(BuilderMeshPartition->GetMeshPartitionComponent())->UpdateModifierList();
 
-	InOutModifierGroup.SetModifierResolver(MakeShared<FBuilderPackageModifierResolver>(OriginalPackageName, BuilderPackageName));
+	return true;
+}
+
+// Adds the level-instance modifiers relevant to a section to its group, then resolves the group against the builder world.
+static void ResolveModifiers(
+	MeshPartition::FModifierGroup&                       InOutModifierGroup,
+	TConstArrayView<MeshPartition::UModifierComponent*> InLevelInstanceModifiers,
+	TConstArrayView<FName>                               InModifierTypePriorities,
+	const TSharedPtr<FBuilderPackageModifierResolver>&   InModifierResolver)
+{
+	const FBox BaseBounds = InOutModifierGroup.ComputeBaseBounds();
+
+	for (MeshPartition::UModifierComponent* Modifier : InLevelInstanceModifiers)
+	{
+		if (!Modifier->IntersectsAnyBounds({ BaseBounds }))
+		{
+			continue;
+		}
+
+		if (Modifier->IsBase())
+		{
+			UE_LOGF(LogMegaMeshEditor, Warning, "Modifier %ls on actor %ls is a BaseModifier and will be ignored; base modifiers are not supported inside level instances.",
+				*Modifier->GetName(), *GetNameSafe(Modifier->GetOwner()));
+			continue;
+		}
+
+		InOutModifierGroup.AddModifierSorted(InModifierTypePriorities, MeshPartition::FModifierDesc(*Modifier));
+	}
+
+	InOutModifierGroup.SetModifierResolver(InModifierResolver);
 	InOutModifierGroup.RemoveDisabledModifiers();
 	InOutModifierGroup.ProgressToState(MeshPartition::FModifierGroup::EState::ModifiersResolved);
-
-	return true;
 }
 
 } // namespace MeshPartitionSeparateWorldBuilderLocals
@@ -506,35 +574,62 @@ FSeparateWorldBuilder::FBuilderWorldScope::~FBuilderWorldScope()
 	TrashObject(BuilderPackage.Get());
 }
 
+// Sections pending the modifier load before we can launch their builds
+struct FSeparateWorldBuilder::FPendingSectionBuild
+{
+	TWeakObjectPtr<MeshPartition::ACompiledSection> Section;
+	TWeakObjectPtr<UWorldPartitionLevelStreamingDynamic> HeldLevelStreaming;
+	MeshPartition::FCompiledSectionBuildInfo BuildInfo;
+	MeshPartition::FModifierGroup ModifierGroup;
+	TWeakObjectPtr<UMeshPartitionEditorComponent> EditorComponent;
+	FTransform MeshPartitionTransform;
+	FBox SectionBounds;
+};
+
 struct FSeparateWorldBuilder::FSeparateWorldBuildBatch
 {
 	// Declared first so the modifier world outlives the pipelines during destruction.
 	TUniquePtr<FBuilderWorldScope> WorldScope;
-	TArray<MeshPartition::FCompiledSectionBuildPipeline> Pipelines;
+	TSharedRef<MeshPartitionSeparateWorldBuilderLocals::FModifierLoad> ModifierLoad = MakeShared<MeshPartitionSeparateWorldBuilderLocals::FModifierLoad>();
+	TArray<FPendingSectionBuild> PendingSections;
+
+	struct FLaunchedSectionBuild
+	{
+		FLaunchedSectionBuild(MeshPartition::FCompiledSectionBuildPipeline::FParams&& InParams, const TWeakObjectPtr<UWorldPartitionLevelStreamingDynamic>& InHeldLevelStreaming)
+			: Pipeline(MoveTemp(InParams))
+			, HeldLevelStreaming(InHeldLevelStreaming)
+		{}
+
+		MeshPartition::FCompiledSectionBuildPipeline Pipeline;
+		TWeakObjectPtr<UWorldPartitionLevelStreamingDynamic> HeldLevelStreaming;
+	};
+	TArray<FLaunchedSectionBuild> LaunchedBuilds;
 };
 
-bool FSeparateWorldBuilder::LaunchCompiledSectionBuild(MeshPartition::ACompiledSection* InCompiledSection, FName InBuildVariantName, FSeparateWorldBuildBatch& InOutBatch)
+bool FSeparateWorldBuilder::PrepareCompiledSectionBuild(MeshPartition::ACompiledSection* InCompiledSection, const TWeakObjectPtr<UWorldPartitionLevelStreamingDynamic>& InHeldLevelStreaming, FSeparateWorldBuildBatch& InOutBatch)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SeparateWorldBuilder::LaunchCompiledSectionBuild);
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SeparateWorldBuilder::PrepareCompiledSectionBuild);
 
-	// NOTE: the compiled section is the actor we need to build the mesh for
-	// however, the compiled section does NOT belong to our World (our World is a temp world loaded just for building)
 	check(InCompiledSection);
-	UWorld* CompiledSectionWorld = InCompiledSection->GetWorld();
+
+	// While a held runtime level waits to be finalized, it still belongs to the cell's own transient world: ULevel::OwningWorld is only
+	// repointed at the level streaming's world by SetLoadedLevel, in FinalizeRuntimeLevel. The section's GetWorld() is thus not the PIE world
+	// (which holds the parent mesh partition) yet, so take the world the level is being loaded into from its level streaming instead.
+	const UWorldPartitionLevelStreamingDynamic* HeldLevelStreaming = InHeldLevelStreaming.Get();
+	UWorld* CompiledSectionWorld = HeldLevelStreaming ? HeldLevelStreaming->GetWorld() : InCompiledSection->GetWorld();
 
 	if (CompiledSectionWorld == nullptr)
 	{
 		// The compiled section's level may have been streamed out. The actor is still
 		// reachable via weak pointer but its world is gone — skip it.
-		UE_LOGF(LogMegaMeshEditor, Warning, "LaunchCompiledSectionBuild: compiled section %ls has no world — skipping (likely streamed out).", *InCompiledSection->GetActorNameOrLabel());
+		UE_LOGF(LogMegaMeshEditor, Warning, "PrepareCompiledSectionBuild: compiled section %ls has no world — skipping (likely streamed out).", *InCompiledSection->GetActorNameOrLabel());
 		return false;
 	}
 
 	MeshPartition::FCompiledSectionBuildInfo BuildInfo = InCompiledSection->GetBuildInfo();
 	const FBox& SectionBounds = InCompiledSection->GetPlaceholderBounds();
 
-	// Fix PIE paths early so that all downstream uses (cache keys, modifier group building,
-	// and world naming) operate on consistent editor-world paths.
+	// Fix PIE paths early so that all downstream uses (cache keys, modifier group building, and world naming) operate on consistent editor-world paths.
 	{
 		MeshPartition::EditorUtils::FPIEPathFixer& PIEPathFixer = UMeshPartitionEditorSubsystem::GetPIEPathFixer();
 		PIEPathFixer.FixInPlace(BuildInfo.MegaMeshPath);
@@ -546,26 +641,6 @@ bool FSeparateWorldBuilder::LaunchCompiledSectionBuild(MeshPartition::ACompiledS
 		// Re-sort after PIE-fixing: FixInPlace changes path strings, which can break the
 		// lexicographic order that HashBaseModifierPaths requires for deterministic hashing.
 		BuildInfo.BaseModifierPaths.Sort([](const FSoftObjectPath& A, const FSoftObjectPath& B) { return A.GetAssetPath().Compare(B.GetAssetPath()) < 0; });
-	}
-
-	// Get the mesh partition definition.  Note that the compiled section is in a streaming cell, and it's parent mesh partition may not be loaded
-	// So instead we make sure to grab the definition from the path stored on the buildinfo
-	FSoftObjectPath MeshPartitionDefinitionPath(BuildInfo.MegaMeshDefinitionPath);
-	TSoftObjectPtr<UMeshPartitionDefinition> MeshPartitionDefinition(MeshPartitionDefinitionPath);
-	UMeshPartitionDefinition* Definition = MeshPartitionDefinition.Get();
-
-	if (Definition == nullptr)
-	{
-		Definition = UMeshPartitionDefinition::StaticClass()->GetDefaultObject<UMeshPartitionDefinition>();
-	}
-
-	const MeshPartition::FCompiledSectionBuildVariant& BuildVariant = Definition->GetCompiledSectionBuildVariantByName(InBuildVariantName);
-
-	MeshPartition::FMeshBuilder* Builder = UMeshPartitionEditorSubsystem::GetMeshBuilder();
-
-	if (Builder == nullptr)
-	{
-		return false;
 	}
 
 	MeshPartition::FModifierDescriptorCache* DescriptorCache = UMeshPartitionEditorSubsystem::GetDescriptorCache();
@@ -613,12 +688,49 @@ bool FSeparateWorldBuilder::LaunchCompiledSectionBuild(MeshPartition::ACompiledS
 		return false;
 	}
 
-	bool bAllModifiersLoaded = MeshPartitionSeparateWorldBuilderLocals::LoadAndInitializeModifiers(ModifierGroup, BuildInfo.MegaMeshPath, InOutBatch.WorldScope->GetBuilderPackage(), InOutBatch.WorldScope->GetBuilderWorld());
-	
-	if (!bAllModifiersLoaded)
+	InOutBatch.PendingSections.Add({ InCompiledSection, InHeldLevelStreaming, BuildInfo, MoveTemp(ModifierGroup), MeshPartitionEditorComponent, MeshPartitionActor->GetActorTransform(), SectionBounds });
+
+	return true;
+}
+
+bool FSeparateWorldBuilder::LaunchCompiledSectionBuild(FPendingSectionBuild& InOutPendingSection, FSeparateWorldBuildBatch& InOutBatch, TConstArrayView<MeshPartition::UModifierComponent*> InLevelInstanceModifiers)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::SeparateWorldBuilder::LaunchCompiledSectionBuild);
+
+	// The section may have streamed out, or been built by another request, while its modifiers were loading.
+	MeshPartition::ACompiledSection* InCompiledSection = InOutPendingSection.Section.Get();
+	UMeshPartitionEditorComponent* MeshPartitionEditorComponent = InOutPendingSection.EditorComponent.Get();
+
+	if ((InCompiledSection == nullptr) || !InCompiledSection->IsPlaceholder() || (MeshPartitionEditorComponent == nullptr))
 	{
 		return false;
 	}
+
+	MeshPartition::FCompiledSectionBuildInfo& BuildInfo = InOutPendingSection.BuildInfo;
+	MeshPartition::FModifierGroup& ModifierGroup = InOutPendingSection.ModifierGroup;
+	const FBox& SectionBounds = InOutPendingSection.SectionBounds;
+
+	// Get the mesh partition definition.  Note that the compiled section is in a streaming cell, and it's parent mesh partition may not be loaded
+	// So instead we make sure to grab the definition from the path stored on the buildinfo
+	FSoftObjectPath MeshPartitionDefinitionPath(BuildInfo.MegaMeshDefinitionPath);
+	TSoftObjectPtr<UMeshPartitionDefinition> MeshPartitionDefinition(MeshPartitionDefinitionPath);
+	UMeshPartitionDefinition* Definition = MeshPartitionDefinition.Get();
+
+	if (Definition == nullptr)
+	{
+		Definition = UMeshPartitionDefinition::StaticClass()->GetDefaultObject<UMeshPartitionDefinition>();
+	}
+
+	const MeshPartition::FCompiledSectionBuildVariant& BuildVariant = Definition->GetCompiledSectionBuildVariantByName(BuildInfo.BuildVariantName);
+
+	MeshPartition::FMeshBuilder* Builder = UMeshPartitionEditorSubsystem::GetMeshBuilder();
+
+	if (Builder == nullptr)
+	{
+		return false;
+	}
+
+	MeshPartitionSeparateWorldBuilderLocals::ResolveModifiers(ModifierGroup, InLevelInstanceModifiers, Definition->GetModifierTypePriorities(), InOutBatch.ModifierLoad->ModifierResolver);
 
 	FGuid GroupHash = ModifierGroup.UpdateAndComputeModifierGroupHash();
 	BuildInfo.ModifiersHash = GroupHash;
@@ -628,7 +740,7 @@ bool FSeparateWorldBuilder::LaunchCompiledSectionBuild(MeshPartition::ACompiledS
 	MeshPartition::FBuilderSettings BuilderSettings;
 	{
 		BuilderSettings.BuildType = MeshPartition::EBuildType::CompiledSection;
-		BuilderSettings.Transform = MeshPartitionActor->GetActorTransform();
+		BuilderSettings.Transform = InOutPendingSection.MeshPartitionTransform;
 
 		// Fill out modifiers to process
 		BuilderSettings.ModifiersToProcess.Empty();
@@ -683,17 +795,25 @@ bool FSeparateWorldBuilder::LaunchCompiledSectionBuild(MeshPartition::ACompiledS
 
 	PipelineParams.MeshBuildTask = Builder->Build(BuilderSettings, PipelineParams.ModifierGroup, bShouldEverAllowDDC);
 
-	InOutBatch.Pipelines.Emplace(MoveTemp(PipelineParams));
+	InOutBatch.LaunchedBuilds.Emplace(MoveTemp(PipelineParams), InOutPendingSection.HeldLevelStreaming);
 
 	return true;
 }
 
-void FSeparateWorldBuilder::RequestCompiledSectionBuild(MeshPartition::ACompiledSection* InCompiledSection)
+void FSeparateWorldBuilder::RequestCompiledSectionBuild(MeshPartition::ACompiledSection* InCompiledSection, UWorldPartitionLevelStreamingDynamic* InLevelStreamingToHold)
 {
 	if (ensure(InCompiledSection->IsPlaceholder()))
 	{
 		check(IsInGameThread());
-		CompiledSectionsToBuild.Add(InCompiledSection);
+		if (!CompiledSectionsToBuild.Contains(InCompiledSection))
+		{
+			TWeakObjectPtr<UWorldPartitionLevelStreamingDynamic>& HeldLevelStreaming = CompiledSectionsToBuild.Add(InCompiledSection);
+
+			if (InLevelStreamingToHold && InLevelStreamingToHold->AddFinalizeBlocker())
+			{
+				HeldLevelStreaming = InLevelStreamingToHold;
+			}
+		}
 	}
 }
 
@@ -702,26 +822,25 @@ void FSeparateWorldBuilder::Tick()
 	check(IsInGameThread());
 	MeshPartition::EditorUtils::FPIEPathFixer& PIEPathFixer = UMeshPartitionEditorSubsystem::GetPIEPathFixer();
 
-	// Swap into a local set before iterating. Launching and waiting on builds pumps the
-	// game thread (FlushAsyncLoading / WaitOnGameThread), which can trigger streaming -> new
-	// RequestCompiledSectionBuild calls that Add to CompiledSectionsToBuild. Iterating the
-	// member directly would invalidate the range-for iterator on reallocation.
-	TSet<TWeakObjectPtr<MeshPartition::ACompiledSection>> SectionsToBuild;
-	Swap(SectionsToBuild, CompiledSectionsToBuild);
+	// Take the queue before processing it: releasing finalize blockers can finalize levels, which can lead to new
+	// RequestCompiledSectionBuild calls. Those are picked up on the next Tick.
+	TMap<TWeakObjectPtr<MeshPartition::ACompiledSection>, TWeakObjectPtr<UWorldPartitionLevelStreamingDynamic>> SectionsToBuild = MoveTemp(CompiledSectionsToBuild);
+	CompiledSectionsToBuild.Reset();
 
 	// Bucket sections by their MeshPartition asset path so sections for the same
 	// MeshPartition can be built in one transient BuilderWorld.
-	TMap<FSoftObjectPath, TArray<TWeakObjectPtr<MeshPartition::ACompiledSection>>> SectionsByMeshPartition;
+	TMap<FSoftObjectPath, TArray<TPair<TWeakObjectPtr<MeshPartition::ACompiledSection>, TWeakObjectPtr<UWorldPartitionLevelStreamingDynamic>>>> SectionsByMeshPartition;
 	int32 TotalSections = 0;
 
-	for (const TWeakObjectPtr<MeshPartition::ACompiledSection>& CompiledSectionPtr : SectionsToBuild)
+	for (TPair<TWeakObjectPtr<MeshPartition::ACompiledSection>, TWeakObjectPtr<UWorldPartitionLevelStreamingDynamic>>& SectionToBuild : SectionsToBuild)
 	{
-		MeshPartition::ACompiledSection* CompiledSection = CompiledSectionPtr.Get();
+		MeshPartition::ACompiledSection* CompiledSection = SectionToBuild.Key.Get();
 
 		if ((CompiledSection == nullptr) || !CompiledSection->IsPlaceholder())
 		{
 			// Filter non-placeholders here so a bucket of all-stale sections never
 			// pays the BuilderWorld init+teardown cost (CollectGarbage etc.).
+			MeshPartitionSeparateWorldBuilderLocals::ReleaseFinalizeBlocker(SectionToBuild.Value);
 			continue;
 		}
 
@@ -730,6 +849,7 @@ void FSeparateWorldBuilder::Tick()
 		if (!ensure(MeshPartitionPath.IsValid()))
 		{
 			UE_LOGF(LogMegaMeshEditor, Error, "Compiled section %ls has invalid MeshPartition path in BuildInfo — skipping build.", *CompiledSection->GetActorNameOrLabel());
+			MeshPartitionSeparateWorldBuilderLocals::ReleaseFinalizeBlocker(SectionToBuild.Value);
 			continue;
 		}
 
@@ -738,78 +858,149 @@ void FSeparateWorldBuilder::Tick()
 		// the prose assumption that all sections in a Tick share one PIE prefix).
 		PIEPathFixer.FixInPlace(MeshPartitionPath);
 
-		SectionsByMeshPartition.FindOrAdd(MeshPartitionPath).Add(CompiledSectionPtr);
+		SectionsByMeshPartition.FindOrAdd(MeshPartitionPath).Add(MoveTemp(SectionToBuild));
 		++TotalSections;
 	}
 
 	int32 SectionIndex = 0;
 
-	TArray<FSeparateWorldBuildBatch> BuildBatches;
-	BuildBatches.Reserve(SectionsByMeshPartition.Num());
-	int32 TotalPipelines = 0;
-
-	for (const TPair<FSoftObjectPath, TArray<TWeakObjectPtr<MeshPartition::ACompiledSection>>>& Bucket : SectionsByMeshPartition)
+	for (const TPair<FSoftObjectPath, TArray<TPair<TWeakObjectPtr<MeshPartition::ACompiledSection>, TWeakObjectPtr<UWorldPartitionLevelStreamingDynamic>>>>& Bucket : SectionsByMeshPartition)
 	{
-		FSeparateWorldBuildBatch& Batch = BuildBatches.AddDefaulted_GetRef();
+		FSeparateWorldBuildBatch& Batch = *BuildBatches.Add_GetRef(MakeShared<FSeparateWorldBuildBatch>());
 		Batch.WorldScope = MakeUnique<FBuilderWorldScope>(Bucket.Key.GetAssetPath().GetAssetName().ToString());
-		Batch.Pipelines.Reserve(Bucket.Value.Num());
+		Batch.PendingSections.Reserve(Bucket.Value.Num());
 
-		for (const TWeakObjectPtr<MeshPartition::ACompiledSection>& CompiledSectionPtr : Bucket.Value)
+		for (const TPair<TWeakObjectPtr<MeshPartition::ACompiledSection>, TWeakObjectPtr<UWorldPartitionLevelStreamingDynamic>>& SectionToBuild : Bucket.Value)
 		{
-			MeshPartition::ACompiledSection* CompiledSection = CompiledSectionPtr.Get();
+			UE_LOGF(LogMegaMeshEditor, Verbose, "Preparing build for Placeholder Compiled Section (%d/%d) ...", SectionIndex, TotalSections);
 
-			UE_LOGF(LogMegaMeshEditor, Verbose, "Launching build for Placeholder Compiled Section (%d/%d) ...", SectionIndex, TotalSections);
-			
-			if ((CompiledSection != nullptr) && CompiledSection->IsPlaceholder())
+			// Checked to be a placeholder when bucketed above
+			MeshPartition::ACompiledSection* CompiledSection = SectionToBuild.Key.Get();
+			if ((CompiledSection == nullptr) || !PrepareCompiledSectionBuild(CompiledSection, SectionToBuild.Value, Batch))
 			{
-				const FName BuildVariantName = CompiledSection->GetBuildInfo().BuildVariantName;
-
-				LaunchCompiledSectionBuild(CompiledSection, BuildVariantName, Batch);
+				MeshPartitionSeparateWorldBuilderLocals::ReleaseFinalizeBlocker(SectionToBuild.Value);
 			}
 
 			++SectionIndex;
 		}
 
-		TotalPipelines += Batch.Pipelines.Num();
-	}
-
-	// Launch all transformer pipelines before waiting for any of them.
-	int32 BuildIndex = 0;
-	for (FSeparateWorldBuildBatch& Batch : BuildBatches)
-	{
-		for (MeshPartition::FCompiledSectionBuildPipeline& Pipeline : Batch.Pipelines)
+		// Load the modifiers of all of the batch's sections into its builder world at once.
+		TArray<const MeshPartition::FModifierGroup*> ModifierGroups;
+		for (const FPendingSectionBuild& PendingSection : Batch.PendingSections)
 		{
-			UE_LOGF(LogMegaMeshEditor, Verbose, "Applying built Placeholder Compiled Section (%d/%d) ...", BuildIndex, TotalPipelines);
-			Pipeline.AdvanceToState(MeshPartition::FCompiledSectionBuildPipeline::EState::TransformersInFlight, MeshPartition::FCompiledSectionBuildPipeline::EAdvanceMode::Blocking);
-			++BuildIndex;
+			ModifierGroups.Add(&PendingSection.ModifierGroup);
+		}
+
+		if (!ModifierGroups.IsEmpty() && !MeshPartitionSeparateWorldBuilderLocals::StartLoadingModifiers(Batch.ModifierLoad, ModifierGroups, Bucket.Key, Batch.WorldScope->GetBuilderPackage(), Batch.WorldScope->GetBuilderWorld()))
+		{
+			for (FPendingSectionBuild& PendingSection : Batch.PendingSections)
+			{
+				MeshPartitionSeparateWorldBuilderLocals::ReleaseFinalizeBlocker(PendingSection.HeldLevelStreaming);
+			}
+			Batch.PendingSections.Empty();
 		}
 	}
 
-	int32 FinalizeIndex = 0;
-	for (FSeparateWorldBuildBatch& Batch : BuildBatches)
+	// Launch the builds of the batches whose modifiers are loaded.
+	for (const TSharedPtr<FSeparateWorldBuildBatch>& Batch : BuildBatches)
 	{
-		for (MeshPartition::FCompiledSectionBuildPipeline& Pipeline : Batch.Pipelines)
+		if (Batch->PendingSections.IsEmpty() || !Batch->ModifierLoad->bLoaded)
 		{
-			UE_LOGF(LogMegaMeshEditor, Verbose, "Finalizing Placeholder Compiled Section (%d/%d) ...", FinalizeIndex, TotalPipelines);
-			Pipeline.AdvanceToState(MeshPartition::FCompiledSectionBuildPipeline::EState::Completed, MeshPartition::FCompiledSectionBuildPipeline::EAdvanceMode::Blocking);
-			UE_CLOGF(!Pipeline.GetErrorMessage().IsEmpty(), LogMegaMeshEditor, Warning, "Placeholder Compiled Section (%d/%d) not built: %ls", FinalizeIndex, TotalPipelines, *Pipeline.GetErrorMessage());
-			UE_LOGF(LogMegaMeshEditor, Verbose, "BUILT Placeholder Compiled Section (%d/%d)", FinalizeIndex, TotalPipelines);
-			++FinalizeIndex;
+			continue;
+		}
+
+		TArray<MeshPartition::UModifierComponent*> LevelInstanceModifiers;
+		const bool bModifiersInitialized = MeshPartitionSeparateWorldBuilderLocals::InitializeModifiers(*Batch->ModifierLoad, Batch->WorldScope->GetBuilderWorld(), LevelInstanceModifiers);
+
+		Batch->LaunchedBuilds.Reserve(Batch->PendingSections.Num());
+		for (FPendingSectionBuild& PendingSection : Batch->PendingSections)
+		{
+			if (!bModifiersInitialized || !LaunchCompiledSectionBuild(PendingSection, *Batch, LevelInstanceModifiers))
+			{
+				MeshPartitionSeparateWorldBuilderLocals::ReleaseFinalizeBlocker(PendingSection.HeldLevelStreaming);
+			}
+		}
+		Batch->PendingSections.Empty();
+	}
+
+	for (const TSharedPtr<FSeparateWorldBuildBatch>& Batch : BuildBatches)
+	{
+		for (FSeparateWorldBuildBatch::FLaunchedSectionBuild& LaunchedBuild : Batch->LaunchedBuilds)
+		{
+			LaunchedBuild.Pipeline.AdvanceToState(MeshPartition::FCompiledSectionBuildPipeline::EState::TransformersInFlight, MeshPartition::FCompiledSectionBuildPipeline::EAdvanceMode::Poll);
 		}
 	}
 
-	const bool bHadBuildBatches = !BuildBatches.IsEmpty();
-	BuildBatches.Empty();
+	// track if any batches have been completed to trigger GC after
+	bool bCompletedBatches = false;
 
-	if (bHadBuildBatches)
+	for (int32 BatchIndex = 0; BatchIndex < BuildBatches.Num();)
 	{
-		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		FSeparateWorldBuildBatch& Batch = *BuildBatches[BatchIndex];
+
+		bool bBatchCompleted = Batch.PendingSections.IsEmpty();
+		for (FSeparateWorldBuildBatch::FLaunchedSectionBuild& LaunchedBuild : Batch.LaunchedBuilds)
+		{
+			bBatchCompleted &= (LaunchedBuild.Pipeline.AdvanceToState(MeshPartition::FCompiledSectionBuildPipeline::EState::Completed, MeshPartition::FCompiledSectionBuildPipeline::EAdvanceMode::Poll) == MeshPartition::FCompiledSectionBuildPipeline::EState::Completed);
+		}
+
+		if (!bBatchCompleted)
+		{
+			++BatchIndex;
+			continue;
+		}
+
+		for (const FSeparateWorldBuildBatch::FLaunchedSectionBuild& LaunchedBuild : Batch.LaunchedBuilds)
+		{
+			const MeshPartition::FCompiledSectionBuildPipeline& Pipeline = LaunchedBuild.Pipeline;
+			UE_CLOGF(!Pipeline.GetErrorMessage().IsEmpty(), LogMegaMeshEditor, Warning, "Placeholder Compiled Section %ls not built: %ls", *GetNameSafe(Pipeline.GetSection()), *Pipeline.GetErrorMessage());
+			UE_LOGF(LogMegaMeshEditor, Verbose, "BUILT Placeholder Compiled Section %ls", *GetNameSafe(Pipeline.GetSection()));
+			MeshPartitionSeparateWorldBuilderLocals::ReleaseFinalizeBlocker(LaunchedBuild.HeldLevelStreaming);
+		}
+
+		BuildBatches.RemoveAt(BatchIndex);
+		bCompletedBatches = true;
+	}
+
+	if (bCompletedBatches && BuildBatches.IsEmpty() && GEngine)
+	{
+		// Note: Forces a gc the next time it would run, doesn't immediately block the GT.
+		GEngine->ForceGarbageCollection();
 	}
 }
 
 void FSeparateWorldBuilder::ClearRequests()
 {
-	CompiledSectionsToBuild.Empty();
+	// Move out first: releasing blockers can finalize levels.
+	TMap<TWeakObjectPtr<MeshPartition::ACompiledSection>, TWeakObjectPtr<UWorldPartitionLevelStreamingDynamic>> SectionsToBuild = MoveTemp(CompiledSectionsToBuild);
+	CompiledSectionsToBuild.Reset();
+	TArray<TSharedPtr<FSeparateWorldBuildBatch>> Batches = MoveTemp(BuildBatches);
+	BuildBatches.Reset();
+
+	for (const TPair<TWeakObjectPtr<MeshPartition::ACompiledSection>, TWeakObjectPtr<UWorldPartitionLevelStreamingDynamic>>& SectionToBuild : SectionsToBuild)
+	{
+		MeshPartitionSeparateWorldBuilderLocals::ReleaseFinalizeBlocker(SectionToBuild.Value);
+	}
+
+	for (const TSharedPtr<FSeparateWorldBuildBatch>& Batch : Batches)
+	{
+		if (!Batch->PendingSections.IsEmpty())
+		{
+			ensureMsgf(MeshPartitionSeparateWorldBuilderLocals::WaitForModifiersLoaded(*Batch->ModifierLoad), TEXT("Modifier load of a cancelled compiled section build did not complete - it will finish against a destroyed builder world"));
+
+			for (FPendingSectionBuild& PendingSection : Batch->PendingSections)
+			{
+				MeshPartitionSeparateWorldBuilderLocals::ReleaseFinalizeBlocker(PendingSection.HeldLevelStreaming);
+			}
+		}
+
+		for (FSeparateWorldBuildBatch::FLaunchedSectionBuild& LaunchedBuild : Batch->LaunchedBuilds)
+		{
+			// Waits for the pipeline's in-flight tasks, which reference the batch's builder world.
+			LaunchedBuild.Pipeline.Cancel();
+			MeshPartitionSeparateWorldBuilderLocals::ReleaseFinalizeBlocker(LaunchedBuild.HeldLevelStreaming);
+		}
+	}
 }
 
 } // namespace UE::MeshPartition

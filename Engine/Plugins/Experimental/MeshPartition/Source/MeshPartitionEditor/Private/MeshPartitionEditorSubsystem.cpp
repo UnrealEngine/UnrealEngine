@@ -23,6 +23,9 @@
 #include "Components/StaticMeshComponent.h"
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartition.h" // MeshPartition::AMeshPartition
+#include "MeshPartitionCompiledSection.h" // MeshPartition::ACompiledSection
+#include "Engine/Level.h" // ULevel
+#include "WorldPartition/WorldPartitionLevelStreamingDynamic.h" // UWorldPartitionLevelStreamingDynamic
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -33,6 +36,12 @@ namespace UE::MeshPartition
 TAutoConsoleVariable<bool> CVarMeshPartitionPIECreateMissing(TEXT("MeshPartition.PIE.CreateMissingSections"),
 	true,
 	TEXT("Whether to create any missing (or stripped) compiled sections when playing in editor."));
+
+TAutoConsoleVariable<bool> CVarMeshPartitionPIEHoldLevels(TEXT("MeshPartition.PIE.HoldLevelsForPlaceholderBuilds"),
+	true,
+	TEXT("When playing in editor, hold World Partition cells containing placeholder compiled sections in the loading state until those sections are built, ")
+	TEXT("so World Partition doesn't report them as loaded or activated (IsStreamingCompleted) before their compiled sections exists. ")
+	TEXT("When false, such cells load and become visible right away and their sections are filled in once built."));
 
 TAutoConsoleVariable<int32> CVarGCThresholdMB(TEXT("MeshPartition.Preview.GCThresholdMB"),
 	2ll * 1024, // Default 2GB
@@ -127,6 +136,8 @@ void UMeshPartitionEditorSubsystem::Initialize(FSubsystemCollectionBase& InColle
 		UWorldPartition::OnPrepareEditorGameWorldForPIE.AddUObject(this, &UMeshPartitionEditorSubsystem::OnPrepareEditorGameWorldForPIE);
 		UWorldPartition::OnShutdownEditorGameWorldForPIE.AddUObject(this, &UMeshPartitionEditorSubsystem::OnShutdownEditorGameWorldForPIE);
 #endif // WITH_EDITOR
+
+		UWorldPartitionLevelStreamingDynamic::OnPreFinalizeRuntimeLevel.AddUObject(this, &UMeshPartitionEditorSubsystem::OnPreFinalizeRuntimeLevel);
 	}
 
 	FCoreUObjectDelegates::GetPostGarbageCollect().AddUObject(this, &UMeshPartitionEditorSubsystem::OnPostGC);
@@ -150,6 +161,9 @@ void UMeshPartitionEditorSubsystem::Deinitialize()
 		UWorldPartition::OnShutdownEditorGameWorldForPIE.RemoveAll(this);
 #endif // WITH_EDITOR
 
+		UWorldPartitionLevelStreamingDynamic::OnPreFinalizeRuntimeLevel.RemoveAll(this);
+		SeparateWorldBuilder.ClearRequests();
+
 		MeshPartition::IMeshPartitionCompilerInterface::UnregisterMegaMeshCompiler(this);
 		IModularFeatures::Get().UnregisterModularFeature(IPIEAuthorizer::GetModularFeatureName(), this);
 	}
@@ -165,10 +179,31 @@ UMeshPartitionEditorSubsystem* UMeshPartitionEditorSubsystem::Get()
 
 void UMeshPartitionEditorSubsystem::BuildPlaceholderCompiledSection(MeshPartition::ACompiledSection* CompiledSection)
 {
-	// we can't do a blocking build here, because this is called within a blocking streaming load.
-	// and building requieres another blocking stgreaming load (and it's non-reentrant..)
-	// so instead we put it in a queue and build it in the next Tick
+	// Called while the section's level is being added to the world (placeholders outside World Partition runtime cells, see
+	// ACompiledSection::PreRegisterAllComponents): queue it, the build runs asynchronously over the following ticks.
 	SeparateWorldBuilder.RequestCompiledSectionBuild(CompiledSection);
+}
+
+void UMeshPartitionEditorSubsystem::OnPreFinalizeRuntimeLevel(UWorldPartitionLevelStreamingDynamic& InLevelStreaming, ULevel& InRuntimeLevel)
+{
+	// Called once the cell's actors are loaded, before its runtime level is finalized: a finalize blocker added here keeps the
+	// level streaming in the Loading state until released.
+	const UWorld* World = InLevelStreaming.GetWorld();
+	if (!PIEWorldUpdater.IsValid() || (World == nullptr) || !World->IsPlayInEditor())
+	{
+		return;
+	}
+
+	UWorldPartitionLevelStreamingDynamic* LevelStreamingToHold = CVarMeshPartitionPIEHoldLevels.GetValueOnGameThread() ? &InLevelStreaming : nullptr;
+
+	for (AActor* Actor : InRuntimeLevel.Actors)
+	{
+		MeshPartition::ACompiledSection* CompiledSection = Cast<MeshPartition::ACompiledSection>(Actor);
+		if ((CompiledSection != nullptr) && CompiledSection->IsPlaceholder())
+		{
+			SeparateWorldBuilder.RequestCompiledSectionBuild(CompiledSection, LevelStreamingToHold);
+		}
+	}
 }
 
 uint32 UMeshPartitionEditorSubsystem::GetTotalPreviewSectionBuildNumber() const

@@ -94,6 +94,13 @@ public:
 	 */
 	UE_API EState AdvanceToState(const EState InTargetState, const EAdvanceMode InMode);
 
+	/**
+	 * Abandons the pipeline: blocks until its in-flight mesh build and transformer tasks have finished (they may reference the
+	 * pipeline's modifiers so we must block), then completes it as Failed without applying anything further to the section.
+	 * Must be called from the game thread only.
+	 */
+	UE_API void Cancel();
+
 	EState GetState() const { return State; }
 	EResult GetResult() const { return Result; }
 	bool IsCompleted() const { return State == EState::Completed; }

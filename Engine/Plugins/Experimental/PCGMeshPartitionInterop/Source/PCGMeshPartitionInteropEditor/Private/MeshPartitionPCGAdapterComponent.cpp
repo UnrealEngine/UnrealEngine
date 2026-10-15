@@ -28,7 +28,7 @@ void UPCGAdapterComponent::PostBuildSectionMesh(AActor* InSection, const MeshPar
 
 		InSection->AddInstanceComponent(DataComponent);
 		DataComponent->OnComponentCreated();
-		DataComponent->RegisterComponent();
+		MeshPartition::RegisterComponentIfOwnerRegistered(DataComponent);
 		
 		MeshPartition::FMeshData MeshData = InBuiltMesh;
 

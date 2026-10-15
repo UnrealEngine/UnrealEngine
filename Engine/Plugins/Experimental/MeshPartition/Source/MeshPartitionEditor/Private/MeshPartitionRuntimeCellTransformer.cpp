@@ -106,17 +106,22 @@ void URuntimeCellTransformer::Transform(ULevel* InLevel)
 					Status = MeshPartitionUpdater->GetCompiledSectionStatus(CompiledSection);
 				}
 
-				// it's possible that newly created PIE placeholder compiled sections will not have a status
+				// compiled sections created during this PIE session (placeholders) are spawned after the descriptor cache was built, so they never have a status
 				if (Status == nullptr)
 				{
-					if (bIsPIE && CompiledSection->IsPlaceholder() && (CompiledSection->GetBuildInfo().BuildKey == WorldUpdater->GetBuildKey()))
+					// Identify this session's sections by BuildKey alone. When the cell is held for placeholder builds
+					// the separate world builder builds the placeholder in place (clearing bIsPlaceholder, but keeping the BuildKey) BEFORE the cell is finalized and transformed.
+					if (bIsPIE && (CompiledSection->GetBuildInfo().BuildKey == WorldUpdater->GetBuildKey()))
 					{
-						MEGAMESH_DEBUG_LOG("    FOUND Placeholder %.6ls (%p %ls)", *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
+						MEGAMESH_DEBUG_LOG("    FOUND %ls %.6ls (%p %ls)", CompiledSection->IsPlaceholder() ? TEXT("Placeholder") : TEXT("PIE-built Placeholder"),
+							*CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
 						return false;
 					}
 
 					// otherwise warn that we are somehow getting unknown compiled sections, and remove it
-					UE_LOGF(LogMegaMeshEditor, Log, "Encountered unknown compiled section, removing it: %.6ls (%p %ls)", *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
+					UE_LOGF(LogMegaMeshEditor, Log, "Encountered unknown compiled section, removing it: %.6ls (%p %ls) (Placeholder:%d BuildKey:%.8ls, expected BuildKey:%.8ls)",
+						*CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel(),
+						(int32)CompiledSection->IsPlaceholder(), *CompiledSection->GetBuildInfo().BuildKey.ToString(), *WorldUpdater->GetBuildKey().ToString());
 					if (MeshPartitionUpdater)
 					{
 						MeshPartitionUpdater->RemovedUnknown++;

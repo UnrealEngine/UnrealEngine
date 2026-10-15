@@ -25,6 +25,7 @@
 #include "Engine/CollisionProfile.h"
 #include "RenderUtils.h"
 #include "Engine/World.h"
+#include "Engine/Level.h"
 #include "MaterialCache/MaterialCache.h"
 #include "MaterialCache/MaterialCacheVirtualTexture.h"
 
@@ -34,6 +35,23 @@ namespace UE::MeshPartition
 const FName MegaMeshCompiledSectionProperties::MegaMeshCompiledSectionVersion = TEXT("MegaMeshCompiledSectionVersion");
 const int32 MegaMeshCompiledSectionProperties::CurrentVersion = 2;
 const FName MegaMeshCompiledSectionProperties::CurrentVersionFName = TEXT("2");
+
+void RegisterComponentIfOwnerRegistered(UActorComponent* InComponent)
+{
+	check(InComponent);
+
+	// A section whose root isn't registered is in a level that hasn't been added to the world yet (or is part-way through being
+	// added and this actor wasn't reached yet): AddToWorld registers every owned component, including this one, so we should avoid registering.
+	// manually in such cases.
+	const AActor* Owner = InComponent->GetOwner();
+	const USceneComponent* OwnerRoot = Owner ? Owner->GetRootComponent() : nullptr;
+	if ((OwnerRoot != nullptr) && !OwnerRoot->IsRegistered())
+	{
+		return;
+	}
+
+	InComponent->RegisterComponent();
+}
 
 ACompiledSection::ACompiledSection()
 	: Parent(nullptr)
@@ -113,7 +131,14 @@ bool ACompiledSection::ShouldBeLoadedForPlatform(const class ITargetPlatform* Ta
 void ACompiledSection::PreRegisterAllComponents()
 {
 #if WITH_EDITOR
-	if (bIsPlaceholder && GetWorld() && GetWorld()->IsPlayInEditor())
+	// Placeholders in world partition runtime cells are requested when the cell's actors are loaded (and their cell is held until
+	// built), so they are skipped here. However, always loaded actors and actors in streaming levels (maybe this includes level instances?)
+	// don't end up in WPLevelStreamingDynamic levels, they don't hit that hook and we have to late-trigger their compilation
+	// requests here.
+	// #todo [roey]: this should really be fixed and we should find a separate early hook in level streaming to fire off the build requests
+	// to reduce latency (ideally both paths could also use the same hook, but they are fundamentally different so perhaps not).
+	const ULevel* Level = GetLevel();
+	if (bIsPlaceholder && Level && !Level->IsWorldPartitionRuntimeCell() && GetWorld() && GetWorld()->IsPlayInEditor())
 	{
 		if (MeshPartition::IMeshPartitionCompilerInterface* Compiler = MeshPartition::IMeshPartitionCompilerInterface::Get())
 		{
@@ -340,7 +365,7 @@ void ACompiledSection::AddStaticMesh(UStaticMesh* InStaticMesh, const FStaticMes
 	// copy channel table to this mesh component
 	FChannelPacking::SetCustomPrimitiveData(MeshComponent, ChannelTable, ChannelTexcoordDesc);
 
-	MeshComponent->RegisterComponent();
+	RegisterComponentIfOwnerRegistered(MeshComponent);
 	MeshComponents.Emplace(MeshComponent);
 
 	UStaticMeshComponent* VirtualTextureFallbackMeshComponent = NewObject<UStaticMeshComponent>(this, MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), TEXT("VirtualTextureFallbackMeshComponent")));
@@ -361,7 +386,7 @@ void ACompiledSection::AddStaticMesh(UStaticMesh* InStaticMesh, const FStaticMes
 
 	FChannelPacking::SetCustomPrimitiveData(VirtualTextureFallbackMeshComponent, ChannelTable, ChannelTexcoordDesc);
 
-	VirtualTextureFallbackMeshComponent->RegisterComponent();
+	RegisterComponentIfOwnerRegistered(VirtualTextureFallbackMeshComponent);
 
 	VirtualTextureFallbackMeshComponents.Emplace(VirtualTextureFallbackMeshComponent);
 }
@@ -376,7 +401,7 @@ void ACompiledSection::AddCollisionComponent(UMeshPartitionCollisionComponent* I
 	//todo(luc.eygasier): is this really necessary? Doesn't seem used
 	CollisionComponents.Emplace(InCollisionComponent);
 	AddInstanceComponent(InCollisionComponent);
-	InCollisionComponent->RegisterComponent();
+	RegisterComponentIfOwnerRegistered(InCollisionComponent);
 }
 
 UStaticMesh* ACompiledSection::GetFarFieldMesh() const
