@@ -238,12 +238,12 @@ public:
 	*/
 	virtual void ResetIncrementalState() = 0;
 
-	virtual void CombineUserSnapshotWithBuiltInPackages(const TSharedRef<ISolIdeSourceProject>& SourceProject, const TSharedRef<ISolIdeSourceProject>& SnapshotProject) = 0;
+	AUTORTFM_DISABLE virtual void CombineUserSnapshotWithBuiltInPackages(const TSharedRef<ISolIdeSourceProject>& SourceProject, const TSharedRef<ISolIdeSourceProject>& SnapshotProject) = 0;
 
 	/**
 	 * Create a source snapshot of the project at SnapshotBasePath to rollback to upon subsequent compilation failure.
 	 */
-	virtual TOptional<TSharedRef<ISolIdeSourceProject>> CreateSnapshot(const TSharedRef<ISolIdeSourceProject> SourceProject, const FString& SnapshotBasePath) = 0;
+	AUTORTFM_DISABLE virtual TOptional<TSharedRef<ISolIdeSourceProject>> CreateSnapshot(const TSharedRef<ISolIdeSourceProject> SourceProject, const FString& SnapshotBasePath) = 0;
 
 	/**
 	 * Gather all currently known asset types and cache them for later use

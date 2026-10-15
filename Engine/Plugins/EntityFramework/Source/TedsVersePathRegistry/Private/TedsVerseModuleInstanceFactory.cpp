@@ -48,7 +48,7 @@ namespace UE::Editor::DataStorage::VerseModuleInstancePrivate
 	 * Collects every module-level Verse instance currently in memory.
 	 * Mirrors FCompiledPackageRegistry::FCompiledPackage::GatherAllModuleScopedInstances (Solaris).
 	 */
-	static void GatherModuleLevelInstances(TArray<FModuleInstance>& OutInstances)
+	AUTORTFM_DISABLE static void GatherModuleLevelInstances(TArray<FModuleInstance>& OutInstances)
 	{
 		for (TObjectIterator<UVerseClass> ClassIt; ClassIt; ++ClassIt)
 		{

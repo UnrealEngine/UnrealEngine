@@ -30,9 +30,9 @@ struct FSolarisDebugPackageMapping
 	FSolarisDebugSnippetPath MapPathFromClient(const uLang::CUTF8StringView& ClientPath) const;
 
 	// Convert to a JSON/UTF8-encoded string
-	bool Serialize(TArray<uint8>& OutPackageMappingJsonUTF8) const;
+	AUTORTFM_DISABLE bool Serialize(TArray<uint8>& OutPackageMappingJsonUTF8) const;
 
 	// Convert from a JSON/UTF8-encoded string
-	bool UnSerialize(const TArray<uint8>& PackageMappingJsonUTF8);
+	AUTORTFM_DISABLE bool UnSerialize(const TArray<uint8>& PackageMappingJsonUTF8);
 };
 

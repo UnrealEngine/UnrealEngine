@@ -95,7 +95,7 @@ public:
 	virtual void DeleteAllLinkTasks() = 0;
 	virtual void GatherAllGeneratedTypesForPackage(FName VersePackageName, TArray<UObject*>& OutGeneratedTypes) const = 0;
 	virtual void GatherCookedVersePackagesForHotReload(TSet<FName>* InExcludeVersePackages = nullptr) = 0;
-	virtual void LoadCookedVersePackagesForHotReload() = 0;
+	AUTORTFM_DISABLE virtual void LoadCookedVersePackagesForHotReload() = 0;
 	
 	/**
 	 * Gets digest code for existing (compiled) package
@@ -124,8 +124,8 @@ public:
 	AUTORTFM_OVERRIDE_MAY_DISABLE virtual void ReleasePackage(FName VersePackageName) = 0;
 
 #if WITH_EDITORONLY_DATA && WITH_VERSE_BPVM
-	virtual void GatherAllModuleScopedInstances(TArray<FModuleScopedInstance>& OutInstances, UClass* SubTypeOf = nullptr, FName VersePackageNameToFilterBy = NAME_None) const = 0;
-	virtual void GatherAllEditableClasses(TArray<UVerseClass*>& OutClasses, UClass* SubTypeOf = nullptr, FName VersePackageNameToFilterBy = NAME_None) const = 0;
+	AUTORTFM_DISABLE virtual void GatherAllModuleScopedInstances(TArray<FModuleScopedInstance>& OutInstances, UClass* SubTypeOf = nullptr, FName VersePackageNameToFilterBy = NAME_None) const = 0;
+	AUTORTFM_DISABLE virtual void GatherAllEditableClasses(TArray<UVerseClass*>& OutClasses, UClass* SubTypeOf = nullptr, FName VersePackageNameToFilterBy = NAME_None) const = 0;
 #endif
 
 	virtual void EnqueueReinstancingTask(UClass* OldClass, UVerseClass* NewClass) = 0;

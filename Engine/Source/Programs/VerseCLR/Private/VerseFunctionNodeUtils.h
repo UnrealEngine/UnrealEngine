@@ -83,7 +83,7 @@ template <typename ParentType> const ParentType* FindSpecificParent(const VNode*
     return nullptr;
 }
 
-TArrayNodes FindTagIdentifier(const TSPtrNode& Node)
+AUTORTFM_DISABLE TArrayNodes FindTagIdentifier(const TSPtrNode& Node)
 {
     using namespace Verse::Vst;
     if (Node->HasAttributes())
@@ -96,7 +96,7 @@ TArrayNodes FindTagIdentifier(const TSPtrNode& Node)
     return {};
 }
 
-const VNode* GetArgumentTypeNode(const VNode* TypeSpecParent)
+AUTORTFM_DISABLE const VNode* GetArgumentTypeNode(const VNode* TypeSpecParent)
 {
     using namespace Verse::Vst;
     if (TypeSpecParent != nullptr)
@@ -110,13 +110,13 @@ const VNode* GetArgumentTypeNode(const VNode* TypeSpecParent)
     return nullptr;
 }
 
-const VNode* FindReturnNode(const TSRefNode& Node)
+AUTORTFM_DISABLE const VNode* FindReturnNode(const TSRefNode& Node)
 {
     using namespace Verse::Vst;
     return GetArgumentTypeNode(FindSpecificParent<TypeSpec>(Node.Get()));
 }
 
-const VNode* FindArgumentsNode(const TSRefNode& Node)
+AUTORTFM_DISABLE const VNode* FindArgumentsNode(const TSRefNode& Node)
 {    
     using namespace Verse::Vst;
     if (const VNode* PrePostCallNode = FindSpecificParent<PrePostCall>(Node.Get()))
@@ -126,7 +126,7 @@ const VNode* FindArgumentsNode(const TSRefNode& Node)
     return nullptr;
 }
 
-const uLang::CUTF8String& GetDocText(const TSRefNode& Node)
+AUTORTFM_DISABLE const uLang::CUTF8String& GetDocText(const TSRefNode& Node)
 {
     using namespace Verse::Vst;
     if (const VNode* Parent = Node->GetParent())

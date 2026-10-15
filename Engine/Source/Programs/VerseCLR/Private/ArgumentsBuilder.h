@@ -8,7 +8,7 @@
 
 namespace CmdRunner
 {
-class ArgumentsBuilder
+class AUTORTFM_DISABLE ArgumentsBuilder
 {
 public:    
     bool BuildArguments(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& ArgumentsVst)

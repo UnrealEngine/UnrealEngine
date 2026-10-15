@@ -15,6 +15,8 @@ class UVerseSimulationAttribConfig : public UObject
 public:
 	static bool IsAllowedEditableProperty(const FProperty* Property, bool bIsTuple, TArray<FString>& OutErrorMessages);
 
+	AUTORTFM_ENABLE ~UVerseSimulationAttribConfig() override = default;
+
 private:
 
 	bool PassesTupleFilter(bool bIsTuple, TArray<FString>& OutErrorMessages) const;

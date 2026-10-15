@@ -5,7 +5,7 @@
 #include "EpicGamesEngineRestrictedAttribHandler.h"
 #include "EpicGamesEngineRestrictedLogging.h"
 
-class FEpicGamesEngineRestrictedModule : public IEpicGamesEngineRestrictedModule
+class AUTORTFM_DISABLE FEpicGamesEngineRestrictedModule : public IEpicGamesEngineRestrictedModule
 {
 public:
 

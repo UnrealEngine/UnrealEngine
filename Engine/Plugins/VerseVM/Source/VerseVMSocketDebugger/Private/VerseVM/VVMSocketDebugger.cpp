@@ -385,6 +385,8 @@ FDebuggerScope::~FDebuggerScope()
 	{
 		return;
 	}
+	// Tearing down a live debugger is not supported inside a transaction.
+	AutoRTFM::UnreachableIfClosed();
 #if WITH_VERSE_VM
 	if (!Debugger)
 	{

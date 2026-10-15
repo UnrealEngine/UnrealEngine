@@ -86,7 +86,7 @@ bool CommandLineIsSwitchExist(const uLang::CUTF8String* CLSwitch)
     return CLSwitch != nullptr && CLSwitch->IsFilled();
 }
 
-TPair<bool, uLang::CUTF8String> CommandLineExtractSwitchValue(const uLang::CUTF8StringView& Name)
+AUTORTFM_DISABLE TPair<bool, uLang::CUTF8String> CommandLineExtractSwitchValue(const uLang::CUTF8StringView& Name)
 {
     int32 Position = uLang::IndexNone;
     const uLang::CUTF8String* FilterSwitch =

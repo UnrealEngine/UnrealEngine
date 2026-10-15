@@ -14,7 +14,7 @@
 namespace CmdRunner
 {
 
-class TInternalVProject
+class AUTORTFM_DISABLE TInternalVProject
 {
 public:
     explicit TInternalVProject(const uLang::CUTF8String& VerseFilePath)

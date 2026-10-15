@@ -16,11 +16,11 @@ namespace Verse::SocketDebugger
 // accomplishes this.
 struct FDebuggerScope
 {
-	FDebuggerScope() = default;
+	AUTORTFM_ENABLE FDebuggerScope() = default;
 
 	FDebuggerScope(const FDebuggerScope&) = delete;
 
-	FDebuggerScope(FDebuggerScope&& Right)
+	AUTORTFM_ENABLE FDebuggerScope(FDebuggerScope&& Right)
 		: bConstructed(Right.bConstructed)
 	{
 		Right.bConstructed = false;
@@ -38,9 +38,9 @@ struct FDebuggerScope
 		swap(bConstructed, Right.bConstructed);
 	}
 
-	UE_API ~FDebuggerScope();
+	AUTORTFM_ENABLE UE_API ~FDebuggerScope();
 
-	explicit operator bool() const
+	AUTORTFM_ENABLE explicit operator bool() const
 	{
 		return bConstructed;
 	}

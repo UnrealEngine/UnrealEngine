@@ -25,7 +25,7 @@ struct VPackage;
 struct VType;
 class CSymbolToResult;
 
-namespace Private { bool ShouldUseInstancedReferenceSemantics(const uLang::SBuildParams* BuildParams); }
+namespace Private { AUTORTFM_DISABLE bool ShouldUseInstancedReferenceSemantics(const uLang::SBuildParams* BuildParams); }
 
 /**
 * Depending on using BPVM or the new VM, the property generator performs the following functions:

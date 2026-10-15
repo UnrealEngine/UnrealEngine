@@ -4,7 +4,7 @@
 
 #include "IVerseCustomAttributeHandler.h"
 
-class FAIDescriptionAttribHandler : public IVerseCustomAttributeHandler
+class AUTORTFM_DISABLE FAIDescriptionAttribHandler : public IVerseCustomAttributeHandler
 {
 public:
 	void RegisterHandlerForAttributes();

@@ -27,11 +27,11 @@ public:
 protected:
 	//~ Begin ISolIdeSourceProject interface
 	SOLARIS_API virtual FString GetProjectName() const override;
-	SOLARIS_API virtual bool SerializePackageMapping(TArray<uint8>& OutPackageMappingJsonUTF8) const override;
+	AUTORTFM_DISABLE SOLARIS_API virtual bool SerializePackageMapping(TArray<uint8>& OutPackageMappingJsonUTF8) const override;
 	AUTORTFM_ENABLE SOLARIS_API virtual TArray<FString> HackGetAllVModuleFiles() const override;
-	SOLARIS_API virtual void Filter(uint32 PackageTypeFlags) override;
+	AUTORTFM_DISABLE SOLARIS_API virtual void Filter(uint32 PackageTypeFlags) override;
 	SOLARIS_API virtual bool RequiresInternalAPI() const override;
-	SOLARIS_API virtual TSharedRef<ISolIdeSourceProject> MakeShallowCopy() const override;
+	AUTORTFM_DISABLE SOLARIS_API virtual TSharedRef<ISolIdeSourceProject> MakeShallowCopy() const override;
 	//~ End ISolIdeSourceProject interface
 
 	uLang::TSRef<uLang::CSourceProject> Project;

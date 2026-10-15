@@ -79,7 +79,7 @@ namespace SolarisIde_Impl
 		VerseCurrentFNVersion,
 		TEXT(""));
 
-	static FORCEINLINE uLang::TSRef<uLang::CSemanticProgram> MakeNewProgram()
+	AUTORTFM_DISABLE static FORCEINLINE uLang::TSRef<uLang::CSemanticProgram> MakeNewProgram()
 	{
 		uLang::TSRef<uLang::CSemanticProgram> NewProgram = uLang::TSRef<uLang::CSemanticProgram>::New();
 		NewProgram->Initialize();
@@ -842,7 +842,7 @@ uLang::TSRef<uLang::CDiagnostics> CreateDiagnostics(const TSharedRef<ISolarisIde
  // Precondition: Def is owned by a CModulePart, and therefore by a CAstPackage.
  // Guaranteed structurally by CollectFromPart's part-walk — CModuleParts always
  // have an enclosing package, while the shared CModule does not.
-static FString GetPackageRelativeQualifiedName(const uLang::CDefinition& Def)
+AUTORTFM_DISABLE static FString GetPackageRelativeQualifiedName(const uLang::CDefinition& Def)
 {
 	checkf(Def._EnclosingScope.GetPackage() != nullptr,
 		TEXT("GetPackageRelativeQualifiedName called on a definition with no enclosing package"));

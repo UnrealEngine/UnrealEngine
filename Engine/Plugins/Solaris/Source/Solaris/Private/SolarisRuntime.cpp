@@ -324,6 +324,7 @@ void FSolarisRuntime::GatherAllEditableClasses(TArray<UVerseClass*>& OutClasses,
 
 bool FSolarisRuntime::HasRedirects(FName VersePackageName)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 
 	return CompiledPackageRegistry->HasRedirects(VersePackageName);
@@ -331,6 +332,7 @@ bool FSolarisRuntime::HasRedirects(FName VersePackageName)
 
 void FSolarisRuntime::AddRedirects(FName VersePackageName, const TArray<FCoreRedirect>& Redirects)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->AddRedirects(VersePackageName, Redirects);
 }
@@ -338,12 +340,14 @@ void FSolarisRuntime::AddRedirects(FName VersePackageName, const TArray<FCoreRed
 
 void FSolarisRuntime::AddCompiledUPackage(UPackage* Package)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	CompiledPackageRegistry->AddCompiledUPackage(Package);
 }
 
 void FSolarisRuntime::SetGeneratedTypes(FName VersePackageName, const TArray<TObjectPtr<UObject>>& Types, const TArray<FCoreRedirect>& Redirects)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	CompiledPackageRegistry->SetGeneratedTypes(VersePackageName, Types, Redirects);
 }
@@ -369,24 +373,28 @@ UObject* FSolarisRuntime::GetDebugDataForPackage(FName VersePackageName) const
 
 void FSolarisRuntime::AddEmptyPackage(FName VersePackageName)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	CompiledPackageRegistry->AddEmptyPackage(VersePackageName);
 }
 
 void FSolarisRuntime::AddDigest(FName VersePackageName, const uLang::CUTF8String& DigestCode, const TCHAR* PackageProjectName, EVerseDigestVariant Variant, uint32 VerseVersion, const TArray<FName>& DigestDependencyPackageNames)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	CompiledPackageRegistry->AddDigest(VersePackageName, DigestCode, PackageProjectName, Variant, VerseVersion, DigestDependencyPackageNames);
 }
 
 void FSolarisRuntime::AddDigestNotes(FName VersePackageName, const uLang::CUTF8String& DigestNotes, const EVerseDigestVariant Variant)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	CompiledPackageRegistry->AddDigestNotes(VersePackageName, DigestNotes, Variant);
 }
 
 void FSolarisRuntime::AddManifest(FName VersePackageName, const uLang::CUTF8String& Manifest, const TSet<uLang::CUTF8String>& InDependencies, const TSet<FSoftObjectPath>& InClassImports)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	CompiledPackageRegistry->AddManifest(VersePackageName, Manifest, InDependencies, InClassImports);
 }
@@ -398,78 +406,91 @@ const uLang::CUTF8String* FSolarisRuntime::GetDigestNotes(FName VersePackageName
 
 const uLang::FSolFingerprint& FSolarisRuntime::GetLastBuildFingerprint(FName VersePackageName, const uLang::SBuildParams& BuildParams)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->GetLastBuildFingerprint(VersePackageName, BuildParams);
 }
 
 void FSolarisRuntime::SetLastBuildFingerprint(FName VersePackageName, const uLang::FSolFingerprint& Fingerprint, const uLang::SBuildParams& BuildParams)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	CompiledPackageRegistry->SetLastBuildFingerprint(VersePackageName, Fingerprint, BuildParams);
 }
 
 void FSolarisRuntime::ReleaseAllCompiledPackages()
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	CompiledPackageRegistry->Empty();
 }
 
 bool FSolarisRuntime::GetAssetPackageExports(const FName VersePackageName, FVersePathAssetPathMap& OutAssetExports)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->GetAssetPackageExports(VersePackageName, OutAssetExports);
 }
 
 bool FSolarisRuntime::SetAssetPackageExports(const FName VersePackageName, const FVersePathAssetPathMap& AssetExports)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->SetAssetPackageExports(VersePackageName, AssetExports);
 }
 
 bool FSolarisRuntime::GetPackageAssetDependencies(const FName VersePackageName, TArray<FName>& OutAssetDependencies)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->GetPackageAssetDependencies(VersePackageName, OutAssetDependencies);
 }
 
 bool FSolarisRuntime::SetPackageAssetDependencies(const FName VersePackageName, const TArray<FName>& AssetDependencies)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->SetPackageAssetDependencies(VersePackageName, AssetDependencies);
 }
 
 bool FSolarisRuntime::SetAssetGraph(const FName VersePackageName, const FVersePathDepsMap& AssetGraph)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->SetAssetGraph(VersePackageName, AssetGraph);
 }
 
 bool FSolarisRuntime::GetVersePathDirectDependencies(const FName VersePackageName, const uLang::CUTF8String& VerseScopePath, TSet<FName>& OutDirectAssets, TArray<TPair<FName, uLang::CUTF8String>>& OutDefinitionEdges)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->GetVersePathDirectDependencies(VersePackageName, VerseScopePath, OutDirectAssets, OutDefinitionEdges);
 }
 
 bool FSolarisRuntime::GetVersePathAssetDependencies(const FName VersePackageName, const uLang::CUTF8String& VerseScopePath, int32 MaxDepth, TSet<FName>& OutAssetPackages)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->GetVersePathAssetDependencies(VersePackageName, VerseScopePath, MaxDepth, OutAssetPackages);
 }
 
 bool FSolarisRuntime::GetVersePathsReferencingAsset(const FName AssetPackageName, int32 MaxDepth, TArray<TPair<FName, uLang::CUTF8String>>& OutVersePaths)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->GetVersePathsReferencingAsset(AssetPackageName, MaxDepth, OutVersePaths);
 }
 
 void FSolarisRuntime::GetAllCompiledPackageNames(TArray<FName>& OutPackageNames)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	CompiledPackageRegistry->GetAllCompiledPackageNames(OutPackageNames);
 }
 
 bool FSolarisRuntime::GetVerseClassAssetDependencies(const UClass* VerseClass, int32 MaxDepth, TSet<FName>& OutAssetPackages)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->GetVerseClassAssetDependencies(VerseClass, MaxDepth, OutAssetPackages);
 }
@@ -477,66 +498,77 @@ bool FSolarisRuntime::GetVerseClassAssetDependencies(const UClass* VerseClass, i
 
 bool FSolarisRuntime::GetPackagePluginDependencies(const FName VersePackageName, TArray<FName>& OutPluginDependencies)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->GetPackageDependencies(VersePackageName, OutPluginDependencies);
 }
 
 bool FSolarisRuntime::SetPackagePluginDependencies(const FName VersePackageName, const TArray<FName>& PluginDependencies)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->SetPackageDependencies(VersePackageName, PluginDependencies);
 }
 
 bool FSolarisRuntime::GetPackagePreloadExports(const FName VersePackageName, FVersePathPreloadPathMap& OutAssetExports)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->GetPackagePreloadExports(VersePackageName, OutAssetExports);
 }
 
 bool FSolarisRuntime::SetPackagePreloadExports(const FName VersePackageName, const FVersePathPreloadPathMap& AssetExports)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->SetPackagePreloadExports(VersePackageName, AssetExports);
 }
 
 bool FSolarisRuntime::SetPackagePreloadExportObjectPaths(const FName VersePackageName, const FVersePathPreloadObjectPathMap& ObjectPaths)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->SetPackagePreloadExportObjectPaths(VersePackageName, ObjectPaths);
 }
 
 bool FSolarisRuntime::GetPackagePreloadDependencies(const FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadDependencies)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->GetPackagePreloadAssetDependencies(VersePackageName, OutPreloadDependencies);
 }
 
 bool FSolarisRuntime::SetPackagePreloadDependencies(const FName VersePackageName, const TSet<FPrimaryAssetId>& PreloadDependencies)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->SetPackagePreloadAssetDependencies(VersePackageName, PreloadDependencies);
 }
 
 bool FSolarisRuntime::GetPackageExportedMetadata(const FName VersePackageName, uLang::TArray<uLang::SExportedMetadata>& OutEntries)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->GetPackageExportedMetadata(VersePackageName, OutEntries);
 }
 
 bool FSolarisRuntime::SetPackageExportedMetadata(const FName VersePackageName, const uLang::TArray<uLang::SExportedMetadata>& Entries)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->SetPackageExportedMetadata(VersePackageName, Entries);
 }
 
 uLang::TArray<uLang::SExportedMetadata> FSolarisRuntime::GetAllExportedMetadata()
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->GetAllExportedMetadata();
 }
 
 int32 FSolarisRuntime::ClearAllPackagesExportedMetadata()
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->ClearAllPackagesExportedMetadata();
 }
@@ -544,24 +576,28 @@ int32 FSolarisRuntime::ClearAllPackagesExportedMetadata()
 #if WITH_VERSE_COMPILER
 bool FSolarisRuntime::GetPackageBuildDiagnostics(const FName VersePackageName, TArray<FSolDiagnostic>& OutDiagnostics)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->GetPackageBuildDiagnostics(VersePackageName, OutDiagnostics);
 }
 
 bool FSolarisRuntime::SetPackageBuildDiagnostics(const FName VersePackageName, const TArray<FSolDiagnostic>& Diagnostics)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->SetPackageBuildDiagnostics(VersePackageName, Diagnostics);
 }
 
 bool FSolarisRuntime::GetPackageBuildStatistics(const FName VersePackageName, uLang::SBuildStatistics& OutStatistics)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->GetPackageBuildStatistics(VersePackageName, OutStatistics);
 }
 
 bool FSolarisRuntime::SetPackageBuildStatistics(const FName VersePackageName, const uLang::SBuildStatistics& Statistics)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->SetPackageBuildStatistics(VersePackageName, Statistics);
 }
@@ -570,12 +606,14 @@ bool FSolarisRuntime::SetPackageBuildStatistics(const FName VersePackageName, co
 
 bool FSolarisRuntime::GetPackagePersistentWeakMaps(const FName VersePackageName, TArray<FName>& OutWeakMaps, TArray<FName>& OutExternalWriteWeakMaps)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->GetPackagePersistentWeakMaps(VersePackageName, OutWeakMaps, OutExternalWriteWeakMaps);
 }
 
 bool FSolarisRuntime::SetPackagePersistentWeakMaps(const FName VersePackageName, const TArray<FName>& WeakMaps, const TArray<FName>& ExternalWriteWeakMaps)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	return CompiledPackageRegistry->SetPackagePersistentWeakMaps(VersePackageName, WeakMaps, ExternalWriteWeakMaps);
 }
@@ -588,12 +626,14 @@ const uLang::CUTF8String* FSolarisRuntime::GetManifest(FName VersePackageName, T
 
 void FSolarisRuntime::ResetDigests(FName VersePackageName)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	CompiledPackageRegistry->ResetDigests(VersePackageName);
 }
 
 void FSolarisRuntime::ResetManifest(FName VersePackageName)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	CompiledPackageRegistry->ResetManifest(VersePackageName);
 }
@@ -644,6 +684,7 @@ TOptional<FVersionedDigestCode> FSolarisRuntime::GetDigestCodeForPackage(FName V
 
 void FSolarisRuntime::AllowCookedEpicInternalDigestForPackage(FName VersePackageName)
 {
+	AutoRTFM::UnreachableIfClosed();
 	EnsureCompiledPackageRegistryExists();
 	CompiledPackageRegistry->AllowCookedEpicInternalDigestForPackage(VersePackageName);
 }

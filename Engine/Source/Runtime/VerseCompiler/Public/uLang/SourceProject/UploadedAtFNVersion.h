@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include <cstdint>
 
 namespace VerseFN
@@ -67,7 +68,7 @@ namespace VerseFN
         inline bool FixOverrideOfParametricFinalFields(const uint32_t CurrentVersion)      { return CurrentVersion >= 4000; }
         inline bool FixSubtypingIgnoringInheritedFields(const uint32_t CurrentVersion)     { return CurrentVersion >= FixSubtypingIgnoringInheritedFieldsVersion; }
         inline bool DisableParametricTypeEffectSpecifiers(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
-        inline bool IfWithVerseInputUpgrade(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
+        AUTORTFM_ENABLE inline bool IfWithVerseInputUpgrade(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
         inline bool DisallowEditableInstancesOfTypeVariables(const uint32_t CurrentVersion) { return CurrentVersion >= 4100; }
         inline bool RejectCaseInsensitiveOverrides(const uint32_t CurrentVersion)          { return false; }
         inline bool EnableCastableConcreteSubtype(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
@@ -83,10 +84,10 @@ namespace VerseFN
         inline bool TreatImplicitFileModulesAsLowOrdinal(const uint32_t CurrentVersion) { return CurrentVersion >= 4220; }
         inline bool RejectFinalOnClassName(const uint32_t CurrentVersion) { return CurrentVersion >= 4240; }
         inline bool AnalyzeSkipsFromForLoops(const uint32_t CurrentVersion)                { return CurrentVersion >= 4240; }
-        inline bool AssetModulesDefaultToProjectScope(const uint32_t CurrentVersion)       { return CurrentVersion >= 4300; }
+        AUTORTFM_ENABLE inline bool AssetModulesDefaultToProjectScope(const uint32_t CurrentVersion)       { return CurrentVersion >= 4300; }
         inline bool CapNonClassPersistentVars(const uint32_t CurrentVersion) { return CurrentVersion >= 4300; }
-        inline bool EnableMaterialRedirectorAliases(const uint32_t CurrentVersion) { return CurrentVersion >= 4300; }
-        inline bool EnableVerseRelativeAssetRemapping(const uint32_t CurrentVersion) { return CurrentVersion >= 4300; }
+        AUTORTFM_ENABLE inline bool EnableMaterialRedirectorAliases(const uint32_t CurrentVersion) { return CurrentVersion >= 4300; }
+        AUTORTFM_ENABLE inline bool EnableVerseRelativeAssetRemapping(const uint32_t CurrentVersion) { return CurrentVersion >= 4300; }
         inline bool FirstIsAlwaysFallible(const uint32_t CurrentVersion) { return CurrentVersion >= 4400; }
     }
 }

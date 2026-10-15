@@ -21,7 +21,7 @@ public class uLangJSON : ModuleRules
 			}
 		);
 
-		AutoRTFM.DefaultMode = AutoRTFMMode.Uninstrumented;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
 
 		CppCompileWarningSettings.SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Error;
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;

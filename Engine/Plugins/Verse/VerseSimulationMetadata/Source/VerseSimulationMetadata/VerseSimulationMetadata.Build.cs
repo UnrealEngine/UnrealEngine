@@ -56,5 +56,7 @@ public class VerseSimulationMetadata : ModuleRules
 		}
 
 		ShortName = "VSimuMeta";
+
+		AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
 	}
 }

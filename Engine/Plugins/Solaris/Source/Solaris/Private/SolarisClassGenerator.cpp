@@ -138,7 +138,7 @@ AUTORTFM_DISABLE FString ValidateNativeModule(const FName& DefinitionName, const
 	return NativeModuleName;
 }
 
-EVerseEffectSet MakeEffectSet(const uLang::SEffectSet& EffectSet)
+AUTORTFM_DISABLE EVerseEffectSet MakeEffectSet(const uLang::SEffectSet& EffectSet)
 {
 	return
 		(EffectSet[uLang::EEffect::suspends] ? EVerseEffectSet::Suspends : EVerseEffectSet::None) |

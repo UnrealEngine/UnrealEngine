@@ -73,8 +73,8 @@ public:
     CSourceModule(const CUTF8StringView& Name) : _Name(Name) {}
     virtual ~CSourceModule() = default;
 
-    const CUTF8String& GetName() const { return _Name; }
-    virtual const CUTF8String& GetFilePath() const { return CUTF8String::GetEmpty(); }
+    AUTORTFM_ENABLE const CUTF8String& GetName() const { return _Name; }
+    AUTORTFM_ENABLE virtual const CUTF8String& GetFilePath() const { return CUTF8String::GetEmpty(); }
     VERSECOMPILER_API CUTF8StringView GetNameFromFile() const;
     VERSECOMPILER_API static CUTF8StringView GetNameFromFile(const CUTF8StringView& ModuleFilePath);
 
@@ -242,14 +242,14 @@ public:
     CSourcePackage(const CUTF8StringView Name, const CUTF8StringView PublicName, const TSRef<CSourceModule>& RootModule) : _RootModule(RootModule), _Name(Name), _PublicName(PublicName) {}
     virtual ~CSourcePackage() = default;
 
-    const CUTF8String& GetName() const { return _Name; }
-    const CUTF8String& GetPublicName() const { return _PublicName; }
-    const SSettings& GetSettings() const { return _Settings; }
-    virtual EOrigin GetOrigin() const { return EOrigin::Unknown; }
-    virtual const CUTF8String& GetDirPath() const { return CUTF8String::GetEmpty(); }
-    virtual const CUTF8String& GetFilePath() const { return CUTF8String::GetEmpty(); }
-    VERSECOMPILER_API int32_t GetNumSnippets() const;
-    const FSolFingerprint& GetFingerprint() const { return _Fingerprint; }
+    AUTORTFM_ENABLE const CUTF8String& GetName() const { return _Name; }
+    AUTORTFM_ENABLE const CUTF8String& GetPublicName() const { return _PublicName; }
+    AUTORTFM_ENABLE const SSettings& GetSettings() const { return _Settings; }
+    AUTORTFM_ENABLE virtual EOrigin GetOrigin() const { return EOrigin::Unknown; }
+    AUTORTFM_ENABLE virtual const CUTF8String& GetDirPath() const { return CUTF8String::GetEmpty(); }
+    AUTORTFM_ENABLE virtual const CUTF8String& GetFilePath() const { return CUTF8String::GetEmpty(); }
+    AUTORTFM_ENABLE VERSECOMPILER_API int32_t GetNumSnippets() const;
+    AUTORTFM_ENABLE const FSolFingerprint& GetFingerprint() const { return _Fingerprint; }
 
     VERSECOMPILER_API void GenerateFingerprint(TSRef<ISolFingerprintGenerator>& Generator) const;
 
@@ -309,9 +309,9 @@ public:
     VERSECOMPILER_API CSourceProject(const CSourceProject& Other);
     virtual ~CSourceProject() = default;
 
-    const CUTF8String& GetName() const { return _Name; }
-    virtual const CUTF8String& GetFilePath() const { return CUTF8String::GetEmpty(); }
-    VERSECOMPILER_API int32_t GetNumSnippets() const;
+    AUTORTFM_ENABLE const CUTF8String& GetName() const { return _Name; }
+    AUTORTFM_ENABLE virtual const CUTF8String& GetFilePath() const { return CUTF8String::GetEmpty(); }
+    AUTORTFM_ENABLE VERSECOMPILER_API int32_t GetNumSnippets() const;
 
     VERSECOMPILER_API const SPackage* FindPackage(const CUTF8StringView& PackageName, const CUTF8StringView& PackageVersePath) const;
     VERSECOMPILER_API const SPackage& FindOrAddPackage(const CUTF8StringView& PackageName, const CUTF8StringView& PackageVersePath);

@@ -11,12 +11,12 @@
 #include "ULangUEUtils.h"
 #include "uLang/SourceProject/IFileSystem.h"
 
-class FSolFileSystemBroker final : public uLang::IFileSystem
+class AUTORTFM_DISABLE FSolFileSystemBroker final : public uLang::IFileSystem
 {
 public:
 	virtual bool IterateDirectory(const char* Directory, bool bRecursive, const CFileDirectoryVisitor& Visitor, bool bIsVisitorThreadSafe) override
 	{
-		class FSolVisitor : public IPlatformFile::FDirectoryVisitor
+		class AUTORTFM_ENABLE FSolVisitor : public IPlatformFile::FDirectoryVisitor
 		{
 		public:
 			const CFileDirectoryVisitor& Visitor;
@@ -176,9 +176,9 @@ public:
 	{
 		return FPlatformFileManager::Get().GetPlatformFile().IsReadOnly(UTF8_TO_TCHAR(Filename));
 	}
+
 	virtual bool SetReadOnly(const char* Filename, const bool bReadOnly) override
 	{
 		return FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(UTF8_TO_TCHAR(Filename), true);
-		
 	}
 };

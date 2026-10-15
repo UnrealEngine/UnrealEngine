@@ -133,18 +133,18 @@ public:
 	/**
 	 * Get/create file system handle for Verse file operations
 	 */
-	const uLang::TSRef<FSolFileSystemBroker>& GetVerseFileHandler() const;
+	AUTORTFM_DISABLE const uLang::TSRef<FSolFileSystemBroker>& GetVerseFileHandler() const;
 
 	/**
 	 * Look up digests for a given package in the compiled package registry, favoring an Epic-internal digest.
 	 */
-	void FindDigestsForPackage(uLang::CSourcePackage& Package, const bool bProjectRequiresInternalAPI) const;
+	AUTORTFM_DISABLE void FindDigestsForPackage(uLang::CSourcePackage& Package, const bool bProjectRequiresInternalAPI) const;
 
 	/**
 	* Sets the fingerprints for a successfully compiled project's packages in the compiled package registry. These
 	* fingerprints are stored so they may be compared against the next time we compile.
 	*/
-	void SetLastBuildFingerprintsForProject(const uLang::TSRef<uLang::CSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams);
+	AUTORTFM_DISABLE void SetLastBuildFingerprintsForProject(const uLang::TSRef<uLang::CSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams);
 #endif // WITH_VERSE_COMPILER
 
 private:
@@ -176,8 +176,8 @@ private:
 		const TSharedRef<ISolarisIdeDiagnostics>& IdeDiagnostics) const override;
 	AUTORTFM_DISABLE virtual int IncrementalizeProjectSource(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams, EBuildMode BuildMode, FIncrementalizeOutcome* OutOutcome, ISolarisIdeDiagnostics* CachedDiagnosticsSink, bool bReplayCachedStatistics) const override;
 	virtual void ResetIncrementalState() override;
-	virtual void CombineUserSnapshotWithBuiltInPackages(const TSharedRef<ISolIdeSourceProject>& SourceProject, const TSharedRef<ISolIdeSourceProject>& SnapshotProject) override;
-	virtual TOptional<TSharedRef<ISolIdeSourceProject>> CreateSnapshot(const TSharedRef<ISolIdeSourceProject> SourceProject, const FString& SnapshotBasePath) override;
+	AUTORTFM_DISABLE virtual void CombineUserSnapshotWithBuiltInPackages(const TSharedRef<ISolIdeSourceProject>& SourceProject, const TSharedRef<ISolIdeSourceProject>& SnapshotProject) override;
+	AUTORTFM_DISABLE virtual TOptional<TSharedRef<ISolIdeSourceProject>> CreateSnapshot(const TSharedRef<ISolIdeSourceProject> SourceProject, const FString& SnapshotBasePath) override;
 	AUTORTFM_DISABLE virtual void CacheKnownAssetTypes() override;
 	virtual TSharedRef<IVplHost> MakeVplFromDataSource(const TSharedRef<ISolIdeDataSource>& InDataSource) const override;
 	virtual TSharedRef<IVersaTilesIde> MakeVplIde(const uLang::CUTF8String& ProjectFilePath, const uLang::CUTF8String& Document, const uLang::EVersaTilesIdeLayout InDisplayType, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const FVisualVerseBuildDelegates& Config, const TSharedPtr<SWindow> ConstructUnderWindow = nullptr) const override;

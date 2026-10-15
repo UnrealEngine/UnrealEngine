@@ -16,7 +16,7 @@ namespace Verse
 {
 // NOTE: (yiliang.siew) This can't just be a using declaration for `uLang::SBuildStatistics` because it would introduce ADL issues
 // since `uLang::Swap`/`uLang::Invoke` interfere with a bunch of things being used.
-struct FBuildStatistics
+struct AUTORTFM_ENABLE FBuildStatistics
 {
 	FBuildStatistics()
 	{
@@ -107,7 +107,7 @@ struct FBuildStatistics
 	TArray<FDeprecatedTypeMarkerEntry> DeprecatedTypeMarkers;
 };
 
-struct FDiagnosticInfo
+struct AUTORTFM_ENABLE FDiagnosticInfo
 {
 	uint16_t ReferenceCode = 0;
 	ELogVerbosity::Type Severity = ELogVerbosity::NoLogging;
@@ -124,9 +124,9 @@ struct FDiagnosticInfo
  * The row and column values are one-indexed, since traditional editors show line and column values starting from one.
  * (Internally, other locus classes generally use zero-indexed row and columns.)
  */
-struct FDiagnosticLocus
+struct AUTORTFM_ENABLE FDiagnosticLocus
 {
-	VERSEVMCODEGEN_API static FDiagnosticLocus Make(const uLang::CAstNode* AstNode);
+	AUTORTFM_DISABLE VERSEVMCODEGEN_API static FDiagnosticLocus Make(const uLang::CAstNode* AstNode);
 
 	FString FilePath;
 	FIntPoint RowSpan = FIntPoint::ZeroValue;
@@ -139,7 +139,7 @@ struct FDiagnosticLocus
 	VERSEVMCODEGEN_API FString ToString() const;
 };
 
-struct FDiagnostic
+struct AUTORTFM_ENABLE FDiagnostic
 {
 	FDiagnosticInfo Info;
 	FDiagnosticLocus Location;

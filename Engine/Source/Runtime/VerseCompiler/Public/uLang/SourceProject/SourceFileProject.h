@@ -85,7 +85,7 @@ public:
         : CSourceModule(ModuleName), _FilePath(Move(ModuleFilePath))
     {}
 
-    virtual const CUTF8String& GetFilePath() const override { return _FilePath; }
+    AUTORTFM_ENABLE virtual const CUTF8String& GetFilePath() const override { return _FilePath; }
     VERSECOMPILER_API CUTF8StringView GetDirPath() const;
 
     VERSECOMPILER_API TOptional<TSRef<CSourceFileModule>> FindSubmodule(const CUTF8StringView& ModuleName) const;
@@ -115,9 +115,9 @@ public:
     VERSECOMPILER_API CSourceFilePackage(const CUTF8String& PackageFilePath, const TSRef<IFileSystem>& FileSystem, const TSRef<CDiagnostics>& Diagnostics);
     VERSECOMPILER_API CSourceFilePackage(const SPackageDesc& PackageDesc, const TSRef<IFileSystem>& FileSystem, const TSRef<CDiagnostics>& Diagnostics);
 
-    virtual const CUTF8String& GetDirPath() const override { return _DirPath; }
-    virtual const CUTF8String& GetFilePath() const override { return _PackageFilePath; }
-    virtual EOrigin GetOrigin() const override { return EOrigin::FileSystem; }
+    AUTORTFM_ENABLE virtual const CUTF8String& GetDirPath() const override { return _DirPath; }
+    AUTORTFM_ENABLE virtual const CUTF8String& GetFilePath() const override { return _PackageFilePath; }
+    AUTORTFM_ENABLE virtual EOrigin GetOrigin() const override { return EOrigin::FileSystem; }
 
     VERSECOMPILER_API CSourceFileModule* GetModuleForFilePath(const CUTF8StringView& FilePath);
     VERSECOMPILER_API TOptional<TSRef<CSourceFileSnippet>> FindSnippetByFilePath(const CUTF8StringView& FilePath) const;
@@ -152,7 +152,7 @@ public:
      */
     VERSECOMPILER_API CSourceFileProject(const CUTF8String& Name, const TSRef<IFileSystem>& FileSystem, const TArray<SPackageDesc>& Packages, const TSRef<CDiagnostics>& Diagnostics, const bool bValkyrieSource);
 
-    virtual const CUTF8String& GetFilePath() const override { return _FilePath; }
+    AUTORTFM_ENABLE virtual const CUTF8String& GetFilePath() const override { return _FilePath; }
 
     /// Unset when the project file does not specify one.
     const TOptional<int32_t>& GetMaxNumPersistentVars() const { return _MaxNumPersistentVars; }
@@ -163,12 +163,12 @@ public:
     VERSECOMPILER_API TOptional<TSRef<CSourceFileSnippet>> AddSnippet(const CUTF8StringView& FilePath); // Look up module by file path and add snippet to it - might fail if file path is not under root path
     VERSECOMPILER_API bool RemoveSnippet(const CUTF8StringView& FilePath); // Look up module by file path and remove snippet from it
 
-    VERSECOMPILER_API static bool IsSnippetFile(const CUTF8StringView& FilePath);
-    VERSECOMPILER_API static bool IsModuleFile(const CUTF8StringView& FilePath);
-    VERSECOMPILER_API static bool IsPackageFile(const CUTF8StringView& FilePath);
-    VERSECOMPILER_API static bool IsProjectFile(const CUTF8StringView& FilePath);
-    VERSECOMPILER_API static bool IsValidModuleName(const CUTF8StringView& ModuleName);
-    VERSECOMPILER_API static bool IsValidSnippetFileName(const CUTF8StringView& FileName);
+    AUTORTFM_ENABLE VERSECOMPILER_API static bool IsSnippetFile(const CUTF8StringView& FilePath);
+    AUTORTFM_ENABLE VERSECOMPILER_API static bool IsModuleFile(const CUTF8StringView& FilePath);
+    AUTORTFM_ENABLE VERSECOMPILER_API static bool IsPackageFile(const CUTF8StringView& FilePath);
+    AUTORTFM_ENABLE VERSECOMPILER_API static bool IsProjectFile(const CUTF8StringView& FilePath);
+    AUTORTFM_ENABLE VERSECOMPILER_API static bool IsValidModuleName(const CUTF8StringView& ModuleName);
+    AUTORTFM_ENABLE VERSECOMPILER_API static bool IsValidSnippetFileName(const CUTF8StringView& FileName);
 
 private:
 

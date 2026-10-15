@@ -4,6 +4,7 @@
 
 #if (WITH_VERSE_COMPILER && WITH_VERSE_BPVM) || WITH_VERSE_VM
 
+#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseEnum.h"
@@ -32,7 +33,7 @@ enum class EAddInterfaceType : uint8
 	Indirect,
 };
 
-struct FInitOrValidateUField
+struct AUTORTFM_OVERRIDE_MAY_DISABLE FInitOrValidateUField
 {
 	FInitOrValidateUField(UField* InField, bool bInIsValidating)
 		: Field(InField)

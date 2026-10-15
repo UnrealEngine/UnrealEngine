@@ -2214,7 +2214,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitInvocationIntrinsic(
 }
 
 namespace {
-EExprToken GetLetExprToken(const uLang::CTypeBase& Type)
+AUTORTFM_DISABLE EExprToken GetLetExprToken(const uLang::CTypeBase& Type)
 {
 	const uLang::CNormalType& NormalType = Type.GetNormalType();
 	switch (NormalType.GetKind())
@@ -2284,7 +2284,7 @@ void FCodeGenerator::EmitLet(const uLang::CTypeBase& Type)
 	}
 }
 
-static bool IsPersistentVarIdentifierData(const uLang::CExprIdentifierData& IdentifierData)
+AUTORTFM_DISABLE static bool IsPersistentVarIdentifierData(const uLang::CExprIdentifierData& IdentifierData)
 {
 	using namespace uLang;
 	if (!IdentifierData._DataDefinition.IsModuleScopedVar())

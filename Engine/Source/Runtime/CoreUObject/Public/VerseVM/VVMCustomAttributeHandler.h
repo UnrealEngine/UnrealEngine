@@ -228,7 +228,7 @@ struct FEnumDefinition
  * names will be processed. When the instance is cleared, the handler is unregistered automatically in the
  * destructor.
  */
-class ICustomAttributeHandler
+class AUTORTFM_DISABLE ICustomAttributeHandler
 {
 public:
 	using FClassDefinition = Verse::FClassDefinition;

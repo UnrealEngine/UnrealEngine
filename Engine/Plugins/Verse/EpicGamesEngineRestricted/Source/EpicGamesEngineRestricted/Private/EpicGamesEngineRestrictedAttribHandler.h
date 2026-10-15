@@ -8,7 +8,7 @@
 /**
  * Verse Custom Attribute handler for @replicated
  */
-class FEpicGamesEngineRestrictedAttribHandler : public IVerseCustomAttributeHandler
+class AUTORTFM_DISABLE FEpicGamesEngineRestrictedAttribHandler : public IVerseCustomAttributeHandler
 {
 public:
 	void RegisterHandlerForAttributes();

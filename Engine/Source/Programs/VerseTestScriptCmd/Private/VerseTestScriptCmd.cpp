@@ -491,11 +491,11 @@ private:
     const bool _bPrintIr;
 };
 
-void ReportCommon(const char* Message,
-                  const CUTF8String& SnippetPath,
-                  const STextRange& Range,
-                  EDiagnosticSeverity Severity = EDiagnosticSeverity::Error,
-                  EDiagnostic Diagnostic = EDiagnostic::Ok)
+AUTORTFM_DISABLE void ReportCommon(const char* Message,
+                                   const CUTF8String& SnippetPath,
+                                   const STextRange& Range,
+                                   EDiagnosticSeverity Severity = EDiagnosticSeverity::Error,
+                                   EDiagnostic Diagnostic = EDiagnostic::Ok)
 {
     CUTF8String FormattedMsg = SGlitch::FormattedString(Message, SnippetPath.AsCString(), Range, Severity, Diagnostic);
 
@@ -521,12 +521,12 @@ void ReportCommon(const char* Message,
     AlwaysLog(Verbosity, "%s", FormattedMsg.AsCString());
 }
 
-void ReportError(const STextRange& Range, const char* Message)
+AUTORTFM_DISABLE void ReportError(const STextRange& Range, const char* Message)
 {
     ReportCommon(Message, GState.CurrentSourceFilePath, Range);
 }
 
-void ReportGlitch(const TSRef<SGlitch>& Glitch)
+AUTORTFM_DISABLE void ReportGlitch(const TSRef<SGlitch>& Glitch)
 {
     ReportCommon(Glitch->_Result._Message.AsCString(),
                  Glitch->_Locus._SnippetPath,
@@ -535,7 +535,7 @@ void ReportGlitch(const TSRef<SGlitch>& Glitch)
                  Glitch->_Result._Id);
 }
 
-void ReportSolDiagnostic(const FSolDiagnostic& Diagnostic)
+AUTORTFM_DISABLE void ReportSolDiagnostic(const FSolDiagnostic& Diagnostic)
 {
     // FDiagnosticLocus is 1-based; STextRange is 0-based and SGlitch::FormattedString re-adds +1.
     STextRange Range(FMath::Max(0, Diagnostic.Location.RowSpan.X - 1),
@@ -618,7 +618,18 @@ void OnScriptException(const UObject* ActiveObject, const FFrame& StackFrame, co
     // Don't produce our own error message if the exception occurred while not executing an assertion.
     if (GState.CurrentAssert)
     {
-        ReportError(GState.CurrentAssert->_Locus, "Unexpected runtime exception");
+        const STextRange Locus = GState.CurrentAssert->_Locus;
+        if (AutoRTFM::IsClosed())
+        {
+            // Script exceptions can be raised from inside a transaction, which a runtime error usually
+            // aborts. Reporting goes through the AutoRTFM-disabled compiler diagnostics, so it is deferred
+            // until the transaction completes, and runs whether it commits or aborts.
+            AutoRTFM::OnComplete([Locus] { ReportError(Locus, "Unexpected runtime exception"); });
+        }
+        else
+        {
+            ReportError(Locus, "Unexpected runtime exception");
+        }
     }
 }
 
@@ -694,11 +705,12 @@ bool ParseIntLiteral(const CUTF8String& String,
     return true;
 }
 
-bool ParseExpectedErrorIntLiterals(const Verse::Vst::Macro& MacroNode,
-                                   const CUTF8String& MacroName,
-                                   const uLang::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>& ErrorNodes,
-                                   TArray<uint16_t>& OutExpectedErrorCodes,
-                                   const SBuildContext& BuildContext)
+AUTORTFM_DISABLE bool
+ParseExpectedErrorIntLiterals(const Verse::Vst::Macro& MacroNode,
+                              const CUTF8String& MacroName,
+                              const uLang::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>& ErrorNodes,
+                              TArray<uint16_t>& OutExpectedErrorCodes,
+                              const SBuildContext& BuildContext)
 {
     // Require that there's at least one literal integer error code.
     if (ErrorNodes.IsEmpty())
@@ -760,18 +772,18 @@ bool ParseBoolLiteral(const CUTF8String& String, bool& OutValue)
     return false;
 }
 
-void ProcessPackageOrModuleChildren(Verse::Vst::Macro& MacroNode,
-                                    Verse::Vst::Node& PackageOrModule,
-                                    const SBuildContext& BuildContext);
+AUTORTFM_DISABLE void ProcessPackageOrModuleChildren(Verse::Vst::Macro& MacroNode,
+                                                     Verse::Vst::Node& PackageOrModule,
+                                                     const SBuildContext& BuildContext);
 
-struct SNamedArgument
+struct AUTORTFM_DISABLE SNamedArgument
 {
     Verse::Vst::TNodeRef<Verse::Vst::Identifier> _Name;
     Verse::Vst::TNodeRef<Verse::Vst::Node> _Value;
 };
 
-TOptional<SNamedArgument> ProcessNamedArgument(const Verse::Vst::TNodeRef<Verse::Vst::Node>& ArgNode,
-                                               const SBuildContext& BuildContext)
+AUTORTFM_DISABLE TOptional<SNamedArgument> ProcessNamedArgument(const Verse::Vst::TNodeRef<Verse::Vst::Node>& ArgNode,
+                                                                const SBuildContext& BuildContext)
 {
     using namespace Verse::Vst;
 
@@ -832,7 +844,7 @@ TOptional<SNamedArgument> ProcessNamedArgument(const Verse::Vst::TNodeRef<Verse:
 
 // `GetClause(N)` is an unchecked index into the child array, so every caller that indexes a
 // `vpackage` or `vmodule` macro must check its arity first or a malformed one aborts the process.
-bool IsWellFormedPackageMacro(const Verse::Vst::Macro& MacroNode)
+AUTORTFM_DISABLE bool IsWellFormedPackageMacro(const Verse::Vst::Macro& MacroNode)
 {
     using namespace Verse::Vst;
 
@@ -842,7 +854,7 @@ bool IsWellFormedPackageMacro(const Verse::Vst::Macro& MacroNode)
             MacroNode.GetClause(0)->GetChildren()[1]->IsA<StringLiteral>());
 }
 
-bool IsWellFormedModuleMacro(const Verse::Vst::Macro& MacroNode)
+AUTORTFM_DISABLE bool IsWellFormedModuleMacro(const Verse::Vst::Macro& MacroNode)
 {
     using namespace Verse::Vst;
 
@@ -850,9 +862,8 @@ bool IsWellFormedModuleMacro(const Verse::Vst::Macro& MacroNode)
            MacroNode.GetClause(0)->GetChildren()[0]->IsA<Identifier>();
 }
 
-void ProcessPackageMacro(Verse::Vst::Macro& MacroNode,
-                         Verse::Vst::Project& ProjectNode,
-                         const SBuildContext& BuildContext)
+AUTORTFM_DISABLE void
+ProcessPackageMacro(Verse::Vst::Macro& MacroNode, Verse::Vst::Project& ProjectNode, const SBuildContext& BuildContext)
 {
     using namespace Verse::Vst;
 
@@ -1192,7 +1203,8 @@ void ProcessPackageMacro(Verse::Vst::Macro& MacroNode,
     }
 }
 
-void ProcessModuleMacro(Verse::Vst::Macro& MacroNode, Verse::Vst::Node& ParentNode, const SBuildContext& BuildContext)
+AUTORTFM_DISABLE void
+ProcessModuleMacro(Verse::Vst::Macro& MacroNode, Verse::Vst::Node& ParentNode, const SBuildContext& BuildContext)
 {
     using namespace Verse::Vst;
 
@@ -1216,11 +1228,11 @@ void ProcessModuleMacro(Verse::Vst::Macro& MacroNode, Verse::Vst::Node& ParentNo
     }
 }
 
-void ParseAssertOptions(Verse::Vst::Macro& MacroNode,
-                        const CUTF8String& MacroName,
-                        TArray<CUTF8String>& OutAssertOptions,
-                        ::TOptional<Verse::ERuntimeDiagnostic>& OutExpectedRuntimeError,
-                        const SBuildContext& BuildContext);
+AUTORTFM_DISABLE void ParseAssertOptions(Verse::Vst::Macro& MacroNode,
+                                         const CUTF8String& MacroName,
+                                         TArray<CUTF8String>& OutAssertOptions,
+                                         ::TOptional<Verse::ERuntimeDiagnostic>& OutExpectedRuntimeError,
+                                         const SBuildContext& BuildContext);
 
 // Scan the source text of an `assert_bytecode` block for `CHECK:` directives written in Verse line comments,
 // e.g. `# CHECK: [[DST:r[0-9]+]] = Add(...)`. The text following `CHECK:` (trimmed of surrounding whitespace,
@@ -1653,14 +1665,14 @@ bool RunBytecodeChecks(const FString& Disassembly, const TArray<CUTF8String>& Ch
 
 // Builds the `<decides>` thunk function for an evaluation assert macro, appends it to NewParent, and returns
 // the SAssert record needed to execute it later. Returns unset on a malformed macro (a glitch is reported).
-uLang::TOptional<SAssert> MakeEvaluationAssert(Verse::Vst::TNodeRef<Verse::Vst::Node> NewParent,
-                                               const CUTF8String& MacroName,
-                                               Verse::Vst::Macro& MacroNode,
-                                               const CUTF8String& AssertFunctionName,
-                                               const CUTF8String& ParentModuleName,
-                                               const CUTF8String& ParentPackageName,
-                                               const CUTF8String& ParentPackageVersePath,
-                                               const SBuildContext& BuildContext)
+AUTORTFM_DISABLE uLang::TOptional<SAssert> MakeEvaluationAssert(Verse::Vst::TNodeRef<Verse::Vst::Node> NewParent,
+                                                                const CUTF8String& MacroName,
+                                                                Verse::Vst::Macro& MacroNode,
+                                                                const CUTF8String& AssertFunctionName,
+                                                                const CUTF8String& ParentModuleName,
+                                                                const CUTF8String& ParentPackageName,
+                                                                const CUTF8String& ParentPackageVersePath,
+                                                                const SBuildContext& BuildContext)
 {
     using namespace Verse::Vst;
 
@@ -1764,13 +1776,13 @@ uLang::TOptional<SAssert> MakeEvaluationAssert(Verse::Vst::TNodeRef<Verse::Vst::
     return {};
 }
 
-void ProcessEvaluationAssertMacro(Verse::Vst::TNodeRef<Verse::Vst::Node> NewParent,
-                                  const CUTF8String& MacroName,
-                                  Verse::Vst::Macro& MacroNode,
-                                  const CUTF8String& ParentModuleName,
-                                  const CUTF8String& ParentPackageName,
-                                  const CUTF8String& ParentPackageVersePath,
-                                  const SBuildContext& BuildContext)
+AUTORTFM_DISABLE void ProcessEvaluationAssertMacro(Verse::Vst::TNodeRef<Verse::Vst::Node> NewParent,
+                                                   const CUTF8String& MacroName,
+                                                   Verse::Vst::Macro& MacroNode,
+                                                   const CUTF8String& ParentModuleName,
+                                                   const CUTF8String& ParentPackageName,
+                                                   const CUTF8String& ParentPackageVersePath,
+                                                   const SBuildContext& BuildContext)
 {
     const CUTF8String AssertFunctionName("assert%d", GState.Asserts.Num());
     if (uLang::TOptional<SAssert> Assert = MakeEvaluationAssert(NewParent,
@@ -1804,9 +1816,8 @@ bool IsAssertMacroName(const CUTF8String& MacroName)
            MacroName == "assert_fingerprint_determinism";
 }
 
-void ProcessSnippetMacro(Verse::Vst::Macro& OuterMacroNode,
-                         Verse::Vst::Node& ParentNode,
-                         const SBuildContext& BuildContext)
+AUTORTFM_DISABLE void
+ProcessSnippetMacro(Verse::Vst::Macro& OuterMacroNode, Verse::Vst::Node& ParentNode, const SBuildContext& BuildContext)
 {
     using namespace Verse::Vst;
 
@@ -1915,9 +1926,9 @@ void ProcessSnippetMacro(Verse::Vst::Macro& OuterMacroNode,
     }
 }
 
-void ProcessPackageOrModuleChildren(Verse::Vst::Macro& MacroNode,
-                                    Verse::Vst::Node& PackageOrModule,
-                                    const SBuildContext& BuildContext)
+AUTORTFM_DISABLE void ProcessPackageOrModuleChildren(Verse::Vst::Macro& MacroNode,
+                                                     Verse::Vst::Node& PackageOrModule,
+                                                     const SBuildContext& BuildContext)
 {
     using namespace Verse::Vst;
 
@@ -1957,7 +1968,7 @@ void ProcessPackageOrModuleChildren(Verse::Vst::Macro& MacroNode,
     }
 }
 
-void ProcessTopLevelModules(Verse::Vst::Snippet& VstSnippet, const SBuildContext& BuildContext)
+AUTORTFM_DISABLE void ProcessTopLevelModules(Verse::Vst::Snippet& VstSnippet, const SBuildContext& BuildContext)
 {
     using namespace Verse::Vst;
 
@@ -1995,10 +2006,10 @@ void ProcessTopLevelModules(Verse::Vst::Snippet& VstSnippet, const SBuildContext
     }
 }
 
-void ProcessValidBuildError(const Verse::SLocus& AssertLocus,
-                            const char* MacroName,
-                            bool bSucceeded,
-                            const TSRefArray<SGlitch>& Glitches)
+AUTORTFM_DISABLE void ProcessValidBuildError(const Verse::SLocus& AssertLocus,
+                                             const char* MacroName,
+                                             bool bSucceeded,
+                                             const TSRefArray<SGlitch>& Glitches)
 {
     // Process the semantic analyzer results.
     const char* SuccessCStr = "";
@@ -2043,7 +2054,7 @@ void ProcessValidBuildError(const Verse::SLocus& AssertLocus,
     }
 }
 
-bool IsCompilerResultSuccess(ECompilerResult CompilerResult)
+AUTORTFM_DISABLE bool IsCompilerResultSuccess(ECompilerResult CompilerResult)
 {
     return (CompilerResult & ECompilerResult::CompileMask_Failure) == ECompilerResult::Compile_NoOp;
 }
@@ -2060,7 +2071,7 @@ struct SAssertValidOrInvalidAttributes
     bool bDependsOnLibrary{false};
 };
 
-SAssertValidOrInvalidAttributes
+AUTORTFM_DISABLE SAssertValidOrInvalidAttributes
 AnalyzeAssertValidOrInvalidAttributes(const Verse::Vst::TNodePtr<Verse::Vst::Clause>& MacroNameAux)
 {
     SAssertValidOrInvalidAttributes Result;
@@ -2100,12 +2111,12 @@ AnalyzeAssertValidOrInvalidAttributes(const Verse::Vst::TNodePtr<Verse::Vst::Cla
     return Result;
 }
 
-void FillInProjectAndPackage(Verse::Vst::TNodeRef<Verse::Vst::Project>& AssertProject,
-                             Verse::Vst::TNodeRef<Verse::Vst::Package>& AssertPackage,
-                             const Verse::SLocus& AssertLocus,
-                             const SAssertValidOrInvalidAttributes& Attributes,
-                             const SBuildContext& BuildContext,
-                             const EAssertValidOrInvalidStage Stage)
+AUTORTFM_DISABLE void FillInProjectAndPackage(Verse::Vst::TNodeRef<Verse::Vst::Project>& AssertProject,
+                                              Verse::Vst::TNodeRef<Verse::Vst::Package>& AssertPackage,
+                                              const Verse::SLocus& AssertLocus,
+                                              const SAssertValidOrInvalidAttributes& Attributes,
+                                              const SBuildContext& BuildContext,
+                                              const EAssertValidOrInvalidStage Stage)
 {
     using namespace Verse::Vst;
 
@@ -2140,12 +2151,12 @@ void FillInProjectAndPackage(Verse::Vst::TNodeRef<Verse::Vst::Project>& AssertPr
     AssertProject->AppendChild(AssertPackage);
 }
 
-bool AnalyzeAssertValidOrInvalid(const Verse::SLocus& AssertLocus,
-                                 const SAssertValidOrInvalidAttributes& Attributes,
-                                 const Verse::Vst::TNodeRef<Verse::Vst::Clause>& Clause,
-                                 const char* PrefixString,
-                                 SBuildContext& BuildContext,
-                                 EAssertValidOrInvalidStage Stage)
+AUTORTFM_DISABLE bool AnalyzeAssertValidOrInvalid(const Verse::SLocus& AssertLocus,
+                                                  const SAssertValidOrInvalidAttributes& Attributes,
+                                                  const Verse::Vst::TNodeRef<Verse::Vst::Clause>& Clause,
+                                                  const char* PrefixString,
+                                                  SBuildContext& BuildContext,
+                                                  EAssertValidOrInvalidStage Stage)
 {
     using namespace Verse::Vst;
 
@@ -2230,11 +2241,11 @@ bool AnalyzeAssertValidOrInvalid(const Verse::SLocus& AssertLocus,
     return true;
 }
 
-void ProcessAssertValid(const Verse::SLocus& AssertLocus,
-                        const SAssertValidOrInvalidAttributes& Attributes,
-                        const Verse::Vst::TNodePtr<Verse::Vst::Clause>& ArgClause,
-                        const Verse::Vst::TNodeRef<Verse::Vst::Clause>& BodyClause,
-                        const SBuildContext& BuildContext)
+AUTORTFM_DISABLE void ProcessAssertValid(const Verse::SLocus& AssertLocus,
+                                         const SAssertValidOrInvalidAttributes& Attributes,
+                                         const Verse::Vst::TNodePtr<Verse::Vst::Clause>& ArgClause,
+                                         const Verse::Vst::TNodeRef<Verse::Vst::Clause>& BodyClause,
+                                         const SBuildContext& BuildContext)
 {
     using namespace Verse::Vst;
 
@@ -2382,12 +2393,12 @@ CUTF8StringView Trim(CUTF8StringView StringView)
     return StringView.SubView(Begin, End - Begin);
 }
 
-bool CompileWithAutoQualification(const Verse::SLocus& AssertLocus,
-                                  const SAssertValidOrInvalidAttributes& Attributes,
-                                  const CUTF8String& ExpectedString,
-                                  const Verse::Vst::TNodeRef<Verse::Vst::Clause>& Clause,
-                                  SBuildContext& BuildContext,
-                                  EAssertValidOrInvalidStage Stage)
+AUTORTFM_DISABLE bool CompileWithAutoQualification(const Verse::SLocus& AssertLocus,
+                                                   const SAssertValidOrInvalidAttributes& Attributes,
+                                                   const CUTF8String& ExpectedString,
+                                                   const Verse::Vst::TNodeRef<Verse::Vst::Clause>& Clause,
+                                                   SBuildContext& BuildContext,
+                                                   EAssertValidOrInvalidStage Stage)
 {
     using namespace Verse::Vst;
 
@@ -2474,11 +2485,11 @@ bool CompileWithAutoQualification(const Verse::SLocus& AssertLocus,
     return true;
 }
 
-void ProcessAssertAutoQualification(const Verse::SLocus& AssertLocus,
-                                    const SAssertValidOrInvalidAttributes& Attributes,
-                                    const CUTF8String& ExpectedString,
-                                    const Verse::Vst::TNodeRef<Verse::Vst::Clause>& BodyClause,
-                                    const SBuildContext& BuildContext)
+AUTORTFM_DISABLE void ProcessAssertAutoQualification(const Verse::SLocus& AssertLocus,
+                                                     const SAssertValidOrInvalidAttributes& Attributes,
+                                                     const CUTF8String& ExpectedString,
+                                                     const Verse::Vst::TNodeRef<Verse::Vst::Clause>& BodyClause,
+                                                     const SBuildContext& BuildContext)
 {
     using namespace Verse::Vst;
     SBuildContext NestedBuildContext;
@@ -2493,7 +2504,7 @@ void ProcessAssertAutoQualification(const Verse::SLocus& AssertLocus,
     }
 }
 
-void ProcessAssertValidSyntax(const Verse::Vst::Macro& MacroNode, const CUTF8String& ValidSource)
+AUTORTFM_DISABLE void ProcessAssertValidSyntax(const Verse::Vst::Macro& MacroNode, const CUTF8String& ValidSource)
 {
     SBuildManagerParams BuildManagerParams;
     TSRef<CProgramBuildManager> PBM = TSRef<CProgramBuildManager>::New(BuildManagerParams);
@@ -2511,11 +2522,11 @@ void ProcessAssertValidSyntax(const Verse::Vst::Macro& MacroNode, const CUTF8Str
         MacroNode.Whence(), "assert_valid_syntax", bSucceeded, BuildContext._Diagnostics->GetGlitches());
 }
 
-void ProcessAssertBuildError(const Verse::SLocus& AssertLocus,
-                             const char* MacroName,
-                             const TArray<uint16_t>& ExpectedErrorCodes,
-                             bool bSucceeded,
-                             const TSRefArray<SGlitch>& Glitches)
+AUTORTFM_DISABLE void ProcessAssertBuildError(const Verse::SLocus& AssertLocus,
+                                              const char* MacroName,
+                                              const TArray<uint16_t>& ExpectedErrorCodes,
+                                              bool bSucceeded,
+                                              const TSRefArray<SGlitch>& Glitches)
 {
     // Check that the build failed.
     if (bSucceeded && Glitches.Num() == 0 && ExpectedErrorCodes.Num() != 0)
@@ -2608,9 +2619,9 @@ void ProcessAssertBuildError(const Verse::SLocus& AssertLocus,
     }
 }
 
-void ProcessAssertSyntaxError(const Verse::Vst::Macro& MacroNode,
-                              const TArray<uint16_t>& ExpectedErrorCodes,
-                              const CUTF8String& MalformedSource)
+AUTORTFM_DISABLE void ProcessAssertSyntaxError(const Verse::Vst::Macro& MacroNode,
+                                               const TArray<uint16_t>& ExpectedErrorCodes,
+                                               const CUTF8String& MalformedSource)
 {
     SBuildManagerParams BuildManagerParams;
     TSRef<CProgramBuildManager> PBM = TSRef<CProgramBuildManager>::New(BuildManagerParams);
@@ -2632,10 +2643,10 @@ void ProcessAssertSyntaxError(const Verse::Vst::Macro& MacroNode,
                             BuildContext._Diagnostics->GetGlitches());
 }
 
-void ProcessAssertSemanticError(const Verse::SLocus& AssertLocus,
-                                const TArray<uint16_t>& ExpectedErrorCodes,
-                                const SAssertValidOrInvalidAttributes& Attributes,
-                                const Verse::Vst::TNodeRef<Verse::Vst::Clause>& InvalidClause)
+AUTORTFM_DISABLE void ProcessAssertSemanticError(const Verse::SLocus& AssertLocus,
+                                                 const TArray<uint16_t>& ExpectedErrorCodes,
+                                                 const SAssertValidOrInvalidAttributes& Attributes,
+                                                 const Verse::Vst::TNodeRef<Verse::Vst::Clause>& InvalidClause)
 {
     SBuildContext BuildContext;
     BuildContext._Params._MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
@@ -2646,10 +2657,10 @@ void ProcessAssertSemanticError(const Verse::SLocus& AssertLocus,
         AssertLocus, "assert_semantic_error", ExpectedErrorCodes, bSucceeded, BuildContext._Diagnostics->GetGlitches());
 }
 
-void ProcessAssertIrError(const Verse::SLocus& AssertLocus,
-                          const TArray<uint16_t>& ExpectedErrorCodes,
-                          const SAssertValidOrInvalidAttributes& Attributes,
-                          const Verse::Vst::TNodeRef<Verse::Vst::Clause>& InvalidClause)
+AUTORTFM_DISABLE void ProcessAssertIrError(const Verse::SLocus& AssertLocus,
+                                           const TArray<uint16_t>& ExpectedErrorCodes,
+                                           const SAssertValidOrInvalidAttributes& Attributes,
+                                           const Verse::Vst::TNodeRef<Verse::Vst::Clause>& InvalidClause)
 {
     SBuildContext BuildContext;
     const bool bSucceeded = AnalyzeAssertValidOrInvalid(
@@ -2659,11 +2670,11 @@ void ProcessAssertIrError(const Verse::SLocus& AssertLocus,
         AssertLocus, "assert_ir_error", ExpectedErrorCodes, bSucceeded, BuildContext._Diagnostics->GetGlitches());
 }
 
-void ProcessAssertLink(const Verse::SLocus& AssertLocus,
-                       const char* MacroName,
-                       const TArray<uint16_t>& ExpectedErrorCodes,
-                       const SAssertValidOrInvalidAttributes& Attributes,
-                       const Verse::Vst::TNodeRef<Verse::Vst::Clause>& InvalidClause)
+AUTORTFM_DISABLE void ProcessAssertLink(const Verse::SLocus& AssertLocus,
+                                        const char* MacroName,
+                                        const TArray<uint16_t>& ExpectedErrorCodes,
+                                        const SAssertValidOrInvalidAttributes& Attributes,
+                                        const Verse::Vst::TNodeRef<Verse::Vst::Clause>& InvalidClause)
 {
     SBuildContext BuildContext;
     const bool bExpectRuntimeError =
@@ -2697,7 +2708,8 @@ struct SClauseToStringResult
     CUTF8StringView Text;
     bool bBracedClause;
 };
-SClauseToStringResult ClauseToStringView(CUTF8StringView const& Source, Verse::Vst::Clause const& Clause)
+AUTORTFM_DISABLE SClauseToStringResult ClauseToStringView(CUTF8StringView const& Source,
+                                                          Verse::Vst::Clause const& Clause)
 {
     uLang::STextRange const ClauseLocus = Clause.Whence();
     CUTF8StringView SourceText = TextRangeToStringView(Source, ClauseLocus);
@@ -2736,11 +2748,11 @@ SClauseToStringResult ClauseToStringView(CUTF8StringView const& Source, Verse::V
     return {SourceText, bBracedClause};
 }
 
-void ParseAssertOptions(Verse::Vst::Macro& MacroNode,
-                        const CUTF8String& MacroName,
-                        TArray<CUTF8String>& OutAssertOptions,
-                        ::TOptional<Verse::ERuntimeDiagnostic>& OutExpectedRuntimeError,
-                        const SBuildContext& BuildContext)
+AUTORTFM_DISABLE void ParseAssertOptions(Verse::Vst::Macro& MacroNode,
+                                         const CUTF8String& MacroName,
+                                         TArray<CUTF8String>& OutAssertOptions,
+                                         ::TOptional<Verse::ERuntimeDiagnostic>& OutExpectedRuntimeError,
+                                         const SBuildContext& BuildContext)
 {
     using Verse::SLocus;
     using namespace Verse::Vst;
@@ -2796,16 +2808,16 @@ void ParseAssertOptions(Verse::Vst::Macro& MacroNode,
     }
 }
 
-void ReportErrorAndDetailCorrectUsage(CUTF8String&& UsageMessage,
-                                      const uLang::SBuildContext& BuildContext,
-                                      const Verse::Vst::Node& Node)
+AUTORTFM_DISABLE void ReportErrorAndDetailCorrectUsage(CUTF8String&& UsageMessage,
+                                                       const uLang::SBuildContext& BuildContext,
+                                                       const Verse::Vst::Node& Node)
 {
     ++GState.NumErrors;
     BuildContext._Diagnostics->AppendGlitch(
         SGlitchResult(EDiagnostic::ErrSyntax_ExpectedExpression, MoveTemp(UsageMessage)), SGlitchLocus(&Node));
 }
 
-bool IsMacroIdentifier(const Verse::Vst::Node& MacroNode, const CUTF8StringView Identifier)
+AUTORTFM_DISABLE bool IsMacroIdentifier(const Verse::Vst::Node& MacroNode, const CUTF8StringView Identifier)
 {
     // A dotted invocation like `Foo.bar:` gets a Macro whose name is an expression, not an Identifier.
     const Verse::Vst::Macro* Macro = MacroNode.AsNullable<Verse::Vst::Macro>();
@@ -2813,7 +2825,7 @@ bool IsMacroIdentifier(const Verse::Vst::Node& MacroNode, const CUTF8StringView 
     return Name && Name->GetSourceText() == Identifier;
 }
 
-bool ValidateDefinition(const Verse::Vst::Node& IdentifierNode, const CUTF8StringView Identifier)
+AUTORTFM_DISABLE bool ValidateDefinition(const Verse::Vst::Node& IdentifierNode, const CUTF8StringView Identifier)
 {
     return IdentifierNode.IsA<Verse::Vst::Definition>() &&
            IdentifierNode.As<Verse::Vst::Definition>().GetOperandLeft().As<Verse::Vst::Identifier>()->GetSourceText() ==
@@ -2829,7 +2841,7 @@ constexpr const char* SnapshotCaptureEndMarker = "@@PERSISTENCE_SNAPSHOT_END";
 // An `Equal` overload's left side nests differently per form, so this scans the whole subtree. A
 // field named `Equal` is a false positive; that breaks the compile but cannot weaken the check,
 // because the lowering compares JSON either way.
-bool ContainsIdentifier(const Verse::Vst::Node& NodeToScan, const CUTF8StringView Identifier)
+AUTORTFM_DISABLE bool ContainsIdentifier(const Verse::Vst::Node& NodeToScan, const CUTF8StringView Identifier)
 {
     if (NodeToScan.IsA<Verse::Vst::Identifier>() &&
         NodeToScan.As<Verse::Vst::Identifier>().GetSourceText() == Identifier)
@@ -2860,9 +2872,8 @@ struct SExpectedDigestArguments
     EVerseDigestVariant Variant;
 };
 
-SExpectedDigestArguments
-ParseExpectedDigestArguments(const Verse::Vst::TNodeRef<Verse::Vst::Clause> ExpectedDigestArguments,
-                             const uLang::SBuildContext& BuildContext)
+AUTORTFM_DISABLE SExpectedDigestArguments ParseExpectedDigestArguments(
+    const Verse::Vst::TNodeRef<Verse::Vst::Clause> ExpectedDigestArguments, const uLang::SBuildContext& BuildContext)
 {
     auto IsLiteralCheck = [&BuildContext,
                            &ExpectedDigestArguments](const Verse::Vst::TNodeRef<Verse::Vst::Node> Operand) {
@@ -3003,7 +3014,8 @@ ParseExpectedDigestArguments(const Verse::Vst::TNodeRef<Verse::Vst::Clause> Expe
     return Result;
 }
 
-bool CheckCompileResultAndReportDiagnostics(const ECompilerResult CompileResult, const SBuildContext& BuildContext)
+AUTORTFM_DISABLE bool CheckCompileResultAndReportDiagnostics(const ECompilerResult CompileResult,
+                                                             const SBuildContext& BuildContext)
 {
     for (const TSRef<SGlitch>& Glitch : BuildContext._Diagnostics->GetGlitches())
     {
@@ -3013,7 +3025,7 @@ bool CheckCompileResultAndReportDiagnostics(const ECompilerResult CompileResult,
     return IsCompilerResultSuccess(CompileResult);
 }
 
-FVersePackageContainer MakeVersePackageContainer(const Verse::Vst::Package& Package)
+AUTORTFM_DISABLE FVersePackageContainer MakeVersePackageContainer(const Verse::Vst::Package& Package)
 {
     FVersePackageContainer PackageContainer;
     PackageContainer.Name = FULangConversionUtils::ULangStrToFString(Package._Name);
@@ -3054,8 +3066,8 @@ FVersePackageContainer MakeVersePackageContainer(const Verse::Vst::Package& Pack
 // Adds/replaces packages declared by each vpackage(...) VST node in CumulativePackages, keyed by
 // package name. A package re-declared in a later phase replaces its prior entry; packages not mentioned
 // this phase keep their carried-forward source, and newly-seen packages are appended.
-void OverlayVPackages(const ::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>& VPackageNodes,
-                      ::TArray<FVersePackageContainer>& CumulativePackages)
+AUTORTFM_DISABLE void OverlayVPackages(const ::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>& VPackageNodes,
+                                       ::TArray<FVersePackageContainer>& CumulativePackages)
 {
     for (Verse::Vst::TNodeRef<Verse::Vst::Node> VPackageNode : VPackageNodes)
     {
@@ -3162,11 +3174,11 @@ struct FBuildPackagesOptions
 };
 
 // Reads FNames from an array{"a", "b", ...} macro node's string-literal elements (order preserved)
-bool ParseStringLiteralArray(const Verse::Vst::Node& MaybeArrayMacro,
-                             const char* FieldDesc,
-                             const uLang::SBuildContext& BuildContext,
-                             const Verse::Vst::Node& ErrorLocus,
-                             ::TArray<FName>& OutNames)
+AUTORTFM_DISABLE bool ParseStringLiteralArray(const Verse::Vst::Node& MaybeArrayMacro,
+                                              const char* FieldDesc,
+                                              const uLang::SBuildContext& BuildContext,
+                                              const Verse::Vst::Node& ErrorLocus,
+                                              ::TArray<FName>& OutNames)
 {
     const Verse::Vst::Node* Cursor = &MaybeArrayMacro;
     while (Cursor && !IsMacroIdentifier(*Cursor, "array") && Cursor->GetChildCount() == 1)
@@ -3222,14 +3234,14 @@ struct FPendingTestPackage
 // handing it to MakeVersePackageContainer.
 // Fills OutAsserts with the SAssert run after each build. Reports a glitch and returns unset if the
 // body has no asserts or uses an unsupported `assert_bytecode`.
-TOptional<FVersePackageContainer> MakeTestPackage(const Verse::Vst::Clause& Body,
-                                                  const uLang::CUTF8String& PackageName,
-                                                  const uLang::CUTF8String& PackageVersePath,
-                                                  uLang::EVerseScope Scope,
-                                                  const ::TArray<uLang::CUTF8String>& Dependencies,
-                                                  const uLang::SBuildContext& BuildContext,
-                                                  const Verse::Vst::Node& ErrorLocus,
-                                                  ::TArray<SAssert>& OutAsserts)
+AUTORTFM_DISABLE TOptional<FVersePackageContainer> MakeTestPackage(const Verse::Vst::Clause& Body,
+                                                                   const uLang::CUTF8String& PackageName,
+                                                                   const uLang::CUTF8String& PackageVersePath,
+                                                                   uLang::EVerseScope Scope,
+                                                                   const ::TArray<uLang::CUTF8String>& Dependencies,
+                                                                   const uLang::SBuildContext& BuildContext,
+                                                                   const Verse::Vst::Node& ErrorLocus,
+                                                                   ::TArray<SAssert>& OutAsserts)
 {
     using namespace Verse::Vst;
     ::TArray<TNodeRef<Node>> Usings;
@@ -3551,10 +3563,10 @@ AUTORTFM_DISABLE bool AdvanceIncrementalPhase(FIncrementalScope& Scope,
 }
 
 // Confirms which packages were compiled based on the Scope's LastOutcomes. Reports a diagnostic on mismatch.
-void CheckExpectedRebuildSet(const FIncrementalScope& Scope,
-                             const ::TArray<FName>& ExpectedNames,
-                             const uLang::SBuildContext& BuildContext,
-                             const Verse::Vst::Node& ErrorLocus)
+AUTORTFM_DISABLE void CheckExpectedRebuildSet(const FIncrementalScope& Scope,
+                                              const ::TArray<FName>& ExpectedNames,
+                                              const uLang::SBuildContext& BuildContext,
+                                              const Verse::Vst::Node& ErrorLocus)
 {
     ::TSet<FName> ExpectedRebuildSet;
     ExpectedRebuildSet.Append(ExpectedNames);
@@ -3601,10 +3613,10 @@ void CheckExpectedRebuildSet(const FIncrementalScope& Scope,
 // Confirms the warning and error reference codes reported by the last build against the expected ones,
 // whether they came from compiling a package or from the cache of one that was skipped. Compares sets:
 // auto-qualification compiles a package's source twice, so a code can legitimately arrive more than once.
-void CheckExpectedDiagnostics(const FIncrementalScope& Scope,
-                              const ::TArray<FName>& ExpectedCodes,
-                              const uLang::SBuildContext& BuildContext,
-                              const Verse::Vst::Node& ErrorLocus)
+AUTORTFM_DISABLE void CheckExpectedDiagnostics(const FIncrementalScope& Scope,
+                                               const ::TArray<FName>& ExpectedCodes,
+                                               const uLang::SBuildContext& BuildContext,
+                                               const Verse::Vst::Node& ErrorLocus)
 {
     const char* const FieldName = "expected_diagnostics";
     auto SortedUnique = [](::TArray<uint16> Codes) -> ::TArray<uint16> {
@@ -3677,10 +3689,10 @@ void CheckExpectedDiagnostics(const FIncrementalScope& Scope,
 }
 
 // Confirms the last build's statistics against `"<name>=<count>"` entries. Only the named fields are asserted.
-void CheckExpectedStatistics(const FIncrementalScope& Scope,
-                             const ::TArray<FName>& ExpectedEntries,
-                             const uLang::SBuildContext& BuildContext,
-                             const Verse::Vst::Node& ErrorLocus)
+AUTORTFM_DISABLE void CheckExpectedStatistics(const FIncrementalScope& Scope,
+                                              const ::TArray<FName>& ExpectedEntries,
+                                              const uLang::SBuildContext& BuildContext,
+                                              const Verse::Vst::Node& ErrorLocus)
 {
     const char* const FieldName = "expected_statistics";
 
@@ -4105,8 +4117,8 @@ struct STestFeatures
     bool bTestIncremental = false;
 };
 
-STestFeatures ParseTestFeatures(const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ArgClause,
-                                const SBuildContext& BuildContext)
+AUTORTFM_DISABLE STestFeatures ParseTestFeatures(const Verse::Vst::TNodeRef<Verse::Vst::Clause>& ArgClause,
+                                                 const SBuildContext& BuildContext)
 {
     using namespace Verse::Vst;
 
@@ -6744,7 +6756,7 @@ void CTestScriptVstFilter::Filter(const Verse::Vst::TNodeRef<Verse::Vst::Snippet
     }
 }
 
-void RecursiveValidateLocus(Verse::Vst::Node& Node, const SBuildContext& BuildContext)
+AUTORTFM_DISABLE void RecursiveValidateLocus(Verse::Vst::Node& Node, const SBuildContext& BuildContext)
 {
     // Does this node have a locus at all?
     bool bIsNodeLocusValid = Node.Whence().IsValid();
@@ -7611,7 +7623,7 @@ CreateAmalgamatedDigestPackages(const uLang::TSRef<uLang::CSourceProject>& Sourc
     return ProjectWithAmalgamatedPackage;
 }
 
-const rapidjson::Value* ParseInfo(const char* Kind, const char* Source, rapidjson::Document& Document)
+AUTORTFM_DISABLE const rapidjson::Value* ParseInfo(const char* Kind, const char* Source, rapidjson::Document& Document)
 {
     // If there is an UTF8BOM then skip it since the parser can't handle it
     bool SkipBoom = true;
@@ -7647,7 +7659,8 @@ const rapidjson::Value* ParseInfo(const char* Kind, const char* Source, rapidjso
     return &Localizations->value;
 }
 
-const rapidjson::Value* VerifyString(const char* Kind, int Index, const char* Name, const rapidjson::Value& Item)
+AUTORTFM_DISABLE const rapidjson::Value*
+VerifyString(const char* Kind, int Index, const char* Name, const rapidjson::Value& Item)
 {
     auto String = Item.FindMember(Name);
     if (String == Item.MemberEnd() || !String->value.IsString())
@@ -7662,7 +7675,7 @@ const rapidjson::Value* VerifyString(const char* Kind, int Index, const char* Na
     return &String->value;
 }
 
-bool VerifyValue(
+AUTORTFM_DISABLE bool VerifyValue(
     const char* Kind, int Index, const char* Name, const rapidjson::Value& Reference, const CUTF8String& Generated)
 {
     const rapidjson::Value* StringValue = VerifyString(Kind, Index, Name, Reference);
@@ -7688,7 +7701,8 @@ bool VerifyValue(
 }
 
 // Need to skip initial part since it depends one where the test is done
-bool VerifyWhere(const char* Kind, int Index, const rapidjson::Value& Reference, const CUTF8String& Generated)
+AUTORTFM_DISABLE bool
+VerifyWhere(const char* Kind, int Index, const rapidjson::Value& Reference, const CUTF8String& Generated)
 {
     const rapidjson::Value* StringValue = VerifyString(Kind, Index, "where", Reference);
     if (!StringValue)
@@ -7710,16 +7724,17 @@ bool VerifyWhere(const char* Kind, int Index, const rapidjson::Value& Reference,
     }
     return true;
 }
-bool VerifyItem(const char* Kind, int Index, const rapidjson::Value& Reference, const FSolLocalizationInfo& Generated)
+AUTORTFM_DISABLE bool
+VerifyItem(const char* Kind, int Index, const rapidjson::Value& Reference, const FSolLocalizationInfo& Generated)
 {
     return VerifyValue(Kind, Index, "path", Reference, Generated.Path) &&
            VerifyValue(Kind, Index, "default", Reference, Generated.Default) &&
            VerifyWhere(Kind, Index, Reference, Generated.Where);
 }
 
-void CheckInfo(const char* Kind,
-               const CUTF8String& ReferencePath,
-               const uLang::TArray<uLang::FSolLocalizationInfo>& Generated)
+AUTORTFM_DISABLE void CheckInfo(const char* Kind,
+                                const CUTF8String& ReferencePath,
+                                const uLang::TArray<uLang::FSolLocalizationInfo>& Generated)
 {
     // If the reference file exists, then check that generated information matches the ones saved in the file.
     TSRef<CFileSystem> FileSystem = TSRef<CFileSystem>::New();
@@ -7821,9 +7836,9 @@ CUTF8String EscapeJSONString(const CUTF8String& Input)
     return Result.MoveToString();
 }
 
-void DumpInfo(const char* Kind,
-              const CUTF8String& ReferencePath,
-              const uLang::TArray<uLang::FSolLocalizationInfo>& Generated)
+AUTORTFM_DISABLE void DumpInfo(const char* Kind,
+                               const CUTF8String& ReferencePath,
+                               const uLang::TArray<uLang::FSolLocalizationInfo>& Generated)
 {
     // If the reference file exists, then update it with the generated info.
     TSRef<CFileSystem> FileSystem = TSRef<CFileSystem>::New();
@@ -7858,10 +7873,10 @@ void DumpInfo(const char* Kind,
     }
 }
 
-void CheckOrDumpInfo(const char* Kind,
-                     const CUTF8String& SourceFilePath,
-                     const uLang::TArray<uLang::FSolLocalizationInfo>& Generated,
-                     const char* Suffix)
+AUTORTFM_DISABLE void CheckOrDumpInfo(const char* Kind,
+                                      const CUTF8String& SourceFilePath,
+                                      const uLang::TArray<uLang::FSolLocalizationInfo>& Generated,
+                                      const char* Suffix)
 {
     CUTF8StringView Stem;
     CUTF8StringView Extension;
@@ -8092,7 +8107,7 @@ AUTORTFM_DISABLE void RunTestScript(const CUTF8String& SourceFilePath, const boo
     GLog->Logf(TEXT("")); // Spacer between tests
 }
 
-TArray<CUTF8String> EnumerateTestScripts(const CUTF8String& FileOrDirectoryPath)
+AUTORTFM_DISABLE TArray<CUTF8String> EnumerateTestScripts(const CUTF8String& FileOrDirectoryPath)
 {
     TArray<CUTF8String> Result;
     if (FileOrDirectoryPath.ToStringView().EndsWith(".versetest"))

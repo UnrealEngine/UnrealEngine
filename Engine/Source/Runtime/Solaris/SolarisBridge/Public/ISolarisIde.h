@@ -59,7 +59,7 @@ struct FSolIdeConfig
     bool bAllowExperimental = false;
 };
 
-class FBlake3FingerprintGenerator : public uLang::ISolFingerprintGenerator
+class AUTORTFM_DISABLE FBlake3FingerprintGenerator : public uLang::ISolFingerprintGenerator
 {
 public:
 
@@ -300,9 +300,9 @@ class ISolIdeSourceProject
 public:
 	virtual FString GetProjectName() const = 0;
 	virtual const uLang::TSRef<uLang::CSourceProject>& GetProject() const = 0;
-	virtual bool SerializePackageMapping(TArray<uint8>& OutPackageMappingJsonUTF8) const = 0;
-	virtual void Filter(uint32 PackageTypeFlags) = 0;
+	AUTORTFM_DISABLE virtual bool SerializePackageMapping(TArray<uint8>& OutPackageMappingJsonUTF8) const = 0;
+	AUTORTFM_DISABLE virtual void Filter(uint32 PackageTypeFlags) = 0;
 	virtual bool RequiresInternalAPI() const = 0;
-	virtual TSharedRef<ISolIdeSourceProject> MakeShallowCopy() const = 0;
+	AUTORTFM_DISABLE virtual TSharedRef<ISolIdeSourceProject> MakeShallowCopy() const = 0;
 	virtual TArray<FString> HackGetAllVModuleFiles() const = 0; // #SUPPORT_LEGACY_VMODULES
 };

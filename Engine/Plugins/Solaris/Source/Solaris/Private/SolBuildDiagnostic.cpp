@@ -20,7 +20,7 @@ namespace AssetLocusUtils
 	bool CVar_Verse_EnableAssetLocus = true;
 	static FAutoConsoleVariableRef CVarVerseEnableAssetLocus(TEXT("Verse.EnableAssetLocus"), CVar_Verse_EnableAssetLocus, TEXT(""), ECVF_Default);
 
-	const uLang::CUTF8String& FindAssetLocus(const Verse::Vst::Definition& Definition)
+	AUTORTFM_DISABLE const uLang::CUTF8String& FindAssetLocus(const Verse::Vst::Definition& Definition)
 	{
 		// Prepended @attributes are in the Aux data
 		if (Verse::Vst::TNodePtr<Verse::Vst::Clause> Aux = Definition.GetAux())
@@ -74,7 +74,7 @@ namespace AssetLocusUtils
 	}
 
 
-	void BuildAssetLocus(const Verse::Vst::Node& Node, uLang::CUTF8StringBuilder& OutStringBuilder)
+	AUTORTFM_DISABLE void BuildAssetLocus(const Verse::Vst::Node& Node, uLang::CUTF8StringBuilder& OutStringBuilder)
 	{
 		if (const Verse::Vst::Node* Parent = Node.GetParent())
 		{

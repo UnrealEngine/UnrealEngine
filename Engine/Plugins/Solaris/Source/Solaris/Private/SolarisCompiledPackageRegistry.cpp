@@ -29,6 +29,8 @@ FCompiledPackageRegistry::FCompiledPackageRegistry()
 	Packages.Reserve(32);
 }
 
+FCompiledPackageRegistry::~FCompiledPackageRegistry() = default;
+
 void FCompiledPackageRegistry::AddEmptyPackage(FName VersePackageName)
 {
 	Packages.FindOrAdd(VersePackageName);
@@ -990,3 +992,6 @@ void FCompiledPackageRegistry::FAssetsPackage::SetFromDigest(const UVerseDigest*
 
 	ClassImports = Digest->ClassImports;
 }
+
+FCompiledPackageRegistry::FCompiledPackage::FCompiledPackage() = default;
+FCompiledPackageRegistry::FCompiledPackage::~FCompiledPackage() = default;

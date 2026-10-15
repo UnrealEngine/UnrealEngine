@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "uLang/Common/Algo/Cases.h"
 #include "uLang/Common/Containers/Map.h"
 #include "uLang/Common/Containers/SharedPointerArray.h"
@@ -82,7 +83,7 @@ struct SBuildEventInfo
 };
 
 /// A single piece of exported metadata from a Verse definition annotated with @export_metadata.
-struct SExportedMetadata
+struct AUTORTFM_ENABLE SExportedMetadata
 {
     CUTF8String Category;
     CUTF8String Key;

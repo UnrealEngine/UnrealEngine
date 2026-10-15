@@ -17,7 +17,7 @@ struct FOp;
 struct VFrame;
 struct VUniqueString;
 
-struct FDebugger
+struct AUTORTFM_DISABLE FDebugger
 {
 	virtual ~FDebugger() = default;
 	virtual void Notify(FRunningContext, const FOp&, VFrame&, VTask&) = 0;
@@ -34,7 +34,7 @@ namespace Debugger
 {
 using FRegisters = TArray<TTuple<TWriteBarrier<VUniqueString>, VValue>>;
 
-struct FFrame
+struct AUTORTFM_DISABLE FFrame
 {
 	AUTORTFM_DISABLE explicit FFrame(FAccessContext Context, VUniqueString& Name)
 		: Name{Context, &Name}

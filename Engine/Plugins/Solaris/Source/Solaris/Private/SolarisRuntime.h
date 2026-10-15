@@ -51,8 +51,8 @@ namespace UE::Private { struct IClassReinstancer; }
 class FSolarisRuntime : public ISolarisRuntime, public TSharedFromThis<FSolarisRuntime>
 {
 public:
-	FSolarisRuntime();
-	virtual ~FSolarisRuntime();
+	AUTORTFM_DISABLE FSolarisRuntime();
+	AUTORTFM_DISABLE virtual ~FSolarisRuntime();
 
 	//~ Begin ISolarisRuntime interface
 	virtual UPackage* CreateUClassPackage(const TCHAR* UClassPackagePath) override;
@@ -84,8 +84,8 @@ public:
 	void AddRedirects(FName VersePackageName, const TArray<FCoreRedirect>& Redirects);
 	bool HasRedirects(FName VersePackageName);
 #if WITH_VERSE_BPVM
-	virtual void GatherAllModuleScopedInstances(TArray<FModuleScopedInstance>& OutInstances, UClass* SubTypeOf, FName VersePackageNameToFilterBy) const override;
-	virtual void GatherAllEditableClasses(TArray<UVerseClass*>& OutClasses, UClass* SubTypeOf, FName VersePackageNameToFilterBy) const override;
+	AUTORTFM_DISABLE virtual void GatherAllModuleScopedInstances(TArray<FModuleScopedInstance>& OutInstances, UClass* SubTypeOf, FName VersePackageNameToFilterBy) const override;
+	AUTORTFM_DISABLE virtual void GatherAllEditableClasses(TArray<UVerseClass*>& OutClasses, UClass* SubTypeOf, FName VersePackageNameToFilterBy) const override;
 #endif  // WITH_VERSE_BPVM
 #endif // WITH_EDITORONLY_DATA
 	virtual void EnqueueReinstancingTask(UClass* OldClass, UVerseClass* NewClass) override;
@@ -153,7 +153,7 @@ public:
 	* Loads the UPackages in CookedVersePackagesForHotReload and registers each one with the compiled package registry,
 	* skipping any whose Verse package is already compiled
 	*/
-	virtual void LoadCookedVersePackagesForHotReload() override;
+	AUTORTFM_DISABLE virtual void LoadCookedVersePackagesForHotReload() override;
 #endif // WITH_VERSE_COMPILER
 
 	virtual Verse::EVersePackageCompiled IsCompiled(FName VersePackageName) const override;
@@ -192,7 +192,7 @@ private:
 	UPackage* CreateNewUClassPackage(const TCHAR* UClassPackagePath);
 	AUTORTFM_DISABLE void OnContentPathDismounted(const FString& RootPath, const FString& RelativeContentPath);
 
-	void EnsureCompiledPackageRegistryExists();
+	AUTORTFM_DISABLE void EnsureCompiledPackageRegistryExists();
 
 	// Wrapped in a TUniquePtr<> so that we defer FGCObject instantiation -- if 
 	// instantiated too early, before the UObject system is ready, it'll blow up

@@ -112,7 +112,7 @@ class FSolarisLoadCompilerModule final : public ISolarisLoadCompilerModule
 	friend struct Private::FSolBuildResultsFactory;
 
 public:
-	FSolarisLoadCompilerModule();
+	AUTORTFM_DISABLE FSolarisLoadCompilerModule();
 
 private:
 	//~ Begin IModuleInterface interface
@@ -163,13 +163,13 @@ private:
 	void DumpMissingEntitlements(const FSolBuildResults&);
 	void DumpMissingEntitlementsToFile(const FSolBuildResults&, const FString& FilePath);
 	void DumpCompileDiagnostics(const TSharedRef<FSolBuildResults>& BuildResults);
-	void SignalExportedMetadataReady();
+	AUTORTFM_DISABLE void SignalExportedMetadataReady();
 	void QueueDeprecatedDefinitionUsageBroadcast(const TSharedRef<FSolBuildResults>& BuildResults);
 	void AccumulateVerseDeprecatedDefinitionUsage(const TSharedRef<FSolBuildResults>& BuildResults);
-	void DumpErrors(const TSharedRef<FSolBuildResults>& BuildResults);
+	AUTORTFM_DISABLE void DumpErrors(const TSharedRef<FSolBuildResults>& BuildResults);
 	AUTORTFM_DISABLE int32 BuildAllPackagesInternal(const TSharedRef<FSolBuildResults>& BuildResults, FBuildParams Params);
 	AUTORTFM_DISABLE void BuildAssetDigestInternal(const TSharedRef<FSolBuildResults>& BuildResults);
-	bool TryLink(const TSharedRef<FSolBuildResults>& BuildResults, bool bRequireCompleteLink);
+	AUTORTFM_DISABLE bool TryLink(const TSharedRef<FSolBuildResults>& BuildResults, bool bRequireCompleteLink);
 	void OnNewPluginMounted(IPlugin& InPlugin);
 	AUTORTFM_DISABLE void OnVersePluginDismounted(const IPlugin& InPlugin);
 
@@ -251,7 +251,7 @@ private:
 
 namespace Private
 {
-struct FSolBuildResultsFactory
+struct AUTORTFM_DISABLE FSolBuildResultsFactory
 {
 	FSolBuildResultsFactory(FSolarisLoadCompilerModule& InCompiler, ESolBuildRequestType InBuildRequestType)
 		: Compiler(InCompiler)
@@ -270,7 +270,7 @@ struct FSolBuildResultsFactory
 
 	// Reading the weak maps goes through `ISolarisIde`, which is AutoRTFM-disabled. Every site that builds a
 	// factory is disabled already, so this only makes the existing constraint explicit.
-	AUTORTFM_DISABLE ~FSolBuildResultsFactory()
+	~FSolBuildResultsFactory()
 	{
 		// Union this build's deprecated-type markers before anyone reacts to the completed build.
 		Compiler.IngestDeprecatedVerseTypeUsageMarkers(*BuildResults);

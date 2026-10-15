@@ -26,6 +26,8 @@ public class VerseProgramHostServices : ModuleRules
 			PublicFrameworks.Add("Foundation");
 		}
 
+		AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
+
 		CppCompileWarningSettings.SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Error;
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}

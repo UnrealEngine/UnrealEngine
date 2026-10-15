@@ -32,7 +32,7 @@ static FAutoConsoleVariableRef CVarVersePathRegistryIngestExternalPackages(
 	ECVF_Default
 );
 
-static bool IsDefinitionFromPackage(const uLang::CAstPackage& Package, const uLang::CDefinition& Definition)
+AUTORTFM_DISABLE static bool IsDefinitionFromPackage(const uLang::CAstPackage& Package, const uLang::CDefinition& Definition)
 {
 	using namespace uLang;
 

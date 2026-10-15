@@ -820,7 +820,7 @@ uLang::CUTF8String FSolarisEditor::GenerateProjectFilePath()
 	return FULangConversionUtils::FStringToULangStr(VerseProjectFilePath);
 }
 
-bool AddDefaultVSCodeSettings(uLang::JSONDocument* JSON, const uLang::CUTF8StringView& WorkspaceFilePath)
+AUTORTFM_DISABLE bool AddDefaultVSCodeSettings(uLang::JSONDocument* JSON, const uLang::CUTF8StringView& WorkspaceFilePath)
 {
 	// this function expects a JSON object which it can append to!
 	check(JSON->IsObject());
@@ -1499,7 +1499,7 @@ bool FSolarisEditor::SerializeSourceProject(const TSharedRef<ISolIdeSourceProjec
 	if (bWriteVerseProjectFile || bWriteVSCodeWorkspaceFile)
 	{
 		uLang::TSRef<uLang::CDiagnostics> Diagnostics = uLang::TSRef<uLang::CDiagnostics>::New();
-		Diagnostics->OnGlitchEvent().Subscribe([](const uLang::TSRef<uLang::SGlitch>& Glitch)
+		Diagnostics->OnGlitchEvent().Subscribe([] AUTORTFM_DISABLE (const uLang::TSRef<uLang::SGlitch>& Glitch)
 			{
 				UE_LOGF(LogSolarisEditor, Warning, "%ls", *FULangConversionUtils::ULangStrToFString(Glitch->AsFormattedString()));
 			}
@@ -2039,7 +2039,7 @@ private:
 	virtual const uLang::TArray<uLang::FSolLocalizationInfo>* GetLocalizationInfo(const uLang::CUTF8String& Name) override;
 	virtual const uLang::TArray<uLang::FSolLocalizationInfo>* GetStringInfo(const uLang::CUTF8String& Name) override;
 	//~ End ISolarisEditorModule interface
-	void SetLocalizationInfo(const uLang::CUTF8String& Name, uLang::TArray<uLang::FSolLocalizationInfo>&& Localization);
+	AUTORTFM_DISABLE void SetLocalizationInfo(const uLang::CUTF8String& Name, uLang::TArray<uLang::FSolLocalizationInfo>&& Localization);
 
 	//~ Begin IPIEAuthorizer interface
 	virtual TValueOrError<bool, FText> IsPIEAuthorizedInternal(bool bIsSimulateInEditor) const override;
@@ -2070,8 +2070,8 @@ private:
 	void OnScriptBuildStarted(const TSharedRef<FSolBuildResults>& BuildResults);
 	void OnScriptDiagnostic(const TSharedRef<FSolBuildResults>& /*BuildResults*/, const FSolDiagnostic& Diagnostic);
 	void OnAssetsDigestDiagnostic(const TSharedRef<FSolBuildResults>& /*BuildResults*/, const FSolDiagnostic& Diagnostic);
-	void OnScriptBuildComplete(const TSharedRef<FSolBuildResults>& BuildResults);
-	void OnAssetDigestBuildComplete(const TSharedRef<FSolBuildResults>& BuildResults, const TSharedPtr<ISolIdeSourceProject>& Project);
+	AUTORTFM_DISABLE void OnScriptBuildComplete(const TSharedRef<FSolBuildResults>& BuildResults);
+	AUTORTFM_DISABLE void OnAssetDigestBuildComplete(const TSharedRef<FSolBuildResults>& BuildResults, const TSharedPtr<ISolIdeSourceProject>& Project);
 	
 	/// This callback exists so that it can be triggered from the Visual Verse IDE.
 	void OnOpenWithVSCodeRequested(const FString& InFilePath, const int32 InLine, const int32 InCharacter);
@@ -3136,6 +3136,7 @@ bool FSolarisEditorModule::FindVerseClassLocationInCurrentProject(const UClass* 
 
 bool FSolarisEditorModule::CanOpenVerseClassInCurrentProject(const UClass* VerseClass) const
 {
+	AutoRTFM::UnreachableIfClosed();
 	if (VerseClass)
 	{
 		Verse::Vst::TNodeRef<Verse::Vst::Node> OutNode = Verse::Vst::TNodeRef<Verse::Vst::Node>::New();
@@ -3161,6 +3162,7 @@ static bool ShouldBuildAll(ISolarisEditorModule::EBuildScriptsInstigator BuildIn
 
 bool FSolarisEditorModule::BuildScripts(const EBuildScriptsInstigator BuildInstigator)
 {
+	AutoRTFM::UnreachableIfClosed();
 	ISolarisLoadCompilerModule& CompilerModule = ISolarisLoadCompilerModule::Get();
 	if (!CompilerModule.IsBuildingAllowed())
 	{
@@ -3268,6 +3270,7 @@ const uLang::TArray<uLang::FSolLocalizationInfo>* FSolarisEditorModule::GetStrin
 
 void FSolarisEditorModule::OpenVerseClassInCurrentProject(const UClass* VerseClass) const
 {
+	AutoRTFM::UnreachableIfClosed();
 	if (VerseClass)
 	{
 		Verse::Vst::TNodeRef<Verse::Vst::Node> OutNode = Verse::Vst::TNodeRef<Verse::Vst::Node>::New();

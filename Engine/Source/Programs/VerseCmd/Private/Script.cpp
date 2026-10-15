@@ -35,7 +35,7 @@ struct FScript
 };
 }
 
-static void ReportSolDiagnostic(const FSolDiagnostic& Diagnostic)
+AUTORTFM_DISABLE static void ReportSolDiagnostic(const FSolDiagnostic& Diagnostic)
 {
     // FDiagnosticLocus is 1-based; STextRange is 0-based and SGlitch::FormattedString re-adds +1.
     uLang::STextRange Range(FMath::Max(0, Diagnostic.Location.RowSpan.X - 1),

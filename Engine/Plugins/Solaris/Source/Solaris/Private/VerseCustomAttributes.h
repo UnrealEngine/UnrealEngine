@@ -16,7 +16,7 @@ class CExpressionBase;
 
 namespace Verse
 {
-struct FApplyCustomAttribute
+struct AUTORTFM_DISABLE FApplyCustomAttribute
 {
 	using TProcessAttribute = bool (ICustomAttributeHandler* Handler, const CAttributeValue& Payload, const void* Definition, TArray<FString>& OutErrorMessages);
 

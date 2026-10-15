@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/StringFwd.h"
 #include "Templates/FunctionFwd.h"
 
@@ -12,7 +13,7 @@ namespace Verse
 struct FOpResult;
 struct VValue;
 
-struct FDebuggerVisitor
+struct AUTORTFM_DISABLE FDebuggerVisitor
 {
 	UE_NONCOPYABLE(FDebuggerVisitor);
 

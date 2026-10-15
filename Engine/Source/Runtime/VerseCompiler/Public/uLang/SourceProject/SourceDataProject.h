@@ -48,8 +48,8 @@ public:
         _Settings = Settings;
     }
 
-    virtual const CUTF8String& GetDirPath() const override { return _DirPath; }
-    virtual EOrigin GetOrigin() const override { return EOrigin::Memory; }
+    AUTORTFM_ENABLE virtual const CUTF8String& GetDirPath() const override { return _DirPath; }
+    AUTORTFM_ENABLE virtual EOrigin GetOrigin() const override { return EOrigin::Memory; }
 
 private:
 

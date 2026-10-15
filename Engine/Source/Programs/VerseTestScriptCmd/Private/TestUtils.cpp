@@ -132,14 +132,25 @@ TArray<string> TestUtils::GetVersePathsOfModuleScopedInstances(verse::type SubTy
 {
     TArray<string> VersePaths;
 #if WITH_EDITORONLY_DATA
-    TSharedRef<ISolarisRuntime> Runtime = ISolarisModule::Get().GetRuntime();
-    TArray<FModuleScopedInstance> Instances;
-    Runtime->GatherAllModuleScopedInstances(
-        Instances, SubTypeOf.AsUEClassCheckedUnsafeDoNotUse(), ISolIdeDataSource::DefaultDataSourceName);
-    VersePaths.Reserve(Instances.Num());
-    for (const FModuleScopedInstance& Instance : Instances)
+    // The registry query is AutoRTFM-disabled and only reads, so it runs in the open. The paths are
+    // returned as FStrings, which are safe to copy back into the closed.
+    UClass* SubTypeOfClass = SubTypeOf.AsUEClassCheckedUnsafeDoNotUse();
+    const TArray<FString> Paths = AutoRTFM::Open([SubTypeOfClass] {
+        TArray<FModuleScopedInstance> Instances;
+        ISolarisModule::Get().GetRuntime()->GatherAllModuleScopedInstances(
+            Instances, SubTypeOfClass, ISolIdeDataSource::DefaultDataSourceName);
+        TArray<FString> Result;
+        Result.Reserve(Instances.Num());
+        for (const FModuleScopedInstance& Instance : Instances)
+        {
+            Result.Add(Instance.VersePath.ToString());
+        }
+        return Result;
+    });
+    VersePaths.Reserve(Paths.Num());
+    for (const FString& Path : Paths)
     {
-        VersePaths.Add(FStringToVerseString(Instance.VersePath.ToString()));
+        VersePaths.Add(FStringToVerseString(Path));
     }
 #endif
     return VersePaths;
@@ -149,18 +160,29 @@ TArray<string> TestUtils::GetVersePathsOfEditableClasses(verse::type SubTypeOf)
 {
     TArray<string> VersePaths;
 #if WITH_EDITORONLY_DATA
-    TSharedRef<ISolarisRuntime> Runtime = ISolarisModule::Get().GetRuntime();
-    TArray<UVerseClass*> Classes;
-    Runtime->GatherAllEditableClasses(
-        Classes, SubTypeOf.AsUEClassCheckedUnsafeDoNotUse(), ISolIdeDataSource::DefaultDataSourceName);
-    VersePaths.Reserve(Classes.Num());
-    for (UVerseClass* Class : Classes)
-    {
-        const UE::Core::FVersePath VersePath = Class->GetVersePath();
-        if (VersePath.IsValid())
+    // The registry query is AutoRTFM-disabled and only reads, so it runs in the open. The paths are
+    // returned as FStrings, which are safe to copy back into the closed.
+    UClass* SubTypeOfClass = SubTypeOf.AsUEClassCheckedUnsafeDoNotUse();
+    const TArray<FString> Paths = AutoRTFM::Open([SubTypeOfClass] {
+        TArray<UVerseClass*> Classes;
+        ISolarisModule::Get().GetRuntime()->GatherAllEditableClasses(
+            Classes, SubTypeOfClass, ISolIdeDataSource::DefaultDataSourceName);
+        TArray<FString> Result;
+        Result.Reserve(Classes.Num());
+        for (UVerseClass* Class : Classes)
         {
-            VersePaths.Add(FStringToVerseString(VersePath.ToString()));
+            const UE::Core::FVersePath VersePath = Class->GetVersePath();
+            if (VersePath.IsValid())
+            {
+                Result.Add(VersePath.ToString());
+            }
         }
+        return Result;
+    });
+    VersePaths.Reserve(Paths.Num());
+    for (const FString& Path : Paths)
+    {
+        VersePaths.Add(FStringToVerseString(Path));
     }
 #endif
     return VersePaths;

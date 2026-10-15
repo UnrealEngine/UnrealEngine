@@ -9,7 +9,7 @@ namespace CmdRunner
 {
 namespace
 {
-bool AddFunctionArguments(const TSRefNode& IdentifierChild,
+AUTORTFM_DISABLE bool AddFunctionArguments(const TSRefNode& IdentifierChild,
                           FunctionToCall& CurrentFunction,
                           const LoggableObject::TLogFunction& LogFunction)
 {
@@ -34,7 +34,7 @@ bool AddFunctionArguments(const TSRefNode& IdentifierChild,
     return true;
 }
 
-void AddFunctionEffects(const TSRefNode& IdentifierChild, FunctionToCall& CurrentFunction)
+AUTORTFM_DISABLE void AddFunctionEffects(const TSRefNode& IdentifierChild, FunctionToCall& CurrentFunction)
 {
     using namespace Verse::Vst;
     if (TNodePtr<Clause> AuxNode = IdentifierChild->GetParent()->GetAux())
@@ -47,7 +47,7 @@ void AddFunctionEffects(const TSRefNode& IdentifierChild, FunctionToCall& Curren
     }
 }
 
-uLang::TOptional<FunctionToCall> CreateFunctionToCall(const TSRefNode& TopLevelNode,
+AUTORTFM_DISABLE uLang::TOptional<FunctionToCall> CreateFunctionToCall(const TSRefNode& TopLevelNode,
                                                       const TSRefNode& IdentifierChild,
                                                       const LoggableObject::TLogFunction& LogFunction)
 {

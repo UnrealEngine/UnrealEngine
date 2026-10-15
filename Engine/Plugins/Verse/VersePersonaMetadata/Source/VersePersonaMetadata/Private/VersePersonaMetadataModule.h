@@ -6,7 +6,7 @@
 
 #include "AIDescriptionAttribHandler.h"
 
-class FVersePersonaMetadataModule : public IModuleInterface
+class AUTORTFM_DISABLE FVersePersonaMetadataModule : public IModuleInterface
 {
 public:
 	virtual void StartupModule() override;

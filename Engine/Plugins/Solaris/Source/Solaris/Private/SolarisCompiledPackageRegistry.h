@@ -17,26 +17,27 @@ enum class EVersePackageCompiled : uint8;
 
 struct FCompiledPackageRegistry : FGCObject
 {
-	FCompiledPackageRegistry();
+	AUTORTFM_DISABLE FCompiledPackageRegistry();
+	AUTORTFM_DISABLE ~FCompiledPackageRegistry();
 
 	// The compiled package registry holds digests and types for external packages in Verse builds.
 	// A compiled Verse package can come from the compiler, when uncooked, or from the loader, when cooked.
 	// Cooked packages can be loaded when mounting a plugin in editor builds, or by VHR in server builds.
 
 	// Records digests and types for cooked packages.
-	void AddEmptyPackage(FName VersePackageName);
-	void AddCompiledUPackage(UPackage* Package);
+	AUTORTFM_DISABLE void AddEmptyPackage(FName VersePackageName);
+	AUTORTFM_DISABLE void AddCompiledUPackage(UPackage* Package);
 
 	// Records digests and types for uncooked packages.
-	void SetGeneratedTypes(FName VersePackageName, const TArray<TObjectPtr<UObject>>& Types, const TArray<FCoreRedirect>& Redirects);
-	void AddDigest(FName VersePackageName, const uLang::CUTF8String& DigestCode, const TCHAR* PackageProjectName, EVerseDigestVariant Variant, uint32 VerseVersion, const TArray<FName>& DigestDependencyPackageNames);
+	AUTORTFM_DISABLE void SetGeneratedTypes(FName VersePackageName, const TArray<TObjectPtr<UObject>>& Types, const TArray<FCoreRedirect>& Redirects);
+	AUTORTFM_DISABLE void AddDigest(FName VersePackageName, const uLang::CUTF8String& DigestCode, const TCHAR* PackageProjectName, EVerseDigestVariant Variant, uint32 VerseVersion, const TArray<FName>& DigestDependencyPackageNames);
 
 	// Records fingerprint for compiled packages
 	const uLang::FSolFingerprint& GetLastBuildFingerprint(FName VersePackageName, const uLang::SBuildParams& BuildParams) const;
-	void SetLastBuildFingerprint(FName VersePackageName, const uLang::FSolFingerprint& Fingerprint, const uLang::SBuildParams& BuildParams);
+	AUTORTFM_DISABLE void SetLastBuildFingerprint(FName VersePackageName, const uLang::FSolFingerprint& Fingerprint, const uLang::SBuildParams& BuildParams);
 
 	// Removes all registered packages in the registry.
-	void Empty();
+	AUTORTFM_DISABLE void Empty();
 
 	// For asset packages, gets the mapping of verse paths to asset paths that a verse path depends on
 	// Returns `true` if exports have been set for the asset package, `false` otherwise.
@@ -44,18 +45,18 @@ struct FCompiledPackageRegistry : FGCObject
 
 	// For asset packages, stores the mapping of verse paths to asset paths that a verse path depends on
 	// Returns `true` if the entry exists, `false` otherwise.
-	bool SetAssetPackageExports(FName VersePackageName, const FVersePathAssetPathMap& AssetExports);
+	AUTORTFM_DISABLE bool SetAssetPackageExports(FName VersePackageName, const FVersePathAssetPathMap& AssetExports);
 
 	// Records the asset paths used by the compiled verse package (may be empty)
 	// Returns `true` if the entry exists, `false` otherwise.
 	bool GetPackageAssetDependencies(FName VersePackageName, TArray<FName>& OutAssetDependencies) const;
 
 	// Returns `true` if the entry was created, `false` otherwise.
-	bool SetPackageAssetDependencies(FName VersePackageName, const TArray<FName>& AssetDependencies);
+	AUTORTFM_DISABLE bool SetPackageAssetDependencies(FName VersePackageName, const TArray<FName>& AssetDependencies);
 
 	// Stores a package's per-definition direct-deps graph (direct assets + definition edges).
 	// Returns `true` if the package existed.
-	bool SetAssetGraph(FName VersePackageName, const FVersePathDepsMap& AssetGraph);
+	AUTORTFM_DISABLE bool SetAssetGraph(FName VersePackageName, const FVersePathDepsMap& AssetGraph);
 
 	// Gets one definition's directly-referenced assets and the definitions it directly references.
 	// Returns `false` if the definition has no entry.
@@ -80,7 +81,7 @@ struct FCompiledPackageRegistry : FGCObject
 	bool GetPackageDependencies(const FName VersePackageName, TArray<FName>& OutPackageDependencies) const;
 
 	// Returns `true` if the entry was created, `false` otherwise.
-	bool SetPackageDependencies(const FName VersePackageName, const TArray<FName>& PackageDependencies);
+	AUTORTFM_DISABLE bool SetPackageDependencies(const FName VersePackageName, const TArray<FName>& PackageDependencies);
 
 	// Gets the mapping of verse paths to preload paths that a verse path depends on
 	// Returns `true` if exports have been set for the asset package, `false` otherwise.
@@ -88,37 +89,37 @@ struct FCompiledPackageRegistry : FGCObject
 
 	// Stores the mapping of verse paths to preload paths that a verse path depends on
 	// Returns `true` if the entry exists, `false` otherwise.
-	bool SetPackagePreloadExports(FName VersePackageName, const FVersePathPreloadPathMap& PreloadExports);
+	AUTORTFM_DISABLE bool SetPackagePreloadExports(FName VersePackageName, const FVersePathPreloadPathMap& PreloadExports);
 
 	// Stores the unresolved object paths behind the preload exports; digests re-resolve them when cooked
 	// Returns `true` if the entry exists, `false` otherwise.
-	bool SetPackagePreloadExportObjectPaths(FName VersePackageName, const FVersePathPreloadObjectPathMap& ObjectPaths);
+	AUTORTFM_DISABLE bool SetPackagePreloadExportObjectPaths(FName VersePackageName, const FVersePathPreloadObjectPathMap& ObjectPaths);
 
 	// Records the asset paths requested for preload by the compiled verse package (may be empty)
 	// Returns `true` if the entry exists, `false` otherwise.
 	bool GetPackagePreloadAssetDependencies(FName VersePackageName, TSet<FPrimaryAssetId>& OutPreloadAssetDependencies) const;
 
 	/// Returns `true` if the entry was created, `false` otherwise.
-	bool SetPackagePreloadAssetDependencies(FName VersePackageName, const TSet<FPrimaryAssetId>& PreloadAssetDependencies);
+	AUTORTFM_DISABLE bool SetPackagePreloadAssetDependencies(FName VersePackageName, const TSet<FPrimaryAssetId>& PreloadAssetDependencies);
 
-	bool GetPackageExportedMetadata(const FName VersePackageName, uLang::TArray<uLang::SExportedMetadata>& OutEntries);
-	bool SetPackageExportedMetadata(const FName VersePackageName, const uLang::TArray<uLang::SExportedMetadata>& Entries);
-	uLang::TArray<uLang::SExportedMetadata> GetAllExportedMetadata();
-	int32 ClearAllPackagesExportedMetadata();
+	AUTORTFM_DISABLE bool GetPackageExportedMetadata(const FName VersePackageName, uLang::TArray<uLang::SExportedMetadata>& OutEntries);
+	AUTORTFM_DISABLE bool SetPackageExportedMetadata(const FName VersePackageName, const uLang::TArray<uLang::SExportedMetadata>& Entries);
+	AUTORTFM_DISABLE uLang::TArray<uLang::SExportedMetadata> GetAllExportedMetadata();
+	AUTORTFM_DISABLE int32 ClearAllPackagesExportedMetadata();
 
 #if WITH_VERSE_COMPILER
 	// Diagnostics from the package's last compile from source. Returns `false` if the package is unknown.
-	bool GetPackageBuildDiagnostics(FName VersePackageName, TArray<FSolDiagnostic>& OutDiagnostics) const;
+	AUTORTFM_DISABLE bool GetPackageBuildDiagnostics(FName VersePackageName, TArray<FSolDiagnostic>& OutDiagnostics) const;
 
 	// Pass an empty array to clear a package's cached diagnostics.
 	// Returns `false` if the package is unknown, in which case nothing is stored.
-	bool SetPackageBuildDiagnostics(FName VersePackageName, const TArray<FSolDiagnostic>& Diagnostics);
+	AUTORTFM_DISABLE bool SetPackageBuildDiagnostics(FName VersePackageName, const TArray<FSolDiagnostic>& Diagnostics);
 
 	// Statistics from the package's last compile from source. Returns `false` if the package is unknown.
-	bool GetPackageBuildStatistics(FName VersePackageName, uLang::SBuildStatistics& OutStatistics) const;
+	AUTORTFM_DISABLE bool GetPackageBuildStatistics(FName VersePackageName, uLang::SBuildStatistics& OutStatistics) const;
 
 	// Pass a default-constructed value to clear. Returns `false` if the package is unknown.
-	bool SetPackageBuildStatistics(FName VersePackageName, const uLang::SBuildStatistics& Statistics);
+	AUTORTFM_DISABLE bool SetPackageBuildStatistics(FName VersePackageName, const uLang::SBuildStatistics& Statistics);
 #endif // WITH_VERSE_COMPILER
 
 	// Records the module-scoped persistent `var`s declared by the compiled verse package (may be empty).
@@ -128,7 +129,7 @@ struct FCompiledPackageRegistry : FGCObject
 	bool GetPackagePersistentWeakMaps(FName VersePackageName, TArray<FName>& OutWeakMaps, TArray<FName>& OutExternalWriteWeakMaps) const;
 
 	// Returns `true` if the entry already existed, `false` otherwise.
-	bool SetPackagePersistentWeakMaps(FName VersePackageName, const TArray<FName>& WeakMaps, const TArray<FName>& ExternalWriteWeakMaps);
+	AUTORTFM_DISABLE bool SetPackagePersistentWeakMaps(FName VersePackageName, const TArray<FName>& WeakMaps, const TArray<FName>& ExternalWriteWeakMaps);
 
 
 	// Records the redirects produced by the first build to include an external cooked package.
@@ -136,10 +137,10 @@ struct FCompiledPackageRegistry : FGCObject
 
 	int32 GetNumGeneratedTypesForPackage(FName VersePackageName) const;
 	Verse::EVersePackageCompiled IsCompiled(FName VersePackageName) const;
-	void ReleasePackage(FName VersePackageName);
+	AUTORTFM_DISABLE void ReleasePackage(FName VersePackageName);
 
 	// DigestNotes are generated alongside an asset manifest, stored here, and retrieved to be prepended to the generated asset digest.
-	void AddDigestNotes(FName VersePackageName, const uLang::CUTF8String& DigestNotes, const EVerseDigestVariant Variant);
+	AUTORTFM_DISABLE void AddDigestNotes(FName VersePackageName, const uLang::CUTF8String& DigestNotes, const EVerseDigestVariant Variant);
 	const uLang::CUTF8String* GetDigestNotes(FName VersePackageName, const EVerseDigestVariant Variant) const;
 	void ResetDigests(FName VersePackageName);
 
@@ -161,8 +162,8 @@ struct FCompiledPackageRegistry : FGCObject
 #if WITH_EDITORONLY_DATA
 	bool HasRedirects(FName VersePackageName) const;
 #if WITH_VERSE_BPVM
-	void GatherAllModuleScopedInstances(TArray<FModuleScopedInstance>& OutInstances, UClass* SubTypeOf = nullptr, FName VersePackageNameToFilterBy = NAME_None) const;
-	void GatherAllEditableClasses(TArray<UVerseClass*>& OutClasses, UClass* SubTypeOf = nullptr, FName VersePackageNameToFilterBy = NAME_None) const;
+	AUTORTFM_DISABLE void GatherAllModuleScopedInstances(TArray<FModuleScopedInstance>& OutInstances, UClass* SubTypeOf = nullptr, FName VersePackageNameToFilterBy = NAME_None) const;
+	AUTORTFM_DISABLE void GatherAllEditableClasses(TArray<UVerseClass*>& OutClasses, UClass* SubTypeOf = nullptr, FName VersePackageNameToFilterBy = NAME_None) const;
 #endif
 #endif
 
@@ -173,8 +174,11 @@ struct FCompiledPackageRegistry : FGCObject
 
 private:
 
-	struct FCompiledPackage
+	struct AUTORTFM_DISABLE FCompiledPackage
 	{
+		FCompiledPackage();
+		~FCompiledPackage();
+
 		void Register(UObject* Object);
 		void ReleaseGeneratedTypes(FName VersePackageName);
 #if WITH_EDITORONLY_DATA && WITH_VERSE_BPVM
@@ -238,7 +242,7 @@ private:
 		TArray<FName> PersistentExternalWriteWeakMaps;
 	};
 
-	void Register(FName VersePackageName, FCompiledPackage& CompiledPackage, UObject* GeneratedType);
+	AUTORTFM_DISABLE void Register(FName VersePackageName, FCompiledPackage& CompiledPackage, UObject* GeneratedType);
 
 	// FAssetsPackage encapsulates the data generated from the asset reflection process of a package. This data is stored also in UVerseDigest on cook
 	struct FAssetsPackage

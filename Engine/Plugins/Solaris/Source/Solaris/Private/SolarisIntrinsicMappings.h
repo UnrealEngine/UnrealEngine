@@ -11,7 +11,7 @@ namespace uLang { class CSemanticProgram; class CFunction; class CTypeBase; }
 
 namespace SolarisIntrinsicMappings
 {
-	struct FSemanticFunctionMap
+	struct AUTORTFM_DISABLE FSemanticFunctionMap
 	{
 		TMap<const uLang::CFunction*, UFunction*> DefaultFunctionMap;
 		TMap<const uLang::CFunction*, UFunction*> ArrayFunctionMap;
@@ -20,6 +20,6 @@ namespace SolarisIntrinsicMappings
 		UFunction* LookupSemanticUnrealFunction(const uLang::CFunction* SemanticFunction, const uLang::CTypeBase* ContextType) const;
 	};
 
-	FSemanticFunctionMap MakeSemanticToUnrealFunctionMap(const uLang::CSemanticProgram& Program);
+	AUTORTFM_DISABLE FSemanticFunctionMap MakeSemanticToUnrealFunctionMap(const uLang::CSemanticProgram& Program);
 }
 #endif // WITH_VERSE_BPVM

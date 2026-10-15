@@ -46,16 +46,16 @@ struct FSolBuildResults : TSharedFromThis<FSolBuildResults>
 	}
 
 #if WITH_VERSE_COMPILER
-	TSharedRef<ISolarisIdeDiagnostics> MakeBuildDiagnostics();
-	TSharedRef<ISolarisIdeDiagnostics> MakeBuildAssetDiagnostics(bool bIsBuildRetry);
-	TSharedRef<ISolarisIdeDiagnostics> MakeBuildDiagnosticsLogOnly();
-	TSharedRef<ISolarisIdeDiagnostics> MakeBuildDiagnosticsLogAsSuccess();
-	void HandleBuildDiagnostic(const FSolDiagnostic& Diagnostic);
-	void HandleBuildStatistic(const uLang::SBuildEventInfo& EventInfo);
-	void HandleBuildAssetsDiagnostic(const FSolDiagnostic& Diagnostic);
-	void HandleBuildFallbackDiagnostic(const FSolDiagnostic& Diagnostic);
-	void HandleBuildDiagnosticLogOnly(const FSolDiagnostic& Diagnostic);
-	void HandleBuildDiagnosticLogAsSuccess(const FSolDiagnostic& Diagnostic);
+	AUTORTFM_DISABLE TSharedRef<ISolarisIdeDiagnostics> MakeBuildDiagnostics();
+	AUTORTFM_DISABLE TSharedRef<ISolarisIdeDiagnostics> MakeBuildAssetDiagnostics(bool bIsBuildRetry);
+	AUTORTFM_DISABLE TSharedRef<ISolarisIdeDiagnostics> MakeBuildDiagnosticsLogOnly();
+	AUTORTFM_DISABLE TSharedRef<ISolarisIdeDiagnostics> MakeBuildDiagnosticsLogAsSuccess();
+	AUTORTFM_DISABLE void HandleBuildDiagnostic(const FSolDiagnostic& Diagnostic);
+	AUTORTFM_DISABLE void HandleBuildStatistic(const uLang::SBuildEventInfo& EventInfo);
+	AUTORTFM_DISABLE void HandleBuildAssetsDiagnostic(const FSolDiagnostic& Diagnostic);
+	AUTORTFM_DISABLE void HandleBuildFallbackDiagnostic(const FSolDiagnostic& Diagnostic);
+	AUTORTFM_DISABLE void HandleBuildDiagnosticLogOnly(const FSolDiagnostic& Diagnostic);
+	AUTORTFM_DISABLE void HandleBuildDiagnosticLogAsSuccess(const FSolDiagnostic& Diagnostic);
 #endif // WITH_VERSE_COMPILER
 
 	// Does not contain any status diagnostics for dynamic-linking. See the Runtime object for that information.

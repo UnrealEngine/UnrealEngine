@@ -53,5 +53,7 @@ public class VerseVMCodeGen : ModuleRules
 		}
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+
+		AutoRTFM.DefaultMode = AutoRTFMMode.Disabled;
 	}
 }

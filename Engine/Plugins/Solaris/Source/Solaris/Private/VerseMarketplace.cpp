@@ -597,7 +597,7 @@ private:
 #endif
 };
 
-void WriteMarketplaceEntitlementsToFile(
+AUTORTFM_DISABLE void WriteMarketplaceEntitlementsToFile(
 	const FString& DLCName,
 	const ::TMap<FUtf8String, ::TArray<Verse::Marketplace::FEntitlement>>& Entitlements,
 	const FString& EntitlementsFileName,

@@ -3351,7 +3351,7 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 	return TOptional<TSharedRef<ISolIdeSourceProject>>(MakeShared<FSolIdeSourceProject>(SourceProject));
 }
 
-static uLang::TSRef<uLang::CSourceDataSnippet> MakeDigestSnippet(const uLang::CUTF8String& VersePath, const FString& ProjectName, const TArray<uint8>& DigestCode, const FName VersePackageName)
+AUTORTFM_DISABLE static uLang::TSRef<uLang::CSourceDataSnippet> MakeDigestSnippet(const uLang::CUTF8String& VersePath, const FString& ProjectName, const TArray<uint8>& DigestCode, const FName VersePackageName)
 {
 	uLang::CUTF8String DigestCodeString(DigestCode.Num(), [&DigestCode](uLang::UTF8Char* Memory)
 		{

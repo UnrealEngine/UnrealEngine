@@ -8,5 +8,5 @@ namespace uLang { struct SGlitch; }
 
 namespace SolBuildDiagnosticUtils
 {
-	FSolDiagnostic MakeSolDiagnosticFromGlitch(const uLang::SGlitch& Glitch);
+	AUTORTFM_DISABLE FSolDiagnostic MakeSolDiagnosticFromGlitch(const uLang::SGlitch& Glitch);
 }

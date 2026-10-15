@@ -15,7 +15,7 @@ namespace CmdRunner
 {
 
 // Filter to find out what function should be triggered
-class CVerseScriptVstFilter : public uLang::IPostVstFilter, public LoggableObject
+class AUTORTFM_DISABLE CVerseScriptVstFilter : public uLang::IPostVstFilter, public LoggableObject
 {
 public:
     CVerseScriptVstFilter(bool bPrintVst, LoggableObject::TLogFunction LogFunction)
