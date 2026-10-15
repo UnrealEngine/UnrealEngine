@@ -20,3 +20,9 @@ public:
 };
 
 UE::Cook::ICookOnTheFlyServerConnection* MakeCookOnTheFlyServerConnection(TUniquePtr<ICookOnTheFlyServerTransport> InTransport, const FString& InHost);
+
+/**
+ * Disconnects every live server connection. The module binds this to FCoreDelegates::OnEnginePreExit on the game
+ * thread, because connections are created and destroyed on worker threads and must not touch engine delegates.
+ */
+void DisconnectAllCookOnTheFlyServerConnections();

@@ -7,6 +7,7 @@
 #include "GenericPlatform/GenericPlatformHostCommunication.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
 
 DEFINE_LOG_CATEGORY(LogCookOnTheFly);
 
@@ -19,10 +20,17 @@ public:
 	// IModuleInterface interface
 	//
 
-	virtual void StartupModule( ) override { }
+	virtual void StartupModule( ) override
+	{
+		// Bound once here, on the game thread. Connections themselves may be created on worker threads.
+		PreExitHandle = FCoreDelegates::OnEnginePreExit.AddStatic(&DisconnectAllCookOnTheFlyServerConnections);
+	}
 
-	virtual void ShutdownModule( ) override { }
-	
+	virtual void ShutdownModule( ) override
+	{
+		FCoreDelegates::OnEnginePreExit.Remove(PreExitHandle);
+	}
+
 	virtual bool SupportsDynamicReloading( ) override { return false; }
 
 	//
@@ -41,6 +49,8 @@ public:
 	}
 
 private:
+	FDelegateHandle PreExitHandle;
+
 	TUniquePtr<ICookOnTheFlyServerTransport> CreateTransportForHostAddress(const FString& HostIp)
 	{
 		if (HostIp.StartsWith(TEXT("tcp://")))

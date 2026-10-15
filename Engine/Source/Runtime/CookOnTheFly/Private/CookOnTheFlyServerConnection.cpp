@@ -16,9 +16,54 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogCotfServerConnection, Log, All);
 
+class FCookOnTheFlyServerConnection;
+
+namespace UE::Cook::Private
+{
+
+/** Live connections, so engine pre-exit can disconnect them from the game thread. */
+class FConnectionRegistry
+{
+public:
+	static FConnectionRegistry& Get()
+	{
+		static FConnectionRegistry Instance;
+		return Instance;
+	}
+
+	/** Returns false when pre-exit has already disconnected every connection, so the caller must disconnect this one itself. */
+	bool Add(FCookOnTheFlyServerConnection* InConnection)
+	{
+		FScopeLock Lock(&ConnectionsLock);
+		if (bPreExitDisconnected)
+		{
+			return false;
+		}
+		Connections.Add(InConnection);
+		return true;
+	}
+
+	void Remove(FCookOnTheFlyServerConnection* InConnection)
+	{
+		FScopeLock Lock(&ConnectionsLock);
+		Connections.Remove(InConnection);
+	}
+
+	void DisconnectAll();
+
+private:
+	FCriticalSection ConnectionsLock;
+	TArray<FCookOnTheFlyServerConnection*> Connections;
+	bool bPreExitDisconnected = false;
+};
+
+}
+
 class FCookOnTheFlyServerConnection final
 	: public UE::Cook::ICookOnTheFlyServerConnection
 {
+	friend class UE::Cook::Private::FConnectionRegistry;
+
 public:
 	FCookOnTheFlyServerConnection(TUniquePtr<ICookOnTheFlyServerTransport> InTransport, const FString& InHost)
 		: Transport(MoveTemp(InTransport))
@@ -83,8 +128,6 @@ public:
 			ZenHostNames.Add(ZenHostName);
 		}
 
-		FCoreDelegates::OnEnginePreExit.AddRaw(this, &FCookOnTheFlyServerConnection::OnEnginePreExit);
-
 		Thread = MakeUnique<FThread>(
 			TEXT("CotfServerConnection"),
 			[this]()
@@ -96,11 +139,19 @@ public:
 				SingleThreadedTickFunction();
 			},
 			8 * 1024);
+
+		// Registered once the thread exists, so a pre-exit disconnect never reaches a connection without one. The ODSC thread
+		// creates and destroys connections while the game thread may be broadcasting OnEnginePreExit, which is a data race if
+		// each connection binds that delegate itself.
+		if (!UE::Cook::Private::FConnectionRegistry::Get().Add(this))
+		{
+			Disconnect();
+		}
 	}
 
 	~FCookOnTheFlyServerConnection()
 	{
-		FCoreDelegates::OnEnginePreExit.RemoveAll(this);
+		UE::Cook::Private::FConnectionRegistry::Get().Remove(this);
 		Disconnect();
 	}
 
@@ -362,11 +413,6 @@ private:
 		return nullptr;
 	}
 
-	void OnEnginePreExit()
-	{
-		Disconnect();
-	}
-
 	FCriticalSection TransportCritical;
 	TUniquePtr<ICookOnTheFlyServerTransport> Transport;
 	FString Host;
@@ -383,6 +429,24 @@ private:
 	TMap<uint32, TUniquePtr<FPendingRequest>> PendingRequests;
 	TAtomic<uint32> NextCorrelationId { 1 };
 };
+
+void UE::Cook::Private::FConnectionRegistry::DisconnectAll()
+{
+	// Held across the disconnects so a worker destroying a connection waits here instead of freeing it under us.
+	// A connection's destructor removes itself first, so it waits here and its own Disconnect is then a no-op.
+	// Connections added after this point disconnect themselves, see Add.
+	FScopeLock Lock(&ConnectionsLock);
+	bPreExitDisconnected = true;
+	for (FCookOnTheFlyServerConnection* Connection : Connections)
+	{
+		Connection->Disconnect();
+	}
+}
+
+void DisconnectAllCookOnTheFlyServerConnections()
+{
+	UE::Cook::Private::FConnectionRegistry::Get().DisconnectAll();
+}
 
 UE::Cook::ICookOnTheFlyServerConnection* MakeCookOnTheFlyServerConnection(TUniquePtr<ICookOnTheFlyServerTransport> InTransport, const FString& InHost)
 {
