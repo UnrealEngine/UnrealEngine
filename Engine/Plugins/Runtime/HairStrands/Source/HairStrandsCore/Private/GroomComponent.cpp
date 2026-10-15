@@ -3071,7 +3071,16 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 		// * Physics simulation
 		// * RBF deformation.
 		// Therefore, even if simulation is disabled, we need to run partially the update if the binding system is enabled (skin deformation + RBF correction)
-		const bool bNeedGuides = (GroupData.Guides.HasValidData() && (bHasNeedSimulation[GroupIt] || bHasNeedGlobalDeformation[GroupIt] || bHasNeedDeformation[GroupIt])) || HairGroupInstance->HairGroupPublicData->bIsSimulationCacheEnable;
+		bool bNeedGuides = (GroupData.Guides.HasValidData() && (bHasNeedSimulation[GroupIt] || bHasNeedGlobalDeformation[GroupIt] || bHasNeedDeformation[GroupIt])) || HairGroupInstance->HairGroupPublicData->bIsSimulationCacheEnable;
+
+		// Asset settings can be changed without a rebuild (e.g. BP setters, scripted in-place edits), leaving interpolation data stripped
+		const bool bHasInterpolationData = (GroupData.Strands.InterpolationBulkData.Header.Flags & FHairStrandsInterpolationBulkData::DataFlags_HasData) != 0;
+		if (bNeedGuides && bNeedStrandsData && GroupData.Strands.HasValidData() && !bHasInterpolationData)
+		{
+			UE_LOGF(LogHairStrands, Warning, "[Groom] %ls - Group %d requires guides but its interpolation data were not built. Simulation/deformation are disabled until the asset is rebuilt.", *GroomAsset->GetPathName(), GroupIt);
+			bNeedGuides = false;
+		}
+
 		if (bNeedGuides)
 		{
 			if (LocalBindingAsset)

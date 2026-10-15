@@ -1725,6 +1725,10 @@ static bool IsStrandsInterpolationAttributes(const FName PropertyName)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairSolverSettings, EnableSimulation)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairSolverSettings, bEnableDeformation)
 
+		// Whole-array assignment (e.g. Python/BP SetEditorProperty) only reports the outer member name
+		|| PropertyName == UGroomAsset::GetHairGroupsPhysicsMemberName()
+		|| PropertyName == UGroomAsset::GetHairGroupsInterpolationMemberName()
+
 		// Decimation control needs to force a rebuild
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairLODSettings, CurveDecimation)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(FHairLODSettings, VertexDecimation)
