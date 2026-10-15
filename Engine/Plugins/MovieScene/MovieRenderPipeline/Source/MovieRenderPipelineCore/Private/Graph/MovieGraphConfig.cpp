@@ -1235,6 +1235,155 @@ TArray<UMovieGraphNode*> UMovieGraphConfig::GetAllNodes() const
 	return ObjectPtrDecay(AllNodes);
 }
 
+FString UMovieGraphConfig::GetGraphTopology(const bool bIncludeNodeTitles) const
+{
+	TSet<const UMovieGraphNode*> NodesConnectedToOutput;
+	TArray<const UMovieGraphNode*> NodesToVisit;
+	if (OutputNode)
+	{
+		NodesToVisit.Add(OutputNode.Get());
+	}
+
+	while (!NodesToVisit.IsEmpty())
+	{
+		const UMovieGraphNode* Node = NodesToVisit.Pop();
+		if (!Node || NodesConnectedToOutput.Contains(Node))
+		{
+			continue;
+		}
+
+		NodesConnectedToOutput.Add(Node);
+		for (const UMovieGraphPin* InputPin : Node->GetInputPins())
+		{
+			if (!InputPin)
+			{
+				continue;
+			}
+
+			for (const UMovieGraphNode* ConnectedNode : InputPin->GetConnectedNodes())
+			{
+				if (ConnectedNode)
+				{
+					NodesToVisit.Add(ConnectedNode);
+				}
+			}
+		}
+	}
+
+	const auto FormatNodeLabel = [bIncludeNodeTitles](const UMovieGraphNode* Node)
+	{
+		if (bIncludeNodeTitles)
+		{
+#if WITH_EDITOR
+			return FString::Printf(TEXT("[%s] {%s}"), *Node->GetNodeTitle().ToString(), *Node->GetName());
+#endif
+		}
+
+		return FString::Printf(TEXT("{%s}"), *Node->GetName());
+	};
+
+	const auto FormatPinLabel = [](const UMovieGraphPin* Pin)
+	{
+		return Pin->Properties.Label.IsNone()
+			? FString(TEXT("(default)"))
+			: Pin->Properties.Label.ToString();
+	};
+
+	const auto FormatPin = [&FormatNodeLabel, &FormatPinLabel](const UMovieGraphPin* Pin, const bool bIsInput)
+	{
+		const FString Label = FormatPinLabel(Pin);
+		TArray<FString> Connections;
+		for (const UMovieGraphPin* ConnectedPin : Pin->GetAllConnectedPins())
+		{
+			if (!ConnectedPin || !ConnectedPin->Node)
+			{
+				continue;
+			}
+
+			const UMovieGraphNode* ConnectedNode = ConnectedPin->Node.Get();
+			Connections.Add(FString::Printf(
+				TEXT("%s.%s"),
+				*FormatNodeLabel(ConnectedNode),
+				*FormatPinLabel(ConnectedPin)));
+		}
+
+		return FString::Printf(
+			TEXT("    %s %s %s"),
+			*Label,
+			bIsInput ? TEXT("<-") : TEXT("->"),
+			Connections.IsEmpty() ? TEXT("unconnected") : *FString::Join(Connections, TEXT(", ")));
+	};
+
+	TArray<UMovieGraphNode*> NodesToList;
+	if (InputNode)
+	{
+		NodesToList.AddUnique(InputNode.Get());
+	}
+
+	for (const TObjectPtr<UMovieGraphNode>& Node : AllNodes)
+	{
+		if (Node)
+		{
+			NodesToList.AddUnique(Node.Get());
+		}
+	}
+
+	if (OutputNode)
+	{
+		NodesToList.AddUnique(OutputNode.Get());
+	}
+
+	TArray<FString> BranchNames;
+	for (const FName& BranchName : GetBranchNames())
+	{
+		BranchNames.Add(BranchName.ToString());
+	}
+
+	TArray<FString> Lines;
+	Lines.Add(FString::Printf(TEXT("Graph: %s"), *GetPathName()));
+	Lines.Add(FString::Printf(TEXT("Branches: %s"), *FString::Join(BranchNames, TEXT(", "))));
+	Lines.Add(TEXT(""));
+
+	for (const UMovieGraphNode* Node : NodesToList)
+	{
+		Lines.Add(FString::Printf(
+			TEXT("%s (%s)%s"),
+			*FormatNodeLabel(Node),
+			*Node->GetClass()->GetPathName(),
+			NodesConnectedToOutput.Contains(Node) ? TEXT("") : TEXT(" [DISCONNECTED FROM OUTPUT]")));
+
+		const TArray<UMovieGraphPin*>& InputPins = Node->GetInputPins();
+		if (!InputPins.IsEmpty())
+		{
+			Lines.Add(TEXT("  Inputs:"));
+			for (const UMovieGraphPin* Pin : InputPins)
+			{
+				if (Pin)
+				{
+					Lines.Add(FormatPin(Pin, /*bIsInput=*/ true));
+				}
+			}
+		}
+
+		const TArray<UMovieGraphPin*>& OutputPins = Node->GetOutputPins();
+		if (!OutputPins.IsEmpty())
+		{
+			Lines.Add(TEXT("  Outputs:"));
+			for (const UMovieGraphPin* Pin : OutputPins)
+			{
+				if (Pin)
+				{
+					Lines.Add(FormatPin(Pin, /*bIsInput=*/ false));
+				}
+			}
+		}
+
+		Lines.Add(TEXT(""));
+	}
+
+	return FString::Join(Lines, TEXT("\n"));
+}
+
 template<typename RetType, typename ArrType>
 RetType* UMovieGraphConfig::AddMember(TArray<TObjectPtr<ArrType>>& InMemberArray, const FName& InBaseName)
 {

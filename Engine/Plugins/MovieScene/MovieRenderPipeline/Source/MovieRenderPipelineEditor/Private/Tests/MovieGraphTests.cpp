@@ -11,6 +11,7 @@
 #include "Graph/Nodes/MovieGraphBranchNode.h"
 #include "Graph/Nodes/MovieGraphCollectionNode.h"
 #include "Graph/Nodes/MovieGraphDeferredPassNode.h"
+#include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 #include "Graph/Nodes/MovieGraphInputNode.h"
 #include "Graph/Nodes/MovieGraphModifierNode.h"
 #include "Graph/Nodes/MovieGraphOutputNode.h"
@@ -18,6 +19,7 @@
 #include "Graph/Nodes/MovieGraphSetCVarValueNode.h"
 #include "Graph/Nodes/MovieGraphSubgraphNode.h"
 #include "Graph/Nodes/MovieGraphVariableNode.h"
+#include "Graph/Nodes/MovieGraphWarmUpSettingNode.h"
 
 #include "Algo/AllOf.h"
 #include "Algo/RemoveIf.h"
@@ -1796,6 +1798,80 @@ namespace UE::MovieGraph::Private::Tests
 			TestTrue(TEXT("Reserved enum display names leave all values unchanged"), SelectNode->GetOptions() == OriginalOptions);
 			TestTrue(TEXT("Reserved enum display names leave all pins unchanged"), SelectNode->GetInputPins() == OriginalPins);
 		}
+
+		return true;
+	}
+
+	/**
+	* 1) Connect a Global Output Settings node to the Globals output, and leave a Warm Up node disconnected
+	* 2) Verify the topology lists the graph, its branches, the Inputs and Outputs nodes, and both nodes
+	* 3) Verify only the disconnected node is marked as disconnected, and the Globals pin lists its connection
+	*/
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGraphTopologyTest, "VirtualProduction.MovieGraph.GraphTopologyTest", (EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter));
+	bool FGraphTopologyTest::RunTest(const FString& Parameters)
+	{
+		SetupTest(this);
+
+		UMovieGraphConfig* GraphConfig = CreateNewMovieGraphConfig("GraphTopologyTest");
+		if (!GraphConfig)
+		{
+			AddError(TEXT("Unable to create the graph config."));
+			return false;
+		}
+
+		UMovieGraphNode* ConnectedNode = GraphConfig->ConstructRuntimeNode<UMovieGraphGlobalOutputSettingNode>();
+		UMovieGraphNode* DisconnectedNode = GraphConfig->ConstructRuntimeNode<UMovieGraphWarmUpSettingNode>();
+		if (!ConnectedNode || !DisconnectedNode)
+		{
+			AddError(TEXT("Unable to create the nodes."));
+			return false;
+		}
+
+		GraphConfig->AddLabeledEdge(ConnectedNode, FName(), GraphConfig->GetOutputNode(), "Globals");
+
+		const FString Topology = GraphConfig->GetGraphTopology();
+		TArray<FString> Lines;
+		Topology.ParseIntoArrayLines(Lines, /*bCullEmpty=*/ false);
+
+		const auto FindNodeLine = [&Lines](const UMovieGraphNode* InNode) -> const FString*
+		{
+			const FString ObjectNameToken = FString::Printf(TEXT("{%s}"), *InNode->GetName());
+			return Lines.FindByPredicate([&ObjectNameToken](const FString& Line)
+			{
+				return Line.StartsWith(TEXT("[")) && Line.Contains(ObjectNameToken);
+			});
+		};
+
+		TestTrue(TEXT("Topology starts with the graph path"), Topology.StartsWith(FString::Printf(TEXT("Graph: %s"), *GraphConfig->GetPathName())));
+		TestTrue(TEXT("Topology lists the branches"), Lines.Contains(TEXT("Branches: Globals")));
+		TestNotNull(TEXT("Topology lists the Inputs node"), FindNodeLine(GraphConfig->GetInputNode()));
+
+		const FString* OutputNodeLine = FindNodeLine(GraphConfig->GetOutputNode());
+		const FString* ConnectedNodeLine = FindNodeLine(ConnectedNode);
+		const FString* DisconnectedNodeLine = FindNodeLine(DisconnectedNode);
+		if (!OutputNodeLine || !ConnectedNodeLine || !DisconnectedNodeLine)
+		{
+			AddError(FString::Printf(TEXT("Topology is missing a node:\n%s"), *Topology));
+			return false;
+		}
+
+		TestFalse(TEXT("Outputs node is not marked as disconnected"), OutputNodeLine->Contains(TEXT("[DISCONNECTED FROM OUTPUT]")));
+		TestFalse(TEXT("Connected node is not marked as disconnected"), ConnectedNodeLine->Contains(TEXT("[DISCONNECTED FROM OUTPUT]")));
+		TestTrue(TEXT("Disconnected node is marked as disconnected"), DisconnectedNodeLine->Contains(TEXT("[DISCONNECTED FROM OUTPUT]")));
+		TestTrue(TEXT("Node line includes the node's class"), ConnectedNodeLine->Contains(UMovieGraphGlobalOutputSettingNode::StaticClass()->GetPathName()));
+
+		const FString ExpectedGlobalsPinLine = FString::Printf(TEXT("    Globals <- [%s] {%s}.(default)"),
+			*ConnectedNode->GetNodeTitle().ToString(), *ConnectedNode->GetName());
+		TestTrue(TEXT("Globals pin lists its connection"), Lines.Contains(ExpectedGlobalsPinLine));
+
+		FString ExpectedTopologyWithoutTitles = Topology;
+		for (const UMovieGraphNode* Node : { GraphConfig->GetInputNode(), GraphConfig->GetOutputNode(), ConnectedNode, DisconnectedNode })
+		{
+			const FString TitlePrefix = FString::Printf(TEXT("[%s] "), *Node->GetNodeTitle().ToString());
+			ExpectedTopologyWithoutTitles.ReplaceInline(*TitlePrefix, TEXT(""), ESearchCase::CaseSensitive);
+		}
+		TestEqual(TEXT("Omitting node titles preserves all other topology information"),
+			GraphConfig->GetGraphTopology(/*bIncludeNodeTitles=*/ false), ExpectedTopologyWithoutTitles);
 
 		return true;
 	}

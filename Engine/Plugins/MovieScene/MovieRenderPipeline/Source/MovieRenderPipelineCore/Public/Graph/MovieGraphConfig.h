@@ -834,6 +834,24 @@ public:
 	 */
 	const TArray<TObjectPtr<UMovieGraphNode>>& GetNodes() const { return AllNodes; }
 
+	/**
+	 * Gets a text snapshot of the whole graph, including the Inputs and Outputs nodes and any nodes that are disconnected
+	 * from the Outputs node. Mostly intended for AI models to consume; scripts that need to act on individual nodes should
+	 * use GetAllNodes(), GetInputNode() and GetOutputNode() instead.
+	 *
+	 * The snapshot starts with the graph path and its branch names. Each node follows as a line in the form
+	 * "[Display Name] {ObjectName} (ClassPath)", with " [DISCONNECTED FROM OUTPUT]" appended if the node cannot be reached
+	 * by traversing upstream from the Outputs node. Below each node are its input and output pins and the
+	 * "[Display Name] {ObjectName}.PinLabel" endpoints they connect to. Unnamed pins are shown as "(default)".
+	 *
+	 * Display names are included only in editor builds when bIncludeNodeTitles is true. Otherwise, the "[Display Name] "
+	 * prefix is omitted from both node lines and connected endpoints. All other topology information is available at runtime.
+	 *
+	 * The ObjectName can be passed to unreal.find_object(graph, object_name) to get the node from Python.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	UE_API FString GetGraphTopology(const bool bIncludeNodeTitles = true) const;
+
 	/** Returns an array of the branch names for the OutputNode on this Graph. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	UE_API TArray<FName> GetBranchNames() const;
