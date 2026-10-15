@@ -35,11 +35,9 @@
 
 #if WITH_EDITOR
 #include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/IAssetRegistry.h"
+#include "AssetScriptingUtils.h"
 #include "Editor.h"
-#include "Editor/AssetReferenceFilter.h"
 #include "Editor/EditorEngine.h"
-#include "IAssetTools.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSectionExtensions)
@@ -744,17 +742,17 @@ void UMovieSceneSectionExtensions::SetSkeletalAnimation(UMovieSceneSkeletalAnima
 		ObjectPath += AssetName;
 	}
 #if WITH_EDITOR
-	if (!IAssetTools::Get().IsObjectPathAllowed(ObjectPath))
+	// Reject a hidden asset from its registry entry, so it is never loaded into memory.
+	switch (AssetScriptingUtils::GetAssetAccess(FSoftObjectPath(ObjectPath), /* bRequireWritable */ false))
 	{
+	case AssetScriptingUtils::EAssetAccess::PathNotAllowed:
 		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("Animation asset path is not allowed in this editor"));
 		return;
-	}
-	// Reject a hidden asset from its registry entry, so it is never loaded into memory.
-	const FAssetData RegisteredAnimation = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
-	if (RegisteredAnimation.IsValid() && !IAssetTools::Get().IsAssetVisible(RegisteredAnimation))
-	{
+	case AssetScriptingUtils::EAssetAccess::NotVisible:
 		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The animation asset is not visible in this editor"));
 		return;
+	default:
+		break;
 	}
 #endif
 	UAnimSequenceBase* Animation = LoadObject<UAnimSequenceBase>(nullptr, *ObjectPath);
@@ -772,11 +770,8 @@ void UMovieSceneSectionExtensions::SetSkeletalAnimation(UMovieSceneSkeletalAnima
 #if WITH_EDITOR
 	if (GEditor && Section->GetTypedOuter<UMovieSceneSequence>())
 	{
-		FAssetReferenceFilterContext Context;
-		Context.AddReferencingAsset(Section->GetTypedOuter<UMovieSceneSequence>());
-		const TSharedPtr<IAssetReferenceFilter> ReferenceFilter = GEditor->MakeAssetReferenceFilter(Context);
 		FText FailureReason;
-		if (ReferenceFilter && !ReferenceFilter->PassesFilter(FAssetData(Animation), &FailureReason))
+		if (!AssetScriptingUtils::PassesAssetReferenceFilter(Section->GetTypedOuter<UMovieSceneSequence>(), FAssetData(Animation), &FailureReason))
 		{
 			UE::SequencerScripting::RaiseScriptingChannelError(FailureReason.IsEmpty() ? TEXT("Animation asset reference is not allowed") : FailureReason.ToString());
 			return;

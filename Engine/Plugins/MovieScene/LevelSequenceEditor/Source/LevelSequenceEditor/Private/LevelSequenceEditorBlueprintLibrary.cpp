@@ -15,6 +15,7 @@
 #include "LevelSequenceEditorScriptingAccess.h"
 #include "Factories/LevelSequenceFactoryNew.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetScriptingUtils.h"
 #include "IAssetTools.h"
 #include "PackageTools.h"
 #include "Math/UnrealMathUtility.h"
@@ -98,8 +99,7 @@ ULevelSequence* ULevelSequenceEditorBlueprintLibrary::CreateLevelSequence(const 
 	}
 	const FString ObjectPath = FString::Printf(TEXT("%s.%s"), *PackageName, *AssetName);
 	IAssetTools& AssetTools = IAssetTools::Get();
-	if (!AssetTools.AllPassWritableFolderFilter({ PackageName }) || !AssetTools.IsObjectPathAllowed(ObjectPath)
-		|| !AssetTools.GetFolderPermissionList()->PassesStartsWithFilter(FPackageName::GetLongPackagePath(PackageName)))
+	if (AssetScriptingUtils::GetNewAssetAccess(ObjectPath) != AssetScriptingUtils::EAssetAccess::Allowed)
 	{
 		RaiseScriptingError(FString::Printf(TEXT("Asset path '%s' is not writable in this editor"), *PackageName));
 		return nullptr;

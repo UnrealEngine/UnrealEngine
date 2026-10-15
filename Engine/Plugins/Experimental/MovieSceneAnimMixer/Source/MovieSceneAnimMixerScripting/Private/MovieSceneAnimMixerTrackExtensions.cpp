@@ -4,8 +4,7 @@
 #include "MovieSceneAnimMixerScriptingPermissions.h"
 #include "Animation/AnimSequenceBase.h"
 #include "AssetRegistry/AssetData.h"
-#include "Editor.h"
-#include "Editor/AssetReferenceFilter.h"
+#include "AssetScriptingUtils.h"
 #include "Editor/EditorEngine.h"
 #include "IAssetTools.h"
 #include "MovieScene.h"
@@ -178,17 +177,11 @@ UMovieSceneSection* UMovieSceneAnimMixerTrackExtensions::AddAnimation(UMovieScen
 			RaiseScriptError(TEXT("The animation asset is not visible in this editor"));
 			return nullptr;
 		}
-		if (GEditor)
+		FText FailureReason;
+		if (!AssetScriptingUtils::PassesAssetReferenceFilter(Sequence, AnimationData, &FailureReason))
 		{
-			FAssetReferenceFilterContext Context;
-			Context.AddReferencingAsset(Sequence);
-			const TSharedPtr<IAssetReferenceFilter> Filter = GEditor->MakeAssetReferenceFilter(Context);
-			FText FailureReason;
-			if (Filter.IsValid() && !Filter->PassesFilter(AnimationData, &FailureReason))
-			{
-				RaiseScriptError(FString::Printf(TEXT("The animation asset cannot be referenced by this sequence: %s"), *FailureReason.ToString()));
-				return nullptr;
-			}
+			RaiseScriptError(FString::Printf(TEXT("The animation asset cannot be referenced by this sequence: %s"), *FailureReason.ToString()));
+			return nullptr;
 		}
 	}
 

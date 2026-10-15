@@ -26,6 +26,7 @@ public class AssetTools : ModuleRules
 			new string[] {
 				"UnrealEd",
 				"BlueprintGraph",
+				"ContentBrowserData",
 				"AssetDefinition",
 				"Engine",
                 "InputCore",

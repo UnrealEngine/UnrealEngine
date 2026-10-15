@@ -2,8 +2,7 @@
 
 #include "LevelSequenceEditorScriptingAccess.h"
 
-#include "AssetRegistry/AssetData.h"
-#include "IAssetTools.h"
+#include "AssetScriptingUtils.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
@@ -51,11 +50,7 @@ namespace UE::LevelSequenceEditor::Private
 		}
 		if (OwningAsset)
 		{
-			// Visibility and writability only consult the class and package path, so registry tags are not needed.
-			const FAssetData AssetData(OwningAsset, FAssetData::ECreationFlags::SkipAssetRegistryTagsGathering);
-			IAssetTools& AssetTools = IAssetTools::Get();
-			if (!AssetTools.IsObjectPathAllowed(OwningAsset->GetPathName()) || !AssetTools.IsAssetVisible(AssetData)
-				|| (bRequireWritable && AssetTools.IsAssetReadOnly(AssetData)))
+			if (AssetScriptingUtils::GetAssetAccess(*OwningAsset, bRequireWritable) != AssetScriptingUtils::EAssetAccess::Allowed)
 			{
 				OutError = FString::Printf(TEXT("The %s is hidden or read-only in this editor"), SequenceDescription);
 				return nullptr;

@@ -4,12 +4,11 @@
 
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "ContentBrowserDataSubsystem.h"
+#include "AssetScriptingUtils.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "EditorAssetLibrary.h"
 #include "IAssetTools.h"
-#include "IContentBrowserDataModule.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
@@ -186,20 +185,7 @@ namespace
 	// which the root/prefix/visibility checks below understand directly.
 	bool TryNormalizeVirtualPath(const FString& Path, FString& OutNormalizedPath)
 	{
-		OutNormalizedPath = Path;
-		// A stray "//" left behind by collapsing ".." can dodge a permission list's exact-prefix match.
-		FPaths::RemoveDuplicateSlashes(OutNormalizedPath);
-		// An uncollapsed ".." can hide a real mount boundary from the virtual path resolver below.
-		const bool bCollapsed = FPaths::CollapseRelativeDirectories(OutNormalizedPath);
-		if (UContentBrowserDataSubsystem* Subsystem = IContentBrowserDataModule::Get().GetSubsystem())
-		{
-			FString InternalPath;
-			if (Subsystem->TryConvertVirtualPath(OutNormalizedPath, InternalPath) == EContentBrowserPathType::Internal)
-			{
-				OutNormalizedPath = MoveTemp(InternalPath);
-			}
-		}
-		return bCollapsed;
+		return AssetScriptingUtils::TryConvertToInternalPath(Path, OutNormalizedPath);
 	}
 }
 
@@ -938,10 +924,6 @@ FString UToolsetLibrary::ResolveAssetPath(const FString& Path)
 
 FString UToolsetLibrary::ConvertToVirtualPath(const FString& Path)
 {
-	if (UContentBrowserDataSubsystem* Subsystem = IContentBrowserDataModule::Get().GetSubsystem())
-	{
-		return Subsystem->ConvertInternalPathToVirtual(FName(*Path)).ToString();
-	}
-	return Path;
+	return AssetScriptingUtils::ConvertToVirtualPath(Path);
 }
 

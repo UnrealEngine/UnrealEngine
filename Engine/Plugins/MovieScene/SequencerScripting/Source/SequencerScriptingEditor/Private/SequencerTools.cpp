@@ -1,9 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequencerTools.h"
-#include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/IAssetRegistry.h"
-#include "IAssetTools.h"
+#include "AssetScriptingUtils.h"
 #include "Interfaces/Interface_AssetUserData.h"
 #include "MovieScene.h"
 #include "UObject/Package.h"
@@ -85,9 +83,7 @@ namespace SequencerToolsPrivate
 		{
 			return true;
 		}
-		IAssetTools& AssetTools = IAssetTools::Get();
-		const FAssetData LinkedAsset = IAssetRegistry::GetChecked().GetAssetByObjectPath(LinkedPath);
-		if (!AssetTools.IsObjectPathAllowed(LinkedPath.ToString()) || (LinkedAsset.IsValid() && !AssetTools.IsAssetVisible(LinkedAsset)))
+		if (AssetScriptingUtils::GetAssetAccess(LinkedPath, /* bRequireWritable */ false) != AssetScriptingUtils::EAssetAccess::Allowed)
 		{
 			UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The link refers to an asset that is not visible in this editor"));
 			return false;

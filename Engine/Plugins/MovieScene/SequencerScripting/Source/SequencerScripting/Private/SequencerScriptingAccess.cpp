@@ -9,7 +9,7 @@
 #include "UObject/Stack.h"
 
 #if WITH_EDITOR
-#include "AssetRegistry/AssetData.h"
+#include "AssetScriptingUtils.h"
 #include "Containers/Map.h"
 #include "CoreGlobals.h"
 #include "Delegates/IDelegateInstance.h"
@@ -120,26 +120,20 @@ namespace
 
 	bool ComputeAssetAccess(const UObject& Asset, bool bRequireWritable, FString& OutError)
 	{
-		IAssetTools& AssetTools = IAssetTools::Get();
-		if (!AssetTools.IsObjectPathAllowed(Asset.GetPathName()))
+		switch (AssetScriptingUtils::GetAssetAccess(Asset, bRequireWritable))
 		{
+		case AssetScriptingUtils::EAssetAccess::PathNotAllowed:
 			OutError = TEXT("The owning asset path is not allowed in this editor");
 			return false;
-		}
-
-		// Visibility and writability only consult the class and package path, so registry tags are not needed.
-		const FAssetData AssetData(&Asset, FAssetData::ECreationFlags::SkipAssetRegistryTagsGathering);
-		if (!AssetTools.IsAssetVisible(AssetData))
-		{
+		case AssetScriptingUtils::EAssetAccess::NotVisible:
 			OutError = TEXT("The owning asset is not visible in this editor");
 			return false;
-		}
-		if (bRequireWritable && AssetTools.IsAssetReadOnly(AssetData))
-		{
+		case AssetScriptingUtils::EAssetAccess::ReadOnly:
 			OutError = TEXT("The owning asset is read-only in this editor");
 			return false;
+		default:
+			return true;
 		}
-		return true;
 	}
 }
 #endif
