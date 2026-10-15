@@ -104,7 +104,7 @@ namespace BuildGraph.Tasks
 			string workingDirectory = null;
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
 			{
-				symbolDumperExecutable = Unreal.RootDirectory + @"\Engine\Binaries\ThirdParty\DumpSyms\Win64\dump_syms.exe";
+				symbolDumperExecutable = Unreal.RootDirectory + @"\Engine\Source\ThirdParty\Breakpad\src\tools\windows\binaries\dump_syms.exe";
 				string[] symbolFileExtensions = { ".pdb", ".nss", ".nrs" };
 				symbolSourceFiles = sourceFiles.Where(x => symbolFileExtensions.Contains(x.GetExtension())).ToArray();
 				// set working dir to find our version of msdia140.dll
@@ -112,7 +112,7 @@ namespace BuildGraph.Tasks
 			}
 			else if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
 			{
-				symbolDumperExecutable = Unreal.RootDirectory + "/Engine/Binaries/ThirdParty/DumpSyms/Mac/dump_syms";
+				symbolDumperExecutable = Unreal.RootDirectory + "/Engine/Source/ThirdParty/Breakpad/src/tools/mac/binaries/dump_syms";
 				List<FileReference> files = sourceFiles.Where(x => x.HasExtension(".dSYM")).ToList();
 
 				// find any zipped bundles
@@ -131,7 +131,7 @@ namespace BuildGraph.Tasks
 			}
 			else if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Linux)
 			{
-				symbolDumperExecutable = Unreal.RootDirectory + "/Engine/Binaries/ThirdParty/DumpSyms/Linux/dump_syms";
+				symbolDumperExecutable = Unreal.RootDirectory + "/Engine/Binaries/Linux/dump_syms";
 				string[] symbolFileExtensions = { ".debug" };
 				symbolSourceFiles = sourceFiles.Where(x => symbolFileExtensions.Contains(x.GetExtension())).ToArray();
 			}
@@ -202,7 +202,7 @@ namespace BuildGraph.Tasks
 						}
 					}
 
-					dumpSymsArgs = extraOptions + "--inlines \"" + sourceFile.FullName + "\"";
+					dumpSymsArgs = extraOptions + "\"" + sourceFile.FullName + "\"";
 				}
 
 				IProcessResult result = CommandUtils.Run(symbolDumperExeForFile, dumpSymsArgs, null, CommandUtils.ERunOptions.AppMustExist, null, FilterSpew, null, workingDirectory);
@@ -229,16 +229,13 @@ namespace BuildGraph.Tasks
 								{
 									using (StreamWriter writer = new StreamWriter(symbolFileName))
 									{
-										if (ProcessSymbols(sourceFile, reader, writer) == 0)
-										{
-											throw new AutomationException("Symbol generation failed: dump_syms produced no FUNC records for {0}", sourceFile.FullName);
-										}
+										ProcessSymbols(reader, writer);
 										symbolFiles.Add(new FileReference(symbolFileName));
 									}
 								}
 							}
 						}
-						catch (Exception ex) when (ex is not AutomationException)
+						catch (Exception ex)
 						{
 							// There was a problem generating symbols with the dump_syms tool
 							throw new AutomationException($"Symbol generation failed: Error Generating Symbols for {symbolFileName}, Error: {ExceptionUtils.FormatException(ex)}");
@@ -249,8 +246,9 @@ namespace BuildGraph.Tasks
 				{
 					if (BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac && !bUseRadSym)
 					{
-						// If we fail, lets re-run with verbose logging to check for the error we are seeing
-						CommandUtils.Run(symbolDumperExecutable, "--verbose info \"" + sourceFile.FullName + "\"", null, CommandUtils.ERunOptions.AppMustExist, null, null, null, workingDirectory);
+						// If we fail, lets re-run with a verbose, -v to check for the error we are seeing
+						// -v not available on Mac
+						CommandUtils.Run(symbolDumperExecutable, "-v " + sourceFile.FullName, null, CommandUtils.ERunOptions.AppMustExist, null, null, null, workingDirectory);
 					}
 
 					// There was a problem generating symbols with the dump_syms tool
@@ -272,24 +270,15 @@ namespace BuildGraph.Tasks
 		/// <summary>
 		/// Processes the raw symbol dump
 		/// </summary>
-		/// <param name="sourceFile">The file the dump was generated from</param>
-		/// <param name="reader">The dump_syms output</param>
-		/// <param name="writer">Receives the processed symbols</param>
-		/// <returns>The number of FUNC records written</returns>
-		static int ProcessSymbols(FileReference sourceFile, StringBuilderReader reader, TextWriter writer)
+
+		static bool ProcessSymbols(StringBuilderReader reader, TextWriter writer)
 		{
 			char[] fieldSeparator = { ' ' };
 			string rootDirectory = CommandUtils.ConvertSeparators(PathSeparator.Slash, Unreal.RootDirectory.FullName).TrimEnd('/');
 
-			int funcRecordCount = 0;
 			bool bSawModule = false;
 			while (reader.ReadLine(out ReadOnlySpan<char> lineSpan))
 			{
-				if (IsDumpSymsLogLine(lineSpan))
-				{
-					Logger.LogWarning("{File}: {Text}", sourceFile, lineSpan.ToString());
-					continue;
-				}
 				if (lineSpan.Contains(" = ", StringComparison.InvariantCulture))
 				{
 					Logger.LogInformation("{Text}", lineSpan.ToString());
@@ -333,25 +322,12 @@ namespace BuildGraph.Tasks
 						}
 					}
 				}
-				else if (lineSpan.StartsWith("FUNC ", StringComparison.InvariantCulture))
-				{
-					funcRecordCount++;
-				}
 
 				writer.WriteLine(lineSpan);
 			}
 
-			return funcRecordCount;
-		}
+			return true;
 
-		/// <summary>
-		/// Whether a line is a dump_syms log message ("HH:MM:SS [LEVEL] ...") rather than a symbol record
-		/// </summary>
-		/// <param name="lineSpan">The line to check</param>
-		/// <returns>True if the line is a log message</returns>
-		static bool IsDumpSymsLogLine(ReadOnlySpan<char> lineSpan)
-		{
-			return lineSpan.Length > 9 && lineSpan[2] == ':' && lineSpan[5] == ':' && lineSpan[8] == ' ';
 		}
 
 		/// <summary>

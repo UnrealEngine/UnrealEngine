@@ -459,7 +459,7 @@
 		Engine/Source/ThirdParty/Catch2/Catch2Extras.Build.cs
 
 		<!-- debug tools -->
-		Engine/Binaries/ThirdParty/DumpSyms/Mac/dump_syms
+		Engine/Source/ThirdParty/Breakpad/src/tools/mac/binaries/dump_syms
 
 		<!-- Embree -->
 		Engine/Source/ThirdParty/Intel/Embree/Deploy/embree-4.3.3/Unix/x86_64-unknown-linux-gnu/...
@@ -514,7 +514,7 @@
 		Engine/Build/SteamDeck/...
 
 		<!-- Debug tools -->
-		Engine/Binaries/ThirdParty/DumpSyms/Linux/dump_syms
+		Engine/Binaries/Linux/dump_syms
 		Engine/Binaries/Linux/BreakpadSymbolEncoder
 
 		<!-- Virtual Production Templates -->
@@ -844,7 +844,7 @@
 	<Property Name="ExtraSignFilesLinux">
 		<!-- Linux cross build Debug tools -->
 		Engine/Binaries/Linux/AgentInterface.dll
-		Engine/Binaries/ThirdParty/DumpSyms/Win64/dump_syms.exe
+		Engine/Binaries/Linux/dump_syms.exe
 		Engine/Binaries/Linux/BreakpadSymbolEncoder.exe
 		Engine/Binaries/Linux/UnrealTraceServer
 	</Property>
@@ -857,7 +857,7 @@
 
 	<Property Name="CopyLinuxFilterWin64" Value="$(CopyLinuxFilter)">
 		<!-- Linux cross build Debug tools -->
-		Engine/Binaries/ThirdParty/DumpSyms/Win64/dump_syms.exe
+		Engine/Binaries/Linux/dump_syms.exe
 		Engine/Binaries/Linux/BreakpadSymbolEncoder.exe
 	</Property>
 
