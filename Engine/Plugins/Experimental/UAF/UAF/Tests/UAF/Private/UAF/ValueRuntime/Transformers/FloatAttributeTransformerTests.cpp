@@ -287,6 +287,50 @@ namespace UE::UAF::Tests
 
 				FloatTest.Run(SetA);
 			}
+
+			// 1.5 weight extrapolates the additive
+			// Per-value weights take a different code path for bound values, the unbound path uses the default weight
+			for (const bool bUsePerValueWeights : { false, true })
+			{
+				INFO("PerValueWeights=" << bUsePerValueWeights);
+
+				FTransformerBinaryTest<Transformers::FMakeAdditiveSpace, FFloatAnimationAttribute, EInplaceTransformationSupport::Allow> FloatTest;
+				FloatTest.AttributeName = "AttrA";
+				FloatTest.InputA.Value = 5.0f;
+				FloatTest.InputB.Value = 8.0f;
+				FloatTest.ApplyTransformer = [bUsePerValueWeights](const FValueBundleHeap& InputAValues, const FValueBundleHeap& InputBValues, FValueBundleHeap& OutputValues)
+					{
+						const_cast<FValueBundleHeap&>(InputBValues).SetValueSpace(FValueSpace(EValueSpaceType::Local, true));
+
+						const auto& TransformerMap = FValueRuntimeRegistry::Get().GetTransformerMap();
+						if (bUsePerValueWeights)
+						{
+							FValueBundleHeap PerValueWeights(InputAValues.GetNamedSet());
+							const FAttributeMappingKey WeightMappingKey = FAttributeMappingKey::MakeFromTo(FFloatAnimationAttribute::StaticStruct(), FFloatAnimationAttribute::StaticStruct());
+							PerValueWeights.GetBoundValueMaps().Add<FFloatAnimationAttribute>(WeightMappingKey)->FillWithValue(FFloatAnimationAttribute{ 1.5f });
+							Transformers::FApplyAdditiveSpace::Apply(TransformerMap, InputAValues, InputBValues, PerValueWeights, 1.5f, OutputValues);
+						}
+						else
+						{
+							Transformers::FApplyAdditiveSpace::Apply(TransformerMap, InputAValues, InputBValues, 1.5f, OutputValues);
+						}
+					};
+				FloatTest.IsExpectedResult = [&](TOptional<FFloatAnimationAttribute> Result) -> TOptional<FString>
+					{
+						if (!Result.IsSet())
+						{
+							return FString("ApplyAdditiveSpace - 1.5 weight - expected to produce a value but received none");
+						}
+						constexpr float ExpectedValue = 5.0f + (1.5f * 8.0f);
+						if (!FMath::IsNearlyEqual(Result->Value, ExpectedValue))
+						{
+							return FString::Format(TEXT("ApplyAdditiveSpace - 1.5 weight - expected {0}, received {1}"), { ExpectedValue, Result->Value });
+						}
+						return TOptional<FString>();
+					};
+
+				FloatTest.Run(SetA);
+			}
 		}
 
 		// Sanitize

@@ -1048,6 +1048,31 @@ namespace UE::UAF::Tests
 			CHECK(Result.Equals(Base, Tol));
 		}
 
+		SECTION("Weight above 1.0 extrapolates the rotation angle, translation, and scale")
+		{
+			// The linear interpolation from identity does not scale the angle exactly above 1.0, a large angle shows the difference
+			const FVQS Base = MakeVQS<T>(Samples[4]);
+			const FVecT AdditiveAxis = FVecT(1, 2, 3).GetSafeNormal();
+			const T AdditiveAngle = FMath::DegreesToRadians(T(100));
+			const FVecT AdditiveTranslation(2, -3, 4);
+			const T AdditiveScale = T(0.3);
+			const FVQS Additive(FQuatT(AdditiveAxis, AdditiveAngle), AdditiveTranslation, AdditiveScale);
+
+			const float Weights[] = { 1.5f, 3.0f };
+			for (const float Weight : Weights)
+			{
+				const FString Where = FString::Printf(TEXT("w=%.2f"), Weight);
+
+				FVQS Result;
+				Result.ApplyAdditive(Base, Additive, T(Weight));
+
+				const FQuatT ExpectedRotation = FQuatT(AdditiveAxis, AdditiveAngle * T(Weight)) * Base.GetRotation();
+				ExpectQuatRotationEqual<T>(FString::Printf(TEXT("ApplyAdditive rotation %s"), *Where), Result.GetRotation(), ExpectedRotation, Tol);
+				ExpectVectorEqual<T>(FString::Printf(TEXT("ApplyAdditive translation %s"), *Where), Result.GetTranslation(), Base.GetTranslation() + AdditiveTranslation * T(Weight), Tol);
+				ExpectScalarEqual<T>(FString::Printf(TEXT("ApplyAdditive scale %s"), *Where), Result.GetScale(), (T(1) + T(Weight) * AdditiveScale) * Base.GetScale(), Tol);
+			}
+		}
+
 		SECTION("MakeAdditive then ApplyAdditive at full weight reproduces the input")
 		{
 			// The round-trip ties the two operations together end to end.

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Math/Transform.h"
+#include "UAF/Math/QuatMath.h"
 
 #define UE_API UAF_API
 
@@ -162,6 +163,7 @@ namespace UE::UAF
 		void MakeAdditive(const TVQVTransform<T>& Base, const TVQVTransform<T>& Input);
 
 		// Applies the weighted additive input onto the base input (Result = Base + (Additive * Weight))
+		// A weight above 1.0 extrapolates
 		void ApplyAdditive(const TVQVTransform<T>& Base, const TVQVTransform<T>& Additive, T AdditiveWeight);
 
 	private:
@@ -348,7 +350,19 @@ namespace UE::UAF
 	{
 		const RegisterType AdditiveWeightV = VectorSetFloat1(AdditiveWeight);
 
-		this->Rotation = VectorNormalizeQuaternion(VectorQuaternionMultiply2(VectorLerpQuat(UE::Math::TTransform<T>::Identity.GetRotationRegister(), Additive.Rotation, AdditiveWeightV), Base.Rotation));
+		RegisterType WeightedAdditiveRotation;
+		if (AdditiveWeight > T(1))
+		{
+			// The linear interpolation from identity does not scale the rotation angle exactly above 1.0
+			// The rotation of a bone transform is normalized
+			WeightedAdditiveRotation = VectorScaleRotationAngle(Additive.Rotation, AdditiveWeight);
+		}
+		else
+		{
+			WeightedAdditiveRotation = VectorLerpQuat(UE::Math::TTransform<T>::Identity.GetRotationRegister(), Additive.Rotation, AdditiveWeightV);
+		}
+
+		this->Rotation = VectorNormalizeQuaternion(VectorQuaternionMultiply2(WeightedAdditiveRotation, Base.Rotation));
 		this->Translation = VectorAdd(FMath::Lerp<RegisterType>(VectorZero(), Additive.Translation, AdditiveWeightV), Base.Translation);
 
 		RegisterType One;
