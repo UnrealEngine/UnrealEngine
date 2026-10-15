@@ -119,6 +119,24 @@ static bool IsMaterialCacheTileResident(
 	return true;
 }
 
+void FMaterialCacheVirtualTextureAllocator::LockResidencyTiles(
+	const FVirtualTextureProducer& Producer,
+	const FVirtualTextureProducerHandle& ProducerHandle,
+	const FIntRect& TileRect,
+	int32 Level
+)
+{
+	FVirtualTextureSystem& System = FVirtualTextureSystem::Get();
+
+	for (int32 TileY = TileRect.Min.Y; TileY < TileRect.Max.Y; TileY++)
+	{
+		for (int32 TileX = TileRect.Min.X; TileX < TileRect.Max.X; TileX++)
+		{
+			System.LockTile(GetMaterialCacheLocalTile(Producer, ProducerHandle, TileX, TileY, Level));
+		}
+	}
+}
+
 void FMaterialCacheVirtualTextureAllocator::RegisterResidencyTask(
 	FMaterialCacheVirtualTextureAllocation* Allocation,
 	FMaterialCacheResidencyTask* Task
@@ -160,7 +178,7 @@ void FMaterialCacheVirtualTextureAllocator::InvalidateResidencyTasks(const FMate
 		}
 
 		// The pages are going away with the allocation
-		ForgetResidencyPin(Request);
+		ReleaseResidencyPin(Request);
 		Request.Allocation = nullptr;
 	}
 }
@@ -259,12 +277,6 @@ bool FMaterialCacheVirtualTextureAllocator::UpdateResidencyTask(FResidencyReques
 	const bool bResident = Eval.Result == EResidencyEval::Evaluated && Eval.TileCount > 0 && Eval.ResidentTileCount == Eval.TileCount;
 	if (!bResident)
 	{
-		// A pin applied against a producer that has since been swapped is already gone
-		if (Request.bPinApplied && Request.PinnedProducerHandle != Request.Allocation->ProducerHandle)
-		{
-			ForgetResidencyPin(Request);
-		}
-
 		// A pin both loads and holds, so a pinned request needs no separate tile request
 		if (Task.IsPin())
 		{
@@ -459,15 +471,7 @@ bool FMaterialCacheVirtualTextureAllocator::ApplyResidencyPin(FResidencyRequest&
 		return false;
 	}
 
-	for (int32 TileY = Eval.TileRect.Min.Y; TileY < Eval.TileRect.Max.Y; TileY++)
-	{
-		for (int32 TileX = Eval.TileRect.Min.X; TileX < Eval.TileRect.Max.X; TileX++)
-		{
-			FVirtualTextureSystem::Get().LockTile(
-				GetMaterialCacheLocalTile(*Producer, Allocation.ProducerHandle, TileX, TileY, Eval.Level)
-			);
-		}
-	}
+	LockResidencyTiles(*Producer, Allocation.ProducerHandle, Eval.TileRect, Eval.Level);
 
 	Request.PinnedProducerHandle = Allocation.ProducerHandle;
 	Request.PinnedTileRect       = Eval.TileRect;
@@ -520,6 +524,44 @@ void FMaterialCacheVirtualTextureAllocator::ForgetResidencyPin(FResidencyRequest
 	Request.PinnedLevel          = 0;
 	Request.PinnedTileCount      = 0;
 	Request.bPinApplied          = false;
+}
+
+void FMaterialCacheVirtualTextureAllocator::ReleaseResidencyPins(const FVirtualTextureProducerHandle& ProducerHandle, int32 FinestKeptLevel)
+{
+	for (FResidencyRequest& Request : ResidencyRequests)
+	{
+		if (Request.bPinApplied && Request.PinnedProducerHandle == ProducerHandle && Request.PinnedLevel < FinestKeptLevel)
+		{
+			ReleaseResidencyPin(Request);
+		}
+	}
+}
+
+void FMaterialCacheVirtualTextureAllocator::MigrateResidencyPins(
+	const FVirtualTextureProducerHandle& OldProducerHandle,
+	const FVirtualTextureProducerHandle& NewProducerHandle
+)
+{
+	FVirtualTextureSystem& System = FVirtualTextureSystem::Get();
+
+	FVirtualTextureProducer* OldProducer = System.FindProducer(OldProducerHandle);
+	FVirtualTextureProducer* NewProducer = System.FindProducer(NewProducerHandle);
+	check(OldProducer && NewProducer);
+
+	// Lock records for the new producer, the pages are found already locked
+	for (FResidencyRequest& Request : ResidencyRequests)
+	{
+		if (!Request.bPinApplied || Request.PinnedProducerHandle != OldProducerHandle)
+		{
+			continue;
+		}
+
+		LockResidencyTiles(*NewProducer, NewProducerHandle, Request.PinnedTileRect, Request.PinnedLevel);
+		Request.PinnedProducerHandle = NewProducerHandle;
+	}
+
+	// Drop the old records, no page is found under the old producer anymore so none is unlocked
+	System.ForceUnlockAllTiles(OldProducerHandle, OldProducer);
 }
 
 FMaterialCacheResidencyResult FMaterialCacheVirtualTextureAllocator::MakeResidencyResult(const FResidencyEvaluation& Eval)

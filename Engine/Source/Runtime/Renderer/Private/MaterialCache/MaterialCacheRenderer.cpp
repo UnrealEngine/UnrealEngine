@@ -673,12 +673,17 @@ static void GetMaterialCacheDefaultMaterials(const FSceneDataContext& SceneDataC
 	}
 }
 
+static int32 GetMaterialCacheMaxBatchPages()
+{
+	// Each batch is limited by the layers for hardware pages, and nanite views for nanite pages
+	return FMath::Min(GRHIGlobals.MaxTextureArrayLayers, NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS);
+}
+
 static uint32 MaterialCacheAllocateAndBatchPages(FSceneRendererBase* Renderer, FRDGBuilder& GraphBuilder, FMaterialCacheSceneExtension& SceneExtension, FMaterialCacheRenderData& RenderData, int32 BatchStart)
 {
 	int32 ProducedPages = 0;
 	
-	// Each batch is limited by the layers for hardware pages, and nanite views for nanite pages
-	const int32 MaxProducedPages = FMath::Min(GRHIGlobals.MaxTextureArrayLayers, NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS);
+	const int32 MaxProducedPages = GetMaterialCacheMaxBatchPages();
 	
 	FSceneDataContext SceneDataContext = 
 	{ 
@@ -2018,17 +2023,24 @@ void MaterialCacheEnqueuePages(
 		Bucket->TagLayout = TagLayout;
 	}
 
-	// Initialize entry
-	FMaterialCachePendingEntry& Entry = Bucket->PendingEntries.Emplace_GetRef();
-	Entry.Setup = Setup;
-	Entry.Pages.SetNumUninitialized(Pages.Num());
+	// Split into entries a single batch can hold, a burst of locked tiles may exceed it
+	const int32 MaxEntryPages = GetMaterialCacheMaxBatchPages();
 
-	// Copy over page batch
-	for (int32 PageIndex = 0; PageIndex < Pages.Num(); PageIndex++)
+	for (int32 EntryOffset = 0; EntryOffset < Pages.Num(); EntryOffset += MaxEntryPages)
 	{
-		FMaterialCachePendingPageEntry& Page = Entry.Pages[PageIndex];
-		Page.Page             = Pages[PageIndex];
-		Page.ABufferPageIndex = ABufferPageIndexNotProduced;
+		const int32 EntryPageCount = FMath::Min(MaxEntryPages, Pages.Num() - EntryOffset);
+
+		FMaterialCachePendingEntry& Entry = Bucket->PendingEntries.Emplace_GetRef();
+		Entry.Setup = Setup;
+		Entry.Pages.SetNumUninitialized(EntryPageCount);
+
+		// Copy over page batch
+		for (int32 PageIndex = 0; PageIndex < EntryPageCount; PageIndex++)
+		{
+			FMaterialCachePendingPageEntry& Page = Entry.Pages[PageIndex];
+			Page.Page             = Pages[EntryOffset + PageIndex];
+			Page.ABufferPageIndex = ABufferPageIndexNotProduced;
+		}
 	}
 }
 

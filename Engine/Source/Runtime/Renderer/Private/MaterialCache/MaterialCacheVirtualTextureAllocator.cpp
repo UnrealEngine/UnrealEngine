@@ -590,13 +590,19 @@ void FMaterialCacheVirtualTextureAllocator::RemapBackingAllocation(
 		return;
 	}
 	
+	uint32 SpaceID   = OldAllocation.VirtualTexture->GetSpaceID();
+	int32  LevelBias = static_cast<int32>(NewAllocation.VirtualTexture->GetMaxLevel()) - static_cast<int32>(OldAllocation.VirtualTexture->GetMaxLevel());
+
+	// The remap frees levels finer than this, which must not be locked
+	ReleaseResidencyPins(
+		OldAllocation.ProducerHandle,
+		static_cast<int32>(OldAllocation.VirtualTexture->GetAllocatedAdaptiveBias()) - LevelBias
+	);
+
 	if (Producer->GetDescription().bPersistentHighestMip)
 	{
 		System.ForceUnlockAllTiles(OldAllocation.ProducerHandle, Producer);
 	}
-	
-	uint32 SpaceID   = OldAllocation.VirtualTexture->GetSpaceID();
-	int32  LevelBias = static_cast<int32>(NewAllocation.VirtualTexture->GetMaxLevel()) - static_cast<int32>(OldAllocation.VirtualTexture->GetMaxLevel());
 
 	// Remap pages for all groups
 	for (uint32 i = 0; i < Producer->GetNumPhysicalGroups(); i++)
@@ -611,6 +617,9 @@ void FMaterialCacheVirtualTextureAllocator::RemapBackingAllocation(
 			LevelBias, 0, Frame
 		);
 	}
+
+	// Pages moved over still locked, carry the pins with them
+	MigrateResidencyPins(OldAllocation.ProducerHandle, NewAllocation.ProducerHandle);
 }
 
 uint32 FMaterialCacheVirtualTextureAllocator::GetRequiredTileCount(FAllocationEntry& Entry)
@@ -681,6 +690,9 @@ void FMaterialCacheVirtualTextureAllocator::DeallocateBackingAllocation(FMateria
 	// Release producer
 	if (Allocation.Producer)
 	{
+		// Unlock while the pages are still addressable through the producer
+		ReleaseResidencyPins(Allocation.ProducerHandle);
+
 		FVirtualTextureSystem::Get().ReleaseProducer(Allocation.ProducerHandle);
 		Allocation.Producer = nullptr;
 	}

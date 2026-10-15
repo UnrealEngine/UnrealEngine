@@ -12,6 +12,7 @@
 #include "Misc/Guid.h"
 
 class FMaterialCacheVirtualProducer;
+class FVirtualTextureProducer;
 
 class FMaterialCacheVirtualTextureAllocator : public IMaterialCacheVirtualTextureAllocator
 {
@@ -134,6 +135,10 @@ private:
 	bool ApplyResidencyPin(FResidencyRequest& Request, const FResidencyEvaluation& Eval);
 	void ReleaseResidencyPin(FResidencyRequest& Request);
 	void ForgetResidencyPin(FResidencyRequest& Request);
+	void ReleaseResidencyPins(const FVirtualTextureProducerHandle& ProducerHandle, int32 FinestKeptLevel = MAX_int32);
+	void MigrateResidencyPins(const FVirtualTextureProducerHandle& OldProducerHandle, const FVirtualTextureProducerHandle& NewProducerHandle);
+
+	static void LockResidencyTiles(const FVirtualTextureProducer& Producer, const FVirtualTextureProducerHandle& ProducerHandle, const FIntRect& TileRect, int32 Level);
 
 	static FMaterialCacheResidencyResult MakeResidencyResult(const FResidencyEvaluation& Eval);
 
