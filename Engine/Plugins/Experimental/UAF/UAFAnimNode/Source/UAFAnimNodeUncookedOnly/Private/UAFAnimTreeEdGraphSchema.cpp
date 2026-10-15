@@ -126,19 +126,82 @@ void UUAFAnimTreeEdGraphSchema::CreateDefaultNodesForGraph(UEdGraph& Graph) cons
 	SetNodeMetaData(OutputNode, FNodeMetadata::DefaultGraphNode);
 }
 
+namespace UE::UAF::UncookedOnly::AnimTreeGraph::Private
+{
+	/** The type that the child entry behind InputPin is declared to hold, or nullptr if it takes any descriptor. */
+	static const UScriptStruct* FindEntryBaseStruct(const UEdGraphPin& InputPin)
+	{
+		const UUAFAnimTreeEdGraphNode* InputNode = Cast<UUAFAnimTreeEdGraphNode>(InputPin.GetOwningNodeUnchecked());
+		if (InputNode == nullptr)
+		{
+			return nullptr;
+		}
+
+		for (const FUAFChildNodeEntry& Entry : GetChildNodeEntries(InputNode->NodeData.GetScriptStruct()))
+		{
+			if (Entry.Name == InputPin.PinName)
+			{
+				// A DescEx entry takes any descriptor, and its BaseStruct is null
+				return Entry.BaseStruct;
+			}
+		}
+
+		return nullptr;
+	}
+
+	/** The descriptor type of the anim node that owns Pin, or nullptr for the output node or a node with no type chosen. */
+	static const UScriptStruct* FindNodeDescStruct(const UEdGraphPin& Pin)
+	{
+		const UUAFAnimTreeEdGraphNode* Node = Cast<UUAFAnimTreeEdGraphNode>(Pin.GetOwningNodeUnchecked());
+		return Node != nullptr ? Node->NodeData.GetScriptStruct() : nullptr;
+	}
+
+	/**
+	 * Whether an entry declared to hold EntryBaseStruct can hold a descriptor of type SourceStruct. A null on either
+	 * side passes: a null base takes any descriptor, and a node with no type chosen gets its own compile error.
+	 */
+	static bool CanEntryHold(const UScriptStruct* EntryBaseStruct, const UScriptStruct* SourceStruct)
+	{
+		return EntryBaseStruct == nullptr || SourceStruct == nullptr || SourceStruct->IsChildOf(EntryBaseStruct);
+	}
+
+	/**
+	 * Whether AutowireNewNode can link FromPin to a new node of type DescStruct. The menu and a drop on a pin offer only
+	 * the nodes that pass, because a refused link leaves the new node unconnected. Only the link to FromPin is checked:
+	 * AutowireNewNode can drop the link that the new node displaces, as it does for a new node with no input.
+	 */
+	static bool CanAutowireNewNode(const UScriptStruct* DescStruct, const UEdGraphPin& FromPin)
+	{
+		if (FromPin.Direction == EGPD_Input)
+		{
+			return CanEntryHold(FindEntryBaseStruct(FromPin), DescStruct);
+		}
+
+		// AutowireNewNode links FromPin to the first input of the new node
+		const TConstArrayView<FUAFChildNodeEntry> Entries = GetChildNodeEntries(DescStruct);
+		return Entries.IsEmpty() || CanEntryHold(Entries[0].BaseStruct, FindNodeDescStruct(FromPin));
+	}
+}
+
 void UUAFAnimTreeEdGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const
 {
 	using namespace UE::UAF::UncookedOnly::AnimTreeGraph;
 
 	// Dragging from an output pose means looking for something to consume it, so only nodes that take a pose are
-	// useful. Dragging from an input accepts anything, since every node produces a pose.
-	const bool bRequireChildEntry = ContextMenuBuilder.FromPin != nullptr && ContextMenuBuilder.FromPin->Direction == EGPD_Output;
+	// useful. Dragging from an input accepts any node whose type that input can hold, since every node produces a pose.
+	const UEdGraphPin* FromPin = ContextMenuBuilder.FromPin;
+	const bool bRequireChildEntry = FromPin != nullptr && FromPin->Direction == EGPD_Output;
 
 	for (const UScriptStruct* DescStruct : GetInstantiableDescStructs())
 	{
 		const bool bIsModifier = DescStruct->IsChildOf(UE::UAF::FUAFModifierAnimNodeDesc::StaticStruct());
 
 		if (bRequireChildEntry && GetChildNodeEntries(DescStruct).IsEmpty())
+		{
+			continue;
+		}
+
+		if (FromPin != nullptr && !Private::CanAutowireNewNode(DescStruct, *FromPin))
 		{
 			continue;
 		}
@@ -283,6 +346,8 @@ void UUAFAnimTreeEdGraphSchema::GetContextMenuActions(UToolMenu* Menu, UGraphNod
 
 const FPinConnectionResponse UUAFAnimTreeEdGraphSchema::CanCreateConnection(const UEdGraphPin* A, const UEdGraphPin* B) const
 {
+	using namespace UE::UAF::UncookedOnly::AnimTreeGraph;
+
 	if (A == nullptr || B == nullptr)
 	{
 		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("PinMissing", "Invalid pin"));
@@ -309,6 +374,14 @@ const FPinConnectionResponse UUAFAnimTreeEdGraphSchema::CanCreateConnection(cons
 	if (WouldConnectionCauseLoop(*OutputPin, *InputPin))
 	{
 		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("ConnectCausesLoop", "Anim trees cannot contain cycles"));
+	}
+
+	// The compiler checks again, because a disabled node passes on its child, and that child can be of any type
+	const UScriptStruct* EntryBaseStruct = Private::FindEntryBaseStruct(*InputPin);
+	if (!Private::CanEntryHold(EntryBaseStruct, Private::FindNodeDescStruct(*OutputPin)))
+	{
+		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW,
+			FText::Format(LOCTEXT("ConnectWrongTypeFormat", "This input takes a {0}"), EntryBaseStruct->GetDisplayNameText()));
 	}
 
 	// A pose feeds exactly one consumer and a child node entry holds exactly one pose, so an existing link on either end
@@ -384,6 +457,22 @@ namespace UE::UAF::UncookedOnly::AnimTreeGraph::Private
 
 		return Result;
 	}
+
+	/** The hover message for a drop of Droppable, which GatherDroppableAssets made along with RejectionReason. */
+	static void MakeAssetsHoverMessage(const TArray<UObject*>& Droppable, const FString& RejectionReason, FString& OutTooltipText, bool& OutOkIcon)
+	{
+		OutOkIcon = !Droppable.IsEmpty();
+		if (OutOkIcon)
+		{
+			OutTooltipText.Reset();
+		}
+		else
+		{
+			OutTooltipText = RejectionReason.IsEmpty()
+				? LOCTEXT("NoAnimNodeForAsset", "No anim node can be made from this asset.").ToString()
+				: RejectionReason;
+		}
+	}
 }
 
 void UUAFAnimTreeEdGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const
@@ -392,18 +481,7 @@ void UUAFAnimTreeEdGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAssetDa
 
 	FString RejectionReason;
 	const TArray<UObject*> Droppable = Private::GatherDroppableAssets(Assets, HoverGraph, RejectionReason);
-
-	OutOkIcon = !Droppable.IsEmpty();
-	if (OutOkIcon)
-	{
-		OutTooltipText.Reset();
-	}
-	else
-	{
-		OutTooltipText = RejectionReason.IsEmpty()
-			? LOCTEXT("NoAnimNodeForAsset", "No anim node can be made from this asset.").ToString()
-			: RejectionReason;
-	}
+	Private::MakeAssetsHoverMessage(Droppable, RejectionReason, OutTooltipText, OutOkIcon);
 }
 
 void UUAFAnimTreeEdGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraph* Graph) const
@@ -473,8 +551,27 @@ void UUAFAnimTreeEdGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& A
 
 void UUAFAnimTreeEdGraphSchema::GetAssetsPinHoverMessage(const TArray<FAssetData>& Assets, const UEdGraphPin* HoverPin, FString& OutTooltipText, bool& OutOkIcon) const
 {
+	using namespace UE::UAF::UncookedOnly::AnimTreeGraph;
+
 	UEdGraphNode* OwningNode = HoverPin != nullptr ? HoverPin->GetOwningNodeUnchecked() : nullptr;
-	GetAssetsGraphHoverMessage(Assets, OwningNode != nullptr ? OwningNode->GetGraph() : nullptr, OutTooltipText, OutOkIcon);
+
+	FString RejectionReason;
+	const TArray<UObject*> Droppable = Private::GatherDroppableAssets(Assets, OwningNode != nullptr ? OwningNode->GetGraph() : nullptr, RejectionReason);
+
+	// Only the first asset connects to the pin, as in DroppedAssetsOnPin. The type of the node it makes decides whether
+	// the link is allowed, so the factory runs here. The asset is already loaded
+	if (HoverPin != nullptr && !Droppable.IsEmpty())
+	{
+		const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Desc = FUAFAnimNodeDescFactoryBridge::MakeDesc(Droppable[0], TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>());
+		if (Desc.IsValid() && !Private::CanAutowireNewNode(Desc.GetScriptStruct(), *HoverPin))
+		{
+			OutOkIcon = false;
+			OutTooltipText = LOCTEXT("AssetNodeDoesNotSuitPin", "The node made from this asset does not suit this pin.").ToString();
+			return;
+		}
+	}
+
+	Private::MakeAssetsHoverMessage(Droppable, RejectionReason, OutTooltipText, OutOkIcon);
 }
 
 void UUAFAnimTreeEdGraphSchema::DroppedAssetsOnPin(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraphPin* Pin) const
@@ -499,7 +596,8 @@ void UUAFAnimTreeEdGraphSchema::DroppedAssetsOnPin(const TArray<FAssetData>& Ass
 	// rather than silently piling up unconnected.
 	// The descriptor is made before the transaction, as for a drop on the graph, so a refused asset changes nothing
 	const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Desc = FUAFAnimNodeDescFactoryBridge::MakeDesc(Droppable[0], TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>());
-	if (!Desc.IsValid())
+	// A node that the link to the pin would refuse is not added either, because it would sit in the graph unconnected
+	if (!Desc.IsValid() || !Private::CanAutowireNewNode(Desc.GetScriptStruct(), *Pin))
 	{
 		FUAFAnimNodeDescFactoryBridge::SpawnAssetRefusedNotification.ExecuteIfBound(Droppable[0]);
 		return;

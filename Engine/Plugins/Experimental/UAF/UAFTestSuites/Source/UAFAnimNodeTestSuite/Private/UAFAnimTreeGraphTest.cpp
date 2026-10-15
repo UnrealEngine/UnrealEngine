@@ -10,6 +10,8 @@
 #include "AnimNode/UAFAnimTreeEdGraphSchema.h"
 #include "AnimNode/UAFAnimTreeGraphTypes.h"
 #include "AnimNode/UAFAnimTreeGraphUtils.h"
+#include "AssetRegistry/AssetData.h"
+#include "Curves/CurveFloat.h"
 #include "EdGraph/EdGraph.h"
 #include "UAF/AnimTree/UAFAnimTreeGraphEditorUtils.h"
 #include "EdGraph/EdGraphPin.h"
@@ -1617,6 +1619,241 @@ namespace UE::UAF::AnimNode::Tests
 		const FPinConnectionResponse IndirectLoopResponse = Schema->CanCreateConnection(
 			Blend->GetOutputPin(), SecondLeaf->GetOutputPin());
 		TestEqual(TEXT("Two outputs cannot connect"), IndirectLoopResponse.Response, CONNECT_RESPONSE_DISALLOW);
+
+		return true;
+	}
+
+	/**
+	 * Points the factory bridge at one test asset while in scope, so a test can drop an asset on a pin without real
+	 * animation data. The editor module binds the bridge at startup, and the destructor puts those bindings back.
+	 */
+	class FScopedTestFactoryBridge
+	{
+	public:
+		UE_NONCOPYABLE(FScopedTestFactoryBridge);
+
+		// The descriptor that the factory makes for the test asset
+		TInstancedStruct<FUAFAnimNodeDesc> DescToMake;
+
+		// The times that a drop refused the asset
+		int32 NumRefusals = 0;
+
+		explicit FScopedTestFactoryBridge(const UObject* InAsset)
+			: Asset(InAsset)
+			, SavedIsAssetSupported(FUAFAnimNodeDescFactoryBridge::IsAssetSupported)
+			, SavedMakeDescFromAsset(FUAFAnimNodeDescFactoryBridge::MakeDescFromAsset)
+			, SavedSpawnAssetRefusedNotification(FUAFAnimNodeDescFactoryBridge::SpawnAssetRefusedNotification)
+		{
+			FUAFAnimNodeDescFactoryBridge::IsAssetSupported.BindLambda([this](const UObject* Query)
+			{
+				return Query == Asset;
+			});
+			FUAFAnimNodeDescFactoryBridge::MakeDescFromAsset.BindLambda([this](UObject* Query, const TInstancedStruct<FUAFAnimNodeDesc>& CurrentDesc)
+			{
+				return DescToMake;
+			});
+			FUAFAnimNodeDescFactoryBridge::SpawnAssetRefusedNotification.BindLambda([this](const UObject* Query)
+			{
+				++NumRefusals;
+			});
+		}
+
+		~FScopedTestFactoryBridge()
+		{
+			FUAFAnimNodeDescFactoryBridge::IsAssetSupported = SavedIsAssetSupported;
+			FUAFAnimNodeDescFactoryBridge::MakeDescFromAsset = SavedMakeDescFromAsset;
+			FUAFAnimNodeDescFactoryBridge::SpawnAssetRefusedNotification = SavedSpawnAssetRefusedNotification;
+		}
+
+	private:
+		const UObject* Asset = nullptr;
+		FUAFAnimNodeDescFactoryBridge::FIsAssetSupported SavedIsAssetSupported;
+		FUAFAnimNodeDescFactoryBridge::FMakeDescFromAsset SavedMakeDescFromAsset;
+		FUAFAnimNodeDescFactoryBridge::FSpawnAssetRefusedNotification SavedSpawnAssetRefusedNotification;
+	};
+
+	/** The descriptor types that the context menu offers when the author drags from FromPin. */
+	static TArray<const UScriptStruct*> GetMenuDescStructs(const UUAFAnimTreeEdGraph& Graph, const UEdGraphPin* FromPin)
+	{
+		FGraphContextMenuBuilder Builder(&Graph);
+		Builder.FromPin = FromPin;
+		Graph.GetSchema()->GetGraphContextActions(Builder);
+
+		TArray<const UScriptStruct*> Result;
+		for (int32 ActionIndex = 0; ActionIndex < Builder.GetNumActions(); ++ActionIndex)
+		{
+			const TSharedPtr<FEdGraphSchemaAction>& Action = Builder.GetSchemaAction(ActionIndex);
+			if (Action.IsValid() && Action->GetTypeId() == FUAFAnimTreeSchemaAction_NewNode::StaticGetTypeId())
+			{
+				Result.Add(StaticCastSharedPtr<FUAFAnimTreeSchemaAction_NewNode>(Action)->DescStruct);
+			}
+		}
+
+		return Result;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeGraph_ChildEntryBase,"Animation.AnimNext.Editor.AnimTree.ChildEntryBase", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeGraph_ChildEntryBase::RunTest(const FString& InParameters)
+	{
+		const FName SlotName = GET_MEMBER_NAME_CHECKED(FUAFModifierSlotTestNodeDesc, Modifier);
+		const FName ModifierInputName = GET_MEMBER_NAME_CHECKED(FUAFModifierAnimNodeDesc, Input);
+
+		// The pin shows the type that its child entry declares
+		{
+			FTestAnimTree Tree;
+			UUAFAnimTreeEdGraphNode* Slot = AddNode(*Tree.Graph, FUAFModifierSlotTestNodeDesc());
+			UEdGraphPin* SlotPin = Slot->GetInputPin(SlotName);
+
+			TestTrue(TEXT("The slot pin shows the modifier base"),
+				SlotPin != nullptr && SlotPin->PinType.PinSubCategoryObject == FUAFModifierAnimNodeDesc::StaticStruct());
+		}
+
+		// A non-modifier in a modifier slot does not compile. Old graphs and pasted text can hold this link, so the
+		// test makes it without the schema
+		{
+			FTestAnimTree Tree;
+			UUAFAnimTreeEdGraphNode* Leaf = AddNode(*Tree.Graph, FUAFSequencePlayerNodeDesc());
+			UUAFAnimTreeEdGraphNode* Slot = AddNode(*Tree.Graph, FUAFModifierSlotTestNodeDesc());
+
+			Link(*Leaf, Slot->GetInputPin(SlotName));
+			Link(*Slot, Tree.Graph->FindOutputNode()->GetInputPin());
+
+			FCompilerResultsLog Log;
+			Log.SetSilentMode(true);
+
+			TestFalse(TEXT("A non-modifier in a modifier slot fails to compile"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestEqual(TEXT("The bad link reports one error"), Log.NumErrors, 1);
+			TestTrue(TEXT("The slot node is flagged"), Slot->bHasCompilerMessage && Slot->ErrorType == EMessageSeverity::Error);
+			TestTrue(TEXT("The badge names the input"), Slot->ErrorMsg.Contains(SlotName.ToString()));
+
+			const TInstancedStruct<FUAFAnimNodeDesc> Compiled = Tree.Asset->NodeDesc.Get();
+			TestTrue(TEXT("The slot node compiles"), Compiled.GetScriptStruct() == FUAFModifierSlotTestNodeDesc::StaticStruct());
+			if (Compiled.GetScriptStruct() == FUAFModifierSlotTestNodeDesc::StaticStruct())
+			{
+				TestFalse(TEXT("The modifier slot stays empty"), Compiled.Get<FUAFModifierSlotTestNodeDesc>().Modifier.IsValid());
+			}
+		}
+
+		// A modifier in the same slot compiles clean
+		{
+			FTestAnimTree Tree;
+			UUAFAnimTreeEdGraphNode* Leaf = AddNode(*Tree.Graph, FUAFSequencePlayerNodeDesc());
+			UUAFAnimTreeEdGraphNode* Scale = AddNode(*Tree.Graph, FUAFScalePlayRateNodeDesc());
+			UUAFAnimTreeEdGraphNode* Slot = AddNode(*Tree.Graph, FUAFModifierSlotTestNodeDesc());
+
+			Link(*Leaf, Scale->GetInputPin(ModifierInputName));
+			Link(*Scale, Slot->GetInputPin(SlotName));
+			Link(*Slot, Tree.Graph->FindOutputNode()->GetInputPin());
+
+			FCompilerResultsLog Log;
+			Log.SetSilentMode(true);
+
+			TestTrue(TEXT("A modifier in a modifier slot compiles"), CompileGraphToNodeDesc(*Tree.Graph, *Tree.Asset, Log));
+			TestEqual(TEXT("A modifier in a modifier slot reports no error"), Log.NumErrors, 0);
+			TestEqual(TEXT("A modifier in a modifier slot reports no warning"), Log.NumWarnings, 0);
+
+			const TInstancedStruct<FUAFAnimNodeDesc> Compiled = Tree.Asset->NodeDesc.Get();
+			TestTrue(TEXT("The slot node compiles"), Compiled.GetScriptStruct() == FUAFModifierSlotTestNodeDesc::StaticStruct());
+			if (Compiled.GetScriptStruct() == FUAFModifierSlotTestNodeDesc::StaticStruct())
+			{
+				TestTrue(TEXT("The modifier slot holds the modifier"),
+					Compiled.Get<FUAFModifierSlotTestNodeDesc>().Modifier.GetScriptStruct() == FUAFScalePlayRateNodeDesc::StaticStruct());
+			}
+		}
+
+		// The schema refuses to make the link that the compiler rejects
+		{
+			FTestAnimTree Tree;
+			const UUAFAnimTreeEdGraphSchema* Schema = CastChecked<UUAFAnimTreeEdGraphSchema>(Tree.Graph->GetSchema());
+
+			UUAFAnimTreeEdGraphNode* Leaf = AddNode(*Tree.Graph, FUAFSequencePlayerNodeDesc());
+			UUAFAnimTreeEdGraphNode* Scale = AddNode(*Tree.Graph, FUAFScalePlayRateNodeDesc());
+			UUAFAnimTreeEdGraphNode* Slot = AddNode(*Tree.Graph, FUAFModifierSlotTestNodeDesc());
+			UEdGraphPin* SlotPin = Slot->GetInputPin(SlotName);
+
+			const FPinConnectionResponse LeafResponse = Schema->CanCreateConnection(Leaf->GetOutputPin(), SlotPin);
+			TestEqual(TEXT("A non-modifier cannot connect to a modifier slot"), LeafResponse.Response, CONNECT_RESPONSE_DISALLOW);
+
+			const FPinConnectionResponse ReversedLeafResponse = Schema->CanCreateConnection(SlotPin, Leaf->GetOutputPin());
+			TestEqual(TEXT("The pin order does not matter"), ReversedLeafResponse.Response, CONNECT_RESPONSE_DISALLOW);
+
+			const FPinConnectionResponse ScaleResponse = Schema->CanCreateConnection(Scale->GetOutputPin(), SlotPin);
+			TestEqual(TEXT("A modifier can connect to a modifier slot"), ScaleResponse.Response, CONNECT_RESPONSE_MAKE);
+
+			// An entry declared as TInstancedStruct<FUAFAnimNodeDesc> takes any descriptor
+			const FPinConnectionResponse WideResponse = Schema->CanCreateConnection(Leaf->GetOutputPin(), Scale->GetInputPin(ModifierInputName));
+			TestEqual(TEXT("A non-modifier can connect to a wide modifier input"), WideResponse.Response, CONNECT_RESPONSE_MAKE);
+
+			// A DescEx entry also takes any descriptor
+			UUAFAnimTreeEdGraphNode* Blend = AddNode(*Tree.Graph, FUAFTwoWayBlendDesc());
+			const FPinConnectionResponse DescExResponse = Schema->CanCreateConnection(
+				Leaf->GetOutputPin(), Blend->GetInputPin(GET_MEMBER_NAME_CHECKED(FUAFTwoWayBlendDesc, InputA)));
+			TestEqual(TEXT("A non-modifier can connect to a DescEx input"), DescExResponse.Response, CONNECT_RESPONSE_MAKE);
+		}
+
+		// A drag from a pin offers only the nodes that the new link can take, because a refused link leaves the new
+		// node unconnected
+		{
+			FTestAnimTree Tree;
+			UUAFAnimTreeEdGraphNode* Scale = AddNode(*Tree.Graph, FUAFScalePlayRateNodeDesc());
+			UUAFAnimTreeEdGraphNode* Slot = AddNode(*Tree.Graph, FUAFModifierSlotTestNodeDesc());
+
+			const TArray<const UScriptStruct*> SlotMenu = GetMenuDescStructs(*Tree.Graph, Slot->GetInputPin(SlotName));
+			TestTrue(TEXT("A drag from a modifier slot offers a modifier"), SlotMenu.Contains(FUAFScalePlayRateNodeDesc::StaticStruct()));
+			TestFalse(TEXT("A drag from a modifier slot does not offer a non-modifier"), SlotMenu.Contains(FUAFSequencePlayerNodeDesc::StaticStruct()));
+
+			const TArray<const UScriptStruct*> WideMenu = GetMenuDescStructs(*Tree.Graph, Scale->GetInputPin(ModifierInputName));
+			TestTrue(TEXT("A drag from a wide input offers a non-modifier"), WideMenu.Contains(FUAFSequencePlayerNodeDesc::StaticStruct()));
+		}
+
+		// A drop on a pin makes a node only if the link to the pin can take it. The test bridge stands in for the
+		// factory, so any object will do as the asset
+		{
+			FTestAnimTree Tree;
+			const UUAFAnimTreeEdGraphSchema* Schema = CastChecked<UUAFAnimTreeEdGraphSchema>(Tree.Graph->GetSchema());
+
+			UUAFAnimTreeEdGraphNode* Leaf = AddNode(*Tree.Graph, FUAFSequencePlayerNodeDesc());
+			UUAFAnimTreeEdGraphNode* Slot = AddNode(*Tree.Graph, FUAFModifierSlotTestNodeDesc());
+			UEdGraphPin* SlotPin = Slot->GetInputPin(SlotName);
+
+			UCurveFloat* Asset = NewObject<UCurveFloat>(GetTransientPackage(), NAME_None, RF_Transient);
+			const TArray<FAssetData> Assets = { FAssetData(Asset) };
+			FScopedTestFactoryBridge Bridge(Asset);
+
+			FString Tooltip;
+			bool bOkIcon = false;
+
+			// A non-modifier asset over a modifier slot
+			Bridge.DescToMake = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>();
+			Schema->GetAssetsPinHoverMessage(Assets, SlotPin, Tooltip, bOkIcon);
+			TestFalse(TEXT("The hover refuses a non-modifier over a modifier slot"), bOkIcon);
+
+			const int32 NumNodes = Tree.Graph->Nodes.Num();
+			Schema->DroppedAssetsOnPin(Assets, FVector2f::ZeroVector, SlotPin);
+			TestEqual(TEXT("A drop of a non-modifier on a modifier slot adds no node"), Tree.Graph->Nodes.Num(), NumNodes);
+			TestEqual(TEXT("A drop of a non-modifier on a modifier slot tells the author"), Bridge.NumRefusals, 1);
+
+			// An asset that makes a node with a modifier slot, over the output of a non-modifier. The new node's first
+			// input is the slot, which cannot take the pose
+			Bridge.DescToMake = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFModifierSlotTestNodeDesc>();
+			Schema->GetAssetsPinHoverMessage(Assets, Leaf->GetOutputPin(), Tooltip, bOkIcon);
+			TestFalse(TEXT("The hover refuses a modifier slot node over a non-modifier output"), bOkIcon);
+
+			Schema->DroppedAssetsOnPin(Assets, FVector2f::ZeroVector, Leaf->GetOutputPin());
+			TestEqual(TEXT("A drop of a modifier slot node on a non-modifier output adds no node"), Tree.Graph->Nodes.Num(), NumNodes);
+			TestEqual(TEXT("A drop of a modifier slot node on a non-modifier output tells the author"), Bridge.NumRefusals, 2);
+
+			// A modifier asset over the modifier slot
+			Bridge.DescToMake = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFScalePlayRateNodeDesc>();
+			Schema->GetAssetsPinHoverMessage(Assets, SlotPin, Tooltip, bOkIcon);
+			TestTrue(FString::Printf(TEXT("The hover accepts a modifier over a modifier slot (tooltip '%s')"), *Tooltip), bOkIcon);
+
+			Schema->DroppedAssetsOnPin(Assets, FVector2f::ZeroVector, SlotPin);
+			TestEqual(TEXT("A drop of a modifier on a modifier slot adds a node"), Tree.Graph->Nodes.Num(), NumNodes + 1);
+			TestEqual(TEXT("The new modifier feeds the slot"), SlotPin->LinkedTo.Num(), 1);
+			TestEqual(TEXT("A drop that succeeds does not refuse"), Bridge.NumRefusals, 2);
+		}
 
 		return true;
 	}

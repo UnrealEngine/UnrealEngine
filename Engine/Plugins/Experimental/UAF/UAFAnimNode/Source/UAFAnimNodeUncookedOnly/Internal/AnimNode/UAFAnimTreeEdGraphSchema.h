@@ -40,10 +40,13 @@ struct FUAFAnimTreeSchemaAction_NewNode : public FEdGraphSchemaAction
 /**
  * Schema for anim tree graphs.
  *
- * Anim trees have a single pin type - a pose - so connection rules are purely structural. Both directions are
+ * Anim trees have a single pin type - a pose - so connection rules are mostly structural. Both directions are
  * limited to one link, which keeps the graph a forest: the compiled representation is a by-value descriptor tree
  * with no way to share a subtree, so a pose that fanned out would have to be duplicated. Sharing is expressed
  * with Cache Pose / Push Cached Pose instead.
+ *
+ * The one type rule comes from a child entry declared narrower than any descriptor, for example
+ * TInstancedStruct<FUAFModifierAnimNodeDesc>. Its input takes only nodes of that type.
  */
 UCLASS(MinimalAPI)
 class UUAFAnimTreeEdGraphSchema : public UEdGraphSchema
@@ -54,7 +57,7 @@ public:
 	/** The one and only pin category in an anim tree graph. */
 	static UE_API const FName PC_Pose;
 
-	/** The pin type shared by every pin in the graph. */
+	/** The pin type shared by every pin in the graph. An input pin narrows the sub-category to the type its child entry declares. */
 	static UE_API FEdGraphPinType MakePosePinType();
 
 	/**
