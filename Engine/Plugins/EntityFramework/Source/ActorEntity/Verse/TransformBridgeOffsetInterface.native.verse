@@ -9,8 +9,8 @@ transform_bridge_origin<native><epic_internal> := enum:
     @doc("The entity transform sits at the bottom of the actor's collision; for a pawn, the bottom of its capsule.")
     Ground
 
-@doc("Implemented by components that want to place the entity transform somewhere other than the actor transform mirrored by a transform_component_bridge.")
+@doc("Implemented by entities or their components to select the origin mirrored by a transform_component_bridge. The first component that selects an origin takes precedence over the entity's selection. If neither selects an origin, the actor transform is used. The selection is read when the bridge binds and when its capsule is resized.")
 transform_bridge_offset_interface<native><epic_internal> := interface<epic_internal>():
 
-    @doc("Returns where the entity transform sits relative to the actor, or false if this component doesn't pick an origin.")
+    @doc("Returns where the entity transform sits relative to the actor, or false to leave the origin unspecified.")
     GetTransformOrigin<protected><native_callable>()<reads>:?transform_bridge_origin

@@ -7,7 +7,6 @@
 #include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "GameFramework/Actor.h"
-#include "GameFramework/Pawn.h"
 #include "TransformEntityComponent.h"
 
 #include "SceneGraph.transform_bridge_offset_interface.gen.h"
@@ -149,7 +148,7 @@ void FTransformComponentBridge::RefreshTransformOffset()
 		return;
 	}
 
-	if (FindTransformOrigin(*Actor) != Etransform_bridge_origin::Ground)
+	if (FindTransformOrigin() != Etransform_bridge_origin::Ground)
 	{
 		return;
 	}
@@ -169,7 +168,7 @@ void FTransformComponentBridge::RefreshTransformOffset()
 	TransformOffset = FVector(0.0, 0.0, -HalfHeight);
 }
 
-Etransform_bridge_origin FTransformComponentBridge::FindTransformOrigin(AActor& Actor) const
+Etransform_bridge_origin FTransformComponentBridge::FindTransformOrigin() const
 {
 	TOptional<Etransform_bridge_origin> Origin;
 
@@ -194,6 +193,16 @@ Etransform_bridge_origin FTransformComponentBridge::FindTransformOrigin(AActor& 
 
 			return true;
 		});
+
+		// Prefabs can supply a default origin without overriding an explicit component choice.
+		if (!Origin.IsSet() && OwnerEntity->GetClass()->ImplementsInterface(verse::transform_bridge_offset_interface::StaticClass()))
+		{
+			TIfNoRuntimeError<TOptional<Etransform_bridge_origin>> EntityOrigin = TInterfaceInstance<verse::transform_bridge_offset_interface>(OwnerEntity)->GetTransformOrigin(verse::FExecutionContext::GetActiveContext());
+			if (EntityOrigin.IsSet())
+			{
+				Origin = EntityOrigin.GetValue();
+			}
+		}
 	}
 
 	if (Origin.IsSet())
