@@ -67,6 +67,7 @@ FPyWrapperStruct* FPyWrapperStruct::New(PyTypeObject* InType)
 		Self->ScriptStruct = nullptr;
 		Self->StructInstance = nullptr;
 		Self->bOwnsStructInstance = false;
+		Self->CopySource = EPyWrapperStructCopySource::None;
 		Self->ElementEditorCount = 0;
 	}
 	return Self;
@@ -216,6 +217,7 @@ void FPyWrapperStruct::Deinit(FPyWrapperStruct* InSelf)
 	InSelf->ScriptStruct = nullptr;
 	InSelf->StructInstance = nullptr;
 	InSelf->bOwnsStructInstance = false;
+	InSelf->CopySource = EPyWrapperStructCopySource::None;
 }
 
 bool FPyWrapperStruct::ValidateInternalState(FPyWrapperStruct* InSelf)
@@ -233,6 +235,14 @@ bool FPyWrapperStruct::ValidateInternalState(FPyWrapperStruct* InSelf)
 	}
 
 	return true;
+}
+
+void FPyWrapperStruct::MarkCopySource(PyObject* InPyObject, const EPyWrapperStructCopySource InCopySource)
+{
+	if (InPyObject && PyObject_TypeCheck(InPyObject, &PyWrapperStructType))
+	{
+		((FPyWrapperStruct*)InPyObject)->CopySource = InCopySource;
+	}
 }
 
 FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, FPyConversionResult* OutCastResult)
@@ -502,11 +512,59 @@ PyObject* FPyWrapperStruct::GetPropertyValue(FPyWrapperStruct* InSelf, const PyG
 	return PyGenUtil::GetPropertyValue(InSelf->ScriptStruct, InSelf->StructInstance, InPropDef, InPythonAttrName, (PyObject*)InSelf, *PyUtil::GetErrorContext(InSelf));
 }
 
+/**
+ * Get where the given struct was copied from, if it's a temporary copy (or is held by one) that nothing else references, so a change made to it would be lost (eg, 'foo[0].bar = x').
+ * The struct being changed must be a unique temporary (eg, only referenced by the Python evaluation stack), and each struct that holds it (if any) must only be referenced by the struct it holds.
+ */
+static EPyWrapperStructCopySource GetTemporaryCopySource(FPyWrapperStruct* InSelf)
+{
+#if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 14
+	// The interpreter may borrow the references it loads onto the evaluation stack, so a reference count of 1 doesn't mean that nothing else references it
+	const bool bIsUniqueTemporary = PyUnstable_Object_IsUniqueReferencedTemporary((PyObject*)InSelf) != 0;
+#else	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 14
+	const bool bIsUniqueTemporary = Py_REFCNT(InSelf) == 1;
+#endif	// PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 14
+	if (!bIsUniqueTemporary)
+	{
+		return EPyWrapperStructCopySource::None;
+	}
+
+	for (FPyWrapperStruct* Struct = InSelf; Struct;)
+	{
+		if (Struct->CopySource != EPyWrapperStructCopySource::None)
+		{
+			return Struct->CopySource;
+		}
+
+		// A struct held by a temporary copy (eg, 'foo[0].inner.bar = x') keeps that copy alive, and is the only thing referencing it
+		PyObject* OwnerPyObject = Struct->OwnerContext.GetOwnerObject();
+		const bool bOwnerIsTemporaryStruct = OwnerPyObject && PyObject_TypeCheck(OwnerPyObject, &PyWrapperStructType) && Py_REFCNT(OwnerPyObject) == 1;
+		Struct = bOwnerIsTemporaryStruct ? (FPyWrapperStruct*)OwnerPyObject : nullptr;
+	}
+
+	return EPyWrapperStructCopySource::None;
+}
+
 int FPyWrapperStruct::SetPropertyValue(FPyWrapperStruct* InSelf, PyObject* InValue, const PyGenUtil::FGeneratedWrappedProperty& InPropDef, const char* InPythonAttrName, const EPropertyAccessChangeNotifyMode InNotifyMode, const uint64 InReadOnlyFlags)
 {
 	if (!ValidateInternalState(InSelf))
 	{
 		return -1;
+	}
+
+	// The change would be lost, which is almost certainly a mistake (eg, expecting 'foo[0].bar = x' to change the element of 'foo')
+	switch (GetTemporaryCopySource(InSelf))
+	{
+	case EPyWrapperStructCopySource::ContainerElement:
+		PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, *FString::Printf(TEXT("Cannot set '%s' on a temporary value as the change would be lost. Use the edit or modify method of the container to edit the element, or copy the element into a variable and then assign it back into the container."), UTF8_TO_TCHAR(InPythonAttrName)));
+		return -1;
+
+	case EPyWrapperStructCopySource::OptionalValue:
+		PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, *FString::Printf(TEXT("Cannot set '%s' on a temporary value as the change would be lost. Use the edit_property or modify_property method of its owner to edit the value, or copy the value into a variable and then set it back on its owner."), UTF8_TO_TCHAR(InPythonAttrName)));
+		return -1;
+
+	default:
+		break;
 	}
 
 	// Structs are not a template by default (for standalone structs). A struct reached through an

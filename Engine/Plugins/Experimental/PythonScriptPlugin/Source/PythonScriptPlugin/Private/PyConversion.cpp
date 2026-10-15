@@ -1456,6 +1456,12 @@ FPyConversionResult PythonizeProperty_Direct(const FProperty* Prop, const void* 
 				PyUtil::SetCopyOwner(OutPyObj, FPyWrapperOwnerContext(OwnerPyObj, CastProp));
 			}
 
+			// A copy returned in place of a reference (eg, by attribute access) is marked, as a change made to it while it's a temporary would be lost
+			if (Result && OutPyObj && ConversionMethod == EPyConversionMethod::Reference)
+			{
+				FPyWrapperStruct::MarkCopySource(OutPyObj, EPyWrapperStructCopySource::OptionalValue);
+			}
+
 			PYCONVERSION_PROPERTY_RETURN(Result);
 		}
 		else

@@ -2,6 +2,7 @@
 
 #include "PyWrapperFixedArray.h"
 #include "PyWrapperElementEditor.h"
+#include "PyWrapperStruct.h"
 #include "PyWrapperTypeRegistry.h"
 #include "PyConversion.h"
 #include "PyReferenceCollector.h"
@@ -464,6 +465,10 @@ PyObject* FPyWrapperFixedArray::GetItem(FPyWrapperFixedArray* InSelf, Py_ssize_t
 	{
 		PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert property '%s' (%s) at index %zd"), *InSelf->ArrayProp->GetName(), *InSelf->ArrayProp->GetClass()->GetName(), ResolvedIndex));
 		return nullptr;
+	}
+	if (!bInSetOwner)
+	{
+		FPyWrapperStruct::MarkCopySource(PyItemObj, EPyWrapperStructCopySource::ContainerElement);
 	}
 	return PyItemObj;
 }

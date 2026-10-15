@@ -2,6 +2,7 @@
 
 #include "PyWrapperMap.h"
 #include "PyWrapperElementEditor.h"
+#include "PyWrapperStruct.h"
 #include "PyWrapperTypeRegistry.h"
 #include "PyConversion.h"
 #include "PyReferenceCollector.h"
@@ -1067,6 +1068,7 @@ PyObject* FPyWrapperMap::GetItem(FPyWrapperMap* InSelf, PyObject* InKey, PyObjec
 		PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert value property '%s' (%s) for key '%s'"), *SelfScriptMapHelper.GetValueProperty()->GetName(), *SelfScriptMapHelper.GetValueProperty()->GetClass()->GetName(), *PyUtil::PyObjectToUEString(InKey)));
 		return nullptr;
 	}
+	FPyWrapperStruct::MarkCopySource(PyItemObj, EPyWrapperStructCopySource::ContainerElement);
 	return PyItemObj;
 }
 
@@ -1166,6 +1168,7 @@ PyObject* FPyWrapperMap::SetDefault(FPyWrapperMap* InSelf, PyObject* InKey, PyOb
 		PyUtil::SetPythonError(PyExc_TypeError, InSelf, *FString::Printf(TEXT("Failed to convert value property '%s' (%s) for key '%s'"), *SelfScriptMapHelper.GetValueProperty()->GetName(), *SelfScriptMapHelper.GetValueProperty()->GetClass()->GetName(), *PyUtil::PyObjectToUEString(InKey)));
 		return nullptr;
 	}
+	FPyWrapperStruct::MarkCopySource(PyItemObj, EPyWrapperStructCopySource::ContainerElement);
 	return PyItemObj;
 }
 
