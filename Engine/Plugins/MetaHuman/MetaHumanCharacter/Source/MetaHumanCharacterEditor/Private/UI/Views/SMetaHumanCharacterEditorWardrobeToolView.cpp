@@ -672,9 +672,11 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnOverrideItemThumbnailBrush(TSh
 	
 	if (WardrobeItem->ThumbnailImage.ToSoftObjectPath().IsValid())
 	{
-		UTexture2D* Tex = WardrobeItem->ThumbnailImage.LoadSynchronous();
-		Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(Tex);
-		return;
+		if (UTexture2D* Tex = WardrobeItem->ThumbnailImage.LoadSynchronous())
+		{
+			Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(Tex);
+			return;
+		}
 	}
 	
 	auto GetThumbnailMapFromPackage = [](const FAssetData& AssetData, FThumbnailMap& OutThumbnailMap)
