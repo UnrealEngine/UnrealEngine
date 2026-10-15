@@ -2029,12 +2029,21 @@ bool UGameFeaturesSubsystem::ShouldUpdatePluginProtocolOptions(const UGameFeatur
 
 namespace UE::GameFeatures
 {
+	static float GInstallProgressWeight = 0.2f;
+	static FAutoConsoleVariableRef CVarInstallProgressWeight(
+		TEXT("GameFeaturePlugin.InstallProgressWeight"),
+		GInstallProgressWeight,
+		TEXT("When combining install progress with asset dependency progress, the fraction [0, 1] of the total progress attributed to install. ")
+		TEXT("The remainder is attributed to asset dependencies."),
+		ECVF_Default);
+
 	static float CombineInstallProgress(float InstallProgress, float AssetDependencyProgress)
 	{
 		// Assumuption that most of the progress will be from asset dependencies in this case
 		// For this to be more accurate we'd need to figure out the actual sizes during 
 		// EGameFeaturePluginState::CheckingStatus but this is most likely good enough
-		return 0.2f * InstallProgress + 0.8f * AssetDependencyProgress;
+		const float InstallWeight = FMath::Clamp(GInstallProgressWeight, 0.0f, 1.0f);
+		return InstallWeight * InstallProgress + (1.0f - InstallWeight) * AssetDependencyProgress;
 	}
 }
 
