@@ -599,7 +599,7 @@ struct IDefaultStructs
 struct FBindContext
 {
 	const FSchemaBindings&						Schemas;
-	FCustomBindings&							Customs;
+	const FCustomBindings&						Customs;
 
 	UE_API const FStructDeclaration&			GetDeclaration(FBindId Id) const;
 };
