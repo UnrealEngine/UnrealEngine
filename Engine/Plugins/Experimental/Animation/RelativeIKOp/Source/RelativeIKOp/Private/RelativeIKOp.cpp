@@ -629,6 +629,7 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 			SourceBoneName,
 			(ShapeElem) ? FRelativeBodyPhysHelpers::GetPackedTransform(ShapeElem) : FTransform::Identity,
 			true,
+			true,
 			false,
 			false
 		});
@@ -660,6 +661,7 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 			SourceBoneName,
 			(ShapeElem) ? FRelativeBodyPhysHelpers::GetPackedTransform(ShapeElem) : FTransform::Identity,
 			!bIsGoal,
+			true,
 			false,
 			false
 		});
@@ -684,6 +686,7 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 			SourceBoneName,
 			FTransform::Identity,
 			false,
+			false,
 			true,
 			false
 		});
@@ -699,6 +702,7 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 	RelNodes.Add({
 		FloorName,
 		FTransform::Identity,
+		true,
 		true,
 		false,
 		false
