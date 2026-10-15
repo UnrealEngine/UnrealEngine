@@ -3,7 +3,9 @@
 
 #include "AIAssistantStyle.h"
 
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Styling/StyleColors.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Slate/SlateGameResources.h"
 #include "Interfaces/IPluginManager.h"
@@ -16,6 +18,7 @@
 TSharedPtr<FSlateStyleSet> FAIAssistantStyle::StyleInstance = nullptr;
 
 
+static const FVector2D Icon14x14(14.0f, 14.0f);
 static const FVector2D Icon16x16(16.0f, 16.0f);
 static const FVector2D Icon18x18(18.0f, 18.0f);
 static const FVector2D Icon20x20(20.0f, 20.0f);
@@ -56,7 +59,15 @@ TSharedRef<FSlateStyleSet> FAIAssistantStyle::Create()
 		
 	Style->Set("AIAssistant.OpenPluginWindow", new IMAGE_BRUSH_SVG(TEXT("AIAssistant"), Icon16x16));
 	Style->Set("AIAssistant.Copy", new IMAGE_BRUSH_SVG(TEXT("Copy"), Icon18x18));
-	
+
+	// Badges drawn over the "Ask AI" status bar button's icon. Neither is larger than that
+	// icon, so showing or hiding one does not resize the button. The attention badge is white
+	// so the status bar can tint it.
+	Style->Set(
+		"AIAssistant.Badge.Unread",
+		new FSlateRoundedBoxBrush(FStyleColors::Primary, 8.0f, FVector2f(16.0f, 16.0f)));
+	Style->Set("AIAssistant.Badge.Attention", new IMAGE_BRUSH_SVG(TEXT("AttentionBadge"), Icon14x14));
+
 	return Style;
 }
 
