@@ -36,6 +36,19 @@ class UPCGEditorGraph;
 struct FEdGraphPinType;
 #endif // WITH_EDITOR
 
+/** Result of validating or adding a direct graph edge. Filters and conversions must be inserted before adding the edge. */
+UENUM(BlueprintType)
+enum class EPCGGraphConnectionResult : uint8
+{
+	Success,
+	InvalidNode,
+	InvalidPin,
+	IncompatibleTypes,
+	RequiresFilter,
+	RequiresConversion,
+	CycleDetected
+};
+
 enum class EPCGGraphParameterEvent
 {
 	GraphChanged,
@@ -486,9 +499,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Graph)
 	UE_API void RemoveNodes(TArray<UPCGNode*>& InNodes);
 
-	/** Adds a directed edge in the graph. Returns the "To" node for easy chaining */
+	/** Adds a type-compatible directed edge. Returns the "To" node for chaining, or nullptr on failure. See TryAddEdge for a failure reason. */
 	UFUNCTION(BlueprintCallable, Category = Graph)
 	UE_API UPCGNode* AddEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNode* To, const FName& ToPinLabel);
+
+	/** Validates node ownership, pin labels, cycles and types without modifying the graph. */
+	UFUNCTION(BlueprintCallable, Category = Graph)
+	UE_API EPCGGraphConnectionResult ValidateEdge(const UPCGNode* From, const FName& FromPinLabel, const UPCGNode* To, const FName& ToPinLabel, FText& OutReason) const;
+
+	/** Adds a direct edge, or reports why it cannot be added. Rejection leaves existing edges unchanged; an existing connection succeeds without changes. */
+	UFUNCTION(BlueprintCallable, Category = Graph)
+	UE_API EPCGGraphConnectionResult TryAddEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNode* To, const FName& ToPinLabel, FText& OutReason);
 
 	/** Removes an edge in the graph. Returns true if an edge was removed. */
 	UFUNCTION(BlueprintCallable, Category = Graph)
@@ -515,7 +536,7 @@ public:
 	/** Duplicate a given node by creating a new node with the same settings and properties, but without any edges and add it to the graph */
 	UE_API TObjectPtr<UPCGNode> ReconstructNewNode(const UPCGNode* InNode);
 
-	/** Creates an edge between two nodes/pins based on the labels. Returns true if the To node has removed other edges (happens with single pins) */
+	/** Creates a type-compatible edge. Returns true if the To node removed other edges (single pins), not whether creation succeeded. See TryAddEdge. */
 	UE_API bool AddLabeledEdge(UPCGNode* From, const FName& InboundLabel, UPCGNode* To, const FName& OutboundLabel);
 
 	/** Returns true if the current graph contains directly the specified node. This does not query recursively (through subgraphs). */
@@ -822,6 +843,9 @@ protected:
 	TObjectPtr<UPCGGraphCompilationData> CookedCompilationData = nullptr;
 
 private:
+	/** Mutates a previously validated connection and returns whether other edges were removed. */
+	bool AddValidatedEdge(UPCGPin* FromPin, UPCGPin* ToPin);
+
 #if WITH_EDITORONLY_DATA
 	/** Cached pin data to get type information without loading. */
 	UPROPERTY(AssetRegistrySearchable)

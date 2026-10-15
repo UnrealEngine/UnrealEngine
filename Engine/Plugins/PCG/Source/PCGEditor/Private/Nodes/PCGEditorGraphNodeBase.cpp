@@ -35,6 +35,7 @@
 #include "ScopedTransaction.h"
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
+#include "HAL/IConsoleManager.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -47,11 +48,11 @@
 
 namespace PCGEditorGraphSwitches
 {
-	TAutoConsoleVariable<bool> CVarCheckConnectionCycles{
+	static FAutoConsoleVariableDeprecated CVarCheckConnectionCyclesDeprecated(
 		TEXT("pcg.Editor.CheckConnectionCycles"),
-		true,
-		TEXT("Prevents user from creating cycles in graph")
-	};
+		TEXT("pcg.CheckConnectionCycles"),
+		TEXT("6.0"),
+		EShadowCVarBehavior::Warn);
 }
 
 namespace PCGEditorGraphNodeBase
@@ -1249,55 +1250,16 @@ bool UPCGEditorGraphNodeBase::IsOutputPinActive(const UEdGraphPin* InOutputPin) 
 
 bool UPCGEditorGraphNodeBase::IsCompatible(const UPCGPin* InputPin, const UPCGPin* OutputPin, FText& OutReason) const
 {
-	if (PCGEditorGraphSwitches::CVarCheckConnectionCycles.GetValueOnAnyThread() && InputPin && OutputPin && InputPin->Node == PCGNode)
+	if (InputPin && OutputPin && PCGNode && InputPin->Node == PCGNode)
 	{
-		// Upstream Visitor
-		TSet<const UPCGNode*> VisitedNodes;
-		auto Visitor = [&VisitedNodes, ThisPCGNode = PCGNode](const UPCGNode* InNode, auto VisitorLambda) -> bool
+		if (const UPCGGraph* Graph = PCGNode->GetGraph())
 		{
-			if (InNode)
+			FText Reason;
+			if (Graph->ValidateEdge(OutputPin->Node, OutputPin->Properties.Label, InputPin->Node, InputPin->Properties.Label, Reason) == EPCGGraphConnectionResult::CycleDetected)
 			{
-				if (InNode == ThisPCGNode)
-				{
-					return false;
-				}
-				else if (VisitedNodes.Contains(InNode))
-				{
-					return true;
-				}
-
-				VisitedNodes.Add(InNode);
-
-				for (const TObjectPtr<UPCGPin>& InputPin : InNode->GetInputPins())
-				{
-					if (InputPin)
-					{
-						for (const TObjectPtr<UPCGEdge>& Edge : InputPin->Edges)
-						{
-							if (Edge)
-							{
-								if (const UPCGPin* OtherPin = Edge->GetOtherPin(InputPin.Get()))
-								{
-									if (!VisitorLambda(OtherPin->Node, VisitorLambda))
-									{
-										return false;
-									}
-								}
-							}
-						}
-					}
-				}
+				OutReason = MoveTemp(Reason);
+				return false;
 			}
-
-			return true;
-		};
-
-		// OutputPin is trying to connect to this nodes InputPin so visit the OutputPin upstream and try to find
-		// a existing connection to this UPCGEditorGraphNodeNamedRerouteDeclaration's PCGNode. If we do deny connection which would create cycle.
-		if (!Visitor(OutputPin->Node, Visitor))
-		{
-			OutReason = LOCTEXT("ConnectionFailedCyclic", "Connection would create cycle");
-			return false;
 		}
 	}
 

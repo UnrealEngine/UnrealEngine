@@ -14,6 +14,7 @@
 #include "PCGSubgraph.h"
 #include "PCGSubsystem.h"
 #include "Data/PCGUserParametersData.h"
+#include "Data/Registry/PCGDataTypeCommon.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Elements/PCGHiGenGridSize.h"
 #include "Elements/PCGUserParameterGet.h"
@@ -26,6 +27,9 @@
 #include "Helpers/PCGPropertyHelpers.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "Containers/Array.h"
+#include "Containers/Set.h"
+#include "HAL/IConsoleManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Logging/StructuredLog.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
@@ -50,6 +54,11 @@
 
 namespace PCGGraph
 {
+	static TAutoConsoleVariable<bool> CVarCheckConnectionCycles(
+		TEXT("pcg.CheckConnectionCycles"),
+		true,
+		TEXT("Prevents graph connections from creating cycles, including programmatic connections."));
+
 	static TAutoConsoleVariable<bool> CVarFixInvalidEdgesOnPostLoad(
 		TEXT("pcg.Graph.FixInvalidEdgesOnPostLoad"),
 		true,
@@ -1528,32 +1537,161 @@ void UPCGGraph::OnNodesRemoved(TArrayView<UPCGNode*> InNodes, bool bNotify)
 
 UPCGNode* UPCGGraph::AddEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNode* To, const FName& ToPinLabel)
 {
-	AddLabeledEdge(From, FromPinLabel, To, ToPinLabel);
+	FText Reason;
+	if (TryAddEdge(From, FromPinLabel, To, ToPinLabel, Reason) != EPCGGraphConnectionResult::Success)
+	{
+		UE_LOGF(LogPCG, Warning, "Cannot add edge in graph '%ls': %ls", *GetName(), *Reason.ToString());
+		return nullptr;
+	}
+
 	return To;
+}
+
+EPCGGraphConnectionResult UPCGGraph::ValidateEdge(const UPCGNode* From, const FName& FromPinLabel, const UPCGNode* To, const FName& ToPinLabel, FText& OutReason) const
+{
+	OutReason = FText::GetEmpty();
+	if (!From || !To)
+	{
+		OutReason = LOCTEXT("ConnectionInvalidNodes", "Both connection nodes must be valid.");
+		return EPCGGraphConnectionResult::InvalidNode;
+	}
+
+	const bool bContainsFrom = From == InputNode || From == OutputNode || Nodes.Contains(From);
+	const bool bContainsTo = To == InputNode || To == OutputNode || Nodes.Contains(To);
+	if (From->GetGraph() != this || To->GetGraph() != this || !bContainsFrom || !bContainsTo)
+	{
+		OutReason = LOCTEXT("ConnectionWrongGraph", "Both nodes must belong to this graph.");
+		return EPCGGraphConnectionResult::InvalidNode;
+	}
+
+	if (From == To)
+	{
+		OutReason = LOCTEXT("ConnectionSameNode", "Both pins are on the same node.");
+		return EPCGGraphConnectionResult::InvalidNode;
+	}
+
+	const UPCGPin* FromPin = From->GetOutputPin(FromPinLabel);
+	if (!FromPin)
+	{
+		OutReason = FText::Format(LOCTEXT("ConnectionMissingOutput", "Node '{0}' has no output pin named '{1}'."),
+			FText::FromString(From->GetName()), FText::FromName(FromPinLabel));
+		return EPCGGraphConnectionResult::InvalidPin;
+	}
+
+	const UPCGPin* ToPin = To->GetInputPin(ToPinLabel);
+	if (!ToPin)
+	{
+		OutReason = FText::Format(LOCTEXT("ConnectionMissingInput", "Node '{0}' has no input pin named '{1}'."),
+			FText::FromString(To->GetName()), FText::FromName(ToPinLabel));
+		return EPCGGraphConnectionResult::InvalidPin;
+	}
+
+	if (PCGGraph::CVarCheckConnectionCycles.GetValueOnAnyThread())
+	{
+		// Check reachability before querying dynamic pin types or proposing conversion nodes.
+		TSet<const UPCGNode*> VisitedNodes;
+		TArray<const UPCGNode*> NodesToVisit{From};
+		while (!NodesToVisit.IsEmpty())
+		{
+			const UPCGNode* Node = NodesToVisit.Pop(EAllowShrinking::No);
+			if (Node == To)
+			{
+				OutReason = LOCTEXT("ConnectionCycleDetected", "Connection would create a cycle.");
+				return EPCGGraphConnectionResult::CycleDetected;
+			}
+
+			if (VisitedNodes.Contains(Node))
+			{
+				continue;
+			}
+
+			VisitedNodes.Add(Node);
+			for (const UPCGPin* InputPin : Node->GetInputPins())
+			{
+				if (!InputPin)
+				{
+					continue;
+				}
+
+				for (const UPCGEdge* Edge : InputPin->Edges)
+				{
+					const UPCGPin* UpstreamPin = Edge ? Edge->GetOtherPin(InputPin) : nullptr;
+					if (UpstreamPin && UpstreamPin->Node)
+					{
+						NodesToVisit.Add(UpstreamPin->Node);
+					}
+				}
+			}
+		}
+	}
+
+	switch (FromPin->GetCompatibilityWithOtherPin(ToPin, &OutReason))
+	{
+	case EPCGDataTypeCompatibilityResult::Compatible:
+		OutReason = FText::GetEmpty();
+		return EPCGGraphConnectionResult::Success;
+	case EPCGDataTypeCompatibilityResult::RequireFilter:
+		if (OutReason.IsEmpty())
+		{
+			OutReason = LOCTEXT("ConnectionRequiresFilter", "Insert a type filter before connecting these pins.");
+		}
+
+		return EPCGGraphConnectionResult::RequiresFilter;
+	case EPCGDataTypeCompatibilityResult::RequireConversion:
+		if (OutReason.IsEmpty())
+		{
+			OutReason = LOCTEXT("ConnectionRequiresConversion", "Insert a conversion node before connecting these pins.");
+		}
+
+		return EPCGGraphConnectionResult::RequiresConversion;
+	case EPCGDataTypeCompatibilityResult::NotCompatible:
+	case EPCGDataTypeCompatibilityResult::TypeCompatibleSubtypeNotCompatible:
+	case EPCGDataTypeCompatibilityResult::UnknownType:
+		break;
+	default:
+		checkNoEntry();
+		break;
+	}
+
+	if (OutReason.IsEmpty())
+	{
+		OutReason = LOCTEXT("ConnectionIncompatibleTypes", "Pins have incompatible types.");
+	}
+
+	return EPCGGraphConnectionResult::IncompatibleTypes;
+}
+
+EPCGGraphConnectionResult UPCGGraph::TryAddEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNode* To, const FName& ToPinLabel, FText& OutReason)
+{
+	const EPCGGraphConnectionResult Result = ValidateEdge(From, FromPinLabel, To, ToPinLabel, OutReason);
+	if (Result == EPCGGraphConnectionResult::Success)
+	{
+		AddValidatedEdge(From->GetOutputPin(FromPinLabel), To->GetInputPin(ToPinLabel));
+	}
+
+	return Result;
 }
 
 bool UPCGGraph::AddLabeledEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNode* To, const FName& ToPinLabel)
 {
-	if (!From || !To)
+	FText Reason;
+	if (ValidateEdge(From, FromPinLabel, To, ToPinLabel, Reason) != EPCGGraphConnectionResult::Success)
 	{
-		UE_LOGF(LogPCG, Error, "Invalid edge nodes");
+		UE_LOGF(LogPCG, Warning, "Cannot add edge in graph '%ls': %ls", *GetName(), *Reason.ToString());
 		return false;
 	}
 
-	UPCGPin* FromPin = From->GetOutputPin(FromPinLabel);
+	return AddValidatedEdge(From->GetOutputPin(FromPinLabel), To->GetInputPin(ToPinLabel));
+}
 
-	if (!FromPin)
+bool UPCGGraph::AddValidatedEdge(UPCGPin* FromPin, UPCGPin* ToPin)
+{
+	for (const UPCGEdge* Edge : FromPin->Edges)
 	{
-		UE_LOGF(LogPCG, Error, "From node %ls does not have the %ls label", *From->GetName(), *FromPinLabel.ToString());
-		return false;
-	}
-
-	UPCGPin* ToPin = To->GetInputPin(ToPinLabel);
-
-	if (!ToPin)
-	{
-		UE_LOGF(LogPCG, Error, "To node %ls does not have the %ls label", *To->GetName(), *ToPinLabel.ToString());
-		return false;
+		if (Edge && Edge->GetOtherPin(FromPin) == ToPin)
+		{
+			return false;
+		}
 	}
 
 #if WITH_EDITOR

@@ -914,12 +914,13 @@ TArray<UPCGNode*> UPCGToolset::ConnectNodePins(UPCGNode* FromNode, const FString
 	FScopedTransaction Transaction(INVTEXT("ConnectNodePinsToolCall"));
 	Graph->Modify();
 
-	const EPCGDataTypeCompatibilityResult Compatibility = OutPin->GetCompatibilityWithOtherPin(InPin);
+	FText Reason;
+	const EPCGGraphConnectionResult Compatibility = Graph->TryAddEdge(FromNode, FName(FromPinLabel), ToNode, FName(ToPinLabel), Reason);
 	TArray<UPCGNode*> AddedNodes;
 
 	switch (Compatibility)
 	{
-		case EPCGDataTypeCompatibilityResult::RequireFilter:
+		case EPCGGraphConnectionResult::RequiresFilter:
 		{
 			UPCGNode* ConversionPCGNode = FPCGSubgraphHelpers::SpawnNodeAndConnect(Graph, OutPin, InPin, UPCGFilterByTypeSettings::StaticClass(),
 				[InPin](UPCGSettings* NodeSettings)
@@ -942,7 +943,7 @@ TArray<UPCGNode*> UPCGToolset::ConnectNodePins(UPCGNode* FromNode, const FString
 			break;
 		}
 
-		case EPCGDataTypeCompatibilityResult::RequireConversion:
+		case EPCGGraphConnectionResult::RequiresConversion:
 		{
 			TOptional<TArray<UPCGNode*>> Nodes = PCGToolset::TryAddConversionNodes(Graph, OutPin, InPin);
 			if (!Nodes)
@@ -958,15 +959,12 @@ TArray<UPCGNode*> UPCGToolset::ConnectNodePins(UPCGNode* FromNode, const FString
 			break;
 		}
 
-		case EPCGDataTypeCompatibilityResult::Compatible: // @todo_pcg: we can relax this if needed.
-			Graph->AddLabeledEdge(FromNode, FName(FromPinLabel), ToNode, FName(ToPinLabel));
+		case EPCGGraphConnectionResult::Success:
 			break;
 
 		default:
 			Transaction.Cancel();
-			UKismetSystemLibrary::RaiseScriptError(FString::Format(
-				TEXT("[Add Graph Edge] Output pin '{0}' on node '{1}' is incompatible with input pin '{2}' on node '{3}' within graph '{4}'."),
-				{FromPinLabel, FromNode->GetName(), ToPinLabel, ToNode->GetName(), Graph->GetName()}));
+			UKismetSystemLibrary::RaiseScriptError(Reason.ToString());
 			return {};
 	}
 

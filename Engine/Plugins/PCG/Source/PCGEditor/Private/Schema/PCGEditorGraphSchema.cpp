@@ -285,22 +285,24 @@ const FPinConnectionResponse UPCGEditorGraphSchema::CanCreateConnection(const UE
 		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("ConnectionFailed", "Unable to verify pins"));
 	}
 
-	FText CustomCompatiblityMessage{};
-	const EPCGDataTypeCompatibilityResult Compatibility = InputPin->GetCompatibilityWithOtherPin(OutputPin, &CustomCompatiblityMessage);
+	const UPCGGraph* PCGGraph = OutputPin->Node->GetGraph();
+	if (!PCGGraph)
+	{
+		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("ConnectionMissingGraph", "Unable to find graph"));
+	}
+
+	FText CompatibilityMessage;
+	const EPCGGraphConnectionResult Compatibility = PCGGraph->ValidateEdge(OutputPin->Node, OutputPin->Properties.Label, InputPin->Node, InputPin->Properties.Label, CompatibilityMessage);
 
 	switch (Compatibility)
 	{
-	case EPCGDataTypeCompatibilityResult::RequireFilter:
-		return FPinConnectionResponse(CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE, CustomCompatiblityMessage.IsEmpty() ? LOCTEXT("ConnectionUsingFilter", "Filter data to match type") : CustomCompatiblityMessage);
-	case EPCGDataTypeCompatibilityResult::RequireConversion:
-		return FPinConnectionResponse(CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE, CustomCompatiblityMessage.IsEmpty() ? LOCTEXT("ConnectionConversion", "Convert data to match type") : CustomCompatiblityMessage);
-	case EPCGDataTypeCompatibilityResult::TypeCompatibleSubtypeNotCompatible: // fall-through
-	case EPCGDataTypeCompatibilityResult::NotCompatible: // fall-through
-	case EPCGDataTypeCompatibilityResult::UnknownType:
-		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, CustomCompatiblityMessage.IsEmpty() ? LOCTEXT("ConnectionTypesIncompatible", "Pins are incompatible") : CustomCompatiblityMessage);
-	case EPCGDataTypeCompatibilityResult::Compatible:// fall-through
-	default:
+	case EPCGGraphConnectionResult::RequiresFilter:
+	case EPCGGraphConnectionResult::RequiresConversion:
+		return FPinConnectionResponse(CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE, CompatibilityMessage);
+	case EPCGGraphConnectionResult::Success:
 		break;
+	default:
+		return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, CompatibilityMessage);
 	}
 
 	if (!InputPin->AllowsMultipleConnections() && InputPin->EdgeCount() > 0)
@@ -354,15 +356,16 @@ bool UPCGEditorGraphSchema::TryCreateConnectionInternal(UEdGraphPin* InA, UEdGra
 	UPCGPin* PCGPinB = PCGNodeB->GetInputPin(B->PinName);
 	check(PCGPinA && PCGPinB);
 
-	const EPCGDataTypeCompatibilityResult Compatibility = PCGPinA->GetCompatibilityWithOtherPin(PCGPinB);
-	
-	if (!PCGDataTypeCompatibilityResult::IsValid(Compatibility))
+	UPCGGraph* PCGGraph = PCGNodeA->GetGraph();
+	if (!ensure(PCGGraph))
 	{
 		return false;
 	}
 
-	UPCGGraph* PCGGraph = PCGNodeA->GetGraph();
-	if (!ensure(PCGGraph))
+	FText Reason;
+	const EPCGGraphConnectionResult Compatibility = PCGGraph->ValidateEdge(PCGNodeA, A->PinName, PCGNodeB, B->PinName, Reason);
+	const bool bRequiresConversion = Compatibility == EPCGGraphConnectionResult::RequiresFilter || Compatibility == EPCGGraphConnectionResult::RequiresConversion;
+	if (Compatibility != EPCGGraphConnectionResult::Success && !(bRequiresConversion && bAddConversionNodeIfNeeded))
 	{
 		return false;
 	}
@@ -372,7 +375,7 @@ bool UPCGEditorGraphSchema::TryCreateConnectionInternal(UEdGraphPin* InA, UEdGra
 
 	bool bShouldReconstruct = false;
 	
-	if (Compatibility == EPCGDataTypeCompatibilityResult::RequireFilter && bAddConversionNodeIfNeeded)
+	if (Compatibility == EPCGGraphConnectionResult::RequiresFilter)
 	{
 		UPCGNode* ConversionPCGNode = FPCGSubgraphHelpers::SpawnNodeAndConnect(PCGGraph, PCGPinA, PCGPinB, UPCGFilterByTypeSettings::StaticClass(), [PCGPinB](UPCGSettings* NodeSettings)
 		{
@@ -386,7 +389,7 @@ bool UPCGEditorGraphSchema::TryCreateConnectionInternal(UEdGraphPin* InA, UEdGra
 			bShouldReconstruct = true;
 		}
 	}
-	else if (Compatibility == EPCGDataTypeCompatibilityResult::RequireConversion && bAddConversionNodeIfNeeded)
+	else if (Compatibility == EPCGGraphConnectionResult::RequiresConversion)
 	{
 		const FPCGDataTypeRegistry& Registry = FPCGModule::GetConstDataTypeRegistry();
 
