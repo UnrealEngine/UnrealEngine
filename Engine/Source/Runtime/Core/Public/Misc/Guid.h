@@ -3,8 +3,11 @@
 #pragma once
 
 #include "AutoRTFM/ReturnFromOpenMode.h"
+#include "Concepts/CompatibleCharType.h"
 #include "Concepts/SameAs.h"
+#include "Concepts/StringViewable.h"
 #include "Containers/StringFwd.h"
+#include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "HAL/PreprocessorHelpers.h"
@@ -132,11 +135,44 @@ public:
 		: A(InA), B(InB), C(InC), D(InD)
 	{ }
 
-	explicit FGuid(const FString& InGuidStr)
+	/**
+	 * Creates a GUID parsed from a string, or an invalid GUID if the string could not be parsed.
+	 *
+	 * The Short and Base36Encoded formats are not supported by the compile-time parser because
+	 * they are complex to parse and add no benefit because they are not hard-coded in source.
+	 */
+	template <UE::CStringViewable StringType>
+	explicit constexpr FGuid(const StringType& InGuidStr)
+		: A(0), B(0), C(0), D(0)
 	{
-		if (!Parse(InGuidStr, *this))
+		const auto GuidView = MakeStringView(InGuidStr);
+		using CharType = typename decltype(GuidView)::ElementType;
+
+		UE_IF_CONSTEVAL
 		{
-			Invalidate();
+			const FGuid Parsed = ParseConstexpr(GuidView);
+			A = Parsed.A;
+			B = Parsed.B;
+			C = Parsed.C;
+			D = Parsed.D;
+		}
+		else
+		{
+			bool bParsed = false;
+			if constexpr (UE::CCompatibleCharType<CharType, UTF8CHAR>)
+			{
+				bParsed = Parse(FUtf8StringView(GuidView), *this);
+			}
+			else
+			{
+				static_assert(UE::CCompatibleCharType<CharType, WIDECHAR>, "Unsupported character type for FGuid.");
+				bParsed = Parse(FWideStringView(GuidView), *this);
+			}
+
+			if (!bParsed)
+			{
+				Invalidate();
+			}
 		}
 	}
 
@@ -149,7 +185,7 @@ public:
 	 * @param Y The second GUID to compare.
 	 * @return true if the GUIDs are equal, false otherwise.
 	 */
-	friend bool operator==(const FGuid& X, const FGuid& Y)
+	friend constexpr bool operator==(const FGuid& X, const FGuid& Y)
 	{
 		return ((X.A ^ Y.A) | (X.B ^ Y.B) | (X.C ^ Y.C) | (X.D ^ Y.D)) == 0;
 	}
@@ -161,7 +197,7 @@ public:
 	 * @param Y The second GUID to compare.
 	 * @return true if the GUIDs are not equal, false otherwise.
 	 */
-	friend bool operator!=(const FGuid& X, const FGuid& Y)
+	friend constexpr bool operator!=(const FGuid& X, const FGuid& Y)
 	{
 		return ((X.A ^ Y.A) | (X.B ^ Y.B) | (X.C ^ Y.C) | (X.D ^ Y.D)) != 0;
 	}
@@ -173,7 +209,7 @@ public:
 	 * @param Y The second GUID to compare.
 	 * @return true if the first GUID is less than the second one.
 	 */
-	friend bool operator<(const FGuid& X, const FGuid& Y)
+	friend constexpr bool operator<(const FGuid& X, const FGuid& Y)
 	{
 		return	((X.A < Y.A) ? true : ((X.A > Y.A) ? false :
 				((X.B < Y.B) ? true : ((X.B > Y.B) ? false :
@@ -405,9 +441,8 @@ public:
 	 * @return true if the string was converted successfully, false otherwise.
 	 * @see ParseExact, ToString
 	 */
-	static CORE_API bool Parse(const TCHAR* GuidString, FGuid& OutGuid);
-	static CORE_API bool Parse(const FString& GuidString, FGuid& OutGuid);
-	static CORE_API bool Parse(FStringView GuidString, FGuid& OutGuid);
+	static CORE_API bool Parse(FUtf8StringView GuidString, FGuid& OutGuid);
+	static CORE_API bool Parse(FWideStringView GuidString, FGuid& OutGuid);
 
 	/**
 	 * Converts a string with the specified format to a GUID.
@@ -418,9 +453,82 @@ public:
 	 * @return true if the string was converted successfully, false otherwise.
 	 * @see Parse, ToString
 	 */
-	static CORE_API bool ParseExact(const TCHAR* GuidString, EGuidFormats Format, FGuid& OutGuid);
-	static CORE_API bool ParseExact(const FString& GuidString, EGuidFormats Format, FGuid& OutGuid);
-	static CORE_API bool ParseExact(FStringView GuidString, EGuidFormats Format, FGuid& OutGuid);
+	static CORE_API bool ParseExact(FUtf8StringView GuidString, EGuidFormats Format, FGuid& OutGuid);
+	static CORE_API bool ParseExact(FWideStringView GuidString, EGuidFormats Format, FGuid& OutGuid);
+
+private:
+	/** Called when constant evaluation reaches a string that cannot be parsed, which makes it a compile error. */
+	static void GuidStringNotParsableAtCompileTime()
+	{
+	}
+
+	/** Compile-time counterpart of Parse that supports every format except Short and Base36Encoded. */
+	template <typename CharType>
+	static constexpr FGuid ParseConstexpr(TStringView<CharType> GuidString)
+	{
+		// 'X' is a hex digit and every other character must match exactly.
+		const char* Pattern = nullptr;
+		switch (GuidString.Len())
+		{
+		case 32:
+			Pattern = "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX";
+			break;
+		case 35:
+			Pattern = "XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX";
+			break;
+		case 36:
+			Pattern = "XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX";
+			break;
+		case 38:
+			Pattern = GuidString.GetData()[0] == '{' ? "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}" : "(XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX)";
+			break;
+		case 68:
+			Pattern = "{0xXXXXXXXX,0xXXXX,0xXXXX,{0xXX,0xXX,0xXX,0xXX,0xXX,0xXX,0xXX,0xXX}}";
+			break;
+		default:
+			GuidStringNotParsableAtCompileTime();
+			return FGuid();
+		}
+
+		uint32 Words[4] = {};
+		int32 DigitIndex = 0;
+		for (int32 CharIndex = 0; CharIndex < GuidString.Len(); ++CharIndex)
+		{
+			const CharType Char = GuidString.GetData()[CharIndex];
+			if (Pattern[CharIndex] != 'X')
+			{
+				if (Char != Pattern[CharIndex])
+				{
+					GuidStringNotParsableAtCompileTime();
+				}
+				continue;
+			}
+
+			uint32 Digit = 0;
+			if (Char >= '0' && Char <= '9')
+			{
+				Digit = Char - '0';
+			}
+			else if (Char >= 'a' && Char <= 'f')
+			{
+				Digit = Char - 'a' + 10;
+			}
+			else if (Char >= 'A' && Char <= 'F')
+			{
+				Digit = Char - 'A' + 10;
+			}
+			else
+			{
+				GuidStringNotParsableAtCompileTime();
+			}
+
+			uint32& Word = Words[DigitIndex / 8];
+			Word = (Word << 4) | Digit;
+			++DigitIndex;
+		}
+
+		return FGuid(Words[0], Words[1], Words[2], Words[3]);
+	}
 
 //private:
 public:

@@ -402,72 +402,64 @@ FGuid FGuid::CombineValid(const FGuid& GuidA, const FGuid& GuidB)
 	return GuidB;
 }
 
-bool FGuid::Parse(const TCHAR* GuidString, FGuid& OutGuid)
-{
-	return Parse(FStringView(GuidString), OutGuid);
-}
-
-bool FGuid::Parse(const FString& GuidString, FGuid& OutGuid)
-{
-	return Parse(FStringView(GuidString), OutGuid);
-}
-
-bool FGuid::Parse(FStringView GuidString, FGuid& OutGuid)
+template <UE::CCharType CharType>
+static bool ParseGuid(TStringView<CharType> GuidString, FGuid& OutGuid)
 {
 	if (GuidString.Len() == 32)
 	{
-		return ParseExact(GuidString, EGuidFormats::Digits, OutGuid);
+		return FGuid::ParseExact(GuidString, EGuidFormats::Digits, OutGuid);
 	}
 
 	if (GuidString.Len() == 36)
 	{
-		return ParseExact(GuidString, EGuidFormats::DigitsWithHyphens, OutGuid);
+		return FGuid::ParseExact(GuidString, EGuidFormats::DigitsWithHyphens, OutGuid);
 	}
 
 	if (GuidString.Len() == 38)
 	{
 		if (GuidString[0] == TEXT('{'))
 		{
-			return ParseExact(GuidString, EGuidFormats::DigitsWithHyphensInBraces, OutGuid);
+			return FGuid::ParseExact(GuidString, EGuidFormats::DigitsWithHyphensInBraces, OutGuid);
 		}
 
-		return ParseExact(GuidString, EGuidFormats::DigitsWithHyphensInParentheses, OutGuid);
+		return FGuid::ParseExact(GuidString, EGuidFormats::DigitsWithHyphensInParentheses, OutGuid);
 	}
 
 	if (GuidString.Len() == 68)
 	{
-		return ParseExact(GuidString, EGuidFormats::HexValuesInBraces, OutGuid);
+		return FGuid::ParseExact(GuidString, EGuidFormats::HexValuesInBraces, OutGuid);
 	}
 
 	if (GuidString.Len() == 35)
 	{
-		return ParseExact(GuidString, EGuidFormats::UniqueObjectGuid, OutGuid);
+		return FGuid::ParseExact(GuidString, EGuidFormats::UniqueObjectGuid, OutGuid);
 	}
 
 	if (GuidString.Len() == 22)
 	{
-		return ParseExact(GuidString, EGuidFormats::Short, OutGuid);
+		return FGuid::ParseExact(GuidString, EGuidFormats::Short, OutGuid);
 	}
 
 	if (GuidString.Len() == 25)
 	{
-		return ParseExact(GuidString, EGuidFormats::Base36Encoded, OutGuid);
+		return FGuid::ParseExact(GuidString, EGuidFormats::Base36Encoded, OutGuid);
 	}
 
 	return false;
 }
 
-bool FGuid::ParseExact(const TCHAR* GuidString, EGuidFormats Format, FGuid& OutGuid)
+bool FGuid::Parse(FUtf8StringView GuidString, FGuid& OutGuid)
 {
-	return ParseExact(FStringView(GuidString), Format, OutGuid);
+	return ParseGuid(GuidString, OutGuid);
 }
 
-bool FGuid::ParseExact(const FString& GuidString, EGuidFormats Format, FGuid& OutGuid)
+bool FGuid::Parse(FWideStringView GuidString, FGuid& OutGuid)
 {
-	return ParseExact(FStringView(GuidString), Format, OutGuid);
+	return ParseGuid(GuidString, OutGuid);
 }
 
-bool FGuid::ParseExact(FStringView GuidString, EGuidFormats Format, FGuid& OutGuid)
+template <UE::CCharType CharType>
+static bool ParseExactGuid(TStringView<CharType> GuidString, EGuidFormats Format, FGuid& OutGuid)
 {
 	// The below normalizing into the Digits format doesn't work with Short and Base36 Guids
 	if (Format == EGuidFormats::Short)
@@ -514,7 +506,7 @@ bool FGuid::ParseExact(FStringView GuidString, EGuidFormats Format, FGuid& OutGu
 		}
 
 		FUInt128 Value;
-		for (const TCHAR GuidChar : GuidString)
+		for (const CharType GuidChar : GuidString)
 		{
 			Value *= 36;
 			if (GuidChar >= '0' && GuidChar <= '9')
@@ -550,7 +542,7 @@ bool FGuid::ParseExact(FStringView GuidString, EGuidFormats Format, FGuid& OutGu
 			return false;
 		}
 
-		NormalizedGuidString = GuidString;
+		NormalizedGuidString += GuidString;
 	}
 	else if (Format == EGuidFormats::DigitsWithHyphens || Format == EGuidFormats::DigitsWithHyphensLower)
 	{
@@ -715,6 +707,16 @@ bool FGuid::ParseExact(FStringView GuidString, EGuidFormats Format, FGuid& OutGu
 	);
 
 	return true;
+}
+
+bool FGuid::ParseExact(FUtf8StringView GuidString, EGuidFormats Format, FGuid& OutGuid)
+{
+	return ParseExactGuid(GuidString, Format, OutGuid);
+}
+
+bool FGuid::ParseExact(FWideStringView GuidString, EGuidFormats Format, FGuid& OutGuid)
+{
+	return ParseExactGuid(GuidString, Format, OutGuid);
 }
 
 FArchive& operator<<(FArchive& Ar, FGuid& G)
