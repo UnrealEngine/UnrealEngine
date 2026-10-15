@@ -309,9 +309,10 @@ bool FInstancedStruct::ExportTextItem(FString& ValueStr, FInstancedStruct const&
 bool FInstancedStruct::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText, FArchive* InSerializingArchive /*= nullptr*/)
 {
 	FNameBuilder StructPathName;
-	if (FCString::Strcmp(Buffer, TEXT("()")) == 0)
+	if (FCString::Strncmp(Buffer, TEXT("()"), 2) == 0)
 	{
 		// UHT uses "()" as a general "empty struct" marker, so allow importing that as an alias for "None"
+		// Match it as a prefix, as it may be a member of an outer struct's text (eg, "(Inner=(),Other=1)")
 		Buffer += 2;
 	}
 	else if (const TCHAR* Result = FPropertyHelpers::ReadToken(Buffer, StructPathName, /*bDottedNames*/true))
