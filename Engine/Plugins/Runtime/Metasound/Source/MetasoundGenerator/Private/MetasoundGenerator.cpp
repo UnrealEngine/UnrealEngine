@@ -1147,6 +1147,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (!bDidUseCachedOperator)
 		{
+			if (bUseOperatorPool)
+			{
+				// Kept for the Reset when the operator is released to the pool
+				EnvironmentPtr = MakeUnique<FMetasoundEnvironment>(InParams.Environment);
+			}
+
 			GraphRenderCost = FGraphRenderCost::MakeGraphRenderCost();
 			InParams.GraphRenderCost = GraphRenderCost;
 			BuildGraph(MoveTemp(InParams));
