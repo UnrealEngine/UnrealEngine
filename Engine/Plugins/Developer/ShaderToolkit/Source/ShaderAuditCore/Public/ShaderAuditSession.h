@@ -325,7 +325,7 @@ struct FSessionFileInventory
 	TArray<FString> SHKFiles;
 	int64 SHKTotalBytes = 0;
 
-	/** Shader bytecode archives in ../ShaderLibrarySource/ (full paths). */
+	/** Shader bytecode archives and matching asset info in ../ShaderLibrarySource/ (full paths). */
 	TArray<FString> BytecodeFiles;
 	int64 BytecodeTotalBytes = -1; // -1 = never attempted, 0 = attempted but none found, >0 = has bytecode
 

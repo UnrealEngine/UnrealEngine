@@ -134,10 +134,16 @@ namespace UE::ShaderAudit
 			};
 			// Some builds, e.g. Test-ASan, have no metadata part and stage these files in the default part.
 			TMap<FString, FString> FormatKeyByLibrary;
+			TMap<FString, const FBuildFile*> AssetInfoByPath;
 			for (const TPair<FString, FBuildPart>& Part : Contents.BuildContents)
 			{
 				for (const FBuildFile& File : Part.Value.Files)
 				{
+					if (File.Name.EndsWith(TEXT(".assetinfo.json"), ESearchCase::CaseSensitive)
+						&& FShaderAuditZenTransfer::IsValidRelativeFilePath(File.Name))
+					{
+						AssetInfoByPath.Add(File.Name, &File);
+					}
 					FString Library;
 					FString Format;
 					if (SplitLastHyphen(File, TEXT("ShaderStableInfo-"), TEXT(".shk"), Library, Format))
@@ -163,7 +169,14 @@ namespace UE::ShaderAudit
 						? FormatKeyByLibrary.Find(LibraryAndFormat) : nullptr;
 					if (FormatKey)
 					{
-						AddManifestFile(OutFormats.FindChecked(*FormatKey).BytecodeFiles, File);
+						TArray<FBuildFile>& BytecodeFiles = OutFormats.FindChecked(*FormatKey).BytecodeFiles;
+						AddManifestFile(BytecodeFiles, File);
+						const FString AssetInfoPath = FPaths::Combine(FPaths::GetPath(File.Name),
+							TEXT("ShaderAssetInfo-") + LibraryAndFormat + TEXT("-") + ShaderFormat + TEXT(".assetinfo.json"));
+						if (const FBuildFile* const* AssetInfo = AssetInfoByPath.Find(AssetInfoPath))
+						{
+							AddManifestFile(BytecodeFiles, **AssetInfo);
+						}
 					}
 				}
 			}

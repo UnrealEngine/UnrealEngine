@@ -249,6 +249,22 @@ FSessionFileInventory FSessionFileInventory::Gather(
 				: FString();
 
 			GatherFilesWithSizes(ShaderLibDir, TEXT(".ushaderbytecode"), SessionTag, Inv.BytecodeFiles, Inv.BytecodeTotalBytes, Inv.FileStats);
+			const int32 NumArchives = Inv.BytecodeFiles.Num();
+			for (int32 ArchiveIndex = 0; ArchiveIndex < NumArchives; ++ArchiveIndex)
+			{
+				FString ArchiveName = FPaths::GetBaseFilename(Inv.BytecodeFiles[ArchiveIndex]);
+				if (ArchiveName.RemoveFromStart(TEXT("ShaderArchive-")))
+				{
+					FString AssetInfoPath = FPaths::Combine(ShaderLibDir, TEXT("ShaderAssetInfo-") + ArchiveName + TEXT(".assetinfo.json"));
+					const FFileStatData Stat = IFileManager::Get().GetStatData(*AssetInfoPath);
+					if (Stat.FileSize > 0 && !Stat.bIsDirectory)
+					{
+						Inv.FileStats.Add(AssetInfoPath, Stat);
+						Inv.BytecodeFiles.Add(MoveTemp(AssetInfoPath));
+						Inv.BytecodeTotalBytes += Stat.FileSize;
+					}
+				}
+			}
 		}
 		else
 		{
@@ -625,7 +641,7 @@ bool ShowCacheSessionDialog(
 			.Padding(20.f, 2.f, 12.f, 2.f)
 			[
 				MakeRow(
-					LOCTEXT("CacheBytecode", "Shader bytecode (.ushaderbytecode)"),
+					LOCTEXT("CacheBytecode", "Shader bytecode and asset info"),
 					Inventory.BytecodeTotalBytes,
 					Inventory.BytecodeFiles.Num(),
 					CheckBytecode,
@@ -749,7 +765,7 @@ bool ClearCachedSessionDir(const FString& DirToDelete)
 	// Safety: only delete known shader cache file types. Never do a blind recursive
 	// directory delete -- if DirToDelete somehow points at the wrong place we don't
 	// want to destroy arbitrary user data.
-	static const TArray<FString> AllowedExtensions = { TEXT(".shk"), TEXT(".ushaderbytecode"), TEXT(".sav-download") };
+	static const TArray<FString> AllowedExtensions = { TEXT(".shk"), TEXT(".ushaderbytecode"), TEXT(".assetinfo.json"), TEXT(".sav-download") };
 
 	IFileManager& FM = IFileManager::Get();
 	int32 FilesDeleted = 0;
@@ -925,11 +941,14 @@ TArray<TSharedPtr<FShaderAuditSession>> FShaderAuditSession::LoadFromInventory(
 			TSharedPtr<FShaderBytecodeDatabase> DB = MakeShared<FShaderBytecodeDatabase>();
 			for (const FString& ArchivePath : BytecodePaths)
 			{
-				DB->ImportShaderArchive(ArchivePath);
+				if (ArchivePath.EndsWith(TEXT(".ushaderbytecode"), ESearchCase::IgnoreCase))
+				{
+					DB->ImportShaderArchive(ArchivePath);
+				}
 			}
 
 			UE_LOGF(LogShaderAuditSessionCache, Display, "Imported %d shader archive(s)",
-				BytecodePaths.Num());
+				DB->NumArchives());
 
 			return DB;
 		});

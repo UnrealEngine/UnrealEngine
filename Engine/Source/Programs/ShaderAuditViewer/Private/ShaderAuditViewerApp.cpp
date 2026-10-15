@@ -13,6 +13,7 @@
 #include "DesktopPlatformModule.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "IDesktopPlatform.h"
 #include "ProjectUtilities.h"
 #include "Misc/Parse.h"
@@ -25,6 +26,7 @@
 // ShaderAudit data model & top-level widget (provided by ShaderAuditCore module).
 #include "ShaderAuditCore.h" // for LogShaderAudit
 #include "ShaderAuditSession.h"
+#include "ShaderHashResolver.h"
 #include "ShaderBytecodeDatabase.h"
 #include "Widgets/SShaderAuditWidget.h"
 
@@ -275,10 +277,11 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 
 	// --- Load files from command line if provided ---
 	FString SHKPath;
-	if (FParse::Value(FCommandLine::Get(), TEXT("-shk="), SHKPath))
+	// Comma-separated: cache folder names contain '+' (stream names such as ++Project+Branch).
+	if (FParse::Value(FCommandLine::Get(), TEXT("-shk="), SHKPath, false))
 	{
 		TArray<FString> FilesToLoad;
-		SHKPath.ParseIntoArray(FilesToLoad, TEXT("+"), true);
+		SHKPath.ParseIntoArray(FilesToLoad, TEXT(","), true);
 
 		if (FilesToLoad.Num() > 0)
 		{
@@ -293,6 +296,61 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 			OnSessionsChanged->Broadcast();
 
 			UE_LOGF(LogShaderAuditViewer, Log, "Loaded %d SHK file(s) from command line.", NewSessions.Num());
+		}
+	}
+
+	FString ResolveText;
+	if (FParse::Value(FCommandLine::Get(), TEXT("-ResolveHashes="), ResolveText, false))
+	{
+		const TArray<FShaderHash> Hashes = UE::ShaderAudit::ParseShaderHashes(ResolveText);
+		for (const TSharedPtr<FShaderAuditSession>& Session : Sessions)
+		{
+			const double StartSeconds = FPlatformTime::Seconds();
+			const TArray<UE::ShaderAudit::FShaderHashResolution> Results = UE::ShaderAudit::ResolveShaderHashes(*Session, Hashes);
+			const double ResolveMilliseconds = (FPlatformTime::Seconds() - StartSeconds) * 1000.0;
+			for (const UE::ShaderAudit::FShaderHashResolution& Result : Results)
+			{
+				const TCHAR* Source = TEXT("NotFound");
+				switch (Result.Source)
+				{
+				case UE::ShaderAudit::EShaderHashSource::StableKey:
+					Source = TEXT("StableKey");
+					break;
+				case UE::ShaderAudit::EShaderHashSource::ShaderMapAssetInfo:
+					Source = TEXT("ShaderMapAssetInfo");
+					break;
+				case UE::ShaderAudit::EShaderHashSource::ShaderMapSiblings:
+					Source = TEXT("ShaderMapSiblings");
+					break;
+				case UE::ShaderAudit::EShaderHashSource::ArchiveOnly:
+					Source = TEXT("ArchiveOnly");
+					break;
+				default:
+					break;
+				}
+				TArray<FString> MapHashes;
+				for (const FShaderHash& MapHash : Result.ShaderMapHashes)
+				{
+					MapHashes.Add(MapHash.ToString());
+				}
+				TArray<FString> AssetPaths;
+				for (FName Asset : Result.AssetPaths)
+				{
+					AssetPaths.Add(Asset.ToString());
+				}
+				// Big shader maps have thousands of siblings; log a few as examples.
+				constexpr int32 MaxLoggedSiblings = 3;
+				TArray<FString> Siblings;
+				for (int32 Index : TConstArrayView<int32>(Result.SiblingStableKeyIndices).Left(MaxLoggedSiblings))
+				{
+					Siblings.Add(FString::Printf(TEXT("%d:%s"), Index, *Session->StableShaderKeyAndValueArray[Index].ToString()));
+				}
+				UE_LOGF(LogShaderAuditViewer, Display, "Session=%d Hash=%ls Source=%ls Frequency=%d CompressedSize=%u Archives=[%ls] ShaderMaps=[%ls] Assets=[%ls] SiblingStableKeys=%d [%ls]",
+					Session->SessionId, *Result.Hash.ToString(), Source, Result.Frequency, Result.CompressedSize,
+					*FString::Join(Result.Archives, TEXT(";")), *FString::Join(MapHashes, TEXT(";")),
+					*FString::Join(AssetPaths, TEXT(";")), Result.SiblingStableKeyIndices.Num(), *FString::Join(Siblings, TEXT(";")));
+			}
+			UE_LOGF(LogShaderAuditViewer, Display, "Session=%d resolved %d hash(es) in %.2f ms", Session->SessionId, Results.Num(), ResolveMilliseconds);
 		}
 	}
 
