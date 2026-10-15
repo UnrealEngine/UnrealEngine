@@ -396,7 +396,7 @@ namespace EpicGames.Core
 				}
 				else
 				{
-					CreateManagedProcessPortable(fileName, commandLine, workingDirectory, environment, priority, flags);
+					CreateManagedProcessPortable(group, fileName, commandLine, workingDirectory, environment, priority, flags);
 				}
 			}
 			catch (Exception ex)
@@ -650,13 +650,14 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Spawns a new managed process using Win32 native functions. 
 		/// </summary>
+		/// <param name="group">The managed process group to add to</param>
 		/// <param name="fileName">Path to the executable to be run</param>
 		/// <param name="commandLine">Command line arguments for the process</param>
 		/// <param name="workingDirectory">Working directory for the new process. May be null to use the current working directory.</param>
 		/// <param name="environment">Environment variables for the new process. May be null, in which case the current process' environment is inherited</param>
 		/// <param name="priority">Priority for the child process</param>
 		/// <param name="flags">Flags for the new process</param>
-		private void CreateManagedProcessPortable(string fileName, string commandLine, string? workingDirectory, IReadOnlyDictionary<string, string>? environment, ProcessPriorityClass priority, ManagedProcessFlags flags)
+		private void CreateManagedProcessPortable(ManagedProcessGroup? group, string fileName, string commandLine, string? workingDirectory, IReadOnlyDictionary<string, string>? environment, ProcessPriorityClass priority, ManagedProcessFlags flags)
 		{
 			// TODO: Process Arguments follow windows conventions in .NET Core
 			// Which means single quotes ' are not considered quotes.
@@ -690,6 +691,7 @@ namespace EpicGames.Core
 
 			_frameworkStartTime = _frameworkExitTime = DateTime.Now;
 			_frameworkProcess.Start();
+			group?.AddProcess(_frameworkProcess);
 
 			try
 			{

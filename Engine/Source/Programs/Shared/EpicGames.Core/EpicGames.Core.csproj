@@ -5,6 +5,7 @@
 
   <ItemGroup>
     <PackageReference Include="JetBrains.Annotations" />
+    <PackageReference Include="Meziantou.Framework.Unix.ControlGroups" />
     <PackageReference Include="Meziantou.Framework.Win32.Jobs" />
     <PackageReference Include="Microsoft.Extensions.Configuration" />
     <PackageReference Include="Microsoft.Extensions.Http.Polly" />
