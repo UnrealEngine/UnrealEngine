@@ -233,8 +233,8 @@ void UTypeInfoFactory::OnDatabaseUpdateCompleted()
 void UTypeInfoFactory::ClearAllTypeInfo()
 {
 	using namespace UE::Editor::DataStorage;
-	ClearTypeInfoByTag<FTypeInfoTag>();
 	ClearTypeInfoByTag<FPropertyInfoTag>();
+	ClearTypeInfoByTag<FTypeInfoTag>();
 }
 
 void UTypeInfoFactory::RefreshAllTypeInfo()
