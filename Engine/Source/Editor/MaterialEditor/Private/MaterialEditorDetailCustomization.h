@@ -190,4 +190,21 @@ public:
 
 	/** IDetailCustomization interface */
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
+
+private:
+	/** An entry of the Preview Shading Model dropdown. */
+	struct FPreviewShadingModelItem
+	{
+		/** Unset for "Automatic". */
+		TOptional<uint8> ShadingModel;
+		FText DisplayName;
+		FText ToolTip;
+		bool bIsSeparator = false;
+	};
+	using ItemPtr = TSharedPtr<FPreviewShadingModelItem>;
+
+	TArray<ItemPtr> PreviewShadingModelItems;
+
+	TWeakPtr<SComboButton> PreviewShadingModelComboButton;
+	TWeakPtr<SListView<ItemPtr>> PreviewShadingModelListView;
 };

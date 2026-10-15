@@ -30,6 +30,7 @@ class UMaterialExpressionComment;
 class FMaterialExpressionKey;
 
 enum EEdGraphPinDirection : int;
+enum EMaterialShadingModel : int;
 enum class EMaterialParameterType : uint8;
 
 namespace MIR
@@ -533,9 +534,11 @@ class UMaterialExpression : public UObject
 	virtual bool CanIgnoreOutputIndex() { return false; }
 
 	/**
-	 * Connects the specified output to the passed material for previewing. 
+	 * Connects the specified output to the passed material for previewing.
+	 * @param ShadingModelOverride When set, it is used for every output type except Substrate material, whose BSDF defines the shading model.
+	 *  When unset, scalar/vector outputs preview Unlit and Material Attributes outputs preview Default Lit.
 	 */
-	ENGINE_API void ConnectToPreviewMaterial(UMaterial* InMaterial, int32 OutputIndex);
+	ENGINE_API void ConnectToPreviewMaterial(UMaterial* InMaterial, int32 OutputIndex, TOptional<EMaterialShadingModel> ShadingModelOverride = {});
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR

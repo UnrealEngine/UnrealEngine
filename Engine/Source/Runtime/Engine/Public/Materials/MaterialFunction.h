@@ -125,6 +125,14 @@ class UMaterialFunction : public UMaterialFunctionInterface
 	UPROPERTY(EditAnywhere, Category = Preview, AssetRegistrySearchable)
 	TEnumAsByte<enum EMaterialDomain> PreviewMaterialDomain;
 
+	/** When true, PreviewShadingModel is used for every previewed output. */
+	UPROPERTY(EditAnywhere, Category = Preview)
+	uint8 bPreviewShadingModelOverridden : 1;
+
+	/** The shading model to use when previewing a material function. Ignored for Substrate outputs. */
+	UPROPERTY(EditAnywhere, Category = Preview, meta = (EditCondition = "bPreviewShadingModelOverridden", InvalidEnumValues = "MSM_FromMaterialExpression"))
+	TEnumAsByte<enum EMaterialShadingModel> PreviewShadingModel = MSM_DefaultLit;
+
 	class UMaterialGraph* MaterialGraph = nullptr;
 
 	/* Whether all expressions in the function loaded correctly. */
@@ -166,6 +174,12 @@ public:
 	virtual const FText& GetDescriptionText() const override
 	{
 		return DescriptionText;
+	}
+
+	/** Returns the shading model the preview should use for every output, or unset to pick one from the previewed output type. */
+	TOptional<EMaterialShadingModel> GetPreviewShadingModelOverride() const
+	{
+		return bPreviewShadingModelOverridden ? TOptional<EMaterialShadingModel>(PreviewShadingModel.GetValue()) : TOptional<EMaterialShadingModel>();
 	}
 
 	/** Recursively update all function call expressions in this function, or in nested functions. */

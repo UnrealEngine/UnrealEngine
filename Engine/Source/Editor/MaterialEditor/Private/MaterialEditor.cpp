@@ -2850,7 +2850,7 @@ void FMaterialEditor::UpdatePreviewMaterial( bool bForce )
 		{
 			// Use the user-selected output pin when previewing in the viewport
 			const int32 PreviewSourceIndex = PreviewExpression->GraphNode ? CastChecked<UMaterialGraphNode>(PreviewExpression->GraphNode)->GetPreviewSourceIndex() : 0;
-			PreviewExpression->ConnectToPreviewMaterial(ExpressionPreviewMaterial, PreviewSourceIndex);
+			PreviewExpression->ConnectToPreviewMaterial(ExpressionPreviewMaterial, PreviewSourceIndex, MaterialFunction ? MaterialFunction->GetPreviewShadingModelOverride() : TOptional<EMaterialShadingModel>());
 		}
 	}
 

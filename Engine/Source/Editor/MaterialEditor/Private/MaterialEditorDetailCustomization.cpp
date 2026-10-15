@@ -52,6 +52,10 @@
 #include "MaterialShared.h"
 #include "SColorGradientEditor.h"
 #include "IDetailChildrenBuilder.h"
+#include "Widgets/Layout/SSeparator.h"
+#include "Widgets/Views/STableRow.h"
+#include "Styling/AppStyle.h"
+#include "ScopedTransaction.h"
 
 static TAutoConsoleVariable<bool> CVarMaterialEdUseGroupCustomUI(
 	TEXT("r.MaterialEditor.UseGroupsCustomUI"),
@@ -1274,6 +1278,187 @@ void FMaterialFunctionDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 		if (bUIMaterial)
 		{
 			DetailLayout.HideCategory(TEXT("Thumbnail"));
+		}
+	}
+
+	// Implement custom dropdown for the Shading Model: a single dropdown with "Automatic" (not overridden) above the shading models
+	{
+		TSharedRef<IPropertyHandle> OverriddenHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialFunction, bPreviewShadingModelOverridden));
+		TSharedRef<IPropertyHandle> ShadingModelHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialFunction, PreviewShadingModel));
+
+		if (OverriddenHandle->IsValidHandle() && ShadingModelHandle->IsValidHandle())
+		{
+			IDetailCategoryBuilder& PreviewCategory = DetailLayout.EditCategory(TEXT("Preview"));
+
+			// Add the other preview properties explicitly so the custom row stays last
+			PreviewCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UMaterialFunction, PreviewBlendMode));
+			PreviewCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UMaterialFunction, PreviewMaterialDomain));
+			DetailLayout.HideProperty(OverriddenHandle);
+			DetailLayout.HideProperty(ShadingModelHandle);
+
+			const UEnum* ShadingModelEnum = StaticEnum<EMaterialShadingModel>();
+			const FText AutomaticText = LOCTEXT("PreviewShadingModelAutomatic", "Automatic");
+
+			auto IsOverridden = [OverriddenHandle]()
+			{
+				bool bOverridden = false;
+				OverriddenHandle->GetValue(bOverridden);
+				return bOverridden;
+			};
+
+			auto GetShadingModel = [ShadingModelHandle]()
+			{
+				uint8 ShadingModel = MSM_DefaultLit;
+				ShadingModelHandle->GetValue(ShadingModel);
+				return ShadingModel;
+			};
+
+			auto GetSelectionText = [ShadingModelEnum, AutomaticText, IsOverridden, GetShadingModel]()
+			{
+				return IsOverridden() ? ShadingModelEnum->GetDisplayNameTextByValue(GetShadingModel()) : AutomaticText;
+			};
+
+			// "Automatic", a separator, then the shading models.
+			PreviewShadingModelItems.Reset();
+			PreviewShadingModelItems.Add(MakeShared<FPreviewShadingModelItem>(FPreviewShadingModelItem{ {}, AutomaticText,
+				LOCTEXT("PreviewShadingModelAutomaticTooltip", "Scalar and vector outputs preview Unlit, Material Attributes outputs preview Default Lit.") }));
+			PreviewShadingModelItems.Add(MakeShared<FPreviewShadingModelItem>(FPreviewShadingModelItem{ {}, FText::GetEmpty(), FText::GetEmpty(), true }));
+
+			// NumEnums() - 1 skips MSM_MAX
+			for (int32 EnumIndex = 0; EnumIndex < ShadingModelEnum->NumEnums() - 1; ++EnumIndex)
+			{
+				const int64 Value = ShadingModelEnum->GetValueByIndex(EnumIndex);
+				if (ShadingModelEnum->HasMetaData(TEXT("Hidden"), EnumIndex) || Value == MSM_FromMaterialExpression)
+				{
+					continue;
+				}
+				PreviewShadingModelItems.Add(MakeShared<FPreviewShadingModelItem>(FPreviewShadingModelItem{ (uint8)Value, ShadingModelEnum->GetDisplayNameTextByIndex(EnumIndex), ShadingModelEnum->GetToolTipTextByIndex(EnumIndex) }));
+			}
+
+			auto ApplyItem = [OverriddenHandle, ShadingModelHandle, IsOverridden](const FPreviewShadingModelItem& Item)
+			{
+				if (!Item.ShadingModel.IsSet())
+				{
+					OverriddenHandle->SetValue(false);
+					return;
+				}
+
+				FScopedTransaction Transaction(LOCTEXT("SetPreviewShadingModel", "Set Preview Shading Model"));
+
+				// Only set when needed to avoid an extra preview recompile.
+				if (!IsOverridden())
+				{
+					OverriddenHandle->SetValue(true);
+				}
+				ShadingModelHandle->SetValue(Item.ShadingModel.GetValue());
+			};
+
+			// Applies the picked item and closes the dropdown
+			auto PickItem = [this, ApplyItem](const ItemPtr& Item)
+			{
+				if (!Item.IsValid() || Item->bIsSeparator)
+				{
+					return;
+				}
+
+				// Pin before applying: a property change could rebuild the details view and destroy this customization
+				TSharedPtr<SComboButton> ComboButton = PreviewShadingModelComboButton.Pin();
+				ApplyItem(*Item);
+				if (ComboButton.IsValid())
+				{
+					ComboButton->SetIsOpen(false);
+				}
+			};
+
+			auto MakeList = [this, PickItem, IsOverridden, GetShadingModel]() -> TSharedRef<SWidget>
+			{
+				TSharedRef<SListView<ItemPtr>> ListView = SNew(SListView<ItemPtr>)
+					.ListItemsSource(&PreviewShadingModelItems)
+					.SelectionMode(ESelectionMode::Single)
+					.OnIsSelectableOrNavigable_Lambda([](ItemPtr Item) { return !Item->bIsSeparator; })
+					.OnGenerateRow_Lambda([](ItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable) -> TSharedRef<ITableRow>
+					{
+						if (Item->bIsSeparator)
+						{
+							return SNew(STableRow<ItemPtr>, OwnerTable)
+								.Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.NoHoverTableRow"))
+								.ShowSelection(false)
+								.Visibility(EVisibility::HitTestInvisible)
+								.Padding(FMargin(0.0f, 2.0f))
+								[
+									SNew(SSeparator)
+									.SeparatorImage(FAppStyle::Get().GetBrush("Menu.Separator"))
+									.Thickness(2.0f)
+								];
+						}
+
+						// Same row look as the stock property combo boxes
+						return SNew(STableRow<ItemPtr>, OwnerTable)
+							.Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("ComboBox.Row"))
+							.Padding(FAppStyle::Get().GetWidgetStyle<FComboBoxStyle>("ComboBox").MenuRowPadding)
+							[
+								SNew(STextBlock)
+								.Text(Item->DisplayName)
+								.ToolTipText(Item->ToolTip)
+								.Font(IDetailLayoutBuilder::GetDetailFont())
+							];
+					})
+					.OnMouseButtonClick_Lambda(PickItem)
+					.OnKeyDownHandler_Lambda([this, PickItem](const FGeometry&, const FKeyEvent& KeyEvent)
+					{
+						TSharedPtr<SListView<ItemPtr>> ListView = PreviewShadingModelListView.Pin();
+						if (KeyEvent.GetKey() == EKeys::Enter && ListView.IsValid() && ListView->GetNumItemsSelected() > 0)
+						{
+							PickItem(ListView->GetSelectedItems()[0]);
+							return FReply::Handled();
+						}
+						return FReply::Unhandled();
+					});
+				PreviewShadingModelListView = ListView;
+
+				// Highlight the current value
+				const bool bOverridden = IsOverridden();
+				const TOptional<uint8> CurrentShadingModel = bOverridden ? TOptional<uint8>(GetShadingModel()) : TOptional<uint8>();
+				const ItemPtr* CurrentItem = PreviewShadingModelItems.FindByPredicate([&CurrentShadingModel](const ItemPtr& Item)
+				{ 
+					return !Item->bIsSeparator && Item->ShadingModel == CurrentShadingModel;
+				});
+
+				if (CurrentItem)
+				{
+					ListView->SetSelection(*CurrentItem, ESelectInfo::Direct);
+				}
+
+				if (TSharedPtr<SComboButton> ComboButton = PreviewShadingModelComboButton.Pin())
+				{
+					ComboButton->SetMenuContentWidgetToFocus(ListView);
+				}
+
+				return ListView;
+			};
+
+			TSharedRef<SComboButton> ComboButton = SNew(SComboButton)
+				.OnGetMenuContent_Lambda(MakeList)
+				.ButtonContent()
+				[
+					SNew(STextBlock)
+					.Text_Lambda(GetSelectionText)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+				];
+			PreviewShadingModelComboButton = ComboButton;
+
+			PreviewCategory.AddCustomRow(ShadingModelHandle->GetPropertyDisplayName())
+				.NameContent()
+				[
+					ShadingModelHandle->CreatePropertyNameWidget()
+				]
+				.ValueContent()
+				[
+					ComboButton
+				]
+				.OverrideResetToDefault(FResetToDefaultOverride::Create(
+					TAttribute<bool>::CreateLambda(IsOverridden),
+					FSimpleDelegate::CreateLambda([OverriddenHandle]() { OverriddenHandle->SetValue(false); })));
 		}
 	}
 }

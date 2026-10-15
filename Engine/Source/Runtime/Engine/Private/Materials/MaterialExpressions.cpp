@@ -2206,7 +2206,7 @@ bool IsPreviewUnlitMaterial(const UMaterial* InMaterial)
 	return InMaterial && InMaterial->MaterialDomain != MD_Surface && InMaterial->bIsPreviewMaterial && MiscProvider && MiscProvider->IsPreviewMaterial(InMaterial);
 }
 
-void UMaterialExpression::ConnectToPreviewMaterial(UMaterial* InMaterial, int32 OutputIndex)
+void UMaterialExpression::ConnectToPreviewMaterial(UMaterial* InMaterial, int32 OutputIndex, TOptional<EMaterialShadingModel> ShadingModelOverride)
 {
 	// This is used when a node is right clicked and "Start previewing node" is used.
 	if (InMaterial && OutputIndex >= 0 && OutputIndex < Outputs.Num())
@@ -2255,7 +2255,7 @@ void UMaterialExpression::ConnectToPreviewMaterial(UMaterial* InMaterial, int32 
 				}
 				else
 				{
-					ConvertAttributeNode->ShadingModelOverride = MSM_DefaultLit;
+					ConvertAttributeNode->ShadingModelOverride = ShadingModelOverride.Get(MSM_DefaultLit);
 				}
 
 				// Connect substrate data into material FrontMaterial input
@@ -2263,6 +2263,23 @@ void UMaterialExpression::ConnectToPreviewMaterial(UMaterial* InMaterial, int32 
 				{
 					MaterialEditorOnlyData->FrontMaterial.Connect(0, ConvertAttributeNode);
 				}
+			}
+			else if (ShadingModelOverride.IsSet() && *ShadingModelOverride != MSM_Unlit && !IsPreviewUnlitMaterial(InMaterial))
+			{
+				if (!InMaterial->IsShadingModelFromMaterialExpression())
+				{
+					InMaterial->SetShadingModel(*ShadingModelOverride);
+				}
+				InMaterial->bUseMaterialAttributes = false;
+
+				// Show the value as emissive on a default surface lit with the requested shading model.
+				UMaterialExpressionSubstrateShadingModels* ShadingModelsNode = NewObject<UMaterialExpressionSubstrateShadingModels>(this);
+				ShadingModelsNode->ShadingModelOverride = *ShadingModelOverride;
+				ShadingModelsNode->EmissiveColor.Connect(OutputIndex, this);
+
+				FExpressionInput* MaterialInput = InMaterial->GetExpressionInputForProperty(MP_FrontMaterial);
+				check(MaterialInput);
+				MaterialInput->Connect(0, ShadingModelsNode);
 			}
 			else
 			{
@@ -2277,7 +2294,7 @@ void UMaterialExpression::ConnectToPreviewMaterial(UMaterial* InMaterial, int32 
 		}
 		else if(IsResultMaterialAttributes(0, {}))
 		{
-			InMaterial->SetShadingModel(MSM_DefaultLit);
+			InMaterial->SetShadingModel(ShadingModelOverride.Get(MSM_DefaultLit));
 			InMaterial->bUseMaterialAttributes = true;
 			FExpressionInput* MaterialInput = InMaterial->GetExpressionInputForProperty(MP_MaterialAttributes);
 			check(MaterialInput);
@@ -2285,7 +2302,7 @@ void UMaterialExpression::ConnectToPreviewMaterial(UMaterial* InMaterial, int32 
 		}
 		else
 		{
-			InMaterial->SetShadingModel(MSM_Unlit);
+			InMaterial->SetShadingModel(ShadingModelOverride.Get(MSM_Unlit));
 			InMaterial->bUseMaterialAttributes = false;
 
 			// Connect the selected expression to the emissive node of the expression preview material.  The emissive material is not affected by light which is why its a good choice.
@@ -14322,7 +14339,9 @@ UMaterialInterface* UMaterialFunction::GetPreviewMaterial()
 		// Set the chosen output as preview.
 		if (PreviewOutput != nullptr)
 		{
-			PreviewOutput->ConnectToPreviewMaterial(PreviewMaterial, 0);
+			// Apply Unlit when using a non Surface Domain, similar to ConnectToPreviewMaterial
+			const TOptional<EMaterialShadingModel> ShadingModelOverride = PreviewMaterialDomain == MD_Surface ? GetPreviewShadingModelOverride() : TOptional<EMaterialShadingModel>();
+			PreviewOutput->ConnectToPreviewMaterial(PreviewMaterial, 0, ShadingModelOverride);
 		}
 
 		PreviewMaterial->MaterialDomain = PreviewMaterialDomain;
